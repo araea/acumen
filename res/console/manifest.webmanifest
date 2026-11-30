@@ -53,6 +53,10 @@
       "url": "/#/plugins"
     },
     {
+      "name": "群聊范围",
+      "url": "/#/settings/scopes"
+    },
+    {
       "name": "日志",
       "url": "/#/logs"
     },

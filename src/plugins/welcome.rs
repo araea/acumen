@@ -1,6 +1,6 @@
 //! 入群欢迎：进群 @ 一句欢迎（可配图），退群说一声；可选的入群验证与加群申请自动审批。
 //!
-//! 四件事各有各的开关，按群名单（`channel`）与每群覆盖（`groups."群号"`）收窄：
+//! 四件事各有各的开关，按群聊范围（`[channels.welcome]`）与每群覆盖（`groups."群号"`）收窄：
 //!
 //! - **欢迎 / 送别**：每条提示是一个 [`Template`]——可以写好几种说法，每次随机挑一种；
 //!   占位符见 [`PLACEHOLDERS`]（`{at}` 是真 @，`{image}` `{avatar}` `{face:ID}` 是图与表情，
@@ -34,7 +34,7 @@ use crate::clock::duration_text;
 use crate::command::{self, CommandMatch};
 use crate::event::{Context, EventType};
 use crate::message::Message;
-use crate::plugins::{ChannelConfig, PluginConfig, PluginError, get_config_or_default};
+use crate::plugins::{PluginConfig, PluginError, get_config_or_default};
 use crate::storage::JsonState;
 use crate::template::Piece;
 use futures_util::future::BoxFuture;
@@ -54,8 +54,6 @@ const LOG_TARGET: &str = "Plugin/Welcome";
 #[serde(default)]
 pub struct Config {
     enabled: bool,
-    /// 在哪些群生效；两边都空 = 账号所在的全部群。
-    channel: ChannelConfig,
     join: JoinConfig,
     leave: LeaveConfig,
     verify: VerifyConfig,
@@ -1098,9 +1096,6 @@ pub fn handle(ctx: Context, writer: LockedWriter) -> BoxFuture<'static, Result<O
             return Ok(Some(ctx));
         };
         let config = get_config_or_default::<Config>(&ctx);
-        if !config.channel.allows_group(&group) {
-            return Ok(Some(ctx));
-        }
         let user = raw.get_str("user_id").unwrap_or("").to_string();
         let me = ctx.bot.self_id();
         let kind = raw.get_str("satori_type").unwrap_or("");
@@ -2197,7 +2192,7 @@ async fn queue_reminder(ctx: &Context, writer: &LockedWriter, config: &Config, p
 
 /// 发一批倒计时：相同题目与剩余时间的人共享一段，不同验证码 / 算术题分段写在同一条里。
 async fn send_reminders(ctx: &Context, writer: &LockedWriter, config: &Config, key: BatchKey, requested: Vec<Pending>) {
-    if requested.is_empty() || !config.enabled || !config.channel.allows_group(&key.1) || !config.for_group(&key.1).verify {
+    if requested.is_empty() || !config.enabled || !ctx.scope_allows("welcome", [key.1.as_str()]) || !config.for_group(&key.1).verify {
         return;
     }
     let Some(text) = config.verify.remind_text.pick() else {
@@ -2320,7 +2315,7 @@ async fn tick(ctx: &Context, writer: &LockedWriter) {
                     return true;
                 }
                 // 插件关了、或这个群不再验证：名单作废，不罚。
-                if !config.enabled || !config.channel.allows_group(&p.group) || !config.for_group(&p.group).verify {
+                if !config.enabled || !ctx.scope_allows("welcome", [p.group.as_str()]) || !config.for_group(&p.group).verify {
                     due.push(Due::Drop(p.clone()));
                     changed = true;
                     return false;
@@ -2685,7 +2680,6 @@ const PHRASE_LOCALS: &[(&str, &str, &str, &[&str])] = &[
 
 /// 控制台表单里字段的中文名。键名照旧显示在旁边，`/ctl` 用的还是它。
 pub(crate) const LABELS: &[(&str, &str)] = &[
-    ("channel", "生效范围"),
     ("join", "欢迎"),
     ("join.enabled", "进群时欢迎"),
     ("join.text", "欢迎词"),

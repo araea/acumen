@@ -48,7 +48,7 @@ use crate::event::Context;
 use crate::message::Message;
 use crate::storage::media_file_name;
 use crate::message::SendMode;
-use crate::plugins::{ChannelConfig, PluginConfig, PluginError, get_config_or_default, get_data_dir};
+use crate::plugins::{PluginConfig, PluginError, get_config_or_default, get_data_dir};
 use anyhow::{Result, anyhow};
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
@@ -104,8 +104,6 @@ pub struct Config {
     /// 群里能触发下载的链接面就宽一分；抖音的解析靠落地页里带的数据，上游改版
     /// 就会失手，让号主按自己的群况决定开不开。
     pub platforms: Vec<String>,
-    /// 群名单：配了黑名单就对名单外的所有群生效，配了白名单则只对名单内的群生效。
-    pub channel: ChannelConfig,
 }
 
 impl Default for Config {
@@ -121,7 +119,6 @@ impl Default for Config {
             timeout_seconds: 300,
             cookie: String::new(),
             platforms: vec!["bilibili".to_string()],
-            channel: ChannelConfig::default(),
         }
     }
 }
@@ -206,9 +203,6 @@ pub fn handle(
             return Ok(Some(ctx));
         }
         let group_id = msg.group_id();
-        if !config.channel.allows(group_id) {
-            return Ok(Some(ctx));
-        }
         let user_id = msg.user_id();
         // 号主与机器人共用同一个 QQ 号：他自己手打的消息也带着这个号进来，
         // 靠 `manual_self` 分辨。只跳过机器人自己发出去的那一份回声，

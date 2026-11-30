@@ -117,6 +117,21 @@ impl Context {
         self.config.read().unwrap().global_filter.allows(group_id)
     }
 
+    /// 这个插件在这几个 ID 对应的会话里是否生效（`[channels]`，见
+    /// [`AppConfig::channel_allows_any`]）。流水线里的插件由框架统一拦，
+    /// 这个入口给在 `on_receive` 或后台任务里自己把关的插件用。
+    pub fn scope_allows<'a>(&self, plugin: &str, ids: impl IntoIterator<Item = &'a str>) -> bool {
+        self.config.read().unwrap().channel_allows_any(plugin, ids)
+    }
+
+    /// 私聊侧的范围判定：没有群号，不受白名单约束；黑名单可以点名频道或账号。
+    pub fn scope_allows_direct(&self, plugin: &str, ids: &[&str]) -> bool {
+        self.config
+            .read()
+            .unwrap()
+            .channel_allows_direct(plugin, ids)
+    }
+
     /// 获取规范化事件的 post_type
     pub fn post_type(&self) -> Option<&str> {
         if let EventType::Satori(event) = &self.event {

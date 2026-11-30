@@ -22,7 +22,7 @@ use crate::message::Message;
 use crate::plugins::oai::llm;
 use crate::plugins::oai::{self};
 use crate::plugins::video_parse;
-use crate::plugins::{ChannelConfig, PluginConfig, PluginError, get_config_or_default};
+use crate::plugins::{PluginConfig, PluginError, get_config_or_default};
 use anyhow::Result;
 use futures_util::future::BoxFuture;
 use rig_core::completion::Message as LlmMessage;
@@ -51,8 +51,6 @@ pub struct Config {
     pub max_seconds: u64,
     /// 等模型挑结果的时间上限（秒）；等不到就退回相关度最高的候选。
     pub timeout_seconds: u64,
-    /// 群名单：配了黑名单就对名单外的所有群生效，配了白名单则只对名单内的群生效。
-    pub channel: ChannelConfig,
 }
 
 impl Default for Config {
@@ -63,7 +61,6 @@ impl Default for Config {
             candidates: 10,
             max_seconds: 600,
             timeout_seconds: 30,
-            channel: ChannelConfig::default(),
         }
     }
 }
@@ -85,9 +82,6 @@ pub fn handle(
         };
         let config: Config = get_config_or_default(&ctx);
         if !config.enabled {
-            return Ok(Some(ctx));
-        }
-        if !config.channel.allows(msg.group_id()) {
             return Ok(Some(ctx));
         }
         // 号主与机器人共用同一个 QQ 号：只跳过机器人自己的回声。

@@ -69,6 +69,8 @@ pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
         .route("/settings", get(settings))
         .route("/settings/bot", post(save_bot))
         .route("/settings/global", post(save_global))
+        // 各插件的群聊范围：一整页读写 `[channels]`，一次可以为多个插件配同一批群。
+        .route("/channels", get(channels).post(save_channels))
         .route("/groups", get(groups))
         .route("/friends", get(friends))
         .route("/theme", get(theme).post(save_theme))
@@ -281,6 +283,11 @@ async fn plugin_detail(
         "effect": crate::plugins::ctl::effect(plugin.name),
         "commands": commands,
         "config": crate::plugins::ctl::redacted(current),
+        "channel": {
+            "white": config.channel(plugin.name).map(|policy| policy.white.clone()).unwrap_or_default(),
+            "black": config.channel(plugin.name).map(|policy| policy.black.clone()).unwrap_or_default(),
+        },
+        "scoped": plugin.scoped,
         "field_help": field_help(plugin.name),
         "field_order": field_order(plugin.name),
         "labels": labels(plugin.name),
@@ -1286,6 +1293,159 @@ async fn write_ambient_source(
         }))
         .into_response(),
         Err(error) => bad(format!("写入失败：{error}")),
+    }
+}
+
+// ==================== 各插件的群聊范围 ====================
+
+/// 参与群聊范围判定的插件，与它们现在的两张名单。
+///
+/// 只列 `scoped` 的插件：元事件过滤、日志、消息记录这类必须看到每条消息的，
+/// 或控制台、ctl 这种不面向群聊的，摆进来只会让人以为给它们配名单有用。
+async fn channels(State(console): State<Arc<Console>>) -> Response {
+    let config = console.ctx().config.read().unwrap();
+    let sections: Vec<Value> = crate::plugins::help::sections()
+        .iter()
+        .map(|section| {
+            json!({
+                "code": section.code,
+                "name": section.name,
+                "short": section.short,
+                "en": section.en,
+                "icon": section.icon,
+                "hint": section.hint,
+            })
+        })
+        .collect();
+    let plugins: Vec<Value> = get_plugins()
+        .iter()
+        .filter(|plugin| plugin.scoped)
+        .map(|plugin| {
+            let policy = config.channel(plugin.name);
+            json!({
+                "name": plugin.name,
+                "display": plugin.display_name,
+                "section": plugin.section,
+                "rank": plugin.rank,
+                "summary": plugin.summary,
+                "on": crate::plugins::enabled(&config, plugin.name),
+                "white": policy.map(|policy| policy.white.clone()).unwrap_or_default(),
+                "black": policy.map(|policy| policy.black.clone()).unwrap_or_default(),
+            })
+        })
+        .collect();
+    Json(json!({
+        "plugins": plugins,
+        "sections": sections,
+        "global": config.global_filter,
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct ChannelEdits {
+    /// 一次要改的几段。只给 `white` 或只给 `black` 时，另一张名单保持原样。
+    changes: Vec<ChannelEdit>,
+}
+
+#[derive(Deserialize)]
+struct ChannelEdit {
+    plugin: String,
+    #[serde(default)]
+    white: Option<Vec<String>>,
+    #[serde(default)]
+    black: Option<Vec<String>>,
+}
+
+/// 一张名单怎么收：归一化（全角、空格、引号、「群号：」标签都抹平）、去空、去重。
+/// 上限 500 个：再多也读不完，只会让一次请求与每次判定都变慢。
+fn tidy_channel_ids(ids: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for id in ids {
+        let id = crate::plugins::normalize_id(id);
+        if !id.is_empty() && !out.contains(&id) {
+            out.push(id);
+        }
+        if out.len() >= 500 {
+            break;
+        }
+    }
+    out
+}
+
+/// 改一批插件的群聊范围。写入仍走 `ctl::change`：一次校验、一次落盘、失败不动内存，
+/// 与群里敲 `/ctl scope` 是同一件事的两种按键。
+async fn save_channels(
+    State(console): State<Arc<Console>>,
+    Json(body): Json<ChannelEdits>,
+) -> Response {
+    if body.changes.is_empty() {
+        return bad("没有要改的内容");
+    }
+    if body.changes.len() > 200 {
+        return bad("一次改太多了，最多 200 个插件");
+    }
+    // 先把每一项都核对、收成最终要写的样子：插件存不存在、参不参与判定、名单归一化。
+    // 真正的合并放进 `ctl::change` 的闭包里做——那里拿着写锁，读到的就是最新的一份，
+    // 不会把两次几乎同时的保存后写的那份覆盖掉先写的。
+    let mut edits = Vec::new();
+    let mut names = Vec::new();
+    for change in &body.changes {
+        let Ok(plugin) = crate::plugins::ctl::resolve(&change.plugin) else {
+            return bad(format!("没有「{}」这个插件", change.plugin));
+        };
+        if !plugin.scoped {
+            return bad(format!(
+                "「{}」不参与群聊范围：它是框架或数据源插件，必须看到每条消息",
+                plugin.display_name
+            ));
+        }
+        edits.push((
+            plugin.name.to_string(),
+            change.white.as_deref().map(tidy_channel_ids),
+            change.black.as_deref().map(tidy_channel_ids),
+        ));
+        names.push(plugin.display_name.to_string());
+    }
+    let message = if names.len() == 1 {
+        format!("已保存「{}」的群聊范围", names[0])
+    } else {
+        format!("已保存 {} 个插件的群聊范围：{}", names.len(), names.join("、"))
+    };
+    let result = crate::plugins::ctl::change(&console.local(), |config| {
+        for (name, white, black) in &edits {
+            let before = config.channels.get(name).cloned().unwrap_or_default();
+            let white = white.clone().unwrap_or(before.white);
+            let black = black.clone().unwrap_or(before.black);
+            if white.is_empty() && black.is_empty() {
+                config.channels.remove(name);
+            } else {
+                config
+                    .channels
+                    .insert(name.clone(), crate::plugins::ChannelConfig { white, black });
+            }
+        }
+        Ok(message.clone())
+    })
+    .await;
+    match result {
+        Ok(message) => {
+            let config = console.ctx().config.read().unwrap();
+            let plugins: Vec<Value> = get_plugins()
+                .iter()
+                .filter(|plugin| plugin.scoped)
+                .map(|plugin| {
+                    let policy = config.channel(plugin.name);
+                    json!({
+                        "name": plugin.name,
+                        "white": policy.map(|policy| policy.white.clone()).unwrap_or_default(),
+                        "black": policy.map(|policy| policy.black.clone()).unwrap_or_default(),
+                    })
+                })
+                .collect();
+            Json(json!({ "message": message, "plugins": plugins })).into_response()
+        }
+        Err(message) => bad(message),
     }
 }
 

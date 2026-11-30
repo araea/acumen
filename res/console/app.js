@@ -95,7 +95,9 @@
      代号、全名、短名、图标与那句人话说明都在 Rust 的 help::SECTIONS 里，
      控制台与 `/help` 读同一份；这里只留一份「还没登记」的兜底，不另抄一张分类表。 */
   const sectionMeta = (code) =>
-    plugins.data?.sections?.find((section) => section.code === code) || {
+    plugins.data?.sections?.find((section) => section.code === code)
+    || scopes?.data?.sections?.find((section) => section.code === code)
+    || {
       code, name: "其他", short: "其他", en: "MISC", icon: "extension", hint: "还没归类的插件",
     };
   /* 筛选芯片只有一枚图标加一行字，短名两三字最稳；完整名字仍用在列表标题、详情与读屏里。 */
@@ -1226,6 +1228,17 @@
     const page = PAGES.some((p) => p.id === head) ? head : "overview";
     let arg = null;
     if (page === "settings") {
+      // 「范围」下面还有一个插件详情：`#/settings/scopes/<插件>`，两段一起算一个地址。
+      if (rest[0] === "scopes") {
+        let name = "";
+        if (rest.length > 1) {
+          try {
+            name = decodeURIComponent(rest.slice(1).join("/"));
+          } catch {}
+        }
+        const arg = name ? `scopes/${name}` : "scopes";
+        return { page, arg, key: `settings/${arg}` };
+      }
       const arg = ["appearance", "connections", "system"].includes(rest[0]) ? rest[0] : null;
       return { page, arg, key: arg ? `settings/${arg}` : page };
     }
@@ -1285,6 +1298,7 @@
     settings: () => {
       appearance.mount();
       syncGlobalDraft();
+      syncScopeDraft();
     },
   };
 
@@ -1325,7 +1339,7 @@
       || (busyCounts && !!$("[data-path][aria-busy=true]", form));
   }
 
-  const FORMS = "#global-form, [data-bot], [data-config]";
+  const FORMS = "#global-form, #scope-form, [data-bot], [data-config]";
 
   /* 开播提醒专用面板的草稿态。整份配置一次编辑、一次保存：名单是嵌套结构，
      逐字段即时存会留下半份配置，也不好表达「改错了，放弃」。data 是已存的那份，
@@ -1355,6 +1369,7 @@
     return [
       ...$$(FORMS).filter((form) => formDirty(form, false)).map((form) => {
         if (form.id === "global-form") return "全局设置";
+        if (form.id === "scope-form") return "群聊范围（没保存）";
         if (form.hasAttribute("data-bot")) return form.dataset.bot === "" ? "新连接" : `连接 ${Number(form.dataset.bot) + 1}`;
         const plugin = plugins.data?.plugins.find((item) => item.name === form.dataset.config);
         return `${plugin?.display || form.dataset.config} 的配置`;
@@ -1379,7 +1394,9 @@
      而不是 replaceState 把后退栈改写成两个同样的条目（安卓手势返回会因此「按一下没反应」）。 */
   let entryClock = 0;
   let undoing = 0;
-  const routeHash = (route) => `#/${route.page}${route.arg ? "/" + encodeURIComponent(route.arg) : ""}`;
+  // 地址里的 `/` 不转义：`#/settings/scopes/song` 的两段各有各的意思，转成 %2F 就分不开。
+  const routeHash = (route) =>
+    `#/${route.page}${route.arg ? "/" + route.arg.split("/").map(encodeURIComponent).join("/") : ""}`;
 
   function claimEntry(route) {
     if (history.state?.zw === undefined) {
@@ -1505,7 +1522,7 @@
     const focusPath = oldFocus?.dataset?.path;
     const focusId = oldFocus?.id;
     const retainedForms = previous?.key === route.key
-      ? $$("#global-form, [data-bot], [data-config]").filter(form => form.dataset.refresh !== "replace" && formDirty(form)) : [];
+      ? $$("#global-form, #scope-form, [data-bot], [data-config]").filter(form => form.dataset.refresh !== "replace" && formDirty(form)) : [];
     const keep = keepScroll ?? (quiet ? scrollY : changed ? scrolls.get(route.key) || 0 : scrollY);
     shown = route;
     claimEntry(route);
@@ -2440,7 +2457,9 @@
 
     const title = detail && !(detail instanceof Error) ? detail.display : "";
     return h`<div class="page page-plugins"${title ? h` data-title="${title}"` : ""}>
-      ${pageHead("插件", h`<span id="plugin-head-summary">${plugins.headline()}</span>`)}
+      ${pageHead("插件", h`<span id="plugin-head-summary">${plugins.headline()}</span>`, {
+        actions: h`<a class="btn btn-tonal" href="#/settings/scopes">${icon("filter_alt")}群聊范围</a>`,
+      })}
       <div class="split"${attr(dual, "data-dual")}>
         <div class="split-list">
           <div class="plugin-toolbar">
@@ -2505,6 +2524,7 @@
           ${switchButton(plugin, { labelledby: "enable-label", describedby: "enable-hint" })}
         </div>
       </div>
+      ${plugin.scoped === false ? "" : pluginScopeSection(plugin, sub)}
       ${plugin.panel === "oai" ? providersSection(sub) : ""}
       ${plugin.panel === "autoreply" ? rulesSection(sub) : ""}
       ${plugin.panel === "lurker" ? lurkerSection(sub) : ""}
@@ -7557,6 +7577,7 @@
 
   const SETTINGS_TABS = [
     { id: "general", href: "#/settings", label: "全局", glyph: "tune" },
+    { id: "scopes", href: "#/settings/scopes", label: "范围", glyph: "filter_alt" },
     { id: "connections", href: "#/settings/connections", label: "连接", glyph: "hub" },
     { id: "system", href: "#/settings/system", label: "系统", glyph: "terminal" },
   ];
@@ -7591,21 +7612,24 @@
         ? { tone: "ok", glyph: "check_circle-fill", title: `接收其他群的消息，排除 ${blacklist.length} 个群`, note: "黑名单里的群会被完全忽略。" }
         : { tone: "info", glyph: "info-fill", title: "黑名单为空，目前不过滤任何群", note: "添加群号后，才会排除对应群聊。" };
     }
-    return { tone: "info", glyph: "groups", title: "接收所有群聊消息", note: "不使用全局群名单；插件自己的群规则仍然有效。" };
+    return { tone: "info", glyph: "groups", title: "接收所有群聊消息", note: "不使用全局群名单；各插件自己的「范围」仍然有效。" };
   }
 
   const scopeSummaryContent = (summary) =>
     h`${icon(summary.glyph)}<span class="scope-summary-copy"><strong>${summary.title}</strong><span>${summary.note}</span></span>`;
 
   async function settingsPage(route) {
+    // 「范围」是一整页自己的接口（`/channels`），不是全局设置表单的一部分；单独走。
+    const [active, scopeName = ""] = (route.arg || "general").split("/");
+    if (active === "scopes") return scopesPage(scopeName);
     const [data, overview] = await Promise.all([api("/settings"), api("/overview").catch(() => null)]);
-    const active = route.arg || "general";
     const filter = data.global_filter;
     const flags = { white: !!filter.enable_whitelist, black: !!filter.enable_blacklist };
     const mode = flags.white ? "white" : flags.black ? "black" : "all";
     const summary = globalScopeSummary(mode, filter.blacklist, filter.whitelist);
     const titles = {
       general: ["全局设置", "指令前缀、群聊接收范围与外观。"],
+      scopes: ["群聊范围", "每个插件在哪些群生效。"],
       connections: ["连接管理", "知微与聊天平台之间的实现端连接。"],
       system: ["系统维护", "维护命令、版本与本机信息。"],
     };
@@ -7700,7 +7724,7 @@
           <div class="scope-picker" data-scope-panel="white"${attr(mode !== "white", "hidden")}>
             ${picker({ id: "g-white", label: "允许处理的群", title: "白名单", ids: filter.whitelist, mode: "stage", name: "whitelist" })}
           </div>
-          <p class="note">全局名单优先于插件处理。白名单模式下不检查黑名单；切换模式会保留另一张名单，之后可以随时切回。</p>
+          <p class="note">全局名单先于插件处理：它决定知微收哪些群的消息；各插件自己的范围在「范围」里统一设置。白名单模式下不检查黑名单；切换模式会保留另一张名单，之后可以随时切回。</p>
         </section>
 
         <details class="card settings-advanced">
@@ -8057,7 +8081,7 @@
           : n
             ? ["ok", `这 ${n} 个群的消息会被完全忽略。`]
             : ["info", "名单是空的，没有群被排除。"],
-    "channel-white": (n) => (n ? ["ok", `只在这 ${n} 个群里生效。`] : ["info", "名单是空的：所有群都生效。"]),
+    "channel-white": (n) => (n ? ["ok", `只在这 ${n} 个群里生效。`] : ["info", "名单是空的：不受白名单限制。"]),
     "channel-black": (n) => (n ? ["ok", `这 ${n} 个群不生效，且优先于白名单。`] : ["info", "名单是空的：没有群被排除。"]),
     "rule-groups": (n) => (n ? ["ok", `只在这 ${n} 个群里回。`] : ["info", "名单是空的：所有群都回（共用规则）。"]),
     "rule-exclude": (n) => (n ? ["ok", `这 ${n} 个群不回，别的群照回。`] : ["info", "没有不回的群。"]),
@@ -8198,6 +8222,8 @@
       syncGlobalScope(draft);
       syncGlobalDraft(draft);
     }
+    const scopeForm = root.closest("#scope-form");
+    if (scopeForm) syncScopeDraft(scopeForm);
     $(".picker-live", root).textContent = `${said}，现在共 ${next.length} 个。`;
     // 草稿里加一个群不必打扰；移除才值得留一条能撤销的提示。
     if (next.length < prev.length || !undoable) snackbar(`${said}。`, "info", undo);
@@ -9362,6 +9388,368 @@
     </div>`;
   }
 
+  /* ==================== §11d 群聊范围 ====================
+     每个插件的白名单与黑名单存在 `[channels]` 一张表里（键是插件名）。一页看全、一批改完：
+     选几个插件、挑一批群，一次就把它们的名单配好，不必逐个打开插件页。
+     这一页读写的是与 `[global_filter]` 不同的另一道门——全局决定「收哪些群」，这里决定
+     「哪个插件在哪些群干活」；两页各自说清楚，不在一处混着管。 */
+
+  const scopes = {
+    data: null,
+    /** 勾上的插件名。批量操作只认这一集合；重画、搜索都不丢。 */
+    selected: new Set(),
+    query: "",
+    section: "",
+  };
+
+  const uniq = (list) => [...new Set(list)];
+
+  /** 一张名单现在是什么样：语气与一眼能读的一句话。 */
+  function scopeState(policy) {
+    const white = policy.white || [];
+    const black = policy.black || [];
+    const names = (ids) => {
+      const list = ids.map((id) => entryName("group", id) || id);
+      const head = list.slice(0, 2).join("、");
+      return list.length > 2 ? `${head} 等 ${list.length} 个` : head;
+    };
+    if (!white.length && !black.length) {
+      return { tone: "all", glyph: "groups", label: "所有群", detail: "没有名单，这个插件在所有群都生效。" };
+    }
+    if (white.length && black.length) {
+      return {
+        tone: "both",
+        glyph: "filter_alt",
+        label: `仅 ${white.length} 个群 · 排除 ${black.length} 个群`,
+        detail: `白名单：${names(white)}；黑名单：${names(black)}（黑名单优先）`,
+      };
+    }
+    if (white.length) return { tone: "white", glyph: "check_circle", label: `仅 ${white.length} 个群`, detail: names(white) };
+    return { tone: "black", glyph: "notifications_off", label: `排除 ${black.length} 个群`, detail: names(black) };
+  }
+
+  /** 全局接收范围的一句话现状，与设置页里的说法保持一致。 */
+  function scopeGlobalLine(global = {}) {
+    const white = !!global.enable_whitelist;
+    const black = !!global.enable_blacklist;
+    const w = (global.whitelist || []).length;
+    const b = (global.blacklist || []).length;
+    if (white) return w ? `只接收白名单里的 ${w} 个群。` : "白名单开着但是空的：现在所有群的消息都不处理。";
+    if (black) return b ? `接收消息，排除 ${b} 个群。` : "黑名单开着但是空的：不过滤任何群。";
+    return "接收所有群的消息。";
+  }
+
+  function scopeVisible() {
+    const data = scopes.data;
+    if (!data) return [];
+    const text = scopes.query.trim().toLowerCase();
+    return data.plugins.filter((plugin) => {
+      if (scopes.section && plugin.section !== scopes.section) return false;
+      if (!text) return true;
+      return `${plugin.name} ${plugin.display} ${plugin.summary || ""}`.toLowerCase().includes(text);
+    });
+  }
+
+  /** 分类芯片：和插件页同一套形状，只列真有参与范围判定的插件的分类。 */
+  function scopeChips(data) {
+    const counts = new Map();
+    for (const plugin of data.plugins) counts.set(plugin.section, (counts.get(plugin.section) || 0) + 1);
+    const chip = (code, label, total, glyph, hint) =>
+      h`<button class="chip state filter-chip" type="button" data-scope-section="${code}"
+          aria-pressed="${bool(scopes.section === code)}" aria-controls="scope-list"
+          aria-label="${label}：${total} 个插件${hint ? `。${hint}` : ""}">
+        <span class="chip-mark" aria-hidden="true">${icon(glyph, "chip-icon")}${icon("check", "chip-check")}</span>
+        <span class="chip-label">${label}</span>
+        <span class="chip-count" aria-hidden="true">${total}</span>
+      </button>`;
+    return [
+      chip("", "全部", data.plugins.length, "grid_view", ""),
+      ...data.sections
+        .filter((section) => counts.has(section.code))
+        .map((section) => chip(section.code, section.short || section.name, counts.get(section.code), section.icon, section.hint)),
+    ];
+  }
+
+  const scopeRow = (plugin) => {
+    const state = scopeState(plugin);
+    const picked = scopes.selected.has(plugin.name);
+    return h`<li class="item scope-row" data-scope-row="${plugin.name}"${attr(picked, "data-picked")}>
+      <label class="scope-pick">
+        <input class="check" type="checkbox" data-scope-pick="${plugin.name}"${attr(picked, "checked")}
+          aria-label="选择 ${plugin.display}">
+      </label>
+      ${pluginTile(plugin)}
+      <div class="item-content">
+        <span class="item-title">${plugin.display}<span class="tag">${plugin.name}</span>${plugin.on ? "" : h`<span class="status">已停用</span>`}</span>
+        <span class="scope-state" data-tone="${state.tone}">${icon(state.glyph)}<span>${state.label}</span></span>
+        ${state.tone === "all" ? "" : h`<span class="item-sub scope-detail">${state.detail}</span>`}
+      </div>
+      <div class="item-trailing">
+        <a class="btn btn-text btn-small" href="#/settings/scopes/${encodeURIComponent(plugin.name)}"
+          aria-label="调整 ${plugin.display} 的群聊范围">调整</a>
+      </div>
+    </li>`;
+  };
+
+  function scopeRows() {
+    const list = scopeVisible();
+    if (!list.length) return emptyState("没有符合条件的插件。换个关键词或分类试试。", "search");
+    return [...new Set(list.map((plugin) => plugin.section))].map((code) => {
+      const meta = sectionMeta(code);
+      const members = list
+        .filter((plugin) => plugin.section === code)
+        .sort((a, b) => (a.rank ?? 50) - (b.rank ?? 50));
+      return h`<section class="scope-block" aria-labelledby="scope-block-${code}">
+        <h3 class="scope-block-title" id="scope-block-${code}">
+          ${icon(meta.icon)}<span>${meta.name}</span><span class="num">${members.length}</span>
+        </h3>
+        <ul class="group plate-list">${members.map(scopeRow)}</ul>
+      </section>`;
+    });
+  }
+
+  function scopeBulk() {
+    const total = scopes.selected.size;
+    return h`<span class="scope-bulk-count" role="status" id="scope-bulk-count">已选 ${total} 个插件</span>
+      <div class="actions scope-bulk-actions">
+        <button class="btn btn-tonal btn-small" type="button" data-scope-bulk="white">${icon("check_circle")}加白名单…</button>
+        <button class="btn btn-tonal btn-small" type="button" data-scope-bulk="black">${icon("notifications_off")}加黑名单…</button>
+        <button class="btn btn-text btn-small" type="button" data-scope-bulk="clear">不限群</button>
+        <button class="btn btn-text btn-small" type="button" data-scope-clear>清除选择</button>
+      </div>`;
+  }
+
+  /** 只重画名单与计数：勾选、搜索都不该把焦点与滚动位置冲掉。 */
+  function paintScopes() {
+    if (!scopes.data) return;
+    put($("#scope-list"), scopeRows());
+    put($("#scope-filters"), scopeChips(scopes.data));
+    const count = $("#scope-count");
+    if (count) {
+      const configured = scopes.data.plugins.filter((plugin) => plugin.white.length || plugin.black.length).length;
+      const shown = scopeVisible().length;
+      count.textContent = shown === scopes.data.plugins.length
+        ? `${shown} 个插件，${configured} 个配了范围`
+        : `显示 ${shown} / ${scopes.data.plugins.length} 个，${configured} 个配了范围`;
+    }
+    const bulk = $("#scope-bulk");
+    if (bulk) {
+      bulk.hidden = !scopes.selected.size;
+      put(bulk, scopeBulk());
+    }
+  }
+
+  /** 群聊范围的写入：一次请求改完一批，服务端走 ctl 那条校验与落盘的路。 */
+  async function saveScopes(changes) {
+    try {
+      const reply = await api("/channels", { method: "POST", body: { changes } });
+      for (const update of reply.plugins || []) {
+        const item = scopes.data?.plugins.find((plugin) => plugin.name === update.name);
+        if (!item) continue;
+        item.white = update.white;
+        item.black = update.black;
+      }
+      // 插件详情页顶上那枚状态也跟着变，不必退回列表才看得到新结果。
+      const form = $("#scope-form");
+      const current = form && scopes.data?.plugins.find((plugin) => plugin.name === form.dataset.scopeForm);
+      const chip = form?.closest(".scope-editor")?.querySelector(".scope-editor-lead .scope-state");
+      if (current && chip) {
+        const state = scopeState(current);
+        chip.dataset.tone = state.tone;
+        put(chip, h`${icon(state.glyph)}<span>${state.label}</span>`);
+      }
+      snackbar(reply.message);
+      paintScopes();
+      syncScopeDraft();
+      return true;
+    } catch (error) {
+      if (error.status !== 401) report(error);
+      return false;
+    }
+  }
+
+  /** 批量操作：先选群，再说清会改动什么，最后一次写完。 */
+  async function scopeBulkApply(mode) {
+    const chosen = (scopes.data?.plugins || []).filter((plugin) => scopes.selected.has(plugin.name));
+    if (!chosen.length) return;
+    if (mode === "clear") {
+      const ok = await confirmAction({
+        title: `把 ${chosen.length} 个插件改成「不限群」？`,
+        body: "这些插件的白名单与黑名单都会被清空，之后在每个群都生效。",
+        confirm: "清空名单",
+        danger: true,
+      });
+      if (!ok) return;
+      await saveScopes(chosen.map((plugin) => ({ plugin: plugin.name, white: [], black: [] })));
+      $("#scope-count")?.focus({ preventScroll: true });
+      return;
+    }
+    const groups = await openSheet({ selected: [], title: mode === "white" ? "只允许这些群" : "排除这些群", kind: "group" });
+    if (!groups?.length) return;
+    const label = groups.map((id) => entryName("group", id) || id).join("、");
+    const ok = await confirmAction({
+      title: mode === "white" ? `让这 ${chosen.length} 个插件只在这些群生效？` : `让这 ${chosen.length} 个插件在这些群不生效？`,
+      body: mode === "white"
+        ? `「${label}」会加入白名单，并从黑名单里移走；这些插件只在这些群生效。`
+        : `「${label}」会加入黑名单，并从白名单里移走；这些插件在这些群不生效。`,
+      confirm: "应用",
+      cancel: "再挑一次",
+    });
+    if (!ok) return;
+    const changes = chosen.map((plugin) => {
+      const white = mode === "white" ? uniq([...plugin.white, ...groups]) : plugin.white.filter((id) => !groups.includes(id));
+      const black = mode === "black" ? uniq([...plugin.black, ...groups]) : plugin.black.filter((id) => !groups.includes(id));
+      return { plugin: plugin.name, white, black };
+    });
+    await saveScopes(changes);
+    // 刚才那个按钮随名单一起重画了：把焦点交给刚更新的那句计数，键盘用户不必从头再走。
+    $("#scope-count")?.focus({ preventScroll: true });
+  }
+
+  /** 「这个插件在哪些群」：两张名单一起编辑、一次保存，写下的就是这整段。 */
+  function scopeEditor(plugin) {
+    const state = scopeState(plugin);
+    const id = `scope-${plugin.name}`;
+    return h`<div class="section scope-editor">
+      <div class="scope-editor-lead">
+        <span class="scope-state" data-tone="${state.tone}">${icon(state.glyph)}<span>${state.label}</span></span>
+        <p class="field-hint">白名单非空时只放行名单里的群；黑名单命中即排除，优先于白名单。两边都空 = 所有群都生效。私聊不受白名单约束，黑名单可以点名会话。</p>
+      </div>
+      <form class="settings-form" id="scope-form" data-scope-form="${plugin.name}" autocomplete="off" novalidate>
+        <section class="card settings-block" aria-labelledby="${id}-white-title">
+          <div class="settings-card-head">
+            <span class="tile" aria-hidden="true">${icon("check_circle")}</span>
+            <div><h2 id="${id}-white-title">白名单</h2><p>非空时，只在这些群生效</p></div>
+          </div>
+          ${picker({ id: `${id}-white`, label: "只在这些群生效", title: `${plugin.display} · 白名单`, ids: plugin.white, mode: "stage", role: "channel-white" })}
+        </section>
+        <section class="card settings-block" aria-labelledby="${id}-black-title">
+          <div class="settings-card-head">
+            <span class="tile" aria-hidden="true">${icon("notifications_off")}</span>
+            <div><h2 id="${id}-black-title">黑名单</h2><p>这些群不生效，优先于白名单</p></div>
+          </div>
+          ${picker({ id: `${id}-black`, label: "要排除的群", title: `${plugin.display} · 黑名单`, ids: plugin.black, mode: "stage", role: "channel-black" })}
+        </section>
+        <div class="settings-savebar">
+          <span class="settings-save-state" id="scope-save-state" role="status" tabindex="-1">${icon("check_circle-fill")}<span>所有更改已保存</span></span>
+          <div class="actions actions-end">
+            <button class="btn btn-text" type="button" data-scope-unrestrict>设为全部群</button>
+            <button class="btn btn-filled" type="submit" disabled>${icon("check")}保存</button>
+          </div>
+        </div>
+      </form>
+      <p class="note">名单里的群号怎么写的都对得上：全角数字、前后空格、引号、从 QQ 里连「群号：」一起抄下来，或者一格写一串。改完点「保存」才生效；离开页面会先问一句。</p>
+    </div>`;
+  }
+
+  /** 保存条的三种状态：有未保存的改动、正在保存、已保存。 */
+  function syncScopeDraft(form = $("#scope-form")) {
+    if (!form) return;
+    const busy = form.getAttribute("aria-busy") === "true";
+    const dirty = formDirty(form, false);
+    form.toggleAttribute("data-dirty", dirty);
+    const submit = $('[type="submit"]', form);
+    if (submit) submit.disabled = busy || !dirty;
+    // 顶上那枚状态跟着草稿走：加了一个群还没保存，也能立刻看到会变成什么效果。
+    const lead = form.closest(".scope-editor")?.querySelector(".scope-editor-lead .scope-state");
+    if (lead) {
+      const white = $('.picker[data-role="channel-white"]', form);
+      const black = $('.picker[data-role="channel-black"]', form);
+      if (white && black) {
+        const state = scopeState({ white: readIds(white), black: readIds(black) });
+        lead.dataset.tone = state.tone;
+        put(lead, h`${icon(state.glyph)}<span>${state.label}</span>`);
+      }
+    }
+    const state = $("#scope-save-state", form);
+    if (!state) return;
+    const phase = busy ? "saving" : dirty ? "dirty" : "clean";
+    if (state.dataset.phase === phase) return;
+    state.dataset.phase = phase;
+    state.dataset.dirty = bool(dirty);
+    put(state, busy
+      ? h`${icon("schedule")}<span>正在保存…</span>`
+      : dirty
+        ? h`${icon("edit")}<span>有未保存的更改</span>`
+        : h`${icon("check_circle-fill")}<span>所有更改已保存</span>`);
+  }
+
+  function scopeMatrix(data) {
+    const configured = data.plugins.filter((plugin) => plugin.white.length || plugin.black.length).length;
+    return h`<div class="section scope-page">
+      <a class="card scope-global" href="#/settings" aria-labelledby="scope-global-title">
+        <span class="tile tile-large" aria-hidden="true">${icon("public")}</span>
+        <span class="scope-global-copy">
+          <strong id="scope-global-title">全局接收范围</strong>
+          <span>${scopeGlobalLine(data.global)}</span>
+          <span>所有插件都受它管；这里再按插件收窄。</span>
+        </span>
+        <span class="scope-global-action">调整${icon("chevron_right")}</span>
+      </a>
+      <div class="scope-toolbar">
+        <div class="search">${icon("search")}
+          <input class="input" id="scope-search" type="search" placeholder="搜索插件名或用途" aria-label="搜索插件"
+            autocomplete="off" spellcheck="false" value="${scopes.query}">
+          <kbd class="search-key" aria-hidden="true">/</kbd>
+        </div>
+        <div class="filter-grid" id="scope-filters" role="group" aria-label="按分类筛选">${scopeChips(data)}</div>
+      </div>
+      <p class="section-meta" id="scope-count" role="status" tabindex="-1">${data.plugins.length} 个插件，${configured} 个配了范围</p>
+      <div class="scope-list" id="scope-list">${scopeRows()}</div>
+      <div class="scope-bulk" id="scope-bulk" role="region" aria-label="批量设置群聊范围" hidden>${scopeBulk()}</div>
+      <p class="note">先勾选要一起设置的插件，再挑一批群：一次写入，不必逐个打开插件页。勾选不跨页面保留。</p>
+    </div>`;
+  }
+
+  async function scopesPage(name = "") {
+    const [data, settings] = await Promise.all([api("/channels"), api("/settings").catch(() => null)]);
+    scopes.data = data;
+    // 分类名、图标与色调都从同一份注册表来；用户可能没进过插件页，这里先垫上。
+    if (!plugins.data) plugins.data = { plugins: [], sections: data.sections };
+    const known = new Set(data.plugins.map((plugin) => plugin.name));
+    for (const chosen of [...scopes.selected]) if (!known.has(chosen)) scopes.selected.delete(chosen);
+    // 名单里显示群名而不是群号：名册读到了就重画一次。
+    void KINDS.group.roster.load().then(paintScopes);
+    const connections = settings?.bots.length || 0;
+    const target = name ? data.plugins.find((plugin) => plugin.name === name) : null;
+    if (name && !target) {
+      return h`<div class="page settings-page scope-settings">
+        ${pageHead("群聊范围", "没有找到这个插件。", { back: { href: "#/settings/scopes", label: "群聊范围" } })}
+        ${settingsTabs("scopes", connections)}
+        <div class="card">${emptyState("它可能已经移除，或本来就不参与群聊范围（框架与数据源插件必须看到每条消息）。", "search")}</div>
+      </div>`;
+    }
+    const meta = target ? sectionMeta(target.section) : null;
+    const head = target
+      ? pageHead(target.display, "这个插件在哪些群生效。", {
+          back: { href: "#/settings/scopes", label: "群聊范围" },
+          lead: pluginTile(target, " tile-large"),
+          meta: h`<span class="section-chip" data-tone="${target.section}">${icon(meta.icon)}${meta.name}</span><span class="tag">${target.name}</span>${target.on ? "" : h`<span class="status">已停用</span>`}`,
+        })
+      : pageHead("群聊范围", "决定每个插件在哪些群生效；与「全局」里的接收范围是两道门，都过才生效。");
+    return h`<div class="page settings-page scope-settings">
+      ${head}
+      ${settingsTabs("scopes", connections)}
+      ${target ? scopeEditor(target) : scopeMatrix(data)}
+    </div>`;
+  }
+
+  /** 插件详情里的那张「群聊范围」卡：一眼看出现在的效果，点一下去调整。 */
+  function pluginScopeSection(plugin, sub) {
+    const state = scopeState(plugin.channel || {});
+    return h`<section class="section" aria-labelledby="plugin-scope-title">
+      <div class="section-head">
+        ${raw(`<${sub} class="section-title" id="plugin-scope-title">`)}群聊范围${raw(`</${sub}>`)}
+        <span class="section-meta">全局接收之后再按插件收窄</span>
+      </div>
+      <a class="card scope-link" href="#/settings/scopes/${encodeURIComponent(plugin.name)}">
+        <span class="tile" aria-hidden="true">${icon(state.glyph)}</span>
+        <span class="scope-link-copy"><strong>${state.label}</strong><span>${state.detail}</span></span>
+        <span class="scope-link-action">调整${icon("chevron_right")}</span>
+      </a>
+    </section>`;
+  }
+
   /* ==================== §12 解锁 ==================== */
 
   function lock(reason = "") {
@@ -9626,6 +10014,46 @@
         hit.closest(".bot")?.toggleAttribute("data-open", expanded);
         return;
       }
+      if ((hit = on("[data-scope-section]"))) {
+        scopes.section = hit.dataset.scopeSection || "";
+        paintScopes();
+        $(`[data-scope-section="${CSS.escape(scopes.section)}"]`)?.focus({ preventScroll: true });
+        return;
+      }
+      if ((hit = on("[data-scope-bulk]"))) {
+        return void scopeBulkApply(hit.dataset.scopeBulk);
+      }
+      if (on("[data-scope-clear]")) {
+        scopes.selected.clear();
+        paintScopes();
+        $("#scope-search")?.focus({ preventScroll: true });
+        return;
+      }
+      if ((hit = on("[data-scope-unrestrict]"))) {
+        const form = hit.closest("[data-scope-form]");
+        if (!form) return;
+        const name = form.dataset.scopeForm;
+        const plugin = scopes.data?.plugins.find((item) => item.name === name);
+        const ok = await confirmAction({
+          title: `把「${plugin?.display || name}」改成不限群？`,
+          body: "白名单与黑名单都会清空，这个插件之后在每个群都生效。",
+          confirm: "清空名单",
+          danger: true,
+        });
+        if (!ok) return;
+        await submitWith(form, async () => {
+          await saveScopes([{ plugin: name, white: [], black: [] }]);
+          for (const root of $$(".picker", form)) {
+            const input = pickerValue(root);
+            input.value = "[]";
+            input.defaultValue = "[]";
+            typed.delete(input);
+            paintPicker(root);
+          }
+          syncScopeDraft(form);
+        });
+        return;
+      }
       if (on("[data-global-reset]")) {
         const form = $("#global-form");
         if (!form || !formDirty(form, false)) return;
@@ -9719,6 +10147,18 @@
 
     document.addEventListener("change", (event) => {
       const target = event.target;
+      if (target.matches?.("[data-scope-pick]")) {
+        const name = target.dataset.scopePick;
+        if (target.checked) scopes.selected.add(name);
+        else scopes.selected.delete(name);
+        target.closest("[data-scope-row]")?.toggleAttribute("data-picked", target.checked);
+        const bulk = $("#scope-bulk");
+        if (bulk) {
+          bulk.hidden = !scopes.selected.size;
+          put(bulk, scopeBulk());
+        }
+        return;
+      }
       if (target.name === "scope_mode") {
         const form = target.closest("#global-form");
         syncGlobalScope(form);
@@ -9768,6 +10208,13 @@
       markTyped(event);
       const global = target.closest?.("#global-form");
       if (global) syncGlobalDraft(global);
+      const scopeForm = target.closest?.("#scope-form");
+      if (scopeForm) syncScopeDraft(scopeForm);
+      if (target.id === "scope-search") {
+        scopes.query = target.value;
+        paintScopes();
+        return;
+      }
       if (target.name === "access_token") scrubAutofill(target.form);
       if (target.matches?.("input[data-kind=\"number\"], [data-rule-cooldown]")) {
         const unit = $(`[data-unit-for="${CSS.escape(target.id)}"]`) || $(`[data-seconds-for="${CSS.escape(target.id)}"]`);
@@ -9863,7 +10310,7 @@
       const target = event.target;
       if (event.isComposing) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-        const form = target.closest?.("#global-form, [data-bot]") || $("#global-form");
+        const form = target.closest?.("#global-form, #scope-form, [data-bot]") || $("#global-form");
         if (form) {
           event.preventDefault();
           if (formDirty(form, false) && form.getAttribute("aria-busy") !== "true") form.requestSubmit();
@@ -10059,6 +10506,32 @@
         syncGlobalDraft(form);
         if (refocus) refocus.focus();
         else if (!document.activeElement || document.activeElement === document.body) $("#global-save-state")?.focus({ preventScroll: true });
+        return;
+      }
+      if (form.matches("[data-scope-form]")) {
+        const name = form.dataset.scopeForm;
+        let refocus = null;
+        await submitWith(form, async () => {
+          // 输入框里还悬着没加进去的群号：先收进名单，收不进去就停在这一格。
+          for (const root of $$(".picker", form)) {
+            if (!pickerSubmitText(root)) {
+              refocus = pickerAdd(root);
+              return;
+            }
+          }
+          const root = (role) => $(`.picker[data-role="${role}"]`, form);
+          const white = readIds(root("channel-white"));
+          const black = readIds(root("channel-black"));
+          const saved = await saveScopes([{ plugin: name, white, black }]);
+          if (!saved) return;
+          for (const input of $$(".picker-value", form)) {
+            input.defaultValue = input.value;
+            typed.delete(input);
+          }
+        });
+        syncScopeDraft(form);
+        if (refocus) refocus.focus();
+        else if (!document.activeElement || document.activeElement === document.body) $("#scope-save-state")?.focus({ preventScroll: true });
         return;
       }
       if (form.matches("[data-bot]")) {

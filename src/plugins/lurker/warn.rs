@@ -440,7 +440,7 @@ pub async fn tick(ctx: &Context, writer: &LockedWriter) {
         if ids.is_empty() {
             continue;
         }
-        if !config.channel.allows_group(&group) || !ctx.group_allowed(&group) {
+        if !ctx.scope_allows("lurker", [group.as_str()]) || !ctx.group_allowed(&group) {
             clear(&group).await;
             continue;
         }

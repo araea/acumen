@@ -114,6 +114,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let registered_plugins = plugins::get_plugins();
     let mut config_dirty = false;
 
+    // 旧版把名单写在每个插件自己的表里；搬到顶层 [channels]，控制台才有一处可管。
+    if config::migrate_channels(&mut app_config) {
+        info!("配置迁移：各插件的 channel 已搬进 [channels]");
+        config_dirty = true;
+    }
+
     // 清理无效配置：只保留注册过的插件配置
     let valid_plugin_names: HashSet<&str> = registered_plugins.iter().map(|p| p.name).collect();
     let unknown_keys: Vec<String> = app_config

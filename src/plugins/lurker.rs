@@ -34,7 +34,7 @@ pub(crate) use roster::Scan;
 
 use crate::adapters::satori::LockedWriter;
 use crate::event::{Context, EventType};
-use crate::plugins::{ChannelConfig, PluginConfig, PluginError, get_config_or_default};
+use crate::plugins::{PluginConfig, PluginError, get_config_or_default};
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use simd_json::derived::ValueObjectAccessAsScalar;
@@ -46,8 +46,6 @@ const LOG_TARGET: &str = "Plugin/Lurker";
 #[serde(default)]
 pub struct Config {
     enabled: bool,
-    /// 在哪些群能用；两边都空 = 全部群。
-    channel: ChannelConfig,
     /// 多少天没在群里说话算潜水。进群不满这么多天的新人不算。
     days: u32,
     /// 这段时间里至少说几句才算活跃；1 = 说过话就行。条数只数机器人收到的消息。
@@ -76,7 +74,6 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             enabled: true,
-            channel: ChannelConfig::default(),
             days: 30,
             min_messages: 1,
             newcomer_days: 0,
@@ -368,7 +365,7 @@ async fn background(ctx: Context, mut interrupted: Vec<(String, usize)>) {
 /// 返回的名单仍走唯一的潜水判定，验证标签不会额外选中任何人。
 pub(crate) async fn review_scan(ctx: &Context, writer: &LockedWriter, group: &str) -> Result<Option<Scan>, String> {
     let config = get_config_or_default::<Config>(ctx);
-    if !config.enabled || !config.channel.allows_group(group) {
+    if !config.enabled || !ctx.scope_allows("lurker", [group]) {
         return Ok(None);
     }
     roster::scan(ctx, writer, &config, group, None).await.map(Some)
@@ -423,7 +420,7 @@ pub fn handle(ctx: Context, writer: LockedWriter) -> BoxFuture<'static, Result<O
         purge::mark(&group, &user, purge::Fate::Spoke);
         let config = get_config_or_default::<Config>(&ctx);
         let echo = user == me && !ctx.as_message().is_some_and(|m| m.is_manual_self());
-        if echo || !config.channel.allows_group(&group) {
+        if echo {
             return Ok(Some(ctx));
         }
         if command::answer(&ctx, &writer, &config, &group).await? {
@@ -442,7 +439,6 @@ pub fn handle(ctx: Context, writer: LockedWriter) -> BoxFuture<'static, Result<O
 
 /// 字段的中文名。
 pub const LABELS: &[(&str, &str)] = &[
-    ("channel", "生效范围"),
     ("list", "名单的样子"),
     ("pace", "移出的节奏"),
     ("warn", "提醒"),

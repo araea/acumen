@@ -477,6 +477,111 @@ pub async fn insert_value(
     })
     .await
 }
+/// `/ctl scope`：看或改某个插件的群聊范围（`[channels]` 里的一段）。
+///
+/// 与网页上的「群聊范围」写的是同一处配置、同一套语义：白名单非空时只放行名单内的群，
+/// 黑名单优先；`clear` 把两张名单都清掉，等于对这个插件的所有群生效。
+/// 加进一张名单时会先从另一张里拿走同一个群——两边都写着的时候黑名单赢，留着只会让人
+/// 以为「明明加了白名单却不生效」。这里改的是整张名单，与 `ctl set` 一样是覆盖而不是追加。
+async fn scope(ctx: &Context, prefix: &str, rest: &str) -> Result<Output, String> {
+    let (name, rest) = word(rest);
+    if name.is_empty() {
+        return Err(format!(
+            "没写插件名\n用法：{prefix}ctl scope <插件> [white|black|clear] [群号…]\n例如 {prefix}ctl scope song white 123456"
+        ));
+    }
+    let p = resolve(name)?;
+    if !p.scoped {
+        return Err(format!(
+            "「{}」不参与群聊范围：它是框架或数据源插件，必须看到每条消息。",
+            p.display_name
+        ));
+    }
+    let (list, groups) = word(rest);
+    let current = {
+        let cfg = ctx.config.read().unwrap();
+        cfg.channel(p.name).cloned().unwrap_or_default()
+    };
+    let show = |policy: &crate::plugins::ChannelConfig| {
+        let say = |label: &str, ids: &[String]| {
+            if ids.is_empty() {
+                format!("{label}：空")
+            } else {
+                format!("{label}：{}", ids.join("、"))
+            }
+        };
+        let summary = if policy.black.is_empty() && policy.white.is_empty() {
+            "现在对所有群生效。".to_string()
+        } else if !policy.white.is_empty() {
+            format!("现在只在白名单里的 {} 个群生效，黑名单优先。", policy.white.len())
+        } else {
+            format!("现在除了黑名单里的 {} 个群，其余群都生效。", policy.black.len())
+        };
+        format!(
+            "{}\n{}\n{}\n{}",
+            say("白名单", &policy.white),
+            say("黑名单", &policy.black),
+            summary,
+            effect(p.name)
+        )
+    };
+    if list.is_empty() || ["show", "看", "查看"].contains(&list) {
+        return Ok(Output::from(format!(
+            "「{}」的群聊范围\n{}",
+            p.display_name,
+            show(&current)
+        )));
+    }
+    let ids: Vec<String> = groups
+        .split(|c: char| c.is_whitespace() || [',', '，', '、', ';', '；'].contains(&c))
+        .map(|id| {
+            crate::plugins::normalize_id(
+                id.trim_matches(['[', ']', '"', '\'', '\u{201c}', '\u{201d}', '\u{2018}', '\u{2019}']),
+            )
+        })
+        .filter(|id| !id.is_empty())
+        .collect();
+    let clear = ["clear", "清空", "不限", "all"].contains(&list);
+    let white = ["white", "白", "白名单", "allow"].contains(&list);
+    let black = ["black", "黑", "黑名单", "deny"].contains(&list);
+    if !clear && !white && !black {
+        return Err(format!(
+            "不认识的名单「{list}」\n写 white（白名单）、black（黑名单）或 clear（不限）"
+        ));
+    }
+    if !clear && ids.is_empty() {
+        return Err(format!("没写群号\n例如 {prefix}ctl scope song white 123456"));
+    }
+    let mut next = current.clone();
+    if clear {
+        next = crate::plugins::ChannelConfig::default();
+    } else if white {
+        next.white = ids.clone();
+        next.black.retain(|id| !ids.contains(id));
+    } else {
+        next.black = ids.clone();
+        next.white.retain(|id| !ids.contains(id));
+    }
+    change(ctx, |cfg| {
+        if next.white.is_empty() && next.black.is_empty() {
+            cfg.channels.remove(p.name);
+        } else {
+            cfg.channels.insert(p.name.to_string(), next.clone());
+        }
+        Ok(String::new())
+    })
+    .await?;
+    let saved = {
+        let cfg = ctx.config.read().unwrap();
+        cfg.channel(p.name).cloned().unwrap_or_default()
+    };
+    Ok(Output::from(format!(
+        "已保存「{}」的群聊范围\n{}",
+        p.display_name,
+        show(&saved)
+    )))
+}
+
 /// 从表里删掉一项。删完的形状同样要过校验：插件必需的键删不掉。
 pub async fn remove_value(ctx: &Context, plugin: &str, path: &str) -> Result<String, String> {
     let p = resolve(plugin)?;
@@ -520,14 +625,15 @@ fn usage(prefix: &str) -> String {
 {prefix}ctl list [on|off|关键词] — 状态列表\n\
 {prefix}ctl on <插件…> / off <插件…> — 批量开关\n\
 {prefix}ctl show <插件> [路径] — 当前值（敏感项隐藏）\n\
+{prefix}ctl scope <插件> [white|black|clear] [群号…] — 这个插件在哪些群生效\n\
 {prefix}ctl defaults <插件> [路径] — 默认值\n\
 {prefix}ctl set <插件> <路径> <值> — 修改并保存\n\
 {prefix}ctl reset <插件> [路径] --confirm — 恢复默认\n\
 {prefix}ctl diff <插件> — 与默认值比较\n\
-中文操作：列表、开启、关闭、查看、默认、设置、重置、差异\n\
+中文操作：列表、开启、关闭、查看、范围、默认、设置、重置、差异\n\
 插件名支持英文及中文显示名；多个名称以空格或逗号分隔。\n\
 例：{prefix}ctl on 帮助中心 echo\n\
-例：{prefix}ctl set repeater channel.white [\"123456\"]\n\
+例：{prefix}ctl scope repeater white 123456 234567\n\
 例：{prefix}ctl set oai plain_text_max_chars 120\n\
 配置查看与修改仅限 ctl.admins；控制台可管理。全局开关影响全部群与私聊。\n\
 ctl 保留管理入口；修改它的 admins 请在私聊或控制台执行。\n\
@@ -658,6 +764,9 @@ pub(crate) async fn execute(ctx: &Context, input: &str) -> Result<Output, String
             "下一条消息立即生效。"
         };
         return Ok(Output::from(format!("{text}{tail}")));
+    }
+    if ["scope", "范围", "名单"].contains(&action) {
+        return scope(ctx, &prefix, rest).await;
     }
     let (name, rest) = word(rest);
     let p = resolve(name)?;

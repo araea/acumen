@@ -1,3 +1,4 @@
+use crate::plugins::ChannelConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use toml::Value;
@@ -16,6 +17,17 @@ pub struct AppConfig {
 
     /// Bot 连接配置
     pub bots: Vec<BotConfig>,
+
+    /// 各插件的群聊范围：键是插件名，值是白名单与黑名单。
+    ///
+    /// 与 [`global_filter`](Self::global_filter) 是两道独立、先后生效的门：全局先决定
+    /// 「这台机器人收哪些群」，这里再决定「哪个插件在哪些群干活」。不写某一段就是
+    /// 对所有群生效；判定口径与 [`ChannelConfig`] 一致（黑名单优先、白名单非空时只放行名单内）。
+    ///
+    /// 放在顶层而不是每个插件自己的表里，是因为想给一批插件配同一个群时，只有一处可改；
+    /// 控制台的「设置 → 群聊范围」读写的也正是这一段。
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub channels: HashMap<String, ChannelConfig>,
 
     /// 插件配置
     #[serde(flatten)]
@@ -51,6 +63,28 @@ impl GlobalFilterConfig {
 }
 
 impl AppConfig {
+    /// 这个插件的群聊范围；没配过就是两张空名单（对所有群生效）。
+    pub fn channel(&self, plugin: &str) -> Option<&ChannelConfig> {
+        self.channels.get(plugin)
+    }
+
+    /// 几个 ID 里任意一个命中名单就算放行：QQ 频道的群号与子频道号不是一个时，
+    /// 问的人把两样都递进来，名单里写哪个都认。
+    pub fn channel_allows_any<'a>(
+        &self,
+        plugin: &str,
+        ids: impl IntoIterator<Item = &'a str>,
+    ) -> bool {
+        self.channel(plugin)
+            .is_none_or(|policy| policy.allows_any(ids))
+    }
+
+    /// 私聊是否放行：没有群号，不受白名单约束；黑名单可以点名对方（频道 ID 或账号）。
+    pub fn channel_allows_direct(&self, plugin: &str, ids: &[&str]) -> bool {
+        self.channel(plugin)
+            .is_none_or(|policy| policy.allows_direct(ids))
+    }
+
     /// 卡片与截图用的浏览器：配置里写了就用它；没写时认 Termux 的 chromium-browser
     /// （安装时装的就是它），再没有才交给截图库自己去找。
     pub fn browser(&self) -> Option<String> {
@@ -73,6 +107,43 @@ impl AppConfig {
         crate::storage::write_atomic_private_async(path.into(), toml_string.into_bytes()).await?;
         Ok(())
     }
+}
+
+/// 把旧版写在各插件表里的 `[插件.channel]` 搬进顶层的 `[channels.插件]`。
+///
+/// 名单的含义、写法都没变，只是从每个插件自己的表挪到了同一张表里——想给一批插件
+/// 配同一个群时，只有一处可看的。搬完把插件表里那一段删掉：新版的配置类型已经不认它，
+/// 留着只会让 `/ctl show` 多出一段没人读的旧键。顶层已经写了同一个插件时以顶层为准。
+/// 返回是否搬动了东西（搬了就落盘）。
+pub fn migrate_channels(config: &mut AppConfig) -> bool {
+    let mut moved = false;
+    let mut adopted: Vec<(String, ChannelConfig)> = Vec::new();
+    for (name, value) in &mut config.plugins {
+        let Some(table) = value.as_table_mut() else {
+            continue;
+        };
+        let Some(channel) = table.remove("channel") else {
+            continue;
+        };
+        moved = true;
+        if config.channels.contains_key(name) {
+            continue;
+        }
+        match ChannelConfig::deserialize(channel) {
+            Ok(policy) => {
+                if !(policy.white.is_empty() && policy.black.is_empty()) {
+                    adopted.push((name.clone(), policy));
+                }
+            }
+            Err(error) => {
+                crate::warn!(target: "Config", "旧版 [{name}.channel] 读不通，没有搬过来: {error}");
+            }
+        }
+    }
+    for (name, policy) in adopted {
+        config.channels.insert(name, policy);
+    }
+    moved
 }
 
 fn default_prefix() -> Vec<String> {
@@ -130,6 +201,7 @@ impl Default for AppConfig {
             browser_path: None,
             global_filter: GlobalFilterConfig::default(),
             bots: default_bots(),
+            channels: HashMap::new(),
             plugins: HashMap::new(),
         }
     }
@@ -215,6 +287,33 @@ mod tests {
         assert!(some.allows("1") && !some.allows("2"));
         let empty = filter(true, &[], false, &[]);
         assert!(!empty.allows("1"), "空白名单禁止所有群");
+    }
+
+    /// 旧版写在插件表里的 channel 搬到顶层，含义不变；空名单不留空段。
+    #[test]
+    fn old_per_plugin_channels_move_to_the_shared_table() {
+        let mut config: super::AppConfig = toml::from_str(
+            r#"
+[song]
+enabled = true
+[song.channel]
+white = ["123456", "234567"]
+[echo]
+enabled = true
+[echo.channel]
+white = []
+black = []
+"#,
+        )
+        .unwrap();
+        assert!(super::migrate_channels(&mut config));
+        assert_eq!(config.channel("song").unwrap().white, ["123456", "234567"]);
+        assert!(config.channel("echo").is_none(), "两张都空的段落不搬");
+        assert!(config.plugins["song"].get("channel").is_none(), "旧键删掉");
+        assert!(
+            !super::migrate_channels(&mut config),
+            "搬过一次就不再有动静"
+        );
     }
 
     #[test]

@@ -37,7 +37,7 @@ pub(crate) use panel::{live, save as panel_save, test as panel_test};
 use crate::adapters::satori::LockedWriter;
 use crate::command::match_word_command;
 use crate::event::Context;
-use crate::plugins::{ChannelConfig, PluginConfig, PluginError, get_config_or_default};
+use crate::plugins::{PluginConfig, PluginError, get_config_or_default};
 use book::{Asked, BOOK, Rule};
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -51,8 +51,6 @@ const LOG_TARGET: &str = "Plugin/AutoReply";
 #[serde(default)]
 pub struct Config {
     enabled: bool,
-    /// 在哪些群生效；两边都空 = 账号所在的全部群。
-    channel: ChannelConfig,
     /// 引用提问的那条消息来回（合并转发没法引用，照常发）。
     quote: bool,
     /// 号主（机器人登录的就是这个号）亲手发的话也回：自己在群里试一句就能看到效果。
@@ -71,7 +69,6 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             enabled: true,
-            channel: ChannelConfig::default(),
             quote: true,
             owner_triggers: true,
             menu: true,
@@ -157,14 +154,10 @@ pub fn handle(ctx: Context, writer: LockedWriter) -> BoxFuture<'static, Result<O
         };
         let config = get_config_or_default::<Config>(&ctx);
         let group = message.group_id().map(str::to_owned);
-        let allowed = match &group {
-            Some(group) => config.channel.allows_group(group),
-            None => config.channel.allows_direct(&[message.channel_id(), message.user_id()]),
-        };
         // 自己发出去的回声不理（只认号主亲手打的），免得回复触发回复。
         let me = ctx.bot.self_id();
         let owner = message.user_id() == me;
-        if !allowed || (owner && !message.is_manual_self()) {
+        if owner && !message.is_manual_self() {
             return Ok(Some(ctx));
         }
         if let Some(matched) = match_word_command(&ctx, "自动回复")
@@ -367,9 +360,9 @@ pub(crate) async fn trial(ctx: &Context, config: &Config, text: &str, group: Opt
         trial.blocks.push("但插件总开关关着，现在一句都不会回——打开「启用」才生效。".into());
     }
     let allowed = match group {
-        Some(g) if g != "*" => config.channel.allows_group(g),
+        Some(g) if g != "*" => ctx.scope_allows("autoreply", [g]),
         Some(_) => true,
-        None => config.channel.allows_direct(&[]),
+        None => ctx.scope_allows_direct("autoreply", &[]),
     };
     if !allowed {
         trial.blocks.push("但这个群不在插件的生效范围里（见配置里的「生效范围」）。".into());
@@ -412,7 +405,6 @@ pub(crate) const LABELS: &[(&str, &str)] = &[
     ("menu", "「问答」列出常见问题"),
     ("managers", "谁能用指令管理"),
     ("ignore_users", "不回这些账号"),
-    ("channel", "生效范围"),
     ("limits", "防刷屏"),
     ("limits.contains_max_chars", "包含匹配的字数上限"),
     ("limits.cooldown_seconds", "同一条规则的冷却（秒）"),

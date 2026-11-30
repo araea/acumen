@@ -25,7 +25,7 @@ use crate::adapters::satori::{LockedWriter, api, send_msg_id};
 use crate::command::match_word_command;
 use crate::event::Context;
 use crate::message::Message;
-use crate::plugins::{ChannelConfig, PluginConfig, PluginError, get_config_or_default};
+use crate::plugins::{PluginConfig, PluginError, get_config_or_default};
 use book::{Action, BOOK, Rule};
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -91,8 +91,6 @@ impl Notice {
 #[serde(default)]
 pub struct Config {
     enabled: bool,
-    /// 在哪些群生效；两边都空 = 账号所在的全部群。
-    channel: ChannelConfig,
     /// 新规则没写动作时用这个。
     default_action: Action,
     /// 新规则没写禁言时长、或旧规则没单独设时用这个。
@@ -118,7 +116,6 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             enabled: true,
-            channel: ChannelConfig::default(),
             default_action: Action::Recall,
             mute_seconds: 600,
             notice: Notice::One("{at} 本群禁止广告、引流等违规内容，{action}。".into()),
@@ -221,13 +218,6 @@ pub fn handle(
         }
         let group = message.group_id().map(str::to_owned);
         let config = get_config_or_default::<Config>(&ctx);
-        let allowed = match &group {
-            Some(group) => config.channel.allows_group(group),
-            None => config.channel.allows_direct(&[message.channel_id(), user]),
-        };
-        if !allowed {
-            return Ok(Some(ctx));
-        }
 
         // 管理指令先认：指令本身可能带着违禁词，不能先被自己的规则处理掉。
         if let Some(matched) = ["违禁词", "敏感词"]
@@ -680,7 +670,6 @@ pub const LABELS: &[(&str, &str)] = &[
     ("ignore_users", "不检测这些账号"),
     ("repeat_seconds", "同一个人的提示间隔（秒）"),
     ("managers", "谁能改本群规则"),
-    ("channel", "生效范围"),
 ];
 
 /// 控制台插件页上方「现在的情况」：只报数量，词表不在网页上展开。

@@ -109,6 +109,12 @@ pub struct Plugin {
     pub rank: u8,
     /// 完整指令清单；后台自动工作的插件留空
     pub commands: &'static [Cmd],
+    /// 是否参与 `[channels]` 的群聊范围判定。
+    ///
+    /// 默认参与：框架在流水线里按「这个插件在哪些群生效」统一挡一道，插件自己不必再写。
+    /// 框架与数据源类插件（元事件过滤、日志、消息记录、控制台、ctl、开播提醒）关掉它：
+    /// 它们要么必须看到每条消息，要么不靠处理群消息干活，给它们配名单只会误导人。
+    pub scoped: bool,
 }
 
 static PLUGINS: OnceLock<Vec<Plugin>> = OnceLock::new();
@@ -259,6 +265,7 @@ macro_rules! register_plugins {
                                 summary: "",
                                 rank: 50,
                                 commands: &[],
+                                scoped: true,
                             };
                             // 应用自定义覆盖 (如果有)
                             $( p.$key = $val; )*
@@ -356,14 +363,20 @@ pub fn enabled(config: &crate::config::AppConfig, name: &str) -> bool {
 ///
 /// 流水线与生命周期钩子在一个事件里反复问「这个插件参不参与」；逐个按名字查配置
 /// 会在每个插件上各加一次锁。快照把这件事降到一次，也顺手统一了各处的判定。
-struct Activation(Vec<bool>);
+struct Activation {
+    on: Vec<bool>,
+    /// 与注册表同序的群聊范围；没配过的插件是一张空名单（对所有群生效）。
+    /// 与开关一次读锁取齐：流水线里每过一道都再读一次配置，会在每个插件上加一次锁。
+    channels: Vec<ChannelConfig>,
+}
 
 impl Activation {
     fn capture(ctx: &Context) -> Self {
         let config = ctx.config.read().unwrap();
         let started = STARTUP_ENABLED.get().map(|set| set.lock().unwrap());
-        Self(
-            get_plugins()
+        let plugins = get_plugins();
+        Self {
+            on: plugins
                 .iter()
                 .map(|plugin| {
                     enabled(&config, plugin.name)
@@ -373,11 +386,59 @@ impl Activation {
                                 .is_some_and(|set| !set.contains(plugin.name)))
                 })
                 .collect(),
-        )
+            channels: plugins
+                .iter()
+                .map(|plugin| config.channel(plugin.name).cloned().unwrap_or_default())
+                .collect(),
+        }
     }
 
     fn on(&self, index: usize) -> bool {
-        self.0.get(index).copied().unwrap_or(false)
+        self.on.get(index).copied().unwrap_or(false)
+    }
+
+    /// 这个插件在这条事件所在的会话里是否生效。没登记序号的（不该出现）按生效处理。
+    fn allows(&self, index: usize, target: &ScopeTarget) -> bool {
+        self.channels
+            .get(index)
+            .is_none_or(|policy| target.allows(policy))
+    }
+}
+
+/// 一条事件落在哪里：群里、私聊，或不该按群聊范围过滤的情形。
+///
+/// 只有真正的消息事件才归群聊范围管；初始化与发送前钩子（BeforeSend）不归。
+enum ScopeTarget {
+    Any,
+    /// 群号与子频道号都收：QQ 频道里这两者不是一个，名单里写哪个都该认。
+    Group(Vec<String>),
+    /// 私聊频道号与对方账号：黑名单可以点名其中任一个。
+    Direct(Vec<String>),
+}
+
+impl ScopeTarget {
+    fn capture(ctx: &Context) -> Self {
+        let Some(message) = ctx.as_message() else {
+            return Self::Any;
+        };
+        match message.group_id() {
+            Some(group) => Self::Group(vec![group.to_string(), message.channel_id().to_string()]),
+            None => Self::Direct(vec![
+                message.channel_id().to_string(),
+                message.user_id().to_string(),
+            ]),
+        }
+    }
+
+    fn allows(&self, policy: &ChannelConfig) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Group(ids) => policy.allows_any(ids.iter().map(String::as_str)),
+            Self::Direct(ids) => {
+                let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+                policy.allows_direct(&ids)
+            }
+        }
     }
 }
 
@@ -472,16 +533,25 @@ pub async fn delivered(ctx: &Context, writer: &LockedWriter, delivery: &Receipt<
 
 /// 运行插件流水线
 ///
-/// 优化点：单次拿读锁完成所有插件 enabled 检查，避免 N 次锁竞争。
+/// 优化点：单次拿读锁完成所有插件 enabled 与群聊范围的快照，避免 N 次锁竞争。
+///
+/// 群聊范围（`[channels]`）也在这里统一把关：配了白/黑名单的插件，消息落在名单外时
+/// 直接跳过，插件的 `handle` 里不必各写一份，也不会有的写有的忘。
 pub async fn run(mut ctx: Context, writer: LockedWriter) -> Result<(), PluginError> {
     let plugins = get_plugins();
     // 加群申请由框架记账，任何插件都能查；放在流水线之前，插件消费与否都不影响。
     crate::requests::observe(&ctx);
 
     let active = Activation::capture(&ctx);
+    let target = ScopeTarget::capture(&ctx);
 
     for (index, plugin) in plugins.iter().enumerate() {
         if !active.on(index) {
+            continue;
+        }
+        // 名单外的群直接跳过。不逐条写日志：一个配了白名单的插件在别的群每收一条消息
+        // 都会打一行，忙起来能把日志冲掉，而这些跳过本来就是配置的本意。
+        if plugin.scoped && !active.allows(index, &target) {
             continue;
         }
 
@@ -621,14 +691,6 @@ pub struct ChannelConfig {
 }
 
 impl ChannelConfig {
-    /// 群是否放行。`None`（私聊）不受群名单约束。
-    pub fn allows(&self, group_id: Option<&str>) -> bool {
-        match group_id {
-            Some(gid) => self.allows_group(gid),
-            None => true,
-        }
-    }
-
     /// 私聊是否放行。私聊没有群号，不受白名单约束；黑名单可以点名对方——
     /// 私聊频道 ID 或对方的账号（微信里公众号、服务通知也是这样的会话，如 `gh_xxxx`）。
     pub fn allows_direct(&self, ids: &[&str]) -> bool {
@@ -926,9 +988,36 @@ mod tests {
         };
         assert!(!both.allows_group("2"), "黑名单优先于白名单");
 
-        assert!(white.allows(None), "私聊不受群名单约束");
-        assert!(!white.allows(Some("3")));
         assert!(!white.allows_group(""), "空 ID 不会命中");
+    }
+
+    /// 一条事件落在群里还是私聊，决定了名单怎么问：群聊认群号与子频道号，私聊只看黑名单。
+    #[test]
+    fn scope_target_asks_the_right_question() {
+        let policy = ChannelConfig {
+            white: vec!["1".into()],
+            black: vec!["2".into()],
+        };
+        let group =
+            |ids: &[&str]| ScopeTarget::Group(ids.iter().map(ToString::to_string).collect());
+        assert!(group(&["1", "g1"]).allows(&policy), "白名单里的群放行");
+        assert!(!group(&["3", "g3"]).allows(&policy), "白名单外的群不放行");
+        assert!(
+            !group(&["9", "2"]).allows(&policy),
+            "子频道号命中黑名单也拦下"
+        );
+        assert!(
+            ScopeTarget::Any.allows(&policy),
+            "初始化、发送前钩子不归群聊范围管"
+        );
+        assert!(
+            ScopeTarget::Direct(vec!["private:9".into()]).allows(&policy),
+            "私聊没有群号，不受白名单约束"
+        );
+        assert!(
+            !ScopeTarget::Direct(vec!["2".into()]).allows(&policy),
+            "黑名单可以点名私聊"
+        );
     }
 
     /// 名单里怎么写都能对上：数字、单个字符串（可带分隔符）、全角、空格、标签、引号。

@@ -5482,10 +5482,12 @@ fieldset[data-off] .config-off-note {
     gap: var(--zw-space-05);
   }
 
+  /* 几格都摆在一行里平分：加了「范围」之后仍有四格，将来再加也不必回来改列数。 */
   .settings-tabs {
     display: grid;
     align-self: stretch;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
   }
 
   .settings-tab {
@@ -8977,6 +8979,299 @@ label.lk-hit {
   .lr-savebar,
   .lr-streamer-list,
   .lr-bubble {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* ==================== §11d 群聊范围 ====================
+   一页看全每个插件的白/黑名单，勾几个插件、挑一批群就能一次改完。
+   行的形状沿用插件列表（纸片、分类色调、行尾一个动作），只多一枚勾选框与一行现状。
+   现状用语气色点出来（全开 / 仅名单 / 排除 / 两边都有），文字本身也把话说全，不只靠颜色。 */
+
+.scope-settings {
+  gap: var(--zw-space-05);
+}
+
+.scope-page,
+.scope-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-05);
+  min-width: 0;
+}
+
+/* 全局那一道门：一条能点进去的纸片，不与下面的插件名单混成一张表。 */
+.scope-global {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--zw-space-04);
+  padding: var(--zw-space-04) var(--zw-space-05);
+  color: inherit;
+  text-decoration: none;
+}
+
+.scope-global-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--zw-space-01);
+  min-width: 0;
+}
+
+.scope-global-copy strong {
+  font-size: var(--zw-type-card-title);
+  line-height: var(--zw-body-line);
+  font-weight: var(--zw-weight-heading);
+}
+
+.scope-global-copy > span {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--zw-body-medium-line);
+  text-wrap: pretty;
+}
+
+.scope-global-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--zw-space-01);
+  color: var(--md-sys-color-primary);
+  font-size: var(--md-sys-typescale-label-large-size);
+  line-height: var(--md-sys-typescale-label-large-line-height);
+  font-weight: var(--md-sys-typescale-weight-medium);
+}
+
+.scope-toolbar {
+  container: filters / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-04);
+}
+
+.scope-toolbar .search {
+  flex: none;
+}
+
+.scope-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-06);
+}
+
+.scope-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-03);
+}
+
+.scope-block-title {
+  display: flex;
+  align-items: center;
+  gap: var(--zw-space-02);
+  padding-inline: var(--zw-space-04);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-title-small-size);
+  line-height: var(--md-sys-typescale-title-small-line-height);
+  font-weight: var(--md-sys-typescale-weight-emphasized);
+  letter-spacing: var(--md-sys-typescale-tracking-label);
+}
+
+.scope-block-title svg {
+  flex: none;
+  width: var(--zw-size-icon-small);
+  height: var(--zw-size-icon-small);
+  color: var(--md-sys-color-primary);
+}
+
+.scope-block-title .num {
+  margin-inline-start: auto;
+  font-weight: var(--md-sys-typescale-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 勾选框单独占一列，点它是勾选；点行其余地方不改变选择，避免误触。 */
+.scope-pick {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--zw-size-control);
+  height: var(--zw-size-control);
+  margin-inline-start: calc(var(--zw-space-02) * -1);
+  border-radius: var(--md-sys-shape-corner-full);
+  cursor: pointer;
+}
+
+.scope-row[data-picked] {
+  --_item-bg: var(--zw-selected-bg);
+  --_item-line: var(--zw-card-line);
+  color: var(--zw-selected-ink);
+}
+
+.scope-row[data-picked] .item-sub {
+  color: inherit;
+}
+
+.scope-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zw-space-02);
+  align-self: flex-start;
+  max-width: 100%;
+  padding: var(--zw-space-01) var(--zw-space-03);
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-large-line-height);
+  font-weight: var(--md-sys-typescale-weight-medium);
+}
+
+.scope-state svg {
+  flex: none;
+  width: var(--zw-size-icon-small);
+  height: var(--zw-size-icon-small);
+}
+
+.scope-state[data-tone="white"] {
+  background: var(--md-sys-color-success-container);
+  color: var(--md-sys-color-on-success-container);
+}
+
+.scope-state[data-tone="black"] {
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+.scope-state[data-tone="both"] {
+  background: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+}
+
+.scope-state[data-tone="all"] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.scope-detail {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+/* 批量条贴在底栏上方：选了才出现，选着它就一直够得到（WCAG 2.2.1）。 */
+.scope-bulk {
+  position: sticky;
+  bottom: calc(var(--zw-navbar-height) + var(--zw-safe-bottom) + var(--zw-space-03));
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-03) var(--zw-space-04);
+  padding: var(--zw-space-04) var(--zw-space-04) var(--zw-space-04) var(--zw-space-05);
+  border: var(--zw-border-width) solid color-mix(in srgb, var(--md-sys-color-primary) 42%, var(--zw-card-line));
+  border-radius: var(--md-sys-shape-corner-extra-large-increased);
+  background: var(--zw-plate);
+  box-shadow: var(--zw-float-shadow);
+}
+
+.scope-bulk-count {
+  flex: 1 1 auto;
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-sys-typescale-title-small-size);
+  line-height: var(--md-sys-typescale-title-small-line-height);
+  font-weight: var(--zw-weight-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.scope-bulk-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--zw-space-02);
+}
+
+.scope-editor-lead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-03);
+}
+
+.scope-editor .note {
+  max-width: var(--zw-reading-max);
+}
+
+/* 插件详情里的那张卡：整张可点，效果写在中间，动作收在右边。 */
+.scope-link {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--zw-space-04);
+  padding: var(--zw-space-04) var(--zw-space-05);
+  color: inherit;
+  text-decoration: none;
+}
+
+.scope-link-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--zw-space-01);
+  min-width: 0;
+}
+
+.scope-link-copy strong {
+  font-size: var(--md-sys-typescale-body-large-size);
+  line-height: var(--zw-body-line);
+  font-weight: var(--zw-weight-heading);
+}
+
+.scope-link-copy > span {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--zw-body-medium-line);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.scope-link-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--zw-space-01);
+  color: var(--md-sys-color-primary);
+  font-size: var(--md-sys-typescale-label-large-size);
+  font-weight: var(--md-sys-typescale-weight-medium);
+}
+
+@media (max-width: 599.98px) {
+  /* 窄屏只收紧留白：勾选框、图标、文字与「调整」仍在一行里，行高与插件列表一致。 */
+  .scope-row {
+    gap: var(--zw-space-03);
+    padding-inline: var(--zw-space-03);
+  }
+
+  .scope-pick {
+    margin-inline-start: calc(var(--zw-space-01) * -1);
+  }
+
+  .scope-bulk-actions {
+    flex-basis: 100%;
+    justify-content: stretch;
+  }
+
+  .scope-bulk-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (forced-colors: active) {
+  .scope-bulk,
+  .scope-state,
+  .scope-pick {
     border: 1px solid CanvasText;
   }
 }

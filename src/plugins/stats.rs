@@ -4,7 +4,7 @@ use crate::db::queries;
 use crate::db::utils::get_time_range;
 use crate::event::Context;
 use crate::message::Message;
-use crate::plugins::{ChannelConfig, PluginConfig, PluginError, get_config_or_default};
+use crate::plugins::{PluginConfig, PluginError, get_config_or_default};
 use crate::scheduler::{Pace, PushFrequency};
 use chrono::Weekday;
 use futures_util::future::BoxFuture;
@@ -52,10 +52,6 @@ pub struct StatsConfig {
     /// 指令里那个数字的上限，超过按上限出图。一行约 120 像素高，100 名就是一万两千
     /// 像素的长图，再长手机上翻不动，出图也要多等一截。
     pub ranking_max_limit: u32,
-
-    /// 群名单：配了黑名单就对名单外的所有群生效并推送，配了白名单则只对名单内的群
-    /// 生效并推送。查询指令与主动推送共用这份名单，不会出现「能查不能推」的错位。
-    pub channel: ChannelConfig,
 
     // —— 主动推送总开关与阈值 ——
     /// 群在统计区间内消息数低于此值则跳过推送（避免打扰冷群）
@@ -114,7 +110,6 @@ impl Default for StatsConfig {
             ranking_value_follows_bar: true,
             ranking_limit: 20,
             ranking_max_limit: 100,
-            channel: ChannelConfig::default(),
             push_min_messages: 20,
             push_text_enabled: false,
             push_group_gap_min_seconds: 20,
@@ -274,12 +269,7 @@ pub fn handle(
             return Ok(Some(ctx));
         };
 
-        // 群名单外的群不响应查询，与主动推送保持同一套生效范围
         let config: StatsConfig = get_config_or_default(&ctx);
-        if !config.channel.allows(msg.group_id()) {
-            return Ok(Some(ctx));
-        }
-
         let Some(req) = parse_command(content) else {
             return Ok(Some(ctx));
         };
@@ -669,7 +659,7 @@ pub fn on_connected(
                         current.weekly_recap_enabled,
                         current.monthly_recap_enabled,
                     ];
-                    if current.enabled && switches[index] && current.channel.allows_group(&gid) {
+                    if current.enabled && switches[index] && c.scope_allows("stats", [gid.as_str()]) {
                         runner(
                             c,
                             w,

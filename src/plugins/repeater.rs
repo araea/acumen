@@ -27,7 +27,7 @@ use crate::command::get_prefixes;
 use crate::event::{Context, EventType, SendGuard, SendPacket};
 use crate::message::Message;
 use crate::plugins::{
-    ChannelConfig, Receipt, PluginConfig, PluginError, get_config_or_default,
+    Receipt, PluginConfig, PluginError, get_config_or_default,
 };
 use futures_util::future::BoxFuture;
 use rand::RngExt;
@@ -73,8 +73,6 @@ pub struct RepeaterConfig {
     pub interrupt_texts: Vec<String>,
     /// 跟读过的内容多少小时内不再跟读（跨重启保留）；0 为只按条数上限淘汰
     pub remember_hours: u64,
-    /// 群黑白名单
-    pub channel: ChannelConfig,
 }
 
 impl Default for RepeaterConfig {
@@ -93,7 +91,6 @@ impl Default for RepeaterConfig {
             interrupt_probability: 0.0,
             interrupt_texts: vec!["打断复读".to_string(), "打断施法".to_string()],
             remember_hours: 24,
-            channel: ChannelConfig::default(),
         }
     }
 }
@@ -764,7 +761,12 @@ pub fn prepare(ctx: &mut Context, writer: &LockedWriter) -> Option<PreparedRepea
     let config: RepeaterConfig = get_config_or_default(ctx);
     let msg = ctx.as_message()?;
     let group_id = msg.group_id();
-    if !config.channel.allows(group_id) {
+    // 群聊范围由框架按 `[channels]` 统一管；`on_receive` 跑在流水线之前，这里自己问一道。
+    let allowed = match group_id {
+        Some(group) => ctx.scope_allows("repeater", [group, msg.channel_id()]),
+        None => ctx.scope_allows_direct("repeater", &[msg.channel_id(), msg.user_id()]),
+    };
+    if !allowed {
         return None;
     }
     let user_id = msg.user_id();

@@ -63,7 +63,7 @@ pub async fn tick(ctx: &Context, writer: &LockedWriter) {
     let weekday = now.weekday().number_from_monday();
     let warn_day = config.auto.weekdays.contains(&weekday);
     for group in &config.auto.groups {
-        if !config.channel.allows_group(group) || !ctx.group_allowed(group) {
+        if !ctx.scope_allows("lurker", [group.as_str()]) || !ctx.group_allowed(group) {
             continue;
         }
         let result = run(ctx, writer, &config, group, warn_day).await;

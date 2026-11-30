@@ -4,7 +4,7 @@ use crate::command::{
 };
 use crate::event::Context;
 use crate::message::Message;
-use crate::plugins::{ChannelConfig, PluginConfig, PluginError, get_config_or_default};
+use crate::plugins::{PluginConfig, PluginError, get_config_or_default};
 use crate::render::web::TabGuard;
 use anyhow::{Result, anyhow};
 use cdp_html_shot::{Browser, CaptureOptions, ClipRegion, ImageFormat, LaunchOptions, Viewport};
@@ -56,10 +56,9 @@ pub struct Config {
     /// 见 `OFFICIAL_BOT_ID_PREFIXES` 与 `is_wechat_official_account`。
     pub skip_official_bots: bool,
     /// 手动名单：这些群不自动截图，只能用「截图」指令现截一张。
-    /// 想让一个群彻底不碰截图（连指令也关掉），用 [`ChannelConfig`] 的黑名单。
+    /// 想让一个群彻底不碰截图（连指令也关掉），在控制台的「群聊范围」里把这个群
+    /// 加进它的黑名单，或把别的群放进白名单。
     pub manual_channels: Vec<String>,
-    /// 群名单：配了黑名单就对名单外的所有群截图，配了白名单则只对名单内的群截图。
-    pub channel: ChannelConfig,
 }
 
 impl Default for Config {
@@ -79,7 +78,6 @@ impl Default for Config {
             block_walled_sites: true,
             skip_official_bots: true,
             manual_channels: vec![],
-            channel: ChannelConfig::default(),
         }
     }
 }
@@ -1178,15 +1176,8 @@ pub fn handle(
         let user_id = user_id.as_str();
         let group_id = group_id.as_deref();
 
-        // 检查群组黑白名单；私聊没有群号，只看黑名单有没有点名这个会话
-        // （微信支付、银行通知这类服务号的私聊卡片不该截图）。
-        let allowed = match group_id {
-            Some(_) => config.channel.allows(group_id),
-            None => config
-                .channel
-                .allows_direct(&[msg_event.channel_id(), msg_event.user_id()]),
-        };
-        if !allowed || is_manual_only(&config, group_id) {
+        // 群聊范围由框架按 `[channels]` 统一把关（私聊同样看黑名单），这里只管手动名单。
+        if is_manual_only(&config, group_id) {
             return Ok(Some(ctx));
         }
 

@@ -62,8 +62,6 @@ pub struct Config {
         serialize_with = "targets_out"
     )]
     target: Vec<String>,
-    /// 在哪些群生效；两边都空 = 全部群。ID 怎么写的都对得上（见 [`crate::plugins::normalize_id`]）。
-    channel: ChannelConfig,
     /// 私聊里的撤回也存。
     private: bool,
     /// 管理员撤回别人的消息也存（清广告时会多一些）。
@@ -95,7 +93,6 @@ impl Default for Config {
         Self {
             enabled: false,
             target: Vec::new(),
-            channel: ChannelConfig::default(),
             private: true,
             operator_recalls: true,
             self_recalls: false,
@@ -130,7 +127,6 @@ impl PluginConfig for Config {
 pub(crate) const LABELS: &[(&str, &str)] = &[
     ("enabled", "启用"),
     ("target", "转存到（可写多个）"),
-    ("channel", "生效的群"),
     ("private", "私聊撤回也存"),
     ("operator_recalls", "管理员撤回的也存"),
     ("self_recalls", "自己撤回的也存"),
@@ -255,11 +251,18 @@ pub fn on_receive(ctx: &mut Context, writer: &LockedWriter) -> Option<BoxFuture<
     if let Some(id) = &group {
         note_seen(id);
     }
-    if !in_scope(&config, group.as_deref(), channel) {
+    let policy = ctx
+        .config
+        .read()
+        .unwrap()
+        .channel(Config::NAME)
+        .cloned()
+        .unwrap_or_default();
+    if !in_scope(&config, &policy, group.as_deref(), channel) {
         if let Some(id) = &group {
             debug!(
                 target: LOG_TARGET,
-                "群 {id} 不在 channel.white/black 名单里（或就是转存去处），跳过"
+                "群 {id} 不在 [channels.anti_recall] 名单里（或就是转存去处），跳过"
             );
         }
         return None;
@@ -1052,15 +1055,16 @@ fn is_destination(config: &Config, group: &str) -> bool {
     })
 }
 
-/// 这条事件归不归我们管：群聊看 `channel.white/black`（群号与频道号都认），
-/// 私聊看 `private` 开关。
-fn in_scope(config: &Config, group: Option<&str>, channel: &str) -> bool {
+/// 这条事件归不归我们管：群聊看 `[channels.anti_recall]`（群号与频道号都认），
+/// 私聊看 `private` 开关与黑名单。转存去处自己不记，否则会把转存的内容再转一遍。
+fn in_scope(config: &Config, policy: &ChannelConfig, group: Option<&str>, channel: &str) -> bool {
     match group {
         Some(group) => {
             // QQ 频道的 `channel_id` 与 `guild_id` 不是一个：名单里写哪个都算对上。
-            config.channel.allows_any([group, channel]) && !is_destination(config, group)
+            policy.allows_any([group, channel]) && !is_destination(config, group)
         }
-        None => config.private,
+        // 私聊没有群号，白名单管不着；黑名单可以点名这个会话。
+        None => config.private && policy.allows_direct(&[channel]),
     }
 }
 
@@ -1624,26 +1628,23 @@ fn describe(bot: &BotStatus, config: &Config) -> String {
 /// 名单现在的样子，加上「这个群到底有没有消息进来过」。
 ///
 /// 只有其中一个群生效时，症结几乎都能在这里看出来：写错的群号永远不会打勾。
-fn scope_lines(config: &Config) -> Vec<String> {
+fn scope_lines(config: &Config, policy: &ChannelConfig) -> Vec<String> {
     let mut lines = Vec::new();
-    if config.channel.white.is_empty() {
-        if config.channel.black.is_empty() {
-            lines.push("生效的群：全部群（channel.white 是空的）".to_string());
+    if policy.white.is_empty() {
+        if policy.black.is_empty() {
+            lines.push("生效的群：全部群（[channels.anti_recall] 没配白名单）".to_string());
         } else {
             lines.push(format!(
-                "生效的群：除了 {}（channel.black）",
-                config.channel.black.join("、")
+                "生效的群：除了 {}（黑名单）",
+                policy.black.join("、")
             ));
         }
         return lines;
     }
-    let (seen, silent): (Vec<&String>, Vec<&String>) = config
-        .channel.white
-        .iter()
-        .partition(|id| seen_before(id));
+    let (seen, silent): (Vec<&String>, Vec<&String>) =
+        policy.white.iter().partition(|id| seen_before(id));
     let listed = if silent.is_empty() {
-        config
-            .channel
+        policy
             .white
             .iter()
             .map(|id| format!("{id} ✓"))
@@ -1651,13 +1652,9 @@ fn scope_lines(config: &Config) -> Vec<String> {
             .join("、")
     } else if seen.is_empty() {
         // 刚启动，一个群都还没说过话：别把整张名单都标成可疑。
-        format!(
-            "{}（这次启动还没收到过这几个群的消息）",
-            config.channel.white.join("、")
-        )
+        format!("{}（这次启动还没收到过这几个群的消息）", policy.white.join("、"))
     } else {
-        config
-            .channel
+        policy
             .white
             .iter()
             .map(|id| match seen.contains(&id) {
@@ -1667,12 +1664,9 @@ fn scope_lines(config: &Config) -> Vec<String> {
             .collect::<Vec<_>>()
             .join("、")
     };
-    lines.push(format!(
-        "生效的群：{} 个 —— {listed}",
-        config.channel.white.len()
-    ));
-    if !config.channel.black.is_empty() {
-        lines.push(format!("不生效的群：{}（channel.black）", config.channel.black.join("、")));
+    lines.push(format!("生效的群：{} 个 —— {listed}", policy.white.len()));
+    if !policy.black.is_empty() {
+        lines.push(format!("不生效的群：{}（黑名单）", policy.black.join("、")));
     }
     let destinations = config
         .target
@@ -1680,7 +1674,7 @@ fn scope_lines(config: &Config) -> Vec<String> {
         .filter(|entry| entry.len() == strip_private(entry).len())
         .collect::<Vec<_>>();
     for group in destinations {
-        if config.channel.white.iter().any(|id| crate::plugins::normalize_id(id) == crate::plugins::normalize_id(group)) {
+        if policy.white.iter().any(|id| crate::plugins::normalize_id(id) == crate::plugins::normalize_id(group)) {
             lines.push(format!(
                 "群 {group} 既是转存去处又在白名单里：它自己的撤回不转存（不然会一直自己转自己）。"
             ));
@@ -1701,7 +1695,14 @@ pub(crate) fn live(ctx: &Context) -> serde_json::Value {
         let lead = if config.enabled { "转存到" } else { "打开后转存到" };
         lines.push(format!("{lead}：{}", describe(bot, &config)));
     }
-    lines.extend(scope_lines(&config));
+    let policy = ctx
+        .config
+        .read()
+        .unwrap()
+        .channel(Config::NAME)
+        .cloned()
+        .unwrap_or_default();
+    lines.extend(scope_lines(&config, &policy));
     {
         let tally = tally();
         if tally.forwarded > 0 {
@@ -1980,126 +1981,115 @@ mod tests {
         <Config as Deserialize>::deserialize(value).unwrap()
     }
 
-    /// 白名单怎么写的都对得上：全角、空格、引号、从 QQ 里连「群号：」一起抄下来、手写的数字。
+    /// 名单怎么写的都对得上：全角、空格、引号、从 QQ 里连「群号：」一起抄下来、手写的数字。
+    /// 归一化在 [`ChannelConfig`] 的解析里，`[channels.anti_recall]` 读出来的就是它。
     #[test]
     fn whitelist_matches_ids_however_they_are_written() {
-        let config = config_from(
+        let policy: ChannelConfig = toml::from_str(
             r#"
-enabled = true
-[channel]
 white = ["ＱＱ群：１２３４５６", " 234567 ", 345678, "456789, 567890"]
 black = []
 "#,
-        );
+        )
+        .unwrap();
         assert_eq!(
-            config.channel.white,
+            policy.white,
             ["123456", "234567", "345678", "456789", "567890"],
             "数字、全角、空格与一格里的多个群号都该读进来"
         );
         for id in ["123456", "234567", "345678", "456789", "567890"] {
             assert!(
-                config.channel.allows_group(id),
+                policy.allows_group(id),
                 "{id} 应该在名单里：事件里的群号总是纯数字"
             );
         }
-        assert!(!config.channel.allows_group("111111"));
+        assert!(!policy.allows_group("111111"));
     }
 
-    /// 名单里写了个读不通的值，不能把整份配置（去处、开关）一起顶回默认值。
+    /// 名单里写了个读不通的值（这里写的是数字），不能把整份插件配置（去处、开关）一起顶回默认值。
     #[test]
     fn a_broken_list_entry_does_not_reset_the_whole_config() {
-        let config = config_from(
+        let app: crate::config::AppConfig = toml::from_str(
             r#"
+[anti_recall]
 enabled = true
 target = "280183116"
 retention_minutes = 30
-[channel]
+[channels.anti_recall]
 white = [123456, 234567]
-black = []
 "#,
-        );
+        )
+        .unwrap();
+        let config = <Config as Deserialize>::deserialize(app.plugins["anti_recall"].clone()).unwrap();
         assert!(config.enabled);
         assert_eq!(config.target, ["280183116"], "去处不该跟着名单一起丢");
         assert_eq!(config.retention_minutes, 30);
-        assert_eq!(config.channel.white.len(), 2);
+        assert_eq!(app.channel("anti_recall").unwrap().white.len(), 2);
+    }
+
+    fn policy(white: &[&str], black: &[&str]) -> ChannelConfig {
+        let owned = |list: &[&str]| list.iter().map(ToString::to_string).collect();
+        ChannelConfig {
+            white: owned(white),
+            black: owned(black),
+        }
     }
 
     /// 多个群都配进白名单时，每个群的事件都算在范围内——不是只认第一个。
     #[test]
     fn every_whitelisted_group_is_in_scope() {
-        let config = config_from(
-            r#"
-enabled = true
-target = "999999"
-[channel]
-white = ["111111", "222222", "333333"]
-black = []
-"#,
-        );
+        let config = config_from("enabled = true\ntarget = \"999999\"\n");
+        let policy = policy(&["111111", "222222", "333333"], &[]);
         for group in ["111111", "222222", "333333"] {
-            assert!(in_scope(&config, Some(group), group), "{group} 该生效");
+            assert!(in_scope(&config, &policy, Some(group), group), "{group} 该生效");
         }
-        assert!(!in_scope(&config, Some("444444"), "444444"), "名单外的群不生效");
+        assert!(!in_scope(&config, &policy, Some("444444"), "444444"), "名单外的群不生效");
     }
 
     /// QQ 频道里 `guild_id` 与 `channel_id` 不是一个：名单里写哪个都认。
     #[test]
     fn scope_accepts_the_channel_id_too() {
-        let config = config_from(
-            r#"
-enabled = true
-[channel]
-white = ["chan-42"]
-black = []
-"#,
-        );
-        assert!(in_scope(&config, Some("guild-7"), "chan-42"));
+        let config = config_from("enabled = true\n");
+        let policy = policy(&["chan-42"], &[]);
+        assert!(in_scope(&config, &policy, Some("guild-7"), "chan-42"));
     }
 
     /// 转存去处那个群不记自己的撤回（否则会把转存的内容再转一遍）。
     #[test]
     fn the_destination_group_is_out_of_scope() {
-        let config = config_from(
-            r#"
-enabled = true
-target = "222222"
-[channel]
-white = ["111111", "222222"]
-black = []
-"#,
-        );
-        assert!(in_scope(&config, Some("111111"), "111111"));
-        assert!(!in_scope(&config, Some("222222"), "222222"));
+        let config = config_from("enabled = true\ntarget = \"222222\"\n");
+        let policy = policy(&["111111", "222222"], &[]);
+        assert!(in_scope(&config, &policy, Some("111111"), "111111"));
+        assert!(!in_scope(&config, &policy, Some("222222"), "222222"));
     }
 
-    /// 黑名单仍然优先，两样都写时按「明确禁止」处理。
+    /// 黑名单优先：两样都写时按「明确禁止」处理。
     #[test]
-    fn blacklist_still_wins_after_normalizing() {
-        let config = config_from(
-            r#"
-enabled = true
-[channel]
-white = ["111111", "222222"]
-black = [" 222222 "]
-"#,
-        );
-        assert!(config.channel.allows_group("111111"));
-        assert!(!config.channel.allows_group("222222"));
+    fn blacklist_still_wins() {
+        let policy = policy(&["111111", "222222"], &["222222"]);
+        assert!(policy.allows_group("111111"));
+        assert!(!policy.allows_group("222222"));
     }
 
-    /// 私聊开关照旧；群名单不影响私聊。
+    /// 私聊开关照旧；白名单不影响私聊，黑名单可以点名一个私聊会话。
     #[test]
-    fn private_recalls_follow_the_switch() {
+    fn private_recalls_follow_the_switch_and_the_blacklist() {
+        let empty = ChannelConfig::default();
         let off = Config {
             private: false,
             ..Default::default()
         };
-        assert!(!in_scope(&off, None, ""));
+        assert!(!in_scope(&off, &empty, None, ""));
         let on = Config {
             private: true,
             ..Default::default()
         };
-        assert!(in_scope(&on, None, ""));
+        assert!(in_scope(&on, &empty, None, ""));
+        assert!(
+            in_scope(&on, &policy(&["1"], &[]), None, "private:9"),
+            "白名单只管群，私聊照旧"
+        );
+        assert!(!in_scope(&on, &policy(&[], &["private:9"]), None, "private:9"));
     }
 
     /// 去处可以写一个，也可以写多个；`private:` 认大小写；留空是号主自己的私聊。
@@ -2171,22 +2161,16 @@ target = ["280183116", "PRIVATE:3373167460", "123456, 234567"]
     #[test]
     fn the_console_card_marks_groups_that_never_spoke() {
         note_seen("111111");
-        let config = config_from(
-            r#"
-enabled = true
-[channel]
-white = ["111111", "222222"]
-black = ["333333"]
-"#,
-        );
-        let lines = scope_lines(&config).join("\n");
+        let config = config_from("enabled = true\n");
+        let policy = policy(&["111111", "222222"], &["333333"]);
+        let lines = scope_lines(&config, &policy).join("\n");
         assert!(lines.contains("111111 ✓"), "{lines}");
         assert!(lines.contains("222222（没收到过消息，群号对吗？）"), "{lines}");
         assert!(lines.contains("不生效的群：333333"), "{lines}");
 
         // 名单是空的就是全部群，不必逐个列。
         let all = config_from("enabled = true\n");
-        assert!(scope_lines(&all)[0].contains("全部群"));
+        assert!(scope_lines(&all, &ChannelConfig::default())[0].contains("全部群"));
     }
 
     /// 每个去处各排各的队：两张批次的键不一样，不会互相顶掉。

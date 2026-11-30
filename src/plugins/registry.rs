@@ -26,6 +26,7 @@ register_plugins!(
         display_name: "元事件过滤",
         section: "system",
         rank: 70,
+        scoped: false,
         summary: "过滤心跳与元事件，避免噪声进入流水线"
     },
     ctl {
@@ -33,6 +34,7 @@ register_plugins!(
         display_name: "插件控制",
         section: "system",
         rank: 10,
+        scoped: false,
         summary: "统一管理全部插件开关与配置；仅号主与 ctl.admins 可改，首次启用自动初始化，排期修改下次连接生效",
         commands: cmds![
             ("ctl / 控制 / 插件", "查看完整用法和示例"),
@@ -50,6 +52,10 @@ register_plugins!(
                 "恢复默认；整插件重置保留开关与管理员"
             ),
             ("ctl diff <插件>", "比较当前配置与默认值"),
+            (
+                "ctl scope <插件> [white|black|clear] [群号…]",
+                "看或改这个插件在哪些群生效：white 只在这些群、black 排除这些群、clear 不限；名单是覆盖写入"
+            ),
         ]
     },
     console {
@@ -57,6 +63,7 @@ register_plugins!(
         display_name: "本机控制台",
         section: "system",
         rank: 20,
+        scoped: false,
         summary: "把运行状况、插件配置、搭话与日志摆到本机网页上；只绑回环地址并要口令",
         on_init: Some(console::init),
         on_connected: Some(console::on_connected)
@@ -66,6 +73,7 @@ register_plugins!(
         display_name: "日志输出",
         section: "system",
         rank: 60,
+        scoped: false,
         summary: "将收到的消息打印到控制台日志"
     },
     recorder {
@@ -74,6 +82,7 @@ register_plugins!(
         display_name: "消息记录",
         section: "data",
         rank: 10,
+        scoped: false,
         summary: "把消息记录到数据库，为词云、统计等插件提供数据源",
         on_init: Some(recorder::init)
     },
@@ -143,6 +152,7 @@ register_plugins!(
         display_name: "开播提醒",
         section: "feed",
         rank: 10,
+        scoped: false,
         summary: "盯着配置好的抖音主播：开播、下播时各往指定群发一条短提醒；不取流、不登录。控制台里按群加主播、贴直播间链接自动取号、一键查开播状态与试发，开关与配置即改即生效",
         on_init: Some(live_remind::on_init)
     },
