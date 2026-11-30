@@ -1916,7 +1916,7 @@ async fn answer_clear(ctx: &Context, writer: &LockedWriter, group: &str) -> Resu
     };
     let text = message.text().trim().trim_start_matches(|c: char| !c.is_alphanumeric());
     let word = text.trim_end_matches(['。', '！', '!', '.', ' ']);
-    let yes = matches!(word, "确认" | "确定" | "确认清除" | "确定清除" | "清除确认" | "是");
+    let yes = matches!(word, "确认" | "确定" | "确认清除" | "确定清除" | "清除确认");
     let no = matches!(word, "取消" | "算了" | "不了" | "否" | "取消清除");
     if !yes && !no {
         return Ok(false);
