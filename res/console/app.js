@@ -9613,7 +9613,7 @@
     return h`<div class="section scope-editor">
       <div class="scope-editor-lead">
         <span class="scope-state" data-tone="${state.tone}">${icon(state.glyph)}<span>${state.label}</span></span>
-        <p class="field-hint">白名单非空时只放行名单里的群；黑名单命中即排除，优先于白名单。两边都空 = 所有群都生效。私聊不受白名单约束，黑名单可以点名会话。</p>
+        <p class="field-hint">白名单非空时只放行名单里的群；黑名单命中即排除，优先于白名单。两边都空 = 所有群都生效。私聊不受白名单约束，黑名单可以点名会话。进群、退群、入群申请这类通知也按群号算。</p>
       </div>
       <form class="settings-form" id="scope-form" data-scope-form="${plugin.name}" autocomplete="off" novalidate>
         <section class="card settings-block" aria-labelledby="${id}-white-title">
@@ -9697,7 +9697,7 @@
       <p class="section-meta" id="scope-count" role="status" tabindex="-1">${data.plugins.length} 个插件，${configured} 个配了范围</p>
       <div class="scope-list" id="scope-list">${scopeRows()}</div>
       <div class="scope-bulk" id="scope-bulk" role="region" aria-label="批量设置群聊范围" hidden>${scopeBulk()}</div>
-      <p class="note">先勾选要一起设置的插件，再挑一批群：一次写入，不必逐个打开插件页。勾选不跨页面保留。</p>
+      <p class="note">先勾选要一起设置的插件，再挑一批群：一次写入，不必逐个打开插件页。勾选不跨页面保留。消息与进群、退群、入群申请这类通知都按群号算，名单外的群一律不碰。</p>
     </div>`;
   }
 

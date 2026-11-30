@@ -407,7 +407,10 @@ impl Activation {
 
 /// 一条事件落在哪里：群里、私聊，或不该按群聊范围过滤的情形。
 ///
-/// 只有真正的消息事件才归群聊范围管；初始化与发送前钩子（BeforeSend）不归。
+/// 只要事件带着群号就归群聊范围管，不限消息：入群 / 退群通知、入群申请、撤回通知
+/// 都落在某个群里，按群号判定才对得上「这个插件在哪些群干活」。只认消息事件的话，
+/// 把「入群欢迎」配成白名单后，别的群进人照样会收到欢迎——名单配了却像没配。
+/// 初始化与发送前钩子（BeforeSend）不带会话归属，不归这一道门管。
 enum ScopeTarget {
     Any,
     /// 群号与子频道号都收：QQ 频道里这两者不是一个，名单里写哪个都该认。
@@ -418,15 +421,36 @@ enum ScopeTarget {
 
 impl ScopeTarget {
     fn capture(ctx: &Context) -> Self {
-        let Some(message) = ctx.as_message() else {
-            return Self::Any;
+        match &ctx.event {
+            EventType::Satori(raw) => Self::of_event(raw),
+            // 初始化与发送前钩子没有「这条事件落在哪个会话」。
+            _ => Self::Any,
+        }
+    }
+
+    /// 从一条 Satori 事件读出会话归属。消息、通知与申请用的是同一套顶层字段
+    /// （适配层归一化时都写 `group_id` / `channel_id` / `user_id`）。
+    fn of_event(raw: &crate::event::Event) -> Self {
+        use simd_json::derived::ValueObjectAccessAsScalar;
+        let field = |key: &str| {
+            raw.get_str(key)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
         };
-        match message.group_id() {
-            Some(group) => Self::Group(vec![group.to_string(), message.channel_id().to_string()]),
-            None => Self::Direct(vec![
-                message.channel_id().to_string(),
-                message.user_id().to_string(),
-            ]),
+        match (field("group_id"), field("channel_id")) {
+            (Some(group), channel) => {
+                let mut ids = vec![group];
+                ids.extend(channel);
+                Self::Group(ids)
+            }
+            // 私聊里的事件（消息、撤回、好友申请）：没有群号，黑名单可以点名会话或对方。
+            (None, Some(channel)) => {
+                let mut ids = vec![channel];
+                ids.extend(field("user_id"));
+                Self::Direct(ids)
+            }
+            // 既没有群也没有会话的元事件不按会话过滤。
+            (None, None) => Self::Any,
         }
     }
 
@@ -488,8 +512,10 @@ pub async fn do_connected(ctx: Context, writer: LockedWriter) -> Result<(), Plug
 pub fn receive(ctx: &mut Context, writer: &LockedWriter) -> BoxFuture<'static, ()> {
     let mut tasks = Vec::new();
     let active = Activation::capture(ctx);
+    // 与流水线同一道群聊范围：钩子在流水线之前跑，不在这里拦就绕过了 `[channels]`。
+    let target = ScopeTarget::capture(ctx);
     for (index, plugin) in get_plugins().iter().enumerate() {
-        if !active.on(index) {
+        if !active.on(index) || (plugin.scoped && !active.allows(index, &target)) {
             continue;
         }
         if let Some(hook) = plugin.on_receive
@@ -1018,6 +1044,58 @@ mod tests {
             !ScopeTarget::Direct(vec!["2".into()]).allows(&policy),
             "黑名单可以点名私聊"
         );
+    }
+
+    /// 入群通知、入群申请这类不是消息的事件也要按群号判定：只认消息事件的话，
+    /// 欢迎插件配了白名单，别人的群进人时照样会欢迎。
+    #[test]
+    fn notices_and_requests_carry_their_group() {
+        use simd_json::json;
+        let target = |event: crate::event::Event| {
+            let ScopeTarget::Group(ids) = ScopeTarget::of_event(&event) else {
+                panic!("应当落在某个群里");
+            };
+            ids
+        };
+        let added = target(json!({
+            "satori_type": "guild-member-added",
+            "post_type": "notice",
+            "group_id": "123456",
+            "channel_id": "chan-1",
+            "user_id": "42"
+        }));
+        assert_eq!(added, ["123456", "chan-1"], "群号与子频道号都递进去");
+        let request = target(json!({
+            "satori_type": "guild-member-request",
+            "post_type": "request",
+            "group_id": "123456"
+        }));
+        assert_eq!(request, ["123456"], "没有子频道号也能按群号判定");
+
+        let policy = ChannelConfig {
+            white: vec!["123456".into()],
+            ..Default::default()
+        };
+        assert!(ScopeTarget::of_event(&json!({
+            "post_type": "notice",
+            "group_id": "123456"
+        }))
+        .allows(&policy));
+        assert!(!ScopeTarget::of_event(&json!({
+            "post_type": "notice",
+            "group_id": "999999"
+        }))
+        .allows(&policy));
+
+        // 私聊里的通知按会话与对方账号判，元事件不归范围管。
+        assert!(matches!(
+            ScopeTarget::of_event(&json!({"post_type": "notice", "channel_id": "private:7", "user_id": "7"})),
+            ScopeTarget::Direct(ids) if ids == ["private:7", "7"]
+        ));
+        assert!(matches!(
+            ScopeTarget::of_event(&json!({"post_type": "meta"})),
+            ScopeTarget::Any
+        ));
     }
 
     /// 名单里怎么写都能对上：数字、单个字符串（可带分隔符）、全角、空格、标签、引号。
