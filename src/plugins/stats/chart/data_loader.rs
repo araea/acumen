@@ -1,6 +1,6 @@
 use super::utils::format_thousands;
 use crate::db::bans;
-use crate::db::mentions;
+use crate::db::interactions;
 use crate::db::queries::{self, UserMetric};
 use crate::db::entity::{self, Entity as MessageLogs};
 use plotters::style::RGBColor;
@@ -749,26 +749,27 @@ pub async fn fetch_bar_data(
     Ok(bar_data)
 }
 
-/// 艾特榜：排被 @ 的人，或动手 @ 的人（方向见 mentions::Direction）。
+/// 互动榜：艾特与被回复（方向见 [`interactions::Direction`]）。
 ///
-/// 「我的」范围排群：我在哪些群被 @（或 @ 人）最多，一行一个群；
-/// 其余范围排人，发起者用消息里带的名字，目标用最近发言的昵称，都没有就退号码。
+/// 「我的」范围排群：我在哪些群被 @ / 被回复（或发起）最多，一行一个群；
+/// 其余范围排人，目标名字优先用记录里带的，没有就退到最近发言的昵称，再没有就退号码。
 #[allow(clippy::too_many_arguments)]
-pub async fn fetch_mention_bars(
+pub async fn fetch_interaction_bars(
     db: &DatabaseConnection,
+    kind: interactions::Kind,
     query_group: Option<&str>,
     query_user: Option<&str>,
     sender_id: &str,
     start_time: i64,
     end_time: i64,
     limit: usize,
-    direction: mentions::Direction,
+    direction: interactions::Direction,
 ) -> Result<Vec<BarData>, String> {
     let n = limit as u64;
 
     // 「我的」：按群合计。群头像从聚合表里取，与本群活跃榜同一出处。
     if let Some(user) = query_user.filter(|_| query_group.is_none()) {
-        let rows = mentions::ranking_in_guilds(db, user, start_time, end_time, n, direction)
+        let rows = interactions::ranking_in_guilds(db, kind, user, start_time, end_time, n, direction)
             .await
             .map_err(|e| e.to_string())?;
         let mut bars = Vec::with_capacity(rows.len());
@@ -799,7 +800,7 @@ pub async fn fetch_mention_bars(
         return Ok(bars);
     }
 
-    let rows = mentions::ranking(db, query_group, start_time, end_time, n, direction)
+    let rows = interactions::ranking(db, kind, query_group, start_time, end_time, n, direction)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -810,13 +811,12 @@ pub async fn fetch_mention_bars(
         sender_found |= is_sender;
         // 目标的名字段常是空的（实现端不带），退到最近发言里的昵称；
         // 头像同理，都没有就用 QQ 号拼头像地址，取不到头像是默认图，无妨。
-        let (nick, avatar) = if row.name.is_empty() {
-            mentions::latest_identity(db, query_group, &row.id)
-                .await
-                .unwrap_or_default()
-        } else {
-            (row.name, String::new())
-        };
+        // 记录里带了名字也别丢了头像：两样各取所长。
+        let (latest_nick, latest_avatar) = interactions::latest_identity(db, query_group, &row.id)
+            .await
+            .unwrap_or_default();
+        let nick = if row.name.is_empty() { latest_nick } else { row.name };
+        let avatar = latest_avatar;
         let label = if nick.is_empty() { row.id.clone() } else { nick };
         bars.push(BarData {
             label: if is_sender { format!("★ {label}") } else { label },
@@ -836,10 +836,10 @@ pub async fn fetch_mention_bars(
     // 榜外补位：发榜的人自己不在榜上时补一行，与发言榜同一规矩。
     if !sender_found
         && !sender_id.is_empty()
-        && let Ok(count) = mentions::total_for(db, query_group, sender_id, start_time, end_time, direction).await
+        && let Ok(count) = interactions::total_for(db, kind, query_group, sender_id, start_time, end_time, direction).await
         && count > 0
     {
-        let (nick, avatar) = mentions::latest_identity(db, query_group, sender_id)
+        let (nick, avatar) = interactions::latest_identity(db, query_group, sender_id)
             .await
             .unwrap_or_default();
         let label = if nick.is_empty() { sender_id.to_string() } else { nick };

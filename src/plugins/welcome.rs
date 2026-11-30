@@ -20,8 +20,9 @@
 //! - **申请审批**：附言里含关键词的自动同意；对不上的看 `reject` 决定拒绝还是留给人
 //!   （智能体的管理栏也看得到，见 [`crate::requests`]）。
 //! - **群管理指令**：群主、管理员发「欢迎」看本群的设置与待验证名单，「欢迎 预览」把提示
-//!   对自己发一遍，「欢迎 放行 @某人」手动放行；「欢迎 记录 [页码]」查看验证留档，
-//!   「欢迎 记录 清除 @某人」移除已经复核的留档。
+//!   对自己发一遍，「欢迎 放行 @某人」手动放行；「欢迎 记录 [页码]」查看验证留档（每条带编号），
+//!   「欢迎 记录 清除 1-20 25」按编号批量清除、回「确认清除」才动手，也可以点名或「全部」；
+//!   清除只动留档，不碰群成员与潜水名单。
 //!
 //! 默认文案的取舍：一句欢迎、一句规矩、一句后果，短到在手机上一屏读完；口吻是「有人
 //! 管、但不凶」——后果写明白（多久、会怎样），不加感叹号堆砌与「警告」字样。欢迎词给了
@@ -44,7 +45,7 @@ use simd_json::derived::{ValueObjectAccess, ValueObjectAccessAsScalar};
 use simd_json::prelude::ValueAsScalar;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const LOG_TARGET: &str = "Plugin/Welcome";
 
@@ -1129,6 +1130,8 @@ pub fn handle(ctx: Context, writer: LockedWriter) -> BoxFuture<'static, Result<O
                     && run_command(&ctx, &writer, &config, &group, matched).await?
                 {
                     true
+                } else if !echo && answer_clear(&ctx, &writer, &group).await? {
+                    true
                 } else if user != me {
                     verify_message(&ctx, &writer, &config, &group, &user).await?
                 } else {
@@ -1873,8 +1876,163 @@ fn usage() -> String {
      「欢迎 预览」把欢迎对自己发一遍；也可以预览 送别、移出、验证、提醒、答错、通过、超时\n\
      「欢迎 放行 @某人」让待验证的新人直接通过\n\
      「欢迎 记录 [页码]」查看未通过验证的留档，并核对真正的潜水状态\n\
-     「欢迎 记录 清除 @某人」移除已经复核的留档（未通过验证不等于潜水）"
+     「欢迎 记录 清除 1-20 25」按编号批量清除留档，也可以「全部」「全部 除 3 7」；\n\
+     回「确认清除」才删。清除留档不会移出群，也不改动潜水名单"
         .into()
+}
+
+/// 一次待确认的批量清除。存的是人（QQ 号）而不是序号：确认前有人通过、退群、
+/// 又有新人进来，序号会挪位，照着序号删就可能删错。
+#[derive(Clone)]
+struct ClearPlan {
+    group: String,
+    operator: String,
+    ids: Vec<String>,
+    count: usize,
+    at: Instant,
+}
+
+/// 确认的有效期与潜水那边的移出确认一致，短到不会误接很久以后的一句「确认」。
+const CLEAR_WITHIN: Duration = Duration::from_mins(2);
+
+static CLEAR_PLANS: Mutex<Vec<ClearPlan>> = Mutex::new(Vec::new());
+
+fn clear_plans() -> std::sync::MutexGuard<'static, Vec<ClearPlan>> {
+    let mut plans = CLEAR_PLANS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    plans.retain(|plan| plan.at.elapsed() < CLEAR_WITHIN);
+    plans
+}
+
+fn take_clear_plan(group: &str, operator: &str) -> Option<ClearPlan> {
+    let mut plans = clear_plans();
+    let index = plans.iter().position(|plan| plan.group == group && plan.operator == operator)?;
+    Some(plans.remove(index))
+}
+
+/// 不带前缀的「确认 / 取消」：这个人有一件等着确认的批量清除时才接。
+async fn answer_clear(ctx: &Context, writer: &LockedWriter, group: &str) -> Result<bool, PluginError> {
+    let Some(message) = ctx.as_message() else {
+        return Ok(false);
+    };
+    let text = message.text().trim().trim_start_matches(|c: char| !c.is_alphanumeric());
+    let word = text.trim_end_matches(['。', '！', '!', '.', ' ']);
+    let yes = matches!(word, "确认" | "确定" | "确认清除" | "确定清除" | "清除确认" | "是");
+    let no = matches!(word, "取消" | "算了" | "不了" | "否" | "取消清除");
+    if !yes && !no {
+        return Ok(false);
+    }
+    let user = message.user_id().to_string();
+    if !clear_plans().iter().any(|plan| plan.group == group && plan.operator == user) {
+        return Ok(false);
+    }
+    let reply_to = message.message_id().to_string();
+    if !yes {
+        take_clear_plan(group, &user);
+        send_msg(
+            ctx,
+            writer.clone(),
+            Some(group),
+            None,
+            Message::new().reply(&reply_to).text("好，留档都留着。"),
+        )
+        .await?;
+        return Ok(true);
+    }
+    let Some(plan) = take_clear_plan(group, &user) else {
+        return Ok(false);
+    };
+    let removed = records::clear(&ctx.bot.self_id(), group, &plan.ids).await;
+    let mut text = if removed.is_empty() {
+        "这些人的留档已经不在本群了（可能刚通过、退群或过期），没有要删的。".to_string()
+    } else {
+        let names = removed.iter().take(6).map(|record| record.name.clone()).collect::<Vec<_>>().join("、");
+        format!(
+            "已清除 {} 条验证留档：{}{}。",
+            removed.len(),
+            names,
+            if removed.len() > 6 { format!(" 等 {} 人", removed.len()) } else { String::new() },
+        )
+    };
+    let missed = plan.count.saturating_sub(removed.len());
+    if missed > 0 && !removed.is_empty() {
+        text.push_str(&format!("\n另有 {missed} 人已经不在留档里，跳过了。"));
+        text.push_str("\n（可能刚通过、退群或过期；潜水状态仍以「潜水」重新查的为准。）");
+    }
+    send_msg(
+        ctx,
+        writer.clone(),
+        Some(group),
+        None,
+        Message::new().reply(&reply_to).text(text),
+    )
+    .await?;
+    Ok(true)
+}
+
+/// 记下一件待确认的批量清除，并说清楚要删谁。
+#[allow(clippy::too_many_arguments)]
+async fn plan_clear(
+    ctx: &Context,
+    writer: &LockedWriter,
+    group: &str,
+    reply_to: &str,
+    operator: &str,
+    prefix: &str,
+    picked: Vec<(usize, records::Record)>,
+) -> Result<(), PluginError> {
+    if picked.is_empty() {
+        send_msg(
+            ctx,
+            writer.clone(),
+            Some(group),
+            None,
+            Message::new()
+                .reply(reply_to)
+                .text(format!("没有找到要清除的留档。发「{prefix}欢迎 记录」看一眼编号。")),
+        )
+        .await?;
+        return Ok(());
+    }
+    let ids: Vec<String> = picked.iter().map(|(_, record)| record.user_id.clone()).collect();
+    let count = picked.len();
+    let shown = picked
+        .iter()
+        .take(6)
+        .map(|(no, record)| format!("#{no} {}", record.name))
+        .collect::<Vec<_>>()
+        .join("、");
+    let text = format!(
+        "将清除 {} 条留档：{}{}。\n留档只用于复核，清除不会移出群，也不改动潜水名单。\n{}",
+        picked.len(),
+        shown,
+        if picked.len() > 6 { format!(" 等 {} 人", picked.len()) } else { String::new() },
+        CLEAR_WITHIN.as_secs() / 60,
+    );
+    {
+        let mut plans = clear_plans();
+        plans.retain(|plan| !(plan.group == group && plan.operator == operator));
+        plans.push(ClearPlan {
+            group: group.to_string(),
+            operator: operator.to_string(),
+            ids,
+            count,
+            at: Instant::now(),
+        });
+    }
+    send_msg(
+        ctx,
+        writer.clone(),
+        Some(group),
+        None,
+        Message::new().reply(reply_to).text(text),
+    )
+    .await?;
+    Ok(())
+}
+
+/// 指令前缀的第一种，用来把「怎么发」写清楚。
+fn first_prefix(ctx: &Context) -> String {
+    command::get_prefixes(ctx).into_iter().next().unwrap_or_default()
 }
 
 async fn run_command(ctx: &Context, writer: &LockedWriter, config: &Config, group: &str, matched: CommandMatch) -> Result<bool, PluginError> {
@@ -1889,9 +2047,10 @@ async fn run_command(ctx: &Context, writer: &LockedWriter, config: &Config, grou
     let prefixed = !command::get_prefixes(ctx).iter().all(String::is_empty);
     // 只是看的（设置、留档、用法）谁都能用；预览会在群里发提示，放行、清除留档是动手，
     // 这几样要群主、管理员与号主。
+    let clears = matches!(word, "记录" | "留档")
+        && ["清除", "移除", "删除"].iter().any(|kw| rest.starts_with(kw));
     let viewing = matches!(word, "" | "状态" | "设置" | "帮助" | "-h" | "help")
-        || (matches!(word, "记录" | "留档")
-            && !rest.split_whitespace().next().is_some_and(|word| matches!(word, "清除" | "移除" | "删除")));
+        || (matches!(word, "记录" | "留档") && !clears);
     let staff = crate::access::is_group_staff(ctx, writer, group).await;
     if !staff && !viewing {
         // 没有指令前缀时「欢迎 新朋友」只是在聊天，不接话。
@@ -1910,42 +2069,62 @@ async fn run_command(ctx: &Context, writer: &LockedWriter, config: &Config, grou
             }
         }
         "记录" | "留档" => {
-            let clear = rest.split_whitespace().next().is_some_and(|word| matches!(word, "清除" | "移除" | "删除"));
-            if clear {
-                let ids = command_ids(&matched, rest, &ctx.bot.self_id());
-                if ids.is_empty() {
-                    reply("要清除谁的留档？发「欢迎 记录 清除 @某人」（也可以写号码）".into()).await?;
-                    return Ok(true);
-                }
+            let clear_kw = ["清除", "移除", "删除"].into_iter().find(|kw| rest.starts_with(kw));
+            if let Some(clear_kw) = clear_kw {
                 let me = ctx.bot.self_id();
-                let mut removed = Vec::new();
-                let mut missed = Vec::new();
-                for id in ids {
-                    match records::take(&me, group, &id).await {
-                        Some(record) => removed.push(record.name),
-                        None => missed.push(id),
+                let me_user = message.user_id().to_string();
+                let all = records::list(config, &me, group).await;
+                // @ 点名走账号，其余写法（1-20、全部、全部 除 3 7）走编号。
+                // 两种不混用：混着写时序号可能已经因为点名而挪位，宁可让人分开来。
+                let at_ids = command_ids(&matched, "", &me);
+                let picked: Vec<(usize, records::Record)> = if at_ids.is_empty() {
+                    let selector = rest[clear_kw.len()..].trim();
+                    if selector.is_empty() {
+                        reply(format!(
+                            "要清除哪些留档？按编号写，如「{prefix}欢迎 记录 清除 1-20 25」，或「{prefix}欢迎 记录 清除 全部」；也可以直接 @人。",
+                            prefix = first_prefix(ctx),
+                        ))
+                        .await?;
+                        return Ok(true);
                     }
-                }
-                let mut text = if removed.is_empty() {
-                    "没有找到要清除的验证留档。".to_string()
+                    match crate::selection::picks(selector, all.len()) {
+                        Ok(picks) => picks
+                            .into_iter()
+                            .filter_map(|no| {
+                                usize::try_from(no)
+                                    .ok()
+                                    .and_then(|no| all.get(no - 1))
+                                    .cloned()
+                                    .map(|record| (no as usize, record))
+                            })
+                            .collect(),
+                        Err(error) => {
+                            reply(error).await?;
+                            return Ok(true);
+                        }
+                    }
                 } else {
-                    let names = removed.iter().take(6).cloned().collect::<Vec<_>>().join("、");
-                    format!(
-                        "已清除 {} 人的验证留档：{}{}。",
-                        removed.len(),
-                        names,
-                        if removed.len() > 6 { format!(" 等 {} 人", removed.len()) } else { String::new() },
-                    )
+                    let missed: Vec<&String> = at_ids
+                        .iter()
+                        .filter(|id| !all.iter().any(|record| &record.user_id == *id))
+                        .collect();
+                    if !missed.is_empty() && missed.len() == at_ids.len() {
+                        let ids = missed.iter().take(6).map(|id| id.as_str()).collect::<Vec<_>>().join("、");
+                        reply(format!(
+                            "没有找到要清除的留档：{ids}{} 不在本群留档里。",
+                            if missed.len() > 6 { format!(" 等 {} 人", missed.len()) } else { String::new() },
+                        ))
+                        .await?;
+                        return Ok(true);
+                    }
+                    all.iter()
+                        .enumerate()
+                        .filter(|(_, record)| at_ids.contains(&record.user_id))
+                        .map(|(index, record)| (index + 1, record.clone()))
+                        .collect()
                 };
-                if !missed.is_empty() {
-                    let ids = missed.iter().take(6).cloned().collect::<Vec<_>>().join("、");
-                    text.push_str(&format!(
-                        "\n{}{} 不在本群留档里。",
-                        ids,
-                        if missed.len() > 6 { format!(" 等 {} 人", missed.len()) } else { String::new() },
-                    ));
-                }
-                reply(text).await?;
+                let prefix = first_prefix(ctx);
+                plan_clear(ctx, writer, group, &message_id, &me_user, &prefix, picked).await?;
             } else {
                 let page = if rest.is_empty() { 1 } else { rest.parse::<usize>().unwrap_or(0) };
                 records::show(ctx, writer, config, group, page, &message_id).await?;

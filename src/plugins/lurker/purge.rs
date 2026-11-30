@@ -318,6 +318,9 @@ async fn run(ctx: &Context, writer: &LockedWriter, id: i64) {
                 Ok(_) => {
                     kicked += 1;
                     failures = 0;
+                    // 人已经不是群成员了，入群验证留档也就没有复核的意义；
+                    // 与欢迎插件联动清掉，免得「留档里还有人、群里已经不在」。
+                    crate::plugins::welcome::records::forget(&ctx.bot.self_id(), &group, &target.id).await;
                     Outcome { id: target.id.clone(), name: target.name.clone(), result: Fate::Removed, note: String::new(), at: now }
                 }
                 Err(error) => {

@@ -82,6 +82,12 @@ pub fn init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
                 .if_not_exists()
                 .to_owned(),
             sea_orm::sea_query::Index::create()
+                .name("idx_records_message_id")
+                .table(RecordEntity)
+                .col(entity::Column::MessageId)
+                .if_not_exists()
+                .to_owned(),
+            sea_orm::sea_query::Index::create()
                 .name("idx_records_time")
                 .table(RecordEntity)
                 .col(entity::Column::Time)
@@ -109,7 +115,12 @@ pub fn init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
             warn!(target: LOG_TARGET, "艾特记录表初始化失败: {}", e);
         }
 
-        // 6. 注册每日数据清理任务
+        // 6. 回复记录表（被回复/回复他人排行榜的数据源）
+        if let Err(e) = crate::db::replies::init(db).await {
+            warn!(target: LOG_TARGET, "回复记录表初始化失败: {}", e);
+        }
+
+        // 7. 注册每日数据清理任务
         let scheduler = ctx.scheduler.clone();
         let db_clone = ctx.db.clone();
         let config_clone = ctx.config.clone();
@@ -312,7 +323,7 @@ async fn insert(
         record.time_hour = Set(dt.hour() as i32);
         record.time_weekday = Set(dt.weekday().num_days_from_sunday() as i32);
     }
-    let (text_len, raw_text, at_targets) = parse_message_content(message, &mut record);
+    let (text_len, raw_text, at_targets, reply_to) = parse_message_content(message, &mut record);
     record.length = Set(text_len);
     let tokens = if raw_text.is_empty() {
         String::new()
@@ -358,7 +369,24 @@ async fn insert(
         })
         .collect();
 
-    // 消息插入 + 聚合 UPSERT + 艾特记录在同一事务内：要么同时生效，要么同时回滚
+    // 回复记录：回复段里只有被引消息的 ID，按它查一次原作者。查不到就不记——
+    // 消息可能是实现端没给全、也可能已被保留期清掉，不拿一个猜的名字充数。
+    let reply_row = match reply_to.as_deref().filter(|id| !id.is_empty()) {
+        Some(reply_id) => reply_author(ctx, &active_str(&record.guild_id), reply_id)
+            .await
+            .filter(|author| !author.is_empty())
+            .map(|atte_id| crate::db::replies::ReplyRow {
+                guild_id: active_str(&record.guild_id),
+                guild_name: active_str(&record.guild_name),
+                message_id: active_str(&record.message_id),
+                atter_id: active_str(&record.user_id),
+                atte_id,
+                time,
+            }),
+        None => None,
+    };
+
+    // 消息插入 + 聚合 UPSERT + 艾特 / 回复记录在同一事务内：要么同时生效，要么同时回滚
     let inserted = ctx
         .db
         .transaction(|txn| {
@@ -367,6 +395,8 @@ async fn insert(
                 crate::db::stats::upsert_message_stats(txn, &delta).await?;
                 crate::db::mentions::insert(txn, &platform, &self_id, &mention_rows)
                 .await?;
+                crate::db::replies::insert(txn, &platform, &self_id, reply_row.as_ref())
+                .await?;
                 Ok::<(), sea_orm::DbErr>(())
             })
         })
@@ -374,6 +404,27 @@ async fn insert(
     if let Err(e) = inserted {
         error!(target: LOG_TARGET, "消息记录失败: {}", e);
     }
+}
+
+/// 被回复消息的作者。限定在同一个群，避免不同实现端的消息 ID 撞车时认错人。
+async fn reply_author(ctx: &Context, guild: &str, message_id: &str) -> Option<String> {
+    let backend = ctx.db.get_database_backend();
+    let stmt = if guild.is_empty() {
+        Statement::from_sql_and_values(
+            backend,
+            "SELECT user_id FROM message_records WHERE message_id = ? ORDER BY time DESC LIMIT 1",
+            vec![message_id.into()],
+        )
+    } else {
+        Statement::from_sql_and_values(
+            backend,
+            "SELECT user_id FROM message_records WHERE message_id = ? AND guild_id = ? ORDER BY time DESC LIMIT 1",
+            vec![message_id.into(), guild.into()],
+        )
+    };
+    let rows = ctx.db.query_all_raw(stmt).await.ok()?;
+    rows.first()
+        .and_then(|row| row.try_get::<String>("", "user_id").ok())
 }
 
 /// 读取 ActiveModel 字段当前值（未设置时返回默认值），用于构建统计聚合增量
@@ -398,12 +449,14 @@ fn active_str(v: &ActiveValue<String>) -> String {
     }
 }
 
-/// 解析消息段数组，提取富文本摘要、特征标记，并返回 (纯文本长度, 拼接后的纯文本, 艾特目标)。
-/// 艾特目标是消息里每个 @ 指向的人（QQ 号与段里带的名字），@全体成员不算。
+/// 解析消息段数组，提取富文本摘要、特征标记，并返回
+/// (纯文本长度, 拼接后的纯文本, 艾特目标, 被回复的消息 ID)。
+/// 艾特目标是消息里每个 @ 指向的人（QQ 号与段里带的名字），@全体成员不算；
+/// 同一条消息里把同一个人 @ 多遍只留一次，回复榜与艾特榜都按「一次消息」算。
 fn parse_message_content(
     msg_val: Option<&OwnedValue>,
     record: &mut RecordActiveModel,
-) -> (i32, String, Vec<(String, String)>) {
+) -> (i32, String, Vec<(String, String)>, Option<String>) {
     let mut rich_text = String::new();
     // 存储分段的纯文本，用于最终拼接 tokens
     let mut text_segments: Vec<String> = Vec::new();
@@ -414,6 +467,7 @@ fn parse_message_content(
     let mut at_count = 0;
     let mut face_count = 0;
     let mut at_targets: Vec<(String, String)> = Vec::new();
+    let mut reply_to: Option<String> = None;
 
     // 标记变量
     let mut is_anim_emoji = false;
@@ -468,7 +522,8 @@ fn parse_message_content(
                         } else {
                             rich_text.push_str(&format!("[@{qq}]"));
                             // 艾特目标：被艾特排行榜按它合计；名字段有就带上，没有留给查询时补。
-                            if !qq.is_empty() {
+                            // 一条消息里重复 @ 同一个人（引用回复时常见）只算一次。
+                            if !qq.is_empty() && !at_targets.iter().any(|(id, _)| *id == qq) {
                                 let name = data
                                     .and_then(|d| {
                                         d.get_str("name")
@@ -534,6 +589,17 @@ fn parse_message_content(
                     }
                     "reply" => {
                         is_reply_flag = true;
+                        // 回复段里只有被引消息的 ID；原作者等入库时查。
+                        if reply_to.is_none() {
+                            reply_to = data
+                                .and_then(|d| {
+                                    d.get_str("id")
+                                        .map(ToString::to_string)
+                                        .or_else(|| d.get_i64("id").map(|i| i.to_string()))
+                                        .or_else(|| d.get_u64("id").map(|i| i.to_string()))
+                                })
+                                .filter(|id| !id.is_empty());
+                        }
                         rich_text.push_str("[回复]");
                     }
                     "json" => rich_text.push_str("[卡片]"),
@@ -564,5 +630,5 @@ fn parse_message_content(
     record.is_poke = Set(is_poke);
     record.is_forward = Set(is_forward);
 
-    (text_char_count as i32, joined_text, at_targets)
+    (text_char_count as i32, joined_text, at_targets, reply_to)
 }

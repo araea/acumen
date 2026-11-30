@@ -19,6 +19,7 @@ mod release;
 mod render;
 mod requests;
 mod scheduler;
+mod selection;
 mod storage;
 mod template;
 mod text;

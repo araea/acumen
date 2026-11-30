@@ -60,3 +60,13 @@
 .records .foot .cmd {
   overflow-wrap: anywhere;
 }
+/* 编号是批量清除的把手：贴着行首、等宽数字，扫一眼就能把图上的人和指令里的序号对上。 */
+.records .record-row .no {
+  flex: 0 0 auto;
+  min-width: 2.2rem;
+  text-align: right;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-label-small-size);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}

@@ -11,10 +11,10 @@ use crate::plugins::stats::StatsConfig;
 
 use self::avatar::prepare_avatars;
 use self::data_loader::{
-    BanBoard, BarData, Rank, SeriesData, TextBoard, fetch_ban_bars, fetch_bar_data, fetch_line_data,
-    fetch_mention_bars,
+    BanBoard, BarData, Rank, SeriesData, TextBoard, fetch_ban_bars, fetch_bar_data,
+    fetch_interaction_bars, fetch_line_data,
 };
-use crate::db::mentions;
+use crate::db::interactions;
 use self::renderer::{BarUnit, draw_bar_chart, draw_line_chart, draw_message_type_ranking};
 use sea_orm::DatabaseConnection;
 
@@ -77,9 +77,9 @@ pub fn is_ban_ranking(data_type: &str) -> bool {
     BanBoard::parse(data_type).is_some()
 }
 
-/// 艾特榜：被艾特、艾特别人。
-pub fn is_mention_ranking(data_type: &str) -> bool {
-    MentionBoard::parse(data_type).is_some()
+/// 互动榜：艾特、被艾特、回复、被回复。
+pub fn is_interaction_ranking(data_type: &str) -> bool {
+    InteractionBoard::parse(data_type).is_some()
 }
 
 /// 文字类榜：按纯文本消息条数或文本字数排。
@@ -93,7 +93,7 @@ pub fn ranking_name(data_type: &str) -> &str {
     if let Some(board) = TextBoard::parse(data_type) {
         return board.name();
     }
-    if let Some(board) = MentionBoard::parse(data_type) {
+    if let Some(board) = InteractionBoard::parse(data_type) {
         return board.name();
     }
     BanBoard::parse(data_type).map_or(data_type, |board| board.name())
@@ -143,9 +143,10 @@ pub async fn generate(
 
     // 2. 柱状图 / 排行榜
     let (mut bar_data, unit, notes): (Vec<BarData>, BarUnit, Vec<String>) =
-        if let Some(board) = MentionBoard::parse(data_type) {
-            let bars = fetch_mention_bars(
+        if let Some(board) = InteractionBoard::parse(data_type) {
+            let bars = fetch_interaction_bars(
                 db,
+                board.kind,
                 query_group,
                 query_user,
                 sender_id,
@@ -246,31 +247,57 @@ pub async fn mine_range(
     mine::range_for(db, user_id, time_str).await
 }
 
-/// 艾特榜：排被 @ 的人（被艾特），或动手 @ 的人（艾特别人）。
+/// 互动榜：艾特与被回复，各自分「发起」与「被动」两个方向。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MentionBoard {
-    pub direction: mentions::Direction,
+pub struct InteractionBoard {
+    pub kind: interactions::Kind,
+    pub direction: interactions::Direction,
 }
 
-impl MentionBoard {
-    /// 指令里的数据类型 → 榜的种类；不是艾特榜返回 None。
+impl InteractionBoard {
+    /// 指令里的数据类型 → 榜的种类；不是互动榜返回 None。
     ///
-    /// 「艾特」单说指动手的那一方：跟「禁言」与「管理员禁言」的关系一样，
+    /// 单说「艾特」「回复」指动手的那一方——跟「禁言」与「管理员禁言」的关系一样，
     /// 被动的一方有「被」字打头，不会混。
     pub fn parse(data_type: &str) -> Option<Self> {
-        let direction = match data_type {
-            "被艾特" => mentions::Direction::Received,
-            "艾特" | "艾特别人" => mentions::Direction::Given,
+        let (kind, direction) = match data_type {
+            "被艾特" | "被提及" => (interactions::Kind::Mention, interactions::Direction::Received),
+            "艾特" | "艾特别人" | "艾特他人" | "艾特别人次数" => {
+                (interactions::Kind::Mention, interactions::Direction::Given)
+            }
+            "被回复" | "被回复次数" => (interactions::Kind::Reply, interactions::Direction::Received),
+            "回复" | "回复他人" | "回复他人次数" => {
+                (interactions::Kind::Reply, interactions::Direction::Given)
+            }
             _ => return None,
         };
-        Some(Self { direction })
+        Some(Self { kind, direction })
     }
 
     /// 榜名里数据类型那一段。
     pub fn name(self) -> &'static str {
-        match self.direction {
-            mentions::Direction::Received => "被艾特",
-            mentions::Direction::Given => "艾特别人",
+        match (self.kind, self.direction) {
+            (interactions::Kind::Mention, interactions::Direction::Received) => "被艾特",
+            (interactions::Kind::Mention, interactions::Direction::Given) => "艾特别人",
+            (interactions::Kind::Reply, interactions::Direction::Received) => "被回复",
+            (interactions::Kind::Reply, interactions::Direction::Given) => "回复他人",
         }
+    }
+}
+
+#[cfg(test)]
+mod interaction_tests {
+    use super::*;
+    use crate::db::interactions;
+
+    #[test]
+    fn parses_both_directions_of_both_boards() {
+        let board = InteractionBoard::parse("被回复次数").unwrap();
+        assert_eq!((board.kind, board.direction, board.name()), (interactions::Kind::Reply, interactions::Direction::Received, "被回复"));
+        let board = InteractionBoard::parse("回复").unwrap();
+        assert_eq!((board.kind, board.direction, board.name()), (interactions::Kind::Reply, interactions::Direction::Given, "回复他人"));
+        let board = InteractionBoard::parse("艾特别人次数").unwrap();
+        assert_eq!((board.kind, board.direction, board.name()), (interactions::Kind::Mention, interactions::Direction::Given, "艾特别人"));
+        assert!(InteractionBoard::parse("发言").is_none());
     }
 }

@@ -106,7 +106,7 @@ pub(super) async fn remember(p: &Pending, reason: &str, verify: &VerifyConfig) {
 }
 
 /// 通过、退群或被移出后，留档不再代表一个待复核的在群成员。
-pub(super) async fn forget(self_id: &str, group: &str, user_id: &str) {
+pub(crate) async fn forget(self_id: &str, group: &str, user_id: &str) {
     ARCHIVE
         .update(|archive| {
             let before = archive.entries.len();
@@ -118,15 +118,23 @@ pub(super) async fn forget(self_id: &str, group: &str, user_id: &str) {
         .await;
 }
 
-pub(super) async fn take(self_id: &str, group: &str, user_id: &str) -> Option<Record> {
+/// 确认之后按人一次性移除；返回真正删掉的记录（可能有人在这期间已经通过、退群或过期）。
+pub(super) async fn clear(self_id: &str, group: &str, user_ids: &[String]) -> Vec<Record> {
+    let wanted: std::collections::HashSet<&str> = user_ids.iter().map(String::as_str).collect();
     ARCHIVE
         .update(|archive| {
-            let index = archive.entries.iter().position(|old| {
-                old.self_id == self_id && old.group == group && old.user_id == user_id
+            let mut removed = Vec::new();
+            archive.entries.retain(|record| {
+                let hit = record.self_id == self_id
+                    && record.group == group
+                    && wanted.contains(record.user_id.as_str());
+                if hit {
+                    removed.push(record.clone());
+                }
+                !hit
             });
-            let changed = index.is_some();
-            let record = index.map(|index| archive.entries.remove(index));
-            (record, changed)
+            let changed = !removed.is_empty();
+            (removed, changed)
         })
         .await
 }
@@ -270,7 +278,7 @@ fn initial(name: &str) -> String {
         .map_or_else(|| "?".into(), |c| c.to_uppercase().collect())
 }
 
-fn row(record: &Record, review: &Review) -> String {
+fn row(record: &Record, review: &Review, no: usize) -> String {
     let mut meta = vec![esc(&record.user_id), mode_label(&record.mode).to_string()];
     if record.joined_at > 0 {
         meta.push(format!("{}进群", date(record.joined_at)));
@@ -280,7 +288,7 @@ fn row(record: &Record, review: &Review) -> String {
             format!(r#"<span class="tag review {class}">{}</span>"#, esc(&label))
         });
     format!(
-        r#"<div class="row record-row"><span class="av">{}</span><div class="who"><div class="name">{}</div><div class="meta">{}</div></div><div class="when"><div class="gone">{}</div><div class="meta">{review_tag}{}</div></div></div>"#,
+        r#"<div class="row record-row"><span class="no">#{no}</span><span class="av">{}</span><div class="who"><div class="name">{}</div><div class="meta">{}</div></div><div class="when"><div class="gone">{}</div><div class="meta">{review_tag}{}</div></div></div>"#,
         esc(&initial(&record.name)),
         esc(&record.name),
         meta.join(" · "),
@@ -314,7 +322,8 @@ fn page_html(
     let start = (page - 1) * PER_PAGE;
     let rows = records
         .iter()
-        .map(|record| row(record, review))
+        .enumerate()
+        .map(|(index, record)| row(record, review, start + index + 1))
         .collect::<String>();
     let mut tally = format!("<span>当前留档<b>{total}</b></span>");
     if reviewed {
@@ -334,7 +343,8 @@ fn page_html(
         })
         .unwrap_or_default();
     let mut footer = format!(
-        "<p><b>留存边界：</b>未通过后保留 {} 天，每群最多 {} 人；超期、超额都自动移除最旧记录。已复核的人可发「<span class=\"cmd\">{}欢迎 记录 清除 @某人</span>」移除留档。</p>",
+        "<p><b>留存边界：</b>未通过后保留 {} 天，每群最多 {} 人；超期、超额都自动移除最旧记录。</p>\
+         <p><b>批量清除：</b>按上面的编号发「<span class=\"cmd\">{}欢迎 记录 清除 1-20 25</span>」，也可以「<span class=\"cmd\">清除 全部</span>」「<span class=\"cmd\">清除 全部 除 3 7</span>」；回「确认清除」才删，留档只用于复核，不会移出群，也不改动潜水名单。</p>",
         verify.record_days,
         verify.record_limit,
         esc(prefix),
@@ -389,7 +399,7 @@ fn text_page(
             .map(|(_, label)| label)
             .unwrap_or_else(|| "未核对潜水状态".into());
         lines.push(format!(
-            "{}. {}（{}）｜{}｜{}｜{}｜{}",
+            "#{}. {}（{}）｜{}｜{}｜{}｜{}",
             (page - 1) * PER_PAGE + index + 1,
             record.name,
             record.user_id,
