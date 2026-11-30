@@ -27,7 +27,6 @@ fn card_theme(cfg: &AiNewsConfig) -> card::CardTheme {
     card::resolve_theme(&cfg.card_theme)
 }
 
-/// 全局频道过滤只约束群聊；显式加入的私聊目标不属于频道黑白名单。
 /// 这个推送目标现在该不该发。
 ///
 /// 两道门都要过：全局接收名单（这台机器人收哪些群），以及本插件的群聊范围
