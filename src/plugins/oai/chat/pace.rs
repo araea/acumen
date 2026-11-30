@@ -105,21 +105,61 @@ fn action() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^\[(poke:(\d{5,12})|dice|rps|wait:(\d+(?:\.\d+)?))\]$").unwrap())
 }
 
-/// 记录里戳一戳的占位写法：`[戳一戳]`、`[戳一戳 123456]`、`[戳一戳:123456]`，以及入站事件
-/// 那种 `[戳一戳：甲 戳了 乙]`。
+/// 记录里戳一戳的占位写法：`[戳一戳]`、`[戳一戳 123456]`、`[戳一戳:123456]`，入站事件
+/// 那种 `[戳一戳：甲 戳了 乙]`，以及模型自己缩写的 `[戳:123456]` / `[poke:123456]`。
 ///
 /// 那是记录对动作的描述，不是发出去的标记；模型照着自己的历史把它当正文写出来，
-/// 群里就多出一条文字「[戳一戳]」。带号码的还原成真戳，不带号码的无从知道戳谁，丢掉。
+/// 群里就多出一条文字「[戳一戳]」（线上记录 1958173 是更短的「[戳:2863937630] 怎么了」）。
+/// 带号码的还原成真戳，不带号码的无从知道戳谁，丢掉。标记不必独占一行：
+/// 和一句话写在同一行时，前面那一下照样是真戳，后面的正文照常发。
 fn poke_note() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"^[\[［]戳一戳(?:\s*[:：]?\s*(\d{5,12})|[:：][^\]］]{0,80})?[\]］]$").unwrap()
+        Regex::new(
+            r"[\[［]\s*(?:(?i:poke)\s*[:：]?\s*(\d{5,12})|戳一戳\s*(?:[:：]?\s*(\d{5,12})|[:：][^\]］]{0,80})?|戳\s*[:：]\s*(\d{5,12}))\s*[\]］]",
+        )
+        .unwrap()
     })
 }
 
-/// 这段文字是不是只有一个戳一戳占位符。
-pub(crate) fn is_poke_placeholder(text: &str) -> bool {
-    poke_note().is_match(text.trim())
+/// 摘掉文字里所有戳一戳标记，顺手记下第一个带号码的目标。
+///
+/// 返回 `(目标, 剩下的正文)`；一个标记都没有时正文原样借回，不白拷一份。
+fn take_poke_notes(text: &str) -> (Option<String>, std::borrow::Cow<'_, str>) {
+    let mut target = None;
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for caps in poke_note().captures_iter(text) {
+        let whole = caps.get(0).expect("regex match has group 0");
+        out.push_str(&text[cursor..whole.start()]);
+        cursor = whole.end();
+        if target.is_none() {
+            target = caps
+                .iter()
+                .skip(1)
+                .flatten()
+                .next()
+                .map(|found| found.as_str().to_string());
+        }
+    }
+    if cursor == 0 {
+        return (None, std::borrow::Cow::Borrowed(text));
+    }
+    out.push_str(&text[cursor..]);
+    (target, std::borrow::Cow::Owned(out))
+}
+
+/// 这段文字里有没有戳一戳标记（整行只有标记也算）。
+pub(crate) fn has_poke_placeholder(text: &str) -> bool {
+    poke_note().is_match(text)
+}
+
+/// 出站前的最后一道：文字里残留的戳一戳标记一律摘掉。
+///
+/// 走到 [`build_message`] 的还有工具参数那条路（模型把 `[戳:123]` 写进 `text`）；
+/// 那一层没有地方把它变成真戳，能做的只是不让方括号漏进群。
+fn strip_poke_notes(text: &str) -> std::borrow::Cow<'_, str> {
+    take_poke_notes(text).1
 }
 
 /// 解析出来但还没定形的一条：动作照原样，文字要先等断句分完剩下的额度。
@@ -146,6 +186,9 @@ pub(crate) fn parse(raw: &str, max_messages: usize, split_chars: usize) -> Speec
     let raw: &str = &raw;
     let mut drafts: Vec<(Draft, f32)> = Vec::new();
     let mut pending_wait = 0.0_f32;
+    // 已占用的「消息」条数。戳一戳是点头像的动作，不是一条消息，不占额度——
+    // 只发一句的群（搭话默认就一句）里，它占掉名额会把真正要说的话挤掉。
+    let mut messages = 0usize;
 
     for line in raw.lines() {
         let line = strip_decoration(line);
@@ -159,15 +202,17 @@ pub(crate) fn parse(raw: &str, max_messages: usize, split_chars: usize) -> Speec
         if protocol::is_reply_fragment(line) {
             continue;
         }
-        if let Some(caps) = poke_note().captures(line) {
-            if drafts.len() < max_messages
-                && let Some(target) = caps.get(1)
-            {
-                drafts.push((
-                    Draft::Nudge(target.as_str().to_string()),
-                    std::mem::take(&mut pending_wait),
-                ));
-            }
+        // 戳一戳标记：独占一行，或和一句话写在同一行。带号码的还原成真戳，
+        // 标记本身从正文里摘掉；剩下的正文接着按普通一行处理。
+        let (nudge, line) = take_poke_notes(line);
+        if let Some(target) = nudge {
+            drafts.push((
+                Draft::Nudge(target),
+                std::mem::take(&mut pending_wait),
+            ));
+        }
+        let line = line.trim();
+        if line.is_empty() {
             continue;
         }
         if let Some(caps) = action().captures(line) {
@@ -176,7 +221,7 @@ pub(crate) fn parse(raw: &str, max_messages: usize, split_chars: usize) -> Speec
                     .min(MAX_WAIT_SECONDS);
                 continue;
             }
-            if drafts.len() >= max_messages {
+            if messages >= max_messages {
                 continue;
             }
             let draft = match caps.get(2) {
@@ -184,12 +229,17 @@ pub(crate) fn parse(raw: &str, max_messages: usize, split_chars: usize) -> Speec
                 None if caps[1].starts_with("dice") => Draft::Act(Message::new().dice()),
                 None => Draft::Act(Message::new().rps()),
             };
+            // 骰子、猜拳要发成一条消息，占额度；`[poke:…]` 不占。
+            if !matches!(draft, Draft::Nudge(_)) {
+                messages += 1;
+            }
             drafts.push((draft, std::mem::take(&mut pending_wait)));
             continue;
         }
-        if drafts.len() >= max_messages {
+        if messages >= max_messages {
             continue;
         }
+        messages += 1;
         let (body, quote) = protocol::take_reply_markers(line);
         let reply = quote.is_some();
         let reply_to = match quote {
@@ -211,7 +261,7 @@ pub(crate) fn parse(raw: &str, max_messages: usize, split_chars: usize) -> Speec
     }
 
     // 没用完的额度就是还能换几次气；按出现顺序分给写得最长的那几行。
-    let mut spare = max_messages.saturating_sub(drafts.len());
+    let mut spare = max_messages.saturating_sub(messages);
     let mut out: Vec<Utterance> = Vec::new();
     for (draft, wait) in drafts {
         match draft {
@@ -300,6 +350,9 @@ fn build_message(body: &str) -> (Message, usize) {
     }
     // 字面的 `\n` 在这儿就还原成真换行，后面按标记定位的字节下标才对得上。
     let body = super::literal_newlines(&body);
+    // 戳一戳标记在文字路径上已经换成了真戳；走到这里的多半是工具参数里写进来的，
+    // 摘掉即可——方括号不能当正文发进群。
+    let body = strip_poke_notes(&body);
     let body = mark_bare_ats(&body);
     let body: &str = &body;
     let mut message = Message::new();
@@ -468,5 +521,55 @@ mod tests {
             ":77008028764738974"
         ));
         assert!(!protocol::is_split_reply_pair("[reply", "普通正文"));
+    }
+
+    #[test]
+    fn poke_marker_on_the_same_line_becomes_a_poke_and_keeps_the_text() {
+        // 线上记录 1958173：整行发成了文字「[戳:2863937630] 怎么了」。
+        let Speech::Say(rows) = parse("[戳:2863937630] 怎么了", 1, 120) else {
+            panic!("应该是一戳一句，而不是沉默");
+        };
+        assert_eq!(rows.len(), 2, "一下真戳 + 一句正文");
+        assert_eq!(rows[0].nudge.as_deref(), Some("2863937630"));
+        assert_eq!(text(&rows[1].message), "怎么了");
+    }
+
+    #[test]
+    fn every_poke_spelling_is_recognized() {
+        // 记录里的占位符（不带号码，无法还原）一律不发成文字。
+        for raw in ["[戳一戳]", "[戳一戳：甲 戳了 乙]", "［戳一戳］"] {
+            assert!(matches!(parse(raw, 2, 120), Speech::Silent), "{raw}");
+        }
+        // 带号码的几种写法都还原成真戳，不占消息额度。
+        for raw in [
+            "[戳:123456]",
+            "[戳：123456]",
+            "[戳一戳 123456]",
+            "[戳一戳:123456]",
+            "[poke:123456]",
+        ] {
+            let Speech::Say(rows) = parse(&format!("{raw}\n在吗"), 1, 120) else {
+                panic!("{raw} 应该是一戳一句");
+            };
+            assert_eq!(rows.len(), 2, "{raw}");
+            assert_eq!(rows[0].nudge.as_deref(), Some("123456"), "{raw}");
+            assert_eq!(text(&rows[1].message), "在吗", "{raw}");
+        }
+    }
+
+    #[test]
+    fn poke_placeholder_written_into_tool_text_is_stripped() {
+        let message = text_segments("怎么了 [戳:123456]");
+        assert_eq!(text(&message).trim(), "怎么了");
+    }
+
+    #[test]
+    fn plain_brackets_are_still_spoken() {
+        for raw in ["[笑]", "[doge]", "[戳]", "他说[戳:abc]不对"] {
+            let Speech::Say(rows) = parse(raw, 1, 120) else {
+                panic!("{raw} 不是戳一戳标记，应该照常发");
+            };
+            assert_eq!(text(&rows[0].message), raw, "{raw}");
+        }
     }
 }

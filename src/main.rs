@@ -10,6 +10,7 @@ mod event;
 mod log;
 mod http;
 mod links;
+mod maintenance;
 mod matcher;
 mod message;
 mod net;
@@ -80,6 +81,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     plugins::console::set_options(options);
     let config_path = "config.toml";
     release::refresh().await;
+    // 先把上一次没来得及收的垃圾扫掉，再开始写新的。
+    maintenance::sweep();
 
     let db = db::init().await.expect("数据库初始化失败");
 

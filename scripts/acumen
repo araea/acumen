@@ -99,6 +99,17 @@ write_if_changed() { # 路径 内容 权限
     printf '%s\n' "$2" > "$1.new" && chmod "$3" "$1.new" && mv -f "$1.new" "$1"
 }
 
+# svlogd 只清理自己滚出来的 @*.s；旧版本挂过日志处理器时留下的 @*.u 它一辈子不碰，
+# 换过 config 的目录也会攒着超出份数的旧卷。每次准备服务时按配置份数收一遍。
+prune_logs() { # 目录 保留份数
+    local dir=$1 keep=$2
+    [[ -d $dir ]] || return 0
+    find "$dir" -maxdepth 1 -type f -name '@*.u' -mmin +10 -delete 2>/dev/null
+    ls -1 "$dir"/@*.s 2>/dev/null | sort | awk -v k="$keep" '{a[NR]=$0} END{for(i=1;i<=NR-k;i++) print a[i]}' \
+        | while IFS= read -r old; do rm -f -- "$old"; done
+    return 0
+}
+
 ensure_service() {
     write_if_changed "$SV/run" "#!$PREFIX/bin/sh
 exec $PREFIX/bin/acumen serve 2>&1" 755
@@ -117,6 +128,7 @@ exec svlogd $LOGDIR" 755
     mkdir -p "$LOGDIR"
     write_if_changed "$LOGDIR/config" "s1048576
 n5" 644
+    prune_logs "$LOGDIR" 5
     # 管理面板：同一个可执行文件的 --panel，很轻，常开；知微停了它还在。
     write_if_changed "$PANEL/run" "#!$PREFIX/bin/sh
 exec $PREFIX/bin/acumen panel 2>&1" 755
@@ -132,6 +144,7 @@ exec svlogd $PANEL_LOGDIR" 755
     mkdir -p "$PANEL_LOGDIR"
     write_if_changed "$PANEL_LOGDIR/config" "s262144
 n2" 644
+    prune_logs "$PANEL_LOGDIR" 2
 }
 
 open_url() {

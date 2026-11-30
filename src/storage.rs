@@ -21,11 +21,16 @@ pub mod picture;
 ///
 /// 写文件时会按需建父目录；要先把目录建好再用，走 [`crate::plugins::get_data_dir`]。
 pub fn data_path(plugin: &str) -> io::Result<PathBuf> {
+    Ok(data_root()?.join(plugin))
+}
+
+/// 所有插件数据的总目录（`<可执行文件目录>/data`），不创建。
+pub fn data_root() -> io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
     let dir = exe
         .parent()
         .ok_or_else(|| io::Error::other("无法确定可执行文件所在目录"))?;
-    Ok(dir.join("data").join(plugin))
+    Ok(dir.join("data"))
 }
 
 /// 截到 `max_chars` 个字符（按字符不按字节），超出时补省略号。
