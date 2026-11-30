@@ -604,12 +604,19 @@ fn switched_off_owner(config: &crate::config::AppConfig, word: &str) -> Option<&
 /// 黑名单命中即排除；白名单非空时只放行名单内的群；两者都留空即对所有群生效。
 ///
 /// 黑名单优先于白名单——同时写进两边的群按"明确禁止"处理。
+///
+/// 名单里的 ID 与事件里的 ID 都先过 [`normalize_id`] 再比：从 QQ 里连「群号：」
+/// 一起抄下来、全角数字、前后空格、带引号、手写进 TOML 的数字，都要能对上。
+/// 以前是逐字节比，写得不"刚刚好"的群就永远不生效——配了三个群只有看着最正常的
+/// 那个起作用，正是这个原因。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChannelConfig {
     /// 白名单：非空时只在这些群生效
+    #[serde(deserialize_with = "deserialize_compare_ids")]
     pub white: Vec<String>,
     /// 黑名单：这些群一律不生效
+    #[serde(deserialize_with = "deserialize_compare_ids")]
     pub black: Vec<String>,
 }
 
@@ -625,17 +632,138 @@ impl ChannelConfig {
     /// 私聊是否放行。私聊没有群号，不受白名单约束；黑名单可以点名对方——
     /// 私聊频道 ID 或对方的账号（微信里公众号、服务通知也是这样的会话，如 `gh_xxxx`）。
     pub fn allows_direct(&self, ids: &[&str]) -> bool {
-        !ids.iter()
-            .any(|id| !id.is_empty() && self.black.iter().any(|black| black == id))
+        let ids: Vec<String> = ids.iter().map(|id| normalize_id(id)).collect();
+        !self
+            .black
+            .iter()
+            .map(|black| normalize_id(black))
+            .any(|black| ids.contains(&black))
     }
 
     /// 群是否放行。主动推送只发群，没有"私聊放行"这一说，因此单独一个入口。
     pub fn allows_group(&self, group_id: &str) -> bool {
-        if self.black.iter().any(|id| id == group_id) {
+        let id = normalize_id(group_id);
+        let listed = |list: &[String]| list.iter().any(|entry| normalize_id(entry) == id);
+        if listed(&self.black) {
             return false;
         }
-        self.white.is_empty() || self.white.iter().any(|id| id == group_id)
+        self.white.is_empty() || listed(&self.white)
     }
+
+    /// 几个 ID 里任意一个命中名单就算放行。群与频道的 ID 不是一个时（QQ 频道、
+    /// 部分实现端的 `channel_id` 与 `guild_id` 不同），问的人把两样都递进来。
+    pub fn allows_any<'a>(&self, ids: impl IntoIterator<Item = &'a str>) -> bool {
+        ids.into_iter()
+            .filter(|id| !id.is_empty())
+            .any(|id| self.allows_group(id))
+    }
+}
+
+/// 比对用的 ID 归一化：全角转半角、不分大小写、去掉空白、标点与零宽字符。
+///
+/// 与违禁词比对用的是同一套 [`crate::text::fold`]：两边都收拾成同一个样子再比，
+/// `ＱＱ群：123 456` 与事件里的 `123456` 才对得上。
+pub fn normalize_id(id: &str) -> String {
+    crate::text::fold(id)
+}
+
+/// 要拿去跟实现端对话的 ID（转存去处、推送目标）：只去首尾空白、全角转半角、去零宽
+/// 字符。`@`、`_`、`-` 这些在 ID 里带意思，不能像比对那样一起抹掉。
+pub fn clean_id(id: &str) -> String {
+    let text: String = id
+        .chars()
+        .filter_map(|c| match c {
+            '\u{3000}' => Some(' '),
+            '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0),
+            '\u{200B}'..='\u{200F}' | '\u{2060}' | '\u{FEFF}' | '\u{00AD}' => None,
+            other => Some(other),
+        })
+        .collect();
+    text.trim().to_string()
+}
+
+/// 从 QQ 里连标签一起抄下来的「群号：123456」：去掉前面那截，只留 ID。
+///
+/// 标签只认这几个常见的，写完标签带不带冒号都行；去完是空的就不动，
+/// 免得把一个真长得像标签的 ID 削没了。
+fn strip_label(text: &str) -> &str {
+    const LABELS: [&str; 8] = ["群号", "群聊", "频道号", "QQ群", "账号", "好友", "群", "QQ"];
+    for label in LABELS {
+        let Some(head) = text.get(..label.len()) else {
+            continue;
+        };
+        if !head.eq_ignore_ascii_case(label) {
+            continue;
+        }
+        let rest = text[label.len()..].trim_start_matches([':', '：', '=', ' ', '\t']);
+        if !rest.is_empty() {
+            return rest;
+        }
+    }
+    text
+}
+
+/// 名单与去处共用的一串 ID：数组（字符串或数字）或单个字符串（可带分隔符）都收。
+///
+/// `normalize` 决定每一格怎么收拾：名单取 [`normalize_id`]（折叠后比对），
+/// 去处取 [`clean_id`]（原样发给实现端）。
+fn id_input<'de, D>(deserializer: D, normalize: fn(&str) -> String) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Entry {
+        Text(String),
+        Number(i64),
+    }
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum List {
+        Many(Vec<Entry>),
+        One(Entry),
+    }
+
+    let entries = match List::deserialize(deserializer)? {
+        List::Many(items) => items,
+        List::One(one) => vec![one],
+    };
+    let mut out: Vec<String> = Vec::new();
+    for entry in entries {
+        let pieces: Vec<String> = match entry {
+            Entry::Number(number) => vec![number.to_string()],
+            Entry::Text(text) => {
+                let separators = [',', '，', '、', ';', '；', '|', '/', '\\'];
+                strip_label(&clean_id(&text))
+                    .split(|c: char| c.is_whitespace() || separators.contains(&c))
+                    .map(normalize)
+                    .collect()
+            }
+        };
+        for id in pieces {
+            if !id.is_empty() && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// [`ChannelConfig`] 的白/黑名单反序列化（[`id_input`] 的比对版）。
+pub fn deserialize_compare_ids<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    id_input(deserializer, normalize_id)
+}
+
+/// 去处、推送目标这类「之后要拿来发消息」的 ID 列表（[`id_input`] 的原样版）。
+pub fn deserialize_sendable_ids<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    id_input(deserializer, clean_id)
 }
 
 // ================= 工具函数 =================
@@ -770,5 +898,90 @@ mod tests {
             (plugin.validate_config)(&defaults)
                 .unwrap_or_else(|e| panic!("{} 的默认配置通不过自己的校验：{e}", plugin.name));
         }
+    }
+
+    /// 名单语义：黑名单优先于白名单，两个都空就对所有群生效，私聊不受群名单约束。
+    #[test]
+    fn channel_list_semantics() {
+        let empty = ChannelConfig::default();
+        assert!(empty.allows_group("1"), "两个名单都空时对所有群生效");
+
+        let black = ChannelConfig {
+            black: vec!["2".into()],
+            ..Default::default()
+        };
+        assert!(black.allows_group("1"), "只配黑名单时其余群照常生效");
+        assert!(!black.allows_group("2"));
+
+        let white = ChannelConfig {
+            white: vec!["1".into()],
+            ..Default::default()
+        };
+        assert!(white.allows_group("1"));
+        assert!(!white.allows_group("3"), "配了白名单就只对名单内的群生效");
+
+        let both = ChannelConfig {
+            white: vec!["1".into(), "2".into()],
+            black: vec!["2".into()],
+        };
+        assert!(!both.allows_group("2"), "黑名单优先于白名单");
+
+        assert!(white.allows(None), "私聊不受群名单约束");
+        assert!(!white.allows(Some("3")));
+        assert!(!white.allows_group(""), "空 ID 不会命中");
+    }
+
+    /// 名单里怎么写都能对上：数字、单个字符串（可带分隔符）、全角、空格、标签、引号。
+    #[test]
+    fn channel_ids_are_compared_after_normalizing() {
+        let parse = |text: &str| -> ChannelConfig {
+            let value: Value = toml::from_str(text).unwrap();
+            ChannelConfig::deserialize(value).unwrap()
+        };
+
+        let list = parse("white = [\"123456\", \"234567\"]");
+        assert!(list.allows_group("123456") && list.allows_group("234567"));
+        assert!(!list.allows_group("345678"));
+
+        let numbers = parse("white = [123456, 234567]");
+        assert_eq!(numbers.white, ["123456", "234567"], "手写的数字也读得进来");
+
+        let one_string = parse("white = \"123456, 234567\"");
+        assert_eq!(one_string.white, ["123456", "234567"]);
+
+        let written = parse("white = [\" 群号：１２３４５６ \", \"「234567」\"]");
+        assert!(
+            written.allows_group("123456"),
+            "全角数字、标签与空格都该抹平"
+        );
+        assert!(written.allows_group("234567"));
+
+        let mixed = parse("white = [111111, \"222222\"]");
+        assert!(mixed.allows_group("111111") && mixed.allows_group("222222"));
+
+        // 事件里的 ID 也不是永远干净：全角、多余空格都要能对上名单。
+        let plain = parse("white = [\"123456\"]");
+        assert!(plain.allows_group("123456 "));
+        assert!(plain.allows_group("１２３４５６"));
+    }
+
+    /// 私聊名单同样归一化后比对（黑名单点名对方）。
+    #[test]
+    fn direct_ids_are_compared_after_normalizing() {
+        let value: Value = toml::from_str("black = [\"WXID_ABC\"]").unwrap();
+        let config = ChannelConfig::deserialize(value).unwrap();
+        assert!(!config.allows_direct(&["wxid_abc"]));
+        assert!(config.allows_direct(&["wxid_other"]));
+    }
+
+    /// `allows_any` 给群与频道两个 ID，命中一个就放行。
+    #[test]
+    fn allows_any_takes_the_first_match() {
+        let config = ChannelConfig {
+            white: vec!["chan-42".into()],
+            ..Default::default()
+        };
+        assert!(config.allows_any(["guild-7", "chan-42"]));
+        assert!(!config.allows_any(["guild-7", ""]));
     }
 }

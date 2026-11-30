@@ -18,7 +18,13 @@
 //! 条目上，撤回时直接用。合并转发按「再发一张合并转发」还原（[`forward_card`]），取不到
 //! 或实现端不收就退成文字聊天记录；引用回复在正文前加一行「↪ 回复 谁：原话」。
 //!
-//! 去处留空就发到号主自己的私聊（QQ 里自己和自己的那个会话）：开了就能看到，不必先填什么。
+//! 去处可以写好几个（群、`private:QQ号`），每个去处各发一遍、各攒各的批次，谁也顶不掉谁；
+//! 一个都不写就发到号主自己的私聊（QQ 里自己和自己的那个会话）：开了就能看到，不必先填什么。
+//!
+//! 群名单按归一化后的 ID 比对（[`crate::plugins::normalize_id`]）：全角数字、前后空格、
+//! 引号、「群号：」这类抄下来的标签、一格写好几个群号，都能对上事件里的群号；QQ 频道的
+//! 子频道号与群号不是一个，写哪个也认。控制台的「现在的情况」会列出名单里每个群有没有
+//! 消息进来过——只有其中一个群生效时，一眼就能看出是哪个群号写错了。
 //! 控制台的插件页会显示去处、这次运行转存了几条，也能先发一条试试（[`live`]、[`test`]）；
 //! 试发走框架登记的连接，不必等插件先收到一条消息。
 //!
@@ -49,9 +55,14 @@ const LOG_TARGET: &str = "Plugin/AntiRecall";
 #[serde(default)]
 pub struct Config {
     enabled: bool,
-    /// 存到哪：群号；或 `private:QQ号`；留空 = 号主自己的私聊。
-    target: String,
-    /// 在哪些群生效；两边都空 = 全部群。
+    /// 存到哪：一个或多个「群号 / private:QQ号」；留空 = 号主自己的私聊。
+    /// 写一个字符串或一串数组都行；每个去处各发一遍，谁都不会被别处顶掉。
+    #[serde(
+        deserialize_with = "crate::plugins::deserialize_sendable_ids",
+        serialize_with = "targets_out"
+    )]
+    target: Vec<String>,
+    /// 在哪些群生效；两边都空 = 全部群。ID 怎么写的都对得上（见 [`crate::plugins::normalize_id`]）。
     channel: ChannelConfig,
     /// 私聊里的撤回也存。
     private: bool,
@@ -67,11 +78,23 @@ pub struct Config {
     retention_minutes: u64,
 }
 
+/// 去处写回配置：一个就写成字符串（与老配置长得一样），多个写成数组，没有就写空串。
+fn targets_out<S>(targets: &[String], serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    match targets {
+        [] => serializer.serialize_str(""),
+        [one] => serializer.serialize_str(one),
+        many => many.serialize(serializer),
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
             enabled: false,
-            target: String::new(),
+            target: Vec::new(),
             channel: ChannelConfig::default(),
             private: true,
             operator_recalls: true,
@@ -87,10 +110,14 @@ impl PluginConfig for Config {
     const NAME: &'static str = "anti_recall";
 
     fn check(&self) -> Result<(), String> {
-        let target = self.target.trim();
-        let id = target.strip_prefix("private:").unwrap_or(target);
-        if !target.is_empty() && (id.is_empty() || id.parse::<u64>().is_err()) {
-            return Err("target 写群号、private:QQ号，或留空（发到号主自己的私聊）".into());
+        for entry in &self.target {
+            let text = entry.trim();
+            let id = strip_private(text);
+            if id.is_empty() || id.chars().any(char::is_whitespace) {
+                return Err(format!(
+                    "target 里的「{text}」不像是群号或 private:QQ号；写群号、private:QQ号、数组写多个，或留空（发到号主自己的私聊）"
+                ));
+            }
         }
         if !(1..=1440).contains(&self.retention_minutes) {
             return Err("retention_minutes 须在 1–1440 之间".into());
@@ -102,7 +129,7 @@ impl PluginConfig for Config {
 /// 控制台上的字段名，按这个先后排。
 pub(crate) const LABELS: &[(&str, &str)] = &[
     ("enabled", "启用"),
-    ("target", "转存到"),
+    ("target", "转存到（可写多个）"),
     ("channel", "生效的群"),
     ("private", "私聊撤回也存"),
     ("operator_recalls", "管理员撤回的也存"),
@@ -222,10 +249,20 @@ pub fn on_receive(ctx: &mut Context, writer: &LockedWriter) -> Option<BoxFuture<
     };
     let config = get_config_or_default::<Config>(ctx);
     let group = raw.get_str("group_id").filter(|id| !id.is_empty()).map(str::to_owned);
-    match &group {
-        Some(id) if !config.channel.allows_group(id) || target_group(&config) == Some(id.as_str()) => return None,
-        None if !config.private => return None,
-        _ => {}
+    let channel = raw.get_str("channel_id").unwrap_or("");
+    // 见过的群都记一笔：名单里的群号写错了、或者群根本没消息进来，
+    // 控制台那张卡要能一眼看出来（见 [`live`]）。
+    if let Some(id) = &group {
+        note_seen(id);
+    }
+    if !in_scope(&config, group.as_deref(), channel) {
+        if let Some(id) = &group {
+            debug!(
+                target: LOG_TARGET,
+                "群 {id} 不在 channel.white/black 名单里（或就是转存去处），跳过"
+            );
+        }
+        return None;
     }
     match raw.get_str("satori_type").unwrap_or("") {
         "message-created" => {
@@ -948,6 +985,7 @@ async fn localize(content: &Message) -> Message {
 
 // ==================== 转存 ====================
 
+#[derive(Clone)]
 struct Recalled {
     kept: Kept,
     operator: String,
@@ -960,78 +998,193 @@ fn queue() -> &'static Mutex<HashMap<String, Vec<Recalled>>> {
     QUEUE.get_or_init(Default::default)
 }
 
-fn target_group(config: &Config) -> Option<&str> {
-    let target = config.target.trim();
-    (!target.is_empty() && !target.starts_with("private:")).then_some(target)
+/// 一个去处：群或私聊对象。
+type Place = (Option<String>, Option<String>);
+
+/// `private:QQ号` 后面的号码；不是私聊就原样返回。
+fn strip_private(target: &str) -> &str {
+    let target = target.trim();
+    match target.get(..8) {
+        Some(head) if head.eq_ignore_ascii_case("private:") => &target[8..],
+        _ => target,
+    }
 }
 
-/// 去处：(群号, 私聊对象)。留空就是号主自己的私聊（登录账号）。
-fn destination(bot: &BotStatus, config: &Config) -> Option<(Option<String>, Option<String>)> {
-    let target = config.target.trim();
-    if let Some(user) = target.strip_prefix("private:") {
-        return Some((None, Some(user.to_string())));
+/// 配置里的去处：写了几个就是几个；一个都没写就是号主自己的私聊。
+fn destinations(bot: &BotStatus, config: &Config) -> Vec<Place> {
+    let mut out: Vec<Place> = Vec::new();
+    let mut push = |place: Place| {
+        if !out.contains(&place) {
+            out.push(place);
+        }
+    };
+    for entry in &config.target {
+        let entry = entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let user = strip_private(entry);
+        if user.len() == entry.len() {
+            push((Some(crate::plugins::clean_id(entry)), None));
+        } else {
+            push((None, Some(crate::plugins::clean_id(user))));
+        }
     }
-    if !target.is_empty() {
-        return Some((Some(target.to_string()), None));
+    if out.is_empty() {
+        let me = bot.self_id();
+        if !me.is_empty() {
+            out.push((None, Some(me)));
+        }
     }
-    let me = bot.self_id();
-    (!me.is_empty()).then_some((None, Some(me)))
+    out.retain(|(group, user)| {
+        group.as_deref().is_some_and(|id| !id.is_empty()) || user.as_deref().is_some_and(|id| !id.is_empty())
+    });
+    out
 }
 
+/// 这个群是不是转存去处：往哪里转就在哪里不记，不然自己的转存会把一起去的新消息顶掉。
+fn is_destination(config: &Config, group: &str) -> bool {
+    let id = crate::plugins::normalize_id(group);
+    config.target.iter().any(|entry| {
+        let entry = entry.trim();
+        // `private:` 是私聊去处，跟群号无关。
+        entry.len() == strip_private(entry).len() && crate::plugins::normalize_id(entry) == id
+    })
+}
+
+/// 这条事件归不归我们管：群聊看 `channel.white/black`（群号与频道号都认），
+/// 私聊看 `private` 开关。
+fn in_scope(config: &Config, group: Option<&str>, channel: &str) -> bool {
+    match group {
+        Some(group) => {
+            // QQ 频道的 `channel_id` 与 `guild_id` 不是一个：名单里写哪个都算对上。
+            config.channel.allows_any([group, channel]) && !is_destination(config, group)
+        }
+        None => config.private,
+    }
+}
+
+/// 见过的群：归一化后的群号 → 最后一次收到消息的时刻。
+///
+/// 只给控制台那张卡用：名单里的群号写错了、或者那个群一直没消息，都能一眼看出来，
+/// 不必去翻日志。
+fn seen() -> &'static Mutex<HashMap<String, i64>> {
+    static SEEN: OnceLock<Mutex<HashMap<String, i64>>> = OnceLock::new();
+    SEEN.get_or_init(Default::default)
+}
+
+fn note_seen(group: &str) {
+    const LIMIT: usize = 512;
+    let id = crate::plugins::normalize_id(group);
+    if id.is_empty() {
+        return;
+    }
+    let mut all = seen()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if all.len() >= LIMIT && !all.contains_key(&id) {
+        all.retain(|_, at| now() - *at < 86_400);
+    }
+    all.insert(id, now());
+}
+
+/// 名单里这一项有没有消息进来过。
+fn seen_before(id: &str) -> bool {
+    seen()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .contains_key(&crate::plugins::normalize_id(id))
+}
+
+/// 一条转存发到哪个批次里：去处就是键，不同去处各攒各的。
+fn queue_key(place: &Place) -> String {
+    let (group, user) = place;
+    format!(
+        "{}|{}",
+        group.as_deref().unwrap_or(""),
+        user.as_deref().unwrap_or("")
+    )
+}
+
+/// 把这一条排进每个去处的待转队列；每个去处各起一个两秒的计时。
 fn enqueue(ctx: Context, writer: LockedWriter, config: &Config, item: Recalled) {
-    let Some((group, user)) = destination(&ctx.bot, config) else {
+    let places = destinations(&ctx.bot, config);
+    if places.is_empty() {
         warn!(target: LOG_TARGET, "没有转存去处：还没拿到登录账号，或设置 anti_recall.target");
         return;
-    };
-    let key = format!("{}|{}", group.as_deref().unwrap_or(""), user.as_deref().unwrap_or(""));
-    let first = {
-        let mut queue = queue().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let list = queue.entry(key.clone()).or_default();
-        list.push(item);
-        list.len() == 1
-    };
-    if !first {
-        return;
     }
-    let records = config.forward_records;
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        let mut batch = queue()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&key)
-            .unwrap_or_default();
-        for item in &mut batch {
-            item.kept.content = localize(&item.kept.content).await;
-        }
-        let count = batch.len() as u64;
-        let last = batch.last().map(|item| headline(item).lines().next().unwrap_or("").to_string());
-        let (group, user) = (group.as_deref(), user.as_deref());
-        let result = match deliver(&ctx, &writer, group, user, &batch, records).await {
-            Ok(()) => Ok(None),
-            // 带媒体的那条发不出去（实现端拒收某个资源、合并转发太大……）：退一步只发文字，
-            // 总比整条丢了强。
-            Err(error) => {
-                warn!(target: LOG_TARGET, "撤回的消息没转存出去，改发文字：{error}");
-                send_msg(&ctx, writer.clone(), group, user, plain(&batch, &error.to_string()))
-                    .await
-                    .map(|()| Some(error.to_string()))
-                    .map_err(|second| format!("{error}；只发文字也失败：{second}"))
-            }
-        };
-        let mut tally = tally();
-        match result {
-            Ok(degraded) => {
-                tally.forwarded += count;
-                tally.last = last.map(|line| (now(), line));
-                tally.error = degraded.map(|error| (now(), format!("{error}（已改发文字）")));
-            }
-            Err(error) => {
-                warn!(target: LOG_TARGET, "撤回的消息没转存出去：{error}");
-                tally.error = Some((now(), error));
+    let multi = places.len() > 1;
+    // 只给第一个去处记一次账：一条撤回转存到了三处，账上仍是一条。
+    let counted = places.first().cloned();
+    let mut started = Vec::new();
+    {
+        let mut queue = queue().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for place in places {
+            let key = queue_key(&place);
+            let list = queue.entry(key.clone()).or_default();
+            list.push(item.clone());
+            if list.len() == 1 {
+                started.push((key, place));
             }
         }
-    });
+    }
+    for (key, place) in started {
+        let (ctx, writer) = (ctx.clone(), writer.clone());
+        let records = config.forward_records;
+        let count_it = Some(&place) == counted.as_ref();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let mut batch = queue()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&key)
+                .unwrap_or_default();
+            for item in &mut batch {
+                item.kept.content = localize(&item.kept.content).await;
+            }
+            let count = batch.len() as u64;
+            let last = batch.last().map(|item| headline(item).lines().next().unwrap_or("").to_string());
+            let (group, user) = (place.0.as_deref(), place.1.as_deref());
+            let result = match deliver(&ctx, &writer, group, user, &batch, records).await {
+                Ok(()) => Ok(None),
+                // 带媒体的那条发不出去（实现端拒收某个资源、合并转发太大……）：退一步只发文字，
+                // 总比整条丢了强。
+                Err(error) => {
+                    warn!(target: LOG_TARGET, "撤回的消息没转存出去，改发文字：{error}");
+                    send_msg(&ctx, writer.clone(), group, user, plain(&batch, &error.to_string()))
+                        .await
+                        .map(|()| Some(error.to_string()))
+                        .map_err(|second| format!("{error}；只发文字也失败：{second}"))
+                }
+            };
+            let mut tally = tally();
+            match result {
+                Ok(degraded) => {
+                    if count_it {
+                        tally.forwarded += count;
+                    }
+                    tally.last = last.map(|line| (now(), line));
+                    tally.error = degraded.map(|error| (now(), format!("{error}（已改发文字）")));
+                }
+                Err(error) => {
+                    warn!(target: LOG_TARGET, "撤回的消息没转存出去：{error}");
+                    tally.error = Some((now(), error));
+                }
+            }
+            if multi {
+                debug!(
+                    target: LOG_TARGET,
+                    "撤回的消息转存到{}：{} 条",
+                    match (&place.0, &place.1) {
+                        (Some(group), _) => format!("群 {group}"),
+                        (None, Some(user)) => format!("私聊 {user}"),
+                        _ => "（空去处）".to_string(),
+                    },
+                    count
+                );
+            }
+        });
+    }
 }
 
 fn clock(at: i64) -> String {
@@ -1430,19 +1583,110 @@ fn tally() -> std::sync::MutexGuard<'static, Tally> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn describe(bot: &BotStatus, config: &Config) -> String {
-    match destination(bot, config) {
-        Some((Some(group), _)) => format!("群 {group}"),
-        Some((None, Some(user))) if config.target.trim().is_empty() => {
+/// 一处去处的说法。
+fn place_label(bot: &BotStatus, config: &Config, place: &Place) -> String {
+    match place {
+        (Some(group), _) => format!("群 {group}"),
+        (None, Some(user)) if config.target.is_empty() => {
             let login = bot.login_user.get();
             match login.name.as_deref().filter(|name| !name.is_empty()) {
-                Some(name) => format!("号主自己的私聊（{name} · {user}），在 QQ 里打开和自己的会话就能看到"),
+                Some(name) => {
+                    format!("号主自己的私聊（{name} · {user}），在 QQ 里打开和自己的会话就能看到")
+                }
                 None => format!("号主自己的私聊（{user}），在 QQ 里打开和自己的会话就能看到"),
             }
         }
-        Some((None, Some(user))) => format!("私聊 {user}"),
+        (None, Some(user)) => format!("私聊 {user}"),
         _ => "还没有去处".to_string(),
     }
+}
+
+/// 所有去处的一句话：写了一个就照原来的说法，写了几个就列出来。
+fn describe(bot: &BotStatus, config: &Config) -> String {
+    let places = destinations(bot, config);
+    match places.as_slice() {
+        [] => "还没有去处".to_string(),
+        [one] => place_label(bot, config, one),
+        many => {
+            let labels: Vec<String> = many
+                .iter()
+                .map(|place| match place {
+                    (Some(group), _) => format!("群 {group}"),
+                    (None, Some(user)) => format!("私聊 {user}"),
+                    _ => "（空去处）".to_string(),
+                })
+                .collect();
+            format!("{} 处：{}", many.len(), labels.join("、"))
+        }
+    }
+}
+
+/// 名单现在的样子，加上「这个群到底有没有消息进来过」。
+///
+/// 只有其中一个群生效时，症结几乎都能在这里看出来：写错的群号永远不会打勾。
+fn scope_lines(config: &Config) -> Vec<String> {
+    let mut lines = Vec::new();
+    if config.channel.white.is_empty() {
+        if config.channel.black.is_empty() {
+            lines.push("生效的群：全部群（channel.white 是空的）".to_string());
+        } else {
+            lines.push(format!(
+                "生效的群：除了 {}（channel.black）",
+                config.channel.black.join("、")
+            ));
+        }
+        return lines;
+    }
+    let (seen, silent): (Vec<&String>, Vec<&String>) = config
+        .channel.white
+        .iter()
+        .partition(|id| seen_before(id));
+    let listed = if silent.is_empty() {
+        config
+            .channel
+            .white
+            .iter()
+            .map(|id| format!("{id} ✓"))
+            .collect::<Vec<_>>()
+            .join("、")
+    } else if seen.is_empty() {
+        // 刚启动，一个群都还没说过话：别把整张名单都标成可疑。
+        format!(
+            "{}（这次启动还没收到过这几个群的消息）",
+            config.channel.white.join("、")
+        )
+    } else {
+        config
+            .channel
+            .white
+            .iter()
+            .map(|id| match seen.contains(&id) {
+                true => format!("{id} ✓"),
+                false => format!("{id}（没收到过消息，群号对吗？）"),
+            })
+            .collect::<Vec<_>>()
+            .join("、")
+    };
+    lines.push(format!(
+        "生效的群：{} 个 —— {listed}",
+        config.channel.white.len()
+    ));
+    if !config.channel.black.is_empty() {
+        lines.push(format!("不生效的群：{}（channel.black）", config.channel.black.join("、")));
+    }
+    let destinations = config
+        .target
+        .iter()
+        .filter(|entry| entry.len() == strip_private(entry).len())
+        .collect::<Vec<_>>();
+    for group in destinations {
+        if config.channel.white.iter().any(|id| crate::plugins::normalize_id(id) == crate::plugins::normalize_id(group)) {
+            lines.push(format!(
+                "群 {group} 既是转存去处又在白名单里：它自己的撤回不转存（不然会一直自己转自己）。"
+            ));
+        }
+    }
+    lines
 }
 
 /// 控制台插件页上的那张「现在的情况」：几行字，加一个试发按钮。
@@ -1457,22 +1701,28 @@ pub(crate) fn live(ctx: &Context) -> serde_json::Value {
         let lead = if config.enabled { "转存到" } else { "打开后转存到" };
         lines.push(format!("{lead}：{}", describe(bot, &config)));
     }
-    let tally = tally();
-    if tally.forwarded > 0 {
-        let last = tally
-            .last
-            .as_ref()
-            .map(|(at, line)| format!("，最近一条 {}：{}", clock(*at), line.trim_start_matches("🗑 ")))
-            .unwrap_or_default();
-        lines.push(format!("这次运行转存了 {} 条{last}", tally.forwarded));
-    } else if config.enabled {
-        lines.push("这次运行还没有人撤回过消息。".to_string());
-    }
-    if tally.missed > 0 {
-        lines.push(format!(
-            "有 {} 次撤回没找到原文：撤的是机器人启动、插件打开之前，或 {} 分钟以前的消息；QQ 端还得是知弦 0.37.1 以上（升级后重启手机才生效）。",
-            tally.missed, config.retention_minutes
-        ));
+    lines.extend(scope_lines(&config));
+    {
+        let tally = tally();
+        if tally.forwarded > 0 {
+            let last = tally
+                .last
+                .as_ref()
+                .map(|(at, line)| format!("，最近一条 {}：{}", clock(*at), line.trim_start_matches("🗑 ")))
+                .unwrap_or_default();
+            lines.push(format!("这次运行转存了 {} 条{last}", tally.forwarded));
+        } else if config.enabled {
+            lines.push("这次运行还没有人撤回过消息。".to_string());
+        }
+        if tally.missed > 0 {
+            lines.push(format!(
+                "有 {} 次撤回没找到原文：撤的是机器人启动、插件打开之前，或 {} 分钟以前的消息；QQ 端还得是知弦 0.37.1 以上（升级后重启手机才生效）。",
+                tally.missed, config.retention_minutes
+            ));
+        }
+        if let Some((at, error)) = &tally.error {
+            lines.push(format!("{} 转存失败：{error}", clock(*at)));
+        }
     }
     if config.enabled && config.forward_records {
         lines.push("合并转发会连里面的聊天记录一起转存成一张合并转发；引用回复会带上被引用的原话。".to_string());
@@ -1480,39 +1730,36 @@ pub(crate) fn live(ctx: &Context) -> serde_json::Value {
     if !config.self_recalls {
         lines.push("自己撤回自己的消息不转存；想拿自己的消息试，打开「自己撤回的也存」。".to_string());
     }
-    if let Some((at, error)) = &tally.error {
-        lines.push(format!("{} 转存失败：{error}", clock(*at)));
-    }
     serde_json::json!({ "lines": lines, "test": !links.is_empty() })
 }
 
-/// 往去处发一条说明，看看那边收不收得到。
+/// 往每个去处各发一条说明，看看那边收不收得到。
 pub(crate) async fn test(ctx: &Context) -> Result<String, String> {
     let config = get_config_or_default::<Config>(ctx);
     let links = satori::logins();
     if links.is_empty() {
         return Err("还没连上账号，等机器人连上再试".into());
     }
-    let mut sent = Vec::new();
+    let mut sent = 0usize;
     for (bot, writer) in links {
-        let Some((group, user)) = destination(&bot, &config) else {
-            continue;
-        };
         let mut ctx = ctx.clone();
         ctx.bot = bot.clone();
         let text = format!(
             "🗑 防撤回试发：{}有人撤回消息时，原文会像这样转存到这里。",
             if config.enabled { "" } else { "插件还没打开；打开后" }
         );
-        send_msg(&ctx, writer, group.as_deref(), user.as_deref(), Message::new().text(text))
-            .await
-            .map_err(|error| format!("发不出去：{error}"))?;
-        sent.push(describe(&bot, &config));
+        for place in destinations(&bot, &config) {
+            let (group, user) = (place.0.as_deref(), place.1.as_deref());
+            send_msg(&ctx, writer.clone(), group, user, Message::new().text(text.clone()))
+                .await
+                .map_err(|error| format!("发到{}失败：{error}", place_label(&bot, &config, &place)))?;
+            sent += 1;
+        }
     }
-    match sent.as_slice() {
-        [] => Err("没有去处：设置 target，或等登录账号就绪".into()),
-        [one] => Ok(format!("已发到{}", one.split('，').next().unwrap_or(one))),
-        many => Ok(format!("已发到 {} 处", many.len())),
+    match sent {
+        0 => Err("没有去处：设置 target，或等登录账号就绪".into()),
+        1 => Ok("已发到 1 处".into()),
+        many => Ok(format!("已发到 {many} 处")),
     }
 }
 
@@ -1712,6 +1959,242 @@ mod tests {
         assert!(body.contains("一条合并转发"));
         // 卡片另外发，正文里不再重复一遍聊天记录。
         assert!(!body.contains("合并转发里的聊天记录"));
+    }
+
+
+    // ===== 名单与去处：配几个群就该有几个生效 =====
+
+    fn bot(id: &str) -> BotStatus {
+        BotStatus {
+            adapter: "satori".into(),
+            platform: "red".into(),
+            login_user: crate::event::SharedLogin::new(crate::event::LoginUser {
+                id: id.into(),
+                ..Default::default()
+            }),
+        }
+    }
+
+    fn config_from(text: &str) -> Config {
+        let value: toml::Value = toml::from_str(text).unwrap();
+        <Config as Deserialize>::deserialize(value).unwrap()
+    }
+
+    /// 白名单怎么写的都对得上：全角、空格、引号、从 QQ 里连「群号：」一起抄下来、手写的数字。
+    #[test]
+    fn whitelist_matches_ids_however_they_are_written() {
+        let config = config_from(
+            r#"
+enabled = true
+[channel]
+white = ["ＱＱ群：１２３４５６", " 234567 ", 345678, "456789, 567890"]
+black = []
+"#,
+        );
+        assert_eq!(
+            config.channel.white,
+            ["123456", "234567", "345678", "456789", "567890"],
+            "数字、全角、空格与一格里的多个群号都该读进来"
+        );
+        for id in ["123456", "234567", "345678", "456789", "567890"] {
+            assert!(
+                config.channel.allows_group(id),
+                "{id} 应该在名单里：事件里的群号总是纯数字"
+            );
+        }
+        assert!(!config.channel.allows_group("111111"));
+    }
+
+    /// 名单里写了个读不通的值，不能把整份配置（去处、开关）一起顶回默认值。
+    #[test]
+    fn a_broken_list_entry_does_not_reset_the_whole_config() {
+        let config = config_from(
+            r#"
+enabled = true
+target = "280183116"
+retention_minutes = 30
+[channel]
+white = [123456, 234567]
+black = []
+"#,
+        );
+        assert!(config.enabled);
+        assert_eq!(config.target, ["280183116"], "去处不该跟着名单一起丢");
+        assert_eq!(config.retention_minutes, 30);
+        assert_eq!(config.channel.white.len(), 2);
+    }
+
+    /// 多个群都配进白名单时，每个群的事件都算在范围内——不是只认第一个。
+    #[test]
+    fn every_whitelisted_group_is_in_scope() {
+        let config = config_from(
+            r#"
+enabled = true
+target = "999999"
+[channel]
+white = ["111111", "222222", "333333"]
+black = []
+"#,
+        );
+        for group in ["111111", "222222", "333333"] {
+            assert!(in_scope(&config, Some(group), group), "{group} 该生效");
+        }
+        assert!(!in_scope(&config, Some("444444"), "444444"), "名单外的群不生效");
+    }
+
+    /// QQ 频道里 `guild_id` 与 `channel_id` 不是一个：名单里写哪个都认。
+    #[test]
+    fn scope_accepts_the_channel_id_too() {
+        let config = config_from(
+            r#"
+enabled = true
+[channel]
+white = ["chan-42"]
+black = []
+"#,
+        );
+        assert!(in_scope(&config, Some("guild-7"), "chan-42"));
+    }
+
+    /// 转存去处那个群不记自己的撤回（否则会把转存的内容再转一遍）。
+    #[test]
+    fn the_destination_group_is_out_of_scope() {
+        let config = config_from(
+            r#"
+enabled = true
+target = "222222"
+[channel]
+white = ["111111", "222222"]
+black = []
+"#,
+        );
+        assert!(in_scope(&config, Some("111111"), "111111"));
+        assert!(!in_scope(&config, Some("222222"), "222222"));
+    }
+
+    /// 黑名单仍然优先，两样都写时按「明确禁止」处理。
+    #[test]
+    fn blacklist_still_wins_after_normalizing() {
+        let config = config_from(
+            r#"
+enabled = true
+[channel]
+white = ["111111", "222222"]
+black = [" 222222 "]
+"#,
+        );
+        assert!(config.channel.allows_group("111111"));
+        assert!(!config.channel.allows_group("222222"));
+    }
+
+    /// 私聊开关照旧；群名单不影响私聊。
+    #[test]
+    fn private_recalls_follow_the_switch() {
+        let off = Config {
+            private: false,
+            ..Default::default()
+        };
+        assert!(!in_scope(&off, None, ""));
+        let on = Config {
+            private: true,
+            ..Default::default()
+        };
+        assert!(in_scope(&on, None, ""));
+    }
+
+    /// 去处可以写一个，也可以写多个；`private:` 认大小写；留空是号主自己的私聊。
+    #[test]
+    fn destinations_accept_one_or_many_targets() {
+        let config = config_from(
+            r#"
+enabled = true
+target = ["280183116", "PRIVATE:3373167460", "123456, 234567"]
+"#,
+        );
+        assert_eq!(
+            config.target,
+            ["280183116", "PRIVATE:3373167460", "123456", "234567"]
+        );
+        assert_eq!(
+            destinations(&bot("999"), &config),
+            vec![
+                (Some("280183116".to_string()), None),
+                (None, Some("3373167460".to_string())),
+                (Some("123456".to_string()), None),
+                (Some("234567".to_string()), None),
+            ]
+        );
+
+        let single = config_from("enabled = true\ntarget = \"280183116\"\n");
+        assert_eq!(single.target, ["280183116"]);
+        assert_eq!(
+            destinations(&bot("999"), &single),
+            vec![(Some("280183116".to_string()), None)]
+        );
+
+        let empty = config_from("enabled = true\ntarget = \"\"\n");
+        assert!(empty.target.is_empty());
+        assert_eq!(destinations(&bot("999"), &empty), vec![(None, Some("999".to_string()))]);
+    }
+
+    /// 写多个去处时写回配置仍是好读的样子：一个就是字符串，多个是数组。
+    #[test]
+    fn targets_round_trip_through_toml() {
+        for target in ["", "280183116"] {
+            let config = config_from(&format!("enabled = true\ntarget = \"{target}\"\n"));
+            let saved = toml::to_string(&config).unwrap();
+            let again: Config = toml::from_str(&saved).unwrap();
+            assert_eq!(again.target, config.target);
+            assert!(
+                saved.contains(&format!("target = \"{target}\"")),
+                "仍然写成字符串：{saved}"
+            );
+        }
+        let many = config_from("enabled = true\ntarget = [\"111\", \"222\"]\n");
+        let saved = toml::to_string(&many).unwrap();
+        assert!(saved.contains("target = [\"111\", \"222\"]"), "{saved}");
+        let again: Config = toml::from_str(&saved).unwrap();
+        assert_eq!(again.target, many.target);
+    }
+
+    /// 去处写坏了要能说清楚，不能反序列化失败把整份配置丢掉。
+    #[test]
+    fn a_bad_target_is_reported_not_swallowed() {
+        let config = config_from("enabled = true\ntarget = [\"private:\", \"\"]\n");
+        assert!(config.check().is_err(), "只有 private: 没有号码，该被拦下");
+        let ok = config_from("enabled = true\ntarget = [\"280183116\", \"private:42\"]\n");
+        assert!(ok.check().is_ok());
+    }
+
+
+    /// 控制台那张卡要能回答「为什么只有一个群生效」：没消息进来的群号单独标出来。
+    #[test]
+    fn the_console_card_marks_groups_that_never_spoke() {
+        note_seen("111111");
+        let config = config_from(
+            r#"
+enabled = true
+[channel]
+white = ["111111", "222222"]
+black = ["333333"]
+"#,
+        );
+        let lines = scope_lines(&config).join("\n");
+        assert!(lines.contains("111111 ✓"), "{lines}");
+        assert!(lines.contains("222222（没收到过消息，群号对吗？）"), "{lines}");
+        assert!(lines.contains("不生效的群：333333"), "{lines}");
+
+        // 名单是空的就是全部群，不必逐个列。
+        let all = config_from("enabled = true\n");
+        assert!(scope_lines(&all)[0].contains("全部群"));
+    }
+
+    /// 每个去处各排各的队：两张批次的键不一样，不会互相顶掉。
+    #[test]
+    fn every_destination_gets_its_own_batch() {
+        let places: Vec<Place> = vec![(Some("111".to_string()), None), (None, Some("999".to_string()))];
+        let keys: Vec<String> = places.iter().map(queue_key).collect();
+        assert_eq!(keys, ["111|", "|999"]);
     }
 
     #[tokio::test]

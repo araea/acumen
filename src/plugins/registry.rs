@@ -115,7 +115,7 @@ register_plugins!(
         display_name: "防撤回",
         section: "group",
         rank: 50,
-        summary: "有人撤回消息时把原文转存到指定私聊或群；群黑白名单可收窄范围，连撤多条合并成一条转发"
+        summary: "有人撤回消息时把原文转存到一个或多个群、私聊；群黑白名单可收窄范围（群号怎么写的都对得上），连撤多条合并成一条转发"
     },
     keyword_guard {
         config: keyword_guard::Config,
