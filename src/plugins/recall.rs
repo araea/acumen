@@ -169,6 +169,19 @@ async fn record_sent(ctx: &Context, writer: LockedWriter, packet: &SendPacket, i
     let Some(key) = key(ctx, source) else {
         return;
     };
+    // 群聊范围：这个插件被限定在几个群时，名单外的会话不记账，也就不可能在那边
+    // 跟着别人撤回而撤掉自己发过的话。
+    let channel = key.1.as_str();
+    let allowed = match source.get_str("group_id").filter(|id| !id.is_empty()) {
+        Some(group) => ctx.scope_allows(Config::NAME, [group, channel]),
+        None => ctx.scope_allows_direct(
+            Config::NAME,
+            &[channel, source.get_str("user_id").unwrap_or("")],
+        ),
+    };
+    if !allowed {
+        return;
+    }
     let channel = key.1.clone();
     let to_delete = pending().lock().unwrap().sent(key, ids, Instant::now());
     delete_replies(ctx, writer, &channel, to_delete).await;

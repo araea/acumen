@@ -1517,6 +1517,13 @@ async fn handle_push_admin(
             if config.contains_target(&target) {
                 return format!("{target} 已开启推送");
             }
+            // 名单外的会话在推送时会被跳过（见 pusher::is_allowed）；加进来只会让人
+            // 以为配好了却不发，不如当场说清。
+            if !pusher::is_allowed(ctx, &target) {
+                return format!(
+                    "❌ {target} 现在收不到 AI 资讯：它不在本插件的群聊范围（[channels.ai_news]）里，或被全局接收范围排除。\n先把群号加进范围，例如 {prefix}ctl scope ai_news white <群号>"
+                );
+            }
             let changed = target.clone();
             let result = update_config::<AiNewsConfig, _>(ctx, move |mut cfg| {
                 match changed.clone() {

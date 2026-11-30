@@ -362,6 +362,21 @@ async fn tick(running: &std::sync::Arc<tokio::sync::Semaphore>) {
 async fn fire(job: &Job, late: i64) -> anyhow::Result<()> {
     let bot = bot_for(&job.platform, &job.self_id)
         .ok_or_else(|| anyhow::anyhow!("机器人 {}/{} 不在线", job.platform, job.self_id))?;
+    // 群聊范围：插件被限定在几个群时，名单外不再送提醒、也不再开任务；
+    // 私聊没有群号，不受白名单约束，但黑名单可以点名对方。
+    let allowed = match job.group.as_deref() {
+        Some(group) => bot.ctx.scope_allows("oai", [group]),
+        None => bot.ctx.scope_allows_direct("oai", &[job.user.as_str()]),
+    };
+    if !allowed {
+        info!(
+            target: LOG_TARGET,
+            "待办 {}（{}）所在的会话不在群聊范围里，这次不送",
+            job.id,
+            job.name
+        );
+        return Ok(());
+    }
     let tardy = if late > LATE_NOTICE {
         format!("（迟到了 {} 分钟，机器人刚恢复）", late / 60)
     } else {

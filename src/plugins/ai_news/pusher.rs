@@ -28,11 +28,19 @@ fn card_theme(cfg: &AiNewsConfig) -> card::CardTheme {
 }
 
 /// 全局频道过滤只约束群聊；显式加入的私聊目标不属于频道黑白名单。
+/// 这个推送目标现在该不该发。
+///
+/// 两道门都要过：全局接收名单（这台机器人收哪些群），以及本插件的群聊范围
+/// （`[channels.ai_news]`，这个插件在哪些群干活）。只看全局的话，把资讯推送限定
+/// 到某几个群之后，定时与实时推送还是会把图发到名单外的群里。私聊没有群号，
+/// 不受白名单约束，但黑名单可以点名会话。
 pub(super) fn is_allowed(ctx: &Context, target: &PushTarget) -> bool {
-    let PushTarget::Group(group_id) = target else {
-        return true;
-    };
-    ctx.group_allowed(group_id)
+    match target {
+        PushTarget::Group(group_id) => {
+            ctx.group_allowed(group_id) && ctx.scope_allows("ai_news", [group_id.as_str()])
+        }
+        PushTarget::Private(id) => ctx.scope_allows_direct("ai_news", &[id.as_str()]),
+    }
 }
 
 /// 一次推送的成品：一张排版好的卡片图，以及仅在用户引用提取时发送的文本。

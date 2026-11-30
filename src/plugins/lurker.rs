@@ -390,6 +390,10 @@ fn link(base: &Context) -> Option<(Context, LockedWriter)> {
 }
 
 async fn tell_interrupted(ctx: &Context, writer: &LockedWriter, group: &str, left: usize) {
+    // 上次被打断的群可能已经被移出本插件的群聊范围（`[channels.lurker]`）：那就不再提。
+    if !ctx.scope_allows("lurker", [group]) {
+        return;
+    }
     let prefix = crate::command::get_prefixes(ctx).into_iter().next().unwrap_or_default();
     let text = format!("上次的潜水清理被打断了（机器人重启），还剩 {left} 人没处理。发「{prefix}潜水 继续」接着移出，或「{prefix}潜水 停」作罢。");
     let message = crate::message::Message::new().text(text);
