@@ -206,10 +206,7 @@ pub(crate) fn parse(raw: &str, max_messages: usize, split_chars: usize) -> Speec
         // 标记本身从正文里摘掉；剩下的正文接着按普通一行处理。
         let (nudge, line) = take_poke_notes(line);
         if let Some(target) = nudge {
-            drafts.push((
-                Draft::Nudge(target),
-                std::mem::take(&mut pending_wait),
-            ));
+            drafts.push((Draft::Nudge(target), std::mem::take(&mut pending_wait)));
         }
         let line = line.trim();
         if line.is_empty() {
@@ -239,7 +236,6 @@ pub(crate) fn parse(raw: &str, max_messages: usize, split_chars: usize) -> Speec
         if messages >= max_messages {
             continue;
         }
-        messages += 1;
         let (body, quote) = protocol::take_reply_markers(line);
         let reply = quote.is_some();
         let reply_to = match quote {
@@ -248,8 +244,10 @@ pub(crate) fn parse(raw: &str, max_messages: usize, split_chars: usize) -> Speec
         };
         let body = body.trim();
         if body.is_empty() {
+            // 只有 `[reply]` 没有正文：不成消息，也不占这一轮的条数。
             continue;
         }
+        messages += 1;
         drafts.push((
             Draft::Text {
                 body: body.to_string(),
@@ -491,11 +489,8 @@ mod tests {
 
     #[test]
     fn broken_reply_keeps_body_and_real_quote() {
-        let Speech::Say(rows) = parse(
-            "[reply\n:77008028764738974\n这句话才是正文",
-            3,
-            120,
-        ) else {
+        let Speech::Say(rows) = parse("[reply\n:77008028764738974\n这句话才是正文", 3, 120)
+        else {
             panic!("应该保留正文");
         };
         assert_eq!(rows.len(), 1);
@@ -521,6 +516,15 @@ mod tests {
             ":77008028764738974"
         ));
         assert!(!protocol::is_split_reply_pair("[reply", "普通正文"));
+    }
+
+    #[test]
+    fn a_bare_reply_marker_does_not_spend_a_message_slot() {
+        let Speech::Say(rows) = parse("[reply]\n在吗", 1, 120) else {
+            panic!("正文应该照常发");
+        };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(text(&rows[0].message), "在吗");
     }
 
     #[test]
