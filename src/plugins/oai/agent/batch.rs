@@ -61,7 +61,7 @@ impl<'a> Batch<'a> {
                     call.function
                         .arguments
                         .get(*field)
-                        .is_none_or(|value| value.is_null())
+                        .is_none_or(serde_json::Value::is_null)
                 })
         {
             return Err(format!("{name} 缺少必填参数 {field}，未执行。"));

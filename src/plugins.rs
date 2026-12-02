@@ -1076,16 +1076,20 @@ mod tests {
             white: vec!["123456".into()],
             ..Default::default()
         };
-        assert!(ScopeTarget::of_event(&json!({
-            "post_type": "notice",
-            "group_id": "123456"
-        }))
-        .allows(&policy));
-        assert!(!ScopeTarget::of_event(&json!({
-            "post_type": "notice",
-            "group_id": "999999"
-        }))
-        .allows(&policy));
+        assert!(
+            ScopeTarget::of_event(&json!({
+                "post_type": "notice",
+                "group_id": "123456"
+            }))
+            .allows(&policy)
+        );
+        assert!(
+            !ScopeTarget::of_event(&json!({
+                "post_type": "notice",
+                "group_id": "999999"
+            }))
+            .allows(&policy)
+        );
 
         // 私聊里的通知按会话与对方账号判，元事件不归范围管。
         assert!(matches!(

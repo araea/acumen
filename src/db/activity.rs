@@ -83,15 +83,20 @@ pub async fn last_messages(
     values.push(until.into());
     let rows = Last::find_by_statement(Statement::from_sql_and_values(
         db.get_database_backend(),
-        format!("WITH wanted(user_id, since) AS (VALUES {wanted}) \
+        format!(
+            "WITH wanted(user_id, since) AS (VALUES {wanted}) \
                  SELECT w.user_id, (SELECT m.time FROM message_records m \
                  WHERE m.guild_id = ? AND m.user_id = w.user_id AND m.time BETWEEN w.since AND ? \
-                 ORDER BY m.time DESC LIMIT 1) AS last FROM wanted w"),
+                 ORDER BY m.time DESC LIMIT 1) AS last FROM wanted w"
+        ),
         values,
     ))
     .all(db)
     .await?;
-    Ok(rows.into_iter().filter_map(|row| Some((row.user_id, row.last?))).collect())
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| Some((row.user_id, row.last?)))
+        .collect())
 }
 
 /// 用与日统计一致的本地时区比较：同一天不能当作先后顺序的证据。
@@ -173,7 +178,9 @@ mod tests {
             use sea_orm::ConnectionTrait;
             db.execute_unprepared(sql).await.unwrap();
         }
-        let last = last_messages(&db, "g", &[("a", 10), ("b", 15), ("c", 15)], 30).await.unwrap();
+        let last = last_messages(&db, "g", &[("a", 10), ("b", 15), ("c", 15)], 30)
+            .await
+            .unwrap();
         assert_eq!(last, [("a".to_owned(), 11), ("c".to_owned(), 15)].into());
     }
 

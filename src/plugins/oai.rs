@@ -328,38 +328,6 @@ impl PluginConfig for OaiConfig {
     }
 }
 
-#[cfg(test)]
-mod model_filter_tests {
-    use super::*;
-
-    #[test]
-    fn migrate_defaults_without_overwriting_custom_rules() {
-        let old_keep = utils::RETIRED_MODEL_KEEP[0];
-        let mut table = toml::Table::new();
-        let mut filters = toml::Table::new();
-        filters.insert("keep".into(), toml::Value::Array(old_keep.iter().map(|k| toml::Value::from(*k)).collect()));
-        filters.insert("drop".into(), toml::Value::Array(vec!["my-custom-rule".into()]));
-        table.insert("model_filter".into(), toml::Value::Table(filters));
-        assert!(OaiConfig::migrate(&mut table));
-        assert!(!OaiConfig::migrate(&mut table));
-        let filters: utils::ModelFilterConfig = table.remove("model_filter").unwrap().try_into().unwrap();
-        assert_eq!(filters.keep, utils::DEFAULT_MODEL_KEEP);
-        assert_eq!(filters.drop, ["my-custom-rule"]);
-    }
-
-    #[test]
-    fn refreshed_catalog_accepts_available_models_but_not_batch_aliases() {
-        let filter = utils::ModelFilterConfig::default();
-        for id in ["openai/gpt-6.2-astra", "gpt-image-2.6-flare", "claude-fable-5-2", "google/gemini-4-neon",
-                   "deepseek-flash", "deepseek-v4.1-flash-1017", "qwen/qwen4-max", "z-ai/glm-5.4", "minimax-m3.1-flash"] {
-            assert!(filter.accepts(id), "{id}");
-        }
-        let batch = "openai/gpt-6.2-astra:batch".to_owned();
-        assert!(!filter.accepts(&batch));
-        assert!(data::chat_models_only(vec![batch], &filter).is_empty());
-    }
-}
-
 /// 确保模型接口配置（`data/oai/config.json`）已加载。
 ///
 /// 房间插件与群聊搭话插件共用这一份配置，任一插件启动时都可以先把管理器建好；
@@ -558,5 +526,53 @@ pub fn handle(
         // 不属于任何指令的普通群聊：事件继续向后传递，交给随后的搭话插件观察。
         Ok(Some(ctx))
     })
+}
+
+#[cfg(test)]
+mod model_filter_tests {
+    use super::*;
+
+    #[test]
+    fn migrate_defaults_without_overwriting_custom_rules() {
+        let old_keep = utils::RETIRED_MODEL_KEEP[0];
+        let mut table = toml::Table::new();
+        let mut filters = toml::Table::new();
+        filters.insert(
+            "keep".into(),
+            toml::Value::Array(old_keep.iter().map(|k| toml::Value::from(*k)).collect()),
+        );
+        filters.insert(
+            "drop".into(),
+            toml::Value::Array(vec!["my-custom-rule".into()]),
+        );
+        table.insert("model_filter".into(), toml::Value::Table(filters));
+        assert!(OaiConfig::migrate(&mut table));
+        assert!(!OaiConfig::migrate(&mut table));
+        let filters: utils::ModelFilterConfig =
+            table.remove("model_filter").unwrap().try_into().unwrap();
+        assert_eq!(filters.keep, utils::DEFAULT_MODEL_KEEP);
+        assert_eq!(filters.drop, ["my-custom-rule"]);
+    }
+
+    #[test]
+    fn refreshed_catalog_accepts_available_models_but_not_batch_aliases() {
+        let filter = utils::ModelFilterConfig::default();
+        for id in [
+            "openai/gpt-6.2-astra",
+            "gpt-image-2.6-flare",
+            "claude-fable-5-2",
+            "google/gemini-4-neon",
+            "deepseek-flash",
+            "deepseek-v4.1-flash-1017",
+            "qwen/qwen4-max",
+            "z-ai/glm-5.4",
+            "minimax-m3.1-flash",
+        ] {
+            assert!(filter.accepts(id), "{id}");
+        }
+        let batch = "openai/gpt-6.2-astra:batch".to_owned();
+        assert!(!filter.accepts(&batch));
+        assert!(data::chat_models_only(vec![batch], &filter).is_empty());
+    }
 }
 
