@@ -294,7 +294,7 @@ pub(crate) fn options(plugin: &str, path: &str) -> &'static [&'static str] {
         ("ai_news", "category") => &["", "ai-models", "ai-products", "industry", "paper", "tip", "opinion"],
         ("markdown", "theme") => &["light", "dark"],
         ("video_parse", "send") => &["bubble", "file", "both"],
-        ("video_parse", "platforms") => &["bilibili", "douyin"],
+        ("video_parse", "platforms") => crate::plugins::video_parse::Platform::IDS,
         ("oai", "music_send") => &["voice", "file", "both"],
         ("oai", "video_send") => &["bubble", "file", "both"],
         ("welcome", "verify.action") => &["kick", "mute", "none"],

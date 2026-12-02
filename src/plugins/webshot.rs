@@ -112,7 +112,7 @@ const MAX_CAPTURE_PIXELS: f64 = 64_000_000.0;
 /// `v.douyin.com`，但覆盖不到 `iesdouyin.com`，同名的那条要单独列。
 ///
 /// B 站的**稿件页**（`/video/BV…`）本来也能渲染，但它现在不问这里了：链接准入先经
-/// [`crate::links::is_video_link`]，那类链接直接跳过截图，改由视频解析
+/// [`crate::links::is_bilibili_video`]，那类链接直接跳过截图，改由视频解析
 /// 插件就地取原片。
 const WALLED_DOMAINS: &[&str] = &[
     // 登录墙：没有登录态只能看到登录表单或「打开App」引导
@@ -312,7 +312,7 @@ async fn check_url(raw: &str, config: &Config) -> std::result::Result<Url, Strin
     // 视频站的链接交给 video_parse：那边就地取原片发进群。
     // 这里跳过不截——稿件页要等播放器起画面，截出来又慢又没什么有效信息。
     // 判据与那边共用一份，两处不会各截一次又取一次。
-    if crate::links::is_video_link(raw) {
+    if crate::links::is_bilibili_video(raw) {
         return Err("视频站链接由视频解析插件接".to_string());
     }
 
@@ -1136,6 +1136,10 @@ async fn manual(
     Ok(None)
 }
 
+pub(crate) fn is_manual_request(ctx: &Context) -> bool {
+    first_command_match(ctx, COMMANDS).is_some()
+}
+
 pub fn handle(
     ctx: Context,
     writer: LockedWriter,
@@ -1211,6 +1215,11 @@ pub fn handle(
             find_urls(msg_event.text())
         };
 
+        let mut candidates = candidates;
+        if crate::plugins::enabled_here(&ctx, "video_parse") {
+            let video = get_config_or_default::<super::video_parse::Config>(&ctx);
+            candidates.retain(|url| !video.claims(url));
+        }
         if candidates.is_empty() {
             return Ok(Some(ctx));
         }

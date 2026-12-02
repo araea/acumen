@@ -567,17 +567,17 @@ enabled = true
 # 取片时最多下载多大（MB）。按这个数挑画质：放得下就取最清楚的一档，
 # 连最低一档都超了就放弃这条链接，只在日志里写一句「最小的 360P 也有多少 MB」。
 max_size_mb = 80
-# 想要的最高画质：80=1080P / 64=720P / 32=480P / 16=360P。
-# 未登录时 B 站只放 360P—720P（多数稿件是 720P），1080P 及以上要登录态。
+# 目标画质：80=1080P / 64=720P / 32=480P / 16=360P。B 站与 yt-dlp 后端使用；
+# 超过体积限制时优先尝试较小的流。B 站 1080P 通常要登录，快手/抖音原生取站点提供的流。
 prefer_quality = 64
 # 成品怎么发：bubble（只发视频气泡，默认）/ file（只发群文件）/ both。
 # 默认只发气泡，一份成品一条消息；要群文件的群再开成 file 或 both。
 # both 也是安全的：先发气泡再发文件，两条腿各自兜错——有些群不让普通成员发群文件，
 # 文件那条腿失败只是少一个文件，不会再让整条取片流程失败。与 [oai] video_send 同一套写法。
 send = "bubble"
-# 单条消息最多解析几个视频。0 = 全部（默认）；1 = 只解析第一个；N = 只解析前 N 个。
-# 只统计本插件支持且已启用平台的链接；超出上限的链接直接跳过，不发起解析任务。
-max_videos_per_message = 0
+# 单条消息最多解析几个不同作品，默认 3；0 = 放宽到防滥用的硬上限 10。
+# 只统计本插件支持且已启用平台的链接。
+max_videos_per_message = 3
 # 同一条消息解析多个视频时，相邻任务之间随机等待的秒数区间（含两端）。
 # 第一个任务不等待；每个后续任务在上一个结束后等待，0 = 不等待，最长可配 600 秒。
 # 两条都写成同一个数就是固定间隔。只影响同一条消息里的取片，不影响点歌等其他入口。
@@ -586,13 +586,18 @@ interval_max_seconds = 0
 # 一次取片的总预算（秒），含挑画质、下载与上传。
 # 本插件在群里只说成品那一条：取片慢不补「正在取片」，取不到也不回复，只在日志里写原因。
 timeout_seconds = 300
+# 单条视频的时长上限（秒）；0 不限时长，直播仍不接。
+max_duration_seconds = 600
+# 仅在信任的本机 VPN/TUN 用 198.18.0.0/15 作为 Fake-IP DNS 池时打开。仍禁内网与字面 Fake-IP。
+allow_fake_ip_dns = false
 # B 站登录 Cookie，留空即匿名。填上自己浏览器的 Cookie 才能取到 1080P。
 # 形如 "SESSDATA=…; bili_jct=…; buvid3=…"，整行贴进来即可。
 cookie = ""
-# 接哪些平台的链接，默认只开 B 站。要接抖音再加一行 platforms = ["bilibili", "douyin"]。
-# 抖音的解析靠分享落地页里自带的数据（免 Cookie、免签名），上游一改版就会失手，
-# 所以默认不开；开了之后，群里贴抖音分享链接也会就地取原片。
-# 腾讯视频、爱奇艺没有可自持的公开解析路子（第三方 VIP 接口既不稳当来路也不干净），不做。
+# 默认只开 B 站；控制台的「视频解析 → 启用平台」可直接勾选。平台代号：
+# 原生：bilibili、douyin、kuaishou（抖音也可由 yt-dlp 兜底）。
+# 本机 yt-dlp + FFmpeg：xiaohongshu、weibo、xigua、acfun、youtube、tiktok、instagram、
+# twitter、facebook、vimeo、dailymotion、reddit、bluesky、twitch、niconico、streamable、loom、snapchat。
+# 平台要求登录、地区限制、风控、私密作品、图文、DRM、直播与播放列表不保证可取或不接。
 platforms = ["bilibili"]
 
 # 群聊范围写在 [channels.video_parse] 里，例如把这几个群放进去不解析：

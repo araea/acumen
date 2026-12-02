@@ -363,7 +363,7 @@ register_plugins!(
         display_name: "视频解析",
         section: "media",
         rank: 10,
-        summary: "视频站链接（正文、小程序卡、分享卡）就地取原片进群；同一条消息默认全解析，可限条数并随机间隔；平台可配（默认仅 B 站，抖音可选开）"
+        summary: "正文或分享卡里的公开视频直接发进群。可选 B 站、抖音、快手、小红书、YouTube 等 21 个平台，支持短链、分 P 去重与体积/时长限制。"
     },
     song {
         config: song::Config,

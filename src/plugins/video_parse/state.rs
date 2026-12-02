@@ -1,102 +1,98 @@
-//! 同一条稿件刚取过没有。
-//!
-//! 取片是重活（几十兆下载加一次上传），同一个人在同一会话里把同一条链接贴两遍
-//! 不该下两遍。每次动手前先在这里原子地占一次名额，落在
-//! `data/video_parse/state.json`；超过保留期的记录在每次写入时顺手清掉，
-//! 文件不会无限长。
-//!
-//! 名额在取片**开始**时占：同一毫秒进来的两条（手滑连发、客户端重发）只有一条
-//! 真的去下。没取到由 [`release`] 撤掉，他重贴一次就能再来。
+//! 同一人同一会话的作品去重：活跃名额靠 RAII，只有发成功才记入十分钟历史。
 
 use crate::storage::JsonState;
 use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashSet,
+    sync::{LazyLock, Mutex},
+};
 
 use super::LOG_TARGET;
 
-const STATE_FILE: &str = "state.json";
-/// 记录留多久。只有「刚刚是不是取过同一条」这一个用途，比判定窗口（十分钟）
-/// 宽出一大截就够，不必留成一份台账。
-const RETAIN_DAYS: i64 = 1;
+const REPEAT_WINDOW_SECONDS: i64 = 600;
 
-/// 同一个人重复贴同一条稿件的判定窗口（秒）。
-///
-/// 手滑发两遍、编辑一下再发、从别处转回来，都落在这个窗口里；超过这个时间还贴，
-/// 当成「他又要这条」，照旧再取一遍。
-pub const REPEAT_WINDOW_SECONDS: i64 = 600;
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+struct Key {
+    target_id: String,
+    requester: String,
+    #[serde(alias = "bvid")]
+    video: String,
+}
 
-/// 一条取过的稿件。
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Taken {
-    /// 会话标识：群聊 `g:群号`，私聊 `u:用户 ID`
-    pub target_id: String,
-    /// 稿件号
-    pub bvid: String,
-    /// 贴这条链接的人
-    pub requester: String,
-    pub created_ts: i64,
+struct Taken {
+    #[serde(flatten)]
+    key: Key,
+    created_ts: i64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct State {
+struct State {
     #[serde(default)]
-    pub takes: Vec<Taken>,
-}
-
-/// 一次「这条现在该不该取」的判定。
-#[derive(Debug, PartialEq, Eq)]
-pub enum Claim {
-    /// 同一个人在同一个会话里刚贴过同一条：片子已经发出去了，或者正在取
-    Recent,
-    /// 可以取。名额已经占下，取失败由 [`release`] 撤掉
-    Ready,
+    takes: Vec<Taken>,
 }
 
 static STORE: JsonState<State> =
-    JsonState::new(LOG_TARGET, "video_parse", STATE_FILE, "取片记录");
+    JsonState::new(LOG_TARGET, "video_parse", "state.json", "取片记录");
+static IN_FLIGHT: LazyLock<Mutex<HashSet<Key>>> = LazyLock::new(Mutex::default);
 
-/// 占一次取片名额：原子地判断这条能不能取，能取就记下来。
-pub async fn claim(target_id: &str, requester: &str, bvid: &str, now: i64) -> Claim {
-    let bvid = bvid.to_string();
-    STORE.with(move |state| apply_claim(state, target_id, requester, &bvid, now)).await
-}
+pub(super) struct Lease(Option<Key>);
 
-/// 取片没成功，把名额放回去。
-pub async fn release(target_id: &str, requester: &str, bvid: &str) {
-    let bvid = bvid.to_string();
-    STORE.with(move |state| apply_release(state, target_id, requester, &bvid)).await;
-}
-
-/// `claim` 的纯逻辑部分，便于测试；不触碰全局状态与磁盘。
-fn apply_claim(state: &mut State, target_id: &str, requester: &str, bvid: &str, now: i64) -> Claim {
-    let cutoff = now - RETAIN_DAYS * 86_400;
-    state.takes.retain(|taken| taken.created_ts >= cutoff);
-
-    // 不知道是谁贴的（平台没给用户号）就没有「同一个人」可言，不去重——
-    // 宁可多下一遍，也不把另一个人贴的链接一起吞掉。
-    if requester.is_empty() {
-        return Claim::Ready;
+impl Lease {
+    pub async fn claim(target: &str, requester: &str, video: &str) -> Option<Self> {
+        if requester.is_empty() {
+            return Some(Self(None));
+        }
+        let key = Key {
+            target_id: target.to_owned(),
+            requester: requester.to_owned(),
+            video: video.to_owned(),
+        };
+        if !IN_FLIGHT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.clone())
+        {
+            return None;
+        }
+        let lease = Self(Some(key.clone()));
+        let now = chrono::Utc::now().timestamp();
+        let recent = STORE
+            .read(|state| {
+                state
+                    .takes
+                    .iter()
+                    .any(|t| t.created_ts >= now - REPEAT_WINDOW_SECONDS && t.key == key)
+            })
+            .await;
+        if recent { None } else { Some(lease) }
     }
-    let recent = state.takes.iter().any(|taken| {
-        taken.target_id == target_id
-            && taken.requester == requester
-            && taken.bvid == bvid
-            && now - taken.created_ts <= REPEAT_WINDOW_SECONDS
-    });
-    if recent {
-        return Claim::Recent;
+
+    pub async fn complete(self) {
+        if let Some(key) = &self.0 {
+            let now = chrono::Utc::now().timestamp();
+            STORE
+                .with(|state| {
+                    state
+                        .takes
+                        .retain(|t| t.created_ts >= now - REPEAT_WINDOW_SECONDS);
+                    state.takes.push(Taken {
+                        key: key.clone(),
+                        created_ts: now,
+                    });
+                })
+                .await;
+        }
     }
-    state.takes.push(Taken {
-        target_id: target_id.to_string(),
-        bvid: bvid.to_string(),
-        requester: requester.to_string(),
-        created_ts: now,
-    });
-    Claim::Ready
 }
 
-/// `release` 的纯逻辑部分，便于测试；不触碰全局状态与磁盘。
-fn apply_release(state: &mut State, target_id: &str, requester: &str, bvid: &str) {
-    state.takes.retain(|taken| {
-        !(taken.target_id == target_id && taken.requester == requester && taken.bvid == bvid)
-    });
+impl Drop for Lease {
+    fn drop(&mut self) {
+        if let Some(key) = &self.0 {
+            IN_FLIGHT
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(key);
+        }
+    }
 }

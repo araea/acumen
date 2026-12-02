@@ -5,7 +5,7 @@
 //!
 //! - `*.tmp-*`：原子写的中途文件（[`crate::storage::write_atomic`]）；
 //! - `runs/<hex>/`：一次智能体调用的工作目录（`ScratchDir` 的 `Drop` 清）；
-//! - `*.part`：取片下载被打断的残片；
+//! - `video_parse/job-*/`、`*.part`：取片下载被打断的工作目录与残片；
 //! - `media/`、`mj-images/`：生成出来只为当次发送的成品；
 //! - `*.backup-*` / `*.before-*` / `*.bak-*`：人设、配置文件每次保存抄的一份旧稿；
 //! - svlogd 目录里的 `@*.u`：旧版本挂了日志处理器时留下的「未处理」档，svlogd
@@ -108,7 +108,23 @@ fn walk(dir: &Path, depth: usize, now: SystemTime, sweep: &mut Sweep) {
     }
 
     for sub in subdirs {
-        let name = sub.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        let child_name = sub.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        if name == "video_parse"
+            && child_name
+                .strip_prefix("job-")
+                .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            if fs::symlink_metadata(&sub).is_ok_and(|meta| {
+                meta.is_dir()
+                    && meta.modified().is_ok_and(|mtime| {
+                        now.duration_since(mtime).unwrap_or_default() > Duration::from_hours(6)
+                    })
+            }) {
+                sweep.remove_tree(&sub);
+            }
+            continue;
+        }
+        let name = child_name;
         // 一轮智能体的工作目录活不过一次调用；留六个小时，够避开另一个进程正在跑的。
         if name == "runs" {
             prune_runs(&sub, now, sweep);

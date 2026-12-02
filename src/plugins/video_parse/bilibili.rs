@@ -8,6 +8,7 @@
 //! 未登录时 B 站只放 360P/480P，多数稿件给到 720P；要 1080P 得填登录 Cookie，
 //! 所以插件配置里留了 `cookie` 一栏。
 
+use super::egress::Network;
 use anyhow::{Result, anyhow};
 use serde::Deserialize;
 use std::time::Duration;
@@ -25,8 +26,7 @@ const VIEW_API: &str = "https://api.bilibili.com/x/web-interface/view";
 const PLAYURL_API: &str = "https://api.bilibili.com/x/player/playurl";
 
 // 链接解析在框架层的 `links` 里：webshot 也要判断一条链接该不该让给视频解析。
-pub(crate) use crate::links::{VideoRef, is_short_host, reference};
-
+pub(crate) use crate::links::{VideoRef, reference};
 
 /// 取片要用的那几样。成品本身就是要发出去的东西，不另外给它写一段说明，
 /// 所以这里只留「取哪一 P 的哪条流」与一个能当文件名用的标题。
@@ -35,21 +35,31 @@ pub(crate) struct Video {
     pub(crate) bvid: String,
     /// 选中那一 P 的 `cid`，取流时要用
     pub(crate) cid: i64,
+    pub(crate) duration: Option<u64>,
     pub(crate) title: String,
 }
 
 /// 拉一次稿件信息。
-pub(crate) async fn info(reference: &VideoRef, cookie: &str, timeout: Duration) -> Result<Video> {
+pub(super) async fn info(
+    network: Network,
+    reference: &VideoRef,
+    cookie: &str,
+    timeout: Duration,
+) -> Result<Video> {
     let query = reference.query();
     if query.is_empty() {
         return Err(anyhow!("认不出稿件号"));
     }
-    let data: ViewData = get_json(&format!("{VIEW_API}?{query}"), cookie, timeout).await?;
+    let data: ViewData = get_json(network, &format!("{VIEW_API}?{query}"), cookie, timeout).await?;
 
     // 分 P 的 cid 在 `pages` 里；`data.cid` 只是第一 P 的。
     let page = reference.page.max(1);
     let chosen = data.pages.get(page as usize - 1);
-    let cid = chosen.map_or(data.cid, |part| part.cid);
+    let cid = match chosen {
+        Some(part) => part.cid,
+        None if page == 1 => data.cid,
+        None => return Err(anyhow!("稿件没有第 {page} 分 P")),
+    };
     if cid == 0 {
         return Err(anyhow!("这页没有可播放的分 P"));
     }
@@ -57,6 +67,11 @@ pub(crate) async fn info(reference: &VideoRef, cookie: &str, timeout: Duration) 
     Ok(Video {
         bvid: data.bvid,
         cid,
+        duration: chosen.and_then(|part| part.duration).or(if page == 1 {
+            data.duration
+        } else {
+            None
+        }),
         title: data.title.trim().to_string(),
     })
 }
@@ -78,12 +93,14 @@ struct ViewData {
     title: String,
     #[serde(default)]
     pages: Vec<Page>,
+    duration: Option<u64>,
 }
 
 #[derive(Deserialize)]
 struct Page {
     #[serde(default)]
     cid: i64,
+    duration: Option<u64>,
 }
 
 /// 一档画质的可下载地址。
@@ -91,8 +108,8 @@ struct Page {
 pub(crate) struct Streams {
     /// 实际拿到的画质编号（见 [`quality_label`]）
     pub(crate) quality: u32,
-    /// 分片地址，按顺序拼接就是完整的 mp4
-    pub(crate) urls: Vec<String>,
+    /// CDN 主备地址，各组按相同的分片顺序排列。
+    pub(crate) mirrors: Vec<Vec<String>>,
     /// 分片字节数之和。挑画质时就按它算，不必先下一遍。
     pub(crate) size: u64,
 }
@@ -113,6 +130,8 @@ struct Durl {
     size: u64,
     #[serde(default)]
     url: String,
+    #[serde(default)]
+    backup_url: Option<Vec<String>>,
 }
 
 /// 一次取流的结果，外加站点这一稿允许的画质列表（挑下一档时要用）。
@@ -122,6 +141,7 @@ struct Play {
 }
 
 async fn playurl(
+    network: Network,
     bvid: &str,
     cid: i64,
     quality: u32,
@@ -131,15 +151,32 @@ async fn playurl(
     // `fnval=1` 要的是 mp4（`durl`）而不是 DASH：一个文件、不用再合流，
     // 每一段的字节数还写在回包里。
     let url = format!("{PLAYURL_API}?bvid={bvid}&cid={cid}&qn={quality}&fnval=1&fourk=1");
-    let data: PlayData = get_json(&url, cookie, timeout).await?;
-    let urls: Vec<String> = data
-        .durl
-        .iter()
-        .map(|part| part.url.trim().to_string())
-        .filter(|url| !url.is_empty())
-        .collect();
-    if urls.is_empty() {
+    let data: PlayData = get_json(network, &url, cookie, timeout).await?;
+    if data.durl.is_empty() {
         return Err(anyhow!("这条稿件没有可直下的 mp4 分片"));
+    }
+    let mirrors = (0usize..4)
+        .map(|index| {
+            data.durl
+                .iter()
+                .map(|part| {
+                    let backup = part.backup_url.as_deref().unwrap_or_default();
+                    let url = index
+                        .checked_sub(1)
+                        .and_then(|i| backup.get(i))
+                        .unwrap_or(&part.url);
+                    url.trim().to_owned()
+                })
+                .collect::<Vec<_>>()
+        })
+        .fold(Vec::new(), |mut groups, group| {
+            if !group.iter().any(String::is_empty) && !groups.contains(&group) {
+                groups.push(group);
+            }
+            groups
+        });
+    if mirrors.is_empty() {
+        return Err(anyhow!("这条稿件没有完整的 mp4 地址"));
     }
     let size = data.durl.iter().map(|part| part.size).sum();
     Ok(Play {
@@ -149,7 +186,7 @@ async fn playurl(
             } else {
                 data.quality
             },
-            urls,
+            mirrors,
             size,
         },
         accept: data.accept_quality,
@@ -161,7 +198,8 @@ async fn playurl(
 /// 先用 `prefer` 要一次；回包里带着站点这一稿实际允许的画质列表，放不下就
 /// 逐个往下试，挑到第一个放得下的为止。都用不下时报最小那一档的体积，
 /// 让群里知道是「太大」而不是「坏了」。
-pub(crate) async fn plan(
+pub(super) async fn plan(
+    network: Network,
     bvid: &str,
     cid: i64,
     prefer: u32,
@@ -170,14 +208,14 @@ pub(crate) async fn plan(
     timeout: Duration,
 ) -> Result<Streams> {
     let prefer = prefer.max(1);
-    let first = playurl(bvid, cid, prefer, cookie, timeout).await?;
+    let first = playurl(network, bvid, cid, prefer, cookie, timeout).await?;
     if first.streams.size <= cap {
         return Ok(first.streams);
     }
 
     let mut smallest = first.streams;
     for quality in lower_qualities(&first.accept, prefer) {
-        let play = playurl(bvid, cid, quality, cookie, timeout).await?;
+        let play = playurl(network, bvid, cid, quality, cookie, timeout).await?;
         if play.streams.size <= cap {
             return Ok(play.streams);
         }
@@ -242,19 +280,30 @@ fn fail(code: i64, message: Option<&str>) -> anyhow::Error {
 }
 
 async fn get_json<T: serde::de::DeserializeOwned>(
+    network: Network,
     url: &str,
     cookie: &str,
     timeout: Duration,
 ) -> Result<T> {
-    let envelope: Envelope<T> = request(url, cookie, timeout).await?.json().await?;
+    let envelope: Envelope<T> = request(network, url, cookie, timeout)
+        .await?
+        .json()
+        .await
+        .map_err(reqwest::Error::without_url)?;
     if envelope.code != 0 {
         return Err(fail(envelope.code, envelope.message.as_deref()));
     }
     envelope.data.ok_or_else(|| anyhow!("B 站没有回内容"))
 }
 
-async fn request(url: &str, cookie: &str, timeout: Duration) -> Result<reqwest::Response> {
-    let mut request = crate::http::client()
+async fn request(
+    network: Network,
+    url: &str,
+    cookie: &str,
+    timeout: Duration,
+) -> Result<reqwest::Response> {
+    let mut request = network
+        .client()
         .get(url)
         .header(reqwest::header::USER_AGENT, UA)
         .header(reqwest::header::REFERER, REFERER)
@@ -262,7 +311,7 @@ async fn request(url: &str, cookie: &str, timeout: Duration) -> Result<reqwest::
     if !cookie.trim().is_empty() {
         request = request.header(reqwest::header::COOKIE, cookie.trim());
     }
-    let response = request.send().await?;
+    let response = request.send().await.map_err(reqwest::Error::without_url)?;
     // 412/429 是风控与限流，HTTP 层就该拦下，进了 JSON 只会看到一坨 HTML。
     match response.status().as_u16() {
         412 | 429 => {
@@ -272,6 +321,7 @@ async fn request(url: &str, cookie: &str, timeout: Duration) -> Result<reqwest::
         }
         _ => {}
     }
-    Ok(response.error_for_status()?)
+    Ok(response
+        .error_for_status()
+        .map_err(reqwest::Error::without_url)?)
 }
-

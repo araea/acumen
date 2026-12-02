@@ -535,9 +535,14 @@ fn label_list(name: &str) -> &'static [(&'static str, &'static str)] {
         "keyword_guard" => crate::plugins::keyword_guard::LABELS,
         "markdown" => &[("theme", "配色主题")],
         "video_parse" => &[
-            ("prefer_quality", "最高画质"),
+            ("platforms", "启用平台"),
+            ("prefer_quality", "目标画质"),
+            ("max_size_mb", "体积上限（MiB）"),
+            ("max_duration_seconds", "时长上限（秒，0 不限）"),
+            ("max_videos_per_message", "单条消息取片上限"),
+            ("timeout_seconds", "单片总超时（秒）"),
+            ("allow_fake_ip_dns", "兼容可信本机代理的 Fake-IP DNS"),
             ("send", "发送方式"),
-            ("platforms", "支持平台"),
         ],
         "oai" => &[
             ("music_send", "音乐发送方式"),
@@ -592,7 +597,7 @@ fn option_labels(name: &str) -> Value {
         "video_parse" => json!({
             "prefer_quality": { "80": "1080P", "64": "720P", "32": "480P", "16": "360P" },
             "send": { "bubble": "视频气泡", "file": "群文件", "both": "气泡 + 文件" },
-            "platforms": { "bilibili": "哔哩哔哩", "douyin": "抖音" },
+            "platforms": crate::plugins::video_parse::Platform::LABELS.iter().copied().collect::<std::collections::BTreeMap<_, _>>(),
         }),
         "oai" => json!({
             "music_send": { "voice": "语音气泡", "file": "群文件", "both": "语音 + 文件" },

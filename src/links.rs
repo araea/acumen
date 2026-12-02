@@ -5,6 +5,8 @@
 
 use url::Url;
 
+pub(crate) mod video;
+
 /// 分享短链的域名，两个都见过——手机端分享出来的是这些。
 const SHORT_HOSTS: &[&str] = &["b23.tv", "bili2233.cn"];
 
@@ -58,16 +60,12 @@ pub(crate) fn reference(url: &Url) -> Option<VideoRef> {
     None
 }
 
-/// 这条链接归「视频解析」管吗。
-pub(crate) fn is_video_link(raw: &str) -> bool {
-    let Ok(url) = Url::parse(raw) else {
-        return false;
-    };
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    // 短链只有跟过去才知道落到哪个页面；分享出来基本都是稿件，先认下。
-    is_short_host(host) || reference(&url).is_some()
+/// B 站稿件页一向不截图（自动、手动都交给取片）。其它平台仅在取片功能生效时分流。
+pub(crate) fn is_bilibili_video(raw: &str) -> bool {
+    Url::parse(raw)
+        .ok()
+        .and_then(|url| video::route(&url))
+        .is_some_and(|route| route.platform == video::Platform::Bilibili)
 }
 
 /// 稿件号的两种写法。`BV` 后面的字符**区分大小写**（那是编码过的数字），

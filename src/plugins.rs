@@ -359,6 +359,15 @@ pub fn enabled(config: &crate::config::AppConfig, name: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// 同一条消息里有多个插件接链接时，按流水线的范围规则判断谁该接。
+pub(crate) fn enabled_here(ctx: &Context, name: &str) -> bool {
+    let config = ctx.config.read().unwrap();
+    enabled(&config, name)
+        && config
+            .channel(name)
+            .is_none_or(|policy| ScopeTarget::capture(ctx).allows(policy))
+}
+
 /// 与注册表同序的开关快照：一次读锁 + 一次启动集合锁，之后按序号 O(1) 判断。
 ///
 /// 流水线与生命周期钩子在一个事件里反复问「这个插件参不参与」；逐个按名字查配置
