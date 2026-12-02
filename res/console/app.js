@@ -284,14 +284,14 @@
   }
 
   /** 确认对话框：原生 dialog 负责焦点陷阱、Esc 与返回键；初始焦点落在「取消」。 */
-  function confirmAction({ title, body, detail = "", confirm, cancel = "取消", danger = false }) {
+  function confirmAction({ title, body, detail = "", detailLabel = "更新说明", confirm, cancel = "取消", danger = false }) {
     const dialog = $("#dialog");
     const opener = document.activeElement;
     put(
       dialog,
       h`${danger ? h`<span class="dialog-icon danger">${icon("warning-fill")}</span>` : ""}<h2 class="dialog-title" id="dialog-title">${title}</h2>
         <p class="dialog-body" id="dialog-body">${body}</p>
-        ${detail ? h`<div class="dialog-notes" tabindex="0" role="region" aria-label="更新说明">${detail}</div>` : ""}
+        ${detail ? h`<div class="dialog-notes" tabindex="0" role="region" aria-label="${detailLabel}">${detail}</div>` : ""}
         <div class="actions actions-end">
           <button class="btn btn-text" type="button" value="cancel" autofocus>${cancel}</button>
           <button class="btn btn-filled${danger ? " btn-danger" : ""}" type="button" value="confirm">${confirm}</button>
@@ -5349,7 +5349,9 @@
      移出走与群里同一条慢队列，这里显示进度，可以随时停。拿不准的人（待观察）没有勾选框。
      面板的事件挂在自己的根节点上，重画时跟着换。 */
 
-  const lurk = { data: null, group: "", scan: null, filter: "all", query: "", chosen: new Set(), job: null, poll: 0, mounting: 0 };
+  const LK_PAGE = 100;
+  const lurk = { data: null, group: "", scan: null, filter: "all", query: "", limit: LK_PAGE,
+    chosen: new Set(), job: null, poll: 0, mounting: 0, request: null };
 
   const LK_KINDS = [
     { code: "all", label: "全部" },
@@ -5375,9 +5377,9 @@
     clearTimeout(lurk.mounting);
     lurk.mounting = setTimeout(() => void lurkerMount(), 0);
     return h`<section class="section lk" id="lurker-panel" aria-labelledby="lurker-title" aria-busy="true">
-      <div class="section-head">
-        ${raw(`<${sub} class="section-title" id="lurker-title">潜水名单</${sub}>`)}
-        <span class="section-meta">与群里「潜水」那张图同一份、同样的序号</span>
+      <div class="section-head lk-section-head">
+        ${raw(`<${sub} class="section-title" id="lurker-title">`)}${icon("scuba_diving")}潜水名单查询${raw(`</${sub}>`)}
+        <p class="section-meta">先看发言记录，再决定是否提醒或移出成员。</p>
       </div>
       <div id="lurker-body"><div class="progress" role="progressbar" aria-label="正在读取"></div></div>
     </section>`;
@@ -5386,18 +5388,18 @@
   async function lurkerMount() {
     const panel = $("#lurker-panel");
     if (!panel) return;
-    if (!panel.dataset.bound) {
+    if (!panel.hasAttribute("data-bound")) {
       panel.dataset.bound = "";
       panel.addEventListener("click", lurkerClick);
       panel.addEventListener("change", lurkerChange);
       panel.addEventListener("input", lurkerInput);
-      panel.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" && event.target.id === "lk-range") {
+      panel.addEventListener("submit", (event) => {
+        if (event.target.id === "lk-form") {
+          event.preventDefault();
+          void lurkerScan(false, true);
+        } else if (event.target.id === "lk-range-form") {
           event.preventDefault();
           lurkerRange();
-        } else if (event.key === "Enter" && event.target.id === "lk-days") {
-          event.preventDefault();
-          void lurkerScan(true);
         }
       });
     }
@@ -5408,8 +5410,8 @@
       lurk.group ||= active || lurk.data.lists[0]?.group || "";
       lurkerPaint();
       void KINDS.group.roster.load().then(() => {
-        const select = $("#lk-group");
-        if (select) put(select, lurkerGroupChoices());
+        const select = $("#lk-group", panel);
+        if (select?.isConnected) put(select, lurkerGroupChoices());
       });
       const recent = lurk.data.lists.find((list) => list.group === lurk.group);
       if (recent && Date.now() / 1000 - recent.at < 600) void lurkerScan(false);
@@ -5426,7 +5428,7 @@
   function lurkerGroupChoices() {
     const known = KINDS.group.roster.list.map((entry) => entry.id);
     const scanned = (lurk.data?.lists || []).map((list) => list.group);
-    const ids = [...new Set([...scanned, ...known])];
+    const ids = [...new Set([...scanned, ...known, lurk.group])].filter(Boolean);
     const option = (id) => h`<option value="${id}"${attr(id === lurk.group, "selected")}>${lkGroupName(id)}${scanned.includes(id) ? " · 查过" : ""}</option>`;
     return [h`<option value=""${attr(!lurk.group, "selected")} disabled>选一个群</option>`, ...ids.map(option)];
   }
@@ -5434,54 +5436,83 @@
   function lurkerPaint() {
     const data = lurk.data;
     put($("#lurker-body"), h`
-      ${data.enabled ? "" : h`<div class="rules-off" role="note">${icon("warning-fill")}<span class="rules-off-text"><strong>潜水清理还关着。</strong>能查名单，但移不出人；打开上面的开关再来。</span></div>`}
-      ${data.connected ? "" : h`<div class="rules-off" role="note">${icon("info-fill")}<span class="rules-off-text">机器人还没连上账号，连上后才能查名单。</span></div>`}
-      <div class="card lk-pick">
-        <div class="lk-pick-row">
-          <span class="select lk-group"><select id="lk-group" aria-label="查哪个群">${lurkerGroupChoices()}</select>${icon("keyboard_arrow_down")}</span>
-          <span class="input-unit lk-days">
-            <input class="input num" id="lk-days" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="${data.rule.days}"
-              aria-label="多少天没说话算潜水（留空照配置）" aria-describedby="lk-pick-hint">
-            <span class="unit-text">天</span>
-          </span>
-          <button class="btn btn-filled" type="button" data-lk-scan>${icon("search")}查一遍</button>
+      <form class="card lk-pick" id="lk-form" aria-label="查询条件">
+        <div class="lk-form-grid">
+          <div class="lk-field"><label for="lk-group">群聊</label>
+            <span class="select"><select id="lk-group" required>${lurkerGroupChoices()}</select>${icon("keyboard_arrow_down")}</span>
+          </div>
+          <div class="lk-field"><label for="lk-days">潜水门槛（天）</label>
+            <input class="input num" id="lk-days" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{1,4}" placeholder="按配置" aria-describedby="lk-pick-hint">
+          </div>
+          <button class="btn btn-filled" type="submit" data-lk-scan>${icon("search")}查询名单</button>
         </div>
-        <p class="field-hint" id="lk-pick-hint">天数留空照配置（${data.rule.days} 天，单独设过的群照它自己的）；填了只这一次按它看。群主、管理员、号主与豁免名单里的人不会进名单。</p>
-      </div>
+        <p class="field-hint" id="lk-pick-hint">天数留空按该群配置；填写 1–3650 仅用于本次查询。</p>
+        ${!data.enabled || data.starting ? h`<p class="lk-note" role="note">${icon("info-fill")}<span>${data.enabled ? "潜水清理尚未完成初始化" : "潜水清理已关闭"}，目前仅可查看名单。</span></p>` : ""}
+        ${data.connected ? "" : h`<p class="lk-note" role="note">${icon("info-fill")}<span>机器人未连接；只能查看近期缓存，连接后可重新查询。</span></p>`}
+      </form>
+      <p class="visually-hidden" id="lk-announcement" role="status"></p>
       <div id="lk-job" aria-live="polite"></div>
-      <div id="lk-result"></div>
-      ${data.history.length ? lurkerHistory(data.history) : ""}`);
+      <div id="lk-result">${lurkerIdle()}</div>
+      <div id="lk-recent">${data.history.length ? lurkerHistory(data.history) : ""}</div>`);
   }
 
-  async function lurkerScan(again) {
+  const lurkerIdle = () => h`<div class="card lk-idle">${emptyState(lurk.group ? "查询后会在这里显示成员与发言记录。" : "先选择想查询的群聊。", "search")}</div>`;
+  const lkAnnounce = (message) => { const status = $("#lk-announcement"); if (status) status.textContent = message; };
+
+  async function lurkerScan(again, interactive = false) {
     const group = $("#lk-group")?.value || lurk.group;
-    if (!group) return snackbar("先选一个群", "error");
-    const daysText = $("#lk-days")?.value.trim() || "";
+    if (!group) return;
+    const daysInput = $("#lk-days");
+    const daysText = daysInput.value.trim();
     const days = daysText ? Number(daysText) : null;
-    if (daysText && !(Number.isInteger(days) && days >= 1 && days <= 3650)) return snackbar("天数写 1 到 3650 之间的整数", "error");
-    lurk.group = group;
+    if (daysText && !(Number.isInteger(days) && days >= 1 && days <= 3650)) {
+      daysInput.setCustomValidity("请输入 1 到 3650 之间的整数。");
+      return daysInput.reportValidity();
+    }
+    const slot = $("#lk-result");
     const button = $("[data-lk-scan]");
-    button?.setAttribute("aria-busy", "true");
-    put($("#lk-result"), h`<div class="card lk-loading"><div class="progress" role="progressbar" aria-label="正在查"></div><p class="note">正在拉全群名单、对消息记录，大群要几秒钟…</p></div>`);
+    if (lurk.request?.slot === slot && lurk.request.group === group) return;
+    const request = { group, slot };
+    lurk.request = request;
+    lurk.scan = null;
+    lurk.chosen.clear();
+    button.setAttribute("aria-disabled", "true");
+    if (interactive && slot.contains(document.activeElement)) button.focus({ preventScroll: true });
+    lkAnnounce("正在查询群成员和发言记录。");
+    put(slot, h`<div class="card lk-loading"><div class="progress" role="progressbar" aria-label="正在查询"></div><p class="note">正在核对群成员和发言记录，大群可能需要几秒。</p></div>`);
+    const current = () => slot.isConnected && lurk.request === request;
     try {
-      lurk.scan = await api("/lurker/scan", { method: "POST", body: { group, days, again } });
-      lurk.chosen.clear();
-      lurk.filter = "all";
+      const scan = await api("/lurker/scan", { method: "POST", body: { group, days, again } });
+      if (!current()) return;
+      lurk.scan = scan;
+      lurk.filter = scan.entries.length ? "all" : "unsure";
       lurk.query = "";
+      lurk.limit = LK_PAGE;
       lurkerPaintScan();
+      lkAnnounce(`查询完成：${scan.entries.length} 人符合口径，${scan.unsure.length} 人待观察。`);
+      if (interactive && document.activeElement === button) $("#lk-result-title")?.focus();
       void lurkerJob();
     } catch (error) {
-      put($("#lk-result"), h`<div class="card">${emptyState(`没查成：${error.message}`, "error")}</div>`);
-      report(error);
+      if (!current() || error.status === 401) return;
+      put(slot, h`<div class="card lk-idle" role="alert">${emptyState(`未能查询：${error.message}`, "error")}</div>`);
+      lkAnnounce("");
     } finally {
-      button?.removeAttribute("aria-busy");
+      if (current()) {
+        lurk.request = null;
+        button.removeAttribute("aria-disabled");
+      }
     }
   }
 
   const lkAll = () => [...(lurk.scan?.entries || []), ...(lurk.scan?.unsure || [])];
+  const lkCanManage = () => Boolean(lurk.data?.enabled && !lurk.data.starting && lurk.data.connected && lurk.scan?.can_kick);
+  const lkSelectable = (entry) => entry.no > 0 && !lurk.job?.done?.some((outcome) => outcome.id === entry.id);
   const lkVisible = () => {
     const query = lurk.query.normalize("NFKC").toLowerCase();
-    return lkAll().filter((entry) => (lurk.filter === "all" || entry.kind === lurk.filter) && (!query || `${entry.no} ${entry.name} ${entry.nick} ${entry.id} ${entry.title || ""}`.normalize("NFKC").toLowerCase().includes(query)));
+    const exactNo = query.match(/^#(\d+)$/)?.[1];
+    return lkAll().filter((entry) => (lurk.filter === "all" || entry.kind === lurk.filter) && (exactNo
+      ? entry.no > 0 && entry.no === Number(exactNo)
+      : !query || `${entry.no || ""} ${entry.name} ${entry.nick} ${entry.id} ${entry.title || ""}`.normalize("NFKC").toLowerCase().includes(query)));
   };
 
   function lurkerPaintScan() {
@@ -5489,41 +5520,63 @@
     if (!scan) return;
     const count = (kind) => lkAll().filter((entry) => entry.kind === kind).length;
     const kept = scan.protected.map(([label, n]) => `${label} ${n}`);
-    if (scan.newcomers) kept.push(`进群不满 ${scan.rule.days} 天的新人 ${scan.newcomers}`);
+    if (scan.newcomers) kept.push(`仍在观察期的新人 ${scan.newcomers} 人`);
+    const showList = scan.entries.length || scan.unsure.length;
     put($("#lk-result"), h`
-      <div class="card lk-head">
-        <p class="lk-summary">「${scan.group_name}」全群 <b>${num(scan.total)}</b> 人，按「${scan.rule.text}」查到 <b>${num(scan.entries.length)}</b> 人${scan.entries.length ? "" : "，没有要清理的"}。
-          <span class="lk-stamp">${ago(scan.at)}查的</span>
-          <button class="btn btn-text" type="button" data-lk-rescan>${icon("refresh")}重新查</button></p>
-        ${scan.note ? h`<p class="lk-note" role="note">${icon("info-fill")}<span>${scan.note}</span></p>` : ""}
-        ${scan.verification_records ? h`<p class="lk-note" role="note">${icon("info-fill")}<span>${scan.verification_records} 位当前成员有入群验证留档，其中 ${scan.entries.filter((entry) => entry.verify_failed).length} 人符合本次潜水口径，已在名单标注；未通过验证本身不作为清理依据。</span></p>` : ""}
-        ${scan.can_kick ? "" : h`<p class="lk-note" role="note">${icon("warning-fill")}<span>机器人在这个群里不是管理员，只能看，移不出人。</span></p>`}
-        ${kept.length ? h`<p class="field-hint">不在名单上的：${kept.join(" · ")}</p>` : ""}
-      </div>
-      ${lkAll().length
-        ? h`<div class="chips chips-scroll lk-kinds" role="group" aria-label="按类别筛选">${LK_KINDS.filter((kind) => kind.code === "all" || count(kind.code)).map((kind) => h`<button class="chip" type="button" data-lk-kind="${kind.code}" aria-pressed="${bool(lurk.filter === kind.code)}">${icon("check")}${kind.label}<span class="chip-count">${kind.code === "all" ? lkAll().length : count(kind.code)}</span></button>`)}</div>
-          <div class="lk-tools">
-            <div class="search">${icon("search")}<input class="input" id="lk-search" type="search" placeholder="按名字、号码、头衔或序号找" aria-label="在名单里找" autocomplete="off" spellcheck="false" value="${lurk.query}"></div>
-            ${scan.entries.length
-              ? h`<div class="lk-range">
-                  <input class="input" id="lk-range" type="text" placeholder="按序号选：1-20 25" aria-label="按序号选" aria-describedby="lk-range-hint" autocomplete="off" spellcheck="false" enterkeyhint="done">
-                  <button class="btn btn-tonal" type="button" data-lk-range>选中</button>
-                </div>`
-              : ""}
+      <section class="card lk-head" aria-labelledby="lk-result-title">
+        <div class="lk-result-head">
+          <div class="lk-result-copy">
+            <p class="lk-kicker">查询结果</p>
+            <h3 class="lk-result-title" id="lk-result-title" tabindex="-1">${scan.group_name}</h3>
+            <p class="lk-rule">判定口径：${scan.rule.text}</p>
           </div>
-          <p class="field-hint lk-range-hint" id="lk-range-hint">序号可以写区间与几段：「1-20 25」「全部 除 3 7」「1-30 !5」。</p>
-          <p class="field-hint lk-warn-line" id="lk-warn-line">${lurkerWarnLine()}</p>
-          <p class="section-meta" id="lk-status" role="status"></p>
-          <div class="lk-scroll" tabindex="0" role="region" aria-label="潜水名单，可滚动"><ol class="lk-list" id="lk-list"></ol></div>
-          <div class="lk-bar" id="lk-bar"></div>`
-        : ""}`);
+          <div class="lk-freshness">
+            <span class="section-meta">${ago(scan.at)}查询</span>
+            <button class="btn btn-tonal" type="button" data-lk-rescan>${icon("refresh")}重新查询</button>
+          </div>
+        </div>
+        <dl class="lk-stats">
+          <div class="lk-stat lk-stat-main"><dt>符合口径</dt><dd>${num(scan.entries.length)}</dd></div>
+          <div class="lk-stat"><dt>待观察</dt><dd>${num(scan.unsure.length)}</dd></div>
+          <div class="lk-stat"><dt>全群成员</dt><dd>${num(scan.total)}</dd></div>
+        </dl>
+        ${scan.note ? h`<p class="lk-note" role="note">${icon("info-fill")}<span>${scan.note}</span></p>` : ""}
+        ${scan.can_kick ? "" : h`<p class="lk-note" role="note">${icon("info-fill")}<span>机器人不是本群管理员；本次结果仅供查看。</span></p>`}
+        ${kept.length || scan.verification_records ? h`<details class="lk-details">
+          <summary>${icon("info-fill")}查看查询说明</summary>
+          ${kept.length ? h`<p class="field-hint">不参与本次筛选：${kept.join(" · ")}。</p>` : ""}
+          ${scan.verification_records ? h`<p class="field-hint">${scan.verification_records} 位当前成员有验证留档；其中 ${scan.entries.filter((entry) => entry.verify_failed).length} 人符合本次口径。未通过验证不作为清理依据。</p>` : ""}
+        </details>` : ""}
+      </section>
+      ${showList ? h`<section class="card lk-members" aria-labelledby="lk-members-title">
+        <h4 class="subhead" id="lk-members-title">成员名单</h4>
+        <div class="lk-tools">
+          <div class="search">${icon("search")}<input class="input" id="lk-search" type="search" placeholder="搜索昵称、QQ 号或序号" aria-label="搜索名单（昵称、QQ 号、头衔或序号）" autocomplete="off" spellcheck="false" value="${lurk.query}"></div>
+          <div class="chips lk-kinds" role="group" aria-label="按类别筛选">${LK_KINDS.filter((kind) => kind.code === "all" || count(kind.code)).map((kind) => h`<button class="chip" type="button" data-lk-kind="${kind.code}" aria-pressed="${bool(lurk.filter === kind.code)}">${icon("check")}${kind.label}<span class="chip-count">${kind.code === "all" ? lkAll().length : count(kind.code)}</span></button>`)}</div>
+        </div>
+        <p class="section-meta" id="lk-status" role="status"></p>
+        <div class="lk-scroll" tabindex="0" role="region" aria-label="查询到的成员"><ul class="lk-list" id="lk-list" role="list"></ul></div>
+        <div id="lk-bar" class="lk-bar"></div>
+        ${lkCanManage() ? h`<details class="lk-details lk-advanced">
+          <summary>${icon("tune")}更多名单操作</summary>
+          <form class="lk-range" id="lk-range-form">
+            <div class="lk-field"><label for="lk-range">按潜水序号替换选择</label>
+              <input class="input" id="lk-range" placeholder="例如 1-20 25" aria-describedby="lk-range-hint" autocomplete="off" spellcheck="false" required>
+            </div>
+            <button class="btn btn-tonal" type="submit">应用序号</button>
+          </form>
+          <p class="field-hint" id="lk-range-hint">使用整份名单的序号，不受搜索和筛选影响；也可写「全部 除 3 7」。</p>
+          <button class="btn btn-outlined" type="button" data-lk-warn-all>${icon("campaign")}<span></span></button>
+          <p class="field-hint">${lurkerWarnLine()}</p>
+        </details>` : ""}
+      </section>` : h`<div class="card lk-idle">${emptyState("没有符合口径或待观察的成员。", "check")}</div>`}`);
     lurkerPaintRows();
   }
 
   function lurkerRow(entry) {
     const scan = lurk.scan;
     const days = lkDays(scan, entry.since);
-    const gone = entry.kind === "quiet" ? `${entry.said} 句` : entry.kind === "unsure" ? `${days}+ 天` : entry.last || entry.kind === "never" ? `${days} 天` : `≥${days} 天`;
+    const gone = entry.kind === "quiet" ? `${entry.said} 句` : entry.last || entry.kind === "never" ? `${days} 天` : `≥${days} 天`;
     const last = entry.kind === "never" ? "进群后没说过话" : entry.kind === "unsure" ? (entry.last ? `记录不全 · 见过 ${lkDate(entry.last)}` : "记录不全 · 没见过他说话") : entry.last ? `最后 ${lkDate(entry.last)}` : "没有发言记录";
     const meta = [entry.nick && entry.nick !== entry.name ? entry.nick : "", entry.id, entry.level ? `LV${entry.level}` : "", entry.title ? `「${entry.title}」` : "", entry.joined ? `${lkDate(entry.joined)}进群` : ""].filter(Boolean).join(" · ");
     const src = lkAvatar(entry.id);
@@ -5531,30 +5584,46 @@
       ? h`<span class="lk-face" aria-hidden="true"><img src="${src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-initial="${lkInitial(entry.name)}"></span>`
       : h`<span class="lk-face" aria-hidden="true">${lkInitial(entry.name)}</span>`;
     const checked = lurk.chosen.has(entry.id);
-    const sure = entry.no > 0 && scan.can_kick;
+    const sure = lkCanManage() && entry.no > 0;
     const removed = lurk.job?.done?.find((outcome) => outcome.id === entry.id);
     const tags = h`${entry.verify_failed ? h`<span class="status">验证未通过</span>` : ""}${entry.warned ? h`<span class="status">${ago(entry.warned)}提醒过</span>` : ""}${removed ? h`<span class="status ${removed.result === "removed" ? "status-success" : ""}">${{ removed: "已移出", spoke: "冒泡了，留下", left: "已不在群里", failed: "没移出去", skipped: "没轮到" }[removed.result]}</span>` : ""}`;
-    const body = h`<span class="lk-no">${entry.no || "—"}</span>${face}
-      <span class="lk-who"><span class="lk-name">${entry.name}${tags}</span><span class="lk-meta">${meta}</span></span>
-      <span class="lk-when"><span class="lk-gone">${gone}</span><span class="lk-last">${last}</span></span>`;
-    return h`<li class="lk-row${checked ? " lk-on" : ""}${removed?.result === "removed" ? " lk-gone-row" : ""}" data-lk-id="${entry.id}"${attr(entry.kind === "unsure", "data-unsure")}>
+    const body = h`<span class="lk-no" ${attr(!entry.no, 'aria-hidden="true"')}>${entry.no ? `#${entry.no}` : "—"}</span>${face}
+      <span class="lk-who"><span class="lk-name">${entry.name}</span><span class="lk-meta">${meta}</span><span class="lk-tags">${tags}</span></span>
+      <span class="lk-when"><span class="lk-gone">${entry.kind === "unsure" ? "待观察" : gone}</span><span class="lk-last">${last}</span></span>`;
+    return h`<li class="lk-row${checked ? " lk-on" : ""}" data-lk-id="${entry.id}"${attr(entry.kind === "unsure", "data-unsure")}>
       ${sure && !removed
         ? h`<label class="lk-hit"><input type="checkbox" class="lk-check" value="${entry.id}"${attr(checked, "checked")} aria-label="选中 ${entry.no} 号 ${entry.name}（${entry.id}）">${body}</label>`
         : h`<div class="lk-hit"><span class="lk-check-none" aria-hidden="true"></span>${body}</div>`}
-      <button class="icon-btn state lk-exempt" type="button" data-lk-exempt="${entry.id}" aria-label="豁免 ${entry.name}：以后不进这个群的名单" title="豁免：以后不进这个群的名单">${icon("shield_person")}</button>
+      ${lkCanManage() && !removed ? h`<button class="icon-btn state lk-exempt" type="button" data-lk-exempt="${entry.id}" aria-label="豁免 ${entry.name}：以后不进这个群的名单" title="豁免：以后不进这个群的名单">${icon("shield_person")}</button>` : ""}
     </li>`;
   }
 
-  /** 名单很长时只先画前 200 行，往下有「再显示」——几百行一次画完，手机上会卡一下。
-   *  名单在一个限高的滚动区里：再长也不把下面的配置挤到看不见的地方，操作条始终贴在名单下面。 */
-  function lurkerPaintRows(limit = 200) {
+  /** 分批展示但不改变序号；筛选和查找回到开头，勾选状态保留。 */
+  function lurkerPaintRows(reset = false) {
     const list = $("#lk-list");
     if (!list) return;
+    for (const chip of $$("[data-lk-kind]")) {
+      const kind = chip.dataset.lkKind;
+      const count = lkAll().filter((entry) => kind === "all" || entry.kind === kind).length;
+      $(".chip-count", chip).textContent = num(count);
+    }
+    const active = document.activeElement;
+    const focusRow = active?.closest("[data-lk-id]");
+    const focusTarget = active?.matches(".lk-check") ? ".lk-check" : "[data-lk-exempt]";
+    if (reset) lurk.limit = LK_PAGE;
     const rows = lkVisible();
-    put(list, h`${rows.slice(0, limit).map(lurkerRow)}${rows.length > limit ? h`<li class="lk-more"><button class="btn btn-tonal" type="button" data-lk-more="${limit + 200}">再显示 ${Math.min(200, rows.length - limit)} 人（共 ${rows.length}）</button></li>` : ""}`);
-    if (!rows.length) put(list, h`<li>${emptyState(lurk.query ? "没有对得上的人。" : "这一类没有人。", "search")}</li>`);
+    const limit = lurk.limit;
+    put(list, rows.length
+      ? h`${rows.slice(0, limit).map(lurkerRow)}${rows.length > limit ? h`<li class="lk-more"><button class="btn btn-tonal" type="button" data-lk-more>再显示 ${Math.min(LK_PAGE, rows.length - limit)} 人</button></li>` : ""}`
+      : h`<li>${emptyState(lurk.query ? "没有匹配的成员。试试简短一点的关键词。" : "这一类目前没有成员。", "search")}</li>`);
+    if (reset) list.parentElement.scrollTop = 0;
     const status = $("#lk-status");
-    if (status) status.textContent = lurk.filter === "all" && !lurk.query ? "" : `找到 ${rows.length} 人`;
+    const text = rows.length > limit ? `显示 ${num(limit)} / ${num(rows.length)} 人` : `共 ${num(rows.length)} 人`;
+    if (status.textContent !== text) status.textContent = text;
+    if (focusRow) {
+      const row = $(`[data-lk-id="${CSS.escape(focusRow.dataset.lkId)}"]`, list);
+      ((row && $(focusTarget, row)) || list.parentElement).focus({ preventScroll: true });
+    }
     lurkerPaintBar();
   }
 
@@ -5562,24 +5631,41 @@
     const bar = $("#lk-bar");
     if (!bar || !lurk.scan) return;
     const n = lurk.chosen.size;
-    const total = lurk.scan.entries.length;
-    const sure = total && lurk.scan.can_kick;
+    const manage = lkCanManage() && lurk.scan.entries.length > 0;
+    const visible = lkVisible().filter(lkSelectable);
+    const hidden = n - visible.filter((entry) => lurk.chosen.has(entry.id)).length;
     const busy = lurk.job && ["running", "interrupted"].includes(lurk.job.state);
     const pending = lurk.data?.warn_pending?.[lurk.scan.group] || 0;
-    put(bar, sure
-      ? h`<span class="lk-count" role="status">${n ? h`已选 <b>${n}</b> 人` : "勾选要处理的人，或按序号选"}${pending ? h`<span class="lk-pending">${pending} 人等着到期移出</span>` : ""}</span>
-          <div class="lk-actions">
-            ${n ? h`<button class="btn btn-text" type="button" data-lk-clear>清空</button>` : h`<button class="btn btn-text" type="button" data-lk-all>选这一类</button>`}
-            <button class="btn btn-outlined" type="button" data-lk-warn-all>${icon("campaign")}提醒全部</button>
-            <button class="btn btn-tonal" type="button" data-lk-warn${attr(!n, "disabled")}>${icon("notifications_active")}提醒${n ? ` ${n} 人` : ""}</button>
-            <button class="btn btn-filled btn-danger" type="button" data-lk-kick${attr(!n || busy, "disabled")}>${icon("person_remove")}${n ? `移出 ${n} 人` : "移出"}</button>
-          </div>`
-      : "");
-    bar.hidden = !sure;
+    const active = bar.contains(document.activeElement) && document.activeElement;
+    const action = active && Object.keys(active.dataset)[0];
+    const warnAll = $("[data-lk-warn-all]");
+    if (warnAll) {
+      const candidates = lurk.scan.entries.filter(lkSelectable).length;
+      warnAll.disabled = Boolean(busy) || !candidates;
+      $("span", warnAll).textContent = `提醒名单上全部 ${num(candidates)} 人`;
+    }
+    bar.hidden = !manage;
+    put(bar, manage ? h`
+      <div class="lk-selection">
+        <span class="lk-count" role="status">${n ? h`已选 <b>${num(n)}</b> 人${hidden ? ` · ${num(hidden)} 人不在当前筛选中` : ""}` : "未选择成员"}</span>
+        ${pending ? h`<span class="lk-pending">${num(pending)} 人待宽限期结束后复核</span>` : ""}
+        <div class="lk-selection-actions">
+          <button class="btn btn-text" type="button" data-lk-all${attr(!visible.some((entry) => !lurk.chosen.has(entry.id)), "disabled")}>全选筛选结果</button>
+          <button class="btn btn-text" type="button" data-lk-clear${attr(!n, "disabled")}>清空选择</button>
+        </div>
+      </div>
+      <div class="lk-actions">
+        <button class="btn btn-tonal" type="button" data-lk-warn${attr(!n || busy, "disabled")}>${icon("notifications_active")}提醒所选</button>
+        <button class="btn btn-outlined btn-danger" type="button" data-lk-kick${attr(!n || busy, "disabled")}>${icon("person_remove")}移出所选</button>
+      </div>` : "");
+    if (action) {
+      const same = $$("button", bar).find((button) => action in button.dataset && !button.disabled);
+      (same || $("button:not(:disabled)", bar) || $(".lk-scroll")).focus({ preventScroll: true });
+    }
   }
 
   function lurkerChosenEntries() {
-    return lurk.scan.entries.filter((entry) => lurk.chosen.has(entry.id));
+    return lurk.scan.entries.filter((entry) => lkSelectable(entry) && lurk.chosen.has(entry.id));
   }
 
   /** 「1-20 25」「全部 除 3 7」「1-30 !5」→ 序号。与群里「潜水 踢」同一套写法。 */
@@ -5602,7 +5688,7 @@
       if (["全部", "所有", "全", "all"].includes(token)) range = Array.from({ length: max }, (_, i) => i + 1);
       else {
         const [a, b = a] = token.split("-").map(Number);
-        if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < 1 || a > max || b > max) throw new Error(`「${token}」不在名单上（1-${max}）`);
+        if (!/^\d+(?:-\d+)?$/.test(token) || a < 1 || b < 1 || a > max || b > max) throw new Error(`「${token}」不在名单上（1-${max}）`);
         range = Array.from({ length: Math.abs(b - a) + 1 }, (_, i) => Math.min(a, b) + i);
       }
       for (const n of range) (excluding || negate ? dropped.add(n) : chosen.push(n));
@@ -5613,11 +5699,12 @@
 
   function lurkerRange() {
     const input = $("#lk-range");
-    if (!input || !lurk.scan) return;
+    if (!input || !lkCanManage()) return;
     try {
-      const picks = lkPicks(input.value, lurk.scan.entries.length);
-      if (!picks.length) return snackbar("写几个序号，比如 1-20 25", "error");
-      const ids = lurk.scan.entries.filter((entry) => picks.includes(entry.no)).map((entry) => entry.id);
+      const max = lurk.scan.entries.reduce((n, entry) => Math.max(n, entry.no), 0);
+      const picks = new Set(lkPicks(input.value, max));
+      const ids = lurk.scan.entries.filter((entry) => lkSelectable(entry) && picks.has(entry.no)).map((entry) => entry.id);
+      if (!ids.length) return snackbar("这些序号没有可选择的成员。", "error");
       lurk.chosen = new Set(ids);
       lurkerPaintRows();
       snackbar(`选中了 ${ids.length} 人`);
@@ -5627,6 +5714,7 @@
   }
 
   async function lurkerKick() {
+    if (!lkCanManage()) return;
     const scan = lurk.scan;
     const chosen = lurkerChosenEntries();
     if (!chosen.length) return;
@@ -5638,16 +5726,18 @@
     const ok = await confirmAction({
       title: `从「${scan.group_name}」移出 ${chosen.length} 人？`,
       body: `${half}分批慢慢移出，大约 ${lkMinutes(eta)}；排队时说了话的会留下，可以随时停。${lurk.data.permanent ? "移出后他们不能再申请加群。" : ""}`,
+      detailLabel: "将移出的成员",
       detail: h`<ol class="lk-confirm">${chosen.map((entry) => h`<li><b>${entry.no}</b> ${entry.name}（${entry.id}）</li>`)}</ol>`,
       confirm: `移出 ${chosen.length} 人`,
       danger: true,
     });
-    if (!ok) return;
+    if (!ok || lurk.scan !== scan) return;
     try {
       const status = await api("/lurker/kick", { method: "POST", body: { group: scan.group, at: scan.at, ids: chosen.map((entry) => entry.id) } });
-      lurk.chosen.clear();
-      lurkerJobPaint(status);
-      lurkerPaintRows();
+      if (lurk.scan === scan) {
+        lurk.chosen.clear();
+        lurkerJobPaint(status, true);
+      }
       snackbar(`开始移出 ${chosen.length} 人`);
     } catch (error) {
       report(error);
@@ -5667,7 +5757,6 @@
   /** 提醒的描述：按配置里的方式说清会发生什么，别让人按下去才知道。 */
   function lurkerWarnWords() {
     const warn = lurk.data?.warn || {};
-    const mode = warn.mode_name || "群里 @ 每个人";
     const will = {
       mention: `会在群里 @ 他们（一条最多 ${warn.batch || 20} 人）`,
       digest: "会在群里发一条，把名字列出来、不 @ 任何人",
@@ -5678,31 +5767,33 @@
     const after = warn.escalate
       ? `${warn.grace_days || 3} 天后还没冒泡的会自动移出。`
       : "提醒只打招呼，不会自动移出；到时候重新查一遍名单再说。";
-    return { mode, body: `${will}，说清 ${warn.grace_days || 3} 天没说话的宽限。${after}提醒的话在下面的配置里改。` };
+    return `${will}，说明还有 ${warn.grace_days || 3} 天宽限期。${after}提醒文案可在下方配置。`;
   }
 
   async function lurkerWarn(all) {
+    if (!lkCanManage()) return;
     const scan = lurk.scan;
-    const chosen = all ? scan.entries : lurkerChosenEntries();
+    const chosen = all ? scan.entries.filter(lkSelectable) : lurkerChosenEntries();
     if (!chosen.length) return;
-    const words = lurkerWarnWords(chosen.length);
     const ok = await confirmAction({
       title: all ? `提醒「${scan.group_name}」名单上全部 ${chosen.length} 人？` : `在「${scan.group_name}」提醒 ${chosen.length} 人？`,
-      body: words.body,
+      body: lurkerWarnWords(),
       confirm: `提醒 ${chosen.length} 人`,
     });
-    if (!ok) return;
+    if (!ok || lurk.scan !== scan) return;
     try {
-      const reply = await api("/lurker/warn", { method: "POST", body: { group: scan.group, at: scan.at, ids: all ? [] : chosen.map((entry) => entry.id) } });
+      const reply = await api("/lurker/warn", { method: "POST", body: { group: scan.group, at: scan.at, ids: chosen.map((entry) => entry.id) } });
       const now = Date.now() / 1000;
       for (const entry of chosen) entry.warned = now;
-      if (!all) lurk.chosen.clear();
-      lurkerPaintRows();
+      if (lurk.scan === scan) {
+        if (!all) lurk.chosen.clear();
+        lurkerPaintRows();
+      }
       snackbar(reply.message);
       void api("/lurker").then((data) => {
         lurk.data = data;
         lurkerPaintBar();
-      });
+      }).catch(() => {});
     } catch (error) {
       report(error);
     }
@@ -5714,18 +5805,20 @@
     if (!scan || !entry) return;
     try {
       await api("/lurker/exempt", { method: "POST", body: { group: scan.group, id, on: true } });
-      const restore = { entries: [...scan.entries], unsure: [...scan.unsure] };
-      scan.entries = scan.entries.filter((item) => item.id !== id);
-      scan.unsure = scan.unsure.filter((item) => item.id !== id);
-      lurk.chosen.delete(id);
-      lurkerPaintRows();
+      const candidates = entry.no ? "entries" : "unsure";
+      const index = scan[candidates].indexOf(entry);
+      scan[candidates] = scan[candidates].filter((item) => item.id !== id);
+      if (lurk.scan === scan) {
+        lurk.chosen.delete(id);
+        lurkerPaintRows();
+      }
       snackbar(`${entry.name} 以后不进这个群的名单`, "info", {
         label: "撤销",
         run: async () => {
           try {
             await api("/lurker/exempt", { method: "POST", body: { group: scan.group, id, on: false } });
-            Object.assign(scan, restore);
-            lurkerPaintRows();
+            if (!scan[candidates].includes(entry)) scan[candidates].splice(index, 0, entry);
+            if (lurk.scan === scan) lurkerPaintRows();
           } catch (error) {
             report(error);
           }
@@ -5737,36 +5830,50 @@
   }
 
   async function lurkerJob() {
-    if (!lurk.group) return;
+    const group = lurk.group;
+    const slot = $("#lk-job");
+    if (!group || !slot) return;
     try {
-      lurkerJobPaint(await api(`/lurker/job?group=${encodeURIComponent(lurk.group)}`));
+      const status = await api(`/lurker/job?group=${encodeURIComponent(group)}`);
+      if (group === lurk.group && slot.isConnected) lurkerJobPaint(status);
     } catch (error) {
-      if (error.status !== 401) put($("#lk-job"), "");
+      if (error.status !== 401 && group === lurk.group && slot.isConnected) {
+        clearTimeout(lurk.poll);
+        if (lurk.job?.state === "running") lurk.poll = setTimeout(() => void lurkerJob(), 3000);
+      }
     }
   }
 
-  function lurkerJobPaint(status) {
+  function lurkerJobPaint(status, force = false) {
     const slot = $("#lk-job");
     clearTimeout(lurk.poll);
     if (!slot) return;
     const job = status.active;
-    const wasRunning = lurk.job && lurk.job.state === "running";
+    const previous = lurk.job;
+    const wasRunning = previous?.state === "running";
     lurk.job = job || (lurk.scan && status.last && status.last.created >= lurk.scan.at ? status.last : null);
+    const current = lurk.job;
+    if (job?.state === "running") lurk.poll = setTimeout(() => void lurkerJob(), 3000);
+    const changed = previous?.id !== current?.id || previous?.state !== current?.state || previous?.left !== current?.left;
+    if (!force && !changed && (Boolean(job) === Boolean(slot.firstElementChild))) return;
+    for (const outcome of current?.done || []) lurk.chosen.delete(outcome.id);
     if (!job) {
       put(slot, "");
       if (wasRunning && status.last) {
         snackbar(status.last.summary.split("\n")[0]);
-        lurkerPaintRows();
         void api("/lurker").then((data) => {
           lurk.data = data;
-          const history = $("#lk-history");
-          if (history) history.outerHTML = part(lurkerHistory(data.history));
-        });
+          const open = $("#lk-history")?.open;
+          put($("#lk-recent"), data.history.length ? lurkerHistory(data.history) : "");
+          if (open && $("#lk-history")) $("#lk-history").open = true;
+        }).catch(() => {});
       }
+      lurkerPaintRows();
       return;
     }
     const handled = job.total - job.left;
     const interrupted = job.state === "interrupted";
+    const wasStopFocused = slot.contains(document.activeElement);
     put(slot, h`<div class="card lk-job" data-state="${job.state}">
       <div class="lk-job-head">
         <span class="lk-job-title">${interrupted ? "上次的移出被打断了" : `正在从「${job.group_name}」移出`}</span>
@@ -5775,7 +5882,7 @@
       <meter class="meter" min="0" max="${job.total}" value="${handled}" aria-label="移出进度">${handled} / ${job.total}</meter>
       <p class="lk-job-line">已处理 <b>${handled}</b> / ${job.total} 人：移出 ${job.removed}${job.spoke ? ` · 冒泡留下 ${job.spoke}` : ""}${job.gone ? ` · 已不在群里 ${job.gone}` : ""}${job.failed ? ` · 没移出去 ${job.failed}` : ""}${interrupted ? `。还剩 ${job.left} 人，在群里发「潜水 继续」接着做。` : `。还剩 ${job.left} 人，大约 ${lkMinutes(job.eta)}。`}</p>
     </div>`);
-    if (!interrupted) lurk.poll = setTimeout(() => $("#lk-job") && void lurkerJob(), 3000);
+    if (wasStopFocused) $("[data-lk-stop]", slot)?.focus({ preventScroll: true });
     lurkerPaintRows();
   }
 
@@ -5802,21 +5909,27 @@
   function lurkerClick(event) {
     const on = (selector) => event.target.closest(selector);
     let hit;
-    if (on("[data-lk-scan]")) return void lurkerScan(false);
-    if (on("[data-lk-rescan]")) return void lurkerScan(true);
+    if (on("[data-lk-rescan]")) return void lurkerScan(true, true);
     if ((hit = on("[data-lk-kind]"))) {
       lurk.filter = hit.dataset.lkKind;
       for (const chip of $$("[data-lk-kind]")) chip.setAttribute("aria-pressed", bool(chip === hit));
-      return lurkerPaintRows();
+      return lurkerPaintRows(true);
     }
-    if ((hit = on("[data-lk-more]"))) return lurkerPaintRows(Number(hit.dataset.lkMore));
-    if (on("[data-lk-range]")) return lurkerRange();
+    if (on("[data-lk-more]")) {
+      const start = lurk.limit;
+      lurk.limit += LK_PAGE;
+      lurkerPaintRows();
+      const row = $$(".lk-row", $("#lk-list"))[start];
+      row?.setAttribute("tabindex", "-1");
+      row?.focus();
+      return;
+    }
     if (on("[data-lk-clear]")) {
       lurk.chosen.clear();
       return lurkerPaintRows();
     }
     if (on("[data-lk-all]")) {
-      for (const entry of lkVisible()) if (entry.no > 0) lurk.chosen.add(entry.id);
+      for (const entry of lkVisible().filter(lkSelectable)) lurk.chosen.add(entry.id);
       return lurkerPaintRows();
     }
     if (on("[data-lk-kick]")) return void lurkerKick();
@@ -5839,7 +5952,14 @@
       lurk.scan = null;
       lurk.job = null;
       lurk.chosen.clear();
-      put($("#lk-result"), "");
+      lurk.request = null;
+      $("[data-lk-scan]")?.removeAttribute("aria-disabled");
+      const days = $("#lk-days");
+      days.value = "";
+      days.setCustomValidity("");
+      put($("#lk-job"), "");
+      put($("#lk-result"), lurkerIdle());
+      lkAnnounce("");
       const recent = lurk.data?.lists.find((list) => list.group === lurk.group);
       if (recent && Date.now() / 1000 - recent.at < 600) void lurkerScan(false);
       void lurkerJob();
@@ -5854,9 +5974,10 @@
   }
 
   function lurkerInput(event) {
+    if (event.target.id === "lk-days") event.target.setCustomValidity("");
     if (event.target.id === "lk-search") {
       lurk.query = event.target.value.trim();
-      lurkerPaintRows();
+      lurkerPaintRows(true);
     }
   }
 

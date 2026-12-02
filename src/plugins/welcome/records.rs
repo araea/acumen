@@ -1,12 +1,14 @@
 //! 「只记一笔，不处理」的留档：独立保存、限期保留，并与潜水名单做一次只读联动。
 //!
-//! 留档只回答「谁没完成入群验证」，不回答「谁潜水」。展示时重新跑一遍潜水判定，
-//! 把交集及原来的潜水序号标出来；留档本身从不改变 [`crate::plugins::lurker`] 的判定与清理队列。
+//! 留档区分「谁没完成入群验证」「留档后有没有发言」和「谁符合潜水口径」。
+//! 展示时只读核对发言与潜水；不刷新操作序号、不改变判定与清理队列。
 
 use super::{Config, LOG_TARGET, Pending, VerifyConfig};
 use crate::adapters::satori::{LockedWriter, send_msg};
 use crate::event::Context;
 use crate::message::Message;
+use crate::db::activity;
+use crate::plugins::lurker::{self, ReviewAccess};
 use crate::plugins::{PluginError, get_config_or_default};
 use crate::render::web::esc;
 use crate::storage::JsonState;
@@ -172,64 +174,132 @@ pub(super) async fn preload(ctx: &Context) {
         .await;
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 enum Mark {
-    Lurking(u32),
+    Lurking,
     Unsure,
     NotListed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Speech {
+    Spoke(i64),
+    SpokeOn(i64),
+    Silent,
+    Unknown,
+}
+
+fn speech_after(failed: i64, local: Option<i64>, platform: Option<i64>, local_day: Option<i64>) -> Speech {
+    let exact = local.into_iter().chain(platform).max().unwrap_or(0);
+    if let Some(day) = local_day.and_then(activity::day_first)
+        && day > failed.max(exact)
+    {
+        // 原始消息可能已过保留期，统计只剩日期，不能把日末当成发言时间。
+        return Speech::SpokeOn(day);
+    }
+    if exact > failed {
+        Speech::Spoke(exact)
+    } else if exact == failed || local_day.is_some_and(|end| end >= failed) {
+        // 同秒或同日统计无法区分留档前后的发言。
+        Speech::Unknown
+    } else if platform.is_some() {
+        Speech::Silent
+    } else {
+        Speech::Unknown
+    }
+}
+
+fn speech_label(speech: Speech) -> (&'static str, String) {
+    match speech {
+        Speech::Spoke(at) => ("spoken", format!("留档后已发言 · 最近 {}", stamp(at))),
+        Speech::SpokeOn(day) => {
+            use chrono::TimeZone;
+            let date = chrono::Local.timestamp_opt(day, 0).single()
+                .map(|time| time.format("%Y-%m-%d").to_string()).unwrap_or_default();
+            ("spoken", format!("留档后已发言 · 最近 {date}（仅日期）"))
+        }
+        Speech::Silent => ("not-listed", "留档后未发言".into()),
+        Speech::Unknown => ("not-listed", "留档后发言情况不明".into()),
+    }
 }
 
 struct Review {
     group_name: String,
     marks: HashMap<String, Mark>,
+    speech: HashMap<String, Speech>,
     note: Option<String>,
 }
 
-/// 查目录时顺便刷新潜水名单。这样目录里的「潜水 #N」就是紧接着可用的原序号，
-/// 不会拿一天前的旧名单诱导管理员操作。
-async fn review(ctx: &Context, writer: &LockedWriter, group: &str, records: &[Record]) -> Review {
-    match crate::plugins::lurker::review_scan(ctx, writer, group).await {
-        Ok(Some(scan)) => {
-            let mut marks = HashMap::new();
-            for record in records {
-                let mark = if let Some(entry) =
-                    scan.entries.iter().find(|entry| entry.id == record.user_id)
-                {
-                    Mark::Lurking(entry.no)
-                } else if scan.unsure.iter().any(|entry| entry.id == record.user_id) {
-                    Mark::Unsure
-                } else {
-                    Mark::NotListed
-                };
-                marks.insert(record.user_id.clone(), mark);
+async fn review(ctx: &Context, writer: &LockedWriter, group: &str, records: &[Record], page: &[Record]) -> Review {
+    let access = lurker::review_access(ctx, group);
+    let users = page.iter().filter(|r| r.mode == "any")
+        .map(|r| (r.user_id.as_str(), r.failed_at)).collect::<Vec<_>>();
+    let (local, group_review) = tokio::join!(
+        activity::last_messages(&ctx.db, group, &users, now()),
+        async {
+            if access == ReviewAccess::Ready || !users.is_empty() {
+                lurker::review_group(ctx, writer, group, access).await.map(Some)
+            } else {
+                Ok(None)
             }
-            Review {
-                group_name: scan.group_name,
-                marks,
-                note: None,
+        },
+    );
+    let local = local.unwrap_or_else(|error| {
+        warn!(target: LOG_TARGET, "群 {group} 的留档不能读取原始发言：{error}");
+        HashMap::new()
+    });
+    let mut note = match access {
+        ReviewAccess::Off => Some("潜水清理开关已关闭；不核对潜水名单。"),
+        ReviewAccess::OutsideScope => Some("潜水清理已开启，但当前会话不在它的群聊范围内。"),
+        ReviewAccess::Starting => Some("潜水清理已开启，尚未完成初始化；暂不核对潜水名单。"),
+        ReviewAccess::Ready => None,
+    }.map(str::to_owned);
+    let (activity, scan) = match group_review {
+        Ok(Some((activity, scan))) => (Some(activity), scan),
+        Ok(None) => (None, None),
+        Err(error) => {
+            if access == ReviewAccess::Ready {
+                note = Some("暂未取得潜水名单，发言状态仅依据现有消息记录。稍后可再查。".into());
             }
+            warn!(target: LOG_TARGET, "群 {group} 的验证留档没能核对成员快照：{error}");
+            (None, None)
         }
-        Ok(None) => Review {
-            group_name: super::group_info(ctx, writer, group).await.name,
-            marks: HashMap::new(),
-            note: Some("潜水清理未启用或不对本群生效，本页只展示验证留档。".into()),
-        },
-        Err(error) => Review {
-            group_name: super::group_info(ctx, writer, group).await.name,
-            marks: HashMap::new(),
-            note: Some(format!(
-                "这次没能核对潜水名单：{error}。验证留档仍可查看，但不要据此判断潜水。"
-            )),
-        },
-    }
+    };
+    let speech = users.into_iter().map(|(id, failed)| {
+        let local = local.get(id).copied();
+        let status = match activity.as_ref().map(|a| a.member_times(id, failed)) {
+            Some(None) => Speech::Unknown, // 不在当前成员名单，或已经是另一次入群。
+            Some(Some((platform, day))) => speech_after(failed, local, platform, day),
+            None => speech_after(failed, local, None, None),
+        };
+        (id.to_owned(), status)
+    }).collect();
+    let mut marks = HashMap::new();
+    let group_name = if let Some(scan) = scan {
+        let lurking: std::collections::HashSet<_> = scan.entries.iter().map(|e| e.id.as_str()).collect();
+        let unsure: std::collections::HashSet<_> = scan.unsure.iter().map(|e| e.id.as_str()).collect();
+        for record in records {
+            let mark = if lurking.contains(record.user_id.as_str()) {
+                Mark::Lurking
+            } else if unsure.contains(record.user_id.as_str()) {
+                Mark::Unsure
+            } else {
+                Mark::NotListed
+            };
+            marks.insert(record.user_id.clone(), mark);
+        }
+        scan.group_name
+    } else {
+        super::group_info(ctx, writer, group).await.name
+    };
+    Review { group_name, marks, speech, note }
 }
 
-fn mark_label(mark: Option<&Mark>) -> Option<(&'static str, String)> {
+fn mark_label(mark: &Mark) -> (&'static str, &'static str) {
     match mark {
-        Some(Mark::Lurking(no)) => Some(("needs-review", format!("符合潜水口径 · 序号 {no}"))),
-        Some(Mark::Unsure) => Some(("watch", "潜水待观察 · 不可移出".into())),
-        Some(Mark::NotListed) => Some(("not-listed", "未列入潜水名单".into())),
-        None => None,
+        Mark::Lurking => ("needs-review", "符合潜水口径"),
+        Mark::Unsure => ("watch", "潜水待观察"),
+        Mark::NotListed => ("not-listed", "未列入潜水名单"),
     }
 }
 
@@ -283,12 +353,17 @@ fn row(record: &Record, review: &Review, no: usize) -> String {
     if record.joined_at > 0 {
         meta.push(format!("{}进群", date(record.joined_at)));
     }
-    let review_tag = mark_label(review.marks.get(&record.user_id))
-        .map_or_else(String::new, |(class, label)| {
-            format!(r#"<span class="tag review {class}">{}</span>"#, esc(&label))
-        });
+    let mut tags = String::new();
+    if let Some(&speech) = review.speech.get(&record.user_id) {
+        let (class, label) = speech_label(speech);
+        let _ = write!(tags, r#"<span class="tag review {class}">{}</span>"#, esc(&label));
+    }
+    if let Some(mark) = review.marks.get(&record.user_id) {
+        let (class, label) = mark_label(mark);
+        let _ = write!(tags, r#"<span class="tag review {class}">{label}</span>"#);
+    }
     format!(
-        r#"<div class="row record-row"><span class="no">#{no}</span><span class="av">{}</span><div class="who"><div class="name">{}</div><div class="meta">{}</div></div><div class="when"><div class="gone">{}</div><div class="meta">{review_tag}{}</div></div></div>"#,
+        r#"<div class="row record-row"><span class="no">#{no}</span><span class="av">{}</span><div class="who"><div class="name">{}</div><div class="meta">{}</div><div class="record-tags">{tags}</div></div><div class="when"><div class="gone">{}</div><div class="meta">{}</div></div></div>"#,
         esc(&initial(&record.name)),
         esc(&record.name),
         meta.join(" · "),
@@ -311,7 +386,7 @@ fn page_html(
     let lurking = review
         .marks
         .values()
-        .filter(|mark| matches!(mark, Mark::Lurking(_)))
+        .filter(|mark| matches!(mark, Mark::Lurking))
         .count();
     let unsure = review
         .marks
@@ -337,7 +412,7 @@ fn page_html(
         .as_ref()
         .map(|note| {
             format!(
-                r#"<div class="caveat"><b>本次说明</b><span>{}</span></div>"#,
+                r#"<div class="record-note">{}</div>"#,
                 esc(note)
             )
         })
@@ -349,8 +424,11 @@ fn page_html(
         verify.record_limit,
         esc(prefix),
     );
+    if !review.speech.is_empty() {
+        footer.push_str("<p><b>发言状态：</b>仅核对「任意消息」模式的留档后发言；不补判验证，也不作为移出依据。记录不足时显示「发言情况不明」。</p>");
+    }
     if reviewed {
-        footer.push_str("<p><b>联动管理：</b>只有标「符合潜水口径」的人才有潜水序号，可继续用「潜水 提醒 / 踢」；验证留档本身不会让人进入清理队列。</p>");
+        let _ = write!(footer, "<p><b>移出群聊：</b>请用「<span class=\"cmd\">{}潜水</span>」另查可操作名单，按潜水规则处理。这页的编号只用于清除留档。</p>", esc(prefix));
     }
     if pages > 1 {
         let _ = write!(
@@ -367,7 +445,7 @@ fn page_html(
 <h1 class="sheet-title md-type-headline-small md-balance">{}</h1>
 <div class="sheet-sub">「不处理，仅记录在案」的待复核成员；按最近留档排序。</div>
 <div class="tally">{tally}</div>
-<div class="caveat record-distinction"><b>验证 ≠ 潜水</b><span>没完成验证只说明这一项待复核。是否潜水仍按发言记录、进群时间与保护规则独立判定。</span></div>{note}
+<div class="caveat record-distinction"><b>验证 ≠ 潜水</b><span>验证结果和后续发言是两件事。是否潜水仍按发言记录、进群时间与保护规则独立判定。</span></div>{note}
 <hr class="rule md-rule"><div class="part"><h2>复核目录</h2><span class="n">第 {page} / {pages} 页</span><span class="hint">最近未通过在前</span></div><div class="rows">{rows}</div>
 <div class="foot">{footer}</div>"#,
         stamp(now()),
@@ -389,25 +467,28 @@ fn text_page(
 ) -> String {
     let mut lines = vec![
         format!("入群验证留档｜{group_name}（共 {total} 人，第 {page}/{pages} 页）"),
-        "未通过验证不等于潜水；只有标「符合潜水口径」的人才有可操作的潜水序号。".into(),
+        "未通过验证不等于潜水。这里的编号只用于清除留档；若要移出群聊，请另查「潜水」名单。".into(),
     ];
     if let Some(note) = &review.note {
         lines.push(note.clone());
     }
     for (index, record) in records.iter().enumerate() {
-        let mark = mark_label(review.marks.get(&record.user_id))
-            .map(|(_, label)| label)
-            .unwrap_or_else(|| "未核对潜水状态".into());
-        lines.push(format!(
-            "#{}. {}（{}）｜{}｜{}｜{}｜{}",
+        let mut line = format!(
+            "#{}. {}（{}）｜{}｜{}｜{}",
             (page - 1) * PER_PAGE + index + 1,
             record.name,
             record.user_id,
             mode_label(&record.mode),
             reason_label(record),
             stamp(record.failed_at),
-            mark,
-        ));
+        );
+        if let Some(&speech) = review.speech.get(&record.user_id) {
+            let _ = write!(line, "｜{}", speech_label(speech).1);
+        }
+        if let Some(mark) = review.marks.get(&record.user_id) {
+            let _ = write!(line, "｜{}", mark_label(mark).1);
+        }
+        lines.push(line);
     }
     lines.join("\n")
 }
@@ -453,7 +534,7 @@ pub(super) async fn show(
     }
     let start = (page - 1) * PER_PAGE;
     let records = &all[start..(start + PER_PAGE).min(all.len())];
-    let review = review(ctx, writer, group, &all).await;
+    let review = review(ctx, writer, group, &all, records).await;
     let prefix = crate::command::get_prefixes(ctx)
         .into_iter()
         .next()
@@ -525,6 +606,19 @@ mod tests {
             reason: "timeout".into(),
             attempts: 0,
         }
+    }
+
+    #[test]
+    fn speech_does_not_turn_missing_or_same_second_evidence_into_silence() {
+        let failed = 1_800_000_000;
+        assert_eq!(speech_after(failed, Some(failed + 10), Some(0), None), Speech::Spoke(failed + 10));
+        assert_eq!(speech_after(failed, Some(failed + 10), Some(failed + 20), None), Speech::Spoke(failed + 20));
+        assert_eq!(speech_after(failed, Some(failed), Some(0), None), Speech::Unknown);
+        assert_eq!(speech_after(failed, None, None, None), Speech::Unknown);
+        assert_eq!(speech_after(failed, None, Some(0), None), Speech::Silent);
+        assert_eq!(speech_after(failed, None, Some(0), Some(failed + 1)), Speech::Unknown);
+        let day = activity::day_first(failed + DAY * 2).unwrap();
+        assert_eq!(speech_after(failed, None, Some(failed - 1), Some(day)), Speech::SpokeOn(day));
     }
 
     #[test]

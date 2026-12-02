@@ -57,6 +57,48 @@ pub async fn seen_in_guild(
         .collect())
 }
 
+/// 按成员的不同留档时刻，走群 × 用户 × 时间索引查询最后一条原始消息。
+/// 包含留档同一秒，让调用方能明确把它视为时间先后不明。不给出消息内容。
+pub async fn last_messages(
+    db: &DatabaseConnection,
+    guild: &str,
+    users: &[(&str, i64)],
+    until: i64,
+) -> Result<std::collections::HashMap<String, i64>, DbErr> {
+    if users.is_empty() {
+        return Ok(Default::default());
+    }
+    #[derive(FromQueryResult)]
+    struct Last {
+        user_id: String,
+        last: Option<i64>,
+    }
+    let wanted = vec!["(?, ?)"; users.len()].join(", ");
+    let mut values = Vec::with_capacity(users.len() * 2 + 2);
+    for &(id, since) in users {
+        values.push(id.into());
+        values.push(since.into());
+    }
+    values.push(guild.into());
+    values.push(until.into());
+    let rows = Last::find_by_statement(Statement::from_sql_and_values(
+        db.get_database_backend(),
+        format!("WITH wanted(user_id, since) AS (VALUES {wanted}) \
+                 SELECT w.user_id, (SELECT m.time FROM message_records m \
+                 WHERE m.guild_id = ? AND m.user_id = w.user_id AND m.time BETWEEN w.since AND ? \
+                 ORDER BY m.time DESC LIMIT 1) AS last FROM wanted w"),
+        values,
+    ))
+    .all(db)
+    .await?;
+    Ok(rows.into_iter().filter_map(|row| Some((row.user_id, row.last?))).collect())
+}
+
+/// 用与日统计一致的本地时区比较：同一天不能当作先后顺序的证据。
+pub fn day_first(at: i64) -> Option<i64> {
+    day_start(&day_of(at))
+}
+
 /// 本群最早有记录的那天开始的时刻：在那之前机器人没替这个群记过任何一句。没有记录给 `None`。
 pub async fn first_heard(db: &DatabaseConnection, guild_id: &str) -> Result<Option<i64>, DbErr> {
     #[derive(FromQueryResult)]
@@ -120,6 +162,20 @@ fn day_end(day: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn last_messages_respects_member_group_and_cutoffs() {
+        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
+        for sql in [
+            "CREATE TABLE message_records (guild_id TEXT, user_id TEXT, time INTEGER)",
+            "INSERT INTO message_records VALUES ('g','a',10),('g','a',11),('g','a',99),('h','a',20),('g','b',14),('g','c',15)",
+        ] {
+            use sea_orm::ConnectionTrait;
+            db.execute_unprepared(sql).await.unwrap();
+        }
+        let last = last_messages(&db, "g", &[("a", 10), ("b", 15), ("c", 15)], 30).await.unwrap();
+        assert_eq!(last, [("a".to_owned(), 11), ("c".to_owned(), 15)].into());
+    }
 
     #[test]
     fn day_bounds_wrap_the_whole_day() {

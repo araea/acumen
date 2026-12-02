@@ -238,27 +238,55 @@ pub async fn scan(ctx: &Context, writer: &LockedWriter, config: &Config, group: 
 
 /// 查一遍、只看不记：群友查的名单不能顶掉管理员正要按序号移出的那一份。
 pub async fn look(ctx: &Context, writer: &LockedWriter, config: &Config, group: &str, days: Option<u32>) -> Result<Scan, String> {
-    let now = chrono::Utc::now().timestamp();
     let mut rule = rule_for(config, group);
     if let Some(days) = days {
         rule.days = days;
     }
-    let members = members(ctx, writer, group, true).await?;
-    if members.is_empty() {
-        return Err("群成员名单是空的，实现端可能还没准备好，过一会儿再试".into());
+    let activity = GroupActivity::load(ctx, writer, group, &rule).await?;
+    Ok(evaluate(ctx, writer, config, group, &rule, &activity).await)
+}
+
+/// 同一份成员快照用于判断发言与潜水。日统计用于校验平台时间；失败时不把平台当作沉默的证据。
+pub(crate) struct GroupActivity {
+    now: i64,
+    members: Vec<Member>,
+    seen: HashMap<String, crate::db::activity::Seen>,
+    trust: Trust,
+}
+
+impl GroupActivity {
+    pub(super) async fn load(ctx: &Context, writer: &LockedWriter, group: &str, rule: &Rule) -> Result<Self, String> {
+        let members = members(ctx, writer, group, true).await?;
+        if members.is_empty() {
+            return Err("群成员名单是空的，实现端可能还没准备好，过一会儿再试".into());
+        }
+        let now = chrono::Utc::now().timestamp();
+        let since = rule.cutoff(now).min(now - i64::from(rule.newcomer_days) * judge::DAY);
+        let seen = crate::db::activity::seen_in_guild(&ctx.db, group, since).await.map_err(|e| format!("消息记录读不出来：{e}"))?;
+        let trust = judge::trust(&members, &seen, now);
+        Ok(Self { now, members, seen, trust })
     }
-    let since = rule.cutoff(now).min(now - i64::from(rule.newcomer_days) * judge::DAY);
-    let seen = crate::db::activity::seen_in_guild(&ctx.db, group, since).await.map_err(|e| format!("消息记录读不出来：{e}"))?;
+
+    pub(crate) fn member_times(&self, id: &str, after: i64) -> Option<(Option<i64>, Option<i64>)> {
+        let member = self.members.iter().find(|m| m.id == id && m.joined <= after)?;
+        let platform = member.spoke.filter(|at| self.trust == Trust::Trusted && *at <= self.now);
+        let local_day = self.seen.get(id).map(|seen| seen.last);
+        Some((platform, local_day))
+    }
+}
+
+pub(super) async fn evaluate(ctx: &Context, writer: &LockedWriter, config: &Config, group: &str, rule: &Rule, activity: &GroupActivity) -> Scan {
+    let GroupActivity { now, members, seen, trust } = activity;
+    let (now, trust) = (*now, *trust);
     let me = ctx.bot.self_id();
     let mine = members.iter().find(|m| m.id == me);
-    let trust = judge::trust(&members, &seen, now);
     let first = crate::db::activity::first_heard(&ctx.db, group).await.ok().flatten().unwrap_or(now);
     let floor = first.max(mine.map_or(0, |m| m.joined));
     let spans = watch::spans(ctx, now).await;
     let heard_from = judge::heard_from(&spans, floor, now, watch::TOLERANCE);
     let keepers = crate::access::admin_ids(ctx);
     let exempt = exempt_for(config, group);
-    let basis = Basis { now, rule: &rule, trust, heard_from, me: &me, keepers: &keepers, exempt: &exempt };
+    let basis = Basis { now, rule, trust, heard_from, me: &me, keepers: &keepers, exempt: &exempt };
     let warned = super::warn::warned(group).await;
     let verification = crate::plugins::welcome::records::verification_marks(ctx, group).await;
     let verification_records = members.iter().filter(|member| verification.contains_key(&member.id)).count();
@@ -267,7 +295,7 @@ pub async fn look(ctx: &Context, writer: &LockedWriter, config: &Config, group: 
     let mut unsure = Vec::new();
     let mut newcomers = 0;
     let mut protected: BTreeMap<Shield, usize> = BTreeMap::new();
-    for member in &members {
+    for member in members {
         let seen = seen.get(&member.id);
         let last = seen.map_or(0, |s| s.last).max(if trust == Trust::Trusted { member.spoke.unwrap_or(0) } else { 0 });
         let row = |since: i64, kind: Category| Entry {
@@ -331,7 +359,7 @@ pub async fn look(ctx: &Context, writer: &LockedWriter, config: &Config, group: 
         scan.rule.text,
         scan.source
     );
-    Ok(scan)
+    scan
 }
 
 /// 名单底下那句「数据从哪来、哪里不全」。

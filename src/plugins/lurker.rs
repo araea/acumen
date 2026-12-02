@@ -30,7 +30,7 @@ mod watch;
 
 pub(crate) use panel::{exempt as panel_exempt, job as panel_job, kick as panel_kick, live, overview as panel_overview};
 pub(crate) use panel::{scan as panel_scan, stop as panel_stop, warn as panel_warn};
-pub(crate) use roster::Scan;
+pub(crate) use roster::{GroupActivity, Scan};
 
 use crate::adapters::satori::LockedWriter;
 use crate::event::{Context, EventType};
@@ -361,14 +361,45 @@ async fn background(ctx: Context, mut interrupted: Vec<(String, usize)>) {
     }
 }
 
-/// 给入群验证留档做一次实时核对。关闭或不对本群生效时不强行查询；
-/// 返回的名单仍走唯一的潜水判定，验证标签不会额外选中任何人。
-pub(crate) async fn review_scan(ctx: &Context, writer: &LockedWriter, group: &str) -> Result<Option<Scan>, String> {
-    let config = get_config_or_default::<Config>(ctx);
-    if !config.enabled || !ctx.scope_allows("lurker", [group]) {
-        return Ok(None);
+/// 留档联动与群指令用同一开关、初始化和范围口径。此入口只预览，不刷新群里/WebUI 的操作序号。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReviewAccess {
+    Off,
+    OutsideScope,
+    Starting,
+    Ready,
+}
+
+pub(crate) fn review_access(ctx: &Context, group: &str) -> ReviewAccess {
+    let channel = match &ctx.event {
+        EventType::Satori(raw) if raw.get_str("group_id") == Some(group) => {
+            raw.get_str("channel_id").filter(|id| !id.is_empty())
+        }
+        _ => None,
+    };
+    let config = ctx.config.read().unwrap();
+    if !crate::plugins::enabled(&config, "lurker") {
+        ReviewAccess::Off
+    } else if !config.channel_allows_any("lurker", std::iter::once(group).chain(channel)) {
+        ReviewAccess::OutsideScope
+    } else if crate::plugins::pending_startup("lurker") {
+        ReviewAccess::Starting
+    } else {
+        ReviewAccess::Ready
     }
-    roster::scan(ctx, writer, &config, group, None).await.map(Some)
+}
+
+/// 发言证据不依赖潜水开关；潜水只读预览和发言核对共用一次成员快照。
+pub(crate) async fn review_group(ctx: &Context, writer: &LockedWriter, group: &str, access: ReviewAccess) -> Result<(GroupActivity, Option<Scan>), String> {
+    let config = get_config_or_default::<Config>(ctx);
+    let rule = roster::rule_for(&config, group);
+    let activity = GroupActivity::load(ctx, writer, group, &rule).await?;
+    let scan = if access == ReviewAccess::Ready {
+        Some(roster::evaluate(ctx, writer, &config, group, &rule, &activity).await)
+    } else {
+        None
+    };
+    Ok((activity, scan))
 }
 
 /// 私聊告诉号主与机器人管理员（除了机器人自己）。

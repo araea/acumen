@@ -7141,65 +7141,144 @@ fieldset[data-off] .config-off-note {
   }
 }
 
-/* —— 潜水清理的名单面板 ——
-   上面一张选群卡，接着进度卡（在移出时）、名单头（多少人、数据全不全）、类别芯片与查找，
-   再是一人一行的名单：勾选框 + 序号 + 头像 + 名字与资料 + 多久没说话；最右一枚「豁免」。
-   名单收在限高的滚动区里，下面紧跟一条操作条（已选几人、提醒、移出）。 */
+/* —— 潜水名单查询：条件 → 结果 → 名单 —— */
 #lurker-body {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: var(--zw-space-04);
+  grid-template-columns: minmax(0, 1fr);
+  container: lurker / inline-size;
+  overflow-wrap: anywhere;
 }
 
-.lk-pick {
-  gap: var(--zw-space-03);
+#lk-result {
+  display: grid;
+  gap: var(--zw-space-04);
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.lk-pick-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--zw-space-03);
+#lk-job:empty,
+#lk-recent:empty {
+  display: none;
 }
 
-.lk-group {
-  flex: 1 1 14rem;
-  min-width: 0;
+.lk-section-head {
+  align-items: start;
+  flex-direction: column;
 }
 
-.lk-days {
-  flex: 0 1 8rem;
-}
-
-.lk-days .unit-text {
-  min-width: 0;
-}
-
-.lk-head {
-  gap: var(--zw-space-03);
-}
-
-.lk-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--zw-space-01) var(--zw-space-03);
-  font-size: var(--md-sys-typescale-body-large-size);
-  line-height: var(--zw-body-line);
-  text-wrap: pretty;
-}
-
-.lk-summary b {
-  font-weight: var(--zw-weight-heading);
-  font-variant-numeric: tabular-nums;
-}
-
-.lk-stamp {
-  color: var(--md-sys-color-on-surface-variant);
+.lk-section-head .section-meta {
   font-size: var(--md-sys-typescale-body-medium-size);
 }
 
-.lk-summary .btn {
-  margin-inline-start: auto;
+.lk-pick,
+.lk-head,
+.lk-members {
+  gap: var(--zw-space-04);
+}
+
+.lk-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: var(--zw-space-04);
+}
+
+.lk-field {
+  display: grid;
+  gap: var(--zw-space-02);
+  min-width: 0;
+}
+
+.lk-field label,
+.lk-kicker {
+  font-size: var(--md-sys-typescale-label-large-size);
+  font-weight: var(--zw-weight-heading);
+  line-height: 1.5;
+}
+
+.lk .btn,
+.lk input:not([type="checkbox"]),
+.lk select,
+.lk-exempt.icon-btn {
+  min-block-size: 48px;
+}
+
+.lk .btn {
+  white-space: normal;
+}
+
+.lk-result-head,
+.lk-freshness {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zw-space-02) var(--zw-space-04);
+}
+
+.lk-result-copy {
+  flex: 1 1 15rem;
+  min-width: 0;
+}
+
+.lk-kicker {
+  color: var(--md-sys-color-primary);
+}
+
+.lk-result-title {
+  margin-block: var(--zw-space-01);
+  font-size: var(--md-sys-typescale-headline-small-size);
+  font-weight: var(--zw-weight-heading);
+  line-height: 1.25;
+}
+
+.lk-rule {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--zw-body-medium-line);
+}
+
+.lk-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--zw-space-02);
+  margin: 0;
+}
+
+.lk-stat {
+  min-width: 0;
+  padding: var(--zw-space-03) var(--zw-space-04);
+  border-radius: var(--md-sys-shape-corner-large);
+  color: var(--md-sys-color-on-surface-variant);
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.lk-stat-main {
+  grid-column: 1 / -1;
+  color: var(--md-sys-color-on-primary-container);
+  background: var(--md-sys-color-primary-container);
+}
+
+.lk-stat dt {
+  font-size: var(--md-sys-typescale-label-large-size);
+  line-height: 1.5;
+}
+
+.lk-stat dd {
+  margin: 0;
+  font-size: var(--md-sys-typescale-headline-small-size);
+  font-weight: var(--zw-weight-heading);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+@container lurker (min-width: 29rem) {
+  .lk-stats { grid-template-columns: 1.35fr repeat(2, minmax(0, 1fr)); }
+  .lk-stat-main { grid-column: auto; }
+}
+
+@container lurker (min-width: 37rem) {
+  .lk-form-grid { grid-template-columns: minmax(0, 1fr) minmax(8rem, 10rem) auto; }
 }
 
 .lk-note {
@@ -7223,31 +7302,74 @@ fieldset[data-off] .config-off-note {
 }
 
 .lk-tools {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: var(--zw-space-03);
+  grid-template-columns: minmax(0, 1fr);
 }
+
+.lk-tools .search .input {
+  background: var(--md-sys-color-surface-container-high);
+  padding-inline-end: var(--zw-space-03);
+}
+
+.lk-kinds {
+  row-gap: var(--zw-space-02);
+}
+
+.lk-kinds .chip {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
+.lk-details {
+  border-block-start: 1px solid var(--zw-card-line);
+}
+
+.lk-details > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--zw-space-02);
+  min-block-size: 48px;
+  color: var(--md-sys-color-on-surface);
+  font-weight: var(--zw-weight-heading);
+  cursor: pointer;
+  list-style: none;
+}
+
+.lk-details > summary::-webkit-details-marker { display: none; }
+
+.lk-details > summary::after {
+  content: "";
+  flex: none;
+  inline-size: 0.48em;
+  block-size: 0.48em;
+  margin-inline: auto var(--zw-space-02);
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+
+.lk-details[open] > summary::after { rotate: 225deg; }
+
+.lk-details > :not(summary) { margin-block: var(--zw-space-02); }
 
 .lk-range {
-  display: flex;
-  flex: 1 1 16rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
   gap: var(--zw-space-02);
-  min-width: 0;
 }
 
-.lk-range .input {
-  flex: 1;
-  min-width: 0;
-}
-
-.lk-range-hint {
-  margin-top: calc(var(--zw-space-02) * -1);
+@container lurker (min-width: 29rem) {
+  .lk-range { grid-template-columns: minmax(0, 22rem) auto; justify-content: start; }
 }
 
 .lk-scroll {
-  max-height: min(68dvh, 46rem);
+  max-block-size: min(60dvh, 44rem);
   overflow: auto;
-  overscroll-behavior: contain;
+  scroll-padding-block: var(--zw-space-02);
+  padding: var(--zw-space-01);
   border-radius: var(--zw-radius-row);
 }
 
@@ -7266,12 +7388,17 @@ fieldset[data-off] .config-off-note {
 }
 
 .lk-row {
-  position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  min-width: 0;
   border-radius: var(--md-sys-shape-corner-extra-small);
-  background: var(--zw-plate);
-  transition: background-color var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing);
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.lk-row:focus-within,
+.lk-row:focus {
+  outline: var(--zw-focus-width) solid var(--zw-focus-color);
+  outline-offset: calc(-1 * var(--zw-focus-width));
 }
 
 .lk-row:first-child {
@@ -7289,19 +7416,21 @@ fieldset[data-off] .config-off-note {
   color: var(--zw-selected-ink);
 }
 
-.lk-gone-row {
-  opacity: 0.72;
-}
-
 .lk-hit {
-  display: flex;
+  display: grid;
   flex: 1;
-  align-items: center;
-  gap: var(--zw-space-03);
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "check who" "no who" "when when";
+  align-items: start;
+  gap: var(--zw-space-02);
   min-width: 0;
   min-height: var(--zw-size-list-item);
-  padding: var(--zw-space-02) var(--zw-space-02) var(--zw-space-02) var(--zw-space-03);
+  padding: var(--zw-space-03);
   cursor: default;
+}
+
+.lk-hit:has(.lk-check-none) {
+  grid-template-areas: "no who" "when when";
 }
 
 label.lk-hit {
@@ -7310,21 +7439,23 @@ label.lk-hit {
 
 .lk-check,
 .lk-check-none {
-  flex: none;
+  grid-area: check;
+  justify-self: center;
   width: 1.5rem;
   height: 1.5rem;
   margin: 0;
   accent-color: var(--md-sys-color-primary);
 }
 
+.lk-check-none { display: none; }
+
 .lk-no {
-  flex: none;
-  min-width: 2.25rem;
+  grid-area: no;
   color: var(--md-sys-color-primary);
   font-size: var(--md-sys-typescale-title-small-size);
   font-weight: var(--zw-weight-heading);
   font-variant-numeric: tabular-nums;
-  text-align: end;
+  text-align: center;
 }
 
 .lk-row[data-unsure] .lk-no {
@@ -7336,8 +7467,8 @@ label.lk-hit {
 }
 
 .lk-face {
-  display: grid;
-  flex: none;
+  display: none;
+  grid-area: face;
   place-items: center;
   width: 2.5rem;
   height: 2.5rem;
@@ -7362,14 +7493,11 @@ label.lk-hit {
 }
 
 .lk-who {
-  flex: 1;
+  grid-area: who;
+  gap: var(--zw-space-01);
 }
 
 .lk-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--zw-space-02);
   overflow-wrap: anywhere;
   font-size: var(--md-sys-typescale-body-large-size);
   line-height: var(--zw-body-line);
@@ -7378,14 +7506,21 @@ label.lk-hit {
 
 .lk-meta,
 .lk-last {
-  overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--md-sys-typescale-body-small-size);
   line-height: var(--md-sys-typescale-body-small-line-height);
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
+
+.lk-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zw-space-01);
+}
+
+.lk-tags:empty { display: none; }
+.lk-tags .status { white-space: normal; }
 
 .lk-on .lk-meta,
 .lk-on .lk-last {
@@ -7393,9 +7528,12 @@ label.lk-hit {
 }
 
 .lk-when {
-  flex: none;
-  align-items: flex-end;
-  text-align: end;
+  grid-area: when;
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--zw-space-01) var(--zw-space-02);
+  padding-block-start: var(--zw-space-01);
 }
 
 .lk-gone {
@@ -7405,34 +7543,35 @@ label.lk-hit {
   font-variant-numeric: tabular-nums;
 }
 
-.lk-exempt {
+.lk-exempt.icon-btn {
   flex: none;
+  min-inline-size: 48px;
+  margin-block-start: var(--zw-space-01);
   margin-inline-end: var(--zw-space-01);
-  color: var(--md-sys-color-on-surface-variant);
+  color: inherit;
 }
 
-/* 窄屏：右栏挪到名字下面，名字不被挤成一列。 */
-@media (max-width: 599px) {
-  .lk-hit {
-    flex-wrap: wrap;
-    row-gap: 0;
+/* 对实际面板宽度适配，而不是假定桌面没有导航侧栏或放大字体。 */
+@container lurker (min-width: 27rem) {
+  .lk-hit,
+  .lk-hit:has(.lk-check-none) {
+    grid-template-columns: 1.5rem minmax(2.2rem, auto) auto minmax(0, 1fr);
+    grid-template-areas: "check no face who" ". . . when";
+    align-items: center;
   }
 
-  .lk-when {
-    flex-direction: row;
-    gap: var(--zw-space-02);
-    align-items: baseline;
-    flex-basis: 100%;
-    padding-inline-start: calc(1.5rem + 2.25rem + 2.5rem + var(--zw-space-03) * 3);
+  .lk-face { display: grid; }
+}
+
+@container lurker (min-width: 40rem) {
+  .lk-hit,
+  .lk-hit:has(.lk-check-none) {
+    grid-template-columns: 1.5rem minmax(2.2rem, auto) auto minmax(0, 1fr) minmax(0, 12rem);
+    grid-template-areas: "check no face who when";
+    column-gap: var(--zw-space-04);
   }
 
-  .lk-gone {
-    font-size: var(--md-sys-typescale-body-small-size);
-  }
-
-  .lk-meta {
-    white-space: normal;
-  }
+  .lk-when { flex-direction: column; align-items: end; text-align: end; padding: 0; }
 }
 
 .lk-more {
@@ -7441,15 +7580,33 @@ label.lk-hit {
   padding: var(--zw-space-03);
 }
 
-.lk-bar {
+.lk-bar:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--zw-space-02) var(--zw-space-04);
+  padding: var(--zw-space-04);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.lk-selection {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: var(--zw-space-01);
+  min-width: 0;
+}
+
+.lk-selection-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--zw-space-02) var(--zw-space-04);
-  padding: var(--zw-space-03) var(--zw-space-03) var(--zw-space-03) var(--zw-space-05);
-  border-radius: var(--md-sys-shape-corner-extra-large);
-  background: var(--md-sys-color-surface-container-highest);
+}
+
+@container lurker (min-width: 39rem) {
+  .lk-bar:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
 }
 
 .lk-count b {
@@ -7460,7 +7617,6 @@ label.lk-hit {
 /* 等待到期移出的人：贴在「已选几人」后面，是个数不是按钮，读屏一起播报。 */
 .lk-pending {
   display: inline-block;
-  margin-inline-start: var(--zw-space-03);
   padding: 2px var(--zw-space-02);
   border-radius: var(--md-sys-shape-corner-full);
   background: var(--md-sys-color-secondary-container);
@@ -7475,6 +7631,16 @@ label.lk-hit {
   flex-wrap: wrap;
   gap: var(--zw-space-02);
 }
+
+.lk-actions .btn { flex: 1 1 auto; }
+
+.lk-actions .btn-danger:not(:disabled) {
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+  border-color: var(--md-sys-color-error);
+}
+
+.lk [aria-disabled="true"] { cursor: progress; }
 
 .lk-job {
   gap: var(--zw-space-03);

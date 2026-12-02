@@ -63,8 +63,10 @@ pub async fn overview(ctx: &Context) -> Value {
         .collect();
     let pending: Vec<Value> = purge::pending().await.iter().map(|job| job_json(job, &config)).collect();
     let history: Vec<Value> = purge::history(None, 20).await.iter().map(|job| job_json(job, &config)).collect();
+    let enabled = crate::plugins::enabled(&ctx.config.read().unwrap(), "lurker");
     json!({
-        "enabled": config.enabled,
+        "enabled": enabled,
+        "starting": enabled && crate::plugins::pending_startup("lurker"),
         "connected": super::link(ctx).is_some(),
         "rule": { "days": config.days, "min_messages": config.min_messages, "newcomer_days": config.newcomer_days },
         "pace": { "interval_seconds": config.pace.interval_seconds, "burst": config.pace.burst, "rest_seconds": config.pace.rest_seconds, "max_per_run": config.pace.max_per_run },
@@ -129,13 +131,21 @@ async fn fresh_scan(group: &str, at: i64) -> Result<Scan, String> {
     Ok(scan)
 }
 
+fn ensure_ready(ctx: &Context) -> Result<(), String> {
+    if !crate::plugins::enabled(&ctx.config.read().unwrap(), "lurker") {
+        return Err("潜水清理已关闭，目前仅可查看名单".into());
+    }
+    if crate::plugins::pending_startup("lurker") {
+        return Err("潜水清理尚未完成初始化，目前仅可查看名单".into());
+    }
+    Ok(())
+}
+
 /// 移出页面上勾的人。
 pub async fn kick(ctx: &Context, group: &str, at: i64, ids: &[String]) -> Result<Value, String> {
+    ensure_ready(ctx)?;
     let (ctx, writer) = link(ctx)?;
     let config = get_config_or_default::<Config>(&ctx);
-    if !config.enabled {
-        return Err("潜水清理关着，先打开".into());
-    }
     let scan = fresh_scan(group, at).await?;
     if !scan.can_kick {
         return Err("机器人在这个群不是管理员，移不出人".into());
@@ -169,6 +179,7 @@ pub async fn kick(ctx: &Context, group: &str, at: i64, ids: &[String]) -> Result
 
 /// 提醒页面上勾的人；一个都没勾就是名单上的全部。
 pub async fn warn(ctx: &Context, group: &str, at: i64, ids: &[String]) -> Result<String, String> {
+    ensure_ready(ctx)?;
     let (ctx, writer) = link(ctx)?;
     let config = get_config_or_default::<Config>(&ctx);
     let scan = fresh_scan(group, at).await?;

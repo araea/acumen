@@ -1,5 +1,4 @@
-/* 入群验证留档沿用潜水名单的排版骨架，再用更安静的青色与琥珀色区分「事实」和「待复核」。
-   一页固定 24 人，不做无限长图；右侧先给留档时间，再给独立的潜水核对结论。 */
+/* 事实与复核分开：成员下方放发言与潜水标签，右侧只放原始留档时间和原因。 */
 .records .md-dot {
   background: var(--md-sys-color-tertiary);
 }
@@ -7,8 +6,12 @@
   background: var(--md-sys-color-secondary-container);
   color: var(--md-sys-color-on-secondary-container);
 }
-.records .record-distinction + .caveat {
+.records .record-note {
   margin-top: var(--md-space-2);
+  padding-inline: var(--md-space-2);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-medium-size);
+  line-height: 1.6;
 }
 .records .record-row {
   min-height: 62px;
@@ -25,7 +28,16 @@
   padding-right: var(--md-space-2);
 }
 .records .record-row .when {
-  max-width: 46%;
+  max-width: 28%;
+}
+.records .record-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--md-space-1);
+  margin-top: var(--md-space-1);
+}
+.records .record-tags:empty {
+  display: none;
 }
 .records .record-row .gone {
   color: var(--md-sys-color-on-surface-variant);
@@ -33,8 +45,7 @@
   font-weight: var(--md-sys-typescale-weight-medium);
 }
 .records .tag.review {
-  margin-right: var(--md-space-1);
-  margin-bottom: 2px;
+  margin: 0;
   white-space: normal;
   line-height: 1.25rem;
   vertical-align: baseline;
@@ -42,6 +53,10 @@
 .records .tag.review.needs-review {
   background: var(--md-sys-color-warning-container);
   color: var(--md-sys-color-on-warning-container);
+}
+.records .tag.review.spoken {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
 }
 .records .tag.review.watch {
   background: var(--md-sys-color-tertiary-container);
