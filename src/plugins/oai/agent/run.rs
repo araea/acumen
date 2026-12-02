@@ -13,11 +13,10 @@
 use super::super::types::TraceStep;
 use super::super::llm;
 use super::super::retry::{self, Transient};
-use super::{AgentRun, compact, figures};
-use rig_core::completion::message::{DocumentSourceKind, Image, Text, ToolCall, ToolChoice, ToolResultContent, UserContent};
+use super::{AgentRun, RunEffects, batch, compact, figures};
+use rig_core::completion::message::{DocumentSourceKind, Image, Text, ToolChoice, ToolResultContent, UserContent};
 use rig_core::completion::{AssistantContent, CompletionResponse, FinishReason, Message, Usage};
 use rig_core::error::ProviderError;
-use std::collections::HashMap;
 
 use crate::plugins::oai::LOG_TARGET;
 
@@ -47,11 +46,8 @@ const CONTINUATIONS: usize = 2;
 /// 页脚保留的工具调用条数上限；再多只记次数。
 const TRACE_LIMIT: usize = 12;
 
-/// 同一个工具、同样的参数最多执行几次；再来就直接驳回。
-///
-/// 模型卡进「同一条命令一遍遍重试」是最常见的空转：结果不会因为再跑一次而变，
-/// 步数与时间却实打实地烧掉。驳回时把话说明白，逼它换个做法或直接作答。
-const MAX_SAME_CALL: usize = 4;
+/// 模型有一批机会改正参数或重新发完整调用；连续两批都没执行就要求直接收尾。
+const MAX_BLOCKED_BATCHES: usize = 2;
 
 /// 房间系统提示词的基座：管家是谁、替谁办事、什么不能做、怎么办事。
 ///
@@ -295,21 +291,28 @@ pub(crate) async fn run_with_history(
     run: AgentRun<'_>,
     history: &[super::super::types::ChatMessage],
 ) -> anyhow::Result<super::AgentReply> {
-    match attempt(&run, history).await {
-        Err(error) if error.stalled && run.retry_stalled && !error.used_tools => {
+    let local = RunEffects::default();
+    let effects = run.effects.unwrap_or(&local);
+    // 追加话从队列取走后留在本次运行：静默重试时要恢复，不能把用户的纠正丢掉。
+    let mut steered = Vec::new();
+    match attempt(&run, history, effects, &mut steered).await {
+        Err(error) if error.stalled && run.retry_stalled && !effects.started() && !deadline_reached(&run) => {
             warn!(target: LOG_TARGET, "{}，重试一次", error.message);
-            attempt(&run, history).await.map_err(|error| error.message)
+            attempt(&run, history, effects, &mut steered).await.map_err(|error| error.message)
         }
         Err(error) => Err(error.message),
         Ok(reply) => Ok(reply),
     }
 }
 
+pub(super) fn deadline_reached(run: &AgentRun<'_>) -> bool {
+    run.deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline)
+}
+
 /// 一次失败：区分「卡死」与「真的错了」，前者才值得重试。
 struct Failure {
     message: anyhow::Error,
     stalled: bool,
-    used_tools: bool,
 }
 
 /// 单次请求的两种失败：接口那边报的错，或模型迟迟不开口。
@@ -356,9 +359,11 @@ impl Transient for SendError {
 async fn attempt(
     run: &AgentRun<'_>,
     history: &[super::super::types::ChatMessage],
+    effects: &RunEffects,
+    steered: &mut Vec<String>,
 ) -> Result<super::AgentReply, Failure> {
-    let context = Context::prepare(run, history).await?;
     let definitions = super::tools::definitions(run.tools, run.kit());
+    let context = Context::prepare(run, history, &definitions).await?;
     // 原生档打官方根路径；其余一律走 OpenAI 兼容地址。
     let model = if run.native.is_some() {
         llm::native_model(run.api_base, run.api_key, run.model)
@@ -370,21 +375,19 @@ async fn attempt(
     let mut trace = Trace::default();
     // 原生档从响应扩展字段里攒下来的来源、研究步骤、标题与拒答标记。
     let mut observed = super::super::native::Observed::default();
-    let mut used_tools = false;
     // 图没取到时只提醒模型改一次：再不行就让占位说话，别在这上面来回磨。
     let mut corrected = false;
     // 空回复也只催一次。
     let mut nudged = false;
-    // 「最后一次回复」的说明只写一次（时间到了之后可能不止一轮落在最后一步上）。
-    let mut closing = false;
     let steps = run.max_steps.max(1);
     // 本轮已经看过几张图（`view_image`），以及这一批工具回执之后要附上的图。
     let mut viewed = 0;
     let mut seen: Vec<String> = Vec::new();
-    let mut repeats = Repeats::default();
+    let mut batch = batch::Batch::new(&definitions);
+    let mut blocked_batches = 0;
 
-    // 并入这一轮的追加话（按到达顺序），房间历史要把它们记在回复之前。
-    let mut steered: Vec<String> = Vec::new();
+    // 重试先恢复已经并入过的追加话，再取新到的。
+    messages.extend(steered.iter().map(|text| user_note(&steer_note(text))));
     // 被输出上限截断、已经写出来的那几段回复（接着写完时拼在前面）。
     let mut carried = String::new();
     let mut continued = 0;
@@ -402,15 +405,9 @@ async fn attempt(
         // 倒数第二次请求前打个招呼，最后一次请求不再给工具：把「用完步数就整轮报错」
         // 变成「用手上的东西收尾」，已经查到的、做完的不会一起作废。时间到了同理——
         // 外层的硬超时是直接丢掉整轮，软期限（见 [`AgentRun::deadline`]）先一步让它收尾。
-        let out_of_time = run
-            .deadline
-            .is_some_and(|deadline| std::time::Instant::now() >= deadline);
-        let last = run.rescue && steps >= 3 && (step + 1 == steps || out_of_time);
+        let last = deadline_reached(run) || blocked_batches >= MAX_BLOCKED_BATCHES || step + 1 == steps;
         if last {
-            if !closing {
-                closing = true;
-                messages.push(user_note(LAST_REPLY));
-            }
+            messages.push(user_note(if run.rescue { LAST_REPLY } else { LAST_WITH_SILENCE }));
         } else if run.rescue && steps >= 3 && step + 2 == steps {
             messages.push(user_note(RUNNING_OUT));
         }
@@ -470,7 +467,7 @@ async fn attempt(
                     spent.log(run, &trace);
                     return Ok(super::AgentReply {
                         text: super::super::native::REFUSAL.to_string(),
-                        steered,
+                        steered: std::mem::take(steered),
                         trace: trace.steps,
                         trace_overflow: trace.overflow,
                         sources: Vec::new(),
@@ -481,7 +478,6 @@ async fn attempt(
                 return Err(Failure {
                     message: anyhow::anyhow!("{error}"),
                     stalled: matches!(error, SendError::Stalled(_)),
-                    used_tools,
                 });
             }
         };
@@ -498,6 +494,19 @@ async fn attempt(
             observed.merge(seen);
         }
 
+        let finish = response.finish_reason();
+        if finish == Some(FinishReason::ContentFilter) || observed.refused {
+            spent.log(run, &trace);
+            return Ok(super::AgentReply {
+                text: super::super::native::REFUSAL.to_string(),
+                steered: std::mem::take(steered),
+                trace: trace.steps,
+                trace_overflow: trace.overflow,
+                sources: Vec::new(),
+                figures: figures::Figures::default(),
+                title: None,
+            });
+        }
         let calls: Vec<_> = response
             .choice
             .iter()
@@ -514,7 +523,7 @@ async fn attempt(
             && continued < CONTINUATIONS
             && step + 1 < steps
             && !text.trim().is_empty()
-            && response.finish_reason() == Some(FinishReason::Length)
+            && finish == Some(FinishReason::Length)
         {
             continued += 1;
             carried.push_str(&text);
@@ -525,23 +534,10 @@ async fn attempt(
         let text = if carried.is_empty() { text } else { format!("{carried}{text}") };
 
         // 最后一次请求里模型仍坚持调工具：只要它同时写了话，就当这是最终回复。
-        if calls.is_empty() || (last && !text.trim().is_empty()) {
+        if calls.is_empty() || last {
             if text.trim().is_empty() {
-                // 内容审核拒答：接口把正文清空了。这是答复，不是失败，别催也别重试。
-                if observed.refused {
-                    spent.log(run, &trace);
-                    return Ok(super::AgentReply {
-                        text: super::super::native::REFUSAL.to_string(),
-                        steered,
-                        trace: trace.steps,
-                        trace_overflow: trace.overflow,
-                        sources: Vec::new(),
-                        figures: figures::Figures::default(),
-                        title: None,
-                    });
-                }
                 // 思考完了却什么都没说：催一次，而不是整轮报错。
-                if run.rescue && !nudged && step + 1 < steps {
+                if run.rescue && !last && !nudged && step + 1 < steps {
                     nudged = true;
                     messages.push(user_note(EMPTY_REPLY));
                     continue;
@@ -549,19 +545,21 @@ async fn attempt(
                 return Err(Failure {
                     message: anyhow::anyhow!("模型未返回最终回复"),
                     stalled: false,
-                    used_tools,
                 });
             }
             // 回复里的图在这里就取好：本轮的临时目录一会儿就被清掉，图多半放在那里。
             let figures = if run.figures {
-                let roots = [run.cwd.unwrap_or(run.dir), run.dir];
-                figures::gather(&text, &roots).await
+                let roots = [run.workspace(), run.dir];
+                figures::gather(&text, &roots, run.confined()).await
             } else {
                 figures::Figures::default()
             };
+            // 有些兼容站不理 tool_choice: none。若还要补一轮，把这份草稿只当文字回填，
+            // 不重放缺少 tool 回执的非法消息。
+            let draft = || if calls.is_empty() { echo(&response, run) } else { Message::assistant(text.clone()) };
             if !figures.failures().is_empty() && !corrected && step + 1 < steps {
                 corrected = true;
-                messages.push(echo(&response, run));
+                messages.push(draft());
                 messages.push(user_note(&complaint(&figures)));
                 continue;
             }
@@ -571,7 +569,7 @@ async fn attempt(
             {
                 let more = steer.settle();
                 if !more.is_empty() {
-                    messages.push(echo(&response, run));
+                    messages.push(draft());
                     for text in more {
                         messages.push(user_note(&steer_note(&text)));
                         steered.push(text);
@@ -599,7 +597,7 @@ async fn attempt(
             }
             return Ok(super::AgentReply {
                 text,
-                steered,
+                steered: std::mem::take(steered),
                 // 实际应答的模型名由调用方补全（它才知道 `供应商/` 前缀）。
                 trace: trace.steps,
                 trace_overflow: trace.overflow,
@@ -612,15 +610,14 @@ async fn attempt(
         // 原样回填模型的这一份回复：工具调用、思考块与签名都要跟着走。
         messages.push(echo(&response, run));
 
-        for call in &calls {
-            trace.push(call.function.name.as_str(), super::tools::label(&call.function.arguments_value()));
-            if super::tools::is_side_effecting(call.function.name.as_str()) {
-                used_tools = true;
-            }
-        }
-        let outputs = execute_batch(run, &calls, &mut repeats).await;
+        let outputs = batch.execute(run, &calls, finish, last, effects).await;
+        blocked_batches = if outputs.iter().any(|outcome| outcome.started) { 0 } else { blocked_batches + 1 };
         let mut results = Vec::with_capacity(calls.len());
-        for (call, mut output) in calls.iter().zip(outputs) {
+        for (call, outcome) in calls.iter().zip(outputs) {
+            if outcome.started {
+                trace.push(call.function.name.as_str(), super::tools::label(&call.function.arguments_value()));
+            }
+            let mut output = outcome.output;
             if !output.images.is_empty() {
                 if viewed + output.images.len() > MAX_VIEWS {
                     output.images.clear();
@@ -630,7 +627,9 @@ async fn attempt(
                     seen.extend(std::mem::take(&mut output.images));
                 }
             }
-            results.push(UserContent::ToolResult(call.result(vec![ToolResultContent::text(output.text)])));
+            let mut result = call.result(vec![ToolResultContent::text(output.text)]);
+            result.is_error = !outcome.started;
+            results.push(UserContent::ToolResult(result));
         }
         messages.push(Message::User { content: results });
         // 工具读来的图附在这一批回执之后：tool 消息里放不了图，放在用户消息里模型照样看得见。
@@ -651,7 +650,6 @@ async fn attempt(
     Err(Failure {
         message: anyhow::anyhow!("工具调用超过 {steps} 步仍未收尾"),
         stalled: false,
-        used_tools,
     })
 }
 
@@ -662,6 +660,9 @@ const RUNNING_OUT: &str = "（系统提醒，用户看不到：工具调用的�
 /// 最后一次请求前的说明：这一次不能再调工具。
 const LAST_REPLY: &str = "（系统提醒，用户看不到：这是最后一次回复，不能再调用工具。直接用已有的结果给出最终回复，\
 没做完的部分如实说明；回复里不要提这条提醒。）";
+
+/// 搭话可以选择沉默，不让收尾提醒变成强制发言。
+const LAST_WITH_SILENCE: &str = "（系统提醒，用户看不到：已进入收尾，不能再调用工具。若还有值得说的，用已有信息写最终答复；否则写 [silent]。）";
 
 /// 回复被输出上限截断后，让模型接着写。
 const CONTINUE_REPLY: &str = "（系统提醒，用户看不到：你上面那段回复写到输出上限被截断了。从断开的那个字接着往下写，\
@@ -713,91 +714,6 @@ impl Spent {
             info!(target: LOG_TARGET, "{line}");
         }
     }
-}
-
-/// 同一个调用（工具名 + 参数）已经执行过几次。
-#[derive(Default)]
-struct Repeats(HashMap<String, usize>);
-
-impl Repeats {
-    /// 登记一次调用；超过 [`MAX_SAME_CALL`] 次时返回驳回的说明，调用不再执行。
-    ///
-    /// `satori_*` 不计：同样的参数（比如 `satori_context` 的空参数）在群聊往前走之后
-    /// 结果本来就不同。
-    fn check(&mut self, call: &ToolCall) -> Option<String> {
-        let name = call.function.name.as_str();
-        if name.starts_with("satori_") {
-            return None;
-        }
-        let seen = self
-            .0
-            .entry(format!("{name}\u{0}{}", call.function.arguments_json()))
-            .or_default();
-        *seen += 1;
-        (*seen > MAX_SAME_CALL).then(|| {
-            format!(
-                "你已经用完全相同的参数调用过 {name} {MAX_SAME_CALL} 次了，再调结果也不会变，这次没有执行。\
-                 换个做法（换参数、换工具），或者就用手上已有的信息作答。"
-            )
-        })
-    }
-}
-
-/// 执行一批工具调用，结果按调用顺序排列。
-///
-/// 连续的只读调用（见 [`super::tools::parallel_safe`]）一起并行：同一次回复里查三个网页、
-/// 读四个文件，没有理由排队。其余按顺序一件件来——`bash` 前后常相依。
-/// 并行靠 `join_all` 挂在这个 future 上，不 `spawn`：整轮被取消时一起干净地停掉。
-async fn execute_batch(
-    run: &AgentRun<'_>,
-    calls: &[ToolCall],
-    repeats: &mut Repeats,
-) -> Vec<super::tools::ToolOutput> {
-    // 参数不是一个完整的 JSON 对象（多半是输出被截断、或引号没转义）：照常执行只会换来
-    // 「command 不能为空」这种驴唇不对马嘴的报错，模型会以为是自己漏了字段。直接说清楚。
-    let refused: Vec<Option<String>> = calls
-        .iter()
-        .map(|call| match &call.function.invalid_arguments {
-            Some(raw) => Some(format!(
-                "这次调用 {} 的参数不是合法的 JSON 对象，没有执行：{}。常见原因是字符串里的引号或换行没转义、或参数太长被截断了；\
-                 改好重新调用（内容很长就分几次写）。",
-                call.function.name.as_str(),
-                super::super::utils::truncate_middle(raw, 200)
-            )),
-            None => repeats.check(call),
-        })
-        .collect();
-    let args: Vec<serde_json::Value> = calls.iter().map(|call| call.function.arguments_value()).collect();
-    let ids: Vec<String> = calls.iter().map(|call| call.id.to_string()).collect();
-    let mut outputs: Vec<super::tools::ToolOutput> =
-        (0..calls.len()).map(|_| Default::default()).collect();
-    let mut index = 0;
-    while index < calls.len() {
-        let mut end = index;
-        while end < calls.len()
-            && refused[end].is_none()
-            && super::tools::parallel_safe(calls[end].function.name.as_str())
-        {
-            end += 1;
-        }
-        if end - index >= 2 {
-            let group = (index..end).map(|k| {
-                super::tools::execute(calls[k].function.name.as_str(), &args[k], run, &ids[k])
-            });
-            for (k, output) in (index..end).zip(futures_util::future::join_all(group).await) {
-                outputs[k] = output;
-            }
-            index = end;
-        } else {
-            outputs[index] = if let Some(reason) = &refused[index] {
-                reason.clone().into()
-            } else {
-                super::tools::execute(calls[index].function.name.as_str(), &args[index], run, &ids[index]).await
-            };
-            index += 1;
-        }
-    }
-    outputs
 }
 
 /// 模型这一份回复原样作为历史里的一条：工具调用、思考块与来源都跟着走，重放时上游才认得出。
@@ -854,15 +770,12 @@ impl Context {
     async fn prepare(
         run: &AgentRun<'_>,
         history: &[super::super::types::ChatMessage],
+        definitions: &[rig_core::completion::ToolDefinition],
     ) -> Result<Self, Failure> {
-        let bad = |message: anyhow::Error| Failure {
-            message,
-            stalled: false,
-            used_tools: false,
-        };
+        let bad = |message: anyhow::Error| Failure { message, stalled: false };
 
         let index = skills(run).map_err(bad)?;
-        let cwd = run.cwd.unwrap_or(run.dir);
+        let cwd = run.workspace();
         let mut system = if let Some(explicit) = run.system_prompt { explicit.trim().to_string() } else {
             let mut base = ROOM_BASE
                 .replace("{room}", if run.room.is_empty() { "管家" } else { run.room })
@@ -888,12 +801,8 @@ impl Context {
                 base.push_str("\n\n");
                 base.push_str(SEARCH_HINT);
             }
-            let tool_names: Vec<String> = super::tools::definitions(run.tools, run.kit())
-                .into_iter()
-                .map(|tool| tool.name.as_str().to_owned())
-                .collect();
+            let has = |name: &str| definitions.iter().any(|tool| tool.name.as_str() == name);
             if run.seat.is_some() {
-                let has = |name: &str| tool_names.iter().any(|tool| tool == name);
                 let mut lines = vec![SELF_HINT.to_string()];
                 if has(super::control::NAME) {
                     lines.push(SELF_PLUGINS.to_string());
@@ -907,24 +816,24 @@ impl Context {
                 if has(super::notes::NAME) {
                     lines.push(SELF_NOTE.to_string());
                 }
-                if let Some(dir) = skills_dir() {
+                if run.trusted_local && let Some(dir) = skills_dir() {
                     lines.push(SELF_SKILLS.replace("{skills}", &dir.display().to_string()));
                 }
                 base.push_str("\n\n");
                 base.push_str(&lines.join("\n"));
             }
-            if tool_names.iter().any(|name| name == "satori_history") {
+            if has("satori_history") {
                 base.push_str("\n\n");
                 base.push_str(HISTORY_HINT);
             }
-            if !run.nested && tool_names.iter().any(|name| name == "delegate") {
+            if !run.nested && has("delegate") {
                 base.push_str("\n\n");
                 base.push_str(super::delegate::HINT);
             }
             if run.figures {
                 base.push_str("\n\n");
                 base.push_str(&CARD_HINT.replace("{scratch}", &run.dir.display().to_string()));
-                if tool_names.iter().any(|name| name == "view_image") {
+                if has("view_image") {
                     base.push('\n');
                     base.push_str(VIEW_HINT);
                 }
@@ -941,6 +850,11 @@ impl Context {
         if let Some(native) = run.native.as_ref().filter(|native| !native.latest_reminder) {
             system.push_str("\n\n");
             system.push_str(&native.meta_line());
+        }
+        if run.confined().is_some() && definitions.iter().any(|tool| {
+            matches!(tool.name.as_str(), "read" | "write" | "edit" | "grep" | "glob" | "view_image")
+        }) {
+            system.push_str("\n\n这一轮无 shell。本机文件工具只在本轮临时目录内使用；用相对路径打开本轮收到的附件、技能与临时文件。不要试着访问目录之外的路径。");
         }
         if !index.is_empty() {
             system.push_str("\n\n---\n\n");
@@ -1136,7 +1050,8 @@ fn skills(run: &AgentRun<'_>) -> anyhow::Result<String> {
         ));
     }
     // 管家自己攒下的 skill：就地列出绝对路径，让它读了就能原地改，不必先复制一份。
-    if run.seat.is_some()
+    if run.trusted_local
+        && run.seat.is_some()
         && run.system_prompt.is_none()
         && let Some(root) = skills_dir()
         && let Ok(entries) = std::fs::read_dir(&root)

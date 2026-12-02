@@ -120,7 +120,7 @@ pub(crate) fn without_images(markdown: &str) -> String {
 }
 
 /// 把正文里的图片逐张取好。`roots` 是相对路径的查找根（先到先得）。
-pub(crate) async fn gather(markdown: &str, roots: &[&Path]) -> Figures {
+pub(crate) async fn gather(markdown: &str, roots: &[&Path], scope: Option<&Path>) -> Figures {
     let wanted = sources(markdown);
     let mut figures = Figures::default();
     if wanted.is_empty() {
@@ -129,7 +129,7 @@ pub(crate) async fn gather(markdown: &str, roots: &[&Path]) -> Figures {
     let (take, over) = wanted.split_at(wanted.len().min(MAX_FIGURES));
     let results = futures_util::future::join_all(
         take.iter()
-            .map(|source| async move { (source.clone(), load_one(source, roots).await) }),
+            .map(|source| async move { (source.clone(), load_one(source, roots, scope).await) }),
     )
     .await;
 
@@ -161,8 +161,8 @@ pub(crate) async fn gather(markdown: &str, roots: &[&Path]) -> Figures {
 ///
 /// 回复里的嵌图与 agent 自己的 `view_image` 工具走同一道准入与转码，所以「能嵌进卡片的」
 /// 与「agent 能看见的」永远是同一批图。
-pub(crate) async fn load_one(source: &str, roots: &[&Path]) -> anyhow::Result<String> {
-    tokio::time::timeout(LOAD_TIMEOUT, load(source, roots))
+pub(crate) async fn load_one(source: &str, roots: &[&Path], scope: Option<&Path>) -> anyhow::Result<String> {
+    tokio::time::timeout(LOAD_TIMEOUT, load(source, roots, scope))
         .await
         .unwrap_or_else(|_| Err(anyhow::anyhow!("{} 秒内没取完", LOAD_TIMEOUT.as_secs())))
 }
@@ -172,7 +172,7 @@ fn shorten(source: &str) -> String {
     crate::storage::truncate_chars(source, 80)
 }
 
-async fn load(source: &str, roots: &[&Path]) -> anyhow::Result<String> {
+async fn load(source: &str, roots: &[&Path], scope: Option<&Path>) -> anyhow::Result<String> {
     let bytes = if let Some(rest) = source.strip_prefix("data:") {
         let (_, payload) = rest
             .split_once(";base64,")
@@ -188,7 +188,7 @@ async fn load(source: &str, roots: &[&Path]) -> anyhow::Result<String> {
         )
         .await?
     } else {
-        read_local(source, roots).await?
+        read_local(source, roots, scope).await?
     };
     // 解码与缩放是 CPU 活，走共用的两条执行槽，别占住异步线程。
     crate::render::worker::run(move || normalize(&bytes))
@@ -197,7 +197,7 @@ async fn load(source: &str, roots: &[&Path]) -> anyhow::Result<String> {
 }
 
 /// 本机文件：`file://`、`~/`、绝对路径，或相对 `roots` 的路径；都找不到再试一遍百分号解码。
-async fn read_local(source: &str, roots: &[&Path]) -> anyhow::Result<Vec<u8>> {
+async fn read_local(source: &str, roots: &[&Path], scope: Option<&Path>) -> anyhow::Result<Vec<u8>> {
     let trimmed = source.strip_prefix("file://").unwrap_or(source);
     let mut spellings = vec![trimmed.to_string()];
     let decoded = percent_decode(trimmed);
@@ -207,6 +207,13 @@ async fn read_local(source: &str, roots: &[&Path]) -> anyhow::Result<Vec<u8>> {
     let mut tried = Vec::new();
     for spelling in spellings {
         for candidate in candidates(&spelling, roots) {
+            let candidate = match scope {
+                Some(root) => match super::workspace::confine(&candidate, root).await {
+                    Ok(real) => real,
+                    Err(_) => continue,
+                },
+                None => candidate,
+            };
             let Ok(meta) = tokio::fs::metadata(&candidate).await else {
                 tried.push(candidate);
                 continue;
@@ -224,6 +231,7 @@ async fn read_local(source: &str, roots: &[&Path]) -> anyhow::Result<Vec<u8>> {
     }
     match tried.first() {
         Some(path) => anyhow::bail!("找不到文件 {}", path.display()),
+        None if scope.is_some() => anyhow::bail!("只允许读取本轮临时目录内的图，未找到可用文件"),
         None => anyhow::bail!("找不到文件 {source}"),
     }
 }

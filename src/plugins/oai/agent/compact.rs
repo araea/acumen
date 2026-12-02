@@ -75,6 +75,8 @@ fn message_size(message: &Message) -> usize {
             .map(|part| match part {
                 AssistantContent::Text(text) => text.text.chars().count(),
                 AssistantContent::ToolCall(call) => call.function.arguments_json().len(),
+                AssistantContent::Reasoning(reasoning) => reasoning.text.chars().count(),
+                AssistantContent::Image(_) => IMAGE_COST,
                 _ => 0,
             })
             .sum(),
@@ -99,10 +101,10 @@ pub(crate) fn compact(messages: &mut [Message], budget: usize) -> usize {
                 break;
             }
             if let Some(text) = text_at(messages, message, part, item)
-                && let Some(stub) = stub(text)
+                && let Some((stub, saved)) = stub(text)
             {
                 set_text(messages, message, part, item, stub);
-                now = size(messages);
+                now -= saved;
             }
         }
     }
@@ -148,17 +150,19 @@ fn set_text(messages: &mut [Message], m: usize, p: usize, i: usize, text: String
 }
 
 /// 一份回执压成头 + 尾；本来就短（或已经压过）的返回 `None`。
-fn stub(text: &str) -> Option<String> {
+fn stub(text: &str) -> Option<(String, usize)> {
     let total = text.chars().count();
     if total <= MIN_SHRINK.max(STUB_HEAD + STUB_TAIL + 200) {
         return None;
     }
     let head: String = text.chars().take(STUB_HEAD).collect();
     let tail: String = text.chars().skip(total - STUB_TAIL).collect();
-    Some(format!(
+    let stub = format!(
         "{head}\n…（这份回执较早，已压缩：原 {total} 字，中间省略 {} 字；需要原文请重新调用工具）…\n{tail}",
         total - STUB_HEAD - STUB_TAIL
-    ))
+    );
+    let saved = total - stub.chars().count();
+    Some((stub, saved))
 }
 
 /// 把更早的 `view_image` 图片换成占位，只留最近 [`KEEP_VIEWS`] 张；返回拿掉了几张。
@@ -299,7 +303,8 @@ mod tests {
     #[test]
     fn multibyte_boundaries_are_respected() {
         let text: String = "你好🙂".repeat(2_000);
-        let stub = stub(&text).unwrap();
+        let (stub, saved) = stub(&text).unwrap();
+        assert_eq!(saved, text.chars().count() - stub.chars().count());
         assert!(stub.contains("已压缩"));
     }
 }

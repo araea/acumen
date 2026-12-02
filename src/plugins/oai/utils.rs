@@ -15,6 +15,7 @@ pub const DEFAULT_MODEL_KEEP: &[&str] = &[
     // OpenAI
     "gpt-6",
     "gpt-5.6",
+    "gpt-image-2.6",
     "gpt-image-2.5",
     // Anthropic（`claude-opus-5` 同时命中 5 与 5-5）
     "claude-opus-5",
@@ -30,26 +31,39 @@ pub const DEFAULT_MODEL_KEEP: &[&str] = &[
     "grok-4.7",
     "grok-4.6",
     // 国内
+    "deepseek-flash",
     "deepseek-v4.1",
     "deepseek-v4-pro",
     "kimi-k3",
+    "qwen4-max",
     "qwen3.8-max",
+    "glm-5.4",
     "glm-5.3",
-    "minimax-m2.7",
+    "minimax-m3.1",
     "mimo-v2.6",
+    "step-5",
+    "hy4",
     "doubao-seed-2-0-pro",
     "doubao-seedream-5-0",
 ];
 
 /// 从前几版的默认保留清单。配置里原样留着其中一份的，说明号主没动过它：
 /// 升级时换成 [`DEFAULT_MODEL_KEEP`]（见 `OaiConfig::migrate`），自己改过的不碰。
-pub(crate) const RETIRED_MODEL_KEEP: &[&[&str]] = &[&[
+pub(crate) const RETIRED_MODEL_KEEP: &[&[&str]] = &[
+    &[
+        "gpt-6", "gpt-5.6", "gpt-image-2.5", "claude-opus-5", "claude-sonnet-5", "claude-fable-5",
+        "claude-haiku-5", "gemini-4", "gemini-3.8-flash", "gemini-3-pro-image", "gemini-3.1-flash-image",
+        "grok-4.7", "grok-4.6", "deepseek-v4.1", "deepseek-v4-pro", "kimi-k3", "qwen3.8-max", "glm-5.3",
+        "minimax-m2.7", "mimo-v2.6", "doubao-seed-2-0-pro", "doubao-seedream-5-0",
+    ],
+    &[
     "gpt-5.6", "gpt-5.5", "gpt-image-2.5", "claude-opus-5", "claude-fable-5", "claude-sonnet-5",
     "claude-opus-4-8", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.1-pro-preview",
     "gemini-3-pro-image", "gemini-3.1-flash-image", "grok-4.6", "grok-4.5", "deepseek-v4-pro",
     "deepseek-v4-flash", "kimi-k3", "kimi-k2.6", "qwen3.8-max", "glm-5.3", "minimax-m2.7",
     "mimo-v2.5", "doubao-seedream-5-0",
-]];
+    ],
+];
 
 /// 默认剔除的模型关键字，优先于 `DEFAULT_MODEL_KEEP`。
 /// 命中的多是同一模型的重复投影：带发布日期的快照、低算力/低分辨率档位，
@@ -59,7 +73,6 @@ pub const DEFAULT_MODEL_DROP: &[&str] = &[
     "-2026-",
     "-thinking-low",
     "-thinking-minimal",
-    "thinking-*",
     "-lite",
     "-512px",
     "-2k",
@@ -73,6 +86,16 @@ pub const DEFAULT_MODEL_DROP: &[&str] = &[
     "-vision-exp",
     // 同一个模型的日期快照（`deepseek-v4.1-flash-0910`）
     "-flash-0",
+    ":batch",
+    "gpt-6-cyber",
+];
+
+pub(crate) const RETIRED_MODEL_DROP: &[&[&str]] = &[
+    &[
+        "-2025-", "-2026-", "-thinking-low", "-thinking-minimal", "thinking-*", "-lite", "-512px",
+        "-2k", "-4k", "-all", "-beta", "customtools", "highspeed", "lightning", "-image-preview",
+        "-vision-exp", "-flash-0",
+    ],
 ];
 
 /// 模型列表过滤规则。两份关键字都不区分大小写、按子串匹配。
@@ -98,15 +121,16 @@ impl ModelFilterConfig {
     /// 单个模型 id 是否留下。
     pub fn accepts(&self, model: &str) -> bool {
         let lower = model.to_lowercase();
-        let hit = |list: &[String]| {
-            list.iter()
-                .filter(|kw| !kw.trim().is_empty())
-                .any(|kw| lower.contains(&kw.to_lowercase()))
-        };
-        if hit(&self.drop) {
-            return false;
-        }
-        self.keep.iter().all(|kw| kw.trim().is_empty()) || hit(&self.keep)
+        !self.drops(&lower)
+            && (self.keep.iter().all(|kw| kw.trim().is_empty()) || Self::matches(&lower, &self.keep))
+    }
+
+    pub(super) fn drops(&self, lower: &str) -> bool {
+        Self::matches(lower, &self.drop)
+    }
+
+    fn matches(lower: &str, list: &[String]) -> bool {
+        list.iter().map(|kw| kw.trim()).any(|kw| !kw.is_empty() && lower.contains(&kw.to_lowercase()))
     }
 }
 
@@ -268,6 +292,8 @@ pub fn model_vendor(model: &str) -> &'static str {
         ("mimo", "MiMo"),
         ("doubao", "豆包"),
         ("hunyuan", "混元"),
+        ("hy4", "混元"),
+        ("step-", "阶跃星辰"),
         ("mj", "Midjourney"),
     ];
     VENDORS

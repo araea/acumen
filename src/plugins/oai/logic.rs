@@ -752,6 +752,9 @@ async fn chat(
     let uid = event.user_id().to_string();
     let temp_mode = cmd.temp_mode;
     let asker = super::agent::Asker::from_event(ctx, &event);
+    // 客人的附件在本轮临时目录里取，历史只记录有附件，不保存短期 URL 或临时路径。
+    let guest_files: &[_] = if agent.tools == Tools::Full && !asker.owner && !regen { &files } else { &[] };
+    let prompt = if prompt.is_empty() && !guest_files.is_empty() { "请查看随附文件。" } else { prompt };
     // 公共历史是大家共用的：把说话人记在每句话上，下一轮展开时才不会张冠李戴。
     let from = if !media && !is_priv_ctx { asker.tag() } else { String::new() };
 
@@ -895,6 +898,7 @@ async fn chat(
                     seat,
                     steering.as_deref(),
                     &documents,
+                    guest_files,
                     chat,
                 )
                 .await
@@ -1355,6 +1359,7 @@ pub(super) async fn respond(
     seat: Option<super::agent::Seat>,
     steering: Option<&super::agent::Steering>,
     documents: &[String],
+    guest_files: &[super::inbox::Attachment],
     // 群聊那一路的接口与额度；私聊里的房间没有这一份（没有群也就没有群动作）。
     chat: Option<super::agent::ChatContext>,
 ) -> anyhow::Result<Reply> {
@@ -1388,6 +1393,7 @@ pub(super) async fn respond(
             &search,
             native,
             documents,
+            guest_files,
             chat,
             oai.request_timeout(),
         )

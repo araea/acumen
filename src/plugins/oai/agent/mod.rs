@@ -9,11 +9,12 @@
 //! - [`tools`]：工具表（名字、说明、JSON Schema）与本地实现（bash / read / write /
 //!   edit / glob / grep），以及转发进 [`ChatBridge`] 的 `satori_*`；
 //! - [`run`]：消息组装、工具循环、轨迹整理、skill 索引；
+//! - [`batch`]：执行时校验工具与参数、调度并发、跟踪外部影响；
 //! - [`bash`]：子进程与进程组终止——取消一轮对话必须连带杀掉工具派生出来的进程；
 //! - [`edit`]：`edit` 的多处替换与宽容匹配；
 //! - [`figures`]：回复里 `![说明](地址)` 的图片，在本轮临时目录被清掉之前取好；
 //! - [`compact`]：循环里较早的工具回执与旧图压缩，长任务不被自己的上下文拖垮；
-//! - [`delegate`]：把独立的子任务交给一个干净上下文的子助手，可并行；
+//! - [`delegate`]：把独立的子任务交给一个干净上下文的子助手；
 //! - [`control`]：`acumen_plugins`，管机器人自己的插件开关、配置与重启；
 //! - [`notes`]：`note`，号主的手记，跨房间、跨清空历史；
 //! - [`recap`]：房间历史装不进窗口时的交接摘要，算一次、反复用；
@@ -26,6 +27,7 @@
 //! 一轮就是一次请求，与从前的「普通房间」等价，只是历史、追加话、身份注记都是同一套。
 
 pub(crate) mod bash;
+mod batch;
 pub(crate) mod command;
 pub(crate) mod compact;
 pub(crate) mod control;
@@ -39,6 +41,7 @@ pub(crate) mod schedule;
 pub(crate) mod share;
 pub(crate) mod tools;
 pub(crate) mod toolbox;
+mod workspace;
 
 pub(crate) use run::run;
 
@@ -277,6 +280,20 @@ impl Drop for ScratchDir {
     }
 }
 
+/// 已经开始过可能影响外部状态的调用。标在调用前：超时取消不代表远端没收到。
+#[derive(Default)]
+pub(crate) struct RunEffects(std::sync::atomic::AtomicBool);
+
+impl RunEffects {
+    pub(crate) fn started(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn mark(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// 一次 agent 对话的全部参数。
 ///
 /// 房间与群聊搭话共用同一个执行层：进程组终止、工具循环、事件整理都只该有一份
@@ -290,6 +307,8 @@ pub(crate) struct AgentRun<'a> {
     pub dir: &'a Path,
     /// bash 与文件工具的工作目录；`None` 表示沿用 bot 自身的工作目录。
     pub cwd: Option<&'a Path>,
+    /// 只有平台核实的号主才可以访问整个工作目录及 shell；其余只在本轮临时目录里操作。
+    pub trusted_local: bool,
     /// 整体替换系统提示词；群聊人格不需要通用助手那一套。
     pub system_prompt: Option<&'a str>,
     /// 追加在系统提示词之后的人设。
@@ -321,6 +340,8 @@ pub(crate) struct AgentRun<'a> {
     pub stall: Option<std::time::Duration>,
     /// 有外部动作的会话不能在静默后重放整轮。
     pub retry_stalled: bool,
+    /// 外部调用方也要知道取消/失败后是否还能换模型重跑。
+    pub effects: Option<&'a RunEffects>,
     /// 真实聊天界面的工具出口；`None` 表示这一轮不接聊天界面。
     pub bridge: Option<std::sync::Arc<dyn ChatBridge>>,
     /// 联网搜索出口；`None` 表示这一轮没有 `web_search` / `web_fetch`。
@@ -341,7 +362,7 @@ pub(crate) struct AgentRun<'a> {
     /// 只有房间开：群聊搭话有自己的「不说话」约定（`[silent]`），被催出来的总结
     /// 会被当成一句要发进群里的话。
     pub rescue: bool,
-    /// 软期限：过了这个时刻就按「最后一步」收尾（只在 [`Self::rescue`] 开着时生效）。
+    /// 软期限：过了这个时刻不再启动工具，留时间交最终回复。
     ///
     /// 外层还有一道硬的总预算，到点是直接丢掉整轮；软期限比它早一截，让长任务在被
     /// 砍之前交出已有的东西。`None` 表示不看时间。
@@ -361,7 +382,16 @@ impl<'a> AgentRun<'a> {
             web: self.web.is_some(),
             seat: self.seat.is_some(),
             owner: self.seat.is_some_and(|seat| seat.asker.owner),
+            shell: self.trusted_local,
         }
+    }
+
+    fn workspace(&self) -> &Path {
+        if self.trusted_local { self.cwd.unwrap_or(self.dir) } else { self.dir }
+    }
+
+    fn confined(&self) -> Option<&Path> {
+        (!self.trusted_local).then_some(self.dir)
     }
 
     pub(crate) fn new() -> Self {
@@ -370,6 +400,7 @@ impl<'a> AgentRun<'a> {
             api_key: "",
             dir: Path::new("."),
             cwd: None,
+            trusted_local: false,
             system_prompt: None,
             append_system_prompt: "",
             model: "",
@@ -385,6 +416,7 @@ impl<'a> AgentRun<'a> {
             env: &[],
             stall: None,
             retry_stalled: true,
+            effects: None,
             bridge: None,
             web: None,
             prompt: "",
@@ -476,6 +508,7 @@ pub(crate) async fn conversation(
     search: &super::search::SearchConfig,
     native: Option<super::native::Native>,
     documents: &[String],
+    guest_files: &[super::inbox::Attachment],
     chat: Option<ChatContext>,
     budget: std::time::Duration,
 ) -> anyhow::Result<AgentReply> {
@@ -537,12 +570,19 @@ pub(crate) async fn conversation(
     };
     // 房间的工作目录沿用 bot 自身：与从前一致，bash 与文件工具都在这里活动。
     let cwd = std::env::current_dir().ok();
+    let prompt = if full && !guest_files.is_empty() {
+        let note = super::inbox::receive_in(guest_files, &dir.path().join("attachments")).await;
+        std::borrow::Cow::Owned(format!("{}{note}", current.content))
+    } else {
+        std::borrow::Cow::Borrowed(current.content.as_str())
+    };
     run::run_with_history(
         AgentRun {
             api_base,
             api_key,
             dir: dir.path(),
             cwd: cwd.as_deref(),
+            trusted_local: seat.as_ref().is_some_and(|seat| seat.asker.owner),
             system_prompt: light.as_deref(),
             append_system_prompt: persona,
             model,
@@ -556,7 +596,7 @@ pub(crate) async fn conversation(
             bridge,
             stall,
             web: web.as_ref(),
-            prompt: &current.content,
+            prompt: &prompt,
             images: &current.images,
             documents,
             figures: true,

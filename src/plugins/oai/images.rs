@@ -1,6 +1,6 @@
 //! OpenAI 兼容的图像生成接口（`/v1/images/generations` 与 `/v1/images/edits`）。
 //!
-//! 站点上的 `gpt-image-2.5-*` 系列走专用图像接口：纯文字走生成接口，消息自带或
+//! 站点上的 `gpt-image-2.6-*` / `gpt-image-2.5-*` 系列走专用图像接口：纯文字走生成接口，消息自带或
 //! 引用的图片及房间名后 @用户的头像作为垫图走编辑接口；尺寸、画质由接口直接接收。
 //! 结果拼回与聊天补全一致的 markdown 图片链接，复用下游的提取、发送与历史记录逻辑。
 
@@ -16,7 +16,7 @@ const LOG_TARGET: &str = "Plugin/OAI/Images";
 
 /// 默认走图像接口的模型关键字（不区分大小写、子串匹配）。
 /// 站点上新图像模型时改 `[oai] image_models` 即可，不必改代码。
-pub(super) const DEFAULT_IMAGE_MODELS: &[&str] = &["gpt-image-2.5"];
+pub(super) const DEFAULT_IMAGE_MODELS: &[&str] = &["gpt-image-2.6", "gpt-image-2.5"];
 
 /// 兜底模型 id：站点在售列表里挑不到图像模型时用它。
 ///

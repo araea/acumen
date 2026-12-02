@@ -217,7 +217,7 @@ pub(crate) struct AmbientConfig {
     pub breakthrough_per_hour: usize,
     /// 发言时开放的工具白名单，逗号分隔。
     ///
-    /// `read`/`write`/`bash` 让它能在本轮工作目录里整理材料再当文件发出去；
+    /// `read`/`write` 等只在本轮临时目录整理材料；搭话不开放 shell。
     /// 聊天界面的 `satori_*` 由代码按开关自动加上，不写在这里。
     /// 名字取自 [`crate::plugins::oai::agent::tools`] 实际注册的工具，没注册的会被静默忽略。
     pub tools: String,
@@ -2660,6 +2660,7 @@ async fn speak_up(
     let media = crate::plugins::oai::media::slots(&oai, mgr).await;
     let (api_base, api_key, reply_model) = gate_endpoint(ctx, mgr, &config.reply_model).await?;
     debug!(target: LOG_TARGET, "群 {group} 发言模型：{}", config.reply_model);
+    let effects = crate::plugins::oai::agent::RunEffects::default();
     let first = speak::compose(
         &api_base,
         &api_key,
@@ -2671,6 +2672,7 @@ async fn speak_up(
         media,
         &search,
         speak_stall(oai.request_stall(), scene.careful),
+        &effects,
         turns,
         &images,
         called,
@@ -2683,7 +2685,8 @@ async fn speak_up(
         Ok(composed) => composed,
         // 有人冲着它来（@、引用、戳、搭话指令），答不出来就是一个人对着空气说了话。
         // 平常自己想开口的那种失败无人知晓，不值得再花一次钱。
-        Err(error) if called != Called::Ordinary => {
+        // 即使没发过话，前一次也可能已改了设置、写了记忆或提交了媒体任务。
+        Err(error) if called != Called::Ordinary && !effects.started() => {
             warn!(target: LOG_TARGET, "群 {group} 被点名的这一轮没答出来：{error:#}；换原来的模型精简着再试一次");
             tokio::time::sleep(Duration::from_secs(3)).await;
             let retry = config.lean_retry(original);
@@ -2700,6 +2703,7 @@ async fn speak_up(
                 media,
                 &search,
                 speak_stall(oai.request_stall(), false),
+                &effects,
                 turns,
                 &images,
                 called,

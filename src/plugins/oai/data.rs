@@ -455,7 +455,7 @@ pub(crate) fn chat_models_only(models: Vec<String>, filter: &super::utils::Model
         .into_iter()
         .filter(|model| {
             let lower = model.to_lowercase();
-            !NOT_CHAT.iter().any(|word| lower.contains(word))
+            !filter.drops(&lower) && !NOT_CHAT.iter().any(|word| lower.contains(word))
         })
         .collect();
     if chat.len() > 40 {

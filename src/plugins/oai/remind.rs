@@ -476,6 +476,7 @@ async fn run_task(job: &Job, bot: &Bot, tardy: &str) -> anyhow::Result<()> {
             Some(seat),
             None,
             &[],
+            &[],
             chat,
         ),
     )

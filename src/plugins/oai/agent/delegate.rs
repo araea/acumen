@@ -1,8 +1,8 @@
 //! `delegate`：把一件独立的子任务交给一个全新的助手。
 //!
 //! 主助手一个人干长活有两个老毛病：每查一个页面、读一个文件，原文都留在自己的上下文里，
-//! 越往后越慢越贵；几件互不相干的事只能排队一件件做。委派解决这两件——子助手在一份
-//! 干净的上下文里查完、读完，只把结论交回来；一次回复里写几个 `delegate`，它们并行跑。
+//! 越往后越慢越贵。子助手在干净的上下文里查完、读完，只把结论交回来；由于可能共享
+//! 可写目录，多个委派按顺序执行。
 //!
 //! 几条边界，都是为了让它不变成新的风险：
 //! - **子助手是同一套执行层**（[`super::run`]），不是另写一份循环；它拿到的工具是主助手
@@ -55,7 +55,7 @@ const SYSTEM: &str = "\
 /// 主助手系统提示词里关于委派的那一段；只有这一轮真挂了 `delegate` 才写。
 pub(crate) const HINT: &str = "\
 要翻很多页面或文件才能回答的问题，或几件互不相干的事，可以用 delegate 交给子助手：它在干净的上下文里查完，
-只把结论交回来，你负责整合；同一次回复里写几个 delegate 调用，它们并行。一两步能做完的事自己做更快，别委派。
+只把结论交回来，你负责整合。一两步能做完的事自己做更快，别委派。
 子助手的话是转述，关键数字与出处有疑问时自己再核一次。";
 
 /// 执行一次委派。
@@ -100,14 +100,14 @@ async fn delegate(args: &Value, parent: &AgentRun<'_>) -> anyhow::Result<String>
     // 子助手的工具：主助手这一轮实际有的，去掉 delegate 与群聊那一套。
     let tools = super::tools::definitions(
         parent.tools,
-        super::tools::Kit { web: parent.web.is_some(), ..Default::default() },
+        super::tools::Kit { web: parent.web.is_some(), shell: parent.trusted_local, ..Default::default() },
     )
         .into_iter()
         .map(|tool| tool.name)
         .filter(|name| name != "delegate" && !name.starts_with("satori_"))
         .collect::<Vec<_>>()
         .join(",");
-    let cwd = parent.cwd.unwrap_or(parent.dir);
+    let cwd = parent.workspace();
     let system = SYSTEM
         .replace("{today}", &run::today())
         .replace("{cwd}", &cwd.display().to_string());
@@ -117,6 +117,7 @@ async fn delegate(args: &Value, parent: &AgentRun<'_>) -> anyhow::Result<String>
         api_key: parent.api_key,
         dir: parent.dir,
         cwd: parent.cwd,
+        trusted_local: parent.trusted_local,
         system_prompt: Some(&system),
         model: parent.model,
         thinking: parent.thinking,

@@ -60,6 +60,7 @@ pub(crate) struct Kit {
     pub web: bool,
     pub seat: bool,
     pub owner: bool,
+    pub shell: bool,
 }
 
 /// 房间里不给白名单时挂上的本地工具。写了 `[oai.chat] tools` 就从这份抄一份改。
@@ -78,7 +79,7 @@ const WEB: &[&str] = &super::super::search::TOOL_NAMES;
 /// 联网工具与办事台工具（房间里的默认形态）；写空串则是「一个工具都不给」，模型仍然能正常
 /// 回复，只是没法动手。[`Kit`] 决定那几类可选工具这一轮在不在场，写进白名单也不会凭空冒出来。
 pub(crate) fn definitions(whitelist: Option<&str>, kit: Kit) -> Vec<ToolDefinition> {
-    let Kit { chat, direct, web, seat, owner } = kit;
+    let Kit { chat, direct, web, seat, owner, shell } = kit;
     let mut names: Vec<&str> = match whitelist {
         None => {
             let mut all = LOCAL.to_vec();
@@ -124,6 +125,9 @@ pub(crate) fn definitions(whitelist: Option<&str>, kit: Kit) -> Vec<ToolDefiniti
     if direct {
         names.retain(|name| *name != "satori_group");
     }
+    if !shell {
+        names.retain(|name| *name != "bash");
+    }
     names.into_iter().filter_map(|name| spec(name, direct)).collect()
 }
 
@@ -138,6 +142,7 @@ pub(crate) fn is_side_effecting(name: &str) -> bool {
             | "delegate"
             | "satori_action"
             | "satori_draw"
+            | "satori_memo"
             // 改机器人设置、排一条提醒，重放一遍就是再改、再排一遍。
             | "acumen_plugins"
             | "acumen_command"
@@ -152,12 +157,12 @@ pub(crate) fn is_side_effecting(name: &str) -> bool {
 /// 同一批里连续出现的这些工具可以并行跑：只读、彼此不依赖、不碰聊天界面。
 ///
 /// `bash` 不在内——命令常常前后相依（先建目录再写文件），顺序就是语义；`write` / `edit`
-/// 同理；`satori_*` 的回执与群里的先后有关，一律串行。`delegate` 在内：同一次回复里
-/// 写几个委派，就是要它们一起跑。
+/// 同理；`satori_*` 的回执与群里的先后有关，一律串行。`delegate` 也串行：子助手可能
+/// 继承读写和 shell，不能同时操作同一个工作目录。
 pub(crate) fn parallel_safe(name: &str) -> bool {
     matches!(
         name,
-        "read" | "glob" | "grep" | "view_image" | "web_search" | "web_fetch" | "delegate"
+        "read" | "glob" | "grep" | "view_image" | "web_search" | "web_fetch"
     )
 }
 
@@ -216,7 +221,7 @@ async fn view_image(args: &Value, run: &super::AgentRun<'_>) -> ToolOutput {
         return "参数错误：source 不能为空。".to_string().into();
     }
     let roots = [run.cwd.unwrap_or(run.dir), run.dir];
-    match super::figures::load_one(source, &roots).await {
+    match super::figures::load_one(source, &roots, run.confined()).await {
         Ok(data_url) => ToolOutput {
             text: format!("已读取 {source}，图在下一条消息里，直接看。"),
             images: vec![data_url],
@@ -368,7 +373,7 @@ fn filter_text(value: Option<&Value>) -> Option<String> {
 
 /// 工具的工作目录：房间是 bot 自身目录，群聊搭话是每轮独占的 run 目录。
 fn root<'a>(run: &'a super::AgentRun<'_>) -> &'a std::path::Path {
-    run.cwd.unwrap_or(run.dir)
+    run.workspace()
 }
 
 /// 把工具给的路径解析成绝对路径：相对路径按工作目录算。
@@ -382,7 +387,10 @@ async fn resolve(path: &str, run: &super::AgentRun<'_>) -> anyhow::Result<std::p
     } else {
         root(run).join(raw)
     };
-    // 词法归一并解析软链接，省得 `..` 或链接绕过任何一层判断。
+    if let Some(scope) = run.confined() {
+        return super::workspace::confine(&joined, scope).await;
+    }
+    // 号主可用绝对路径：先解析软链接，目录或文件还不存在时再按字面归一。
     match tokio::fs::canonicalize(&joined).await {
         Ok(real) => Ok(real),
         // 写新文件时父目录通常存在、文件还不存在，退回词法归一。
@@ -415,7 +423,7 @@ async fn read(args: &Value, run: &super::AgentRun<'_>) -> ToolOutput {
     };
     if is_image_path(&path) {
         let roots = [root(run), run.dir];
-        return match super::figures::load_one(&path.display().to_string(), &roots).await {
+        return match super::figures::load_one(&path.display().to_string(), &roots, run.confined()).await {
             Ok(data_url) => ToolOutput {
                 text: format!("{} 是图片，图在下一条消息里，直接看。", path.display()),
                 images: vec![data_url],
@@ -487,7 +495,7 @@ async fn read_text(path: &std::path::Path, args: &Value) -> anyhow::Result<Strin
         None => {}
     }
     if long_lines > 0 {
-        out.push_str(&format!("（有 {long_lines} 行太长只给了开头；要看全用 bash 的 cut / jq 之类按需取）\n"));
+        out.push_str(&format!("（有 {long_lines} 行太长只给了开头；需要该行更多细节时再用本轮可用的工具核对）\n"));
     }
     Ok(out)
 }
@@ -556,19 +564,26 @@ async fn glob(args: &Value, run: &super::AgentRun<'_>) -> anyhow::Result<String>
         Some(base) => resolve(base, run).await?,
         None => root(run).to_path_buf(),
     };
+    let confined = run.confined().is_some();
+    if confined && !super::workspace::relative_pattern(std::path::Path::new(pattern)) {
+        anyhow::bail!("本轮 glob 只接受不含 `..` 的相对模式。");
+    }
     let full = root.join(pattern).to_string_lossy().into_owned();
     let base = root.clone();
     // 文件系统遍历是同步的：放到阻塞线程池，别占着异步工作线程。
     let (mut hits, timed_out) = tokio::task::spawn_blocking(move || {
         let started = std::time::Instant::now();
         let mut hits = Vec::new();
+        let real_base = confined.then(|| std::fs::canonicalize(&base)).transpose()?;
         let entries = glob::glob(&full).map_err(|error| anyhow::anyhow!("模式无效：{error}"))?;
         for entry in entries {
             if started.elapsed() > WALK_BUDGET {
                 return Ok((hits, true));
             }
             let Ok(path) = entry else { continue };
-            if path.is_dir() {
+            if path.is_dir() || real_base.as_ref().is_some_and(|base| {
+                !std::fs::canonicalize(&path).is_ok_and(|real| real.starts_with(base))
+            }) {
                 continue;
             }
             // 相对搜索目录写：两百条绝对路径里九成字符是同一串前缀。
@@ -899,7 +914,7 @@ fn spec(name: &str, direct: bool) -> Option<ToolDefinition> {
             }),
         ),
         "delegate" => (
-            "把一件相对独立的子任务交给一个全新的助手去做：它自己搜、自己读文件、自己跑命令，做完把结论交回来。它看不到你们的对话，task 里要把背景、要查什么、要什么形式的结论都写清楚。适合要翻很多页面或文件才能回答的调研，以及几件互不相干、想同时做的事——在同一次回复里写几个 delegate 调用，它们会并行跑。一两步就能做完的事自己做更快，别委派。它不能发群消息、不能再委派，也没法回头问你；每轮最多委派 6 次，每次最多跑 150 秒。它交回的是转述，关键数字与出处有疑问时自己再核一次。",
+            "把一件相对独立的子任务交给一个全新的助手去做：它自己搜、自己读文件、自己跑命令，做完把结论交回来。它看不到你们的对话，task 里要把背景、要查什么、要什么形式的结论都写清楚。适合要翻很多页面或文件才能回答的调研，以及几件互不相干、不必共享对话上下文的事。一两步就能做完的事自己做更快，别委派。它不能发群消息、不能再委派，也没法回头问你；每轮最多委派 6 次，每次最多跑 150 秒。它交回的是转述，关键数字与出处有疑问时自己再核一次。",
             json!({
                 "type": "object",
                 "properties": {

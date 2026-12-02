@@ -755,7 +755,7 @@ show_trace_footer = true
 # 走 /v1/images/generations 的图像模型关键字（不区分大小写、子串匹配）。
 # 命中的房间把提示词交给专用绘图接口，可用 --size / --quality 指定尺寸与画质；
 # 其余房间仍走聊天补全。站点上新图像模型时改这里即可。
-image_models = ["gpt-image-2.5"]
+image_models = ["gpt-image-2.6", "gpt-image-2.5"]
 
 # 走 Suno 文生歌的房间模型关键字。命中的房间把提示词交给中转站的 /suno/* 接口，
 # 一次出两个版本，封面与音频一起发进群。提示词里可以带：
@@ -895,18 +895,18 @@ api_key = ""
 #   /ctl set oai model_filter.keep ["gpt-5.6", "claude-opus-5"]
 [oai.model_filter]
 keep = [
-    "gpt-6", "gpt-5.6", "gpt-image-2.5",
+    "gpt-6", "gpt-5.6", "gpt-image-2.6", "gpt-image-2.5",
     "claude-opus-5", "claude-sonnet-5", "claude-fable-5", "claude-haiku-5",
     "gemini-4", "gemini-3.8-flash", "gemini-3-pro-image", "gemini-3.1-flash-image",
     "grok-4.7", "grok-4.6",
-    "deepseek-v4.1", "deepseek-v4-pro", "kimi-k3", "qwen3.8-max", "glm-5.3",
-    "minimax-m2.7", "mimo-v2.6", "doubao-seed-2-0-pro", "doubao-seedream-5-0",
+    "deepseek-flash", "deepseek-v4.1", "deepseek-v4-pro", "kimi-k3", "qwen4-max", "qwen3.8-max",
+    "glm-5.4", "glm-5.3", "minimax-m3.1", "mimo-v2.6", "step-5", "hy4", "doubao-seed-2-0-pro", "doubao-seedream-5-0",
 ]
 # 同一模型的重复投影：发布日期快照、低算力/低分辨率档位、中转站自加的聚合别名。
 drop = [
-    "-2025-", "-2026-", "-thinking-low", "-thinking-minimal", "thinking-*",
+    "-2025-", "-2026-", "-thinking-low", "-thinking-minimal",
     "-lite", "-512px", "-2k", "-4k", "-all", "-beta",
-    "customtools", "highspeed", "lightning", "-image-preview", "-vision-exp", "-flash-0",
+    "customtools", "highspeed", "lightning", "-image-preview", "-vision-exp", "-flash-0", ":batch", "gpt-6-cyber",
 ]
 
 # 联网搜索：联网、全量两档房间的 web_search / web_fetch 两个出网工具。
@@ -1048,9 +1048,8 @@ breakthrough_per_hour = 3
 # 发言模型的采样温度。1.3 实测会把几个半截念头搅成一句，1.0 先把话说连贯；
 # 口气的变化交给样本和人设。判定模型不跟着动。
 temperature = 1.0
-# 发言时额外开放的本地工具白名单（逗号分隔，可写 bash/read/write/edit/glob/grep）。
-# 默认只给读写：够在本轮工作目录里整理材料再当文件发出去，也不必把整台机器的 shell
-# 交给一个在群里说话的人格。确实需要它跑命令，再把 bash 加进来。
+# 发言时额外开放的本地工具白名单（逗号分隔，可写 read/write/edit/glob/grep）。
+# 默认只给读写；路径仅限本轮临时目录，搭话不开放 bash。
 # 聊天界面的 satori_* 工具由代码按下面的开关自动加上，不用写在这里。
 tools = "read,write"
 # 搭话指令：群里发一条以它打头的消息就跳过判定，直接把最近这段群聊交给人格。

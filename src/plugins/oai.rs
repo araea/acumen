@@ -304,25 +304,59 @@ impl OaiConfig {
 impl PluginConfig for OaiConfig {
     const NAME: &'static str = "oai";
 
-    /// 模型保留清单还是某一版的旧默认值（号主没动过）：换成这一版的。
-    /// 模型一代代上新，旧清单留着只会让 `/%` 里全是上一代。
+    /// 逐份更新仍是旧默认值的清单，不覆盖手写名单。
     fn migrate(table: &mut toml::Table) -> bool {
-        let Some(toml::Value::Table(filter)) = table.get_mut("model_filter") else { return false };
-        let Some(keep) = filter.get("keep").and_then(toml::Value::as_array) else { return false };
-        let keep: Vec<&str> = keep.iter().filter_map(toml::Value::as_str).collect();
-        if !utils::RETIRED_MODEL_KEEP.contains(&keep.as_slice()) {
-            return false;
+        fn refresh(table: &mut toml::Table, key: &str, old: &[&[&str]], new: &[&str]) -> bool {
+            let Some(list) = table.get_mut(key).and_then(toml::Value::as_array_mut) else {
+                return false;
+            };
+            if !old.iter().any(|old| {
+                list.len() == old.len() && list.iter().zip(*old).all(|(a, b)| a.as_str() == Some(*b))
+            }) {
+                return false;
+            }
+            *list = new.iter().map(|entry| toml::Value::from(*entry)).collect();
+            true
         }
-        filter.insert(
-            "keep".into(),
-            toml::Value::Array(utils::DEFAULT_MODEL_KEEP.iter().map(|kw| toml::Value::from(*kw)).collect()),
-        );
-        if let Some(toml::Value::Array(drop)) = filter.get_mut("drop")
-            && !drop.iter().any(|kw| kw.as_str() == Some("-flash-0"))
-        {
-            drop.push("-flash-0".into());
+
+        let mut changed = refresh(table, "image_models", &[&["gpt-image-2.5"]], images::DEFAULT_IMAGE_MODELS);
+        if let Some(toml::Value::Table(filter)) = table.get_mut("model_filter") {
+            changed |= refresh(filter, "keep", utils::RETIRED_MODEL_KEEP, utils::DEFAULT_MODEL_KEEP);
+            changed |= refresh(filter, "drop", utils::RETIRED_MODEL_DROP, utils::DEFAULT_MODEL_DROP);
         }
-        true
+        changed
+    }
+}
+
+#[cfg(test)]
+mod model_filter_tests {
+    use super::*;
+
+    #[test]
+    fn migrate_defaults_without_overwriting_custom_rules() {
+        let old_keep = utils::RETIRED_MODEL_KEEP[0];
+        let mut table = toml::Table::new();
+        let mut filters = toml::Table::new();
+        filters.insert("keep".into(), toml::Value::Array(old_keep.iter().map(|k| toml::Value::from(*k)).collect()));
+        filters.insert("drop".into(), toml::Value::Array(vec!["my-custom-rule".into()]));
+        table.insert("model_filter".into(), toml::Value::Table(filters));
+        assert!(OaiConfig::migrate(&mut table));
+        assert!(!OaiConfig::migrate(&mut table));
+        let filters: utils::ModelFilterConfig = table.remove("model_filter").unwrap().try_into().unwrap();
+        assert_eq!(filters.keep, utils::DEFAULT_MODEL_KEEP);
+        assert_eq!(filters.drop, ["my-custom-rule"]);
+    }
+
+    #[test]
+    fn refreshed_catalog_accepts_available_models_but_not_batch_aliases() {
+        let filter = utils::ModelFilterConfig::default();
+        for id in ["openai/gpt-6.2-astra", "gpt-image-2.6-flare", "claude-fable-5-2", "google/gemini-4-neon",
+                   "deepseek-flash", "deepseek-v4.1-flash-1017", "qwen/qwen4-max", "z-ai/glm-5.4", "minimax-m3.1-flash"] {
+            assert!(filter.accepts(id), "{id}");
+        }
+        let batch = "openai/gpt-6.2-astra:batch".to_owned();
+        assert!(!filter.accepts(&batch));
+        assert!(data::chat_models_only(vec![batch], &filter).is_empty());
     }
 }
 
@@ -492,11 +526,13 @@ pub fn handle(
             } else {
                 cmd.args.clone()
             };
-            // 发给全量档房间的文件先取回本机，路径写进提示词，管家自己读（见 [`inbox`]）。
-            // 别的档没有读文件的工具，收下来也只是一串它打不开的路径；原生档则改走
-            // 官方 Files API（见 [`files`]），文件本身不落到本机。
+            // 号主的全量房间可以用持久收件箱；客人的全量房间在本轮临时目录取附件。
+            // 联网/无工具档的原生接口改走官方 Files API（见 [`files`]）。
             if !files.is_empty()
                 && matches!(cmd.action, parser::Action::Chat)
+                && ctx.as_message().is_some_and(|event| {
+                    crate::access::is_owner(&ctx, event.user_id(), event.is_manual_self())
+                })
                 && mgr
                     .config
                     .read()
