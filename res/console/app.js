@@ -7806,11 +7806,15 @@
     const journal = Array.isArray(world.journal) ? world.journal : [];
     const endo = Array.isArray(world.endo) ? world.endo : [];
     const feelings = Array.isArray(world.feelings) ? world.feelings : [];
+    const session = world.session || {};
+    const days = Array.isArray(world.days) ? world.days : [];
+    const exitText = session.last_exit === "graceful" ? "正常停止" : session.last_exit === "unclean" ? "异常退出" : "上次停机";
     return h`<div class="group">
       <section class="card">
         <h3 class="subhead">${world.weekday} ${world.clock} · ${world.block}</h3>
         <p class="note">${world.asleep ? "睡着了，除非被点名不会主动开口。" : world.attentive ? "手机在手上，看着群。" : "手机搁在一边，一会儿才看到群消息。"}${world.urge?.want >= 0.4 ? ` 想找人说话：${world.urge.reason}。` : ""}</p>
         <div class="actions">${feelings.map((item) => h`<span class="tag">${item}</span>`)}${conditions.map((item) => h`<span class="tag">${item}</span>`)}</div>
+        ${session.offline_seconds > 0 ? h`<p class="note">${exitText}，离开了 ${session.offline_text}${session.recap ? `：${session.recap}` : ""}</p>` : session.starts > 1 ? h`<p class="note">第 ${session.starts} 次启动，${session.boot_clock} 接上。</p>` : ""}
       </section>
       <section class="card">
         <h3 class="subhead">这个人</h3>
@@ -7827,6 +7831,10 @@
         <h3 class="subhead">天气与钱包</h3>
         <p class="note">${world.weather}${world.weather_synthetic ? "（没连上天气服务，按季节估的）" : ""}</p>
         <p class="note">${world.wallet}</p>
+      </section>
+      <section class="card">
+        <h3 class="subhead">这些天</h3>
+        ${days.length ? h`<ul class="group">${days.map((day) => h`<li class="item"><div class="item-content"><span class="item-sub">${day.summary}</span></div><span class="item-meta">${day.date.slice(5)} · ${day.mood}</span></li>`)}</ul>` : h`<p class="note">还没过完一整天。</p>`}
       </section>
       <section class="card">
         <h3 class="subhead">最近的事</h3>

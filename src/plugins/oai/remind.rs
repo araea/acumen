@@ -287,6 +287,14 @@ pub(crate) fn bot_for(platform: &str, self_id: &str) -> Option<Bot> {
         .cloned()
 }
 
+/// 随便哪一个已经连着的机器人。后台任务在还没见过任何事件时用它先借一条线路。
+pub(crate) fn any_bot() -> Option<Bot> {
+    BOTS.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .first()
+        .cloned()
+}
+
 /// 机器人连上时登记（同一个机器人重连会换掉旧的），并确保循环只起一个。
 pub(crate) fn connected(ctx: &Context, writer: &LockedWriter) {
     let bot = Bot {

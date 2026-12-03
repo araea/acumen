@@ -1,8 +1,8 @@
 //! 群聊上下文的滚动窗口与每个群的发言节流状态。
 //!
 //! 搭话不像房间对话那样有明确的一问一答，模型要读的是「刚才这一段群聊」。
-//! 窗口只存在内存里：重启后重新攒几条就够用，落库反而要为一个随时会被丢弃的
-//! 上下文承担迁移与清理成本。
+//! 窗口平时只在内存里；搭话插件会把最近一段导出到 `data/ambient/windows.json`，
+//! 重启后先接着用，再向平台补停机期间漏掉的。房间不落盘：房间的历史另有自己的存法。
 //!
 //! 记消息的是 [`record`]（内置智能体插件在群消息过手时调用），搭话侧再用
 //! [`GroupState::receive`] 把更全的那一份换进去——同一条消息只占一格。节流那几项
@@ -10,9 +10,10 @@
 //! 「收到消息」与「占用 worker」不会在两把锁之间交错；房间只读消息那部分。
 
 use crate::event::MessageEvent;
+use serde::{Deserialize, Serialize};
 use simd_json::base::ValueAsScalar;
 use simd_json::derived::{ValueObjectAccess, ValueObjectAccessAsArray, ValueObjectAccessAsScalar};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -83,7 +84,7 @@ const OWNER_DRIFT: u64 = 4;
 /// 或吐槽你刚说的那句，被戳则是逗你。合成一个布尔值递进去，人格只能一律当作
 /// 「有人在叫我」，接出来的话就没有分寸。引用到的那条原话也一起记下来：人看见
 /// 「引用」是能直接看见被引内容的，模型也该看见。
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Call {
     /// @ 了我。
     pub at_me: bool,
@@ -113,7 +114,7 @@ impl Call {
 }
 
 /// 群聊上下文里的一条消息。
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Turn {
     pub user_id: String,
     pub name: String,
@@ -186,7 +187,148 @@ pub(crate) struct GroupState {
     quick: VecDeque<Instant>,
 }
 
+/// 落盘的一份群状态。所有时刻都是 Unix 秒，跨进程才有意义。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct SavedGroup {
+    pub turns: Vec<Turn>,
+    pub last_spoke: Option<i64>,
+    pub spoke_at: Option<i64>,
+    pub spoken: Vec<i64>,
+    pub doze_gate_at: Option<i64>,
+    pub looked_at: Option<i64>,
+    pub looked_id: String,
+    pub look_jitter: f32,
+    pub owner_at: Option<i64>,
+    pub owner_marks: u64,
+    pub quick: Vec<i64>,
+    pub breakthroughs: Vec<i64>,
+    pub doze_spoken: Vec<i64>,
+    pub last_screenshot: Option<i64>,
+    pub last_screenshot_message: String,
+    pub unread_mention: bool,
+    pub unread_summon: bool,
+    pub outreach: bool,
+    /// 写下这份状态的墙上时刻；待处理记号只在这个时刻附近恢复。
+    pub saved_at: i64,
+}
+
+/// 重启后最多接着用几条旧消息。比窗口容量小，文件不至于因为一个大群长得太快。
+const SAVED_TURNS: usize = 60;
+/// 旧消息只管这么久：再久的事平台补不回来，留着也接不上眼前的群。
+const SAVED_TURN_AGE: i64 = 6 * 3_600;
+/// 点名、搭话指令这类「欠着一次」的记号只管这么久，隔夜了不该突然冒出来。
+const PENDING_AGE: i64 = 15 * 60;
+
+fn ago(now: i64, at: i64) -> Option<Instant> {
+    (at > 0).then(|| {
+        Instant::now()
+            .checked_sub(Duration::from_secs((now - at).max(0) as u64))
+            .unwrap_or_else(Instant::now)
+    })
+}
+
 impl GroupState {
+    /// 导出这一刻的状态；由搭话插件在落盘时调用。
+    pub(crate) fn saved(&self, now: i64) -> SavedGroup {
+        let stamp = |at: Option<Instant>| {
+            at.map(|at| now - at.elapsed().as_secs() as i64)
+        };
+        SavedGroup {
+            turns: self
+                .turns
+                .iter()
+                .rev()
+                .take(SAVED_TURNS)
+                .rev()
+                .cloned()
+                .collect(),
+            last_spoke: stamp(self.last_spoke),
+            spoke_at: self.spoke_at,
+            spoken: self.spoken.iter().map(|at| now - at.elapsed().as_secs() as i64).collect(),
+            doze_gate_at: stamp(self.doze_gate_at),
+            looked_at: stamp(self.looked_at),
+            looked_id: self.looked_id.clone(),
+            look_jitter: self.look_jitter,
+            owner_at: stamp(self.owner_at),
+            owner_marks: self.owner_marks,
+            quick: self.quick.iter().map(|at| now - at.elapsed().as_secs() as i64).collect(),
+            breakthroughs: self
+                .breakthroughs
+                .iter()
+                .map(|at| now - at.elapsed().as_secs() as i64)
+                .collect(),
+            doze_spoken: self
+                .doze_spoken
+                .iter()
+                .map(|at| now - at.elapsed().as_secs() as i64)
+                .collect(),
+            last_screenshot: stamp(self.last_screenshot),
+            last_screenshot_message: self.last_screenshot_message.clone(),
+            unread_mention: self.unread_mention,
+            unread_summon: self.unread_summon,
+            outreach: self.outreach,
+            saved_at: now,
+        }
+    }
+
+    /// 从落盘的一份状态里接上；`running` 一律清掉，`seq` 重新起算。
+    pub(crate) fn restore(&mut self, saved: SavedGroup, now: i64) {
+        let mut kept: Vec<Turn> = saved
+            .turns
+            .into_iter()
+            .filter(|turn| now - turn.at <= SAVED_TURN_AGE && !turn.message_id.is_empty())
+            .collect();
+        let skip = kept.len().saturating_sub(SAVED_TURNS);
+        self.turns = kept.drain(skip..).collect();
+        self.turns
+            .make_contiguous()
+            .sort_by(|a, b| (a.at, &a.message_id).cmp(&(b.at, &b.message_id)));
+        self.running = false;
+        self.seq = 0;
+        self.last_spoke = ago(now, saved.last_spoke.unwrap_or(0));
+        self.spoke_at = saved.spoke_at.filter(|at| now - *at < SAVED_TURN_AGE);
+        self.spoken = saved
+            .spoken
+            .into_iter()
+            .filter(|at| now - *at < 7_200)
+            .filter_map(|at| ago(now, at))
+            .collect();
+        self.doze_gate_at = ago(now, saved.doze_gate_at.unwrap_or(0));
+        self.looked_at = ago(now, saved.looked_at.unwrap_or(0));
+        self.looked_id = saved.looked_id;
+        self.look_jitter = saved.look_jitter;
+        self.owner_at = ago(now, saved.owner_at.unwrap_or(0));
+        self.owner_marks = saved.owner_marks;
+        self.quick = saved
+            .quick
+            .into_iter()
+            .filter(|at| now - *at < 3_600)
+            .filter_map(|at| ago(now, at))
+            .collect();
+        self.breakthroughs = saved
+            .breakthroughs
+            .into_iter()
+            .filter(|at| now - *at < 3_600)
+            .filter_map(|at| ago(now, at))
+            .collect();
+        self.doze_spoken = saved
+            .doze_spoken
+            .into_iter()
+            .filter(|at| now - *at < 3_600)
+            .filter_map(|at| ago(now, at))
+            .collect();
+        self.last_screenshot = ago(now, saved.last_screenshot.unwrap_or(0));
+        self.last_screenshot_message = saved.last_screenshot_message;
+        let pending = now - saved.saved_at <= PENDING_AGE;
+        self.unread_mention = pending && saved.unread_mention;
+        self.unread_summon = pending && saved.unread_summon;
+        self.outreach = pending && saved.outreach;
+        self.feedback = None;
+        // 已经带着旧消息回来，但仍让平台补一次停机期间漏掉的；`seed` 按消息号去重。
+        self.hydrated = false;
+    }
+
     pub(crate) fn push(&mut self, turn: Turn) {
         if self.turns.len() >= WINDOW_CAPACITY {
             self.turns.pop_front();
@@ -1091,6 +1233,31 @@ fn states() -> &'static Mutex<HashMap<String, GroupState>> {
     STATES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// 导出这一批 scope 的状态，供搭话插件落盘。
+pub(crate) fn export(groups: &HashSet<String>, now: i64) -> HashMap<String, SavedGroup> {
+    let guard = states()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    groups
+        .iter()
+        .filter_map(|group| {
+            guard
+                .get(group)
+                .map(|state| (group.clone(), state.saved(now)))
+        })
+        .collect()
+}
+
+/// 启动时把落盘的状态接回来。空文件、旧版本不合适的内容都直接跳过。
+pub(crate) fn restore_all(saved: HashMap<String, SavedGroup>, now: i64) {
+    let mut guard = states()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for (group, state) in saved {
+        guard.entry(group).or_default().restore(state, now);
+    }
+}
+
 /// 取出锁访问某个群的状态。闭包里不要 await——锁是同步的。
 pub(crate) fn with_group<T>(group_id: &str, action: impl FnOnce(&mut GroupState) -> T) -> T {
     let mut guard = states()
@@ -1135,5 +1302,32 @@ mod tests {
         assert!(state.owner_active(Duration::from_secs(480)));
         assert_eq!(state.owner_marks(), 1);
         assert!(state.rhythm().contains("他停手后群友若还顺着这摊聊"));
+    }
+
+    #[test]
+    fn a_restart_keeps_the_last_turns_and_the_throttle_account() {
+        let now = chrono::Local::now().timestamp();
+        let mut state = GroupState::default();
+        state.push(Turn {
+            user_id: "u".into(),
+            text: "刚才说到哪了".into(),
+            message_id: "m1".into(),
+            at: now - 30,
+            ..Turn::default()
+        });
+        state.mark_spoke();
+        state.mark_quick();
+        state.unread_mention = true;
+
+        let saved = state.saved(now);
+        let mut restored = GroupState::default();
+        restored.restore(saved, now);
+
+        assert_eq!(restored.recent(10).len(), 1);
+        assert_eq!(restored.recent(10)[0].text, "刚才说到哪了");
+        assert_eq!(restored.spoken_last_hour(), 1);
+        assert_eq!(restored.quick_last_hour(), 1);
+        assert!(restored.has_unread_mention());
+        assert!(!restored.running);
     }
 }

@@ -317,6 +317,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             let _ = task.await;
         }
         scheduler.shutdown();
+        // 沙盒人格、精神头、心思与群窗口先收好，下一次启动从停机的那一刻接着走。
+        plugins::ambient::shutdown().await;
         // 先把控制台的监听松掉，让下一次启动立刻能抢到同一个端口。
         plugins::console::shutdown().await;
         let _ = db.close().await;

@@ -1215,7 +1215,9 @@ reply_on_mention = true
 # 才调用一次；一次最多 40 条，成功或失败都受 interval_minutes 限制。
 # 生活沙盒（data/ambient/world.json）：一个在后台按分钟往前走的人。全部本地计算，不花模型钱；
 # 天气走不要密钥的 Open-Meteo。它只做三件事：给提示词一段「你此刻的处境」、给开口门槛
-# 加减价、给打字节奏定快慢——外加「他自己想开口」那一条有限额的路。
+# 加减价、给打字节奏定快慢——外加「他自己想开口」那一条有限额的路。世界、这一次进程
+# 生命（Session）、逐日的一行日账（days）都在 world.json 里跨重启；最近一段群聊与发言
+# 节流另存在 data/ambient/windows.json（私有文件），正常停机时也会一起收好。
 [ambient.world]
 # 总开关；关掉就退回全天一个样子。
 enabled = true
@@ -1245,6 +1247,19 @@ background = ""
 # 生病了自己会不会去看病：买药、去社区医院、预约心理咨询。花钱包里的钱，病程好得快。
 # 不是每次都会去，人在硬扛的时候也很多。
 care = true
+# 停机再回来时补走多少天。状态跟着 world.json 落盘，重启后从最后一次心跳接着走：
+# 最近 catchup_fine_hours 小时按十分钟一步，再往前按半小时、一小时一步，饭点与
+# 发工资这类日程仍落在本来的钟点。超过这个天数的更早日子不再逐分钟重演，只在
+# 日志里记一笔「有 N 天没记清」；写 0 表示不限（内部按一年封顶）。
+catchup_days = 30
+catchup_fine_hours = 6
+catchup_coarse_hours = 48
+# 回来后在提示词里带一句「你有一阵子没来群里——这期间你照常过日子：…」。离开不到
+# recap_min_minutes 分钟不写；这句话在提示词里留 recap_hours 小时，之后只留在控制台、
+# 生活日志与 days 日账里。
+recap = true
+recap_min_minutes = 30
+recap_hours = 6
 # 在后台终端打这个人的生活日志（Plugin/Ambient/Life）：换场、睡下醒来、得病痊愈、
 # 天气变化、钱包、跟谁聊上了、心里转着什么念头。默认开着，不额外调用模型。
 console = true

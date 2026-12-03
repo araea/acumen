@@ -135,6 +135,59 @@ fn social_line(world: &World, at: i64) -> String {
         .join("；")
 }
 
+/// 启动时先交代一句：是第一次来，还是接上停了一阵的日子，上一次是怎么停的。
+pub(crate) fn hello() {
+    let (world, config) = {
+        let mut store = lock();
+        let at = now();
+        tick(&mut store, at);
+        (store.world.clone(), store.config.clone())
+    };
+    if !config.console {
+        return;
+    }
+    let session = &world.session;
+    if session.starts <= 1 && session.last_offline == 0 {
+        return;
+    }
+    let how = match session.last_exit.as_str() {
+        "unclean" => "上次没来得及收尾（被强杀或掉电）",
+        "graceful" => "上次是正常停的",
+        _ => "上一次停机的记录还空着",
+    };
+    if session.last_offline > 0 {
+        info!(
+            target: TARGET,
+            "〔回来〕第 {} 次启动，{}；离开了 {}（{} {} → {} {}）",
+            session.starts,
+            how,
+            human_span(session.last_offline),
+            schedule::date_of(session.last_offline_from)
+                .chars()
+                .skip(5)
+                .collect::<String>(),
+            schedule::clock(schedule::minute_of(session.last_offline_from)),
+            schedule::date_of(session.last_offline_to)
+                .chars()
+                .skip(5)
+                .collect::<String>(),
+            schedule::clock(schedule::minute_of(session.last_offline_to)),
+        );
+        if !session.recap.is_empty() {
+            info!(target: TARGET, "〔这阵子〕{}", session.recap);
+        }
+        if session.lost > 0 {
+            info!(
+                target: TARGET,
+                "〔补走〕有 {} 超出了单次补走上限，没有逐分钟重演",
+                human_span(session.lost)
+            );
+        }
+    } else {
+        info!(target: TARGET, "〔开机〕第 {} 次启动，{}。", session.starts, how);
+    }
+}
+
 fn full_report(world: &World, config: &WorldConfig, at: i64, view: &View) -> String {
     let minute = schedule::minute_of(at);
     let mut out = format!(
@@ -205,7 +258,12 @@ pub(crate) fn pulse() {
         .as_ref()
         .is_none_or(|old| old.date != current.date || old.block != current.block);
     if first {
-        info!(target: TARGET, "〔生活〕他开始今天的日子了。{}", full_report(&world, &config, at, &view));
+        let opening = if world.session.starts > 1 {
+            "他把今天的日子接上了"
+        } else {
+            "他开始今天的日子了"
+        };
+        info!(target: TARGET, "〔生活〕{opening}。{}", full_report(&world, &config, at, &view));
         if !config.background.trim().is_empty() {
             info!(target: TARGET, "〔来历〕{}", config.background.trim());
         } else if !world.story.brief().is_empty() {

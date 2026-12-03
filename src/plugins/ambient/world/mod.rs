@@ -13,7 +13,9 @@
 //! 会自己开口的理由，走 [`outreach_due`] 那条有限额的路。
 //!
 //! 状态落盘在 `data/ambient/world.json`，跨重启；一天的日程也落盘，所以「今天在加班」
-//! 就一整天在加班。
+//! 就一整天在加班。心跳（`last_tick`）让下一次启动知道停了多久，`Session` 记下每次
+//! 启动/停机与上一次是怎么结束的，`days` 留逐日的一行日账；回来时从心跳补走到现在，
+//! 并生成一句「这阵子」的回顾（见 [`tick`] 与 `World::recap_between`）。
 
 mod body;
 mod economy;
@@ -43,6 +45,11 @@ use story::Story;
 use weather::Weather;
 
 pub(crate) use social::Kind as Bond;
+
+/// `days` 最多留多少天。比 `journal`（只留几天）久得多，又不至于让 `world.json` 无限长大。
+const DAYBOOK_KEEP: usize = 120;
+/// 一段回顾最多写多少字，免得每轮提示词都背上一篇日记。
+const RECAP_CHARS: usize = 260;
 
 /// `[ambient.world]`：这个人的底细与世界的旋钮。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,6 +93,19 @@ pub(crate) struct WorldConfig {
     pub console_thoughts: bool,
     /// 生病后会自己买药、去医院或预约心理咨询（花钱包里的钱，病好得快）。
     pub care: bool,
+    /// 停机再回来时最多补走多少天；更早的日子不再逐分钟重演，只在日志里记一笔。
+    /// 0 表示不限（内部仍按一年封顶，免得一次启动算太久）。
+    pub catchup_days: u32,
+    /// 最近这么多小时按十分钟一步补走，回来的第一段最细。
+    pub catchup_fine_hours: u32,
+    /// 再往前到这么多小时按半小时一步，更早按一小时一步。
+    pub catchup_coarse_hours: u32,
+    /// 回来后在发言提示词里带一句「你有一阵子没来群里，这期间…」。
+    pub recap: bool,
+    /// 离开不到这么多分钟就不写回顾，免得上个厕所回来也要交代一句。
+    pub recap_min_minutes: u32,
+    /// 回顾在提示词里留多久（小时）；过了就只留在控制台与日志里。
+    pub recap_hours: u32,
 }
 
 impl Default for WorldConfig {
@@ -113,8 +133,65 @@ impl Default for WorldConfig {
             console_interval_seconds: 600,
             console_thoughts: true,
             care: true,
+            catchup_days: 30,
+            catchup_fine_hours: 6,
+            catchup_coarse_hours: 48,
+            recap: true,
+            recap_min_minutes: 30,
+            recap_hours: 6,
         }
     }
+}
+
+/// 一次进程生命：什么时候起来、什么时候停、离开了多久。
+///
+/// 它跟着 `world.json` 一起落盘。正常停机时写入 `stop_at` 与 `running = false`；
+/// 被强杀时来不及写，下次启动看到 `running = true` 就知道上一次没收尾。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Session {
+    /// 这一次进程启动的时刻。
+    pub boot_at: i64,
+    /// 最近一次心跳（世界走到此刻）的时刻，落盘后就是下一次补走的起点。
+    pub beat_at: i64,
+    /// 正常停机的时刻；0 表示还没正常停过。
+    pub stop_at: i64,
+    /// 当前进程是否还活着。
+    pub running: bool,
+    /// 一共启动过几次。
+    pub starts: u64,
+    /// 历次停机加起来离开了多久。
+    pub offline_total: i64,
+    /// 上一次离开群/停机的时长。
+    pub last_offline: i64,
+    pub last_offline_from: i64,
+    pub last_offline_to: i64,
+    /// 上一次是怎么结束的：`graceful`（收到退出信号）或 `unclean`（被强杀/掉电）。
+    pub last_exit: String,
+    /// 这一次回来时，补走期间替他记下的那一段。
+    pub recap: String,
+    pub recap_at: i64,
+    /// 超过 `catchup_days` 没补走的那一段，秒。
+    pub lost: i64,
+}
+
+/// 一天过完时留下的一行记忆。
+///
+/// `journal` 只留最近几天，`days` 留得更久：停机十几天再回来，也答得上「这些天你干了什么」。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct DayMemory {
+    /// `YYYY-MM-DD`。
+    pub date: String,
+    /// 这一天结束（或下一次换日）的时刻。
+    pub at: i64,
+    /// 挑出来的几件事，已经按时间排好。
+    pub summary: String,
+    pub events: Vec<String>,
+    /// 一天结束时的心情与天气。
+    pub mood: String,
+    pub weather: String,
+    pub valence: f32,
 }
 
 /// 经历里的一件事。
@@ -176,6 +253,10 @@ pub(crate) struct World {
     pub urge: Urge,
     pub last_tick: i64,
     pub started_at: i64,
+    /// 这一次进程生命与上一次停机留下的账。
+    pub session: Session,
+    /// 最近这些天各留下了一行，跨重启、比 `journal` 留得久。
+    pub days: Vec<DayMemory>,
     /// 得病与意外的倍率（每次从配置对齐）。
     pub drama: f32,
     /// 会不会自己去看病（每次从配置对齐）。
@@ -208,6 +289,8 @@ struct Store {
     world: World,
     config: WorldConfig,
     dirty: bool,
+    /// 刚启动时从哪一刻补到这里：补完之后要替他把这段日子收成一句回顾。
+    pending_recap: Option<i64>,
 }
 
 fn store() -> &'static Mutex<Store> {
@@ -218,6 +301,7 @@ fn store() -> &'static Mutex<Store> {
             world: World::default(),
             config: WorldConfig::default(),
             dirty: false,
+            pending_recap: None,
         })
     })
 }
@@ -233,16 +317,58 @@ fn now() -> i64 {
 }
 
 /// 指定落盘位置；启动时调用一次。
+///
+/// 顺手接上一次停机：从心跳（`last_tick`）算出离开了多久，把这次启动记进
+/// [`Session`]，并安排补走完以后生成一段回顾。`running = true` 说明上次是被强杀的。
 pub(crate) fn attach(base: &Path) {
     let path = base.join("world.json");
-    let saved = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<World>(&raw).ok())
-        .unwrap_or_default();
+    let saved = match std::fs::read_to_string(&path) {
+        Ok(raw) if raw.trim().is_empty() => None,
+        Ok(raw) => match serde_json::from_str::<World>(&raw) {
+            Ok(world) => Some(world),
+            Err(error) => {
+                warn!(target: LOG_TARGET, "沙盒世界读不出来，从空白开始：{error}");
+                None
+            }
+        },
+        Err(_) => None,
+    };
+    let mut world = saved.unwrap_or_default();
+    let at = now();
+    let previous_exit = if world.session.running {
+        "unclean"
+    } else if world.session.stop_at > 0 {
+        "graceful"
+    } else {
+        ""
+    };
+    // 正常停机时心跳与停机时刻是同一个点；被强杀时最后的心跳最接近真正的停点。
+    let from = world.last_tick.max(world.session.stop_at);
+    let gap = if world.started_at == 0 || from == 0 {
+        0
+    } else {
+        (at - from).max(0)
+    };
+    world.session.last_exit = previous_exit.to_string();
+    world.session.boot_at = at;
+    world.session.beat_at = at;
+    world.session.stop_at = 0;
+    world.session.running = true;
+    world.session.starts = world.session.starts.saturating_add(1);
+    world.session.last_offline = gap;
+    world.session.offline_total = world.session.offline_total.saturating_add(gap);
+    world.session.last_offline_from = if gap > 0 { from } else { 0 };
+    world.session.last_offline_to = if gap > 0 { at } else { 0 };
+    world.session.lost = 0;
+    if gap == 0 {
+        world.session.recap.clear();
+        world.session.recap_at = 0;
+    }
     let mut store = lock();
     store.path = Some(path);
-    store.world = saved;
-    store.dirty = false;
+    store.world = world;
+    store.dirty = true;
+    store.pending_recap = (gap > 0).then_some(from);
 }
 
 /// 把 `[ambient.world]` 那份配置递进来；每次后台巡检都会重读。
@@ -250,9 +376,16 @@ pub(crate) fn configure(config: &WorldConfig) {
     lock().config = config.clone();
 }
 
-/// 走到此刻。隔着很久（重启、睡了一夜）就按十分钟一步补走，事不漏。
+/// 走到此刻。隔着很久（重启、睡了一夜）就从心跳那里补走，事不漏。
+///
+/// 补走的步长是分段的：最近几小时十分钟一步，再往前半小时、一小时一步；还会把
+/// 步长卡在下一个日程事件、下一天零点之前，所以饭点、发工资这些事仍落在它们本来的钟点。
 fn tick(store: &mut Store, at: i64) {
     let config = store.config.clone();
+    let pending_recap = store.pending_recap.take();
+    // 没有心跳的都按第一次算：旧版本可能只有 started_at、没有 last_tick，不能把它
+    // 当成从 1970 年一路补到现在。
+    let first_ever = store.world.last_tick == 0;
     let world = &mut store.world;
     if world.started_at == 0 {
         world.started_at = at;
@@ -282,24 +415,128 @@ fn tick(store: &mut Store, at: i64) {
     if world.weather.city != config.city {
         world.weather.city = config.city.clone();
     }
-    // 第一次（或隔了很久）从今天零点补走，今天的事就带着它们本来的钟点落进经历；
-    // 否则从上一次停下的地方接着走。最多补三天。
-    let since = if world.last_tick == 0 {
+    // 第一次启动从今天零点补走，今天的事就带着它们本来的钟点落进经历；
+    // 之后从上次心跳接着走。停机太久的日子不再逐分钟重演：只补最近这一段，
+    // 更早的在 Session::lost 里记一笔，控制台与生活日志都看得到。
+    let since = if first_ever {
         let midnight = at - i64::from(schedule::minute_of(at)) * 60 - at.rem_euclid(60);
         at - (at - midnight).min(3 * 86_400)
     } else {
-        world.last_tick
+        world.last_tick.max(1)
     };
-    let mut remaining = (at - since).clamp(0, 3 * 86_400);
+    let raw_gap = (at - since).max(0);
+    let limit = if config.catchup_days == 0 {
+        365 * 86_400
+    } else {
+        i64::from(config.catchup_days.clamp(1, 365)) * 86_400
+    };
+    let lost = (raw_gap - limit).max(0);
+    let sim_since = if lost > 0 { at - limit } else { since };
+    // 只在真正补走的这一拍写；之后每 45 秒的巡检不该把「有 N 天没记清」抹掉。
+    if raw_gap > 0 {
+        world.session.lost = lost;
+    }
+    let mut remaining = (at - sim_since).max(0);
     while remaining > 0 {
-        let step = remaining.min(600);
-        let then = at - (remaining - step);
-        world.step(step as f32, then);
+        let cursor = at - remaining;
+        let mut step = remaining
+            .min(catchup_cap(remaining, &config))
+            .min(until_midnight(cursor).max(1));
+        if schedule::date(cursor).to_string() == world.plan.date {
+            step = next_event_boundary(world, cursor, step);
+        }
+        let step = step.clamp(1, remaining);
+        world.step(step as f32, cursor + step);
         remaining -= step;
     }
     world.step(0.0, at);
     world.last_tick = at;
+    world.session.beat_at = at;
+    if let Some(from) = pending_recap {
+        let mut recap = world.recap_between(from, at);
+        if world.session.lost > 0 {
+            let lost = world.session.lost;
+            let lost_days = lost as f32 / 86_400.0;
+            let note = if lost_days >= 1.0 {
+                format!("更早的 {lost_days:.0} 天没记清")
+            } else {
+                format!("更早的 {} 没记清", human_span(lost))
+            };
+            recap = if recap.is_empty() {
+                note
+            } else {
+                format!("{note}；{recap}")
+            };
+        }
+        world.session.recap = recap;
+        world.session.recap_at = at;
+    }
     store.dirty = true;
+}
+
+/// 补走时每一步最多跨多久：回来的第一段最细，越往前越粗。
+fn catchup_cap(remaining: i64, config: &WorldConfig) -> i64 {
+    let fine = i64::from(config.catchup_fine_hours.clamp(1, 72)) * 3_600;
+    let coarse = i64::from(config.catchup_coarse_hours.clamp(1, 720)) * 3_600;
+    if remaining <= fine {
+        600
+    } else if remaining <= coarse.max(fine) {
+        1_800
+    } else {
+        3_600
+    }
+}
+
+/// 离下一个零点还有多久；正好在零点时给一整天，避免原地打转。
+fn until_midnight(at: i64) -> i64 {
+    let today = i64::from(schedule::minute_of(at)) * 60 + at.rem_euclid(60);
+    if today == 0 { 86_400 } else { 86_400 - today }
+}
+
+/// 把这一步卡在下一个日程事件之前，让「几点吃饭」「几点发工资」落在本来的钟点。
+fn next_event_boundary(world: &World, at: i64, max: i64) -> i64 {
+    if max <= 1 {
+        return max;
+    }
+    let minute = schedule::minute_of(at);
+    let Some(event) = world
+        .plan
+        .events
+        .iter()
+        .skip(world.plan.fired.min(world.plan.events.len()))
+        .find(|event| event.at > minute)
+    else {
+        return max;
+    };
+    let delta = (i64::from(event.at) - i64::from(minute)) * 60 - at.rem_euclid(60);
+    if delta <= 0 || delta >= max { max } else { delta }
+}
+
+/// 一段时长的口语写法：`3 小时 20 分`、`9 天 4 小时`。
+pub(crate) fn human_span(seconds: i64) -> String {
+    let seconds = seconds.max(0);
+    if seconds < 60 {
+        return "一会儿".into();
+    }
+    if seconds < 3_600 {
+        return format!("{} 分钟", (seconds + 30) / 60);
+    }
+    if seconds < 86_400 {
+        let hours = seconds / 3_600;
+        let minutes = seconds % 3_600 / 60;
+        return if minutes == 0 {
+            format!("{hours} 小时")
+        } else {
+            format!("{hours} 小时 {minutes} 分")
+        };
+    }
+    let days = seconds / 86_400;
+    let hours = seconds % 86_400 / 3_600;
+    if hours == 0 {
+        format!("{days} 天")
+    } else {
+        format!("{days} 天 {hours} 小时")
+    }
 }
 
 /// 读一眼此刻的世界（顺手把它走到现在）。
@@ -327,6 +564,7 @@ impl World {
             insomnia,
             Some(&previous),
         ) {
+            self.remember_day(&previous, at);
             self.on_new_day(at, self.drama);
         }
         let minute = schedule::minute_of(at);
@@ -397,6 +635,114 @@ impl World {
             latest_good.as_ref(),
         );
         self.journal.retain(|h| at - h.at < 5 * 86_400);
+    }
+
+    /// 一天过完了：从 `journal` 里挑几件值得记住的事，收进 `days`。
+    ///
+    /// `journal` 只留几天，停机十几天再回来就什么都看不见了；这一层留得更久，
+    /// 让「这些天你干了什么」有处可查，也让回来时的回顾能说到好几天前。
+    fn remember_day(&mut self, previous: &DayPlan, at: i64) {
+        let date = previous.date.trim();
+        if date.is_empty()
+            || self.days.last().is_some_and(|day| day.date == date)
+            || date == self.plan.date
+        {
+            return;
+        }
+        let mut happened: Vec<&Happening> = self
+            .journal
+            .iter()
+            .filter(|entry| schedule::date_of(entry.at) == date && !entry.text.trim().is_empty())
+            .collect();
+        // 重要的先挑：病、钱、大起大落；再按时间摆回去。没有大事就留最后几件。
+        happened.sort_by(|a, b| {
+            b.valence
+                .abs()
+                .total_cmp(&a.valence.abs())
+                .then_with(|| b.at.cmp(&a.at))
+        });
+        let mut picked: Vec<&Happening> = happened.iter().copied().take(4).collect();
+        picked.sort_by_key(|entry| entry.at);
+        let events: Vec<String> = picked
+            .iter()
+            .map(|entry| {
+                format!(
+                    "{} {}",
+                    schedule::clock(schedule::minute_of(entry.at)),
+                    crate::storage::truncate_chars(&entry.text, 42)
+                )
+            })
+            .collect();
+        let summary = if events.is_empty() {
+            if previous.weekend {
+                "休息，没什么特别的事".to_string()
+            } else {
+                "上班、吃饭、回来，没什么特别的事".to_string()
+            }
+        } else {
+            events.join("；")
+        };
+        self.days.push(DayMemory {
+            date: date.to_string(),
+            at,
+            summary,
+            events,
+            mood: self.psyche.emotion(),
+            weather: self.weather.describe(),
+            valence: self.psyche.valence,
+        });
+        if self.days.len() > DAYBOOK_KEEP {
+            let excess = self.days.len() - DAYBOOK_KEEP;
+            self.days.drain(..excess);
+        }
+    }
+
+    /// 从 `from` 到 `to` 这一段的回顾：长间隔按天说，短间隔按事情说。
+    fn recap_between(&self, from: i64, to: i64) -> String {
+        let gap = (to - from).max(0);
+        if gap < 600 {
+            return String::new();
+        }
+        let mut parts: Vec<String> = Vec::new();
+        if gap >= 36 * 3_600 {
+            let days: Vec<&DayMemory> = self
+                .days
+                .iter()
+                .filter(|day| day.at > from && day.at <= to)
+                .rev()
+                .take(3)
+                .collect();
+            for day in days.iter().rev() {
+                parts.push(format!(
+                    "{} {}",
+                    day.date.chars().skip(5).collect::<String>(),
+                    crate::storage::truncate_chars(&day.summary, 72)
+                ));
+            }
+        }
+        if parts.is_empty() {
+            let done: Vec<&Happening> = self
+                .journal
+                .iter()
+                .filter(|entry| entry.at > from && entry.at <= to)
+                .collect();
+            for entry in done.iter().rev().take(4).rev() {
+                parts.push(format!(
+                    "{} {}",
+                    schedule::clock(schedule::minute_of(entry.at)),
+                    crate::storage::truncate_chars(&entry.text, 48)
+                ));
+            }
+        }
+        if parts.is_empty() {
+            let block = self.plan.block(schedule::minute_of(to));
+            parts.push(if block.sleep {
+                "在睡，没什么特别的事".to_string()
+            } else {
+                "没什么特别的事，照常过着".to_string()
+            });
+        }
+        crate::storage::truncate_chars(&parts.join("；"), RECAP_CHARS)
     }
 
     /// 换了一天：掷今天的病、结账昨天的热量、看今天是不是发工资或交房租。
@@ -854,6 +1200,15 @@ fn inner_voice(world: &World, at: i64, view: &View) -> String {
     {
         parts.push(format!("有点想找{}说两句", bond.name));
     }
+    if world.session.last_offline >= 3_600
+        && at - world.session.recap_at < 3_600
+        && !world.session.recap.is_empty()
+    {
+        parts.push(format!(
+            "你有一阵子没看群（{}），刚把这段日子接上",
+            human_span(world.session.last_offline)
+        ));
+    }
     if view.urge.want >= 0.4 && !view.urge.reason.is_empty() {
         parts.push(format!("{}（想说话的劲头 {}%）", view.urge.reason, (view.urge.want * 100.0).round() as i32));
     }
@@ -1009,6 +1364,36 @@ pub(crate) fn brief() -> String {
         }
         if world.plan.holiday && !world.plan.holiday_name.is_empty() {
             out.push_str(&format!("- 今天是{}，放假。\n", world.plan.holiday_name));
+        }
+        // 昨天与前天各留一行：`journal` 只留几天，日子过得多的时候靠这一层接住。
+        let past: Vec<String> = world
+            .days
+            .iter()
+            .rev()
+            .filter(|day| day.date != today)
+            .take(2)
+            .map(|day| {
+                format!(
+                    "{} {}",
+                    day.date.chars().skip(5).collect::<String>(),
+                    crate::storage::truncate_chars(&day.summary, 80)
+                )
+            })
+            .collect();
+        if !past.is_empty() {
+            out.push_str(&format!("- 前两天：{}\n", past.join("；")));
+        }
+        // 停机再回来：把补走的那一段收成一句，让接上的第一句话不像是断了片。
+        if config.recap
+            && world.session.last_offline >= i64::from(config.recap_min_minutes) * 60
+            && at - world.session.recap_at < i64::from(config.recap_hours.max(1)) * 3_600
+            && !world.session.recap.is_empty()
+        {
+            out.push_str(&format!(
+                "- 你有一阵子没来群里（{}）——这期间你照常过日子：{}\n",
+                human_span(world.session.last_offline),
+                world.session.recap
+            ));
         }
         out.push_str(&format!("- 你心里转着的：{}\n", inner_voice(world, at, &view)));
         out.push_str("这些是你的处境与身体，只在话头碰到时才顺嘴带一句，别当成汇报。\n");
@@ -1250,8 +1635,15 @@ fn ambient_bot() -> Option<crate::plugins::oai::remind::Bot> {
     let key = AMBIENT_BOT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()?;
-    crate::plugins::oai::remind::bot_for(&key.0, &key.1)
+        .clone();
+    if let Some((platform, self_id)) = key
+        && let Some(bot) = crate::plugins::oai::remind::bot_for(&platform, &self_id)
+    {
+        return Some(bot);
+    }
+    // 刚重启、群里还没人说话时，先借已经连着的那一个：不然要等到第一条群消息
+    // 才会把账号记下来，这中间他自己想开口的那条路是断的。
+    crate::plugins::oai::remind::any_bot()
 }
 
 /// 起后台循环：每 45 秒把世界走到现在，刷天气，看看要不要自己开口。只起一个。
@@ -1272,6 +1664,7 @@ pub(crate) fn start() {
             lock().world.weather = fresh;
         }
         tick_now();
+        life::hello();
         life::pulse();
         flush().await;
         loop {
@@ -1362,6 +1755,24 @@ async fn patrol() {
     }
 }
 
+/// 正常停机：把世界走到此刻，记下停机时刻与「这次是好好收的」，再落盘。
+///
+/// 被强杀时来不及走到这里，`running` 会留在 `true`，下次启动据此认出上一次没收尾。
+pub(crate) async fn shutdown() {
+    {
+        let mut store = lock();
+        let at = now();
+        tick(&mut store, at);
+        store.world.session.running = false;
+        store.world.session.stop_at = at;
+        store.world.session.beat_at = at;
+        store.world.session.last_exit = "graceful".into();
+        store.dirty = true;
+    }
+    flush().await;
+    info!(target: LOG_TARGET, "沙盒世界已收好，下次从这里接着走");
+}
+
 /// 把世界写出去；没有改动时不碰磁盘。
 pub(crate) async fn flush() {
     let payload = {
@@ -1416,6 +1827,38 @@ pub(crate) fn report() -> serde_json::Value {
             .chain(view.minds.iter())
             .cloned()
             .collect::<Vec<_>>();
+        let session = json!({
+            "boot_at": world.session.boot_at,
+            "boot_clock": format!("{} {}", schedule::date_of(world.session.boot_at).chars().skip(5).collect::<String>(), schedule::clock(schedule::minute_of(world.session.boot_at))),
+            "last_beat": world.session.beat_at,
+            "last_stop": world.session.stop_at,
+            "last_exit": world.session.last_exit,
+            "running": world.session.running,
+            "starts": world.session.starts,
+            "offline_seconds": world.session.last_offline,
+            "offline_text": human_span(world.session.last_offline),
+            "offline_total": world.session.offline_total,
+            "offline_from": world.session.last_offline_from,
+            "offline_to": world.session.last_offline_to,
+            "lost_seconds": world.session.lost,
+            "recap": world.session.recap,
+            "recap_at": world.session.recap_at,
+        });
+        let days: Vec<serde_json::Value> = world
+            .days
+            .iter()
+            .rev()
+            .take(14)
+            .map(|day| {
+                json!({
+                    "date": day.date,
+                    "summary": day.summary,
+                    "mood": day.mood,
+                    "weather": day.weather,
+                    "valence": day.valence,
+                })
+            })
+            .collect();
         json!({
             "now": at,
             "clock": schedule::clock(schedule::minute_of(at)),
@@ -1457,6 +1900,8 @@ pub(crate) fn report() -> serde_json::Value {
                 "text": h.text,
                 "valence": h.valence,
             })).collect::<Vec<_>>(),
+            "session": session,
+            "days": days,
             "urge": { "want": world.urge.want, "kind": world.urge.kind, "reason": world.urge.reason },
             "outreach": world.outreach.iter().map(|(group, times)| (group.clone(), times.len())).collect::<HashMap<_, _>>(),
             "drama": config.drama,
@@ -1505,6 +1950,10 @@ mod tests {
         assert_eq!(minute, 1440);
         assert!(!world.journal.is_empty(), "a living person has a journal");
         assert!(world.journal.iter().any(|h| h.text.contains("醒了")));
+        assert!(world.days.len() >= 2, "each finished day leaves a memory");
+        assert!(world.days.iter().all(|day| !day.summary.is_empty()));
+        let recap = world.recap_between(start(), start() + 2 * 86_400);
+        assert!(!recap.is_empty(), "a long gap can be told back");
         // 所有数都还是数，没走出界。
         for value in [
             world.psyche.valence,
@@ -1529,6 +1978,14 @@ mod tests {
         assert!(meal.at <= lunch.to, "{meal:?} {lunch:?}");
         assert!(world.body.thirst < 0.6, "he drinks water at his desk: {}", world.body.thirst);
         assert!(world.body.discomfort < 0.7, "an ordinary day is not agony: {}", world.body.discomfort);
+    }
+
+    #[test]
+    fn durations_read_like_a_person_wrote_them() {
+        assert_eq!(human_span(0), "一会儿");
+        assert_eq!(human_span(90), "2 分钟");
+        assert_eq!(human_span(3 * 3_600 + 20 * 60), "3 小时 20 分");
+        assert_eq!(human_span(9 * 86_400 + 4 * 3_600), "9 天 4 小时");
     }
 
     #[test]

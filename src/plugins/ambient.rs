@@ -67,6 +67,22 @@ const LOG_TARGET: &str = "Plugin/Ambient";
 /// 配置不在这里——它由 `oai` 插件持有，搭话只借用（见 [`gate_endpoint`]）。
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 
+/// 要跟着窗口一起落盘的 scope：配置里的群、来过的私聊，以及上次文件里已有的。
+fn window_scopes() -> &'static Mutex<HashSet<String>> {
+    static SCOPES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    SCOPES.get_or_init(Default::default)
+}
+
+fn note_scope(group: &str) {
+    if group.is_empty() {
+        return;
+    }
+    window_scopes()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(group.to_string());
+}
+
 /// 内置人设。首次启动写进数据目录，之后以磁盘上那份为准——人设是要被反复
 /// 打磨的东西，改一句话不该等一次编译。
 pub(crate) const PERSONA: &str = include_str!("../../res/ambient/persona.md");
@@ -528,7 +544,62 @@ fn remember_direct(channel: &str, user: &str) -> String {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(channel.to_string(), user.to_string());
+    note_scope(channel);
     channel.to_string()
+}
+
+/// 重启后把上次的群窗口与节流状态接回来。
+fn attach_windows(base: &Path) {
+    let path = base.join("windows.json");
+    let saved: HashMap<String, window::SavedGroup> = match std::fs::read_to_string(&path) {
+        Ok(raw) if raw.trim().is_empty() => HashMap::new(),
+        Ok(raw) => match serde_json::from_str(&raw) {
+            Ok(saved) => saved,
+            Err(error) => {
+                warn!(target: LOG_TARGET, "群窗口读不出来，先从空的攒起：{error}");
+                HashMap::new()
+            }
+        },
+        Err(_) => HashMap::new(),
+    };
+    if saved.is_empty() {
+        return;
+    }
+    let scopes: HashSet<String> = saved.keys().cloned().collect();
+    window::restore_all(saved, chrono::Local::now().timestamp());
+    window_scopes()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .extend(scopes.iter().cloned());
+    info!(
+        target: LOG_TARGET,
+        "接回上次的群窗口：{} 个群/私聊",
+        scopes.len()
+    );
+}
+
+/// 把最近这一段群聊与发言节流写出去。私聊内容也在里面，所以按私有文件写。
+async fn flush_windows() {
+    let Some(base) = DATA_DIR.get().cloned() else {
+        return;
+    };
+    let scopes = window_scopes()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if scopes.is_empty() {
+        return;
+    }
+    let now = chrono::Local::now().timestamp();
+    let saved = window::export(&scopes, now);
+    let Ok(json) = serde_json::to_vec(&saved) else {
+        return;
+    };
+    if let Err(error) =
+        crate::storage::write_atomic_private_async(base.join("windows.json"), json).await
+    {
+        warn!(target: LOG_TARGET, "写入群窗口失败：{error}");
+    }
 }
 
 pub(super) fn direct_user(scope: &str) -> Option<String> {
@@ -1434,6 +1505,7 @@ pub(crate) async fn setup(base: &Path) -> std::io::Result<()> {
     mind::attach(base);
     world::attach(base);
     learning::attach(base);
+    attach_windows(base);
     Ok(())
 }
 
@@ -1479,6 +1551,7 @@ pub(crate) async fn observe(
         return;
     };
     let group = scope.as_str();
+    note_scope(group);
 
     // 沙盒世界要知道是哪个号在说话（它自己开口时要借这个号的上下文与写端）。
     world::remember_bot(ctx);
@@ -2101,6 +2174,7 @@ async fn consider(
         mood::flush().await;
         mind::flush().await;
         world::flush().await;
+        flush_windows().await;
         review_if_due(ctx, mgr, group, &config);
         if !window::with_group(group, |state| state.finish_batch(seq)) {
             worker.armed = false;
@@ -3332,13 +3406,17 @@ pub fn option_labels() -> serde_json::Value {
 }
 
 /// 启动：铺开人设与 skill，并确保模型接口那一份共享配置已就绪。
-pub fn init(_ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
+pub fn init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
     Box::pin(async move {
         let dir = get_data_dir("ambient").await?;
         if let Err(error) = setup(&dir).await {
             warn!(target: LOG_TARGET, "群聊搭话资源初始化失败: {error}");
         }
         DATA_DIR.set(dir).ok();
+        // 先把配置交给世界：第一次启动就按配置里的城市取天气、按年龄定生日，
+        // 不必等到第一拍巡检。
+        let config = crate::plugins::get_config_or_default::<AmbientConfig>(&ctx);
+        world::configure(&config.world);
         // 沙盒世界在后台一直往前走（见 world）：身体、激素、日程、天气，以及「他自己想开口」。
         world::start();
         // 接口地址、密钥与供应商表都归 oai 插件管（见 [oai.providers]）；它没启用时，
@@ -3359,6 +3437,22 @@ pub fn init(_ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
         }
         Ok(())
     })
+}
+
+/// 进程正常退出前把搭话的状态收好。
+///
+/// `main` 在收到 SIGINT/SIGTERM 后调用：世界走到此刻并记下「这次是好好收的」，
+/// 精神头、心思、群窗口与发言节流一起落盘。被 `kill -9` 时走不到这里，
+/// 世界下次启动看到 `running = true` 就知道上一次没收尾。
+pub async fn shutdown() {
+    if DATA_DIR.get().is_none() {
+        return;
+    }
+    world::shutdown().await;
+    mood::flush().await;
+    mind::flush().await;
+    flush_windows().await;
+    info!(target: LOG_TARGET, "搭话状态已落盘，下次启动接着过");
 }
 
 /// 流水线入口：记下群消息，事件照常往后传。
