@@ -221,7 +221,7 @@ pub(crate) async fn recheck(
     let user = [(id, record.failed_at)];
     let (local, activity) = tokio::join!(
         activity::last_messages(&ctx.db, group, &user, super::now()),
-        GroupActivity::load_bound(ctx, writer, group, &policy.rule),
+        GroupActivity::load_bound(ctx, writer, group, &policy.rule, false),
     );
     let activity = activity?;
     let local = local.map_err(|error| format!("无法核实留档后的发言，已停止：{error}"))?;

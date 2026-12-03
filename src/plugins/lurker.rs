@@ -393,7 +393,7 @@ pub(crate) fn review_access(ctx: &Context, group: &str) -> ReviewAccess {
 pub(crate) async fn review_group(ctx: &Context, writer: &LockedWriter, group: &str, access: ReviewAccess) -> Result<(GroupActivity, Option<Scan>), String> {
     let config = get_config_or_default::<Config>(ctx);
     let rule = roster::rule_for(&config, group);
-    let activity = GroupActivity::load_bound(ctx, writer, group, &rule).await?;
+    let activity = GroupActivity::load_bound(ctx, writer, group, &rule, true).await?;
     let scan = if access == ReviewAccess::Ready {
         Some(roster::evaluate(ctx, writer, &config, group, &rule, &activity).await)
     } else {

@@ -362,16 +362,32 @@ async fn run(base: &Context, default_writer: &LockedWriter, id: i64) {
         let now = chrono::Utc::now().timestamp();
         let mut skip = marked(&group, &target.id).map(|(fate, note)| (fate, note.to_owned()));
         if skip.is_none() && let Some(batch) = &batch {
-            match moderation::recheck(ctx, writer, &group, batch, &operator, &target.id).await {
+            let mut tries = 0;
+            let rechecked = loop {
+                if stopping(id) {
+                    break Ok(None);
+                }
+                match moderation::recheck(ctx, writer, &group, batch, &operator, &target.id).await {
+                    Ok(result) => break Ok(result),
+                    Err(reason) if tries < RECHECK_TRIES && transient(&reason) => {
+                        tries += 1;
+                        let wait = 5u64 << (tries - 1);
+                        warn!(target: LOG_TARGET, "群 {group} 复核 {}（{}）时名单没读出来，{wait} 秒后第 {tries} 次重试：{reason}", target.name, target.id);
+                        pause(id, wait as f64).await;
+                    }
+                    Err(reason) => break Err(reason),
+                }
+            };
+            if stopping(id) {
+                continue;
+            }
+            match rechecked {
                 Ok(result) => skip = result.or_else(|| marked(&group, &target.id).map(|(fate, note)| (fate, note.to_owned()))),
                 Err(reason) => {
                     verify(ctx, writer, id).await;
                     close(ctx, writer, id, State::Halted, &reason).await;
                     return;
                 }
-            }
-            if stopping(id) {
-                continue;
             }
         }
         let outcome = if let Some((fate, note)) = skip {
@@ -434,6 +450,16 @@ fn short(text: &str) -> String {
     crate::storage::truncate_chars(text, 80)
 }
 
+/// 完成一次复核最多重试几次；等 5、10、20、40 秒，给实现端把名单重新拉下来的时间。
+const RECHECK_TRIES: u32 = 4;
+
+/// 名单、发言证据一时读不出来：等一下再核，别把整批复核停在半路。
+fn transient(reason: &str) -> bool {
+    ["群成员名单读不出来", "群成员名单格式不完整", "群成员名单是空的", "消息记录读不出来"]
+        .iter()
+        .any(|word| reason.contains(word))
+}
+
 async fn record(id: i64, outcome: Outcome) {
     let group = BOOK
         .with(|book| {
@@ -456,25 +482,29 @@ async fn verify(ctx: &Context, writer: &LockedWriter, id: i64) {
     let Some((group, batch)) = BOOK.read(|book| book.jobs.iter().find(|j| j.id == id &&
         j.done.iter().any(|outcome| matches!(outcome.result, Fate::Removed | Fate::Failed)))
         .map(|j| (j.group.clone(), j.welcome.clone()))).await else { return; };
-    // 等实现端那边的名单跟上。
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    if batch.as_ref().is_some_and(|batch| ctx.bot.self_id() != batch.account) {
-        for_unverified(id).await;
-        return;
-    }
-    let members = match super::roster::load_members(ctx, writer, &group, batch.is_some()).await {
-        Ok(members) if batch.as_ref().is_some_and(|batch| ctx.bot.self_id() != batch.account || !members.iter().any(|m| m.id == batch.account)) => {
-            for_unverified(id).await;
-            return;
-        }
-        Ok(members) => members,
-        Err(error) => {
-            warn!(target: LOG_TARGET, "群 {group} 移出后核对名单失败：{error}");
-            if batch.is_some() {
-                for_unverified(id).await;
+    // 等实现端那边的名单跟上；一次拉不下来就再等一会儿重试，别把成功的回执急着改判。
+    let mut members = None;
+    let mut last_error = String::new();
+    for attempt in 0..3u32 {
+        tokio::time::sleep(Duration::from_secs(if attempt == 0 { 3 } else { 10 })).await;
+        match super::roster::load_members(ctx, writer, &group, batch.is_some(), true).await {
+            Ok(list) => {
+                if batch.as_ref().is_none_or(|batch| ctx.bot.self_id() == batch.account && list.iter().any(|m| m.id == batch.account)) {
+                    members = Some(list);
+                    break;
+                }
+                last_error = "名单里找不到复核使用的账号".into();
             }
-            return;
+            Err(error) => last_error = error,
         }
+        warn!(target: LOG_TARGET, "群 {group} 第 {} 次核对移出结果没成：{last_error}", attempt + 1);
+    }
+    let Some(members) = members else {
+        warn!(target: LOG_TARGET, "群 {group} 移出后核对名单失败：{last_error}");
+        if batch.is_some() {
+            for_unverified(id, "回执成功，但成员名单一时读不出来，暂未核实是否离群").await;
+        }
+        return;
     };
     let present: HashSet<&str> = members.iter().map(|m| m.id.as_str()).collect();
     let cleared = BOOK.with(|book| {
@@ -504,18 +534,21 @@ async fn verify(ctx: &Context, writer: &LockedWriter, id: i64) {
     }
 }
 
-async fn for_unverified(id: i64) {
+async fn for_unverified(id: i64, note: &str) {
     BOOK.with(|book| {
         if let Some(job) = book.jobs.iter_mut().find(|j| j.id == id) {
-            note_unverified(job, "实现端回执成功，但暂未核实成员已离群，请刷新留档后确认");
+            note_unverified(job, note);
         }
     }).await;
 }
 
+/// 回执成功、只是没拿到离群证据：保留「已移出」，附一句未核实。改成「没移出去」会冤枉人，
+/// 也会让同一批的统计看起来像一次失败的操作。
 fn note_unverified(job: &mut Job, note: &str) {
     for outcome in job.done.iter_mut().filter(|o| o.result == Fate::Removed) {
-        outcome.result = Fate::Failed;
-        outcome.note = note.into();
+        if outcome.note.is_empty() {
+            outcome.note = note.into();
+        }
     }
 }
 
@@ -579,6 +612,7 @@ pub fn summary(job: &Job) -> String {
         State::Halted => format!("停在半路（{}）：移出了 {removed} 人", job.note),
         State::Running | State::Interrupted => format!("进行中：已移出 {removed} / {} 人", job.total()),
     };
+    let unverified = job.done.iter().filter(|o| o.result == Fate::Removed && !o.note.is_empty()).count();
     let elapsed = job.finished.max(job.created) - job.created;
     if job.finished > 0 && elapsed >= 60 {
         text.push_str(&format!("，用时 {}", crate::clock::duration_text((elapsed as u64 / 60) * 60)));
@@ -589,6 +623,9 @@ pub fn summary(job: &Job) -> String {
         if n > 0 {
             bits.push(format!("{n} 人{label}"));
         }
+    }
+    if unverified > 0 {
+        bits.push(format!("{unverified} 人回执成功但未核实离群"));
     }
     if !bits.is_empty() {
         text.push('；');

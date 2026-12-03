@@ -116,6 +116,9 @@ async def smoke(binary, work):
     del members[unknown]['last_sent_at']
     members[rejoined] = member(rejoined, joined=now - 60)
     kicks, sockets = [], []
+    # 第一次踢人后，故意让下一次「不重拉」的名单请求失败一次：复核应当等一会儿重试，
+    # 而不是把整批停在半路。
+    list_failures = [0]
 
     async def events(request):
         ws = web.WebSocketResponse()
@@ -137,13 +140,20 @@ async def smoke(binary, work):
             return web.json_response(guild)
         if kind == 'guild.member.list':
             assert request.headers['Satori-User-ID'] == account
-            assert body == {'guild_id': guild['id'], 'refresh': True}
+            if body.get('refresh'):
+                assert body == {'guild_id': guild['id'], 'refresh': True}
+            else:
+                assert body == {'guild_id': guild['id']}
+            if list_failures[0] > 0:
+                list_failures[0] -= 1
+                return web.json_response({'message': 'cannot fetch group members'}, status=500)
             return web.json_response({'data': list(members.values())})
         if kind == 'guild.member.kick':
             assert request.headers['Satori-User-ID'] == account
             assert body == {'guild_id': guild['id'], 'user_id': quiet, 'permanent': False}
             kicks.append(body['user_id'])
             del members[quiet]
+            list_failures[0] = 1
             members[promoted_later]['roles'] = [{'id': 'admin'}]
             # Leave the platform timestamp untouched: the incoming event must protect this queued member.
             await sockets[0].send_json({'op': 0, 'body': {'sn': 1, 'type': 'message-created', 'timestamp': int(time.time() * 1000),

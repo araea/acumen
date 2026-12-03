@@ -148,8 +148,9 @@ async fn remember(scan: &Scan) {
         .await;
 }
 
-/// 全群名单。`refresh`：让实现端先向服务器重拉（最后发言才是新的）。
-pub(crate) async fn load_members(ctx: &Context, writer: &LockedWriter, group: &str, bound: bool) -> Result<Vec<Member>, String> {
+/// 全群名单。`refresh`：让实现端先向服务器重拉（最后发言才是新的）；复核逐人执行时
+/// 只读实现端已有的成员快照，不每次都逼它整份重拉——否则 QQ 会限流，名单反而读不出来。
+pub(crate) async fn load_members(ctx: &Context, writer: &LockedWriter, group: &str, bound: bool, refresh: bool) -> Result<Vec<Member>, String> {
     const MAX_PAGES: usize = 40;
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -157,7 +158,8 @@ pub(crate) async fn load_members(ctx: &Context, writer: &LockedWriter, group: &s
     for _ in 0..MAX_PAGES {
         let params = match &next {
             Some(cursor) => json!({"guild_id": group, "next": cursor}),
-            None => json!({"guild_id": group, "refresh": true}),
+            None if refresh => json!({"guild_id": group, "refresh": true}),
+            None => json!({"guild_id": group}),
         };
         let page: Value = if bound {
             writer.post(&ctx.bot, "guild.member.list", params).await
@@ -263,15 +265,16 @@ pub(crate) struct GroupActivity {
 
 impl GroupActivity {
     pub(super) async fn load(ctx: &Context, writer: &LockedWriter, group: &str, rule: &Rule) -> Result<Self, String> {
-        Self::load_with(ctx, writer, group, rule, false).await
+        Self::load_with(ctx, writer, group, rule, false, true).await
     }
 
-    pub(crate) async fn load_bound(ctx: &Context, writer: &LockedWriter, group: &str, rule: &Rule) -> Result<Self, String> {
-        Self::load_with(ctx, writer, group, rule, true).await
+    /// 绑定登录账号的名单。`refresh` 为假时只读实现端缓存，逐人复核用。
+    pub(crate) async fn load_bound(ctx: &Context, writer: &LockedWriter, group: &str, rule: &Rule, refresh: bool) -> Result<Self, String> {
+        Self::load_with(ctx, writer, group, rule, true, refresh).await
     }
 
-    async fn load_with(ctx: &Context, writer: &LockedWriter, group: &str, rule: &Rule, bound: bool) -> Result<Self, String> {
-        let members = load_members(ctx, writer, group, bound).await?;
+    async fn load_with(ctx: &Context, writer: &LockedWriter, group: &str, rule: &Rule, bound: bool, refresh: bool) -> Result<Self, String> {
+        let members = load_members(ctx, writer, group, bound, refresh).await?;
         if members.is_empty() {
             return Err("群成员名单是空的，实现端可能还没准备好，过一会儿再试".into());
         }
