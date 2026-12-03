@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """生成知微的应用图标：一处几何，六份产物。
 
-标记是一枚「缺了一角的印」：一个圆角方环（超椭圆外缘、圆形内孔）在右上角
-留出一道缺口，缺口里嵌着一粒暖色光点。环是「看见的整体」，光点是「被看见的
-细处」——知微，见微知著。缺口与光点都朝右上，静态里带一点方向感。
+标记是一枚「环抱一粒光」的印：一个开口朝右上的圆环，环的缺口里嵌着一粒
+暖色光珠。环是「看见的整体」，光珠是「被看见的细处」——知微，见微知著。
+环口与光珠都朝右上，静态里带一点方向感；光珠比环略略探出一点，像刚被托起。
 
-几何全部落在自适应图标的安全圆内（108 画布，半径 33）：环的外缘最远处
-32.8，光点中心到画布中心 22.3、半径 6.2。16px 下环宽约 1.7 个设备像素，
-光点约 1.8 像素，两者都还分得开。
+几何全部落在自适应图标的安全圆内（108 画布，半径 33）：环的外缘 29.8，
+光珠中心到画布中心 23.6、半径 7.2，最远 30.8。16px 下环宽约 1.8 个设备
+像素，光珠约 2.1 像素，两者都还分得开。
 
 底板是连续曲率的超椭圆（n=5），不是圆角矩形。只有 any 那一份自带底板；
 maskable 与 Apple 180 铺满不透明方底，由系统自己裁形；monochrome 透明底纯白。
@@ -35,36 +35,40 @@ SEED = 0xFF3F51B5
 GRID = 108.0
 C = GRID / 2
 
-# 环与缺口。
-OUTER = 27.6          # 超椭圆外缘的轴半径
-INNER = 16.2          # 圆形内孔
-SQUIRCLE_N = 4.0      # 外缘的方度（2 是正圆，越大越方）
-GAP_DEG = 46.0        # 缺口张角
-GAP_ROT = -45.0       # 缺口朝向：右上
-DOT_R = 6.2
-DOT_RADIUS = 22.2     # 光点在缺口里的半径位置
+# 环与光珠。
+RING_R = 23.6          # 环的中线半径
+RING_W = 12.4          # 环宽（描边宽度）
+GAP_DEG = 84.0         # 缺口的圆心角（含两端圆头）
+GAP_ROT = -45.0        # 缺口朝向：右上
+BEAD_R = 7.2           # 光珠半径
+BEAD_AT = 23.6         # 光珠中心到画布中心的距离（正好落在环的中线上）
+HALO_R = 13.4          # 光珠外的柔光
+ROT = -3.0             # 让缺口的中心正对 GAP_ROT，整枚标记略向左上收一点
 SAFE = 33.0
 LAMP_COLOR = "#ffc65c"
 
-assert (OUTER * 2 ** (0.5 - 1 / SQUIRCLE_N)) <= SAFE, "环的外缘超出了安全圆"
-assert DOT_RADIUS + DOT_R <= SAFE, "光点超出了安全圆"
-# 缺口在光点所在半径上的弧长，必须容得下光点再留一点缝。
-_arc = math.radians(GAP_DEG) * DOT_RADIUS
-assert _arc > DOT_R * 2 + 2.0, "缺口太窄，光点会碰到环"
-# 16px 下的环宽至少 1 个设备像素。
-assert (OUTER - INNER) / GRID * 16 >= 1.0, "16px 下环会细到看不见"
+CIRC = 2 * math.pi * RING_R
+DASH = CIRC * (360 - GAP_DEG) / 360
+# 圆头会伸进缺口 W/2，真正空出来的角度要扣掉两头。
+GAP_EFF = GAP_DEG - 2 * math.degrees(math.asin((RING_W / 2) / RING_R))
+
+assert RING_R + RING_W / 2 <= SAFE, "环的外缘超出了安全圆"
+assert BEAD_AT + BEAD_R <= SAFE, "光珠超出了安全圆"
+assert GAP_EFF / 180 * math.pi * BEAD_AT > BEAD_R * 2 + 2.0, "缺口太窄，光珠会碰到环"
+assert RING_W / GRID * 16 >= 1.0, "16px 下环会细到看不见"
+assert BEAD_R * 2 / GRID * 16 >= 1.5, "16px 下光珠会小到看不见"
 
 
 def palette():
     # 图标是品牌的脸，用种子自己的彩度；标记取 97 调，几乎是白但不刺眼。
     seed = TonalPalette.from_hct(Hct.from_int(SEED))
     tone = lambda t: "#%06x" % (seed.tone(t) & 0xFFFFFF)
-    return tone(57), tone(16), tone(97)
+    return tone(45), tone(12), tone(97)
 
 
 def squircle(n: float = 5.0, half: float = GRID / 2) -> str:
-    """|x|^n + |y|^n = 1 的超椭圆；作为底板或环的外缘。"""
-    steps = 240
+    """|x|^n + |y|^n = 1 的超椭圆；作为底板。"""
+    steps = 320
     pts = []
     for i in range(steps):
         t = 2 * math.pi * i / steps
@@ -75,53 +79,42 @@ def squircle(n: float = 5.0, half: float = GRID / 2) -> str:
     return "M" + "L".join(pts) + "Z"
 
 
-def circle(cx: float, cy: float, r: float) -> str:
-    return f"M{cx - r:.2f} {cy:.2f}a{r:.2f} {r:.2f} 0 1 0 {2 * r:.2f} 0a{r:.2f} {r:.2f} 0 1 0 {-2 * r:.2f} 0Z"
-
-
-def ring() -> str:
-    """外缘超椭圆 + 内孔圆形，合在一个路径里用 evenodd 挖空。"""
-    return squircle(SQUIRCLE_N, OUTER) + " " + circle(C, C, INNER)
-
-
-def gap_wedge() -> str:
-    """从画布中心向外的一大块扇形，用作遮罩把缺口切掉。"""
-    a = math.radians(GAP_ROT + GAP_DEG / 2)
-    b = math.radians(GAP_ROT - GAP_DEG / 2)
-    far = GRID
-    return (
-        f"M{C} {C} L{C + far * math.cos(a):.2f} {C + far * math.sin(a):.2f} "
-        f"A{far} {far} 0 0 0 {C + far * math.cos(b):.2f} {C + far * math.sin(b):.2f} Z"
-    )
-
-
-def dot() -> tuple[float, float]:
+def bead() -> tuple[float, float]:
     rad = math.radians(GAP_ROT)
-    return C + DOT_RADIUS * math.cos(rad), C + DOT_RADIUS * math.sin(rad)
+    return C + BEAD_AT * math.cos(rad), C + BEAD_AT * math.sin(rad)
 
 
-def svg(background: str, *, tile: str | None, mark: str, lamp: str, gradient: tuple[str, str] | None) -> str:
+def svg(background: str, *, tile: str | None, mark: str, lamp: str, gradient: tuple[str, str] | None,
+        halo: bool = True) -> str:
     defs, fill = "", background
     if gradient:
         defs = (
             '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
             f'<stop offset="0" stop-color="{gradient[0]}"/><stop offset="1" stop-color="{gradient[1]}"/>'
-            "</linearGradient></defs>"
+            "</linearGradient>"
+            '<radialGradient id="hl" cx="0.3" cy="0.2" r="0.85">'
+            '<stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>'
+            '<stop offset="0.7" stop-color="#ffffff" stop-opacity="0"/>'
+            "</radialGradient></defs>"
         )
         fill = "url(#g)"
     base = ""
     if tile == "squircle":
-        base = f'<path d="{squircle()}" fill="{fill}"/>'
+        base = f'<path d="{squircle()}" fill="{fill}"/><path d="{squircle()}" fill="url(#hl)"/>'
     elif tile == "square":
         base = f'<rect width="108" height="108" fill="{fill}"/>'
-    dx, dy = dot()
+    bx, by = bead()
+    glow = (
+        f'<circle cx="{bx:.2f}" cy="{by:.2f}" r="{HALO_R}" fill="{lamp}" opacity="0.16"/>'
+        if halo else ""
+    )
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="知微">'
-        f"<title>知微</title>{defs}{base}"
-        '<mask id="gap"><rect width="108" height="108" fill="#fff"/>'
-        f'<path d="{gap_wedge()}" fill="#000"/></mask>'
-        f'<g mask="url(#gap)"><path d="{ring()}" fill="{mark}" fill-rule="evenodd"/></g>'
-        f'<circle cx="{dx:.2f}" cy="{dy:.2f}" r="{DOT_R}" fill="{lamp}"/></svg>\n'
+        f"<title>知微</title>{defs}{base}{glow}"
+        f'<circle cx="{C:.2f}" cy="{C:.2f}" r="{RING_R}" fill="none" stroke="{mark}" '
+        f'stroke-width="{RING_W}" stroke-linecap="round" stroke-dasharray="{DASH:.2f} {CIRC - DASH:.2f}" '
+        f'transform="rotate({ROT} {C:.2f} {C:.2f})"/>'
+        f'<circle cx="{bx:.2f}" cy="{by:.2f}" r="{BEAD_R}" fill="{lamp}"/></svg>\n'
     )
 
 
@@ -154,7 +147,7 @@ def main() -> None:
 
     any_icon = svg(dark, tile="squircle", mark=on, lamp=LAMP_COLOR, gradient=(light, dark))
     full = svg(dark, tile="square", mark=on, lamp=LAMP_COLOR, gradient=(light, dark))
-    mono = svg("none", tile=None, mark="#ffffff", lamp="#ffffff", gradient=None)
+    mono = svg("none", tile=None, mark="#ffffff", lamp="#ffffff", gradient=None, halo=False)
     (OUT / "icon.svg").write_text(any_icon)
     (OUT / "icon-monochrome.svg").write_text(mono)
 

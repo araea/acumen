@@ -708,6 +708,7 @@
         if (state.pointerType !== "mouse") {
           suppressClickUntil = performance.now() + 150;
           if (state.target !== state.original) location.hash = "#/" + state.target;
+          else scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
         }
         return;
       }
@@ -1293,7 +1294,10 @@
   };
 
   const MOUNT = {
-    overview: () => overviewFeed.start(),
+    overview: () => {
+      overviewFeed.start();
+      rollMetrics();
+    },
     logs: () => logs.mount(),
     settings: () => {
       appearance.mount();
@@ -1562,8 +1566,10 @@
     timer: 0,
     base: 0,
     at: 0,
+    ticks: 0,
     start() {
       this.stop();
+      this.ticks = 0;
       const hero = $("[data-uptime]");
       if (hero) {
         this.base = Number(hero.dataset.uptime) || 0;
@@ -1581,6 +1587,8 @@
       if (!box || document.hidden) return this.stop();
       const hero = $("[data-uptime]");
       if (hero) hero.textContent = duration(this.base + (Date.now() - this.at) / 1000);
+      // 读数也不能一直停在打开那一刻：每 8 拍（约 48 秒）静默拉一次，只改变了的数字。
+      if (++this.ticks % 8 === 0) this.stats();
       try {
         const data = await api("/logs?limit=4");
         const html = part((data.lines || []).slice(-4).map(logRow)) || part(h`<p class="log-empty">还没有日志</p>`);
@@ -1592,7 +1600,55 @@
         if (!box.children.length) put(box, h`<p class="log-empty">暂时读不到日志</p>`);
       }
     },
+
+    /** 变了的读数闪一下主色就回到正文色；不搬动文字。 */
+    async stats() {
+      if (document.hidden) return;
+      try {
+        const data = await api("/overview");
+        const next = { today: data.messages.today, people: data.messages.people, plugins: data.plugins.on };
+        for (const [key, value] of Object.entries(next)) {
+          const el = $(`[data-metric="${key}"]`);
+          if (!el || el.dataset.counting) continue;
+          const count = Number(value) || 0;
+          if (el.dataset.count === String(count)) continue;
+          el.dataset.count = String(count);
+          el.textContent = num(count);
+          const box = el.closest(".metric");
+          box?.classList.remove("is-new");
+          void box?.offsetWidth;
+          box?.classList.add("is-new");
+        }
+      } catch {
+        /* 下一次再试 */
+      }
+    },
   };
+
+  /** 第一次进总览：数字从 0 滚到当前值。只播一次，减少动态时直接落定。 */
+  let metricsRolled = false;
+  function rollMetrics() {
+    if (metricsRolled || calm()) return;
+    metricsRolled = true;
+    for (const el of $$("#view [data-metric][data-count]")) {
+      const target = Number(el.dataset.count) || 0;
+      if (target < 2) continue;
+      el.dataset.counting = "1";
+      el.textContent = "0";
+      const started = performance.now();
+      const step = (now) => {
+        if (!el.isConnected) return;
+        const t = Math.min(1, (now - started) / 640);
+        el.textContent = num(Math.round(target * (1 - Math.pow(1 - t, 3))));
+        if (t < 1) requestAnimationFrame(step);
+        else {
+          el.textContent = num(target);
+          delete el.dataset.counting;
+        }
+      };
+      requestAnimationFrame(step);
+    }
+  }
 
   /** 平台名说成人话：实现端报的是协议里的平台码（red 是 QQ）。 */
   const platformName = (platform) =>
@@ -1626,10 +1682,10 @@
       : "";
     /* 读数带只有三格：标签在上、数字在下，注脚留在宽屏（窄屏挤成两行反而更乱）。
        连续运行挪进了页头的副标题——它是「什么时候起的」，不是这一页要回答的事。 */
-    const metric = (label, value, unit, note, attrs = "") =>
+    const metric = (key, label, value, unit, note) =>
       h`<div class="metric">
         <dt class="metric-label">${label}</dt>
-        <dd class="metric-value"><span class="num"${raw(attrs)}>${value}</span>${unit ? h`<span class="metric-unit">${unit}</span>` : ""}</dd>
+        <dd class="metric-value"><span class="num" data-metric="${key}" data-count="${Number(value) || 0}">${num(value)}</span>${unit ? h`<span class="metric-unit">${unit}</span>` : ""}</dd>
         <dd class="metric-note">${note}</dd>
       </div>`;
     const bots = data.bots.length
@@ -1669,9 +1725,9 @@
             </div>
           </div>
           <dl class="stage-metrics">
-            ${metric("今日消息", num(data.messages.today), "条", `近 7 天 ${num(data.messages.week)} 条`)}
-            ${metric("今日发言", num(data.messages.people), "人", "去重后的发言人")}
-            ${metric("插件", num(data.plugins.on), `/ ${data.plugins.total}`, data.plugins.pending ? `${data.plugins.pending} 个待重启` : "按当前配置运行")}
+            ${metric("today", "今日消息", data.messages.today, "条", `近 7 天 ${num(data.messages.week)} 条`)}
+            ${metric("people", "今日发言", data.messages.people, "人", "去重后的发言人")}
+            ${metric("plugins", "插件", data.plugins.on, `/ ${data.plugins.total}`, data.plugins.pending ? `${data.plugins.pending} 个待重启` : "按当前配置运行")}
           </dl>
           <div class="stage-foot">
             ${bots}
@@ -10225,7 +10281,7 @@
     put(
       $("#view"),
       h`<div class="lock"><form class="lock-card" id="lock-form">
-        <span class="brand-logo lock-logo" aria-hidden="true"><span class="brand-mark"></span><span class="brand-glimmer"></span></span>
+        <span class="brand-logo lock-logo" aria-hidden="true"><svg class="brand-glyph" viewBox="20 20 68 68" focusable="false"><circle class="brand-halo" cx="70.69" cy="37.31" r="13.4"/><circle class="brand-ring" cx="54" cy="54" r="23.6" stroke-dasharray="113.68 34.6" transform="rotate(-3 54 54)"/><circle class="brand-bead" cx="70.69" cy="37.31" r="7.2"/></svg></span>
         <h1 class="lock-title page-title" tabindex="-1">解锁知微控制台</h1>
         <p class="note">${reason || "需要访问口令才能查看这台设备的数据。"}
           启动日志里带 <code>?t=</code> 的地址可以直接打开；口令也保存在 <code>data/console/token</code>。</p>
@@ -10280,6 +10336,17 @@
       if (!(target instanceof Element)) return;
       const on = (selector) => target.closest(selector);
       let hit;
+
+      /* 再点一次当前的页签（或已经在总览时点品牌）：回到这一页的顶部。
+         手机上这是原生底栏的习惯，不该点了没反应。 */
+      const onOverview = location.hash === "" || location.hash === "#/";
+      const stay = on(".nav-item[aria-current='page']") || (onOverview ? on(".brand") : null);
+      const plain = !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
+      if (stay && plain) {
+        event.preventDefault();
+        scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
+        return;
+      }
 
       if (on("[data-snack-action]")) {
         const run = snack.action;

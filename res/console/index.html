@@ -48,10 +48,16 @@ try {
 </head>
 <body data-state="loading">
 <a class="skip-link" href="#main">跳到正文</a>
+<!-- 首帧的等待也用同一枚标记接住：页面一出现就是知微，而不是一张空纸。 -->
+<div class="boot" id="boot" aria-hidden="true">
+  <span class="brand-logo boot-logo"><svg class="brand-glyph" viewBox="20 20 68 68" focusable="false"><circle class="brand-halo" cx="70.69" cy="37.31" r="13.4"/><circle class="brand-ring" cx="54" cy="54" r="23.6" stroke-dasharray="113.68 34.6" transform="rotate(-3 54 54)"/><circle class="brand-bead" cx="70.69" cy="37.31" r="7.2"/></svg></span>
+  <span class="boot-name">知微</span>
+  <span class="boot-note">本机控制台</span>
+</div>
 <div class="app">
   <header class="topbar" id="topbar">
     <a class="brand" href="#/" aria-label="知微，回到总览">
-      <span class="brand-logo" aria-hidden="true"><span class="brand-mark"></span><span class="brand-glimmer"></span></span>
+      <span class="brand-logo" aria-hidden="true"><svg class="brand-glyph" viewBox="20 20 68 68" focusable="false"><circle class="brand-halo" cx="70.69" cy="37.31" r="13.4"/><circle class="brand-ring" cx="54" cy="54" r="23.6" stroke-dasharray="113.68 34.6" transform="rotate(-3 54 54)"/><circle class="brand-bead" cx="70.69" cy="37.31" r="7.2"/></svg></span>
       <span class="brand-name" aria-hidden="true">知微</span>
     </a>
     <span class="topbar-title" id="topbar-title" aria-hidden="true"></span>
@@ -69,6 +75,7 @@ try {
 <!-- 智能对话的供应商与模型：一张弹窗管完接入、密钥与模型（app.js §8d）。 -->
 <dialog class="dialog sheet oai-sheet" id="oai-sheet" aria-labelledby="oai-sheet-title"></dialog>
 <noscript>
+  <style>.boot { display: none }</style>
   <div class="noscript">
     <p>控制台需要开启 JavaScript。也可以在群里用 <code>/ctl</code>，或在本机运行 <code>acumen log</code>。</p>
   </div>
@@ -194,5 +201,11 @@ try {
 <symbol id="sync_alt" viewBox="0 -960 960 960"><path d="m194-281 98 98q9 9 9 21t-9 21q-9 9-21 9t-21-9L101-290q-5-5-7-10t-2-11q0-6 2-11t7-10l150-150q9-9 21-9t21 9q9 9 9 21t-9 21l-99 99h616q13 0 21.5 8.5T840-311q0 13-8.5 21.5T810-281H194Zm572-337H150q-13 0-21.5-8.5T120-648q0-13 8.5-21.5T150-678h616l-99-99q-9-9-9-21t9-21q9-9 21-9t21 9l150 150q5 5 7 10t2 11q0 6-2 11t-7 10L710-478q-9 9-21 9t-21-9q-9-9-9-21t9-21l98-98Z"/></symbol>
 </svg>
 <!-- @end generated -->
+<script>
+// 脚本没加载起来时别让首帧的纸永远盖着页面：8 秒后自己让开，留一个能读的壳。
+setTimeout(function () {
+  if (document.body && document.body.dataset.state === "loading") document.body.dataset.state = "ready";
+}, 8000);
+</script>
 </body>
 </html>

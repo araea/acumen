@@ -27,12 +27,14 @@ html {
 
 body {
   margin: 0;
+  min-height: 100vh;
   min-height: 100dvh;
   /* 纸面只有一处极淡的晕：从右上角品牌光点的方向来，往下很快散掉。 */
   background-color: var(--zw-canvas);
   background-image: radial-gradient(48rem 28rem at 92% -12rem, var(--zw-glow-strong), transparent 70%);
   background-repeat: no-repeat;
   color: var(--md-sys-color-on-surface);
+  caret-color: var(--md-sys-color-primary);
   font-family: var(--md-ref-typeface-plain);
   font-size: var(--md-sys-typescale-body-large-size);
   line-height: var(--zw-body-line);
@@ -227,6 +229,7 @@ time {
   display: grid;
   grid-template-areas: "top" "main";
   grid-template-rows: auto 1fr;
+  min-height: 100vh;
   min-height: 100dvh;
 }
 
@@ -267,48 +270,55 @@ time {
   text-decoration: none;
 }
 
-/* 品牌标记：同一枚图标（缺一角的环 + 一粒光），环用主色蒙版着色；
-   那粒光单独画一层暖色（--zw-glimmer），是整个界面唯一的一束光：
-   知微在线时它慢慢呼吸，像有人掌着灯。光点的位置是图标网格里 (69.7, 38.3)
-   这一点按蒙版 136% 放大后的落点。 */
+/* 品牌标记：一枚环抱着一粒光的印。环用主色描边，缺口里是唯一的一粒暖光
+   （--zw-glimmer）；知微在线时那粒光轻轻呼吸，像有人掌着灯。
+   整枚标记画在内联 SVG 里（几何与 scripts/make-icon.py 同源）：不依赖 CSS
+   蒙版，也不依赖 translate 独立变换——老浏览器在这两处各有各的脾气，
+   那粒光会被放到环外面去。 */
 .brand-logo {
-  position: relative;
+  display: inline-grid;
   flex: none;
+  place-items: center;
   width: var(--zw-size-mark);
   height: var(--zw-size-mark);
 }
 
-.brand-mark {
-  position: absolute;
-  inset: 0;
-  background: var(--md-sys-color-primary);
-  -webkit-mask: url("/icon-monochrome.svg") center / 136% no-repeat;
-  mask: url("/icon-monochrome.svg") center / 136% no-repeat;
+.brand-glyph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
-.brand-glimmer {
-  position: absolute;
-  top: 30.2%;
-  left: 69.8%;
-  width: 17%;
-  height: 17%;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: var(--zw-glimmer);
-  translate: -50% -50%;
+.brand-ring {
+  fill: none;
+  stroke: var(--md-sys-color-primary);
+  stroke-width: 12.4;
+  stroke-linecap: round;
 }
 
-body[data-state="ready"] .brand-glimmer {
+.brand-bead {
+  fill: var(--zw-glimmer);
+}
+
+.brand-halo {
+  fill: var(--zw-glimmer);
+  opacity: 0.16;
+}
+
+body[data-state="ready"] .brand-halo {
   animation: glimmer 4.8s var(--md-sys-motion-effects-slow-easing) infinite;
 }
 
+/* 呼吸只动透明度：不重绘阴影，也不碰布局。 */
 @keyframes glimmer {
   0%,
   100% {
-    box-shadow: 0 0 0 0 var(--zw-glimmer-halo);
+    opacity: 0.16;
   }
 
   40% {
-    box-shadow: 0 0 0 5px transparent;
+    opacity: 0.34;
   }
 }
 
@@ -317,6 +327,55 @@ body[data-state="ready"] .brand-glimmer {
   line-height: 1;
   font-weight: var(--zw-weight-heading);
   letter-spacing: 0.01em;
+}
+
+/* 首帧：整页还没就绪时铺一张纸，中央是同一枚标记与名字；状态一变就淡出。
+   页面一出现就是知微，而不是一张等着被填满的空纸。 */
+.boot {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--zw-space-05);
+  background: var(--zw-canvas);
+  transition:
+    opacity var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing),
+    visibility 0s linear var(--md-sys-motion-effects-default-duration);
+}
+
+body:not([data-state="loading"]) .boot {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot-logo {
+  width: 72px;
+  height: 72px;
+}
+
+.boot-name {
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--zw-type-page-title);
+  line-height: 1.1;
+  font-weight: var(--zw-weight-heading);
+  letter-spacing: -0.02em;
+}
+
+.boot-note {
+  margin-block-start: calc(var(--zw-space-02) * -1);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-medium-line-height);
+  letter-spacing: 0.22em;
+  text-indent: 0.22em;
+  text-transform: uppercase;
+}
+
+.boot .brand-halo {
+  animation: glimmer 2.8s var(--md-sys-motion-effects-slow-easing) infinite;
 }
 
 .topbar-title {
@@ -855,6 +914,7 @@ body[data-state="ready"] .brand-glimmer {
     justify-content: flex-start;
     gap: var(--zw-space-03);
     width: auto;
+    height: 100vh;
     height: 100dvh;
     padding: calc(var(--zw-topbar-height) + var(--zw-safe-top) + var(--zw-space-04))
       var(--zw-space-04) var(--zw-space-05) calc(var(--zw-safe-left) + var(--zw-space-04));
@@ -1591,7 +1651,7 @@ button.item:active::after {
   user-select: none;
   transition:
     border-radius var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
-    scale var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
+    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
     box-shadow var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing);
 }
 
@@ -1607,7 +1667,7 @@ button.item:active::after {
 
 .btn:active:not(:disabled) {
   border-radius: var(--md-sys-shape-corner-medium);
-  scale: var(--zw-press-scale);
+  transform: scale(var(--zw-press-scale));
 }
 
 .btn.back {
@@ -1699,12 +1759,12 @@ button.item:active::after {
   color: var(--md-sys-color-on-surface-variant);
   transition:
     border-radius var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
-    scale var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
+    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
 }
 
 .icon-btn:active:not(:disabled) {
   border-radius: var(--md-sys-shape-corner-medium);
-  scale: var(--zw-icon-press-scale);
+  transform: scale(var(--zw-icon-press-scale));
 }
 
 .icon-btn:disabled {
@@ -1744,7 +1804,7 @@ button.item:active::after {
   height: var(--zw-size-switch-thumb);
   border-radius: var(--md-sys-shape-corner-full);
   background: var(--md-sys-color-outline);
-  translate: -50% -50%;
+  transform: translate(-50%, -50%);
   transition:
     left var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
     width var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
@@ -2283,7 +2343,7 @@ button.item:active::after {
   right: var(--zw-space-04);
   color: var(--md-sys-color-on-surface-variant);
   pointer-events: none;
-  translate: 0 -50%;
+  transform: translateY(-50%);
 }
 
 .reveal {
@@ -2298,7 +2358,7 @@ button.item:active::after {
   position: absolute;
   top: 50%;
   right: var(--zw-space-01);
-  translate: 0 -50%;
+  transform: translateY(-50%);
 }
 
 /* —— 搜索框 —— */
@@ -2566,7 +2626,7 @@ button.item:active::after {
   transition:
     background-color var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing),
     box-shadow var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing),
-    scale var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
+    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
 }
 
 .tag-chip-body,
@@ -2662,7 +2722,7 @@ button.item:active::after {
   background: var(--md-sys-color-secondary-container);
   box-shadow: var(--md-sys-elevation-level3);
   color: var(--md-sys-color-on-secondary-container);
-  scale: 1.04;
+  transform: scale(1.04);
   transition: none;
   pointer-events: none;
 }
@@ -2750,12 +2810,12 @@ button.item:active::after {
   color: var(--md-sys-color-on-surface-variant);
   transition:
     border-radius var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
-    scale var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
+    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
 }
 
 .photo-open:active {
   border-radius: var(--md-sys-shape-corner-medium);
-  scale: 0.98;
+  transform: scale(0.98);
 }
 
 .photo-open img {
@@ -3021,6 +3081,7 @@ button.item:active::after {
 /* —— 对话框 —— */
 .dialog {
   width: min(calc(100vw - var(--zw-space-07)), 35rem);
+  max-height: calc(100vh - var(--zw-space-09));
   max-height: calc(100dvh - var(--zw-space-09));
   padding: var(--zw-space-06);
   border: var(--zw-border-width) solid var(--zw-card-line);
@@ -3163,6 +3224,7 @@ button.item:active::after {
 .sheet {
   position: relative;
   width: min(calc(100vw - var(--zw-space-07)), 36rem);
+  height: min(calc(100vh - var(--zw-space-09)), 46rem);
   height: min(calc(100dvh - var(--zw-space-09)), 46rem);
   padding: 0;
   overflow: hidden;
@@ -3254,7 +3316,9 @@ button.item:active::after {
   .sheet {
     width: 100vw;
     max-width: 100vw;
+    height: min(92vh, 46rem);
     height: min(92dvh, 46rem);
+    max-height: calc(100vh - var(--zw-safe-top) - var(--zw-space-05));
     max-height: calc(100dvh - var(--zw-safe-top) - var(--zw-space-05));
     margin: auto 0 0;
     border-bottom: 0;
@@ -3694,6 +3758,17 @@ button.item:active::after {
   display: none;
 }
 
+/* 后台读数更新：数字先亮一下主色再回来，像仪表盘上跳了一格。 */
+.metric.is-new .num {
+  animation: metric-arrive 900ms var(--md-sys-motion-effects-slow-easing);
+}
+
+@keyframes metric-arrive {
+  0% {
+    color: var(--md-sys-color-primary);
+  }
+}
+
 @media (min-width: 600px) {
   .metric-note {
     display: block;
@@ -3932,6 +4007,7 @@ button.item:active::after {
   .split[data-dual] .split-detail {
     position: sticky;
     top: calc(var(--zw-topbar-height) + var(--zw-safe-top) + var(--zw-space-03));
+    max-height: calc(100vh - var(--zw-topbar-height) - var(--zw-safe-top) - var(--zw-space-06));
     max-height: calc(100dvh - var(--zw-topbar-height) - var(--zw-safe-top) - var(--zw-space-06));
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -4517,6 +4593,7 @@ fieldset[data-off] .config-off-note {
 }
 
 .editor-text {
+  height: min(26rem, 52vh);
   height: min(26rem, 52dvh);
   min-height: 12rem;
   padding: var(--zw-space-04) var(--zw-space-05);
@@ -4666,6 +4743,7 @@ fieldset[data-off] .config-off-note {
 
 .log {
   container: log / inline-size;
+  height: max(18rem, calc(100vh - var(--zw-topbar-height) - var(--zw-navbar-height) - var(--zw-safe-top) - var(--zw-safe-bottom) - 25rem));
   height: max(18rem, calc(100dvh - var(--zw-topbar-height) - var(--zw-navbar-height) - var(--zw-safe-top) - var(--zw-safe-bottom) - 25rem));
   overflow: auto;
   overscroll-behavior: contain;
@@ -4684,6 +4762,7 @@ fieldset[data-off] .config-off-note {
 
 @media (min-width: 600px) {
   .log {
+    height: max(24rem, calc(100vh - var(--zw-topbar-height) - var(--zw-safe-top) - var(--zw-safe-bottom) - 16rem));
     height: max(24rem, calc(100dvh - var(--zw-topbar-height) - var(--zw-safe-top) - var(--zw-safe-bottom) - 16rem));
   }
 }
@@ -4777,7 +4856,7 @@ fieldset[data-off] .config-off-note {
   position: absolute;
   bottom: var(--zw-space-05);
   left: 50%;
-  translate: -50% 0;
+  transform: translateX(-50%);
   box-shadow: var(--zw-float-shadow);
 }
 
@@ -5659,6 +5738,7 @@ fieldset[data-off] .config-off-note {
 .lock {
   display: grid;
   place-items: center;
+  min-height: calc(100vh - var(--zw-topbar-height) - var(--zw-safe-top) - var(--zw-space-10));
   min-height: calc(100dvh - var(--zw-topbar-height) - var(--zw-safe-top) - var(--zw-space-10));
 }
 
@@ -5700,7 +5780,9 @@ fieldset[data-off] .config-off-note {
 @media (prefers-reduced-motion: reduce) {
   .page[data-enter] > *,
   .page[data-enter] > .overview > *,
-  .brand-glimmer,
+  .brand-halo,
+  .boot .brand-halo,
+  .metric.is-new .num,
   .update-chip::before,
   .settings-save-state[data-dirty="true"]::before,
   .nav-item[data-pop] .nav-icon,
@@ -5717,6 +5799,10 @@ fieldset[data-off] .config-off-note {
   .progress {
     animation: none;
     opacity: 0.6;
+  }
+
+  .boot {
+    transition: none;
   }
 
   .segment::before,
@@ -5754,9 +5840,16 @@ fieldset[data-off] .config-off-note {
     forced-color-adjust: none;
   }
 
-  .brand-mark,
-  .brand-glimmer {
-    background: CanvasText;
+  .brand-ring {
+    stroke: CanvasText;
+  }
+
+  .brand-bead {
+    fill: CanvasText;
+  }
+
+  .brand-halo {
+    display: none;
   }
 
   .status::before {
@@ -5795,7 +5888,7 @@ fieldset[data-off] .config-off-note {
   color: var(--md-sys-color-on-surface);
   transition:
     border-radius var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
-    scale var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
+    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
   font: inherit;
   font-size: var(--md-sys-typescale-label-large-size);
   line-height: var(--md-sys-typescale-label-large-line-height);
@@ -5820,7 +5913,7 @@ fieldset[data-off] .config-off-note {
 
 .update-chip:active {
   border-radius: var(--md-sys-shape-corner-medium);
-  scale: var(--zw-press-scale);
+  transform: scale(var(--zw-press-scale));
 }
 
 .update-chip:focus-visible {
@@ -5836,7 +5929,7 @@ fieldset[data-off] .config-off-note {
 @keyframes update-in {
   from {
     opacity: 0;
-    scale: 0.6;
+    transform: scale(0.6);
   }
 }
 
@@ -5863,6 +5956,7 @@ fieldset[data-off] .config-off-note {
 
 /* 更新说明：对话框里一块可以滚动的纸面，保留原文的换行。 */
 .dialog-notes {
+  max-height: min(40vh, 18rem);
   max-height: min(40dvh, 18rem);
   overflow: auto;
   padding: var(--zw-space-04) var(--zw-space-05);
@@ -6072,7 +6166,7 @@ fieldset[data-off] .config-off-note {
     linear-gradient(90deg, var(--_b) 0 50%, var(--_c) 50%);
   box-shadow: inset 0 0 0 var(--zw-border-width) var(--zw-hairline);
   transition:
-    scale var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
+    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
     border-radius var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
 }
 
@@ -6120,7 +6214,7 @@ fieldset[data-off] .config-off-note {
 }
 
 .swatch:active .swatch-disc {
-  scale: 0.94;
+  transform: scale(0.94);
 }
 
 /* 自选：圆盘就是那枚颜色本身，图标常驻（取色笔），选中时换成对勾的样式。 */
@@ -7431,10 +7525,10 @@ fieldset[data-off] .config-off-note {
   margin-inline: auto var(--zw-space-02);
   border: solid currentColor;
   border-width: 0 2px 2px 0;
-  rotate: 45deg;
+  transform: rotate(45deg);
 }
 
-.lk-details[open] > summary::after { rotate: 225deg; }
+.lk-details[open] > summary::after { transform: rotate(225deg); }
 
 .lk-details > :not(summary) { margin-block: var(--zw-space-02); }
 
@@ -7450,6 +7544,7 @@ fieldset[data-off] .config-off-note {
 }
 
 .lk-scroll {
+  max-block-size: min(60vh, 44rem);
   max-block-size: min(60dvh, 44rem);
   overflow: auto;
   scroll-padding-block: var(--zw-space-02);
@@ -7919,7 +8014,7 @@ label.lk-hit {
   position: absolute;
   inset-inline-end: var(--zw-space-04);
   inset-block-start: 50%;
-  translate: 0 -50%;
+  transform: translateY(-50%);
   transition: opacity var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing);
   min-width: var(--zw-space-06);
   padding: 0 var(--zw-space-02);
