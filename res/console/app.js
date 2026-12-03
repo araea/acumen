@@ -1557,6 +1557,160 @@
     }
   }
 
+  /* ==================== §6d 底部弹层跟手下滑 ====================
+     手机上贴底的弹层（选群、供应商与模型）可以捏住顶上往下拽：拽过三成，或者顺势一甩，
+     松手就滑回屏幕底下；没过线就弹回去，底下的压暗跟着手指一起变淡。M3 的 bottom sheet
+     从底下来，也回底下去——点关闭、Esc、安卓返回键走的是同一段收场。
+     拖动只是多一条路，上面三样照旧能关（WCAG 2.5.7 拖拽动作）。
+     桌面上弹层居中、不贴底，不做拖动；减少动态时直接关。 */
+
+  const SHEET_DISMISS = 0.3;  // 拖过弹层高度的这么多就关
+  const SHEET_FLING = 0.5;    // 或者松手前每毫秒往下走过这么多像素
+  const SHEET_SLOP = 6;       // 先走过这么多才算在拖：轻点标题仍然是轻点
+
+  /** 读一支 M3E 动效令牌（时长 + 缓动），给 WAAPI 用；tokens.css 改了这里跟着走。 */
+  function motion(name) {
+    const cs = getComputedStyle(document.documentElement);
+    return {
+      duration: parseFloat(cs.getPropertyValue(`--md-sys-motion-${name}-duration`)) || 0,
+      easing: cs.getPropertyValue(`--md-sys-motion-${name}-easing`).trim() || "ease",
+    };
+  }
+
+  function bindSheetDismiss() {
+    for (const sheet of $$("dialog.sheet")) {
+      const nativeClose = sheet.close.bind(sheet);
+      const nativeShow = sheet.showModal.bind(sheet);
+      const isOpen = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "open").get;
+      // 正在滑出屏幕的那段动画；这期间对外就当作已经关了（open 读到 false）。
+      let leaving = null;
+      let drag = null;
+      let drop = 0;
+
+      const rest = () => {
+        const run = leaving;
+        leaving = null;
+        run?.cancel();
+        sheet.style.removeProperty("transform");
+        sheet.style.removeProperty("--zw-sheet-cover");
+      };
+      Object.defineProperty(sheet, "open", {
+        get: () => !leaving && isOpen.call(sheet),
+        configurable: true,
+      });
+
+      /** 关：先把 returnValue 记下，再让纸滑出屏幕，滑完才真的关（close 事件照常发）。 */
+      sheet.close = (value) => {
+        if (value !== undefined) sheet.returnValue = String(value);
+        // 等不及了（紧接着又要打开、或又关了一次）：立刻收掉。
+        if (leaving) {
+          rest();
+          nativeClose();
+          return;
+        }
+        if (!isOpen.call(sheet)) return;
+        if (!compactNav.matches || calm()) return nativeClose();
+        const ease = motion("effects-default");
+        rest();
+        sheet.style.setProperty("--zw-sheet-cover", "0");
+        leaving = sheet.animate(
+          [{ transform: `translate3d(0, ${drop.toFixed(2)}px, 0)` }, { transform: "translate3d(0, 105%, 0)" }],
+          { duration: ease.duration, easing: ease.easing, fill: "forwards" }
+        );
+        const done = () => {
+          clearTimeout(timer);
+          rest();
+          nativeClose();
+        };
+        leaving.onfinish = done;
+        // 页面切到后台时动画会停摆：到点无论如何都要真的关掉，等它的人不能一直等。
+        const timer = setTimeout(done, ease.duration + 120);
+        drop = 0;
+      };
+      sheet.showModal = () => {
+        if (leaving) {
+          rest();
+          nativeClose();
+        }
+        nativeShow();
+      };
+      // Esc 与安卓返回键也走这一段。登记在弹层自己的监听之后：它要先处理「在子页面里退一层」。
+      sheet.addEventListener("open", () => {
+        sheet.addEventListener("cancel", (event) => {
+          if (event.defaultPrevented) return;
+          event.preventDefault();
+          sheet.close();
+        });
+      }, { once: true });
+
+      sheet.addEventListener("pointerdown", (event) => {
+        const target = event.target.closest?.("button, a, input, select, textarea, label, [contenteditable]");
+        if (target || !event.target.closest?.(".sheet-head")) return;
+        if (!sheet.open || !compactNav.matches || !event.isPrimary || event.button > 0) return;
+        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, lastY: event.clientY, lastT: event.timeStamp, v: 0, seen: false, offset: 0, active: false };
+      });
+
+      sheet.addEventListener("pointermove", (event) => {
+        const d = drag;
+        if (!d || event.pointerId !== d.id) return;
+        const dy = event.clientY - d.y;
+        if (!d.active) {
+          // 横着走远、或往上拽，都不是下拉：撒手，留给原来的点击。
+          if (Math.abs(event.clientX - d.x) > SHEET_SLOP * 3 || dy < -SHEET_SLOP * 3) return void (drag = null);
+          if (dy < SHEET_SLOP) return;
+          d.active = true;
+          sheet.dataset.dragging = "";
+          sheet.setPointerCapture(event.pointerId);
+          // 入场还没走完就下了手：入场动画停在这一帧，位置从此只归手指。
+          for (const animation of sheet.getAnimations()) animation.cancel();
+        }
+        const dt = event.timeStamp - d.lastT;
+        if (dt > 0) {
+          // 速度取短时平均；第一下就直接记，短短一甩也只有三两帧，不能从零慢慢爬。
+          const instant = (event.clientY - d.lastY) / dt;
+          d.v = d.seen ? d.v * 0.75 + instant * 0.25 : instant;
+          d.seen = true;
+          d.lastY = event.clientY;
+          d.lastT = event.timeStamp;
+        }
+        d.offset = Math.max(0, dy);
+        sheet.style.setProperty("transform", `translate3d(0, ${d.offset.toFixed(2)}px, 0)`);
+        sheet.style.setProperty("--zw-sheet-cover", Math.max(0, 1 - d.offset / (sheet.offsetHeight * 0.6)).toFixed(3));
+      });
+
+      const release = (cancelled) => {
+        const d = drag;
+        drag = null;
+        if (!d?.active) return;
+        delete sheet.dataset.dragging;
+        const height = sheet.offsetHeight || 1;
+        if (!cancelled && (d.offset > height * SHEET_DISMISS || (d.offset > 24 && d.v > SHEET_FLING))) {
+          if (navigator.vibrate && !calm()) navigator.vibrate(6);
+          drop = d.offset;
+          sheet.close();
+          return;
+        }
+        // 没过线：弹回去。先把位移交给动画，再撤掉逐帧写入的那一份，中间不会闪。
+        const back = motion("spatial-fast");
+        const spring = d.offset && !calm()
+          ? sheet.animate(
+              [{ transform: `translate3d(0, ${d.offset.toFixed(2)}px, 0)` }, { transform: "translate3d(0, 0, 0)" }],
+              { duration: back.duration, easing: back.easing }
+            )
+          : null;
+        sheet.style.removeProperty("transform");
+        sheet.style.removeProperty("--zw-sheet-cover");
+      };
+      sheet.addEventListener("pointerup", () => release(false));
+      sheet.addEventListener("pointercancel", () => release(true));
+      // 只认纸自己丢掉的捕获：触屏按下去时浏览器先把指针交给手指底下那个元素，
+      // 我们再把捕获挪到纸上，那个元素会冒上来一条 lostpointercapture，不是真丢了。
+      sheet.addEventListener("lostpointercapture", (event) => {
+        if (event.target === sheet && drag?.active) release(true);
+      });
+    }
+  }
+
   /* ==================== §7 总览 ==================== */
 
   /** 总览读到的起停能力：能不能停、管理面板在不在。只在「装好的那一份」上为真。 */
@@ -11202,6 +11356,7 @@
     bindNavMini();
     bindSwipe();
     bindTagDrag();
+    bindSheetDismiss();
     token = readToken();
     if (!token) {
       lock();

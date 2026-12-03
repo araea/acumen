@@ -3234,6 +3234,23 @@ button.item:active::after {
   gap: 0;
 }
 
+/* 贴底弹层的收场（app.js §6d）：往下拖，或点关闭、按返回键时，整张纸滑回屏幕底下，
+   底下的压暗跟着一起变淡。--zw-sheet-cover 由拖动逐帧写入：1 是压暗全在，0 是全散。 */
+.dialog.sheet::backdrop {
+  background: color-mix(in srgb, var(--md-sys-color-scrim) calc(36% * var(--zw-sheet-cover, 1)), transparent);
+  transition: background-color var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing);
+}
+
+/* 拖动中压暗逐帧跟手，不过渡；纸只动 transform，不重排。 */
+.sheet[data-dragging] {
+  will-change: transform;
+  user-select: none;
+}
+
+.sheet[data-dragging]::backdrop {
+  transition: none;
+}
+
 .sheet-head {
   display: flex;
   align-items: center;
@@ -3331,14 +3348,16 @@ button.item:active::after {
     top: var(--zw-space-03);
     left: 50%;
     z-index: 1;
-    width: var(--zw-space-09);
-    height: var(--zw-space-01);
+    width: var(--zw-sheet-handle);
+    height: var(--zw-space-02);
     border-radius: var(--md-sys-shape-corner-full);
     background: var(--md-sys-color-outline-variant);
     transform: translateX(-50%);
   }
 
+  /* 顶栏这一条是拖拽把手：手指按住就交给 app.js，浏览器不来抢这次滚动。 */
   .sheet-head {
+    touch-action: none;
     padding-top: calc(var(--zw-space-06) + var(--zw-safe-top));
     padding-left: calc(var(--zw-page-gutter) + var(--zw-safe-left));
   }
