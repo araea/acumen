@@ -14,7 +14,6 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 const DAY: i64 = 86_400;
-const PER_PAGE: usize = 24;
 const WIDTH: u32 = 704;
 /// 除了每群的可配上限，再给整份文件一个硬上限，避免群很多时总量失控。
 const MAX_TOTAL: usize = 5_000;
@@ -431,6 +430,7 @@ fn row(record: &Record, review: &Review, no: usize) -> String {
 fn page_html(
     group_name: &str,
     records: &[Record],
+    start: usize,
     page: usize,
     pages: usize,
     total: usize,
@@ -449,7 +449,6 @@ fn page_html(
         .filter(|mark| matches!(mark, Mark::Unsure))
         .count();
     let reviewed = !review.marks.is_empty();
-    let start = (page - 1) * PER_PAGE;
     let rows = records
         .iter()
         .enumerate()
@@ -511,6 +510,7 @@ fn page_html(
 fn text_page(
     group_name: &str,
     records: &[Record],
+    start: usize,
     page: usize,
     pages: usize,
     total: usize,
@@ -528,7 +528,7 @@ fn text_page(
     for (index, record) in records.iter().enumerate() {
         let mut line = format!(
             "#{}. {}（{}）｜{}｜{}｜{}",
-            (page - 1) * PER_PAGE + index + 1,
+            start + index + 1,
             record.name,
             record.user_id,
             mode_label(&record.mode),
@@ -583,7 +583,8 @@ pub(super) async fn show(
         .await?;
         return Ok(());
     }
-    let pages = all.len().div_ceil(PER_PAGE);
+    let per_page = config.verify.record_page_size as usize;
+    let pages = all.len().div_ceil(per_page);
     if page == 0 || page > pages {
         send_msg(
             ctx,
@@ -591,15 +592,15 @@ pub(super) async fn show(
             Some(group),
             None,
             Message::new().reply(reply_to).text(format!(
-                "页码写 1 到 {pages}；本群共 {} 条留档。",
+                "页码写 1 到 {pages}；本群共 {} 条留档，每页 {per_page} 人。",
                 all.len()
             )),
         )
         .await?;
         return Ok(());
     }
-    let start = (page - 1) * PER_PAGE;
-    let records = &all[start..(start + PER_PAGE).min(all.len())];
+    let start = (page - 1) * per_page;
+    let records = &all[start..(start + per_page).min(all.len())];
     let review = review(ctx, writer, group, &all, records).await;
     let prefix = crate::command::get_prefixes(ctx)
         .into_iter()
@@ -608,6 +609,7 @@ pub(super) async fn show(
     let html = page_html(
         &review.group_name,
         records,
+        start,
         page,
         pages,
         all.len(),
@@ -642,7 +644,7 @@ pub(super) async fn show(
         }
         Err(error) => {
             warn!(target: LOG_TARGET, "群 {group} 的验证留档没出成图，改发文字：{error}");
-            let text = text_page(&review.group_name, records, page, pages, all.len(), &review, &prefix);
+            let text = text_page(&review.group_name, records, start, page, pages, all.len(), &review, &prefix);
             send_msg(
                 ctx,
                 writer.clone(),

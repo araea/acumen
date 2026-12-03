@@ -160,6 +160,8 @@ struct VerifyConfig {
     record_days: u32,
     /// 每个账号、每个群最多保留多少人的留档；超额先移除最旧的。
     record_limit: u32,
+    /// 「欢迎 记录」一页列几个人：页数少，一屏看得更全；一页太高出不了图时退回文字。
+    record_page_size: u32,
     /// 未通过后至少观察多少小时，才可人工复核移出。
     record_review_hours: u32,
     /// action = mute 时禁言多久（秒）。
@@ -252,6 +254,7 @@ impl Default for VerifyConfig {
             action: "kick".into(),
             record_days: 90,
             record_limit: 200,
+            record_page_size: 40,
             record_review_hours: 24,
             mute_seconds: 86400,
             kick_permanent: false,
@@ -469,6 +472,9 @@ impl PluginConfig for Config {
         }
         if !(10..=1000).contains(&verify.record_limit) {
             return Err("verify.record_limit 须在 10–1000 人之间".into());
+        }
+        if !(5..=100).contains(&verify.record_page_size) {
+            return Err("verify.record_page_size 须在 5–100 人之间".into());
         }
         if !(1..=168).contains(&verify.record_review_hours) {
             return Err("verify.record_review_hours 须在 1–168 小时之间".into());
@@ -2902,6 +2908,7 @@ pub(crate) const LABELS: &[(&str, &str)] = &[
     ("verify.action", "超时怎么办"),
     ("verify.record_days", "验证留档保留天数"),
     ("verify.record_limit", "每群最多留档人数"),
+    ("verify.record_page_size", "留档每页人数"),
     ("verify.record_review_hours", "留档后复核观察期（小时）"),
     ("verify.mute_seconds", "禁言多久（秒）"),
     ("verify.kick_permanent", "移出后不许再申请"),
@@ -2959,6 +2966,7 @@ pub(crate) fn depends() -> Value {
         "verify.mute_seconds": { "on": "verify.action", "in": ["mute"] },
         "verify.record_days": { "on": "verify.action", "in": ["none"] },
         "verify.record_limit": { "on": "verify.action", "in": ["none"] },
+        "verify.record_page_size": { "on": "verify.action", "in": ["none"] },
         "phrases.punish_kick": { "on": "verify.action", "in": ["kick"] },
         "phrases.punish_mute": { "on": "verify.action", "in": ["mute"] },
         "phrases.punish_none": { "on": "verify.action", "in": ["none"] },
