@@ -9639,3 +9639,18 @@ label.lk-hit {
     border: 1px solid CanvasText;
   }
 }
+
+/* 插件页里的实时预览：一张按当前配置现出的卡片图，只摆在这里，不往群里发。 */
+.live-preview {
+  margin-top: var(--zw-space-03);
+}
+
+.live-preview img {
+  display: block;
+  width: auto;
+  max-width: min(100%, 540px);
+  height: auto;
+  border-radius: var(--zw-radius-card);
+  border: var(--zw-border-width) solid var(--zw-card-line);
+  background: var(--md-sys-color-surface-container-low);
+}

@@ -1,0 +1,224 @@
+/* 聊天气泡卡的版式。令牌（字阶、间距、形状）与字体来自 tokens.css，
+   颜色由 bubble/theme.rs 拼成 CSS 变量写在 .shot 的行内样式上：
+   这里不写死任何色值——主题、自定义配色与对比度检查都在 Rust 那一边收口。
+
+   版心跟着内容走：.shot 用 max-content 收窄到刚好放下这一串气泡，再用
+   min-width 兜一个不至于在缩略图里糊掉的下限。短句因此是一张窄卡，
+   缩略时字仍然够大；长句才铺到 max_width 换行。
+   这一条是「缩略也看得清」的主要办法，改版式时别把宽度写死。 */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.shot {
+  width: max-content;
+  min-width: 220px;
+  max-width: var(--bubble-max-width, 520px);
+  padding: var(--bubble-page-pad, 18px) var(--bubble-page-pad, 18px) var(--bubble-page-pad, 18px) var(--bubble-page-pad, 18px);
+  background: linear-gradient(160deg, var(--bubble-page), var(--bubble-page-2));
+  color: var(--bubble-ink);
+  font-family: var(--bubble-font, var(--md-font-plain));
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.chat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 名字、气泡、时间排成一列，头像单独在右边。整列右对齐，短的句子自然贴着右边。 */
+.row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: var(--bubble-avatar-gap, 10px);
+  width: 100%;
+  min-width: 0;
+}
+
+.bubbles {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.name {
+  margin: 0 4px 1px 0;
+  color: var(--bubble-meta);
+  font-size: 0.69rem;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bubble {
+  position: relative;
+  max-width: 100%;
+  padding: 13px 17px 14px;
+  border-radius: 24px 7px 24px 24px;
+  background: linear-gradient(160deg, var(--bubble-bg), var(--bubble-bg-2));
+  color: var(--bubble-ink);
+  box-shadow: 0 2px 7px color-mix(in srgb, var(--bubble-shadow) 9%, transparent);
+}
+
+.bubble .text {
+  margin: 0;
+  font-size: var(--bubble-font-size, 21px);
+  line-height: var(--bubble-line-height, 1.55);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  line-break: strict;
+  font-kerning: normal;
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+}
+
+/* 尾巴是一个转了四十五度的小方块，颜色跟气泡一致。只露一半，看着像气泡的尖。
+   flat 与 outline 不要尾巴：那两种样式的意思是「把话收进一个干净的框」。 */
+.bubble::after {
+  content: "";
+  position: absolute;
+  top: 15px;
+  right: -4px;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--bubble-bg);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.style-flat .bubble::after,
+.style-outline .bubble::after {
+  display: none;
+}
+
+/* 多条消息首尾相接时，尾巴仍留在每一条上：这本来就是一条一条发出去的话。 */
+.style-soft .bubble {
+  border-radius: 24px 7px 24px 24px;
+}
+
+.style-sharp .bubble {
+  border-radius: 10px 3px 10px 10px;
+  background: var(--bubble-bg);
+  border: 1px solid var(--bubble-stroke);
+  box-shadow: none;
+}
+
+.style-sharp .bubble::after {
+  top: 13px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 1px;
+  border-top: 1px solid var(--bubble-stroke);
+  border-right: 1px solid var(--bubble-stroke);
+  background: var(--bubble-bg);
+}
+
+.style-flat .bubble {
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+.style-outline .bubble {
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--bubble-bg) 38%, var(--bubble-page));
+  border: 1.5px solid var(--bubble-stroke);
+  box-shadow: none;
+}
+
+.style-glass .bubble {
+  border-radius: 26px 8px 26px 26px;
+  background: linear-gradient(135deg, var(--bubble-bg), var(--bubble-bg-2));
+  border: 1px solid color-mix(in srgb, #ffffff 58%, transparent);
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--bubble-shadow) 18%, transparent);
+}
+
+.style-glass .bubble::after {
+  background: var(--bubble-bg-2);
+  border-top: 1px solid color-mix(in srgb, #ffffff 58%, transparent);
+}
+
+.time {
+  margin: 0 3px 0 0;
+  color: var(--bubble-meta);
+  font-size: 0.66rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  text-align: right;
+}
+
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-top: 1px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--bubble-accent);
+  color: var(--bubble-page);
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 600;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--bubble-shadow) 16%, transparent);
+}
+
+.avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-initial {
+  padding-top: 1px;
+}
+
+/* 纯净样式：整张图只有气泡。没有尾巴、阴影、时间、名字与头像，纸面只留一圈很窄的边，
+   让气泡和字占满画面。墨色与底色仍走主题与对比度检查，只是去掉一切装饰。 */
+.style-pure .shot {
+  padding: 10px;
+  background: var(--bubble-page);
+}
+
+.style-pure .bubble {
+  padding: 16px 20px;
+  border-radius: 18px;
+  background: var(--bubble-bg);
+  box-shadow: none;
+  border: none;
+}
+
+.style-pure .bubble::after {
+  display: none;
+}
+
+.style-pure .name,
+.style-pure .time,
+.style-pure .avatar {
+  display: none;
+}

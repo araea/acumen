@@ -31,6 +31,7 @@ pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
         .route("/plugins/{name}/config/remove", post(remove_config))
         .route("/plugins/{name}/reset", post(reset_config))
         .route("/plugins/{name}/test", post(test_plugin))
+        .route("/plugins/{name}/preview", post(preview_plugin))
         // 本机图库：相册里选的配图从这里进来，页面再按缩略图取回。
         // 只有上传这一条放开 16 MB 的请求体上限，其余接口仍是默认的 2 MB。
         .route(
@@ -574,6 +575,7 @@ fn live(name: &str, ctx: &crate::event::Context) -> Value {
         "autoreply" => crate::plugins::autoreply::live(ctx),
         "lurker" => crate::plugins::lurker::live(ctx),
         "keyword_guard" => crate::plugins::keyword_guard::live(ctx),
+        "bubble" => crate::plugins::bubble::live(ctx),
         _ => Value::Null,
     }
 }
@@ -588,6 +590,7 @@ fn label_list(name: &str) -> &'static [(&'static str, &'static str)] {
         "repeater" => crate::plugins::repeater::LABELS,
         "ambient" => crate::plugins::ambient::LABELS,
         "keyword_guard" => crate::plugins::keyword_guard::LABELS,
+        "bubble" => crate::plugins::bubble::LABELS,
         "markdown" => &[("theme", "配色主题")],
         "video_parse" => &[
             ("platforms", "启用平台"),
@@ -631,6 +634,7 @@ fn depends(name: &str) -> Value {
         "welcome" => crate::plugins::welcome::depends(),
         "lurker" => crate::plugins::lurker::depends(),
         "repeater" => crate::plugins::repeater::depends(),
+        "bubble" => crate::plugins::bubble::depends(),
         _ => json!({}),
     }
 }
@@ -644,6 +648,7 @@ fn option_labels(name: &str) -> Value {
         "ambient" => crate::plugins::ambient::option_labels(),
         "repeater" => crate::plugins::repeater::option_labels(),
         "keyword_guard" => crate::plugins::keyword_guard::option_labels(),
+        "bubble" => crate::plugins::bubble::option_labels(),
         _ => json!({}),
     };
     let weekdays = json!({ "1": "周一", "2": "周二", "3": "周三", "4": "周四", "5": "周五", "6": "周六", "7": "周日" });
@@ -691,10 +696,23 @@ fn templates(name: &str, current: &Toml) -> Value {
 async fn test_plugin(State(console): State<Arc<Console>>, AxumPath(name): AxumPath<String>) -> Response {
     let result = match name.as_str() {
         "anti_recall" => crate::plugins::anti_recall::test(console.ctx()).await,
+        "bubble" => crate::plugins::bubble::test(console.ctx()).await,
         _ => return missing(&name),
     };
     match result {
         Ok(message) => Json(json!({ "message": message, "live": live(&name, console.ctx()) })).into_response(),
+        Err(message) => super::server::fail(StatusCode::BAD_GATEWAY, &message),
+    }
+}
+
+/// 「预览效果」：按当前配置现出一张图，只回给控制台，不往群里发。
+async fn preview_plugin(State(console): State<Arc<Console>>, AxumPath(name): AxumPath<String>) -> Response {
+    let image = match name.as_str() {
+        "bubble" => crate::plugins::bubble::preview(console.ctx()).await,
+        _ => return missing(&name),
+    };
+    match image {
+        Ok(image) => Json(json!({ "image": image, "note": "按当前配置渲染的聊天气泡预览" })).into_response(),
         Err(message) => super::server::fail(StatusCode::BAD_GATEWAY, &message),
     }
 }

@@ -3252,17 +3252,60 @@
       ? h`<section class="card live" id="live-${plugin.name}" aria-labelledby="live-${plugin.name}-title">
           <h3 class="live-title" id="live-${plugin.name}-title">现在的情况</h3>
           <div class="live-body" aria-live="polite">${liveLines(plugin.live)}</div>
-          ${plugin.live.test
-            ? h`<div class="actions"><button class="btn btn-tonal" type="button" data-live-test="${plugin.name}">${icon("send")}发一条试试</button></div>`
+          ${plugin.live.preview
+            ? h`<div class="live-preview" id="live-preview-${plugin.name}" hidden></div>`
+            : ""}
+          ${plugin.live.test || plugin.live.preview
+            ? h`<div class="actions">
+                ${plugin.live.preview
+                  ? h`<button class="btn btn-outlined" type="button" data-live-preview="${plugin.name}">${icon("image")}预览效果</button>`
+                  : ""}
+                ${plugin.live.test
+                  ? h`<button class="btn btn-tonal" type="button" data-live-test="${plugin.name}">${icon("send")}发一条试试</button>`
+                  : ""}
+              </div>`
             : ""}
         </section>`
       : "";
+
+  /** 预览的刷新防抖：在配置里连改几项时，等手停下来再截一张。 */
+  const previewTimers = new Map();
+  function schedulePreview(name) {
+    clearTimeout(previewTimers.get(name));
+    previewTimers.set(name, setTimeout(() => {
+      previewTimers.delete(name);
+      const button = $(`[data-live-preview="${CSS.escape(name)}"]`);
+      if (button) void previewLive(button);
+    }, 380));
+  }
 
   async function refreshLive(name) {
     const card = $(`#live-${CSS.escape(name)}`);
     if (!card) return;
     const plugin = await api(`/plugins/${encodeURIComponent(name)}`).catch(() => null);
-    if (plugin?.live) put($(".live-body", card), liveLines(plugin.live));
+    if (!plugin?.live) return;
+    put($(".live-body", card), liveLines(plugin.live));
+    // 预览已经摆出来时，配置一改就跟着重出一张；没摆出来就不去打扰。
+    const box = $(`#live-preview-${CSS.escape(name)}`);
+    if (box && !box.hidden) schedulePreview(name);
+  }
+
+  /** 按当前配置现出一张，放在卡片里，不往群里发。 */
+  async function previewLive(button) {
+    const name = button.dataset.livePreview;
+    const box = $(`#live-preview-${CSS.escape(name)}`);
+    if (!box || button.getAttribute("aria-busy") === "true") return;
+    button.setAttribute("aria-busy", "true");
+    try {
+      const reply = await api(`/plugins/${encodeURIComponent(name)}/preview`, { method: "POST", body: {} });
+      if (!box.isConnected) return;
+      box.hidden = false;
+      put(box, h`<img src="${reply.image}" alt="${reply.note || "预览"}">`);
+    } catch (error) {
+      report(error);
+    } finally {
+      button.removeAttribute("aria-busy");
+    }
   }
 
   async function testLive(button) {
@@ -10710,6 +10753,7 @@
       }
       if ((hit = on("[data-reset]"))) return resetPlugin(hit);
       if ((hit = on("[data-live-test]"))) return testLive(hit);
+      if ((hit = on("[data-live-preview]"))) return previewLive(hit);
       if ((hit = on("[data-copy]"))) return copyText(hit.dataset.copy);
       if ((hit = on('[role="tab"]'))) return selectTab(hit);
       if ((hit = on("[data-save-source]"))) return saveSource(hit);
