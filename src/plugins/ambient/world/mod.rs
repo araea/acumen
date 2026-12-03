@@ -18,9 +18,11 @@
 mod body;
 mod economy;
 mod endo;
+mod life;
 mod psyche;
 mod schedule;
 mod social;
+mod story;
 mod weather;
 
 use chrono::Datelike as _;
@@ -37,6 +39,7 @@ use endo::{Endocrine, Input as EndoInput, Shape};
 use psyche::{Psyche, Urge};
 use schedule::{Block, DayPlan, Kind};
 use social::Social;
+use story::Story;
 use weather::Weather;
 
 pub(crate) use social::Kind as Bond;
@@ -72,6 +75,17 @@ pub(crate) struct WorldConfig {
     pub outreach_gap_hours: u8,
     /// 想说话的劲要多强才会真的开口，0–1。
     pub outreach_threshold: f32,
+    /// 手写来历；留空则第一次启动时随机生成一份（见 [`story`]）。
+    pub background: String,
+    /// 在后台控制台打印这个人的生活日志（换场、得病、痊愈、心情、激素、钱、关系、
+    /// 自己心里转着的念头）。默认开着，终端里随时能看见他在过什么日子。
+    pub console: bool,
+    /// 没人说话时，隔多少秒打一次完整的状态快照；0 表示只在事情发生时打。
+    pub console_interval_seconds: u64,
+    /// 把「下一步想干什么」与内心独白一起打进控制台。
+    pub console_thoughts: bool,
+    /// 生病后会自己买药、去医院或预约心理咨询（花钱包里的钱，病好得快）。
+    pub care: bool,
 }
 
 impl Default for WorldConfig {
@@ -94,6 +108,11 @@ impl Default for WorldConfig {
             outreach_per_day: 2,
             outreach_gap_hours: 5,
             outreach_threshold: 0.55,
+            background: String::new(),
+            console: true,
+            console_interval_seconds: 600,
+            console_thoughts: true,
+            care: true,
         }
     }
 }
@@ -144,6 +163,11 @@ pub(crate) struct World {
     pub wallet: Wallet,
     pub weather: Weather,
     pub social: Social,
+    pub story: Story,
+    /// 上一次买药、看医生或做心理咨询的时刻。
+    pub last_care: i64,
+    /// 上一次因为跟人聊天而心里松一点的时刻。
+    pub last_comfort: i64,
     /// 每个群最近几次自己开口的时刻。
     pub outreach: HashMap<String, Vec<i64>>,
     /// 每个群里上一句是对谁说的：说了没人理，账记在他头上。
@@ -154,6 +178,8 @@ pub(crate) struct World {
     pub started_at: i64,
     /// 得病与意外的倍率（每次从配置对齐）。
     pub drama: f32,
+    /// 会不会自己去看病（每次从配置对齐）。
+    pub care: bool,
 }
 
 // ---------------------------------------------------------------- 随机
@@ -238,6 +264,7 @@ fn tick(store: &mut Store, at: i64) {
         world.weather = weather::synthetic(at);
         world.weather.city = config.city.clone();
     }
+    world.story.ensure(&world.profile, at);
     // 配置里的几项每次都对齐：改了配置下一分钟就生效。
     if config.height_cm > 0.0 {
         world.profile.height_cm = config.height_cm;
@@ -249,6 +276,7 @@ fn tick(store: &mut Store, at: i64) {
         world.profile.job = config.job.trim().to_string();
     }
     world.drama = config.drama;
+    world.care = config.care;
     world.wallet.salary = config.salary;
     world.wallet.rent = config.rent;
     if world.weather.city != config.city {
@@ -347,6 +375,7 @@ impl World {
             }
         }
         self.phone.step(at, &block);
+        self.maybe_seek_care(dt, at, &block);
         self.impulse_buy(dt, at, &block);
         let hours = if self.psyche.last_talk > 0 {
             (at - self.psyche.last_talk) as f32 / 3_600.0
@@ -416,6 +445,7 @@ impl World {
                 days: between(days.0, days.1),
                 severity,
                 symptoms: symptoms.iter().map(ToString::to_string).collect(),
+                medicated: false,
             });
             self.endo.poke("hurt", 0.5);
             self.journal(
@@ -437,6 +467,7 @@ impl World {
                 days: between(days.0, days.1),
                 severity,
                 symptoms: symptoms.iter().map(ToString::to_string).collect(),
+                medicated: false,
             });
             self.journal(
                 at,
@@ -577,6 +608,114 @@ impl World {
         }
     }
 
+    /// 病了会自己想办法：买药、去医院、预约心理咨询。花的是钱包里的钱，
+    /// 换来的是一段好得更快的病程。不是每次都会去——人在硬扛的时候也很多。
+    fn maybe_seek_care(&mut self, dt: f32, at: i64, block: &Block) {
+        if !self.care || dt <= 0.0 || block.sleep || block.busy >= 0.95 {
+            return;
+        }
+        if at - self.last_care < 6 * 3_600 {
+            return;
+        }
+        // 每小时约 6% 的念头；病越重越容易去。
+        let worst = self
+            .body
+            .conditions
+            .iter()
+            .chain(self.psyche.conditions.iter())
+            .filter(|condition| !condition.medicated && condition.progress < 0.65)
+            .max_by(|a, b| a.severity.total_cmp(&b.severity));
+        let Some(worst) = worst else {
+            return;
+        };
+        let severity = worst.severity;
+        let kind = worst.kind.clone();
+        let mental = self
+            .psyche
+            .conditions
+            .iter()
+            .any(|condition| condition.kind == kind);
+        let odds = if mental {
+            0.004 + severity * 0.006
+        } else {
+            0.006 + severity * 0.012
+        };
+        if !chance(odds * dt / 600.0) {
+            return;
+        }
+        let (cost, text): (i32, String) = if mental {
+            let options = [
+                (180, "在线上预约了一次心理咨询，聊了五十分钟"),
+                (95, "去社区医院的心理门诊排了半天队，拿了一盒药"),
+                (260, "找了一家心理咨询工作室，第一次去，话没说满半小时"),
+            ];
+            let (cost, text) = *pick(&options);
+            (cost, text.to_string())
+        } else {
+            let options = [
+                (38, "去楼下药店买了盒药，店员还推荐了冲剂"),
+                (86, "去社区医院看了看，医生让多喝水多睡觉"),
+                (240, "请假去了趟医院，挂号、验血、拿药折腾了一上午"),
+            ];
+            let (cost, text) = *pick(&options);
+            (cost, text.to_string())
+        };
+        if self.wallet.balance - cost < 200 {
+            return;
+        }
+        self.wallet.spend(cost);
+        self.last_care = at;
+        if mental {
+            if let Some(condition) = self
+                .psyche
+                .conditions
+                .iter_mut()
+                .find(|condition| condition.kind == kind)
+            {
+                condition.medicated = true;
+            }
+        } else if let Some(condition) = self
+            .body
+            .conditions
+            .iter_mut()
+            .find(|condition| condition.kind == kind)
+        {
+            condition.medicated = true;
+        }
+        self.endo.poke("reward", 0.2);
+        self.journal(
+            at,
+            format!("{text}，花了 {cost}，心里踏实了一点"),
+            0.28,
+        );
+    }
+
+    /// 跟人好好聊了一阵，心里会松一点：精神上的病好得快些。不是灵丹妙药，
+    /// 但比一个人闷着强——这是「聊天也能治病」那一条落在数值上的样子。
+    fn comfort_from_talk(&mut self, at: i64, who: &str) {
+        if at - self.last_comfort < 4 * 3_600 || self.psyche.conditions.is_empty() {
+            return;
+        }
+        self.last_comfort = at;
+        let mut helped = false;
+        for condition in &mut self.psyche.conditions {
+            if condition.progress < 0.85 {
+                condition.progress = (condition.progress + 0.025).min(0.95);
+                helped = true;
+            }
+        }
+        if helped {
+            self.psyche.impulse_v += 0.08;
+            self.endo.poke("bond", 0.5);
+            let who = if who.trim().is_empty() { "群友" } else { who.trim() };
+            self.journal(
+                at,
+                format!("跟{who}聊了一会儿，心里松了点，没那么堵了"),
+                0.2,
+            );
+        }
+    }
+
     /// 心情差、人又闲着：手滑下一单。当下爽一下，钱包紧跟着疼。
     fn impulse_buy(&mut self, dt: f32, at: i64, block: &Block) {
         // 几率按时间算（每小时约 1.8%），读一眼世界的那几次不算数。
@@ -651,6 +790,88 @@ fn view(world: &World, at: i64) -> View {
     }
 }
 
+/// 此刻心里转着的那几句话：由处境、身体、天气、今天的事、想不想说话一起拼出来。
+///
+/// 它不是模型写的（模型写的那一行在 [`super::mind`]），而是本地算的一层「内心独白」：
+/// 给提示词一个更具体的落点，也给控制台一条能看懂他在想什么的线。不花一分钱，
+/// 同一分钟反复读也不会变。
+fn inner_voice(world: &World, at: i64, view: &View) -> String {
+    let minute = schedule::minute_of(at);
+    let mut parts = Vec::new();
+    if view.asleep {
+        parts.push(format!(
+            "{}，你睡着了，梦里还留着白天没弄完的事",
+            schedule::clock(minute)
+        ));
+        if world.body.sleep_debt_h > 3.0 {
+            parts.push("这几天欠的觉还没补回来".into());
+        }
+        return parts.join("；");
+    }
+    parts.push(format!(
+        "{}，你在{}",
+        schedule::clock(minute),
+        view.block.label()
+    ));
+    if let Some(feeling) = view.feelings.first() {
+        parts.push(feeling.clone());
+    }
+    if let Some(ailment) = view.ailments.first() {
+        parts.push(format!("身上还带着{}", ailment.chars().take(18).collect::<String>()));
+    } else if view.feelings.is_empty() {
+        parts.push("身上没什么大碍".into());
+    }
+    if !view.attentive {
+        parts.push("手机扔在一边，隔一会儿才想起来看一眼".into());
+    }
+    if world.plan.holiday && !world.plan.holiday_name.is_empty() {
+        parts.push(format!("今天是{}，不用上班", world.plan.holiday_name));
+    }
+    if let Some(next) = world.plan.upcoming(minute) {
+        let gap = i32::from(next.at) - i32::from(minute);
+        if (0..=180).contains(&gap) && gap > 1 {
+            parts.push(format!("再过 {} 分钟要{}", gap, next.text));
+        }
+    }
+    if let Some(last) = world.journal.last()
+        && at - last.at < 3 * 3_600
+        && !last.text.is_empty()
+    {
+        parts.push(format!("刚才{}", last.text));
+    }
+    let emotion = world.psyche.emotion();
+    if world.psyche.valence < -0.25 {
+        parts.push(format!("心里{emotion}"));
+    } else if world.psyche.valence > 0.45 {
+        parts.push(format!("心情{emotion}"));
+    }
+    if world.wallet.worry() >= 0.45 {
+        parts.push("卡里的钱让你有点分神".into());
+    }
+    if let Some(bond) = world.social.warmest_at(at)
+        && !bond.name.is_empty()
+        && at - bond.last_talk > 45 * 60
+    {
+        parts.push(format!("有点想找{}说两句", bond.name));
+    }
+    if view.urge.want >= 0.4 && !view.urge.reason.is_empty() {
+        parts.push(format!("{}（想说话的劲头 {}%）", view.urge.reason, (view.urge.want * 100.0).round() as i32));
+    }
+    parts.join("；")
+}
+
+/// 给控制台与提示词用的一小段「他这会儿在想什么」。
+pub(crate) fn thought() -> String {
+    if !enabled() {
+        return String::new();
+    }
+    with(|world, _| {
+        let at = now();
+        let view = view(world, at);
+        inner_voice(world, at, &view)
+    })
+}
+
 fn weekday(at: i64) -> &'static str {
     use chrono::Datelike as _;
     match schedule::date(at).weekday() {
@@ -707,7 +928,7 @@ pub(crate) fn brief() -> String {
     if !enabled() {
         return String::new();
     }
-    with(|world, _| {
+    with(|world, config| {
         let at = now();
         let view = view(world, at);
         let minute = schedule::minute_of(at);
@@ -778,6 +999,18 @@ pub(crate) fn brief() -> String {
                 view.urge.want * 100.0
             ));
         }
+        let story = if config.background.trim().is_empty() {
+            world.story.brief()
+        } else {
+            config.background.trim().to_string()
+        };
+        if !story.is_empty() {
+            out.push_str(&format!("- 来历：{story}\n"));
+        }
+        if world.plan.holiday && !world.plan.holiday_name.is_empty() {
+            out.push_str(&format!("- 今天是{}，放假。\n", world.plan.holiday_name));
+        }
+        out.push_str(&format!("- 你心里转着的：{}\n", inner_voice(world, at, &view)));
         out.push_str("这些是你的处境与身体，只在话头碰到时才顺嘴带一句，别当成汇报。\n");
         out
     })
@@ -930,8 +1163,16 @@ pub(crate) fn spoke(at: i64) {
     store.dirty = true;
 }
 
-/// 群里的一下来，落进关系与激素。
-pub(crate) fn bond(group: &str, user: &str, name: &str, kind: Bond, at: i64) {
+/// 群里的一下来，落进关系与激素；顺手记一句当时聊到的东西。聊天也能治病：
+/// 被接住话、好好聊了一阵，精神上的病会松一点（见 [`World::comfort_from_talk`]）。
+pub(crate) fn bond_moment(
+    group: &str,
+    user: &str,
+    name: &str,
+    kind: Bond,
+    at: i64,
+    moment: &str,
+) {
     if !enabled() || user.is_empty() {
         return;
     }
@@ -940,7 +1181,9 @@ pub(crate) fn bond(group: &str, user: &str, name: &str, kind: Bond, at: i64) {
     if kind == Bond::Exchanged {
         world.spoke_to.insert(group.to_string(), user.to_string());
     }
-    world.social.note(group, user, name, kind, at);
+    world
+        .social
+        .note_moment(group, user, name, kind, at, moment);
     match kind {
         Bond::Called => {
             world.endo.poke("bond", 0.2);
@@ -952,10 +1195,17 @@ pub(crate) fn bond(group: &str, user: &str, name: &str, kind: Bond, at: i64) {
             world.psyche.positives.push(at);
             world.psyche.impulse_v += 0.08;
             world.psyche.last_talk = at;
+            world.comfort_from_talk(at, name);
+        }
+        Bond::Exchanged => {
+            world.endo.poke("bond", 0.25);
+            world.comfort_from_talk(at, name);
         }
         _ => {}
     }
     store.dirty = true;
+    drop(store);
+    life::social_note(group, name, kind, moment);
 }
 
 /// 说了没人理：账记在上一句对着说的那个人头上。
@@ -1022,6 +1272,7 @@ pub(crate) fn start() {
             lock().world.weather = fresh;
         }
         tick_now();
+        life::pulse();
         flush().await;
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(45)).await;
@@ -1039,6 +1290,7 @@ fn tick_now() {
 async fn patrol() {
     let Some(bot) = ambient_bot() else {
         tick_now();
+        life::pulse();
         return;
     };
     let config = crate::plugins::get_config_or_default::<super::AmbientConfig>(&bot.ctx);
@@ -1064,6 +1316,7 @@ async fn patrol() {
         lock().dirty = true;
     }
     tick_now();
+    life::pulse();
     flush().await;
     if !config.enabled || !config.world.outreach {
         return;
@@ -1168,6 +1421,7 @@ pub(crate) fn report() -> serde_json::Value {
             "clock": schedule::clock(schedule::minute_of(at)),
             "weekday": weekday(at),
             "block": if view.asleep { "睡着".to_string() } else { view.block.label() },
+            "holiday": world.plan.holiday_name,
             "busy": view.block.busy,
             "attentive": view.attentive,
             "asleep": view.asleep,
@@ -1186,6 +1440,18 @@ pub(crate) fn report() -> serde_json::Value {
             "weather": world.weather.describe(),
             "weather_synthetic": world.weather.synthetic,
             "wallet": world.wallet.describe(),
+            "story": world.story.brief(),
+            "thought": inner_voice(world, at, &view),
+            "care_at": world.last_care,
+            "social": world.social.groups.iter().map(|(group, people)| (group.clone(), people.values().filter(|bond| !bond.name.is_empty()).map(|bond| json!({
+                "name": bond.name,
+                "tier": social::tier(bond),
+                "affinity": bond.affinity,
+                "familiarity": bond.familiarity,
+                "trust": bond.trust,
+                "friction": bond.friction,
+                "last_moment": bond.last_moment,
+            })).collect::<Vec<_>>())).collect::<HashMap<_, _>>(),
             "journal": world.journal.iter().rev().take(12).map(|h| json!({
                 "clock": format!("{} {}", schedule::date_of(h.at).chars().skip(5).collect::<String>(), schedule::clock(schedule::minute_of(h.at))),
                 "text": h.text,
@@ -1329,6 +1595,7 @@ mod tests {
             days: 10.0,
             severity: 0.8,
             symptoms: vec![],
+            medicated: false,
         });
         let mut talked = lonely.clone();
         talked.endo.oxytocin = 1.6;

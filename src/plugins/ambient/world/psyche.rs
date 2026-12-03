@@ -227,7 +227,8 @@ impl Psyche {
         self.positives.retain(|stamp| at - *stamp < 86_400);
         let boost = 1.0 + support.clamp(0.0, 1.0) * 1.1;
         self.conditions.retain_mut(|condition| {
-            condition.progress += dt / (condition.days * 86_400.0) * boost;
+            let care = if condition.medicated { 1.6 } else { 1.0 };
+            condition.progress += dt / (condition.days * 86_400.0) * boost * care;
             condition.progress < 1.0
         });
         let _ = profile;

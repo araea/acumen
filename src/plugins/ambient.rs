@@ -34,6 +34,7 @@ use std::time::{Duration, Instant};
 
 mod gate;
 mod habit;
+mod holidays;
 mod learning;
 mod mind;
 mod mood;
@@ -1553,8 +1554,8 @@ pub(crate) async fn observe(
         learning::note(ctx, mgr, base, &config, group, &turn);
     }
     if !turn.from_me && !turn.user_id.is_empty() {
-        let (id, name, at) = (turn.user_id.clone(), turn.name.clone(), turn.at);
-        world::bond(group, &id, &name, if turn.call.mine() { world::Bond::Called } else { world::Bond::Seen }, at);
+        let (id, name, at, text) = (turn.user_id.clone(), turn.name.clone(), turn.at, turn.text.clone());
+        world::bond_moment(group, &id, &name, if turn.call.mine() { world::Bond::Called } else { world::Bond::Seen }, at, &text);
     }
     if config.memory_enabled && !turn.from_me {
         let (id, name, at) = (turn.user_id.clone(), turn.name.clone(), turn.at);
@@ -2350,10 +2351,10 @@ async fn consider_batch(
                         .iter()
                         .skip(mine + 1)
                         .find(|turn| !turn.from_me && !turn.user_id.is_empty())
-                        .map(|turn| (turn.user_id.clone(), turn.name.clone(), turn.at))
+                        .map(|turn| (turn.user_id.clone(), turn.name.clone(), turn.at, turn.text.clone()))
                 });
-                if let Some((id, name, at)) = responder {
-                    world::bond(group, &id, &name, world::Bond::Replied, at);
+                if let Some((id, name, at, text)) = responder {
+                    world::bond_moment(group, &id, &name, world::Bond::Replied, at, &text);
                 }
             }
             300.. => world::ignored(group, chrono::Local::now().timestamp()),
@@ -3135,7 +3136,7 @@ async fn deliver(
         let stamp = chrono::Local::now().timestamp();
         world::spoke(stamp);
         if let Some(target) = turns.iter().rev().find(|turn| !turn.from_me && !turn.user_id.is_empty()) {
-            world::bond(group, &target.user_id, &target.name, world::Bond::Exchanged, stamp);
+            world::bond_moment(group, &target.user_id, &target.name, world::Bond::Exchanged, stamp, &target.text);
             if config.memory_enabled {
                 memory::edit(group, |memory| memory.exchange(&target.user_id, stamp));
             }
@@ -3256,6 +3257,11 @@ pub const LABELS: &[(&str, &str)] = &[
     ("world.outreach_per_day", "每个群每天最多自己开口几次"),
     ("world.outreach_gap_hours", "两次至少隔几小时"),
     ("world.outreach_threshold", "想说话的劲多大才开口"),
+    ("world.background", "手写来历"),
+    ("world.console", "在后台打生活日志"),
+    ("world.console_interval_seconds", "隔多久打一次完整状态"),
+    ("world.console_thoughts", "把心里想的也打出来"),
+    ("world.care", "会自己去看病买药"),
     ("memo_budget", "每轮最多写几条记忆"),
     ("search_enabled", "允许联网"),
     ("search_budget", "每轮联网几次"),

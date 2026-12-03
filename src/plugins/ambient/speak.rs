@@ -577,6 +577,16 @@ pub(crate) async fn compose(
         None => system,
     };
     let prompt = user_prompt(scene, turns, called, images, direct, anchor.as_deref().unwrap_or(""));
+    // 这一轮他先在心里过了一遍：本地算的那句处境独白，进控制台也进提示词。
+    if config.world.enabled && config.world.console && config.world.console_thoughts {
+        let inner = super::world::thought();
+        if !inner.is_empty() {
+            info!(
+                target: "Plugin/Ambient/Life",
+                "〔{group_label}〕看了一眼群，心里先过了一遍：{inner}"
+            );
+        }
+    }
     // 图块紧跟在正文后面，先后与出处那一行一一对应；这里只取模型收得下的部分。
     let urls: Vec<String> = images
         .iter()
@@ -658,6 +668,13 @@ pub(crate) async fn compose(
             target: super::LOG_TARGET,
             "群 {group_label} 心思：{}｜{}", entry.act, entry.thought
         );
+        if config.world.console {
+            info!(
+                target: "Plugin/Ambient/Life",
+                "〔{group_label}〕心思：{}；想法：{}；打算：{}",
+                entry.act, entry.thought, entry.plan
+            );
+        }
         super::mind::record(&group_label, entry);
     }
     if spoke {

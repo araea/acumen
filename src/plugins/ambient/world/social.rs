@@ -26,6 +26,11 @@ pub(crate) struct Bond {
     pub exchanges: u32,
     pub ignored: u32,
     pub called_me: u32,
+    /// 一起聊过的小事：最近一句值得记住的上下文。
+    pub last_moment: String,
+    pub last_moment_at: i64,
+    /// 一共攒下多少句这样的上下文。
+    pub moments: u32,
     pub first_seen: i64,
     pub last_seen: i64,
     pub last_talk: i64,
@@ -55,6 +60,19 @@ pub(crate) struct Social {
 
 impl Social {
     pub(crate) fn note(&mut self, group: &str, user: &str, name: &str, kind: Kind, at: i64) {
+        self.note_moment(group, user, name, kind, at, "");
+    }
+
+    /// 跟上面一样，顺手记一句当时聊到的东西（已经洗干净、截短）。
+    pub(crate) fn note_moment(
+        &mut self,
+        group: &str,
+        user: &str,
+        name: &str,
+        kind: Kind,
+        at: i64,
+        moment: &str,
+    ) {
         if user.is_empty() {
             return;
         }
@@ -102,6 +120,15 @@ impl Social {
             }
             Kind::Seen => {}
         }
+        let moment = moment.trim();
+        if matches!(kind, Kind::Called | Kind::Replied | Kind::Exchanged)
+            && !moment.is_empty()
+            && moment.chars().count() >= 2
+        {
+            bond.last_moment = moment.chars().take(40).collect();
+            bond.last_moment_at = at;
+            bond.moments = bond.moments.saturating_add(1);
+        }
         bond.affinity = bond.affinity.clamp(-1.0, 1.0);
         bond.familiarity = bond.familiarity.min(1.0);
         bond.trust = bond.trust.min(1.0);
@@ -143,11 +170,15 @@ impl Social {
                     ));
                 }
             }
-            lines.push(format!(
+            let mut line = format!(
                 "{}：{}",
                 if name.is_empty() { &bond.name } else { name },
                 parts.join("，")
-            ));
+            );
+            if !bond.last_moment.is_empty() && now - bond.last_moment_at < 7 * 86_400 {
+                line.push_str(&format!("；上次聊到「{}」", bond.last_moment));
+            }
+            lines.push(line);
             if lines.len() >= 4 {
                 break;
             }
@@ -156,6 +187,16 @@ impl Social {
             return String::new();
         }
         format!("你跟眼前这几个人的关系：{}\n", lines.join("；"))
+    }
+
+    /// 哪个群里最想找的那个人：不分群，给「这会儿心里想谁」那句用。
+    pub(crate) fn warmest_at(&self, now: i64) -> Option<Bond> {
+        self.groups
+            .keys()
+            .filter_map(|group| self.warmest(group, now))
+            .max_by(|a, b| {
+                (a.affinity + a.familiarity * 0.5).total_cmp(&(b.affinity + b.familiarity * 0.5))
+            })
     }
 
     /// 想找人说话时该找谁：最近一天里露过面、合得来的那一个。
@@ -171,7 +212,7 @@ impl Social {
     }
 }
 
-fn tier(bond: &Bond) -> &'static str {
+pub(super) fn tier(bond: &Bond) -> &'static str {
     match bond.familiarity {
         v if v < 0.15 => "还叫不上来",
         v if v < 0.35 => "眼熟",

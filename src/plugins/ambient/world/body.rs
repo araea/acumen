@@ -104,6 +104,8 @@ pub(crate) struct Condition {
     /// 对人的影响多重，0–1。
     pub severity: f32,
     pub symptoms: Vec<String>,
+    /// 已经买过药 / 看过医生 / 在做心理咨询：好得更快。
+    pub medicated: bool,
 }
 
 impl Condition {
@@ -337,7 +339,8 @@ impl Body {
         self.caffeine *= 0.5_f32.powf(dt / (5.0 * 3_600.0));
         let boost = 1.0 + support.clamp(0.0, 1.0) * 0.9;
         self.conditions.retain_mut(|condition| {
-            condition.progress += dt / (condition.days * 86_400.0) * boost;
+            let care = if condition.medicated { 1.6 } else { 1.0 };
+            condition.progress += dt / (condition.days * 86_400.0) * boost * care;
             condition.progress < 1.0
         });
         self.discomfort = self.compute_discomfort(profile, at);

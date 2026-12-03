@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::body::Profile;
 use super::weather::Weather;
 use super::{between, chance, pick, roll};
+use crate::plugins::ambient::holidays;
 
 /// 一段日程：钟点是当天第几分钟（左闭右开）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -119,7 +120,12 @@ pub(crate) struct DayPlan {
     pub wake: u16,
     /// 昨晚实际睡了几个钟头。
     pub slept_hours: f32,
+    /// 今天按休息日过（周末或法定节假日）。
     pub weekend: bool,
+    /// 今天是不是法定节假日。
+    pub holiday: bool,
+    /// 假期的名字（「春节」「国庆节」）；不是假期就是空。
+    pub holiday_name: String,
 }
 
 impl DayPlan {
@@ -318,6 +324,8 @@ impl Builder {
             wake,
             slept_hours: 0.0,
             weekend,
+            holiday: false,
+            holiday_name: String::new(),
         }
     }
 }
@@ -342,8 +350,8 @@ pub(super) fn build(
     weather: &Weather,
     insomnia: f32,
 ) -> DayPlan {
-    use chrono::Datelike as _;
-    let weekend = date.weekday().number_from_monday() >= 6;
+    let weekend = holidays::is_day_off(date);
+    let holiday_name = holidays::name(date).unwrap_or_default().to_string();
     let rainy = weather.rainy();
     let hot = weather.temp >= 30.0;
     let bedtime_shift = (insomnia * between(30.0, 120.0)) as u16;
@@ -629,7 +637,10 @@ pub(super) fn build(
         );
         let bedtime = 1440 + 65 + between(0.0, 60.0) as u16 + bedtime_shift;
         evening(&mut b, profile, bedtime);
-        b.done(bedtime, wake, false)
+        let mut plan = b.done(bedtime, wake, weekend);
+        plan.holiday = holidays::is_holiday(date);
+        plan.holiday_name = holiday_name.clone();
+        plan
     } else {
         // ---------- 休息日 ----------
         let wake = 600 + between(0.0, 110.0) as u16;
@@ -653,6 +664,21 @@ pub(super) fn build(
                 money: -money,
             },
         );
+        if !holiday_name.is_empty() {
+            let (text, valence) = pick(&[
+                ("给家里打了个电话，聊了挺久", 0.3),
+                ("群里在互相发祝福，他也跟着发了两句", 0.2),
+                ("街上比平时热闹，出门转了一圈", 0.2),
+                ("本来想睡一天，还是被消息吵醒了", 0.05),
+            ]);
+            b.event(
+                25,
+                format!("{holiday_name}，{text}"),
+                *valence,
+                0.15,
+                Kind::Social,
+            );
+        }
 
         // 下午：出门或者宅着。
         let (doing, place, kind, valence) = pick(&[
@@ -702,7 +728,10 @@ pub(super) fn build(
         }
         let bedtime = 1440 + 150 + between(0.0, 90.0) as u16 + bedtime_shift;
         evening(&mut b, profile, bedtime);
-        b.done(bedtime, wake, true)
+        let mut plan = b.done(bedtime, wake, weekend);
+        plan.holiday = holidays::is_holiday(date);
+        plan.holiday_name = holiday_name;
+        plan
     }
 }
 
