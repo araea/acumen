@@ -578,8 +578,20 @@ fn attach_windows(base: &Path) {
     );
 }
 
+/// 群窗口最多隔这么久写一次盘：热闹的群里每批都写太费闪存，丢一两分钟还能向平台补。
+const WINDOWS_FLUSH_GAP: Duration = Duration::from_mins(1);
+
 /// 把最近这一段群聊与发言节流写出去。私聊内容也在里面，所以按私有文件写。
-async fn flush_windows() {
+async fn flush_windows(force: bool) {
+    {
+        static LAST: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+        let last = LAST.get_or_init(|| Mutex::new(None));
+        let mut last = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !force && last.is_some_and(|at| at.elapsed() < WINDOWS_FLUSH_GAP) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
     let Some(base) = DATA_DIR.get().cloned() else {
         return;
     };
@@ -2174,7 +2186,7 @@ async fn consider(
         mood::flush().await;
         mind::flush().await;
         world::flush().await;
-        flush_windows().await;
+        flush_windows(false).await;
         review_if_due(ctx, mgr, group, &config);
         if !window::with_group(group, |state| state.finish_batch(seq)) {
             worker.armed = false;
@@ -3451,7 +3463,7 @@ pub async fn shutdown() {
     world::shutdown().await;
     mood::flush().await;
     mind::flush().await;
-    flush_windows().await;
+    flush_windows(true).await;
     info!(target: LOG_TARGET, "搭话状态已落盘，下次启动接着过");
 }
 

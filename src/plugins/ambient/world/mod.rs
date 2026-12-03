@@ -1682,8 +1682,10 @@ fn tick_now() {
 
 async fn patrol() {
     let Some(bot) = ambient_bot() else {
+        // 还没连上（或刚重启）也要落盘：世界照常往前走，心跳不能只留在内存里。
         tick_now();
         life::pulse();
+        flush().await;
         return;
     };
     let config = crate::plugins::get_config_or_default::<super::AmbientConfig>(&bot.ctx);
