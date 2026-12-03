@@ -507,7 +507,8 @@ pub async fn tick(ctx: &Context, writer: &LockedWriter) {
             .collect();
         let count = queue.len();
         let job = super::purge::Job {
-            id: chrono::Utc::now().timestamp_millis(),
+            id: super::purge::next_id(),
+            welcome: None,
             group: group.clone(),
             group_name: scan.group_name.clone(),
             operator: String::new(),

@@ -44,6 +44,8 @@ pub struct Member {
     /// QQ 昵称（与群名片不同时显示在旁边）。
     pub nick: String,
     pub role: Role,
+    /// 人工移出复核不把缺失的角色信息当成已确认的普通成员。
+    pub known_role: bool,
     /// 进群时刻（Unix 秒），0 = 不知道。
     pub joined: i64,
     /// QQ 记的最后发言（Unix 秒）：`None` = 实现端没给这一项，`Some(0)` = 进群以来没说过话。
@@ -302,6 +304,7 @@ mod tests {
             name: id.into(),
             nick: String::new(),
             role: Role::Member,
+            known_role: true,
             joined: NOW - joined_days_ago * DAY,
             spoke,
             level: 1,

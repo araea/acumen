@@ -210,8 +210,7 @@ pub fn learn_list(self_id: &str, guilds: &[Value], complete: bool) {
 }
 
 /// 不发请求，只看记着的。
-#[cfg(test)]
-fn cached(self_id: &str, group: &str) -> Option<Guild> {
+pub(crate) fn cached(self_id: &str, group: &str) -> Option<Guild> {
     book()
         .known
         .get(&key(self_id, group))

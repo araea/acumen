@@ -20,10 +20,10 @@
 
 mod auto;
 mod command;
-mod judge;
-mod panel;
-mod purge;
-mod roster;
+pub(crate) mod judge;
+pub(crate) mod panel;
+pub(crate) mod purge;
+pub(crate) mod roster;
 mod sheet;
 mod warn;
 mod watch;
@@ -63,7 +63,7 @@ pub struct Config {
     /// 移出后不许再申请加群。
     permanent: bool,
     list: ListConfig,
-    pace: Pace,
+    pub(crate) pace: Pace,
     warn: Warn,
     auto: Auto,
     /// 每个群单独的口径。
@@ -118,7 +118,7 @@ pub struct Pace {
     /// 歇几秒。
     rest_seconds: u32,
     /// 一次确认最多移出几人。
-    max_per_run: u32,
+    pub(crate) max_per_run: u32,
 }
 
 impl Default for Pace {
@@ -328,7 +328,7 @@ pub fn init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
             return Ok(());
         }
         let interrupted = purge::recover().await;
-        tokio::spawn(background(ctx, interrupted));
+        tokio::spawn(background(ctx, interrupted.to_vec()));
         Ok(())
     })
 }
@@ -393,7 +393,7 @@ pub(crate) fn review_access(ctx: &Context, group: &str) -> ReviewAccess {
 pub(crate) async fn review_group(ctx: &Context, writer: &LockedWriter, group: &str, access: ReviewAccess) -> Result<(GroupActivity, Option<Scan>), String> {
     let config = get_config_or_default::<Config>(ctx);
     let rule = roster::rule_for(&config, group);
-    let activity = GroupActivity::load(ctx, writer, group, &rule).await?;
+    let activity = GroupActivity::load_bound(ctx, writer, group, &rule).await?;
     let scan = if access == ReviewAccess::Ready {
         Some(roster::evaluate(ctx, writer, &config, group, &rule, &activity).await)
     } else {
@@ -443,16 +443,9 @@ pub fn handle(ctx: Context, writer: LockedWriter) -> BoxFuture<'static, Result<O
         };
         let user = raw.get_str("user_id").unwrap_or("").to_string();
         let me = ctx.bot.self_id();
-        match raw.get_str("satori_type").unwrap_or("") {
-            "guild-member-removed" if raw.get_str("operator_id").is_none_or(|op| op != me) => {
-                purge::mark(&group, &user, purge::Fate::Left);
-                return Ok(Some(ctx));
-            }
-            "message-created" if !user.is_empty() => {}
-            _ => return Ok(Some(ctx)),
+        if raw.get_str("satori_type") != Some("message-created") || user.is_empty() {
+            return Ok(Some(ctx));
         }
-        // 排着队要被移出的人说话了：这次放过他。
-        purge::mark(&group, &user, purge::Fate::Spoke);
         let config = get_config_or_default::<Config>(&ctx);
         let echo = user == me && !ctx.as_message().is_some_and(|m| m.is_manual_self());
         if echo {

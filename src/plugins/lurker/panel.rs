@@ -16,7 +16,7 @@ fn link(ctx: &Context) -> Result<(Context, LockedWriter), String> {
     super::link(ctx).ok_or_else(|| "还没连上账号，等机器人连上再来".to_string())
 }
 
-fn job_json(job: &Job, config: &Config) -> Value {
+pub(crate) fn job_json(job: &Job, config: &Config) -> Value {
     let count = |fate| job.count(fate);
     json!({
         "id": job.id,
@@ -156,7 +156,8 @@ pub async fn kick(ctx: &Context, group: &str, at: i64, ids: &[String]) -> Result
     }
     let count = targets.len();
     let job = Job {
-        id: chrono::Utc::now().timestamp_millis(),
+        id: purge::next_id(),
+        welcome: None,
         group: group.to_string(),
         group_name: scan.group_name.clone(),
         operator: String::new(),

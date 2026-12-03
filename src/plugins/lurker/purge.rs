@@ -22,7 +22,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use simd_json::derived::ValueObjectAccessAsScalar;
+use crate::plugins::welcome::moderation::{self, Batch};
 use std::time::Duration;
 
 /// 要移出的一个人。
@@ -87,6 +89,8 @@ pub struct Job {
     #[serde(default)]
     pub reply_to: String,
     pub permanent: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub welcome: Option<Batch>,
     /// 口径，回报里说「按 30 天没说话」。
     pub rule: String,
     pub created: i64,
@@ -121,7 +125,14 @@ const HISTORY: usize = 40;
 
 static BOOK: JsonState<Book> = JsonState::new(LOG_TARGET, "lurker", "jobs.json", "移出记录");
 static RUNNING: AtomicBool = AtomicBool::new(false);
-static STOP: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static STOP: Mutex<Vec<i64>> = Mutex::new(Vec::new());
+
+pub fn next_id() -> i64 {
+    static LAST: AtomicI64 = AtomicI64::new(0);
+    let now = chrono::Utc::now().timestamp_millis();
+    let last = LAST.try_update(Ordering::Relaxed, Ordering::Relaxed, |last| Some(now.max(last + 1))).unwrap();
+    now.max(last + 1)
+}
 /// 排着队的人（群, 号）；排队期间说了话、自己退了群的记进 [`MARKS`]。
 static QUEUED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 static MARKS: Mutex<Vec<(String, String, Fate)>> = Mutex::new(Vec::new());
@@ -132,11 +143,29 @@ fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
 
 /// 事件流水线报来：这个人在这个群说话了（`Fate::Spoke`）、或自己退了群（`Fate::Left`）。
 /// 排着队的话，轮到他时就不再动手。
-pub fn mark(group: &str, user: &str, fate: Fate) {
-    let queued = lock(&QUEUED).iter().any(|(g, u)| g == group && u == user);
-    if queued {
-        lock(&MARKS).push((group.to_string(), user.to_string(), fate));
+pub(crate) fn observe(event: &crate::event::Event) {
+    let fate = match event.get_str("satori_type").unwrap_or_default() {
+        "message-created" => Fate::Spoke,
+        "guild-member-removed" => Fate::Left,
+        "guild-member-added" => Fate::Skipped,
+        _ => return,
+    };
+    let (Some(group), Some(user)) = (event.get_str("group_id"), event.get_str("user_id")) else { return; };
+    let queued = lock(&QUEUED);
+    if queued.iter().any(|(g, u)| g == group && u == user) {
+        let mut marks = lock(&MARKS);
+        if !marks.iter().any(|(g, u, _)| g == group && u == user) {
+            marks.push((group.to_string(), user.to_string(), fate));
+        }
     }
+}
+
+fn marked(group: &str, user: &str) -> Option<(Fate, &'static str)> {
+    lock(&MARKS).iter().find(|(g, u, _)| g == group && u == user).map(|(_, _, fate)| (*fate, match fate {
+        Fate::Spoke => "排队时说了话",
+        Fate::Left => "排队时已退群或被移出",
+        _ => "排队时收到重新入群通知",
+    }))
 }
 
 /// 某个群现在有没有在移出、或排着队。
@@ -162,75 +191,90 @@ pub async fn history(group: Option<&str>, limit: usize) -> Vec<Job> {
 
 /// 交一批进队列。已经有一批在这个群里跑的话拒绝。
 pub async fn submit(ctx: &Context, writer: &LockedWriter, job: Job) -> Result<(), String> {
-    let group = job.group.clone();
-    let ids: Vec<String> = job.queue.iter().map(|t| t.id.clone()).collect();
+    recover().await;
     let accepted = BOOK
-        .with(|book| {
+        .update(|book| {
             if book.jobs.iter().any(|j| j.group == job.group) {
-                return false;
+                return (false, false);
             }
+            lock(&QUEUED).extend(job.queue.iter().map(|target| (job.group.clone(), target.id.clone())));
             book.jobs.push(job);
-            true
+            (true, true)
         })
         .await;
     if !accepted {
-        return Err("这个群已经有一批在移出了，发「潜水 进度」看看，或「潜水 停」先停下".into());
+        return Err("本群已有一批移出任务。请先查看原任务的进度，或停止原任务。".into());
     }
-    lock(&QUEUED).extend(ids.into_iter().map(|id| (group.clone(), id)));
     start(ctx, writer);
     Ok(())
 }
 
 /// 请这个群正在跑的那批停下（下一个人之前生效）。
 pub async fn stop(group: &str) -> bool {
-    let running = BOOK.read(|book| book.jobs.iter().any(|j| j.group == group && j.state == State::Running)).await;
-    if running {
-        lock(&STOP).push(group.to_string());
-        return true;
-    }
-    // 中断了、等着「继续」的那批：直接收进历史。
-    
-    BOOK
-        .with(|book| {
-            let Some(index) = book.jobs.iter().position(|j| j.group == group) else {
-                return false;
-            };
-            let mut job = book.jobs.remove(index);
-            finish(&mut job, State::Stopped);
-            book.history.insert(0, job);
-            book.history.truncate(HISTORY);
-            true
-        })
-        .await
+    stop_job(group, None).await
+}
+
+pub(crate) async fn stop_job(group: &str, expected: Option<i64>) -> bool {
+    recover().await;
+    BOOK.update(|book| {
+        let Some(index) = book.jobs.iter().position(|j| j.group == group && expected.is_none_or(|id| j.id == id)) else {
+            return (false, false);
+        };
+        if book.jobs[index].state == State::Running {
+            lock(&STOP).push(book.jobs[index].id);
+            return (true, false);
+        }
+        let mut job = book.jobs.remove(index);
+        finish(&mut job, State::Stopped);
+        book.history.insert(0, job);
+        book.history.truncate(HISTORY);
+        (true, true)
+    }).await
 }
 
 /// 中断了的那批接着做。
 pub async fn resume(ctx: &Context, writer: &LockedWriter, group: &str) -> Option<usize> {
     let left = BOOK
-        .with(|book| {
-            let job = book.jobs.iter_mut().find(|j| j.group == group && j.state == State::Interrupted)?;
+        .update(|book| {
+            let Some(job) = book.jobs.iter_mut().find(|j| j.group == group && j.state == State::Interrupted && j.welcome.is_none()) else {
+                return (None, false);
+            };
+            lock(&QUEUED).extend(job.queue.iter().map(|target| (job.group.clone(), target.id.clone())));
             job.state = State::Running;
-            Some((job.queue.len(), job.queue.iter().map(|t| t.id.clone()).collect::<Vec<_>>()))
+            (Some(job.queue.len()), true)
         })
         .await?;
-    lock(&QUEUED).extend(left.1.into_iter().map(|id| (group.to_string(), id)));
     start(ctx, writer);
-    Some(left.0)
+    Some(left)
 }
 
 /// 进程刚起来：上次没做完的标成「中断」，等人说「继续」。返回这些群与剩下的人数。
-pub async fn recover() -> Vec<(String, usize)> {
-    BOOK.with(|book| {
-        book.jobs
-            .iter_mut()
-            .filter(|job| job.state == State::Running)
-            .map(|job| {
+pub async fn recover() -> &'static [(String, usize)] {
+    static RECOVERED: tokio::sync::OnceCell<Vec<(String, usize)>> = tokio::sync::OnceCell::const_new();
+    RECOVERED.get_or_init(|| BOOK.update(|book| {
+        let mut interrupted = Vec::new();
+        let mut closed = Vec::new();
+        book.jobs.retain_mut(|job| {
+            if job.welcome.is_some() {
+                // 重启后必须重新看表，不沿用旧授权。已处理的逐人结果仍在历史中。
+                let mut job = job.clone();
+                finish(&mut job, State::Halted);
+                note_unverified(&mut job, "进程重启，尚未复核是否离群");
+                job.note = "进程重启，未执行的成员需重新复核".into();
+                closed.push(job);
+                return false;
+            }
+            if job.state == State::Running {
                 job.state = State::Interrupted;
-                (job.group.clone(), job.queue.len())
-            })
-            .collect()
-    })
-    .await
+                interrupted.push((job.group.clone(), job.queue.len()));
+            }
+            true
+        });
+        let changed = !interrupted.is_empty() || !closed.is_empty();
+        book.history.splice(..0, closed.into_iter().rev());
+        book.history.truncate(HISTORY);
+        (interrupted, changed)
+    })).await
 }
 
 fn start(ctx: &Context, writer: &LockedWriter) {
@@ -255,14 +299,14 @@ fn start(ctx: &Context, writer: &LockedWriter) {
     });
 }
 
-fn stopping(group: &str) -> bool {
-    lock(&STOP).iter().any(|g| g == group)
+fn stopping(id: i64) -> bool {
+    lock(&STOP).contains(&id)
 }
 
 /// 睡 `seconds` 秒，每秒看一眼要不要停。
-async fn pause(group: &str, seconds: f64) {
+async fn pause(id: i64, seconds: f64) {
     let mut left = seconds;
-    while left > 0.0 && !stopping(group) {
+    while left > 0.0 && !stopping(id) {
         let step = left.min(1.0);
         tokio::time::sleep(Duration::from_secs_f64(step)).await;
         left -= step;
@@ -276,7 +320,20 @@ fn denied(error: &(dyn std::error::Error + 'static)) -> bool {
         || ["权限", "permission", "not admin", "no privilege"].iter().any(|word| text.to_lowercase().contains(word))
 }
 
-async fn run(ctx: &Context, writer: &LockedWriter, id: i64) {
+async fn run(base: &Context, default_writer: &LockedWriter, id: i64) {
+    let Some((batch, operator)) = BOOK.read(|book| book.jobs.iter().find(|j| j.id == id)
+        .map(|j| (j.welcome.clone(), j.operator.clone()))).await else { return; };
+    let bound;
+    let (ctx, writer) = if let Some(batch) = &batch {
+        let Ok(link) = moderation::link(base, &batch.account, &batch.platform) else {
+            close(base, default_writer, id, State::Halted, "复核使用的账号已断开，请重新检查").await;
+            return;
+        };
+        bound = link;
+        (&bound.0, &bound.1)
+    } else {
+        (base, default_writer)
+    };
     let mut kicked = 0usize;
     let mut failures = 0usize;
     loop {
@@ -290,7 +347,10 @@ async fn run(ctx: &Context, writer: &LockedWriter, id: i64) {
         else {
             return;
         };
-        if stopping(&group) {
+        if stopping(id) {
+            if batch.is_some() {
+                verify(ctx, writer, id).await;
+            }
             close(ctx, writer, id, State::Stopped, "按要求停下了").await;
             return;
         }
@@ -300,27 +360,38 @@ async fn run(ctx: &Context, writer: &LockedWriter, id: i64) {
             return;
         };
         let now = chrono::Utc::now().timestamp();
-        let marked = {
-            let mut marks = lock(&MARKS);
-            let hit = marks.iter().find(|(g, u, _)| *g == group && *u == target.id).map(|m| m.2);
-            marks.retain(|(g, u, _)| !(*g == group && *u == target.id));
-            hit
-        };
-        let outcome = if let Some(fate) = marked {
-            let note = if fate == Fate::Spoke { "排队时说了话" } else { "自己退了群" };
-            Outcome { id: target.id.clone(), name: target.name.clone(), result: fate, note: note.into(), at: now }
+        let mut skip = marked(&group, &target.id).map(|(fate, note)| (fate, note.to_owned()));
+        if skip.is_none() && let Some(batch) = &batch {
+            match moderation::recheck(ctx, writer, &group, batch, &operator, &target.id).await {
+                Ok(result) => skip = result.or_else(|| marked(&group, &target.id).map(|(fate, note)| (fate, note.to_owned()))),
+                Err(reason) => {
+                    verify(ctx, writer, id).await;
+                    close(ctx, writer, id, State::Halted, &reason).await;
+                    return;
+                }
+            }
+            if stopping(id) {
+                continue;
+            }
+        }
+        let outcome = if let Some((fate, note)) = skip {
+            Outcome { id: target.id.clone(), name: target.name.clone(), result: fate, note, at: now }
         } else {
             crate::departures::expect(&group, &target.id);
-            let reply: Result<Value, _> = writer
-                .call(ctx, "guild.member.kick", json!({"guild_id": group, "user_id": target.id, "permanent": permanent}))
-                .await;
+            let reply: Result<Value, _> = if let Some(batch) = &batch {
+                writer.kick_reviewed(&ctx.bot, &batch.account, &group, &target.id).await
+            } else {
+                writer.call(ctx, "guild.member.kick", json!({"guild_id": group, "user_id": target.id, "permanent": permanent})).await
+            };
             match reply {
                 Ok(_) => {
                     kicked += 1;
                     failures = 0;
                     // 人已经不是群成员了，入群验证留档也就没有复核的意义；
                     // 与欢迎插件联动清掉，免得「留档里还有人、群里已经不在」。
-                    crate::plugins::welcome::records::forget(&ctx.bot.self_id(), &group, &target.id).await;
+                    if batch.is_none() {
+                        crate::plugins::welcome::records::forget(&ctx.bot.self_id(), &group, &target.id).await;
+                    }
                     Outcome { id: target.id.clone(), name: target.name.clone(), result: Fate::Removed, note: String::new(), at: now }
                 }
                 Err(error) => {
@@ -347,14 +418,14 @@ async fn run(ctx: &Context, writer: &LockedWriter, id: i64) {
         };
         let acted = outcome.result == Fate::Removed || outcome.result == Fate::Failed;
         record(id, outcome).await;
-        if acted {
+        if acted || batch.is_some() {
             let pace = &config.pace;
             let jitter = 0.75 + rand::random::<f64>() * 0.5;
             let mut wait = f64::from(pace.interval_seconds) * jitter;
-            if pace.burst > 0 && kicked > 0 && kicked.is_multiple_of(pace.burst as usize) {
+            if acted && pace.burst > 0 && kicked > 0 && kicked.is_multiple_of(pace.burst as usize) {
                 wait += f64::from(pace.rest_seconds);
             }
-            pause(&group, wait).await;
+            pause(id, wait).await;
         }
     }
 }
@@ -374,29 +445,41 @@ async fn record(id: i64, outcome: Outcome) {
         })
         .await;
     if let Some(group) = group {
-        lock(&QUEUED).retain(|(g, u)| !(*g == group && *u == outcome.id));
+        let mut queued = lock(&QUEUED);
+        queued.retain(|(g, u)| !(*g == group && *u == outcome.id));
+        lock(&MARKS).retain(|(g, u, _)| !(*g == group && *u == outcome.id));
     }
 }
 
 /// 做完（或停下）后拉一遍名单，以「还在不在群里」为准改正结果。
 async fn verify(ctx: &Context, writer: &LockedWriter, id: i64) {
-    let Some(group) = BOOK.read(|book| book.jobs.iter().find(|j| j.id == id).map(|j| j.group.clone())).await else {
-        return;
-    };
+    let Some((group, batch)) = BOOK.read(|book| book.jobs.iter().find(|j| j.id == id &&
+        j.done.iter().any(|outcome| matches!(outcome.result, Fate::Removed | Fate::Failed)))
+        .map(|j| (j.group.clone(), j.welcome.clone()))).await else { return; };
     // 等实现端那边的名单跟上。
     tokio::time::sleep(Duration::from_secs(3)).await;
-    let members = match super::roster::members(ctx, writer, &group, true).await {
+    if batch.as_ref().is_some_and(|batch| ctx.bot.self_id() != batch.account) {
+        for_unverified(id).await;
+        return;
+    }
+    let members = match super::roster::load_members(ctx, writer, &group, batch.is_some()).await {
+        Ok(members) if batch.as_ref().is_some_and(|batch| ctx.bot.self_id() != batch.account || !members.iter().any(|m| m.id == batch.account)) => {
+            for_unverified(id).await;
+            return;
+        }
         Ok(members) => members,
         Err(error) => {
             warn!(target: LOG_TARGET, "群 {group} 移出后核对名单失败：{error}");
+            if batch.is_some() {
+                for_unverified(id).await;
+            }
             return;
         }
     };
     let present: HashSet<&str> = members.iter().map(|m| m.id.as_str()).collect();
-    BOOK.with(|book| {
-        let Some(job) = book.jobs.iter_mut().find(|j| j.id == id) else {
-            return;
-        };
+    let cleared = BOOK.with(|book| {
+        let Some(job) = book.jobs.iter_mut().find(|j| j.id == id) else { return Vec::new(); };
+        let mut cleared = Vec::new();
         for outcome in &mut job.done {
             let here = present.contains(outcome.id.as_str());
             match outcome.result {
@@ -404,7 +487,9 @@ async fn verify(ctx: &Context, writer: &LockedWriter, id: i64) {
                     // 回执说失败，人却不在了：要么其实移出了，要么先走了一步。
                     outcome.result = Fate::Left;
                     outcome.note = "回执报错，但人已不在群里".into();
+                    cleared.push(outcome.id.clone());
                 }
+                Fate::Removed if !here => cleared.push(outcome.id.clone()),
                 Fate::Removed if here => {
                     outcome.result = Fate::Failed;
                     outcome.note = "回执说成功，人却还在群里".into();
@@ -412,8 +497,26 @@ async fn verify(ctx: &Context, writer: &LockedWriter, id: i64) {
                 _ => {}
             }
         }
-    })
-    .await;
+        cleared
+    }).await;
+    if let Some(batch) = &batch {
+        moderation::forget_reviewed(&group, batch, &cleared).await;
+    }
+}
+
+async fn for_unverified(id: i64) {
+    BOOK.with(|book| {
+        if let Some(job) = book.jobs.iter_mut().find(|j| j.id == id) {
+            note_unverified(job, "实现端回执成功，但暂未核实成员已离群，请刷新留档后确认");
+        }
+    }).await;
+}
+
+fn note_unverified(job: &mut Job, note: &str) {
+    for outcome in job.done.iter_mut().filter(|o| o.result == Fate::Removed) {
+        outcome.result = Fate::Failed;
+        outcome.note = note.into();
+    }
 }
 
 fn finish(job: &mut Job, state: State) {
@@ -433,6 +536,10 @@ async fn close(ctx: &Context, writer: &LockedWriter, id: i64, state: State, reas
             let mut job = book.jobs.remove(index);
             finish(&mut job, state);
             job.note = reason.to_string();
+            lock(&STOP).retain(|stop| *stop != id);
+            let mut queued = lock(&QUEUED);
+            queued.retain(|(g, _)| *g != job.group);
+            lock(&MARKS).retain(|(g, _, _)| *g != job.group);
             book.history.insert(0, job.clone());
             book.history.truncate(HISTORY);
             Some(job)
@@ -441,15 +548,15 @@ async fn close(ctx: &Context, writer: &LockedWriter, id: i64, state: State, reas
     let Some(job) = job else {
         return;
     };
-    lock(&STOP).retain(|g| *g != job.group);
-    lock(&QUEUED).retain(|(g, _)| *g != job.group);
-    lock(&MARKS).retain(|(g, _, _)| *g != job.group);
     let removed: Vec<String> = job.done.iter().filter(|o| o.result == Fate::Removed).map(|o| o.id.clone()).collect();
     super::warn::forget(&job.group, &removed).await;
     info!(target: LOG_TARGET, "群 {}：{}", job.group, summary(&job));
     let config = get_config_or_default::<Config>(ctx);
     let report = match job.source.as_str() {
         "auto" => config.auto.announce.then(|| super::auto::announcement(&config, &job)).flatten(),
+        "welcome-console" => None,
+        "welcome-group" if ctx.bot.self_id() == job.welcome.as_ref().map_or("", |batch| &batch.account) => Some(format!("验证留档复核｜{}", summary(&job))),
+        "welcome-group" => None,
         _ => Some(summary(&job)),
     };
     if let Some(text) = report {
@@ -493,7 +600,7 @@ pub fn summary(job: &Job) -> String {
         text.push_str(&format!("\n没移出去的：{}", failed.join("、")));
     }
     if job.state == State::Stopped && job.count(Fate::Skipped) > 0 {
-        text.push_str("\n剩下的人还在名单上，重新「潜水」看一眼再决定。");
+        text.push_str(if job.welcome.is_some() { "\n如需继续，请重新查看欢迎留档并确认。" } else { "\n剩下的人还在名单上，重新「潜水」看一眼再决定。" });
     }
     text
 }
@@ -530,6 +637,7 @@ mod tests {
             operator: String::new(),
             operator_name: String::new(),
             source: "group".into(),
+            welcome: None,
             reply_to: String::new(),
             permanent: false,
             rule: "30 天没说话".into(),

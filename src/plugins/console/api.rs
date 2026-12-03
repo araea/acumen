@@ -50,6 +50,11 @@ pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
         .route("/lurker/job", get(lurker_job))
         .route("/lurker/stop", post(lurker_stop))
         .route("/lurker/exempt", post(lurker_exempt))
+        .route("/welcome/records", get(welcome_records))
+        .route("/welcome/records/groups", get(welcome_record_groups))
+        .route("/welcome/records/kick", post(welcome_record_kick))
+        .route("/welcome/records/job", get(welcome_record_job))
+        .route("/welcome/records/stop", post(welcome_record_stop))
         // 开播提醒：按群管理主播、查开播状态、试发，整份配置一次保存。
         .route("/live_remind", get(live_remind_panel))
         .route("/live_remind/save", post(live_remind_save))
@@ -309,6 +314,7 @@ fn panel(name: &str) -> Value {
     match name {
         "autoreply" => json!("autoreply"),
         "lurker" => json!("lurker"),
+        "welcome" => json!("welcome-records"),
         "oai" => json!("oai"),
         "live_remind" => json!("live_remind"),
         _ => Value::Null,
@@ -390,6 +396,55 @@ async fn oai_save_endpoint(
 }
 
 // ---------- 潜水清理的名单面板：查、勾、移出、看进度 ----------
+
+use crate::plugins::welcome::moderation as welcome_review;
+
+#[derive(Deserialize)]
+struct WelcomeGroup {
+    account: String,
+    platform: String,
+    group: String,
+}
+
+#[derive(Deserialize)]
+struct WelcomePick {
+    ticket: String,
+    ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct WelcomeStop {
+    #[serde(flatten)]
+    group: WelcomeGroup,
+    id: i64,
+}
+
+async fn welcome_record_groups(State(console): State<Arc<Console>>) -> Json<Value> {
+    Json(welcome_review::panel_overview(console.ctx()).await)
+}
+
+async fn welcome_records(State(console): State<Arc<Console>>, Query(q): Query<WelcomeGroup>) -> Json<Value> {
+    Json(welcome_review::panel_records(console.ctx(), &q.account, &q.platform, &q.group).await)
+}
+
+async fn welcome_record_job(State(console): State<Arc<Console>>, Query(q): Query<WelcomeGroup>) -> Json<Value> {
+    Json(welcome_review::panel_job(console.ctx(), &q.account, &q.platform, &q.group).await)
+}
+
+async fn welcome_record_kick(State(console): State<Arc<Console>>, Json(body): Json<WelcomePick>) -> Response {
+    match welcome_review::panel_kick(console.ctx(), &body.ticket, &body.ids).await {
+        Ok(job) => Json(job).into_response(),
+        Err(error) => bad(error),
+    }
+}
+
+async fn welcome_record_stop(Json(body): Json<WelcomeStop>) -> Response {
+    let q = body.group;
+    match welcome_review::panel_stop(&q.account, &q.platform, &q.group, body.id).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(error) => bad(error),
+    }
+}
 
 async fn lurker(State(console): State<Arc<Console>>) -> Response {
     Json(crate::plugins::lurker::panel_overview(console.ctx()).await).into_response()

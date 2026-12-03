@@ -181,14 +181,14 @@
     return error;
   }
 
-  async function api(path, { method = "GET", body } = {}) {
+  async function api(path, { method = "GET", body, timeout = TIMEOUT } = {}) {
     const init = { method, headers: { "x-acumen-token": token }, cache: "no-store" };
     if (body !== undefined) {
       init.headers["content-type"] = "application/json";
       init.body = JSON.stringify(body);
     }
     const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), TIMEOUT);
+    const timer = setTimeout(() => abort.abort(), timeout);
     init.signal = abort.signal;
     let response;
     try {
@@ -196,7 +196,7 @@
     } catch {
       throw failure(
         abort.signal.aborted
-          ? "20 秒内没有回应，这台设备可能正忙。稍后再试。"
+          ? `${timeout / 1000} 秒内没有回应，这台设备可能正忙。稍后再试。`
           : "连不上控制台。它可能已经停止，或者网络断开了。"
       );
     } finally {
@@ -2528,6 +2528,7 @@
       ${plugin.panel === "oai" ? providersSection(sub) : ""}
       ${plugin.panel === "autoreply" ? rulesSection(sub) : ""}
       ${plugin.panel === "lurker" ? lurkerSection(sub) : ""}
+      ${plugin.panel === "welcome-records" ? welcomeRecordsSection(sub) : ""}
       ${plugin.panel === "live_remind" ? liveRemindSection(sub) : ""}
       ${liveCard(plugin)}
       ${commands}
@@ -5373,6 +5374,342 @@
   const lkInitial = (name) => [...String(name)].find((c) => /[\p{L}\p{N}]/u.test(c))?.toUpperCase() || "?";
   const lkGroupName = (id) => entryName("group", id) || lurk.data?.lists.find((list) => list.group === id)?.group_name || `群 ${id}`;
 
+  function welcomeRecordsSection(sub) {
+    setTimeout(() => {
+      const panel = $("#welcome-records");
+      if (panel && !panel.dataset.mounted) mountWelcomeRecords(panel);
+    }, 0);
+    return h`<section class="section wr" id="welcome-records" aria-labelledby="wr-title">
+      <div class="section-head">
+        ${raw(`<${sub} class="section-title" id="wr-title">`)}${icon("waving_hand")}验证留档复核${raw(`</${sub}>`)}
+      </div>
+      <div class="card wr-intro">
+        <p><strong>从留档复核，不按验证结果直接踢人</strong></p>
+        <p class="note" id="wr-rule">检查成员资格与留档后的发言，再决定是否移出。</p>
+        <div id="wr-groups"></div>
+      </div>
+      <div id="wr-job" tabindex="-1" aria-label="移出任务"></div>
+      <p id="wr-feedback" class="field-hint" role="status"></p>
+      <div id="wr-records" aria-busy="true"><div class="progress" role="progressbar" aria-label="正在读取验证留档"></div></div>
+    </section>`;
+  }
+
+  function mountWelcomeRecords(panel) {
+    panel.dataset.mounted = "true";
+    const slot = (id) => $(id, panel);
+    const groupsSlot = slot("#wr-groups");
+    const jobSlot = slot("#wr-job");
+    const recordSlot = slot("#wr-records");
+    const feedback = (text) => { slot("#wr-feedback").textContent = text; };
+    const pageSize = 30;
+    const when = (at) => new Date(at * 1000).toLocaleString("zh-CN", {
+      year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+    });
+    const form = (g) => ({ account: g.account, platform: g.platform, group: g.group });
+    const query = (g) => new URLSearchParams(form(g)).toString();
+    let book, group, view, status, poll, request = 0, jobRequest = 0;
+    let filter = "all", search = "", shown = pageSize;
+    let sending = false, stopping = false;
+    const selected = new Set();
+
+    function available() {
+      return Boolean(view?.ticket && status && !status.active && !status.busy && !sending);
+    }
+
+    function filtered() {
+      const term = search.trim().toLocaleLowerCase();
+      return (view?.entries || []).filter((row) => (filter === "all" || row.selectable) &&
+        (!term || row.name.toLocaleLowerCase().includes(term) || row.id.includes(term)));
+    }
+
+    function selectionState() {
+      if (!slot("#wr-count")) return;
+      const allowed = available();
+      for (const check of recordSlot.querySelectorAll("[data-wr-member]")) {
+        check.disabled = !allowed || (!check.checked && selected.size >= book.max);
+      }
+      const visible = new Set(filtered().slice(0, shown).map((row) => row.id));
+      const hidden = [...selected].filter((id) => !visible.has(id)).length;
+      slot("#wr-count").textContent = `已选 ${selected.size} 人${hidden ? `（${hidden} 人未显示）` : ""} · 单批最多 ${book.max} 人`;
+      slot("#wr-kick").disabled = !allowed || !selected.size;
+      slot("#wr-page-pick").disabled = !allowed || selected.size >= book.max ||
+        !filtered().slice(0, shown).some((row) => row.selectable && !selected.has(row.id));
+      slot("#wr-clear-picks").disabled = !selected.size || sending;
+    }
+
+    function paintRows() {
+      const rows = filtered();
+      const list = slot("#wr-list");
+      put(list, rows.length ? h`<ul class="wr-list" aria-label="验证留档">
+        ${rows.slice(0, shown).map((row) => h`<li class="wr-row">
+          ${row.selectable ? h`<label class="wr-check"><input type="checkbox" data-wr-member="${row.id}"
+            aria-label="选择 ${row.name}（${row.id}）"${attr(selected.has(row.id), "checked")}></label>` : ""}
+          <div class="wr-person">
+            <strong class="wr-name">${row.name}</strong>
+            <span class="field-hint">${row.id} · ${row.mode} · ${row.reason}</span>
+            <span class="field-hint">留档于 ${when(row.failed)}${row.joined > 0 ? ` · 入群于 ${when(row.joined)}` : ""}</span>
+            <div class="wr-tags">
+              ${row.check ? h`<span class="wr-tag${row.selectable ? " wr-tag-ready" : ""}">${row.check}</span>` : ""}
+              ${row.speech ? h`<span class="wr-tag">${row.speech}</span>` : ""}
+              ${row.lurker ? h`<span class="wr-tag">${row.lurker}</span>` : ""}
+            </div>
+          </div>
+        </li>`)}
+      </ul>${rows.length > shown ? h`<button class="btn btn-tonal" type="button" data-wr-more>再显示 ${Math.min(pageSize, rows.length - shown)} 人</button>` : ""}`
+        : emptyState("没有符合筛选条件的留档。", "search"));
+      slot("#wr-match").textContent = `显示 ${Math.min(rows.length, shown)} / ${rows.length} 条`;
+      selectionState();
+    }
+
+    function paintRecords() {
+      recordSlot.setAttribute("aria-busy", "false");
+      const { entries, blocked, note } = view;
+      if (!entries.length) {
+        put(recordSlot, emptyState("本群没有仍在保留期内的验证留档。", "waving_hand"));
+        return;
+      }
+      const ready = entries.filter((row) => row.selectable).length;
+      put(recordSlot, h`<div class="card wr-shelf">
+        <div class="wr-tally"><span><strong>${entries.length}</strong> 条留档</span><span><strong>${ready}</strong> 人可复核移出</span></div>
+        ${blocked ? h`<p class="wr-note">${blocked}</p>` : ""}
+        ${note ? h`<p class="field-hint">${note} 潜水结果不作为验证留档移出的条件。</p>` : ""}
+        <div class="wr-tools">
+          <label class="field"><span class="field-label">筛选状态</span><span class="select"><select id="wr-filter">
+            <option value="all">全部留档</option><option value="ready">可复核移出</option>
+          </select>${icon("keyboard_arrow_down")}</span></label>
+          <label class="field"><span class="field-label">搜索成员</span><input type="search" class="input" id="wr-search" placeholder="昵称或账号" autocomplete="off" /></label>
+        </div>
+        <p class="field-hint" id="wr-match" role="status"></p>
+        <div class="wr-selection">
+          <p id="wr-count" role="status"></p>
+          <div class="actions">
+            <button type="button" class="btn btn-text" id="wr-page-pick">选择已显示的可移出成员</button>
+            <button type="button" class="btn btn-text" id="wr-clear-picks">清空选择</button>
+            <button type="button" class="btn btn-outlined btn-danger" id="wr-kick">复核并移出…</button>
+          </div>
+        </div>
+        <div id="wr-list"></div>
+      </div>`);
+      slot("#wr-filter").value = filter;
+      slot("#wr-search").value = search;
+      paintRows();
+    }
+
+    async function loadRecords() {
+      const g = group;
+      if (!g) return;
+      const turn = ++request;
+      view = null;
+      selected.clear();
+      shown = pageSize;
+      recordSlot.setAttribute("aria-busy", "true");
+      put(recordSlot, h`<div class="progress" role="progressbar" aria-label="正在核对成员与发言"></div>`);
+      try {
+        const next = await api(`/welcome/records?${query(g)}`, { timeout: 75000 });
+        if (turn !== request || !panel.isConnected) return;
+        view = next;
+        paintRecords();
+      } catch (error) {
+        if (turn !== request || !panel.isConnected) return;
+        recordSlot.setAttribute("aria-busy", "false");
+        put(recordSlot, h`<p class="wr-note" role="alert">无法读取留档：${error.message}</p>`);
+      }
+    }
+
+    function paintJob(next) {
+      const old = status?.active || status?.last;
+      const job = next.active || next.last;
+      const running = Boolean(next.active);
+      const dirty = !status || status.busy !== next.busy || status.active?.id !== next.active?.id ||
+        old?.id !== job?.id || old?.left !== job?.left || old?.state !== job?.state;
+      status = next;
+      selectionState();
+      if (!dirty) return;
+      const open = $("details", jobSlot)?.open;
+      const focus = jobSlot.contains(document.activeElement);
+      const focused = document.activeElement?.tagName;
+      const names = { removed: "已移出", spoke: "已发言，保留", left: "已不在群内", failed: "未确认移出", skipped: "未执行" };
+      put(jobSlot, h`${next.busy ? h`<p class="wr-note" role="status">本群另有移出任务，请等待该任务结束。</p>` : ""}
+        ${job ? h`<div class="card wr-job">
+          <div class="wr-job-head"><strong>${running ? "正在复核移出" : "最近一次复核移出"}</strong>
+            ${running ? h`<button class="btn btn-outlined" type="button" data-wr-stop${attr(stopping, "disabled")}>停止任务</button>` : h`<span class="field-hint">${when(job.created)}</span>`}
+          </div>
+          ${running ? h`<progress max="${job.total}" value="${job.total - job.left}" aria-label="移出任务进度"></progress>` : ""}
+          <p class="note" role="status">${running ? `已处理 ${job.total - job.left} / ${job.total} 人，暂报移出 ${job.removed} 人。` : job.summary.split("\n")[0]}</p>
+          ${job.done.length ? h`<details${attr(Boolean(open), "open")}><summary>逐人结果（${job.done.length} 人）</summary>
+            <ul>${job.done.map((d) => h`<li>${d.name}（${d.id}）：${names[d.result] || d.result}${d.note ? ` · ${d.note}` : ""}</li>`)}</ul>
+          </details>` : ""}
+        </div>` : ""}`);
+      if (focus) (focused === "SUMMARY" ? $("summary", jobSlot) : $("[data-wr-stop]", jobSlot))?.focus({ preventScroll: true });
+      if (focus && !jobSlot.contains(document.activeElement)) jobSlot.focus({ preventScroll: true });
+      if (old && !running && (job?.id === old.id || status.busy === false) && old.state === "running") {
+        if (view) view.ticket = null;
+        selectionState();
+        feedback(job?.id === old.id ? job.summary.split("\n")[0] : "移出任务状态已更新。");
+        if (!recordSlot.contains(document.activeElement)) void loadRecords();
+      }
+    }
+
+    async function loadJob() {
+      clearTimeout(poll);
+      const g = group;
+      if (!g || !panel.isConnected) return;
+      const turn = ++jobRequest;
+      const current = () => turn === jobRequest && group === g && panel.isConnected;
+      try {
+        const next = await api(`/welcome/records/job?${query(g)}`);
+        if (current()) paintJob(next);
+      } catch (error) {
+        if (current()) feedback(`暂时无法读取任务状态：${error.message}`);
+      } finally {
+        if (current()) {
+          clearTimeout(poll);
+          poll = setTimeout(loadJob, status?.active ? 3000 : 10000);
+        }
+      }
+    }
+
+    function activate(g) {
+      group = g;
+      request++;
+      status = null;
+      filter = "all";
+      search = "";
+      feedback("");
+      put(jobSlot, "");
+      void loadJob();
+      void loadRecords();
+    }
+
+    async function loadGroups() {
+      try {
+        book = await api("/welcome/records/groups");
+        if (!panel.isConnected) return;
+        slot("#wr-rule").textContent = `留档保留 ${book.days} 天。观察满 ${book.hours} 小时且有可靠证据表明未发言，才可手动移出；已发言不等于补通过验证。`;
+        if (!book.groups.length) {
+          put(groupsSlot, "");
+          recordSlot.setAttribute("aria-busy", "false");
+          put(recordSlot, h`${emptyState("没有可查看的验证留档或移出任务。", "waving_hand")}
+            <button class="btn btn-tonal" type="button" data-wr-retry>刷新群聊</button>`);
+          return;
+        }
+        const index = Math.max(0, book.groups.findIndex((g) => group && query(g) === query(group)));
+        put(groupsSlot, h`<div class="wr-tools">
+          <label class="field"><span class="field-label">群聊</span><span class="select"><select id="wr-group">
+            ${book.groups.map((g, i) => h`<option value="${i}">${g.name === g.group ? g.group : `${g.name}（${g.group}）`} · 账号 ${g.account}${g.connected ? "" : " · 未连接"}</option>`)}
+          </select>${icon("keyboard_arrow_down")}</span></label>
+          <button class="btn btn-tonal" type="button" data-wr-refresh>${icon("refresh")}刷新留档</button>
+        </div>`);
+        slot("#wr-group").value = String(index);
+        activate(book.groups[index]);
+      } catch (error) {
+        if (!panel.isConnected) return;
+        recordSlot.setAttribute("aria-busy", "false");
+        put(recordSlot, h`<p class="wr-note" role="alert">无法读取群聊：${error.message}</p><button class="btn btn-tonal" data-wr-retry type="button">重试</button>`);
+      }
+    }
+
+    async function kick() {
+      if (!available() || !selected.size) return;
+      const g = group;
+      const scan = view;
+      const picked = scan.entries.filter((row) => selected.has(row.id));
+      sending = true;
+      try {
+        const ok = await confirmAction({
+          title: `从「${g.name}」移出 ${picked.length} 人？`,
+          body: "机器人会逐人重新核对成员和发言证据。已发言、受保护或证据不足的人会留下。移出不可撤销，不会禁止重新申请加群。",
+          detailLabel: "本次复核的成员", detail: picked.map((row) => `${row.name}（${row.id}）`).join("\n"),
+          cancel: "保留成员", confirm: `复核并移出 ${picked.length} 人`, danger: true,
+        });
+        if (!ok || !panel.isConnected || group !== g || view !== scan) return;
+        selectionState();
+        try {
+          const job = await api("/welcome/records/kick", { method: "POST", body: { ticket: scan.ticket, ids: picked.map((row) => row.id) } });
+          if (!panel.isConnected || group !== g) return;
+          scan.ticket = null;
+          selected.clear();
+          paintRecords();
+          paintJob({ active: job, last: status?.last, busy: false });
+          feedback(`已提交 ${picked.length} 人，正在等待逐人复核。`);
+          jobSlot.focus({ preventScroll: true });
+        } catch (error) {
+          if (panel.isConnected && group === g) {
+            scan.ticket = null;
+            feedback(error.status ? error.message : "未收到提交结果。请先查看任务状态，确认后再刷新留档。");
+            slot("[data-wr-refresh]")?.focus({ preventScroll: true });
+          }
+        } finally { void loadJob(); }
+      } finally {
+        sending = false;
+        if (panel.isConnected) selectionState();
+      }
+    }
+
+    panel.addEventListener("change", (event) => {
+      const target = event.target;
+      if (target.id === "wr-group") activate(book.groups[Number(target.value)]);
+      if (target.id === "wr-filter") { filter = target.value; shown = pageSize; paintRows(); }
+      if (target.matches("[data-wr-member]")) {
+        if (target.checked) selected.add(target.dataset.wrMember);
+        else selected.delete(target.dataset.wrMember);
+        selectionState();
+      }
+    });
+    panel.addEventListener("input", (event) => {
+      if (event.target.id === "wr-search") { search = event.target.value; shown = pageSize; paintRows(); }
+    });
+    panel.addEventListener("click", async (event) => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      if (button.matches("[data-wr-retry]")) {
+        button.disabled = true;
+        await loadGroups();
+        (slot("#wr-group") || slot("[data-wr-retry]"))?.focus();
+        return;
+      }
+      if (button.matches("[data-wr-refresh]")) {
+        feedback(""); void loadJob(); return void loadRecords();
+      }
+      if (button.id === "wr-kick") return void kick();
+      if (button.matches("[data-wr-more]")) {
+        const firstNew = shown;
+        shown += pageSize;
+        paintRows();
+        const row = slot("#wr-list").querySelectorAll(".wr-row")[firstNew];
+        if (row) { row.tabIndex = -1; row.focus(); }
+      }
+      if (button.id === "wr-clear-picks" || button.id === "wr-page-pick") {
+        if (button.id === "wr-clear-picks") selected.clear();
+        else for (const row of filtered().slice(0, shown)) {
+          if (selected.size >= book.max) break;
+          if (row.selectable) selected.add(row.id);
+        }
+        for (const check of recordSlot.querySelectorAll("[data-wr-member]")) check.checked = selected.has(check.dataset.wrMember);
+        selectionState();
+        if (button.disabled) (selected.size ? slot("#wr-clear-picks") : slot("#wr-filter"))?.focus();
+      }
+      if (button.matches("[data-wr-stop]") && status?.active && !stopping) {
+        const g = group;
+        const id = status.active.id;
+        stopping = true;
+        button.disabled = true;
+        jobSlot.focus({ preventScroll: true });
+        try {
+          await api("/welcome/records/stop", { method: "POST", body: { ...form(g), id } });
+          if (group === g && panel.isConnected) feedback("已请求停止；正在执行的那一步不能撤销。");
+        } catch (error) {
+          if (group === g && panel.isConnected) feedback(error.message);
+        } finally {
+          stopping = false;
+          if (button.isConnected) button.disabled = false;
+          void loadJob();
+        }
+      }
+    });
+    void loadGroups();
+  }
+
   function lurkerSection(sub) {
     clearTimeout(lurk.mounting);
     lurk.mounting = setTimeout(() => void lurkerMount(), 0);
@@ -5888,7 +6225,8 @@
 
   function lurkerHistory(history) {
     const when = (at) => new Date(at * 1000).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-    const who = { group: (job) => job.operator_name || job.operator, console: () => "控制台", auto: () => "自动清理" };
+    const who = { group: (job) => job.operator_name || job.operator, console: () => "控制台", auto: () => "自动清理",
+      "welcome-console": () => "欢迎留档 · 控制台", "welcome-group": (job) => `欢迎留档 · ${job.operator_name}` };
     return h`<details class="memory lk-history" id="lk-history">
       <summary class="state">
         <span class="item-leading" aria-hidden="true">${icon("history")}</span>

@@ -152,7 +152,8 @@ fn target(entry: &roster::Entry) -> Target {
 fn job_of(scan: &Scan, config: &Config, queue: Vec<Target>) -> Job {
     let now = chrono::Utc::now().timestamp();
     Job {
-        id: chrono::Utc::now().timestamp_millis(),
+        id: purge::next_id(),
+        welcome: None,
         group: scan.group.clone(),
         group_name: scan.group_name.clone(),
         operator: String::new(),

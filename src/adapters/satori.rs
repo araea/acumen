@@ -375,7 +375,25 @@ impl SatoriClient {
         self.post(&ctx.bot, method, params).await
     }
 
-    async fn post<R>(&self, bot: &BotStatus, method: &str, params: Value) -> Result<R, BotError>
+    /// 需要绑定已复核账号的操作，不按全局 ID 目录换线路。
+    pub(crate) async fn post<R>(&self, bot: &BotStatus, method: &str, params: Value) -> Result<R, BotError>
+    where
+        R: serde::de::DeserializeOwned,
+    {
+        self.post_inner(bot, method, params, true).await
+    }
+
+    /// 已复核的移出动作只发一次；即使服务端请稍后重试，也不能跳过重新复核。
+    pub(crate) async fn kick_reviewed(&self, bot: &BotStatus, account: &str, group: &str, user: &str) -> Result<Value, BotError> {
+        let identity = bot.login_user.get();
+        if identity.id != account {
+            return Err("登录账号已变化，拒绝移出".into());
+        }
+        let bot = BotStatus { login_user: identity.as_ref().clone().into(), ..bot.clone() };
+        self.post_inner(&bot, "guild.member.kick", json!({"guild_id": group, "user_id": user, "permanent": false}), false).await
+    }
+
+    async fn post_inner<R>(&self, bot: &BotStatus, method: &str, params: Value, retry: bool) -> Result<R, BotError>
     where
         R: serde::de::DeserializeOwned,
     {
@@ -400,20 +418,25 @@ impl SatoriClient {
         // QQ/Satori 主进程若被 OEM freezer 暂停，loopback HTTP 也可能无限等待。
         // message.create 留出 30 秒排队、45 秒媒体确认/重试及转换余量。
         let timeout = Duration::from_secs(if method == "message.create" { 100 } else { 65 });
-        let bytes = self
-            .round_trip(method, || {
-                let mut request = self
-                    .http
-                    .post(&url)
-                    .header("Satori-Platform", &bot.platform)
-                    .header("Satori-User-ID", &bot.login_user.get().id)
-                    .json(&params);
-                if let Some(token) = &self.token {
-                    request = request.bearer_auth(token);
-                }
-                request.timeout(timeout)
-            })
-            .await?;
+        let request = || {
+            let mut request = self.http.post(&url)
+                .header("Satori-Platform", &bot.platform)
+                .header("Satori-User-ID", &bot.login_user.get().id)
+                .json(&params);
+            if let Some(token) = &self.token {
+                request = request.bearer_auth(token);
+            }
+            request.timeout(timeout)
+        };
+        let bytes = if retry {
+            self.round_trip(method, request).await?
+        } else {
+            let (status, _, bytes) = read_reply(request().send().await?).await?;
+            if !status.is_success() {
+                return Err(api_error(method, status, &bytes));
+            }
+            bytes
+        };
         let value = decode_response(method, &bytes)?;
         Ok(serde_json::from_value(value)?)
     }
@@ -1249,6 +1272,7 @@ async fn listen(
                         };
                         // 时效锚点要和实现端的记账一致，必须先于插件流水线记下。
                         note_inbound(&event);
+                        plugins::lurker::purge::observe(&event);
                         note_owner(
                             writer,
                             ["group_id", "user_id", "channel_id"]

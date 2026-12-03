@@ -1,9 +1,6 @@
-//! 「只记一笔，不处理」的留档：独立保存、限期保留，并与潜水名单做一次只读联动。
-//!
-//! 留档区分「谁没完成入群验证」「留档后有没有发言」和「谁符合潜水口径」。
-//! 展示时只读核对发言与潜水；不刷新操作序号、不改变判定与清理队列。
+//! 未通过验证的限期留档。发言复核与潜水判定分别展示，查询不会覆盖潜水名单。
 
-use super::{Config, LOG_TARGET, Pending, VerifyConfig};
+use super::{Config, LOG_TARGET, Pending, VerifyConfig, moderation};
 use crate::adapters::satori::{LockedWriter, send_msg};
 use crate::event::Context;
 use crate::message::Message;
@@ -26,17 +23,33 @@ const RECORD_CSS: &str = include_str!("../../../res/cards/welcome-records.css");
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub(super) struct Record {
-    self_id: String,
-    group: String,
+    pub(super) self_id: String,
+    pub(super) group: String,
+    #[serde(default)]
+    pub(super) revision: String,
     pub(super) user_id: String,
     pub(super) name: String,
     /// 进群时刻；旧数据或实现端没给时为 0。
-    joined_at: i64,
-    failed_at: i64,
-    mode: String,
+    pub(super) joined_at: i64,
+    pub(super) failed_at: i64,
+    pub(super) mode: String,
     /// timeout / attempts。
-    reason: String,
-    attempts: u32,
+    pub(super) reason: String,
+    pub(super) attempts: u32,
+}
+
+impl Record {
+    pub(super) fn matches_pick(&self, pick: &moderation::Pick) -> bool {
+        self.user_id == pick.id && self.revision() == pick.revision
+    }
+
+    pub(super) fn revision(&self) -> String {
+        if self.revision.is_empty() {
+            format!("{}:{}", self.failed_at, self.joined_at)
+        } else {
+            self.revision.clone()
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -87,6 +100,7 @@ pub(super) async fn remember(p: &Pending, reason: &str, verify: &VerifyConfig) {
         self_id: p.self_id.clone(),
         group: p.group.clone(),
         user_id: p.user_id.clone(),
+        revision: format!("{:032x}", rand::random::<u128>()),
         name: p.name.clone(),
         joined_at: p.joined_at,
         failed_at: now(),
@@ -156,6 +170,22 @@ pub(super) async fn list(config: &Config, self_id: &str, group: &str) -> Vec<Rec
         .await
 }
 
+pub(super) async fn all(config: &Config) -> Vec<Record> {
+    ARCHIVE.update(|archive| {
+        let changed = prune(archive, &config.verify, now());
+        (archive.entries.clone(), changed)
+    }).await
+}
+
+pub(super) async fn forget_matching(account: &str, group: &str, picks: &[&moderation::Pick]) {
+    ARCHIVE.update(|archive| {
+        let before = archive.entries.len();
+        archive.entries.retain(|record| !(record.self_id == account && record.group == group
+            && picks.iter().any(|pick| record.matches_pick(pick))));
+        ((), archive.entries.len() != before)
+    }).await;
+}
+
 /// 给潜水判定贴标签用的只读视图。即使欢迎插件后来关了，仍在保留期内的留档也不会突然消失。
 pub(crate) async fn verification_marks(ctx: &Context, group: &str) -> HashMap<String, i64> {
     let config = get_config_or_default::<Config>(ctx);
@@ -182,14 +212,14 @@ enum Mark {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Speech {
+pub(super) enum Speech {
     Spoke(i64),
     SpokeOn(i64),
     Silent,
     Unknown,
 }
 
-fn speech_after(failed: i64, local: Option<i64>, platform: Option<i64>, local_day: Option<i64>) -> Speech {
+pub(super) fn speech_after(failed: i64, local: Option<i64>, platform: Option<i64>, local_day: Option<i64>) -> Speech {
     let exact = local.into_iter().chain(platform).max().unwrap_or(0);
     if let Some(day) = local_day.and_then(activity::day_first)
         && day > failed.max(exact)
@@ -209,7 +239,7 @@ fn speech_after(failed: i64, local: Option<i64>, platform: Option<i64>, local_da
     }
 }
 
-fn speech_label(speech: Speech) -> (&'static str, String) {
+pub(super) fn speech_label(speech: Speech) -> (&'static str, String) {
     match speech {
         Speech::Spoke(at) => ("spoken", format!("留档后已发言 · 最近 {}", stamp(at))),
         Speech::SpokeOn(day) => {
@@ -223,17 +253,24 @@ fn speech_label(speech: Speech) -> (&'static str, String) {
     }
 }
 
-struct Review {
-    group_name: String,
+pub(super) struct Review {
+    pub(super) group_name: String,
     marks: HashMap<String, Mark>,
-    speech: HashMap<String, Speech>,
-    note: Option<String>,
+    pub(super) speech: HashMap<String, Speech>,
+    pub(super) checks: HashMap<String, moderation::Check>,
+    pub(super) note: Option<String>,
+    pub(super) blocked: Option<String>,
 }
 
-async fn review(ctx: &Context, writer: &LockedWriter, group: &str, records: &[Record], page: &[Record]) -> Review {
+impl Review {
+    pub(super) fn lurker_label(&self, id: &str) -> Option<&'static str> {
+        self.marks.get(id).map(|mark| mark_label(mark).1)
+    }
+}
+
+pub(super) async fn review(ctx: &Context, writer: &LockedWriter, group: &str, records: &[Record], page: &[Record]) -> Review {
     let access = lurker::review_access(ctx, group);
-    let users = page.iter().filter(|r| r.mode == "any")
-        .map(|r| (r.user_id.as_str(), r.failed_at)).collect::<Vec<_>>();
+    let users = page.iter().map(|r| (r.user_id.as_str(), r.failed_at)).collect::<Vec<_>>();
     let (local, group_review) = tokio::join!(
         activity::last_messages(&ctx.db, group, &users, now()),
         async {
@@ -244,6 +281,7 @@ async fn review(ctx: &Context, writer: &LockedWriter, group: &str, records: &[Re
             }
         },
     );
+    let has_local = local.is_ok();
     let local = local.unwrap_or_else(|error| {
         warn!(target: LOG_TARGET, "群 {group} 的留档不能读取原始发言：{error}");
         HashMap::new()
@@ -265,7 +303,7 @@ async fn review(ctx: &Context, writer: &LockedWriter, group: &str, records: &[Re
             (None, None)
         }
     };
-    let speech = users.into_iter().map(|(id, failed)| {
+    let speech: HashMap<_, _> = users.into_iter().map(|(id, failed)| {
         let local = local.get(id).copied();
         let status = match activity.as_ref().map(|a| a.member_times(id, failed)) {
             Some(None) => Speech::Unknown, // 不在当前成员名单，或已经是另一次入群。
@@ -273,6 +311,20 @@ async fn review(ctx: &Context, writer: &LockedWriter, group: &str, records: &[Re
             None => speech_after(failed, local, None, None),
         };
         (id.to_owned(), status)
+    }).collect();
+    let policy = moderation::Policy::new(ctx, group);
+    let blocked = policy.available(ctx, group, moderation::channel(ctx, group)).err().or_else(|| {
+        if !has_local || activity.is_none() {
+            Some("暂未核实成员与发言记录，刷新后再试。".into())
+        } else if !activity.as_ref().is_some_and(|members| policy.can_kick(members)) {
+            Some("登录账号不是本群群主或管理员，暂不可移出。".into())
+        } else {
+            None
+        }
+    });
+    let checks = page.iter().map(|record| {
+        let check = policy.check(record, activity.as_ref(), speech[&record.user_id]);
+        (record.user_id.clone(), check)
     }).collect();
     let mut marks = HashMap::new();
     let group_name = if let Some(scan) = scan {
@@ -292,7 +344,7 @@ async fn review(ctx: &Context, writer: &LockedWriter, group: &str, records: &[Re
     } else {
         super::group_info(ctx, writer, group).await.name
     };
-    Review { group_name, marks, speech, note }
+    Review { group_name, marks, speech, checks, note, blocked }
 }
 
 fn mark_label(mark: &Mark) -> (&'static str, &'static str) {
@@ -303,7 +355,7 @@ fn mark_label(mark: &Mark) -> (&'static str, &'static str) {
     }
 }
 
-fn mode_label(mode: &str) -> &str {
+pub(super) fn mode_label(mode: &str) -> &str {
     match mode {
         "code" => "验证码",
         "math" => "加法题",
@@ -312,7 +364,7 @@ fn mode_label(mode: &str) -> &str {
     }
 }
 
-fn reason_label(record: &Record) -> String {
+pub(super) fn reason_label(record: &Record) -> String {
     if record.reason == "attempts" {
         format!("答错 {} 次", record.attempts)
     } else {
@@ -357,6 +409,9 @@ fn row(record: &Record, review: &Review, no: usize) -> String {
     if let Some(&speech) = review.speech.get(&record.user_id) {
         let (class, label) = speech_label(speech);
         let _ = write!(tags, r#"<span class="tag review {class}">{}</span>"#, esc(&label));
+    }
+    if review.blocked.is_none() && review.checks.get(&record.user_id).is_some_and(moderation::Check::selectable) {
+        tags.push_str(r#"<span class="tag review needs-review">可复核移出</span>"#);
     }
     if let Some(mark) = review.marks.get(&record.user_id) {
         let (class, label) = mark_label(mark);
@@ -424,12 +479,8 @@ fn page_html(
         verify.record_limit,
         esc(prefix),
     );
-    if !review.speech.is_empty() {
-        footer.push_str("<p><b>发言状态：</b>仅核对「任意消息」模式的留档后发言；不补判验证，也不作为移出依据。记录不足时显示「发言情况不明」。</p>");
-    }
-    if reviewed {
-        let _ = write!(footer, "<p><b>移出群聊：</b>请用「<span class=\"cmd\">{}潜水</span>」另查可操作名单，按潜水规则处理。这页的编号只用于清除留档。</p>", esc(prefix));
-    }
+    let _ = write!(footer, "<p><b>复核移出：</b>观察满 {} 小时、且有可靠证据表明留档后未发言的在群普通成员才可选。已发言不等于补通过验证。</p>", verify.record_review_hours);
+    let _ = write!(footer, "<p>{}</p>", esc(&removal_hint(review, prefix)));
     if pages > 1 {
         let _ = write!(
             footer,
@@ -464,10 +515,12 @@ fn text_page(
     pages: usize,
     total: usize,
     review: &Review,
+    prefix: &str,
 ) -> String {
     let mut lines = vec![
         format!("入群验证留档｜{group_name}（共 {total} 人，第 {page}/{pages} 页）"),
-        "未通过验证不等于潜水。这里的编号只用于清除留档；若要移出群聊，请另查「潜水」名单。".into(),
+        "未通过验证不等于潜水。清除只删留档，不移出成员。".into(),
+        removal_hint(review, prefix),
     ];
     if let Some(note) = &review.note {
         lines.push(note.clone());
@@ -485,12 +538,21 @@ fn text_page(
         if let Some(&speech) = review.speech.get(&record.user_id) {
             let _ = write!(line, "｜{}", speech_label(speech).1);
         }
+        if review.blocked.is_none() && review.checks.get(&record.user_id).is_some_and(moderation::Check::selectable) {
+            line.push_str("｜可复核移出");
+        }
         if let Some(mark) = review.marks.get(&record.user_id) {
             let _ = write!(line, "｜{}", mark_label(mark).1);
         }
         lines.push(line);
     }
     lines.join("\n")
+}
+
+fn removal_hint(review: &Review, prefix: &str) -> String {
+    review.blocked.clone().unwrap_or_else(|| format!(
+        "管理员可用「{prefix}欢迎 记录 踢 序号」选择本人刚查看页面中标有「可复核移出」的人；再发「{prefix}欢迎 记录 确认移出」才执行。"
+    ))
 }
 
 /// 发一页留档。出图失败时退回内容完全等价的文字，不多发一张摘要造成刷屏。
@@ -501,7 +563,11 @@ pub(super) async fn show(
     group: &str,
     page: usize,
     reply_to: &str,
+    staff: bool,
 ) -> Result<(), PluginError> {
+    if staff {
+        moderation::page_begin(ctx, group, reply_to);
+    }
     let me = ctx.bot.self_id();
     let all = list(config, &me, group).await;
     if all.is_empty() {
@@ -576,7 +642,7 @@ pub(super) async fn show(
         }
         Err(error) => {
             warn!(target: LOG_TARGET, "群 {group} 的验证留档没出成图，改发文字：{error}");
-            let text = text_page(&review.group_name, records, page, pages, all.len(), &review);
+            let text = text_page(&review.group_name, records, page, pages, all.len(), &review, &prefix);
             send_msg(
                 ctx,
                 writer.clone(),
@@ -586,6 +652,9 @@ pub(super) async fn show(
             )
             .await?;
         }
+    }
+    if staff {
+        moderation::page_ready(ctx, group, reply_to, start, all.len(), records, &review);
     }
     Ok(())
 }
@@ -597,6 +666,7 @@ mod tests {
     fn record(group: &str, user: &str, failed_at: i64) -> Record {
         Record {
             self_id: "bot".into(),
+            revision: String::new(),
             group: group.into(),
             user_id: user.into(),
             name: user.into(),

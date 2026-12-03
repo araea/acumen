@@ -28,6 +28,7 @@
 //! 管、但不凶」——后果写明白（多久、会怎样），不加感叹号堆砌与「警告」字样。欢迎词给了
 //! 三种说法轮着用，群里天天进人也不像复读机。
 
+pub(crate) mod moderation;
 pub(crate) mod records;
 
 use crate::adapters::satori::{LockedWriter, api, guilds, send_msg, send_msg_id};
@@ -159,6 +160,8 @@ struct VerifyConfig {
     record_days: u32,
     /// 每个账号、每个群最多保留多少人的留档；超额先移除最旧的。
     record_limit: u32,
+    /// 未通过后至少观察多少小时，才可人工复核移出。
+    record_review_hours: u32,
     /// action = mute 时禁言多久（秒）。
     mute_seconds: u64,
     /// 移出时拒绝再次申请。
@@ -249,6 +252,7 @@ impl Default for VerifyConfig {
             action: "kick".into(),
             record_days: 90,
             record_limit: 200,
+            record_review_hours: 24,
             mute_seconds: 86400,
             kick_permanent: false,
             recall_unverified: false,
@@ -465,6 +469,9 @@ impl PluginConfig for Config {
         }
         if !(10..=1000).contains(&verify.record_limit) {
             return Err("verify.record_limit 须在 10–1000 人之间".into());
+        }
+        if !(1..=168).contains(&verify.record_review_hours) {
+            return Err("verify.record_review_hours 须在 1–168 小时之间".into());
         }
         if verify.attempts > 20 {
             return Err("verify.attempts 最多 20 次（0 = 不限）".into());
@@ -1104,9 +1111,9 @@ pub fn handle(ctx: Context, writer: LockedWriter) -> BoxFuture<'static, Result<O
         // 直接命中缓存，不必让新人在门口等一次现查。记着且没过期时这里只是查一下表。
         if matches!(kind, "message-created" | "guild-member-request") && config.for_group(&group).verify {
             api::warm_own_role(&ctx, &writer, &group);
-            if kind == "message-created" && !user.is_empty() && user != me {
-                spoke(&me, &group, &user);
-            }
+        }
+        if kind == "message-created" && !user.is_empty() && user != me {
+            spoke(&me, &group, &user);
         }
         let consumed = match kind {
             "guild-member-added" if user != me => {
@@ -1877,7 +1884,9 @@ fn usage() -> String {
      「欢迎 放行 @某人」让待验证的新人直接通过\n\
      「欢迎 记录 [页码]」查看未通过验证的留档，并核对真正的潜水状态\n\
      「欢迎 记录 清除 1-20 25」按编号批量清除留档，也可以「全部」「全部 除 3 7」；\n\
-     回「确认清除」才删。清除留档不会移出群，也不改动潜水名单"
+     回「确认清除」才删。清除留档不会移出群，也不改动潜水名单\n\
+     「欢迎 记录 踢 1-3」从本人刚查看的一页选可复核移出的人，再发「欢迎 记录 确认移出」；\n\
+     可发「欢迎 记录 取消移出」「欢迎 记录 进度」「欢迎 记录 停止移出」"
         .into()
 }
 
@@ -1909,15 +1918,15 @@ fn take_clear_plan(group: &str, operator: &str) -> Option<ClearPlan> {
     Some(plans.remove(index))
 }
 
-/// 不带前缀的「确认 / 取消」：这个人有一件等着确认的批量清除时才接。
+/// 清除留档和移出群聊各有自己的明确确认，不接受会话中的泛用「确认 / 取消」。
 async fn answer_clear(ctx: &Context, writer: &LockedWriter, group: &str) -> Result<bool, PluginError> {
     let Some(message) = ctx.as_message() else {
         return Ok(false);
     };
     let text = message.text().trim().trim_start_matches(|c: char| !c.is_alphanumeric());
     let word = text.trim_end_matches(['。', '！', '!', '.', ' ']);
-    let yes = matches!(word, "确认" | "确定" | "确认清除" | "确定清除" | "清除确认");
-    let no = matches!(word, "取消" | "算了" | "不了" | "否" | "取消清除");
+    let yes = word == "确认清除";
+    let no = word == "取消清除";
     if !yes && !no {
         return Ok(false);
     }
@@ -1941,6 +1950,9 @@ async fn answer_clear(ctx: &Context, writer: &LockedWriter, group: &str) -> Resu
     let Some(plan) = take_clear_plan(group, &user) else {
         return Ok(false);
     };
+    if !crate::access::is_group_staff(ctx, writer, group).await {
+        return Ok(true);
+    }
     let removed = records::clear(&ctx.bot.self_id(), group, &plan.ids).await;
     let mut text = if removed.is_empty() {
         "这些人的留档已经不在本群了（可能刚通过、退群或过期），没有要删的。".to_string()
@@ -2002,7 +2014,7 @@ async fn plan_clear(
         .collect::<Vec<_>>()
         .join("、");
     let text = format!(
-        "将清除 {} 条留档：{}{}。\n留档只用于复核，清除不会移出群，也不改动潜水名单。\n{}",
+        "将清除 {} 条留档：{}{}。\n清除只删留档，不会移出群。\n{} 分钟内回「确认清除」才删，或回「取消清除」。",
         picked.len(),
         shown,
         if picked.len() > 6 { format!(" 等 {} 人", picked.len()) } else { String::new() },
@@ -2047,17 +2059,19 @@ async fn run_command(ctx: &Context, writer: &LockedWriter, config: &Config, grou
     let prefixed = !command::get_prefixes(ctx).iter().all(String::is_empty);
     // 只是看的（设置、留档、用法）谁都能用；预览会在群里发提示，放行、清除留档是动手，
     // 这几样要群主、管理员与号主。
-    let clears = matches!(word, "记录" | "留档")
-        && ["清除", "移除", "删除"].iter().any(|kw| rest.starts_with(kw));
+    let record_op = rest.split_whitespace().next().unwrap_or_default();
+    let moderation_op = matches!(record_op, "踢" | "移出" | "确认移出" | "取消移出" | "进度" | "停止移出");
+    let clear_kw = ["清除", "移除", "删除"].into_iter().find(|kw| rest.starts_with(kw));
     let viewing = matches!(word, "" | "状态" | "设置" | "帮助" | "-h" | "help")
-        || (matches!(word, "记录" | "留档") && !clears);
+        || (matches!(word, "记录" | "留档") && clear_kw.is_none() && !moderation_op);
     let staff = crate::access::is_group_staff(ctx, writer, group).await;
     if !staff && !viewing {
         // 没有指令前缀时「欢迎 新朋友」只是在聊天，不接话。
-        if !prefixed || !matches!(word, "预览" | "试试" | "测试" | "记录" | "留档" | "放行" | "通过") {
+        let recognized = prefixed && matches!(word, "预览" | "试试" | "测试" | "记录" | "留档" | "放行" | "通过");
+        if !(recognized || matches!(word, "记录" | "留档") && moderation_op) {
             return Ok(false);
         }
-        reply("预览、放行和清除留档要群主或管理员来；设置和留档谁都能看。".into()).await?;
+        reply("预览、放行、清除和复核移出要群主或管理员来；设置和留档谁都能看。".into()).await?;
         return Ok(true);
     }
     match word {
@@ -2069,8 +2083,15 @@ async fn run_command(ctx: &Context, writer: &LockedWriter, config: &Config, grou
             }
         }
         "记录" | "留档" => {
-            let clear_kw = ["清除", "移除", "删除"].into_iter().find(|kw| rest.starts_with(kw));
-            if let Some(clear_kw) = clear_kw {
+            if moderation_op {
+                let selector = rest[record_op.len()..].trim();
+                let text = if matched.at_ids.is_empty() {
+                    moderation::chat(ctx, writer, group, record_op, selector, &message_id).await.unwrap_or_else(|text| text)
+                } else {
+                    "复核移出请只写本人刚查看页面上的编号，不要 @ 成员。".into()
+                };
+                reply(text).await?;
+            } else if let Some(clear_kw) = clear_kw {
                 let me = ctx.bot.self_id();
                 let me_user = message.user_id().to_string();
                 let all = records::list(config, &me, group).await;
@@ -2127,7 +2148,7 @@ async fn run_command(ctx: &Context, writer: &LockedWriter, config: &Config, grou
                 plan_clear(ctx, writer, group, &message_id, &me_user, &prefix, picked).await?;
             } else {
                 let page = if rest.is_empty() { 1 } else { rest.parse::<usize>().unwrap_or(0) };
-                records::show(ctx, writer, config, group, page, &message_id).await?;
+                records::show(ctx, writer, config, group, page, &message_id, staff).await?;
             }
         }
         "放行" | "通过" => {
@@ -2313,6 +2334,7 @@ pub fn on_connected(ctx: Context, writer: LockedWriter) -> BoxFuture<'static, Re
     Box::pin(async move {
         STATE.preload().await;
         records::preload(&ctx).await;
+        crate::plugins::lurker::purge::recover().await;
         let (tick_ctx, tick_writer) = (ctx.clone(), writer.clone());
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(5));
@@ -2880,6 +2902,7 @@ pub(crate) const LABELS: &[(&str, &str)] = &[
     ("verify.action", "超时怎么办"),
     ("verify.record_days", "验证留档保留天数"),
     ("verify.record_limit", "每群最多留档人数"),
+    ("verify.record_review_hours", "留档后复核观察期（小时）"),
     ("verify.mute_seconds", "禁言多久（秒）"),
     ("verify.kick_permanent", "移出后不许再申请"),
     ("verify.recall_unverified", "撤回验证前的发言"),

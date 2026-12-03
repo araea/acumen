@@ -303,7 +303,8 @@ impl<'a> Here<'a> {
         let scan = roster::latest(self.group).await;
         let count = plan.targets.len();
         let job = Job {
-            id: chrono::Utc::now().timestamp_millis(),
+            id: purge::next_id(),
+            welcome: None,
             group: self.group.to_string(),
             group_name: scan.as_ref().map(|s| s.group_name.clone()).unwrap_or_else(|| self.group.to_string()),
             operator: self.user.clone(),

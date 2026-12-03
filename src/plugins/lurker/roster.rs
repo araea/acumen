@@ -149,20 +149,29 @@ async fn remember(scan: &Scan) {
 }
 
 /// 全群名单。`refresh`：让实现端先向服务器重拉（最后发言才是新的）。
-pub async fn members(ctx: &Context, writer: &LockedWriter, group: &str, refresh: bool) -> Result<Vec<Member>, String> {
+pub(crate) async fn load_members(ctx: &Context, writer: &LockedWriter, group: &str, bound: bool) -> Result<Vec<Member>, String> {
     const MAX_PAGES: usize = 40;
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let mut next: Option<String> = None;
     for _ in 0..MAX_PAGES {
         let params = match &next {
             Some(cursor) => json!({"guild_id": group, "next": cursor}),
-            None => json!({"guild_id": group, "refresh": refresh}),
+            None => json!({"guild_id": group, "refresh": true}),
         };
-        let page: Value = writer
-            .call(ctx, "guild.member.list", params)
-            .await
-            .map_err(|error| format!("群成员名单读不出来：{error}"))?;
-        out.extend(page.get("data").and_then(Value::as_array).into_iter().flatten().filter_map(member));
+        let page: Value = if bound {
+            writer.post(&ctx.bot, "guild.member.list", params).await
+        } else {
+            writer.call(ctx, "guild.member.list", params).await
+        }.map_err(|error| format!("群成员名单读不出来：{error}"))?;
+        let data = page.get("data").and_then(Value::as_array).ok_or("群成员名单格式不完整")?;
+        for row in data {
+            match member(row) {
+                Some(member) if !bound || seen.insert(member.id.clone()) => out.push(member),
+                _ if bound => return Err("成员名单中有缺失或重复的成员，暂无法安全复核。".into()),
+                _ => {}
+            }
+        }
         next = page.get("next").and_then(Value::as_str).filter(|c| !c.is_empty()).map(str::to_owned);
         if next.is_none() {
             return Ok(out);
@@ -178,20 +187,18 @@ fn member(value: &Value) -> Option<Member> {
     let nick = text(user.get("name")).or_else(|| text(user.get("nick"))).unwrap_or_default();
     let card = text(value.get("nick")).or_else(|| text(value.get("name")));
     let millis = |key: &str| value.get(key).and_then(Value::as_i64).map(|ms| ms.max(0) / 1000);
-    let role = value
-        .get("roles")
-        .and_then(Value::as_array)
-        .and_then(|roles| roles.first())
-        .and_then(|role| role.get("id"))
-        .and_then(Value::as_str)
-        .unwrap_or("member");
+    let roles = value.get("roles").and_then(Value::as_array).into_iter().flatten()
+        .filter_map(|role| role.get("id").and_then(Value::as_str));
+    let role = roles.clone().map(Role::parse).find(|role| *role != Role::Member).unwrap_or(Role::Member);
+    let known_role = role != Role::Member || roles.clone().any(|role| role == "member");
     Some(Member {
         name: card.clone().unwrap_or_else(|| if nick.is_empty() { id.clone() } else { nick.clone() }),
         nick: if card.is_some() { nick } else { String::new() },
         id,
-        role: Role::parse(role),
+        role,
+        known_role,
         joined: millis("joined_at").unwrap_or(0),
-        spoke: millis("last_sent_at"),
+        spoke: value.get("last_sent_at").and_then(Value::as_i64).filter(|ms| *ms >= 0).map(|ms| ms / 1000),
         level: value.get("level").and_then(Value::as_u64).and_then(|l| u32::try_from(l).ok()).unwrap_or(0),
         title: text(value.get("title")).unwrap_or_default(),
     })
@@ -256,7 +263,15 @@ pub(crate) struct GroupActivity {
 
 impl GroupActivity {
     pub(super) async fn load(ctx: &Context, writer: &LockedWriter, group: &str, rule: &Rule) -> Result<Self, String> {
-        let members = members(ctx, writer, group, true).await?;
+        Self::load_with(ctx, writer, group, rule, false).await
+    }
+
+    pub(crate) async fn load_bound(ctx: &Context, writer: &LockedWriter, group: &str, rule: &Rule) -> Result<Self, String> {
+        Self::load_with(ctx, writer, group, rule, true).await
+    }
+
+    async fn load_with(ctx: &Context, writer: &LockedWriter, group: &str, rule: &Rule, bound: bool) -> Result<Self, String> {
+        let members = load_members(ctx, writer, group, bound).await?;
         if members.is_empty() {
             return Err("群成员名单是空的，实现端可能还没准备好，过一会儿再试".into());
         }
@@ -267,8 +282,12 @@ impl GroupActivity {
         Ok(Self { now, members, seen, trust })
     }
 
+    pub(crate) fn member(&self, id: &str) -> Option<&Member> {
+        self.members.iter().find(|m| m.id == id)
+    }
+
     pub(crate) fn member_times(&self, id: &str, after: i64) -> Option<(Option<i64>, Option<i64>)> {
-        let member = self.members.iter().find(|m| m.id == id && m.joined <= after)?;
+        let member = self.member(id).filter(|member| member.joined <= after)?;
         let platform = member.spoke.filter(|at| self.trust == Trust::Trusted && *at <= self.now);
         let local_day = self.seen.get(id).map(|seen| seen.last);
         Some((platform, local_day))
