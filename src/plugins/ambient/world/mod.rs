@@ -1981,6 +1981,53 @@ mod tests {
     }
 
     #[test]
+    fn a_long_shutdown_is_walked_through_and_told_back() {
+        let from = start() + 5 * 86_400;
+        let at = from + 10 * 86_400;
+        let mut store = Store {
+            path: None,
+            world: World {
+                started_at: from - 86_400,
+                last_tick: from,
+                drama: 1.0,
+                ..World::default()
+            },
+            config: WorldConfig::default(),
+            dirty: false,
+            pending_recap: Some(from),
+        };
+        tick(&mut store, at);
+        assert_eq!(store.world.last_tick, at);
+        assert!(store.world.days.len() >= 9, "{:?}", store.world.days.len());
+        assert!(
+            !store.world.session.recap.is_empty(),
+            "a ten-day gap should be told back"
+        );
+        assert_eq!(store.world.session.lost, 0);
+        assert_eq!(store.world.session.recap_at, at);
+
+        // 超过上限的那一段不逐分钟重演，但要留个记号，别当作全记得。
+        let mut old = Store {
+            path: None,
+            world: World {
+                started_at: from - 86_400,
+                last_tick: from,
+                drama: 1.0,
+                ..World::default()
+            },
+            config: WorldConfig {
+                catchup_days: 30,
+                ..WorldConfig::default()
+            },
+            dirty: false,
+            pending_recap: Some(from),
+        };
+        tick(&mut old, from + 400 * 86_400);
+        assert!(old.world.session.lost > 0);
+        assert!(old.world.session.recap.contains("没记清"));
+    }
+
+    #[test]
     fn durations_read_like_a_person_wrote_them() {
         assert_eq!(human_span(0), "一会儿");
         assert_eq!(human_span(90), "2 分钟");
