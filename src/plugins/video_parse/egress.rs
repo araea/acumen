@@ -197,27 +197,26 @@ impl Drop for Tunnel {
 async fn tunnel(stream: TcpStream, token: &str, network: Network) -> Result<()> {
     let mut client = BufReader::new(stream);
     let target = timeout(Duration::from_secs(8), connect_target(&mut client, token)).await?;
-    let mut remote = match target {
-        Ok(host) => match timeout(Duration::from_secs(10), async {
-            let addrs = public_addrs(&host, 443, network).await?;
-            TcpStream::connect(addrs.as_slice()).await
-        })
-        .await
-        {
-            Ok(Ok(remote)) => remote,
-            _ => {
-                client
-                    .write_all(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
-                    .await?;
-                return Ok(());
-            }
-        },
+    // 目标站不在放行名单里：直接拒绝，不去连。
+    let remote = match target {
         Err(_) => {
             client
                 .write_all(b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
                 .await?;
             return Ok(());
         }
+        Ok(host) => timeout(Duration::from_secs(10), async {
+            let addrs = public_addrs(&host, 443, network).await?;
+            TcpStream::connect(addrs.as_slice()).await
+        })
+        .await,
+    };
+    // 解析或连接失败：回 502，客户端会自己换源或报错。
+    let Ok(Ok(mut remote)) = remote else {
+        client
+            .write_all(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+            .await?;
+        return Ok(());
     };
     client
         .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")

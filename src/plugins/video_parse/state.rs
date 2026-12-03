@@ -50,7 +50,7 @@ impl Lease {
         };
         if !IN_FLIGHT
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(key.clone())
         {
             return None;
@@ -91,7 +91,7 @@ impl Drop for Lease {
         if let Some(key) = &self.0 {
             IN_FLIGHT
                 .lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(key);
         }
     }

@@ -173,10 +173,10 @@ async fn resolve(network: egress::Network, candidate: Candidate) -> Result<Resol
     let Candidate { route, mut url } = candidate;
     let platform = route.platform;
     let _ = url.set_scheme("https");
-    let (id, page) = match route.key {
-        Some(id) => (id, None),
-        None => {
-            let ua = match platform {
+    let (id, page) = if let Some(id) = route.key {
+        (id, None)
+    } else {
+        let ua = match platform {
                 Platform::Kuaishou => kuaishou::UA,
                 Platform::Douyin => douyin::UA,
                 _ => bilibili::UA,
@@ -190,7 +190,6 @@ async fn resolve(network: egress::Network, candidate: Candidate) -> Result<Resol
             let warmed =
                 matches!(platform, Platform::Douyin | Platform::Kuaishou).then_some(response);
             (id, warmed)
-        }
     };
     normalize(platform, &id, &mut url)?;
     Ok(Resolved {
