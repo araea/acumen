@@ -1204,6 +1204,7 @@ async fn ambient(State(console): State<Arc<Console>>) -> Response {
         "persona": persona,
         "self": self_portrait,
         "learning": learning,
+        "world": crate::plugins::ambient::world::report(),
         "memory": memory,
         "stickers": stickers,
         "config": console

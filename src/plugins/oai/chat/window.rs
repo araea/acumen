@@ -150,6 +150,8 @@ pub(crate) struct GroupState {
     unread_mention: bool,
     /// 本批次收到过搭话指令；与点名一样只消费一次。
     unread_summon: bool,
+    /// 本批次欠一次「自己想说话」；与搭话指令一样只消费一次。
+    outreach: bool,
     pub focus: Option<Focus>,
     /// 最近一次发言时刻。
     pub last_spoke: Option<Instant>,
@@ -304,6 +306,28 @@ impl GroupState {
 
     pub(crate) fn take_summon(&mut self) -> bool {
         std::mem::take(&mut self.unread_summon)
+    }
+
+    /// 人格自己想开口（见搭话那边的沙盒世界）：不是谁叫它，是它有话想说。
+    ///
+    /// 与搭话指令一样不进窗口，只说明「这一批欠一次自己开口」。返回 true 表示
+    /// 这个群现在没有 worker，调用方去跑一次 `consider`。
+    pub(crate) fn request_outreach(&mut self) -> bool {
+        self.seq += 1;
+        self.outreach = true;
+        if self.running {
+            return false;
+        }
+        self.running = true;
+        true
+    }
+
+    pub(crate) fn outreach_pending(&self) -> bool {
+        self.outreach
+    }
+
+    pub(crate) fn take_outreach(&mut self) -> bool {
+        std::mem::take(&mut self.outreach)
     }
 
     /// 新消息即使出现在模型执行或发送期间，也由同一 worker 接着处理。

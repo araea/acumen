@@ -7564,7 +7564,7 @@
     { name: "self", file: "self.md", title: "档案", note: "它对自己是谁的认识。" },
   ];
   const STICKER_PAGE = 60;
-  const ambient = { data: null, tab: "persona", drafts: {}, stickers: STICKER_PAGE, mounting: 0 };
+  const ambient = { data: null, tab: "world", drafts: {}, stickers: STICKER_PAGE, mounting: 0 };
 
   const sourceText = (name) => ambient.drafts[name] ?? ambient.data?.[name] ?? "";
   const dirty = (name) => name in ambient.drafts && ambient.drafts[name] !== (ambient.data?.[name] ?? "");
@@ -7609,6 +7609,7 @@
       return h`<div class="card">${emptyState("搭话插件的数据目录还没有建立。让它运行一轮之后再来。")}</div>`;
     }
     const tabs = [
+      { id: "world", label: "此刻" },
       { id: "persona", label: "人设" },
       { id: "learning", label: "学习" },
       { id: "memory", label: "记忆", count: data.memory.length },
@@ -7623,6 +7624,9 @@
             ${tab.label}${tab.count !== undefined ? h`<span class="tab-count">${tab.count}</span>` : ""}</button>`
         )}
       </div>
+      <div class="tabpanel" role="tabpanel" id="panel-world" aria-labelledby="tab-world" tabindex="0"${attr(ambient.tab !== "world", "hidden")}>
+        ${worldPanel(data.world)}
+      </div>
       <div class="tabpanel" role="tabpanel" id="panel-persona" aria-labelledby="tab-persona"${attr(ambient.tab !== "persona", "hidden")}>
         ${SOURCES.map(sourceEditor)}
       </div>
@@ -7635,6 +7639,45 @@
       <div class="tabpanel" role="tabpanel" id="panel-stickers" aria-labelledby="tab-stickers" tabindex="0"${attr(ambient.tab !== "stickers", "hidden")}>
         ${stickerPanel()}
       </div>
+    </div>`;
+  }
+
+  /** 沙盒世界：这个人此刻在哪、身上怎么样、心情如何、激素、天气、钱包、今天碰上什么事。
+   *  只读；要调旋钮去配置里的 [ambient.world]。 */
+  function worldPanel(world) {
+    if (!world || typeof world.now !== "number") return h`<div class="card">${emptyState("沙盒世界还没有开始走。")}</div>`;
+    const pct = (value) => `${Math.round((value || 0) * 100)}%`;
+    const conditions = Array.isArray(world.conditions) ? world.conditions : [];
+    const style = Array.isArray(world.style) ? world.style : [];
+    const journal = Array.isArray(world.journal) ? world.journal : [];
+    const endo = Array.isArray(world.endo) ? world.endo : [];
+    const feelings = Array.isArray(world.feelings) ? world.feelings : [];
+    return h`<div class="group">
+      <section class="card">
+        <h3 class="subhead">${world.weekday} ${world.clock} · ${world.block}</h3>
+        <p class="note">${world.asleep ? "睡着了，除非被点名不会主动开口。" : world.attentive ? "手机在手上，看着群。" : "手机搁在一边，一会儿才看到群消息。"}${world.urge?.want >= 0.4 ? ` 想找人说话：${world.urge.reason}。` : ""}</p>
+        <div class="actions">${feelings.map((item) => h`<span class="tag">${item}</span>`)}${conditions.map((item) => h`<span class="tag">${item}</span>`)}</div>
+      </section>
+      <section class="card">
+        <h3 class="subhead">这个人</h3>
+        <p class="note">${world.age} 岁 · ${world.height}cm · ${Number(world.weight).toFixed(1)}kg${world.job ? ` · ${world.job}` : ""} · 欠觉 ${Number(world.sleep_debt_h).toFixed(1)} 小时</p>
+        <h3 class="subhead">心情：${world.emotion}</h3>
+        <p class="note">效价 ${pct((world.valence + 1) / 2)} · 唤醒 ${pct(world.arousal)}</p>
+        ${style.length ? h`<ul class="group">${style.map((line) => h`<li class="item"><div class="item-content"><span class="item-sub">${line}</span></div></li>`)}</ul>` : ""}
+      </section>
+      <section class="card">
+        <h3 class="subhead">内分泌</h3>
+        <div class="actions">${endo.map((item) => h`<span class="tag" title="100% 是平常">${item.name} ${item.level}</span>`)}</div>
+      </section>
+      <section class="card">
+        <h3 class="subhead">天气与钱包</h3>
+        <p class="note">${world.weather}${world.weather_synthetic ? "（没连上天气服务，按季节估的）" : ""}</p>
+        <p class="note">${world.wallet}</p>
+      </section>
+      <section class="card">
+        <h3 class="subhead">最近的事</h3>
+        ${journal.length ? h`<ul class="group">${journal.map((item) => h`<li class="item"><div class="item-content"><span class="item-sub">${item.text}</span></div><span class="item-meta">${item.clock}</span></li>`)}</ul>` : h`<p class="note">还没有记下什么。</p>`}
+      </section>
     </div>`;
   }
 

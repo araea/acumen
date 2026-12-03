@@ -35,7 +35,6 @@ use std::time::{Duration, Instant};
 mod gate;
 mod habit;
 mod learning;
-mod life;
 mod mind;
 mod mood;
 mod news;
@@ -49,6 +48,7 @@ mod screenshot;
 pub(crate) mod speak;
 mod stray;
 mod voice;
+pub(crate) mod world;
 
 // 群聊能力层（看现场、查资料、动手）归内置智能体插件，搭话是它的一个人格外壳。
 use crate::plugins::oai::chat::{
@@ -334,12 +334,13 @@ pub(crate) struct AmbientConfig {
     /// 与 `mood_enabled` 分工不同：那一条是算出来的精神头，这一条是它自己写的
     /// 「此刻在想什么」。关掉之后提示词里不再要求写，也不再摆出上一轮的。
     pub mind_enabled: bool,
-    /// 一条随钟点走的生活线：这会儿在通勤、在工位、在吃饭还是在打游戏。
+    /// 一个在后台一直活着的人（见 [`world`]）：按天生成的时间表、会饿会困的身体、
+    /// 十来种激素、会得的病、真实天气、钱包、跟每个群里每个人的关系。
     ///
-    /// 与 `mood_enabled` 是两件事：那一条管精神头（醒着但累），这一条管处境
-    /// （人在不在、腾不腾得出手）。凌晨睡着时不主动开口，上班时间门槛抬高一点；
-    /// 提示词里会多一句「你这一会儿」。关掉就退回全天一个样子。
-    pub life_enabled: bool,
+    /// 与 `mood_enabled` 是两件事：那一条管精神头（醒着但累），这一条管处境与身体。
+    /// 睡着、开会时看不到手机；难受时门槛抬高；提示词里多一段「你此刻的处境」。
+    /// 关掉就退回全天一个样子。
+    pub world: world::WorldConfig,
     /// 每轮最多写几条记忆；0 关闭 `satori_memo`。
     pub memo_budget: usize,
     /// 发言时是否联网：遇到不认识的梗、新版本、比赛战况这类训练知识够不着的事，
@@ -477,7 +478,7 @@ impl Default for AmbientConfig {
             memory_enabled: true,
             mood_enabled: true,
             mind_enabled: true,
-            life_enabled: true,
+            world: world::WorldConfig::default(),
             memo_budget: 3,
             search_enabled: true,
             search_budget: 3,
@@ -705,8 +706,8 @@ impl AmbientConfig {
             0
         };
         // 处在什么处境也算一笔：半夜睡着、上班腾不出手，都该更沉得住气。
-        let doing = if self.life_enabled {
-            life::threshold_shift()
+        let doing = if self.world.enabled {
+            world::threshold_shift()
         } else {
             0
         };
@@ -783,8 +784,8 @@ impl AmbientConfig {
             (1.0, 1.0)
         };
         // 人在忙的时候想得久一点、敲得慢一点；闲着就快。这个倍率叠在精神头之上。
-        if self.life_enabled {
-            let doing = life::pace_scale();
+        if self.world.enabled {
+            let doing = world::pace_scale();
             typing /= doing;
             think *= doing;
         }
@@ -953,11 +954,11 @@ impl Persona for Ambient {
                 state.push_str(&mind);
             }
         }
-        if self.config.life_enabled {
+        if self.config.world.enabled {
             if !state.is_empty() {
                 state.push('\n');
             }
-            state.push_str(&life::brief());
+            state.push_str(&world::line());
         }
         serde_json::json!({
             "register": tone::register(turns),
@@ -1043,6 +1044,9 @@ pub(crate) struct Scene {
     pub mind: String,
     /// 记得的人与旧事；关闭记忆时为空。
     pub memory: String,
+    /// 此刻的处境（在哪、身体、心情、天气、今天的事）与跟眼前人的关系；只有发言侧
+    /// 看得到全文，判定那边只拿一句短的（在 [`Scene::state`] 里）。
+    pub world: String,
     /// 这个号后面那个人自己的事，以及他平时说话的原话样本。
     ///
     /// 这两样只影响「说出来的像不像他」，对「要不要接这句话」没用，所以不跟着
@@ -1078,6 +1082,18 @@ impl Scene {
         // 状态算一次用两处：一句给模型看的「你现在的状态」，以及挑样本的调子。
         let snapshot = config.mood_enabled.then(|| mood::snapshot(group));
         let state = snapshot.map(mood::Snapshot::describe).unwrap_or_default();
+        let stamp = chrono::Local::now().timestamp();
+        let present: Vec<(String, String)> = turns
+            .iter()
+            .rev()
+            .filter(|turn| !turn.from_me && !turn.user_id.is_empty())
+            .take(12)
+            .map(|turn| (turn.user_id.clone(), turn.name.clone()))
+            .collect();
+        let mut state = state;
+        if config.world.enabled {
+            state.push_str(&world::line());
+        }
         Self {
             identity: scene_identity(group, config, turns, me),
             rhythm,
@@ -1120,6 +1136,11 @@ impl Scene {
                 voice::brief(turns, voice_register(config, group), group),
                 stickers::brief(turns, config.sticker_max, &state)
             ),
+            world: if config.world.enabled {
+                format!("{}{}", world::brief(), world::bonds_brief(group, &present, stamp))
+            } else {
+                String::new()
+            },
             noticed: String::new(),
             group_about: if is_direct(group) {
                 String::new()
@@ -1190,11 +1211,12 @@ fn scene_identity(scope: &str, config: &AmbientConfig, turns: &[Turn], me: (&str
 ///
 /// 关掉状态（`mood_enabled = false`）时按不上不下处理，两档样本都能挑。
 fn voice_register(config: &AmbientConfig, group: &str) -> mood::Register {
-    if config.mood_enabled {
+    let base = if config.mood_enabled {
         mood::snapshot(group).register()
     } else {
         mood::Register::Even
-    }
+    };
+    world::register(base)
 }
 
 /// 本体档案 → 注入发言提示词的一段话。
@@ -1409,7 +1431,7 @@ pub(crate) async fn setup(base: &Path) -> std::io::Result<()> {
     // 状态曲线。能力层的数据目录由 oai 插件挂上；它没启用时这里补一次。
     mood::attach(base);
     mind::attach(base);
-    life::attach(base);
+    world::attach(base);
     learning::attach(base);
     Ok(())
 }
@@ -1457,6 +1479,9 @@ pub(crate) async fn observe(
     };
     let group = scope.as_str();
 
+    // 沙盒世界要知道是哪个号在说话（它自己开口时要借这个号的上下文与写端）。
+    world::remember_bot(ctx);
+    world::configure(&config.world);
     // 号主最近亲手打的话：隔几个钟头从聊天记录里重捞一次，给发言当最新的口吻标尺。
     recent::ensure_fresh(ctx);
     let mut turn = window::turn_from(&event, &me);
@@ -1526,6 +1551,10 @@ pub(crate) async fn observe(
     // 只学号主亲手发的日常话，不学搭话指令；学习模块内部再做文本清洗、入队与空闲调度。
     if !summoned {
         learning::note(ctx, mgr, base, &config, group, &turn);
+    }
+    if !turn.from_me && !turn.user_id.is_empty() {
+        let (id, name, at) = (turn.user_id.clone(), turn.name.clone(), turn.at);
+        world::bond(group, &id, &name, if turn.call.mine() { world::Bond::Called } else { world::Bond::Seen }, at);
     }
     if config.memory_enabled && !turn.from_me {
         let (id, name, at) = (turn.user_id.clone(), turn.name.clone(), turn.at);
@@ -1803,8 +1832,9 @@ impl Drop for Worker {
 async fn wait_for_look(ctx: &Context, group: &str, config: &AmbientConfig) {
     loop {
         let gap = Duration::from_secs(config.burst_min_gap_seconds.clamp(0, 300));
-        let (urgent, engaged, due, burst, question, joining, rate) =
+        let (urgent, engaged, due, burst, question, joining, rate, outreach) =
             window::with_group(group, |state| {
+                let outreach = state.outreach_pending();
                 let rate = state.rate(Duration::from_mins(5));
                 let interval = config.look_interval(rate);
                 let since = state.since_look();
@@ -1832,8 +1862,12 @@ async fn wait_for_look(ctx: &Context, group: &str, config: &AmbientConfig) {
                     question,
                     joining,
                     rate,
+                    outreach,
                 )
             });
+        if outreach {
+            return;
+        }
         if urgent || question || joining {
             // 看群越勤，被叫到也看得越快；间隔调成 0 就是随叫随到。
             if !engaged {
@@ -2065,6 +2099,7 @@ async fn consider(
         memory::flush(group).await;
         mood::flush().await;
         mind::flush().await;
+        world::flush().await;
         review_if_due(ctx, mgr, group, &config);
         if !window::with_group(group, |state| state.finish_batch(seq)) {
             worker.armed = false;
@@ -2171,7 +2206,10 @@ async fn consider_batch(
     rhythm: &str,
     focused: bool,
 ) -> anyhow::Result<()> {
-    if turns.is_empty() {
+    // 这一轮没有新东西可判：是他自己想说话（见 world）。点名的批次不走这条路。
+    let outreach =
+        window::with_group(group, window::GroupState::take_outreach) && !mentioned && !summoned;
+    if turns.is_empty() && !outreach {
         return Ok(());
     }
     // 下面会按计价时段与答疑把 `config` 换成别的模型；被点名的那一轮答不出来时要退回这一份。
@@ -2256,15 +2294,23 @@ async fn consider_batch(
 
     // 上一眼之后什么都没有（只多了自己说的话、或者全是没进窗口的指令）：这一眼
     // 不必问模型。这是最便宜的一道闸——不花一分钱，也最常生效。
-    if fresh == 0 && joined.is_none() && !mentioned && !summoned {
+    if fresh == 0 && joined.is_none() && !mentioned && !summoned && !outreach {
         debug!(target: LOG_TARGET, "群 {group} 这一眼没有新东西，不判定");
         return Ok(());
     }
+    if outreach {
+        info!(target: LOG_TARGET, "群 {group} 他自己想说话，这一批交给人格");
+    }
 
     // 这个点人在睡觉：没人点名、也没按搭话指令，就不必花钱判一次「想不想接」。
-    // 判定模型看不到生活线，它只会按话题热度给分，半夜三点照样能给出「想接」。
-    if config.life_enabled && !mentioned && !summoned && life::asleep() {
+    // 判定模型只会按话题热度给分，半夜三点照样能给出「想接」。
+    if !mentioned && !summoned && world::asleep() {
         debug!(target: LOG_TARGET, "群 {group} 这个点人格在睡，这一眼不判定");
+        return Ok(());
+    }
+    // 腾不出手（开会、洗澡）：手机不在手上，这一眼不看；被点名了照样看。
+    if !mentioned && !summoned && !outreach && world::occupied() {
+        debug!(target: LOG_TARGET, "群 {group} 这会儿腾不出手，这一眼不看");
         return Ok(());
     }
 
@@ -2273,6 +2319,7 @@ async fn consider_batch(
     if !is_direct(group)
         && !mentioned
         && !summoned
+        && !outreach
         && window::with_group(group, |state| state.owner_active(config.owner_quiet()))
     {
         debug!(target: LOG_TARGET, "群 {group} 本人刚在群里说过话，这一眼不插话");
@@ -2284,14 +2331,34 @@ async fn consider_batch(
         .unwrap_or_else(|_| PERSONA.to_string());
 
     // 上一次开口是被接住了还是掉在地上，只在这里结算一次。
-    if config.mood_enabled
-        && let Some(gap) = window::with_group(group, window::GroupState::take_feedback)
-    {
-        mood::nudge(|mood, now| match gap {
-            ..=90 => mood.engaged(group, now),
-            300.. => mood.ignored(group, now),
+    if let Some(gap) = window::with_group(group, window::GroupState::take_feedback) {
+        if config.mood_enabled {
+            mood::nudge(|mood, now| match gap {
+                ..=90 => mood.engaged(group, now),
+                300.. => mood.ignored(group, now),
+                _ => {}
+            });
+        }
+        // 关系也是从这一下来累的：九十秒内有人接住话，是这个人；五分钟没人理，算到头上。
+        match gap {
+            ..=90 => {
+                // 我说完之后头一个开口的人：先找我最后那句在哪，再往后找第一个别人。
+                let responder = window::with_group(group, |state| {
+                    let turns = state.recent(40);
+                    let mine = turns.iter().rposition(|turn| turn.from_me)?;
+                    turns
+                        .iter()
+                        .skip(mine + 1)
+                        .find(|turn| !turn.from_me && !turn.user_id.is_empty())
+                        .map(|turn| (turn.user_id.clone(), turn.name.clone(), turn.at))
+                });
+                if let Some((id, name, at)) = responder {
+                    world::bond(group, &id, &name, world::Bond::Replied, at);
+                }
+            }
+            300.. => world::ignored(group, chrono::Local::now().timestamp()),
             _ => {}
-        });
+        }
     }
     // 「我在这个群里是谁」在判定之前就要在手上：判定要认出「有人在叫我」，而群里
     // 叫人用的是名片上那几个字。资料按小时缓存，所以这一句绝大多数时候不出网。
@@ -2316,7 +2383,9 @@ async fn consider_batch(
     let mut gate_target = String::new();
     // 刚进群的人也在这一批里：不判定，直接让人格看着现场说一句。
     let greet = joined.is_some() && !mentioned && !summoned;
-    if greet {
+    if outreach {
+        // 日志在上面记过了。
+    } else if greet {
         info!(target: LOG_TARGET, "群 {group} 有人进群，交给人格打个招呼");
     } else if summoned {
         // 指令是人按下的：判定那一步整个不发生，这一批直接进第三步。
@@ -2411,7 +2480,7 @@ async fn consider_batch(
     } else {
         config
     };
-    let called = Called::of(mentioned, summoned, greet);
+    let called = Called::of(outreach, mentioned, summoned, greet);
     let anchor = round_anchor(&latest, called, &gate_target);
     speak_up(
         ctx,
@@ -3063,11 +3132,13 @@ async fn deliver(
         if config.mood_enabled {
             mood::nudge(|mood, now| mood.spoke(group, now));
         }
-        if config.memory_enabled
-            && let Some(target) = turns.iter().rev().find(|turn| !turn.from_me)
-        {
-            let at = chrono::Local::now().timestamp();
-            memory::edit(group, |memory| memory.exchange(&target.user_id, at));
+        let stamp = chrono::Local::now().timestamp();
+        world::spoke(stamp);
+        if let Some(target) = turns.iter().rev().find(|turn| !turn.from_me && !turn.user_id.is_empty()) {
+            world::bond(group, &target.user_id, &target.name, world::Bond::Exchanged, stamp);
+            if config.memory_enabled {
+                memory::edit(group, |memory| memory.exchange(&target.user_id, stamp));
+            }
         }
     }
     Ok(sent)
@@ -3167,7 +3238,24 @@ pub const LABELS: &[(&str, &str)] = &[
     ("memory_enabled", "记住群里的人和事"),
     ("mood_enabled", "按作息起伏"),
     ("mind_enabled", "每轮写自己的心思"),
-    ("life_enabled", "按钟点过日子"),
+    ("world", "活着的那个人"),
+    ("world.enabled", "开着这个沙盒"),
+    ("world.drama", "得病与意外的倍率"),
+    ("world.city", "所在城市"),
+    ("world.latitude", "纬度"),
+    ("world.longitude", "经度"),
+    ("world.weather", "联网取真实天气"),
+    ("world.age", "几岁"),
+    ("world.height_cm", "身高"),
+    ("world.weight_kg", "体重"),
+    ("world.sex", "male / female"),
+    ("world.job", "做什么的"),
+    ("world.salary", "月薪"),
+    ("world.rent", "房租"),
+    ("world.outreach", "会自己想找人说话"),
+    ("world.outreach_per_day", "每个群每天最多自己开口几次"),
+    ("world.outreach_gap_hours", "两次至少隔几小时"),
+    ("world.outreach_threshold", "想说话的劲多大才开口"),
     ("memo_budget", "每轮最多写几条记忆"),
     ("search_enabled", "允许联网"),
     ("search_budget", "每轮联网几次"),
@@ -3245,6 +3333,8 @@ pub fn init(_ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
             warn!(target: LOG_TARGET, "群聊搭话资源初始化失败: {error}");
         }
         DATA_DIR.set(dir).ok();
+        // 沙盒世界在后台一直往前走（见 world）：身体、激素、日程、天气，以及「他自己想开口」。
+        world::start();
         // 接口地址、密钥与供应商表都归 oai 插件管（见 [oai.providers]）；它没启用时，
         // 这里把管理器建起来，搭话只借它取默认接口与密钥，不碰房间那一摊。
         let mgr = match crate::plugins::oai::ensure_manager().await {

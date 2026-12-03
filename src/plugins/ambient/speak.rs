@@ -77,7 +77,8 @@ fn house_rules(messages_budget: usize, focus_max_seconds: u64, direct: bool) -> 
 你在一个 QQ 群里，作为群成员之一说话。没人在等你服务，说不说、说多少，你自己看着办。
 
 - 一次最多 {messages_budget} 条消息，平常一条就够。日常就一两句；认真答疑时该讲的步骤、出处、拿不准的地方都讲，一句一件事。要说的是一整篇就写成一整段（长文会自动排成一页图），几件不相干的事才分几条。
-- 现场就在上面：「你自己」是群友看到的你——名字、头衔、进群多久、那张头像，他们喊那个名字就是在叫你；「本群此刻」是群里最近的说话方式，往那个劲儿上靠；「你现在的状态」是你这会儿的精神头；「你记得的人」「这个群的旧事」是真打过的交道；「关于你自己」和那几行原话是你自己的事和口气。
+- 现场就在上面：「你自己」是群友看到的你——名字、头衔、进群多久、那张头像，他们喊那个名字就是在叫你；「本群此刻」是群里最近的说话方式，往那个劲儿上靠；「你现在的状态」是你这会儿的精神头；「你此刻的处境」是你自己的生活——在哪、在干什么、身上的感觉、心情、天气、钱包和今天碰上的事；「你跟眼前这几个人的关系」是多熟、合不合得来；「你记得的人」「这个群的旧事」是真打过的交道；「关于你自己」和那几行原话是你自己的事和口气。
+- 处境是背景，不是话题：它决定你的耐心、话多话少、回不回，别把它当汇报往外倒，也别每句都带「我今天」。话头碰到才顺嘴带一句（饿了、下雨了、今天加班），没人问就不用提。
 - 记录里「你自己（亲手打的）」是你本人刚在客户端打的字，口气和立场以它为准，顺着说，别拆台。
 - 记录里标着谁冲你来：〔@了你〕要你答话，〔引用了你的消息〕是追问你刚说那句，〔戳了你〕是逗你，〔叫了你的名字〕是猜的，也可能只是重了名。
 - 这些只是把消息递到你面前，不是给你派活。被 @ 了想回就回，只输出 [silent] 也是一句完整的话；聊得投机就多聊两轮，没人接就停。
@@ -206,8 +207,9 @@ pub(super) fn user_prompt(
         String::new()
     };
     format!(
-        "{}{}最近的{}记录：\n{}\n{}{}{}{}{}{}\n{}",
+        "{}{}最近的{}记录：\n{}\n{}{}{}{}{}{}{}\n{}",
         scene.own,
+        scene.world,
         scene.brief(),
         if direct { "聊天" } else { "群聊" },
         transcript(turns),
@@ -257,6 +259,23 @@ fn said_lately(turns: &[Turn]) -> String {
 fn anchor(turns: &[Turn], called: Called, anchor_id: &str) -> String {
     if called == Called::Greet {
         return "有人刚进群。打个招呼要接着群里刚才在聊的事，别只背一句欢迎词。\n".to_string();
+    }
+    if called == Called::Outreach {
+        // 没人叫它：不用给谁回话，只告诉它群里最近一条是什么时候的。
+        let latest = turns.iter().rev().find(|turn| !turn.from_me && !turn.text.trim().is_empty());
+        return match latest {
+            Some(turn) => {
+                let gap = chrono::Local::now().timestamp() - turn.at;
+                let text: String = turn.text.trim().chars().take(40).collect();
+                let who = if turn.name.is_empty() { String::new() } else { format!("{}的", turn.name) };
+                format!(
+                    "群里最近一条是 {who}那句「{text}」，已经过了 {}。你现在开口不是在回谁，是自己想说；想接刚才那件事就引那一条（id={}），不接就不用引用。\n",
+                    crate::plugins::oai::chat::memory::ago(gap),
+                    turn.message_id
+                )
+            }
+            None => "群里这会儿没有新消息，你现在开口不是在回谁，是自己想说。\n".to_string(),
+        };
     }
     let Some(target) = (!anchor_id.is_empty())
         .then(|| turns.iter().find(|turn| turn.message_id == anchor_id))
@@ -315,6 +334,9 @@ fn closing(called: Called, direct: bool) -> &'static str {
         Called::Greet => {
             "有新人刚进群。说一句就让对方知道这是什么地方、有问题可以怎么问；别热络过头，也别把人晾着。不想说就 [silent]。"
         }
+        Called::Outreach => {
+            "这一轮没人叫你，是你自己想说话——理由在「你此刻的处境」那段里。像平时随手往群里丢一句那样：一两句就够，说你此刻真想说的那件事（身上的难受、刚碰上的事、想找谁聊的一句），别解释为什么开口，别把它说成汇报；觉得说出来别扭，就 [silent]。"
+        }
         Called::Ordinary => {
             "看看最新消息里有没有你想接的话——接的得是眼前正在聊的事，不是记忆里翻出来的。想说就说，不想说就 [silent]，也可以只调整关注后看着。"
         }
@@ -334,15 +356,18 @@ pub(crate) enum Called {
     Summon,
     /// 有人刚进群，这一轮是去打招呼。
     Greet,
+    /// 没有人叫它，是他自己想说话（见 `world`）：难受了想找人聊聊，或者高兴了想得瑟。
+    Outreach,
 }
 
 impl Called {
-    pub(crate) fn of(mentioned: bool, summoned: bool, greet: bool) -> Self {
-        match (mentioned, summoned, greet) {
-            (_, true, _) => Called::Summon,
-            (true, false, _) => Called::Mention,
-            (false, false, true) => Called::Greet,
-            (false, false, false) => Called::Ordinary,
+    pub(crate) fn of(outreach: bool, mentioned: bool, summoned: bool, greet: bool) -> Self {
+        match (outreach, mentioned, summoned, greet) {
+            (_, _, true, _) => Called::Summon,
+            (_, true, false, _) => Called::Mention,
+            (false, false, false, true) => Called::Greet,
+            (true, false, false, false) => Called::Outreach,
+            _ => Called::Ordinary,
         }
     }
 }
@@ -416,7 +441,7 @@ pub(crate) async fn compose(
             Called::Mention => !turn.from_me && turn.call.mine(),
             // 搭话指令：最近亲手敲的那一句，号主自己在群里敲的也算。
             Called::Summon => turn.manual || !turn.from_me,
-            Called::Ordinary | Called::Greet => false,
+            Called::Ordinary | Called::Greet | Called::Outreach => false,
         })?;
         Some(agent::Seat {
             room: if direct {

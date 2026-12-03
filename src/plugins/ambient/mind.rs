@@ -6,7 +6,7 @@
 //! 下一轮摆在记录旁边，于是它记得「我刚才对这件事是这么想的」，前后接得上，
 //! 而不是每轮把同一个群重新读一遍、重新做一次人。
 //!
-//! 六格：场景、对话对象、动作、状态、心情、想法。不要求严格按这六个词分——
+//! 八格：环境、身体、场景、对话对象、动作、状态、心情、想法。不要求严格按这八个词分——
 //! 模型想怎么写就怎么写，只要每轮都写。
 //!
 //! 这一行同时也是给下一轮留下的把手：它比 [`super::mood`] 细，又比记忆短命，
@@ -28,12 +28,16 @@ const MAX_WRAP: usize = 8;
 ///
 /// 长度直接进每轮的账单，所以写到「六格各写什么、这行不会发出去」为止；
 /// 六个格子的名字与下面的解析一一对应，改一处就要改另一处。
-pub(crate) const RULES: &str = "\n每一轮回话之前，先给自己写一行心思。它独占一行，写在消息前面（用了工具也一样，写在动手之前或最终正文里）：\n[心]{\"scene\":\"…\",\"to\":\"…\",\"act\":\"…\",\"state\":\"…\",\"mood\":\"…\",\"thought\":\"…\"}\n这一行只有你自己看得见，不会发进群里，也不占条数；别在正文里复述它，别把它念出来。六个格每次都写全，各一句短话：\n- scene：眼前是什么场面——谁和谁在聊什么、气氛怎么样；\n- to：你在对着谁说，写名字；没有特定对象就写「群里」；\n- act：你这会儿在干什么——只是看着、刚说完一句在等回应、边忙别的边瞄一眼、在翻记录；\n- state：精神状态，跟现在几点、腾不腾得出手合得上；\n- mood：心情和情绪，写感受不是写评价；\n- thought：心里最实的那句——你怎么看这件事、想不想接、为什么。写你真正觉得的，别写成答题提纲。\n这一行每轮都是新的，可以跟上一轮不一样：人本来就会走着走着换个心情。上一轮留下的那几行叫「你上一轮给自己留的心思」，接着写或变了都行。写不出想接的话，就写完这行再 [silent]。";
+pub(crate) const RULES: &str = "\n每一轮回话之前，先给自己写一行心思：先感知，再想，最后才说话。它独占一行，写在消息前面（用了工具也一样，写在动手之前或最终正文里）：\n[心]{\"env\":\"…\",\"body\":\"…\",\"scene\":\"…\",\"to\":\"…\",\"act\":\"…\",\"state\":\"…\",\"mood\":\"…\",\"thought\":\"…\"}\n这一行只有你自己看得见，不会发进群里，也不占条数；别在正文里复述它，别把它念出来。八个格每次都写全，各一句短话，照这个顺序：\n- env：你身在的环境——上面「你此刻的处境」里写的地点、在干什么、天气，加上你能听见看见的（键盘声、窗外的雨、地铁的晃）；\n- body：身上的感觉——饿、困、鼻塞、咖啡因上头、憋着尿、哪里疼，没有就写「还行」；\n- scene：眼前是什么场面——谁和谁在聊什么、气氛怎么样；\n- to：你在对着谁说，写名字；没有特定对象就写「群里」；\n- act：你这会儿手上在干什么——只是看着、边干活边瞄一眼、刚说完在等回应、在翻记录；\n- state：精神状态，跟现在几点、睡够没、腾不腾得出手合得上；\n- mood：心情和情绪，写感受不是写评价，要跟身上的激素和病对得上；\n- thought：心里最实的那句——你怎么看这件事、想不想接、为什么。写你真正觉得的，别写成答题提纲。\n这一行每轮都是新的，可以跟上一轮不一样：人本来就会走着走着换个心情。上一轮留下的那几行叫「你上一轮给自己留的心思」，接着写或变了都行。写不出想接的话，就写完这行再 [silent]。";
 
 /// 一格心思。六个字段都是短句，空了就不摆出来。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Entry {
+    /// 身在的环境：地点、天气、听见看见的。
+    pub env: String,
+    /// 身上的感觉。
+    pub body: String,
     /// 眼前的场面。
     pub scene: String,
     /// 对着谁说话。
@@ -52,7 +56,9 @@ pub(crate) struct Entry {
 
 impl Entry {
     fn blank(&self) -> bool {
-        self.scene.is_empty()
+        self.env.is_empty()
+            && self.body.is_empty()
+            && self.scene.is_empty()
             && self.to.is_empty()
             && self.act.is_empty()
             && self.state.is_empty()
@@ -67,13 +73,17 @@ impl Entry {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct Raw {
+    #[serde(alias = "环境", alias = "surroundings", alias = "place")]
+    env: String,
+    #[serde(alias = "身体", alias = "身体感觉", alias = "sensation")]
+    body: String,
     #[serde(alias = "场景", alias = "where")]
     scene: String,
     #[serde(alias = "对话对象", alias = "target", alias = "with")]
     to: String,
     #[serde(alias = "动作", alias = "action", alias = "doing")]
     act: String,
-    #[serde(alias = "状态", alias = "status", alias = "body")]
+    #[serde(alias = "状态", alias = "status")]
     state: String,
     #[serde(alias = "心情", alias = "情绪", alias = "feeling")]
     mood: String,
@@ -153,6 +163,8 @@ fn parse(body: &str) -> Option<Entry> {
     let end = body.rfind('}')?;
     let raw: Raw = serde_json::from_str(&body[start..=end]).ok()?;
     let entry = Entry {
+        env: clean(&raw.env, 40),
+        body: clean(&raw.body, 28),
         scene: clean(&raw.scene, 48),
         to: clean(&raw.to, 16),
         act: clean(&raw.act, 28),
@@ -266,6 +278,8 @@ pub(crate) fn brief(scope: &str) -> String {
     let age = crate::plugins::oai::chat::memory::ago((now - entry.at).max(0));
     let mut body = String::new();
     for (label, value) in [
+        ("环境", &entry.env),
+        ("身体", &entry.body),
         ("场景", &entry.scene),
         ("对话对象", &entry.to),
         ("动作", &entry.act),
