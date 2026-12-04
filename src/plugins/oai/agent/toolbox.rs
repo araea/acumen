@@ -32,7 +32,7 @@ pub(crate) fn spec() -> ToolDefinition {
         super::tools::tool_name(NAME),
         "查看这台机器人此刻手边有什么：已启用的插件、每个插件认哪些指令、这一轮挂了哪些工具。\
             要跨插件办事、不确定某件事该用哪句指令，或准备用 acumen_command 代办之前，先调用它看一眼；\
-            不要凭印象编指令名。section 按分区筛（写中文名或代号：群管理 group / 聊天互动 chat / 媒体工具 media / AI 资讯 ai / 数据洞察 data / 系统运维 system / 其他 misc），\
+            不要凭印象编指令名。section 按分区筛（写中文名或代号：说话 chat / 群管 group / AI ai / 图片 image / 影音 media / 数据 data / 资讯 feed / 系统 system / 其他 misc），\
             filter 按名称或说明里的关键词筛；commands=false 只看插件清单，省上下文。"
             .to_string(),
         json!({
@@ -146,12 +146,14 @@ pub(crate) async fn execute(args: &Value, run: &AgentRun<'_>) -> anyhow::Result<
 /// 中文分区名或代号 → 代号；与 `/help` 的分区表同一套口径。
 fn section_code(raw: &str) -> &str {
     match raw {
-        "群管理" => "group",
-        "聊天互动" => "chat",
-        "媒体工具" => "media",
-        "AI · 资讯" | "AI" | "资讯" => "ai",
-        "数据洞察" | "数据" => "data",
-        "系统 · 运维" | "系统" | "运维" => "system",
+        "群管" | "群管理" | "群管与规矩" => "group",
+        "说话" | "聊天" | "聊天互动" | "说话与接话" => "chat",
+        "AI" | "AI 与搭话" | "AI · 资讯" => "ai",
+        "图片" | "图片与表情" => "image",
+        "影音" | "媒体工具" | "影音与网页" => "media",
+        "数据" | "数据洞察" | "记录与统计" => "data",
+        "资讯" | "资讯与提醒" => "feed",
+        "系统" | "运维" | "系统运维" | "系统与运维" | "运行与升级" => "system",
         "其他" => "misc",
         other => other,
     }
@@ -160,12 +162,14 @@ fn section_code(raw: &str) -> &str {
 /// 分区代号 → 中文标题。
 fn section_title(code: &str) -> &'static str {
     match code {
-        "group" => "群管理",
-        "chat" => "聊天互动",
-        "media" => "媒体工具",
-        "ai" => "AI · 资讯",
-        "data" => "数据洞察",
-        "system" => "系统 · 运维",
+        "chat" => "说话与接话",
+        "group" => "群管与规矩",
+        "ai" => "AI 与搭话",
+        "image" => "图片与表情",
+        "media" => "影音与网页",
+        "data" => "记录与统计",
+        "feed" => "资讯与提醒",
+        "system" => "运行与升级",
         _ => "其他",
     }
 }

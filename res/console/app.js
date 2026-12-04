@@ -443,11 +443,11 @@
     );
   }
 
-  /* 胶囊跟着当前格走。切换页面时先记住它现在的位置，再在 ~380ms 内
+  /* 胶囊跟着当前格走。切换页面时先记住它现在的位置，再在 ~320ms 内
      逐帧追到新格（新格自己也在随 flex 过渡伸展），所以胶囊像被「带」过去，
      不是凭空跳过去。首帧、缩放、断点切换与减少动态都直接落位。
-     滑动途中它是一枚液态玻璃透镜（见 app.css 的 .nav[data-glass]）：按速度拉长，
-     落格时回弹一下再凝回实心。 */
+     只有长按拖动时它才化成液态玻璃透镜（见 app.css 的 .nav[data-glass]）：
+     点一下换页不化成透镜——那层 SVG 滤镜每帧都要重采样，手机上就是一次掉帧。 */
   let navPillFrame = 0;
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -459,6 +459,7 @@
   }
 
   /** 玻璃按速度变形：快了横向拉长、纵向收一点，体积大致守恒。v 是每毫秒像素。
+   *  只给拖动用：点一下换页时拉长再回弹，看起来像果冻而不是「选中了哪一格」。
    *
    *  形变直接算进盒子（宽高与位移），不用 CSS 的 `scale`：Chromium 在同一个元素上
    *  同时写 transform 与 scale 时，缩放后的盒子会被算到 translate 之外（实测在 390px
@@ -466,7 +467,7 @@
    *  宽高没有这个问题，也能顺手把它按在导航坞里面：贴到边上时向里堆，不伸出去。 */
   function stretchPill(pill, box, velocity, bounds) {
     if (!box.w) return placePill(pill, box);
-    const stretch = Math.min(1.32, 1 + Math.abs(velocity) * 0.22);
+    const stretch = Math.min(1.14, 1 + Math.abs(velocity) * 0.1);
     const w = Math.min(box.w * stretch, bounds.right - bounds.left);
     const h = box.h * Math.sqrt(box.w / w);
     const x = Math.min(
@@ -476,19 +477,10 @@
     placePill(pill, { x, y: box.y - (h - box.h) / 2, w, h });
   }
 
-  /** 落格：玻璃凝回实心，高光边缘轻轻回弹一下。 */
-  function settlePill(nav, pill) {
-    delete nav.dataset.glass;
-    if (calm()) return;
-    // 回弹画在 ::after 上：它只是一层高光，没有布局，也就不会再牵扯胶囊的位置。
-    pill.classList.remove("nav-settle");
-    void pill.offsetWidth;
-    pill.classList.add("nav-settle");
-  }
-  /* 胶囊是一枚真弹簧（M3E spatial：stiffness 600、damping 0.72，约 4% 回弹），不是定长的
-     缓动：每帧量一次当前格（它自己也在随 flex 伸展），按弹簧积分追过去。连点几格时
-     不从头再来，而是带着当前的速度转向——胶囊像被手推着走，不会一顿一顿。 */
-  const NAV_SPRING = { stiffness: 600, damping: 0.72 };
+  /* 胶囊是一枚真弹簧（M3E spatial：stiffness 520、damping 0.86，几乎不过冲），
+     不是定长的缓动：每帧量一次当前格（它自己也在随 flex 伸展），按弹簧积分追过去。
+     连点几格时不从头再来，而是带着当前的速度转向——胶囊像被手推着走，不会一顿一顿。 */
+  const NAV_SPRING = { stiffness: 520, damping: 0.86 };
   let navSpring = null;
 
   function stepSpring(axis, target, dt) {
@@ -498,7 +490,7 @@
     axis.p += axis.v * dt;
   }
 
-  function paintNavPill(animate = true, glass = false) {
+  function paintNavPill(animate = true) {
     const nav = $("#nav");
     const pill = nav?.querySelector(".nav-pill");
     const item = nav?.querySelector('.nav-item[aria-current="page"]');
@@ -533,20 +525,11 @@
         w: { p: from.w, v: 0 }, h: { p: from.h, v: 0 },
       };
     }
-    // 只有手机底栏上换了格才化成玻璃；导航轨上下换格、底栏收起展开照旧是实心滑块。
-    const glide = glass && compactNav.matches && Math.abs(measure(item).x - navSpring.x.p) > 8;
     // 格子的 flex 过渡要跑完 --zw-nav-duration，弹簧至少跟这么久，免得追到半路的目标就停。
     const minimum = parseFloat(getComputedStyle(nav).getPropertyValue("--zw-nav-duration")) || 0;
     const start = performance.now();
     let last = start;
-    if (glide) nav.dataset.glass = "glide";
-    else delete nav.dataset.glass;
-    const cs = getComputedStyle(nav);
-    const bounds = {
-      left: parseFloat(cs.paddingLeft) || 0,
-      right: nav.clientWidth - (parseFloat(cs.paddingRight) || 0),
-    };
-
+    delete nav.dataset.glass;
     cancelAnimationFrame(navPillFrame);
     const step = (now) => {
       const target = measure(nav.querySelector('.nav-item[aria-current="page"]') || item);
@@ -564,15 +547,9 @@
       if (settled && now - start >= minimum) {
         navSpring = null;
         placePill(pill, target);
-        if (glide) settlePill(nav, pill);
         return;
       }
-      if (glide) {
-        stretchPill(pill, box, s.x.v / 1000, bounds);
-        pill.style.setProperty("--zw-glass-x", `${Math.round(50 + Math.sign(s.x.v) * 18)}%`);
-      } else {
-        placePill(pill, box);
-      }
+      placePill(pill, box);
       navPillFrame = requestAnimationFrame(step);
     };
     navPillFrame = requestAnimationFrame(step);
@@ -718,10 +695,10 @@
       const rect = nav.getBoundingClientRect();
       if (event.clientY < rect.top - 48 || event.clientY > rect.bottom + 48) {
         setCurrent(state.original);
-        paintNavPill(true, true);
+        paintNavPill(true);
         return;
       }
-      paintNavPill(true, true);
+      paintNavPill(true);
       if (state.target !== state.original) location.hash = "#/" + state.target;
     };
 
@@ -732,7 +709,7 @@
       if (!state.active) return;
       nav.classList.remove("nav-dragging");
       setCurrent(state.original);
-      paintNavPill(true, true);
+      paintNavPill(true);
     };
 
     // Android 的长按菜单与 iOS 的链接预览都从 touchstart 的默认动作开始；
@@ -800,42 +777,8 @@
       // 新格的图标弹一下（app.css 的 nav-pop）；动画放完就摘掉，下次换回来还能再播。
       next?.setAttribute("data-pop", "");
       next?.querySelector(".nav-icon")?.addEventListener("animationend", () => next.removeAttribute("data-pop"), { once: true });
-      paintNavPill(true, true);
-    } else syncNavPill();
-  }
-
-  /* —— 滚动收起（compact） ——
-     往下读超过一屏顶部的 64px，并且这一下是往下滚了一截，底栏就收矮一点；往上滚、
-     回到页顶、或者焦点进了底栏，就恢复。坞的高度变化由 CSS 过渡，胶囊跟着重新量。 */
-  function bindNavMini() {
-    const nav = $("#nav");
-    if (!nav) return;
-    let lastY = scrollY;
-    let ticking = false;
-    const set = (mini) => {
-      if (nav.hasAttribute("data-mini") === mini) return;
-      nav.toggleAttribute("data-mini", mini);
       paintNavPill(true);
-    };
-    addEventListener("scroll", () => {
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(() => {
-        ticking = false;
-        const y = scrollY;
-        const delta = y - lastY;
-        if (!compactNav.matches || nav.classList.contains("nav-dragging") || nav.matches(":focus-within")) {
-          lastY = y;
-          return set(false);
-        }
-        if (y < 64) set(false);
-        else if (delta > 12) set(true);
-        else if (delta < -12) set(false);
-        if (Math.abs(delta) > 12 || y < 64) lastY = y;
-      });
-    }, { passive: true });
-    nav.addEventListener("focusin", () => set(false));
-    compactNav.addEventListener("change", () => set(false));
+    } else syncNavPill();
   }
 
   /* ==================== §6c 手势翻页 ====================
@@ -926,7 +869,7 @@
     d.target = swipeNeighbor(shown.page, d.step);
     d.locked = true;
     d.keep = d.target ? scrolls.get(d.target) || 0 : 0;
-    d.view.style.willChange = "transform, scale";
+    d.view.style.willChange = "transform";
     d.view.dataset.swiping = "";
     // 起止两格的盒子一次量完：途中每帧再量一次，等于每帧强制重算一遍布局。
     d.pill = d.target ? swipePillBoxes(shown.page, d.target) : null;
@@ -949,18 +892,15 @@
     const width = viewportW();
     const k = Math.min(1, Math.abs(out) / width);
     d.painted = out;
-    // 正页跟着手指走，同时往后退一点（最多 3%）：两张纸有了前后，滑动不再像搬一块板。
-    // 落页时正页整张移出屏幕，这点缩放看不见，所以收尾不会跳一下。
-    const depth = d.target ? 0.03 * k : 0;
-    d.view.style.transform = depth
-      ? `translate3d(${out.toFixed(2)}px, 0, 0) scale(${(1 - depth).toFixed(4)})`
-      : `translate3d(${out.toFixed(2)}px, 0, 0)`;
+    // 正页与手指 1:1：page 里缩放过的字会发虚，而「手指走了 100px、纸只走 98px」
+    // 正是那种说不清的卡手。前后关系交给压暗层与下一张纸的浮影。
+    d.view.style.transform = `translate3d(${out.toFixed(2)}px, 0, 0)`;
     if (!swipe.sheet) {
       if (swipe.scrim) swipe.scrim.style.opacity = (k * 0.12).toFixed(3);
       return;
     }
     swipe.sheet.style.transform = `translate3d(${(d.step * width + out).toFixed(2)}px, 0, 0)`;
-    if (swipe.scrim) swipe.scrim.style.opacity = (k * 0.18).toFixed(3);
+    if (swipe.scrim) swipe.scrim.style.opacity = (k * 0.14).toFixed(3);
     swipePill(k, d.pill);
   }
 
@@ -1110,7 +1050,7 @@
     if (gen !== swipe.gen) return;
     swipeCleanup();
     swipe.settling = false;
-    paintNavPill(true, true);
+    paintNavPill(true);
   }
 
   function bindSwipe() {
@@ -2345,35 +2285,43 @@
     status: "",
     selected: null,
     detailSeq: 0,
+    /** 最近打开过的插件（名字，最多 4 个）：常用插件不必每次再到分类里翻。 */
+    recent: [],
 
+    /** 搜索与筛选。查询按空格拆成几个词，每个词都命中才算——
+     *  「群 撤回」比一整串更接近人想事情的方式。每个词还会去空格、间隔号
+     *  再比一遍，「AI资讯」与「AI 资讯」是同一个。 */
     visible() {
-      const text = this.query.trim().toLowerCase();
-      const squashed = text.replace(/[\s·・/]+/g, "");
-      const normalize = (value) => String(value ?? "").toLowerCase().replace(/[\s·・/]+/g, "");
+      const squash = (value) => String(value ?? "").toLowerCase().replace(/[\s·・/]+/g, "");
+      const terms = this.query.trim().split(/\s+/).map(squash).filter(Boolean);
       return this.data.plugins.filter((plugin) => {
         if (this.section && plugin.section !== this.section) return false;
         if (this.status && (this.status === "on") !== !!plugin.on) return false;
-        if (!text) return true;
+        if (!terms.length) return true;
         const section = this.data.sections.find((item) => item.code === plugin.section);
         const meta = sectionMeta(plugin.section);
         // 列表接口带的是完整指令；万一与旧版后端错配成数字，退化成不搜指令，别让整页输不出结果。
         const commands = Array.isArray(plugin.commands) ? plugin.commands : [];
-        return [
+        const keywords = Array.isArray(plugin.keywords) ? plugin.keywords : [];
+        const hay = [
           plugin.name,
           plugin.display,
           plugin.summary,
           section?.name,
           section?.short,
           section?.en,
+          // 分区那一句人话不进搜索：它由整栏共用，写着一个插件名就会把整栏都拉进来。
           meta.name,
-          meta.hint,
           sectionLabel(plugin.section, section?.name || meta.name),
+          ...keywords,
           ...commands.map((command) => `${command.cmd} ${command.note}`),
-        ].some((value) => {
-          const hay = String(value ?? "").toLowerCase();
-          // 「AI资讯」「系统运维」这类去空格、去间隔号的写法也该找得到。
-          return hay.includes(text) || (squashed !== "" && normalize(hay).includes(squashed));
-        });
+        ].map(squash);
+        // 中文没有空格，人常把两件事连起来敲（「抖音直播」「群撤回」）。词里包含
+        // 某个至少两个字的字段值也算命中：抖音直播 →「抖音」+「直播」的插件。
+        // 只反过来匹配长字段值，单字字段（「群」）不做包含，免得把整页都拉出来。
+        return terms.every((term) =>
+          hay.some((value) => value.includes(term) || (value.length >= 2 && term.includes(value)))
+        );
       });
     },
 
@@ -2433,35 +2381,89 @@
       return list;
     },
 
-    /** 筛选芯片：分类与「已停用」铺在同一张等宽网格里，整行对齐、末行补满。
-     *  分类图标平时在前面，选中时换成对勾；数量靠右，扫一眼就能比。
-     *  读屏是一组开关（aria-pressed），全部都能 Tab 到，方向键只在格子里移动焦点。 */
+    /** 状态分段：全部 / 运行中 / 已停用。三个数直接写在字后面，
+     *  一眼看得出「有几个在跑」；它和「用途」是两个维度，所以不混进分类格。 */
+    statusFilters() {
+      const total = this.data.plugins.length;
+      const on = this.data.plugins.filter((plugin) => plugin.on).length;
+      return h`<fieldset class="segmented plugin-status" id="plugin-status">
+        <legend class="visually-hidden">按运行状态筛选</legend>
+        ${[
+          ["", "全部", total],
+          ["on", "运行中", on],
+          ["off", "已停用", total - on],
+        ].map(([value, label, count]) => h`<label class="segment">
+          <input type="radio" name="plugin-status" value="${value}" data-status-filter="${value}"${attr(this.status === value, "checked")}>
+          <span>${label}</span><span class="num" aria-hidden="true">${count}</span>
+        </label>`)}
+      </fieldset>`;
+    },
+
+    /** 用途芯片：只列真的有插件的分类（不含状态），等宽网格铺满整行。
+     *  数量写成「运行中 / 总数」，能直接看出哪一栏还在干活。
+     *  图标平时在前面，选中时换成对勾；读屏是一组开关（aria-pressed）。 */
     filters() {
       const counts = new Map();
-      for (const plugin of this.data.plugins) counts.set(plugin.section, (counts.get(plugin.section) || 0) + 1);
-      const chip = (code, label, longName, hint, total, glyph) =>
-        h`<button class="chip state filter-chip" type="button" data-filter data-section="${code}"
+      for (const plugin of this.data.plugins) {
+        const stat = counts.get(plugin.section) || { total: 0, on: 0 };
+        stat.total += 1;
+        if (plugin.on) stat.on += 1;
+        counts.set(plugin.section, stat);
+      }
+      const chip = (code, label, longName, hint, glyph) => {
+        const stat = code ? counts.get(code) : { total: this.data.plugins.length, on: this.data.plugins.filter((plugin) => plugin.on).length };
+        return h`<button class="chip state filter-chip" type="button" data-filter data-section="${code}"
             aria-pressed="${bool(this.section === code)}" aria-controls="plugin-list"
-            title="${hint}" aria-label="${longName}：${total} 个插件。${hint}">
+            title="${hint}" aria-label="${longName}：${stat.total} 个插件，${stat.on} 个运行中。${hint}">
           <span class="chip-mark" aria-hidden="true">${icon(glyph, "chip-icon")}${icon("check", "chip-check")}</span>
           <span class="chip-label">${label}</span>
-          <span class="chip-count" aria-hidden="true">${total}</span>
+          <span class="chip-count" aria-hidden="true">${stat.on}/${stat.total}</span>
         </button>`;
-      const off = this.data.plugins.filter((plugin) => !plugin.on).length;
+      };
+      // 「不限」占第一格：九个格在手机上正好铺满三行，也明写着「怎么取消用途筛选」；
+      // 再点一次已选中的用途同样取消，两条路都通。
       return [
-        chip("", "全部", "全部", "显示所有插件", this.data.plugins.length, "grid_view"),
+        chip("", "不限", "不限用途", "显示全部用途的插件", "grid_view"),
         ...this.categories().map((section) =>
           chip(section.code, sectionLabel(section.code, section.name), section.name, sectionMeta(section.code).hint,
-            counts.get(section.code), sectionMeta(section.code).icon)
+            sectionMeta(section.code).icon)
         ),
-        h`<button class="chip state filter-chip" type="button" data-filter data-status-filter="${this.status === "off" ? "" : "off"}"
-            aria-pressed="${bool(this.status === "off")}" aria-controls="plugin-list"
-            title="只看已停用的插件" aria-label="只看已停用，${off} 个插件">
-          <span class="chip-mark" aria-hidden="true">${icon("power_settings_new", "chip-icon")}${icon("check", "chip-check")}</span>
-          <span class="chip-label">已停用</span>
-          <span class="chip-count" aria-hidden="true">${off}</span>
-        </button>`,
       ];
+    },
+
+    /** 最近打开：一行小芯片，直接回到这几天在调的那几个插件。
+     *  只在没有搜索词时出现——有搜索词时它只会挤走结果。 */
+    recentRow() {
+      const names = this.recent.filter((name) => this.data?.plugins.some((plugin) => plugin.name === name));
+      if (!names.length || this.query.trim()) return "";
+      return h`<div class="recent-row" data-swipe="off">
+        <span class="recent-label">${icon("history")}最近</span>
+        <span class="recent-list">
+          ${names.map((name) => {
+            const plugin = this.data.plugins.find((item) => item.name === name);
+            return h`<a class="chip state recent-chip" href="#/plugins/${encodeURIComponent(name)}">${plugin.display}</a>`;
+          })}
+        </span>
+      </div>`;
+    },
+
+    /** 记下刚打开的插件；同一个只留最近一次，最多四个。 */
+    remember(name) {
+      if (!name) return;
+      this.recent = [name, ...this.recent.filter((item) => item !== name)].slice(0, 4);
+      try {
+        localStorage.setItem("acumen.plugins.recent", JSON.stringify(this.recent));
+      } catch {}
+      put($("#plugin-recent"), this.recentRow());
+    },
+
+    loadRecent() {
+      try {
+        const saved = JSON.parse(localStorage.getItem("acumen.plugins.recent") || "[]");
+        this.recent = Array.isArray(saved) ? saved.filter((name) => typeof name === "string").slice(0, 4) : [];
+      } catch {
+        this.recent = [];
+      }
     },
 
     filtered() {
@@ -2499,16 +2501,18 @@
       input?.focus({ preventScroll: true });
     },
 
-    /** 分类是单选：选中后立即筛列表，并把选择记在本机；焦点留在同一格上。 */
+    /** 分类是单选：选中后立即筛列表，并把选择记在本机；再点一次同一格就是取消。
+     *  焦点留在同一格上——取消之后那格还在，只是不再高亮。 */
     chooseSection(code) {
-      const next = code || "";
+      const next = code && code !== this.section ? code : "";
       this.section = next;
       try {
         if (next) localStorage.setItem("acumen.plugins.section", next);
         else localStorage.removeItem("acumen.plugins.section");
       } catch {}
       this.repaint();
-      const chip = $(`[data-section="${CSS.escape(next)}"]`);
+      // 取消时也回到刚才点的那一格（它现在不再高亮），而不是把焦点甩回搜索框。
+      const chip = $(`[data-section="${CSS.escape(code || "")}"]`) || $(`[data-section="${CSS.escape(next)}"]`);
       chip?.focus({ preventScroll: true });
       chip?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     },
@@ -2518,7 +2522,8 @@
       const total = this.data.plugins.length;
       const on = this.data.plugins.filter((plugin) => plugin.on).length;
       const pending = this.data.plugins.filter((plugin) => plugin.pending).length;
-      return `${total} 个插件，${on} 个在运行${pending ? `，${pending} 个等待重启` : total > on ? `，${total - on} 个停用` : ""}。`;
+      // 一句话、三个数就够：与「群聊范围」并排时不折行，页头少占一行。
+      return `${total} 个插件 · ${on} 运行${pending ? ` · ${pending} 待重启` : total > on ? ` · ${total - on} 停用` : ""}`;
     },
 
     summary() {
@@ -2536,10 +2541,18 @@
       return filtering ? `显示 ${shown} / ${total} 个` : `共 ${total} 个插件，${on} 个已启用`;
     },
 
-    /** 只重画列表与计数：打一个字就整页重来会把输入法与光标一起冲掉。 */
+    /** 只重画列表与计数：打一个字就整页重来会把输入法与光标一起冲掉。
+     *  状态分段是单选，重画会把焦点连同选中一起换掉，所以先记住焦点再还回去。 */
     repaint() {
+      const focused = document.activeElement;
+      const restored = focused?.closest?.("#plugin-status") ? focused.value : null;
       put($("#plugin-list"), this.rows());
+      put($("#plugin-status"), this.statusFilters());
       put($("#plugin-filters"), this.filters());
+      put($("#plugin-recent"), this.recentRow());
+      if (restored !== null) {
+        $(`#plugin-status input[value="${CSS.escape(restored)}"]`)?.focus({ preventScroll: true });
+      }
       const head = $("#plugin-head-summary");
       if (head) head.textContent = this.headline();
       const status = $("#plugin-count");
@@ -2557,6 +2570,7 @@
     async swapDetail(name) {
       const seq = ++this.detailSeq;
       this.selected = name;
+      this.remember(name);
       for (const link of $$("#plugin-list .item-link")) {
         const on = link.closest("[data-plugin]").dataset.plugin === name;
         if (on) link.setAttribute("aria-current", "page");
@@ -2625,6 +2639,7 @@
     ]);
     plugins.data = list;
     plugins.selected = route.arg;
+    plugins.loadRecent();
     const available = new Set(list.plugins.map((plugin) => plugin.section));
     if (plugins.section && !available.has(plugins.section)) plugins.section = "";
     if (!route.arg) {
@@ -2647,6 +2662,7 @@
     // 窄屏：详情单独成页，左上角是返回（HIG 的层级导航）。
     if (route.arg && !dual) {
       if (detail instanceof Error) throw detail;
+      plugins.remember(detail.name);
       const meta = sectionMeta(detail.section);
       return h`<div class="page">
         ${pageHead(detail.display, detail.summary, { back: { href: "#/plugins", label: "插件" }, lead: pluginTile(detail, " tile-large"),
@@ -2668,17 +2684,19 @@
     const title = detail && !(detail instanceof Error) ? detail.display : "";
     return h`<div class="page page-plugins"${title ? h` data-title="${title}"` : ""}>
       ${pageHead("插件", h`<span id="plugin-head-summary">${plugins.headline()}</span>`, {
-        actions: h`<a class="btn btn-tonal" href="#/settings/scopes">${icon("filter_alt")}群聊范围</a>`,
+        actions: h`<a class="btn btn-text btn-small" href="#/settings/scopes">${icon("filter_alt")}群聊范围</a>`,
       })}
       <div class="split"${attr(dual, "data-dual")}>
         <div class="split-list">
           <div class="plugin-toolbar">
             <div class="search">${icon("search")}
-              <input class="input" id="plugin-search" type="search" placeholder="搜索插件、分类或指令"
+              <input class="input" id="plugin-search" type="search" placeholder="做什么？如：复读、撤回、开播"
                 aria-label="搜索插件、分类或指令" autocomplete="off" value="${plugins.query}">
               <kbd class="search-key" aria-hidden="true">/</kbd>
             </div>
-            <div class="filter-grid" id="plugin-filters" role="group" aria-label="筛选插件">${plugins.filters()}</div>
+            <div id="plugin-status">${plugins.statusFilters()}</div>
+            <div class="filter-grid" id="plugin-filters" role="group" aria-label="按用途筛选">${plugins.filters()}</div>
+            <div id="plugin-recent">${plugins.recentRow()}</div>
           </div>
           <p class="section-meta plugin-count-line"${attr(!plugins.filtered(), "hidden")}>
             <span id="plugin-count" role="status">${plugins.summary()}</span>
@@ -4140,7 +4158,7 @@
           if (inList) {
             const still = $(`#plugin-list [data-plugin="${CSS.escape(name)}"] [data-toggle]`);
             if (still) still.focus({ preventScroll: true });
-            else $("[data-status-filter]")?.focus({ preventScroll: true });
+            else $("#plugin-status input:checked")?.focus({ preventScroll: true });
           }
         }
       }
@@ -10777,12 +10795,6 @@
         hit.textContent = open ? "收起" : "展开";
         return;
       }
-      if ((hit = on("[data-status-filter]"))) {
-        plugins.status = hit.dataset.statusFilter;
-        plugins.repaint();
-        $("[data-status-filter]")?.focus({ preventScroll: true });
-        return;
-      }
       if ((hit = on("[data-section]"))) {
         plugins.chooseSection(hit.dataset.section);
         return;
@@ -11096,6 +11108,15 @@
       event.preventDefault();
       target.value = text;
       pickerSubmitText(target.closest(".picker"), { explicit: true });
+    });
+
+    /* 插件页的状态分段：单选按钮变化即筛，不另设「应用」按钮。
+       重画时 repaint() 会把焦点还给这一枚，键盘与读屏都停在原处。 */
+    document.addEventListener("change", (event) => {
+      const input = event.target;
+      if (!input?.matches?.("#plugin-status input[data-status-filter]")) return;
+      plugins.status = input.value;
+      plugins.repaint();
     });
 
     // 离开输入框即保存，与插件配置里其他格子一致。
@@ -11445,7 +11466,6 @@
     buildShell();
     bindEvents();
     bindNavDrag();
-    bindNavMini();
     bindSwipe();
     bindTagDrag();
     bindSheetDismiss();

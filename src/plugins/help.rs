@@ -93,9 +93,12 @@ pub(crate) struct Section {
 
 /// 分区表：决定总览的分组与顺序。
 ///
-/// 按「用户在做什么」分，不按实现分：聊天互动（说话）、群务管理（管人）、
-/// AI 对话（模型）、图片与表情 / 影音与网页（处理内容）、数据与统计（回看）、
-/// 资讯与提醒（把外面的新鲜事搬进来）、系统与运维（让机器人跑好）。
+/// 按「用户在做什么」分，不按实现或产物分：说话（接话、复读、自动回复、气泡）、
+/// 群管（欢迎、潜水、违禁词、撤回转存）、AI（模型与搭话）、图片与表情、影音与网页、
+/// 记录与统计、资讯与提醒、运行与升级。
+///
+/// 分区的短名是筛选芯片上的字，必须能被一眼看懂；`hint` 里点名这一栏最典型的
+/// 几个插件，用户不必点进去猜「气泡为什么不在说话里」。
 ///
 /// 插件在注册表里用 `section` 认领分区代号；代号对不上的（或没填的）
 /// 统一落到最后一个分区，不会从帮助里消失。同一分区内先按 `rank` 排，
@@ -103,27 +106,27 @@ pub(crate) struct Section {
 const SECTIONS: &[Section] = &[
     Section {
         code: "chat",
-        name: "聊天互动",
-        short: "聊天",
+        name: "说话与接话",
+        short: "说话",
         en: "CHAT",
         icon: "forum",
-        hint: "接话、复读、回显与撤回：让机器人像群友一样说话",
+        hint: "自动回复、复读、气泡与撤回：像群友一样开口",
     },
     Section {
         code: "group",
-        name: "群务管理",
-        short: "群务",
+        name: "群管与规矩",
+        short: "群管",
         en: "GROUP",
         icon: "groups",
-        hint: "进群、留证、立规矩：欢迎、潜水、违禁词与群精华",
+        hint: "欢迎、潜水、违禁词与防撤回：管人，也留证据",
     },
     Section {
         code: "ai",
-        name: "AI 对话",
+        name: "AI 与搭话",
         short: "AI",
         en: "AI",
         icon: "smart_toy",
-        hint: "模型对话与群聊搭话：要先配好一把模型钥匙",
+        hint: "模型对话与群聊搭话：先配好一把模型钥匙",
     },
     Section {
         code: "image",
@@ -131,7 +134,7 @@ const SECTIONS: &[Section] = &[
         short: "图片",
         en: "IMAGE",
         icon: "image",
-        hint: "收表情、切图、做码与排版出图：最后都得到一张图",
+        hint: "收表情、切图、二维码与排版出图：都得到一张图",
     },
     Section {
         code: "media",
@@ -139,15 +142,15 @@ const SECTIONS: &[Section] = &[
         short: "影音",
         en: "MEDIA",
         icon: "smart_display",
-        hint: "取视频、点歌、网页截图与直链互转：进出的是音视频和网页",
+        hint: "取视频、点歌、截图与直链互转：音视频与网页",
     },
     Section {
         code: "data",
-        name: "数据与统计",
+        name: "记录与统计",
         short: "数据",
         en: "DATA",
         icon: "leaderboard",
-        hint: "记录、统计与词云：先有记录，才有排行榜",
+        hint: "消息记录、词云与排行榜：先有记录才有统计",
     },
     Section {
         code: "feed",
@@ -155,15 +158,15 @@ const SECTIONS: &[Section] = &[
         short: "资讯",
         en: "FEED",
         icon: "campaign",
-        hint: "AI 资讯与主播开播：外面有新鲜事就主动搬进群",
+        hint: "AI 资讯与主播开播：新鲜事主动搬进群",
     },
     Section {
         code: "system",
-        name: "系统与运维",
+        name: "运行与升级",
         short: "系统",
         en: "SYSTEM",
         icon: "tune",
-        hint: "运行、配置、日志与升级：机器人本身的事",
+        hint: "插件开关、控制台、日志与更新：机器人本身的事",
     },
     Section {
         code: "misc",

@@ -107,6 +107,10 @@ pub struct Plugin {
     /// 同一分区内的先后：数小的排前面（帮助总览与控制台共用）。缺省 50，
     /// 只有「它该排第一」这类个别情况才在注册表里点一下。
     pub rank: u8,
+    /// 用户会用来找它的词：同义词、平台名、常见叫法。控制台搜索只认
+    /// 显示名、说明与指令，像「偷看撤回」「抖音直播」这种口语说法会漏；
+    /// 关键词补的正是这一层。缺省为空，不影响 `/help` 的分组与排版。
+    pub keywords: &'static [&'static str],
     /// 完整指令清单；后台自动工作的插件留空
     pub commands: &'static [Cmd],
     /// 是否参与 `[channels]` 的群聊范围判定。
@@ -264,6 +268,7 @@ macro_rules! register_plugins {
                                 section: "misc",
                                 summary: "",
                                 rank: 50,
+                                keywords: &[],
                                 commands: &[],
                                 scoped: true,
                             };

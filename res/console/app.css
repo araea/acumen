@@ -247,16 +247,17 @@ time {
   min-height: calc(var(--zw-topbar-height) + var(--zw-safe-top));
   padding: var(--zw-safe-top) calc(var(--zw-safe-right) + var(--zw-space-03))
     0 calc(var(--zw-safe-left) + var(--zw-space-05));
-  background: transparent;
-  transition: background-color var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing);
+  /* 顶栏一直是实色的纸（与页面同色），只有滚动态多一条细线：
+     否则标题滚到它下面时，字会从品牌与按钮中间穿过去。 */
+  background: var(--zw-topbar-bg);
+  transition: box-shadow var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing);
 }
 
-/* 滚动后顶栏变成一层磨砂的纸：底下的内容透出来一点，边界只有一根极细的线。 */
+/* 滚动后多一根极细的线。
+   这里原先是磨砂玻璃：滚动时每帧都要重新采样底下的正文，是中低端手机上
+   最贵的一项；M3 的顶栏本来也是实色 surface，层次交给那条细线与底色。 */
 .topbar[data-scrolled] {
-  background: var(--zw-topbar-bg);
   box-shadow: 0 1px 0 var(--zw-hairline);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4);
-  backdrop-filter: blur(20px) saturate(1.4);
 }
 
 .brand {
@@ -460,13 +461,10 @@ body:not([data-state="loading"]) .boot {
   box-shadow:
     var(--zw-float-shadow),
     inset 0 1px 0 var(--zw-nav-highlight);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
-  backdrop-filter: blur(24px) saturate(1.6);
   isolation: isolate;
+  /* 只动 transform 与颜色：坞本身的外形在滚动中一次也不重排。 */
   transition:
-    height var(--md-sys-motion-spatial-default-duration) var(--md-sys-motion-spatial-default-easing),
-    padding var(--md-sys-motion-spatial-default-duration) var(--md-sys-motion-spatial-default-easing),
-    inset var(--md-sys-motion-spatial-default-duration) var(--md-sys-motion-spatial-default-easing),
+    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
     background-color var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing);
   /* 底栏不承担滚动：按住时浏览器不要把它当成 pan-y 手势而发 pointercancel。 */
   touch-action: none;
@@ -498,15 +496,15 @@ body:not([data-state="loading"]) .boot {
   background: var(--md-sys-color-secondary-container);
   pointer-events: none;
   transform: translate3d(0, 0, 0);
-  will-change: transform, width, height;
+  will-change: transform;
   transition: background-color var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing);
 }
 
-/* —— 液态玻璃（只在动的时候） ——
-   静止时胶囊是 M3E 的实心药丸；被拖动、或点了别的格正滑过去时，它化成一枚浮起的玻璃
-   透镜：升到图标之上、半透明、边缘把底下的图标折一折（index.html 的 #zw-glass），
-   随速度拉长、落格时回弹一下再凝回实心。形变走独立的 `scale` 属性，不和 app.js
-   写进 transform 的位移打架。减少动态时没有这一层；减少透明度时只留形变，不透明。 */
+/* —— 液态玻璃（只在长按拖动时） ——
+   静止时胶囊是 M3E 的实心药丸；按住底栏横向拖动时，它化成一枚浮起的玻璃透镜：
+   升到图标之上、半透明、边缘把底下的图标折一折（index.html 的 #zw-glass），
+   随手指的速度拉长，松手落格再凝回实心。点一下换页不走这一层——那层 SVG 滤镜
+   每帧都要重采样底下的内容，手机上就是一次掉帧。减少动态时没有这一层。 */
 .nav-pill::after {
   content: "";
   position: absolute;
@@ -547,27 +545,6 @@ body:not([data-state="loading"]) .boot {
   opacity: 1;
 }
 
-/* 落格时的回弹只画在高光层上：胶囊的位置与宽高由 app.js 逐帧写死，
-   这一层没有布局，怎么弹都不会把玻璃弹出导航坞。 */
-.nav-pill.nav-settle::after {
-  animation: nav-settle 460ms cubic-bezier(0.3, 0.7, 0.4, 1);
-}
-
-@keyframes nav-settle {
-  0% {
-    transform: scale(1.03, 0.98);
-  }
-  45% {
-    transform: scale(0.975, 1.02);
-  }
-  75% {
-    transform: scale(1.012, 0.995);
-  }
-  100% {
-    transform: scale(1, 1);
-  }
-}
-
 /* 透镜底下的格不再画选中色：字和图标由玻璃折出来，凝回实心时再换色。 */
 .nav[data-glass] .nav-item[aria-current="page"] {
   color: var(--md-sys-color-on-surface);
@@ -589,16 +566,6 @@ body:not([data-state="loading"]) .boot {
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
   .nav-pill::after {
     display: none;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .topbar[data-scrolled] {
-    background: var(--md-sys-color-surface);
-  }
-
-  .nav {
-    background: var(--md-sys-color-surface-container-high);
   }
 }
 
@@ -659,7 +626,8 @@ body:not([data-state="loading"]) .boot {
 
 @keyframes nav-pop {
   from {
-    transform: scale(0.72);
+    transform: scale(0.88);
+    opacity: 0;
   }
 }
 
@@ -688,7 +656,7 @@ body:not([data-state="loading"]) .boot {
 
 .nav-item[aria-current="page"] {
   flex-grow: 0;
-  flex-basis: clamp(90px, 26vw, 150px);
+  flex-basis: var(--zw-nav-active-width);
   flex-direction: row;
   gap: var(--zw-space-03);
   padding-inline: var(--zw-space-05);
@@ -808,39 +776,6 @@ body:not([data-state="loading"]) .boot {
   right: 0;
   left: 0;
   will-change: transform;
-}
-
-/* —— 收起（compact） ——
-   往下读的时候，底栏让出一截：坞变矮、当前格的字收起，只剩图标；往上一滑或停在
-   页顶就恢复。触控高度仍不小于 48px。读屏与键盘不受影响（字一直在 DOM 里）。 */
-@media (max-width: 599.98px) {
-  .nav[data-mini] {
-    --zw-dock-height: 60px;
-    left: calc(var(--zw-safe-left) + var(--zw-dock-inset) + var(--zw-space-06));
-    right: calc(var(--zw-safe-right) + var(--zw-dock-inset) + var(--zw-space-06));
-    padding: var(--zw-space-02) var(--zw-space-03);
-    background: color-mix(in srgb, var(--zw-plate) 70%, transparent);
-  }
-
-  .nav[data-mini] .nav-item {
-    height: var(--zw-size-target);
-    border-radius: calc(var(--zw-size-target) / 2);
-  }
-
-  .nav[data-mini] .nav-item[aria-current="page"] {
-    flex-basis: clamp(72px, 20vw, 96px);
-    padding-inline: var(--zw-space-03);
-  }
-
-  .nav[data-mini] .nav-item[aria-current="page"] .nav-label {
-    max-width: 0;
-    opacity: 0;
-    transition-delay: 0ms;
-  }
-
-  .nav[data-mini] .nav-item[aria-current="page"] {
-    gap: 0;
-  }
 }
 
 /* —— 长按拖选（compact） ——
@@ -1075,34 +1010,21 @@ body[data-state="locked"] .brand-name {
   gap: var(--zw-space-07);
 }
 
-/* 进场：页头先到，下面的块一块接一块升上来（每块晚 40ms），像纸一张张摞上桌。
-   位移走 spatial 弹簧（带一点点回弹），透明度走 effects（不回弹）。只填 backwards：
-   放完就撤，不在块上留一个 transform（否则里面 fixed 的保存条会被它兜住）。 */
+/* 进场：整页抬一下、淡进来，页头比其余块早 40ms。
+   以前每块再晚 40ms，第五块落地要 580ms——读一页就读一页，不该等纸一张张摞完；
+   M3 的 fade-through 也只在 200ms 上下。只填 backwards：放完就撤，不在块上留一个
+   transform（否则里面 fixed 的保存条会被它兜住）。 */
 .page[data-enter] > *,
 .page[data-enter] > .overview > * {
   animation:
-    page-rise var(--md-sys-motion-spatial-default-duration) var(--md-sys-motion-spatial-default-easing) backwards,
-    page-fade var(--md-sys-motion-effects-slow-duration) var(--md-sys-motion-effects-slow-easing) backwards;
-}
-
-.page[data-enter] > :nth-child(2),
-.page[data-enter] > .overview > :nth-child(1) {
+    page-rise var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing) backwards,
+    page-fade var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing) backwards;
   animation-delay: 40ms;
 }
 
-.page[data-enter] > :nth-child(3),
-.page[data-enter] > .overview > :nth-child(2) {
-  animation-delay: 80ms;
-}
-
-.page[data-enter] > :nth-child(4),
-.page[data-enter] > .overview > :nth-child(3) {
-  animation-delay: 120ms;
-}
-
-.page[data-enter] > :nth-child(n + 5),
-.page[data-enter] > .overview > :nth-child(n + 4) {
-  animation-delay: 160ms;
+.page[data-enter] > :first-child,
+.page[data-enter] > .overview > :first-child {
+  animation-delay: 0ms;
 }
 
 .page[data-enter] > .overview {
@@ -1111,7 +1033,7 @@ body[data-state="locked"] .brand-name {
 
 @keyframes page-rise {
   from {
-    transform: translateY(var(--zw-space-05));
+    transform: translateY(var(--zw-space-03));
   }
 }
 
@@ -8022,11 +7944,12 @@ label.lk-hit {
   overflow-wrap: anywhere;
 }
 
-/* ==================== §3b 插件：搜索 + 筛选矩阵 ====================
-   插件页的第一层只有两样东西：搜索框，和一屏筛选芯片（全部 / 各用途 | 已停用）。
-   芯片排成等宽网格，整行铺满：右边不再留下参差的白，2 / 3 / 4 列都对齐。
-   分类图标平时在前面，选中时换成对勾（不只靠颜色），数量一律靠右对齐。
-   所有用途都在眼前，不必先左滑才知道还有哪些；末行由最后一枚补满。 */
+/* ==================== §3b 插件：搜索 + 状态 + 用途 ====================
+   插件页的第一层按「先问什么」排：搜索框 → 运行状态三段 → 用途芯片 → 最近打开。
+   状态与用途是两个维度，分开摆：把「已停用」混在分类格里，会让人以为它是一种用途。
+   用途芯片排成等宽网格，整行铺满：2 / 3 / 4 列都对齐，末行由最后一枚补满。
+   分类图标平时在前面，选中时换成对勾（不只靠颜色），数量写成「运行中 / 总数」。
+   所有用途都在眼前，不必先左滑才知道还有哪些。 */
 
 .plugin-toolbar {
   container: filters / inline-size;
@@ -8037,6 +7960,83 @@ label.lk-hit {
 
 .plugin-toolbar .search {
   flex: none;
+}
+
+/* 状态分段铺满一行，三段等宽；数字比标签轻一档，不抢读。 */
+.plugin-status {
+  display: flex;
+  width: 100%;
+}
+
+.plugin-status .segment {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: var(--zw-space-03);
+}
+
+.plugin-status .num {
+  color: var(--md-sys-color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--md-sys-typescale-weight-regular);
+}
+
+.plugin-status .segment:has(input:checked) .num {
+  color: inherit;
+}
+
+/* 最近打开：一行横向滚动的名字，直接回到手头正在调的那几个插件。 */
+.recent-row {
+  display: flex;
+  align-items: center;
+  gap: var(--zw-space-03);
+  min-width: 0;
+}
+
+.recent-label {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--zw-space-01);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-medium-line-height);
+  font-weight: var(--md-sys-typescale-weight-emphasized);
+}
+
+.recent-label .i {
+  width: var(--zw-size-icon-small);
+  height: var(--zw-size-icon-small);
+}
+
+.recent-list {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--zw-space-02);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.recent-list::-webkit-scrollbar {
+  display: none;
+}
+
+.recent-chip {
+  flex: none;
+  min-height: var(--zw-size-chip);
+  padding-inline: var(--zw-space-03);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  font-weight: var(--md-sys-typescale-weight-medium);
+}
+
+/* 滚动时每一栏的标题贴在顶栏下面：长列表里始终知道自己正翻到哪一栏。 */
+.plugin-block .list-head {
+  position: sticky;
+  top: calc(var(--zw-topbar-height) + var(--zw-safe-top));
+  z-index: 2;
+  padding-block: var(--zw-space-02);
+  background: var(--zw-canvas);
+  box-shadow: 0 1px 0 var(--zw-hairline);
 }
 
 .filter-grid {
@@ -8096,48 +8096,24 @@ label.lk-hit {
 }
 
 /* 断点用 rem 写：用户把字号调到 200% 时阈值跟着翻倍，列数自动变少，
-   分类名不会被挤成省略号。2 列时末行只剩一枚就让它补满。 */
+   分类名不会被挤成省略号。九格（不限 + 八个用途）在手机上正好铺满三行；
+   换到 2 / 4 列时最后一枚单独落在左边——不把它拉满整行：一枚比别人宽三倍的
+   芯片，看起来像是更重要。 */
 @container filters (min-width: 17rem) and (max-width: 20.499rem) {
   .filter-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-
-  .filter-chip:last-child:nth-child(2n + 1) {
-    grid-column: span 2;
-  }
 }
 
-/* 3 列：8 枚时最后一枚（已停用）横跨两格，正好收齐末行。 */
 @container filters (min-width: 20.5rem) and (max-width: 32.499rem) {
   .filter-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-
-  .filter-chip:last-child:nth-child(3n + 1) {
-    grid-column: span 3;
-  }
-
-  .filter-chip:last-child:nth-child(3n + 2) {
-    grid-column: span 2;
-  }
 }
 
-/* 4 列：8 枚正好两行；七枚、九枚时由末格补齐最后一行。 */
 @container filters (min-width: 32.5rem) {
   .filter-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .filter-chip:last-child:nth-child(4n + 1) {
-    grid-column: span 4;
-  }
-
-  .filter-chip:last-child:nth-child(4n + 2) {
-    grid-column: span 3;
-  }
-
-  .filter-chip:last-child:nth-child(4n + 3) {
-    grid-column: span 2;
   }
 }
 

@@ -27,7 +27,8 @@ register_plugins!(
         section: "system",
         rank: 70,
         scoped: false,
-        summary: "过滤心跳与元事件，避免噪声进入流水线"
+        summary: "过滤心跳与元事件，避免噪声进入流水线",
+        keywords: &["元事件", "心跳", "过滤噪声"],
     },
     ctl {
         config: ctl::Config,
@@ -36,6 +37,7 @@ register_plugins!(
         rank: 10,
         scoped: false,
         summary: "统一管理全部插件开关与配置；仅号主与 ctl.admins 可改，首次启用自动初始化，排期修改下次连接生效",
+        keywords: &["插件管理", "开关", "配置", "管理插件"],
         commands: cmds![
             ("ctl / 控制 / 插件", "查看完整用法和示例"),
             ("ctl list [on|off|关键词]", "查看全局状态及待重启提示"),
@@ -65,6 +67,7 @@ register_plugins!(
         rank: 20,
         scoped: false,
         summary: "把运行状况、插件配置、搭话与日志摆到本机网页上；只绑回环地址并要口令",
+        keywords: &["控制台", "网页", "面板", "本机网页"],
         on_init: Some(console::init),
         on_connected: Some(console::on_connected)
     },
@@ -74,7 +77,8 @@ register_plugins!(
         section: "system",
         rank: 60,
         scoped: false,
-        summary: "将收到的消息打印到控制台日志"
+        summary: "将收到的消息打印到控制台日志",
+        keywords: &["日志", "输出", "调试"],
     },
     recorder {
         config: recorder::RecorderConfig,
@@ -84,6 +88,7 @@ register_plugins!(
         rank: 10,
         scoped: false,
         summary: "把消息记录到数据库，为词云、统计等插件提供数据源",
+        keywords: &["记录", "数据库", "存档", "存档消息"],
         on_init: Some(recorder::init)
     },
     lurker {
@@ -92,6 +97,7 @@ register_plugins!(
         section: "group",
         rank: 10,
         summary: "找出长期不说话的群成员：名单出成长图（带序号、分节、头像），群主管理员按序号挑人、确认后低速分批移出，中途冒泡的留下；可先 @ 提醒；机器人离线过也不会冤枉人；自动清理默认关",
+        keywords: &["潜水", "死人", "清理", "踢人", "测活", "不活跃"],
         on_init: Some(lurker::init),
         commands: cmds![
             ("潜水 [天数]", "谁都能看：查一遍本群谁在潜水，名单带序号；写天数只这一次按它看（群友三分钟一次）"),
@@ -109,6 +115,7 @@ register_plugins!(
         section: "group",
         rank: 20,
         summary: "欢迎、送别、入群验证与申请审批；支持分页查看未通过留档，群指令或控制台可复核并批量移出确认未发言的成员。潜水名单仅供对照。",
+        keywords: &["欢迎", "进群", "入群", "送别", "退群", "验证", "审批", "申请"],
         on_connected: Some(welcome::on_connected),
         commands: cmds![
             ("欢迎", "谁都能看：本群的欢迎与验证设置、待验证名单（口令只给管理员看）"),
@@ -128,7 +135,8 @@ register_plugins!(
         display_name: "防撤回",
         section: "group",
         rank: 50,
-        summary: "有人撤回消息时把原文转存到一个或多个群、私聊；群黑白名单可收窄范围（群号怎么写的都对得上），连撤多条合并成一条转发"
+        summary: "有人撤回消息时把原文转存到一个或多个群、私聊；群黑白名单可收窄范围（群号怎么写的都对得上），连撤多条合并成一条转发",
+        keywords: &["防撤回", "偷看", "撤回消息", "转存", "留证"],
     },
     keyword_guard {
         config: keyword_guard::Config,
@@ -136,6 +144,7 @@ register_plugins!(
         section: "group",
         rank: 30,
         summary: "群管理：消息里出现设定的词（也能写正则）就按规则提醒、撤回、禁言或撤回并禁言；提示可静默、可定时自动撤回，管理员与豁免名单不动手，刷屏只处理一次不刷提示",
+        keywords: &["违禁词", "敏感词", "禁言", "违规", "词表", "正则"],
         on_init: Some(keyword_guard::init),
         commands: cmds![
             ("违禁词", "群管理：本群规则、动作与提示设置"),
@@ -158,6 +167,7 @@ register_plugins!(
         rank: 10,
         scoped: false,
         summary: "盯着配置好的抖音主播：开播、下播时各往指定群发一条短提醒；不取流、不登录。控制台里按群加主播、贴直播间链接自动取号、一键查开播状态与试发，开关与配置即改即生效",
+        keywords: &["开播", "直播", "抖音", "主播", "下播", "提醒"],
         on_init: Some(live_remind::on_init)
     },
     media {
@@ -166,6 +176,7 @@ register_plugins!(
         section: "media",
         rank: 20,
         summary: "媒体与链接互转：图片或视频 ↔ 直链",
+        keywords: &["直链", "转链", "图床", "链接互转"],
         commands: cmds![
             (
                 "转链接 / 看链接 / 提取地址 / url",
@@ -181,6 +192,7 @@ register_plugins!(
         section: "image",
         rank: 30,
         summary: "收藏对方发送的表情或图片（需引用原消息）",
+        keywords: &["表情", "表情包", "贴纸", "收藏表情"],
         commands: cmds![
             ("收 / 偷 / 存表情", "引用表情或图片后收藏"),
             ("表情转图片", "引用动画表情后转为静态图片"),
@@ -192,6 +204,7 @@ register_plugins!(
         section: "group",
         rank: 60,
         summary: "机器人为群主时，给申请者设置群专属头衔",
+        keywords: &["头衔", "群名片", "称号"],
         commands: cmds![("我要头衔 <文字>", "给自己申请一个群专属头衔")]
     },
     essence {
@@ -200,6 +213,7 @@ register_plugins!(
         section: "group",
         rank: 40,
         summary: "群主或管理员引用一条消息发「加精」收进群精华，「取消加精」移出；机器人需要是群主或管理员",
+        keywords: &["精华", "加精", "收藏消息"],
         commands: cmds![
             ("加精 / 设精华", "群管理：引用一条消息，把它设为群精华"),
             ("取消加精 / 撤精", "群管理：引用一条精华消息，把它移出群精华"),
@@ -212,6 +226,7 @@ register_plugins!(
         section: "chat",
         rank: 30,
         summary: "引用后发送撤回指令；用户撤回触发消息时自动撤回对应回复（可关闭）",
+        keywords: &["撤回", "撤回回复", "删掉回复"],
         commands: cmds![("撤回", "引用要撤回的消息后发送")]
     },
     echo {
@@ -220,6 +235,7 @@ register_plugins!(
         section: "chat",
         rank: 40,
         summary: "回显参数内容（支持图片等富文本）",
+        keywords: &["回显", "复读参数", "发一句"],
         commands: cmds![("echo <内容>", "原样回显参数")]
     },
     markdown {
@@ -228,6 +244,7 @@ register_plugins!(
         section: "image",
         rank: 40,
         summary: "把 Markdown 渲染成排版精致的图片：指令后直接写，或引用一条消息再发指令；长文自动分页",
+        keywords: &["Markdown", "排版", "长文", "转图", "文档"],
         commands: cmds![
             (
                 "md / markdown / 渲染 <Markdown>",
@@ -238,9 +255,10 @@ register_plugins!(
     bubble {
         config: bubble::Config,
         display_name: "聊天气泡",
-        section: "image",
+        section: "chat",
         rank: 45,
         summary: "号主在 QQ 里手发的纯文字，撤回后换成排版好的气泡图再发；样式、朝向、配色、炫彩渐变、字体与出图都能调，指令可临时开关",
+        keywords: &["气泡", "文字转图", "QQ气泡", "手发", "样式"],
         on_receive: Some(bubble::on_receive),
         commands: cmds![
             ("气泡 / bubble", "查看本会话的开关、样式、配色、字体与这次运行的统计"),
@@ -264,7 +282,8 @@ register_plugins!(
         display_name: "复读机",
         section: "chat",
         rank: 20,
-        summary: "同一句话接力到阈值就跟读一次；可设冷却与跟读概率，也可以按概率主动打断这次接力"
+        summary: "同一句话接力到阈值就跟读一次；可设冷却与跟读概率，也可以按概率主动打断这次接力",
+        keywords: &["复读", "跟读", "重复", "+1", "人类本质"],
     },
     wordcloud {
         config: wordcloud::WordCloudConfig,
@@ -272,6 +291,7 @@ register_plugins!(
         section: "data",
         rank: 20,
         summary: "根据消息记录生成词云图",
+        keywords: &["词云", "词频", "热词"],
         commands: cmds![
             (
                 "<范围><时间>词云",
@@ -287,6 +307,7 @@ register_plugins!(
         section: "data",
         rank: 30,
         summary: "群统计图表：发言、发言字数、文本消息、表情、消息类型排行榜与走势，本群禁言榜（被禁言的人、动手的管理员，按次数、累计时长、单次最长或灰条所写时长），被艾特 / 艾特别人与被回复 / 回复他人榜，支持早中晚与周月的错峰定时推送",
+        keywords: &["统计", "排行", "排行榜", "报表", "趋势", "禁言榜"],
         commands: cmds![
             (
                 "<范围><时间><类型><图表>",
@@ -340,6 +361,7 @@ register_plugins!(
         section: "image",
         rank: 10,
         summary: "GIF 合成、变速、倒放、缩放、拆分与拼图",
+        keywords: &["GIF", "动图", "倒放", "变速", "拼图", "拆分"],
         commands: cmds![
             ("gif帮助 / gifhelp", "GIF 工具使用帮助"),
             ("合成gif", "多张图片合成 GIF"),
@@ -359,6 +381,7 @@ register_plugins!(
         section: "image",
         rank: 50,
         summary: "将一张图按行列切片",
+        keywords: &["切图", "九宫格", "长图切", "分割"],
         commands: cmds![("裁剪 <行>x<列> / 切图 / 分割", "如：裁剪 3x3")]
     },
     qr_scan {
@@ -367,6 +390,7 @@ register_plugins!(
         section: "image",
         rank: 20,
         summary: "二维码识别与生成：图里的码转成文字与链接（多个码在原图上标序号），文字转成好扫的二维码图，引用一条消息即可",
+        keywords: &["二维码", "扫码", "识别码", "生成码"],
         commands: cmds![
             (
                 "扫码 / 识别二维码",
@@ -387,7 +411,8 @@ register_plugins!(
         display_name: "视频解析",
         section: "media",
         rank: 10,
-        summary: "正文或分享卡里的公开视频直接发进群。可选 B 站、抖音、快手、小红书、YouTube 等 21 个平台，支持短链、分 P 去重与体积/时长限制。"
+        summary: "正文或分享卡里的公开视频直接发进群。可选 B 站、抖音、快手、小红书、YouTube 等 21 个平台，支持短链、分 P 去重与体积/时长限制。",
+        keywords: &["视频", "B站", "抖音", "快手", "小红书", "YouTube", "去水印", "下载"],
     },
     song {
         config: song::Config,
@@ -395,6 +420,7 @@ register_plugins!(
         section: "media",
         rank: 30,
         summary: "点歌 <关键词>：B 站搜歌并由模型挑选，只回成品视频一条消息，不报错不吭声",
+        keywords: &["点歌", "音乐", "唱歌", "搜歌"],
         commands: cmds![
             ("点歌 <歌名或关键词>", "找一首歌发进群；没写歌手名优先原唱与官方 MV"),
         ]
@@ -405,6 +431,7 @@ register_plugins!(
         section: "media",
         rank: 40,
         summary: "给消息里的网页链接自动截图（视频站链接交给「视频解析」）；manual_channels 名单内的群不自动截，可用指令手动触发",
+        keywords: &["截图", "网页", "快照", "拍屏"],
         commands: cmds![
             ("截图 <链接> / webshot", "手动截图：链接写在指令后面，或引用一条含链接的消息"),
         ]
@@ -415,6 +442,7 @@ register_plugins!(
         section: "chat",
         rank: 10,
         summary: "群里问到设好的关键词就自动回（可带图、表情，或一整条合并转发）；每群单独设置，防误触（精确 / 包含 / 开头 / 正则、字数上限、冷却与限流），群管理员用指令或在控制台增删",
+        keywords: &["自动回复", "关键词回复", "问答", "回答问题", "触发词"],
         on_init: Some(autoreply::init),
         commands: cmds![
             ("问答", "列出本群能问的触发词（所有人可用）"),
@@ -433,6 +461,7 @@ register_plugins!(
         section: "ai",
         rank: 10,
         summary: "多房间智能体对话：每间房按需开工具（无工具 / 联网 / 全量），模型、历史各自管理",
+        keywords: &["AI", "智能", "聊天", "模型", "GPT", "DeepSeek", "对话"],
         commands: cmds![
             ("oai", "接入状态（默认模型、各家供应商、联网走哪儿）与完整指令；oai 开头的指令带不带前缀都认"),
             ("oai <供应商> <密钥>", "接上一家模型供应商，如 oai deepseek sk-…；地址自动补，先验密钥再存"),
@@ -461,6 +490,7 @@ register_plugins!(
         section: "ai",
         rank: 20,
         summary: "内置智能体以固定人格参与群聊；号主在群里发「搭话 开」就在这个群打开，只接一把 DeepSeek 密钥即可；可从号主手发的新消息里空闲学习口吻与接法",
+        keywords: &["搭话", "人格", "人设", "主动说话", "群聊"],
         commands: cmds![
             ("搭话 开", "在本群打开搭话（号主）；第一次开会顺手打开总开关"),
             ("搭话 关", "在本群关掉搭话（号主、群主或管理员）"),
@@ -474,6 +504,7 @@ register_plugins!(
         section: "feed",
         rank: 20,
         summary: "AI 资讯、热点、日报周报月报与模型榜（数据源 AIHOT），引用卡片后回复序号取链接",
+        keywords: &["资讯", "新闻", "日报", "周报", "热点", "模型榜"],
         commands: cmds![
             (
                 "ai资讯 / ai新闻 [分类] [24小时|7天]",
@@ -536,6 +567,7 @@ register_plugins!(
         section: "system",
         rank: 30,
         summary: "按当前注册表列出全部插件与开关状态，配置管理用 ctl",
+        keywords: &["帮助", "说明书", "指令表", "菜单"],
         commands: cmds![
             ("help / 帮助 / 插件列表", "插件总览"),
             ("help <插件名>", "查看插件详情与全部指令"),
@@ -547,6 +579,7 @@ register_plugins!(
         section: "system",
         rank: 40,
         summary: "群里直接查版本、查新版本并一键换上（自动下载、校验、平滑重启）；另有启动、周期与每日定时查新，以及内存阈值监控",
+        keywords: &["更新", "升级", "重启", "版本", "内存"],
         commands: cmds![
             ("版本 / version", "当前版本、是不是发布版、有没有新版"),
             ("查更新 / 检查更新 / check", "仅限 ctl.admins：立即查一次有没有新版，不安装"),

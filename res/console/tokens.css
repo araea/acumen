@@ -417,8 +417,12 @@
   --zw-glow: color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent);
   --zw-glow-strong: color-mix(in srgb, var(--md-sys-color-primary) 9%, transparent);
   --zw-hairline: color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
-  --zw-topbar-bg: color-mix(in srgb, var(--zw-canvas) 80%, transparent);
-  --zw-nav-bg: color-mix(in srgb, var(--zw-plate) 78%, transparent);
+  /* 顶栏与导航坞是不透明的纸：底下的正文从它们下面滚过去。
+     磨砂（backdrop-filter）在滚动时每帧都要重新采样底下的内容，是手机上
+     最贵的一项；M3 的顶栏与导航栏本来也是实色容器，不靠半透明分层。
+     只有拖动导航胶囊那一刻的透镜才短暂地透一点（见 app.css）。 */
+  --zw-topbar-bg: var(--zw-canvas);
+  --zw-nav-bg: var(--zw-plate);
   --zw-nav-highlight: color-mix(in srgb, white 40%, transparent);
   /* 纸片不描边、不投影；这三支留着给还在引用它们的组件，统一归零。 */
   --zw-card-line: transparent;
@@ -432,8 +436,8 @@
     0 18px 40px -16px color-mix(in srgb, var(--md-sys-color-shadow) 26%, transparent);
   /* 手势翻页时「下一张纸」的边：一圈很淡的浮影，只在它压上来的时候看得见。 */
   --zw-swipe-shadow:
-    0 0 3px color-mix(in srgb, var(--md-sys-color-shadow) 12%, transparent),
-    0 0 56px -8px color-mix(in srgb, var(--md-sys-color-shadow) 42%, transparent);
+    0 0 2px color-mix(in srgb, var(--md-sys-color-shadow) 14%, transparent),
+    0 0 24px -6px color-mix(in srgb, var(--md-sys-color-shadow) 38%, transparent);
 
   /* —— 阅读口径 —— */
   --zw-body-line: 1.625rem;
@@ -522,8 +526,11 @@
   --zw-type-card-title: 1.125rem;
   --zw-type-stage: clamp(2.125rem, 8.4vw, 3rem);
   --zw-type-rail-label: 0.6875rem;
-  /* 导航胶囊滑动与选中格展开的时长（JS 也读这一支）。 */
-  --zw-nav-duration: 380ms;
+  /* 导航胶囊滑动与选中格展开的时长（JS 也读这一支）。320ms 落定：
+     再长就像在等人，再短看不出「从哪一格滑到哪一格」。 */
+  --zw-nav-duration: 320ms;
+  /* 选中格展开后的宽度。JS 只用它算胶囊的目标盒，不重复这一条 clamp。 */
+  --zw-nav-active-width: clamp(90px, 26vw, 150px);
   /* 按压：一枚更硬的弹簧，落手即应、回弹只过冲一点点（见 make-expressive.py）。
      与 spatial-fast（350ms，做位移与展开）分开，按下不该等弹簧慢慢回来。 */
   --zw-press-duration: var(--md-sys-motion-press-duration);
