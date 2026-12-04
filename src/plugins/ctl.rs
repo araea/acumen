@@ -296,6 +296,7 @@ pub(crate) fn options(plugin: &str, path: &str) -> &'static [&'static str] {
         ("bubble", "look.style") => &["soft", "pure", "sharp", "flat", "outline", "glass"],
         ("bubble", "look.theme") => &["jade", "indigo", "sky", "sakura", "sand", "ink", "mono", "auto"],
         ("bubble", "look.font") => &["sans", "serif", "hei", "fangsong", "mono"],
+        ("bubble", "look.gradient") => &["off", "theme", "vivid"],
         ("bubble", "look.avatar") => &["none", "initial", "photo"],
         ("bubble", "image.format") => &["auto", "png", "jpeg"],
         ("video_parse", "send") => &["bubble", "file", "both"],

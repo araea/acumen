@@ -54,7 +54,8 @@ pub async fn render(ctx: &Context, config: &Config, bubbles: &[Bubble]) -> Resul
 
 /// 控制台里的预览。同一份设置在一刻钟内只截一次。
 pub async fn render_preview(ctx: &Context, config: &Config) -> Result<Rendered, String> {
-    let now = crate::clock::beijing_now().timestamp();
+    // 同一分钟里预览的颜色与时间都一样，控制台重复打开时能命中下面那层缓存。
+    let now = crate::clock::beijing_now().timestamp() / 60 * 60;
     let bubbles: Vec<Bubble> = SAMPLE
         .iter()
         .map(|text| Bubble {
@@ -90,6 +91,11 @@ async fn build_html(ctx: &Context, config: &Config, bubbles: &[Bubble]) -> Strin
     let theme = theme::find_theme(&config.look.theme)
         .unwrap_or_else(|| &theme::THEMES[0]);
     let palette = theme::palette(theme, &config.colors.overrides());
+    // 炫彩渐变：一次发言一组颜色，同一张图里的每条再各挪一小步。字色与时间色不动，
+    // 对比度在 theme::gradient_palette 里逐色检查，挪不出安全值就退回主题原色。
+    let gradient = theme::normalize_gradient(&config.look.gradient).unwrap_or("vivid");
+    let seed = seed_for(bubbles);
+    let page = theme::gradient_palette(&palette, gradient, seed ^ 0x9E37_79B9_7F4A_7C15, 0);
     // 纯净样式只留气泡：连头像都不去取，免得为一张不显示的图多等一次网络。
     let pure = config.look.style == "pure";
     let name = display_name(ctx, config);
@@ -105,9 +111,12 @@ async fn build_html(ctx: &Context, config: &Config, bubbles: &[Bubble]) -> Strin
     };
     let bubbles_html: String = bubbles
         .iter()
-        .map(|bubble| {
+        .enumerate()
+        .map(|(index, bubble)| {
+            let tone = theme::gradient_palette(&palette, gradient, seed, index);
             format!(
-                "<div class=\"bubble\"><div class=\"text\">{}</div></div>",
+                "<div class=\"bubble\" style=\"{}\"\"><div class=\"text\">{}</div></div>",
+                bubble_vars(&tone),
                 web::esc(bubble.text.trim_matches('\n'))
             )
         })
@@ -117,7 +126,7 @@ async fn build_html(ctx: &Context, config: &Config, bubbles: &[Bubble]) -> Strin
     } else {
         time_html(bubbles, config)
     };
-    let vars = style_vars(&palette, config);
+    let vars = style_vars(&page, config);
     let style = config.look.style.as_str();
     let font = config.look.font.as_str();
     format!(
@@ -127,6 +136,28 @@ async fn build_html(ctx: &Context, config: &Config, bubbles: &[Bubble]) -> Strin
 <body class="bubble style-{style} font-{font}"><main class="shot" style="{vars}">
 <div class="chat"><div class="row"><div class="bubbles">{name_html}{bubbles_html}{time}</div>{avatar}</div></div>
 </main></body></html>"#
+    )
+}
+
+/// 一次发言的种子：内容与时间都算进去。同样的内容隔一会儿再发，颜色也会换一组。
+fn seed_for(bubbles: &[Bubble]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for bubble in bubbles {
+        for byte in bubble.text.as_bytes() {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        hash ^= bubble.at as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// 单条气泡自己的两种颜色。其余颜色仍从 `.shot` 继承，页面与纸面保持同一套。
+fn bubble_vars(palette: &Palette) -> String {
+    format!(
+        "--bubble-bg:{};--bubble-bg-2:{};--bubble-accent:{}",
+        palette.bg, palette.bg2, palette.accent
     )
 }
 
@@ -519,6 +550,26 @@ mod tests {
         assert!(time_html(&two, &config).contains('–'));
         config.look.show_time = false;
         assert!(time_html(&one, &config).is_empty());
+    }
+
+    #[test]
+    fn the_seed_changes_with_content_and_time_but_not_between_calls() {
+        let one = [Bubble { text: "你好".into(), at: 1 }];
+        let two = [Bubble { text: "你好".into(), at: 2 }];
+        let other = [Bubble { text: "再见".into(), at: 1 }];
+        assert_eq!(seed_for(&one), seed_for(&one.clone()));
+        assert_ne!(seed_for(&one), seed_for(&two));
+        assert_ne!(seed_for(&one), seed_for(&other));
+    }
+
+    #[test]
+    fn bubble_vars_only_override_the_two_gradient_stops() {
+        let base = theme::palette(&theme::THEMES[0], &theme::Overrides::default());
+        let vars = bubble_vars(&base);
+        assert!(vars.contains("--bubble-bg:"));
+        assert!(vars.contains("--bubble-bg-2:"));
+        assert!(!vars.contains("--bubble-page:"));
+        assert!(!vars.contains("--bubble-ink:"));
     }
 
     #[test]

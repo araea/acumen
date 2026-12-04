@@ -74,6 +74,7 @@ pub struct Config {
 pub struct Look {
     style: String,
     theme: String,
+    gradient: String,
     font: String,
     font_size: u32,
     max_width: u32,
@@ -144,6 +145,7 @@ impl Default for Look {
         Self {
             style: "soft".into(),
             theme: "jade".into(),
+            gradient: "vivid".into(),
             font: "sans".into(),
             font_size: 21,
             max_width: 500,
@@ -185,6 +187,9 @@ impl PluginConfig for Config {
         }
         if theme::normalize_theme(&self.look.theme) != Some(self.look.theme.as_str()) {
             return Err("look.theme 只能是 jade、indigo、sky、sakura、sand、ink、mono 或 auto".into());
+        }
+        if theme::normalize_gradient(&self.look.gradient) != Some(self.look.gradient.as_str()) {
+            return Err("look.gradient 只能是 off、theme 或 vivid".into());
         }
         if theme::normalize_font(&self.look.font) != Some(self.look.font.as_str()) {
             return Err("look.font 只能是 sans、serif、hei、fangsong 或 mono".into());
@@ -269,6 +274,7 @@ pub(crate) const LABELS: &[(&str, &str)] = &[
     ("look", "外观"),
     ("look.style", "气泡样式"),
     ("look.theme", "配色主题"),
+    ("look.gradient", "炫彩渐变"),
     ("look.font", "字体"),
     ("look.font_size", "正文字号"),
     ("look.max_width", "卡面最大宽度"),
@@ -300,6 +306,7 @@ pub(crate) fn option_labels() -> serde_json::Value {
             "jade": "青玉", "indigo": "靛青", "sky": "天青", "sakura": "樱",
             "sand": "沙", "ink": "墨", "mono": "素", "auto": "自动（白天青玉、夜里墨）"
         },
+        "look.gradient": theme::GRADIENTS.iter().map(|(id, name)| (*id, *name)).collect::<std::collections::BTreeMap<_, _>>(),
         "look.font": theme::FONTS.iter().map(|(id, name)| (*id, *name)).collect::<std::collections::BTreeMap<_, _>>(),
         "look.avatar": { "none": "不显示", "initial": "名字首字", "photo": "登录账号头像" },
         "image.format": { "auto": "自动（先 PNG，太大再换 JPEG）", "png": "PNG（最清晰）", "jpeg": "JPEG（更小）" },
@@ -330,6 +337,7 @@ struct Override {
     enabled: Option<bool>,
     style: Option<String>,
     theme: Option<String>,
+    gradient: Option<String>,
     font: Option<String>,
     at: Instant,
 }
@@ -340,6 +348,7 @@ impl Default for Override {
             enabled: None,
             style: None,
             theme: None,
+            gradient: None,
             font: None,
             at: Instant::now(),
         }
@@ -393,6 +402,9 @@ fn apply_overrides(config: &Config, key: &str) -> Config {
     }
     if let Some(theme) = &entry.theme {
         config.look.theme.clone_from(theme);
+    }
+    if let Some(gradient) = &entry.gradient {
+        config.look.gradient.clone_from(gradient);
     }
     if let Some(font) = &entry.font {
         config.look.font.clone_from(font);
@@ -914,11 +926,13 @@ pub fn handle(
             }
             "样式" | "style" => set_look(&key, LookKind::Style, arg, &effective),
             "配色" | "主题" | "theme" => set_look(&key, LookKind::Theme, arg, &effective),
+            "渐变" | "gradient" => set_look(&key, LookKind::Gradient, arg, &effective),
             "字体" | "font" => set_look(&key, LookKind::Font, arg, &effective),
             "列表" | "list" => format!(
-                "样式：{}\n配色：{}\n字体：{}",
+                "样式：{}\n配色：{}\n渐变：{}\n字体：{}",
                 style_list(&effective),
                 theme_list(&effective),
+                gradient_list(&effective),
                 font_list(&effective)
             ),
             "预览" | "preview" => {
@@ -982,6 +996,7 @@ pub fn handle(
                 let mut next = config.clone();
                 next.look.style = effective.look.style.clone();
                 next.look.theme = effective.look.theme.clone();
+                next.look.gradient = effective.look.gradient.clone();
                 next.look.font = effective.look.font.clone();
                 match update_config::<Config, _>(&ctx, |_| next).await {
                     Ok(()) => "已把当前的样式、配色与字体写进配置，所有群都按这套来。".to_string(),
@@ -1011,6 +1026,7 @@ pub fn handle(
 enum LookKind {
     Style,
     Theme,
+    Gradient,
     Font,
 }
 
@@ -1019,6 +1035,7 @@ fn set_look(key: &str, kind: LookKind, arg: &str, config: &Config) -> String {
         return match kind {
             LookKind::Style => style_list(config),
             LookKind::Theme => theme_list(config),
+            LookKind::Gradient => gradient_list(config),
             LookKind::Font => font_list(config),
         };
     }
@@ -1026,6 +1043,7 @@ fn set_look(key: &str, kind: LookKind, arg: &str, config: &Config) -> String {
         update_override(key, |entry| match kind {
             LookKind::Style => entry.style = None,
             LookKind::Theme => entry.theme = None,
+            LookKind::Gradient => entry.gradient = None,
             LookKind::Font => entry.font = None,
         });
         return "这一项回到配置里的值了（本次运行）。".to_string();
@@ -1033,18 +1051,21 @@ fn set_look(key: &str, kind: LookKind, arg: &str, config: &Config) -> String {
     let resolved = match kind {
         LookKind::Style => theme::normalize_style(arg).map(|value| (value, theme::style_name(value))),
         LookKind::Theme => theme::normalize_theme(arg).map(|value| (value, theme::theme_name(value))),
+        LookKind::Gradient => theme::normalize_gradient(arg).map(|value| (value, theme::gradient_name(value))),
         LookKind::Font => theme::normalize_font(arg).map(|value| (value, theme::font_name(value))),
     };
     let Some((value, name)) = resolved else {
         return match kind {
             LookKind::Style => format!("没有这个样式。可选：{}", theme::STYLES.iter().map(|(id, name, _)| format!("{name}（{id}）")).collect::<Vec<_>>().join("、")),
             LookKind::Theme => format!("没有这个配色。可选：{}", theme::THEMES.iter().map(|theme| format!("{}（{}）", theme.name, theme.id)).chain(std::iter::once("自动（auto）".to_string())).collect::<Vec<_>>().join("、")),
+            LookKind::Gradient => format!("没有这个渐变。可选：{}", theme::GRADIENTS.iter().map(|(id, name)| format!("{name}（{id}）")).collect::<Vec<_>>().join("、")),
             LookKind::Font => format!("没有这个字体。可选：{}", theme::FONTS.iter().map(|(id, name)| format!("{name}（{id}）")).collect::<Vec<_>>().join("、")),
         };
     };
     update_override(key, |entry| match kind {
         LookKind::Style => entry.style = Some(value.to_string()),
         LookKind::Theme => entry.theme = Some(value.to_string()),
+        LookKind::Gradient => entry.gradient = Some(value.to_string()),
         LookKind::Font => entry.font = Some(value.to_string()),
     });
     format!(
@@ -1052,10 +1073,30 @@ fn set_look(key: &str, kind: LookKind, arg: &str, config: &Config) -> String {
         match kind {
             LookKind::Style => "样式",
             LookKind::Theme => "配色",
+            LookKind::Gradient => "渐变",
             LookKind::Font => "字体",
         },
         name
     )
+}
+
+fn gradient_list(config: &Config) -> String {
+    let current = config.look.gradient.as_str();
+    let mut text = String::from("炫彩渐变：\n");
+    for (id, name) in theme::GRADIENTS {
+        let about = match *id {
+            "off" => "每条都用主题本来的颜色",
+            "theme" => "同色系里轻轻挪一点；不同消息、同一张图里的每条都会略有不同",
+            _ => "同色系里挪得更明显，仍然保证字与底的对比度",
+        };
+        text.push_str(&format!(
+            "{}· {}（{id}）—— {about}\n",
+            if *id == current { "● " } else { "　 " },
+            name
+        ));
+    }
+    text.push_str("发「气泡 渐变 <名字>」换。");
+    text
 }
 
 fn style_list(config: &Config) -> String {
@@ -1120,11 +1161,13 @@ fn status_text(config: &Config, effective: &Config, key: &str) -> String {
         theme::theme_name(&effective.look.theme).to_string()
     };
     lines.push(format!(
-        "样式 {}（{}） · 配色 {}（{}） · 字体 {}（{}） · {}px · {:.1}× · 单张 ≤ {} KB",
+        "样式 {}（{}） · 配色 {}（{}） · 渐变 {}（{}） · 字体 {}（{}） · {}px · {:.1}× · 单张 ≤ {} KB",
         theme::style_name(&effective.look.style),
         effective.look.style,
         theme_label,
         effective.look.theme,
+        theme::gradient_name(&effective.look.gradient),
+        effective.look.gradient,
         theme::font_name(&effective.look.font),
         effective.look.font,
         effective.look.font_size,
@@ -1172,7 +1215,11 @@ fn status_text(config: &Config, effective: &Config, key: &str) -> String {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(key)
         .is_some_and(|entry| {
-            entry.enabled.is_some() || entry.style.is_some() || entry.theme.is_some() || entry.font.is_some()
+            entry.enabled.is_some()
+                || entry.style.is_some()
+                || entry.theme.is_some()
+                || entry.gradient.is_some()
+                || entry.font.is_some()
         });
     if overridden {
         lines.push("这里有本次运行的临时改动；发「气泡 重置」回到配置。".to_string());
@@ -1294,9 +1341,10 @@ pub(crate) fn live(ctx: &Context) -> serde_json::Value {
         theme::theme_name(&config.look.theme).to_string()
     };
     lines.push(format!(
-        "样式 {} · 配色 {} · 字体 {} · {}px · {:.1}× · 单张 ≤ {} KB",
+        "样式 {} · 配色 {} · 渐变 {} · 字体 {} · {}px · {:.1}× · 单张 ≤ {} KB",
         theme::style_name(&config.look.style),
         theme_label,
+        theme::gradient_name(&config.look.gradient),
         theme::font_name(&config.look.font),
         config.look.font_size,
         config.image.scale,
@@ -1440,6 +1488,7 @@ mod tests {
         assert!(config.skip_commands);
         assert!(config.skip_links);
         assert_eq!(config.look.style, "soft");
+        assert_eq!(config.look.gradient, "vivid", "炫彩渐变默认开着");
     }
 
     #[test]
@@ -1450,6 +1499,9 @@ mod tests {
         config.look.style = "soft".into();
         config.image.scale = 9.0;
         assert!(config.check().unwrap_err().contains("image.scale"));
+        config.image.scale = 2.0;
+        config.look.gradient = "rainbow".into();
+        assert!(config.check().unwrap_err().contains("look.gradient"));
     }
 
     #[test]

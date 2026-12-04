@@ -208,7 +208,7 @@ body {
 .style-pure .bubble {
   padding: 16px 20px;
   border-radius: 18px;
-  background: var(--bubble-bg);
+  background: linear-gradient(160deg, var(--bubble-bg), var(--bubble-bg-2));
   box-shadow: none;
   border: none;
 }
