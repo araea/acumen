@@ -1625,7 +1625,11 @@ button.item:active::after {
 
 /* —— 按钮 ——
    四种强调：filled > tonal > outlined > text，danger 只给不可撤销的动作。
-   按下时从全圆角收成中圆角并轻微内缩：反馈不只靠颜色。 */
+
+   按下时胶囊**不变形**。以前这里把 9999px 的圆角收到中圆角，可弹簧是带着过冲的
+   （40% 处 1.095），从 9999 往回冲一瞬就跨过零点，圆角被夹成 0——屏幕上就是一块
+   方影子从按钮上闪过。反馈改由三样一起做：落点的波纹（.ink）、10% 状态层，
+   以及一点点内缩；形状从头到尾是同一个胶囊。 */
 .btn {
   --_btn-bg: transparent;
   --_btn-fg: var(--md-sys-color-primary);
@@ -1650,8 +1654,7 @@ button.item:active::after {
   white-space: nowrap;
   user-select: none;
   transition:
-    border-radius var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
-    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
+    transform var(--zw-press-duration) var(--zw-press-easing),
     box-shadow var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing);
 }
 
@@ -1666,7 +1669,6 @@ button.item:active::after {
 }
 
 .btn:active:not(:disabled) {
-  border-radius: var(--md-sys-shape-corner-medium);
   transform: scale(var(--zw-press-scale));
 }
 
@@ -1695,6 +1697,8 @@ button.item:active::after {
 
 .btn:active:not(:disabled)::after {
   opacity: var(--md-sys-state-pressed-opacity);
+  /* 按下时状态层立刻到位：波纹已经在长开，等 140ms 才浮上来会显得迟钝。 */
+  transition-duration: 0ms;
 }
 
 .btn-filled {
@@ -1744,6 +1748,89 @@ button.item:active::after {
 
 .btn[aria-busy="true"] {
   cursor: progress;
+  /* 等结果的时候别再收第二次点击；键盘的 Enter 由脚本那头拦住。 */
+  pointer-events: none;
+}
+
+/* 忙的时候把图标换成一枚转圈的进度环：尺寸与位置都照原来那一格，
+   文字不推挤、按钮不变宽（M3 的「按钮内进度」，比只改个光标明确得多）。 */
+.btn[aria-busy="true"] > svg {
+  display: none;
+}
+
+.btn[aria-busy="true"]::before {
+  content: "";
+  flex: none;
+  width: var(--zw-size-icon-small);
+  height: var(--zw-size-icon-small);
+  margin-inline-start: calc(var(--zw-space-03) * -1);
+  border: var(--zw-border-width-strong) solid color-mix(in srgb, currentColor 24%, transparent);
+  border-top-color: currentColor;
+  border-radius: var(--md-sys-shape-corner-full);
+  animation: spin var(--zw-spin-duration) linear infinite;
+}
+
+/* 图标原本用负边距贴到内边——进度环照旧站进这一格，文字位置不动。
+   没有图标、或本来就是文字按钮（内边更窄）的，不沿用那个负边距。 */
+.btn[aria-busy="true"]:not(:has(> svg))::before,
+.btn-text[aria-busy="true"]::before {
+  margin-inline-start: 0;
+}
+
+/* —— 波纹（M3 按压反馈） ——
+   从落点长开、随宿主形状裁切（.ink 自己裁，宿主不必 overflow: hidden）。
+   z-index: -1 与状态层同一层：盖在底色上、文字下；宿主都已 isolation: isolate，
+   不会溜到页面底色后面去。键盘触发不画波纹—那由状态层负责。 */
+.ink {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.ink > i {
+  position: absolute;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: currentColor;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(1);
+  /* 长开与淡出分开走：圆先满色长满（前半程），再慢慢退；一条曲线包住两件事会
+     在 100ms 就把透明度掉到一半以下，看着像「闪一下」。 */
+  animation:
+    ink-grow var(--zw-ripple-grow) var(--md-sys-motion-effects-slow-easing) forwards,
+    ink-fade var(--zw-ripple-duration) linear forwards;
+  /* 圆皮很大会盖住半屏，单独提成一层再淡出，免得带整个控件重画。 */
+  will-change: transform, opacity;
+}
+
+@keyframes ink-grow {
+  from {
+    transform: translate(-50%, -50%) scale(0.2);
+  }
+
+  to {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* 前 55% 保持满色，之后匀速退干净：手指刚落下去时最清楚，抬手时刚好收尾。 */
+@keyframes ink-fade {
+  0%,
+  55% {
+    opacity: var(--zw-ripple-opacity);
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 波纹在场时不再叠一层按下状态层：两者都是「按下去」的意思，叠起来把字压灰。
+   键盘触发没有波纹，于是仍然由状态层表达「按下了」。 */
+:is(.btn, .state, .segment, .tab, .chip):active:has(> .ink)::after {
+  opacity: 0;
 }
 
 /* —— 图标按钮 —— */
@@ -1757,13 +1844,10 @@ button.item:active::after {
   height: var(--zw-size-target);
   border-radius: var(--md-sys-shape-corner-full);
   color: var(--md-sys-color-on-surface-variant);
-  transition:
-    border-radius var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
-    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
+  transition: transform var(--zw-press-duration) var(--zw-press-easing);
 }
 
 .icon-btn:active:not(:disabled) {
-  border-radius: var(--md-sys-shape-corner-medium);
   transform: scale(var(--zw-icon-press-scale));
 }
 
@@ -1778,6 +1862,13 @@ button.item:active::after {
 @keyframes spin {
   to {
     transform: rotate(1turn);
+  }
+}
+
+/* 减少动态时的那一枚：不转，只呼吸。 */
+@keyframes busy-pulse {
+  50% {
+    opacity: 0.35;
   }
 }
 
@@ -2799,6 +2890,8 @@ button.item:active::after {
   min-width: 0;
 }
 
+/* 大块的图与纸片才换形状：圆角差得不多（16→12、32→20），用不回弹的 short 缓动收，
+   手指一按就到位；胶囊那类全圆角的控件不参与（见 .btn 上的注释）。 */
 .photo-open {
   position: relative;
   display: block;
@@ -2809,8 +2902,8 @@ button.item:active::after {
   background: var(--md-sys-color-surface-container-highest);
   color: var(--md-sys-color-on-surface-variant);
   transition:
-    border-radius var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
-    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
+    border-radius var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing),
+    transform var(--zw-press-duration) var(--zw-press-easing);
 }
 
 .photo-open:active {
@@ -4987,9 +5080,9 @@ fieldset[data-off] .config-off-note {
   text-decoration: none;
   white-space: nowrap;
   transition:
-    border-radius var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
     background-color var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing),
-    color var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing);
+    color var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing),
+    transform var(--zw-press-duration) var(--zw-press-easing);
 }
 
 .settings-tab svg {
@@ -5009,7 +5102,7 @@ fieldset[data-off] .config-off-note {
 }
 
 .settings-tab:active {
-  border-radius: var(--md-sys-shape-corner-medium);
+  transform: scale(var(--zw-press-scale));
 }
 
 .settings-tab-count {
@@ -5041,7 +5134,7 @@ fieldset[data-off] .config-off-note {
   text-decoration: none;
   box-shadow: var(--zw-card-shadow);
   transition:
-    border-radius var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
+    border-radius var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing),
     background-color var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing);
 }
 
@@ -5824,6 +5917,16 @@ fieldset[data-off] .config-off-note {
     transition: none;
   }
 
+  /* 忙的时候不转圈，换成呼吸：还在动，但不转。 */
+  .btn[aria-busy="true"]::before {
+    animation: busy-pulse 1600ms ease-in-out infinite;
+  }
+
+  /* 波纹是运动，减少动态时直接不画。 */
+  .ink {
+    display: none;
+  }
+
   .segment::before,
   .segment::after {
     transition: none;
@@ -5832,6 +5935,16 @@ fieldset[data-off] .config-off-note {
 
 /* 强制色：交给系统色，只补回被背景色表达的状态。 */
 @media (forced-colors: active) {
+  /* 系统色把 background 一律换成 Canvas，波纹会变成一块白圆；不画。
+     那一下仍要看得见，所以把刚才被波纹代替的按下状态层补回来。 */
+  .ink {
+    display: none;
+  }
+
+  :is(.btn, .state, .segment, .tab, .chip):active:has(> .ink)::after {
+    opacity: var(--md-sys-state-pressed-opacity);
+  }
+
   .switch,
   .chip,
   .segment,
@@ -5905,9 +6018,7 @@ fieldset[data-off] .config-off-note {
   border-radius: var(--md-sys-shape-corner-full);
   background: var(--zw-plate);
   color: var(--md-sys-color-on-surface);
-  transition:
-    border-radius var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
-    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
+  transition: transform var(--zw-press-duration) var(--zw-press-easing);
   font: inherit;
   font-size: var(--md-sys-typescale-label-large-size);
   line-height: var(--md-sys-typescale-label-large-line-height);
@@ -5931,7 +6042,6 @@ fieldset[data-off] .config-off-note {
 }
 
 .update-chip:active {
-  border-radius: var(--md-sys-shape-corner-medium);
   transform: scale(var(--zw-press-scale));
 }
 
@@ -6185,8 +6295,10 @@ fieldset[data-off] .config-off-note {
     linear-gradient(90deg, var(--_b) 0 50%, var(--_c) 50%);
   box-shadow: inset 0 0 0 var(--zw-border-width) var(--zw-hairline);
   transition:
-    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
-    border-radius var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
+    transform var(--zw-press-duration) var(--zw-press-easing),
+    /* 圆角从 9999px（正圆）走到 20px，缓动不能带过冲：冲过头那一瞬圆角会夹成 0，
+       圆盘变成一块方片。选中的形状变化用不回弹的 short 缓动。 */
+    border-radius var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing);
 }
 
 .swatch-disc .i {

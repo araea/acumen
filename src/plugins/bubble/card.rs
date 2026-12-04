@@ -129,11 +129,13 @@ async fn build_html(ctx: &Context, config: &Config, bubbles: &[Bubble]) -> Strin
     let vars = style_vars(&page, config);
     let style = config.look.style.as_str();
     let font = config.look.font.as_str();
+    // 朝向只写在 body 上的一个类里：版式的左右镜像与尾巴的边全在 bubble.css 里换。
+    let tail = config.look.tail.as_str();
     format!(
         r#"<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <title>聊天气泡</title><style>{TOKENS}{CSS}</style></head>
-<body class="bubble style-{style} font-{font}"><main class="shot" style="{vars}">
+<body class="bubble style-{style} font-{font} tail-{tail}"><main class="shot" style="{vars}">
 <div class="chat"><div class="row"><div class="bubbles">{name_html}{bubbles_html}{time}</div>{avatar}</div></div>
 </main></body></html>"#
     )

@@ -294,6 +294,7 @@ pub(crate) fn options(plugin: &str, path: &str) -> &'static [&'static str] {
         ("ai_news", "category") => &["", "ai-models", "ai-products", "industry", "paper", "tip", "opinion"],
         ("markdown", "theme") => &["light", "dark"],
         ("bubble", "look.style") => &["soft", "pure", "sharp", "flat", "outline", "glass"],
+        ("bubble", "look.tail") => &["right", "left", "none"],
         ("bubble", "look.theme") => &["jade", "indigo", "sky", "sakura", "sand", "ink", "mono", "auto"],
         ("bubble", "look.font") => &["sans", "serif", "hei", "fangsong", "mono"],
         ("bubble", "look.gradient") => &["off", "theme", "vivid"],

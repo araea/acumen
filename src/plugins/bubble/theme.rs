@@ -282,6 +282,36 @@ pub fn normalize_gradient(value: &str) -> Option<&'static str> {
         })
 }
 
+/// 尾巴朝哪边、要不要画。一张图只能有一个方向，所以它只可能对上其中一边：
+/// `right`（气泡在对话框右边）是自己那份，`left` 是群里别人看到的样子。
+pub const TAILS: &[(&str, &str, &str)] = &[
+    ("right", "朝右", "自己的视角：自己那份看着正常，群友那份像镜像"),
+    ("left", "朝左", "群友的视角：别人看着正常，自己那份像镜像"),
+    ("none", "不画", "两边都不别扭，气泡像一个干净的圆角框"),
+];
+
+pub fn tail_name(id: &str) -> &'static str {
+    TAILS
+        .iter()
+        .find(|(key, _, _)| *key == id)
+        .map(|(_, name, _)| *name)
+        .unwrap_or("朝右")
+}
+
+pub fn normalize_tail(value: &str) -> Option<&'static str> {
+    let value = value.trim().to_ascii_lowercase();
+    TAILS
+        .iter()
+        .find(|(id, name, _)| *id == value || name.to_ascii_lowercase() == value)
+        .map(|(id, _, _)| *id)
+        .or(match value.as_str() {
+            "右" | "右边" | "自己" | "自己的视角" | "after" | "end" => Some("right"),
+            "左" | "左边" | "群友" | "别人" | "对方的视角" | "before" | "start" => Some("left"),
+            "无" | "没有" | "关" | "off" | "无尾" => Some("none"),
+            _ => None,
+        })
+}
+
 /// 一条消息配一组同色系的颜色。`seed` 决定这一次的整体色相偏移，`index` 让同一张图里
 /// 的几条气泡各差一小步；两条消息内容不同或时间不同，`seed` 就不同。
 pub fn gradient_palette(base: &Palette, mode: &str, seed: u64, index: usize) -> Palette {
@@ -568,6 +598,20 @@ mod tests {
             let palette = palette(theme, &Overrides::default());
             check_palette(&palette).unwrap_or_else(|error| panic!("{}：{error}", theme.id));
         }
+    }
+
+    #[test]
+    fn tails_are_forgiving_but_do_not_invent_directions() {
+        assert_eq!(normalize_tail("右"), Some("right"));
+        assert_eq!(normalize_tail("朝右"), Some("right"));
+        assert_eq!(normalize_tail("left"), Some("left"));
+        assert_eq!(normalize_tail("左"), Some("left"));
+        assert_eq!(normalize_tail("群友"), Some("left"));
+        assert_eq!(normalize_tail("不画"), Some("none"));
+        assert_eq!(normalize_tail("none"), Some("none"));
+        assert_eq!(normalize_tail("中间"), None);
+        assert_eq!(normalize_tail(""), None);
+        assert_eq!(tail_name("left"), "朝左");
     }
 
     #[test]

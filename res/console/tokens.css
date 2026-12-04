@@ -283,6 +283,8 @@
   --md-sys-motion-spatial-default-easing: linear(0, 0.019 2.5%, 0.067 5%, 0.135 7.5%, 0.215 10%, 0.471 17.5%, 0.551 20%, 0.624 22.5%, 0.69 25%, 0.749 27.5%, 0.8 30%, 0.844 32.5%, 0.882 35%, 0.913 37.5%, 0.938 40%, 0.959 42.5%, 0.988 47.5%, 1.004 52.5%, 1.015 62.5%, 1);
   --md-sys-motion-spatial-slow-duration: 570ms;
   --md-sys-motion-spatial-slow-easing: linear(0, 0.018 2.5%, 0.065 5%, 0.132 7.5%, 0.21 10%, 0.463 17.5%, 0.541 20%, 0.614 22.5%, 0.681 25%, 0.74 27.5%, 0.791 30%, 0.836 32.5%, 0.874 35%, 0.906 37.5%, 0.933 40%, 0.954 42.5%, 0.984 47.5%, 1.002 52.5%, 1.015 62.5%, 1);
+  --md-sys-motion-press-duration: 150ms;
+  --md-sys-motion-press-easing: linear(0, 0.02 2.5%, 0.072 5%, 0.144 7.5%, 0.227 10%, 0.492 17.5%, 0.573 20%, 0.647 22.5%, 0.713 25%, 0.771 27.5%, 0.821 30%, 0.863 32.5%, 0.898 35%, 0.927 37.5%, 0.951 40%, 0.969 42.5%, 0.995 47.5%, 1.008 52.5%, 1);
   --md-sys-motion-effects-fast-duration: 140ms;
   --md-sys-motion-effects-fast-easing: linear(0, 0.02 2.5%, 0.07 5%, 0.138 7.5%, 0.371 15%, 0.446 17.5%, 0.515 20%, 0.578 22.5%, 0.635 25%, 0.686 27.5%, 0.73 30%, 0.77 32.5%, 0.804 35%, 0.833 37.5%, 0.881 42.5%, 0.915 47.5%, 0.95 55%, 0.98 67.5%, 1);
   --md-sys-motion-effects-default-duration: 220ms;
@@ -522,8 +524,20 @@
   --zw-type-rail-label: 0.6875rem;
   /* 导航胶囊滑动与选中格展开的时长（JS 也读这一支）。 */
   --zw-nav-duration: 380ms;
-  --zw-press-scale: 0.97;
-  --zw-icon-press-scale: 0.94;
+  /* 按压：一枚更硬的弹簧，落手即应、回弹只过冲一点点（见 make-expressive.py）。
+     与 spatial-fast（350ms，做位移与展开）分开，按下不该等弹簧慢慢回来。 */
+  --zw-press-duration: var(--md-sys-motion-press-duration);
+  --zw-press-easing: var(--md-sys-motion-press-easing);
+  --zw-press-scale: 0.96;
+  --zw-icon-press-scale: 0.92;
+  /* 波纹：从落点长开、随控件形状裁切（M3 的按压反馈）。
+     波纹在场时不再叠按下状态层（见 app.css），所以 8% 就是按下那一刻的全部重量。 */
+  --zw-ripple-duration: 420ms;
+  /* 长满只要前半程：后半程是淡出，圆还在长但已经看不太见了。 */
+  --zw-ripple-grow: 300ms;
+  --zw-ripple-opacity: 8%;
+  /* 忙时的进度环：一分钟转八十圈左右，快得能看出在动、又不抢读文字。 */
+  --zw-spin-duration: 720ms;
 
   --zw-code-size: var(--md-sys-typescale-body-medium-size);
   --zw-code-line-height: var(--md-sys-typescale-body-medium-line-height);
@@ -566,6 +580,10 @@
     --md-sys-motion-effects-slow-duration: 100ms;
     --md-sys-motion-loop-duration: 0ms;
     --zw-nav-duration: 0ms;
+    --zw-press-duration: 0ms;
+    --zw-ripple-duration: 0ms;
+    --zw-ripple-grow: 0ms;
+    --zw-spin-duration: 0ms;
   }
 }
 

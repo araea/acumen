@@ -10561,6 +10561,46 @@
 
   /* ==================== §13 事件 ==================== */
 
+  /* —— 按压波纹（M3） ——
+     从手指落点长开一枚圆、随控件形状裁切，再淡出（样式见 app.css 的 .ink）。
+     只给按下去就会做事的控件；键盘触发不画——那种情况下由状态层表达按下。
+     减少动态时不画（tokens.css 那边也把时长归零，两边都不靠对方）。 */
+  const INKED = ".btn, .icon-btn, .chip, .segment, .tab, .update-chip";
+
+  function bindInk() {
+    document.addEventListener("pointerdown", (event) => {
+      if (event.button > 0 || event.isPrimary === false || calm()) return;
+      const host = event.target instanceof Element ? event.target.closest(INKED) : null;
+      if (!host || host.matches(":disabled") || host.getAttribute("aria-busy") === "true") return;
+      const box = host.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      // 圆心到最远的那个角，才够把这枚控件盖满。
+      const radius = Math.hypot(
+        Math.max(event.clientX - box.left, box.right - event.clientX),
+        Math.max(event.clientY - box.top, box.bottom - event.clientY),
+      );
+      const ink = document.createElement("span");
+      ink.className = "ink";
+      ink.setAttribute("aria-hidden", "true");
+      const dot = document.createElement("i");
+      dot.style.width = `${Math.ceil(radius * 2)}px`;
+      dot.style.height = `${Math.ceil(radius * 2)}px`;
+      dot.style.left = `${event.clientX - box.left}px`;
+      dot.style.top = `${event.clientY - box.top}px`;
+      ink.append(dot);
+      // 连点时后一下接手前一下：圆皮不会叠成两层。
+      host.querySelector(":scope > .ink")?.remove();
+      host.prepend(ink);
+      // 长开与淡出是两条动画，得等长的那一条（ink-fade）跑完才收；名字改了也不用怕，
+      // 下面还有一个定时器兜底。
+      dot.addEventListener("animationend", (ended) => {
+        if (ended.animationName === "ink-fade") ink.remove();
+      });
+      // 页面被切走时动画不一定播完，兜一道底，不在按钮上留一层圆皮。
+      setTimeout(() => ink.remove(), 1200);
+    }, { passive: true });
+  }
+
   function bindEvents() {
     /* 头像加载失败（离线、CDN 拦了、链接过期）时退回首字，不留一张破图。 */
     addEventListener("error", (event) => {
@@ -11409,6 +11449,7 @@
     bindSwipe();
     bindTagDrag();
     bindSheetDismiss();
+    bindInk();
     token = readToken();
     if (!token) {
       lock();

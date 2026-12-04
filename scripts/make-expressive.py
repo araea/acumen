@@ -25,6 +25,9 @@ SPRINGS = {
     "spatial-fast": (800, 0.6),
     "spatial-default": (380, 0.8),
     "spatial-slow": (200, 0.8),
+    # 按压专用：比 spatial-fast 硬得多，手指落下去立刻有反应（150ms 落定），
+    # 回弹只过冲 1.5%——按下要「跟手」，不能等弹簧慢慢回来。
+    "press": (3200, 0.8),
     "effects-fast": (3800, 1.0),
     "effects-default": (1600, 1.0),
     "effects-slow": (800, 1.0),

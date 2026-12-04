@@ -222,3 +222,72 @@ body {
 .style-pure .avatar {
   display: none;
 }
+
+/* —— 朝向：尾巴在哪边 ——
+   一张图只有一个方向，只可能对上其中一边：朝右是自己那份的样子（气泡在对话框右
+   边、尖指着头像），朝左是群里别人看到的样子（气泡在左边）。所以整张版式跟着镜像：
+   对齐、名字与时间的边距、尖角与尾巴一起换，而不是只把三角挪个位置。
+   放在最后：各样式自己的边角在上面写过，这里按样式逐个镜像。 */
+.tail-left .chat,
+.tail-left .bubbles {
+  align-items: flex-start;
+}
+
+.tail-left .row {
+  justify-content: flex-start;
+}
+
+.tail-left .avatar {
+  order: -1;
+}
+
+.tail-left .name {
+  margin: 0 0 1px 4px;
+}
+
+.tail-left .time {
+  margin: 0 0 0 3px;
+  text-align: left;
+}
+
+.tail-left .style-soft .bubble {
+  border-radius: 7px 24px 24px 24px;
+}
+
+.tail-left .bubble::after {
+  right: auto;
+  left: -4px;
+}
+
+.tail-left .style-sharp .bubble {
+  border-radius: 3px 10px 10px 10px;
+}
+
+.tail-left .style-sharp .bubble::after {
+  left: -3px;
+  border-top: 1px solid var(--bubble-stroke);
+  border-right: 0;
+  border-left: 1px solid var(--bubble-stroke);
+}
+
+.tail-left .style-glass .bubble {
+  border-radius: 8px 26px 26px 26px;
+}
+
+/* 不画尾巴：四角一样圆，气泡像一个干净的圆角框，两种视角看着都不别扭。
+   只改带尾巴的那三种样式；扁平、描边、纯净本来就没有方向。 */
+.tail-none .style-soft .bubble {
+  border-radius: 24px;
+}
+
+.tail-none .style-sharp .bubble {
+  border-radius: 10px;
+}
+
+.tail-none .style-glass .bubble {
+  border-radius: 26px;
+}
+
+.tail-none .bubble::after {
+  display: none;
+}

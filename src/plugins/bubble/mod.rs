@@ -73,6 +73,9 @@ pub struct Config {
 #[serde(default)]
 pub struct Look {
     style: String,
+    /// 尾巴朝哪边：right（自己那份）、left（群里别人看到的样子）、none（不画）。
+    /// 一张图只有一个方向，不可能同时对上两边，所以做成可选项。
+    tail: String,
     theme: String,
     gradient: String,
     font: String,
@@ -125,8 +128,9 @@ impl Default for Config {
         Self {
             enabled: false,
             private: false,
-            merge_seconds: 0.8,
-            merge_max_seconds: 4.0,
+            // 默认把「停手十秒内」连发的几句当一句说完（上限三十秒）。
+            merge_seconds: 10.0,
+            merge_max_seconds: 30.0,
             merge_max: 6,
             max_chars: 600,
             skip_commands: true,
@@ -143,8 +147,10 @@ impl Default for Config {
 impl Default for Look {
     fn default() -> Self {
         Self {
-            style: "soft".into(),
-            theme: "jade".into(),
+            // 默认这一套：琉璃底 + 素色，透明度低、没有花纹，字最清楚。
+            style: "glass".into(),
+            tail: "right".into(),
+            theme: "mono".into(),
             gradient: "vivid".into(),
             font: "sans".into(),
             font_size: 21,
@@ -212,6 +218,9 @@ impl PluginConfig for Config {
         if self.look.show_time && card::safe_time_format(&self.look.time_format) != self.look.time_format {
             return Err("look.time_format 只认 %H %M %S %m %d %Y %p 这些占位符".into());
         }
+        if !matches!(self.look.tail.as_str(), "right" | "left" | "none") {
+            return Err("look.tail 只能是 right（朝右）、left（朝左）或 none（不画）".into());
+        }
         if !(0.0..=10.0).contains(&self.merge_seconds) {
             return Err("merge_seconds 需在 0—10 之间".into());
         }
@@ -273,6 +282,7 @@ pub(crate) const LABELS: &[(&str, &str)] = &[
     ("notify_errors", "失败时私聊告知"),
     ("look", "外观"),
     ("look.style", "气泡样式"),
+    ("look.tail", "气泡朝向"),
     ("look.theme", "配色主题"),
     ("look.gradient", "炫彩渐变"),
     ("look.font", "字体"),
@@ -306,6 +316,7 @@ pub(crate) fn option_labels() -> serde_json::Value {
             "jade": "青玉", "indigo": "靛青", "sky": "天青", "sakura": "樱",
             "sand": "沙", "ink": "墨", "mono": "素", "auto": "自动（白天青玉、夜里墨）"
         },
+        "look.tail": theme::TAILS.iter().map(|(id, name, _)| (*id, *name)).collect::<std::collections::BTreeMap<_, _>>(),
         "look.gradient": theme::GRADIENTS.iter().map(|(id, name)| (*id, *name)).collect::<std::collections::BTreeMap<_, _>>(),
         "look.font": theme::FONTS.iter().map(|(id, name)| (*id, *name)).collect::<std::collections::BTreeMap<_, _>>(),
         "look.avatar": { "none": "不显示", "initial": "名字首字", "photo": "登录账号头像" },
@@ -323,6 +334,7 @@ pub(crate) fn depends() -> serde_json::Value {
         "colors.page": { "on": "colors.custom", "in": [true] },
         "colors.meta": { "on": "colors.custom", "in": [true] },
         "colors.accent": { "on": "colors.custom", "in": [true] },
+        "look.tail": { "on": "look.style", "in": ["soft", "sharp", "glass"] },
         "look.show_time": { "on": "look.style", "in": ["soft", "sharp", "flat", "outline", "glass"] },
         "look.show_name": { "on": "look.style", "in": ["soft", "sharp", "flat", "outline", "glass"] },
         "look.avatar": { "on": "look.style", "in": ["soft", "sharp", "flat", "outline", "glass"] },
@@ -336,6 +348,7 @@ pub(crate) fn depends() -> serde_json::Value {
 struct Override {
     enabled: Option<bool>,
     style: Option<String>,
+    tail: Option<String>,
     theme: Option<String>,
     gradient: Option<String>,
     font: Option<String>,
@@ -347,6 +360,7 @@ impl Default for Override {
         Self {
             enabled: None,
             style: None,
+            tail: None,
             theme: None,
             gradient: None,
             font: None,
@@ -399,6 +413,9 @@ fn apply_overrides(config: &Config, key: &str) -> Config {
     };
     if let Some(style) = &entry.style {
         config.look.style.clone_from(style);
+    }
+    if let Some(tail) = &entry.tail {
+        config.look.tail.clone_from(tail);
     }
     if let Some(theme) = &entry.theme {
         config.look.theme.clone_from(theme);
@@ -925,12 +942,14 @@ pub fn handle(
                 "这个会话切到纯净样式了：只有气泡，没有时间、名字与头像，留白也收得更紧（本次运行）。发「气泡 保存」可长期使用。".to_string()
             }
             "样式" | "style" => set_look(&key, LookKind::Style, arg, &effective),
+            "尾巴" | "朝向" | "tail" => set_look(&key, LookKind::Tail, arg, &effective),
             "配色" | "主题" | "theme" => set_look(&key, LookKind::Theme, arg, &effective),
             "渐变" | "gradient" => set_look(&key, LookKind::Gradient, arg, &effective),
             "字体" | "font" => set_look(&key, LookKind::Font, arg, &effective),
             "列表" | "list" => format!(
-                "样式：{}\n配色：{}\n渐变：{}\n字体：{}",
+                "样式：{}\n朝向：{}\n配色：{}\n渐变：{}\n字体：{}",
                 style_list(&effective),
+                tail_list(&effective),
                 theme_list(&effective),
                 gradient_list(&effective),
                 font_list(&effective)
@@ -995,16 +1014,17 @@ pub fn handle(
             "保存" | "save" => {
                 let mut next = config.clone();
                 next.look.style = effective.look.style.clone();
+                next.look.tail = effective.look.tail.clone();
                 next.look.theme = effective.look.theme.clone();
                 next.look.gradient = effective.look.gradient.clone();
                 next.look.font = effective.look.font.clone();
                 match update_config::<Config, _>(&ctx, |_| next).await {
-                    Ok(()) => "已把当前的样式、配色与字体写进配置，所有群都按这套来。".to_string(),
+                    Ok(()) => "已把当前的样式、朝向、配色与字体写进配置，所有群都按这套来。".to_string(),
                     Err(error) => format!("配置没保存成：{error}"),
                 }
             }
             other => format!(
-                "「{other}」不认得。\n发「气泡」看状态，或试：气泡 开 / 关、气泡 样式 柔和、气泡 配色 墨、气泡 字体 宋体、气泡 预览、气泡 重置、气泡 保存"
+                "「{other}」不认得。\n发「气泡」看状态，或试：气泡 开 / 关、气泡 样式 琉璃、气泡 尾巴 左、气泡 配色 墨、气泡 字体 宋体、气泡 预览、气泡 重置、气泡 保存"
             ),
         };
         let body = Message::new()
@@ -1025,6 +1045,7 @@ pub fn handle(
 #[derive(Clone, Copy)]
 enum LookKind {
     Style,
+    Tail,
     Theme,
     Gradient,
     Font,
@@ -1034,6 +1055,7 @@ fn set_look(key: &str, kind: LookKind, arg: &str, config: &Config) -> String {
     if arg.is_empty() {
         return match kind {
             LookKind::Style => style_list(config),
+            LookKind::Tail => tail_list(config),
             LookKind::Theme => theme_list(config),
             LookKind::Gradient => gradient_list(config),
             LookKind::Font => font_list(config),
@@ -1042,6 +1064,7 @@ fn set_look(key: &str, kind: LookKind, arg: &str, config: &Config) -> String {
     if matches!(arg, "默认" | "default" | "恢复") {
         update_override(key, |entry| match kind {
             LookKind::Style => entry.style = None,
+            LookKind::Tail => entry.tail = None,
             LookKind::Theme => entry.theme = None,
             LookKind::Gradient => entry.gradient = None,
             LookKind::Font => entry.font = None,
@@ -1050,6 +1073,7 @@ fn set_look(key: &str, kind: LookKind, arg: &str, config: &Config) -> String {
     }
     let resolved = match kind {
         LookKind::Style => theme::normalize_style(arg).map(|value| (value, theme::style_name(value))),
+        LookKind::Tail => theme::normalize_tail(arg).map(|value| (value, theme::tail_name(value))),
         LookKind::Theme => theme::normalize_theme(arg).map(|value| (value, theme::theme_name(value))),
         LookKind::Gradient => theme::normalize_gradient(arg).map(|value| (value, theme::gradient_name(value))),
         LookKind::Font => theme::normalize_font(arg).map(|value| (value, theme::font_name(value))),
@@ -1058,12 +1082,14 @@ fn set_look(key: &str, kind: LookKind, arg: &str, config: &Config) -> String {
         return match kind {
             LookKind::Style => format!("没有这个样式。可选：{}", theme::STYLES.iter().map(|(id, name, _)| format!("{name}（{id}）")).collect::<Vec<_>>().join("、")),
             LookKind::Theme => format!("没有这个配色。可选：{}", theme::THEMES.iter().map(|theme| format!("{}（{}）", theme.name, theme.id)).chain(std::iter::once("自动（auto）".to_string())).collect::<Vec<_>>().join("、")),
+            LookKind::Tail => "尾巴只有三个方向：朝右（右 / right）、朝左（左 / left）、不画（无 / none）。".to_string(),
             LookKind::Gradient => format!("没有这个渐变。可选：{}", theme::GRADIENTS.iter().map(|(id, name)| format!("{name}（{id}）")).collect::<Vec<_>>().join("、")),
             LookKind::Font => format!("没有这个字体。可选：{}", theme::FONTS.iter().map(|(id, name)| format!("{name}（{id}）")).collect::<Vec<_>>().join("、")),
         };
     };
     update_override(key, |entry| match kind {
         LookKind::Style => entry.style = Some(value.to_string()),
+        LookKind::Tail => entry.tail = Some(value.to_string()),
         LookKind::Theme => entry.theme = Some(value.to_string()),
         LookKind::Gradient => entry.gradient = Some(value.to_string()),
         LookKind::Font => entry.font = Some(value.to_string()),
@@ -1072,6 +1098,7 @@ fn set_look(key: &str, kind: LookKind, arg: &str, config: &Config) -> String {
         "这个会话的{}换成「{}」了（本次运行）。发「气泡 预览」看看；想长期用发「气泡 保存」。",
         match kind {
             LookKind::Style => "样式",
+            LookKind::Tail => "尾巴方向",
             LookKind::Theme => "配色",
             LookKind::Gradient => "渐变",
             LookKind::Font => "字体",
@@ -1110,6 +1137,20 @@ fn style_list(config: &Config) -> String {
         ));
     }
     text.push_str("发「气泡 样式 <名字>」换；只在这个会话生效，保存用「气泡 保存」。");
+    text
+}
+
+fn tail_list(config: &Config) -> String {
+    let current = config.look.tail.as_str();
+    let mut text = String::from("气泡朝向（尾巴在哪边）：\n");
+    for (id, name, about) in theme::TAILS {
+        text.push_str(&format!(
+            "{}· {}（{id}）—— {about}\n",
+            if *id == current { "● " } else { "　 " },
+            name
+        ));
+    }
+    text.push_str("一张图只有一个方向，只能对上其中一边；发「气泡 尾巴 <方向>」换，保存用「气泡 保存」。");
     text
 }
 
@@ -1161,9 +1202,11 @@ fn status_text(config: &Config, effective: &Config, key: &str) -> String {
         theme::theme_name(&effective.look.theme).to_string()
     };
     lines.push(format!(
-        "样式 {}（{}） · 配色 {}（{}） · 渐变 {}（{}） · 字体 {}（{}） · {}px · {:.1}× · 单张 ≤ {} KB",
+        "样式 {}（{}） · 朝向 {}（{}） · 配色 {}（{}） · 渐变 {}（{}） · 字体 {}（{}） · {}px · {:.1}× · 单张 ≤ {} KB",
         theme::style_name(&effective.look.style),
         effective.look.style,
+        theme::tail_name(&effective.look.tail),
+        effective.look.tail,
         theme_label,
         effective.look.theme,
         theme::gradient_name(&effective.look.gradient),
@@ -1487,7 +1530,8 @@ mod tests {
         assert!(!config.enabled);
         assert!(config.skip_commands);
         assert!(config.skip_links);
-        assert_eq!(config.look.style, "soft");
+        assert_eq!(config.look.style, "glass");
+        assert_eq!(config.look.theme, "mono");
         assert_eq!(config.look.gradient, "vivid", "炫彩渐变默认开着");
     }
 
@@ -1497,6 +1541,9 @@ mod tests {
         config.look.style = "round".into();
         assert!(config.check().unwrap_err().contains("look.style"));
         config.look.style = "soft".into();
+        config.look.tail = "center".into();
+        assert!(config.check().unwrap_err().contains("look.tail"));
+        config.look.tail = "left".into();
         config.image.scale = 9.0;
         assert!(config.check().unwrap_err().contains("image.scale"));
         config.image.scale = 2.0;
