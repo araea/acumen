@@ -2,8 +2,9 @@
 # 知微（acumen）的管理命令。随可执行文件一起发布、一起更新，装在 $PREFIX/bin/acumen，不要手改。
 #
 # 装好的东西在哪：
-#   ~/acumen/acumen         可执行文件（ACUMEN_HOME 可以换目录）
-#   ~/acumen/config.toml    配置；~/acumen/data/ 数据
+#   $APP/acumen             可执行文件（ACUMEN_HOME 可以换目录，默认 ~/acumen）
+#   $APP/config.toml        配置；$APP/data/ 数据
+#   $PREFIX/var/lib/acumen/home       记下来的安装目录（见下）
 #   $PREFIX/var/service/acumen        runit 服务：进程崩了自动拉起
 #   $PREFIX/var/service/acumen-panel  管理面板：知微停着也能在网页上启动、更新
 #   /data/adb/service.d/acumen.sh     root 守护：开机拉起、Termux 被清掉后拉回来
@@ -11,9 +12,30 @@ set -uo pipefail
 
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
 HOME=${HOME:-/data/data/com.termux/files/home}
-APP=${ACUMEN_HOME:-$HOME/acumen}
-EXE=$APP/acumen
 export SVDIR=$PREFIX/var/service
+
+# 安装目录按这个次序认：ACUMEN_HOME、装管理命令时记下的路径、默认的 ~/acumen。
+# runit、root 守护与桌面快捷方式都不读 .bashrc，ACUMEN_HOME 到不了它们那里；只认环境
+# 变量的版本会把装在别处（ACUMEN_HOME=~/dev/acumen 之类）的实例当成没装，服务一起来
+# 就死在 cd 上。所以把用过的那个目录记进 $PREFIX/var/lib/acumen/home，各处都照它找人。
+HOME_FILE=$PREFIX/var/lib/acumen/home
+resolve_app() {
+    local dir
+    for dir in "${ACUMEN_HOME:-}" "$(head -n 1 "$HOME_FILE" 2>/dev/null)" "$HOME/acumen"; do
+        [[ -n $dir && -x $dir/acumen ]] && { printf '%s\n' "${dir%/}"; return 0; }
+    done
+    printf '%s\n' "${ACUMEN_HOME:-$HOME/acumen}"
+}
+APP=$(resolve_app)
+APP=${APP%/}
+EXE=$APP/acumen
+remember_home() {
+    [[ -d $APP ]] || return 0
+    mkdir -p "${HOME_FILE%/*}" 2>/dev/null || return 0
+    [[ $(cat "$HOME_FILE" 2>/dev/null) == "$APP" ]] && return 0
+    printf '%s\n' "$APP" > "$HOME_FILE.new" 2>/dev/null && mv -f "$HOME_FILE.new" "$HOME_FILE"
+}
+
 SV=$SVDIR/acumen
 LOGDIR=$PREFIX/var/log/sv/acumen
 URL_FILE=$APP/data/console/url
@@ -35,7 +57,10 @@ ok() { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
 warn() { printf '  %s!%s %s\n' "$Y" "$N" "$*"; }
 die() { printf '%s%s%s\n' "$R" "$*" "$N" >&2; exit 1; }
 
-installed() { [[ -x $EXE ]] || die "还没装好：$EXE 不存在。重新运行安装命令即可。"; }
+installed() {
+    [[ -x $EXE ]] || die "找不到知微的安装目录：$EXE 不存在。用 ACUMEN_HOME 指过去，或重新运行安装命令。"
+    remember_home
+}
 version() { "$EXE" --version 2>/dev/null || echo '?'; }
 has_root() { su -c true </dev/null >/dev/null 2>&1; }
 
@@ -111,7 +136,9 @@ prune_logs() { # 目录 保留份数
 }
 
 ensure_service() {
+    # 安装目录写进服务的环境里：runit 不读 .bashrc，不写的话脚本得靠记下的那份路径。
     write_if_changed "$SV/run" "#!$PREFIX/bin/sh
+export ACUMEN_HOME='$APP'
 exec $PREFIX/bin/acumen serve 2>&1" 755
     # runsv 自己没有退避：一起来就退的情况（配置写坏了）会每秒重试一次，这里秒退就歇 20 秒。
     # 正常退出与被信号停下的不歇。
@@ -131,6 +158,7 @@ n5" 644
     prune_logs "$LOGDIR" 5
     # 管理面板：同一个可执行文件的 --panel，很轻，常开；知微停了它还在。
     write_if_changed "$PANEL/run" "#!$PREFIX/bin/sh
+export ACUMEN_HOME='$APP'
 exec $PREFIX/bin/acumen panel 2>&1" 755
     # 被信号收走（sv down / stop --all）是有人让它停的，立刻让位；只有异常退出才歇 10 秒。
     write_if_changed "$PANEL/finish" "#!$PREFIX/bin/sh
@@ -277,7 +305,7 @@ cmd_restart() {
 
 # runit 的入口（服务目录里的 run 调它）：备好环境再换成机器人本体。
 cmd_serve() {
-    cd "$APP" || exit 1
+    cd "$APP" || { echo "找不到安装目录 $APP：用 ACUMEN_HOME 指过去，或重新运行安装命令。"; exit 1; }
     date +%s > "$PREFIX/var/run/acumen.started"
     export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost,::1"
     export no_proxy=$NO_PROXY
@@ -294,7 +322,7 @@ cmd_serve() {
 
 # 管理面板的入口（面板的服务目录里的 run 调它）。
 cmd_panel() {
-    cd "$APP" || exit 1
+    cd "$APP" || { echo "找不到安装目录 $APP：用 ACUMEN_HOME 指过去，或重新运行安装命令。"; exit 1; }
     export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost,::1"
     export no_proxy=$NO_PROXY
     if [[ -z ${LD_PRELOAD:-} && -f $PREFIX/lib/libtermux-exec-ld-preload.so ]]; then
@@ -436,7 +464,7 @@ cmd_update() {
 cmd_run() {
     installed
     bot_pid >/dev/null && die "知微正在后台运行，先 acumen stop。"
-    cd "$APP" || exit 1
+    cd "$APP" || die "找不到安装目录 $APP。"
     say "${D}前台运行，可以直接输入 /help 这类指令测试；Ctrl+C 停止。${N}"
     exec "$EXE" --console
 }

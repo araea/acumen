@@ -804,6 +804,9 @@ pub async fn refresh() {
     if !managed() {
         return;
     }
+    if let Err(error) = remember_home() {
+        warn!(target: LOG_TARGET, "安装目录记不下来：{error}");
+    }
     tokio::spawn(clean_packages());
     let cli = PathBuf::from(prefix()).join("bin/acumen");
     if std::fs::read_to_string(&cli).ok().as_deref() != Some(CLI) {
@@ -832,6 +835,30 @@ pub async fn refresh() {
 fn write_cli(path: &Path) -> std::io::Result<()> {
     crate::storage::write_atomic(path, CLI.as_bytes())?;
     set_mode(path, 0o755)
+}
+
+/// 安装目录记在哪儿：管理命令（`scripts/acumen`）没拿到 `ACUMEN_HOME` 时照它找人。
+fn home_file() -> PathBuf {
+    PathBuf::from(prefix()).join("var/lib/acumen/home")
+}
+
+/// 把当前可执行文件所在的目录记下来。runit、root 守护与桌面快捷方式都不读 `.bashrc`，
+/// `ACUMEN_HOME` 传不进去；装在别处（比如 `~/dev/acumen`）时，只认环境变量的启动会死在
+/// `cd` 上，服务一起来就没。启动时与 `--install-cli` 各记一次，位置变了也跟得上。
+fn remember_home() -> std::io::Result<()> {
+    let Some(dir) = exe().and_then(|exe| exe.parent().map(Path::to_path_buf)) else {
+        return Ok(());
+    };
+    let path = home_file();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let dir = dir.to_string_lossy();
+    let line = format!("{dir}\n");
+    if std::fs::read_to_string(&path).ok().as_deref() == Some(line.as_str()) {
+        return Ok(());
+    }
+    crate::storage::write_atomic(&path, line.as_bytes())
 }
 
 /// 经 su 把 root 守护写进 service.d 并（重新）拉起它。
@@ -960,7 +987,12 @@ pub async fn command(arg: &str) -> Option<i32> {
         "--install-cli" => {
             let path = PathBuf::from(prefix()).join("bin/acumen");
             match write_cli(&path) {
-                Ok(()) => 0,
+                Ok(()) => {
+                    if let Err(error) = remember_home() {
+                        eprintln!("安装目录记不下来：{error}");
+                    }
+                    0
+                }
                 Err(error) => {
                     eprintln!("写不进 {}：{error}", path.display());
                     2

@@ -66,6 +66,8 @@ main() {
         mv -f "$app/acumen.new" "$app/acumen"
     fi
 
+    # 后面的命令都按这个目录找人，不依赖调用者的 .bashrc。
+    export ACUMEN_HOME="$app"
     "$app/acumen" --install-cli || return 1
     "$prefix/bin/acumen" setup </dev/null
     echo

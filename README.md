@@ -20,6 +20,8 @@ curl -fsSL https://gh-proxy.com/https://github.com/araea/acumen/releases/latest/
 
 端口与令牌不用填，跟随知弦模块的设置。装了[知言（satori-wx）](https://github.com/araea/satori-wx)的，同时接入微信。
 
+要装到别的目录就带上 `ACUMEN_HOME`（例如 `curl … | ACUMEN_HOME=$HOME/dev/acumen bash`）。装完管理命令会把这个目录记下来，runit、root 守护与快捷方式都照它启动，不必每次都在环境里带上。
+
 ## 使用
 
 | 命令 | 用途 |
