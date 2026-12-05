@@ -204,7 +204,7 @@ impl Warehouse {
                             ("paramsupplierCode", code),
                             ("statusSearch", "0"),
                             ("paramoutboundState", "1"),
-                            ("paramkanbanType", "SOG"),
+                            ("paramkanbanType", kanban_types(code)),
                             ("paramexternalDocument", ""),
                             ("paramcreateDatetime", from),
                             ("paramlastDatetime", to),
@@ -438,16 +438,27 @@ fn valid_kanban(value: &str) -> bool {
         && value.bytes().filter(u8::is_ascii_digit).count() >= 6
 }
 
+fn kanban_types(supplier: &str) -> &'static str {
+    match supplier {
+        // 物产、乔路铭有选装排序拉动单；雾灯和其它未确认的供应商保持原范围。
+        "574452" | "280088" => "SOG,SOO",
+        _ => "SOG",
+    }
+}
+
 fn qualify(
     row: &Value,
     profile: &Profile,
     supplier: &str,
     label: &str,
 ) -> Option<(Document, bool)> {
+    let request_status = field(row, "requestStatus");
     if field(row, "warehouseCode") != profile.factory
         || field(row, "storageGroup") != profile.storage
         || field(row, "documentCategory") != "PDO"
-        || field(row, "requestStatus") != "SOG"
+        || !kanban_types(supplier)
+            .split(',')
+            .any(|kind| kind == request_status)
     {
         return None;
     }
@@ -498,7 +509,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn only_pending_sog_and_no_hint() {
+    fn only_pending_allowed_types_and_no_hint() {
         let profile = super::super::test_profile();
         let row = json!({"id": 42, "externalDocument": "KB202611230001", "warehouseCode": "1000",
             "storageGroup": "DEMO", "documentCategory": "PDO", "requestStatus": "SOG",
@@ -522,6 +533,26 @@ mod tests {
         }
         let (doc, _) = qualify(&row, &profile, "100001", "样例").unwrap();
         assert_eq!(doc.text(), "新排序单｜样例｜看板号：KB202611230001");
+    }
+
+    #[test]
+    fn optional_sort_is_limited_to_confirmed_suppliers() {
+        let profile = super::super::test_profile();
+        let mut row = json!({"id": 43, "externalDocument": "KB202611230002", "warehouseCode": "1000",
+            "storageGroup": "DEMO", "documentCategory": "PDO", "requestStatus": "SOO",
+            "outboundStatus": 0, "closeDeliveryFlag": "0"});
+        let eligible = |row: &Value, code| {
+            qualify(row, &profile, code, "样例").is_some_and(|(_, allowed)| allowed)
+        };
+        for code in ["574452", "280088"] {
+            assert_eq!(kanban_types(code), "SOG,SOO");
+            assert!(eligible(&row, code));
+        }
+        assert_eq!(kanban_types("576075"), "SOG");
+        assert!(!eligible(&row, "576075"));
+        assert!(!eligible(&row, "100001"));
+        row["requestStatus"] = json!("BLDC");
+        assert!(!eligible(&row, "574452"));
     }
 
     #[test]
