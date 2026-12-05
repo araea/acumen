@@ -170,6 +170,16 @@ register_plugins!(
         keywords: &["开播", "直播", "抖音", "主播", "下播", "提醒"],
         on_init: Some(live_remind::on_init)
     },
+    kanban_remind {
+        config: kanban_remind::Config,
+        display_name: "排序单提醒",
+        section: "feed",
+        rank: 20,
+        scoped: false,
+        summary: "在可信仓库 Wi-Fi 上只读查询新排序单，首次静默建基线，只提醒本机明确配置的一个微信会话",
+        keywords: &["排序单", "仓库", "看板", "微信"],
+        on_init: Some(kanban_remind::on_init)
+    },
     media {
         config: media::Config,
         display_name: "媒体转换",

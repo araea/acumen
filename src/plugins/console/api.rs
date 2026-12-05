@@ -61,6 +61,8 @@ pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
         .route("/live_remind/save", post(live_remind_save))
         .route("/live_remind/check", post(live_remind_check))
         .route("/live_remind/test", post(live_remind_test))
+        .route("/kanban_remind", get(kanban_status))
+        .route("/kanban_remind/check", post(kanban_check))
         // 智能对话的供应商与模型：弹窗里一次改完，写入仍走 ctl。
         .route("/oai", get(oai_panel))
         .route("/oai/provider", post(oai_save_provider))
@@ -102,6 +104,18 @@ fn missing(what: &str) -> Response {
         StatusCode::NOT_FOUND,
         &format!("这里没有「{what}」，请回上一页重新选一个"),
     )
+}
+
+// No chat command or send-test surface; both endpoints are behind the local console token.
+async fn kanban_status(State(console): State<Arc<Console>>) -> Json<Value> {
+    Json(crate::plugins::kanban_remind::status(console.ctx()))
+}
+
+async fn kanban_check(State(console): State<Arc<Console>>) -> Response {
+    match crate::plugins::kanban_remind::probe(console.ctx()).await {
+        Ok(matched) => Json(json!({"matched": matched})).into_response(),
+        Err(reason) => bad(reason),
+    }
 }
 
 // ==================== 总览 ====================

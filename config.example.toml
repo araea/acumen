@@ -412,6 +412,13 @@ rid = "627858614"
 name = "大司马"
 rid = "39719844720"
 
+# 排序单提醒：只读仓库列表，仅向一条已确认的本机微信线路推送；默认停用。
+# 实际仓库、Wi-Fi 与目标只填在 data/kanban_remind/warehouse.toml；见 docs/kanban_remind.md。
+[kanban_remind]
+enabled = false
+poll_seconds = 120
+lookback_hours = 24
+
 # 违禁词：群里出现设定的词（也能写正则）就按规则提醒、撤回、禁言或撤回并禁言。
 # 规则是内容、不是配置：群主管理员在群里用「违禁词 添加 …」维护本群规则，号主用「违禁词 全局添加 …」
 # 维护所有群共用的规则；两边都落在 data/keyword_guard/rules.json，改词不会重写这份配置文件。

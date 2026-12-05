@@ -10,6 +10,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use simd_json::base::ValueAsScalar;
 use simd_json::derived::{ValueObjectAccess, ValueObjectAccessAsScalar};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::sync::Mutex as AsyncMutex;
@@ -192,6 +193,8 @@ pub struct SatoriClient {
     token: Option<String>,
     http: reqwest::Client,
     console: bool,
+    /// 这条 writer 对应的事件会话仍然在线；后台敏感操作不能使用目录里保留的旧连接。
+    events_live: AtomicBool,
     /// `READY` / `META` 下发的代理路由前缀，决定哪些平台链接要经 `/v1/proxy` 取。
     proxy_urls: RwLock<Arc<Vec<String>>>,
     /// 登录声明的标准方法（`login.features`）。还没拿到（或实现端没声明）时为空，
@@ -211,13 +214,55 @@ pub struct Limits {
     pub upload_bytes: Option<u64>,
 }
 
+pub(crate) fn is_loopback_http(endpoint: &str) -> bool {
+    reqwest::Url::parse(endpoint).is_ok_and(|url| {
+        url.scheme() == "http"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && match url.host() {
+                Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+                Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+                _ => false,
+            }
+    })
+}
+
+struct LiveSession(LockedWriter);
+
+impl Drop for LiveSession {
+    fn drop(&mut self) {
+        self.0.events_live.store(false, Ordering::Release);
+    }
+}
+
 impl SatoriClient {
     pub(crate) fn new(endpoint: String, token: Option<String>) -> Self {
+        // 本机模块不经系统代理，也不跟随重定向（账号、令牌和消息不能被带离回环地址）。
+        let http = if is_loopback_http(&endpoint) {
+            static LOCAL: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+            LOCAL
+                .get_or_init(|| {
+                    reqwest::Client::builder()
+                        .no_proxy()
+                        .redirect(reqwest::redirect::Policy::none())
+                        .retry(reqwest::retry::never())
+                        .connect_timeout(Duration::from_secs(5))
+                        .build()
+                        .expect("本机 Satori HTTP 客户端")
+                })
+                .clone()
+        } else {
+            crate::http::client()
+        };
         Self {
             endpoint,
             token: token.filter(|value| !value.trim().is_empty()),
-            http: crate::http::client(),
+            http,
             console: false,
+            events_live: AtomicBool::new(false),
             proxy_urls: RwLock::new(Arc::new(Vec::new())),
             features: RwLock::default(),
             limits: RwLock::default(),
@@ -231,6 +276,7 @@ impl SatoriClient {
             token: None,
             http: crate::http::client(),
             console: true,
+            events_live: AtomicBool::new(false),
             proxy_urls: RwLock::new(Arc::new(Vec::new())),
             features: RwLock::default(),
             limits: RwLock::default(),
@@ -360,6 +406,20 @@ impl SatoriClient {
         } else {
             &self.endpoint
         }
+    }
+
+    pub(crate) fn events_live(&self) -> bool {
+        self.events_live.load(Ordering::Acquire)
+    }
+
+    /// 在已绑定线路上发一次，不查全局 ID 目录，不自动重试。
+    pub(crate) async fn post_once(
+        &self,
+        bot: &BotStatus,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, BotError> {
+        self.post_inner(bot, method, params, false).await
     }
 
     pub async fn call<P, R>(&self, ctx: &Context, method: &str, params: P) -> Result<R, BotError>
@@ -1152,6 +1212,8 @@ async fn connect_and_listen(
     let writer = Arc::new(SatoriClient::new(endpoint.clone(), token));
     writer.set_proxy_urls(proxy_urls(&ready));
     writer.set_features(login);
+    writer.events_live.store(true, Ordering::Release);
+    let _live = LiveSession(writer.clone());
     register_route(writer.clone(), bot_status.clone());
     tokio::spawn(learn_guilds(writer.clone(), bot_status.clone()));
     tokio::spawn(learn_capabilities(writer.clone(), bot_status.clone()));
@@ -1214,7 +1276,7 @@ static HEARD_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::ne
 /// 事件连接上一次有动静是什么时候：心跳每隔几十秒就有一个 PONG，久没动静就是断了。
 /// 清理潜水据此记下机器人哪些时候在收消息，断开的那几段里谁说过话它不知道。
 pub fn heard_at() -> i64 {
-    HEARD_AT.load(std::sync::atomic::Ordering::Relaxed)
+    HEARD_AT.load(Ordering::Relaxed)
 }
 
 /// 事件循环：`EVENT` 进插件流水线，`META` 刷新代理路由，`PING` 回 `PONG`。
@@ -1243,10 +1305,7 @@ async fn listen(
             frame = ws_read.next() => match frame { Some(frame) => frame?, None => return Ok(()) },
             _ = tokio::time::sleep_until(pong_deadline) => return Err("Satori PONG 超时".into()),
         };
-        HEARD_AT.store(
-            chrono::Utc::now().timestamp(),
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        HEARD_AT.store(chrono::Utc::now().timestamp(), Ordering::Relaxed);
         match frame {
             WsMessage::Text(text) => {
                 let packet: Value = match serde_json::from_str(&text) {
