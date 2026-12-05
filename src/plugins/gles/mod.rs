@@ -182,26 +182,44 @@ async fn notify(ctx: &Context, c: &Config) -> Result<()> {
     let mut parts = Vec::new();
     let mut ids = Vec::new();
     let mut oldest_new = None;
+    // 同一看板可能被仓库拆成两张单分别回来；先合并再生成消息，避免同一块板提醒两遍。
+    let mut entries = Vec::with_capacity(rows.len());
+    let mut before = BTreeMap::new();
     for r in rows {
         let h = store::read_head(&r)?;
         let lines = store::read_board(&r)?;
         let state: String = r.try_get("", "delivery")?;
+        before.insert(h.id.clone(), state);
+        entries.push((h, lines));
+    }
+    for group in report::group(entries) {
+        let kind = group.kind_label();
+        let members = group.members;
+        let mut h = group.head;
+        let lines = group.lines;
+        let any_headline = members
+            .iter()
+            .any(|id| before.get(id).is_some_and(|state| state == "headline"));
+        let any_ready = members
+            .iter()
+            .any(|id| before.get(id).is_some_and(|state| state == "ready"));
+        h.kind = kind;
         let mut sheet = report::sheet(&h, lines.as_deref());
-        if state == "headline" {
+        if any_headline && !any_ready && lines.as_ref().is_some_and(|v| !v.is_empty()) {
             sheet[0] = sheet[0].replacen("新排序单", "明细已补齐", 1);
-        } else {
+        } else if any_ready {
             oldest_new = Some(oldest_new.unwrap_or(h.created).min(h.created));
         }
         parts.extend(sheet);
-        ids.push((
-            h.id,
-            state,
-            if lines.is_none_or(|v| v.is_empty()) {
-                "headline"
-            } else {
-                "sent"
-            },
-        ));
+        let after = if lines.as_ref().is_none_or(|v| v.is_empty()) {
+            "headline"
+        } else {
+            "sent"
+        };
+        for id in members {
+            let state = before.get(&id).cloned().unwrap_or_default();
+            ids.push((id, state, after));
+        }
     }
     let current = get_config_or_default::<Config>(ctx);
     if !current.enabled || !current.reminders_enabled || current.target != c.target {

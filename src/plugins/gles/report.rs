@@ -27,11 +27,117 @@ fn category(h: &Head) -> (&str, usize) {
         (if p.is_empty() { "待归类" } else { p }, 1)
     }
 }
+
+/// 物产、乔路铭会为同一块看板各出一张 SOG / SOO 单；看板号相同就是同一单。
+const SHARED_BOARD: [&str; 2] = ["物产", "乔路铭"];
+
+/// 统计、列表与提醒共同的去重键：这两家供应商按看板号合并，其余按单号。
+pub fn dedup_key(h: &Head) -> String {
+    if !h.board.is_empty()
+        && h
+            .suppliers
+            .iter()
+            .any(|s| SHARED_BOARD.contains(&s.as_str()))
+    {
+        format!("board:{}", h.board)
+    } else {
+        format!("id:{}", h.id)
+    }
+}
+
+/// 一组同看板的单据。明细取最完整的那一张，计数只算一次。
+pub struct Group {
+    pub head: Head,
+    pub lines: Option<Vec<Line>>,
+    pub kinds: BTreeSet<String>,
+    pub outbounds: BTreeSet<String>,
+    pub sources: usize,
+    pub members: Vec<String>,
+}
+impl Group {
+    fn merge(&mut self, mut h: Head, lines: Option<Vec<Line>>) {
+        self.members.push(h.id.clone());
+        self.sources += 1;
+        self.head.suppliers.append(&mut h.suppliers);
+        if !h.kind.is_empty() {
+            self.kinds.insert(h.kind.clone());
+        }
+        if !h.outbound.is_empty() {
+            self.outbounds.insert(h.outbound.clone());
+        }
+        self.head.created = self.head.created.min(h.created);
+        if self.head.part.is_empty() {
+            self.head.part = h.part.clone();
+        }
+        if self.head.demand.is_empty() {
+            self.head.demand = h.demand.clone();
+        }
+        if self.head.board.is_empty() {
+            self.head.board = h.board.clone();
+        }
+        if self.head.status.is_empty() {
+            self.head.status = h.status.clone();
+        }
+        let adopt = match (&self.lines, &lines) {
+            (None, Some(new)) => !new.is_empty(),
+            (Some(old), Some(new)) => new.len() > old.len(),
+            _ => false,
+        };
+        if adopt {
+            self.head.id = h.id;
+            self.head.outbound = h.outbound;
+            self.lines = lines;
+        }
+    }
+
+    /// 微信与界面共用的类型标签；同板 SOG + SOO 显示成「SOG / SOO」。
+    pub fn kind_label(&self) -> String {
+        if self.kinds.is_empty() {
+            self.head.kind.clone()
+        } else {
+            self.kinds.iter().cloned().collect::<Vec<_>>().join(" / ")
+        }
+    }
+}
+
+/// 按看板号（仅物产 / 乔路铭）或单号分组，保留首次出现的先后顺序。
+pub fn group(rows: Vec<(Head, Option<Vec<Line>>)>) -> Vec<Group> {
+    let mut groups = Vec::<Group>::new();
+    let mut index = BTreeMap::<String, usize>::new();
+    for (h, lines) in rows {
+        let key = dedup_key(&h);
+        if let Some(&i) = index.get(&key) {
+            groups[i].merge(h, lines);
+            continue;
+        }
+        let mut kinds = BTreeSet::new();
+        if !h.kind.is_empty() {
+            kinds.insert(h.kind.clone());
+        }
+        let mut outbounds = BTreeSet::new();
+        if !h.outbound.is_empty() {
+            outbounds.insert(h.outbound.clone());
+        }
+        index.insert(key, groups.len());
+        groups.push(Group {
+            members: vec![h.id.clone()],
+            head: h,
+            lines,
+            kinds,
+            outbounds,
+            sources: 1,
+        });
+    }
+    groups
+}
+
 #[derive(Default, Serialize)]
 pub struct Stats {
     pub docs: usize,
     pub sog: usize,
     pub soo: usize,
+    /// 同一看板同时有 SOG / SOO 的单数；docs = sog + soo - mixed。
+    pub mixed: usize,
     pub lines: usize,
     pub missing: usize,
     pub units: BTreeMap<String, f64>,
@@ -41,13 +147,32 @@ pub struct Stats {
     seq: BTreeSet<String>,
 }
 impl Stats {
-    fn count(&mut self, h: &Head, lines: Option<&[Line]>, seqs: &[(String, String)]) {
+    fn count(
+        &mut self,
+        h: &Head,
+        kinds: &BTreeSet<String>,
+        lines: Option<&[Line]>,
+        seqs: &[(String, String)],
+    ) {
         self.docs += 1;
-        if h.kind == "SOO" {
-            self.soo += 1
+        let (mut sog, soo) = if kinds.is_empty() {
+            (h.kind != "SOO", h.kind == "SOO")
         } else {
-            self.sog += 1
+            (kinds.contains("SOG"), kinds.contains("SOO"))
         };
+        // 源站若给了没见过的类型，仍然算一张 SOG，别让 docs 与 SOG / SOO 对不上。
+        if !sog && !soo {
+            sog = true;
+        }
+        if sog {
+            self.sog += 1;
+        }
+        if soo {
+            self.soo += 1;
+        }
+        if sog && soo {
+            self.mixed += 1;
+        }
         for (s, k) in seqs {
             *self.suppliers.entry(s.clone()).or_default() += 1;
             self.seq.insert(k.clone());
@@ -81,11 +206,16 @@ impl Stats {
             .collect::<Vec<_>>()
             .join("、");
         format!(
-            "{} 单 · {} 序（推算）\nSOG {} / SOO {}\n{}\n已取 {} 行 · 需求量 {}{}",
+            "{} 单 · {} 序（推算）\nSOG {} / SOO {}{}\n{}\n已取 {} 行 · 需求量 {}{}",
             self.docs,
             self.sequences,
             self.sog,
             self.soo,
+            if self.mixed > 0 {
+                format!("（{} 单同板 SOG+SOO）", self.mixed)
+            } else {
+                String::new()
+            },
             suppliers,
             self.lines,
             if qty.is_empty() { "未提供" } else { &qty },
@@ -104,6 +234,11 @@ pub struct Item {
     pub shift: usize,
     pub labels: Vec<String>,
     pub rows: Option<usize>,
+    /// 同一张看板上的单据类型集合，界面按枚展示。
+    pub kinds: Vec<String>,
+    pub outbounds: Vec<String>,
+    /// 合并了几张源单；1 表示没有共板。
+    pub sources: usize,
 }
 #[derive(Serialize)]
 pub struct Report {
@@ -141,7 +276,7 @@ impl Report {
             s += &format!("\n周期汇总｜{}\n", self.total.text());
         }
         s += &format!(
-            "\n按出单时间；共单在总计中只计一次。\n最近采集：{}",
+            "\n按出单时间；同看板号只计一次，共单在相关供应商分别列入。\n最近采集：{}",
             self.through
                 .map(|t| clock(t, "%m-%d %T"))
                 .unwrap_or_else(|| "尚未成功，不代表零单".into())
@@ -170,33 +305,51 @@ pub async fn snapshot(at: i64) -> Result<Report> {
         total: Stats::default(),
         orders: Vec::new(),
     };
-    let mut counts = BTreeMap::new();
+    let mut raw = Vec::with_capacity(rows.len());
     for row in rows {
-        let h = store::read_head(&row)?;
-        let lines = store::read_board(&row)?;
-        let (part, size) = category(&h);
+        raw.push((store::read_head(&row)?, store::read_board(&row)?));
+    }
+    let mut counts = BTreeMap::new();
+    for group in group(raw) {
+        let Group {
+            mut head,
+            lines,
+            kinds,
+            outbounds,
+            sources,
+            ..
+        } = group;
+        let (part, size) = category(&head);
         let mut seqs = Vec::new();
         let mut labels = Vec::new();
-        for supplier in &h.suppliers {
-            let key = format!("{}/{supplier}/{part}", clock(h.created, "%F"));
+        for supplier in &head.suppliers {
+            let key = format!("{}/{supplier}/{part}", clock(head.created, "%F"));
             let n = counts.entry(key.clone()).or_insert(0usize);
             let seq = *n / size + 1;
             *n += 1;
             seqs.push((supplier.clone(), format!("{key}/{seq}")));
             labels.push(format!("{supplier} · {part} · 第 {seq} 序"));
         }
-        if h.created < start {
+        if head.created < start {
             continue;
         }
-        let shift = usize::from(h.created >= start + 43200);
+        let shift = usize::from(head.created >= start + 43200);
         let stats = if shift == 0 { &mut r.day } else { &mut r.night };
-        stats.count(&h, lines.as_deref(), &seqs);
-        r.total.count(&h, lines.as_deref(), &seqs);
+        stats.count(&head, &kinds, lines.as_deref(), &seqs);
+        r.total.count(&head, &kinds, lines.as_deref(), &seqs);
+        head.kind = if kinds.is_empty() {
+            head.kind
+        } else {
+            kinds.iter().cloned().collect::<Vec<_>>().join(" / ")
+        };
         r.orders.push(Item {
-            head: h,
+            head,
             shift,
             labels,
-            rows: lines.map(|l| l.len()),
+            rows: lines.as_ref().map(Vec::len),
+            kinds: kinds.into_iter().collect(),
+            outbounds: outbounds.into_iter().collect(),
+            sources,
         });
     }
     r.orders.reverse();
