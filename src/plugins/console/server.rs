@@ -9,11 +9,12 @@
 use super::LOG_TARGET;
 use super::state::Console;
 use axum::Router;
-use axum::extract::{Request, State};
-use axum::http::{StatusCode, header};
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{HeaderValue, StatusCode, header, uri::Authority};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
@@ -27,7 +28,11 @@ pub(super) async fn start(console: Arc<Console>, bind: &str, port: u16) -> Resul
     console.set_stopper(stop);
 
     tokio::spawn(async move {
-        let served = axum::serve(listener, app).with_graceful_shutdown(async move {
+        let served = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async move {
             let _ = stopped.await;
         });
         if let Err(error) = served.await {
@@ -75,6 +80,65 @@ pub(super) async fn guard(State(console): State<Arc<Console>>, request: Request,
         StatusCode::UNAUTHORIZED,
         "口令不对；用启动日志里那条带 ?t= 的地址打开，或把 data/console/token 的内容填进解锁页",
     )
+}
+
+/// 台账属于本机管理端，不随控制台的 LAN 绑定而开放。面板必须在转发前也检查。
+pub(super) fn gles_path(path: &str) -> bool {
+    matches!(path, "/api/gles" | "/api/kanban_remind")
+        || path.starts_with("/api/gles/")
+        || path.starts_with("/api/kanban_remind/")
+}
+
+pub(super) fn ledger_local(request: &Request) -> bool {
+    request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|peer| peer.0.ip().is_loopback())
+        && request
+            .headers()
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<Authority>().ok())
+            .is_some_and(|v| matches!(v.host(), "127.0.0.1" | "localhost" | "[::1]"))
+        && [
+            "forwarded",
+            "x-forwarded-for",
+            "x-forwarded-host",
+            "x-real-ip",
+            "x-acumen-panel-remote",
+        ]
+        .iter()
+        .all(|h| !request.headers().contains_key(*h))
+        && !request
+            .headers()
+            .get("sec-fetch-site")
+            .is_some_and(|v| v == "cross-site")
+}
+
+pub(super) async fn ledger_guard(
+    State(console): State<Arc<Console>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let mut response = if !ledger_local(&request) {
+        fail(
+            StatusCode::FORBIDDEN,
+            "台账配置页仅允许从本机回环控制台查看",
+        )
+    } else if !request
+        .headers()
+        .get("x-acumen-token")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| same(v, console.token()))
+    {
+        fail(StatusCode::UNAUTHORIZED, "请在本机控制台解锁后再查看台账")
+    } else {
+        next.run(request).await
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 /// 三处都能带口令：请求头（脚本用）、`Authorization: Bearer`（命令行用）、
@@ -126,4 +190,34 @@ pub(super) fn fail(status: StatusCode, message: &str) -> Response {
         axum::Json(serde_json::json!({ "error": message })),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+
+    #[test]
+    fn ledger_loopback_guard_checks_peer_and_host() {
+        assert!(gles_path("/api/gles/shift/authority"));
+        assert!(gles_path("/api/kanban_remind/check"));
+        assert!(!gles_path("/api/gles-other"));
+        let request = |peer: &str, host: &'static str| {
+            Request::builder()
+                .uri("/api/kanban_remind/ledger")
+                .header(header::HOST, host)
+                .extension(ConnectInfo(peer.parse::<SocketAddr>().unwrap()))
+                .body(Body::empty())
+                .unwrap()
+        };
+        assert!(ledger_local(&request("127.0.0.1:51880", "localhost:7800")));
+        assert!(ledger_local(&request("[::1]:51880", "[::1]:7800")));
+        assert!(!ledger_local(&request("192.0.2.1:51880", "localhost:7800")));
+        assert!(!ledger_local(&request("127.0.0.1:51880", "host.invalid")));
+        let mut relayed = request("127.0.0.1:51880", "127.0.0.1:7801");
+        relayed
+            .headers_mut()
+            .insert("x-acumen-panel-remote", HeaderValue::from_static("1"));
+        assert!(!ledger_local(&relayed));
+    }
 }

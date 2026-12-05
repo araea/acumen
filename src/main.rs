@@ -116,7 +116,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     // 动态合并插件默认配置
     let registered_plugins = plugins::get_plugins();
-    let mut config_dirty = false;
+    let mut config_dirty = config::migrate_gles(&mut app_config);
+    if config_dirty {
+        info!("配置迁移：[kanban_remind] 已归入 [gles]");
+    }
 
     // 旧版把名单写在每个插件自己的表里；搬到顶层 [channels]，控制台才有一处可管。
     if config::migrate_channels(&mut app_config) {

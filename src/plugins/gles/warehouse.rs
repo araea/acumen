@@ -1,6 +1,6 @@
 //! The only warehouse actions are sign-in, plant selection, and a read-only list.
 use super::{Credentials, Failure, Profile, Result};
-use chrono::{DateTime, Duration, FixedOffset, Utc};
+use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, Utc};
 use reqwest::{Client, Url};
 use rsa::{BigUint, Pkcs1v15Encrypt, RsaPublicKey, rand_core::OsRng, traits::PublicKeyParts};
 use serde::Deserialize;
@@ -182,7 +182,8 @@ impl Warehouse {
         Ok(())
     }
 
-    async fn fetch(&self, profile: &Profile, from: &str, to: &str) -> Result<Vec<Document>> {
+    async fn fetch(&self, profile: &Profile, from: &str, to: &str, collect: bool) -> Result<Scan> {
+        let mut scan = Scan::default();
         let mut matches = BTreeMap::<String, (Document, bool)>::new();
         for (supplier, code) in profile
             .suppliers
@@ -222,6 +223,9 @@ impl Warehouse {
                 let payload: Page = serde_json::from_str(&text).map_err(|_| RESPONSE)?;
                 let complete = paging.accept(&payload)?;
                 for row in &payload.rows {
+                    if collect {
+                        scan.observe(row, profile, code, supplier);
+                    }
                     if let Some((doc, allowed)) = qualify(row, profile, code, supplier) {
                         if let Some((previous, previously_allowed)) = matches.get_mut(&doc.key) {
                             // If a document was read twice, a veto on either copy wins.
@@ -243,22 +247,25 @@ impl Warehouse {
                 }
             }
         }
-        Ok(matches
+        scan.reminders = matches
             .into_values()
             .filter_map(|(doc, allowed)| allowed.then_some(doc))
-            .collect())
+            .collect();
+        Ok(scan)
     }
 }
 
 pub(super) async fn scan(
     session: &mut Option<Warehouse>,
     profile: &Profile,
+    credential_path: std::path::PathBuf,
     from: DateTime<Utc>,
     to: DateTime<Utc>,
-) -> Result<Vec<Document>> {
+    collect: bool,
+) -> Result<Scan> {
     let network = trusted_ip(profile).await?;
     let origin = profile.origin()?;
-    let credentials = super::credentials().await?;
+    let credentials = super::read_credentials(credential_path).await?;
     // Discard cookies after network/credentials changes and when the server expires the session.
     let shanghai = FixedOffset::east_opt(8 * 3600).unwrap();
     let time = |t: DateTime<Utc>| {
@@ -279,13 +286,13 @@ pub(super) async fn scan(
             )?);
         }
         let active = session.as_mut().unwrap();
-        if !active.signed_in {
-            if let Err(error) = active.login(profile).await {
-                *session = None;
-                return Err(error);
-            }
+        if !active.signed_in
+            && let Err(error) = active.login(profile).await
+        {
+            *session = None;
+            return Err(error);
         }
-        match active.fetch(profile, &from, &to).await {
+        match active.fetch(profile, &from, &to, collect).await {
             Err(SESSION) => *session = None,
             result => return result,
         }
@@ -382,6 +389,7 @@ impl Pagination {
 #[derive(Debug)]
 pub(super) struct Document {
     pub key: String,
+    pub created: Option<DateTime<Utc>>,
     kanban: String,
     demand: String,
     suppliers: BTreeSet<String>,
@@ -440,18 +448,22 @@ fn valid_kanban(value: &str) -> bool {
 
 fn kanban_types(supplier: &str) -> &'static str {
     match supplier {
-        // 物产、乔路铭有选装排序拉动单；雾灯和其它未确认的供应商保持原范围。
+        // 物产、乔路铭有选装排序拉动单；美辰只查 SOG。
         "574452" | "280088" => "SOG,SOO",
         _ => "SOG",
     }
 }
 
-fn qualify(
-    row: &Value,
-    profile: &Profile,
-    supplier: &str,
-    label: &str,
-) -> Option<(Document, bool)> {
+fn supplier_name<'a>(code: &str, fallback: &'a str) -> &'a str {
+    match code {
+        "574452" => "物产",
+        "280088" => "乔路铭",
+        "576075" => "美辰",
+        _ => fallback,
+    }
+}
+
+fn in_scope(row: &Value, profile: &Profile, supplier: &str) -> bool {
     let request_status = field(row, "requestStatus");
     if field(row, "warehouseCode") != profile.factory
         || field(row, "storageGroup") != profile.storage
@@ -460,9 +472,18 @@ fn qualify(
             .split(',')
             .any(|kind| kind == request_status)
     {
-        return None;
+        return false;
     }
-    if !blank(row, "supplierCode") && field(row, "supplierCode") != supplier {
+    blank(row, "supplierCode") || field(row, "supplierCode") == supplier
+}
+
+fn qualify(
+    row: &Value,
+    profile: &Profile,
+    supplier: &str,
+    label: &str,
+) -> Option<(Document, bool)> {
+    if !in_scope(row, profile, supplier) {
         return None;
     }
     let id = field(row, "id");
@@ -478,11 +499,7 @@ fn qualify(
         return None;
     };
     // Any error/hint is a veto, including HTML-wrapped 出库成功 and status=0.
-    let allowed = field(row, "outboundStatus") == "0"
-        && field(row, "closeDeliveryFlag") == "0"
-        && blank(row, "pickCompleteTime")
-        && blank(row, "actualDeliveryDate")
-        && blank(row, "errorInfo");
+    let allowed = pending(row);
     let demand = field(row, &profile.demand_time_field);
     let demand = if !profile.demand_time_field.is_empty()
         && demand.len() <= 64
@@ -495,12 +512,100 @@ fn qualify(
     Some((
         Document {
             key: super::digest(&key),
+            created: local_date(&field(row, "createDatetime")),
             kanban,
             demand,
-            suppliers: BTreeSet::from([label.to_string()]),
+            suppliers: BTreeSet::from([supplier_name(supplier, label).to_string()]),
         },
         allowed,
     ))
+}
+
+fn pending(row: &Value) -> bool {
+    field(row, "outboundStatus") == "0"
+        && field(row, "closeDeliveryFlag") == "0"
+        && blank(row, "pickCompleteTime")
+        && blank(row, "actualDeliveryDate")
+        && blank(row, "errorInfo")
+}
+
+#[derive(Default)]
+pub(super) struct Scan {
+    pub reminders: Vec<Document>,
+    pub heads: BTreeMap<String, Option<Head>>,
+    pub missing_ids: usize,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) struct Head {
+    pub kanban: Option<String>,
+    pub supplier: String,
+    pub kind: String,
+    pub created: Option<DateTime<Utc>>,
+    pub demand: Option<DateTime<Utc>>,
+    pub state: &'static str,
+    pub outbound_code: Option<String>,
+}
+
+fn local_date(value: &str) -> Option<DateTime<Utc>> {
+    if value.len() != 19 {
+        return None;
+    }
+    NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S")
+        .ok()?
+        .and_local_timezone(FixedOffset::east_opt(8 * 3600)?)
+        .single()
+        .map(|t| t.to_utc())
+}
+
+impl Scan {
+    fn observe(&mut self, row: &Value, profile: &Profile, code: &str, label: &str) {
+        if !in_scope(row, profile, code) {
+            return;
+        }
+        let id = field(row, "id");
+        if id.is_empty() || id.len() > 256 || id.contains(char::is_control) {
+            self.missing_ids += 1;
+            return;
+        }
+        let kanban = field(row, "externalDocument");
+        let outbound_code = field(row, "outboundStatus");
+        // A date field with unverified semantics or a nonzero code is not proof of shipping.
+        let state = if matches!(
+            field(row, "errorInfo").as_str(),
+            "出库成功" | "<b>出库成功</b>"
+        ) {
+            "shipped"
+        } else if pending(row) {
+            "pending"
+        } else {
+            "unverified"
+        };
+        let head = Head {
+            kanban: valid_kanban(&kanban).then_some(kanban),
+            supplier: supplier_name(code, label).to_owned(),
+            kind: field(row, "requestStatus"),
+            created: local_date(&field(row, "createDatetime")),
+            demand: if profile.demand_time_field.is_empty() {
+                None
+            } else {
+                local_date(&field(row, &profile.demand_time_field))
+            },
+            state,
+            outbound_code: (!outbound_code.is_empty()
+                && outbound_code.len() <= 8
+                && outbound_code.bytes().all(|b| b.is_ascii_digit()))
+            .then_some(outbound_code),
+        };
+        self.heads
+            .entry(id)
+            .and_modify(|old| {
+                if old.as_ref() != Some(&head) {
+                    *old = None;
+                }
+            })
+            .or_insert_with(|| Some(head));
+    }
 }
 
 #[cfg(test)]
@@ -549,10 +654,43 @@ mod tests {
             assert!(eligible(&row, code));
         }
         assert_eq!(kanban_types("576075"), "SOG");
+        assert_eq!(supplier_name("576075", "雾灯"), "美辰");
         assert!(!eligible(&row, "576075"));
         assert!(!eligible(&row, "100001"));
         row["requestStatus"] = json!("BLDC");
         assert!(!eligible(&row, "574452"));
+    }
+
+    #[test]
+    fn ledger_head_uses_only_stable_id_and_observed_fields() {
+        let profile = super::super::test_profile();
+        let mut scan = Scan::default();
+        let mut row = json!({"id":42,"externalDocument":"KB202611240001","warehouseCode":"1000",
+            "storageGroup":"DEMO","documentCategory":"PDO","requestStatus":"SOG","outboundStatus":"0",
+            "closeDeliveryFlag":"0","createDatetime":"2026-11-24 00:00:01","materialGroup":"DEMO"});
+        scan.observe(&row, &profile, "100001", "样例");
+        scan.observe(&row, &profile, "100001", "样例");
+        let head = scan.heads["42"].as_ref().unwrap();
+        assert_eq!(
+            head.created.unwrap().to_rfc3339(),
+            "2026-11-23T16:00:01+00:00"
+        );
+        assert!(head.demand.is_none());
+        assert_eq!(head.state, "pending");
+        row["outboundStatus"] = json!(3);
+        row["actualDeliveryDate"] = json!("2026-11-24 00:03:01");
+        let mut different = Scan::default();
+        different.observe(&row, &profile, "100001", "样例");
+        assert_eq!(different.heads["42"].as_ref().unwrap().state, "unverified");
+        row["errorInfo"] = json!("出库成功");
+        let mut completed = Scan::default();
+        completed.observe(&row, &profile, "100001", "样例");
+        assert_eq!(completed.heads["42"].as_ref().unwrap().state, "shipped");
+        scan.observe(&row, &profile, "100001", "样例");
+        assert!(scan.heads["42"].is_none());
+        row["id"] = Value::Null;
+        scan.observe(&row, &profile, "100001", "样例");
+        assert_eq!(scan.missing_ids, 1);
     }
 
     #[test]

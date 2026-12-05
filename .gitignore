@@ -18,3 +18,9 @@
 __pycache__/
 *.pyc
 /dist
+
+# 排序单台账：生产数据、侧文件、账号与默认导出均不可入库
+*.sqlite3
+*.sqlite3-*
+/ledger/**/accounts.json
+sorting-ledger*.csv

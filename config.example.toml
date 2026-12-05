@@ -412,10 +412,17 @@ rid = "627858614"
 name = "大司马"
 rid = "39719844720"
 
-# 排序单提醒：只读仓库列表，仅向一条已确认的本机微信线路推送；默认停用。
-# 实际仓库、Wi-Fi 与目标只填在 data/kanban_remind/warehouse.toml；见 docs/kanban_remind.md。
-[kanban_remind]
+# GLES 仓库：只读采集、插件页本机台账、微信逐单提醒与交班摘要。默认停用。
+# 旧 [kanban_remind] 自动迁移；私有文件、台账与去重状态继续留在 data/kanban_remind/。
+[gles]
 enabled = false
+reminders_enabled = true
+# 先在本机插件配置页初始化或复用旧 SQLite；不另开 Web 服务。
+ledger_enabled = false
+# 开启前在本机插件页确认班报接收授权。
+shift_report_enabled = false
+# 试运行禁止自动发生产消息；仅可向独立授权的测试目标试发合成文本。
+trial_mode = false
 poll_seconds = 120
 lookback_hours = 24
 

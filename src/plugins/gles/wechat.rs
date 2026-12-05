@@ -2,6 +2,7 @@
 use super::{Failure, Result, Wechat};
 use crate::adapters::satori::{self, LockedWriter, SatoriApiError};
 use crate::event::BotStatus;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -128,11 +129,61 @@ impl Route {
     }
 
     pub(super) async fn send(&self, text: &str) -> Sent {
+        self.create(quick_xml::escape::partial_escape(text).to_string())
+            .await
+    }
+
+    /// 有卡片图就先发图；图做不出来、上传失败且超出内联上限时退回同一份文字。
+    /// 回执不明仍然算一次已尝试，不再补发文本——那可能重复。
+    pub(super) async fn send_delivery(&self, image: Option<&str>, text: &str) -> Sent {
+        if let Some(image) = image {
+            match self.send_image(image).await {
+                Ok(sent) => return sent,
+                Err(()) => {
+                    crate::warn!(target: super::LOG, "交班卡片无法发送，改发文本");
+                }
+            }
+        }
+        self.send(text).await
+    }
+
+    async fn send_image(&self, image: &str) -> std::result::Result<Sent, ()> {
+        if !self.writer.events_live() {
+            return Ok(Sent::Retry);
+        }
+        let bytes = STANDARD.decode(image).map_err(|_| ())?;
+        if bytes.is_empty() {
+            return Err(());
+        }
+        // satori-wx 的内联图片上限 8 MiB。上传走 internal: 链接，绕开内联体积。
+        let inline = (bytes.len() <= 8 * 1024 * 1024 && image.len() <= 11_000_000)
+            .then(|| format!("<img src=\"base64://{image}\"/>"));
+        let content = match self
+            .writer
+            .upload_as(&self.bot, bytes, "shift-report.png", "image/png")
+            .await
+        {
+            Ok(uploaded) => uploaded
+                .get("file")
+                .and_then(Value::as_str)
+                .map(|file| {
+                    format!(
+                        "<img src=\"{}\"/>",
+                        quick_xml::escape::escape(file)
+                    )
+                })
+                .or(inline),
+            Err(_) => inline,
+        }
+        .ok_or(())?;
+        Ok(self.create(content).await)
+    }
+
+    async fn create(&self, content: String) -> Sent {
         if !self.writer.events_live() {
             return Sent::Retry;
         }
-        let params =
-            json!({"channel_id": self.channel, "content": quick_xml::escape::partial_escape(text)});
+        let params = json!({"channel_id": self.channel, "content": content});
         match tokio::time::timeout(
             Duration::from_secs(18),
             self.writer.post_once(&self.bot, "message.create", params),

@@ -1,12 +1,10 @@
-//! 控制台的接口面：读的是进程里现成的东西，写的一律走 `ctl` 那条路。
-//!
-//! 每个写操作都落到 `ctl::change` / `ctl::set_value` / `ctl::execute` 上——校验、
-//! 串行化、失败不改内存、原子替换这一套都在那里，控制台只是换了个触发器。
-//! 于是「网页上改了配置」与「群里敲 /ctl」是同一件事的两种按键。
+//! 控制台接口：插件配置仍统一走 `ctl` 的校验、串行化及原子保存。
+//! GLES 的台账、授权与试查是仅本机操作，走单独的回环闸门，不暴露为聊天指令。
 
 use super::state::Console;
 
 use crate::adapters::satori::Roster;
+use crate::plugins::gles::{self, ledger_view, shift_report};
 use crate::plugins::{Plugin, get_plugins, pending_startup};
 use crate::storage::write_atomic_async;
 use axum::Json;
@@ -21,6 +19,29 @@ use std::sync::Arc;
 use toml::Value as Toml;
 
 pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
+    let local_ledger = Router::new()
+        .route("/gles", get(gles_status))
+        .route("/gles/check", post(gles_check))
+        .route("/gles/ledger", get(ledger_list))
+        .route("/gles/ledger/init", post(ledger_init))
+        .route("/gles/ledger/{id}", get(ledger_detail))
+        .route("/gles/ledger/{id}/confirm", post(ledger_confirm))
+        .route("/gles/ledger/{id}/line", post(ledger_line))
+        .route("/gles/ledger/mapping", post(ledger_mapping))
+        .route("/gles/shift", get(shift_preview))
+        .route("/gles/shift/authority", post(shift_authorize))
+        .route("/gles/test-push", post(gles_test_push))
+        // Existing local clients still work, under the same loopback/token boundary.
+        .route("/kanban_remind", get(gles_status))
+        .route("/kanban_remind/check", post(gles_check))
+        .route("/kanban_remind/ledger", get(ledger_list))
+        .route("/kanban_remind/ledger/init", post(ledger_init))
+        .route("/kanban_remind/ledger/{id}", get(ledger_detail))
+        .route("/kanban_remind/local-check", post(gles_check))
+        .route_layer(axum::middleware::from_fn_with_state(
+            console.clone(),
+            super::server::ledger_guard,
+        ));
     let router: Router<Arc<Console>> = Router::new()
         .route("/overview", get(overview))
         .route("/plugins", get(plugins))
@@ -61,8 +82,6 @@ pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
         .route("/live_remind/save", post(live_remind_save))
         .route("/live_remind/check", post(live_remind_check))
         .route("/live_remind/test", post(live_remind_test))
-        .route("/kanban_remind", get(kanban_status))
-        .route("/kanban_remind/check", post(kanban_check))
         // 智能对话的供应商与模型：弹窗里一次改完，写入仍走 ctl。
         .route("/oai", get(oai_panel))
         .route("/oai/provider", post(oai_save_provider))
@@ -87,7 +106,8 @@ pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
         .route("/command", post(command))
         .route("/restart", post(restart))
         .route("/power", post(power))
-        .route("/update", get(update_info).post(update_apply));
+        .route("/update", get(update_info).post(update_apply))
+        .merge(local_ledger);
     router.layer(axum::middleware::from_fn_with_state(
         console,
         super::server::guard,
@@ -107,13 +127,87 @@ fn missing(what: &str) -> Response {
 }
 
 // No chat command or send-test surface; both endpoints are behind the local console token.
-async fn kanban_status(State(console): State<Arc<Console>>) -> Json<Value> {
-    Json(crate::plugins::kanban_remind::status(console.ctx()))
+async fn gles_status(State(console): State<Arc<Console>>) -> Json<Value> {
+    Json(gles::status(console.ctx()))
 }
 
-async fn kanban_check(State(console): State<Arc<Console>>) -> Response {
-    match crate::plugins::kanban_remind::probe(console.ctx()).await {
-        Ok(matched) => Json(json!({"matched": matched})).into_response(),
+async fn gles_check(State(console): State<Arc<Console>>) -> Response {
+    match gles::probe(console.ctx()).await {
+        Ok(summary) => Json(summary).into_response(),
+        Err(reason) => bad(reason),
+    }
+}
+
+fn ledger_reply(result: Result<Value, ledger_view::ViewError>) -> Response {
+    use ledger_view::ViewError;
+    match result {
+        Ok(payload) => Json(payload).into_response(),
+        Err(ViewError::Filter) => bad("筛选值无效，请核对日期和筛选条件"),
+        Err(ViewError::Missing) => {
+            super::server::fail(StatusCode::NOT_FOUND, "本机台账没有这张单据")
+        }
+        Err(ViewError::Conflict) => {
+            super::server::fail(StatusCode::CONFLICT, "记录已变化，请刷新详情后再操作")
+        }
+        Err(ViewError::Unavailable(reason)) => {
+            super::server::fail(StatusCode::SERVICE_UNAVAILABLE, reason)
+        }
+    }
+}
+
+async fn ledger_list(Query(filter): Query<ledger_view::Filter>) -> Response {
+    ledger_reply(ledger_view::list(filter).await)
+}
+
+async fn ledger_detail(AxumPath(id): AxumPath<i64>) -> Response {
+    ledger_reply(ledger_view::detail(id).await)
+}
+
+async fn ledger_init() -> Response {
+    ledger_reply(
+        ledger_view::initialize()
+            .await
+            .map(|()| json!({"initialized":true})),
+    )
+}
+
+async fn ledger_confirm(
+    AxumPath(id): AxumPath<i64>,
+    Json(change): Json<ledger_view::Confirmation>,
+) -> Response {
+    ledger_reply(ledger_view::confirm(id, change).await)
+}
+
+async fn ledger_line(
+    AxumPath(id): AxumPath<i64>,
+    Json(change): Json<ledger_view::LineEdit>,
+) -> Response {
+    ledger_reply(ledger_view::put_line(id, change).await)
+}
+
+async fn ledger_mapping(Json(change): Json<ledger_view::Mapping>) -> Response {
+    ledger_reply(ledger_view::map_category(change).await)
+}
+
+async fn shift_preview(State(console): State<Arc<Console>>) -> Response {
+    ledger_reply(shift_report::preview(console.ctx()).await)
+}
+
+#[derive(Deserialize)]
+struct ShiftAuthority {
+    confirmed: bool,
+}
+
+async fn shift_authorize(Json(auth): Json<ShiftAuthority>) -> Response {
+    ledger_reply(shift_report::authorize(auth.confirmed).await)
+}
+
+async fn gles_test_push(
+    State(console): State<Arc<Console>>,
+    Json(kind): Json<gles::TestPush>,
+) -> Response {
+    match gles::test_push(console.ctx(), kind).await {
+        Ok(()) => Json(json!({"sent":true})).into_response(),
         Err(reason) => bad(reason),
     }
 }
@@ -311,6 +405,12 @@ async fn plugin_detail(
         },
         "scoped": plugin.scoped,
         "field_help": field_help(plugin.name),
+        "ledger_controls": if plugin.name == "gles" { json!([
+            {"cmd": format!("{prefix}ctl show gles"), "note": "查看插件开关和轮询配置，不显示仓库凭据或单据。"},
+            {"cmd": format!("{prefix}ctl set gles ledger_enabled true"), "note": "开启同一轮查询入台账；先在本机插件页初始化。"},
+            {"cmd": format!("{prefix}ctl set gles reminders_enabled false"), "note": "关闭逐单提醒；班报由独立开关控制。"},
+            {"cmd": format!("{prefix}ctl set gles shift_report_enabled false"), "note": "立即停用后续班报；不会补发。"}
+        ]) } else { Value::Null },
         "field_order": field_order(plugin.name),
         "labels": labels(plugin.name),
         "depends": depends(plugin.name),
@@ -334,6 +434,7 @@ fn panel(name: &str) -> Value {
         "welcome" => json!("welcome-records"),
         "oai" => json!("oai"),
         "live_remind" => json!("live_remind"),
+        "gles" => json!("gles"),
         _ => Value::Null,
     }
 }
@@ -637,6 +738,9 @@ fn label_list(name: &str) -> &'static [(&'static str, &'static str)] {
 }
 
 fn labels(name: &str) -> Value {
+    if name == "gles" {
+        return json!({"ledger_enabled":"自动记录到台账", "reminders_enabled":"微信逐单提醒", "shift_report_enabled":"微信班报（须先确认授权）", "trial_mode":"试运行（暂停所有生产微信推送）", "poll_seconds":"轮询间隔（秒）", "lookback_hours":"查询回看（小时）"});
+    }
     label_list(name)
         .iter()
         .map(|(path, label)| ((*path).to_string(), Value::from(*label)))

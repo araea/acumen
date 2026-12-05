@@ -73,6 +73,11 @@ pub(crate) fn agent_may_change(ctx: &Context, owner: bool) -> bool {
 }
 
 pub(crate) fn resolve(name: &str) -> Result<&'static Plugin, String> {
+    let name = if name.eq_ignore_ascii_case("kanban_remind") || name == "排序单提醒" {
+        "gles"
+    } else {
+        name
+    };
     get_plugins()
         .iter()
         .find(|p| p.name.eq_ignore_ascii_case(name) || p.display_name == name)
@@ -399,6 +404,19 @@ where
         if new != old {
             validate(p, old, new.ok_or("缺少插件配置")?)?;
         }
+    }
+    let shift_on = |config: &AppConfig| {
+        config
+            .plugins
+            .get("gles")
+            .and_then(|table| table.get("shift_report_enabled"))
+            .and_then(Value::as_bool)
+            == Some(true)
+    };
+    if shift_on(&next)
+        && (!shift_on(&before) || (enabled(&next, "gles") && !enabled(&before, "gles")))
+    {
+        super::gles::shift_report::require_authorized().await?;
     }
     if !enabled(&next, "ctl") {
         return Err("为保留管理入口，ctl 不能通过聊天停用；需要时请停机编辑配置".into());
