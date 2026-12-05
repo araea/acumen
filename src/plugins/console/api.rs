@@ -1575,6 +1575,7 @@ async fn settings(State(console): State<Arc<Console>>) -> Response {
         "browser_path": config.browser_path.clone().unwrap_or_default(),
         "global_filter": config.global_filter,
         "bots": bots,
+        "connections_pending": config.bots != console.startup_bots,
     }))
     .into_response()
 }
@@ -1583,6 +1584,8 @@ async fn settings(State(console): State<Arc<Console>>) -> Response {
 struct BotEdit {
     /// 要改的是第几条；不给就是新增。
     index: Option<usize>,
+    /// 新增连接时可选择跟随本机知弦或知言；编辑已有连接不改变其类型。
+    module: Option<String>,
     /// 删掉这一条。
     #[serde(default)]
     remove: bool,
@@ -1620,10 +1623,22 @@ async fn save_bot(State(console): State<Arc<Console>>, Json(body): Json<BotEdit>
         }
         let url = body.url.trim();
         // 跟随模块的那几条可以不写地址（端口与令牌从模块设置里现读）。
-        let module = body
-            .index
-            .and_then(|index| config.bots.get(index))
-            .and_then(|bot| bot.module.clone());
+        let module = if let Some(index) = body.index {
+            config.bots.get(index).and_then(|bot| bot.module.clone())
+        } else if let Some(module) = body.module.as_deref() {
+            if !matches!(module, "satori_qq" | "satori_wx") {
+                return Err("本机模块只能选知弦（QQ）或知言（微信）".into());
+            }
+            if config.bots.iter().any(|bot| bot.module.as_deref() == Some(module)) {
+                return Err("该本机模块已有连接，请展开原来的连接修改".into());
+            }
+            Some(module.to_string())
+        } else {
+            None
+        };
+        if module.is_some() && protocol != "satori" {
+            return Err("本机知弦、知言连接必须使用 Satori 协议".into());
+        }
         if protocol == "satori" && url.is_empty() && module.is_none() {
             return Err("Satori 要填实现端地址，例如 http://127.0.0.1:3001".into());
         }

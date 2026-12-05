@@ -1276,6 +1276,7 @@
    *  离开确认传 false——写入已经在路上，拿它拦人是误报。 */
   function formDirty(form, busyCounts = true) {
     if (form.getAttribute("aria-busy") === "true") return busyCounts;
+    if (form.matches('[data-bot=""]')) return true;
     const saving = (control) => control.getAttribute("aria-busy") === "true";
     return $$("input, textarea", form).some((input) => (busyCounts || !saving(input)) && typed.has(input) && input.value !== input.defaultValue)
       || $$("[data-form-switch]", form).some(switchChanged)
@@ -1488,6 +1489,7 @@
     watchTitle();
     MOUNT[route.page]?.();
     for (const button of $$("[data-form-switch]")) button.dataset.initial ??= button.getAttribute("aria-checked");
+    for (const form of $$("[data-bot]")) syncBotDraft(form);
     // 换页后把焦点交给新页的标题：读屏从这里开始读，键盘从这里继续走。
     if (changed && previous && !quiet) heading?.focus({ preventScroll: true });
     else if (quiet && oldFocus && oldFocus !== document.body) {
@@ -1846,7 +1848,13 @@
    * 旧进程在收尾的那一小段里还答得出来。
    */
   async function restartBot(button) {
-    const started = $(".hero")?.dataset.started ?? "";
+    if (button.hasAttribute("data-connection-restart") && $$("[data-bot]").some(form => formDirty(form))) {
+      snackbar("还有未保存或正在保存的连接。请先保存或放弃，再重启。", "error");
+      return;
+    }
+    const started = button.closest("[data-started]")?.dataset.started || $(".hero")?.dataset.started
+      || (await api("/overview").catch(() => null))?.app.started;
+    if (!started) return snackbar("无法确认当前进程状态，请刷新后重试。", "error");
     const ok = await confirmAction({
       title: "重启知微？",
       body: "会重新载入配置与插件；正在进行的对话、截图与排期随之中断，几秒后本页自动恢复。",
@@ -8430,7 +8438,12 @@
             <div><h2 id="bots-title">实现端连接</h2><p>${online ? `${online} 个账号当前在线` : "当前没有在线账号"} · ${enabled} 条已启用${stopped ? ` · ${stopped} 条已停用` : ""}</p></div>
             <span class="status status-${online ? "success" : "neutral"}">${online ? "已接入" : "待连接"}</span>
           </div>
-          <p class="note">知微通过 Satori 实现端接入 QQ 或微信。地址通常在本机，例如 <code>http://127.0.0.1:3001</code>；修改连接后需要重启才能生效。</p>
+          <p class="note">开启连接 → 保存连接 → 重启知微。接入本机的知言（微信）或知弦（QQ）时，可以直接跟随模块，不必手填端口或令牌。</p>
+          ${data.connections_pending ? h`<div class="connection-overview connection-pending" data-started="${overview?.app.started || ""}">
+            <span class="tile" aria-hidden="true">${icon("restart_alt")}</span>
+            <div role="status"><strong>连接已保存，尚未生效</strong><p>重启知微后才会使用新配置。</p></div>
+            <button class="btn btn-filled" type="button" data-restart data-connection-restart>重启并应用</button>
+          </div>` : ""}
           <div class="group bot-list" id="bot-list">
             ${data.bots.length ? data.bots.map((bot, index) => botForm(bot, String(index))) : h`<div class="card" id="bot-empty">${emptyState("还没有连接。点右上角的「添加连接」开始。", "hub")}</div>`}
           </div>
@@ -8589,12 +8602,14 @@
       <span class="field-hint" id="${id}-hint">${hint}</span>
     </div>`;
 
+  const BOT_MODULE_NAMES = { satori_qq: "知弦（QQ）", satori_wx: "知言（微信）" };
+
   function botForm(bot, index) {
     const id = `bot-${index === "" ? "new" : index}`;
     const isNew = index === "";
     const known = ["satori", "console"];
     const protocols = known.includes(bot.protocol) ? known : [...known, bot.protocol];
-    const follows = { satori_qq: "知弦（QQ）", satori_wx: "知言（微信）" }[bot.module] || bot.module;
+    const follows = BOT_MODULE_NAMES[bot.module] || bot.module;
     const title = isNew ? "新连接" : bot.module ? follows : `连接 ${Number(index) + 1}`;
     const subtitle = bot.module ? `跟随${follows}模块` : bot.url || (bot.protocol === "console" ? "本地终端" : "尚未填写实现端地址");
     return h`<form class="bot" data-bot="${index}"${attr(isNew, "data-open")}${attr(bot.module, "data-follow")} aria-labelledby="${id}-title" autocomplete="off" novalidate>
@@ -8609,16 +8624,27 @@
         </div>
         <span class="bot-chevron" aria-hidden="true">${icon("keyboard_arrow_down")}</span>
       </div>
+      <div class="bot-savebar">
+        <span class="bot-save-state" data-bot-state role="status" tabindex="-1">${isNew ? "新连接尚未保存" : "连接配置已保存"}</span>
+        <button class="btn btn-filled" type="submit"${attr(!isNew, "disabled")}>${icon("check")}保存连接</button>
+      </div>
       <div class="bot-body" id="${id}-body"${attr(!isNew, "hidden")}>
         <div class="form-grid">
+          ${isNew ? h`<div class="field span-all">
+            <label class="field-label" for="${id}-source">连接方式</label>
+            <span class="select"><select id="${id}-source" name="module">
+              <option value="" selected>手动配置地址</option>
+              ${Object.entries(BOT_MODULE_NAMES).map(([key, name]) => h`<option value="${key}">跟随本机${name}模块</option>`)}
+            </select>${icon("keyboard_arrow_down")}</span>
+          </div>` : ""}
           <div class="field">
             <label class="field-label" for="${id}-protocol">协议</label>
-            <span class="select"><select id="${id}-protocol" name="protocol">
+            <span class="select"><select id="${id}-protocol" name="protocol"${attr(!!bot.module && bot.protocol === "satori", "disabled")}>
               ${protocols.map((p) => h`<option value="${p}"${attr(p === bot.protocol, "selected")}>${p === "satori" ? "Satori" : p === "console" ? "本地终端（测试用）" : p}</option>`)}
             </select>${icon("keyboard_arrow_down")}</span>
           </div>
           ${textField(`${id}-url`, "实现端地址", "url", bot.url,
-            bot.module ? `留空即跟随${follows}模块里设的端口与令牌` : "Satori 必填，例如 http://127.0.0.1:3001", ' inputmode="url"')}
+            bot.module ? `留空即跟随${follows}模块的端口；只在需要覆盖时填写` : "手动接入 Satori 时必填，例如 http://127.0.0.1:3001", ' inputmode="url"')}
           <div class="field span-all">
             <label class="field-label" for="${id}-token">访问令牌</label>
             <div class="reveal"><input class="input mono" id="${id}-token" name="access_token" type="password" autocomplete="off" spellcheck="false"
@@ -8632,17 +8658,46 @@
                 <div class="toggle-row"><span class="field-label" id="${id}-clear">清除已设的令牌</span>
                   <button class="switch" type="button" role="switch" data-form-switch name="clear_token" aria-checked="false"
                     aria-labelledby="${id}-clear" aria-describedby="${id}-clear-hint"></button></div>
-                <span class="field-hint" id="${id}-clear-hint">打开后保存，这条连接改为不鉴权。留空只是不改动。</span>
+                <span class="field-hint" id="${id}-clear-hint">${bot.module ? "打开后保存，恢复使用本机模块的令牌。" : "打开后保存，这条连接改为不鉴权。留空只是不改动。"}</span>
               </div>`
             : ""}
         </div>
         <div class="actions bot-actions">
-          <button class="btn btn-filled" type="submit">${icon("check")}保存连接</button>
           <button class="btn btn-text btn-danger" type="button" data-drop-bot="${index}">${icon("delete")}${isNew ? "放弃" : "删除连接"}</button>
-          <span class="bot-effect">保存后，重启知微生效</span>
+          <span class="bot-effect">修改开关或配置后，先保存，再重启知微。</span>
         </div>
       </div>
     </form>`;
+  }
+
+  function setBotOpen(form, open) {
+    const toggle = $("[data-bot-toggle]", form);
+    toggle.setAttribute("aria-expanded", bool(open));
+    document.getElementById(toggle.getAttribute("aria-controls")).hidden = !open;
+    form.toggleAttribute("data-open", open);
+  }
+
+  function syncBotDraft(form) {
+    const busy = form.getAttribute("aria-busy") === "true";
+    const dirty = formDirty(form, false);
+    const phase = busy ? "busy" : dirty ? "dirty" : "clean";
+    form.dataset.botPhase = phase;
+    $('button[type="submit"]', form).disabled = busy || !dirty;
+    const state = $("[data-bot-state]", form);
+    const text = busy ? "正在保存连接…" : dirty ? "有未保存的改动" : "连接配置已保存";
+    if (state.textContent !== text) state.textContent = text;
+  }
+
+  function syncBotSource(form) {
+    const module = form.elements.module.value;
+    const protocol = form.elements.protocol;
+    form.toggleAttribute("data-follow", !!module);
+    protocol.disabled = !!module;
+    if (module) protocol.value = "satori";
+    $("#bot-new-url-hint", form).textContent = module
+      ? `留空即跟随${BOT_MODULE_NAMES[module]}模块的端口`
+      : "手动接入 Satori 时必填，例如 http://127.0.0.1:3001";
+    tokenField(form).placeholder = module ? "留空即跟随模块的令牌" : "留空表示不鉴权";
   }
 
   function botPayload(form) {
@@ -8654,6 +8709,7 @@
       enabled: $('[name="enabled"]', form)?.getAttribute("aria-checked") === "true",
       protocol: value("protocol"),
       url: value("url"),
+      ...(value("module") ? { module: value("module") } : {}),
       ...(clear ? { clear_token: true } : access.trim() ? { access_token: access } : {}),
     };
   }
@@ -10785,6 +10841,11 @@
             field.placeholder = checked ? "保存后改为不鉴权" : "已设置；留空保持不变";
           }
         }
+        const bot = hit.closest("[data-bot]");
+        if (bot) {
+          if (hit.name === "enabled") setBotOpen(bot, true);
+          syncBotDraft(bot);
+        }
         return;
       }
       if ((hit = on("[data-hint-more]"))) {
@@ -10834,11 +10895,7 @@
         return;
       }
       if ((hit = on("[data-bot-toggle]"))) {
-        const body = document.getElementById(hit.getAttribute("aria-controls"));
-        const expanded = hit.getAttribute("aria-expanded") !== "true";
-        hit.setAttribute("aria-expanded", bool(expanded));
-        if (body) body.hidden = !expanded;
-        hit.closest(".bot")?.toggleAttribute("data-open", expanded);
+        setBotOpen(hit.closest("[data-bot]"), hit.getAttribute("aria-expanded") !== "true");
         return;
       }
       if ((hit = on("[data-scope-section]"))) {
@@ -10901,8 +10958,12 @@
         if (!$('[data-bot=""]')) {
           $("#bot-empty")?.remove();
           $("#bot-list").insertAdjacentHTML("beforeend", part(botForm({ protocol: "satori", url: "", enabled: true }, "")));
+          const draft = $('[data-bot=""]');
+          for (const button of $$("[data-form-switch]", draft)) button.dataset.initial = button.getAttribute("aria-checked");
+          syncBotDraft(draft);
         }
-        $("#bot-new-url")?.focus();
+        setBotOpen($('[data-bot=""]'), true);
+        $("#bot-new-source")?.focus();
         return;
       }
       if ((hit = on("[data-drop-bot]"))) {
@@ -11043,6 +11104,8 @@
         return;
       }
       if (target.name === "access_token") scrubAutofill(target.form);
+      const bot = target.closest?.("[data-bot]");
+      if (bot) syncBotDraft(bot);
       if (target.matches?.("input[data-kind=\"number\"], [data-rule-cooldown]")) {
         const unit = $(`[data-unit-for="${CSS.escape(target.id)}"]`) || $(`[data-seconds-for="${CSS.escape(target.id)}"]`);
         if (unit) unit.textContent = unit.dataset.unit === "ms" ? millisText(target.value) : secondsText(target.value);
@@ -11114,6 +11177,11 @@
        重画时 repaint() 会把焦点还给这一枚，键盘与读屏都停在原处。 */
     document.addEventListener("change", (event) => {
       const input = event.target;
+      const bot = input.closest?.("[data-bot]");
+      if (bot) {
+        if (input.name === "module") syncBotSource(bot);
+        syncBotDraft(bot);
+      }
       if (!input?.matches?.("#plugin-status input[data-status-filter]")) return;
       plugins.status = input.value;
       plugins.repaint();
@@ -11371,27 +11439,32 @@
         return;
       }
       if (form.matches("[data-bot]")) {
-        // 跟随模块的连接可以不写地址；其余的 Satori 连接必须写，先在本地挡住，省一个来回。
+        if (!formDirty(form, false)) return;
+        // 跟随模块的连接可以不写地址；其余的 Satori 连接先在对应字段提示。
         const url = form.elements.url;
         if (!form.hasAttribute("data-follow") && form.elements.protocol?.value === "satori" && !url.value.trim()) {
+          setBotOpen(form, true);
           fieldError(url, "Satori 连接需要一个实现端地址。");
           url.focus();
           return;
         }
+        const wasOpen = form.hasAttribute("data-open");
         await submitWith(form, async () => {
+          syncBotDraft(form);
           try {
             const reply = await api("/settings/bot", { method: "POST", body: botPayload(form) });
             const index = form.dataset.bot;
             form.dataset.refresh = "replace";
             snackbar(reply.message);
             await render({ quiet: true });
-            // 表单收起之后，焦点回到这条连接上：键盘用户不必从头再找一遍。
-            const back = index === "" ? $$("[data-bot] [data-bot-toggle]").at(-1) : $(`[data-bot="${CSS.escape(index)}"] [data-bot-toggle]`);
-            (back ?? $("[data-add-bot]"))?.focus({ preventScroll: true });
+            const back = index === "" ? $$('[data-bot]:not([data-bot=""])').at(-1) : $(`[data-bot="${CSS.escape(index)}"]`);
+            if (back && wasOpen) setBotOpen(back, true);
+            (back ? $("[data-bot-state]", back) : $("[data-add-bot]"))?.focus({ preventScroll: true });
           } catch (error) {
             report(error);
           }
         });
+        if (form.isConnected) syncBotDraft(form);
       }
     });
 

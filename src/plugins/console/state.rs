@@ -41,6 +41,8 @@ pub(crate) struct Console {
     logs: Mutex<VecDeque<Entry>>,
     feed: broadcast::Sender<Entry>,
     bots: Mutex<Vec<Arc<BotStatus>>>,
+    /// 配置变了不等于连接已重建；保存和跨页面刷新都用启动快照判断是否需要重启。
+    pub(super) startup_bots: Vec<crate::config::BotConfig>,
     stopping: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
@@ -70,6 +72,7 @@ pub(super) async fn install(ctx: Context, cfg: Config) -> Result<(), String> {
     let url = format!("http://{}:{}/?t={encoded}", display_host(&cfg.bind), port);
 
     let (feed, _) = broadcast::channel(512);
+    let startup_bots = ctx.config.read().unwrap().bots.clone();
     let console = Arc::new(Console {
         ctx,
         started: Instant::now(),
@@ -80,6 +83,7 @@ pub(super) async fn install(ctx: Context, cfg: Config) -> Result<(), String> {
         logs: Mutex::new(VecDeque::with_capacity(cfg.log_lines.clamp(50, HISTORY_LIMIT))),
         feed,
         bots: Mutex::new(Vec::new()),
+        startup_bots,
         stopping: Mutex::new(None),
     });
 

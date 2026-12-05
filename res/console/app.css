@@ -5416,6 +5416,16 @@ fieldset[data-off] .config-off-note {
   background: var(--zw-plate);
 }
 
+.connection-pending {
+  border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.connection-pending .btn {
+  flex: none;
+}
+
 .connection-overview > div {
   flex: 1;
   min-width: 0;
@@ -5452,12 +5462,6 @@ fieldset[data-off] .config-off-note {
 .bot[data-open] {
   border-color: color-mix(in srgb, var(--md-sys-color-primary) 32%, var(--zw-card-line));
   box-shadow: var(--zw-card-shadow);
-}
-
-.bot-head {
-  gap: var(--zw-space-03);
-  min-height: calc(var(--zw-space-10) + var(--zw-space-05));
-  padding: var(--zw-space-03) var(--zw-space-04);
 }
 
 .bot-head {
@@ -5550,6 +5554,29 @@ fieldset[data-off] .config-off-note {
   flex: none;
   align-items: center;
   gap: var(--zw-space-03);
+}
+
+.bot-savebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zw-space-03);
+  padding: var(--zw-space-02) var(--zw-space-04);
+  border-top: var(--zw-border-width) solid var(--zw-card-line);
+}
+
+.bot-save-state {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-small-size);
+}
+
+.bot[data-bot-phase="dirty"] .bot-save-state {
+  color: var(--md-sys-color-primary);
+  font-weight: var(--md-sys-typescale-weight-emphasized);
+}
+
+.bot-savebar .btn {
+  flex: none;
 }
 
 .bot-body {
@@ -5684,6 +5711,18 @@ fieldset[data-off] .config-off-note {
 
   .connection-overview > .status {
     display: none;
+  }
+
+  .connection-pending {
+    flex-wrap: wrap;
+  }
+
+  .connection-pending .btn {
+    margin-inline-start: auto;
+  }
+
+  .bot-savebar {
+    padding-inline: var(--zw-space-03);
   }
 
   .bot-head {

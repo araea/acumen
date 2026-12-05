@@ -161,7 +161,7 @@ fn default_bots() -> Vec<BotConfig> {
         .collect()
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(default)]
 pub struct BotConfig {
     /// 是否启用此 Bot
