@@ -8983,70 +8983,13 @@ label.lk-hit {
   }
 }
 
-/* ==================== GLES 仓库 · 本机台账 ==================== */
-.kr { min-inline-size: 0; overflow-wrap: anywhere; }
-.kr .actions, .kr-switch { flex-wrap: wrap; gap: var(--zw-space-02); }
-.kr .btn, .kr summary, .kr-checkbox, .kr .input { min-block-size: 44px; }
-.kr .btn { max-inline-size: 100%; white-space: normal; }
-.kr-switch { display: flex; gap: 2px; }
-.kr-switch > .btn:first-child { border-start-end-radius: var(--md-sys-shape-corner-small); border-end-end-radius: var(--md-sys-shape-corner-small); }
-.kr-switch > .btn:last-child { border-start-start-radius: var(--md-sys-shape-corner-small); border-end-start-radius: var(--md-sys-shape-corner-small); }
-.kr .btn[aria-pressed="true"] {
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
-  text-decoration: underline;
-}
-.kr :focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
-.kr :is(button, summary, .input, [tabindex]) { scroll-margin-block: 5rem; }
-.kr-report { white-space: pre-wrap; padding: var(--zw-space-03); background: var(--md-sys-color-surface-container); border-radius: var(--md-sys-shape-corner-medium); }
-.kr-card { display: block; inline-size: 100%; block-size: auto; margin-block-end: var(--zw-space-03); border-radius: var(--md-sys-shape-corner-large); border: 1px solid var(--md-sys-color-outline-variant); }
-.kr-action-form { margin-block-start: var(--zw-space-03); }
-.kr-checkbox { display: flex; align-items: center; gap: var(--zw-space-02); }
-.kr-checkbox input { flex: 0 0 auto; inline-size: 24px; block-size: 24px; accent-color: var(--md-sys-color-primary); }
-.kr-checkbox + .actions { margin-block-start: var(--zw-space-02); }
-.kr-notice, .kr-ops, .kr-detail, .kr-filters { padding: var(--zw-space-04); }
-.kr-notice { border-inline-start: var(--zw-space-01) solid var(--md-sys-color-primary); }
-.kr-notice[data-stale="true"] { border-inline-start-color: var(--md-sys-color-warning); }
-.kr-notice p, .kr-ops p { margin-block: var(--zw-space-02); }
-.kr-totals, .kr-categories { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--zw-space-02); margin-block: var(--zw-space-03); }
-.kr .kr-metric, .kr .kr-category { min-inline-size: 0; text-align: start; white-space: normal; padding: var(--zw-space-03); }
-.kr .kr-metric { display: grid; align-content: start; justify-items: start; gap: var(--zw-space-01); }
-.kr-metric strong, .kr-doc-title { font-size: var(--md-sys-typescale-title-large-size); font-weight: var(--md-sys-typescale-weight-emphasized); font-variant-numeric: tabular-nums; }
-.kr .kr-category { display: grid; justify-content: stretch; grid-template-columns: minmax(0, 1fr) auto; gap: var(--zw-space-01) var(--zw-space-02); border-radius: var(--md-sys-shape-corner-medium); }
-.kr-category small { grid-column: 1 / -1; }
-.kr-category strong, .kr-fields dd, .kr-report { font-variant-numeric: tabular-nums; }
-.kr .kr-metric[data-value="unconfirmed"] { border-inline-start: var(--zw-space-01) solid var(--md-sys-color-warning); }
-.kr-filters, .kr-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--zw-space-08) * 5)), 1fr)); gap: var(--zw-space-03); }
-.kr-filters label { min-inline-size: 0; display: grid; gap: var(--zw-space-01); }
-.kr-filters .input { min-inline-size: 0; width: 100%; }
-.kr-period { grid-column: 1 / -1; }
-.kr-order .item-title, .kr-order .item-sub { white-space: normal; overflow-wrap: anywhere; }
-.kr-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--zw-space-01); }
-.kr-ops, .kr-list-title { margin-block-start: var(--zw-space-04); }
-.kr-ops summary, .kr-audit summary { cursor: pointer; padding-block: var(--zw-space-02); }
-.kr-fields dt { color: var(--md-sys-color-on-surface-variant); }
-.kr-fields dd { margin: 0; }
-.kr-fields div, .kr-lines li { border-block-end: 1px solid var(--zw-hairline); padding-block: var(--zw-space-02); }
-.kr-lines { list-style: none; margin: 0; padding: 0; }
-.kr-lines li { display: grid; }
-.kr-audit pre { white-space: pre-wrap; }
-@media (max-width: 600px) {
-  .kr-categories { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .kr-order { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-  .kr-order .kr-badges { grid-row: 2; }
-  .kr-order .item-trailing { grid-column: 2; grid-row: 1 / 3; }
-}
-@media (max-width: 390px) {
-  .kr-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .kr-totals > :first-child { grid-column: 1 / -1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .kr *, .kr *::before, .kr *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-}
-@media (forced-colors: active) {
-  .kr :focus-visible { outline-color: Highlight; }
-  .kr .btn[aria-pressed="true"] { border: 2px solid ButtonText; }
-}
+/* GLES · 远天排序台 */
+.gs {min-width:0;overflow-wrap:anywhere}
+.gs .gs-head {display:flex;flex-direction:row;align-items:center;gap:1rem;background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container)}
+.gs-head h3 {margin:.25rem 0;font-size:1.55rem}.gs-mark {display:grid;place-items:center;width:3rem;height:3rem;border-radius:1rem;background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);flex:none}.gs-mark .i {width:1.8rem;height:1.8rem}
+.gs .actions {align-items:center;flex-wrap:wrap;margin-block:.75rem}.gs .actions label {display:flex;align-items:center;gap:.5rem}.gs .input {width:auto}
+.gs-cards {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem}.gs-stat {display:grid;align-content:start;gap:.25rem;text-align:start;background:var(--zw-plate);color:inherit;border:1px solid var(--md-sys-color-outline-variant);border-radius:1rem;padding:.75rem;cursor:pointer}.gs-stat strong {font-size:1.65rem;font-variant-numeric:tabular-nums}.gs-stat[aria-pressed=true]{background:var(--md-sys-color-secondary-container);color:var(--md-sys-color-on-secondary-container);border-color:currentColor}
+.gs small,.gs .note {font-size:.82rem}.gs-summary,.gs-order summary,.gs-lines li {display:grid;gap:.25rem}.gs-summary {margin-block:.65rem 1rem}.gs-order {margin-block:.45rem;padding:0}.gs-order summary {padding:.85rem 1rem;cursor:pointer}.gs-order summary:after{content:'展开看板 ↓';font-size:.78rem;color:var(--md-sys-color-primary)}.gs-order[open] summary:after{content:'收起 ↑'}.gs-sheet {padding:0 1rem 1rem}.gs-lines {list-style:none;padding:0;margin:0}.gs-lines li {border-block-start:1px solid var(--md-sys-color-outline-variant);padding:.55rem 0}.gs-lines small,.gs-order small {color:var(--md-sys-color-on-surface-variant)}
 
 /* ==================== §8a 开播提醒的专用面板 ====================
    一块状态带收住「在不在盯、上次查过没有、先查一遍」；每个群一张纸，群名与群号在上，

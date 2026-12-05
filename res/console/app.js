@@ -88,7 +88,7 @@
     webshot: "screenshot_monitor", oai: "smart_toy", ambient: "forum", ai_news: "newspaper",
     help: "help", restart: "restart_alt", welcome: "waving_hand", anti_recall: "restore_page",
     nailong: "hide_image", autoreply: "quickreply", lurker: "scuba_diving", essence: "hub",
-    keyword_guard: "shield_person", live_remind: "notifications_active", gles: "inventory_2",
+    keyword_guard: "shield_person", live_remind: "notifications_active", gles: "gles-mark",
   };
 
   /* 分类不只是一种筛选，它先回答「这个插件是管什么的」。
@@ -4208,426 +4208,110 @@
     }
   }
 
-  /* ==================== GLES 仓库 · 本机台账 ==================== */
+  /* ==================== GLES · 远天排序台 ==================== */
+  const glesDate = (ts, timeOnly = false) => !ts ? '尚未同步' : new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    ...(timeOnly ? {} : {
+      month: '2-digit',
+      day: '2-digit'
+    }),
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  }).format(ts * 1000);
 
-  const krCategories = { door: "门下装饰板", "rear-front": "后轮眉前段", "rear-rear": "后轮眉后段", "front-front": "前轮眉前段", fog: "雾灯", unknown: "待归类" };
-  const krStatus = { unconfirmed: "待确认排序", confirmed: "已确认排序", pending: "仓库待出库", shipped: "仓库已出库", unverified: "仓库状态未核实" };
-  const krBasis = { created: "出单 · 按创建日期", confirmed: "实际排序 · 按确认日期", undated: "创建时间未提供" };
-  const krFmt = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-  const krTime = (value) => value && Number.isFinite(Date.parse(value)) ? krFmt.format(new Date(value)) : "未提供";
-  const krText = (value) => value ?? "未提供";
-  let krTimer;
-
-  const krOptions = (choices, active) => Object.entries(choices).map(([id, label]) => h`<option value="${id}"${attr(id === active, "selected")}>${label}</option>`);
-
-  function glesSection(plugin, sub) {
-    clearTimeout(krTimer);
-    krTimer = setTimeout(krMount, 0);
-    return h`<section class="section kr" id="kr-panel" aria-labelledby="kr-title">
-      <div class="section-head">
-        ${raw(`<${sub} class="section-title" id="kr-title">排序单台账</${sub}>`)}
-        <span class="section-meta">本机控制台 · 上海时间</span>
-      </div>
-      <div class="actions kr-toolbar">
-        <div class="kr-switch" role="group" aria-label="台账视图">
-          <button type="button" class="btn btn-tonal" data-kr="today" aria-pressed="true">今日</button>
-          <button type="button" class="btn btn-tonal" data-kr="history" aria-pressed="false">历史</button>
-        </div>
-        <button type="button" class="btn btn-text" data-kr="refresh">刷新台账</button>
-      </div>
-      <p class="section-meta" id="kr-state" role="status">正在读取本机台账…</p>
-      <div id="kr-body" aria-busy="true"></div>
-      <details class="card kr-ops">
-        <summary>交班摘要</summary>
-        <p class="note">上海时间 07:00、19:00 各发送一次。默认关闭；试查和预览不会发微信，错过班次不补发。</p>
-        <div class="actions"><button type="button" class="btn btn-tonal" data-kr="preview">预览上一班</button></div>
-        <p class="section-meta" id="kr-shift-state" role="status"></p>
-        <div id="kr-shift-report"></div>
-        <form id="kr-authority" class="kr-action-form">
-          <label class="kr-checkbox"><input type="checkbox" required>我已在本机核对仓库配置里的原微信目标，确认接收人（群聊则为全部成员）获准接收班报</label>
-          <div class="actions">
-            <button class="btn btn-outlined" type="submit">确认当前目标授权</button>
-            <button class="btn btn-text" type="button" data-kr="revoke">撤销班报授权</button>
-          </div>
-          <p class="note">确认后还需在下方打开「微信班报」。换目标需重新确认；撤销只影响班报，不改变逐单提醒。</p>
-        </form>
-      </details>
-      <details class="card kr-ops">
-        <summary>插件操作与指令</summary>
-        <p class="note">台账与推送共用轮询；浏览、刷新台账不联网查询仓库。试查会在可信 Wi-Fi 上只读查单，不入账、不发微信。</p>
-        <button class="btn btn-outlined" type="button" data-kr="check">仓库只读试查</button>
-        <p id="kr-check-state" class="section-meta" role="status"></p>
-        <details class="kr-audit">
-          <summary>合成微信试发</summary>
-          <p class="note">先在下方开启试运行，再用本机 wechat-test.toml 配置并确认唯一测试会话。这两项都只发合成文本，不使用生产微信目标。</p>
-          <div class="actions">
-            <button type="button" class="btn btn-outlined" data-kr="test-push" data-value="reminder">试发合成提醒</button>
-            <button type="button" class="btn btn-outlined" data-kr="test-push" data-value="shift">试发合成班报</button>
-          </div>
-          <p id="kr-test-state" class="section-meta" role="status"></p>
-        </details>
-        <details class="kr-audit">
-          <summary>维护零件分类映射</summary>
-          <p class="note">精确匹配物料编码或已核实的别名。编码优先；单行明确指定的分类优先于映射。选择「移除映射」可撤销。</p>
-          <form id="kr-mapping" class="kr-filters kr-action-form">
-            <label>匹配依据<select class="input" name="kind"><option value="code">物料编码</option><option value="alias">物料名称（确切别名）</option></select></label>
-            <label>完整编码或别名<input class="input" name="value" required maxlength="128"></label>
-            <label>目标分类<select class="input" name="category" required><option value="" disabled selected>请选择</option>${krOptions(Object.fromEntries(Object.entries(krCategories).filter(([id]) => id !== "unknown")), "")}<option value="remove">移除映射</option></select></label>
-            <div class="actions kr-period"><button class="btn btn-outlined" type="submit">保存映射</button></div>
-          </form>
-          <p class="section-meta" id="kr-mapping-state" role="status"></p>
-        </details>
-        <ul class="group plate-list">${(plugin.ledger_controls || []).map((command) => h`<li>
-          <button type="button" class="item" data-copy="${command.cmd}">
-            <span class="item-content"><span class="item-title"><code class="tag">${command.cmd}</code></span><span class="item-sub">${command.note}</span></span>
-            <span class="item-trailing">${icon("content_copy")}</span>
-          </button></li>`)}</ul>
-      </details>
-    </section>`;
+  function glesSection(plugin) {
+    setTimeout(() => glesMount(plugin), 0);
+    return h`<section class="section gs" id="gs-panel" aria-label="远天排序台"><header class="card gs-head"><span class="gs-mark">${icon('gles-mark')}</span><div><small>1081 / YT01　·　出库管理</small><h3>远天排序台</h3><span class="note">物产、乔路铭 SOG / SOO　·　美辰 SOG</span></div></header>
+        <div class="actions"><label>生产周期 <select class="input" data-gs-period><option value="false">当前周期</option><option value="true">上一完整周期</option></select></label><button type="button" class="btn btn-tonal" data-gs-refresh>刷新数据</button><button type="button" class="btn btn-text" data-gs-settings>推送设置</button></div>
+        <p class="section-meta" role="status" data-gs-status>正在读取仓库快照…</p><div data-gs-content></div></section>`;
   }
 
-  function krMount() {
-    const root = $("#kr-panel");
-    if (!root || root.dataset.bound !== undefined) return;
-    root.dataset.bound = "";
-    const body = $("#kr-body", root), status = $("#kr-state", root);
-    const today = { view: "today", page: 1 }, historyFilters = { view: "history", page: 1, basis: "created" };
-    let query = today, saved, viewing = null, seq = 0, returnFocus = null, revision = null, dirty = false;
-    const restoreFocus = (selector) => {
-      const el = $(selector, body) || $("#kr-list-title", body);
-      if (!el) return;
-      el.focus({ preventScroll: true });
-      el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+  function glesMount(plugin) {
+    const root = $('#gs-panel');
+    if (!root || root.dataset.bound) return;
+    root.dataset.bound = '1';
+    const content = $('[data-gs-content]', root),
+      status = $('[data-gs-status]', root),
+      period = $('[data-gs-period]', root);
+    let model, view, page = 0,
+      generation = 0;
+    const render = () => {
+      const r = model.report,
+        choices = [
+          ['day', '白班', '07:00—19:00'],
+          ['night', '夜班', '19:00—次日 07:00'],
+          ['total', '周期', '白班 + 夜班']
+        ];
+      const pending = r.now < r.start + 43200,
+        s = r[view],
+        qty = Object.entries(s.units).map(([u, n]) => `${num(n)} ${u}`).join(' / ');
+      const orders = r.orders.filter(h => view === 'total' || h.shift === (view === 'day' ? 0 : 1));
+      const pages = Math.max(1, Math.ceil(orders.length / 8));
+      page = Math.min(page, pages - 1);
+      put(content, h`<div class="gs-cards" role="group" aria-label="选择班次">${choices.map(([k,label,span])=>h`<button type="button" class="gs-stat" aria-pressed="${bool(k===view)}" data-gs-view="${k}"><span>${label}</span><strong>${!r.through || (k==='night'&&pending)?'—':num(r[k].docs)}</strong><small>${span}</small></button>`)}</div>
+          <div class="card gs-summary"><strong>${view==='night'&&pending?'夜班尚未开始':`SOG ${s.sog}　/　SOO ${s.soo}`}</strong><span>${Object.entries(s.suppliers).map(([k,n])=>`${k} ${n} 单`).join('　') || '暂无供应商记录'}</span><span>推算 ${s.sequences} 序　·　${s.lines} 行明细　·　需求量 ${qty || '未提供'}</span>${s.missing?h`<small>${s.missing} 单明细待齐，未计入需求量。</small>`:''}</div>
+          <div class="section-head"><h4 class="section-title">排序单</h4><small>按出单时间倒序 · 点开看板</small></div>
+          ${orders.length?orders.slice(page*8,page*8+8).map(o=>h`<details class="card gs-order" data-gs-id="${o.id}"><summary><b>${glesDate(o.created,true)}　${o.kind}</b><span>${o.suppliers.join(' / ')} · ${o.part || '未归类'}</span><small>看板 ${o.board || '—'}　·　${o.rows??'待取'} 行</small></summary><div class="gs-sheet"><p>${o.labels.join('；')}<br>出库单 ${o.outbound}${o.demand?` · 需求 ${o.demand}`:''}</p><div data-gs-lines>读取中…</div></div></details>`):h`<p class="card note">${!r.through?'等待首次成功采集，暂不能判断单量。':pending&&view==='night'?'夜班从今天 19:00 开始。':'这个班次尚未查到范围内的排序单。'}</p>`}
+          ${pages>1?h`<div class="actions"><button type="button" class="btn btn-tonal" data-gs-page="-1"${attr(!page,'disabled')}>上一页</button><span>${page+1} / ${pages}</span><button type="button" class="btn btn-tonal" data-gs-page="1"${attr(page+1>=pages,'disabled')}>下一页</button></div>`:''}`);
     };
-
-    function paint(data, focus) {
-      if (!data) return;
-      saved = data;
-      for (const button of $$('[data-kr="today"],[data-kr="history"]', root)) {
-        button.setAttribute("aria-pressed", String(button.dataset.kr === query.view));
-      }
-      if (!data.initialized) {
-        put(body, h`<div class="card kr-notice"><strong>本机台账尚未初始化</strong>
-          <p>初始化只创建 SQLite 文件，不查仓库、不发微信，也不改变推送设置。之后可在下方打开「自动记录到台账」。</p>
-          <button class="btn btn-filled" type="button" data-kr="init">初始化本机台账</button></div>`);
-      } else {
-        if (query.view === "history") {
-          query.start ||= data.start;
-          query.end ||= data.end;
-        }
-        put(body, h`${krSync(data.sync)}${query.view === "today" ? krTotals(data, query) : krFilters(data, query)}${krList(data, query)}`);
-      }
-      if (focus) restoreFocus(focus);
-    }
-
-    async function load(focus) {
-      const request = ++seq;
-      viewing = null;
-      body.setAttribute("aria-busy", "true");
-      status.textContent = "正在读取本机台账…";
-      const string = new URLSearchParams(Object.entries(query).filter(([, val]) => val)).toString();
+    async function load(reset = false) {
+      const req = ++generation;
+      status.textContent = '正在刷新…';
       try {
-        const data = await api(`/gles/ledger?${string}`);
-        if (!root.isConnected || request !== seq) return;
-        paint(data, focus);
-        dirty = false;
-        status.textContent = data.initialized ? `已读取 · ${data.today}（上海）` : "可先初始化本机台账";
-      } catch (error) {
-        if (!root.isConnected || request !== seq) return;
-        if (!saved) put(body, h`<p class="note">未能读取本机台账。</p>`);
-        status.textContent = `${error.message}${saved ? "；下方仍为上次读取的记录。" : ""}`;
-      } finally {
-        if (request === seq) body.removeAttribute("aria-busy");
+        const data = await api(`/gles?previous=${period.value}`);
+        if (req !== generation || !root.isConnected) return;
+        model = data;
+        const r = data.report;
+        if (reset) page = 0;
+        if (reset || !view) view = period.value === 'true' ? 'total' : r.now < r.start + 43200 ? 'day' : 'night';
+        render();
+        status.textContent = `${glesDate(r.start).slice(0,5)} 生产日 · ${plugin.on?'最近采集':'插件已停用，最后采集'} ${glesDate(r.through)}${r.through && r.now-r.through>60?'（数据可能滞后）':''}` + (data.sent_at ? ` · 最近微信回执 ${glesDate(data.sent_at,true)}（本批最久 ${data.latency} 秒）` : '') + Object.entries(data.issues).map(([k, v]) => ` · ${k}：${v}`).join('');
+      } catch (e) {
+        if (req === generation) status.textContent = e.message;
       }
     }
-
-    async function detail(id, feedback = "单据详情 · 本机台账") {
-      const request = ++seq;
-      body.setAttribute("aria-busy", "true");
-      status.textContent = "正在读取单据…";
-      try {
-        const data = await api(`/gles/ledger/${encodeURIComponent(id)}`);
-        if (!root.isConnected || request !== seq) return;
-        viewing = id;
-        revision = data.confirmation_revision;
-        returnFocus = `[data-kr="doc"][data-value="${CSS.escape(id)}"]`;
-        put(body, krDetail(data));
-        restoreFocus("#kr-doc-title");
-        status.textContent = feedback;
-      } catch (error) {
-        if (request === seq) status.textContent = error.message;
-      } finally {
-        if (request === seq) body.removeAttribute("aria-busy");
+    $('[data-gs-settings]', root).onclick = () => $('[data-config="gles"] [data-path="target"]')?.focus();
+    period.onchange = () => void load(true);
+    $('[data-gs-refresh]', root).onclick = () => void load();
+    root.addEventListener('click', e => {
+      const p = e.target.closest('[data-gs-page]');
+      if (p) {
+        page += Number(p.dataset.gsPage);
+        render();
+        return;
       }
-    }
-
-    async function write(button, output, path, values, onSuccess) {
-      if (!button || button.disabled) return;
-      button.disabled = true;
-      output.textContent = "正在保存…";
-      try {
-        await api(path, { method: "POST", body: values, timeout: path === "/gles/test-push" ? 55000 : TIMEOUT });
-        if (root.isConnected) await onSuccess();
-      } catch (error) {
-        if (root.isConnected) output.textContent = error.message;
-      } finally {
-        if (button.isConnected) button.disabled = false;
-      }
-    }
-
-    root.addEventListener("submit", (event) => {
-      const form = event.target;
-      const values = Object.fromEntries(new FormData(form));
-      if (form.id === "kr-form") {
-        event.preventDefault();
-        Object.assign(query, values, { page: 1 });
-        void load("#kr-list-title");
-      } else if (form.id === "kr-authority") {
-        event.preventDefault();
-        const out = $("#kr-shift-state", root);
-        void write(event.submitter || $('button[type="submit"]', form), out, "/gles/shift/authority", { confirmed: true }, () => {
-          form.reset();
-          out.textContent = "已确认当前目标授权。班报开关未改变，也没有发送消息。";
-        });
-      } else if (form.id === "kr-line" && viewing) {
-        event.preventDefault();
-        const target = viewing;
-        void write(event.submitter || $('button[type="submit"]', form), status, `/gles/ledger/${target}/line`, values, () => {
-          dirty = true;
-          if (viewing === target) return detail(target, "已保存台账明细，未修改仓库。");
-        });
-      } else if (form.id === "kr-mapping") {
-        event.preventDefault();
-        const out = $("#kr-mapping-state", root);
-        if (values.category === "remove") values.category = "";
-        void write(event.submitter || $('button[type="submit"]', form), out, "/gles/ledger/mapping", values, () => {
-          dirty = true;
-          out.textContent = "映射已更新。";
-          if (viewing) void detail(viewing);
-          else void load();
-        });
+      const b = e.target.closest('[data-gs-view]');
+      if (b && model) {
+        page = 0;
+        view = b.dataset.gsView;
+        render();
+        $(`[data-gs-view="${view}"]`, root)?.focus();
       }
     });
-    root.addEventListener("click", async (event) => {
-      const button = event.target.closest("[data-kr]");
-      if (!button || button.disabled) return;
-      const { kr: action, value } = button.dataset;
-      if (action === "today" || action === "history" || action === "confirmed") {
-        query = action === "today" ? today : historyFilters;
-        if (action === "confirmed") Object.assign(query, { basis: "confirmed", start: saved.today, end: saved.today, category: "", q: "", status: "", supplier: "", page: 1 });
-        void load(action === "confirmed" ? "#kr-list-title" : undefined);
-      } else if (action === "doc") {
-        void detail(value);
-      } else if (action === "back") {
-        viewing = null;
-        if (dirty) void load(returnFocus);
-        else {
-          paint(saved, returnFocus);
-          status.textContent = "已返回单据列表，已保留筛选。";
-        }
-      } else if (action === "refresh") {
-        if (viewing && $("#kr-doc-title", body)) void detail(viewing);
-        else void load();
-      } else if (action === "page") {
-        query.page = Number(value);
-        void load("#kr-list-title");
-      } else if (action === "category" || action === "status") {
-        query[action] = query[action] === value ? "" : value;
-        query.page = 1;
-        void load(`[data-kr="${action}"][data-value="${CSS.escape(value)}"]`);
-      } else if (action === "period") {
-        const form = $("#kr-form", root);
-        const selected = form.elements.start.value || saved.today;
-        const date = new Date(`${selected}T00:00:00Z`), end = new Date(date);
-        if (value === "week") {
-          date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
-          end.setTime(date.getTime()); end.setUTCDate(end.getUTCDate() + 6);
-        } else if (value === "month") {
-          date.setUTCDate(1); end.setUTCMonth(end.getUTCMonth() + 1, 0);
-        }
-        form.elements.start.value = date.toISOString().slice(0, 10);
-        form.elements.end.value = end.toISOString().slice(0, 10);
-        form.requestSubmit();
-      } else if (action === "confirm" && viewing) {
-        const target = viewing, confirmed = value === "true";
-        void write(button, status, `/gles/ledger/${target}/confirm`, { confirmed, revision }, () => {
-          dirty = true;
-          if (viewing === target) return detail(target, confirmed ? "已确认实际排序，可撤销。" : "已撤销确认，恢复待确认排序。");
-        });
-      } else if (action === "line-edit") {
-        const form = $("#kr-line", root);
-        form.closest("details").open = true;
-        const line = JSON.parse(value);
-        for (const field of form.elements) if (field.name in line) field.value = line[field.name] ?? "";
-        form.elements.line_id.focus();
-      } else if (action === "preview") {
-        button.disabled = true;
-        const out = $("#kr-shift-state", root);
-        out.textContent = "正在生成本机预览与卡片…";
-        try {
-          const result = await api("/gles/shift", { timeout: 60000 });
-          if (!root.isConnected) return;
-          const outcome = { sent: "已收到发送回执", in_flight: "发送状态不明，不会重发", not_sent: "未发送，不会重试" };
-          out.textContent = `${result.authorized ? "当前目标已获授权" : "当前目标未确认授权"} · ${outcome[result.outcome] || "该班次无发送记录"}`;
-          put($("#kr-shift-report", root), h`${result.image ? h`<img class="kr-card" src="${result.image}" alt="交班摘要卡片预览">` : ""}<p class="kr-report">${result.text}</p>`);
-        } catch (error) {
-          if (root.isConnected) {
-            put($("#kr-shift-report", root), "");
-            out.textContent = error.message;
-          }
-        } finally {
-          if (button.isConnected) button.disabled = false;
-        }
-      } else if (action === "test-push") {
-        const out = $("#kr-test-state", root);
-        void write(button, out, "/gles/test-push", value, () => {
-          out.textContent = "已收到合成试发的微信发送回执；不代表对方已读。";
-        });
-      } else if (action === "revoke") {
-        const out = $("#kr-shift-state", root);
-        void write(button, out, "/gles/shift/authority", { confirmed: false }, () => {
-          out.textContent = "班报授权已撤销；已发送的消息不会撤回。";
-        });
-      } else if (action === "init" || action === "check") {
-        const feedback = action === "init" ? status : $("#kr-check-state", root);
-        button.disabled = true;
-        feedback.textContent = action === "init" ? "正在初始化…" : "正在检查可信网络、登录及只读分页…";
-        try {
-          const path = action === "init" ? "/gles/ledger/init" : "/gles/check";
-          const data = await api(path, { method: "POST", timeout: action === "init" ? TIMEOUT : 125000 });
-          if (!root.isConnected) return;
-          if (action === "init") {
-            void load();
-            snackbar("本机台账已初始化，未修改推送设置。");
-          } else {
-            feedback.textContent = `三家分页试查完成：${data.heads} 张可识别的单，${data.skipped} 张缺稳定 ID 或冲突。没有入账或发消息。`;
-          }
-        } catch (error) {
-          if (root.isConnected) feedback.textContent = error.message;
-        } finally {
-          if (button.isConnected) button.disabled = false;
-        }
+    root.addEventListener('toggle', async e => {
+      const d = e.target;
+      if (!d.open || !d.matches('[data-gs-id]') || d.dataset.loaded) return;
+      const out = $('[data-gs-lines]', d);
+      try {
+        const {
+          lines
+        } = await api(`/gles/orders/${encodeURIComponent(d.dataset.gsId)}`);
+        put(out, lines.length ? h`<ol class="gs-lines">${lines.map(l=>h`<li><b>${l.pos}　${l.name || l.code}</b><span>${l.qty || '—'} ${l.unit} · ${l.supplier} · ${l.code}</span><small>${[['CSN',l.csn],['生产序',l.seq],['需求仓',l.demand_group],['需求位',l.location],['外部单',l.ext_order]].filter(([,v])=>v).map(([k,v])=>`${k} ${v}`).join('　')}</small></li>`)}</ol>` : '暂无范围内明细');
+        d.dataset.loaded = '1';
+      } catch (err) {
+        out.textContent = err.message;
       }
-    });
+    }, true);
+    const timer = setInterval(() => {
+      if (!root.isConnected) {
+        clearInterval(timer);
+        return;
+      }
+      if (!document.hidden && period.value === 'false' && !root.querySelector('details[open]') && !root.contains(document.activeElement)) void load();
+    }, 30000);
     void load();
-  }
-
-  function krSync(sync) {
-    return h`<aside class="card kr-notice" data-stale="${bool(sync.stale)}">
-      <strong>${sync.stale ? "数据可能不是最新" : "最近一轮仓库查询已完成"}</strong>
-      <p>最后成功同步：${krTime(sync.success_at)}（上海时间）</p>
-      ${sync.issue ? h`<p>${sync.issue}</p>` : ""}
-      ${sync.skipped ? h`<p>${sync.skipped} 条缺少稳定 ID 或同轮记录冲突，未入库。</p>` : ""}
-    </aside>`;
-  }
-
-  function krTotals(data, query) {
-    const { totals: t } = data;
-    const count = (n) => n || "—";
-    return h`<div class="kr-totals">
-      <div class="card kr-metric"><span>今日已记录总单数</span><strong>${count(t.orders)}</strong><small>按创建日期</small></div>
-      <button class="btn btn-tonal kr-metric" type="button" data-kr="status" data-value="unconfirmed" aria-pressed="${bool(query.status === "unconfirmed")}"><span>待确认排序</span><strong>${t.orders ? t.pending : "—"}</strong><small>今日出单中</small></button>
-      <button class="btn btn-tonal kr-metric" type="button" data-kr="confirmed"><span>今日确认排序</span><strong>${count(t.confirmed)}</strong><small>按确认日期</small></button>
-    </div>
-    <div class="kr-categories" role="group" aria-label="零件分类">${t.categories.map((part) => {
-      const units = Object.entries(part.units).map(([unit, qty]) => `${qty} ${unit}`);
-      if (part.missing) units.push(units.length ? "部分数量或单位未提供" : "数量未提供");
-      return h`<button type="button" class="btn btn-outlined kr-category" data-kr="category" data-value="${part.id}" aria-pressed="${bool(query.category === part.id)}">
-        <span>${part.name}</span><strong>${part.orders ? `${part.orders} 单` : "—"}</strong><small>${units.join(" · ") || "数量未提供"}</small></button>`;
-    })}</div>
-    <p class="section-meta">跨类单可在各类计一次；总单数已去重，数量按单位分别统计。只显示台账已记录的数据，— 不代表零单。</p>`;
-  }
-
-  function krFilters(data, query) {
-    const options = (choices, active) => Object.entries(choices).map(([id, label]) => h`<option value="${id}"${attr(id === active, "selected")}>${label}</option>`);
-    return h`<form class="card kr-filters" id="kr-form">
-      <label>统计口径<select class="input" name="basis">${options(krBasis, query.basis)}</select></label>
-      <label>开始日期<input class="input" type="date" name="start" value="${query.start || data.start}"></label>
-      <label>结束日期<input class="input" type="date" name="end" value="${query.end || data.end}"></label>
-      <label>单据号、看板号或物料编码<input class="input" type="search" name="q" maxlength="128" value="${query.q || ""}"></label>
-      <label>零件分类<select class="input" name="category">${options({ "": "全部分类", ...krCategories }, query.category || "")}</select></label>
-      <label>状态<select class="input" name="status">${options({ "": "全部状态", ...krStatus }, query.status || "")}</select></label>
-      <label>供应商（全名）<input class="input" name="supplier" maxlength="128" value="${query.supplier || ""}"></label>
-      <div class="actions kr-period">
-        <button class="btn btn-text" type="button" data-kr="period" data-value="day">按日</button>
-        <button class="btn btn-text" type="button" data-kr="period" data-value="week">按周</button>
-        <button class="btn btn-text" type="button" data-kr="period" data-value="month">按月</button>
-        <button class="btn btn-filled" type="submit">查询</button>
-      </div>
-    </form>`;
-  }
-
-  function krBadges(doc) {
-    return h`<span class="status ${doc.confirmed_at ? "status-ok" : "status-warning"}">${krStatus[doc.confirmed_at ? "confirmed" : "unconfirmed"]}</span>
-      <span class="status">${krStatus[doc.warehouse_state || "unverified"]}</span>`;
-  }
-
-  function krList(data, query) {
-    const empty = !data.hits ? "无已记录结果" : `${data.hits} 单`;
-    const page = data.page, last = page * data.page_size >= data.hits;
-    return h`<p class="section-meta kr-list-title" tabindex="-1" id="kr-list-title">单据 · ${empty}
-      ${query.category ? ` · ${krCategories[query.category]}` : ""}${query.status ? ` · ${krStatus[query.status]}` : ""}</p>
-      ${data.rows.length ? h`<ul class="group plate-list kr-orders">${data.rows.map((row) => h`<li>
-        <button class="item kr-order" type="button" data-kr="doc" data-value="${row.id}">
-          <span class="item-content"><span class="item-title">${row.doc_no || row.kanban || row.server_id || "单据号未提供"}</span>
-            <span class="item-sub">${krText(row.supplier)} · ${row.categories.split(",").map((id) => krCategories[id]).filter(Boolean).join("、")}</span>
-            <span class="item-sub">${query.basis === "confirmed" ? "确认" : "创建"}：${krTime(query.basis === "confirmed" ? row.confirmed_at : row.created_at)}</span></span>
-          <span class="kr-badges">${krBadges(row)}</span>
-          <span class="item-trailing">${icon("chevron_right")}</span>
-        </button></li>`)}</ul>` : h`<p class="note">${data.sync.stale ? "没有符合条件的已记录单据，不能据此判断仓库没有出单。" : "没有符合条件的已记录单据。"}</p>`}
-      ${page > 1 || !last ? h`<div class="actions kr-page">
-        <button class="btn btn-outlined" type="button" data-kr="page" data-value="${page - 1}"${attr(page === 1, "disabled")}>上一页</button>
-        <span>第 ${page} 页</span>
-        <button class="btn btn-outlined" type="button" data-kr="page" data-value="${page + 1}"${attr(last, "disabled")}>下一页</button>
-      </div>` : ""}`;
-  }
-
-  function krDetail({ doc, lines, audit }) {
-    const source = doc.source === "warehouse" ? "仓库只读列表" : "人工纸本补录";
-    const fields = [["单据号", "doc_no"], ["看板号", "kanban"], ["供应商", "supplier"], ["类型", "kind"], ["创建时间", "created_at"], ["需求时间", "demand_at"]];
-    const actions = { create: "补录纸本", header: "修正单据头", line: "补录／修正明细", remove: "移除补录明细", confirm: "确认实际排序", undo: "撤销排序确认", warehouse_shipped: "列表首次核实出库" };
-    return h`<div class="card kr-detail">
-      <button class="btn btn-text" type="button" data-kr="back">${icon("arrow_back")}返回单据列表</button>
-      <p class="kr-doc-title" id="kr-doc-title" tabindex="-1">${doc.doc_no || doc.kanban || doc.server_id || "单据号未提供"}</p>
-      <div class="kr-badges">${krBadges(doc)}</div>
-      <dl class="kr-fields">
-        <div><dt>单据来源</dt><dd>${source}</dd></div>
-        ${fields.map(([label, key]) => h`<div><dt>${label}${doc.manual_fields.includes(key) ? "（人工修正）" : ""}</dt>
-          <dd>${key.endsWith("_at") ? krTime(doc[key]) : krText(doc[key])}
-          ${doc[key] && (key === "doc_no" || key === "kanban") ? h`<button class="btn btn-text" type="button" data-copy="${doc[key]}" aria-label="复制${label}">复制</button>` : ""}</dd></div>`)}
-        <div><dt>服务端 ID</dt><dd>${krText(doc.server_id)}</dd></div>
-        <div><dt>首次记录</dt><dd>${krTime(doc.first_seen_at)}</dd></div>
-        <div><dt>最后一次见于仓库列表</dt><dd>${krTime(doc.last_seen_at)}</dd></div>
-        <div><dt>排序确认人</dt><dd>${krText(doc.confirmed_by)}</dd></div>
-        <div><dt>排序确认时间</dt><dd>${krTime(doc.confirmed_at)}</dd></div>
-      </dl>
-      <p class="note">仓库状态为最后核实结果；没有因单据消失而推断出库。</p>
-      <div class="actions">
-        <button class="btn ${doc.confirmed_at ? "btn-outlined" : "btn-filled"}" type="button" data-kr="confirm" data-value="${bool(!doc.confirmed_at)}">${doc.confirmed_at ? "撤销排序确认" : "确认实际排序"}</button>
-      </div>
-      <p class="note">只更新本机台账和审计记录，不操作仓库出库。</p>
-      <p class="kr-doc-title">物料明细</p>
-      ${lines.length ? h`<ul class="kr-lines">${lines.map((line) => h`<li><strong>${krText(line.name || line.code)}</strong>
-        <span>${krCategories[line.category]} · ${line.source === "manual" ? "人工补录" : "仓库"} · 行 ${line.line_id}</span>
-        <span>编码：${krText(line.code)} · 数量：${krText(line.qty)} · 单位：${krText(line.unit)}</span>
-        ${line.source === "manual" ? h`<div><button class="btn btn-text" type="button" data-kr="line-edit" data-value="${JSON.stringify(line)}">编辑行 ${line.line_id}</button></div>` : ""}</li>`)}</ul>` : h`<p class="note">物料、数量和单位未提供；没有获准的仓库明细接口。</p>`}
-      <details class="kr-audit">
-        <summary>补录或更正明细</summary>
-        <p class="note">按已核实的纸本填写，使用稳定行号；同一行号更新已有人工明细。数量或单位不明请留空。</p>
-        <form id="kr-line" class="kr-filters kr-action-form">
-          <label>行号<input class="input" name="line_id" required maxlength="72"></label>
-          <label>物料编码<input class="input" name="code" maxlength="128"></label>
-          <label>物料名称<input class="input" name="name" maxlength="128"></label>
-          <label>数量<input class="input" name="qty" inputmode="decimal" maxlength="19" pattern="[0-9]{1,12}(\\.[0-9]{1,6})?"></label>
-          <label>单位<input class="input" name="unit" maxlength="24"></label>
-          <label>分类<select class="input" name="category_override">${krOptions({ "": "按映射归类", ...krCategories }, "")}</select></label>
-          <div class="actions kr-period"><button class="btn btn-tonal" type="submit">保存明细</button></div>
-        </form>
-      </details>
-      <p class="kr-doc-title">确认与纠正记录</p>
-      ${audit.length ? audit.map((row) => h`<details class="kr-audit"><summary>${actions[row.action] || row.action} · ${row.actor} · ${krTime(row.at)}</summary>
-        <p>变更前</p><pre class="code">${krText(row.before)}</pre><p>变更后</p><pre class="code">${krText(row.after)}</pre></details>`) : h`<p class="note">暂无人工操作记录。</p>`}
-    </div>`;
   }
 
   /* ==================== §8a 开播提醒的专用面板 ====================

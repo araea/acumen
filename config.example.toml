@@ -412,19 +412,14 @@ rid = "627858614"
 name = "大司马"
 rid = "39719844720"
 
-# GLES 仓库：只读采集、插件页本机台账、微信逐单提醒与交班摘要。默认停用。
-# 旧 [kanban_remind] 自动迁移；私有文件、台账与去重状态继续留在 data/kanban_remind/。
+# GLES · 远天排序台。本机账号放 data/gles/credentials.toml，不进公共配置。
 [gles]
-enabled = false
+enabled = true
+# 微信会话 ID；留空仅采集，填好友 ID 或群号@chatroom 后自动推送。
+target = ""
+poll_seconds = 10
 reminders_enabled = true
-# 先在本机插件配置页初始化或复用旧 SQLite；不另开 Web 服务。
-ledger_enabled = false
-# 开启前在本机插件页确认班报接收授权。
-shift_report_enabled = false
-# 试运行禁止自动发生产消息；仅可向独立授权的测试目标试发合成文本。
-trial_mode = false
-poll_seconds = 120
-lookback_hours = 24
+shift_report_enabled = true
 
 # 违禁词：群里出现设定的词（也能写正则）就按规则提醒、撤回、禁言或撤回并禁言。
 # 规则是内容、不是配置：群主管理员在群里用「违禁词 添加 …」维护本群规则，号主用「违禁词 全局添加 …」

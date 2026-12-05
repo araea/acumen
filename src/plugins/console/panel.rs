@@ -18,7 +18,7 @@ use super::power::{self, Action, SpawnError};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Query, Request, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
@@ -168,14 +168,7 @@ async fn watch_binary() {
 
 /// 原样转给机器人的控制台。连不上就是机器人没在跑：回 503，页面换成「已停止」那一屏。
 async fn proxy(State(panel): State<Arc<Panel>>, request: Request) -> Response {
-    let local_ledger = super::server::gles_path(request.uri().path());
-    let from_local = super::server::ledger_local(&request);
-    if local_ledger && !from_local {
-        return super::server::fail(
-            StatusCode::FORBIDDEN,
-            "台账配置页仅允许从本机回环控制台查看",
-        );
-    }
+    let warehouse = request.uri().path().starts_with("/api/gles");
     let path = request
         .uri()
         .path_and_query()
@@ -184,10 +177,6 @@ async fn proxy(State(panel): State<Arc<Panel>>, request: Request) -> Response {
     let method = request.method().clone();
     let mut headers = request.headers().clone();
     headers.remove(header::HOST);
-    // Preserve the boundary even if the upstream URL parser normalizes the incoming path.
-    if !from_local {
-        headers.insert("x-acumen-panel-remote", HeaderValue::from_static("1"));
-    }
     let Ok(body) = axum::body::to_bytes(request.into_body(), 16 * 1024 * 1024).await else {
         return super::server::fail(StatusCode::PAYLOAD_TOO_LARGE, "请求太大");
     };
@@ -201,7 +190,7 @@ async fn proxy(State(panel): State<Arc<Panel>>, request: Request) -> Response {
     let response = match upstream {
         Ok(response) => response,
         Err(error) if error.is_connect() || error.is_timeout() => return offline(),
-        Err(_) if local_ledger => {
+        Err(_) if warehouse => {
             // A request URL can include the operator's production search terms.
             return super::server::fail(StatusCode::BAD_GATEWAY, "本机台账暂不可用");
         }

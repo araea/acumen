@@ -176,9 +176,10 @@ register_plugins!(
         section: "feed",
         rank: 20,
         scoped: false,
-        summary: "在可信仓库 Wi-Fi 上只读采集排序单；在本机配置页管理台账、提醒和交班摘要",
+        summary: "远天仓库的排序工作台：新单附看板明细，按早晚七点交班；只需选择微信接收会话",
         keywords: &["GLES", "排序单提醒", "台账", "班报", "仓库", "看板", "微信"],
-        on_init: Some(gles::on_init)
+        on_init: Some(gles::on_init),
+        commands: cmds![("排序统计 [本班|白班|夜班|周期|上周期]", "在推送会话查看排序单和需求量")]
     },
     media {
         config: media::Config,
