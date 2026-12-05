@@ -98,8 +98,13 @@ fn html(report: &Report) -> String {
         }
     ));
 
+    body.push_str(&format!(
+        r#"<div class="md-section gk-created-head"><h2 class="md-title md-type-title-medium">出单</h2><span class="md-count">{} 单 · {} 序</span></div>"#,
+        report.created.docs.len(),
+        report.sequences()
+    ));
     if report.days.is_empty() {
-        body.push_str(r#"<p class="gk-empty">出单：本班台账暂无记录，不代表零单。</p>"#);
+        body.push_str(r#"<p class="gk-empty">本班台账暂无记录，不代表零单。</p>"#);
     }
     for day in &report.days {
         body.push_str(&format!(

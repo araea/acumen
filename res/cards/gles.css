@@ -12,20 +12,12 @@
   line-height: 1.68;
 }
 
-.gk-card h1,
-.gk-card h2,
-.gk-card h3,
-.gk-card h4,
-.gk-card p,
-.gk-card ol,
-.gk-card ul,
-.gk-card li {
+.gk-card :where(h1, h2, h3, h4, p, ol, ul, li) {
   margin: 0;
   padding: 0;
 }
 
-.gk-card ul,
-.gk-card ol {
+.gk-card :where(ul, ol) {
   list-style: none;
 }
 
@@ -91,9 +83,13 @@
   border-left: 3px solid var(--md-sys-color-warning);
 }
 
-/* —— 日、供应商 —— */
+/* —— 出单、日、供应商 —— */
+.gk-created-head {
+  margin-top: var(--md-space-6);
+}
+
 .gk-day {
-  margin-top: var(--md-space-7);
+  margin-top: var(--md-space-5);
 }
 
 .gk-day-head {
