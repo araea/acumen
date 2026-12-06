@@ -4482,18 +4482,35 @@
     const paintStatus = (data) => {
       const r = data.report, lag = r.through ? r.now - r.through : null;
       const stale = lag != null && lag > 60;
+      const wifi = data.wifi;
+      const standby = Boolean(wifi?.required) && !wifi.connected;
       const parts = [
         `${glesDate(r.start).slice(0, 5)} 生产日`,
         `${plugin.on ? "最近采集" : "插件已停用，最后采集"} ${glesDate(r.through)}`,
       ];
-      if (stale) parts.push(`数据滞后 ${Math.max(1, Math.floor(lag / 60))} 分钟`);
+      if (stale && !standby) parts.push(`数据滞后 ${Math.max(1, Math.floor(lag / 60))} 分钟`);
       if (data.sent_at) parts.push(`微信回执 ${glesDate(data.sent_at, true)}（本批最久 ${data.latency ?? 0} 秒）`);
-      status.textContent = parts.join(" · ");
-      live.dataset.state = !plugin.on ? "off" : !r.through ? "wait" : stale ? "stale" : "ok";
-      liveText.textContent = !plugin.on ? "插件已停用" : !r.through ? "等待首采" : stale ? `${Math.max(1, Math.floor(lag / 60))} 分钟前` : "实时同步";
+      status.textContent = standby
+        ? `未连接「${wifi.required}」，已低耗待机；连上后自动恢复采集。${parts.join(" · ")}`
+        : parts.join(" · ");
+      live.dataset.state = !plugin.on ? "off" : standby ? "standby" : !r.through ? "wait" : stale ? "stale" : "ok";
+      liveText.textContent = !plugin.on
+        ? "插件已停用"
+        : standby
+          ? "仓库 Wi-Fi 待机"
+          : !r.through
+            ? "等待首采"
+            : stale
+              ? `${Math.max(1, Math.floor(lag / 60))} 分钟前`
+              : "实时同步";
       const entries = Object.entries(data.issues || {});
-      put(issues, entries.length ? h`<div class="gs-issues">${entries.map(([name, message]) =>
-        h`<p class="gs-issue">${icon("warning")}<b>${name}</b><span>${message}</span></p>`)}</div>` : "");
+      // Wi-Fi 待机不是故障：用一条中性的说明，和真正的采集问题分开。
+      put(issues, standby || entries.length
+        ? h`<div class="gs-issues">
+            ${standby ? h`<p class="gs-standby" role="status">${icon("cloud")}<span><b>仓库 Wi-Fi 待机</b><span>连上「${wifi.required}」后自动恢复；期间不登录、不拉清单，只保留已采到的数据。</span></span></p>` : ""}
+            ${entries.map(([name, message]) => h`<p class="gs-issue">${icon("warning")}<b>${name}</b><span>${message}</span></p>`)}
+          </div>`
+        : "");
     };
 
     async function load(reset = false) {

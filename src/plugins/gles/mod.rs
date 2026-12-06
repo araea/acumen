@@ -31,6 +31,8 @@ use tokio::sync::Mutex as AsyncMutex;
 pub struct Config {
     enabled: bool,
     target: String,
+    /// 只有连着这个 Wi-Fi 名称时才采集；留空表示不限网络。
+    wifi_ssid: String,
     poll_seconds: u64,
     reminders_enabled: bool,
     shift_report_enabled: bool,
@@ -40,6 +42,7 @@ impl Default for Config {
         Self {
             enabled: true,
             target: String::new(),
+            wifi_ssid: "Grandtin".into(),
             poll_seconds: 10,
             reminders_enabled: true,
             shift_report_enabled: true,
@@ -59,6 +62,9 @@ impl PluginConfig for Config {
                 .all(|b| b.is_ascii_alphanumeric() || b"@-_.".contains(&b))
         {
             return Err("请填写微信会话 ID（群号以 @chatroom 结尾），或留空".into());
+        }
+        if self.wifi_ssid.chars().count() > 64 || self.wifi_ssid.chars().any(char::is_control) {
+            return Err("仓库 Wi-Fi 名称不能超过 64 个字符，也不能含控制字符".into());
         }
         Ok(())
     }
@@ -85,6 +91,92 @@ fn note(k: &'static str, result: Result<()>) {
         }
     }
 }
+/// 仓库内网是一台只在内网可达的站点。连不上它时继续每十秒重试，只会让手机在
+/// 信号边缘反复建连、登录、超时；这里让插件退成低频待机，连上后再立刻恢复采集。
+#[derive(Clone)]
+struct WifiState {
+    at: i64,
+    required: String,
+    ssid: Option<String>,
+    connected: bool,
+    unknown: bool,
+}
+static WIFI: AsyncMutex<Option<WifiState>> = AsyncMutex::const_new(None);
+static WIFI_REQUIRED: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
+const WIFI_PROBE_SECONDS: i64 = 30;
+const WIFI_ONLINE_SECONDS: i64 = 60;
+
+fn wifi_connected(ssid: Option<&str>, required: &str) -> bool {
+    ssid.is_some_and(|shown| shown.trim().eq_ignore_ascii_case(required.trim()))
+}
+
+/// 读当前 Wi-Fi 名称。Termux:API 不在、命令超时或输出看不懂时按「已连接」放行：
+/// 宁可多试一次，也不要在别的设备上把插件永久停成待机。
+async fn wifi_state(required: &str) -> WifiState {
+    let required = required.trim().to_owned();
+    let t = now();
+    let mut slot = WIFI.lock().await;
+    let ttl = if slot
+        .as_ref()
+        .is_some_and(|s| s.required == required && s.connected)
+    {
+        WIFI_ONLINE_SECONDS
+    } else {
+        WIFI_PROBE_SECONDS
+    };
+    if let Some(cached) = slot.as_ref()
+        && cached.required == required
+        && t - cached.at < ttl
+    {
+        return cached.clone();
+    }
+    let state = if required.is_empty() {
+        WifiState {
+            at: t,
+            required,
+            ssid: None,
+            connected: true,
+            unknown: false,
+        }
+    } else {
+        let mut command = tokio::process::Command::new("termux-wifi-connectioninfo");
+        command.kill_on_drop(true);
+        match tokio::time::timeout(Duration::from_secs(4), command.output()).await {
+            Ok(Ok(output)) if output.status.success() => {
+                let ssid = serde_json::from_slice::<Value>(&output.stdout)
+                    .ok()
+                    .and_then(|v| v.get("ssid").and_then(Value::as_str).map(str::to_owned))
+                    .filter(|s| !s.trim().is_empty());
+                WifiState {
+                    at: t,
+                    required: required.clone(),
+                    connected: wifi_connected(ssid.as_deref(), &required),
+                    ssid,
+                    unknown: false,
+                }
+            }
+            _ => WifiState {
+                at: t,
+                required: required.clone(),
+                ssid: None,
+                connected: true,
+                unknown: true,
+            },
+        }
+    };
+    *slot = Some(state.clone());
+    state
+}
+
+fn wifi_json(state: &WifiState) -> Value {
+    json!({
+        "required": state.required,
+        "ssid": state.ssid,
+        "connected": state.connected,
+        "unknown": state.unknown,
+    })
+}
+
 struct Poll {
     next: i64,
     full: i64,
@@ -330,6 +422,12 @@ pub fn on_init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
                             if !c.enabled {
                                 return;
                             }
+                            *WIFI_REQUIRED.lock().unwrap() = c.wifi_ssid.clone();
+                            // 不在仓库 Wi-Fi 上时整组任务都停：不登录、不拉清单、不发提醒，
+                            // 也不空转本地查询；只留每 30 秒一次的网络确认。
+                            if !wifi_state(&c.wifi_ssid).await.connected {
+                                return;
+                            }
                             match name {
                                 "仓库" => {
                                     if POLL.lock().await.next <= now() {
@@ -362,7 +460,9 @@ pub(crate) async fn panel(previous: bool) -> Result<Value> {
     let issues = ISSUES.lock().unwrap().clone();
     let sent_at = store::mark("sent_at").await?;
     let latency = store::mark("latency").await?;
-    Ok(json!({"report":r,"issues":issues,"sent_at":sent_at,"latency":latency}))
+    let required = WIFI_REQUIRED.lock().unwrap().clone();
+    let wifi = wifi_json(&wifi_state(&required).await);
+    Ok(json!({"report":r,"issues":issues,"sent_at":sent_at,"latency":latency,"wifi":wifi}))
 }
 pub(crate) async fn detail(id: &str) -> Result<Value> {
     Ok(json!({"lines":store::detail(id).await?}))

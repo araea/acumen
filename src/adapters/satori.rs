@@ -1215,6 +1215,33 @@ async fn connect_and_listen(
     writer.events_live.store(true, Ordering::Release);
     let _live = LiveSession(writer.clone());
     register_route(writer.clone(), bot_status.clone());
+    // 有些实现端的登录快照不带头像（旧版知言就是其中之一）。账号自己就是一个可查的
+    // User，连上后补一次即可；查不到、没声明 user.get 或地址不是 http(s) 时静默作罢，
+    // 登录快照不受影响。拿到后控制台与头像缓存会自然跟上。
+    if bot_status.login_user.get().avatar.is_none() {
+        let client = writer.clone();
+        let bot = bot_status.clone();
+        tokio::spawn(async move {
+            let id = bot.login_user.get().id.clone();
+            if id.is_empty() {
+                return;
+            }
+            if let Ok(user) = client
+                .post::<Value>(&bot, "user.get", json!({"user_id": id}))
+                .await
+                && let Some(avatar) = optional_string(user.get("avatar"))
+                    .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
+            {
+                let current = bot.login_user.get();
+                if current.id == id && current.avatar.is_none() {
+                    bot.login_user.set(LoginUser {
+                        avatar: Some(avatar),
+                        ..current.as_ref().clone()
+                    });
+                }
+            }
+        });
+    }
     tokio::spawn(learn_guilds(writer.clone(), bot_status.clone()));
     tokio::spawn(learn_capabilities(writer.clone(), bot_status.clone()));
     let matcher = Arc::new(Matcher::new());
