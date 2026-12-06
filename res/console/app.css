@@ -9908,9 +9908,16 @@ label.lk-hit {
 .lr-dot-error { background: var(--md-sys-color-error); }
 .lr-dot-idle { background: var(--md-sys-color-outline-variant); }
 
-/* —— 查询与文案 —— */
+/* —— 查询与通知 —— */
 .lr-settings {
   gap: var(--zw-space-05);
+}
+
+.lr-phone {
+  display: grid;
+  gap: var(--zw-space-02);
+  padding-block-end: var(--zw-space-04);
+  border-block-end: var(--zw-border-width) solid var(--zw-hairline);
 }
 
 .lr-poll {

@@ -61,6 +61,7 @@ pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
         .route("/live_remind/save", post(live_remind_save))
         .route("/live_remind/check", post(live_remind_check))
         .route("/live_remind/test", post(live_remind_test))
+        .route("/live_remind/test_phone", post(live_remind_test_phone))
         // 智能对话的供应商与模型：弹窗里一次改完，写入仍走 ctl。
         .route("/oai", get(oai_panel))
         .route("/oai/provider", post(oai_save_provider))
@@ -1061,6 +1062,7 @@ async fn live_remind_panel(State(console): State<Arc<Console>>) -> Response {
 
 #[derive(Deserialize)]
 struct LrSave {
+    phone_notifications: bool,
     poll_seconds: u64,
     start_text: String,
     end_text: String,
@@ -1081,7 +1083,7 @@ struct LrStreamer {
     rid: String,
 }
 
-/// 整份草稿一次保存：轮询间隔、两条文案、按群的名单一起写，走 ctl::change 校验与落盘。
+/// 整份草稿一次保存：手机通知、轮询间隔、文案和名单一起校验与落盘。
 /// 之所以不复用逐字段的 set_config：一堆小改动各自存一次，中途有一条不合法就会留下半份配置。
 async fn live_remind_save(
     State(console): State<Arc<Console>>,
@@ -1111,6 +1113,7 @@ async fn live_remind_save(
             .get_mut("live_remind")
             .and_then(|v| v.as_table_mut())
             .ok_or("开播提醒配置不存在")?;
+        table.insert("phone_notifications".into(), Toml::Boolean(body.phone_notifications));
         table.insert("poll_seconds".into(), poll);
         table.insert("start_text".into(), start);
         table.insert("end_text".into(), end);
@@ -1181,6 +1184,14 @@ async fn live_remind_test(
         Ok(()) => {
             Json(json!({ "message": format!("已往群 {group} 发了一条测试提醒") })).into_response()
         }
+        Err(error) => super::server::fail(StatusCode::BAD_GATEWAY, &error.to_string()),
+    }
+}
+
+/// 只试本机 Android 通知，不改配置、不发群消息。
+async fn live_remind_test_phone() -> Response {
+    match crate::plugins::live_remind::test_phone_notification().await {
+        Ok(()) => Json(json!({ "message": "已请求发送，请查看手机通知栏" })).into_response(),
         Err(error) => super::server::fail(StatusCode::BAD_GATEWAY, &error.to_string()),
     }
 }

@@ -1255,6 +1255,7 @@
   function lrDirty() {
     if (!lr.data || !lr.draft) return false;
     return Number(lr.draft.poll_seconds) !== Number(lr.data.poll_seconds)
+      || lr.draft.phone_notifications !== !!lr.data.phone_notifications
       || lr.draft.start_text !== lr.data.start_text
       || lr.draft.end_text !== lr.data.end_text
       || JSON.stringify(lr.draft.targets) !== JSON.stringify(lr.data.targets);
@@ -4622,6 +4623,7 @@
   function lrFreshDraft(data) {
     return {
       poll_seconds: data.poll_seconds,
+      phone_notifications: !!data.phone_notifications,
       start_text: data.start_text,
       end_text: data.end_text,
       targets: JSON.parse(JSON.stringify(data.targets || [])),
@@ -4641,9 +4643,9 @@
     try {
       const data = await api("/live_remind");
       if (!panel.isConnected) return;
-      lr.data = data;
       // 整页重画会回到这里：有未保存的草稿就别用回执盖掉它。
-      if (!lr.draft) lr.draft = lrFreshDraft(data);
+      if (!lrDirty()) lr.draft = lrFreshDraft(data);
+      lr.data = data;
       // 状态快照先垫上，别覆盖手动查回来的更详细结果。
       for (const [rid, state] of Object.entries(data.states || {})) {
         if (!lr.checked[rid]) lr.checked[rid] = { state };
@@ -4706,7 +4708,7 @@
             ${checked ? h`<span class="lr-hero-sep">·</span>在播 ${live} 位` : ""}
           </p>
           <p class="lr-hero-sub">每 ${lrDuration(d.poll_seconds)}查一次，上次查询 ${last}。${on
-            ? "主播开播或下播时，会往各自盯着的群发一条短提醒。"
+            ? (data.phone_notifications ? "开播或下播时，群聊和本机通知栏都会收到提醒。" : "开播或下播时，会向关注该主播的群发送提醒。")
             : "总开关关着，暂时不查也不发；配置可以先改好，去页面最上面打开「启用」即可，立即生效。"}</p>
         </div>
       </div>
@@ -4726,10 +4728,23 @@
     const tag = lrDeeper(sub);
     return h`<section class="section lr-block" aria-labelledby="lr-settings-title">
       <div class="section-head lr-block-head">
-        ${raw(`<${tag} class="section-title" id="lr-settings-title">`)}${icon("tune")}查询与文案${raw(`</${tag}>`)}
+        ${raw(`<${tag} class="section-title" id="lr-settings-title">`)}${icon("tune")}查询与通知${raw(`</${tag}>`)}
         <span class="section-meta">改完立即生效 · 记得点保存</span>
       </div>
       <div class="card lr-settings">
+        <div class="lr-phone">
+          <div class="toggle-row">
+            <div class="field-text">
+              <span class="field-label" id="lr-phone-label">手机通知栏提醒</span>
+              <span class="field-hint" id="lr-phone-hint">发到运行知微的安卓手机，不用打开抖音，不影响群提醒。同一直播间只发一次。需安装 Termux:API（应用和 <code>termux-api</code> 命令包），并允许它发送通知。</span>
+            </div>
+            <button class="switch" type="button" role="switch" data-lr-phone aria-checked="${bool(d.phone_notifications)}"
+              aria-labelledby="lr-phone-label" aria-describedby="lr-phone-hint"></button>
+          </div>
+          <div class="actions">
+            <button class="btn btn-tonal btn-small" type="button" data-lr-test-phone>${icon("notifications_active")}试发手机通知</button>
+          </div>
+        </div>
         <div class="lr-poll">
           <div class="field-text">
             <span class="field-label" id="lr-poll-label">查询间隔</span>
@@ -4891,7 +4906,7 @@
 
   function lrFooter() {
     return h`<div class="lr-footer">
-      <p class="note lr-footer-note">${icon("info")}<span>只在开播、下播的状态真翻转时发一条；刚启用时已经在播的不算「刚开播」。总开关在页面最上面。</span></p>
+      <p class="note lr-footer-note">${icon("info")}<span>首次查询只记录状态；之后连续两次查到开播或下播才发提醒。总开关在页面最上面。</span></p>
       <div class="actions">
         <button class="btn btn-outlined btn-danger" type="button" data-lr-reset>恢复默认参数</button>
       </div>
@@ -4985,6 +5000,7 @@
     const min = lr.data.min_poll_seconds;
     return {
       poll_seconds: Math.max(min, Math.round(Number(d.poll_seconds) || min)),
+      phone_notifications: d.phone_notifications,
       start_text: String(d.start_text ?? ""),
       end_text: String(d.end_text ?? ""),
       targets: (d.targets || []).map((g) => ({
@@ -5152,6 +5168,19 @@
     }
   }
 
+  async function lrTestPhone(btn) {
+    if (btn.getAttribute("aria-busy") === "true") return;
+    btn.setAttribute("aria-busy", "true");
+    try {
+      const reply = await api("/live_remind/test_phone", { method: "POST", body: {} });
+      snackbar(reply.message);
+    } catch (error) {
+      report(error);
+    } finally {
+      btn.removeAttribute("aria-busy");
+    }
+  }
+
   async function lrSave(btn) {
     if (lr.saving) return;
     const draft = lrNormalizedDraft();
@@ -5186,7 +5215,7 @@
   async function lrReset(btn) {
     const ok = await confirmAction({
       title: "恢复「开播提醒」的默认参数？",
-      body: "查询间隔、两条文案和盯的主播名单都会还原成默认（名单清空），插件的启用状态保持不变。这一步无法撤销。",
+      body: "手机通知会关闭，查询间隔和文案会还原，主播名单会清空。插件的启用状态不变。这一步无法撤销。",
       confirm: "恢复默认",
       danger: true,
     });
@@ -5283,6 +5312,12 @@
       lrPaintPoll();
       lrRepaintDirty();
     }
+    else if (ds.lrPhone !== undefined) {
+      lr.draft.phone_notifications = !lr.draft.phone_notifications;
+      btn.setAttribute("aria-checked", bool(lr.draft.phone_notifications));
+      lrRepaintDirty();
+    }
+    else if (ds.lrTestPhone !== undefined) void lrTestPhone(btn);
     else if (ds.lrTest !== undefined) void lrTest(Number(ds.lrTest), btn);
     else if (ds.lrSave !== undefined) void lrSave(btn);
     else if (ds.lrDiscard !== undefined) lrDiscard();
