@@ -172,7 +172,13 @@ async def browser_check(ws, origin, token, report, historical, db_path, night):
     if historical:
         assert report["total"]["docs"] > 0, "上一完整周期历史样本无单"
         assert await js('document.querySelector(".gs-group-toggle").innerText.includes("序")')
-        print(f"历史快照：上一周期 {expected}，离线待机、时间和零件分区正常")
+        await js('document.querySelector(\'[data-gs-mode="list"]\').click()')
+        assert await js('document.querySelector(\'[data-gs-mode="list"]\').getAttribute("aria-pressed")') == "true"
+        assert await js('!document.querySelector(".gs-pager")')
+        assert await js('document.querySelectorAll(".gs-check-row").length') == len(report["total"]["groups"])
+        assert await js('[...document.querySelectorAll(".gs-check")].every(p=>p.querySelector(".gs-check-row"))')
+        await js('document.querySelector(\'[data-gs-mode="cards"]\').click()')
+        print(f"历史快照：上一周期 {expected}，离线待机、时间、卡片与清单两种视图正常")
         return
 
     assert expected == "11 单 · 7 组"
@@ -217,9 +223,62 @@ async def browser_check(ws, origin, token, report, historical, db_path, night):
     await until(lambda: js('document.querySelector("[data-gs-count]").textContent'), lambda s: s == "12 单 · 8 组", timeout=40)
     assert await js('door().querySelector("details[open]")?.contains(document.activeElement)')
     assert await js('Math.abs(document.activeElement.getBoundingClientRect().top - before) <= 3')
+    # 清单视图：同一零件的全部序连续列出，不分页；看板号可单张、整序、整零件复制。
+    await js('window.listPart=(name)=>[...document.querySelectorAll(".gs-check")].find(p=>p.dataset.gsPart===name);'
+             'window.lrow=(name,seq)=>[...listPart(name).querySelectorAll(".gs-check-row")].find(r=>r.querySelector("strong").textContent===`第 ${seq} 序`);'
+             'document.querySelector(\'[data-gs-mode="list"]\').click();')
+    await until(lambda: js('!!document.querySelector("[data-gs-orders-host] .gs-check")'), bool)
+    assert await js('document.querySelector(\'[data-gs-mode="list"]\').getAttribute("aria-pressed")') == "true"
+    assert await js('localStorage.getItem("acumen.gles.view")') == "list"
+    assert await js('!document.querySelector(".gs-pager")')
+    assert await js('listPart("门下装饰板").querySelectorAll(".gs-check-row").length') == 2
+    assert await js('[...document.querySelectorAll(".gs-check")].every(p=>p.querySelector(".gs-check-row"))')
+    assert await js('listPart("门下装饰板").querySelector(".gs-board").getBoundingClientRect().height >= 44')
+    assert await js('lrow("门下装饰板",1).textContent.includes("已见 3/4 个方向")'
+                    ' && lrow("门下装饰板",1).textContent.includes("缺 右后")')
+    assert await js('lrow("门下装饰板",2).textContent.includes("明细待齐")')
+    await js('listPart("门下装饰板").querySelector("[data-gs-part-toggle]").click()')
+    assert await js('listPart("门下装饰板").querySelector(".gs-check-rows").hidden')
+    await js('listPart("门下装饰板").querySelector("[data-gs-part-toggle]").click()')
+    await js('(()=>{const b=lrow("门下装饰板",1).querySelector(".gs-check-row-toggle");'
+             'if (b.getAttribute("aria-expanded")==="true") b.click(); b.click();})()')
+    assert await js('!lrow("门下装饰板",1).querySelector(".gs-check-body").hidden')
+    assert await js('lrow("门下装饰板",1).querySelector(".gs-check-body").textContent.includes("已见 3/4 个方向")')
+    assert await js('lrow("门下装饰板",1).querySelectorAll(".gs-order").length') == 4
+    board = await js('lrow("门下装饰板",1).querySelector(".gs-board").dataset.copyValue')
+    await js('lrow("门下装饰板",1).querySelector(".gs-board").click()')
+    assert await until(lambda: js('navigator.clipboard.readText()'), lambda value: value == board)
+    await js('listPart("门下装饰板").querySelector("[data-gs-copy-part]").click()')
+    part_boards = await until(lambda: js('navigator.clipboard.readText()'),
+                              lambda value: value and len(value.splitlines()) == 5)
+    assert len(part_boards.splitlines()) == len(set(part_boards.splitlines())) == 5
+    assert "RLN-UI-5" in part_boards.splitlines()
+    observed = await until(lambda: js('document.querySelector(".snackbar-text, #dialog[open] .dialog-title")?.textContent'), bool)
+    assert "已复制门下装饰板" in observed, observed
+    await js('document.querySelector(\'[data-gs-supplier="乔路铭"]\').click()')
+    assert await js('document.querySelector("[data-gs-count]").textContent') == "匹配 1 / 12 单 · 1 / 8 组"
+    assert await js('document.querySelectorAll(".gs-check").length == 1'
+                    ' && document.querySelector(".gs-check-row").textContent.includes("匹配 1 / 本组 1 单")')
+    await js('document.querySelector(\'[data-gs-supplier=""]\').click()')
+    assert await js('document.documentElement.scrollWidth <= document.documentElement.clientWidth')
+    # 清单里新增别的零件后手动刷新：视图、展开与焦点仍留在原来的序上，且不翻页。
+    await js('lrow("门下装饰板",1).querySelector(".gs-check-row-toggle").focus()')
+    with sqlite3.connect(db_path) as db:
+        db.execute("INSERT INTO orders(id,created,head,board,delivery,target) VALUES(?,?,?,?,?,?)",
+                   order(14, "R前轮眉", "物产", "SOO", night + 12))
+    await js('document.querySelector("[data-gs-refresh]").click()')
+    await until(lambda: js('document.querySelector("[data-gs-count]").textContent'), lambda s: s == "13 单 · 8 组")
+    assert await js('document.querySelector(\'[data-gs-mode="list"]\').getAttribute("aria-pressed")') == "true"
+    assert await js('!lrow("门下装饰板",1).querySelector(".gs-check-body").hidden')
+    assert await js('document.activeElement?.matches("[data-gs-seq-toggle]")'
+                    ' && document.activeElement.getAttribute("aria-expanded")==="true"')
+    assert await js('!document.querySelector(".gs-pager")')
+    await js('document.querySelector(\'[data-gs-mode="cards"]\').click()')
+    assert await js('!!document.querySelector(".gs-part-name") && !document.querySelector(".gs-check")')
+    assert await js('localStorage.getItem("acumen.gles.view")') == "cards"
     await js('search("不存在的看板")')
     assert await js('!document.querySelector(".gs-group") && !!document.querySelector("[data-gs-clear]")')
-    print("GLES UI：扫序、辨缺向、共板与跨午夜、键盘展开、实际读取两种剪贴板结果、大字号、自动刷新保焦点与位置")
+    print("GLES UI：扫序、辨缺向、共板与跨午夜、键盘展开、实际读取两种剪贴板结果、大字号、自动刷新保焦点与位置、清单不分页与整零件复制")
 
 
 if __name__ == "__main__":

@@ -301,13 +301,20 @@ impl PartGroup {
             flags.push(format!("另含 {} 第 {} 序", seq.supplier, seq.seq));
         }
         format!(
-            "第 {} 序 · {} 单{}",
+            "{} · {} · 第 {} 序 · {} 单{} · {}",
+            self.date,
+            self.supplier,
             self.seq,
             self.docs,
             if flags.is_empty() {
                 String::new()
             } else {
                 format!("（{}）", flags.join("；"))
+            },
+            if self.boards.is_empty() {
+                "看板 暂无".into()
+            } else {
+                format!("看板 {}", self.boards.join("、"))
             }
         )
     }
@@ -454,26 +461,20 @@ impl Stats {
         }
     }
 
+    /// 微信同界面一样按零件分段；一个零件的全部序连续排列，不被别的零件或总量打断。
     fn groups_text(&self) -> String {
         let mut text = String::new();
         for groups in self.groups.chunk_by(|a, b| a.part == b.part) {
-            text += &format!("\n{}\n", groups[0].part);
-            let mut buckets = BTreeMap::<(Reverse<&str>, &str), Vec<&PartGroup>>::new();
-            for g in groups {
-                buckets
-                    .entry((Reverse(&g.date), &g.supplier))
-                    .or_default()
-                    .push(g);
-            }
-            for ((Reverse(date), supplier), groups) in buckets {
-                text += &format!(
-                    "{date} · {supplier}：{}\n",
-                    groups
-                        .into_iter()
-                        .map(PartGroup::text)
-                        .collect::<Vec<_>>()
-                        .join(" / ")
-                );
+            let docs = groups.iter().map(|g| g.docs).sum::<usize>();
+            text += &format!(
+                "\n{}（{} 序 · {} 单）\n",
+                groups[0].part,
+                groups.len(),
+                docs
+            );
+            for group in groups {
+                text += &group.text();
+                text.push('\n');
             }
         }
         text
@@ -957,9 +958,20 @@ mod tests {
         let wx = r.text("周期");
         assert!(wx.contains(&format!("周期汇总｜{} 单", api["total"]["docs"])));
         assert!(wx.contains("白班 1 单 · 夜班 3 单"));
+        assert!(wx.contains("后轮眉后段（2 序 · 2 单）"));
         for g in &rear {
-            assert!(wx.contains(&format!("{} · 乔路铭：第 1 序 · 1 单", g.date)));
+            assert!(wx.contains(&format!("{} · 乔路铭 · 第 1 序 · 1 单", g.date)));
         }
+        let section = wx
+            .split("后轮眉后段（2 序 · 2 单）\n")
+            .nth(1)
+            .unwrap()
+            .split("\n\n")
+            .next()
+            .unwrap();
+        assert_eq!(section.lines().count(), 2);
+        assert!(section.lines().all(|line| line.contains("看板 B")));
+        assert!(section.contains("看板 B3") && section.contains("看板 B4"));
         assert!(wx.contains("缺 右后"));
         assert!(wx.contains("另含 物产 第 1 序"));
     }

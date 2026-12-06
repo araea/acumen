@@ -506,8 +506,12 @@ pub fn handle(
             }
             _ => "用法：排序统计 [本班 / 白班 / 夜班 / 周期 / 上周期]".into(),
         };
-        if text.starts_with("排序统计｜") && !wifi_state(&c.wifi_ssid).await.connected {
-            text.push_str("\n仓库 Wi-Fi 待机，仅显示已采集的快照。");
+        if !wifi_state(&c.wifi_ssid).await.connected {
+            if text.starts_with("排序统计｜") {
+                text.push_str("\n仓库 Wi-Fi 待机，仅显示已采集的快照。");
+            } else if text.starts_with("尚未成功采集仓库") {
+                text.push_str("\n仓库 Wi-Fi 待机，暂无可展示的快照；连上后自动恢复采集。");
+            }
         }
         send_text_chunks(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
         Ok(None)
