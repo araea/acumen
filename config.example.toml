@@ -418,8 +418,8 @@ rid = "39719844720"
 enabled = true
 # 微信会话 ID；留空仅采集，填好友 ID 或群号@chatroom 后自动推送。
 target = ""
-# 只有连上这个 Wi-Fi 名称时才采集仓库；连不上时自动低耗待机，连上后立刻恢复。
-# 留空表示不限网络。读取依赖 Termux:API（termux-wifi-connectioninfo）；读不到时按已连接放行。
+# 这个 Wi-Fi 才允许访问仓库内网 HTTP；另配公网 HTTPS 时，离开 Wi-Fi 仍可采集。
+# 不配公网则保持原待机行为。留空表示不限网络；Termux:API 读不到 SSID 时按已连接放行。
 wifi_ssid = "Grandtin"
 poll_seconds = 10
 reminders_enabled = true

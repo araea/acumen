@@ -1,6 +1,7 @@
 //! GLES 排序台：采集、明细补齐和微信投递各自调度，互不等待。
 mod report;
 mod store;
+mod transport;
 mod warehouse;
 mod wechat;
 use crate::{
@@ -31,7 +32,7 @@ use tokio::sync::Mutex as AsyncMutex;
 pub struct Config {
     enabled: bool,
     target: String,
-    /// 只有连着这个 Wi-Fi 名称时才采集；留空表示不限网络。
+    /// 仅在这个 Wi-Fi 上使用内网 HTTP；已配置的公网 HTTPS 不受此限制。
     wifi_ssid: String,
     poll_seconds: u64,
     reminders_enabled: bool,
@@ -91,8 +92,7 @@ fn note(k: &'static str, result: Result<()>) {
         }
     }
 }
-/// 仓库内网是一台只在内网可达的站点。连不上它时继续每十秒重试，只会让手机在
-/// 信号边缘反复建连、登录、超时；这里让插件退成低频待机，连上后再立刻恢复采集。
+/// 没有公网通道时保留 Wi-Fi 待机；有公网通道时此状态只限制内网 HTTP。
 #[derive(Clone)]
 struct WifiState {
     at: i64,
@@ -167,12 +167,13 @@ async fn wifi_state(required: &str) -> WifiState {
     state
 }
 
-fn wifi_json(state: &WifiState) -> Value {
+fn wifi_json(state: &WifiState, outside_enabled: bool) -> Value {
     json!({
         "required": state.required,
         "ssid": state.ssid,
         "connected": state.connected,
         "unknown": state.unknown,
+        "outside_enabled": outside_enabled,
     })
 }
 
@@ -186,7 +187,7 @@ static POLL: AsyncMutex<Poll> = AsyncMutex::const_new(Poll {
     full: 0,
     start: 0,
 });
-async fn collect(c: &Config) -> Result<()> {
+async fn collect(c: &Config, allow_lan: bool) -> Result<()> {
     let mut p = POLL.lock().await;
     let t = now();
     if p.start == 0 {
@@ -204,10 +205,9 @@ async fn collect(c: &Config) -> Result<()> {
     } else {
         through.unwrap_or(t).max(t - 48 * 3600) - 120
     };
-    let heads = match warehouse::heads(from, t).await {
+    let heads = match warehouse::heads(from, t, allow_lan).await {
         Ok(v) => v,
         Err(e) => {
-            warehouse::invalidate().await;
             p.next = t + 5;
             return Err(e);
         }
@@ -227,13 +227,13 @@ async fn collect(c: &Config) -> Result<()> {
     }
     Ok(())
 }
-async fn details() -> Result<()> {
+async fn details(allow_lan: bool) -> Result<()> {
     let t = now();
     let jobs = store::detail_jobs(t).await?;
     if jobs.is_empty() {
         return Ok(());
     }
-    let c = warehouse::client().await?;
+    let c = warehouse::client(allow_lan).await?;
     let results = stream::iter(jobs)
         .map(|h| {
             let c = c.clone();
@@ -257,7 +257,6 @@ async fn details() -> Result<()> {
         store::save_board(&h.id, lines, t, h.created).await?;
     }
     if let Some(e) = error {
-        warehouse::invalidate().await;
         return Err(e);
     }
     Ok(())
@@ -421,18 +420,17 @@ pub fn on_init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
                             if !c.enabled {
                                 return;
                             }
-                            // 不在仓库 Wi-Fi 上时整组任务都停：不登录、不拉清单、不发提醒，
-                            // 也不空转本地查询；只留每 30 秒一次的网络确认。
-                            if !wifi_state(&c.wifi_ssid).await.connected {
+                            let allow_lan = wifi_state(&c.wifi_ssid).await.connected;
+                            if !allow_lan && !transport::outside_enabled().await {
                                 return;
                             }
                             match name {
                                 "仓库" => {
                                     if POLL.lock().await.next <= now() {
-                                        note(name, collect(&c).await)
+                                        note(name, collect(&c, allow_lan).await)
                                     }
                                 }
-                                "明细" => note(name, details().await),
+                                "明细" => note(name, details(allow_lan).await),
                                 "提醒" if c.reminders_enabled && !c.target.is_empty() => {
                                     note(name, notify(&ctx, &c).await)
                                 }
@@ -459,7 +457,10 @@ pub(crate) async fn panel(ctx: &Context, previous: bool) -> Result<Value> {
     let sent_at = store::mark("sent_at").await?;
     let latency = store::mark("latency").await?;
     let config = get_config_or_default::<Config>(ctx);
-    let wifi = wifi_json(&wifi_state(&config.wifi_ssid).await);
+    let wifi = wifi_json(
+        &wifi_state(&config.wifi_ssid).await,
+        transport::outside_enabled().await,
+    );
     Ok(json!({"report":r,"issues":issues,"sent_at":sent_at,"latency":latency,"wifi":wifi}))
 }
 pub(crate) async fn detail(id: &str) -> Result<Value> {
@@ -506,7 +507,7 @@ pub fn handle(
             }
             _ => "用法：排序统计 [本班 / 白班 / 夜班 / 周期 / 上周期]".into(),
         };
-        if !wifi_state(&c.wifi_ssid).await.connected {
+        if !wifi_state(&c.wifi_ssid).await.connected && !transport::outside_enabled().await {
             if text.starts_with("排序统计｜") {
                 text.push_str("\n仓库 Wi-Fi 待机，仅显示已采集的快照。");
             } else if text.starts_with("尚未成功采集仓库") {

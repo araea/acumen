@@ -99,25 +99,32 @@ fn join_certificate_dir(dir: &std::path::Path, into: &mut Vec<u8>) -> bool {
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// 带正确根证书配置的客户端构建器，供需要自定超时/UA 的调用方使用。
-pub fn builder() -> ClientBuilder {
-    let builder = Client::builder()
-        .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(REQUEST_TIMEOUT);
+/// Termux 缺少 CA 时返回 None，供不能回退到 JNI 校验器的调用方使用。
+pub(crate) fn system_ca_builder() -> Option<ClientBuilder> {
+    let builder = Client::builder();
     #[cfg(target_os = "android")]
     {
-        if let Some(certs) = ca_bundle().and_then(|pem| Certificate::from_pem_bundle(pem).ok())
-            && !certs.is_empty()
-        {
-            return builder.tls_certs_only(certs);
-        }
-        warn!(
-            "未找到系统 CA 包（试过 {} 与 {:?}），HTTPS 请求可能失败",
-            CA_BUNDLES.join("、"),
-            CA_DIRS
-        );
+        let certs = Certificate::from_pem_bundle(ca_bundle()?).ok()?;
+        return (!certs.is_empty()).then(|| builder.tls_certs_only(certs));
     }
-    builder
+    #[cfg(not(target_os = "android"))]
+    Some(builder)
+}
+
+/// 带正确根证书配置的客户端构建器，供需要自定超时/UA 的调用方使用。
+pub fn builder() -> ClientBuilder {
+    system_ca_builder()
+        .unwrap_or_else(|| {
+            #[cfg(target_os = "android")]
+            warn!(
+                "未找到系统 CA 包（试过 {} 与 {:?}），HTTPS 请求可能失败",
+                CA_BUNDLES.join("、"),
+                CA_DIRS
+            );
+            Client::builder()
+        })
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(REQUEST_TIMEOUT)
 }
 
 /// 全局共享客户端（内部为 Arc，clone 只是增加引用计数）。

@@ -4661,10 +4661,10 @@
       const r = data.report, lag = r.through ? r.now - r.through : 0;
       const wifi = data.wifi;
       if (!plugin.on) paintState("off", "info", "插件已停用", "停止采集与推送，仍可查看已保留的快照。");
-      else if (wifi?.required && !wifi.connected) {
+      else if (wifi?.required && !wifi.connected && !wifi.outside_enabled) {
         paintState("standby", "cloud", "仓库 Wi-Fi 待机", `连上「${wifi.required}」后自动恢复采集；待机期间只显示已采集的数据。`);
       } else if (!r.through) paintState("wait", "schedule", "等待首次采集");
-      else if (wifi?.required && wifi.unknown) paintState("wait", "info", "未能确认仓库 Wi-Fi", "数据是否最新，以最近采集时间为准。");
+      else if (wifi?.required && wifi.unknown && !wifi.outside_enabled) paintState("wait", "info", "未能确认仓库 Wi-Fi", "数据是否最新，以最近采集时间为准。");
       else if (previous) paintState("history", "schedule", "上一生产周期快照");
       else if (lag > 60) paintState("stale", "schedule", "采集暂未更新", `距上次采集已过 ${Math.floor(lag / 60)} 分钟。`);
       else paintState("ok", "check_circle", "实时同步");

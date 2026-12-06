@@ -1,20 +1,16 @@
 //! GLES 出库管理与「看板详情」使用的两个只读数据网格。
+use super::transport::{self, Credentials, Router, Site};
 use anyhow::{Result, anyhow, bail, ensure};
 use chrono::{DateTime, FixedOffset, NaiveDateTime};
-use reqwest::Client;
 use rsa::{BigUint, Pkcs1v15Encrypt, RsaPublicKey, rand_core::OsRng};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    time::Duration,
-};
-use tokio::sync::Mutex;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone)]
 pub struct Session {
-    http: Client,
-    site: String,
+    router: &'static Router,
+    allow_lan: bool,
 }
 pub const SUPPLIERS: [(&str, &str, &str); 3] = [
     ("574452", "物产", "SOG,SOO"),
@@ -72,46 +68,25 @@ pub struct Line {
     #[serde(default)]
     pub demand_group: String,
 }
-#[derive(Deserialize)]
-struct Credentials {
-    base_url: String,
-    user: String,
-    password: String,
+pub async fn client(allow_lan: bool) -> Result<Session> {
+    Ok(Session {
+        router: transport::router().await?,
+        allow_lan,
+    })
 }
-static SESSION: Mutex<Option<Session>> = Mutex::const_new(None);
-pub async fn invalidate() {
-    *SESSION.lock().await = None;
-}
-pub async fn client() -> Result<Session> {
-    let mut slot = SESSION.lock().await;
-    if let Some(c) = slot.as_ref() {
-        return Ok(c.clone());
-    }
-    let path = super::path("credentials.toml")?;
-    let credentials: Credentials = toml::from_str(
-        &tokio::fs::read_to_string(path)
-            .await
-            .map_err(|_| anyhow!("未设置本机 GLES 仓库账号"))?,
-    )
-    .map_err(|_| anyhow!("仓库账号文件格式不正确"))?;
-    let c = Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .cookie_store(true)
-        .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(6))
-        .build()?;
-    let site = credentials.base_url.trim_end_matches('/');
-    c.get(format!("{site}/login"))
-        .send()
-        .await?
-        .error_for_status()?;
-    let key: Value = c
-        .get(format!("{site}/getRsaPublicxponent"))
-        .send()
-        .await?
-        .json()
+
+pub(super) async fn login(
+    site: &Site,
+    credentials: &Credentials,
+    gateway_key: Option<&str>,
+) -> Result<()> {
+    site.request(site.url("login"), false, None, gateway_key)
         .await?;
+    let key: Value = serde_json::from_slice(
+        &site
+            .request(site.url("getRsaPublicxponent"), false, None, gateway_key)
+            .await?,
+    )?;
     let int = |k| {
         BigUint::parse_bytes(field(&key["data"], k).as_bytes(), 16)
             .ok_or(anyhow!("仓库登录公钥无效"))
@@ -121,51 +96,45 @@ pub async fn client() -> Result<Session> {
         Pkcs1v15Encrypt,
         credentials.password.as_bytes(),
     )?;
-    let home = c
-        .post(format!("{site}/login"))
-        .form(&[
-            ("sn", credentials.user),
-            ("password", hex::encode(encrypted)),
-            ("language", "lang_CN".into()),
-        ])
-        .send()
-        .await?
-        .text()
+    let body = site
+        .request(
+            site.url("login"),
+            false,
+            Some(&[
+                ("sn", &credentials.user),
+                ("password", &hex::encode(encrypted)),
+                ("language", "lang_CN"),
+            ]),
+            gateway_key,
+        )
         .await?;
+    let home = String::from_utf8_lossy(&body);
     ensure!(home.contains("id=\"loginPlant\""), "仓库登录未成功");
-    c.get(format!("{site}/sysmodule/maintabs?loginPlant=1081"))
-        .send()
-        .await?
-        .json::<Vec<Value>>()
-        .await?;
-    let session = Session {
-        http: c,
-        site: site.into(),
-    };
-    *slot = Some(session.clone());
-    Ok(session)
+    serde_json::from_slice::<Vec<Value>>(
+        &site
+            .request(
+                site.url("sysmodule/maintabs?loginPlant=1081"),
+                false,
+                None,
+                gateway_key,
+            )
+            .await?,
+    )?;
+    Ok(())
 }
 async fn pages(c: &Session, path: &str, params: &[(&str, &str)]) -> Result<Vec<Value>> {
     let mut rows = Vec::new();
     let mut ids = BTreeSet::new();
     let mut total = None;
     for page in 1..=100 {
-        let mut url = reqwest::Url::parse(&format!("{}/{path}", c.site))?;
-        url.query_pairs_mut()
-            .extend_pairs(params)
-            .append_pair("page", &page.to_string())
-            .append_pair("rows", "100");
-        let r = c
-            .http
-            .get(url)
-            .header("X-Requested-With", "XMLHttpRequest")
-            .send()
-            .await?;
-        let data: Value = r
-            .error_for_status()?
-            .json()
-            .await
-            .map_err(|_| anyhow!("仓库会话失效或响应不是列表"))?;
+        let (index, site, body) = c.router.read(c.allow_lan, path, params, page).await?;
+        let data: Value = match serde_json::from_slice(&body) {
+            Ok(data) => data,
+            Err(_) => {
+                c.router.invalidate(index, &site).await;
+                bail!("仓库会话失效或响应不是列表");
+            }
+        };
         let n = field(&data, "total").parse::<usize>()?;
         let batch = data["rows"].as_array().ok_or(anyhow!("仓库返回缺少行"))?;
         ensure!(
@@ -186,8 +155,8 @@ async fn pages(c: &Session, path: &str, params: &[(&str, &str)]) -> Result<Vec<V
     }
     bail!("查询超过分页上限")
 }
-pub async fn heads(from: i64, to: i64) -> Result<Vec<Head>> {
-    let c = client().await?;
+pub async fn heads(from: i64, to: i64, allow_lan: bool) -> Result<Vec<Head>> {
+    let c = client(allow_lan).await?;
     let from = clock(from, "%F %T");
     let to = clock(to, "%F %T");
     let lists = futures_util::future::try_join_all(SUPPLIERS.iter().map(|&(code, name, kinds)| {
