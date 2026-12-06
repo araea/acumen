@@ -1,10 +1,8 @@
 //! 控制台接口：插件配置仍统一走 `ctl` 的校验、串行化及原子保存。
-//! GLES 与其他工作台共用控制台登录，不另设授权流程。
 
 use super::state::Console;
 
 use crate::adapters::satori::Roster;
-use crate::plugins::gles;
 use crate::plugins::{Plugin, get_plugins, pending_startup};
 use crate::storage::write_atomic_async;
 use axum::Json;
@@ -20,8 +18,6 @@ use toml::Value as Toml;
 
 pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
     let router: Router<Arc<Console>> = Router::new()
-        .route("/gles", get(gles_status))
-        .route("/gles/orders/{id}", get(gles_detail))
         .route("/overview", get(overview))
         .route("/plugins", get(plugins))
         .route("/plugins/{name}", get(plugin_detail))
@@ -103,30 +99,6 @@ fn missing(what: &str) -> Response {
         StatusCode::NOT_FOUND,
         &format!("这里没有「{what}」，请回上一页重新选一个"),
     )
-}
-
-#[derive(Deserialize)]
-struct GlesPeriod {
-    #[serde(default)]
-    previous: bool,
-}
-
-fn warehouse_data(value: Value) -> Response {
-    ([(axum::http::header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
-}
-
-async fn gles_status(State(console): State<Arc<Console>>, Query(q): Query<GlesPeriod>) -> Response {
-    match gles::panel(console.ctx(), q.previous).await {
-        Ok(data) => warehouse_data(data),
-        Err(_) => bad("排序台账暂时不可用"),
-    }
-}
-
-async fn gles_detail(AxumPath(id): AxumPath<String>) -> Response {
-    match gles::detail(&id).await {
-        Ok(data) => warehouse_data(data),
-        Err(e) => bad(e.to_string()),
-    }
 }
 
 // ==================== 总览 ====================
@@ -345,7 +317,6 @@ fn panel(name: &str) -> Value {
         "welcome" => json!("welcome-records"),
         "oai" => json!("oai"),
         "live_remind" => json!("live_remind"),
-        "gles" => json!("gles"),
         _ => Value::Null,
     }
 }
@@ -650,7 +621,7 @@ fn label_list(name: &str) -> &'static [(&'static str, &'static str)] {
 
 fn labels(name: &str) -> Value {
     if name == "gles" {
-        return json!({"target":"微信接收会话 ID（留空仅采集）", "reminders_enabled":"新单与看板详情", "shift_report_enabled":"七点交班摘要", "poll_seconds":"新单轮询间隔（秒）"});
+        return json!({"target":"微信接收会话 ID", "site_url":"远天排序台地址", "access_token":"站点只读令牌", "reminders_enabled":"新单与明细提醒", "shift_report_enabled":"交班摘要"});
     }
     label_list(name)
         .iter()

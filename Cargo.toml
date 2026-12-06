@@ -47,10 +47,9 @@ ring = "0.17"         # 自动更新：验发布清单的签名
 rustls = { version = "0.23", default-features = false, features = ["ring"] }  # WebSocket 流式合成：给 tungstenite 的 rustls 装进程级 CryptoProvider
 flate2 = "1"          # 自动更新：发布包是 gzip
 base64 = "0.23"
-rsa = "0.9"          # 仓库网页登录只用 RSA 公钥加密
 
 # 网络与 HTTP
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy", "http2", "charset", "json", "multipart", "gzip", "cookies", "form"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy", "http2", "charset", "json", "multipart", "gzip", "form"] }
 http = "1.5"
 url = "2.5"
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }  # WebSocket（含 wss，语音流式合成用）

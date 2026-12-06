@@ -151,9 +151,16 @@ pub fn migrate_channels(config: &mut AppConfig) -> bool {
 pub fn migrate_gles(config: &mut AppConfig) -> bool {
     let old = config.plugins.remove("kanban_remind");
     let channel = config.channels.remove("kanban_remind");
-    let changed = old.is_some() || channel.is_some();
+    let mut changed = old.is_some() || channel.is_some();
     if let Some(old) = old {
         config.plugins.entry("gles".into()).or_insert(old);
+    }
+    if let Some(table) = config.plugins.get_mut("gles").and_then(Value::as_table_mut) {
+        let before = table.len();
+        table.retain(|k, _| matches!(k,
+            "enabled" | "target" | "site_url" | "access_token" | "reminders_enabled" | "shift_report_enabled"
+        ));
+        changed |= before != table.len();
     }
     changed
 }
@@ -164,7 +171,7 @@ fn gles_migration_adopts_legacy_or_prefers_the_whole_new_table() {
     let legacy = "[kanban_remind]\nenabled=true\npoll_seconds=180\nledger_enabled=true\n";
     let mut old: AppConfig = toml::from_str(legacy).unwrap();
     assert!(migrate_gles(&mut old));
-    assert_eq!(old.plugins["gles"]["poll_seconds"].as_integer(), Some(180));
+    assert!(old.plugins["gles"].get("poll_seconds").is_none());
     assert!(!old.plugins.contains_key("kanban_remind"));
     assert!(!migrate_gles(&mut old));
     let mut both: AppConfig = toml::from_str(&format!("{legacy}[gles]\nenabled=false\n")).unwrap();

@@ -168,7 +168,6 @@ async fn watch_binary() {
 
 /// 原样转给机器人的控制台。连不上就是机器人没在跑：回 503，页面换成「已停止」那一屏。
 async fn proxy(State(panel): State<Arc<Panel>>, request: Request) -> Response {
-    let warehouse = request.uri().path().starts_with("/api/gles");
     let path = request
         .uri()
         .path_and_query()
@@ -190,10 +189,6 @@ async fn proxy(State(panel): State<Arc<Panel>>, request: Request) -> Response {
     let response = match upstream {
         Ok(response) => response,
         Err(error) if error.is_connect() || error.is_timeout() => return offline(),
-        Err(_) if warehouse => {
-            // A request URL can include the operator's production search terms.
-            return super::server::fail(StatusCode::BAD_GATEWAY, "本机台账暂不可用");
-        }
         Err(error) => {
             return super::server::fail(StatusCode::BAD_GATEWAY, &format!("转给知微时出错：{error}"));
         }
