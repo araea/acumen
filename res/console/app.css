@@ -19,6 +19,8 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* 不让溢出的长内容扩大布局视口，触发移动浏览器的自动适宽。clip 不增加滚动容器。 */
+  overflow-x: clip;
   scroll-padding-top: calc(var(--zw-topbar-height) + var(--zw-safe-top) + var(--zw-space-04));
   scroll-padding-bottom: calc(var(--zw-navbar-height) + var(--zw-safe-bottom) + var(--zw-space-04));
   background: var(--zw-canvas);
@@ -228,6 +230,7 @@ time {
 .app {
   display: grid;
   grid-template-areas: "top" "main";
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   min-height: 100vh;
   min-height: 100dvh;
@@ -442,8 +445,7 @@ body:not([data-state="loading"]) .boot {
 }
 
 /* —— 导航坞（compact） ——
-   一块浮起的胶囊，选中的一格撑开成实心药丸，图标与文字同时出现。
-   其余格只留图标，五个入口在 390px 上也放得下。 */
+   固定安全区边距，等宽入口始终显示图标与标签。 */
 .nav {
   position: fixed;
   inset: auto calc(var(--zw-safe-right) + var(--zw-dock-inset))
@@ -451,10 +453,10 @@ body:not([data-state="loading"]) .boot {
     calc(var(--zw-safe-left) + var(--zw-dock-inset));
   z-index: 30;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: var(--zw-space-01);
-  height: var(--zw-dock-height);
-  padding: var(--zw-space-03);
+  min-height: var(--zw-dock-height);
+  padding: var(--zw-space-02) var(--zw-space-03);
   border: var(--zw-border-width) solid var(--zw-hairline);
   border-radius: calc(var(--zw-dock-height) / 2);
   background: var(--zw-nav-bg);
@@ -462,12 +464,8 @@ body:not([data-state="loading"]) .boot {
     var(--zw-float-shadow),
     inset 0 1px 0 var(--zw-nav-highlight);
   isolation: isolate;
-  /* 只动 transform 与颜色：坞本身的外形在滚动中一次也不重排。 */
-  transition:
-    transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing),
-    background-color var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing);
-  /* 底栏不承担滚动：按住时浏览器不要把它当成 pan-y 手势而发 pointercancel。 */
-  touch-action: none;
+  /* 底座只由浏览器按安全区定位；动画只动图标和里面的选中胶囊。 */
+  touch-action: pan-y pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -569,12 +567,6 @@ body:not([data-state="loading"]) .boot {
   }
 }
 
-/* 首帧、解锁与断点重排时先落位再开动画，免得量到过渡中间的一格宽。 */
-.nav.nav-snap .nav-item,
-.nav.nav-snap .nav-label {
-  transition: none;
-}
-
 .nav-item {
   position: relative;
   z-index: 1;
@@ -583,17 +575,14 @@ body:not([data-state="loading"]) .boot {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0;
+  gap: var(--zw-space-01);
   min-width: 0;
-  height: calc(var(--zw-dock-height) - var(--zw-space-05));
-  border-radius: calc((var(--zw-dock-height) - var(--zw-space-05)) / 2);
+  min-height: var(--zw-size-target);
+  padding-block: var(--zw-space-02);
+  border-radius: var(--md-sys-shape-corner-full);
   color: var(--md-sys-color-on-surface-variant);
   text-decoration: none;
-  transition:
-    color var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing),
-    flex-grow var(--zw-nav-duration) var(--md-sys-motion-spatial-default-easing),
-    flex-basis var(--zw-nav-duration) var(--md-sys-motion-spatial-default-easing),
-    padding var(--zw-nav-duration) var(--md-sys-motion-spatial-default-easing);
+  transition: color var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing);
 }
 
 .nav-icon {
@@ -626,8 +615,7 @@ body:not([data-state="loading"]) .boot {
 
 @keyframes nav-pop {
   from {
-    transform: scale(0.88);
-    opacity: 0;
+    transform: translateY(var(--zw-space-01));
   }
 }
 
@@ -636,52 +624,17 @@ body:not([data-state="loading"]) .boot {
   transition-duration: var(--md-sys-motion-effects-fast-duration);
 }
 
-/* 窄屏只让当前格的字露出来；其余格的字宽高归零，但仍然留在 DOM 里，
-   读屏器照常读到每个入口的名字。 */
+/* 每一格的位置与名字都保持不变；选择状态不再挤动邻近入口。 */
 .nav-label {
-  display: block;
-  max-width: 0;
-  max-height: 0;
-  overflow: hidden;
-  opacity: 0;
+  max-inline-size: 100%;
   font-size: var(--md-sys-typescale-label-medium-size);
-  line-height: 1;
+  line-height: 1.2;
   font-weight: var(--md-sys-typescale-weight-emphasized);
-  white-space: nowrap;
-  transition:
-    max-width var(--zw-nav-duration) var(--md-sys-motion-spatial-default-easing),
-    max-height var(--zw-nav-duration) var(--md-sys-motion-spatial-default-easing),
-    opacity var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing);
+  text-align: center;
 }
 
 .nav-item[aria-current="page"] {
-  flex-grow: 0;
-  flex-basis: var(--zw-nav-active-width);
-  flex-direction: row;
-  gap: var(--zw-space-02);
-  padding-inline: var(--zw-space-04);
   color: var(--md-sys-color-on-secondary-container);
-}
-
-/* 翻页拖动中：胶囊离开当前格，那格的字跟着收。松手落格时回到常规规则，
-   带 180ms 延迟再出现，和从前一样。 */
-.nav[data-swipe] .nav-item[aria-current="page"] .nav-label {
-  opacity: clamp(0, calc(1 - var(--zw-swipe, 0) * 1.6), 1);
-  transition: none;
-}
-
-.nav-item[aria-current="page"] .nav-label {
-  /* 受根字号缩放影响时，字先收在格子里，绝不把导航坞撑出屏幕：
-     两字标签在这个上限内仍然完整，更长时省略而不是顶到边缘。 */
-  min-width: 0;
-  max-width: min(6em, calc(var(--zw-nav-active-width) - 4.5rem));
-  max-height: 1.2em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  opacity: 1;
-  /* 等胶囊先滑到位，字再出现：中途不会出现白字压在浮坞灰底上的那一瞬。
-     离开当前格时用的是基础规则（没有延迟），字立刻收起。 */
-  transition-delay: 180ms;
 }
 
 .nav-item:focus-visible {
@@ -783,37 +736,9 @@ body:not([data-state="loading"]) .boot {
   will-change: transform;
 }
 
-/* —— 长按拖选（compact） ——
-   按住底栏不松手，底栏先摊成五格等宽，胶囊跟着手指走；松手落格并展开。
-   只在窄屏启用：桌面上的导航轨仍然是普通点击。 */
 @media (max-width: 599.98px) {
   .nav-dragging {
     cursor: grabbing;
-  }
-
-  .nav-dragging .nav-item,
-  .nav-dragging .nav-item[aria-current="page"] {
-    flex: 1 1 0;
-    flex-direction: column;
-    gap: 0;
-    padding-inline: 0;
-    transition-duration: 200ms;
-  }
-
-  .nav-dragging .nav-label,
-  .nav-dragging .nav-item[aria-current="page"] .nav-label {
-    max-width: 0;
-    max-height: 0;
-    opacity: 0;
-    transition-delay: 0ms;
-  }
-
-  .nav-dragging .nav-item[aria-current="page"] .nav-icon {
-    transform: scale(1.08);
-  }
-
-  .nav-dragging .nav-pill {
-    transition: none;
   }
 }
 
@@ -883,13 +808,7 @@ body:not([data-state="loading"]) .boot {
     border-radius: var(--md-sys-shape-corner-large-increased);
   }
 
-  .nav-item .nav-label,
-  .nav-item[aria-current="page"] .nav-label {
-    display: block;
-    max-width: none;
-    max-height: none;
-    overflow: visible;
-    opacity: 1;
+  .nav-label {
     font-size: var(--zw-type-rail-label);
   }
 
@@ -2267,18 +2186,6 @@ button.item:active::after {
   width: var(--zw-size-icon-small);
   height: var(--zw-size-icon-small);
   margin-block: calc((var(--zw-body-medium-line) - var(--zw-size-icon-small)) / 2);
-}
-
-/* 手机浏览器在聚焦小于 16px 的输入框时会自动放大整页；一放大，固定的导航坞
-   就会跟着视口错位。把移动端的输入字号钉在 16px，关掉这类“自动缩放”，
-   同时保留双指缩放（WCAG 1.4.4）。 */
-@media (max-width: 599.98px) {
-  .input,
-  .textarea,
-  .select select,
-  .tags-add .input {
-    font-size: max(16px, var(--md-sys-typescale-body-large-size));
-  }
 }
 
 .input,
@@ -4188,7 +4095,8 @@ button.item:active::after {
   margin-top: var(--zw-space-06);
 }
 
-.config-legend {
+/* 隐藏标题保留 1px 的读屏盒；恢复为全宽会让绝对定位盒撑宽移动视口。 */
+.config-legend:not(.visually-hidden) {
   float: left;
   width: 100%;
   margin-bottom: var(--zw-space-03);
@@ -9002,21 +8910,31 @@ label.lk-hit {
 
 /* GLES · 远天排序台 */
 .gs {
-  min-width: 0;
-  /* 排序台自己的区块比通用小节再松一档：顶部信息、工具、状态、班次、汇总、清单
-     各自是一段，不让它们在 16px 的间距里糊成一整块。 */
-  gap: var(--zw-space-06);
+  --_gs-pad: clamp(var(--zw-space-04), 4cqi, var(--zw-card-padding));
+  container-type: inline-size;
+  gap: var(--zw-space-05);
   overflow-wrap: anywhere;
+}
+
+.gs-content,
+.gs-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--zw-space-05);
+}
+
+.gs-content:empty {
+  display: none;
 }
 
 /* 顶部打底的纸：只用 primary-container / on-primary-container 这一对。
    副标题不能再落回 .note——on-surface-variant 压在这块底上不足 4.5:1。 */
 .gs-hero {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--zw-space-03) var(--zw-space-04);
-  padding: var(--zw-space-05) var(--zw-card-padding);
+  gap: var(--zw-space-05) var(--zw-space-04);
+  padding: var(--_gs-pad);
   border: 0;
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
@@ -9052,7 +8970,7 @@ label.lk-hit {
   letter-spacing: 0.04em;
 }
 
-.gs-hero h3 {
+.gs-title {
   margin: 0;
   font-size: var(--md-sys-typescale-headline-small-size);
   line-height: 1.2;
@@ -9065,22 +8983,60 @@ label.lk-hit {
   line-height: var(--zw-body-medium-line);
 }
 
-/* 「12 分钟前」是一枚状态药丸，不是直接贴在卡片右缘的一行字：
-   给足内边距和一圈极淡的边界，读起来像状态，也让右上角不再发挤。 */
-.gs-live {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--zw-space-02);
-  margin-inline-start: auto;
-  padding: 0.375rem 0.75rem;
-  border: var(--zw-border-width) solid color-mix(in srgb, currentColor 24%, transparent);
-  border-radius: var(--md-sys-shape-corner-full);
-  background: color-mix(in srgb, currentColor 10%, transparent);
-  color: inherit;
-  font-size: var(--md-sys-typescale-label-large-size);
-  line-height: var(--md-sys-typescale-label-large-line-height);
-  font-weight: var(--md-sys-typescale-weight-emphasized);
-  white-space: nowrap;
+/* 页首只播报一次采集状态。Wi-Fi 待机是正常工况，不用告警色。 */
+.gs-state-card {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--zw-space-04);
+  padding: var(--zw-space-04);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface);
+}
+
+.gs-state {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--zw-space-04);
+}
+
+.gs-state-icon {
+  display: grid;
+  place-items: center;
+  width: var(--zw-size-icon-large);
+  height: var(--zw-size-icon-large);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.gs-state-icon .i {
+  width: var(--zw-size-icon-small);
+  height: var(--zw-size-icon-small);
+}
+
+.gs-state-card[data-gs-state="error"] .gs-state-icon {
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+.gs-state-card[data-gs-state="stale"] .gs-state-icon {
+  background: var(--md-sys-color-warning-container);
+  color: var(--md-sys-color-on-warning-container);
+}
+
+.gs-state-copy {
+  align-self: center;
+  display: grid;
+  gap: var(--zw-space-01);
+  min-width: 0;
+}
+
+.gs-state-copy p {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--zw-body-medium-line);
 }
 
 .gs-live-dot {
@@ -9092,39 +9048,52 @@ label.lk-hit {
   box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 14%, transparent);
 }
 
-.gs-live[data-state="ok"] .gs-live-dot { background: var(--md-sys-color-success); }
-.gs-live[data-state="stale"] .gs-live-dot { background: var(--md-sys-color-warning); }
-.gs-live[data-state="off"] .gs-live-dot { background: var(--md-sys-color-error); }
-.gs-live[data-state="standby"] .gs-live-dot { background: var(--md-sys-color-warning); }
-
-/* 采集状态是一句正文，不是贴边的小字：左右与卡片对齐，行高留够。 */
-.gs-status {
-  margin: 0;
-  padding-inline: var(--zw-card-padding);
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-body-medium-size);
-  line-height: var(--zw-body-medium-line);
+.gs-status-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zw-space-02) var(--zw-space-05);
+  padding-block-start: var(--zw-space-03);
+  border-block-start: var(--zw-border-width) solid var(--zw-hairline);
+  font-size: var(--md-sys-typescale-label-large-size);
+  font-variant-numeric: tabular-nums;
 }
 
-.gs-toolbar {
+.gs-status-meta li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--zw-space-02);
+}
+
+.gs-status-meta li > span {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.gs-toolbar,
+.gs-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--zw-space-03);
-  padding-inline: var(--zw-card-padding);
+  gap: var(--zw-space-02) var(--zw-space-03);
+}
+
+.gs-toolbar {
+  justify-content: space-between;
+  row-gap: var(--zw-space-03);
 }
 
 /* 两档周期是一条分段轨，不是下拉框：一眼看到现在选的是哪一档。 */
 .gs-seg {
-  display: inline-flex;
-  padding: 2px;
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-inline-size: 100%;
+  padding: var(--zw-space-01);
   border-radius: var(--md-sys-shape-corner-full);
   background: var(--zw-track);
 }
 
 .gs-seg button {
   min-height: var(--zw-size-control);
-  padding: 0 var(--zw-space-05);
+  padding: var(--zw-space-02) var(--zw-space-04);
   border: 0;
   border-radius: var(--md-sys-shape-corner-full);
   background: transparent;
@@ -9132,7 +9101,7 @@ label.lk-hit {
   font: inherit;
   font-size: var(--md-sys-typescale-label-large-size);
   font-weight: var(--md-sys-typescale-weight-emphasized);
-  cursor: pointer;
+  transition: background-color var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing);
 }
 
 .gs-seg button[aria-pressed="true"] {
@@ -9149,7 +9118,7 @@ label.lk-hit {
 .gs-shifts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--zw-space-04);
+  gap: var(--zw-space-03);
 }
 
 .gs-stat {
@@ -9157,14 +9126,14 @@ label.lk-hit {
   flex-direction: column;
   align-items: stretch;
   gap: var(--zw-space-02);
-  min-height: calc(var(--zw-space-10) * 1.7);
-  padding: var(--zw-space-04);
+  min-width: 0;
+  padding: var(--_gs-pad);
   border: var(--zw-border-width) solid var(--md-sys-color-outline);
   border-radius: var(--zw-radius-card);
   background: var(--zw-plate);
   color: var(--md-sys-color-on-surface);
   text-align: start;
-  cursor: pointer;
+  transition: background-color var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing);
 }
 
 .gs-stat[aria-pressed="true"] {
@@ -9194,6 +9163,7 @@ label.lk-hit {
 
 .gs-stat strong {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 4px;
   font-size: clamp(1.8rem, 5vw, 2.4rem);
@@ -9363,35 +9333,31 @@ label.lk-hit {
 
 /* —— 搜索与供应商筛选 —— */
 .gs-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--zw-space-03);
 }
 
-.gs-search {
-  flex: 1 1 18rem;
+.gs-suppliers .chip {
+  min-height: var(--zw-size-target);
+  max-inline-size: 100%;
+  white-space: normal;
 }
 
-.gs-suppliers {
-  flex: 1 1 auto;
+/* 标题、筛选、结果共享一组间距；只在进入清单时拉开章节间距。 */
+.gs-ledger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--zw-space-04);
+  margin-block-start: var(--zw-space-03);
 }
 
-/* —— 排序单列表 —— */
 .gs-list-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--zw-space-02) var(--zw-space-04);
-  padding-inline: var(--zw-card-padding);
-}
-
-.gs-list-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--zw-space-03);
 }
 
 .gs-list-head .section-title {
@@ -9777,64 +9743,21 @@ label.lk-hit {
   gap: var(--zw-space-02);
 }
 
-.gs-standby {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--zw-space-03);
-  margin: 0;
-  padding: var(--zw-space-03) var(--zw-space-04);
-  border: var(--zw-border-width) solid color-mix(in srgb, var(--md-sys-color-warning) 34%, transparent);
-  border-radius: var(--md-sys-shape-corner-large);
-  background: color-mix(in srgb, var(--md-sys-color-warning) 10%, var(--zw-plate));
-  color: var(--md-sys-color-on-surface);
-  font-size: var(--md-sys-typescale-body-small-size);
-  line-height: var(--md-sys-typescale-body-small-line-height);
-}
-
-.gs-standby > .i {
-  width: var(--zw-size-icon-small);
-  height: var(--zw-size-icon-small);
-  flex: none;
-  margin-block: 1px;
-  color: var(--md-sys-color-warning);
-}
-
-.gs-standby > span {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.gs-standby b {
-  color: var(--md-sys-color-on-surface);
-  font-size: var(--md-sys-typescale-body-medium-size);
-}
-
-.gs-standby span span {
-  color: var(--md-sys-color-on-surface-variant);
-}
-
 .gs-issue {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--zw-space-02);
-  margin: 0;
-  padding: var(--zw-space-02) var(--zw-space-03);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--zw-space-03);
+  padding: var(--zw-space-03) var(--zw-space-04);
   border-radius: var(--md-sys-shape-corner-medium);
-  background: color-mix(in srgb, var(--md-sys-color-error) 10%, var(--zw-plate));
-  color: var(--md-sys-color-on-surface);
-  font-size: var(--md-sys-typescale-body-small-size);
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+  font-size: var(--md-sys-typescale-body-medium-size);
 }
 
 .gs-issue .i {
   width: var(--zw-size-icon-small);
   height: var(--zw-size-icon-small);
-  color: var(--md-sys-color-error);
-}
-
-.gs-issue b {
-  color: var(--md-sys-color-error);
 }
 
 .gs-pager {
@@ -9850,22 +9773,13 @@ label.lk-hit {
   font-size: var(--md-sys-typescale-body-small-size);
 }
 
-@media (min-width: 600px) {
-  .gs-metrics {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 520px) {
-  .gs-hero {
-    grid-template-columns: auto minmax(0, 1fr);
-    padding: var(--zw-space-04) var(--zw-space-04) var(--zw-space-05);
+@container (max-width: 28rem) {
+  .gs-seg {
+    inline-size: 100%;
   }
 
-  .gs-live {
-    grid-column: 1 / -1;
-    justify-self: start;
-    margin-inline-start: 0;
+  .gs-toolbar {
+    justify-content: flex-start;
   }
 
   .gs-shifts {
@@ -9891,6 +9805,8 @@ label.lk-hit {
 }
 
 @media (forced-colors: active) {
+  .gs-state-card,
+  .gs-issue,
   .gs-stat,
   .gs-order,
   .gs-metrics > div,
@@ -10693,6 +10609,14 @@ label.lk-hit {
   .scope-state,
   .scope-pick {
     border: 1px solid CanvasText;
+  }
+}
+
+/* 移动浏览器可能自动放大字号不足 16px 的输入。放在各页面的控件样式之后，
+   覆盖专用输入框，同时不限制用户主动缩放。 */
+@media (max-width: 839.98px), (any-pointer: coarse) {
+  html body :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), textarea, select) {
+    font-size: max(16px, var(--md-sys-typescale-body-large-size));
   }
 }
 

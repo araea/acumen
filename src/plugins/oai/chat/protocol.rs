@@ -73,19 +73,19 @@ fn repair_reply_markers(raw: &str) -> Cow<'_, str> {
     static UNCLOSED: OnceLock<regex::Regex> = OnceLock::new();
     let broken = BROKEN.get_or_init(|| {
         regex::Regex::new(
-            r"(?mi)^([ \t]*)[\[［][ \t]*reply[ \t]*\r?\n[ \t]*[:：][ \t]*([0-9A-Za-z_-]+)(?:[ \t]*[\]］])?[ \t]*(?:\r?\n[ \t]*)?",
+            r"(?mi)^([ \t]*)[\[［][ \t]*(?:reply|quote)[ \t]*\r?\n[ \t]*[:：][ \t]*([0-9A-Za-z_-]+)(?:[ \t]*[\]］])?[ \t]*(?:\r?\n[ \t]*)?",
         )
         .unwrap()
     });
     let without_id = WITHOUT_ID.get_or_init(|| {
         regex::Regex::new(
-            r"(?mi)^([ \t]*)[\[［][ \t]*reply[ \t]*\r?\n[ \t]*[\]］][ \t]*(?:\r?\n[ \t]*)?",
+            r"(?mi)^([ \t]*)[\[［][ \t]*(?:reply|quote)[ \t]*\r?\n[ \t]*[\]］][ \t]*(?:\r?\n[ \t]*)?",
         )
         .unwrap()
     });
     let unclosed = UNCLOSED.get_or_init(|| {
         regex::Regex::new(
-            r"(?mi)^([ \t]*)[\[［][ \t]*reply[ \t]*[:：][ \t]*([0-9A-Za-z_-]+)(?:[ \t]*[\]］])?",
+            r"(?mi)^([ \t]*)[\[［][ \t]*(?:reply|quote)[ \t]*[:：][ \t]*([0-9A-Za-z_-]+)(?:[ \t]*[\]］])?",
         )
         .unwrap()
     });
@@ -105,7 +105,7 @@ pub(crate) fn is_reply_fragment(text: &str) -> bool {
     static ORPHAN: OnceLock<regex::Regex> = OnceLock::new();
     let orphan = ORPHAN.get_or_init(|| {
         regex::Regex::new(
-            r"(?i)^(?:[\[［]\s*reply(?:\s*[:：]\s*[0-9A-Za-z_-]+)?\s*[\]］]?|[:：]\s*[0-9A-Za-z_-]{5,128}\s*[\]］]?)$",
+            r"(?i)^(?:[\[［]\s*(?:reply|quote)(?:\s*[:：]\s*[0-9A-Za-z_-]+)?\s*[\]］]?|[:：]\s*[0-9A-Za-z_-]{5,128}\s*[\]］]?)$",
         )
         .unwrap()
     });
@@ -120,7 +120,9 @@ pub(crate) fn is_split_reply_pair(first: &str, second: &str) -> bool {
         regex::Regex::new(r"^[:：]\s*[0-9A-Za-z_-]{5,128}\s*[\]］]?$").unwrap()
     });
     let first = first.trim();
-    (first.eq_ignore_ascii_case("[reply") || first.eq_ignore_ascii_case("［reply"))
+    first
+        .strip_prefix(['[', '［'])
+        .is_some_and(|name| name.eq_ignore_ascii_case("reply") || name.eq_ignore_ascii_case("quote"))
         && continuation.is_match(second.trim())
 }
 
@@ -148,6 +150,7 @@ pub(crate) enum Quote {
 }
 
 /// 摘掉每一行行首的 `[reply]` / `[reply:消息号]`，返回剩下的正文与第一个标记。
+/// `[quote]` 是模型偶尔写出的同义标记，只在行首识别；提示词统一使用 `[reply]`。
 ///
 /// 那是文字路径的写法：行首写它，代码替你挂上引用。走工具发言时引用由
 /// `reply_to` 参数管，模型却时常照着文字路径的习惯把标记也写进 `text`——
@@ -157,7 +160,7 @@ pub(crate) enum Quote {
 pub(crate) fn take_reply_markers(text: &str) -> (Cow<'_, str>, Option<Quote>) {
     static MARKER: OnceLock<regex::Regex> = OnceLock::new();
     let marker = MARKER.get_or_init(|| {
-        regex::Regex::new(r"(?mi)^([ \t]*)[\[［]\s*reply\s*(?:[:：]\s*([^\]］\s]+)\s*)?[\]］][ \t]*")
+        regex::Regex::new(r"(?mi)^([ \t]*)[\[［]\s*(?:reply|quote)\s*(?:[:：]\s*([^\]］\s]+)\s*)?[\]］][ \t]*")
             .unwrap()
     });
     let Some(first) = marker.captures(text) else {

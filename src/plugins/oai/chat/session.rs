@@ -1173,7 +1173,7 @@ impl Session {
                             _ => None,
                         })
                         .collect::<Vec<_>>()
-                        .join(" ");
+                        .join("\n");
                     // 翻过群记录的，翻到的原文也算眼前：它回头看的话有出处，不是从记忆里搬来的。
                     let seen = if self.consulted.is_empty() {
                         turns.clone()

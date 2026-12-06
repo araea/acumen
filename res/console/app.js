@@ -443,13 +443,10 @@
     );
   }
 
-  /* 胶囊跟着当前格走。切换页面时先记住它现在的位置，再在 ~320ms 内
-     逐帧追到新格（新格自己也在随 flex 过渡伸展），所以胶囊像被「带」过去，
-     不是凭空跳过去。首帧、缩放、断点切换与减少动态都直接落位。
-     只有长按拖动时它才化成液态玻璃透镜（见 app.css 的 .nav[data-glass]）：
-     点一下换页不化成透镜——那层 SVG 滤镜每帧都要重采样，手机上就是一次掉帧。 */
+  /* 只有胶囊滑动，格子与底座始终不变。首帧、尺寸变化与减少动态时直接落位。 */
   let navPillFrame = 0;
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const zoomed = () => Math.abs((window.visualViewport?.scale ?? 1) - 1) > 0.015;
 
   /** 把盒子的位置与尺寸写进胶囊。透镜的形变也走这里，不碰 CSS 的 scale。 */
   function placePill(pill, box) {
@@ -477,10 +474,8 @@
     placePill(pill, { x, y: box.y - (h - box.h) / 2, w, h });
   }
 
-  /* 胶囊是一枚真弹簧（M3E spatial：stiffness 520、damping 0.86，几乎不过冲），
-     不是定长的缓动：每帧量一次当前格（它自己也在随 flex 伸展），按弹簧积分追过去。
-     连点几格时不从头再来，而是带着当前的速度转向——胶囊像被手推着走，不会一顿一顿。 */
-  const NAV_SPRING = { stiffness: 520, damping: 0.86 };
+  /* M3E spatial 弹簧只驱动指示器。临界阻尼收住边界，连点时沿当前速度转向。 */
+  const NAV_SPRING = { stiffness: 520, damping: 1 };
   let navSpring = null;
 
   function stepSpring(axis, target, dt) {
@@ -496,43 +491,32 @@
     const item = nav?.querySelector('.nav-item[aria-current="page"]');
     if (!nav || !pill || !item) return;
 
-    const measure = (element) => {
-      const navRect = nav.getBoundingClientRect();
-      const rect = element.getBoundingClientRect();
-      return {
-        x: rect.left - navRect.left - nav.clientLeft,
-        y: rect.top - navRect.top - nav.clientTop,
-        w: rect.width,
-        h: rect.height,
-      };
-    };
+    const target = navBox(item);
+    const width = nav.clientWidth;
+    const height = nav.clientHeight;
     const first = !pill.dataset.painted;
     pill.dataset.painted = "1";
-    const moving = animate && !first && !calm();
+    const moving = animate && !first && !calm() && !zoomed();
     if (!moving) {
       cancelAnimationFrame(navPillFrame);
       navSpring = null;
       delete nav.dataset.glass;
-      placePill(pill, measure(item));
+      placePill(pill, target);
       return;
     }
 
     // 弹簧没在跑：从胶囊现在画着的位置出发（也可能是拖选松手的地方），速度归零。
     if (!navSpring) {
-      const from = measure(pill);
+      const from = navBox(pill);
       navSpring = {
         x: { p: from.x, v: 0 }, y: { p: from.y, v: 0 },
         w: { p: from.w, v: 0 }, h: { p: from.h, v: 0 },
       };
     }
-    // 格子的 flex 过渡要跑完 --zw-nav-duration，弹簧至少跟这么久，免得追到半路的目标就停。
-    const minimum = parseFloat(getComputedStyle(nav).getPropertyValue("--zw-nav-duration")) || 0;
-    const start = performance.now();
-    let last = start;
+    let last = performance.now();
     delete nav.dataset.glass;
     cancelAnimationFrame(navPillFrame);
     const step = (now) => {
-      const target = measure(nav.querySelector('.nav-item[aria-current="page"]') || item);
       let dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       // 半隐式欧拉，切成 4ms 一小步：低帧率时也稳，不会弹飞。
@@ -542,9 +526,11 @@
         dt -= h;
       }
       const s = navSpring;
-      const box = { x: s.x.p, y: s.y.p, w: s.w.p, h: s.h.p };
+      const x = Math.max(0, Math.min(width - 1, s.x.p));
+      const y = Math.max(0, Math.min(height - 1, s.y.p));
+      const box = { x, y, w: Math.min(s.w.p, width - x), h: Math.min(s.h.p, height - y) };
       const settled = ["x", "y", "w", "h"].every((key) => Math.abs(s[key].p - target[key]) < 0.3 && Math.abs(s[key].v) < 8);
-      if (settled && now - start >= minimum) {
+      if (settled || calm()) {
         navSpring = null;
         placePill(pill, target);
         return;
@@ -564,15 +550,10 @@
     const key = `${rect.width.toFixed(1)}x${rect.height.toFixed(1)}`;
     if (pill.dataset.navSize === key && pill.dataset.painted) return;
     pill.dataset.navSize = key;
-    cancelAnimationFrame(navPillFrame);
-    nav.classList.add("nav-snap");
     paintNavPill(false);
-    requestAnimationFrame(() => nav.classList.remove("nav-snap"));
   }
 
-  /* —— 长按拖选（compact） ——
-     按住底栏不松手，五格先摊成等宽，胶囊跟着手指走；松手落在最近的一格并
-     展开。短按、键盘与桌面导航轨都不受影响。 */
+  /* 窄屏按住或横拖时，只有胶囊跟手；轻点仍由原生链接处理。 */
   function bindNavDrag() {
     const nav = $("#nav");
     if (!nav) return;
@@ -588,7 +569,7 @@
       }
     };
 
-    /* 摊平之后的几何：五格等宽，胶囊宽高与一格一致。 */
+    /* 格子一直等宽，胶囊宽高与一格一致。 */
     const metrics = () => {
       const cs = getComputedStyle(nav);
       const padL = parseFloat(cs.paddingLeft) || 0;
@@ -650,7 +631,7 @@
     };
 
     const activate = (x) => {
-      if (!drag || drag.active || !compactNav.matches) return;
+      if (!drag || drag.active || !compactNav.matches || calm() || zoomed()) return;
       drag.active = true;
       clearTimeout(drag.timer);
       cancelAnimationFrame(navPillFrame);
@@ -666,9 +647,8 @@
       const dx = event.clientX - drag.x0;
       const dy = event.clientY - drag.y0;
       if (!drag.active) {
-        // 只把「明显竖直」的移动当滚动让开；手指的轻微抖动不取消拖选。
-        if (Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx) * 2) return cleanup();
-        if (Math.abs(dx) < 8) return;
+        if (Math.abs(dy) >= SWIPE_GATE && Math.abs(dx) < Math.abs(dy) * SWIPE_TILT) return cleanup();
+        if (Math.abs(dx) < SWIPE_GATE || Math.abs(dx) < Math.abs(dy) * SWIPE_TILT) return;
         activate(event.clientX);
       }
       if (!drag?.active) return;
@@ -680,15 +660,7 @@
       if (!drag || event.pointerId !== drag.id) return;
       const state = drag;
       cleanup();
-      if (!state.active) {
-        // 触摸短按：click 可能已被 preventDefault 吃掉，这里自己导航一次。
-        if (state.pointerType !== "mouse") {
-          suppressClickUntil = performance.now() + 150;
-          if (state.target !== state.original) location.hash = "#/" + state.target;
-          else scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
-        }
-        return;
-      }
+      if (!state.active) return;
       // 拖完松手时浏览器还会补一个 click：吃掉它，只走这里的落格。
       suppressClickUntil = performance.now() + 150;
       nav.classList.remove("nav-dragging");
@@ -712,22 +684,15 @@
       paintNavPill(true);
     };
 
-    // Android 的长按菜单与 iOS 的链接预览都从 touchstart 的默认动作开始；
-    // 这里一并关掉，tap 由上面的 pointerup 自己落格。
-    nav.addEventListener("touchstart", (event) => {
-      // pointerdown 先到（drag 已建立）才接管；不支持 Pointer Events 的浏览器
-      // 不会进这里，链接的原生 click 仍然可用。
-      if (drag && compactNav.matches && event.cancelable) event.preventDefault();
-    }, { passive: false });
-
     nav.addEventListener("pointerdown", (event) => {
-      if (!compactNav.matches || drag) return;
+      if (!compactNav.matches || calm() || zoomed()) return;
+      if (drag && event.pointerId !== drag.id) cancel();
+      if (drag || event.isPrimary === false) return;
       if (event.pointerType === "mouse" && event.button !== 0) return;
       const item = event.target.closest(".nav-item");
       if (!item) return;
       drag = {
         id: event.pointerId,
-        pointerType: event.pointerType,
         x0: event.clientX,
         y0: event.clientY,
         active: false,
@@ -735,9 +700,6 @@
         target: item.dataset.nav,
         timer: 0,
       };
-      // 触摸 / 手写笔：从按下这一刻就接管，别让浏览器把长按解释成
-      // 文本选择、链接拖拽或系统菜单。短按由 up 里自己落格。
-      if (event.pointerType !== "mouse") event.preventDefault();
       drag.timer = setTimeout(() => activate(drag.x0), 180);
       addEventListener("pointermove", move, { passive: false });
       addEventListener("pointerup", up);
@@ -791,16 +753,13 @@
 
      - **下一张纸是画在固定层里的。** 目标页得在手指还没到之前就看得见，所以滑动开始时
        把目标页画进一层 position: fixed 的纸里：横向跟手，纵向按它自己上次的滚动位置摆好。
-       落页时真正的页面已经画在下面，撤掉这一层就完成，不会闪一下白。正页一边走一边
-       退后 3%（缩放），两张纸因此有前后；落页时它整张移出屏幕，这点缩放看不见。
-     - **不碰 touch-action 的老规矩。** body 是 manipulation、导航坞是 none；这里只给
-       .main 设 pan-y：竖直留给浏览器滚动，横向留给我们，pinch 缩放也还在（WCAG 1.4.4）。
-       横滑的容器（芯片、选项卡、模板位）在 app.css 里各自把 touch-action 改回 auto。
+       落页时真正的页面已画在下面，撤掉这一层就完成；全程只平移，不缩放正文。
+     - **单指竖滑与双指缩放交给浏览器。** 只有明确的单指横滑才翻页；放大阅读或减少动态时不接管。
      - **拖动中不改 aria-current。** 只让胶囊跟手——它是视觉焦点；落页那一下才换选中格，
        读屏不会因为手指抖一下就报一次「已选中」。 */
 
   const SWIPE_GATE = 10;        // 横向走过这么多才算一次滑动，短按仍然是短按
-  const SWIPE_TILT = 1.15;      // 竖向超过横向的这个倍数，就当用户是在滚动
+  const SWIPE_TILT = 1.35;      // 横向必须明显大于竖向，斜向滚动时不抢手势
   const swipe = {
     drag: null,
     layer: null,
@@ -825,7 +784,7 @@
     Math.sign(dx) * width * 0.2 * (1 - Math.exp(-Math.abs(dx) / (width * 0.34)));
 
   function swipeAvailable() {
-    if (!token || lifecycle.stopped || swipe.settling || swipe.drag || !shown) return false;
+    if (!token || lifecycle.stopped || swipe.settling || swipe.drag || !shown || calm() || zoomed()) return false;
     // 插件详情是「列表 → 详情」的下一层，横滑退出会和返回手势打架，不参与翻页。
     if (shown.arg) return false;
     if (!$("#view") || $("dialog[open]")) return false;
@@ -890,6 +849,7 @@
   function swipePaintAt(d, out) {
     if (!d?.locked) return;
     const width = viewportW();
+    out = d.step * Math.max(-width, Math.min(0, d.step * out));
     const k = Math.min(1, Math.abs(out) / width);
     d.painted = out;
     // 正页与手指 1:1：page 里缩放过的字会发虚，而「手指走了 100px、纸只走 98px」
@@ -944,12 +904,6 @@
       w: a.w + (b.w - a.w) * k,
       h: a.h + (b.h - a.h) * k,
     };
-    // 胶囊离开之后，原来那格的标签跟着收（app.css 的 .nav[data-swipe]）：
-    // 悬浮的药丸滑到一半时，字不该还探在丸子的左沿外面。
-    nav.dataset.swipe = "";
-    nav.style.setProperty("--zw-swipe", k.toFixed(3));
-    // 翻页时不化成液态玻璃：那是一枚跟着手指的「焦点」，不是被端起来的透镜。
-    // 实心药丸在两格之间走，压在哪一格上，那一格的图标就透出来，一眼看得出走到哪了。
     placePill(pill, box);
   }
 
@@ -971,7 +925,7 @@
       const w0 = Math.sqrt(SWIPE_SPRING.stiffness);
       // 只夹住越过终点的那一边：回弹时别滑过 0（页边会露出底色），落页时别越过终点。
       // 另一边留给初速——松手那一刻手指还在动，步子本来就该先冲出去一点。
-      const stop = (x) => (to < 0 ? Math.max(to, x) : Math.min(to, x));
+      const stop = (x) => (from < to ? Math.min(to, x) : Math.max(to, x));
       let p = from;
       let v = Number(velocity) || 0;
       // 第一帧只用来对齐时间：从松手到第一帧之间隔了多久，不该一次性补进位移里，
@@ -979,7 +933,8 @@
       let last = 0;
       const step = (now) => {
         // 被后来的手势接管了：这一趟就地收手，收尾交给接管者。
-        if (gen !== swipe.gen) return;
+        if (gen !== swipe.gen) return done();
+        if (calm()) return land();
         if (!last) { last = now; requestAnimationFrame(step); return; }
         let dt = Math.min(0.032, Math.max(0, (now - last) / 1000));
         last = now;
@@ -1012,11 +967,6 @@
       view.style.transform = "";
       view.style.willChange = "";
       delete view.dataset.swiping;
-    }
-    const nav = $("#nav");
-    if (nav) {
-      delete nav.dataset.swipe;
-      nav.style.removeProperty("--zw-swipe");
     }
   }
 
@@ -1089,11 +1039,11 @@
       const dy = event.clientY - d.y0;
       if (!d.locked) {
         // 明显是在上下滚：把这次手势还给浏览器，别拦着人读页面。
-        if (Math.abs(dy) > SWIPE_GATE && Math.abs(dy) > Math.abs(dx) * SWIPE_TILT) {
+        if (Math.abs(dy) >= SWIPE_GATE && Math.abs(dx) < Math.abs(dy) * SWIPE_TILT) {
           swipe.drag = null;
           return;
         }
-        if (Math.abs(dx) < SWIPE_GATE) return;
+        if (Math.abs(dx) < SWIPE_GATE || Math.abs(dx) < Math.abs(dy) * SWIPE_TILT) return;
         swipeLock(d, dx);
       }
       const now = performance.now();
@@ -1126,11 +1076,12 @@
       swipe.suppressClickUntil = performance.now() + 250;
       const width = viewportW();
       // 松手那一刻的速度（px/s）原样交给弹簧：甩出去就顺着劲走完，慢慢推就慢慢收回。
-      d.release = Math.abs(d.offset) > 1 ? d.velocity * 1000 : 0;
-      const toward = Math.sign(d.offset) * d.release;
-      const far = Math.abs(d.offset) > Math.min(width * 0.3, 200);
+      const distance = -d.step * d.offset;
+      d.release = distance > 1 && performance.now() - d.lastT < 90 ? d.velocity * 1000 : 0;
+      const toward = -d.step * d.release;
+      const far = distance > Math.min(width * 0.3, 200);
       const flick = toward > 320;
-      const go = Boolean(d.target) && Math.abs(d.offset) > 16 && (far || flick);
+      const go = Boolean(d.target) && distance > 16 && (far || flick);
       if (go && hasFormDrafts()) {
         snackbar("这一页还有没保存的修改，先保存或放弃再换页", "warning");
         void swipeRevert(d);
@@ -4220,41 +4171,50 @@
 
   const glesKinds = (order) => (order.kinds?.length ? order.kinds : [order.kind]).filter(Boolean);
 
-  function glesSection(plugin) {
-    setTimeout(() => glesMount(plugin), 0);
-    return h`<section class="section gs" id="gs-panel" aria-label="远天排序台" aria-busy="true">
+  function glesSection(plugin, heading) {
+    setTimeout(() => glesMount(plugin, `h${Math.min(Number(heading[1]) + 1, 6)}`), 0);
+    return h`<section class="section gs" id="gs-panel" aria-labelledby="gs-title">
       <header class="card gs-hero">
         <span class="gs-hero-mark">${icon("gles-mark")}</span>
         <div class="gs-hero-copy">
           <p class="gs-eyebrow">1081 / YT01 · 出库管理 PDO</p>
-          <h3>远天排序台</h3>
+          ${raw(`<${heading} class="gs-title" id="gs-title">`)}远天排序台${raw(`</${heading}>`)}
           <p class="gs-hero-sub">物产、乔路铭 SOG / SOO · 美辰 SOG · 生产日 07:00 起</p>
         </div>
-        <span class="gs-live" data-gs-live data-state="wait"><span class="gs-live-dot" aria-hidden="true"></span><span data-gs-live-text>正在读取</span></span>
+        <div class="gs-state-card" data-gs-state="wait">
+          <div class="gs-state" role="status" aria-atomic="true">
+            <span class="gs-state-icon" data-gs-state-icon>${icon("schedule")}</span>
+            <div class="gs-state-copy"><b data-gs-state-title>正在读取仓库快照</b><p data-gs-state-detail hidden></p></div>
+          </div>
+          <ul class="gs-status-meta" data-gs-meta hidden></ul>
+        </div>
       </header>
       <div class="gs-toolbar">
         <div class="gs-seg" role="group" aria-label="生产周期">
           <button type="button" data-gs-previous="false" aria-pressed="true">当前周期</button>
           <button type="button" data-gs-previous="true" aria-pressed="false">上一完整周期</button>
         </div>
-        <button type="button" class="btn btn-tonal" data-gs-refresh>${icon("refresh")}刷新</button>
-        <button type="button" class="btn btn-text" data-gs-settings>${icon("settings")}推送设置</button>
+        <div class="gs-actions">
+          <button type="button" class="btn btn-tonal" data-gs-refresh>${icon("refresh")}刷新快照</button>
+          <button type="button" class="btn btn-text" data-gs-settings>${icon("settings")}推送设置</button>
+        </div>
       </div>
-      <p class="section-meta gs-status" role="status" data-gs-status>正在读取仓库快照…</p>
-      <div data-gs-issues></div>
-      <div data-gs-content><div class="progress" role="progressbar" aria-label="正在读取排序台"></div></div>
+      <div class="gs-issues" data-gs-issues hidden></div>
+      <div class="gs-content" data-gs-content aria-busy="true"><div class="progress" role="progressbar" aria-label="正在读取排序台"></div></div>
     </section>`;
   }
 
-  function glesMount(plugin) {
+  function glesMount(plugin, listHeading) {
     const root = $("#gs-panel");
     if (!root || root.dataset.bound) return;
     root.dataset.bound = "1";
     const content = $("[data-gs-content]", root),
-      status = $("[data-gs-status]", root),
       issues = $("[data-gs-issues]", root),
-      live = $("[data-gs-live]", root),
-      liveText = $("[data-gs-live-text]", root);
+      state = $("[data-gs-state]", root),
+      stateIcon = $("[data-gs-state-icon]", root),
+      stateTitle = $("[data-gs-state-title]", root),
+      stateDetail = $("[data-gs-state-detail]", root),
+      meta = $("[data-gs-meta]", root);
     const PAGE = 12,
       cache = new Map(),
       expanded = new Set(),
@@ -4294,25 +4254,26 @@
     const summaryCard = () => {
       const r = current(), s = r[view];
       const pending = view === "night" && r.now < r.start + 43200;
+      const unavailable = !r.through || pending;
       const suppliers = Object.entries(s.suppliers || {});
       const qty = Object.entries(s.units || {}).map(([u, n]) => `${num(n)} ${u}`).join(" · ");
       return h`<div class="card gs-summary">
         <div class="gs-summary-head">
           <div class="gs-total">
             <span class="gs-label">${pending ? "夜班尚未开始" : `${label[view]}单据`}</span>
-            <strong>${pending ? "—" : num(s.docs)}<small>单</small></strong>
+            <strong>${unavailable ? "—" : num(s.docs)}${unavailable ? "" : h`<small>单</small>`}</strong>
           </div>
           <div class="gs-types">
-            <span class="gs-type"><em>SOG</em><b>${pending ? "—" : s.sog}</b></span>
-            <span class="gs-type"><em>SOO</em><b>${pending ? "—" : s.soo}</b></span>
+            <span class="gs-type"><em>SOG</em><b>${unavailable ? "—" : s.sog}</b></span>
+            <span class="gs-type"><em>SOO</em><b>${unavailable ? "—" : s.soo}</b></span>
             ${s.mixed ? h`<span class="gs-type gs-type-mixed" title="同一看板同时有 SOG / SOO，只计一单"><em>共板</em><b>${s.mixed}</b></span>` : ""}
           </div>
         </div>
         <p class="gs-summary-note">同一看板号只计一单；共单在相关供应商分别列入。</p>
         <dl class="gs-metrics">
           <div><dt>供应商</dt><dd>${suppliers.length ? suppliers.map(([name, n]) => h`<span class="gs-metric-supplier">${name}<b>${n}</b></span>`) : "暂无"}</dd></div>
-          <div><dt>推算序数</dt><dd>${num(s.sequences)}<small>序</small></dd></div>
-          <div><dt>看板明细</dt><dd>${num(s.lines)}<small>行</small></dd></div>
+          <div><dt>推算序数</dt><dd>${unavailable ? "—" : h`${num(s.sequences)}<small>序</small>`}</dd></div>
+          <div><dt>看板明细</dt><dd>${unavailable ? "—" : h`${num(s.lines)}<small>行</small>`}</dd></div>
           <div><dt>需求量</dt><dd>${qty || "未提供"}</dd></div>
         </dl>
         ${s.missing ? h`<p class="gs-alert">${icon("warning")}<span>${s.missing} 单明细待齐，需求量未计入。</span></p>` : ""}
@@ -4339,7 +4300,7 @@
       let title, hint;
       if (!r.through) {
         title = "还没有成功采集仓库";
-        hint = "等待首次同步；这不代表今天没有单。";
+        hint = "尚无可展示的快照，不代表这个周期没有单。";
       } else if (query || supplier) {
         title = "没有匹配的排序单";
         hint = "换个关键词，或把供应商筛选切回全部。";
@@ -4422,11 +4383,7 @@
       const pages = Math.max(1, Math.ceil(list.length / PAGE));
       page = Math.min(page, pages - 1);
       const slice = list.slice(page * PAGE, page * PAGE + PAGE);
-      return h`<div class="gs-list-head">
-          <div class="gs-list-title"><h4 class="section-title">排序单</h4><span class="section-meta">${num(list.length)} 单</span></div>
-          <span class="section-meta">按出单时间倒序 · 点开看板</span>
-        </div>
-        ${slice.length ? h`<div class="gs-orders">${slice.map(orderCard)}</div>` : emptyState()}
+      return h`${slice.length ? h`<div class="gs-orders">${slice.map(orderCard)}</div>` : emptyState()}
         ${pages > 1 ? h`<nav class="gs-pager" aria-label="排序单分页">
           <button type="button" class="btn btn-tonal" data-gs-page="-1"${attr(!page, "disabled")}>上一页</button>
           <span>第 ${page + 1} / ${pages} 页</span>
@@ -4464,58 +4421,67 @@
     const renderOrders = () => {
       const host = $("[data-gs-orders-host]", content);
       if (host) put(host, ordersMarkup());
+      const count = $("[data-gs-count]", content);
+      const label = `${num(visibleOrders().length)} 单`;
+      if (count && count.textContent !== label) count.textContent = label;
       hydrateOpen();
     };
 
     const render = () => {
       if (!model) return;
       syncPeriod();
+      const filters = filterBar();
       put(content, h`<div class="gs-shifts" role="group" aria-label="选择班次">
           ${statCard("day", "light_mode")}${statCard("night", "dark_mode")}${statCard("total", "date_range")}
         </div>
         ${summaryCard()}
-        ${filterBar()}
-        <div data-gs-orders-host>${ordersMarkup()}</div>`);
+        <section class="gs-ledger" aria-labelledby="gs-list-title">
+          <header class="gs-list-head">
+            ${raw(`<${listHeading} class="section-title" id="gs-list-title">`)}排序单${raw(`</${listHeading}>`)}
+            <span class="section-meta" data-gs-count role="status">${num(visibleOrders().length)} 单</span>
+          </header>
+          ${filters}
+          <div class="gs-results" data-gs-orders-host>${ordersMarkup()}</div>
+        </section>`);
       hydrateOpen();
     };
 
+    const paintState = (kind, glyph, title, detail = "") => {
+      if (state.dataset.gsState !== kind) {
+        state.dataset.gsState = kind;
+        put(stateIcon, icon(glyph));
+      }
+      // 自动刷新不重复播报没变的状态；时间读数不放进 live region。
+      if (stateTitle.textContent !== title) stateTitle.textContent = title;
+      if (stateDetail.textContent !== detail) stateDetail.textContent = detail;
+      stateDetail.hidden = !detail;
+    };
+
     const paintStatus = (data) => {
-      const r = data.report, lag = r.through ? r.now - r.through : null;
-      const stale = lag != null && lag > 60;
+      const r = data.report, lag = r.through ? r.now - r.through : 0;
       const wifi = data.wifi;
-      const standby = Boolean(wifi?.required) && !wifi.connected;
+      if (!plugin.on) paintState("off", "info", "插件已停用", "停止采集与推送，仍可查看已保留的快照。");
+      else if (wifi?.required && !wifi.connected) {
+        paintState("standby", "cloud", "仓库 Wi-Fi 待机", `连上「${wifi.required}」后自动恢复采集；待机期间只显示已采集的数据。`);
+      } else if (!r.through) paintState("wait", "schedule", "等待首次采集");
+      else if (previous) paintState("history", "schedule", "上一生产周期快照");
+      else if (lag > 60) paintState("stale", "schedule", "采集暂未更新", `距上次采集已过 ${Math.floor(lag / 60)} 分钟。`);
+      else paintState("ok", "check_circle", "实时同步");
       const parts = [
-        `${glesDate(r.start).slice(0, 5)} 生产日`,
-        `${plugin.on ? "最近采集" : "插件已停用，最后采集"} ${glesDate(r.through)}`,
+        ["生产日", glesDate(r.start).slice(0, 5)],
+        ["最近采集", glesDate(r.through)],
+        ...(data.sent_at ? [["微信回执", `${glesDate(data.sent_at, true)}（本批最久 ${data.latency ?? 0} 秒）`]] : []),
       ];
-      if (stale && !standby) parts.push(`数据滞后 ${Math.max(1, Math.floor(lag / 60))} 分钟`);
-      if (data.sent_at) parts.push(`微信回执 ${glesDate(data.sent_at, true)}（本批最久 ${data.latency ?? 0} 秒）`);
-      status.textContent = standby
-        ? `未连接「${wifi.required}」，已低耗待机；连上后自动恢复采集。${parts.join(" · ")}`
-        : parts.join(" · ");
-      live.dataset.state = !plugin.on ? "off" : standby ? "standby" : !r.through ? "wait" : stale ? "stale" : "ok";
-      liveText.textContent = !plugin.on
-        ? "插件已停用"
-        : standby
-          ? "仓库 Wi-Fi 待机"
-          : !r.through
-            ? "等待首采"
-            : stale
-              ? `${Math.max(1, Math.floor(lag / 60))} 分钟前`
-              : "实时同步";
+      put(meta, parts.map(([label, value]) => h`<li><span>${label}</span><b>${value}</b></li>`));
+      meta.hidden = false;
       const entries = Object.entries(data.issues || {});
-      // Wi-Fi 待机不是故障：用一条中性的说明，和真正的采集问题分开。
-      put(issues, standby || entries.length
-        ? h`<div class="gs-issues">
-            ${standby ? h`<p class="gs-standby" role="status">${icon("cloud")}<span><b>仓库 Wi-Fi 待机</b><span>连上「${wifi.required}」后自动恢复；期间不登录、不拉清单，只保留已采到的数据。</span></span></p>` : ""}
-            ${entries.map(([name, message]) => h`<p class="gs-issue">${icon("warning")}<b>${name}</b><span>${message}</span></p>`)}
-          </div>`
-        : "");
+      issues.hidden = entries.length === 0;
+      put(issues, entries.map(([name, message]) => h`<p class="gs-issue">${icon("warning")}<span><b>${name}</b> ${message}</span></p>`));
     };
 
     async function load(reset = false) {
       const req = ++generation;
-      status.textContent = "正在刷新…";
+      content.setAttribute("aria-busy", "true");
       try {
         const data = await api(`/gles?previous=${previous}`);
         if (req !== generation || !root.isConnected) return;
@@ -4526,13 +4492,12 @@
         render();
         paintStatus(data);
       } catch (error) {
-        if (req === generation) {
-          status.textContent = error.message;
-          live.dataset.state = "off";
-          liveText.textContent = "读取失败";
+        if (req === generation && root.isConnected) {
+          paintState("error", "error", "未能读取快照", error.message);
+          if (!model) put(content, "");
         }
       } finally {
-        if (req === generation) root.removeAttribute("aria-busy");
+        if (req === generation) content.removeAttribute("aria-busy");
       }
     }
 
@@ -4570,7 +4535,7 @@
         const step = Number(turn.dataset.gsPage);
         page += step;
         renderOrders();
-        $(`[data-gs-page="${step}"]`, content)?.focus({ preventScroll: true });
+        ($(`[data-gs-page="${step}"]:enabled`, content) || $("[data-gs-page]:enabled", content))?.focus({ preventScroll: true });
         return;
       }
       const supplierChip = event.target.closest("[data-gs-supplier]");

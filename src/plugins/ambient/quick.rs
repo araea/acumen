@@ -62,10 +62,10 @@ pub(super) fn wants(config: &AmbientConfig, facts: Facts, roll: f32) -> bool {
 /// 模型的输出 → 能发的一句；不是一句短话（沉默、带标记、太长、带链接）就是 `None`。
 pub(super) fn clean(raw: &str) -> Option<String> {
     let line = raw.lines().map(str::trim).find(|line| !line.is_empty())?;
-    if line.starts_with('[') || line.contains("[silent]") || is_provider_noise(line) {
+    let line = line.trim_matches(|c: char| "「」“”\"'`。.".contains(c) || c.is_whitespace());
+    if line.starts_with(['[', '［']) || line.contains("[silent]") || is_provider_noise(line) {
         return None;
     }
-    let line = line.trim_matches(|c: char| "「」“”\"'`。.".contains(c) || c.is_whitespace());
     let count = line.chars().count();
     if count == 0 || count > MAX_CHARS || line.contains(['@', '\\']) || line.contains("http") {
         return None;

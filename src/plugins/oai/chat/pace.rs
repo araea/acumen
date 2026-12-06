@@ -348,6 +348,7 @@ fn build_message(body: &str) -> (Message, usize) {
     }
     // 字面的 `\n` 在这儿就还原成真换行，后面按标记定位的字节下标才对得上。
     let body = super::literal_newlines(&body);
+    let (body, _) = protocol::take_reply_markers(&body);
     // 戳一戳标记在文字路径上已经换成了真戳；走到这里的多半是工具参数里写进来的，
     // 摘掉即可——方括号不能当正文发进群。
     let body = strip_poke_notes(&body);
@@ -496,6 +497,17 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].reply_to.as_deref(), Some("77008028764738974"));
         assert_eq!(text(&rows[0].message), "这句话才是正文");
+    }
+
+    #[test]
+    fn quote_alias_produces_a_real_reply_without_exposing_the_marker() {
+        let Speech::Say(rows) = parse("［QUOTE：77008028764738974］ 在吗 [笑]", 1, 120) else {
+            panic!("应保留正文和引用");
+        };
+        assert!(rows[0].reply);
+        assert_eq!(rows[0].reply_to.as_deref(), Some("77008028764738974"));
+        assert_eq!(text(&rows[0].message), "在吗 [笑]");
+        assert!(matches!(parse("[quote]", 1, 120), Speech::Silent));
     }
 
     #[test]

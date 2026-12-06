@@ -450,7 +450,7 @@
      纸片本身则贴到页面边距上：读的时候文字是一列，卡片是一层。 */
   --zw-card-padding: var(--zw-space-05);
   --zw-topbar-height: 64px;
-  --zw-dock-height: 68px;
+  --zw-dock-height: max(68px, calc(42px + 1.6rem));
   --zw-dock-inset: 12px;
   --zw-navbar-height: calc(var(--zw-dock-height) + var(--zw-dock-inset) + var(--zw-space-03));
   --zw-rail-width: 96px;
@@ -526,11 +526,6 @@
   --zw-type-card-title: 1.125rem;
   --zw-type-stage: clamp(2.125rem, 8.4vw, 3rem);
   --zw-type-rail-label: 0.6875rem;
-  /* 导航胶囊滑动与选中格展开的时长（JS 也读这一支）。320ms 落定：
-     再长就像在等人，再短看不出「从哪一格滑到哪一格」。 */
-  --zw-nav-duration: 320ms;
-  /* 选中格展开后的宽度。JS 只用它算胶囊的目标盒，不重复这一条 clamp。 */
-  --zw-nav-active-width: clamp(90px, 26vw, 150px);
   /* 按压：一枚更硬的弹簧，落手即应、回弹只过冲一点点（见 make-expressive.py）。
      与 spatial-fast（350ms，做位移与展开）分开，按下不该等弹簧慢慢回来。 */
   --zw-press-duration: var(--md-sys-motion-press-duration);
@@ -564,7 +559,7 @@
   }
 }
 
-/* 320px 上把浮坞的边上留白收窄，五个入口仍能保证 48px 的触控宽度。 */
+/* 320px 上收窄浮坞边距，保留入口的触控面积。 */
 @media (max-width: 359px) {
   :root {
     --zw-dock-inset: 8px;
@@ -586,7 +581,6 @@
     --md-sys-motion-effects-default-duration: 100ms;
     --md-sys-motion-effects-slow-duration: 100ms;
     --md-sys-motion-loop-duration: 0ms;
-    --zw-nav-duration: 0ms;
     --zw-press-duration: 0ms;
     --zw-ripple-duration: 0ms;
     --zw-ripple-grow: 0ms;

@@ -1085,6 +1085,9 @@ impl Persona for Ambient {
     }
 
     fn vet_text(&self, _group: &str, text: &str, turns: &[Turn]) -> Option<String> {
+        if speak::is_reply_draft(text) {
+            return Some("这是发言草稿，不是要说的话。只在 text 里写正文，要引用就填 reply_to，不确定就不发".into());
+        }
         if tone::echoes(text, turns) {
             return Some(
                 "这句和你最近刚说过的话几乎一样。别换个标点再发一遍；有新的信息才说，否则沉默"
@@ -2879,12 +2882,15 @@ async fn speak_up(
         warn!(target: LOG_TARGET, "群 {group} 模型返回的是接口的拒绝句，当作没说：{}", raw.trim());
         return Ok(());
     }
-    // 沉默不需要检查草稿；新消息留给下一批。关注仍可在本轮更新。
-    let silent = matches!(
-        pace::parse(&raw, config.messages_budget.clamp(1, 5), config.split_chars),
+    // 先拦整段草稿，再断句；否则冒号前后的自言自语可能被拆成群消息。
+    let speech = if speak::is_reply_draft(&raw) {
+        debug!(target: LOG_TARGET, "群 {group} 收起含引用旁白的发言草稿");
         pace::Speech::Silent
-    );
-    if !silent && !current(ctx, group, *seq) {
+    } else {
+        pace::parse(&raw, config.messages_budget.clamp(1, 5), config.split_chars)
+    };
+    // 沉默不需要检查草稿；新消息留给下一批。关注仍可在本轮更新。
+    if !matches!(speech, pace::Speech::Silent) && !current(ctx, group, *seq) {
         let (latest_seq, latest, rhythm) = window::with_group(group, |state| {
             (
                 state.seq,
@@ -2931,18 +2937,17 @@ async fn speak_up(
     if let Some(focus) = focus {
         window::with_group(group, |state| state.focus = focus);
     }
-    let utterances =
-        match pace::parse(&raw, config.messages_budget.clamp(1, 5), config.split_chars) {
-            pace::Speech::Silent => {
-                if acted {
-                    debug!(target: LOG_TARGET, "群 {group} 这一轮用动作工具说过了");
-                } else {
-                    info!(target: LOG_TARGET, "群 {group} 想了想，还是没说话");
-                }
-                return Ok(());
+    let utterances = match speech {
+        pace::Speech::Silent => {
+            if acted {
+                debug!(target: LOG_TARGET, "群 {group} 这一轮用动作工具说过了");
+            } else {
+                info!(target: LOG_TARGET, "群 {group} 想了想，还是没说话");
             }
-            pace::Speech::Say(items) => items,
-        };
+            return Ok(());
+        }
+        pace::Speech::Say(items) => items,
+    };
     deliver(
         ctx, writer, group, config, turns, utterances, seq, doze, started, anchor.as_deref(),
     )
