@@ -4,57 +4,65 @@ use super::{
     warehouse::{Head, Line, clock},
 };
 use anyhow::Result;
-use sea_orm::ConnectionTrait;
+use sea_orm::{ConnectionTrait, TransactionTrait};
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
 
 pub fn cycle(t: i64) -> i64 {
     (t + 3600).div_euclid(86400) * 86400 - 3600
 }
-fn category(h: &Head) -> (&str, usize) {
-    let p = &h.part;
+const DIRECTIONS: [&str; 4] = ["左前", "右前", "左后", "右后"];
+
+fn direction_rank(value: &str) -> usize {
+    DIRECTIONS
+        .iter()
+        .position(|&d| d == value)
+        .unwrap_or(DIRECTIONS.len())
+}
+
+/// 保留每类的历史序边界；只有已知的成组零件才有方向分母。
+fn category(p: &str) -> (&str, &'static [&'static str]) {
     if p.contains("门下装饰板") {
-        ("门下装饰板", 4)
+        ("门下装饰板", &DIRECTIONS)
     } else if p.contains("后轮眉后段") {
-        ("后轮眉后段", 2)
+        ("后轮眉后段", &DIRECTIONS[2..])
     } else if p.contains("后段轮眉") || p.contains("后轮眉前段") {
-        ("后轮眉前段", 2)
+        ("后轮眉前段", &DIRECTIONS[2..])
     } else if p.contains("前轮眉") {
-        ("前轮眉前段", 2)
+        ("前轮眉前段", &DIRECTIONS[..2])
     } else if p.contains("雾灯") {
-        ("雾灯", 1)
+        ("雾灯", &[])
     } else {
-        (if p.is_empty() { "待归类" } else { p }, 1)
+        (if p.is_empty() { "待归类" } else { p }, &[])
     }
 }
 
-/// 把源站的长部位名收成「右前 / 左前 / 右后 / 左后」，只用于分组头的方向标签。
-fn direction(part: &str) -> String {
+/// 先读明确方向，再处理历史部位名中的 L/R；后轮眉前段仍在后轴。
+fn direction(part: &str, expected: &[&str]) -> &'static str {
     let p = part.strip_prefix("1P04-PX-").unwrap_or(part);
     let p = p.strip_suffix("-Y01").unwrap_or(p);
-    for d in ["右前", "左前", "右后", "左后"] {
+    for d in DIRECTIONS {
         if p.contains(d) {
-            return d.into();
+            return d;
         }
     }
-    let side = if p.starts_with('L') || p.contains('左') {
-        "左"
-    } else if p.starts_with('R') || p.contains('右') {
-        "右"
+    let left = p.starts_with('L') || p.contains('左');
+    let right = p.starts_with('R') || p.contains('右');
+    let axis = if expected == &DIRECTIONS[2..] {
+        Some(2)
+    } else if expected == &DIRECTIONS[..2] {
+        Some(0)
+    } else if p.contains('前') != p.contains('后') {
+        Some(if p.contains('后') { 2 } else { 0 })
     } else {
-        ""
+        None
     };
-    let axis = if p.contains('后') {
-        "后"
-    } else if p.contains('前') {
-        "前"
-    } else {
-        ""
-    };
-    if side.is_empty() || axis.is_empty() {
-        String::new()
-    } else {
-        format!("{side}{axis}")
+    match axis {
+        Some(i) if left != right => DIRECTIONS[i + usize::from(right)],
+        _ => "",
     }
 }
 
@@ -64,8 +72,7 @@ const SHARED_BOARD: [&str; 2] = ["物产", "乔路铭"];
 /// 统计、列表与提醒共同的去重键：这两家供应商按看板号合并，其余按单号。
 pub fn dedup_key(h: &Head) -> String {
     if !h.board.is_empty()
-        && h
-            .suppliers
+        && h.suppliers
             .iter()
             .any(|s| SHARED_BOARD.contains(&s.as_str()))
     {
@@ -195,7 +202,14 @@ pub struct PartGroup {
     pub first: i64,
     pub last: i64,
     pub boards: Vec<String>,
-    pub directions: Vec<String>,
+    pub directions: Vec<&'static str>,
+    pub missing_directions: Vec<&'static str>,
+    pub direction_note: String,
+    pub direction_warning: String,
+    #[serde(skip)]
+    expected: &'static [&'static str],
+    #[serde(skip)]
+    direction_counts: BTreeMap<&'static str, usize>,
     pub order_ids: Vec<String>,
 }
 
@@ -208,6 +222,94 @@ impl PartGroup {
         {
             self.other_seqs.push(seq.clone());
         }
+    }
+
+    fn finish(&mut self) {
+        self.directions = DIRECTIONS
+            .into_iter()
+            .filter(|d| self.direction_counts.contains_key(d))
+            .collect();
+        self.missing_directions = self
+            .expected
+            .iter()
+            .copied()
+            .filter(|d| !self.direction_counts.contains_key(d))
+            .collect();
+        self.direction_note = if self.expected.is_empty() {
+            if self.directions.is_empty() {
+                "未标方向".into()
+            } else {
+                "已见方向".into()
+            }
+        } else {
+            format!(
+                "已见 {}/{} 个方向",
+                self.expected.len() - self.missing_directions.len(),
+                self.expected.len()
+            )
+        };
+        let mut warnings = Vec::new();
+        let repeated = self
+            .directions
+            .iter()
+            .copied()
+            .filter(|d| self.direction_counts[d] > 1)
+            .collect::<Vec<_>>();
+        if !repeated.is_empty() {
+            warnings.push(format!("重复 {}", repeated.join("、")));
+        }
+        if !self.expected.is_empty() {
+            let unassigned: usize = self
+                .direction_counts
+                .iter()
+                .filter(|(d, _)| !self.expected.contains(d))
+                .map(|(_, n)| n)
+                .sum();
+            if unassigned > 0 {
+                warnings.push(format!("{unassigned} 单方向未标或不符"));
+            }
+        }
+        self.direction_warning = warnings.join(" · ");
+    }
+
+    fn text(&self) -> String {
+        let mut flags = Vec::new();
+        if !self.missing_directions.is_empty() {
+            flags.push(format!("缺 {}", self.missing_directions.join("、")));
+        }
+        if self.missing > 0 {
+            flags.push(format!("{} 单明细待齐", self.missing));
+        }
+        if !self.direction_warning.is_empty() {
+            flags.push(self.direction_warning.clone());
+        }
+        if !self.expected.is_empty() || !self.directions.is_empty() {
+            flags.push(format!(
+                "{}{}",
+                self.direction_note,
+                if self.directions.is_empty() {
+                    String::new()
+                } else {
+                    format!("：{}", self.directions.join("、"))
+                }
+            ));
+        }
+        if self.mixed > 0 {
+            flags.push(format!("共板 {}", self.mixed));
+        }
+        for seq in &self.other_seqs {
+            flags.push(format!("另含 {} 第 {} 序", seq.supplier, seq.seq));
+        }
+        format!(
+            "第 {} 序 · {} 单{}",
+            self.seq,
+            self.docs,
+            if flags.is_empty() {
+                String::new()
+            } else {
+                format!("（{}）", flags.join("；"))
+            }
+        )
     }
 }
 
@@ -251,9 +353,10 @@ impl Stats {
         lines: Option<&[Line]>,
         date: &str,
         part: &str,
+        expected: &'static [&'static str],
         seqs: &[SeqRef],
         primary: &SeqRef,
-        direction: &str,
+        direction: &'static str,
     ) {
         self.docs += 1;
         let (sog, soo) = kinds_of(h, kinds);
@@ -285,6 +388,7 @@ impl Stats {
                 seq: primary.seq,
                 first: h.created,
                 last: h.created,
+                expected,
                 ..Default::default()
             });
             index
@@ -311,9 +415,7 @@ impl Stats {
         if !h.board.is_empty() && !group.boards.contains(&h.board) {
             group.boards.push(h.board.clone());
         }
-        if !direction.is_empty() && !group.directions.iter().any(|d| d == direction) {
-            group.directions.push(direction.into());
-        }
+        *group.direction_counts.entry(direction).or_default() += 1;
         if !group.order_ids.contains(&h.id) {
             group.order_ids.push(h.id.clone());
         }
@@ -322,7 +424,7 @@ impl Stats {
             self.lines += lines.len();
             group.lines += lines.len();
             for l in lines {
-                if let Ok(q) = l.qty.parse::<f64>()
+                if let Ok(q) = l.qty.trim().parse::<f64>()
                     && q.is_finite()
                     && !l.unit.is_empty()
                 {
@@ -336,66 +438,48 @@ impl Stats {
         }
     }
 
-    /// 分组按「本组第一单」倒序，已有组不会因为后来补进新单而换位；
-    /// 同一时刻到达的方向则按序、部位、供应商稳定排开。
-    fn finish(&mut self) {
+    fn finish(&mut self, ranks: &BTreeMap<&str, usize>) {
         self.groups.sort_by(|a, b| {
-            b.first
-                .cmp(&a.first)
-                .then_with(|| b.seq.cmp(&a.seq))
+            a.expected
+                .is_empty()
+                .cmp(&b.expected.is_empty())
                 .then_with(|| a.part.cmp(&b.part))
+                .then_with(|| b.date.cmp(&a.date))
+                .then_with(|| b.seq.cmp(&a.seq))
                 .then_with(|| a.supplier.cmp(&b.supplier))
         });
+        for group in &mut self.groups {
+            group.order_ids.sort_by_key(|id| ranks[id.as_str()]);
+            group.finish();
+        }
     }
 
     fn groups_text(&self) -> String {
-        let mut buckets = BTreeMap::<(&str, &str), Vec<&PartGroup>>::new();
-        for group in &self.groups {
-            buckets
-                .entry((group.part.as_str(), group.supplier.as_str()))
-                .or_default()
-                .push(group);
+        let mut text = String::new();
+        for groups in self.groups.chunk_by(|a, b| a.part == b.part) {
+            text += &format!("\n{}\n", groups[0].part);
+            let mut buckets = BTreeMap::<(Reverse<&str>, &str), Vec<&PartGroup>>::new();
+            for g in groups {
+                buckets
+                    .entry((Reverse(&g.date), &g.supplier))
+                    .or_default()
+                    .push(g);
+            }
+            for ((Reverse(date), supplier), groups) in buckets {
+                text += &format!(
+                    "{date} · {supplier}：{}\n",
+                    groups
+                        .into_iter()
+                        .map(PartGroup::text)
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                );
+            }
         }
-        let mut lines = Vec::new();
-        for ((part, supplier), groups) in buckets {
-            let mut groups = groups;
-            groups.sort_by_key(|g| g.seq);
-            let tokens = groups
-                .iter()
-                .map(|g| {
-                    let mut token = format!("{} 序 {} 单", g.seq, g.docs);
-                    if g.mixed > 0 {
-                        token += &format!("（共板 {}）", g.mixed);
-                    }
-                    if g.missing > 0 {
-                        token += &format!("（{} 单待齐）", g.missing);
-                    }
-                    token
-                })
-                .collect::<Vec<_>>()
-                .join("、");
-            let others = groups
-                .iter()
-                .flat_map(|g| g.other_seqs.iter())
-                .map(|s| (s.supplier.as_str(), s.seq))
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .map(|(supplier, seq)| format!("{supplier} {seq} 序"))
-                .collect::<Vec<_>>()
-                .join("、");
-            lines.push(format!(
-                "{supplier} · {part}：{tokens}{}",
-                if others.is_empty() {
-                    String::new()
-                } else {
-                    format!("；另含 {others}")
-                }
-            ));
-        }
-        lines.join("\n")
+        text
     }
 
-    fn text(&self) -> String {
+    fn totals_text(&self) -> String {
         let suppliers = self
             .suppliers
             .iter()
@@ -408,7 +492,6 @@ impl Stats {
             .map(|(u, n)| format!("{n} {u}"))
             .collect::<Vec<_>>()
             .join("、");
-        let groups = self.groups_text();
         let mut text = format!(
             "{} 单 · {} 序（推算）\nSOG {} / SOO {}{}\n供应商 {}\n",
             self.docs,
@@ -426,9 +509,6 @@ impl Stats {
                 &suppliers
             },
         );
-        if !groups.is_empty() {
-            text += &format!("按部位 · 序\n{groups}\n");
-        }
         text += &format!(
             "已取 {} 行 · 需求量 {}{}",
             self.lines,
@@ -447,7 +527,10 @@ pub struct Item {
     #[serde(flatten)]
     pub head: Head,
     pub shift: usize,
+    /// 不随共板代表单的明细补齐而变。
+    pub key: String,
     pub labels: Vec<String>,
+    pub materials: Vec<String>,
     pub rows: Option<usize>,
     /// 同一张看板上的单据类型集合，界面按枚展示。
     pub kinds: Vec<String>,
@@ -456,12 +539,7 @@ pub struct Item {
     pub sources: usize,
     /// 列表与统计共用的分组键（自然日 / 主供应商 / 部位 / 序）。
     pub group: String,
-    pub part_group: String,
-    pub seq: usize,
-    pub primary_supplier: String,
-    /// 同一张共板单的其它供应商序，只作标注。
-    pub seq_refs: Vec<SeqRef>,
-    pub direction: String,
+    pub direction: &'static str,
 }
 #[derive(Serialize)]
 pub struct Report {
@@ -485,18 +563,36 @@ impl Report {
         };
         let view = if view == "本班" { current } else { view };
         let mut s = format!("排序统计｜{} 生产日\n", clock(self.start, "%m-%d"));
-        if view != "夜班" {
-            s += &format!("\n白班 07:00—19:00\n{}\n", self.day.text());
-        }
-        if view != "白班" {
-            s += &if self.now < self.start + 43200 {
-                "\n夜班 19:00—次日07:00 · 未开始\n".into()
-            } else {
-                format!("\n夜班 19:00—次日07:00\n{}\n", self.night.text())
-            };
-        }
-        if view == "周期" {
-            s += &format!("\n周期汇总｜{}\n", self.total.text());
+        let stats = match view {
+            "周期" => {
+                let night = if self.now < self.start + 43200 {
+                    "尚未开始".into()
+                } else {
+                    format!("{} 单", self.night.docs)
+                };
+                s += &format!(
+                    "\n周期汇总｜{}\n白班 {} 单 · 夜班 {night}\n",
+                    self.total.totals_text(),
+                    self.day.docs
+                );
+                Some(&self.total)
+            }
+            "白班" => {
+                s += &format!("\n白班 07:00—19:00\n{}\n", self.day.totals_text());
+                Some(&self.day)
+            }
+            _ if self.now < self.start + 43200 => {
+                s += "\n夜班 19:00—次日07:00 · 未开始\n";
+                None
+            }
+            _ => {
+                s += &format!("\n夜班 19:00—次日07:00\n{}\n", self.night.totals_text());
+                Some(&self.night)
+            }
+        };
+        if let Some(stats) = stats.filter(|s| !s.groups.is_empty()) {
+            s += "\n按零件 · 自然日推算序";
+            s += &stats.groups_text();
         }
         s += &format!(
             "\n按出单时间；同看板号只计一次，共单在相关供应商分别列入。\n最近采集：{}",
@@ -511,51 +607,72 @@ impl Report {
     }
 }
 
-/// 给一张合并后的单推算各供应商的序，并返回部位、方向与主序。
+/// 先推算自然日序号，再投影到生产周期 / 班次，不以筛选结果重新编号。
 fn sequences(
     h: &Head,
+    date: &str,
+    part: &str,
+    size: usize,
     counts: &mut BTreeMap<String, usize>,
-) -> (String, String, Vec<SeqRef>) {
-    let (part, size) = category(h);
-    let date = clock(h.created, "%F");
-    let direction = direction(&h.part);
-    let mut seqs = Vec::new();
-    for supplier in &h.suppliers {
-        let prefix = format!("{date}/{supplier}/{part}");
-        let n = counts.entry(prefix.clone()).or_insert(0usize);
-        let seq = *n / size + 1;
-        *n += 1;
-        seqs.push(SeqRef {
-            supplier: supplier.clone(),
-            seq,
-            key: format!("{prefix}/{seq}"),
-        });
-    }
-    (part.into(), direction, seqs)
+) -> Vec<SeqRef> {
+    let suppliers: Vec<_> = if h.suppliers.is_empty() {
+        vec!["未标记"]
+    } else {
+        h.suppliers.iter().map(String::as_str).collect()
+    };
+    suppliers
+        .into_iter()
+        .map(|supplier| {
+            let prefix = format!("{date}/{supplier}/{part}");
+            let n = counts.entry(prefix.clone()).or_default();
+            let seq = *n / size + 1;
+            *n += 1;
+            SeqRef {
+                supplier: supplier.into(),
+                seq,
+                key: format!("{prefix}/{seq}"),
+            }
+        })
+        .collect()
 }
 
 pub async fn snapshot(at: i64) -> Result<Report> {
     let start = cycle(at);
-    let db = store::db().await?;
-    let rows = db
+    let tx = store::db().await?.begin().await?;
+    let rows = tx
         .query_all_raw(store::sql(
             "SELECT head,board FROM orders WHERE created>=? AND created<? ORDER BY created,id",
             vec![(start - 7 * 3600).into(), (start + 86400).into()],
         ))
         .await?;
+    let through = tx
+        .query_one_raw(store::sql("SELECT v FROM marker WHERE k='through'", vec![]))
+        .await?
+        .map(|row| row.try_get("", "v"))
+        .transpose()?;
+    tx.commit().await?;
+    let mut raw = Vec::with_capacity(rows.len());
+    for row in rows {
+        raw.push((store::read_head(&row)?, store::read_board(&row)?));
+    }
+    Ok(build(start, chrono::Utc::now().timestamp(), through, raw))
+}
+
+fn build(
+    start: i64,
+    now: i64,
+    through: Option<i64>,
+    raw: Vec<(Head, Option<Vec<Line>>)>,
+) -> Report {
     let mut r = Report {
         start,
-        now: chrono::Utc::now().timestamp(),
-        through: store::mark("through").await?,
+        now,
+        through,
         day: Stats::default(),
         night: Stats::default(),
         total: Stats::default(),
         orders: Vec::new(),
     };
-    let mut raw = Vec::with_capacity(rows.len());
-    for row in rows {
-        raw.push((store::read_head(&row)?, store::read_board(&row)?));
-    }
     let mut counts = BTreeMap::new();
     for group in group(raw) {
         let Group {
@@ -567,70 +684,72 @@ pub async fn snapshot(at: i64) -> Result<Report> {
             ..
         } = group;
         let date = clock(head.created, "%F");
-        let (part, direction, seqs) = sequences(&head, &mut counts);
-        let primary = seqs.first().cloned().unwrap_or_else(|| SeqRef {
-            supplier: "未标记".into(),
-            seq: 1,
-            key: format!("{date}/未标记/{part}/1"),
-        });
-        let labels = if seqs.is_empty() {
-            vec![format!("{} · {part} · 第 1 序", primary.supplier)]
-        } else {
-            seqs.iter()
-                .map(|s| format!("{} · {part} · 第 {} 序", s.supplier, s.seq))
-                .collect()
-        };
+        let (part, expected) = category(&head.part);
+        let direction = direction(&head.part, expected);
+        let seqs = sequences(&head, &date, part, expected.len().max(1), &mut counts);
+        let primary = &seqs[0];
         if head.created < start {
             continue;
         }
+        let labels = seqs
+            .iter()
+            .map(|s| format!("{} · {part} · 第 {} 序", s.supplier, s.seq))
+            .collect();
+        let materials = lines
+            .iter()
+            .flatten()
+            .flat_map(|line| [&line.code, &line.name])
+            .filter(|v| !v.is_empty())
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         let shift = usize::from(head.created >= start + 43200);
         let stats = if shift == 0 { &mut r.day } else { &mut r.night };
-        stats.count(
-            &head,
-            &kinds,
-            lines.as_deref(),
-            &date,
-            &part,
-            &seqs,
-            &primary,
-            &direction,
-        );
-        r.total.count(
-            &head,
-            &kinds,
-            lines.as_deref(),
-            &date,
-            &part,
-            &seqs,
-            &primary,
-            &direction,
-        );
+        for stats in [stats, &mut r.total] {
+            stats.count(
+                &head,
+                &kinds,
+                lines.as_deref(),
+                &date,
+                part,
+                expected,
+                &seqs,
+                primary,
+                direction,
+            );
+        }
         head.kind = if kinds.is_empty() {
             head.kind
         } else {
             kinds.iter().cloned().collect::<Vec<_>>().join(" / ")
         };
         r.orders.push(Item {
+            key: dedup_key(&head),
             head,
             shift,
             labels,
-            rows: lines.as_ref().map(Vec::len),
+            materials,
+            rows: lines.as_ref().map(Vec::len).filter(|&n| n > 0),
             kinds: kinds.into_iter().collect(),
             outbounds: outbounds.into_iter().collect(),
             sources,
             group: primary.key.clone(),
-            part_group: part,
-            seq: primary.seq,
-            primary_supplier: primary.supplier.clone(),
-            seq_refs: seqs.iter().skip(1).cloned().collect(),
             direction,
         });
     }
-    r.orders.reverse();
-    r.day.finish();
-    r.night.finish();
-    r.total.finish();
-    Ok(r)
+    r.orders
+        .sort_by_key(|o| (direction_rank(o.direction), Reverse(o.head.created)));
+    let ranks = r
+        .orders
+        .iter()
+        .enumerate()
+        .map(|(index, o)| (o.head.id.as_str(), index))
+        .collect();
+    r.day.finish(&ranks);
+    r.night.finish(&ranks);
+    r.total.finish(&ranks);
+    r
 }
 pub fn sheet(h: &Head, lines: Option<&[Line]>) -> Vec<String> {
     let heading = format!(
@@ -714,93 +833,134 @@ mod tests {
     }
 
     #[test]
-    fn four_door_panels_share_one_sequence_group() {
-        let mut counts = BTreeMap::new();
+    fn directions_follow_the_part_and_not_the_number_of_orders() {
         let parts = [
-            "1P04-PX-右前门下装饰板-Y01",
-            "1P04-PX-左前门下装饰板-Y01",
-            "1P04-PX-左后门下装饰板-Y01",
-            "1P04-PX-右后门下装饰板-Y01",
+            "右前门下装饰板",
+            "左前门下装饰板",
+            "左后门下装饰板",
+            "左后门下装饰板",
+            "右后门下装饰板",
+            "L后轮眉后段",
+            "R后轮眉后段",
+            "右前轮眉",
+            "雾灯",
         ];
-        let mut seqs = Vec::new();
-        for (i, part) in parts.iter().enumerate() {
-            let h = head(&format!("{i}"), part, &["物产"], 1000 + i as i64, "");
-            let (category, direction, refs) = sequences(&h, &mut counts);
-            assert_eq!(category, "门下装饰板");
-            assert!(!direction.is_empty());
-            seqs.push(refs[0].clone());
+        let r = build(
+            -3600,
+            100,
+            Some(100),
+            parts
+                .into_iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    (
+                        head(&i.to_string(), p, &["物产"], i as i64, ""),
+                        Some(vec![]),
+                    )
+                })
+                .collect(),
+        );
+        let doors: Vec<_> = r
+            .total
+            .groups
+            .iter()
+            .filter(|g| g.part == "门下装饰板")
+            .collect();
+        assert_eq!((doors[0].seq, doors[1].seq), (2, 1));
+        let g = doors[1];
+        assert_eq!(g.docs, 4);
+        assert_eq!(g.order_ids, ["1", "0", "3", "2"]);
+        assert_eq!(g.directions, ["左前", "右前", "左后"]);
+        assert_eq!(g.missing_directions, ["右后"]);
+        assert_eq!(g.direction_note, "已见 3/4 个方向");
+        assert_eq!(g.direction_warning, "重复 左后");
+        assert_eq!(g.missing, 4);
+        let rear = r
+            .total
+            .groups
+            .iter()
+            .find(|g| g.part == "后轮眉后段")
+            .unwrap();
+        assert_eq!(rear.directions, ["左后", "右后"]);
+        assert_eq!(rear.direction_note, "已见 2/2 个方向");
+        let front = r
+            .total
+            .groups
+            .iter()
+            .find(|g| g.part == "前轮眉前段")
+            .unwrap();
+        assert_eq!(front.missing_directions, ["左前"]);
+        let fog = r.total.groups.iter().find(|g| g.part == "雾灯").unwrap();
+        assert!(fog.missing_directions.is_empty());
+        assert!(fog.units.is_empty());
+        assert!(r.text("周期").contains("需求量 未提供"));
+    }
+
+    #[test]
+    fn same_board_counts_once_and_midnight_resets_only_the_natural_day() {
+        let start = cycle(0);
+        let midnight = start + 17 * 3600;
+        let pre = head("pre", "前轮眉左前", &["物产"], start - 1, "B0");
+        let day = head("day", "前轮眉右前", &["物产"], start, "B1");
+        let at_night = head("night0", "前轮眉左前", &["物产"], start + 43200, "B2");
+        let rear = head("rear", "L后轮眉后段", &["物产"], midnight - 2, "B3");
+        let mut sog = head("copy", &rear.part, &["乔路铭"], midnight - 1, "B3");
+        sog.kind = "SOG".into();
+        let tomorrow = head("tomorrow", "R后轮眉后段", &["乔路铭"], midnight, "B4");
+        let r = build(
+            start,
+            midnight + 1,
+            Some(midnight + 1),
+            vec![
+                (pre, None),
+                (day, None),
+                (at_night, None),
+                (rear, Some(vec![line("2", "EA")])),
+                (
+                    sog,
+                    Some(vec![line("2", "EA"), line("3", "箱"), line("未知", "KG")]),
+                ),
+                (tomorrow, None),
+            ],
+        );
+        assert_eq!(
+            (r.day.docs, r.night.docs, r.total.docs, r.total.mixed),
+            (1, 3, 4, 1)
+        );
+        assert_eq!(r.day.groups[0].seq, 1);
+        assert_eq!(
+            r.night
+                .groups
+                .iter()
+                .find(|g| g.part == "前轮眉前段")
+                .unwrap()
+                .seq,
+            2
+        );
+        let rear: Vec<_> = r
+            .night
+            .groups
+            .iter()
+            .filter(|g| g.part == "后轮眉后段")
+            .collect();
+        assert_eq!(rear.len(), 2);
+        assert_ne!(rear[0].date, rear[1].date);
+        assert!(rear.iter().all(|g| g.seq == 1));
+        assert_eq!(rear[1].boards, ["B3"]);
+        assert_eq!(rear[1].suppliers["乔路铭"], 1);
+        assert_eq!(rear[1].suppliers["物产"], 1);
+        assert_eq!(
+            r.total.units,
+            BTreeMap::from([("EA".into(), 2.0), ("箱".into(), 3.0)])
+        );
+        let api = serde_json::to_value(&r).unwrap();
+        let wx = r.text("周期");
+        assert!(wx.contains(&format!("周期汇总｜{} 单", api["total"]["docs"])));
+        assert!(wx.contains("白班 1 单 · 夜班 3 单"));
+        for g in &rear {
+            assert!(wx.contains(&format!("{} · 乔路铭：第 1 序 · 1 单", g.date)));
         }
-        assert!(seqs.iter().all(|s| s.seq == 1));
-        assert!(seqs.iter().all(|s| s.key == seqs[0].key));
-    }
-
-    #[test]
-    fn shared_board_counts_once_but_lists_both_suppliers() {
-        let h = head("1", "1P04-PX-左后门下装饰板-Y01", &["乔路铭", "物产"], 1000, "B1");
-        let mut counts = BTreeMap::new();
-        let (part, direction, seqs) = sequences(&h, &mut counts);
-        let primary = seqs[0].clone();
-        assert_eq!(primary.supplier, "乔路铭");
-        assert_eq!(seqs[1].supplier, "物产");
-
-        let mut stats = Stats::default();
-        let kinds = BTreeSet::from(["SOO".to_owned()]);
-        stats.count(
-            &h,
-            &kinds,
-            Some(&[line("2", "EA")]),
-            "2026-12-05",
-            &part,
-            &seqs,
-            &primary,
-            &direction,
-        );
-        assert_eq!(stats.docs, 1);
-        assert_eq!(stats.sequences, 1);
-        assert_eq!(stats.groups.len(), 1);
-        assert_eq!(stats.groups[0].docs, 1);
-        assert_eq!(stats.groups[0].other_seqs.len(), 1);
-        assert_eq!(stats.suppliers["乔路铭"], 1);
-        assert_eq!(stats.suppliers["物产"], 1);
-        assert_eq!(stats.groups[0].suppliers["乔路铭"], 1);
-        assert_eq!(stats.groups[0].suppliers["物产"], 1);
-        assert_eq!(stats.groups[0].units["EA"], 2.0);
-        assert!(stats.text().contains("乔路铭 · 门下装饰板：1 序 1 单"));
-        assert!(stats.text().contains("另含 物产 1 序"));
-    }
-
-    #[test]
-    fn rear_bumper_pairs_group_by_two_directions() {
-        let mut counts = BTreeMap::new();
-        let left = head("1", "1P04-PX-L后轮眉后段-Y01", &["物产"], 1000, "");
-        let right = head("2", "1P04-PX-R后轮眉后段-Y01", &["物产"], 1001, "");
-        let (part, left_dir, refs) = sequences(&left, &mut counts);
-        assert_eq!((part.as_str(), left_dir.as_str()), ("后轮眉后段", "左后"));
-        assert_eq!(refs[0].seq, 1);
-        let (_, right_dir, refs) = sequences(&right, &mut counts);
-        assert_eq!(right_dir, "右后");
-        assert_eq!(refs[0].seq, 1);
-    }
-
-    #[test]
-    fn unknown_quantity_is_not_reported_as_zero() {
-        let h = head("1", "1P04-PX-雾灯装饰罩-Y01", &["美辰"], 1000, "");
-        let mut counts = BTreeMap::new();
-        let (part, direction, seqs) = sequences(&h, &mut counts);
-        let mut stats = Stats::default();
-        stats.count(
-            &h,
-            &BTreeSet::from(["SOG".to_owned()]),
-            None,
-            "2026-12-05",
-            &part,
-            &seqs,
-            &seqs[0],
-            &direction,
-        );
-        assert_eq!(stats.groups[0].missing, 1);
-        assert!(stats.groups[0].units.is_empty());
-        assert!(stats.text().contains("1 单明细待齐"));
-        assert!(stats.text().contains("需求量 未提供"));
+        assert!(wx.contains("缺 右后"));
+        assert!(wx.contains("另含 物产 第 1 序"));
     }
 }

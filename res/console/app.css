@@ -9039,13 +9039,14 @@ label.lk-hit {
   line-height: var(--zw-body-medium-line);
 }
 
-.gs-live-dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  flex: none;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: var(--md-sys-color-outline-variant);
-  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 14%, transparent);
+.gs-stat-current {
+  font-size: var(--md-sys-typescale-label-small-size);
+  font-weight: var(--md-sys-typescale-weight-regular);
+}
+
+.gs button[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .gs-status-meta {
@@ -9345,11 +9346,26 @@ label.lk-hit {
 }
 
 /* 标题、筛选、结果共享一组间距；只在进入清单时拉开章节间距。 */
-.gs-ledger {
+.gs-list,
+.gs-part {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--zw-space-04);
   margin-block-start: var(--zw-space-03);
+}
+
+.gs-part-name {
+  margin: 0;
+  padding: var(--zw-space-03) var(--_gs-pad);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-size: var(--md-sys-typescale-title-large-size);
+  line-height: var(--md-sys-typescale-title-large-line-height);
+}
+
+.gs-part-name small {
+  font-size: var(--md-sys-typescale-label-large-size);
 }
 
 .gs-list-head {
@@ -9379,7 +9395,7 @@ label.lk-hit {
   gap: var(--zw-space-04);
 }
 
-/* 一组是一张纸：序号徽标、部位与供应商、计数与时间先读完，再决定要不要展开。 */
+/* 零件标题先定位品类；组头读序和方向，复制与展开分开。 */
 .gs-group {
   display: block;
   padding: 0;
@@ -9393,12 +9409,12 @@ label.lk-hit {
 
 .gs-group-toggle {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--zw-space-03);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--zw-space-02);
   width: 100%;
   min-height: var(--zw-size-target);
-  padding: var(--zw-space-04) var(--zw-card-padding);
+  padding: var(--zw-space-04) var(--_gs-pad);
   border: 0;
   background: transparent;
   color: inherit;
@@ -9417,33 +9433,6 @@ label.lk-hit {
   background: var(--zw-plate-hover);
 }
 
-.gs-group-seq {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 3.6rem;
-  padding: var(--zw-space-02) var(--zw-space-02);
-  border-radius: var(--md-sys-shape-corner-large-increased);
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
-  line-height: 1;
-}
-
-.gs-group-seq-kicker,
-.gs-group-seq-unit {
-  font-size: var(--md-sys-typescale-label-small-size);
-  font-weight: var(--md-sys-typescale-weight-emphasized);
-  letter-spacing: 0.06em;
-}
-
-.gs-group-seq-number {
-  margin-block: 2px;
-  font-size: var(--md-sys-typescale-title-large-size);
-  font-weight: var(--zw-weight-heading);
-  font-variant-numeric: tabular-nums;
-}
-
 .gs-group-copy {
   display: grid;
   gap: 4px;
@@ -9453,78 +9442,33 @@ label.lk-hit {
 .gs-group-title {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 4px var(--zw-space-02);
-  min-width: 0;
-}
-
-.gs-group-name {
-  font-size: var(--md-sys-typescale-title-medium-size);
-  line-height: var(--md-sys-typescale-title-medium-line-height);
-  font-weight: var(--zw-weight-heading);
-  overflow-wrap: anywhere;
-}
-
-.gs-group-title .gs-type {
-  padding-inline: var(--zw-space-02);
-  font-size: var(--md-sys-typescale-label-medium-size);
-}
-
-.gs-supplier-primary {
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
-}
-
-.gs-supplier-alt {
-  border: var(--zw-border-width) dashed var(--md-sys-color-outline);
-  background: transparent;
-}
-
-.gs-group-meta {
-  display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px var(--zw-space-03);
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-body-small-size);
-  line-height: var(--md-sys-typescale-body-small-line-height);
+  gap: var(--zw-space-01) var(--zw-space-03);
+  min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 
-.gs-group-stat {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.gs-group-stat + .gs-group-stat::before {
-  content: "";
-  width: 3px;
-  height: 3px;
-  align-self: center;
-  margin-inline-end: calc(var(--zw-space-03) - 3px);
-  border-radius: var(--md-sys-shape-corner-full);
-  background: var(--md-sys-color-outline);
-}
-
-.gs-group-docs b {
-  color: var(--md-sys-color-on-surface);
-  font-size: var(--md-sys-typescale-title-small-size);
+.gs-group-title strong {
+  font-size: var(--md-sys-typescale-title-large-size);
+  line-height: var(--md-sys-typescale-title-large-line-height);
   font-weight: var(--zw-weight-heading);
 }
 
-.gs-group-qty small {
+.gs-group-title > span:not(.visually-hidden),
+.gs-group-meta {
+  margin: 0;
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-label-small-size);
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--zw-body-medium-line);
+  font-variant-numeric: tabular-nums;
 }
 
 .gs-group-flags {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--zw-space-01);
+  font-size: var(--md-sys-typescale-body-medium-size);
 }
 
 .gs-group-flags:empty {
@@ -9533,20 +9477,17 @@ label.lk-hit {
 
 .gs-direction,
 .gs-other-seq,
-.gs-filter-note,
 .gs-group-warn {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  max-inline-size: 100%;
   padding: 0 var(--zw-space-02);
-  border-radius: var(--md-sys-shape-corner-full);
-  font-size: var(--md-sys-typescale-label-small-size);
-  line-height: 1.7;
+  border-radius: var(--md-sys-shape-corner-medium);
+  font-size: var(--md-sys-typescale-label-large-size);
+  line-height: 1.6;
 }
 
 .gs-direction {
-  background: var(--zw-plate-inset);
-  color: var(--md-sys-color-on-surface-variant);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
 }
 
 .gs-other-seq {
@@ -9554,23 +9495,9 @@ label.lk-hit {
   color: var(--md-sys-color-on-tertiary-container);
 }
 
-.gs-filter-note {
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
-}
-
 .gs-group-warn {
   background: var(--md-sys-color-warning-container);
   color: var(--md-sys-color-on-warning-container);
-}
-
-.gs-group-tail {
-  display: flex;
-  align-items: center;
-  gap: var(--zw-space-01);
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-body-small-size);
-  white-space: nowrap;
 }
 
 .gs-group[data-open] > .gs-group-heading .gs-chevron {
@@ -9583,9 +9510,30 @@ label.lk-hit {
   align-items: center;
   justify-content: space-between;
   gap: var(--zw-space-02) var(--zw-space-03);
-  padding: var(--zw-space-02) var(--zw-card-padding);
+  padding: var(--zw-space-02) var(--_gs-pad);
   border-block-start: var(--zw-border-width) solid var(--zw-hairline);
   background: var(--zw-plate-inset);
+}
+
+.gs .btn {
+  min-block-size: var(--zw-size-target);
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
+.gs-copy-text {
+  width: 100%;
+  min-block-size: 8em;
+  font-family: var(--md-ref-typeface-mono);
+}
+
+.gs-copy-fallback {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .gs-group-action-note {
@@ -9615,64 +9563,46 @@ label.lk-hit {
   box-shadow: none;
 }
 
-.gs-orders {
-  display: grid;
-  gap: var(--zw-space-03);
-}
-
 .gs-order {
   display: block;
   padding: 0;
   overflow: hidden;
 }
 
-.gs-order > summary {
+.gs-order-head {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--zw-space-02);
+  padding: var(--zw-space-03) var(--_gs-pad);
+}
+
+.gs-copy-one {
+  justify-self: start;
+}
+
+.gs-order-toggle {
+  display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: var(--zw-space-02) var(--zw-space-04);
-  padding: var(--zw-space-04) var(--zw-card-padding);
+  gap: var(--zw-space-02);
+  min-block-size: var(--zw-size-target);
+  padding: var(--zw-space-02) var(--_gs-pad);
+  border-block-start: var(--zw-border-width) solid var(--zw-hairline);
   cursor: pointer;
   list-style: none;
 }
 
-.gs-order > summary::-webkit-details-marker {
+.gs-order-toggle::-webkit-details-marker {
   display: none;
 }
 
-.gs-order > summary:focus-visible {
+.gs-order-toggle:focus-visible {
   outline: var(--zw-focus-width) solid var(--zw-focus-color);
   outline-offset: calc(var(--zw-focus-width) * -1);
 }
 
-.gs-order[open] > summary {
+.gs-order details[open] > summary {
   background: var(--zw-plate-hover);
-}
-
-.gs-time {
-  display: grid;
-  justify-items: center;
-  min-width: 3.4rem;
-  padding: 2px var(--zw-space-02);
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: var(--zw-plate-inset);
-  font-variant-numeric: tabular-nums;
-}
-
-.gs-time b {
-  font-size: var(--md-sys-typescale-title-medium-size);
-  line-height: 1.3;
-}
-
-.gs-time small {
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-label-medium-size);
-}
-
-.gs-order-body {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
 }
 
 .gs-order-line {
@@ -9694,34 +9624,29 @@ label.lk-hit {
   font-size: var(--md-sys-typescale-body-small-size);
 }
 
-.gs-order-meta code,
+.gs-order-board {
+  margin: 0;
+  font-size: var(--md-sys-typescale-body-medium-size);
+}
+
+.gs-order-board code,
 .gs-fact code {
   color: inherit;
   font-family: var(--md-ref-typeface-mono);
   font-size: inherit;
-}
-
-.gs-order-tail {
-  display: flex;
-  align-items: center;
-  gap: var(--zw-space-02);
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-body-small-size);
-}
-
-.gs-rows {
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .gs-chevron {
   display: grid;
+  flex: none;
   width: var(--zw-size-icon);
   height: var(--zw-size-icon);
   place-items: center;
   transition: transform var(--md-sys-motion-effects-default-duration) var(--md-sys-motion-effects-default-easing);
 }
 
-.gs-order[open] .gs-chevron {
+.gs-order details[open] .gs-chevron {
   transform: rotate(180deg);
 }
 
@@ -9770,15 +9695,11 @@ label.lk-hit {
   font-weight: var(--md-sys-typescale-weight-emphasized);
 }
 
-.gs-sep {
-  color: var(--md-sys-color-on-surface-variant);
-}
-
 /* —— 展开后的看板 —— */
 .gs-sheet {
   display: grid;
   gap: var(--zw-space-04);
-  padding: var(--zw-space-04) var(--zw-card-padding) var(--zw-space-05);
+  padding: var(--zw-space-04) var(--_gs-pad) var(--zw-space-05);
   border-block-start: var(--zw-border-width) solid var(--zw-hairline);
 }
 
@@ -9815,12 +9736,6 @@ label.lk-hit {
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--md-sys-typescale-label-medium-size);
   line-height: 1.6;
-}
-
-.gs-sheet-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--zw-space-02);
 }
 
 .gs-lines-head {
@@ -9901,7 +9816,6 @@ label.lk-hit {
   font-weight: var(--md-sys-typescale-weight-emphasized);
   font-variant-numeric: tabular-nums;
   text-align: end;
-  white-space: nowrap;
 }
 
 .gs-line-tags {
@@ -10041,39 +9955,23 @@ label.lk-hit {
     grid-column: 1 / -1;
   }
 
-  .gs-order > summary {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .gs-order-tail {
-    grid-column: 2;
-    justify-self: end;
-  }
-
-  .gs-group-toggle {
-    gap: var(--zw-space-02);
-    padding-inline: var(--zw-space-03);
-  }
-
-  .gs-group-seq {
-    min-width: 3rem;
-  }
-
-  .gs-group-actions {
-    padding-inline: var(--zw-space-03);
-  }
-
   .gs-group-body {
     padding-inline: var(--zw-space-02);
   }
 
   .gs-line {
-    grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 2.25rem) minmax(0, 1fr);
+  }
+
+  .gs-line-qty {
+    grid-column: 2;
+    text-align: start;
   }
 }
 
 @media (forced-colors: active) {
   .gs-state-card,
+  .gs-part-name,
   .gs-issue,
   .gs-stat,
   .gs-group,
@@ -10084,10 +9982,8 @@ label.lk-hit {
   .gs-supplier,
   .gs-seq,
   .gs-line-tag,
-  .gs-group-seq,
   .gs-direction,
   .gs-other-seq,
-  .gs-filter-note,
   .gs-group-warn {
     border: 1px solid CanvasText;
   }

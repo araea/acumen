@@ -102,7 +102,6 @@ struct WifiState {
     unknown: bool,
 }
 static WIFI: AsyncMutex<Option<WifiState>> = AsyncMutex::const_new(None);
-static WIFI_REQUIRED: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
 const WIFI_PROBE_SECONDS: i64 = 30;
 const WIFI_ONLINE_SECONDS: i64 = 60;
 
@@ -422,7 +421,6 @@ pub fn on_init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
                             if !c.enabled {
                                 return;
                             }
-                            *WIFI_REQUIRED.lock().unwrap() = c.wifi_ssid.clone();
                             // 不在仓库 Wi-Fi 上时整组任务都停：不登录、不拉清单、不发提醒，
                             // 也不空转本地查询；只留每 30 秒一次的网络确认。
                             if !wifi_state(&c.wifi_ssid).await.connected {
@@ -450,7 +448,7 @@ pub fn on_init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
         Ok(())
     })
 }
-pub(crate) async fn panel(previous: bool) -> Result<Value> {
+pub(crate) async fn panel(ctx: &Context, previous: bool) -> Result<Value> {
     let r = report::snapshot(if previous {
         report::cycle(now()) - 1
     } else {
@@ -460,8 +458,8 @@ pub(crate) async fn panel(previous: bool) -> Result<Value> {
     let issues = ISSUES.lock().unwrap().clone();
     let sent_at = store::mark("sent_at").await?;
     let latency = store::mark("latency").await?;
-    let required = WIFI_REQUIRED.lock().unwrap().clone();
-    let wifi = wifi_json(&wifi_state(&required).await);
+    let config = get_config_or_default::<Config>(ctx);
+    let wifi = wifi_json(&wifi_state(&config.wifi_ssid).await);
     Ok(json!({"report":r,"issues":issues,"sent_at":sent_at,"latency":latency,"wifi":wifi}))
 }
 pub(crate) async fn detail(id: &str) -> Result<Value> {
@@ -486,7 +484,7 @@ pub fn handle(
             return Ok(Some(ctx));
         }
         let view = extract_text_arg(&cmd.args);
-        let text = match view.trim() {
+        let mut text = match view.trim() {
             "" | "本班" | "白班" | "夜班" | "周期" | "上周期" => {
                 let prev = view.trim() == "上周期";
                 match report::snapshot(if prev {
@@ -508,6 +506,9 @@ pub fn handle(
             }
             _ => "用法：排序统计 [本班 / 白班 / 夜班 / 周期 / 上周期]".into(),
         };
+        if text.starts_with("排序统计｜") && !wifi_state(&c.wifi_ssid).await.connected {
+            text.push_str("\n仓库 Wi-Fi 待机，仅显示已采集的快照。");
+        }
         send_text_chunks(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
         Ok(None)
     })

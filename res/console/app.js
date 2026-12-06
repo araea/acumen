@@ -4163,7 +4163,7 @@
   /* ==================== GLES · 远天排序台 ==================== */
   const glesDate = (ts, timeOnly = false) => !ts ? "尚未同步" : new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai",
-    ...(timeOnly ? {} : { month: "2-digit", day: "2-digit" }),
+    ...(timeOnly ? {} : { year: "numeric", month: "2-digit", day: "2-digit" }),
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
@@ -4174,14 +4174,10 @@
 
   /** 组头只留到分钟：同一组里四张板常常在同一秒出单，秒会让窄屏更挤。 */
   const glesClock = (ts) => glesDate(ts, true).slice(0, 5);
-  const glesDay = (ts) => glesDate(ts).slice(0, 5);
-
-  const glesRange = (first, last) => {
-    const dayA = glesDay(first), dayB = glesDay(last);
-    const timeA = glesClock(first), timeB = glesClock(last);
-    if (dayA === dayB) return timeA === timeB ? `${dayA} ${timeA}` : `${dayA} ${timeA}—${timeB}`;
-    return `${dayA} ${timeA}—${dayB} ${timeB}`;
-  };
+  const glesDay = (ts) => new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(ts * 1000);
+  const glesSubheading = (heading) => `h${Math.min(Number(heading[1]) + 1, 6)}`;
 
   /** 未知数量不写成 0：有明细才显示累加值，明细未齐就明确说待齐。 */
   const glesQuantity = (units, missing = 0) => {
@@ -4191,7 +4187,7 @@
   };
 
   function glesSection(plugin, heading) {
-    setTimeout(() => glesMount(plugin, `h${Math.min(Number(heading[1]) + 1, 6)}`), 0);
+    setTimeout(() => glesMount(plugin, glesSubheading(heading)), 0);
     return h`<section class="section gs" id="gs-panel" aria-labelledby="gs-title">
       <header class="card gs-hero">
         <span class="gs-hero-mark">${icon("gles-mark")}</span>
@@ -4238,8 +4234,17 @@
       cache = new Map(),
       expanded = new Set(),
       groupsExpanded = new Set(),
-      loading = new Set();
+      loading = new WeakSet(),
+      painted = new WeakMap();
     const label = { day: "白班", night: "夜班", total: "周期" };
+    const slot = (node, fragment) => {
+      const markup = part(fragment);
+      if (painted.get(node) === markup) return false;
+      painted.set(node, markup);
+      put(node, fragment);
+      return true;
+    };
+    const gsSelector = (key, value) => `[data-gs-${key}="${CSS.escape(value)}"]`;
     let model, view, page = 0, generation = 0, previous = false, query = "", supplier = "";
     const current = () => model.report;
     const shiftNow = (r) => (r.now < r.start + 43200 ? "day" : "night");
@@ -4248,11 +4253,11 @@
       if (supplier && !o.suppliers.includes(supplier)) return false;
       const needle = query.trim().toLowerCase();
       if (!needle) return true;
-      return [o.board, o.outbound, o.part, o.kind, ...(o.kinds || []), ...(o.suppliers || []), ...(o.outbounds || [])]
-        .join(" ").toLowerCase().includes(needle);
+      return [o.board, o.outbound, o.part, o.kind, ...o.suppliers, ...o.outbounds, ...o.materials]
+        .some((value) => value.toLowerCase().includes(needle));
     };
-    const visibleOrders = () => ordersForView().filter(orderMatches);
-    const groupStats = () => current()[view]?.groups || [];
+    const isFiltered = () => Boolean(supplier || query.trim());
+    const groupStats = () => current()[view].groups;
     /** 组头计数读后端同一份 Stats；筛选只决定组内露出哪几张单，空组自然消失。 */
     const visibleGroups = () => {
       const byId = new Map(ordersForView().map((o) => [o.id, o]));
@@ -4270,7 +4275,7 @@
       const unavailable = !r.through || pending;
       const running = !previous && key === shiftNow(r);
       return h`<button type="button" class="gs-stat" data-gs-view="${key}" aria-pressed="${bool(key === view)}">
-        <span class="gs-stat-top">${icon(glyph)}<span>${label[key]}</span>${running && !pending ? h`<span class="gs-live-dot" aria-label="当前班次"></span>` : ""}</span>
+        <span class="gs-stat-top">${icon(glyph)}<span>${label[key]}</span>${running && !pending ? h`<span class="gs-stat-current">当前</span>` : ""}</span>
         <strong>${unavailable ? "—" : num(s.docs)}<small>${unavailable ? "" : "单"}</small></strong>
         <span class="gs-stat-foot">${key === "day" ? "07:00—19:00" : key === "night" ? "19:00—次日 07:00" : "白班 + 夜班"}</span>
         ${unavailable
@@ -4302,7 +4307,7 @@
           <div><dt>供应商</dt><dd>${suppliers.length ? suppliers.map(([name, n]) => h`<span class="gs-metric-supplier">${name}<b>${n}</b></span>`) : "暂无"}</dd></div>
           <div><dt>推算序数</dt><dd>${unavailable ? "—" : h`${num(s.sequences)}<small>序</small>`}</dd></div>
           <div><dt>看板明细</dt><dd>${unavailable ? "—" : h`${num(s.lines)}<small>行</small>`}</dd></div>
-          <div><dt>需求量</dt><dd>${qty.text}${qty.pending ? h`<small>（另有 ${s.missing} 单待齐）</small>` : ""}</dd></div>
+          <div><dt>已知需求量</dt><dd>${qty.text}${qty.pending ? h`<small>（另有 ${s.missing} 单待齐）</small>` : ""}</dd></div>
         </dl>
         ${s.missing ? h`<p class="gs-alert">${icon("warning")}<span>${s.missing} 单明细待齐，需求量未计入。</span></p>` : ""}
       </div>`;
@@ -4313,14 +4318,9 @@
       const counts = new Map();
       list.forEach((o) => o.suppliers.forEach((s) => counts.set(s, (counts.get(s) || 0) + 1)));
       const suppliers = [...counts.keys()].sort((a, b) => a.localeCompare(b, "zh-CN"));
-      if (supplier && !counts.has(supplier)) supplier = "";
-      return h`<div class="gs-tools">
-        <div class="search gs-search">${icon("search")}<input class="input" type="search" data-gs-search value="${query}" placeholder="搜看板号、物料、出库单…" aria-label="搜索排序单" autocomplete="off" spellcheck="false"></div>
-        <div class="chips gs-suppliers" role="group" aria-label="按供应商筛选">
-          <button type="button" class="chip state" data-gs-supplier="" aria-pressed="${bool(!supplier)}">全部<span class="chip-count">${list.length}</span></button>
-          ${suppliers.map((s) => h`<button type="button" class="chip state" data-gs-supplier="${s}" aria-pressed="${bool(supplier === s)}">${s}<span class="chip-count">${counts.get(s)}</span></button>`)}
-        </div>
-      </div>`;
+      if (supplier && !counts.has(supplier)) suppliers.push(supplier);
+      return h`<button type="button" class="chip state" data-gs-supplier="" aria-pressed="${bool(!supplier)}">全部<span class="chip-count">${list.length}</span></button>
+        ${suppliers.map((s) => h`<button type="button" class="chip state" data-gs-supplier="${s}" aria-pressed="${bool(supplier === s)}">${s}<span class="chip-count">${counts.get(s) || 0}</span></button>`)}`;
     };
 
     const emptyState = () => {
@@ -4329,34 +4329,27 @@
       if (!r.through) {
         title = "还没有成功采集仓库";
         hint = "尚无可展示的快照，不代表这个周期没有单。";
-      } else if (query || supplier) {
-        title = "没有匹配的排序单";
-        hint = "换个关键词，或把供应商筛选切回全部。";
       } else if (view === "night" && r.now < r.start + 43200) {
-        title = "夜班从今天 19:00 开始";
-        hint = "到点后这里会自动出现新单。";
+        title = "夜班 19:00 开始";
+        hint = "夜班尚未开始。";
+      } else if (isFiltered() && current()[view].docs) {
+        title = "没有匹配的排序单";
+        hint = "试试别的关键词或供应商；待取明细的单暂不能按物料搜索。";
       } else {
-        title = "这个班次没有范围内的排序单";
-        hint = "新单会自动出现，不用手动刷新。";
+        title = `快照中未见${label[view]}排序单`;
+        hint = "以页首的最近采集时间为准。";
       }
       return h`<div class="card gs-empty">
         <span class="gs-empty-icon">${icon("receipt_long")}</span>
         <div class="gs-empty-copy"><b>${title}</b><p>${hint}</p></div>
-        ${query || supplier ? h`<button type="button" class="btn btn-tonal" data-gs-clear>清除筛选</button>` : ""}
+        ${isFiltered() ? h`<button type="button" class="btn btn-tonal" data-gs-clear>清除筛选</button>` : ""}
       </div>`;
     };
 
     const glesLines = (lines) => {
       if (!lines) return h`<p class="gs-loading" role="status">正在读取看板明细…</p>`;
       if (!lines.length) return h`<p class="gs-empty-inline">${icon("info")}<span>这张单暂时没有范围内的明细。</span></p>`;
-      const units = new Map();
-      for (const l of lines) {
-        if (!l.qty || !l.unit) continue;
-        const n = Number(String(l.qty).replace(/,/g, ""));
-        if (Number.isFinite(n)) units.set(l.unit, (units.get(l.unit) || 0) + n);
-      }
-      const total = [...units].map(([u, n]) => `${num(n)} ${u}`).join(" · ");
-      return h`<div class="gs-lines-head"><span><b>${num(lines.length)}</b> 行明细</span>${total ? h`<span>合计 ${total}</span>` : ""}</div>
+      return h`<div class="gs-lines-head"><span><b>${num(lines.length)}</b> 行明细</span></div>
         <ol class="gs-lines">${lines.map((l) => h`<li class="gs-line">
           <span class="gs-line-pos">${l.pos || "—"}</span>
           <span class="gs-line-main"><b>${l.name || l.code || "未命名物料"}</b><small>${[l.code, l.supplier].filter(Boolean).join(" · ")}</small></span>
@@ -4367,138 +4360,84 @@
         </li>`)}</ol>`;
     };
 
-    const groupAria = (g) => {
-      const qty = glesQuantity(g.units, g.missing);
-      const others = (g.other_seqs || []).map((s) => `另含${s.supplier}第 ${s.seq} 序`);
-      const directions = (g.directions || []).join("、");
-      const filtered = g.orders.length < g.docs;
-      return [
-        g.part,
-        `当日第 ${g.seq} 序`,
-        g.supplier,
-        `${g.docs} 单`,
-        `SOG ${g.sog}`,
-        `SOO ${g.soo}`,
-        g.mixed ? `共板 ${g.mixed} 单` : "",
-        glesRange(g.first, g.last),
-        g.lines === 0 && g.missing ? "明细待同步" : `明细 ${g.lines} 行`,
-        `需求量 ${qty.text}`,
-        g.missing ? `${g.missing} 单明细待齐` : "",
-        directions,
-        ...others,
-        filtered ? `筛选中显示 ${g.orders.length} 单` : "",
-        "本组单据",
-      ].filter(Boolean).join("，");
-    };
-
-    const orderAria = (o) => [
-      glesDate(o.created, true),
-      o.part || "未归类",
-      ...glesKinds(o),
-      ...(o.suppliers || []),
-      o.board ? `看板 ${o.board}` : "暂无看板号",
-      o.rows == null ? "明细待同步" : `${o.rows} 行明细`,
-      "物料明细",
-    ].filter(Boolean).join("，");
-
-    const orderCard = (o) => {
-      const stamp = glesDate(o.created, true), day = glesDate(o.created).slice(0, 5);
-      const kinds = glesKinds(o);
-      return h`<details class="card gs-order" data-gs-id="${o.id}"${attr(expanded.has(o.id), "open")}>
-        <summary aria-expanded="${bool(expanded.has(o.id))}" aria-label="${orderAria(o)}">
-          <span class="gs-time" title="${glesDate(o.created)}"><b>${stamp.slice(0, 5)}</b><small>${day}</small></span>
-          <span class="gs-order-body">
-            <span class="gs-order-line">
-              <span class="gs-order-part">${o.part || "未归类"}</span>
-              ${kinds.map((k) => h`<span class="gs-kind" data-kind="${k}">${k}</span>`)}
-              ${o.sources > 1 ? h`<span class="gs-kind gs-kind-shared" title="同一看板号的多张单据已合并，只计一次">共板 ×${o.sources}</span>` : ""}
-            </span>
-            <span class="gs-order-line gs-order-meta">
-              ${o.suppliers.map((s) => h`<span class="gs-supplier">${s}</span>`)}
-              <span class="gs-sep" aria-hidden="true">·</span>
-              <span>看板 <code>${o.board || "—"}</code></span>
-            </span>
-          </span>
-          <span class="gs-order-tail">
-            <span class="gs-rows">${o.rows == null ? "明细待取" : `${num(o.rows)} 行`}</span>
-            <span class="gs-chevron" aria-hidden="true">${icon("keyboard_arrow_down")}</span>
-          </span>
-        </summary>
+    const orderCard = (o) => h`<article class="card gs-order" data-gs-order="${o.key}">
+      <div class="gs-order-head">
+        <div class="gs-order-line">
+          <b class="gs-order-part">${o.direction || "未标方向"}</b>
+          <time class="gs-order-meta" datetime="${new Date(o.created * 1000).toISOString()}">${glesClock(o.created)}</time>
+          ${glesKinds(o).map((k) => h`<span class="gs-kind" data-kind="${k}">${k}</span>`)}
+          ${o.sources > 1 ? h`<span class="gs-kind gs-kind-shared">共板</span>` : ""}
+        </div>
+        <p class="gs-order-board">${o.board ? h`看板 <code>${o.board}</code>` : "无看板号"}</p>
+        <div class="gs-order-line">${o.suppliers.map((s) => h`<span class="gs-supplier">${s}</span>`)}</div>
+        ${o.board ? h`<button type="button" class="btn btn-text gs-copy-one" data-gs-copy="board" data-copy-value="${o.board}" aria-label="复制看板号 ${o.board}">${icon("content_copy")}复制看板号</button>` : ""}
+      </div>
+      <details data-gs-id="${o.id}" data-gs-rows="${o.rows ?? ""}">
+        <summary class="gs-order-toggle">${o.rows == null ? "物料明细 · 待取" : `物料明细 · ${num(o.rows)} 行`}<span class="visually-hidden"> · ${o.direction || "未标方向"} ${o.board || o.outbound}</span><span class="gs-chevron" aria-hidden="true">${icon("keyboard_arrow_down")}</span></summary>
         <div class="gs-sheet">
           <div class="gs-facts">
-            <span class="gs-fact"><i>出库单</i><code>${o.outbound || "—"}</code></span>
+            <span class="gs-fact"><i>源部位</i>${o.part || "未归类"}</span>
+            <span class="gs-fact"><i>出库单</i><code>${o.outbounds.join(" / ") || "—"}</code></span>
             ${o.demand ? h`<span class="gs-fact"><i>需求时间</i>${o.demand}</span>` : ""}
-            ${o.outbounds?.length > 1 ? h`<span class="gs-fact"><i>合并出库单</i>${o.outbounds.join(" / ")}</span>` : ""}
           </div>
-          ${o.labels?.length ? h`<div class="gs-seqs">${o.labels.map((l) => h`<span class="gs-seq">${l}</span>`)}</div>` : ""}
-          ${o.board || o.outbound ? h`<div class="gs-sheet-actions">
-            ${o.board ? h`<button type="button" class="btn btn-text" data-gs-copy="${o.board}">${icon("content_copy")}复制看板号</button>` : ""}
-            ${o.outbound ? h`<button type="button" class="btn btn-text" data-gs-copy="${o.outbound}">${icon("content_copy")}复制出库单</button>` : ""}
-          </div>` : ""}
-          <div data-gs-lines>${cache.has(o.id) ? glesLines(cache.get(o.id)) : h`<p class="gs-loading" role="status">正在读取看板明细…</p>`}</div>
+          ${o.labels.length ? h`<div class="gs-seqs">${o.labels.map((l) => h`<span class="gs-seq">${l}</span>`)}</div>` : ""}
+          ${o.outbound ? h`<div><button type="button" class="btn btn-text" data-gs-copy="outbound" data-copy-value="${o.outbound}">${icon("content_copy")}复制出库单</button></div>` : ""}
+          <div data-gs-lines></div>
         </div>
-      </details>`;
-    };
+      </details>
+    </article>`;
 
     const groupCard = (g) => {
-      const filtered = g.orders.length < g.docs;
       const qty = glesQuantity(g.units, g.missing);
-      const suppliers = Object.keys(g.suppliers || {});
-      const altSuppliers = suppliers.filter((s) => s !== g.supplier);
-      const boards = g.boards || [];
-      const lines = g.lines === 0 && g.missing ? "明细待同步" : `明细 ${num(g.lines)} 行`;
-      const open = groupsExpanded.has(g.id);
       const bodyId = `gs-group-body-${encodeURIComponent(g.id)}`;
-      return h`<section class="card gs-group" data-gs-group-host="${g.id}"${attr(open, "data-open")}>
-        <h3 class="gs-group-heading">
-          <button type="button" class="gs-group-toggle" data-gs-group-toggle="${g.id}" aria-expanded="${bool(open)}" aria-controls="${bodyId}" aria-label="${groupAria(g)}">
-            <span class="gs-group-seq" aria-hidden="true">
-              <span class="gs-group-seq-kicker">当日</span>
-              <span class="gs-group-seq-number">${g.seq}</span>
-              <span class="gs-group-seq-unit">序</span>
-            </span>
+      const labelId = `gs-group-label-${encodeURIComponent(g.id)}`;
+      const detailId = `${labelId}-status`;
+      const dayAndSupplier = `${g.date} · ${g.supplier}`;
+      const heading = glesSubheading(glesSubheading(listHeading));
+      return h`<section class="card gs-group" data-gs-group-host="${g.id}">
+        ${raw(`<${heading} class="gs-group-heading">`)}
+          <button type="button" class="gs-group-toggle" data-gs-group-toggle="${g.id}" aria-expanded="false" aria-controls="${bodyId}" aria-labelledby="${labelId}" aria-describedby="${detailId}">
             <span class="gs-group-copy">
-              <span class="gs-group-title">
-                <span class="gs-group-name">${g.part}</span>
-                <span class="gs-supplier gs-supplier-primary">${g.supplier}</span>
-                ${altSuppliers.map((s) => h`<span class="gs-supplier gs-supplier-alt" title="同一看板的共单，供应商统计中另列">${s}</span>`)}
-                <span class="gs-type"><em>SOG</em><b>${g.sog}</b></span>
-                <span class="gs-type"><em>SOO</em><b>${g.soo}</b></span>
-                ${g.mixed ? h`<span class="gs-type gs-type-mixed" title="同一看板同时有 SOG / SOO，只计一单"><em>共板</em><b>${g.mixed}</b></span>` : ""}
-              </span>
-              <span class="gs-group-meta">
-                <span class="gs-group-stat gs-group-docs"><b>${num(g.docs)}</b> 单</span>
-                <span class="gs-group-stat">${glesRange(g.first, g.last)}</span>
-                <span class="gs-group-stat">${lines}</span>
-                <span class="gs-group-stat gs-group-qty">需求 ${qty.text}${qty.pending ? h`<small>（${g.missing} 单待齐）</small>` : ""}</span>
-              </span>
-              <span class="gs-group-flags">
-                ${(g.directions || []).map((d) => h`<span class="gs-direction">${d}</span>`)}
-                ${(g.other_seqs || []).map((s) => h`<span class="gs-other-seq">另含 ${s.supplier} ${s.seq} 序</span>`)}
-                ${filtered ? h`<span class="gs-filter-note">筛选中 · ${g.orders.length}/${g.docs} 单</span>` : ""}
-                ${g.missing ? h`<span class="gs-group-warn">${g.missing} 单明细待齐</span>` : ""}
+              <span class="gs-group-title" id="${labelId}"><span class="visually-hidden">${g.part} · </span><strong>第 ${num(g.seq)} 序</strong><span>${dayAndSupplier}</span></span>
+              <span class="gs-group-copy" id="${detailId}">
+                <span class="gs-group-meta">${isFiltered() ? `匹配 ${g.orders.length} / 本组 ${g.docs} 单` : `${g.docs} 单`}${g.mixed ? ` · 共板 ${g.mixed}` : ""}</span>
+                <span class="gs-group-flags"><span>${g.direction_note}</span>${g.directions.map((d) => h` <span class="gs-direction">${d}</span>`)}</span>
+                <span class="gs-group-flags">
+                  ${g.missing_directions.length ? h`<span class="gs-group-warn">缺 ${g.missing_directions.join("、")}</span>` : ""}
+                  ${g.direction_warning ? h`<span class="gs-group-warn">${g.direction_warning}</span>` : ""}
+                  ${g.missing ? h`<span class="gs-group-warn">${g.missing} 单明细待齐</span>` : ""}
+                  ${g.other_seqs.map((s) => h` <span class="gs-other-seq">另含 ${s.supplier} 第 ${s.seq} 序</span>`)}
+                </span>
               </span>
             </span>
-            <span class="gs-group-tail">
-              ${filtered ? h`<span class="gs-rows">${g.orders.length}/${g.docs}</span>` : ""}
-              <span class="gs-chevron" aria-hidden="true">${icon("keyboard_arrow_down")}</span>
-            </span>
+            <span class="gs-chevron" aria-hidden="true">${icon("keyboard_arrow_down")}</span>
           </button>
-        </h3>
+        ${raw(`</${heading}>`)}
         <div class="gs-group-actions">
-          <span class="gs-group-action-note">${boards.length ? `${num(boards.length)} 个看板号` : "暂无看板号"}${filtered ? ` · 本组显示 ${g.orders.length} 单` : ""}</span>
-          <button type="button" class="btn btn-text" data-gs-copy-group="${g.id}"${attr(!boards.length, "disabled")} title="${boards.length ? "复制整组看板号，每行一个" : "本组还没有看板号"}">${icon("content_copy")}复制整组看板号</button>
+          ${g.boards.length ? h`<button type="button" class="btn btn-tonal" data-gs-copy-group="${g.id}" aria-label="复制整组 ${g.part} ${dayAndSupplier} 第 ${g.seq} 序的 ${g.boards.length} 个看板号">${icon("content_copy")}复制整组看板号 · ${num(g.boards.length)}</button>
+            <span class="gs-group-action-note">去重，每行一个${g.orders.length < g.docs ? "，含未匹配单" : ""}</span>` : h`<span class="gs-group-action-note">本组暂无看板号</span>`}
         </div>
-        <div class="gs-group-body" id="${bodyId}"${attr(!open, "hidden")}>${g.orders.map(orderCard)}</div>
+        <div class="gs-group-body" id="${bodyId}" hidden>
+          <p class="gs-group-meta">本组 · SOG ${g.sog} / SOO ${g.soo} · 明细 ${num(g.lines)} 行 · 已知需求量 ${qty.text}</p>
+          ${g.orders.map(orderCard)}
+        </div>
       </section>`;
     };
 
-    const ordersMarkup = () => {
-      const groups = visibleGroups();
+    const ordersMarkup = (groups) => {
       const pages = Math.max(1, Math.ceil(groups.length / PAGE));
       page = Math.min(page, pages - 1);
-      const slice = groups.slice(page * PAGE, page * PAGE + PAGE);
-      return h`${slice.length ? h`<div class="gs-groups">${slice.map(groupCard)}</div>` : emptyState()}
+      const offset = page * PAGE;
+      const sections = [];
+      for (const g of groups.slice(offset, offset + PAGE)) {
+        if (sections.at(-1)?.part !== g.part) sections.push({ part: g.part, groups: [] });
+        sections.at(-1).groups.push(g);
+      }
+      const heading = glesSubheading(listHeading);
+      return h`${sections.length ? sections.map((section, index) => h`<section class="gs-part" data-gs-part="${section.part}">
+          ${raw(`<${heading} class="gs-part-name">`)}${section.part}${index === 0 && groups[offset - 1]?.part === section.part ? h` <small>续</small>` : ""}${raw(`</${heading}>`)}
+          <div class="gs-groups">${section.groups.map(groupCard)}</div>
+        </section>`) : emptyState()}
         ${pages > 1 ? h`<nav class="gs-pager" aria-label="排序组分页">
           <button type="button" class="btn btn-tonal" data-gs-page="-1"${attr(!page, "disabled")}>上一页</button>
           <span>第 ${page + 1} / ${pages} 页 · 每页 ${PAGE} 组</span>
@@ -4506,61 +4445,78 @@
         </nav>` : ""}`;
     };
 
-    async function hydrate(details) {
-      if (!details.open) return;
-      const id = details.dataset.gsId, box = $("[data-gs-lines]", details);
-      if (!id || !box) return;
-      if (cache.has(id)) {
-        put(box, glesLines(cache.get(id)));
+    function hydrate(details) {
+      if (!details.open || details.closest("[hidden]")) return;
+      const { gsId: id, gsRows: rows } = details.dataset;
+      const box = $("[data-gs-lines]", details);
+      if (!rows) {
+        slot(box, h`<p class="gs-empty-inline">${icon("info")}<span>看板明细待同步，以最近采集的快照为准。</span></p>`);
         return;
       }
-      if (loading.has(id)) return;
-      loading.add(id);
-      put(box, h`<p class="gs-loading" role="status">正在读取看板明细…</p>`);
-      try {
-        const { lines } = await api(`/gles/orders/${encodeURIComponent(id)}`);
-        cache.set(id, lines || []);
-        if (details.isConnected && details.open) put(box, glesLines(lines || []));
-      } catch (error) {
-        if (details.isConnected) {
-          put(box, h`<p class="gs-alert">${icon("error")}<span>${error.message}</span><button type="button" class="btn btn-text" data-gs-retry="${id}">重试</button></p>`);
-        }
-      } finally {
-        loading.delete(id);
+      const hit = cache.get(id);
+      if (hit?.rows === rows) {
+        slot(box, glesLines(hit.lines));
+        return;
       }
+      if (loading.has(details)) return;
+      loading.add(details);
+      slot(box, h`<p class="gs-loading" role="status">正在读取看板明细…</p>`);
+      void api(`/gles/orders/${encodeURIComponent(id)}`).then(({ lines }) => {
+        if (details.isConnected) {
+          if (lines.length) cache.set(id, { rows, lines });
+          slot(box, glesLines(lines));
+        }
+      }).catch((error) => {
+        if (details.isConnected) slot(box, h`<div class="gs-alert">${icon("error")}<span>${error.message}</span><button type="button" class="btn btn-text" data-gs-retry>重试</button></div>`);
+      }).finally(() => loading.delete(details));
     }
 
-    const hydrateOpen = () => requestAnimationFrame(() =>
-      $$("details[data-gs-id][open]", content).forEach((d) => void hydrate(d)));
-
-    const renderOrders = () => {
-      const host = $("[data-gs-orders-host]", content);
-      if (host) put(host, ordersMarkup());
-      const count = $("[data-gs-count]", content);
-      const orders = visibleOrders().length, groups = visibleGroups().length;
-      const label = `${num(orders)} 单 · ${num(groups)} 组`;
-      if (count && count.textContent !== label) count.textContent = label;
-      hydrateOpen();
+    const syncGroup = (group, open) => {
+      const button = $("[data-gs-group-toggle]", group);
+      button.setAttribute("aria-expanded", bool(open));
+      group.toggleAttribute("data-open", open);
+      $(".gs-group-body", group).hidden = !open;
+      if (open) $$("details[open]", group).forEach(hydrate);
     };
 
-    const render = () => {
-      if (!model) return;
+    const renderOrders = (keepGroup) => {
+      const groups = visibleGroups();
+      const index = keepGroup ? groups.findIndex((g) => g.id === keepGroup) : -1;
+      if (index >= 0) page = Math.floor(index / PAGE);
+      const host = $("[data-gs-orders-host]", content);
+      if (slot(host, ordersMarkup(groups))) {
+        $$("[data-gs-order]", host).forEach((o) => { $("details", o).open = expanded.has(o.dataset.gsOrder); });
+        $$("[data-gs-group-host]", host).forEach((g) => syncGroup(g, groupsExpanded.has(g.dataset.gsGroupHost)));
+      }
+      const count = $("[data-gs-count]", content);
+      const orders = groups.reduce((total, g) => total + g.orders.length, 0);
+      const stats = current()[view];
+      const text = !current().through ? "暂无快照" : isFiltered()
+        ? `匹配 ${num(orders)} / ${num(stats.docs)} 单 · ${num(groups.length)} / ${num(stats.groups.length)} 组`
+        : `${num(orders)} 单 · ${num(groups.length)} 组`;
+      if (count.textContent !== text) count.textContent = text;
+    };
+
+    const render = (keepGroup) => {
       syncPeriod();
-      const filters = filterBar();
-      put(content, h`<div class="gs-shifts" role="group" aria-label="选择班次">
-          ${statCard("day", "light_mode")}${statCard("night", "dark_mode")}${statCard("total", "date_range")}
-        </div>
-        ${summaryCard()}
-        <section class="gs-ledger" aria-labelledby="gs-list-title">
+      if (!$("[data-gs-orders-host]", content)) put(content, h`<div class="gs-shifts" data-gs-shifts role="group" aria-label="选择班次"></div>
+        <div data-gs-summary></div>
+        <section class="gs-list" aria-labelledby="gs-list-title">
           <header class="gs-list-head">
-            ${raw(`<${listHeading} class="section-title" id="gs-list-title">`)}按序归组${raw(`</${listHeading}>`)}
-            <span class="section-meta" data-gs-count role="status">${num(visibleOrders().length)} 单 · ${num(visibleGroups().length)} 组</span>
+            ${raw(`<${listHeading} class="section-title" id="gs-list-title">`)}按零件看序${raw(`</${listHeading}>`)}
+            <span class="section-meta" data-gs-count role="status"></span>
           </header>
-          <p class="gs-list-note">按部位 · 主供应商 · 推算序归并；组内新单在前，共板单只落主组并标注另序。</p>
-          ${filters}
-          <div class="gs-results" data-gs-orders-host>${ordersMarkup()}</div>
+          <p class="gs-list-note">按上海时间自然日推算，不是生产序。方向与整组单数以所选班次或周期为准，不随搜索和供应商筛选变化。</p>
+          <div class="gs-tools">
+            <div class="search gs-search">${icon("search")}<input class="input" type="search" data-gs-search placeholder="搜看板号、物料、出库单…" aria-label="搜索排序单" autocomplete="off" spellcheck="false"></div>
+            <div class="chips gs-suppliers" data-gs-suppliers role="group" aria-label="按供应商筛选"></div>
+          </div>
+          <div class="gs-results" data-gs-orders-host></div>
         </section>`);
-      hydrateOpen();
+      slot($("[data-gs-shifts]", content), h`${statCard("day", "light_mode")}${statCard("night", "dark_mode")}${statCard("total", "date_range")}`);
+      slot($("[data-gs-summary]", content), summaryCard());
+      slot($("[data-gs-suppliers]", content), filterBar());
+      renderOrders(keepGroup);
     };
 
     const paintState = (kind, glyph, title, detail = "") => {
@@ -4581,33 +4537,85 @@
       else if (wifi?.required && !wifi.connected) {
         paintState("standby", "cloud", "仓库 Wi-Fi 待机", `连上「${wifi.required}」后自动恢复采集；待机期间只显示已采集的数据。`);
       } else if (!r.through) paintState("wait", "schedule", "等待首次采集");
+      else if (wifi?.required && wifi.unknown) paintState("wait", "info", "未能确认仓库 Wi-Fi", "数据是否最新，以最近采集时间为准。");
       else if (previous) paintState("history", "schedule", "上一生产周期快照");
       else if (lag > 60) paintState("stale", "schedule", "采集暂未更新", `距上次采集已过 ${Math.floor(lag / 60)} 分钟。`);
       else paintState("ok", "check_circle", "实时同步");
       const parts = [
-        ["生产日", glesDate(r.start).slice(0, 5)],
-        ["最近采集", glesDate(r.through)],
+        ["生产日", glesDay(r.start)],
+        ["最近采集（上海时间）", glesDate(r.through)],
         ...(data.sent_at ? [["微信回执", `${glesDate(data.sent_at, true)}（本批最久 ${data.latency ?? 0} 秒）`]] : []),
       ];
-      put(meta, parts.map(([label, value]) => h`<li><span>${label}</span><b>${value}</b></li>`));
+      slot(meta, parts.map(([label, value]) => h`<li><span>${label}</span><b>${value}</b></li>`));
       meta.hidden = false;
       const entries = Object.entries(data.issues || {});
       issues.hidden = entries.length === 0;
-      put(issues, entries.map(([name, message]) => h`<p class="gs-issue">${icon("warning")}<span><b>${name}</b> ${message}</span></p>`));
+      slot(issues, entries.map(([name, message]) => h`<p class="gs-issue">${icon("warning")}<span><b>${name}</b> ${message}</span></p>`));
     };
+
+    function locator(el) {
+      if (!el || !root.contains(el)) return null;
+      const order = el.closest("[data-gs-order]");
+      if (order) {
+        const scope = gsSelector("order", order.dataset.gsOrder);
+        if (el.matches("summary")) return `${scope} summary`;
+        if (el.matches("[data-gs-copy]")) return `${scope} ${gsSelector("copy", el.dataset.gsCopy)}`;
+        if (el.matches("[data-gs-retry]")) return `${scope} [data-gs-retry]`;
+        if (el.matches(".gs-line")) return `${scope} .gs-line:nth-child(${[...el.parentElement.children].indexOf(el) + 1})`;
+        return scope;
+      }
+      for (const [data, key] of [["gsGroupToggle", "group-toggle"], ["gsCopyGroup", "copy-group"],
+        ["gsView", "view"], ["gsSupplier", "supplier"], ["gsPage", "page"], ["gsClear", "clear"]]) {
+        if (data in el.dataset) return gsSelector(key, el.dataset[data]);
+      }
+      return null;
+    }
+
+    function preserveReading(update) {
+      const focus = document.activeElement;
+      const groupOf = (el) => el?.closest("[data-gs-group-host]")?.dataset.gsGroupHost;
+      const scroller = document.scrollingElement;
+      const top = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
+      const bottom = innerHeight - (parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0);
+      const onscreen = (el) => {
+        if (!el?.getClientRects().length) return false;
+        const rect = el.getBoundingClientRect();
+        return rect.bottom > top && rect.top < bottom;
+      };
+      const anchor = groupOf(focus) && onscreen(focus) ? focus :
+        $$(".gs-group-toggle, .gs-order-head, .gs-order-toggle, .gs-line", root).find(onscreen);
+      const y = anchor?.getBoundingClientRect().top;
+      const position = locator(anchor), control = locator(focus);
+      const anchorGroup = groupOf(anchor), focusGroup = groupOf(focus);
+      update(focusGroup || anchorGroup);
+      if (control && !focus.isConnected) {
+        const replacement = $(control, root);
+        const fallback = focusGroup && $(gsSelector("group-toggle", focusGroup), root);
+        (replacement && !replacement.disabled ? replacement : fallback || $("[data-gs-search]", root))?.focus({ preventScroll: true });
+      }
+      const next = (anchor?.isConnected ? anchor : position && $(position, root)) ||
+        (anchorGroup && $(gsSelector("group-toggle", anchorGroup), root));
+      if (next?.getClientRects().length) {
+        const delta = next.getBoundingClientRect().top - y;
+        if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+      }
+    }
 
     async function load(reset = false) {
       const req = ++generation;
-      content.setAttribute("aria-busy", "true");
       try {
         const data = await api(`/gles?previous=${previous}`);
         if (req !== generation || !root.isConnected) return;
         model = data;
-        const r = data.report;
         if (reset) page = 0;
-        if (reset || !view) view = previous ? "total" : shiftNow(r);
-        render();
-        paintStatus(data);
+        if (reset || !view) view = previous ? "total" : shiftNow(data.report);
+        if (reset) {
+          render();
+          paintStatus(data);
+        } else preserveReading((group) => {
+          render(group);
+          paintStatus(data);
+        });
       } catch (error) {
         if (req === generation && root.isConnected) {
           paintState("error", "error", "未能读取快照", error.message);
@@ -4616,6 +4624,51 @@
       } finally {
         if (req === generation) content.removeAttribute("aria-busy");
       }
+    }
+
+    async function copyBoards(button, text, scope) {
+      let copied = false;
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        } catch { /* 提供可手动复制的文本。 */ }
+      }
+      if (copied) {
+        snackbar(`已复制${scope}`);
+        return;
+      }
+      // 控制台可用普通 HTTP 访问；非安全上下文没有 Clipboard API。
+      if (!navigator.clipboard?.writeText && root.isConnected) {
+        const field = document.createElement("textarea");
+        field.className = "gs-copy-fallback";
+        field.value = text;
+        field.readOnly = true;
+        button.after(field);
+        field.select();
+        try { copied = document.execCommand("copy"); } catch { /* 仍可手动复制。 */ }
+        field.remove();
+        button.focus({ preventScroll: true });
+        if (copied) {
+          snackbar(`已复制${scope}`);
+          return;
+        }
+      }
+      const dialog = $("#dialog");
+      if (!root.isConnected || dialog.open) return;
+      const restore = locator(button);
+      put(dialog, h`<h2 class="dialog-title" id="dialog-title">手动复制</h2>
+        <p class="dialog-body" id="dialog-body">浏览器未能写入剪贴板。请手动复制下方的${scope}。</p>
+        <textarea class="input gs-copy-text" aria-label="待复制的${scope}" readonly>${text}</textarea>
+        <form method="dialog" class="actions actions-end"><button type="submit" class="btn btn-tonal">关闭</button></form>`);
+      dialog.showModal();
+      const field = $("textarea", dialog);
+      field.focus();
+      field.select();
+      dialog.addEventListener("close", () => {
+        if (button.isConnected) button.focus({ preventScroll: true });
+        else ((restore && $(restore, root)) || $("[data-gs-search]", root))?.focus({ preventScroll: true });
+      }, { once: true });
     }
 
     $("[data-gs-settings]", root).onclick = () => $('[data-config="gles"] [data-path="target"]')?.focus();
@@ -4634,11 +4687,7 @@
         const open = !groupsExpanded.has(id);
         if (open) groupsExpanded.add(id);
         else groupsExpanded.delete(id);
-        groupToggle.setAttribute("aria-expanded", bool(open));
-        const host = groupToggle.closest(".gs-group");
-        host?.toggleAttribute("data-open", open);
-        const body = document.getElementById(groupToggle.getAttribute("aria-controls"));
-        if (body) body.hidden = !open;
+        syncGroup(groupToggle.closest(".gs-group"), open);
         return;
       }
       const periodButton = event.target.closest("[data-gs-previous]");
@@ -4665,16 +4714,15 @@
         const step = Number(turn.dataset.gsPage);
         page += step;
         renderOrders();
-        ($(`[data-gs-page="${step}"]:enabled`, content) || $("[data-gs-page]:enabled", content))?.focus({ preventScroll: true });
+        $("[data-gs-group-toggle]", content)?.focus();
         return;
       }
       const supplierChip = event.target.closest("[data-gs-supplier]");
       if (supplierChip && model) {
         supplier = supplierChip.dataset.gsSupplier;
         page = 0;
-        $$("[data-gs-supplier]", root).forEach((b) =>
-          b.setAttribute("aria-pressed", bool(b.dataset.gsSupplier === supplier)));
-        renderOrders();
+        render();
+        $(gsSelector("supplier", supplier), root)?.focus({ preventScroll: true });
         return;
       }
       if (event.target.closest("[data-gs-clear]") && model) {
@@ -4683,21 +4731,20 @@
         page = 0;
         const input = $("[data-gs-search]", root);
         if (input) input.value = "";
-        $$("[data-gs-supplier]", root).forEach((b) =>
-          b.setAttribute("aria-pressed", bool(!b.dataset.gsSupplier)));
-        renderOrders();
+        render();
+        input?.focus({ preventScroll: true });
         return;
       }
       const copyGroup = event.target.closest("[data-gs-copy-group]");
       if (copyGroup && model) {
         const group = groupStats().find((g) => g.id === copyGroup.dataset.gsCopyGroup);
         const boards = group?.boards || [];
-        if (boards.length) void copyText(boards.join("\n"), `${num(boards.length)} 个看板号（每行一个）`);
+        if (boards.length) void copyBoards(copyGroup, boards.join("\n"), `整组 ${num(boards.length)} 个看板号（每行一个）`);
         return;
       }
       const copy = event.target.closest("[data-gs-copy]");
-      if (copy && copy.dataset.gsCopy) {
-        void copyText(copy.dataset.gsCopy);
+      if (copy) {
+        void copyBoards(copy, copy.dataset.copyValue, copy.dataset.gsCopy === "board" ? "这张单的看板号" : "出库单号");
         return;
       }
       const retry = event.target.closest("[data-gs-retry]");
@@ -4705,20 +4752,20 @@
         const details = retry.closest("details[data-gs-id]");
         if (details) {
           cache.delete(details.dataset.gsId);
-          void hydrate(details);
+          $("summary", details).focus({ preventScroll: true });
+          hydrate(details);
         }
       }
     });
     root.addEventListener("toggle", (event) => {
       const details = event.target;
-      if (!details.matches?.("[data-gs-id]")) return;
-      const summary = details.querySelector?.(":scope > summary");
-      summary?.setAttribute("aria-expanded", bool(details.open));
+      if (!details.matches?.("[data-gs-id]") || !details.isConnected) return;
+      const key = details.closest("[data-gs-order]").dataset.gsOrder;
       if (details.open) {
-        expanded.add(details.dataset.gsId);
-        void hydrate(details);
+        expanded.add(key);
+        hydrate(details);
       } else {
-        expanded.delete(details.dataset.gsId);
+        expanded.delete(key);
       }
     }, true);
     const timer = setInterval(() => {
@@ -4726,8 +4773,7 @@
         clearInterval(timer);
         return;
       }
-      // 展开的组与单不阻止刷新：重画时按 id 还原 open，明细走缓存，不必再取一遍。
-      if (!document.hidden && !previous && !root.contains(document.activeElement)) void load();
+      if (!document.hidden) void load();
     }, 30000);
     void load();
   }

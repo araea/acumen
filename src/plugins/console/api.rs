@@ -115,8 +115,8 @@ fn warehouse_data(value: Value) -> Response {
     ([(axum::http::header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
 }
 
-async fn gles_status(Query(q): Query<GlesPeriod>) -> Response {
-    match gles::panel(q.previous).await {
+async fn gles_status(State(console): State<Arc<Console>>, Query(q): Query<GlesPeriod>) -> Response {
+    match gles::panel(console.ctx(), q.previous).await {
         Ok(data) => warehouse_data(data),
         Err(_) => bad("排序台账暂时不可用"),
     }
