@@ -86,4 +86,42 @@ impl Route {
         }
         Sent::Accepted
     }
+    /// 发一份本地文件（纸单 PDF）：先上传换 `internal:` 链接，再作文件消息发出。
+    /// 微信把文件单独成一条，与前面的文字互不影响。
+    pub async fn send_file(&self, data: Vec<u8>, name: &str) -> Result<()> {
+        let uploaded = self
+            .writer
+            .upload_as(&self.bot, data, name, "application/pdf")
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+        let resource = uploaded
+            .get("file")
+            .and_then(|v| v.as_str())
+            .filter(|f| !f.is_empty())
+            .ok_or_else(|| anyhow!("上传接口未返回文件资源"))?;
+        let content = format!(
+            "<file src=\"{}\" title=\"{}\"/>",
+            quick_xml::escape::escape(resource),
+            quick_xml::escape::escape(name)
+        );
+        let receipt: serde_json::Value = self
+            .writer
+            .post_once(
+                &self.bot,
+                "message.create",
+                json!({"channel_id": self.target, "content": content}),
+            )
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+        ensure!(
+            receipt.as_array().is_some_and(|sent| {
+                !sent.is_empty()
+                    && sent
+                        .iter()
+                        .all(|m| m["id"].as_str().is_some_and(|id| !id.is_empty()))
+            }),
+            "文件消息未被接受"
+        );
+        Ok(())
+    }
 }

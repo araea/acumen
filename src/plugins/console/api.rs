@@ -621,7 +621,7 @@ fn label_list(name: &str) -> &'static [(&'static str, &'static str)] {
 
 fn labels(name: &str) -> Value {
     if name == "gles" {
-        return json!({"target":"微信接收会话 ID", "site_url":"远天排序台地址", "access_token":"站点只读令牌", "reminders_enabled":"新单与明细提醒", "shift_report_enabled":"交班摘要", "phone_notifications":"手机通知栏提醒"});
+        return json!({"target":"微信接收会话 ID", "site_url":"远天排序台地址", "access_token":"站点只读令牌", "reminders_enabled":"新单与明细提醒", "shift_report_enabled":"交班摘要", "pdf_attachments":"新单原版 PDF", "phone_notifications":"手机通知栏提醒"});
     }
     label_list(name)
         .iter()
