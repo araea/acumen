@@ -156,6 +156,11 @@ struct Delivery {
     pdfs: BTreeMap<String, PendingPdf>,
     // 已发出的纸单，避免收件箱还在窗口内时重复排入。
     pdf_done: BTreeMap<String, i64>,
+    // 1.120.0 之前的附件开关：升级上来时用它决定要不要补一次最近一天的纸单。
+    #[serde(default, rename = "pdf_on")]
+    legacy_pdf_on: Option<bool>,
+    // 升级后的一次性补账做过没有。
+    seeded: bool,
 }
 #[derive(Clone, Default, Deserialize, Serialize)]
 struct PendingPdf {
@@ -269,6 +274,23 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
     }
     if !c.reminders_enabled {
         return Ok(());
+    }
+    // 从 1.119.0 升上来时，旧逻辑可能已经把纸单丢了（24 小时过期、4xx 直接放弃）。
+    // 一次性把最近一天推送过的单重新记进待发现账本：已经发过的会被 pdf_done 挡掉，
+    // 不会重复；真丢了的这一轮就补回来。之后再开关附件都不追发历史。
+    if c.pdf_attachments {
+        update(|s| {
+            if s.seeded {
+                return;
+            }
+            s.seeded = true;
+            if s.legacy_pdf_on.take().unwrap_or(false) {
+                for (key, (created, _)) in &s.seen {
+                    s.want.entry(key.clone()).or_insert(*created);
+                }
+            }
+        })
+        .await?;
     }
     // 选中这一批：先写意向再发消息，并把纸单计入「待发现」。
     let (parts, fresh, oldest, batch) = update(|s| {
