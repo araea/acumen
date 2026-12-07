@@ -119,7 +119,7 @@ struct Event {
     created: i64,
     ready: bool,
     sequences: Vec<String>,
-    /// 已手工打印的出库单：站点可据此现渲染 WMS 原版纸单。
+    /// 可渲染的出库单：站点按 WMS 模板现渲染纸单，与打印状态无关。
     #[serde(default)]
     pdfs: Vec<Pdf>,
 }
@@ -265,7 +265,7 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
     if get_config_or_default::<Config>(ctx) != *c {
         return Ok(());
     }
-    // 纸单常常在首推之后才变成「已手工打印」：每轮都按收件箱补看一遍。
+    // 收件箱每轮都会带上可渲染的出库单：每轮都补看一眼，漏掉的下一轮补发。
     if c.pdf_attachments {
         watch_pdfs(&mut state, &inbox.events, t);
     }
@@ -320,7 +320,7 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
     Ok(())
 }
 
-/// 收件箱会持续带上已手工打印的出库单。文本可能先于纸单送达，所以每轮都补看一眼：
+/// 收件箱会持续带上可渲染的出库单。文本可能先于纸单可达，所以每轮都补看一眼：
 /// 只看本次运行内就绪或已推送过的单，最多回补 6 小时；已排入或已处理过的不再重复。
 fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) {
     state.pdf_done.retain(|_, at| *at >= t - 86400);
