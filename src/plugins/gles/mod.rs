@@ -148,24 +148,62 @@ struct Delivery {
     latency: Option<i64>,
     // (创建时间, 明细也已送达)。先写意向，再发消息；不明确的回执不重发。
     seen: BTreeMap<String, (i64, bool)>,
-    // 待补的纸单 PDF：出库单 id → 文件名、排入时间与下次可重试时刻。
-    // 文本先落地；PDF 渲染慢或失败不拖累推送，留到下一轮再补。
+    // 已经推过文本、还要等纸单出现的单：事件键 → 出单时间。
+    // 纸单可能晚于文本几十秒甚至更久，只要文本推了就算数，纸单后到也照发。
+    want: BTreeMap<String, i64>,
+    // 待发的纸单：出库单 id → 文件名、出单时间、下次可试时刻与已试次数。
+    // 文本先落地，纸单慢慢补；失败只退避、不丢弃。
     pdfs: BTreeMap<String, PendingPdf>,
-    // 已发出或已放弃的纸单，避免收件箱还在窗口内时重复排入。
+    // 已发出的纸单，避免收件箱还在窗口内时重复排入。
     pdf_done: BTreeMap<String, i64>,
-    // 从这一刻起才补纸单；附件首次打开时不追发旧单。
-    pdf_since: i64,
-    // 上一轮附件开关，用来认出「首次打开 / 重新打开」。
-    pdf_on: bool,
 }
 #[derive(Clone, Default, Deserialize, Serialize)]
 struct PendingPdf {
     name: String,
     created: i64,
     next: i64,
+    tries: u32,
 }
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
+}
+
+/// 只留最近一周的「已发 / 待发现」记录：站点保留 62 个生产日，一周足够把
+/// 断网、重启、微信拒收这些坑填平；更老的纸单早就在队列里等着补了。
+const PDF_KEEP: i64 = 7 * 86400;
+/// 一轮补几份。站点串行渲染，一份几百毫秒到几秒，慢一点也别把新单文本堵住。
+const PDF_BATCH: usize = 4;
+/// 失败后的等待：先密后疏，最后六小时一次，永远不放弃。
+const PDF_BACKOFF: [i64; 8] = [30, 60, 180, 600, 1200, 3600, 21600, 21600];
+
+/// 投递状态只有这一份：文本与纸单两条路径都要改它，网络请求一律放在锁外。
+static STATE: Mutex<Option<Delivery>> = Mutex::const_new(None);
+/// 同一时刻只跑一个补发任务，免得同一份纸单被两次取件。
+static DRAINING: AtomicBool = AtomicBool::new(false);
+
+async fn ensure_state(c: &Config) -> Result<()> {
+    let mut state = STATE.lock().await;
+    let stale = state
+        .as_ref()
+        .is_none_or(|s| s.target != c.target || s.site != c.site_url);
+    if stale {
+        *state = Some(Delivery::load(c).await?);
+    }
+    Ok(())
+}
+
+/// 改一次状态并落盘；闭包里不做 IO，调用方拿到结果再去发消息。
+async fn update<T>(f: impl FnOnce(&mut Delivery) -> T) -> Result<T> {
+    let mut state = STATE.lock().await;
+    let state = state.as_mut().ok_or_else(|| anyhow!("GLES 状态未就绪"))?;
+    let out = f(state);
+    state.save().await?;
+    Ok(out)
+}
+
+async fn peek<T>(f: impl FnOnce(&Delivery) -> T) -> Result<T> {
+    let state = STATE.lock().await;
+    state.as_ref().map(f).ok_or_else(|| anyhow!("GLES 状态未就绪"))
 }
 impl Delivery {
     fn path() -> Result<PathBuf> {
@@ -199,33 +237,31 @@ impl Delivery {
     }
 }
 async fn tick(ctx: &Context, c: &Config) -> Result<()> {
-    let mut state = Delivery::load(c).await?;
+    // 纸单是后台任务：取件慢、微信拒收都不能挡住下一条新单的文本。
+    let out = tick_inner(ctx, c).await;
+    kick_drain(c);
+    out
+}
+
+async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
+    ensure_state(c).await?;
     let inbox: Inbox = read(c, "api/inbox", &[]).await?;
     if get_config_or_default::<Config>(ctx) != *c {
         return Ok(());
     }
     let t = now();
-    if c.pdf_attachments != state.pdf_on {
-        state.pdf_on = c.pdf_attachments;
-        if c.pdf_attachments {
-            state.pdf_since = t;
-        }
-        state.save().await?;
-    }
     if c.shift_report_enabled
         && let Some(h) = inbox.handoff
-        && h.boundary > state.since
-        && state.handoff != h.boundary
+        && h.boundary > peek(|s| s.since).await?
+        && peek(|s| s.handoff).await? != h.boundary
         && (0..300).contains(&(t - h.boundary))
     {
         let route = wechat::Route::resolve(&c.target)?;
-        state.handoff = h.boundary;
-        state.save().await?;
+        update(|s| s.handoff = h.boundary).await?;
         match route.send(&[h.text]).await {
             wechat::Sent::Accepted => {}
             wechat::Sent::Retry => {
-                state.handoff = 0;
-                state.save().await?;
+                update(|s| s.handoff = 0).await?;
                 return Err(anyhow!("班报未被接受"));
             }
             wechat::Sent::Uncertain => return Err(anyhow!("班报回执不明确")),
@@ -234,76 +270,86 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
     if !c.reminders_enabled {
         return Ok(());
     }
-    state.seen.retain(|_, (at, _)| *at >= t - 86400);
-    let mut parts = Vec::new();
-    // 这一批里第一次见到的新单：只拿来给手机通知凑一句类型，不参与投递。
-    let mut fresh = Vec::new();
-    let mut before = Vec::new();
-    let mut oldest = t;
-    for e in &inbox.events {
-        let prev = state.seen.get(&e.key).copied();
-        if e.created < state.since.max(t - 86400)
-            || prev.is_some_and(|(_, ready)| ready || !e.ready)
-        {
-            continue;
+    // 选中这一批：先写意向再发消息，并把纸单计入「待发现」。
+    let (parts, fresh, oldest, batch) = update(|s| {
+        s.seen.retain(|_, (at, _)| *at >= t - 86400);
+        let mut parts = Vec::new();
+        // 这一批里第一次见到的新单：只拿来给手机通知凑一句类型，不参与投递。
+        let mut fresh = Vec::new();
+        let mut before = Vec::new();
+        let mut oldest = t;
+        for e in &inbox.events {
+            let prev = s.seen.get(&e.key).copied();
+            if e.created < s.since.max(t - 86400)
+                || prev.is_some_and(|(_, ready)| ready || !e.ready)
+            {
+                continue;
+            }
+            let sheet = &e.sequences;
+            if sheet.iter().all(|s| s.trim().is_empty()) {
+                continue;
+            }
+            if prev.is_none() {
+                oldest = oldest.min(e.created);
+                fresh.extend(sheet.iter().filter(|s| !s.trim().is_empty()).cloned());
+            }
+            parts.extend(sheet.iter().cloned());
+            before.push((e.key.clone(), prev, e.created));
+            s.seen.insert(e.key.clone(), (e.created, e.ready));
+            // 文本推给谁，纸单就跟到谁：先记下这笔账，纸单晚到也算数。
+            if c.pdf_attachments {
+                s.want.insert(e.key.clone(), e.created);
+            }
+            if before.len() >= 8 {
+                break;
+            }
         }
-        let sheet = &e.sequences;
-        if sheet.iter().all(|s| s.trim().is_empty()) {
-            continue;
-        }
-        if prev.is_none() {
-            oldest = oldest.min(e.created);
-            fresh.extend(sheet.iter().filter(|s| !s.trim().is_empty()).cloned());
-        }
-        parts.extend(sheet.iter().cloned());
-        before.push((e.key.clone(), prev));
-        state.seen.insert(e.key.clone(), (e.created, e.ready));
-        if before.len() >= 8 {
-            break;
-        }
-    }
-    if get_config_or_default::<Config>(ctx) != *c {
-        return Ok(());
-    }
-    // 收件箱每轮都会带上可渲染的出库单：每轮都补看一眼，漏掉的下一轮补发。
+        (parts, fresh, oldest, before)
+    })
+    .await?;
+    // 收件箱每轮都会带上可渲染的出库单：每轮都补看一眼，漏掉的以后补发。
     if c.pdf_attachments {
-        watch_pdfs(&mut state, &inbox.events, t);
+        update(|s| watch_pdfs(s, &inbox.events, t)).await?;
     }
     // 序号只在自然日、供应商、部位内有意义。只用事件键去重，不比较序号。
     if parts.is_empty() {
-        // 文本没得发，上一轮没补成的纸单仍可以在这一轮补上。
-        drain_pdfs(c, &mut state, t).await?;
         return Ok(());
     }
     let route = wechat::Route::resolve(&c.target)?;
     let messages = sequence_chunks(&parts, 2800);
-    state.save().await?;
     match route.send(&messages).await {
         wechat::Sent::Accepted => {
-            if before.iter().any(|(_, p)| p.is_none()) {
-                state.sent_at = Some(now());
-                state.latency = Some((now() - oldest).max(0));
+            if batch.iter().any(|(_, p, _)| p.is_none()) {
+                update(|s| {
+                    s.sent_at = Some(now());
+                    s.latency = Some((now() - oldest).max(0));
+                })
+                .await?;
             }
-            state.save().await?;
         }
         wechat::Sent::Uncertain => {
-            for (k, _) in before {
-                if let Some(s) = state.seen.get_mut(&k) {
-                    s.1 = true;
+            update(|s| {
+                for (k, _, _) in &batch {
+                    if let Some(v) = s.seen.get_mut(k) {
+                        v.1 = true;
+                    }
                 }
-            }
-            state.save().await?;
+            })
+            .await?;
             return Err(anyhow!("本批回执不明确，不再重发"));
         }
         wechat::Sent::Retry => {
-            for (k, prev) in before {
-                if let Some(v) = prev {
-                    state.seen.insert(k, v);
-                } else {
-                    state.seen.remove(&k);
+            update(|s| {
+                for (k, prev, _) in &batch {
+                    if let Some(v) = prev {
+                        s.seen.insert(k.clone(), *v);
+                    } else {
+                        s.seen.remove(k);
+                        s.want.remove(k);
+                    }
                 }
-            }
-            state.save().await?;
+            })
+            .await?;
             return Err(anyhow!("微信未接受消息，稍后重试"));
         }
     }
@@ -316,19 +362,52 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
             crate::warn!(target: "Plugin/GLES", "新单手机通知失败：{error}");
         }
     }
-    drain_pdfs(c, &mut state, t).await?;
     Ok(())
 }
 
-/// 收件箱会持续带上可渲染的出库单。文本可能先于纸单可达，所以每轮都补看一眼：
-/// 只看本次运行内就绪或已推送过的单，最多回补 6 小时；已排入或已处理过的不再重复。
-fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) {
-    state.pdf_done.retain(|_, at| *at >= t - 86400);
-    for e in events {
-        if e.created < state.pdf_since.max(t - 21600) {
-            continue;
+/// 叫醒后台补发。补发自己会排队重试，这里只保证同时只有一个在跑。
+fn kick_drain(c: &Config) {
+    if !c.pdf_attachments || DRAINING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            DRAINING.store(false, Ordering::SeqCst);
         }
-        if !e.ready && !state.seen.contains_key(&e.key) {
+    }
+    let c = c.clone();
+    tokio::spawn(async move {
+        let done = {
+            let _reset = Reset;
+            match drain_pdfs(&c).await {
+                Ok(done) => done,
+                Err(error) => {
+                    crate::warn!(target: "Plugin/GLES", "纸单补发中断：{error}");
+                    0
+                }
+            }
+        };
+        // 一批发完还有积压就接着发，不必等下一轮定时；没进展就停，
+        // 免得站点或微信一直失败时空转。
+        let more = done > 0
+            && peek(|s| s.pdfs.values().any(|p| p.next <= now()))
+                .await
+                .unwrap_or(false);
+        if more {
+            kick_drain(&c);
+        }
+    });
+}
+
+/// 收件箱会持续带上可渲染的出库单。只给「文本已经推给微信」的单排队：
+/// 纸单晚到也好、站点收件箱窗口只剩一天也好，队列里的 id 会一直留到发出去为止。
+/// 已经发过的、已经排进来的都不重复。
+fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) {
+    state.pdf_done.retain(|_, at| *at >= t - PDF_KEEP);
+    state.want.retain(|_, created| *created >= t - PDF_KEEP);
+    for e in events {
+        if !state.want.contains_key(&e.key) {
             continue;
         }
         for pdf in &e.pdfs {
@@ -342,106 +421,102 @@ fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) {
             };
             state.pdfs.insert(
                 pdf.id.clone(),
-                PendingPdf { name, created: e.created, next: 0 },
+                PendingPdf { name, created: e.created, next: 0, tries: 0 },
             );
         }
     }
 }
 
-/// 补发还没发出去的纸单。一份 PDF 要站点点一次 WMS 模板渲染（约 4 秒），所以慢慢来：
-/// 一轮最多三份，失败的下轮再试，不卡住新单推送。
-async fn drain_pdfs(c: &Config, state: &mut Delivery, t: i64) -> Result<()> {
-    if !c.pdf_attachments {
-        return Ok(());
+/// 补发还没发出去的纸单。站点点一次 WMS 模板渲染要几百毫秒到几秒，所以慢慢来：
+/// 一轮最多几份，按出单先后发；失败只退避重试，**永远不丢单**。
+/// 返回这一轮处理了几份，调用方用它在有积压时接着跑。
+async fn drain_pdfs(c: &Config) -> Result<usize> {
+    let due = peek(|s| {
+        let t = now();
+        let mut due: Vec<(i64, String)> = s
+            .pdfs
+            .iter()
+            .filter(|(_, p)| p.next <= t)
+            .map(|(id, p)| (p.created, id.clone()))
+            .collect();
+        due.sort();
+        due.truncate(PDF_BATCH);
+        due.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
+    })
+    .await?;
+    if due.is_empty() {
+        return Ok(0);
     }
-    state.pdfs.retain(|_, p| p.created >= t - 86400);
-    if state.pdfs.is_empty() {
-        return Ok(());
-    }
+    let mut done = 0;
     let route = wechat::Route::resolve(&c.target)?;
-    let mut due: Vec<(String, i64)> = state
-        .pdfs
-        .iter()
-        .filter(|(_, p)| p.next <= t)
-        .map(|(id, p)| (id.clone(), p.created))
-        .collect();
-    due.sort_by_key(|(_, created)| *created);
-    for (id, _) in due.into_iter().take(3) {
-        let Some(pending) = state.pdfs.get(&id).cloned() else {
+    for id in due {
+        let Some(pending) = peek(|s| s.pdfs.get(&id).cloned()).await? else {
             continue;
         };
-        match fetch_pdf(c, &id).await {
-            Ok(pdf) => match route.send_file(pdf, &pending.name).await {
-                Ok(()) => {
-                    state.pdfs.remove(&id);
-                    state.pdf_done.insert(id, t);
-                    state.save().await?;
-                }
-                Err(error) => {
-                    crate::warn!(target: "Plugin/GLES", "纸单 PDF 未发出：{error}");
-                    if let Some(p) = state.pdfs.get_mut(&id) {
-                        p.next = t + 600;
+        let t = now();
+        let outcome = match fetch_pdf(c, &id).await {
+            Ok(pdf) => route
+                .send_file(pdf, &pending.name)
+                .await
+                .map_err(|e| format!("未发出（{e}）")),
+            Err(e) => Err(format!("暂不可用（{e}）")),
+        };
+        match outcome {
+            Ok(()) => {
+                update(|s| {
+                    s.pdfs.remove(&id);
+                    s.pdf_done.insert(id, t);
+                })
+                .await?;
+            }
+            Err(message) => {
+                let tries = pending.tries.saturating_add(1);
+                let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
+                crate::warn!(
+                    target: "Plugin/GLES",
+                    "纸单 PDF {message}，{delay} 秒后再试"
+                );
+                update(|s| {
+                    if let Some(p) = s.pdfs.get_mut(&id) {
+                        p.tries = tries;
+                        p.next = now() + delay;
                     }
-                    state.save().await?;
-                }
-            },
-            Err(error) => {
-                crate::warn!(target: "Plugin/GLES", "纸单 PDF 暂不可用：{}", error.message);
-                if error.retry {
-                    if let Some(p) = state.pdfs.get_mut(&id) {
-                        p.next = t + 120;
-                    }
-                } else {
-                    state.pdfs.remove(&id);
-                    state.pdf_done.insert(id, t);
-                }
-                state.save().await?;
+                })
+                .await?;
             }
         }
+        done += 1;
     }
-    Ok(())
-}
-
-struct PdfError {
-    /// 站点忙或网络抖动可以下轮再试；单据已不可导出就没必要再问。
-    retry: bool,
-    message: String,
+    Ok(done)
 }
 
 /// 站点只做 WMS 的读侧：机器人拿同一份只读令牌按出库单 id 换渲染好的原版纸单。
-async fn fetch_pdf(c: &Config, id: &str) -> std::result::Result<Vec<u8>, PdfError> {
-    let fail = |retry: bool, message: String| PdfError { retry, message };
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err(fail(false, "出库单编号无效".into()));
-    }
-    let url = base(&c.site_url)
-        .and_then(|u| u.join(&format!("api/pdf/{id}")).map_err(Into::into))
-        .map_err(|e| fail(false, e.to_string()))?;
-    let client = HTTP
+/// 站点保留 62 个生产日，所以隔天、隔周来补都能取到。
+async fn fetch_pdf(c: &Config, id: &str) -> Result<Vec<u8>> {
+    ensure!(
+        !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()),
+        "出库单编号无效"
+    );
+    let url = base(&c.site_url)?.join(&format!("api/pdf/{id}"))?;
+    let response = HTTP
         .as_ref()
-        .map_err(|_| fail(true, "HTTPS 客户端未就绪".into()))?;
-    let response = client
+        .map_err(|_| anyhow!("HTTPS 客户端未就绪"))?
         .post(url)
         .bearer_auth(&c.access_token)
         .header(reqwest::header::CONTENT_LENGTH, "0")
         .body(Vec::new())
-        .timeout(Duration::from_secs(90))
+        .timeout(Duration::from_secs(60))
         .send()
         .await
-        .map_err(|e| fail(true, format!("站点连接失败：{e}")))?;
+        .map_err(|e| anyhow!("站点连接失败：{e}"))?;
     let status = response.status();
-    if status.is_success() {
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|e| fail(true, format!("PDF 读取失败：{e}")))?;
-        if !bytes.starts_with(b"%PDF-") {
-            return Err(fail(true, "站点返回的不是 PDF".into()));
-        }
-        return Ok(bytes.to_vec());
-    }
-    let retry = status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
-    Err(fail(retry, format!("站点 HTTP {}", status.as_u16())))
+    ensure!(status.is_success(), "站点 HTTP {}", status.as_u16());
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|e| anyhow!("PDF 读取失败：{e}"))?;
+    ensure!(bytes.starts_with(b"%PDF-"), "站点返回的不是 PDF");
+    Ok(bytes.to_vec())
 }
 
 /// 通知栏只放一句：几条单、哪一种类型。类型再多也只报第一种，
@@ -591,7 +666,7 @@ pub fn handle(
 #[cfg(test)]
 mod tests {
     use super::{
-        Delivery, Event, Pdf, new_order_summary, order_type, sequence_chunks, watch_pdfs,
+        Delivery, Event, PDF_KEEP, Pdf, new_order_summary, order_type, sequence_chunks, watch_pdfs,
     };
 
     #[test]
@@ -620,7 +695,7 @@ mod tests {
     }
 
     #[test]
-    fn pending_pdfs_cover_late_printing_once() {
+    fn pending_pdfs_only_follow_pushed_orders_and_never_drop() {
         let pdf = |id: &str| Pdf {
             id: id.into(),
             name: format!("{id}.pdf"),
@@ -638,21 +713,25 @@ mod tests {
             event("b", 900, true, vec![pdf("2")]),
             event("c", 1100, false, vec![pdf("3")]),
         ];
-        let mut state = Delivery {
-            pdf_since: 1000,
-            pdf_on: true,
-            ..Default::default()
-        };
+        let mut state = Delivery::default();
+        state.want.insert("a".into(), 1000);
+        state.want.insert("c".into(), 1100);
         watch_pdfs(&mut state, &events, 1200);
         assert!(state.pdfs.contains_key("1"));
-        assert!(!state.pdfs.contains_key("2"));
-        assert!(!state.pdfs.contains_key("3"));
+        assert!(!state.pdfs.contains_key("2"), "没推过文本的单不排纸单");
+        assert!(state.pdfs.contains_key("3"), "明细还没就绪也照样排队");
 
         state.pdf_done.insert("1".into(), 1200);
         state.pdfs.remove("1");
-        state.seen.insert("c".into(), (1100, false));
         watch_pdfs(&mut state, &events, 1210);
         assert!(!state.pdfs.contains_key("1"));
+        assert!(state.pdfs.contains_key("3"));
+
+        // 一周之后不再等新纸单出现，但已经排进队列的不受影响。
+        state.want.clear();
+        state.want.insert("a".into(), 1000);
+        watch_pdfs(&mut state, &events, 1000 + PDF_KEEP + 1);
+        assert!(state.want.is_empty());
         assert!(state.pdfs.contains_key("3"));
     }
 

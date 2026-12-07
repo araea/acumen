@@ -166,6 +166,7 @@ pub fn migrate_gles(config: &mut AppConfig) -> bool {
                     | "access_token"
                     | "reminders_enabled"
                     | "shift_report_enabled"
+                    | "pdf_attachments"
                     | "phone_notifications"
             )
         });
