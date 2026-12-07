@@ -103,8 +103,8 @@ struct Event {
     key: String,
     created: i64,
     ready: bool,
-    #[serde(alias = "parts")]
-    materials: Vec<String>,
+    #[serde(alias = "materials", alias = "parts")]
+    sequences: Vec<String>,
 }
 #[derive(Deserialize)]
 struct Handoff {
@@ -205,7 +205,7 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
         {
             continue;
         }
-        let sheet = e.materials;
+        let sheet = e.sequences;
         if sheet.is_empty() {
             continue;
         }
@@ -219,11 +219,12 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
             break;
         }
     }
+    let parts = latest_only(parts);
     if parts.is_empty() || get_config_or_default::<Config>(ctx) != *c {
         return Ok(());
     }
     let route = wechat::Route::resolve(&c.target)?;
-    let messages = material_chunks(&parts, 2800);
+    let messages = sequence_chunks(&parts, 2800);
     state.save().await?;
     match route.send(&messages).await {
         wechat::Sent::Accepted => {
@@ -255,7 +256,23 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
         }
     }
 }
-fn material_chunks(parts: &[String], limit: usize) -> Vec<String> {
+fn latest_only(parts: Vec<String>) -> Vec<String> {
+    fn seq_of(text: &str) -> Option<i64> {
+        let rest = text.strip_prefix("第 ")?;
+        let number = rest.split_whitespace().next()?;
+        number.trim_end_matches('序').parse().ok()
+    }
+    let latest = parts.iter().filter_map(|p| seq_of(p)).max();
+    match latest {
+        Some(latest) => parts
+            .into_iter()
+            .filter(|p| seq_of(p) == Some(latest))
+            .collect(),
+        None => parts,
+    }
+}
+
+fn sequence_chunks(parts: &[String], limit: usize) -> Vec<String> {
     let mut seen = HashSet::new();
     let blocks: Vec<&str> = parts
         .iter()
@@ -282,7 +299,7 @@ fn material_chunks(parts: &[String], limit: usize) -> Vec<String> {
         let n = chunks.len();
         chunks[0] = format!("第 1/{n} 条\n{}", chunks[0]);
         if let Some(last) = chunks.last_mut() {
-            last.push_str(&format!("\n共 {} 种物料", blocks.len()));
+            last.push_str(&format!("\n共 {} 序", blocks.len()));
         }
     }
     chunks
@@ -365,19 +382,31 @@ pub fn handle(
 
 #[cfg(test)]
 mod tests {
-    use super::material_chunks;
+    use super::{latest_only, sequence_chunks};
 
     #[test]
-    fn material_chunks_keep_whole_groups_and_mark_ends() {
+    fn latest_only_keeps_the_newest_sequence() {
         let parts = vec![
-            "9493J16 右前雾灯装饰罩总成｜1 个需求位\n1. 1P06 · B-1 · 14 EA · 第 1 序".to_string(),
-            "9494J16 左前雾灯装饰罩总成｜1 个需求位\n1. 1P06 · B-2 · 14 EA · 第 1 序".to_string(),
-            "9493K34 右前雾灯装饰罩总成｜1 个需求位\n1. 1P06 · B-3 · 9 EA · 第 1 序".to_string(),
+            "第 1 序｜美辰 · 雾灯 · 1 单\n\n9493J16 …".to_string(),
+            "第 2 序｜美辰 · 雾灯 · 1 单\n\n9493J16 …".to_string(),
+            "第 3 序｜美辰 · 雾灯 · 1 单\n\n9493J16 …".to_string(),
         ];
-        let chunks = material_chunks(&parts, 45);
+        let kept = latest_only(parts);
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].starts_with("第 3 序"));
+    }
+
+    #[test]
+    fn sequence_chunks_keep_whole_sequences_and_mark_ends() {
+        let parts = vec![
+            "第 1 序｜美辰 · 雾灯 · 自然日 12-07 · 6 种物料\n\n9493J16 右前雾灯装饰罩总成｜1 个需求位\n1. 1P06 · B-1 · 14 EA · 第 1 序".to_string(),
+            "第 2 序｜美辰 · 雾灯 · 自然日 12-07 · 6 种物料\n\n9494J16 左前雾灯装饰罩总成｜1 个需求位\n1. 1P06 · B-2 · 14 EA · 第 2 序".to_string(),
+            "第 3 序｜美辰 · 雾灯 · 自然日 12-07 · 6 种物料\n\n9493K34 右前雾灯装饰罩总成｜1 个需求位\n1. 1P06 · B-3 · 9 EA · 第 3 序".to_string(),
+        ];
+        let chunks = sequence_chunks(&parts, 60);
         assert!(chunks.len() > 1);
         assert!(chunks[0].starts_with("第 1/"));
-        assert!(chunks.last().unwrap().ends_with("共 3 种物料"));
+        assert!(chunks.last().unwrap().ends_with("共 3 序"));
         for p in &parts {
             assert!(chunks.iter().any(|c| c.contains(p.as_str())));
         }
