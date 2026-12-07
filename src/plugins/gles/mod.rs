@@ -103,7 +103,6 @@ struct Event {
     key: String,
     created: i64,
     ready: bool,
-    #[serde(alias = "materials", alias = "parts")]
     sequences: Vec<String>,
 }
 #[derive(Deserialize)]
@@ -206,7 +205,7 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
             continue;
         }
         let sheet = e.sequences;
-        if sheet.is_empty() {
+        if sheet.iter().all(|s| s.trim().is_empty()) {
             continue;
         }
         if prev.is_none() {
@@ -219,7 +218,7 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
             break;
         }
     }
-    let parts = latest_only(parts);
+    // 序号只在自然日、供应商、部位内有意义。只用事件键去重，不比较序号。
     if parts.is_empty() || get_config_or_default::<Config>(ctx) != *c {
         return Ok(());
     }
@@ -256,39 +255,23 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
         }
     }
 }
-fn latest_only(parts: Vec<String>) -> Vec<String> {
-    fn seq_of(text: &str) -> Option<i64> {
-        let rest = text.strip_prefix("第 ")?;
-        let number = rest.split_whitespace().next()?;
-        number.trim_end_matches('序').parse().ok()
-    }
-    let latest = parts.iter().filter_map(|p| seq_of(p)).max();
-    match latest {
-        Some(latest) => parts
-            .into_iter()
-            .filter(|p| seq_of(p) == Some(latest))
-            .collect(),
-        None => parts,
-    }
-}
-
 fn sequence_chunks(parts: &[String], limit: usize) -> Vec<String> {
     let mut seen = HashSet::new();
     let blocks: Vec<&str> = parts
         .iter()
         .map(String::as_str)
-        .filter(|p| !p.is_empty() && seen.insert(*p))
+        .filter(|p| !p.trim().is_empty() && seen.insert(*p))
         .collect();
     let mut chunks = Vec::new();
     let mut current = String::new();
     for block in &blocks {
         let size = current.chars().count();
-        if !current.is_empty() && size + 1 + block.chars().count() > limit {
+        if !current.is_empty() && size + 2 + block.chars().count() > limit {
             chunks.push(current);
             current = String::new();
         }
         if !current.is_empty() {
-            current.push('\n');
+            current.push_str("\n\n");
         }
         current.push_str(block);
     }
@@ -382,18 +365,18 @@ pub fn handle(
 
 #[cfg(test)]
 mod tests {
-    use super::{latest_only, sequence_chunks};
+    use super::sequence_chunks;
 
     #[test]
-    fn latest_only_keeps_the_newest_sequence() {
-        let parts = vec![
-            "第 1 序｜美辰 · 雾灯 · 1 单\n\n9493J16 …".to_string(),
-            "第 2 序｜美辰 · 雾灯 · 1 单\n\n9493J16 …".to_string(),
-            "第 3 序｜美辰 · 雾灯 · 1 单\n\n9493J16 …".to_string(),
-        ];
-        let kept = latest_only(parts);
-        assert_eq!(kept.len(), 1);
-        assert!(kept[0].starts_with("第 3 序"));
+    fn batches_keep_each_supplier_and_ignore_duplicate_combinations() {
+        let fog = "第 12 序｜美辰 · 雾灯".to_string();
+        let fender = "第 1 序｜物产 · 前轮眉前段".to_string();
+        let trim = "第 1 序｜乔路铭 · 门下装饰板".to_string();
+        let chunks = sequence_chunks(
+            &[fog.clone(), fender.clone(), fender.clone(), trim.clone()],
+            2800,
+        );
+        assert_eq!(chunks, [format!("{fog}\n\n{fender}\n\n{trim}")]);
     }
 
     #[test]
