@@ -103,7 +103,8 @@ struct Event {
     key: String,
     created: i64,
     ready: bool,
-    parts: Vec<String>,
+    #[serde(alias = "parts")]
+    materials: Vec<String>,
 }
 #[derive(Deserialize)]
 struct Handoff {
@@ -204,7 +205,7 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
         {
             continue;
         }
-        let sheet = e.parts;
+        let sheet = e.materials;
         if sheet.is_empty() {
             continue;
         }
@@ -222,7 +223,7 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
         return Ok(());
     }
     let route = wechat::Route::resolve(&c.target)?;
-    let messages = part_chunks(&parts, 2800);
+    let messages = material_chunks(&parts, 2800);
     state.save().await?;
     match route.send(&messages).await {
         wechat::Sent::Accepted => {
@@ -254,7 +255,7 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
         }
     }
 }
-fn part_chunks(parts: &[String], limit: usize) -> Vec<String> {
+fn material_chunks(parts: &[String], limit: usize) -> Vec<String> {
     let mut seen = HashSet::new();
     let blocks: Vec<&str> = parts
         .iter()
@@ -281,7 +282,7 @@ fn part_chunks(parts: &[String], limit: usize) -> Vec<String> {
         let n = chunks.len();
         chunks[0] = format!("第 1/{n} 条\n{}", chunks[0]);
         if let Some(last) = chunks.last_mut() {
-            last.push_str(&format!("\n共 {} 个零件", blocks.len()));
+            last.push_str(&format!("\n共 {} 种物料", blocks.len()));
         }
     }
     chunks
@@ -364,19 +365,19 @@ pub fn handle(
 
 #[cfg(test)]
 mod tests {
-    use super::part_chunks;
+    use super::material_chunks;
 
     #[test]
-    fn part_chunks_keep_whole_parts_and_mark_ends() {
+    fn material_chunks_keep_whole_groups_and_mark_ends() {
         let parts = vec![
-            "零件甲｜1 个需求位\n1. A-1 · B-1 · 1 箱 · 左前 / 1".to_string(),
-            "零件乙｜2 个需求位\n1. A-2 · B-2 · 1 箱 · 右前 / 1".to_string(),
-            "零件丙｜3 个需求位\n1. A-3 · B-3 · 1 箱 · 左后 / 1".to_string(),
+            "9493J16 右前雾灯装饰罩总成｜1 个需求位\n1. 1P06 · B-1 · 14 EA · 第 1 序".to_string(),
+            "9494J16 左前雾灯装饰罩总成｜1 个需求位\n1. 1P06 · B-2 · 14 EA · 第 1 序".to_string(),
+            "9493K34 右前雾灯装饰罩总成｜1 个需求位\n1. 1P06 · B-3 · 9 EA · 第 1 序".to_string(),
         ];
-        let chunks = part_chunks(&parts, 45);
+        let chunks = material_chunks(&parts, 45);
         assert!(chunks.len() > 1);
         assert!(chunks[0].starts_with("第 1/"));
-        assert!(chunks.last().unwrap().ends_with("共 3 个零件"));
+        assert!(chunks.last().unwrap().ends_with("共 3 种物料"));
         for p in &parts {
             assert!(chunks.iter().any(|c| c.contains(p.as_str())));
         }
