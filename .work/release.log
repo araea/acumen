@@ -1,9 +1,0 @@
-   Compiling acumen v1.120.0 (/data/data/com.termux/files/home/dev/araea/acumen)
-    Finished `release` profile [optimized] target(s) in 3m 50s
-离线安装包：/storage/emulated/0/Download/acumen-1.120.0.gz
-total 25891
-drwx------.  2 u0_a392 u0_a392     3452 Dec  7 21:58 .
-drwx------. 14 u0_a392 u0_a392     3452 Dec  7 21:58 ..
--rw-------.  1 u0_a392 u0_a392 26465177 Dec  7 21:58 acumen-termux-aarch64.gz
--rwx------.  1 u0_a392 u0_a392     3895 Dec  7 21:58 install.sh
--rw-------.  1 u0_a392 u0_a392     1247 Dec  7 21:58 update.json
