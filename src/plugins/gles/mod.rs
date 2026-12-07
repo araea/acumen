@@ -10,7 +10,7 @@ use anyhow::{Result, anyhow, ensure};
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     path::PathBuf,
     sync::{
         LazyLock,
@@ -204,13 +204,11 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
         {
             continue;
         }
-        let mut sheet = e.parts;
+        let sheet = e.parts;
         if sheet.is_empty() {
             continue;
         }
-        if prev.is_some() {
-            sheet[0] = sheet[0].replacen("新排序单", "明细已补齐", 1);
-        } else {
+        if prev.is_none() {
             oldest = oldest.min(e.created)
         }
         parts.extend(sheet);
@@ -224,8 +222,9 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
         return Ok(());
     }
     let route = wechat::Route::resolve(&c.target)?;
+    let messages = part_chunks(&parts, 2800);
     state.save().await?;
-    match route.send(&parts).await {
+    match route.send(&messages).await {
         wechat::Sent::Accepted => {
             if before.iter().any(|(_, p)| p.is_none()) {
                 state.sent_at = Some(now());
@@ -254,6 +253,38 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
             Err(anyhow!("微信未接受消息，稍后重试"))
         }
     }
+}
+fn part_chunks(parts: &[String], limit: usize) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let blocks: Vec<&str> = parts
+        .iter()
+        .map(String::as_str)
+        .filter(|p| !p.is_empty() && seen.insert(*p))
+        .collect();
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    for block in &blocks {
+        let size = current.chars().count();
+        if !current.is_empty() && size + 1 + block.chars().count() > limit {
+            chunks.push(current);
+            current = String::new();
+        }
+        if !current.is_empty() {
+            current.push('\n');
+        }
+        current.push_str(block);
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    if chunks.len() > 1 {
+        let n = chunks.len();
+        chunks[0] = format!("第 1/{n} 条\n{}", chunks[0]);
+        if let Some(last) = chunks.last_mut() {
+            last.push_str(&format!("\n共 {} 个零件", blocks.len()));
+        }
+    }
+    chunks
 }
 static STARTED: AtomicBool = AtomicBool::new(false);
 static ISSUE: Mutex<String> = Mutex::const_new(String::new());
@@ -329,4 +360,25 @@ pub fn handle(
         send_text_chunks(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
         Ok(None)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::part_chunks;
+
+    #[test]
+    fn part_chunks_keep_whole_parts_and_mark_ends() {
+        let parts = vec![
+            "零件甲｜1 个需求位\n1. A-1 · B-1 · 1 箱 · 左前 / 1".to_string(),
+            "零件乙｜2 个需求位\n1. A-2 · B-2 · 1 箱 · 右前 / 1".to_string(),
+            "零件丙｜3 个需求位\n1. A-3 · B-3 · 1 箱 · 左后 / 1".to_string(),
+        ];
+        let chunks = part_chunks(&parts, 45);
+        assert!(chunks.len() > 1);
+        assert!(chunks[0].starts_with("第 1/"));
+        assert!(chunks.last().unwrap().ends_with("共 3 个零件"));
+        for p in &parts {
+            assert!(chunks.iter().any(|c| c.contains(p.as_str())));
+        }
+    }
 }
