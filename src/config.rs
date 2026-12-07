@@ -157,9 +157,18 @@ pub fn migrate_gles(config: &mut AppConfig) -> bool {
     }
     if let Some(table) = config.plugins.get_mut("gles").and_then(Value::as_table_mut) {
         let before = table.len();
-        table.retain(|k, _| matches!(k,
-            "enabled" | "target" | "site_url" | "access_token" | "reminders_enabled" | "shift_report_enabled"
-        ));
+        table.retain(|k, _| {
+            matches!(
+                k,
+                "enabled"
+                    | "target"
+                    | "site_url"
+                    | "access_token"
+                    | "reminders_enabled"
+                    | "shift_report_enabled"
+                    | "phone_notifications"
+            )
+        });
         changed |= before != table.len();
     }
     changed

@@ -321,35 +321,7 @@ pub async fn send_to(ctx: &Context, group: &str, text: String) -> Result<(), Plu
 
 /// 通知留在本机，同一直播间的最新状态替换旧通知，不启动抖音。
 async fn notify_phone(rid: &str, text: &str) -> Result<(), PluginError> {
-    let mut command = tokio::process::Command::new("termux-notification");
-    command
-        .args([
-            "--id",
-            &format!("acumen-live-{rid}"),
-            "--title",
-            "知微 · 开播提醒",
-            "--content",
-            text,
-        ])
-        .kill_on_drop(true);
-    let output = tokio::time::timeout(Duration::from_secs(4), command.output())
-        .await
-        .map_err(|_| "Termux:API 没有响应，请确认已安装同源的 Termux:API 应用并允许通知")?
-        .map_err(|error| {
-            format!("无法运行 termux-notification（请先 pkg install termux-api）：{error}")
-        })?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if !output.status.success() || !stdout.trim().is_empty() || !stderr.trim().is_empty() {
-        return Err(format!(
-            "Termux 通知失败（{}）：{} {}",
-            output.status,
-            stdout.trim(),
-            stderr.trim()
-        )
-        .into());
-    }
-    Ok(())
+    crate::plugins::phone::notify(&format!("acumen-live-{rid}"), "知微 · 开播提醒", text).await
 }
 
 pub async fn test_phone_notification() -> Result<(), PluginError> {

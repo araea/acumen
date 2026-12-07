@@ -29,6 +29,8 @@ pub struct Config {
     access_token: String,
     reminders_enabled: bool,
     shift_report_enabled: bool,
+    /// 新单送到微信后，同时向运行知微的手机发一条短通知。
+    phone_notifications: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -39,6 +41,7 @@ impl Default for Config {
             access_token: String::new(),
             reminders_enabled: true,
             shift_report_enabled: true,
+            phone_notifications: false,
         }
     }
 }
@@ -195,6 +198,8 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
     }
     state.seen.retain(|_, (at, _)| *at >= t - 86400);
     let mut parts = Vec::new();
+    // 这一批里第一次见到的新单：只拿来给手机通知凑一句类型，不参与投递。
+    let mut fresh = Vec::new();
     let mut before = Vec::new();
     let mut oldest = t;
     for e in inbox.events {
@@ -209,7 +214,8 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
             continue;
         }
         if prev.is_none() {
-            oldest = oldest.min(e.created)
+            oldest = oldest.min(e.created);
+            fresh.extend(sheet.iter().filter(|s| !s.trim().is_empty()).cloned());
         }
         parts.extend(sheet);
         before.push((e.key.clone(), prev));
@@ -231,16 +237,16 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
                 state.sent_at = Some(now());
                 state.latency = Some((now() - oldest).max(0));
             }
-            state.save().await
+            state.save().await?;
         }
         wechat::Sent::Uncertain => {
             for (k, _) in before {
                 if let Some(s) = state.seen.get_mut(&k) {
-                    s.1 = true
+                    s.1 = true;
                 }
             }
             state.save().await?;
-            Err(anyhow!("本批回执不明确，不再重发"))
+            return Err(anyhow!("本批回执不明确，不再重发"));
         }
         wechat::Sent::Retry => {
             for (k, prev) in before {
@@ -251,9 +257,56 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
                 }
             }
             state.save().await?;
-            Err(anyhow!("微信未接受消息，稍后重试"))
+            return Err(anyhow!("微信未接受消息，稍后重试"));
         }
     }
+    // 消息确实推出去了才响：要重试的等下一批真发出去再说，免得同一批响两遍。
+    if c.phone_notifications && !fresh.is_empty() {
+        let text = new_order_summary(&fresh);
+        if let Err(error) =
+            crate::plugins::phone::notify("acumen-gles-orders", "知微 · 有单子了", &text).await
+        {
+            crate::warn!(target: "Plugin/GLES", "新单手机通知失败：{error}");
+        }
+    }
+    Ok(())
+}
+
+/// 通知栏只放一句：几条单、哪一种类型。类型再多也只报第一种，
+/// 免得在窄屏上被省略号吃掉；同一条通知按 id 覆盖，不会越堆越多。
+fn new_order_summary(blocks: &[String]) -> String {
+    let mut seen = HashSet::new();
+    let mut types = Vec::new();
+    let mut orders = 0;
+    for block in blocks {
+        if !seen.insert(block.as_str()) {
+            continue;
+        }
+        orders += 1;
+        if let Some(kind) = order_type(block)
+            && !types.contains(&kind)
+        {
+            types.push(kind);
+        }
+    }
+    match types.split_first() {
+        Some((first, [])) => format!("{first} · {orders} 单"),
+        Some((first, rest)) => format!("{first} 等 {} 类 · {orders} 单", rest.len() + 1),
+        None => format!("{orders} 单已推送到微信"),
+    }
+}
+
+/// 序段首行是「第 N 序｜供应商 · 部位 · 自然日 …」，取前两截当单子的类型。
+fn order_type(block: &str) -> Option<String> {
+    let head = block.lines().next()?.trim();
+    let body = head.strip_prefix('第')?;
+    let body = body.split_once('｜').map_or(body, |(_, rest)| rest);
+    let mut kind = body.split('·').map(str::trim).filter(|s| !s.is_empty());
+    let supplier = kind.next()?;
+    Some(match kind.next() {
+        Some(part) => format!("{supplier} · {part}"),
+        None => supplier.to_string(),
+    })
 }
 fn sequence_chunks(parts: &[String], limit: usize) -> Vec<String> {
     let mut seen = HashSet::new();
@@ -365,7 +418,20 @@ pub fn handle(
 
 #[cfg(test)]
 mod tests {
-    use super::sequence_chunks;
+    use super::{new_order_summary, order_type, sequence_chunks};
+
+    #[test]
+    fn phone_summary_keeps_one_type_and_the_order_count() {
+        let blocks = [
+            "第 1 序｜美辰 · 雾灯 · 自然日 12-07 · 6 种物料\n\n9493J16｜1 个需求位".to_string(),
+            "第 2 序｜美辰 · 雾灯 · 自然日 12-07 · 6 种物料\n\n9494J16｜1 个需求位".to_string(),
+            "第 1 序｜物产 · 前轮眉前段 · 自然日 12-07 · 2 种物料\n\n1234｜1 个需求位".to_string(),
+        ];
+        assert_eq!(order_type(&blocks[0]).as_deref(), Some("美辰 · 雾灯"));
+        assert_eq!(new_order_summary(&blocks), "美辰 · 雾灯 等 2 类 · 3 单");
+        assert_eq!(new_order_summary(&blocks[..1]), "美辰 · 雾灯 · 1 单");
+        assert_eq!(new_order_summary(&["没有段头的文本".to_string()]), "1 单已推送到微信");
+    }
 
     #[test]
     fn batches_keep_each_supplier_and_ignore_duplicate_combinations() {

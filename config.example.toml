@@ -421,6 +421,10 @@ site_url = "https://120.26.241.127/yuantian/"
 access_token = ""
 reminders_enabled = true
 shift_report_enabled = true
+# 新单推送到微信后，顺手在运行知微的手机通知栏响一句：几条单、什么类型。
+# 只报第一种类型并带单数，很短，不会在通知栏被省略；同一批通知互相替换，不会堆成一串。
+# 依赖同源 Termux:API 应用和 pkg install termux-api，并允许 Termux:API 在系统中发通知。
+phone_notifications = false
 
 # 违禁词：群里出现设定的词（也能写正则）就按规则提醒、撤回、禁言或撤回并禁言。
 # 规则是内容、不是配置：群主管理员在群里用「违禁词 添加 …」维护本群规则，号主用「违禁词 全局添加 …」

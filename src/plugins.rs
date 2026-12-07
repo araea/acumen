@@ -283,6 +283,9 @@ macro_rules! register_plugins {
     };
 }
 
+// 几个插件共用的本机通知（Termux:API），不归某个插件管。
+pub mod phone;
+
 // 引入单独的注册文件
 include!("./plugins/registry.rs");
 
