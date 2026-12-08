@@ -566,8 +566,17 @@ fn new_order_summary(blocks: &[String]) -> String {
 }
 
 /// 序段首行是「第 N 序｜供应商 · 部位 · 自然日 …」，取前两截当单子的类型。
+/// 看板件配送单独成段，首行是「看板件配送单｜物产 · 需发货」。
 fn order_type(block: &str) -> Option<String> {
     let head = block.lines().next()?.trim();
+    if let Some(rest) = head.strip_prefix("看板件配送单｜") {
+        let supplier = rest.split('·').next()?.trim();
+        return Some(if supplier.is_empty() {
+            "看板件配送单".into()
+        } else {
+            format!("{supplier} · 配送单")
+        });
+    }
     let body = head.strip_prefix('第')?;
     let body = body.split_once('｜').map_or(body, |(_, rest)| rest);
     let mut kind = body.split('·').map(str::trim).filter(|s| !s.is_empty());
@@ -602,9 +611,25 @@ fn sequence_chunks(parts: &[String], limit: usize) -> Vec<String> {
     }
     if chunks.len() > 1 {
         let n = chunks.len();
+        let sorting = blocks.iter().filter(|b| b.starts_with('第')).count();
+        let deliveries = blocks
+            .iter()
+            .filter(|b| b.starts_with("看板件配送单"))
+            .count();
+        let tail = if deliveries == 0 {
+            format!("共 {} 序", sorting)
+        } else if sorting == 0 {
+            format!("共 {} 张配送单", deliveries)
+        } else {
+            format!(
+                "共 {} 段（{} 序 · {} 张配送单）",
+                blocks.len(), sorting, deliveries
+            )
+        };
         chunks[0] = format!("第 1/{n} 条\n{}", chunks[0]);
         if let Some(last) = chunks.last_mut() {
-            last.push_str(&format!("\n共 {} 序", blocks.len()));
+            last.push_str("\n");
+            last.push_str(&tail);
         }
     }
     chunks
@@ -702,6 +727,12 @@ mod tests {
         assert_eq!(new_order_summary(&blocks), "美辰 · 雾灯 等 2 类 · 3 单");
         assert_eq!(new_order_summary(&blocks[..1]), "美辰 · 雾灯 · 1 单");
         assert_eq!(new_order_summary(&["没有段头的文本".to_string()]), "1 单已推送到微信");
+        let delivery = "看板件配送单｜物产 · 需发货\n配送编号 RLN1-001".to_string();
+        assert_eq!(order_type(&delivery).as_deref(), Some("物产 · 配送单"));
+        assert_eq!(
+            new_order_summary(&[delivery]),
+            "物产 · 配送单 · 1 单"
+        );
     }
 
     #[test]
@@ -755,6 +786,17 @@ mod tests {
         watch_pdfs(&mut state, &events, 1000 + PDF_KEEP + 1);
         assert!(state.want.is_empty());
         assert!(state.pdfs.contains_key("3"));
+    }
+
+    #[test]
+    fn delivery_chunks_count_delivery_notes() {
+        let parts = vec![
+            "看板件配送单｜物产 · 需发货\n配送编号 A".to_string(),
+            "看板件配送单｜物产 · 需发货\n配送编号 B".to_string(),
+        ];
+        let chunks = sequence_chunks(&parts, 30);
+        assert!(chunks.len() > 1);
+        assert!(chunks.last().unwrap().ends_with("共 2 张配送单"));
     }
 
     #[test]
