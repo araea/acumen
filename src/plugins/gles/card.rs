@@ -374,7 +374,12 @@ fn groups_html(card: &Card) -> (String, usize) {
     let mut out = String::from(r#"<div class="groups">"#);
     let mut rows = 0usize;
     let mut drawn = 0usize;
-    for group in card.groups.iter().take(MAX_GROUPS) {
+    // 一张图只画得下几组，先画最忙的那几组（单多的在前）：
+    // 按部位顺序从第一组画起，周期视图里排在后面的雾灯就整片落下了。
+    let mut order: Vec<usize> = (0..card.groups.len()).collect();
+    order.sort_by(|a, b| card.groups[*b].docs.cmp(&card.groups[*a].docs).then(a.cmp(b)));
+    for index in order.into_iter().take(MAX_GROUPS) {
+        let group = &card.groups[index];
         let mut body = String::new();
         for (in_group, item) in group.items.iter().enumerate() {
             if rows >= MAX_ROWS || in_group >= MAX_ITEMS {

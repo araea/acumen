@@ -374,9 +374,18 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
     // 明细还没到齐的看板：站点先报个信，群里一个字都不发。
     // 没有料车地址的单排不了序，发出去只是刷屏，还得在明细到齐后再补一条完整版；
     // 现在只在手机通知栏提前响一声，整单等地址到齐再发这一次。
-    if !inbox.pending.is_empty() {
+    // 没有新的待齐看板就不动状态：pending 会在收件箱里待一整天，
+    // 每 10 秒重写一次投递账本只是白磨闪存。
+    let has_new_pending = !inbox.pending.is_empty()
+        && peek(|s| {
+            inbox
+                .pending
+                .iter()
+                .any(|p| p.created >= s.since && !s.waiting.contains_key(&p.key))
+        })
+        .await?;
+    if has_new_pending {
         let awaiting = update(|s| {
-            s.waiting.retain(|_, at| *at >= t - 86400);
             let mut fresh = Vec::new();
             for p in &inbox.pending {
                 if p.created < s.since {
@@ -402,6 +411,7 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
     // 选中这一批：先写意向再发消息，并把纸单计入「待发现」。
     let (parts, fresh, oldest, batch) = update(|s| {
         s.seen.retain(|_, seen| seen.created >= t - 86400);
+        s.waiting.retain(|_, at| *at >= t - 86400);
         let mut parts = Vec::new();
         // 这一批里第一次见到的新单：只拿来给手机通知凑一句类型，不参与投递。
         let mut fresh = Vec::new();
@@ -859,10 +869,16 @@ pub fn handle(
                         if card.date.is_empty() { "今日" } else { &card.date },
                         if card.label.is_empty() { view } else { &card.label },
                     );
-                    match wechat::Route::resolve(&c.target)?.send_image(image, &name).await {
-                        wechat::Sent::Accepted | wechat::Sent::Uncertain => return Ok(None),
-                        wechat::Sent::Retry => {
-                            crate::warn!(target:"Plugin/GLES","排序统计卡片未被接受，改发文字");
+                    match wechat::Route::resolve(&c.target) {
+                        Ok(route) => match route.send_image(image, &name).await {
+                            wechat::Sent::Accepted | wechat::Sent::Uncertain => return Ok(None),
+                            wechat::Sent::Retry => {
+                                crate::warn!(target:"Plugin/GLES","排序统计卡片未被接受，改发文字");
+                            }
+                        },
+                        // 微信没连上：文字也发不出去，但仍走同一条路，让提示语统一在这里给。
+                        Err(error) => {
+                            crate::warn!(target:"Plugin/GLES","排序统计卡片发不出去（{error}），改发文字");
                         }
                     }
                 }
