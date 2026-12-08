@@ -1,4 +1,5 @@
 //! 微信消息面。只读远天站点的消息投影；这里不访问 WMS，也不重算序号或统计。
+mod card;
 mod wechat;
 use crate::{
     adapters::satori::{LockedWriter, send_text_pages},
@@ -33,6 +34,12 @@ pub struct Config {
     pdf_attachments: bool,
     /// 新单送到微信后，同时向运行知微的手机发一条短通知。
     phone_notifications: bool,
+    /// 「排序统计」排成一张卡片图；出图失败或关闭时发分页文字。
+    summary_image: bool,
+    /// 卡片图的明暗：`auto` 跟随北京时间（07–18 浅色），也可固定 light / dark。
+    summary_theme: String,
+    /// 卡片图的出图倍率（1–4）。默认 2.5：群聊缩略图清晰，文件也不至于太大。
+    summary_scale: f64,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -45,6 +52,9 @@ impl Default for Config {
             shift_report_enabled: true,
             pdf_attachments: true,
             phone_notifications: false,
+            summary_image: true,
+            summary_theme: "auto".into(),
+            summary_scale: 2.5,
         }
     }
 }
@@ -117,11 +127,32 @@ struct Pdf {
 struct Event {
     key: String,
     created: i64,
+    /// 站点 2.12 起事件里只有能直接发的（明细齐、料车地址确定）；留着这一位
+    /// 是为了对老站点也安全——它会把还没齐的板一起送过来。
+    #[serde(default = "yes")]
     ready: bool,
+    /// 正文指纹。同一张看板只有内容变了才再推一次；站点 2.12 之前为空。
+    #[serde(default)]
+    digest: String,
+    #[serde(default)]
     sequences: Vec<String>,
     /// 可渲染的出库单：站点按 WMS 模板现渲染纸单，与打印状态无关。
     #[serde(default)]
     pdfs: Vec<Pdf>,
+}
+
+const fn yes() -> bool {
+    true
+}
+
+/// 明细还没到齐的看板。只有键与一句标题：没有料车地址的单排不了序，
+/// 群里不发，最多在手机通知栏先响一声。
+#[derive(Deserialize)]
+struct Pending {
+    key: String,
+    created: i64,
+    #[serde(default)]
+    label: String,
 }
 #[derive(Deserialize)]
 struct Handoff {
@@ -131,11 +162,17 @@ struct Handoff {
 #[derive(Deserialize)]
 struct Inbox {
     events: Vec<Event>,
+    #[serde(default)]
+    pending: Vec<Pending>,
     handoff: Option<Handoff>,
 }
 #[derive(Deserialize)]
 struct Summary {
+    /// 分页文字：出图失败时的兜底，也是「全文」那条取的内容。
     text: String,
+    /// 卡片图的排版数据；站点未升级时为 `None`，那时的文字本来就短。
+    #[serde(default)]
+    card: Option<card::Card>,
 }
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -146,8 +183,11 @@ struct Delivery {
     handoff: i64,
     sent_at: Option<i64>,
     latency: Option<i64>,
-    // (创建时间, 明细也已送达)。先写意向，再发消息；不明确的回执不重发。
-    seen: BTreeMap<String, (i64, bool)>,
+    // 事件键 → 已推过的那一版正文。先写意向，再发消息；不明确的回执不重发。
+    #[serde(default, deserialize_with = "seen_events")]
+    seen: BTreeMap<String, Seen>,
+    // 明细还没到齐的看板：事件键 → 第一次见到的时刻。只用于手机通知，不投递。
+    waiting: BTreeMap<String, i64>,
     // 已经推过文本、还要等纸单出现的单：事件键 → 出单时间。
     // 纸单可能晚于文本几十秒甚至更久，只要文本推了就算数，纸单后到也照发。
     want: BTreeMap<String, i64>,
@@ -162,6 +202,45 @@ struct Delivery {
     // 升级后的一次性补账做过没有。
     seeded: bool,
 }
+/// 一个事件推过的那一版。
+///
+/// `digest` 是站点给的正文指纹：同一张看板补了料车地址、加了物料之后指纹会变，
+/// 那时才再推一次；别的看板又出了单，不该把这一张再念一遍。
+#[derive(Clone, Default, Deserialize, Serialize)]
+struct Seen {
+    created: i64,
+    /// 站点 2.12 之前不带指纹，留空表示「这一键推过了，没有指纹可比」。
+    digest: String,
+}
+
+/// 老状态里 `seen` 是 `[创建时间, 是否送达]` 的数组。升级上来时按「已推过」认，
+/// 免得刚升级就把 24 小时内的单整个重发一遍。
+fn seen_events<'de, D>(de: D) -> Result<BTreeMap<String, Seen>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Any {
+        Seen(Seen),
+        Legacy((i64, bool)),
+    }
+    let raw = BTreeMap::<String, Any>::deserialize(de)?;
+    Ok(raw
+        .into_iter()
+        .map(|(key, value)| {
+            let seen = match value {
+                Any::Seen(seen) => seen,
+                Any::Legacy((created, _)) => Seen {
+                    created,
+                    digest: String::new(),
+                },
+            };
+            (key, seen)
+        })
+        .collect())
+}
+
 #[derive(Clone, Default, Deserialize, Serialize)]
 struct PendingPdf {
     name: String,
@@ -285,30 +364,59 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
             }
             s.seeded = true;
             if s.legacy_pdf_on.take().unwrap_or(false) {
-                for (key, (created, _)) in &s.seen {
-                    s.want.entry(key.clone()).or_insert(*created);
+                for (key, seen) in &s.seen {
+                    s.want.entry(key.clone()).or_insert(seen.created);
                 }
             }
         })
         .await?;
     }
+    // 明细还没到齐的看板：站点先报个信，群里一个字都不发。
+    // 没有料车地址的单排不了序，发出去只是刷屏，还得在明细到齐后再补一条完整版；
+    // 现在只在手机通知栏提前响一声，整单等地址到齐再发这一次。
+    if !inbox.pending.is_empty() {
+        let awaiting = update(|s| {
+            s.waiting.retain(|_, at| *at >= t - 86400);
+            let mut fresh = Vec::new();
+            for p in &inbox.pending {
+                if p.created < s.since {
+                    continue;
+                }
+                s.waiting.entry(p.key.clone()).or_insert_with(|| {
+                    fresh.push(p.label.clone());
+                    t
+                });
+            }
+            fresh
+        })
+        .await?;
+        if c.phone_notifications && !awaiting.is_empty() {
+            let text = awaiting_summary(&awaiting);
+            if let Err(error) =
+                crate::plugins::phone::notify("acumen-gles-orders", "知微 · 有单子了", &text).await
+            {
+                crate::warn!(target: "Plugin/GLES", "新单手机通知失败：{error}");
+            }
+        }
+    }
     // 选中这一批：先写意向再发消息，并把纸单计入「待发现」。
     let (parts, fresh, oldest, batch) = update(|s| {
-        s.seen.retain(|_, (at, _)| *at >= t - 86400);
+        s.seen.retain(|_, seen| seen.created >= t - 86400);
         let mut parts = Vec::new();
         // 这一批里第一次见到的新单：只拿来给手机通知凑一句类型，不参与投递。
         let mut fresh = Vec::new();
         let mut before = Vec::new();
         let mut oldest = t;
         for e in &inbox.events {
-            let prev = s.seen.get(&e.key).copied();
-            if e.created < s.since.max(t - 86400)
-                || prev.is_some_and(|(_, ready)| ready || !e.ready)
-            {
+            if e.created < s.since.max(t - 86400) || !e.ready {
                 continue;
             }
             let sheet = &e.sequences;
             if sheet.iter().all(|s| s.trim().is_empty()) {
+                continue;
+            }
+            let prev = s.seen.get(&e.key).cloned();
+            if !should_push(prev.as_ref(), &e.digest) {
                 continue;
             }
             if prev.is_none() {
@@ -317,7 +425,13 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
             }
             parts.extend(sheet.iter().cloned());
             before.push((e.key.clone(), prev, e.created));
-            s.seen.insert(e.key.clone(), (e.created, e.ready));
+            s.seen.insert(
+                e.key.clone(),
+                Seen {
+                    created: e.created,
+                    digest: e.digest.clone(),
+                },
+            );
             // 文本推给谁，纸单就跟到谁：先记下这笔账，纸单晚到也算数。
             if c.pdf_attachments {
                 s.want.insert(e.key.clone(), e.created);
@@ -349,22 +463,13 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                 .await?;
             }
         }
-        wechat::Sent::Uncertain => {
-            update(|s| {
-                for (k, _, _) in &batch {
-                    if let Some(v) = s.seen.get_mut(k) {
-                        v.1 = true;
-                    }
-                }
-            })
-            .await?;
-            return Err(anyhow!("本批回执不明确，不再重发"));
-        }
+        // 发之前已经把这一版记进 seen 了：回执不明确时什么都不用改，下一轮自然不重发。
+        wechat::Sent::Uncertain => return Err(anyhow!("本批回执不明确，不再重发")),
         wechat::Sent::Retry => {
             update(|s| {
                 for (k, prev, _) in &batch {
-                    if let Some(v) = prev {
-                        s.seen.insert(k.clone(), *v);
+                    if let Some(seen) = prev {
+                        s.seen.insert(k.clone(), seen.clone());
                     } else {
                         s.seen.remove(k);
                         s.want.remove(k);
@@ -541,6 +646,33 @@ async fn fetch_pdf(c: &Config, id: &str) -> Result<Vec<u8>> {
     Ok(bytes.to_vec())
 }
 
+/// 明细还没到齐时的通知：一句、不带单号。群里不发这条，
+/// 它只是让主人在手机上知道「有单了，地址还在路上」。
+fn awaiting_summary(labels: &[String]) -> String {
+    match labels {
+        [] => String::new(),
+        [one] => format!("{one} · 明细待齐，地址到齐后整单推送"),
+        [first, ..] => format!(
+            "{first} 等 {} 张 · 明细待齐，地址到齐后整单推送",
+            labels.len()
+        ),
+    }
+}
+
+/// 这一版要不要推。
+///
+/// - 没见过的键：推（新看板、新配送单）。
+/// - 见过的键、指纹不同：推（同一张看板补了料车地址、加了物料）。
+/// - 指纹相同：不推——别的看板又出单了，不该把这一张再念一遍。
+/// - 老站点不给指纹：按「推过了」处理，绝不因为升了个版本就把 24 小时内的单重发一遍。
+fn should_push(prev: Option<&Seen>, digest: &str) -> bool {
+    match prev {
+        Some(seen) if seen.digest.is_empty() => false,
+        Some(seen) => seen.digest != digest,
+        None => true,
+    }
+}
+
 /// 通知栏只放一句：几条单、哪一种类型。类型再多也只报第一种，
 /// 免得在窄屏上被省略号吃掉；同一条通知按 id 覆盖，不会越堆越多。
 fn new_order_summary(blocks: &[String]) -> String {
@@ -693,21 +825,60 @@ pub fn handle(
             return Ok(Some(ctx));
         }
         let arg = extract_text_arg(&cmd.args);
-        let view = arg.trim();
-        let text = match view {
-            "" | "本班" | "白班" | "夜班" | "周期" | "上周期" => read::<Summary>(
-                &c,
-                "api/summary",
-                &[("view", if view.is_empty() { "本班" } else { view })],
-            )
-            .await
-            .map_or_else(
-                |_| "排序站点暂不可用，请核对站点和只读令牌。".into(),
-                |s| s.text,
-            ),
-            _ => "用法：排序统计 [本班 / 白班 / 夜班 / 周期 / 上周期]".into(),
+        // 参数：班次 + 可选的「全文」。默认出卡片图——统计是一片可选的数据，
+        // 排成图才扫得快；要看完整文字（例如复制零件号）就加「全文」。
+        let mut view = "本班";
+        let mut as_text = false;
+        let mut unknown = false;
+        for token in arg.split_whitespace() {
+            match token {
+                "本班" | "白班" | "夜班" | "周期" | "上周期" => view = token,
+                "全文" | "文字" | "text" => as_text = true,
+                _ => unknown = true,
+            }
+        }
+        if unknown {
+            let tip = "用法：排序统计 [本班 / 白班 / 夜班 / 周期 / 上周期] [全文]";
+            send_text_pages(&ctx, writer, msg.group_id(), Some(msg.user_id()), tip).await?;
+            return Ok(None);
+        }
+        let Ok(summary) = read::<Summary>(&c, "api/summary", &[("view", view)]).await else {
+            let text = "排序站点暂不可用，请核对站点和只读令牌。";
+            send_text_pages(&ctx, writer, msg.group_id(), Some(msg.user_id()), text).await?;
+            return Ok(None);
         };
-        send_text_pages(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
+        if !as_text
+            && c.summary_image
+            && let Some(card) = summary.card.as_ref()
+        {
+            let page = card::html(card, card::resolve_theme(&c.summary_theme));
+            match card::capture(&page, c.summary_scale).await {
+                Ok(image) => {
+                    let name = format!(
+                        "排序统计-{}-{}.jpg",
+                        if card.date.is_empty() { "今日" } else { &card.date },
+                        if card.label.is_empty() { view } else { &card.label },
+                    );
+                    match wechat::Route::resolve(&c.target)?.send_image(image, &name).await {
+                        wechat::Sent::Accepted | wechat::Sent::Uncertain => return Ok(None),
+                        wechat::Sent::Retry => {
+                            crate::warn!(target:"Plugin/GLES","排序统计卡片未被接受，改发文字");
+                        }
+                    }
+                }
+                Err(error) => {
+                    crate::warn!(target:"Plugin/GLES","排序统计出图失败，改发文字：{error}");
+                }
+            }
+        }
+        send_text_pages(
+            &ctx,
+            writer,
+            msg.group_id(),
+            Some(msg.user_id()),
+            &summary.text,
+        )
+        .await?;
         Ok(None)
     })
 }
@@ -715,8 +886,16 @@ pub fn handle(
 #[cfg(test)]
 mod tests {
     use super::{
-        Delivery, Event, PDF_KEEP, Pdf, new_order_summary, order_type, sequence_chunks, watch_pdfs,
+        Delivery, Event, PDF_KEEP, Pdf, Seen, awaiting_summary, new_order_summary, order_type,
+        sequence_chunks, should_push, watch_pdfs,
     };
+
+    fn seen(created: i64, digest: &str) -> Seen {
+        Seen {
+            created,
+            digest: digest.into(),
+        }
+    }
 
     #[test]
     fn phone_summary_keeps_one_type_and_the_order_count() {
@@ -750,6 +929,43 @@ mod tests {
     }
 
     #[test]
+    fn only_a_changed_body_or_a_new_board_is_pushed_again() {
+        assert!(should_push(None, "a"), "没见过的键要推");
+        assert!(!should_push(Some(&seen(900, "a")), "a"), "内容没变就不再推");
+        assert!(should_push(Some(&seen(900, "a")), "b"), "内容变了要再推");
+        assert!(
+            !should_push(Some(&seen(900, "")), "b"),
+            "老站点不给指纹时按推过处理，升级不重发"
+        );
+    }
+
+    #[test]
+    fn awaiting_orders_speak_once_without_a_sheet() {
+        assert_eq!(awaiting_summary(&[]), "");
+        assert_eq!(
+            awaiting_summary(&["第 3 序｜美辰 · 雾灯".into()]),
+            "第 3 序｜美辰 · 雾灯 · 明细待齐，地址到齐后整单推送"
+        );
+        assert!(
+            awaiting_summary(&["第 3 序｜美辰 · 雾灯".into(), "第 4 序｜美辰 · 雾灯".into()])
+                .starts_with("第 3 序｜美辰 · 雾灯 等 2 张 · 明细待齐")
+        );
+    }
+
+    #[test]
+    fn legacy_delivery_state_still_loads() {
+        // 1.122 及以前是 [创建时间, 明细是否送达] 的数组。
+        let state: Delivery = serde_json::from_str(
+            r#"{"target":"t","site":"s","since":100,"seen":{"id:a":[900,true]},
+                "want":{"id:a":900},"pdfs":{},"pdf_done":{},"seeded":true}"#,
+        )
+        .expect("老状态要能读进来");
+        assert_eq!(state.seen["id:a"].created, 900);
+        assert!(state.seen["id:a"].digest.is_empty());
+        assert!(state.waiting.is_empty());
+    }
+
+    #[test]
     fn pending_pdfs_only_follow_pushed_orders_and_never_drop() {
         let pdf = |id: &str| Pdf {
             id: id.into(),
@@ -760,6 +976,7 @@ mod tests {
             key: key.into(),
             created,
             ready,
+            digest: String::new(),
             sequences: Vec::new(),
             pdfs,
         };

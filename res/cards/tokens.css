@@ -391,6 +391,102 @@ body.scheme-news {
   --md-sys-color-on-surface-faint: var(--md-sys-color-on-surface-variant);
   --md-sys-color-on-inverse-surface: var(--md-sys-color-inverse-on-surface);
 }
+/* —— 远天排序台（排序统计卡片） ——
+   石墨中性表面 + 冷灰蓝强调，与站点 `web/style.css` 的默认色板同源：
+   群里的图与手机上的排序台是同一个产品，不是两张皮。
+   表面保持中性（料车地址是一串数字，底子越素越好认），主色只出现在读数与组头。 */
+body.scheme-sort {
+  --md-sys-color-primary: #46565f;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #d6e5ee;
+  --md-sys-color-on-primary-container: #0c1e27;
+  --md-sys-color-secondary: #55615f;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #d9e4e1;
+  --md-sys-color-on-secondary-container: #16211f;
+  --md-sys-color-tertiary: #5c566f;
+  --md-sys-color-on-tertiary: #ffffff;
+  --md-sys-color-tertiary-container: #e4dff5;
+  --md-sys-color-on-tertiary-container: #1e1a2c;
+  --md-sys-color-error: #b3261e;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #f9dedc;
+  --md-sys-color-on-error-container: #410e0b;
+  --md-sys-color-surface: #f6f7f8;
+  --md-sys-color-surface-dim: #d8dadb;
+  --md-sys-color-surface-bright: #f6f7f8;
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #f0f2f3;
+  --md-sys-color-surface-container: #e9ebed;
+  --md-sys-color-surface-container-high: #e2e5e7;
+  --md-sys-color-surface-container-highest: #dadddf;
+  --md-sys-color-on-surface: #191c1e;
+  --md-sys-color-on-surface-variant: #41484c;
+  --md-sys-color-outline: #71787c;
+  --md-sys-color-outline-variant: #c4cacd;
+  --md-sys-color-inverse-surface: #2e3133;
+  --md-sys-color-inverse-on-surface: #eef1f2;
+  --md-sys-color-inverse-primary: #b5cbd8;
+  --md-sys-color-scrim: #000000;
+  --md-sys-color-shadow: #000000;
+  --md-sys-color-success: #2e6a4f;
+  --md-sys-color-on-success: #e5fff2;
+  --md-sys-color-success-container: #c7ebd8;
+  --md-sys-color-on-success-container: #0a2e1d;
+  --md-sys-color-warning: #7a5900;
+  --md-sys-color-on-warning: #fff7f3;
+  --md-sys-color-warning-container: #ffe08a;
+  --md-sys-color-on-warning-container: #2e2000;
+  --md-sys-color-on-surface-faint: var(--md-sys-color-on-surface-variant);
+  --md-sys-color-on-inverse-surface: var(--md-sys-color-inverse-on-surface);
+}
+/* 夜间：沿用站点深色档。比通用 `body.dark` 更专一（这里少一层蓝紫），
+   夜班在车间里看也不会晃眼。 */
+body.scheme-sort.dark {
+  --md-sys-color-primary: #b9cdd9;
+  --md-sys-color-on-primary: #1e333d;
+  --md-sys-color-primary-container: #334a55;
+  --md-sys-color-on-primary-container: #d5e5ef;
+  --md-sys-color-secondary: #bacac6;
+  --md-sys-color-on-secondary: #243430;
+  --md-sys-color-secondary-container: #3a4a46;
+  --md-sys-color-on-secondary-container: #d6e5e1;
+  --md-sys-color-tertiary: #c6bfdd;
+  --md-sys-color-on-tertiary: #302b40;
+  --md-sys-color-tertiary-container: #474155;
+  --md-sys-color-on-tertiary-container: #e4dff5;
+  --md-sys-color-error: #f2b8b5;
+  --md-sys-color-on-error: #601410;
+  --md-sys-color-error-container: #8c1d18;
+  --md-sys-color-on-error-container: #f9dedc;
+  --md-sys-color-surface: #0f1113;
+  --md-sys-color-surface-dim: #0f1113;
+  --md-sys-color-surface-bright: #36393b;
+  --md-sys-color-surface-container-lowest: #17191b;
+  --md-sys-color-surface-container-low: #1b1d1f;
+  --md-sys-color-surface-container: #202325;
+  --md-sys-color-surface-container-high: #292c2e;
+  --md-sys-color-surface-container-highest: #333739;
+  --md-sys-color-on-surface: #e3e4e6;
+  --md-sys-color-on-surface-variant: #c1c7cb;
+  --md-sys-color-outline: #8b9296;
+  --md-sys-color-outline-variant: #3f4549;
+  --md-sys-color-inverse-surface: #e3e4e6;
+  --md-sys-color-inverse-on-surface: #2e3133;
+  --md-sys-color-inverse-primary: #46565f;
+  --md-sys-color-scrim: #000000;
+  --md-sys-color-shadow: #000000;
+  --md-sys-color-success: #9cd6b4;
+  --md-sys-color-on-success: #0a2e1d;
+  --md-sys-color-success-container: #1b4a32;
+  --md-sys-color-on-success-container: #c7ebd8;
+  --md-sys-color-warning: #f5c34d;
+  --md-sys-color-on-warning: #2e2000;
+  --md-sys-color-warning-container: #5c4300;
+  --md-sys-color-on-warning-container: #ffe08a;
+  --md-sys-color-on-surface-faint: var(--md-sys-color-on-surface-variant);
+  --md-sys-color-on-inverse-surface: var(--md-sys-color-inverse-on-surface);
+}
 body.dark {
   --md-sys-color-primary: #bfc4ee;
   --md-sys-color-on-primary: #383e61;
