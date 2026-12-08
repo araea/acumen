@@ -2094,6 +2094,11 @@ fn value_id(value: &Value) -> Option<i64> {
         .or_else(|| value.as_str().and_then(|value| value.parse().ok()))
 }
 
+/// 一条纯文本的安全上限。微信实现端按 UTF-8 **字节** 算 4000，按字符切会
+/// 把中文算成三倍长度，`!排序统计` 这种整段中文因此常在发出时被拒。
+/// 留 400 字节给实现端包装与分页标记。
+pub const TEXT_BYTES: usize = 3600;
+
 /// 图片没出成时的等价文本；分段限制单条长度，长内容不撞实现端的单条上限。
 pub async fn send_text_chunks(
     ctx: &Context,
@@ -2102,7 +2107,7 @@ pub async fn send_text_chunks(
     user: Option<&str>,
     text: &str,
 ) -> Result<(), BotError> {
-    for chunk in readable_chunks(text, 2800) {
+    for chunk in readable_chunks(text, TEXT_BYTES) {
         send_msg(
             ctx,
             writer.clone(),
@@ -2115,35 +2120,73 @@ pub async fn send_text_chunks(
     Ok(())
 }
 
+/// 长文本分页发送。每页顶上加「（1/3）」这样的页码，读者一眼知道还没完；
+/// 底层仍按字节切，绝不把中文拆成半个字符。
+pub async fn send_text_pages(
+    ctx: &Context,
+    writer: LockedWriter,
+    group: Option<&str>,
+    user: Option<&str>,
+    text: &str,
+) -> Result<(), BotError> {
+    let chunks = readable_chunks(text, TEXT_BYTES.saturating_sub(24));
+    let total = chunks.len();
+    for (index, chunk) in chunks.into_iter().enumerate() {
+        let chunk = if total > 1 {
+            format!("（{}/{total}）\n{chunk}", index + 1)
+        } else {
+            chunk
+        };
+        send_msg(
+            ctx,
+            writer.clone(),
+            group,
+            user,
+            crate::message::Message::new().text(chunk),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// 按 UTF-8 字节预算切段，优先落在换行或空白处。`limit` 是字节数，不是字符数。
 fn readable_chunks(text: &str, limit: usize) -> Vec<String> {
-    let chars: Vec<char> = text.chars().collect();
     let mut chunks = Vec::new();
     let mut start = 0;
-    while start < chars.len() {
-        let mut end = (start + limit.max(1)).min(chars.len());
-        if end < chars.len() {
+    while start < text.len() {
+        let mut end = (start + limit.max(1)).min(text.len());
+        while end > start && !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        if end == start {
+            end = text[start..]
+                .chars()
+                .next()
+                .map_or(text.len(), |c| start + c.len_utf8());
+        }
+        if end < text.len() {
             // 不把通常长度的 URL 或单词从中间切开；超长无空白内容才硬分段。
-            if let Some(at) = chars[start..end]
-                .iter()
-                .rposition(|c| *c == '\n')
-                .or_else(|| chars[start..end].iter().rposition(|c| c.is_whitespace()))
+            if let Some((at, ch)) = text[start..end]
+                .char_indices()
+                .rev()
+                .find(|(_, c)| *c == '\n' || c.is_whitespace())
             {
-                end = start + at + 1;
+                end = start + at + ch.len_utf8();
             }
         }
-        chunks.push(chars[start..end].iter().collect());
+        chunks.push(text[start..end].to_string());
         start = end;
     }
     chunks
 }
 
 #[test]
-fn readable_chunks_preserve_unicode_content_and_source_urls() {
+fn readable_chunks_measure_utf8_bytes_and_preserve_unicode() {
     let url = "https://example.com/source?id=123";
     let text = format!("{}\n{}", "汉".repeat(2785), url);
     let chunks = readable_chunks(&text, 2800);
     assert_eq!(chunks.concat(), text);
-    assert!(chunks.iter().all(|chunk| chunk.chars().count() <= 2800));
+    assert!(chunks.iter().all(|chunk| chunk.len() <= 2800));
     assert!(chunks.iter().any(|chunk| chunk.contains(url)));
     assert!(readable_chunks("", 2800).is_empty());
 }

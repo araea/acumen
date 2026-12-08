@@ -1,7 +1,7 @@
 //! 微信消息面。只读远天站点的消息投影；这里不访问 WMS，也不重算序号或统计。
 mod wechat;
 use crate::{
-    adapters::satori::{LockedWriter, send_text_chunks},
+    adapters::satori::{LockedWriter, send_text_pages},
     command::{extract_text_arg, match_command},
     event::Context,
     plugins::{PluginConfig, PluginError, get_config_or_default},
@@ -586,6 +586,8 @@ fn order_type(block: &str) -> Option<String> {
         None => supplier.to_string(),
     })
 }
+/// 按 UTF-8 字节预算分片。微信实现端限制的是字节，不是字符；中文按字符算
+/// 会在 2800 字时超过 4000 字节，整批被拒。
 fn sequence_chunks(parts: &[String], limit: usize) -> Vec<String> {
     let mut seen = HashSet::new();
     let blocks: Vec<&str> = parts
@@ -596,8 +598,8 @@ fn sequence_chunks(parts: &[String], limit: usize) -> Vec<String> {
     let mut chunks = Vec::new();
     let mut current = String::new();
     for block in &blocks {
-        let size = current.chars().count();
-        if !current.is_empty() && size + 2 + block.chars().count() > limit {
+        let size = current.len();
+        if !current.is_empty() && size + 2 + block.len() > limit {
             chunks.push(current);
             current = String::new();
         }
@@ -705,7 +707,7 @@ pub fn handle(
             ),
             _ => "用法：排序统计 [本班 / 白班 / 夜班 / 周期 / 上周期]".into(),
         };
-        send_text_chunks(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
+        send_text_pages(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
         Ok(None)
     })
 }
