@@ -2165,13 +2165,24 @@ fn readable_chunks(text: &str, limit: usize) -> Vec<String> {
                 .map_or(text.len(), |c| start + c.len_utf8());
         }
         if end < text.len() {
-            // 不把通常长度的 URL 或单词从中间切开；超长无空白内容才硬分段。
-            if let Some((at, ch)) = text[start..end]
-                .char_indices()
-                .rev()
-                .find(|(_, c)| *c == '\n' || c.is_whitespace())
-            {
-                end = start + at + ch.len_utf8();
+            // 优先落在段落/分组之间的空行，其次换行，最后空白；超长无空白内容才硬分段。
+            // 空行只有落在后半段才用，免得为了一个很远的段首把本条切得过短。
+            let slice = &text[start..end];
+            let floor = slice.len() * 3 / 5;
+            let split = slice
+                .rfind("\n\n")
+                .filter(|at| *at >= floor)
+                .map(|at| at + 2)
+                .or_else(|| slice.rfind('\n').map(|at| at + 1))
+                .or_else(|| {
+                    slice
+                        .char_indices()
+                        .rev()
+                        .find(|(_, c)| c.is_whitespace())
+                        .map(|(at, c)| at + c.len_utf8())
+                });
+            if let Some(at) = split {
+                end = start + at;
             }
         }
         chunks.push(text[start..end].to_string());
@@ -2189,6 +2200,21 @@ fn readable_chunks_measure_utf8_bytes_and_preserve_unicode() {
     assert!(chunks.iter().all(|chunk| chunk.len() <= 2800));
     assert!(chunks.iter().any(|chunk| chunk.contains(url)));
     assert!(readable_chunks("", 2800).is_empty());
+}
+
+#[test]
+fn readable_chunks_prefer_group_boundaries_over_mid_line_spaces() {
+    let text = format!(
+        "{}\n\n{}\n\n{}",
+        "甲".repeat(600),
+        "乙".repeat(600),
+        "丙".repeat(600)
+    );
+    let chunks = readable_chunks(&text, 3000);
+    assert_eq!(chunks.concat(), text);
+    assert!(chunks.len() > 1);
+    assert!(chunks[0].ends_with("\n\n"), "第一页应停在分组空行");
+    assert!(chunks.iter().all(|chunk| chunk.len() <= 3000));
 }
 
 #[cfg(test)]
