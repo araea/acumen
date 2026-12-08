@@ -902,8 +902,8 @@ pub fn handle(
 #[cfg(test)]
 mod tests {
     use super::{
-        Delivery, Event, PDF_KEEP, Pdf, Seen, awaiting_summary, new_order_summary, order_type,
-        sequence_chunks, should_push, watch_pdfs,
+        Delivery, Event, Inbox, PDF_KEEP, Pdf, Seen, awaiting_summary, new_order_summary,
+        order_type, sequence_chunks, should_push, watch_pdfs,
     };
 
     fn seen(created: i64, digest: &str) -> Seen {
@@ -942,6 +942,28 @@ mod tests {
             2800,
         );
         assert_eq!(chunks, [format!("{fog}\n\n{fender}\n\n{trim}")]);
+    }
+
+    #[test]
+    fn inbox_reads_pending_and_tolerates_an_old_site() {
+        // 站点 2.12：明细没齐的看板只在 pending 里，没有正文。
+        let inbox: Inbox = serde_json::from_str(
+            r#"{"events":[],"pending":[{"key":"id:h1","created":1796733177,
+                "kind":"board","label":"第 1 序｜美辰 · 雾灯","waited":5}],"handoff":null}"#,
+        )
+        .expect("收件箱可解析");
+        assert!(inbox.events.is_empty(), "待齐的看板不该进事件");
+        assert_eq!(inbox.pending[0].label, "第 1 序｜美辰 · 雾灯");
+
+        // 站点 2.11 及以前：没有 digest、没有 pending，事件里带 ready。
+        let inbox: Inbox = serde_json::from_str(
+            r#"{"events":[{"key":"id:a","created":100,"ready":true,
+                "sequences":["第 1 序｜美辰 · 雾灯"],"pdfs":[]}],"handoff":null}"#,
+        )
+        .expect("老站点的收件箱也能读");
+        assert!(inbox.pending.is_empty());
+        assert!(inbox.events[0].digest.is_empty());
+        assert!(inbox.events[0].ready);
     }
 
     #[test]
