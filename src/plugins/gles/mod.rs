@@ -439,9 +439,12 @@ struct Event {
     /// 是为了对老站点也安全——它会把还没齐的板一起送过来。
     #[serde(default = "yes")]
     ready: bool,
-    /// 正文指纹。同一张看板只有内容变了才再推一次；站点 2.12 之前为空。
+    /// 内容指纹。同一张看板只有事实变了才再推一次；站点 2.12 之前为空。
     #[serde(default)]
     digest: String,
+    /// 站点正文格式版本。只改排版、不改事实时递增；机器人换指纹但不重推旧单。
+    #[serde(default)]
+    rev: i64,
     #[serde(default)]
     sequences: Vec<String>,
     /// 可渲染的出库单：站点按 WMS 模板现渲染纸单，与打印状态无关。
@@ -635,13 +638,16 @@ impl Registry {
 
 /// 一个事件推过的那一版。
 ///
-/// `digest` 是站点给的正文指纹：同一张看板补了料车地址、加了物料之后指纹会变，
-/// 那时才再推一次；别的看板又出了单，不该把这一张再念一遍。
+/// `digest` 是站点给的内容指纹：同一张看板补了料车地址、加了物料之后指纹会变，
+/// 那时才再推一次；改排版、改分隔符或出库单号不该把这一张再念一遍。
 #[derive(Clone, Default, Deserialize, Serialize)]
 struct Seen {
     created: i64,
     /// 站点 2.12 之前不带指纹，留空表示「这一键推过了，没有指纹可比」。
     digest: String,
+    /// 推这一版时站点的正文格式版本。换排版时静默接管新指纹，不重发。
+    #[serde(default)]
+    rev: i64,
 }
 
 /// 老状态里 `seen` 是 `[创建时间, 是否送达]` 的数组。升级上来时按「已推过」认，
@@ -665,6 +671,7 @@ where
                 Any::Legacy((created, _)) => Seen {
                     created,
                     digest: String::new(),
+                    rev: 0,
                 },
             };
             (key, seen)
@@ -885,6 +892,7 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
             let mut parts = Vec::new();
             let mut before = Vec::new();
             let mut oldest = t;
+            let mut touched = false;
             for e in &inbox.events {
                 if e.created < s.since.max(t - 86400) || !e.ready {
                     continue;
@@ -897,7 +905,21 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                     continue;
                 }
                 let prev = s.seen.get(&e.key).cloned();
-                if !should_push(prev.as_ref(), &e.digest) {
+                // 站点换了正文排版：接管新指纹，但这一条不重推。之后的补地址、
+                // 加物料仍会因同版本指纹变化而推送，不会把旧单念一遍。
+                if prev.as_ref().is_some_and(|seen| seen.rev != e.rev) {
+                    s.seen.insert(
+                        e.key.clone(),
+                        Seen {
+                            created: e.created,
+                            digest: e.digest.clone(),
+                            rev: e.rev,
+                        },
+                    );
+                    touched = true;
+                    continue;
+                }
+                if !should_push(prev.as_ref(), &e.digest, e.rev) {
                     continue;
                 }
                 if prev.is_none() {
@@ -910,6 +932,7 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                     Seen {
                         created: e.created,
                         digest: e.digest.clone(),
+                        rev: e.rev,
                     },
                 );
                 // 文本推给谁，纸单就跟到谁：先记下这笔账，纸单晚到也算数。
@@ -923,6 +946,7 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
             // 没有新单、也没有过期记录时不落盘：轮询每 10 秒都会走到这里，
             // 空的账本重写一遍既费闪存，也让纸单队列的写入互相排队。
             let changed = !parts.is_empty()
+                || touched
                 || s.seen.len() != seen_before
                 || s.waiting.len() != waiting_before;
             ((parts, before, oldest), changed)
@@ -1264,8 +1288,10 @@ fn awaiting_summary(labels: &[String]) -> String {
 /// - 见过的键、指纹不同：推（同一张看板补了料车地址、加了物料）。
 /// - 指纹相同：不推——别的看板又出单了，不该把这一张再念一遍。
 /// - 老站点不给指纹：按「推过了」处理，绝不因为升了个版本就把 24 小时内的单重发一遍。
-fn should_push(prev: Option<&Seen>, digest: &str) -> bool {
+/// - 正文格式版本不同：不推，调用方会静默接管新指纹（只改排版，不改事实）。
+fn should_push(prev: Option<&Seen>, digest: &str, rev: i64) -> bool {
     match prev {
+        Some(seen) if seen.rev != rev => false,
         Some(seen) if seen.digest.is_empty() => false,
         Some(seen) => seen.digest != digest,
         None => true,
@@ -1296,7 +1322,7 @@ fn new_order_summary(blocks: &[String]) -> String {
     }
 }
 
-/// 序段首行是「第 N 序｜供应商 · 部位 · 自然日 …」，取前两截当单子的类型。
+/// 序段首行是「第 N 序｜供应商 · 部位」，取前两截当单子的类型。
 /// 看板件配送单独成段，首行是「看板件配送单｜物产 · 需发货」。
 fn order_type(block: &str) -> Option<String> {
     let head = block.lines().next()?.trim();
@@ -1753,6 +1779,7 @@ mod tests {
         Seen {
             created,
             digest: digest.into(),
+            rev: 2,
         }
     }
 
@@ -1912,16 +1939,31 @@ mod tests {
         .expect("老站点的收件箱也能读");
         assert!(inbox.pending.is_empty());
         assert!(inbox.events[0].digest.is_empty());
+        assert_eq!(inbox.events[0].rev, 0, "老站点没有正文格式版本");
         assert!(inbox.events[0].ready);
+
+        // 站点 3.5：正文格式版本与结构化事实指纹一起下发。
+        let inbox: Inbox = serde_json::from_str(
+            r#"{"events":[{"key":"id:b","created":100,"kind":"board","ready":true,
+                "rev":2,"digest":"abc","sequences":["第 1 序｜美辰 · 雾灯"],"pdfs":[]}],
+                "handoff":null}"#,
+        )
+        .expect("新站点的收件箱也能读");
+        assert_eq!(inbox.events[0].rev, 2);
+        assert_eq!(inbox.events[0].digest, "abc");
     }
 
     #[test]
     fn only_a_changed_body_or_a_new_board_is_pushed_again() {
-        assert!(should_push(None, "a"), "没见过的键要推");
-        assert!(!should_push(Some(&seen(900, "a")), "a"), "内容没变就不再推");
-        assert!(should_push(Some(&seen(900, "a")), "b"), "内容变了要再推");
+        assert!(should_push(None, "a", 2), "没见过的键要推");
+        assert!(!should_push(Some(&seen(900, "a")), "a", 2), "内容没变就不再推");
+        assert!(should_push(Some(&seen(900, "a")), "b", 2), "内容变了要再推");
         assert!(
-            !should_push(Some(&seen(900, "")), "b"),
+            !should_push(Some(&seen(900, "a")), "b", 3),
+            "只换了正文格式时不重推旧单"
+        );
+        assert!(
+            !should_push(Some(&seen(900, "")), "b", 2),
             "老站点不给指纹时按推过处理，升级不重发"
         );
     }
@@ -1949,6 +1991,7 @@ mod tests {
         .expect("老状态要能读进来");
         assert_eq!(state.seen["id:a"].created, 900);
         assert!(state.seen["id:a"].digest.is_empty());
+        assert_eq!(state.seen["id:a"].rev, 0, "老状态没有格式版本");
         assert!(state.waiting.is_empty());
     }
 
@@ -1965,6 +2008,7 @@ mod tests {
             kind: "board".into(),
             ready,
             digest: String::new(),
+            rev: 2,
             sequences: Vec::new(),
             pdfs,
             meta: Meta::default(),
