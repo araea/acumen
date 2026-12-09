@@ -54,6 +54,8 @@ pub struct Card {
     pub label: String,
     pub view: String,
     pub window: String,
+    /// 这条统计的筛选范围（供应商 / 部位）；空表示全量。
+    pub scope: String,
     pub date: String,
     pub weekday: String,
     pub start: i64,
@@ -442,12 +444,19 @@ pub fn html(card: &Card, theme: Theme) -> String {
         .copied()
         .collect::<Vec<_>>()
         .join(" ");
-    let sub = [day.as_str(), card.window.as_str()]
+    let mut sub = [day.as_str(), card.window.as_str()]
         .iter()
         .filter(|part| !part.is_empty())
         .copied()
         .collect::<Vec<_>>()
         .join(" · ");
+    if !card.scope.is_empty() {
+        if !sub.is_empty() {
+            sub.push_str(" · ");
+        }
+        sub.push_str("筛选 ");
+        sub.push_str(&card.scope);
+    }
 
     let mut facts = String::new();
     if !card.quantities.is_empty() {
