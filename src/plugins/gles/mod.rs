@@ -290,6 +290,13 @@ impl PluginConfig for Config {
             if !valid_target(&route.target) {
                 return Err(format!("微信会话 ID 无效：{}", route.target));
             }
+            for kind in &route.kinds {
+                if !kind_matches(kind, "board") && !kind_matches(kind, "delivery") {
+                    return Err(format!(
+                        "未知的推送类型「{kind}」：可用 board（排序单）或 delivery（配送单）"
+                    ));
+                }
+            }
         }
         if self.subscriptions.is_empty() && !self.target.is_empty() && !valid_target(&self.target) {
             return Err("微信会话 ID 无效".into());
@@ -708,6 +715,24 @@ async fn update<T>(key: &str, f: impl FnOnce(&mut Delivery) -> T) -> Result<T> {
     Ok(out)
 }
 
+/// 改一次状态，但只有闭包报告「真的变了」才落盘。轮询每 10 秒都会经过
+/// 纸单观察，没有新单时不该把账本重写一遍。
+async fn update_if<T>(key: &str, f: impl FnOnce(&mut Delivery) -> (T, bool)) -> Result<T> {
+    let mut state = STATE.lock().await;
+    let registry = state.as_mut().ok_or_else(|| anyhow!("GLES 状态未就绪"))?;
+    let (out, changed) = {
+        let route = registry
+            .routes
+            .get_mut(key)
+            .ok_or_else(|| anyhow!("GLES 订阅状态缺失"))?;
+        f(route)
+    };
+    if changed {
+        registry.save().await?;
+    }
+    Ok(out)
+}
+
 async fn peek<T>(key: &str, f: impl FnOnce(&Delivery) -> T) -> Result<T> {
     let state = STATE.lock().await;
     state
@@ -797,11 +822,8 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
         // 从 1.119.0 升上来时，旧逻辑可能已经把纸单丢了（24 小时过期、4xx 直接放弃）。
         // 一次性把最近一天推送过的单重新记进待发现账本：已经发过的会被 pdf_done 挡掉，
         // 不会重复；真丢了的这一轮就补回来。之后再开关附件都不追发历史。
-        if c.pdf_attachments {
+        if c.pdf_attachments && !peek(&key, |s| s.seeded).await? {
             update(&key, |s| {
-                if s.seeded {
-                    return;
-                }
                 s.seeded = true;
                 if s.legacy_pdf_on.take().unwrap_or(false) {
                     for (key, seen) in &s.seen {
@@ -887,7 +909,7 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
         .await?;
         // 收件箱每轮都会带上可渲染的出库单：每轮都补看一眼，漏掉的以后补发。
         if c.pdf_attachments {
-            update(&key, |s| watch_pdfs(s, &inbox.events, t)).await?;
+            update_if(&key, |s| ((), watch_pdfs(s, &inbox.events, t))).await?;
         }
         // 序号只在自然日、供应商、部位内有意义。只用事件键去重，不比较序号。
         if parts.is_empty() {
@@ -1045,9 +1067,14 @@ async fn drain_all(c: &Config) -> Result<usize> {
 /// 收件箱会持续带上可渲染的出库单。只给「文本已经推给微信」的单排队：
 /// 纸单晚到也好、站点收件箱窗口只剩一天也好，队列里的 id 会一直留到发出去为止。
 /// 已经发过的、已经排进来的都不重复。
-fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) {
+fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) -> bool {
+    let mut changed = false;
+    let before_done = state.pdf_done.len();
     state.pdf_done.retain(|_, at| *at >= t - PDF_KEEP);
+    changed |= state.pdf_done.len() != before_done;
+    let before_want = state.want.len();
     state.want.retain(|_, created| *created >= t - PDF_KEEP);
+    changed |= state.want.len() != before_want;
     for e in events {
         if !state.want.contains_key(&e.key) {
             continue;
@@ -1065,8 +1092,10 @@ fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) {
                 pdf.id.clone(),
                 PendingPdf { name, created: e.created, next: 0, tries: 0 },
             );
+            changed = true;
         }
     }
+    changed
 }
 
 /// 补发还没发出去的纸单。站点点一次 WMS 模板渲染要几百毫秒到几秒，所以慢慢来：
@@ -1502,8 +1531,11 @@ pub fn handle(
 /// 只认整词的全角/半角前缀兜底。`spoken_bodies` 会越过引用回复自带的
 /// 「@昵称 」显示名；指令名后面必须是结尾或空白，避免把「排序统计表」当指令。
 fn loose_command(ctx: &Context, name: &str) -> Option<String> {
-    let msg = ctx.as_message()?;
-    for body in crate::command::spoken_bodies(msg.text()) {
+    loose_arg(ctx.as_message()?.text(), name)
+}
+
+fn loose_arg(text: &str, name: &str) -> Option<String> {
+    for body in crate::command::spoken_bodies(text) {
         let body = body.trim();
         let Some(rest) = body
             .strip_prefix('！')
@@ -1694,8 +1726,8 @@ fn status_text(s: &Status) -> String {
 mod tests {
     use super::{
         Delivery, Event, Inbox, Meta, PDF_KEEP, Pdf, Seen, Status, Subscription,
-        awaiting_summary, new_order_summary, order_type, sequence_chunks, should_push,
-        status_text, watch_pdfs,
+        awaiting_summary, loose_arg, new_order_summary, order_type, sequence_chunks,
+        should_push, status_text, watch_pdfs,
     };
 
     fn seen(created: i64, digest: &str) -> Seen {
@@ -1703,6 +1735,23 @@ mod tests {
             created,
             digest: digest.into(),
         }
+    }
+
+    #[test]
+    fn full_width_prefix_and_mention_tails_still_reach_the_command() {
+        assert_eq!(loose_arg("！排序统计", "排序统计").as_deref(), Some(""));
+        assert_eq!(
+            loose_arg("！排序统计 白班 全文", "排序统计").as_deref(),
+            Some("白班 全文")
+        );
+        // 微信把 @ 当普通文字：引用回复自带的「@昵称 」要能越过。
+        assert_eq!(
+            loose_arg("@夜班班长 !排序状态", "排序状态").as_deref(),
+            Some("")
+        );
+        // 整词才认，不能把「排序统计表」当指令。
+        assert_eq!(loose_arg("！排序统计表", "排序统计"), None);
+        assert_eq!(loose_arg("排序统计", "排序统计"), None);
     }
 
     #[test]
