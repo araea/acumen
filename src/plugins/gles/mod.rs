@@ -28,6 +28,10 @@ pub struct Config {
     /// 旧版单目标。`subscriptions` 为空时自动当成一条不过滤的订阅。
     target: String,
     /// 定向推送：一条一个目标，按供应商、部位与类型分别收窄。
+    ///
+    /// 空数组不写进配置文件：TOML 里 `subscriptions = []` 与
+    /// `[[gles.subscriptions]]` 不能共存，自动补默认值会把用户后来加的表顶掉。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     subscriptions: Vec<Subscription>,
     site_url: String,
     access_token: String,
@@ -304,6 +308,19 @@ impl PluginConfig for Config {
         base(&self.site_url)
             .map_err(|_| "站点须为 HTTPS 地址，不含账号、查询串或片段".to_owned())?;
         Ok(())
+    }
+
+    /// 早期版本会把空的 `subscriptions = []` 写进配置；它与
+    /// `[[gles.subscriptions]]` 是同一个键，留着会让用户加不了订阅表。
+    fn migrate(table: &mut toml::Table) -> bool {
+        let empty = matches!(
+            table.get("subscriptions"),
+            Some(toml::Value::Array(items)) if items.is_empty()
+        );
+        if empty {
+            table.remove("subscriptions");
+        }
+        empty
     }
 }
 fn base(s: &str) -> Result<reqwest::Url> {
@@ -1735,6 +1752,20 @@ mod tests {
             created,
             digest: digest.into(),
         }
+    }
+
+    #[test]
+    fn empty_subscriptions_do_not_block_array_of_tables() {
+        // 默认配置不应写 `subscriptions = []`，否则用户后来加的
+        // `[[gles.subscriptions]]` 会在 TOML 解析时报重复键。
+        let default = crate::plugins::build_config(super::Config::default());
+        assert!(default.get("subscriptions").is_none());
+        let mut table = toml::Table::new();
+        table.insert("subscriptions".into(), toml::Value::Array(Vec::new()));
+        assert!(<super::Config as crate::plugins::PluginConfig>::migrate(
+            &mut table
+        ));
+        assert!(!table.contains_key("subscriptions"));
     }
 
     #[test]

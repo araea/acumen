@@ -448,6 +448,7 @@ command_scope = "any"
 # 三项之间是「且」，留空表示不限。旧版 target 会自动当成一条不过滤的订阅。
 # 筛选一变就是一条新订阅，不会把旧筛选下没推过的 24 小时单据一次倒出来。
 # 不需要时把整段 [[gles.subscriptions]] 删掉，回到旧版单目标即可。
+# 注意：不要再同时留 `subscriptions = []`——TOML 里它与下面的表是同一个键。
 [[gles.subscriptions]]
 target = ""  # 填好友 wxid_… 或群 …@chatroom；留空则这条不生效
 name = "夜班雾灯"
