@@ -174,10 +174,7 @@ impl Subscription {
         }
         if !meta.part.trim().is_empty()
             && !self.parts.is_empty()
-            && !self
-                .parts
-                .iter()
-                .any(|want| part_matches(want, &meta.part))
+            && !self.parts.iter().any(|want| part_matches(want, &meta.part))
         {
             return false;
         }
@@ -375,7 +372,7 @@ async fn read_inbox(c: &Config, pdfs: bool, force: bool) -> Result<Inbox> {
     } else {
         INBOX_TAGS
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&tag_key)
             .cloned()
             .unwrap_or_default()
@@ -413,7 +410,7 @@ async fn read_inbox(c: &Config, pdfs: bool, force: bool) -> Result<Inbox> {
     {
         INBOX_TAGS
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(tag_key, etag.to_string());
     }
     response
@@ -1182,20 +1179,20 @@ async fn drain_pdfs(c: &Config, route: &Subscription) -> Result<usize> {
 
 /// 纸单在内存里放十分钟：同一条订阅通常几秒内就取走，两条订阅订阅同一张单时
 /// 第二次直接命中，不再让站点渲染一遍、也不多走一趟公网。
-static PDF_CACHE: LazyLock<std::sync::Mutex<BTreeMap<String, (Vec<u8>, i64)>>> =
-    LazyLock::new(Default::default);
+type PdfCache = BTreeMap<String, (Vec<u8>, i64)>;
+static PDF_CACHE: LazyLock<std::sync::Mutex<PdfCache>> = LazyLock::new(Default::default);
 const PDF_CACHE_TTL: i64 = 600;
 const PDF_CACHE_MAX: usize = 32;
 
 fn pdf_cache_get(id: &str) -> Option<Vec<u8>> {
-    let mut cache = PDF_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = PDF_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let t = now();
     cache.retain(|_, (_, at)| *at >= t - PDF_CACHE_TTL);
     cache.get(id).map(|(bytes, _)| bytes.clone())
 }
 
 fn pdf_cache_put(id: &str, bytes: &[u8]) {
-    let mut cache = PDF_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = PDF_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if cache.len() >= PDF_CACHE_MAX {
         let oldest = cache
             .iter()
@@ -1357,7 +1354,7 @@ fn sequence_chunks(parts: &[String], limit: usize) -> Vec<String> {
         };
         chunks[0] = format!("第 1/{n} 条\n{}", chunks[0]);
         if let Some(last) = chunks.last_mut() {
-            last.push_str("\n");
+            last.push('\n');
             last.push_str(&tail);
         }
     }
@@ -1533,14 +1530,12 @@ pub fn handle(
                 }
             }
         }
-        send_text_pages(
-            &ctx,
-            writer,
-            msg.group_id(),
-            Some(msg.user_id()),
-            &summary.text,
-        )
-        .await?;
+        let text = if summary.text.trim().is_empty() {
+            "排序统计这次没有返回内容。发「排序状态」看采集与入口是否正常。".to_string()
+        } else {
+            summary.text
+        };
+        send_text_pages(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
         Ok(None)
     })
 }
