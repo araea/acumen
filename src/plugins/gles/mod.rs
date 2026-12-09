@@ -329,7 +329,11 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
 
 async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
     ensure_state(c).await?;
-    let inbox: Inbox = read(c, "api/inbox", &[]).await?;
+    // 开着纸单就把正文换成短版：料车地址、逐件明细都在随之补发的纸单里，
+    // 群里只留序、看板、出库单和一句概况，翻后面的单不用划很多屏。站点没有
+    // 纸单的事件仍给完整正文，旧站点忽略这个参数，也照旧发全文。
+    let brief = if c.pdf_attachments { "1" } else { "0" };
+    let inbox: Inbox = read(c, "api/inbox", &[("brief", brief)]).await?;
     if get_config_or_default::<Config>(ctx) != *c {
         return Ok(());
     }
