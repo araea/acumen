@@ -877,7 +877,9 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
             awaiting.extend(labels);
         }
         // 选中这一批：先写意向再发消息，并把纸单计入「待发现」。
-        let (parts, batch, oldest) = update(&key, |s| {
+        let (parts, batch, oldest) = update_if(&key, |s| {
+            let seen_before = s.seen.len();
+            let waiting_before = s.waiting.len();
             s.seen.retain(|_, seen| seen.created >= t - 86400);
             s.waiting.retain(|_, at| *at >= t - 86400);
             let mut parts = Vec::new();
@@ -918,7 +920,12 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                     break;
                 }
             }
-            (parts, before, oldest)
+            // 没有新单、也没有过期记录时不落盘：轮询每 10 秒都会走到这里，
+            // 空的账本重写一遍既费闪存，也让纸单队列的写入互相排队。
+            let changed = !parts.is_empty()
+                || s.seen.len() != seen_before
+                || s.waiting.len() != waiting_before;
+            ((parts, before, oldest), changed)
         })
         .await?;
         // 收件箱每轮都会带上可渲染的出库单：每轮都补看一眼，漏掉的以后补发。
