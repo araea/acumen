@@ -78,6 +78,18 @@ pub fn write_atomic_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_atomic_with(path, bytes, Some(0o600))
 }
 
+/// 同 [`write_atomic`]，文件权限为 0644。下载目录里给播放器、打印 App 读的成品用它；
+/// 父目录也会在改名后落一次盘，掉电后不会只剩一个目录项、没有文件内容。
+pub fn write_atomic_public(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_atomic_with(path, bytes, Some(0o644))?;
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty())
+        && let Ok(handle) = std::fs::File::open(dir)
+    {
+        let _ = handle.sync_all();
+    }
+    Ok(())
+}
+
 /// [`write_atomic`] 的异步版：写盘与落盘放进阻塞线程池，不占异步工作线程。
 pub async fn write_atomic_async(path: PathBuf, bytes: Vec<u8>) -> io::Result<()> {
     blocking(move || write_atomic(&path, &bytes)).await

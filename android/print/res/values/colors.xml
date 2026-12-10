@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="surface">#FFFBF9F5</color>
+    <color name="surface_container_low">#FFF5F1EA</color>
+    <color name="surface_container">#FFEFEAE1</color>
+    <color name="surface_container_high">#FFE8E2D8</color>
+    <color name="surface_container_highest">#FFE1DACE</color>
+    <color name="on_surface">#FF1B1C19</color>
+    <color name="on_surface_variant">#FF484A45</color>
+    <color name="outline">#FF74776F</color>
+    <color name="outline_variant">#FFC8C6BC</color>
+    <color name="primary">#FF2E5E5B</color>
+    <color name="on_primary">#FFFFFFFF</color>
+    <color name="primary_container">#FFB9E6E1</color>
+    <color name="on_primary_container">#FF06201E</color>
+    <color name="secondary">#FF5D5F58</color>
+    <color name="secondary_container">#FFE3E2D7</color>
+    <color name="on_secondary_container">#FF1A1C17</color>
+    <color name="tertiary">#FF735C3B</color>
+    <color name="tertiary_container">#FFF4E0C2</color>
+    <color name="on_tertiary_container">#FF281A04</color>
+    <color name="success">#FF1F6B3A</color>
+    <color name="success_container">#FFB9F0C6</color>
+    <color name="on_success_container">#FF05210E</color>
+    <color name="warning">#FF8A4B00</color>
+    <color name="warning_container">#FFFFDCC2</color>
+    <color name="on_warning_container">#FF2B1700</color>
+    <color name="error">#FFB3261E</color>
+    <color name="error_container">#FFF9DEDC</color>
+    <color name="on_error_container">#FF410E0B</color>
+    <color name="scrim">#B3000000</color>
+    <color name="icon_bg">#FF1F4B47</color>
+    <color name="icon_fg">#FFD7F5F0</color>
+</resources>

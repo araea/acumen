@@ -507,6 +507,7 @@ fn page_html(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn text_page(
     group_name: &str,
     records: &[Record],

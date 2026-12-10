@@ -105,7 +105,7 @@ pub(crate) fn system_ca_builder() -> Option<ClientBuilder> {
     #[cfg(target_os = "android")]
     {
         let certs = Certificate::from_pem_bundle(ca_bundle()?).ok()?;
-        return (!certs.is_empty()).then(|| builder.tls_certs_only(certs));
+        (!certs.is_empty()).then(|| builder.tls_certs_only(certs))
     }
     #[cfg(not(target_os = "android"))]
     Some(builder)

@@ -21,6 +21,15 @@ asset=acumen-termux-aarch64.gz
 cargo build --release --locked
 rm -rf dist && mkdir dist
 cp scripts/install.sh dist/install.sh
+
+# 手机打印 App 与知微同版本发布；装在手机上的是同一把本地钥匙签的 APK。
+if [[ -x android/print/build.sh ]]; then
+    android/print/build.sh
+    app_version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/print/AndroidManifest.xml | head -n 1)
+    cp android/print/build/ZhimeiPrint.apk "dist/zhimei-print-$app_version.apk"
+else
+    echo "缺少 android/print/build.sh，发布包不带打印 App" >&2
+fi
 sha=$(sha256sum target/release/acumen | cut -d' ' -f1)
 
 notes=$(awk -v v="$version" '
@@ -28,7 +37,8 @@ notes=$(awk -v v="$version" '
     on { print }
 ' CHANGELOG.md | sed '/./,$!d')
 [[ -n $notes ]] || { echo "CHANGELOG.md 里没有 $version 这一节" >&2; exit 1; }
-summary=$(printf '%s\n' "$notes" | sed -n 's/^- //p' | head -n 3 | paste -sd '；' -)
+summary=$(printf '%s\n' "$notes" | sed -n 's/^- //p' | head -n 3 \
+    | sed 's/：.*//; s/\*\*//g' | paste -sd '；' -)
 
 # 清单签名：已装的实例会经第三方加速站取清单和可执行文件，只认这把私钥签过的。
 # 私钥丢了，老版本就再也认不出新清单（只能重装），务必备份。

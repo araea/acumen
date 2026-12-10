@@ -1,5 +1,6 @@
 //! 微信消息面。只读远天站点的消息投影；这里不访问 WMS，也不重算序号或统计。
 mod card;
+mod pdf;
 mod wechat;
 use crate::{
     adapters::satori::{LockedWriter, send_text_pages},
@@ -12,14 +13,17 @@ use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         LazyLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicI64, Ordering},
     },
     time::Duration,
 };
-use tokio::sync::Mutex;
+use tokio::{
+    io::{AsyncReadExt, AsyncSeekExt},
+    sync::Mutex,
+};
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -38,7 +42,10 @@ pub struct Config {
     reminders_enabled: bool,
     shift_report_enabled: bool,
     /// 新单送到微信后，同时把站点按 WMS 模板渲染的纸单 PDF 一并发出。
+    /// 文本、微信文件与手机打印 App 共用下载目录里的同一份 PDF。
     pdf_attachments: bool,
+    /// 下载目录里的纸单保留几天。只清理 App 已核对出纸的；0 表示不自动清理。
+    pdf_keep_days: i64,
     /// 新单送到微信后，同时向运行知微的手机发一条短通知。
     phone_notifications: bool,
     /// 「排序统计」排成一张卡片图；出图失败或关闭时发分页文字。
@@ -61,6 +68,7 @@ impl Default for Config {
             reminders_enabled: true,
             shift_report_enabled: true,
             pdf_attachments: true,
+            pdf_keep_days: 14,
             phone_notifications: false,
             summary_image: true,
             summary_theme: "auto".into(),
@@ -172,13 +180,9 @@ impl Subscription {
                 return false;
             }
         }
-        if !meta.part.trim().is_empty()
+        !(!meta.part.trim().is_empty()
             && !self.parts.is_empty()
-            && !self.parts.iter().any(|want| part_matches(want, &meta.part))
-        {
-            return false;
-        }
-        true
+            && !self.parts.iter().any(|want| part_matches(want, &meta.part)))
     }
 
     /// 供 `/api/summary` 使用的查询参数；空筛选不发参数，站点按全量统计。
@@ -302,6 +306,9 @@ impl PluginConfig for Config {
         if self.subscriptions.is_empty() && !self.target.is_empty() && !valid_target(&self.target) {
             return Err("微信会话 ID 无效".into());
         }
+        if !(0..=3650).contains(&self.pdf_keep_days) {
+            return Err("纸单保留天数须在 0 到 3650 之间（0 = 不自动清理）".into());
+        }
         base(&self.site_url)
             .map_err(|_| "站点须为 HTTPS 地址，不含账号、查询串或片段".to_owned())?;
         Ok(())
@@ -422,9 +429,6 @@ async fn read_inbox(c: &Config, pdfs: bool, force: bool) -> Result<Inbox> {
 #[derive(Deserialize)]
 struct Pdf {
     id: String,
-    /// 站点给出的文件名；站点未升级时留空，退回出库单号。
-    #[serde(default)]
-    name: String,
     #[serde(default)]
     outbound: String,
 }
@@ -536,6 +540,9 @@ struct Delivery {
     pdfs: BTreeMap<String, PendingPdf>,
     // 已发出的纸单，避免收件箱还在窗口内时重复排入。
     pdf_done: BTreeMap<String, i64>,
+    // 下载目录里已经落盘的纸单：文件名 → 路径、指纹与发出时刻。
+    // 同一张单重推时按指纹判断要不要覆盖；没有指纹变化就不重写、不重发。
+    files: BTreeMap<String, StoredPdf>,
     // 1.120.0 之前的附件开关：升级上来时用它决定要不要补一次最近一天的纸单。
     #[serde(default, rename = "pdf_on")]
     legacy_pdf_on: Option<bool>,
@@ -596,13 +603,13 @@ impl Registry {
         registry.site = c.site_url.clone();
         let routes = c.routes();
         // 旧状态按目标接到第一条同名订阅上；新版本按完整筛选键找，找不到再按目标找。
-        if let Some(legacy) = old.take() {
-            if let Some(route) = routes.iter().find(|r| r.target == legacy.target) {
-                let mut legacy = legacy;
-                legacy.target = route.target.clone();
-                legacy.site = c.site_url.clone();
-                registry.routes.insert(route.key(), legacy);
-            }
+        if let Some(legacy) = old.take()
+            && let Some(route) = routes.iter().find(|r| r.target == legacy.target)
+        {
+            let mut legacy = legacy;
+            legacy.target = route.target.clone();
+            legacy.site = c.site_url.clone();
+            registry.routes.insert(route.key(), legacy);
         }
         let mut next = BTreeMap::new();
         for route in &routes {
@@ -681,13 +688,215 @@ where
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 struct PendingPdf {
+    /// 规范文件名（不含月份目录）。
     name: String,
+    /// `board` / `delivery`。配送单要转 A4 竖版。
+    #[serde(default)]
+    kind: String,
+    /// 相对 `知微纸单` 的路径，例如 `2026-12/出库单-PDO…-20261209.pdf`。
+    #[serde(default)]
+    path: String,
+    /// 站点正文指纹。同一 id 的指纹变了才覆盖文件并重发。
+    #[serde(default)]
+    digest: String,
+    /// 这条队列只补本地文件、不再发微信。升级时把最近一小时已发过的单补回目录，
+    /// 避免「微信发过、手机里却没有纸单」的空窗。
+    #[serde(default = "yes")]
+    send: bool,
     created: i64,
     next: i64,
     tries: u32,
 }
+
+/// 已经落到下载目录的纸单。只有成功发出微信后才写入；
+/// 失败时文件留着，下一轮直接复用，不重新向站点渲染。
+#[derive(Clone, Default, Deserialize, Serialize)]
+struct StoredPdf {
+    path: String,
+    created: i64,
+    /// 文件 mtime（毫秒）。App 用它判断「同一单有没有重新渲染」。
+    mtime_ms: i64,
+    size: u64,
+    digest: String,
+    sent_at: i64,
+}
+
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// 下载目录：Termux 的存储授权一般把外置存储挂在 `/storage/emulated/0`。
+/// 测试或非常规设备可以用 `ACUMEN_DOWNLOAD_DIR` 换一个根，生产默认不读它。
+fn download_root() -> PathBuf {
+    std::env::var_os("ACUMEN_DOWNLOAD_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("EXTERNAL_STORAGE")
+                .map(|value| PathBuf::from(value).join("Download"))
+        })
+        .unwrap_or_else(|| PathBuf::from("/storage/emulated/0/Download"))
+}
+
+/// 手机打印 App 扫描的唯一目录。纸单、打印状态都在这下面。
+fn paper_root() -> PathBuf {
+    download_root().join("知微纸单")
+}
+
+/// App 与知微共用的打印状态。App 写、知微只读；不是 PDF 副本。
+const PRINT_STATE_FILE: &str = ".zhimei-print-state.json";
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct PrintState {
+    version: i64,
+    files: BTreeMap<String, PrintMark>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct PrintMark {
+    /// 文件 mtime（毫秒）。与磁盘上的值对不上就当作还没打印。
+    mtime: i64,
+    size: u64,
+    /// 出纸确认时刻（毫秒）；0 表示未打印。
+    printed_at: i64,
+    /// 打印预览正在用这一份，知微清理时先放过；毫秒。
+    pinned_until: i64,
+    /// `cv81`（数据库核对）或 `manual`（用户手动标记）。
+    source: String,
+}
+
+/// 北京时间的一天 / 一个月。文件名用事件出单时间，不用「现在」：
+/// 同一单重推时文件名必须完全不变，才能原子覆盖。
+fn beijing_day(created: i64) -> (String, String) {
+    let at = chrono::DateTime::from_timestamp(created, 0)
+        .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).expect("epoch"))
+        .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).expect("东八区"));
+    (at.format("%Y-%m").to_string(), at.format("%Y%m%d").to_string())
+}
+
+/// 单号里可能出现 `PDO1 / PDO2`、空格与路径分隔符。只保留文件名安全字符，
+/// 避免一个单号把纸单写到别的目录，也避免 App 解析时被分隔符干扰。
+fn file_component(value: &str) -> String {
+    let mut out = String::new();
+    let mut dash = false;
+    for ch in value.trim().chars() {
+        let safe = ch.is_alphanumeric() || matches!(ch, '-' | '_' | '.');
+        if safe {
+            if dash && !out.ends_with('-') {
+                out.push('-');
+            }
+            out.push(ch);
+            dash = false;
+        } else if !out.is_empty() {
+            dash = true;
+        }
+    }
+    let out = out.trim_matches(['-', '.', '_']).to_string();
+    if out.is_empty() {
+        "未知单".into()
+    } else {
+        out.chars().take(72).collect()
+    }
+}
+
+/// 相对 `知微纸单` 的路径：`YYYY-MM/出库单-<单号>-YYYYMMDD.pdf`。
+fn paper_rel_path(
+    kind: &str,
+    pdf: &Pdf,
+    event_outbound: &str,
+    board: &str,
+    created: i64,
+    ordinal: Option<usize>,
+) -> String {
+    let (month, day) = beijing_day(created);
+    let prefix = if kind_matches("delivery", kind) {
+        "配送单"
+    } else if kind_matches("board", kind) || kind.is_empty() {
+        "出库单"
+    } else {
+        "纸单"
+    };
+    // 现场看看板号找单，出库单号只留在 PDF 内容里。共板一单多份时用序号
+    // 区分，仍然以看板号开头；正常的单份不额外加尾巴。
+    let mut order = [board, pdf.outbound.as_str(), event_outbound, pdf.id.as_str()]
+        .into_iter()
+        .map(str::trim)
+        .find(|value| !value.is_empty())
+        .unwrap_or("未知单")
+        .to_string();
+    if let Some(ordinal) = ordinal {
+        order.push('-');
+        order.push_str(&ordinal.to_string());
+    }
+    format!(
+        "{month}/{prefix}-{}-{day}.pdf",
+        file_component(&order)
+    )
+}
+
+/// 从相对路径取文件名；路径里没有分隔符时原样返回。
+fn paper_name(rel: &str) -> &str {
+    rel.rsplit('/').next().unwrap_or(rel)
+}
+
+async fn pdf_is_complete(path: &Path) -> bool {
+    let Ok(metadata) = tokio::fs::metadata(path).await else {
+        return false;
+    };
+    if !metadata.is_file() || metadata.len() < 1024 {
+        return false;
+    }
+    let Ok(mut file) = tokio::fs::File::open(path).await else {
+        return false;
+    };
+    let mut head = [0u8; 5];
+    if file.read_exact(&mut head).await.is_err() || &head != b"%PDF-" {
+        return false;
+    }
+    let tail_len = metadata.len().min(4096) as usize;
+    if file
+        .seek(std::io::SeekFrom::End(-(tail_len as i64)))
+        .await
+        .is_err()
+    {
+        return false;
+    }
+    let mut tail = vec![0u8; tail_len];
+    if file.read_exact(&mut tail).await.is_err() {
+        return false;
+    }
+    tail.windows(5).any(|window| window == b"%%EOF")
+}
+
+/// 把 PDF 写到唯一路径：同目录临时文件、fsync、rename 覆盖。
+/// 先写后改名，扫描的 App 永远读不到写了一半的文件。
+async fn write_paper_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    ensure!(bytes.starts_with(b"%PDF-"), "站点返回的不是 PDF");
+    ensure!(
+        bytes.len() >= 1024 && bytes.windows(5).any(|window| window == b"%%EOF"),
+        "站点返回的 PDF 不完整"
+    );
+    let path = path.to_path_buf();
+    let bytes = bytes.to_vec();
+    tokio::task::spawn_blocking(move || crate::storage::write_atomic_public(&path, &bytes))
+        .await
+        .map_err(|error| anyhow!("纸单写盘被中断：{error}"))?
+        .map_err(|error| anyhow!("纸单写盘失败（{}）：{error}", paper_root().display()))?;
+    Ok(())
+}
+
+/// 读 App 写的打印状态。文件不存在、正在被替换或格式不认识时返回 `None`，
+/// 清理逻辑据此**不删**任何东西——宁可多留，不误删未打印的纸单。
+async fn read_print_state() -> Option<PrintState> {
+    let path = paper_root().join(PRINT_STATE_FILE);
+    let raw = tokio::fs::read(path).await.ok()?;
+    let state: PrintState = serde_json::from_slice(&raw).ok()?;
+    (state.version == 1).then_some(state)
 }
 
 /// 只留最近一周的「已发 / 待发现」记录：站点保留 62 个生产日，一周足够把
@@ -780,6 +989,8 @@ async fn tick(ctx: &Context, c: &Config) -> Result<()> {
 
 async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
     ensure_state(c).await?;
+    // 目录清理与收件箱无关；先做，免得站点不可达时纸单永远攒着。
+    maybe_cleanup(c).await;
     let routes = c.routes();
     let keys: Vec<String> = routes.iter().map(Subscription::key).collect();
     if keys.is_empty() {
@@ -833,7 +1044,7 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                     errors.push(format!("{} 班报未被接受", route.label()));
                 }
                 wechat::Sent::Uncertain => {
-                    errors.push(format!("{} 班报回执不明确", route.label()))
+                    errors.push(format!("{} 班报回执不明确", route.label()));
                 }
             }
         }
@@ -981,7 +1192,7 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
             }
             // 发之前已经把这一版记进 seen 了：回执不明确时什么都不用改，下一轮自然不重发。
             wechat::Sent::Uncertain => {
-                errors.push(format!("{} 本批回执不明确，不再重发", route.label()))
+                errors.push(format!("{} 本批回执不明确，不再重发", route.label()));
             }
             wechat::Sent::Retry => {
                 update(&key, |s| {
@@ -1111,7 +1322,7 @@ async fn drain_all(c: &Config) -> Result<usize> {
 
 /// 收件箱会持续带上可渲染的出库单。只给「文本已经推给微信」的单排队：
 /// 纸单晚到也好、站点收件箱窗口只剩一天也好，队列里的 id 会一直留到发出去为止。
-/// 已经发过的、已经排进来的都不重复。
+/// 已经发过的、已经排进来的都不重复；同一 id 的指纹变了才覆盖同一份文件。
 fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) -> bool {
     let mut changed = false;
     let before_done = state.pdf_done.len();
@@ -1120,27 +1331,178 @@ fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) -> bool {
     let before_want = state.want.len();
     state.want.retain(|_, created| *created >= t - PDF_KEEP);
     changed |= state.want.len() != before_want;
+    // `files` 只服务最近一个月的事件：更老的纸单仍在目录里，由 App 的打印状态
+    // 与清理逻辑负责，不必把台账越攒越大。
+    let before_files = state.files.len();
+    state
+        .files
+        .retain(|_, file| file.created >= t - 30 * 86400);
+    changed |= state.files.len() != before_files;
     for e in events {
         if !state.want.contains_key(&e.key) {
             continue;
         }
-        for pdf in &e.pdfs {
-            if state.pdf_done.contains_key(&pdf.id) || state.pdfs.contains_key(&pdf.id) {
+        for (index, pdf) in e.pdfs.iter().enumerate() {
+            let ordinal = (e.pdfs.len() > 1).then_some(index + 1);
+            let rel = paper_rel_path(
+                &e.kind,
+                pdf,
+                &e.meta.outbound,
+                &e.meta.board,
+                e.created,
+                ordinal,
+            );
+            let name = paper_name(&rel).to_string();
+            let stored = state.files.get(&name).cloned();
+            let done = state.pdf_done.contains_key(&pdf.id);
+            let current = stored.as_ref().is_some_and(|file| {
+                file.sent_at > 0 && (e.digest.is_empty() || file.digest == e.digest)
+            });
+            if current {
+                // 旧版只记了 pdf_done、没有 files：新版本看到同一指纹不重发。
+                // 这里只补上已发记录，不动微信、不动文件。
+                if !done {
+                    state.pdf_done.insert(pdf.id.clone(), t);
+                    changed = true;
+                }
                 continue;
             }
-            let name = if pdf.name.is_empty() {
-                format!("出库单{}.pdf", pdf.outbound)
-            } else {
-                pdf.name.clone()
-            };
+            // 升级前已经发过、又没有落盘记录的旧单：不再补一遍微信，但把最近一小时
+            // 的单补回本地，手机上至少能看到这一小时的新单。更老的交班单不翻出来。
+            if done && stored.is_none() {
+                if e.created < t - 3600 {
+                    continue;
+                }
+                if let Some(pending) = state.pdfs.get_mut(&pdf.id) {
+                    pending.name = name;
+                    pending.kind = e.kind.clone();
+                    pending.path = rel;
+                    pending.digest = e.digest.clone();
+                    pending.created = e.created;
+                    pending.send = false;
+                    continue;
+                }
+                state.pdfs.insert(
+                    pdf.id.clone(),
+                    PendingPdf {
+                        name,
+                        kind: e.kind.clone(),
+                        path: rel,
+                        digest: e.digest.clone(),
+                        send: false,
+                        created: e.created,
+                        next: 0,
+                        tries: 0,
+                    },
+                );
+                changed = true;
+                continue;
+            }
+            if let Some(pending) = state.pdfs.get_mut(&pdf.id) {
+                if pending.name != name
+                    || pending.path != rel
+                    || pending.digest != e.digest
+                    || pending.created != e.created
+                {
+                    pending.name = name;
+                    pending.kind = e.kind.clone();
+                    pending.path = rel;
+                    pending.digest = e.digest.clone();
+                    pending.created = e.created;
+                    pending.send = true;
+                    // 内容变了就尽快重取/重写；失败次数与退避重新开始。
+                    pending.next = 0;
+                    pending.tries = 0;
+                    changed = true;
+                }
+                continue;
+            }
             state.pdfs.insert(
                 pdf.id.clone(),
-                PendingPdf { name, created: e.created, next: 0, tries: 0 },
+                PendingPdf {
+                    name,
+                    kind: e.kind.clone(),
+                    path: rel,
+                    digest: e.digest.clone(),
+                    send: true,
+                    created: e.created,
+                    next: 0,
+                    tries: 0,
+                },
             );
             changed = true;
         }
     }
     changed
+}
+
+/// 下载目录里的唯一文件。存在且完整、账本里也没有更新的指纹就复用；
+/// 否则按 id 向站点取一次、原子覆盖同一路径。绝不另存第二份。
+async fn ensure_paper_file(
+    c: &Config,
+    id: &str,
+    pending: &PendingPdf,
+    existing: Option<&StoredPdf>,
+) -> Result<StoredPdf> {
+    let rel = if pending.path.is_empty() {
+        paper_rel_path(
+            "",
+            &Pdf {
+                id: id.to_string(),
+                outbound: String::new(),
+            },
+            "",
+            "",
+            pending.created,
+            None,
+        )
+    } else {
+        pending.path.clone()
+    };
+    let target = paper_root().join(&rel);
+    let stale = existing.is_some_and(|file| {
+        !pending.digest.is_empty() && !file.digest.is_empty() && file.digest != pending.digest
+    });
+    if !stale && pdf_is_complete(&target).await {
+        return stored_pdf(&target, &rel, pending).await;
+    }
+    let mut bytes = fetch_pdf(c, id).await?;
+    let delivery = pending.kind.eq_ignore_ascii_case("delivery")
+        || pending.kind == "配送单"
+        || pending.name.starts_with("配送单-");
+    if delivery {
+        match pdf::a4_portrait(&bytes) {
+            Ok(a4) => bytes = a4,
+            Err(error) => {
+                crate::warn!(
+                    target: "Plugin/GLES",
+                    "看板件配送单转 A4 失败，先发原版（打印时可能需要手动缩放）：{error}"
+                );
+            }
+        }
+    }
+    write_paper_file(&target, &bytes).await?;
+    stored_pdf(&target, &rel, pending).await
+}
+
+async fn stored_pdf(path: &Path, rel: &str, pending: &PendingPdf) -> Result<StoredPdf> {
+    let metadata = tokio::fs::metadata(path)
+        .await
+        .map_err(|error| anyhow!("纸单落盘后读不到：{error}"))?;
+    let mtime_ms = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or_else(now_ms);
+    Ok(StoredPdf {
+        path: rel.to_string(),
+        created: pending.created,
+        mtime_ms,
+        size: metadata.len(),
+        digest: pending.digest.clone(),
+        sent_at: 0,
+    })
 }
 
 /// 补发还没发出去的纸单。站点点一次 WMS 模板渲染要几百毫秒到几秒，所以慢慢来：
@@ -1165,42 +1527,72 @@ async fn drain_pdfs(c: &Config, route: &Subscription) -> Result<usize> {
         return Ok(0);
     }
     let mut done = 0;
-    let sender = wechat::Route::resolve(&route.target)?;
     for id in due {
         let Some(pending) = peek(&key, |s| s.pdfs.get(&id).cloned()).await? else {
             continue;
         };
+        let sender = if pending.send {
+            Some(wechat::Route::resolve(&route.target)?)
+        } else {
+            None
+        };
+        let existing = peek(&key, |s| s.files.get(&pending.name).cloned()).await?;
+        let stored = match ensure_paper_file(c, &id, &pending, existing.as_ref()).await {
+            Ok(stored) => stored,
+            Err(error) => {
+                note_pdf_failure(&key, &id, pending.tries, route, &format!("暂不可用（{error}）"))
+                    .await?;
+                done += 1;
+                continue;
+            }
+        };
+        let path = paper_root().join(&stored.path);
+        let bytes = if pending.send {
+            match tokio::fs::read(&path).await {
+                Ok(bytes) => Some(bytes),
+                Err(error) => {
+                    note_pdf_failure(
+                        &key,
+                        &id,
+                        pending.tries,
+                        route,
+                        &format!("文件读不回来（{error}）"),
+                    )
+                    .await?;
+                    done += 1;
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
         let t = now();
-        let outcome = match fetch_pdf(c, &id).await {
-            Ok(pdf) => sender
-                .send_file(pdf, &pending.name)
+        let outcome = match bytes {
+            Some(bytes) => sender
+                .as_ref()
+                .ok_or_else(|| anyhow!("微信发送器缺失"))?
+                .send_file(bytes, &pending.name)
                 .await
-                .map_err(|e| format!("未发出（{e}）")),
-            Err(e) => Err(format!("暂不可用（{e}）")),
+                .map_err(|error| format!("未发出（{error}）")),
+            None => Ok(()),
         };
         match outcome {
             Ok(()) => {
                 update(&key, |s| {
                     s.pdfs.remove(&id);
                     s.pdf_done.insert(id, t);
+                    s.files.insert(
+                        pending.name.clone(),
+                        StoredPdf {
+                            sent_at: t,
+                            ..stored.clone()
+                        },
+                    );
                 })
                 .await?;
             }
             Err(message) => {
-                let tries = pending.tries.saturating_add(1);
-                let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
-                crate::warn!(
-                    target: "Plugin/GLES",
-                    "{} 纸单 PDF {message}，{delay} 秒后再试",
-                    route.label()
-                );
-                update(&key, |s| {
-                    if let Some(p) = s.pdfs.get_mut(&id) {
-                        p.tries = tries;
-                        p.next = now() + delay;
-                    }
-                })
-                .await?;
+                note_pdf_failure(&key, &id, pending.tries, route, &message).await?;
             }
         }
         done += 1;
@@ -1208,40 +1600,36 @@ async fn drain_pdfs(c: &Config, route: &Subscription) -> Result<usize> {
     Ok(done)
 }
 
-/// 纸单在内存里放十分钟：同一条订阅通常几秒内就取走，两条订阅订阅同一张单时
-/// 第二次直接命中，不再让站点渲染一遍、也不多走一趟公网。
-type PdfCache = BTreeMap<String, (Vec<u8>, i64)>;
-static PDF_CACHE: LazyLock<std::sync::Mutex<PdfCache>> = LazyLock::new(Default::default);
-const PDF_CACHE_TTL: i64 = 600;
-const PDF_CACHE_MAX: usize = 32;
-
-fn pdf_cache_get(id: &str) -> Option<Vec<u8>> {
-    let mut cache = PDF_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let t = now();
-    cache.retain(|_, (_, at)| *at >= t - PDF_CACHE_TTL);
-    cache.get(id).map(|(bytes, _)| bytes.clone())
-}
-
-fn pdf_cache_put(id: &str, bytes: &[u8]) {
-    let mut cache = PDF_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if cache.len() >= PDF_CACHE_MAX {
-        let oldest = cache
-            .iter()
-            .min_by_key(|(_, (_, at))| *at)
-            .map(|(key, _)| key.clone());
-        if let Some(oldest) = oldest {
-            cache.remove(&oldest);
+async fn note_pdf_failure(
+    key: &str,
+    id: &str,
+    tries: u32,
+    route: &Subscription,
+    message: &str,
+) -> Result<()> {
+    let tries = tries.saturating_add(1);
+    let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
+    crate::warn!(
+        target: "Plugin/GLES",
+        "{} 纸单 PDF {message}，{delay} 秒后再试",
+        route.label()
+    );
+    update(key, |s| {
+        if let Some(p) = s.pdfs.get_mut(id) {
+            p.tries = tries;
+            p.next = now() + delay;
         }
-    }
-    cache.insert(id.to_string(), (bytes.to_vec(), now()));
+    })
+    .await?;
+    Ok(())
 }
 
 /// 站点只做 WMS 的读侧：机器人拿同一份只读令牌按出库单 id 换渲染好的原版纸单。
 /// 站点保留 62 个生产日，所以隔天、隔周来补都能取到。
+///
+/// 不再在内存里留一份缓存：下载目录里的文件就是唯一副本，多个订阅、重启、
+/// 微信拒收后的重试都复用它。内存里多一份既占资源，也容易和磁盘上的版本走散。
 async fn fetch_pdf(c: &Config, id: &str) -> Result<Vec<u8>> {
-    if let Some(bytes) = pdf_cache_get(id) {
-        return Ok(bytes);
-    }
     ensure!(
         !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()),
         "出库单编号无效"
@@ -1265,8 +1653,146 @@ async fn fetch_pdf(c: &Config, id: &str) -> Result<Vec<u8>> {
         .await
         .map_err(|e| anyhow!("PDF 读取失败：{e}"))?;
     ensure!(bytes.starts_with(b"%PDF-"), "站点返回的不是 PDF");
-    pdf_cache_put(id, &bytes);
+    ensure!(
+        bytes.len() >= 128 && bytes.windows(5).any(|window| window == b"%%EOF"),
+        "站点返回的 PDF 不完整"
+    );
     Ok(bytes.to_vec())
+}
+
+/// 只删「文件时间超过保留天数 + App 已核对出纸 + 不在打印预览中」的 PDF。
+/// 状态文件缺失、格式不认识或 mtime/size 对不上一律保留：宁可多占空间，不误删。
+async fn cleanup_paper_files(c: &Config) -> Result<usize> {
+    if c.pdf_keep_days <= 0 {
+        return Ok(0);
+    }
+    let Some(state) = read_print_state().await else {
+        return Ok(0);
+    };
+    let root = paper_root();
+    let Ok(mut months) = tokio::fs::read_dir(&root).await else {
+        return Ok(0);
+    };
+    let now = now_ms();
+    let oldest = now.saturating_sub(c.pdf_keep_days.saturating_mul(86_400_000));
+    let grace = now.saturating_sub(3_600_000);
+    let mut deleted = 0usize;
+    let mut dirs = Vec::new();
+    while let Some(entry) = months.next_entry().await? {
+        let path = entry.path();
+        let Ok(metadata) = tokio::fs::symlink_metadata(&path).await else {
+            continue;
+        };
+        if metadata.is_dir() {
+            dirs.push(path);
+        } else if metadata.is_file() && path.extension().is_some_and(|ext| ext == "pdf") {
+            deleted += maybe_delete_paper(&path, &state, oldest, grace).await;
+        }
+    }
+    for dir in dirs {
+        let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+            continue;
+        };
+        while let Some(entry) = entries.next_entry().await? {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Ok(metadata) = tokio::fs::symlink_metadata(&path).await else {
+                continue;
+            };
+            if metadata.is_file() && name.contains(".tmp-") {
+                if let Ok(modified) = metadata.modified()
+                    && modified
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .is_ok_and(|time| (time.as_millis() as i64) < now - 86_400_000)
+                {
+                    let _ = tokio::fs::remove_file(&path).await;
+                }
+                continue;
+            }
+            if metadata.is_file()
+                && path.extension().is_some_and(|ext| ext == "pdf")
+            {
+                deleted += maybe_delete_paper(&path, &state, oldest, grace).await;
+            }
+        }
+        // 空月份目录顺手收掉；根目录本身不在这里。
+        if dir_is_empty(&dir).await {
+            let _ = tokio::fs::remove_dir(&dir).await;
+        }
+    }
+    if deleted > 0 {
+        crate::info!(target: "Plugin/GLES", "清理已打印纸单 {deleted} 份（保留 {} 天）", c.pdf_keep_days);
+    }
+    Ok(deleted)
+}
+
+async fn dir_is_empty(dir: &Path) -> bool {
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return false;
+    };
+    matches!(entries.next_entry().await, Ok(None))
+}
+
+async fn maybe_delete_paper(
+    path: &Path,
+    state: &PrintState,
+    oldest: i64,
+    grace: i64,
+) -> usize {
+    let Ok(metadata) = tokio::fs::metadata(path).await else {
+        return 0;
+    };
+    let Ok(modified) = metadata.modified() else {
+        return 0;
+    };
+    let Ok(mtime_ms) = modified.duration_since(std::time::UNIX_EPOCH) else {
+        return 0;
+    };
+    let mtime_ms = mtime_ms.as_millis() as i64;
+    if mtime_ms > oldest {
+        return 0;
+    }
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    let Some(mark) = state.files.get(name) else {
+        return 0;
+    };
+    if mark.mtime != mtime_ms
+        || mark.size != metadata.len()
+        || mark.printed_at <= 0
+        || mark.printed_at > grace
+        || mark.pinned_until > now_ms()
+    {
+        return 0;
+    }
+    match tokio::fs::remove_file(path).await {
+        Ok(()) => 1,
+        Err(error) => {
+            crate::warn!(target: "Plugin/GLES", "删除已打印纸单 {name} 失败：{error}");
+            0
+        }
+    }
+}
+
+/// 每 6 小时最多扫一次目录；放在轮询里，进程没起来时不做任何后台工作。
+static LAST_CLEAN: AtomicI64 = AtomicI64::new(0);
+const CLEAN_EVERY: i64 = 6 * 3600;
+
+async fn maybe_cleanup(c: &Config) {
+    if c.pdf_keep_days <= 0 {
+        return;
+    }
+    let t = now();
+    let last = LAST_CLEAN.load(Ordering::Relaxed);
+    if t - last < CLEAN_EVERY
+        || LAST_CLEAN
+            .compare_exchange(last, t, Ordering::SeqCst, Ordering::Relaxed)
+            .is_err()
+    {
+        return;
+    }
+    if let Err(error) = cleanup_paper_files(c).await {
+        crate::warn!(target: "Plugin/GLES", "清理纸单目录失败：{error}");
+    }
 }
 
 /// 明细还没到齐时的通知：一句、不带单号。群里不发这条，
@@ -1376,9 +1902,9 @@ fn sequence_chunks(parts: &[String], limit: usize) -> Vec<String> {
             .filter(|b| b.starts_with("看板件配送单"))
             .count();
         let tail = if deliveries == 0 {
-            format!("共 {} 序", sorting)
+            format!("共 {sorting} 序")
         } else if sorting == 0 {
-            format!("共 {} 张配送单", deliveries)
+            format!("共 {deliveries} 张配送单")
         } else {
             format!(
                 "共 {} 段（{} 序 · {} 张配送单）",
@@ -1771,8 +2297,8 @@ fn status_text(s: &Status) -> String {
 mod tests {
     use super::{
         Delivery, Event, Inbox, Meta, PDF_KEEP, Pdf, Seen, Status, Subscription,
-        awaiting_summary, loose_arg, new_order_summary, order_type, sequence_chunks,
-        should_push, status_text, watch_pdfs,
+        awaiting_summary, loose_arg, new_order_summary, order_type, paper_rel_path,
+        sequence_chunks, should_push, status_text, watch_pdfs,
     };
 
     fn seen(created: i64, digest: &str) -> Seen {
@@ -1995,11 +2521,58 @@ mod tests {
         assert!(state.waiting.is_empty());
     }
 
+
+    #[test]
+    fn paper_names_use_the_board_number_and_stay_stable() {
+        let pdf = Pdf {
+            id: "18427623".into(),
+            outbound: "PDO1261210004750".into(),
+        };
+        // 2026-12-10 12:49:15 +08:00，第七序雾灯。
+        assert_eq!(
+            paper_rel_path(
+                "board",
+                &pdf,
+                "PDO1261210004750",
+                "RLN261210654443",
+                1796878155,
+                None,
+            ),
+            "2026-12/出库单-RLN261210654443-20261210.pdf"
+        );
+        // 共板一单多份时只加稳定序号，仍然先看见板号。
+        assert_eq!(
+            paper_rel_path(
+                "board",
+                &pdf,
+                "PDO1261210004750",
+                "RLN261210654443",
+                1796878155,
+                Some(2),
+            ),
+            "2026-12/出库单-RLN261210654443-2-20261210.pdf"
+        );
+        // 老站点没有 board 时才退回出库单号/ID。
+        assert_eq!(
+            paper_rel_path(
+                "board",
+                &Pdf {
+                    id: "7".into(),
+                    outbound: String::new(),
+                },
+                "",
+                "",
+                1796878155,
+                None,
+            ),
+            "2026-12/出库单-7-20261210.pdf"
+        );
+    }
+
     #[test]
     fn pending_pdfs_only_follow_pushed_orders_and_never_drop() {
         let pdf = |id: &str| Pdf {
             id: id.into(),
-            name: format!("{id}.pdf"),
             outbound: String::new(),
         };
         let event = |key: &str, created: i64, ready: bool, pdfs: Vec<Pdf>| Event {
@@ -2029,6 +2602,15 @@ mod tests {
         state.pdf_done.insert("1".into(), 1200);
         state.pdfs.remove("1");
         watch_pdfs(&mut state, &events, 1210);
+        let backfill = state.pdfs.get("1").expect("最近一小时内已发过的单补回本地");
+        assert!(!backfill.send, "补文件不能重发微信");
+        assert!(backfill.name.contains("出库单-1"));
+        let before = state.pdfs.len();
+        watch_pdfs(&mut state, &events, 1211);
+        assert_eq!(state.pdfs.len(), before, "补文件不重复排队");
+        // 一小时以前已发过的旧单不再翻出来。
+        state.pdfs.remove("1");
+        watch_pdfs(&mut state, &events, 1000 + 3601);
         assert!(!state.pdfs.contains_key("1"));
         assert!(state.pdfs.contains_key("3"));
 

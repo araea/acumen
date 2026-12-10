@@ -68,7 +68,7 @@ impl Route {
                             && a[0]["channel"]["id"] == self.target
                     }) =>
                 {
-                    submitted = true
+                    submitted = true;
                 }
                 Ok(Err(e))
                     if !submitted
