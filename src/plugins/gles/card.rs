@@ -136,8 +136,8 @@ pub struct OrderView {
     pub created: i64,
     /// 站点已经渲染好的正文，一段一个序。
     pub sequences: Vec<String>,
-    /// 这一条有没有随附纸单。
-    pub has_pdf: bool,
+    /// 这一条随附几份纸单（共板可能不止一份）。
+    pub pdf_count: usize,
 }
 
 /// 明暗主题。默认跟随北京时间：白天出浅色、夜间出深色，
@@ -957,8 +957,8 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
                 section.items.len() - MAX_ORDER_ITEMS
             ));
         }
-        if view.has_pdf {
-            bits.push("原版纸单随附".into());
+        if view.pdf_count > 0 {
+            bits.push(format!("原版纸单随附 {} 份", view.pdf_count));
         } else if !section.items.is_empty() {
             bits.push("明细如上".into());
         }
@@ -968,7 +968,7 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
             format!(
                 r#"<div class="ofoot"><span>{}</span><b>{}</b></div>"#,
                 esc(&bits[0]),
-                if view.has_pdf {
+                if view.pdf_count > 0 {
                     "打印看纸单"
                 } else {
                     "以现场为准"
@@ -1016,7 +1016,7 @@ fn orders_html(orders: &[OrderView], theme: Theme) -> String {
         .filter(|view| !view.kind.eq_ignore_ascii_case("delivery"))
         .count();
     let deliveries = orders.len().saturating_sub(boards);
-    let pdfs = orders.iter().filter(|view| view.has_pdf).count();
+    let pdfs: usize = orders.iter().map(|view| view.pdf_count).sum();
     let first = orders.iter().map(|view| view.created).min().unwrap_or(0);
     let last = orders.iter().map(|view| view.created).max().unwrap_or(0);
     let range = if first > 0 && last > 0 {
@@ -1147,7 +1147,7 @@ mod tests {
             part: "雾灯".into(),
             board: "RLN261209646226".into(),
             created: 1_796_758_000,
-            has_pdf: true,
+            pdf_count: 1,
             sequences: vec![
                 "第 22 序｜美辰 · 雾灯\n看板 RLN261209646226 · 12-09 18:26 出单\n\n4 种零件 · 48 EA · 48 个地址 · 库位 1P06\n6608509493K34 右｜23 EA｜地址 1-37 奇数、41-47 奇数\n6608509494K34 左｜23 EA｜地址 2-38 偶数、42-48 偶数\n6608509494J16 左｜1 EA｜地址 39".into(),
             ],
@@ -1190,7 +1190,7 @@ mod tests {
             part: "雾灯".into(),
             board: "RLN261209646226".into(),
             created: 1_796_758_000,
-            has_pdf: true,
+            pdf_count: 1,
             sequences: vec![
                 "第 22 序｜美辰 · 雾灯\n看板 RLN261209646226 · 12-09 18:26 出单\n\n4 种零件 · 48 EA · 48 个地址 · 库位 1P06\n6608509493K34 右｜23 EA｜地址 1-37 奇数、41-47 奇数\n6608509494K34 左｜23 EA｜地址 2-38 偶数、42-48 偶数\n6608509494J16 左｜1 EA｜地址 39".into(),
             ],
@@ -1202,7 +1202,7 @@ mod tests {
             part: "6608181454BD7".into(),
             board: "RLN261208607188".into(),
             created: 1_796_752_000,
-            has_pdf: true,
+            pdf_count: 1,
             sequences: vec![
                 "看板件配送单｜物产 · 需发货\n配送编号 D1 · 看板 RLN261208607188\n\n物料 6608181454BD7｜574452\n物料 6608181454SE9｜2\n批次 260727 · 原库位 Y01-01-01 → 目标库位 FR12\n出单 12-08".into(),
             ],

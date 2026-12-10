@@ -1698,7 +1698,7 @@ fn order_view(e: &Event) -> card::OrderView {
         direction: e.meta.direction.clone(),
         created: e.created,
         sequences: e.sequences.clone(),
-        has_pdf: !e.pdfs.is_empty(),
+        pdf_count: e.pdfs.len(),
     }
 }
 
