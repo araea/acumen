@@ -82,7 +82,10 @@ pub async fn deliver(
         Some(summary) => (summary.card, summary.text),
         None => (None, String::new()),
     };
+    // 有筛选的订阅只收自己那几家的数。站点摘要取不到时宁可重试，也不把收件箱
+    // 带来的全量文字发过去——那会把别的供应商、别的部位一并念给只该看雾灯的人。
     if text.trim().is_empty()
+        && route.summary_query().is_empty()
         && let Some(fallback) = fallback
     {
         text = fallback.to_string();
