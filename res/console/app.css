@@ -9721,3 +9721,205 @@ label.lk-hit {
   border: var(--zw-border-width) solid var(--zw-card-line);
   background: var(--md-sys-color-surface-container-low);
 }
+
+/* ==================== §8a-b GLES 推送面板 ====================
+   复用开播提醒的纸面、状态带、保存条与芯片；这里只补「站点字段成对排、
+   一个接收人一张纸、筛选列表并排」的几何。 */
+
+.gl-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-04);
+}
+
+.gl-grid {
+  display: grid;
+  gap: var(--zw-space-03) var(--zw-space-04);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+.gl-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-01);
+  min-width: 0;
+}
+
+.gl-field .field-hint {
+  margin: 0;
+}
+
+.gl-toggles {
+  display: flex;
+  flex-direction: column;
+  border-top: var(--zw-border-width) solid var(--zw-hairline);
+  padding-top: var(--zw-space-02);
+}
+
+.gl-route-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-03);
+  min-width: 0;
+}
+
+.gl-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-02) var(--zw-space-03);
+}
+
+.gl-line > .input {
+  flex: 1 1 18rem;
+  min-width: 0;
+  background: var(--zw-plate-inset);
+}
+
+.gl-line > .field-hint {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.gl-chips {
+  gap: var(--zw-space-02);
+}
+
+.gl-chips > .field-label {
+  margin-inline-end: var(--zw-space-01);
+}
+
+.gl-chips .chip {
+  min-height: var(--zw-size-chip);
+  background: var(--md-sys-color-surface-container-high);
+  font-weight: var(--md-sys-typescale-weight-medium);
+}
+
+.gl-chips .chip[aria-pressed="true"] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.gl-filters {
+  display: grid;
+  gap: var(--zw-space-03);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.gl-filters .tags {
+  min-width: 0;
+}
+
+.gl-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zw-space-02);
+  margin: 0;
+}
+
+.gl-suggest .chip {
+  min-height: var(--zw-size-chip);
+  background: var(--zw-plate-inset);
+  color: var(--md-sys-color-on-surface-variant);
+  font-weight: var(--md-sys-typescale-weight-medium);
+}
+
+.gl-suggest .chip .i {
+  width: var(--zw-size-icon-small);
+  height: var(--zw-size-icon-small);
+}
+
+.gl-route-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-03);
+  padding-top: var(--zw-space-02);
+  border-top: var(--zw-border-width) solid var(--zw-hairline);
+}
+
+.gl-route-foot .section-meta {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+.gl-route-foot .actions {
+  margin-inline-start: auto;
+}
+
+.gl-route-foot .toggle-row {
+  padding: 0;
+  border: 0;
+  min-height: 0;
+}
+
+.gl-route-foot .toggle-row .field-label {
+  font-size: var(--md-sys-typescale-body-small-size);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.gl-name {
+  width: 100%;
+  font-weight: var(--zw-weight-heading);
+  background: transparent;
+  border-color: transparent;
+  padding-inline: 0;
+}
+
+.gl-name:focus {
+  background: var(--zw-plate-inset);
+  border-color: var(--md-sys-color-primary);
+  padding-inline: var(--zw-space-03);
+}
+
+.gl-preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-02);
+  margin-top: var(--zw-space-03);
+}
+
+.gl-preview-body[hidden] {
+  display: none;
+}
+
+.gl-preview-body img {
+  display: block;
+  width: auto;
+  max-width: min(100%, 540px);
+  height: auto;
+  border-radius: var(--zw-radius-card);
+  border: var(--zw-border-width) solid var(--zw-card-line);
+  background: var(--md-sys-color-surface-container-low);
+}
+
+.gl-preview-text {
+  margin: 0;
+  padding: var(--zw-space-03) var(--zw-space-04);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--zw-plate-inset);
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--md-font-mono);
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: var(--zw-body-medium-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 599.98px) {
+  .gl-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .gl-line > .field-hint {
+    flex-basis: 100%;
+  }
+
+  .gl-route-foot .actions {
+    margin-inline-start: 0;
+  }
+}
+
+.gl-wide {
+  grid-column: 1 / -1;
+}

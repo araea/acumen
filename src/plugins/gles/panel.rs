@@ -1,0 +1,485 @@
+//! GLES 控制台面板：把「谁能收到什么」从 TOML 里搬到网页上。
+//!
+//! 通用配置表单画不出 `[[gles.subscriptions]]`：它是数组里的表，旧版还把空数组
+//! 从配置里省掉，页面干脆看不见这一项。这里给 GLES 一块自己的面板：
+//!
+//! - **一个接收人一张纸**：名字、微信 ID、供应商 / 部位筛选、收哪几类内容、
+//!   新单与报告的形式，都在同一张纸上改；右上角可以一键「全开」。
+//! - **站点与报告**：站点地址、只读令牌、周期报告时刻、交班与周期开关、卡片主题
+//!   与倍率，改完一次保存，走 `ctl::change` 的同一套校验与原子落盘。
+//! - **先看再发**：按当前草稿的筛选现出一张统计卡，只回给控制台；「试发」才真往
+//!   微信发一条，发送前页面上有确认。
+//!
+//! 面板不另存一份配置：读写都以 `[gles]` 为准，群里 `/ctl` 改的也是同一处。
+
+use super::{Config, Subscription, Summary, card, ensure_state, peek, read, report};
+use crate::event::Context;
+use crate::plugins::get_config_or_default;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::time::Duration;
+use tokio::time::timeout;
+use toml::Value as Toml;
+
+/// 面板里可以选的口径。站点只认这几个；写别的会被 `api/summary` 当成「本班」。
+const VIEWS: [&str; 5] = ["本班", "白班", "夜班", "周期", "上周期"];
+
+/// 收件箱里见过的供应商 / 部位之外，再给几个现场常用值，第一次打开面板就有东西可选。
+const BASE_SUPPLIERS: [&str; 3] = ["美辰", "物产", "乔路铭"];
+const BASE_PARTS: [&str; 6] = [
+    "雾灯",
+    "前轮眉前段",
+    "前轮眉后段",
+    "后轮眉前段",
+    "后轮眉后段",
+    "门下装饰板",
+];
+
+pub async fn overview(ctx: &Context) -> Value {
+    let c = get_config_or_default::<Config>(ctx);
+    let routes = c.all_routes();
+    if !routes.is_empty()
+        && let Err(error) = ensure_state(&c).await
+    {
+        crate::warn!(target: "Plugin/GLES", "控制台读取投递状态失败：{error}");
+    }
+    let mut suppliers: Vec<String> = BASE_SUPPLIERS.iter().map(ToString::to_string).collect();
+    let mut parts: Vec<String> = BASE_PARTS.iter().map(ToString::to_string).collect();
+    let mut subs = Vec::new();
+    for route in &routes {
+        let key = route.key();
+        let stats = peek(&key, |s| {
+            let last_report = s
+                .reports
+                .values()
+                .filter(|mark| mark.sent_at > 0)
+                .map(|mark| mark.sent_at)
+                .max()
+                .unwrap_or(0);
+            json!({
+                "sent_at": s.sent_at.unwrap_or(0),
+                "latency": s.latency.unwrap_or(0),
+                "handoff": s.handoff,
+                "last_report_at": s.last_report_at.max(last_report),
+                "seen": s.seen.len(),
+                "waiting": s.waiting.len(),
+                "pending_pdfs": s.pdfs.len(),
+                "files": s.files.len(),
+            })
+        })
+        .await
+        .unwrap_or(Value::Null);
+        let observed = peek(&key, |s| {
+            (s.observed_suppliers.clone(), s.observed_parts.clone())
+        })
+        .await
+        .unwrap_or_default();
+        for name in observed.0 {
+            if !suppliers.contains(&name) {
+                suppliers.push(name);
+            }
+        }
+        for part in observed.1 {
+            if !parts.contains(&part) {
+                parts.push(part);
+            }
+        }
+        subs.push(json!({
+            "target": route.target,
+            "name": route.name,
+            "suppliers": route.suppliers,
+            "parts": route.parts,
+            "kinds": route.kinds,
+            "enabled": route.enabled,
+            "reminders": route.reminders,
+            "shift_report": route.shift_report,
+            "period_report": route.period_report,
+            "format": route.format,
+            "theme": route.theme,
+            "key": key,
+            "stats": stats,
+        }));
+    }
+    let generated = crate::clock::beijing_now().timestamp();
+    let next = if c.period_report_enabled && c.shift_report_enabled {
+        report::next_reports(&c.period_times, generated)
+    } else if c.period_report_enabled {
+        report::next_reports(&c.period_times, generated)
+            .into_iter()
+            .filter(|line| line.starts_with("周期"))
+            .collect()
+    } else if c.shift_report_enabled {
+        report::next_reports(&[], generated)
+    } else {
+        Vec::new()
+    };
+    let issue = super::ISSUE
+        .try_lock()
+        .map(|text| text.clone())
+        .unwrap_or_default();
+    json!({
+        "enabled": c.enabled,
+        "site_url": c.site_url,
+        "token_set": !c.access_token.is_empty(),
+        "reminders_enabled": c.reminders_enabled,
+        "shift_report_enabled": c.shift_report_enabled,
+        "period_report_enabled": c.period_report_enabled,
+        "period_times": c.period_times,
+        "report_gap_minutes": c.report_gap_minutes,
+        "pdf_attachments": c.pdf_attachments,
+        "pdf_keep_days": c.pdf_keep_days,
+        "phone_notifications": c.phone_notifications,
+        "push_format": c.push_format,
+        "report_format": c.report_format,
+        "summary_image": c.summary_image,
+        "summary_theme": c.summary_theme,
+        "summary_scale": c.summary_scale,
+        "command_scope": c.command_scope,
+        "subscriptions": subs,
+        "suggestions": { "suppliers": suppliers, "parts": parts },
+        "runtime": { "issue": issue, "generated": generated, "routes": routes.len() },
+        "next": next,
+        "views": VIEWS,
+        "defaults": {
+            "period_times": ["07:06", "19:06"],
+            "report_gap_minutes": 3,
+            "push_format": "image",
+            "report_format": "image",
+            "summary_theme": "auto",
+            "summary_scale": 2.5,
+        },
+    })
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RouteInput {
+    pub target: String,
+    pub name: String,
+    pub suppliers: Vec<String>,
+    pub parts: Vec<String>,
+    pub kinds: Vec<String>,
+    pub enabled: bool,
+    pub reminders: bool,
+    pub shift_report: bool,
+    pub period_report: bool,
+    pub format: String,
+    pub theme: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Save {
+    pub site_url: String,
+    /// 留空表示不改；面板不回显已保存的令牌。
+    pub access_token: String,
+    pub reminders_enabled: bool,
+    pub shift_report_enabled: bool,
+    pub period_report_enabled: bool,
+    pub period_times: Vec<String>,
+    pub report_gap_minutes: i64,
+    pub pdf_attachments: bool,
+    pub pdf_keep_days: i64,
+    pub phone_notifications: bool,
+    pub push_format: String,
+    pub report_format: String,
+    pub summary_image: bool,
+    pub summary_theme: String,
+    pub summary_scale: f64,
+    pub command_scope: String,
+    pub subscriptions: Vec<RouteInput>,
+}
+
+impl RouteInput {
+    fn into_route(self) -> Subscription {
+        Subscription {
+            target: self.target,
+            name: self.name,
+            suppliers: self.suppliers,
+            parts: self.parts,
+            kinds: self.kinds,
+            enabled: self.enabled,
+            reminders: self.reminders,
+            shift_report: self.shift_report,
+            period_report: self.period_report,
+            format: self.format,
+            theme: self.theme,
+        }
+    }
+}
+
+fn clock_array(times: &[String]) -> Toml {
+    Toml::Array(times.iter().cloned().map(Toml::String).collect())
+}
+
+pub async fn save(ctx: &Context, body: Save) -> Result<Value, String> {
+    let site = body.site_url.trim();
+    if site.is_empty() {
+        return Err("远天排序台地址不能留空".into());
+    }
+    if body.period_times.len() > 8 {
+        return Err("周期报告时刻最多 8 个".into());
+    }
+    for time in &body.period_times {
+        if super::parse_clock(time).is_none() {
+            return Err(format!("周期报告时刻「{time}」不是有效的 HH:MM"));
+        }
+    }
+    if !(0..=60).contains(&body.report_gap_minutes) {
+        return Err("两次报告之间至少隔 0 到 60 分钟".into());
+    }
+    if !(1.0..=4.0).contains(&body.summary_scale) {
+        return Err("卡片倍率要在 1 到 4 之间".into());
+    }
+    for route in &body.subscriptions {
+        let target = route.target.trim();
+        if target.is_empty() {
+            return Err("每个接收人都要填微信会话 ID".into());
+        }
+        if !super::valid_target(target) {
+            return Err(format!(
+                "微信会话 ID「{target}」不合法：只用字母、数字、@、-、_、."
+            ));
+        }
+        if !route.kinds.is_empty()
+            && route.kinds.iter().any(|kind| {
+                !super::kind_matches(kind, "board") && !super::kind_matches(kind, "delivery")
+            })
+        {
+            return Err(format!("{}：推送类型只有 board / delivery", route.name));
+        }
+    }
+    let mut routes: Vec<Subscription> = body
+        .subscriptions
+        .into_iter()
+        .map(RouteInput::into_route)
+        .collect();
+    for route in &mut routes {
+        route.normalize();
+        if route.name.is_empty() {
+            route.name = route.target.clone();
+        }
+    }
+    let mut items = Vec::with_capacity(routes.len());
+    for route in &routes {
+        items.push(Toml::try_from(route).map_err(|error| format!("订阅写成 TOML 失败：{error}"))?);
+    }
+    let subs = Toml::Array(items);
+    let token = body.access_token.trim().to_string();
+    let message = crate::plugins::ctl::change(&crate::plugins::ctl::maintainer(ctx), |cfg| {
+        let plugins = &mut cfg.plugins;
+        let value = plugins
+            .entry("gles".into())
+            .or_insert_with(|| crate::config::build_config(Config::default()));
+        let table = value
+            .as_table_mut()
+            .ok_or("GLES 配置不是一张表，先修好 config.toml")?;
+        table.insert("site_url".into(), Toml::String(site.to_string()));
+        if !token.is_empty() {
+            table.insert("access_token".into(), Toml::String(token.clone()));
+        }
+        table.insert(
+            "reminders_enabled".into(),
+            Toml::Boolean(body.reminders_enabled),
+        );
+        table.insert(
+            "shift_report_enabled".into(),
+            Toml::Boolean(body.shift_report_enabled),
+        );
+        table.insert(
+            "period_report_enabled".into(),
+            Toml::Boolean(body.period_report_enabled),
+        );
+        table.insert("period_times".into(), clock_array(&body.period_times));
+        table.insert(
+            "report_gap_minutes".into(),
+            Toml::Integer(body.report_gap_minutes),
+        );
+        table.insert(
+            "pdf_attachments".into(),
+            Toml::Boolean(body.pdf_attachments),
+        );
+        table.insert("pdf_keep_days".into(), Toml::Integer(body.pdf_keep_days));
+        table.insert(
+            "phone_notifications".into(),
+            Toml::Boolean(body.phone_notifications),
+        );
+        table.insert("push_format".into(), Toml::String(body.push_format.clone()));
+        table.insert(
+            "report_format".into(),
+            Toml::String(body.report_format.clone()),
+        );
+        table.insert("summary_image".into(), Toml::Boolean(body.summary_image));
+        table.insert(
+            "summary_theme".into(),
+            Toml::String(body.summary_theme.clone()),
+        );
+        table.insert("summary_scale".into(), Toml::Float(body.summary_scale));
+        table.insert(
+            "command_scope".into(),
+            Toml::String(body.command_scope.clone()),
+        );
+        // 旧版单目标已经折进上面的订阅表；不清掉它，用户删空订阅后又会按旧目标继续发。
+        table.remove("target");
+        if matches!(&subs, Toml::Array(items) if items.is_empty()) {
+            table.remove("subscriptions");
+        } else {
+            table.insert("subscriptions".into(), subs.clone());
+        }
+        Ok("GLES 推送设置已保存".into())
+    })
+    .await?;
+    let _ = message;
+    Ok(overview(ctx).await)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct Preview {
+    pub view: String,
+    pub suppliers: Vec<String>,
+    pub parts: Vec<String>,
+    pub theme: String,
+    pub scale: f64,
+}
+
+pub async fn preview(ctx: &Context, body: Preview) -> Result<Value, String> {
+    let c = get_config_or_default::<Config>(ctx);
+    let view = if VIEWS.contains(&body.view.as_str()) {
+        body.view
+    } else {
+        "本班".into()
+    };
+    let route = Subscription {
+        suppliers: body.suppliers,
+        parts: body.parts,
+        ..Default::default()
+    };
+    let query = route.summary_query();
+    let mut params: Vec<(&str, &str)> = vec![("view", view.as_str())];
+    params.extend(query.iter().map(|(key, value)| (*key, value.as_str())));
+    let summary = timeout(
+        Duration::from_secs(20),
+        read::<Summary>(&c, "api/summary", &params),
+    )
+    .await
+    .map_err(|_| "站点 20 秒没有回应".to_string())?
+    .map_err(|error| format!("站点统计取不到：{error}"))?;
+    let mut out = json!({
+        "text": summary.text,
+        "has_card": summary.card.is_some(),
+        "view": view,
+        "note": "",
+    });
+    let Some(card_data) = summary.card else {
+        out["note"] = Value::String("站点还没有返回卡片投影，只能看文字版".into());
+        return Ok(out);
+    };
+    let theme = card::resolve_theme(if body.theme.trim().is_empty() {
+        &c.summary_theme
+    } else {
+        &body.theme
+    });
+    let scale = if (1.0..=4.0).contains(&body.scale) {
+        body.scale
+    } else {
+        c.summary_scale
+    };
+    let page = card::html(&card_data, theme);
+    match timeout(Duration::from_secs(35), card::capture(&page, scale)).await {
+        Ok(Ok(image)) => {
+            use base64::{Engine as _, engine::general_purpose::STANDARD};
+            out["image"] = Value::String(STANDARD.encode(image));
+            out["note"] = Value::String("按当前筛选现出一张，仅回给控制台，没有发到微信".into());
+        }
+        Ok(Err(error)) => {
+            crate::warn!(target: "Plugin/GLES", "控制台预览出图失败：{error}");
+            out["note"] = Value::String(format!("出图失败（{error}），下面是站点文字版"));
+        }
+        Err(_) => {
+            out["note"] = Value::String("出图超时，下面是站点文字版".into());
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct Trial {
+    pub target: String,
+    pub view: String,
+    pub suppliers: Vec<String>,
+    pub parts: Vec<String>,
+    pub theme: String,
+    pub format: String,
+}
+
+pub async fn test_send(ctx: &Context, body: Trial) -> Result<Value, String> {
+    let target = body.target.trim();
+    if target.is_empty() {
+        return Err("先选一个接收人".into());
+    }
+    let c = get_config_or_default::<Config>(ctx);
+    let mut route = c
+        .routes()
+        .into_iter()
+        .find(|route| route.target == target)
+        .unwrap_or_else(|| Subscription {
+            target: target.to_string(),
+            ..Default::default()
+        });
+    // 试发按面板上此刻的筛选与主题走，不必先保存；发件记录仍不受影响。
+    route.suppliers = body.suppliers;
+    route.parts = body.parts;
+    if !body.theme.trim().is_empty() {
+        route.theme = body.theme;
+    }
+    if !body.format.trim().is_empty() {
+        route.format = body.format;
+    }
+    route.normalize();
+    let view = if VIEWS.contains(&body.view.as_str()) {
+        body.view.as_str()
+    } else {
+        "本班"
+    };
+    let outcome = report::deliver(&c, &route, view, None).await;
+    match outcome {
+        report::Outcome::Accepted => Ok(json!({
+            "message": format!("已把 {view} 统计发到 {}。", route.label()),
+            "sent": true,
+        })),
+        report::Outcome::Uncertain(message) => Ok(json!({
+            "message": format!("{}；回执不明确，不再自动重发。", message),
+            "sent": false,
+        })),
+        report::Outcome::Retry(message) => Err(message),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Save, VIEWS, clock_array};
+    use crate::plugins::PluginConfig;
+
+    #[test]
+    fn save_payload_defaults_are_friendly() {
+        let save: Save = serde_json::from_str("{}").expect("空面板草稿能解析");
+        assert!(save.period_times.is_empty());
+        assert!(!save.reminders_enabled);
+        assert!(VIEWS.contains(&"周期"));
+        assert_eq!(
+            clock_array(&["07:06".into()]),
+            toml::Value::Array(vec![toml::Value::String("07:06".into())])
+        );
+    }
+
+    #[test]
+    fn default_config_has_period_reports_offset_from_shift() {
+        let config = super::super::Config::default();
+        assert!(config.period_report_enabled);
+        assert_eq!(config.period_times, ["07:06", "19:06"]);
+        assert_eq!(config.report_gap_minutes, 3);
+        config.check().expect("默认配置可用");
+    }
+}

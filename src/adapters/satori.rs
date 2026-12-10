@@ -2150,7 +2150,7 @@ pub async fn send_text_pages(
 }
 
 /// 按 UTF-8 字节预算切段，优先落在换行或空白处。`limit` 是字节数，不是字符数。
-fn readable_chunks(text: &str, limit: usize) -> Vec<String> {
+pub(crate) fn readable_chunks(text: &str, limit: usize) -> Vec<String> {
     let mut chunks = Vec::new();
     let mut start = 0;
     while start < text.len() {

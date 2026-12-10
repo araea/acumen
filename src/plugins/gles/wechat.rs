@@ -11,6 +11,7 @@ pub struct Route {
     writer: LockedWriter,
     target: String,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Sent {
     Accepted,
     Retry,
@@ -86,6 +87,16 @@ impl Route {
         }
         Sent::Accepted
     }
+    /// 发一段可能超过微信单条上限的文字：按 UTF-8 字节切成几页。
+    /// 多页时 [`send`] 会包成一条合并转发，群里不会刷出一串长消息。
+    pub async fn send_text_pages(&self, text: &str) -> Sent {
+        let chunks = satori::readable_chunks(text, 2800);
+        if chunks.is_empty() {
+            return Sent::Retry;
+        }
+        self.send(&chunks).await
+    }
+
     /// 发一张图片（统计卡片）：先上传换 `internal:` 链接，再作图片消息发出。
     ///
     /// 与文本走同一套回执判据：只有「确定没送到」才返回 [`Sent::Retry`]，

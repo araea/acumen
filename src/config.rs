@@ -156,18 +156,24 @@ pub fn migrate_gles(config: &mut AppConfig) -> bool {
         config.plugins.entry("gles".into()).or_insert(old);
     }
     if let Some(table) = config.plugins.get_mut("gles").and_then(Value::as_table_mut) {
+        // 只丢掉旧版采集器的键。以前这里是一张「只保留白名单」的表：每次启动都会
+        // 把 `subscriptions`、`summary_*`、`command_scope` 这些后来加的键也一并抹掉
+        // （然后被 `fill_missing` 补回默认值），用户改过的推送目标与控制台没看到的
+        // 筛选条件就是这么消失的。升级只清旧键，认不出的键一律留着。
         let before = table.len();
         table.retain(|k, _| {
-            matches!(
+            !matches!(
                 k,
-                "enabled"
-                    | "target"
-                    | "site_url"
-                    | "access_token"
-                    | "reminders_enabled"
-                    | "shift_report_enabled"
-                    | "pdf_attachments"
-                    | "phone_notifications"
+                "ledger_enabled"
+                    | "trial_mode"
+                    | "poll_seconds"
+                    | "lookback_hours"
+                    | "wifi_ssid"
+                    | "wifi_bssid"
+                    | "wifi_interface"
+                    | "profile"
+                    | "wms"
+                    | "gateway"
             )
         });
         changed |= before != table.len();
@@ -189,6 +195,24 @@ fn gles_migration_adopts_legacy_or_prefers_the_whole_new_table() {
     assert_eq!(both.plugins.len(), 1);
     assert_eq!(both.plugins["gles"]["enabled"].as_bool(), Some(false));
     assert!(both.plugins["gles"].get("ledger_enabled").is_none());
+    // 新版的订阅、卡片与指令范围不是旧采集器的键，迁移不该把它们抹掉。
+    let mut current: AppConfig = toml::from_str(
+        "[gles]\nsummary_scale = 3.0\ncommand_scope = \"routes\"\n[[gles.subscriptions]]\ntarget = \"wxid_x\"\n",
+    )
+    .unwrap();
+    assert!(!migrate_gles(&mut current));
+    assert_eq!(
+        current.plugins["gles"]["summary_scale"].as_float(),
+        Some(3.0)
+    );
+    assert_eq!(
+        current.plugins["gles"]["command_scope"].as_str(),
+        Some("routes")
+    );
+    assert_eq!(
+        current.plugins["gles"]["subscriptions"][0]["target"].as_str(),
+        Some("wxid_x")
+    );
 }
 
 fn default_prefix() -> Vec<String> {

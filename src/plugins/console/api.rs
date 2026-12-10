@@ -58,6 +58,11 @@ pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
         .route("/live_remind/check", post(live_remind_check))
         .route("/live_remind/test", post(live_remind_test))
         .route("/live_remind/test_phone", post(live_remind_test_phone))
+        // GLES：收件人、筛选、报告时刻与卡片预览。整份配置一次保存，写入仍走 ctl。
+        .route("/gles", get(gles_panel))
+        .route("/gles/save", post(gles_save))
+        .route("/gles/preview", post(gles_preview))
+        .route("/gles/test", post(gles_test))
         // 智能对话的供应商与模型：弹窗里一次改完，写入仍走 ctl。
         .route("/oai", get(oai_panel))
         .route("/oai/provider", post(oai_save_provider))
@@ -317,6 +322,7 @@ fn panel(name: &str) -> Value {
         "welcome" => json!("welcome-records"),
         "oai" => json!("oai"),
         "live_remind" => json!("live_remind"),
+        "gles" => json!("gles"),
         _ => Value::Null,
     }
 }
@@ -1022,6 +1028,46 @@ fn to_toml(value: &Value) -> Result<Toml, String> {
         }
         Value::Null => return Err("这一项不能是空值；字符串写 \"\"，清空数组写 []".into()),
     })
+}
+
+// ==================== GLES 推送 ====================
+
+async fn gles_panel(State(console): State<Arc<Console>>) -> Response {
+    Json(crate::plugins::gles::panel_overview(console.ctx()).await).into_response()
+}
+
+async fn gles_save(
+    State(console): State<Arc<Console>>,
+    Json(body): Json<crate::plugins::gles::PanelSave>,
+) -> Response {
+    match crate::plugins::gles::panel_save(&console.local(), body).await {
+        Ok(payload) => Json(json!({
+            "message": "GLES 推送设置已保存",
+            "data": payload,
+        }))
+        .into_response(),
+        Err(message) => bad(message),
+    }
+}
+
+async fn gles_preview(
+    State(console): State<Arc<Console>>,
+    Json(body): Json<crate::plugins::gles::PanelPreview>,
+) -> Response {
+    match crate::plugins::gles::panel_preview(console.ctx(), body).await {
+        Ok(payload) => Json(payload).into_response(),
+        Err(message) => super::server::fail(StatusCode::BAD_GATEWAY, &message),
+    }
+}
+
+async fn gles_test(
+    State(console): State<Arc<Console>>,
+    Json(body): Json<crate::plugins::gles::PanelTrial>,
+) -> Response {
+    match crate::plugins::gles::panel_test(console.ctx(), body).await {
+        Ok(payload) => Json(payload).into_response(),
+        Err(message) => super::server::fail(StatusCode::BAD_GATEWAY, &message),
+    }
 }
 
 // ==================== 开播提醒 ====================

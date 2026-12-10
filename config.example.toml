@@ -417,11 +417,19 @@ rid = "39719844720"
 [gles]
 enabled = true
 # 旧版单目标：只在下面没有 subscriptions 时才生效，等同于一条不过滤的订阅。
+# 控制台保存一次就会把它折进 [[gles.subscriptions]] 并清掉这个键。
 target = ""
 site_url = "https://120.26.241.127/yuantian/"
+# 站点只读令牌。不要填网页 reader 密码，也不要把令牌拼进 URL。
 access_token = ""
 reminders_enabled = true
 shift_report_enabled = true
+# 周期报告：按北京时间在下面几个时刻各发一张完整周期统计。
+# 默认错开交班 6 分钟——07:00 交班、07:06 周期，19:00 交班、19:06 周期，
+# 不会两条一起挤在群里；同一订阅两条报告之间至少隔 report_gap_minutes 分钟。
+period_report_enabled = true
+period_times = ["07:06", "19:06"]
+report_gap_minutes = 3
 # 新单推送到微信后，把站点按 WMS 原版模板渲染的纸单 PDF 一并发出。
 # 文件名带供应商、部位、序、看板与出库单，现场可直接打印；文本先到，纸单随后补。
 # 开着纸单时群里的文本只说单（序、看板、出库单、时间与一句概况），
@@ -437,36 +445,56 @@ pdf_keep_days = 14
 # 只报第一种类型并带单数，很短，不会在通知栏被省略；同一批通知互相替换，不会堆成一串。
 # 依赖同源 Termux:API 应用和 pkg install termux-api，并允许 Termux:API 在系统中发通知。
 phone_notifications = false
-# 「排序统计」排成一张卡片图：三个读数格、两列事实清单、按部位分组的逐物料行。
-# 出图要开一次本机 Chromium（与帮助卡、资讯卡同一套设计令牌），失败或关闭时改发分页文字；
-# 想看完整文字发「排序统计 全文」。
+# 新单与报告的形式：image = 一张卡片图（默认，出图失败自动退回文字）；text = 只要文字；
+# both = 图与文字都发。单条微信文本有 4000 字节上限，长文字会按段落分页合并转发。
+push_format = "image"
+report_format = "image"
+# 「排序统计」指令排成一张卡片图；只影响群里的查询，不影响上面的推送。
 summary_image = true
 # 卡片图的明暗：auto 跟随北京时间（07–18 浅色），也可固定 light / dark。
 summary_theme = "auto"
 # 出图倍率 1–4。2.5 倍时成图 1520px 宽，群里缩略图与点开全屏都清楚，文件也只有几百 KB。
 summary_scale = 2.5
 # 指令作用范围：any = 任意微信会话都能查（默认，谁问都能得到一张图/一份文字）；
-# routes = 只在上面配置的推送会话里响应。统计本身只读站点，不会改仓库数据。
+# routes = 只在下面配置的推送会话里响应。统计本身只读站点，不会改仓库数据。
 command_scope = "any"
 
 # 定向推送：一条订阅一个会话，供应商、部位、类型可以分别多选或单选；
-# 三项之间是「且」，留空表示不限。旧版 target 会自动当成一条不过滤的订阅。
+# 三项之间是「且」，留空表示不限。同一个目标写了多条会自动合并，不会重复推送。
 # 筛选一变就是一条新订阅，不会把旧筛选下没推过的 24 小时单据一次倒出来。
-# 不需要时把整段 [[gles.subscriptions]] 删掉，回到旧版单目标即可。
 # 注意：不要再同时留 `subscriptions = []`——TOML 里它与下面的表是同一个键。
+#
+# 一个「完全自己人、什么都要」的接收人：
 [[gles.subscriptions]]
 target = ""  # 填好友 wxid_… 或群 …@chatroom；留空则这条不生效
-name = "夜班雾灯"
-# 供应商多选；写 ["物产", "乔路铭"] 就只推这两家。
-suppliers = ["美辰"]
-# 部位多选；写 ["雾灯", "前轮眉前段"] 就只推这两个部位。
-parts = ["雾灯"]
-# 类型：board = 排序单，delivery = 看板件配送单；也认「排序单」「配送单」。
-kinds = ["board"]
-# 这条订阅是否生效、是否随新单推送、是否收交班摘要。
+name = "王宇波 王师傅"
+# 供应商、部位留空 = 全部；填 ["美辰"]、["雾灯"] 就只看这两项。
+suppliers = []
+parts = []
+# 类型留空 = 排序单与看板件配送单都要；只想看配送单就写 ["delivery"]。
+kinds = []
+# 这条订阅是否生效、是否随新单推送、是否收交班与周期报告。
 enabled = true
 reminders = true
 shift_report = true
+period_report = true
+# 推送形式与主题留空 = 跟随上面的全局设置。
+format = ""
+theme = ""
+#
+# 只收雾灯的夜班班长，可以再写一条：
+# [[gles.subscriptions]]
+# target = "wxid_xxx"
+# name = "夜班雾灯"
+# suppliers = ["美辰"]
+# parts = ["雾灯"]
+# kinds = ["board"]
+# enabled = true
+# reminders = true
+# shift_report = true
+# period_report = false
+# format = "image"
+# theme = "auto"
 
 # 违禁词：群里出现设定的词（也能写正则）就按规则提醒、撤回、禁言或撤回并禁言。
 # 规则是内容、不是配置：群主管理员在群里用「违禁词 添加 …」维护本群规则，号主用「违禁词 全局添加 …」
