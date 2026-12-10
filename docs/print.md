@@ -86,8 +86,9 @@
 
 ## 手机 App
 
-轻量、无第三方依赖、无后台服务、无 FileObserver、无网络权限。打开时扫描，回到前台
-再扫描；打印状态只落在共享状态文件里。
+轻量、无第三方依赖、无后台服务、无 FileObserver、无网络权限。源码与发布包独立在
+[araea/zhimei-print](https://github.com/araea/zhimei-print)。打开时扫描，回到前台再扫描；
+打印状态只落在共享状态文件里。
 
 **扫描**：递归一层 `知微纸单/YYYY-MM`，取 `.pdf` 的 `name / mtime / size`。状态键是
 `文件名 + mtime + size`；同一单重新渲染后 mtime 变了，旧状态自然失效，回到未打印。
@@ -139,7 +140,7 @@ MediaStore 的 `content://media/external/file/<id>`；两条路都只给 content
 ## 验证
 
 1. `cargo test`：路径/命名、同指纹不重排、digest 变化重排、清理只删已打印。
-2. 构建 APK，装到本机；`appops set com.zhimei.print MANAGE_EXTERNAL_STORAGE allow`。
+2. 在 `zhimei-print` 仓库构建 APK，装到本机；`appops set com.zhimei.print MANAGE_EXTERNAL_STORAGE allow`。
 3. 在 `知微纸单` 放两份测试 PDF（不同 mtime），打开 App：未打印/已打印分组正确，
    多选、全选、手动标记、状态文件写入正确。
 4. 点打印，确认 Huawei 预览能打开 `content://` PDF；点「开始打印」，返回 App 后

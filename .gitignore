@@ -27,6 +27,3 @@ sorting-ledger*.csv
 
 # 本地构建/发布日志
 /.work
-
-# Android 打印 App 的构建产物（源码与资源入库，APK 走 release）
-/android/print/build/

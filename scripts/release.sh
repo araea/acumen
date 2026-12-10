@@ -22,13 +22,15 @@ cargo build --release --locked
 rm -rf dist && mkdir dist
 cp scripts/install.sh dist/install.sh
 
-# 手机打印 App 与知微同版本发布；装在手机上的是同一把本地钥匙签的 APK。
-if [[ -x android/print/build.sh ]]; then
-    android/print/build.sh
-    app_version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/print/AndroidManifest.xml | head -n 1)
-    cp android/print/build/ZhimeiPrint.apk "dist/zhimei-print-$app_version.apk"
+# 手机打印 App 是独立仓库，默认放在同级目录；有就顺手把 APK 附到这次 Release。
+# 单独发 App 时在 zhimei-print 仓库里 build + gh release create。
+print_home=${ZHIMEI_PRINT_HOME:-$(cd .. && pwd)/zhimei-print}
+if [[ -x "$print_home/build.sh" ]]; then
+    (cd "$print_home" && ./build.sh)
+    app_version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$print_home/AndroidManifest.xml" | head -n 1)
+    cp "$print_home/build/ZhimeiPrint.apk" "dist/zhimei-print-$app_version.apk"
 else
-    echo "缺少 android/print/build.sh，发布包不带打印 App" >&2
+    echo "没有找到 $print_home，发布包不带打印 App（App 独立在 araea/zhimei-print）" >&2
 fi
 sha=$(sha256sum target/release/acumen | cut -d' ' -f1)
 

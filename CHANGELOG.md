@@ -24,6 +24,8 @@
   单份也可在行尾「⋯」里手动改状态。
 - 设计按 M3 Expressive、Apple HIG 与 WCAG 2.2 AA 收口：大标题、tonal surface、48dp 触控区、
   状态文字+图标、完整朗读文本、字体缩放与减少动画。
+- App 源码与发布独立到 [araea/zhimei-print](https://github.com/araea/zhimei-print)；知微发布脚本
+  从同级 `../zhimei-print` 构建并附带 APK。
 
 ## 1.126.0
 

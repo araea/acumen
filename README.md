@@ -18,7 +18,7 @@ curl -fsSL https://gh-proxy.com/https://github.com/araea/acumen/releases/latest/
 
 脚本把最新版本装到 `~/acumen`，装好依赖、浏览器与中文字体，然后启动并打开控制台。第一次要下载几百 MB。Termux 从 F-Droid 或 GitHub 安装，并在 KernelSU 里给 Termux 授予 root。
 
-要在手机上把纸单逐份送华为打印，另装同一次 Release 里的 `zhimei-print-<版本>.apk`（Android 8+），按应用内提示授予「所有文件访问」，并在 root 管理器里允许「知微打印」；不需要连 WiFi，详情见[纸单自动打印](docs/print.md)。
+要在手机上把纸单逐份送华为打印，另装 [知微打印](https://github.com/araea/zhimei-print/releases/latest)（Android 8+，独立仓库），按应用内提示授予「所有文件访问」，并在 root 管理器里允许「知微打印」；不需要连 WiFi，详情见[纸单自动打印](docs/print.md)。
 
 端口与令牌不用填，跟随知弦模块的设置。装了[知言（satori-wx）](https://github.com/araea/satori-wx)的，同时接入微信。
 
