@@ -1,5 +1,6 @@
 //! 微信消息面。只读远天站点的消息投影；这里不访问 WMS，也不重算序号或统计。
 mod card;
+mod paper_index;
 mod pdf;
 mod wechat;
 use crate::{
@@ -429,6 +430,10 @@ async fn read_inbox(c: &Config, pdfs: bool, force: bool) -> Result<Inbox> {
 #[derive(Deserialize)]
 struct Pdf {
     id: String,
+    /// 站点按现场习惯给好的文件名：`美辰-雾灯-第12序-看板RLN…-出库单PDO….pdf`。
+    /// 老站点没有这一项时留空，由 [`paper_stem`] 用结构化字段拼出来。
+    #[serde(default)]
+    name: String,
     #[serde(default)]
     outbound: String,
 }
@@ -693,7 +698,7 @@ struct PendingPdf {
     /// `board` / `delivery`。配送单要转 A4 竖版。
     #[serde(default)]
     kind: String,
-    /// 相对 `知微纸单` 的路径，例如 `2026-12/出库单-PDO…-20261209.pdf`。
+    /// 相对 `知微纸单` 的路径，例如 `2026-12/美辰-雾灯-第12序-看板….pdf`。
     #[serde(default)]
     path: String,
     /// 站点正文指纹。同一 id 的指纹变了才覆盖文件并重发。
@@ -706,6 +711,26 @@ struct PendingPdf {
     created: i64,
     next: i64,
     tries: u32,
+    // 下面这些是给磁盘索引与 App 认单用的结构化事实。老队列没有它们，留空即可；
+    // 下一轮收件箱还在时 watch_pdfs 会补上。
+    #[serde(default)]
+    supplier: String,
+    #[serde(default)]
+    suppliers: Vec<String>,
+    #[serde(default)]
+    part: String,
+    #[serde(default)]
+    seq: Option<i64>,
+    #[serde(default)]
+    board: String,
+    #[serde(default)]
+    outbound: String,
+    #[serde(default)]
+    direction: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    event: String,
 }
 
 /// 已经落到下载目录的纸单。只有成功发出微信后才写入；
@@ -781,6 +806,8 @@ fn beijing_day(created: i64) -> (String, String) {
 
 /// 单号里可能出现 `PDO1 / PDO2`、空格与路径分隔符。只保留文件名安全字符，
 /// 避免一个单号把纸单写到别的目录，也避免 App 解析时被分隔符干扰。
+///
+/// 中文、数字与 `-_.` 原样保留；空白、引号、控制字符折成一个 `-`。
 fn file_component(value: &str) -> String {
     let mut out = String::new();
     let mut dash = false;
@@ -800,43 +827,158 @@ fn file_component(value: &str) -> String {
     if out.is_empty() {
         "未知单".into()
     } else {
-        out.chars().take(72).collect()
+        fit_stem(&out)
     }
 }
 
-/// 相对 `知微纸单` 的路径：`YYYY-MM/出库单-<单号>-YYYYMMDD.pdf`。
+/// 文件名按 UTF-8 字节留余量：FUSE/ext4 单个名字 255 B，另给临时文件与扩展名留位。
+/// 超长时保头保尾——头是供应商与部位，尾是看板与出库单，中间才是可牺牲的描述。
+fn fit_stem(stem: &str) -> String {
+    const MAX: usize = 180;
+    if stem.len() <= MAX {
+        return stem.to_string();
+    }
+    let head_budget = MAX * 2 / 3;
+    let tail_budget = MAX - head_budget - 1;
+    let head_end = floor_char_boundary(stem, head_budget);
+    let mut tail_start = stem.len() - tail_budget;
+    while tail_start < stem.len() && !stem.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+    let head = stem[..head_end].trim_matches(['-', '.', '_']);
+    let tail = stem[tail_start..].trim_matches(['-', '.', '_']);
+    format!("{head}-{tail}")
+}
+
+/// 小于等于 `limit` 的最大字符边界；不会切坏中文。
+fn floor_char_boundary(text: &str, limit: usize) -> usize {
+    let mut index = limit.min(text.len());
+    while index > 0 && !text.is_char_boundary(index) {
+        index -= 1;
+    }
+    index
+}
+
+/// 相对 `知微纸单` 的路径：`YYYY-MM/<规范文件名>.pdf`。
+///
+/// 文件名优先用站点给的名字：网页导出、微信附件、打印记录与 App 看到的是同一份
+/// 身份（供应商、部位、第几序、看板、出库单）。老站点没有名字时按同一套字段
+/// 在本地拼出来；`ordinal` 只在同一事件里多份纸单撞名时用来区分。
 fn paper_rel_path(
     kind: &str,
     pdf: &Pdf,
-    event_outbound: &str,
-    board: &str,
+    meta: &Meta,
     created: i64,
     ordinal: Option<usize>,
 ) -> String {
-    let (month, day) = beijing_day(created);
-    let prefix = if kind_matches("delivery", kind) {
-        "配送单"
-    } else if kind_matches("board", kind) || kind.is_empty() {
-        "出库单"
-    } else {
-        "纸单"
-    };
-    // 现场看看板号找单，出库单号只留在 PDF 内容里。共板一单多份时用序号
-    // 区分，仍然以看板号开头；正常的单份不额外加尾巴。
-    let mut order = [board, pdf.outbound.as_str(), event_outbound, pdf.id.as_str()]
-        .into_iter()
-        .map(str::trim)
-        .find(|value| !value.is_empty())
-        .unwrap_or("未知单")
-        .to_string();
+    let (month, _) = beijing_day(created);
+    let mut stem = paper_stem(kind, pdf, meta);
     if let Some(ordinal) = ordinal {
-        order.push('-');
-        order.push_str(&ordinal.to_string());
+        stem.push('-');
+        stem.push_str(&ordinal.to_string());
     }
-    format!(
-        "{month}/{prefix}-{}-{day}.pdf",
-        file_component(&order)
-    )
+    format!("{month}/{}.pdf", fit_stem(&stem))
+}
+
+/// 规范文件名的主体。站点给了 `name` 就用它，没有才用结构化字段拼。
+fn paper_stem(kind: &str, pdf: &Pdf, meta: &Meta) -> String {
+    let site = pdf.name.trim();
+    let site = site
+        .get(..site.len().saturating_sub(4))
+        .filter(|_| {
+            site.get(site.len().saturating_sub(4)..)
+                .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".pdf"))
+        })
+        .filter(|stem| !stem.trim().is_empty());
+    match site {
+        Some(stem) => file_component(stem),
+        None => file_component(&compose_stem(kind, pdf, meta)),
+    }
+}
+
+/// 老站点没有现成文件名时的本地命名规则，与站点保持一致。
+fn compose_stem(kind: &str, pdf: &Pdf, meta: &Meta) -> String {
+    let supplier = meta
+        .suppliers
+        .iter()
+        .map(String::as_str)
+        .map(str::trim)
+        .find(|name| !name.is_empty())
+        .unwrap_or_else(|| meta.supplier.trim());
+    let outbound = [pdf.outbound.trim(), meta.outbound.trim()]
+        .into_iter()
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+    let board = meta.board.trim();
+    let mut bits: Vec<String> = Vec::new();
+    if !supplier.is_empty() {
+        bits.push(supplier.to_string());
+    }
+    if kind_matches("delivery", kind) {
+        bits.push("看板件配送单".into());
+        if !meta.part.trim().is_empty() {
+            bits.push(meta.part.trim().to_string());
+        }
+        if !board.is_empty() {
+            bits.push(format!("看板{board}"));
+        }
+        if !outbound.is_empty() && outbound != board {
+            bits.push(outbound.to_string());
+        }
+    } else {
+        if !meta.part.trim().is_empty() {
+            bits.push(meta.part.trim().to_string());
+        }
+        if let Some(seq) = meta.seq {
+            bits.push(format!("第{seq}序"));
+        }
+        if !board.is_empty() {
+            bits.push(format!("看板{board}"));
+        }
+        if !outbound.is_empty() {
+            bits.push(format!("出库单{outbound}"));
+        }
+    }
+    if bits.is_empty() {
+        bits.push(format!("纸单{}", pdf.id));
+    }
+    bits.join("-")
+}
+
+/// 纸单的一句话摘要，只从站点已经渲染好的正文里取，不自己算数量：
+/// 排序单取「N 种零件 · … · 库位 …」那行，配送单取物料行。
+fn paper_summary(kind: &str, sequences: &[String]) -> String {
+    let Some(text) = sequences.first() else {
+        return String::new();
+    };
+    let tail = text.split("\n\n").nth(1).unwrap_or("");
+    let delivery = kind_matches("delivery", kind);
+    let mut lines: Vec<&str> = Vec::new();
+    for line in tail.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if delivery {
+            // 物料、批次与「原库位 → 目标库位」都是现场认货要用的；正文里
+            // 这些行各自独立，取前三行已经够一眼认出。
+            if line.starts_with("物料 ")
+                || line.starts_with("合计")
+                || line.starts_with("批次")
+                || line.starts_with("原库位")
+                || line.contains("库位 ")
+            {
+                lines.push(line);
+            }
+        } else if line.contains("种零件") || line.contains("种物料") {
+            lines.push(line);
+        }
+        if lines.len() >= 3 {
+            break;
+        }
+    }
+    let joined = lines.join(" · ");
+    if joined.chars().count() <= 120 {
+        joined
+    } else {
+        joined.chars().take(119).collect::<String>() + "…"
+    }
 }
 
 /// 从相对路径取文件名；路径里没有分隔符时原样返回。
@@ -1342,18 +1484,22 @@ fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) -> bool {
         if !state.want.contains_key(&e.key) {
             continue;
         }
-        for (index, pdf) in e.pdfs.iter().enumerate() {
-            let ordinal = (e.pdfs.len() > 1).then_some(index + 1);
-            let rel = paper_rel_path(
-                &e.kind,
-                pdf,
-                &e.meta.outbound,
-                &e.meta.board,
-                e.created,
-                ordinal,
-            );
-            let name = paper_name(&rel).to_string();
-            let stored = state.files.get(&name).cloned();
+        let summary = paper_summary(&e.kind, &e.sequences);
+        // 同一事件里多份纸单撞名时才加序号；站点给的名字本身已经带供应商与
+        // 出库单，正常不会撞。序号只影响这一个事件，不改变重推时的稳定路径。
+        let mut used: HashSet<String> = HashSet::new();
+        for pdf in &e.pdfs {
+            let mut ordinal = None;
+            let mut rel = paper_rel_path(&e.kind, pdf, &e.meta, e.created, ordinal);
+            let mut name = paper_name(&rel).to_string();
+            while used.contains(&name) {
+                ordinal = Some(ordinal.map_or(2, |value| value + 1));
+                rel = paper_rel_path(&e.kind, pdf, &e.meta, e.created, ordinal);
+                name = paper_name(&rel).to_string();
+            }
+            used.insert(name.clone());
+            let candidate = pending_for(e, pdf, name, rel, summary.clone());
+            let stored = state.files.get(&candidate.name).cloned();
             let done = state.pdf_done.contains_key(&pdf.id);
             let current = stored.as_ref().is_some_and(|file| {
                 file.sent_at > 0 && (e.digest.is_empty() || file.digest == e.digest)
@@ -1373,67 +1519,126 @@ fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) -> bool {
                 if e.created < t - 3600 {
                     continue;
                 }
-                if let Some(pending) = state.pdfs.get_mut(&pdf.id) {
-                    pending.name = name;
-                    pending.kind = e.kind.clone();
-                    pending.path = rel;
-                    pending.digest = e.digest.clone();
-                    pending.created = e.created;
-                    pending.send = false;
+                // 旧版本已经用旧文件名落过这一单（刚升级、收件箱还在）：别再复制
+                // 一份新名字，否则 App 会把同一张纸单列两次。等这单重新渲染时，
+                // 自然走到新名字。
+                if legacy_copies(state, e) >= e.pdfs.len() {
                     continue;
                 }
-                state.pdfs.insert(
-                    pdf.id.clone(),
-                    PendingPdf {
-                        name,
-                        kind: e.kind.clone(),
-                        path: rel,
-                        digest: e.digest.clone(),
-                        send: false,
-                        created: e.created,
-                        next: 0,
-                        tries: 0,
-                    },
-                );
+                if let Some(pending) = state.pdfs.get_mut(&pdf.id) {
+                    let (_, meta_changed) = refresh_pending(pending, candidate);
+                    changed |= meta_changed;
+                    continue;
+                }
+                state.pdfs.insert(pdf.id.clone(), PendingPdf {
+                    send: false,
+                    ..candidate
+                });
                 changed = true;
                 continue;
             }
             if let Some(pending) = state.pdfs.get_mut(&pdf.id) {
-                if pending.name != name
-                    || pending.path != rel
-                    || pending.digest != e.digest
-                    || pending.created != e.created
-                {
-                    pending.name = name;
-                    pending.kind = e.kind.clone();
-                    pending.path = rel;
-                    pending.digest = e.digest.clone();
-                    pending.created = e.created;
+                let (identity_changed, meta_changed) = refresh_pending(pending, candidate);
+                if identity_changed {
                     pending.send = true;
                     // 内容变了就尽快重取/重写；失败次数与退避重新开始。
                     pending.next = 0;
                     pending.tries = 0;
-                    changed = true;
                 }
+                changed |= identity_changed || meta_changed;
                 continue;
             }
-            state.pdfs.insert(
-                pdf.id.clone(),
-                PendingPdf {
-                    name,
-                    kind: e.kind.clone(),
-                    path: rel,
-                    digest: e.digest.clone(),
-                    send: true,
-                    created: e.created,
-                    next: 0,
-                    tries: 0,
-                },
-            );
+            state.pdfs.insert(pdf.id.clone(), candidate);
             changed = true;
         }
     }
     changed
+}
+
+/// 同一事件在旧文件名下已经落过几份。升级时收件箱仍在 24 小时窗口里，
+/// 用它避免把已经发过的单再用新名字复制一份。
+fn legacy_copies(state: &Delivery, e: &Event) -> usize {
+    let board = e.meta.board.trim();
+    if board.is_empty() {
+        return 0;
+    }
+    state
+        .files
+        .values()
+        .filter(|file| {
+            file.created == e.created
+                && file.sent_at > 0
+                && (file.path.contains(&format!("看板{board}"))
+                    || file.path.contains(&format!("-{board}-"))
+                    || file.path.contains(&format!("{board}.pdf")))
+        })
+        .count()
+}
+
+/// 一张纸单在队列里的完整身份：文件名、路径、指纹与给 App 认单的结构化事实。
+fn pending_for(e: &Event, pdf: &Pdf, name: String, rel: String, summary: String) -> PendingPdf {
+    PendingPdf {
+        name,
+        kind: e.kind.clone(),
+        path: rel,
+        digest: e.digest.clone(),
+        send: true,
+        created: e.created,
+        next: 0,
+        tries: 0,
+        supplier: e.meta.supplier.clone(),
+        suppliers: e.meta.suppliers.clone(),
+        part: e.meta.part.clone(),
+        seq: e.meta.seq,
+        board: e.meta.board.clone(),
+        outbound: if pdf.outbound.trim().is_empty() {
+            e.meta.outbound.clone()
+        } else {
+            pdf.outbound.clone()
+        },
+        direction: e.meta.direction.clone(),
+        summary,
+        event: e.key.clone(),
+    }
+}
+
+/// 把收件箱里的最新事实合并进已在队列里的纸单。
+///
+/// 返回 `(内容变了, 只是备注变了)`：
+/// - 内容变（名字、路径、指纹、出单时间）才重取、重发；
+/// - 只多了供应商/序/摘要这类认得单的字段时只更新索引，不动微信与退避。
+fn refresh_pending(pending: &mut PendingPdf, candidate: PendingPdf) -> (bool, bool) {
+    let identity_changed = pending.name != candidate.name
+        || pending.path != candidate.path
+        || pending.kind != candidate.kind
+        || pending.digest != candidate.digest
+        || pending.created != candidate.created;
+    let meta_changed = pending.supplier != candidate.supplier
+        || pending.suppliers != candidate.suppliers
+        || pending.part != candidate.part
+        || pending.seq != candidate.seq
+        || pending.board != candidate.board
+        || pending.outbound != candidate.outbound
+        || pending.direction != candidate.direction
+        || pending.summary != candidate.summary
+        || pending.event != candidate.event;
+    if identity_changed || meta_changed {
+        pending.name = candidate.name;
+        pending.path = candidate.path;
+        pending.kind = candidate.kind;
+        pending.digest = candidate.digest;
+        pending.created = candidate.created;
+        pending.supplier = candidate.supplier;
+        pending.suppliers = candidate.suppliers;
+        pending.part = candidate.part;
+        pending.seq = candidate.seq;
+        pending.board = candidate.board;
+        pending.outbound = candidate.outbound;
+        pending.direction = candidate.direction;
+        pending.summary = candidate.summary;
+        pending.event = candidate.event;
+    }
+    (identity_changed, meta_changed)
 }
 
 /// 下载目录里的唯一文件。存在且完整、账本里也没有更新的指纹就复用；
@@ -1446,13 +1651,21 @@ async fn ensure_paper_file(
 ) -> Result<StoredPdf> {
     let rel = if pending.path.is_empty() {
         paper_rel_path(
-            "",
+            &pending.kind,
             &Pdf {
                 id: id.to_string(),
-                outbound: String::new(),
+                name: String::new(),
+                outbound: pending.outbound.clone(),
             },
-            "",
-            "",
+            &Meta {
+                supplier: pending.supplier.clone(),
+                suppliers: pending.suppliers.clone(),
+                part: pending.part.clone(),
+                seq: pending.seq,
+                board: pending.board.clone(),
+                outbound: pending.outbound.clone(),
+                direction: pending.direction.clone(),
+            },
             pending.created,
             None,
         )
@@ -1547,6 +1760,29 @@ async fn drain_pdfs(c: &Config, route: &Subscription) -> Result<usize> {
             }
         };
         let path = paper_root().join(&stored.path);
+        // 文件已经原子落盘，就把认单事实写给 App。索引写失败只降级显示，
+        // 不影响接下来的微信发送与打印。
+        let fact = paper_index::Entry {
+            path: stored.path.clone(),
+            kind: pending.kind.clone(),
+            supplier: pending.supplier.clone(),
+            suppliers: pending.suppliers.clone(),
+            part: pending.part.clone(),
+            seq: pending.seq,
+            board: pending.board.clone(),
+            outbound: pending.outbound.clone(),
+            direction: pending.direction.clone(),
+            created: pending.created,
+            summary: pending.summary.clone(),
+            digest: pending.digest.clone(),
+            event: pending.event.clone(),
+            mtime: stored.mtime_ms,
+            size: stored.size,
+            at: now(),
+        };
+        if let Err(error) = paper_index::remember(&paper_root(), &pending.name, fact).await {
+            crate::warn!(target: "Plugin/GLES", "纸单索引未更新：{error}");
+        }
         let bytes = if pending.send {
             match tokio::fs::read(&path).await {
                 Ok(bytes) => Some(bytes),
@@ -1722,6 +1958,10 @@ async fn cleanup_paper_files(c: &Config) -> Result<usize> {
     }
     if deleted > 0 {
         crate::info!(target: "Plugin/GLES", "清理已打印纸单 {deleted} 份（保留 {} 天）", c.pdf_keep_days);
+    }
+    // 删过的文件不该继续留在 App 的认单索引里；索引失败只记日志。
+    if let Err(error) = paper_index::prune(&root).await {
+        crate::warn!(target: "Plugin/GLES", "纸单索引清理失败：{error}");
     }
     Ok(deleted)
 }
@@ -2296,9 +2536,9 @@ fn status_text(s: &Status) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Delivery, Event, Inbox, Meta, PDF_KEEP, Pdf, Seen, Status, Subscription,
-        awaiting_summary, loose_arg, new_order_summary, order_type, paper_rel_path,
-        sequence_chunks, should_push, status_text, watch_pdfs,
+        Delivery, Event, Inbox, Meta, PDF_KEEP, Pdf, Seen, Status, StoredPdf, Subscription,
+        awaiting_summary, loose_arg, new_order_summary, order_type, paper_name, paper_rel_path,
+        paper_summary, sequence_chunks, should_push, status_text, watch_pdfs,
     };
 
     fn seen(created: i64, digest: &str) -> Seen {
@@ -2522,57 +2762,114 @@ mod tests {
     }
 
 
+    fn board_meta() -> Meta {
+        Meta {
+            supplier: "美辰".into(),
+            suppliers: vec!["美辰".into()],
+            part: "雾灯".into(),
+            seq: Some(12),
+            board: "RLN261210662376".into(),
+            outbound: "PDO1261210009573".into(),
+            ..Default::default()
+        }
+    }
+
     #[test]
-    fn paper_names_use_the_board_number_and_stay_stable() {
+    fn paper_names_use_the_site_canonical_name() {
+        // 站点已经按现场习惯给好名字：供应商、部位、第几序、看板、出库单全在。
         let pdf = Pdf {
-            id: "18427623".into(),
-            outbound: "PDO1261210004750".into(),
+            id: "18437373".into(),
+            name: "美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573.pdf".into(),
+            outbound: "PDO1261210009573".into(),
         };
-        // 2026-12-10 12:49:15 +08:00，第七序雾灯。
+        // 2026-12-10 17:27:23 +08:00。
+        assert_eq!(
+            paper_rel_path("board", &pdf, &board_meta(), 1796894843, None),
+            "2026-12/美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573.pdf"
+        );
+        // 同一事件里撞名时才加序号，正常的单份没有尾巴。
+        assert_eq!(
+            paper_rel_path("board", &pdf, &board_meta(), 1796894843, Some(2)),
+            "2026-12/美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573-2.pdf"
+        );
+        // 老站点没有 name：用同一套字段在本地拼，不退化成只有看板号。
+        let legacy = Pdf {
+            name: String::new(),
+            ..pdf
+        };
+        assert_eq!(
+            paper_rel_path("board", &legacy, &board_meta(), 1796894843, None),
+            "2026-12/美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573.pdf"
+        );
+        // 配送单：站点名直接沿用；没有名字时至少保留供应商、看板与出库单。
+        let delivery = Pdf {
+            id: "18400001".into(),
+            name: "物产-看板件配送单-6608181454BD7-RLN261208607188.pdf".into(),
+            outbound: "PDO1261208000000".into(),
+        };
+        let meta = Meta {
+            supplier: "物产".into(),
+            suppliers: vec!["物产".into()],
+            part: "6608181454BD7".into(),
+            board: "RLN261208607188".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            paper_rel_path("delivery", &delivery, &meta, 1796812000, None),
+            "2026-12/物产-看板件配送单-6608181454BD7-RLN261208607188.pdf"
+        );
         assert_eq!(
             paper_rel_path(
-                "board",
-                &pdf,
-                "PDO1261210004750",
-                "RLN261210654443",
-                1796878155,
-                None,
+                "delivery",
+                &Pdf { name: String::new(), ..delivery },
+                &meta,
+                1796812000,
+                None
             ),
-            "2026-12/出库单-RLN261210654443-20261210.pdf"
+            "2026-12/物产-看板件配送单-6608181454BD7-看板RLN261208607188-PDO1261208000000.pdf"
         );
-        // 共板一单多份时只加稳定序号，仍然先看见板号。
+    }
+
+    #[test]
+    fn paper_names_stay_within_the_filesystem_budget_and_keep_the_tail() {
+        // 单号里出现斜杠、空白与引号时不能写出子目录，也不能让名字超长。
+        let pdf = Pdf {
+            id: "7".into(),
+            name: String::new(),
+            outbound: "PDO1 / PDO2 \"x\"".into(),
+        };
+        let long = Meta {
+            supplier: "某供应商".into(),
+            suppliers: vec!["某供应商".into()],
+            part: "很长很长的部位名称".repeat(12),
+            seq: Some(3),
+            board: "RLN261210000001".into(),
+            ..Default::default()
+        };
+        let rel = paper_rel_path("board", &pdf, &long, 1796894843, None);
+        let name = paper_name(&rel);
+        assert!(!name.contains('/') && !name.contains('\\') && !name.contains('"'));
+        assert!(name.len() <= 184, "文件名 {} B 超出预算：{name}", name.len());
+        assert!(name.ends_with("出库单PDO1-PDO2-x.pdf"), "保尾失败：{name}");
+    }
+
+    #[test]
+    fn paper_summary_only_takes_the_site_rendered_fact_line() {
+        let brief = vec!["第 12 序｜美辰 · 雾灯\n看板 RLN1 · 12-10 17:27 出单\n\n8 种零件 · 48 EA · 48 个地址 · 库位 1P06\n地址与明细见随附纸单".to_string()];
+        assert_eq!(paper_summary("board", &brief), "8 种零件 · 48 EA · 48 个地址 · 库位 1P06");
+        let delivery = vec!["看板件配送单｜物产 · 需发货\n配送编号 D1 · 看板 RLN1\n\n物料 6608181454BD7｜574452\n物料 6608181454SE9｜2\n批次 260727 · 原库位 Y01-01-01 → 目标库位 FR12\n\n出单 12-08".to_string()];
         assert_eq!(
-            paper_rel_path(
-                "board",
-                &pdf,
-                "PDO1261210004750",
-                "RLN261210654443",
-                1796878155,
-                Some(2),
-            ),
-            "2026-12/出库单-RLN261210654443-2-20261210.pdf"
+            paper_summary("delivery", &delivery),
+            "物料 6608181454BD7｜574452 · 物料 6608181454SE9｜2 · 批次 260727 · 原库位 Y01-01-01 → 目标库位 FR12"
         );
-        // 老站点没有 board 时才退回出库单号/ID。
-        assert_eq!(
-            paper_rel_path(
-                "board",
-                &Pdf {
-                    id: "7".into(),
-                    outbound: String::new(),
-                },
-                "",
-                "",
-                1796878155,
-                None,
-            ),
-            "2026-12/出库单-7-20261210.pdf"
-        );
+        assert_eq!(paper_summary("board", &[]), "");
     }
 
     #[test]
     fn pending_pdfs_only_follow_pushed_orders_and_never_drop() {
         let pdf = |id: &str| Pdf {
             id: id.into(),
+            name: String::new(),
             outbound: String::new(),
         };
         let event = |key: &str, created: i64, ready: bool, pdfs: Vec<Pdf>| Event {
@@ -2604,7 +2901,7 @@ mod tests {
         watch_pdfs(&mut state, &events, 1210);
         let backfill = state.pdfs.get("1").expect("最近一小时内已发过的单补回本地");
         assert!(!backfill.send, "补文件不能重发微信");
-        assert!(backfill.name.contains("出库单-1"));
+        assert_eq!(backfill.name, "纸单1.pdf");
         let before = state.pdfs.len();
         watch_pdfs(&mut state, &events, 1211);
         assert_eq!(state.pdfs.len(), before, "补文件不重复排队");
@@ -2620,6 +2917,80 @@ mod tests {
         watch_pdfs(&mut state, &events, 1000 + PDF_KEEP + 1);
         assert!(state.want.is_empty());
         assert!(state.pdfs.contains_key("3"));
+    }
+
+    #[test]
+    fn upgrade_does_not_copy_a_legacy_file_twice() {
+        let event = Event {
+            key: "a".into(),
+            created: 1000,
+            kind: "board".into(),
+            ready: true,
+            digest: "d".into(),
+            rev: 2,
+            sequences: Vec::new(),
+            pdfs: vec![Pdf {
+                id: "1".into(),
+                name: String::new(),
+                outbound: String::new(),
+            }],
+            meta: Meta {
+                board: "RLN261210000001".into(),
+                ..Default::default()
+            },
+        };
+        let mut state = Delivery::default();
+        state.want.insert("a".into(), 1000);
+        state.files.insert(
+            "出库单-RLN261210000001-20261210.pdf".into(),
+            StoredPdf {
+                path: "2026-12/出库单-RLN261210000001-20261210.pdf".into(),
+                created: 1000,
+                sent_at: 999,
+                ..Default::default()
+            },
+        );
+        state.pdf_done.insert("1".into(), 999);
+        watch_pdfs(&mut state, &[event], 1200);
+        assert!(
+            state.pdfs.is_empty(),
+            "旧名字已经落过这一单，不再用新名字复制一份给 App"
+        );
+    }
+
+    #[test]
+    fn metadata_only_updates_do_not_restart_a_pending_send() {
+        let pdf = || Pdf {
+            id: "1".into(),
+            name: String::new(),
+            outbound: String::new(),
+        };
+        let event = |summary: &str| Event {
+            key: "a".into(),
+            created: 1000,
+            kind: "board".into(),
+            ready: true,
+            digest: "d".into(),
+            rev: 2,
+            sequences: vec![format!(
+                "第 1 序｜美辰 · 雾灯\n看板 RLN1 · 出单\n\n{summary}"
+            )],
+            pdfs: vec![pdf()],
+            meta: Meta::default(),
+        };
+        let mut state = Delivery::default();
+        state.want.insert("a".into(), 1000);
+        watch_pdfs(&mut state, &[event("4 种零件 · 48 EA")], 1200);
+        let pending = state.pdfs.get_mut("1").unwrap();
+        pending.next = 999;
+        pending.tries = 3;
+        // 只补了摘要：更新给 App 看的字段，但不重发、不重置退避。
+        watch_pdfs(&mut state, &[event("5 种零件 · 48 EA")], 1201);
+        let pending = state.pdfs.get("1").unwrap();
+        assert_eq!(pending.summary, "5 种零件 · 48 EA");
+        assert_eq!(pending.next, 999);
+        assert_eq!(pending.tries, 3);
+        assert!(pending.send);
     }
 
     #[test]

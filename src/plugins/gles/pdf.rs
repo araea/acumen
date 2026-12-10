@@ -222,6 +222,25 @@ mod tests {
         out
     }
 
+    /// 维护者手动验证用：把一份真实配送单转成 A4，确认格位与条码。
+    /// 不设环境变量时跳过，测试集里不放客户 PDF。
+    #[test]
+    fn convert_a_real_delivery_note_when_asked() {
+        let Ok(input) = std::env::var("GLES_SAMPLE_PDF") else {
+            return;
+        };
+        let bytes = std::fs::read(&input).expect("读取样例 PDF");
+        let out = a4_portrait(&bytes).expect("转 A4");
+        let target = std::env::var("GLES_SAMPLE_OUT").expect("指定输出路径");
+        std::fs::write(&target, &out).expect("写出 A4 PDF");
+        let doc = Document::load_mem(&out).unwrap();
+        let (_, page_id) = doc.get_pages().into_iter().next().unwrap();
+        let page = doc.get_dictionary(page_id).unwrap();
+        let box_ = rect(page.get(b"MediaBox").unwrap()).unwrap();
+        assert!((box_.2 - A4_W).abs() < 0.1);
+        assert!((box_.3 - A4_H).abs() < 0.1);
+    }
+
     #[test]
     fn rotated_label_becomes_a4_portrait() {
         let out = a4_portrait(&sample()).unwrap();
