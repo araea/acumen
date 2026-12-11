@@ -27,9 +27,9 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// 自上次复盘以来，群里至少新来这么多条别人的消息才值得再整理一遍。
-pub(super) const MIN_FRESH: usize = 24;
+pub(super) const MIN_FRESH: usize = 40;
 /// 两次复盘至少隔这么久。
-pub(super) const MIN_GAP: Duration = Duration::from_mins(25);
+pub(super) const MIN_GAP: Duration = Duration::from_mins(60);
 /// 失败之后隔多久再试：接口抖一下，不必等满一整个间隔，也别每批都敲一次。
 const RETRY_GAP: Duration = Duration::from_mins(8);
 /// 送进去的记录最多这么多条。
@@ -47,10 +47,12 @@ struct Tracker {
 }
 
 impl Tracker {
-    fn due(&self, now: Instant) -> bool {
+    fn due(&self, now: Instant, config: &super::AmbientConfig) -> bool {
+        let min_fresh = config.reflect_min_fresh.clamp(MIN_FRESH, 400);
+        let gap = Duration::from_secs(u64::from(config.reflect_interval_minutes.clamp(10, 1_440)) * 60);
         !self.running
-            && self.fresh >= MIN_FRESH
-            && self.last.is_none_or(|at| now.duration_since(at) >= MIN_GAP)
+            && self.fresh >= min_fresh
+            && self.last.is_none_or(|at| now.duration_since(at) >= gap)
     }
 }
 
@@ -79,9 +81,9 @@ pub(super) fn note(group: &str) {
 }
 
 /// 到点了就占下这一次（同一时刻只有一个复盘在跑），返回是否该做。
-pub(super) fn claim_due(group: &str) -> bool {
+pub(super) fn claim_due(group: &str, config: &super::AmbientConfig) -> bool {
     with_tracker(group, |tracker| {
-        if !tracker.due(Instant::now()) {
+        if !tracker.due(Instant::now(), config) {
             return false;
         }
         tracker.running = true;
@@ -400,12 +402,20 @@ pub(super) async fn run(
             content: vec![UserContent::Text(Text::new(user))],
         },
     ];
-    let raw = tokio::time::timeout(
+    let (raw, usage) = tokio::time::timeout(
         config.gate_timeout() * 2,
-        llm::complete(&api_base, &api_key, &model, messages, None),
+        llm::complete_counted_limited(
+            &api_base,
+            &api_key,
+            &model,
+            messages,
+            Some("none"),
+            Some(600),
+        ),
     )
     .await
     .map_err(|_| anyhow::anyhow!("复盘超时"))??;
+    super::cost::record("reflect", &model, &usage, config.peak_stance().is_peak());
     let reflection = parse(&raw).ok_or_else(|| anyhow::anyhow!("复盘没有返回可用的 JSON：{}", raw.trim()))?;
     let authors: HashMap<String, usize> = turns
         .iter()

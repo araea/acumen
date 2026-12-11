@@ -336,14 +336,22 @@ async fn run_if_still_idle(ctx: &Context, mgr: &Arc<Manager>, base: &Path) {
                 content: vec![UserContent::Text(Text::new(user))],
             },
         ];
-        let raw = tokio::time::timeout(
+        let (raw, usage) = tokio::time::timeout(
             config.gate_timeout(),
-            // 不额外传思考档位：不同中转站对 reasoning_effort 的接受度不一，
-            // 这里要的只是一次短的单轮归纳，接口默认即可。
-            llm::complete(&api_base, &api_key, &model, messages, None),
+            // 归纳画像不需要隐藏推理；旧写法不传档位，DeepSeek 默认会先生成几百个
+            // 推理 token，比画像本身贵一个数量级。
+            llm::complete_counted_limited(
+                &api_base,
+                &api_key,
+                &model,
+                messages,
+                Some("none"),
+                Some(400),
+            ),
         )
         .await
         .map_err(|_| anyhow::anyhow!("学习超时"))??;
+        super::cost::record("learn", &model, &usage, config.peak_stance().is_peak());
         parse(&raw).ok_or_else(|| anyhow::anyhow!("学习结果没有可用画像"))
     }
     .await;

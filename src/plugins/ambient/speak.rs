@@ -221,7 +221,7 @@ pub(super) const ANSWER_RULES: &str = "\
 - 答案一句一步，说到能用就停。宁可少说一句，也不说一句错的。
 ";
 
-/// 这一轮递给人格的正文：现场、群聊记录与收尾那句。
+/// 这一轮递给人格的正文：群聊记录、现场与收尾那句。
 pub(super) fn user_prompt(
     scene: &Scene,
     turns: &[Turn],
@@ -230,30 +230,33 @@ pub(super) fn user_prompt(
     direct: bool,
     anchor_id: &str,
 ) -> String {
+    // 记录在前、现场在后：时间每分钟都变，它要是摆在记录前面，请求从第一个 token
+    // 就分叉，后面同一段群聊再一样也命中不了缓存。记录放在最前，相邻两轮的重叠
+    // 部分就是同一串前缀；模型也先读现场再读交代，顺序更像人。
+    let mut out = format!(
+        "最近的{}记录：\n{}\n",
+        if direct { "聊天" } else { "群聊" },
+        transcript(turns)
+    );
+    out.push_str(&scene.brief());
+    out.push_str(&scene.own);
+    out.push_str(&scene.world);
     // 判定那一眼注意到的那件事：几摊话同时在聊时，人格接的该是让它想开口的那一摊。
-    let noticed = if called == Called::Ordinary && !scene.noticed.trim().is_empty() {
-        format!(
+    if called == Called::Ordinary && !scene.noticed.trim().is_empty() {
+        out.push_str(&format!(
             "你扫了一眼群，让你想开口的是这件：{}。\n",
             scene.noticed.trim()
-        )
-    } else {
-        String::new()
-    };
-    format!(
-        "{}{}最近的{}记录：\n{}\n{}{}{}{}{}{}{}\n{}",
-        scene.own,
-        scene.world,
-        scene.brief(),
-        if direct { "聊天" } else { "群聊" },
-        transcript(turns),
-        noticed,
-        scene.mind,
-        if scene.careful { ANSWER_RULES } else { "" },
-        said_lately(turns),
-        anchor(turns, called, anchor_id),
-        closing(called, direct),
-        super::vision::provenance(images)
-    )
+        ));
+    }
+    out.push_str(&scene.mind);
+    if scene.careful {
+        out.push_str(ANSWER_RULES);
+    }
+    out.push_str(&said_lately(turns));
+    out.push_str(&anchor(turns, called, anchor_id));
+    out.push_str(closing(called, direct));
+    out.push_str(&super::vision::provenance(images));
+    out
 }
 
 /// 自己这一阵刚说过的话，摆在收尾之前：别把同一个意思换个说法再说一遍。
@@ -689,6 +692,7 @@ pub(crate) async fn compose(
             ));
         }
     };
+    super::cost::record("reply", model, &reply.usage, config.peak_stance().is_peak());
     // 心思那几行先剥掉：它们只落盘给下一轮自己看，不进群，也不算正文。
     // 剥不剥得成都要剥——宁可这一轮没记上，也不能让它原样发出去。
     let (text, mind) = if config.mind_enabled {

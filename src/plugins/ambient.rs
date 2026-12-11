@@ -32,6 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+mod cost;
 mod gate;
 mod habit;
 mod holidays;
@@ -204,6 +205,22 @@ pub(crate) struct AmbientConfig {
     /// 判定模型：便宜、快、能看图。写 `供应商/模型` 时按 `[oai.providers]` 取接口，
     /// 默认走 DeepSeek 官方的 V4.1 Flash（API 模型名为 deepseek-flash）。
     pub gate_model: String,
+    /// 快判：不生成隐藏推理，只写一句可见理由再打分。
+    ///
+    /// DeepSeek Flash 默认的隐藏推理一次要几百个输出 token，比整段群聊输入还贵；
+    /// 判定要的只是「他会不会想接」，一句理由足够让它走完同样的判断。关掉就回到
+    /// 旧的两段式（隐藏推理），用于对照。
+    pub gate_fast: bool,
+    /// 快判落在门槛上下这么多分以内时，再让旧判定带隐藏推理复核一次；0 关闭复核。
+    ///
+    /// 只在边界上花钱：分数明显高或明显低时谁判都一样，边界那几分才值得多想一遍。
+    pub gate_deep_margin: u8,
+    /// 复盘最小间隔（分钟）。复盘是记忆维护，不需要每半小时一次。
+    pub reflect_interval_minutes: u32,
+    /// 两次复盘之间至少新来多少条别人的消息。
+    pub reflect_min_fresh: usize,
+    /// 每日估算花费上限（元）；0 不限。超过之后只保留被点名/搭话指令，判定与复盘停下。
+    pub daily_budget_cny: f64,
     /// 判定用的浓缩人设画像（见 [`GATE_PERSONA`]）。判定只需知道对什么感兴趣、
     /// 避开什么、怎么接话，不需要完整写作人设；留空则回退用完整人设（更贵）。
     pub gate_persona: String,
@@ -456,6 +473,11 @@ impl Default for AmbientConfig {
             management_excluded: Vec::new(),
             management_daily: 20,
             gate_model: "deepseek/deepseek-flash".to_string(),
+            gate_fast: true,
+            gate_deep_margin: 4,
+            reflect_interval_minutes: 60,
+            reflect_min_fresh: 40,
+            daily_budget_cny: 0.0,
             gate_persona: GATE_PERSONA.to_string(),
             reply_model: "deepseek/deepseek-flash".to_string(),
             thinking: "low".to_string(),
@@ -612,6 +634,7 @@ async fn flush_windows(force: bool) {
     {
         warn!(target: LOG_TARGET, "写入群窗口失败：{error}");
     }
+    cost::flush(&base).await;
 }
 
 pub(super) fn direct_user(scope: &str) -> Option<String> {
@@ -2211,12 +2234,15 @@ fn review_if_due(
     if !config.reflect_enabled || !config.memory_enabled {
         return;
     }
+    if config.daily_budget_cny > 0.0 && cost::today_cost() >= config.daily_budget_cny {
+        return;
+    }
     let config = match config.peak_stance() {
         peak::Stance::Asleep | peak::Stance::Dozing => return,
         peak::Stance::Swapped => config.swapped(),
         peak::Stance::Awake => config.clone(),
     };
-    if !reflect::claim_due(group) {
+    if !reflect::claim_due(group, &config) {
         return;
     }
     let (ctx, mgr, group) = (ctx.clone(), mgr.clone(), group.to_string());
@@ -2278,6 +2304,78 @@ async fn gate_endpoint(
         }
     }
     Ok((base, key, model))
+}
+
+/// 这一眼新来的消息是不是基本没有内容。
+///
+/// 只认「解析完真的空」：空白、纯控制字符。带图、带 @、带引用、带任何字的都不算，
+/// 所以宁可多判一次，也不会把一张表情包或一句「？」当成空消息丢掉。
+fn noise_only(turns: &[Turn], fresh: usize) -> bool {
+    let tail = &turns[turns.len().saturating_sub(fresh.max(1))..];
+    tail.iter().all(|turn| {
+        turn.images.is_empty()
+            && !turn.call.mine()
+            && turn.text.trim().is_empty()
+    })
+}
+
+/// 这一次快判值不值得再让旧判定带隐藏推理复核。
+///
+/// 只在三种时候：快判自己说真出事了；它说有人在认真求助、分数却还没过线；
+/// 或分数正落在门槛上下几分。其余时候两边判出来一样，复核只是多花一次钱。
+fn needs_deep_review(
+    verdict: &gate::Verdict,
+    threshold: u8,
+    config: &AmbientConfig,
+    scene: &Scene,
+    turns: &[Turn],
+    fresh: usize,
+) -> bool {
+    if verdict.urgent {
+        return true;
+    }
+    if verdict.help && verdict.score < threshold.saturating_add(2) {
+        return true;
+    }
+    if (i16::from(verdict.score) - i16::from(threshold)).abs()
+        <= i16::from(config.gate_deep_margin)
+    {
+        return true;
+    }
+    let tail = &turns[turns.len().saturating_sub(fresh.max(1))..];
+    // 有人直接喊了他的名字（不是 @、也不是引用），快判又没过线：让旧判定认一遍，
+    // 群里同名的人不少，这一笔只落在真被叫到的少数几条上。
+    if verdict.score < threshold && tail.iter().any(|turn| turn.call.named_me) {
+        return true;
+    }
+    // 管群时，广告/诈骗这类消息一旦被快判看见，值得让旧判定确认一遍再动手。
+    // 这一条放在「明显无关」的提前返回之前：快判给广告打低分正是它该管的场合。
+    if !scene.duty.is_empty() {
+        let text = tail
+            .iter()
+            .map(|turn| turn.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if ["广告", "引流", "扫码", "诈骗", "刷屏", "色情", "开盒", "私聊推销", "加群"]
+            .iter()
+            .any(|needle| text.contains(needle))
+        {
+            return true;
+        }
+    }
+    // 有人认真问事、快判却压得很低：可能是「已经有人答了」的判断分歧，
+    // 让旧判定复核一次；明显无关的闲聊不会走到这里。
+    if verdict.score.saturating_add(10) < threshold {
+        return false;
+    }
+    if verdict.score < threshold
+        && tail
+            .iter()
+            .any(|turn| !turn.from_me && asks_for_answer(&turn.text))
+    {
+        return true;
+    }
+    false
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2364,7 +2462,7 @@ async fn consider_batch(
 
     // 这一眼看到了哪些：上一眼之后新来的几条，判定要把它们和前情分开看。
     // 顺手认一下有没有人刚进群——这一行在平台上是个事件，不是谁说的话。
-    let (fresh, glance, joined) = window::with_group(group, |state| {
+    let (fresh, gate_turns, glance, joined) = window::with_group(group, |state| {
         let fresh = state.unseen();
         let joined = config.assist.newcomers.then(|| {
             let now = chrono::Local::now().timestamp();
@@ -2379,13 +2477,39 @@ async fn consider_batch(
                 })
         });
         state.mark_look();
-        (fresh, state.recent((fresh + 6).clamp(12, 36)), joined.flatten())
+        (
+            fresh,
+            // 快判会话要一条不滑的完整前情；给到窗口上限，由会话自己按块丢。
+            state.recent(72),
+            state.recent((fresh + 6).clamp(12, 36)),
+            joined.flatten(),
+        )
     });
 
     // 上一眼之后什么都没有（只多了自己说的话、或者全是没进窗口的指令）：这一眼
     // 不必问模型。这是最便宜的一道闸——不花一分钱，也最常生效。
     if fresh == 0 && joined.is_none() && !mentioned && !summoned && !outreach {
         debug!(target: LOG_TARGET, "群 {group} 这一眼没有新东西，不判定");
+        return Ok(());
+    }
+    // 纯空消息（只有空白、或者平台解析后什么都没剩）：没什么可判的。
+    if !mentioned
+        && !summoned
+        && !outreach
+        && joined.is_none()
+        && noise_only(&gate_turns, fresh)
+    {
+        debug!(target: LOG_TARGET, "群 {group} 这一眼只有空消息，不判定");
+        return Ok(());
+    }
+    // 预算兜底：账单超了之后只保留被点名与搭话指令，判定、复盘都停。
+    // 这条只在配置了 `daily_budget_cny` 时生效，默认不影响任何群。
+    if config.daily_budget_cny > 0.0
+        && !mentioned
+        && !summoned
+        && cost::today_cost() >= config.daily_budget_cny
+    {
+        warn!(target: LOG_TARGET, "群 {group} 今日搭话预算已用完（¥{:.4}），这一眼不判定", cost::today_cost());
         return Ok(());
     }
     if outreach {
@@ -2490,18 +2614,65 @@ async fn consider_batch(
         });
         let threshold = config.threshold(mood::snapshot(group), pressure);
         debug!(target: LOG_TARGET, "群 {group} 判定模型：{}", config.gate_model);
-        let verdict = gate::judge(
-            &api_base,
-            &api_key,
-            &gate_model,
-            config,
-            &glance,
-            fresh,
-            &persona,
-            &scene,
-            None,
-        )
-        .await?;
+        let mut verdict = if config.gate_fast {
+            gate::fast(
+                &api_base,
+                &api_key,
+                &gate_model,
+                config,
+                group,
+                &gate_turns,
+                fresh,
+                &persona,
+                &scene,
+                None,
+            )
+            .await?
+            .0
+        } else {
+            gate::judge(
+                &api_base,
+                &api_key,
+                &gate_model,
+                config,
+                &glance,
+                fresh,
+                &persona,
+                &scene,
+                None,
+            )
+            .await?
+            .0
+        };
+        // 边界复核：快判落在门槛上下几分以内，或它自己说「有人在认真求助」时，
+        // 再让旧判定带隐藏推理看一眼。只在边界花钱，明显高或明显低不重复判。
+        if config.gate_fast
+            && config.gate_deep_margin > 0
+            && needs_deep_review(&verdict, threshold, config, &scene, &gate_turns, fresh)
+        {
+            match gate::judge(
+                &api_base,
+                &api_key,
+                &gate_model,
+                config,
+                &glance,
+                fresh,
+                &persona,
+                &scene,
+                None,
+            )
+            .await
+            {
+                Ok((deep, _)) => {
+                    debug!(target: LOG_TARGET, "群 {group} 边界复核：{}/{} → {}/{}（{}）",
+                        verdict.score, threshold, deep.score, threshold, deep.reason);
+                    verdict = deep;
+                }
+                Err(error) => {
+                    warn!(target: LOG_TARGET, "群 {group} 边界复核没成，用快判：{error:#}");
+                }
+            }
+        }
         let ordinary = verdict.wants_composition(threshold, config.focus_relief, focused)
             || verdict.wants_to_help(config.score_threshold);
         // 紧急突破：只在按平常的账过不去时才动用，免得白占一次名额。
@@ -2910,7 +3081,7 @@ async fn speak_up(
             rhythm,
             (login.id.as_str(), login.name.as_deref().unwrap_or("")),
         );
-        let verdict = gate::judge(
+        let (verdict, _usage) = gate::judge(
             &api_base,
             &api_key,
             &gate_model,
@@ -3255,6 +3426,18 @@ impl PluginConfig for AmbientConfig {
         if !(60..=3_600).contains(&self.gate_interval_max) {
             return Err("gate_interval_max 要在 60 到 3600 秒之间".into());
         }
+        if self.gate_deep_margin > 40 {
+            return Err("gate_deep_margin 最多 40 分（0 = 不复核）".into());
+        }
+        if !(10..=1_440).contains(&self.reflect_interval_minutes) {
+            return Err("reflect_interval_minutes 要在 10 到 1440 分钟之间".into());
+        }
+        if !(8..=400).contains(&self.reflect_min_fresh) {
+            return Err("reflect_min_fresh 要在 8 到 400 条之间".into());
+        }
+        if !self.daily_budget_cny.is_finite() || self.daily_budget_cny < 0.0 {
+            return Err("daily_budget_cny 不能是负数（0 = 不限）".into());
+        }
         if self.burst_look > 200 {
             return Err("burst_look 最多 200（0 = 关闭）".into());
         }
@@ -3288,6 +3471,9 @@ pub const LABELS: &[(&str, &str)] = &[
     ("management_excluded", "永远不管的群"),
     ("management_daily", "每天最多管几次"),
     ("gate_model", "判定模型"),
+    ("gate_fast", "快判（不生成隐藏推理）"),
+    ("gate_deep_margin", "边界复核范围（分）"),
+    ("daily_budget_cny", "每日预算（元，0 = 不限）"),
     ("gate_persona", "判定用的兴趣画像"),
     ("reply_model", "发言模型"),
     ("thinking", "思考强度"),
@@ -3366,6 +3552,8 @@ pub const LABELS: &[(&str, &str)] = &[
     ("peak.doze_gate_seconds", "睡着时隔多久看一眼"),
     ("peak.doze_reply_limit", "睡着时每小时最多开口"),
     ("reflect_enabled", "定期复盘群聊"),
+    ("reflect_interval_minutes", "复盘间隔（分钟）"),
+    ("reflect_min_fresh", "复盘最少新消息"),
     ("learning", "学习号主的说话方式"),
     ("learning.enabled", "自动学习说话方式"),
     ("learning.model", "归纳用的模型"),
@@ -3433,6 +3621,22 @@ pub fn init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
         // 先把配置交给世界：第一次启动就按配置里的城市取天气、按年龄定生日，
         // 不必等到第一拍巡检。
         let config = crate::plugins::get_config_or_default::<AmbientConfig>(&ctx);
+        info!(
+            target: LOG_TARGET,
+            "搭话判定：{}；复盘每 {} 分钟/{} 条；每日预算 {}",
+            if config.gate_fast {
+                format!("快判（门槛上下 {} 分交旧判定复核）", config.gate_deep_margin)
+            } else {
+                "深判（隐藏推理）".to_string()
+            },
+            config.reflect_interval_minutes,
+            config.reflect_min_fresh,
+            if config.daily_budget_cny > 0.0 {
+                format!("¥{:.2}", config.daily_budget_cny)
+            } else {
+                "不限".to_string()
+            }
+        );
         world::configure(&config.world);
         // 沙盒世界在后台一直往前走（见 world）：身体、激素、日程、天气，以及「他自己想开口」。
         world::start();
@@ -3469,7 +3673,11 @@ pub async fn shutdown() {
     mood::flush().await;
     mind::flush().await;
     flush_windows(true).await;
-    info!(target: LOG_TARGET, "搭话状态已落盘，下次启动接着过");
+    info!(
+        target: LOG_TARGET,
+        "搭话状态已落盘，下次启动接着过；今日模型账：{}",
+        cost::today_total().line()
+    );
 }
 
 /// 流水线入口：记下群消息，事件照常往后传。

@@ -183,9 +183,42 @@ pub(crate) async fn complete(
     history: Vec<Message>,
     thinking: Option<&str>,
 ) -> anyhow::Result<String> {
+    complete_counted(api_base, api_key, model, history, thinking)
+        .await
+        .map(|(text, _)| text)
+}
+
+/// 同 [`complete`]，但把接口报的用量一并带回来。
+///
+/// 搭话的判定、复盘、学习都是按次计费的无人触发调用，账要落在一处，
+/// 否则「省了 90%」只能靠猜。用量缺失时返回默认值，不影响正文。
+pub(crate) async fn complete_counted(
+    api_base: &str,
+    api_key: &str,
+    model: &str,
+    history: Vec<Message>,
+    thinking: Option<&str>,
+) -> anyhow::Result<(String, rig_core::completion::Usage)> {
+    complete_counted_limited(api_base, api_key, model, history, thinking, None).await
+}
+
+/// 同 [`complete_counted`]，但给输出封顶。
+///
+/// 判定、复盘这类「只要一小段 JSON」的调用不该让模型写上一千个 token；封顶也
+/// 防止某次抽风把整月预算写进一次回复里。`max_tokens` 是含推理在内的总输出；
+/// 带隐藏推理的深判不封顶，免得推理还没写完就被截断。
+pub(crate) async fn complete_counted_limited(
+    api_base: &str,
+    api_key: &str,
+    model: &str,
+    history: Vec<Message>,
+    thinking: Option<&str>,
+    max_tokens: Option<u64>,
+) -> anyhow::Result<(String, rig_core::completion::Usage)> {
     let endpoint = self::model(api_base, api_key, model);
     // 判定、反思、描述生成这类单轮请求一律不挂原生工具：额度留给真正要答的话。
-    let request = request(history, Vec::new(), thinking, None, None);
+    let mut request = request(history, Vec::new(), thinking, None, None);
+    request.max_tokens = max_tokens;
     // 传输层偶尔断在半路（响应体没收全），换条连接就成；见 [`super::retry`]。
     let response = super::retry::call("补全请求", || endpoint.call(request.clone()))
         .await
@@ -194,7 +227,7 @@ pub(crate) async fn complete(
     if text.trim().is_empty() {
         anyhow::bail!("API 返回了空回复");
     }
-    Ok(text)
+    Ok((text, response.usage))
 }
 
 #[cfg(test)]

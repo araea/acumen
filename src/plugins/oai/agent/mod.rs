@@ -448,6 +448,8 @@ pub(crate) struct AgentReply {
     pub steered: Vec<String>,
     /// 服务端顺带生成的会话标题；房间第一次对话时拿它补一句描述。
     pub title: Option<String>,
+    /// 这一轮所有请求的用量合计（含工具循环里的每一步）。
+    pub usage: rig_core::completion::Usage,
 }
 
 /// 房间接进能力层时的那一份现场。

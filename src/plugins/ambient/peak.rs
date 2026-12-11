@@ -72,6 +72,14 @@ pub(crate) enum Stance {
     Asleep,
 }
 
+impl Stance {
+    /// 这一次调用是否按高峰价计。`Swapped` 用的是别家的模型，价格未必翻倍；
+    /// 账本只是同一把尺子，按「高峰时段」记，方便和空闲日子对照。
+    pub(crate) fn is_peak(self) -> bool {
+        !matches!(self, Stance::Awake)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct PeakConfig {

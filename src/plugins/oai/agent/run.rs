@@ -473,6 +473,7 @@ async fn attempt(
                         sources: Vec::new(),
                         figures: figures::Figures::default(),
                         title: None,
+                        usage: spent.usage(),
                     });
                 }
                 return Err(Failure {
@@ -505,6 +506,7 @@ async fn attempt(
                 sources: Vec::new(),
                 figures: figures::Figures::default(),
                 title: None,
+                usage: spent.usage(),
             });
         }
         let calls: Vec<_> = response
@@ -604,6 +606,7 @@ async fn attempt(
                 sources,
                 figures,
                 title: observed.title,
+                usage: spent.usage(),
             });
         }
 
@@ -691,6 +694,7 @@ struct Spent {
     input: u64,
     cached: u64,
     output: u64,
+    reasoning: u64,
 }
 
 impl Spent {
@@ -699,6 +703,17 @@ impl Spent {
         self.input += usage.input_tokens.unwrap_or(0);
         self.cached += usage.cached_input_tokens.unwrap_or(0);
         self.output += usage.output_tokens.unwrap_or(0);
+        self.reasoning += usage.reasoning_tokens.unwrap_or(0);
+    }
+
+    /// 这一轮合计成一份用量，交给调用方记账。
+    fn usage(&self) -> Usage {
+        let mut usage = Usage::new();
+        usage.input_tokens = Some(self.input);
+        usage.output_tokens = Some(self.output);
+        usage.cached_input_tokens = Some(self.cached);
+        usage.reasoning_tokens = Some(self.reasoning);
+        usage
     }
 
     /// 子助手的那一行记成 debug：它的结论另有一行「委派子助手完成」。
