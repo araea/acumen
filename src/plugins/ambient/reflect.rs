@@ -410,7 +410,7 @@ pub(super) async fn run(
             &model,
             messages,
             Some("none"),
-            Some(600),
+            Some(800),
         ),
     )
     .await

@@ -346,7 +346,7 @@ async fn run_if_still_idle(ctx: &Context, mgr: &Arc<Manager>, base: &Path) {
                 &model,
                 messages,
                 Some("none"),
-                Some(400),
+                Some(700),
             ),
         )
         .await
