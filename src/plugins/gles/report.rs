@@ -45,6 +45,37 @@ pub enum Outcome {
     Uncertain(String),
 }
 
+/// 取一份 `/api/summary`。失败只记日志并返回 `None`，由调用方决定文字兜底或重试。
+async fn fetch_summary(
+    c: &Config,
+    route: &Subscription,
+    view: &str,
+    previous: bool,
+) -> Option<Summary> {
+    let query = route.summary_query();
+    let mut params: Vec<(&str, &str)> = vec![("view", view)];
+    if previous {
+        params.push(("previous", "1"));
+    }
+    params.extend(query.iter().map(|(key, value)| (*key, value.as_str())));
+    match timeout(
+        Duration::from_secs(20),
+        read::<Summary>(c, "api/summary", &params),
+    )
+    .await
+    {
+        Ok(Ok(summary)) => Some(summary),
+        Ok(Err(error)) => {
+            crate::warn!(target: "Plugin/GLES", "{} {view}统计取不到，改发收件箱文字：{error}", route.label());
+            None
+        }
+        Err(_) => {
+            crate::warn!(target: "Plugin/GLES", "{} {view}统计超时，改发收件箱文字", route.label());
+            None
+        }
+    }
+}
+
 /// 取一份统计并发出去。`fallback` 是收件箱带来的全量文字：站点摘要取不到时用它。
 ///
 /// `previous` 请求上一生产日：07:00 的夜班交班与 07:06 的已结束周期都取上一日。
@@ -62,41 +93,26 @@ pub async fn deliver(
     } else {
         view.trim()
     };
-    let query = route.summary_query();
-    let mut params: Vec<(&str, &str)> = vec![("view", view)];
-    if previous {
-        params.push(("previous", "1"));
+    let mut summary = fetch_summary(c, route, view, previous).await;
+    if previous && summary.as_ref().is_some_and(|summary| !summary.previous) {
+        // 老站点会忽略 `previous`，返回新周期（常常是 0 单）。周期报告可以退到
+        // `上周期` 取同一份数据；交班没有等价口径，交给收件箱文字或重试。
+        if view == "周期" {
+            crate::warn!(
+                target: "Plugin/GLES",
+                "{} 站点未确认上一周期，改用上周期取同一份统计",
+                route.label()
+            );
+            summary = fetch_summary(c, route, "上周期", false).await;
+        } else {
+            crate::warn!(
+                target: "Plugin/GLES",
+                "{} {view}统计未确认上一周期，不用它冒充周期",
+                route.label()
+            );
+            summary = None;
+        }
     }
-    params.extend(query.iter().map(|(key, value)| (*key, value.as_str())));
-    let summary = match timeout(
-        Duration::from_secs(20),
-        read::<Summary>(c, "api/summary", &params),
-    )
-    .await
-    {
-        Ok(Ok(summary)) => {
-            if previous && !summary.previous {
-                // 老站点会忽略 `previous`，返回新周期（常常是 0 单）。
-                // 宁可退回交班文字或重试，也不把 0 单当成刚结束的周期发出去。
-                crate::warn!(
-                    target: "Plugin/GLES",
-                    "{} {view}统计未确认上一周期，不用它冒充周期",
-                    route.label()
-                );
-                None
-            } else {
-                Some(summary)
-            }
-        }
-        Ok(Err(error)) => {
-            crate::warn!(target: "Plugin/GLES", "{} {view}统计取不到，改发收件箱文字：{error}", route.label());
-            None
-        }
-        Err(_) => {
-            crate::warn!(target: "Plugin/GLES", "{} {view}统计超时，改发收件箱文字", route.label());
-            None
-        }
-    };
     let (card, mut text) = match summary {
         Some(summary) => (summary.card, summary.text),
         None => (None, String::new()),
