@@ -4387,7 +4387,7 @@
           ${[["reminders", "新单"], ["shift_report", "交班"], ["period_report", "周期"]].map(([key, label]) =>
             h`<button class="chip state" type="button" data-gl-feature="${index}:${key}" aria-pressed="${bool(route[key])}">${icon("check")}${label}</button>`
           )}
-          <span class="field-hint">交班是 07:00 / 19:00；周期默认 07:06 / 19:06。</span>
+          <span class="field-hint">07:00 发夜班、19:00 发白班；周期只发已结束的周期（07:00–12:00）。</span>
         </div>
         <div class="gl-line gl-chips" role="group" aria-label="推送类型">
           <span class="field-label">类型</span>
@@ -4506,7 +4506,7 @@
         <div class="gl-grid">
           ${listEditor({
             id: "gl-period-times",
-            head: h`<span class="field-label" id="gl-period-times-label">周期报告时刻</span><span class="field-hint">北京时间，每天各发一次；留空 = 不发</span>`,
+            head: h`<span class="field-label" id="gl-period-times-label">周期报告时刻</span><span class="field-hint">北京时间，只发已结束的周期（07:00–12:00）；19 点这类时刻会跳过；留空 = 不发</span>`,
             title: "周期报告时刻",
             items: d.period_times,
             type: "time",
@@ -4517,7 +4517,7 @@
         <div class="gl-toggles">
           ${glToggle("gl-on-reminders", "新单提醒", "明细到齐后才整单推送；没有地址的看板只在手机通知栏响一声。", d.reminders_enabled, 'data-gl-global="reminders_enabled"')}
           ${glToggle("gl-on-shift", "交班摘要", "07:00 发夜班、19:00 发白班；站点采过边界才发。", d.shift_report_enabled, 'data-gl-global="shift_report_enabled"')}
-          ${glToggle("gl-on-period", "周期报告", "按上面的时刻发完整周期统计；默认错开交班 6 分钟。", d.period_report_enabled, 'data-gl-global="period_report_enabled"')}
+          ${glToggle("gl-on-period", "周期报告", "只发已结束的周期（07:00–12:00），默认 07:06；19 点不会重复白班。", d.period_report_enabled, 'data-gl-global="period_report_enabled"')}
           ${glToggle("gl-on-pdf", "新单原版纸单", "把 WMS 原版 PDF 一并发到微信，并落到手机 Download/知微纸单。", d.pdf_attachments, 'data-gl-global="pdf_attachments"')}
           ${glToggle("gl-on-pack", "合并打印包", "一批新单的纸单都落盘后，合成一份 PDF 放到 Download/知微纸单/打印包，手机 App 里点一次「开始打印」整批出纸。", d.print_pack, 'data-gl-global="print_pack"')}
           ${glToggle("gl-on-pack-push", "打印包发微信", "合并完成后把这份打印包也发到微信；关掉只留给手机 App，群里不多一条文件消息。", d.print_pack_push, 'data-gl-global="print_pack_push"')}

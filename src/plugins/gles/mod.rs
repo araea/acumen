@@ -14,6 +14,7 @@ use crate::{
     plugins::{PluginConfig, PluginError, get_config_or_default},
 };
 use anyhow::{Result, anyhow, ensure};
+use chrono::Timelike;
 use futures_util::future::BoxFuture;
 pub use panel::{
     Preview as PanelPreview, Save as PanelSave, Trial as PanelTrial, overview as panel_overview,
@@ -52,10 +53,11 @@ pub struct Config {
     reminders_enabled: bool,
     /// 交班摘要总开关：07:00 发夜班、19:00 发白班，只在站点采过边界后发。
     shift_report_enabled: bool,
-    /// 周期报告总开关：在下面的 `period_times` 各发一张完整周期统计图。
+    /// 周期报告总开关：在下面的 `period_times` 各发一张**已结束**周期统计图。
     period_report_enabled: bool,
-    /// 周期报告时刻（北京时间 `HH:MM`）。默认错开交班摘要 6 分钟，
-    /// 免得两条报告前后脚挤在群里；留空数组表示不发周期报告。
+    /// 周期报告时刻（北京时间 `HH:MM`）。只有 07:00–12:00 的槽位有效：
+    /// 生产日 07:00 换日，19:06 的“周期”还没结束，和白班交班重复，会被跳过。
+    /// 默认错开 07:00 夜班交班 6 分钟；留空数组表示不发周期报告。
     period_times: Vec<String>,
     /// 同一订阅两次报告之间至少隔几分钟。交班与周期挨得太近时让后一条等一等。
     report_gap_minutes: i64,
@@ -96,7 +98,7 @@ impl Default for Config {
             reminders_enabled: true,
             shift_report_enabled: true,
             period_report_enabled: true,
-            period_times: vec!["07:06".into(), "19:06".into()],
+            period_times: vec!["07:06".into()],
             report_gap_minutes: 3,
             pdf_attachments: true,
             pdf_keep_days: 14,
@@ -648,6 +650,12 @@ struct Meta {
     board: String,
     outbound: String,
     direction: String,
+    /// VIN 后六位起止车号。站点 3.12 起随事件下发；旧站点留空。
+    vin_start: String,
+    vin_end: String,
+    vin_missing: i64,
+    /// 多段车号（补板 / 跨批次共板）；单段时为空。
+    vin_segments: Vec<Vec<String>>,
 }
 
 const fn yes() -> bool {
@@ -673,6 +681,28 @@ struct Handoff {
     text: String,
     #[serde(default)]
     view: String,
+    /// 这一份交班讲的是不是上一生产日（07:00 的夜班交班）。
+    #[serde(default)]
+    previous: bool,
+}
+
+impl Handoff {
+    /// 站点给了口径就照用；老站点没有 `view` 时按边界推断：
+    /// 07:00 的 handoff 正文是上一完整周期，用「上周期」取同一份数据；
+    /// 19:00 是当天白班。
+    fn request(&self) -> (&str, bool) {
+        let view = self.view.trim();
+        if !view.is_empty() {
+            return (view, self.previous);
+        }
+        let at = chrono::DateTime::from_timestamp(self.boundary, 0)
+            .map(|at| at.with_timezone(&crate::clock::beijing()));
+        if at.is_some_and(|at| at.hour() == 7 && at.minute() == 0) {
+            ("上周期", false)
+        } else {
+            ("白班", false)
+        }
+    }
 }
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -691,6 +721,9 @@ struct Summary {
     /// 卡片图的排版数据；站点未升级时为 `None`，那时的文字本来就短。
     #[serde(default)]
     card: Option<card::Card>,
+    /// 站点确认这次统计来自上一生产日。老站点没有这一位，按 false 处理。
+    #[serde(default)]
+    previous: bool,
 }
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -1439,14 +1472,14 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
     for route in &routes {
         let key = route.key();
         // 交班摘要：有筛选的订阅现取一份收窄后的统计，不再把全量数字发给每个群。
-        // 站点在边界后会把 handoff 留在收件箱里，机器人晚起一会儿也能补上；超过 15 分钟
-        // 就不再翻旧账，免得中午打开机器人还收到早上的交班。
+        // 站点在边界后会把 handoff 留 30 分钟，机器人晚起、重启或一次失败都能补上；
+        // 首次绑定仍以 `since` 挡住更早的历史，不把中午刚绑的号拉回早上的交班。
         if c.shift_report_enabled
             && route.shift_report
             && let Some(h) = &inbox.handoff
             && h.boundary > peek(&key, |s| s.since).await?
             && peek(&key, |s| s.handoff).await? != h.boundary
-            && (0..900).contains(&(t - h.boundary))
+            && (0..1800).contains(&(t - h.boundary))
         {
             let gap = c.report_gap_minutes.max(0) * 60;
             let last = peek(&key, |s| s.last_report_at).await?;
@@ -1460,8 +1493,8 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                 })
                 .await?;
             } else {
-                let view = if h.view.is_empty() { "白班" } else { &h.view };
-                let outcome = report::deliver(c, route, view, Some(&h.text)).await;
+                let (view, previous) = h.request();
+                let outcome = report::deliver(c, route, view, previous, Some(&h.text)).await;
                 match &outcome {
                     report::Outcome::Accepted | report::Outcome::Uncertain(_) => {
                         // 回执不明确也记下发过：再把同一张图重发一遍比漏一条更糟。
@@ -1485,8 +1518,9 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                 }
             }
         }
-        // 周期报告：时刻由配置给，默认在交班后几分钟。同一槽只发一次，失败在一分钟内重试，
-        // 超过 30 分钟就作废；同一订阅两条报告之间至少隔 `report_gap_minutes`。
+        // 周期报告：只发已结束的周期（07:00–12:00 的槽位），取上一生产日。
+        // 同一槽只发一次，失败在一分钟内重试，超过 30 分钟就作废；
+        // 同一订阅两条报告之间至少隔 `report_gap_minutes`。19:xx 的周期槽会被跳过。
         if c.period_report_enabled && route.period_report {
             let gap = c.report_gap_minutes.max(0) * 60;
             for (slot_key, _) in report::due_period_slots(&c.period_times, t) {
@@ -1501,7 +1535,7 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                 if last > 0 && t - last < gap {
                     continue;
                 }
-                let outcome = report::deliver(c, route, "周期", None).await;
+                let outcome = report::deliver(c, route, "周期", true, None).await;
                 match &outcome {
                     report::Outcome::Accepted | report::Outcome::Uncertain(_) => {
                         update(&key, |s| {
@@ -1818,6 +1852,10 @@ fn order_view(e: &Event) -> card::OrderView {
         board: e.meta.board.clone(),
         outbound: e.meta.outbound.clone(),
         direction: e.meta.direction.clone(),
+        vin_start: e.meta.vin_start.clone(),
+        vin_end: e.meta.vin_end.clone(),
+        vin_missing: e.meta.vin_missing,
+        vin_segments: e.meta.vin_segments.clone(),
         created: e.created,
         sequences: e.sequences.clone(),
         pdf_count: e.pdfs.len(),
@@ -2331,6 +2369,7 @@ async fn ensure_paper_file(
                 board: pending.board.clone(),
                 outbound: pending.outbound.clone(),
                 direction: pending.direction.clone(),
+                ..Default::default()
             },
             pending.created,
             None,
@@ -3733,9 +3772,10 @@ fn status_text(s: &Status) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Delivery, Event, Inbox, Meta, PDF_KEEP, Pdf, Seen, Status, StoredPdf, Subscription,
-        awaiting_summary, enqueue_packs, loose_arg, new_order_summary, order_type, paper_name,
-        paper_rel_path, paper_summary, sequence_chunks, should_push, status_text, watch_pdfs,
+        Delivery, Event, Handoff, Inbox, Meta, PDF_KEEP, Pdf, Seen, Status, StoredPdf,
+        Subscription, awaiting_summary, enqueue_packs, loose_arg, new_order_summary, order_type,
+        paper_name, paper_rel_path, paper_summary, sequence_chunks, should_push, status_text,
+        watch_pdfs,
     };
 
     fn seen(created: i64, digest: &str) -> Seen {
@@ -3744,6 +3784,40 @@ mod tests {
             digest: digest.into(),
             rev: 2,
         }
+    }
+
+    #[test]
+    fn handoff_uses_site_view_and_falls_back_for_old_sites() {
+        use chrono::TimeZone;
+        let at = crate::clock::beijing()
+            .with_ymd_and_hms(2026, 12, 11, 7, 0, 0)
+            .single()
+            .unwrap()
+            .timestamp();
+        // 3.12 站点：07:00 明说夜班、上一生产日。
+        let fresh = Handoff {
+            boundary: at,
+            text: String::new(),
+            view: "夜班".into(),
+            previous: true,
+        };
+        assert_eq!(fresh.request(), ("夜班", true));
+        // 老站点没有 view：07:00 的 handoff 正文是上一完整周期，用上周期取同一份。
+        let old = Handoff {
+            boundary: at,
+            text: String::new(),
+            view: String::new(),
+            previous: false,
+        };
+        assert_eq!(old.request(), ("上周期", false));
+        // 19:00 的 handoff 是当天白班。
+        let evening = Handoff {
+            boundary: at + 12 * 3600,
+            text: String::new(),
+            view: String::new(),
+            previous: false,
+        };
+        assert_eq!(evening.request(), ("白班", false));
     }
 
     #[test]

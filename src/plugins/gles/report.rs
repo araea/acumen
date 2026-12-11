@@ -47,11 +47,14 @@ pub enum Outcome {
 
 /// 取一份统计并发出去。`fallback` 是收件箱带来的全量文字：站点摘要取不到时用它。
 ///
-/// 只发一次；要不要记发件记录、失败后隔多久重试，由调用方决定。
+/// `previous` 请求上一生产日：07:00 的夜班交班与 07:06 的已结束周期都取上一日。
+/// 站点不支持或没有确认这一口径时不当成 0 单：未筛选订阅退回收件箱文字，
+/// 筛选订阅返回可重试错误。只发一次；发件记录与重试由调用方决定。
 pub async fn deliver(
     c: &Config,
     route: &Subscription,
     view: &str,
+    previous: bool,
     fallback: Option<&str>,
 ) -> Outcome {
     let view = if view.trim().is_empty() {
@@ -61,6 +64,9 @@ pub async fn deliver(
     };
     let query = route.summary_query();
     let mut params: Vec<(&str, &str)> = vec![("view", view)];
+    if previous {
+        params.push(("previous", "1"));
+    }
     params.extend(query.iter().map(|(key, value)| (*key, value.as_str())));
     let summary = match timeout(
         Duration::from_secs(20),
@@ -68,7 +74,20 @@ pub async fn deliver(
     )
     .await
     {
-        Ok(Ok(summary)) => Some(summary),
+        Ok(Ok(summary)) => {
+            if previous && !summary.previous {
+                // 老站点会忽略 `previous`，返回新周期（常常是 0 单）。
+                // 宁可退回交班文字或重试，也不把 0 单当成刚结束的周期发出去。
+                crate::warn!(
+                    target: "Plugin/GLES",
+                    "{} {view}统计未确认上一周期，不用它冒充周期",
+                    route.label()
+                );
+                None
+            } else {
+                Some(summary)
+            }
+        }
         Ok(Err(error)) => {
             crate::warn!(target: "Plugin/GLES", "{} {view}统计取不到，改发收件箱文字：{error}", route.label());
             None
@@ -178,6 +197,13 @@ pub async fn deliver(
     }
 }
 
+/// 周期报告只讲**已经结束**的周期。生产日 07:00 换日，所以只有上午的槽位
+/// 有完整周期；19:06 这类时刻的“周期”其实才过半天，和白班交班同一组数字，
+/// 跳过不发。返回 `true` 表示这个时刻值得发已结束周期。
+pub fn period_time_allowed(seconds: u32) -> bool {
+    (7 * 3600..=12 * 3600).contains(&seconds)
+}
+
 /// 北京时间从 `at` 往前看，最近一个已经到点、还在补发窗口内的周期时刻。
 /// 返回 `(槽键, 时刻)`；槽键按站点日期与配置时刻固定，重启后不会重复发。
 pub fn due_period_slots(times: &[String], at: i64) -> Vec<(String, i64)> {
@@ -197,6 +223,9 @@ pub fn due_period_slots(times: &[String], at: i64) -> Vec<(String, i64)> {
         let Some(seconds) = super::parse_clock(time) else {
             continue;
         };
+        if !period_time_allowed(seconds) {
+            continue;
+        }
         let slot = day.timestamp() + i64::from(seconds);
         if slot <= at && at - slot <= GRACE {
             let key = format!(
@@ -224,6 +253,9 @@ pub fn next_reports(times: &[String], at: i64) -> Vec<String> {
         let Some(seconds) = super::parse_clock(time) else {
             continue;
         };
+        if !period_time_allowed(seconds) {
+            continue;
+        }
         let Some(day) = today.and_hms_opt(0, 0, 0) else {
             continue;
         };
@@ -267,7 +299,7 @@ pub fn next_reports(times: &[String], at: i64) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Format, due_period_slots};
+    use super::{Format, due_period_slots, next_reports, period_time_allowed};
     use chrono::TimeZone;
 
     #[test]
@@ -280,16 +312,32 @@ mod tests {
     }
 
     #[test]
-    fn period_slots_only_fire_inside_the_grace_window() {
+    fn period_slots_only_fire_on_completed_cycles_in_the_morning() {
         let at = crate::clock::beijing()
             .with_ymd_and_hms(2026, 12, 10, 7, 10, 0)
             .single()
             .unwrap()
             .timestamp();
+        // 19:06 的“周期”还没结束，和白班交班同一组数字；只留 07:06。
         let due = due_period_slots(&["07:06".into(), "19:06".into()], at);
         assert_eq!(due.len(), 1);
         assert!(due[0].0.contains("07:06"));
+        let evening = crate::clock::beijing()
+            .with_ymd_and_hms(2026, 12, 10, 19, 10, 0)
+            .single()
+            .unwrap()
+            .timestamp();
+        assert!(due_period_slots(&["07:06".into(), "19:06".into()], evening).is_empty());
         let late = at + 3600;
         assert!(due_period_slots(&["07:06".into()], late).is_empty());
+        assert!(period_time_allowed(7 * 3600));
+        assert!(period_time_allowed(11 * 3600 + 59 * 60));
+        assert!(!period_time_allowed(6 * 3600 + 59 * 60));
+        assert!(period_time_allowed(12 * 3600));
+        // 面板的“下一班”只列次日早上的周期，不在今晚列一条 19:06。
+        let rows = next_reports(&["07:06".into(), "19:06".into()], evening);
+        assert!(rows.iter().any(|row| row.starts_with("周期 12-11 07:06")));
+        assert!(!rows.iter().any(|row| row.contains("19:06")));
+        assert!(rows.iter().any(|row| row.starts_with("夜班交班")));
     }
 }

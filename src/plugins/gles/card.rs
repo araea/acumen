@@ -132,6 +132,12 @@ pub struct OrderView {
     pub board: String,
     pub outbound: String,
     pub direction: String,
+    /// VIN 后六位起止车号。站点 3.12 起随事件下发；旧站点或旧快照留空。
+    pub vin_start: String,
+    pub vin_end: String,
+    pub vin_missing: i64,
+    /// 多段车号（补板 / 跨批次共板）；单段时为空。
+    pub vin_segments: Vec<Vec<String>>,
     /// 出单时间（Unix 秒）。
     pub created: i64,
     /// 站点已经渲染好的正文，一段一个序。
@@ -851,6 +857,7 @@ fn parse_sequence(text: &str, view: &OrderView) -> ParsedSection {
         if line.starts_with("批次")
             || line.starts_with("原库位")
             || line.starts_with("目标库位")
+            || line.starts_with("车号")
             || line.starts_with("出单 ")
             || line.starts_with("出库单")
             || line.starts_with("地址与明细")
@@ -949,6 +956,13 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
     for fact in &section.facts {
         facts.push_str(&format!(r#"<div class="osum">{}</div>"#, esc(fact)));
     }
+    // 站点正文已带「车号」时由上面的 facts 原样展示；老站点没有这一行时
+    // 用事件里的结构化 VIN 补一条，不让最新版排序台的核心信息在卡片上消失。
+    if !section.facts.iter().any(|fact| fact.starts_with("车号"))
+        && let Some(vin) = vin_label(view)
+    {
+        facts.push_str(&format!(r#"<div class="osum">{}</div>"#, esc(&vin)));
+    }
     let foot = {
         let mut bits: Vec<String> = Vec::new();
         if section.items.len() > MAX_ORDER_ITEMS {
@@ -993,6 +1007,47 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
         who = esc(&who),
         when = esc(&when),
     )
+}
+
+/// 事件里的 VIN 后六位起止：单段写 `084593–084613`，多段用、连接。
+fn vin_label(view: &OrderView) -> Option<String> {
+    let segments = view
+        .vin_segments
+        .iter()
+        .filter_map(|seg| match seg.as_slice() {
+            [start, end] if !start.is_empty() && !end.is_empty() => Some((start, end)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let text = if !segments.is_empty() {
+        segments
+            .iter()
+            .map(|(start, end)| {
+                if start == end {
+                    (*start).clone()
+                } else {
+                    format!("{start}–{end}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("、")
+    } else if !view.vin_start.is_empty() {
+        if view.vin_start == view.vin_end {
+            view.vin_start.clone()
+        } else {
+            format!("{}–{}", view.vin_start, view.vin_end)
+        }
+    } else {
+        return None;
+    };
+    Some(format!(
+        "车号 {text}{}",
+        if view.vin_missing > 0 {
+            format!("（{} 条待核对）", view.vin_missing)
+        } else {
+            String::new()
+        }
+    ))
 }
 
 fn orders_html(orders: &[OrderView], theme: Theme) -> String {
@@ -1167,6 +1222,30 @@ mod tests {
         assert!(page.contains("6608509493K34"));
         assert!(page.contains("地址 1-37"));
         assert!(page.contains("原版纸单随附"));
+    }
+
+    #[test]
+    fn order_card_shows_vin_even_when_the_site_text_has_no_vin_line() {
+        let view = OrderView {
+            kind: "board".into(),
+            supplier: "美辰".into(),
+            part: "雾灯".into(),
+            board: "RLN261209646226".into(),
+            created: 1_796_758_000,
+            pdf_count: 1,
+            vin_start: "084593".into(),
+            vin_end: "084613".into(),
+            vin_segments: vec![
+                vec!["084593".into(), "084613".into()],
+                vec!["005331".into(), "005331".into()],
+            ],
+            sequences: vec![
+                "第 22 序｜美辰 · 雾灯\n看板 RLN261209646226 · 12-09 18:26 出单\n\n1 种零件 · 1 EA · 1 个地址 · 库位 1P06\n6608509493K34 右｜1 EA｜地址 1".into(),
+            ],
+            ..Default::default()
+        };
+        let page = new_orders_html(&[view], Theme::Light);
+        assert!(page.contains("车号 084593–084613、005331"));
     }
 
     #[test]

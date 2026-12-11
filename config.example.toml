@@ -424,11 +424,11 @@ site_url = "https://120.26.241.127/yuantian/"
 access_token = ""
 reminders_enabled = true
 shift_report_enabled = true
-# 周期报告：按北京时间在下面几个时刻各发一张完整周期统计。
-# 默认错开交班 6 分钟——07:00 交班、07:06 周期，19:00 交班、19:06 周期，
-# 不会两条一起挤在群里；同一订阅两条报告之间至少隔 report_gap_minutes 分钟。
+# 周期报告：只发**已经结束**的生产周期（07:00 换日），默认 07:06 补一张上一周期。
+# 19:06 的“周期”才过半天，和白班交班同一组数字，会被跳过；要发就填 07:00–12:00。
+# 07:00 发夜班交班、19:00 发白班交班；同一订阅两条报告至少隔 report_gap_minutes 分钟。
 period_report_enabled = true
-period_times = ["07:06", "19:06"]
+period_times = ["07:06"]
 report_gap_minutes = 3
 # 新单推送到微信后，把站点按 WMS 原版模板渲染的纸单 PDF 一并发出。
 # 文件名带供应商、部位、序、看板与出库单，现场可直接打印；文本先到，纸单随后补。

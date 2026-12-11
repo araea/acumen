@@ -144,7 +144,7 @@ pub async fn overview(ctx: &Context) -> Value {
         "next": next,
         "views": VIEWS,
         "defaults": {
-            "period_times": ["07:06", "19:06"],
+            "period_times": ["07:06"],
             "report_gap_minutes": 3,
             "push_format": "image",
             "report_format": "image",
@@ -226,8 +226,13 @@ pub async fn save(ctx: &Context, body: Save) -> Result<Value, String> {
         return Err("周期报告时刻最多 8 个".into());
     }
     for time in &body.period_times {
-        if super::parse_clock(time).is_none() {
+        let Some(seconds) = super::parse_clock(time) else {
             return Err(format!("周期报告时刻「{time}」不是有效的 HH:MM"));
+        };
+        if !report::period_time_allowed(seconds) {
+            return Err(format!(
+                "周期报告只发已结束的周期：{time} 不在 07:00–12:00，19 点这类时刻会和白班交班重复"
+            ));
         }
     }
     if !(0..=60).contains(&body.report_gap_minutes) {
@@ -453,7 +458,7 @@ pub async fn test_send(ctx: &Context, body: Trial) -> Result<Value, String> {
     } else {
         "本班"
     };
-    let outcome = report::deliver(&c, &route, view, None).await;
+    let outcome = report::deliver(&c, &route, view, false, None).await;
     match outcome {
         report::Outcome::Accepted => Ok(json!({
             "message": format!("已把 {view} 统计发到 {}。", route.label()),
@@ -488,7 +493,7 @@ mod tests {
     fn default_config_has_period_reports_offset_from_shift() {
         let config = super::super::Config::default();
         assert!(config.period_report_enabled);
-        assert_eq!(config.period_times, ["07:06", "19:06"]);
+        assert_eq!(config.period_times, ["07:06"]);
         assert_eq!(config.report_gap_minutes, 3);
         config.check().expect("默认配置可用");
     }
