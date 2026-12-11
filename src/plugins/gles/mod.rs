@@ -2076,6 +2076,15 @@ fn enqueue_packs(state: &mut Delivery, events: &[Event], push: bool, t: i64) -> 
     state.packs.retain(|_, job| job.created >= t - PDF_KEEP);
     let mut changed = state.packs.len() != before;
     if let Some(job) = state.packs.get_mut(&name) {
+        // 同一任务再次入队时保留已经量好的 mtime/size；否则会把已生成包的清单
+        // 覆盖成 0，App 会把整包误判成「源文件已更新」。
+        let mut items = items;
+        for item in &mut items {
+            if let Some(old) = job.items.iter().find(|old| old.id == item.id) {
+                item.mtime = old.mtime;
+                item.size = old.size;
+            }
+        }
         if job.items != items {
             job.items = items;
             changed = true;
@@ -2848,19 +2857,7 @@ async fn resolve_pack_item(
             || stored.digest.is_empty()
             || stored.digest == item.digest;
         if same && digest_ok && pdf_is_complete(&path).await {
-            let metadata = tokio::fs::metadata(&path)
-                .await
-                .map_err(|error| anyhow!("纸单读不到：{error}"))?;
-            let mtime = metadata
-                .modified()
-                .ok()
-                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|duration| duration.as_millis() as i64)
-                .unwrap_or_else(now_ms);
-            let bytes = tokio::fs::read(&path)
-                .await
-                .map_err(|error| anyhow!("纸单读不回来：{error}"))?;
-            return Ok(Some(((mtime, metadata.len()), bytes)));
+            return read_pack_member(&path).await;
         }
         // 同名文件已经被新版本覆盖：不要拿新内容冒充旧包。
         return Ok(None);
@@ -2877,21 +2874,32 @@ async fn resolve_pack_item(
     }
     // 升级/账本重建后仍可从磁盘恢复。
     if pdf_is_complete(&path).await {
-        let metadata = tokio::fs::metadata(&path)
-            .await
-            .map_err(|error| anyhow!("纸单读不到：{error}"))?;
-        let mtime = metadata
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|duration| duration.as_millis() as i64)
-            .unwrap_or_else(now_ms);
-        let bytes = tokio::fs::read(&path)
-            .await
-            .map_err(|error| anyhow!("纸单读不回来：{error}"))?;
-        return Ok(Some(((mtime, metadata.len()), bytes)));
+        return read_pack_member(&path).await;
     }
     Ok(None)
+}
+
+/// 读一份包成员，并用读完后的 stat 校验大小；文件在读写之间被原子替换时
+/// 宁可下一轮重试，也不把新内容配上旧 mtime 写进清单。
+async fn read_pack_member(path: &Path) -> Result<Option<((i64, u64), Vec<u8>)>> {
+    let bytes = match tokio::fs::read(path).await {
+        Ok(bytes) => bytes,
+        Err(_) => return Ok(None),
+    };
+    let metadata = match tokio::fs::metadata(path).await {
+        Ok(metadata) => metadata,
+        Err(_) => return Ok(None),
+    };
+    if metadata.len() != bytes.len() as u64 || !bytes.starts_with(b"%PDF-") {
+        return Ok(None);
+    }
+    let mtime = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or_else(now_ms);
+    Ok(Some(((mtime, metadata.len()), bytes)))
 }
 
 async fn write_pack_file(path: PathBuf, bytes: Vec<u8>) -> Result<()> {
@@ -4263,9 +4271,18 @@ mod tests {
         assert!(job.name.ends_with(".pdf"));
         assert!(job.send);
         assert_eq!(job.created, 1796894843);
-        // 同一批事实再进来时只更新已有任务，不会生成第二个包。
+        // 同一批事实再进来时只更新已有任务，不会生成第二个包；已经量好的
+        // mtime/size 不能被新入队时的 0 覆盖。
+        {
+            let job = state.packs.values_mut().next().unwrap();
+            job.items[0].mtime = 111;
+            job.items[0].size = 222;
+        }
         assert!(!enqueue_packs(&mut state, &[event], true, 1001));
         assert_eq!(state.packs.len(), 1);
+        let job = state.packs.values().next().unwrap();
+        assert_eq!(job.items[0].mtime, 111);
+        assert_eq!(job.items[0].size, 222);
         // 单份纸单不值得再包一层。
         let single = Event {
             key: "id:one".into(),
