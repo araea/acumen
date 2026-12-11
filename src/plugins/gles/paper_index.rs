@@ -15,8 +15,9 @@ use crate::storage::write_atomic_public;
 /// 文件名与 App 的约定。放在纸单根目录，和月份目录同级。
 pub(crate) const INDEX_FILE: &str = ".zhimei-paper-index.json";
 
-/// 当前索引版本。App 只认 1；以后加字段仍兼容，删改字段才递增。
-const VERSION: i64 = 1;
+/// 当前索引版本。2 起多了 `packs`（打印包清单）；App 认 1 也认 2。
+/// 以后加字段仍兼容，删改字段才递增。
+const VERSION: i64 = 2;
 
 /// 一条纸单事实。字段全部可缺省，App 按需显示。
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -50,12 +51,49 @@ pub(crate) struct Entry {
     pub at: i64,
 }
 
+/// 一份打印包的清单。App 用它知道包里有哪些纸单、各是哪一版；
+/// 打印包本身只是 `打印包/<name>.pdf`，不在这里重复存字节。
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct PackEntry {
+    /// 相对 `知微纸单` 的路径：`打印包/知微打印包-….pdf`。
+    pub path: String,
+    /// 这一批最早一张单的出单时间（Unix 秒）。
+    pub created: i64,
+    pub pages: u32,
+    pub items: Vec<PackItemEntry>,
+    /// 这条清单写入时刻（Unix 秒）。
+    pub at: i64,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct PackItemEntry {
+    pub name: String,
+    pub path: String,
+    pub kind: String,
+    pub supplier: String,
+    pub suppliers: Vec<String>,
+    pub part: String,
+    pub seq: Option<i64>,
+    pub board: String,
+    pub outbound: String,
+    pub direction: String,
+    pub summary: String,
+    pub created: i64,
+    pub event: String,
+    pub digest: String,
+    pub mtime: i64,
+    pub size: u64,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Index {
     version: i64,
     updated_at: i64,
     papers: BTreeMap<String, Entry>,
+    packs: BTreeMap<String, PackEntry>,
 }
 
 /// 写索引的串行锁。纸单补发一次一份，清理与补发也可能同时碰索引；
@@ -88,6 +126,60 @@ pub(crate) async fn remember(root: &Path, name: &str, entry: Entry) -> Result<()
     Ok(())
 }
 
+/// 记一份打印包清单。重复写同一个包名会更新它；包文件已经落盘才会走到这里。
+pub(crate) async fn remember_pack(
+    root: &Path,
+    name: &str,
+    entry: PackEntry,
+) -> Result<()> {
+    let _guard = LOCK.lock().await;
+    let path = root.join(INDEX_FILE);
+    let mut index = read(&path).await.unwrap_or_else(|error| {
+        crate::warn!(target: "Plugin/GLES", "纸单索引读取失败，先重建：{error}");
+        Index::default()
+    });
+    index.version = VERSION;
+    index.updated_at = now();
+    index.packs.insert(name.to_string(), entry);
+    let oldest = now() - 62 * 86_400;
+    index.packs.retain(|_, pack| {
+        let created = if pack.created > 0 { pack.created } else { pack.at };
+        created >= oldest
+    });
+    let raw = serde_json::to_vec(&index)?;
+    write_atomic_public(&path, &raw)
+        .map_err(|error| anyhow!("纸单索引写不进去（{}）：{error}", path.display()))?;
+    Ok(())
+}
+
+/// 读所有打印包清单。索引缺失时返回空表；索引损坏时返回错误，清理逻辑
+/// 据此整轮跳过打印包，避免把「读不出来」当成「没有清单」而误删。
+pub(crate) async fn packs(root: &Path) -> Result<BTreeMap<String, PackEntry>> {
+    let path = root.join(INDEX_FILE);
+    if !path.is_file() {
+        return Ok(BTreeMap::new());
+    }
+    Ok(read(&path).await?.packs)
+}
+
+/// 删除一个打印包清单。包文件被清理后调用；索引本身坏掉时只记日志由下次重建。
+pub(crate) async fn forget_pack(root: &Path, name: &str) -> Result<()> {
+    let _guard = LOCK.lock().await;
+    let path = root.join(INDEX_FILE);
+    if !path.is_file() {
+        return Ok(());
+    }
+    let mut index = read(&path).await?;
+    if index.packs.remove(name).is_none() {
+        return Ok(());
+    }
+    index.updated_at = now();
+    let raw = serde_json::to_vec(&index)?;
+    write_atomic_public(&path, &raw)
+        .map_err(|error| anyhow!("纸单索引写不进去（{}）：{error}", path.display()))?;
+    Ok(())
+}
+
 /// 清掉文件已经不存在的条目。App 扫不到文件就不会显示它，但索引也不该攒着。
 pub(crate) async fn prune(root: &Path) -> Result<()> {
     let _guard = LOCK.lock().await;
@@ -96,9 +188,9 @@ pub(crate) async fn prune(root: &Path) -> Result<()> {
         return Ok(());
     }
     let mut index = read(&path).await?;
-    let before = index.papers.len();
+    let before = index.papers.len() + index.packs.len();
     retain_existing(&mut index, root, now() - 62 * 86_400).await;
-    if index.papers.len() == before {
+    if index.papers.len() + index.packs.len() == before {
         return Ok(());
     }
     index.updated_at = now();
@@ -129,22 +221,43 @@ async fn retain_existing(index: &mut Index, root: &Path, oldest: i64) {
     for name in drop {
         index.papers.remove(&name);
     }
+    let mut drop = Vec::new();
+    for (name, pack) in &index.packs {
+        let created = if pack.created > 0 { pack.created } else { pack.at };
+        if created < oldest {
+            drop.push(name.clone());
+            continue;
+        }
+        let rel = if pack.path.is_empty() {
+            format!("打印包/{name}")
+        } else {
+            pack.path.clone()
+        };
+        if !tokio::fs::metadata(root.join(rel)).await.is_ok_and(|meta| meta.is_file()) {
+            drop.push(name.clone());
+        }
+    }
+    for name in drop {
+        index.packs.remove(&name);
+    }
 }
 
 async fn read(path: &Path) -> Result<Index> {
     let meta = tokio::fs::metadata(path)
         .await
         .map_err(|error| anyhow!("读不到：{error}"))?;
-    ensure!(meta.len() <= 4 * 1024 * 1024, "索引太大");
+    ensure!(meta.len() <= 16 * 1024 * 1024, "索引太大");
     let raw = tokio::fs::read(path)
         .await
         .map_err(|error| anyhow!("读不到：{error}"))?;
-    let index: Index = serde_json::from_slice(&raw)?;
+    let mut index: Index = serde_json::from_slice(&raw)?;
     ensure!(
-        index.version == VERSION,
+        index.version == 1 || index.version == VERSION,
         "索引版本 {} 不认识",
         index.version
     );
+    // 1 的结构是 2 的子集：老索引直接读成新结构，下一次写入自然升级。
+    index.version = VERSION;
     Ok(index)
 }
 
@@ -188,6 +301,37 @@ mod tests {
         let raw = std::fs::read(dir.join(INDEX_FILE)).unwrap();
         let index: Index = serde_json::from_slice(&raw).unwrap();
         assert!(index.papers.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn pack_manifest_round_trips_and_prunes_with_the_file() {
+        let dir = std::env::temp_dir().join(format!("zhimei-pack-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("打印包")).unwrap();
+        let name = "知微打印包-20261210-1310-2份-deadbeef.pdf";
+        std::fs::write(dir.join("打印包").join(name), b"%PDF-1.4\n%%EOF\n").unwrap();
+        let entry = PackEntry {
+            path: format!("打印包/{name}"),
+            created: now(),
+            pages: 3,
+            items: vec![PackItemEntry {
+                name: "美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf".into(),
+                path: "2026-12/美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf".into(),
+                mtime: 123,
+                size: 456,
+                ..Default::default()
+            }],
+            at: now(),
+        };
+        remember_pack(&dir, name, entry).await.unwrap();
+        let read_back = packs(&dir).await.unwrap();
+        assert_eq!(read_back[name].pages, 3);
+        assert_eq!(read_back[name].items[0].mtime, 123);
+        // 文件被删掉后，prune 不再留着这条清单。
+        std::fs::remove_file(dir.join("打印包").join(name)).unwrap();
+        prune(&dir).await.unwrap();
+        assert!(packs(&dir).await.unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

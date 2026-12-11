@@ -65,6 +65,7 @@ pub async fn overview(ctx: &Context) -> Value {
                 "waiting": s.waiting.len(),
                 "pending_pdfs": s.pdfs.len(),
                 "files": s.files.len(),
+                "pending_packs": s.packs.len(),
             })
         })
         .await
@@ -128,6 +129,8 @@ pub async fn overview(ctx: &Context) -> Value {
         "report_gap_minutes": c.report_gap_minutes,
         "pdf_attachments": c.pdf_attachments,
         "pdf_keep_days": c.pdf_keep_days,
+        "print_pack": c.print_pack,
+        "print_pack_push": c.print_pack_push,
         "phone_notifications": c.phone_notifications,
         "push_format": c.push_format,
         "report_format": c.report_format,
@@ -180,6 +183,8 @@ pub struct Save {
     pub report_gap_minutes: i64,
     pub pdf_attachments: bool,
     pub pdf_keep_days: i64,
+    pub print_pack: bool,
+    pub print_pack_push: bool,
     pub phone_notifications: bool,
     pub push_format: String,
     pub report_format: String,
@@ -300,6 +305,11 @@ pub async fn save(ctx: &Context, body: Save) -> Result<Value, String> {
             Toml::Boolean(body.pdf_attachments),
         );
         table.insert("pdf_keep_days".into(), Toml::Integer(body.pdf_keep_days));
+        table.insert("print_pack".into(), Toml::Boolean(body.print_pack));
+        table.insert(
+            "print_pack_push".into(),
+            Toml::Boolean(body.print_pack_push),
+        );
         table.insert(
             "phone_notifications".into(),
             Toml::Boolean(body.phone_notifications),

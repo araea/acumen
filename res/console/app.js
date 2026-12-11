@@ -4221,6 +4221,8 @@
       report_gap_minutes: Number(data.report_gap_minutes || 0),
       pdf_attachments: !!data.pdf_attachments,
       pdf_keep_days: Number(data.pdf_keep_days || 0),
+      print_pack: data.print_pack !== false,
+      print_pack_push: data.print_pack_push !== false,
       phone_notifications: !!data.phone_notifications,
       push_format: data.push_format || "image",
       report_format: data.report_format || "image",
@@ -4338,6 +4340,7 @@
     if (stats.sent_at) bits.push(`上次新单 ${ago(stats.sent_at)}${stats.latency ? ` · 延迟 ${duration(stats.latency)}` : ""}`);
     if (stats.seen) bits.push(`记着 ${stats.seen} 条已推`);
     if (stats.pending_pdfs) bits.push(`待补纸单 ${stats.pending_pdfs} 份`);
+    if (stats.pending_packs) bits.push(`待生成打印包 ${stats.pending_packs} 个`);
     if (stats.waiting) bits.push(`待齐看板 ${stats.waiting} 张`);
     return bits.join(" · ");
   }
@@ -4516,6 +4519,8 @@
           ${glToggle("gl-on-shift", "交班摘要", "07:00 发夜班、19:00 发白班；站点采过边界才发。", d.shift_report_enabled, 'data-gl-global="shift_report_enabled"')}
           ${glToggle("gl-on-period", "周期报告", "按上面的时刻发完整周期统计；默认错开交班 6 分钟。", d.period_report_enabled, 'data-gl-global="period_report_enabled"')}
           ${glToggle("gl-on-pdf", "新单原版纸单", "把 WMS 原版 PDF 一并发到微信，并落到手机 Download/知微纸单。", d.pdf_attachments, 'data-gl-global="pdf_attachments"')}
+          ${glToggle("gl-on-pack", "合并打印包", "一批新单的纸单都落盘后，合成一份 PDF 放到 Download/知微纸单/打印包，手机 App 里点一次「开始打印」整批出纸。", d.print_pack, 'data-gl-global="print_pack"')}
+          ${glToggle("gl-on-pack-push", "打印包发微信", "合并完成后把这份打印包也发到微信；关掉只留给手机 App，群里不多一条文件消息。", d.print_pack_push, 'data-gl-global="print_pack_push"')}
           ${glToggle("gl-on-phone", "手机通知栏", "新单或配送单被微信接受后，在手机上响一句。需 Termux:API。", d.phone_notifications, 'data-gl-global="phone_notifications"')}
           ${glToggle("gl-on-summary-image", "指令出卡片", "群里发「排序统计」时出图；关掉只发文字。", d.summary_image, 'data-gl-global="summary_image"')}
         </div>
@@ -4668,6 +4673,8 @@
         report_gap_minutes: Number(d.report_gap_minutes) || 0,
         pdf_attachments: d.pdf_attachments,
         pdf_keep_days: Number(d.pdf_keep_days) || 0,
+        print_pack: d.print_pack,
+        print_pack_push: d.print_pack_push,
         phone_notifications: d.phone_notifications,
         push_format: d.push_format,
         report_format: d.report_format,

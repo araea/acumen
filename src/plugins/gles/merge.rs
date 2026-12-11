@@ -1,0 +1,357 @@
+//! 把一批纸单按顺序拼成一份可打印的 PDF。
+//!
+//! 这里只做「页面搬运」：沿每份 PDF 的页面树取页，把页面的
+//! `MediaBox / CropBox / Rotate / Resources / Contents / Group / UserUnit`
+//! 以及它们引用到的对象递归复制进新文档；不栅格化、不重画，条码与文字仍是矢量。
+//! 源文档的表单、书签、注释与结构树不参与打印，也不复制。
+//!
+//! 合并失败（加密、损坏、未知结构）时调用方会跳过这一个打印包并保留原版纸单，
+//! 绝不悄悄丢页。页数与输出大小都有上限，防止坏文件把手机内存吃光。
+
+use anyhow::{Result, anyhow, ensure};
+use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
+use std::collections::{HashMap, HashSet};
+
+/// 一个打印包最多搬多少页。纸单场景远小于这个数；封顶只防坏文件。
+const MAX_PAGES: usize = 800;
+/// 单份源文件上限。
+const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
+/// 输出上限。
+const MAX_OUTPUT_BYTES: usize = 192 * 1024 * 1024;
+/// 单份源文档最多有多少个间接对象，防止异常文档把复制过程拖死。
+const MAX_OBJECTS: usize = 200_000;
+
+pub(crate) struct Merged {
+    pub bytes: Vec<u8>,
+    pub pages: usize,
+}
+
+/// 按输入顺序拼成一份 PDF。`inputs` 里每个元素是一份完整 PDF；逐个读入、
+/// 逐个释放，避免整批源文件与复制后的对象同时占两份内存。
+pub(crate) fn merge(inputs: Vec<Vec<u8>>) -> Result<Merged> {
+    ensure!(!inputs.is_empty(), "没有要合并的纸单");
+    let input_count = inputs.len();
+    let mut target = Document::with_version("1.7");
+    let pages_id = target.new_object_id();
+    let catalog_id = target.new_object_id();
+    target.objects.insert(pages_id, Object::Null);
+    target.objects.insert(catalog_id, Object::Null);
+    let mut kids: Vec<Object> = Vec::new();
+    let mut total_pages = 0usize;
+
+    for (index, bytes) in inputs.into_iter().enumerate() {
+        ensure!(
+            bytes.starts_with(b"%PDF-"),
+            "第 {} 份不是 PDF（共 {input_count} 份）",
+            index + 1
+        );
+        ensure!(
+            bytes.len() as u64 <= MAX_INPUT_BYTES,
+            "第 {} 份 PDF 太大",
+            index + 1
+        );
+        let doc = Document::load_mem(&bytes)
+            .map_err(|error| anyhow!("第 {} 份 PDF 解析失败：{error}", index + 1))?;
+        ensure!(!doc.is_encrypted(), "第 {} 份 PDF 已加密", index + 1);
+        ensure!(
+            doc.objects.len() <= MAX_OBJECTS,
+            "第 {} 份 PDF 对象过多",
+            index + 1
+        );
+        let pages: Vec<ObjectId> = doc.get_pages().into_values().collect();
+        ensure!(!pages.is_empty(), "第 {} 份 PDF 没有页面", index + 1);
+        total_pages += pages.len();
+        ensure!(
+            total_pages <= MAX_PAGES,
+            "合并后超过 {MAX_PAGES} 页，请分批打印"
+        );
+
+        let mut memo: HashMap<ObjectId, ObjectId> = HashMap::new();
+        for page_id in pages {
+            let page = doc
+                .get_dictionary(page_id)
+                .map_err(|error| anyhow!("页面字典读不出来：{error}"))?;
+            let media = inherited(&doc, page_id, b"MediaBox")
+                .filter(|media| !media.is_null())
+                .ok_or_else(|| anyhow!("第 {} 份 PDF 的页面没有 MediaBox", index + 1))?;
+            let crop = inherited(&doc, page_id, b"CropBox").filter(|value| !value.is_null());
+            let rotate = inherited(&doc, page_id, b"Rotate").filter(|value| !value.is_null());
+            let resources = inherited(&doc, page_id, b"Resources");
+            let user_unit = inherited(&doc, page_id, b"UserUnit").filter(|value| !value.is_null());
+            let contents = page
+                .get(b"Contents")
+                .ok()
+                .filter(|value| !value.is_null())
+                .cloned();
+            let group = page
+                .get(b"Group")
+                .ok()
+                .filter(|value| !value.is_null())
+                .cloned();
+
+            let mut out = Dictionary::new();
+            out.set("Type", Object::Name(b"Page".to_vec()));
+            out.set("Parent", Object::Reference(pages_id));
+            out.set(
+                "MediaBox",
+                copy(&doc, &media, &mut target, &mut memo)?,
+            );
+            if let Some(crop) = crop {
+                out.set("CropBox", copy(&doc, &crop, &mut target, &mut memo)?);
+            }
+            if let Some(rotate) = rotate {
+                out.set("Rotate", copy(&doc, &rotate, &mut target, &mut memo)?);
+            }
+            out.set(
+                "Resources",
+                match resources.filter(|resources| !resources.is_null()) {
+                    Some(resources) => copy(&doc, &resources, &mut target, &mut memo)?,
+                    None => Object::Dictionary(Dictionary::new()),
+                },
+            );
+            out.set(
+                "Contents",
+                match contents {
+                    Some(contents) => copy(&doc, &contents, &mut target, &mut memo)?,
+                    None => {
+                        // PDF 里的流必须是间接对象；空内容流也一样。
+                        let empty =
+                            target.add_object(Object::Stream(Stream::new(Dictionary::new(), Vec::new())));
+                        Object::Reference(empty)
+                    }
+                },
+            );
+            if let Some(group) = group {
+                out.set("Group", copy(&doc, &group, &mut target, &mut memo)?);
+            }
+            if let Some(user_unit) = user_unit {
+                out.set(
+                    "UserUnit",
+                    copy(&doc, &user_unit, &mut target, &mut memo)?,
+                );
+            }
+            let page_out = target.add_object(Object::Dictionary(out));
+            kids.push(Object::Reference(page_out));
+        }
+    }
+
+    ensure!(total_pages > 0, "没有可打印的页面");
+    let mut pages = Dictionary::new();
+    pages.set("Type", Object::Name(b"Pages".to_vec()));
+    pages.set("Kids", Object::Array(kids));
+    pages.set("Count", Object::Integer(total_pages as i64));
+    target.objects.insert(pages_id, Object::Dictionary(pages));
+
+    let mut catalog = Dictionary::new();
+    catalog.set("Type", Object::Name(b"Catalog".to_vec()));
+    catalog.set("Pages", Object::Reference(pages_id));
+    // 打印对话框默认按页面大小出纸，避免系统把 A4 再缩放一次。
+    let mut viewer = Dictionary::new();
+    viewer.set("PrintScaling", Object::Name(b"AppDefault".to_vec()));
+    catalog.set("ViewerPreferences", Object::Dictionary(viewer));
+    target.objects.insert(catalog_id, Object::Dictionary(catalog));
+    target.trailer.set("Root", Object::Reference(catalog_id));
+
+    let mut bytes = Vec::new();
+    target
+        .save_to(&mut bytes)
+        .map_err(|error| anyhow!("打印包写出失败：{error}"))?;
+    ensure!(
+        bytes.len() <= MAX_OUTPUT_BYTES,
+        "合并后的 PDF 太大，请分批打印"
+    );
+    ensure!(
+        bytes.starts_with(b"%PDF-") && bytes.windows(5).any(|window| window == b"%%EOF"),
+        "打印包写出不完整"
+    );
+    // 独立再解析一遍，确认页数没有在复制中丢失。
+    let check = Document::load_mem(&bytes)
+        .map_err(|error| anyhow!("打印包校验失败：{error}"))?;
+    let count = check.get_pages().len();
+    ensure!(
+        count == total_pages,
+        "打印包页数不一致：应为 {total_pages}，实际 {count}"
+    );
+    Ok(Merged {
+        bytes,
+        pages: total_pages,
+    })
+}
+
+/// 页面属性可能继承自父节点（`/Parent`）。逐层向上找，限制深度，避免坏 PDF 成环。
+fn inherited(doc: &Document, page_id: ObjectId, key: &[u8]) -> Option<Object> {
+    let mut current = page_id;
+    let mut seen = HashSet::new();
+    for _ in 0..32 {
+        if !seen.insert(current) {
+            return None;
+        }
+        let dict = doc.get_dictionary(current).ok()?;
+        if let Ok(value) = dict.get(key) {
+            // 保留引用，让复制器用 memo 共享字体/图片；展开成直接对象会让
+            // 每一页都复制一份相同资源，打印包会大几十倍。
+            return Some(value.clone());
+        }
+        let parent = dict.get(b"Parent").ok()?;
+        current = match parent {
+            Object::Reference(id) => *id,
+            _ => return None,
+        };
+    }
+    None
+}
+
+/// 递归复制一个对象。引用会分配新的对象号；同一个源对象只复制一次，
+/// 因此共享字体、图片不会在输出里变成几十份。
+fn copy(
+    doc: &Document,
+    value: &Object,
+    target: &mut Document,
+    memo: &mut HashMap<ObjectId, ObjectId>,
+) -> Result<Object> {
+    match value {
+        Object::Reference(id) => {
+            if let Some(new_id) = memo.get(id) {
+                return Ok(Object::Reference(*new_id));
+            }
+            let object = doc
+                .get_object(*id)
+                .map_err(|error| anyhow!("缺少对象 {id:?}：{error}"))?;
+            let new_id = target.new_object_id();
+            memo.insert(*id, new_id);
+            target.objects.insert(new_id, Object::Null);
+            let copied = copy(doc, object, target, memo)?;
+            target.objects.insert(new_id, copied);
+            Ok(Object::Reference(new_id))
+        }
+        Object::Array(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(copy(doc, item, target, memo)?);
+            }
+            Ok(Object::Array(out))
+        }
+        Object::Dictionary(dict) => {
+            let mut out = Dictionary::new();
+            for (key, item) in dict.iter() {
+                out.set(key.clone(), copy(doc, item, target, memo)?);
+            }
+            Ok(Object::Dictionary(out))
+        }
+        Object::Stream(stream) => {
+            let mut dict = Dictionary::new();
+            for (key, item) in stream.dict.iter() {
+                // 长度由新流自己写；源引用留着会复制一个无意义的长度对象。
+                if key == b"Length" {
+                    continue;
+                }
+                dict.set(key.clone(), copy(doc, item, target, memo)?);
+            }
+            let mut out = Stream::new(dict, stream.content.clone());
+            out.allows_compression = stream.allows_compression;
+            Ok(Object::Stream(out))
+        }
+        other => Ok(other.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lopdf::dictionary;
+
+    /// 两页 A4，第二页用父节点继承 Resources，验证合并不丢资源与页数。
+    fn sample(label: &str, with_form: bool) -> Vec<u8> {
+        let mut doc = Document::with_version("1.4");
+        let pages_id = doc.new_object_id();
+        let font_id = doc.add_object(dictionary! {
+            "Type" => "Font",
+            "Subtype" => "Type1",
+            "BaseFont" => "Helvetica",
+        });
+        let resources_id = doc.add_object(dictionary! {
+            "Font" => dictionary! { "F1" => font_id },
+        });
+        let content_id = doc.add_object(Stream::new(
+            Dictionary::new(),
+            format!("BT /F1 12 Tf 40 780 Td ({label}) Tj ET").into_bytes(),
+        ));
+        let form_id = if with_form {
+            Some(doc.add_object(dictionary! {
+                "Type" => "Annot",
+                "Subtype" => "Widget",
+                "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+            }))
+        } else {
+            None
+        };
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Contents" => content_id,
+        });
+        let mut kids = vec![page_id.into()];
+        if let Some(form) = form_id {
+            let second = doc.add_object(dictionary! {
+                "Type" => "Page",
+                "Parent" => pages_id,
+                "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+                "Contents" => content_id,
+                "Annots" => vec![form.into()],
+            });
+            kids.push(second.into());
+        }
+        let pages = dictionary! {
+            "Type" => "Pages",
+            "Kids" => kids,
+            "Count" => 2,
+            "Resources" => resources_id,
+        };
+        doc.objects.insert(pages_id, Object::Dictionary(pages));
+        let catalog_id = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+        let mut out = Vec::new();
+        doc.save_to(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn merges_pages_in_order_and_keeps_vector_content() {
+        let first = sample("第一张", false);
+        let second = sample("第二张", true);
+        let merged = merge(vec![first, second]).expect("合并成功");
+        assert_eq!(merged.pages, 3);
+        let doc = Document::load_mem(&merged.bytes).expect("输出能被独立解析");
+        let pages = doc.get_pages();
+        assert_eq!(pages.len(), 3);
+        let content = doc
+            .get_page_content(*pages.get(&1).unwrap())
+            .expect("第一页内容");
+        assert!(String::from_utf8_lossy(&content).contains("第一张"));
+        let content = doc
+            .get_page_content(*pages.get(&2).unwrap())
+            .expect("继承的资源也要能用");
+        assert!(String::from_utf8_lossy(&content).contains("第二张"));
+        // 注释不参与打印，不应被带进输出。
+        for page_id in pages.values() {
+            let page = doc.get_dictionary(*page_id).unwrap();
+            assert!(page.get(b"Annots").is_err());
+        }
+    }
+
+    #[test]
+    fn malformed_or_encrypted_input_fails_instead_of_dropping_pages() {
+        assert!(merge(vec![b"not a pdf".to_vec()]).is_err());
+        let mut doc = Document::load_mem(&sample("x", false)).unwrap();
+        let encrypt_id = doc.add_object(dictionary! { "Filter" => "Standard" });
+        doc.trailer.set("Encrypt", Object::Reference(encrypt_id));
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).unwrap();
+        // 带 /Encrypt 的 PDF 无法在不知口令的情况下解密，直接拒绝而不是丢页。
+        assert!(merge(vec![bytes]).is_err());
+    }
+}
