@@ -70,6 +70,8 @@ struct Ledger {
     total: Totals,
     kinds: BTreeMap<String, Totals>,
     saved_at: i64,
+    /// 上次落盘时已经记下的调用数：没有新调用就不重复写盘。
+    written: u64,
 }
 
 impl Ledger {
@@ -78,6 +80,7 @@ impl Ledger {
             self.date = today.to_string();
             self.total = Totals::default();
             self.kinds.clear();
+            self.written = 0;
         }
     }
 }
@@ -132,6 +135,25 @@ pub(crate) fn record(kind: &str, model: &str, usage: &Usage, peak: bool) {
     }
 }
 
+/// 启动时接回今天的账本。
+///
+/// 只接同一天的：换了日期就从头记，跟上一次进程的日账没有关系。不接的话，
+/// 每次重启都会把「今日已花」清零，预算兜底形同虚设，日账也只剩最后一段。
+pub(crate) async fn load(base: &Path) {
+    let Ok(raw) = tokio::fs::read_to_string(base.join("usage.json")).await else {
+        return;
+    };
+    let Ok(mut saved) = serde_json::from_str::<Ledger>(&raw) else {
+        crate::warn!(target: "Plugin/Ambient/Cost", "用量账本读不出来，从零开始");
+        return;
+    };
+    saved.roll(&today());
+    // 上次进程写下的那份已经落盘；这次有新增才再写。
+    saved.written = saved.total.calls;
+    let mut guard = ledger().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    *guard = saved;
+}
+
 /// 今天到目前为止的合计，给日志与报表用。
 pub(crate) fn today_total() -> Totals {
     let mut guard = ledger().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -151,9 +173,10 @@ pub(crate) async fn flush(base: &Path) {
         let mut guard = ledger().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let today = today();
         guard.roll(&today);
-        if guard.total.calls == 0 {
+        if guard.total.calls == 0 || guard.total.calls == guard.written {
             return;
         }
+        guard.written = guard.total.calls;
         guard.saved_at = chrono::Local::now().timestamp();
         (serde_json::to_vec_pretty(&*guard).ok(), guard.total.calls)
     };

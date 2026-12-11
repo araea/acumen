@@ -3617,6 +3617,7 @@ pub fn init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
         if let Err(error) = setup(&dir).await {
             warn!(target: LOG_TARGET, "群聊搭话资源初始化失败: {error}");
         }
+        cost::load(&dir).await;
         DATA_DIR.set(dir).ok();
         // 先把配置交给世界：第一次启动就按配置里的城市取天气、按年龄定生日，
         // 不必等到第一拍巡检。
