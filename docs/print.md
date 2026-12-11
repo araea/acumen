@@ -110,7 +110,24 @@
 状态，不出纸。单份也可以在行尾「⋯」里标记已打印/未打印。状态会写进共享状态文件，
 知微清理时才会把它算作「已打印」。
 
-**打印**：多选后从最早一单开始，逐个发：
+**合并打印（默认）**：多选后按出单顺序把每份纸单的每一页搬进一份新 PDF，保留原始
+`MediaBox/CropBox/Rotate`、Resources、Contents、透明组与字体；文字和条码仍是矢量，
+不栅格化。华为预览只打开一次，点一次「开始打印」整批出纸：
+
+```
+ACTION_VIEW
+  component = com.huawei.smarthome/com.huawei.smarthome.activity.PrinterLauncherActivity
+  data      = content://com.zhimei.print.paper/merged/<合并任务名>.pdf
+  type      = application/pdf
+  flags     = FLAG_GRANT_READ_URI_PERMISSION
+```
+
+合并 PDF 只存在 App 私有目录（`files/merged/` + `files/merge-jobs.json`），不往纸单目录
+写副本。合并任务用唯一文件名交给华为；`cv81.db` 出现同名记录后，一次把任务里的所有原始
+纸单写为 `printed_at`，再删合并缓存。App 被杀掉/重启后，待核对任务会以横幅出现，可以
+重新核对、整批手动标记或放弃；任务最多留 48 小时，孤儿缓存 1 小时后清理。
+
+**逐份模式**：打印顺序弹层关掉「合并为一份 PDF」后，仍从最早一单开始逐个发：
 
 ```
 ACTION_VIEW
@@ -120,15 +137,17 @@ ACTION_VIEW
   flags     = FLAG_GRANT_READ_URI_PERMISSION
 ```
 
-App 自带只读 `ContentProvider`（不依赖 AndroidX），只暴露 `知微纸单` 下的 PDF；
-Huawei 拿到临时读权限，全程不需要它直接读 Download。若设备上 provider 不可用，再退回
-MediaStore 的 `content://media/external/file/<id>`；两条路都只给 content，不给 file。
+App 自带只读 `ContentProvider`（不依赖 AndroidX），只暴露 `知微纸单` 下的 PDF 与 App
+私有合并缓存；Huawei 拿到临时读权限，全程不需要它直接读 Download。两条路都只给 content，
+不给 file。
 
-**调度**：一次只拉起一个预览。App 在 `onResume` 看到打印会话已返回，就轮询
-`cv81.db` 最多约 15 秒：
+**调度**：合并模式只拉起一个华为预览；逐份模式一次只打开一份。App 在 `onResume` 看到
+打印会话已返回，就轮询 `cv81.db`：
 
-- 找到同文件名、时间不早于文件 mtime 的记录：写 `printed_at`，自动拉起下一份；
-- 找不到：停住，保持未打印，给「重新核对 / 手动标记并继续 / 继续下一份（保持未打印）」；
+- 合并任务：找到同名记录、时间不早于任务创建时间，整批写 `printed_at`，结束任务；
+- 逐份：找到同文件名、时间不早于文件 mtime 的记录，写 `printed_at`，自动拉起下一份；
+- 找不到：停住，保持未打印。合并给「重新核对 / 整批手动标记 / 结束（保持未打印）」；
+  逐份给「重新核对 / 手动标记并继续 / 继续下一份（保持未打印）」；
 - 用户取消预览或 root 读取失败：同样不猜，停住并说明原因。
 
 没有后台常驻；关闭 App 后不再轮询。下次打开时扫描目录 + 数据库，自动补上已出纸状态。
@@ -151,8 +170,11 @@ MediaStore 的 `content://media/external/file/<id>`；两条路都只给 content
 2. 在 `zhimei-print` 仓库构建 APK，装到本机；`appops set com.zhimei.print MANAGE_EXTERNAL_STORAGE allow`。
 3. 在 `知微纸单` 放两份测试 PDF（不同 mtime），打开 App：未打印/已打印分组正确，
    多选、全选、手动标记、状态文件写入正确。
-4. 点打印，确认 Huawei 预览能打开 `content://` PDF；点「开始打印」，返回 App 后
-   `cv81.db` 出现同名记录，App 自动标为已打印并拉起下一份。
+4. 多选点「合并打印」，确认 Huawei 预览能打开 `content://.../merged/...` PDF，
+   页数/范围与合并任务一致；点「开始打印」，返回 App 后 `cv81.db` 出现合并任务名，
+   App 一次把整批标为已打印并清掉合并缓存。
+5. 关掉「合并为一份 PDF」再打印，确认逐份预览、同名记录核对与自动下一份仍正常。
+6. 合并后杀掉 App 再打开，确认「上次合并打印」横幅能补核对；放弃后原始纸单未打印。
 5. 把一份文件改内容（mtime 更新），确认自动回到未打印；把已打印旧文件放超过保留
    天数，确认知微只删有 `printed_at` 的那一份。
 6. WiFi 关闭下重复第 4 步，确认仍能云打印。
