@@ -47,6 +47,9 @@ pub async fn init() -> Result<DatabaseConnection, DbErr> {
         opts.journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Normal)
             .auto_vacuum(SqliteAutoVacuum::Incremental)
+            // 整理、全量重建这类一次性大写入之后，WAL 可能比库还大；给回收后的
+            // 文件设一个上限，下一次 checkpoint 会把它截到这个尺寸以内。
+            .pragma("journal_size_limit", "67108864")
     });
 
     // 设置日志级别（可选）
@@ -110,9 +113,32 @@ async fn migrate(db: &DatabaseConnection) -> Result<(), DbErr> {
                 "数据库整理完成，耗时 {:?}",
                 started.elapsed()
             );
+            // VACUUM 会把整库写进 WAL；不显式收一次，文件可能一直停在一整个库那么大。
+            checkpoint_wal(db).await;
         }
     }
     Ok(())
+}
+
+/// 把 WAL 收回到主库并截断。只用于一次性大写入之后；平时交给 SQLite 自动 checkpoint。
+async fn checkpoint_wal(db: &DatabaseConnection) {
+    let stmt = Statement::from_string(
+        db.get_database_backend(),
+        "PRAGMA wal_checkpoint(TRUNCATE)".to_owned(),
+    );
+    match db.query_one_raw(stmt).await {
+        Ok(Some(row)) => {
+            let busy = row.try_get_by_index::<i64>(0).unwrap_or(0);
+            let pages = row.try_get_by_index::<i64>(2).unwrap_or(0);
+            if busy != 0 {
+                warn!(target: LOG_TARGET, "WAL 暂时收不干净（还有读快照），下次会再收");
+            } else {
+                info!(target: LOG_TARGET, "WAL 已收回，{} 页", pages);
+            }
+        }
+        Ok(None) => {}
+        Err(error) => warn!(target: LOG_TARGET, "WAL 回收失败: {error}"),
+    }
 }
 
 /// `message_records` 上有没有某一列。表还不存在（首次启动）也返回 false。
