@@ -1,5 +1,6 @@
 //! 微信消息面。只读远天站点的消息投影；这里不访问 WMS，也不重算序号或统计。
 mod card;
+pub(crate) mod directory;
 mod merge;
 mod panel;
 mod paper_index;
@@ -17,10 +18,12 @@ use anyhow::{Result, anyhow, ensure};
 use chrono::Timelike;
 use futures_util::future::BoxFuture;
 pub use panel::{
-    Preview as PanelPreview, Save as PanelSave, Trial as PanelTrial, overview as panel_overview,
-    preview as panel_preview, save as panel_save, test_send as panel_test,
+    Preview as PanelPreview, Save as PanelSave, Trial as PanelTrial, health as panel_health,
+    overview as panel_overview, preview as panel_preview, save as panel_save,
+    test_send as panel_test,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use simd_json::derived::{ValueObjectAccess, ValueObjectAccessAsArray, ValueObjectAccessAsScalar};
 use std::{
     collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
@@ -3435,6 +3438,10 @@ pub fn handle(
     writer: LockedWriter,
 ) -> BoxFuture<'static, Result<Option<Context>, PluginError>> {
     Box::pin(async move {
+        // 认领与查 ID 是配置推送目标用的，不落在订阅筛选的范围内：
+        // 新群还没进订阅表时，恰恰最需要它们。
+        let claim = claim_command(&ctx);
+        let wants_id = id_command(&ctx);
         let summary = match_command(&ctx, "排序统计");
         let status = match_command(&ctx, "排序状态");
         let mut is_status = status.is_some();
@@ -3448,7 +3455,7 @@ pub fn handle(
                 is_status = true;
             }
         }
-        if summary_arg.is_none() && !is_status {
+        if summary_arg.is_none() && !is_status && claim.is_none() && !wants_id {
             return Ok(Some(ctx));
         }
         let Some(msg) = ctx.as_message() else {
@@ -3459,6 +3466,39 @@ pub fn handle(
             return Ok(Some(ctx));
         }
         let session = msg.group_id().unwrap_or(msg.user_id());
+
+        if let Some(code) = claim {
+            let name = msg
+                .group_name()
+                .or_else(|| msg.sender_nickname())
+                .unwrap_or("");
+            let who = msg.sender_nickname().unwrap_or("");
+            let text = if code.trim().is_empty() {
+                let prefix = ctx
+                    .config
+                    .read()
+                    .unwrap()
+                    .command_prefix
+                    .first()
+                    .cloned()
+                    .unwrap_or_default();
+                format!(
+                    "用法：先在本机控制台「推给谁 · 找接收人 · 微信认领」生成一枚六位码，\n再在要推送的群里发：{prefix}排序绑定 ABC123"
+                )
+            } else {
+                match directory::redeem(&code, session, name, who).await {
+                    Ok(claim) => directory::claim_text(&claim),
+                    Err(error) => error,
+                }
+            };
+            send_text_pages(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
+            return Ok(None);
+        }
+        if wants_id {
+            let text = id_text(&ctx, writer.clone()).await;
+            send_text_pages(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
+            return Ok(None);
+        }
         let route = c.route_for(session);
         if route.is_none() && !c.commands_anywhere() {
             crate::debug!(
@@ -3578,6 +3618,126 @@ pub fn handle(
         send_text_pages(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
         Ok(None)
     })
+}
+
+/// 认领指令：`排序绑定` / `排序认领`，参数是控制台生成的六位码。
+fn claim_command(ctx: &Context) -> Option<String> {
+    for name in ["排序绑定", "排序认领"] {
+        if let Some(cmd) = match_command(ctx, name) {
+            return Some(extract_text_arg(&cmd.args));
+        }
+        if let Some(arg) = loose_command(ctx, name) {
+            return Some(arg);
+        }
+    }
+    None
+}
+
+/// 查 ID 指令：`排序ID`（大小写都认），也可以写成 `微信ID`。
+fn id_command(ctx: &Context) -> bool {
+    ["排序ID", "排序id", "排序Id", "微信ID", "微信id"]
+        .iter()
+        .any(|name| match_command(ctx, name).is_some() || loose_command(ctx, name).is_some())
+}
+
+/// 把当前会话、被引用的人与被 @ 的人整理成可复制的 ID。
+///
+/// 群里的 ID 对普通群友不是秘密，但也没有白送的道理：群聊里只给号主与管理员查；
+/// 私聊里谁都能看自己的 ID（那本来就是给配置用的）。
+async fn id_text(ctx: &Context, writer: LockedWriter) -> String {
+    let Some(msg) = ctx.as_message() else {
+        return "这条消息查不到会话 ID".into();
+    };
+    let group = msg.group_id();
+    if group.is_some() && !crate::access::is_manager(ctx) {
+        return "只有号主或管理员能查群里的会话 ID；私聊里发这条指令可以看自己的 ID。".into();
+    }
+    let mut items: Vec<(String, String)> = Vec::new();
+    match group {
+        Some(id) => {
+            let name = msg.group_name().unwrap_or("");
+            items.push((
+                if name.is_empty() {
+                    "本群".into()
+                } else {
+                    format!("群「{name}」")
+                },
+                id.to_string(),
+            ));
+        }
+        None => {
+            let name = msg.sender_nickname().unwrap_or("");
+            items.push((
+                if name.is_empty() {
+                    "当前私聊".into()
+                } else {
+                    format!("与「{name}」的私聊")
+                },
+                msg.user_id().to_string(),
+            ));
+        }
+    }
+    // 引用一条消息再发指令：被引用那条的发送者也要能查到。
+    if let Some(quoted) = crate::command::message_reply_id(ctx) {
+        let called = tokio::time::timeout(
+            Duration::from_secs(6),
+            writer.call::<_, serde_json::Value>(
+                ctx,
+                "message.get",
+                serde_json::json!({"channel_id": msg.channel_id(), "message_id": quoted}),
+            ),
+        )
+        .await;
+        if let Ok(Ok(value)) = called {
+            let user = value.get("user").unwrap_or(&value);
+            let id = user
+                .get("id")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+            let name = user
+                .get("name")
+                .and_then(|value| value.as_str())
+                .filter(|name| !name.trim().is_empty())
+                .or_else(|| {
+                    user.get("nick")
+                        .and_then(|value| value.as_str())
+                        .filter(|name| !name.trim().is_empty())
+                })
+                .unwrap_or("");
+            if !id.is_empty() {
+                items.push((format!("被引用：{name}"), id.to_string()));
+            }
+        }
+    }
+    // @ 段里已经有 ID 与显示名，直接收下，不额外问接口。
+    if let crate::event::EventType::Satori(event) = &ctx.event
+        && let Some(segments) = event.get_array("message")
+    {
+        for segment in segments {
+            if segment.get_str("type") != Some("at") {
+                continue;
+            }
+            let Some(data) = segment.get("data") else {
+                continue;
+            };
+            let id = data
+                .get_str("id")
+                .or_else(|| data.get_str("qq"))
+                .map(str::to_string)
+                .or_else(|| data.get_i64("id").map(|id| id.to_string()))
+                .or_else(|| data.get_u64("qq").map(|id| id.to_string()))
+                .unwrap_or_default();
+            if id.is_empty() || id.eq_ignore_ascii_case("all") {
+                continue;
+            }
+            let name = data.get_str("name").unwrap_or("");
+            items.push((format!("被 @：{name}"), id));
+        }
+    }
+    format!(
+        "排序会话 ID\n{}\n\n控制台「推给谁 · 找接收人」可以直接按名字搜，不必记住这串 ID。",
+        directory::id_lines(&items)
+    )
 }
 
 /// 只认整词的全角/半角前缀兜底。`spoken_bodies` 会越过引用回复自带的

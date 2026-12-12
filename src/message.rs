@@ -350,9 +350,10 @@ impl Mentions {
             if segment.get_str("type") != Some("at") {
                 continue;
             }
+            // 知弦（QQ）写在 `qq`，知言（微信）与标准 Satori 写在 `id`。
             if let Some(id) = segment
                 .get("data")
-                .and_then(|data| data.get("qq"))
+                .and_then(|data| data.get("id").or_else(|| data.get("qq")))
                 .and_then(id_text)
             {
                 mentions.note(id);

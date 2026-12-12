@@ -173,6 +173,13 @@ impl<'a> MessageEvent<'a> {
         self.0.get_str("group_id").filter(|id| !id.is_empty())
     }
 
+    /// 群名（事件顺手带的才有）。微信与 QQ 的群消息通常都带；私聊没有。
+    pub fn group_name(&self) -> Option<&'a str> {
+        self.0
+            .get_str("group_name")
+            .filter(|name| !name.trim().is_empty())
+    }
+
     /// 发送者 ID。
     pub fn user_id(&self) -> &'a str {
         self.0.get_str("user_id").unwrap_or("")

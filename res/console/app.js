@@ -2643,11 +2643,11 @@
         }</section>`;
 
     const title = detail && !(detail instanceof Error) ? detail.display : "";
-    return h`<div class="page page-plugins"${title ? h` data-title="${title}"` : ""}>
+    return h`<div class="page page-plugins"${title ? h` data-title="${title}"` : ""}${attr(dual && detail && !(detail instanceof Error) && detail.panel === "gles", "data-workspace")}>
       ${pageHead("插件", h`<span id="plugin-head-summary">${plugins.headline()}</span>`, {
         actions: h`<a class="btn btn-text btn-small" href="#/settings/scopes">${icon("filter_alt")}群聊范围</a>`,
       })}
-      <div class="split"${attr(dual, "data-dual")}>
+      <div class="split"${attr(dual, "data-dual")}${attr(dual && detail && !(detail instanceof Error) && detail.panel === "gles", "data-workspace")}>
         <div class="split-list">
           <div class="plugin-toolbar">
             <div class="search">${icon("search")}
@@ -2704,7 +2704,7 @@
             <p class="detail-section">${icon(sectionMeta(plugin.section).icon)}<span>${sectionMeta(plugin.section).name}</span><span class="detail-section-hint">${sectionMeta(plugin.section).hint}</span></p>
           </div>`
         : ""}
-      <div class="card">
+      ${plugin.name === "gles" ? "" : h`<div class="card">
         <div class="toggle-row">
           <div class="field">
             <span class="field-label" id="enable-label">启用</span>
@@ -2712,7 +2712,7 @@
           </div>
           ${switchButton(plugin, { labelledby: "enable-label", describedby: "enable-hint" })}
         </div>
-      </div>
+      </div>`}
       ${plugin.scoped === false ? "" : pluginScopeSection(plugin, sub)}
       ${plugin.panel === "oai" ? providersSection(sub) : ""}
       ${plugin.panel === "autoreply" ? rulesSection(sub) : ""}
@@ -4164,33 +4164,10 @@
   /* ==================== §8a GLES 推送面板 ====================
      `[[gles.subscriptions]]` 是数组里的表，通用配置表单只画得出 JSON；旧版又把空数组
      从配置里省掉，所以页面上根本看不见推送目标。这里给 GLES 一块自己的面板：
-     一个接收人一张纸，供应商 / 部位是芯片列表，收什么内容是分段按钮，改完一次保存。
-     预览只回控制台，试发才真发微信。 */
-
-  const gl = {
-    data: null,
-    draft: null,
-    sub: "h3",
-    mounting: 0,
-    saving: false,
-    dirty: false,
-    error: "",
-    preview: null,
-  };
-
-  /** 面板外壳：和开播提醒同一个做法，内容由 `glMount` 异步填进来。 */
-  function glesSection(sub) {
-    clearTimeout(gl.mounting);
-    gl.sub = sub;
-    gl.mounting = setTimeout(() => void glMount(), 0);
-    return h`<section class="section gl" id="gl-panel" aria-labelledby="gl-title" aria-busy="true">
-      <div class="section-head">
-        ${raw(`<${sub} class="section-title" id="gl-title">推送设置</${sub}>`)}
-        <span class="section-meta">按接收人配筛选与内容 · 改完点保存</span>
-      </div>
-      <div id="gl-body"><div class="progress" role="progressbar" aria-label="正在读取 GLES 推送设置"></div></div>
-    </section>`;
-  }
+     一屏先说「此刻怎么样」，再按「推给谁 → 站点与推送」排；接收人默认收起，
+     只留名字、ID 与收什么，点开才改筛选。找不到微信 ID 时不再靠猜：
+     按名字搜通讯录 / 群成员，或在目标会话里发一枚认领码，ID 从微信里自己回来。
+     预览在独立弹层里出图，不把设置页推得更长；试发才真发微信。 */
 
   const GL_VIEWS = ["本班", "白班", "夜班", "周期", "上周期"];
   const GL_FORMAT = [
@@ -4205,13 +4182,44 @@
     ["light", "浅色"],
     ["dark", "深色"],
   ];
+  const gl = {
+    data: null,
+    draft: null,
+    sub: "h3",
+    mounting: 0,
+    saving: false,
+    dirty: false,
+    error: "",
+    health: null,
+    healthBusy: false,
+    expanded: new Set(),
+    folds: new Set(),
+    names: new Map(),
+    finder: null,
+    previewing: false,
+  };
+  let glSeq = 0;
 
   function glDirty() {
     return gl.dirty;
   }
 
+  function glUid() {
+    glSeq += 1;
+    return `r${glSeq}`;
+  }
+
+  function glBlankRoute() {
+    return {
+      target: "", name: "", suppliers: [], parts: [], kinds: [],
+      enabled: true, reminders: true, shift_report: true, period_report: true,
+      format: "", theme: "", uid: glUid(),
+    };
+  }
+
   function glFreshDraft(data) {
     return {
+      enabled: data.enabled !== false,
       site_url: data.site_url || "",
       access_token: "",
       reminders_enabled: !!data.reminders_enabled,
@@ -4226,7 +4234,7 @@
       phone_notifications: !!data.phone_notifications,
       push_format: data.push_format || "image",
       report_format: data.report_format || "image",
-      summary_image: !!data.summary_image,
+      summary_image: data.summary_image !== false,
       summary_theme: data.summary_theme || "auto",
       summary_scale: Number(data.summary_scale || 2.5),
       command_scope: data.command_scope || "any",
@@ -4244,55 +4252,1599 @@
         theme: route.theme || "",
         key: route.key || "",
         stats: route.stats || {},
+        uid: glUid(),
       })),
     };
   }
 
-  /** 芯片列表自己维护隐藏输入；面板重画前先把它们收回草稿，免得刚加的筛选被冲掉。 */
-  function glSyncLists() {
-    if (!gl.draft) return;
-    gl.draft.subscriptions.forEach((route, index) => {
-      const suppliers = $(`#gl-sup-${index}`);
-      const parts = $(`#gl-part-${index}`);
-      if (suppliers) {
-        try { route.suppliers = JSON.parse(suppliers.value || "[]"); } catch {}
-      }
-      if (parts) {
-        try { route.parts = JSON.parse(parts.value || "[]"); } catch {}
-      }
-    });
-    const times = $("#gl-period-times");
-    if (times) {
-      try { gl.draft.period_times = JSON.parse(times.value || "[]"); } catch {}
-    }
+  function glTargetKind(target) {
+    if (!target) return "";
+    const cached = gl.names.get(target);
+    if (cached?.kind) return cached.kind;
+    if (KINDS.group.roster.byId.has(target)) return "group";
+    if (KINDS.user.roster.byId.has(target)) return "user";
+    return target.endsWith("@chatroom") ? "group" : "user";
+  }
+
+  function glTargetName(target) {
+    if (!target) return "";
+    const cached = gl.names.get(target);
+    if (cached?.name) return cached.name;
+    return KINDS.user.roster.byId.get(target)?.name
+      || KINDS.group.roster.byId.get(target)?.name
+      || "";
+  }
+
+  function glTargetNick(target) {
+    if (!target) return "";
+    const cached = gl.names.get(target);
+    if (cached?.nick) return cached.nick;
+    return KINDS.user.roster.byId.get(target)?.alias
+      || KINDS.group.roster.byId.get(target)?.alias
+      || "";
+  }
+
+  function glTargetInfo(target) {
+    return {
+      id: target,
+      name: glTargetName(target),
+      nick: glTargetNick(target),
+      kind: glTargetKind(target),
+    };
   }
 
   function glRouteTitle(route, index) {
     return route.name.trim() || glTargetName(route.target) || `接收人 ${index + 1}`;
   }
 
-  function glTargetName(target) {
-    if (!target) return "";
-    return KINDS.user.roster.byId.get(target)?.name
-      || KINDS.group.roster.byId.get(target)?.name
-      || "";
+  function glFormatLabel(value) {
+    return (GL_FORMAT.find(([id]) => id === (value || "")) || ["", "跟随全局"])[1];
   }
 
-  function glTargetOptions() {
-    const out = [];
-    for (const entry of KINDS.user.roster.list) {
-      out.push({ id: entry.id, name: entry.name || entry.id, alias: entry.alias || "", kind: "好友" });
-    }
-    for (const entry of KINDS.group.roster.list) {
-      out.push({ id: entry.id, name: entry.name || entry.id, alias: entry.alias || "", kind: "群" });
-    }
-    return out;
+  function glThemeLabel(value) {
+    return (GL_THEME.find(([id]) => id === (value || "")) || ["", "跟随全局"])[1];
   }
 
-  function glFillTargets() {
-    const list = $("#gl-targets");
-    if (!list) return;
-    put(list, glTargetOptions().map((entry) => h`<option value="${entry.id}" label="${entry.name}（${entry.kind}）"></option>`));
+  function glThemeGlobalLabel(value) {
+    return ({ auto: "自动", light: "浅色", dark: "深色" })[value] || "自动";
+  }
+
+  function glScopeLabel(value) {
+    return value === "routes" ? "只在推送目标里响应" : "任意微信会话都能查";
+  }
+
+  function glStats(route) {
+    const stats = route.stats || {};
+    const bits = [];
+    if (stats.last_report_at) bits.push(`上次报告 ${ago(stats.last_report_at)}`);
+    if (stats.sent_at) bits.push(`上次新单 ${ago(stats.sent_at)}${stats.latency ? ` · 延迟 ${duration(stats.latency)}` : ""}`);
+    if (stats.waiting) bits.push(`待齐 ${stats.waiting} 张`);
+    if (stats.pending_pdfs) bits.push(`待补纸单 ${stats.pending_pdfs} 份`);
+    if (stats.pending_packs) bits.push(`待生成打印包 ${stats.pending_packs} 个`);
+    return bits.join(" · ");
+  }
+
+  function glShortList(values) {
+    return values.length > 2 ? `${values.slice(0, 2).join("、")} 等 ${values.length} 个` : values.join("、");
+  }
+
+  function glRouteSummary(route) {
+    const content = [
+      route.reminders ? "新单" : "",
+      route.shift_report ? "交班" : "",
+      route.period_report ? "周期" : "",
+    ].filter(Boolean);
+    // 收窄过才写出来；三项都不限时只留一枚「全部」，别让三枚同义芯片占一行。
+    const filters = [];
+    if (route.kinds.length) {
+      filters.push(`类型 ${route.kinds.map((kind) => (kind === "delivery" ? "配送单" : "排序单")).join(" / ")}`);
+    }
+    if (route.suppliers.length) filters.push(`供应商 ${glShortList(route.suppliers)}`);
+    if (route.parts.length) filters.push(`部位 ${glShortList(route.parts)}`);
+    return { content, filters: filters.length ? filters : ["全部"] };
+  }
+
+  function glMini(text, tone = "") {
+    return h`<span class="gl-mini"${tone ? raw(` data-tone="${tone}"`) : ""}>${text}</span>`;
+  }
+
+  function glSwitch(label, checked, attrs = "") {
+    return h`<button class="switch" type="button" role="switch" ${raw(attrs)} aria-checked="${bool(checked)}" aria-label="${label}"></button>`;
+  }
+
+  function glHero() {
+    const data = gl.data;
+    const d = gl.draft;
+    const routes = d?.subscriptions || [];
+    const active = routes.filter((route) => route.enabled).length;
+    const wechat = data?.wechat;
+    const health = gl.health;
+    const token = d?.access_token || data?.token_set;
+    const site = health
+      ? health.label
+      : gl.healthBusy
+        ? "核对中…"
+        : token
+          ? "待核对"
+          : "未设置令牌";
+    const siteTone = health ? (health.ok ? "ok" : "warn") : token ? "" : "warn";
+    const next = data?.next?.[0] || "";
+    const nextTime = (next.match(/\d{2}:\d{2}/) || [])[0] || "—";
+    const nextNote = next.replace(nextTime, "").trim() || "交班与周期都关着";
+    return h`<section class="card gl-hero" aria-labelledby="gl-hero-title">
+      <div class="gl-hero-main">
+        <span class="tile tile-large" data-tone="feed" aria-hidden="true">${icon("gles-mark")}</span>
+        <div class="gl-hero-copy">
+          <p class="gl-eyebrow">GLES 推送</p>
+          <h3 class="gl-hero-title" id="gl-hero-title">
+            <span class="lr-dot ${d?.enabled ? "lr-dot-on" : "lr-dot-off"}" aria-hidden="true"></span>
+            <span>${d?.enabled ? "运行中" : "未启用"}</span>
+          </h3>
+          <p class="gl-hero-sub">${routes.length} 个接收人 · ${active} 条生效${wechat ? ` · 微信 ${wechat.name || wechat.nick || wechat.id} 已连接` : " · 微信未连接"}</p>
+        </div>
+        ${glSwitch("启用 GLES 推送", d?.enabled, 'data-gl-global="enabled"')}
+      </div>
+      <div class="gl-kpis">
+        <div class="gl-kpi">
+          <span class="gl-kpi-label">接收人</span>
+          <strong>${routes.length}</strong>
+          <span class="gl-kpi-note">${active} 条正在推送</span>
+        </div>
+        <div class="gl-kpi">
+          <span class="gl-kpi-label">站点</span>
+          <strong class="gl-kpi-site" data-tone="${siteTone}">${site}</strong>
+          <span class="gl-kpi-note">${health?.detail || (token ? "打开面板时核对一次" : "填上只读令牌后核对")}</span>
+        </div>
+        <div class="gl-kpi">
+          <span class="gl-kpi-label">下一次</span>
+          <strong>${nextTime}</strong>
+          <span class="gl-kpi-note">${nextNote}</span>
+        </div>
+        <div class="gl-kpi">
+          <span class="gl-kpi-label">微信</span>
+          <strong>${wechat ? "已连接" : "未连接"}</strong>
+          <span class="gl-kpi-note">${wechat ? (wechat.name || wechat.nick || wechat.id) : "连上后可按名字找群与人"}</span>
+        </div>
+      </div>
+      <div class="gl-hero-actions">
+        <button class="btn btn-filled" type="button" data-gl-find>${icon("search")}找接收人</button>
+        <button class="btn btn-tonal" type="button" data-gl-preview>${icon("image")}预览卡片</button>
+        <button class="btn btn-text" type="button" data-gl-refresh>${icon("refresh")}刷新状态</button>
+      </div>
+    </section>`;
+  }
+
+  /** 一条折叠设置：摘要先给结论，点开才铺表单。 */
+  function glFold(key, iconName, title, summary, body) {
+    const open = gl.folds.has(key);
+    return h`<details class="gl-fold card" data-gl-fold="${key}"${attr(open, "open")}>
+      <summary class="gl-fold-summary">
+        <span class="gl-fold-icon" aria-hidden="true">${icon(iconName)}</span>
+        <span class="gl-fold-copy">
+          <span class="gl-fold-title">${title}</span>
+          <span class="gl-fold-meta">${summary}</span>
+        </span>
+        <span class="gl-fold-chevron" aria-hidden="true">${icon("keyboard_arrow_down")}</span>
+      </summary>
+      <div class="gl-fold-body">${body}</div>
+    </details>`;
+  }
+
+  function glFields(...items) {
+    return h`<div class="gl-fields">${items}</div>`;
+  }
+
+  function glHealthRow() {
+    const health = gl.health;
+    const tone = health ? (health.ok ? "ok" : "warn") : "";
+    return h`<div class="gl-health" data-tone="${tone}">
+      <span class="lr-dot ${health?.ok ? "lr-dot-on" : health ? "lr-dot-error" : "lr-dot-idle"}" aria-hidden="true"></span>
+      <span class="gl-health-copy">
+        <strong>${health ? health.label : gl.healthBusy ? "正在核对站点…" : "还没核对过"}</strong>
+        <span>${health ? `${health.detail || "站点状态未知"}${health.lag_text ? ` · 滞后 ${health.lag_text}` : ""}` : "只读站点状态，不拖单据、不改仓库数据。"}</span>
+      </span>
+      <button class="btn btn-text btn-small" type="button" data-gl-health aria-busy="${bool(gl.healthBusy)}">${icon("refresh")}核对</button>
+    </div>`;
+  }
+
+  function glSiteBody() {
+    const d = gl.draft;
+    return h`${glHealthRow()}
+      ${glFields(
+        glField("远天排序台地址", "gl-site", d.site_url, { hint: "带路径的 HTTPS 根地址；末尾的斜杠可有可无。", wide: true }),
+        h`<div class="field gl-field gl-wide">
+          <label class="field-label" for="gl-token">站点只读令牌</label>
+          <input class="input mono" id="gl-token" type="password" value="${d.access_token}" placeholder="${gl.data?.token_set ? "已设置；输入新值即替换" : "未设置"}"
+            autocomplete="new-password" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore="true"
+            aria-describedby="gl-token-hint">
+          <span class="field-hint" id="gl-token-hint">不回显已保存的令牌；留空保持原样。只读站点，不碰 WMS 账号。</span>
+        </div>`
+      )}
+      <p class="gl-inline-note">${icon("info")}<span>站点采集成功不等于微信已送达；下面每个接收人的最近投递时间才是送达侧的口径。</span></p>`;
+  }
+
+  function glRhythmBody() {
+    const d = gl.draft;
+    return h`<div class="gl-toggles">
+        ${glToggle("gl-on-reminders", "新单提醒", "明细到齐后才整单推送；没有地址的看板只在手机通知栏响一声。", d.reminders_enabled, 'data-gl-global="reminders_enabled"')}
+        ${glToggle("gl-on-shift", "交班摘要", "07:00 发夜班、19:00 发白班；站点采过边界才发。", d.shift_report_enabled, 'data-gl-global="shift_report_enabled"')}
+        ${glToggle("gl-on-period", "周期报告", "只发已结束的周期（07:00–12:00），07:06 默认发上一完整周期。", d.period_report_enabled, 'data-gl-global="period_report_enabled"')}
+      </div>
+      ${glFields(
+        glField("报告间隔（分钟）", "gl-gap", d.report_gap_minutes, { type: "number", hint: "交班与周期挨得太近时，后一条等一等。0 = 不限制。" })
+      )}
+      ${glTimeEditor(d)}`;
+  }
+
+  function glTimeEditor(d) {
+    const times = [...(d.period_times || [])].sort();
+    return h`<div class="gl-filter gl-times-wrap">
+      <div class="gl-filter-head">
+        <span class="field-label" id="gl-period-times-label">周期报告时刻</span>
+        <span class="field-hint">北京时间 · 只收 07:00–12:00</span>
+      </div>
+      <div class="gl-times" role="group" aria-labelledby="gl-period-times-label">
+        ${times.length
+          ? times.map((time) => h`<button class="chip state gl-tag" type="button" data-gl-time-remove="${time}" aria-label="移除 ${time} 这个周期时刻">${time}<span class="gl-x" aria-hidden="true">×</span></button>`)
+          : h`<span class="gl-empty-inline">留空 = 不发周期报告</span>`}
+      </div>
+      <div class="gl-time-add">
+        <input class="input" id="gl-time-input" type="time" step="60" aria-label="添加周期报告时刻">
+        <button class="btn btn-outlined btn-small" type="button" data-gl-time-add>${icon("add")}添加</button>
+        <span class="field-hint">19 点这类时刻会和白班交班重复，保存时会跳过。</span>
+      </div>
+    </div>`;
+  }
+
+  function glLookBody() {
+    const d = gl.draft;
+    return h`${glFields(
+        glSelect("新单形式", "gl-push-format", d.push_format, glFormatOptions, "图片失败自动退回文字；「图 + 文字」两条都发。"),
+        glSelect("报告形式", "gl-report-format", d.report_format, glFormatOptions, "交班与周期报告用这一项。"),
+        glSelect("卡片主题", "gl-theme", d.summary_theme, (value) => [
+          ["auto", "自动（07–18 浅色）"], ["light", "浅色"], ["dark", "深色"],
+        ].map(([id, label]) => h`<option value="${id}"${attr(id === value, "selected")}>${label}</option>`), "自动按北京时间切换，半夜不糊白光。"),
+        glField("卡片倍率", "gl-scale", d.summary_scale, { type: "number", step: "0.5", hint: "1–4。2.5 倍时成图 1520px 宽，缩略图与全屏都清楚。" })
+      )}
+      <div class="gl-toggles">
+        ${glToggle("gl-on-summary-image", "群里指令出卡片", "发「排序统计」时出图；关掉只发文字。定时推送不受这一项影响。", d.summary_image, 'data-gl-global="summary_image"')}
+      </div>
+      <button class="btn btn-outlined btn-small gl-inline-action" type="button" data-gl-preview>${icon("image")}按当前设置预览一张</button>`;
+  }
+
+  function glPaperBody() {
+    const d = gl.draft;
+    return h`<div class="gl-toggles">
+        ${glToggle("gl-on-pdf", "新单原版纸单", "把 WMS 原版 PDF 一并发到微信，并落到手机 Download/知微纸单。", d.pdf_attachments, 'data-gl-global="pdf_attachments"')}
+        ${glToggle("gl-on-pack", "合并打印包", "一批纸单都落盘后合成一份 PDF，手机 App 里点一次「开始打印」整批出纸。", d.print_pack, 'data-gl-global="print_pack"')}
+        ${glToggle("gl-on-pack-push", "打印包发微信", "合并完成后也把打印包发到微信；关掉只留给手机 App。", d.print_pack_push, 'data-gl-global="print_pack_push"')}
+        ${glToggle("gl-on-phone", "手机通知栏", "新单或配送单被微信接受后，在手机上响一句。需 Termux:API。", d.phone_notifications, 'data-gl-global="phone_notifications"')}
+      </div>
+      ${glFields(
+        glField("纸单保留天数", "gl-keep", d.pdf_keep_days, { type: "number", hint: "只删 App 已核对出纸的；0 = 不自动清理。" })
+      )}`;
+  }
+
+  function glAdvancedBody() {
+    const d = gl.draft;
+    return h`${glFields(
+        glSelect("指令范围", "gl-scope", d.command_scope, (value) => [
+          ["any", "任意微信会话都能查"],
+          ["routes", "只在推送目标里响应"],
+        ].map(([id, label]) => h`<option value="${id}"${attr(id === value, "selected")}>${label}</option>`), "排序统计 / 排序状态 只读站点，不会改仓库数据。")
+      )}
+      <p class="gl-inline-note">${icon("info")}<span>不管这一项怎么选，「排序ID」与「排序绑定」都可用：它们是配置接收人用的，不该被订阅范围挡住。</span></p>`;
+  }
+
+  function glSettings() {
+    const d = gl.draft;
+    const content = [
+      d.reminders_enabled ? "新单" : "",
+      d.shift_report_enabled ? "交班" : "",
+      d.period_report_enabled ? `周期 ${d.period_times.join(" / ") || "未设"}` : "",
+    ].filter(Boolean).join(" · ") || "全部关闭";
+    const look = `${glFormatLabel(d.push_format)} · ${glThemeGlobalLabel(d.summary_theme)} · ${d.summary_scale}×`;
+    const paper = [
+      d.pdf_attachments ? "原版 PDF" : "不发 PDF",
+      d.print_pack ? "打印包" : "不合成包",
+      d.print_pack_push ? "包发微信" : "包只留 App",
+      d.phone_notifications ? "手机通知" : "不响通知",
+      `保留 ${d.pdf_keep_days} 天`,
+    ].join(" · ");
+    return h`<section class="gl-pane" id="gl-settings" aria-labelledby="gl-settings-title">
+      <div class="gl-pane-head">
+        <div>
+          ${raw(`<${gl.sub} class="section-title" id="gl-settings-title">站点与推送</${gl.sub}>`)}
+          <p class="section-meta">改完一次保存 · 群里 /ctl 改的是同一份</p>
+        </div>
+      </div>
+      ${glFold("site", "web", "站点连接", d.site_url.replace(/^https:\/\//, "") + (d.access_token || gl.data?.token_set ? " · 令牌已设置" : " · 还没填令牌"), glSiteBody())}
+      ${glFold("rhythm", "schedule", "推送节奏", content, glRhythmBody())}
+      ${glFold("look", "image", "卡片与形式", look, glLookBody())}
+      ${glFold("paper", "receipt_long", "纸单与打印", paper, glPaperBody())}
+      ${glFold("advanced", "tune", "高级", `指令 ${glScopeLabel(d.command_scope)}`, glAdvancedBody())}
+    </section>`;
+  }
+
+  function glTagEditor(route, index, field, label, suggestions) {
+    const values = route[field] || [];
+    const fresh = [...new Set(suggestions || [])]
+      .filter((value) => value && !values.includes(value))
+      .slice(0, 8);
+    return h`<div class="gl-filter">
+      <div class="gl-filter-head">
+        <span class="field-label" id="gl-${field}-${index}-label">只看${label}</span>
+        <span class="field-hint">${values.length ? `只推这 ${values.length} 个` : "留空 = 不限"}</span>
+      </div>
+      <div class="gl-tags" role="group" aria-labelledby="gl-${field}-${index}-label">
+        ${values.map((value) => h`<button class="chip state gl-tag" type="button" data-gl-tag-remove="${index}:${field}" data-value="${value}" aria-label="移除 ${value}">${value}<span class="gl-x" aria-hidden="true">×</span></button>`)}
+        <span class="gl-tag-add">
+          <input class="input gl-tag-input" data-gl-tag-input="${index}:${field}" placeholder="添加${label}" aria-label="添加${label}" autocomplete="off" spellcheck="false" enterkeyhint="done">
+          <button class="icon-btn" type="button" data-gl-tag-add="${index}:${field}" aria-label="添加${label}">${icon("add")}</button>
+        </span>
+      </div>
+      ${fresh.length ? h`<div class="gl-common">
+        <span class="field-hint">常用</span>
+        ${fresh.map((value) => h`<button class="chip" type="button" data-gl-tag-suggest="${index}:${field}" data-value="${value}">${icon("add")}${value}</button>`)}
+      </div>` : ""}
+    </div>`;
+  }
+
+  function glRoute(route, index) {
+    const info = glTargetInfo(route.target);
+    const missing = route.target && KINDS.user.roster.loaded && KINDS.group.roster.loaded
+      && !KINDS.user.roster.byId.has(route.target)
+      && !KINDS.group.roster.byId.has(route.target);
+    const open = gl.expanded.has(route.uid) || !route.target;
+    const summary = glRouteSummary(route);
+    const stats = glStats(route);
+    const kindLabel = info.kind === "group" ? "群" : info.kind === "user" ? "好友" : "";
+    return h`<article class="gl-route card" data-gl-route="${index}" data-gl-uid="${route.uid}" data-kind="${info.kind || "none"}">
+      <div class="gl-route-head">
+        <span class="tile" data-tone="feed" aria-hidden="true">${icon(info.kind === "group" ? "groups" : "person")}</span>
+        <div class="gl-route-copy">
+          <div class="gl-route-title-row">
+            <h4 class="gl-route-title">${glRouteTitle(route, index)}</h4>
+            ${kindLabel ? glMini(kindLabel) : ""}
+            ${!route.enabled ? glMini("已停用", "muted") : ""}
+            ${missing ? glMini("不在好友或群里", "warn") : ""}
+          </div>
+          ${open ? "" : h`<p class="gl-route-id">${route.target ? h`<code>${route.target}</code>` : h`<span class="gl-route-empty">还没有选微信会话</span>`}</p>`}
+          <div class="gl-route-chips">
+            ${summary.content.length
+              ? summary.content.map((text) => glMini(text))
+              : glMini("不推任何内容", "warn")}
+            ${summary.filters.map((text) => glMini(text, "plain"))}
+          </div>
+        </div>
+        ${glSwitch(`启用 ${glRouteTitle(route, index)}`, route.enabled, `data-gl-route-toggle="${index}:enabled"`)}
+      </div>
+      ${open ? h`<div class="gl-route-body">
+        ${route.target
+          ? h`<div class="gl-identity">
+              <span class="tile" data-tone="feed" aria-hidden="true">${icon(info.kind === "group" ? "groups" : "person")}</span>
+              <span class="gl-identity-copy">
+                <input class="input gl-name-input" data-gl-name="${index}" type="text" value="${route.name}"
+                  placeholder="${info.name || "给这个会话起个备注名"}" aria-label="接收人备注名" autocomplete="off" spellcheck="false">
+                <span class="gl-identity-id"><code>${route.target}</code>${info.nick ? h`<span>· ${info.nick}</span>` : ""}</span>
+              </span>
+              <span class="gl-identity-actions">
+                <button class="icon-btn" type="button" data-gl-copy="${route.target}" aria-label="复制微信会话 ID" title="复制 ID">${icon("content_copy")}</button>
+                <button class="btn btn-text btn-small" type="button" data-gl-find-for="${index}">${icon("search")}更换</button>
+              </span>
+            </div>`
+          : h`<div class="gl-line gl-target-line">
+              <label class="field-label" for="gl-target-${index}">微信会话 ID</label>
+              <input class="input mono" id="gl-target-${index}" data-gl-target="${index}" type="text"
+                value="${route.target}" placeholder="好友 wxid_… 或群 …@chatroom" autocomplete="off" spellcheck="false"
+                aria-describedby="gl-target-hint-${index}">
+              <button class="btn btn-outlined btn-small" type="button" data-gl-find-for="${index}">${icon("search")}查找</button>
+              <span class="field-hint" id="gl-target-hint-${index}">按名字找，或在目标会话里发一枚认领码；也可以直接粘贴 ID。</span>
+            </div>`}
+        <div class="gl-line gl-chips" role="group" aria-label="推送内容">
+          <span class="field-label">收什么</span>
+          ${[["reminders", "新单"], ["shift_report", "交班"], ["period_report", "周期"]].map(([key, label]) =>
+            h`<button class="chip state" type="button" data-gl-feature="${index}:${key}" aria-pressed="${bool(route[key])}">${icon("check")}${label}</button>`
+          )}
+          <span class="field-hint">07:00 发夜班、19:00 发白班；周期只发已结束的周期。</span>
+        </div>
+        <div class="gl-line gl-chips" role="group" aria-label="推送类型">
+          <span class="field-label">类型</span>
+          <button class="chip state" type="button" data-gl-kind="${index}:all" aria-pressed="${bool(!route.kinds.length)}">${icon("check")}全部</button>
+          ${[["board", "排序单"], ["delivery", "看板件配送单"]].map(([kind, label]) =>
+            h`<button class="chip state" type="button" data-gl-kind="${index}:${kind}" aria-pressed="${bool(route.kinds.includes(kind))}">${icon("check")}${label}</button>`
+          )}
+        </div>
+        ${glTagEditor(route, index, "suppliers", "供应商", gl.data?.suggestions?.suppliers || [])}
+        ${glTagEditor(route, index, "parts", "部位", gl.data?.suggestions?.parts || [])}
+        <div class="gl-grid gl-route-look">
+          ${glSelect("推送形式", `gl-format-${index}`, route.format, glFormatOptions)}
+          ${glSelect("卡片主题", `gl-theme-${index}`, route.theme, glThemeOptions)}
+        </div>
+        <p class="gl-inline-note">${icon("info")}<span>这两项只管这一条订阅；留空就跟随上面的全局设置。</span></p>
+        <div class="gl-route-foot">
+          <span class="section-meta">${stats || "还没有投递记录"}</span>
+          <span class="actions">
+            <button class="btn btn-tonal btn-small" type="button" data-gl-test="${index}">${icon("send")}试发一张统计</button>
+            <button class="btn btn-text btn-small" type="button" data-gl-preview-route="${index}">${icon("image")}预览</button>
+            <button class="btn btn-text btn-small" type="button" data-gl-allon="${index}" title="所有内容都打开、筛选清空">${icon("check_circle")}全开</button>
+            <button class="btn btn-text btn-small" type="button" data-gl-expand="${index}" aria-expanded="true">收起${icon("keyboard_arrow_down", "gl-expand-icon")}</button>
+            <button class="icon-btn" type="button" data-gl-remove="${index}" aria-label="删除接收人 ${glRouteTitle(route, index)}" title="删除这个接收人">${icon("delete")}</button>
+          </span>
+        </div>
+      </div>` : ""}
+      ${open ? "" : h`<div class="gl-route-foot gl-route-foot-collapsed">
+        <span class="section-meta">${stats || "还没有投递记录"}</span>
+        <span class="actions">
+          <button class="btn btn-text btn-small" type="button" data-gl-allon="${index}" title="所有内容都打开、筛选清空">${icon("check_circle")}全开</button>
+          <button class="btn btn-text btn-small" type="button" data-gl-expand="${index}" aria-expanded="false">设置${icon("keyboard_arrow_down", "gl-expand-icon")}</button>
+        </span>
+      </div>`}
+    </article>`;
+  }
+
+  function glRecipients() {
+    const routes = gl.draft.subscriptions;
+    const active = routes.filter((route) => route.enabled).length;
+    return h`<section class="gl-pane" id="gl-recipients" aria-labelledby="gl-recipients-title">
+      <div class="gl-pane-head">
+        <div>
+          ${raw(`<${gl.sub} class="section-title" id="gl-recipients-title">推给谁 <span class="gl-count">${routes.length}</span></${gl.sub}>`)}
+          <p class="section-meta">${routes.length ? `${active} 条生效 · 一个会话一张卡` : "还没有接收人 —— 先找一个群或好友"}</p>
+        </div>
+        <button class="btn btn-filled btn-small" type="button" data-gl-add>${icon("add")}添加接收人</button>
+      </div>
+      <button class="gl-finder-trigger" type="button" data-gl-find>
+        <span class="tile" data-tone="feed" aria-hidden="true">${icon("search")}</span>
+        <span class="gl-finder-copy">
+          <strong>找微信好友、群或最近会话</strong>
+          <span>按名字、备注或 wxid 搜；不知道 ID 就让它从微信里认领</span>
+        </span>
+        <span class="gl-finder-arrow" aria-hidden="true">${icon("chevron_right")}</span>
+      </button>
+      ${routes.length
+        ? h`<div class="gl-routes">${routes.map((route, index) => glRoute(route, index))}</div>`
+        : h`<div class="gl-empty">
+            ${emptyState("还没有接收人。可以按名字找群或好友，也可以在微信里发一枚认领码，让它自己回来。", "person")}
+            <div class="actions">
+              <button class="btn btn-filled" type="button" data-gl-find>${icon("search")}找接收人</button>
+              <button class="btn btn-outlined" type="button" data-gl-claim>${icon("qr_code_scanner")}在微信里认领</button>
+            </div>
+          </div>`}
+    </section>`;
+  }
+
+  function glSavebar() {
+    return h`<div class="lr-savebar gl-savebar" id="gl-savebar"${attr(!gl.dirty, "hidden")}>
+      <span class="lr-savebar-text" role="status">${icon("edit")}${gl.dirty ? "未保存的改动" : "全部已保存"}</span>
+      <span class="lr-savebar-error" role="alert">${gl.error}</span>
+      <span class="actions">
+        <button class="btn btn-text" type="button" data-gl-discard>放弃</button>
+        <button class="btn btn-filled" type="button" data-gl-save>${icon("check")}保存</button>
+      </span>
+    </div>`;
+  }
+
+  function glPaint(focus = "") {
+    const body = $("#gl-body");
+    if (!body || !gl.draft) return;
+    put(body, h`
+      ${glSavebar()}
+      ${glHero()}
+      <div class="gl-workspace">
+        ${glRecipients()}
+        ${glSettings()}
+      </div>
+      <div class="lr-footer">
+        <p class="note lr-footer-note">${icon("info")}<span>每个接收人收到的内容按「供应商 / 部位 / 类型」收窄，三项之间是「且」；留空就是不限。同一个人写了两条会合并成一条，不会重复推送。站点令牌不回显，留空即保持原样。</span></p>
+      </div>
+    `);
+    if (focus) $(focus)?.focus({ preventScroll: false });
+  }
+
+  function glRepaintIfIdle() {
+    if (!gl.draft) return;
+    const active = document.activeElement;
+    if (active && active.closest("#gl-panel") && active.matches("input, textarea, select")) return;
+    glPaint();
+  }
+
+  function glesSection(sub) {
+    return glMounting(sub);
+  }
+
+  function glMounting(sub) {
+    clearTimeout(gl.mounting);
+    gl.sub = sub;
+    gl.mounting = setTimeout(() => void glMount(), 0);
+    return h`<section class="section gl" id="gl-panel" aria-labelledby="gl-title" aria-busy="true">
+      <h3 class="visually-hidden" id="gl-title">推送设置</h3>
+      <div id="gl-body"><div class="progress" role="progressbar" aria-label="正在读取 GLES 推送设置"></div></div>
+    </section>`;
+  }
+
+  async function glMount() {
+    const panel = $("#gl-panel");
+    if (!panel) return;
+    if (!panel.dataset.bound) {
+      panel.dataset.bound = "";
+      panel.addEventListener("click", glClick);
+      panel.addEventListener("input", glInput);
+      panel.addEventListener("change", glChange);
+      panel.addEventListener("keydown", glKeydown);
+      panel.addEventListener("toggle", glFoldToggle, true);
+    }
+    try {
+      const data = await api("/gles");
+      if (!panel.isConnected) return;
+      gl.data = data;
+      if (!gl.draft || !gl.dirty) {
+        gl.draft = glFreshDraft(data);
+        gl.expanded.clear();
+        for (const route of gl.draft.subscriptions) if (!route.target) gl.expanded.add(route.uid);
+      }
+      glPaint();
+      panel.removeAttribute("aria-busy");
+      void glLoadHealth();
+      void Promise.all([KINDS.user.roster.load(), KINDS.group.roster.load()]).then(() => {
+        if ($("#gl-panel")?.isConnected) glRepaintIfIdle();
+      });
+    } catch (error) {
+      panel.removeAttribute("aria-busy");
+      if (error.status === 401) return;
+      put($("#gl-body"), emptyState(`GLES 推送配置没读出来：${error.message}`, "error"));
+    }
+  }
+
+  async function glLoadHealth() {
+    if (gl.healthBusy) return;
+    gl.healthBusy = true;
+    glRepaintIfIdle();
+    try {
+      gl.health = await api("/gles/health", { timeout: 12000 });
+    } catch (error) {
+      if (error?.status !== 401) gl.health = { ok: false, label: "未核对", detail: error.message || "站点没有回应" };
+    } finally {
+      gl.healthBusy = false;
+      glRepaintIfIdle();
+    }
+  }
+
+  function glPaintSavebar() {
+    const bar = $("#gl-savebar");
+    if (!bar) return;
+    bar.hidden = !gl.dirty;
+    const text = $(".lr-savebar-text", bar);
+    if (text) put(text, h`${icon("edit")}${gl.dirty ? "未保存的改动" : "全部已保存"}`);
+  }
+
+  function glSetError(message) {
+    gl.error = message;
+    const node = $("#gl-savebar .lr-savebar-error");
+    if (node) node.textContent = message;
+  }
+
+  function glMarkDirty() {
+    gl.dirty = true;
+    glPaintSavebar();
+  }
+
+  function glRouteIndex(node) {
+    return Number(node.closest("[data-gl-route]")?.dataset.glRoute);
+  }
+
+  async function glSave(button) {
+    if (gl.saving) return;
+    const d = gl.draft;
+    if (!d.site_url.trim().startsWith("https://")) {
+      glSetError("站点地址要以 https:// 开头。");
+      snackbar("站点地址要以 https:// 开头", "error");
+      return;
+    }
+    for (const time of d.period_times) {
+      if (!/^\d{2}:\d{2}$/.test(time)) {
+        glSetError(`周期时刻「${time}」不是 HH:MM。`);
+        snackbar(`周期时刻「${time}」不是 HH:MM`, "error");
+        return;
+      }
+    }
+    const targets = new Set();
+    for (const [index, route] of d.subscriptions.entries()) {
+      const target = route.target.trim();
+      if (!target) { glSetError(`第 ${index + 1} 个接收人还没选微信会话。`); snackbar("每个接收人都要填微信会话 ID", "error"); return; }
+      if (!/^[A-Za-z0-9@._-]+$/.test(target)) { glSetError(`微信会话 ID「${target}」不合法。`); snackbar(`微信会话 ID「${target}」不合法`, "error"); return; }
+      if (targets.has(target)) { glSetError(`接收人 ${target} 写了两遍，删掉多余的那一条。`); snackbar(`接收人 ${target} 写了两遍`, "error"); return; }
+      targets.add(target);
+      for (const kind of route.kinds) {
+        if (kind !== "board" && kind !== "delivery") { glSetError("推送类型只有排序单 / 看板件配送单。"); return; }
+      }
+    }
+    gl.saving = true;
+    button?.setAttribute("aria-busy", "true");
+    try {
+      const payload = {
+        enabled: d.enabled,
+        site_url: d.site_url.trim(),
+        access_token: String(d.access_token || "").trim(),
+        reminders_enabled: d.reminders_enabled,
+        shift_report_enabled: d.shift_report_enabled,
+        period_report_enabled: d.period_report_enabled,
+        period_times: d.period_times,
+        report_gap_minutes: Number(d.report_gap_minutes) || 0,
+        pdf_attachments: d.pdf_attachments,
+        pdf_keep_days: Number(d.pdf_keep_days) || 0,
+        print_pack: d.print_pack,
+        print_pack_push: d.print_pack_push,
+        phone_notifications: d.phone_notifications,
+        push_format: d.push_format,
+        report_format: d.report_format,
+        summary_image: d.summary_image,
+        summary_theme: d.summary_theme,
+        summary_scale: Number(d.summary_scale) || 2.5,
+        command_scope: d.command_scope,
+        subscriptions: d.subscriptions.map(({ uid, key, stats, ...route }) => route),
+      };
+      const reply = await api("/gles/save", { method: "POST", body: payload, timeout: 60000 });
+      const openTargets = new Set(
+        gl.draft.subscriptions
+          .filter((route) => gl.expanded.has(route.uid))
+          .map((route) => route.target)
+      );
+      gl.data = reply.data;
+      gl.draft = glFreshDraft(reply.data);
+      gl.expanded.clear();
+      for (const route of gl.draft.subscriptions) {
+        if (openTargets.has(route.target)) gl.expanded.add(route.uid);
+      }
+      gl.dirty = false;
+      gl.error = "";
+      gl.health = null;
+      glPaint();
+      snackbar(reply.message || "已保存");
+      void glLoadHealth();
+    } catch (error) {
+      glSetError(error.message || "保存失败");
+      report(error);
+    } finally {
+      gl.saving = false;
+      button?.removeAttribute("aria-busy");
+    }
+  }
+
+  function glDiscard() {
+    gl.draft = glFreshDraft(gl.data);
+    gl.dirty = false;
+    gl.error = "";
+    gl.expanded.clear();
+    glPaint();
+  }
+
+  async function glRefresh() {
+    // 正在改配置时只重新核对站点：整页重读会把没保存的草稿盖掉。
+    if (gl.dirty) {
+      await glLoadHealth();
+      snackbar("已重新核对站点；未保存的改动还在");
+      return;
+    }
+    gl.data = null;
+    gl.draft = null;
+    gl.dirty = false;
+    gl.health = null;
+    gl.error = "";
+    gl.expanded.clear();
+    await glMount();
+  }
+
+  function glUseTarget(item) {
+    const id = String(item?.id || "").trim();
+    if (!id) return;
+    const kind = item.kind || (id.endsWith("@chatroom") ? "group" : "user");
+    gl.names.set(id, { name: item.name || "", nick: item.nick || "", kind });
+    const finder = gl.finder;
+    const mode = finder?.mode || "add";
+    const index = Number(finder?.index ?? -1);
+    let focus = "";
+    let changed = true;
+    if (mode === "change" && index >= 0) {
+      const route = gl.draft.subscriptions[index];
+      if (!route) return;
+      const previous = glTargetName(route.target) || route.target;
+      route.target = id;
+      if (!route.name.trim() || route.name === previous) route.name = item.name || "";
+      route.enabled = true;
+      gl.expanded.add(route.uid);
+      focus = `[data-gl-uid="${CSS.escape(route.uid)}"] [data-gl-expand]`;
+      snackbar(`已换成「${item.name || id}」，记得点保存`);
+    } else {
+      const existing = gl.draft.subscriptions.find((route) => route.target === id);
+      if (existing) {
+        gl.expanded.add(existing.uid);
+        focus = `[data-gl-uid="${CSS.escape(existing.uid)}"] [data-gl-expand]`;
+        changed = false;
+        snackbar("这个会话已经在接收人里了");
+      } else {
+        const route = glBlankRoute();
+        route.target = id;
+        route.name = item.name || "";
+        gl.draft.subscriptions.push(route);
+        gl.expanded.add(route.uid);
+        focus = `[data-gl-uid="${CSS.escape(route.uid)}"] [data-gl-expand]`;
+        snackbar(`已加入「${item.name || id}」，点保存后生效`);
+      }
+    }
+    if (changed) glMarkDirty();
+    glPaint();
+    const dialog = $("#gl-finder");
+    if (dialog?.open) dialog.close();
+    if (focus) setTimeout(() => $(focus)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 30);
+  }
+
+  function glCopy(text, label = "微信 ID") {
+    if (!text) return;
+    void copyText(text, label);
+  }
+
+  function glTagValues(text) {
+    return String(text || "")
+      .split(/[、,，\s]+/)
+      .map((value) => value.trim())
+      .filter(Boolean);
+  }
+
+  function glAddTag(index, field, values, focus = true) {
+    const route = gl.draft.subscriptions[index];
+    if (!route) return;
+    const next = new Set(route[field] || []);
+    for (const value of values) next.add(value);
+    route[field] = [...next];
+    glMarkDirty();
+    glPaint(focus ? `[data-gl-tag-input="${index}:${field}"]` : "");
+  }
+
+  function glRemoveTag(index, field, value) {
+    const route = gl.draft.subscriptions[index];
+    if (!route) return;
+    route[field] = (route[field] || []).filter((item) => item !== value);
+    glMarkDirty();
+    glPaint(`[data-gl-tag-add="${index}:${field}"]`);
+  }
+
+  function glAddTime() {
+    const input = $("#gl-time-input");
+    const value = input?.value || "";
+    if (!/^\d{2}:\d{2}$/.test(value)) { snackbar("先选一个时刻，例如 07:06", "error"); return; }
+    const minutes = Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+    if (minutes < 7 * 60 || minutes > 12 * 60) {
+      snackbar("周期报告只收 07:00–12:00 的时刻；19 点这类会和白班交班重复", "error");
+      return;
+    }
+    const times = new Set(gl.draft.period_times || []);
+    times.add(value);
+    gl.draft.period_times = [...times].sort();
+    glMarkDirty();
+    glPaint("[data-gl-time-add]");
+  }
+
+  function glRemoveTime(value) {
+    gl.draft.period_times = (gl.draft.period_times || []).filter((time) => time !== value);
+    glMarkDirty();
+    glPaint("[data-gl-time-add]");
+  }
+
+  function glFoldToggle(event) {
+    const fold = event.target.closest?.("[data-gl-fold]");
+    if (!fold) return;
+    if (fold.open) gl.folds.add(fold.dataset.glFold);
+    else gl.folds.delete(fold.dataset.glFold);
+  }
+
+  function glClick(event) {
+    const hit = event.target.closest("button, [data-gl-add]");
+    if (!hit) return;
+    if (hit.matches(".switch[data-gl-global], .switch[data-gl-route-toggle]")) {
+      event.preventDefault();
+      const checked = hit.getAttribute("aria-checked") !== "true";
+      hit.setAttribute("aria-checked", bool(checked));
+      if (hit.dataset.glGlobal) gl.draft[hit.dataset.glGlobal] = checked;
+      else {
+        const [index, key] = hit.dataset.glRouteToggle.split(":");
+        const route = gl.draft.subscriptions[Number(index)];
+        if (route) route[key] = checked;
+      }
+      glMarkDirty();
+      glRepaintIfIdle();
+      return;
+    }
+    if (hit.matches("[data-gl-save]")) { event.preventDefault(); return void glSave(hit); }
+    if (hit.matches("[data-gl-discard]")) { event.preventDefault(); return glDiscard(); }
+    if (hit.matches("[data-gl-refresh]")) { event.preventDefault(); return void glRefresh(); }
+    if (hit.matches("[data-gl-health]")) { event.preventDefault(); return void glLoadHealth(); }
+    if (hit.matches("[data-gl-preview]")) { event.preventDefault(); return glPreviewOpen(); }
+    if (hit.matches("[data-gl-preview-route]")) { event.preventDefault(); return glPreviewOpen(Number(hit.dataset.glPreviewRoute)); }
+    if (hit.matches("[data-gl-find]")) { event.preventDefault(); return glFinderOpen({ mode: "add" }); }
+    if (hit.matches("[data-gl-claim]")) { event.preventDefault(); return glFinderOpen({ mode: "add", tab: "claim" }); }
+    if (hit.matches("[data-gl-find-for]")) { event.preventDefault(); return glFinderOpen({ mode: "change", index: Number(hit.dataset.glFindFor) }); }
+    if (hit.matches("[data-gl-add]")) { event.preventDefault(); return glFinderOpen({ mode: "add" }); }
+    if (hit.matches("[data-gl-copy]")) { event.preventDefault(); return glCopy(hit.dataset.glCopy); }
+    if (hit.matches("[data-gl-expand]")) {
+      event.preventDefault();
+      const index = Number(hit.dataset.glExpand);
+      const route = gl.draft.subscriptions[index];
+      if (!route) return;
+      if (gl.expanded.has(route.uid)) gl.expanded.delete(route.uid);
+      else gl.expanded.add(route.uid);
+      return glPaint(`[data-gl-route="${index}"] [data-gl-expand]`);
+    }
+    if (hit.matches("[data-gl-allon]")) {
+      event.preventDefault();
+      const route = gl.draft.subscriptions[Number(hit.dataset.glAllon)];
+      if (!route) return;
+      route.suppliers = []; route.parts = []; route.kinds = [];
+      route.reminders = true; route.shift_report = true; route.period_report = true;
+      route.format = ""; route.theme = ""; route.enabled = true;
+      gl.expanded.add(route.uid);
+      glMarkDirty();
+      glPaint(`[data-gl-route="${hit.dataset.glAllon}"] [data-gl-expand]`);
+      snackbar("已把这个接收人的全部内容打开；记得点保存");
+      return;
+    }
+    if (hit.matches("[data-gl-remove]")) { event.preventDefault(); return void glRemoveRoute(Number(hit.dataset.glRemove)); }
+    if (hit.matches("[data-gl-test]")) { event.preventDefault(); return void glTest(Number(hit.dataset.glTest), hit); }
+    if (hit.matches("[data-gl-tag-remove]")) {
+      event.preventDefault();
+      const [index, field] = hit.dataset.glTagRemove.split(":");
+      return glRemoveTag(Number(index), field, hit.dataset.value || "");
+    }
+    if (hit.matches("[data-gl-tag-add]")) {
+      event.preventDefault();
+      const [index, field] = hit.dataset.glTagAdd.split(":");
+      const input = $(`[data-gl-tag-input="${index}:${field}"]`);
+      const values = glTagValues(input?.value);
+      if (!values.length) { input?.focus(); return; }
+      return glAddTag(Number(index), field, values);
+    }
+    if (hit.matches("[data-gl-tag-suggest]")) {
+      event.preventDefault();
+      const [index, field] = hit.dataset.glTagSuggest.split(":");
+      return glAddTag(Number(index), field, [hit.dataset.value || ""], false);
+    }
+    if (hit.matches("[data-gl-time-add]")) { event.preventDefault(); return glAddTime(); }
+    if (hit.matches("[data-gl-time-remove]")) { event.preventDefault(); return glRemoveTime(hit.dataset.glTimeRemove || ""); }
+    if (hit.matches("[data-gl-feature]")) {
+      event.preventDefault();
+      const [index, key] = hit.dataset.glFeature.split(":");
+      const route = gl.draft.subscriptions[Number(index)];
+      if (!route) return;
+      route[key] = !route[key];
+      hit.setAttribute("aria-pressed", bool(route[key]));
+      glMarkDirty();
+      glRepaintIfIdle();
+      return;
+    }
+    if (hit.matches("[data-gl-kind]")) {
+      event.preventDefault();
+      const [index, kind] = hit.dataset.glKind.split(":");
+      const route = gl.draft.subscriptions[Number(index)];
+      if (!route) return;
+      if (kind === "all") route.kinds = [];
+      else route.kinds = route.kinds.includes(kind) ? route.kinds.filter((item) => item !== kind) : [...route.kinds, kind];
+      glMarkDirty();
+      glRepaintIfIdle();
+    }
+  }
+
+  async function glRemoveRoute(index) {
+    const route = gl.draft.subscriptions[index];
+    if (!route) return;
+    const ok = await confirmAction({
+      title: `删除接收人「${glRouteTitle(route, index)}」？`,
+      body: "保存后不再向这个会话推送任何内容。点「保存」之前，放弃修改仍能救回来。",
+      confirm: "删除",
+      danger: true,
+    });
+    if (!ok) return;
+    gl.draft.subscriptions.splice(index, 1);
+    glMarkDirty();
+    glPaint("[data-gl-add]");
+  }
+
+  function glInput(event) {
+    const t = event.target;
+    if (!gl.draft) return;
+    if (t.dataset.glGlobal) {
+      const key = t.dataset.glGlobal;
+      gl.draft[key] = t.type === "number" ? Number(t.value) : t.value;
+      glMarkDirty();
+      return;
+    }
+    if (t.dataset.glTarget !== undefined) {
+      const route = gl.draft.subscriptions[Number(t.dataset.glTarget)];
+      if (route) route.target = t.value;
+      glMarkDirty();
+      return;
+    }
+    if (t.dataset.glName !== undefined) {
+      const route = gl.draft.subscriptions[Number(t.dataset.glName)];
+      if (route) route.name = t.value;
+      glMarkDirty();
+      return;
+    }
+    const id = t.id;
+    if (!id || !id.startsWith("gl-")) return;
+    if (id === "gl-site") gl.draft.site_url = t.value;
+    else if (id === "gl-scale") gl.draft.summary_scale = Number(t.value);
+    else if (id === "gl-keep") gl.draft.pdf_keep_days = Number(t.value);
+    else if (id === "gl-gap") gl.draft.report_gap_minutes = Number(t.value);
+    else if (id === "gl-token") {
+      gl.draft.access_token = t.value;
+      glMarkDirty();
+      return;
+    } else return;
+    glMarkDirty();
+  }
+
+  function glKeydown(event) {
+    if (event.key !== "Enter") return;
+    const tag = event.target.closest?.("[data-gl-tag-input]");
+    if (tag) {
+      event.preventDefault();
+      const [index, field] = tag.dataset.glTagInput.split(":");
+      const values = glTagValues(tag.value);
+      if (values.length) glAddTag(Number(index), field, values);
+      return;
+    }
+    if (event.target.id === "gl-time-input") {
+      event.preventDefault();
+      glAddTime();
+    }
+  }
+
+  function glChange(event) {
+    const t = event.target;
+    if (!gl.draft) return;
+    const id = t.id;
+    if (!id) return;
+    if (id === "gl-scope") { gl.draft.command_scope = t.value; glMarkDirty(); }
+    else if (id === "gl-push-format") { gl.draft.push_format = t.value; glMarkDirty(); }
+    else if (id === "gl-report-format") { gl.draft.report_format = t.value; glMarkDirty(); }
+    else if (id === "gl-theme") { gl.draft.summary_theme = t.value; glMarkDirty(); }
+    else if (id.startsWith("gl-format-")) {
+      const route = gl.draft.subscriptions[Number(id.slice("gl-format-".length))];
+      if (route) { route.format = t.value; glMarkDirty(); }
+    } else if (id.startsWith("gl-theme-")) {
+      const route = gl.draft.subscriptions[Number(id.slice("gl-theme-".length))];
+      if (route) { route.theme = t.value; glMarkDirty(); }
+    }
+  }
+
+  /* ---------- 预览弹层 ---------- */
+
+  function glPreviewOpen(index = -1) {
+    const dialog = $("#gl-preview");
+    if (!dialog) return;
+    if (dialog.open) dialog.close();
+    const routes = gl.draft?.subscriptions || [];
+    const picked = Number.isInteger(index) && index >= 0 && index < routes.length ? String(index) : "";
+    const opener = document.activeElement;
+    const stop = new AbortController();
+    let busy = false;
+    const state = { view: "本班", target: picked, image: "", text: "", note: "", error: "", zoom: false };
+    const dialogBody = () => h`<div class="sheet-head">
+        <h2 class="dialog-title" id="gl-preview-title" tabindex="-1">卡片预览</h2>
+        <button class="icon-btn state" type="button" data-gl-preview-close aria-label="关闭预览">${icon("close")}</button>
+      </div>
+      <div class="gl-preview-tools">
+        <div class="field">
+          <label class="field-label" for="gl-preview-view">看哪一档</label>
+          <span class="select"><select id="gl-preview-view">${GL_VIEWS.map((view) => h`<option value="${view}"${attr(view === state.view, "selected")}>${view}</option>`)}</select>${icon("keyboard_arrow_down")}</span>
+        </div>
+        <div class="field">
+          <label class="field-label" for="gl-preview-target">用谁的筛选</label>
+          <span class="select"><select id="gl-preview-target">
+            <option value="">全量</option>
+            ${routes.map((route, routeIndex) => h`<option value="${routeIndex}"${attr(String(routeIndex) === state.target, "selected")}>${glRouteTitle(route, routeIndex)}</option>`)}
+          </select>${icon("keyboard_arrow_down")}</span>
+        </div>
+        <button class="btn btn-filled" id="gl-preview-run" type="button" data-gl-preview-run aria-busy="${bool(busy)}">${icon("refresh")}生成</button>
+      </div>
+      <div class="gl-preview-stage" id="gl-preview-stage" data-zoom="${bool(state.zoom)}" aria-live="polite">
+        ${state.error
+          ? h`<p class="note" role="alert">${state.error}</p>`
+          : state.image
+            ? h`<img src="data:image/jpeg;base64,${state.image}" alt="${state.view} 统计卡片预览" decoding="async">`
+            : state.text
+              ? h`<pre class="gl-preview-text">${state.text}</pre>`
+              : h`<div class="gl-preview-loading"><div class="progress" role="progressbar" aria-label="正在生成预览"></div><p class="section-meta">正在让站点取数、本机出图…</p></div>`}
+      </div>
+      <div class="sheet-foot gl-preview-foot">
+        <span class="section-meta" role="status">${state.note || (state.image ? "按当前筛选现出一张，仅回给控制台。" : "预览只读站点，不发微信，也不写入投递记录。")}${state.image ? (state.zoom ? " · 可左右滑动看清整行" : " · 可点「放大」细看") : ""}</span>
+        <span class="actions">
+          ${state.image ? h`<button class="btn btn-text" id="gl-preview-zoom" type="button" data-gl-preview-zoom>${icon("visibility")}${state.zoom ? "缩小" : "放大"}</button>` : ""}
+          ${state.text ? h`<button class="btn btn-text" type="button" data-gl-preview-copy>${icon("content_copy")}复制文字</button>` : ""}
+          <button class="btn btn-text" type="button" data-gl-preview-close>关闭</button>
+        </span>
+      </div>`;
+    const paint = () => {
+      const active = document.activeElement?.id;
+      put(dialog, dialogBody());
+      if (active) $("#" + CSS.escape(active), dialog)?.focus({ preventScroll: true });
+    };
+    const run = async (button) => {
+      if (busy) return;
+      busy = true;
+      state.error = "";
+      state.image = "";
+      state.text = "";
+      state.note = "正在让站点取数、本机出图…";
+      button?.setAttribute("aria-busy", "true");
+      paint();
+      const route = state.target === "" ? null : routes[Number(state.target)];
+      try {
+        const reply = await api("/gles/preview", {
+          method: "POST",
+          timeout: 60000,
+          body: {
+            view: state.view,
+            suppliers: route?.suppliers || [],
+            parts: route?.parts || [],
+            theme: route?.theme || gl.draft.summary_theme,
+            scale: Number(gl.draft.summary_scale) || 2.5,
+          },
+        });
+        state.image = reply.image || "";
+        state.text = reply.text || "";
+        state.note = reply.note || "";
+      } catch (error) {
+        state.error = error.message || "预览失败";
+      } finally {
+        busy = false;
+        if (dialog.open) paint();
+      }
+    };
+    dialog.addEventListener("close", () => {
+      stop.abort();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    }, { once: true });
+    dialog.addEventListener("click", (event) => {
+      const hit = event.target.closest("button");
+      if (!hit) return;
+      if (hit.matches("[data-gl-preview-close]")) { event.preventDefault(); dialog.close(); return; }
+      if (hit.matches("[data-gl-preview-run]")) { event.preventDefault(); void run(hit); return; }
+      if (hit.matches("[data-gl-preview-copy]")) { event.preventDefault(); glCopy(state.text, "文字版统计"); }
+      if (hit.matches("[data-gl-preview-zoom]")) { event.preventDefault(); state.zoom = !state.zoom; paint(); }
+    }, { signal: stop.signal });
+    dialog.addEventListener("change", (event) => {
+      if (event.target.id === "gl-preview-view") state.view = event.target.value;
+      else if (event.target.id === "gl-preview-target") state.target = event.target.value;
+    }, { signal: stop.signal });
+    dialog.showModal();
+    paint();
+    (matchMedia("(pointer: fine)").matches ? $("#gl-preview-title", dialog) : $("#gl-preview-title", dialog))?.focus({ preventScroll: true });
+    void run($("[data-gl-preview-run]", dialog));
+  }
+
+  /* ---------- 找接收人弹层 ---------- */
+
+  const GL_FINDER_TABS = [
+    ["search", "search", "搜索"],
+    ["recent", "history", "最近"],
+    ["members", "groups", "群成员"],
+    ["claim", "qr_code_scanner", "认领"],
+  ];
+
+  function glFinderOpen({ mode = "add", index = -1, tab = "search", group = "" } = {}) {
+    const dialog = $("#gl-finder");
+    if (!dialog) return;
+    if (dialog.open) dialog.close();
+    const token = Symbol("gl-finder");
+    gl.finder = {
+      token,
+      mode,
+      index: Number(index),
+      tab,
+      query: "",
+      results: [],
+      note: "",
+      loading: false,
+      error: "",
+      recent: null,
+      recentBusy: false,
+      group,
+      members: null,
+      memberBusy: false,
+      memberQuery: "",
+      claims: null,
+      claimsBusy: false,
+      claimCode: "",
+      claimError: "",
+      seq: 0,
+      timer: 0,
+      memberTimer: 0,
+      poll: 0,
+    };
+    const opener = document.activeElement;
+    const stop = new AbortController();
+    dialog.addEventListener("close", () => {
+      stop.abort();
+      clearTimeout(gl.finder?.timer);
+      clearTimeout(gl.finder?.memberTimer);
+      clearInterval(gl.finder?.poll);
+      const current = gl.finder?.token === token;
+      if (current) gl.finder = null;
+      if (current && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    }, { once: true });
+    dialog.addEventListener("click", glFinderClick, { signal: stop.signal });
+    dialog.addEventListener("input", glFinderInput, { signal: stop.signal });
+    dialog.addEventListener("change", glFinderChange, { signal: stop.signal });
+    dialog.addEventListener("keydown", glFinderKeydown, { signal: stop.signal });
+    glFinderPaint();
+    dialog.showModal();
+    const focusTarget = matchMedia("(pointer: fine)").matches ? $("#gl-find-q", dialog) : $("#gl-finder-title", dialog);
+    focusTarget?.focus({ preventScroll: true });
+    void glFinderLoadTab(tab);
+  }
+
+  function glFinderPaint() {
+    const dialog = $("#gl-finder");
+    const f = gl.finder;
+    if (!dialog || !f) return;
+    const active = document.activeElement?.id;
+    const activeStart = document.activeElement?.selectionStart;
+    const bodyTop = $(".gl-finder-body", dialog)?.scrollTop || 0;
+    const tabs = h`<div class="gl-finder-tabs" role="group" aria-label="找接收人的方式">
+      ${GL_FINDER_TABS.map(([id, iconName, label]) => h`<button class="chip state" type="button" data-gl-finder-tab="${id}" aria-pressed="${bool(f.tab === id)}">${icon(iconName)}${label}</button>`)}
+    </div>`;
+    let body = "";
+    if (f.tab === "search") body = glFinderSearchBody(f);
+    else if (f.tab === "recent") body = glFinderRecentBody(f);
+    else if (f.tab === "members") body = glFinderMembersBody(f);
+    else body = glFinderClaimBody(f);
+    put(dialog, h`<div class="sheet-head">
+        <h2 class="dialog-title" id="gl-finder-title" tabindex="-1">${f.mode === "change" ? "换一个接收人" : "找接收人"}</h2>
+        <button class="icon-btn state" type="button" data-gl-finder-close aria-label="关闭">${icon("close")}</button>
+      </div>
+      ${tabs}
+      <div class="sheet-body gl-finder-body">${body}</div>
+      <div class="sheet-foot gl-finder-foot">
+        <span class="section-meta">${f.tab === "claim" ? "认领成功后点「添加为接收人」；点保存才生效。" : f.mode === "change" ? "选中后回到设置里换掉这个会话；点保存才生效。" : "选中后加进接收人；点保存才生效。"}</span>
+        <span class="actions"><button class="btn btn-text" type="button" data-gl-finder-close>关闭</button></span>
+      </div>`);
+    const scrollBody = $(".gl-finder-body", dialog);
+    if (scrollBody) scrollBody.scrollTop = bodyTop;
+    if (active) {
+      const node = $("#" + CSS.escape(active), dialog);
+      if (node) {
+        node.focus({ preventScroll: true });
+        if (typeof activeStart === "number" && node.setSelectionRange) {
+          try { node.setSelectionRange(activeStart, activeStart); } catch {}
+        }
+      }
+    }
+  }
+
+  function glFinderSearchBody(f) {
+    return h`<div class="gl-finder-search">
+        <div class="search">${icon("search")}
+          <input class="input" id="gl-find-q" type="search" value="${f.query}" placeholder="名字、备注、群名或 wxid"
+            aria-label="搜索微信好友、群或 wxid" autocomplete="off" spellcheck="false" enterkeyhint="search">
+        </div>
+        <span class="section-meta" role="status">${f.loading ? "正在微信里搜…" : f.error ? "" : f.query.trim() ? `找到 ${f.results.length} 个` : "输入一个字就能搜；群和好友都认名字"}</span>
+      </div>
+      ${f.error ? h`<p class="note gl-finder-note" role="alert">${icon("error-fill")}<span>${f.error}</span></p>` : ""}
+      ${f.note ? h`<p class="note gl-finder-note">${icon("info-fill")}<span>${f.note}</span></p>` : ""}
+      ${f.loading
+        ? h`<div class="gl-finder-loading"><div class="progress" role="progressbar" aria-label="正在搜索"></div></div>`
+        : f.results.length
+          ? h`<div class="group" role="group" aria-label="搜索结果">${f.results.map((item, index) => glFinderRow(item, `s:${index}`))}</div>`
+          : f.query.trim()
+            ? emptyState("没有找到。换个关键词，或者去「按群找人」「微信认领」。", "search")
+            : glFinderHint()}`;
+  }
+
+  function glFinderHint() {
+    return h`<div class="gl-finder-hint">
+      <p class="gl-finder-hint-title">三种找法，按你手上的线索选：</p>
+      <ul class="gl-finder-list">
+        <li><strong>知道名字</strong><span>直接搜备注、昵称或群名；微信通讯录里的群和人都会出来。</span></li>
+        <li><strong>只记得在哪个群</strong><span>去「按群找人」，选一个已加入的群，再按昵称筛成员。</span></li>
+        <li><strong>什么都没有</strong><span>去「微信认领」生成六位码，在目标会话里发一句话，ID 自己回来。</span></li>
+      </ul>
+    </div>`;
+  }
+
+  function glFinderRow(item, key) {
+    const existing = gl.draft?.subscriptions.find((route) => route.target === item.id);
+    const self = gl.data?.wechat?.id === item.id;
+    const kind = item.kind === "group" ? "群" : "好友";
+    return h`<button class="item gl-pick" type="button" data-gl-pick="${key}" data-kind="${item.kind || "user"}"${self ? raw(" disabled") : ""}${existing ? raw(' data-existing="1"') : ""}>
+      <span class="item-leading" aria-hidden="true">${icon(item.kind === "group" ? "groups" : "person")}</span>
+      <span class="item-content">
+        <span class="item-title">${item.name || item.id}${glMini(kind, item.kind === "group" ? "group" : "user")}${self ? glMini("机器人自己", "muted") : existing ? glMini("已添加", "muted") : ""}</span>
+        <span class="item-sub"><span class="mono">${item.id}</span>${item.nick && item.nick !== item.name ? ` · ${item.nick}` : ""}${item.source && item.source !== "微信通讯录" ? ` · ${item.source}` : ""}${item.at ? ` · ${ago(item.at)}` : ""}</span>
+      </span>
+      <span class="item-trailing">${self ? "" : icon(existing ? "check" : "add")}</span>
+    </button>`;
+  }
+
+  function glFinderRecentBody(f) {
+    return h`<div class="gl-finder-search">
+        <p class="section-meta">最近聊过的群和好友；不用先想名字。</p>
+        <button class="btn btn-text btn-small" type="button" data-gl-finder-refresh>${icon("refresh")}刷新</button>
+      </div>
+      ${f.recentBusy
+        ? h`<div class="gl-finder-loading"><div class="progress" role="progressbar" aria-label="正在读取最近会话"></div></div>`
+        : f.recent?.length
+          ? h`<div class="group" role="group" aria-label="最近会话">${f.recent.map((item, index) => glFinderRow(item, `r:${index}`))}</div>`
+          : emptyState(f.recent === null ? "正在读取最近会话…" : "没有读到最近会话；微信可能还没连上。", "history")}`;
+  }
+
+  function glFinderGroups() {
+    const list = KINDS.group.roster.list
+      .filter((entry) => !entry.platform || entry.platform === "wechat")
+      .sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id, "zh-CN"));
+    return list;
+  }
+
+  function glFinderMembersBody(f) {
+    const groups = glFinderGroups();
+    const group = f.group || groups[0]?.id || "";
+    const members = (f.members || []).filter((item) => {
+      const text = `${item.name} ${item.nick} ${item.id}`.toLowerCase();
+      return !f.memberQuery.trim() || text.includes(f.memberQuery.trim().toLowerCase());
+    });
+    return h`<div class="gl-finder-search gl-finder-members-head">
+        <div class="field">
+          <label class="field-label" for="gl-finder-group">先选一个群</label>
+          <span class="select"><select id="gl-finder-group">
+            ${groups.length
+              ? groups.map((entry) => h`<option value="${entry.id}"${attr(entry.id === group, "selected")}>${entry.name || entry.id}</option>`)
+              : h`<option value="">没有读到已加入的微信群</option>`}
+          </select>${icon("keyboard_arrow_down")}</span>
+        </div>
+        <div class="search">${icon("search")}
+          <input class="input" id="gl-find-members-q" type="search" value="${f.memberQuery}" placeholder="在这个群里按昵称筛" aria-label="按昵称筛选群成员" autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+      ${f.memberBusy
+        ? h`<div class="gl-finder-loading"><div class="progress" role="progressbar" aria-label="正在读取群成员"></div></div>`
+        : f.members
+          ? members.length
+            ? h`<div class="group" role="group" aria-label="群成员">${members.map((item, index) => glFinderRow(item, `m:${index}`))}</div>`
+            : emptyState(f.memberQuery ? "这个群里没有匹配的昵称。" : "这个群没有读到成员。", "person")
+          : emptyState("选一个群，读它的成员。", "groups")}`;
+  }
+
+  function glFinderClaimBody(f) {
+    const claims = f.claims || [];
+    const pending = claims.filter((claim) => !claim.claimed);
+    const ready = claims.filter((claim) => claim.claimed);
+    const code = f.claimCode || pending[0]?.code || "";
+    const prefix = gl.data?.prefix || "";
+    const wechat = gl.data?.wechat;
+    return h`<div class="gl-claim">
+      <div class="gl-claim-lead">
+        <span class="tile tile-large" data-tone="feed" aria-hidden="true">${icon("qr_code_scanner")}</span>
+        <div>
+          <h3 class="gl-claim-title">在微信里认领这个会话</h3>
+          <p class="section-meta">不用复制 ID：码从控制台生成，会话从微信里回来。</p>
+        </div>
+      </div>
+      ${!wechat ? h`<p class="note gl-finder-note" role="alert">${icon("warning-fill")}<span>微信暂未连接；连上后再生成认领码，或者回到「搜索」里按名字找。</span></p>` : ""}
+      ${code
+        ? h`<div class="gl-code-card">
+            <span class="field-label">认领码</span>
+            <strong class="gl-code">${code}</strong>
+            <span class="field-hint">15 分钟内有效 · 同一条码只能认领一个会话</span>
+            <div class="gl-code-command">
+              <code>${prefix}排序绑定 ${code}</code>
+              <button class="icon-btn" type="button" data-gl-claim-copy="${prefix}排序绑定 ${code}" aria-label="复制认领指令" title="复制指令">${icon("content_copy")}</button>
+            </div>
+            <ol class="gl-claim-steps">
+              <li>在微信里打开要推送的群或好友。</li>
+              <li>把上面这句发出去（<span class="mono">${prefix}排序绑定 ${code}</span>）。</li>
+              <li>回到这里；认领会自己出现，确认后再加进接收人。</li>
+            </ol>
+            <div class="gl-claim-actions">
+              <span class="gl-claim-wait"><span class="gl-pulse" aria-hidden="true"></span>${pending.length ? "正在等微信里的消息…" : "这枚码已经用过了"}</span>
+              <button class="btn btn-text btn-small" type="button" data-gl-claim-new>${icon("refresh")}换一个码</button>
+            </div>
+          </div>`
+        : h`<div class="gl-claim-actions">
+            <button class="btn btn-filled" type="button" data-gl-claim-new>${icon("add")}生成认领码</button>
+            <span class="section-meta">15 分钟内有效；同一条码只能认领一个会话。</span>
+          </div>`}
+      ${f.claimError ? h`<p class="note gl-finder-note" role="alert">${icon("error-fill")}<span>${f.claimError}</span></p>` : ""}
+      ${f.claimsBusy ? h`<div class="gl-finder-loading"><div class="progress" role="progressbar" aria-label="正在读取认领状态"></div></div>` : ""}
+      ${ready.length ? h`<div class="gl-claimed-list">
+        <p class="subhead">已经认领</p>
+        ${ready.map((claim) => h`<div class="gl-claimed item" data-kind="${claim.kind || "user"}">
+          <span class="item-leading" aria-hidden="true">${icon(claim.kind === "group" ? "groups" : "person")}</span>
+          <span class="item-content">
+            <span class="item-title">${claim.name || claim.target}${glMini(claim.kind === "group" ? "群" : "好友", claim.kind === "group" ? "group" : "user")}</span>
+            <span class="item-sub"><span class="mono">${claim.target}</span>${claim.who ? ` · ${claim.who}` : ""}</span>
+          </span>
+          <button class="btn btn-filled btn-small" type="button" data-gl-claim-add="${claim.code}">添加为接收人</button>
+        </div>`)}
+      </div>` : ""}
+    </div>`;
+  }
+
+  async function glFinderLoadTab(tab) {
+    const f = gl.finder;
+    if (!f) return;
+    f.tab = tab;
+    if (tab === "recent" && f.recent === null) void glFinderRecent();
+    if (tab === "members") {
+      void KINDS.group.roster.load().then(() => {
+        if (!gl.finder) return;
+        if (!gl.finder.group) gl.finder.group = glFinderGroups()[0]?.id || "";
+        glFinderPaint();
+        if (gl.finder?.group && gl.finder.members === null) void glFinderMembers();
+      });
+    }
+    if (tab === "claim") {
+      glFinderStartPoll();
+      void glFinderClaims();
+    }
+  }
+
+  async function glFinderSearch() {
+    const f = gl.finder;
+    if (!f) return;
+    const query = f.query.trim();
+    f.seq += 1;
+    const seq = f.seq;
+    if (!query) {
+      f.results = [];
+      f.loading = false;
+      f.note = "";
+      f.error = "";
+      glFinderPaint();
+      return;
+    }
+    f.loading = true;
+    f.error = "";
+    glFinderPaint();
+    try {
+      const data = await api(`/gles/directory?q=${encodeURIComponent(query)}`);
+      if (!gl.finder || gl.finder.seq !== seq) return;
+      f.results = Array.isArray(data.items) ? data.items : [];
+      f.note = data.note || "";
+    } catch (error) {
+      if (!gl.finder || gl.finder.seq !== seq) return;
+      f.error = error.message || "搜索失败";
+      f.results = [];
+    } finally {
+      if (gl.finder && gl.finder.seq === seq) {
+        f.loading = false;
+        glFinderPaint();
+      }
+    }
+  }
+
+  async function glFinderRecent() {
+    const f = gl.finder;
+    if (!f) return;
+    f.recentBusy = true;
+    glFinderPaint();
+    try {
+      const data = await api("/gles/recent");
+      if (!gl.finder) return;
+      f.recent = Array.isArray(data.items) ? data.items : [];
+    } catch (error) {
+      if (!gl.finder) return;
+      f.recent = [];
+      f.error = error.message || "最近会话读取失败";
+    } finally {
+      if (gl.finder) {
+        f.recentBusy = false;
+        glFinderPaint();
+      }
+    }
+  }
+
+  async function glFinderMembers() {
+    const f = gl.finder;
+    if (!f?.group) return;
+    f.memberBusy = true;
+    f.members = null;
+    glFinderPaint();
+    try {
+      const data = await api(`/gles/members?group=${encodeURIComponent(f.group)}`);
+      if (!gl.finder || gl.finder.group !== f.group) return;
+      f.members = Array.isArray(data.items) ? data.items : [];
+    } catch (error) {
+      if (!gl.finder) return;
+      f.members = [];
+      f.error = error.message || "群成员读取失败";
+    } finally {
+      if (gl.finder) {
+        f.memberBusy = false;
+        glFinderPaint();
+      }
+    }
+  }
+
+  async function glFinderClaims(fresh = false) {
+    const f = gl.finder;
+    if (!f) return;
+    f.claimsBusy = true;
+    f.claimError = "";
+    glFinderPaint();
+    try {
+      if (fresh) await api("/gles/claim", { method: "POST", body: { fresh: true } });
+      let data = await api("/gles/claims");
+      if (!gl.finder) return;
+      f.claims = Array.isArray(data.items) ? data.items : [];
+      // 第一次打开认领页：手上没有未用的码就现生成一枚，省掉一次点击。
+      if (!fresh && !f.claims.some((claim) => !claim.claimed)) {
+        await api("/gles/claim", { method: "POST", body: { fresh: false } });
+        data = await api("/gles/claims");
+        if (!gl.finder) return;
+        f.claims = Array.isArray(data.items) ? data.items : [];
+      }
+      const choose = f.claims.find((claim) => !claim.claimed) || f.claims[0];
+      f.claimCode = choose?.code || "";
+    } catch (error) {
+      if (!gl.finder) return;
+      f.claimError = error.message || "认领码生成失败";
+    } finally {
+      if (gl.finder) {
+        f.claimsBusy = false;
+        glFinderPaint();
+      }
+    }
+  }
+
+  async function glFinderClaimPoll() {
+    const f = gl.finder;
+    if (!f || f.tab !== "claim") return;
+    try {
+      const data = await api("/gles/claims");
+      if (!gl.finder || gl.finder.tab !== "claim") return;
+      const before = JSON.stringify(f.claims || []);
+      f.claims = Array.isArray(data.items) ? data.items : [];
+      if (JSON.stringify(f.claims) !== before) {
+        f.claimCode = f.claims.find((claim) => !claim.claimed)?.code || f.claims[0]?.code || "";
+        glFinderPaint();
+      }
+    } catch {}
+  }
+
+  function glFinderStartPoll() {
+    const f = gl.finder;
+    if (!f || f.poll) return;
+    f.poll = setInterval(() => void glFinderClaimPoll(), 2200);
+  }
+
+  function glFinderPick(key) {
+    const f = gl.finder;
+    if (!f) return;
+    const [where, rawIndex] = String(key).split(":");
+    const index = Number(rawIndex);
+    let item = null;
+    if (where === "s") item = f.results[index];
+    else if (where === "r") item = f.recent?.[index];
+    else if (where === "m") {
+      const needle = f.memberQuery.trim().toLowerCase();
+      const filtered = (f.members || []).filter((entry) => !needle || `${entry.name} ${entry.nick} ${entry.id}`.toLowerCase().includes(needle));
+      item = filtered[index];
+    }
+    if (item) glUseTarget(item);
+  }
+
+  function glFinderClick(event) {
+    const hit = event.target.closest("button");
+    if (!hit) return;
+    if (hit.matches("[data-gl-finder-close]")) { event.preventDefault(); $("#gl-finder")?.close(); return; }
+    if (hit.matches("[data-gl-finder-tab]")) {
+      event.preventDefault();
+      const tab = hit.dataset.glFinderTab;
+      if (!gl.finder || gl.finder.tab === tab) return;
+      gl.finder.tab = tab;
+      clearTimeout(gl.finder.timer);
+      clearTimeout(gl.finder.memberTimer);
+      glFinderPaint();
+      void glFinderLoadTab(tab);
+      if (tab === "claim") glFinderStartPoll();
+      return;
+    }
+    if (hit.matches("[data-gl-pick]")) {
+      event.preventDefault();
+      return glFinderPick(hit.dataset.glPick);
+    }
+    if (hit.matches("[data-gl-finder-refresh]")) {
+      event.preventDefault();
+      if (gl.finder?.tab === "recent") { gl.finder.recent = null; void glFinderRecent(); }
+      else if (gl.finder?.tab === "claim") void glFinderClaims();
+      return;
+    }
+    if (hit.matches("[data-gl-claim-new]")) { event.preventDefault(); return void glFinderClaims(true); }
+    if (hit.matches("[data-gl-claim-copy]")) { event.preventDefault(); return glCopy(hit.dataset.glClaimCopy, "认领指令"); }
+    if (hit.matches("[data-gl-claim-add]")) {
+      event.preventDefault();
+      const claim = gl.finder?.claims?.find((item) => item.code === hit.dataset.glClaimAdd);
+      if (!claim) return;
+      return glUseTarget({ id: claim.target, name: claim.name, kind: claim.kind });
+    }
+    if (hit.matches("[data-gl-copy-id]")) { event.preventDefault(); return glCopy(hit.dataset.glCopyId); }
+  }
+
+  function glFinderInput(event) {
+    const f = gl.finder;
+    if (!f) return;
+    if (event.target.id === "gl-find-q") {
+      f.query = event.target.value;
+      clearTimeout(f.timer);
+      if (!f.query.trim()) {
+        f.results = [];
+        f.loading = false;
+        f.note = "";
+        f.error = "";
+        glFinderPaint();
+        return;
+      }
+      f.timer = setTimeout(() => void glFinderSearch(), 260);
+    } else if (event.target.id === "gl-find-members-q") {
+      f.memberQuery = event.target.value;
+      clearTimeout(f.memberTimer);
+      f.memberTimer = setTimeout(() => glFinderPaint(), 160);
+    }
+  }
+
+  function glFinderChange(event) {
+    const f = gl.finder;
+    if (!f) return;
+    if (event.target.id === "gl-finder-group") {
+      f.group = event.target.value;
+      f.members = null;
+      void glFinderMembers();
+    }
+  }
+
+  function glFinderKeydown(event) {
+    if (event.key !== "Enter") return;
+    if (event.target.id === "gl-find-q") {
+      event.preventDefault();
+      clearTimeout(gl.finder?.timer);
+      void glFinderSearch();
+    } else if (event.target.id === "gl-find-members-q") {
+      event.preventDefault();
+    }
+  }
+
+  /* ---------- 试发 ---------- */
+
+  async function glTest(index, button) {
+    const route = gl.draft.subscriptions[index];
+    if (!route?.target.trim()) { snackbar("先给这个接收人填上微信会话再试发", "error"); return; }
+    const ok = await confirmAction({
+      title: `给「${glRouteTitle(route, index)}」发一张统计？`,
+      body: "会真的发到微信。试发不写入发件记录，也不影响定时报告。",
+      confirm: "发到微信",
+    });
+    if (!ok) return;
+    button?.setAttribute("aria-busy", "true");
+    try {
+      const reply = await api("/gles/test", {
+        method: "POST",
+        timeout: 60000,
+        body: {
+          target: route.target.trim(),
+          view: "本班",
+          suppliers: route.suppliers || [],
+          parts: route.parts || [],
+          theme: route.theme || gl.draft.summary_theme,
+          format: route.format || gl.draft.report_format,
+        },
+      });
+      snackbar(reply.message || "已发出");
+      void glLoadHealth();
+    } catch (error) {
+      report(error);
+    } finally {
+      button?.removeAttribute("aria-busy");
+    }
   }
 
   function glFormatOptions(value) {
@@ -4331,624 +5883,6 @@
       <span class="select"><select id="${id}" ${hint ? h`aria-describedby="${id}-hint"` : ""}>${options(value)}</select>${icon("keyboard_arrow_down")}</span>
       ${hint ? h`<span class="field-hint" id="${id}-hint">${hint}</span>` : ""}
     </div>`;
-  }
-
-  function glStats(route) {
-    const stats = route.stats || {};
-    const bits = [];
-    if (stats.last_report_at) bits.push(`上次报告 ${ago(stats.last_report_at)}`);
-    if (stats.sent_at) bits.push(`上次新单 ${ago(stats.sent_at)}${stats.latency ? ` · 延迟 ${duration(stats.latency)}` : ""}`);
-    if (stats.seen) bits.push(`记着 ${stats.seen} 条已推`);
-    if (stats.pending_pdfs) bits.push(`待补纸单 ${stats.pending_pdfs} 份`);
-    if (stats.pending_packs) bits.push(`待生成打印包 ${stats.pending_packs} 个`);
-    if (stats.waiting) bits.push(`待齐看板 ${stats.waiting} 张`);
-    return bits.join(" · ");
-  }
-
-  function glSuggestionChips(route, index, kind, values) {
-    const current = new Set(route[kind] || []);
-    const fresh = [...new Set(values)].filter((value) => value && !current.has(value)).slice(0, 12);
-    if (!fresh.length) return "";
-    return h`<div class="gl-suggest" aria-label="常用${kind === "suppliers" ? "供应商" : "部位"}">
-      ${fresh.map((value) => h`<button class="chip state" type="button" data-gl-suggest="${index}:${kind}" data-value="${value}">${icon("add")}${value}</button>`)}
-    </div>`;
-  }
-
-  function glRoute(route, index) {
-    const stats = glStats(route);
-    const missing = route.target && KINDS.user.roster.loaded && KINDS.group.roster.loaded
-      && !KINDS.user.roster.byId.has(route.target) && !KINDS.group.roster.byId.has(route.target);
-    return h`<article class="card lr-group gl-route" data-gl-route="${index}">
-      <div class="lr-group-head">
-        <span class="tile" data-tone="feed" aria-hidden="true">${icon("person")}</span>
-        <div class="lr-group-copy">
-          <input class="input gl-name" data-gl-name="${index}" type="text" value="${route.name}" placeholder="备注名，比如「王师傅」"
-            aria-label="接收人备注名" autocomplete="off" spellcheck="false">
-          <p class="lr-group-meta">
-            <span class="section-meta">${route.enabled ? "启用" : "停用"} · ${route.reminders ? "新单" : "不推新单"} · ${route.shift_report ? "交班" : "不推交班"} · ${route.period_report ? "周期" : "不推周期"}</span>
-            ${missing ? h`<span class="lr-warn-text">${icon("warning-fill")}不在好友或已加入的群里，核对一下 ID</span>` : ""}
-          </p>
-        </div>
-        <div class="lr-group-actions">
-          <button class="btn btn-text btn-small" type="button" data-gl-allon="${index}" title="接收人所有内容都打开、筛选清空">${icon("check_circle")}全开</button>
-          <button class="icon-btn" type="button" data-gl-remove="${index}" aria-label="删除接收人 ${glRouteTitle(route, index)}" title="删除这个接收人">${icon("delete")}</button>
-        </div>
-      </div>
-      <div class="gl-route-body">
-        <div class="gl-line">
-          <label class="field-label" for="gl-target-${index}">微信会话 ID</label>
-          <input class="input mono" id="gl-target-${index}" data-gl-target="${index}" type="text" list="gl-targets"
-            value="${route.target}" placeholder="好友 wxid_… 或群 …@chatroom" autocomplete="off" spellcheck="false"
-            aria-describedby="gl-target-hint-${index}">
-          <span class="field-hint" id="gl-target-hint-${index}">从好友或已加入的群里选，也可以直接粘贴微信 ID。</span>
-        </div>
-        <div class="gl-line gl-chips" role="group" aria-label="推送内容">
-          <span class="field-label">收什么</span>
-          ${[["reminders", "新单"], ["shift_report", "交班"], ["period_report", "周期"]].map(([key, label]) =>
-            h`<button class="chip state" type="button" data-gl-feature="${index}:${key}" aria-pressed="${bool(route[key])}">${icon("check")}${label}</button>`
-          )}
-          <span class="field-hint">07:00 发夜班、19:00 发白班；周期只发已结束的周期（07:00–12:00）。</span>
-        </div>
-        <div class="gl-line gl-chips" role="group" aria-label="推送类型">
-          <span class="field-label">类型</span>
-          <button class="chip state" type="button" data-gl-kind="${index}:all" aria-pressed="${bool(!route.kinds.length)}">${icon("check")}全部</button>
-          ${[["board", "排序单"], ["delivery", "看板件配送单"]].map(([kind, label]) =>
-            h`<button class="chip state" type="button" data-gl-kind="${index}:${kind}" aria-pressed="${bool(route.kinds.includes(kind))}">${icon("check")}${label}</button>`
-          )}
-          <span class="field-hint">选「全部」两类都收；也可以只选一类。</span>
-        </div>
-        <div class="gl-filters">
-          ${listEditor({
-            id: `gl-sup-${index}`,
-            head: h`<span class="field-label" id="gl-sup-${index}-label">只看供应商</span><span class="field-hint">留空 = 所有供应商</span>`,
-            title: "供应商",
-            items: route.suppliers,
-            type: "text",
-            mode: "emit",
-          })}
-          ${listEditor({
-            id: `gl-part-${index}`,
-            head: h`<span class="field-label" id="gl-part-${index}-label">只看部位</span><span class="field-hint">留空 = 所有部位</span>`,
-            title: "部位",
-            items: route.parts,
-            type: "text",
-            mode: "emit",
-          })}
-        </div>
-        ${glSuggestionChips(route, index, "suppliers", gl.data?.suggestions?.suppliers || [])}
-        ${glSuggestionChips(route, index, "parts", gl.data?.suggestions?.parts || [])}
-        <div class="gl-grid">
-          ${glSelect("推送形式", `gl-format-${index}`, route.format, glFormatOptions, "跟随全局时用下面的「新单形式」与「报告形式」。")}
-          ${glSelect("卡片主题", `gl-theme-${index}`, route.theme, glThemeOptions, "跟随全局时用下面的「卡片主题」。")}
-        </div>
-        <div class="gl-route-foot">
-          <span class="section-meta">${stats || "还没有投递记录"}</span>
-          <span class="actions">
-            ${glToggle(`gl-enabled-${index}`, "启用这条订阅", "", route.enabled, `data-gl-route-toggle="${index}:enabled"`)}
-          </span>
-        </div>
-        <div class="actions">
-          <button class="btn btn-outlined btn-small" type="button" data-gl-test="${index}">${icon("send")}试发一张统计</button>
-        </div>
-      </div>
-    </article>`;
-  }
-
-  function glSavebar() {
-    return h`<div class="lr-savebar" id="gl-savebar"${attr(!gl.dirty, "hidden")}>
-      <span class="lr-savebar-text" role="status">${icon("edit")}${gl.dirty ? "未保存的改动" : "全部已保存"}</span>
-      <span class="lr-savebar-error" role="alert">${gl.error}</span>
-      <span class="actions">
-        <button class="btn btn-text" type="button" data-gl-discard>放弃</button>
-        <button class="btn btn-filled" type="button" data-gl-save>${icon("check")}保存</button>
-      </span>
-    </div>`;
-  }
-
-  function glHero() {
-    const data = gl.data;
-    const routes = gl.draft?.subscriptions || [];
-    const on = data?.enabled;
-    const issue = data?.runtime?.issue || "";
-    return h`<div class="card lr-hero">
-      <div class="lr-hero-main">
-        <span class="tile tile-large" data-tone="feed" aria-hidden="true">${icon("gles-mark")}</span>
-        <div class="lr-hero-copy">
-          <p class="lr-hero-label">现在</p>
-          <p class="lr-hero-value"><span class="lr-dot ${on ? "lr-dot-on" : "lr-dot-off"}"></span>${on ? "运行中" : "未启用"}
-            <span class="lr-hero-sep">·</span>${routes.length} 个接收人
-            <span class="lr-hero-sep">·</span>${data?.token_set ? "站点令牌已设置" : "还没填站点令牌"}</p>
-          <p class="lr-hero-sub">${on
-            ? "新单、交班与周期报告按下面每位接收人的设置发送；图片失败会自动退回文字。"
-            : "总开关关着；配置可以先改好，去页面最上面打开「启用」即可。"}</p>
-          ${data?.next?.length ? h`<p class="section-meta">下一班：${data.next.join(" · ")}</p>` : ""}
-          ${issue ? h`<p class="lr-warn-text">${icon("warning-fill")}${issue}</p>` : ""}
-        </div>
-      </div>
-      <div class="lr-hero-actions">
-        <button class="btn btn-tonal" type="button" data-gl-refresh>${icon("refresh")}刷新状态</button>
-        <button class="btn btn-outlined" type="button" data-gl-preview>${icon("image")}预览卡片</button>
-      </div>
-    </div>`;
-  }
-
-  function glSettings() {
-    const d = gl.draft;
-    return h`<section class="section" aria-labelledby="gl-settings-title">
-      <div class="section-head"><h3 class="section-title" id="gl-settings-title">站点与报告</h3>
-        <span class="section-meta">改完一次保存 · 群里 /ctl 改的是同一份</span></div>
-      <div class="card gl-settings">
-        <div class="gl-grid">
-          ${glField("远天排序台地址", "gl-site", d.site_url, { hint: "带路径的 HTTPS 根地址，例如 https://120.26.241.127/yuantian/。", wide: true })}
-          <div class="field gl-field gl-wide">
-            <label class="field-label" for="gl-token">站点只读令牌</label>
-            <input class="input mono" id="gl-token" type="password" value="${d.access_token}" placeholder="${gl.data?.token_set ? "已设置；输入新值即替换" : "未设置"}"
-              autocomplete="new-password" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore="true"
-              aria-describedby="gl-token-hint">
-            <span class="field-hint" id="gl-token-hint">不回显已保存的令牌；留空就保持原样。</span>
-          </div>
-          ${glSelect("指令范围", "gl-scope", d.command_scope, (value) => [
-            ["any", "任意微信会话都能查"],
-            ["routes", "只在推送目标里响应"],
-          ].map(([id, label]) => h`<option value="${id}"${attr(id === value, "selected")}>${label}</option>`),
-            "排序统计 / 排序状态 只读站点，不会改仓库数据。")}
-          ${glField("卡片倍率", "gl-scale", d.summary_scale, { type: "number", step: "0.5", hint: "1–4。2.5 倍时成图 1520px 宽，缩略图与全屏都清楚。" })}
-        </div>
-        <div class="gl-grid">
-          ${glSelect("新单形式", "gl-push-format", d.push_format, glFormatOptions, "图片失败会自动退回文字；「图 + 文字」会两条都发。")}
-          ${glSelect("报告形式", "gl-report-format", d.report_format, glFormatOptions, "交班与周期报告用这一项。")}
-          ${glSelect("卡片主题", "gl-theme", d.summary_theme, (value) => [
-            ["auto", "自动（07–18 浅色）"], ["light", "浅色"], ["dark", "深色"],
-          ].map(([id, label]) => h`<option value="${id}"${attr(id === value, "selected")}>${label}</option>`),
-            "自动按北京时间切换，半夜不糊白光。")}
-          ${glField("纸单保留天数", "gl-keep", d.pdf_keep_days, { type: "number", hint: "只删 App 已核对出纸的；0 = 不自动清理。" })}
-        </div>
-        <div class="gl-grid">
-          ${listEditor({
-            id: "gl-period-times",
-            head: h`<span class="field-label" id="gl-period-times-label">周期报告时刻</span><span class="field-hint">北京时间，只发已结束的周期（07:00–12:00）；19 点这类时刻会跳过；留空 = 不发</span>`,
-            title: "周期报告时刻",
-            items: d.period_times,
-            type: "time",
-            mode: "emit",
-          })}
-          ${glField("报告间隔（分钟）", "gl-gap", d.report_gap_minutes, { type: "number", hint: "交班与周期挨得太近时，后一条等一等。0 = 不限制。" })}
-        </div>
-        <div class="gl-toggles">
-          ${glToggle("gl-on-reminders", "新单提醒", "明细到齐后才整单推送；没有地址的看板只在手机通知栏响一声。", d.reminders_enabled, 'data-gl-global="reminders_enabled"')}
-          ${glToggle("gl-on-shift", "交班摘要", "07:00 发夜班、19:00 发白班；站点采过边界才发。", d.shift_report_enabled, 'data-gl-global="shift_report_enabled"')}
-          ${glToggle("gl-on-period", "周期报告", "只发已结束的周期（07:00–12:00），默认 07:06；19 点不会重复白班。", d.period_report_enabled, 'data-gl-global="period_report_enabled"')}
-          ${glToggle("gl-on-pdf", "新单原版纸单", "把 WMS 原版 PDF 一并发到微信，并落到手机 Download/知微纸单。", d.pdf_attachments, 'data-gl-global="pdf_attachments"')}
-          ${glToggle("gl-on-pack", "合并打印包", "一批新单的纸单都落盘后，合成一份 PDF 放到 Download/知微纸单/打印包，手机 App 里点一次「开始打印」整批出纸。", d.print_pack, 'data-gl-global="print_pack"')}
-          ${glToggle("gl-on-pack-push", "打印包发微信", "合并完成后把这份打印包也发到微信；关掉只留给手机 App，群里不多一条文件消息。", d.print_pack_push, 'data-gl-global="print_pack_push"')}
-          ${glToggle("gl-on-phone", "手机通知栏", "新单或配送单被微信接受后，在手机上响一句。需 Termux:API。", d.phone_notifications, 'data-gl-global="phone_notifications"')}
-          ${glToggle("gl-on-summary-image", "指令出卡片", "群里发「排序统计」时出图；关掉只发文字。", d.summary_image, 'data-gl-global="summary_image"')}
-        </div>
-      </div>
-    </section>`;
-  }
-
-  function glRecipients() {
-    const routes = gl.draft.subscriptions;
-    return h`<section class="section" aria-labelledby="gl-recipients-title">
-      <div class="section-head"><h3 class="section-title" id="gl-recipients-title">推给谁</h3>
-        <span class="section-meta">${routes.length} 个接收人 · 一个接收人一张纸</span></div>
-      <datalist id="gl-targets"></datalist>
-      ${routes.length
-        ? h`<div class="lr-group-list">${routes.map((route, index) => glRoute(route, index))}</div>`
-        : emptyState("还没有接收人。点「添加接收人」，填上微信 ID——好友 wxid_… 或群 …@chatroom。", "person_add")}
-      <div class="actions"><button class="btn btn-filled" type="button" data-gl-add>${icon("add")}添加接收人</button></div>
-    </section>`;
-  }
-
-  function glPreviewArea() {
-    return h`<section class="section" aria-labelledby="gl-preview-title">
-      <div class="section-head"><h3 class="section-title" id="gl-preview-title">预览卡片</h3>
-        <span class="section-meta">只回控制台，不发微信</span></div>
-      <div class="card gl-preview">
-        <div class="gl-grid">
-          <div class="field gl-field">
-            <label class="field-label" for="gl-preview-view">看哪一档</label>
-            <span class="select"><select id="gl-preview-view">${GL_VIEWS.map((view) => h`<option value="${view}"${attr(view === "周期", "selected")}>${view}</option>`)}</select>${icon("keyboard_arrow_down")}</span>
-          </div>
-          <div class="field gl-field">
-            <label class="field-label" for="gl-preview-target">用谁的筛选</label>
-            <span class="select"><select id="gl-preview-target">
-              <option value="">不筛选（全量）</option>
-              ${gl.draft.subscriptions.map((route, index) => h`<option value="${index}">${glRouteTitle(route, index)}</option>`)}
-            </select>${icon("keyboard_arrow_down")}</span>
-          </div>
-        </div>
-        <div class="actions"><button class="btn btn-tonal" type="button" data-gl-preview-go>${icon("image")}生成预览</button>
-          <span class="section-meta" role="status" id="gl-preview-note">按当前草稿里的筛选现出一张，只在这里看。</span></div>
-        <div id="gl-preview-body" class="gl-preview-body" hidden></div>
-      </div>
-    </section>`;
-  }
-
-  function glPaint(focus = "") {
-    const body = $("#gl-body");
-    if (!body || !gl.draft) return;
-    put(body, h`
-      ${glSavebar()}
-      ${glHero()}
-      ${glSettings()}
-      ${glRecipients()}
-      ${glPreviewArea()}
-      <div class="lr-footer">
-        <p class="note lr-footer-note">${icon("info")}<span>每个接收人收到的内容按「供应商 / 部位 / 类型」收窄，三项之间是「且」；留空就是不限。同一个人写了两条会合并成一条，不会重复推送。站点令牌不回显，留空即保持原样。</span></p>
-      </div>
-    `);
-    glFillTargets();
-    if (gl.preview) {
-      const area = $("#gl-preview-body");
-      if (area) {
-        area.hidden = false;
-        put(area, gl.preview);
-      }
-    }
-    if (focus) $(focus)?.focus({ preventScroll: false });
-  }
-
-  async function glMount() {
-    const panel = $("#gl-panel");
-    if (!panel) return;
-    if (!panel.dataset.bound) {
-      panel.dataset.bound = "";
-      panel.addEventListener("click", glClick);
-      panel.addEventListener("input", glInput);
-      panel.addEventListener("change", glChange);
-      panel.addEventListener("listchange", () => { gl.dirty = true; glPaintSavebar(); });
-    }
-    try {
-      const data = await api("/gles");
-      if (!panel.isConnected) return;
-      gl.data = data;
-      if (!gl.draft || !gl.dirty) gl.draft = glFreshDraft(data);
-      glPaint();
-      panel.removeAttribute("aria-busy");
-      void Promise.all([KINDS.user.roster.load(), KINDS.group.roster.load()]).then(() => {
-        if ($("#gl-panel")?.isConnected) glFillTargets();
-      });
-    } catch (error) {
-      panel.removeAttribute("aria-busy");
-      if (error.status === 401) return;
-      put($("#gl-body"), emptyState(`GLES 推送配置没读出来：${error.message}`, "error"));
-    }
-  }
-
-  function glPaintSavebar() {
-    const bar = $("#gl-savebar");
-    if (!bar) return;
-    bar.hidden = !gl.dirty;
-    const text = $(".lr-savebar-text", bar);
-    if (text) put(text, h`${icon("edit")}${gl.dirty ? "未保存的改动" : "全部已保存"}`);
-  }
-
-  function glSetError(message) {
-    gl.error = message;
-    const node = $("#gl-savebar .lr-savebar-error");
-    if (node) node.textContent = message;
-  }
-
-  function glMarkDirty() {
-    gl.dirty = true;
-    glPaintSavebar();
-  }
-
-  function glRouteIndex(node) {
-    return Number(node.closest("[data-gl-route]")?.dataset.glRoute);
-  }
-
-  async function glSave(button) {
-    if (gl.saving) return;
-    glSyncLists();
-    const d = gl.draft;
-    if (!d.site_url.trim().startsWith("https://")) {
-      glSetError("站点地址要以 https:// 开头。");
-      snackbar("站点地址要以 https:// 开头", "error");
-      return;
-    }
-    const targets = new Set();
-    for (const route of d.subscriptions) {
-      const target = route.target.trim();
-      if (!target) { glSetError("每个接收人都要填微信会话 ID。"); snackbar("每个接收人都要填微信会话 ID", "error"); return; }
-      if (!/^[A-Za-z0-9@._-]+$/.test(target)) { glSetError(`微信会话 ID「${target}」不合法。`); snackbar(`微信会话 ID「${target}」不合法`, "error"); return; }
-      if (targets.has(target)) { glSetError(`接收人 ${target} 写了两遍，删掉多余的那一条。`); snackbar(`接收人 ${target} 写了两遍`, "error"); return; }
-      targets.add(target);
-      for (const kind of route.kinds) {
-        if (kind !== "board" && kind !== "delivery") { glSetError("推送类型只有排序单 / 看板件配送单。"); return; }
-      }
-    }
-    gl.saving = true;
-    button?.setAttribute("aria-busy", "true");
-    try {
-      const payload = {
-        site_url: d.site_url.trim(),
-        access_token: String(d.access_token || "").trim(),
-        reminders_enabled: d.reminders_enabled,
-        shift_report_enabled: d.shift_report_enabled,
-        period_report_enabled: d.period_report_enabled,
-        period_times: d.period_times,
-        report_gap_minutes: Number(d.report_gap_minutes) || 0,
-        pdf_attachments: d.pdf_attachments,
-        pdf_keep_days: Number(d.pdf_keep_days) || 0,
-        print_pack: d.print_pack,
-        print_pack_push: d.print_pack_push,
-        phone_notifications: d.phone_notifications,
-        push_format: d.push_format,
-        report_format: d.report_format,
-        summary_image: d.summary_image,
-        summary_theme: d.summary_theme,
-        summary_scale: Number(d.summary_scale) || 2.5,
-        command_scope: d.command_scope,
-        subscriptions: d.subscriptions.map(({ key, stats, ...route }) => route),
-      };
-      const reply = await api("/gles/save", { method: "POST", body: payload, timeout: 60000 });
-      gl.data = reply.data;
-      gl.draft = glFreshDraft(reply.data);
-      gl.dirty = false;
-      gl.error = "";
-      gl.preview = null;
-      glPaint();
-      snackbar(reply.message || "已保存");
-    } catch (error) {
-      glSetError(error.message || "保存失败");
-      report(error);
-    } finally {
-      gl.saving = false;
-      button?.removeAttribute("aria-busy");
-    }
-  }
-
-  function glDiscard() {
-    gl.draft = glFreshDraft(gl.data);
-    gl.dirty = false;
-    gl.error = "";
-    gl.preview = null;
-    glPaint();
-  }
-
-  async function glPreview(button) {
-    glSyncLists();
-    const view = $("#gl-preview-view")?.value || "本班";
-    const picked = $("#gl-preview-target")?.value;
-    const route = picked === "" || picked === undefined ? null : gl.draft.subscriptions[Number(picked)];
-    button?.setAttribute("aria-busy", "true");
-    const note = $("#gl-preview-note");
-    if (note) note.textContent = "正在让站点取数、本机出图…";
-    try {
-      const reply = await api("/gles/preview", {
-        method: "POST",
-        timeout: 60000,
-        body: {
-          view,
-          suppliers: route?.suppliers || [],
-          parts: route?.parts || [],
-          theme: route?.theme || gl.draft.summary_theme,
-          scale: Number(gl.draft.summary_scale) || 2.5,
-        },
-      });
-      const area = $("#gl-preview-body");
-      gl.preview = h`
-        ${reply.image ? h`<img src="data:image/jpeg;base64,${reply.image}" alt="${view}统计卡片预览" decoding="async">` : ""}
-        <p class="section-meta" role="status">${reply.note || ""}${reply.text ? ` · 文字 ${[...reply.text].length} 字` : ""}</p>
-        ${!reply.image && reply.text ? h`<pre class="gl-preview-text">${reply.text}</pre>` : ""}`;
-      if (area) {
-        area.hidden = false;
-        put(area, gl.preview);
-      }
-      if (note) note.textContent = reply.note || "预览已生成";
-    } catch (error) {
-      if (note) note.textContent = error.message || "预览失败";
-      report(error);
-    } finally {
-      button?.removeAttribute("aria-busy");
-      $("#gl-preview-body")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }
-  }
-
-  async function glTest(button) {
-    const index = glRouteIndex(button);
-    const route = gl.draft.subscriptions[index];
-    if (!route?.target.trim()) { snackbar("先给这个接收人填上微信 ID 再试发", "error"); return; }
-    const view = $("#gl-preview-view")?.value || "本班";
-    const ok = await confirmAction({
-      title: `给「${glRouteTitle(route, index)}」发一张 ${view} 统计？`,
-      body: "会真的发到微信。试发不写入发件记录，也不影响定时报告。",
-      confirm: "发到微信",
-    });
-    if (!ok) return;
-    button.setAttribute("aria-busy", "true");
-    try {
-      const reply = await api("/gles/test", {
-        method: "POST",
-        timeout: 60000,
-        body: {
-          target: route.target.trim(),
-          view,
-          suppliers: route.suppliers || [],
-          parts: route.parts || [],
-          theme: route.theme || gl.draft.summary_theme,
-          format: route.format || gl.draft.report_format,
-        },
-      });
-      snackbar(reply.message || "已发出");
-    } catch (error) {
-      report(error);
-    } finally {
-      button.removeAttribute("aria-busy");
-    }
-  }
-
-  function glAddRoute() {
-    glSyncLists();
-    gl.draft.subscriptions.push({
-      target: "", name: "", suppliers: [], parts: [], kinds: [],
-      enabled: true, reminders: true, shift_report: true, period_report: true,
-      format: "", theme: "", key: "", stats: {},
-    });
-    glMarkDirty();
-    glPaint(`#gl-target-${gl.draft.subscriptions.length - 1}`);
-  }
-
-  async function glRemoveRoute(index) {
-    const route = gl.draft.subscriptions[index];
-    if (!route) return;
-    const ok = await confirmAction({
-      title: `删除接收人「${glRouteTitle(route, index)}」？`,
-      body: "保存后不再向这个人推送任何内容。点「保存」之前，放弃修改仍能救回来。",
-      confirm: "删除",
-      danger: true,
-    });
-    if (!ok) return;
-    glSyncLists();
-    gl.draft.subscriptions.splice(index, 1);
-    glMarkDirty();
-    glPaint("[data-gl-add]");
-  }
-
-  function glAllOn(index) {
-    glSyncLists();
-    const route = gl.draft.subscriptions[index];
-    if (!route) return;
-    route.suppliers = [];
-    route.parts = [];
-    route.kinds = [];
-    route.reminders = true;
-    route.shift_report = true;
-    route.period_report = true;
-    route.format = "";
-    route.theme = "";
-    route.enabled = true;
-    glMarkDirty();
-    glPaint(`[data-gl-route="${index}"]`);
-    snackbar("已把这个接收人的全部内容打开；记得点保存");
-  }
-
-  function glAddSuggestion(button) {
-    const [index, kind] = button.dataset.glSuggest.split(":");
-    const value = button.dataset.value || "";
-    const root = $(`#gl-${kind === "suppliers" ? "sup" : "part"}-${index}`);
-    if (!root || !value) return;
-    const items = readList(root);
-    if (!items.includes(value)) void listEdit(root, [...items, value], `已添加 ${value}`);
-  }
-
-  function glClick(event) {
-    const hit = event.target.closest("button, [data-gl-add]");
-    if (!hit) return;
-    if (hit.matches(".switch[data-gl-global], .switch[data-gl-route-toggle]")) {
-      event.preventDefault();
-      const checked = hit.getAttribute("aria-checked") !== "true";
-      hit.setAttribute("aria-checked", bool(checked));
-      if (hit.dataset.glGlobal) gl.draft[hit.dataset.glGlobal] = checked;
-      else {
-        const [index, key] = hit.dataset.glRouteToggle.split(":");
-        const route = gl.draft.subscriptions[Number(index)];
-        if (route) route[key] = checked;
-      }
-      glMarkDirty();
-      return;
-    }
-    if (hit.matches("[data-gl-save]")) { event.preventDefault(); return void glSave(hit); }
-    if (hit.matches("[data-gl-discard]")) { event.preventDefault(); return glDiscard(); }
-    if (hit.matches("[data-gl-refresh]")) { event.preventDefault(); gl.data = null; gl.draft = null; gl.dirty = false; gl.preview = null; return void glMount(); }
-    if (hit.matches("[data-gl-preview]")) { event.preventDefault(); return void glPreview(hit); }
-    if (hit.matches("[data-gl-preview-go]")) { event.preventDefault(); return void glPreview(hit); }
-    if (hit.matches("[data-gl-add]")) { event.preventDefault(); return glAddRoute(); }
-    if (hit.matches("[data-gl-remove]")) { event.preventDefault(); return void glRemoveRoute(Number(hit.dataset.glRemove)); }
-    if (hit.matches("[data-gl-allon]")) { event.preventDefault(); return glAllOn(Number(hit.dataset.glAllon)); }
-    if (hit.matches("[data-gl-test]")) { event.preventDefault(); return void glTest(hit); }
-    if (hit.matches("[data-gl-suggest]")) { event.preventDefault(); return glAddSuggestion(hit); }
-    if (hit.matches("[data-gl-feature]")) {
-      event.preventDefault();
-      const [index, key] = hit.dataset.glFeature.split(":");
-      const route = gl.draft.subscriptions[Number(index)];
-      if (!route) return;
-      route[key] = !route[key];
-      hit.setAttribute("aria-pressed", bool(route[key]));
-      glMarkDirty();
-      return;
-    }
-    if (hit.matches("[data-gl-kind]")) {
-      event.preventDefault();
-      const [index, kind] = hit.dataset.glKind.split(":");
-      const route = gl.draft.subscriptions[Number(index)];
-      if (!route) return;
-      if (kind === "all") {
-        route.kinds = [];
-      } else {
-        route.kinds = route.kinds.includes(kind)
-          ? route.kinds.filter((item) => item !== kind)
-          : [...route.kinds, kind];
-      }
-      // 「全部」与两类是同一组状态：重画这三枚芯片，别只改点中的那一枚。
-      const card = hit.closest("[data-gl-route]");
-      for (const chip of $$("[data-gl-kind]", card)) {
-        const want = chip.dataset.glKind.split(":")[1];
-        chip.setAttribute("aria-pressed", bool(want === "all" ? route.kinds.length === 0 : route.kinds.includes(want)));
-      }
-      glMarkDirty();
-    }
-  }
-
-  function glInput(event) {
-    const t = event.target;
-    if (!gl.draft) return;
-    if (t.dataset.glGlobal) {
-      const key = t.dataset.glGlobal;
-      gl.draft[key] = t.type === "number" ? Number(t.value) : t.value;
-      glMarkDirty();
-      return;
-    }
-    if (t.dataset.glTarget !== undefined) {
-      gl.draft.subscriptions[Number(t.dataset.glTarget)].target = t.value;
-      glMarkDirty();
-      return;
-    }
-    if (t.dataset.glName !== undefined) {
-      gl.draft.subscriptions[Number(t.dataset.glName)].name = t.value;
-      glMarkDirty();
-      return;
-    }
-    const id = t.id;
-    if (!id || !id.startsWith("gl-")) return;
-    if (id === "gl-site") gl.draft.site_url = t.value;
-    else if (id === "gl-scale") gl.draft.summary_scale = Number(t.value);
-    else if (id === "gl-keep") gl.draft.pdf_keep_days = Number(t.value);
-    else if (id === "gl-gap") gl.draft.report_gap_minutes = Number(t.value);
-    else if (id === "gl-token") {
-      gl.draft.access_token = t.value;
-      glMarkDirty();
-      return;
-    } else return;
-    glMarkDirty();
-  }
-
-  function glChange(event) {
-    const t = event.target;
-    if (!gl.draft) return;
-    if (t.dataset.glRouteToggle) {
-      const [index, key] = t.dataset.glRouteToggle.split(":");
-      const route = gl.draft.subscriptions[Number(index)];
-      if (route) route[key] = t.getAttribute("aria-checked") === "true";
-      glMarkDirty();
-      return;
-    }
-    const id = t.id;
-    if (!id) return;
-    if (id === "gl-scope") { gl.draft.command_scope = t.value; glMarkDirty(); }
-    else if (id === "gl-push-format") { gl.draft.push_format = t.value; glMarkDirty(); }
-    else if (id === "gl-report-format") { gl.draft.report_format = t.value; glMarkDirty(); }
-    else if (id === "gl-theme") { gl.draft.summary_theme = t.value; glMarkDirty(); }
-    else if (id.startsWith("gl-format-")) {
-      gl.draft.subscriptions[Number(id.slice("gl-format-".length))].format = t.value;
-      glMarkDirty();
-    } else if (id.startsWith("gl-theme-")) {
-      gl.draft.subscriptions[Number(id.slice("gl-theme-".length))].theme = t.value;
-      glMarkDirty();
-    }
   }
 
   /* ==================== §8a 开播提醒的专用面板 ====================

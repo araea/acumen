@@ -9723,44 +9723,431 @@ label.lk-hit {
 }
 
 /* ==================== §8a-b GLES 推送面板 ====================
-   复用开播提醒的纸面、状态带、保存条与芯片；这里只补「站点字段成对排、
-   一个接收人一张纸、筛选列表并排」的几何。 */
+   一屏先给结论，再按「推给谁 → 站点与推送」排。接收人默认收起成一张身份卡，
+   只留名字、ID 与收什么；点开才铺筛选。两个弹层：找接收人、卡片预览。
+   几何尽量用 grid 的 auto-fit，手机一列、桌面两列，不写死宽度。 */
 
-.gl-settings {
+.gl {
+  gap: var(--zw-space-05);
+}
+
+.gl-workspace {
+  display: grid;
+  gap: var(--zw-space-06);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.gl-pane {
   display: flex;
   flex-direction: column;
   gap: var(--zw-space-04);
+  min-width: 0;
 }
 
-.gl-grid {
-  display: grid;
-  gap: var(--zw-space-03) var(--zw-space-04);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+.gl-pane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--zw-space-02) var(--zw-space-04);
+  padding-inline: var(--zw-card-padding);
 }
 
-.gl-field {
+.gl-pane-head > div {
   display: flex;
   flex-direction: column;
   gap: var(--zw-space-01);
   min-width: 0;
 }
 
-.gl-field .field-hint {
+.gl-pane-head .section-meta {
   margin: 0;
 }
 
-.gl-toggles {
+.gl-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.6rem;
+  min-height: 1.6rem;
+  padding-inline: var(--zw-space-02);
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  font-variant-numeric: tabular-nums;
+}
+
+/* —— 状态带 —— */
+.gl-hero {
+  gap: var(--zw-space-04);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 5%, var(--zw-plate));
+}
+
+.gl-hero-main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--zw-space-04);
+}
+
+.gl-hero-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--zw-space-01);
+  min-width: 0;
+}
+
+.gl-eyebrow {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-large-size);
+  line-height: var(--md-sys-typescale-label-large-line-height);
+  font-weight: var(--md-sys-typescale-weight-medium);
+  letter-spacing: var(--md-sys-typescale-tracking-label);
+}
+
+.gl-hero-title {
+  display: flex;
+  align-items: center;
+  gap: var(--zw-space-02);
+  margin: 0;
+  font-size: var(--md-sys-typescale-title-large-size);
+  line-height: 1.35;
+  font-weight: var(--zw-weight-heading);
+}
+
+.gl-hero-sub {
+  max-width: var(--zw-reading-max);
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--zw-body-medium-line);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.gl-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: var(--zw-space-03) var(--zw-space-04);
+  padding-top: var(--zw-space-04);
+  border-top: var(--zw-border-width) solid var(--zw-hairline);
+}
+
+.gl-kpi {
   display: flex;
   flex-direction: column;
-  border-top: var(--zw-border-width) solid var(--zw-hairline);
-  padding-top: var(--zw-space-02);
+  gap: var(--zw-space-01);
+  min-width: 0;
+}
+
+.gl-kpi-label {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-large-line-height);
+  font-weight: var(--md-sys-typescale-weight-medium);
+}
+
+.gl-kpi strong {
+  font-size: var(--md-sys-typescale-title-medium-size);
+  line-height: var(--md-sys-typescale-title-medium-line-height);
+  font-weight: var(--zw-weight-heading);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.gl-kpi-site[data-tone="ok"] {
+  color: var(--md-sys-color-success);
+}
+
+.gl-kpi-site[data-tone="warn"] {
+  color: var(--md-sys-color-warning);
+}
+
+.gl-kpi-note {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: var(--md-sys-typescale-body-small-line-height);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.gl-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-02) var(--zw-space-03);
+}
+
+/* —— 找接收人的入口：一张可点的纸，不是输入框 —— */
+.gl-finder-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--zw-space-03);
+  width: 100%;
+  padding: var(--zw-space-03) var(--zw-space-04);
+  border: var(--zw-border-width) solid transparent;
+  border-radius: var(--zw-radius-card);
+  background: var(--zw-plate-inset);
+  color: inherit;
+  text-align: start;
+  transition: background-color var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing);
+}
+
+.gl-finder-trigger:hover {
+  background: var(--zw-plate-hover);
+}
+
+.gl-finder-trigger .tile {
+  width: var(--zw-size-tile);
+  height: var(--zw-size-tile);
+  border-radius: var(--md-sys-shape-corner-full);
+}
+
+.gl-finder-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--zw-space-01);
+  min-width: 0;
+}
+
+.gl-finder-copy strong {
+  font-size: var(--md-sys-typescale-body-large-size);
+  line-height: var(--zw-body-line);
+  font-weight: var(--md-sys-typescale-weight-emphasized);
+}
+
+.gl-finder-copy span {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--zw-body-medium-line);
+  text-wrap: pretty;
+}
+
+.gl-finder-arrow {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--zw-size-icon);
+  height: var(--zw-size-icon);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.gl-finder-arrow .i {
+  width: var(--zw-size-icon-small);
+  height: var(--zw-size-icon-small);
+}
+
+/* —— 接收人卡 —— */
+.gl-routes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-04);
+}
+
+.gl-route {
+  gap: var(--zw-space-03);
+  padding: var(--zw-space-04);
+  border-radius: var(--zw-radius-card);
+}
+
+.gl-route[data-kind="none"] {
+  border-color: color-mix(in srgb, var(--md-sys-color-warning) 34%, transparent);
+}
+
+.gl-route-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--zw-space-03);
+}
+
+.gl-route-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--zw-space-01);
+  min-width: 0;
+}
+
+.gl-route-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-01) var(--zw-space-02);
+  min-width: 0;
+}
+
+.gl-route-title {
+  margin: 0;
+  font-size: var(--md-sys-typescale-title-medium-size);
+  line-height: var(--md-sys-typescale-title-medium-line-height);
+  font-weight: var(--zw-weight-heading);
+  overflow-wrap: anywhere;
+}
+
+.gl-route-id {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: var(--md-sys-typescale-body-small-line-height);
+  overflow-wrap: anywhere;
+}
+
+.gl-route-id code {
+  font-family: var(--md-ref-typeface-mono);
+  font-size: inherit;
+}
+
+.gl-route-empty {
+  color: var(--md-sys-color-warning);
+}
+
+.gl-route-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zw-space-01);
+  margin-top: var(--zw-space-01);
+}
+
+.gl-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zw-space-01);
+  min-height: calc(var(--zw-size-chip) - 12px);
+  padding: 0 var(--zw-space-02);
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-size: var(--md-sys-typescale-label-small-size);
+  line-height: var(--md-sys-typescale-label-large-line-height);
+  font-weight: var(--md-sys-typescale-weight-medium);
+  white-space: nowrap;
+}
+
+.gl-mini[data-tone="plain"] {
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.gl-mini[data-tone="muted"] {
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.gl-mini[data-tone="warn"] {
+  background: var(--md-sys-color-warning-container);
+  color: var(--md-sys-color-on-warning-container);
+}
+
+.gl-mini[data-tone="group"] {
+  background: color-mix(in srgb, var(--md-sys-color-tertiary) 18%, var(--zw-plate));
+  color: var(--md-sys-color-on-surface);
+}
+
+.gl-mini[data-tone="user"] {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, var(--zw-plate));
+  color: var(--md-sys-color-on-surface);
 }
 
 .gl-route-body {
   display: flex;
   flex-direction: column;
+  gap: var(--zw-space-04);
+  padding-top: var(--zw-space-03);
+  border-top: var(--zw-border-width) solid var(--zw-hairline);
+}
+
+.gl-route-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-02) var(--zw-space-03);
+}
+
+.gl-route-foot .section-meta {
+  flex: 1 1 12rem;
+  margin: 0;
+}
+
+.gl-route-foot .actions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+.gl-route-foot-collapsed {
+  padding-top: var(--zw-space-02);
+  border-top: var(--zw-border-width) solid var(--zw-hairline);
+}
+
+.gl-expand-icon {
+  transition: transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
+}
+
+[data-gl-expand][aria-expanded="true"] .gl-expand-icon {
+  transform: rotate(180deg);
+}
+
+.gl-identity {
+  display: flex;
+  align-items: center;
   gap: var(--zw-space-03);
+  padding: var(--zw-space-03);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--zw-plate-inset);
+}
+
+.gl-identity-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--zw-space-01);
   min-width: 0;
+}
+
+.gl-name-input {
+  width: 100%;
+  min-height: var(--zw-size-control);
+  padding: var(--zw-space-01) var(--zw-space-02);
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--md-sys-typescale-body-large-size);
+  line-height: var(--zw-body-line);
+  font-weight: var(--md-sys-typescale-weight-emphasized);
+}
+
+.gl-name-input:hover:not(:focus) {
+  background: var(--zw-plate);
+}
+
+.gl-name-input:focus {
+  background: var(--zw-plate);
+}
+
+.gl-identity-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--zw-space-01) var(--zw-space-02);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: var(--md-sys-typescale-body-small-line-height);
+  overflow-wrap: anywhere;
+}
+
+.gl-identity-id code {
+  font-family: var(--md-ref-typeface-mono);
+}
+
+.gl-identity-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--zw-space-01);
 }
 
 .gl-line {
@@ -9770,13 +10157,13 @@ label.lk-hit {
   gap: var(--zw-space-02) var(--zw-space-03);
 }
 
-.gl-line > .input {
+.gl-target-line > .input {
   flex: 1 1 18rem;
   min-width: 0;
   background: var(--zw-plate-inset);
 }
 
-.gl-line > .field-hint {
+.gl-target-line > .field-hint {
   flex: 1 1 100%;
   margin: 0;
 }
@@ -9787,6 +10174,11 @@ label.lk-hit {
 
 .gl-chips > .field-label {
   margin-inline-end: var(--zw-space-01);
+}
+
+.gl-chips .field-hint {
+  flex: 1 1 100%;
+  margin: 0;
 }
 
 .gl-chips .chip {
@@ -9800,97 +10192,653 @@ label.lk-hit {
   color: var(--md-sys-color-on-secondary-container);
 }
 
-.gl-filters {
+.gl-grid {
   display: grid;
-  gap: var(--zw-space-03);
+  gap: var(--zw-space-03) var(--zw-space-04);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.gl-route-look {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.gl-filters .tags {
+.gl-fields {
+  display: grid;
+  gap: var(--zw-space-04);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.gl-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-01);
   min-width: 0;
 }
 
-.gl-suggest {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--zw-space-02);
+.gl-field .field-hint {
   margin: 0;
 }
 
-.gl-suggest .chip {
-  min-height: var(--zw-size-chip);
+.gl-wide {
+  grid-column: 1 / -1;
+}
+
+/* —— 供应商 / 部位：标签 + 一个随时可敲的输入 —— */
+.gl-filter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-02);
+  padding: var(--zw-space-03);
+  border-radius: var(--md-sys-shape-corner-large);
   background: var(--zw-plate-inset);
+}
+
+.gl-filter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--zw-space-01) var(--zw-space-03);
+}
+
+.gl-filter-head .field-hint {
+  margin: 0;
+}
+
+.gl-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-02);
+  min-width: 0;
+}
+
+.gl-tag {
+  min-height: calc(var(--zw-size-chip) - 4px);
+  padding-inline: var(--zw-space-03) var(--zw-space-02);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: var(--md-sys-typescale-weight-medium);
+}
+
+.gl-x {
+  display: inline-grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  border-radius: var(--md-sys-shape-corner-full);
+  font-size: var(--md-sys-typescale-body-large-size);
+  line-height: 1;
+  opacity: 0.72;
+}
+
+.gl-tag-add {
+  display: inline-flex;
+  flex: 1 1 9rem;
+  align-items: center;
+  gap: var(--zw-space-01);
+  min-width: 0;
+}
+
+.gl-tag-input {
+  flex: 1;
+  min-width: 0;
+  min-height: calc(var(--zw-size-chip) - 4px);
+  padding: var(--zw-space-01) var(--zw-space-03);
+  background: var(--zw-plate);
+  font-size: var(--md-sys-typescale-body-medium-size);
+}
+
+.gl-tag-add .icon-btn {
+  flex: none;
+}
+
+.gl-common {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-01) var(--zw-space-02);
+}
+
+.gl-common .field-hint {
+  margin: 0;
+  margin-inline-end: var(--zw-space-01);
+}
+
+.gl-common .chip {
+  min-height: calc(var(--zw-size-chip) - 6px);
+  background: var(--md-sys-color-surface-container);
   color: var(--md-sys-color-on-surface-variant);
   font-weight: var(--md-sys-typescale-weight-medium);
 }
 
-.gl-suggest .chip .i {
+.gl-common .chip svg {
+  display: block;
+  margin-inline-start: calc(var(--zw-space-01) * -1);
+}
+
+.gl-times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-02);
+}
+
+.gl-time-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-02);
+}
+
+.gl-time-add .input {
+  width: 8rem;
+  background: var(--zw-plate);
+}
+
+.gl-time-add .field-hint {
+  flex: 1 1 12rem;
+  margin: 0;
+}
+
+.gl-empty-inline {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--zw-body-medium-line);
+}
+
+.gl-inline-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--zw-space-02);
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: var(--md-sys-typescale-body-small-line-height);
+  text-wrap: pretty;
+}
+
+.gl-inline-note svg {
+  flex: none;
+  width: var(--zw-size-icon-small);
+  height: var(--zw-size-icon-small);
+  margin-block: 0.05rem;
+}
+
+.gl-inline-action {
+  align-self: flex-start;
+}
+
+/* —— 折叠设置 —— */
+.gl-fold {
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--zw-radius-card);
+}
+
+.gl-fold > summary {
+  list-style: none;
+}
+
+.gl-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.gl-fold-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--zw-space-03);
+  min-height: calc(var(--zw-size-control) + var(--zw-space-04));
+  padding: var(--zw-space-03) var(--zw-space-04);
+  cursor: pointer;
+  border-radius: var(--zw-radius-card);
+  transition: background-color var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing);
+}
+
+.gl-fold-summary:hover {
+  background: var(--zw-plate-hover);
+}
+
+.gl-fold-summary:focus-visible {
+  outline: var(--zw-focus-width) solid var(--zw-focus-color);
+  outline-offset: calc(var(--zw-focus-offset) * -1);
+}
+
+.gl-fold-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--zw-size-tile);
+  height: var(--zw-size-tile);
+  border-radius: var(--zw-radius-tile);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 10%, var(--md-sys-color-surface-container));
+  color: color-mix(in srgb, var(--md-sys-color-primary) 72%, var(--md-sys-color-on-surface-variant));
+}
+
+.gl-fold-icon .i {
   width: var(--zw-size-icon-small);
   height: var(--zw-size-icon-small);
 }
 
-.gl-route-foot {
+.gl-fold-copy {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--zw-space-03);
-  padding-top: var(--zw-space-02);
+  flex: 1;
+  flex-direction: column;
+  gap: var(--zw-space-01);
+  min-width: 0;
+}
+
+.gl-fold-title {
+  font-size: var(--md-sys-typescale-body-large-size);
+  line-height: var(--zw-body-line);
+  font-weight: var(--md-sys-typescale-weight-emphasized);
+}
+
+.gl-fold-meta {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: var(--md-sys-typescale-body-small-line-height);
+  overflow-wrap: anywhere;
+}
+
+.gl-fold-chevron {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--zw-size-icon);
+  height: var(--zw-size-icon);
+  color: var(--md-sys-color-on-surface-variant);
+  transition: transform var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
+}
+
+.gl-fold[open] .gl-fold-chevron {
+  transform: rotate(180deg);
+}
+
+.gl-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-04);
+  padding: 0 var(--zw-space-04) var(--zw-space-04);
+}
+
+.gl-toggles {
+  display: flex;
+  flex-direction: column;
+}
+
+.gl-toggles .toggle-row {
+  padding-block: var(--zw-space-03);
   border-top: var(--zw-border-width) solid var(--zw-hairline);
 }
 
-.gl-route-foot .section-meta {
-  flex: 1 1 16rem;
-  margin: 0;
+.gl-toggles .toggle-row:first-child {
+  border-top: 0;
+  padding-top: 0;
 }
 
-.gl-route-foot .actions {
-  margin-inline-start: auto;
-}
-
-.gl-route-foot .toggle-row {
-  padding: 0;
-  border: 0;
-  min-height: 0;
-}
-
-.gl-route-foot .toggle-row .field-label {
-  font-size: var(--md-sys-typescale-body-small-size);
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.gl-name {
-  width: 100%;
-  font-weight: var(--zw-weight-heading);
-  background: transparent;
-  border-color: transparent;
-  padding-inline: 0;
-}
-
-.gl-name:focus {
+.gl-health {
+  display: flex;
+  align-items: center;
+  gap: var(--zw-space-03);
+  padding: var(--zw-space-03);
+  border-radius: var(--md-sys-shape-corner-large);
   background: var(--zw-plate-inset);
-  border-color: var(--md-sys-color-primary);
-  padding-inline: var(--zw-space-03);
 }
 
-.gl-preview-body {
+.gl-health[data-tone="ok"] {
+  background: color-mix(in srgb, var(--md-sys-color-success) 8%, var(--zw-plate-inset));
+}
+
+.gl-health[data-tone="warn"] {
+  background: color-mix(in srgb, var(--md-sys-color-warning) 10%, var(--zw-plate-inset));
+}
+
+.gl-health-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--zw-space-01);
+  min-width: 0;
+}
+
+.gl-health-copy strong {
+  font-size: var(--md-sys-typescale-body-large-size);
+  line-height: var(--zw-body-line);
+  font-weight: var(--md-sys-typescale-weight-emphasized);
+}
+
+.gl-health-copy span {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: var(--md-sys-typescale-body-small-line-height);
+  overflow-wrap: anywhere;
+}
+
+.gl-empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-04);
+}
+
+/* —— 找接收人弹层 —— */
+.gl-finder {
+  width: min(calc(100vw - var(--zw-space-07)), 40rem);
+}
+
+.gl-finder-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zw-space-02);
+  padding: var(--zw-space-02) var(--zw-space-06) var(--zw-space-03);
+}
+
+.gl-finder-tabs .chip {
+  min-height: var(--zw-size-chip);
+  background: var(--md-sys-color-surface-container-high);
+  font-weight: var(--md-sys-typescale-weight-medium);
+}
+
+.gl-finder-tabs .chip svg {
+  display: block;
+  margin-inline-start: calc(var(--zw-space-01) * -1);
+}
+
+.gl-finder-tabs .chip[aria-pressed="true"] {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.gl-finder-body {
+  gap: var(--zw-space-03);
+}
+
+.gl-finder-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-02) var(--zw-space-03);
+}
+
+.gl-finder-search .search {
+  flex: 1 1 16rem;
+}
+
+.gl-finder-search .field {
+  flex: 1 1 14rem;
+}
+
+.gl-finder-members-head .select {
+  width: 100%;
+}
+
+.gl-finder-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--zw-space-02);
+  padding: var(--zw-space-02) var(--zw-space-03);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.gl-finder-note svg {
+  flex: none;
+  width: var(--zw-size-icon-small);
+  height: var(--zw-size-icon-small);
+  margin-block: 0.1rem;
+}
+
+.gl-finder-loading {
   display: flex;
   flex-direction: column;
   gap: var(--zw-space-02);
-  margin-top: var(--zw-space-03);
+  padding-block: var(--zw-space-03);
 }
 
-.gl-preview-body[hidden] {
-  display: none;
+.gl-finder-hint {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-03);
+  padding: var(--zw-space-04);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--zw-plate-inset);
 }
 
-.gl-preview-body img {
+.gl-finder-hint-title {
+  margin: 0;
+  font-size: var(--md-sys-typescale-body-large-size);
+  line-height: var(--zw-body-line);
+  font-weight: var(--md-sys-typescale-weight-emphasized);
+}
+
+.gl-finder-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-02);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.gl-finder-list li {
+  display: grid;
+  gap: var(--zw-space-01);
+}
+
+.gl-finder-list strong {
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--zw-body-medium-line);
+  font-weight: var(--md-sys-typescale-weight-emphasized);
+}
+
+.gl-finder-list span {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: var(--md-sys-typescale-body-small-line-height);
+  text-wrap: pretty;
+}
+
+.gl-pick {
+  text-align: start;
+}
+
+.gl-pick .item-leading[data-kind="group"] {
+  background: color-mix(in srgb, var(--md-sys-color-tertiary) 12%, var(--md-sys-color-surface-container));
+  color: var(--md-sys-color-tertiary);
+}
+
+.gl-pick[data-kind="group"] .item-leading {
+  background: color-mix(in srgb, var(--md-sys-color-tertiary) 12%, var(--md-sys-color-surface-container));
+  color: var(--md-sys-color-tertiary);
+}
+
+.gl-pick[data-kind="user"] .item-leading {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 10%, var(--md-sys-color-surface-container));
+  color: var(--md-sys-color-primary);
+}
+
+.gl-pick[data-existing] .item-trailing {
+  color: var(--md-sys-color-primary);
+}
+
+.gl-finder-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zw-space-02) var(--zw-space-04);
+}
+
+.gl-finder-foot .section-meta {
+  flex: 1 1 14rem;
+}
+
+.gl-claim {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-04);
+}
+
+.gl-claim-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--zw-space-03);
+}
+
+.gl-claim-title {
+  margin: 0;
+  font-size: var(--md-sys-typescale-title-medium-size);
+  line-height: var(--md-sys-typescale-title-medium-line-height);
+  font-weight: var(--zw-weight-heading);
+}
+
+.gl-code-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-03);
+  padding: var(--zw-space-04);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--zw-plate-inset);
+}
+
+.gl-code {
+  font-family: var(--md-ref-typeface-mono);
+  font-size: var(--md-sys-typescale-headline-large-size);
+  line-height: 1.2;
+  font-weight: var(--zw-weight-heading);
+  letter-spacing: 0.18em;
+  text-indent: 0.18em;
+  overflow-wrap: anywhere;
+}
+
+.gl-code-command {
+  display: flex;
+  align-items: center;
+  gap: var(--zw-space-02);
+  padding: var(--zw-space-02) var(--zw-space-03);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.gl-code-command code {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--md-ref-typeface-mono);
+  font-size: var(--md-sys-typescale-body-medium-size);
+  overflow-wrap: anywhere;
+}
+
+.gl-claim-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-02);
+  padding-inline-start: var(--zw-space-04);
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--zw-body-medium-line);
+}
+
+.gl-claim-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zw-space-02) var(--zw-space-03);
+}
+
+.gl-claim-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zw-space-02);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-medium-size);
+}
+
+.gl-pulse {
+  width: var(--zw-space-02);
+  height: var(--zw-space-02);
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-success);
+  box-shadow: 0 0 0 0 var(--zw-success-halo);
+  animation: gl-pulse 1.8s var(--md-sys-motion-effects-default-easing) infinite;
+}
+
+@keyframes gl-pulse {
+  0% { box-shadow: 0 0 0 0 var(--zw-success-halo); }
+  70% { box-shadow: 0 0 0 0.55rem transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gl-pulse {
+    animation: none;
+  }
+}
+
+.gl-claimed-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-02);
+}
+
+.gl-claimed {
+  display: flex;
+  align-items: center;
+  gap: var(--zw-space-03);
+  padding: var(--zw-space-03);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: color-mix(in srgb, var(--md-sys-color-success) 8%, var(--zw-plate-inset));
+}
+
+.gl-claimed .item-leading {
+  width: var(--zw-size-tile);
+  height: var(--zw-size-tile);
+}
+
+.gl-claimed .btn {
+  margin-inline-start: auto;
+}
+
+/* —— 预览弹层 —— */
+.gl-preview-sheet {
+  width: min(calc(100vw - var(--zw-space-07)), 48rem);
+}
+
+.gl-preview-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--zw-space-03);
+  padding: 0 var(--zw-space-06) var(--zw-space-03);
+}
+
+.gl-preview-stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--zw-space-02);
+  min-height: 0;
+  padding: var(--zw-space-02) var(--zw-space-06);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.gl-preview-stage img {
   display: block;
-  width: auto;
-  max-width: min(100%, 540px);
+  width: 100%;
+  max-width: none;
+  max-height: none;
   height: auto;
-  border-radius: var(--zw-radius-card);
+  margin-inline: auto;
   border: var(--zw-border-width) solid var(--zw-card-line);
+  border-radius: var(--zw-radius-card);
   background: var(--md-sys-color-surface-container-low);
+}
+
+.gl-preview-stage[data-zoom="true"] img {
+  width: max(100%, 44rem);
 }
 
 .gl-preview-text {
@@ -9899,27 +10847,165 @@ label.lk-hit {
   border-radius: var(--md-sys-shape-corner-medium);
   background: var(--zw-plate-inset);
   color: var(--md-sys-color-on-surface-variant);
-  font-family: var(--md-font-mono);
+  font-family: var(--md-ref-typeface-mono);
   font-size: var(--md-sys-typescale-body-small-size);
   line-height: var(--zw-body-medium-line);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 599.98px) {
-  .gl-filters {
-    grid-template-columns: 1fr;
+.gl-preview-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zw-space-03);
+  padding-block: var(--zw-space-05);
+}
+
+.gl-preview-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zw-space-02) var(--zw-space-04);
+}
+
+.gl-preview-foot .section-meta {
+  flex: 1 1 16rem;
+}
+
+/* —— 宽屏：接收人与设置并排；插件列表让位给工作台 —— */
+@media (min-width: 1000px) {
+  /* 专用工作台把「插件」页头与列表都让出来：导航栏仍能回到列表，配置区不再被挤在右半边。 */
+  .page-plugins[data-workspace] > .page-head {
+    display: none;
   }
 
-  .gl-line > .field-hint {
-    flex-basis: 100%;
+  .split[data-workspace] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
 
-  .gl-route-foot .actions {
-    margin-inline-start: 0;
+  .split[data-workspace] .split-list {
+    display: none;
+  }
+
+  .split[data-workspace] .split-detail {
+    position: static;
+    max-height: none;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .gl-workspace {
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   }
 }
 
-.gl-wide {
-  grid-column: 1 / -1;
+@media (max-width: 999.98px) {
+  .gl-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 599.98px) {
+  .gl-hero-main {
+    gap: var(--zw-space-03);
+  }
+
+  .gl-hero-main > .switch {
+    margin-inline-start: 0;
+  }
+
+  .gl-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gl-route {
+    padding: var(--zw-space-03);
+  }
+
+  .gl-route-head {
+    gap: var(--zw-space-02);
+  }
+
+  .gl-identity {
+    flex-wrap: wrap;
+  }
+
+  .gl-identity-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .gl-route-foot .actions {
+    width: 100%;
+    justify-content: flex-start;
+    margin-inline-start: 0;
+  }
+
+  .gl-route-foot .actions .icon-btn {
+    margin-inline-start: auto;
+  }
+
+  .gl-preview-tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: var(--zw-page-gutter);
+  }
+
+  .gl-preview-tools > .btn {
+    grid-column: 1 / -1;
+  }
+
+  .gl-preview-tools .field {
+    min-width: 0;
+  }
+
+  .gl-preview-tools .select select {
+    min-width: 0;
+  }
+
+  .gl-preview-stage {
+    padding-inline: var(--zw-page-gutter);
+  }
+
+  .gl-finder-tabs {
+    padding-inline: var(--zw-page-gutter);
+  }
+
+  .gl-finder-tabs .chip {
+    padding-inline: var(--zw-space-03);
+  }
+
+  .gl-finder-tabs .chip svg {
+    display: none;
+  }
+
+  .gl-finder-search .section-meta {
+    flex: 1 1 100%;
+  }
+
+  .gl-finder-body {
+    padding-inline: var(--zw-page-gutter);
+  }
+
+  .gl-finder-foot {
+    padding-inline: var(--zw-page-gutter);
+  }
+
+  .gl-tag-add {
+    flex-basis: 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  .gl-finder-trigger,
+  .gl-route,
+  .gl-fold,
+  .gl-identity,
+  .gl-filter,
+  .gl-health,
+  .gl-code-card,
+  .gl-claimed {
+    border: 1px solid CanvasText;
+  }
 }

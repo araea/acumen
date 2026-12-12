@@ -62,6 +62,13 @@ pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
         .route("/gles/save", post(gles_save))
         .route("/gles/preview", post(gles_preview))
         .route("/gles/test", post(gles_test))
+        .route("/gles/health", get(gles_health))
+        .route("/gles/directory", get(gles_directory))
+        .route("/gles/recent", get(gles_recent))
+        .route("/gles/members", get(gles_members))
+        .route("/gles/claim", post(gles_claim))
+        .route("/gles/claims", get(gles_claims))
+        .route("/gles/claim/cancel", post(gles_claim_cancel))
         // 智能对话的供应商与模型：弹窗里一次改完，写入仍走 ctl。
         .route("/oai", get(oai_panel))
         .route("/oai/provider", post(oai_save_provider))
@@ -1050,6 +1057,69 @@ async fn gles_test(
         Ok(payload) => Json(payload).into_response(),
         Err(message) => super::server::fail(StatusCode::BAD_GATEWAY, &message),
     }
+}
+
+#[derive(Deserialize, Default)]
+struct GlesFind {
+    q: Option<String>,
+    group: Option<String>,
+}
+
+async fn gles_health(State(console): State<Arc<Console>>) -> Response {
+    Json(crate::plugins::gles::panel_health(console.ctx()).await).into_response()
+}
+
+async fn gles_directory(Query(query): Query<GlesFind>) -> Response {
+    match crate::plugins::gles::directory::search(query.q.as_deref().unwrap_or("")).await {
+        Ok(payload) => Json(payload).into_response(),
+        Err(message) => super::server::fail(StatusCode::BAD_GATEWAY, &message),
+    }
+}
+
+async fn gles_recent() -> Response {
+    match crate::plugins::gles::directory::recent().await {
+        Ok(payload) => Json(payload).into_response(),
+        Err(message) => super::server::fail(StatusCode::BAD_GATEWAY, &message),
+    }
+}
+
+async fn gles_members(Query(query): Query<GlesFind>) -> Response {
+    match crate::plugins::gles::directory::members(
+        query.group.as_deref().unwrap_or(""),
+        query.q.as_deref().unwrap_or(""),
+    )
+    .await
+    {
+        Ok(payload) => Json(payload).into_response(),
+        Err(message) => bad(message),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct GlesClaimBody {
+    fresh: bool,
+}
+
+async fn gles_claim(Json(body): Json<GlesClaimBody>) -> Response {
+    match crate::plugins::gles::directory::issue(body.fresh).await {
+        Ok(payload) => Json(payload).into_response(),
+        Err(message) => bad(message),
+    }
+}
+
+async fn gles_claims() -> Response {
+    Json(crate::plugins::gles::directory::list().await).into_response()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct GlesClaimCancel {
+    code: String,
+}
+
+async fn gles_claim_cancel(Json(body): Json<GlesClaimCancel>) -> Response {
+    Json(crate::plugins::gles::directory::cancel(&body.code).await).into_response()
 }
 
 // ==================== 开播提醒 ====================

@@ -101,6 +101,18 @@ pub async fn overview(ctx: &Context) -> Value {
             "stats": stats,
         }));
     }
+    let wechat = crate::adapters::satori::logins()
+        .into_iter()
+        .find(|(bot, writer)| bot.platform == "wechat" && writer.events_live())
+        .map(|(bot, _)| {
+            let user = bot.login_user.get();
+            json!({
+                "id": user.id,
+                "name": user.name.clone().unwrap_or_default(),
+                "nick": user.nick.clone().unwrap_or_default(),
+            })
+        })
+        .unwrap_or(Value::Null);
     let generated = crate::clock::beijing_now().timestamp();
     let next = if c.period_report_enabled && c.shift_report_enabled {
         report::next_reports(&c.period_times, generated)
@@ -138,6 +150,8 @@ pub async fn overview(ctx: &Context) -> Value {
         "summary_theme": c.summary_theme,
         "summary_scale": c.summary_scale,
         "command_scope": c.command_scope,
+        "prefix": ctx.config.read().unwrap().command_prefix.first().cloned().unwrap_or_default(),
+        "wechat": wechat,
         "subscriptions": subs,
         "suggestions": { "suppliers": suppliers, "parts": parts },
         "runtime": { "issue": issue, "generated": generated, "routes": routes.len() },
@@ -173,6 +187,8 @@ pub struct RouteInput {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Save {
+    /// 插件总开关。`None` 表示这次不动它（旧客户端不带这一项时不至于把推送关掉）。
+    pub enabled: Option<bool>,
     pub site_url: String,
     /// 留空表示不改；面板不回显已保存的令牌。
     pub access_token: String,
@@ -251,6 +267,11 @@ pub async fn save(ctx: &Context, body: Save) -> Result<Value, String> {
                 "微信会话 ID「{target}」不合法：只用字母、数字、@、-、_、."
             ));
         }
+        if !super::directory::target_ok(target) {
+            return Err(format!(
+                "「{target}」是公众号 / 服务号这类收不到推送的会话，换一个群或好友"
+            ));
+        }
         if !route.kinds.is_empty()
             && route.kinds.iter().any(|kind| {
                 !super::kind_matches(kind, "board") && !super::kind_matches(kind, "delivery")
@@ -284,6 +305,9 @@ pub async fn save(ctx: &Context, body: Save) -> Result<Value, String> {
         let table = value
             .as_table_mut()
             .ok_or("GLES 配置不是一张表，先修好 config.toml")?;
+        if let Some(enabled) = body.enabled {
+            table.insert("enabled".into(), Toml::Boolean(enabled));
+        }
         table.insert("site_url".into(), Toml::String(site.to_string()));
         if !token.is_empty() {
             table.insert("access_token".into(), Toml::String(token.clone()));
@@ -334,8 +358,10 @@ pub async fn save(ctx: &Context, body: Save) -> Result<Value, String> {
             "command_scope".into(),
             Toml::String(body.command_scope.clone()),
         );
-        // 旧版单目标已经折进上面的订阅表；不清掉它，用户删空订阅后又会按旧目标继续发。
-        table.remove("target");
+        // 旧版单目标已经折进上面的订阅表；留一个空串而不是删键——ctl 会拿默认配置的
+        // 形状逐键核对，删掉一个注册表认识的键会被当成「缺少配置键」拒收。
+        // 空串在 all_routes 里等于没有旧目标，删空订阅后不会再按旧目标继续发。
+        table.insert("target".into(), Toml::String(String::new()));
         if matches!(&subs, Toml::Array(items) if items.is_empty()) {
             table.remove("subscriptions");
         } else {
@@ -469,6 +495,52 @@ pub async fn test_send(ctx: &Context, body: Trial) -> Result<Value, String> {
             "sent": false,
         })),
         report::Outcome::Retry(message) => Err(message),
+    }
+}
+
+/// 站点自检：面板打开时只读一次 `api/status`，用来把「站点正常」从猜测变成读数。
+///
+/// 不拖单据、不改任何状态；站点慢或不可达时也只回一句可读的原因，
+/// 面板照常可以改配置、找接收人。
+pub async fn health(ctx: &Context) -> Value {
+    let c = get_config_or_default::<Config>(ctx);
+    if c.access_token.trim().is_empty() {
+        return json!({
+            "ok": false,
+            "label": "未设置令牌",
+            "detail": "填上站点只读令牌后才能核对采集状态。",
+            "checked": crate::clock::beijing_now().timestamp(),
+        });
+    }
+    match timeout(Duration::from_secs(8), read::<super::Status>(&c, "api/status", &[])).await {
+        Ok(Ok(status)) => json!({
+            "ok": status.alive,
+            "label": if status.alive { "采集在线" } else { "采集待机" },
+            "detail": status.through.filter(|t| *t > 0).map_or_else(
+                || "尚未成功采集".to_string(),
+                |through| format!("数据确认 {}", super::clock(through)),
+            ),
+            "lag_text": super::age_text(status.lag.unwrap_or(0).max(0))
+                .trim_end_matches('前')
+                .to_string(),
+            "alive": status.alive,
+            "through": status.through,
+            "lag": status.lag,
+            "source": status.source,
+            "checked": crate::clock::beijing_now().timestamp(),
+        }),
+        Ok(Err(error)) => json!({
+            "ok": false,
+            "label": "站点未响应",
+            "detail": format!("{error}；核对地址与令牌，或稍后再试。"),
+            "checked": crate::clock::beijing_now().timestamp(),
+        }),
+        Err(_) => json!({
+            "ok": false,
+            "label": "站点超时",
+            "detail": "8 秒内没有回应；站点可能正忙，稍后再试。",
+            "checked": crate::clock::beijing_now().timestamp(),
+        }),
     }
 }
 
