@@ -3,7 +3,7 @@
 //! 全部编译进二进制，页面不加载任何外部资源：一个跑在别人机器上的机器人，
 //! 界面不该依赖任何一台服务器的可达性。
 //!
-//! 样式分两层，顺序不能换（见 `stylesheet()`）：
+//! 样式分两层，顺序不能换（见 `APP_CSS`）：
 //!
 //! - `res/console/tokens.css`：设计令牌，界面唯一的取值来源。配色段由
 //!   `scripts/make-tokens.py` 从种子色经 HCT 生成，其余是字阶、形状、动效、
@@ -17,107 +17,121 @@
 //! 铺满的 maskable、铺满的 Apple 180（Safari 不认 SVG 与透明底，且自己裁圆角），
 //! 以及透明底纯白的 monochrome。
 
+use std::sync::OnceLock;
+
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 /// 应用的中文名。命令行、网页、桌面图标上的显示名都取这一处。
 pub(crate) const APP_NAME: &str = "知微";
 
-const INDEX: &[u8] = include_bytes!("../../../res/console/index.html");
-const TOKENS_CSS: &[u8] = include_bytes!("../../../res/console/tokens.css");
-const APP_CSS: &[u8] = include_bytes!("../../../res/console/app.css");
-const APP_JS: &[u8] = include_bytes!("../../../res/console/app.js");
+static INDEX: Asset = Asset::new(include_bytes!("../../../res/console/index.html"));
+static APP_CSS: Asset = Asset::new(
+    concat!(
+        include_str!("../../../res/console/tokens.css"),
+        "\n",
+        include_str!("../../../res/console/app.css"),
+    )
+    .as_bytes(),
+);
+static APP_JS: Asset = Asset::new(include_bytes!("../../../res/console/app.js"));
 /// 外观引擎（`scripts/make-theme.sh` 构建）：只在外观页与主题需要重算时才加载。
-const THEME_JS: &[u8] = include_bytes!("../../../res/console/theme.js");
-const ICON: &[u8] = include_bytes!("../../../res/console/icon.svg");
-const ICON_192: &[u8] = include_bytes!("../../../res/console/icon-192.png");
-const ICON_512: &[u8] = include_bytes!("../../../res/console/icon-512.png");
-const ICON_MASKABLE: &[u8] = include_bytes!("../../../res/console/icon-maskable-512.png");
-const ICON_MONO_SVG: &[u8] = include_bytes!("../../../res/console/icon-monochrome.svg");
-const APPLE_ICON: &[u8] = include_bytes!("../../../res/console/apple-touch-icon.png");
-const MANIFEST: &[u8] = include_bytes!("../../../res/console/manifest.webmanifest");
-
-/// 两层拼好之后的那一份。只拼一次，之后每次请求都拿同一片内存。
-fn stylesheet() -> &'static [u8] {
-    static SHEET: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    SHEET.get_or_init(|| {
-        let mut sheet = TOKENS_CSS.to_vec();
-        sheet.push(b'\n');
-        sheet.extend_from_slice(APP_CSS);
-        sheet
-    })
-}
+static THEME_JS: Asset = Asset::new(include_bytes!("../../../res/console/theme.js"));
+static ICON: Asset = Asset::new(include_bytes!("../../../res/console/icon.svg"));
+static ICON_192: Asset = Asset::new(include_bytes!("../../../res/console/icon-192.png"));
+static ICON_512: Asset = Asset::new(include_bytes!("../../../res/console/icon-512.png"));
+static ICON_MASKABLE: Asset =
+    Asset::new(include_bytes!("../../../res/console/icon-maskable-512.png"));
+static ICON_MONO_SVG: Asset =
+    Asset::new(include_bytes!("../../../res/console/icon-monochrome.svg"));
+static APPLE_ICON: Asset = Asset::new(include_bytes!("../../../res/console/apple-touch-icon.png"));
+static MANIFEST: Asset = Asset::new(include_bytes!("../../../res/console/manifest.webmanifest"));
 
 pub(super) async fn index(headers: HeaderMap) -> Response {
-    asset(&headers, INDEX, "text/html; charset=utf-8")
+    INDEX.respond(&headers, "text/html; charset=utf-8")
 }
 
 pub(super) async fn css(headers: HeaderMap) -> Response {
-    asset(&headers, stylesheet(), "text/css; charset=utf-8")
+    APP_CSS.respond(&headers, "text/css; charset=utf-8")
 }
 
 pub(super) async fn js(headers: HeaderMap) -> Response {
-    asset(&headers, APP_JS, "text/javascript; charset=utf-8")
+    APP_JS.respond(&headers, "text/javascript; charset=utf-8")
 }
 
 pub(super) async fn theme_js(headers: HeaderMap) -> Response {
-    asset(&headers, THEME_JS, "text/javascript; charset=utf-8")
+    THEME_JS.respond(&headers, "text/javascript; charset=utf-8")
 }
 
 pub(super) async fn icon(headers: HeaderMap) -> Response {
-    asset(&headers, ICON, "image/svg+xml")
+    ICON.respond(&headers, "image/svg+xml")
 }
 
 pub(super) async fn icon_192(headers: HeaderMap) -> Response {
-    asset(&headers, ICON_192, "image/png")
+    ICON_192.respond(&headers, "image/png")
 }
 
 pub(super) async fn icon_512(headers: HeaderMap) -> Response {
-    asset(&headers, ICON_512, "image/png")
+    ICON_512.respond(&headers, "image/png")
 }
 
 pub(super) async fn icon_maskable(headers: HeaderMap) -> Response {
-    asset(&headers, ICON_MASKABLE, "image/png")
+    ICON_MASKABLE.respond(&headers, "image/png")
 }
 
 pub(super) async fn icon_monochrome(headers: HeaderMap) -> Response {
-    asset(&headers, ICON_MONO_SVG, "image/svg+xml")
+    ICON_MONO_SVG.respond(&headers, "image/svg+xml")
 }
 
 pub(super) async fn apple_icon(headers: HeaderMap) -> Response {
-    asset(&headers, APPLE_ICON, "image/png")
+    APPLE_ICON.respond(&headers, "image/png")
 }
 
 /// 没读页面就直接来要 `/favicon.ico` 的，多半也不认 SVG 图标：给位图。
 pub(super) async fn favicon(headers: HeaderMap) -> Response {
-    asset(&headers, ICON_192, "image/png")
+    ICON_192.respond(&headers, "image/png")
 }
 
 pub(super) async fn manifest(headers: HeaderMap) -> Response {
-    asset(&headers, MANIFEST, "application/manifest+json")
+    MANIFEST.respond(&headers, "application/manifest+json")
 }
 
-/// 一律 `no-cache`：界面跟二进制一起走，升级之后不该还看到上一版的页面。
-///
-/// 但「每次都问一遍」不等于「每次都重发一遍」——带上内容算出来的 ETag，
-/// 接得上 304 就不用再下一遍。手机上打开界面那一刻的等待，跟机器人抢的是
-/// 同一台机器的 CPU。
-fn asset(request: &HeaderMap, body: &'static [u8], mime: &'static str) -> Response {
-    let tag = etag(body);
-    let mut headers = HeaderMap::new();
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    headers.insert(
-        header::HeaderName::from_static("x-content-type-options"),
-        HeaderValue::from_static("nosniff"),
-    );
-    if let Ok(value) = HeaderValue::from_str(&tag) {
-        headers.insert(header::ETAG, value);
+/// 每份内嵌内容独占一个缓存槽，首页和管理面板共用，命中 304 时不再遍历文件。
+struct Asset {
+    body: &'static [u8],
+    tag: OnceLock<String>,
+}
+
+impl Asset {
+    const fn new(body: &'static [u8]) -> Self {
+        Self {
+            body,
+            tag: OnceLock::new(),
+        }
     }
-    if fresh(request, &tag) {
-        return (StatusCode::NOT_MODIFIED, headers, ()).into_response();
+
+    /// 一律 `no-cache`：界面跟二进制一起走，升级之后不该还看到上一版的页面。
+    ///
+    /// 但「每次都问一遍」不等于「每次都重发一遍」——带上内容算出来的 ETag，
+    /// 接得上 304 就不用再下一遍。手机上打开界面那一刻的等待，跟机器人抢的是
+    /// 同一台机器的 CPU。
+    fn respond(&self, request: &HeaderMap, mime: &'static str) -> Response {
+        let tag = self.tag.get_or_init(|| etag(self.body));
+        let mut headers = HeaderMap::new();
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        headers.insert(
+            header::HeaderName::from_static("x-content-type-options"),
+            HeaderValue::from_static("nosniff"),
+        );
+        if let Ok(value) = HeaderValue::from_str(tag) {
+            headers.insert(header::ETAG, value);
+        }
+        if fresh(request, tag) {
+            return (StatusCode::NOT_MODIFIED, headers, ()).into_response();
+        }
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+        (StatusCode::OK, headers, self.body).into_response()
     }
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
-    (StatusCode::OK, headers, body).into_response()
 }
 
 /// 请求里那个 `If-None-Match` 是否就是这一份。带多个标签的（`a, b`）逐个比，

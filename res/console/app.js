@@ -1187,7 +1187,6 @@
   const MOUNT = {
     overview: () => {
       overviewFeed.start();
-      rollMetrics();
     },
     logs: () => logs.mount(),
     settings: () => {
@@ -1431,8 +1430,10 @@
       const selector = form.id ? `#${CSS.escape(form.id)}` : form.hasAttribute("data-bot")
         ? `[data-bot="${CSS.escape(form.dataset.bot)}"]` : `[data-config="${CSS.escape(form.dataset.config)}"]`;
       const fresh = $(selector);
-      if (fresh) fresh.replaceWith(form);
-      else if (form.dataset.bot === "") $("#bot-list")?.append(form);
+      if (fresh) {
+        fresh.replaceWith(form);
+        refilter(form);
+      } else if (form.dataset.bot === "") $("#bot-list")?.append(form);
     }
     const page = $("#view > .page");
     if (changed && enter && page) page.toggleAttribute("data-enter", true);
@@ -1658,7 +1659,7 @@
         const next = { today: data.messages.today, people: data.messages.people, plugins: data.plugins.on };
         for (const [key, value] of Object.entries(next)) {
           const el = $(`[data-metric="${key}"]`);
-          if (!el || el.dataset.counting) continue;
+          if (!el) continue;
           const count = Number(value) || 0;
           if (el.dataset.count === String(count)) continue;
           el.dataset.count = String(count);
@@ -1673,31 +1674,6 @@
       }
     },
   };
-
-  /** 第一次进总览：数字从 0 滚到当前值。只播一次，减少动态时直接落定。 */
-  let metricsRolled = false;
-  function rollMetrics() {
-    if (metricsRolled || calm()) return;
-    metricsRolled = true;
-    for (const el of $$("#view [data-metric][data-count]")) {
-      const target = Number(el.dataset.count) || 0;
-      if (target < 2) continue;
-      el.dataset.counting = "1";
-      el.textContent = "0";
-      const started = performance.now();
-      const step = (now) => {
-        if (!el.isConnected) return;
-        const t = Math.min(1, (now - started) / 640);
-        el.textContent = num(Math.round(target * (1 - Math.pow(1 - t, 3))));
-        if (t < 1) requestAnimationFrame(step);
-        else {
-          el.textContent = num(target);
-          delete el.dataset.counting;
-        }
-      };
-      requestAnimationFrame(step);
-    }
-  }
 
   /** 平台名说成人话：实现端报的是协议里的平台码（red 是 QQ）。 */
   const platformName = (platform) =>
@@ -1724,7 +1700,7 @@
       ? { label: "等待连接", title: "还差一步就能开始", note: "添加实现端连接并重启，知微就能开始处理消息。", tone: "warning" }
       : data.plugins.pending
         ? { label: "需要重启", title: `${data.plugins.pending} 个插件等待重启`, note: "其余服务运行正常，重启后即可完成应用。", tone: "warning" }
-        : { label: "运行良好", title: "一切正常", note: `${data.bots.length} 个账号在线，${data.plugins.on} 个插件已就绪。`, tone: "success" };
+        : { label: "运行正常", title: `${data.bots.length} 个账号在线`, note: `${data.plugins.on} 个插件已启用`, tone: "success" };
     // 只有要处理的时候才出现一枚实心按钮；平常的重启 / 停止退成描边，焦点留给状态本身。
     const primary = !data.bots.length
       ? h`<a class="btn btn-filled" href="#/settings/connections">${icon("add")}添加连接</a>`
@@ -1756,7 +1732,7 @@
             <h1 class="page-title" tabindex="-1">总览</h1>
             <span class="page-version">v${data.app.version}</span>
           </div>
-          <p class="page-sub">启动于 <time>${data.app.started}</time> · 已连续运行 <span class="page-uptime" data-uptime="${data.app.uptime}">${duration(data.app.uptime)}</span></p>
+          <p class="page-sub">启动于 <time>${data.app.started}</time></p>
         </div>
       </header>
       <div class="overview">
@@ -1765,7 +1741,7 @@
             <div class="stage-copy">
               <span class="status status-${health.tone}">${health.label}</span>
               <h2 class="stage-title" id="hero-label">${health.title}</h2>
-              <p class="stage-note">${health.note}</p>
+              <p class="stage-note">${health.note} · 连续运行 <span class="page-uptime" data-uptime="${data.app.uptime}">${duration(data.app.uptime)}</span></p>
             </div>
             <div class="actions stage-actions" role="group" aria-label="运行">
               ${primary}
@@ -2286,8 +2262,7 @@
       });
     },
 
-    rows() {
-      const list = this.visible();
+    rows(list = this.visible()) {
       if (!list.length) return emptyState("没有符合条件的插件。换个关键词或筛选试试。", "search");
       const known = this.data.sections.map((section) => section.code);
       const order = [...known, ...new Set(list.map((plugin) => plugin.section).filter((code) => !known.includes(code)))];
@@ -2347,7 +2322,7 @@
     statusFilters() {
       const total = this.data.plugins.length;
       const on = this.data.plugins.filter((plugin) => plugin.on).length;
-      return h`<fieldset class="segmented plugin-status" id="plugin-status">
+      return h`<fieldset class="segmented plugin-status">
         <legend class="visually-hidden">按运行状态筛选</legend>
         ${[
           ["", "全部", total],
@@ -2432,8 +2407,7 @@
     },
 
     /** 每一栏最该先看的那一个（rank 最小）：宽屏右栏空着时，从这里起步比从头翻列表快。 */
-    leaders() {
-      const list = this.visible();
+    leaders(list = this.visible()) {
       return this.categories()
         .map((section) => [...list.filter((plugin) => plugin.section === section.code)]
           .sort((a, b) => (a.rank ?? 50) - (b.rank ?? 50))[0])
@@ -2487,10 +2461,9 @@
       return `${total} 个插件 · ${on} 运行${pending ? ` · ${pending} 待重启` : total > on ? ` · ${total - on} 停用` : ""}`;
     },
 
-    summary() {
+    summary(shown = this.visible().length) {
       const total = this.data.plugins.length;
       const on = this.data.plugins.filter((plugin) => plugin.on).length;
-      const shown = this.visible().length;
       const filtering = !!(this.query.trim() || this.status);
       if (this.section) {
         const stats = this.sectionTotals(this.section);
@@ -2504,12 +2477,15 @@
 
     /** 只重画列表与计数：打一个字就整页重来会把输入法与光标一起冲掉。
      *  状态分段是单选，重画会把焦点连同选中一起换掉，所以先记住焦点再还回去。 */
-    repaint() {
+    repaint({ queryOnly = false } = {}) {
+      const list = this.visible();
       const focused = document.activeElement;
       const restored = focused?.closest?.("#plugin-status") ? focused.value : null;
-      put($("#plugin-list"), this.rows());
-      put($("#plugin-status"), this.statusFilters());
-      put($("#plugin-filters"), this.filters());
+      put($("#plugin-list"), this.rows(list));
+      if (!queryOnly) {
+        put($("#plugin-status"), this.statusFilters());
+        put($("#plugin-filters"), this.filters());
+      }
       put($("#plugin-recent"), this.recentRow());
       if (restored !== null) {
         $(`#plugin-status input[value="${CSS.escape(restored)}"]`)?.focus({ preventScroll: true });
@@ -2517,7 +2493,7 @@
       const head = $("#plugin-head-summary");
       if (head) head.textContent = this.headline();
       const status = $("#plugin-count");
-      if (status) status.textContent = this.summary();
+      if (status) status.textContent = this.summary(list.length);
       const clear = $("#plugin-clear");
       if (clear) clear.hidden = !this.filtered();
       // 没筛东西时，状态分段已有「全部 / 已启用 / 已停用」三个数，不必再占一行重复。
@@ -2525,7 +2501,7 @@
       if (line) line.hidden = !this.filtered();
       // 宽屏右栏还没选插件时，占位卡也要跟着当前分类与搜索走，别留着上一分类的推荐。
       const pane = $("#plugin-detail");
-      if (pane && !this.selected) put(pane, detailPlaceholder());
+      if (pane && !this.selected) put(pane, detailPlaceholder(list));
     },
 
     async swapDetail(name) {
@@ -2538,7 +2514,17 @@
         else link.removeAttribute("aria-current");
       }
       const pane = $("#plugin-detail");
+      const workspace = (on) => {
+        const split = pane.closest(".split");
+        if (split.hasAttribute("data-workspace") === on) return;
+        split.toggleAttribute("data-workspace", on);
+        split.closest(".page").toggleAttribute("data-workspace", on);
+        if (on) scrollTo(0, 0);
+        else $("#plugin-list [aria-current]")?.scrollIntoView({ block: "nearest" });
+      };
       if (!name) {
+        workspace(false);
+        pane.removeAttribute("aria-busy");
         put(pane, detailPlaceholder());
         setTitle("插件");
         return;
@@ -2547,11 +2533,14 @@
       try {
         const plugin = await api(`/plugins/${encodeURIComponent(name)}`);
         if (seq !== this.detailSeq || !pane.isConnected) return;
+        workspace(plugin.panel === "gles");
         put(pane, detailBody(plugin, 2));
+        if (plugin.panel === "gles") $("#detail-title")?.focus({ preventScroll: true });
         pane.scrollTop = 0;
         setTitle(plugin.display);
       } catch (error) {
         if (seq !== this.detailSeq || !pane.isConnected) return;
+        workspace(false);
         put(pane, h`<div class="card">${emptyState(error.message, "error")}</div>`);
       } finally {
         if (seq === this.detailSeq) pane.removeAttribute("aria-busy");
@@ -2567,9 +2556,9 @@
 
   /** 宽屏详情栏的空位。不放一张大空白：把当前分类里最该先看的几个插件摆出来，
    *  鼠标不用在长列表里找，点一下就是详情。 */
-  const detailPlaceholder = () => {
+  const detailPlaceholder = (matches) => {
     const section = plugins.section ? sectionMeta(plugins.section) : null;
-    const list = (plugins.data ? plugins.leaders() : []).slice(0, 4);
+    const list = (plugins.data ? plugins.leaders(matches) : []).slice(0, 4);
     return h`<div class="card placeholder-card">
       <div class="placeholder-head">
         <span class="tile tile-large" data-tone="${plugins.section || "system"}" aria-hidden="true">${icon(section?.icon || "extension")}</span>
@@ -2594,8 +2583,10 @@
   };
 
   async function pluginsPage(route) {
+    // 从列表进入单栏详情只复用分类元数据，详情仍实时请求。返回列表时重新取状态。
+    const reuse = route.arg && !wide.matches && plugins.data?.plugins.length;
     const [list, detail] = await Promise.all([
-      api("/plugins"),
+      reuse ? plugins.data : api("/plugins"),
       route.arg ? api(`/plugins/${encodeURIComponent(route.arg)}`).catch((error) => error) : null,
     ]);
     plugins.data = list;
@@ -2625,18 +2616,19 @@
       if (detail instanceof Error) throw detail;
       plugins.remember(detail.name);
       const meta = sectionMeta(detail.section);
-      return h`<div class="page">
+      return h`<div class="page plugin-page">
         ${pageHead(detail.display, detail.summary, { back: { href: "#/plugins", label: "插件" }, lead: pluginTile(detail, " tile-large"),
           meta: h`<span class="section-chip" data-tone="${detail.section}">${icon(meta.icon)}${meta.name}</span><span class="tag">${detail.name}</span>${statusTag(detail)}` })}
         ${detailBody(detail, 1)}
       </div>`;
     }
 
+    const matches = plugins.visible();
     const pane = !dual
       ? ""
       : h`<section class="split-detail" id="plugin-detail" aria-label="插件详情">${
           !detail
-            ? detailPlaceholder()
+            ? detailPlaceholder(matches)
             : detail instanceof Error
               ? h`<div class="card">${emptyState(detail.message, "error")}</div>`
               : detailBody(detail, 2)
@@ -2660,10 +2652,10 @@
             <div id="plugin-recent">${plugins.recentRow()}</div>
           </div>
           <p class="section-meta plugin-count-line"${attr(!plugins.filtered(), "hidden")}>
-            <span id="plugin-count" role="status">${plugins.summary()}</span>
+            <span id="plugin-count" role="status">${plugins.summary(matches.length)}</span>
             <button class="btn btn-text btn-small" type="button" id="plugin-clear" data-clear-filters${attr(!plugins.filtered(), "hidden")}>清除筛选</button>
           </p>
-          <div class="plugin-list" id="plugin-list">${plugins.rows()}</div>
+          <div class="plugin-list" id="plugin-list">${plugins.rows(matches)}</div>
         </div>
         ${pane}
       </div>
@@ -2677,7 +2669,16 @@
     const heading = (tag, id, text, cls = "section-title") => raw(`<${tag} class="${cls}" id="${id}">${esc(text)}</${tag}>`);
     // 开播提醒整份配置交给专用面板管，通用表单在这儿不再画一份（嵌套名单用通用件很别扭）。
     const form = ["live_remind", "gles"].includes(plugin.name) ? { count: 0, leaves: 0, html: "" } : configForm(plugin);
-    // 指令放在配置之前：配置一多，末尾的指令要滚很久才看得到。
+    const dedicated = plugin.panel === "gles" ? "gl-settings-title" : plugin.panel === "live_remind" ? "lr-settings-title" : "";
+    const jump = (id, glyph, title, count) => h`<button class="btn state" type="button" data-jump="${id}">
+      ${icon(glyph)}${title}${count ? h`<span class="num">${count}</span>` : ""}
+    </button>`;
+    const index = form.leaves >= 5 || dedicated || plugin.panel || plugin.name === "ambient" || plugin.commands.length >= 3
+      ? h`<nav class="detail-nav" aria-label="${plugin.display}页内导航">
+          ${form.count || dedicated ? jump(dedicated || "config-title", "tune", "配置", form.leaves) : ""}
+          ${plugin.commands.length ? jump("commands-title", "terminal", "指令", plugin.commands.length) : ""}
+          <button type="button" class="btn state" data-directory aria-haspopup="dialog">${icon("grid_view")}目录</button>
+        </nav>` : "";
     const commands = plugin.commands.length
       ? h`<section class="section" aria-labelledby="commands-title">
           <div class="section-head">
@@ -2698,13 +2699,14 @@
         ? h`<div class="detail-head">
             <div class="detail-lead">
               ${pluginTile(plugin, " tile-large")}
-              ${raw(`<${top} class="detail-title" id="detail-title">`)}${plugin.display}<span class="tag">${plugin.name}</span>${statusTag(plugin)}${raw(`</${top}>`)}
+              ${raw(`<${top} class="detail-title" id="detail-title" tabindex="-1">`)}${plugin.display}<span class="tag">${plugin.name}</span>${statusTag(plugin)}${raw(`</${top}>`)}
             </div>
             <p class="note">${plugin.summary}</p>
             <p class="detail-section">${icon(sectionMeta(plugin.section).icon)}<span>${sectionMeta(plugin.section).name}</span><span class="detail-section-hint">${sectionMeta(plugin.section).hint}</span></p>
           </div>`
         : ""}
-      ${plugin.name === "gles" ? "" : h`<div class="card">
+      ${index}
+      ${plugin.name === "gles" ? "" : h`<div class="card plugin-enable">
         <div class="toggle-row">
           <div class="field">
             <span class="field-label" id="enable-label">启用</span>
@@ -2721,21 +2723,20 @@
       ${plugin.panel === "live_remind" ? liveRemindSection(sub) : ""}
       ${plugin.panel === "gles" ? glesSection(sub) : ""}
       ${liveCard(plugin)}
-      ${commands}
-      ${plugin.name === "ambient" ? ambientSection(sub) : ""}
 
       ${["live_remind", "gles"].includes(plugin.name) ? "" : h`
       <section class="section" aria-labelledby="config-title">
         <div class="section-head">
           ${heading(sub, "config-title", "配置")}
-          <span class="section-meta">改完即保存：开关点一下，输入框离开或回车</span>
+          <span class="section-meta">自动保存 · 输入后回车或移开焦点</span>
         </div>
-        ${form.leaves >= 12
+        ${form.leaves >= 5
           ? h`<div class="config-tools">
               <div class="search">${icon("search")}
-                <input class="input" id="config-filter-${plugin.name}" type="search" data-filter="${plugin.name}" placeholder="在 ${form.leaves} 项配置里找"
+                <input class="input" id="config-filter-${plugin.name}" type="search" data-filter="${plugin.name}" placeholder="搜索配置"
                   aria-label="筛选配置项" aria-describedby="config-filter-${plugin.name}-status" autocomplete="off" spellcheck="false" enterkeyhint="search">
               </div>
+              <button type="button" class="btn btn-tonal" data-only-modified aria-pressed="false">${icon("check")}只看已改</button>
               <span class="section-meta" id="config-filter-${plugin.name}-status" role="status"></span>
             </div>`
           : ""}
@@ -2750,7 +2751,66 @@
       <section class="section" aria-labelledby="diff-title">
         <div class="section-head">${heading(sub, "diff-title", "与默认值的差异")}</div>
         <div id="plugin-diff">${diffBlock(plugin.diff)}</div>
-      </section>`}`;
+      </section>`}
+      ${plugin.name === "ambient" ? ambientSection(sub) : ""}
+      ${commands}`;
+  }
+
+  // 目录按需从当前页面读取，异步面板、映射表增删后也不会跳到旧节点。
+  function jumpTo(target) {
+    if (!target) return;
+    if (target.closest("[hidden]") && target.closest(".config")) {
+      const input = $(".config-tools input");
+      if (input) {
+        input.value = "";
+        $("[data-only-modified]").setAttribute("aria-pressed", "false");
+        filterConfig(input);
+      }
+    }
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "start" });
+  }
+
+  function openDirectory(button) {
+    const pane = button.closest(".plugin-page, .split-detail");
+    const title = $(".detail-title, .page-title", pane);
+    const sections = $$(":scope > section[aria-labelledby], #gl-recipients, #gl-settings", pane)
+      .map(section => document.getElementById(section.getAttribute("aria-labelledby")))
+      .filter(node => node && !node.classList.contains("visually-hidden"));
+    sections.push(...$$("#lr-groups-title, #lr-settings-title", pane));
+    const groups = $$(".config > fieldset > legend:not(.visually-hidden)", pane);
+    const targets = [title, ...sections, ...groups];
+    const item = (node) => {
+      const label = node === title ? "回到顶部" : ($(".legend-name", node) || node).textContent.trim();
+      const count = node.matches("legend") ? $$("[data-setting]", node.parentElement).length : 0;
+      return h`<button type="button" class="item" value="${targets.indexOf(node)}">
+        <span class="item-title">${label}</span>${count ? h`<span class="section-meta num">${count} 项</span>` : ""}${icon("chevron_right")}
+      </button>`;
+    };
+    const dialog = document.createElement("dialog");
+    dialog.className = "dialog directory";
+    dialog.setAttribute("aria-labelledby", "directory-title");
+    put(dialog, h`<div class="section-head">
+        <h2 class="section-title" id="directory-title">页面目录</h2>
+        <button type="button" class="icon-btn state" value="" aria-label="关闭目录">${icon("close")}</button>
+      </div>
+      <div class="directory-body">
+        <div class="group">${targets.slice(0, sections.length + 1).map(item)}</div>
+        ${groups.length ? h`<h3 class="subhead">配置分组</h3><div class="group">${groups.map(item)}</div>` : ""}
+      </div>`);
+    dialog.onclick = (event) => {
+      const chosen = event.target.closest("button");
+      if (chosen) dialog.close(chosen.value);
+      else if (event.target === dialog) dialog.close();
+    };
+    dialog.onclose = () => {
+      dialog.remove();
+      const target = targets[dialog.returnValue];
+      if (target?.isConnected) jumpTo(target);
+    };
+    document.body.append(dialog);
+    dialog.showModal();
   }
 
   const diffBlock = (diff) =>
@@ -2870,8 +2930,10 @@
     if (!ctx || mapOf(ctx, row.dataset.setting)?.field) return;
     const fallback = valueAt(ctx.defaults, row.dataset.setting);
     if (fallback === undefined) return;
+    if (SECRET.test(row.dataset.setting.split(".").pop()) || same(fallback, HIDDEN)) return;
     const modified = !same(value, fallback);
     row.toggleAttribute("data-modified", modified);
+    refilter(form);
     const tag = $(".field-top .mod-tag", row);
     if (tag) tag.hidden = !modified;
     const reset = $(".field-top [data-reset-path]", row);
@@ -2970,24 +3032,50 @@
     for (const note of $$(`[data-moot-on="${CSS.escape(path)}"]`, form)) note.hidden = note.dataset.mootIn.split(" ").includes(value);
   }
 
-  /** 配置表单。叶子收成一组分段列表（顶层叫「常规」），每个子表另起一块：
-   *  同一层里叶子在前、子表在后，分段列表才不会被一张子表从中间隔开。 */
+  // 大型平铺配置按参考文件里的起始键分段，路径与保存协议不随展示分组改变。
+  const sectionStarts = {
+    ambient: {
+      groups: "群聊与私聊", management_auto: "群管理权限", gate_model: "模型与费用",
+      summon_command: "称呼与唤起", score_threshold: "接话判断", messages_budget: "消息与上下文",
+      draw_budget: "媒体与发送", memory_enabled: "记忆与复盘", quick_per_hour: "短反应与让位",
+      silence_relief_per_10min: "冷却与频率", debounce_seconds: "消息合并与判定间隔",
+      gate_timeout_seconds: "等待与输入速度", search_enabled: "搜索与回应",
+    },
+    oai: { agent_default_model: "模型与权限", plain_text_max_chars: "回复版式", image_models: "图像与音乐", video_models: "视频与媒体超时" },
+    ai_news: {
+      groups: "接收人与来源", limit: "筛选与去重", summary_max_chars: "摘要与链接", image_enabled: "卡片与转发",
+      send_interval_seconds: "发送与模型榜", realtime_enabled: "实时快报", brief_enabled: "定时推送",
+    },
+    stats: { width: "图表外观", ranking_grid_over_bars: "排行榜", push_min_messages: "推送条件", morning_recap_enabled: "推送日程" },
+    restart: { times: "排期与更新", quiet_seconds: "重启条件", allow_manual_restart: "手动重启" },
+    webshot: { ignore_domains: "站点与消息", viewport_width: "截图尺寸", max_image_kb: "输出与发送" },
+    video_parse: { max_size_mb: "画质与发送", interval_min_seconds: "取片间隔与限制", allow_fake_ip_dns: "网络与平台" },
+  };
+
   function configForm(plugin) {
     const ctx = { name: plugin.name };
     absorb(ctx, plugin);
     configs.set(plugin.name, ctx);
     const entries = Object.entries(plugin.config).filter(([key]) => key !== "enabled").sort(byOrder(ctx, ""));
     const field = ([key, value]) => configField(key, key, value, ctx);
-    const loose = entries.filter(([, value]) => !isTable(value));
+    const starts = sectionStarts[plugin.name];
+    const groups = [];
+    for (const entry of entries) {
+      const [key, value] = entry;
+      if (isTable(value)) continue;
+      const title = starts && Object.hasOwn(starts, key) ? starts[key] : "";
+      if (title || !groups.length) groups.push({ title: title || "常规", items: [] });
+      groups.at(-1).items.push(entry);
+    }
     const tables = entries.filter(([, value]) => isTable(value));
     const leaves = (value) => (isTable(value) ? Object.values(value).reduce((sum, child) => sum + leaves(child), 0) : 1);
     return {
       count: entries.length,
       leaves: entries.reduce((sum, [, value]) => sum + leaves(value), 0),
       html: [
-        loose.length
-          ? h`<fieldset class="config-group" data-search="常规"><legend class="config-legend${tables.length ? "" : " visually-hidden"}">常规</legend>${loose.map(field)}</fieldset>`
-          : "",
+        ...groups.map(({ title, items }) => h`<fieldset class="config-group" data-search="${title}">
+          <legend class="config-legend${tables.length || groups.length > 1 ? "" : " visually-hidden"}">${title}</legend>
+          ${items.map(field)}</fieldset>`),
         ...tables.map(field),
       ],
     };
@@ -3478,6 +3566,8 @@
       const reply = await configPost(form, "reset", { path: row.dataset.setting });
       const plugin = await freshPlugin(form.dataset.config);
       const fresh = replaceRow(row, plugin, configs.get(form.dataset.config));
+      refilter(form);
+      if (fresh.hidden) $(".config-tools input", form.parentElement)?.focus();
       $("[data-path]:not([data-choice-group]):not([hidden]), [data-choice]:checked, [data-choice], [data-tpl-input], .tags-add input, .picker-add input", fresh)?.focus({ preventScroll: true });
       snackbar(reply.message.replace(/^.*?(已|恢复)/, "$1"));
     } catch (error) {
@@ -3863,6 +3953,7 @@
     put(holder, mapEditor(mapPath, mapPath.split(".").pop(), valueAt(plugin.config, mapPath) || {}, spec, ctx));
     const fresh = holder.firstElementChild;
     node.replaceWith(fresh);
+    refilter(form);
     if (spec?.value === "template") repaintHolders(name);
     (focus ? $(focus, fresh) : null)?.focus({ preventScroll: false });
   }
@@ -4051,36 +4142,58 @@
     });
   }
 
-  /** 配置项筛选：键名与说明都认；落在折起来的项里的命中会把那一项展开。 */
+  /** 配置项筛选：键名与说明都认，匹配时展开折叠项。 */
   function filterConfig(input) {
     const form = $(`[data-config="${CSS.escape(input.dataset.filter)}"]`);
     if (!form) return;
     const terms = input.value.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
-    const hit = (node) => terms.every((term) => (node.dataset.search || "").includes(term));
-    // 筛选时命中的行不再相邻，拼成一张纸的圆角接不上：各自成片。
-    form.toggleAttribute("data-filtering", terms.length > 0);
-    // 由里往外：先判每一行，再判装着它们的项与小节——小节自己的名字命中时整节都留着。
-    const groups = $$("fieldset[data-search], details.entry", form);
-    for (const row of $$("[data-setting]", form)) {
-      row.hidden = terms.length > 0 && !hit(row) && !groups.some((group) => group.contains(row) && hit(group));
+    const changed = $("[data-only-modified]", input.closest(".config-tools")).getAttribute("aria-pressed") === "true";
+    const active = !!terms.length || changed;
+    form.toggleAttribute("data-filtering", active);
+    // 按文档顺序向下传递分组命中，反向合并可见性。无需每行扫描所有分组。
+    const groups = [];
+    const matched = new Set();
+    const visible = new Set();
+    let count = 0;
+    for (const node of $$("[data-search]", form)) {
+      const parent = node.parentElement.closest("[data-search]");
+      const hit = !terms.length || matched.has(parent) || terms.every(term => node.dataset.search.includes(term));
+      if (!node.hasAttribute("data-setting")) {
+        groups.push(node);
+        if (hit) matched.add(node);
+        continue;
+      }
+      const show = hit && (!changed || node.hasAttribute("data-modified"));
+      if (show === node.hidden) node.hidden = !show;
+      if (show) {
+        count++;
+        visible.add(parent);
+      }
     }
     for (const group of groups.reverse()) {
-      const any = !terms.length || hit(group) || $$("[data-setting]", group).some((row) => !row.hidden);
-      group.hidden = !any;
-      if (terms.length && any && group.matches("details.entry") && !group.open) {
+      const show = !active || visible.has(group);
+      if (show === group.hidden) group.hidden = !show;
+      if (show) visible.add(group.parentElement.closest("[data-search]"));
+      if (active && show && group.matches("details.entry") && !group.open) {
         group.open = true;
         group.dataset.autoOpen = "";
-      } else if (!terms.length && group.dataset.autoOpen !== undefined) {
+      } else if (!active && group.dataset.autoOpen !== undefined) {
         group.open = false;
         delete group.dataset.autoOpen;
       }
     }
-    // 筛选时只看配置项本身：小节说明、空表提示、添加按钮先收起来。
-    for (const note of $$(".config-about, .map-empty, .map-actions, .entry-missing", form)) note.hidden = terms.length > 0;
-    const count = $$("[data-setting]", form).filter((row) => !row.closest("[hidden]")).length;
-    const status = $(`#${CSS.escape(input.id)}-status`);
-    if (status) status.textContent = !terms.length ? "" : count ? `${count} 项匹配` : "没有匹配的配置项。换个关键词试试。";
-    form.toggleAttribute("data-filtered", terms.length > 0);
+    const status = document.getElementById(`${input.id}-status`);
+    status.textContent = !active ? "" : count ? `${count} 项匹配`
+      : changed && !terms.length ? "没有标为已改的配置项。" : "没有匹配项，试试其他关键词或取消筛选。";
+  }
+
+  function refilter(form) {
+    if (!form?.isConnected || !form.hasAttribute("data-filtering")) return;
+    const input = $(".config-tools input", form.parentElement);
+    if (!input) return;
+    const row = document.activeElement.closest("[data-setting]");
+    filterConfig(input);
+    if (row?.hidden) input.focus();
   }
 
   async function togglePlugin(button) {
@@ -4111,6 +4224,7 @@
         const counter = $("#plugin-count");
         if (counter) counter.textContent = plugins.summary();
         put($("#plugin-filters"), plugins.filters());
+        put($("#plugin-status"), plugins.statusFilters());
         const head = $("#plugin-head-summary");
         if (head) head.textContent = plugins.headline();
         // 正在按状态筛时，刚翻过的行可能已经不该出现：重画列表，焦点跟着走。
@@ -10564,7 +10678,7 @@
       roster: makeRoster("/groups"),
       icon: "groups",
       idNoun: "群号",
-      placeholder: "输入或粘贴群号，回车添加",
+      placeholder: "输入或粘贴群号",
       pick: "从已加入的群里选",
       sheet: "选择群",
       search: "搜索群名或群号",
@@ -10583,7 +10697,7 @@
       roster: makeRoster("/friends"),
       icon: "person",
       idNoun: "账号",
-      placeholder: "输入或粘贴 QQ 号或微信号，回车添加",
+      placeholder: "QQ 号或微信号",
       pick: "从好友里选",
       sheet: "选择好友",
       search: "搜索昵称、备注或账号",
@@ -11887,7 +12001,7 @@
         </fieldset>
         <div class="actions">
           <label class="btn btn-tonal state file-btn">${icon("image")}从图片取色
-            <input type="file" name="seed-image" accept="image/*" class="visually-hidden"></label>
+            <input type="file" name="seed-image" accept="image/*"></label>
         </div>
       </section>
 
@@ -12315,7 +12429,7 @@
     put(
       $("#view"),
       h`<div class="lock"><form class="lock-card" id="lock-form">
-        <span class="brand-logo lock-logo" aria-hidden="true"><svg class="brand-glyph" viewBox="20 20 68 68" focusable="false"><circle class="brand-halo" cx="70.69" cy="37.31" r="13.4"/><circle class="brand-ring" cx="54" cy="54" r="23.6" stroke-dasharray="113.68 34.6" transform="rotate(-3 54 54)"/><circle class="brand-bead" cx="70.69" cy="37.31" r="7.2"/></svg></span>
+        <span class="brand-logo lock-logo" aria-hidden="true"><svg class="brand-glyph" viewBox="20 17 70 70" focusable="false"><path class="brand-ring" d="M52 25C35 25 23 38 23 54Q23 63 29 71L26 81Q25 85 30 84L43 80Q49 83 56 83C72 83 85 70 85 54A6.5 6.5 0 0 0 72 54C72 63 65 70 55 70Q49 70 45 67L39 69L41 63Q36 59 36 53C36 44 43 38 52 38A6.5 6.5 0 0 0 52 25Z"/><path class="brand-bead" d="M70 24Q72 20 74 24C76 30 77 31 83 33Q87 35 83 37C77 39 76 40 74 46Q72 50 70 46C68 40 67 39 61 37Q57 35 61 33C67 31 68 30 70 24Z"/></svg></span>
         <h1 class="lock-title page-title" tabindex="-1">解锁知微控制台</h1>
         <p class="note">${reason || "需要访问口令才能查看这台设备的数据。"}
           启动日志里带 <code>?t=</code> 的地址可以直接打开；口令也保存在 <code>data/console/token</code>。</p>
@@ -12411,12 +12525,24 @@
       const on = (selector) => target.closest(selector);
       let hit;
 
+      if ((hit = on("[data-jump]"))) {
+        const dest = document.getElementById(hit.dataset.jump) || $("#gl-panel, #lr-panel");
+        jumpTo(dest);
+        return;
+      }
+      if ((hit = on("[data-directory]"))) return openDirectory(hit);
+      if ((hit = on("[data-only-modified]"))) {
+        hit.setAttribute("aria-pressed", bool(hit.getAttribute("aria-pressed") !== "true"));
+        filterConfig($("input", hit.parentElement));
+        return;
+      }
+
       /* 再点一次当前的页签（或已经在总览时点品牌）：回到这一页的顶部。
          手机上这是原生底栏的习惯，不该点了没反应。 */
       const onOverview = location.hash === "" || location.hash === "#/";
       const stay = on(".nav-item[aria-current='page']") || (onOverview ? on(".brand") : null);
       const plain = !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
-      if (stay && plain) {
+      if (stay && plain && !$(".split[data-workspace]")) {
         event.preventDefault();
         scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
         return;
@@ -12855,7 +12981,7 @@
         filterConfig(target);
       } else if (target.id === "plugin-search") {
         plugins.query = target.value;
-        plugins.repaint();
+        plugins.repaint({ queryOnly: true });
       } else if (target.id === "log-search") {
         logs.query = target.value;
         logs.paint();
@@ -12934,6 +13060,17 @@
           return;
         }
       }
+      if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey &&
+          !target.matches?.("input, textarea, select, [contenteditable]") && !$("dialog[open]") &&
+          (target.closest(".plugin-page, .split-detail") || !$("#plugin-search"))) {
+        const filter = $(".config-tools input");
+        if (filter) {
+          event.preventDefault();
+          filter.focus({ preventScroll: true });
+          filter.scrollIntoView({ block: "center" });
+          return;
+        }
+      }
       // 插件页的键盘路径：/ 搜索、上下键在结果里走、Esc 退出搜索。
       // 只在插件页生效，也不抢输入框里的按键。
       if ($("#plugin-search") && !document.querySelector("dialog[open]")) {
@@ -12960,7 +13097,7 @@
         }
         if (!typing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key === "/") {
           event.preventDefault();
-          $("#plugin-search").focus({ preventScroll: true });
+          $("#plugin-search").focus();
           return;
         }
         if (event.key === "Escape" && target.id === "plugin-search") {
@@ -12974,7 +13111,7 @@
           }
           return;
         }
-        if (!typing && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        if (!typing && !target.closest(".split-detail") && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
           const links = $$("#plugin-list .item-link");
           if (!links.length) return;
           const index = links.indexOf(document.activeElement);
@@ -13031,7 +13168,12 @@
         }
         return;
       }
-      if (event.key === "Enter" && target.matches?.("input[data-filter], #rules-try-input, #rules-search")) {
+      if (event.key === "Enter" && target.matches?.("input[data-filter]") && !event.isComposing) {
+        event.preventDefault();
+        jumpTo($(".config [data-setting]:not([hidden])"));
+        return;
+      }
+      if (event.key === "Enter" && target.matches?.("#rules-try-input, #rules-search")) {
         event.preventDefault();
         return;
       }

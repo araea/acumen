@@ -24,12 +24,9 @@
         （--zw-plate），纸片里再凹一档（--zw-plate-inset）。成组的行拼成一张纸、
         用缩进的细线分行（.plate-list、配置表单），不是一行一张浮起来的小卡。
         层次只靠色调；影子只给真正浮起来的东西（导航坞、对话框、保存条）。
-     3. 一种图标。Material Symbols 放进低彩的圆角方块（--zw-radius-tile）：
-        同一用途同一色相，只在底色里透约 10%。不用形状蒙版、不用饱和色块。
-     4. 一束光。品牌图标右上那粒暖色光点（--zw-glimmer）是全界面唯一的暖色，
-        只标「新的、没保存的」；运行正常是一粒绿点，直觉上更安心。状态色只落在
-        一粒点或一枚图标上，不整块染底；选中一律是次色容器（--zw-selected-bg），
-        阅读舒适是第一原则。
+     3. 插件图标按用途共用色相与轮廓，Material Symbols 配合文字标明具体动作。
+     4. 品牌气泡右上角的星光用 --zw-glimmer。页面内的暖色提示更新与未保存，
+        绿色提示连接正常。选中配合对勾、文字或形状变化。
      5. 一种手感。位移与尺寸全走 M3E 的阻尼弹簧（scripts/make-expressive.py
         采样成 linear()），导航胶囊与左右翻页在 app.js 里按弹簧逐帧积分：翻页接着
         手指松手那一刻的速度走，不是从零速重启一段定长缓动。
@@ -457,7 +454,7 @@
   --zw-rail-expanded-width: 264px;
   --zw-content-max: 1220px;
   --zw-reading-max: 68ch;
-  --zw-list-pane: minmax(300px, 380px);
+  --zw-list-pane: clamp(288px, 37%, 380px);
   --zw-nav-indicator-width: 56px;
   --zw-nav-indicator-height: 34px;
   --zw-safe-top: env(safe-area-inset-top, 0px);

@@ -277,6 +277,7 @@ async fn plugin_detail(
     let Ok(plugin) = crate::plugins::ctl::resolve(&name) else {
         return missing(&name);
     };
+    let (help, order) = field_reference(plugin.name);
     let config = console.ctx().config.read().unwrap();
     let Some(current) = config.plugins.get(plugin.name) else {
         return missing(&name);
@@ -304,8 +305,8 @@ async fn plugin_detail(
             "black": config.channel(plugin.name).map(|policy| policy.black.clone()).unwrap_or_default(),
         },
         "scoped": plugin.scoped,
-        "field_help": field_help(plugin.name),
-        "field_order": field_order(plugin.name),
+        "field_help": help,
+        "field_order": order,
         "labels": labels(plugin.name),
         "depends": depends(plugin.name),
         "option_labels": option_labels(plugin.name),
@@ -600,8 +601,20 @@ fn label_list(name: &str) -> &'static [(&'static str, &'static str)] {
         "repeater" => crate::plugins::repeater::LABELS,
         "ambient" => crate::plugins::ambient::LABELS,
         "keyword_guard" => crate::plugins::keyword_guard::LABELS,
-        "markdown" => &[("theme", "配色主题")],
+        "markdown" => &[
+            ("width", "卡片宽度"),
+            ("font_size", "正文字号"),
+            ("image_scale", "出图倍率"),
+            ("page_height", "目标页高"),
+            ("max_pages", "最多页数"),
+            ("max_chars", "最多字符数"),
+            ("keep_line_breaks", "保留单次换行"),
+            ("theme", "配色主题"),
+        ],
         "video_parse" => &[
+            ("interval_min_seconds", "最短取片间隔"),
+            ("interval_max_seconds", "最长取片间隔"),
+            ("cookie", "B 站 Cookie"),
             ("platforms", "启用平台"),
             ("prefer_quality", "目标画质"),
             ("max_size_mb", "体积上限（MiB）"),
@@ -612,6 +625,72 @@ fn label_list(name: &str) -> &'static [(&'static str, &'static str)] {
             ("send", "发送方式"),
         ],
         "oai" => &[
+            ("agent_default_model", "默认模型"),
+            ("agent_owner_only", "全量工具仅限号主"),
+            ("request_timeout_seconds", "回复超时"),
+            ("request_stall_seconds", "无响应超时"),
+            ("plain_text_max_chars", "短回复纯文本字数上限"),
+            ("image_enabled", "使用回复卡片"),
+            ("image_scale", "出图倍率"),
+            ("show_trace_footer", "显示处理轨迹"),
+            ("image_models", "图像模型"),
+            ("music_models", "音乐模型"),
+            ("music_version", "音乐模型版本"),
+            ("video_models", "视频模型"),
+            ("video_seconds", "视频时长"),
+            ("media_timeout_seconds", "媒体生成超时"),
+            ("media", "媒体服务"),
+            ("media.image", "图像服务"),
+            ("media.music", "音乐服务"),
+            ("media.video", "视频服务"),
+            ("chat", "房间与群聊"),
+            ("chat.management_auto", "自动判断群管理权限"),
+            ("chat.management_groups", "开放群管理的群"),
+            ("chat.management_excluded", "禁用群管理的群"),
+            ("chat.management_daily", "每群每日管理上限"),
+            ("chat.messages_budget", "每轮消息上限"),
+            ("chat.actions_budget", "每轮操作上限"),
+            ("chat.memo_budget", "每轮记忆操作上限"),
+            ("chat.draw_budget", "每轮绘图上限"),
+            ("chat.music_budget", "每轮作曲上限"),
+            ("chat.video_budget", "每轮视频上限"),
+            ("chat.memory_enabled", "启用记忆"),
+            ("chat.sticker_max", "表情包上限"),
+            ("chat.context_turns", "上下文消息数"),
+            ("chat.split_chars", "消息分段字数"),
+            ("chat.long_text_chars", "长文转换字数"),
+            ("chat.tools", "工具白名单"),
+            ("chat.freshness_seconds", "消息有效期"),
+            ("chat.qq_typing", "显示正在输入"),
+            ("chat.qq_mark_read", "自动标记已读"),
+            ("chat.media_deadline_seconds", "单次媒体生成超时"),
+            ("providers", "模型供应商"),
+            ("model_filter", "模型筛选"),
+            ("model_filter.keep", "保留模型"),
+            ("model_filter.drop", "排除模型"),
+            ("search", "联网搜索"),
+            ("search.enabled", "启用搜索"),
+            ("search.providers", "搜索服务"),
+            ("search.max_uses", "搜索次数上限"),
+            ("search.timeout_seconds", "搜索超时"),
+            ("search.results", "结果数量"),
+            ("deepseek", "DeepSeek 官方服务"),
+            ("deepseek.enabled", "启用官方服务"),
+            ("deepseek.web_search", "联网搜索"),
+            ("deepseek.read_url", "阅读链接"),
+            ("deepseek.thinking", "深度思考"),
+            ("deepseek.safety_check", "安全检查"),
+            ("deepseek.title", "生成标题"),
+            ("deepseek.location", "用户所在地"),
+            ("deepseek.language", "语言"),
+            ("deepseek.max_tokens", "单步输出上限（Token）"),
+            ("deepseek.latest_reminder", "在最新消息中提醒"),
+            ("deepseek.asr", "语音识别"),
+            ("deepseek.tts", "语音合成方式"),
+            ("deepseek.voice_id", "音色"),
+            ("deepseek.tts_stream", "流式语音合成"),
+            ("deepseek.files", "解析附件"),
+            ("deepseek.file_purpose", "文档解析方式"),
             ("music_send", "音乐发送方式"),
             ("video_send", "视频发送方式"),
             ("providers.*.api_base", "接口地址"),
@@ -619,11 +698,157 @@ fn label_list(name: &str) -> &'static [(&'static str, &'static str)] {
             ("providers.*.models", "模型"),
         ],
         "ai_news" => &[
+            ("groups", "推送群聊"),
+            ("private_users", "私聊接收人"),
+            ("limit", "单次条数上限"),
+            ("min_items", "最少新事件数"),
+            ("dedupe_days", "去重天数"),
+            ("fold_same_event", "合并同一事件"),
+            ("request_timeout_seconds", "请求超时"),
+            ("summary_max_chars", "摘要字数上限"),
+            ("show_reason", "显示推荐理由"),
+            ("show_original_link", "附上原文链接"),
+            ("daily_max_blocks", "日报条数上限"),
+            ("period_max_items", "周报与月报条数上限"),
+            ("image_enabled", "使用资讯卡片"),
+            ("image_max_items", "卡片条数上限"),
+            ("forward_threshold_chars", "合并转发字数阈值"),
+            ("forward_node_chars", "每段转发字数"),
+            ("image_scale", "出图倍率"),
+            ("send_interval_seconds", "最短发送间隔"),
+            ("send_interval_max_seconds", "最长发送间隔"),
+            ("leaderboard_max_items", "模型榜条数上限"),
+            ("leaderboard_cache_minutes", "模型榜缓存（分钟）"),
+            ("realtime_enabled", "启用实时快报"),
+            ("realtime_interval_seconds", "轮询间隔"),
+            ("realtime_max_age_minutes", "资讯时效（分钟）"),
+            ("realtime_max_items", "单次快报条数上限"),
+            ("realtime_max_per_hour", "每小时推送上限"),
+            ("realtime_quiet_start", "免打扰开始"),
+            ("realtime_quiet_end", "免打扰结束"),
+            ("realtime_muted_groups", "暂停快报的群"),
+            ("realtime_muted_private_users", "暂停快报的私聊"),
+            ("brief_enabled", "精选速递"),
+            ("brief_times", "速递时间"),
+            ("daily_enabled", "日报"),
+            ("daily_time", "日报时间"),
+            ("weekly_enabled", "周报"),
+            ("weekly_time", "周报时间"),
+            ("monthly_enabled", "月报"),
+            ("monthly_time", "月报时间"),
+            ("hot_topics_enabled", "热点话题"),
+            ("hot_topics_time", "热点推送时间"),
+            ("group_preferences", "各群偏好"),
             ("mode", "资讯范围"),
             ("window", "时间窗"),
             ("category", "资讯分类"),
             ("card_theme", "卡片主题"),
             ("realtime_mode", "实时快报来源"),
+        ],
+        "ctl" => &[
+            ("admins", "管理员账号"),
+            ("agent_control", "允许智能体调整配置"),
+            ("guest_control", "允许访客委托调整"),
+            ("image_enabled", "使用卡片回复"),
+            ("image_scale", "出图倍率"),
+        ],
+        "console" => &[
+            ("bind", "监听地址"),
+            ("port", "控制台端口"),
+            ("panel_port", "管理面板端口"),
+            ("token", "访问口令"),
+            ("log_lines", "日志保留行数"),
+        ],
+        "logger" => &[
+            ("debug", "调试日志"),
+        ],
+        "recorder" => &[
+            ("record_self", "记录自己的消息"),
+            ("retention_days", "保留天数"),
+        ],
+        "recall" => &[
+            ("follow_recall", "跟随撤回回复"),
+        ],
+        "wordcloud" => &[
+            ("width", "画布宽度"),
+            ("height", "画布高度"),
+            ("limit", "词数上限"),
+            ("vertical", "允许竖排"),
+            ("max_msg", "最多读取消息数"),
+        ],
+        "stats" => &[
+            ("width", "画布宽度"),
+            ("height", "画布高度"),
+            ("font_family", "字体名称"),
+            ("font_path", "字体路径"),
+            ("ranking_grid_over_bars", "网格线覆盖柱形"),
+            ("ranking_value_follows_bar", "数值紧跟柱形"),
+            ("ranking_limit", "默认榜单人数"),
+            ("ranking_max_limit", "榜单人数上限"),
+            ("push_min_messages", "推送所需消息数"),
+            ("push_text_enabled", "附带文字推送"),
+            ("push_group_gap_min_seconds", "群间最短间隔"),
+            ("push_group_gap_max_seconds", "群间最长间隔"),
+            ("morning_recap_enabled", "晨间回顾"),
+            ("morning_recap_time", "晨间回顾时间"),
+            ("noon_brief_enabled", "午间简报"),
+            ("noon_brief_time", "午间简报时间"),
+            ("daily_push_enabled", "每日推送"),
+            ("daily_push_time", "每日推送时间"),
+            ("weekly_recap_enabled", "每周回顾"),
+            ("weekly_recap_time", "每周回顾时间"),
+            ("monthly_recap_enabled", "每月回顾"),
+            ("monthly_recap_time", "每月回顾时间"),
+        ],
+        "image_split" => &[
+            ("max_rows", "最大行数"),
+            ("max_cols", "最大列数"),
+        ],
+        "qr_scan" => &[
+            ("max_images", "最多识别图片数"),
+            ("max_codes", "二维码数量上限"),
+            ("annotate", "标注识别位置"),
+            ("timeout_seconds", "识别超时"),
+            ("generate", "允许生成二维码"),
+        ],
+        "song" => &[
+            ("model", "选曲模型"),
+            ("candidates", "候选歌曲数"),
+            ("max_seconds", "歌曲时长上限"),
+            ("timeout_seconds", "处理超时"),
+        ],
+        "webshot" => &[
+            ("ignore_domains", "忽略域名"),
+            ("allow_private_hosts", "允许访问内网"),
+            ("block_walled_sites", "跳过受限站点"),
+            ("skip_official_bots", "跳过官方机器人"),
+            ("viewport_width", "视口宽度"),
+            ("device_scale_factor", "设备像素比"),
+            ("max_height", "截取高度上限"),
+            ("slice_height", "每段高度"),
+            ("max_image_kb", "单图大小上限（KB）"),
+            ("fold_images", "合并转发图片阈值"),
+            ("quality", "图片质量"),
+            ("timeout_seconds", "截图超时"),
+            ("manual_channels", "仅手动截图的群"),
+        ],
+        "help" => &[
+            ("private_only", "仅限私聊"),
+            ("image_enabled", "使用帮助卡片"),
+            ("image_scale", "出图倍率"),
+        ],
+        "restart" => &[
+            ("times", "每日维护时刻"),
+            ("auto_update", "自动更新"),
+            ("check_interval_hours", "更新检查间隔（小时）"),
+            ("mirrors", "下载镜像"),
+            ("daily_restart", "每日重启"),
+            ("quiet_seconds", "等待空闲时长"),
+            ("max_wait_minutes", "最长等待（分钟）"),
+            ("memory_threshold_mb", "内存阈值（MB）"),
+            ("memory_check_interval_minutes", "内存检查间隔（分钟）"),
+            ("allow_manual_restart", "允许手动重启"),
+            ("restart_delay_seconds", "手动重启延迟"),
         ],
         _ => &[],
     }
@@ -2155,75 +2380,46 @@ async fn update_apply(State(console): State<Arc<Console>>) -> Response {
     }
 }
 
-/// 控制台自己的配置从 `[console]` 读，改它走 `/api/plugins/console/config`。
-fn field_help(plugin: &str) -> std::collections::BTreeMap<String, String> {
-    let mut result = std::collections::BTreeMap::new();
-    let mut section = String::new();
-    let mut comments = Vec::new();
-    for line in include_str!("../../../config.example.toml").lines() {
-        let line = line.trim();
-        if let Some(comment) = line.strip_prefix("# ") {
-            if !comment.starts_with('=') {
-                comments.push(comment.to_string());
-            }
-        } else if line.starts_with('[') {
-            section = line.trim_matches(['[', ']']).to_string();
-            // 表头前的那段话就是这一节的说明（界面画在小标题下）；夹在里面的示例配置不算。
-            if let Some(path) = section.strip_prefix(&format!("{plugin}."))
-                && let Some(text) = tidy_help(&comments)
-            {
-                result.insert(path.to_string(), text);
-            }
-            comments.clear();
-        } else if let Some((key, _)) = line.split_once('=') {
-            if section == plugin || section.starts_with(&format!("{plugin}.")) {
-                let prefix = section
-                    .strip_prefix(plugin)
-                    .unwrap()
-                    .trim_start_matches('.');
-                let path = if prefix.is_empty() {
-                    key.trim().to_string()
-                } else {
-                    format!("{prefix}.{}", key.trim())
-                };
-                if let Some(text) = tidy_help(&comments) {
-                    result.insert(path, text);
-                }
-            }
-            comments.clear();
-        } else {
-            comments.clear();
-        }
-    }
-    result
-}
-
-/// 配置项在配置参考里出现的先后：表单照这个顺序排，而不是按键名的字母序——
-/// 配置参考是按「先要紧的、相关的挨着」写的，字母序会把「欢迎」排到「审批」后面。
-fn field_order(plugin: &str) -> Vec<String> {
+/// 同一遍读取参考文件里的说明与顺序。只给当前插件分配路径和说明，
+/// 注释直接借用内嵌文本。表头前的注释属于即将开始的分组。
+fn field_reference(plugin: &str) -> (std::collections::BTreeMap<String, String>, Vec<String>) {
+    let mut help = std::collections::BTreeMap::new();
     let mut order = Vec::new();
-    let mut section = String::new();
     let mut push = |path: String| {
         if !order.contains(&path) {
             order.push(path);
         }
     };
-    for line in include_str!("../../../config.example.toml").lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            section = line.trim_matches(['[', ']']).to_string();
-            if let Some(path) = section.strip_prefix(&format!("{plugin}.")) {
-                push(path.to_string());
+    let mut section = None;
+    let mut comments = Vec::new();
+    for line in include_str!("../../../config.example.toml").lines().map(str::trim) {
+        if let Some(comment) = line.strip_prefix("# ") {
+            if !comment.starts_with('=') {
+                comments.push(comment);
             }
-        } else if !line.starts_with('#')
-            && let Some((key, _)) = line.split_once('=')
-            && let Some(rest) = section.strip_prefix(plugin)
-            && (rest.is_empty() || rest.starts_with('.'))
-        {
-            let prefix = rest.trim_start_matches('.');
-            let key = key.trim();
-            push(if prefix.is_empty() { key.to_string() } else { format!("{prefix}.{key}") });
+            continue;
         }
+        let path = if line.starts_with('[') {
+            section = line.trim_matches(['[', ']']).strip_prefix(plugin)
+                .filter(|rest| rest.is_empty() || rest.starts_with('.'))
+                .map(|rest| rest.trim_start_matches('.'));
+            section.filter(|path| !path.is_empty()).map(str::to_owned)
+        } else if let Some(prefix) = section
+            && !line.starts_with('#')
+            && let Some((key, _)) = line.split_once('=')
+        {
+            let key = key.trim();
+            Some(if prefix.is_empty() { key.to_owned() } else { format!("{prefix}.{key}") })
+        } else {
+            None
+        };
+        if let Some(path) = path {
+            if let Some(text) = tidy_help(&comments) {
+                help.insert(path.clone(), text);
+            }
+            push(path);
+        }
+        comments.clear();
     }
     // 映射表里一项的字段（`表.*.字段`）配置参考里没有，按中文名表的先后排。
     for (path, _) in label_list(plugin) {
@@ -2231,15 +2427,15 @@ fn field_order(plugin: &str) -> Vec<String> {
             push((*path).to_string());
         }
     }
-    order
+    (help, order)
 }
 
 /// 说明拼好以后的收尾：示例配置抽走了，留下的「例如……：」就没了下文，一并剪掉。
-fn tidy_help(lines: &[String]) -> Option<String> {
+fn tidy_help(lines: &[&str]) -> Option<String> {
     let text = lines
         .iter()
         .filter(|line| !example_line(line))
-        .cloned()
+        .copied()
         .collect::<Vec<_>>()
         .join(" ");
     let text = match text.strip_suffix('：').or_else(|| text.strip_suffix(':')) {
@@ -2282,6 +2478,8 @@ fn field_options(plugin: &str, value: &Toml) -> std::collections::BTreeMap<Strin
                     format!("{prefix}.{key}")
                 };
                 let mut choices: Vec<Value> = match (plugin, path.as_str()) {
+                    ("ambient", "talk") => ["quiet", "normal", "lively"].into_iter().map(Value::from).collect(),
+                    ("ambient", "world.sex") => ["male", "female"].into_iter().map(Value::from).collect(),
                     ("video_parse", "prefer_quality") => [80, 64, 32, 16].into_iter().map(Value::from).collect(),
                     ("lurker", "auto.weekdays") | ("ambient", "peak.weekdays") => {
                         (1..=7).map(Value::from).collect()

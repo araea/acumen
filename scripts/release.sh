@@ -32,7 +32,14 @@ if [[ -x "$print_home/build.sh" ]]; then
 else
     echo "没有找到 $print_home，发布包不带打印 App（App 独立在 araea/zhimei-print）" >&2
 fi
-sha=$(sha256sum target/release/acumen | cut -d' ' -f1)
+# LLVM 重写 ELF 时会合并字符串表中的重复后缀。保留符号，不修改 cargo 的构建产物。
+binary=target/release/acumen
+if command -v llvm-objcopy >/dev/null; then
+    llvm-objcopy "$binary" dist/.acumen
+    binary=dist/.acumen
+    [[ $("$binary" --version) == "$version" ]] || { echo "打包后版本不符" >&2; exit 1; }
+fi
+sha=$(sha256sum "$binary" | cut -d' ' -f1)
 
 notes=$(awk -v v="$version" '
     /^## / { on = ($2 == v) ; next }
@@ -52,7 +59,8 @@ rm -f dist/.signed
 
 # 可执行文件压成 gzip，头里带上注释「acumen 版本 校验和 签名」（FCOMMENT）：gzip -dc
 # 照常解压，知微拿它认本地安装包。gzip -n 的头是固定 10 字节、标志位为 0，在后面插注释即可。
-gzip -9 -n -c target/release/acumen > dist/.raw.gz
+gzip -9 -n -c "$binary" > dist/.raw.gz
+if [[ $binary == dist/.acumen ]]; then unlink "$binary"; fi
 {
     printf '\x1f\x8b\x08\x10'
     head -c 10 dist/.raw.gz | tail -c 6
