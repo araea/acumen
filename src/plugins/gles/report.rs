@@ -76,56 +76,66 @@ async fn fetch_summary(
     }
 }
 
+/// 同一轮内共享上一份成功取到的统计和成图，所有投递回执仍按接收人处理。
+pub(super) struct Prepared {
+    query: Vec<(&'static str, String)>,
+    view: String,
+    previous: bool,
+    summary: Summary,
+    image: Option<(card::Theme, axum::body::Bytes)>,
+}
+
 /// 取一份统计并发出去。`fallback` 是收件箱带来的全量文字：站点摘要取不到时用它。
 ///
 /// `previous` 请求上一生产日：07:00 的夜班交班与 07:06 的已结束周期都取上一日。
 /// 站点不支持或没有确认这一口径时不当成 0 单：未筛选订阅退回收件箱文字，
 /// 筛选订阅返回可重试错误。只发一次；发件记录与重试由调用方决定。
-pub async fn deliver(
+pub(super) async fn deliver(
     c: &Config,
     route: &Subscription,
     view: &str,
     previous: bool,
     fallback: Option<&str>,
+    cache: &mut Option<Prepared>,
 ) -> Outcome {
     let view = if view.trim().is_empty() {
         "本班"
     } else {
         view.trim()
     };
-    let mut summary = fetch_summary(c, route, view, previous).await;
-    if previous && summary.as_ref().is_some_and(|summary| !summary.previous) {
-        // 老站点会忽略 `previous`，返回新周期（常常是 0 单）。周期报告可以退到
-        // `上周期` 取同一份数据；交班没有等价口径，交给收件箱文字或重试。
-        if view == "周期" {
-            crate::warn!(
-                target: "Plugin/GLES",
-                "{} 站点未确认上一周期，改用上周期取同一份统计",
-                route.label()
-            );
-            summary = fetch_summary(c, route, "上周期", false).await;
-        } else {
-            crate::warn!(
-                target: "Plugin/GLES",
-                "{} {view}统计未确认上一周期，不用它冒充周期",
-                route.label()
-            );
-            summary = None;
-        }
-    }
-    let (card, mut text) = match summary {
-        Some(summary) => (summary.card, summary.text),
-        None => (None, String::new()),
-    };
-    // 有筛选的订阅只收自己那几家的数。站点摘要取不到时宁可重试，也不把收件箱
-    // 带来的全量文字发过去——那会把别的供应商、别的部位一并念给只该看雾灯的人。
-    if text.trim().is_empty()
-        && route.summary_query().is_empty()
-        && let Some(fallback) = fallback
+    let query = route.summary_query();
+    if !cache
+        .as_ref()
+        .is_some_and(|p| p.query == query && p.view == view && p.previous == previous)
     {
-        text = fallback.to_string();
+        let mut summary = fetch_summary(c, route, view, previous).await;
+        if previous && summary.as_ref().is_some_and(|summary| !summary.previous) {
+            // 老站点会忽略 `previous`，返回新周期（常常是 0 单）。周期报告可以退到
+            // `上周期` 取同一份数据；交班没有等价口径，交给收件箱文字或重试。
+            if view == "周期" {
+                crate::warn!(
+                    target: "Plugin/GLES",
+                    "{} 站点未确认上一周期，改用上周期取同一份统计",
+                    route.label()
+                );
+                summary = fetch_summary(c, route, "上周期", false).await;
+            } else {
+                crate::warn!(
+                    target: "Plugin/GLES",
+                    "{} {view}统计未确认上一周期，不用它冒充周期",
+                    route.label()
+                );
+                summary = None;
+            }
+        }
+        *cache = summary.map(|summary| Prepared {
+            query: query.clone(),
+            view: view.to_owned(),
+            previous,
+            summary,
+            image: None,
+        });
     }
-
     let sender = match wechat::Route::resolve(&route.target) {
         Ok(sender) => sender,
         Err(error) => return Outcome::Retry(format!("微信暂不可用：{error}")),
@@ -139,9 +149,9 @@ pub async fn deliver(
 
     let mut image_result: Option<wechat::Sent> = None;
     if format.image()
-        && let Some(card_data) = card.as_ref()
+        && let Some(prepared) = cache.as_mut()
+        && let Some(card_data) = prepared.summary.card.as_ref()
     {
-        let page = card::html(card_data, theme);
         let name = format!(
             "排序统计-{}-{}.jpg",
             if card_data.date.is_empty() {
@@ -155,10 +165,17 @@ pub async fn deliver(
                 &card_data.label
             }
         );
-        match timeout(
-            Duration::from_secs(35),
-            card::capture(&page, c.summary_scale),
-        )
+        match timeout(Duration::from_secs(35), async {
+            if let Some((mode, bytes)) = &prepared.image
+                && *mode == theme
+            {
+                return Ok(bytes.clone());
+            }
+            let page = card::html(card_data, theme);
+            let bytes = axum::body::Bytes::from(card::capture(&page, c.summary_scale).await?);
+            prepared.image = Some((theme, bytes.clone()));
+            Ok::<_, anyhow::Error>(bytes)
+        })
         .await
         {
             Ok(Ok(image)) => {
@@ -188,6 +205,16 @@ pub async fn deliver(
         }
     }
 
+    let mut text = cache.as_ref().map_or("", |p| p.summary.text.as_str());
+    // 有筛选的订阅只收自己那几家的数。站点摘要取不到时宁可重试，也不把收件箱
+    // 带来的全量文字发过去——那会把别的供应商、别的部位一并念给只该看雾灯的人。
+    if text.trim().is_empty()
+        && query.is_empty()
+        && let Some(fallback) = fallback
+    {
+        text = fallback;
+    }
+
     let image_accepted = image_result == Some(wechat::Sent::Accepted);
     if image_accepted && !format.text() {
         return Outcome::Accepted;
@@ -195,7 +222,7 @@ pub async fn deliver(
     if text.trim().is_empty() {
         return Outcome::Retry(format!("{} {view}统计没有正文", route.label()));
     }
-    match sender.send_text_pages(&text).await {
+    match sender.send_text_pages(text).await {
         wechat::Sent::Accepted => Outcome::Accepted,
         wechat::Sent::Uncertain if image_accepted => {
             // 图已经送达，文字只是附赠；不明确的回执不该让调用方把整张图再发一遍。
@@ -258,7 +285,7 @@ pub fn due_period_slots(times: &[String], at: i64) -> Vec<(String, i64)> {
 }
 
 /// 下一次周期时刻与下一次交班时刻，给控制台面板显示。时刻按北京时间算。
-pub fn next_reports(times: &[String], at: i64) -> Vec<String> {
+pub fn next_reports(times: &[String], at: i64, handoff: impl Fn(i64) -> bool) -> Vec<String> {
     let Some(now) = chrono::DateTime::from_timestamp(at, 0) else {
         return Vec::new();
     };
@@ -292,7 +319,9 @@ pub fn next_reports(times: &[String], at: i64) -> Vec<String> {
             if slot <= at {
                 slot += 86_400;
             }
-            rows.push((slot, label.to_string()));
+            if handoff(slot) {
+                rows.push((slot, label.to_string()));
+            }
         }
     }
     rows.sort_by_key(|(slot, _)| *slot);
@@ -351,7 +380,7 @@ mod tests {
         assert!(!period_time_allowed(6 * 3600 + 59 * 60));
         assert!(period_time_allowed(12 * 3600));
         // 面板的“下一班”只列次日早上的周期，不在今晚列一条 19:06。
-        let rows = next_reports(&["07:06".into(), "19:06".into()], evening);
+        let rows = next_reports(&["07:06".into(), "19:06".into()], evening, |_| true);
         assert!(rows.iter().any(|row| row.starts_with("周期 12-11 07:06")));
         assert!(!rows.iter().any(|row| row.contains("19:06")));
         assert!(rows.iter().any(|row| row.starts_with("夜班交班")));

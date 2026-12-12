@@ -413,6 +413,11 @@ rid = "627858614"
 name = "大司马"
 rid = "39719844720"
 
+# 频道信息。适用于各 Satori 平台，群内限号主和全局管理员。
+# 在目标会话发 /频道ID，控制台「频道信息」可按名字或 ID 搜索。
+[channel_info]
+enabled = true
+
 # GLES · 微信消息面。留空接收会话时不投递，不影响独立站点采集。
 [gles]
 enabled = true
@@ -466,17 +471,21 @@ summary_scale = 2.5
 # routes = 只在下面配置的推送会话里响应。统计本身只读站点，不会改仓库数据。
 command_scope = "any"
 
-# 定向推送：一条订阅一个会话，供应商、部位、类型可以分别多选或单选；
-# 三项之间是「且」，留空表示不限。同一个目标写了多条会自动合并，不会重复推送。
+# 定向推送：一条订阅一组会话，供应商、部位、类型可以分别多选或单选；
+# 三项之间是「且」，留空表示不限。同一个目标只放在一组，避免两个筛选叠加。
 # 筛选一变就是一条新订阅，不会把旧筛选下没推过的 24 小时单据一次倒出来。
 # 微信客户端里看不到 wxid / 群号：在控制台「推给谁 · 找接收人」按名字搜，
 # 或生成认领码后在目标会话里发 `<前缀>排序绑定 <码>`，ID 会自己回来。
 # 注意：不要再同时留 `subscriptions = []`——TOML 里它与下面的表是同一个键。
 #
-# 一个「完全自己人、什么都要」的接收人：
+# 默认没有接收人。把示例 ID 换成真实值后再启用。
 [[gles.subscriptions]]
-target = ""  # 填好友 wxid_… 或群 …@chatroom；留空则这条不生效
-name = "王宇波 王师傅"
+name = "综合组"
+# 列表示例 [{target = "wxid_xxx", name = "师傅"}, {target = "123@chatroom", name = "工作群"}]
+# 可在成员中加 enabled = false 单独暂停，默认启用。
+recipients = []
+# all 不限，day 只白班，night 只夜班。限定班次只收本班新单和交班，暂停跨班周期报告。
+shift = "all"
 # 供应商、部位留空 = 全部；填 ["美辰"]、["雾灯"] 就只看这两项。
 suppliers = []
 parts = []
@@ -493,8 +502,9 @@ theme = ""
 #
 # 只收雾灯的夜班班长，可以再写一条：
 # [[gles.subscriptions]]
-# target = "wxid_xxx"
 # name = "夜班雾灯"
+# recipients = [{target = "wxid_xxx", name = "班长"}]
+# shift = "night"
 # suppliers = ["美辰"]
 # parts = ["雾灯"]
 # kinds = ["board"]

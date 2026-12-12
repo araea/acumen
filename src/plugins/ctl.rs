@@ -323,6 +323,13 @@ pub(crate) fn options(plugin: &str, path: &str) -> &'static [&'static str] {
 /// 校验一次编辑的结果。`before` 是编辑前的同一份配置，见 [`shape`]。
 pub(crate) fn validate(p: &Plugin, before: Option<&Value>, value: &Value) -> Result<(), String> {
     let mut expected = (p.default_config)();
+    // GLES 空订阅在 TOML 中省略。首次添加列表时允许这个键，内容由插件校验。
+    if p.name == "gles" && value.get("subscriptions").is_some() {
+        expected
+            .as_table_mut()
+            .unwrap()
+            .insert("subscriptions".into(), Value::Array(Vec::new()));
+    }
     if p.name == "wordcloud" {
         for key in ["font_path", "font_family"] {
             if value.get(key).is_some() {

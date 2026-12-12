@@ -58,6 +58,7 @@ pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
         .route("/live_remind/test", post(live_remind_test))
         .route("/live_remind/test_phone", post(live_remind_test_phone))
         // GLES：收件人、筛选、报告时刻与卡片预览。整份配置一次保存，写入仍走 ctl。
+        .route("/channel_info", get(async || Json(crate::plugins::channel_info::overview())))
         .route("/gles", get(gles_panel))
         .route("/gles/save", post(gles_save))
         .route("/gles/preview", post(gles_preview))
@@ -329,6 +330,7 @@ fn panel(name: &str) -> Value {
         "welcome" => json!("welcome-records"),
         "oai" => json!("oai"),
         "live_remind" => json!("live_remind"),
+        "channel_info" => json!("channel_info"),
         "gles" => json!("gles"),
         _ => Value::Null,
     }

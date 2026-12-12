@@ -545,7 +545,7 @@ impl SatoriClient {
     pub async fn upload_as(
         &self,
         bot: &BotStatus,
-        data: Vec<u8>,
+        data: impl Into<axum::body::Bytes>,
         name: &str,
         mime: &str,
     ) -> Result<Value, BotError> {
@@ -553,6 +553,7 @@ impl SatoriClient {
             return Err("控制台模式不支持文件上传".into());
         }
         self.check_declared("upload.create")?;
+        let data = data.into();
         // 实现端声明了上限就别白传一遍：明知会被拒的大文件在这里直接报错。
         if let Some(limit) = self.limits().upload_bytes
             && data.len() as u64 > limit
@@ -565,7 +566,8 @@ impl SatoriClient {
             }));
         }
         // 上传的表单整份压在内存里、不能重放，所以不走 `round_trip` 的等待重试：失败原样交给调用方。
-        let part = reqwest::multipart::Part::bytes(data)
+        let size = data.len() as u64;
+        let part = reqwest::multipart::Part::stream_with_length(data, size)
             .file_name(name.to_string())
             .mime_str(mime)?;
         let mut request = self
@@ -718,6 +720,7 @@ impl Roster {
 /// 名册里的一条：ID、名字，以及它是在哪个平台上的。
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct RosterEntry {
+    pub account: String,
     pub id: String,
     pub name: String,
     /// 另一个叫法（好友的昵称或备注，与 `name` 不同时才有），搜索时也认它。
@@ -760,6 +763,7 @@ fn roster_entry(kind: Roster, item: &Value, platform: &str) -> Option<RosterEntr
         }
     };
     Some(RosterEntry {
+        account: String::new(),
         id: id.to_string(),
         name,
         alias,
@@ -776,13 +780,15 @@ pub(crate) async fn list_roster(kind: Roster) -> (Vec<RosterEntry>, usize) {
     const MAX_PAGES: usize = 64;
     let connected: Vec<Route> = routes()
         .iter()
-        .filter(|route| !route.client.console)
+        .filter(|route| !route.client.console && route.client.events_live())
         .cloned()
         .collect();
     let mut out: Vec<RosterEntry> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let mut failed = 0;
     for route in connected {
         let platform = route.bot.platform.clone();
+        let account = route.bot.self_id();
         let mut next: Option<String> = None;
         let mut cursors = std::collections::HashSet::new();
         let mut complete = false;
@@ -804,13 +810,11 @@ pub(crate) async fn list_roster(kind: Roster) -> (Vec<RosterEntry>, usize) {
                 .into_iter()
                 .flatten()
             {
-                let Some(entry) = roster_entry(kind, item, &platform) else {
+                let Some(mut entry) = roster_entry(kind, item, &platform) else {
                     continue;
                 };
-                if !out
-                    .iter()
-                    .any(|known| known.id == entry.id && known.platform == platform)
-                {
+                entry.account.clone_from(&account);
+                if seen.insert((platform.clone(), entry.account.clone(), entry.id.clone())) {
                     out.push(entry);
                 }
             }

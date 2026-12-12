@@ -23,7 +23,6 @@ pub use panel::{
     test_send as panel_test,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use simd_json::derived::{ValueObjectAccess, ValueObjectAccessAsArray, ValueObjectAccessAsScalar};
 use std::{
     collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
@@ -44,12 +43,12 @@ pub struct Config {
     enabled: bool,
     /// 旧版单目标。`subscriptions` 为空时自动当成一条不过滤的订阅。
     target: String,
-    /// 定向推送：一条一个目标，按供应商、部位与类型分别收窄。
+    /// 定向推送：一条一组目标，按供应商、部位与类型分别收窄。
     ///
     /// 空数组不写进配置文件：TOML 里 `subscriptions = []` 与
     /// `[[gles.subscriptions]]` 不能共存，自动补默认值会把用户后来加的表顶掉。
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    subscriptions: Vec<Subscription>,
+    subscriptions: Vec<Group>,
     site_url: String,
     access_token: String,
     /// 新单提醒总开关。
@@ -118,22 +117,86 @@ impl Default for Config {
     }
 }
 
-/// 一条定向推送。筛选是「且」：供应商、部位、类型都满足才推；留空表示不限。
-///
-/// 例如只给夜班班长推雾灯的排序单：
-/// ```toml
-/// [[gles.subscriptions]]
-/// target = "wxid_xxx"
-/// name = "夜班"
-/// suppliers = ["美辰", "物产"]
-/// parts = ["雾灯"]
-/// kinds = ["board"]
-/// ```
-#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+struct Recipient {
+    target: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default = "yes")]
+    enabled: bool,
+}
+
+/// 存储时每组只有一份规则。投递时按人展开，回执、补发与去重始终独立。
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+struct Group {
+    #[serde(default)]
+    recipients: Vec<Recipient>,
+    #[serde(flatten)]
+    rule: Subscription,
+}
+
+impl Group {
+    fn normalize(&mut self) {
+        self.rule.normalize();
+        if self.recipients.is_empty() && !self.rule.target.is_empty() {
+            self.recipients.push(Recipient {
+                target: std::mem::take(&mut self.rule.target),
+                name: std::mem::take(&mut self.rule.name),
+                enabled: true,
+            });
+        }
+        for member in &mut self.recipients {
+            member.target = member.target.trim().to_owned();
+            member.name = member.name.trim().to_owned();
+        }
+    }
+
+    fn routes(&self) -> impl Iterator<Item = Subscription> {
+        self.recipients.iter().map(|member| Subscription {
+            target: member.target.clone(),
+            name: member.name.clone(),
+            enabled: self.rule.enabled && member.enabled,
+            ..self.rule.clone()
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Shift {
+    #[default]
+    All,
+    Day,
+    Night,
+}
+
+impl Shift {
+    // 北京时间 07:00 是 UTC 前一天 23:00。窗口序号跨午夜不变。
+    fn window(at: i64) -> i64 {
+        (at.saturating_add(3600)).div_euclid(43200)
+    }
+
+    fn active(self, at: i64) -> bool {
+        match self {
+            Self::All => true,
+            Self::Day => Self::window(at).rem_euclid(2) == 0,
+            Self::Night => Self::window(at).rem_euclid(2) == 1,
+        }
+    }
+
+    fn accepts(self, created: i64, at: i64) -> bool {
+        self == Self::All || (self.active(at) && Self::window(created) == Self::window(at))
+    }
+}
+
+/// 供应商、部位、类型都满足才推；留空表示不限。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Subscription {
     /// 微信会话 ID：好友 `wxid_xxx` 或群 `xxx@chatroom`。
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub target: String,
+    shift: Shift,
     /// 备注名，只用于日志与命令提示。
     pub name: String,
     /// 供应商白名单，如 `["物产", "乔路铭"]`；空数组不限。
@@ -162,6 +225,7 @@ impl Default for Subscription {
     fn default() -> Self {
         Self {
             target: String::new(),
+            shift: Shift::All,
             name: String::new(),
             suppliers: Vec::new(),
             parts: Vec::new(),
@@ -193,28 +257,7 @@ impl Subscription {
         report::Format::parse(if own.is_empty() { global } else { own })
     }
 
-    /// 合并另一条同目标的订阅。同一个人被写成两条表时，不该收到两遍同一张单。
-    fn absorb(&mut self, other: &Subscription) {
-        if self.name.is_empty() {
-            self.name = other.name.clone();
-        }
-        self.suppliers = merge_lists(&self.suppliers, &other.suppliers);
-        self.parts = merge_lists(&self.parts, &other.parts);
-        self.kinds = merge_lists(&self.kinds, &other.kinds);
-        self.enabled |= other.enabled;
-        self.reminders |= other.reminders;
-        self.shift_report |= other.shift_report;
-        self.period_report |= other.period_report;
-        if self.format.is_empty() {
-            self.format = other.format.clone();
-        }
-        if self.theme.is_empty() {
-            self.theme = other.theme.clone();
-        }
-    }
-
-    /// 状态文件的键。筛选变了就是一条新订阅：不会把旧筛选下没推过的单补推一遍，
-    /// 也不会把新筛选下的历史单一次倒出来。
+    /// 每个接收人单独记账。班次切换沿用已发送记录。
     fn key(&self) -> String {
         format!(
             "{}|{}|{}|{}",
@@ -295,20 +338,6 @@ fn clean_list(values: &[String]) -> Vec<String> {
     out
 }
 
-/// 两个筛选集合并集。空集表示「不限」：一边不限，合起来就不限。
-fn merge_lists(left: &[String], right: &[String]) -> Vec<String> {
-    if left.is_empty() || right.is_empty() {
-        return Vec::new();
-    }
-    let mut out = left.to_vec();
-    for value in right {
-        if !out.contains(value) {
-            out.push(value.clone());
-        }
-    }
-    out
-}
-
 /// 推送形式归一。写错的值回落到 `image`，不让一个手滑把推送关掉。
 fn normalize_format(value: &str) -> String {
     match value.trim().to_ascii_lowercase().as_str() {
@@ -366,39 +395,21 @@ fn kind_matches(want: &str, kind: &str) -> bool {
     !want.is_empty() && want == norm(kind)
 }
 impl Config {
-    /// 配置里的全部接收人（含暂时停用的），给控制台与校验用。
-    ///
-    /// 同一个目标写了多条表时合并成一条：筛选取并集，开关取或。否则同一个人会
-    /// 收到两遍同一张单；合并后状态键也跟着筛选取并集，升级不会倒灌历史。
+    fn groups(&self) -> Vec<Group> {
+        let mut groups = self.subscriptions.clone();
+        if groups.is_empty() && !self.target.trim().is_empty() {
+            let mut single = Group::default();
+            single.rule.target = self.target.clone();
+            groups.push(single);
+        }
+        for group in &mut groups {
+            group.normalize();
+        }
+        groups
+    }
+
     fn all_routes(&self) -> Vec<Subscription> {
-        let mut routes: Vec<Subscription> = if self.subscriptions.is_empty() {
-            if self.target.is_empty() {
-                Vec::new()
-            } else {
-                vec![Subscription {
-                    target: self.target.clone(),
-                    ..Default::default()
-                }]
-            }
-        } else {
-            self.subscriptions
-                .iter()
-                .filter(|route| !route.target.trim().is_empty())
-                .cloned()
-                .collect()
-        };
-        for route in &mut routes {
-            route.normalize();
-        }
-        let mut merged: Vec<Subscription> = Vec::new();
-        for route in routes {
-            if let Some(existing) = merged.iter_mut().find(|seen| seen.target == route.target) {
-                existing.absorb(&route);
-            } else {
-                merged.push(route);
-            }
-        }
-        merged
+        self.groups().iter().flat_map(Group::routes).collect()
     }
 
     /// 生效的订阅：轮询、推送与指令只看这一份。
@@ -432,10 +443,26 @@ fn valid_target(target: &str) -> bool {
 impl PluginConfig for Config {
     const NAME: &'static str = "gles";
     fn check(&self) -> Result<(), String> {
-        for route in self.all_routes() {
-            if !valid_target(&route.target) {
-                return Err(format!("微信会话 ID 无效：{}", route.target));
+        let mut seen = HashSet::new();
+        for group in self.groups() {
+            if !group.rule.target.is_empty() {
+                return Err("请将目标统一填入接收人列表".into());
             }
+            for recipient in group.recipients {
+                if !directory::target_ok(&recipient.target) {
+                    return Err(format!(
+                        "不能推送到「{}」，请填微信好友或群 ID",
+                        recipient.target
+                    ));
+                }
+                if !seen.insert(recipient.target.clone()) {
+                    return Err(format!(
+                        "微信会话「{}」已在另一条推送中，请勿重复添加",
+                        recipient.target
+                    ));
+                }
+            }
+            let route = group.rule;
             for kind in &route.kinds {
                 if !kind_matches(kind, "board") && !kind_matches(kind, "delivery") {
                     return Err(format!(
@@ -538,16 +565,16 @@ async fn read<T: DeserializeOwned>(c: &Config, path: &str, params: &[(&str, &str
 
 /// 取收件箱，带 ETag 条件请求。304 时返回空事件集合并标记 `not_modified`，
 /// 调用方据此跳过批次选择，但仍可继续补发纸单。
-async fn read_inbox(c: &Config, force: bool) -> Result<Inbox> {
+async fn read_inbox(c: &Config, routes: &[Subscription], force: bool) -> Result<Inbox> {
     ensure!(!c.access_token.is_empty(), "尚未配置只读令牌");
     // 只有「文字 + 纸单」时才向站点要短版：文字只说单，地址交给 PDF。
     // 出图时要完整正文，否则新单卡只剩一句概况，图上没有逐件地址。
-    let brief =
-        if c.pdf_attachments && report::Format::parse(&c.push_format) == report::Format::Text {
-            "1"
-        } else {
-            "0"
-        };
+    let brief = if c.pdf_attachments && routes.iter().all(|r| !r.format_for(&c.push_format).image())
+    {
+        "1"
+    } else {
+        "0"
+    };
     let tag_key = format!("{}|{brief}", c.site_url);
     let tag = if force {
         String::new()
@@ -584,21 +611,23 @@ async fn read_inbox(c: &Config, force: bool) -> Result<Inbox> {
         "排序站点 HTTP {}",
         response.status().as_u16()
     );
-    if let Some(etag) = response
+    let etag = response
         .headers()
         .get(reqwest::header::ETAG)
         .and_then(|value| value.to_str().ok())
         .filter(|value| !value.is_empty())
-    {
+        .map(str::to_owned);
+    let inbox = response
+        .json()
+        .await
+        .map_err(|_| anyhow!("排序站点响应不可读"))?;
+    if let Some(etag) = etag {
         INBOX_TAGS
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(tag_key, etag.to_string());
+            .insert(tag_key, etag);
     }
-    response
-        .json()
-        .await
-        .map_err(|_| anyhow!("排序站点响应不可读"))
+    Ok(inbox)
 }
 
 #[derive(Clone, Deserialize)]
@@ -734,6 +763,8 @@ struct Delivery {
     target: String,
     site: String,
     since: i64,
+    paused: bool,
+    shift: Shift,
     handoff: i64,
     sent_at: Option<i64>,
     latency: Option<i64>,
@@ -911,7 +942,7 @@ impl Registry {
             };
         }
         registry.site = c.site_url.clone();
-        let routes = c.routes();
+        let routes = c.all_routes();
         // 旧状态按目标接到第一条同名订阅上；新版本按完整筛选键找，找不到再按目标找。
         if let Some(legacy) = old.take()
             && let Some(route) = routes.iter().find(|r| r.target == legacy.target)
@@ -937,6 +968,11 @@ impl Registry {
                     registry.routes.remove(&found)
                 })
                 .unwrap_or_else(|| Delivery::fresh(&route.target, &c.site_url));
+            if state.paused && route.enabled {
+                state.since = now();
+            }
+            state.paused = !route.enabled;
+            state.shift = route.shift;
             state.target = route.target.clone();
             state.site = c.site_url.clone();
             next.insert(key, state);
@@ -1374,15 +1410,30 @@ static DRAINING: AtomicBool = AtomicBool::new(false);
 static INBOX_TAGS: LazyLock<std::sync::Mutex<BTreeMap<String, String>>> =
     LazyLock::new(Default::default);
 
-async fn ensure_state(c: &Config) -> Result<()> {
-    let mut keys: Vec<String> = c.routes().iter().map(Subscription::key).collect();
-    keys.sort();
+async fn ensure_state(c: &Config, routes: &[Subscription]) -> Result<()> {
+    // 手动修改 TOML 不经过 ctl，同样拒绝重复接收人，不能按列取并集。
+    let mut seen = HashSet::with_capacity(routes.len());
+    for route in routes {
+        ensure!(directory::target_ok(&route.target), "微信会话 ID 无效");
+        ensure!(seen.insert(&route.target), "同一微信会话不能重复加入推送组");
+    }
     let mut state = STATE.lock().await;
     let stale = state.as_ref().is_none_or(|registry| {
-        registry.site != c.site_url || registry.routes.keys().cloned().collect::<Vec<_>>() != keys
+        registry.site != c.site_url
+            || registry.routes.len() != routes.len()
+            || routes.iter().any(|r| {
+                registry
+                    .routes
+                    .get(&r.key())
+                    .is_none_or(|s| s.paused == r.enabled || s.shift != r.shift)
+            })
     });
     if stale {
         *state = Some(Registry::load(c).await?);
+        INBOX_TAGS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
     }
     Ok(())
 }
@@ -1429,57 +1480,58 @@ async fn peek<T>(key: &str, f: impl FnOnce(&Delivery) -> T) -> Result<T> {
         .ok_or_else(|| anyhow!("GLES 订阅状态缺失"))
 }
 
-async fn route_keys() -> Result<Vec<String>> {
-    let state = STATE.lock().await;
-    Ok(state
-        .as_ref()
-        .map(|registry| registry.routes.keys().cloned().collect())
-        .unwrap_or_default())
-}
-
 async fn tick(ctx: &Context, c: &Config) -> Result<()> {
     // 纸单是后台任务：取件慢、微信拒收都不能挡住下一条新单的文本。
-    let out = tick_inner(ctx, c).await;
-    kick_drain(c);
+    let mut routes = c.all_routes();
+    ensure_state(c, &routes).await?;
+    routes.retain(|route| route.enabled);
+    if routes.is_empty() {
+        return Ok(());
+    }
+    let out = tick_inner(ctx, c, &routes).await;
+    if (c.pdf_attachments || c.print_pack)
+        && has_due_work(c, &routes).await
+        && get_config_or_default::<Config>(ctx) == *c
+    {
+        kick_drain(c, routes);
+    }
     out
 }
 
-async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
-    ensure_state(c).await?;
+async fn tick_inner(ctx: &Context, c: &Config, routes: &[Subscription]) -> Result<()> {
     // 目录清理与收件箱无关；先做，免得站点不可达时纸单永远攒着。
     maybe_cleanup(c).await;
-    let routes = c.routes();
     let keys: Vec<String> = routes.iter().map(Subscription::key).collect();
-    if keys.is_empty() {
-        return Ok(());
-    }
     // 有订阅上一轮被明确拒收：这一轮必须绕过 ETag 重新取正文，
     // 否则 304 会让那条消息永远等不到重试。
     let mut force = false;
     for key in &keys {
         force |= peek(key, |s| s.retry).await.unwrap_or(false);
     }
-    let inbox = read_inbox(c, force).await?;
+    let inbox = read_inbox(c, routes, force).await?;
     if get_config_or_default::<Config>(ctx) != *c {
         return Ok(());
     }
-    if !inbox.not_modified {
+    if force && !inbox.not_modified {
         for key in &keys {
-            update(key, |s| s.retry = false).await?;
+            update_if(key, |s| ((), std::mem::take(&mut s.retry))).await?;
         }
     }
     let t = now();
     let mut fresh = Vec::new();
+    let mut notified = HashSet::new();
     let mut awaiting = Vec::new();
     let mut errors = Vec::new();
-    for route in &routes {
-        let key = route.key();
+    let mut image_cache = None;
+    let mut report_cache = None;
+    for (route, key) in routes.iter().zip(keys) {
         // 交班摘要：有筛选的订阅现取一份收窄后的统计，不再把全量数字发给每个群。
         // 站点在边界后会把 handoff 留 30 分钟，机器人晚起、重启或一次失败都能补上；
         // 首次绑定仍以 `since` 挡住更早的历史，不把中午刚绑的号拉回早上的交班。
         if c.shift_report_enabled
             && route.shift_report
             && let Some(h) = &inbox.handoff
+            && route.shift.active(h.boundary.saturating_sub(1))
             && h.boundary > peek(&key, |s| s.since).await?
             && peek(&key, |s| s.handoff).await? != h.boundary
             && (0..1800).contains(&(t - h.boundary))
@@ -1497,7 +1549,9 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                 .await?;
             } else {
                 let (view, previous) = h.request();
-                let outcome = report::deliver(c, route, view, previous, Some(&h.text)).await;
+                let outcome =
+                    report::deliver(c, route, view, previous, Some(&h.text), &mut report_cache)
+                        .await;
                 match &outcome {
                     report::Outcome::Accepted | report::Outcome::Uncertain(_) => {
                         // 回执不明确也记下发过：再把同一张图重发一遍比漏一条更糟。
@@ -1524,7 +1578,7 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
         // 周期报告：只发已结束的周期（07:00–12:00 的槽位），取上一生产日。
         // 同一槽只发一次，失败在一分钟内重试，超过 30 分钟就作废；
         // 同一订阅两条报告之间至少隔 `report_gap_minutes`。19:xx 的周期槽会被跳过。
-        if c.period_report_enabled && route.period_report {
+        if c.period_report_enabled && route.period_report && route.shift == Shift::All {
             let gap = c.report_gap_minutes.max(0) * 60;
             for (slot_key, _) in report::due_period_slots(&c.period_times, t) {
                 let mark = peek(&key, |s| s.reports.get(&slot_key).cloned()).await?;
@@ -1538,7 +1592,8 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                 if last > 0 && t - last < gap {
                     continue;
                 }
-                let outcome = report::deliver(c, route, "周期", true, None).await;
+                let outcome =
+                    report::deliver(c, route, "周期", true, None, &mut report_cache).await;
                 match &outcome {
                     report::Outcome::Accepted | report::Outcome::Uncertain(_) => {
                         update(&key, |s| {
@@ -1580,7 +1635,9 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                 break;
             }
         }
-        if !c.reminders_enabled || !route.reminders {
+        let t = now();
+        if !c.reminders_enabled || !route.reminders || !route.shift.active(t) || inbox.not_modified
+        {
             continue;
         }
         // 从 1.119.0 升上来时，旧逻辑可能已经把纸单丢了（24 小时过期、4xx 直接放弃）。
@@ -1604,6 +1661,7 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
             && peek(&key, |s| {
                 inbox.pending.iter().any(|p| {
                     p.created >= s.since
+                        && route.shift.accepts(p.created, t)
                         && !s.waiting.contains_key(&p.key)
                         && route.matches(&p.kind, &p.meta)
                 })
@@ -1613,7 +1671,10 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
             let labels = update(&key, |s| {
                 let mut labels = Vec::new();
                 for p in &inbox.pending {
-                    if p.created < s.since || !route.matches(&p.kind, &p.meta) {
+                    if p.created < s.since
+                        || !route.shift.accepts(p.created, t)
+                        || !route.matches(&p.kind, &p.meta)
+                    {
                         continue;
                     }
                     s.waiting.entry(p.key.clone()).or_insert_with(|| {
@@ -1647,7 +1708,10 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
             let mut oldest = t;
             let mut touched = false;
             for e in &inbox.events {
-                if e.created < s.since.max(t - 86400) || !e.ready {
+                if e.created < s.since.max(t - 86400)
+                    || !e.ready
+                    || !route.shift.accepts(e.created, t)
+                {
                     continue;
                 }
                 if !route.matches(&e.kind, &e.meta) {
@@ -1694,6 +1758,8 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                     s.want.insert(e.key.clone(), e.created);
                 }
                 if before.len() >= 8 {
+                    // 下一轮需继续消费正文，即使站点 ETag 没有变化。
+                    s.retry = true;
                     break;
                 }
             }
@@ -1736,7 +1802,7 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                 continue;
             }
         };
-        let outcome = send_order_batch(c, route, &sender, &events, &parts).await;
+        let outcome = send_order_batch(c, route, &sender, &events, &parts, &mut image_cache).await;
         match outcome {
             wechat::Sent::Accepted => {
                 if batch.iter().any(|(_, p, _)| p.is_none()) {
@@ -1745,7 +1811,13 @@ async fn tick_inner(ctx: &Context, c: &Config) -> Result<()> {
                         s.latency = Some((now() - oldest).max(0));
                     })
                     .await?;
-                    fresh.extend(parts);
+                    if c.phone_notifications {
+                        for event in &events {
+                            if notified.insert(event.key.clone()) {
+                                fresh.extend(event.sequences.iter().cloned());
+                            }
+                        }
+                    }
                 }
             }
             // 发之前已经把这一版记进 seen 了：回执不明确时什么都不用改，下一轮自然不重发。
@@ -1869,23 +1941,50 @@ fn order_view(e: &Event) -> card::OrderView {
 ///
 /// 图已经确认送达时不再补文字；只有「图明确没发出去」才走文字兜底。回执不明确
 /// （例如微信超时但实现端可能已经收了）按不重发处理，避免群里出现两份。
+// 只保留同一轮的上一张图，覆盖同组连续投递。收件箱、倍率固定，顺序和主题必须完全相同。
+struct BatchImage {
+    events: Vec<(String, String)>,
+    theme: card::Theme,
+    bytes: axum::body::Bytes,
+}
+
 async fn send_order_batch(
     c: &Config,
     route: &Subscription,
     sender: &wechat::Route,
     events: &[Event],
     parts: &[String],
+    cache: &mut Option<BatchImage>,
 ) -> wechat::Sent {
     let format = route.format_for(&c.push_format);
     let mut image_result: Option<wechat::Sent> = None;
     if format.image() && !events.is_empty() {
-        let orders: Vec<card::OrderView> = events.iter().map(order_view).collect();
         let theme = card::resolve_theme(if route.theme.is_empty() {
             &c.summary_theme
         } else {
             &route.theme
         });
-        let page = card::new_orders_html(&orders, theme);
+        let keys: Vec<_> = events
+            .iter()
+            .map(|e| (e.key.clone(), e.digest.clone()))
+            .collect();
+        let capture = async {
+            if let Some(image) = cache.as_ref()
+                && image.theme == theme
+                && image.events == keys
+            {
+                return Ok(image.bytes.clone());
+            }
+            let orders: Vec<_> = events.iter().map(order_view).collect();
+            let page = card::new_orders_html(&orders, theme);
+            let bytes = axum::body::Bytes::from(card::capture(&page, c.summary_scale).await?);
+            *cache = Some(BatchImage {
+                events: keys,
+                theme,
+                bytes: bytes.clone(),
+            });
+            Ok::<_, anyhow::Error>(bytes)
+        };
         let stamp = events
             .first()
             .and_then(|e| chrono::DateTime::from_timestamp(e.created, 0))
@@ -1895,13 +1994,11 @@ async fn send_order_batch(
                     .to_string()
             })
             .unwrap_or_else(|| crate::clock::beijing_now().format("%m%d-%H%M").to_string());
-        match tokio::time::timeout(
-            Duration::from_secs(35),
-            card::capture(&page, c.summary_scale),
-        )
-        .await
-        {
+        match tokio::time::timeout(Duration::from_secs(35), capture).await {
             Ok(Ok(image)) => {
+                if !route.shift.active(now()) {
+                    return wechat::Sent::Retry;
+                }
                 let sent = sender.send_image(image, &format!("新单-{stamp}.jpg")).await;
                 match sent {
                     wechat::Sent::Accepted => {
@@ -1926,6 +2023,13 @@ async fn send_order_batch(
         }
     }
     let image_accepted = image_result == Some(wechat::Sent::Accepted);
+    if !route.shift.active(now()) {
+        return if image_accepted {
+            wechat::Sent::Accepted
+        } else {
+            wechat::Sent::Retry
+        };
+    }
     let mut messages = Vec::new();
     for chunk in sequence_chunks(parts, 2800) {
         if chunk.len() > 2800 {
@@ -1950,7 +2054,7 @@ async fn send_order_batch(
 }
 
 /// 叫醒后台补发。补发自己会排队重试，这里只保证同时只有一个在跑。
-fn kick_drain(c: &Config) {
+fn kick_drain(c: &Config, routes: Vec<Subscription>) {
     if (!c.pdf_attachments && !c.print_pack) || DRAINING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -1964,7 +2068,7 @@ fn kick_drain(c: &Config) {
     tokio::spawn(async move {
         let done = {
             let _reset = Reset;
-            match drain_all(&c).await {
+            match drain_all(&c, &routes).await {
                 Ok(done) => done,
                 Err(error) => {
                     crate::warn!(target: "Plugin/GLES", "纸单补发中断：{error}");
@@ -1974,23 +2078,19 @@ fn kick_drain(c: &Config) {
         };
         // 一批发完还有积压就接着发，不必等下一轮定时；没进展就停，
         // 免得站点或微信一直失败时空转。
-        let more = done > 0
-            && route_keys()
-                .await
-                .map(|keys| !keys.is_empty())
-                .unwrap_or(false)
-            && has_due_work(&c).await;
+        let more = done > 0 && has_due_work(&c, &routes).await;
         if more {
-            kick_drain(&c);
+            kick_drain(&c, routes);
         }
     });
 }
 
-async fn has_due_work(c: &Config) -> bool {
-    let Ok(keys) = route_keys().await else {
-        return false;
-    };
-    for key in keys {
+async fn has_due_work(c: &Config, routes: &[Subscription]) -> bool {
+    for route in routes {
+        if !route.shift.active(now()) {
+            continue;
+        }
+        let key = route.key();
         let due = peek(&key, |s| {
             let t = now();
             s.pdfs.values().any(|p| p.next <= t)
@@ -2006,10 +2106,12 @@ async fn has_due_work(c: &Config) -> bool {
 }
 
 /// 所有订阅的纸单一起补发；同一份 PDF 在内存里复用，两条订阅不会再各取一次。
-async fn drain_all(c: &Config) -> Result<usize> {
-    let routes = c.routes();
+async fn drain_all(c: &Config, routes: &[Subscription]) -> Result<usize> {
     let mut done = 0;
-    for route in &routes {
+    for route in routes {
+        if !route.shift.active(now()) {
+            continue;
+        }
         match drain_pdfs(c, route).await {
             Ok(n) => done += n,
             Err(error) => crate::warn!(
@@ -2406,12 +2508,7 @@ async fn ensure_paper_file(
     stored_pdf(&target, &rel, id, pending).await
 }
 
-async fn stored_pdf(
-    path: &Path,
-    rel: &str,
-    id: &str,
-    pending: &PendingPdf,
-) -> Result<StoredPdf> {
+async fn stored_pdf(path: &Path, rel: &str, id: &str, pending: &PendingPdf) -> Result<StoredPdf> {
     let metadata = tokio::fs::metadata(path)
         .await
         .map_err(|error| anyhow!("纸单落盘后读不到：{error}"))?;
@@ -2458,7 +2555,10 @@ async fn drain_pdfs(c: &Config, route: &Subscription) -> Result<usize> {
         let Some(pending) = peek(&key, |s| s.pdfs.get(&id).cloned()).await? else {
             continue;
         };
-        let sender = if pending.send {
+        if !route.shift.active(now()) {
+            break;
+        }
+        let sender = if pending.send && route.shift.active(pending.created) {
             Some(wechat::Route::resolve(&route.target)?)
         } else {
             None
@@ -2503,7 +2603,10 @@ async fn drain_pdfs(c: &Config, route: &Subscription) -> Result<usize> {
         if let Err(error) = paper_index::remember(&paper_root(), &pending.name, fact).await {
             crate::warn!(target: "Plugin/GLES", "纸单索引未更新：{error}");
         }
-        let bytes = if pending.send {
+        if !route.shift.active(now()) {
+            break;
+        }
+        let bytes = if sender.is_some() {
             match tokio::fs::read(&path).await {
                 Ok(bytes) => Some(bytes),
                 Err(error) => {
@@ -2687,7 +2790,16 @@ async fn drain_packs(c: &Config, route: &Subscription) -> Result<usize> {
             done += 1;
             continue;
         }
-        if job.send && c.print_pack_push {
+        if !route.shift.active(now()) {
+            break;
+        }
+        if job.send
+            && c.print_pack_push
+            && job
+                .items
+                .iter()
+                .all(|item| route.shift.active(item.created))
+        {
             let bytes = match tokio::fs::read(&file).await {
                 Ok(bytes) => bytes,
                 Err(error) => {
@@ -2881,10 +2993,7 @@ async fn build_pack(key: &str, job: &mut PackJob) -> Result<PackBuild> {
 }
 
 /// 找一份打印包成员对应的磁盘文件。返回 `(mtime_ms, size)` 与内容。
-async fn resolve_pack_item(
-    key: &str,
-    item: &PackItem,
-) -> Result<Option<((i64, u64), Vec<u8>)>> {
+async fn resolve_pack_item(key: &str, item: &PackItem) -> Result<Option<((i64, u64), Vec<u8>)>> {
     let rel = if item.path.is_empty() {
         return Ok(None);
     } else {
@@ -2895,9 +3004,8 @@ async fn resolve_pack_item(
     let stored = peek(key, |s| s.files.get(&item.name).cloned()).await?;
     if let Some(stored) = stored {
         let same = stored.id.is_empty() || stored.id == item.id;
-        let digest_ok = item.digest.is_empty()
-            || stored.digest.is_empty()
-            || stored.digest == item.digest;
+        let digest_ok =
+            item.digest.is_empty() || stored.digest.is_empty() || stored.digest == item.digest;
         if same && digest_ok && pdf_is_complete(&path).await {
             return read_pack_member(&path).await;
         }
@@ -2907,9 +3015,8 @@ async fn resolve_pack_item(
     // 账本没有时看队列：同一指纹的文件可能已经先落盘、只是微信还没接受。
     // 这种情况不必等微信恢复，包可以先合出来；指纹变了才继续等新版本。
     if let Some(pending) = peek(key, |s| s.pdfs.get(&item.id).cloned()).await? {
-        let same_digest = item.digest.is_empty()
-            || pending.digest.is_empty()
-            || pending.digest == item.digest;
+        let same_digest =
+            item.digest.is_empty() || pending.digest.is_empty() || pending.digest == item.digest;
         if !same_digest || !pdf_is_complete(&path).await {
             return Ok(None);
         }
@@ -3409,7 +3516,7 @@ pub fn on_init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
                         };
                         let c = get_config_or_default::<Config>(&ctx);
                         if !c.enabled
-                            || c.routes().is_empty()
+                            || (c.subscriptions.is_empty() && c.target.is_empty())
                             || c.access_token.is_empty()
                             || !(c.reminders_enabled
                                 || c.shift_report_enabled
@@ -3438,10 +3545,9 @@ pub fn handle(
     writer: LockedWriter,
 ) -> BoxFuture<'static, Result<Option<Context>, PluginError>> {
     Box::pin(async move {
-        // 认领与查 ID 是配置推送目标用的，不落在订阅筛选的范围内：
-        // 新群还没进订阅表时，恰恰最需要它们。
+        // 认领 是配置推送目标用的，不落在订阅筛选的范围内：
+        // 新群还没进订阅表时，恰恰最需要它。
         let claim = claim_command(&ctx);
-        let wants_id = id_command(&ctx);
         let summary = match_command(&ctx, "排序统计");
         let status = match_command(&ctx, "排序状态");
         let mut is_status = status.is_some();
@@ -3455,7 +3561,7 @@ pub fn handle(
                 is_status = true;
             }
         }
-        if summary_arg.is_none() && !is_status && claim.is_none() && !wants_id {
+        if summary_arg.is_none() && !is_status && claim.is_none() {
             return Ok(Some(ctx));
         }
         let Some(msg) = ctx.as_message() else {
@@ -3491,11 +3597,6 @@ pub fn handle(
                     Err(error) => error,
                 }
             };
-            send_text_pages(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
-            return Ok(None);
-        }
-        if wants_id {
-            let text = id_text(&ctx, writer.clone()).await;
             send_text_pages(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
             return Ok(None);
         }
@@ -3631,113 +3732,6 @@ fn claim_command(ctx: &Context) -> Option<String> {
         }
     }
     None
-}
-
-/// 查 ID 指令：`排序ID`（大小写都认），也可以写成 `微信ID`。
-fn id_command(ctx: &Context) -> bool {
-    ["排序ID", "排序id", "排序Id", "微信ID", "微信id"]
-        .iter()
-        .any(|name| match_command(ctx, name).is_some() || loose_command(ctx, name).is_some())
-}
-
-/// 把当前会话、被引用的人与被 @ 的人整理成可复制的 ID。
-///
-/// 群里的 ID 对普通群友不是秘密，但也没有白送的道理：群聊里只给号主与管理员查；
-/// 私聊里谁都能看自己的 ID（那本来就是给配置用的）。
-async fn id_text(ctx: &Context, writer: LockedWriter) -> String {
-    let Some(msg) = ctx.as_message() else {
-        return "这条消息查不到会话 ID".into();
-    };
-    let group = msg.group_id();
-    if group.is_some() && !crate::access::is_manager(ctx) {
-        return "只有号主或管理员能查群里的会话 ID；私聊里发这条指令可以看自己的 ID。".into();
-    }
-    let mut items: Vec<(String, String)> = Vec::new();
-    match group {
-        Some(id) => {
-            let name = msg.group_name().unwrap_or("");
-            items.push((
-                if name.is_empty() {
-                    "本群".into()
-                } else {
-                    format!("群「{name}」")
-                },
-                id.to_string(),
-            ));
-        }
-        None => {
-            let name = msg.sender_nickname().unwrap_or("");
-            items.push((
-                if name.is_empty() {
-                    "当前私聊".into()
-                } else {
-                    format!("与「{name}」的私聊")
-                },
-                msg.user_id().to_string(),
-            ));
-        }
-    }
-    // 引用一条消息再发指令：被引用那条的发送者也要能查到。
-    if let Some(quoted) = crate::command::message_reply_id(ctx) {
-        let called = tokio::time::timeout(
-            Duration::from_secs(6),
-            writer.call::<_, serde_json::Value>(
-                ctx,
-                "message.get",
-                serde_json::json!({"channel_id": msg.channel_id(), "message_id": quoted}),
-            ),
-        )
-        .await;
-        if let Ok(Ok(value)) = called {
-            let user = value.get("user").unwrap_or(&value);
-            let id = user
-                .get("id")
-                .and_then(|value| value.as_str())
-                .unwrap_or("");
-            let name = user
-                .get("name")
-                .and_then(|value| value.as_str())
-                .filter(|name| !name.trim().is_empty())
-                .or_else(|| {
-                    user.get("nick")
-                        .and_then(|value| value.as_str())
-                        .filter(|name| !name.trim().is_empty())
-                })
-                .unwrap_or("");
-            if !id.is_empty() {
-                items.push((format!("被引用：{name}"), id.to_string()));
-            }
-        }
-    }
-    // @ 段里已经有 ID 与显示名，直接收下，不额外问接口。
-    if let crate::event::EventType::Satori(event) = &ctx.event
-        && let Some(segments) = event.get_array("message")
-    {
-        for segment in segments {
-            if segment.get_str("type") != Some("at") {
-                continue;
-            }
-            let Some(data) = segment.get("data") else {
-                continue;
-            };
-            let id = data
-                .get_str("id")
-                .or_else(|| data.get_str("qq"))
-                .map(str::to_string)
-                .or_else(|| data.get_i64("id").map(|id| id.to_string()))
-                .or_else(|| data.get_u64("qq").map(|id| id.to_string()))
-                .unwrap_or_default();
-            if id.is_empty() || id.eq_ignore_ascii_case("all") {
-                continue;
-            }
-            let name = data.get_str("name").unwrap_or("");
-            items.push((format!("被 @：{name}"), id));
-        }
-    }
-    format!(
-        "排序会话 ID\n{}\n\n控制台「推给谁 · 找接收人」可以直接按名字搜，不必记住这串 ID。",
-        directory::id_lines(&items)
-    )
 }
 
 /// 只认整词的全角/半角前缀兜底。`spoken_bodies` 会越过引用回复自带的
@@ -4064,11 +4058,47 @@ mod tests {
     }
 
     #[test]
+    fn group_round_trip_and_shift_boundaries() {
+        use super::{
+            Config, PluginConfig,
+            Shift::{Day, Night},
+        };
+        let mut c: Config = toml::from_str(
+            r#"
+            [[subscriptions]]
+            recipients = [{target="wxid_a"}, {target="123@chatroom",enabled=false}]
+            shift = "night"
+            parts = ["雾灯"]
+        "#,
+        )
+        .unwrap();
+        c.check().unwrap();
+        let restored: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
+        let routes = restored.all_routes();
+        assert_eq!(restored.routes().len(), 1);
+        assert_ne!(routes[0].key(), routes[1].key());
+        assert_eq!(routes[1].parts, ["雾灯"]);
+        assert_eq!(routes[0].shift, Night);
+        c.subscriptions.push(c.subscriptions[0].clone());
+        assert!(c.check().is_err());
+        let morning = 23 * 3600;
+        let evening = morning + 43200;
+        assert!(Night.active(morning - 1) && Day.active(morning));
+        assert!(Day.active(evening - 1) && Night.active(evening));
+        assert!(Night.accepts(evening, evening + 6 * 3600));
+        assert!(!Day.accepts(morning - 1, morning));
+        assert!(!Night.accepts(evening, evening + 86400));
+    }
+
+    #[test]
     fn disabled_subscriptions_stay_visible_to_the_console() {
         let config = super::Config {
-            subscriptions: vec![Subscription {
-                target: "wxid_off".into(),
-                enabled: false,
+            subscriptions: vec![super::Group {
+                rule: Subscription {
+                    target: "wxid_off".into(),
+                    enabled: false,
+                    ..Default::default()
+                },
                 ..Default::default()
             }],
             ..Default::default()

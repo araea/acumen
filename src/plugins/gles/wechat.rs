@@ -102,7 +102,7 @@ impl Route {
     /// 与文本走同一套回执判据：只有「确定没送到」才返回 [`Sent::Retry`]，
     /// 调用方据此决定要不要补一条文字版——已经发出去（或说不清）的不再补，
     /// 否则群里同一份统计会出现两遍。
-    pub async fn send_image(&self, data: Vec<u8>, name: &str) -> Sent {
+    pub async fn send_image(&self, data: impl Into<axum::body::Bytes>, name: &str) -> Sent {
         let uploaded = match self
             .writer
             .upload_as(&self.bot, data, name, "image/jpeg")

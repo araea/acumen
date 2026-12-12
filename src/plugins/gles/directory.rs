@@ -3,7 +3,7 @@
 //! 微信 App 里看不到群号与 `wxid_…`，而推送目标偏偏只认这两个。这里把三条路并成一条：
 //!
 //! 1. **按名字搜**：知言（satori-wx）的 `internal/contact.search` 同时搜备注、昵称、
-//!    群名与 wxid，结果里群和人都带真实 ID；搜不到时退回好友 / 已加入群的名册。
+//!    群名与 wxid，结果里群和人都带真实 ID；与控制台的本地名册匹配互补。
 //! 2. **按群找人**：`guild.member.list` 把一个群的成员列全，适合只记得对方微信昵称、
 //!    但对方不在好友列表里的情况。
 //! 3. **在微信里认领**：控制台生成一枚六位认领码，在目标会话里发
@@ -12,16 +12,12 @@
 //! 认领码落盘在 `data/gles/claims.json`，15 分钟有效；同一条码被另一个会话抢先使用
 //! 时会拒绝，控制台里也能看到认领到的是谁，确认后才加进订阅。
 
-use crate::adapters::satori::{self, LockedWriter, Roster};
+use crate::adapters::satori::{self, LockedWriter};
 use crate::event::BotStatus;
 use crate::storage::JsonState;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    collections::HashSet,
-    sync::LazyLock,
-    time::Duration,
-};
+use std::{collections::HashSet, sync::LazyLock, time::Duration};
 use tokio::time::timeout;
 
 const LOG_TARGET: &str = "Plugin/GLES";
@@ -46,7 +42,7 @@ fn wechat() -> Result<(std::sync::Arc<BotStatus>, LockedWriter), String> {
         .next()
         .ok_or("微信暂未连接；连上后这里就能按名字找人和群")?;
     if routes.next().is_some() {
-        crate::warn!(target: LOG_TARGET, "登录了多个微信账号，查询 ID 只用先连上的那一个");
+        return Err("多个微信账号在线，无法确定推送账号".into());
     }
     Ok((bot, writer))
 }
@@ -181,8 +177,6 @@ fn candidate_score(item: &Candidate, query: &str) -> (u8, usize, i64) {
     let id = item.id.to_lowercase();
     let exact = name == q || nick == q || id == q;
     let prefix = name.starts_with(&q) || nick.starts_with(&q) || id.starts_with(&q);
-    // 群名通常更长，同等匹配时把人排在群前面：私聊推送更多是找一个具体的人。
-    let kind_bias = if item.kind == "group" { 1 } else { 0 };
     let match_rank = if exact {
         0
     } else if prefix {
@@ -194,7 +188,7 @@ fn candidate_score(item: &Candidate, query: &str) -> (u8, usize, i64) {
     } else {
         9
     };
-    (match_rank + kind_bias, name.chars().count(), -(item.at.unwrap_or(0)))
+    (match_rank, name.chars().count(), -(item.at.unwrap_or(0)))
 }
 
 fn parse_contact(value: &Value, out: &mut Vec<Candidate>, seen: &mut HashSet<String>) {
@@ -211,18 +205,12 @@ fn parse_contact(value: &Value, out: &mut Vec<Candidate>, seen: &mut HashSet<Str
         }
         let remark = text(user, "name");
         let nick = first_text(user, &["nick"]);
-        let display = if id.ends_with("@chatroom") {
-            // 群在微信的字段里也只有 nick 放着群名。
-            first_text(user, &["name", "nick"])
-        } else {
-            first_text(user, &["name", "nick"])
-        };
         note(
             out,
             seen,
             &id,
-            &display,
-            if remark.is_empty() { "" } else { &nick },
+            &remark,
+            &nick,
             "微信通讯录",
             None,
         );
@@ -285,43 +273,11 @@ pub async fn search(query: &str) -> Result<Value, String> {
     {
         Ok(value) => parse_contact(&value, &mut items, &mut seen),
         Err(error) => {
-            crate::warn!(target: LOG_TARGET, "微信通讯录搜索失败，退回好友与群名册：{error}");
+            crate::warn!(target: LOG_TARGET, "微信通讯录搜索失败，保留本地名册匹配：{error}");
             warning = "微信通讯录搜索没成功，下面是好友与已加入的群。".into();
         }
     }
-    // 通讯录搜不到（或实现端不提供这个扩展）时，用标准名册再搜一遍。
-    // 名册要翻页，只在必要时才付这份代价。
-    if items.is_empty() {
-        for kind in [Roster::Friends, Roster::Groups] {
-            let (list, _) = satori::list_roster(kind).await;
-            for entry in list.iter().filter(|entry| entry.platform == "wechat") {
-                let haystack = format!("{} {} {}", entry.name, entry.alias, entry.id).to_lowercase();
-                if haystack.contains(&q.to_lowercase()) {
-                    note(
-                        &mut items,
-                        &mut seen,
-                        &entry.id,
-                        &entry.name,
-                        &entry.alias,
-                        match kind {
-                            Roster::Groups => "已加入的群",
-                            Roster::Friends => "好友",
-                        },
-                        None,
-                    );
-                }
-            }
-        }
-    }
-    // 用户直接粘贴了一个 ID：即使通讯录搜不到，也让他能用。
-    // 别把「abc」这种短词也当成 ID——它更像名字，点进去会存下一个发不出去的会话。
-    let looks_like_id = usable(q)
-        && !q.contains(char::is_whitespace)
-        && (q.contains('@') || q.contains('_') || q.chars().count() >= 6);
-    if looks_like_id {
-        note(&mut items, &mut seen, q, "使用这个 ID", "", "手动输入", None);
-    }
-    items.sort_by(|a, b| candidate_score(a, q).cmp(&candidate_score(b, q)));
+    items.sort_by_cached_key(|item| candidate_score(item, q));
     items.truncate(RESULT_MAX);
     Ok(json!({ "items": items, "note": warning }))
 }
@@ -329,13 +285,7 @@ pub async fn search(query: &str) -> Result<Value, String> {
 /// 最近会话：面板一打开就能点到「排序单通知」，不必先想名字。
 pub async fn recent() -> Result<Value, String> {
     let (bot, writer) = wechat()?;
-    let value = ask(
-        &bot,
-        &writer,
-        "internal/conversation.list",
-        json!({}),
-    )
-    .await?;
+    let value = ask(&bot, &writer, "internal/conversation.list", json!({})).await?;
     let items = parse_conversations(&value);
     Ok(json!({ "items": items }))
 }
@@ -370,15 +320,7 @@ pub async fn members(group: &str, query: &str) -> Result<Value, String> {
             }
             let name = first_text(user, &["name", "nick"]);
             let nick = first_text(item, &["nick"]);
-            note(
-                &mut items,
-                &mut seen,
-                &id,
-                &name,
-                &nick,
-                "群成员",
-                None,
-            );
+            note(&mut items, &mut seen, &id, &name, &nick, "群成员", None);
         }
         cursor = value
             .get("next")
@@ -437,14 +379,8 @@ struct Claims {
     claims: Vec<Claim>,
 }
 
-static CLAIMS: LazyLock<JsonState<Claims>> = LazyLock::new(|| {
-    JsonState::new(
-        LOG_TARGET,
-        "gles",
-        "claims.json",
-        "接收人认领",
-    )
-});
+static CLAIMS: LazyLock<JsonState<Claims>> =
+    LazyLock::new(|| JsonState::new(LOG_TARGET, "gles", "claims.json", "接收人认领"));
 
 fn prune(claims: &mut Vec<Claim>) {
     let now = now();
@@ -505,7 +441,11 @@ pub async fn issue(fresh: bool) -> Result<Value, String> {
             {
                 return (Ok::<Value, String>(view(claim)), false);
             }
-            let taken: HashSet<String> = state.claims.iter().map(|claim| claim.code.clone()).collect();
+            let taken: HashSet<String> = state
+                .claims
+                .iter()
+                .map(|claim| claim.code.clone())
+                .collect();
             let code = new_code(&taken);
             let created = now();
             let claim = Claim {
@@ -540,12 +480,7 @@ pub async fn list() -> Value {
 }
 
 /// 在微信里发码：把当前会话记到这枚码上。
-pub async fn redeem(
-    raw_code: &str,
-    target: &str,
-    name: &str,
-    who: &str,
-) -> Result<Value, String> {
+pub async fn redeem(raw_code: &str, target: &str, name: &str, who: &str) -> Result<Value, String> {
     let code = normalize_code(raw_code);
     if code.len() != 6 {
         return Err("认领码是 6 位，例如 7K3M9Q".into());
@@ -558,13 +493,19 @@ pub async fn redeem(
         .update(|state| {
             prune(&mut state.claims);
             let Some(claim) = state.claims.iter_mut().find(|claim| claim.code == code) else {
-                return (Err("认领码不对或已过期（15 分钟）。回控制台重新生成一个".to_string()), false);
+                return (
+                    Err("认领码不对或已过期（15 分钟）。回控制台重新生成一个".to_string()),
+                    false,
+                );
             };
             if !claim.target.is_empty() {
                 if claim.target == target {
                     return (Ok(view(claim)), false);
                 }
-                return (Err("这枚认领码已经被另一个会话用了，回控制台换一枚".to_string()), false);
+                return (
+                    Err("这枚认领码已经被另一个会话用了，回控制台换一枚".to_string()),
+                    false,
+                );
             }
             claim.target = target.to_string();
             claim.name = name.trim().to_string();
@@ -582,7 +523,10 @@ pub async fn cancel(raw_code: &str) -> Value {
         .update(|state| {
             let before = state.claims.len();
             state.claims.retain(|claim| claim.code != code);
-            (json!({ "cancelled": before != state.claims.len() }), before != state.claims.len())
+            (
+                json!({ "cancelled": before != state.claims.len() }),
+                before != state.claims.len(),
+            )
         })
         .await
 }
@@ -592,33 +536,17 @@ pub fn target_ok(target: &str) -> bool {
     usable(target)
 }
 
-/// 把候选按「先名字、再 ID」排成聊天里的一句话，给 `/排序ID` 用。
-pub fn id_lines(items: &[(String, String)]) -> String {
-    let mut seen = HashSet::new();
-    let mut lines = Vec::new();
-    for (name, id) in items {
-        if id.is_empty() {
-            continue;
-        }
-        let line = if name.is_empty() {
-            format!("ID：{id}")
-        } else {
-            format!("{name}（{id}）")
-        };
-        if seen.insert(line.clone()) {
-            lines.push(line);
-        }
-    }
-    lines.join("\n")
-}
-
 /// 聊天里认领成功后回一句；不把整段订阅写进聊天，只把 ID 和下一步说清。
 pub fn claim_text(claim: &Value) -> String {
     let name = claim.get("name").and_then(Value::as_str).unwrap_or("");
     let id = claim.get("target").and_then(Value::as_str).unwrap_or("");
     let kind = claim.get("kind").and_then(Value::as_str).unwrap_or("user");
     let what = if kind == "group" { "群" } else { "好友" };
-    let title = if name.is_empty() { id.to_string() } else { format!("{what}「{name}」") };
+    let title = if name.is_empty() {
+        id.to_string()
+    } else {
+        format!("{what}「{name}」")
+    };
     format!(
         "已认领这个会话：{title}\nID：{id}\n回控制台「推给谁 · 找接收人」里点「添加为接收人」即可；15 分钟内有效。"
     )
@@ -651,13 +579,32 @@ mod tests {
     #[tokio::test]
     async fn a_claim_code_can_be_redeemed_once() {
         let issued = super::issue(true).await.expect("生成认领码");
-        let code = issued.get("code").and_then(Value::as_str).expect("有码").to_string();
-        let claimed = super::redeem(&code, "51821155070@chatroom", "排序单通知", "测试").await.expect("认领");
-        assert_eq!(claimed.get("target").and_then(Value::as_str), Some("51821155070@chatroom"));
+        let code = issued
+            .get("code")
+            .and_then(Value::as_str)
+            .expect("有码")
+            .to_string();
+        let claimed = super::redeem(&code, "51821155070@chatroom", "排序单通知", "测试")
+            .await
+            .expect("认领");
+        assert_eq!(
+            claimed.get("target").and_then(Value::as_str),
+            Some("51821155070@chatroom")
+        );
         assert_eq!(claimed.get("kind").and_then(Value::as_str), Some("group"));
-        assert!(super::redeem(&code, "wxid_other", "别人", "测试").await.is_err(), "同一枚码不能换一个会话");
+        assert!(
+            super::redeem(&code, "wxid_other", "别人", "测试")
+                .await
+                .is_err(),
+            "同一枚码不能换一个会话"
+        );
         super::cancel(&code).await;
-        assert!(super::redeem(&code, "wxid_other", "别人", "测试").await.is_err(), "取消后不能再用");
+        assert!(
+            super::redeem(&code, "wxid_other", "别人", "测试")
+                .await
+                .is_err(),
+            "取消后不能再用"
+        );
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! 通用配置表单画不出 `[[gles.subscriptions]]`：它是数组里的表，旧版还把空数组
 //! 从配置里省掉，页面干脆看不见这一项。这里给 GLES 一块自己的面板：
 //!
-//! - **一个接收人一张纸**：名字、微信 ID、供应商 / 部位筛选、收哪几类内容、
+//! - **每组共享一份设置**：名字、微信 ID、供应商 / 部位筛选、收哪几类内容、
 //!   新单与报告的形式，都在同一张纸上改；右上角可以一键「全开」。
 //! - **站点与报告**：站点地址、只读令牌、周期报告时刻、交班与周期开关、卡片主题
 //!   与倍率，改完一次保存，走 `ctl::change` 的同一套校验与原子落盘。
@@ -12,7 +12,7 @@
 //!
 //! 面板不另存一份配置：读写都以 `[gles]` 为准，群里 `/ctl` 改的也是同一处。
 
-use super::{Config, Subscription, Summary, card, ensure_state, peek, read, report};
+use super::{Config, Group, Subscription, Summary, card, ensure_state, peek, read, report};
 use crate::event::Context;
 use crate::plugins::get_config_or_default;
 use serde::Deserialize;
@@ -39,13 +39,13 @@ pub async fn overview(ctx: &Context) -> Value {
     let c = get_config_or_default::<Config>(ctx);
     let routes = c.all_routes();
     if !routes.is_empty()
-        && let Err(error) = ensure_state(&c).await
+        && let Err(error) = ensure_state(&c, &routes).await
     {
         crate::warn!(target: "Plugin/GLES", "控制台读取投递状态失败：{error}");
     }
     let mut suppliers: Vec<String> = BASE_SUPPLIERS.iter().map(ToString::to_string).collect();
     let mut parts: Vec<String> = BASE_PARTS.iter().map(ToString::to_string).collect();
-    let mut subs = Vec::new();
+    let mut stats_by_id = std::collections::HashMap::new();
     for route in &routes {
         let key = route.key();
         let stats = peek(&key, |s| {
@@ -85,22 +85,27 @@ pub async fn overview(ctx: &Context) -> Value {
                 parts.push(part);
             }
         }
-        subs.push(json!({
-            "target": route.target,
-            "name": route.name,
-            "suppliers": route.suppliers,
-            "parts": route.parts,
-            "kinds": route.kinds,
-            "enabled": route.enabled,
-            "reminders": route.reminders,
-            "shift_report": route.shift_report,
-            "period_report": route.period_report,
-            "format": route.format,
-            "theme": route.theme,
-            "key": key,
-            "stats": stats,
-        }));
+        stats_by_id.insert(route.target.as_str(), stats);
     }
+    let subs: Vec<_> = c
+        .groups()
+        .iter()
+        .filter(|group| !group.recipients.is_empty())
+        .map(|group| {
+            let mut value = json!(group);
+            for (item, person) in value["recipients"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .zip(&group.recipients)
+            {
+                item["stats"] = stats_by_id
+                    .remove(person.target.as_str())
+                    .unwrap_or_default();
+            }
+            value
+        })
+        .collect();
     let wechat = crate::adapters::satori::logins()
         .into_iter()
         .find(|(bot, writer)| bot.platform == "wechat" && writer.events_live())
@@ -114,18 +119,22 @@ pub async fn overview(ctx: &Context) -> Value {
         })
         .unwrap_or(Value::Null);
     let generated = crate::clock::beijing_now().timestamp();
-    let next = if c.period_report_enabled && c.shift_report_enabled {
-        report::next_reports(&c.period_times, generated)
-    } else if c.period_report_enabled {
-        report::next_reports(&c.period_times, generated)
-            .into_iter()
-            .filter(|line| line.starts_with("周期"))
-            .collect()
-    } else if c.shift_report_enabled {
-        report::next_reports(&[], generated)
-    } else {
-        Vec::new()
-    };
+    let period = c.enabled
+        && c.period_report_enabled
+        && routes
+            .iter()
+            .any(|r| r.enabled && r.period_report && r.shift == super::Shift::All);
+    let next = report::next_reports(
+        if period { &c.period_times } else { &[] },
+        generated,
+        |boundary| {
+            c.enabled
+                && c.shift_report_enabled
+                && routes
+                    .iter()
+                    .any(|r| r.enabled && r.shift_report && r.shift.active(boundary - 1))
+        },
+    );
     let issue = super::ISSUE
         .try_lock()
         .map(|text| text.clone())
@@ -170,22 +179,6 @@ pub async fn overview(ctx: &Context) -> Value {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
-pub struct RouteInput {
-    pub target: String,
-    pub name: String,
-    pub suppliers: Vec<String>,
-    pub parts: Vec<String>,
-    pub kinds: Vec<String>,
-    pub enabled: bool,
-    pub reminders: bool,
-    pub shift_report: bool,
-    pub period_report: bool,
-    pub format: String,
-    pub theme: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
 pub struct Save {
     /// 插件总开关。`None` 表示这次不动它（旧客户端不带这一项时不至于把推送关掉）。
     pub enabled: Option<bool>,
@@ -208,25 +201,7 @@ pub struct Save {
     pub summary_theme: String,
     pub summary_scale: f64,
     pub command_scope: String,
-    pub subscriptions: Vec<RouteInput>,
-}
-
-impl RouteInput {
-    fn into_route(self) -> Subscription {
-        Subscription {
-            target: self.target,
-            name: self.name,
-            suppliers: self.suppliers,
-            parts: self.parts,
-            kinds: self.kinds,
-            enabled: self.enabled,
-            reminders: self.reminders,
-            shift_report: self.shift_report,
-            period_report: self.period_report,
-            format: self.format,
-            theme: self.theme,
-        }
-    }
+    subscriptions: Vec<Group>,
 }
 
 fn clock_array(times: &[String]) -> Toml {
@@ -257,40 +232,14 @@ pub async fn save(ctx: &Context, body: Save) -> Result<Value, String> {
     if !(1.0..=4.0).contains(&body.summary_scale) {
         return Err("卡片倍率要在 1 到 4 之间".into());
     }
-    for route in &body.subscriptions {
-        let target = route.target.trim();
-        if target.is_empty() {
-            return Err("每个接收人都要填微信会话 ID".into());
-        }
-        if !super::valid_target(target) {
-            return Err(format!(
-                "微信会话 ID「{target}」不合法：只用字母、数字、@、-、_、."
-            ));
-        }
-        if !super::directory::target_ok(target) {
-            return Err(format!(
-                "「{target}」是公众号 / 服务号这类收不到推送的会话，换一个群或好友"
-            ));
-        }
-        if !route.kinds.is_empty()
-            && route.kinds.iter().any(|kind| {
-                !super::kind_matches(kind, "board") && !super::kind_matches(kind, "delivery")
-            })
-        {
-            return Err(format!("{}：推送类型只有 board / delivery", route.name));
+    let mut routes = body.subscriptions;
+    for group in &mut routes {
+        group.normalize();
+        if group.recipients.is_empty() {
+            return Err("每组至少选择一个接收人".into());
         }
     }
-    let mut routes: Vec<Subscription> = body
-        .subscriptions
-        .into_iter()
-        .map(RouteInput::into_route)
-        .collect();
-    for route in &mut routes {
-        route.normalize();
-        if route.name.is_empty() {
-            route.name = route.target.clone();
-        }
-    }
+    // ctl::change 在同一个事务内调用 Config::check 校验组内与跨组重复。
     let mut items = Vec::with_capacity(routes.len());
     for route in &routes {
         items.push(Toml::try_from(route).map_err(|error| format!("订阅写成 TOML 失败：{error}"))?);
@@ -457,8 +406,8 @@ pub struct Trial {
 
 pub async fn test_send(ctx: &Context, body: Trial) -> Result<Value, String> {
     let target = body.target.trim();
-    if target.is_empty() {
-        return Err("先选一个接收人".into());
+    if !super::directory::target_ok(target) {
+        return Err("请选择有效的好友或群 ID".into());
     }
     let c = get_config_or_default::<Config>(ctx);
     let mut route = c
@@ -484,7 +433,7 @@ pub async fn test_send(ctx: &Context, body: Trial) -> Result<Value, String> {
     } else {
         "本班"
     };
-    let outcome = report::deliver(&c, &route, view, false, None).await;
+    let outcome = report::deliver(&c, &route, view, false, None, &mut None).await;
     match outcome {
         report::Outcome::Accepted => Ok(json!({
             "message": format!("已把 {view} 统计发到 {}。", route.label()),
@@ -512,7 +461,12 @@ pub async fn health(ctx: &Context) -> Value {
             "checked": crate::clock::beijing_now().timestamp(),
         });
     }
-    match timeout(Duration::from_secs(8), read::<super::Status>(&c, "api/status", &[])).await {
+    match timeout(
+        Duration::from_secs(8),
+        read::<super::Status>(&c, "api/status", &[]),
+    )
+    .await
+    {
         Ok(Ok(status)) => json!({
             "ok": status.alive,
             "label": if status.alive { "采集在线" } else { "采集待机" },

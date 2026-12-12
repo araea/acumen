@@ -170,6 +170,18 @@ register_plugins!(
         keywords: &["开播", "直播", "抖音", "主播", "下播", "提醒"],
         on_init: Some(live_remind::on_init)
     },
+    channel_info {
+        config: channel_info::Config,
+        display_name: "频道信息",
+        section: "system",
+        rank: 25,
+        scoped: false,
+        summary: "核对频道、群组、发送人与消息 ID。控制台按名字找群或好友，可按平台筛选并复制 ID",
+        keywords: &["频道", "会话", "群号", "wxid", "ID", "QQ", "微信", "通讯录"],
+        commands: cmds![
+            ("频道ID / 频道信息 / 会话ID / 排序ID / 微信ID", "查看当前频道，支持引用与 @。群内限号主和全局管理员"),
+        ]
+    },
     gles {
         config: gles::Config,
         display_name: "GLES 仓库",
@@ -182,7 +194,6 @@ register_plugins!(
         commands: cmds![
             ("排序统计 [本班|白班|夜班|周期|上周期] [全文]", "查看排序单与需求量（可按订阅收窄）"),
             ("排序状态", "查看采集、接力、入口与发件箱状态"),
-            ("排序ID", "查看当前会话的微信 ID；引用一条消息或 @ 某人再加发，连对方的 wxid 一起给出"),
             ("排序绑定 <认领码>", "把当前微信会话交给控制台配置成推送接收人；认领码在控制台「找接收人 · 微信认领」生成"),
         ]
     },
