@@ -9,6 +9,7 @@
 //! `message_id` 为空的旧记录退回按行计数（用自增 `id` 当键）。
 
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr, Statement};
+use std::collections::HashMap;
 
 /// 哪一张互动表。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,6 +186,67 @@ pub async fn latest_identity(
     let nick: String = row.try_get("", "member_nick").unwrap_or_default();
     let avatar: String = row.try_get("", "user_avatar").unwrap_or_default();
     Some((nick, avatar))
+}
+
+/// 一次取回一批人的昵称与头像。
+///
+/// 榜单上每一行都要显示名字和头像，逐行查一次 `latest_identity` 会变成几十次
+/// 对 1.6 GB 原始表的子查询。按日聚合表里本来就有每个人最近的昵称与头像，
+/// 一次 `IN` 查询足够；聚合表里缺的（极老的数据）再退回原始表补。
+pub async fn latest_identities(
+    db: &DatabaseConnection,
+    guild_id: Option<&str>,
+    ids: &[String],
+) -> HashMap<String, (String, String)> {
+    let ids: Vec<&String> = ids.iter().filter(|id| !id.is_empty()).take(200).collect();
+    if ids.is_empty() {
+        return HashMap::new();
+    }
+    let marks = vec!["?"; ids.len()].join(",");
+    let guild = guild_id
+        .map(|g| format!(" AND guild_id = '{}'", sql_quote(g)))
+        .unwrap_or_default();
+    let sql = format!(
+        "SELECT user_id, member_nick, user_avatar FROM message_user_stats_daily \
+         WHERE user_id IN ({marks}){guild} ORDER BY stat_date DESC"
+    );
+    let mut out: HashMap<String, (String, String)> = HashMap::new();
+    let Ok(rows) = db
+        .query_all_raw(Statement::from_string(db.get_database_backend(), sql))
+        .await
+    else {
+        return out;
+    };
+    for row in &rows {
+        let Ok(id) = row.try_get::<String>("", "user_id") else {
+            continue;
+        };
+        let nick: String = row.try_get("", "member_nick").unwrap_or_default();
+        let avatar: String = row.try_get("", "user_avatar").unwrap_or_default();
+        let entry = out.entry(id).or_default();
+        if entry.0.is_empty() && !nick.is_empty() {
+            entry.0 = nick;
+        }
+        if entry.1.is_empty() && !avatar.is_empty() {
+            entry.1 = avatar;
+        }
+    }
+
+    // 聚合表里没有（或两列都空）的，退回原始表；正常榜单不会走到这里。
+    for id in ids {
+        if out
+            .get(id)
+            .is_some_and(|(nick, avatar)| !nick.is_empty() || !avatar.is_empty())
+        {
+            continue;
+        }
+        if let Some(found) = latest_identity(db, guild_id, id).await
+            && (!found.0.is_empty() || !found.1.is_empty())
+        {
+            out.insert(id.clone(), found);
+        }
+    }
+    out
 }
 
 /// 一个人名下的总次数（榜外补位用）。

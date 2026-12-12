@@ -15,15 +15,18 @@
 //! 2. **删除**：项目中对 message_records 的唯一删除路径是 recorder 每日保留期批量清理
 //!    （无逐条删除接口；消息撤回走 Satori API，不删除本地记录）。聚合行**不随原始数据删除**，
 //!    历史统计（如"去年消息数"）在原始消息过期后依然可查；
-//! 3. **自愈**：每日 4:00 清理任务开始前、以及每次进程启动时，重建近 7 天的聚合行，
-//!    修复异常场景（手工改库、旧版本数据、时钟回拨）导致的漂移。
+//! 3. **自愈**：每日 4:00 清理任务开始前重建近 7 天的聚合行；进程启动时只在距上次
+//!    自愈超过 24 小时（或从没自愈过）时补一次。消息与聚合在同一事务里写入，
+//!    正常重启、掉电恢复都不会让两者分开，没必要每次启动都重扫 7 天。
+//!    自愈时刻记在 `stats_meta`，异常场景（手工改库、旧版本数据、时钟回拨）仍由
+//!    每日任务和这次过期补扫覆盖。
 //!
 //! ## 时间口径
 //! `stat_date` 为本地时区自然日（'YYYY-MM-DD'）。聚合行按消息自身的 `time` 字段归属日期，
 //! 晚到的历史消息会正确累计到其所属日期的聚合行上。
 
 use chrono::{Duration, Local, NaiveDate, TimeZone};
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr, Statement};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr, Statement, TransactionTrait};
 
 use crate::{info, warn};
 
@@ -31,6 +34,13 @@ const LOG_TARGET: &str = "Database/Stats";
 
 /// 自愈重建的天数窗口
 pub const SELF_HEAL_DAYS: i64 = 7;
+
+/// 两次启动自愈之间的最小间隔。每日 4:00 的任务会刷新它，所以正常每天只重建一次。
+const HEAL_INTERVAL_SECONDS: i64 = 86_400;
+
+/// 聚合口径的版本。改了 `rebuild_range` 的算法或列口径就加一，
+/// 老库下次启动会强制重扫一遍，不必等到 24 小时。
+const STATS_VERSION: &str = "1";
 
 /// 纯文本消息的口径：有文字，且不含图片、动画表情、语音、视频、音乐与合并转发。
 ///
@@ -52,12 +62,31 @@ pub async fn init(db: &DatabaseConnection) -> Result<(), DbErr> {
         match backfill_text_columns(db).await {
             Ok(()) => {
                 info!(target: LOG_TARGET, "文字统计补列完成，已回填历史聚合行。");
+                mark_healed(db).await?;
                 return Ok(());
             }
             Err(e) => warn!(target: LOG_TARGET, "文字统计回填失败，改为只自愈近 7 天: {}", e),
         }
     }
-    self_heal_recent(db).await
+    if stats_version(db).await?.as_deref() != Some(STATS_VERSION) {
+        // 新库第一次启动、或聚合口径改过：最近 7 天不够，整段可覆盖的历史都重算。
+        let raw_rows = scalar_i64(db, "SELECT COUNT(*) AS c FROM message_records").await?;
+        if raw_rows > 0 {
+            info!(
+                target: LOG_TARGET,
+                "统计聚合口径升级，重建全部可覆盖日期（{} 条原始消息）……", raw_rows
+            );
+            return rebuild_all(db).await;
+        }
+        mark_healed(db).await?;
+        return Ok(());
+    }
+    if heal_due(db).await? {
+        self_heal_recent(db).await
+    } else {
+        info!(target: LOG_TARGET, "统计聚合近 24 小时已自愈，本次启动跳过重扫");
+        Ok(())
+    }
 }
 
 /// 建表并补列；返回是否给已有的表补过列。
@@ -97,6 +126,14 @@ async fn create_tables(db: &DatabaseConnection) -> Result<bool, DbErr> {
         // 覆盖"按用户查日期范围"的查询（我的群组参与排行）
         "CREATE INDEX IF NOT EXISTS idx_user_stats_user_date \
          ON message_user_stats_daily (user_id, stat_date, guild_id)",
+        // 单日全体活跃人数：COUNT(DISTINCT user_id) 只读这一条索引，不必翻 10 万行日聚合。
+        "CREATE INDEX IF NOT EXISTS idx_user_stats_date_user \
+         ON message_user_stats_daily (stat_date, user_id)",
+        // 聚合维护的元信息：上次自愈时刻、模式版本。只放小键值。
+        r"CREATE TABLE IF NOT EXISTS stats_meta (
+            key   TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )",
     ];
 
     for sql in stmts {
@@ -145,17 +182,39 @@ async fn backfill_text_columns(db: &DatabaseConnection) -> Result<(), DbErr> {
         return Ok(());
     }
     let min_time = scalar_i64(db, "SELECT MIN(time) AS c FROM message_records").await?;
-    rebuild_range(db, date_of_ts(min_time), Local::now().date_naive()).await?;
+    db.transaction(|txn| {
+        Box::pin(async move {
+            rebuild_range(txn, date_of_ts(min_time), Local::now().date_naive()).await
+        })
+    })
+    .await
+    .map_err(txn_error)?;
+    repair_first_day_text_columns(db).await?;
     Ok(())
 }
 
+/// 事务失败无论是 BEGIN/COMMIT 还是闭包里的数据库错误，对外都还原成 `DbErr`。
+fn txn_error(error: sea_orm::TransactionError<DbErr>) -> DbErr {
+    match error {
+        sea_orm::TransactionError::Connection(error)
+        | sea_orm::TransactionError::Transaction(error) => error,
+    }
+}
+
 /// 自愈：重建近 SELF_HEAL_DAYS 天的聚合行。
-/// 由每日 4:00 保留期清理任务与进程启动时调用。
+/// 由每日 4:00 保留期清理任务调用；启动时只在距上次超过一天时补一次。
 pub async fn self_heal_recent(db: &DatabaseConnection) -> Result<(), DbErr> {
     let today = Local::now().date_naive();
     let from = today - Duration::days(SELF_HEAL_DAYS - 1);
-    match rebuild_range(db, from, today).await {
+    // 删除 + 重建放进同一个写事务：重建期间进来的消息要么在旧行里、要么在新行里，
+    // 不会撞上「刚删完、还没插」的空窗，也不会和重建的 INSERT 抢同一主键。
+    let rebuilt = db
+        .transaction(|txn| Box::pin(async move { rebuild_range(txn, from, today).await }))
+        .await
+        .map_err(txn_error);
+    match rebuilt {
         Ok(n) => {
+            mark_healed(db).await?;
             if n > 0 {
                 info!(target: LOG_TARGET, "统计聚合自愈完成，重建 {} 天聚合行。", n);
             }
@@ -166,6 +225,133 @@ pub async fn self_heal_recent(db: &DatabaseConnection) -> Result<(), DbErr> {
             Err(e)
         }
     }
+}
+
+/// 读已落盘的聚合口径版本；没有记录返回 None。
+async fn stats_version(db: &DatabaseConnection) -> Result<Option<String>, DbErr> {
+    let row = db
+        .query_one_raw(Statement::from_string(
+            db.get_database_backend(),
+            "SELECT value FROM stats_meta WHERE key = 'version'".to_owned(),
+        ))
+        .await?;
+    Ok(row.and_then(|row| row.try_get::<String>("", "value").ok()))
+}
+
+/// 从原始消息仍完整覆盖的第一天重建到今天，用于聚合口径升级。
+async fn rebuild_all(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let raw_rows = scalar_i64(db, "SELECT COUNT(*) AS c FROM message_records").await?;
+    if raw_rows == 0 {
+        return mark_healed(db).await;
+    }
+    let min_time = scalar_i64(db, "SELECT MIN(time) AS c FROM message_records").await?;
+    let today = Local::now().date_naive();
+    db.transaction(|txn| {
+        Box::pin(async move { rebuild_range(txn, date_of_ts(min_time), today).await })
+    })
+    .await
+    .map_err(txn_error)?;
+    repair_first_day_text_columns(db).await?;
+    mark_healed(db).await?;
+    info!(target: LOG_TARGET, "统计聚合口径升级完成，已重建全部可覆盖日期");
+    Ok(())
+}
+
+/// 原始消息最早那天通常不是完整的一天，`rebuild_range` 会跳过它，免得把当天
+/// 早于保留起点的聚合行删掉。但 `text_chars`/`text_msg_count` 两列是后来补的，
+/// 老库那天的值是 0；若整天的字数为 0 而原始消息里明明有字，就按原始消息补一次。
+/// 只补这两列，`msg_count` 等旧口径保持原样。
+async fn repair_first_day_text_columns(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let raw_rows = scalar_i64(db, "SELECT COUNT(*) AS c FROM message_records").await?;
+    if raw_rows == 0 {
+        return Ok(());
+    }
+    let min_time = scalar_i64(db, "SELECT MIN(time) AS c FROM message_records").await?;
+    let day = date_str_of(min_time);
+    let day_chars = scalar_i64(
+        db,
+        &format!(
+            "SELECT COALESCE(SUM(text_chars), 0) AS c FROM message_user_stats_daily \
+             WHERE stat_date = '{day}'"
+        ),
+    )
+    .await?;
+    let raw_chars = scalar_i64(
+        db,
+        &format!(
+            "SELECT COALESCE(SUM(length), 0) AS c FROM message_records \
+             WHERE time >= {} AND time < {}",
+            midnight_of(date_of_ts(min_time)),
+            midnight_of(date_of_ts(min_time)) + 86_400
+        ),
+    )
+    .await?;
+    if day_chars > 0 || raw_chars == 0 {
+        return Ok(());
+    }
+
+    let from = midnight_of(date_of_ts(min_time));
+    let to = from + 86_400;
+    db.execute_raw(Statement::from_string(
+        db.get_database_backend(),
+        format!(
+            r"INSERT INTO message_user_stats_daily
+               (guild_id, stat_date, user_id, member_nick, user_avatar, guild_name,
+                msg_count, anim_emoji_count, text_chars, text_msg_count)
+               SELECT guild_id, '{day}', user_id, MAX(member_nick), MAX(user_avatar),
+                      MAX(guild_name), COUNT(*), SUM(is_anim_emoji),
+                      SUM(length),
+                      SUM(CASE WHEN {PURE_TEXT_PREDICATE} THEN 1 ELSE 0 END)
+               FROM message_records
+               WHERE time >= {from} AND time < {to}
+               GROUP BY guild_id, user_id
+               ON CONFLICT (guild_id, stat_date, user_id) DO UPDATE SET
+                 text_chars = excluded.text_chars,
+                 text_msg_count = excluded.text_msg_count"
+        ),
+    ))
+    .await?;
+    info!(target: LOG_TARGET, "已从原始消息补齐最早一天的文字统计（{day}）");
+    Ok(())
+}
+
+/// 距上次成功自愈是否已超过 [`HEAL_INTERVAL_SECONDS`]（或从没记过）。
+async fn heal_due(db: &DatabaseConnection) -> Result<bool, DbErr> {
+    let rows = db
+        .query_all_raw(Statement::from_string(
+            db.get_database_backend(),
+            "SELECT key, value FROM stats_meta WHERE key IN ('healed_at', 'version')".to_owned(),
+        ))
+        .await?;
+    let mut healed_at = None;
+    let mut version = None;
+    for row in &rows {
+        let key: String = row.try_get("", "key")?;
+        let value: String = row.try_get("", "value")?;
+        match key.as_str() {
+            "healed_at" => healed_at = value.parse::<i64>().ok(),
+            "version" => version = Some(value),
+            _ => {}
+        }
+    }
+    Ok(version.as_deref() != Some(STATS_VERSION)
+        || healed_at
+            .is_none_or(|at| Local::now().timestamp().saturating_sub(at) >= HEAL_INTERVAL_SECONDS))
+}
+
+/// 记一次成功自愈的时刻；下次启动据此判断要不要再扫。
+async fn mark_healed(db: &DatabaseConnection) -> Result<(), DbErr> {
+    db.execute_raw(Statement::from_sql_and_values(
+        db.get_database_backend(),
+        "INSERT INTO stats_meta (key, value) VALUES ('healed_at', ?), ('version', ?) \
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        vec![
+            Local::now().timestamp().to_string().into(),
+            STATS_VERSION.into(),
+        ],
+    ))
+    .await?;
+    Ok(())
 }
 
 /// 重建 [from, to] 闭区间内的聚合行（返回重建的天数）。
@@ -370,11 +556,19 @@ where
 
 // ================= 时间范围切分 =================
 
+/// 查询末尾离「此刻」多近仍算当前时刻。
+///
+/// 聚合表与消息在同一个事务里逐条累加，所以**当天的聚合行对「到今天此刻为止」是完整的**：
+/// 它不需要等到次日零点才可信。只有起点落在一天中间时，那一天早于起点的消息才会被多算，
+/// 必须回原始表补一段。
+const NOW_SLACK_SECONDS: i64 = 5;
+
 /// 将时间戳区间切分为"完整自然日 + 非整日边界片段"。
 ///
-/// 完整自然日部分走聚合表（O(天数) 行）；非整日边界（如"近7天"的起止时刻落在
-/// 一天中间）回退原始表做小范围查询。所有查询区间均由 `db::utils::get_time_range`
-/// 生成，起点为本地零点或当前时刻，因此边界片段最多 2 个（首日头、末日尾）。
+/// 完整自然日部分走聚合表（O(天数) 行），只有起点落在一天中间时才回原始表补首日。
+/// 末尾落在今天此刻的区间不再把今天当成"残日"：聚合表已经实时累计到此刻，
+/// 直接从聚合表读，统计、排行榜、走势与推送都不必再扫当天几万条原始消息。
+/// 末尾落在过去的某一天中间（调用方自定的区间）仍回原始表补尾段，口径不变。
 pub struct SplitRange {
     /// 完整覆盖的自然日范围（闭区间，'YYYY-MM-DD'）；None 表示无完整自然日
     pub full_days: Option<(String, String)>,
@@ -383,6 +577,10 @@ pub struct SplitRange {
 }
 
 pub fn split_range(start: i64, end: i64) -> SplitRange {
+    split_range_at(start, end, Local::now().timestamp())
+}
+
+pub(crate) fn split_range_at(start: i64, end: i64, now: i64) -> SplitRange {
     if end <= start {
         return SplitRange {
             full_days: None,
@@ -400,15 +598,18 @@ pub fn split_range(start: i64, end: i64) -> SplitRange {
     } else {
         d0 + Duration::days(1)
     };
-    // end 为右开边界；末日 d1 完整当且仅当 end 不早于次日零点
-    let full_to = if end >= midnight_of(d1) + 86_400 {
+    // 末尾是次日零点（完整的一天），或就是此刻（聚合表已累计到此刻）：末日可以走聚合表。
+    let last_day_complete = end >= midnight_of(d1) + 86_400;
+    let last_day_live = end >= now.saturating_sub(NOW_SLACK_SECONDS);
+    let covered_to_end = last_day_complete || last_day_live;
+    let full_to = if covered_to_end {
         d1
     } else {
         d1 - Duration::days(1)
     };
 
     if full_from > full_to {
-        // 区间不足两个零点边界（如"今日"），整体回退原始表
+        // 区间落不满一个完整自然日（例如从今天下午查到此刻），整体回退原始表。
         return SplitRange {
             full_days: None,
             partials: vec![(start, end)],
@@ -420,9 +621,11 @@ pub fn split_range(start: i64, end: i64) -> SplitRange {
     if start < head_end {
         partials.push((start, head_end));
     }
-    let tail_start = midnight_of(full_to) + 86_400;
-    if end > tail_start {
-        partials.push((tail_start, end));
+    if !covered_to_end {
+        let tail_start = midnight_of(full_to) + 86_400;
+        if end > tail_start {
+            partials.push((tail_start, end));
+        }
     }
 
     SplitRange {
@@ -529,5 +732,59 @@ mod tests {
         }
         // 文字带图：算字数，但不算一条纯文本消息
         assert!(!delta(3, 1, false, Media::default()).is_text_message());
+    }
+
+    fn at(y: i32, m: u32, d: u32, h: u32) -> i64 {
+        Local
+            .with_ymd_and_hms(y, m, d, h, 0, 0)
+            .single()
+            .unwrap()
+            .timestamp()
+    }
+
+    #[test]
+    fn split_range_uses_aggregate_through_the_current_moment() {
+        let now = at(2026, 12, 12, 12);
+        let today = at(2026, 12, 12, 0);
+        let split = split_range_at(today, now, now);
+        assert_eq!(
+            split.full_days,
+            Some(("2026-12-12".into(), "2026-12-12".into()))
+        );
+        assert!(split.partials.is_empty());
+
+        // 近 7 天从中午起算：首日回原始表，今天整段走聚合表，末尾不再补残日。
+        let start = at(2026, 12, 5, 12);
+        let split = split_range_at(start, now, now);
+        assert_eq!(
+            split.full_days,
+            Some(("2026-12-06".into(), "2026-12-12".into()))
+        );
+        assert_eq!(split.partials, vec![(start, at(2026, 12, 6, 0))]);
+    }
+
+    #[test]
+    fn split_range_keeps_past_partial_days_on_the_raw_table() {
+        let now = at(2026, 12, 12, 12);
+        // 昨天零点到今天零点：完整的一天，全部走聚合表。
+        let split = split_range_at(at(2026, 12, 11, 0), at(2026, 12, 12, 0), now);
+        assert_eq!(
+            split.full_days,
+            Some(("2026-12-11".into(), "2026-12-11".into()))
+        );
+        assert!(split.partials.is_empty());
+
+        // 十天前中午到八天前中午：首尾各一段原始表，中间整日走聚合表。
+        let start = at(2026, 12, 2, 12);
+        let end = at(2026, 12, 4, 12);
+        let split = split_range_at(start, end, now);
+        assert_eq!(
+            split.full_days,
+            Some(("2026-12-03".into(), "2026-12-03".into()))
+        );
+        assert_eq!(
+            split.partials,
+            vec![(start, at(2026, 12, 3, 0)), (at(2026, 12, 4, 0), end)]
+        );
     }
 }

@@ -46,7 +46,15 @@ pub fn generate_word_cloud(
         return Err("词云尺寸须在 64—2048 像素之间，总面积不超过 400 万像素".into());
     }
 
-    let freq_map = frequencies(&corpus);
+    // 库里存的是原话（`message_records.content_rich`），分词放到出图这一步现做：
+    // 每条消息入库时不必再切一遍并落一列分词结果。先把 [图片]/[@某人] 这类占位
+    // 换成空格，切出来的词与从前从纯文本段得到的一致。
+    let tokenized: Vec<String> = corpus
+        .iter()
+        .map(|line| crate::text::words_of_rich(line))
+        .filter(|line| !line.is_empty())
+        .collect();
+    let freq_map = frequencies(&tokenized);
 
     if freq_map.is_empty() {
         return Err("有效词汇为空（可能被过滤）".to_string());

@@ -1,7 +1,8 @@
 //! 进程内共用的文本处理：中文分词，以及比对之前把一句话收拾成统一的样子。
 //!
-//! Jieba 首次使用会载入词典，构造一次就够了。分词结果（空格分隔的词串）写进
-//! `message_records.tokens`，词云、统计与 AI 资讯的关键词都从那里读。
+//! Jieba 首次使用会载入词典，构造一次就够了。分词不再随每条消息落盘：
+//! 词云要图时从 `message_records.content_rich` 现切，AI 资讯的关键词也现切。
+//! 这样每条消息少一次 jieba、少一次阻塞线程往返，库里也少一列百来 MB 的中间结果。
 //!
 //! 放在框架层而不是某个插件里：AI 资讯也在切词，自动回复与违禁词也在用同一套
 //! 归一化，插件之间不必为了一个只读函数互相 import。
@@ -23,6 +24,56 @@ pub fn words(text: &str) -> String {
         .map(|token| token.word)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// 富文本摘要里的占位段：[图片]、[@12345]、[动画表情] 这类不是用户说的话。
+///
+/// 词云在 `content_rich` 上现切词，先把这些段换成空格，切出来的词才与从前
+/// 从纯文本段得到的一致；用户自己打的方括号（例如 `[笑]`）不在名单里，照常保留。
+fn is_rich_marker(inner: &str) -> bool {
+    inner.starts_with('@')
+        || matches!(
+            inner,
+            "图片"
+                | "动画表情"
+                | "表情"
+                | "语音"
+                | "视频"
+                | "音乐"
+                | "戳一戳"
+                | "猜拳"
+                | "骰子"
+                | "合并转发"
+                | "回复"
+                | "卡片"
+                | "文件"
+        )
+}
+
+/// 从 `content_rich` 还原纯文本并切词；空白文本给空串。
+pub fn words_of_rich(rich: &str) -> String {
+    let mut clean = String::with_capacity(rich.len());
+    let mut rest = rich;
+    while let Some(start) = rest.find('[') {
+        clean.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let Some(end) = after.find(']') else {
+            clean.push_str(&rest[start..]);
+            rest = "";
+            break;
+        };
+        let inner = &after[..end];
+        if is_rich_marker(inner) {
+            clean.push(' ');
+        } else {
+            clean.push('[');
+            clean.push_str(inner);
+            clean.push(']');
+        }
+        rest = &after[end + 1..];
+    }
+    clean.push_str(rest);
+    words(&clean).trim().to_string()
 }
 
 /// 比对用的归一化：全角转半角、不分大小写、去掉空白、标点与零宽字符。
@@ -73,6 +124,18 @@ fn invisible(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn word_cloud_text_drops_rich_markers_but_keeps_user_brackets() {
+        let rich = "今天[图片]好热[@12345]啊[笑][动画表情]";
+        let words = words_of_rich(rich);
+        assert!(words.contains("今天"));
+        assert!(words.contains("笑"));
+        assert!(!words.contains("图片"));
+        assert!(!words.contains("@12345"));
+        assert!(!words.contains("动画表情"));
+        assert_eq!(words_of_rich("   "), "");
+    }
 
     #[test]
     fn folding_ignores_spaces_punctuation_width_and_invisible_marks() {

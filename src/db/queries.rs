@@ -114,7 +114,7 @@ pub struct GuildMetricRanking {
 }
 
 /// 每日消息量走势
-#[derive(Debug, FromQueryResult)]
+#[derive(Debug, PartialEq, Eq, FromQueryResult)]
 pub struct DailyTrend {
     pub date: String,
     pub count: i64,
@@ -240,9 +240,9 @@ async fn scalar_from_sql(db: &DatabaseConnection, stmt: Statement) -> Result<i64
 
 // ================= 查询函数（公共接口） =================
 
-/// 获取指定时间范围内的纯文本内容列表
+/// 获取指定时间范围内的消息原文列表
 ///
-/// 始终查询原始表：词云需要消息原文（分词结果），聚合表无法替代；
+/// 始终查询原始表：词云需要消息原文，聚合表无法替代；分词放到出图时现做。
 /// 上限 MAX_TEXT_CORPUS_LIMIT 条，实测极端规模（最活跃群 73 万行）下 ~25ms。
 pub async fn get_text_corpus(
     db: &DatabaseConnection,
@@ -309,22 +309,25 @@ pub async fn get_user_metric_total(
     end_time: i64,
     metric: UserMetric,
 ) -> Result<i64, DbErr> {
-    let mut query = MessageLogs::find()
-        .select_only()
-        .column_as(
-            Expr::cust(format!("COALESCE({}, 0)", metric.raw_expr())),
-            "count",
-        )
-        .filter(entity::Column::Time.gte(start_time))
-        .filter(entity::Column::Time.lt(end_time))
-        .filter(entity::Column::UserId.eq(user_id));
+    let sr = stats::split_range(start_time, end_time);
+    let Some((from, to)) = sr.full_days else {
+        return raw_user_metric_total(db, guild_id, user_id, start_time, end_time, metric, false)
+            .await;
+    };
 
-    if let Some(gid) = guild_id {
-        query = query.filter(entity::Column::GuildId.eq(gid));
+    let mut params = Params::default();
+    let user = params.bind(user_id);
+    let guild = params.guild(guild_id);
+    let sql = format!(
+        "SELECT COALESCE(SUM({}), 0) AS c FROM message_user_stats_daily \
+         WHERE user_id = {user} AND stat_date >= '{from}' AND stat_date <= '{to}'{guild}",
+        metric.agg_column()
+    );
+    let mut total = scalar_from_sql(db, params.statement(db, sql)).await?;
+    for (start, end) in &sr.partials {
+        total += raw_user_metric_total(db, guild_id, user_id, *start, *end, metric, false).await?;
     }
-
-    let row: Option<i64> = query.into_tuple().one(db).await?;
-    Ok(row.unwrap_or(0))
+    Ok(total)
 }
 
 /// 获取群组活跃排行
@@ -415,7 +418,7 @@ pub async fn get_user_guild_participation_ranking(
 /// 获取每日消息量走势 (总)
 ///
 /// 用户维度走原始表（单用户消息量小，idx_records_user_time 高效）；
-/// 群/全局维度整日部分走 message_stats_daily，边界片段回退原始表。
+/// 群/全局维度走 message_stats_daily，只有起点落在一天中间时补首日原始段。
 pub async fn get_daily_trend(
     db: &DatabaseConnection,
     guild_id: Option<&str>,
@@ -521,8 +524,8 @@ pub async fn get_daily_trend_by_guild(
 
 /// 获取消息类型走势 (多维度)
 ///
-/// 用户维度走原始表；群/全局维度整日部分走聚合表（按日/按小时），
-/// 按小时聚合仅用于 ≤24h 区间（无完整自然日），自动回退原始表。
+/// 用户维度走原始表；群/全局维度按天时走聚合表，只有首日残段回原始表，
+/// 按小时聚合仅用于 ≤24h 区间，直接查原始表。
 pub async fn get_message_type_trend(
     db: &DatabaseConnection,
     guild_id: Option<&str>,
@@ -697,15 +700,42 @@ pub async fn get_message_type_stats(
 
 /// 获取指定条件下的活跃用户数量 (DISTINCT user_id)
 ///
-/// 始终走原始表：DISTINCT 语义跨日不去重（用户多日活跃只算一次），
-/// 无法由按日聚合行直接求和；调用方（定时推送）均使用 今日/昨日/上周/上月
-/// 等小范围区间，idx_records_group_time 索引下耗时可忽略。
+/// 区间里说过话的人数。
+///
+/// 单日（今日、昨日）直接读按日聚合：一个用户一天只有一行，
+/// 群维度 COUNT(*) 走主键，全体 COUNT(DISTINCT user_id) 走 (stat_date, user_id) 索引。
+/// 跨多日时「同一个人只算一次」无法由每日行相加得到，仍回原始表；
+/// 全体范围强制走时间索引，避免 SQLite 为了 DISTINCT 去全量扫用户索引。
 pub async fn get_active_user_count(
     db: &DatabaseConnection,
     guild_id: Option<&str>,
     start_time: i64,
     end_time: i64,
 ) -> Result<u64, DbErr> {
+    let sr = stats::split_range(start_time, end_time);
+    if let Some((from, to)) = &sr.full_days
+        && from == to
+        && sr.partials.is_empty()
+    {
+        let backend = db.get_database_backend();
+        let (sql, values) = match guild_id {
+            Some(gid) => (
+                "SELECT COUNT(*) AS c FROM message_user_stats_daily \
+                 WHERE guild_id = ? AND stat_date = ? AND msg_count > 0",
+                vec![gid.into(), from.as_str().into()],
+            ),
+            None => (
+                "SELECT COUNT(DISTINCT user_id) AS c FROM message_user_stats_daily \
+                 WHERE stat_date = ?",
+                vec![from.as_str().into()],
+            ),
+        };
+        return Ok(
+            scalar_from_sql(db, Statement::from_sql_and_values(backend, sql, values))
+                .await?
+                .max(0) as u64,
+        );
+    }
     raw_active_user_count(db, guild_id, start_time, end_time).await
 }
 
@@ -718,20 +748,24 @@ pub async fn get_user_metric_total_in_groups(
     end_time: i64,
     metric: UserMetric,
 ) -> Result<i64, DbErr> {
-    let row: Option<i64> = MessageLogs::find()
-        .select_only()
-        .column_as(
-            Expr::cust(format!("COALESCE({}, 0)", metric.raw_expr())),
-            "count",
-        )
-        .filter(entity::Column::Time.gte(start_time))
-        .filter(entity::Column::Time.lt(end_time))
-        .filter(entity::Column::UserId.eq(user_id))
-        .filter(entity::Column::GuildId.ne(""))
-        .into_tuple()
-        .one(db)
-        .await?;
-    Ok(row.unwrap_or(0))
+    let sr = stats::split_range(start_time, end_time);
+    let Some((from, to)) = sr.full_days else {
+        return raw_user_metric_total(db, None, user_id, start_time, end_time, metric, true).await;
+    };
+
+    let mut params = Params::default();
+    let user = params.bind(user_id);
+    let sql = format!(
+        "SELECT COALESCE(SUM({}), 0) AS c FROM message_user_stats_daily \
+         WHERE user_id = {user} AND guild_id != '' \
+           AND stat_date >= '{from}' AND stat_date <= '{to}'",
+        metric.agg_column()
+    );
+    let mut total = scalar_from_sql(db, params.statement(db, sql)).await?;
+    for (start, end) in &sr.partials {
+        total += raw_user_metric_total(db, None, user_id, *start, *end, metric, true).await?;
+    }
+    Ok(total)
 }
 
 /// 获取指定条件下的消息数量
@@ -793,8 +827,9 @@ impl TrendGranularity {
 
 /// 某个人的数值走势：按小时 / 天 / 月聚合。
 ///
-/// 单个人的消息量远小于全群，直接走原始表（idx_records_user_time），不必碰聚合表；
-/// 口径与排行榜共用 [`UserMetric`]，一张走势图和一个榜说的是同一件事。
+/// 按小时只用于单日，直接走原始表；按天/按月时整日部分走
+/// `message_user_stats_daily`（一个人一天一行），只有起点落在一天中间时才
+/// 回原始表补首日。口径与排行榜共用 [`UserMetric`]。
 pub async fn get_user_metric_trend(
     db: &DatabaseConnection,
     guild_id: Option<&str>,
@@ -804,16 +839,79 @@ pub async fn get_user_metric_trend(
     granularity: TrendGranularity,
     metric: UserMetric,
 ) -> Result<Vec<DailyTrend>, DbErr> {
-    raw_metric_trend(
-        db,
-        guild_id,
-        Some(user_id),
-        start_time,
-        end_time,
-        granularity,
-        metric,
-    )
-    .await
+    if granularity == TrendGranularity::Hour {
+        return raw_metric_trend(
+            db,
+            guild_id,
+            Some(user_id),
+            start_time,
+            end_time,
+            granularity,
+            metric,
+        )
+        .await;
+    }
+
+    let sr = stats::split_range(start_time, end_time);
+    let Some((from, to)) = sr.full_days else {
+        return raw_metric_trend(
+            db,
+            guild_id,
+            Some(user_id),
+            start_time,
+            end_time,
+            granularity,
+            metric,
+        )
+        .await;
+    };
+
+    let date_expr = if granularity == TrendGranularity::Month {
+        "substr(stat_date, 1, 7)"
+    } else {
+        "stat_date"
+    };
+    let mut params = Params::default();
+    let user = params.bind(user_id);
+    let guild = params.guild(guild_id);
+    // 跨群的「我的」只数群里的发言，与下方原始表回退同一口径。
+    let groups_only = if guild_id.is_none() {
+        " AND guild_id != ''"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "SELECT {date_expr} AS date, SUM({}) AS count \
+         FROM message_user_stats_daily \
+         WHERE user_id = {user} AND stat_date >= '{from}' AND stat_date <= '{to}'{guild}{groups_only} \
+         GROUP BY date ORDER BY date",
+        metric.agg_column()
+    );
+    let rows: Vec<DailyTrend> = DailyTrend::find_by_statement(params.statement(db, sql))
+        .all(db)
+        .await?;
+    let mut merged: std::collections::BTreeMap<String, i64> =
+        rows.into_iter().map(|r| (r.date, r.count)).collect();
+    for (start, end) in &sr.partials {
+        for row in raw_metric_trend(
+            db,
+            guild_id,
+            Some(user_id),
+            *start,
+            *end,
+            granularity,
+            metric,
+        )
+        .await?
+        {
+            *merged.entry(row.date).or_insert(0) += row.count;
+        }
+    }
+    Ok(merged
+        .into_iter()
+        .take(MAX_TREND_LIMIT as usize)
+        .map(|(date, count)| DailyTrend { date, count })
+        .collect())
 }
 
 /// 一个群（或全部）的数值走势，口径与 [`get_user_metric_trend`] 相同，只是不含「谁」。
@@ -945,18 +1043,36 @@ pub async fn get_user_rank_in_guild(
 ) -> Result<(i64, i64, i64), DbErr> {
     let mine =
         get_user_metric_total(db, Some(guild_id), user_id, start_time, end_time, metric).await?;
+    let sr = stats::split_range(start_time, end_time);
+    let Some((from, to)) = sr.full_days else {
+        return raw_user_rank_in_guild(db, guild_id, mine, start_time, end_time, metric).await;
+    };
 
-    // 绑定顺序按 SQL 文本里占位符出现的先后：SELECT 里的比较值在前，WHERE 里的群号在后。
+    // 绑定顺序按 SQL 文本里占位符出现的先后：SELECT 里的比较值在前，
+    // 聚合表里的群号其次，各段原始表补片的群号最后。
     let mut params = Params::default();
     params.0.push(mine.into());
-    let g = params.guild(Some(guild_id));
+    let guild = params.guild(Some(guild_id));
+    let raw_count = metric.raw_expr();
+    let partials = partial_union_subqueries(&sr.partials, |start, end| {
+        let guild = params.guild(Some(guild_id));
+        format!(
+            "UNION ALL SELECT user_id, {raw_count} AS v FROM message_records \
+             WHERE time >= {start} AND time < {end}{guild} \
+             GROUP BY user_id"
+        )
+    });
+    // 聚合整日与原始补片先各自按人合计，再在**同一层**按人相加：
+    // 只在首日说过、之后没再出现的人，不能因为两段各有一行就被算成两个人。
     let sql = format!(
         "SELECT COALESCE(SUM(CASE WHEN v > ? THEN 1 ELSE 0 END), 0) + 1 AS pos, \
                 COUNT(*) AS n, COALESCE(SUM(v), 0) AS total \
-         FROM (SELECT user_id, {} AS v FROM message_records \
-               WHERE time >= {start_time} AND time < {end_time}{g} \
-               GROUP BY user_id HAVING v > 0)",
-        metric.raw_expr()
+         FROM (SELECT user_id, SUM(v) AS v FROM (\
+                 SELECT user_id, SUM({}) AS v FROM message_user_stats_daily \
+                 WHERE stat_date >= '{from}' AND stat_date <= '{to}'{guild} \
+                 GROUP BY user_id {partials}\
+               ) GROUP BY user_id HAVING SUM(v) > 0)",
+        metric.agg_column()
     );
 
     let row = db.query_one_raw(params.statement(db, sql)).await?;
@@ -1004,10 +1120,10 @@ async fn raw_text_corpus(
 ) -> Result<Vec<String>, DbErr> {
     let mut query = MessageLogs::find()
         .select_only()
-        .column_as(entity::Column::Tokens, "content_text")
+        .column_as(entity::Column::ContentRich, "content_text")
         .filter(entity::Column::Time.gte(start_time))
         .filter(entity::Column::Time.lt(end_time))
-        .filter(entity::Column::Tokens.ne(""));
+        .filter(entity::Column::Length.gt(0));
 
     if let Some(gid) = guild_id {
         query = query.filter(entity::Column::GuildId.eq(gid));
@@ -1022,6 +1138,65 @@ async fn raw_text_corpus(
         .all(db)
         .await?;
     Ok(results.into_iter().map(|d| d.content_text).collect())
+}
+
+async fn raw_user_metric_total(
+    db: &DatabaseConnection,
+    guild_id: Option<&str>,
+    user_id: &str,
+    start_time: i64,
+    end_time: i64,
+    metric: UserMetric,
+    groups_only: bool,
+) -> Result<i64, DbErr> {
+    let mut query = MessageLogs::find()
+        .select_only()
+        .column_as(
+            Expr::cust(format!("COALESCE({}, 0)", metric.raw_expr())),
+            "count",
+        )
+        .filter(entity::Column::Time.gte(start_time))
+        .filter(entity::Column::Time.lt(end_time))
+        .filter(entity::Column::UserId.eq(user_id));
+
+    if let Some(gid) = guild_id {
+        query = query.filter(entity::Column::GuildId.eq(gid));
+    } else if groups_only {
+        query = query.filter(entity::Column::GuildId.ne(""));
+    }
+
+    let row: Option<i64> = query.into_tuple().one(db).await?;
+    Ok(row.unwrap_or(0))
+}
+
+async fn raw_user_rank_in_guild(
+    db: &DatabaseConnection,
+    guild_id: &str,
+    mine: i64,
+    start_time: i64,
+    end_time: i64,
+    metric: UserMetric,
+) -> Result<(i64, i64, i64), DbErr> {
+    let mut params = Params::default();
+    params.0.push(mine.into());
+    let guild = params.guild(Some(guild_id));
+    let sql = format!(
+        "SELECT COALESCE(SUM(CASE WHEN v > ? THEN 1 ELSE 0 END), 0) + 1 AS pos, \
+                COUNT(*) AS n, COALESCE(SUM(v), 0) AS total \
+         FROM (SELECT user_id, {} AS v FROM message_records \
+               WHERE time >= {start_time} AND time < {end_time}{guild} \
+               GROUP BY user_id HAVING v > 0)",
+        metric.raw_expr()
+    );
+    let row = db.query_one_raw(params.statement(db, sql)).await?;
+    match row {
+        Some(r) => Ok((
+            r.try_get::<i64>("", "pos")?,
+            r.try_get::<i64>("", "n")?,
+            r.try_get::<i64>("", "total")?,
+        )),
+        None => Ok((1, 0, 0)),
+    }
 }
 
 async fn raw_user_ranking(
@@ -1389,18 +1564,31 @@ async fn raw_active_user_count(
     start_time: i64,
     end_time: i64,
 ) -> Result<u64, DbErr> {
-    let mut query = MessageLogs::find()
-        .select_only()
-        .column_as(Expr::cust("COUNT(DISTINCT user_id)"), "count")
-        .filter(entity::Column::Time.gte(start_time))
-        .filter(entity::Column::Time.lt(end_time));
-
+    // 群维度：现有 (guild_id, user_id, time) 索引已经覆盖，按群扫比按时间扫更省。
     if let Some(gid) = guild_id {
-        query = query.filter(entity::Column::GuildId.eq(gid));
+        let query = MessageLogs::find()
+            .select_only()
+            .column_as(Expr::cust("COUNT(DISTINCT user_id)"), "count")
+            .filter(entity::Column::Time.gte(start_time))
+            .filter(entity::Column::Time.lt(end_time))
+            .filter(entity::Column::GuildId.eq(gid));
+        let result: Option<i64> = query.into_tuple().one(db).await?;
+        return Ok(result.unwrap_or(0) as u64);
     }
 
-    let result: Option<i64> = query.into_tuple().one(db).await?;
-    Ok(result.unwrap_or(0) as u64)
+    // 全体：明确用时间索引圈出区间。默认计划会用 (user_id, time) 覆盖索引做全量 DISTINCT，
+    // 在 260 万行上比区间扫描慢几十倍。
+    let stmt = Statement::from_sql_and_values(
+        db.get_database_backend(),
+        "SELECT COUNT(DISTINCT user_id) AS count FROM message_records \
+         INDEXED BY idx_records_time WHERE time >= ? AND time < ?",
+        vec![start_time.into(), end_time.into()],
+    );
+    let result: Option<i64> = match db.query_one_raw(stmt).await? {
+        Some(row) => Some(row.try_get("", "count")?),
+        None => None,
+    };
+    Ok(result.unwrap_or(0).max(0) as u64)
 }
 
 async fn raw_message_count(
@@ -1422,4 +1610,116 @@ async fn raw_message_count(
     }
 
     query.count(db).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Local, TimeZone};
+    use sea_orm::{ConnectionTrait, Database};
+
+    fn at(y: i32, m: u32, d: u32, h: u32) -> i64 {
+        Local
+            .with_ymd_and_hms(y, m, d, h, 0, 0)
+            .single()
+            .unwrap()
+            .timestamp()
+    }
+
+    async fn fixture() -> DatabaseConnection {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        for sql in [
+            "CREATE TABLE message_records (id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, length INTEGER NOT NULL, time INTEGER NOT NULL)",
+            "CREATE TABLE message_user_stats_daily (guild_id TEXT NOT NULL, stat_date TEXT NOT NULL, user_id TEXT NOT NULL, member_nick TEXT NOT NULL DEFAULT '', user_avatar TEXT NOT NULL DEFAULT '', guild_name TEXT NOT NULL DEFAULT '', msg_count INTEGER NOT NULL DEFAULT 0, anim_emoji_count INTEGER NOT NULL DEFAULT 0, text_chars INTEGER NOT NULL DEFAULT 0, text_msg_count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (guild_id, stat_date, user_id))",
+            "CREATE INDEX idx_records_time ON message_records(time)",
+            "CREATE INDEX idx_user_stats_date_user ON message_user_stats_daily(stat_date, user_id)",
+            &format!(
+                "INSERT INTO message_records (guild_id,user_id,length,time) VALUES \
+                 ('g','a',10,{}),('g','a',20,{}),('g','a',30,{}),\
+                 ('g','b',5,{}),('g','b',0,{}),('g','b',0,{}),\
+                 ('g','c',7,{})",
+                at(2026, 1, 5, 13),
+                at(2026, 1, 6, 13),
+                at(2026, 1, 7, 9),
+                at(2026, 1, 5, 14),
+                at(2026, 1, 6, 13),
+                at(2026, 1, 7, 9),
+                at(2026, 1, 6, 13),
+            ),
+            "INSERT INTO message_user_stats_daily (guild_id,stat_date,user_id,msg_count,text_chars,text_msg_count) VALUES \
+             ('g','2026-01-06','a',1,20,1),('g','2026-01-06','b',1,0,0),('g','2026-01-06','c',1,7,1)",
+        ] {
+            db.execute_unprepared(sql).await.unwrap();
+        }
+        db
+    }
+
+    #[tokio::test]
+    async fn aggregate_and_raw_partials_share_one_ranking() {
+        let db = fixture().await;
+        // 2026-01-05 12:00 至 2026-01-07 12:00：首尾残日走原始表，中间一天走聚合表。
+        let start = at(2026, 1, 5, 12);
+        let end = at(2026, 1, 7, 12);
+        let total = get_user_metric_total(&db, Some("g"), "a", start, end, UserMetric::TextChars)
+            .await
+            .unwrap();
+        assert_eq!(total, 60);
+        let (pos, people, sum) =
+            get_user_rank_in_guild(&db, "g", "a", start, end, UserMetric::TextChars)
+                .await
+                .unwrap();
+        assert_eq!((pos, people, sum), (1, 3, 72));
+
+        let trend = get_user_metric_trend(
+            &db,
+            Some("g"),
+            "a",
+            start,
+            end,
+            TrendGranularity::Day,
+            UserMetric::TextChars,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            trend,
+            vec![
+                DailyTrend {
+                    date: "2026-01-05".into(),
+                    count: 10
+                },
+                DailyTrend {
+                    date: "2026-01-06".into(),
+                    count: 20
+                },
+                DailyTrend {
+                    date: "2026-01-07".into(),
+                    count: 30
+                },
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn active_users_use_the_daily_aggregate_for_a_single_day() {
+        let db = fixture().await;
+        let (start, end) = (at(2026, 1, 6, 0), at(2026, 1, 7, 0));
+        assert_eq!(
+            get_active_user_count(&db, None, start, end).await.unwrap(),
+            3
+        );
+        assert_eq!(
+            get_active_user_count(&db, Some("g"), start, end)
+                .await
+                .unwrap(),
+            3
+        );
+        // 跨多日仍回原始表，答案不变。
+        assert_eq!(
+            get_active_user_count(&db, None, at(2026, 1, 5, 0), end)
+                .await
+                .unwrap(),
+            3
+        );
+    }
 }

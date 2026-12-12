@@ -5,7 +5,8 @@
 //! 不需要精确到秒。
 //!
 //! 这些数字只覆盖**机器人收到了**的消息：机器人离线那几天群里说过的话这里没有。所以
-//! [`heard_slots`] 另给一份「哪些十分钟里收到过消息」，调用方据此判断记录在哪几段是断的。
+//! [`heard_slots`] 另给一份「哪些十分钟里收到过消息」，读的是 `message_slots`
+//! 这张按消息同事务维护的小表，不再每次扫原始消息。
 
 use chrono::{Local, NaiveDate, TimeZone};
 use sea_orm::{DatabaseConnection, DbErr, FromQueryResult, Statement};
@@ -125,18 +126,7 @@ pub async fn first_heard(db: &DatabaseConnection, guild_id: &str) -> Result<Opti
 /// 机器人在很多群里，平时每十分钟总有人说话；连着几个小时一条都没收到，多半是机器人没在线。
 /// 原始消息有保留期，更早的就查不到了。
 pub async fn heard_slots(db: &DatabaseConnection, since: i64) -> Result<Vec<i64>, DbErr> {
-    #[derive(FromQueryResult)]
-    struct Slot {
-        slot: i64,
-    }
-    let slots = Slot::find_by_statement(Statement::from_sql_and_values(
-        db.get_database_backend(),
-        "SELECT DISTINCT time / 600 AS slot FROM message_records WHERE time >= ? ORDER BY slot",
-        vec![since.into()],
-    ))
-    .all(db)
-    .await?;
-    Ok(slots.into_iter().map(|s| s.slot).collect())
+    crate::db::slots::since(db, since).await
 }
 
 fn day_of(at: i64) -> String {

@@ -100,7 +100,7 @@ pub fn init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
             let _ = db.execute_raw(stmt).await;
         }
 
-        // 3. 初始化统计聚合表（建表并自愈近 7 天）
+        // 3. 初始化统计聚合表（建表；距上次自愈超过一天才重扫）
         if let Err(e) = crate::db::stats::init(db).await {
             warn!(target: LOG_TARGET, "统计聚合表初始化失败: {}", e);
         }
@@ -179,6 +179,16 @@ pub fn init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
                     Err(e) => {
                         error!(target: LOG_TARGET, "清理数据失败: {}", e);
                     }
+                }
+
+                // 在线格子跟着原始消息一起收；潜水最多回看 400 天。
+                if let Err(e) = crate::db::slots::prune(
+                    &db,
+                    Local::now().timestamp() - 400 * 86_400,
+                )
+                .await
+                {
+                    warn!(target: LOG_TARGET, "在线格子清理失败: {}", e);
                 }
             }
         });
@@ -323,18 +333,8 @@ async fn insert(
         record.time_hour = Set(dt.hour() as i32);
         record.time_weekday = Set(dt.weekday().num_days_from_sunday() as i32);
     }
-    let (text_len, raw_text, at_targets, reply_to) = parse_message_content(message, &mut record);
+    let (text_len, at_targets, reply_to) = parse_message_content(message, &mut record);
     record.length = Set(text_len);
-    let tokens = if raw_text.is_empty() {
-        String::new()
-    } else {
-        tokio::task::spawn_blocking(move || {
-            crate::text::words(&raw_text)
-        })
-        .await
-        .unwrap_or_default()
-    };
-    record.tokens = Set(tokens);
 
     let delta = crate::db::stats::MessageStatsDelta {
         guild_id: active_str(&record.guild_id),
@@ -392,6 +392,7 @@ async fn insert(
         .transaction(|txn| {
             Box::pin(async move {
                 record.insert(txn).await?;
+                crate::db::slots::record(txn, time).await?;
                 crate::db::stats::upsert_message_stats(txn, &delta).await?;
                 crate::db::mentions::insert(txn, &platform, &self_id, &mention_rows)
                 .await?;
@@ -450,16 +451,17 @@ fn active_str(v: &ActiveValue<String>) -> String {
 }
 
 /// 解析消息段数组，提取富文本摘要、特征标记，并返回
-/// (纯文本长度, 拼接后的纯文本, 艾特目标, 被回复的消息 ID)。
+/// (纯文本长度, 艾特目标, 被回复的消息 ID)。
 /// 艾特目标是消息里每个 @ 指向的人（QQ 号与段里带的名字），@全体成员不算；
 /// 同一条消息里把同一个人 @ 多遍只留一次，回复榜与艾特榜都按「一次消息」算。
+///
+/// 纯文本本身不再另存分词结果：`content_rich` 已经带着原话，词云要用时再切。
+/// 这样每条消息少一次 jieba 与一次阻塞线程往返，库里也少一列百来 MB 的数据。
 fn parse_message_content(
     msg_val: Option<&OwnedValue>,
     record: &mut RecordActiveModel,
-) -> (i32, String, Vec<(String, String)>, Option<String>) {
+) -> (i32, Vec<(String, String)>, Option<String>) {
     let mut rich_text = String::new();
-    // 存储分段的纯文本，用于最终拼接 tokens
-    let mut text_segments: Vec<String> = Vec::new();
     let mut text_char_count = 0;
 
     // 统计变量
@@ -484,7 +486,6 @@ fn parse_message_content(
         // 情况 1: 纯字符串消息
         if let Some(s) = val.as_str() {
             rich_text.push_str(s);
-            text_segments.push(s.trim().to_string());
             text_char_count += s.chars().count();
         }
         // 情况 2: 消息段数组
@@ -497,10 +498,6 @@ fn parse_message_content(
                     "text" => {
                         if let Some(t) = data.and_then(|d| d.get_str("text")) {
                             rich_text.push_str(t);
-                            let trimmed = t.trim();
-                            if !trimmed.is_empty() {
-                                text_segments.push(trimmed.to_string());
-                            }
                             text_char_count += t.chars().count();
                         }
                     }
@@ -612,9 +609,6 @@ fn parse_message_content(
 
     record.content_rich = Set(rich_text);
 
-    // 拼接纯文本
-    let joined_text = text_segments.join(" ");
-
     record.has_image = Set(image_count > 0);
     record.has_at = Set(at_count > 0);
     record.is_reply = Set(is_reply_flag);
@@ -630,5 +624,5 @@ fn parse_message_content(
     record.is_poke = Set(is_poke);
     record.is_forward = Set(is_forward);
 
-    (text_char_count as i32, joined_text, at_targets, reply_to)
+    (text_char_count as i32, at_targets, reply_to)
 }

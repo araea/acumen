@@ -38,8 +38,7 @@ pub struct Model {
     /// 成员角色（owner / admin / member / self）
     pub member_role: String,
 
-    pub content_rich: String, // 富文本摘要
-    pub tokens: String,       // 分词结果（空格分隔）
+    pub content_rich: String, // 富文本摘要（原话 + [图片]/[@某人] 这类占位）
 
     pub is_reply: bool,
     pub length: i32,

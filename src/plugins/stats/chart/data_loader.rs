@@ -804,6 +804,9 @@ pub async fn fetch_interaction_bars(
         .await
         .map_err(|e| e.to_string())?;
 
+    // 先把这一榜的人一次认全，避免每行各查一次原始表（20 行就是 20 次子查询）。
+    let people: Vec<String> = rows.iter().map(|row| row.id.clone()).collect();
+    let identities = interactions::latest_identities(db, query_group, &people).await;
     let mut sender_found = false;
     let mut bars = Vec::with_capacity(rows.len());
     for row in rows {
@@ -812,8 +815,9 @@ pub async fn fetch_interaction_bars(
         // 目标的名字段常是空的（实现端不带），退到最近发言里的昵称；
         // 头像同理，都没有就用 QQ 号拼头像地址，取不到头像是默认图，无妨。
         // 记录里带了名字也别丢了头像：两样各取所长。
-        let (latest_nick, latest_avatar) = interactions::latest_identity(db, query_group, &row.id)
-            .await
+        let (latest_nick, latest_avatar) = identities
+            .get(&row.id)
+            .cloned()
             .unwrap_or_default();
         let nick = if row.name.is_empty() { latest_nick } else { row.name };
         let avatar = latest_avatar;
@@ -839,9 +843,15 @@ pub async fn fetch_interaction_bars(
         && let Ok(count) = interactions::total_for(db, kind, query_group, sender_id, start_time, end_time, direction).await
         && count > 0
     {
-        let (nick, avatar) = interactions::latest_identity(db, query_group, sender_id)
-            .await
-            .unwrap_or_default();
+        let (nick, avatar) = interactions::latest_identities(
+            db,
+            query_group,
+            &[sender_id.to_string()],
+        )
+        .await
+        .get(sender_id)
+        .cloned()
+        .unwrap_or_default();
         let label = if nick.is_empty() { sender_id.to_string() } else { nick };
         bars.push(BarData {
             label: format!("★ {label}"),
