@@ -329,6 +329,7 @@ pub struct Preview {
     pub view: String,
     pub suppliers: Vec<String>,
     pub parts: Vec<String>,
+    pub kinds: Vec<String>,
     pub theme: String,
     pub scale: f64,
 }
@@ -343,6 +344,7 @@ pub async fn preview(ctx: &Context, body: Preview) -> Result<Value, String> {
     let route = Subscription {
         suppliers: body.suppliers,
         parts: body.parts,
+        kinds: body.kinds,
         ..Default::default()
     };
     let query = route.summary_query();
@@ -365,6 +367,14 @@ pub async fn preview(ctx: &Context, body: Preview) -> Result<Value, String> {
         out["note"] = Value::String("站点还没有返回卡片投影，只能看文字版".into());
         return Ok(out);
     };
+    if !card_data.has_orders() {
+        out["note"] = Value::String(if summary.incomplete {
+            "采集异常，暂时无法确认单量。".into()
+        } else {
+            "筛选后没有排序单或配送单，推送时会自动跳过。".into()
+        });
+        return Ok(out);
+    }
     let theme = card::resolve_theme(if body.theme.trim().is_empty() {
         &c.summary_theme
     } else {
@@ -400,6 +410,7 @@ pub struct Trial {
     pub view: String,
     pub suppliers: Vec<String>,
     pub parts: Vec<String>,
+    pub kinds: Vec<String>,
     pub theme: String,
     pub format: String,
 }
@@ -421,6 +432,7 @@ pub async fn test_send(ctx: &Context, body: Trial) -> Result<Value, String> {
     // 试发按面板上此刻的筛选与主题走，不必先保存；发件记录仍不受影响。
     route.suppliers = body.suppliers;
     route.parts = body.parts;
+    route.kinds = body.kinds;
     if !body.theme.trim().is_empty() {
         route.theme = body.theme;
     }
@@ -435,6 +447,10 @@ pub async fn test_send(ctx: &Context, body: Trial) -> Result<Value, String> {
     };
     let outcome = report::deliver(&c, &route, view, false, None, &mut None).await;
     match outcome {
+        report::Outcome::Empty => Ok(json!({
+            "message": format!("{view}筛选后没有排序单或配送单，已跳过试发。"),
+            "sent": false,
+        })),
         report::Outcome::Accepted => Ok(json!({
             "message": format!("已把 {view} 统计发到 {}。", route.label()),
             "sent": true,

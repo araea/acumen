@@ -274,7 +274,7 @@ time {
   text-decoration: none;
 }
 
-/* 气泡与星光共用应用图标的路径，跟随本机配色。 */
+/* 圆弧与星光共用应用图标的路径，跟随本机配色。 */
 .brand-logo {
   display: inline-grid;
   flex: none;

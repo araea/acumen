@@ -75,6 +75,12 @@ pub struct Card {
     pub total_items: i64,
 }
 
+impl Card {
+    pub(super) fn has_orders(&self) -> bool {
+        self.docs > 0 || self.deliveries.is_some_and(|d| d.total > 0)
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Supplier {
@@ -240,7 +246,7 @@ body{width:608px}
 
 /* —— 四个读数格 ——
    单、序、看板、物料是这张统计的四个坐标；需求量放事实清单，避免一个格子塞两个单位。 */
-.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+.kpis{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
   gap:7px;margin-top:var(--md-space-4)}
 .kpi{padding:9px 11px 10px;border-radius:var(--md-shape-l);
   background:var(--md-sys-color-surface-container-low);
@@ -548,7 +554,10 @@ fn shifts_html(card: &Card) -> String {
     let Some(shifts) = card.shifts else {
         return String::new();
     };
-    let total = (shifts.day + shifts.night).max(1);
+    let total = shifts.day + shifts.night;
+    if total <= 0 {
+        return String::new();
+    }
     let day = (shifts.day.max(0) as f64 / total as f64 * 100.0).max(if shifts.day > 0 {
         1.0
     } else {
@@ -563,6 +572,40 @@ fn shifts_html(card: &Card) -> String {
         r#"<div class="panel"><h3>班次构成 · {} 单</h3><div class="splitbar"><i class="splitday" style="width:{day:.2}%"></i><i class="splitnight" style="width:{night:.2}%"></i></div><div class="shiftleg"><span class="splitday"><b>白班</b> {} 单</span><span class="splitnight"><b>夜班</b> {} 单</span></div></div>"#,
         total, shifts.day, shifts.night
     )
+}
+
+fn summary_facts(card: &Card) -> String {
+    let mut facts = String::new();
+    if !card.quantities.is_empty() {
+        facts.push_str(&fact("需求量", &card.quantities));
+    }
+    // 库位只在两位以内点名：格子写不下就会被省略号吃掉；每个物料自己的库位在下面每行的
+    // 元信息里都写着，这里只需要给个数。
+    let places = match card.locations.as_slice() {
+        [] => "待补".to_string(),
+        [one] => format!("1 位 · {one}"),
+        [one, two] => format!("2 位 · {one}、{two}"),
+        all => format!("{} 位", all.len()),
+    };
+    facts.push_str(&fact("需求位", &places));
+    facts.push_str(&fact("SOG · SOO", &format!("{} · {}", card.sog, card.soo)));
+    // 共板写 0 单也有意义：读者不必猜「没写是没有，还是没统计」。
+    facts.push_str(&fact("共板", &format!("{} 单", card.mixed)));
+    if let Some(deliveries) = card.deliveries {
+        let waiting = if deliveries.waiting > 0 {
+            format!("{} 张 · 待发 {}", deliveries.total, deliveries.waiting)
+        } else {
+            format!("{} 张 · 已发齐", deliveries.total)
+        };
+        facts.push_str(&fact("配送单", &waiting));
+    }
+    if card.sequences > 0 {
+        facts.push_str(&fact(
+            "平均每序",
+            &format!("{:.1} 单", card.docs as f64 / card.sequences as f64),
+        ));
+    }
+    format!(r#"<div class="facts">{facts}</div>"#)
 }
 
 /// 把统计卡片状态排成整页 HTML。
@@ -600,36 +643,29 @@ pub fn html(card: &Card, theme: Theme) -> String {
         sub.push_str(&card.scope);
     }
 
-    let mut facts = String::new();
-    if !card.quantities.is_empty() {
-        facts.push_str(&fact("需求量", &card.quantities));
-    }
-    // 库位只在两位以内点名：格子写不下就会被省略号吃掉；每个物料自己的库位在下面每行的
-    // 元信息里都写着，这里只需要给个数。
-    let places = match card.locations.as_slice() {
-        [] => "待补".to_string(),
-        [one] => format!("1 位 · {one}"),
-        [one, two] => format!("2 位 · {one}、{two}"),
-        all => format!("{} 位", all.len()),
+    // 只有配送单时把总数和待发放在首行，省去全为零的排序指标与库位占位。
+    let delivery_only = card.deliveries.filter(|d| card.docs == 0 && d.total > 0);
+    let metrics = if let Some(d) = delivery_only {
+        vec![(d.total, "配送单"), (d.waiting, "待发货"), (0, "排序单")]
+    } else {
+        vec![
+            (card.docs, "排序单"),
+            (card.sequences, "序"),
+            (card.board_count, "看板"),
+            (card.material_count, "物料种数"),
+        ]
     };
-    facts.push_str(&fact("需求位", &places));
-    facts.push_str(&fact("SOG · SOO", &format!("{} · {}", card.sog, card.soo)));
-    // 共板写 0 单也有意义：读者不必猜「没写是没有，还是没统计」。
-    facts.push_str(&fact("共板", &format!("{} 单", card.mixed)));
-    if let Some(deliveries) = card.deliveries {
-        let waiting = if deliveries.waiting > 0 {
-            format!("{} 张 · 待发 {}", deliveries.total, deliveries.waiting)
-        } else {
-            format!("{} 张 · 已发齐", deliveries.total)
-        };
-        facts.push_str(&fact("配送单", &waiting));
-    }
-    if card.sequences > 0 {
-        facts.push_str(&fact(
-            "平均每序",
-            &format!("{:.1} 单", card.docs as f64 / card.sequences as f64),
+    let mut kpis = String::new();
+    for (count, label) in metrics {
+        kpis.push_str(&format!(
+            r#"<div class="kpi"><b>{count}</b><span>{label}</span></div>"#
         ));
     }
+    let facts = if delivery_only.is_some() {
+        String::new()
+    } else {
+        summary_facts(card)
+    };
 
     let mut chips = String::new();
     for supplier in &card.suppliers {
@@ -689,8 +725,8 @@ pub fn html(card: &Card, theme: Theme) -> String {
 <div class="head"><h1>{title}</h1><span class="pill">{label}</span></div>
 <div class="sub">{sub}</div>
 <hr class="rule md-rule">
-<div class="kpis"><div class="kpi"><b>{docs}</b><span>排序单</span></div><div class="kpi"><b>{sequences}</b><span>序</span></div><div class="kpi"><b>{boards}</b><span>看板</span></div><div class="kpi"><b>{materials}</b><span>物料种数</span></div></div>
-<div class="facts">{facts}</div>
+<div class="kpis">{kpis}</div>
+{facts}
 {chips}
 {panels}
 {notes}
@@ -704,10 +740,6 @@ pub fn html(card: &Card, theme: Theme) -> String {
         title = esc(title),
         label = esc(&card.label),
         sub = esc(&sub),
-        docs = card.docs,
-        sequences = card.sequences,
-        boards = card.board_count,
-        materials = card.material_count,
         facts = facts,
         chips = chips,
         panels = panels,

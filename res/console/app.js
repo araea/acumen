@@ -4916,7 +4916,7 @@
           ${glSelect("推送形式", `gl-format-${index}`, route.format, glFormatOptions)}
           ${glSelect("卡片主题", `gl-theme-${index}`, route.theme, glThemeOptions)}
         </div>
-        <p class="gl-inline-note">${icon("info")}<span>本组所有接收人共用这份设置。形式与主题留空时跟随全局。</span></p>
+        <p class="gl-inline-note">${icon("info")}<span>筛选后没有排序单或配送单时自动跳过推送。形式与主题留空时跟随全局。</span></p>
         <div class="gl-route-foot">
           <span class="section-meta">${stats || "还没有投递记录"}</span>
           <span class="actions">
@@ -5571,6 +5571,7 @@
             view: state.view,
             suppliers: route?.suppliers || [],
             parts: route?.parts || [],
+            kinds: route?.kinds || [],
             theme: route?.theme || gl.draft.summary_theme,
             scale: Number(gl.draft.summary_scale) || 2.5,
           },
@@ -6124,7 +6125,7 @@
     if (!member?.target.trim()) { snackbar("先给这个接收人填上微信会话再试发", "error"); return; }
     const ok = await confirmAction({
       title: `仅给「${member.name || member.target}」发一张统计？`,
-      body: `微信 ID ${member.target}。试发立即发送，不受班次限制，不影响定时报告。`,
+      body: `微信 ID ${member.target}。按当前筛选试发本班统计，无单时跳过。试发不受接收班次限制，不影响定时报告。`,
       confirm: "发到微信",
     });
     if (!ok) return;
@@ -6138,6 +6139,7 @@
           view: "本班",
           suppliers: route.suppliers || [],
           parts: route.parts || [],
+          kinds: route.kinds || [],
           theme: route.theme || gl.draft.summary_theme,
           format: route.format || gl.draft.report_format,
         },
@@ -12619,7 +12621,7 @@
     put(
       $("#view"),
       h`<div class="lock"><form class="lock-card" id="lock-form">
-        <span class="brand-logo lock-logo" aria-hidden="true"><svg class="brand-glyph" viewBox="20 17 70 70" focusable="false"><path class="brand-ring" d="M52 25C35 25 23 38 23 54Q23 63 29 71L26 81Q25 85 30 84L43 80Q49 83 56 83C72 83 85 70 85 54A6.5 6.5 0 0 0 72 54C72 63 65 70 55 70Q49 70 45 67L39 69L41 63Q36 59 36 53C36 44 43 38 52 38A6.5 6.5 0 0 0 52 25Z"/><path class="brand-bead" d="M70 24Q72 20 74 24C76 30 77 31 83 33Q87 35 83 37C77 39 76 40 74 46Q72 50 70 46C68 40 67 39 61 37Q57 35 61 33C67 31 68 30 70 24Z"/></svg></span>
+        <span class="brand-logo lock-logo" aria-hidden="true"><svg class="brand-glyph" viewBox="19 19 70 70" focusable="false"><path class="brand-ring" d="M50.71 22.67A31.5 31.5 0 1 0 85.33 57.29A6.5 6.5 0 0 0 72.4 55.93A18.5 18.5 0 1 1 52.07 35.6A6.5 6.5 0 0 0 50.71 22.67Z"/><path class="brand-bead" d="M70.8 23C71.6 20.3 74.4 20.3 75.2 23C77.1 29.5 78.5 30.9 85 32.8C87.7 33.6 87.7 36.4 85 37.2C78.5 39.1 77.1 40.5 75.2 47C74.4 49.7 71.6 49.7 70.8 47C68.9 40.5 67.5 39.1 61 37.2C58.3 36.4 58.3 33.6 61 32.8C67.5 30.9 68.9 29.5 70.8 23Z"/></svg></span>
         <h1 class="lock-title page-title" tabindex="-1">解锁知微控制台</h1>
         <p class="note">${reason || "需要访问口令才能查看这台设备的数据。"}
           启动日志里带 <code>?t=</code> 的地址可以直接打开；口令也保存在 <code>data/console/token</code>。</p>

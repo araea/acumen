@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """一次生成页面标记、PWA 与桌面图标。运行 python scripts/make-icon.py。
 
-环向左下收出气泡尾，右上缺口留给星光。maskable 标记缩进半径 33 的安全圆，
+同心圆弧沿右上对角线开口，圆头与星芒留出负空间。maskable 标记收在 40% 安全圆内，
 普通图标放大到小尺寸仍然清楚。需要 chromium-browser、materialyoucolor 与 Pillow。
 """
 
+import hashlib
 import re
 import shutil
 import subprocess
@@ -20,16 +21,18 @@ OUT = ROOT / "res/console"
 
 SEED = 0xFF3F51B5
 # 108 方格。两个路径也用在首帧、顶栏和解锁页。
-BUBBLE = (
-    "M52 25C35 25 23 38 23 54Q23 63 29 71L26 81Q25 85 30 84L43 80"
-    "Q49 83 56 83C72 83 85 70 85 54A6.5 6.5 0 0 0 72 54"
-    "C72 63 65 70 55 70Q49 70 45 67L39 69L41 63Q36 59 36 53"
-    "C36 44 43 38 52 38A6.5 6.5 0 0 0 52 25Z"
+# 圆心 (54, 54)，中径 50，开口 102°。圆头与四角星关于 x+y=108 对称。
+RING = (
+    "M50.71 22.67A31.5 31.5 0 1 0 85.33 57.29"
+    "A6.5 6.5 0 0 0 72.4 55.93A18.5 18.5 0 1 1 52.07 35.6"
+    "A6.5 6.5 0 0 0 50.71 22.67Z"
 )
 SPARK = (
-    "M70 24Q72 20 74 24C76 30 77 31 83 33Q87 35 83 37"
-    "C77 39 76 40 74 46Q72 50 70 46C68 40 67 39 61 37Q57 35 61 33"
-    "C67 31 68 30 70 24Z"
+    "M70.8 23C71.6 20.3 74.4 20.3 75.2 23"
+    "C77.1 29.5 78.5 30.9 85 32.8C87.7 33.6 87.7 36.4 85 37.2"
+    "C78.5 39.1 77.1 40.5 75.2 47C74.4 49.7 71.6 49.7 70.8 47"
+    "C68.9 40.5 67.5 39.1 61 37.2C58.3 36.4 58.3 33.6 61 32.8"
+    "C67.5 30.9 68.9 29.5 70.8 23Z"
 )
 TILE = "M54 0C99 0 108 9 108 54S99 108 54 108 0 99 0 54 9 0 54 0Z"
 LAMP_COLOR = "#ffce64"
@@ -39,17 +42,22 @@ def palette():
     # 图标是品牌的脸，用种子自己的彩度；标记取 97 调，几乎是白但不刺眼。
     seed = TonalPalette.from_hct(Hct.from_int(SEED))
     tone = lambda t: "#%06x" % (seed.tone(t) & 0xFFFFFF)
-    return tone(45), tone(12), tone(97)
+    return tone(44), tone(23), tone(97)
 
 
-def inline_mark() -> None:
+def inline_mark(version: str) -> None:
     glyph = (
-        '<svg class="brand-glyph" viewBox="20 17 70 70" focusable="false">'
-        f'<path class="brand-ring" d="{BUBBLE}"/><path class="brand-bead" d="{SPARK}"/></svg>'
+        '<svg class="brand-glyph" viewBox="19 19 70 70" focusable="false">'
+        f'<path class="brand-ring" d="{RING}"/><path class="brand-bead" d="{SPARK}"/></svg>'
     )
-    for file in ("index.html", "app.js"):
+    # 桌面启动器和浏览器会单独缓存图标。图稿变化时同步刷新入口和安装清单。
+    for file in ("index.html", "app.js", "manifest.webmanifest"):
         path = OUT / file
-        path.write_text(re.sub(r'<svg class="brand-glyph".*?</svg>', glyph, path.read_text()))
+        text = re.sub(r'<svg class="brand-glyph".*?</svg>', glyph, path.read_text())
+        path.write_text(re.sub(
+            r'(/(?:icon[-\w]*|apple-touch-icon)\.(?:svg|png))(?:\?v=[0-9a-f]+)?(?=")',
+            rf'\1?v={version}', text,
+        ))
 
 
 def svg(tile: str, light: str, dark: str, mark: str) -> str:
@@ -61,16 +69,16 @@ def svg(tile: str, light: str, dark: str, mark: str) -> str:
     else:
         shape = f'<path d="{TILE}"' if tile == "any" else '<rect width="108" height="108"'
         base = (
-            '<defs><linearGradient id="g" x2="0.85" y2="1">'
+            '<defs><linearGradient id="g" x2="0" y2="1">'
             f'<stop stop-color="{light}"/><stop offset="1" stop-color="{dark}"/>'
             f'</linearGradient></defs>{shape} fill="url(#g)"/>'
         )
         if tile == "maskable":
-            scale = 0.75
+            scale = 1.08
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="知微">'
-        f'<title>知微</title>{base}<g transform="translate(54 54) scale({scale}) translate(-54 -52)">'
-        f'<path d="{BUBBLE}" fill="{mark}"/><path d="{SPARK}" fill="{lamp}"/></g></svg>\n'
+        f'<title>知微</title>{base}<g transform="translate(54 54) scale({scale}) translate(-54 -54)">'
+        f'<path d="{RING}" fill="{mark}"/><path d="{SPARK}" fill="{lamp}"/></g></svg>\n'
     )
 
 
@@ -101,11 +109,12 @@ def main() -> None:
     if not browser:
         raise SystemExit("找不到 Chromium：pkg install chromium")
 
-    inline_mark()
     any_icon = svg("any", light, dark, on)
     full = svg("maskable", light, dark, on)
     apple = svg("apple", light, dark, on)
     mono = svg("mono", light, dark, on)
+    version = hashlib.sha256((any_icon + full + apple + mono).encode()).hexdigest()[:10]
+    inline_mark(version)
     (OUT / "icon.svg").write_text(any_icon)
     (OUT / "icon-monochrome.svg").write_text(mono)
 

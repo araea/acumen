@@ -1,11 +1,11 @@
 //! 交班与周期报告：取站点统计，排成图，发到微信。
 //!
 //! 报告不只发文字：站点 `/api/summary` 的 `card` 投影已经够排一张图，微信单条
-//! 文本又有 4000 字节上限。这里统一按「图优先、文字兜底」发；出图失败、站点没有
-//! 卡片投影或订阅明确选了文字时，退回分页文字，不会一个字都不回。
+//! 文本又有 4000 字节上限。出图失败或订阅选择文字时，发送分页文字。
+//! 统计读取失败时，仅未筛选的交班能使用收件箱中确认有单的正文。
 //!
 //! 报告由 `mod.rs` 的定时轮询触发：交班看收件箱的 `handoff`（站点确实采过边界），
-//! 周期看配置的时刻。这份文件只负责发，不判断「该不该发」——发件记录由调用方写。
+//! 周期看配置的时刻。只投递筛选后有单的统计，发件记录由调用方写。
 
 use super::{Config, Subscription, Summary, card, read, wechat};
 use std::time::Duration;
@@ -37,9 +37,10 @@ impl Format {
     }
 }
 
-/// 一次报告投递的回执。与 [`wechat::Sent`] 同名同义，给调用方写发件记录用。
+/// 一次报告投递的结果，空报告不计入发送间隔。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
+    Empty,
     Accepted,
     Retry(String),
     Uncertain(String),
@@ -66,11 +67,11 @@ async fn fetch_summary(
     {
         Ok(Ok(summary)) => Some(summary),
         Ok(Err(error)) => {
-            crate::warn!(target: "Plugin/GLES", "{} {view}统计取不到，改发收件箱文字：{error}", route.label());
+            crate::warn!(target: "Plugin/GLES", "{} {view}统计取不到：{error}", route.label());
             None
         }
         Err(_) => {
-            crate::warn!(target: "Plugin/GLES", "{} {view}统计超时，改发收件箱文字", route.label());
+            crate::warn!(target: "Plugin/GLES", "{} {view}统计超时", route.label());
             None
         }
     }
@@ -135,6 +136,22 @@ pub(super) async fn deliver(
             summary,
             image: None,
         });
+    }
+    // 先按筛选后的单量判定。已发货的配送单仍属于班次统计，不能只看 waiting。
+    // 无卡片、采集异常或读取失败都不能证明这一班没有单据。
+    let fallback = fallback.filter(|text| query.is_empty() && !text.trim().is_empty());
+    let summary = cache.as_ref().map(|p| &p.summary);
+    match summary.and_then(|s| s.card.as_ref()) {
+        Some(data) if !data.has_orders() => {
+            if summary.is_some_and(|s| s.incomplete) {
+                return Outcome::Retry(format!("{} {view}采集异常，暂不能确认单量", route.label()));
+            }
+            return Outcome::Empty;
+        }
+        None if fallback.is_none() => {
+            return Outcome::Retry(format!("{} {view}统计暂不能确认单量", route.label()));
+        }
+        _ => {}
     }
     let sender = match wechat::Route::resolve(&route.target) {
         Ok(sender) => sender,
@@ -205,18 +222,16 @@ pub(super) async fn deliver(
         }
     }
 
-    let mut text = cache.as_ref().map_or("", |p| p.summary.text.as_str());
-    // 有筛选的订阅只收自己那几家的数。站点摘要取不到时宁可重试，也不把收件箱
-    // 带来的全量文字发过去——那会把别的供应商、别的部位一并念给只该看雾灯的人。
-    if text.trim().is_empty()
-        && query.is_empty()
-        && let Some(fallback) = fallback
-    {
-        text = fallback;
-    }
+    let text = cache
+        .as_ref()
+        .filter(|p| p.summary.card.is_some())
+        .map(|p| p.summary.text.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .or(fallback)
+        .unwrap_or_default();
 
     let image_accepted = image_result == Some(wechat::Sent::Accepted);
-    if image_accepted && !format.text() {
+    if image_accepted && (!format.text() || text.is_empty()) {
         return Outcome::Accepted;
     }
     if text.trim().is_empty() {
@@ -346,6 +361,32 @@ pub fn next_reports(times: &[String], at: i64, handoff: impl Fn(i64) -> bool) ->
 mod tests {
     use super::{Format, due_period_slots, next_reports, period_time_allowed};
     use chrono::TimeZone;
+
+    #[tokio::test]
+    async fn empty_reports_skip_before_render_or_wechat_even_with_fallback() {
+        use super::{Config, Outcome, Prepared, Subscription, Summary, deliver};
+        let route = Subscription::default();
+        let mut c = Config::default();
+        let mut cache = Some(Prepared {
+            query: vec![],
+            view: "白班".into(),
+            previous: false,
+            summary: serde_json::from_str::<Summary>(r#"{"text":"0 单","card":{"docs":0}}"#)
+                .unwrap(),
+            image: None,
+        });
+        for format in ["image", "text", "both"] {
+            c.report_format = format.into();
+            let outcome = deliver(&c, &route, "白班", false, Some("全量"), &mut cache).await;
+            assert_eq!(outcome, Outcome::Empty);
+        }
+        let summary = &mut cache.as_mut().unwrap().summary;
+        summary.incomplete = true;
+        assert!(matches!(
+            deliver(&c, &route, "白班", false, None, &mut cache).await,
+            Outcome::Retry(_)
+        ));
+    }
 
     #[test]
     fn format_defaults_to_image_and_understands_chinese() {

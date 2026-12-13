@@ -14,9 +14,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="format-detection" content="telephone=no">
 <title>知微</title>
-<link rel="icon" type="image/svg+xml" href="/icon.svg">
-<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=c34af1c8d9">
+<link rel="icon" type="image/svg+xml" sizes="any" href="/icon.svg?v=c34af1c8d9">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=c34af1c8d9">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/app.css">
 <!-- 外观（app.js §11c）：把这台设备上次算好的主题原样贴回去，首帧就是它，不闪默认色，也不加载配色引擎。 -->
@@ -50,14 +50,14 @@ try {
 <a class="skip-link" href="#main">跳到正文</a>
 <!-- 首帧的等待也用同一枚标记接住：页面一出现就是知微，而不是一张空纸。 -->
 <div class="boot" id="boot" aria-hidden="true">
-  <span class="brand-logo boot-logo"><svg class="brand-glyph" viewBox="20 17 70 70" focusable="false"><path class="brand-ring" d="M52 25C35 25 23 38 23 54Q23 63 29 71L26 81Q25 85 30 84L43 80Q49 83 56 83C72 83 85 70 85 54A6.5 6.5 0 0 0 72 54C72 63 65 70 55 70Q49 70 45 67L39 69L41 63Q36 59 36 53C36 44 43 38 52 38A6.5 6.5 0 0 0 52 25Z"/><path class="brand-bead" d="M70 24Q72 20 74 24C76 30 77 31 83 33Q87 35 83 37C77 39 76 40 74 46Q72 50 70 46C68 40 67 39 61 37Q57 35 61 33C67 31 68 30 70 24Z"/></svg></span>
+  <span class="brand-logo boot-logo"><svg class="brand-glyph" viewBox="19 19 70 70" focusable="false"><path class="brand-ring" d="M50.71 22.67A31.5 31.5 0 1 0 85.33 57.29A6.5 6.5 0 0 0 72.4 55.93A18.5 18.5 0 1 1 52.07 35.6A6.5 6.5 0 0 0 50.71 22.67Z"/><path class="brand-bead" d="M70.8 23C71.6 20.3 74.4 20.3 75.2 23C77.1 29.5 78.5 30.9 85 32.8C87.7 33.6 87.7 36.4 85 37.2C78.5 39.1 77.1 40.5 75.2 47C74.4 49.7 71.6 49.7 70.8 47C68.9 40.5 67.5 39.1 61 37.2C58.3 36.4 58.3 33.6 61 32.8C67.5 30.9 68.9 29.5 70.8 23Z"/></svg></span>
   <span class="boot-name">知微</span>
   <span class="boot-note">本机控制台</span>
 </div>
 <div class="app">
   <header class="topbar" id="topbar">
     <a class="brand" href="#/" aria-label="知微，回到总览">
-      <span class="brand-logo" aria-hidden="true"><svg class="brand-glyph" viewBox="20 17 70 70" focusable="false"><path class="brand-ring" d="M52 25C35 25 23 38 23 54Q23 63 29 71L26 81Q25 85 30 84L43 80Q49 83 56 83C72 83 85 70 85 54A6.5 6.5 0 0 0 72 54C72 63 65 70 55 70Q49 70 45 67L39 69L41 63Q36 59 36 53C36 44 43 38 52 38A6.5 6.5 0 0 0 52 25Z"/><path class="brand-bead" d="M70 24Q72 20 74 24C76 30 77 31 83 33Q87 35 83 37C77 39 76 40 74 46Q72 50 70 46C68 40 67 39 61 37Q57 35 61 33C67 31 68 30 70 24Z"/></svg></span>
+      <span class="brand-logo" aria-hidden="true"><svg class="brand-glyph" viewBox="19 19 70 70" focusable="false"><path class="brand-ring" d="M50.71 22.67A31.5 31.5 0 1 0 85.33 57.29A6.5 6.5 0 0 0 72.4 55.93A18.5 18.5 0 1 1 52.07 35.6A6.5 6.5 0 0 0 50.71 22.67Z"/><path class="brand-bead" d="M70.8 23C71.6 20.3 74.4 20.3 75.2 23C77.1 29.5 78.5 30.9 85 32.8C87.7 33.6 87.7 36.4 85 37.2C78.5 39.1 77.1 40.5 75.2 47C74.4 49.7 71.6 49.7 70.8 47C68.9 40.5 67.5 39.1 61 37.2C58.3 36.4 58.3 33.6 61 32.8C67.5 30.9 68.9 29.5 70.8 23Z"/></svg></span>
       <span class="brand-name" aria-hidden="true">知微</span>
     </a>
     <span class="topbar-title" id="topbar-title" aria-hidden="true"></span>

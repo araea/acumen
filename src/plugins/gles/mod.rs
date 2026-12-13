@@ -306,6 +306,15 @@ impl Subscription {
             && !self.parts.iter().any(|want| part_matches(want, &meta.part)))
     }
 
+    fn summary_kind(&self) -> Option<&'static str> {
+        let wants = |kind| self.kinds.iter().any(|k| kind_matches(k, kind));
+        match (wants("board"), wants("delivery")) {
+            (true, false) => Some("board"),
+            (false, true) => Some("delivery"),
+            _ => None,
+        }
+    }
+
     /// 供 `/api/summary` 使用的查询参数；空筛选不发参数，站点按全量统计。
     fn summary_query(&self) -> Vec<(&'static str, String)> {
         let mut out = Vec::new();
@@ -315,15 +324,27 @@ impl Subscription {
         if !self.parts.is_empty() {
             out.push(("part", self.parts.join(",")));
         }
+        if let Some(kind) = self.summary_kind() {
+            out.push(("kind", kind.to_owned()));
+        }
         out
     }
 
     fn summary_scope(&self) -> String {
-        [self.suppliers.join("、"), self.parts.join("、")]
-            .into_iter()
-            .filter(|value| !value.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ")
+        let kind = match self.summary_kind() {
+            Some("board") => "排序单",
+            Some("delivery") => "配送单",
+            _ => "",
+        };
+        [
+            self.suppliers.join("、"),
+            self.parts.join("、"),
+            kind.into(),
+        ]
+        .into_iter()
+        .filter(|value| !value.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
     }
 }
 
@@ -710,6 +731,9 @@ struct Pending {
 #[derive(Deserialize)]
 struct Handoff {
     boundary: i64,
+    /// 仅全量交班可用，未知时必须取统计确认，不能直接推送兜底文字。
+    #[serde(default)]
+    has_orders: Option<bool>,
     text: String,
     #[serde(default)]
     view: String,
@@ -753,6 +777,8 @@ struct Summary {
     /// 卡片图的排版数据；站点未升级时为 `None`，那时的文字本来就短。
     #[serde(default)]
     card: Option<card::Card>,
+    #[serde(default)]
+    incomplete: bool,
     /// 站点确认这次统计来自上一生产日。老站点没有这一位，按 false 处理。
     #[serde(default)]
     previous: bool,
@@ -765,6 +791,7 @@ struct Delivery {
     since: i64,
     paused: bool,
     shift: Shift,
+    // 最近处理完的交班边界，含确认无单的班次。发送间隔只看 last_report_at。
     handoff: i64,
     sent_at: Option<i64>,
     latency: Option<i64>,
@@ -889,12 +916,33 @@ struct ReportMark {
     #[serde(default)]
     sent_at: i64,
     #[serde(default)]
+    skipped_at: i64,
+    #[serde(default)]
     next: i64,
     #[serde(default)]
     tries: u32,
 }
 
+impl ReportMark {
+    fn completed_at(&self) -> i64 {
+        self.sent_at.max(self.skipped_at)
+    }
+}
+
 impl Delivery {
+    fn finish_period(&mut self, key: String, at: i64, skipped: bool) {
+        let mark = self.reports.entry(key).or_default();
+        mark.next = 0;
+        if skipped {
+            mark.skipped_at = at;
+        } else {
+            mark.sent_at = at;
+            self.last_report_at = at;
+        }
+        self.reports
+            .retain(|_, m| m.completed_at().max(m.next) >= at - 30 * 86400);
+    }
+
     fn fresh(target: &str, site: &str) -> Self {
         Self {
             target: target.to_string(),
@@ -1523,7 +1571,8 @@ async fn tick_inner(ctx: &Context, c: &Config, routes: &[Subscription]) -> Resul
     let mut awaiting = Vec::new();
     let mut errors = Vec::new();
     let mut image_cache = None;
-    let mut report_cache = None;
+    let mut handoff_cache = None;
+    let mut period_cache = None;
     for (route, key) in routes.iter().zip(keys) {
         // 交班摘要：有筛选的订阅现取一份收窄后的统计，不再把全量数字发给每个群。
         // 站点在边界后会把 handoff 留 30 分钟，机器人晚起、重启或一次失败都能补上；
@@ -1531,6 +1580,7 @@ async fn tick_inner(ctx: &Context, c: &Config, routes: &[Subscription]) -> Resul
         if c.shift_report_enabled
             && route.shift_report
             && let Some(h) = &inbox.handoff
+            && h.has_orders != Some(false)
             && route.shift.active(h.boundary.saturating_sub(1))
             && h.boundary > peek(&key, |s| s.since).await?
             && peek(&key, |s| s.handoff).await? != h.boundary
@@ -1549,18 +1599,18 @@ async fn tick_inner(ctx: &Context, c: &Config, routes: &[Subscription]) -> Resul
                 .await?;
             } else {
                 let (view, previous) = h.request();
+                let fallback = (h.has_orders == Some(true)).then_some(h.text.as_str());
                 let outcome =
-                    report::deliver(c, route, view, previous, Some(&h.text), &mut report_cache)
-                        .await;
+                    report::deliver(c, route, view, previous, fallback, &mut handoff_cache).await;
                 match &outcome {
+                    report::Outcome::Empty => {
+                        update(&key, |s| s.handoff = h.boundary).await?;
+                    }
                     report::Outcome::Accepted | report::Outcome::Uncertain(_) => {
                         // 回执不明确也记下发过：再把同一张图重发一遍比漏一条更糟。
                         update(&key, |s| {
                             s.handoff = h.boundary;
                             s.last_report_at = t;
-                            s.reports.retain(|_, mark| {
-                                mark.sent_at == 0 || mark.sent_at >= t - 30 * 86400
-                            });
                         })
                         .await?;
                         if let report::Outcome::Uncertain(message) = &outcome {
@@ -1584,7 +1634,7 @@ async fn tick_inner(ctx: &Context, c: &Config, routes: &[Subscription]) -> Resul
                 let mark = peek(&key, |s| s.reports.get(&slot_key).cloned()).await?;
                 if mark
                     .as_ref()
-                    .is_some_and(|mark| mark.sent_at > 0 || mark.next > t)
+                    .is_some_and(|mark| mark.completed_at() > 0 || mark.next > t)
                 {
                     continue;
                 }
@@ -1593,24 +1643,13 @@ async fn tick_inner(ctx: &Context, c: &Config, routes: &[Subscription]) -> Resul
                     continue;
                 }
                 let outcome =
-                    report::deliver(c, route, "周期", true, None, &mut report_cache).await;
+                    report::deliver(c, route, "周期", true, None, &mut period_cache).await;
                 match &outcome {
-                    report::Outcome::Accepted | report::Outcome::Uncertain(_) => {
-                        update(&key, |s| {
-                            s.reports.insert(
-                                slot_key.clone(),
-                                ReportMark {
-                                    sent_at: t,
-                                    next: 0,
-                                    tries: mark.as_ref().map_or(0, |mark| mark.tries),
-                                },
-                            );
-                            s.last_report_at = t;
-                            s.reports.retain(|_, mark| {
-                                mark.sent_at == 0 || mark.sent_at >= t - 30 * 86400
-                            });
-                        })
-                        .await?;
+                    report::Outcome::Empty
+                    | report::Outcome::Accepted
+                    | report::Outcome::Uncertain(_) => {
+                        let skipped = outcome == report::Outcome::Empty;
+                        update(&key, |s| s.finish_period(slot_key, t, skipped)).await?;
                         if let report::Outcome::Uncertain(message) = &outcome {
                             errors.push(message.clone());
                         }
@@ -1621,9 +1660,9 @@ async fn tick_inner(ctx: &Context, c: &Config, routes: &[Subscription]) -> Resul
                             s.reports.insert(
                                 slot_key.clone(),
                                 ReportMark {
-                                    sent_at: 0,
                                     next: t + 60,
                                     tries,
+                                    ..Default::default()
                                 },
                             );
                         })
@@ -3927,9 +3966,9 @@ fn status_text(s: &Status) -> String {
 mod tests {
     use super::{
         Delivery, Event, Handoff, Inbox, Meta, PDF_KEEP, Pdf, Seen, Status, StoredPdf,
-        Subscription, awaiting_summary, enqueue_packs, loose_arg, new_order_summary, order_type,
-        paper_name, paper_rel_path, paper_summary, sequence_chunks, should_push, status_text,
-        watch_pdfs,
+        Subscription, awaiting_summary, card, enqueue_packs, loose_arg, new_order_summary,
+        order_type, paper_name, paper_rel_path, paper_summary, sequence_chunks, should_push,
+        status_text, watch_pdfs,
     };
 
     fn seen(created: i64, digest: &str) -> Seen {
@@ -3937,6 +3976,34 @@ mod tests {
             created,
             digest: digest.into(),
             rev: 2,
+        }
+    }
+
+    #[test]
+    fn report_scope_and_empty_period_do_not_hide_real_deliveries() {
+        let mut route = Subscription {
+            kinds: vec!["配送单".into()],
+            ..Default::default()
+        };
+        assert_eq!(route.summary_query(), vec![("kind", "delivery".to_owned())]);
+        route.kinds.push("board".into());
+        assert!(route.summary_query().is_empty());
+        let mut state = Delivery::default();
+        state.finish_period("empty".into(), 100, true);
+        assert_eq!(state.reports["empty"].completed_at(), 100);
+        assert_eq!(state.reports["empty"].sent_at, 0);
+        assert_eq!(state.last_report_at, 0);
+        state.finish_period("real".into(), 101, false);
+        assert_eq!(state.last_report_at, 101);
+        for json in [
+            r#"{"docs":1}"#,
+            r#"{"docs":0,"deliveries":{"total":1,"waiting":0}}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<card::Card>(json)
+                    .unwrap()
+                    .has_orders()
+            );
         }
     }
 
@@ -3952,6 +4019,7 @@ mod tests {
         let fresh = Handoff {
             boundary: at,
             text: String::new(),
+            has_orders: None,
             view: "夜班".into(),
             previous: true,
         };
@@ -3960,6 +4028,7 @@ mod tests {
         let old = Handoff {
             boundary: at,
             text: String::new(),
+            has_orders: None,
             view: String::new(),
             previous: false,
         };
@@ -3968,6 +4037,7 @@ mod tests {
         let evening = Handoff {
             boundary: at + 12 * 3600,
             text: String::new(),
+            has_orders: None,
             view: String::new(),
             previous: false,
         };
