@@ -181,13 +181,12 @@
     return error;
   }
 
-  async function api(path, { method = "GET", body, timeout = TIMEOUT } = {}) {
+  async function api(path, { method = "GET", body, timeout = TIMEOUT, abort = new AbortController() } = {}) {
     const init = { method, headers: { "x-acumen-token": token }, cache: "no-store" };
     if (body !== undefined) {
       init.headers["content-type"] = "application/json";
       init.body = JSON.stringify(body);
     }
-    const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), timeout);
     init.signal = abort.signal;
     let response;
@@ -5505,70 +5504,73 @@
 
   function glPreviewOpen(index = -1) {
     const dialog = $("#gl-preview");
-    if (!dialog) return;
-    if (dialog.open) dialog.close();
+    if (!dialog || dialog.open) return;
     const routes = gl.draft?.subscriptions || [];
     const picked = Number.isInteger(index) && index >= 0 && index < routes.length ? String(index) : "";
     const opener = document.activeElement;
     const stop = new AbortController();
-    let busy = false;
-    const state = { view: "本班", target: picked, image: "", text: "", note: "", error: "", zoom: false };
-    const dialogBody = () => h`<div class="sheet-head">
+    let pending = null;
+    let text = "";
+    put(dialog, h`<div class="sheet-head">
         <h2 class="dialog-title" id="gl-preview-title" tabindex="-1">卡片预览</h2>
         <button class="icon-btn state" type="button" data-gl-preview-close aria-label="关闭预览">${icon("close")}</button>
       </div>
       <div class="gl-preview-tools">
         <div class="field">
           <label class="field-label" for="gl-preview-view">看哪一档</label>
-          <span class="select"><select id="gl-preview-view">${GL_VIEWS.map((view) => h`<option value="${view}"${attr(view === state.view, "selected")}>${view}</option>`)}</select>${icon("keyboard_arrow_down")}</span>
+          <span class="select"><select id="gl-preview-view">${GL_VIEWS.map((view) => h`<option value="${view}"${attr(view === "本班", "selected")}>${view}</option>`)}</select>${icon("keyboard_arrow_down")}</span>
         </div>
         <div class="field">
           <label class="field-label" for="gl-preview-target">用谁的筛选</label>
           <span class="select"><select id="gl-preview-target">
             <option value="">全量</option>
-            ${routes.map((route, routeIndex) => h`<option value="${routeIndex}"${attr(String(routeIndex) === state.target, "selected")}>${glRouteTitle(route, routeIndex)}</option>`)}
+            ${routes.map((route, routeIndex) => h`<option value="${routeIndex}"${attr(String(routeIndex) === picked, "selected")}>${glRouteTitle(route, routeIndex)}</option>`)}
           </select>${icon("keyboard_arrow_down")}</span>
         </div>
-        <button class="btn btn-filled" id="gl-preview-run" type="button" data-gl-preview-run aria-busy="${bool(busy)}">${icon("refresh")}生成</button>
+        <button class="btn btn-filled" id="gl-preview-run" type="button" data-gl-preview-run aria-busy="false">${icon("refresh")}生成</button>
       </div>
-      <div class="gl-preview-stage" id="gl-preview-stage" data-zoom="${bool(state.zoom)}" aria-live="polite">
-        ${state.error
-          ? h`<p class="note" role="alert">${state.error}</p>`
-          : state.image
-            ? h`<img src="data:image/jpeg;base64,${state.image}" alt="${state.view} 统计卡片预览" decoding="async">`
-            : state.text
-              ? h`<pre class="gl-preview-text">${state.text}</pre>`
-              : h`<div class="gl-preview-loading"><div class="progress" role="progressbar" aria-label="正在生成预览"></div><p class="section-meta">正在让站点取数、本机出图…</p></div>`}
-      </div>
+      <div class="gl-preview-stage" id="gl-preview-stage" role="region" aria-label="统计预览" tabindex="0"></div>
       <div class="sheet-foot gl-preview-foot">
-        <span class="section-meta" role="status">${state.note || (state.image ? "按当前筛选现出一张，仅回给控制台。" : "预览只读站点，不发微信，也不写入投递记录。")}${state.image ? (state.zoom ? " · 可左右滑动看清整行" : " · 可点「放大」细看") : ""}</span>
+        <span class="section-meta" role="status"></span>
         <span class="actions">
-          ${state.image ? h`<button class="btn btn-text" id="gl-preview-zoom" type="button" data-gl-preview-zoom>${icon("visibility")}${state.zoom ? "缩小" : "放大"}</button>` : ""}
-          ${state.text ? h`<button class="btn btn-text" type="button" data-gl-preview-copy>${icon("content_copy")}复制文字</button>` : ""}
+          <button class="btn btn-text" id="gl-preview-zoom" type="button" data-gl-preview-zoom hidden>${icon("visibility")}<span>放大</span></button>
+          <button class="btn btn-text" type="button" data-gl-preview-copy hidden>${icon("content_copy")}复制文字</button>
           <button class="btn btn-text" type="button" data-gl-preview-close>关闭</button>
         </span>
-      </div>`;
-    const paint = () => {
-      const active = document.activeElement?.id;
-      put(dialog, dialogBody());
-      if (active) $("#" + CSS.escape(active), dialog)?.focus({ preventScroll: true });
+      </div>`);
+    const stage = $("#gl-preview-stage", dialog);
+    const status = $("[role=status]", dialog);
+    const zoom = $("#gl-preview-zoom", dialog);
+    const copy = $("[data-gl-preview-copy]", dialog);
+    const generate = $("#gl-preview-run", dialog);
+    const view = $("#gl-preview-view", dialog);
+    const target = $("#gl-preview-target", dialog);
+    const reset = () => {
+      pending?.abort();
+      pending = null;
+      text = "";
+      generate.setAttribute("aria-busy", "false");
+      zoom.hidden = copy.hidden = true;
+      $("span", zoom).textContent = "放大";
+      stage.dataset.zoom = "false";
+      stage.replaceChildren();
     };
-    const run = async (button) => {
-      if (busy) return;
-      busy = true;
-      state.error = "";
-      state.image = "";
-      state.text = "";
-      state.note = "正在让站点取数、本机出图…";
-      button?.setAttribute("aria-busy", "true");
-      paint();
-      const route = state.target === "" ? null : routes[Number(state.target)];
+    const run = async () => {
+      if (pending) return;
+      reset();
+      const request = new AbortController();
+      pending = request;
+      generate.setAttribute("aria-busy", "true");
+      status.textContent = "正在生成预览…";
+      put(stage, h`<div class="gl-preview-loading"><div class="progress" role="progressbar" aria-label="正在生成预览"></div></div>`);
+      const route = target.value === "" ? null : routes[Number(target.value)];
       try {
         const reply = await api("/gles/preview", {
           method: "POST",
           timeout: 60000,
+          abort: request,
           body: {
-            view: state.view,
+            view: view.value,
             suppliers: route?.suppliers || [],
             parts: route?.parts || [],
             kinds: route?.kinds || [],
@@ -5576,36 +5578,62 @@
             scale: Number(gl.draft.summary_scale) || 2.5,
           },
         });
-        state.image = reply.image || "";
-        state.text = reply.text || "";
-        state.note = reply.note || "";
+        if (pending !== request) return;
+        text = reply.text || "";
+        copy.hidden = !text;
+        if (reply.image) {
+          const image = new Image();
+          image.alt = view.value + "统计卡片预览";
+          image.decoding = "async";
+          image.src = "data:image/jpeg;base64," + reply.image;
+          stage.replaceChildren(image);
+          zoom.hidden = false;
+        } else {
+          put(stage, h`<pre class="gl-preview-text">${text}</pre>`);
+        }
+        status.textContent = reply.note || "仅供预览，不发送消息，也不写入投递记录。";
       } catch (error) {
-        state.error = error.message || "预览失败";
+        if (pending !== request) return;
+        status.textContent = "";
+        put(stage, h`<p class="note" role="alert">${error.message || "预览失败"}</p>`);
       } finally {
-        busy = false;
-        if (dialog.open) paint();
+        if (pending === request) {
+          pending = null;
+          generate.setAttribute("aria-busy", "false");
+        }
       }
     };
+    const options = { signal: stop.signal };
     dialog.addEventListener("close", () => {
       stop.abort();
+      reset();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     }, { once: true });
-    dialog.addEventListener("click", (event) => {
-      const hit = event.target.closest("button");
-      if (!hit) return;
-      if (hit.matches("[data-gl-preview-close]")) { event.preventDefault(); dialog.close(); return; }
-      if (hit.matches("[data-gl-preview-run]")) { event.preventDefault(); void run(hit); return; }
-      if (hit.matches("[data-gl-preview-copy]")) { event.preventDefault(); glCopy(state.text, "文字版统计"); }
-      if (hit.matches("[data-gl-preview-zoom]")) { event.preventDefault(); state.zoom = !state.zoom; paint(); }
-    }, { signal: stop.signal });
-    dialog.addEventListener("change", (event) => {
-      if (event.target.id === "gl-preview-view") state.view = event.target.value;
-      else if (event.target.id === "gl-preview-target") state.target = event.target.value;
-    }, { signal: stop.signal });
+    for (const close of $$("[data-gl-preview-close]", dialog)) {
+      close.addEventListener("click", () => dialog.close(), options);
+    }
+    generate.addEventListener("click", run, options);
+    copy.addEventListener("click", () => glCopy(text, "文字版统计"), options);
+    zoom.addEventListener("click", () => {
+      const image = $("img", stage);
+      if (!image?.height) return;
+      // 长图只改尺寸，保留视口中央所在行。原来在页首时仍显示表头。
+      const center = stage.getBoundingClientRect().top + stage.clientHeight / 2;
+      const before = image.getBoundingClientRect();
+      const fraction = stage.scrollTop ? (center - before.top) / before.height : 0;
+      const enlarge = stage.dataset.zoom !== "true";
+      stage.dataset.zoom = bool(enlarge);
+      $("span", zoom).textContent = enlarge ? "缩小" : "放大";
+      const after = image.getBoundingClientRect();
+      stage.scrollTop += fraction ? after.top + fraction * after.height - center : 0;
+    }, options);
+    dialog.addEventListener("change", () => {
+      reset();
+      status.textContent = "筛选已更改，点击「生成」查看新结果。";
+    }, options);
     dialog.showModal();
-    paint();
-    (matchMedia("(pointer: fine)").matches ? $("#gl-preview-title", dialog) : $("#gl-preview-title", dialog))?.focus({ preventScroll: true });
-    void run($("[data-gl-preview-run]", dialog));
+    $("#gl-preview-title", dialog).focus({ preventScroll: true });
+    void run();
   }
 
   /* ---------- 找接收人弹层 ---------- */

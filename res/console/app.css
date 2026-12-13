@@ -10930,6 +10930,7 @@ label.lk-hit {
 }
 
 .gl-preview-stage {
+  overflow-anchor: none;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -10942,6 +10943,7 @@ label.lk-hit {
 }
 
 .gl-preview-stage img {
+  flex: none;
   display: block;
   width: 100%;
   max-width: none;
