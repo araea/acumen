@@ -243,17 +243,19 @@ pub async fn unseen_brief(
     let now = Utc::now().timestamp();
     let cutoff = now - retain_days.max(1) * 86_400;
 
-    STORE.with(move |state| {
+    STORE.update(move |state| {
         let entry = state.groups.entry(group_id.clone()).or_default();
+        let before = entry.brief_seen.len();
         entry.brief_seen.retain(|s| s.ts >= cutoff);
-        forget_old_text(&mut entry.brief_seen, now);
+        let trimmed = forget_old_text(&mut entry.brief_seen, now);
         let known = recent_prints(&entry.brief_seen, now);
 
-        items
+        let unseen = items
             .into_iter()
             .filter(|(key, _)| !entry.brief_seen.iter().any(|s| &s.key == key))
             .filter(|(_, item)| !fold || !covered(&known, item))
-            .collect()
+            .collect();
+        (unseen, trimmed || before != entry.brief_seen.len())
     })
     .await
 }
@@ -283,14 +285,15 @@ fn remember(history: &mut Vec<SeenEntry>, sent: Vec<(String, Item)>, now: i64) {
 /// 事件比对靠已推条目的文字；升级前推过的那些只有 id，若不补，刚推完的一件事的
 /// 后续报道在头 36 小时里认不出来。接口的 24 小时窗口里多半还留着它们，
 /// 按 id 对上就能补，补一次以后不再有这件事。
-pub async fn backfill_text(group_id: String, items: Vec<Item>) {
+pub async fn backfill_text(group_id: String, items: &[Item]) {
     let now = Utc::now().timestamp();
-    STORE.with(move |state| {
+    STORE.update(move |state| {
         let Some(entry) = state.groups.get_mut(&group_id) else {
-            return;
+            return ((), false);
         };
-        fill_missing_text(&mut entry.realtime_seen, &items, now);
-        fill_missing_text(&mut entry.brief_seen, &items, now);
+        let filled = fill_missing_text(&mut entry.realtime_seen, items, now)
+            + fill_missing_text(&mut entry.brief_seen, items, now);
+        ((), filled > 0)
     })
     .await;
 }
@@ -305,6 +308,7 @@ fn fill_missing_text(history: &mut [SeenEntry], items: &[Item], now: i64) -> usi
             .iter()
             .find(|item| item.dedupe_key().as_deref() == Some(seen.key.as_str()))
         {
+            if item.title.is_none() && item.summary == seen.summary { continue; }
             seen.title = item.title.clone();
             seen.summary = item.summary.clone();
             filled += 1;
@@ -314,13 +318,16 @@ fn fill_missing_text(history: &mut [SeenEntry], items: &[Item], now: i64) -> usi
 }
 
 /// 事件窗口之外的记录只留 id，把标题与摘要丢掉
-fn forget_old_text(history: &mut [SeenEntry], now: i64) {
+fn forget_old_text(history: &mut [SeenEntry], now: i64) -> bool {
+    let mut changed = false;
     for entry in history.iter_mut() {
         if now - entry.ts > cluster::WINDOW_SECONDS {
+            changed |= entry.title.is_some() || entry.summary.is_some();
             entry.title = None;
             entry.summary = None;
         }
     }
+    changed
 }
 
 fn recent_prints(history: &[SeenEntry], now: i64) -> Vec<Fingerprint> {
@@ -347,18 +354,20 @@ pub struct RealtimeStatus {
 /// 读取该群的实时推送状态；首次调用会以当前时刻建立基线
 pub async fn realtime_status(group_id: String) -> RealtimeStatus {
     let now = Utc::now().timestamp();
-    STORE.with(move |state| {
+    STORE.update(move |state| {
         let entry = state.groups.entry(group_id.clone()).or_default();
+        let before = entry.realtime_pushes.len();
         entry.realtime_pushes.retain(|ts| *ts > now - 3_600);
 
         let just_primed = entry.realtime_since.is_none();
         let since = *entry.realtime_since.get_or_insert(now);
 
-        RealtimeStatus {
+        let status = RealtimeStatus {
             since,
             just_primed,
             pushes_last_hour: entry.realtime_pushes.len() as u32,
-        }
+        };
+        (status, just_primed || before != entry.realtime_pushes.len())
     })
     .await
 }
@@ -403,7 +412,7 @@ pub async fn enqueue_realtime(
 ) -> Enqueued {
     let now = Utc::now().timestamp();
     let cutoff = now - retain_days.max(1) * 86_400;
-    STORE.with(move |state| {
+    STORE.update(move |state| {
         let entry = state.groups.entry(group_id.clone()).or_default();
         enqueue_pending(entry, items, cutoff, now, fold)
     })
@@ -416,11 +425,12 @@ fn enqueue_pending(
     seen_cutoff: i64,
     now: i64,
     fold: bool,
-) -> Enqueued {
+) -> (Enqueued, bool) {
+    let before = entry.realtime_seen.len();
     entry
         .realtime_seen
         .retain(|seen| seen.ts >= seen_cutoff);
-    forget_old_text(&mut entry.realtime_seen, now);
+    let trimmed = forget_old_text(&mut entry.realtime_seen, now);
     let delivered = recent_prints(&entry.realtime_seen, now);
 
     // 先报出的先入队：同一批里的几家报道，最早的那条自然成为事件的代表
@@ -479,8 +489,12 @@ fn enqueue_pending(
         });
         out.added += 1;
     }
-    entry.realtime_pending.sort_by_key(|pending| pending.discovered_ts);
-    out
+    let changed = trimmed || before != entry.realtime_seen.len();
+    if out.added + out.folded > 0 || !entry.realtime_pending.is_sorted_by_key(|p| p.discovered_ts) {
+        entry.realtime_pending.sort_by_key(|pending| pending.discovered_ts);
+        return (out, true);
+    }
+    (out, changed)
 }
 
 /// 查看下一批待发事件。过期条目以及已被定时档送达的条目会在这里淘汰。
@@ -494,22 +508,26 @@ pub async fn realtime_pending(
     since_floor: i64,
 ) -> Vec<Cluster> {
     let cutoff = (Utc::now().timestamp() - max_age_minutes.max(1) * 60).max(since_floor);
-    STORE.with(move |state| {
-        let entry = state.groups.entry(group_id.clone()).or_default();
-        next_pending(entry, max_items, cutoff)
+    STORE.update(move |state| {
+        let Some(entry) = state.groups.get_mut(&group_id) else { return (Vec::new(), false) };
+        let before = entry.realtime_pending.len();
+        let batch = next_pending(entry, max_items, cutoff);
+        (batch, before != entry.realtime_pending.len())
     })
     .await
 }
 
 pub async fn realtime_pending_count(group_id: String, max_age_minutes: i64) -> usize {
     let cutoff = Utc::now().timestamp() - max_age_minutes.max(1) * 60;
-    STORE.with(move |state| {
+    STORE.update(move |state| {
         state
             .groups
             .get_mut(&group_id)
-            .map_or(0, |entry| {
+            .map_or((0, false), |entry| {
+                let before = entry.realtime_pending.len();
                 prune_pending(entry, cutoff);
-                entry.realtime_pending.len()
+                let count = entry.realtime_pending.len();
+                (count, before != count)
             })
     })
     .await
@@ -526,6 +544,7 @@ fn next_pending(entry: &mut GroupState, max_items: usize, freshness_cutoff: i64)
 }
 
 fn prune_pending(entry: &mut GroupState, freshness_cutoff: i64) {
+    if entry.realtime_pending.is_empty() { return; }
     let seen: HashSet<&str> = entry
         .realtime_seen
         .iter()
@@ -553,7 +572,7 @@ pub async fn align_realtime_baseline(group_id: String) {
 /// 该群是否已经推送过这一期日报、周报或月报
 pub async fn has_pushed_report(group_id: String, kind: ReportKind, key: &str) -> bool {
     let key = key.to_string();
-    STORE.with(move |state| {
+    STORE.read(move |state| {
         state
             .groups
             .get(&group_id)
@@ -605,15 +624,17 @@ pub async fn remember_extraction(target_id: String, message_id: String, rendered
 pub async fn extraction(target_id: String, message_id: &str) -> Option<Rendered> {
     let message_id = message_id.to_string();
     let cutoff = Utc::now().timestamp() - EXTRACTION_RETAIN_DAYS * 86_400;
-    STORE.with(move |state| {
+    STORE.update(move |state| {
+        let before = state.extractions.len();
         state
             .extractions
             .retain(|record| record.created_ts >= cutoff);
-        state
+        let rendered = state
             .extractions
             .iter()
             .find(|record| record.target_id == target_id && record.message_id == message_id)
-            .map(|record| record.rendered.clone())
+            .map(|record| record.rendered.clone());
+        (rendered, before != state.extractions.len())
     })
     .await
 }
@@ -642,7 +663,12 @@ pub async fn extract_entries(
     let message_id = message_id.to_string();
     let wanted: BTreeSet<usize> = wanted.iter().copied().collect();
     let cutoff = Utc::now().timestamp() - EXTRACTION_RETAIN_DAYS * 86_400;
-    STORE.with(move |state| apply_extraction(state, target_id, &message_id, &wanted, cutoff))
+    STORE.update(move |state| {
+        let before = state.extractions.len();
+        let result = apply_extraction(state, target_id, &message_id, &wanted, cutoff);
+        let changed = before != state.extractions.len() || matches!(result, ExtractionOutcome::Ready(..));
+        (result, changed)
+    })
         .await
 }
 

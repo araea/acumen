@@ -165,7 +165,13 @@ pub struct JsonState<T> {
     /// 日志里怎么称呼这份数据（「去重状态」「取片记录」）
     label: &'static str,
     parse: fn(&str) -> Result<T, serde_json::Error>,
-    cell: AsyncMutex<Option<T>>,
+    cell: AsyncMutex<Option<Loaded<T>>>,
+}
+
+struct Loaded<T> {
+    value: T,
+    // 保持在同一把锁内。上次落盘失败时，即使本轮无变化也要重试。
+    dirty: bool,
 }
 
 impl<T> JsonState<T>
@@ -201,12 +207,7 @@ where
 
     /// 在锁内读改写状态，并把结果落盘。
     pub async fn with<R>(&self, change: impl FnOnce(&mut T) -> R) -> R {
-        let mut guard = self.cell.lock().await;
-        let state = self.loaded(&mut guard).await;
-        let result = change(state);
-        let snapshot = state.clone();
-        self.save(&snapshot).await;
-        result
+        self.update(|state| (change(state), true)).await
     }
 
     /// 在锁内读改写状态，但只在真的改了的时候落盘：`change` 除结果外还说一句这次改没改。
@@ -216,10 +217,14 @@ where
     pub async fn update<R>(&self, change: impl FnOnce(&mut T) -> (R, bool)) -> R {
         let mut guard = self.cell.lock().await;
         let state = self.loaded(&mut guard).await;
-        let (result, changed) = change(state);
-        if changed {
-            let snapshot = state.clone();
-            self.save(&snapshot).await;
+        let (result, changed) = change(&mut state.value);
+        state.dirty |= changed;
+        if state.dirty {
+            // 锁一直持有到原子替换结束，直接序列化即可，不必再克隆整份状态。
+            match self.save(&state.value).await {
+                Ok(()) => state.dirty = false,
+                Err(error) => warn!(target: self.target, "{}写入失败: {}", self.label, error),
+            }
         }
         result
     }
@@ -227,12 +232,12 @@ where
     /// 在锁内只读一眼，不落盘：每条消息都要查一遍的那种读法（比对规则）用它，免得白写一次文件。
     pub async fn read<R>(&self, look: impl FnOnce(&T) -> R) -> R {
         let mut guard = self.cell.lock().await;
-        look(self.loaded(&mut guard).await)
+        look(&self.loaded(&mut guard).await.value)
     }
 
     /// 不等锁地看一眼（控制台这类同步的展示用）：正被改着或还没读盘时给 `None`。
     pub fn peek(&self) -> Option<T> {
-        self.cell.try_lock().ok().and_then(|guard| guard.clone())
+        self.cell.try_lock().ok().and_then(|guard| guard.as_ref().map(|state| state.value.clone()))
     }
 
     /// 提前把文件读进内存（插件初始化时调用），免得第一次用到时才读盘。
@@ -241,9 +246,9 @@ where
         self.loaded(&mut guard).await;
     }
 
-    async fn loaded<'a>(&self, slot: &'a mut Option<T>) -> &'a mut T {
+    async fn loaded<'a>(&self, slot: &'a mut Option<Loaded<T>>) -> &'a mut Loaded<T> {
         if slot.is_none() {
-            *slot = Some(self.load().await);
+            *slot = Some(Loaded { value: self.load().await, dirty: false });
         }
         slot.as_mut().expect("状态已在上一步载入")
     }
@@ -286,18 +291,8 @@ where
         }
     }
 
-    async fn save(&self, state: &T) {
-        let Ok(path) = self.path() else {
-            return;
-        };
-        match serde_json::to_vec(state) {
-            Ok(json) => {
-                if let Err(error) = write_atomic_async(path, json).await {
-                    warn!(target: self.target, "{}写入失败: {}", self.label, error);
-                }
-            }
-            Err(error) => warn!(target: self.target, "{}序列化失败: {}", self.label, error),
-        }
+    async fn save(&self, state: &T) -> io::Result<()> {
+        write_atomic_async(self.path()?, serde_json::to_vec(state)?).await
     }
 }
 

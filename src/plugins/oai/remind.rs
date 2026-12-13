@@ -166,7 +166,7 @@ pub(crate) async fn add(new: NewJob) -> Result<Job, String> {
 /// 某个聊天里的待办（号主在任何聊天里都看全部）。
 pub(crate) async fn list(group: Option<&str>, user: &str, owner: bool) -> Vec<Job> {
     STORE
-        .with(|book| {
+        .read(|book| {
             let mut jobs: Vec<Job> = book
                 .jobs
                 .iter()
@@ -323,7 +323,7 @@ pub(crate) fn connected(ctx: &Context, writer: &LockedWriter) {
 async fn tick(running: &std::sync::Arc<tokio::sync::Semaphore>) {
     let now = chrono::Local::now().timestamp();
     let due: Vec<(Job, i64, bool)> = STORE
-        .with(|book| {
+        .update(|book| {
             let mut due = Vec::new();
             book.jobs.retain_mut(|job| {
                 if job.next > now {
@@ -349,7 +349,8 @@ async fn tick(running: &std::sync::Arc<tokio::sync::Semaphore>) {
                     None => false,
                 }
             });
-            due
+            let changed = !due.is_empty();
+            (due, changed)
         })
         .await;
     for (job, late, skip) in due {

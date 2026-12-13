@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# shellcheck shell=bash
 # 知微的 root 守护：开机把 Termux 与机器人拉起来，Termux 被系统清掉后再拉回来。
 #
 # 由 `acumen setup` 装到 /data/adb/service.d/acumen.sh，KernelSU / Magisk 每次开机执行一次。
@@ -31,8 +32,14 @@ log() {
 }
 
 running() {
-    p=$(cat "$PID" 2>/dev/null)
-    [ -n "$p" ] && [ "$p" != "$$" ] && grep -q 'acumen' "/proc/$p/cmdline" 2>/dev/null
+    local cmd path action
+    read -r p 2>/dev/null < "$PID" || return 1
+    case $p in ''|*[!0-9]*) return 1 ;; esac
+    [ "$p" -gt 1 ] && [ "$p" != "$$" ] || return 1
+    {
+        IFS= read -r -d '' cmd && IFS= read -r -d '' path && IFS= read -r -d '' action
+    } 2>/dev/null < "/proc/$p/cmdline" || return 1
+    [ "$path" = "$0" ] && [ "$action" = loop ]
 }
 
 # 解锁之前 Termux 的目录是加密的，连路径都解析不了。
@@ -44,22 +51,33 @@ wants_bot() { [ -d "$SV" ] && [ ! -e "$SV/down" ]; }
 wants_runit() { wants_bot || { [ -d "$PANEL" ] && [ ! -e "$PANEL/down" ]; }; }
 
 runsvdir_alive() {
-    p=$(cat "$P/var/run/service-daemon.pid" 2>/dev/null)
-    [ -n "$p" ] && grep -q runsvdir "/proc/$p/cmdline" 2>/dev/null
+    local pid cmd
+    read -r pid 2>/dev/null < "$P/var/run/service-daemon.pid" || return 1
+    case $pid in ''|*[!0-9]*) return 1 ;; esac
+    IFS= read -r -d '' cmd 2>/dev/null < "/proc/$pid/cmdline" && [ "${cmd##*/}" = runsvdir ]
 }
 
 force_stopped() { dumpsys package "$PKG" 2>/dev/null | grep -q ' stopped=true'; }
 
 wakelock_held() { dumpsys power 2>/dev/null | grep -q "termux:service-wakelock' ACQ="; }
 
-# 后台运行的豁免：省电白名单、不限制后台、待机分组保持活跃。系统更新或厂商的省电
-# 策略会把它们改回去，所以每轮都核一次，只有被改掉了才重设。
+# 低频核对白名单，针对 Termux 单独处理省流量限制。
 exempt() {
-    dumpsys deviceidle whitelist 2>/dev/null | grep -q ",$PKG," \
-        || dumpsys deviceidle whitelist "+$PKG" >/dev/null 2>&1
+    local uid
+    exempt_ok=0
+    if dumpsys deviceidle whitelist 2>/dev/null | grep -Fq ",$PKG," ||
+        { dumpsys deviceidle whitelist "+$PKG" >/dev/null 2>&1 &&
+          dumpsys deviceidle whitelist 2>/dev/null | grep -Fq ",$PKG,"; }; then exempt_ok=1; fi
     cmd appops set "$PKG" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1
     cmd appops set "$PKG" RUN_IN_BACKGROUND allow >/dev/null 2>&1
-    am set-standby-bucket "$PKG" active >/dev/null 2>&1
+    case $(am get-standby-bucket "$PKG" 2>/dev/null) in
+        5|10) ;;
+        *) am set-standby-bucket "$PKG" active >/dev/null 2>&1 ;;
+    esac
+    uid=$(stat -c %u "/data/data/$PKG" 2>/dev/null)
+    case "$uid" in ''|*[!0-9]*) return ;; esac
+    cmd netpolicy list restrict-background-whitelist 2>/dev/null | grep -qw "$uid" ||
+        cmd netpolicy add restrict-background-whitelist "$uid" >/dev/null 2>&1
 }
 
 # 在 Termux 里执行 `acumen wake`：起 runit 监督树、拿唤醒锁。Termux 不在时这一下也会
@@ -77,6 +95,7 @@ revive() {
     wake_in_termux
     sleep 15
     runsvdir_alive && return 0
+    wants_runit && ! force_stopped || return 1
     # 后台启动被系统拦下时退回打开 Termux 界面：新会话的登录脚本也会起监督树。
     am start --user 0 -n "$PKG/com.termux.app.TermuxActivity" >/dev/null 2>&1
     sleep 10
@@ -86,50 +105,68 @@ revive() {
 }
 
 write_status() {
+    local ts=${EPOCHREALTIME:-}
+    [ -n "$ts" ] || ts=$(date +%s)
     {
-        echo "ts=$(date +%s)"
-        runsvdir_alive && echo "runit=1" || echo "runit=0"
-        wakelock_held && echo "wakelock=1" || echo "wakelock=0"
-        dumpsys deviceidle whitelist 2>/dev/null | grep -q ",$PKG," && echo "exempt=1" || echo "exempt=0"
+        echo "ts=${ts%.*}"
+        echo "pid=$$"
+        echo "runit=$tree"
+        echo "wakelock=$held"
+        echo "exempt=$exempt_ok"
     } > "$STATUS.tmp" && mv -f "$STATUS.tmp" "$STATUS"
-    chmod 0644 "$STATUS" 2>/dev/null
 }
 
 loop() {
+    # service.d 和管理命令可能同时启动。用内核锁在整个生命周期去重。
+    if [ -x /system/bin/flock ]; then
+        # Android mksh 会在执行外部命令时关闭 9。把同一个文件描述复制到
+        # stdin 交给 toybox，锁由 shell 持有的 9 保留，退出时自动释放。
+        exec 9<>/data/adb/acumen-keeper.lock
+        /system/bin/flock -n 0 <&9 || exit 1
+    fi
+    umask 022
     echo $$ > "$PID"
     chmod 0644 "$PID"
     until [ "$(getprop sys.boot_completed)" = 1 ] && unlocked; do sleep 10; done
     log "守护启动（pid $$）"
-    fails=0
-    tick=0
-    noted=0
+    fails=0 tick=0 noted=0 exempt_ok=0
     while true; do
         tick=$((tick + 1))
-        [ $((tick % 10)) = 1 ] && exempt
-        if wants_runit && ! runsvdir_alive; then
-            if force_stopped; then
-                [ "$noted" = 1 ] || log "Termux 被强行停止，当作你主动停的，不去拉"
-                noted=1
-            elif revive "监督树不在"; then
-                log "已恢复"
-                fails=0
-                noted=0
-            else
-                fails=$((fails + 1))
-                pause=$((INTERVAL * fails * fails))
-                [ "$pause" -gt 1800 ] && pause=1800
-                log "没拉起来（第 $fails 次），$pause 秒后再试"
-                write_status
-                sleep "$pause"
-                continue
+        pause=$INTERVAL
+        tree=0 held=0
+        runsvdir_alive && tree=1
+        if wants_runit; then
+            [ $((tick % 10)) = 1 ] && exempt
+            if [ "$tree" = 0 ]; then
+                if force_stopped; then
+                    [ "$noted" = 1 ] || log "Termux 被强行停止，不自动拉起"
+                    noted=1
+                elif revive "监督树不在"; then
+                    log "已恢复"
+                    tree=1
+                else
+                    fails=$((fails + 1))
+                    pause=$((INTERVAL * fails * fails))
+                    [ "$pause" -gt 1800 ] && pause=1800
+                    log "没拉起来（第 $fails 次），$pause 秒后再试"
+                fi
             fi
-        elif wants_bot; then
-            fails=0
-            noted=0
-            wakelock_held || { log "唤醒锁掉了，补上"; wake_in_termux; }
+            if [ "$tree" = 1 ]; then
+                fails=0 noted=0
+                if wants_bot; then
+                    if wakelock_held; then
+                        held=1
+                    elif ! force_stopped; then
+                        log "唤醒锁掉了，补上"
+                        wake_in_termux
+                        sleep 2
+                        wakelock_held && held=1
+                    fi
+                fi
+            fi
         fi
         write_status
-        sleep "$INTERVAL"
+        sleep "$pause"
     done
 }
 
@@ -137,24 +174,29 @@ loop() {
 # （setsid 起的，组号就是它自己）一起结束。
 halt() {
     if running; then
-        p=$(cat "$PID")
         kill -9 -- "-$p" 2>/dev/null || kill -9 "$p" 2>/dev/null
     fi
-    rm -f "$PID"
+    rm -f "$PID" "$STATUS"
 }
 
 case "${1:-start}" in
     start)
         running && exit 0
         if command -v setsid >/dev/null 2>&1; then
-            setsid sh "$0" loop < /dev/null > /dev/null 2>&1 &
+            setsid /system/bin/sh "$0" loop < /dev/null > /dev/null 2>&1 &
         else
-            nohup sh "$0" loop < /dev/null > /dev/null 2>&1 &
+            nohup /system/bin/sh "$0" loop < /dev/null > /dev/null 2>&1 &
         fi
         ;;
     restart)
         halt
-        sh "$0" start
+        /system/bin/sh "$0" start
+        i=0
+        until running; do
+            i=$((i + 1))
+            [ "$i" -lt 20 ] || { echo "守护进程未能启动" >&2; exit 1; }
+            sleep 0.25
+        done
         ;;
     stop) halt ;;
     status)

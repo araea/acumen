@@ -86,19 +86,6 @@ pub fn init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
     })
 }
 
-/// 连接建立时登记这个适配器，总览页要显示「连着哪个账号」。
-pub fn on_connected(
-    ctx: Context,
-    _writer: LockedWriter,
-) -> BoxFuture<'static, Result<Option<Context>, PluginError>> {
-    Box::pin(async move {
-        if let Some(console) = state::get() {
-            console.register_bot(ctx.bot.clone());
-        }
-        Ok(Some(ctx))
-    })
-}
-
 /// 控制台不处理任何消息，原样放行。
 pub fn handle(
     ctx: Context,

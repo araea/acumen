@@ -40,7 +40,6 @@ pub(crate) struct Console {
     capacity: usize,
     logs: Mutex<VecDeque<Entry>>,
     feed: broadcast::Sender<Entry>,
-    bots: Mutex<Vec<Arc<BotStatus>>>,
     /// 配置变了不等于连接已重建；保存和跨页面刷新都用启动快照判断是否需要重启。
     pub(super) startup_bots: Vec<crate::config::BotConfig>,
     stopping: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
@@ -82,7 +81,6 @@ pub(super) async fn install(ctx: Context, cfg: Config) -> Result<(), String> {
         capacity: cfg.log_lines.clamp(50, HISTORY_LIMIT),
         logs: Mutex::new(VecDeque::with_capacity(cfg.log_lines.clamp(50, HISTORY_LIMIT))),
         feed,
-        bots: Mutex::new(Vec::new()),
         startup_bots,
         stopping: Mutex::new(None),
     });
@@ -195,21 +193,6 @@ impl Console {
     /// 这里就变成假，接口随即停止应答（端口要到重启才释放）。
     pub(crate) fn enabled(&self) -> bool {
         crate::plugins::get_config_or_default::<Config>(&self.ctx).enabled
-    }
-
-    pub(crate) fn register_bot(&self, bot: Arc<BotStatus>) {
-        let mut bots = self.bots.lock().unwrap();
-        if bots
-            .iter()
-            .any(|b| b.adapter == bot.adapter && b.platform == bot.platform)
-        {
-            return;
-        }
-        bots.push(bot);
-    }
-
-    pub(crate) fn bots(&self) -> Vec<Arc<BotStatus>> {
-        self.bots.lock().unwrap().clone()
     }
 
     /// 往回保留的那一段日志，供页面刚打开时补齐。

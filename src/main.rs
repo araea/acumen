@@ -79,6 +79,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             _ => return Err(format!("未知参数：{arg}；使用 --help 查看用法").into()),
         }
     }
+    let ui_requested = options.ui;
     plugins::console::set_options(options);
     let config_path = "config.toml";
     release::refresh().await;
@@ -223,6 +224,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     // 启动 Bots
     let mut active_bots = 0;
+    let headless = !ui_requested || !plugins::enabled(&app_config, "console");
     let mut bot_configs = app_config.bots;
     if console {
         if let Some(bot) = bot_configs.iter_mut().find(|b| b.protocol == "console") {
@@ -289,6 +291,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
 
     info!("激活 Bot 数量: {}。按 Ctrl+C 退出。", active_bots);
+
+    // 显式关闭控制台的部署也能向管理命令报告本次启动成功。
+    if headless && release::managed()
+        && let Ok(dir) = storage::data_path("console")
+    {
+        let pid = std::process::id().to_string().into_bytes();
+        if let Err(error) = storage::write_atomic_private_async(dir.join("headless"), pid).await {
+            warn!("写入就绪标记失败：{error}");
+        }
+    }
 
     // 等待退出信号 (优雅关闭): 同时监听 SIGINT (Ctrl+C) 与 SIGTERM (kill/systemd stop)
     #[cfg(unix)]

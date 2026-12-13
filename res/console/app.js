@@ -1696,14 +1696,18 @@
     powerInfo.available = Boolean(data.power?.available);
     powerInfo.panel = data.power?.panel ?? null;
     powerInfo.version = data.app.version;
-    const health = !data.bots.length
-      ? { label: "等待连接", title: "还差一步就能开始", note: "添加实现端连接并重启，知微就能开始处理消息。", tone: "warning" }
+    const offline = (data.offline || []).map((bot) =>
+      platformName(bot.platform) + (bot.connected ? " 账号未上线" : " 事件连接已断开"));
+    const health = offline.length
+      ? { label: "等待恢复", title: data.bots.length + " 个账号在线", note: offline.join("，"), tone: "warning" }
+      : !data.bots.length
+      ? { label: "等待连接", title: "还没有账号在线", note: "请检查实现端的连接设置和账号登录状态。", tone: "warning" }
       : data.plugins.pending
         ? { label: "需要重启", title: `${data.plugins.pending} 个插件等待重启`, note: "其余服务运行正常，重启后即可完成应用。", tone: "warning" }
         : { label: "运行正常", title: `${data.bots.length} 个账号在线`, note: `${data.plugins.on} 个插件已启用`, tone: "success" };
     // 只有要处理的时候才出现一枚实心按钮；平常的重启 / 停止退成描边，焦点留给状态本身。
     const primary = !data.bots.length
-      ? h`<a class="btn btn-filled" href="#/settings/connections">${icon("add")}添加连接</a>`
+      ? h`<a class="btn btn-filled" href="#/settings/connections">${icon("hub")}查看连接</a>`
       : "";
     /* 读数带只有三格：标签在上、数字在下，注脚留在宽屏（窄屏挤成两行反而更乱）。
        连续运行挪进了页头的副标题——它是「什么时候起的」，不是这一页要回答的事。 */
@@ -1723,7 +1727,7 @@
             </span>
           </li>`
         )}</ul>`
-      : h`<p class="stage-empty">${icon("hub")}<span>还没有在线账号。添加连接并重启后，就能在这里看到状态。</span></p>`;
+      : h`<p class="stage-empty">${icon("hub")}<span>账号上线后，这里会显示连接状态。</span></p>`;
 
     return h`<div class="page home-page">
       <header class="page-head">

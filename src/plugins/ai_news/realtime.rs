@@ -252,7 +252,7 @@ async fn poll_once(ctx: Context, writer: LockedWriter, cfg: AiNewsConfig) {
     if cfg.fold_same_event && !stamped.is_empty() {
         let feed: Vec<Item> = stamped.iter().map(|s| s.item.clone()).collect();
         for target in statuses.keys() {
-            state::backfill_text(target.state_id(), feed.clone()).await;
+            state::backfill_text(target.state_id(), &feed).await;
         }
     }
 

@@ -19,6 +19,7 @@ use toml::Value as Toml;
 pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
     let router: Router<Arc<Console>> = Router::new()
         .route("/overview", get(overview))
+        .route("/health", get(health))
         .route("/plugins", get(plugins))
         .route("/plugins/{name}", get(plugin_detail))
         .route("/plugins/{name}/enabled", post(set_enabled))
@@ -146,36 +147,52 @@ async fn overview(State(console): State<Arc<Console>>) -> Response {
         (get_plugins().len(), on, pending)
     };
 
-    let bots: Vec<Value> = console
-        .bots()
-        .iter()
-        .map(|bot| {
-            let login = bot.login_user.get();
-            json!({
-                "adapter": bot.adapter,
-                "platform": bot.platform,
-                "id": login.id,
-                "name": login.name,
-                "nick": login.nick,
-                "avatar": avatar_for(&bot.platform, &login.id, login.avatar.as_deref()),
-            })
-        })
-        .collect();
+    let mut data = connection_status(&console);
+    data["plugins"] = json!({ "total": total, "on": on, "pending": pending });
+    data["messages"] = json!({ "today": today, "week": week, "people": today_people });
+    data["console"] = json!({ "address": console.url.split("?t=").next().unwrap_or_default() });
+    data["power"] = power_state(&console);
+    Json(data).into_response()
+}
 
-    Json(json!({
+/// 管理命令与总览共用即时状态。无需读消息库或发出新的 Satori 请求。
+async fn health(State(console): State<Arc<Console>>) -> Json<Value> {
+    Json(connection_status(&console))
+}
+
+fn connection_status(console: &Console) -> Value {
+    let mut bots = Vec::new();
+    let (pending, logins) = crate::adapters::satori::connection_snapshot();
+    let mut offline: Vec<_> = pending
+        .into_iter()
+        .map(|id| json!({ "platform": if id == "satori_qq" { "red" } else { "wechat" }, "connected": false }))
+        .collect();
+    for (bot, writer) in logins {
+        if !writer.online() {
+            offline.push(json!({ "platform": bot.platform, "connected": writer.events_live() }));
+            continue;
+        }
+        let login = bot.login_user.get();
+        bots.push(json!({
+            "adapter": bot.adapter,
+            "platform": bot.platform,
+            "id": login.id,
+            "name": login.name,
+            "nick": login.nick,
+            "avatar": avatar_for(&bot.platform, &login.id, login.avatar.as_deref()),
+        }));
+    }
+    json!({
         "app": {
             "name": super::assets::APP_NAME,
             "version": env!("CARGO_PKG_VERSION"),
             "started": console.started_at(),
+            "pid": std::process::id(),
             "uptime": console.uptime_seconds(),
         },
         "bots": bots,
-        "plugins": { "total": total, "on": on, "pending": pending },
-        "messages": { "today": today, "week": week, "people": today_people },
-        "console": { "address": console.url.split("?t=").next().unwrap_or_default() },
-        "power": power_state(&console),
-    }))
-    .into_response()
+        "offline": offline,
+    })
 }
 
 /// 总览里「这一页能不能把知微停下来」那一格。

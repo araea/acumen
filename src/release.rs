@@ -533,8 +533,8 @@ fn progress(version: &str, got: usize, total: Option<u64>, speed: f64) -> String
 /// 先把新程序写在旁边、跑一次 `--version`，对上了才换上去。换上一个跑不起来的文件，
 /// 重启之后就起不来了。
 async fn stage(target: &Path, binary: Vec<u8>, version: &str) -> Result<()> {
-    let staged = target.with_file_name("acumen.new");
-    tokio::fs::write(&staged, &binary)
+    let staged = target.with_file_name(format!("acumen.new.{}", std::process::id()));
+    tokio::fs::write(&staged, binary)
         .await
         .with_context(|| format!("写不进 {}", staged.display()))?;
     set_mode(&staged, 0o700)?;
@@ -865,7 +865,26 @@ fn remember_home() -> std::io::Result<()> {
 async fn install_keeper() -> Result<()> {
     use tokio::io::AsyncWriteExt;
     let script = format!(
-        "cat > {KEEPER_PATH}.new && chmod 755 {KEEPER_PATH}.new && mv -f {KEEPER_PATH}.new {KEEPER_PATH} && sh {KEEPER_PATH} restart"
+        r#"set -e
+dst={KEEPER_PATH}
+tmp=/data/adb/.acumen-keeper.$$
+trap 'rm -f "$tmp" "$tmp.old"' EXIT
+umask 077
+cat > "$tmp"
+sh -n "$tmp"
+chmod 755 "$tmp"
+if [ -f "$dst" ]; then cp -p "$dst" "$tmp.old"; fi
+mv -f "$tmp" "$dst"
+if ! sh "$dst" restart; then
+    if [ -f "$tmp.old" ]; then
+        mv -f "$tmp.old" "$dst"
+        sh "$dst" restart
+    else
+        rm -f "$dst"
+    fi
+    echo "新版守护启动失败，已回退" >&2
+    exit 1
+fi"#
     );
     let mut child = tokio::process::Command::new("su")
         .args(["-c", &script])
@@ -990,6 +1009,7 @@ pub async fn command(arg: &str) -> Option<i32> {
                 Ok(()) => {
                     if let Err(error) = remember_home() {
                         eprintln!("安装目录记不下来：{error}");
+                        return Some(2);
                     }
                     0
                 }

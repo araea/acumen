@@ -195,6 +195,8 @@ pub struct SatoriClient {
     console: bool,
     /// 这条 writer 对应的事件会话仍然在线；后台敏感操作不能使用目录里保留的旧连接。
     events_live: AtomicBool,
+    /// 事件通道可以先于账号上线，也可以在掉登录时继续应答 PING。
+    login_online: AtomicBool,
     /// `READY` / `META` 下发的代理路由前缀，决定哪些平台链接要经 `/v1/proxy` 取。
     proxy_urls: RwLock<Arc<Vec<String>>>,
     /// 登录声明的标准方法（`login.features`）。还没拿到（或实现端没声明）时为空，
@@ -263,6 +265,7 @@ impl SatoriClient {
             http,
             console: false,
             events_live: AtomicBool::new(false),
+            login_online: AtomicBool::new(false),
             proxy_urls: RwLock::new(Arc::new(Vec::new())),
             features: RwLock::default(),
             limits: RwLock::default(),
@@ -277,6 +280,7 @@ impl SatoriClient {
             http: crate::http::client(),
             console: true,
             events_live: AtomicBool::new(false),
+            login_online: AtomicBool::new(false),
             proxy_urls: RwLock::new(Arc::new(Vec::new())),
             features: RwLock::default(),
             limits: RwLock::default(),
@@ -410,6 +414,16 @@ impl SatoriClient {
 
     pub(crate) fn events_live(&self) -> bool {
         self.events_live.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn online(&self) -> bool {
+        self.events_live() && self.login_online.load(Ordering::Acquire)
+    }
+
+    fn update_online(&self, login: &Value) {
+        if let Some(status) = login.get("status").and_then(Value::as_i64) {
+            self.login_online.store(status == 1, Ordering::Release);
+        }
     }
 
     /// 在已绑定线路上发一次，不查全局 ID 目录，不自动重试。
@@ -591,6 +605,7 @@ impl SatoriClient {
 /// 同时连着几个实现端（satori-qq、satori-wx）时，每条连接都登记在这里。
 #[derive(Clone)]
 struct Route {
+    module: Option<String>,
     client: Arc<SatoriClient>,
     bot: Arc<BotStatus>,
 }
@@ -604,18 +619,42 @@ fn routes() -> std::sync::MutexGuard<'static, Vec<Route>> {
 }
 
 /// 连上（或重连上）一个实现端时登记；同一地址只留最新的一份。
-fn register_route(client: Arc<SatoriClient>, bot: Arc<BotStatus>) {
+fn register_route(client: Arc<SatoriClient>, bot: Arc<BotStatus>, module: Option<String>) {
     let mut routes = routes();
-    routes.retain(|route| route.client.connection_key() != client.connection_key());
-    routes.push(Route { client, bot });
+    routes.retain(|route| {
+        route.client.connection_key() != client.connection_key()
+            && (module.is_none() || route.module != module)
+    });
+    routes.push(Route {
+        client,
+        bot,
+        module,
+    });
+}
+
+/// 已安装的模块可能还没收到第一帧 READY，不能因为另一个账号在线就报双端正常。
+pub(crate) fn connection_snapshot() -> (Vec<&'static str>, Vec<(Arc<BotStatus>, LockedWriter)>) {
+    let routes = routes();
+    let pending = module::expected()
+        .filter(|id| {
+            !routes
+                .iter()
+                .any(|route| route.module.as_deref() == Some(*id))
+        })
+        .collect();
+    (pending, route_logins(&routes))
+}
+
+fn route_logins(routes: &[Route]) -> Vec<(Arc<BotStatus>, LockedWriter)> {
+    routes
+        .iter()
+        .map(|route| (route.bot.clone(), route.client.clone()))
+        .collect()
 }
 
 /// 现在连着的每条连接及其登录：不等收到事件就要往外发的（控制台试发）用它挑线路。
 pub fn logins() -> Vec<(Arc<BotStatus>, LockedWriter)> {
-    routes()
-        .iter()
-        .map(|route| (route.bot.clone(), route.client.clone()))
-        .collect()
+    route_logins(&routes())
 }
 
 /// 目录：每个频道、群、用户 ID 是在哪条连接上见到的（值是 `connection_key`）。
@@ -1080,9 +1119,15 @@ pub async fn run_bot_loop(
         // 跟随模块的连接每轮现读端口与令牌：模块管理页里改了，下次重连就换过来。
         let config = match module::resolve(&bot_config).await {
             Ok(config) => config,
-            Err(reason) => {
+            Err(module::Unavailable::Skip(reason)) => {
                 info!(target: LOG_TARGET, "{reason}。");
                 return;
+            }
+            Err(module::Unavailable::Retry(reason)) => {
+                warn!(target: LOG_TARGET, "{reason}，{backoff:?} 后重试。");
+                tokio::time::sleep(backoff).await;
+                backoff = (backoff * 2).min(Duration::from_mins(1));
+                continue;
             }
         };
         let endpoint = config.url.clone().unwrap_or_default();
@@ -1138,11 +1183,16 @@ async fn connect_and_listen(
     let endpoint = normalize_endpoint(config.url.as_deref().ok_or("Satori URL 未配置")?)?;
     let events_url = events_url(&endpoint)?;
     let request = events_url.into_client_request()?;
-    let (stream, _) = connect_async(request).await?;
+    // 冻结的进程仍能完成 TCP 握手，却不会处理 WebSocket 升级。
+    // READY 的超时只覆盖 IDENTIFY 之后，这里单独覆盖 DNS、TCP、TLS 与升级。
+    let handshake = if is_loopback_http(&endpoint) { 8 } else { 30 };
+    let (stream, _) = tokio::time::timeout(Duration::from_secs(handshake), connect_async(request))
+        .await
+        .map_err(|_| "Satori WebSocket 握手超时")??;
     let (mut ws_write, mut ws_read) = stream.split();
 
     // 出站帧统一走一条队列：心跳任务和事件循环都只是往队列里投递。
-    let (outbound, mut outbound_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (outbound, mut outbound_rx) = tokio::sync::mpsc::channel::<String>(8);
     let _writer_task = AbortTask(tokio::spawn(async move {
         while let Some(text) = outbound_rx.recv().await {
             if ws_write.send(WsMessage::Text(text.into())).await.is_err() {
@@ -1162,7 +1212,7 @@ async fn connect_and_listen(
         identify_body["sn"] = json!(sn);
         info!(target: LOG_TARGET, "Satori [{}] 尝试从 sn={} 恢复会话。", endpoint, sn);
     }
-    outbound.send(json!({"op": OP_IDENTIFY, "body": identify_body}).to_string())?;
+    outbound.try_send(json!({"op": OP_IDENTIFY, "body": identify_body}).to_string())?;
 
     let ready = tokio::time::timeout(Duration::from_secs(10), async {
         while let Some(frame) = ws_read.next().await {
@@ -1177,8 +1227,8 @@ async fn connect_and_listen(
         Err("Satori 在 READY 前关闭连接".into())
     })
     .await
-    .map_err(|_| BotError::from("等待 Satori READY 超时"))
-    .and_then(|result| result);
+    // 超时可能只是宿主正在恢复，保留游标供下轮补推。
+    .map_err(|_| BotError::from("等待 Satori READY 超时"))?;
     let ready = match ready {
         Ok(ready) => ready,
         Err(error) => {
@@ -1216,9 +1266,12 @@ async fn connect_and_listen(
     let writer = Arc::new(SatoriClient::new(endpoint.clone(), token));
     writer.set_proxy_urls(proxy_urls(&ready));
     writer.set_features(login);
+    // 部分第三方实现端不声明 status，保留它们以 READY 表示在线的约定。
+    writer.login_online.store(true, Ordering::Release);
+    writer.update_online(login);
     writer.events_live.store(true, Ordering::Release);
     let _live = LiveSession(writer.clone());
-    register_route(writer.clone(), bot_status.clone());
+    register_route(writer.clone(), bot_status.clone(), config.module.clone());
     // 有些实现端的登录快照不带头像（旧版知言就是其中之一）。账号自己就是一个可查的
     // User，连上后补一次即可；查不到、没声明 user.get 或地址不是 http(s) 时静默作罢，
     // 登录快照不受影响。拿到后控制台与头像缓存会自然跟上。
@@ -1276,7 +1329,7 @@ async fn connect_and_listen(
             let ping = json!({"op": OP_PING, "body": {}}).to_string();
             loop {
                 tokio::time::sleep(HEARTBEAT_INTERVAL).await;
-                if outbound.send(ping.clone()).is_err() {
+                if outbound.try_send(ping.clone()).is_err() {
                     break;
                 }
             }
@@ -1318,7 +1371,7 @@ async fn listen(
             tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
         >,
     >,
-    outbound: &tokio::sync::mpsc::UnboundedSender<String>,
+    outbound: &tokio::sync::mpsc::Sender<String>,
     writer: &LockedWriter,
     bot_status: &Arc<BotStatus>,
     global_config: &Arc<RwLock<AppConfig>>,
@@ -1367,18 +1420,18 @@ async fn listen(
                             continue;
                         }
                         match body.get("type").and_then(Value::as_str) {
-                            Some("login-updated" | "login-removed") => {
+                            Some("login-added" | "login-updated" | "login-removed") => {
                                 if body["type"] == "login-removed" {
                                     return Ok(());
                                 }
                                 if let Some(login) = body.get("login") {
                                     writer.set_features(login);
+                                    writer.update_online(login);
                                     note_login_status(login, &mut login_status);
                                 }
                                 apply_login_update(body, bot_status);
                                 continue;
                             }
-                            Some("login-added") => continue,
                             _ => {}
                         }
                         let event = match normalize_event(body, bot_status, &writer.resources()) {
@@ -1426,7 +1479,7 @@ async fn listen(
                     }
                     // 协议里 PING 由应用发出，这里回 PONG 只是兼容反向心跳的实现端。
                     Some(OP_PING) => {
-                        outbound.send(json!({"op": OP_PONG, "body": {}}).to_string())?;
+                        outbound.try_send(json!({"op": OP_PONG, "body": {}}).to_string())?;
                     }
                     Some(OP_PONG) => {
                         pong_deadline = tokio::time::Instant::now() + Duration::from_secs(30);
@@ -2225,6 +2278,22 @@ fn readable_chunks_prefer_group_boundaries_over_mid_line_spaces() {
 mod contract_tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn online_requires_a_live_session_and_login() {
+        let writer = Arc::new(SatoriClient::new("http://127.0.0.1:3001".into(), None));
+        writer.update_online(&json!({"status": 1}));
+        assert!(!writer.online());
+        let session = LiveSession(writer.clone());
+        writer.events_live.store(true, Ordering::Release);
+        assert!(writer.online());
+        writer.update_online(&json!({"status": 0}));
+        assert!(!writer.online());
+        writer.update_online(&json!({"status": 1}));
+        assert!(writer.online());
+        drop(session);
+        assert!(!writer.online());
+    }
 
     fn bot() -> BotStatus {
         BotStatus {

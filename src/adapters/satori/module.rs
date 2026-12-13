@@ -1,10 +1,10 @@
 //! 跟随本机的 Satori 模块：知弦（`satori_qq`）与知言（`satori_wx`）。
 //!
 //! 两个模块把端口与令牌存在 root 才读得到的模块目录里，用户在模块管理页改了令牌，
-//! 这边不该跟着手抄一遍。所以每次连接前经 `su` 现读一次；读不到（没 root、没装模块）
-//! 时退回默认端口、不带令牌，和以前手写 `url` 的效果一样。
+//! 这边不该跟着手抄一遍。所以每次连接前经 `su` 现读一次；确认未安装才跳过，暂时读不到时退避重试。
 
 use crate::config::BotConfig;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// 一次读到的模块设置。
@@ -23,20 +23,23 @@ struct Known {
     label: &'static str,
     file: &'static str,
     default_port: u16,
+    expected: AtomicBool,
 }
 
-const KNOWN: &[Known] = &[
+static KNOWN: [Known; 2] = [
     Known {
         id: "satori_qq",
         label: "知弦（satori-qq）",
         file: "config.json",
         default_port: 3001,
+        expected: AtomicBool::new(false),
     },
     Known {
         id: "satori_wx",
         label: "知言（satori-wx）",
         file: "satori-wx.conf",
         default_port: 5601,
+        expected: AtomicBool::new(false),
     },
 ];
 
@@ -44,22 +47,45 @@ fn known(id: &str) -> Option<&'static Known> {
     KNOWN.iter().find(|k| k.id == id)
 }
 
-/// 连接这一轮要用的地址与令牌。`Err` 是「这条连接现在不用连」的原因（模块没装）。
-pub(super) async fn resolve(config: &BotConfig) -> Result<BotConfig, String> {
+pub(super) fn expected() -> impl Iterator<Item = &'static str> {
+    KNOWN
+        .iter()
+        .filter(|spec| spec.expected.load(Ordering::Relaxed))
+        .map(|spec| spec.id)
+}
+
+pub(super) enum Unavailable {
+    Skip(String),
+    Retry(String),
+}
+
+/// 确认未安装的可选模块不需要轮询。su 超时或配置暂不可读不能让适配器永久退出。
+pub(super) async fn resolve(config: &BotConfig) -> Result<BotConfig, Unavailable> {
     let Some(id) = config.module.as_deref() else {
         return Ok(config.clone());
     };
     let Some(spec) = known(id) else {
-        return Err(format!(
-            "不认识的模块「{id}」；现在只有 satori_qq 与 satori_wx"
-        ));
+        return Err(Unavailable::Skip(format!("不认识的模块「{id}」")));
     };
-    let module = read(spec).await;
+    let found = read(spec).await;
+    spec.expected.store(
+        found.as_ref().is_none_or(|m| m.installed && !m.disabled),
+        Ordering::Relaxed,
+    );
+    let module = found.ok_or_else(|| {
+        Unavailable::Retry(format!("暂时读不到{}的设置，请检查 root 授权", spec.label))
+    })?;
     if !module.installed {
-        return Err(format!("没装{}，这条连接先不连", spec.label));
+        return Err(Unavailable::Skip(format!(
+            "没装{}，这条连接先不连",
+            spec.label
+        )));
     }
     if module.disabled {
-        crate::warn!(target: super::LOG_TARGET, "{}在 root 管理器里被关掉了，重新打开并重启手机后才连得上。", spec.label);
+        return Err(Unavailable::Skip(format!(
+            "{}已在 root 管理器中关闭",
+            spec.label
+        )));
     }
     let mut resolved = config.clone();
     if resolved.url.as_deref().is_none_or(str::is_empty) {
@@ -73,7 +99,7 @@ pub(super) async fn resolve(config: &BotConfig) -> Result<BotConfig, String> {
 }
 
 /// 模块目录是 root 0700，普通应用连遍历都不行，只能经 su 读。
-async fn read(spec: &Known) -> Module {
+async fn read(spec: &Known) -> Option<Module> {
     let dir = format!("/data/adb/modules/{}", spec.id);
     let script = format!(
         "[ -d {dir} ] || exit 3; [ -f {dir}/disable ] && echo '#disabled'; cat {dir}/{file} 2>/dev/null",
@@ -85,21 +111,21 @@ async fn read(spec: &Known) -> Module {
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true)
         .output();
-    // 没有 su 或没给授权：知弦按默认端口照连（交给连接本身去报错），知言就不去碰了。
+    // 知弦允许没有 config.json 的默认安装。知言始终需要配置。
     let unknown = Module {
         installed: spec.id == "satori_qq",
         ..Module::default()
     };
     let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(8), run).await else {
-        return unknown;
+        return unknown.installed.then_some(unknown);
     };
     if output.status.code() == Some(3) {
-        return Module::default();
+        return Some(Module::default());
     }
     if !output.status.success() && output.stdout.is_empty() {
-        return unknown;
+        return unknown.installed.then_some(unknown);
     }
-    parse(spec.id, &String::from_utf8_lossy(&output.stdout))
+    Some(parse(spec.id, &String::from_utf8_lossy(&output.stdout)))
 }
 
 fn parse(id: &str, text: &str) -> Module {

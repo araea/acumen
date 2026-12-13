@@ -68,8 +68,7 @@ register_plugins!(
         scoped: false,
         summary: "把运行状况、插件配置、搭话与日志摆到本机网页上；只绑回环地址并要口令",
         keywords: &["控制台", "网页", "面板", "本机网页"],
-        on_init: Some(console::init),
-        on_connected: Some(console::on_connected)
+        on_init: Some(console::init)
     },
     logger {
         config: logger::LoggerConfig,

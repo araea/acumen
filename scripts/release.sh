@@ -19,7 +19,8 @@ tag=v$version
 asset=acumen-termux-aarch64.gz
 
 cargo build --release --locked
-rm -rf dist && mkdir dist
+mkdir -p dist
+assets=(dist/install.sh dist/update.json "dist/$asset")
 cp scripts/install.sh dist/install.sh
 
 # 手机打印 App 是独立仓库，默认放在同级目录；有就顺手把 APK 附到这次 Release。
@@ -29,6 +30,7 @@ if [[ -x "$print_home/build.sh" ]]; then
     (cd "$print_home" && ./build.sh)
     app_version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$print_home/AndroidManifest.xml" | head -n 1)
     cp "$print_home/build/ZhimeiPrint.apk" "dist/zhimei-print-$app_version.apk"
+    assets+=("dist/zhimei-print-$app_version.apk")
 else
     echo "没有找到 $print_home，发布包不带打印 App（App 独立在 araea/zhimei-print）" >&2
 fi
@@ -46,8 +48,11 @@ notes=$(awk -v v="$version" '
     on { print }
 ' CHANGELOG.md | sed '/./,$!d')
 [[ -n $notes ]] || { echo "CHANGELOG.md 里没有 $version 这一节" >&2; exit 1; }
-summary=$(printf '%s\n' "$notes" | sed -n 's/^- //p' | head -n 3 \
-    | sed 's/：.*//; s/\*\*//g' | paste -sd '；' -)
+summary=$(printf '%s\n' "$notes" | awk '
+    /^- / && n < 3 {
+        sub(/^- /, ""); sub(/(：|。).*/, ""); gsub(/\*\*/, "")
+        printf "%s%s", (n++ ? "；" : ""), $0
+    }')
 
 # 清单签名：已装的实例会经第三方加速站取清单和可执行文件，只认这把私钥签过的。
 # 私钥丢了，老版本就再也认不出新清单（只能重装），务必备份。
@@ -70,14 +75,11 @@ if [[ $binary == dist/.acumen ]]; then unlink "$binary"; fi
 rm -f dist/.raw.gz
 gzip -t "dist/$asset"
 
-# 离线安装包另存到手机的下载目录，方便直接发给别人；旧版本的顺手删掉。
+# 仅正式发布时刷新本版本副本，保留用户下载的其他版本。
 share=/storage/emulated/0/Download
-if [[ -d $share && -w $share ]]; then
-    find "$share" -maxdepth 1 -name 'acumen-*.gz' ! -name "acumen-$version.gz" -delete
+if [[ ${1:-} != --dry-run && -d $share && -w $share ]]; then
     cp "dist/$asset" "$share/acumen-$version.gz"
-    echo "离线安装包：$share/acumen-$version.gz"
-else
-    echo "下载目录写不进去（termux-setup-storage 授权存储），离线安装包只在 dist/$asset" >&2
+    echo "离线安装包已保存到 $share/acumen-$version.gz"
 fi
 
 jq -n --arg version "$version" --arg sha "$sha" --arg notes "$summary" --arg signature "$signature" \
@@ -87,10 +89,5 @@ ls -la dist
 
 if [[ ${1:-} == --dry-run ]]; then exit 0; fi
 git push origin HEAD
-# 经代理连 api.github.com 偶尔会断（unexpected EOF），断了就清掉半截的再来。
-for attempt in 1 2 3; do
-    gh release create "$tag" dist/* --target "$(git rev-parse HEAD)" --title "$tag" --notes "$notes" && exit 0
-    gh release delete "$tag" --yes >/dev/null 2>&1
-    sleep 5
-done
-exit 1
+# 上传中断时保留远端发布，核对附件后再补传。
+gh release create "$tag" "${assets[@]}" --target "$(git rev-parse HEAD)" --title "$tag" --notes "$notes"

@@ -70,7 +70,7 @@ bot_pid() {
     local pid exe
     # runit 托管时以它记下的 PID 为准（可执行文件被替换过，路径会对不上）。
     pid=$(cat "$SV/supervise/pid" 2>/dev/null)
-    if [[ -n $pid && $(readlink "/proc/$pid/exe" 2>/dev/null) == "$APP"/acumen* ]]; then
+    if [[ $pid =~ ^[0-9]+$ ]] && exe=$(readlink "/proc/$pid/exe" 2>/dev/null) && [[ ${exe% (deleted)} == "$EXE" ]]; then
         echo "$pid"
         return 0
     fi
@@ -119,9 +119,13 @@ reap_browsers() {
 # ---------------------------------------------------------------- 服务 ---
 
 write_if_changed() { # 路径 内容 权限
-    [[ -f $1 && $(cat "$1") == "$2" ]] && return
-    mkdir -p "$(dirname "$1")"
-    printf '%s\n' "$2" > "$1.new" && chmod "$3" "$1.new" && mv -f "$1.new" "$1"
+    if [[ -f $1 && $(cat "$1") == "$2" ]]; then
+        [[ -x $1 || $3 != 755 ]] || chmod "$3" "$1" || die "不可执行：$1"
+        return
+    fi
+    local staging=$1.new.$$
+    mkdir -p "${1%/*}" && printf '%s\n' "$2" > "$staging" && chmod "$3" "$staging" &&
+        mv -f "$staging" "$1" || die "写入失败：$1"
 }
 
 # svlogd 只清理自己滚出来的 @*.s；旧版本挂过日志处理器时留下的 @*.u 它一辈子不碰，
@@ -136,9 +140,10 @@ prune_logs() { # 目录 保留份数
 }
 
 ensure_service() {
+    local quoted=${APP//\'/\'\\\'\'}
     # 安装目录写进服务的环境里：runit 不读 .bashrc，不写的话脚本得靠记下的那份路径。
     write_if_changed "$SV/run" "#!$PREFIX/bin/sh
-export ACUMEN_HOME='$APP'
+export ACUMEN_HOME='$quoted'
 exec $PREFIX/bin/acumen serve 2>&1" 755
     # runsv 自己没有退避：一起来就退的情况（配置写坏了）会每秒重试一次，这里秒退就歇 20 秒。
     # 正常退出与被信号停下的不歇。
@@ -158,7 +163,7 @@ n5" 644
     prune_logs "$LOGDIR" 5
     # 管理面板：同一个可执行文件的 --panel，很轻，常开；知微停了它还在。
     write_if_changed "$PANEL/run" "#!$PREFIX/bin/sh
-export ACUMEN_HOME='$APP'
+export ACUMEN_HOME='$quoted'
 exec $PREFIX/bin/acumen panel 2>&1" 755
     # 被信号收走（sv down / stop --all）是有人让它停的，立刻让位；只有异常退出才歇 10 秒。
     write_if_changed "$PANEL/finish" "#!$PREFIX/bin/sh
@@ -188,20 +193,33 @@ bot_url() { head -n 1 "$URL_FILE" 2>/dev/null; }
 panel_url() {
     local url
     url=$(head -n 1 "$PANEL_URL_FILE" 2>/dev/null)
-    [[ -n $url ]] && curl -s -o /dev/null -m 2 --noproxy '*' "${url%%\?*}" && echo "$url"
+    [[ -n $url ]] && curl -fs -o /dev/null -m 2 --noproxy '*' "${url%%\?*}" && echo "$url"
 }
 
 console_url() { panel_url || bot_url; }
 
-# 等控制台写下新地址并能打开。$1 是启动前的时刻。
+# URL 文件包含已编码口令。通过 stdin 交给 curl，进程参数中不出现口令。
+health() {
+    local url=$1
+    [[ $url == http*://*/\?t=* ]] || return 1
+    curl -fsS -m 3 --noproxy '*' --config - 2>/dev/null <<EOF
+url = "${url%%\?*}api/health?t=${url##*t=}"
+EOF
+}
+
+# 只认 runit 正在托管的进程。旧地址文件或同端口的其他服务不能通过检查。
 wait_ready() {
-    local since=$1 i url
+    local i url pid
     for ((i = 0; i < 90; i++)); do
-        if [[ -s $URL_FILE ]] && (( $(stat -c %Y "$URL_FILE") >= since )); then
+        if pid=$(bot_pid); then
+            [[ -f $APP/data/console/headless && $(< "$APP/data/console/headless") == "$pid" ]] && return 0
             url=$(bot_url)
-            curl -s -o /dev/null -m 2 --noproxy '*' "${url%%\?*}" && return 0
+            if [[ -n $url ]] && health "$url" | jq -e --argjson pid "$pid" '.app.pid == $pid' >/dev/null; then
+                return 0
+            fi
+        elif ((i > 10)); then
+            return 1
         fi
-        bot_pid >/dev/null || { (( i > 10 )) && return 1; }
         sleep 1
     done
     return 1
@@ -211,26 +229,24 @@ wait_ready() {
 
 cmd_start() {
     installed
-    local quiet=0
+    local quiet=0 url
     [[ ${1:-} == -q || ${ACUMEN_NO_UI:-0} == 1 ]] && quiet=1
     ensure_service
     rm -f "$SV/down" "$PANEL/down"
     ensure_runsvdir || die "runit 没起来。先运行 acumen setup。"
     # 面板被 `acumen stop --all` 停过时，光删 down 文件不够：runsv 要一记 up 才会再起。
     [[ -e $PANEL/supervise/ok ]] && sv up acumen-panel >/dev/null 2>&1
+    ensure_keeper || warn "守护暂不可用，请运行 acumen setup 检查 root 授权。"
     if bot_pid >/dev/null; then
         say "知微已在运行。"
         (( quiet )) || { url=$(console_url); [[ -n $url ]] && open_url "$url"; }
         return 0
     fi
-    ensure_keeper
-    local since
-    since=$(date +%s)
-    sv up acumen >/dev/null
+    sv up acumen >/dev/null || die "无法启动 runit 服务。"
     printf '正在启动知微 %s …' "$(version)"
-    if wait_ready "$since"; then
+    if wait_ready; then
         printf ' %s好了%s\n' "$G" "$N"
-        (( quiet )) || open_url "$(console_url)"
+        (( quiet )) || { url=$(console_url); [[ -z $url ]] || open_url "$url"; }
         say "${D}acumen status 看状态，acumen log 看日志。${N}"
     else
         printf ' %s没起来%s\n' "$R" "$N"
@@ -296,17 +312,16 @@ cmd_restart() {
     installed
     # 服务停着（down 标记在）时，sv restart 什么也不会做：那就照启动来。
     if [[ -e $SV/down ]] || ! bot_pid >/dev/null; then cmd_start -q; return; fi
-    local since
-    since=$(date +%s)
-    sv restart acumen >/dev/null 2>&1 || { cmd_stop >/dev/null; cmd_start -q; return; }
+    sv -w 35 restart acumen >/dev/null 2>&1 || { cmd_stop >/dev/null; cmd_start -q; return; }
     printf '正在重启 …'
-    if wait_ready "$since"; then printf ' %s好了%s\n' "$G" "$N"; else printf ' %s没起来%s，看看 acumen log\n' "$R" "$N"; exit 1; fi
+    if wait_ready; then printf ' %s好了%s\n' "$G" "$N"; else printf ' %s没起来%s，看看 acumen log\n' "$R" "$N"; exit 1; fi
 }
 
 # runit 的入口（服务目录里的 run 调它）：备好环境再换成机器人本体。
 cmd_serve() {
     cd "$APP" || { echo "找不到安装目录 $APP：用 ACUMEN_HOME 指过去，或重新运行安装命令。"; exit 1; }
     date +%s > "$PREFIX/var/run/acumen.started"
+    rm -f "$APP/data/console/headless"
     export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost,::1"
     export no_proxy=$NO_PROXY
     # 机器人要能运行 #!/usr/bin/env 开头的脚本；从守护或小组件进来时环境里没有它。
@@ -348,7 +363,7 @@ cmd_wake() {
 keeper_alive() {
     local p
     p=$(cat "$KEEPER_PID" 2>/dev/null) || return 1
-    [[ -n $p ]] || return 1
+    [[ $p =~ ^[0-9]+$ && $p -gt 1 ]] || return 1
     kill -0 "$p" 2>/dev/null && return 0
     [[ $(kill -0 "$p" 2>&1) == *ermitted* ]]
 }
@@ -366,27 +381,31 @@ uptime_text() {
 
 cmd_status() {
     installed
-    local pid url token overview up
+    local pid url overview up
     say "${B}知微 $(version)${N}"
     if pid=$(bot_pid); then
         url=$(bot_url)
-        token=${url##*t=}
-        overview=$(curl -s -m 3 --noproxy '*' -H "Authorization: Bearer $token" "${url%%\?*}api/overview" 2>/dev/null)
+        overview=$(health "$url" | jq -ce --argjson pid "$pid" 'select(.app.pid == $pid)') || overview=''
         up=$(jq -r '.app.uptime // 0' <<< "$overview" 2>/dev/null)
         up=${up:-0}
-        ok "运行中（PID $pid${up:+，已运行 $(uptime_text "${up%.*}")}）"
         if [[ -n $overview ]]; then
+            ok "运行中（PID $pid，已运行 $(uptime_text "${up%.*}")）"
             local bots
             bots=$(jq -r '.bots[] | "\(.platform)：\(.name // .nick // .id)（\(.id)）"' <<< "$overview" 2>/dev/null)
             if [[ -n $bots ]]; then
                 while read -r line; do ok "已连上 $line"; done <<< "$bots"
             elif (( ${up%.*} < 20 )); then
-                ok "正在连接 QQ …"
+                say "  正在等待 Satori 登录 …"
             else
-                warn "还没连上 QQ：确认知弦模块已启用、QQ 已登录（acumen log 看连接日志）"
+                warn "暂无在线账号，检查模块、登录和 acumen log"
             fi
+            while read -r line; do
+                [[ -n $line ]] && warn "$line"
+            done < <(jq -r '.offline[] | "\(.platform)：" + (if .connected then "事件通道已接通，账号未上线" else "事件通道已断开，等待重连" end)' <<< "$overview")
+            ok "控制台 ${url%%\?*}（acumen ui 打开）"
+        else
+            warn "进程存在（PID $pid），控制台关闭或没有响应，无法确认连接。"
         fi
-        ok "控制台 ${url%%\?*}（acumen ui 打开）"
     elif [[ -e $SV/down ]]; then
         warn "已停止（acumen start 启动）"
     else
@@ -399,9 +418,18 @@ cmd_status() {
     if keeper_alive; then
         local st
         st=$(cat "$KEEPER_STATUS" 2>/dev/null)
-        ok "root 守护在岗：开机自启、被清理后自动拉回"
-        [[ $st == *wakelock=1* ]] && ok "唤醒锁已持有：熄屏也照常运行" || warn "唤醒锁没拿到：在 Termux 通知里点 Acquire wakelock"
-        [[ $st == *exempt=1* ]] && ok "已加入省电白名单" || warn "还不在省电白名单里"
+        local ts=0
+        [[ $st =~ ts=([0-9]+) ]] && ts=${BASH_REMATCH[1]}
+        if ((EPOCHSECONDS - ts > 150 || EPOCHSECONDS < ts)); then
+            warn "守护快照已过期，检查 acumen setup 或守护退避日志"
+        else
+            ok "root 守护在岗（快照距今 $((EPOCHSECONDS - ts)) 秒）"
+            [[ $st == *runit=1* ]] || warn "runit 监督树暂不可用"
+            if [[ ! -e $SV/down ]]; then
+                [[ $st == *wakelock=1* ]] && ok "Termux 已持有 CPU 唤醒锁" || warn "Termux 尚未持有唤醒锁"
+            fi
+            [[ $st == *exempt=1* ]] && ok "已加入省电白名单" || warn "未确认省电白名单"
+        fi
     else
         warn "root 守护没在跑：运行 acumen setup（需要给 Termux 授予 root）"
     fi
@@ -471,25 +499,27 @@ cmd_run() {
 
 # ---------------------------------------------------------------- 安装 ---
 
-pkg_missing() { ! dpkg -s "$1" 2>/dev/null | grep -q '^Status: install ok installed'; }
+pkg_missing() { [[ $(dpkg-query -W -f='${Status}' "$1" 2>/dev/null) != "install ok installed" ]]; }
 
 install_packages() {
     local want=(termux-services termux-tools procps curl jq ffmpeg poppler fontconfig-utils chromium) missing=() p
     for p in "${want[@]}"; do pkg_missing "$p" && missing+=("$p"); done
     if ((${#missing[@]} == 0)); then ok "依赖齐全"; return; fi
     say "  安装依赖：${missing[*]}（浏览器较大，第一次要几分钟）"
-    # chromium 在 x11 仓库里。
     if [[ " ${missing[*]} " == *" chromium "* ]] && pkg_missing x11-repo; then
-        yes | pkg install -y x11-repo >/dev/null 2>&1
+        pkg install -y x11-repo || return 1
     fi
-    yes | pkg install -y -o Dpkg::Options::=--force-confnew "${missing[@]}" 2>&1 | grep -E '^(E:|Err)' >&2
-    for p in "${missing[@]}"; do pkg_missing "$p" && warn "$p 没装上，稍后再运行一次 acumen setup"; done
+    pkg install -y -o Dpkg::Options::=--force-confold "${missing[@]}" || return 1
+    for p in "${missing[@]}"; do
+        if pkg_missing "$p"; then warn "$p 没装上"; return 1; fi
+    done
+    ok "依赖齐全"
 }
 
 # 卡片与截图里的中文。Android 自带的中日韩字体只有常规一档，粗体会被浏览器硬描粗，
 # 所以补上思源黑体与宋体的几档真字重。
 install_fonts() {
-    local dir=$PREFIX/share/fonts/acumen base f name got=0
+    local dir=$PREFIX/share/fonts/acumen base f name got=0 failed=0
     # 每项是「文件:家族:字重」；fontconfig 里已经有这一档（系统自带或别处装过）就不下载。
     local files=(
         "Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf:Noto Sans CJK SC:style=Regular"
@@ -504,25 +534,26 @@ install_fonts() {
         f=${f%%:*}
         name=${f##*/}
         for base in https://github.com/notofonts/noto-cjk/raw/main https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main; do
-            if curl -fsSL --retry 2 -m 600 -o "$dir/$name.part" "$base/$f" && [[ $(stat -c %s "$dir/$name.part") -gt 1000000 ]]; then
-                mv -f "$dir/$name.part" "$dir/$name"
+            if curl -fsSL --retry 2 -m 600 -o "$dir/$name.part" "$base/$f" && fc-scan "$dir/$name.part" >/dev/null 2>&1; then
+                mv -f "$dir/$name.part" "$dir/$name" || return 1
                 got=$((got + 1))
                 break
             fi
             rm -f "$dir/$name.part"
         done
-        [[ -s $dir/$name ]] || warn "字体 $name 没下载下来，稍后再运行一次 acumen setup"
+        [[ -s $dir/$name ]] || { warn "字体 $name 没下载下来"; failed=1; }
     done
-    ((got)) && fc-cache -f >/dev/null 2>&1
+    if ((got)); then fc-cache -f "$dir" >/dev/null 2>&1 || return 1; fi
+    ((failed == 0)) || return 1
     ok "中文字体就绪"
 }
 
 termux_properties() {
     local file=$HOME/.termux/termux.properties
-    mkdir -p "$HOME/.termux"
+    mkdir -p "$HOME/.termux" || return 1
     if ! grep -qE '^[[:space:]]*allow-external-apps[[:space:]]*=[[:space:]]*true' "$file" 2>/dev/null; then
         sed -i '/^[[:space:]]*allow-external-apps/d' "$file" 2>/dev/null
-        echo 'allow-external-apps = true' >> "$file"
+        echo 'allow-external-apps = true' >> "$file" || return 1
         termux-reload-settings >/dev/null 2>&1
     fi
 }
@@ -531,11 +562,10 @@ setup_root() {
     if ! has_root; then
         warn "没有 root：开机自启与被清理后的自动拉回用不了，知弦的令牌也读不到。"
         warn "在 KernelSU 管理器的「超级用户」里给 Termux 授权，再运行 acumen setup。"
-        return
+        return 1
     fi
-    su -c "dumpsys deviceidle whitelist +com.termux; cmd appops set com.termux RUN_ANY_IN_BACKGROUND allow; am set-standby-bucket com.termux active" </dev/null >/dev/null 2>&1
-    ok "Termux 已加入省电白名单"
-    if "$EXE" --install-keeper </dev/null; then ok "root 守护已装好：开机自启、被清理后自动拉回"; else warn "root 守护没装上"; fi
+    "$EXE" --install-keeper </dev/null || return 1
+    ok "root 守护已安装，开机与后台恢复由它负责"
     local mods
     mods=$(su -c 'for m in satori_qq satori_wx; do [ -d /data/adb/modules/$m ] && echo $m$([ -f /data/adb/modules/$m/disable ] && echo :off); done' </dev/null 2>/dev/null)
     case $mods in
@@ -543,20 +573,41 @@ setup_root() {
         *satori_qq*) ok "找到知弦（satori-qq）：端口与令牌自动跟随模块设置" ;;
         *) warn "没找到知弦（satori-qq）模块：在 KernelSU 里装上它、重启手机，再登录 QQ" ;;
     esac
-    [[ $mods == *satori_wx* ]] && ok "找到知言（satori-wx）：默认同时接入微信"
+    case $mods in
+        *satori_wx:off*) warn "知言（satori-wx）已关闭" ;;
+        *satori_wx*) ok "找到知言（satori-wx）：默认同时接入微信" ;;
+    esac
+    return 0
 }
 
 cmd_setup() {
     installed
     [[ -d /data/data/com.termux ]] || die "只支持安卓上的 Termux。"
     say "${B}检查运行环境${N}"
-    install_packages
-    install_fonts
-    termux_properties
-    "$EXE" --install-cli >/dev/null 2>&1
+    install_packages || die "安装依赖失败，请检查 Termux 软件源后重试。"
+    install_fonts || die "中文字体未就绪，检查网络后重试。"
+    termux_properties || die "Termux 外部命令设置失败。"
+    "$EXE" --install-cli >/dev/null || die "安装管理命令失败。"
     ensure_service
     ok "runit 服务就绪：进程崩了自动拉起"
-    setup_root
+    setup_root || die "root 守护未就绪，检查授权后重试。"
+}
+
+# 一键安装的最后一步。面板也是 acumen，不能用 pgrep 判断机器人是否正在运行。
+cmd_launch() {
+    local pid url
+    if pid=$(bot_pid) && [[ ! /proc/$pid/exe -ef $EXE ]]; then
+        cmd_restart || return 1
+    else
+        cmd_start -q || return 1
+    fi
+    pid=$(bot_pid) && [[ /proc/$pid/exe -ef $EXE ]] || die "运行中的程序与已安装版本不一致。"
+    wait_ready || die "服务尚未就绪。"
+    if [[ ${ACUMEN_NO_UI:-0} != 1 ]]; then
+        url=$(console_url)
+        [[ -z $url ]] || open_url "$url"
+    fi
+    return 0
 }
 
 cmd_uninstall() {
@@ -608,6 +659,7 @@ case "${1:-start}" in
     ui | web | open) shift; cmd_ui "$@" ;;
     update | upgrade) shift; cmd_update "$@" ;;
     setup) cmd_setup ;;
+    launch) cmd_launch ;;
     run) cmd_run ;;
     uninstall) shift; cmd_uninstall "$@" ;;
     serve) cmd_serve ;;
