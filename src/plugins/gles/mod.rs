@@ -3435,6 +3435,10 @@ static LAST_CLEAN: AtomicI64 = AtomicI64::new(0);
 const CLEAN_EVERY: i64 = 6 * 3600;
 
 async fn maybe_cleanup(c: &Config) {
+    // 即使关闭了自动清理，也把当前保留天数写进索引，手机 App 才能提示真实策略。
+    if let Err(error) = paper_index::remember_keep_days(&paper_root(), c.pdf_keep_days).await {
+        crate::warn!(target: "Plugin/GLES", "写纸单保留天数失败：{error}");
+    }
     if c.pdf_keep_days <= 0 {
         return;
     }

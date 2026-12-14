@@ -94,6 +94,9 @@ pub(crate) struct PackItemEntry {
 struct Index {
     version: i64,
     updated_at: i64,
+    /// 知微当前的纸单保留天数（0 = 不自动清理），供手机 App 直接提示清理策略。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pdf_keep_days: Option<i64>,
     papers: BTreeMap<String, Entry>,
     packs: BTreeMap<String, PackEntry>,
 }
@@ -122,6 +125,28 @@ pub(crate) async fn remember(root: &Path, name: &str, entry: Entry) -> Result<()
         let created = if entry.created > 0 { entry.created } else { entry.at };
         created >= oldest
     });
+    let raw = serde_json::to_vec(&index)?;
+    write_atomic_public(&path, &raw)
+        .map_err(|error| anyhow!("纸单索引写不进去（{}）：{error}", path.display()))?;
+    Ok(())
+}
+
+/// 把当前的纸单保留天数写进索引，App 的清理设置页据此显示真实策略。
+/// 索引损坏或版本不认识时不覆盖原文件，避免把未来版本的内容改坏。
+pub(crate) async fn remember_keep_days(root: &Path, days: i64) -> Result<()> {
+    let _guard = LOCK.lock().await;
+    let path = root.join(INDEX_FILE);
+    let mut index = if path.is_file() {
+        read(&path).await?
+    } else {
+        Index::default()
+    };
+    if index.version == VERSION && index.pdf_keep_days == Some(days) {
+        return Ok(());
+    }
+    index.version = VERSION;
+    index.pdf_keep_days = Some(days);
+    index.updated_at = now();
     let raw = serde_json::to_vec(&index)?;
     write_atomic_public(&path, &raw)
         .map_err(|error| anyhow!("纸单索引写不进去（{}）：{error}", path.display()))?;
@@ -336,6 +361,26 @@ mod tests {
         std::fs::remove_file(dir.join("打印包").join(name)).unwrap();
         prune(&dir).await.unwrap();
         assert!(packs(&dir).await.unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn keep_days_round_trips_without_touching_entries() {
+        let dir = std::env::temp_dir().join(format!("zhimei-keep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (name, fact) = entry("美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf", now());
+        remember(&dir, &name, fact).await.unwrap();
+        remember_keep_days(&dir, 7).await.unwrap();
+        let raw = std::fs::read(dir.join(INDEX_FILE)).unwrap();
+        let index: Index = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(index.pdf_keep_days, Some(7));
+        assert!(index.papers.contains_key(&name));
+        remember_keep_days(&dir, 0).await.unwrap();
+        let raw = std::fs::read(dir.join(INDEX_FILE)).unwrap();
+        let index: Index = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(index.pdf_keep_days, Some(0));
+        assert!(index.papers.contains_key(&name));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
