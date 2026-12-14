@@ -61,6 +61,8 @@ pub(crate) struct PackEntry {
     /// 这一批最早一张单的出单时间（Unix 秒）。
     pub created: i64,
     pub pages: u32,
+    /// 合并时每份纸单排了几份；旧索引没有这一项时按 1 算。
+    pub copies: u32,
     pub items: Vec<PackItemEntry>,
     /// 这条清单写入时刻（Unix 秒）。
     pub at: i64,
@@ -315,6 +317,7 @@ mod tests {
             path: format!("打印包/{name}"),
             created: now(),
             pages: 3,
+            copies: 2,
             items: vec![PackItemEntry {
                 name: "美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf".into(),
                 path: "2026-12/美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf".into(),
@@ -327,6 +330,7 @@ mod tests {
         remember_pack(&dir, name, entry).await.unwrap();
         let read_back = packs(&dir).await.unwrap();
         assert_eq!(read_back[name].pages, 3);
+        assert_eq!(read_back[name].copies, 2);
         assert_eq!(read_back[name].items[0].mtime, 123);
         // 文件被删掉后，prune 不再留着这条清单。
         std::fs::remove_file(dir.join("打印包").join(name)).unwrap();

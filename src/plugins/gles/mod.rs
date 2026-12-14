@@ -74,6 +74,9 @@ pub struct Config {
     /// 打印包生成后，同时把这份合并 PDF 也发到微信。
     /// 关掉就只留给手机 App，不在群里多一条文件消息。
     print_pack_push: bool,
+    /// 打印份数（1–5）：合并时每份纸单的页连续排几遍。
+    /// 2 时打印包是左后、左后、右后、右后，现场按部位分好直接订。
+    print_copies: i64,
     /// 新单送到微信后，同时向运行知微的手机发一条短通知。
     phone_notifications: bool,
     /// 新单推送形式：`image`（默认，失败自动退回文字）、`text` 或 `both`。
@@ -106,6 +109,7 @@ impl Default for Config {
             pdf_keep_days: 14,
             print_pack: true,
             print_pack_push: true,
+            print_copies: 1,
             phone_notifications: false,
             push_format: "image".into(),
             report_format: "image".into(),
@@ -498,6 +502,12 @@ impl PluginConfig for Config {
         if !(0..=3650).contains(&self.pdf_keep_days) {
             return Err("纸单保留天数须在 0 到 3650 之间（0 = 不自动清理）".into());
         }
+        if !(1..=i64::from(merge::MAX_COPIES)).contains(&self.print_copies) {
+            return Err(format!(
+                "打印份数须在 1 到 {} 之间",
+                merge::MAX_COPIES
+            ));
+        }
         // `print_pack` 依赖 `pdf_attachments`：没有纸单就没有包。这里不做硬报错，
         // 关掉纸单时打印包自然不产生，避免一个开关把整份配置卡成不可用。
         if !(0..=60).contains(&self.report_gap_minutes) {
@@ -845,6 +855,9 @@ struct PackJob {
     name: String,
     /// 这一批最早一张单的出单时间（Unix 秒）。App 用它作为 cv81 记录的下界。
     created: i64,
+    /// 入队时的打印份数；0 表示旧版任务，生成时按当前配置补上。
+    #[serde(default)]
+    copies: u32,
     #[serde(default)]
     items: Vec<PackItem>,
     /// 已经合并出的页数；0 表示还没生成。
@@ -1886,7 +1899,7 @@ async fn tick_inner(ctx: &Context, c: &Config, routes: &[Subscription]) -> Resul
             && matches!(outcome, wechat::Sent::Accepted | wechat::Sent::Uncertain)
         {
             update_if(&key, |s| {
-                let changed = enqueue_packs(s, &events, c.print_pack_push, t);
+                let changed = enqueue_packs(s, &events, c.print_pack_push, copies(c), t);
                 ((), changed)
             })
             .await?;
@@ -2210,7 +2223,10 @@ fn event_papers(e: &Event) -> Vec<EventPaper> {
 
 /// 把这一批新单记成一个打印包任务。只有两份以上才值得合并：一份纸单
 /// 本来就是一个文件，再包一层只会多一条重复的文件消息。
-fn enqueue_packs(state: &mut Delivery, events: &[Event], push: bool, t: i64) -> bool {
+///
+/// `copies` 是打印份数，会写进任务与文件名：改成 2 份就是另一个包，
+/// 不会被旧包的文件名与出纸记录混在一起。
+fn enqueue_packs(state: &mut Delivery, events: &[Event], push: bool, copies: u32, t: i64) -> bool {
     let mut items: Vec<PackItem> = Vec::new();
     let mut used: HashSet<String> = HashSet::new();
     for event in events {
@@ -2252,7 +2268,7 @@ fn enqueue_packs(state: &mut Delivery, events: &[Event], push: bool, t: i64) -> 
         .filter(|created| *created > 0)
         .min()
         .unwrap_or(t);
-    let name = pack_name(created, &items);
+    let name = pack_name(created, &items, copies);
     // 旧任务已经发完会从表里删掉；这里只保留最近一周的，防止卡死的任务一直攒着。
     let before = state.packs.len();
     state.packs.retain(|_, job| job.created >= t - PDF_KEEP);
@@ -2275,6 +2291,10 @@ fn enqueue_packs(state: &mut Delivery, events: &[Event], push: bool, t: i64) -> 
             job.send = push;
             changed = true;
         }
+        if job.copies != copies {
+            job.copies = copies;
+            changed = true;
+        }
         return changed;
     }
     state.packs.insert(
@@ -2282,6 +2302,7 @@ fn enqueue_packs(state: &mut Delivery, events: &[Event], push: bool, t: i64) -> 
         PackJob {
             name,
             created,
+            copies,
             items,
             send: push,
             deadline: t + PACK_WAIT,
@@ -2293,13 +2314,13 @@ fn enqueue_packs(state: &mut Delivery, events: &[Event], push: bool, t: i64) -> 
 
 /// 打印包文件名：出单时刻 + 份数 + 内容指纹。同一内容重推时名字不变，
 /// 内容变了（指纹不同）就是另一个包，不会被旧出纸记录误认成已打印。
-fn pack_name(created: i64, items: &[PackItem]) -> String {
+fn pack_name(created: i64, items: &[PackItem], copies: u32) -> String {
     let stamp = chrono::DateTime::from_timestamp(created, 0)
         .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).expect("epoch"))
         .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).expect("东八区"))
         .format("%Y%m%d-%H%M")
         .to_string();
-    let mut key = String::new();
+    let mut key = format!("copies:{copies}\n");
     for item in items {
         key.push_str(&item.name);
         key.push('|');
@@ -2309,11 +2330,25 @@ fn pack_name(created: i64, items: &[PackItem]) -> String {
         key.push('\n');
     }
     let hash = format!("{:x}", md5::compute(key.as_bytes()));
+    // 份数写进名字：现场看文件名就知道一包里每份排了几份。
+    let copies = if copies > 1 {
+        format!("×{copies}")
+    } else {
+        String::new()
+    };
     format!(
-        "知微打印包-{stamp}-{}份-{}.pdf",
+        "知微打印包-{stamp}-{}份{copies}-{}.pdf",
         items.len(),
         &hash[..8.min(hash.len())]
     )
+}
+
+/// 配置里的打印份数，限制在合并器接受的范围内；旧配置缺这一项时是 1。
+fn copies(c: &Config) -> u32 {
+    u32::try_from(c.print_copies)
+        .ok()
+        .filter(|copies| (1..=merge::MAX_COPIES).contains(copies))
+        .unwrap_or(1)
 }
 
 /// 收件箱会持续带上可渲染的出库单。只给「文本已经推给微信」的单排队：
@@ -2737,7 +2772,7 @@ async fn drain_packs(c: &Config, route: &Subscription) -> Result<usize> {
         let file = pack_dir().join(&job.name);
         let mut job = job;
         if !job.built || !pack_file_ok(&file).await {
-            match build_pack(&key, &mut job).await {
+            match build_pack(&key, &mut job, copies(c)).await {
                 Ok(PackBuild::Built) => {}
                 Ok(PackBuild::Waiting) => {
                     // 正在等还没落盘的纸单，下一轮再看。
@@ -2787,6 +2822,7 @@ async fn drain_packs(c: &Config, route: &Subscription) -> Result<usize> {
             path: format!("打印包/{}", job.name),
             created: job.created,
             pages: job.pages,
+            copies: job.copies.max(1),
             items: job
                 .items
                 .iter()
@@ -2918,8 +2954,11 @@ enum PackBuild {
 
 /// 生成一份打印包。`Waiting` 表示还在等纸单落盘，`Abandoned` 表示可用纸单
 /// 不足两份、任务已收掉，调用方都不该继续写索引或发送。
-async fn build_pack(key: &str, job: &mut PackJob) -> Result<PackBuild> {
+async fn build_pack(key: &str, job: &mut PackJob, copies: u32) -> Result<PackBuild> {
     let t = now();
+    // 旧任务没记份数（升级前入队），按当前配置补上；已建好的包不会进这里。
+    let copies = if job.copies == 0 { copies } else { job.copies };
+    job.copies = copies;
     let mut ready: Vec<(PackItem, Vec<u8>, i64, u64)> = Vec::new();
     let mut missing = 0usize;
     let mut total_bytes = 0u64;
@@ -2987,7 +3026,7 @@ async fn build_pack(key: &str, job: &mut PackJob) -> Result<PackBuild> {
         );
     }
     let inputs: Vec<Vec<u8>> = ready.into_iter().map(|(_, bytes, _, _)| bytes).collect();
-    let merged = tokio::task::spawn_blocking(move || merge::merge(inputs))
+    let merged = tokio::task::spawn_blocking(move || merge::merge(inputs, copies))
         .await
         .map_err(|error| anyhow!("打印包合并被中断：{error}"))??;
     let file = pack_dir().join(&job.name);
@@ -3022,9 +3061,10 @@ async fn build_pack(key: &str, job: &mut PackJob) -> Result<PackBuild> {
     .await?;
     crate::info!(
         target: "Plugin/GLES",
-        "打印包已生成：{}（{} 份 · {} 页 · {} KB）",
+        "打印包已生成：{}（{} 份 · 每份 {} 份 · {} 页 · {} KB）",
         job.name,
         ready_count,
+        copies,
         pages,
         metadata.len() / 1024
     );
@@ -4596,13 +4636,15 @@ mod tests {
             },
         };
         let mut state = Delivery::default();
-        assert!(enqueue_packs(&mut state, std::slice::from_ref(&event), true, 1000));
+        assert!(enqueue_packs(&mut state, std::slice::from_ref(&event), true, 2, 1000));
         let job = state.packs.values().next().expect("打印包任务");
         assert_eq!(job.items.len(), 2);
         assert!(job.name.starts_with("知微打印包-"));
+        assert!(job.name.contains("×2"), "份数要写进文件名：{}", job.name);
         assert!(job.name.ends_with(".pdf"));
         assert!(job.send);
         assert_eq!(job.created, 1796894843);
+        assert_eq!(job.copies, 2);
         // 同一批事实再进来时只更新已有任务，不会生成第二个包；已经量好的
         // mtime/size 不能被新入队时的 0 覆盖。
         {
@@ -4610,7 +4652,7 @@ mod tests {
             job.items[0].mtime = 111;
             job.items[0].size = 222;
         }
-        assert!(!enqueue_packs(&mut state, &[event], true, 1001));
+        assert!(!enqueue_packs(&mut state, &[event], true, 2, 1001));
         assert_eq!(state.packs.len(), 1);
         let job = state.packs.values().next().unwrap();
         assert_eq!(job.items[0].mtime, 111);
@@ -4631,8 +4673,57 @@ mod tests {
             }],
             meta: Meta::default(),
         };
-        assert!(!enqueue_packs(&mut state, &[single], true, 1002));
+        assert!(!enqueue_packs(&mut state, &[single], true, 2, 1002));
         assert_eq!(state.packs.len(), 1);
+    }
+
+    #[test]
+    fn a_copies_change_is_another_pack() {
+        let event = Event {
+            key: "id:copies".into(),
+            created: 1796894843,
+            kind: "board".into(),
+            ready: true,
+            digest: "d3".into(),
+            rev: 2,
+            sequences: vec!["第 1 序｜美辰 · 雾灯".into()],
+            pdfs: vec![
+                Pdf {
+                    id: "1".into(),
+                    name: "美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf".into(),
+                    outbound: "PDO1".into(),
+                },
+                Pdf {
+                    id: "2".into(),
+                    name: "美辰-雾灯-第2序-看板RLN2-出库单PDO2.pdf".into(),
+                    outbound: "PDO2".into(),
+                },
+            ],
+            meta: Meta::default(),
+        };
+        let mut state = Delivery::default();
+        assert!(enqueue_packs(
+            &mut state,
+            std::slice::from_ref(&event),
+            true,
+            1,
+            1000
+        ));
+        // 份数改成 2 是另一个包：页数变了，出纸记录不能沿用旧包名。
+        assert!(enqueue_packs(
+            &mut state,
+            std::slice::from_ref(&event),
+            true,
+            2,
+            1001
+        ));
+        assert_eq!(state.packs.len(), 2);
+        assert_eq!(
+            state.packs.values().filter(|job| job.copies == 2).count(),
+            1,
+            "只多出 2 份那一个包"
+        );
+        assert!(state.packs.keys().any(|name| name.contains("×2")));
     }
 
     #[test]

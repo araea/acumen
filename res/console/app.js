@@ -4494,6 +4494,7 @@
       pdf_keep_days: Number(data.pdf_keep_days || 0),
       print_pack: data.print_pack !== false,
       print_pack_push: data.print_pack_push !== false,
+      print_copies: Number(data.print_copies || 1),
       phone_notifications: !!data.phone_notifications,
       push_format: data.push_format || "image",
       report_format: data.report_format || "image",
@@ -4759,6 +4760,7 @@
         ${glToggle("gl-on-phone", "手机通知栏", "新单或配送单被微信接受后，在手机上响一句。需 Termux:API。", d.phone_notifications, 'data-gl-global="phone_notifications"')}
       </div>
       ${glFields(
+        glSelect("打印份数", "gl-copies", String(d.print_copies), (value) => [1, 2, 3, 4, 5].map((n) => h`<option value="${n}"${attr(String(n) === value, "selected")}>${n === 1 ? "1 份" : `${n} 份 · 每份纸单连续出 ${n} 张`}</option>`), "合并打印包时每份纸单的页连续排几份。2 份就是左后、左后、右后、右后，按部位分好直接订。"),
         glField("纸单保留天数", "gl-keep", d.pdf_keep_days, { type: "number", hint: "只删 App 已核对出纸的；0 = 不自动清理。" })
       )}`;
   }
@@ -4786,6 +4788,7 @@
       d.pdf_attachments ? "原版 PDF" : "不发 PDF",
       d.print_pack ? "打印包" : "不合成包",
       d.print_pack_push ? "包发微信" : "包只留 App",
+      d.print_copies > 1 ? `每份 ${d.print_copies} 张` : "",
       d.phone_notifications ? "手机通知" : "不响通知",
       `保留 ${d.pdf_keep_days} 天`,
     ].join(" · ");
@@ -5133,6 +5136,7 @@
         pdf_keep_days: Number(d.pdf_keep_days) || 0,
         print_pack: d.print_pack,
         print_pack_push: d.print_pack_push,
+        print_copies: Number(d.print_copies) || 1,
         phone_notifications: d.phone_notifications,
         push_format: d.push_format,
         report_format: d.report_format,
@@ -5452,6 +5456,7 @@
     if (id === "gl-site") gl.draft.site_url = t.value;
     else if (id === "gl-scale") gl.draft.summary_scale = Number(t.value);
     else if (id === "gl-keep") gl.draft.pdf_keep_days = Number(t.value);
+    else if (id === "gl-copies") gl.draft.print_copies = Number(t.value);
     else if (id === "gl-gap") gl.draft.report_gap_minutes = Number(t.value);
     else if (id === "gl-token") {
       gl.draft.access_token = t.value;

@@ -152,6 +152,7 @@ pub async fn overview(ctx: &Context) -> Value {
         "pdf_keep_days": c.pdf_keep_days,
         "print_pack": c.print_pack,
         "print_pack_push": c.print_pack_push,
+        "print_copies": c.print_copies,
         "phone_notifications": c.phone_notifications,
         "push_format": c.push_format,
         "report_format": c.report_format,
@@ -169,6 +170,7 @@ pub async fn overview(ctx: &Context) -> Value {
         "defaults": {
             "period_times": ["07:06"],
             "report_gap_minutes": 3,
+            "print_copies": 1,
             "push_format": "image",
             "report_format": "image",
             "summary_theme": "auto",
@@ -194,6 +196,7 @@ pub struct Save {
     pub pdf_keep_days: i64,
     pub print_pack: bool,
     pub print_pack_push: bool,
+    pub print_copies: i64,
     pub phone_notifications: bool,
     pub push_format: String,
     pub report_format: String,
@@ -231,6 +234,15 @@ pub async fn save(ctx: &Context, body: Save) -> Result<Value, String> {
     }
     if !(1.0..=4.0).contains(&body.summary_scale) {
         return Err("卡片倍率要在 1 到 4 之间".into());
+    }
+    // 0 当作「这次不动它」：旧版页面还没有这个字段，保存时不该把份数改成非法值。
+    if body.print_copies != 0
+        && !(1..=i64::from(super::merge::MAX_COPIES)).contains(&body.print_copies)
+    {
+        return Err(format!(
+            "打印份数要在 1 到 {} 之间",
+            super::merge::MAX_COPIES
+        ));
     }
     let mut routes = body.subscriptions;
     for group in &mut routes {
@@ -288,6 +300,9 @@ pub async fn save(ctx: &Context, body: Save) -> Result<Value, String> {
             "print_pack_push".into(),
             Toml::Boolean(body.print_pack_push),
         );
+        if body.print_copies != 0 {
+            table.insert("print_copies".into(), Toml::Integer(body.print_copies));
+        }
         table.insert(
             "phone_notifications".into(),
             Toml::Boolean(body.phone_notifications),
