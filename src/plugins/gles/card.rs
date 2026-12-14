@@ -1149,7 +1149,7 @@ fn orders_html(orders: &[OrderView], theme: Theme) -> String {
 <body class="scheme-sort md-text{theme}"><div class="shot"><div class="card md-card">
 <div class="md-eyebrow"><div class="md-kicker"><span class="md-dot"></span>远天排序台<span class="md-kicker-en">NEW ORDERS</span></div><span class="md-stamp">出图 {stamp}</span></div>
 <div class="head"><h1>新单速递</h1><span class="pill">{counts}</span></div>
-<div class="sub">{range} · 明细到齐才整单推送</div>
+<div class="sub">{range}</div>
 <hr class="rule md-rule">
 {body}
 <div class="foot"><span class="left">远天排序台 · 数据来自收件箱</span><span class="next">地址以纸单为准</span></div>
