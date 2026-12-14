@@ -111,14 +111,13 @@ pub(crate) fn merge(inputs: Vec<Vec<u8>>) -> Result<Merged> {
             );
             out.set(
                 "Contents",
-                match contents {
-                    Some(contents) => copy(&doc, &contents, &mut target, &mut memo)?,
-                    None => {
-                        // PDF 里的流必须是间接对象；空内容流也一样。
-                        let empty =
-                            target.add_object(Object::Stream(Stream::new(Dictionary::new(), Vec::new())));
-                        Object::Reference(empty)
-                    }
+                if let Some(contents) = contents {
+                    copy(&doc, &contents, &mut target, &mut memo)?
+                } else {
+                    // PDF 里的流必须是间接对象；空内容流也一样。
+                    let empty =
+                        target.add_object(Object::Stream(Stream::new(Dictionary::new(), Vec::new())));
+                    Object::Reference(empty)
                 },
             );
             if let Some(group) = group {
@@ -233,6 +232,8 @@ fn copy(
         }
         Object::Dictionary(dict) => {
             let mut out = Dictionary::new();
+            // lopdf 的 Dictionary 只有 Deref，没有 IntoIterator for &Dictionary。
+            #[allow(clippy::explicit_iter_loop)]
             for (key, item) in dict.iter() {
                 out.set(key.clone(), copy(doc, item, target, memo)?);
             }
@@ -240,6 +241,7 @@ fn copy(
         }
         Object::Stream(stream) => {
             let mut dict = Dictionary::new();
+            #[allow(clippy::explicit_iter_loop)]
             for (key, item) in stream.dict.iter() {
                 // 长度由新流自己写；源引用留着会复制一个无意义的长度对象。
                 if key == b"Length" {

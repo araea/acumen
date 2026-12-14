@@ -293,7 +293,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     info!("激活 Bot 数量: {}。按 Ctrl+C 退出。", active_bots);
 
     // 显式关闭控制台的部署也能向管理命令报告本次启动成功。
-    if headless && release::managed()
+    if headless
+        && release::managed()
         && let Ok(dir) = storage::data_path("console")
     {
         let pid = std::process::id().to_string().into_bytes();

@@ -249,7 +249,7 @@ fn parse_conversations(value: &Value) -> Vec<Candidate> {
             updated,
         );
     }
-    out.sort_by(|a, b| b.at.unwrap_or(0).cmp(&a.at.unwrap_or(0)));
+    out.sort_by_key(|item| std::cmp::Reverse(item.at.unwrap_or(0)));
     out
 }
 
@@ -394,7 +394,7 @@ fn prune(claims: &mut Vec<Claim>) {
 
 fn normalize_code(raw: &str) -> String {
     raw.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
+        .filter(char::is_ascii_alphanumeric)
         .map(|c| c.to_ascii_uppercase())
         .collect()
 }

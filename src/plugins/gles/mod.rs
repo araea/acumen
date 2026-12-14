@@ -3070,13 +3070,11 @@ async fn resolve_pack_item(key: &str, item: &PackItem) -> Result<Option<((i64, u
 /// 读一份包成员，并用读完后的 stat 校验大小；文件在读写之间被原子替换时
 /// 宁可下一轮重试，也不把新内容配上旧 mtime 写进清单。
 async fn read_pack_member(path: &Path) -> Result<Option<((i64, u64), Vec<u8>)>> {
-    let bytes = match tokio::fs::read(path).await {
-        Ok(bytes) => bytes,
-        Err(_) => return Ok(None),
+    let Ok(bytes) = tokio::fs::read(path).await else {
+        return Ok(None);
     };
-    let metadata = match tokio::fs::metadata(path).await {
-        Ok(metadata) => metadata,
-        Err(_) => return Ok(None),
+    let Ok(metadata) = tokio::fs::metadata(path).await else {
+        return Ok(None);
     };
     if metadata.len() != bytes.len() as u64 || !bytes.starts_with(b"%PDF-") {
         return Ok(None);
@@ -4598,7 +4596,7 @@ mod tests {
             },
         };
         let mut state = Delivery::default();
-        assert!(enqueue_packs(&mut state, &[event.clone()], true, 1000));
+        assert!(enqueue_packs(&mut state, std::slice::from_ref(&event), true, 1000));
         let job = state.packs.values().next().expect("打印包任务");
         assert_eq!(job.items.len(), 2);
         assert!(job.name.starts_with("知微打印包-"));

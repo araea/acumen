@@ -1419,20 +1419,19 @@ async fn listen(
                         if !session_sn.accept(body) {
                             continue;
                         }
-                        match body.get("type").and_then(Value::as_str) {
-                            Some("login-added" | "login-updated" | "login-removed") => {
-                                if body["type"] == "login-removed" {
-                                    return Ok(());
-                                }
-                                if let Some(login) = body.get("login") {
-                                    writer.set_features(login);
-                                    writer.update_online(login);
-                                    note_login_status(login, &mut login_status);
-                                }
-                                apply_login_update(body, bot_status);
-                                continue;
+                        if let Some("login-added" | "login-updated" | "login-removed") =
+                            body.get("type").and_then(Value::as_str)
+                        {
+                            if body["type"] == "login-removed" {
+                                return Ok(());
                             }
-                            _ => {}
+                            if let Some(login) = body.get("login") {
+                                writer.set_features(login);
+                                writer.update_online(login);
+                                note_login_status(login, &mut login_status);
+                            }
+                            apply_login_update(body, bot_status);
+                            continue;
                         }
                         let event = match normalize_event(body, bot_status, &writer.resources()) {
                             Ok(event) => event,

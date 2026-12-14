@@ -237,7 +237,10 @@ where
 
     /// 不等锁地看一眼（控制台这类同步的展示用）：正被改着或还没读盘时给 `None`。
     pub fn peek(&self) -> Option<T> {
-        self.cell.try_lock().ok().and_then(|guard| guard.as_ref().map(|state| state.value.clone()))
+        self.cell
+            .try_lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|state| state.value.clone()))
     }
 
     /// 提前把文件读进内存（插件初始化时调用），免得第一次用到时才读盘。
@@ -248,7 +251,10 @@ where
 
     async fn loaded<'a>(&self, slot: &'a mut Option<Loaded<T>>) -> &'a mut Loaded<T> {
         if slot.is_none() {
-            *slot = Some(Loaded { value: self.load().await, dirty: false });
+            *slot = Some(Loaded {
+                value: self.load().await,
+                dirty: false,
+            });
         }
         slot.as_mut().expect("状态已在上一步载入")
     }
