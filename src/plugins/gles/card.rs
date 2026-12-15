@@ -116,7 +116,7 @@ pub struct Group {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Item {
-    /// 物料短号，如 `9493J16`。
+    /// 物料短号，如 `9493J16`；也可能是完整料号，颜色与件别都按尾段校验。
     pub key: String,
     pub side: String,
     pub quantity_text: String,
@@ -125,6 +125,13 @@ pub struct Item {
     pub boards: Vec<String>,
     pub location_text: String,
     pub notes: Vec<String>,
+    /// 站点后续若显式下发漆色字段则优先采用；老站点没有这些字段时按料号推断。
+    #[serde(default, alias = "paint", alias = "swatch")]
+    pub color: String,
+    #[serde(default, alias = "paint_code")]
+    pub color_code: String,
+    #[serde(default, alias = "variant_key")]
+    pub variant: String,
 }
 
 /// 一条新单在卡片上的样子。由收件箱事件投影而来，不依赖站点私有结构。
@@ -209,6 +216,404 @@ fn lag_text(lag: i64) -> String {
     }
 }
 
+/// 远天 5.3.1 零件汇总的漆色色板。色名文字是主识别，色点只做辅助。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PaintColor {
+    HighlightBlack,
+    Wine,
+    PlatinumBrown,
+    PalaceBeige,
+    IcelandGrey,
+    QueenPurple,
+    TechGrey,
+    TechMagenta,
+    SkyWhite,
+    EaveGreen,
+    AzureBlue,
+    PassionRed,
+}
+
+impl PaintColor {
+    fn name(self) -> &'static str {
+        match self {
+            Self::HighlightBlack => "高亮黑",
+            Self::Wine => "酒红",
+            Self::PlatinumBrown => "铂金棕",
+            Self::PalaceBeige => "宫廷米",
+            Self::IcelandGrey => "冰岛灰",
+            Self::QueenPurple => "女王紫",
+            Self::TechGrey => "科技灰",
+            Self::TechMagenta => "科技品红",
+            Self::SkyWhite => "天青月白",
+            Self::EaveGreen => "瓦当绿",
+            Self::AzureBlue => "碧霄蓝",
+            Self::PassionRed => "激情红",
+        }
+    }
+
+    fn from_name(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "高亮黑" | "黑" => Some(Self::HighlightBlack),
+            "酒红" | "红" => Some(Self::Wine),
+            "铂金棕" | "棕" => Some(Self::PlatinumBrown),
+            "宫廷米" => Some(Self::PalaceBeige),
+            "冰岛灰" => Some(Self::IcelandGrey),
+            "女王紫" => Some(Self::QueenPurple),
+            "科技灰" => Some(Self::TechGrey),
+            "科技品红" => Some(Self::TechMagenta),
+            "天青月白" => Some(Self::SkyWhite),
+            "瓦当绿" => Some(Self::EaveGreen),
+            "碧霄蓝" => Some(Self::AzureBlue),
+            "激情红" => Some(Self::PassionRed),
+            _ => None,
+        }
+    }
+}
+
+/// 件别只改变主漆色胶囊的漆点形状/描边，并附一个低干扰标记。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Variant {
+    P,
+    Trial,
+}
+
+impl Variant {
+    fn key(self) -> &'static str {
+        match self {
+            Self::P => "p",
+            Self::Trial => "trial",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::P => "杠P",
+            Self::Trial => "试装",
+        }
+    }
+
+    fn hint(self) -> &'static str {
+        match self {
+            Self::P => "杠P 件 · 仅高亮黑",
+            Self::Trial => "试装件 · 6216 左 / 6215 右",
+        }
+    }
+
+    fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "p" | "P" | "杠P" | "杠p" => Some(Self::P),
+            "trial" | "试装" | "试" => Some(Self::Trial),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PaintStyle {
+    color: PaintColor,
+    code: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct VariantCounts {
+    p: usize,
+    trial: usize,
+}
+
+impl VariantCounts {
+    fn add(&mut self, variant: Option<Variant>) {
+        match variant {
+            Some(Variant::P) => self.p += 1,
+            Some(Variant::Trial) => self.trial += 1,
+            None => {}
+        }
+    }
+
+    fn is_empty(self) -> bool {
+        self.p == 0 && self.trial == 0
+    }
+
+    fn html(self) -> String {
+        if self.is_empty() {
+            return String::new();
+        }
+        let mut spans = Vec::new();
+        if self.p > 0 {
+            spans.push(format!(
+                r#"<span class="vcount" data-variant="p">杠P {}</span>"#,
+                self.p
+            ));
+        }
+        if self.trial > 0 {
+            spans.push(format!(
+                r#"<span class="vcount" data-variant="trial">试装 {}</span>"#,
+                self.trial
+            ));
+        }
+        format!(r#"<span class="vcounts">{}</span>"#, spans.join(""))
+    }
+}
+
+/// 料号尾段 `四位基础号 + 三位色码`，例如 `6608509493K34` / `9493K34`。
+/// 严格校验字符形状，非 ASCII 或长度不足一律不猜。
+fn code_tail(code: &str) -> Option<(&str, &str)> {
+    let code = code.trim();
+    if !code.is_ascii() || code.len() < 7 {
+        return None;
+    }
+    let start = code.len() - 7;
+    let base = &code[start..start + 4];
+    let suffix = &code[start + 4..];
+    if !base.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let bytes = suffix.as_bytes();
+    if !bytes[0].is_ascii_uppercase()
+        || !(bytes[1].is_ascii_uppercase() || bytes[1].is_ascii_digit())
+        || !bytes[2].is_ascii_digit()
+    {
+        return None;
+    }
+    Some((base, suffix))
+}
+
+fn fog_base(base: &str) -> bool {
+    matches!(base, "9493" | "9494" | "6215" | "6216")
+}
+
+fn common_base(base: &str) -> bool {
+    matches!(
+        base,
+        "3004"
+            | "3005"
+            | "3006"
+            | "3007"
+            | "3008"
+            | "3009"
+            | "2493"
+            | "2494"
+            | "2495"
+            | "2496"
+            | "2823"
+            | "2824"
+            | "2825"
+            | "2826"
+            | "2827"
+            | "2828"
+            | "2829"
+            | "2830"
+            | "2831"
+            | "2832"
+    )
+}
+
+fn p_base(base: &str) -> bool {
+    matches!(
+        base,
+        "0424"
+            | "0425"
+            | "0426"
+            | "0427"
+            | "0092"
+            | "0094"
+            | "6819"
+            | "6821"
+            | "6824"
+            | "6832"
+            | "3873"
+            | "3874"
+            | "3875"
+            | "3876"
+            | "3877"
+            | "3878"
+            | "3879"
+            | "3880"
+            | "3881"
+            | "3882"
+    )
+}
+
+fn fog_color(suffix: &str) -> Option<PaintColor> {
+    match suffix {
+        "K34" => Some(PaintColor::PalaceBeige),
+        "C49" => Some(PaintColor::IcelandGrey),
+        "J16" => Some(PaintColor::QueenPurple),
+        "C34" => Some(PaintColor::TechGrey),
+        "E62" => Some(PaintColor::TechMagenta),
+        "G79" => Some(PaintColor::SkyWhite),
+        "I66" => Some(PaintColor::EaveGreen),
+        "GC4" => Some(PaintColor::AzureBlue),
+        _ => None,
+    }
+}
+
+/// 按编号段推断漆色。`contexts` 是组名 / 部位名，只在 3261/3264 这类无尾缀料号上
+/// 用来确认属于雾灯，避免把无关长料号误标成激情红。
+fn infer_color(code: &str, contexts: &[&str]) -> Option<PaintStyle> {
+    let code = code.trim();
+    if code.is_empty() {
+        return None;
+    }
+    if let Some((base, suffix)) = code_tail(code) {
+        if fog_base(base)
+            && let Some(color) = fog_color(suffix)
+        {
+            return Some(PaintStyle {
+                color,
+                code: suffix.to_string(),
+            });
+        }
+        if suffix == "BD7" && (common_base(base) || p_base(base)) {
+            return Some(PaintStyle {
+                color: PaintColor::HighlightBlack,
+                code: suffix.to_string(),
+            });
+        }
+        if (suffix == "E69" || suffix == "K48") && common_base(base) {
+            let color = if suffix == "E69" {
+                PaintColor::Wine
+            } else {
+                PaintColor::PlatinumBrown
+            };
+            return Some(PaintStyle {
+                color,
+                code: suffix.to_string(),
+            });
+        }
+        return None;
+    }
+    let rally = if code.ends_with("3261") {
+        "3261"
+    } else if code.ends_with("3264") {
+        "3264"
+    } else {
+        return None;
+    };
+    let exact = code == rally;
+    if !exact && !code.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let has_context = contexts.iter().any(|context| !context.trim().is_empty());
+    if !exact
+        && has_context
+        && !contexts.iter().any(|context| context.contains("雾灯"))
+    {
+        return None;
+    }
+    Some(PaintStyle {
+        color: PaintColor::PassionRed,
+        code: rally.to_string(),
+    })
+}
+
+fn infer_variant(code: &str) -> Option<Variant> {
+    let (base, _) = code_tail(code.trim())?;
+    if p_base(base) {
+        Some(Variant::P)
+    } else if matches!(base, "6215" | "6216") {
+        Some(Variant::Trial)
+    } else {
+        None
+    }
+}
+
+fn item_variant(item: &Item) -> Option<Variant> {
+    Variant::parse(&item.variant).or_else(|| infer_variant(&item.key))
+}
+
+/// 名称括号里的颜色标注（如 `（酒红）`）作为老数据 / 缺颜色字段时的兜底。
+fn name_color(names: &[&str]) -> Option<PaintStyle> {
+    for name in names {
+        let mut tag = String::new();
+        let mut depth = 0usize;
+        for ch in name.chars() {
+            match ch {
+                '（' | '(' => {
+                    depth += 1;
+                    tag.clear();
+                }
+                '）' | ')' => {
+                    if depth > 0 {
+                        if let Some(color) = PaintColor::from_name(&tag) {
+                            return Some(PaintStyle {
+                                color,
+                                code: String::new(),
+                            });
+                        }
+                        tag.clear();
+                        depth -= 1;
+                    }
+                }
+                _ if depth > 0 => tag.push(ch),
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn item_style(item: &Item, group_name: &str) -> (Option<PaintStyle>, Option<Variant>) {
+    let variant = item_variant(item);
+    let mut color = PaintColor::from_name(&item.color).map(|color| PaintStyle {
+        color,
+        code: item.color_code.trim().to_string(),
+    });
+    if color.is_none() {
+        color = infer_color(&item.key, &[group_name]);
+    }
+    if color.is_none() {
+        color = name_color(&[group_name]);
+    }
+    (color, variant)
+}
+
+fn paint_html(style: Option<&PaintStyle>, variant: Option<Variant>) -> String {
+    let Some(style) = style else {
+        return String::new();
+    };
+    let name = style.color.name();
+    let mut attrs = String::new();
+    if !style.code.is_empty() {
+        attrs.push_str(&format!(r#" data-color-code="{}""#, esc(&style.code)));
+    }
+    if let Some(variant) = variant {
+        attrs.push_str(&format!(r#" data-variant="{}""#, variant.key()));
+    }
+    let mut tip = vec![name.to_string()];
+    if !style.code.is_empty() {
+        tip.push(style.code.clone());
+    }
+    if let Some(variant) = variant {
+        tip.push(variant.hint().to_string());
+    }
+    format!(
+        r#"<span class="paint" data-swatch="{name}"{attrs} title="{}">{name}</span>"#,
+        esc(&tip.join(" · "))
+    )
+}
+
+fn variant_mark_html(variant: Option<Variant>) -> String {
+    let Some(variant) = variant else {
+        return String::new();
+    };
+    format!(
+        r#"<span class="vmark" data-variant="{}" title="{}">{}</span>"#,
+        variant.key(),
+        esc(variant.hint()),
+        variant.label()
+    )
+}
+
+fn card_variant_counts(card: &Card) -> VariantCounts {
+    let mut counts = VariantCounts::default();
+    for group in &card.groups {
+        for item in &group.items {
+            counts.add(item_variant(item));
+        }
+    }
+    counts
+}
+
 /// 一张卡片图。统一走 `.shot` 选择器与 JPEG：长统计图比 PNG 小一个量级。
 pub async fn capture(html: &str, scale: f64) -> Result<Vec<u8>> {
     let b64 = shoot(
@@ -225,6 +630,7 @@ pub async fn capture(html: &str, scale: f64) -> Result<Vec<u8>> {
 /// 版式。令牌与组件基元来自 `res/cards/m3e.css`（[`DESIGN_SYSTEM`]），
 /// 这里只写这张卡自己的位置与节奏，不写色值字面量。
 const CSS: &str = r#"
+html,body{margin:0;padding:0}
 body{width:608px}
 .shot{padding:var(--md-space-3)}
 .card{padding:var(--md-space-6)}
@@ -354,6 +760,76 @@ body{width:608px}
 .meta em{font-style:normal;font-weight:800;color:var(--md-sys-color-warning)}
 .meta b{font-weight:700;color:var(--md-sys-color-on-surface-variant)}
 
+/* —— 漆色胶囊与件别 ——
+   与远天排序台 5.3.1 零件汇总同形：色名文字是主识别，色点与同系浅底/描边辅助分辨。
+   基础版：圆形漆点 + 实线胶囊；杠P：方形漆点 + 中性方形「杠P」标记；
+   试装：菱形漆点 + 虚线胶囊 + 虚线「试装」标记。 */
+.paint{display:inline-flex;align-items:center;gap:4px;flex:none;max-width:100%;
+  padding:1px 7px 1px 6px;border:1px solid;border-radius:var(--md-shape-full);
+  --paint:var(--md-sys-color-primary);
+  background:color-mix(in oklab,var(--paint) 24%,var(--md-sys-color-surface-container-lowest));
+  border-color:color-mix(in oklab,var(--paint) 56%,var(--md-sys-color-outline-variant));
+  color:color-mix(in oklab,var(--md-sys-color-on-surface) 88%,var(--paint));
+  font-size:var(--md-type-label-small-size);line-height:1.45;font-weight:700;
+  letter-spacing:0;white-space:nowrap}
+.paint::before{content:"";flex:none;width:.72em;height:.72em;border-radius:50%;
+  background:var(--paint);
+  box-shadow:0 0 0 1px color-mix(in oklab,var(--paint) 48%,var(--md-sys-color-on-surface) 52%),
+    inset 0 1px 0 color-mix(in srgb,white 30%,transparent)}
+.paint[data-swatch="高亮黑"]{--paint:var(--md-paint-highlight-black)}
+.paint[data-swatch="酒红"]{--paint:var(--md-paint-wine)}
+.paint[data-swatch="铂金棕"]{--paint:var(--md-paint-platinum-brown)}
+.paint[data-swatch="宫廷米"]{--paint:var(--md-paint-palace-beige)}
+.paint[data-swatch="冰岛灰"]{--paint:var(--md-paint-iceland-grey)}
+.paint[data-swatch="女王紫"]{--paint:var(--md-paint-queen-purple)}
+.paint[data-swatch="科技灰"]{--paint:var(--md-paint-tech-grey)}
+.paint[data-swatch="科技品红"]{--paint:var(--md-paint-tech-magenta)}
+.paint[data-swatch="天青月白"]{--paint:var(--md-paint-sky-white)}
+.paint[data-swatch="瓦当绿"]{--paint:var(--md-paint-eave-green)}
+.paint[data-swatch="碧霄蓝"]{--paint:var(--md-paint-azure-blue)}
+.paint[data-swatch="激情红"]{--paint:var(--md-paint-passion-red)}
+.paint[data-variant="p"]{box-shadow:inset 0 0 0 1px
+  color-mix(in oklab,var(--paint) 28%,transparent)}
+.paint[data-variant="p"]::before{border-radius:3px;
+  background:linear-gradient(135deg,var(--paint) 58%,
+    color-mix(in oklab,var(--paint) 82%,var(--md-sys-color-on-surface)))}
+.paint[data-variant="trial"]{border-style:dashed;
+  border-color:color-mix(in oklab,var(--md-sys-color-tertiary) 52%,var(--md-sys-color-outline-variant))}
+.paint[data-variant="trial"]::before{width:.64em;height:.64em;border-radius:2px;transform:rotate(45deg)}
+.vmark{display:inline-flex;align-items:center;justify-content:center;flex:none;
+  min-height:16px;padding:0 5px;
+  border:1px solid color-mix(in oklab,var(--md-sys-color-outline) 40%,transparent);
+  border-radius:4px;
+  background:color-mix(in oklab,var(--md-sys-color-surface-container-high) 72%,transparent);
+  color:var(--md-sys-color-on-surface-variant);font-family:var(--md-font-mono);
+  font-size:10px;font-weight:800;line-height:1.25;white-space:nowrap}
+.vmark[data-variant="trial"]{border-style:dashed;border-radius:var(--md-shape-full);
+  border-color:color-mix(in oklab,var(--md-sys-color-tertiary) 46%,var(--md-sys-color-outline-variant));
+  background:color-mix(in oklab,var(--md-sys-color-tertiary-container) 58%,var(--md-sys-color-surface-container-lowest));
+  color:var(--md-sys-color-on-tertiary-container)}
+.vcounts{display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px}
+.vcount{display:inline-flex;align-items:center;padding:1px 7px;
+  border:1px solid color-mix(in oklab,var(--md-sys-color-outline) 36%,transparent);
+  border-radius:5px;
+  background:color-mix(in oklab,var(--md-sys-color-surface-container-high) 76%,transparent);
+  color:var(--md-sys-color-on-surface-variant);font-size:11px;line-height:1.4;
+  font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.vcount[data-variant="trial"]{border-style:dashed;border-radius:var(--md-shape-full);
+  border-color:color-mix(in oklab,var(--md-sys-color-tertiary) 46%,var(--md-sys-color-outline-variant));
+  background:color-mix(in oklab,var(--md-sys-color-tertiary-container) 58%,var(--md-sys-color-surface-container-lowest));
+  color:var(--md-sys-color-on-tertiary-container)}
+.vsummary{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:var(--md-space-3);
+  padding:6px 11px;border-radius:var(--md-shape-s);
+  background:var(--md-sys-color-surface-container);
+  font-size:var(--md-type-label-small-size);line-height:1.5;
+  color:var(--md-sys-color-on-surface-variant)}
+.vsummary-label{font-weight:700;letter-spacing:.04em;white-space:nowrap}
+.ghead .vcounts{margin-left:2px}
+.ovariants{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:5px}
+.ovariants-label{font-size:var(--md-type-label-small-size);line-height:1.5;
+  color:var(--md-sys-color-on-surface-variant);font-weight:700;letter-spacing:.04em}
+@media (max-width:420px){.vmark{display:none}}
+
 /* —— 收尾 —— */
 .more{margin-top:var(--md-space-4);padding:8px 12px;border-radius:var(--md-shape-m);
   border:1px dashed var(--md-sys-color-outline-variant);
@@ -364,7 +840,8 @@ body{width:608px}
   display:flex;align-items:flex-end;justify-content:space-between;gap:var(--md-space-4);
   font-size:var(--md-type-label-medium-size);line-height:1.55;
   color:var(--md-sys-color-on-surface-faint)}
-.foot .left{min-width:0}
+.foot .left{min-width:0;display:flex;flex-wrap:wrap;gap:0 4px}
+.foot .keep{white-space:nowrap}
 .foot .next{color:var(--md-sys-color-primary);font-weight:700;white-space:nowrap}
 
 /* ==================== 新单速递 ==================== */
@@ -480,6 +957,10 @@ fn groups_html(card: &Card) -> (String, usize) {
         let group = &card.groups[index];
         let mut body = String::new();
         let mut in_group = 0usize;
+        let mut group_counts = VariantCounts::default();
+        for item in &group.items {
+            group_counts.add(item_variant(item));
+        }
         for item in &group.items {
             if rows >= MAX_ROWS || in_group >= MAX_ITEMS {
                 break;
@@ -491,12 +972,14 @@ fn groups_html(card: &Card) -> (String, usize) {
             } else {
                 format!(r#"<i class="side">{}</i>"#, esc(&item.side))
             };
+            let (paint, variant) = item_style(item, &group.name);
+            let paint = paint_html(paint.as_ref(), variant);
+            let mark = variant_mark_html(variant);
             body.push_str(&format!(
-                r#"<div class="row"><div class="who"><b class="code">{}</b>{side}</div><div class="qty">{}</div><div class="meta">{}</div></div>"#,
+                r#"<div class="row"><div class="who"><b class="code">{}</b>{side}{paint}{mark}</div><div class="qty">{}</div><div class="meta">{}</div></div>"#,
                 esc(&item.key),
                 esc(&item.quantity_text),
                 item_meta(item),
-                side = side
             ));
             drawn += 1;
         }
@@ -515,9 +998,10 @@ fn groups_html(card: &Card) -> (String, usize) {
             meta.push(format!("另有 {} 种", group.items.len() - in_group));
         }
         out.push_str(&format!(
-            r#"<div class="group"><div class="ghead"><span class="gname">{}</span><span class="gmeta">{}</span></div>{body}</div>"#,
+            r#"<div class="group"><div class="ghead"><span class="gname">{}</span>{counts}<span class="gmeta">{}</span></div>{body}</div>"#,
             esc(&group.name),
             esc(&meta.join(" · ")),
+            counts = group_counts.html(),
         ));
     }
     out.push_str("</div>");
@@ -698,6 +1182,15 @@ pub fn html(card: &Card, theme: Theme) -> String {
         )
     };
 
+    let variant_counts = card_variant_counts(card);
+    let variants = if variant_counts.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<div class="vsummary"><span class="vsummary-label">本批含</span>{}</div>"#,
+            variant_counts.html()
+        )
+    };
     let (groups, omitted) = groups_html(card);
     let more = if omitted == 0 {
         String::new()
@@ -707,15 +1200,17 @@ pub fn html(card: &Card, theme: Theme) -> String {
         )
     };
 
-    let prefix = if card.prefix.is_empty() {
-        String::new()
-    } else {
-        format!(" · 看板号省略前缀 {}", esc(&card.prefix))
-    };
-    let foot_left = format!(
-        "远天排序台 · 采集 {}{prefix}",
+    let mut foot_parts = vec![format!(
+        "远天排序台 · 采集 {}",
         clock(card.through, "%m-%d %H:%M")
-    );
+    )];
+    if !card.prefix.is_empty() {
+        foot_parts.push(format!("· 看板号省略前缀 {}", card.prefix));
+    }
+    let foot_left = foot_parts
+        .iter()
+        .map(|part| format!(r#"<span class="keep">{}</span>"#, esc(part)))
+        .collect::<String>();
 
     format!(
         r#"<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -730,6 +1225,7 @@ pub fn html(card: &Card, theme: Theme) -> String {
 {chips}
 {panels}
 {notes}
+{variants}
 {groups}
 {more}
 <div class="foot"><span class="left">{foot_left}</span><span class="next">「排序统计 全文」取文字版</span></div>
@@ -744,9 +1240,10 @@ pub fn html(card: &Card, theme: Theme) -> String {
         chips = chips,
         panels = panels,
         notes = notes,
+        variants = variants,
         groups = groups,
         more = more,
-        foot_left = esc(&foot_left),
+        foot_left = foot_left,
     )
 }
 
@@ -911,6 +1408,16 @@ fn parse_sequence(text: &str, view: &OrderView) -> ParsedSection {
     section
 }
 
+fn order_item_style(
+    item: &ParsedItem,
+    section: &ParsedSection,
+    view: &OrderView,
+) -> (Option<PaintStyle>, Option<Variant>) {
+    let variant = infer_variant(&item.code);
+    let color = infer_color(&item.code, &[section.part.as_str(), view.part.as_str()]);
+    (color, variant)
+}
+
 fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
     let delivery = view.kind.eq_ignore_ascii_case("delivery");
     let who = [section.supplier.as_str(), section.part.as_str()]
@@ -957,6 +1464,19 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
     } else {
         format!(r#"<div class="osum">{}</div>"#, esc(&section.summary))
     };
+    let mut variant_counts = VariantCounts::default();
+    for item in &section.items {
+        let (_, variant) = order_item_style(item, section, view);
+        variant_counts.add(variant);
+    }
+    let variants = if variant_counts.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<div class="ovariants"><span class="ovariants-label">件别</span>{}</div>"#,
+            variant_counts.html()
+        )
+    };
     let mut rows = String::new();
     for item in section.items.iter().take(MAX_ORDER_ITEMS) {
         let side = if item.side.is_empty() {
@@ -964,13 +1484,16 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
         } else {
             format!(r#"<i class="side">{}</i>"#, esc(&item.side))
         };
+        let (paint, variant) = order_item_style(item, section, view);
+        let paint = paint_html(paint.as_ref(), variant);
+        let mark = variant_mark_html(variant);
         let address = if item.address.is_empty() {
             String::new()
         } else {
             format!(r#"<p class="addr">{}</p>"#, esc(&item.address))
         };
         rows.push_str(&format!(
-            r#"<li class="oitem"><div class="oline"><b class="code">{code}</b>{side}<span class="qty">{qty}</span></div>{address}</li>"#,
+            r#"<li class="oitem"><div class="oline"><b class="code">{code}</b>{side}{paint}{mark}<span class="qty">{qty}</span></div>{address}</li>"#,
             code = esc(&item.code),
             qty = esc(&item.quantity),
         ));
@@ -1033,7 +1556,7 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
         section.title.clone()
     };
     format!(
-        r#"<section class="{class}"><div class="ohead"><span class="seq">{seq}</span><span class="who2">{who}</span>{status}<span class="when">{when}</span></div>{board}{summary}{items}{facts}{foot}</section>"#,
+        r#"<section class="{class}"><div class="ohead"><span class="seq">{seq}</span><span class="who2">{who}</span>{status}<span class="when">{when}</span></div>{board}{summary}{variants}{items}{facts}{foot}</section>"#,
         class = class,
         seq = esc(&seq),
         who = esc(&who),
@@ -1170,14 +1693,17 @@ pub fn new_orders_html(orders: &[OrderView], theme: Theme) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Card, OrderView, Theme, html, new_orders_html, parse_sequence};
+    use super::{
+        Card, OrderView, PaintColor, Theme, Variant, html, infer_color, infer_variant,
+        new_orders_html, parse_sequence,
+    };
 
     const SAMPLE: &str = r#"{
         "title": "排序统计", "label": "白班", "view": "白班", "window": "07:00–19:00",
         "date": "01-01", "weekday": "周四", "start": 0, "through": 28800, "now": 29800,
         "lag": 1000, "docs": 4, "sequences": 4, "quantities": "68 EA",
         "headline": "4 单 · 4 序 · 68 EA", "locations": ["1P06", "1P07"],
-        "material_count": 3, "board_count": 4, "sog": 4, "soo": 0, "mixed": 1,
+        "material_count": 5, "board_count": 4, "sog": 4, "soo": 0, "mixed": 1,
         "suppliers": [{"name":"美辰","docs":2},{"name":"物产","docs":1}],
         "shifts": {"day": 3, "night": 1},
         "deliveries": {"total": 4, "waiting": 2},
@@ -1189,14 +1715,18 @@ mod tests {
                  "boards":["06840","08144","09921","10017","10018"],"location_text":"1P06",
                  "notes":["缺方向 右前"]}
             ]},
-            {"name":"右前雾灯装饰罩总成","count":2,"docs":4,"quantity_text":"40 EA","items":[
+            {"name":"右前雾灯装饰罩总成","count":4,"docs":4,"quantity_text":"40 EA","items":[
                 {"key":"9493J16","side":"右","quantity_text":"28 EA","docs":4,"seq_text":"1/2",
                  "boards":["06840","08144"],"location_text":"1P06","notes":[]},
                 {"key":"9495J16","side":"右","quantity_text":"12 EA","docs":4,"seq_text":"3-7",
-                 "boards":["09921"],"location_text":"1P07","notes":["数量待补"]}
+                 "boards":["09921"],"location_text":"1P07","notes":["数量待补"]},
+                {"key":"6216K34","side":"左","quantity_text":"4 EA","docs":1,"seq_text":"3",
+                 "boards":["09921"],"location_text":"1P06","notes":[]},
+                {"key":"3873BD7","side":"右","quantity_text":"2 EA","docs":1,"seq_text":"3",
+                 "boards":["09921"],"location_text":"1P07","notes":[]}
             ]}
         ],
-        "total_items": 3
+        "total_items": 5
     }"#;
 
     fn sample() -> Card {
@@ -1215,6 +1745,20 @@ mod tests {
         assert!(page.contains("RLN2612086"));
         assert!(page.contains("scheme-sort"));
         assert!(page.contains("mixbar"));
+        // 全量漆色与件别：9494J16 / 9493J16 女王紫、6216K34 宫廷米试装、3873BD7 高亮黑杠P。
+        assert!(page.contains(r#"class="paint" data-swatch="女王紫" data-color-code="J16""#));
+        assert!(page.contains(
+            r#"class="paint" data-swatch="宫廷米" data-color-code="K34" data-variant="trial""#
+        ));
+        assert!(page.contains(
+            r#"class="paint" data-swatch="高亮黑" data-color-code="BD7" data-variant="p""#
+        ));
+        assert!(page.contains(r#"class="vmark" data-variant="trial""#));
+        assert!(page.contains(r#"class="vmark" data-variant="p""#));
+        assert!(page.contains("试装 1"));
+        assert!(page.contains("杠P 1"));
+        // 9495J16 不在映射表里，保持旧样式、不误标漆色。
+        assert!(page.contains(">9495J16</b>"));
         // 版式里不许出现未转义的裸尖括号：正文里的零件名可能带任何字符。
         let hostile = Card {
             groups: vec![super::Group {
@@ -1224,6 +1768,195 @@ mod tests {
             ..Default::default()
         };
         assert!(!html(&hostile, Theme::Dark).contains("<script>"));
+    }
+
+    #[test]
+    fn paint_mapping_covers_fog_and_trial_codes_from_short_or_full_codes() {
+        let colors = [
+            ("K34", "宫廷米"),
+            ("C49", "冰岛灰"),
+            ("J16", "女王紫"),
+            ("C34", "科技灰"),
+            ("E62", "科技品红"),
+            ("G79", "天青月白"),
+            ("I66", "瓦当绿"),
+            ("GC4", "碧霄蓝"),
+        ];
+        for (suffix, name) in colors {
+            for base in ["9493", "9494"] {
+                let short = format!("{base}{suffix}");
+                let full = format!("660850{base}{suffix}");
+                for code in [&short, &full] {
+                    let style = infer_color(code, &[]).expect("雾灯应有漆色");
+                    assert_eq!(style.color.name(), name, "{code}");
+                    assert_eq!(style.code, suffix, "{code}");
+                    assert_eq!(infer_variant(code), None, "{code}");
+                }
+            }
+            for base in ["6215", "6216"] {
+                let short = format!("{base}{suffix}");
+                let full = format!("660850{base}{suffix}");
+                for code in [&short, &full] {
+                    let style = infer_color(code, &["左前雾灯装饰罩总成"]).expect("试装应有漆色");
+                    assert_eq!(style.color.name(), name, "{code}");
+                    assert_eq!(infer_variant(code), Some(Variant::Trial), "{code}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn paint_mapping_covers_common_and_p_base_ranges() {
+        let common = [
+            "3004", "3005", "3006", "3007", "3008", "3009", "2493", "2494", "2495", "2496",
+            "2823", "2824", "2825", "2826", "2827", "2828", "2829", "2830", "2831", "2832",
+        ];
+        for base in common {
+            for (suffix, name) in [
+                ("BD7", "高亮黑"),
+                ("E69", "酒红"),
+                ("K48", "铂金棕"),
+            ] {
+                let short = format!("{base}{suffix}");
+                let full = format!("660820{base}{suffix}");
+                for code in [&short, &full] {
+                    let style = infer_color(code, &[]).expect("普通色应有漆色");
+                    assert_eq!(style.color.name(), name, "{code}");
+                    assert_eq!(style.code, suffix, "{code}");
+                    assert_eq!(infer_variant(code), None, "{code}");
+                }
+            }
+        }
+        let p_bases = [
+            "0424", "0425", "0426", "0427", "0092", "0094", "6819", "6821", "6824", "6832",
+            "3873", "3874", "3875", "3876", "3877", "3878", "3879", "3880", "3881", "3882",
+        ];
+        for base in p_bases {
+            let short = format!("{base}BD7");
+            let full = format!("660839{base}BD7");
+            for code in [&short, &full] {
+                let style = infer_color(code, &[]).expect("杠P 应为高亮黑");
+                assert_eq!(style.color, PaintColor::HighlightBlack, "{code}");
+                assert_eq!(infer_variant(code), Some(Variant::P), "{code}");
+            }
+            // 杠P 编号只映射高亮黑，不把酒红/铂金棕误挂上去。
+            for suffix in ["E69", "K48"] {
+                let code = format!("{base}{suffix}");
+                assert!(infer_color(&code, &[]).is_none(), "{code}");
+                assert_eq!(infer_variant(&code), Some(Variant::P), "{code}");
+            }
+        }
+    }
+
+    #[test]
+    fn paint_mapping_handles_rally_and_rejects_unmapped_codes() {
+        for code in ["3261", "3264"] {
+            let style = infer_color(code, &[]).expect("激情红");
+            assert_eq!(style.color, PaintColor::PassionRed);
+            assert_eq!(style.code, code);
+            assert_eq!(infer_variant(code), None);
+        }
+        // 长料号须带雾灯上下文才确认是激情红；其他部位的同尾号不误标。
+        let full = "6608503261";
+        assert_eq!(
+            infer_color(full, &["左前雾灯装饰罩总成"])
+                .expect("雾灯激情红")
+                .color,
+            PaintColor::PassionRed
+        );
+        assert!(infer_color(full, &["左前轮眉总成"]).is_none());
+        assert_eq!(
+            infer_color("6608503264", &["雾灯"]).expect("右前激情红").code,
+            "3264"
+        );
+        for code in [
+            "3262",
+            "3263",
+            "6608503262",
+            "9495J16",
+            "6608509495K34",
+            "1234BD7",
+            "9999K48",
+            "1454BD7",
+            "ABC3261",
+            "待补明细",
+        ] {
+            assert!(infer_color(code, &["雾灯"]).is_none(), "{code}");
+            assert_eq!(infer_variant(code), None, "{code}");
+        }
+        // 3262/3263 碳纤维不进入排序单系统，也不标试装。
+        assert_eq!(infer_variant("3262"), None);
+        assert_eq!(infer_variant("6215J16"), Some(Variant::Trial));
+        assert_eq!(infer_variant("6216J16"), Some(Variant::Trial));
+    }
+
+    #[test]
+    fn card_accepts_optional_color_fields_and_preserves_old_rows() {
+        let page = html(&sample(), Theme::Dark);
+        assert!(page.contains("md-text dark"));
+        // 老数据没有 color 字段时仍按料号尾段推断；未知料号回退为原来的无胶囊行。
+        assert!(page.contains(r#"data-swatch="女王紫""#));
+        assert!(!page.contains("data-swatch=\"碳纤维\""));
+        let with_field: Card = serde_json::from_str(
+            r#"{"groups":[{"name":"测试组","count":1,"docs":1,"items":[{
+                "key":"6600000000ZZ9","side":"左","quantity_text":"1 EA","docs":1,
+                "color":"科技品红","color_code":"E62","variant":"trial"
+            }]}],"total_items":1}"#,
+        )
+        .expect("显式颜色字段可解析");
+        let page = html(&with_field, Theme::Light);
+        assert!(page.contains(r#"data-swatch="科技品红" data-color-code="E62" data-variant="trial""#));
+        assert!(page.contains("试装 1"));
+    }
+
+    #[test]
+    fn order_card_marks_colors_and_variants_from_full_and_short_codes() {
+        let view = OrderView {
+            kind: "board".into(),
+            supplier: "美辰".into(),
+            part: "雾灯".into(),
+            board: "RLN261209646226".into(),
+            created: 1_796_758_000,
+            pdf_count: 1,
+            sequences: vec![
+                "第 6 序｜美辰 · 雾灯\n看板 RLN261209646226 · 12-09 18:26 出单\n\n6 种零件 · 50 EA · 6 个地址 · 库位 1P06\n6608509493K34 右｜23 EA｜地址 1\n9494C49 左｜2 EA｜地址 2\n6216J16 左｜1 EA｜地址 3\n6608390094BD7 左｜1 EA｜地址 4\n3261 右｜1 EA｜地址 5\n3262 右｜1 EA｜地址 6".into(),
+            ],
+            ..Default::default()
+        };
+        let page = new_orders_html(&[view], Theme::Light);
+        assert!(page.contains(r#"data-swatch="宫廷米" data-color-code="K34""#));
+        assert!(page.contains(r#"data-swatch="冰岛灰" data-color-code="C49""#));
+        assert!(page.contains(
+            r#"data-swatch="女王紫" data-color-code="J16" data-variant="trial""#
+        ));
+        assert!(page.contains(
+            r#"data-swatch="高亮黑" data-color-code="BD7" data-variant="p""#
+        ));
+        assert_eq!(page.matches(r#"class="paint" data-swatch="激情红""#).count(), 1);
+        assert!(page.contains("试装 1"));
+        assert!(page.contains("杠P 1"));
+        assert!(page.contains("6608509493K34"));
+        assert!(page.contains("地址 1"));
+        assert!(page.contains(">3262</b>"));
+    }
+
+    #[test]
+    fn old_order_text_without_mapped_code_falls_back_to_plain_rows() {
+        let view = OrderView {
+            kind: "delivery".into(),
+            supplier: "物产".into(),
+            part: "6608181454BD7".into(),
+            sequences: vec![
+                "看板件配送单｜物产 · 需发货\n配送编号 D1 · 看板 RLN261208607188\n\n物料 6608181454BD7｜574452\n批次 260727 · 原库位 Y01-01-01 → 目标库位 FR12\n出单 12-08".into(),
+            ],
+            ..Default::default()
+        };
+        let page = new_orders_html(&[view], Theme::Dark);
+        assert!(page.contains("6608181454BD7"));
+        assert!(page.contains("574452"));
+        assert!(!page.contains(r#"class="paint""#));
+        assert!(!page.contains(r#"class="vmark""#));
+        assert!(page.contains("原库位 Y01-01-01 → 目标库位 FR12"));
     }
 
     #[test]
@@ -1303,7 +2036,7 @@ mod tests {
             created: 1_796_758_000,
             pdf_count: 1,
             sequences: vec![
-                "第 22 序｜美辰 · 雾灯\n看板 RLN261209646226 · 12-09 18:26 出单\n\n4 种零件 · 48 EA · 48 个地址 · 库位 1P06\n6608509493K34 右｜23 EA｜地址 1-37 奇数、41-47 奇数\n6608509494K34 左｜23 EA｜地址 2-38 偶数、42-48 偶数\n6608509494J16 左｜1 EA｜地址 39".into(),
+                "第 22 序｜美辰 · 雾灯\n看板 RLN261209646226 · 12-09 18:26 出单\n\n6 种零件 · 52 EA · 50 个地址 · 库位 1P06\n6608509493K34 右｜23 EA｜地址 1-37 奇数、41-47 奇数\n6608509494C49 左｜23 EA｜地址 2-38 偶数、42-48 偶数\n9494J16 左｜1 EA｜地址 39\n6216J16 左｜1 EA｜地址 40\n6608390094BD7 右｜2 EA｜地址 41、43、45\n9495J16 右｜1 EA｜地址 42".into(),
             ],
             ..Default::default()
         };
@@ -1315,20 +2048,25 @@ mod tests {
             created: 1_796_752_000,
             pdf_count: 1,
             sequences: vec![
-                "看板件配送单｜物产 · 需发货\n配送编号 D1 · 看板 RLN261208607188\n\n物料 6608181454BD7｜574452\n物料 6608181454SE9｜2\n批次 260727 · 原库位 Y01-01-01 → 目标库位 FR12\n出单 12-08".into(),
+                "看板件配送单｜物产 · 需发货\n配送编号 D1 · 看板 RLN261208607188\n\n物料 6608181454BD7｜574452\n物料 6608203004BD7｜2\n物料 6608202493E69｜3\n物料 6608202493K48｜4\n物料 6608181454SE9｜2\n批次 260727 · 原库位 Y01-01-01 → 目标库位 FR12\n出单 12-08".into(),
             ],
             ..Default::default()
         };
-        let page = new_orders_html(&[view, delivery], Theme::Light);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".work");
         tokio::fs::create_dir_all(&dir).await.expect("建目录");
-        tokio::fs::write(dir.join("orders.html"), &page)
-            .await
-            .expect("写 HTML");
-        let bytes = super::capture(&page, 2.0).await.expect("出图");
-        tokio::fs::write(dir.join("orders.jpg"), bytes)
-            .await
-            .expect("写图");
+        for (theme, name) in [
+            (Theme::Light, "orders"),
+            (Theme::Dark, "orders-dark"),
+        ] {
+            let page = new_orders_html(&[view.clone(), delivery.clone()], theme);
+            tokio::fs::write(dir.join(format!("{name}.html")), &page)
+                .await
+                .expect("写 HTML");
+            let bytes = super::capture(&page, 2.0).await.expect("出图");
+            tokio::fs::write(dir.join(format!("{name}.jpg")), bytes)
+                .await
+                .expect("写图");
+        }
     }
 
     /// 肉眼验收：`cargo test render_sample_card -- --ignored --nocapture`

@@ -665,3 +665,21 @@ body.dark {
   --md-sys-color-primary-tint-strong: color-mix(in srgb, var(--md-sys-color-primary) 15%, transparent);
   --md-sys-color-primary-line: color-mix(in srgb, var(--md-sys-color-primary) 34%, transparent);
 }
+
+/* —— 远天排序台漆色（5.3.1 零件汇总同源） ——
+   漆色只做辅助识别，色名文字始终与色点一起出现；映射按编号段校验，
+   具体规则在 GLES 卡片解析里，避免无关料号被误标。 */
+:root {
+  --md-paint-highlight-black: #303438;
+  --md-paint-wine: #803747;
+  --md-paint-platinum-brown: #947456;
+  --md-paint-palace-beige: #d3c19f;
+  --md-paint-iceland-grey: #92999c;
+  --md-paint-queen-purple: #7b5ea8;
+  --md-paint-tech-grey: #66727a;
+  --md-paint-tech-magenta: #c23b78;
+  --md-paint-sky-white: #b4d3dc;
+  --md-paint-eave-green: #557c67;
+  --md-paint-azure-blue: #5b8fc4;
+  --md-paint-passion-red: #c9303c;
+}
