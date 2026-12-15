@@ -4495,6 +4495,7 @@
       print_pack: data.print_pack !== false,
       print_pack_push: data.print_pack_push !== false,
       print_copies: Number(data.print_copies || 1),
+      print_pack_delay: data.print_pack_delay === undefined ? 15 : Number(data.print_pack_delay),
       phone_notifications: !!data.phone_notifications,
       push_format: data.push_format || "image",
       report_format: data.report_format || "image",
@@ -4755,12 +4756,13 @@
     const d = gl.draft;
     return h`<div class="gl-toggles">
         ${glToggle("gl-on-pdf", "新单原版纸单", "把 WMS 原版 PDF 一并发到微信，并落到手机 Download/知微纸单。", d.pdf_attachments, 'data-gl-global="pdf_attachments"')}
-        ${glToggle("gl-on-pack", "合并打印包", "一批纸单都落盘后合成一份 PDF，手机 App 里点一次「开始打印」整批出纸。", d.print_pack, 'data-gl-global="print_pack"')}
+        ${glToggle("gl-on-pack", "合并打印包", "自动把当前待出库且未打印的纸单合成同一份 PDF；先后到达的批次会归拢，新单到达时自动替换旧包。群里也可发「排序打印」立刻全量合并。", d.print_pack, 'data-gl-global="print_pack"')}
         ${glToggle("gl-on-pack-push", "打印包发微信", "合并完成后也把打印包发到微信；关掉只留给手机 App。", d.print_pack_push, 'data-gl-global="print_pack_push"')}
         ${glToggle("gl-on-phone", "手机通知栏", "新单或配送单被微信接受后，在手机上响一句。需 Termux:API。", d.phone_notifications, 'data-gl-global="phone_notifications"')}
       </div>
       ${glFields(
         glSelect("打印份数", "gl-copies", String(d.print_copies), (value) => [1, 2, 3, 4, 5].map((n) => h`<option value="${n}"${attr(String(n) === value, "selected")}>${n === 1 ? "1 份" : `${n} 份 · 每份纸单连续出 ${n} 张`}</option>`), "合并打印包时每份纸单的页连续排几份。2 份就是左后、左后、右后、右后，按部位分好直接订。"),
+        glSelect("归拢等待", "gl-pack-delay", String(d.print_pack_delay), (value) => [[0, "立即合并"], [10, "10 秒"], [15, "15 秒"], [30, "30 秒"], [60, "60 秒"]].map(([id, label]) => h`<option value="${id}"${attr(String(id) === value, "selected")}>${label}</option>`), "新单到达后先等这一小段，把先到 4 张、后到 2 张归进同一份包再发。已发过的包遇到新单会自动重合成一份并替换旧包。"),
         glField("纸单保留天数", "gl-keep", d.pdf_keep_days, { type: "number", hint: "只删 App 已核对出纸的；0 = 不自动清理。" })
       )}`;
   }
@@ -4789,6 +4791,7 @@
       d.print_pack ? "打印包" : "不合成包",
       d.print_pack_push ? "包发微信" : "包只留 App",
       d.print_copies > 1 ? `每份 ${d.print_copies} 张` : "",
+      d.print_pack ? `归拢 ${d.print_pack_delay} 秒` : "",
       d.phone_notifications ? "手机通知" : "不响通知",
       `保留 ${d.pdf_keep_days} 天`,
     ].join(" · ");
@@ -5137,6 +5140,7 @@
         print_pack: d.print_pack,
         print_pack_push: d.print_pack_push,
         print_copies: Number(d.print_copies) || 1,
+        print_pack_delay: Number(d.print_pack_delay) || 0,
         phone_notifications: d.phone_notifications,
         push_format: d.push_format,
         report_format: d.report_format,
@@ -5457,6 +5461,7 @@
     else if (id === "gl-scale") gl.draft.summary_scale = Number(t.value);
     else if (id === "gl-keep") gl.draft.pdf_keep_days = Number(t.value);
     else if (id === "gl-copies") gl.draft.print_copies = Number(t.value);
+    else if (id === "gl-pack-delay") gl.draft.print_pack_delay = Number(t.value);
     else if (id === "gl-gap") gl.draft.report_gap_minutes = Number(t.value);
     else if (id === "gl-token") {
       gl.draft.access_token = t.value;
@@ -5493,6 +5498,7 @@
     const id = t.id;
     if (!id) return;
     if (id === "gl-scope") { gl.draft.command_scope = t.value; glMarkDirty(); }
+    else if (id === "gl-pack-delay") { gl.draft.print_pack_delay = Number(t.value); glMarkDirty(); }
     else if (id === "gl-push-format") { gl.draft.push_format = t.value; glMarkDirty(); }
     else if (id === "gl-report-format") { gl.draft.report_format = t.value; glMarkDirty(); }
     else if (id === "gl-theme") { gl.draft.summary_theme = t.value; glMarkDirty(); }

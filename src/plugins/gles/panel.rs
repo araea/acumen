@@ -65,7 +65,11 @@ pub async fn overview(ctx: &Context) -> Value {
                 "waiting": s.waiting.len(),
                 "pending_pdfs": s.pdfs.len(),
                 "files": s.files.len(),
-                "pending_packs": s.packs.len(),
+                "pending_packs": usize::from(
+                    !s.pending_pack.name.is_empty()
+                        || s.pending_pack.dirty
+                        || s.pending_pack.needs_send(),
+                ),
             })
         })
         .await
@@ -153,6 +157,7 @@ pub async fn overview(ctx: &Context) -> Value {
         "print_pack": c.print_pack,
         "print_pack_push": c.print_pack_push,
         "print_copies": c.print_copies,
+        "print_pack_delay": c.print_pack_delay,
         "phone_notifications": c.phone_notifications,
         "push_format": c.push_format,
         "report_format": c.report_format,
@@ -171,6 +176,7 @@ pub async fn overview(ctx: &Context) -> Value {
             "period_times": ["07:06"],
             "report_gap_minutes": 3,
             "print_copies": 1,
+            "print_pack_delay": 15,
             "push_format": "image",
             "report_format": "image",
             "summary_theme": "auto",
@@ -197,6 +203,7 @@ pub struct Save {
     pub print_pack: bool,
     pub print_pack_push: bool,
     pub print_copies: i64,
+    pub print_pack_delay: i64,
     pub phone_notifications: bool,
     pub push_format: String,
     pub report_format: String,
@@ -243,6 +250,9 @@ pub async fn save(ctx: &Context, body: Save) -> Result<Value, String> {
             "打印份数要在 1 到 {} 之间",
             super::merge::MAX_COPIES
         ));
+    }
+    if !(0..=600).contains(&body.print_pack_delay) {
+        return Err("打印包归拢等待要在 0 到 600 秒之间".into());
     }
     let mut routes = body.subscriptions;
     for group in &mut routes {
@@ -303,6 +313,10 @@ pub async fn save(ctx: &Context, body: Save) -> Result<Value, String> {
         if body.print_copies != 0 {
             table.insert("print_copies".into(), Toml::Integer(body.print_copies));
         }
+        table.insert(
+            "print_pack_delay".into(),
+            Toml::Integer(body.print_pack_delay),
+        );
         table.insert(
             "phone_notifications".into(),
             Toml::Boolean(body.phone_notifications),
@@ -552,6 +566,7 @@ mod tests {
         assert!(config.period_report_enabled);
         assert_eq!(config.period_times, ["07:06"]);
         assert_eq!(config.report_gap_minutes, 3);
+        assert_eq!(config.print_pack_delay, 15);
         config.check().expect("默认配置可用");
     }
 }

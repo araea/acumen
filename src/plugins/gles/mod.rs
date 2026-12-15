@@ -77,6 +77,8 @@ pub struct Config {
     /// 打印份数（1–5）：合并时每份纸单的页连续排几遍。
     /// 2 时打印包是左后、左后、右后、右后，现场按部位分好直接订。
     print_copies: i64,
+    /// 合打印包前先等几秒，把先后到达的同一批新单归拢成一份（0 = 立即合并，最多 600 秒）。
+    print_pack_delay: i64,
     /// 新单送到微信后，同时向运行知微的手机发一条短通知。
     phone_notifications: bool,
     /// 新单推送形式：`image`（默认，失败自动退回文字）、`text` 或 `both`。
@@ -110,6 +112,7 @@ impl Default for Config {
             print_pack: true,
             print_pack_push: true,
             print_copies: 1,
+            print_pack_delay: 15,
             phone_notifications: false,
             push_format: "image".into(),
             report_format: "image".into(),
@@ -508,6 +511,9 @@ impl PluginConfig for Config {
                 merge::MAX_COPIES
             ));
         }
+        if !(0..=600).contains(&self.print_pack_delay) {
+            return Err("打印包归拢等待须在 0 到 600 秒之间".into());
+        }
         // `print_pack` 依赖 `pdf_attachments`：没有纸单就没有包。这里不做硬报错，
         // 关掉纸单时打印包自然不产生，避免一个开关把整份配置卡成不可用。
         if !(0..=60).contains(&self.report_gap_minutes) {
@@ -841,46 +847,61 @@ struct Delivery {
     observed_suppliers: Vec<String>,
     #[serde(default)]
     observed_parts: Vec<String>,
-    // 待生成、待发送的打印包：包名 → 任务。同一批纸单只生成一次，
-    // 多个接收人拿到同一份内容时复用同一个文件。
+    // 当前这条订阅的「待出库合并包」：所有待出库且未打印的纸单自动合到
+    // 同一份 PDF，新单到达时先防抖，再生成/补齐并发送最新的一版。
     #[serde(default)]
-    packs: BTreeMap<String, PackJob>,
+    pending_pack: PendingPack,
 }
 
-/// 一个打印包的任务。`items` 在文本推送成功时固定下来，之后只等每份纸单
-/// 落盘；纸单永远取不到时，超过 `deadline` 就用已经落盘的那些生成，
-/// 不会让整包无限等下去。
+/// 自动维护的「当前待出库合并包」。
+///
+/// 站点按看板出单，现场常常先到 4 张、隔几秒再来 2 张；按事件分批合包就会
+/// 变成两次打印。这里改为以站点当前生产日的「待出库」订单为准：新单到达后
+/// 先等 `print_pack_delay` 秒归拢，再把所有待出库且未打印的纸单合成同一份包。
+/// 已经生成过的旧包在新包落盘后退役，App 里始终只留最新的一包。
 #[derive(Clone, Default, Deserialize, Serialize)]
-struct PackJob {
+struct PendingPack {
+    /// 当前已生成的包名；空表示还没有合并包。
+    #[serde(default)]
     name: String,
-    /// 这一批最早一张单的出单时间（Unix 秒）。App 用它作为 cv81 记录的下界。
-    created: i64,
-    /// 入队时的打印份数；0 表示旧版任务，生成时按当前配置补上。
+    /// 已经成功发到微信的包名；与 `name` 不同时说明新包还没发出去。
     #[serde(default)]
-    copies: u32,
+    sent: String,
+    /// 是否有新单等待同步（防抖计时中）。
     #[serde(default)]
-    items: Vec<PackItem>,
-    /// 已经合并出的页数；0 表示还没生成。
+    dirty: bool,
+    /// 防抖后最早可同步时刻。
     #[serde(default)]
-    pages: u32,
-    /// 已经生成的文件大小与 mtime（毫秒），重启后据此复用，不必再合并一遍。
-    #[serde(default)]
-    size: u64,
-    #[serde(default)]
-    mtime_ms: i64,
-    /// 是否已经生成文件。
-    #[serde(default)]
-    built: bool,
-    /// 是否还要发到微信。生成时读配置，发送失败一直退避重试。
-    #[serde(default)]
-    send: bool,
+    due: i64,
+    /// 失败后的下一次重试时刻。
     #[serde(default)]
     next: i64,
     #[serde(default)]
     tries: u32,
-    /// 等纸单落盘的最晚时刻；过了就用已落盘的部分生成（少于两份则放弃）。
-    #[serde(default)]
-    deadline: i64,
+}
+
+impl PendingPack {
+    /// 新单到达：重置防抖窗口。错过的退避也清零，下一轮按新内容再试。
+    fn schedule(&mut self, t: i64, delay: i64) -> bool {
+        let due = t.saturating_add(delay.max(0));
+        let changed = !self.dirty || self.due != due || self.next != 0 || self.tries != 0;
+        self.dirty = true;
+        self.due = due;
+        self.next = 0;
+        self.tries = 0;
+        changed
+    }
+
+    fn needs_send(&self) -> bool {
+        !self.name.is_empty() && self.name != self.sent
+    }
+
+    fn due_now(&self, t: i64) -> bool {
+        if !self.dirty && !self.needs_send() {
+            return false;
+        }
+        t >= self.next && (!self.dirty || t >= self.due)
+    }
 }
 
 /// 打印包里的一份源纸单。事实来自事件，mtime/size 在真正落盘后补齐。
@@ -1198,6 +1219,9 @@ struct PrintMark {
     printed_at: i64,
     /// 打印预览正在用这一份，知微清理时先放过；毫秒。
     pinned_until: i64,
+    /// 用户手动标成「未打印」时，即使旧记录里还有 printed_at 也按未打印算。
+    #[serde(default)]
+    manual_unprinted: bool,
     /// `cv81`（数据库核对）或 `manual`（用户手动标记）。
     source: String,
 }
@@ -1458,9 +1482,6 @@ const PDF_KEEP: i64 = 7 * 86400;
 const PDF_BATCH: usize = 4;
 /// 失败后的等待：先密后疏，最后六小时一次，永远不放弃。
 const PDF_BACKOFF: [i64; 8] = [30, 60, 180, 600, 1200, 3600, 21600, 21600];
-/// 等这一批纸单全部落盘的最长时间。纸单正常几秒到几分钟；超过就用已经
-/// 落盘的部分生成，不让一份永远渲染不出来的单拖住整包。
-const PACK_WAIT: i64 = 15 * 60;
 
 /// 投递状态只有这一份：文本与纸单两条路径都要改它，网络请求一律放在锁外。
 static STATE: Mutex<Option<Registry>> = Mutex::const_new(None);
@@ -1892,14 +1913,15 @@ async fn tick_inner(ctx: &Context, c: &Config, routes: &[Subscription]) -> Resul
                 errors.push(format!("{} 微信未接受消息，稍后重试", route.label()));
             }
         }
-        // 文字已经出去（或回执不明确但按已发处理）才排打印包。纸单本身由
-        // watch_pdfs 排队，打印包在这里只记「这一批有哪些纸单」，等它们落盘。
+        // 文字已经出去（或回执不明确但按已发处理）才安排合并打印包。
+        // 不在这里按事件分批合包：只打一个防抖标记，等新单归拢后由后台按
+        // 站点「当前待出库」清单合并，先到 4 张、后到 2 张也会进同一份 PDF。
         if c.pdf_attachments
             && c.print_pack
             && matches!(outcome, wechat::Sent::Accepted | wechat::Sent::Uncertain)
         {
             update_if(&key, |s| {
-                let changed = enqueue_packs(s, &events, c.print_pack_push, copies(c), t);
+                let changed = s.pending_pack.schedule(t, c.print_pack_delay);
                 ((), changed)
             })
             .await?;
@@ -2146,7 +2168,7 @@ async fn has_due_work(c: &Config, routes: &[Subscription]) -> bool {
         let due = peek(&key, |s| {
             let t = now();
             s.pdfs.values().any(|p| p.next <= t)
-                || (c.print_pack && s.packs.values().any(|p| p.next <= t))
+                || (c.print_pack && s.pending_pack.due_now(t))
         })
         .await
         .unwrap_or(false);
@@ -2173,7 +2195,7 @@ async fn drain_all(c: &Config, routes: &[Subscription]) -> Result<usize> {
             ),
         }
         if c.print_pack {
-            match drain_packs(c, route).await {
+            match drain_pending_pack(c, route).await {
                 Ok(n) => done += n,
                 Err(error) => crate::warn!(
                     target: "Plugin/GLES",
@@ -2221,95 +2243,636 @@ fn event_papers(e: &Event) -> Vec<EventPaper> {
     out
 }
 
-/// 把这一批新单记成一个打印包任务。只有两份以上才值得合并：一份纸单
-/// 本来就是一个文件，再包一层只会多一条重复的文件消息。
-///
-/// `copies` 是打印份数，会写进任务与文件名：改成 2 份就是另一个包，
-/// 不会被旧包的文件名与出纸记录混在一起。
-fn enqueue_packs(state: &mut Delivery, events: &[Event], push: bool, copies: u32, t: i64) -> bool {
-    let mut items: Vec<PackItem> = Vec::new();
-    let mut used: HashSet<String> = HashSet::new();
-    for event in events {
-        for paper in event_papers(event) {
-            if !used.insert(paper.pdf.id.clone()) {
-                continue;
-            }
-            items.push(PackItem {
-                id: paper.pdf.id,
-                name: paper.name,
-                path: paper.rel,
-                kind: event.kind.clone(),
-                supplier: event.meta.supplier.clone(),
-                suppliers: event.meta.suppliers.clone(),
-                part: event.meta.part.clone(),
-                seq: event.meta.seq,
-                board: event.meta.board.clone(),
-                outbound: if paper.pdf.outbound.trim().is_empty() {
-                    event.meta.outbound.clone()
-                } else {
-                    paper.pdf.outbound.clone()
-                },
-                direction: event.meta.direction.clone(),
-                summary: paper.summary,
-                created: event.created,
-                event: event.key.clone(),
-                digest: event.digest.clone(),
-                mtime: 0,
-                size: 0,
-            });
-        }
+/// 站点 `api/report?format=workbench&wb=2` 的只读投影。打印包以「当前生产日
+/// 待出库」为唯一口径，不再跟着收件箱事件分批走，避免 4 张、2 张各合一次。
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct WorkReport {
+    orders: Vec<WorkOrder>,
+    deliveries: Vec<WorkDelivery>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct WorkOrder {
+    head: WorkHead,
+    pdf_sources: Vec<WorkSource>,
+    #[serde(default)]
+    part: String,
+    #[serde(default)]
+    direction: String,
+    #[serde(default)]
+    supplier_seqs: BTreeMap<String, i64>,
+    #[serde(default)]
+    rows: Vec<WorkRow>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct WorkHead {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    board: String,
+    #[serde(default)]
+    outbound: String,
+    #[serde(default)]
+    created: i64,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    done: bool,
+    #[serde(default)]
+    success: bool,
+    #[serde(default)]
+    picked: i64,
+    #[serde(default)]
+    shipped: bool,
+    #[serde(default)]
+    suppliers: Vec<String>,
+    #[serde(default)]
+    pdf_supplier: String,
+    #[serde(default)]
+    part: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct WorkSource {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    outbound: String,
+    #[serde(default)]
+    board: String,
+    #[serde(default)]
+    supplier: String,
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct WorkDelivery {
+    head: WorkHead,
+    pdf_sources: Vec<WorkSource>,
+    #[serde(default)]
+    part: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct WorkRow {
+    #[serde(default)]
+    location: String,
+    #[serde(default)]
+    addresses: Vec<String>,
+    #[serde(default)]
+    units: Vec<WorkUnit>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct WorkUnit {
+    #[serde(default)]
+    unit: String,
+    #[serde(default)]
+    qty: f64,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct WorkEnvelope {
+    report: WorkReport,
+}
+
+/// 工作台响应按站点缓存 ETag：连续合成/手动命令时同一版快照直接走 304。
+static WORKBENCH: LazyLock<std::sync::Mutex<BTreeMap<String, (String, WorkReport)>>> =
+    LazyLock::new(Default::default);
+
+async fn read_workbench(c: &Config) -> Result<WorkReport> {
+    ensure!(!c.access_token.is_empty(), "尚未配置只读令牌");
+    let key = c.site_url.clone();
+    let cached = WORKBENCH
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&key)
+        .cloned();
+    let mut url = base(&c.site_url)?.join("api/report")?;
+    url.query_pairs_mut()
+        .append_pair("format", "workbench")
+        .append_pair("wb", "2");
+    let mut request = HTTP
+        .as_ref()
+        .map_err(|_| anyhow!("HTTPS 客户端未就绪"))?
+        .get(url)
+        .bearer_auth(&c.access_token)
+        .timeout(Duration::from_secs(20));
+    if let Some((tag, _)) = &cached
+        && !tag.is_empty()
+    {
+        request = request.header(reqwest::header::IF_NONE_MATCH, tag);
     }
-    if items.len() < 2 {
+    let response = request
+        .send()
+        .await
+        .map_err(|_| anyhow!("排序站点连接失败"))?;
+    if response.status() == reqwest::StatusCode::NOT_MODIFIED {
+        if let Some((_, report)) = cached {
+            return Ok(report);
+        }
+        return Err(anyhow!("排序站点返回 304 但没有本地快照"));
+    }
+    ensure!(
+        response.status().is_success(),
+        "排序站点 HTTP {}",
+        response.status().as_u16()
+    );
+    let etag = response
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let envelope: WorkEnvelope = response
+        .json()
+        .await
+        .map_err(|_| anyhow!("排序站点响应不可读"))?;
+    if let Some(etag) = etag {
+        WORKBENCH
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(key, (etag, envelope.report.clone()));
+    }
+    Ok(envelope.report)
+}
+
+/// 站点状态口径：与打印台完全一致，只把 `statusKey === "pending"` 的看板算待出库。
+fn work_order_pending(head: &WorkHead) -> bool {
+    let status = head.status.trim();
+    if head.done || head.success || head.shipped || matches!(status, "2" | "3") {
         return false;
     }
-    let created = events
-        .iter()
-        .map(|event| event.created)
-        .filter(|created| *created > 0)
-        .min()
-        .unwrap_or(t);
-    let name = pack_name(created, &items, copies);
-    // 旧任务已经发完会从表里删掉；这里只保留最近一周的，防止卡死的任务一直攒着。
-    let before = state.packs.len();
-    state.packs.retain(|_, job| job.created >= t - PDF_KEEP);
-    let mut changed = state.packs.len() != before;
-    if let Some(job) = state.packs.get_mut(&name) {
-        // 同一任务再次入队时保留已经量好的 mtime/size；否则会把已生成包的清单
-        // 覆盖成 0，App 会把整包误判成「源文件已更新」。
-        let mut items = items;
-        for item in &mut items {
-            if let Some(old) = job.items.iter().find(|old| old.id == item.id) {
-                item.mtime = old.mtime;
-                item.size = old.size;
+    // 有拣配记录但未覆盖全部物料时仓库会拒绝再次出库，不算可直接打印的待出库。
+    if head.picked > 0 {
+        return false;
+    }
+    status == "0"
+}
+
+/// 站点用数字代表供应商，打印包文件名与 App 认单都写中文名。
+fn supplier_name(code: &str) -> String {
+    match code.trim() {
+        "574452" => "物产".into(),
+        "280088" => "乔路铭".into(),
+        "576075" => "美辰".into(),
+        other => other.to_string(),
+    }
+}
+
+fn work_suppliers(head: &WorkHead, sources: &[WorkSource]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in &head.suppliers {
+        let name = name.trim();
+        if !name.is_empty() && !out.iter().any(|seen| seen == name) {
+            out.push(name.to_string());
+        }
+    }
+    if out.is_empty() {
+        for source in sources {
+            let name = supplier_name(&source.supplier);
+            if !name.is_empty() && !out.iter().any(|seen| seen == &name) {
+                out.push(name);
             }
         }
-        if job.items != items {
-            job.items = items;
-            changed = true;
-        }
-        if job.send != push {
-            job.send = push;
-            changed = true;
-        }
-        if job.copies != copies {
-            job.copies = copies;
-            changed = true;
-        }
-        return changed;
     }
-    state.packs.insert(
-        name.clone(),
-        PackJob {
-            name,
-            created,
-            copies,
-            items,
-            send: push,
-            deadline: t + PACK_WAIT,
+    if out.is_empty() {
+        let name = supplier_name(&head.pdf_supplier);
+        if !name.is_empty() {
+            out.push(name);
+        }
+    }
+    out
+}
+
+fn source_supplier_name(source: &WorkSource, fallback: &[String]) -> String {
+    let name = supplier_name(&source.supplier);
+    if !name.is_empty() {
+        return name;
+    }
+    fallback.first().cloned().unwrap_or_default()
+}
+
+fn work_summary(order: &WorkOrder) -> String {
+    if order.rows.is_empty() {
+        return String::new();
+    }
+    let mut addresses = HashSet::new();
+    let mut locations: Vec<String> = Vec::new();
+    let mut totals: BTreeMap<String, f64> = BTreeMap::new();
+    for row in &order.rows {
+        for address in &row.addresses {
+            let address = address.trim();
+            if !address.is_empty() {
+                addresses.insert(address.to_string());
+            }
+        }
+        let location = row.location.trim();
+        if !location.is_empty() && !locations.iter().any(|seen| seen == location) {
+            locations.push(location.to_string());
+        }
+        for unit in &row.units {
+            let name = unit.unit.trim();
+            if !name.is_empty() && unit.qty > 0.0 {
+                *totals.entry(name.to_string()).or_default() += unit.qty;
+            }
+        }
+    }
+    let qty = totals
+        .iter()
+        .map(|(unit, qty)| {
+            if (qty.fract()).abs() < f64::EPSILON {
+                format!("{qty:.0} {unit}")
+            } else {
+                format!("{qty:.1} {unit}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let mut bits = vec![format!("{} 种零件", order.rows.len())];
+    if !qty.is_empty() {
+        bits.push(qty);
+    }
+    bits.push(format!("{} 个地址", addresses.len()));
+    if locations.len() == 1 {
+        bits.push(format!("库位 {}", locations[0]));
+    }
+    bits.join(" · ")
+}
+
+/// 判断一份磁盘上的纸单是否已经由手机 App 核对出纸（当前版本、非手动未打印）。
+async fn paper_is_printed(
+    root: &Path,
+    state: Option<&PrintState>,
+    name: &str,
+    rel: &str,
+) -> bool {
+    let Some(state) = state else {
+        return false;
+    };
+    let path = root.join(rel);
+    let Ok(metadata) = tokio::fs::metadata(&path).await else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    let mtime = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0);
+    let Some(mark) = state.files.get(name) else {
+        return false;
+    };
+    mark.printed_at > 0
+        && !mark.manual_unprinted
+        && mark.mtime == mtime
+        && mark.size == metadata.len()
+}
+
+/// 从站点当前工作台投影出「待出库且未打印」的纸单，按事件一致的规范文件名
+/// 落到 `Download/知微纸单/YYYY-MM/`。只做筛选与命名，不在这里下载/合并。
+async fn plan_pending_items(
+    c: &Config,
+    route: &Subscription,
+    include_printed: bool,
+    apply_shift: bool,
+    t: i64,
+) -> Result<Vec<PackItem>> {
+    let report = read_workbench(c).await?;
+    let root = paper_root();
+    let print_state = read_print_state().await;
+    let index = paper_index::entries(&root).await.unwrap_or_default();
+    let plan = PlanContext {
+        t,
+        include_printed,
+        apply_shift,
+        print_state: print_state.as_ref(),
+        index: &index,
+        root: &root,
+    };
+    select_pending_items(&report, route, &plan).await
+}
+
+struct PlanContext<'a> {
+    t: i64,
+    include_printed: bool,
+    apply_shift: bool,
+    print_state: Option<&'a PrintState>,
+    index: &'a BTreeMap<String, paper_index::Entry>,
+    root: &'a Path,
+}
+
+async fn select_pending_items(
+    report: &WorkReport,
+    route: &Subscription,
+    plan: &PlanContext<'_>,
+) -> Result<Vec<PackItem>> {
+    let PlanContext {
+        t,
+        include_printed,
+        apply_shift,
+        print_state,
+        index,
+        root,
+    } = *plan;
+    let mut items = Vec::new();
+    let mut used: HashSet<String> = HashSet::new();
+    for order in &report.orders {
+        if !work_order_pending(&order.head) {
+            continue;
+        }
+        let suppliers = work_suppliers(&order.head, &order.pdf_sources);
+        let part = if order.part.trim().is_empty() {
+            order.head.part.trim().to_string()
+        } else {
+            order.part.trim().to_string()
+        };
+        let created = if order.head.created > 0 {
+            order.head.created
+        } else {
+            t
+        };
+        let meta = Meta {
+            supplier: suppliers.first().cloned().unwrap_or_default(),
+            suppliers: suppliers.clone(),
+            part: part.clone(),
+            seq: order.supplier_seqs.values().min().copied(),
+            board: order.head.board.clone(),
+            outbound: order.head.outbound.clone(),
+            direction: order.direction.clone(),
             ..Default::default()
-        },
-    );
-    true
+        };
+        if !route.matches("board", &meta) {
+            continue;
+        }
+        if apply_shift && !route.shift.accepts(created, t) {
+            continue;
+        }
+        for source in &order.pdf_sources {
+            if source.id.trim().is_empty() || !used.insert(source.id.clone()) {
+                continue;
+            }
+            let supplier = source_supplier_name(source, &suppliers);
+            let seq = order
+                .supplier_seqs
+                .get(&supplier)
+                .copied()
+                .or(meta.seq);
+            let board = if source.board.trim().is_empty() {
+                order.head.board.clone()
+            } else {
+                source.board.clone()
+            };
+            let outbound = if source.outbound.trim().is_empty() {
+                order.head.outbound.clone()
+            } else {
+                source.outbound.clone()
+            };
+            let source_meta = Meta {
+                supplier: supplier.clone(),
+                suppliers: suppliers.clone(),
+                part: part.clone(),
+                seq,
+                board: board.clone(),
+                outbound: outbound.clone(),
+                direction: order.direction.clone(),
+                ..Default::default()
+            };
+            let pdf = Pdf {
+                id: source.id.clone(),
+                name: source.name.clone(),
+                outbound: outbound.clone(),
+            };
+            let rel = paper_rel_path("board", &pdf, &source_meta, created, None);
+            let name = paper_name(&rel).to_string();
+            let entry = index.get(&name);
+            let item = PackItem {
+                id: source.id.clone(),
+                name,
+                path: rel,
+                kind: "board".into(),
+                supplier,
+                suppliers: suppliers.clone(),
+                part: part.clone(),
+                seq,
+                board,
+                outbound,
+                direction: order.direction.clone(),
+                summary: entry
+                    .map(|entry| entry.summary.clone())
+                    .filter(|summary| !summary.trim().is_empty())
+                    .unwrap_or_else(|| work_summary(order)),
+                created,
+                event: entry
+                    .map(|entry| entry.event.clone())
+                    .filter(|event| !event.trim().is_empty())
+                    .unwrap_or_else(|| format!("board:{}", order.head.board)),
+                digest: entry.map(|entry| entry.digest.clone()).unwrap_or_default(),
+                mtime: 0,
+                size: 0,
+            };
+            if !include_printed
+                && paper_is_printed(root, print_state, &item.name, &item.path).await
+            {
+                continue;
+            }
+            items.push(item);
+        }
+    }
+    for delivery in &report.deliveries {
+        if delivery.head.shipped {
+            continue;
+        }
+        let suppliers = work_suppliers(&delivery.head, &delivery.pdf_sources);
+        let part = if delivery.part.trim().is_empty() {
+            delivery.head.part.trim().to_string()
+        } else {
+            delivery.part.trim().to_string()
+        };
+        let created = if delivery.head.created > 0 {
+            delivery.head.created
+        } else {
+            t
+        };
+        let meta = Meta {
+            supplier: suppliers.first().cloned().unwrap_or_default(),
+            suppliers: suppliers.clone(),
+            part: part.clone(),
+            board: delivery.head.board.clone(),
+            outbound: delivery.head.outbound.clone(),
+            ..Default::default()
+        };
+        if !route.matches("delivery", &meta) {
+            continue;
+        }
+        if apply_shift && !route.shift.accepts(created, t) {
+            continue;
+        }
+        for source in &delivery.pdf_sources {
+            if source.id.trim().is_empty() || !used.insert(source.id.clone()) {
+                continue;
+            }
+            let supplier = source_supplier_name(source, &suppliers);
+            let board = if source.board.trim().is_empty() {
+                delivery.head.board.clone()
+            } else {
+                source.board.clone()
+            };
+            let outbound = if source.outbound.trim().is_empty() {
+                delivery.head.outbound.clone()
+            } else {
+                source.outbound.clone()
+            };
+            let source_meta = Meta {
+                supplier: supplier.clone(),
+                suppliers: suppliers.clone(),
+                part: part.clone(),
+                board: board.clone(),
+                outbound: outbound.clone(),
+                ..Default::default()
+            };
+            let pdf = Pdf {
+                id: source.id.clone(),
+                name: source.name.clone(),
+                outbound: outbound.clone(),
+            };
+            let rel = paper_rel_path("delivery", &pdf, &source_meta, created, None);
+            let name = paper_name(&rel).to_string();
+            let entry = index.get(&name);
+            let item = PackItem {
+                id: source.id.clone(),
+                name,
+                path: rel,
+                kind: "delivery".into(),
+                supplier,
+                suppliers: suppliers.clone(),
+                part: part.clone(),
+                seq: None,
+                board,
+                outbound,
+                direction: String::new(),
+                summary: entry.map(|entry| entry.summary.clone()).unwrap_or_default(),
+                created,
+                event: entry
+                    .map(|entry| entry.event.clone())
+                    .filter(|event| !event.trim().is_empty())
+                    .unwrap_or_else(|| format!("delivery:{}", delivery.head.id)),
+                digest: entry.map(|entry| entry.digest.clone()).unwrap_or_default(),
+                mtime: 0,
+                size: 0,
+            };
+            if !include_printed
+                && paper_is_printed(root, print_state, &item.name, &item.path).await
+            {
+                continue;
+            }
+            items.push(item);
+        }
+    }
+    items.sort_by(|left, right| {
+        left.created
+            .cmp(&right.created)
+            .then_with(|| left.supplier.cmp(&right.supplier))
+            .then_with(|| left.part.cmp(&right.part))
+            .then_with(|| left.seq.cmp(&right.seq))
+            .then_with(|| left.board.cmp(&right.board))
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    Ok(items)
+}
+
+/// 确保这些纸单都已落盘，返回与 `items` 一一对应的 PDF 字节；读取时顺手算
+/// 内容摘要并把认单事实批量写进索引（一次写盘，不逐份重写 JSON）。
+async fn load_pack_sources(
+    c: &Config,
+    root: &Path,
+    items: &mut [PackItem],
+) -> Result<Vec<Vec<u8>>> {
+    let mut blobs = Vec::with_capacity(items.len());
+    let mut facts = Vec::with_capacity(items.len());
+    let mut total = 0u64;
+    for item in items.iter_mut() {
+        let path = root.join(&item.path);
+        let bytes = if pdf_is_complete(&path).await {
+            tokio::fs::read(&path)
+                .await
+                .map_err(|error| anyhow!("纸单读不回来（{}）：{error}", path.display()))?
+        } else {
+            let mut bytes = fetch_pdf(c, &item.id).await?;
+            if kind_matches("delivery", &item.kind) {
+                match pdf::a4_portrait(&bytes) {
+                    Ok(a4) => bytes = a4,
+                    Err(error) => {
+                        crate::warn!(
+                            target: "Plugin/GLES",
+                            "看板件配送单转 A4 失败，先发原版（打印时可能需要手动缩放）：{error}"
+                        );
+                    }
+                }
+            }
+            write_paper_file(&path, &bytes).await?;
+            bytes
+        };
+        total = total.saturating_add(bytes.len() as u64);
+        ensure!(total <= 64 * 1024 * 1024, "这一批纸单总量太大，无法合并");
+        let metadata = tokio::fs::metadata(&path)
+            .await
+            .map_err(|error| anyhow!("纸单落盘后读不到：{error}"))?;
+        ensure!(
+            metadata.len() == bytes.len() as u64,
+            "纸单在读取时发生变化，请稍后重试"
+        );
+        let mtime_ms = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_millis() as i64)
+            .unwrap_or_else(now_ms);
+        item.mtime = mtime_ms;
+        item.size = metadata.len();
+        item.digest = format!("{:x}", md5::compute(&bytes));
+        facts.push((
+            item.name.clone(),
+            paper_index::Entry {
+                path: item.path.clone(),
+                kind: item.kind.clone(),
+                supplier: item.supplier.clone(),
+                suppliers: item.suppliers.clone(),
+                part: item.part.clone(),
+                seq: item.seq,
+                board: item.board.clone(),
+                outbound: item.outbound.clone(),
+                direction: item.direction.clone(),
+                created: item.created,
+                summary: item.summary.clone(),
+                digest: item.digest.clone(),
+                event: item.event.clone(),
+                mtime: item.mtime,
+                size: item.size,
+                at: now(),
+            },
+        ));
+        blobs.push(bytes);
+    }
+    if !facts.is_empty()
+        && let Err(error) = paper_index::remember_many(root, facts).await
+    {
+        crate::warn!(target: "Plugin/GLES", "纸单索引未更新：{error}");
+    }
+    Ok(blobs)
 }
 
 /// 打印包文件名：出单时刻 + 份数 + 内容指纹。同一内容重推时名字不变，
@@ -2742,390 +3305,296 @@ async fn pack_file_ok(path: &Path) -> bool {
     pdf_is_complete(path).await
 }
 
-/// 把这一批已经落盘的纸单合成一份打印包，写到共享目录并更新只读索引。
-///
-/// 纸单文件本身仍然各留一份：微信里能单独找、App 里能单独补打；打印包只是
-/// 给「一次出很多张」准备的快捷方式。合成失败不删除任何原版纸单。
-async fn drain_packs(c: &Config, route: &Subscription) -> Result<usize> {
+/// 同一时刻只让一个流程合并/替换打印包：自动同步与手动指令可能同时到达。
+static PACKING: Mutex<()> = Mutex::const_new(());
+
+struct BuiltPack {
+    name: String,
+    pages: u32,
+    created: i64,
+    items: Vec<PackItem>,
+    size: u64,
+    fresh: bool,
+}
+
+/// 已存在的同内容包只有在文件完整、清单也认得出页数时才复用，否则重算一遍。
+async fn existing_pack_pages(root: &Path, name: &str) -> Option<u32> {
+    let file = root.join("打印包").join(name);
+    if !pack_file_ok(&file).await {
+        return None;
+    }
+    paper_index::packs(root)
+        .await
+        .ok()
+        .and_then(|packs| packs.get(name).map(|pack| pack.pages))
+        .filter(|pages| *pages > 0)
+}
+
+/// 新包落盘后把旧包退役：只删未打印、未固定在 App 预览里、且确实是我们
+/// 自己生成过的旧包，避免手机打印 App 里同时挂着两份互相重叠的打印包。
+async fn retire_pack(
+    root: &Path,
+    state: Option<&PrintState>,
+    old: &str,
+    keep: &str,
+) -> bool {
+    if old.is_empty() || old == keep {
+        return false;
+    }
+    if let Some(mark) = state.and_then(|state| state.packs.get(old))
+        && (mark.printed_at > 0 || mark.pinned_until > now_ms())
+    {
+        return false;
+    }
+    let path = root.join("打印包").join(old);
+    let mut removed = false;
+    if path.is_file() {
+        match tokio::fs::remove_file(&path).await {
+            Ok(()) => removed = true,
+            Err(error) => {
+                crate::warn!(target: "Plugin/GLES", "旧打印包 {old} 删除失败：{error}");
+            }
+        }
+    }
+    if let Err(error) = paper_index::forget_pack(root, old).await {
+        crate::warn!(target: "Plugin/GLES", "旧打印包索引 {old} 删除失败：{error}");
+    }
+    if removed {
+        crate::info!(target: "Plugin/GLES", "旧打印包已由新合并包替换：{old}");
+    }
+    removed
+}
+
+/// 合并并写出打印包，或复用内容相同的现成包；返回包名、页数与清单事实。
+async fn ensure_pack_file(
+    root: &Path,
+    items: &[PackItem],
+    blobs: Vec<Vec<u8>>,
+    copies: u32,
+    t: i64,
+    previous: &str,
+    print_state: Option<&PrintState>,
+) -> Result<BuiltPack> {
+    ensure!(items.len() >= 2, "至少需要两份纸单才值得合并");
+    let created = items
+        .iter()
+        .map(|item| item.created)
+        .filter(|created| *created > 0)
+        .min()
+        .unwrap_or(t);
+    let name = pack_name(created, items, copies);
+    let file = root.join("打印包").join(&name);
+    let mut pages = existing_pack_pages(root, &name).await;
+    let fresh = pages.is_none();
+    if let Some(pages) = pages {
+        crate::debug!(target: "Plugin/GLES", "复用现成打印包：{name}（{pages} 页）");
+    } else {
+        let merged = tokio::task::spawn_blocking(move || merge::merge(blobs, copies))
+            .await
+            .map_err(|error| anyhow!("打印包合并被中断：{error}"))??;
+        pages = Some(merged.pages as u32);
+        write_pack_file(file.clone(), merged.bytes).await?;
+    }
+    let pages = pages.unwrap_or(0);
+    let metadata = tokio::fs::metadata(&file)
+        .await
+        .map_err(|error| anyhow!("打印包落盘后读不到：{error}"))?;
+    let entry = paper_index::PackEntry {
+        path: format!("打印包/{name}"),
+        created,
+        pages,
+        copies,
+        items: items
+            .iter()
+            .map(|item| paper_index::PackItemEntry {
+                name: item.name.clone(),
+                path: item.path.clone(),
+                kind: item.kind.clone(),
+                supplier: item.supplier.clone(),
+                suppliers: item.suppliers.clone(),
+                part: item.part.clone(),
+                seq: item.seq,
+                board: item.board.clone(),
+                outbound: item.outbound.clone(),
+                direction: item.direction.clone(),
+                summary: item.summary.clone(),
+                created: item.created,
+                event: item.event.clone(),
+                digest: item.digest.clone(),
+                mtime: item.mtime,
+                size: item.size,
+            })
+            .collect(),
+        at: now(),
+    };
+    paper_index::remember_pack(root, &name, entry).await?;
+    retire_pack(root, print_state, previous, &name).await;
+    Ok(BuiltPack {
+        name,
+        pages,
+        created,
+        items: items.to_vec(),
+        size: metadata.len(),
+        fresh,
+    })
+}
+
+enum PackOutcome {
+    Cleared { retired: bool },
+    Built(BuiltPack),
+}
+
+/// 自动与手动共用的核心：按站点当前待出库清单挑单，必要时合并并更新索引。
+async fn sync_pending_pack(
+    c: &Config,
+    route: &Subscription,
+    include_printed: bool,
+    apply_shift: bool,
+    previous: &str,
+    t: i64,
+) -> Result<PackOutcome> {
+    let mut items = plan_pending_items(c, route, include_printed, apply_shift, t).await?;
+    let root = paper_root();
+    if items.len() < 2 {
+        let print_state = read_print_state().await;
+        let retired = retire_pack(&root, print_state.as_ref(), previous, "").await;
+        return Ok(PackOutcome::Cleared { retired });
+    }
+    let blobs = load_pack_sources(c, &root, &mut items).await?;
+    let print_state = read_print_state().await;
+    let pack = ensure_pack_file(
+        &root,
+        &items,
+        blobs,
+        copies(c),
+        t,
+        previous,
+        print_state.as_ref(),
+    )
+    .await?;
+    Ok(PackOutcome::Built(pack))
+}
+
+async fn send_pack_to_route(route: &Subscription, pack: &BuiltPack) -> Result<()> {
+    let file = pack_dir().join(&pack.name);
+    let bytes = tokio::fs::read(&file)
+        .await
+        .map_err(|error| anyhow!("打印包读不回来：{error}"))?;
+    let sender = wechat::Route::resolve(&route.target)?;
+    sender.send_file(bytes, &pack.name).await
+}
+
+/// 自动维护的「待出库合并包」：有防抖到期、发送待补或重试到期时才发一次请求。
+async fn drain_pending_pack(c: &Config, route: &Subscription) -> Result<usize> {
     if !c.print_pack {
         return Ok(0);
     }
     let key = route.key();
-    let due: Vec<String> = peek(&key, |s| {
-        let t = now();
-        let mut due: Vec<(i64, String)> = s
-            .packs
-            .iter()
-            .filter(|(_, job)| job.next <= t)
-            .map(|(name, job)| (job.created, name.clone()))
-            .collect();
-        due.sort();
-        due.truncate(1);
-        due.into_iter().map(|(_, name)| name).collect()
-    })
-    .await?;
-    let mut done = 0;
-    for name in due {
-        let Some(job) = peek(&key, |s| s.packs.get(&name).cloned()).await? else {
-            continue;
-        };
-        let file = pack_dir().join(&job.name);
-        let mut job = job;
-        if !job.built || !pack_file_ok(&file).await {
-            match build_pack(&key, &mut job, copies(c)).await {
-                Ok(PackBuild::Built) => {}
-                Ok(PackBuild::Waiting) => {
-                    // 正在等还没落盘的纸单，下一轮再看。
-                    done += 1;
-                    continue;
-                }
-                Ok(PackBuild::Abandoned) => {
-                    // 可用纸单不足两份，任务已经在 build_pack 里收掉。
-                    done += 1;
-                    continue;
-                }
-                Err(error) => {
-                    let tries = job.tries.saturating_add(1);
-                    let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
-                    crate::warn!(
-                        target: "Plugin/GLES",
-                        "{} 打印包生成失败（第 {tries} 次）：{error}",
-                        route.label()
-                    );
-                    if tries >= 6 {
+    let pending = peek(&key, |s| s.pending_pack.clone()).await?;
+    if !pending.due_now(now()) {
+        return Ok(0);
+    }
+    let _guard = PACKING.lock().await;
+    let t = now();
+    let pending = peek(&key, |s| s.pending_pack.clone()).await?;
+    if !pending.due_now(t) {
+        return Ok(0);
+    }
+    match sync_pending_pack(c, route, false, true, &pending.name, t).await {
+        Ok(PackOutcome::Cleared { retired }) => {
+            update(&key, |s| {
+                s.pending_pack = PendingPack::default();
+            })
+            .await?;
+            if retired {
+                crate::info!(target: "Plugin/GLES", "{} 待出库单不足两份，已撤下旧合并包", route.label());
+            }
+            Ok(1)
+        }
+        Ok(PackOutcome::Built(pack)) => {
+            let name = pack.name.clone();
+            let push = c.print_pack_push;
+            update(&key, |s| {
+                let p = &mut s.pending_pack;
+                p.name = name.clone();
+                p.due = 0;
+                p.next = 0;
+                p.tries = 0;
+                p.dirty = push && p.sent != name;
+            })
+            .await?;
+            if push && pending.sent != name {
+                match send_pack_to_route(route, &pack).await {
+                    Ok(()) => {
                         update(&key, |s| {
-                            s.packs.remove(&name);
-                        })
-                        .await?;
-                    } else {
-                        update(&key, |s| {
-                            if let Some(job) = s.packs.get_mut(&name) {
-                                job.tries = tries;
-                                job.next = now() + delay;
-                            }
+                            let p = &mut s.pending_pack;
+                            p.sent = name.clone();
+                            p.dirty = false;
+                            p.next = 0;
+                            p.tries = 0;
                         })
                         .await?;
                     }
-                    done += 1;
-                    continue;
+                    Err(error) => {
+                        let tries = pending.tries.saturating_add(1);
+                        let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
+                        crate::warn!(
+                            target: "Plugin/GLES",
+                            "{} 打印包未发出（{error}），{delay} 秒后再试",
+                            route.label()
+                        );
+                        update(&key, |s| {
+                            let p = &mut s.pending_pack;
+                            p.dirty = true;
+                            p.tries = tries;
+                            p.next = now() + delay;
+                        })
+                        .await?;
+                        return Ok(1);
+                    }
                 }
-            }
-        }
-        // 合并期间状态可能被新一轮收账改写；任务已经不在了就别再写索引或发送。
-        if !peek(&key, |s| s.packs.contains_key(&name)).await? {
-            done += 1;
-            continue;
-        }
-        // 索引是 App 认出「这个包里有哪几份、各自是哪一版」的唯一凭据。
-        // 写不进去就先不发送，等下一轮重试；包文件留着，App 仍可手工打开。
-        let entry = paper_index::PackEntry {
-            path: format!("打印包/{}", job.name),
-            created: job.created,
-            pages: job.pages,
-            copies: job.copies.max(1),
-            items: job
-                .items
-                .iter()
-                .map(|item| paper_index::PackItemEntry {
-                    name: item.name.clone(),
-                    path: item.path.clone(),
-                    kind: item.kind.clone(),
-                    supplier: item.supplier.clone(),
-                    suppliers: item.suppliers.clone(),
-                    part: item.part.clone(),
-                    seq: item.seq,
-                    board: item.board.clone(),
-                    outbound: item.outbound.clone(),
-                    direction: item.direction.clone(),
-                    summary: item.summary.clone(),
-                    created: item.created,
-                    event: item.event.clone(),
-                    digest: item.digest.clone(),
-                    mtime: item.mtime,
-                    size: item.size,
+            } else if !push {
+                update(&key, |s| {
+                    let p = &mut s.pending_pack;
+                    p.sent = name.clone();
+                    p.dirty = false;
+                    p.next = 0;
+                    p.tries = 0;
                 })
-                .collect(),
-            at: now(),
-        };
-        if let Err(error) = paper_index::remember_pack(&paper_root(), &job.name, entry).await {
-            let tries = job.tries.saturating_add(1);
+                .await?;
+            }
+            crate::info!(
+                target: "Plugin/GLES",
+                "{} 打印包已就绪：{}（{} 份 · 每份 {} 份 · {} 页 · {} KB · {}）",
+                route.label(),
+                pack.name,
+                pack.items.len(),
+                copies(c),
+                pack.pages,
+                pack.size / 1024,
+                if pack.fresh { "新合并" } else { "复用" }
+            );
+            let _ = pack.created;
+            Ok(1)
+        }
+        Err(error) => {
+            let tries = pending.tries.saturating_add(1);
             let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
             crate::warn!(
                 target: "Plugin/GLES",
-                "{} 打印包索引写入失败（第 {tries} 次）：{error}",
+                "{} 打印包同步失败（第 {tries} 次）：{error}，{delay} 秒后再试",
                 route.label()
             );
             update(&key, |s| {
-                if let Some(job) = s.packs.get_mut(&name) {
-                    job.tries = tries;
-                    job.next = now() + delay;
-                }
+                let p = &mut s.pending_pack;
+                p.dirty = true;
+                p.tries = tries;
+                p.next = now() + delay;
             })
             .await?;
-            done += 1;
-            continue;
-        }
-        if !route.shift.active(now()) {
-            break;
-        }
-        if job.send
-            && c.print_pack_push
-            && job
-                .items
-                .iter()
-                .all(|item| route.shift.active(item.created))
-        {
-            let bytes = match tokio::fs::read(&file).await {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    let tries = job.tries.saturating_add(1);
-                    let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
-                    crate::warn!(
-                        target: "Plugin/GLES",
-                        "{} 打印包读不回来（第 {tries} 次）：{error}",
-                        route.label()
-                    );
-                    update(&key, |s| {
-                        if let Some(job) = s.packs.get_mut(&name) {
-                            job.tries = tries;
-                            job.next = now() + delay;
-                        }
-                    })
-                    .await?;
-                    done += 1;
-                    continue;
-                }
-            };
-            let sender = match wechat::Route::resolve(&route.target) {
-                Ok(sender) => sender,
-                Err(error) => {
-                    let tries = job.tries.saturating_add(1);
-                    let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
-                    crate::warn!(
-                        target: "Plugin/GLES",
-                        "{} 打印包 {error}，{delay} 秒后再试",
-                        route.label()
-                    );
-                    update(&key, |s| {
-                        if let Some(job) = s.packs.get_mut(&name) {
-                            job.tries = tries;
-                            job.next = now() + delay;
-                        }
-                    })
-                    .await?;
-                    done += 1;
-                    continue;
-                }
-            };
-            if let Err(error) = sender.send_file(bytes, &job.name).await {
-                let tries = job.tries.saturating_add(1);
-                let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
-                crate::warn!(
-                    target: "Plugin/GLES",
-                    "{} 打印包未发出（{error}），{delay} 秒后再试",
-                    route.label()
-                );
-                update(&key, |s| {
-                    if let Some(job) = s.packs.get_mut(&name) {
-                        job.tries = tries;
-                        job.next = now() + delay;
-                    }
-                })
-                .await?;
-                done += 1;
-                continue;
-            }
-        }
-        // 发完（或配置只留给 App）就从队列里移除；包文件和索引继续留着。
-        update(&key, |s| {
-            s.packs.remove(&name);
-        })
-        .await?;
-        done += 1;
-    }
-    Ok(done)
-}
-
-enum PackBuild {
-    Built,
-    Waiting,
-    Abandoned,
-}
-
-/// 生成一份打印包。`Waiting` 表示还在等纸单落盘，`Abandoned` 表示可用纸单
-/// 不足两份、任务已收掉，调用方都不该继续写索引或发送。
-async fn build_pack(key: &str, job: &mut PackJob, copies: u32) -> Result<PackBuild> {
-    let t = now();
-    // 旧任务没记份数（升级前入队），按当前配置补上；已建好的包不会进这里。
-    let copies = if job.copies == 0 { copies } else { job.copies };
-    job.copies = copies;
-    let mut ready: Vec<(PackItem, Vec<u8>, i64, u64)> = Vec::new();
-    let mut missing = 0usize;
-    let mut total_bytes = 0u64;
-    for item in &job.items {
-        let Some((stored, bytes)) = resolve_pack_item(key, item).await? else {
-            missing += 1;
-            continue;
-        };
-        total_bytes = total_bytes.saturating_add(bytes.len() as u64);
-        ensure!(
-            total_bytes <= 64 * 1024 * 1024,
-            "这一批纸单总量太大，无法合并"
-        );
-        ready.push((item.clone(), bytes, stored.0, stored.1));
-    }
-    if ready.len() < 2 {
-        if missing > 0 && t < job.deadline {
-            update(key, |s| {
-                if let Some(job) = s.packs.get_mut(&job.name) {
-                    job.next = now() + 15;
-                }
-            })
-            .await?;
-            return Ok(PackBuild::Waiting);
-        }
-        update(key, |s| {
-            s.packs.remove(&job.name);
-        })
-        .await?;
-        crate::warn!(
-            target: "Plugin/GLES",
-            "打印包 {} 只有 {} 份纸单可用，放弃合并",
-            job.name,
-            ready.len()
-        );
-        return Ok(PackBuild::Abandoned);
-    }
-    // 等到截止时刻再用已落盘的部分；没到截止就多等一会儿，包里尽量齐全。
-    if missing > 0 && t < job.deadline {
-        update(key, |s| {
-            if let Some(job) = s.packs.get_mut(&job.name) {
-                job.next = now() + 15;
-            }
-        })
-        .await?;
-        return Ok(PackBuild::Waiting);
-    }
-    let ready_meta: Vec<(PackItem, i64, u64)> = ready
-        .iter()
-        .map(|(item, _, mtime, size)| (item.clone(), *mtime, *size))
-        .collect();
-    let ready_count = ready_meta.len();
-    if missing > 0 {
-        // 截止后只把真正进了包的那些写进清单；没等到的纸单仍留在原版队列，
-        // 不让 App 对着一个包里根本没有的成员做核对。
-        let included: HashSet<&str> = ready_meta
-            .iter()
-            .map(|(item, _, _)| item.id.as_str())
-            .collect();
-        job.items.retain(|item| included.contains(item.id.as_str()));
-        crate::warn!(
-            target: "Plugin/GLES",
-            "打印包 {} 有 {missing} 份纸单在截止前没落盘，先合已到的 {ready_count} 份",
-            job.name
-        );
-    }
-    let inputs: Vec<Vec<u8>> = ready.into_iter().map(|(_, bytes, _, _)| bytes).collect();
-    let merged = tokio::task::spawn_blocking(move || merge::merge(inputs, copies))
-        .await
-        .map_err(|error| anyhow!("打印包合并被中断：{error}"))??;
-    let file = pack_dir().join(&job.name);
-    let pages = merged.pages;
-    write_pack_file(file.clone(), merged.bytes).await?;
-    let metadata = tokio::fs::metadata(&file)
-        .await
-        .map_err(|error| anyhow!("打印包落盘后读不到：{error}"))?;
-    let mtime_ms = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or_else(now_ms);
-    for (item, mtime, size) in &ready_meta {
-        if let Some(target) = job.items.iter_mut().find(|target| target.id == item.id) {
-            target.mtime = *mtime;
-            target.size = *size;
+            Ok(1)
         }
     }
-    job.pages = pages as u32;
-    job.size = metadata.len();
-    job.mtime_ms = mtime_ms;
-    job.built = true;
-    job.next = 0;
-    let snapshot = job.clone();
-    update(key, |s| {
-        if let Some(target) = s.packs.get_mut(&snapshot.name) {
-            *target = snapshot.clone();
-        }
-    })
-    .await?;
-    crate::info!(
-        target: "Plugin/GLES",
-        "打印包已生成：{}（{} 份 · 每份 {} 份 · {} 页 · {} KB）",
-        job.name,
-        ready_count,
-        copies,
-        pages,
-        metadata.len() / 1024
-    );
-    Ok(PackBuild::Built)
-}
-
-/// 找一份打印包成员对应的磁盘文件。返回 `(mtime_ms, size)` 与内容。
-async fn resolve_pack_item(key: &str, item: &PackItem) -> Result<Option<((i64, u64), Vec<u8>)>> {
-    let rel = if item.path.is_empty() {
-        return Ok(None);
-    } else {
-        item.path.clone()
-    };
-    let path = paper_root().join(&rel);
-    // 账本里有这一版、且磁盘完整：直接用。
-    let stored = peek(key, |s| s.files.get(&item.name).cloned()).await?;
-    if let Some(stored) = stored {
-        let same = stored.id.is_empty() || stored.id == item.id;
-        let digest_ok =
-            item.digest.is_empty() || stored.digest.is_empty() || stored.digest == item.digest;
-        if same && digest_ok && pdf_is_complete(&path).await {
-            return read_pack_member(&path).await;
-        }
-        // 同名文件已经被新版本覆盖：不要拿新内容冒充旧包。
-        return Ok(None);
-    }
-    // 账本没有时看队列：同一指纹的文件可能已经先落盘、只是微信还没接受。
-    // 这种情况不必等微信恢复，包可以先合出来；指纹变了才继续等新版本。
-    if let Some(pending) = peek(key, |s| s.pdfs.get(&item.id).cloned()).await? {
-        let same_digest =
-            item.digest.is_empty() || pending.digest.is_empty() || pending.digest == item.digest;
-        if !same_digest || !pdf_is_complete(&path).await {
-            return Ok(None);
-        }
-    }
-    // 升级/账本重建后仍可从磁盘恢复。
-    if pdf_is_complete(&path).await {
-        return read_pack_member(&path).await;
-    }
-    Ok(None)
-}
-
-/// 读一份包成员，并用读完后的 stat 校验大小；文件在读写之间被原子替换时
-/// 宁可下一轮重试，也不把新内容配上旧 mtime 写进清单。
-async fn read_pack_member(path: &Path) -> Result<Option<((i64, u64), Vec<u8>)>> {
-    let Ok(bytes) = tokio::fs::read(path).await else {
-        return Ok(None);
-    };
-    let Ok(metadata) = tokio::fs::metadata(path).await else {
-        return Ok(None);
-    };
-    if metadata.len() != bytes.len() as u64 || !bytes.starts_with(b"%PDF-") {
-        return Ok(None);
-    }
-    let mtime = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or_else(now_ms);
-    Ok(Some(((mtime, metadata.len()), bytes)))
 }
 
 async fn write_pack_file(path: PathBuf, bytes: Vec<u8>) -> Result<()> {
@@ -3134,10 +3603,14 @@ async fn write_pack_file(path: PathBuf, bytes: Vec<u8>) -> Result<()> {
         bytes.len() >= 1024 && bytes.windows(5).any(|window| window == b"%%EOF"),
         "打印包不完整"
     );
+    let parent = path
+        .parent()
+        .map(|parent| parent.display().to_string())
+        .unwrap_or_else(|| pack_dir().display().to_string());
     tokio::task::spawn_blocking(move || crate::storage::write_atomic_public(&path, &bytes))
         .await
         .map_err(|error| anyhow!("打印包写盘被中断：{error}"))?
-        .map_err(|error| anyhow!("打印包写盘失败（{}）：{error}", pack_dir().display()))?;
+        .map_err(|error| anyhow!("打印包写盘失败（{parent}）：{error}"))?;
     Ok(())
 }
 
@@ -3631,18 +4104,20 @@ pub fn handle(
         let claim = claim_command(&ctx);
         let summary = match_command(&ctx, "排序统计");
         let status = match_command(&ctx, "排序状态");
+        let print_arg = print_command(&ctx);
         let mut is_status = status.is_some();
+        let is_print = print_arg.is_some();
         let mut summary_arg = summary.as_ref().map(|cmd| extract_text_arg(&cmd.args));
         // 中文输入法常把 `!排序统计` 打成 `！排序统计`；配置里的前缀只认半角时，
         // 指令会一声不响地掉进流水线。这里补一条同形的全角前缀，只认整词。
-        if summary_arg.is_none() && !is_status {
+        if summary_arg.is_none() && !is_status && !is_print {
             if let Some(arg) = loose_command(&ctx, "排序统计") {
                 summary_arg = Some(arg);
             } else if loose_command(&ctx, "排序状态").is_some() {
                 is_status = true;
             }
         }
-        if summary_arg.is_none() && !is_status && claim.is_none() {
+        if summary_arg.is_none() && !is_status && !is_print && claim.is_none() {
             return Ok(Some(ctx));
         }
         let Some(msg) = ctx.as_message() else {
@@ -3693,6 +4168,24 @@ pub fn handle(
             target: session.to_string(),
             ..Default::default()
         });
+
+        if is_print {
+            let arg = print_arg.unwrap_or_default();
+            if let Err(error) = run_print_command(
+                &ctx,
+                &c,
+                &route,
+                &arg,
+                writer,
+                msg.group_id(),
+                Some(msg.user_id()),
+            )
+            .await
+            {
+                crate::warn!(target: "Plugin/GLES", "排序打印指令失败：{error}");
+            }
+            return Ok(None);
+        }
 
         if is_status {
             let text = match read::<Status>(&c, "api/status", &[]).await {
@@ -3800,6 +4293,208 @@ pub fn handle(
         send_text_pages(&ctx, writer, msg.group_id(), Some(msg.user_id()), &text).await?;
         Ok(None)
     })
+}
+
+/// 合并打印指令：`排序打印`（别名 `排序合并` / `排序打包`）。
+fn print_command(ctx: &Context) -> Option<String> {
+    for name in ["排序打印", "排序合并", "排序打包"] {
+        if let Some(cmd) = match_command(ctx, name) {
+            return Some(extract_text_arg(&cmd.args));
+        }
+        if let Some(arg) = loose_command(ctx, name) {
+            return Some(arg);
+        }
+    }
+    None
+}
+
+/// 指令入口：把站点当前生产日所有「待出库」纸单合并成一份包并发到当前会话。
+/// 默认排除 App 已核对打印的纸单；加「全部」则连已打印的待出库单一并合。
+async fn run_print_command(
+    ctx: &Context,
+    c: &Config,
+    route: &Subscription,
+    arg: &str,
+    writer: LockedWriter,
+    group: Option<&str>,
+    user: Option<&str>,
+) -> Result<(), PluginError> {
+    let mut include_printed = false;
+    let mut unknown = false;
+    for token in arg.split_whitespace() {
+        match token {
+            "全部" | "含已打印" | "包括已打印" | "all" => include_printed = true,
+            _ => unknown = true,
+        }
+    }
+    if unknown {
+        let prefix = ctx
+            .config
+            .read()
+            .unwrap()
+            .command_prefix
+            .first()
+            .cloned()
+            .unwrap_or_default();
+        let text = format!(
+            "用法：{prefix}排序打印 [全部]\n默认把当前所有「待出库」且还没打印的纸单合并成一份 PDF 发到本会话；加「全部」连已打印的待出库单也一起合并。"
+        );
+        send_text_pages(ctx, writer, group, user, &text).await?;
+        return Ok(());
+    }
+    let t = now();
+    let key = route.key();
+    let previous = peek(&key, |s| s.pending_pack.name.clone())
+        .await
+        .unwrap_or_default();
+    let _guard = PACKING.lock().await;
+    let mut items = match plan_pending_items(c, route, include_printed, false, t).await {
+        Ok(items) => items,
+        Err(error) => {
+            let text = format!(
+                "待出库清单读取失败（{error}）。请核对站点地址、只读令牌与采集状态；发「排序状态」可看自检。"
+            );
+            send_text_pages(ctx, writer, group, user, &text).await?;
+            return Ok(());
+        }
+    };
+    if items.is_empty() {
+        let text = if include_printed {
+            "当前没有待出库纸单。"
+        } else {
+            "当前没有待出库且未打印的纸单。已打印的可用「排序打印 全部」一并合并。"
+        };
+        send_text_pages(ctx, writer, group, user, text).await?;
+        return Ok(());
+    }
+    let root = paper_root();
+    if items.len() == 1 {
+        if let Err(error) = load_pack_sources(c, &root, &mut items).await {
+            let text = format!("纸单还没准备好（{error}），稍后再试。");
+            send_text_pages(ctx, writer, group, user, &text).await?;
+            return Ok(());
+        }
+        let item = &items[0];
+        let file = root.join(&item.path);
+        let bytes = match tokio::fs::read(&file).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let text = format!("纸单读取失败（{error}），稍后再试。");
+                send_text_pages(ctx, writer, group, user, &text).await?;
+                return Ok(());
+            }
+        };
+        let print_state = read_print_state().await;
+        retire_pack(&root, print_state.as_ref(), &previous, "").await;
+        let text = match wechat::Route::resolve(&route.target) {
+            Ok(sender) => match sender.send_file(bytes, &item.name).await {
+                Ok(()) => format!("当前只有 1 份待出库纸单，已直接发送原纸单：\n{}", item.name),
+                Err(error) => format!("原纸单发送失败（{error}），文件仍在手机 App：\n{}", item.name),
+            },
+            Err(error) => format!("原纸单未能发送（{error}），文件仍在手机 App：\n{}", item.name),
+        };
+        let _ = update_if(&key, |s| {
+            let changed = !s.pending_pack.name.is_empty() || s.pending_pack.dirty;
+            s.pending_pack = PendingPack::default();
+            ((), changed)
+        })
+        .await;
+        send_text_pages(ctx, writer, group, user, &text).await?;
+        return Ok(());
+    }
+    let blobs = match load_pack_sources(c, &root, &mut items).await {
+        Ok(blobs) => blobs,
+        Err(error) => {
+            let text = format!("纸单还没准备好（{error}），稍后再试。");
+            send_text_pages(ctx, writer, group, user, &text).await?;
+            return Ok(());
+        }
+    };
+    let print_state = read_print_state().await;
+    let pack = match ensure_pack_file(
+        &root,
+        &items,
+        blobs,
+        copies(c),
+        t,
+        &previous,
+        print_state.as_ref(),
+    )
+    .await
+    {
+        Ok(pack) => pack,
+        Err(error) => {
+            let text = format!("合并打印包失败（{error}）。原版纸单不受影响，可稍后重试。");
+            send_text_pages(ctx, writer, group, user, &text).await?;
+            return Ok(());
+        }
+    };
+    let file = root.join("打印包").join(&pack.name);
+    let bytes = match tokio::fs::read(&file).await {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let text = format!("打印包写入后读取失败（{error}），稍后再试。");
+            send_text_pages(ctx, writer, group, user, &text).await?;
+            return Ok(());
+        }
+    };
+    let send_result = match wechat::Route::resolve(&route.target) {
+        Ok(sender) => sender.send_file(bytes, &pack.name).await,
+        Err(error) => Err(error),
+    };
+    let sent = send_result.is_ok();
+    let mut summary = pack_command_text(&pack, copies(c), include_printed);
+    if let Err(error) = &send_result {
+        summary = format!(
+            "打印包已生成在手机 App，但微信发送失败（{error}）。\n文件：{}",
+            pack.name
+        );
+    }
+    let _ = update_if(&key, |s| {
+        let p = &mut s.pending_pack;
+        let changed = p.name != pack.name || (sent && p.sent != pack.name) || p.dirty;
+        p.name = pack.name.clone();
+        p.due = 0;
+        p.tries = 0;
+        p.next = 0;
+        if sent {
+            p.sent = pack.name.clone();
+            p.dirty = false;
+        } else {
+            p.dirty = true;
+            p.next = now() + 30;
+        }
+        ((), changed)
+    })
+    .await;
+    send_text_pages(ctx, writer, group, user, &summary).await?;
+    Ok(())
+}
+
+fn pack_command_text(pack: &BuiltPack, copies: u32, include_printed: bool) -> String {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for item in &pack.items {
+        let label = if item.part.trim().is_empty() {
+            item.kind.as_str()
+        } else {
+            item.part.as_str()
+        };
+        *counts.entry(label).or_default() += 1;
+    }
+    let parts = counts
+        .iter()
+        .map(|(part, count)| format!("{part} {count} 份"))
+        .collect::<Vec<_>>()
+        .join("、");
+    format!(
+        "已{}合并 {} 份待出库纸单（{} 页 · 每份 {} 份 · {} KB）。\n包含：{}\n已发到本会话，点开只按一次「开始打印」。",
+        if include_printed { "按「全部」" } else { "" },
+        pack.items.len(),
+        pack.pages,
+        copies,
+        pack.size / 1024,
+        parts
+    )
 }
 
 /// 认领指令：`排序绑定` / `排序认领`，参数是控制台生成的六位码。
@@ -4007,10 +4702,11 @@ fn status_text(s: &Status) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Delivery, Event, Handoff, Inbox, Meta, PDF_KEEP, Pdf, Seen, Status, StoredPdf,
-        Subscription, awaiting_summary, card, enqueue_packs, loose_arg, new_order_summary,
-        order_type, paper_name, paper_rel_path, paper_summary, sequence_chunks, should_push,
-        status_text, watch_pdfs,
+        Delivery, Event, Handoff, Inbox, Meta, PDF_KEEP, PackItem, PendingPack, Pdf, Seen,
+        Status, StoredPdf, Subscription, awaiting_summary, card, ensure_pack_file, load_pack_sources,
+        loose_arg, new_order_summary, order_type, pack_name, paper_name, paper_rel_path,
+        paper_summary, retire_pack, select_pending_items, sequence_chunks, should_push,
+        status_text, watch_pdfs, work_order_pending, work_summary,
     };
 
     fn seen(created: i64, digest: &str) -> Seen {
@@ -4115,6 +4811,13 @@ mod tests {
         // 整词才认，不能把「排序统计表」当指令。
         assert_eq!(loose_arg("！排序统计表", "排序统计"), None);
         assert_eq!(loose_arg("排序统计", "排序统计"), None);
+        // 合并打印指令同样认全角前缀与整词参数。
+        assert_eq!(loose_arg("！排序打印", "排序打印").as_deref(), Some(""));
+        assert_eq!(
+            loose_arg("！排序合并 全部", "排序合并").as_deref(),
+            Some("全部")
+        );
+        assert_eq!(loose_arg("！排序打印表", "排序打印"), None);
     }
 
     #[test]
@@ -4608,126 +5311,338 @@ mod tests {
         assert!(pending.send);
     }
 
-    #[test]
-    fn a_pushed_batch_becomes_one_print_pack() {
-        let event = Event {
-            key: "id:batch".into(),
-            created: 1796894843,
-            kind: "board".into(),
-            ready: true,
-            digest: "d1".into(),
-            rev: 2,
-            sequences: vec!["第 12 序｜美辰 · 雾灯".into()],
-            pdfs: vec![
-                Pdf {
-                    id: "1".into(),
-                    name: "美辰-雾灯-第12序-看板RLN1-出库单PDO1.pdf".into(),
-                    outbound: "PDO1".into(),
-                },
-                Pdf {
-                    id: "2".into(),
-                    name: "物产-看板件配送单-6608-RLN2.pdf".into(),
-                    outbound: "PDO2".into(),
-                },
-            ],
-            meta: Meta {
-                suppliers: vec!["美辰".into(), "物产".into()],
-                part: "雾灯".into(),
-                seq: Some(12),
-                board: "RLN1".into(),
-                outbound: "PDO1".into(),
-                ..Default::default()
-            },
+    fn sample_pdf(label: &str) -> Vec<u8> {
+        use lopdf::{Document, Object, Stream, dictionary};
+        let mut doc = Document::with_version("1.4");
+        let pages_id = doc.new_object_id();
+        let content = format!(
+            "BT /F1 12 Tf 40 780 Td ({label}) Tj ET\n% {}\n",
+            "x".repeat(1800)
+        );
+        let content_id = doc.add_object(Stream::new(lopdf::Dictionary::new(), content.into_bytes()));
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Contents" => content_id,
+        });
+        let pages = dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page_id.into()],
+            "Count" => 1,
         };
-        let mut state = Delivery::default();
-        assert!(enqueue_packs(&mut state, std::slice::from_ref(&event), true, 2, 1000));
-        let job = state.packs.values().next().expect("打印包任务");
-        assert_eq!(job.items.len(), 2);
-        assert!(job.name.starts_with("知微打印包-"));
-        assert!(job.name.contains("×2"), "份数要写进文件名：{}", job.name);
-        assert!(job.name.ends_with(".pdf"));
-        assert!(job.send);
-        assert_eq!(job.created, 1796894843);
-        assert_eq!(job.copies, 2);
-        // 同一批事实再进来时只更新已有任务，不会生成第二个包；已经量好的
-        // mtime/size 不能被新入队时的 0 覆盖。
-        {
-            let job = state.packs.values_mut().next().unwrap();
-            job.items[0].mtime = 111;
-            job.items[0].size = 222;
+        doc.objects.insert(pages_id, Object::Dictionary(pages));
+        let catalog_id = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+        let mut out = Vec::new();
+        doc.save_to(&mut out).unwrap();
+        out
+    }
+
+    fn temp_paper_root(tag: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("acumen-gles-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("2026-12")).unwrap();
+        std::fs::create_dir_all(root.join("打印包")).unwrap();
+        root
+    }
+
+    fn item(id: &str, name: &str, path: &str, created: i64) -> PackItem {
+        PackItem {
+            id: id.into(),
+            name: name.into(),
+            path: path.into(),
+            kind: "board".into(),
+            supplier: "物产".into(),
+            suppliers: vec!["物产".into()],
+            part: "门下装饰板".into(),
+            seq: Some(1),
+            board: format!("RLN{id}"),
+            outbound: format!("PDO{id}"),
+            summary: "1 种零件 · 2 EA".into(),
+            created,
+            event: format!("board:{id}"),
+            ..Default::default()
         }
-        assert!(!enqueue_packs(&mut state, &[event], true, 2, 1001));
-        assert_eq!(state.packs.len(), 1);
-        let job = state.packs.values().next().unwrap();
-        assert_eq!(job.items[0].mtime, 111);
-        assert_eq!(job.items[0].size, 222);
-        // 单份纸单不值得再包一层。
-        let single = Event {
-            key: "id:one".into(),
-            created: 1796894900,
-            kind: "board".into(),
-            ready: true,
-            digest: "d2".into(),
-            rev: 2,
-            sequences: Vec::new(),
-            pdfs: vec![Pdf {
-                id: "3".into(),
-                name: "美辰-雾灯-第1序-看板RLN3-出库单PDO3.pdf".into(),
-                outbound: "PDO3".into(),
-            }],
-            meta: Meta::default(),
-        };
-        assert!(!enqueue_packs(&mut state, &[single], true, 2, 1002));
-        assert_eq!(state.packs.len(), 1);
     }
 
     #[test]
-    fn a_copies_change_is_another_pack() {
-        let event = Event {
-            key: "id:copies".into(),
-            created: 1796894843,
-            kind: "board".into(),
-            ready: true,
-            digest: "d3".into(),
-            rev: 2,
-            sequences: vec!["第 1 序｜美辰 · 雾灯".into()],
-            pdfs: vec![
-                Pdf {
-                    id: "1".into(),
-                    name: "美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf".into(),
-                    outbound: "PDO1".into(),
-                },
-                Pdf {
-                    id: "2".into(),
-                    name: "美辰-雾灯-第2序-看板RLN2-出库单PDO2.pdf".into(),
-                    outbound: "PDO2".into(),
-                },
-            ],
-            meta: Meta::default(),
+    fn pending_pack_waits_for_quiet_and_retries_with_backoff() {
+        let mut pack = PendingPack::default();
+        assert!(!pack.due_now(100), "没有新单也不在发送就不动");
+        assert!(pack.schedule(100, 15));
+        assert!(!pack.due_now(114));
+        assert!(pack.due_now(115));
+        // 又把新单推近：防抖窗口重新计时，先到的 4 张和后到的 2 张才能落到一包。
+        assert!(pack.schedule(110, 15));
+        assert!(!pack.due_now(124));
+        assert!(pack.due_now(125));
+        // 建好后还没发出去：即使没有新单也要继续发。
+        pack.name = "pack.pdf".into();
+        pack.dirty = false;
+        pack.due = 0;
+        pack.next = 200;
+        assert!(!pack.due_now(199));
+        assert!(pack.due_now(200));
+        pack.sent = "pack.pdf".into();
+        assert!(!pack.due_now(200), "发过之后不再重复发");
+    }
+
+    #[tokio::test]
+    async fn workbench_only_keeps_pending_orders() {
+        let head = |status: &str, done: bool, success: bool, picked: i64, shipped: bool| {
+            super::WorkHead {
+                status: status.into(),
+                done,
+                success,
+                picked,
+                shipped,
+                ..Default::default()
+            }
         };
-        let mut state = Delivery::default();
-        assert!(enqueue_packs(
-            &mut state,
-            std::slice::from_ref(&event),
-            true,
-            1,
-            1000
-        ));
-        // 份数改成 2 是另一个包：页数变了，出纸记录不能沿用旧包名。
-        assert!(enqueue_packs(
-            &mut state,
-            std::slice::from_ref(&event),
-            true,
-            2,
-            1001
-        ));
-        assert_eq!(state.packs.len(), 2);
-        assert_eq!(
-            state.packs.values().filter(|job| job.copies == 2).count(),
-            1,
-            "只多出 2 份那一个包"
-        );
-        assert!(state.packs.keys().any(|name| name.contains("×2")));
+        assert!(work_order_pending(&head("0", false, false, 0, false)));
+        assert!(!work_order_pending(&head("0", true, false, 0, false)));
+        assert!(!work_order_pending(&head("0", false, true, 0, false)));
+        assert!(!work_order_pending(&head("2", false, false, 0, false)));
+        assert!(!work_order_pending(&head("3", false, false, 2, false)));
+        assert!(!work_order_pending(&head("0", false, false, 1, false)));
+        assert!(!work_order_pending(&head("0", false, false, 0, true)));
+        assert!(!work_order_pending(&head("", false, false, 0, false)));
+
+        let report: super::WorkReport = serde_json::from_str(
+            r#"{
+              "orders": [
+                {"head":{"id":"1","board":"RLN1","outbound":"PDO1","created":1797304044,
+                         "status":"0","done":false,"success":false,"picked":0,
+                         "suppliers":["物产"],"pdf_supplier":"574452"},
+                 "part":"门下装饰板","direction":"左前","supplier_seqs":{"物产":1},
+                 "pdf_sources":[{"id":"101","outbound":"PDO1","board":"RLN1",
+                                 "supplier":"574452","kind":"SOO",
+                                 "name":"物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf"}],
+                 "rows":[{"location":"1P04","addresses":["1","2"],
+                          "units":[{"unit":"EA","qty":2.0}]}]},
+                {"head":{"id":"2","board":"RLN2","outbound":"PDO2","created":1797304045,
+                         "status":"0","done":true,"suppliers":["物产"]},
+                 "part":"门下装饰板",
+                 "pdf_sources":[{"id":"102","name":"done.pdf"}]}
+              ],
+              "deliveries": [
+                {"head":{"id":"3","board":"RLN3","outbound":"PDO3","created":1797304050,
+                         "shipped":false,"suppliers":["物产"]},
+                 "part":"左翼子板盖板",
+                 "pdf_sources":[{"id":"103","outbound":"PDO3","board":"RLN3",
+                                 "supplier":"574452","name":"物产-看板件配送单-盖板-RLN3.pdf"}]},
+                {"head":{"id":"4","board":"RLN4","outbound":"PDO4","created":1797304051,
+                         "shipped":true,"suppliers":["物产"]},
+                 "pdf_sources":[{"id":"104","name":"shipped.pdf"}]}
+              ]
+            }"#,
+        )
+        .unwrap();
+        let root = temp_paper_root("workbench");
+        let route = Subscription::default();
+        let index = std::collections::BTreeMap::new();
+        let plan = super::PlanContext {
+            t: 1797305000,
+            include_printed: false,
+            apply_shift: false,
+            print_state: None,
+            index: &index,
+            root: &root,
+        };
+        let items = select_pending_items(&report, &route, &plan).await.unwrap();
+        assert_eq!(items.len(), 2, "两张待出库 + 一张未发货配送单");
+        assert_eq!(items[0].id, "101");
+        assert_eq!(items[0].path, "2026-12/物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf");
+        assert_eq!(items[0].seq, Some(1));
+        assert!(items[0].summary.contains("1 种零件"));
+        assert!(items[0].summary.contains("库位 1P04"));
+        assert_eq!(items[1].kind, "delivery");
+        assert_eq!(items[1].id, "103");
+
+        // 路由筛选生效：只收雾灯时这些物产单不进来。
+        let fog = Subscription {
+            parts: vec!["雾灯".into()],
+            ..Default::default()
+        };
+        let filtered = select_pending_items(&report, &fog, &plan).await.unwrap();
+        assert!(filtered.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn workbench_selection_skips_printed_papers_unless_all_requested() {
+        let report: super::WorkReport = serde_json::from_str(
+            r#"{
+              "orders": [{
+                "head":{"id":"1","board":"RLN1","outbound":"PDO1","created":1797304044,
+                        "status":"0","suppliers":["物产"]},
+                "part":"门下装饰板","supplier_seqs":{"物产":1},
+                "pdf_sources":[{"id":"101","outbound":"PDO1","board":"RLN1",
+                                "supplier":"574452",
+                                "name":"物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf"}]
+              }]
+            }"#,
+        )
+        .unwrap();
+        let root = temp_paper_root("printed");
+        let name = "物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf";
+        let rel = "2026-12/物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf";
+        let path = root.join(rel);
+        std::fs::write(&path, sample_pdf("one")).unwrap();
+        let metadata = std::fs::metadata(&path).unwrap();
+        let mtime = metadata
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let state = super::PrintState {
+            version: 1,
+            files: [(
+                name.to_string(),
+                super::PrintMark {
+                    mtime,
+                    size: metadata.len(),
+                    printed_at: 123,
+                    ..Default::default()
+                },
+            )]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let route = Subscription::default();
+        let index = std::collections::BTreeMap::new();
+        let skipped_plan = super::PlanContext {
+            t: 1797305000,
+            include_printed: false,
+            apply_shift: false,
+            print_state: Some(&state),
+            index: &index,
+            root: &root,
+        };
+        let skipped = select_pending_items(&report, &route, &skipped_plan)
+            .await
+            .unwrap();
+        assert!(skipped.is_empty(), "App 已核对出纸的单默认不再进合并包");
+        let all_plan = super::PlanContext {
+            include_printed: true,
+            ..skipped_plan
+        };
+        let all = select_pending_items(&report, &route, &all_plan).await.unwrap();
+        assert_eq!(all.len(), 1, "加「全部」仍能强制重合并");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn ensure_pack_replaces_old_pack_and_reuses_same_content() {
+        let root = temp_paper_root("build");
+        for (name, label) in [
+            ("物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf", "one"),
+            ("物产-后轮眉前段-第1序-看板RLN2-出库单PDO2.pdf", "two"),
+        ] {
+            std::fs::write(root.join("2026-12").join(name), sample_pdf(label)).unwrap();
+        }
+        let mut items = vec![
+            item(
+                "101",
+                "物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf",
+                "2026-12/物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf",
+                1797304044,
+            ),
+            item(
+                "102",
+                "物产-后轮眉前段-第1序-看板RLN2-出库单PDO2.pdf",
+                "2026-12/物产-后轮眉前段-第1序-看板RLN2-出库单PDO2.pdf",
+                1797304045,
+            ),
+        ];
+        let config = super::Config::default();
+        let blobs = load_pack_sources(&config, &root, &mut items).await.unwrap();
+        assert_eq!(blobs.len(), 2);
+        assert!(items.iter().all(|item| item.size > 1024 && !item.digest.is_empty()));
+        let old = "知微打印包-20261215-1107-1份-deadbeef.pdf";
+        std::fs::write(root.join("打印包").join(old), sample_pdf("old")).unwrap();
+        let pack = ensure_pack_file(&root, &items, blobs.clone(), 2, 1797305000, old, None)
+            .await
+            .unwrap();
+        assert!(pack.fresh);
+        assert_eq!(pack.pages, 4, "两份各 1 页 × 2 份");
+        assert!(pack.name.contains("2份×2"), "{}", pack.name);
+        let pack_file = root.join("打印包").join(&pack.name);
+        assert!(pack_file.is_file());
+        assert!(!root.join("打印包").join(old).exists(), "旧包由新包替换");
+        let manifests = super::paper_index::packs(&root).await.unwrap();
+        let manifest = manifests.get(&pack.name).expect("包清单");
+        assert_eq!(manifest.pages, 4);
+        assert_eq!(manifest.items.len(), 2);
+        assert_eq!(manifest.items[0].mtime, items[0].mtime);
+        // 同一批内容再同步一次：复用现成文件，不重新合并，名字不变。
+        let again = ensure_pack_file(&root, &items, blobs, 2, 1797305100, &pack.name, None)
+            .await
+            .unwrap();
+        assert!(!again.fresh);
+        assert_eq!(again.name, pack.name);
+        assert_eq!(again.pages, 4);
+        // 份数变了就是另一个包名。
+        let mut other = items.clone();
+        other[0].digest = "changed".into();
+        assert_ne!(pack_name(1797304044, &items, 2), pack_name(1797304044, &other, 2));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn retire_pack_keeps_pinned_or_printed_history() {
+        let root = temp_paper_root("retire");
+        let old = "知微打印包-20261215-1107-1份-deadbeef.pdf";
+        std::fs::write(root.join("打印包").join(old), sample_pdf("old")).unwrap();
+        let now = super::now_ms();
+        let pinned = super::PrintState {
+            packs: [(
+                old.to_string(),
+                super::PrintMark {
+                    pinned_until: now + 60_000,
+                    ..Default::default()
+                },
+            )]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        assert!(!retire_pack(&root, Some(&pinned), old, "").await);
+        assert!(root.join("打印包").join(old).is_file());
+        let printed = super::PrintState {
+            packs: [(
+                old.to_string(),
+                super::PrintMark {
+                    printed_at: 123,
+                    ..Default::default()
+                },
+            )]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        assert!(!retire_pack(&root, Some(&printed), old, "").await);
+        assert!(retire_pack(&root, None, old, "").await);
+        assert!(!root.join("打印包").join(old).exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn work_summary_reads_workbench_rows() {
+        let order: super::WorkOrder = serde_json::from_str(
+            r#"{"rows":[
+                {"location":"1P04","addresses":["1","2"],"units":[{"unit":"EA","qty":2}]},
+                {"location":"1P04","addresses":["3"],"units":[{"unit":"EA","qty":1.5}]}
+              ]}"#,
+        )
+        .unwrap();
+        assert_eq!(work_summary(&order), "2 种零件 · 3.5 EA · 3 个地址 · 库位 1P04");
     }
 
     #[test]

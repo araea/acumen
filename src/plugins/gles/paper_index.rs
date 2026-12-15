@@ -109,6 +109,15 @@ static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 ///
 /// 写失败只记日志：文件已经落盘，微信与打印都不该因为索引失败而失败。
 pub(crate) async fn remember(root: &Path, name: &str, entry: Entry) -> Result<()> {
+    remember_many(root, vec![(name.to_string(), entry)]).await
+}
+
+/// 一次写入多条纸单事实。合并一批纸单时把整批索引合并成一次原子写，
+/// 不再为每一份纸单各读一遍、写一遍 JSON。
+pub(crate) async fn remember_many(
+    root: &Path,
+    entries: impl IntoIterator<Item = (String, Entry)>,
+) -> Result<()> {
     let _guard = LOCK.lock().await;
     let path = root.join(INDEX_FILE);
     let mut index = read(&path).await.unwrap_or_else(|error| {
@@ -117,7 +126,14 @@ pub(crate) async fn remember(root: &Path, name: &str, entry: Entry) -> Result<()
     });
     index.version = VERSION;
     index.updated_at = now();
-    index.papers.insert(name.to_string(), entry);
+    let mut changed = false;
+    for (name, entry) in entries {
+        index.papers.insert(name, entry);
+        changed = true;
+    }
+    if !changed {
+        return Ok(());
+    }
     // 写入时不逐个 stat：常驻的纸单可能有上百条，每写一份都扫一遍 FUSE 太浪费。
     // 只按出单时间丢掉两个月前的；文件是否真的还在，交给每 6 小时的 prune。
     let oldest = now() - 62 * 86_400;
@@ -129,6 +145,15 @@ pub(crate) async fn remember(root: &Path, name: &str, entry: Entry) -> Result<()
     write_atomic_public(&path, &raw)
         .map_err(|error| anyhow!("纸单索引写不进去（{}）：{error}", path.display()))?;
     Ok(())
+}
+
+/// 读当前纸单索引（只读快照）。索引缺失返回空表，损坏返回错误由调用方降级。
+pub(crate) async fn entries(root: &Path) -> Result<BTreeMap<String, Entry>> {
+    let path = root.join(INDEX_FILE);
+    if !path.is_file() {
+        return Ok(BTreeMap::new());
+    }
+    Ok(read(&path).await?.papers)
 }
 
 /// 把当前的纸单保留天数写进索引，App 的清理设置页据此显示真实策略。
