@@ -845,33 +845,84 @@ body{width:608px}
 .foot .next{color:var(--md-sys-color-primary);font-weight:700;white-space:nowrap}
 
 /* ==================== 新单速递 ==================== */
-.orders{display:flex;flex-direction:column;gap:11px;margin-top:var(--md-space-4)}
-.order{padding:11px 13px 9px;border-radius:var(--md-shape-l);
+/* 每条新单是一张 tonal 卡：头部给身份与时间，摘要给总量与车号，
+   明细是一张三列表——零件号在左、EA 居中、料车地址在右。
+   左右并列后一行就能读完一件物料，同样高度里能多放近一倍内容；
+   地址里的数字单独加粗并托一层主色浅底，扫一眼先看到「几号到几号」。 */
+.orders{display:flex;flex-direction:column;gap:10px;margin-top:var(--md-space-4)}
+.order{padding:10px 12px 9px;border-radius:var(--md-shape-l);
   background:var(--md-sys-color-surface-container-low);
   border:1px solid var(--md-sys-color-outline-variant)}
 .order.delivery{background:color-mix(in srgb, var(--md-sys-color-warning) 7%, var(--md-sys-color-surface-container-low));
   border-color:color-mix(in srgb, var(--md-sys-color-warning) 30%, var(--md-sys-color-outline-variant))}
-.ohead{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.ohead{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .seq{flex:none;padding:2px 9px;border-radius:var(--md-shape-full);
   background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);
-  font-size:var(--md-type-label-medium-size);line-height:1.6;font-weight:800;
+  font-size:var(--md-type-label-medium-size);line-height:1.55;font-weight:800;
   font-variant-numeric:tabular-nums;white-space:nowrap}
 .delivery .seq{background:var(--md-sys-color-warning);color:var(--md-sys-color-on-warning)}
-.who2{font-size:var(--md-type-title-small-size);line-height:1.45;font-weight:800;
+.who2{font-size:var(--md-type-title-small-size);line-height:1.4;font-weight:800;
   color:var(--md-sys-color-on-surface);overflow-wrap:anywhere}
+.ohead .chip{font-size:10px;line-height:1.5;padding:1px 7px}
 .ohead .when{margin-left:auto;font-size:var(--md-type-label-small-size);line-height:1.5;
   color:var(--md-sys-color-on-surface-faint);white-space:nowrap;font-variant-numeric:tabular-nums}
-.oboard{margin-top:5px;font-size:var(--md-type-label-medium-size);line-height:1.5;
+.oboard{margin-top:4px;font-size:var(--md-type-label-medium-size);line-height:1.5;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .oboard b{font-family:var(--md-font-mono);font-weight:700;color:var(--md-sys-color-on-surface)}
-.osum{margin-top:4px;font-size:var(--md-type-label-small-size);line-height:1.55;
+.osum{margin-top:3px;font-size:var(--md-type-label-small-size);line-height:1.55;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums}
-.oitems{list-style:none;margin:7px 0 0;padding:0}
-.oitem{padding:7px 0 6px;border-top:1px solid var(--md-sys-color-outline-variant)}
-.oline{display:flex;align-items:baseline;gap:7px;min-width:0;flex-wrap:wrap}
-.oline .qty{margin-left:auto}
-.addr{margin-top:2px;font-size:var(--md-type-label-small-size);line-height:1.55;
+.osum .anum{font-weight:800;color:var(--md-sys-color-on-surface)}
+.ovin{display:inline-flex;align-items:center;gap:5px;margin-top:5px;padding:2px 9px 2px 7px;
+  border-radius:var(--md-shape-full);
+  background:var(--md-sys-color-secondary-container);
+  color:var(--md-sys-color-on-secondary-container);
+  font-size:var(--md-type-label-small-size);line-height:1.55;
+  font-variant-numeric:tabular-nums;max-width:100%}
+.ovin-label{flex:none;font-weight:700;letter-spacing:.04em;opacity:.72}
+.ovin-value{min-width:0;font-weight:700;overflow-wrap:anywhere}
+.ovin-value .anum{font-family:var(--md-font-mono);font-weight:800;color:inherit}
+
+.otable{margin-top:6px}
+.oheadrow{display:grid;grid-template-columns:minmax(0,1.5fr) 56px minmax(0,0.9fr);
+  align-items:center;column-gap:7px;padding:1px 0 3px;
+  border-bottom:1px solid var(--md-sys-color-outline-variant);
+  font-size:10px;line-height:1.4;font-weight:700;letter-spacing:.06em;
+  color:var(--md-sys-color-on-surface-variant)}
+.oheadrow span:nth-child(2){text-align:center;color:var(--md-sys-color-primary)}
+.oheadrow.sn2{grid-template-columns:minmax(0,1fr) 72px}
+.oitems{list-style:none;margin:0;padding:0}
+.oitem{padding:6px 0;border-bottom:1px solid
+  color-mix(in srgb, var(--md-sys-color-outline-variant) 72%, transparent)}
+.oitem:last-child{border-bottom:0}
+.oline{display:grid;grid-template-columns:minmax(0,1.5fr) 56px minmax(0,0.9fr);
+  align-items:center;column-gap:7px;min-width:0}
+.oline.dline{grid-template-columns:minmax(0,1fr) 72px}
+.opart{display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:wrap}
+.opart .code{font-size:var(--md-type-title-small-size);line-height:1.35;letter-spacing:0}
+.opart .side{line-height:1.5}
+.opart .paint{gap:3px;padding:1px 5px 1px 4px}
+.opart .vmark{padding:0 3px}
+.oqty{display:flex;align-items:baseline;justify-content:center;gap:2px;min-width:0;
+  padding:1px 4px;border-radius:var(--md-shape-s);
+  background:color-mix(in srgb, var(--md-sys-color-primary-container) 58%, transparent);
+  color:var(--md-sys-color-on-primary-container);
+  line-height:1.45;white-space:nowrap;font-variant-numeric:tabular-nums}
+.qnum{font-size:var(--md-type-title-small-size);font-weight:800;letter-spacing:-.01em}
+.qunit{font-size:9.5px;line-height:1;font-weight:700;letter-spacing:.02em;opacity:.78}
+.oaddr{min-width:0;font-size:var(--md-type-label-small-size);line-height:1.7;
+  color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere}
+.oaddr .anum{display:inline-block;padding:0 3px;border-radius:3px;
+  background:color-mix(in srgb, var(--md-sys-color-primary-container) 68%, transparent);
+  color:var(--md-sys-color-on-primary-container);
+  font-family:var(--md-font-mono);font-size:12px;font-weight:800;line-height:1.45;
+  letter-spacing:-.01em;white-space:nowrap}
+.oaddr .aparity{font-size:10px;color:var(--md-sys-color-on-surface-variant);opacity:.82}
+.oaddr .asep{font-style:normal;color:var(--md-sys-color-outline);margin:0 1px}
+
+.ofact{margin-top:5px;font-size:var(--md-type-label-small-size);line-height:1.55;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ofact .anum{font-family:var(--md-font-mono);font-weight:700;color:var(--md-sys-color-on-surface)}
 .ofoot{margin-top:7px;padding-top:6px;border-top:1px dashed var(--md-sys-color-outline-variant);
   display:flex;align-items:baseline;justify-content:space-between;gap:var(--md-space-3);
   font-size:var(--md-type-label-small-size);line-height:1.5;color:var(--md-sys-color-on-surface-faint)}
@@ -1298,7 +1349,7 @@ fn parse_board_item(line: &str) -> Option<ParsedItem> {
     }
     let quantity = parts.next().unwrap_or("").trim().to_string();
     let address = parts
-        .filter(|part| part.starts_with("地址"))
+        .filter(|part| part.starts_with("地址") || part.starts_with("料车地址"))
         .collect::<Vec<_>>()
         .join("、");
     let (code, side) = split_sides(who);
@@ -1308,6 +1359,134 @@ fn parse_board_item(line: &str) -> Option<ParsedItem> {
         quantity,
         address,
     })
+}
+
+/// 把数量拆成数字与单位：`23 EA` → (`23`, `EA`)，`574452` → (`574452`, ``)。
+/// 无法确认单位时整段保留，不猜、不改写原文。
+fn split_quantity(raw: &str) -> (String, String) {
+    let raw = raw.trim();
+    if let Some((head, tail)) = raw.rsplit_once(char::is_whitespace) {
+        let head = head.trim();
+        let tail = tail.trim();
+        if !head.is_empty()
+            && !tail.is_empty()
+            && head.chars().any(|ch| ch.is_ascii_digit())
+            && tail.chars().all(|ch| ch.is_ascii_alphabetic() || !ch.is_ascii())
+        {
+            return (head.to_string(), tail.to_string());
+        }
+    }
+    // 兼容 `23EA` 这类紧贴单位的旧写法；前段必须是纯数字（可带小数点）。
+    if let Some(cut) = raw
+        .char_indices()
+        .rev()
+        .find(|(_, ch)| !ch.is_ascii_alphabetic())
+        .map(|(index, ch)| index + ch.len_utf8())
+        && cut < raw.len()
+        && cut > 0
+    {
+        let (head, tail) = raw.split_at(cut);
+        if head
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || ch == '.' || ch == ',')
+            && head.chars().any(|ch| ch.is_ascii_digit())
+        {
+            return (head.to_string(), tail.to_string());
+        }
+    }
+    (raw.to_string(), String::new())
+}
+
+fn push_escaped(out: &mut String, text: &str) {
+    out.push_str(&esc(text));
+}
+
+/// 把一段正文里的数字与字母数字编号（地址、料位、车号）逐段加粗，
+/// 非数字的说明文字（奇数 / 偶数 / 地址）仍用弱一档的字重。
+/// 只改变呈现，不改原文：前导零、跳号与范围写法都原样保留。
+fn rich_text_html(raw: &str, address: bool) -> String {
+    let text = raw.trim();
+    if text.is_empty() {
+        return String::new();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len() + 24);
+    let mut plain = String::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch.is_ascii_alphanumeric() {
+            let start = i;
+            i += 1;
+            while i < chars.len() {
+                let next = chars[i];
+                let connector = matches!(next, '-' | '–' | '—' | '~' | '～' | '/')
+                    && i + 1 < chars.len()
+                    && chars[i + 1].is_ascii_alphanumeric();
+                if next.is_ascii_alphanumeric() || connector {
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            let token: String = chars[start..i].iter().collect();
+            if token.chars().any(|c| c.is_ascii_digit()) {
+                push_escaped(&mut out, &plain);
+                plain.clear();
+                out.push_str(&format!(r#"<b class="anum">{}</b>"#, esc(&token)));
+            } else {
+                plain.push_str(&token);
+            }
+            continue;
+        }
+        if address {
+            let parity = (ch == '奇' || ch == '偶') && chars.get(i + 1) == Some(&'数');
+            if parity {
+                push_escaped(&mut out, &plain);
+                plain.clear();
+                let word: String = chars[i..i + 2].iter().collect();
+                out.push_str(&format!(r#"<span class="aparity">{}</span>"#, esc(&word)));
+                i += 2;
+                continue;
+            }
+            if matches!(ch, '、' | '，' | ',' | '；' | ';') {
+                push_escaped(&mut out, &plain);
+                plain.clear();
+                out.push_str(&format!(r#"<i class="asep">{}</i>"#, esc(&ch.to_string())));
+                i += 1;
+                continue;
+            }
+        }
+        plain.push(ch);
+        i += 1;
+    }
+    push_escaped(&mut out, &plain);
+    out
+}
+
+/// 料车地址单元格：列头已经说明「料车地址」，行内不再重复「地址」二字，
+/// 避免每行都占掉一小段宽度；只有数字段加粗并用主色容器底突出。
+fn address_html(raw: &str) -> String {
+    let text = raw.trim();
+    let text = text
+        .strip_prefix("料车地址")
+        .or_else(|| text.strip_prefix("地址"))
+        .unwrap_or(text)
+        .trim_start();
+    rich_text_html(text, true)
+}
+
+fn qty_html(raw: &str) -> String {
+    let (number, unit) = split_quantity(raw);
+    if unit.is_empty() {
+        format!(r#"<span class="qnum">{}</span>"#, esc(&number))
+    } else {
+        format!(
+            r#"<span class="qnum">{}</span><span class="qunit">{}</span>"#,
+            esc(&number),
+            esc(&unit)
+        )
+    }
 }
 
 /// 站点正文里的一行配送物料：`物料 6608181454BD7｜574452`。
@@ -1462,7 +1641,37 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
     let summary = if section.summary.is_empty() {
         String::new()
     } else {
-        format!(r#"<div class="osum">{}</div>"#, esc(&section.summary))
+        format!(
+            r#"<div class="osum">{}</div>"#,
+            rich_text_html(&section.summary, false)
+        )
+    };
+    // 车号是整单的上下文，放到明细前一行；批次 / 库位 / 出单等说明仍跟在明细之后。
+    let vin_block = {
+        let vin = section
+            .facts
+            .iter()
+            .find(|fact| fact.starts_with("车号"))
+            .cloned()
+            .or_else(|| vin_label(view));
+        match vin {
+            Some(vin) => {
+                let (label, value) = match vin.trim().split_once(char::is_whitespace) {
+                    Some((head, rest)) if !rest.trim().is_empty() => (head.trim(), rest.trim()),
+                    _ => ("车号", vin.trim()),
+                };
+                let value_html = if value == label {
+                    String::new()
+                } else {
+                    rich_text_html(value, false)
+                };
+                format!(
+                    r#"<div class="ovin"><span class="ovin-label">{}</span><span class="ovin-value">{value_html}</span></div>"#,
+                    esc(label)
+                )
+            }
+            None => String::new(),
+        }
     };
     let mut variant_counts = VariantCounts::default();
     for item in &section.items {
@@ -1477,6 +1686,12 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
             variant_counts.html()
         )
     };
+    let all_ea = !section.items.is_empty()
+        && section
+            .items
+            .iter()
+            .all(|item| split_quantity(&item.quantity).1.eq_ignore_ascii_case("EA"));
+    let qty_head = if all_ea { "EA" } else { "数量" };
     let mut rows = String::new();
     for item in section.items.iter().take(MAX_ORDER_ITEMS) {
         let side = if item.side.is_empty() {
@@ -1487,16 +1702,21 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
         let (paint, variant) = order_item_style(item, section, view);
         let paint = paint_html(paint.as_ref(), variant);
         let mark = variant_mark_html(variant);
-        let address = if item.address.is_empty() {
-            String::new()
-        } else {
-            format!(r#"<p class="addr">{}</p>"#, esc(&item.address))
-        };
-        rows.push_str(&format!(
-            r#"<li class="oitem"><div class="oline"><b class="code">{code}</b>{side}{paint}{mark}<span class="qty">{qty}</span></div>{address}</li>"#,
+        let part = format!(
+            r#"<div class="opart"><b class="code">{code}</b>{side}{paint}{mark}</div>"#,
             code = esc(&item.code),
-            qty = esc(&item.quantity),
-        ));
+        );
+        let qty = format!(r#"<div class="oqty">{}</div>"#, qty_html(&item.quantity));
+        if delivery {
+            rows.push_str(&format!(
+                r#"<li class="oitem"><div class="oline dline">{part}{qty}</div></li>"#
+            ));
+        } else {
+            let address = format!(r#"<div class="oaddr">{}</div>"#, address_html(&item.address));
+            rows.push_str(&format!(
+                r#"<li class="oitem"><div class="oline">{part}{qty}{address}</div></li>"#
+            ));
+        }
     }
     let items = if rows.is_empty() {
         if section.raw.is_empty() {
@@ -1505,19 +1725,33 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
             format!(r#"<pre class="raw">{}</pre>"#, esc(&section.raw.join("\n")))
         }
     } else {
-        format!(r#"<ul class="oitems">{rows}</ul>"#)
+        let header = if delivery {
+            r#"<div class="oheadrow sn2"><span>物料号</span><span>数量</span></div>"#.to_string()
+        } else {
+            format!(
+                r#"<div class="oheadrow"><span>零件号</span><span>{}</span><span>料车地址</span></div>"#,
+                esc(qty_head)
+            )
+        };
+        format!(
+            r#"<div class="otable">{header}<ul class="oitems">{rows}</ul></div>"#
+        )
     };
     let mut facts = String::new();
     for fact in &section.facts {
-        facts.push_str(&format!(r#"<div class="osum">{}</div>"#, esc(fact)));
+        if fact.starts_with("车号") {
+            continue;
+        }
+        facts.push_str(&format!(
+            r#"<div class="ofact">{}</div>"#,
+            rich_text_html(fact, false)
+        ));
     }
-    // 站点正文已带「车号」时由上面的 facts 原样展示；老站点没有这一行时
-    // 用事件里的结构化 VIN 补一条，不让最新版排序台的核心信息在卡片上消失。
-    if !section.facts.iter().any(|fact| fact.starts_with("车号"))
-        && let Some(vin) = vin_label(view)
-    {
-        facts.push_str(&format!(r#"<div class="osum">{}</div>"#, esc(&vin)));
-    }
+    let raw_block = if !section.raw.is_empty() && !rows.is_empty() {
+        format!(r#"<pre class="raw">{}</pre>"#, esc(&section.raw.join("\n")))
+    } else {
+        String::new()
+    };
     let foot = {
         let mut bits: Vec<String> = Vec::new();
         if section.items.len() > MAX_ORDER_ITEMS {
@@ -1536,7 +1770,7 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
         } else {
             format!(
                 r#"<div class="ofoot"><span>{}</span><b>{}</b></div>"#,
-                esc(&bits[0]),
+                esc(&bits.join(" · ")),
                 if view.pdf_count > 0 {
                     "打印看纸单"
                 } else {
@@ -1556,7 +1790,7 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
         section.title.clone()
     };
     format!(
-        r#"<section class="{class}"><div class="ohead"><span class="seq">{seq}</span><span class="who2">{who}</span>{status}<span class="when">{when}</span></div>{board}{summary}{variants}{items}{facts}{foot}</section>"#,
+        r#"<section class="{class}"><div class="ohead"><span class="seq">{seq}</span><span class="who2">{who}</span>{status}<span class="when">{when}</span></div>{board}{summary}{vin_block}{variants}{items}{facts}{raw_block}{foot}</section>"#,
         class = class,
         seq = esc(&seq),
         who = esc(&who),
@@ -1607,14 +1841,18 @@ fn vin_label(view: &OrderView) -> Option<String> {
 
 fn orders_html(orders: &[OrderView], theme: Theme) -> String {
     let css = format!("{DESIGN_SYSTEM}{CSS}");
-    let sections: Vec<String> = orders
+    let all_sections: Vec<(&String, &OrderView)> = orders
         .iter()
         .flat_map(|view| {
             view.sequences
                 .iter()
-                .map(|text| (text, view))
+                .map(move |text| (text, view))
                 .collect::<Vec<_>>()
         })
+        .collect();
+    let omitted_sections = all_sections.len().saturating_sub(MAX_ORDER_SECTIONS);
+    let sections: Vec<String> = all_sections
+        .into_iter()
         .take(MAX_ORDER_SECTIONS)
         .map(|(text, view)| {
             let parsed = parse_sequence(text, view);
@@ -1664,7 +1902,14 @@ fn orders_html(orders: &[OrderView], theme: Theme) -> String {
         r#"<div class="more">这一批没有可显示的正文；发「排序状态」看采集与入口是否正常。</div>"#
             .to_string()
     } else {
-        format!(r#"<div class="orders">{}</div>"#, sections.join(""))
+        let more = if omitted_sections > 0 {
+            format!(
+                r#"<div class="more">另有 {omitted_sections} 段未画完 · 发「排序状态」或看随附纸单</div>"#
+            )
+        } else {
+            String::new()
+        };
+        format!(r#"<div class="orders">{}</div>{more}"#, sections.join(""))
     };
     format!(
         r#"<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1694,8 +1939,8 @@ pub fn new_orders_html(orders: &[OrderView], theme: Theme) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Card, OrderView, PaintColor, Theme, Variant, html, infer_color, infer_variant,
-        new_orders_html, parse_sequence,
+        Card, OrderView, PaintColor, Theme, Variant, address_html, html, infer_color,
+        infer_variant, new_orders_html, parse_sequence, split_quantity,
     };
 
     const SAMPLE: &str = r#"{
@@ -1936,7 +2181,8 @@ mod tests {
         assert!(page.contains("试装 1"));
         assert!(page.contains("杠P 1"));
         assert!(page.contains("6608509493K34"));
-        assert!(page.contains("地址 1"));
+        assert!(page.contains(r"<span>零件号</span><span>EA</span><span>料车地址</span>"));
+        assert!(page.contains(r#"<b class="anum">1</b>"#));
         assert!(page.contains(">3262</b>"));
     }
 
@@ -1956,7 +2202,9 @@ mod tests {
         assert!(page.contains("574452"));
         assert!(!page.contains(r#"class="paint""#));
         assert!(!page.contains(r#"class="vmark""#));
-        assert!(page.contains("原库位 Y01-01-01 → 目标库位 FR12"));
+        assert!(page.contains(
+            r#"原库位 <b class="anum">Y01-01-01</b> → 目标库位 <b class="anum">FR12</b>"#
+        ));
     }
 
     #[test]
@@ -1985,7 +2233,8 @@ mod tests {
         let page = new_orders_html(&[view], Theme::Light);
         assert!(page.contains("新单速递"));
         assert!(page.contains("6608509493K34"));
-        assert!(page.contains("地址 1-37"));
+        assert!(page.contains(r#"<b class="anum">1-37</b>"#));
+        assert!(page.contains(r#"<b class="anum">41-47</b>"#));
         assert!(page.contains("原版纸单随附"));
     }
 
@@ -2010,7 +2259,55 @@ mod tests {
             ..Default::default()
         };
         let page = new_orders_html(&[view], Theme::Light);
-        assert!(page.contains("车号 084593–084613、005331"));
+        assert!(page.contains(r#"<span class="ovin-label">车号</span>"#));
+        assert!(page.contains(r#"<b class="anum">084593–084613</b>"#));
+        assert!(page.contains(r#"<b class="anum">005331</b>"#));
+    }
+
+    #[test]
+    fn address_numbers_are_emphasized_without_rewriting_the_text() {
+        // 数字、区间与料位加粗；前导零、跳号、非数字地址与分隔符原样保留。
+        let html = address_html("地址 01-04 奇数、41-47 奇数");
+        assert!(html.contains(r#"<b class="anum">01-04</b>"#));
+        assert!(html.contains(r#"<b class="anum">41-47</b>"#));
+        assert!(html.contains(r#"<span class="aparity">奇数</span>"#));
+        assert!(!html.contains("地址"));
+        let mixed = address_html("地址 A区 9、B2");
+        assert!(mixed.contains("A区"));
+        assert!(mixed.contains(r#"<b class="anum">9</b>"#));
+        assert!(mixed.contains(r#"<b class="anum">B2</b>"#));
+        // 站点正文里的特殊字符只按文本呈现，不会带进标签。
+        let safe = address_html(r"地址 <script>1-2</script>");
+        assert!(!safe.contains("<script>"));
+        assert!(safe.contains("&lt;script&gt;"));
+    }
+
+    #[test]
+    fn quantity_splits_number_and_unit_without_guessing() {
+        assert_eq!(split_quantity("23 EA"), ("23".into(), "EA".into()));
+        assert_eq!(split_quantity("1.5 EA"), ("1.5".into(), "EA".into()));
+        assert_eq!(split_quantity("23EA"), ("23".into(), "EA".into()));
+        assert_eq!(split_quantity("574452"), ("574452".into(), String::new()));
+        assert_eq!(split_quantity("待补"), ("待补".into(), String::new()));
+    }
+
+    #[test]
+    fn order_card_keeps_raw_lines_next_to_parsed_items() {
+        let view = OrderView {
+            kind: "board".into(),
+            supplier: "美辰".into(),
+            part: "雾灯".into(),
+            board: "RLN261209646226".into(),
+            created: 1_796_758_000,
+            sequences: vec![
+                "第 4 序｜美辰 · 雾灯\n\n1 种零件 · 1 EA · 1 个地址 · 库位 1P06\n9493J16 左｜1 EA｜地址 1\n新增说明行".into(),
+            ],
+            ..Default::default()
+        };
+        let page = new_orders_html(&[view], Theme::Light);
+        assert!(page.contains("9493J16"));
+        assert!(page.contains("新增说明行"));
+        assert!(page.contains("oheadrow"));
     }
 
     #[test]
