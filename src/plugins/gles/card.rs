@@ -905,11 +905,11 @@ body{width:608px}
 .opart .side{line-height:1.5}
 .opart .paint{font-size:0.62rem;gap:2px;padding:1px 4px}
 .opart .vmark{padding:0 3px}
-.oqty{display:flex;align-items:baseline;justify-content:center;gap:2px;min-width:0;
-  padding:1px 3px;border-radius:var(--md-shape-s);
+.oqty{display:flex;align-items:baseline;justify-content:center;justify-self:center;gap:2px;
+  min-width:30px;padding:0 4px;border-radius:var(--md-shape-s);
   background:color-mix(in srgb, var(--md-sys-color-primary-container) 58%, transparent);
   color:var(--md-sys-color-on-primary-container);
-  line-height:1.45;white-space:nowrap;font-variant-numeric:tabular-nums}
+  line-height:1.35;white-space:nowrap;font-variant-numeric:tabular-nums}
 .qnum{font-size:var(--md-type-title-small-size);font-weight:800;letter-spacing:-.01em}
 .qunit{font-size:9.5px;line-height:1;font-weight:700;letter-spacing:.02em;opacity:.78}
 .oaddr{min-width:0;font-size:var(--md-type-body-small-size);line-height:1.55;
