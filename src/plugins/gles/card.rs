@@ -900,8 +900,12 @@ body{width:608px}
 .oline{display:grid;grid-template-columns:minmax(0,1.42fr) 50px minmax(0,1fr);
   align-items:center;column-gap:6px;min-width:0}
 .oline.dline{grid-template-columns:minmax(0,1fr) 72px}
-.opart{display:flex;align-items:center;gap:3px;min-width:0;flex-wrap:wrap}
-.opart .code{font-size:0.8rem;line-height:1.35;letter-spacing:0}
+.opart{display:flex;flex-direction:column;align-items:flex-start;gap:0;min-width:0}
+.opart-main{display:flex;align-items:center;gap:3px;min-width:0;flex-wrap:wrap}
+.opart .code{font-size:var(--md-type-title-small-size);line-height:1.3;letter-spacing:0}
+.opart .ofull{font-family:var(--md-font-mono);font-size:0.6rem;line-height:1.25;
+  letter-spacing:.01em;color:var(--md-sys-color-on-surface-variant);opacity:.82;
+  white-space:nowrap}
 .opart .side{line-height:1.5}
 .opart .paint{font-size:0.62rem;gap:2px;padding:1px 4px}
 .opart .vmark{padding:0 3px}
@@ -1589,6 +1593,17 @@ fn parse_sequence(text: &str, view: &OrderView) -> ParsedSection {
     section
 }
 
+/// 与远天排序台一致的短料号：长料号取末七位做主识别（如 `6608509493K34` → `9493K34`），
+/// 完整料号在下一行小字保留；本来就短的料号不重复显示第二行。
+fn short_code(code: &str) -> &str {
+    let code = code.trim();
+    if !code.is_ascii() || code.len() <= 7 {
+        code
+    } else {
+        &code[code.len() - 7..]
+    }
+}
+
 fn order_item_style(
     item: &ParsedItem,
     section: &ParsedSection,
@@ -1754,9 +1769,15 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
         let (paint, variant) = order_item_style(item, section, view);
         let paint = paint_html(paint.as_ref(), variant);
         let mark = variant_mark_html(variant);
+        let short = short_code(&item.code);
+        let full = if short != item.code {
+            format!(r#"<span class="ofull">{}</span>"#, esc(&item.code))
+        } else {
+            String::new()
+        };
         let part = format!(
-            r#"<div class="opart"><b class="code">{code}</b>{side}{paint}{mark}</div>"#,
-            code = esc(&item.code),
+            r#"<div class="opart"><div class="opart-main"><b class="code">{}</b>{side}{paint}{mark}</div>{full}</div>"#,
+            esc(short),
         );
         let qty = if ea_column {
             let (number, _) = split_quantity(&item.quantity);
@@ -2380,6 +2401,30 @@ mod tests {
         let safe = address_html(r"地址 <script>1-2</script>");
         assert!(!safe.contains("<script>"));
         assert!(safe.contains("&lt;script&gt;"));
+    }
+
+    #[test]
+    fn long_part_codes_show_a_short_lead_with_full_code_below() {
+        assert_eq!(super::short_code("6608509493K34"), "9493K34");
+        assert_eq!(super::short_code("6608390094BD7"), "0094BD7");
+        assert_eq!(super::short_code("9494J16"), "9494J16");
+        let view = OrderView {
+            kind: "board".into(),
+            supplier: "美辰".into(),
+            part: "雾灯".into(),
+            board: "RLN261209646226".into(),
+            created: 1_796_758_000,
+            sequences: vec![
+                "第 22 序｜美辰 · 雾灯\n看板 RLN261209646226\n\n2 种零件 · 2 EA · 2 个地址 · 库位 1P06\n6608509493K34 右｜1 EA｜地址 1\n9494J16 左｜1 EA｜地址 2".into(),
+            ],
+            ..Default::default()
+        };
+        let page = new_orders_html(&[view], Theme::Light);
+        assert!(page.contains(r#"<b class="code">9493K34</b>"#));
+        assert!(page.contains(r#"<span class="ofull">6608509493K34</span>"#));
+        // 本来就是短码的料号不再把同料号重复第二遍。
+        assert!(page.contains(r#"<b class="code">9494J16</b>"#));
+        assert_eq!(page.matches(r#"<span class="ofull">9494J16</span>"#).count(), 0);
     }
 
     #[test]
