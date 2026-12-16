@@ -13,9 +13,9 @@
 //! 界面与卡片图（`res/cards/m3e.css`）各有各的令牌：卡片是发进群里的静态位图，
 //! 界面是要跟随系统明暗、对比度与动态偏好的网页，两者的约束不同。
 //!
-//! 图标六份产物同出 `scripts/make-icon.py` 一处几何：矢量 `any`、192/512 位图、
-//! 铺满的 maskable、铺满的 Apple 180（Safari 不认 SVG 与透明底，且自己裁圆角），
-//! 以及透明底纯白的 monochrome。
+//! 图标七份产物同出 `scripts/make-icon.py` 一处几何：矢量 `any`、192/512 位图、
+//! 192/512 两档铺满的 maskable、铺满的 Apple 180（Safari 不认 SVG 与透明底，且自己裁圆角），
+//! 以及透明底纯白的 monochrome（按自适应图标 72/108 可见区缩小）。
 
 use std::sync::OnceLock;
 
@@ -40,7 +40,9 @@ static THEME_JS: Asset = Asset::new(include_bytes!("../../../res/console/theme.j
 static ICON: Asset = Asset::new(include_bytes!("../../../res/console/icon.svg"));
 static ICON_192: Asset = Asset::new(include_bytes!("../../../res/console/icon-192.png"));
 static ICON_512: Asset = Asset::new(include_bytes!("../../../res/console/icon-512.png"));
-static ICON_MASKABLE: Asset =
+static ICON_MASKABLE_192: Asset =
+    Asset::new(include_bytes!("../../../res/console/icon-maskable-192.png"));
+static ICON_MASKABLE_512: Asset =
     Asset::new(include_bytes!("../../../res/console/icon-maskable-512.png"));
 static ICON_MONO_SVG: Asset =
     Asset::new(include_bytes!("../../../res/console/icon-monochrome.svg"));
@@ -75,8 +77,12 @@ pub(super) async fn icon_512(headers: HeaderMap) -> Response {
     ICON_512.respond(&headers, "image/png")
 }
 
-pub(super) async fn icon_maskable(headers: HeaderMap) -> Response {
-    ICON_MASKABLE.respond(&headers, "image/png")
+pub(super) async fn icon_maskable_192(headers: HeaderMap) -> Response {
+    ICON_MASKABLE_192.respond(&headers, "image/png")
+}
+
+pub(super) async fn icon_maskable_512(headers: HeaderMap) -> Response {
+    ICON_MASKABLE_512.respond(&headers, "image/png")
 }
 
 pub(super) async fn icon_monochrome(headers: HeaderMap) -> Response {
