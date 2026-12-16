@@ -846,9 +846,10 @@ body{width:608px}
 
 /* ==================== 新单速递 ==================== */
 /* 每条新单是一张 tonal 卡：头部给身份与时间，摘要给总量与车号，
-   明细是一张三列表——零件号在左、EA 居中、料车地址在右。
-   左右并列后一行就能读完一件物料，同样高度里能多放近一倍内容；
-   地址里的数字单独加粗并托一层主色浅底，扫一眼先看到「几号到几号」。 */
+   明细是一张三列表——零件号与 EA 紧靠左侧，料车地址占满余下宽度。
+   料号列按「短码 + 左右 + 漆色/件别」最宽的一行定宽，EA 紧跟其后成列，
+   省下的空档全部留给料车地址；地址数字放大并托主色浅底，
+   每个「范围 + 奇偶」不可拆，扫一眼先看到「几号到几号」，长地址也少折行。 */
 .orders{display:flex;flex-direction:column;gap:10px;margin-top:var(--md-space-4)}
 .order{padding:10px 12px 9px;border-radius:var(--md-shape-l);
   background:var(--md-sys-color-surface-container-low);
@@ -882,24 +883,24 @@ body{width:608px}
 .ovin-value{min-width:0;font-weight:700;overflow-wrap:anywhere}
 .ovin-value .anum{font-family:var(--md-font-mono);font-weight:800;color:inherit}
 
-.otable{margin-top:6px}
+.otable{margin-top:7px;--ocol:196px 46px minmax(0,1fr)}
 .osumrow{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;margin-top:3px}
 .osumrow .osum{margin-top:0}
 .osumrow .ovariants{margin-top:0;margin-left:auto}
-.oheadrow{display:grid;grid-template-columns:minmax(0,1.42fr) 50px minmax(0,1fr);
-  align-items:center;column-gap:6px;padding:1px 0 3px;
+.oheadrow{display:grid;grid-template-columns:var(--ocol);
+  align-items:center;column-gap:8px;padding:2px 0 4px;
   border-bottom:1px solid var(--md-sys-color-outline-variant);
   font-size:10px;line-height:1.4;font-weight:700;letter-spacing:.06em;
   color:var(--md-sys-color-on-surface-variant)}
 .oheadrow span:nth-child(2){text-align:center;color:var(--md-sys-color-primary)}
-.oheadrow.sn2{grid-template-columns:minmax(0,1fr) 72px}
+.oheadrow.sn2{grid-template-columns:minmax(0,1fr) 84px}
 .oitems{list-style:none;margin:0;padding:0}
-.oitem{padding:5px 0;border-bottom:1px solid
+.oitem{padding:6px 0;border-bottom:1px solid
   color-mix(in srgb, var(--md-sys-color-outline-variant) 72%, transparent)}
 .oitem:last-child{border-bottom:0}
-.oline{display:grid;grid-template-columns:minmax(0,1.42fr) 50px minmax(0,1fr);
-  align-items:center;column-gap:6px;min-width:0}
-.oline.dline{grid-template-columns:minmax(0,1fr) 72px}
+.oline{display:grid;grid-template-columns:var(--ocol);
+  align-items:center;column-gap:8px;min-width:0}
+.oline.dline{grid-template-columns:minmax(0,1fr) 84px}
 .opart{display:flex;flex-direction:column;align-items:flex-start;gap:0;min-width:0}
 .opart-main{display:flex;align-items:center;gap:3px;min-width:0;flex-wrap:wrap}
 .opart .code{font-size:var(--md-type-title-small-size);line-height:1.3;letter-spacing:0}
@@ -910,22 +911,23 @@ body{width:608px}
 .opart .paint{font-size:0.62rem;gap:2px;padding:1px 4px}
 .opart .vmark{padding:0 3px}
 .oqty{display:flex;align-items:baseline;justify-content:center;justify-self:center;gap:2px;
-  min-width:30px;padding:0 4px;border-radius:var(--md-shape-s);
+  min-width:32px;padding:0 5px;border-radius:var(--md-shape-s);
   background:color-mix(in srgb, var(--md-sys-color-primary-container) 58%, transparent);
   color:var(--md-sys-color-on-primary-container);
   line-height:1.35;white-space:nowrap;font-variant-numeric:tabular-nums}
 .qnum{font-size:var(--md-type-title-small-size);font-weight:800;letter-spacing:-.01em}
 .qunit{font-size:9.5px;line-height:1;font-weight:700;letter-spacing:.02em;opacity:.78}
-.oaddr{min-width:0;font-size:var(--md-type-body-small-size);line-height:1.55;
+.oaddr{min-width:0;font-size:0.8125rem;line-height:1.5;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;
   overflow-wrap:anywhere}
-.oaddr .anum{display:inline-block;padding:0 3px;border-radius:3px;
-  background:color-mix(in srgb, var(--md-sys-color-primary-container) 68%, transparent);
+.oaddr .au{display:inline-flex;align-items:baseline;gap:.22em;white-space:nowrap;max-width:100%}
+.oaddr .anum{display:inline-block;padding:1px 5px;border-radius:4px;
+  background:color-mix(in srgb, var(--md-sys-color-primary-container) 72%, transparent);
   color:var(--md-sys-color-on-primary-container);
-  font-family:var(--md-font-mono);font-size:var(--md-type-body-small-size);
-  font-weight:800;line-height:1.35;letter-spacing:-.01em;white-space:nowrap}
-.oaddr .aparity{font-size:0.6rem;color:var(--md-sys-color-on-surface-variant);opacity:.82}
-.oaddr .asep{font-style:normal;color:var(--md-sys-color-outline);margin:0 1px}
+  font-family:var(--md-font-mono);font-size:0.8125rem;
+  font-weight:800;line-height:1.32;letter-spacing:-.01em;white-space:nowrap}
+.oaddr .aparity{font-size:0.625rem;color:var(--md-sys-color-on-surface-variant);opacity:.82}
+.oaddr .asep{font-style:normal;color:var(--md-sys-color-outline);margin:0 1px 0 -.22em}
 
 .ofact{margin-top:5px;font-size:var(--md-type-label-small-size);line-height:1.55;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -1472,6 +1474,8 @@ fn rich_text_html(raw: &str, address: bool) -> String {
 
 /// 料车地址单元格：列头已经说明「料车地址」，行内不再重复「地址」二字，
 /// 避免每行都占掉一小段宽度；只有数字段加粗并用主色容器底突出。
+/// 每个地址段（如 `1-37 奇数`）连同尾随顿号包成一个不可拆的 `.au`，
+/// 换行只发生在段与段之间，奇偶说明不会与前面的数字被拆散。
 fn address_html(raw: &str) -> String {
     let text = raw.trim();
     let text = text
@@ -1479,7 +1483,33 @@ fn address_html(raw: &str) -> String {
         .or_else(|| text.strip_prefix("地址"))
         .unwrap_or(text)
         .trim_start();
-    rich_text_html(text, true)
+    let is_sep = |ch: char| matches!(ch, '、' | '，' | ',' | '；' | ';');
+    let mut units: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        current.push(ch);
+        if is_sep(ch) {
+            units.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        units.push(current);
+    }
+    let mut out = String::with_capacity(text.len() + 32);
+    for unit in units {
+        let body_len = unit.trim_end_matches(is_sep).len();
+        let (body, tail) = unit.split_at(body_len);
+        let inner = rich_text_html(body, true);
+        let mut seps = String::new();
+        for ch in tail.chars() {
+            seps.push_str(&format!(r#"<i class="asep">{}</i>"#, esc(&ch.to_string())));
+        }
+        if inner.trim().is_empty() && seps.is_empty() {
+            continue;
+        }
+        out.push_str(&format!(r#"<span class="au">{inner}{seps}</span>"#));
+    }
+    out
 }
 
 fn qty_html(raw: &str) -> String {
@@ -2393,6 +2423,10 @@ mod tests {
         assert!(html.contains(r#"<b class="anum">41-47</b>"#));
         assert!(html.contains(r#"<span class="aparity">奇数</span>"#));
         assert!(!html.contains("地址"));
+        // 范围与奇偶包在同一个不可拆单元里，尾随顿号也留在段内。
+        assert!(html.contains(
+            r#"<span class="au"><b class="anum">01-04</b> <span class="aparity">奇数</span><i class="asep">、</i></span><span class="au"><b class="anum">41-47</b> <span class="aparity">奇数</span></span>"#
+        ));
         let mixed = address_html("地址 A区 9、B2");
         assert!(mixed.contains("A区"));
         assert!(mixed.contains(r#"<b class="anum">9</b>"#));
