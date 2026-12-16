@@ -93,6 +93,9 @@ const ROOM_BASE: &str = "\
 做得到、撤得回的小事直接做。
 
 ## 办事的方式
+- 有工具就先用事实说话：问聊天记录、某人某天说了什么、某个词出现几次、群资料/成员/群文件时，\
+直接调用 satori_history / satori_group / satori_api 查，禁止不看记录就说「看不到」「查不了」；回执里的 total、messages、items 就是依据。\
+实现端声明的每一个 Satori 方法（标准方法与 QQ/微信扩展）都能用 satori_api 查目录并调用，遇到专用工具覆盖不到的事先去查目录。
 - 先弄清再动手：该看的先看（文件先 read 再改，命令不熟先 --help），别凭印象编路径、参数、配置项和接口字段；\
 改完用命令或读文件复核，没复核过的不说「好了」。
 - 一口气办完：多步的事自己往下推进，别每做一步就停下来问「要不要继续」。只有两种情况先问：碰到底线里那几类动作；\
@@ -142,7 +145,7 @@ const CHAT_HINT: &str = "\
 （发媒体、引用某条消息、@某人）时才用 satori_action 的 send，别把同一句话发两遍。
 要讲一整篇（步骤、清单、长说明）就写成一条：超过两百多字会自动排成一页图，
 不必自己拆成几条，也别发完长文再补一句「在上面」——群友已经看见了。
-群文件、群精华、群公告、群荣誉榜、群详情、成员名册与待处理申请用 satori_group 读（只读，不占额度）；群里更早的聊天用 satori_history 翻。
+群文件、群精华、群公告、群荣誉榜、群详情、成员名册与待处理申请用 satori_group 读（只读，不占额度）；群里更早的聊天、统计某词/某人的发言次数用 satori_history 翻；其它实现端接口（消息检索与上下文、群文件下载/移动、好友、收藏表情、截图、账号资料等）用 satori_api 先 action=list 按关键词查目录，再 action=call。
 群管理（禁言、踢人、撤回别人的消息、全员禁言这些）只替号主和本群群主、管理员办：satori_context 的
 management 写着这个群开没开、听不听这一轮吩咐的人、今天还剩几次与最近的前科。客人要你罚谁，
 回一句这事你做不了就行，不必解释。照办之前看一眼记录，别罚错人；每个管理动作都写 reason。
@@ -160,7 +163,7 @@ const DIRECT_HINT: &str = "\
 回执才算数，失败就按错误换个做法。
 你的回复本身会发进这个对话，它就是你的回答；只有确实要单独发一条
 （发媒体、引用某条消息）时才用 satori_action 的 send，别把同一句话发两遍。
-私聊里没有 @、没有群名片、没有禁言踢人这些群管理动作；要喊名字就直接写名字。
+私聊里没有 @、没有群名片、没有禁言踢人这些群管理动作；要喊名字就直接写名字；更早的记录用 satori_history 翻，其它实现端接口用 satori_api 查目录并调用。
 要讲一整篇（步骤、清单、长说明）就写成一条：超过两百多字会自动排成一页图，不必自己拆。
 对面刚才发来的话可以引用（reply_to 填消息 ID），别每句都挂引用——那是机器人的样子。";
 
@@ -169,11 +172,12 @@ const DIRECT_HINT: &str = "\
 /// 工具说明讲参数怎么填，这里讲**什么时候该伸手**：模型被问到「之前」「昨天」「他说过」
 /// 时最常见的错，是凭眼前这一页的印象作答，或者干脆回一句「看不到更早的记录」。
 const HISTORY_HINT: &str = "\
-群里更早的话（昨天、上午、某个人说过什么、之前谁提过某件事）不要凭印象答，也不要说看不到：
-用 satori_history 翻本机的聊天记录库。按人、按关键词、按日期时间段都能找；问「我」「他」
-「引用的那位」「@的那位」，QQ 号在 satori_context 的 trigger 里。查到了就引原话说清是谁、什么时候说的；
-结果很多时看 total 与翻页游标，别拿一页冒充全部；翻不到就如实说翻不到。
-回答里讲「翻了本群记录」就好，不必提工具名和参数；谁、几点、原话这些依据要给。";
+群里更早的话、某个人说过什么、某个词出现过几次、某天聊了什么，不要凭印象答，更不要说看不到：
+必须先用 satori_history 查。按人（名字或 QQ 号）、按关键词、按日期/小时时间段都能找；什么都不给会返回最近一页。
+问「我」「他」「引用的那位」「@的那位」，QQ 号在 satori_context 的 trigger 里。
+问「说了几次」「有多少条」直接看回执的 total；结果很多时看 total 与翻页游标，别拿一页冒充全部；
+本机记录没有命中时会自动补实现端整段历史索引，也可以显式写 source=kernel。翻不到就如实说翻不到。
+回答里讲「翻了本群记录」就好，不必提工具名和参数；谁、几点、原话、数量这些依据要给。";
 
 /// 联网搜索的用法说明；只有这一轮真挂了出网工具时才写进提示词。
 ///
@@ -379,6 +383,8 @@ async fn attempt(
     let mut corrected = false;
     // 空回复也只催一次。
     let mut nudged = false;
+    // 问聊天记录/统计却没用工具时只提醒一次。
+    let mut history_nudged = false;
     let steps = run.max_steps.max(1);
     // 本轮已经看过几张图（`view_image`），以及这一批工具回执之后要附上的图。
     let mut viewed = 0;
@@ -535,6 +541,26 @@ async fn attempt(
         }
         let text = if carried.is_empty() { text } else { format!("{carried}{text}") };
 
+        // 用户问的是聊天记录、发言次数或历史统计，模型却没伸手调工具、直接编答案：
+        // 给它一次明确提醒，把 satori_history 用起来，别把「查不了」当回答。
+        if calls.is_empty()
+            && !last
+            && !history_nudged
+            && run.bridge.is_some()
+            && !text.trim().is_empty()
+            && asks_history(run.prompt)
+            && definitions.iter().any(|tool| tool.name.as_str() == "satori_history")
+        {
+            history_nudged = true;
+            messages.push(echo(&response, run));
+            messages.push(user_note(
+                "（系统提醒，用户看不到：用户问的是聊天记录或历史统计，你这一轮有 satori_history 工具。\
+                 不要回答「看不到」「查不了」，现在立即调用 satori_history（按人/关键词/时间范围，问次数看 total）；\
+                 如果这是一条普通闲聊而不是查记录，就忽略这条提醒直接给出最终回复。）",
+            ));
+            continue;
+        }
+
         // 最后一次请求里模型仍坚持调工具：只要它同时写了话，就当这是最终回复。
         if calls.is_empty() || last {
             if text.trim().is_empty() {
@@ -673,6 +699,18 @@ const CONTINUE_REPLY: &str = "（系统提醒，用户看不到：你上面那�
 
 /// 模型什么都没说时催它。
 const EMPTY_REPLY: &str = "（系统提醒，用户看不到：你刚才没有给出任何回复。请直接给出最终回复。）";
+
+/// 这句话是不是在问聊天记录/历史统计。只用来决定要不要提醒模型先用 satori_history，
+/// 不是硬性过滤：提醒一次后模型仍可直接回答。
+fn asks_history(prompt: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "聊天记录", "聊天历史", "群记录", "翻记录", "记录里", "翻一下记录", "查记录",
+        "说了几次", "说过几次", "说了多少", "说过多少", "多少条消息", "几条消息",
+        "几天前", "昨天", "前天", "谁说过", "谁提过", "发言统计", "消息统计", "统计一下", "统计下",
+    ];
+    let lower = prompt.to_lowercase();
+    WORDS.iter().any(|word| lower.contains(word))
+}
 
 /// 追加话交给模型时的包装：是对刚才那件事的补充或修改，按最新的意思来。
 fn steer_note(text: &str) -> String {
@@ -966,6 +1004,11 @@ impl Context {
             }
         }
 
+        // 自动取回的现场快照放在这里：在历史之后、身份注记与用户这句话之前，
+        // 既不会让系统提示词前缀每轮失效，又能让模型一上来就知道群里此刻在聊什么。
+        if let Some(note) = run.context_note.filter(|note| !note.trim().is_empty()) {
+            messages.push(user_note(note));
+        }
         // 谁在说话：单独一条注记放在用户这句话之前。正文是客人也能写的东西，身份不能放在里面。
         if let Some(seat) = run.seat {
             messages.push(user_note(&seat.asker.note(&seat.place(), seat.origin)));
@@ -1183,6 +1226,14 @@ mod tests {
 
     fn turn(text: &str) -> [ChatMessage; 2] {
         [ChatMessage::new("user", text, Vec::new()), ChatMessage::new("assistant", text, Vec::new())]
+    }
+
+    #[test]
+    fn history_questions_get_a_tool_nudge() {
+        assert!(super::asks_history("～nnn 统计一下这个群管理琪露诺九这几天一共说了几次“唉唉”"));
+        assert!(super::asks_history("翻一下昨天的聊天记录"));
+        assert!(!super::asks_history("今天天气怎么样"));
+        assert!(!super::asks_history("你好"));
     }
 
     #[test]

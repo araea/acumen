@@ -29,6 +29,7 @@
 //! - [`attention`]：人格那侧的关注对象，[`vision`]：把群里的图转成模型收得下的图。
 
 pub(crate) mod actions;
+pub(crate) mod api;
 pub(crate) mod attention;
 pub(crate) mod breath;
 pub(crate) mod group_info;
@@ -237,6 +238,8 @@ pub(crate) struct ChatEnv<'a> {
     pub scene: session::Scene,
     /// 这一轮的管理动作听谁的。
     pub authority: Authority,
+    /// 这一轮吩咐的人是号主本人（不是本群管理员）。账号级接口与跨会话访问只给号主。
+    pub owner: bool,
 }
 
 /// 这一轮的管理动作听谁的。
@@ -344,6 +347,7 @@ pub(crate) fn tool_names(config: &ChatConfig, media: super::media::Slots) -> Vec
         "satori_history",
         "satori_group",
         "satori_action",
+        "satori_api",
     ];
     if config.draw_budget > 0 && media.image {
         names.push("satori_draw");

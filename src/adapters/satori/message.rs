@@ -39,7 +39,7 @@ impl ResourceProxy {
     }
 
     /// 返回可直接下载的 URL；`data:`、`file:` 和本地路径没有下载地址，返回 `None`。
-    fn fetchable(&self, src: &str) -> Option<String> {
+    pub(crate) fn fetchable(&self, src: &str) -> Option<String> {
         let direct = src.starts_with("http://") || src.starts_with("https://");
         let proxied = src.starts_with("internal:")
             || (direct

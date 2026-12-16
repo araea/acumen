@@ -239,6 +239,7 @@ async fn search_at(
         let mut message = json!({
             "id": row.message_id,
             "at": stamp(row.time, now),
+            "ts": row.time,
             "user_id": row.user_id,
             "name": row.name,
             "text": text,
@@ -386,7 +387,7 @@ async fn filtered(
         filter.and("user_id = ?", [id.clone().into()]);
     }
 
-    let (since, until) = time_range(request, now)?;
+    let (since, until) = bounds(request, now)?;
     if let Some(since) = since {
         filter.and("time >= ?", [since.into()]);
     }
@@ -407,11 +408,6 @@ async fn filtered(
             .collect();
         filter.and("content_rich like ? escape '\\'", [format!("%{escaped}%").into()]);
     }
-    ensure!(
-        !matches!(who, Who::Anyone) || !terms.is_empty() || since.is_some() || until.is_some(),
-        "给个发言人、关键词或时间段再翻；只想看最近几句，直接读 satori_context"
-    );
-
     // 一共多少条：翻页之前先量，游标不算在内。
     let total = db
         .query_one_raw(filter.statement(backend, "count(*) as n", ""))
@@ -460,20 +456,31 @@ async fn filtered(
     let more = rows.len() as i64 > wanted;
     rows.truncate(wanted as usize);
 
-    let label = format!(
-        "发言人「{}」关键词「{keyword}」时间「{}~{}」{}",
-        match &who {
-            Who::One { id, .. } => id.as_str(),
-            _ => "",
-        },
-        since.map_or_else(String::new, |at| stamp(at, now)),
-        until.map_or_else(String::new, |at| stamp(at, now)),
-        match cursor {
-            Cursor::Latest => "",
-            Cursor::Before { .. } => "往前翻页",
-            Cursor::After { .. } => "往后翻页",
-        }
-    );
+    let label = if matches!(who, Who::Anyone) && terms.is_empty() && since.is_none() && until.is_none() {
+        format!(
+            "最近记录{}",
+            match cursor {
+                Cursor::Latest => "",
+                Cursor::Before { .. } => "（往前翻页）",
+                Cursor::After { .. } => "（往后翻页）",
+            }
+        )
+    } else {
+        format!(
+            "发言人「{}」关键词「{keyword}」时间「{}~{}」{}",
+            match &who {
+                Who::One { id, .. } => id.as_str(),
+                _ => "",
+            },
+            since.map_or_else(String::new, |at| stamp(at, now)),
+            until.map_or_else(String::new, |at| stamp(at, now)),
+            match cursor {
+                Cursor::Latest => "",
+                Cursor::Before { .. } => "往前翻页",
+                Cursor::After { .. } => "往后翻页",
+            }
+        )
+    };
     Ok(Outcome::Found(Found {
         rows,
         total: Some(total),
@@ -533,6 +540,86 @@ async fn coverage(db: &DatabaseConnection, scope: Scope<'_>, now: i64) -> Result
     })
 }
 
+/// 按名字找发过言的人。群聊先走按日聚合表拿候选 user_id（几千行而不是几十万行），
+/// 再只对命中的人回原始表取每个昵称与条数；旧库或私聊没有聚合表数据时回退原查询。
+async fn resolve_name_rows(
+    db: &DatabaseConnection,
+    scope: Scope<'_>,
+    pattern: &str,
+) -> Result<Vec<QueryResult>> {
+    let backend = db.get_database_backend();
+    let mut rows = Vec::new();
+    if scope.column == "guild_id" && !scope.key.is_empty() {
+        // 聚合表在极老的库或测试库里可能还不存在：探测失败就回退原始查询，不让翻记录整个失败。
+        let probe = db
+            .query_one_raw(Statement::from_sql_and_values(
+                backend,
+                "select 1 as ok from message_user_stats_daily where guild_id = ? limit 1",
+                [scope.key.to_string().into()],
+            ))
+            .await;
+        if matches!(probe, Ok(Some(_))) {
+            let ids_rows = db
+                .query_all_raw(Statement::from_sql_and_values(
+                    backend,
+                    "select distinct user_id from message_user_stats_daily \
+                     where guild_id = ? and member_nick like ? escape '\\' limit 200",
+                    [scope.key.to_string().into(), pattern.to_string().into()],
+                ))
+                .await
+                .unwrap_or_default();
+            let ids: Vec<String> = ids_rows
+                .iter()
+                .filter_map(|row| row.try_get::<String>("", "user_id").ok())
+                .filter(|id| !id.is_empty())
+                .collect();
+            if !ids.is_empty() {
+                let marks = vec!["?"; ids.len()].join(",");
+                let mut values: Vec<sea_orm::Value> = vec![scope.key.to_string().into()];
+                values.extend(ids.iter().cloned().map(sea_orm::Value::from));
+                values.push(pattern.to_string().into());
+                values.push(pattern.to_string().into());
+                rows = db
+                    .query_all_raw(Statement::from_sql_and_values(
+                        backend,
+                        format!(
+                            "select user_id, user_name, member_nick, count(*) as n, max(id) as last \
+                             from message_records where guild_id = ? and user_id in ({marks}) \
+                             and (member_nick like ? escape '\\' or user_name like ? escape '\\') \
+                             group by user_id, user_name, member_nick order by last desc limit 80"
+                        ),
+                        values,
+                    ))
+                    .await
+                    .context("记录库查询失败")?;
+            }
+        }
+    }
+    // 聚合表只覆盖有统计的日期；旧名字在更早的原始记录里也可能有，候选为空时照样回退原查询，
+    // 宁可多扫一次也不误报「没有叫这个名字的人」。
+    if rows.is_empty() {
+        rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                backend,
+                format!(
+                    "select user_id, user_name, member_nick, count(*) as n, max(id) as last \
+                     from message_records where {} \
+                     and (member_nick like ? escape '\\' or user_name like ? escape '\\') \
+                     group by user_id, user_name, member_nick order by last desc limit 80",
+                    scope.clause()
+                ),
+                [
+                    scope.key.to_string().into(),
+                    pattern.to_string().into(),
+                    pattern.to_string().into(),
+                ],
+            ))
+            .await
+            .context("记录库查询失败")?;
+    }
+    Ok(rows)
+}
+
 /// 认人：QQ 号直接用；名字拿去对群里发过言的人的名片与昵称。
 ///
 /// 优先级：整词相同 > 包含。整词相同的只有一位就是他；包含的也只有一位就是他；
@@ -569,24 +656,7 @@ async fn resolve_user(db: &DatabaseConnection, scope: Scope<'_>, request: &Value
         })
         .collect();
     let pattern = if substring { format!("%{escaped}%") } else { escaped };
-    let rows = db
-        .query_all_raw(Statement::from_sql_and_values(
-            db.get_database_backend(),
-            format!(
-                "select user_id, user_name, member_nick, count(*) as n, max(id) as last \
-                 from message_records where {} \
-                 and (member_nick like ? escape '\\' or user_name like ? escape '\\') \
-                 group by user_id, user_name, member_nick order by last desc limit 80",
-                scope.clause()
-            ),
-            [
-                scope.key.to_string().into(),
-                pattern.clone().into(),
-                pattern.into(),
-            ],
-        ))
-        .await
-        .context("记录库查询失败")?;
+    let rows = resolve_name_rows(db, scope, &pattern).await?;
 
     struct Person {
         id: String,
@@ -705,7 +775,7 @@ fn is_qq(raw: &str) -> bool {
 }
 
 /// `since` / `until` / `hours` → [起, 止) 两个时刻（秒）。
-fn time_range(request: &Value, now: i64) -> Result<(Option<i64>, Option<i64>)> {
+pub(crate) fn bounds(request: &Value, now: i64) -> Result<(Option<i64>, Option<i64>)> {
     let mut since = match text(request, "since").as_str() {
         "" => None,
         raw => Some(moment(raw, now, false)?),
@@ -778,7 +848,7 @@ fn moment(raw: &str, now: i64, end: bool) -> Result<i64> {
 }
 
 /// 给模型看的时刻：本年省掉年份。
-fn stamp(secs: i64, now: i64) -> String {
+pub(crate) fn stamp(secs: i64, now: i64) -> String {
     use chrono::Datelike;
     let zone = crate::clock::beijing();
     let Some(at) = chrono::DateTime::from_timestamp(secs, 0).map(|at| at.with_timezone(&zone)) else {
@@ -788,4 +858,93 @@ fn stamp(secs: i64, now: i64) -> String {
         .is_some_and(|now| now.with_timezone(&zone).year() == at.year());
     at.format(if same_year { "%m-%d %H:%M" } else { "%Y-%m-%d %H:%M" })
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_orm::Database;
+
+    async fn fixture() -> DatabaseConnection {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        let backend = db.get_database_backend();
+        db.execute_raw(Statement::from_string(
+            backend,
+            "CREATE TABLE message_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                message_id TEXT NOT NULL,
+                guild_id TEXT NOT NULL DEFAULT '',
+                channel_id TEXT NOT NULL DEFAULT '',
+                user_id TEXT NOT NULL,
+                user_name TEXT NOT NULL DEFAULT '',
+                member_nick TEXT NOT NULL DEFAULT '',
+                member_role TEXT NOT NULL DEFAULT 'member',
+                content_rich TEXT NOT NULL DEFAULT '',
+                time INTEGER NOT NULL
+            )".to_owned(),
+        ))
+        .await
+        .unwrap();
+        for (index, (id, text, time)) in [
+            ("m1", "早", 1_700_000_000_i64),
+            ("m2", "唉唉", 1_700_000_100),
+            ("m3", "唉唉blc是这样", 1_700_000_200),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            db.execute_raw(Statement::from_string(
+                backend,
+                format!(
+                    "INSERT INTO message_records (message_id, guild_id, channel_id, user_id, user_name, member_nick, content_rich, time) \
+                     VALUES ('{id}', 'g1', 'g1', '1798530619', '琪露诺九', '琪露诺九', '{text}', {time})"
+                ),
+            ))
+            .await
+            .unwrap();
+            let _ = index;
+        }
+        db
+    }
+
+    #[tokio::test]
+    async fn empty_query_returns_latest_messages_instead_of_requiring_a_filter() {
+        let db = fixture().await;
+        let found = search(&db, Scope::guild("g1"), "999", Limits::ROOM, &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(found["total"], 3);
+        assert_eq!(found["count"], 3);
+        assert_eq!(found["messages"][0]["text"], "早");
+        assert_eq!(found["messages"][2]["text"], "唉唉blc是这样");
+        let first = &found["messages"][0];
+        assert!(first["ts"].as_i64().is_some(), "时间戳随消息一并给出");
+    }
+
+    #[tokio::test]
+    async fn keyword_and_name_resolve_with_exact_total() {
+        let db = fixture().await;
+        let found = search(
+            &db,
+            Scope::guild("g1"),
+            "999",
+            Limits::ROOM,
+            &json!({"user": "琪露诺九", "keyword": "唉唉"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(found["total"], 2);
+        assert_eq!(found["who"]["user_id"], "1798530619");
+        assert_eq!(found["count"], 2);
+    }
+
+    #[test]
+    fn time_bounds_parse_beijing_dates_and_hours() {
+        let now = 1_700_000_000;
+        let (since, until) = bounds(&json!({"hours": 24}), now).unwrap();
+        assert_eq!(since, Some(now - 86_400));
+        assert!(until.is_none());
+        let (since, until) = bounds(&json!({"since": "2026-10-12", "until": "2026-10-12"}), now).unwrap();
+        assert!(since.unwrap() < until.unwrap());
+    }
 }

@@ -885,6 +885,7 @@ async fn chat(
                         tools: Some(room_tools(&oai.chat, media_slots)),
                         authority: super::chat::Authority::of(asker.owner, &trigger.role),
                         trigger: Some(trigger),
+                        owner: asker.owner,
                     }
                 });
                 respond(
@@ -1316,6 +1317,8 @@ pub(super) fn room_tools(config: &super::chat::ChatConfig, media: super::media::
     // 出网工具写不写都行：这一轮没开联网时 `definitions` 会把它们滤掉（白名单是
     // 过滤器）。写上是因为房间确实该有它们——漏写就等于把联网从房间里摘掉了。
     names.extend(["web_search", "web_fetch"].map(str::to_string));
+    // 环境探查：群资料、成员与名片卡；房间现在也挂了。
+    names.push("satori_observe".to_string());
     // 办事台的三件（插件管控、提醒、手记）同理：这一轮有没有办事台、是不是号主，由 `definitions` 滤。
     names.extend(
         [

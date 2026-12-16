@@ -348,8 +348,23 @@ impl SatoriClient {
 
     fn check_declared(&self, method: &str) -> Result<(), BotError> {
         let declared = match method.strip_prefix("internal/") {
-            // capabilities 本身是用来问清单的，永远放行。
-            Some(action) => action == "capabilities" || self.supports_internal(action),
+            // capabilities 本身是用来问清单的，永远放行。知言（satori-wx）的扩展路由
+            // 带点（message.search / contact.search），不在 QQ 风格的 actions 名单里，
+            // 也放行给实现端自己判 404/405，避免新路由被客户端旧名单挡在门外。
+            Some(action) => {
+                action == "capabilities"
+                    || action.contains('.')
+                    || matches!(
+                        action,
+                        "message.search"
+                            | "message.context"
+                            | "contact.search"
+                            | "request.list"
+                            | "guild.announcement"
+                            | "conversation.list"
+                    )
+                    || self.supports_internal(action)
+            }
             None => self.supports(method),
         };
         if declared {
