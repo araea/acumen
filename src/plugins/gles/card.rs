@@ -883,50 +883,52 @@ body{width:608px}
 .ovin-value .anum{font-family:var(--md-font-mono);font-weight:800;color:inherit}
 
 .otable{margin-top:6px}
-.oheadrow{display:grid;grid-template-columns:minmax(0,1.5fr) 56px minmax(0,0.9fr);
-  align-items:center;column-gap:7px;padding:1px 0 3px;
+.osumrow{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;margin-top:3px}
+.osumrow .osum{margin-top:0}
+.osumrow .ovariants{margin-top:0;margin-left:auto}
+.oheadrow{display:grid;grid-template-columns:minmax(0,1.42fr) 50px minmax(0,1fr);
+  align-items:center;column-gap:6px;padding:1px 0 3px;
   border-bottom:1px solid var(--md-sys-color-outline-variant);
   font-size:10px;line-height:1.4;font-weight:700;letter-spacing:.06em;
   color:var(--md-sys-color-on-surface-variant)}
 .oheadrow span:nth-child(2){text-align:center;color:var(--md-sys-color-primary)}
 .oheadrow.sn2{grid-template-columns:minmax(0,1fr) 72px}
 .oitems{list-style:none;margin:0;padding:0}
-.oitem{padding:6px 0;border-bottom:1px solid
+.oitem{padding:5px 0;border-bottom:1px solid
   color-mix(in srgb, var(--md-sys-color-outline-variant) 72%, transparent)}
 .oitem:last-child{border-bottom:0}
-.oline{display:grid;grid-template-columns:minmax(0,1.5fr) 56px minmax(0,0.9fr);
-  align-items:center;column-gap:7px;min-width:0}
+.oline{display:grid;grid-template-columns:minmax(0,1.42fr) 50px minmax(0,1fr);
+  align-items:center;column-gap:6px;min-width:0}
 .oline.dline{grid-template-columns:minmax(0,1fr) 72px}
-.opart{display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:wrap}
-.opart .code{font-size:var(--md-type-title-small-size);line-height:1.35;letter-spacing:0}
+.opart{display:flex;align-items:center;gap:3px;min-width:0;flex-wrap:wrap}
+.opart .code{font-size:0.8rem;line-height:1.35;letter-spacing:0}
 .opart .side{line-height:1.5}
-.opart .paint{gap:3px;padding:1px 5px 1px 4px}
+.opart .paint{font-size:0.62rem;gap:2px;padding:1px 4px}
 .opart .vmark{padding:0 3px}
 .oqty{display:flex;align-items:baseline;justify-content:center;gap:2px;min-width:0;
-  padding:1px 4px;border-radius:var(--md-shape-s);
+  padding:1px 3px;border-radius:var(--md-shape-s);
   background:color-mix(in srgb, var(--md-sys-color-primary-container) 58%, transparent);
   color:var(--md-sys-color-on-primary-container);
   line-height:1.45;white-space:nowrap;font-variant-numeric:tabular-nums}
 .qnum{font-size:var(--md-type-title-small-size);font-weight:800;letter-spacing:-.01em}
 .qunit{font-size:9.5px;line-height:1;font-weight:700;letter-spacing:.02em;opacity:.78}
-.oaddr{min-width:0;font-size:var(--md-type-label-small-size);line-height:1.7;
+.oaddr{min-width:0;font-size:var(--md-type-body-small-size);line-height:1.55;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;
   overflow-wrap:anywhere}
 .oaddr .anum{display:inline-block;padding:0 3px;border-radius:3px;
   background:color-mix(in srgb, var(--md-sys-color-primary-container) 68%, transparent);
   color:var(--md-sys-color-on-primary-container);
-  font-family:var(--md-font-mono);font-size:12px;font-weight:800;line-height:1.45;
-  letter-spacing:-.01em;white-space:nowrap}
-.oaddr .aparity{font-size:10px;color:var(--md-sys-color-on-surface-variant);opacity:.82}
+  font-family:var(--md-font-mono);font-size:var(--md-type-body-small-size);
+  font-weight:800;line-height:1.35;letter-spacing:-.01em;white-space:nowrap}
+.oaddr .aparity{font-size:0.6rem;color:var(--md-sys-color-on-surface-variant);opacity:.82}
 .oaddr .asep{font-style:normal;color:var(--md-sys-color-outline);margin:0 1px}
 
 .ofact{margin-top:5px;font-size:var(--md-type-label-small-size);line-height:1.55;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .ofact .anum{font-family:var(--md-font-mono);font-weight:700;color:var(--md-sys-color-on-surface)}
-.ofoot{margin-top:7px;padding-top:6px;border-top:1px dashed var(--md-sys-color-outline-variant);
-  display:flex;align-items:baseline;justify-content:space-between;gap:var(--md-space-3);
+.ofoot{margin-top:6px;padding-top:5px;border-top:1px dashed var(--md-sys-color-outline-variant);
+  display:flex;align-items:baseline;gap:var(--md-space-3);
   font-size:var(--md-type-label-small-size);line-height:1.5;color:var(--md-sys-color-on-surface-faint)}
-.ofoot b{font-weight:700;color:var(--md-sys-color-on-surface-variant)}
 .raw{margin:7px 0 0;padding:8px 10px;border-radius:var(--md-shape-s);
   background:var(--md-sys-color-surface-container);font-family:var(--md-font-mono);
   font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;
@@ -1597,14 +1599,58 @@ fn order_item_style(
     (color, variant)
 }
 
+/// 站点正文的看板行把方向和出单时间写在一起；卡片右上角已经给出时间，
+/// 这里只留下看板号与方向，避免同一张卡上同一个时刻出现两遍。
+/// 配送单正文里的「出单 …」与页眉时间是同一件事，状态词又与标题芯片重复；
+/// 保留发货时间、批次、库位等额外事实，整段都重复时就整行不画。
+fn dedupe_fact(fact: &str, status: &str) -> String {
+    fact.split('·')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .filter(|part| {
+            if part.starts_with("出单") {
+                return false;
+            }
+            if !status.is_empty() && matches!(*part, "待发货" | "需发货" | "已发货") {
+                return false;
+            }
+            true
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+fn strip_out_time(line: &str) -> String {
+    let kept: Vec<&str> = line
+        .split('·')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .filter(|part| {
+            !(part.ends_with("出单")
+                && part.chars().any(|ch| ch.is_ascii_digit())
+                && part.chars().any(|ch| ch == ':'))
+        })
+        .collect();
+    if kept.is_empty() {
+        line.trim().to_string()
+    } else {
+        kept.join(" · ")
+    }
+}
+
 fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
     let delivery = view.kind.eq_ignore_ascii_case("delivery");
-    let who = [section.supplier.as_str(), section.part.as_str()]
-        .iter()
-        .filter(|part| !part.is_empty())
-        .copied()
-        .collect::<Vec<_>>()
-        .join(" · ");
+    // 配送单的 part 偶尔就是第一行物料号；明细里已经列出，不在标题重复一遍。
+    let part_dup = delivery && section.items.iter().any(|item| item.code == section.part);
+    let who = [
+        section.supplier.as_str(),
+        if part_dup { "" } else { section.part.as_str() },
+    ]
+    .iter()
+    .filter(|part| !part.is_empty())
+    .copied()
+    .collect::<Vec<_>>()
+    .join(" · ");
     let when = clock(view.created, "%m-%d %H:%M");
     let status = if section.status.is_empty() {
         String::new()
@@ -1627,9 +1673,9 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
             format!(r#"<div class="oboard">{}</div>"#, esc(&bits.join(" · ")))
         }
     } else {
-        // 只用等宽字标出看板号，其余照站点原文。
-        let line = &section.board_line;
-        let mut body = esc(line);
+        // 只用等宽字标出看板号；出单时间已放在右上角，这里不再重复。
+        let line = strip_out_time(&section.board_line);
+        let mut body = esc(&line);
         if !view.board.is_empty() {
             let full = esc(&view.board);
             if let Some(at) = body.find(&full) {
@@ -1638,13 +1684,10 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
         }
         format!(r#"<div class="oboard">{body}</div>"#)
     };
-    let summary = if section.summary.is_empty() {
+    let summary_inner = if section.summary.is_empty() {
         String::new()
     } else {
-        format!(
-            r#"<div class="osum">{}</div>"#,
-            rich_text_html(&section.summary, false)
-        )
+        rich_text_html(&section.summary, false)
     };
     // 车号是整单的上下文，放到明细前一行；批次 / 库位 / 出单等说明仍跟在明细之后。
     let vin_block = {
@@ -1686,12 +1729,21 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
             variant_counts.html()
         )
     };
-    let all_ea = !section.items.is_empty()
+    let summary_row = match (summary_inner.is_empty(), variants.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => format!(r#"<div class="osum">{summary_inner}</div>"#),
+        (true, false) => format!(r#"<div class="osumrow">{variants}</div>"#),
+        (false, false) => {
+            format!(r#"<div class="osumrow"><div class="osum">{summary_inner}</div>{variants}</div>"#)
+        }
+    };
+    let ea_column = !delivery
+        && !section.items.is_empty()
         && section
             .items
             .iter()
             .all(|item| split_quantity(&item.quantity).1.eq_ignore_ascii_case("EA"));
-    let qty_head = if all_ea { "EA" } else { "数量" };
+    let qty_head = if ea_column { "EA" } else { "数量" };
     let mut rows = String::new();
     for item in section.items.iter().take(MAX_ORDER_ITEMS) {
         let side = if item.side.is_empty() {
@@ -1706,7 +1758,15 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
             r#"<div class="opart"><b class="code">{code}</b>{side}{paint}{mark}</div>"#,
             code = esc(&item.code),
         );
-        let qty = format!(r#"<div class="oqty">{}</div>"#, qty_html(&item.quantity));
+        let qty = if ea_column {
+            let (number, _) = split_quantity(&item.quantity);
+            format!(
+                r#"<div class="oqty"><span class="qnum">{}</span></div>"#,
+                esc(&number)
+            )
+        } else {
+            format!(r#"<div class="oqty">{}</div>"#, qty_html(&item.quantity))
+        };
         if delivery {
             rows.push_str(&format!(
                 r#"<li class="oitem"><div class="oline dline">{part}{qty}</div></li>"#
@@ -1742,9 +1802,13 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
         if fact.starts_with("车号") {
             continue;
         }
+        let text = dedupe_fact(fact, &section.status);
+        if text.is_empty() {
+            continue;
+        }
         facts.push_str(&format!(
             r#"<div class="ofact">{}</div>"#,
-            rich_text_html(fact, false)
+            rich_text_html(&text, false)
         ));
     }
     let raw_block = if !section.raw.is_empty() && !rows.is_empty() {
@@ -1752,32 +1816,14 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
     } else {
         String::new()
     };
-    let foot = {
-        let mut bits: Vec<String> = Vec::new();
-        if section.items.len() > MAX_ORDER_ITEMS {
-            bits.push(format!(
-                "另有 {} 种物料",
-                section.items.len() - MAX_ORDER_ITEMS
-            ));
-        }
-        if view.pdf_count > 0 {
-            bits.push(format!("原版纸单随附 {} 份", view.pdf_count));
-        } else if !section.items.is_empty() {
-            bits.push("明细如上".into());
-        }
-        if bits.is_empty() {
-            String::new()
-        } else {
-            format!(
-                r#"<div class="ofoot"><span>{}</span><b>{}</b></div>"#,
-                esc(&bits.join(" · ")),
-                if view.pdf_count > 0 {
-                    "打印看纸单"
-                } else {
-                    "以现场为准"
-                }
-            )
-        }
+    // 纸单份数由页眉统一说一次，这里只在真有物料被截断时补一句。
+    let foot = if section.items.len() > MAX_ORDER_ITEMS {
+        format!(
+            r#"<div class="ofoot"><span>另有 {} 种物料</span></div>"#,
+            section.items.len() - MAX_ORDER_ITEMS
+        )
+    } else {
+        String::new()
     };
     let class = if delivery { "order delivery" } else { "order" };
     let seq = if section.title.is_empty() {
@@ -1790,7 +1836,7 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
         section.title.clone()
     };
     format!(
-        r#"<section class="{class}"><div class="ohead"><span class="seq">{seq}</span><span class="who2">{who}</span>{status}<span class="when">{when}</span></div>{board}{summary}{vin_block}{variants}{items}{facts}{raw_block}{foot}</section>"#,
+        r#"<section class="{class}"><div class="ohead"><span class="seq">{seq}</span><span class="who2">{who}</span>{status}<span class="when">{when}</span></div>{board}{summary_row}{vin_block}{items}{facts}{raw_block}{foot}</section>"#,
         class = class,
         seq = esc(&seq),
         who = esc(&who),
@@ -1920,7 +1966,7 @@ fn orders_html(orders: &[OrderView], theme: Theme) -> String {
 <div class="sub">{range}</div>
 <hr class="rule md-rule">
 {body}
-<div class="foot"><span class="left">远天排序台 · 数据来自收件箱</span><span class="next">地址以纸单为准</span></div>
+<div class="foot"><span class="left">远天排序台 · 数据来自收件箱</span><span class="next">{foot_note}</span></div>
 </div></div></body></html>"#,
         css = css,
         theme = theme.class(),
@@ -1928,6 +1974,7 @@ fn orders_html(orders: &[OrderView], theme: Theme) -> String {
         counts = esc(&counts),
         range = esc(&range),
         body = body,
+        foot_note = if pdfs > 0 { "随附纸单为准" } else { "以现场为准" },
     )
 }
 
@@ -2235,7 +2282,60 @@ mod tests {
         assert!(page.contains("6608509493K34"));
         assert!(page.contains(r#"<b class="anum">1-37</b>"#));
         assert!(page.contains(r#"<b class="anum">41-47</b>"#));
-        assert!(page.contains("原版纸单随附"));
+        assert!(page.contains("1 份纸单"));
+        assert!(page.contains("随附纸单为准"));
+        assert!(!page.contains("打印看纸单"));
+        assert!(!page.contains("地址以纸单为准"));
+    }
+
+    #[test]
+    fn order_card_dedupes_time_ea_unit_and_delivery_part() {
+        let view = OrderView {
+            kind: "board".into(),
+            supplier: "美辰".into(),
+            part: "雾灯".into(),
+            board: "RLN261209646226".into(),
+            created: 1_796_758_000,
+            pdf_count: 1,
+            sequences: vec![
+                "第 22 序｜美辰 · 雾灯\n看板 RLN261209646226 · 右后 · 12-09 18:26 出单\n\n1 种零件 · 23 EA · 1 个地址 · 库位 1P06\n6608509493K34 右｜23 EA｜地址 1-37 奇数".into(),
+            ],
+            ..Default::default()
+        };
+        let page = new_orders_html(&[view], Theme::Light);
+        // 时间只在右上角出现一次，看板行保留方向但不重复时刻。
+        assert!(page.contains(r#"<span class="when">12-09 03:26</span>"#));
+        assert!(!page.contains("18:26"));
+        assert!(page.contains("看板 <b>RLN261209646226</b> · 右后"));
+        // 列头已经写 EA，行内不再重复单位。
+        assert!(page.contains(r"<span>零件号</span><span>EA</span><span>料车地址</span>"));
+        assert!(page.contains(r#"<div class="oqty"><span class="qnum">23</span></div>"#));
+        assert!(!page.contains(r#"class="qunit""#));
+        // 页眉说纸单份数，页脚只说一次以纸单为准；段底不再重复纸单行。
+        assert!(page.contains("1 份纸单"));
+        assert!(page.contains("随附纸单为准"));
+        assert!(!page.contains("原版纸单随附"));
+        assert!(!page.contains("打印看纸单"));
+        assert!(!page.contains("地址以纸单为准"));
+
+        let delivery = OrderView {
+            kind: "delivery".into(),
+            supplier: "物产".into(),
+            part: "6608181454BD7".into(),
+            board: "RLN261208607188".into(),
+            created: 1_796_752_000,
+            sequences: vec![
+                "看板件配送单｜物产 · 需发货\n配送编号 D1 · 看板 RLN261208607188\n\n物料 6608181454BD7｜574452\n批次 260727 · 原库位 Y01-01-01 → 目标库位 FR12\n出单 12-09 03:26 · 待发货".into(),
+            ],
+            ..Default::default()
+        };
+        let page = new_orders_html(&[delivery], Theme::Light);
+        assert!(page.contains(r#"<span class="who2">物产</span>"#));
+        assert_eq!(page.matches("6608181454BD7").count(), 1);
+        // 出单时间与「待发货」不在明细下重复，批次与库位仍然保留。
+        assert!(!page.contains(">出单 <"));
+        assert!(!page.contains("待发货"));
+        assert!(page.contains("批次 <b class=\"anum\">260727</b>"));
     }
 
     #[test]
