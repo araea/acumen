@@ -132,6 +132,10 @@ struct Recipient {
     name: String,
     #[serde(default = "yes")]
     enabled: bool,
+    /// 单独覆盖「自动合并打印包」：`None` 跟随本组，`Some(false)` 不合并也不推送。
+    /// 只影响合并包，原版纸单仍由全局 `pdf_attachments` 决定。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    print_pack: Option<bool>,
 }
 
 /// 存储时每组只有一份规则。投递时按人展开，回执、补发与去重始终独立。
@@ -151,6 +155,7 @@ impl Group {
                 target: std::mem::take(&mut self.rule.target),
                 name: std::mem::take(&mut self.rule.name),
                 enabled: true,
+                print_pack: None,
             });
         }
         for member in &mut self.recipients {
@@ -164,6 +169,8 @@ impl Group {
             target: member.target.clone(),
             name: member.name.clone(),
             enabled: self.rule.enabled && member.enabled,
+            // 成员没写就跟随本组；写了就按个人覆盖，哪怕本组默认关闭也能单独开启。
+            print_pack: member.print_pack.unwrap_or(self.rule.print_pack),
             ..self.rule.clone()
         })
     }
@@ -227,6 +234,9 @@ pub struct Subscription {
     pub format: String,
     /// 这条订阅的卡片主题：`auto` / `light` / `dark`；留空跟随全局。
     pub theme: String,
+    /// 这一组是否自动合并并推送打印包。关掉后不为本组合并 PDF，也不推送打印包；
+    /// 原版纸单与手动「排序打印」不受影响。成员可用自己的 `print_pack` 覆盖。
+    pub print_pack: bool,
 }
 
 impl Default for Subscription {
@@ -244,6 +254,7 @@ impl Default for Subscription {
             period_report: true,
             format: String::new(),
             theme: String::new(),
+            print_pack: true,
         }
     }
 }
@@ -887,6 +898,18 @@ struct PendingPack {
 }
 
 impl PendingPack {
+    /// 清空本订阅的自动打印包状态，返回是否真的改过。
+    fn clear(&mut self) -> bool {
+        let changed = !self.name.is_empty()
+            || !self.sent.is_empty()
+            || self.dirty
+            || self.due != 0
+            || self.next != 0
+            || self.tries != 0;
+        *self = Self::default();
+        changed
+    }
+
     /// 新单到达：重置防抖窗口。错过的退避也清零，下一轮按新内容再试。
     fn schedule(&mut self, t: i64, delay: i64) -> bool {
         let due = t.saturating_add(delay.max(0));
@@ -1581,10 +1604,28 @@ async fn peek<T>(key: &str, f: impl FnOnce(&Delivery) -> T) -> Result<T> {
         .ok_or_else(|| anyhow!("GLES 订阅状态缺失"))
 }
 
+/// 自动合并并推送打印包的总开关与订阅开关同时开启才生效。
+fn route_pack_enabled(c: &Config, route: &Subscription) -> bool {
+    c.print_pack && route.print_pack
+}
+
 async fn tick(ctx: &Context, c: &Config) -> Result<()> {
     // 纸单是后台任务：取件慢、微信拒收都不能挡住下一条新单的文本。
     let mut routes = c.all_routes();
     ensure_state(c, &routes).await?;
+    // 停用或明确不推打印包的订阅不再保留待合并包：取消尚未开始的防抖/补发，
+    // 避免配置改完后旧任务仍然触发合并或推送。
+    for route in routes
+        .iter()
+        .filter(|route| !route.enabled || !route.print_pack)
+    {
+        let key = route.key();
+        update_if(&key, |s| {
+            let changed = s.pending_pack.clear();
+            ((), changed)
+        })
+        .await?;
+    }
     routes.retain(|route| route.enabled);
     if routes.is_empty() {
         return Ok(());
@@ -1936,7 +1977,7 @@ async fn tick_inner(ctx: &Context, c: &Config, routes: &[Subscription]) -> Resul
         // 不在这里按事件分批合包：只打一个防抖标记，等新单归拢后由后台按
         // 站点「当前待出库」清单合并，先到 4 张、后到 2 张也会进同一份 PDF。
         if c.pdf_attachments
-            && c.print_pack
+            && route_pack_enabled(c, route)
             && matches!(outcome, wechat::Sent::Accepted | wechat::Sent::Uncertain)
         {
             update_if(&key, |s| {
@@ -2187,7 +2228,7 @@ async fn has_due_work(c: &Config, routes: &[Subscription]) -> bool {
         let due = peek(&key, |s| {
             let t = now();
             s.pdfs.values().any(|p| p.next <= t)
-                || (c.print_pack && s.pending_pack.due_now(t))
+                || (route_pack_enabled(c, route) && s.pending_pack.due_now(t))
         })
         .await
         .unwrap_or(false);
@@ -2213,7 +2254,7 @@ async fn drain_all(c: &Config, routes: &[Subscription]) -> Result<usize> {
                 route.label()
             ),
         }
-        if c.print_pack {
+        if route_pack_enabled(c, route) {
             match drain_pending_pack(c, route).await {
                 Ok(n) => done += n,
                 Err(error) => crate::warn!(
@@ -3596,10 +3637,10 @@ async fn sync_pending_pack(
     }
     let (blobs, loaded, failed) =
         load_pack_sources_split(c, &root, &items, true).await?;
-    if loaded.len() < 2 {
-        if let Some((name, error)) = failed.first() {
-            return Err(anyhow!("可合纸单不足两份，{name} 暂不可用（{error}）"));
-        }
+    if loaded.len() < 2
+        && let Some((name, error)) = failed.first()
+    {
+        return Err(anyhow!("可合纸单不足两份，{name} 暂不可用（{error}）"));
     }
     let print_state = read_print_state().await;
     let mut pack = ensure_pack_file(
@@ -3636,7 +3677,7 @@ async fn send_pack_to_route(route: &Subscription, pack: &BuiltPack) -> Result<()
 
 /// 自动维护的「待出库合并包」：有防抖到期、发送待补或重试到期时才发一次请求。
 async fn drain_pending_pack(c: &Config, route: &Subscription) -> Result<usize> {
-    if !c.print_pack {
+    if !route_pack_enabled(c, route) {
         return Ok(0);
     }
     let key = route.key();
@@ -5103,6 +5144,91 @@ mod tests {
         route.suppliers = vec!["物产".into()];
         assert_ne!(key, route.key());
         assert_eq!(route.summary_scope(), "物产");
+    }
+
+    #[test]
+    fn print_pack_can_be_disabled_per_group_and_per_member() {
+        use super::{Config, PluginConfig};
+        let mut c: Config = toml::from_str(
+            r#"
+            [[subscriptions]]
+            name = "混合组"
+            recipients = [
+                {target="wxid_on", name="默认"},
+                {target="wxid_off", name="只看单", print_pack=false},
+                {target="wxid_force", name="要包", print_pack=true},
+            ]
+            print_pack = true
+            [[subscriptions]]
+            name = "只看单组"
+            print_pack = false
+            recipients = [
+                {target="wxid_follow", name="跟随"},
+                {target="wxid_yes", name="例外", print_pack=true},
+            ]
+            "#,
+        )
+        .unwrap();
+        c.check().unwrap();
+        let routes = c.all_routes();
+        let find = |target: &str| {
+            routes
+                .iter()
+                .find(|route| route.target == target)
+                .unwrap_or_else(|| panic!("缺少 {target}"))
+        };
+        // 缺省跟随本组：第一组默认开启，第二组默认关闭。
+        assert!(find("wxid_on").print_pack);
+        assert!(!find("wxid_off").print_pack);
+        assert!(find("wxid_force").print_pack);
+        assert!(!find("wxid_follow").print_pack);
+        // 成员可以覆盖本组默认值，哪怕本组默认关闭。
+        assert!(find("wxid_yes").print_pack);
+        assert!(super::route_pack_enabled(&c, find("wxid_on")));
+        assert!(!super::route_pack_enabled(&c, find("wxid_off")));
+        // 全局总开关关闭时所有订阅都不合并打印包。
+        c.print_pack = false;
+        assert!(!super::route_pack_enabled(&c, find("wxid_on")));
+        assert!(!super::route_pack_enabled(&c, find("wxid_yes")));
+        c.print_pack = true;
+        // TOML 往返保留组设置与成员覆盖，未写的成员不会多出字段。
+        let restored: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
+        assert_eq!(
+            restored
+                .all_routes()
+                .iter()
+                .map(|route| (route.target.as_str(), route.print_pack))
+                .collect::<Vec<_>>(),
+            routes
+                .iter()
+                .map(|route| (route.target.as_str(), route.print_pack))
+                .collect::<Vec<_>>()
+        );
+        let group = serialized_group(&c);
+        assert_eq!(group["print_pack"], true);
+        assert!(group["recipients"][0].get("print_pack").is_none());
+        assert_eq!(group["recipients"][1]["print_pack"], false);
+    }
+
+    fn serialized_group(c: &super::Config) -> serde_json::Value {
+        serde_json::to_value(&c.groups()[0]).unwrap()
+    }
+
+    #[test]
+    fn pending_pack_clear_is_idempotent() {
+        let mut pack = PendingPack {
+            name: "pack.pdf".into(),
+            sent: "old.pdf".into(),
+            dirty: true,
+            due: 1,
+            next: 2,
+            tries: 3,
+        };
+        assert!(pack.clear());
+        assert_eq!(pack.name, "");
+        assert_eq!(pack.sent, "");
+        assert!(!pack.dirty && pack.due == 0 && pack.next == 0 && pack.tries == 0);
+        assert!(!pack.clear());
     }
 
     #[test]

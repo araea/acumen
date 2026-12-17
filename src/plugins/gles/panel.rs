@@ -4,7 +4,8 @@
 //! 从配置里省掉，页面干脆看不见这一项。这里给 GLES 一块自己的面板：
 //!
 //! - **每组共享一份设置**：名字、微信 ID、供应商 / 部位筛选、收哪几类内容、
-//!   新单与报告的形式，都在同一张纸上改；右上角可以一键「全开」。
+//!   打印包开关、新单与报告的形式，都在同一张纸上改；右上角可以一键「全开」。
+//!   打印包还可以在成员卡里按个人覆盖（跟随本组 / 推送 / 不推送也不合并）。
 //! - **站点与报告**：站点地址、只读令牌、周期报告时刻、交班与周期开关、卡片主题
 //!   与倍率，改完一次保存，走 `ctl::change` 的同一套校验与原子落盘。
 //! - **先看再发**：按当前草稿的筛选现出一张统计卡，只回给控制台；「试发」才真往
@@ -66,9 +67,11 @@ pub async fn overview(ctx: &Context) -> Value {
                 "pending_pdfs": s.pdfs.len(),
                 "files": s.files.len(),
                 "pending_packs": usize::from(
-                    !s.pending_pack.name.is_empty()
-                        || s.pending_pack.dirty
-                        || s.pending_pack.needs_send(),
+                    c.print_pack
+                        && route.print_pack
+                        && (!s.pending_pack.name.is_empty()
+                            || s.pending_pack.dirty
+                            || s.pending_pack.needs_send()),
                 ),
             })
         })
@@ -557,6 +560,34 @@ mod tests {
         assert_eq!(
             clock_array(&["07:06".into()]),
             toml::Value::Array(vec![toml::Value::String("07:06".into())])
+        );
+    }
+
+    #[test]
+    fn save_payload_keeps_member_print_pack_override() {
+        let save: Save = serde_json::from_str(
+            r#"{
+              "subscriptions": [{
+                "print_pack": true,
+                "recipients": [
+                  {"target": "wxid_a", "name": "甲", "enabled": true},
+                  {"target": "wxid_b", "name": "乙", "enabled": true, "print_pack": false}
+                ]
+              }]
+            }"#,
+        )
+        .expect("面板草稿能解析成员打印包设置");
+        let group = &save.subscriptions[0];
+        assert!(group.rule.print_pack);
+        assert_eq!(group.recipients[0].print_pack, None);
+        assert_eq!(group.recipients[1].print_pack, Some(false));
+        assert_eq!(
+            serde_json::to_value(group).unwrap()["recipients"][0].get("print_pack"),
+            None
+        );
+        assert_eq!(
+            serde_json::to_value(group).unwrap()["recipients"][1]["print_pack"],
+            false
         );
     }
 

@@ -32,6 +32,7 @@ pub(crate) struct Merged {
 ///
 /// `copies` 是打印份数：每份纸单的页连续排 `copies` 遍。填 2 时输出是
 /// 左后、左后、右后、右后，现场按部位分好直接订，不必自己再拆。
+#[cfg(test)]
 pub(crate) fn merge(inputs: Vec<Vec<u8>>, copies: u32) -> Result<Merged> {
     ensure!(
         (1..=MAX_COPIES).contains(&copies),

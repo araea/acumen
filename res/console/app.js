@@ -4476,7 +4476,7 @@
     return {
       recipients: [], shift: "all", name: "", suppliers: [], parts: [], kinds: [],
       enabled: true, reminders: true, shift_report: true, period_report: true,
-      format: "", theme: "", uid: glUid(),
+      format: "", theme: "", print_pack: true, uid: glUid(),
     };
   }
 
@@ -4504,7 +4504,10 @@
       summary_scale: Number(data.summary_scale || 2.5),
       command_scope: data.command_scope || "any",
       subscriptions: (data.subscriptions || []).map((route) => ({
-        recipients: route.recipients.map((member) => ({ ...member })),
+        recipients: route.recipients.map((member) => ({
+          ...member,
+          print_pack: typeof member.print_pack === "boolean" ? member.print_pack : null,
+        })),
         shift: route.shift || "all",
         name: route.name || "",
         suppliers: [...(route.suppliers || [])],
@@ -4516,6 +4519,7 @@
         period_report: !!route.period_report,
         format: route.format || "",
         theme: route.theme || "",
+        print_pack: route.print_pack !== false,
         uid: glUid(),
       })),
     };
@@ -4569,9 +4573,10 @@
 
   function glRouteSummary(route) {
     const content = [
-      route.reminders ? "新单" : "",
-      route.shift_report ? "交班" : "",
-      route.period_report && route.shift === "all" ? "周期" : "",
+      route.reminders ? ["新单", ""] : null,
+      route.shift_report ? ["交班", ""] : null,
+      route.period_report && route.shift === "all" ? ["周期", ""] : null,
+      route.print_pack ? ["打印包", ""] : ["不推打印包", "muted"],
     ].filter(Boolean);
     // 收窄过才写出来；三项都不限时只留一枚「全部」，别让三枚同义芯片占一行。
     const filters = [];
@@ -4756,8 +4761,8 @@
     const d = gl.draft;
     return h`<div class="gl-toggles">
         ${glToggle("gl-on-pdf", "新单原版纸单", "把 WMS 原版 PDF 一并发到微信，并落到手机 Download/知微纸单。", d.pdf_attachments, 'data-gl-global="pdf_attachments"')}
-        ${glToggle("gl-on-pack", "合并打印包", "自动把当前待出库且未打印的纸单合成同一份 PDF；先后到达的批次会归拢，新单到达时自动替换旧包。群里也可发「排序打印」立刻全量合并。", d.print_pack, 'data-gl-global="print_pack"')}
-        ${glToggle("gl-on-pack-push", "打印包发微信", "合并完成后也把打印包发到微信；关掉只留给手机 App。", d.print_pack_push, 'data-gl-global="print_pack_push"')}
+        ${glToggle("gl-on-pack", "合并打印包", "自动把当前待出库且未打印的纸单合成同一份 PDF；先后到达的批次会归拢，新单到达时自动替换旧包。可在「推给谁」按组或按成员关掉，关掉的人不合并也不收包。群里也可发「排序打印」立刻全量合并。", d.print_pack, 'data-gl-global="print_pack"')}
+        ${glToggle("gl-on-pack-push", "打印包发微信", "合并完成后也把打印包发到愿意收的会话；关掉只留给手机 App。", d.print_pack_push, 'data-gl-global="print_pack_push"')}
         ${glToggle("gl-on-phone", "手机通知栏", "新单或配送单被微信接受后，在手机上响一句。需 Termux:API。", d.phone_notifications, 'data-gl-global="phone_notifications"')}
       </div>
       ${glFields(
@@ -4840,6 +4845,8 @@
     const label = member.name || glTargetName(id) || id;
     const isGroup = glTargetKind(id) === "group";
     const groups = gl.draft.subscriptions;
+    const route = groups[index];
+    const packOverride = member.print_pack === true ? "true" : member.print_pack === false ? "false" : "";
     const missing = [KINDS.user.roster, KINDS.group.roster].every((r) => r.loaded && !r.failed && !r.error && !r.list.some((item) => item.platform === "wechat" && item.id === id));
     return h`<div class="gl-member">
       <div class="ci-head">${glMini(isGroup ? "群聊" : "私聊", isGroup ? "group" : "user")}
@@ -4849,6 +4856,17 @@
       <button class="ci-id state" type="button" data-gl-copy="${id}" aria-label="复制微信 ID ${id}"><code>${id}</code>${icon("content_copy")}</button>
       ${missing ? glMini("名册未找到", "warn") : ""}
       <p class="section-meta">${glStats(member) || "暂无投递记录"}</p>
+      <div class="gl-member-pack">
+        <span class="field-label" id="gl-member-pack-${index}-${pos}">打印包</span>
+        <span class="select gl-pack-select">
+          <select data-gl-member-pack="${key}" aria-labelledby="gl-member-pack-${index}-${pos}">
+            <option value=""${attr(packOverride === "", "selected")}>跟随本组（默认${route?.print_pack === false ? "不推" : "推送"}）</option>
+            <option value="true"${attr(packOverride === "true", "selected")}>推送打印包</option>
+            <option value="false"${attr(packOverride === "false", "selected")}>不推送，也不合并</option>
+          </select>${icon("keyboard_arrow_down")}
+        </span>
+        ${packOverride ? glMini(packOverride === "false" ? "个人关闭" : "个人开启", packOverride === "false" ? "muted" : "plain") : ""}
+      </div>
       <div class="actions">
         <button class="btn btn-text btn-small" type="button" data-gl-test="${key}">${icon("send")}试发</button>
         <button class="btn btn-text btn-small" type="button" data-gl-find-for="${key}">更换</button>
@@ -4882,7 +4900,7 @@
           </div>
           <p class="gl-route-id">${members.length === 1 ? h`<code>${members[0].target}</code>` : glShortList(names)}</p>
           <div class="gl-route-chips">
-            ${summary.content.length ? summary.content.map((text) => glMini(text)) : glMini("不推任何内容", "warn")}
+            ${summary.content.length ? summary.content.map(([text, tone]) => glMini(text, tone)) : glMini("不推任何内容", "warn")}
             ${summary.filters.map((text) => glMini(text, "plain"))}
           </div>
         </div>
@@ -4901,11 +4919,11 @@
         </div>
         <div class="gl-line gl-chips" role="group" aria-label="推送内容">
           <span class="field-label">收什么</span>
-          ${[["reminders", "新单"], ["shift_report", "交班"], ["period_report", "周期"]].map(([key, label]) => {
+          ${[["reminders", "新单"], ["shift_report", "交班"], ["period_report", "周期"], ["print_pack", "打印包"]].map(([key, label]) => {
             const limited = key === "period_report" && shift !== "all";
             return h`<button class="chip state" type="button" data-gl-feature="${index}:${key}" aria-pressed="${bool(!limited && route[key])}"${attr(limited,"disabled")}>${icon("check")}${label}</button>`;
           })}
-          <span class="field-hint">${shift === "all" ? "周期报告统计上一个完整生产日。" : "限定班次时暂停跨班的周期报告，切回不限后恢复原选择。"}</span>
+          <span class="field-hint">${shift === "all" ? "周期报告统计上一个完整生产日。" : "限定班次时暂停跨班的周期报告，切回不限后恢复原选择。"}打印包关掉后不为本组合并 PDF；成员可在上面单独覆盖，原版纸单不受影响。</span>
         </div>
 
         <div class="gl-line gl-chips" role="group" aria-label="推送类型">
@@ -4921,7 +4939,7 @@
           ${glSelect("推送形式", `gl-format-${index}`, route.format, glFormatOptions)}
           ${glSelect("卡片主题", `gl-theme-${index}`, route.theme, glThemeOptions)}
         </div>
-        <p class="gl-inline-note">${icon("info")}<span>筛选后没有排序单或配送单时自动跳过推送。形式与主题留空时跟随全局。</span></p>
+        <p class="gl-inline-note">${icon("info")}<span>筛选后没有排序单或配送单时自动跳过推送。形式与主题留空时跟随全局。关闭打印包的成员不会收到合并 PDF，也不会为他触发合并；手动「排序打印」仍按指令执行。</span></p>
         <div class="gl-route-foot">
           <span class="section-meta">${stats || "还没有投递记录"}</span>
           <span class="actions">
@@ -5149,7 +5167,10 @@
         summary_scale: Number(d.summary_scale) || 2.5,
         command_scope: d.command_scope,
         subscriptions: d.subscriptions.map(({ uid, recipients, ...route }) => ({
-          ...route, recipients: recipients.map(({target, name, enabled}) => ({target, name, enabled})),
+          ...route, recipients: recipients.map(({target, name, enabled, print_pack}) => ({
+            target, name, enabled,
+            ...(typeof print_pack === "boolean" ? { print_pack } : {}),
+          })),
         })),
       };
       const reply = await api("/gles/save", { method: "POST", body: payload, timeout: 60000 });
@@ -5218,7 +5239,9 @@
     const route = finder.mode === "add" ? glBlankRoute() : groups[finder.index];
     const member = {target:id, name:item.name || "", enabled:true};
     if (finder.mode === "change") {
-      member.enabled = route.recipients[finder.pos].enabled;
+      const previous = route.recipients[finder.pos];
+      member.enabled = previous.enabled;
+      if (typeof previous.print_pack === "boolean") member.print_pack = previous.print_pack;
       route.recipients[finder.pos] = member;
     } else route.recipients.push(member);
     if (finder.mode === "add") groups.push(route);
@@ -5368,7 +5391,7 @@
       if (!route) return;
       route.suppliers = []; route.parts = []; route.kinds = [];
       route.reminders = true; route.shift_report = true; route.period_report = true;
-      route.format = ""; route.theme = ""; route.enabled = true;
+      route.format = ""; route.theme = ""; route.enabled = true; route.print_pack = true;
       gl.expanded.add(route.uid);
       glMarkDirty();
       glPaint(`[data-gl-route="${hit.dataset.glAllon}"] [data-gl-expand]`);
@@ -5495,6 +5518,15 @@
       return void glMove(t.dataset.glMove, dest);
     }
     if (!gl.draft) return;
+    if (t.dataset.glMemberPack !== undefined) {
+      const [index, pos] = t.dataset.glMemberPack.split(":").map(Number);
+      const member = gl.draft.subscriptions[index]?.recipients?.[pos];
+      if (!member) return;
+      member.print_pack = t.value === "" ? null : t.value === "true";
+      glMarkDirty();
+      glPaint(`[data-gl-member-pack="${t.dataset.glMemberPack}"]`);
+      return;
+    }
     const id = t.id;
     if (!id) return;
     if (id === "gl-scope") { gl.draft.command_scope = t.value; glMarkDirty(); }

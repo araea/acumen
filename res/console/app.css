@@ -11183,6 +11183,17 @@ label.lk-hit {
 .ci-id code { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; }
 .ci-id .i { color: var(--md-sys-color-primary); flex: none; }
 .gl-member .section-meta { margin: var(--zw-space-01) 0; }
+.gl-member-pack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-01) var(--zw-space-02);
+  min-width: 0;
+}
+.gl-member-pack .field-label { flex: none; }
+.gl-member-pack .gl-pack-select { flex: 1 1 12rem; min-width: 0; }
+.gl-member-pack .gl-pack-select select { min-height: 44px; text-overflow: ellipsis; }
+.gl-member-pack .gl-mini { flex: none; }
 .gl-member .actions { flex-wrap: wrap; gap: var(--zw-space-01); }
 .gl-member .gl-move { max-width: 7rem; }
 .gl-member .gl-move select { text-overflow: ellipsis; min-height: 44px; }

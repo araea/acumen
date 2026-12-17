@@ -452,6 +452,7 @@ pdf_keep_days = 14
 # 一份一份点。包里的每一页仍是原 PDF 的矢量文字与条码，不栅格化。
 print_pack = true
 # 打印包生成后也发到微信。关掉只留给手机 App，群里不会多一条文件消息。
+# 也可在下面的订阅组或单个接收人上写 print_pack = false：不为其合并 PDF，也不推送打印包。
 print_pack_push = true
 # 打印份数（1–5，默认 1）。合并打印包时每份排序单的页连续排几遍：
 # 填 2 时一包里是「左后、左后、右后、右后」，现场按部位分好直接订，
@@ -494,7 +495,8 @@ command_scope = "any"
 [[gles.subscriptions]]
 name = "综合组"
 # 列表示例 [{target = "wxid_xxx", name = "师傅"}, {target = "123@chatroom", name = "工作群"}]
-# 可在成员中加 enabled = false 单独暂停，默认启用。
+# 可在成员中加 enabled = false 单独暂停，默认启用；
+# 不想给某个人推打印包就写 print_pack = false（覆盖本组设置，不合并也不推送，原版纸单不受影响）。
 recipients = []
 # all 不限，day 只白班，night 只夜班。限定班次只收本班新单和交班，暂停跨班周期报告。
 shift = "all"
@@ -508,6 +510,8 @@ enabled = true
 reminders = true
 shift_report = true
 period_report = true
+# 本组默认是否合并并推送打印包；成员可单独写 print_pack 覆盖。
+print_pack = true
 # 推送形式与主题留空 = 跟随上面的全局设置。
 format = ""
 theme = ""
@@ -524,6 +528,7 @@ theme = ""
 # reminders = true
 # shift_report = true
 # period_report = false
+# print_pack = false        # 不给这组合并/推打印包
 # format = "image"
 # theme = "auto"
 
