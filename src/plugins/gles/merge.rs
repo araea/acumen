@@ -28,18 +28,24 @@ pub(crate) struct Merged {
     pub pages: usize,
 }
 
-/// 按输入顺序拼成一份 PDF。`inputs` 里每个元素是一份完整 PDF；逐个读入、
-/// 逐个释放，避免整批源文件与复制后的对象同时占两份内存。
+/// 按输入顺序拼成一份 PDF，所有纸单使用同一个打印份数。
 ///
 /// `copies` 是打印份数：每份纸单的页连续排 `copies` 遍。填 2 时输出是
 /// 左后、左后、右后、右后，现场按部位分好直接订，不必自己再拆。
 pub(crate) fn merge(inputs: Vec<Vec<u8>>, copies: u32) -> Result<Merged> {
-    ensure!(!inputs.is_empty(), "没有要合并的纸单");
     ensure!(
         (1..=MAX_COPIES).contains(&copies),
         "打印份数须在 1 到 {MAX_COPIES} 之间"
     );
-    let copies = copies as usize;
+    merge_with_copies(inputs.into_iter().map(|bytes| (bytes, copies)).collect())
+}
+
+/// 按输入顺序拼成一份 PDF，每份纸单可以有自己的打印份数。
+///
+/// 打印包用它区分排序单与看板件配送单：排序单按配置重复，配送单永远只排 1 份。
+/// 逐个读入、逐个释放，避免整批源文件与复制后的对象同时占两份内存。
+pub(crate) fn merge_with_copies(inputs: Vec<(Vec<u8>, u32)>) -> Result<Merged> {
+    ensure!(!inputs.is_empty(), "没有要合并的纸单");
     let input_count = inputs.len();
     let mut target = Document::with_version("1.7");
     let pages_id = target.new_object_id();
@@ -48,8 +54,16 @@ pub(crate) fn merge(inputs: Vec<Vec<u8>>, copies: u32) -> Result<Merged> {
     target.objects.insert(catalog_id, Object::Null);
     let mut kids: Vec<Object> = Vec::new();
     let mut total_pages = 0usize;
+    let mut max_copies = 0usize;
 
-    for (index, bytes) in inputs.into_iter().enumerate() {
+    for (index, (bytes, copies)) in inputs.into_iter().enumerate() {
+        ensure!(
+            (1..=MAX_COPIES).contains(&copies),
+            "第 {} 份打印份数须在 1 到 {MAX_COPIES} 之间",
+            index + 1
+        );
+        let copies = copies as usize;
+        max_copies = max_copies.max(copies);
         ensure!(
             bytes.starts_with(b"%PDF-"),
             "第 {} 份不是 PDF（共 {input_count} 份）",
@@ -73,7 +87,11 @@ pub(crate) fn merge(inputs: Vec<Vec<u8>>, copies: u32) -> Result<Merged> {
         total_pages += pages.len() * copies;
         ensure!(
             total_pages <= MAX_PAGES,
-            "合并后超过 {MAX_PAGES} 页（含每份 {copies} 份），请减少打印份数或分批打印"
+            if max_copies > 1 {
+                format!("合并后超过 {MAX_PAGES} 页（含打印份数），请减少打印份数或分批打印")
+            } else {
+                format!("合并后超过 {MAX_PAGES} 页，请减少打印份数或分批打印")
+            }
         );
 
         // 同一份纸单重复的那几份共用一个 memo：字体、图片与内容流只复制一次，
@@ -394,6 +412,33 @@ mod tests {
         // 份数不接受 0 或超过上限。
         assert!(merge(vec![sample("x", false)], 0).is_err());
         assert!(merge(vec![sample("x", false)], MAX_COPIES + 1).is_err());
+    }
+
+    #[test]
+    fn per_paper_copies_keep_single_copy_papers_at_one() {
+        let board = sample("排序单", false);
+        let delivery = sample("配送单", true);
+        let merged = merge_with_copies(vec![(board, 3), (delivery, 1)]).expect("合并成功");
+        // 排序单 1 页 × 3 份，配送单 2 页 × 1 份：共 5 页，配送单不再重复。
+        assert_eq!(merged.pages, 5);
+        let doc = Document::load_mem(&merged.bytes).expect("输出能被独立解析");
+        let pages = doc.get_pages();
+        assert_eq!(pages.len(), 5);
+        for number in 1..=3 {
+            let content = doc
+                .get_page_content(*pages.get(&number).unwrap())
+                .expect("排序单的页");
+            assert!(String::from_utf8_lossy(&content).contains("排序单"));
+        }
+        for number in 4..=5 {
+            let content = doc
+                .get_page_content(*pages.get(&number).unwrap())
+                .expect("配送单的页");
+            assert!(String::from_utf8_lossy(&content).contains("配送单"));
+        }
+        // 每份各自的份数同样限制在合法范围内。
+        assert!(merge_with_copies(vec![(sample("x", false), 0)]).is_err());
+        assert!(merge_with_copies(vec![(sample("x", false), MAX_COPIES + 1)]).is_err());
     }
 
     #[test]

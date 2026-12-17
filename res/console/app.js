@@ -4761,7 +4761,7 @@
         ${glToggle("gl-on-phone", "手机通知栏", "新单或配送单被微信接受后，在手机上响一句。需 Termux:API。", d.phone_notifications, 'data-gl-global="phone_notifications"')}
       </div>
       ${glFields(
-        glSelect("打印份数", "gl-copies", String(d.print_copies), (value) => [1, 2, 3, 4, 5].map((n) => h`<option value="${n}"${attr(String(n) === value, "selected")}>${n === 1 ? "1 份" : `${n} 份 · 每份纸单连续出 ${n} 张`}</option>`), "合并打印包时每份纸单的页连续排几份。2 份就是左后、左后、右后、右后，按部位分好直接订。"),
+        glSelect("打印份数", "gl-copies", String(d.print_copies), (value) => [1, 2, 3, 4, 5].map((n) => h`<option value="${n}"${attr(String(n) === value, "selected")}>${n === 1 ? "1 份" : `${n} 份 · 每份排序单连续出 ${n} 张`}</option>`), "合并打印包时每份排序单的页连续排几份。2 份就是左后、左后、右后、右后，按部位分好直接订。看板件配送单是随货标签，无论这里选几都固定只排 1 份。"),
         glSelect("归拢等待", "gl-pack-delay", String(d.print_pack_delay), (value) => [[0, "立即合并"], [10, "10 秒"], [15, "15 秒"], [30, "30 秒"], [60, "60 秒"]].map(([id, label]) => h`<option value="${id}"${attr(String(id) === value, "selected")}>${label}</option>`), "新单到达后先等这一小段，把先到 4 张、后到 2 张归进同一份包再发。已发过的包遇到新单会自动重合成一份并替换旧包。"),
         glField("纸单保留天数", "gl-keep", d.pdf_keep_days, { type: "number", hint: "只删 App 已核对出纸的；0 = 不自动清理。" })
       )}`;
@@ -4790,7 +4790,7 @@
       d.pdf_attachments ? "原版 PDF" : "不发 PDF",
       d.print_pack ? "打印包" : "不合成包",
       d.print_pack_push ? "包发微信" : "包只留 App",
-      d.print_copies > 1 ? `每份 ${d.print_copies} 张` : "",
+      d.print_copies > 1 ? `每份排序单 ${d.print_copies} 张 · 配送单 1 张` : "",
       d.print_pack ? `归拢 ${d.print_pack_delay} 秒` : "",
       d.phone_notifications ? "手机通知" : "不响通知",
       `保留 ${d.pdf_keep_days} 天`,

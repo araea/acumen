@@ -74,8 +74,9 @@ pub struct Config {
     /// 打印包生成后，同时把这份合并 PDF 也发到微信。
     /// 关掉就只留给手机 App，不在群里多一条文件消息。
     print_pack_push: bool,
-    /// 打印份数（1–5）：合并时每份纸单的页连续排几遍。
+    /// 打印份数（1–5）：合并时每份排序单的页连续排几遍。
     /// 2 时打印包是左后、左后、右后、右后，现场按部位分好直接订。
+    /// 看板件配送单是随货配送标签，无论这里填几，打印包里永远只排 1 份。
     print_copies: i64,
     /// 合打印包前先等几秒，把先后到达的同一批新单归拢成一份（0 = 立即合并，最多 600 秒）。
     print_pack_delay: i64,
@@ -2955,6 +2956,37 @@ async fn load_pack_sources(
     Ok(blobs)
 }
 
+/// 一张纸单是不是看板件配送单。
+///
+/// 配送单是随货标签，不按人手一份的节奏重复；除了 `kind`，还认文件名里的
+/// 「看板件配送单」与旧版 `配送单-` 前缀，旧台账没有填 kind 也不会漏判。
+fn is_delivery_item(item: &PackItem) -> bool {
+    kind_matches("delivery", &item.kind)
+        || item.name.contains("看板件配送单")
+        || item.name.starts_with("配送单-")
+        || item.path.contains("看板件配送单")
+}
+
+/// 这一份纸单在打印包里实际排几份：配送单永远 1 份，排序单按配置。
+fn item_copies(item: &PackItem, copies: u32) -> u32 {
+    if is_delivery_item(item) { 1 } else { copies }
+}
+
+/// 打印包里的份数说明：配送单固定 1 份，只有排序单按配置重复。
+fn copies_text(copies: u32, items: &[PackItem]) -> String {
+    let delivery = items.iter().filter(|item| is_delivery_item(item)).count();
+    let boards = items.len().saturating_sub(delivery);
+    if copies <= 1 {
+        "每份 1 份".into()
+    } else if boards == 0 {
+        "配送单固定 1 份".into()
+    } else if delivery > 0 {
+        format!("排序单每份 {copies} 份，配送单固定 1 份")
+    } else {
+        format!("每份 {copies} 份")
+    }
+}
+
 /// 打印包文件名：出单时刻 + 份数 + 内容指纹。同一内容重推时名字不变，
 /// 内容变了（指纹不同）就是另一个包，不会被旧出纸记录误认成已打印。
 fn pack_name(created: i64, items: &[PackItem], copies: u32) -> String {
@@ -2963,24 +2995,31 @@ fn pack_name(created: i64, items: &[PackItem], copies: u32) -> String {
         .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).expect("东八区"))
         .format("%Y%m%d-%H%M")
         .to_string();
-    let mut key = format!("copies:{copies}\n");
+    // 指纹按每份纸单实际排的份数算：配送单固定 1 份，排序单跟随配置；
+    // 改了配置份数或某份单的类型，就会生成另一个包名。
+    let mut key = String::new();
     for item in items {
         key.push_str(&item.name);
         key.push('|');
         key.push_str(&item.digest);
         key.push('|');
         key.push_str(&item.id);
+        key.push('|');
+        key.push_str(if is_delivery_item(item) { "delivery" } else { "board" });
+        key.push('|');
+        key.push_str(&item_copies(item, copies).to_string());
         key.push('\n');
     }
     let hash = format!("{:x}", md5::compute(key.as_bytes()));
-    // 份数写进名字：现场看文件名就知道一包里每份排了几份。
-    let copies = if copies > 1 {
+    // 只有真的存在会重复排版的排序单时才在文件名里标 ×N；
+    // 全是配送单时实际每份只出 1 张，写 ×N 会让现场误认。
+    let tag = if copies > 1 && items.iter().any(|item| !is_delivery_item(item)) {
         format!("×{copies}")
     } else {
         String::new()
     };
     format!(
-        "知微打印包-{stamp}-{}份{copies}-{}.pdf",
+        "知微打印包-{stamp}-{}份{tag}-{}.pdf",
         items.len(),
         &hash[..8.min(hash.len())]
     )
@@ -3463,6 +3502,7 @@ async fn ensure_pack_file(
     print_state: Option<&PrintState>,
 ) -> Result<BuiltPack> {
     ensure!(items.len() >= 2, "至少需要两份纸单才值得合并");
+    ensure!(blobs.len() == items.len(), "纸单数据与打印包清单不一致");
     let created = items
         .iter()
         .map(|item| item.created)
@@ -3476,7 +3516,13 @@ async fn ensure_pack_file(
     if let Some(pages) = pages {
         crate::debug!(target: "Plugin/GLES", "复用现成打印包：{name}（{pages} 页）");
     } else {
-        let merged = tokio::task::spawn_blocking(move || merge::merge(blobs, copies))
+        // 看板件配送单在打印包里永远只排 1 份；排序单按配置的打印份数重复。
+        let inputs: Vec<(Vec<u8>, u32)> = items
+            .iter()
+            .zip(blobs)
+            .map(|(item, bytes)| (bytes, item_copies(item, copies)))
+            .collect();
+        let merged = tokio::task::spawn_blocking(move || merge::merge_with_copies(inputs))
             .await
             .map_err(|error| anyhow!("打印包合并被中断：{error}"))??;
         pages = Some(merged.pages as u32);
@@ -3699,11 +3745,11 @@ async fn drain_pending_pack(c: &Config, route: &Subscription) -> Result<usize> {
             }
             crate::info!(
                 target: "Plugin/GLES",
-                "{} 打印包已就绪：{}（{} 份 · 每份 {} 份 · {} 页 · {} KB · {}）",
+                "{} 打印包已就绪：{}（{} 份 · {} · {} 页 · {} KB · {}）",
                 route.label(),
                 pack.name,
                 pack.items.len(),
-                copies(c),
+                copies_text(copies(c), &pack.items),
                 pack.pages,
                 pack.size / 1024,
                 if pack.fresh { "新合并" } else { "复用" }
@@ -4673,11 +4719,11 @@ fn pack_command_text(pack: &BuiltPack, copies: u32, include_printed: bool) -> St
         .collect::<Vec<_>>()
         .join("、");
     format!(
-        "已{}合并 {} 份待出库纸单（{} 页 · 每份 {} 份 · {} KB）。\n包含：{}\n已发到本会话，点开只按一次「开始打印」。",
+        "已{}合并 {} 份待出库纸单（{} 页 · {} · {} KB）。\n包含：{}\n已发到本会话，点开只按一次「开始打印」。",
         if include_printed { "按「全部」" } else { "" },
         pack.items.len(),
         pack.pages,
-        copies,
+        copies_text(copies, &pack.items),
         pack.size / 1024,
         parts
     )
@@ -4889,11 +4935,11 @@ fn status_text(s: &Status) -> String {
 mod tests {
     use super::{
         Delivery, Event, Handoff, Inbox, Meta, PDF_KEEP, PackItem, PendingPack, Pdf, Seen,
-        Status, StoredPdf, Subscription, awaiting_summary, card, ensure_pack_file, load_pack_sources,
-        load_pack_sources_split, loose_arg, new_order_summary, order_type, pack_name, paper_name,
-        paper_rel_path,
-        paper_summary, retire_pack, select_pending_items, sequence_chunks, should_push,
-        status_text, watch_pdfs, work_order_pending, work_summary,
+        Status, StoredPdf, Subscription, awaiting_summary, card, copies_text, ensure_pack_file,
+        item_copies, load_pack_sources, load_pack_sources_split, loose_arg, new_order_summary,
+        order_type, pack_command_text, pack_name, paper_name, paper_rel_path, paper_summary,
+        retire_pack, select_pending_items, sequence_chunks, should_push, status_text, watch_pdfs,
+        work_order_pending, work_summary,
     };
 
     fn seen(created: i64, digest: &str) -> Seen {
@@ -5978,6 +6024,63 @@ mod tests {
         let mut other = items.clone();
         other[0].digest = "changed".into();
         assert_ne!(pack_name(1797304044, &items, 2), pack_name(1797304044, &other, 2));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn delivery_items_stay_single_copy_in_multi_copy_packs() {
+        let root = temp_paper_root("delivery-copies");
+        let board_name = "物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf";
+        let delivery_name = "物产-看板件配送单-6608181454BD7-RLN261208607188.pdf";
+        std::fs::write(root.join("2026-12").join(board_name), sample_pdf("board")).unwrap();
+        std::fs::write(root.join("2026-12").join(delivery_name), sample_pdf("delivery")).unwrap();
+        let mut items = vec![
+            item(
+                "101",
+                board_name,
+                &format!("2026-12/{board_name}"),
+                1797304044,
+            ),
+            PackItem {
+                id: "202".into(),
+                name: delivery_name.into(),
+                path: format!("2026-12/{delivery_name}"),
+                kind: "delivery".into(),
+                supplier: "物产".into(),
+                suppliers: vec!["物产".into()],
+                part: "右后".into(),
+                board: "RLN261208607188".into(),
+                outbound: "PDO2".into(),
+                created: 1797304045,
+                ..Default::default()
+            },
+        ];
+        let config = super::Config::default();
+        let blobs = load_pack_sources(&config, &root, &mut items).await.unwrap();
+        let pack = ensure_pack_file(&root, &items, blobs, 3, 1797305000, "", None)
+            .await
+            .unwrap();
+        // 排序单 1 页 × 3 份，配送单 1 页 × 1 份：共 4 页。
+        assert_eq!(pack.pages, 4, "配送单不跟着排序单重复");
+        assert!(pack.name.contains("2份×3"), "{}", pack.name);
+        let text = pack_command_text(&pack, 3, false);
+        assert!(text.contains("排序单每份 3 份，配送单固定 1 份"), "{text}");
+        let manifests = super::paper_index::packs(&root).await.unwrap();
+        assert_eq!(manifests[&pack.name].pages, 4);
+        // 全是配送单时：即使配置 3 份，包里仍每份一张，包名也不写 ×3。
+        let only_delivery = vec![items[1].clone(), PackItem {
+            id: "203".into(),
+            name: "物产-看板件配送单-6608181454SE9-RLN261208607189.pdf".into(),
+            path: "2026-12/物产-看板件配送单-6608181454SE9-RLN261208607189.pdf".into(),
+            kind: "delivery".into(),
+            created: 1797304046,
+            ..Default::default()
+        }];
+        let name = pack_name(1797304045, &only_delivery, 3);
+        assert!(!name.contains('×'), "{name}");
+        assert_eq!(copies_text(3, &only_delivery), "配送单固定 1 份");
+        assert_eq!(item_copies(&items[0], 3), 3);
+        assert_eq!(item_copies(&items[1], 3), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 
