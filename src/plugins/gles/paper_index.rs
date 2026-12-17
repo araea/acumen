@@ -51,6 +51,28 @@ pub(crate) struct Entry {
     pub at: i64,
 }
 
+impl Entry {
+    /// 除写入时刻外完全相同：轮询合并重算同一份事实时不重写索引，
+    /// 避免 App 的索引缓存白白失效。
+    fn same_fact(&self, other: &Self) -> bool {
+        self.path == other.path
+            && self.kind == other.kind
+            && self.supplier == other.supplier
+            && self.suppliers == other.suppliers
+            && self.part == other.part
+            && self.seq == other.seq
+            && self.board == other.board
+            && self.outbound == other.outbound
+            && self.direction == other.direction
+            && self.created == other.created
+            && self.summary == other.summary
+            && self.digest == other.digest
+            && self.event == other.event
+            && self.mtime == other.mtime
+            && self.size == other.size
+    }
+}
+
 /// 一份打印包的清单。App 用它知道包里有哪些纸单、各是哪一版；
 /// 打印包本身只是 `打印包/<name>.pdf`，不在这里重复存字节。
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -66,6 +88,34 @@ pub(crate) struct PackEntry {
     pub items: Vec<PackItemEntry>,
     /// 这条清单写入时刻（Unix 秒）。
     pub at: i64,
+}
+
+impl PackEntry {
+    fn same_fact(&self, other: &Self) -> bool {
+        self.path == other.path
+            && self.created == other.created
+            && self.pages == other.pages
+            && self.copies == other.copies
+            && self.items.len() == other.items.len()
+            && self.items.iter().zip(&other.items).all(|(left, right)| {
+                left.name == right.name
+                    && left.path == right.path
+                    && left.kind == right.kind
+                    && left.supplier == right.supplier
+                    && left.suppliers == right.suppliers
+                    && left.part == right.part
+                    && left.seq == right.seq
+                    && left.board == right.board
+                    && left.outbound == right.outbound
+                    && left.direction == right.direction
+                    && left.summary == right.summary
+                    && left.created == right.created
+                    && left.event == right.event
+                    && left.digest == right.digest
+                    && left.mtime == right.mtime
+                    && left.size == right.size
+            })
+    }
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -128,6 +178,13 @@ pub(crate) async fn remember_many(
     index.updated_at = now();
     let mut changed = false;
     for (name, entry) in entries {
+        if index
+            .papers
+            .get(&name)
+            .is_some_and(|old| old.same_fact(&entry))
+        {
+            continue;
+        }
         index.papers.insert(name, entry);
         changed = true;
     }
@@ -190,6 +247,13 @@ pub(crate) async fn remember_pack(
         crate::warn!(target: "Plugin/GLES", "纸单索引读取失败，先重建：{error}");
         Index::default()
     });
+    let unchanged = index
+        .packs
+        .get(name)
+        .is_some_and(|old| old.same_fact(&entry));
+    if unchanged {
+        return Ok(());
+    }
     index.version = VERSION;
     index.updated_at = now();
     index.packs.insert(name.to_string(), entry);
@@ -346,6 +410,9 @@ mod tests {
         let index: Index = serde_json::from_slice(&raw).unwrap();
         assert_eq!(index.version, VERSION);
         assert_eq!(index.papers[&name].part, "");
+        // 同一份事实再记一次不重写索引（App 的索引缓存不会白白失效）。
+        remember(&dir, &name, fact.clone()).await.unwrap();
+        assert_eq!(std::fs::read(dir.join(INDEX_FILE)).unwrap(), raw);
 
         // 文件被删掉后，下一次 prune 不再留着这条。
         std::fs::remove_file(dir.join(&fact.path)).unwrap();
@@ -377,7 +444,10 @@ mod tests {
             }],
             at: now(),
         };
+        remember_pack(&dir, name, entry.clone()).await.unwrap();
+        let raw = std::fs::read(dir.join(INDEX_FILE)).unwrap();
         remember_pack(&dir, name, entry).await.unwrap();
+        assert_eq!(std::fs::read(dir.join(INDEX_FILE)).unwrap(), raw);
         let read_back = packs(&dir).await.unwrap();
         assert_eq!(read_back[name].pages, 3);
         assert_eq!(read_back[name].copies, 2);

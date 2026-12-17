@@ -2510,36 +2510,46 @@ fn work_summary(order: &WorkOrder) -> String {
     bits.join(" · ")
 }
 
-/// 判断一份磁盘上的纸单是否已经由手机 App 核对出纸（当前版本、非手动未打印）。
+/// 判断一份纸单是否已经由手机 App 核对出纸（当前版本、非手动未打印）。
+///
+/// 文件还在时按 mtime/size 核对当前版本；文件已被 App 或知微清理掉时，
+/// 只要共享状态仍是已打印且索引里没有更新的版本，就算作已打印。否则清理后
+/// 下一轮合并待出库单会把同一份 PDF 从站点重新拉回来，重新变成「未打印」。
 async fn paper_is_printed(
     root: &Path,
     state: Option<&PrintState>,
     name: &str,
     rel: &str,
+    indexed: Option<&paper_index::Entry>,
 ) -> bool {
-    let Some(state) = state else {
+    let Some(mark) = state.and_then(|state| state.files.get(name)) else {
         return false;
     };
-    let path = root.join(rel);
-    let Ok(metadata) = tokio::fs::metadata(&path).await else {
-        return false;
-    };
-    if !metadata.is_file() {
+    if mark.printed_at <= 0 || mark.manual_unprinted {
         return false;
     }
-    let mtime = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0);
-    let Some(mark) = state.files.get(name) else {
-        return false;
-    };
-    mark.printed_at > 0
-        && !mark.manual_unprinted
-        && mark.mtime == mtime
-        && mark.size == metadata.len()
+    let path = root.join(rel);
+    if let Ok(metadata) = tokio::fs::metadata(&path).await
+        && metadata.is_file()
+    {
+        let mtime = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_millis() as i64)
+            .unwrap_or(0);
+        return mark.mtime == mtime && mark.size == metadata.len();
+    }
+    // 文件不在了：索引若还记着另一版，说明这一版并没有被确认，不能当成已打印。
+    match indexed {
+        Some(entry)
+            if (entry.mtime > 0 && entry.mtime != mark.mtime)
+                || (entry.size > 0 && entry.size != mark.size) =>
+        {
+            false
+        }
+        _ => true,
+    }
 }
 
 /// 从站点当前工作台投影出「待出库且未打印」的纸单，按事件一致的规范文件名
@@ -2685,7 +2695,7 @@ async fn select_pending_items(
                 size: 0,
             };
             if !include_printed
-                && paper_is_printed(root, print_state, &item.name, &item.path).await
+                && paper_is_printed(root, print_state, &item.name, &item.path, entry).await
             {
                 continue;
             }
@@ -2775,7 +2785,7 @@ async fn select_pending_items(
                 size: 0,
             };
             if !include_printed
-                && paper_is_printed(root, print_state, &item.name, &item.path).await
+                && paper_is_printed(root, print_state, &item.name, &item.path, entry).await
             {
                 continue;
             }
@@ -3825,7 +3835,11 @@ async fn cleanup_pack_files(root: &Path, state: &PrintState, oldest: i64, grace:
                 all_printed = false;
                 break;
             };
-            if mark.mtime != item.mtime || mark.size != item.size || mark.printed_at <= 0 {
+            if mark.mtime != item.mtime
+                || mark.size != item.size
+                || mark.printed_at <= 0
+                || mark.manual_unprinted
+            {
                 all_printed = false;
                 break;
             }
@@ -3889,6 +3903,7 @@ async fn maybe_delete_paper(path: &Path, state: &PrintState, oldest: i64, grace:
     if mark.mtime != mtime_ms
         || mark.size != metadata.len()
         || mark.printed_at <= 0
+        || mark.manual_unprinted
         || mark.printed_at > grace
         || mark.pinned_until > now_ms()
     {
@@ -3905,17 +3920,27 @@ async fn maybe_delete_paper(path: &Path, state: &PrintState, oldest: i64, grace:
 
 /// 每 6 小时最多扫一次目录；放在轮询里，进程没起来时不做任何后台工作。
 static LAST_CLEAN: AtomicI64 = AtomicI64::new(0);
+/// 上次尝试写进索引的保留天数与时刻：轮询每 10 秒都会走到这里，不能每次都读一遍索引。
+static LAST_KEEP_DAYS: AtomicI64 = AtomicI64::new(i64::MIN);
+static LAST_KEEP_ATTEMPT: AtomicI64 = AtomicI64::new(0);
 const CLEAN_EVERY: i64 = 6 * 3600;
 
 async fn maybe_cleanup(c: &Config) {
+    let t = now();
+    let days = c.pdf_keep_days;
     // 即使关闭了自动清理，也把当前保留天数写进索引，手机 App 才能提示真实策略。
-    if let Err(error) = paper_index::remember_keep_days(&paper_root(), c.pdf_keep_days).await {
-        crate::warn!(target: "Plugin/GLES", "写纸单保留天数失败：{error}");
+    // 配置变更立即写；平时最多 6 小时核一次，顺带给外部删除/损坏一次自愈机会。
+    let changed = LAST_KEEP_DAYS.load(Ordering::Relaxed) != days;
+    if changed || t - LAST_KEEP_ATTEMPT.load(Ordering::Relaxed) >= CLEAN_EVERY {
+        LAST_KEEP_ATTEMPT.store(t, Ordering::Relaxed);
+        if let Err(error) = paper_index::remember_keep_days(&paper_root(), days).await {
+            crate::warn!(target: "Plugin/GLES", "写纸单保留天数失败：{error}");
+        }
+        LAST_KEEP_DAYS.store(days, Ordering::Relaxed);
     }
-    if c.pdf_keep_days <= 0 {
+    if days <= 0 {
         return;
     }
-    let t = now();
     let last = LAST_CLEAN.load(Ordering::Relaxed);
     if t - last < CLEAN_EVERY
         || LAST_CLEAN
@@ -5535,6 +5560,88 @@ mod tests {
         };
         let all = select_pending_items(&report, &route, &all_plan).await.unwrap();
         assert_eq!(all.len(), 1, "加「全部」仍能强制重合并");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn workbench_selection_keeps_cleaned_printed_tombstones() {
+        let report: super::WorkReport = serde_json::from_str(
+            r#"{
+              "orders": [{
+                "head":{"id":"1","board":"RLN1","outbound":"PDO1","created":1797304044,
+                        "status":"0","suppliers":["物产"]},
+                "part":"门下装饰板","supplier_seqs":{"物产":1},
+                "pdf_sources":[{"id":"101","outbound":"PDO1","board":"RLN1",
+                                "supplier":"574452",
+                                "name":"物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf"}]
+              }]
+            }"#,
+        )
+        .unwrap();
+        let root = temp_paper_root("tombstone");
+        let name = "物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf";
+        let rel = "2026-12/物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf";
+        let state = super::PrintState {
+            version: 1,
+            files: [(
+                name.to_string(),
+                super::PrintMark {
+                    mtime: 111,
+                    size: 222,
+                    printed_at: 123,
+                    ..Default::default()
+                },
+            )]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let route = Subscription::default();
+        let index = std::collections::BTreeMap::new();
+        let plan = super::PlanContext {
+            t: 1797305000,
+            include_printed: false,
+            apply_shift: false,
+            print_state: Some(&state),
+            index: &index,
+            root: &root,
+        };
+        // 文件已清理但共享状态留着已打印记录：不再重新拉回这份纸单。
+        let cleaned = select_pending_items(&report, &route, &plan).await.unwrap();
+        assert!(cleaned.is_empty(), "清理后的已打印纸单不能被重新合并");
+
+        // 同一路径后来重新落了一版（mtime/size 变了）：不能沿用旧已打印状态。
+        std::fs::create_dir_all(root.join("2026-12")).unwrap();
+        std::fs::write(root.join(rel), sample_pdf("fresh")).unwrap();
+        let changed = select_pending_items(&report, &route, &plan).await.unwrap();
+        assert_eq!(changed.len(), 1, "重新渲染后的新版本仍要进合并包");
+
+        // 手动标回未打印同样要重新进包。
+        std::fs::remove_file(root.join(rel)).unwrap();
+        let manual = super::PrintState {
+            version: 1,
+            files: [(
+                name.to_string(),
+                super::PrintMark {
+                    mtime: 111,
+                    size: 222,
+                    printed_at: 123,
+                    manual_unprinted: true,
+                    ..Default::default()
+                },
+            )]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let manual_plan = super::PlanContext {
+            print_state: Some(&manual),
+            ..plan
+        };
+        let restored = select_pending_items(&report, &route, &manual_plan)
+            .await
+            .unwrap();
+        assert_eq!(restored.len(), 1, "手动撤销打印后应再次进包");
         let _ = std::fs::remove_dir_all(&root);
     }
 
