@@ -904,6 +904,8 @@ body{width:608px}
 .opart{display:flex;flex-direction:column;align-items:flex-start;gap:0;min-width:0}
 .opart-main{display:flex;align-items:center;gap:3px;min-width:0;flex-wrap:wrap}
 .opart .code{font-size:var(--md-type-title-small-size);line-height:1.3;letter-spacing:0}
+.opart .oname{margin-left:1px;font-size:var(--md-type-label-large-size);line-height:1.35;
+  font-weight:600;color:var(--md-sys-color-on-surface-variant);overflow-wrap:anywhere}
 .opart .ofull{font-family:var(--md-font-mono);font-size:0.6rem;line-height:1.25;
   letter-spacing:.01em;color:var(--md-sys-color-on-surface-variant);opacity:.82;
   white-space:nowrap}
@@ -1311,6 +1313,7 @@ pub fn html(card: &Card, theme: Theme) -> String {
 #[derive(Clone, Debug, Default)]
 struct ParsedItem {
     code: String,
+    name: String,
     side: String,
     quantity: String,
     address: String,
@@ -1363,6 +1366,7 @@ fn parse_board_item(line: &str) -> Option<ParsedItem> {
     let (code, side) = split_sides(who);
     Some(ParsedItem {
         code,
+        name: String::new(),
         side,
         quantity,
         address,
@@ -1525,12 +1529,21 @@ fn qty_html(raw: &str) -> String {
     }
 }
 
-/// 站点正文里的一行配送物料：`物料 6608181454BD7｜574452`。
+/// 站点正文里的一行配送物料：`物料 6608181454BD7 左翼子板盖板｜112 EA`；
+/// 老站点不带名称时只有 `物料 6608181454BD7｜574452`。
 fn parse_delivery_item(line: &str) -> Option<ParsedItem> {
     let rest = line.strip_prefix("物料 ")?.trim();
-    let (code, quantity) = rest.split_once('｜')?;
+    let (who, quantity) = rest.split_once('｜')?;
+    let who = who.trim();
+    let (code, name) = match who.split_once(char::is_whitespace) {
+        Some((code, name)) if !code.is_empty() && !name.trim().is_empty() => {
+            (code.trim(), name.trim().to_string())
+        }
+        _ => (who, String::new()),
+    };
     Some(ParsedItem {
-        code: code.trim().to_string(),
+        code: code.to_string(),
+        name,
         side: String::new(),
         quantity: quantity.trim().to_string(),
         address: String::new(),
@@ -1683,10 +1696,44 @@ fn strip_out_time(line: &str) -> String {
     }
 }
 
+/// 配送编号通常就是「看板号-行号」（如 `RLN…-001`）；看板号已在编号里时不再单列。
+fn dedupe_delivery_board(line: &str) -> String {
+    let parts: Vec<&str> = line
+        .split('·')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let delivery_no = parts.iter().find_map(|part| {
+        part.strip_prefix("配送编号 ")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    });
+    let board = parts.iter().find_map(|part| {
+        part.strip_prefix("看板 ")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    });
+    if let (Some(delivery_no), Some(board)) = (delivery_no, board)
+        && (delivery_no == board || delivery_no.starts_with(&format!("{board}-")))
+    {
+        return parts
+            .into_iter()
+            .filter(|part| !part.starts_with("看板 "))
+            .collect::<Vec<_>>()
+            .join(" · ");
+    }
+    line.trim().to_string()
+}
+
 fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
     let delivery = view.kind.eq_ignore_ascii_case("delivery");
-    // 配送单的 part 偶尔就是第一行物料号；明细里已经列出，不在标题重复一遍。
-    let part_dup = delivery && section.items.iter().any(|item| item.code == section.part);
+    // 配送单的 part 来自首行物料（物料号或名称），明细里已经列过，不在标题重复一遍。
+    let part_dup = delivery
+        && !section.part.trim().is_empty()
+        && section
+            .items
+            .iter()
+            .any(|item| item.code == section.part || item.name == section.part);
     let who = [
         section.supplier.as_str(),
         if part_dup { "" } else { section.part.as_str() },
@@ -1720,11 +1767,18 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
     } else {
         // 只用等宽字标出看板号；出单时间已放在右上角，这里不再重复。
         let line = strip_out_time(&section.board_line);
+        let line = if delivery {
+            dedupe_delivery_board(&line)
+        } else {
+            line
+        };
         let mut body = esc(&line);
         if !view.board.is_empty() {
             let full = esc(&view.board);
-            if let Some(at) = body.find(&full) {
-                body.replace_range(at..at + full.len(), &format!("<b>{full}</b>"));
+            let needle = format!("看板 {full}");
+            if let Some(at) = body.find(&needle) {
+                let start = at + "看板 ".len();
+                body.replace_range(start..start + full.len(), &format!("<b>{full}</b>"));
             }
         }
         format!(r#"<div class="oboard">{body}</div>"#)
@@ -1799,16 +1853,30 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
         let (paint, variant) = order_item_style(item, section, view);
         let paint = paint_html(paint.as_ref(), variant);
         let mark = variant_mark_html(variant);
-        let short = short_code(&item.code);
-        let full = if short != item.code {
-            format!(r#"<span class="ofull">{}</span>"#, esc(&item.code))
+        let part = if delivery {
+            // 配送单行数少、核对的是整串编号与名称：完整料号与名称各写一次，
+            // 不再套「短码 + 完整料号」两层，也不在页眉重复首行名称。
+            let name = if item.name.is_empty() {
+                String::new()
+            } else {
+                format!(r#"<span class="oname">{}</span>"#, esc(&item.name))
+            };
+            format!(
+                r#"<div class="opart"><div class="opart-main"><b class="code">{}</b>{name}{side}{paint}{mark}</div></div>"#,
+                esc(&item.code),
+            )
         } else {
-            String::new()
+            let short = short_code(&item.code);
+            let full = if short != item.code {
+                format!(r#"<span class="ofull">{}</span>"#, esc(&item.code))
+            } else {
+                String::new()
+            };
+            format!(
+                r#"<div class="opart"><div class="opart-main"><b class="code">{}</b>{side}{paint}{mark}</div>{full}</div>"#,
+                esc(short),
+            )
         };
-        let part = format!(
-            r#"<div class="opart"><div class="opart-main"><b class="code">{}</b>{side}{paint}{mark}</div>{full}</div>"#,
-            esc(short),
-        );
         let qty = if ea_column {
             let (number, _) = split_quantity(&item.quantity);
             format!(
@@ -2390,6 +2458,63 @@ mod tests {
     }
 
     #[test]
+    fn delivery_card_shows_code_and_name_once_without_repeated_board() {
+        let view = OrderView {
+            kind: "delivery".into(),
+            supplier: "物产".into(),
+            part: "左翼子板盖板".into(),
+            board: "RLN261216804467".into(),
+            outbound: "PDO3261216015653".into(),
+            created: 1_797_421_868,
+            pdf_count: 1,
+            sequences: vec![
+                "看板件配送单｜物产 · 需发货\n配送编号 RLN261216804467-001 · 看板 RLN261216804467\n\n物料 6608181454SE9 左翼子板盖板｜112 EA\n批次 260525 · 原库位 Y01-01-01 → 目标库位 FR12 · 需求组 AS01\n\n出单 12-16 19:51 · 待发货".into(),
+            ],
+            ..Default::default()
+        };
+        let section = parse_sequence(&view.sequences[0], &view);
+        assert_eq!(section.items.len(), 1);
+        assert_eq!(section.items[0].code, "6608181454SE9");
+        assert_eq!(section.items[0].name, "左翼子板盖板");
+        assert_eq!(section.items[0].quantity, "112 EA");
+        let page = new_orders_html(std::slice::from_ref(&view), Theme::Light);
+        // 名称只在物料行出现一次，页眉只留供应商。
+        assert!(page.contains(r#"<span class="who2">物产</span>"#));
+        assert!(page.contains(
+            r#"<b class="code">6608181454SE9</b><span class="oname">左翼子板盖板</span>"#
+        ));
+        assert_eq!(page.matches("6608181454SE9").count(), 1);
+        assert_eq!(page.matches("左翼子板盖板").count(), 1);
+        assert!(!page.contains(r#"<span class="ofull">"#));
+        // 配送编号已经带出看板号，不再单列看板。
+        assert_eq!(page.matches("RLN261216804467").count(), 1);
+        assert!(!page.contains("看板 <b>"));
+        assert!(page.contains(r#"批次 <b class="anum">260525</b>"#));
+        assert!(page.contains(r#"需求组 <b class="anum">AS01</b>"#));
+        assert!(!page.contains("出单 <"));
+        assert!(!page.contains("待发货"));
+    }
+
+    #[test]
+    fn delivery_card_keeps_distinct_board_number() {
+        let view = OrderView {
+            kind: "delivery".into(),
+            supplier: "物产".into(),
+            part: "左翼子板盖板".into(),
+            board: "RLN261208607188".into(),
+            created: 1_796_752_000,
+            sequences: vec![
+                "看板件配送单｜物产 · 需发货\n配送编号 OTHER-1 · 看板 RLN261208607188\n\n物料 6608181454SE9 左翼子板盖板｜112 EA\n出单 12-09 03:26 · 待发货".into(),
+            ],
+            ..Default::default()
+        };
+        let page = new_orders_html(&[view], Theme::Light);
+        assert!(page.contains("配送编号 OTHER-1 · 看板 <b>RLN261208607188</b>"));
+        assert_eq!(page.matches("左翼子板盖板").count(), 1);
+        assert_eq!(page.matches("6608181454SE9").count(), 1);
+    }
+
+    #[test]
     fn order_card_shows_vin_even_when_the_site_text_has_no_vin_line() {
         let view = OrderView {
             kind: "board".into(),
@@ -2519,12 +2644,12 @@ mod tests {
         let delivery = OrderView {
             kind: "delivery".into(),
             supplier: "物产".into(),
-            part: "6608181454BD7".into(),
-            board: "RLN261208607188".into(),
-            created: 1_796_752_000,
+            part: "左翼子板盖板".into(),
+            board: "RLN261216804467".into(),
+            created: 1_797_421_868,
             pdf_count: 1,
             sequences: vec![
-                "看板件配送单｜物产 · 需发货\n配送编号 D1 · 看板 RLN261208607188\n\n物料 6608181454BD7｜574452\n物料 6608203004BD7｜2\n物料 6608202493E69｜3\n物料 6608202493K48｜4\n物料 6608181454SE9｜2\n批次 260727 · 原库位 Y01-01-01 → 目标库位 FR12\n出单 12-08".into(),
+                "看板件配送单｜物产 · 需发货\n配送编号 RLN261216804467-001 · 看板 RLN261216804467\n\n物料 6608181454SE9 左翼子板盖板｜112 EA\n批次 260525 · 原库位 Y01-01-01 → 目标库位 FR12 · 需求组 AS01\n物料 6608203004BD7 右翼子板盖板｜56 EA\n批次 260526 · 原库位 Y01-01-02 → 目标库位 FR12 · 需求组 AS01\n\n出单 12-16 19:51 · 待发货".into(),
             ],
             ..Default::default()
         };
