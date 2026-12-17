@@ -1064,6 +1064,19 @@ impl Registry {
             state.site = c.site_url.clone();
             next.insert(key, state);
         }
+        // 进程重启/配置重载时清掉旧的退避剩余时间：先前失败可能来自站点半成品或
+        // 短暂 429，升级或重启后应立刻再试，不要继续等几小时后才补发纸单/打印包。
+        let t = now();
+        for state in registry.routes.values_mut() {
+            for pending in state.pdfs.values_mut() {
+                pending.next = pending.next.min(t);
+                pending.tries = 0;
+            }
+            if state.pending_pack.dirty || state.pending_pack.needs_send() {
+                state.pending_pack.next = state.pending_pack.next.min(t);
+                state.pending_pack.tries = 0;
+            }
+        }
         registry.routes = next;
         registry.save().await?;
         Ok(registry)
@@ -2826,55 +2839,76 @@ async fn select_pending_items(
     Ok(items)
 }
 
-/// 确保这些纸单都已落盘，返回与 `items` 一一对应的 PDF 字节；读取时顺手算
-/// 内容摘要并把认单事实批量写进索引（一次写盘，不逐份重写 JSON）。
-async fn load_pack_sources(
+/// 确保这些纸单都已落盘，返回成功读取的 PDF 字节、更新后的条目与失败项。
+/// `tolerant` 时只有看板件配送单允许跳过：站点暂时渲染不出来时先合其余纸单，
+/// 不让一张滞留配送单卡住整包排序单；失败项由调用方安排稍后重试。
+async fn load_pack_sources_split(
     c: &Config,
     root: &Path,
-    items: &mut [PackItem],
-) -> Result<Vec<Vec<u8>>> {
+    items: &[PackItem],
+    tolerant: bool,
+) -> Result<(Vec<Vec<u8>>, Vec<PackItem>, Vec<(String, String)>)> {
     let mut blobs = Vec::with_capacity(items.len());
+    let mut loaded = Vec::with_capacity(items.len());
+    let mut failed = Vec::new();
     let mut facts = Vec::with_capacity(items.len());
     let mut total = 0u64;
-    for item in items.iter_mut() {
+    for source in items {
+        let mut item = source.clone();
         let path = root.join(&item.path);
-        let bytes = if pdf_is_complete(&path).await {
-            tokio::fs::read(&path)
-                .await
-                .map_err(|error| anyhow!("纸单读不回来（{}）：{error}", path.display()))?
-        } else {
-            let mut bytes = fetch_pdf(c, &item.id).await?;
-            if kind_matches("delivery", &item.kind) {
-                match pdf::a4_portrait(&bytes) {
-                    Ok(a4) => bytes = a4,
-                    Err(error) => {
-                        crate::warn!(
-                            target: "Plugin/GLES",
-                            "看板件配送单转 A4 失败，先发原版（打印时可能需要手动缩放）：{error}"
-                        );
+        let fetched = async {
+            let bytes = if pdf_is_complete(&path).await {
+                tokio::fs::read(&path)
+                    .await
+                    .map_err(|error| anyhow!("纸单读不回来（{}）：{error}", path.display()))?
+            } else {
+                let mut bytes = fetch_pdf(c, &item.id).await?;
+                if kind_matches("delivery", &item.kind) {
+                    match pdf::a4_portrait(&bytes) {
+                        Ok(a4) => bytes = a4,
+                        Err(error) => {
+                            crate::warn!(
+                                target: "Plugin/GLES",
+                                "看板件配送单转 A4 失败，先发原版（打印时可能需要手动缩放）：{error}"
+                            );
+                        }
                     }
                 }
+                write_paper_file(&path, &bytes).await?;
+                bytes
+            };
+            total = total.saturating_add(bytes.len() as u64);
+            ensure!(total <= 64 * 1024 * 1024, "这一批纸单总量太大，无法合并");
+            let metadata = tokio::fs::metadata(&path)
+                .await
+                .map_err(|error| anyhow!("纸单落盘后读不到：{error}"))?;
+            ensure!(
+                metadata.len() == bytes.len() as u64,
+                "纸单在读取时发生变化，请稍后重试"
+            );
+            let mtime_ms = metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|duration| duration.as_millis() as i64)
+                .unwrap_or_else(now_ms);
+            Ok::<_, anyhow::Error>((bytes, metadata.len(), mtime_ms))
+        }
+        .await;
+        let (bytes, size, mtime_ms) = match fetched {
+            Ok(value) => value,
+            Err(error) if tolerant && kind_matches("delivery", &item.kind) => {
+                crate::warn!(
+                    target: "Plugin/GLES",
+                    "看板件配送单 PDF 暂不可用（{error}），先合其余纸单，稍后自动重试"
+                );
+                failed.push((item.name.clone(), error.to_string()));
+                continue;
             }
-            write_paper_file(&path, &bytes).await?;
-            bytes
+            Err(error) => return Err(error),
         };
-        total = total.saturating_add(bytes.len() as u64);
-        ensure!(total <= 64 * 1024 * 1024, "这一批纸单总量太大，无法合并");
-        let metadata = tokio::fs::metadata(&path)
-            .await
-            .map_err(|error| anyhow!("纸单落盘后读不到：{error}"))?;
-        ensure!(
-            metadata.len() == bytes.len() as u64,
-            "纸单在读取时发生变化，请稍后重试"
-        );
-        let mtime_ms = metadata
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|duration| duration.as_millis() as i64)
-            .unwrap_or_else(now_ms);
         item.mtime = mtime_ms;
-        item.size = metadata.len();
+        item.size = size;
         item.digest = format!("{:x}", md5::compute(&bytes));
         facts.push((
             item.name.clone(),
@@ -2897,12 +2931,26 @@ async fn load_pack_sources(
                 at: now(),
             },
         ));
+        loaded.push(item);
         blobs.push(bytes);
     }
     if !facts.is_empty()
         && let Err(error) = paper_index::remember_many(root, facts).await
     {
         crate::warn!(target: "Plugin/GLES", "纸单索引未更新：{error}");
+    }
+    Ok((blobs, loaded, failed))
+}
+
+/// 严格取齐一批纸单；供手动「排序打印」与单份发送使用，失败时直接报错。
+async fn load_pack_sources(
+    c: &Config,
+    root: &Path,
+    items: &mut [PackItem],
+) -> Result<Vec<Vec<u8>>> {
+    let (blobs, loaded, _) = load_pack_sources_split(c, root, items, false).await?;
+    for (dst, src) in items.iter_mut().zip(loaded) {
+        *dst = src;
     }
     Ok(blobs)
 }
@@ -3352,6 +3400,8 @@ struct BuiltPack {
     items: Vec<PackItem>,
     size: u64,
     fresh: bool,
+    /// 本次因暂时不可用而跳过的配送单数量；>0 时下一分钟自动重试补齐。
+    skipped: usize,
 }
 
 /// 已存在的同内容包只有在文件完整、清单也认得出页数时才复用，否则重算一遍。
@@ -3473,6 +3523,7 @@ async fn ensure_pack_file(
         items: items.to_vec(),
         size: metadata.len(),
         fresh,
+        skipped: 0,
     })
 }
 
@@ -3490,18 +3541,24 @@ async fn sync_pending_pack(
     previous: &str,
     t: i64,
 ) -> Result<PackOutcome> {
-    let mut items = plan_pending_items(c, route, include_printed, apply_shift, t).await?;
+    let items = plan_pending_items(c, route, include_printed, apply_shift, t).await?;
     let root = paper_root();
     if items.len() < 2 {
         let print_state = read_print_state().await;
         let retired = retire_pack(&root, print_state.as_ref(), previous, "").await;
         return Ok(PackOutcome::Cleared { retired });
     }
-    let blobs = load_pack_sources(c, &root, &mut items).await?;
+    let (blobs, loaded, failed) =
+        load_pack_sources_split(c, &root, &items, true).await?;
+    if loaded.len() < 2 {
+        if let Some((name, error)) = failed.first() {
+            return Err(anyhow!("可合纸单不足两份，{name} 暂不可用（{error}）"));
+        }
+    }
     let print_state = read_print_state().await;
-    let pack = ensure_pack_file(
+    let mut pack = ensure_pack_file(
         &root,
-        &items,
+        &loaded,
         blobs,
         copies(c),
         t,
@@ -3509,6 +3566,16 @@ async fn sync_pending_pack(
         print_state.as_ref(),
     )
     .await?;
+    pack.skipped = failed.len();
+    if pack.skipped > 0 {
+        crate::info!(
+            target: "Plugin/GLES",
+            "{} 打印包先生成 {} 份，另有 {} 张配送单暂不可用，稍后自动补齐",
+            route.label(),
+            pack.items.len(),
+            pack.skipped
+        );
+    }
     Ok(PackOutcome::Built(pack))
 }
 
@@ -3618,6 +3685,18 @@ async fn drain_pending_pack(c: &Config, route: &Subscription) -> Result<usize> {
                 })
                 .await?;
             }
+            if pack.skipped > 0 {
+                let due = now() + 60;
+                update_if(&key, |s| {
+                    let p = &mut s.pending_pack;
+                    let changed = !p.dirty || p.due != due || p.next != 0;
+                    p.dirty = true;
+                    p.due = due;
+                    p.next = 0;
+                    ((), changed)
+                })
+                .await?;
+            }
             crate::info!(
                 target: "Plugin/GLES",
                 "{} 打印包已就绪：{}（{} 份 · 每份 {} 份 · {} 页 · {} KB · {}）",
@@ -3704,29 +3783,56 @@ async fn fetch_pdf(c: &Config, id: &str) -> Result<Vec<u8>> {
         "出库单编号无效"
     );
     let url = base(&c.site_url)?.join(&format!("api/pdf/{id}"))?;
-    let response = HTTP
-        .as_ref()
-        .map_err(|_| anyhow!("HTTPS 客户端未就绪"))?
-        .post(url)
-        .bearer_auth(&c.access_token)
-        .header(reqwest::header::CONTENT_LENGTH, "0")
-        .body(Vec::new())
-        .timeout(Duration::from_secs(60))
-        .send()
-        .await
-        .map_err(|e| anyhow!("站点连接失败：{e}"))?;
-    let status = response.status();
-    ensure!(status.is_success(), "站点 HTTP {}", status.as_u16());
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| anyhow!("PDF 读取失败：{e}"))?;
-    ensure!(bytes.starts_with(b"%PDF-"), "站点返回的不是 PDF");
-    ensure!(
-        bytes.len() >= 128 && bytes.windows(5).any(|window| window == b"%%EOF"),
-        "站点返回的 PDF 不完整"
-    );
-    Ok(bytes.to_vec())
+    for attempt in 0..2 {
+        let response = HTTP
+            .as_ref()
+            .map_err(|_| anyhow!("HTTPS 客户端未就绪"))?
+            .post(url.clone())
+            .bearer_auth(&c.access_token)
+            .header(reqwest::header::CONTENT_LENGTH, "0")
+            .body(Vec::new())
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .map_err(|e| anyhow!("站点连接失败：{e}"))?;
+        let status = response.status();
+        if status.is_success() {
+            let bytes = response
+                .bytes()
+                .await
+                .map_err(|e| anyhow!("PDF 读取失败：{e}"))?;
+            ensure!(bytes.starts_with(b"%PDF-"), "站点返回的不是 PDF");
+            ensure!(
+                bytes.len() >= 128 && bytes.windows(5).any(|window| window == b"%%EOF"),
+                "站点返回的 PDF 不完整"
+            );
+            return Ok(bytes.to_vec());
+        }
+        let retry_after = response
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .unwrap_or(1)
+            .clamp(1, 5);
+        let body = response.text().await.unwrap_or_default();
+        let detail = body.trim().chars().take(120).collect::<String>();
+        if attempt == 0 && matches!(status.as_u16(), 429 | 502 | 503 | 504) {
+            // 渲染槽短暂忙或网关抖动：等一小会儿重试一次，不让整包直接退回长退避。
+            tokio::time::sleep(Duration::from_secs(retry_after)).await;
+            continue;
+        }
+        return Err(anyhow!(
+            "站点 HTTP {}{}",
+            status.as_u16(),
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!("：{detail}")
+            }
+        ));
+    }
+    Err(anyhow!("站点 PDF 暂时不可用"))
 }
 
 /// 只删「文件时间超过保留天数 + App 已核对出纸 + 不在打印预览中」的 PDF。
@@ -4784,7 +4890,8 @@ mod tests {
     use super::{
         Delivery, Event, Handoff, Inbox, Meta, PDF_KEEP, PackItem, PendingPack, Pdf, Seen,
         Status, StoredPdf, Subscription, awaiting_summary, card, ensure_pack_file, load_pack_sources,
-        loose_arg, new_order_summary, order_type, pack_name, paper_name, paper_rel_path,
+        load_pack_sources_split, loose_arg, new_order_summary, order_type, pack_name, paper_name,
+        paper_rel_path,
         paper_summary, retire_pack, select_pending_items, sequence_chunks, should_push,
         status_text, watch_pdfs, work_order_pending, work_summary,
     };
@@ -5775,6 +5882,45 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(restored.len(), 1, "手动撤销打印后应再次进包");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn unavailable_delivery_does_not_block_boards_in_auto_pack() {
+        let root = temp_paper_root("tolerant");
+        let board = item(
+            "101",
+            "物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf",
+            "2026-12/物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf",
+            1797304044,
+        );
+        std::fs::write(root.join(&board.path), sample_pdf("board")).unwrap();
+        let mut delivery = item(
+            "103",
+            "物产-看板件配送单-盖板-RLN3.pdf",
+            "2026-12/物产-看板件配送单-盖板-RLN3.pdf",
+            1797304050,
+        );
+        delivery.kind = "delivery".into();
+        let config = super::Config {
+            site_url: "http://127.0.0.1:9/".into(),
+            access_token: "token".into(),
+            ..Default::default()
+        };
+        let (blobs, loaded, failed) =
+            load_pack_sources_split(&config, &root, &[board.clone(), delivery.clone()], true)
+                .await
+                .unwrap();
+        assert_eq!(blobs.len(), 1, "排序单照常合入");
+        assert_eq!(loaded[0].id, "101");
+        assert_eq!(failed.len(), 1, "配送单单独记失败");
+        assert!(failed[0].0.contains("看板件配送单"));
+        assert!(
+            load_pack_sources_split(&config, &root, &[board, delivery], false)
+                .await
+                .is_err(),
+            "手动合并保持严格，缺文件直接报错"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
