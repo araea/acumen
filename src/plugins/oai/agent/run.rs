@@ -23,9 +23,6 @@ use crate::plugins::oai::LOG_TARGET;
 /// 一轮里 `view_image` 最多看几张：每张图都是下一次请求里实打实的输入。
 const MAX_VIEWS: usize = 12;
 
-/// 历史里最近几条回复带上「用过哪些工具」的过程记录。
-const DIGESTS: usize = 4;
-
 /// 房间历史展开进请求的字数上限（图按 [`compact`] 的折算计）。
 ///
 /// 房间历史本身不删（编辑、删除、重新生成都按序号指着它），但每一轮都整份重发它是最
@@ -876,18 +873,15 @@ impl Context {
             .rev()
             .nth(HISTORY_IMAGES - 1)
             .unwrap_or(0);
-        // 只给最近几条回复配上过程记录：更早的早就过时，带着只是占上下文。
-        let digest_from = history
-            .iter()
-            .enumerate()
-            .filter(|(_, message)| message.role == "assistant" && !message.work.is_empty())
-            .map(|(index, _)| index)
-            .rev()
-            .nth(DIGESTS - 1)
-            .unwrap_or(0);
+        // 过程记录全部保留：按「最近 N 条」丢掉旧摘要会让历史前缀在某个旧位置
+        // 突然缺一段，DeepSeek 的前缀缓存从那里往后全部失效。工具摘要是历史的一
+        // 部分，存下来就原样重放，每轮只增加几十个字。
         for (index, message) in history.iter().enumerate() {
             match message.role.as_str() {
                 "user" => {
+                    if !message.note.is_empty() {
+                        messages.push(user_note(&message.note));
+                    }
                     // 历史里的图片与这一条一样处理：先转成模型收得下的 data URL。
                     // 公共历史里标出说话人（见 [`ChatMessage::from`]）：别人说过的话不能算到眼前这个人头上。
                     let text = if message.from.is_empty() || run.seat.is_none_or(|seat| seat.private) {
@@ -913,7 +907,7 @@ impl Context {
                         messages.push(Message::assistant(clean));
                         // 那一轮用过的工具另成一条系统记录，而不是缀在回复末尾：缀在末尾，
                         // 模型会把它当成自己回复的格式，照着往每条回复后面续。
-                        if !message.work.is_empty() && index >= digest_from {
+                        if !message.work.is_empty() {
                             messages.push(user_note(&format!(
                                 "（系统记录，用户看不到：你上面那轮回复之前用过这些工具——{}。要接着做、或用户问起「刚才」，以它为线索；回复里不要提这条记录。）",
                                 message.work
@@ -925,16 +919,20 @@ impl Context {
             }
         }
 
-        // 自动取回的现场快照放在这里：在历史之后、身份注记与用户这句话之前，
-        // 既不会让系统提示词前缀每轮失效，又能让模型一上来就知道群里此刻在聊什么。
-        if let Some(note) = run.context_note.filter(|note| !note.trim().is_empty()) {
-            messages.push(user_note(note));
-        }
         // 谁在说话：单独一条注记放在用户这句话之前。正文是客人也能写的东西，身份不能放在里面。
+        // 这条注记会随用户消息一起存进历史（`ChatMessage::note`），下一轮原样放回，
+        // 前缀缓存才不会在每一轮的第一句就断掉。
         if let Some(seat) = run.seat {
             messages.push(user_note(&seat.asker.note(&seat.place(), seat.origin)));
         }
-        let content = user_content(run.prompt, run.images).await;
+        // 公共历史里的用户消息带说话人前缀，眼前这一句也带同样的前缀，下一轮展开时
+        // 才是同一条消息、同一个前缀。
+        let prompt_text = if run.seat.is_some_and(|seat| !seat.private) {
+            format!("〔{}〕{}", run.seat.expect("刚检查过").asker.tag(), run.prompt)
+        } else {
+            run.prompt.to_string()
+        };
+        let content = user_content(&prompt_text, run.images).await;
         let content = if content.is_empty() {
             // 只发了图片、或者引用加空正文：给模型一句能落地的话，别让请求空着。
             vec![UserContent::Text(Text::new("请看图片。"))]

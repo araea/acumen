@@ -3045,7 +3045,7 @@
       silence_relief_per_10min: "冷却与频率", debounce_seconds: "消息合并与判定间隔",
       gate_timeout_seconds: "等待与输入速度", search_enabled: "搜索与回应",
     },
-    oai: { agent_default_model: "模型与权限", plain_text_max_chars: "回复版式", image_models: "图像与音乐", video_models: "视频与媒体超时" },
+    oai: { agent_default_model: "模型与权限", agent_default_thinking: "模型与权限", plain_text_max_chars: "回复版式", image_models: "图像与音乐", video_models: "视频与媒体超时" },
     ai_news: {
       groups: "接收人与来源", limit: "筛选与去重", summary_max_chars: "摘要与链接", image_enabled: "卡片与转发",
       send_interval_seconds: "发送与模型榜", realtime_enabled: "实时快报", brief_enabled: "定时推送",

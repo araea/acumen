@@ -433,7 +433,7 @@ async fn run_task(job: &Job, bot: &Bot, tardy: &str) -> anyhow::Result<()> {
         job.body,
         if job.owner { "号主" } else { &job.name }
     );
-    let hist = vec![super::types::ChatMessage::new("user", &prompt, vec![])];
+    let mut hist = vec![super::types::ChatMessage::new("user", &prompt, vec![])];
     let seat = super::agent::Seat {
         room: job.room.clone(),
         asker: super::agent::Asker {
@@ -449,6 +449,7 @@ async fn run_task(job: &Job, bot: &Bot, tardy: &str) -> anyhow::Result<()> {
         tasks: true,
         public: false,
     };
+    hist[0].note = seat.asker.note(&seat.place(), seat.origin);
     // 到点办事的地方就是它要说话的地方：群里是那个群，私聊是这个人。
     let place = match (&job.group, job.private) {
         (Some(group), _) => Some(super::chat::Place::group(group.clone())),

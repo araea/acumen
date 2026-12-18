@@ -656,6 +656,7 @@ fn label_list(name: &str) -> &'static [(&'static str, &'static str)] {
         ],
         "oai" => &[
             ("agent_default_model", "默认模型"),
+            ("agent_default_thinking", "deepseek-flash 默认思考强度"),
             ("agent_owner_only", "全量工具仅限号主"),
             ("request_timeout_seconds", "回复超时"),
             ("request_stall_seconds", "无响应超时"),

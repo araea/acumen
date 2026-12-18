@@ -16,6 +16,10 @@ pub struct ChatMessage {
     /// 一间房的公共历史是大家共用的，下一轮展开时不标出说话人，模型就会把别人说过的话算到眼前这个人头上。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub from: String,
+    /// 隐藏的平台系统注记（谁在说话、在哪儿）。只给模型看，导出与界面不展示；
+    /// 下一轮原样放回，请求前缀才能与上一轮逐字一致命中上下文缓存。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 impl ChatMessage {
@@ -27,6 +31,7 @@ impl ChatMessage {
             timestamp: chrono::Local::now().timestamp(),
             work: String::new(),
             from: String::new(),
+            note: String::new(),
         }
     }
 
@@ -39,6 +44,7 @@ impl ChatMessage {
         self.work = work;
         self
     }
+
 }
 
 /// 房间手边有哪些工具。
@@ -422,6 +428,18 @@ impl TraceStep {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_note_roundtrips_and_stays_out_of_plain_messages() {
+        let mut msg = ChatMessage::new("user", "你好", Vec::new());
+        msg.note = "系统注记".into();
+        let raw = serde_json::to_string(&msg).unwrap();
+        assert!(raw.contains("系统注记"));
+        let back: ChatMessage = serde_json::from_str(&raw).unwrap();
+        assert_eq!(back.note, "系统注记");
+        let plain = serde_json::to_string(&ChatMessage::new("assistant", "在", Vec::new())).unwrap();
+        assert!(!plain.contains("\"note\""));
+    }
 
     #[test]
     fn thinking_aliases_and_flash_default() {

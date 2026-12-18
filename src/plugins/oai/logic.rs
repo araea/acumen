@@ -757,6 +757,11 @@ async fn chat(
     let prompt = if prompt.is_empty() && !guest_files.is_empty() { "请查看随附文件。" } else { prompt };
     // 公共历史是大家共用的：把说话人记在每句话上，下一轮展开时才不会张冠李戴。
     let from = if !media && !is_priv_ctx { asker.tag() } else { String::new() };
+    let place_text = match event.group_id() {
+        Some(group) => format!("地点：QQ 群 {group}，房间「{name}」"),
+        None => format!("地点：私聊，房间「{name}」"),
+    };
+    let asker_note = asker.note(&place_text, super::agent::Origin::Asked);
 
     if !temp_mode {
         let busy = mgr.generating.read().await.is_generating(name, is_priv_ctx, &uid);
@@ -790,7 +795,11 @@ async fn chat(
         return;
     }
     let (hist, gen_id) = if temp_mode {
-        (prepare_history(&[], prompt, &imgs, regen, ""), 0)
+        let mut hist = prepare_history(&[], prompt, &imgs, regen, "");
+        if let Some(last) = hist.iter_mut().rev().find(|message| message.role == "user") {
+            last.note = asker_note.clone();
+        }
+        (hist, 0)
     } else {
         let mut config = mgr.config.write().await;
         let Some(current) = config.agents.iter_mut().find(|a| a.name == name) else {
@@ -802,7 +811,10 @@ async fn chat(
             busy_notice(ctx, writer, &event, mgr, name, is_priv_ctx, &uid).await;
             return;
         };
-        let hist = prepare_history(current.history(is_priv_ctx, &uid), prompt, &imgs, regen, &from);
+        let mut hist = prepare_history(current.history(is_priv_ctx, &uid), prompt, &imgs, regen, &from);
+        if let Some(last) = hist.iter_mut().rev().find(|message| message.role == "user") {
+            last.note = asker_note.clone();
+        }
         *current.history_mut(is_priv_ctx, &uid) = hist.clone();
         if let Err(error) = mgr.save(&mut config) {
             mgr.generating
@@ -1392,7 +1404,14 @@ pub(super) async fn respond(
             thinking.as_deref(),
             search.enabled && agent.tools.web(),
             hist.len() <= 1,
-        );
+        )
+        .map(|mut native| {
+            // 房间把日期/所在地/语言写进系统提示词：原生 `latest_reminder` 会插在
+            // 当前 user 前，下一轮历史里没有它，前缀就断在那一句；写进系统提示词
+            // 一天只变一次，整个会话与工具循环的前缀都能逐字命中缓存。
+            native.latest_reminder = false;
+            native
+        });
         let result = super::agent::conversation(
             api_base,
             api_key,
