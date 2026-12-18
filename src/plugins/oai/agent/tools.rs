@@ -164,7 +164,7 @@ pub(crate) fn is_side_effecting(name: &str) -> bool {
 pub(crate) fn parallel_safe(name: &str) -> bool {
     matches!(
         name,
-        "read" | "glob" | "grep" | "view_image" | "web_search" | "web_fetch"
+        "read" | "glob" | "grep" | "view_image" | "web_search" | "web_fetch" | "delegate"
     )
 }
 
@@ -412,10 +412,10 @@ fn is_image_path(path: &std::path::Path) -> bool {
 }
 
 /// 单次读入的字符上限。
-const MAX_READ: usize = 60_000;
+const MAX_READ: usize = 120_000;
 
 /// 单行最多交出这么多字符：压缩过的 JS、一整行的 JSON 能有几 MB，一行就撑满上限。
-const MAX_LINE: usize = 2_000;
+const MAX_LINE: usize = 4_000;
 
 /// 读文本文件；读到的是图片就直接把图附上（与 `view_image` 同一条路），不必让模型再换个工具。
 async fn read(args: &Value, run: &super::AgentRun<'_>) -> ToolOutput {
@@ -549,7 +549,7 @@ async fn edit(args: &Value, run: &super::AgentRun<'_>) -> anyhow::Result<String>
 }
 
 /// 匹配结果条数上限。
-const MAX_MATCHES: usize = 200;
+const MAX_MATCHES: usize = 400;
 
 /// 目录遍历的墙钟上限：从 `/` 起手的一次 `**` 能把这条线程占上很久。
 const WALK_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
@@ -820,12 +820,12 @@ fn spec(name: &str, direct: bool) -> Option<ToolDefinition> {
     }
     let (description, parameters) = match name {
         "bash" => (
-            "在本机执行一条 bash 命令，返回合并后的 stdout 与 stderr。命令在你当前的工作目录里运行，环境变量已带好，没有交互输入（要确认的命令加 -y 之类）。有超时（默认 120 秒，可用 timeout_seconds 指定，最多 600 秒）；更久的活用 `setsid nohup … > 日志 2>&1 &` 放后台。输出过长会留头尾、省略中间，完整输出另存成文件并给出路径。非零退出会把状态码和输出一起告诉你。看文件内容用 read、找文件用 glob、搜内容用 grep，比 cat / find / grep 命令更省事。",
+            "在本机执行一条 bash 命令，返回合并后的 stdout 与 stderr。命令在你当前的工作目录里运行，环境变量已带好，没有交互输入（要确认的命令加 -y 之类）。有超时（默认 180 秒，可用 timeout_seconds 指定，最多 1800 秒）；更久的活用 `setsid nohup … > 日志 2>&1 &` 放后台。输出过长会留头尾、省略中间，完整输出另存成文件并给出路径。非零退出会把状态码和输出一起告诉你。看文件内容用 read、找文件用 glob、搜内容用 grep，比 cat / find / grep 命令更省事。",
             json!({
                 "type": "object",
                 "properties": {
                     "command": {"type": "string", "description": "要执行的命令"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600, "description": "超时秒数，默认 120"}
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 1800, "description": "超时秒数，默认 180"}
                 },
                 "required": ["command"]
             }),
@@ -879,7 +879,7 @@ fn spec(name: &str, direct: bool) -> Option<ToolDefinition> {
             }),
         ),
         "glob" => (
-            "按通配符找文件，例如 `**/*.rs`、`src/*.toml`、`*`（列一个目录）。返回相对搜索目录、排好序的路径，最多 200 条。",
+            "按通配符找文件，例如 `**/*.rs`、`src/*.toml`、`*`（列一个目录）。返回相对搜索目录、排好序的路径，最多 400 条。",
             json!({
                 "type": "object",
                 "properties": {
@@ -890,7 +890,7 @@ fn spec(name: &str, direct: bool) -> Option<ToolDefinition> {
             }),
         ),
         "grep" => (
-            "在目录（或单个文件）里按正则搜索文件内容，返回 `路径:行号: 内容`（路径相对搜索目录），最多 200 处，末尾写明共几处、几个文件。跳过二进制文件、隐藏目录、target 与 node_modules。glob 限定文件名（如 `*.md`），context 带上前后几行，免得再 read 一遍。",
+            "在目录（或单个文件）里按正则搜索文件内容，返回 `路径:行号: 内容`（路径相对搜索目录），最多 400 处，末尾写明共几处、几个文件。跳过二进制文件、隐藏目录、target 与 node_modules。glob 限定文件名（如 `*.md`），context 带上前后几行，免得再 read 一遍。",
             json!({
                 "type": "object",
                 "properties": {
@@ -900,13 +900,13 @@ fn spec(name: &str, direct: bool) -> Option<ToolDefinition> {
                     "ignore_case": {"type": "boolean", "description": "不分大小写"},
                     "literal": {"type": "boolean", "description": "pattern 按字面匹配，不当正则"},
                     "context": {"type": "integer", "minimum": 0, "maximum": 10, "description": "每处命中前后各带几行"},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "最多返回几处，默认 200"}
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 400, "description": "最多返回几处，默认 400"}
                 },
                 "required": ["pattern"]
             }),
         ),
         "view_image" => (
-            "看一张图：本机图片文件（你刚用 bash 画的图表、截图、下载的图）或公网图片链接，图会附在下一条消息里，你直接看就行。用来核对自己画的东西有没有画坏（字有没有挤在一起、数据对不对）、看用户给的链接里是什么。支持 PNG / JPEG / GIF / WebP / SVG；每一轮最多看 6 张，别拿它翻整个目录。read 读不了图片，看图用它。",
+            "看一张图：本机图片文件（你刚用 bash 画的图表、截图、下载的图）或公网图片链接，图会附在下一条消息里，你直接看就行。用来核对自己画的东西有没有画坏（字有没有挤在一起、数据对不对）、看用户给的链接里是什么。支持 PNG / JPEG / GIF / WebP / SVG；每一轮最多看 12 张，别拿它翻整个目录。read read 读到图片也会自动附图，看图也可靠它。",
             json!({
                 "type": "object",
                 "properties": {
@@ -916,7 +916,7 @@ fn spec(name: &str, direct: bool) -> Option<ToolDefinition> {
             }),
         ),
         "delegate" => (
-            "把一件相对独立的子任务交给一个全新的助手去做：它自己搜、自己读文件、自己跑命令，做完把结论交回来。它看不到你们的对话，task 里要把背景、要查什么、要什么形式的结论都写清楚。适合要翻很多页面或文件才能回答的调研，以及几件互不相干、不必共享对话上下文的事。一两步就能做完的事自己做更快，别委派。它不能发群消息、不能再委派，也没法回头问你；每轮最多委派 6 次，每次最多跑 150 秒。它交回的是转述，关键数字与出处有疑问时自己再核一次。",
+            "把一件相对独立的子任务交给一个全新的助手去做：它自己搜、自己读文件、自己跑命令，做完把结论交回来。它看不到你们的对话，task 里要把背景、要查什么、要什么形式的结论都写清楚。适合要翻很多页面或文件才能回答的调研，以及几件互不相干、不必共享对话上下文的事。一两步就能做完的事自己做更快，别委派。它不能发群消息、不能再委派，也没法回头问你；每轮最多委派 12 次，每次最多跑 180 秒。它交回的是转述，关键数字与出处有疑问时自己再核一次。",
             json!({
                 "type": "object",
                 "properties": {

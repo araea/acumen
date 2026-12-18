@@ -13,14 +13,14 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
 /// 交给模型的输出上限（字符）；超出部分从中间省略。
-const MAX_OUTPUT: usize = 32_000;
+const MAX_OUTPUT: usize = 48_000;
 /// 读取阶段的字节上限。比交付上限宽松得多，是为了让「中间省略」能同时留下
 /// 命令开头的报错与结尾的结果——边读边砍只会把尾巴整段丢掉。
-const MAX_COLLECT: usize = 1024 * 1024;
+const MAX_COLLECT: usize = 4 * 1024 * 1024;
 
 /// 单条命令的默认与最长时限（秒）。
-const DEFAULT_TIMEOUT: u64 = 120;
-const MAX_TIMEOUT: u64 = 600;
+const DEFAULT_TIMEOUT: u64 = 180;
+const MAX_TIMEOUT: u64 = 1800;
 
 /// 跑得比这久的命令在回执里写上用时：模型据此知道下次该不该放到后台。
 const SLOW: std::time::Duration = std::time::Duration::from_secs(20);

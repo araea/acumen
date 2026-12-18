@@ -425,7 +425,7 @@ impl<'a> AgentRun<'a> {
             prompt: "",
             images: &[],
             documents: &[],
-            max_steps: 24,
+            max_steps: 64,
             figures: false,
             rescue: false,
             deadline: None,
@@ -501,7 +501,7 @@ fn compact_room_context(value: &Value) -> Option<String> {
         }
     }
     if let Some(messages) = value.get("messages").and_then(Value::as_array) {
-        let start = messages.len().saturating_sub(12);
+        let start = messages.len().saturating_sub(8);
         let recent: Vec<Value> = messages[start..]
             .iter()
             .map(|message| {
@@ -516,8 +516,8 @@ fn compact_room_context(value: &Value) -> Option<String> {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .trim();
-                let text: String = if text.chars().count() > 240 {
-                    let mut cut: String = text.chars().take(240).collect();
+                let text: String = if text.chars().count() > 160 {
+                    let mut cut: String = text.chars().take(160).collect();
                     cut.push('…');
                     cut
                 } else {
@@ -533,8 +533,8 @@ fn compact_room_context(value: &Value) -> Option<String> {
         return None;
     }
     let mut body = serde_json::to_string(&Value::Object(out)).ok()?;
-    if body.chars().count() > 6_000 {
-        body = body.chars().take(6_000).collect::<String>();
+    if body.chars().count() > 2_000 {
+        body = body.chars().take(2_000).collect::<String>();
         body.push_str("…（现场过长已截断，完整内容用 satori_context）");
     }
     Some(format!(
@@ -728,8 +728,8 @@ mod tests {
         assert!(note.contains("最近一句"));
         assert!(!note.contains("catalog"));
         assert!(!note.contains("should"));
-        assert!(note.chars().count() <= 6_200);
-        assert!(!note.contains(&"字".repeat(300)));
+        assert!(note.chars().count() <= 2_200);
+        assert!(!note.contains(&"字".repeat(200)));
         assert!(compact_room_context(&json!({})).is_none());
     }
 }

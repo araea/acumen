@@ -453,7 +453,7 @@ pub(super) async fn describe(
     ];
     let raw = tokio::time::timeout(
         AVATAR_TIMEOUT,
-        crate::plugins::oai::llm::complete(api_base, api_key, model, messages, None),
+        crate::plugins::oai::llm::complete(api_base, api_key, model, messages, Some("off")),
     )
     .await
     .map_err(|_| anyhow::anyhow!("看头像超时"))??;

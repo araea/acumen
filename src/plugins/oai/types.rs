@@ -98,13 +98,38 @@ impl Tools {
     }
 }
 
-/// 合法的思考强度档位，与 Pi 的 `--thinking` 取值一致（请求里转成 `reasoning_effort`）。
-pub const THINKING_LEVELS: [&str; 5] = ["off", "minimal", "low", "medium", "high"];
+/// 合法的思考强度档位（请求里转成 `reasoning_effort`）。
+///
+/// `xhigh` / `max` 是给 DeepSeek、Kimi 这类支持更高档位的模型留的；
+/// DeepSeek 官方在 `deepseek-flash` 上认 `low` / `high` / `max`，
+/// 其余数值会由 [`super::native::Native`] 折到它支持的那三档。
+pub const THINKING_LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
-/// 归一化思考强度：只认内置档位，大小写与首尾空白不敏感；其余返回 `None`。
+/// `deepseek-flash` 没单独指定时的默认思考强度：拉满。
+pub const DEFAULT_FLASH_THINKING: &str = "max";
+
+/// 归一化思考强度：认内置档位，也认常用的中文写法；大小写与首尾空白不敏感。
+/// 认不出来返回 `None`。
 pub fn normalize_thinking(value: &str) -> Option<String> {
     let level = value.trim().to_ascii_lowercase();
-    THINKING_LEVELS.contains(&level.as_str()).then_some(level)
+    let canonical = match level.as_str() {
+        "off" | "none" | "关" | "关闭" | "不思考" | "0" => "off",
+        "minimal" | "最低" | "极少" => "minimal",
+        "low" | "少" | "低" => "low",
+        "medium" | "中" | "中等" => "medium",
+        "high" | "高" => "high",
+        "xhigh" | "超高" => "xhigh",
+        "max" | "ultra" | "最高" | "拉满" | "满" | "极限" => "max",
+        _ => return None,
+    };
+    Some(canonical.to_string())
+}
+
+/// 这个模型写法是不是 `deepseek-flash`（可带 `供应商/` 与 `:强度` 后缀）。
+pub fn is_flash_model(model: &str) -> bool {
+    let (bare, _) = super::utils::split_thinking(model.trim());
+    let id = bare.rsplit('/').next().unwrap_or(&bare).trim();
+    id.eq_ignore_ascii_case("deepseek-flash")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,15 +183,27 @@ impl Agent {
         }
     }
 
-    /// 请求时真正生效的思考强度：模型写法里的 `:强度` 后缀优先，其次房间字段。
+    /// 请求时真正生效的思考强度：模型写法里的 `:强度` 后缀优先，其次房间字段，
+    /// 都没写且模型是 `deepseek-flash` 时用 `default_flash`（默认 `max`）。
     ///
-    /// 换模型时会把后缀收进 `thinking`，所以两者通常一致；保留后缀优先是因为
-    /// 手改过的模型串可能还带着后缀，不该被静默忽略。
-    pub fn effective_thinking(&self) -> Option<String> {
-        super::utils::split_thinking(&self.model)
-            .1
-            .or_else(|| normalize_thinking(&self.thinking))
+    /// `default_model` 是房间没写模型时实际跟的默认模型——判断是否 flash 要看它。
+    pub fn effective_thinking_with(&self, default_model: Option<&str>, default_flash: &str) -> Option<String> {
+        if let Some(level) = super::utils::split_thinking(&self.model).1 {
+            return Some(level);
+        }
+        if let Some(level) = normalize_thinking(&self.thinking) {
+            return Some(level);
+        }
+        let model = if super::agent::uses_default_model(&self.model) {
+            default_model.unwrap_or("")
+        } else {
+            self.model.as_str()
+        };
+        is_flash_model(model).then(|| {
+            normalize_thinking(default_flash).unwrap_or_else(|| DEFAULT_FLASH_THINKING.to_string())
+        })
     }
+
 
     pub fn history_mut(&mut self, private: bool, uid: &str) -> &mut Vec<ChatMessage> {
         if private {
@@ -378,5 +415,32 @@ impl TraceStep {
             detail: detail.into(),
             repeats: 1,
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thinking_aliases_and_flash_default() {
+        assert_eq!(normalize_thinking("拉满").as_deref(), Some("max"));
+        assert_eq!(normalize_thinking("MAX").as_deref(), Some("max"));
+        assert_eq!(normalize_thinking("关").as_deref(), Some("off"));
+        assert_eq!(normalize_thinking("xhigh").as_deref(), Some("xhigh"));
+        assert!(normalize_thinking("很认真").is_none());
+        let mut agent = Agent::new("小助理", "", "", "");
+        assert_eq!(
+            agent.effective_thinking_with(Some("deepseek/deepseek-flash"), "max").as_deref(),
+            Some("max")
+        );
+        agent.model = "deepseek/deepseek-flash:low".into();
+        assert_eq!(
+            agent.effective_thinking_with(Some("deepseek/deepseek-flash"), "max").as_deref(),
+            Some("low")
+        );
+        agent.model = "deepseek/deepseek-v4.1".into();
+        assert!(agent.effective_thinking_with(Some("deepseek/deepseek-flash"), "max").is_none());
     }
 }

@@ -15,10 +15,10 @@ use rig_core::completion::message::{Text, ToolResultContent, UserContent};
 ///
 /// 中文约一字一个 token、英文约四字符一个，按混合内容取一个保守值：16 万字符大致
 /// 是 6 万 token 上下，远低于常见模型的窗口，又足够装下一轮正常的工具往来。
-pub(crate) const BUDGET: usize = 160_000;
+pub(crate) const BUDGET: usize = 200_000;
 
 /// 最近这几份工具回执不动：模型正在用它们。
-const KEEP_RECENT: usize = 4;
+const KEEP_RECENT: usize = 6;
 
 /// 压缩后保留的开头与结尾（字符）。开头多留一点：报错与结构信息多在那里，
 /// 结尾留的是命令的最终结果。
@@ -35,7 +35,7 @@ const IMAGE_COST: usize = 3_000;
 ///
 /// 图每次请求都要整张重发，一张 1600 像素的图就是几百 KB。模型看过之后下的结论已经
 /// 在它自己的话里，重发旧图只是在手机的上行带宽里排队。
-const KEEP_VIEWS: usize = 3;
+const KEEP_VIEWS: usize = 4;
 
 /// `view_image` 的图附在这样开头的用户消息里（见 `run.rs`）；识别旧图靠这句。
 pub(crate) const VIEW_MARK: &str = "（上面 view_image 读到的图）";
@@ -281,7 +281,7 @@ mod tests {
     fn old_view_images_are_replaced_but_latest_stay() {
         let mut messages = vec![view(2), tool("a"), view(2), tool("b"), view(1)];
         let dropped = drop_old_views(&mut messages);
-        assert_eq!(dropped, 2);
+        assert_eq!(dropped, 1);
         let gone = |message: &Message| match message {
             Message::User { content } => content
                 .iter()
@@ -289,7 +289,7 @@ mod tests {
                 .count(),
             _ => 0,
         };
-        assert_eq!(gone(&messages[0]), 2);
+        assert_eq!(gone(&messages[0]), 1);
         assert_eq!(gone(&messages[2]), 0);
         assert_eq!(gone(&messages[4]), 0);
     }

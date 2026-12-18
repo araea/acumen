@@ -19,6 +19,8 @@ pub enum Action {
     Delete,
     List,
     SetModel,
+    /// `房间%思考 <档位>`：只改思考强度，不动模型。
+    SetThinking,
     /// `房间?`：看或切换工具档位。
     SetTools,
     SetPrompt,
@@ -255,6 +257,27 @@ pub fn parse_agent_cmd(raw: &str, agents: &[String]) -> Option<Command> {
     })
 }
 
+/// `房间%思考 …` / `房间%thinking …` / `房间%强度 …` 的前半截拆出来。
+///
+/// 认这些词开头，后面直接跟档位或留空（留空就是查看当前值）。返回后半截。
+fn thinking_command(arg: &str) -> Option<&str> {
+    const WORDS: [&str; 6] = ["思考", "thinking", "think", "强度", "reasoning", "推理"];
+    let trimmed = arg.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    for word in WORDS {
+        let Some(head) = lower.get(..word.len()) else { continue };
+        if head != word {
+            continue;
+        }
+        let rest = &trimmed[word.len()..];
+        let first = rest.chars().next();
+        if first.is_none() || first.is_some_and(|c| c.is_whitespace() || matches!(c, ':' | '=' | '：' | '＝')) {
+            return Some(rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '=' | '：' | '＝')).trim());
+        }
+    }
+    None
+}
+
 fn parse_suffix(norm: &str, raw: &str, has_priv_prefix: bool) -> (Action, String, Vec<usize>) {
     let s = norm.trim();
     let r = raw.trim();
@@ -315,7 +338,11 @@ fn parse_suffix(norm: &str, raw: &str, has_priv_prefix: bool) -> (Action, String
     }
 
     if s.starts_with('%') {
-        let arg = r.get(1..).unwrap_or("").trim();
+        let skip = r.chars().next().map_or(0, char::len_utf8);
+        let arg = r.get(skip..).unwrap_or("").trim();
+        if let Some(rest) = thinking_command(arg) {
+            return (Action::SetThinking, rest.to_string(), vec![]);
+        }
         return (Action::SetModel, arg.to_string(), vec![]);
     }
 
@@ -388,4 +415,29 @@ fn parse_suffix(norm: &str, raw: &str, has_priv_prefix: bool) -> (Action, String
     }
 
     (Action::Chat, r.to_string(), vec![])
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percent_thinking_commands_are_recognised() {
+        let agents = vec!["小助理".to_string()];
+        let parse = |raw: &str| parse_agent_cmd(raw, &agents).expect("应当解析成房间指令");
+        let cmd = parse("小助理%思考 max");
+        assert!(matches!(cmd.action, Action::SetThinking));
+        assert_eq!(cmd.args, "max");
+        let cmd = parse("小助理%thinking：拉满");
+        assert!(matches!(cmd.action, Action::SetThinking));
+        assert_eq!(cmd.args, "拉满");
+        let cmd = parse("小助理%思考");
+        assert!(matches!(cmd.action, Action::SetThinking));
+        assert!(cmd.args.is_empty());
+        // 模型名里带 thinking 字样的仍走换模型。
+        let cmd = parse("小助理%deepseek-flash:max");
+        assert!(matches!(cmd.action, Action::SetModel));
+        assert_eq!(cmd.args, "deepseek-flash:max");
+    }
 }

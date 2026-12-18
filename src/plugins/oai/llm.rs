@@ -52,6 +52,7 @@ fn reasoning_effort(level: &str) -> Option<&'static str> {
         "medium" => "medium",
         "high" => "high",
         "xhigh" => "xhigh",
+        "max" | "ultra" => "max",
         _ => return None,
     })
 }
@@ -131,10 +132,12 @@ pub(crate) fn inject_extras(
     else {
         return;
     };
-    // 最后一条消息就是那条 user：此时插 latest_reminder 才不会夹进工具调用中间。
-    let trailing_is_user = last_user + 1 == messages.len();
-    let inserted = reminder.is_some() && trailing_is_user;
-    if let Some(rem) = reminder.filter(|_| trailing_is_user) {
+    // 插在本轮那条 user 消息之前。工具循环的后续请求里，这条 user 后面多了
+    // assistant(tool_calls) 与 tool 回执，但它仍是最后一条真正的 user——继续插在
+    // 同一位置，请求前缀才与上一步逐字一致，DeepSeek 的上下文缓存才能整段命中。
+    // latest_reminder 紧贴在 user 前面、不是夹在 tool_use 与 tool_result 中间。
+    let inserted = reminder.is_some();
+    if let Some(rem) = reminder {
         messages.insert(
             last_user,
             serde_json::json!({"role": "latest_reminder", "content": rem}),
@@ -292,10 +295,10 @@ mod tests {
             .any(|part| part == &json!({"type": "file", "file_id": "file-api-abc"})));
     }
 
-    /// 末尾已经是 assistant（工具循环里的那几步）：别插 latest_reminder，免得夹进
-    /// tool_use 与 tool_result 之间；文档块仍附到最后一条 user 上，模型继续读得到。
+    /// 末尾已经是 assistant（工具循环里的那几步）：`latest_reminder` 仍插在本轮那条
+    /// user 前面，与上一步逐字一致——前缀缓存才能整段命中；它也不夹在工具调用中间。
     #[test]
-    fn reminder_is_skipped_when_a_user_message_is_not_last() {
+    fn reminder_stays_before_the_current_user_during_tool_loop() {
         let cfg = super::super::native::DeepSeekConfig::default();
         let native = super::super::native::Native::resolve(
             &cfg,
@@ -314,16 +317,53 @@ mod tests {
         ];
         let mut request = request(history, Vec::new(), None, None, Some(&native));
         let model = native_model("https://api.deepseek.com/v1", "sk-test", "deepseek-flash");
-        inject_extras(&model, &mut request, &["file-api-xyz".to_string()], Some("2026-11-21,星期六,杭州,Web,中文"));
+        inject_extras(
+            &model,
+            &mut request,
+            &["file-api-xyz".to_string()],
+            Some("2026-11-21,星期六,杭州,Web,中文"),
+        );
         let body = body_of(request, &model);
         let messages = body["messages"].as_array().unwrap();
-        assert!(messages
-            .iter()
-            .all(|message| message["role"] != "latest_reminder"));
-        assert_eq!(messages[0]["role"], "user");
-        let parts = messages[0]["content"].as_array().unwrap();
+        assert_eq!(messages[0]["role"], "latest_reminder");
+        assert_eq!(messages[1]["role"], "user");
+        assert_eq!(messages[2]["role"], "assistant");
+        let parts = messages[1]["content"].as_array().unwrap();
         assert!(parts
             .iter()
             .any(|part| part == &json!({"type": "file", "file_id": "file-api-xyz"})));
     }
+    /// 工具循环的第二步与第一步共享逐字一致的前缀：`latest_reminder` 仍在同一条
+    /// user 消息前，DeepSeek 的上下文缓存才能从开头整段命中。
+    #[test]
+    fn tool_loop_request_keeps_the_same_prefix_for_prompt_cache() {
+        let cfg = super::super::native::DeepSeekConfig::default();
+        let native = super::super::native::Native::resolve(
+            &cfg,
+            "https://api.deepseek.com/v1",
+            "deepseek-flash",
+            Some("max"),
+            true,
+            false,
+        )
+        .unwrap();
+        let model = native_model("https://api.deepseek.com/v1", "sk-test", "deepseek-flash");
+        let reminder = "2026-11-21,星期六,杭州,Web,中文";
+        let encode = |messages: Vec<Message>| {
+            let mut request = request(messages, Vec::new(), None, None, Some(&native));
+            inject_extras(&model, &mut request, &[], Some(reminder));
+            let body = body_of(request, &model);
+            body["messages"].as_array().unwrap().clone()
+        };
+        let user = || Message::User {
+            content: vec![UserContent::Text(Text::new("帮我看看"))],
+        };
+        let first = encode(vec![user()]);
+        let second = encode(vec![user(), Message::assistant("我先看看")]);
+        assert_eq!(first.len(), 2);
+        assert_eq!(&second[..first.len()], &first[..]);
+        assert_eq!(first[0]["role"], "latest_reminder");
+        assert_eq!(first[1]["role"], "user");
+    }
+
 }

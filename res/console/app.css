@@ -11209,3 +11209,34 @@ label.lk-hit {
 @media (max-width: 599.98px) {
   .gl-finder { width: 100vw; }
 }
+
+/* —— 智能体房间：一行一间，模型与思考强度就地改 —— */
+.oai-room {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--zw-space-03);
+  cursor: default;
+}
+.oai-room::after { display: none; }
+.oai-room .item-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-02);
+}
+.oai-room-select {
+  max-width: 9.5rem;
+}
+.oai-room-select select {
+  font-size: var(--md-sys-typescale-label-large-size);
+}
+@media (max-width: 420px) {
+  .oai-room {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .oai-room-select {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+}

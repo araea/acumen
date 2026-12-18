@@ -8830,9 +8830,21 @@
       <button class="oai-hero" type="button" data-oai-open="@default">
         <span class="oai-hero-label">默认模型</span>
         <span class="oai-hero-value mono">${data.default_model || "未设置"}</span>
-        <span class="oai-hero-sub">${owner.missing ? "这家还没接好，房间会报错" : owner.label ? "走 " + owner.label + " · 没单独写模型的房间都用它" : "没单独写模型的房间都用它"}</span>
+        <span class="oai-hero-sub">${owner.missing ? "这家还没接好，房间会报错" : owner.label ? "走 " + owner.label + " · 没单独写模型的房间都用它" : "没单独写模型的房间都用它"} · 默认思考 ${data.default_thinking || "max"}</span>
         ${icon("chevron_right", "chevron")}
       </button>
+      ${(data.rooms || []).length
+        ? h`<ul class="group plate-list oai-list"><li>
+            <button class="item oai-row" type="button" data-oai-open>
+              <span class="tile oai-mono" data-hue="neutral" aria-hidden="true">${icon("forum")}</span>
+              <span class="item-content">
+                <span class="item-title">智能体房间<span class="oai-badge">${data.rooms.length} 间</span></span>
+                <span class="item-sub">默认思考 ${data.default_thinking || "max"} · 点开直接改每间房的思考强度</span>
+              </span>
+              <span class="item-trailing">${icon("chevron_right", "chevron")}</span>
+            </button>
+          </li></ul>`
+        : ""}
       ${data.providers.length
         ? h`<ul class="group plate-list oai-list">${data.providers.map((p) => h`<li>${oaiRow(p, "data-oai-open")}</li>`)}</ul>`
         : h`<p class="note">还没有接任何供应商。点「管理」加一家：DeepSeek 只要一把密钥。</p>`}
@@ -9018,9 +9030,36 @@
       <button class="oai-hero" type="button" data-oai-go="default">
         <span class="oai-hero-label">默认模型</span>
         <span class="oai-hero-value mono">${data.default_model || "未设置"}</span>
-        <span class="oai-hero-sub">${owner.missing ? "这家还没接好，先补上密钥或换一个" : owner.label ? "走 " + owner.label + " · 没单独写模型的房间都用它" : "没单独写模型的房间都用它"}</span>
+        <span class="oai-hero-sub">${owner.missing ? "这家还没接好，先补上密钥或换一个" : owner.label ? "走 " + owner.label + " · 没单独写模型的房间都用它" : "没单独写模型的房间都用它"} · 默认思考 ${data.default_thinking || "max"}</span>
         ${icon("chevron_right", "chevron")}
       </button>
+
+      ${(data.rooms || []).length
+        ? h`<section class="oai-block" aria-labelledby="oai-rooms-title">
+            <div class="oai-block-head">
+              <h3 class="oai-block-title" id="oai-rooms-title">智能体房间</h3>
+              <span class="oai-block-meta num">${data.rooms.length} 间 · 默认思考 ${data.default_thinking || "max"}</span>
+            </div>
+            <ul class="group plate-list oai-list oai-rooms">${data.rooms.map((room) => {
+              const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+              const shown = room.thinking_effective || data.default_thinking || "max";
+              return h`<li class="item oai-room">
+                ${oaiMono(room.name, room.name)}
+                <span class="item-content">
+                  <span class="item-title">${room.name}${room.thinking ? "" : h`<span class="oai-badge oai-badge-soft">默认</span>`}${room.media ? h`<span class="oai-badge oai-badge-soft">媒体</span>` : room.tools !== "无工具" ? h`<span class="oai-badge oai-badge-soft">${room.tools}</span>` : ""}</span>
+                  <span class="item-sub">${room.model_label || room.model}</span>
+                </span>
+                <span class="select oai-room-select">
+                  <select data-oai-room-thinking="${room.name}" aria-label="${room.name} 的思考强度，当前 ${shown}">
+                    <option value=""${attr(!room.thinking, "selected")}>跟随默认（${data.default_thinking || "max"}）</option>
+                    ${levels.map((level) => h`<option value="${level}"${attr(room.thinking === level, "selected")}>${level}</option>`)}
+                  </select>${icon("keyboard_arrow_down")}
+                </span>
+              </li>`;
+            })}</ul>
+            <p class="oai-fine">${icon("bolt")}<span>改完立刻生效，下一句就按新强度思考；群里也能发「房间%思考 max」。</span></p>
+          </section>`
+        : ""}
 
       ${!data.providers.length && deepseek
         ? h`<div class="oai-welcome">
@@ -9710,10 +9749,28 @@
     }
   }
 
+  async function oaiSetRoomThinking(name, thinking, control) {
+    if (oaiIsBusy(control)) return;
+    oaiBusy(control, true);
+    try {
+      const reply = await api("/oai/room", { method: "POST", body: { name, thinking } });
+      await oaiApply(reply);
+      paintOaiSheet();
+    } catch (error) {
+      if (error.status !== 401) snackbar(error.message, "error");
+      paintOaiSheet();
+    } finally {
+      if (control?.isConnected) oaiBusy(control, false);
+    }
+  }
+
   /* —— 事件 —— */
 
   async function oaiChange(event) {
     const target = event.target;
+    if (target.matches("[data-oai-room-thinking]")) {
+      return void (await oaiSetRoomThinking(target.dataset.oaiRoomThinking, target.value, target));
+    }
     if (target.matches("[data-oai-default]")) return void (await oaiSetDefault(target.value, target));
     if (target.matches("[data-oai-ping-model]")) {
       oai.pingModel.set(target.dataset.oaiPingModel, target.value);

@@ -160,20 +160,16 @@ impl Native {
         networking: bool,
         first: bool,
     ) -> Option<Self> {
-        // 没开联网、或两件服务端工具都关了，就整轮照旧：不声明工具，也不动思考与提示词。
-        // 额度与行为都只花在真正要查资料的轮次上。
-        if !cfg.enabled
-            || !networking
-            || (!cfg.web_search && !cfg.read_url)
-            || !official(api_base)
-            || !flash(model)
-        {
+        // 总闸、官方地址与模型三道闸决定走不走原生扩展；没开联网只是不声明托管联网工具，
+        // 思考强度与元信息仍走原生字段（否则官方 flash 在无工具/纯聊天轮次只剩引擎默认）。
+        if !cfg.enabled || !official(api_base) || !flash(model) {
             return None;
         }
         let effort = thinking.and_then(effort_of);
+        let online = networking && (cfg.web_search || cfg.read_url);
         Some(Self {
-            web_search: cfg.web_search,
-            read_url: cfg.read_url,
+            web_search: online && cfg.web_search,
+            read_url: online && cfg.read_url,
             thinking: cfg.thinking && effort.as_deref() != Some("none"),
             safety_check: cfg.safety_check,
             title: cfg.title && first,
@@ -523,6 +519,25 @@ pub(crate) const REFUSAL: &str = "这个我不方便答。";
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn thinking_stays_native_without_networking() {
+        let cfg = DeepSeekConfig::default();
+        let native = Native::resolve(
+            &cfg,
+            "https://api.deepseek.com/v1",
+            "deepseek-flash",
+            Some("max"),
+            false,
+            false,
+        )
+        .expect("没开联网也应保留原生思考字段");
+        assert!(!native.has_tools());
+        let body = native.params();
+        assert_eq!(body["thinking"], json!({"type": "enabled"}));
+        assert_eq!(body["reasoning_effort"], json!("max"));
+        assert!(body.get("tools").is_none());
+    }
 
     #[test]
     fn params_declare_hosted_tools_and_thinking() {

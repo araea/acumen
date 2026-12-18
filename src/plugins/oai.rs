@@ -123,6 +123,8 @@ pub(crate) struct OaiConfig {
     /// 房间没指定模型（留空）时用哪个模型，`oai 用 <模型>` 改的就是它。
     /// 写 `供应商/模型` 时按 `[oai.providers]` 取接口；留空则用 oai 的默认模型。
     pub(crate) agent_default_model: String,
+    /// 默认模型是 `deepseek-flash` 且房间没单独设思考强度时用哪一档；默认拉满 `max`。
+    pub(crate) agent_default_thinking: String,
     /// 全量档的房间（管家大人，以及 `房间?全量` 打开的）只给号主与机器人管理员（`[ctl] admins`）用。
     /// 全量档能读写文件、跑命令、发消息、管群，权限比联网、无工具两档高得多；开了以后别人叫它
     /// 只回一句说明（同一人十分钟内只说一次），另两档不受影响。
@@ -192,6 +194,7 @@ impl Default for OaiConfig {
         Self {
             enabled: true,
             agent_default_model: "deepseek/deepseek-flash".to_string(),
+            agent_default_thinking: types::DEFAULT_FLASH_THINKING.to_string(),
             agent_owner_only: false,
             request_timeout_seconds: 300,
             request_stall_seconds: 180,
@@ -245,6 +248,12 @@ impl OaiConfig {
     pub(crate) fn agent_default_model(&self) -> Option<&str> {
         let model = self.agent_default_model.trim();
         (!model.is_empty()).then_some(model)
+    }
+
+    /// `deepseek-flash` 房间没单独写思考强度时的默认档位；写错或留空回到 `max`。
+    pub(crate) fn agent_default_thinking(&self) -> String {
+        types::normalize_thinking(&self.agent_default_thinking)
+            .unwrap_or_else(|| types::DEFAULT_FLASH_THINKING.to_string())
     }
 
     pub(crate) fn plain_text_max_chars(&self) -> usize {

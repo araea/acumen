@@ -433,6 +433,8 @@ async fn butler_line(oai: &super::OaiConfig, mgr: &Manager) -> String {
 pub(crate) struct Overview {
     /// 默认模型（管家大人与没写模型的房间用的那个）。
     pub default_model: String,
+    /// 默认模型为 `deepseek-flash` 时的默认思考强度。
+    pub default_thinking: String,
     /// 默认模型现在打不打得通。
     pub ready: bool,
     /// 打不通时，已经接上的哪一家可以换：`oai 用 <这个>`。
@@ -507,8 +509,14 @@ pub(crate) async fn overview(oai: &super::OaiConfig, mgr: &Manager) -> Overview 
         media.push((kind.label().to_string(), state));
     }
     let search = oai.search_config();
+    let default_thinking = if super::types::is_flash_model(&default_model) {
+        oai.agent_default_thinking()
+    } else {
+        "自动".to_string()
+    };
     Overview {
         default_model,
+        default_thinking,
         ready,
         switch_to,
         relay,

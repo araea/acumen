@@ -85,7 +85,7 @@ impl Rooms {
                 .entry((
                     section.is_empty(),
                     section,
-                    super::logic::room_model_label_with(agent, default_model),
+                    super::logic::room_model_label_with(agent, default_model, &oai.agent_default_thinking()),
                 ))
                 .or_default()
                 .push(agent);

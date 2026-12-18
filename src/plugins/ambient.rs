@@ -3598,6 +3598,8 @@ pub fn option_labels() -> serde_json::Value {
         "low": "少",
         "medium": "中",
         "high": "高",
+        "xhigh": "超高",
+        "max": "拉满",
     });
     serde_json::json!({
         "world.sex": { "male": "男", "female": "女" },

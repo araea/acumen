@@ -1208,7 +1208,7 @@ fn tools_menu(name: &str) -> String {
 /// 房间列表和回执里显示的模型；设了思考强度就一并标出。
 ///
 /// 没写模型时把实际用的默认模型（`default`）写出来，不然「默认模型」说了等于没说。
-pub(super) fn room_model_label_with(agent: &Agent, default: Option<&str>) -> String {
+pub(super) fn room_model_label_with(agent: &Agent, default: Option<&str>, default_thinking: &str) -> String {
     let base = if super::agent::uses_default_model(&agent.model) {
         match default {
             Some(model) => format!("{model}（默认）"),
@@ -1217,10 +1217,19 @@ pub(super) fn room_model_label_with(agent: &Agent, default: Option<&str>) -> Str
     } else {
         agent.model.clone()
     };
-    match agent.effective_thinking() {
+    match agent.effective_thinking_with(default, default_thinking) {
         Some(level) => format!("{base} · 思考:{level}"),
         None => base,
     }
+}
+
+/// 思考强度的档位说明；写错档位或查看当前值时一并给出。
+fn thinking_menu(name: &str, current: &str, default: &str) -> String {
+    format!(
+        "「{name}」当前思考强度：{current}（没单独设时跟随默认 {default}）。\n\
+         改法：`{name}%思考 max`（也可写 minimal / low / medium / high / xhigh / off）\n\
+         也可以换模型时顺手设：`{name}%模型:max`；`{name}%思考 默认` 跟随默认。"
+    )
 }
 
 /// 一次成功回复的产物。
@@ -1366,7 +1375,10 @@ pub(super) async fn respond(
     // 群聊那一路的接口与额度；私聊里的房间没有这一份（没有群也就没有群动作）。
     chat: Option<super::agent::ChatContext>,
 ) -> anyhow::Result<Reply> {
-    let thinking = agent.effective_thinking();
+    let thinking = agent.effective_thinking_with(
+        oai.agent_default_model(),
+        &oai.agent_default_thinking(),
+    );
     {
         // 联网工具只是挂上去，搜不搜由模型按需决定，没有任何一轮是强制的；
         // `[oai.search] enabled` 是总闸，关了哪一档都不联网。
@@ -1678,6 +1690,82 @@ pub async fn execute(
                 .await;
             }
         }
+        // `房间%思考 [档位]`：只改思考强度，不动模型。不带档位只看当前值。
+        Action::SetThinking => {
+            let oai = crate::plugins::get_config_or_default::<super::OaiConfig>(ctx);
+            let default_model = oai.agent_default_model();
+            let default_thinking = oai.agent_default_thinking();
+            let word = cmd.args.trim();
+            if word.is_empty() || matches!(word.to_ascii_lowercase().as_str(), "查看" | "看" | "show" | "当前") {
+                let c = mgr.config.read().await;
+                let Some(a) = c.agents.iter().find(|a| a.name == *name) else {
+                    reply_text(ctx, writer, &msg_event, format!("❌ 智能体 {name} 不存在")).await;
+                    return;
+                };
+                let current = a
+                    .effective_thinking_with(default_model, &default_thinking)
+                    .unwrap_or_else(|| "引擎默认".to_string());
+                let label = room_model_label_with(a, default_model, &default_thinking);
+                drop(c);
+                reply_text(
+                    ctx,
+                    writer,
+                    &msg_event,
+                    format!("{label}\n{}", thinking_menu(name, &current, &default_thinking)),
+                )
+                .await;
+                return;
+            }
+            let mut c = mgr.config.write().await;
+            let Some(a) = c.agents.iter_mut().find(|a| a.name == *name) else {
+                reply_text(ctx, writer, &msg_event, format!("❌ 智能体 {name} 不存在")).await;
+                return;
+            };
+            let old = a
+                .effective_thinking_with(default_model, &default_thinking)
+                .unwrap_or_else(|| "引擎默认".to_string());
+            let next = if matches!(word.to_ascii_lowercase().as_str(), "默认" | "跟随" | "default" | "auto" | "清空" | "clear") {
+                a.thinking.clear();
+                a.effective_thinking_with(default_model, &default_thinking)
+                    .unwrap_or_else(|| "引擎默认".to_string())
+            } else if let Some(level) = super::types::normalize_thinking(word) {
+                a.thinking = level.clone();
+                level
+            } else {
+                let msg = format!("❌ 不认识思考强度「{word}」\n{}", thinking_menu(name, &old, &default_thinking));
+                drop(c);
+                reply_text(ctx, writer, &msg_event, msg).await;
+                return;
+            };
+            let is_flash = super::types::is_flash_model(if super::agent::uses_default_model(&a.model) {
+                default_model.unwrap_or("")
+            } else {
+                a.model.as_str()
+            });
+            let label = room_model_label_with(a, default_model, &default_thinking);
+            if let Err(error) = mgr.save(&mut c) {
+                reply_text(
+                    ctx,
+                    writer,
+                    &msg_event,
+                    format!("保存失败，已恢复原配置。请检查磁盘空间与目录权限后重试：{error}"),
+                )
+                .await;
+                return;
+            }
+            let note = if next == "max" && is_flash {
+                "\n（deepseek-flash 拉满思考，配合前缀缓存最省也最强）"
+            } else {
+                ""
+            };
+            reply_text(
+                ctx,
+                writer,
+                &msg_event,
+                format!("{name} 思考强度：{old} → {next}\n当前：{label}{note}"),
+            )
+            .await;
+        }
         // `%` 换模型；工具档位不动（旧写法 `%agent` / `%chat` 例外，见 [`resolve_room_model`]）。
         Action::SetModel => {
             if cmd.args.is_empty() {
@@ -1685,7 +1773,7 @@ pub async fn execute(
                     ctx,
                     writer,
                     &msg_event,
-                    "❌ 请指定模型：`房间%模型名`（`/%` 看能用的，写序号也行）；`房间%默认` 跟随默认模型",
+                    "❌ 请指定模型：`房间%模型名`（`/%` 看能用的，写序号也行）；`房间%默认` 跟随默认模型；`房间%思考 max` 只改思考强度",
                 )
                 .await;
                 return;
@@ -1711,7 +1799,7 @@ pub async fn execute(
                 .await;
                 return;
             };
-            let old = room_model_label_with(a, oai.agent_default_model());
+            let old = room_model_label_with(a, oai.agent_default_model(), &oai.agent_default_thinking());
             let old_tools = a.tools;
             a.model = model;
             if let Some(tools) = tools {
@@ -1721,7 +1809,7 @@ pub async fn execute(
             if let Some(level) = thinking {
                 a.thinking = level;
             }
-            let new = room_model_label_with(a, oai.agent_default_model());
+            let new = room_model_label_with(a, oai.agent_default_model(), &oai.agent_default_thinking());
             let media = is_media_room(a, &oai);
             let now_tools = a.tools;
             if let Err(error) = mgr.save(&mut c) {
@@ -1848,7 +1936,7 @@ pub async fn execute(
                 let oai = crate::plugins::get_config_or_default::<super::OaiConfig>(ctx);
                 let content = format!(
                     "**模型**: `{}`\n\n**工具**: {}\n\n**提示词**:\n```\n{}\n```",
-                    room_model_label_with(a, oai.agent_default_model()),
+                    room_model_label_with(a, oai.agent_default_model(), &oai.agent_default_thinking()),
                     tools_state(a, &oai),
                     prompt_display
                 );
@@ -2421,7 +2509,7 @@ pub async fn execute(
                 }];
 
                 if let Ok(content) =
-                    super::llm::complete(&api_config.0, &api_config.1, &use_model, msgs, None).await
+                    super::llm::complete(&api_config.0, &api_config.1, &use_model, msgs, Some("off")).await
                 {
                     let new_desc = content.trim().replace(['"', '“', '”', '。', '.'], "");
                     let mut c = mgr.config.write().await;
@@ -2488,7 +2576,7 @@ pub async fn handle_create(
         if !desc.is_empty() {
             a.description = desc.to_string();
         }
-        let updated_model = room_model_label_with(a, oai.agent_default_model());
+        let updated_model = room_model_label_with(a, oai.agent_default_model(), &oai.agent_default_thinking());
         let updated_tools = a.tools.label();
         if let Err(error) = mgr.save(&mut c) {
             reply_text(
@@ -2518,7 +2606,7 @@ pub async fn handle_create(
         if let Some(level) = thinking {
             agent.thinking = level;
         }
-        let label = room_model_label_with(&agent, oai.agent_default_model());
+        let label = room_model_label_with(&agent, oai.agent_default_model(), &oai.agent_default_thinking());
         let tail = if is_media_room(&agent, &oai) {
             format!("\n`{name} 内容` 直接出成品。")
         } else if agent.tools == Tools::Off {

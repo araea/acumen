@@ -23,22 +23,22 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 /// 一轮最多委派几次。
-pub(crate) const MAX_PER_TURN: usize = 6;
+pub(crate) const MAX_PER_TURN: usize = 12;
 
 /// 单次委派的墙钟上限。比整轮的默认预算（300 秒）短得多，是为了留出收尾的时间。
-const TIMEOUT: Duration = Duration::from_secs(150);
+const TIMEOUT: Duration = Duration::from_secs(180);
 
 /// 剩下的时间少于这个就不再委派。
 const MIN_TIME: Duration = Duration::from_secs(15);
 
 /// 子助手最多几步工具往来；用完会被催着交报告（见 `run.rs` 的收尾兜底）。
-const MAX_STEPS: usize = 12;
+const MAX_STEPS: usize = 24;
 
 /// 每次委派给联网额度额外补多少次。
-const WEB_GRANT: usize = 5;
+const WEB_GRANT: usize = 8;
 
 /// 交回主助手的报告上限（字符）。更长的从中间省略：报告是结论，不是资料堆。
-const MAX_REPORT: usize = 12_000;
+const MAX_REPORT: usize = 20_000;
 
 /// 子助手的系统提示词。
 ///

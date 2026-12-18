@@ -7,9 +7,9 @@ use rig_core::completion::message::ToolCall;
 use rig_core::completion::{FinishReason, ToolDefinition};
 use std::collections::{HashMap, HashSet};
 
-const PARALLEL_READS: usize = 4;
-const MAX_CALLS: usize = 16;
-const MAX_SAME_CALL: usize = 4;
+const PARALLEL_READS: usize = 8;
+const MAX_CALLS: usize = 32;
+const MAX_SAME_CALL: usize = 8;
 
 pub(super) struct Batch<'a> {
     allowed: &'a [ToolDefinition],

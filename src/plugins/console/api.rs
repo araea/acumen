@@ -79,6 +79,7 @@ pub(crate) fn routes(console: Arc<Console>) -> Router<Arc<Console>> {
         .route("/oai/ping", post(oai_ping))
         .route("/oai/default", post(oai_set_default))
         .route("/oai/endpoint", post(oai_save_endpoint))
+        .route("/oai/room", post(oai_save_room))
         .route("/ambient", get(ambient))
         .route("/ambient/sticker/{id}", get(sticker_image))
         .route("/ambient/source", post(write_ambient_source))
@@ -422,6 +423,16 @@ async fn oai_save_endpoint(
     Json(body): Json<crate::plugins::oai::panel::Endpoint>,
 ) -> Response {
     match crate::plugins::oai::panel::save_endpoint(&console.local(), body).await {
+        Ok(payload) => Json(payload).into_response(),
+        Err(message) => bad(message),
+    }
+}
+
+async fn oai_save_room(
+    State(console): State<Arc<Console>>,
+    Json(body): Json<crate::plugins::oai::panel::RoomUpdate>,
+) -> Response {
+    match crate::plugins::oai::panel::save_room(&console.local(), body).await {
         Ok(payload) => Json(payload).into_response(),
         Err(message) => bad(message),
     }

@@ -693,3 +693,103 @@ footer {
   font-size: var(--md-type-body-small-size);
   line-height: 1.62;
 }
+
+/* —— 紧凑指令格（智能对话帮助卡）——
+   两列并排，一条指令一格：指令在上、说明在下。原本一列六行能压成三行，
+   手机上不必来回滚；每格仍是独立的浅底块，按组 Breathing 不挤。 */
+.md-cmd-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--md-space-2);
+  margin-top: var(--md-space-2);
+}
+.cmd-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: var(--md-space-3) var(--md-space-4);
+  border-radius: var(--md-shape-m);
+  background: var(--md-sys-color-surface-container-low);
+}
+.cmd-tile .command {
+  font-size: var(--md-type-label-large-size);
+  line-height: 1.42;
+  font-weight: var(--md-sys-typescale-weight-emphasized);
+}
+.cmd-tile .item-desc {
+  margin-top: 0;
+  font-size: var(--md-type-body-small-size);
+  line-height: 1.55;
+  color: var(--md-sys-color-on-surface-variant);
+}
+@media (max-width: 420px) {
+  .md-cmd-grid { grid-template-columns: 1fr; }
+}
+
+/* —— 思考强度档位 —— */
+.md-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: var(--md-space-3);
+}
+.md-choice {
+  padding: 2px 8px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--md-font-mono);
+  font-size: var(--md-type-label-medium-size);
+  line-height: 1.65;
+  font-weight: var(--md-sys-typescale-weight-medium);
+}
+.md-choice.active {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-weight: var(--md-sys-typescale-weight-display);
+  box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
+}
+.md-choices + .md-cmd-grid { margin-top: var(--md-space-3); }
+
+/* 帮助卡：让状态与指令更紧凑，少占一屏，留白仍在。 */
+.shot .facts {
+  padding: var(--md-space-3) var(--md-space-4);
+  gap: var(--md-space-1);
+}
+.shot .section {
+  margin: var(--md-space-5) 0 var(--md-space-1);
+}
+
+/* 三档工具：三列并排的小卡，扫一眼看全，不再占三整行。 */
+.md-seg.tiers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--md-space-2);
+  margin-top: var(--md-space-2);
+}
+.tiers > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-1);
+  padding: var(--md-space-3);
+  border: 0;
+  border-radius: var(--md-shape-m);
+  background: var(--md-sys-color-surface-container-low);
+}
+.tiers > li:first-child,
+.tiers > li:last-child { padding: var(--md-space-3); }
+.tier-head { gap: var(--md-space-1) var(--md-space-2); }
+.tier-meter i { width: 8px; }
+.tier-default { margin-left: 0; font-size: var(--md-type-label-small-size); }
+.tiers .item-desc { font-size: var(--md-type-label-medium-size); line-height: 1.45; }
+.tier-foot { flex-direction: column; align-items: flex-start; gap: 2px; margin-top: auto; }
+.tier-foot .command { font-size: var(--md-type-label-medium-size); }
+.tier-who { font-size: var(--md-type-label-small-size); }
+
+/* 指令格再收一档：信息密度更高，仍保留呼吸。 */
+.md-cmd-grid { gap: 6px; }
+.cmd-tile { padding: 8px 10px; }
+.cmd-tile .command { font-size: var(--md-type-body-medium-size); }
+.cmd-tile .item-desc { font-size: var(--md-type-label-medium-size); line-height: 1.5; }
+.shot .section { margin-top: var(--md-space-4); }

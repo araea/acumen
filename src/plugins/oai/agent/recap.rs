@@ -199,7 +199,7 @@ pub(crate) async fn window(
     prompt.push_str(&transcript(&history[from..skip]));
     let messages = vec![Message::System { content: SYSTEM.to_string() }, Message::user(prompt)];
     let started = std::time::Instant::now();
-    match super::super::llm::complete(api_base, api_key, model, messages, None).await {
+    match super::super::llm::complete(api_base, api_key, model, messages, Some("off")).await {
         Ok(text) => {
             let text = text.trim().to_string();
             info!(

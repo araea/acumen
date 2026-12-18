@@ -154,6 +154,10 @@ pub enum Block {
     /// 模型列表：序号、名称、标签。
     Models(Vec<ModelRow>),
     Cmds(Vec<Cmd>),
+    /// 紧凑指令格：两列并排，一条指令一格，适合照单查用法。
+    CommandGrid(Vec<Cmd>),
+    /// 一串可选项（如思考强度档位），当前项高亮。
+    Choices { items: Vec<String>, active: String },
     /// 状态清单：两列并排的小格，一格一个插件。
     Grid(Vec<Cell>),
     /// 等宽面板。`lang` 给了就按该语言着色（认不出则原样转义）。
@@ -366,6 +370,29 @@ fn html_at(doc: &Doc, stamp: &str) -> String {
                     body.push_str("</li>");
                 }
                 body.push_str("</ol>");
+            }
+            Block::CommandGrid(cmds) => {
+                body.push_str("<div class=\"md-cmd-grid\">");
+                for cmd in cmds {
+                    body.push_str(&format!(
+                        "<div class=\"cmd-tile\"><code class=command>{}</code>{}</div>",
+                        command_html(&cmd.prefix, &cmd.cmd),
+                        if cmd.note.is_empty() { String::new() } else { format!("<p class=item-desc>{}</p>", esc(&cmd.note)) }
+                    ));
+                }
+                body.push_str("</div>");
+            }
+            Block::Choices { items, active } => {
+                body.push_str("<div class=\"md-choices\" role=\"list\">");
+                for item in items {
+                    let on = item == active;
+                    body.push_str(&format!(
+                        "<span class=\"md-choice{}\" role=\"listitem\">{}</span>",
+                        if on { " active" } else { "" },
+                        esc(item)
+                    ));
+                }
+                body.push_str("</div>");
             }
             Block::Grid(cells) => {
                 body.push_str("<ul class=cells>");

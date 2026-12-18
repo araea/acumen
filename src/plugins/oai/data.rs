@@ -9,7 +9,8 @@ use super::LOG_TARGET;
 
 const DEFAULT_MODEL: &str = "deepseek/deepseek-flash";
 const LEGACY_DEFAULT_MODEL: &str = "gpt-4o";
-const CURRENT_DEFAULTS_VERSION: u32 = 6;
+const CURRENT_DEFAULTS_VERSION: u32 = 7;
+const LEGACY_DEFAULTS_VERSION: u32 = 6;
 
 /// 旧版建房间时自动填充的默认系统提示词，现已改为留空；迁移时按原样匹配后清掉。
 const LEGACY_DEFAULT_PROMPT: &str = "You are a helpful assistant.";
@@ -75,7 +76,7 @@ impl Manager {
 
         let mut config_dirty = false;
         // 将旧版默认值迁移到工具调用能力更完整的模型；只执行一次，不干预后续手动设置。
-        if config.defaults_version < CURRENT_DEFAULTS_VERSION {
+        if config.defaults_version < LEGACY_DEFAULTS_VERSION {
             if config.default_model.trim().is_empty()
                 || config
                     .default_model
@@ -117,6 +118,23 @@ impl Manager {
                 } else {
                     Tools::Off
                 };
+            }
+            config.defaults_version = LEGACY_DEFAULTS_VERSION;
+            config_dirty = true;
+        }
+
+        // 1.155：`deepseek-flash` 的默认思考强度拉满到 max。线上已有的 flash 房间一并升级；
+        // 用户之后仍可用 `房间%思考 <档位>` 单独改回去。
+        if config.defaults_version < CURRENT_DEFAULTS_VERSION {
+            for agent in &mut config.agents {
+                let effective = if super::agent::uses_default_model(&agent.model) {
+                    config.default_model.as_str()
+                } else {
+                    agent.model.as_str()
+                };
+                if super::types::is_flash_model(effective) && agent.thinking.trim() != "max" {
+                    agent.thinking = "max".to_string();
+                }
             }
             config.defaults_version = CURRENT_DEFAULTS_VERSION;
             config_dirty = true;

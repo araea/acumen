@@ -161,9 +161,36 @@ fn key_state(resolved: Option<&catalog::Resolved>) -> (&'static str, &'static st
 /// 面板的整份数据：默认模型、默认接口、全部供应商、认得的供应商表。
 pub(crate) async fn overview(ctx: &Context) -> Value {
     let oai: OaiConfig = get_config_or_default(ctx);
-    let (relay_base, relay_key, relay_models, cached, fallback, agents) = match ensure_manager().await {
+    let (relay_base, relay_key, relay_models, cached, fallback, agents, rooms) = match ensure_manager().await {
         Ok(mgr) => {
             let c = mgr.config.read().await;
+            let default_model = oai
+                .agent_default_model()
+                .unwrap_or(c.default_model.as_str())
+                .to_string();
+            let default_thinking = oai.agent_default_thinking();
+            let rooms: Vec<Value> = c
+                .agents
+                .iter()
+                .map(|agent| {
+                    let label = super::logic::room_model_label_with(
+                        agent,
+                        Some(&default_model),
+                        &default_thinking,
+                    );
+                    json!({
+                        "name": agent.name,
+                        "description": agent.description,
+                        "model": if agent.model.trim().is_empty() { default_model.clone() } else { agent.model.clone() },
+                        "model_label": label,
+                        "tools": agent.tools.label(),
+                        "tools_summary": agent.tools.summary(),
+                        "thinking": agent.thinking,
+                        "thinking_effective": agent.effective_thinking_with(Some(&default_model), &default_thinking),
+                        "media": super::logic::is_media_room(agent, &oai),
+                    })
+                })
+                .collect();
             (
                 c.api_base.clone(),
                 !c.api_key.trim().is_empty(),
@@ -171,9 +198,10 @@ pub(crate) async fn overview(ctx: &Context) -> Value {
                 c.provider_models.clone(),
                 c.default_model.clone(),
                 c.agents.iter().map(|agent| (agent.name.clone(), agent.model.clone())).collect::<Vec<_>>(),
+                rooms,
             )
         }
-        Err(_) => (String::new(), false, Vec::new(), BTreeMap::new(), String::new(), Vec::new()),
+        Err(_) => (String::new(), false, Vec::new(), BTreeMap::new(), String::new(), Vec::new(), Vec::new()),
     };
     let current = oai.agent_default_model().unwrap_or(fallback.as_str()).to_string();
     let uses = usage(&oai, &current, &agents);
@@ -266,6 +294,8 @@ pub(crate) async fn overview(ctx: &Context) -> Value {
 
     json!({
         "default_model": current,
+        "default_thinking": oai.agent_default_thinking(),
+        "rooms": rooms,
         "agents_follow": !oai.agent_default_model.is_empty(),
         "endpoint": {
             "base": relay_base,
@@ -772,6 +802,55 @@ pub(crate) async fn save_endpoint(ctx: &Context, body: Endpoint) -> Result<Value
     }))
 }
 
+
+/// `POST /oai/room`：改一间房的思考强度（留空跟随默认）。
+///
+/// 房间存在 `data/oai/config.json`，与群里 `房间%思考 <档位>` 写的是同一份配置；
+/// 保存仍经 [`Manager::save`] 的原子落盘与失败回滚。
+#[derive(Deserialize)]
+pub(crate) struct RoomUpdate {
+    pub name: String,
+    #[serde(default)]
+    pub thinking: Option<String>,
+}
+
+pub(crate) async fn save_room(ctx: &Context, body: RoomUpdate) -> Result<Value, String> {
+    let oai: OaiConfig = get_config_or_default(ctx);
+    let mgr = ensure_manager().await.map_err(|error| error.to_string())?;
+    let default_model = {
+        let c = mgr.config.read().await;
+        oai.agent_default_model().unwrap_or(c.default_model.as_str()).to_string()
+    };
+    let default_thinking = oai.agent_default_thinking();
+    let mut c = mgr.config.write().await;
+    let Some(agent) = c.agents.iter_mut().find(|agent| agent.name == body.name) else {
+        return Err(format!("没有「{}」这间房。", body.name));
+    };
+    let old = agent
+        .effective_thinking_with(Some(&default_model), &default_thinking)
+        .unwrap_or_else(|| "引擎默认".to_string());
+    if let Some(raw) = body.thinking.as_deref() {
+        let raw = raw.trim();
+        if raw.is_empty() || matches!(raw.to_ascii_lowercase().as_str(), "default" | "默认" | "跟随") {
+            agent.thinking.clear();
+        } else {
+            let level = super::types::normalize_thinking(raw)
+                .ok_or_else(|| format!("不认识思考强度「{raw}」。可选：{}", super::types::THINKING_LEVELS.join(" / ")))?;
+            agent.thinking = level;
+        }
+    }
+    let new = agent
+        .effective_thinking_with(Some(&default_model), &default_thinking)
+        .unwrap_or_else(|| "引擎默认".to_string());
+    let label = super::logic::room_model_label_with(agent, Some(&default_model), &default_thinking);
+    let name = agent.name.clone();
+    mgr.save(&mut c).map_err(|error| format!("保存失败，已恢复原配置：{error}"))?;
+    drop(c);
+    Ok(json!({
+        "message": format!("{name} 思考强度：{old} → {new}（{label}）"),
+        "overview": overview(ctx).await,
+    }))
+}
 
 #[cfg(test)]
 mod tests {
