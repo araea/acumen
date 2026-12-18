@@ -1266,6 +1266,9 @@ struct PrintMark {
     manual_unprinted: bool,
     /// `cv81`（数据库核对）或 `manual`（用户手动标记）。
     source: String,
+    /// App 3.7 起写入的文件内容 SHA-256（Base64）；时间对不上时按内容判同一版。
+    #[serde(default)]
+    sha256: String,
 }
 
 /// 北京时间的一天 / 一个月。文件名用事件出单时间，不用「现在」：
@@ -1506,6 +1509,18 @@ async fn write_paper_file(path: &Path, bytes: &[u8]) -> Result<()> {
         .map_err(|error| anyhow!("纸单写盘被中断：{error}"))?
         .map_err(|error| anyhow!("纸单写盘失败（{}）：{error}", paper_root().display()))?;
     Ok(())
+}
+
+/// 只有字节真的变化才覆盖落盘；同一份 PDF 重取时保持原 mtime，
+/// 已打印状态和 App 的版本判断不会被无意义的重写打断。
+async fn write_paper_file_if_changed(path: &Path, bytes: &[u8]) -> Result<bool> {
+    if let Ok(existing) = tokio::fs::read(path).await
+        && existing == bytes
+    {
+        return Ok(false);
+    }
+    write_paper_file(path, bytes).await?;
+    Ok(true)
 }
 
 /// 读 App 写的打印状态。文件不存在、正在被替换或格式不认识时返回 `None`，
@@ -2598,7 +2613,18 @@ async fn paper_is_printed(
             .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|duration| duration.as_millis() as i64)
             .unwrap_or(0);
-        return mark.mtime == mtime && mark.size == metadata.len();
+        if mark.mtime == mtime && mark.size == metadata.len() {
+            return true;
+        }
+        // 文件时间被重写但 App 已确认过同一内容指纹：仍算已打印，不把同一份单拉回包。
+        if !mark.sha256.is_empty()
+            && let Ok(bytes) = tokio::fs::read(&path).await
+        {
+            use base64::{Engine as _, engine::general_purpose::STANDARD};
+            use sha2::{Digest, Sha256};
+            return STANDARD.encode(Sha256::digest(&bytes)) == mark.sha256;
+        }
+        return false;
     }
     // 文件不在了：索引若还记着另一版，说明这一版并没有被确认，不能当成已打印。
     !matches!(
@@ -2916,7 +2942,7 @@ async fn load_pack_sources_split(
                         }
                     }
                 }
-                write_paper_file(&path, &bytes).await?;
+                write_paper_file_if_changed(&path, &bytes).await?;
                 bytes
             };
             total = total.saturating_add(bytes.len() as u64);
@@ -3306,7 +3332,7 @@ async fn ensure_paper_file(
             }
         }
     }
-    write_paper_file(&target, &bytes).await?;
+    write_paper_file_if_changed(&target, &bytes).await?;
     stored_pdf(&target, &rel, id, pending).await
 }
 
@@ -6269,6 +6295,92 @@ mod tests {
         let chunks = sequence_chunks(&parts, 30);
         assert!(chunks.len() > 1);
         assert!(chunks.last().unwrap().ends_with("共 2 张配送单"));
+    }
+
+    #[tokio::test]
+    async fn identical_pdf_write_keeps_mtime() {
+        let root = temp_paper_root("same-write");
+        let path = root.join("2026-12/same.pdf");
+        let bytes = sample_pdf("same");
+        assert!(super::write_paper_file_if_changed(&path, &bytes).await.unwrap());
+        let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert!(!super::write_paper_file_if_changed(&path, &bytes).await.unwrap());
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), mtime);
+        let changed = sample_pdf("changed");
+        assert!(super::write_paper_file_if_changed(&path, &changed).await.unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), changed);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn printed_state_matches_same_content_when_mtime_changes() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use sha2::{Digest, Sha256};
+        let report: super::WorkReport = serde_json::from_str(
+            r#"{
+              "orders": [{
+                "head":{"id":"1","board":"RLN1","outbound":"PDO1","created":1797304044,
+                        "status":"0","suppliers":["物产"]},
+                "part":"门下装饰板","supplier_seqs":{"物产":1},
+                "pdf_sources":[{"id":"101","outbound":"PDO1","board":"RLN1",
+                                "supplier":"574452",
+                                "name":"物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf"}]
+              }]
+            }"#,
+        )
+        .unwrap();
+        let root = temp_paper_root("sha-printed");
+        let name = "物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf";
+        let rel = "2026-12/物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf";
+        let path = root.join(rel);
+        let bytes = sample_pdf("same");
+        std::fs::write(&path, &bytes).unwrap();
+        let old_time = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let sha = STANDARD.encode(Sha256::digest(&bytes));
+        // 同一内容被重写：mtime 变化，状态仍记旧时间，但内容指纹一致。
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(old_time + std::time::Duration::from_secs(60))
+            .unwrap();
+        let state = super::PrintState {
+            version: 1,
+            files: [(
+                name.to_string(),
+                super::PrintMark {
+                    mtime: old_time
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_millis() as i64,
+                    size: bytes.len() as u64,
+                    printed_at: 123,
+                    sha256: sha,
+                    ..Default::default()
+                },
+            )]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let route = Subscription::default();
+        let index = std::collections::BTreeMap::new();
+        let plan = super::PlanContext {
+            t: 1797305000,
+            include_printed: false,
+            apply_shift: false,
+            print_state: Some(&state),
+            index: &index,
+            root: &root,
+            packed_deliveries: None,
+        };
+        let skipped = select_pending_items(&report, &route, &plan).await.unwrap();
+        assert!(skipped.is_empty(), "同一内容只改时间仍算已打印");
+        std::fs::write(&path, sample_pdf("fresh")).unwrap();
+        let changed = select_pending_items(&report, &route, &plan).await.unwrap();
+        assert_eq!(changed.len(), 1, "内容变了仍按新版本进包");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

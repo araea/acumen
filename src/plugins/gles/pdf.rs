@@ -50,14 +50,20 @@ pub fn a4_portrait(bytes: &[u8]) -> Result<Vec<u8>> {
 fn transform_page(doc: &mut Document, page_id: ObjectId) -> Result<bool> {
     let media = inherited(doc, page_id, b"MediaBox")
         .as_ref()
-        .and_then(rect)
-        .or_else(|| inherited(doc, page_id, b"CropBox").as_ref().and_then(rect));
+        .and_then(rect);
     let crop = inherited(doc, page_id, b"CropBox")
         .as_ref()
-        .and_then(rect)
-        .or(media);
-    let Some(box_) = crop.or(media) else {
-        return Err(anyhow!("PDF 页面没有 MediaBox"));
+        .and_then(rect);
+    let crop_differs = match (media, crop) {
+        (Some(media), Some(crop)) => media != crop,
+        (None, Some(_)) => true,
+        _ => false,
+    };
+    let box_ = match (media, crop) {
+        (Some(media), Some(crop)) => intersect(media, crop).unwrap_or(media),
+        (Some(media), None) => media,
+        (None, Some(crop)) => crop,
+        (None, None) => return Err(anyhow!("PDF 页面没有 MediaBox")),
     };
     let (llx, lly, urx, ury) = box_;
     let width = urx - llx;
@@ -83,12 +89,44 @@ fn transform_page(doc: &mut Document, page_id: ObjectId) -> Result<bool> {
     let scale = (LABEL_W / shown_w)
         .min(LABEL_H / shown_h)
         .clamp(0.001, 1.0);
+    let (a, b, c, d, e, f) = placement(rotation, scale, box_);
+
+    let old = doc
+        .get_page_content(page_id)
+        .map_err(|error| anyhow!("PDF 页面内容读取失败：{error}"))?;
+    let mut content = Vec::with_capacity(old.len() + 160);
+    content.extend_from_slice(
+        format!("q\n{a:.5} {b:.5} {c:.5} {d:.5} {e:.5} {f:.5} cm\n").as_bytes(),
+    );
+    // 原页显式声明了与 MediaBox 不同的 CropBox 时，裁到可见区域，
+    // 避免裁剪框外的内容被变换后打印到 A4 相邻格位。
+    if crop_differs {
+        content.extend_from_slice(
+            format!("{llx:.5} {lly:.5} {width:.5} {height:.5} re W n\n").as_bytes(),
+        );
+    }
+    content.extend_from_slice(&old);
+    content.extend_from_slice(b"\nQ\n");
+    let stream_id = doc.add_object(Object::Stream(Stream::new(Dictionary::new(), content)));
+
+    let page = doc
+        .get_object_mut(page_id)
+        .and_then(Object::as_dict_mut)
+        .map_err(|error| anyhow!("PDF 页面字典无效：{error}"))?;
+    page.set("Contents", Object::Reference(stream_id));
+    page.set("MediaBox", a4_box());
+    page.set("CropBox", a4_box());
+    for key in [b"Rotate".as_slice(), b"Annots", b"TrimBox", b"BleedBox", b"ArtBox"] {
+        page.remove(key);
+    }
+    Ok(true)
+}
+
+/// 把原页用户坐标映射成 A4 左上格的显示坐标；旋转矩阵与 PDF /Rotate 顺时针一致。
+fn placement(rotation: i32, scale: f32, (llx, lly, urx, ury): (f32, f32, f32, f32)) -> (f32, f32, f32, f32, f32, f32) {
     let tx = LABEL_X;
     let ty = LABEL_Y;
-
-    // 把原始用户坐标映射成「显示方向」的坐标，再缩放/居中到 A4。
-    // 旋转矩阵与 PDF /Rotate 的顺时针定义一致。
-    let (a, b, c, d, e, f) = match rotation {
+    match rotation {
         90 => (
             0.0,
             -scale,
@@ -121,30 +159,15 @@ fn transform_page(doc: &mut Document, page_id: ObjectId) -> Result<bool> {
             tx - scale * llx,
             ty - scale * lly,
         ),
-    };
+    }
+}
 
-    let old = doc
-        .get_page_content(page_id)
-        .map_err(|error| anyhow!("PDF 页面内容读取失败：{error}"))?;
-    let mut content = Vec::with_capacity(old.len() + 128);
-    content.extend_from_slice(
-        format!("q\n{a:.5} {b:.5} {c:.5} {d:.5} {e:.5} {f:.5} cm\n").as_bytes(),
-    );
-    content.extend_from_slice(&old);
-    content.extend_from_slice(b"\nQ\n");
-    let stream_id = doc.add_object(Object::Stream(Stream::new(Dictionary::new(), content)));
-
-    let page = doc
-        .get_object_mut(page_id)
-        .and_then(Object::as_dict_mut)
-        .map_err(|error| anyhow!("PDF 页面字典无效：{error}"))?;
-    page.set("Contents", Object::Reference(stream_id));
-    page.set("MediaBox", a4_box());
-    page.set("CropBox", a4_box());
-    page.remove(b"Rotate");
-    // 纸单没有可交互注释；若有，坐标不会跟着变换，留着反而会印错位置。
-    page.remove(b"Annots");
-    Ok(true)
+fn intersect(left: (f32, f32, f32, f32), right: (f32, f32, f32, f32)) -> Option<(f32, f32, f32, f32)> {
+    let llx = left.0.max(right.0);
+    let lly = left.1.max(right.1);
+    let urx = left.2.min(right.2);
+    let ury = left.3.min(right.3);
+    (urx - llx > 1.0 && ury - lly > 1.0).then_some((llx, lly, urx, ury))
 }
 
 fn a4_box() -> Object {
@@ -259,5 +282,100 @@ mod tests {
         assert!(matrix.contains("13.64000"));
         // 旋转 90° 后 y 平移落在左上格顶边附近（618.24 + 198.43）。
         assert!(matrix.contains("816."));
+    }
+
+    #[test]
+    fn all_rotations_fit_inside_top_left_label() {
+        let rect = (0.0, 0.0, 199.0, 284.0);
+        for rotation in [0, 90, 180, 270] {
+            let (shown_w, shown_h) = if matches!(rotation, 90 | 270) {
+                (284.0, 199.0)
+            } else {
+                (199.0, 284.0)
+            };
+            let scale = (LABEL_W / shown_w).min(LABEL_H / shown_h).min(1.0);
+            let (a, b, c, d, e, f) = placement(rotation, scale, rect);
+            let mut xs = Vec::new();
+            let mut ys = Vec::new();
+            for (x, y) in [
+                (rect.0, rect.1),
+                (rect.0, rect.3),
+                (rect.2, rect.1),
+                (rect.2, rect.3),
+            ] {
+                xs.push(a * x + c * y + e);
+                ys.push(b * x + d * y + f);
+            }
+            let min_x = xs.iter().copied().fold(f32::INFINITY, f32::min);
+            let max_x = xs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let min_y = ys.iter().copied().fold(f32::INFINITY, f32::min);
+            let max_y = ys.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            assert!((min_x - LABEL_X).abs() < 0.05, "rotation {rotation} x");
+            assert!((min_y - LABEL_Y).abs() < 0.05, "rotation {rotation} y");
+            assert!(max_x <= LABEL_X + LABEL_W + 0.05, "rotation {rotation} right");
+            assert!(max_y <= LABEL_Y + LABEL_H + 0.05, "rotation {rotation} top");
+        }
+    }
+
+    #[test]
+    fn explicit_crop_box_is_clipped() {
+        let mut doc = Document::with_version("1.4");
+        let pages_id = doc.new_object_id();
+        let content = b"0 0 1 rg\n0 0 100 100 re f\n".to_vec();
+        let content_id = doc.add_object(Stream::new(Dictionary::new(), content));
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 199.into(), 284.into()],
+            "CropBox" => vec![10.into(), 10.into(), 150.into(), 200.into()],
+            "Rotate" => 90,
+            "Contents" => content_id,
+        });
+        let pages = dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page_id.into()],
+            "Count" => 1,
+        };
+        doc.objects.insert(pages_id, Object::Dictionary(pages));
+        let catalog_id = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+        let mut input = Vec::new();
+        doc.save_to(&mut input).unwrap();
+        let out = a4_portrait(&input).unwrap();
+        let doc = Document::load_mem(&out).unwrap();
+        let (_, page_id) = doc.get_pages().into_iter().next().unwrap();
+        let content = String::from_utf8_lossy(&doc.get_page_content(page_id).unwrap()).to_string();
+        assert!(content.contains("10.00000 10.00000 140.00000 190.00000 re W n"));
+    }
+
+    #[test]
+    fn already_a4_portrait_is_returned_verbatim() {
+        let mut doc = Document::with_version("1.4");
+        let pages_id = doc.new_object_id();
+        let content = b"BT ET\n".to_vec();
+        let content_id = doc.add_object(Stream::new(Dictionary::new(), content));
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 595.276f32.into(), 841.89f32.into()],
+            "Contents" => content_id,
+        });
+        let pages = dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page_id.into()],
+            "Count" => 1,
+        };
+        doc.objects.insert(pages_id, Object::Dictionary(pages));
+        let catalog_id = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+        let mut input = Vec::new();
+        doc.save_to(&mut input).unwrap();
+        assert_eq!(a4_portrait(&input).unwrap(), input);
     }
 }
