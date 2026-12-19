@@ -18,17 +18,18 @@
 //! 未实际发送的候选不入记录。记录落盘在 `data/repeater/recent.json`，
 //! 重启、重连都不会忘。
 //!
-//! 触发点上依次过三道闸：冷却 → 主动打断 → 跟读概率。打断与跟读各自独立判定：
-//! 先看要不要拆台（发一句打断语），没拆台再看要不要跟读；
-//! 跟读概率未命中不置位 `repeated`，同一句话的下一条仍有机会触发。
+//! 触发点上依次过三道闸：冷却 → 主动打断 → 跟读概率。每个接力达到阈值后
+//! **只判定一次**：先看要不要拆台（发一句打断语），没拆台再看要不要跟读；
+//! 无论跟读、打断还是放过，这次接力的结论都会记下，同一句话继续刷不会重复摇概率。
+//! 概率因此就是「符合条件的接力里有多少比例会跟读」：0.7 就是十次接力约七次跟，
+//! 而不是每多一条相同消息再给一次机会——那样三条接力的命中率会变成 1-0.3²=91%，
+//! 看起来就像几乎每次都会复读。
 
 use crate::adapters::satori::{Freshness, LockedWriter, send_guarded_msg};
 use crate::command::get_prefixes;
 use crate::event::{Context, EventType, SendGuard, SendPacket};
 use crate::message::Message;
-use crate::plugins::{
-    Receipt, PluginConfig, PluginError, get_config_or_default,
-};
+use crate::plugins::{PluginConfig, PluginError, Receipt, get_config_or_default};
 use futures_util::future::BoxFuture;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
@@ -53,7 +54,7 @@ pub struct RepeaterConfig {
     pub delay: DelayConfig,
     /// 同一句话累计到几条开始跟读（小于 2 按 2 处理，否则等于逢消息必复读）
     pub min_times: usize,
-    /// 跟读概率，取值 0~1
+    /// 跟读概率，取值 0~1；每次接力达到阈值只摇一次
     pub probability: f64,
     /// 同一频道两次复读之间的冷却秒数，0 为不限制
     pub cooldown_seconds: u64,
@@ -67,7 +68,8 @@ pub struct RepeaterConfig {
     pub ignore_commands: bool,
     /// 是否允许复读图片与表情
     pub allow_media: bool,
-    /// 主动打断的概率：达到阈值时改为发送一句打断语、把这次接力拆散，与跟读概率独立判定
+    /// 主动打断的概率：达到阈值时改为发送一句打断语、把这次接力拆散；
+    /// 每次接力达到阈值只摇一次，未打断再摇跟读概率
     pub interrupt_probability: f64,
     /// 打断语文案池，随机取一条
     pub interrupt_texts: Vec<String>,
@@ -99,7 +101,16 @@ impl PluginConfig for RepeaterConfig {
     const NAME: &'static str = "repeater";
 
     fn check(&self) -> Result<(), String> {
-        self.delay.check()
+        self.delay.check()?;
+        for (path, value) in [
+            ("probability", self.probability),
+            ("interrupt_probability", self.interrupt_probability),
+        ] {
+            if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+                return Err(format!("{path} 应在 0 到 1 之间"));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -152,7 +163,11 @@ impl DelayConfig {
     fn check(&self) -> Result<(), String> {
         match self.mode.as_str() {
             "off" | "fixed" | "random" => {}
-            other => return Err(format!("delay.mode 只能是 off、fixed 或 random，收到「{other}」")),
+            other => {
+                return Err(format!(
+                    "delay.mode 只能是 off、fixed 或 random，收到「{other}」"
+                ));
+            }
         }
         for (path, value) in [
             ("delay.fixed_ms", self.fixed_ms),
@@ -239,16 +254,18 @@ struct Remembered {
 struct ChannelState {
     /// 当前接力中的消息指纹，空串表示接力已被打断
     sig: String,
-    /// 复读时原样发出的消息内容
-    content: OwnedValue,
     /// 当前指纹已累计的条数
     times: usize,
-    /// 本轮是否已经跟读过
+    /// 本轮是否已经跟读过（含打断），或内容本身已被记住
     repeated: bool,
+    /// 本轮达到阈值后是否已经做过一次判定（跟读 / 打断 / 放过）
+    decided: bool,
     /// 已确认发送的原接力指纹，独立于当前接力，按发送顺序淘汰
     recent_repeats: VecDeque<Remembered>,
     /// 上一条消息的来源
     last_sender: Option<Sender>,
+    /// 本接力最近一条消息的时间戳（秒），隔太久视为新接力
+    last_chain_at: u64,
     /// 上次实际复读的时间戳（跨轮保留，用于冷却）
     last_repeat_at: u64,
     last_active: u64,
@@ -257,14 +274,15 @@ struct ChannelState {
 
 impl ChannelState {
     /// 换了一句话：重置接力，但保留已复读记录、冷却与活跃时间
-    fn restart(&mut self, sig: String, content: OwnedValue, sender: Sender) {
+    fn restart(&mut self, sig: String, sender: Sender, now: u64) {
         self.generation = next_generation();
         // Bot 自己刚说的话和近期已跟读的内容都不再跟读。
         self.repeated = sender == Sender::Bot || self.has_repeated(&sig);
+        self.decided = self.repeated;
         self.sig = sig;
-        self.content = content;
         self.times = if sender == Sender::Bot { 0 } else { 1 };
         self.last_sender = Some(sender);
+        self.last_chain_at = now;
     }
 
     fn has_repeated(&self, sig: &str) -> bool {
@@ -274,6 +292,7 @@ impl ChannelState {
     fn remember_repeat(&mut self, sig: &str, now: u64) {
         if self.sig == sig {
             self.repeated = true;
+            self.decided = true;
         }
         if self.has_repeated(sig) {
             return;
@@ -306,7 +325,9 @@ impl ChannelState {
         self.sig.clear();
         self.times = 0;
         self.repeated = false;
+        self.decided = false;
         self.last_sender = None;
+        self.last_chain_at = 0;
     }
 }
 
@@ -329,7 +350,11 @@ const MEMORY_FILE: &str = "recent.json";
 
 /// 状态表是同步锁，这里只能同步读写，所以不走异步的 `get_data_dir`。
 fn memory_path() -> Option<PathBuf> {
-    Some(crate::storage::data_path("repeater").ok()?.join(MEMORY_FILE))
+    Some(
+        crate::storage::data_path("repeater")
+            .ok()?
+            .join(MEMORY_FILE),
+    )
 }
 
 fn encode_memory(map: &HashMap<String, ChannelState>) -> serde_json::Result<String> {
@@ -388,6 +413,8 @@ fn persist(map: &HashMap<String, ChannelState>) {
 const MAX_CHANNELS: usize = 4096;
 const MAX_RECENT_REPEATS: usize = 128;
 const IDLE_TIMEOUT_SECS: u64 = 60 * 60; // 1 小时
+/// 同一句话中间隔了这么久还没人接，就不算同一轮接力了。
+const CHAIN_TIMEOUT_SECS: u64 = 5 * 60;
 
 fn now_secs() -> u64 {
     SystemTime::now()
@@ -416,11 +443,6 @@ fn maybe_evict(map: &mut HashMap<String, ChannelState>, now: u64) {
 
 // ================= 指纹 =================
 
-/// 折叠空白：换行、空格数量不同的同一句话仍算同一句
-fn normalize_text(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 fn strip_query(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or(url)
 }
@@ -448,8 +470,12 @@ fn media_key(type_: &str, data: &OwnedValue) -> Option<String> {
 }
 
 /// 消息指纹。返回 None 表示这条消息不可复读，当前接力就此打断。
+///
+/// 空白折叠：换行、空格数量不同的同一句话仍算同一句。直接拼进一个 String，
+/// 不再为每个文本段生成中间归一化串和 `Vec<String>`；超长文本一边数一边
+/// 提前退出，不会为一条刷屏长文白造整份指纹。
 fn signature(message: &[OwnedValue], config: &RepeaterConfig) -> Option<String> {
-    let mut parts: Vec<String> = Vec::with_capacity(message.len());
+    let mut sig = String::new();
     let mut chars = 0usize;
 
     for segment in message {
@@ -457,28 +483,45 @@ fn signature(message: &[OwnedValue], config: &RepeaterConfig) -> Option<String> 
         let data = segment.get("data");
         match type_ {
             "text" => {
-                let text = normalize_text(data.and_then(|d| d.get_str("text")).unwrap_or(""));
-                if text.is_empty() {
+                let raw = data.and_then(|d| d.get_str("text")).unwrap_or("");
+                let mut words = raw.split_whitespace();
+                let Some(first) = words.next() else {
                     continue;
+                };
+                if !sig.is_empty() {
+                    sig.push('|');
                 }
-                chars += text.chars().count();
-                parts.push(format!("t:{text}"));
+                sig.push_str("t:");
+                sig.push_str(first);
+                chars += first.chars().count();
+                for word in words {
+                    sig.push(' ');
+                    sig.push_str(word);
+                    chars += 1 + word.chars().count();
+                }
+                if config.max_chars > 0 && chars > config.max_chars {
+                    return None;
+                }
             }
             "image" | "face" | "mface" if config.allow_media => {
-                parts.push(media_key(type_, data?)?);
+                let key = media_key(type_, data?)?;
+                if !sig.is_empty() {
+                    sig.push('|');
+                }
+                sig.push_str(&key);
             }
             // at / reply / forward / file / json / poke ……跟读它们只会误伤
             _ => return None,
         }
     }
 
-    if parts.is_empty() {
+    if sig.is_empty() {
         return None;
     }
     if config.max_chars > 0 && chars > config.max_chars {
         return None;
     }
-    Some(parts.join("|"))
+    Some(sig)
 }
 
 fn is_command(prefixes: &[String], text: &str) -> bool {
@@ -509,11 +552,11 @@ enum Action {
 }
 
 fn roll(probability: f64) -> bool {
+    if !probability.is_finite() || probability <= 0.0 {
+        return false;
+    }
     if probability >= 1.0 {
         return true;
-    }
-    if probability <= 0.0 {
-        return false;
     }
     rand::rng().random_bool(probability)
 }
@@ -528,10 +571,12 @@ fn pick_interrupt(texts: &[String]) -> Option<String> {
 }
 
 /// 把一条消息喂给频道状态，返回该做什么。纯逻辑，便于单测。
+///
+/// 概率只在接力第一次达到阈值时摇一次（冷却期间不消耗这次机会）；无论命中什么，
+/// 本次接力的结论都记在 `decided` / `repeated` 上，同句继续刷不会反复重摇。
 fn feed(
     state: &mut ChannelState,
     sig: String,
-    content: OwnedValue,
     sender: Sender,
     config: &RepeaterConfig,
     now: u64,
@@ -539,10 +584,13 @@ fn feed(
     state.last_active = now;
     state.forget_expired(config, now);
 
-    if state.sig != sig {
-        state.restart(sig, content, sender);
+    let stale =
+        state.last_chain_at > 0 && now.saturating_sub(state.last_chain_at) > CHAIN_TIMEOUT_SECS;
+    if state.sig != sig || stale {
+        state.restart(sig, sender, now);
         return Action::Silent;
     }
+    state.last_chain_at = now;
 
     // Bot 自己重复了这句话：只压住后续跟读，不计数
     if sender == Sender::Bot {
@@ -553,6 +601,7 @@ fn feed(
         }
         state.generation = next_generation();
         state.repeated = true;
+        state.decided = true;
         state.last_sender = Some(Sender::Bot);
         return Action::Silent;
     }
@@ -565,14 +614,18 @@ fn feed(
     state.times += 1;
     state.last_sender = Some(sender);
 
-    if state.repeated || state.times < config.threshold() {
+    if state.repeated || state.decided || state.times < config.threshold() {
         return Action::Silent;
     }
+    // 冷却中先放过这条，但不算已经判定：静默期过了，仍在继续的接力还能摇一次。
     if config.cooldown_seconds > 0
         && now.saturating_sub(state.last_repeat_at) < config.cooldown_seconds
     {
         return Action::Silent;
     }
+
+    // 锁定本次接力的结论：之后同一句再刷也不再摇概率。
+    state.decided = true;
     // 先摇打断：这是一次独立的判定，不被跟读概率打折。设成 0.3 就是每三次达到阈值
     // 里有一次拆台，而不是「本该跟读的那几次」里再挑三成——否则把跟读概率调低，
     // 打断也跟着一起变得几乎不发生。
@@ -584,8 +637,13 @@ fn feed(
         return Action::Interrupt(text);
     }
 
-    // 跟读概率没命中不置位，同一句话的下一条还能再摇一次
+    // 跟读概率没命中就放过这次接力；这条接力的后续消息不再重摇。
     if !roll(config.probability) {
+        debug!(
+            target: LOG_TARGET,
+            "接力达到阈值，未命中跟读概率 {:.2}，放过这次",
+            config.probability
+        );
         return Action::Silent;
     }
 
@@ -605,18 +663,11 @@ fn break_chain(key: String, now: u64) {
     state.interrupt_chain();
 }
 
-fn observe(
-    key: String,
-    sig: String,
-    content: OwnedValue,
-    sender: Sender,
-    config: &RepeaterConfig,
-    now: u64,
-) -> Action {
+fn observe(key: String, sig: String, sender: Sender, config: &RepeaterConfig, now: u64) -> Action {
     let mut map = states();
     maybe_evict(&mut map, now);
     let state = map.entry(key).or_default();
-    let action = feed(state, sig, content, sender, config, now);
+    let action = feed(state, sig, sender, config, now);
     persist(&map);
     action
 }
@@ -697,12 +748,7 @@ fn scoped_key(
 /// Consumed interactive input still breaks a conversation's pending repeat.
 pub fn interrupt(ctx: &Context, writer: &LockedWriter) {
     if let Some(msg) = ctx.as_message()
-        && let Some(key) = scoped_key(
-            ctx,
-            writer,
-            msg.group_id(),
-            msg.user_id(),
-        )
+        && let Some(key) = scoped_key(ctx, writer, msg.group_id(), msg.user_id())
     {
         break_chain(key, now_secs());
     }
@@ -731,7 +777,6 @@ fn confirm_send(ctx: &Context, packet: &SendPacket) {
         return;
     };
     let config: RepeaterConfig = get_config_or_default(ctx);
-    let content = packet.message().cloned().unwrap_or_default();
     let now = now_secs();
     let mut map = states();
     let Some(state) = map.get_mut(&guard.key) else {
@@ -740,9 +785,13 @@ fn confirm_send(ctx: &Context, packet: &SendPacket) {
     // 回执可能晚于下一条入站消息；仍记录已发送的内容，但不覆盖新接力。
     state.remember_repeat(&guard.sig, now);
     if state.generation == guard.generation {
-        match content.as_array().and_then(|arr| signature(arr, &config)) {
+        match packet
+            .message()
+            .and_then(|value| value.as_array())
+            .and_then(|arr| signature(arr, &config))
+        {
             Some(sig) => {
-                feed(state, sig, content, Sender::Bot, &config, now);
+                feed(state, sig, Sender::Bot, &config, now);
             }
             None => state.interrupt_chain(),
         }
@@ -807,24 +856,16 @@ pub fn prepare(ctx: &mut Context, writer: &LockedWriter) -> Option<PreparedRepea
     } else {
         Sender::User(user_id.to_string())
     };
-    let content = event.get("message")?.clone();
     let mut map = states();
     maybe_evict(&mut map, now / 1000);
     let state = map.entry(key.clone()).or_default();
-    let action = feed(
-        state,
-        sig.unwrap(),
-        content.clone(),
-        sender,
-        &config,
-        now / 1000,
-    );
+    let action = feed(state, sig.unwrap(), sender, &config, now / 1000);
     let (sig, generation) = (state.sig.clone(), state.generation);
     persist(&map);
     drop(map);
     let content = match action {
         Action::Silent => return None,
-        Action::Repeat => content,
+        Action::Repeat => event.get("message")?.clone(),
         Action::Interrupt(text) => {
             simd_json::serde::to_owned_value(Message::new().text(text)).ok()?
         }
@@ -912,10 +953,13 @@ pub fn handle(
             let Some(key) = scoped_key(&ctx, &writer, group_id, user_id) else {
                 return Ok(Some(ctx));
             };
-            let content = packet.message().cloned().unwrap_or_default();
-            match content.as_array().and_then(|arr| signature(arr, &config)) {
+            match packet
+                .message()
+                .and_then(|value| value.as_array())
+                .and_then(|arr| signature(arr, &config))
+            {
                 Some(sig) => {
-                    observe(key, sig, content, Sender::Bot, &config, now);
+                    observe(key, sig, Sender::Bot, &config, now);
                 }
                 None => break_chain(key, now),
             }
@@ -928,16 +972,24 @@ pub fn handle(
 mod tests {
     use super::*;
 
-    fn content() -> OwnedValue {
-        simd_json::serde::to_owned_value(Message::new().text("再来一次")).expect("文本消息")
-    }
-
     /// 两个人接力到阈值：第一条只计数，第二条才触发。
     fn chain(config: &RepeaterConfig) -> (ChannelState, Action) {
         let mut state = ChannelState::default();
-        let first = feed(&mut state, "t:再来一次".into(), content(), Sender::User("a".into()), config, 1_000);
+        let first = feed(
+            &mut state,
+            "t:再来一次".into(),
+            Sender::User("a".into()),
+            config,
+            1_000,
+        );
         assert_eq!(first, Action::Silent);
-        let second = feed(&mut state, "t:再来一次".into(), content(), Sender::User("b".into()), config, 1_001);
+        let second = feed(
+            &mut state,
+            "t:再来一次".into(),
+            Sender::User("b".into()),
+            config,
+            1_001,
+        );
         (state, second)
     }
 
@@ -951,7 +1003,10 @@ mod tests {
             ..Default::default()
         };
         let (state, action) = chain(&config);
-        assert!(matches!(action, Action::Interrupt(_)), "应主动打断，实际 {action:?}");
+        assert!(
+            matches!(action, Action::Interrupt(_)),
+            "应主动打断，实际 {action:?}"
+        );
         assert!(state.repeated, "打断之后这次接力不该再被跟读");
     }
 
@@ -967,15 +1022,186 @@ mod tests {
     }
 
     #[test]
-    fn missed_repeat_leaves_room_for_the_next_message() {
+    fn missed_repeat_settles_the_chain_instead_of_rerolling() {
         let config = RepeaterConfig {
             probability: 0.0,
             interrupt_probability: 0.0,
             ..Default::default()
         };
-        let (state, action) = chain(&config);
+        let (mut state, action) = chain(&config);
         assert_eq!(action, Action::Silent);
-        assert!(!state.repeated, "概率没命中不该置位，下一条还要能再摇");
+        assert!(state.decided, "概率没命中也要记下本轮已判定");
+        assert!(!state.repeated);
+        for (offset, user) in ["c", "d", "e", "f"].into_iter().enumerate() {
+            let action = feed(
+                &mut state,
+                "t:再来一次".into(),
+                Sender::User(user.into()),
+                &config,
+                1_002 + offset as u64,
+            );
+            assert_eq!(action, Action::Silent, "同一句继续刷不该重摇概率");
+        }
+    }
+
+    #[test]
+    fn a_new_chain_gets_a_fresh_roll() {
+        let mut config = RepeaterConfig {
+            probability: 0.0,
+            interrupt_probability: 0.0,
+            ..Default::default()
+        };
+        let mut state = ChannelState::default();
+        feed(
+            &mut state,
+            "t:甲".into(),
+            Sender::User("a".into()),
+            &config,
+            1_000,
+        );
+        let missed = feed(
+            &mut state,
+            "t:甲".into(),
+            Sender::User("b".into()),
+            &config,
+            1_001,
+        );
+        assert_eq!(missed, Action::Silent);
+        assert!(state.decided);
+
+        config.probability = 1.0;
+        let same_chain = feed(
+            &mut state,
+            "t:甲".into(),
+            Sender::User("c".into()),
+            &config,
+            1_002,
+        );
+        assert_eq!(same_chain, Action::Silent, "同一接力已判定过，仍不重摇");
+
+        feed(
+            &mut state,
+            "t:乙".into(),
+            Sender::User("a".into()),
+            &config,
+            1_003,
+        );
+        let fresh = feed(
+            &mut state,
+            "t:乙".into(),
+            Sender::User("b".into()),
+            &config,
+            1_004,
+        );
+        assert_eq!(fresh, Action::Repeat, "换了新接力应重新判定");
+    }
+
+    #[test]
+    fn probability_measures_chains_not_messages() {
+        let config = RepeaterConfig {
+            probability: 0.7,
+            interrupt_probability: 0.0,
+            ..Default::default()
+        };
+        let chains = 1_500;
+        let mut repeats = 0;
+        for _ in 0..chains {
+            let mut state = ChannelState::default();
+            for (offset, user) in ["a", "b", "c", "d"].into_iter().enumerate() {
+                let action = feed(
+                    &mut state,
+                    "t:接力".into(),
+                    Sender::User(user.into()),
+                    &config,
+                    2_000 + offset as u64,
+                );
+                if action == Action::Repeat {
+                    repeats += 1;
+                    break;
+                }
+                assert_eq!(action, Action::Silent);
+            }
+        }
+        // 期望约 70%（1050 次）。旧逻辑每多一条重摇，四条接力命中率约 1-0.3³=97.3%，
+        // 会落到 1450 次附近；这里给足统计波动余量，只拦「概率被放大成近乎必中」。
+        assert!(
+            (900..=1200).contains(&repeats),
+            "跟读比例应接近 70%，实际 {repeats}/{chains}"
+        );
+    }
+
+    #[test]
+    fn stale_chain_starts_over_instead_of_reusing_the_old_decision() {
+        let config = RepeaterConfig {
+            probability: 0.0,
+            interrupt_probability: 0.0,
+            ..Default::default()
+        };
+        let mut state = ChannelState::default();
+        feed(
+            &mut state,
+            "t:再来一次".into(),
+            Sender::User("a".into()),
+            &config,
+            1_000,
+        );
+        let missed = feed(
+            &mut state,
+            "t:再来一次".into(),
+            Sender::User("b".into()),
+            &config,
+            1_001,
+        );
+        assert_eq!(missed, Action::Silent);
+        assert!(state.decided);
+        // 五分钟后同样一句话再来，算新一轮接力，重新从 1 开始数。
+        let stale = feed(
+            &mut state,
+            "t:再来一次".into(),
+            Sender::User("c".into()),
+            &config,
+            1_001 + CHAIN_TIMEOUT_SECS + 1,
+        );
+        assert_eq!(stale, Action::Silent);
+        assert!(!state.decided, "新接力还没到阈值");
+        assert_eq!(state.times, 1);
+    }
+
+    #[test]
+    fn cooldown_does_not_consume_the_one_shot_decision() {
+        let config = RepeaterConfig {
+            probability: 1.0,
+            interrupt_probability: 0.0,
+            cooldown_seconds: 15,
+            ..Default::default()
+        };
+        let mut state = ChannelState::default();
+        feed(
+            &mut state,
+            "t:再来一次".into(),
+            Sender::User("a".into()),
+            &config,
+            1_000,
+        );
+        state.last_repeat_at = 1_000;
+        let blocked = feed(
+            &mut state,
+            "t:再来一次".into(),
+            Sender::User("b".into()),
+            &config,
+            1_005,
+        );
+        assert_eq!(blocked, Action::Silent);
+        assert!(!state.decided, "冷却挡下时还没有判定");
+        let after = feed(
+            &mut state,
+            "t:再来一次".into(),
+            Sender::User("c".into()),
+            &config,
+            1_020,
+        );
+        assert_eq!(after, Action::Repeat);
+        assert!(state.decided);
     }
 
     #[test]
@@ -986,7 +1212,14 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(fixed.sample_ms(), 750);
-        assert_eq!(DelayConfig { mode: "off".into(), ..Default::default() }.sample_ms(), 0);
+        assert_eq!(
+            DelayConfig {
+                mode: "off".into(),
+                ..Default::default()
+            }
+            .sample_ms(),
+            0
+        );
 
         let random = DelayConfig {
             mode: "random".into(),
@@ -1012,16 +1245,64 @@ mod tests {
     #[test]
     fn delay_check_rejects_unknown_mode_and_too_long_wait() {
         let bad_mode = RepeaterConfig {
-            delay: DelayConfig { mode: "sometimes".into(), ..Default::default() },
+            delay: DelayConfig {
+                mode: "sometimes".into(),
+                ..Default::default()
+            },
             ..Default::default()
         };
         assert!(bad_mode.check().is_err());
 
         let too_long = RepeaterConfig {
-            delay: DelayConfig { mode: "fixed".into(), fixed_ms: MAX_DELAY_MS + 1, ..Default::default() },
+            delay: DelayConfig {
+                mode: "fixed".into(),
+                fixed_ms: MAX_DELAY_MS + 1,
+                ..Default::default()
+            },
             ..Default::default()
         };
         assert!(too_long.check().is_err());
         assert!(RepeaterConfig::default().check().is_ok());
+    }
+
+    #[test]
+    fn check_rejects_probabilities_outside_zero_to_one() {
+        for bad in [-0.1, 1.1, f64::NAN, f64::INFINITY] {
+            let config = RepeaterConfig {
+                probability: bad,
+                ..Default::default()
+            };
+            assert!(config.check().is_err(), "probability={bad} 应被拒绝");
+            let config = RepeaterConfig {
+                interrupt_probability: bad,
+                ..Default::default()
+            };
+            assert!(
+                config.check().is_err(),
+                "interrupt_probability={bad} 应被拒绝"
+            );
+        }
+        for good in [0.0, 0.7, 1.0] {
+            let config = RepeaterConfig {
+                probability: good,
+                interrupt_probability: good,
+                ..Default::default()
+            };
+            assert!(config.check().is_ok());
+        }
+    }
+
+    #[test]
+    fn signature_folds_whitespace_and_keeps_part_order() {
+        let message = |text: &str| {
+            simd_json::serde::to_owned_value(Message::new().text(text)).expect("文本消息")
+        };
+        let config = RepeaterConfig::default();
+        let a = message(" 再来\n  一次 ");
+        let b = message("再来 一次");
+        let a = a.as_array().unwrap();
+        let b = b.as_array().unwrap();
+        assert_eq!(signature(a, &config).as_deref(), Some("t:再来 一次"));
+        assert_eq!(signature(a, &config), signature(b, &config));
     }
 }
