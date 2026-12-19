@@ -22,7 +22,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::process::Stdio;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::process::Command;
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time;
 use url::Url;
@@ -63,7 +65,7 @@ impl Default for Config {
             interval_min_seconds: 0,
             interval_max_seconds: 0,
             timeout_seconds: 300,
-            max_duration_seconds: 600,
+            max_duration_seconds: 0,
             allow_fake_ip_dns: false,
             cookie: String::new(),
             platforms: vec!["bilibili".into()],
@@ -204,6 +206,29 @@ fn normalize(platform: Platform, id: &str, url: &mut Url) -> Result<()> {
     let _ = url.set_scheme("https");
     url.set_fragment(None);
     let (host, path) = match platform {
+        // B 站作品页：短路地址与播放器页都收回标准地址；BV/av 的分 P 写回 `?p=`。
+        Platform::Bilibili => {
+            let (video, page) = match id.rsplit_once('.') {
+                Some((video, page)) if page.bytes().all(|b| b.is_ascii_digit()) => {
+                    (video, page.parse::<u32>().unwrap_or(1))
+                }
+                _ => (id, 1),
+            };
+            url.set_query(None);
+            if let Some(ep) = video.strip_prefix("ep").filter(|rest| rest.bytes().all(|b| b.is_ascii_digit())) {
+                ("www.bilibili.com", format!("/bangumi/play/ep{ep}"))
+            } else if let Some(season) = video
+                .strip_prefix("ss")
+                .filter(|rest| rest.bytes().all(|b| b.is_ascii_digit()))
+            {
+                ("www.bilibili.com", format!("/bangumi/play/ss{season}"))
+            } else {
+                if page > 1 {
+                    url.query_pairs_mut().append_pair("p", &page.to_string());
+                }
+                ("www.bilibili.com", format!("/video/{video}"))
+            }
+        }
         // Shorts、分享、内嵌链接统一到单视频地址，不带列表或播放时间参数。
         Platform::Youtube => {
             url.set_query(None);
@@ -290,11 +315,20 @@ struct Request<'a> {
     user: &'a str,
 }
 
-async fn acquire() -> Result<SemaphorePermit<'static>> {
-    let _queued = QUEUE.try_acquire().map_err(|_| anyhow!("取片队列已满"))?;
-    Ok(time::timeout(Duration::from_secs(30), TAKE_GATE.acquire())
+struct TakePermit {
+    _queued: SemaphorePermit<'static>,
+    _gate: SemaphorePermit<'static>,
+}
+
+async fn acquire() -> Result<TakePermit> {
+    let queued = QUEUE.try_acquire().map_err(|_| anyhow!("取片队列已满"))?;
+    let gate = time::timeout(Duration::from_secs(30), TAKE_GATE.acquire())
         .await
-        .map_err(|_| anyhow!("排队时间过长"))??)
+        .map_err(|_| anyhow!("排队时间过长"))??;
+    Ok(TakePermit {
+        _queued: queued,
+        _gate: gate,
+    })
 }
 
 async fn take(request: &Request<'_>, candidate: Candidate) -> Result<()> {
@@ -347,6 +381,8 @@ pub(crate) async fn take_by_bvid(
             bvid: Some(bvid.to_owned()),
             aid: None,
             page: 1,
+            ep: None,
+            season: None,
         };
         let video =
             bilibili::info(config.network(), &reference, &config.cookie, API_TIMEOUT).await?;
@@ -372,14 +408,24 @@ pub(crate) async fn take_by_bvid(
     .map_err(|_| anyhow!("取片总预算已用完"))?
 }
 
+pub(super) struct Variant {
+    pub(super) note: String,
+    pub(super) body: VariantBody,
+}
+
+pub(super) enum VariantBody {
+    /// 外层是可替换的 CDN，内层才是按顺序下载的 `durl` 分片。
+    Direct { mirrors: Vec<Vec<String>> },
+    /// DASH 的视频轨与音频轨分开下载，再由 FFmpeg 无转码合流。
+    Dash { video: Vec<String>, audio: Vec<String> },
+}
+
 struct Source {
     title: String,
     duration: Option<u64>,
-    // 外层是可替换的 CDN，内层才是按顺序下载的 `durl` 分片。
-    mirrors: Vec<Vec<String>>,
     ua: &'static str,
     referer: Option<&'static str>,
-    note: String,
+    variants: Vec<Variant>,
 }
 
 struct Artifact {
@@ -397,10 +443,9 @@ fn check_duration(duration: Option<u64>, limit: u64) -> Result<()> {
 }
 
 async fn bili_source(video: &bilibili::Video, config: &Config, cap: u64) -> Result<Source> {
-    let streams = bilibili::plan(
+    let variants = bilibili::plan(
         config.network(),
-        &video.bvid,
-        video.cid,
+        video,
         config.prefer_quality,
         cap,
         &config.cookie,
@@ -410,10 +455,9 @@ async fn bili_source(video: &bilibili::Video, config: &Config, cap: u64) -> Resu
     Ok(Source {
         title: video.title.clone(),
         duration: video.duration,
-        mirrors: streams.mirrors,
         ua: bilibili::UA,
         referer: Some(bilibili::REFERER),
-        note: bilibili::quality_label(streams.quality),
+        variants,
     })
 }
 
@@ -519,11 +563,25 @@ async fn download_source(
     cap: u64,
     id: &str,
 ) -> Result<Artifact> {
-    let path = dir.join("direct.mp4");
     let mut failure = anyhow!("没有可下载的视频地址");
-    for urls in &source.mirrors {
-        match download(network, urls, &path, cap, source).await {
-            Ok(size) => {
+    for variant in &source.variants {
+        let result = match &variant.body {
+            VariantBody::Direct { mirrors } => {
+                let path = dir.join("direct.mp4");
+                match download_direct(network, mirrors, &path, cap, source).await {
+                    Ok(size) => Ok((path, size)),
+                    Err(error) => {
+                        let _ = tokio::fs::remove_file(&path).await;
+                        Err(error)
+                    }
+                }
+            }
+            VariantBody::Dash { video, audio } => {
+                download_dash(network, video, audio, dir, cap, source).await
+            }
+        };
+        match result {
+            Ok((path, size)) => {
                 return Ok(Artifact {
                     path,
                     size,
@@ -532,17 +590,69 @@ async fn download_source(
                     } else {
                         source.title.clone()
                     },
-                    note: source.note.clone(),
+                    note: variant.note.clone(),
                 });
+            }
+            Err(error) => {
+                debug!(target: LOG_TARGET, "画质 {} 下载失败，尝试下一档：{error:#}", variant.note);
+                failure = error;
+            }
+        }
+    }
+    Err(failure)
+}
+
+async fn download_direct(
+    network: egress::Network,
+    mirrors: &[Vec<String>],
+    path: &Path,
+    cap: u64,
+    source: &Source,
+) -> Result<u64> {
+    let mut failure = anyhow!("没有可下载的视频地址");
+    for urls in mirrors {
+        match download_segments(network, urls, path, cap, source).await {
+            Ok(size) => {
+                if has_mp4_header(path).await? {
+                    return Ok(size);
+                }
+                failure = anyhow!("CDN 没有返回 MP4 视频");
             }
             Err(error) => failure = error,
         }
     }
-    let _ = tokio::fs::remove_file(path).await;
     Err(failure)
 }
 
-async fn download(
+async fn request_cdn(
+    network: egress::Network,
+    raw: &str,
+    source: &Source,
+) -> Result<reqwest::Response> {
+    let url = Url::parse(raw).map_err(|_| anyhow!("CDN 地址无效"))?;
+    if !egress::public_shape(&url) {
+        bail!("CDN 地址不受支持");
+    }
+    let mut request = network
+        .client()
+        .get(url)
+        .header(reqwest::header::USER_AGENT, source.ua)
+        .header(reqwest::header::ACCEPT, "*/*");
+    if let Some(referer) = source.referer {
+        request = request.header(reqwest::header::REFERER, referer);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|error| anyhow!("CDN 请求失败：{}", error.without_url()))?;
+    let status = response.status();
+    if !status.is_success() {
+        bail!("CDN 返回 HTTP {status}");
+    }
+    Ok(response)
+}
+
+async fn download_segments(
     network: egress::Network,
     urls: &[String],
     path: &Path,
@@ -552,22 +662,7 @@ async fn download(
     let mut file = tokio::fs::File::create(path).await?;
     let mut total = 0u64;
     for raw in urls {
-        let url = Url::parse(raw).map_err(|_| anyhow!("CDN 地址无效"))?;
-        if !egress::public_shape(&url) {
-            bail!("CDN 地址不受支持");
-        }
-        let mut request = network
-            .client()
-            .get(url)
-            .header(reqwest::header::USER_AGENT, source.ua);
-        if let Some(referer) = source.referer {
-            request = request.header(reqwest::header::REFERER, referer);
-        }
-        let mut response = request
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(reqwest::Error::without_url)?;
+        let mut response = request_cdn(network, raw, source).await?;
         if response
             .content_length()
             .is_some_and(|length| length > cap - total)
@@ -577,9 +672,9 @@ async fn download(
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(reqwest::Error::without_url)?
+            .map_err(|error| anyhow!("CDN 读取失败：{}", error.without_url()))?
         {
-            total += chunk.len() as u64;
+            total = total.saturating_add(chunk.len() as u64);
             if total > cap {
                 bail!("视频超过大小上限");
             }
@@ -587,11 +682,163 @@ async fn download(
         }
     }
     file.flush().await?;
-    drop(file);
-    if !has_mp4_header(path).await? {
-        bail!("CDN 没有返回 MP4 视频");
+    if total == 0 {
+        bail!("CDN 返回了空文件");
     }
     Ok(total)
+}
+
+async fn download_track(
+    network: egress::Network,
+    urls: &[String],
+    path: &Path,
+    cap: u64,
+    source: &Source,
+) -> Result<u64> {
+    if cap == 0 {
+        bail!("视频超过大小上限");
+    }
+    let mut failure = anyhow!("没有可下载的视频地址");
+    for raw in urls {
+        let result = async {
+            let mut response = request_cdn(network, raw, source).await?;
+            if response
+                .content_length()
+                .is_some_and(|length| length > cap)
+            {
+                bail!("视频超过大小上限");
+            }
+            let mut file = tokio::fs::File::create(path).await?;
+            let mut total = 0u64;
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(|error| anyhow!("CDN 读取失败：{}", error.without_url()))?
+            {
+                total = total.saturating_add(chunk.len() as u64);
+                if total > cap {
+                    bail!("视频超过大小上限");
+                }
+                file.write_all(&chunk).await?;
+            }
+            file.flush().await?;
+            if total == 0 {
+                bail!("CDN 返回了空文件");
+            }
+            Ok::<u64, anyhow::Error>(total)
+        }
+        .await;
+        match result {
+            Ok(size) => return Ok(size),
+            Err(error) => failure = error,
+        }
+    }
+    let _ = tokio::fs::remove_file(path).await;
+    Err(failure)
+}
+
+async fn download_dash(
+    network: egress::Network,
+    video: &[String],
+    audio: &[String],
+    dir: &Path,
+    cap: u64,
+    source: &Source,
+) -> Result<(PathBuf, u64)> {
+    let video_path = dir.join("video.m4s");
+    let audio_path = dir.join("audio.m4s");
+    let video_size = download_track(network, video, &video_path, cap, source).await?;
+    let remaining = cap.saturating_sub(video_size);
+    let has_audio = !audio.is_empty();
+    if has_audio {
+        download_track(network, audio, &audio_path, remaining, source).await?;
+    }
+    let output = dir.join("merged.mp4");
+    merge_dash(
+        &video_path,
+        has_audio.then_some(audio_path.as_path()),
+        &output,
+        dir,
+    )
+    .await?;
+    let size = tokio::fs::metadata(&output)
+        .await
+        .map_err(|_| anyhow!("没有可上传的 MP4（DASH 合流失败）"))?
+        .len();
+    if size == 0 || size > cap {
+        bail!("成品为空或超过大小上限");
+    }
+    if !has_mp4_header(&output).await? {
+        bail!("DASH 合流后的文件不是 MP4 视频");
+    }
+    let _ = tokio::fs::remove_file(&video_path).await;
+    if has_audio {
+        let _ = tokio::fs::remove_file(&audio_path).await;
+    }
+    Ok((output, size))
+}
+
+async fn merge_dash(
+    video: &Path,
+    audio: Option<&Path>,
+    output: &Path,
+    dir: &Path,
+) -> Result<()> {
+    let mut command = Command::new("ffmpeg");
+    command
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-y",
+            "-protocol_whitelist",
+            "file",
+            "-i",
+        ])
+        .arg(video);
+    if let Some(audio) = audio {
+        command.arg("-i").arg(audio);
+    }
+    command.arg("-map").arg("0:v:0");
+    if audio.is_some() {
+        command.arg("-map").arg("1:a:0?");
+    }
+    command
+        .args(["-c", "copy", "-movflags", "+faststart"])
+        .arg(output)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .env_clear()
+        .env("HOME", dir)
+        .env("TMPDIR", dir);
+    for name in [
+        "PATH",
+        "PREFIX",
+        "LD_LIBRARY_PATH",
+        "LD_PRELOAD",
+        "LANG",
+        "LC_ALL",
+    ] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    let output_result = time::timeout(Duration::from_secs(180), command.output())
+        .await
+        .map_err(|_| anyhow!("FFmpeg 合流超时"))??;
+    if !output_result.status.success() {
+        let stderr = String::from_utf8_lossy(&output_result.stderr);
+        let hint = if stderr.to_ascii_lowercase().contains("not found") {
+            "（请确认已安装 FFmpeg）"
+        } else {
+            ""
+        };
+        bail!("DASH 合流失败{hint}");
+    }
+    Ok(())
 }
 
 async fn has_mp4_header(path: &Path) -> Result<bool> {
@@ -694,6 +941,40 @@ mod tests {
     }
 
     #[test]
+    fn bilibili_short_tokens_normalise_to_canonical_pages() {
+        let mut url = Url::parse("https://b23.tv/BV1GJ411x7h7?p=2").unwrap();
+        normalize(Platform::Bilibili, "BV1GJ411x7h7.2", &mut url).unwrap();
+        assert_eq!(
+            url.as_str(),
+            "https://www.bilibili.com/video/BV1GJ411x7h7?p=2"
+        );
+        let mut url = Url::parse("https://b23.tv/ep323085").unwrap();
+        normalize(Platform::Bilibili, "ep323085", &mut url).unwrap();
+        assert_eq!(
+            url.as_str(),
+            "https://www.bilibili.com/bangumi/play/ep323085"
+        );
+    }
+
+    #[test]
+    fn short_and_long_bilibili_links_deduplicate_in_one_message() {
+        let config = Config {
+            platforms: vec!["bilibili".into()],
+            ..Config::default()
+        };
+        let links = [
+            "https://b23.tv/BV1GJ411x7h7",
+            "https://www.bilibili.com/video/BV1GJ411x7h7/",
+            "https://b23.tv/ep323085",
+            "https://www.bilibili.com/bangumi/play/ep323085",
+        ];
+        let candidates = candidates_from_links(links.map(str::to_owned), &config);
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(candidates[0].route.key.as_deref(), Some("BV1GJ411x7h7.1"));
+        assert_eq!(candidates[1].route.key.as_deref(), Some("ep323085"));
+    }
+
+    #[test]
     fn config_rejects_bad_platforms_and_keeps_interval_bounded() {
         let mut config = Config {
             interval_min_seconds: 2,
@@ -717,17 +998,23 @@ mod tests {
     async fn public_video_smoke() -> Result<()> {
         let url = Url::parse(&std::env::var("ACUMEN_VIDEO_TEST_URL")?)?;
         let route = video::route(&url).ok_or_else(|| anyhow!("URL 未准入"))?;
-        let config = Config {
+        let mut config = Config {
             allow_fake_ip_dns: std::env::var_os("ACUMEN_VIDEO_TEST_FAKE_IP").is_some(),
             ..Config::default()
         };
+        if let Ok(quality) = std::env::var("ACUMEN_VIDEO_TEST_QUALITY") {
+            config.prefer_quality = quality.parse()?;
+        }
+        if let Ok(cookie) = std::env::var("ACUMEN_VIDEO_TEST_COOKIE") {
+            config.cookie = cookie;
+        }
         let resolved = resolve(config.network(), Candidate { route, url }).await?;
         let bili = if resolved.platform == Platform::Bilibili {
             Some(
                 bilibili::info(
                     config.network(),
                     &bilibili::reference(&resolved.url).unwrap(),
-                    "",
+                    &config.cookie,
                     API_TIMEOUT,
                 )
                 .await?,
@@ -736,9 +1023,13 @@ mod tests {
             None
         };
         let scratch = Scratch::in_dir(&std::env::temp_dir())?;
+        let cap = std::env::var("ACUMEN_VIDEO_TEST_MAX_MB")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .map_or(32 << 20, |mb| mb.clamp(1, 512) << 20);
         let result = time::timeout(
             Duration::from_secs(90),
-            fetch(resolved, bili.as_ref(), &config, &scratch.0, 32 << 20),
+            fetch(resolved, bili.as_ref(), &config, &scratch.0, cap),
         )
         .await??;
         println!("{}：{} 字节（{}）", result.title, result.size, result.note);

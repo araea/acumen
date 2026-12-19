@@ -692,7 +692,8 @@ enabled = true
 # 连最低一档都超了就放弃这条链接，只在日志里写一句「最小的 360P 也有多少 MB」。
 max_size_mb = 80
 # 目标画质：80=1080P / 64=720P / 32=480P / 16=360P。B 站与 yt-dlp 后端使用；
-# 超过体积限制时优先尝试较小的流。B 站 1080P 通常要登录，快手/抖音原生取站点提供的流。
+# 超过体积限制时优先尝试较小的流。B 站 1080P 需要登录 Cookie，并通过 DASH + FFmpeg
+# 无转码合流；没有 FFmpeg 或合流失败时自动退回 720P 的 mp4 分片。
 prefer_quality = 64
 # 成品怎么发：bubble（只发视频气泡，默认）/ file（只发群文件）/ both。
 # 默认只发气泡，一份成品一条消息；要群文件的群再开成 file 或 both。
@@ -710,15 +711,16 @@ interval_max_seconds = 0
 # 一次取片的总预算（秒），含挑画质、下载与上传。
 # 本插件在群里只说成品那一条：取片慢不补「正在取片」，取不到也不回复，只在日志里写原因。
 timeout_seconds = 300
-# 单条视频的时长上限（秒）；0 不限时长，直播仍不接。
-max_duration_seconds = 600
+# 单条视频的时长上限（秒）；0 不限时长（默认），只按体积上限筛选，直播仍不接。
+max_duration_seconds = 0
 # 仅在信任的本机 VPN/TUN 用 198.18.0.0/15 作为 Fake-IP DNS 池时打开。仍禁内网与字面 Fake-IP。
 allow_fake_ip_dns = false
-# B 站登录 Cookie，留空即匿名。填上自己浏览器的 Cookie 才能取到 1080P。
+# B 站登录 Cookie，留空即匿名（会自动取一份匿名指纹）。填上自己浏览器的 Cookie
+# 才能取到 1080P；会员/付费/充电专属内容即使有 Cookie 也不会绕过权限解析。
 # 形如 "SESSDATA=…; bili_jct=…; buvid3=…"，整行贴进来即可。
 cookie = ""
 # 默认只开 B 站；控制台的「视频解析 → 启用平台」可直接勾选。平台代号：
-# 原生：bilibili、douyin、kuaishou（抖音也可由 yt-dlp 兜底）。
+# 原生：bilibili（普通稿件、分 P、免费番剧单集）、douyin、kuaishou（抖音也可由 yt-dlp 兜底）。
 # 本机 yt-dlp + FFmpeg：xiaohongshu、weibo、xigua、acfun、youtube、tiktok、instagram、
 # twitter、facebook、vimeo、dailymotion、reddit、bluesky、twitch、niconico、streamable、loom、snapchat。
 # 平台要求登录、地区限制、风控、私密作品、图文、DRM、直播与播放列表不保证可取或不接。

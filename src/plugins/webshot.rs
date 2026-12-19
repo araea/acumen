@@ -1380,7 +1380,7 @@ mod tests {
 
         // 未登录也能看正文的站点不受影响。
         for raw in [
-            "https://www.bilibili.com/bangumi/play/ep307580",
+            "https://space.bilibili.com/2",
             "https://live.bilibili.com/12345",
             "https://m.weibo.cn/detail/123",
             "https://mp.weixin.qq.com/s/abc",
@@ -1436,6 +1436,8 @@ mod tests {
             "https://www.bilibili.com/video/BV1GJ411x7h7",
             "https://b23.tv/BV1GJ411x7h7",
             "https://m.bilibili.com/video/av80433022",
+            "https://www.bilibili.com/bangumi/play/ep323085",
+            "https://b23.tv/ep323085",
         ] {
             assert!(check_url(raw, &config()).await.is_err(), "{raw} 不该截图");
         }

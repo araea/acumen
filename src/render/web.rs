@@ -157,7 +157,10 @@ pub enum Block {
     /// 紧凑指令格：两列并排，一条指令一格，适合照单查用法。
     CommandGrid(Vec<Cmd>),
     /// 一串可选项（如思考强度档位），当前项高亮。
-    Choices { items: Vec<String>, active: String },
+    Choices {
+        items: Vec<String>,
+        active: String,
+    },
     /// 状态清单：两列并排的小格，一格一个插件。
     Grid(Vec<Cell>),
     /// 等宽面板。`lang` 给了就按该语言着色（认不出则原样转义）。

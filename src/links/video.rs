@@ -100,10 +100,15 @@ impl Route {
 }
 
 pub(crate) fn plain_http(url: &Url) -> bool {
+    http_url(url) && url.port().is_none()
+}
+
+/// 只要求是干净的 http(s) 地址，允许显式端口：CDN 分片（如 B 站 PCDN 的
+/// `:4483`）本来就不走默认端口，实际连接前仍会做公网地址检查。
+pub(crate) fn http_url(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
         && url.username().is_empty()
         && url.password().is_none()
-        && url.port().is_none()
 }
 
 fn valid_id(id: &str) -> bool {
@@ -134,14 +139,16 @@ pub(crate) fn route(url: &Url) -> Option<Route> {
     let query = |name: &str| url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v);
 
     if super::is_short_host(host) {
-        return Route::short(Bilibili, path.first()?);
+        let token = path.first()?;
+        // `b23.tv/BV…`、`b23.tv/ep…` 这类短链本身已经带着作品号，直接归并，
+        // 不必为了展开跳转多打一次网络请求。
+        if let Some(video) = super::token_ref(token, super::page_of(url)) {
+            return Route::new(Bilibili, &video.route_key());
+        }
+        return Route::short(Bilibili, token);
     }
     if let Some(video) = super::reference(url) {
-        let id = video
-            .bvid
-            .clone()
-            .unwrap_or_else(|| format!("av{}", video.aid.unwrap_or_default()));
-        return Route::new(Bilibili, &format!("{id}.{}", video.page));
+        return Route::new(Bilibili, &video.route_key());
     }
 
     // 短链单独准入；解析完的落点仍需是同一平台的一条作品。
@@ -317,6 +324,30 @@ mod tests {
             at("https://www.bilibili.com/video/BV1GJ411x7h7")
         );
         assert_eq!(at("https://xhslink.com/a/AbcDef").key, None);
+        assert_eq!(
+            at("https://b23.tv/BV1GJ411x7h7"),
+            at("https://www.bilibili.com/video/BV1GJ411x7h7")
+        );
+        assert_eq!(
+            at("https://b23.tv/BV1GJ411x7h7/?p=2").key.as_deref(),
+            Some("BV1GJ411x7h7.2")
+        );
+        assert_eq!(
+            at("https://b23.tv/ep323085"),
+            at("https://www.bilibili.com/bangumi/play/ep323085")
+        );
+        assert_eq!(
+            at("https://www.bilibili.com/bangumi/play/ss33415")
+                .key
+                .as_deref(),
+            Some("ss33415")
+        );
+        assert_eq!(
+            at("https://player.bilibili.com/player.html?bvid=BV1GJ411x7h7")
+                .key
+                .as_deref(),
+            Some("BV1GJ411x7h7.1")
+        );
     }
 
     #[test]

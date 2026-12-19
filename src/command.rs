@@ -4,7 +4,7 @@ use crate::adapters::satori::{LockedWriter, api};
 use crate::event::Context;
 use regex::Regex;
 use simd_json::OwnedValue;
-use simd_json::base::{ValueAsObject, ValueAsScalar};
+use simd_json::base::{ValueAsArray, ValueAsObject, ValueAsScalar};
 use simd_json::derived::{ValueObjectAccess, ValueObjectAccessAsArray, ValueObjectAccessAsScalar};
 use std::sync::OnceLock;
 
@@ -134,6 +134,35 @@ pub fn find_url(text: &str) -> Option<String> {
     find_urls(text).into_iter().next()
 }
 
+/// 消息里可能出现的视频链接：除了带协议的 URL，也认 `b23.tv/BV…` 这类
+/// 没有写 `https://` 的分享文本（常见于 QQ 小程序解析结果）。
+pub fn find_video_urls(text: &str) -> Vec<String> {
+    let mut urls = find_urls(text);
+    let bare = bare_url_regex();
+    for captures in bare.captures_iter(text) {
+        let Some(matched) = captures.get(1) else {
+            continue;
+        };
+        let candidate = trim_tail(matched.as_str());
+        let Some(url) = crate::links::normalize_video_link(candidate) else {
+            continue;
+        };
+        if !urls.iter().any(|seen| seen == &url) {
+            urls.push(url);
+        }
+    }
+    urls
+}
+
+/// 不带协议的域名+路径。只认 ASCII 域名，前面不能粘着字母、数字、`@`、`.`、`/`、`:`，
+/// 避免从完整 URL 或文件名中间再切出一段。
+fn bare_url_regex() -> &'static Regex {
+    static BARE_URL: OnceLock<Regex> = OnceLock::new();
+    BARE_URL.get_or_init(|| {
+        Regex::new(r"(?i)(?:^|[^A-Za-z0-9@._/:-])((?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::\d+)?/[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+)").expect("Invalid Regex")
+    })
+}
+
 fn url_regex() -> &'static Regex {
     static URL_REGEX: OnceLock<Regex> = OnceLock::new();
     URL_REGEX.get_or_init(|| {
@@ -149,6 +178,11 @@ fn trim_tail(url: &str) -> &str {
             b'.' | b',' | b';' | b':' | b'!' | b'?' | b'\'' | b'"' => false,
             b')' => balanced(&url[..end], b'(', b')'),
             b']' => balanced(&url[..end], b'[', b']'),
+            b'[' => {
+                let open = url[..end].bytes().filter(|b| *b == b'[').count();
+                let close = url[..end].bytes().filter(|b| *b == b']').count();
+                open <= close
+            }
             _ => true,
         };
         if keep {
@@ -192,11 +226,57 @@ pub fn card_target_url(payload: &str) -> Option<String> {
     const KEYS: &[&str] = &["qqdocurl", "jumpUrl"];
 
     let mut bytes = payload.as_bytes().to_vec();
-    let value = simd_json::to_owned_value(&mut bytes).ok()?;
-    PATHS
+    let Ok(value) = simd_json::to_owned_value(&mut bytes) else {
+        // 少数实现端把卡片写成一截 XML / 转义字符串，直接在原文里找视频链接。
+        let cleaned = payload.replace("\\/", "/").replace("&amp;", "&");
+        return find_video_urls(&cleaned).into_iter().next();
+    };
+    if let Some(url) = PATHS
         .iter()
         .find_map(|path| nested_str(&value, path))
         .or_else(|| KEYS.iter().find_map(|key| search_card_key(&value, key, 0)))
+    {
+        return Some(normalize_card_url(&url));
+    }
+    search_video_value(&value, 0)
+}
+
+fn normalize_card_url(raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.starts_with("http://") || raw.starts_with("https://") {
+        return raw.to_owned();
+    }
+    if raw.starts_with("//") {
+        return format!("https:{raw}");
+    }
+    format!("https://{raw}")
+}
+
+/// 卡片字段换得勤：已知字段都没命中时，在整段载荷里找第一条能落到视频作品的地址。
+fn search_video_value(value: &OwnedValue, depth: usize) -> Option<String> {
+    const MAX_DEPTH: usize = 8;
+    if depth > MAX_DEPTH {
+        return None;
+    }
+    if let Some(text) = value.as_str() {
+        let text = text.trim();
+        if text.is_empty() || text.len() > 4096 {
+            return None;
+        }
+        if let Some(url) = crate::links::normalize_video_link(text) {
+            return Some(url);
+        }
+        return find_video_urls(text).into_iter().next();
+    }
+    if let Some(array) = value.as_array() {
+        return array
+            .iter()
+            .find_map(|child| search_video_value(child, depth + 1));
+    }
+    let object = value.as_object()?;
+    object
+        .values()
+        .find_map(|child| search_video_value(child, depth + 1))
 }
 
 /// 按路径取值，中间断在哪一层都算没取到。
@@ -248,10 +328,11 @@ pub fn message_links(ctx: &Context) -> Vec<String> {
                 continue;
             };
             match segment.get_str("type") {
-                Some("json") => {
+                Some("json" | "lightapp" | "ark" | "xml") => {
                     let payload = data
                         .get_str("data")
                         .or_else(|| data.get_str("content"))
+                        .or_else(|| data.get_str("xml"))
                         .unwrap_or("");
                     if let Some(url) = card_target_url(payload) {
                         push_unique(&mut links, url);
@@ -259,7 +340,7 @@ pub fn message_links(ctx: &Context) -> Vec<String> {
                 }
                 Some("text") => {
                     if let Some(text) = data.get_str("text") {
-                        for url in find_urls(text) {
+                        for url in find_video_urls(text) {
                             push_unique(&mut text_links, url);
                         }
                     }
@@ -273,7 +354,7 @@ pub fn message_links(ctx: &Context) -> Vec<String> {
             push_unique(&mut links, url);
         }
     } else {
-        for url in find_urls(message.text()) {
+        for url in find_video_urls(message.text()) {
             push_unique(&mut links, url);
         }
     }
@@ -562,5 +643,42 @@ mod tests {
         assert!(match_segments(&message, &slash(), "ech0", false).is_none());
         let leading_at = segments(serde_json::json!([at("1"), text(" /echo 你好")]));
         assert!(match_segments(&leading_at, &slash(), "echo", false).is_some());
+    }
+
+    #[test]
+    fn scheme_less_video_links_are_extracted_without_touching_ordinary_text() {
+        let text =
+            "b站视频解析(小程序版)\n标题：测试\n链接：b23.tv/BV1cEUazcEHQ\n热评列表：\n[1赞] 好";
+        assert_eq!(find_video_urls(text), ["https://b23.tv/BV1cEUazcEHQ"]);
+        assert_eq!(
+            find_video_urls("看这个 www.bilibili.com/video/BV1GJ411x7h7/?p=2 吧"),
+            ["https://www.bilibili.com/video/BV1GJ411x7h7/?p=2"]
+        );
+        assert_eq!(
+            find_video_urls("链接：b23.tv/BV1cEUazcEHQ[图片]"),
+            ["https://b23.tv/BV1cEUazcEHQ"]
+        );
+        assert!(find_video_urls("example.com/not-a-video").is_empty());
+        assert!(find_video_urls("文件名 b23.tv.mp4 不是链接").is_empty());
+    }
+
+    #[test]
+    fn card_target_url_reads_mini_program_payload_and_scheme_less_target() {
+        let payload = r#"{"app":"com.tencent.miniapp_01","meta":{"detail_1":{"title":"哔哩哔哩","qqdocurl":"https:\/\/b23.tv\/6VRU27s?share_source=qq&ts=1"}}}"#;
+        assert_eq!(
+            card_target_url(payload).as_deref(),
+            Some("https://b23.tv/6VRU27s?share_source=qq&ts=1")
+        );
+        let bare = r#"{"meta":{"detail_1":{"qqdocurl":"b23.tv/BV1cEUazcEHQ"}}}"#;
+        assert_eq!(
+            card_target_url(bare).as_deref(),
+            Some("https://b23.tv/BV1cEUazcEHQ")
+        );
+        let unknown_key =
+            r#"{"meta":{"news":{"shareUrl":"https://www.bilibili.com/bangumi/play/ep323085"}}}"#;
+        assert_eq!(
+            card_target_url(unknown_key).as_deref(),
+            Some("https://www.bilibili.com/bangumi/play/ep323085")
+        );
     }
 }

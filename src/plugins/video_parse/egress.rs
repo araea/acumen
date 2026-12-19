@@ -19,6 +19,11 @@ pub(super) struct Network(pub bool);
 fn build(network: Network) -> reqwest::Client {
     crate::http::builder()
         .no_proxy()
+        // 不自动改写 Referer：B 站主站与 CDN 跨域，下载分片经 302 跳到第三方
+        // CDN 后必须保留原始的 `https://www.bilibili.com`，被换成本地镜像地址会被 403。
+        .referer(false)
+        // 下载大文件可能持续几分钟，真正的总时限由每次取片的预算控制。
+        .timeout(Duration::from_mins(30))
         .dns_resolver(Arc::new(network))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 6 || !public_shape(attempt.url()) {
@@ -39,7 +44,7 @@ impl Network {
 }
 
 pub(super) fn public_shape(url: &Url) -> bool {
-    crate::links::video::plain_http(url)
+    crate::links::video::http_url(url)
         && match url.host() {
             Some(Host::Domain(host)) => public_name(host),
             Some(Host::Ipv4(ip)) => public_ip(ip.into()),
@@ -205,8 +210,8 @@ async fn tunnel(stream: TcpStream, token: &str, network: Network) -> Result<()> 
                 .await?;
             return Ok(());
         }
-        Ok(host) => timeout(Duration::from_secs(10), async {
-            let addrs = public_addrs(&host, 443, network).await?;
+        Ok((host, port)) => timeout(Duration::from_secs(10), async {
+            let addrs = public_addrs(&host, port, network).await?;
             TcpStream::connect(addrs.as_slice()).await
         })
         .await,
@@ -225,7 +230,10 @@ async fn tunnel(stream: TcpStream, token: &str, network: Network) -> Result<()> 
     Ok(())
 }
 
-async fn connect_target(client: &mut BufReader<TcpStream>, token: &str) -> Result<String> {
+async fn connect_target(
+    client: &mut BufReader<TcpStream>,
+    token: &str,
+) -> Result<(String, u16)> {
     let mut input = client.take(8192);
     let mut line = String::new();
     input.read_line(&mut line).await?;
@@ -235,14 +243,15 @@ async fn connect_target(client: &mut BufReader<TcpStream>, token: &str) -> Resul
     }
     let target = request.next().ok_or_else(|| anyhow!("CONNECT 没有目标"))?;
     let url = Url::parse(&format!("https://{target}"))?;
-    if !target.ends_with(":443")
-        || url.path() != "/"
+    if url.path() != "/"
         || url.query().is_some()
         || url.fragment().is_some()
+        || url.scheme() != "https"
         || !public_shape(&url)
     {
         bail!("不允许的 CONNECT 目标");
     }
+    let port = url.port().unwrap_or(443);
     let host = match url.host() {
         Some(Host::Ipv6(ip)) => ip.to_string(),
         _ => url.host_str().unwrap_or_default().to_owned(),
@@ -269,7 +278,7 @@ async fn connect_target(client: &mut BufReader<TcpStream>, token: &str) -> Resul
     if !authorized {
         bail!("CONNECT 未认证");
     }
-    Ok(host)
+    Ok((host, port))
 }
 
 #[cfg(test)]
@@ -291,5 +300,7 @@ mod tests {
         }
         assert!(public_ip("1.1.1.1".parse().unwrap()));
         assert!(public_ip("2606:4700::1111".parse().unwrap()));
+        assert!(public_shape(&Url::parse("https://1.1.1.1:4483/video.mp4").unwrap()));
+        assert!(!public_shape(&Url::parse("http://127.0.0.1:4483/video.mp4").unwrap()));
     }
 }

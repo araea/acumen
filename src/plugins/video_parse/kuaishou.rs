@@ -1,6 +1,6 @@
 //! 快手移动分享页自带的 INIT_STATE。`mainMvUrls` 是 CDN 镜像，不是分片。
 
-use super::{API_TIMEOUT, Source, egress, page_state};
+use super::{API_TIMEOUT, Source, Variant, VariantBody, egress, page_state};
 use anyhow::{Result, anyhow};
 use serde_json::Value;
 use url::Url;
@@ -56,10 +56,12 @@ fn from_html(html: &str) -> Option<Source> {
             .get("duration")
             .and_then(Value::as_u64)
             .map(|ms| ms.div_ceil(1000)),
-        mirrors: urls,
         ua: UA,
         referer: Some("https://www.kuaishou.com/"),
-        note: "原画".to_owned(),
+        variants: vec![Variant {
+            note: "原画".to_owned(),
+            body: VariantBody::Direct { mirrors: urls },
+        }],
     })
 }
 
@@ -73,8 +75,14 @@ mod tests {
         let video = from_html(html).unwrap();
         assert_eq!(video.duration, Some(13));
         assert_eq!(video.title, "含 } 的标题");
-        assert_eq!(video.mirrors.len(), 2);
-        assert!(video.mirrors.iter().all(|urls| urls.len() == 1));
+        assert_eq!(video.variants.len(), 1);
+        match &video.variants[0].body {
+            VariantBody::Direct { mirrors } => {
+                assert_eq!(mirrors.len(), 2);
+                assert!(mirrors.iter().all(|urls| urls.len() == 1));
+            }
+            _ => panic!("快手应走直链"),
+        }
         assert!(from_html(&html.replace("mainMvUrls", "coverUrls")).is_none());
     }
 }

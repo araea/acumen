@@ -1,6 +1,6 @@
 //! 抖音落地页里的公开 `_ROUTER_DATA`。CDN 的 url_list 是镜像，逐条择一而不是拼接。
 
-use super::{API_TIMEOUT, Source, egress, page_state};
+use super::{API_TIMEOUT, Source, Variant, VariantBody, egress, page_state};
 use anyhow::{Result, anyhow};
 use serde_json::Value;
 use url::Url;
@@ -67,10 +67,12 @@ fn from_html(html: &str) -> Option<Source> {
             .or_else(|| item.pointer("/video/duration"))
             .and_then(Value::as_u64)
             .map(|ms| ms.div_ceil(1000)),
-        mirrors,
         ua: UA,
         referer: Some("https://www.douyin.com/"),
-        note: "原画".to_owned(),
+        variants: vec![Variant {
+            note: "原画".to_owned(),
+            body: VariantBody::Direct { mirrors },
+        }],
     })
 }
 
@@ -83,13 +85,17 @@ mod tests {
         let html = r#"<script>window._ROUTER_DATA = {"loaderData":{"video_(abc)/page":{"videoInfoRes":{"item_list":[{"desc":"花括号 } 与 { 混排","video":{"play_addr":{"url_list":["https://one.example/video.mp4","https://two.example/video.mp4"]}}}]}}}};</script>"#;
         let source = from_html(html).unwrap();
         assert_eq!(source.title, "花括号 } 与 { 混排");
-        assert_eq!(
-            source.mirrors,
-            [
-                vec!["https://one.example/video.mp4"],
-                vec!["https://two.example/video.mp4"]
-            ]
-        );
+        assert_eq!(source.variants.len(), 1);
+        match &source.variants[0].body {
+            VariantBody::Direct { mirrors } => assert_eq!(
+                mirrors,
+                &[
+                    vec!["https://one.example/video.mp4"],
+                    vec!["https://two.example/video.mp4"]
+                ]
+            ),
+            _ => panic!("抖音应走直链"),
+        }
         assert!(from_html("<html><body>普通页面</body></html>").is_none());
     }
 }
