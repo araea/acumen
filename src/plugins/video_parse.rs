@@ -19,10 +19,12 @@ use crate::storage::media_file_name;
 use anyhow::{Result, anyhow, bail};
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::{Semaphore, SemaphorePermit};
@@ -33,6 +35,9 @@ const LOG_TARGET: &str = "Plugin/VideoParse";
 const API_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_INTERVAL_SECONDS: u64 = 600;
 const MAX_LINKS: usize = 10;
+/// 同一条消息里可能混着同作品的多条短链/长链；原始候选先留够余量，
+/// 归一成作品键后再按 `max_videos_per_message` 计数，免得别名把后面的新作品挤掉。
+const MAX_RAW_CANDIDATES: usize = MAX_LINKS * 4;
 static QUEUE: Semaphore = Semaphore::const_new(12);
 /// 点歌的「导出音频」也走这道闸，别和视频取片挤在一起。
 pub(crate) static TAKE_GATE: Semaphore = Semaphore::const_new(2);
@@ -138,11 +143,6 @@ fn candidates_from_links(
         .filter_map(|id| Platform::from_config(id))
         .collect::<HashSet<_>>();
     let mut seen = HashSet::new();
-    let limit = if config.max_videos_per_message == 0 {
-        MAX_LINKS
-    } else {
-        config.max_videos_per_message.min(MAX_LINKS)
-    };
     links
         .into_iter()
         .filter_map(|raw| {
@@ -160,8 +160,16 @@ fn candidates_from_links(
             }
             Some(Candidate { route, url })
         })
-        .take(limit)
+        .take(MAX_RAW_CANDIDATES)
         .collect()
+}
+
+fn video_limit(config: &Config) -> usize {
+    if config.max_videos_per_message == 0 {
+        MAX_LINKS
+    } else {
+        config.max_videos_per_message.min(MAX_LINKS)
+    }
 }
 
 struct Resolved {
@@ -171,27 +179,99 @@ struct Resolved {
     page: Option<reqwest::Response>,
 }
 
+const SHORT_CACHE_TTL: Duration = Duration::from_secs(3600);
+const SHORT_CACHE_MAX: usize = 512;
+
+struct CachedLanding {
+    at: Instant,
+    url: Url,
+}
+
+static SHORT_CACHE: LazyLock<Mutex<HashMap<String, CachedLanding>>> =
+    LazyLock::new(Mutex::default);
+
+/// B 站短链同一 token 的每次分享都带不同追踪参数，缓存键只留域名与路径。
+fn short_cache_key(url: &Url) -> String {
+    let host = url.host_str().unwrap_or_default();
+    if crate::links::is_short_host(host) {
+        format!("https://{}{}", host.to_ascii_lowercase(), url.path())
+    } else {
+        url.as_str().to_owned()
+    }
+}
+
+fn cached_landing(url: &Url) -> Option<Url> {
+    let cache = SHORT_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let entry = cache.get(&short_cache_key(url))?;
+    (entry.at.elapsed() < SHORT_CACHE_TTL).then(|| entry.url.clone())
+}
+
+fn remember_landing(input: &Url, landing: &Url) {
+    let key = short_cache_key(input);
+    let mut cache = SHORT_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    cache.retain(|_, entry| entry.at.elapsed() < SHORT_CACHE_TTL);
+    if cache.len() >= SHORT_CACHE_MAX
+        && !cache.contains_key(&key)
+        && let Some(stale) = cache.keys().next().cloned()
+    {
+        cache.remove(&stale);
+    }
+    cache.insert(
+        key,
+        CachedLanding {
+            at: Instant::now(),
+            url: landing.clone(),
+        },
+    );
+}
+
 async fn resolve(network: egress::Network, candidate: Candidate) -> Result<Resolved> {
     let Candidate { route, mut url } = candidate;
     let platform = route.platform;
     let _ = url.set_scheme("https");
+    url.set_fragment(None);
     let (id, page) = if let Some(id) = route.key {
         (id, None)
     } else {
         let ua = match platform {
-                Platform::Kuaishou => kuaishou::UA,
-                Platform::Douyin => douyin::UA,
-                _ => bilibili::UA,
-            };
-            let response = egress::page(network, &url, ua, API_TIMEOUT).await?;
-            url = response.url().clone();
-            let id = video::route(&url)
-                .filter(|r| r.platform == platform)
-                .and_then(|r| r.key)
-                .ok_or_else(|| anyhow!("分享短链没有落到同平台的作品页"))?;
-            let warmed =
-                matches!(platform, Platform::Douyin | Platform::Kuaishou).then_some(response);
-            (id, warmed)
+            Platform::Kuaishou => kuaishou::UA,
+            Platform::Douyin => douyin::UA,
+            _ => bilibili::UA,
+        };
+        let original = url.clone();
+        let cached = cached_landing(&original);
+        let was_cached = cached.is_some();
+        let (landing, warmed) = if let Some(landing) = cached {
+            (landing, None)
+        } else {
+            match platform {
+                // 这两个平台的原生解析会复用落地页 HTML，保留响应对象。
+                Platform::Douyin | Platform::Kuaishou => {
+                    let response = egress::page(network, &original, ua, API_TIMEOUT).await?;
+                    let landing = response.url().clone();
+                    (landing, Some(response))
+                }
+                // B 站主站页偶尔对匿名请求回 403/412，但重定向地址已经给出作品号；
+                // 其它平台交给 yt-dlp 时同样只需要最终地址。
+                _ => (
+                    egress::landing_url(network, &original, ua, API_TIMEOUT).await?,
+                    None,
+                ),
+            }
+        };
+        let id = video::route(&landing)
+            .filter(|r| r.platform == platform)
+            .and_then(|r| r.key)
+            .ok_or_else(|| anyhow!("分享短链没有落到同平台的作品页"))?;
+        if !was_cached {
+            remember_landing(&original, &landing);
+        }
+        url = landing;
+        (id, warmed)
     };
     normalize(platform, &id, &mut url)?;
     Ok(Resolved {
@@ -284,16 +364,33 @@ pub fn handle(
             group: msg.group_id(),
             user: msg.user_id(),
         };
-        for (index, candidate) in candidates.into_iter().enumerate() {
-            if index > 0 {
+        let limit = video_limit(&config);
+        let mut remaining = candidates.into_iter();
+        let mut seen = HashSet::new();
+        let mut attempted = 0usize;
+        let mut delay_before_next = false;
+        while attempted < limit {
+            let Some(candidate) = remaining.next() else {
+                break;
+            };
+            if delay_before_next {
                 let wait = task_interval_seconds(&config);
                 if wait > 0 {
                     time::sleep(Duration::from_secs(wait)).await;
                 }
             }
             let platform = candidate.route.platform.id();
-            if let Err(error) = take(&request, candidate).await {
-                warn!(target: LOG_TARGET, "{platform} 取片失败：{error:#}");
+            match take(&request, candidate, &mut seen).await {
+                Ok(TakeOutcome::Delivered) => {
+                    attempted += 1;
+                    delay_before_next = true;
+                }
+                Ok(TakeOutcome::Duplicate) => {}
+                Err(error) => {
+                    attempted += 1;
+                    delay_before_next = true;
+                    warn!(target: LOG_TARGET, "{platform} 取片失败：{error:#}");
+                }
             }
         }
         // 截图自己跳过视频链接；同一条消息的非视频链接仍可截图。
@@ -315,24 +412,28 @@ struct Request<'a> {
     user: &'a str,
 }
 
-struct TakePermit {
-    _queued: SemaphorePermit<'static>,
-    _gate: SemaphorePermit<'static>,
+fn queue_permit() -> Result<SemaphorePermit<'static>> {
+    QUEUE.try_acquire().map_err(|_| anyhow!("取片队列已满"))
 }
 
-async fn acquire() -> Result<TakePermit> {
-    let queued = QUEUE.try_acquire().map_err(|_| anyhow!("取片队列已满"))?;
-    let gate = time::timeout(Duration::from_secs(30), TAKE_GATE.acquire())
+async fn gate_permit() -> Result<SemaphorePermit<'static>> {
+    time::timeout(Duration::from_secs(30), TAKE_GATE.acquire())
         .await
-        .map_err(|_| anyhow!("排队时间过长"))??;
-    Ok(TakePermit {
-        _queued: queued,
-        _gate: gate,
-    })
+        .map_err(|_| anyhow!("排队时间过长"))?
+        .map_err(Into::into)
 }
 
-async fn take(request: &Request<'_>, candidate: Candidate) -> Result<()> {
-    let _permit = acquire().await?;
+enum TakeOutcome {
+    Delivered,
+    Duplicate,
+}
+
+async fn take(
+    request: &Request<'_>,
+    candidate: Candidate,
+    seen: &mut HashSet<String>,
+) -> Result<TakeOutcome> {
+    let _queued = queue_permit()?;
     time::timeout(request.config.budget(), async {
         let config = request.config;
         let resolved = resolve(config.network(), candidate).await?;
@@ -348,20 +449,25 @@ async fn take(request: &Request<'_>, candidate: Candidate) -> Result<()> {
             .as_ref()
             .map(|b| format!("bilibili:{}:{}", b.bvid, b.cid))
             .unwrap_or_else(|| format!("{}:{}", resolved.platform.id(), resolved.id));
+        if !seen.insert(key.clone()) {
+            debug!(target: LOG_TARGET, "跳过本条消息内重复作品：{key}");
+            return Ok(TakeOutcome::Duplicate);
+        }
         let target = request.group.map_or_else(
             || format!("u:{}", request.user),
             |group| format!("g:{group}"),
         );
         let Some(lease) = state::Lease::claim(&target, request.user, &key).await else {
-            debug!(target: LOG_TARGET, "跳过本会话内同一人重复分享：{key}");
-            return Ok(());
+            debug!(target: LOG_TARGET, "跳过本会话内已解析或正在解析的同一作品：{key}");
+            return Ok(TakeOutcome::Duplicate);
         };
+        let _gate = gate_permit().await?;
         let scratch = Scratch::create().await?;
         let cap = config.cap(request.writer);
         let artifact = fetch(resolved, bili.as_ref(), config, &scratch.0, cap).await?;
         send(request, &artifact, &key).await?;
         lease.complete().await;
-        Ok(())
+        Ok(TakeOutcome::Delivered)
     })
     .await
     .map_err(|_| anyhow!("取片总预算已用完"))?
@@ -375,7 +481,8 @@ pub(crate) async fn take_by_bvid(
     group_id: Option<&str>,
     user_id: &str,
 ) -> Result<()> {
-    let _permit = acquire().await?;
+    let _queued = queue_permit()?;
+    let _gate = gate_permit().await?;
     time::timeout(config.budget(), async {
         let reference = bilibili::VideoRef {
             bvid: Some(bvid.to_owned()),
@@ -688,23 +795,64 @@ async fn download_segments(
     Ok(total)
 }
 
+/// 视频轨与音频轨并行下载时共享同一个字节预算，超过上限立刻失败。
+struct ByteBudget {
+    used: AtomicU64,
+    cap: u64,
+}
+
+impl ByteBudget {
+    fn new(cap: u64) -> Self {
+        Self {
+            used: AtomicU64::new(0),
+            cap,
+        }
+    }
+
+    fn reserve(&self, bytes: u64) -> Result<()> {
+        let mut used = self.used.load(Ordering::Relaxed);
+        loop {
+            let next = used
+                .checked_add(bytes)
+                .filter(|next| *next <= self.cap)
+                .ok_or_else(|| anyhow!("视频超过大小上限"))?;
+            match self.used.compare_exchange_weak(
+                used,
+                next,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return Ok(()),
+                Err(actual) => used = actual,
+            }
+        }
+    }
+
+    fn release(&self, bytes: u64) {
+        if bytes > 0 {
+            self.used.fetch_sub(bytes, Ordering::Relaxed);
+        }
+    }
+}
+
 async fn download_track(
     network: egress::Network,
     urls: &[String],
     path: &Path,
-    cap: u64,
+    budget: &ByteBudget,
     source: &Source,
 ) -> Result<u64> {
-    if cap == 0 {
+    if budget.cap == 0 {
         bail!("视频超过大小上限");
     }
     let mut failure = anyhow!("没有可下载的视频地址");
     for raw in urls {
+        let mut reserved = 0u64;
         let result = async {
             let mut response = request_cdn(network, raw, source).await?;
             if response
                 .content_length()
-                .is_some_and(|length| length > cap)
+                .is_some_and(|length| length > budget.cap)
             {
                 bail!("视频超过大小上限");
             }
@@ -715,10 +863,10 @@ async fn download_track(
                 .await
                 .map_err(|error| anyhow!("CDN 读取失败：{}", error.without_url()))?
             {
-                total = total.saturating_add(chunk.len() as u64);
-                if total > cap {
-                    bail!("视频超过大小上限");
-                }
+                let len = chunk.len() as u64;
+                budget.reserve(len)?;
+                reserved = reserved.saturating_add(len);
+                total = total.saturating_add(len);
                 file.write_all(&chunk).await?;
             }
             file.flush().await?;
@@ -730,7 +878,11 @@ async fn download_track(
         .await;
         match result {
             Ok(size) => return Ok(size),
-            Err(error) => failure = error,
+            Err(error) => {
+                budget.release(reserved);
+                let _ = tokio::fs::remove_file(path).await;
+                failure = error;
+            }
         }
     }
     let _ = tokio::fs::remove_file(path).await;
@@ -747,12 +899,19 @@ async fn download_dash(
 ) -> Result<(PathBuf, u64)> {
     let video_path = dir.join("video.m4s");
     let audio_path = dir.join("audio.m4s");
-    let video_size = download_track(network, video, &video_path, cap, source).await?;
-    let remaining = cap.saturating_sub(video_size);
+    let budget = ByteBudget::new(cap);
     let has_audio = !audio.is_empty();
-    if has_audio {
-        download_track(network, audio, &audio_path, remaining, source).await?;
-    }
+    // 音视频轨互不依赖，并行下载能把 1080P DASH 的等待时间压到较慢那一条。
+    tokio::try_join!(
+        download_track(network, video, &video_path, &budget, source),
+        async {
+            if has_audio {
+                download_track(network, audio, &audio_path, &budget, source).await
+            } else {
+                Ok(0)
+            }
+        }
+    )?;
     let output = dir.join("merged.mp4");
     merge_dash(
         &video_path,
@@ -916,7 +1075,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_enabled_unique_works_count_toward_the_message_limit() {
+    fn only_enabled_unique_works_become_candidates_and_limit_counts_works() {
         let links = [
             "https://example.org/",
             "https://v.douyin.com/abc/",
@@ -938,6 +1097,52 @@ mod tests {
                 .collect::<Vec<_>>(),
             [Platform::Youtube, Platform::Twitter]
         );
+        assert_eq!(video_limit(&config), 2);
+        // 候选保留全部去重后的原始链接，别名在归一成作品键后才占额度。
+        let more = [
+            "https://youtu.be/dQw4w9WgXcQ",
+            "https://youtu.be/abcdefghijk",
+            "https://x.com/abc/status/123",
+        ];
+        let config_one = Config {
+            max_videos_per_message: 1,
+            ..config.clone()
+        };
+        assert_eq!(
+            candidates_from_links(more.map(str::to_owned), &config_one).len(),
+            3
+        );
+        assert_eq!(video_limit(&config_one), 1);
+        assert_eq!(
+            video_limit(&Config {
+                max_videos_per_message: 0,
+                ..Config::default()
+            }),
+            MAX_LINKS
+        );
+    }
+
+    #[test]
+    fn bilibili_short_cache_ignores_share_tracking_query() {
+        let a = Url::parse("https://b23.tv/6VRU27s?share_source=qq&ts=1").unwrap();
+        let b = Url::parse("https://b23.tv/6VRU27s?share_source=wx&ts=2").unwrap();
+        assert_eq!(short_cache_key(&a), short_cache_key(&b));
+        assert_eq!(short_cache_key(&a), "https://b23.tv/6VRU27s");
+        let c = Url::parse("https://v.douyin.com/abc/?x=1").unwrap();
+        let d = Url::parse("https://v.douyin.com/abc/?x=2").unwrap();
+        assert_ne!(short_cache_key(&c), short_cache_key(&d));
+    }
+
+    #[test]
+    fn byte_budget_is_shared_and_releases_failed_attempts() {
+        let budget = ByteBudget::new(10);
+        budget.reserve(6).unwrap();
+        budget.reserve(4).unwrap();
+        assert!(budget.reserve(1).is_err());
+        budget.release(4);
+        budget.reserve(4).unwrap();
+        assert!(budget.reserve(1).is_err());
+        budget.release(0);
     }
 
     #[test]

@@ -141,6 +141,28 @@ pub(super) async fn page(
         .map_err(reqwest::Error::without_url)?)
 }
 
+/// 只跟随短链重定向，拿最终落地地址；不要求落地页本身返回 2xx。
+/// B 站主站页偶尔对匿名请求回 412/403，但跳转后的地址仍然已经给出了作品号。
+pub(super) async fn landing_url(
+    network: Network,
+    url: &Url,
+    ua: &str,
+    budget: Duration,
+) -> Result<Url> {
+    if !public_shape(url) {
+        bail!("视频页面地址不受支持");
+    }
+    let response = network
+        .client()
+        .get(url.clone())
+        .header(reqwest::header::USER_AGENT, ua)
+        .timeout(budget)
+        .send()
+        .await
+        .map_err(reqwest::Error::without_url)?;
+    Ok(response.url().clone())
+}
+
 pub(super) async fn html(response: reqwest::Response) -> Result<String> {
     const LIMIT: usize = 6 * 1024 * 1024;
     let mut response = response;

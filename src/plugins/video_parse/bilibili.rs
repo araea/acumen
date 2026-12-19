@@ -12,7 +12,9 @@ use super::egress::Network;
 use super::{Variant, VariantBody};
 use anyhow::{Result, anyhow, bail};
 use serde::Deserialize;
-use std::time::Duration;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 /// 请求头。这三样都有讲究：
 ///
@@ -45,8 +47,73 @@ pub(crate) struct Video {
     pub(crate) ep: Option<u64>,
 }
 
-/// 拉一次稿件信息。
+const INFO_CACHE_TTL: Duration = Duration::from_mins(10);
+const INFO_CACHE_MAX: usize = 256;
+
+struct CachedVideo {
+    at: Instant,
+    video: Video,
+}
+
+static INFO_CACHE: LazyLock<Mutex<HashMap<String, CachedVideo>>> =
+    LazyLock::new(Mutex::default);
+
+fn info_cache_key(reference: &VideoRef) -> String {
+    format!(
+        "b={};a={};p={};e={};s={}",
+        reference.bvid.as_deref().unwrap_or(""),
+        reference.aid.map(|id| id.to_string()).unwrap_or_default(),
+        reference.page.max(1),
+        reference.ep.map(|id| id.to_string()).unwrap_or_default(),
+        reference.season.map(|id| id.to_string()).unwrap_or_default(),
+    )
+}
+
+fn cached_info(key: &str) -> Option<Video> {
+    let cache = INFO_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let entry = cache.get(key)?;
+    (entry.at.elapsed() < INFO_CACHE_TTL).then(|| entry.video.clone())
+}
+
+fn remember_info(key: String, video: &Video) {
+    let mut cache = INFO_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    cache.retain(|_, entry| entry.at.elapsed() < INFO_CACHE_TTL);
+    if cache.len() >= INFO_CACHE_MAX
+        && !cache.contains_key(&key)
+        && let Some(stale) = cache.keys().next().cloned()
+    {
+        cache.remove(&stale);
+    }
+    cache.insert(
+        key,
+        CachedVideo {
+            at: Instant::now(),
+            video: video.clone(),
+        },
+    );
+}
+
+/// 拉一次稿件信息。同一作品的多种链接往往前后脚到达，短期缓存能省掉重复的接口请求。
 pub(super) async fn info(
+    network: Network,
+    reference: &VideoRef,
+    cookie: &str,
+    timeout: Duration,
+) -> Result<Video> {
+    let key = info_cache_key(reference);
+    if let Some(video) = cached_info(&key) {
+        return Ok(video);
+    }
+    let video = fetch_info(network, reference, cookie, timeout).await?;
+    remember_info(key, &video);
+    Ok(video)
+}
+
+async fn fetch_info(
     network: Network,
     reference: &VideoRef,
     cookie: &str,
