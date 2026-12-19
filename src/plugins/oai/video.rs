@@ -244,6 +244,8 @@ pub(super) async fn generate_reply(
         figures: Default::default(),
         steered: Vec::new(),
         title: None,
+        sent: Vec::new(),
+        silent: false,
     })
 }
 

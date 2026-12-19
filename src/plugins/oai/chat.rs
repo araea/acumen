@@ -32,6 +32,7 @@ pub(crate) mod actions;
 pub(crate) mod api;
 pub(crate) mod attention;
 pub(crate) mod breath;
+pub(crate) mod control;
 pub(crate) mod group_info;
 pub(crate) mod history;
 pub(crate) mod identity;
@@ -104,7 +105,7 @@ pub(crate) struct ChatConfig {
     /// 一条消息里的文字超过多少字就排成图片再发；0 关闭。
     ///
     /// 群里一堵字墙会把别人的话顶走。长文排成一页纸只占一条消息，读起来也体面。
-    /// 只对「除了引用之外全是文字」的消息生效——带图、文件、@ 的那些各有各的落点。
+    /// 纯文字整段排图；与图、文件、@ 同条发送时只把长文字段落排图，其余元素按原顺序发出。
     pub long_text_chars: usize,
     /// 发出前的时效窗口（秒）：群里又有人说话就整条不发。0 表示不带时效条件。
     pub freshness_seconds: u64,

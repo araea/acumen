@@ -2171,6 +2171,7 @@ fn value_id(value: &Value) -> Option<i64> {
 pub const TEXT_BYTES: usize = 3600;
 
 /// 图片没出成时的等价文本；分段限制单条长度，长内容不撞实现端的单条上限。
+#[allow(dead_code)]
 pub async fn send_text_chunks(
     ctx: &Context,
     writer: LockedWriter,

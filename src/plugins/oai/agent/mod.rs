@@ -216,6 +216,13 @@ pub(crate) trait ChatBridge: Send + Sync {
     fn direct(&self) -> bool {
         false
     }
+    /// 这一轮已经通过动作工具真正发出去的文字（按发送顺序）。
+    ///
+    /// 房间用它在收尾时判断：模型最后写了 `[silent]` 或把刚发过的话又写了一遍，
+    /// 就不必再发第二条；历史里也能记下它实际说过什么，供下一轮接上下文。
+    fn sent_texts<'a>(&'a self) -> BoxFuture<'a, Vec<String>> {
+        Box::pin(async { Vec::new() })
+    }
 }
 
 /// 旧写法 `agent`、`agent 模型`、`agent/模型`、`agent:模型`（大小写与全角冒号皆可）：
@@ -450,6 +457,8 @@ pub(crate) struct AgentReply {
     pub title: Option<String>,
     /// 这一轮所有请求的用量合计（含工具循环里的每一步）。
     pub usage: rig_core::completion::Usage,
+    /// 这一轮通过聊天动作工具真正发出去的文字（按发送顺序）。
+    pub sent: Vec<String>,
 }
 
 /// 房间接进能力层时的那一份现场。

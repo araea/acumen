@@ -91,7 +91,7 @@ const CHAT_HINT: &str = "\
 这一轮在 QQ 群里，手边有群聊工具，各自能做什么见工具说明。
 动手前先看 satori_context（可用动作、精确消息 ID、剩余额度、触发者）；回执才算数，失败就换做法。
 你的回复本身会发进这个群，就是回答；只有确实要单独发媒体、引用、@ 某人时才用 satori_action 的 send，别把同一句发两遍。
-超过两百多字会自动排成图片卡，不必自己拆条。群文件、精华、公告、荣誉、详情、成员名册、待处理申请用 satori_group；更早聊天与统计用 satori_history；其它实现端接口用 satori_api 先查目录再调用。
+超过两百多字会自动排成图片卡（过长自动分页），不必自己拆条；用 send 时哪怕同一条里还带图片/文件，文字段落也会自动排图。群文件、精华、公告、荣誉、详情、成员名册、待处理申请用 satori_group；更早聊天与统计用 satori_history；其它实现端接口用 satori_api 先查目录再调用。
 群管理（禁言、踢人、撤回、全员禁言等）只替号主和本群群主、管理员办：管理权限与剩余次数看 satori_context 的 management；每个管理动作写 reason。账号自己的资料、状态、头像、说说、群文件、群设置也都能直接办。踢人禁言可一次多个 user_ids；转让与解散要 confirm，只有群主能做，办前把后果说清。";
 
 const DIRECT_HINT: &str = "\
@@ -99,7 +99,7 @@ const DIRECT_HINT: &str = "\
 动手前先看 satori_context；回执才算数，失败就换做法。
 你的回复本身会发进这个对话，就是回答；只有确实要单独发媒体或引用时才用 satori_action 的 send，别发两遍。
 没有 @、群名片与群管理；要喊名字直接写。更早记录用 satori_history，其它实现端接口用 satori_api 查目录再调用。
-长文会自动排成图片卡，不必自己拆。对面刚才的话可引用（reply_to），但别每句都挂引用。";
+长文会自动排成图片卡（过长自动分页），不必自己拆；用 send 时同一条里的长文字段落也会自动排图。对面刚才的话可引用（reply_to），但别每句都挂引用。";
 
 const HISTORY_HINT: &str = "\
 被问到更早的聊天、某人说过什么、某词出现几次、某天聊了什么时，先用 satori_history 查，别凭印象答或说看不到。
@@ -112,7 +112,7 @@ web_search 搜最新信息、版本、新闻、文档，搜索词具体；知道
 一次不顺换个角度，别重复同一句；来源冲突就讲清并优先日期新、来源权威的。日常闲聊和本来就知道的直接答；真查了就把来源带上。";
 
 const CARD_HINT: &str = "\
-你的回复会排成图片卡发出：标题、列表、表格、代码块都排得好看，不必写成纯文本。
+你的回复会按内容自动排版：短句走纯文本；较长、带标题/列表/表格/代码块等结构的回复排成图片卡，长文自动分页，不必缩写成一段。
 要让用户看到一张图，单独一行写 `![一句说明](地址)`，说明文字作图注。地址可以是公网图片链接，也可以是本机图片路径（绝对路径或相对工作目录；支持 PNG / JPEG / GIF / WebP / SVG，路径里不要有空格）。
 一条回复最多嵌 6 张；写之前确认文件存在。图只放用户要看的东西，别拿来装饰。中间产物写进临时目录 {scratch}，本轮结束自动清理。";
 
@@ -157,7 +157,7 @@ pub(crate) fn light_prompt(
         }
         _ => "你这一轮只有联网查资料的能力。对方要你读写文件、跑命令或做群聊动作时，告诉他发「{room}?全量」打开完整能力。",
     }.replace("{room}", room).as_str());
-    base.push_str("\n\n你的回复会排成一张图片卡发出：标题、列表、表格、代码块都排得好看，不必写成纯文本的样子。");
+    base.push_str("\n\n你的回复会按内容自动排版：短句走纯文本，较长或带 Markdown 结构的回复排成图片卡（过长自动分页），不必写成纯文本的样子。");
     match persona.trim() {
         "" => base,
         persona => format!("{base}\n\n---\n\n{persona}"),
@@ -390,6 +390,7 @@ async fn attempt(
                         figures: figures::Figures::default(),
                         title: None,
                         usage: spent.usage(),
+                        sent: Vec::new(),
                     });
                 }
                 return Err(Failure {
@@ -423,6 +424,7 @@ async fn attempt(
                 figures: figures::Figures::default(),
                 title: None,
                 usage: spent.usage(),
+                sent: Vec::new(),
             });
         }
         let calls: Vec<_> = response
@@ -533,6 +535,10 @@ async fn attempt(
                     sources.push(source.clone());
                 }
             }
+            let sent = match &run.bridge {
+                Some(bridge) => bridge.sent_texts().await,
+                None => Vec::new(),
+            };
             return Ok(super::AgentReply {
                 text,
                 steered: std::mem::take(steered),
@@ -543,6 +549,7 @@ async fn attempt(
                 figures,
                 title: observed.title,
                 usage: spent.usage(),
+                sent,
             });
         }
 
@@ -903,8 +910,11 @@ impl Context {
                 }
                 "assistant" => {
                     let clean = clean_history(&message.content);
-                    if !clean.trim().is_empty() {
-                        messages.push(Message::assistant(clean));
+                    // 旧历史里可能留着模型当年的 `[silent]` / `[focus:…]` 控制行：
+                    // 原样重放会让它以为最终回复就该这么写，这里一并洗净。
+                    let clean = super::super::chat::control::strip_final(&clean);
+                    if !clean.silent && !clean.text.trim().is_empty() {
+                        messages.push(Message::assistant(clean.text));
                         // 那一轮用过的工具另成一条系统记录，而不是缀在回复末尾：缀在末尾，
                         // 模型会把它当成自己回复的格式，照着往每条回复后面续。
                         if !message.work.is_empty() {

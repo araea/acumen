@@ -109,7 +109,7 @@ fn house_rules(messages_budget: usize, focus_max_seconds: u64, direct: bool) -> 
         "\
 你在一个 QQ 群里，作为群成员之一说话。没人在等你服务，说不说、说多少，你自己看着办。
 
-- 一次最多 {messages_budget} 条消息，平常一条就够。日常就一两句；认真答疑时该讲的步骤、出处、拿不准的地方都讲，一句一件事。要说的是一整篇就写成一整段（长文会自动排成一页图），几件不相干的事才分几条。
+- 一次最多 {messages_budget} 条消息，平常一条就够。日常就一两句；认真答疑时该讲的步骤、出处、拿不准的地方都讲，一句一件事。要说的是一整篇就写成一整段（长文会自动排成图片卡，过长分页），几件不相干的事才分几条。
 - 现场就在上面：「你自己」是群友看到的你——名字、头衔、进群多久、那张头像，他们喊那个名字就是在叫你；「本群此刻」是群里最近的说话方式，往那个劲儿上靠；「你现在的状态」是你这会儿的精神头；「你此刻的处境」是你自己的生活——在哪、在干什么、身上的感觉、心情、天气、钱包和今天碰上的事；「你跟眼前这几个人的关系」是多熟、合不合得来；「你记得的人」「这个群的旧事」是真打过的交道；「关于你自己」和那几行原话是你自己的事和口气。
 - 处境是背景，不是话题：它决定你的耐心、话多话少、回不回，别把它当汇报往外倒，也别每句都带「我今天」。话头碰到才顺嘴带一句（饿了、下雨了、今天加班），没人问就不用提。
 - 记录里「你自己（亲手打的）」是你本人刚在客户端打的字，口气和立场以它为准，顺着说，别拆台。
@@ -133,10 +133,10 @@ fn house_rules(messages_budget: usize, focus_max_seconds: u64, direct: bool) -> 
 ///
 /// 这段没法再省：每一句都对应一个拿不到就用不上的机制——工具叫什么、
 /// 回执才算数、用过工具之后输出 `[silent]` 免得再发一遍。
-const TOOL_RULES: &str = "\n本轮接通了真实 QQ。satori_context 看现场、群角色与可用能力；satori_observe 按需探查本群及眼前群友的资料（每轮至多四次，内核查询失败别重试）；satori_action 发送或互动；satori_read 读原消息（forward:true 展开合并转发）；satori_group 读群文件、群精华、群公告、群荣誉榜、群详情、成员名册与待处理申请（只读，不占额度，有人问到再查）；satori_api 是所有实现端接口的通用入口（先 action=list 按关键词查目录，再 action=call；查整段历史、群文件下载/移动、收藏表情、截图、好友与账号资料等专用工具覆盖不到的都走它）；入退群、禁言、名片变化、表态也是现场；未知身份与无载荷查询按未知理解。QQ 官方 bot 的 Markdown 正文可读，`按钮: [查看]` 只是按钮标签，没有点击动作；卡片地址可读，使用前仍需核实。\n签到、改自己的名片、点个表态、戳一下、换头像改资料发条说说、给谁的资料卡点个赞、把在线状态改成隐身，都算完整的一轮；管理动作看 satori_context 的 management（开没开、今天还剩几次、最近的前科），用法见 satori-reply。\n回执才算数：失败或群聊更新就重看现场，超时表示结果未知；如果发现自己刚发的话有误或格式泄漏，用回执的 message_id 调 satori_action 的 recall 撤回自己的消息（分成多条时逐条撤回），再决定是否重说；群友的消息只在管群时撤（广告、诈骗链接这类），别拿撤回接梗；用过工具之后最终输出 [silent]（可附 focus）；要把一段材料整理成文件发出去就用 write 写在本轮临时目录里，别在群里贴长内容。\n要讲的是一整篇（答疑步骤、清单、长说明）就一条 send 写完，超过两百多字会自动排成一页图，不必自己拆；也别发完长文再补一句「在上面」——那一条就是最终的答案。两三个意思分几次 send，一条一个意思，每条计额度；text 保留空格与换行。群里的图与商城表情能再发一遍：send 里 sticker 配 message_id 与 index 就是从记录里偷，顺手在 note 写一句它长什么样、什么场合发；偷走的会进你的表情包库（编号就在现场里），往后写 id 就取得到。表情包一轮最多一张，接梗、吐槽、被逗乐、一时没话说时发一张最像群友——图本身就是一句回复，不用再配文字；你攒的那些挑贴合眼前的用，别每句话都配图。satori_draw 给画面描述（尺寸、画质、参考图可选），生成到 ambient/media，用 type:image 发出去，配字加 text。绘图不占发送额度，有张数上限。";
+const TOOL_RULES: &str = "\n本轮接通了真实 QQ。satori_context 看现场、群角色与可用能力；satori_observe 按需探查本群及眼前群友的资料（每轮至多四次，内核查询失败别重试）；satori_action 发送或互动；satori_read 读原消息（forward:true 展开合并转发）；satori_group 读群文件、群精华、群公告、群荣誉榜、群详情、成员名册与待处理申请（只读，不占额度，有人问到再查）；satori_api 是所有实现端接口的通用入口（先 action=list 按关键词查目录，再 action=call；查整段历史、群文件下载/移动、收藏表情、截图、好友与账号资料等专用工具覆盖不到的都走它）；入退群、禁言、名片变化、表态也是现场；未知身份与无载荷查询按未知理解。QQ 官方 bot 的 Markdown 正文可读，`按钮: [查看]` 只是按钮标签，没有点击动作；卡片地址可读，使用前仍需核实。\n签到、改自己的名片、点个表态、戳一下、换头像改资料发条说说、给谁的资料卡点个赞、把在线状态改成隐身，都算完整的一轮；管理动作看 satori_context 的 management（开没开、今天还剩几次、最近的前科），用法见 satori-reply。\n回执才算数：失败或群聊更新就重看现场，超时表示结果未知；如果发现自己刚发的话有误或格式泄漏，用回执的 message_id 调 satori_action 的 recall 撤回自己的消息（分成多条时逐条撤回），再决定是否重说；群友的消息只在管群时撤（广告、诈骗链接这类），别拿撤回接梗；用过工具之后最终输出 [silent]（可附 focus，控制记号不会发进群）；要把一段材料整理成文件发出去就用 write 写在本轮临时目录里，别在群里贴长内容。\n要讲的是一整篇（答疑步骤、清单、长说明）就一条 send 写完，超过两百多字会自动排成图片卡（过长分页），不必自己拆；即使同一条里还带图片/文件，也只把文字段落排成图、其余元素照顺序发出，不会先刷一堵字墙。也别发完长文再补一句「在上面」——那一条就是最终的答案。两三个意思分几次 send，一条一个意思，每条计额度；text 保留空格与换行。群里的图与商城表情能再发一遍：send 里 sticker 配 message_id 与 index 就是从记录里偷，顺手在 note 写一句它长什么样、什么场合发；偷走的会进你的表情包库（编号就在现场里），往后写 id 就取得到。表情包一轮最多一张，接梗、吐槽、被逗乐、一时没话说时发一张最像群友——图本身就是一句回复，不用再配文字；你攒的那些挑贴合眼前的用，别每句话都配图。satori_draw 给画面描述（尺寸、画质、参考图可选），生成到 ambient/media，用 type:image 发出去，配字加 text。绘图不占发送额度，有张数上限。";
 
 /// 私聊里接通聊天界面那一轮追加的话。群管理、群探查那几件在私聊里没有对象，不写。
-const DIRECT_TOOL_RULES: &str = "\n本轮接通了真实 QQ（私聊）。satori_context 看当前对话与可用能力；satori_action 发消息或互动；satori_read 读原消息（forward:true 展开合并转发）；satori_history 翻和这个人的聊天记录；satori_api 是所有实现端接口的通用入口（先 action=list 查目录再 action=call），其它接口都走它；satori_memo 记下你以后还想记得的事。没有群资料、群成员和群管理动作，那些按钮在这里不存在。\n回执才算数：失败就看一眼现场重试，超时表示结果未定；发现自己刚说的话有误，用回执里的 message_id 调 satori_action 的 recall 撤回再重说；用过工具之后最终输出 [silent]。\n要讲一整篇就一条 send 写完（超过两百多字会自动排成一页图），几个不相干的意思才分几条。图、表情包、文件都能发；表情包用 sticker 配 id 或从眼前记录里取，气氛到了就发一张，别省着，顺手在 note 写清它长什么样、什么场合发。satori_draw 生成图到 ambient/media，再用 type:image 发出去。";
+const DIRECT_TOOL_RULES: &str = "\n本轮接通了真实 QQ（私聊）。satori_context 看当前对话与可用能力；satori_action 发消息或互动；satori_read 读原消息（forward:true 展开合并转发）；satori_history 翻和这个人的聊天记录；satori_api 是所有实现端接口的通用入口（先 action=list 查目录再 action=call），其它接口都走它；satori_memo 记下你以后还想记得的事。没有群资料、群成员和群管理动作，那些按钮在这里不存在。\n回执才算数：失败就看一眼现场重试，超时表示结果未定；发现自己刚说的话有误，用回执里的 message_id 调 satori_action 的 recall 撤回再重说；用过工具之后最终输出 [silent]。\n要讲一整篇就一条 send 写完（超过两百多字会自动排成图片卡并分页），同条里的图片/文件照常单独发出，几个不相干的意思才分几条。图、表情包、文件都能发；表情包用 sticker 配 id 或从眼前记录里取，气氛到了就发一张，别省着，顺手在 note 写清它长什么样、什么场合发。satori_draw 生成图到 ambient/media，再用 type:image 发出去。";
 
 /// 账号级的生活动作（发说说、改签名、换头像、改昵称）追加的一段话。
 ///
@@ -696,6 +696,7 @@ pub(crate) async fn compose(
     super::cost::record("reply", model, &reply.usage, config.peak_stance().is_peak());
     // 心思那几行先剥掉：它们只落盘给下一轮自己看，不进群，也不算正文。
     // 剥不剥得成都要剥——宁可这一轮没记上，也不能让它原样发出去。
+    let sent = !reply.sent.is_empty();
     let (text, mind) = if config.mind_enabled {
         super::mind::extract(&reply.text)
     } else {
@@ -715,14 +716,30 @@ pub(crate) async fn compose(
         }
         super::mind::record(&group_label, entry);
     }
-    if spoke {
+    if sent {
+        // 话已经由动作工具发进群里了；最终正文只保留关注控制行，不再复述一遍。
         let focus = text
             .lines()
             .filter(|line| crate::plugins::oai::chat::attention::is_control(line))
             .collect::<Vec<_>>()
             .join("\n");
         Ok(Composed {
-            text: format!("{focus}\n[silent]"),
+            text: if focus.is_empty() {
+                "[silent]".into()
+            } else {
+                format!("{focus}\n[silent]")
+            },
+            acted: true,
+        })
+    } else if spoke {
+        // 只做了表态、戳一戳这类不带正文的动作：模型若还写了想说的话，照常让它说，
+        // 只有它自己选择沉默时才安静。
+        Ok(Composed {
+            text: if text.trim().is_empty() {
+                "[silent]".into()
+            } else {
+                text
+            },
             acted: true,
         })
     } else {

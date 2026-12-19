@@ -995,9 +995,9 @@ fn spec(name: &str, direct: bool) -> Option<ToolDefinition> {
         ),
         "satori_action" => (
             if direct {
-                "立即执行一次真实 QQ 私聊动作并返回回执。先看一眼上下文；下面这些之外，QQ 端还声明了一批扩展能力（好友备注、消息检索、收藏表情……）：action=capability、name 写「?」并在 params.keyword 写一两个词，就查得到名字与参数，再照着调。send.parts 的 text 原样保留空格与换行，想怎么排都行。要讲的是一整篇（步骤、清单、长说明）就写进一条 text：超过两百多字会自动排成一页 Markdown 图，不必自己拆成几条。私聊里没有 @ 与群管理；资料卡点赞、跨会话转发、置顶、改自己的资料与在线状态都在。回执才算数：失败就按错误换个做法，超时表示结果未知（可能已送达，同一个动作再来一遍，对面会看到两次）。做完最终输出 [silent] 即可，对方已经看见了。"
+                "立即执行一次真实 QQ 私聊动作并返回回执。先看一眼上下文；下面这些之外，QQ 端还声明了一批扩展能力（好友备注、消息检索、收藏表情……）：action=capability、name 写「?」并在 params.keyword 写一两个词，就查得到名字与参数，再照着调。send.parts 的 text 原样保留空格与换行，想怎么排都行。要讲的是一整篇（步骤、清单、长说明）就写进一条 text：超过两百多字会自动排成 Markdown 图，即使同一条 send 里还带图片/文件也只把文字段落排图、其余元素照顺序发出；过长自动分页，不必自己拆成几条。私聊里没有 @ 与群管理；资料卡点赞、跨会话转发、置顶、改自己的资料与在线状态都在。回执才算数：失败就按错误换个做法，超时表示结果未知（可能已送达，同一个动作再来一遍，对面会看到两次）。做完最终输出 [silent] 即可，对方已经看见了；[silent] 不会被发出去，别把已经发过的话再写一遍。"
             } else {
-                "立即执行一次真实 QQ 动作并返回回执。先看一眼上下文；下面这些之外，QQ 端还声明了一批扩展能力（群备注、群打卡记录、消息检索、收藏表情……）：action=capability、name 写「?」并在 params.keyword 写一两个词，就查得到名字与参数，再照着调。读群文件、群精华、群公告、群荣誉榜、群详情与成员名册用 satori_group，不用这里；其他任何实现端接口用 satori_api 查目录并调用。send.parts 的 text 原样保留空格与换行，想怎么排都行。要讲的是一整篇（步骤、清单、长说明）就写进一条 text：超过两百多字会自动排成一页 Markdown 图，不必自己拆成几条，也别发完长文再补一句「在上面」。踢人与禁言可以一次点几个人（user_ids）；改群设置、转让、解散是重手，confirm 按要求写。回执才算数：失败就按错误换个做法，超时表示结果未知（可能已送达，同一个动作再来一遍，群里会看到两次）。做完最终输出 [silent] 即可，群友已经看见了。"
+                "立即执行一次真实 QQ 动作并返回回执。先看一眼上下文；下面这些之外，QQ 端还声明了一批扩展能力（群备注、群打卡记录、消息检索、收藏表情……）：action=capability、name 写「?」并在 params.keyword 写一两个词，就查得到名字与参数，再照着调。读群文件、群精华、群公告、群荣誉榜、群详情与成员名册用 satori_group，不用这里；其他任何实现端接口用 satori_api 查目录并调用。send.parts 的 text 原样保留空格与换行，想怎么排都行。要讲的是一整篇（步骤、清单、长说明）就写进一条 text：超过两百多字会自动排成 Markdown 图，即使同一条 send 里还带图片/文件也只把文字段落排图、其余元素照顺序发出；过长自动分页，不必自己拆成几条，也别发完长文再补一句「在上面」。踢人与禁言可以一次点几个人（user_ids）；改群设置、转让、解散是重手，confirm 按要求写。回执才算数：失败就按错误换个做法，超时表示结果未知（可能已送达，同一个动作再来一遍，群里会看到两次）。做完最终输出 [silent] 即可，群友已经看见了；[silent] 不会被发出去，别把已经发过的话再写一遍。"
             },
             json!({
                 "type": "object",
@@ -1108,7 +1108,7 @@ pub(crate) fn tool_name(name: &str) -> ToolName {
 pub(crate) fn satori_action_schema(direct: bool) -> Value {
     let id = |description: &str| json!({"type": "string", "description": description});
     let mut part = vec![
-        json!({"type": "object", "properties": {"type": {"const": "text"}, "text": {"type": "string"}}, "required": ["type", "text"]}),
+        json!({"type": "object", "properties": {"type": {"const": "text"}, "text": {"type": "string", "description": "要说的文字；较长会自动排成图（与图片等元素同条发送时也生效），过长自动分页"}}, "required": ["type", "text"]}),
     ];
     if !direct {
         part.push(json!({"type": "object", "properties": {"type": {"const": "at"}, "user_id": id("当前群成员 QQ 号，字符串")}, "required": ["type", "user_id"]}));

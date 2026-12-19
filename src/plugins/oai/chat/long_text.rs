@@ -4,14 +4,15 @@
 //! 同样一段话排成一页纸，一条消息就说完了，还能慢慢读。
 //!
 //! 判断发生在**发出去的那一刻**，不在提示词里靠模型配合：模型照常把话写完，能力层
-//! 看到整条消息除了引用之外全是文字、又长过阈值（`ChatConfig::long_text_chars`），
-//! 就换成图。于是房间、搭话、兼容文字路径共用同一条规则，谁也不会漏，模型也不必
-//! 先学会一件新工具。
+//! 看到一段文字长过阈值（`ChatConfig::long_text_chars`），就换成图；整条 send 里
+//! 混着图片、文件、@ 时，只把长文字段落排成图，其余元素按原顺序发出。于是房间、搭话、
+//! 兼容文字路径共用同一套规则，谁也不会漏，模型也不必先学会一件新工具。
 //!
 //! 版式直接复用 `/md` 指令那一套（[`crate::render::markdown`]）：群友在两种场合看到的
 //! 文档长得一样，省掉第二套卡片样式。渲染失败就退回原文——宁可多发一段字，也不能
 //! 把话丢掉。
 
+use super::actions::Part;
 use crate::message::Message;
 use crate::render::markdown::{self, Settings};
 use crate::render::math;
@@ -66,7 +67,82 @@ pub(crate) fn source(message: &Message, limit: usize) -> Option<String> {
         return None;
     }
     let text = body(message)?;
-    (text.chars().count() >= limit || math::is_heavy(&text)).then_some(text)
+    is_long(&text, limit).then_some(text)
+}
+
+/// 这段文字够不够长、该排成图；`limit` 为 0 时永远不排。
+pub(crate) fn is_long(text: &str, limit: usize) -> bool {
+    limit > 0 && (text.chars().count() >= limit || math::is_heavy(text))
+}
+
+/// 一条 `satori_action.send` 的分段计划：长文单独排成卡片，图、文件、@ 等照原样
+/// 留在普通消息里，顺序不变。
+///
+/// 从前只认「整条消息全是文字」才排图；模型把一段长说明和配图写进同一条 send 时，
+/// 长文只能作为一堵字墙先发出去，随后平台再把图片拆出来。现在长文段落先排成图，
+/// 相邻的短文字与媒体仍可合成一条，两边都不丢。
+#[derive(Debug)]
+pub(crate) enum Planned {
+    Plain(Vec<Part>),
+    Card(String),
+}
+
+/// 按出现顺序把 parts 分成普通消息与长文卡。`limit` 为 0 时原样一条普通消息。
+pub(crate) fn plan(parts: &[Part], limit: usize) -> Vec<Planned> {
+    if limit == 0 {
+        return vec![Planned::Plain(parts.to_vec())];
+    }
+    if parts.iter().all(|part| matches!(part, Part::Text { .. })) {
+        let joined = parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        if joined.trim().is_empty() {
+            return Vec::new();
+        }
+        if is_long(&joined, limit) {
+            return vec![Planned::Card(joined)];
+        }
+        return vec![Planned::Plain(parts.to_vec())];
+    }
+    let mut out = Vec::new();
+    let mut plain: Vec<Part> = Vec::new();
+    let mut index = 0usize;
+    while index < parts.len() {
+        if matches!(parts[index], Part::Text { .. }) {
+            let start = index;
+            let mut joined = String::new();
+            while index < parts.len() {
+                let Part::Text { text } = &parts[index] else {
+                    break;
+                };
+                if !joined.is_empty() {
+                    joined.push_str("\n\n");
+                }
+                joined.push_str(text);
+                index += 1;
+            }
+            if is_long(&joined, limit) {
+                if !plain.is_empty() {
+                    out.push(Planned::Plain(std::mem::take(&mut plain)));
+                }
+                out.push(Planned::Card(joined));
+            } else {
+                plain.extend(parts[start..index].iter().cloned());
+            }
+        } else {
+            plain.push(parts[index].clone());
+            index += 1;
+        }
+    }
+    if !plain.is_empty() {
+        out.push(Planned::Plain(plain));
+    }
+    out
 }
 
 /// 照文字发出去之前，把里面的公式换成能直接读的写法（`$x^2$` → `x²`）。
@@ -135,17 +211,20 @@ async fn render(text: &str, browser: Option<&str>) -> anyhow::Result<(Vec<String
     let settings = Settings::default();
     tokio::time::timeout(BUDGET, async {
         let rendered = markdown::render(text, &settings);
+        // 各页互不依赖：并在渲染闸门允许的并发里一起截，长文从「逐页等浏览器」
+        // 变成几页同时出图；join_all 保持页序不变。
+        let results = futures_util::future::join_all(rendered.pages.iter().map(|html| {
+            web::shoot(
+                Shot::new(html, settings.width + 40)
+                    .scale(SCALE)
+                    .max_height(settings.page_height * 8.0)
+                    .browser(browser),
+            )
+        }))
+        .await;
         let mut images = Vec::with_capacity(rendered.pages.len());
-        for html in &rendered.pages {
-            images.push(
-                web::shoot(
-                    Shot::new(html, settings.width + 40)
-                        .scale(SCALE)
-                        .max_height(settings.page_height * 8.0)
-                        .browser(browser),
-                )
-                .await?,
-            );
+        for result in results {
+            images.push(result?);
         }
         Ok::<_, anyhow::Error>((images, rendered.total_pages))
     })
@@ -174,5 +253,37 @@ mod tests {
         assert!(source(&Message::new().text("答案是 $x^2$"), 240).is_none());
         let plain = readable(Message::new().reply("42").text("答案是 $x^2$"));
         assert_eq!(super::super::plain_text(&plain).trim(), "答案是 x²");
+    }
+
+    #[test]
+    fn mixed_parts_card_the_long_text_and_keep_media_in_order() {
+        let parts = vec![
+            Part::Text { text: "字".repeat(300) },
+            Part::Image { source: "a.png".into() },
+        ];
+        let planned = plan(&parts, 240);
+        assert_eq!(planned.len(), 2);
+        assert!(matches!(&planned[0], Planned::Card(text) if text.chars().count() == 300));
+        assert!(matches!(&planned[1], Planned::Plain(parts) if matches!(parts.as_slice(), [Part::Image { .. }])));
+
+        // 短说明和图片仍是同一条普通消息。
+        let short = vec![
+            Part::Text { text: "看这张".into() },
+            Part::Image { source: "a.png".into() },
+        ];
+        let planned = plan(&short, 240);
+        assert_eq!(planned.len(), 1);
+        assert!(matches!(&planned[0], Planned::Plain(parts) if parts.len() == 2));
+
+        // 两句短文字挨着写长了，也合并排成一张卡。
+        let two = vec![
+            Part::Text { text: "甲".repeat(150) },
+            Part::Text { text: "乙".repeat(150) },
+            Part::Image { source: "b.png".into() },
+        ];
+        let planned = plan(&two, 240);
+        assert_eq!(planned.len(), 2, "{planned:?}");
+        assert!(matches!(&planned[0], Planned::Card(_)));
+        assert!(matches!(&planned[1], Planned::Plain(p) if matches!(p.as_slice(), [Part::Image { .. }])));
     }
 }

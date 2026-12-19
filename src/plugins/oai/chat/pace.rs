@@ -195,9 +195,12 @@ pub(crate) fn parse(raw: &str, max_messages: usize, split_chars: usize) -> Speec
         if line.is_empty() {
             continue;
         }
-        if line.eq_ignore_ascii_case("[silent]") {
-            return Speech::Silent;
-        }
+        // 控制行（[silent]、[focus:…]）是给框架看的，不是要说的话；和正文写在
+        // 同一批输出里时只摘掉控制行，剩下的正文照常发。
+        let Some(line) = super::control::clean_spoken_line(line) else {
+            continue;
+        };
+        let line: &str = &line;
         // 协议残片不占发送额度，更不能成为一条群消息。
         if protocol::is_reply_fragment(line) {
             continue;
@@ -346,8 +349,13 @@ fn build_message(body: &str) -> (Message, usize) {
     if protocol::is_reply_fragment(&body) {
         return (Message::new(), 0);
     }
+    let body = super::control::strip_silent(&body);
+    if body.silent {
+        return (Message::new(), 0);
+    }
+    let body: &str = &body.text;
     // 字面的 `\n` 在这儿就还原成真换行，后面按标记定位的字节下标才对得上。
-    let body = super::literal_newlines(&body);
+    let body = super::literal_newlines(body);
     let (body, _) = protocol::take_reply_markers(&body);
     // 戳一戳标记在文字路径上已经换成了真戳；走到这里的多半是工具参数里写进来的，
     // 摘掉即可——方括号不能当正文发进群。
@@ -587,5 +595,26 @@ mod tests {
             };
             assert_eq!(text(&rows[0].message), raw, "{raw}");
         }
+    }
+
+    #[test]
+    fn every_silence_spelling_is_silent() {
+        for raw in ["[silent]", "[Silent]", "［silent］", "【SILENT】", "Silent", "[silent]。"] {
+            assert!(matches!(parse(raw, 2, 120), Speech::Silent), "{raw}");
+        }
+    }
+
+    #[test]
+    fn silent_line_does_not_swallow_real_content() {
+        let Speech::Say(rows) = parse("这是正文\n[silent]", 2, 120) else {
+            panic!("正文应该保留");
+        };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(text(&rows[0].message), "这是正文");
+
+        let Speech::Say(rows) = parse("只有一句话 [silent]", 2, 120) else {
+            panic!("行末控制记号不该吞掉正文");
+        };
+        assert_eq!(text(&rows[0].message), "只有一句话");
     }
 }

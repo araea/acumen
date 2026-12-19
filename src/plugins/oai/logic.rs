@@ -2,7 +2,7 @@ use super::data::Manager;
 use super::parser::{Action, Command, Scope};
 use super::types::{Agent, ChatMessage, Tools};
 use super::utils::{escape_markdown_special, format_export_txt, format_history};
-use crate::adapters::satori::{LockedWriter, api, send_msg};
+use crate::adapters::satori::{LockedWriter, api, send_msg, send_text_pages};
 use crate::event::{Context, MessageEvent};
 use crate::message::Message;
 use regex::Regex;
@@ -101,7 +101,7 @@ pub(crate) async fn reply_text(
     event: &MessageEvent<'_>,
     text: impl Into<String>,
 ) {
-    if let Err(error) = crate::adapters::satori::send_text_chunks(
+    if let Err(error) = send_text_pages(
         ctx,
         writer.clone(),
         event.group_id(),
@@ -122,9 +122,28 @@ async fn reply_image(
     b64: &str,
     header: &str,
 ) {
-    let message = Message::new()
-        .reply(event.message_id())
-        .image_described(format!("base64://{b64}"), header);
+    let image = b64.to_string();
+    reply_images(ctx, writer, event, std::slice::from_ref(&image), header).await;
+}
+
+/// 多页卡片放进同一条回复消息：页序由消息段顺序决定，第一段仍引用触发消息。
+async fn reply_images(
+    ctx: &Context,
+    writer: &LockedWriter,
+    event: &MessageEvent<'_>,
+    images: &[String],
+    header: &str,
+) {
+    let mut message = Message::new().reply(event.message_id());
+    let total = images.len();
+    for (index, b64) in images.iter().enumerate() {
+        let description = if total > 1 {
+            format!("{header}（{}/{}）", index + 1, total)
+        } else {
+            header.to_string()
+        };
+        message = message.image_described(format!("base64://{b64}"), description);
+    }
     if let Err(error) = send_msg(
         ctx,
         writer.clone(),
@@ -168,10 +187,9 @@ async fn reply_card(
     footer: Option<super::render::Footer>,
 ) -> bool {
     let oai = crate::plugins::get_config_or_default::<super::OaiConfig>(ctx);
-    let re = Regex::new(r"!\[.*?\]\((data:image/[^\s\)]+)\)").unwrap();
     // 文本回退里没有图的位置：有说明的留成〔图：说明〕，其余去掉。
     let spoken = super::agent::figures::without_images(text);
-    let mut accessible = re.replace_all(&spoken, "[内嵌图片]").to_string();
+    let mut accessible = data_image_re().replace_all(&spoken, "[内嵌图片]").to_string();
     if !sources.is_empty() {
         accessible.push_str("\n\n参考来源：");
         for (index, source) in sources.iter().enumerate() {
@@ -206,12 +224,48 @@ async fn reply_card(
             figures,
             footer,
         };
-        match super::render::render_card(card, oai.image_scale()).await {
-            Ok(b64) => {
+        match super::render::render_cards(card, oai.image_scale()).await {
+            Ok(pages) if !pages.is_empty() => {
                 illustrated = true;
-                reply_image(ctx, writer, event, &b64, header).await;
+                reply_images(ctx, writer, event, &pages, header).await;
             }
-            Err(error) => warn!(target: LOG_TARGET, "回复卡片渲染失败，退回文本：{error:#}"),
+            Ok(_) => {}
+            Err(error) => {
+                warn!(target: LOG_TARGET, "回复卡片渲染失败，尝试长文卡：{error:#}");
+                // 浏览器对单张卡片有限高，分页后仍失败时退回长文排版器（自带分页），
+                // 宁可少一点装饰也不要把一堵字墙直接贴进群。
+                if spoken.chars().count() >= 240 {
+                    let mut markdown = spoken.clone();
+                    if !sources.is_empty() {
+                        markdown.push_str("\n\n**参考来源**\n");
+                        for source in sources {
+                            markdown.push_str(&format!("\n- {}：{}", source.title, source.url));
+                        }
+                    }
+                    let base = Message::new().reply(event.message_id());
+                    if let Some(card) = super::chat::long_text::as_card(
+                        &base,
+                        &markdown,
+                        ctx.browser_path().as_deref(),
+                    )
+                    .await
+                    {
+                        if let Err(error) = send_msg(
+                            ctx,
+                            writer.clone(),
+                            event.group_id(),
+                            Some(event.user_id()),
+                            card,
+                        )
+                        .await
+                        {
+                            warn!(target: LOG_TARGET, "长文卡发送失败，退回文本：{error}");
+                        } else {
+                            illustrated = true;
+                        }
+                    }
+                }
+            }
         }
     }
     // 出图成功后不再补发等价文本：卡片已经把正文、来源与页脚都画进去了，
@@ -271,8 +325,19 @@ async fn reply_list(
     reply_text(ctx, writer, event, listing.markdown()).await;
 }
 
+fn data_image_re() -> &'static Regex {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"!\[.*?\]\((data:image/[^\s\)]+)\)").unwrap())
+}
+
+fn markdown_image_re() -> &'static Regex {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"!\[.*?\]\(((?:https?://|data:image/)[^\s\)]+)\)").unwrap())
+}
+
 fn extract_image_urls(content: &str) -> Vec<String> {
-    let re = Regex::new(r"!\[.*?\]\(((?:https?://|data:image/)[^\s\)]+)\)|(?:https?://[^\s]+\.(?:png|jpg|jpeg|gif|webp|bmp))").unwrap();
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"!\[.*?\]\(((?:https?://|data:image/)[^\s\)]+)\)|(?:https?://[^\s]+\.(?:png|jpg|jpeg|gif|webp|bmp))").unwrap());
     let mut urls: Vec<String> = re
         .captures_iter(content)
         .filter_map(|cap| cap.get(1).or(cap.get(0)).map(|m| m.as_str().to_string()))
@@ -284,9 +349,9 @@ fn extract_image_urls(content: &str) -> Vec<String> {
 
 /// 去掉正文里的 markdown 图片；图片另作真图发出，文字部分留给卡片或文本。
 fn strip_markdown_images(content: &str) -> String {
-    let re = Regex::new(r"!\[.*?\]\(((?:https?://|data:image/)[^\s\)]+)\)").unwrap();
-    let stripped = re.replace_all(content, "");
-    let blank_runs = Regex::new(r"\n{3,}").unwrap();
+    static BLANK_RUNS: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let stripped = markdown_image_re().replace_all(content, "");
+    let blank_runs = BLANK_RUNS.get_or_init(|| Regex::new(r"\n{3,}").unwrap());
     blank_runs.replace_all(stripped.trim(), "\n\n").into_owned()
 }
 
@@ -360,7 +425,8 @@ fn undelivered_notice(failed: &[&str]) -> String {
 }
 
 fn extract_video_urls(content: &str) -> Vec<String> {
-    let re = Regex::new(r"\[download video\]\((https?://[^\s\)]+)\)").unwrap();
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"\[download video\]\((https?://[^\s\)]+)\)").unwrap());
     re.captures_iter(content)
         .filter_map(|cap| cap.get(1).map(|m| m.as_str().to_string()))
         .collect()
@@ -963,10 +1029,13 @@ async fn chat(
                     for extra in &reply.steered {
                         history.push(ChatMessage::new("user", extra, vec![]).with_from(&from));
                     }
-                    history.push(
-                        ChatMessage::new("assistant", &reply.text, vec![])
-                            .with_work(super::agent::run::work_digest(&reply.trace, reply.trace_overflow)),
-                    );
+                    let recorded = reply.history_text();
+                    if !recorded.is_empty() {
+                        history.push(
+                            ChatMessage::new("assistant", &recorded, vec![])
+                                .with_work(super::agent::run::work_digest(&reply.trace, reply.trace_overflow)),
+                        );
+                    }
                     // 赶在收口前后脚到的话没人回应，记成用户消息，下一轮自然接上。
                     for extra in &leftover {
                         history.push(ChatMessage::new("user", extra, vec![]).with_from(&from));
@@ -1024,6 +1093,9 @@ async fn chat(
             reply_text(ctx, writer, &event, format!("❌ 对话失败：{error:#}")).await;
         }
         Some(Ok(None)) => {}
+        Some(Ok(Some(reply_data))) if reply_data.silent => {
+            info!(target: LOG_TARGET, "{} 这一轮选择沉默（已用动作工具说过话或模型回了 [silent]）", agent.name);
+        }
         Some(Ok(Some(reply_data))) => {
             let content = reply_data.text;
 
@@ -1270,6 +1342,57 @@ pub(super) struct Reply {
     pub(super) steered: Vec<String>,
     /// 服务端顺带生成的会话标题；新建房间第一次对话时拿它补一句描述。
     pub(super) title: Option<String>,
+    /// 这一轮通过动作工具已经发出去的文字（按发送顺序）。
+    pub(super) sent: Vec<String>,
+    /// 模型最终选择沉默（`[silent]` / 与已发出的内容重复），收尾不发任何消息。
+    pub(super) silent: bool,
+}
+
+impl Reply {
+    /// 记进房间历史的那一份：动作工具实际发出去的话 + 最终回复（去重），
+    /// 不再把 `[silent]` 这种控制记号写进历史。
+    pub(super) fn history_text(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        for sent in &self.sent {
+            let text = sent.trim();
+            if !text.is_empty()
+                && !parts
+                    .iter()
+                    .any(|old| super::chat::control::normalize(old) == super::chat::control::normalize(text))
+            {
+                parts.push(text.to_string());
+            }
+        }
+        if !self.silent {
+            let text = self.text.trim();
+            if !text.is_empty()
+                && !parts
+                    .iter()
+                    .any(|old| super::chat::control::normalize(old) == super::chat::control::normalize(text))
+            {
+                parts.push(text.to_string());
+            }
+        }
+        parts.join("\n\n")
+    }
+}
+
+/// 清洗房间这一轮拿到的最终输出：摘掉 `[silent]` / 关注控制行，去掉与动作工具
+/// 已发内容重复的收尾，并标记静默。模型用了动作工具后写 `[silent]` 是正常收尾，
+/// 不能再把这两个词渲染成卡片或纯文本发进群。
+fn finalize_reply(reply: &mut Reply) {
+    let filtered = super::chat::control::strip_final(&reply.text);
+    let mut text = filtered.text;
+    if !filtered.silent && super::chat::control::duplicates_sent(&text, &reply.sent) {
+        text.clear();
+    }
+    reply.silent = filtered.silent || text.trim().is_empty();
+    reply.text = text;
+    if reply.silent {
+        // 只是登记沉默：来源、媒体这些附录也不该单独变成一条没有正文的消息。
+        reply.sources.clear();
+        reply.media.clear();
+    }
 }
 
 /// 房间在等一句补充时回的那条。
@@ -1288,6 +1411,8 @@ pub(super) fn guidance(text: impl Into<String>) -> Reply {
         figures: super::agent::figures::Figures::default(),
         steered: Vec::new(),
         title: None,
+        sent: Vec::new(),
+        silent: false,
     }
 }
 
@@ -1432,7 +1557,7 @@ pub(super) async fn respond(
             oai.request_timeout(),
         )
         .await?;
-        Ok(Reply {
+        let mut reply = Reply {
             text: result.text,
             sources: result.sources,
             trace: result.trace,
@@ -1448,7 +1573,11 @@ pub(super) async fn respond(
             figures: result.figures,
             steered: result.steered,
             title: result.title,
-        })
+            sent: result.sent,
+            silent: false,
+        };
+        finalize_reply(&mut reply);
+        Ok(reply)
     }
 }
 
@@ -2127,7 +2256,7 @@ pub async fn execute(
                 let hist = a.history(priv_scope, &uid);
                 let mut results = Vec::new();
                 let mut extra_images = Vec::new();
-                let re = Regex::new(r"!\[.*?\]\(((?:https?://|data:image/)[^\s\)]+)\)").unwrap();
+                let re = markdown_image_re();
 
                 for i in &cmd.indices {
                     if *i > 0 && *i <= hist.len() {
@@ -2656,8 +2785,9 @@ pub async fn handle_create(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_public_url, reactable};
+    use super::{finalize_reply, is_public_url, reactable, Reply};
     use crate::event::MessageEvent;
+    use crate::plugins::oai::types::Source;
 
     #[test]
     fn reactions_stay_off_client_typed_messages() {
@@ -2686,5 +2816,49 @@ mod tests {
         }
         assert!(is_public_url("https://multimedia.nt.qq.com.cn/download?appid=1407"));
         assert!(is_public_url("http://8.8.8.8/x.png"));
+    }
+
+    fn reply(text: &str, sent: Vec<String>) -> Reply {
+        Reply {
+            text: text.to_string(),
+            sources: vec![Source { title: "来源".into(), url: "https://e.com".into() }],
+            trace: Vec::new(),
+            trace_overflow: 0,
+            model: None,
+            plain: false,
+            media: Vec::new(),
+            figures: Default::default(),
+            steered: Vec::new(),
+            title: None,
+            sent,
+            silent: false,
+        }
+    }
+
+    #[test]
+    fn silent_final_reply_never_becomes_a_card_or_text() {
+        for raw in ["[silent]", "[Silent]", "［silent］", "Silent"] {
+            let mut r = reply(raw, Vec::new());
+            finalize_reply(&mut r);
+            assert!(r.silent, "{raw}");
+            assert!(r.text.is_empty(), "{raw}");
+            assert!(r.sources.is_empty(), "{raw}");
+            assert!(r.history_text().is_empty(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn duplicate_final_text_is_suppressed_but_real_text_survives() {
+        let sent = vec!["这是一整段已经通过动作工具发出去的长文字。".to_string()];
+        let mut r = reply("这是一整段已经通过动作工具发出去的长文字。", sent.clone());
+        finalize_reply(&mut r);
+        assert!(r.silent);
+        assert_eq!(r.history_text(), sent[0]);
+
+        let mut r = reply("真正的回答。\n[silent]", Vec::new());
+        finalize_reply(&mut r);
+        assert!(!r.silent);
+        assert_eq!(r.text, "真正的回答。");
+        assert_eq!(r.history_text(), "真正的回答。");
     }
 }

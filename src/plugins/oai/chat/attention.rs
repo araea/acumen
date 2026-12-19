@@ -50,17 +50,22 @@ fn decorated(line: &str) -> &str {
 /// （`<focus:{…}>`）。两种都要认：控制行一旦漏判，就会原样发进群里。
 pub(crate) fn is_control(line: &str) -> bool {
     let clean = decorated(line);
-    clean.starts_with("[focus:") || clean.starts_with("<focus:")
+    ["[focus:", "<focus:", "［focus:", "【focus:"]
+        .iter()
+        .any(|prefix| clean.starts_with(prefix))
 }
 
 /// 取出控制行里的 JSON 正文；括号不闭合（或不是控制行）时给 None。
 fn body_of(line: &str) -> Option<&str> {
     let clean = decorated(line);
-    let rest = clean
-        .strip_prefix("[focus:")
-        .or_else(|| clean.strip_prefix("<focus:"))?;
+    let rest = ["[focus:", "<focus:", "［focus:", "【focus:"]
+        .iter()
+        .find_map(|prefix| clean.strip_prefix(prefix))?;
     let rest = rest.trim_end();
-    rest.strip_suffix(']').or_else(|| rest.strip_suffix('>'))
+    rest.strip_suffix(']')
+        .or_else(|| rest.strip_suffix('>'))
+        .or_else(|| rest.strip_suffix('］'))
+        .or_else(|| rest.strip_suffix('】'))
 }
 
 /// None 保持现状，Some(None) 主动离场，Some(Some(..)) 更新关注。

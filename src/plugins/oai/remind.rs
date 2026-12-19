@@ -16,7 +16,7 @@
 //! 就留着，下一拍再看。
 
 use super::LOG_TARGET;
-use crate::adapters::satori::{LockedWriter, send_msg, send_text_chunks};
+use crate::adapters::satori::{LockedWriter, send_msg, send_text_pages};
 use crate::event::Context;
 use crate::message::Message;
 use crate::storage::JsonState;
@@ -503,7 +503,10 @@ async fn run_task(job: &Job, bot: &Bot, tardy: &str) -> anyhow::Result<()> {
         let history = room.history_mut(job.private, &job.user);
         let from = if job.private { String::new() } else { seat_tag(job) };
         history.push(super::types::ChatMessage::new("user", &format!("〔定时任务〕{}", job.body), vec![]).with_from(&from));
-        history.push(super::types::ChatMessage::new("assistant", &reply.text, vec![]));
+        let recorded = reply.history_text();
+        if !recorded.is_empty() {
+            history.push(super::types::ChatMessage::new("assistant", &recorded, vec![]));
+        }
         if let Err(error) = mgr.save(&mut config) {
             warn!(target: LOG_TARGET, "定时任务的结果没能写进房间历史：{error}");
         }
@@ -518,6 +521,9 @@ fn seat_tag(job: &Job) -> String {
 
 /// 把任务的结果发出去：短的发文本，长的排成卡片，卡片发不出就退回文本。
 async fn deliver(job: &Job, bot: &Bot, oai: &super::OaiConfig, reply: &super::logic::Reply, tardy: &str) {
+    if reply.silent {
+        return;
+    }
     let header = format!("{} · 定时任务{tardy}", job.room);
     let group = job.group.as_deref();
     let text = reply.text.trim();
@@ -532,20 +538,30 @@ async fn deliver(job: &Job, bot: &Bot, oai: &super::OaiConfig, reply: &super::lo
             figures: &reply.figures,
             footer: None,
         };
-        match super::render::render_card(card, oai.image_scale()).await {
-            Ok(b64) => {
-                let message = Message::new().image_described(format!("base64://{b64}"), &header);
+        match super::render::render_cards(card, oai.image_scale()).await {
+            Ok(pages) if !pages.is_empty() => {
+                let mut message = Message::new();
+                let total = pages.len();
+                for (index, b64) in pages.iter().enumerate() {
+                    let description = if total > 1 {
+                        format!("{header}（{}/{}）", index + 1, total)
+                    } else {
+                        header.clone()
+                    };
+                    message = message.image_described(format!("base64://{b64}"), description);
+                }
                 match send_msg(&bot.ctx, bot.writer.clone(), group, Some(&job.user), message).await {
                     Ok(()) => return,
                     Err(error) => warn!(target: LOG_TARGET, "定时任务的卡片没发出去，改发文本：{error}"),
                 }
             }
+            Ok(_) => {}
             Err(error) => warn!(target: LOG_TARGET, "定时任务的卡片渲染失败，改发文本：{error:#}"),
         }
     }
     let spoken = super::agent::figures::without_images(text);
     let body = format!("{header}\n{spoken}");
-    if let Err(error) = send_text_chunks(&bot.ctx, bot.writer.clone(), group, Some(&job.user), &body).await {
+    if let Err(error) = send_text_pages(&bot.ctx, bot.writer.clone(), group, Some(&job.user), &body).await {
         warn!(target: LOG_TARGET, "定时任务的结果没发出去：{error}");
     }
 }

@@ -13,7 +13,7 @@
 use crate::render::math;
 use crate::render::web::{self as render, esc};
 use super::agent::figures;
-use pulldown_cmark::{Parser, html};
+use pulldown_cmark::{Event, Parser, html};
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -44,6 +44,7 @@ pub(crate) struct Card<'a> {
 ///
 /// 轨迹保持结构化而不是先拼成一行：拼成一行就只能靠截断收尾，而工具参数
 /// 被砍掉的那一半往往正是要看的内容。分行渲染后长参数自然折行，不再丢字。
+#[derive(Clone)]
 pub(crate) struct Footer {
     /// 模型与耗时。
     pub meta: String,
@@ -53,18 +54,283 @@ pub(crate) struct Footer {
     pub trace_overflow: usize,
 }
 
-/// 渲染成 base64 JPEG。`scale` 是出图倍率（1—4），由 `[oai] image_scale` 给。
-pub(crate) async fn render_card(card: Card<'_>, scale: f64) -> anyhow::Result<String> {
-    let html = build_html(&card);
-    // 量高度、等字体、尺寸护栏与并发闸门都在 `render::web::shoot` 一处。
-    // 出图范围是默认的 `.shot`：与另外四张卡片同一处边界（卡面 + 一圈相纸）。
-    render::shoot(
-        render::Shot::new(&html, VIEWPORT_WIDTH)
-            .scale(scale)
-            .jpeg(88)
-            .max_height(MAX_CARD_HEIGHT),
-    )
-    .await
+/// 单页正文的估算权重上限：字数 + 行数 + 配图占位。超过就分页，避免一张
+/// 几万像素的长图既难读、又撞浏览器/发送端的高度与时延限制。
+const PAGE_WEIGHT: usize = 5200;
+const PAGE_LINE_WEIGHT: usize = 6;
+const PAGE_IMAGE_WEIGHT: usize = 1600;
+
+fn block_weight(block: &str) -> usize {
+    block.chars().count()
+        + block.lines().count() * PAGE_LINE_WEIGHT
+        + block.matches("![").count() * PAGE_IMAGE_WEIGHT
+}
+
+/// 顶层 Markdown 块。用与渲染相同的解析器与选项，切页不会切坏围栏、表格或列表；
+/// 事件范围之间若漏了未被解析器接管的内容，也原样补进来，保证一个字都不丢。
+fn top_blocks(markdown: &str) -> Vec<String> {
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    let mut depth = 0usize;
+    let mut start = None;
+    for (event, range) in Parser::new_ext(markdown, figures::options()).into_offset_iter() {
+        match event {
+            Event::Start(_) => {
+                if depth == 0 {
+                    start = Some(range.start);
+                }
+                depth += 1;
+            }
+            Event::End(_) => {
+                depth = depth.saturating_sub(1);
+                if depth == 0
+                    && let Some(from) = start.take()
+                {
+                    ranges.push((from, range.end));
+                }
+            }
+            Event::Rule | Event::Html(_) | Event::Text(_) | Event::Code(_)
+                if depth == 0 =>
+            {
+                ranges.push((range.start, range.end));
+            }
+            _ => {}
+        }
+    }
+    ranges.sort_by_key(|range| (range.0, range.1));
+    let mut blocks = Vec::new();
+    let mut cursor = 0usize;
+    for (from, to) in ranges {
+        let from = from.max(cursor);
+        let to = to.min(markdown.len());
+        if from >= to {
+            continue;
+        }
+        if from > cursor {
+            let gap = markdown[cursor..from].trim();
+            if !gap.is_empty() {
+                blocks.push(gap.to_string());
+            }
+        }
+        let slice = markdown[from..to].trim();
+        if !slice.is_empty() {
+            blocks.push(slice.to_string());
+        }
+        cursor = to;
+    }
+    let tail = markdown[cursor..].trim();
+    if !tail.is_empty() {
+        blocks.push(tail.to_string());
+    }
+    blocks
+}
+
+/// 按字符预算切一段没有块边界的超长内容，尽量落在换行或空白之后。
+fn hard_split(text: &str, budget: usize) -> Vec<String> {
+    let limit = budget.max(200);
+    let mut out = Vec::new();
+    let mut rest = text;
+    while rest.chars().count() > limit {
+        let mut count = 0usize;
+        let mut cut = 0usize;
+        let mut preferred = 0usize;
+        for (offset, ch) in rest.char_indices() {
+            count += 1;
+            let next = offset + ch.len_utf8();
+            if count >= limit {
+                cut = next;
+                break;
+            }
+            if matches!(ch, '\n' | '。' | '！' | '？' | '!' | '?') {
+                preferred = next;
+            }
+        }
+        if cut == 0 {
+            break;
+        }
+        if preferred >= cut / 2 && preferred > 0 {
+            cut = preferred;
+        }
+        let (head, tail) = rest.split_at(cut);
+        if !head.trim().is_empty() {
+            out.push(head.trim_end().to_string());
+        }
+        rest = tail.trim_start();
+    }
+    if !rest.trim().is_empty() {
+        out.push(rest.trim().to_string());
+    }
+    out
+}
+
+/// 切一个超大块：围栏代码块会保留围栏并分段闭合；普通块按行，行还超长再按字符。
+fn split_large_block(block: &str, budget: usize) -> Vec<String> {
+    let lines: Vec<&str> = block.lines().collect();
+    let first = lines.first().map(|line| line.trim_start()).unwrap_or("");
+    let fence = first
+        .chars()
+        .next()
+        .filter(|ch| *ch == '`' || *ch == '~')
+        .map(|ch| {
+            let n = first.chars().take_while(|c| *c == ch).count();
+            (n, first)
+        })
+        .filter(|(n, _)| *n >= 3 && lines.len() >= 2);
+    if let Some((_, open)) = fence {
+        let fence_char = open.chars().next().unwrap_or('`');
+        let last = lines.last().copied().unwrap_or(open);
+        if !last.trim_start().starts_with(fence_char) {
+            return split_large_lines(lines, budget);
+        }
+        let close = last;
+        let inner = &lines[1..lines.len().saturating_sub(1)];
+        let mut out = Vec::new();
+        let mut cur = String::new();
+        for line in inner {
+            let candidate = if cur.is_empty() {
+                format!("{open}\n{line}\n{close}")
+            } else {
+                format!("{open}\n{cur}\n{line}\n{close}")
+            };
+            if block_weight(&candidate) > budget && !cur.is_empty() {
+                out.push(format!("{open}\n{cur}\n{close}"));
+                cur.clear();
+            }
+            if !cur.is_empty() {
+                cur.push('\n');
+            }
+            cur.push_str(line);
+            if block_weight(&format!("{open}\n{cur}\n{close}")) > budget {
+                let chunks = hard_split(&cur, budget / 2);
+                for chunk in chunks {
+                    out.push(format!("{open}\n{chunk}\n{close}"));
+                }
+                cur.clear();
+            }
+        }
+        if !cur.is_empty() {
+            out.push(format!("{open}\n{cur}\n{close}"));
+        }
+        if out.is_empty() {
+            out.push(block.to_string());
+        }
+        return out;
+    }
+    split_large_lines(lines, budget)
+}
+
+fn split_large_lines(lines: Vec<&str>, budget: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for line in lines {
+        let candidate = if cur.is_empty() {
+            line.to_string()
+        } else {
+            format!("{cur}\n{line}")
+        };
+        if block_weight(&candidate) > budget && !cur.is_empty() {
+            out.push(std::mem::take(&mut cur));
+        }
+        if block_weight(line) > budget {
+            if !cur.is_empty() {
+                out.push(std::mem::take(&mut cur));
+            }
+            out.extend(hard_split(line, budget));
+            continue;
+        }
+        if !cur.is_empty() {
+            cur.push('\n');
+        }
+        cur.push_str(line);
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// 把一条回复的 Markdown 按顶层块切成若干页；切点只在块边界，块过大时再块内细分。
+pub(crate) fn split_markdown(markdown: &str, budget: usize) -> Vec<String> {
+    let text = markdown.trim();
+    if text.is_empty() {
+        return Vec::new();
+    }
+    if block_weight(text) <= budget {
+        return vec![text.to_string()];
+    }
+    let blocks = top_blocks(text);
+    if blocks.is_empty() {
+        return hard_split(text, budget);
+    }
+    let mut pages: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for block in blocks {
+        if block_weight(&block) > budget {
+            if !current.is_empty() {
+                pages.push(std::mem::take(&mut current));
+            }
+            pages.extend(split_large_block(&block, budget));
+            continue;
+        }
+        let candidate = if current.is_empty() {
+            block.clone()
+        } else {
+            format!("{current}\n\n{block}")
+        };
+        if block_weight(&candidate) > budget && !current.is_empty() {
+            pages.push(std::mem::take(&mut current));
+            current = block;
+        } else {
+            current = candidate;
+        }
+    }
+    if !current.is_empty() {
+        pages.push(current);
+    }
+    if pages.is_empty() {
+        vec![text.to_string()]
+    } else {
+        pages
+    }
+}
+
+/// 渲染成 base64 JPEG 列表。短回复是一张；长回复按块分页，标题带页码，来源与页脚
+/// 只落在最后一页。`scale` 是出图倍率（1—4），由 `[oai] image_scale` 给。
+pub(crate) async fn render_cards(card: Card<'_>, scale: f64) -> anyhow::Result<Vec<String>> {
+    let chunks = split_markdown(card.markdown, PAGE_WEIGHT);
+    let chunks = if chunks.is_empty() { vec![String::new()] } else { chunks };
+    let total = chunks.len();
+    let mut htmls = Vec::with_capacity(total);
+    for (index, chunk) in chunks.iter().enumerate() {
+        let title = if total > 1 {
+            Some(format!("{} · {}/{}", card.title, index + 1, total))
+        } else {
+            None
+        };
+        let last = index + 1 == total;
+        let page = Card {
+            title: title.as_deref().unwrap_or(card.title),
+            markdown: chunk,
+            sources: if last { card.sources } else { &[] },
+            figures: card.figures,
+            footer: if last { card.footer.clone() } else { None },
+        };
+        htmls.push(build_html(&page));
+    }
+    // 多页并行截图，受 web::shoot 的全局渲染闸门约束；join_all 保持页序。
+    let results = futures_util::future::join_all(htmls.iter().map(|html| {
+        render::shoot(
+            render::Shot::new(html, VIEWPORT_WIDTH)
+                .scale(scale)
+                .jpeg(88)
+                .max_height(MAX_CARD_HEIGHT),
+        )
+    }))
+    .await;
+    let mut pages = Vec::with_capacity(results.len());
+    for result in results {
+        pages.push(result?);
+    }
+    Ok(pages)
 }
 
 fn build_html(card: &Card<'_>) -> String {
@@ -76,14 +342,14 @@ fn build_html(card: &Card<'_>) -> String {
     let markdown = math::normalize_delimiters(card.markdown);
     let events: Vec<_> = Parser::new_ext(&markdown, figures::options())
         .map(|event| match event {
-            pulldown_cmark::Event::Html(text) | pulldown_cmark::Event::InlineHtml(text) => {
-                pulldown_cmark::Event::Text(text)
+            Event::Html(text) | Event::InlineHtml(text) => {
+                Event::Text(text)
             }
-            pulldown_cmark::Event::InlineMath(tex) => {
-                pulldown_cmark::Event::InlineHtml(math::inline_html(&tex).into())
+            Event::InlineMath(tex) => {
+                Event::InlineHtml(math::inline_html(&tex).into())
             }
-            pulldown_cmark::Event::DisplayMath(tex) => {
-                pulldown_cmark::Event::InlineHtml(math::display_html(&tex).into())
+            Event::DisplayMath(tex) => {
+                Event::InlineHtml(math::display_html(&tex).into())
             }
             other => other,
         })
@@ -395,5 +661,33 @@ mod tests {
         assert!(!html.contains("<em>"));
         // 没有公式的卡片不背字体。
         assert!(!html_of("普通回复").contains("Acumen Math"));
+    }
+
+    #[test]
+    fn long_markdown_splits_on_block_boundaries_and_keeps_fences_closed() {
+        let short = "# 标题\n\n短正文。";
+        assert_eq!(split_markdown(short, 5200).len(), 1);
+
+        let mut long = String::new();
+        for i in 0..60 {
+            long.push_str(&format!("## 第 {i} 节\n\n{}\n\n", "内容".repeat(60)));
+        }
+        let pages = split_markdown(&long, 5200);
+        assert!(pages.len() > 1, "长文应分页");
+        assert!(pages.iter().all(|page| block_weight(page) <= 5200), "{}", pages.iter().map(|p| block_weight(p)).max().unwrap());
+        for heading in 0..60 {
+            let needle = format!("## 第 {heading} 节");
+            assert!(pages.iter().any(|page| page.contains(&needle)), "第 {heading} 节不能丢");
+        }
+
+        let code = format!("```rust\n{}\n```", (0..200).map(|i| format!("let value_{i} = {i};")).collect::<Vec<_>>().join("\n"));
+        let pages = split_markdown(&format!("前言\n\n{code}\n\n后记"), 1200);
+        assert!(pages.len() > 1);
+        for page in &pages {
+            let fences = page.matches("```").count();
+            assert_eq!(fences % 2, 0, "代码围栏必须成对：{page}");
+        }
+        assert!(pages.iter().any(|page| page.contains("let value_0")));
+        assert!(pages.iter().any(|page| page.contains("let value_199")));
     }
 }

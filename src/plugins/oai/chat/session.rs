@@ -274,6 +274,9 @@ impl crate::plugins::oai::agent::ChatBridge for Bridge {
     ) -> futures_util::future::BoxFuture<'a, Value> {
         Box::pin(Bridge::call(self, call_id, op, params))
     }
+    fn sent_texts<'a>(&'a self) -> futures_util::future::BoxFuture<'a, Vec<String>> {
+        Box::pin(async move { self.session.lock().await.sent.clone() })
+    }
 }
 
 /// 一轮里只发一次的两种 QQ 状态。
@@ -318,6 +321,8 @@ struct Session {
     saved: HashMap<String, Value>,
     saved_bytes: u64,
     spoke: bool,
+    /// 这一轮成功发出去的消息文字；给房间收尾去重与历史记录用。
+    sent: Vec<String>,
     read_marked: bool,
     started: Instant,
     receipts: HashMap<String, Value>,
@@ -403,6 +408,7 @@ pub(crate) async fn start(env: ChatEnv<'_>) -> Result<Bridge> {
         saved: HashMap::new(),
         saved_bytes: 0,
         spoke: false,
+        sent: Vec::new(),
         read_marked: false,
         started: Instant::now(),
         receipts: HashMap::new(),
@@ -2522,6 +2528,237 @@ impl Session {
             .map(str::to_owned)
             .ok_or_else(|| anyhow::anyhow!("上传未返回资源"))
     }
+    /// 一条 `send` 动作的完整执行：清洗协议、分离长文与媒体、按顺序发出并回报回执。
+    async fn perform_send(
+        &mut self,
+        parts: Vec<Part>,
+        reply_to: Option<String>,
+        turns: &[Turn],
+    ) -> Result<Value> {
+        // 先接回被拆在两个 text 段里的引用头，再清洗完整逻辑消息。
+        let parts = join_split_reply_parts(&parts);
+        // 接口把拒绝句当回复递回来时，那是报错不是话；发出去群友只会看到一句英文。
+        if parts.iter().any(|part| {
+            matches!(part, Part::Text { text } if super::protocol::is_provider_noise(text))
+        }) {
+            return Ok(json!({"status":"skipped","note":"那是接口的报错，不是要说的话"}));
+        }
+        let mut marked = None;
+        let mut cleaned: Vec<Part> = Vec::with_capacity(parts.len());
+        for part in &parts {
+            match part {
+                Part::Text { text } => {
+                    let text = super::protocol::clean(text);
+                    let (text, quote) = super::protocol::take_reply_markers(&text);
+                    marked = marked.take().or(quote);
+                    // 模型偶尔把 `[silent]` 写进 send 的 text：那是控制记号，不是话。
+                    // 整段只有记号就丢掉这个空段；夹在正文里的控制行也一并摘掉。
+                    let filtered = super::control::strip_silent(&text);
+                    if !filtered.text.trim().is_empty() {
+                        cleaned.push(Part::Text {
+                            text: filtered.text,
+                        });
+                    }
+                }
+                other => cleaned.push(other.clone()),
+            }
+        }
+        let parts = cleaned;
+        // 模型只写 `[reply]` 时，人格那一侧认得这一轮真正对着的是哪条；
+        // 让它来定，别按窗口末尾猜——插话接的常是更早那一句。
+        let anchor = self.persona.as_ref().and_then(|persona| persona.reply_target());
+        let reply_to = reply_to.or_else(|| marked.and_then(|quote| quote_for(quote, turns, anchor)));
+        // 人格那边决定这条引用留不留：两个人对聊时每句都挂引用，是机器人的样子。
+        let reply_to = reply_to.filter(|id| {
+            self.persona
+                .as_ref()
+                .is_none_or(|persona| persona.keeps_quote(id, turns))
+        });
+        // 摘干净之后什么都不剩（整条只有一个伪调用或只有沉默记号）就没有话要发。
+        if parts.is_empty() {
+            return Ok(json!({"status":"skipped","note":"没有可发送的内容"}));
+        }
+        let planned = super::long_text::plan(&parts, self.config.long_text_chars);
+        if planned.is_empty() {
+            return Ok(json!({"status":"skipped","note":"没有可发送的内容"}));
+        }
+        // 没有长文卡时走原来的路径：纯文字还能按换气切条，混合消息整条发。
+        if !planned
+            .iter()
+            .any(|item| matches!(item, super::long_text::Planned::Card(_)))
+        {
+            let mut plain = match planned.into_iter().next() {
+                Some(super::long_text::Planned::Plain(parts)) => parts,
+                _ => Vec::new(),
+            };
+            let pure_text = plain
+                .iter()
+                .all(|part| matches!(part, Part::Text { .. }));
+            plain = plain_math(plain);
+            // 一整段话按换气处分成几条发出去；切几条受本轮剩下的消息额度约束。
+            let budget = self
+                .config
+                .messages_budget
+                .clamp(1, 5)
+                .saturating_sub(self.messages.saturating_sub(1));
+            if pure_text
+                && let Some(rows) = split_send(&plain, budget, self.config.split_chars)
+            {
+                return self.send_in_pieces(rows, reply_to.as_deref()).await;
+            }
+            let msg = self
+                .plain_message(&plain, reply_to.as_deref(), turns)
+                .await?;
+            return self.send(msg).await;
+        }
+        self.send_planned(planned, reply_to.as_deref(), turns).await
+    }
+
+    /// 按计划顺序发出长文卡与普通消息。第一条带引用；额外条数按原有口径计入本轮额度。
+    async fn send_planned(
+        &mut self,
+        items: Vec<super::long_text::Planned>,
+        reply_to: Option<&str>,
+        turns: &[Turn],
+    ) -> Result<Value> {
+        let mut ids: Vec<String> = Vec::new();
+        let mut failure = None;
+        for (index, item) in items.into_iter().enumerate() {
+            if index > 0 {
+                self.messages += 1;
+            }
+            let quote = if index == 0 { reply_to } else { None };
+            let outcome: Result<Value> = match item {
+                super::long_text::Planned::Card(text) => {
+                    let mut base = Message::new();
+                    if let Some(id) = quote {
+                        base = base.reply(id);
+                    }
+                    if let Some(card) = super::long_text::as_card(
+                        &base,
+                        &text,
+                        self.ctx.browser_path().as_deref(),
+                    )
+                    .await
+                    {
+                        self.send_card(card, text).await
+                    } else {
+                        // 渲染失败照原文发，宁可多一段字也不丢内容。
+                        self.send(super::long_text::readable(base.text(text))).await
+                    }
+                }
+                super::long_text::Planned::Plain(parts) => {
+                    let parts = plain_math(parts);
+                    match self.plain_message(&parts, quote, turns).await {
+                        Ok(msg) => self.send(msg).await,
+                        Err(error) => Err(error),
+                    }
+                }
+            };
+            match outcome {
+                Ok(value) => {
+                    ids.push(
+                        value["message_id"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_string(),
+                    );
+                }
+                Err(error) => {
+                    if index > 0 {
+                        self.messages -= 1;
+                    }
+                    failure = Some(error);
+                    break;
+                }
+            }
+        }
+        let Some(first) = ids.first().cloned() else {
+            return Err(failure.unwrap_or_else(|| anyhow::anyhow!("没有可发送的内容")));
+        };
+        let note = match failure {
+            None if ids.len() > 1 => format!("较长文字已排成图，其余内容按顺序分 {} 条发出", ids.len()),
+            None => String::new(),
+            Some(error) => format!(
+                "前 {} 条已经发出去了，剩下的没发成：{error}。发出去的那几条就留着",
+                ids.len()
+            ),
+        };
+        let mut receipt = json!({
+            "status": "confirmed",
+            "message_id": first,
+            "message_ids": ids,
+        });
+        if !note.is_empty() {
+            receipt["note"] = json!(note);
+        }
+        Ok(receipt)
+    }
+
+    /// 把结构化 parts 落成一条普通消息（图、文件、表情、@ 都在这里统一上传与翻译）。
+    async fn plain_message(
+        &mut self,
+        parts: &[Part],
+        reply_to: Option<&str>,
+        turns: &[Turn],
+    ) -> Result<Message> {
+        let mut msg = Message::new();
+        if let Some(id) = reply_to {
+            msg = msg.reply(id);
+        }
+        for (index, part) in parts.iter().enumerate() {
+            msg = match part {
+                Part::Text { text } => {
+                    // 模型把话分成几段文字时，段与段之间是它自己的换气：补一个换行，
+                    // 别让两句话黏成一句。
+                    if index > 0 && matches!(parts.get(index - 1), Some(Part::Text { .. })) {
+                        msg = msg.text("\n");
+                    }
+                    msg.0.extend(super::pace::text_segments(text).0);
+                    msg
+                }
+                Part::At { user_id } => {
+                    let msg = msg.at(user_id);
+                    if at_needs_gap(parts, index) {
+                        msg.text(" ")
+                    } else {
+                        msg
+                    }
+                }
+                Part::Face { id } => msg.face(id),
+                Part::Image { source } => msg.image(self.source(source, "image.png").await?),
+                Part::File { source, name } => {
+                    msg.file(self.source(source, name).await?, Some(name))
+                }
+                Part::Audio { source } => msg.record(self.source(source, "audio.mp3").await?),
+                Part::Video { source } => msg.video(self.source(source, "video.mp4").await?),
+                Part::Sticker {
+                    message_id,
+                    index,
+                    id,
+                    note,
+                } => {
+                    msg.0.extend(
+                        self.sticker(turns, *id, message_id, *index, note)
+                            .await?
+                            .0,
+                    );
+                    msg
+                }
+                Part::Contact { kind, id } => {
+                    if kind.trim() == "group" {
+                        msg.contact_group(id.trim())
+                    } else {
+                        msg.contact_user(id.trim())
+                    }
+                }
+                Part::Dice => msg.dice(),
+                Part::Rps => msg.rps(),
+            };
+        }
+        Ok(msg)
+    }
+
     async fn perform(&mut self, action: &Action, turns: &[Turn]) -> Result<Value> {
         let channel = self.channel.clone();
         // 群才有的动作已经在 execute 里挡掉了；这里取群号只是为了让参数拼得对。
@@ -2533,162 +2770,9 @@ impl Session {
                 anyhow::bail!("扩展能力要走目录那条路：{name}");
             }
             Action::Send { parts, reply_to } => {
-                // 先接回被拆在两个 text 段里的引用头，再清洗完整逻辑消息。
-                let parts = join_split_reply_parts(parts);
-                // 模型偶尔把工具调用当正文写出来（`[satori_action:{…}]`）。那是协议，
-                // 不是要说的话，而且必须在断句之前摘：JSON 里的逗号看着像换气处，
-                // 先切会把标记切成两半，后半截没有名字，照样漏进群。
-                // 行首的 `[reply]` 同理：那是文字路径的引用写法，这里摘掉，想引谁
-                // 就换成真引用（`reply_to` 已经给了就以它为准）。
-                // 接口把拒绝句当回复递回来时，那是报错不是话；发出去群友只会看到一句英文。
-                if parts.iter().any(|part| {
-                    matches!(part, Part::Text { text } if super::protocol::is_provider_noise(text))
-                }) {
-                    return Ok(json!({"status":"skipped","note":"那是接口的报错，不是要说的话"}));
-                }
-                let mut marked = None;
-                let parts: Vec<Part> = parts
-                    .iter()
-                    .map(|part| match part {
-                        Part::Text { text } => {
-                            let text = super::protocol::clean(text);
-                            let (text, quote) = super::protocol::take_reply_markers(&text);
-                            marked = marked.take().or(quote);
-                            Part::Text {
-                                text: text.into_owned(),
-                            }
-                        }
-                        other => other.clone(),
-                    })
-                    .collect();
-                // 模型只写 `[reply]` 时，人格那一侧认得这一轮真正对着的是哪条；
-                // 让它来定，别按窗口末尾猜——插话接的常是更早那一句。
-                let anchor = self.persona.as_ref().and_then(|persona| persona.reply_target());
-                let reply_to = reply_to.clone().or_else(|| quote_for(marked?, turns, anchor));
-                // 人格那边决定这条引用留不留：两个人对聊时每句都挂引用，是机器人的样子。
-                let reply_to = reply_to.filter(|id| {
-                    self.persona
-                        .as_ref()
-                        .is_none_or(|persona| persona.keeps_quote(id, turns))
-                });
-                let reply_to = &reply_to;
-                // 摘干净之后什么都不剩（整条只有一个伪调用）就没有话要发。
-                if parts.is_empty()
-                    || parts
-                        .iter()
-                        .all(|part| matches!(part, Part::Text { text } if text.trim().is_empty()))
-                {
-                    return Ok(json!({"status":"skipped","note":"没有可发送的内容"}));
-                }
-                // 一整段长文字不拆、也不原样贴进群：排成一页图，一条消息说完（见
-                // [`super::long_text`]）。带图、文件、@ 的消息不转——那些段的落点只有
-                // 原样发才在，转成图就把人弄丢了。
-                if parts.iter().all(|part| matches!(part, Part::Text { .. })) {
-                    let mut whole = Message::new();
-                    if let Some(id) = reply_to {
-                        whole = whole.reply(id);
-                    }
-                    for part in &parts {
-                        if let Part::Text { text } = part {
-                            // 模型把话分成几段是它自己的换气，排进同一页时留成两段。
-                            if whole.0.last().is_some_and(|segment| segment.type_ == "text") {
-                                whole = whole.text("\n\n");
-                            }
-                            whole = whole.text(text.clone());
-                        }
-                    }
-                    if let Some(text) = super::long_text::source(&whole, self.config.long_text_chars)
-                        && let Some(card) = super::long_text::as_card(
-                            &whole,
-                            &text,
-                            self.ctx.browser_path().as_deref(),
-                        )
-                        .await
-                    {
-                        return self.send_card(card, text).await;
-                    }
-                }
-                // 照文字发的话，公式换成能读的写法（`$x^2$` → `x²`）。
-                let parts: Vec<Part> = parts
-                    .into_iter()
-                    .map(|part| match part {
-                        Part::Text { text } => Part::Text {
-                            text: crate::render::math::plain(&text),
-                        },
-                        other => other,
-                    })
-                    .collect();
-                // 一整段话按换气处分成几条发出去。模型写得越顺，越容易把两三个意思
-                // 塞进一条；群里没人这么说话。切法见 [`super::breath`]，切几条受本轮
-                // 剩下的消息额度约束——真正发出去的条数才是额度算的东西。
-                let budget = self
-                    .config
-                    .messages_budget
-                    .clamp(1, 5)
-                    .saturating_sub(self.messages.saturating_sub(1));
-                if let Some(rows) = split_send(&parts, budget, self.config.split_chars) {
-                    return self.send_in_pieces(rows, reply_to.as_deref()).await;
-                }
-                let mut msg = Message::new();
-                if let Some(id) = reply_to {
-                    msg = msg.reply(id);
-                }
-                for (index, part) in parts.iter().enumerate() {
-                    msg = match part {
-                        Part::Text { text } => {
-                            // 落在这一条路径上说明这条 send 并不到此为止（后面挂着图片、
-                            // 文件、转发那类段落），只能整条发。模型把话分成几段文字时，
-                            // 段与段之间是它自己的换气：补一个换行，别让两句话黏成一句。
-                            if index > 0 && matches!(parts.get(index - 1), Some(Part::Text { .. }))
-                            {
-                                msg = msg.text("\n");
-                            }
-                            msg.0.extend(super::pace::text_segments(text).0);
-                            msg
-                        }
-                        Part::At { user_id } => {
-                            let msg = msg.at(user_id);
-                            if at_needs_gap(&parts, index) {
-                                msg.text(" ")
-                            } else {
-                                msg
-                            }
-                        }
-                        Part::Face { id } => msg.face(id),
-                        Part::Image { source } => {
-                            msg.image(self.source(source, "image.png").await?)
-                        }
-                        Part::File { source, name } => {
-                            msg.file(self.source(source, name).await?, Some(name))
-                        }
-                        Part::Audio { source } => {
-                            msg.record(self.source(source, "audio.mp3").await?)
-                        }
-                        Part::Video { source } => {
-                            msg.video(self.source(source, "video.mp4").await?)
-                        }
-                        Part::Sticker {
-                            message_id,
-                            index,
-                            id,
-                            note,
-                        } => {
-                            msg.0
-                                .extend(self.sticker(turns, *id, message_id, *index, note).await?.0);
-                            msg
-                        }
-                        Part::Contact { kind, id } => {
-                            if kind.trim() == "group" {
-                                msg.contact_group(id.trim())
-                            } else {
-                                msg.contact_user(id.trim())
-                            }
-                        }
-                        Part::Dice => msg.dice(),
-                        Part::Rps => msg.rps(),
-                    };
-                }
-                return self.send(msg).await;
+                return self
+                    .perform_send(parts.clone(), reply_to.clone(), turns)
+                    .await;
             }
             Action::Forward { message_ids, texts } => {
                 let mut msg = Message::new();
@@ -3214,6 +3298,16 @@ impl Session {
     fn record(&mut self, text: String, message_id: String, elements: Message, success: bool) {
         let me = self.ctx.bot.self_id();
         info!(target: super::LOG_TARGET, "{} 动作：{}", self.place.label(), text);
+        // 真正带出去内容的消息才记进 sent：撤回、表态这类动作的占位摘要不算。
+        if success
+            && !text.trim().is_empty()
+            && elements
+                .0
+                .iter()
+                .any(|segment| !matches!(segment.type_.as_str(), "reply" | "node"))
+        {
+            self.sent.push(text.clone());
+        }
         if success && !self.spoke {
             // 锁不可重入：记忆与状态都在 window 的锁外面更新。
             let target = window::with_group(&self.channel, |s| {
@@ -3549,6 +3643,19 @@ fn at_needs_gap(parts: &[Part], index: usize) -> bool {
             Some(Part::Text { text })
                 if !text.is_empty() && !text.starts_with(char::is_whitespace)
         )
+}
+
+/// 照文字发的话，公式换成能读的写法（`$x^2$` → `x²`）；交给卡片渲染的公式保持源码。
+fn plain_math(parts: Vec<Part>) -> Vec<Part> {
+    parts
+        .into_iter()
+        .map(|part| match part {
+            Part::Text { text } => Part::Text {
+                text: crate::render::math::plain(&text),
+            },
+            other => other,
+        })
+        .collect()
 }
 
 /// 只合并确定属于同一个残缺 `[reply` 协议的相邻文本段；正常的多段发言保持原边界。
