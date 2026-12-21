@@ -118,7 +118,7 @@ pub fn live(ctx: &Context) -> serde_json::Value {
         let recent = state::recent_count(window);
         vec![
             format!(
-                "同一群友{}内重复发同一链接只截一次；其他群友 30 秒内转发同一链接也合并。",
+                "同一群友 {} 内重复发同一链接只截一次；其他群友 30 秒内转发同一链接也合并。",
                 human_window(window)
             ),
             format!("去重窗口内记着 {recent} 条已截链接；本次启动已跳过 {skipped} 条重复。"),
