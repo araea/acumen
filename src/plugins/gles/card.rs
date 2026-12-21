@@ -930,6 +930,14 @@ body{width:608px}
   font-weight:800;line-height:1.32;letter-spacing:-.01em;white-space:nowrap}
 .oaddr .aparity{font-size:0.625rem;color:var(--md-sys-color-on-surface-variant);opacity:.82}
 .oaddr .asep{font-style:normal;color:var(--md-sys-color-outline);margin:0 1px 0 -.22em}
+.oaddr .aexcl{display:inline-flex;align-items:baseline;gap:.18em;margin-left:.1em;
+  padding:1px 4px;border-radius:4px;white-space:nowrap;
+  background:color-mix(in srgb, var(--md-sys-color-warning) 17%, transparent);
+  color:var(--md-sys-color-on-surface-variant);
+  font-size:0.625rem;line-height:1.38;font-weight:700}
+.oaddr .aexcl .anum{padding:0;border-radius:0;background:none;
+  color:var(--md-sys-color-on-surface);font-size:0.6875rem;line-height:1.3}
+.oaddr .aexcl .asep{font-style:normal;color:inherit;margin:0;opacity:.78}
 
 .ofact{margin-top:5px;font-size:var(--md-type-label-small-size);line-height:1.55;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -1480,6 +1488,41 @@ fn rich_text_html(raw: &str, address: bool) -> String {
 /// 避免每行都占掉一小段宽度；只有数字段加粗并用主色容器底突出。
 /// 每个地址段（如 `1-37 奇数`）连同尾随顿号包成一个不可拆的 `.au`，
 /// 换行只发生在段与段之间，奇偶说明不会与前面的数字被拆散。
+/// 一个地址段里可能带「（不含 37）」：区间数字保持主色胶囊，排除项单独用
+/// 一枚低干扰的警示标签，现场先看到完整范围，再知道哪几个地址不归本零件。
+fn address_unit_html(body: &str) -> String {
+    let Some(marker) = body.find("不含") else {
+        return rich_text_html(body, true);
+    };
+    let before = &body[..marker];
+    let open_len = if before.ends_with('（') || before.ends_with('(') {
+        before.chars().last().map(char::len_utf8).unwrap_or(0)
+    } else {
+        return rich_text_html(body, true);
+    };
+    let main = &before[..before.len() - open_len];
+    let rest = body[marker + "不含".len()..].trim_start();
+    let Some((cut, close_len)) = rest
+        .char_indices()
+        .find(|(_, ch)| *ch == '）' || *ch == ')')
+        .map(|(index, ch)| (index, ch.len_utf8()))
+    else {
+        return rich_text_html(body, true);
+    };
+    let excluded = rest[..cut].trim();
+    let after = rest[cut + close_len..].trim();
+    let mut out = rich_text_html(main, true);
+    if !main.trim().is_empty() || !excluded.is_empty() {
+        out.push_str(r#"<span class="aexcl">不含 "#);
+        out.push_str(&rich_text_html(excluded, true));
+        out.push_str("</span>");
+    }
+    if !after.is_empty() {
+        out.push_str(&esc(after));
+    }
+    out
+}
+
 fn address_html(raw: &str) -> String {
     let text = raw.trim();
     let text = text
@@ -1490,10 +1533,19 @@ fn address_html(raw: &str) -> String {
     let is_sep = |ch: char| matches!(ch, '、' | '，' | ',' | '；' | ';');
     let mut units: Vec<String> = Vec::new();
     let mut current = String::new();
+    let mut depth = 0i32;
     for ch in text.chars() {
+        if matches!(ch, '（' | '(') {
+            depth += 1;
+        }
         current.push(ch);
-        if is_sep(ch) {
+        // 「（不含 37、42）」里的顿号不是地址段分隔符，先包在同一段里再拆排除项。
+        if is_sep(ch) && depth == 0 {
             units.push(std::mem::take(&mut current));
+            continue;
+        }
+        if matches!(ch, '）' | ')') {
+            depth = (depth - 1).max(0);
         }
     }
     if !current.is_empty() {
@@ -1503,7 +1555,7 @@ fn address_html(raw: &str) -> String {
     for unit in units {
         let body_len = unit.trim_end_matches(is_sep).len();
         let (body, tail) = unit.split_at(body_len);
-        let inner = rich_text_html(body, true);
+        let inner = address_unit_html(body);
         let mut seps = String::new();
         for ch in tail.chars() {
             seps.push_str(&format!(r#"<i class="asep">{}</i>"#, esc(&ch.to_string())));
@@ -2563,6 +2615,26 @@ mod tests {
     }
 
     #[test]
+    fn excluded_cart_addresses_keep_the_outer_range_and_mark_the_exclusions() {
+        let html = address_html("地址 1-47（不含 37）");
+        assert!(html.contains(r#"<b class="anum">1-47</b>"#));
+        assert!(html.contains(r#"<span class="aexcl">不含 <b class="anum">37</b></span>"#));
+        assert!(!html.contains("（"));
+        let parity = address_html("地址 1-47 奇数（不含 37、42）");
+        assert!(parity.contains(r#"<b class="anum">1-47</b>"#));
+        assert!(parity.contains(r#"<span class="aparity">奇数</span>"#));
+        assert!(parity.contains(r#"<span class="aexcl">不含 "#));
+        assert!(parity.contains(r#"<b class="anum">37</b>"#));
+        assert!(parity.contains(r#"<b class="anum">42</b>"#));
+        assert!(parity.contains("</span>"));
+        // 待核对条数这类说明不是排除项，保持原文呈现。
+        let note = address_html("地址 1-4（2 条待核对）");
+        assert!(!note.contains("aexcl"));
+        assert!(note.contains(r#"<b class="anum">2</b>"#));
+        assert!(note.contains("条待核对"));
+    }
+
+    #[test]
     fn long_part_codes_show_a_short_lead_with_full_code_below() {
         assert_eq!(super::short_code("6608509493K34"), "9493K34");
         assert_eq!(super::short_code("6608390094BD7"), "0094BD7");
@@ -2637,7 +2709,7 @@ mod tests {
             created: 1_796_758_000,
             pdf_count: 1,
             sequences: vec![
-                "第 22 序｜美辰 · 雾灯\n看板 RLN261209646226 · 12-09 18:26 出单\n\n6 种零件 · 52 EA · 50 个地址 · 库位 1P06\n6608509493K34 右｜23 EA｜地址 1-37 奇数、41-47 奇数\n6608509494C49 左｜23 EA｜地址 2-38 偶数、42-48 偶数\n9494J16 左｜1 EA｜地址 39\n6216J16 左｜1 EA｜地址 40\n6608390094BD7 右｜2 EA｜地址 41、43、45\n9495J16 右｜1 EA｜地址 42".into(),
+                "第 22 序｜美辰 · 雾灯\n看板 RLN261209646226 · 12-09 18:26 出单\n\n6 种零件 · 52 EA · 50 个地址 · 库位 1P06\n6608509493K34 右｜23 EA｜地址 1-47 奇数（不含 37）\n6608509494C49 左｜23 EA｜地址 2-48 偶数（不含 40）\n9494J16 左｜1 EA｜地址 39\n6216J16 左｜1 EA｜地址 40\n6608390094BD7 右｜2 EA｜地址 41、43、45\n9495J16 右｜1 EA｜地址 42".into(),
             ],
             ..Default::default()
         };

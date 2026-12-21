@@ -98,7 +98,8 @@ impl PackEntry {
             && self.copies == other.copies
             && self.items.len() == other.items.len()
             && self.items.iter().zip(&other.items).all(|(left, right)| {
-                left.name == right.name
+                left.id == right.id
+                    && left.name == right.name
                     && left.path == right.path
                     && left.kind == right.kind
                     && left.supplier == right.supplier
@@ -121,6 +122,9 @@ impl PackEntry {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct PackItemEntry {
+    /// 出库单 id。旧索引没有这一项；有了它才能把包成员记回增量去重账本。
+    #[serde(default)]
+    pub id: String,
     pub name: String,
     pub path: String,
     pub kind: String,
@@ -436,6 +440,7 @@ mod tests {
             pages: 3,
             copies: 2,
             items: vec![PackItemEntry {
+                id: "1".into(),
                 name: "美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf".into(),
                 path: "2026-12/美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf".into(),
                 mtime: 123,

@@ -4761,13 +4761,13 @@
     const d = gl.draft;
     return h`<div class="gl-toggles">
         ${glToggle("gl-on-pdf", "新单原版纸单", "把 WMS 原版 PDF 一并发到微信，并落到手机 Download/知微纸单。", d.pdf_attachments, 'data-gl-global="pdf_attachments"')}
-        ${glToggle("gl-on-pack", "合并打印包", "自动把当前待出库且未打印的纸单合成同一份 PDF；先后到达的批次会归拢，新单到达时自动替换旧包。可在「推给谁」按组或按成员关掉，关掉的人不合并也不收包。群里也可发「排序打印」立刻全量合并。", d.print_pack, 'data-gl-global="print_pack"')}
+        ${glToggle("gl-on-pack", "合并打印包", "新单到达后先归拢，再把尚未合入过打印包的待出库纸单合成增量 PDF；上一批已打印但还没出库的单不会再被拉回新包。可在「推给谁」按组或按成员关掉，关掉的人不合并也不收包。群里发「排序打印」可按未打印/新单/全部/补打等范围取包。", d.print_pack, 'data-gl-global="print_pack"')}
         ${glToggle("gl-on-pack-push", "打印包发微信", "合并完成后也把打印包发到愿意收的会话；关掉只留给手机 App。", d.print_pack_push, 'data-gl-global="print_pack_push"')}
         ${glToggle("gl-on-phone", "手机通知栏", "新单或配送单被微信接受后，在手机上响一句。需 Termux:API。", d.phone_notifications, 'data-gl-global="phone_notifications"')}
       </div>
       ${glFields(
         glSelect("打印份数", "gl-copies", String(d.print_copies), (value) => [1, 2, 3, 4, 5].map((n) => h`<option value="${n}"${attr(String(n) === value, "selected")}>${n === 1 ? "1 份" : `${n} 份 · 每份排序单连续出 ${n} 张`}</option>`), "合并打印包时每份排序单的页连续排几份。2 份就是左后、左后、右后、右后，按部位分好直接订。看板件配送单是随货标签，无论这里选几都固定只排 1 份。"),
-        glSelect("归拢等待", "gl-pack-delay", String(d.print_pack_delay), (value) => [[0, "立即合并"], [10, "10 秒"], [15, "15 秒"], [30, "30 秒"], [60, "60 秒"]].map(([id, label]) => h`<option value="${id}"${attr(String(id) === value, "selected")}>${label}</option>`), "新单到达后先等这一小段，把先到 4 张、后到 2 张归进同一份包再发。已发过的包遇到新单会自动重合成一份并替换旧包。"),
+        glSelect("归拢等待", "gl-pack-delay", String(d.print_pack_delay), (value) => [[0, "立即合并"], [10, "10 秒"], [15, "15 秒"], [30, "30 秒"], [60, "60 秒"]].map(([id, label]) => h`<option value="${id}"${attr(String(id) === value, "selected")}>${label}</option>`), "新单到达后先等这一小段，把先到 4 张、后到 2 张归进同一份增量包再发。已合过包的纸单记在账本里，新一波只合尚未合包或已更新的纸单。"),
         glField("纸单保留天数", "gl-keep", d.pdf_keep_days, { type: "number", hint: "只删 App 已核对出纸的；0 = 不自动清理。" })
       )}`;
   }
@@ -4939,7 +4939,7 @@
           ${glSelect("推送形式", `gl-format-${index}`, route.format, glFormatOptions)}
           ${glSelect("卡片主题", `gl-theme-${index}`, route.theme, glThemeOptions)}
         </div>
-        <p class="gl-inline-note">${icon("info")}<span>筛选后没有排序单或配送单时自动跳过推送。形式与主题留空时跟随全局。关闭打印包的成员不会收到合并 PDF，也不会为他触发合并；手动「排序打印」仍按指令执行。</span></p>
+        <p class="gl-inline-note">${icon("info")}<span>筛选后没有排序单或配送单时自动跳过推送。形式与主题留空时跟随全局。关闭打印包的成员不会收到合并 PDF，也不会为他触发合并；手动「排序打印」仍按指令执行，可用「排序打印 帮助」查看范围。</span></p>
         <div class="gl-route-foot">
           <span class="section-meta">${stats || "还没有投递记录"}</span>
           <span class="actions">

@@ -859,29 +859,52 @@ struct Delivery {
     observed_suppliers: Vec<String>,
     #[serde(default)]
     observed_parts: Vec<String>,
-    // 当前这条订阅的「待出库合并包」：所有待出库且未打印的纸单自动合到
-    // 同一份 PDF，新单到达时先防抖，再生成/补齐并发送最新的一版。
+    // 当前这条订阅的「待出库合并包」：新单到达后先防抖，再把尚未合包的
+    // 待出库纸单合成一份增量包。旧包保留，不再把上一批已打印未出库的单拉回新包。
     #[serde(default)]
     pending_pack: PendingPack,
-    // 已经合进过自动打印包的看板件配送单出库 id → 合并时刻。
-    // 物产配送单不是本仓出库，发货状态可能晚一两个小时才更新；合过一次后
-    // 就不再因为还挂在「待发货」而跟着每份新包反复出现。保留一周。
+    // 已经合进过打印包的纸单：出库单 id → 合包时的版本。自动增量包只合
+    // 尚未合过（或文件已更新）的纸单，已打印但尚未出库的上一批不会被再次拉回。
+    // 保留一周；手动「排序打印」可随时取回任一范围。
     #[serde(default)]
+    packed_items: BTreeMap<String, PackedMark>,
+    // 1.150 及更早的旧账本：只记配送单 id。启动时迁移进 packed_items。
+    #[serde(default, skip_serializing)]
     packed_deliveries: BTreeMap<String, i64>,
+    // 是否已把磁盘上现有打印包成员写入 packed_items，避免升级后立刻重打一遍。
+    #[serde(default)]
+    packed_migrated: bool,
 }
 
-/// 自动维护的「当前待出库合并包」。
+/// 一张纸单上次被合进打印包时的版本。`mtime/size` 与磁盘或索引对得上才算
+/// 同一版；文件重新渲染后自动视为新版本，允许再次进入增量包。
+#[derive(Clone, Default, Deserialize, Serialize, PartialEq)]
+struct PackedMark {
+    #[serde(default)]
+    at: i64,
+    /// 合包时的规范文件名；改名/换出库单视为新版本。
+    #[serde(default)]
+    name: String,
+    /// 合包时 PDF 字节的 md5（旧索引可能为空）。
+    #[serde(default)]
+    digest: String,
+    #[serde(default)]
+    mtime: i64,
+    #[serde(default)]
+    size: u64,
+}
+
+/// 自动维护的「待出库增量包」。
 ///
-/// 站点按看板出单，现场常常先到 4 张、隔几秒再来 2 张；按事件分批合包就会
-/// 变成两次打印。这里改为以站点当前生产日的「待出库」订单为准：新单到达后
-/// 先等 `print_pack_delay` 秒归拢，再把所有待出库且未打印的纸单合成同一份包。
-/// 已经生成过的旧包在新包落盘后退役，App 里始终只留最新的一包。
+/// 新单到达后先等 `print_pack_delay` 秒归拢，再把尚未合包的待出库纸单合成
+/// 一份增量包。`wave` 在每次新单到达时递增，避免建包期间新到的单被当成已消费；
+/// `name` 已生成但 `sent` 还没追上的包视为未发送，重试时重新按未合包清单合成。
 #[derive(Clone, Default, Deserialize, Serialize)]
 struct PendingPack {
     /// 当前已生成的包名；空表示还没有合并包。
     #[serde(default)]
     name: String,
-    /// 已经成功发到微信的包名；与 `name` 不同时说明新包还没发出去。
+    /// 已经成功发到微信（或已落盘交付给 App）的包名；与 `name` 不同时说明新包还没发出去。
     #[serde(default)]
     sent: String,
     /// 是否有新单等待同步（防抖计时中）。
@@ -895,6 +918,9 @@ struct PendingPack {
     next: i64,
     #[serde(default)]
     tries: u32,
+    /// 新单到达计数器：建包期间又有新单时，不会误把新窗口当成已消费。
+    #[serde(default)]
+    wave: u64,
 }
 
 impl PendingPack {
@@ -905,7 +931,8 @@ impl PendingPack {
             || self.dirty
             || self.due != 0
             || self.next != 0
-            || self.tries != 0;
+            || self.tries != 0
+            || self.wave != 0;
         *self = Self::default();
         changed
     }
@@ -918,6 +945,22 @@ impl PendingPack {
         self.due = due;
         self.next = 0;
         self.tries = 0;
+        self.wave = self.wave.wrapping_add(1);
+        changed
+    }
+
+    /// 一次同步结束（零单/单份不值得合包）：消费掉当前窗口，保留最近已发包名。
+    fn settle_cleared(&mut self) -> bool {
+        let changed = self.dirty
+            || self.due != 0
+            || self.next != 0
+            || self.tries != 0
+            || (!self.name.is_empty() && self.name != self.sent);
+        self.dirty = false;
+        self.due = 0;
+        self.next = 0;
+        self.tries = 0;
+        self.name = self.sent.clone();
         changed
     }
 
@@ -1063,22 +1106,24 @@ impl Registry {
             legacy.site = c.site_url.clone();
             registry.routes.insert(route.key(), legacy);
         }
+        let existing_packs = paper_index::packs(&paper_root()).await.unwrap_or_default();
         let mut next = BTreeMap::new();
         for route in &routes {
             let key = route.key();
-            let mut state = registry
-                .routes
-                .remove(&key)
-                .or_else(|| {
-                    let target = route.target.clone();
-                    let found = registry
-                        .routes
-                        .iter()
-                        .find(|(_, state)| state.target == target)
-                        .map(|(key, _)| key.clone())?;
-                    registry.routes.remove(&found)
-                })
-                .unwrap_or_else(|| Delivery::fresh(&route.target, &c.site_url));
+            let existing = registry.routes.remove(&key).or_else(|| {
+                let target = route.target.clone();
+                let found = registry
+                    .routes
+                    .iter()
+                    .find(|(_, state)| state.target == target)
+                    .map(|(key, _)| key.clone())?;
+                registry.routes.remove(&found)
+            });
+            // 只有升级前就存在的旧状态才按磁盘上的包补账本；新建的订阅从空账本开始，
+            // 不会因为别的会话打过包就跳过自己的第一批待出库单。
+            let existed = existing.is_some();
+            let mut state =
+                existing.unwrap_or_else(|| Delivery::fresh(&route.target, &c.site_url));
             if state.paused && route.enabled {
                 state.since = now();
             }
@@ -1086,6 +1131,48 @@ impl Registry {
             state.shift = route.shift;
             state.target = route.target.clone();
             state.site = c.site_url.clone();
+            // 1.150 及更早只记配送单 id：接进统一的已合包账本。
+            if !state.packed_deliveries.is_empty() {
+                let legacy = std::mem::take(&mut state.packed_deliveries);
+                for (id, at) in legacy {
+                    state
+                        .packed_items
+                        .entry(id)
+                        .or_insert(PackedMark { at, ..Default::default() });
+                }
+            }
+            // 升级后第一次加载：把磁盘上已有打印包的成员写进已合包账本，
+            // 免得现场刚打印过的一批在升级后立刻又被新增量包合并一遍。
+            if !state.packed_migrated {
+                let unsent = state
+                    .pending_pack
+                    .needs_send()
+                    .then(|| state.pending_pack.name.clone());
+                if existed {
+                    for (name, pack) in &existing_packs {
+                        // 升级前已建好但还没发出去的包不能记成已合包，下一轮要重试发送。
+                        if unsent.as_deref() == Some(name.as_str()) {
+                            continue;
+                        }
+                        for item in &pack.items {
+                            if item.id.trim().is_empty() || !pack_entry_matches_route(route, item) {
+                                continue;
+                            }
+                            state.packed_items.entry(item.id.clone()).or_insert(PackedMark {
+                                at: pack.at,
+                                name: item.name.clone(),
+                                digest: item.digest.clone(),
+                                mtime: item.mtime,
+                                size: item.size,
+                            });
+                        }
+                    }
+                }
+                state.packed_migrated = true;
+            }
+            state
+                .packed_items
+                .retain(|_, mark| mark.at >= now() - PDF_KEEP);
             next.insert(key, state);
         }
         // 进程重启/配置重载时清掉旧的退避剩余时间：先前失败可能来自站点半成品或
@@ -2538,6 +2625,21 @@ fn source_supplier_name(source: &WorkSource, fallback: &[String]) -> String {
     fallback.first().cloned().unwrap_or_default()
 }
 
+/// 打印包清单里的一份纸单是否属于这条订阅（升级时按现有包补已合包账本）。
+fn pack_entry_matches_route(route: &Subscription, item: &paper_index::PackItemEntry) -> bool {
+    let meta = Meta {
+        supplier: item.supplier.clone(),
+        suppliers: item.suppliers.clone(),
+        part: item.part.clone(),
+        seq: item.seq,
+        board: item.board.clone(),
+        outbound: item.outbound.clone(),
+        direction: item.direction.clone(),
+        ..Default::default()
+    };
+    route.matches(&item.kind, &meta)
+}
+
 fn work_summary(order: &WorkOrder) -> String {
     if order.rows.is_empty() {
         return String::new();
@@ -2635,62 +2737,145 @@ async fn paper_is_printed(
     )
 }
 
-/// 从站点当前工作台投影出「待出库且未打印」的纸单，按事件一致的规范文件名
-/// 落到 `Download/知微纸单/YYYY-MM/`。只做筛选与命名，不在这里下载/合并。
-async fn plan_pending_items(
+/// 打印包选单范围。自动增量包只用 `Unpacked`；手动「排序打印」可按场景选其余范围。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SelectMode {
+    /// 待出库、App 尚未核对打印的。
+    Unprinted,
+    /// 待出库全部，含已打印。
+    All,
+    /// 待出库、尚未合进过打印包（或纸单已更新）的新单；自动增量包使用。
+    Unpacked,
+    /// 已打印但还没出库的（丢单/补打）。
+    Printed,
+}
+
+/// 从站点当前工作台投影出待出库纸单，附上「已经由 App 核对打印」与
+/// 「已经合进过打印包」两项事实；后续按场景过滤，不重复扫文件。
+struct PlannedItem {
+    item: PackItem,
+    printed: bool,
+    packed: bool,
+}
+
+async fn plan_pending_states(
     c: &Config,
     route: &Subscription,
-    include_printed: bool,
     apply_shift: bool,
     t: i64,
-) -> Result<Vec<PackItem>> {
+) -> Result<Vec<PlannedItem>> {
     let report = read_workbench(c).await?;
     let root = paper_root();
     let print_state = read_print_state().await;
     let index = paper_index::entries(&root).await.unwrap_or_default();
-    let packed = if include_printed {
-        BTreeMap::new()
-    } else {
-        peek(&route.key(), |s| s.packed_deliveries.clone())
-            .await
-            .unwrap_or_default()
-    };
+    let packed = peek(&route.key(), |s| s.packed_items.clone())
+        .await
+        .unwrap_or_default();
     let plan = PlanContext {
         t,
-        include_printed,
         apply_shift,
         print_state: print_state.as_ref(),
         index: &index,
         root: &root,
-        packed_deliveries: Some(&packed),
+        packed: &packed,
     };
-    select_pending_items(&report, route, &plan).await
+    collect_pending_items(&report, route, &plan).await
+}
+
+fn filter_planned(states: Vec<PlannedItem>, mode: SelectMode) -> Vec<PackItem> {
+    states
+        .into_iter()
+        .filter(|state| match mode {
+            SelectMode::All => true,
+            SelectMode::Unprinted => !state.printed,
+            SelectMode::Unpacked => !state.printed && !state.packed,
+            SelectMode::Printed => state.printed,
+        })
+        .map(|state| state.item)
+        .collect()
+}
+
+/// 从站点当前工作台投影出「待出库」纸单，按事件一致的规范文件名落到
+/// `Download/知微纸单/YYYY-MM/`。只做筛选与命名，不在这里下载/合并。
+async fn plan_pending_items(
+    c: &Config,
+    route: &Subscription,
+    mode: SelectMode,
+    apply_shift: bool,
+    t: i64,
+) -> Result<Vec<PackItem>> {
+    let states = plan_pending_states(c, route, apply_shift, t).await?;
+    Ok(filter_planned(states, mode))
 }
 
 struct PlanContext<'a> {
     t: i64,
-    include_printed: bool,
     apply_shift: bool,
     print_state: Option<&'a PrintState>,
     index: &'a BTreeMap<String, paper_index::Entry>,
     root: &'a Path,
-    /// 已经合过一次的配送单 id；自动合并时跳过，避免配送状态慢导致每包都有。
-    packed_deliveries: Option<&'a BTreeMap<String, i64>>,
+    /// 已经合进过打印包的纸单 id → 版本。
+    packed: &'a BTreeMap<String, PackedMark>,
 }
 
-async fn select_pending_items(
+/// 磁盘文件当前版本（mtime 毫秒、字节数）；文件已被清理时退回索引里记的版本。
+async fn paper_version(
+    root: &Path,
+    rel: &str,
+    entry: Option<&paper_index::Entry>,
+) -> Option<(i64, u64)> {
+    if let Ok(metadata) = tokio::fs::metadata(root.join(rel)).await
+        && metadata.is_file()
+    {
+        let mtime = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_millis() as i64)
+            .unwrap_or(0);
+        return Some((mtime, metadata.len()));
+    }
+    entry
+        .filter(|entry| entry.mtime > 0 && entry.size > 0)
+        .map(|entry| (entry.mtime, entry.size))
+}
+
+/// 这份纸单是否已经在某个打印包里合过同一版。
+///
+/// 1.150 及更早的旧账只记 id（`name` 为空），按已合过算；新账按文件名 +
+/// mtime/size 比对，纸单重新渲染后自动算新版本，可以再次进入增量包。
+fn packed_mark_covers(mark: &PackedMark, item: &PackItem, version: Option<(i64, u64)>) -> bool {
+    if mark.name.is_empty() && mark.mtime == 0 {
+        return true;
+    }
+    if !mark.name.is_empty() && mark.name != item.name {
+        return false;
+    }
+    if mark.mtime > 0 && mark.size > 0 {
+        return match version {
+            Some((mtime, size)) => mtime == mark.mtime && size == mark.size,
+            // 文件已清理且索引里没有更新版本：仍算同一版，不把旧单拉回。
+            None => true,
+        };
+    }
+    if !mark.digest.is_empty() && !item.digest.is_empty() {
+        return mark.digest == item.digest;
+    }
+    true
+}
+
+async fn collect_pending_items(
     report: &WorkReport,
     route: &Subscription,
     plan: &PlanContext<'_>,
-) -> Result<Vec<PackItem>> {
+) -> Result<Vec<PlannedItem>> {
     let PlanContext {
         t,
-        include_printed,
         apply_shift,
         print_state,
         index,
         root,
-        packed_deliveries,
+        packed,
     } = *plan;
     let mut items = Vec::new();
     let mut used: HashSet<String> = HashSet::new();
@@ -2788,12 +2973,16 @@ async fn select_pending_items(
                 mtime: 0,
                 size: 0,
             };
-            if !include_printed
-                && paper_is_printed(root, print_state, &item.name, &item.path, entry).await
-            {
-                continue;
-            }
-            items.push(item);
+            let printed = paper_is_printed(root, print_state, &item.name, &item.path, entry).await;
+            let version = paper_version(root, &item.path, entry).await;
+            let packed = packed
+                .get(&item.id)
+                .is_some_and(|mark| packed_mark_covers(mark, &item, version));
+            items.push(PlannedItem {
+                item,
+                printed,
+                packed,
+            });
         }
     }
     for delivery in &report.deliveries {
@@ -2856,15 +3045,6 @@ async fn select_pending_items(
             let rel = paper_rel_path("delivery", &pdf, &source_meta, created, None);
             let name = paper_name(&rel).to_string();
             let entry = index.get(&name);
-            let manual_unprinted = print_state
-                .and_then(|state| state.files.get(&name))
-                .is_some_and(|mark| mark.manual_unprinted);
-            if !include_printed
-                && !manual_unprinted
-                && packed_deliveries.is_some_and(|packed| packed.contains_key(&source.id))
-            {
-                continue;
-            }
             let item = PackItem {
                 id: source.id.clone(),
                 name,
@@ -2887,22 +3067,28 @@ async fn select_pending_items(
                 mtime: 0,
                 size: 0,
             };
-            if !include_printed
-                && paper_is_printed(root, print_state, &item.name, &item.path, entry).await
-            {
-                continue;
-            }
-            items.push(item);
+            let printed = paper_is_printed(root, print_state, &item.name, &item.path, entry).await;
+            let version = paper_version(root, &item.path, entry).await;
+            let packed = packed
+                .get(&item.id)
+                .is_some_and(|mark| packed_mark_covers(mark, &item, version));
+            items.push(PlannedItem {
+                item,
+                printed,
+                packed,
+            });
         }
     }
     items.sort_by(|left, right| {
-        left.created
-            .cmp(&right.created)
-            .then_with(|| left.supplier.cmp(&right.supplier))
-            .then_with(|| left.part.cmp(&right.part))
-            .then_with(|| left.seq.cmp(&right.seq))
-            .then_with(|| left.board.cmp(&right.board))
-            .then_with(|| left.name.cmp(&right.name))
+        let a = &left.item;
+        let b = &right.item;
+        a.created
+            .cmp(&b.created)
+            .then_with(|| a.supplier.cmp(&b.supplier))
+            .then_with(|| a.part.cmp(&b.part))
+            .then_with(|| a.seq.cmp(&b.seq))
+            .then_with(|| a.board.cmp(&b.board))
+            .then_with(|| a.name.cmp(&b.name))
     });
     Ok(items)
 }
@@ -3111,11 +3297,11 @@ fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) -> bool {
     let before_want = state.want.len();
     state.want.retain(|_, created| *created >= t - PDF_KEEP);
     changed |= state.want.len() != before_want;
-    let before_packed = state.packed_deliveries.len();
+    let before_packed = state.packed_items.len();
     state
-        .packed_deliveries
-        .retain(|_, packed_at| *packed_at >= t - PDF_KEEP);
-    changed |= state.packed_deliveries.len() != before_packed;
+        .packed_items
+        .retain(|_, mark| mark.at >= t - PDF_KEEP);
+    changed |= state.packed_items.len() != before_packed;
     // `files` 只服务最近一个月的事件：更老的纸单仍在目录里，由 App 的打印状态
     // 与清理逻辑负责，不必把台账越攒越大。
     let before_files = state.files.len();
@@ -3523,39 +3709,61 @@ async fn existing_pack_pages(root: &Path, name: &str) -> Option<u32> {
         .filter(|pages| *pages > 0)
 }
 
-/// 新包落盘后把旧包退役：只删未打印、未固定在 App 预览里、且确实是我们
-/// 自己生成过的旧包，避免手机打印 App 里同时挂着两份互相重叠的打印包。
-async fn retire_pack(
-    root: &Path,
-    state: Option<&PrintState>,
-    old: &str,
-    keep: &str,
-) -> bool {
-    if old.is_empty() || old == keep {
-        return false;
-    }
-    if let Some(mark) = state.and_then(|state| state.packs.get(old))
-        && (mark.printed_at > 0 || mark.pinned_until > now_ms())
-    {
-        return false;
-    }
-    let path = root.join("打印包").join(old);
-    let mut removed = false;
-    if path.is_file() {
-        match tokio::fs::remove_file(&path).await {
-            Ok(()) => removed = true,
-            Err(error) => {
-                crate::warn!(target: "Plugin/GLES", "旧打印包 {old} 删除失败：{error}");
+/// 新包落盘后收掉被它完整覆盖的旧包：只有旧包的全部成员（同版本）都在新包里、
+/// 份数设置一致、旧包未打印也未被 App 预览固定时才删。自动增量包彼此不重叠，
+/// 不会误删上一批；手动「全部」或补齐拆单时，旧包才不会在 App 里和新包并存。
+async fn retire_superseded(root: &Path, state: Option<&PrintState>, keep: &str) -> usize {
+    let manifests = match paper_index::packs(root).await {
+        Ok(manifests) => manifests,
+        Err(error) => {
+            crate::warn!(target: "Plugin/GLES", "旧打印包核对失败，本轮不清理：{error}");
+            return 0;
+        }
+    };
+    let Some(new_pack) = manifests.get(keep) else {
+        return 0;
+    };
+    let mut retired = 0usize;
+    for (old, pack) in &manifests {
+        if old == keep || pack.items.is_empty() || pack.copies != new_pack.copies {
+            continue;
+        }
+        let covered = pack.items.iter().all(|old_item| {
+            old_item.mtime > 0
+                && old_item.size > 0
+                && new_pack.items.iter().any(|new_item| {
+                    new_item.name == old_item.name
+                        && new_item.mtime == old_item.mtime
+                        && new_item.size == old_item.size
+                })
+        });
+        if !covered {
+            continue;
+        }
+        if let Some(mark) = state.and_then(|state| state.packs.get(old))
+            && (mark.printed_at > 0 || mark.pinned_until > now_ms())
+        {
+            continue;
+        }
+        let path = root.join("打印包").join(old);
+        let mut removed = false;
+        if path.is_file() {
+            match tokio::fs::remove_file(&path).await {
+                Ok(()) => removed = true,
+                Err(error) => {
+                    crate::warn!(target: "Plugin/GLES", "被覆盖的旧打印包 {old} 删除失败：{error}");
+                }
             }
         }
+        if let Err(error) = paper_index::forget_pack(root, old).await {
+            crate::warn!(target: "Plugin/GLES", "旧打印包索引 {old} 删除失败：{error}");
+        }
+        if removed {
+            retired += 1;
+            crate::info!(target: "Plugin/GLES", "旧打印包已被更完整的新包替换：{old}");
+        }
     }
-    if let Err(error) = paper_index::forget_pack(root, old).await {
-        crate::warn!(target: "Plugin/GLES", "旧打印包索引 {old} 删除失败：{error}");
-    }
-    if removed {
-        crate::info!(target: "Plugin/GLES", "旧打印包已由新合并包替换：{old}");
-    }
-    removed
+    retired
 }
 
 /// 合并并写出打印包，或复用内容相同的现成包；返回包名、页数与清单事实。
@@ -3565,7 +3773,6 @@ async fn ensure_pack_file(
     blobs: Vec<Vec<u8>>,
     copies: u32,
     t: i64,
-    previous: &str,
     print_state: Option<&PrintState>,
 ) -> Result<BuiltPack> {
     ensure!(items.len() >= 2, "至少需要两份纸单才值得合并");
@@ -3607,6 +3814,7 @@ async fn ensure_pack_file(
         items: items
             .iter()
             .map(|item| paper_index::PackItemEntry {
+                id: item.id.clone(),
                 name: item.name.clone(),
                 path: item.path.clone(),
                 kind: item.kind.clone(),
@@ -3628,7 +3836,7 @@ async fn ensure_pack_file(
         at: now(),
     };
     paper_index::remember_pack(root, &name, entry).await?;
-    retire_pack(root, print_state, previous, &name).await;
+    retire_superseded(root, print_state, &name).await;
     Ok(BuiltPack {
         name,
         pages,
@@ -3641,28 +3849,32 @@ async fn ensure_pack_file(
 }
 
 enum PackOutcome {
-    Cleared { retired: bool },
+    /// 不足两份，不合并。单份也把版本记进已合包账本：原版纸单会照常单独发，
+    /// 下一波新单来时不会把这张旧单再拉进合并包。
+    Cleared { single: Option<Box<PackItem>> },
     Built(BuiltPack),
 }
 
-/// 自动与手动共用的核心：按站点当前待出库清单挑单，必要时合并并更新索引。
+/// 自动与手动共用的核心：按场景挑选待出库纸单，必要时合并并更新索引。
 async fn sync_pending_pack(
     c: &Config,
     route: &Subscription,
-    include_printed: bool,
+    mode: SelectMode,
     apply_shift: bool,
-    previous: &str,
     t: i64,
 ) -> Result<PackOutcome> {
-    let items = plan_pending_items(c, route, include_printed, apply_shift, t).await?;
+    let items = plan_pending_items(c, route, mode, apply_shift, t).await?;
     let root = paper_root();
     if items.len() < 2 {
-        let print_state = read_print_state().await;
-        let retired = retire_pack(&root, print_state.as_ref(), previous, "").await;
-        return Ok(PackOutcome::Cleared { retired });
+        let single = if items.len() == 1 {
+            let (_, mut loaded, _) = load_pack_sources_split(c, &root, &items, true).await?;
+            loaded.pop().map(Box::new)
+        } else {
+            None
+        };
+        return Ok(PackOutcome::Cleared { single });
     }
-    let (blobs, loaded, failed) =
-        load_pack_sources_split(c, &root, &items, true).await?;
+    let (blobs, loaded, failed) = load_pack_sources_split(c, &root, &items, true).await?;
     if loaded.len() < 2
         && let Some((name, error)) = failed.first()
     {
@@ -3675,7 +3887,6 @@ async fn sync_pending_pack(
         blobs,
         copies(c),
         t,
-        previous,
         print_state.as_ref(),
     )
     .await?;
@@ -3692,6 +3903,52 @@ async fn sync_pending_pack(
     Ok(PackOutcome::Built(pack))
 }
 
+/// 把已经成功交付（发到微信或落到 App）的纸单版本记进本订阅的已合包账本。
+fn mark_items_packed(state: &mut Delivery, items: &[PackItem], at: i64) -> bool {
+    let before = state.packed_items.len();
+    state
+        .packed_items
+        .retain(|_, mark| mark.at >= at - PDF_KEEP);
+    let mut changed = state.packed_items.len() != before;
+    for item in items {
+        let id = item.id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        let mark = PackedMark {
+            at,
+            name: item.name.clone(),
+            digest: item.digest.clone(),
+            mtime: item.mtime,
+            size: item.size,
+        };
+        if state.packed_items.get(id) != Some(&mark) {
+            state.packed_items.insert(id.to_string(), mark);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// 包内某张配送单暂不可用或发送失败后，过一会儿再按未合包清单补一包。
+fn schedule_pack_retry(pack: &mut PendingPack, t: i64, delay: i64) -> bool {
+    let due = t.saturating_add(delay.max(0));
+    // 已经有一个更早的等待窗口就保留它，不把补单往后推。
+    if pack.dirty && pack.due > 0 && pack.due <= due {
+        let changed = pack.next != 0 || pack.tries != 0;
+        pack.next = 0;
+        pack.tries = 0;
+        return changed;
+    }
+    let changed = !pack.dirty || pack.due != due || pack.next != 0 || pack.tries != 0;
+    pack.dirty = true;
+    pack.due = due;
+    pack.next = 0;
+    pack.tries = 0;
+    pack.wave = pack.wave.wrapping_add(1);
+    changed
+}
+
 async fn send_pack_to_route(route: &Subscription, pack: &BuiltPack) -> Result<()> {
     let file = pack_dir().join(&pack.name);
     let bytes = tokio::fs::read(&file)
@@ -3701,7 +3958,8 @@ async fn send_pack_to_route(route: &Subscription, pack: &BuiltPack) -> Result<()
     sender.send_file(bytes, &pack.name).await
 }
 
-/// 自动维护的「待出库合并包」：有防抖到期、发送待补或重试到期时才发一次请求。
+/// 自动维护的「待出库增量包」：有防抖到期、发送待补或重试到期时同步一次。
+/// 只合尚未合包的纸单；上一批已打印未出库的单不会因为还在待出库就被再次拉回。
 async fn drain_pending_pack(c: &Config, route: &Subscription) -> Result<usize> {
     if !route_pack_enabled(c, route) {
         return Ok(0);
@@ -3717,98 +3975,125 @@ async fn drain_pending_pack(c: &Config, route: &Subscription) -> Result<usize> {
     if !pending.due_now(t) {
         return Ok(0);
     }
-    match sync_pending_pack(c, route, false, true, &pending.name, t).await {
-        Ok(PackOutcome::Cleared { retired }) => {
-            update(&key, |s| {
-                s.pending_pack = PendingPack::default();
+    match sync_pending_pack(c, route, SelectMode::Unpacked, true, t).await {
+        Ok(PackOutcome::Cleared { single }) => {
+            update_if(&key, |s| {
+                let mut changed = s.pending_pack.settle_cleared();
+                if let Some(item) = single.as_deref() {
+                    changed |= mark_items_packed(s, std::slice::from_ref(item), t);
+                }
+                ((), changed)
             })
             .await?;
-            if retired {
-                crate::info!(target: "Plugin/GLES", "{} 待出库单不足两份，已撤下旧合并包", route.label());
-            }
             Ok(1)
         }
         Ok(PackOutcome::Built(pack)) => {
             let name = pack.name.clone();
             let push = c.print_pack_push;
-            update_if(&key, |s| {
-                let before = {
-                    let p = &mut s.pending_pack;
-                    let changed = p.name != name
-                        || p.due != 0
-                        || p.next != 0
-                        || p.tries != 0
-                        || p.dirty != (push && p.sent != name);
-                    p.name = name.clone();
-                    p.due = 0;
-                    p.next = 0;
-                    p.tries = 0;
-                    p.dirty = push && p.sent != name;
-                    changed
-                };
-                let mut packed = false;
-                for item in &pack.items {
-                    if kind_matches("delivery", &item.kind)
-                        && !item.id.trim().is_empty()
-                        && s.packed_deliveries.insert(item.id.clone(), t).is_none()
-                    {
-                        packed = true;
-                    }
-                }
-                ((), before || packed)
-            })
-            .await?;
-            if push && pending.sent != name {
-                match send_pack_to_route(route, &pack).await {
-                    Ok(()) => {
-                        update(&key, |s| {
-                            let p = &mut s.pending_pack;
-                            p.sent = name.clone();
-                            p.dirty = false;
-                            p.next = 0;
-                            p.tries = 0;
-                        })
-                        .await?;
-                    }
-                    Err(error) => {
-                        let tries = pending.tries.saturating_add(1);
-                        let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
-                        crate::warn!(
-                            target: "Plugin/GLES",
-                            "{} 打印包未发出（{error}），{delay} 秒后再试",
-                            route.label()
-                        );
-                        update(&key, |s| {
-                            let p = &mut s.pending_pack;
-                            p.dirty = true;
-                            p.tries = tries;
-                            p.next = now() + delay;
-                        })
-                        .await?;
-                        return Ok(1);
-                    }
-                }
-            } else if !push {
-                update(&key, |s| {
-                    let p = &mut s.pending_pack;
-                    p.sent = name.clone();
-                    p.dirty = false;
-                    p.next = 0;
-                    p.tries = 0;
-                })
-                .await?;
-            }
-            if pack.skipped > 0 {
-                let due = now() + 60;
+            if !push {
                 update_if(&key, |s| {
-                    let p = &mut s.pending_pack;
-                    let changed = !p.dirty || p.due != due || p.next != 0;
-                    p.dirty = true;
-                    p.due = due;
-                    p.next = 0;
+                    let wave_matches = s.pending_pack.wave == pending.wave;
+                    let mut changed = {
+                        let p = &mut s.pending_pack;
+                        let changed = p.name != name
+                            || p.sent != name
+                            || p.due != 0
+                            || p.next != 0
+                            || p.tries != 0;
+                        p.name = name.clone();
+                        p.sent = name.clone();
+                        p.next = 0;
+                        p.tries = 0;
+                        if wave_matches {
+                            p.dirty = false;
+                            p.due = 0;
+                        }
+                        changed
+                    };
+                    changed |= mark_items_packed(s, &pack.items, t);
+                    if pack.skipped > 0 {
+                        changed |= schedule_pack_retry(&mut s.pending_pack, t, 60);
+                    }
                     ((), changed)
                 })
                 .await?;
+            } else {
+                update_if(&key, |s| {
+                    let p = &mut s.pending_pack;
+                    let wave_matches = p.wave == pending.wave;
+                    let changed = p.name != name
+                        || p.due != 0
+                        || p.next != 0
+                        || p.tries != 0;
+                    p.name = name.clone();
+                    p.next = 0;
+                    p.tries = 0;
+                    if wave_matches {
+                        p.dirty = false;
+                        p.due = 0;
+                    }
+                    ((), changed)
+                })
+                .await?;
+                if pending.sent != name {
+                    match send_pack_to_route(route, &pack).await {
+                        Ok(()) => {
+                            update_if(&key, |s| {
+                                let mut changed = mark_items_packed(s, &pack.items, t);
+                                let p = &mut s.pending_pack;
+                                changed |= p.name != name || p.sent != name;
+                                p.name = name.clone();
+                                p.sent = name.clone();
+                                p.next = 0;
+                                p.tries = 0;
+                                if pack.skipped > 0 {
+                                    changed |= schedule_pack_retry(p, t, 60);
+                                }
+                                ((), changed)
+                            })
+                            .await?;
+                        }
+                        Err(error) => {
+                            let tries = pending.tries.saturating_add(1);
+                            let delay = PDF_BACKOFF
+                                [(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
+                            crate::warn!(
+                                target: "Plugin/GLES",
+                                "{} 打印包未发出（{error}），{delay} 秒后再试",
+                                route.label()
+                            );
+                            update_if(&key, |s| {
+                                let p = &mut s.pending_pack;
+                                let changed = p.name != name || p.next != 0 || p.tries != tries;
+                                p.name = name.clone();
+                                p.tries = tries;
+                                p.next = t + delay;
+                                // 没有新一波在等时，下一轮按未发送包重试；有新一波时
+                                // 保留它的窗口，到点一起重新按未合包清单合成。
+                                if !p.dirty {
+                                    p.due = 0;
+                                }
+                                ((), changed)
+                            })
+                            .await?;
+                            return Ok(1);
+                        }
+                    }
+                } else {
+                    update_if(&key, |s| {
+                        let mut changed = mark_items_packed(s, &pack.items, t);
+                        let p = &mut s.pending_pack;
+                        changed |= p.sent != name || p.next != 0 || p.tries != 0;
+                        p.sent = name.clone();
+                        p.next = 0;
+                        p.tries = 0;
+                        if pack.skipped > 0 {
+                            changed |= schedule_pack_retry(p, t, 60);
+                        }
+                        ((), changed)
+                    })
+                    .await?;
+                }
             }
             crate::info!(
                 target: "Plugin/GLES",
@@ -3832,11 +4117,16 @@ async fn drain_pending_pack(c: &Config, route: &Subscription) -> Result<usize> {
                 "{} 打印包同步失败（第 {tries} 次）：{error}，{delay} 秒后再试",
                 route.label()
             );
-            update(&key, |s| {
+            update_if(&key, |s| {
                 let p = &mut s.pending_pack;
+                let changed = p.tries != tries || p.next != t + delay || !p.dirty || (p.due != 0 && p.due <= t);
                 p.dirty = true;
+                if p.due <= t {
+                    p.due = 0;
+                }
                 p.tries = tries;
-                p.next = now() + delay;
+                p.next = t + delay;
+                ((), changed)
             })
             .await?;
             Ok(1)
@@ -4597,8 +4887,242 @@ fn print_command(ctx: &Context) -> Option<String> {
     None
 }
 
-/// 指令入口：把站点当前生产日所有「待出库」纸单合并成一份包并发到当前会话。
-/// 默认排除 App 已核对打印的纸单；加「全部」则连已打印的待出库单一并合。
+/// 手动「排序打印」的范围。自动增量包只走 `SelectMode::Unpacked`，其余场景由
+/// 用户明确指定，避免把上一批已打印但尚未出库的单悄悄再合一遍。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PrintScope {
+    Unprinted,
+    New,
+    All,
+    Printed,
+    Last,
+    Status,
+}
+
+impl PrintScope {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Unprinted => "未打印",
+            Self::New => "新单",
+            Self::All => "全部",
+            Self::Printed => "补打",
+            Self::Last => "上次",
+            Self::Status => "状态",
+        }
+    }
+
+    fn mode(self) -> SelectMode {
+        match self {
+            Self::Unprinted | Self::Last | Self::Status => SelectMode::Unprinted,
+            Self::New => SelectMode::Unpacked,
+            Self::All => SelectMode::All,
+            Self::Printed => SelectMode::Printed,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PrintQuery {
+    scope: PrintScope,
+    /// `Some("board")` / `Some("delivery")`；`None` 表示全部类型。
+    kind: Option<&'static str>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PrintArg {
+    Query(PrintQuery),
+    Help,
+    Error(String),
+}
+
+fn parse_print_arg(arg: &str) -> PrintArg {
+    let mut scope: Option<PrintScope> = None;
+    let mut kind: Option<&'static str> = None;
+    let mut unknown: Vec<String> = Vec::new();
+    for raw in arg.split_whitespace() {
+        let token = raw.trim_matches(|ch| matches!(ch, ',' | '，' | '。' | ';' | '；'));
+        if token.is_empty() {
+            continue;
+        }
+        let lower = token.to_ascii_lowercase();
+        let next_scope = match lower.as_str() {
+            "未打印" | "待打印" | "未打" | "unprinted" | "pending" => {
+                Some(PrintScope::Unprinted)
+            }
+            "新" | "新单" | "未打包" | "未合并" | "增量" | "new" | "unpacked" => {
+                Some(PrintScope::New)
+            }
+            "全部" | "所有" | "含已打印" | "包括已打印" | "all" => Some(PrintScope::All),
+            "补打" | "重打" | "已打印" | "已打" | "printed" | "reprint" => {
+                Some(PrintScope::Printed)
+            }
+            "上次" | "上一包" | "最近" | "最近一包" | "last" => Some(PrintScope::Last),
+            "状态" | "概览" | "概况" | "清单" | "status" | "list" => Some(PrintScope::Status),
+            _ => None,
+        };
+        if let Some(next) = next_scope {
+            if let Some(prev) = scope
+                && prev != next
+            {
+                return PrintArg::Error(format!(
+                    "范围「{}」和「{}」只能选一个。",
+                    prev.label(),
+                    next.label()
+                ));
+            }
+            scope = Some(next);
+            continue;
+        }
+        if matches!(lower.as_str(), "帮助" | "用法" | "help" | "?" | "？") {
+            return PrintArg::Help;
+        }
+        let next_kind = match lower.as_str() {
+            "排序" | "排序单" | "板" | "board" | "boards" => Some("board"),
+            "配送" | "配送单" | "发货" | "delivery" | "deliveries" => Some("delivery"),
+            _ => None,
+        };
+        if let Some(next) = next_kind {
+            if let Some(prev) = kind
+                && prev != next
+            {
+                return PrintArg::Error("类型只能选「排序单」或「配送单」其中一种。".into());
+            }
+            kind = Some(next);
+            continue;
+        }
+        unknown.push(token.to_string());
+    }
+    if !unknown.is_empty() {
+        return PrintArg::Error(format!("不认识「{}」。", unknown.join("、")));
+    }
+    let scope = scope.unwrap_or(PrintScope::Unprinted);
+    if kind.is_some() && matches!(scope, PrintScope::Last | PrintScope::Status) {
+        return PrintArg::Error(format!("「{}」不需要再指定类型。", scope.label()));
+    }
+    PrintArg::Query(PrintQuery { scope, kind })
+}
+
+fn print_help_text(prefix: &str, route: &Subscription) -> String {
+    let mut text = format!(
+        "用法：{prefix}排序打印 [范围] [类型]\n\
+范围：\n\
+  未打印  待出库里 App 还没确认打印的（默认）\n\
+  新      尚未合入过打印包的待出库单（自动打印包也只合这一范围）\n\
+  全部    所有待出库单，含已打印\n\
+  补打    已打印但还没出库的单，用于丢单重打\n\
+  上次    重发最近一份打印包，不重新合并\n\
+  状态    只看待出库分布，不出包\n\
+类型：排序单 / 配送单（可省略，默认全部）\n\
+例子：{prefix}排序打印 未打印 排序单 · {prefix}排序打印 全部 · {prefix}排序打印 上次"
+    );
+    if !route.summary_scope().is_empty() {
+        text.push_str(&format!("\n本会话筛选：{}", route.summary_scope()));
+    }
+    text
+}
+
+/// 最近一份与当前会话相关的打印包：优先本订阅刚生成的包，否则取清单里
+/// 最新且包含本订阅纸单的包；文件必须真的还在磁盘上。
+async fn latest_pack_for_route(
+    route: &Subscription,
+    preferred: &str,
+) -> Option<(String, paper_index::PackEntry)> {
+    let packs = paper_index::packs(&paper_root()).await.ok()?;
+    if !preferred.is_empty()
+        && let Some(pack) = packs.get(preferred)
+        && pack_dir().join(preferred).is_file()
+    {
+        return Some((preferred.to_string(), pack.clone()));
+    }
+    let mut best: Option<(i64, i64, String)> = None;
+    for (name, pack) in &packs {
+        if !pack.items.iter().any(|item| pack_entry_matches_route(route, item)) {
+            continue;
+        }
+        if !pack_dir().join(name).is_file() {
+            continue;
+        }
+        let key = (pack.at, pack.created, name.clone());
+        if best.as_ref().is_none_or(|old| key > *old) {
+            best = Some(key);
+        }
+    }
+    best.and_then(|(_, _, name)| packs.get(&name).cloned().map(|pack| (name, pack)))
+}
+
+async fn print_status_text(c: &Config, route: &Subscription, t: i64) -> Result<String> {
+    let states = plan_pending_states(c, route, false, t).await?;
+    let boards = states
+        .iter()
+        .filter(|state| !is_delivery_item(&state.item))
+        .count();
+    let deliveries = states.len().saturating_sub(boards);
+    let unprinted = states.iter().filter(|state| !state.printed).count();
+    let fresh = states
+        .iter()
+        .filter(|state| !state.printed && !state.packed)
+        .count();
+    let printed = states.iter().filter(|state| state.printed).count();
+    let packed_unprinted = unprinted.saturating_sub(fresh);
+    let preferred = peek(&route.key(), |s| s.pending_pack.name.clone())
+        .await
+        .unwrap_or_default();
+    let latest = latest_pack_for_route(route, &preferred).await;
+    let mut lines = vec![
+        format!(
+            "待出库 {} 份：排序单 {} · 配送单 {}",
+            states.len(),
+            boards,
+            deliveries
+        ),
+        format!(
+            "未打印 {}（未合包 {} · 已合包 {}）· 已打印待出库 {}",
+            unprinted, fresh, packed_unprinted, printed
+        ),
+    ];
+    match latest {
+        Some((name, pack)) => lines.push(format!(
+            "最近打印包：{name}（{} 份 · {} 页 · {} KB）",
+            pack.items.len(),
+            pack.pages,
+            tokio::fs::metadata(pack_dir().join(&name))
+                .await
+                .map(|meta| meta.len() / 1024)
+                .unwrap_or(0)
+        )),
+        None => lines.push("最近打印包：还没有".into()),
+    }
+    if !route.summary_scope().is_empty() {
+        lines.push(format!("本会话筛选：{}", route.summary_scope()));
+    }
+    lines.push("范围：未打印（默认）· 新 · 全部 · 补打 · 上次 · 状态；可加 排序单 / 配送单".into());
+    Ok(lines.join("\n"))
+}
+
+fn empty_scope_text(scope: PrintScope, kind: Option<&'static str>) -> String {
+    let what = match kind {
+        Some("board") => "排序单",
+        Some("delivery") => "配送单",
+        _ => "纸单",
+    };
+    match scope {
+        PrintScope::Unprinted => format!(
+            "当前没有待出库且未打印的{what}。可发「排序打印 状态」看分布；已打印的可发「排序打印 全部」。"
+        ),
+        PrintScope::New => format!(
+            "没有尚未合入打印包的待出库{what}。已有打印包可用「排序打印 上次」重发。"
+        ),
+        PrintScope::All => format!("当前没有待出库{what}。"),
+        PrintScope::Printed => format!(
+            "当前没有「已打印但还没出库」的待出库{what}。"
+        ),
+        PrintScope::Last | PrintScope::Status => "当前没有可用的打印包。".into(),
+    }
+}
+
+/// 指令入口：按范围把站点当前生产日的待出库纸单合成打印包并发送到当前会话。
+/// 默认「未打印」；「新」只合尚未合包的增量单，「全部」含已打印，「补打」只取
+/// 已打印但尚未出库的，「上次」重发最近一份包，「状态」不出包只看分布。
 async fn run_print_command(
     ctx: &Context,
     c: &Config,
@@ -4608,36 +5132,77 @@ async fn run_print_command(
     group: Option<&str>,
     user: Option<&str>,
 ) -> Result<(), PluginError> {
-    let mut include_printed = false;
-    let mut unknown = false;
-    for token in arg.split_whitespace() {
-        match token {
-            "全部" | "含已打印" | "包括已打印" | "all" => include_printed = true,
-            _ => unknown = true,
+    let prefix = ctx
+        .config
+        .read()
+        .unwrap()
+        .command_prefix
+        .first()
+        .cloned()
+        .unwrap_or_default();
+    let query = match parse_print_arg(arg) {
+        PrintArg::Query(query) => query,
+        PrintArg::Help => {
+            let text = print_help_text(&prefix, route);
+            send_text_pages(ctx, writer, group, user, &text).await?;
+            return Ok(());
         }
+        PrintArg::Error(message) => {
+            let text = format!("{message}\n\n{}", print_help_text(&prefix, route));
+            send_text_pages(ctx, writer, group, user, &text).await?;
+            return Ok(());
+        }
+    };
+    let t = now();
+    let key = route.key();
+    if query.scope == PrintScope::Status {
+        match print_status_text(c, route, t).await {
+            Ok(text) => send_text_pages(ctx, writer, group, user, &text).await?,
+            Err(error) => {
+                let text = format!(
+                    "待出库清单读取失败（{error}）。请核对站点地址、只读令牌与采集状态；发「排序状态」可看自检。"
+                );
+                send_text_pages(ctx, writer, group, user, &text).await?;
+            }
+        }
+        return Ok(());
     }
-    if unknown {
-        let prefix = ctx
-            .config
-            .read()
-            .unwrap()
-            .command_prefix
-            .first()
-            .cloned()
+    if query.scope == PrintScope::Last {
+        let preferred = peek(&key, |s| s.pending_pack.name.clone())
+            .await
             .unwrap_or_default();
-        let text = format!(
-            "用法：{prefix}排序打印 [全部]\n默认把当前所有「待出库」且还没打印的纸单合并成一份 PDF 发到本会话；加「全部」连已打印的待出库单也一起合并。"
-        );
+        let Some((name, pack)) = latest_pack_for_route(route, &preferred).await else {
+            let text = "还没有可重发的打印包。可发「排序打印」按当前未打印待出库单新合并一份。";
+            send_text_pages(ctx, writer, group, user, text).await?;
+            return Ok(());
+        };
+        let file = pack_dir().join(&name);
+        let bytes = match tokio::fs::read(&file).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let text = format!("最近打印包读取失败（{error}），请重新合并一份。");
+                send_text_pages(ctx, writer, group, user, &text).await?;
+                return Ok(());
+            }
+        };
+        let result = match wechat::Route::resolve(&route.target) {
+            Ok(sender) => sender.send_file(bytes, &name).await,
+            Err(error) => Err(error),
+        };
+        let text = match result {
+            Ok(()) => format!(
+                "已重发最近的打印包：{name}（{} 份 · {} 页）。没有重新合并，内容与上次一致。",
+                pack.items.len(),
+                pack.pages
+            ),
+            Err(error) => format!("最近打印包未能发送（{error}）。
+文件：{name}"),
+        };
         send_text_pages(ctx, writer, group, user, &text).await?;
         return Ok(());
     }
-    let t = now();
-    let key = route.key();
-    let previous = peek(&key, |s| s.pending_pack.name.clone())
-        .await
-        .unwrap_or_default();
     let _guard = PACKING.lock().await;
-    let mut items = match plan_pending_items(c, route, include_printed, false, t).await {
+    let mut items = match plan_pending_items(c, route, query.scope.mode(), false, t).await {
         Ok(items) => items,
         Err(error) => {
             let text = format!(
@@ -4647,13 +5212,18 @@ async fn run_print_command(
             return Ok(());
         }
     };
+    if let Some(kind) = query.kind {
+        items.retain(|item| {
+            if kind == "delivery" {
+                is_delivery_item(item)
+            } else {
+                !is_delivery_item(item)
+            }
+        });
+    }
     if items.is_empty() {
-        let text = if include_printed {
-            "当前没有待出库纸单。"
-        } else {
-            "当前没有待出库且未打印的纸单。已打印的可用「排序打印 全部」一并合并。"
-        };
-        send_text_pages(ctx, writer, group, user, text).await?;
+        let text = empty_scope_text(query.scope, query.kind);
+        send_text_pages(ctx, writer, group, user, &text).await?;
         return Ok(());
     }
     let root = paper_root();
@@ -4673,21 +5243,22 @@ async fn run_print_command(
                 return Ok(());
             }
         };
-        let print_state = read_print_state().await;
-        retire_pack(&root, print_state.as_ref(), &previous, "").await;
-        let text = match wechat::Route::resolve(&route.target) {
-            Ok(sender) => match sender.send_file(bytes, &item.name).await {
-                Ok(()) => format!("当前只有 1 份待出库纸单，已直接发送原纸单：\n{}", item.name),
-                Err(error) => format!("原纸单发送失败（{error}），文件仍在手机 App：\n{}", item.name),
-            },
-            Err(error) => format!("原纸单未能发送（{error}），文件仍在手机 App：\n{}", item.name),
+        let result = match wechat::Route::resolve(&route.target) {
+            Ok(sender) => sender.send_file(bytes, &item.name).await,
+            Err(error) => Err(error),
         };
-        let _ = update_if(&key, |s| {
-            let changed = !s.pending_pack.name.is_empty() || s.pending_pack.dirty;
-            s.pending_pack = PendingPack::default();
-            ((), changed)
-        })
-        .await;
+        let text = match result {
+            Ok(()) => format!(
+                "已按「{}」发送 1 份原纸单（单份不合并）：\n{}",
+                query.scope.label(),
+                item.name
+            ),
+            Err(error) => format!(
+                "原纸单发送失败（{error}），文件仍在手机 App：\n{}",
+                item.name
+            ),
+        };
+        let _ = update_if(&key, |s| ((), mark_items_packed(s, &items, t))).await;
         send_text_pages(ctx, writer, group, user, &text).await?;
         return Ok(());
     }
@@ -4706,7 +5277,6 @@ async fn run_print_command(
         blobs,
         copies(c),
         t,
-        &previous,
         print_state.as_ref(),
     )
     .await
@@ -4732,36 +5302,23 @@ async fn run_print_command(
         Err(error) => Err(error),
     };
     let sent = send_result.is_ok();
-    let mut summary = pack_command_text(&pack, copies(c), include_printed);
+    let mut summary = pack_command_text(&pack, copies(c), query.scope.label());
     if let Err(error) = &send_result {
         summary = format!(
-            "打印包已生成在手机 App，但微信发送失败（{error}）。\n文件：{}",
+            "打印包已生成在手机 App，但微信发送失败（{error}）。可发「排序打印 上次」重发。\n文件：{}",
             pack.name
         );
     }
     let _ = update_if(&key, |s| {
-        let mut changed = s.pending_pack.name != pack.name
-            || (sent && s.pending_pack.sent != pack.name)
-            || s.pending_pack.dirty;
-        for item in &pack.items {
-            if kind_matches("delivery", &item.kind)
-                && !item.id.trim().is_empty()
-                && s.packed_deliveries.insert(item.id.clone(), t).is_none()
-            {
-                changed = true;
-            }
-        }
+        let mut changed = mark_items_packed(s, &pack.items, t);
         let p = &mut s.pending_pack;
-        p.name = pack.name.clone();
-        p.due = 0;
-        p.tries = 0;
-        p.next = 0;
-        if sent {
+        if p.name != pack.name {
+            p.name = pack.name.clone();
+            changed = true;
+        }
+        if sent && p.sent != pack.name {
             p.sent = pack.name.clone();
-            p.dirty = false;
-        } else {
-            p.dirty = true;
-            p.next = now() + 30;
+            changed = true;
         }
         ((), changed)
     })
@@ -4770,7 +5327,7 @@ async fn run_print_command(
     Ok(())
 }
 
-fn pack_command_text(pack: &BuiltPack, copies: u32, include_printed: bool) -> String {
+fn pack_command_text(pack: &BuiltPack, copies: u32, scope_label: &str) -> String {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for item in &pack.items {
         let label = if item.part.trim().is_empty() {
@@ -4786,8 +5343,8 @@ fn pack_command_text(pack: &BuiltPack, copies: u32, include_printed: bool) -> St
         .collect::<Vec<_>>()
         .join("、");
     format!(
-        "已{}合并 {} 份待出库纸单（{} 页 · {} · {} KB）。\n包含：{}\n已发到本会话，点开只按一次「开始打印」。",
-        if include_printed { "按「全部」" } else { "" },
+        "已按「{}」合并 {} 份待出库纸单（{} 页 · {} · {} KB）。\n包含：{}\n已发到本会话，点开只按一次「开始打印」。",
+        scope_label,
         pack.items.len(),
         pack.pages,
         copies_text(copies, &pack.items),
@@ -5001,13 +5558,24 @@ fn status_text(s: &Status) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Delivery, Event, Handoff, Inbox, Meta, PDF_KEEP, PackItem, PendingPack, Pdf, Seen,
-        Status, StoredPdf, Subscription, awaiting_summary, card, copies_text, ensure_pack_file,
-        item_copies, load_pack_sources, load_pack_sources_split, loose_arg, new_order_summary,
-        order_type, pack_command_text, pack_name, paper_name, paper_rel_path, paper_summary,
-        retire_pack, select_pending_items, sequence_chunks, should_push, status_text, watch_pdfs,
-        work_order_pending, work_summary,
+        Delivery, Event, Handoff, Inbox, Meta, PDF_KEEP, PackItem, PackedMark, PendingPack, Pdf,
+        PrintArg, PrintQuery, PrintScope, Seen, SelectMode, Status, StoredPdf, Subscription,
+        awaiting_summary, card, collect_pending_items, copies_text, ensure_pack_file,
+        filter_planned, item_copies, load_pack_sources, load_pack_sources_split, loose_arg,
+        mark_items_packed, new_order_summary, order_type, pack_command_text, pack_name,
+        paper_name, paper_rel_path, paper_summary, parse_print_arg, retire_superseded,
+        sequence_chunks, should_push, status_text, watch_pdfs, work_order_pending, work_summary,
     };
+
+    async fn select_pending_items(
+        report: &super::WorkReport,
+        route: &Subscription,
+        plan: &super::PlanContext<'_>,
+        mode: SelectMode,
+    ) -> Vec<PackItem> {
+        let states = collect_pending_items(report, route, plan).await.unwrap();
+        filter_planned(states, mode)
+    }
 
     fn seen(created: i64, digest: &str) -> Seen {
         Seen {
@@ -5241,6 +5809,77 @@ mod tests {
     }
 
     #[test]
+    fn print_command_parses_scopes_types_and_rejects_conflicts() {
+        assert_eq!(
+            parse_print_arg(""),
+            PrintArg::Query(PrintQuery {
+                scope: PrintScope::Unprinted,
+                kind: None,
+            })
+        );
+        assert_eq!(
+            parse_print_arg("新 配送单"),
+            PrintArg::Query(PrintQuery {
+                scope: PrintScope::New,
+                kind: Some("delivery"),
+            })
+        );
+        assert_eq!(
+            parse_print_arg("全部 排序"),
+            PrintArg::Query(PrintQuery {
+                scope: PrintScope::All,
+                kind: Some("board"),
+            })
+        );
+        assert_eq!(
+            parse_print_arg("补打"),
+            PrintArg::Query(PrintQuery {
+                scope: PrintScope::Printed,
+                kind: None,
+            })
+        );
+        assert_eq!(
+            parse_print_arg("last"),
+            PrintArg::Query(PrintQuery {
+                scope: PrintScope::Last,
+                kind: None,
+            })
+        );
+        assert_eq!(
+            parse_print_arg("状态"),
+            PrintArg::Query(PrintQuery {
+                scope: PrintScope::Status,
+                kind: None,
+            })
+        );
+        assert_eq!(parse_print_arg("帮助"), PrintArg::Help);
+        assert!(matches!(parse_print_arg("未打印 全部"), PrintArg::Error(_)));
+        assert!(matches!(parse_print_arg("排序 配送"), PrintArg::Error(_)));
+        assert!(matches!(parse_print_arg("上次 排序"), PrintArg::Error(_)));
+        assert!(matches!(parse_print_arg("瞎写"), PrintArg::Error(_)));
+    }
+
+    #[test]
+    fn pending_pack_wave_is_not_consumed_by_a_newer_arrival() {
+        let mut pack = PendingPack::default();
+        assert!(pack.schedule(100, 15));
+        assert_eq!(pack.wave, 1);
+        assert!(pack.schedule(110, 15));
+        assert_eq!(pack.wave, 2);
+        assert!(pack.due_now(125));
+        pack.name = "P2.pdf".into();
+        pack.sent = "P1.pdf".into();
+        pack.dirty = false;
+        pack.due = 0;
+        // 已经发给微信的包落后于当前包时仍需重试；清空未发送包名后不再追。
+        assert!(pack.needs_send());
+        assert!(pack.settle_cleared());
+        assert_eq!(pack.name, "P1.pdf");
+        assert!(!pack.needs_send());
+        assert!(!pack.due_now(999));
+    }
+
+    #[test]
     fn pending_pack_clear_is_idempotent() {
         let mut pack = PendingPack {
             name: "pack.pdf".into(),
@@ -5249,6 +5888,7 @@ mod tests {
             due: 1,
             next: 2,
             tries: 3,
+            wave: 4,
         };
         assert!(pack.clear());
         assert_eq!(pack.name, "");
@@ -5830,16 +6470,16 @@ mod tests {
         let root = temp_paper_root("workbench");
         let route = Subscription::default();
         let index = std::collections::BTreeMap::new();
+        let packed = std::collections::BTreeMap::new();
         let plan = super::PlanContext {
             t: 1797305000,
-            include_printed: false,
             apply_shift: false,
             print_state: None,
             index: &index,
             root: &root,
-            packed_deliveries: None,
+            packed: &packed,
         };
-        let items = select_pending_items(&report, &route, &plan).await.unwrap();
+        let items = select_pending_items(&report, &route, &plan, SelectMode::Unprinted).await;
         assert_eq!(items.len(), 2, "两张待出库 + 一张未发货配送单");
         assert_eq!(items[0].id, "101");
         assert_eq!(items[0].path, "2026-12/物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf");
@@ -5854,7 +6494,7 @@ mod tests {
             parts: vec!["雾灯".into()],
             ..Default::default()
         };
-        let filtered = select_pending_items(&report, &fog, &plan).await.unwrap();
+        let filtered = select_pending_items(&report, &fog, &plan, SelectMode::Unprinted).await;
         assert!(filtered.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -5883,22 +6523,29 @@ mod tests {
         let root = temp_paper_root("delivery-once");
         let route = Subscription::default();
         let index = std::collections::BTreeMap::new();
-        let packed: std::collections::BTreeMap<String, i64> =
-            [("103".to_string(), 1797304100)].into_iter().collect();
+        let packed: std::collections::BTreeMap<String, PackedMark> = [(
+            "103".to_string(),
+            PackedMark {
+                at: 1797304100,
+                ..Default::default()
+            },
+        )]
+        .into_iter()
+        .collect();
         let plan = super::PlanContext {
             t: 1797305000,
-            include_printed: false,
             apply_shift: false,
             print_state: None,
             index: &index,
             root: &root,
-            packed_deliveries: Some(&packed),
+            packed: &packed,
         };
-        let items = select_pending_items(&report, &route, &plan).await.unwrap();
-        assert_eq!(items.len(), 1, "配送单合过一次后仍挂在待发货也不再进自动包");
+        let items = select_pending_items(&report, &route, &plan, SelectMode::Unpacked).await;
+        assert_eq!(items.len(), 1, "配送单合过一次后仍挂在待发货也不再进自动增量包");
         assert_eq!(items[0].id, "101");
 
-        // 手动标回未打印是明确要重打，允许它再进一次包。
+        // 手动标回未打印是明确要重打：自动增量包不再反复拉回，但手动「未打印」
+        // 可以把已合过包的配送单取回。
         let name = "物产-看板件配送单-盖板-RLN3.pdf";
         let manual = super::PrintState {
             version: 1,
@@ -5917,19 +6564,11 @@ mod tests {
             print_state: Some(&manual),
             ..plan
         };
-        let items = select_pending_items(&report, &route, &retry_plan)
-            .await
-            .unwrap();
-        assert_eq!(items.len(), 2, "手动撤销打印后配送单可以重新进包");
+        let items = select_pending_items(&report, &route, &retry_plan, SelectMode::Unprinted).await;
+        assert_eq!(items.len(), 2, "手动撤销打印后可手动取回配送单");
 
         // 「排序打印 全部」是明确的全量重合并，不受已合过一次限制。
-        let all_plan = super::PlanContext {
-            include_printed: true,
-            ..plan
-        };
-        let items = select_pending_items(&report, &route, &all_plan)
-            .await
-            .unwrap();
+        let items = select_pending_items(&report, &route, &retry_plan, SelectMode::All).await;
         assert_eq!(items.len(), 2);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -5978,25 +6617,21 @@ mod tests {
         };
         let route = Subscription::default();
         let index = std::collections::BTreeMap::new();
+        let packed = std::collections::BTreeMap::new();
         let skipped_plan = super::PlanContext {
             t: 1797305000,
-            include_printed: false,
             apply_shift: false,
             print_state: Some(&state),
             index: &index,
             root: &root,
-            packed_deliveries: None,
+            packed: &packed,
         };
-        let skipped = select_pending_items(&report, &route, &skipped_plan)
-            .await
-            .unwrap();
+        let skipped = select_pending_items(&report, &route, &skipped_plan, SelectMode::Unprinted).await;
         assert!(skipped.is_empty(), "App 已核对出纸的单默认不再进合并包");
-        let all_plan = super::PlanContext {
-            include_printed: true,
-            ..skipped_plan
-        };
-        let all = select_pending_items(&report, &route, &all_plan).await.unwrap();
+        let all = select_pending_items(&report, &route, &skipped_plan, SelectMode::All).await;
         assert_eq!(all.len(), 1, "加「全部」仍能强制重合并");
+        let printed = select_pending_items(&report, &route, &skipped_plan, SelectMode::Printed).await;
+        assert_eq!(printed.len(), 1, "补打只取已打印但尚未出库的单");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -6035,23 +6670,23 @@ mod tests {
         };
         let route = Subscription::default();
         let index = std::collections::BTreeMap::new();
+        let packed = std::collections::BTreeMap::new();
         let plan = super::PlanContext {
             t: 1797305000,
-            include_printed: false,
             apply_shift: false,
             print_state: Some(&state),
             index: &index,
             root: &root,
-            packed_deliveries: None,
+            packed: &packed,
         };
         // 文件已清理但共享状态留着已打印记录：不再重新拉回这份纸单。
-        let cleaned = select_pending_items(&report, &route, &plan).await.unwrap();
+        let cleaned = select_pending_items(&report, &route, &plan, SelectMode::Unprinted).await;
         assert!(cleaned.is_empty(), "清理后的已打印纸单不能被重新合并");
 
         // 同一路径后来重新落了一版（mtime/size 变了）：不能沿用旧已打印状态。
         std::fs::create_dir_all(root.join("2026-12")).unwrap();
         std::fs::write(root.join(rel), sample_pdf("fresh")).unwrap();
-        let changed = select_pending_items(&report, &route, &plan).await.unwrap();
+        let changed = select_pending_items(&report, &route, &plan, SelectMode::Unprinted).await;
         assert_eq!(changed.len(), 1, "重新渲染后的新版本仍要进合并包");
 
         // 手动标回未打印同样要重新进包。
@@ -6076,10 +6711,83 @@ mod tests {
             print_state: Some(&manual),
             ..plan
         };
-        let restored = select_pending_items(&report, &route, &manual_plan)
-            .await
-            .unwrap();
+        let restored = select_pending_items(&report, &route, &manual_plan, SelectMode::Unprinted).await;
         assert_eq!(restored.len(), 1, "手动撤销打印后应再次进包");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn incremental_auto_pack_skips_batches_already_packed_until_version_changes() {
+        let report: super::WorkReport = serde_json::from_str(
+            r#"{
+              "orders": [
+                {"head":{"id":"1","board":"RLN1","outbound":"PDO1","created":1797304044,
+                         "status":"0","suppliers":["物产"]},
+                 "part":"门下装饰板","supplier_seqs":{"物产":1},
+                 "pdf_sources":[{"id":"101","outbound":"PDO1","board":"RLN1",
+                                 "supplier":"574452","name":"物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf"}]},
+                {"head":{"id":"2","board":"RLN2","outbound":"PDO2","created":1797304045,
+                         "status":"0","suppliers":["物产"]},
+                 "part":"后轮眉前段","supplier_seqs":{"物产":2},
+                 "pdf_sources":[{"id":"102","outbound":"PDO2","board":"RLN2",
+                                 "supplier":"574452","name":"物产-后轮眉前段-第2序-看板RLN2-出库单PDO2.pdf"}]},
+                {"head":{"id":"3","board":"RLN3","outbound":"PDO3","created":1797304046,
+                         "status":"0","suppliers":["物产"]},
+                 "part":"后轮眉后段","supplier_seqs":{"物产":3},
+                 "pdf_sources":[{"id":"103","outbound":"PDO3","board":"RLN3",
+                                 "supplier":"574452","name":"物产-后轮眉后段-第3序-看板RLN3-出库单PDO3.pdf"}]}
+              ]
+            }"#,
+        )
+        .unwrap();
+        let root = temp_paper_root("incremental");
+        let names = [
+            "物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf",
+            "物产-后轮眉前段-第2序-看板RLN2-出库单PDO2.pdf",
+            "物产-后轮眉后段-第3序-看板RLN3-出库单PDO3.pdf",
+        ];
+        for (name, label) in names.into_iter().zip(["one", "two", "three"]) {
+            std::fs::write(root.join("2026-12").join(name), sample_pdf(label)).unwrap();
+        }
+        let route = Subscription::default();
+        let index = std::collections::BTreeMap::new();
+        let packed = std::collections::BTreeMap::new();
+        let plan = super::PlanContext {
+            t: 1797305000,
+            apply_shift: false,
+            print_state: None,
+            index: &index,
+            root: &root,
+            packed: &packed,
+        };
+        let all = select_pending_items(&report, &route, &plan, SelectMode::Unpacked).await;
+        assert_eq!(all.len(), 3);
+
+        // 模拟第一批已合包：只把前两张的版本记进已合包账本，模拟「已打印但还没出库」。
+        let mut state = Delivery::default();
+        let mut first_batch = all[..2].to_vec();
+        let config = super::Config::default();
+        load_pack_sources(&config, &root, &mut first_batch).await.unwrap();
+        assert!(mark_items_packed(&mut state, &first_batch, 1797305000));
+        let plan = super::PlanContext {
+            packed: &state.packed_items,
+            ..plan
+        };
+        let next = select_pending_items(&report, &route, &plan, SelectMode::Unpacked).await;
+        assert_eq!(next.len(), 1, "上一批已合包且未出库的排序单不再进入新增量包");
+        assert_eq!(next[0].id, "103");
+        let unprinted = select_pending_items(&report, &route, &plan, SelectMode::Unprinted).await;
+        assert_eq!(unprinted.len(), 3, "手动「未打印」仍可取回已合包未打印的");
+        let printed = select_pending_items(&report, &route, &plan, SelectMode::Printed).await;
+        assert!(printed.is_empty(), "没有 App 出纸记录时补打范围为空");
+
+        // 同一张单重新渲染（文件版本变了）就算新版本，可以再次进入增量包。
+        let changed_path = root.join("2026-12").join(first_batch[0].name.as_str());
+        std::fs::write(&changed_path, sample_pdf("changed-version")).unwrap();
+        let next = select_pending_items(&report, &route, &plan, SelectMode::Unpacked).await;
+        assert_eq!(next.len(), 2, "更新后的纸单重新进入增量包，未变的旧单仍跳过");
+        assert!(next.iter().any(|item| item.id == "101"));
+        assert!(next.iter().any(|item| item.id == "103"));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -6123,11 +6831,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ensure_pack_replaces_old_pack_and_reuses_same_content() {
+    async fn ensure_pack_reuses_same_content_and_retires_only_covered_packs() {
         let root = temp_paper_root("build");
         for (name, label) in [
             ("物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf", "one"),
             ("物产-后轮眉前段-第1序-看板RLN2-出库单PDO2.pdf", "two"),
+            ("物产-后轮眉后段-第1序-看板RLN3-出库单PDO3.pdf", "three"),
+            ("美辰-雾灯-第1序-看板RLN4-出库单PDO4.pdf", "four"),
         ] {
             std::fs::write(root.join("2026-12").join(name), sample_pdf(label)).unwrap();
         }
@@ -6149,33 +6859,79 @@ mod tests {
         let blobs = load_pack_sources(&config, &root, &mut items).await.unwrap();
         assert_eq!(blobs.len(), 2);
         assert!(items.iter().all(|item| item.size > 1024 && !item.digest.is_empty()));
-        let old = "知微打印包-20261215-1107-1份-deadbeef.pdf";
-        std::fs::write(root.join("打印包").join(old), sample_pdf("old")).unwrap();
-        let pack = ensure_pack_file(&root, &items, blobs.clone(), 2, 1797305000, old, None)
+        let first = ensure_pack_file(&root, &items, blobs.clone(), 2, 1797305000, None)
             .await
             .unwrap();
-        assert!(pack.fresh);
-        assert_eq!(pack.pages, 4, "两份各 1 页 × 2 份");
-        assert!(pack.name.contains("2份×2"), "{}", pack.name);
-        let pack_file = root.join("打印包").join(&pack.name);
-        assert!(pack_file.is_file());
-        assert!(!root.join("打印包").join(old).exists(), "旧包由新包替换");
+        assert!(first.fresh);
+        assert_eq!(first.pages, 4, "两份各 1 页 × 2 份");
+        assert!(first.name.contains("2份×2"), "{}", first.name);
+        let first_file = root.join("打印包").join(&first.name);
+        assert!(first_file.is_file());
         let manifests = super::paper_index::packs(&root).await.unwrap();
-        let manifest = manifests.get(&pack.name).expect("包清单");
+        let manifest = manifests.get(&first.name).expect("包清单");
         assert_eq!(manifest.pages, 4);
         assert_eq!(manifest.items.len(), 2);
+        assert_eq!(manifest.items[0].id, "101");
         assert_eq!(manifest.items[0].mtime, items[0].mtime);
         // 同一批内容再同步一次：复用现成文件，不重新合并，名字不变。
-        let again = ensure_pack_file(&root, &items, blobs, 2, 1797305100, &pack.name, None)
+        let again = ensure_pack_file(&root, &items, blobs, 2, 1797305100, None)
             .await
             .unwrap();
         assert!(!again.fresh);
-        assert_eq!(again.name, pack.name);
+        assert_eq!(again.name, first.name);
         assert_eq!(again.pages, 4);
-        // 份数变了就是另一个包名。
-        let mut other = items.clone();
-        other[0].digest = "changed".into();
-        assert_ne!(pack_name(1797304044, &items, 2), pack_name(1797304044, &other, 2));
+
+        // 更完整的新包（新包覆盖旧包全部成员）会收掉旧包，不在 App 里并存。
+        let mut three = items.clone();
+        let third = item(
+            "103",
+            "物产-后轮眉后段-第1序-看板RLN3-出库单PDO3.pdf",
+            "2026-12/物产-后轮眉后段-第1序-看板RLN3-出库单PDO3.pdf",
+            1797304046,
+        );
+        three.push(third.clone());
+        let blobs = load_pack_sources(&config, &root, &mut three).await.unwrap();
+        let superset = ensure_pack_file(&root, &three, blobs, 2, 1797305200, None)
+            .await
+            .unwrap();
+        assert_ne!(superset.name, first.name);
+        assert!(!first_file.exists(), "被新包覆盖的旧包应删除");
+        assert!(root.join("打印包").join(&superset.name).is_file());
+        let manifests = super::paper_index::packs(&root).await.unwrap();
+        assert!(!manifests.contains_key(&first.name));
+        assert!(manifests.contains_key(&superset.name));
+
+        // 与旧包不重叠的增量包不会删掉旧包。
+        let mut other = vec![
+            item(
+                "104",
+                "美辰-雾灯-第1序-看板RLN4-出库单PDO4.pdf",
+                "2026-12/美辰-雾灯-第1序-看板RLN4-出库单PDO4.pdf",
+                1797304047,
+            ),
+            PackItem {
+                id: "105".into(),
+                name: "美辰-雾灯-第2序-看板RLN5-出库单PDO5.pdf".into(),
+                path: "2026-12/美辰-雾灯-第2序-看板RLN5-出库单PDO5.pdf".into(),
+                kind: "board".into(),
+                supplier: "美辰".into(),
+                suppliers: vec!["美辰".into()],
+                part: "雾灯".into(),
+                seq: Some(2),
+                board: "RLN5".into(),
+                outbound: "PDO5".into(),
+                created: 1797304048,
+                ..Default::default()
+            },
+        ];
+        std::fs::write(root.join("2026-12").join(&other[0].name), sample_pdf("five")).unwrap();
+        std::fs::write(root.join("2026-12").join(&other[1].name), sample_pdf("six")).unwrap();
+        let blobs = load_pack_sources(&config, &root, &mut other).await.unwrap();
+        let incremental = ensure_pack_file(&root, &other, blobs, 2, 1797305300, None)
+            .await
+            .unwrap();
+        assert!(root.join("打印包").join(&superset.name).is_file(), "增量包不删无关旧包");
+        assert!(root.join("打印包").join(&incremental.name).is_file());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -6209,14 +6965,15 @@ mod tests {
         ];
         let config = super::Config::default();
         let blobs = load_pack_sources(&config, &root, &mut items).await.unwrap();
-        let pack = ensure_pack_file(&root, &items, blobs, 3, 1797305000, "", None)
+        let pack = ensure_pack_file(&root, &items, blobs, 3, 1797305000, None)
             .await
             .unwrap();
         // 排序单 1 页 × 3 份，配送单 1 页 × 1 份：共 4 页。
         assert_eq!(pack.pages, 4, "配送单不跟着排序单重复");
         assert!(pack.name.contains("2份×3"), "{}", pack.name);
-        let text = pack_command_text(&pack, 3, false);
+        let text = pack_command_text(&pack, 3, "未打印");
         assert!(text.contains("排序单每份 3 份，配送单固定 1 份"), "{text}");
+        assert!(text.contains("按「未打印」合并"), "{text}");
         let manifests = super::paper_index::packs(&root).await.unwrap();
         assert_eq!(manifests[&pack.name].pages, 4);
         // 全是配送单时：即使配置 3 份，包里仍每份一张，包名也不写 ×3。
@@ -6237,14 +6994,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retire_pack_keeps_pinned_or_printed_history() {
+    async fn retire_superseded_keeps_pinned_or_printed_history() {
         let root = temp_paper_root("retire");
-        let old = "知微打印包-20261215-1107-1份-deadbeef.pdf";
-        std::fs::write(root.join("打印包").join(old), sample_pdf("old")).unwrap();
+        let a = "物产-门下装饰板-第1序-看板RLN1-出库单PDO1.pdf";
+        let b = "物产-后轮眉前段-第1序-看板RLN2-出库单PDO2.pdf";
+        let c = "物产-后轮眉后段-第1序-看板RLN3-出库单PDO3.pdf";
+        for (name, label) in [(a, "a"), (b, "b"), (c, "c")] {
+            std::fs::write(root.join("2026-12").join(name), sample_pdf(label)).unwrap();
+        }
+        let mut ab = vec![
+            item("101", a, &format!("2026-12/{a}"), 1797304044),
+            item("102", b, &format!("2026-12/{b}"), 1797304045),
+        ];
+        let config = super::Config::default();
+        let blobs = load_pack_sources(&config, &root, &mut ab).await.unwrap();
+        let old = ensure_pack_file(&root, &ab, blobs, 1, 1797305000, None)
+            .await
+            .unwrap();
+        let old_file = root.join("打印包").join(&old.name);
+        let mut abc = ab.clone();
+        abc.push(item("103", c, &format!("2026-12/{c}"), 1797304046));
+        let blobs = load_pack_sources(&config, &root, &mut abc).await.unwrap();
         let now = super::now_ms();
         let pinned = super::PrintState {
             packs: [(
-                old.to_string(),
+                old.name.clone(),
                 super::PrintMark {
                     pinned_until: now + 60_000,
                     ..Default::default()
@@ -6254,11 +7028,13 @@ mod tests {
             .collect(),
             ..Default::default()
         };
-        assert!(!retire_pack(&root, Some(&pinned), old, "").await);
-        assert!(root.join("打印包").join(old).is_file());
+        let new_pack = ensure_pack_file(&root, &abc, blobs.clone(), 1, 1797305100, Some(&pinned))
+            .await
+            .unwrap();
+        assert!(old_file.is_file(), "App 正在预览的旧包不删");
         let printed = super::PrintState {
             packs: [(
-                old.to_string(),
+                old.name.clone(),
                 super::PrintMark {
                     printed_at: 123,
                     ..Default::default()
@@ -6268,9 +7044,10 @@ mod tests {
             .collect(),
             ..Default::default()
         };
-        assert!(!retire_pack(&root, Some(&printed), old, "").await);
-        assert!(retire_pack(&root, None, old, "").await);
-        assert!(!root.join("打印包").join(old).exists());
+        assert_eq!(retire_superseded(&root, Some(&printed), &new_pack.name).await, 0);
+        assert!(old_file.is_file(), "已打印的旧包保留作历史");
+        assert_eq!(retire_superseded(&root, None, &new_pack.name).await, 1);
+        assert!(!old_file.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -6366,19 +7143,19 @@ mod tests {
         };
         let route = Subscription::default();
         let index = std::collections::BTreeMap::new();
+        let packed = std::collections::BTreeMap::new();
         let plan = super::PlanContext {
             t: 1797305000,
-            include_printed: false,
             apply_shift: false,
             print_state: Some(&state),
             index: &index,
             root: &root,
-            packed_deliveries: None,
+            packed: &packed,
         };
-        let skipped = select_pending_items(&report, &route, &plan).await.unwrap();
+        let skipped = select_pending_items(&report, &route, &plan, SelectMode::Unprinted).await;
         assert!(skipped.is_empty(), "同一内容只改时间仍算已打印");
         std::fs::write(&path, sample_pdf("fresh")).unwrap();
-        let changed = select_pending_items(&report, &route, &plan).await.unwrap();
+        let changed = select_pending_items(&report, &route, &plan, SelectMode::Unprinted).await;
         assert_eq!(changed.len(), 1, "内容变了仍按新版本进包");
         let _ = std::fs::remove_dir_all(&root);
     }
