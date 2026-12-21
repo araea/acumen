@@ -4761,7 +4761,7 @@
     const d = gl.draft;
     return h`<div class="gl-toggles">
         ${glToggle("gl-on-pdf", "新单原版纸单", "把 WMS 原版 PDF 一并发到微信，并落到手机 Download/知微纸单。", d.pdf_attachments, 'data-gl-global="pdf_attachments"')}
-        ${glToggle("gl-on-pack", "合并打印包", "新单到达后先归拢，再把尚未合入过打印包的待出库纸单合成增量 PDF；上一批已打印但还没出库的单不会再被拉回新包。可在「推给谁」按组或按成员关掉，关掉的人不合并也不收包。群里发「排序打印」可按未打印/新单/全部/补打等范围取包。", d.print_pack, 'data-gl-global="print_pack"')}
+        ${glToggle("gl-on-pack", "合并打印包", "新单到达后先归拢，再把尚未合入过打印包的待出库纸单合成增量 PDF；上一批已打印但还没出库的单不会再被拉回新包。可在「推给谁」按组或按成员关掉，关掉的人不合并也不收包。群里发「排序打印」默认只合未合包新单，也可按未打印/全部/补打等范围取包。", d.print_pack, 'data-gl-global="print_pack"')}
         ${glToggle("gl-on-pack-push", "打印包发微信", "合并完成后也把打印包发到愿意收的会话；关掉只留给手机 App。", d.print_pack_push, 'data-gl-global="print_pack_push"')}
         ${glToggle("gl-on-phone", "手机通知栏", "新单或配送单被微信接受后，在手机上响一句。需 Termux:API。", d.phone_notifications, 'data-gl-global="phone_notifications"')}
       </div>

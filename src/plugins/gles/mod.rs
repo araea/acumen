@@ -4995,7 +4995,7 @@ fn parse_print_arg(arg: &str) -> PrintArg {
     if !unknown.is_empty() {
         return PrintArg::Error(format!("不认识「{}」。", unknown.join("、")));
     }
-    let scope = scope.unwrap_or(PrintScope::Unprinted);
+    let scope = scope.unwrap_or(PrintScope::New);
     if kind.is_some() && matches!(scope, PrintScope::Last | PrintScope::Status) {
         return PrintArg::Error(format!("「{}」不需要再指定类型。", scope.label()));
     }
@@ -5006,8 +5006,8 @@ fn print_help_text(prefix: &str, route: &Subscription) -> String {
     let mut text = format!(
         "用法：{prefix}排序打印 [范围] [类型]\n\
 范围：\n\
-  未打印  待出库里 App 还没确认打印的（默认）\n\
-  新      尚未合入过打印包的待出库单（自动打印包也只合这一范围）\n\
+  新      尚未合入过打印包的待出库单（默认；自动打印包也只合这一范围）\n\
+  未打印  待出库里 App 还没确认打印的（含已合包待补，不含已打印）\n\
   全部    所有待出库单，含已打印\n\
   补打    已打印但还没出库的单，用于丢单重打\n\
   上次    重发最近一份打印包，不重新合并\n\
@@ -5095,7 +5095,7 @@ async fn print_status_text(c: &Config, route: &Subscription, t: i64) -> Result<S
     if !route.summary_scope().is_empty() {
         lines.push(format!("本会话筛选：{}", route.summary_scope()));
     }
-    lines.push("范围：未打印（默认）· 新 · 全部 · 补打 · 上次 · 状态；可加 排序单 / 配送单".into());
+    lines.push("范围：新（默认）· 未打印 · 全部 · 补打 · 上次 · 状态；可加 排序单 / 配送单".into());
     Ok(lines.join("\n"))
 }
 
@@ -5813,7 +5813,7 @@ mod tests {
         assert_eq!(
             parse_print_arg(""),
             PrintArg::Query(PrintQuery {
-                scope: PrintScope::Unprinted,
+                scope: PrintScope::New,
                 kind: None,
             })
         );
@@ -5829,6 +5829,13 @@ mod tests {
             PrintArg::Query(PrintQuery {
                 scope: PrintScope::All,
                 kind: Some("board"),
+            })
+        );
+        assert_eq!(
+            parse_print_arg("未打印"),
+            PrintArg::Query(PrintQuery {
+                scope: PrintScope::Unprinted,
+                kind: None,
             })
         );
         assert_eq!(
