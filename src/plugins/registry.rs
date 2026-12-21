@@ -435,8 +435,9 @@ register_plugins!(
         display_name: "网页截图",
         section: "media",
         rank: 40,
-        summary: "给消息里的网页链接自动截图（视频站链接交给「视频解析」）；manual_channels 名单内的群不自动截，可用指令手动触发",
-        keywords: &["截图", "网页", "快照", "拍屏"],
+        summary: "给消息里的网页链接自动截图（视频站链接交给「视频解析」）；同一会话里短时间内重复的同一链接只截一次，手动渠道的群可用指令现截",
+        keywords: &["截图", "网页", "快照", "拍屏", "去重"],
+        on_init: Some(webshot::init),
         commands: cmds![
             ("截图 <链接> / webshot", "手动截图：链接写在指令后面，或引用一条含链接的消息"),
         ]

@@ -1,9 +1,8 @@
 use crate::adapters::satori::{LockedWriter, api, delivery_uncertain, send_msg};
-use crate::command::{
-    CommandMatch, extract_text_arg, find_urls, first_command_match,
-};
+use crate::command::{CommandMatch, extract_text_arg, find_urls, first_command_match};
 use crate::event::Context;
 use crate::message::Message;
+use crate::net::host_is_internal;
 use crate::plugins::{PluginConfig, PluginError, get_config_or_default};
 use crate::render::web::TabGuard;
 use anyhow::{Result, anyhow};
@@ -12,7 +11,7 @@ use futures_util::future::{BoxFuture, join_all};
 use serde::{Deserialize, Serialize};
 use simd_json::base::ValueAsScalar;
 use simd_json::derived::{ValueObjectAccess, ValueObjectAccessAsArray, ValueObjectAccessAsScalar};
-use crate::net::host_is_internal;
+mod state;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 use tokio::time;
@@ -59,6 +58,9 @@ pub struct Config {
     /// 想让一个群彻底不碰截图（连指令也关掉），在控制台的「群聊范围」里把这个群
     /// 加进它的黑名单，或把别的群放进白名单。
     pub manual_channels: Vec<String>,
+    /// 同一会话里同一群友重复发送同一链接时，不再重复截图的窗口（秒）。
+    /// 其他群友在同一会话里转发同一链接有 30 秒的短合并窗口；0 关闭去重。
+    pub dedup_window_seconds: u64,
 }
 
 impl Default for Config {
@@ -78,14 +80,71 @@ impl Default for Config {
             block_walled_sites: true,
             skip_official_bots: true,
             manual_channels: vec![],
+            dedup_window_seconds: state::DEFAULT_WINDOW_SECONDS,
         }
     }
 }
 
 impl PluginConfig for Config {
     const NAME: &'static str = "webshot";
+
+    fn check(&self) -> Result<(), String> {
+        if self.dedup_window_seconds > state::MAX_WINDOW_SECONDS {
+            return Err(format!(
+                "dedup_window_seconds 不能超过 {} 秒（7 天）",
+                state::MAX_WINDOW_SECONDS
+            ));
+        }
+        Ok(())
+    }
 }
 
+/// 启动时把去重记录读进来，控制台的「现在的情况」与首次截图都不必再等读盘。
+pub fn init(_ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
+    Box::pin(async move {
+        state::preload().await;
+        Ok(())
+    })
+}
+
+/// 控制台插件页的「现在的情况」：说明去重口径与本次运行跳过了多少重复链接。
+pub fn live(ctx: &Context) -> serde_json::Value {
+    let config: Config = get_config_or_default(ctx);
+    let window = config.dedup_window_seconds.min(state::MAX_WINDOW_SECONDS);
+    let skipped = state::skipped_count();
+    let lines = if window == 0 {
+        vec!["同链接去重已关闭：每次出现网页链接都会重新截图。".to_string()]
+    } else {
+        let recent = state::recent_count(window);
+        vec![
+            format!(
+                "同一群友{}内重复发同一链接只截一次；其他群友 30 秒内转发同一链接也合并。",
+                human_window(window)
+            ),
+            format!("去重窗口内记着 {recent} 条已截链接；本次启动已跳过 {skipped} 条重复。"),
+            "手动「截图」指令不受去重限制。".to_string(),
+        ]
+    };
+    serde_json::json!({ "lines": lines })
+}
+
+fn human_window(seconds: u64) -> String {
+    if seconds >= 86_400 && seconds.is_multiple_of(86_400) {
+        format!("{} 天", seconds / 86_400)
+    } else if seconds >= 3_600 && seconds.is_multiple_of(3_600) {
+        format!("{} 小时", seconds / 3_600)
+    } else if seconds >= 60 {
+        let minutes = seconds / 60;
+        let rest = seconds % 60;
+        if rest == 0 {
+            format!("{minutes} 分钟")
+        } else {
+            format!("{minutes} 分 {rest} 秒")
+        }
+    } else {
+        format!("{seconds} 秒")
+    }
+}
 
 // ================= 链接准入 =================
 
@@ -279,7 +338,9 @@ fn is_model_api_url(url: &Url, host: &str) -> bool {
         && last.len() > 1
         && last[1..].chars().next().is_some_and(|c| c.is_ascii_digit());
     if version_root {
-        let hint = ["api.", "openai", "oapi", "gateway", "llm", "aihub", "oneapi", "new-api", "relay"];
+        let hint = [
+            "api.", "openai", "oapi", "gateway", "llm", "aihub", "oneapi", "new-api", "relay",
+        ];
         if hint.iter().any(|h| host.contains(h)) {
             return true;
         }
@@ -333,9 +394,13 @@ async fn check_url(raw: &str, config: &Config) -> std::result::Result<Url, Strin
             return Err(format!("{rule} 动画重、整页极长，截出来不能用"));
         }
         if config.block_walled_sites
-            && let Some(rule) = WALLED_DOMAINS.iter().find(|rule| domain_matches(&name, rule))
+            && let Some(rule) = WALLED_DOMAINS
+                .iter()
+                .find(|rule| domain_matches(&name, rule))
         {
-            return Err(format!("{rule} 没有可截的正文（登录墙、验证页或客户端跳转页）"));
+            return Err(format!(
+                "{rule} 没有可截的正文（登录墙、验证页或客户端跳转页）"
+            ));
         }
     }
 
@@ -832,15 +897,22 @@ async fn shoot_slice(
 ///
 /// 并发跑：闸门（[`CAPTURE_GATE`]）自己把同时渲染的数量压在 2 条以内，这里多开的
 /// 只是排队，不会多占浏览器。某一条失败或没有内容只丢它自己，不连坐其余的。
-async fn capture_all(urls: &[Url], config: &Config, browser_path: Option<String>) -> Vec<Shot> {
-    let captures = urls.iter().map(|url| {
+async fn capture_all(
+    urls: &[Url],
+    config: &Config,
+    browser_path: Option<String>,
+) -> Vec<(usize, Shot)> {
+    let captures = urls.iter().enumerate().map(|(index, url)| {
         let browser_path = browser_path.clone();
         async move {
             match capture_url(url, config, browser_path).await {
-                Ok(Some(captured)) => Some(Shot {
-                    host: url.host_str().unwrap_or("网页").to_string(),
-                    captured,
-                }),
+                Ok(Some(captured)) => Some((
+                    index,
+                    Shot {
+                        host: url.host_str().unwrap_or("网页").to_string(),
+                        captured,
+                    },
+                )),
                 // 页面没有可发的内容（验证页），原因上面已经记过日志。
                 Ok(None) => None,
                 Err(e) => {
@@ -974,9 +1046,7 @@ async fn deliver(
             let msg = plain_message(reply_to, &images, note.as_deref());
             send_msg(ctx, writer, group_id, Some(user_id), msg)
                 .await
-                .inspect_err(
-                    |e| error!(target: LOG_TARGET, "发送失败（{}）：{}", sizes(), e),
-                )?;
+                .inspect_err(|e| error!(target: LOG_TARGET, "发送失败（{}）：{}", sizes(), e))?;
         }
         Delivery::Forward(nodes) => {
             let bot_id = ctx.bot.self_id();
@@ -999,9 +1069,11 @@ async fn deliver(
                     let images: Vec<String> = nodes.iter().map(|node| node.image.clone()).collect();
                     let note = nodes.iter().rev().find_map(|node| node.note.clone());
                     let msg = plain_message(reply_to, &images, note.as_deref());
-                    send_msg(ctx, writer, group_id, Some(user_id), msg).await.inspect_err(
-                        |e| error!(target: LOG_TARGET, "平铺发送也失败（{}）：{}", sizes(), e),
-                    )?;
+                    send_msg(ctx, writer, group_id, Some(user_id), msg)
+                        .await
+                        .inspect_err(
+                            |e| error!(target: LOG_TARGET, "平铺发送也失败（{}）：{}", sizes(), e),
+                        )?;
                 }
             }
         }
@@ -1040,8 +1112,7 @@ const COMMANDS: &[&str] = &["截图", "webshot"];
 
 /// 这个群是否在手动名单里：不自动截图，只有 [`COMMANDS`] 指令能触发。
 fn is_manual_only(config: &Config, group_id: Option<&str>) -> bool {
-    group_id
-        .is_some_and(|gid| config.manual_channels.iter().any(|id| id.trim() == gid))
+    group_id.is_some_and(|gid| config.manual_channels.iter().any(|id| id.trim() == gid))
 }
 
 /// 引用消息正文里的文本（`text` 段拼接，段间补空格）。
@@ -1122,7 +1193,11 @@ async fn manual(
         urls.iter().map(Url::as_str).collect::<Vec<_>>().join(" ")
     );
 
-    let shots = capture_all(&urls, config, browser_path).await;
+    let shots: Vec<Shot> = capture_all(&urls, config, browser_path)
+        .await
+        .into_iter()
+        .map(|(_, shot)| shot)
+        .collect();
     if shots.is_empty() {
         let note = Message::new()
             .reply(&message_id)
@@ -1146,7 +1221,9 @@ pub fn handle(
 ) -> BoxFuture<'static, Result<Option<Context>, PluginError>> {
     Box::pin(async move {
         // 尝试解析为消息事件
-        let Some(msg_event) = ctx.as_message() else { return Ok(Some(ctx)) };
+        let Some(msg_event) = ctx.as_message() else {
+            return Ok(Some(ctx));
+        };
 
         // 读取配置
         let config: Config = get_config_or_default(&ctx);
@@ -1231,16 +1308,43 @@ pub fn handle(
             return Ok(Some(ctx));
         }
 
+        // 同一会话里短时间内重复的同一网页只截一次：同一群友按去重窗口，
+        // 其他群友只有 30 秒的短合并窗口；正在截图中的同一链接也直接跳过。
+        // 手动「截图」指令在上面已经单独走掉，不受这里限制。
+        let target = group_id.map_or_else(|| format!("u:{user_id}"), |group| format!("g:{group}"));
+        let window = config.dedup_window_seconds;
+        let mut pending = Vec::with_capacity(urls.len());
+        let mut leases = Vec::with_capacity(urls.len());
+        for url in urls {
+            let key = state::url_key(&url);
+            let Some(lease) = state::Lease::claim(&target, user_id, &key, window).await else {
+                debug!(
+                    target: LOG_TARGET,
+                    "跳过截图：{} 最近已截过同一链接 {}",
+                    user_id,
+                    url
+                );
+                continue;
+            };
+            pending.push(url);
+            leases.push(Some(lease));
+        }
+        if pending.is_empty() {
+            return Ok(Some(ctx));
+        }
+
         info!(
             target: LOG_TARGET,
             "Capturing: {}",
-            urls.iter().map(Url::as_str).collect::<Vec<_>>().join(" ")
+            pending.iter().map(Url::as_str).collect::<Vec<_>>().join(" ")
         );
 
-        let shots = capture_all(&urls, &config, browser_path).await;
+        let captured = capture_all(&pending, &config, browser_path).await;
 
-        // 全都没出图（都是验证页之类）就什么都不发。
-        if !shots.is_empty() {
+        // 全都没出图（都是验证页之类）就什么都不发，也不记账，下次还能重试。
+        if !captured.is_empty() {
+            let delivered: Vec<usize> = captured.iter().map(|(index, _)| *index).collect();
+            let shots: Vec<Shot> = captured.into_iter().map(|(_, shot)| shot).collect();
             // 多张图合成一条消息：一轮分享只打扰群聊一次。
             deliver(
                 &ctx,
@@ -1252,6 +1356,12 @@ pub fn handle(
                 &config,
             )
             .await?;
+            // 真正发出去之后才算截过；发失败不记账，下一条还能重试。
+            for index in delivered {
+                if let Some(lease) = leases.get_mut(index).and_then(Option::take) {
+                    lease.complete().await;
+                }
+            }
         }
 
         Ok(Some(ctx))
@@ -1323,7 +1433,11 @@ mod tests {
         ] {
             assert!(check_url(raw, &config).await.is_err(), "{raw} 不应放行");
         }
-        assert!(check_url("https://example.com/a?b=1", &config).await.is_ok());
+        assert!(
+            check_url("https://example.com/a?b=1", &config)
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
@@ -1405,7 +1519,11 @@ mod tests {
         // 关掉开关后回到旧行为。
         let mut relaxed = config();
         relaxed.block_walled_sites = false;
-        assert!(check_url("https://v.douyin.com/c9EJkQ5hNz0/", &relaxed).await.is_ok());
+        assert!(
+            check_url("https://v.douyin.com/c9EJkQ5hNz0/", &relaxed)
+                .await
+                .is_ok()
+        );
     }
 
     /// 动画重、整页极长的站点直接跳过，跟登录墙那个开关无关。
@@ -1421,10 +1539,18 @@ mod tests {
 
         // 关掉登录墙开关不该把这类站点放回来。
         strict.block_walled_sites = false;
-        assert!(check_url("https://dontboardme.com/", &strict).await.is_err());
+        assert!(
+            check_url("https://dontboardme.com/", &strict)
+                .await
+                .is_err()
+        );
 
         // 后缀匹配不能误伤同前缀的别的域名。
-        assert!(check_url("https://dontboardme.com.attacker.net/", &strict).await.is_ok());
+        assert!(
+            check_url("https://dontboardme.com.attacker.net/", &strict)
+                .await
+                .is_ok()
+        );
         assert!(check_url("https://example.com/", &strict).await.is_ok());
     }
 
@@ -1485,7 +1611,14 @@ mod tests {
         }
         // 短号不算：早年发出去的小号里，恰好以这几个数字开头的会被前缀匹配误伤。
         for id in [
-            "", "42", "3373167460", "3667456514", "2959738664", "2854", "3889", "3889abcdefg",
+            "",
+            "42",
+            "3373167460",
+            "3667456514",
+            "2959738664",
+            "2854",
+            "3889",
+            "3889abcdefg",
         ] {
             assert!(!is_official_bot(id), "{id} 不该判为 QQ 官方机器人");
         }
@@ -1497,7 +1630,15 @@ mod tests {
         for id in ["gh_3dfda90e39d6", "gh_47203b861352", "gh_a"] {
             assert!(is_wechat_official_account(id), "{id} 应当判为公众号");
         }
-        for id in ["", "gh_", "wxid_8zxjsghrk8vz41", "filehelper", "3373167460", "xgh_1", "GH_1"] {
+        for id in [
+            "",
+            "gh_",
+            "wxid_8zxjsghrk8vz41",
+            "filehelper",
+            "3373167460",
+            "xgh_1",
+            "GH_1",
+        ] {
             assert!(!is_wechat_official_account(id), "{id} 不该判为公众号");
         }
     }
@@ -1552,11 +1693,30 @@ mod tests {
         assert!(WECHAT_REHYDRATE_JS.contains("data-lazy-bgimg"));
     }
 
+    /// 去重窗口默认十分钟；超过七天的值保存前拒绝，0 表示关闭。
+    #[test]
+    fn dedup_window_defaults_and_bounds_are_checked() {
+        let mut c = config();
+        assert_eq!(c.dedup_window_seconds, 600);
+        assert!(c.check().is_ok());
+        c.dedup_window_seconds = state::MAX_WINDOW_SECONDS + 1;
+        assert!(c.check().is_err());
+        c.dedup_window_seconds = 0;
+        assert!(c.check().is_ok());
+        assert_eq!(human_window(600), "10 分钟");
+        assert_eq!(human_window(30), "30 秒");
+        assert_eq!(human_window(3_600), "1 小时");
+        assert_eq!(human_window(90), "1 分 30 秒");
+    }
+
     /// 手动名单只关自动截图：名单内的群命中，名单外与私聊都不命中。
     #[test]
     fn manual_only_channels_disable_auto_capture() {
         let mut config = config();
-        assert!(!is_manual_only(&config, Some("123")), "名单为空时谁都不命中");
+        assert!(
+            !is_manual_only(&config, Some("123")),
+            "名单为空时谁都不命中"
+        );
         assert!(!is_manual_only(&config, None));
 
         config.manual_channels = vec!["123".into(), " 456 ".into()];

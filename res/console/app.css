@@ -424,6 +424,64 @@ body:not([data-state="loading"]) .boot {
   }
 }
 
+/* —— 回到顶部 ——
+   长配置页滚过一屏才出现，落在底栏（手机）或右下角（宽屏）上方；
+   一枚 tonal 的小圆钮，有影子表示浮在内容之上，不抢正文。 */
+.to-top {
+  position: fixed;
+  right: calc(var(--zw-safe-right) + var(--zw-page-gutter));
+  bottom: calc(var(--zw-navbar-height) + var(--zw-safe-bottom) + var(--zw-space-03));
+  z-index: 18;
+  display: grid;
+  place-items: center;
+  width: var(--zw-size-control);
+  height: var(--zw-size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  box-shadow: var(--zw-float-shadow);
+  cursor: pointer;
+  animation: to-top-in var(--md-sys-motion-spatial-fast-duration) var(--md-sys-motion-spatial-fast-easing);
+  transition: background var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing);
+}
+
+.to-top[hidden] {
+  display: none;
+}
+
+.to-top:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container));
+}
+
+.to-top:active {
+  background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) 12%, var(--md-sys-color-secondary-container));
+}
+
+.to-top-glyph {
+  transform: rotate(-90deg);
+}
+
+@keyframes to-top-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--zw-space-04)) scale(0.88);
+  }
+}
+
+@media (min-width: 600px) {
+  .to-top {
+    bottom: calc(var(--zw-safe-bottom) + var(--zw-space-06));
+  }
+}
+
+@media print {
+  .to-top {
+    display: none;
+  }
+}
+
 /* —— 导航坞（compact） ——
    固定安全区边距，等宽入口始终显示图标与标签。 */
 .nav {

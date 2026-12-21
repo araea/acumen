@@ -617,6 +617,7 @@ fn live(name: &str, ctx: &crate::event::Context) -> Value {
         "autoreply" => crate::plugins::autoreply::live(ctx),
         "lurker" => crate::plugins::lurker::live(ctx),
         "keyword_guard" => crate::plugins::keyword_guard::live(ctx),
+        "webshot" => crate::plugins::webshot::live(ctx),
         _ => Value::Null,
     }
 }
@@ -862,6 +863,7 @@ fn label_list(name: &str) -> &'static [(&'static str, &'static str)] {
             ("quality", "图片质量"),
             ("timeout_seconds", "截图超时"),
             ("manual_channels", "仅手动截图的群"),
+            ("dedup_window_seconds", "同链接去重窗口（秒，0 关闭）"),
         ],
         "help" => &[
             ("private_only", "仅限私聊"),

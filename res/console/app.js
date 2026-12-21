@@ -3052,7 +3052,7 @@
     },
     stats: { width: "图表外观", ranking_grid_over_bars: "排行榜", push_min_messages: "推送条件", morning_recap_enabled: "推送日程" },
     restart: { times: "排期与更新", quiet_seconds: "重启条件", allow_manual_restart: "手动重启" },
-    webshot: { ignore_domains: "站点与消息", viewport_width: "截图尺寸", max_image_kb: "输出与发送" },
+    webshot: { ignore_domains: "站点与消息", viewport_width: "截图尺寸", max_image_kb: "输出与发送", manual_channels: "重复与手动", dedup_window_seconds: "重复与手动" },
     video_parse: { max_size_mb: "画质与发送", interval_min_seconds: "取片间隔与限制", allow_fake_ip_dns: "网络与平台" },
   };
 
@@ -12781,6 +12781,33 @@
 
   /* ==================== §13 事件 ==================== */
 
+  /** 长页面（配置很多的插件、日志）滚过一屏后浮出一枚「回到顶部」。
+      只监听滚动并合并到每帧一次，不在滚动里改布局以外的东西；滚回顶部自己退场。
+      底栏与导航轨的位置差异交给 CSS，减少动态时直接用系统滚动。 */
+  function bindToTop() {
+    const button = $("#to-top");
+    if (!button) return;
+    put(button, icon("arrow_forward", "to-top-glyph"));
+    button.addEventListener("click", () => {
+      scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
+      $(".page-title")?.focus({ preventScroll: true });
+    });
+    let queued = false;
+    const paint = () => {
+      queued = false;
+      const show = scrollY > Math.max(innerHeight * 1.15, 560) && !$("dialog[open]");
+      if (button.hidden === !show) return;
+      button.hidden = !show;
+    };
+    addEventListener("scroll", () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(paint);
+    }, { passive: true });
+    addEventListener("resize", paint, { passive: true });
+    paint();
+  }
+
   /* —— 按压波纹（M3） ——
      从手指落点长开一枚圆、随控件形状裁切，再淡出（样式见 app.css 的 .ink）。
      只给按下去就会做事的控件；键盘触发不画——那种情况下由状态层表达按下。
@@ -13718,6 +13745,7 @@
     bindTagDrag();
     bindSheetDismiss();
     bindInk();
+    bindToTop();
     token = readToken();
     if (!token) {
       lock();
