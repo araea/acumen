@@ -1,0 +1,11 @@
+# Only published bot assets. Never proxy an arbitrary GitHub path.
+@botReleases path_regexp botReleases ^/bot-updates/(acumen|satori-qq|satori-wx)/(latest|[0-9v][0-9.-]*)/(update\.json|signed\.json|install\.sh|acumen-termux-aarch64\.gz|SatoriQQ-module\.zip|satori-wx-server-v[0-9.]+\.zip|CHANGELOG\.md)$
+handle @botReleases {
+	uri strip_prefix /bot-updates
+	root * /var/www/bot-updates
+	header {
+		Cache-Control "no-cache"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+	}
+	file_server
+}

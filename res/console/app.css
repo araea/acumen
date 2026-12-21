@@ -3987,7 +3987,7 @@ button.item:active::after {
 /* —— 插件：列表-详情 —— */
 .plugin-page,
 .page-plugins {
-  gap: var(--zw-space-05);
+  gap: var(--zw-space-04);
 }
 
 .plugin-page .page-head {
@@ -3996,7 +3996,24 @@ button.item:active::after {
 
 .plugin-page .page-head-text,
 .detail-head {
+  gap: var(--zw-space-02);
+}
+
+.plugin-page .page-sub,
+.detail-head .note {
+  line-height: var(--md-sys-typescale-body-medium-line-height);
+}
+
+.page-plugins .split-list {
   gap: var(--zw-space-03);
+}
+
+.page-plugins .plugin-block {
+  gap: var(--zw-space-02);
+}
+
+.plugin-page .section-head .section-meta {
+  text-align: end;
 }
 
 .plugin-enable {
@@ -8137,8 +8154,68 @@ label.lk-hit {
   gap: var(--zw-space-03);
 }
 
-.plugin-toolbar .search {
+.plugin-find {
+  display: flex;
+  align-items: stretch;
+  gap: var(--zw-space-03);
+}
+
+.plugin-find .search {
+  flex: 1;
+  min-width: 0;
+}
+
+.plugin-find .input {
+  min-height: var(--zw-size-control);
+}
+
+#plugin-categories {
   flex: none;
+  gap: var(--zw-space-02);
+  padding-inline: var(--zw-space-05);
+  transition: border-radius var(--md-sys-motion-effects-fast-duration) var(--md-sys-motion-effects-fast-easing);
+}
+
+#plugin-categories[aria-expanded="true"],
+#plugin-categories[data-filtered] {
+  --_btn-bg: var(--md-sys-color-primary);
+  --_btn-fg: var(--md-sys-color-on-primary);
+  border-radius: var(--zw-radius-tile);
+}
+
+#plugin-recent:empty {
+  display: none;
+}
+
+.plugin-block .plate-list .item-sub {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.plugin-block [hidden] + .item::before {
+  border-top: 0;
+}
+
+/* 旧 WebView 不支持 :has、容器查询和按类型计数的选择器。保留原生单选标记和行间界线。 */
+@supports not selector(:has(*)) {
+  .segment input {
+    position: static;
+    opacity: 1;
+  }
+
+  .segment input:checked + span {
+    color: var(--md-sys-color-primary);
+    font-weight: var(--md-sys-typescale-weight-emphasized);
+  }
+
+  .config-group > .setting + .setting {
+    border-top: var(--zw-border-width) solid var(--zw-hairline);
+  }
+
+  .item-link:focus {
+    outline: var(--zw-focus-width) solid var(--zw-focus-color);
+  }
 }
 
 /* 状态分段铺满一行，三段等宽；数字比标签轻一档，不抢读。 */
@@ -8149,6 +8226,7 @@ label.lk-hit {
 
 .plugin-status .segment {
   flex: 1 1 0;
+  min-height: var(--zw-size-control);
   min-width: 0;
   padding-inline: var(--zw-space-03);
 }
@@ -8220,7 +8298,7 @@ label.lk-hit {
 
 .filter-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   gap: var(--zw-space-03);
 }
 
@@ -8230,7 +8308,7 @@ label.lk-hit {
 }
 
 .filter-chip {
-  --zw-size-chip: var(--zw-space-08);
+  --zw-size-chip: var(--zw-size-control);
   border-radius: var(--zw-radius-tile);
   width: 100%;
   min-width: 0;

@@ -3,10 +3,10 @@
 一台已 root（KernelSU）的安卓手机，装好[知弦（satori-qq）](https://github.com/araea/satori-qq)模块并登录 QQ。在 Termux 里运行：
 
 ```sh
-curl -fsSL https://github.com/araea/acumen/releases/latest/download/install.sh | bash
+curl -fsSL https://120.26.241.127/bot-updates/acumen/latest/install.sh | bash
 ```
 
-请从官方发布页取得安装脚本。若这台手机无法访问 GitHub，可从可信设备传入原版 `install.sh`，在 Termux 中运行 `bash install.sh`。脚本会尝试多个下载来源，先用内置 Ed25519 公钥验证清单，再校验程序的 SHA-256 与版本。签名保护从脚本开始执行之后的下载，安装脚本本身仍需来自可信来源。
+安装与自动更新会优先请求阿里云只读镜像，镜像不可达或清单验签失败时自动回退 GitHub 与内置加速站。也可从 [GitHub 发布页](https://github.com/araea/acumen/releases/latest) 取得原版 `install.sh`；若这台手机无法访问 GitHub，可从可信设备传入原版 `install.sh`，在 Termux 中运行 `bash install.sh`。脚本先用内置 Ed25519 公钥验证清单，再校验程序的 SHA-256 与版本；清单里的下载地址由已验签的版本号推导。签名保护从脚本开始执行之后的下载，安装脚本本身仍需来自可信来源。
 
 首次默认安装到 `~/acumen`，会安装依赖、浏览器和中文字体，下载量可达数百 MB。再次运行时沿用已记录的目录，已校验的相同版本无需重下。升级会保留原程序到新进程通过就绪检查，部署失败时尝试恢复。配置与数据请另行备份。仅支持 arm64 的 Termux，请从 F-Droid 或 GitHub 安装，并在 KernelSU 里给 Termux 授予 root。安装完成后会打开控制台。
 

@@ -13,7 +13,12 @@ use std::time::Duration;
 const LOG_TARGET: &str = "Release";
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const MANIFEST: &str = "https://github.com/araea/acumen/releases/latest/download/update.json";
+const GITHUB: &str = "https://github.com/araea/acumen/releases";
+const CLOUD: &str = "https://120.26.241.127/bot-updates/acumen/";
+const ASSET: &str = "acumen-termux-aarch64.gz";
+const MAX_MANIFEST: usize = 64 * 1024;
+const MAX_PACKED: usize = 128 * 1024 * 1024;
+const MAX_BINARY: u64 = 256 * 1024 * 1024;
 
 /// 管理命令，装到 `$PREFIX/bin/acumen`。
 const CLI: &str = include_str!("../scripts/acumen");
@@ -25,11 +30,12 @@ const KEEPER_PATH: &str = "/data/adb/service.d/acumen.sh";
 /// 所以经第三方加速站转来的清单与可执行文件也信得过：签名对上了，校验和才作数。
 const PUBLIC_KEY: &str = "cf7ea9cc07dc55c141978b75225962705a1aeef336ce57db224f0919285ad363";
 
-/// 内置的 GitHub 加速前缀。国内网络直连 GitHub 常常超时，这几家能把同一个地址原样转过来；
+/// 内置的静态镜像与 GitHub 加速前缀。国内网络直连 GitHub 常常超时，这几家能把同一个地址原样转过来；
 /// `[restart] mirrors` 还能再补。名单会轮换：某一家被限流（Cloudflare 回 429 之类）、
 /// 挂掉或缓存没命中都是常事，单家不回不算故障——所有源同时问，谁先回用谁，只有全都
 /// 不通才算查不到。`scripts/install.sh` 里是同一份名单，有测试盯着两边别走偏。
 const MIRRORS: &[&str] = &[
+    CLOUD,
     "https://gh-proxy.com/",
     "https://cdn.gh-proxy.com/",
     "https://gh.llkk.cc/",
@@ -69,7 +75,6 @@ const LOCAL_DEPTH: usize = 4;
 #[derive(Debug, Clone)]
 pub struct Release {
     pub version: String,
-    url: String,
     sha256: String,
     pub notes: String,
     /// 下载源（加速前缀，空串是直连），清单回得快的排前面。
@@ -229,6 +234,9 @@ fn label(source: &str) -> String {
     if source.is_empty() {
         return "GitHub".into();
     }
+    if source == CLOUD {
+        return "阿里云".into();
+    }
     reqwest::Url::parse(source)
         .ok()
         .and_then(|url| url.host_str().map(str::to_string))
@@ -276,15 +284,35 @@ fn verify(version: &str, sha256: &str, signature: &str) -> Result<()> {
         .map_err(|_| anyhow!("签名不符"))
 }
 
+// 自建源只存放固定路径的发布物。清单的 url 不在签名内，所有源都从已验签的版本推导下载地址。
+fn release_url(source: &str, version: Option<&str>) -> String {
+    match (source, version) {
+        (CLOUD, None) => format!("{CLOUD}latest/update.json"),
+        (CLOUD, Some(v)) => format!("{CLOUD}v{v}/{ASSET}"),
+        (_, None) => format!("{source}{GITHUB}/latest/download/update.json"),
+        (_, Some(v)) => format!("{source}{GITHUB}/download/v{v}/{ASSET}"),
+    }
+}
+
 async fn fetch_manifest(client: &reqwest::Client, source: &str) -> Result<Release> {
-    let manifest: serde_json::Value = client
-        .get(format!("{source}{MANIFEST}"))
+    let mut response = client
+        .get(release_url(source, None))
         .send()
         .await?
-        .error_for_status()?
-        .json()
-        .await
-        .map_err(|_| anyhow!("清单读不出来"))?;
+        .error_for_status()?;
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if data.len() + chunk.len() > MAX_MANIFEST {
+            bail!("更新清单过大");
+        }
+        data.extend_from_slice(&chunk);
+    }
+    parse_manifest(&data)
+}
+
+fn parse_manifest(data: &[u8]) -> Result<Release> {
+    let manifest: serde_json::Value =
+        serde_json::from_slice(data).map_err(|_| anyhow!("清单读不出来"))?;
     let field = |key: &str| {
         manifest
             .get(key)
@@ -294,14 +322,17 @@ async fn fetch_manifest(client: &reqwest::Client, source: &str) -> Result<Releas
     };
     let release = Release {
         version: field("version"),
-        url: field("url"),
         sha256: field("sha256").to_lowercase(),
         notes: field("notes"),
         sources: Vec::new(),
         file: None,
     };
-    if release.version.is_empty() || release.url.is_empty() || release.sha256.len() != 64 {
-        bail!("清单缺字段");
+    let mut parts = release.version.split('.');
+    if parts.clone().count() != 3
+        || !parts.all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        || release.sha256.len() != 64
+    {
+        bail!("清单版本或校验值无效");
     }
     verify(&release.version, &release.sha256, &field("signature"))?;
     Ok(release)
@@ -437,7 +468,7 @@ pub async fn install(release: &Release) -> Result<String> {
     let mut errors = Vec::new();
     for (index, source) in release.sources.iter().enumerate() {
         let patient = index + 1 == release.sources.len();
-        let url = format!("{source}{}", release.url);
+        let url = release_url(source, Some(&release.version));
         let result = async {
             let packed = download(&client, &url, patient, &release.version).await?;
             unpack(packed, release.sha256.clone()).await
@@ -475,6 +506,9 @@ async fn download(
     let result = async {
         let mut response = client.get(url).send().await?.error_for_status()?;
         let expected = response.content_length();
+        if expected.is_some_and(|size| size > MAX_PACKED as u64) {
+            bail!("安装包过大");
+        }
         let mut packed = Vec::with_capacity(expected.unwrap_or(0).try_into().unwrap_or(0));
         let started = tokio::time::Instant::now();
         let mut drawn = started;
@@ -483,6 +517,9 @@ async fn download(
                 .await
                 .map_err(|_| anyhow!("{} 秒没收到数据", STALL.as_secs()))??;
             let Some(chunk) = chunk else { break };
+            if packed.len() + chunk.len() > MAX_PACKED {
+                bail!("安装包过大");
+            }
             packed.extend_from_slice(&chunk);
             let elapsed = started.elapsed();
             #[allow(clippy::cast_precision_loss)]
@@ -569,8 +606,12 @@ async fn unpack(packed: Vec<u8>, expected: String) -> Result<Vec<u8>> {
     tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
         let mut binary = Vec::new();
         flate2::read::GzDecoder::new(&packed[..])
+            .take(MAX_BINARY + 1)
             .read_to_end(&mut binary)
             .map_err(|_| anyhow!("解压失败"))?;
+        if binary.len() as u64 > MAX_BINARY {
+            bail!("解压后程序过大");
+        }
         if hex::encode(Sha256::digest(&binary)) != expected {
             bail!("校验不符");
         }
@@ -729,7 +770,6 @@ async fn local_release(path: &Path) -> Result<Release> {
     let (version, sha256) = package_info(&head)?;
     Ok(Release {
         version,
-        url: String::new(),
         sha256,
         notes: String::new(),
         sources: Vec::new(),
@@ -1051,6 +1091,33 @@ mod tests {
         assert!(verify("1.0.1", &sha, signature).is_err());
         assert!(verify("1.0.0", &"1".repeat(64), signature).is_err());
         assert!(verify("1.0.0", &sha, "").is_err());
+    }
+
+    #[test]
+    fn static_mirror_and_github_use_the_same_signed_artifact() {
+        let signed = serde_json::json!({
+            "version": "1.0.0", "sha256": "0".repeat(64), "url": "https://invalid.example/",
+            "signature": "qbooniEXS6mg0q9+ECV6O34V1bDuTqas5dTtYvBAonv0FOCvPiekMvTLz+2JHMzMMXIx/EVg+SrtRQD7HCG+DA=="
+        });
+        let release = parse_manifest(signed.to_string().as_bytes()).unwrap();
+        let version = Some(release.version.as_str());
+        assert_eq!(
+            release_url(CLOUD, None),
+            format!("{CLOUD}latest/update.json")
+        );
+        assert_eq!(
+            release_url(CLOUD, version),
+            format!("{CLOUD}v1.0.0/{ASSET}")
+        );
+        assert_eq!(
+            release_url("", version),
+            format!("{GITHUB}/download/v1.0.0/{ASSET}")
+        );
+        assert_eq!(
+            release_url("https://proxy/", version),
+            format!("https://proxy/{GITHUB}/download/v1.0.0/{ASSET}")
+        );
+        assert!(parse_manifest(signed.to_string().replace("1.0.0", "1.0.1").as_bytes()).is_err());
     }
 
     #[test]

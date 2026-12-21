@@ -595,3 +595,34 @@
     --zw-card-line: var(--md-sys-color-outline);
   }
 }
+
+/* 旧版 Android WebView 不能解析 light-dark()，表面和分段选中态仍从当前主题取色。 */
+@supports not (color: light-dark(black, white)) {
+  :root {
+    --zw-canvas: var(--md-sys-color-surface-container-low);
+    --zw-plate: var(--md-sys-color-surface-container-lowest);
+    --zw-plate-inset: var(--md-sys-color-surface-container-low);
+    --zw-plate-hover: var(--md-sys-color-surface-container);
+    --zw-track: var(--md-sys-color-surface-container-high);
+    --zw-track-on: var(--md-sys-color-surface-container-lowest);
+    --zw-hairline: var(--md-sys-color-outline-variant);
+  }
+  :root[data-scheme="dark"] {
+    --zw-canvas: var(--md-sys-color-surface);
+    --zw-plate: var(--md-sys-color-surface-container-low);
+    --zw-plate-inset: var(--md-sys-color-surface-container);
+    --zw-plate-hover: var(--md-sys-color-surface-container-high);
+    --zw-track: var(--md-sys-color-surface-container);
+    --zw-track-on: var(--md-sys-color-surface-container-highest);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-scheme="light"]) {
+      --zw-canvas: var(--md-sys-color-surface);
+      --zw-plate: var(--md-sys-color-surface-container-low);
+      --zw-plate-inset: var(--md-sys-color-surface-container);
+      --zw-plate-hover: var(--md-sys-color-surface-container-high);
+      --zw-track: var(--md-sys-color-surface-container);
+      --zw-track-on: var(--md-sys-color-surface-container-highest);
+    }
+  }
+}

@@ -7,10 +7,10 @@
 一台已 root（KernelSU）的安卓手机，装好[知弦（satori-qq）](https://github.com/araea/satori-qq)模块并登录 QQ。在 Termux 里运行：
 
 ```sh
-curl -fsSL https://github.com/araea/acumen/releases/latest/download/install.sh | bash
+curl -fsSL https://120.26.241.127/bot-updates/acumen/latest/install.sh | bash
 ```
 
-默认装到 `~/acumen`，换目录加 `ACUMEN_HOME`（例如 `curl … | ACUMEN_HOME=$HOME/dev/acumen bash`）。校验、依赖、升级与状态查看见[安装与运行](docs/install.md)。
+国内网络优先走阿里云镜像；镜像不可达时安装脚本会回退到 GitHub 与内置加速站。也可以从 [GitHub 发布页](https://github.com/araea/acumen/releases/latest) 取得原版 `install.sh`。默认装到 `~/acumen`，换目录加 `ACUMEN_HOME`（例如 `curl … | ACUMEN_HOME=$HOME/dev/acumen bash`）。校验、依赖、升级与状态查看见[安装与运行](docs/install.md)。
 
 装了[知言（satori-wx）](https://github.com/araea/satori-wx)的，同时接入微信。端口与令牌不用填，跟随知弦模块的设置。要在手机上把纸单整批送华为打印，另装[知微打印](https://github.com/araea/zhimei-print/releases/latest)。
 

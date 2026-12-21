@@ -48,6 +48,8 @@
   };
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  // 模块内处理，避免给 WebView 中的其他脚本修改全局原型。
+  const owns = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
   const attr = (condition, name) => (condition ? raw(` ${name}`) : "");
   /** ARIA 的布尔状态要写成 "true" / "false"。h`` 会把 false 渲染成空串，
    *  aria-checked="" 等于没写：读屏读不出「关」，表单基线也会和后来写入的 "false" 对不上。 */
@@ -1406,6 +1408,7 @@
         h`<div class="page">${pageHead("没能打开这一页")}
           <div class="card"><div class="empty" role="alert">
             <span class="empty-mark">${icon("error")}</span><p>${error?.message || "原因不明"}</p>
+            ${route.page === "plugins" && route.arg ? h`<a class="btn btn-text" href="#/plugins">返回插件列表</a>` : ""}
             <button class="btn btn-tonal" type="button" data-retry>${icon("refresh")}重试</button>
           </div></div></div>`
       );
@@ -2218,7 +2221,11 @@
 
   /* ==================== §8 插件 ==================== */
 
+  const searchWords = new WeakMap();
+  const squash = (value) => String(value ?? "").normalize("NFKC").toLowerCase().replace(/[\s·・/]+/g, "");
+
   const plugins = {
+    categoriesOpen: false,
     data: null,
     query: "",
     section: "",
@@ -2232,30 +2239,20 @@
      *  「群 撤回」比一整串更接近人想事情的方式。每个词还会去空格、间隔号
      *  再比一遍，「AI资讯」与「AI 资讯」是同一个。 */
     visible() {
-      const squash = (value) => String(value ?? "").toLowerCase().replace(/[\s·・/]+/g, "");
       const terms = this.query.trim().split(/\s+/).map(squash).filter(Boolean);
       return this.data.plugins.filter((plugin) => {
         if (this.section && plugin.section !== this.section) return false;
         if (this.status && (this.status === "on") !== !!plugin.on) return false;
         if (!terms.length) return true;
-        const section = this.data.sections.find((item) => item.code === plugin.section);
-        const meta = sectionMeta(plugin.section);
-        // 列表接口带的是完整指令；万一与旧版后端错配成数字，退化成不搜指令，别让整页输不出结果。
-        const commands = Array.isArray(plugin.commands) ? plugin.commands : [];
-        const keywords = Array.isArray(plugin.keywords) ? plugin.keywords : [];
-        const hay = [
-          plugin.name,
-          plugin.display,
-          plugin.summary,
-          section?.name,
-          section?.short,
-          section?.en,
-          // 分区那一句人话不进搜索：它由整栏共用，写着一个插件名就会把整栏都拉进来。
-          meta.name,
-          sectionLabel(plugin.section, section?.name || meta.name),
-          ...keywords,
-          ...commands.map((command) => `${command.cmd} ${command.note}`),
-        ].map(squash);
+        let hay = searchWords.get(plugin);
+        if (!hay) {
+          const meta = sectionMeta(plugin.section);
+          const commands = Array.isArray(plugin.commands) ? plugin.commands : [];
+          const keywords = Array.isArray(plugin.keywords) ? plugin.keywords : [];
+          hay = [plugin.name, plugin.display, plugin.summary, meta.name, meta.short, meta.en,
+            ...keywords, ...commands.map((command) => `${command.cmd} ${command.note}`)].map(squash).filter(Boolean);
+          searchWords.set(plugin, hay);
+        }
         // 中文没有空格，人常把两件事连起来敲（「抖音直播」「群撤回」）。词里包含
         // 某个至少两个字的字段值也算命中：抖音直播 →「抖音」+「直播」的插件。
         // 只反过来匹配长字段值，单字字段（「群」）不做包含，免得把整页都拉出来。
@@ -2265,30 +2262,33 @@
       });
     },
 
-    rows(list = this.visible()) {
-      if (!list.length) return emptyState("没有符合条件的插件。换个关键词或筛选试试。", "search");
+    // 保留整张列表，筛选只改可见性与分组计数，不替换开关、焦点或正在播放的按压动效。
+    rows(matches) {
+      const list = this.data.plugins;
+      const visible = new Set(matches);
       const known = this.data.sections.map((section) => section.code);
       const order = [...known, ...new Set(list.map((plugin) => plugin.section).filter((code) => !known.includes(code)))];
       const nameOf = (code) => sectionMeta(code).name;
-      return order
+      const blocks = order
         .map((code) => [code, list.filter((plugin) => plugin.section === code)])
         .filter(([, members]) => members.length)
         .map(([code, members]) => {
           const meta = sectionMeta(code);
-          const on = members.filter((plugin) => plugin.on).length;
+          const shown = members.filter((plugin) => visible.has(plugin));
+          const on = shown.filter((plugin) => plugin.on).length;
           // 同一栏里按 rank 排，同 rank 保持注册表顺序：最该先看的排最前。
           const sorted = [...members].sort((a, b) => (a.rank ?? 50) - (b.rank ?? 50));
-          return h`<section class="plugin-block" aria-labelledby="block-${code}">
+          return h`<section class="plugin-block" aria-labelledby="block-${code}"${attr(!shown.length, "hidden")}>
             <div class="list-head">
               <h2 class="list-title" id="block-${code}">
                 ${icon(meta.icon, "list-title-icon")}
                 <span class="list-title-text">${nameOf(code)}</span>
-                <span class="num" aria-label="共 ${members.length} 个插件，${on} 个已启用">${on < members.length ? `${on} / ${members.length}` : members.length}</span>
+                <span class="num" aria-label="共 ${shown.length} 个插件，${on} 个已启用">${on < shown.length ? `${on} / ${shown.length}` : shown.length}</span>
               </h2>
               <p class="list-hint">${meta.hint}</p>
             </div>
             <ul class="group plate-list">${sorted.map(
-              (plugin) => h`<li class="item" data-plugin="${plugin.name}">
+              (plugin) => h`<li class="item" data-plugin="${plugin.name}"${attr(!visible.has(plugin), "hidden")}>
                 ${pluginTile(plugin)}
                 <div class="item-content">
                   <a class="item-link item-title" href="#/plugins/${encodeURIComponent(plugin.name)}"${attr(plugin.name === this.selected, 'aria-current="page"')}>
@@ -2301,6 +2301,34 @@
             )}</ul>
           </section>`;
         });
+      return h`${blocks}<div id="plugin-empty"${attr(matches.length, "hidden")}>
+        ${emptyState("没有符合条件的插件。换个关键词或清除筛选。", "search")}</div>`;
+    },
+
+    filterRows(list) {
+      const root = $("#plugin-list");
+      if (!root) return;
+      const visible = new Map(list.map((p) => [p.name, p]));
+      for (const block of $$(".plugin-block", root)) {
+        let count = 0, on = 0;
+        for (const row of $$("[data-plugin]", block)) {
+          const plugin = visible.get(row.dataset.plugin);
+          if (row.hidden === !!plugin) row.hidden = !plugin;
+          if (plugin) {
+            count++;
+            if (plugin.on) on++;
+          }
+        }
+        if (block.hidden === !!count) block.hidden = !count;
+        if (!count) continue;
+        const stat = $(".list-title .num", block);
+        const text = on < count ? `${on} / ${count}` : String(count);
+        if (stat.textContent !== text) {
+          stat.textContent = text;
+          stat.setAttribute("aria-label", `共 ${count} 个插件，${on} 个已启用`);
+        }
+      }
+      $("#plugin-empty", root).hidden = !!list.length;
     },
 
     /** 只列真的有插件的分类；注册表里新出现、还没登记进分区的代号也要有一格。 */
@@ -2484,12 +2512,17 @@
       const list = this.visible();
       const focused = document.activeElement;
       const restored = focused?.closest?.("#plugin-status") ? focused.value : null;
-      put($("#plugin-list"), this.rows(list));
+      this.filterRows(list);
       if (!queryOnly) {
         put($("#plugin-status"), this.statusFilters());
         put($("#plugin-filters"), this.filters());
+        $("#plugin-categories")?.toggleAttribute("data-filtered", !!this.section);
       }
-      put($("#plugin-recent"), this.recentRow());
+      const recent = $("#plugin-recent");
+      if (!queryOnly || recent.hidden !== !!this.query.trim()) {
+        recent.hidden = !!this.query.trim();
+        put(recent, this.recentRow());
+      }
       if (restored !== null) {
         $(`#plugin-status input[value="${CSS.escape(restored)}"]`)?.focus({ preventScroll: true });
       }
@@ -2645,14 +2678,20 @@
       <div class="split"${attr(dual, "data-dual")}${attr(dual && detail && !(detail instanceof Error) && detail.panel === "gles", "data-workspace")}>
         <div class="split-list">
           <div class="plugin-toolbar">
-            <div class="search">${icon("search")}
-              <input class="input" id="plugin-search" type="search" placeholder="做什么？如：复读、撤回、开播"
-                aria-label="搜索插件、分类或指令" autocomplete="off" value="${plugins.query}">
-              <kbd class="search-key" aria-hidden="true">/</kbd>
+            <div class="plugin-find">
+              <div class="search">${icon("search")}
+                <input class="input" id="plugin-search" type="search" placeholder="搜索插件或指令"
+                  aria-label="搜索插件、分类或指令" autocomplete="off" enterkeyhint="search" value="${plugins.query}">
+                <kbd class="search-key" aria-hidden="true">/</kbd>
+              </div>
+              <button class="btn state btn-tonal" id="plugin-categories" type="button" aria-controls="plugin-filters"
+                aria-expanded="${bool(plugins.categoriesOpen)}"${attr(plugins.section, "data-filtered")}>
+                ${icon("tune")}分类
+              </button>
             </div>
             <div id="plugin-status">${plugins.statusFilters()}</div>
-            <div class="filter-grid" id="plugin-filters" role="group" aria-label="按用途筛选">${plugins.filters()}</div>
-            <div id="plugin-recent">${plugins.recentRow()}</div>
+            <div class="filter-grid" id="plugin-filters" role="group" aria-label="按用途筛选"${attr(!plugins.categoriesOpen, "hidden")}>${plugins.filters()}</div>
+            <div id="plugin-recent"${attr(plugins.query.trim(), "hidden")}>${plugins.recentRow()}</div>
           </div>
           <p class="section-meta plugin-count-line"${attr(!plugins.filtered(), "hidden")}>
             <span id="plugin-count" role="status">${plugins.summary(matches.length)}</span>
@@ -2956,7 +2995,7 @@
       maps: plugin.maps || {},
       defaults: plugin.defaults || {},
       config: plugin.config || {},
-      order: plugin.field_order || [],
+      order: new Map((plugin.field_order || []).map((key, i) => [key, i])),
       labels: plugin.labels || {},
       optionLabels: plugin.option_labels || {},
       depends: plugin.depends || {},
@@ -2976,10 +3015,7 @@
 
   /** 同一层里的先后：照配置参考里写的顺序（后端 field_order），没登记的按键名排在后面。 */
   function byOrder(ctx, base) {
-    const rank = (key) => {
-      const index = ctx.order.indexOf(starPath(ctx, base ? `${base}.${key}` : key));
-      return index < 0 ? Infinity : index;
-    };
+    const rank = (key) => ctx.order.get(starPath(ctx, base ? `${base}.${key}` : key)) ?? Infinity;
     return ([a], [b]) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0);
   }
 
@@ -3062,16 +3098,23 @@
     configs.set(plugin.name, ctx);
     const entries = Object.entries(plugin.config).filter(([key]) => key !== "enabled").sort(byOrder(ctx, ""));
     const field = ([key, value]) => configField(key, key, value, ctx);
-    const starts = sectionStarts[plugin.name];
+    const starts = owns(sectionStarts, plugin.name) ? sectionStarts[plugin.name] : null;
     const groups = [];
+    const tables = [];
+    let current;
     for (const entry of entries) {
       const [key, value] = entry;
-      if (isTable(value)) continue;
-      const title = starts && Object.hasOwn(starts, key) ? starts[key] : "";
-      if (title || !groups.length) groups.push({ title: title || "常规", items: [] });
-      groups.at(-1).items.push(entry);
+      if (isTable(value)) {
+        tables.push(entry);
+        continue;
+      }
+      const title = starts && owns(starts, key) ? starts[key] : "";
+      if (!current || (title && title !== current.title)) {
+        current = { title: title || "常规", items: [] };
+        groups.push(current);
+      }
+      current.items.push(entry);
     }
-    const tables = entries.filter(([, value]) => isTable(value));
     const leaves = (value) => (isTable(value) ? Object.values(value).reduce((sum, child) => sum + leaves(child), 0) : 1);
     return {
       count: entries.length,
@@ -3122,7 +3165,8 @@
 
     if (isTable(value) && mapSpec(ctx, path)) return mapEditor(path, key, value, mapSpec(ctx, path), ctx);
     if (isTable(value)) {
-      const children = Object.entries(value).sort((a, b) => fieldOrder(a, b) || byOrder(ctx, path)(a, b));
+      const compare = byOrder(ctx, path);
+      const children = Object.entries(value).sort((a, b) => fieldOrder(a, b) || compare(a, b));
       const hasMaster = typeof value.enabled === "boolean";
       const about = ctx.help[path];
       return h`<fieldset class="config-group" data-group="${path}" data-search="${`${path} ${labelOf(ctx, path)} ${about || ""}`.toLowerCase()}"${attr(hasMaster && !value.enabled, "data-off")}>
@@ -4231,16 +4275,9 @@
         put($("#plugin-status"), plugins.statusFilters());
         const head = $("#plugin-head-summary");
         if (head) head.textContent = plugins.headline();
-        // 正在按状态筛时，刚翻过的行可能已经不该出现：重画列表，焦点跟着走。
-        if (plugins.status) {
-          const inList = document.activeElement?.closest?.("#plugin-list");
-          put($("#plugin-list"), plugins.rows());
-          if (inList) {
-            const still = $(`#plugin-list [data-plugin="${CSS.escape(name)}"] [data-toggle]`);
-            if (still) still.focus({ preventScroll: true });
-            else $("#plugin-status input:checked")?.focus({ preventScroll: true });
-          }
-        }
+        const focusedRow = document.activeElement?.closest?.("#plugin-list [data-plugin]");
+        plugins.filterRows(plugins.visible());
+        if (focusedRow?.hidden) $("#plugin-status input:checked")?.focus({ preventScroll: true });
       }
     } catch (error) {
       report(error);
@@ -4281,7 +4318,7 @@
 
   /* 频道查询与微信收件人共用名册。原始 ID 只用于展示与复制，归一化只用于查找。 */
   const folded = (text) => String(text || "").normalize("NFKC").toLowerCase().replace(/[\s\u200b-\u200d\ufeff]+/g, "");
-  const platformTitle = (key) => Object.hasOwn(PLATFORM_NAMES, key) ? PLATFORM_NAMES[key] : key;
+  const platformTitle = (key) => owns(PLATFORM_NAMES, key) ? PLATFORM_NAMES[key] : key;
 
   function channelIndex(recent = [], platform = "") {
     const entries = new Map();
@@ -5258,7 +5295,10 @@
     const source = routes[index];
     const person = source.recipients[pos];
     const split = dest === "new";
-    const target = split ? { ...structuredClone(source), name:"", uid:glUid(), recipients:[] } : routes[Number(dest)];
+    const target = split ? {
+      ...source, name: "", uid: glUid(), recipients: [],
+      suppliers: [...source.suppliers], parts: [...source.parts], kinds: [...source.kinds],
+    } : routes[Number(dest)];
     if (!split && !await confirmAction({
       title: `将「${person.name || person.target}」移到「${glRouteTitle(target, Number(dest))}」？`,
       body: "保存后接收人会改用目标组的筛选、班次和开关。空组会自动移除。",
@@ -12107,6 +12147,7 @@
       const forced = prefs.mode === "light" || prefs.mode === "dark" ? prefs.mode : null;
       const scheme = $('meta[name="color-scheme"]');
       if (scheme) scheme.content = forced || "light dark";
+      document.documentElement.dataset.scheme = forced || "auto";
       for (const meta of $$('meta[name="theme-color"]')) {
         meta.dataset.base ??= meta.content;
         const dark = forced === "dark" || (!forced && /dark/.test(meta.media));
@@ -13041,6 +13082,12 @@
         hit.textContent = open ? "收起" : "展开";
         return;
       }
+      if ((hit = on("#plugin-categories"))) {
+        plugins.categoriesOpen = !plugins.categoriesOpen;
+        hit.setAttribute("aria-expanded", bool(plugins.categoriesOpen));
+        $("#plugin-filters").hidden = !plugins.categoriesOpen;
+        return;
+      }
       if ((hit = on("[data-section]"))) {
         plugins.chooseSection(hit.dataset.section);
         return;
@@ -13179,7 +13226,7 @@
               form.dataset.bot = String(Number(oldIndex) - 1);
               for (const node of [form, ...$$("*", form)]) {
                 for (const key of ["id", "for", "aria-controls", "aria-labelledby", "aria-describedby"]) {
-                  if (node.hasAttribute(key)) node.setAttribute(key, node.getAttribute(key).replaceAll(`bot-${oldIndex}-`, `bot-${form.dataset.bot}-`));
+                  if (node.hasAttribute(key)) node.setAttribute(key, node.getAttribute(key).split(`bot-${oldIndex}-`).join(`bot-${form.dataset.bot}-`));
                 }
               }
               $("[data-drop-bot]", form).dataset.dropBot = form.dataset.bot;
@@ -13448,6 +13495,13 @@
           $("#plugin-search").focus();
           return;
         }
+        if (event.key === "Enter" && target.id === "plugin-search" && !event.isComposing && plugins.query.trim()) {
+          event.preventDefault();
+          const matches = $$("#plugin-list [data-plugin]:not([hidden]) .item-link");
+          if (matches.length === 1) matches[0].click();
+          else matches[0]?.focus();
+          return;
+        }
         if (event.key === "Escape" && target.id === "plugin-search") {
           event.preventDefault();
           if (plugins.query) {
@@ -13460,7 +13514,7 @@
           return;
         }
         if (!typing && !target.closest(".split-detail") && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-          const links = $$("#plugin-list .item-link");
+          const links = $$("#plugin-list [data-plugin]:not([hidden]) .item-link");
           if (!links.length) return;
           const index = links.indexOf(document.activeElement);
           const next =
@@ -13659,7 +13713,7 @@
             form.dataset.refresh = "replace";
             snackbar(reply.message);
             await render({ quiet: true });
-            const back = index === "" ? $$('[data-bot]:not([data-bot=""])').at(-1) : $(`[data-bot="${CSS.escape(index)}"]`);
+            const back = index === "" ? $$('[data-bot]:not([data-bot=""])').pop() : $(`[data-bot="${CSS.escape(index)}"]`);
             if (back && wasOpen) setBotOpen(back, true);
             (back ? $("[data-bot-state]", back) : $("[data-add-bot]"))?.focus({ preventScroll: true });
           } catch (error) {

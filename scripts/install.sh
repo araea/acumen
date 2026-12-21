@@ -6,7 +6,7 @@ main() (
     umask 077
     local prefix=${PREFIX:-/data/data/com.termux/files/usr}
     local app=${ACUMEN_HOME:-} manifest=https://github.com/araea/acumen/releases/latest/download/update.json
-    local mirrors=("" https://gh-proxy.com/ https://cdn.gh-proxy.com/ https://gh.llkk.cc/ https://ghproxy.net/ https://ghfast.top/)
+    local mirrors=(https://120.26.241.127/bot-updates/acumen/ "" https://gh-proxy.com/ https://cdn.gh-proxy.com/ https://gh.llkk.cc/ https://ghproxy.net/ https://ghfast.top/)
     local home_file=$prefix/var/lib/acumen/home cli=$prefix/bin/acumen
     local tmp version url sha sig mirror current='' old_home='' swapped=0 started=0
 
@@ -59,9 +59,10 @@ MCowBQYDK2VwAyEAz36pzAfcVcFBl4t1IllicFoa7vM2zlfbIk8JGSha02M=
 -----END PUBLIC KEY-----
 KEY
     verified_manifest() {
-        local info
+        local info endpoint=$1$manifest
+        if [[ $1 == "${mirrors[0]}" ]]; then endpoint=${1}latest/update.json; fi
         info=$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 20 \
-            --max-filesize 65536 "$1$manifest") || return 1
+            --max-filesize 65536 "$endpoint") || return 1
         version=$(jq -er '.version' <<< "$info") && [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
         sha=$(jq -er '.sha256' <<< "$info") && [[ $sha =~ ^[a-f0-9]{64}$ ]] || return 1
         sig=$(jq -er '.signature' <<< "$info") || return 1
@@ -87,11 +88,15 @@ KEY
     else
         echo "正在下载知微 $version …"
         url="https://github.com/araea/acumen/releases/download/v$version/acumen-termux-aarch64.gz"
-        local got=0
+        local got=0 endpoint
         for mirror in "${mirrors[@]}"; do
+            endpoint=$mirror$url
+            if [[ $mirror == "${mirrors[0]}" ]]; then
+                endpoint=${mirror}v$version/acumen-termux-aarch64.gz
+            fi
             if curl -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 900 \
-                --speed-limit 49152 --speed-time 30 --progress-bar "$mirror$url" |
-                gzip -dc > "$tmp/acumen" 2>/dev/null &&
+                --speed-limit 49152 --speed-time 30 --max-filesize 134217728 --progress-bar "$endpoint" |
+                gzip -dc 2>/dev/null | head -c 268435457 > "$tmp/acumen" &&
                 [[ $(sha256sum < "$tmp/acumen" | cut -d' ' -f1) == "$sha" ]]; then
                 got=1
                 break
