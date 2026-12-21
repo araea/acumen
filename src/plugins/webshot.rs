@@ -117,15 +117,19 @@ pub fn live(ctx: &Context) -> serde_json::Value {
     } else {
         let recent = state::recent_count(window);
         vec![
-            format!(
-                "同一群友 {} 内重复发同一链接只截一次；其他群友 30 秒内转发同一链接也合并。",
-                human_window(window)
-            ),
+            dedup_same_user_line(window),
             format!("去重窗口内记着 {recent} 条已截链接；本次启动已跳过 {skipped} 条重复。"),
             "手动「截图」指令不受去重限制。".to_string(),
         ]
     };
     serde_json::json!({ "lines": lines })
+}
+
+fn dedup_same_user_line(window: u64) -> String {
+    format!(
+        "同一群友 {}内重复发同一链接只截一次；其他群友 30 秒内转发同一链接也合并。",
+        human_window(window)
+    )
 }
 
 fn human_window(seconds: u64) -> String {
@@ -1707,6 +1711,7 @@ mod tests {
         assert_eq!(human_window(30), "30 秒");
         assert_eq!(human_window(3_600), "1 小时");
         assert_eq!(human_window(90), "1 分 30 秒");
+        assert!(dedup_same_user_line(600).starts_with("同一群友 10 分钟内重复"));
     }
 
     /// 手动名单只关自动截图：名单内的群命中，名单外与私聊都不命中。
