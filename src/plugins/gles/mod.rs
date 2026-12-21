@@ -74,6 +74,8 @@ pub struct Config {
     /// 打印包生成后，同时把这份合并 PDF 也发到微信。
     /// 关掉就只留给手机 App，不在群里多一条文件消息。
     print_pack_push: bool,
+    /// 全部原单之后，按出库单顺序附黑白 A4 速查。每张排序单只附一份。
+    print_sort_guides: bool,
     /// 打印份数（1–5）：合并时每份排序单的页连续排几遍。
     /// 2 时打印包是左后、左后、右后、右后，现场按部位分好直接订。
     /// 看板件配送单是随货配送标签，无论这里填几，打印包里永远只排 1 份。
@@ -112,6 +114,7 @@ impl Default for Config {
             pdf_keep_days: 14,
             print_pack: true,
             print_pack_push: true,
+            print_sort_guides: true,
             print_copies: 1,
             print_pack_delay: 15,
             phone_notifications: false,
@@ -3167,6 +3170,7 @@ async fn load_pack_sources_split(
         facts.push((
             item.name.clone(),
             paper_index::Entry {
+                id: item.id.clone(),
                 path: item.path.clone(),
                 kind: item.kind.clone(),
                 supplier: item.supplier.clone(),
@@ -3242,7 +3246,7 @@ fn copies_text(copies: u32, items: &[PackItem]) -> String {
 
 /// 打印包文件名：出单时刻 + 份数 + 内容指纹。同一内容重推时名字不变，
 /// 内容变了（指纹不同）就是另一个包，不会被旧出纸记录误认成已打印。
-fn pack_name(created: i64, items: &[PackItem], copies: u32) -> String {
+fn pack_name(created: i64, items: &[PackItem], copies: u32, guides: &[Vec<u8>]) -> String {
     let stamp = chrono::DateTime::from_timestamp(created, 0)
         .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).expect("epoch"))
         .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).expect("东八区"))
@@ -3263,6 +3267,9 @@ fn pack_name(created: i64, items: &[PackItem], copies: u32) -> String {
         key.push_str(&item_copies(item, copies).to_string());
         key.push('\n');
     }
+    for guide in guides {
+        key.push_str(&format!("guide:{:x}\n", md5::compute(guide)));
+    }
     let hash = format!("{:x}", md5::compute(key.as_bytes()));
     // 只有真的存在会重复排版的排序单时才在文件名里标 ×N；
     // 全是配送单时实际每份只出 1 张，写 ×N 会让现场误认。
@@ -3271,8 +3278,9 @@ fn pack_name(created: i64, items: &[PackItem], copies: u32) -> String {
     } else {
         String::new()
     };
+    let suffix = if guides.is_empty() { "" } else { "-含速查" };
     format!(
-        "知微打印包-{stamp}-{}份{tag}-{}.pdf",
+        "知微打印包-{stamp}-{}份{tag}{suffix}-{}.pdf",
         items.len(),
         &hash[..8.min(hash.len())]
     )
@@ -3597,6 +3605,7 @@ async fn drain_pdfs(c: &Config, route: &Subscription) -> Result<usize> {
         // 文件已经原子落盘，就把认单事实写给 App。索引写失败只降级显示，
         // 不影响接下来的微信发送与打印。
         let fact = paper_index::Entry {
+            id: id.clone(),
             path: stored.path.clone(),
             kind: pending.kind.clone(),
             supplier: pending.supplier.clone(),
@@ -3688,6 +3697,7 @@ static PACKING: Mutex<()> = Mutex::const_new(());
 struct BuiltPack {
     name: String,
     pages: u32,
+    guide_count: usize,
     created: i64,
     items: Vec<PackItem>,
     size: u64,
@@ -3766,11 +3776,41 @@ async fn retire_superseded(root: &Path, state: Option<&PrintState>, keep: &str) 
     retired
 }
 
+fn guide_ids(items: &[PackItem]) -> Vec<&str> {
+    items.iter().filter(|it| !is_delivery_item(it)).map(|it| it.id.as_str()).collect()
+}
+
+/// 自动与手动合包必须采用相同的顺序、份数和速查选项。失败交给原有重试流程。
+async fn build_pack(
+    c: &Config,
+    root: &Path,
+    items: &[PackItem],
+    blobs: Vec<Vec<u8>>,
+    t: i64,
+    print_state: Option<&PrintState>,
+) -> Result<BuiltPack> {
+    let mut guides = Vec::new();
+    if c.print_sort_guides {
+        let ids = guide_ids(items);
+        for batch in ids.chunks(64) {
+            ensure!(
+                batch.iter().all(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric())),
+                "排序单编号无效"
+            );
+            let bytes = fetch_document(c, &format!("api/sort-guide/{}", batch.join(",")), true)
+                .await.map_err(|error| anyhow!("排序速查未取齐（{error}），可关闭速查后重试"))?;
+            guides.push(bytes);
+        }
+    }
+    ensure_pack_file(root, items, blobs, guides, copies(c), t, print_state).await
+}
+
 /// 合并并写出打印包，或复用内容相同的现成包；返回包名、页数与清单事实。
 async fn ensure_pack_file(
     root: &Path,
     items: &[PackItem],
     blobs: Vec<Vec<u8>>,
+    guides: Vec<Vec<u8>>,
     copies: u32,
     t: i64,
     print_state: Option<&PrintState>,
@@ -3783,7 +3823,8 @@ async fn ensure_pack_file(
         .filter(|created| *created > 0)
         .min()
         .unwrap_or(t);
-    let name = pack_name(created, items, copies);
+    let name = pack_name(created, items, copies, &guides);
+    let guide_count = if guides.is_empty() { 0 } else { guide_ids(items).len() };
     let file = root.join("打印包").join(&name);
     let mut pages = existing_pack_pages(root, &name).await;
     let fresh = pages.is_none();
@@ -3795,6 +3836,7 @@ async fn ensure_pack_file(
             .iter()
             .zip(blobs)
             .map(|(item, bytes)| (bytes, item_copies(item, copies)))
+            .chain(guides.into_iter().map(|bytes| (bytes, 1)))
             .collect();
         let merged = tokio::task::spawn_blocking(move || merge::merge_with_copies(inputs))
             .await
@@ -3811,6 +3853,7 @@ async fn ensure_pack_file(
         created,
         pages,
         copies,
+        guide_count,
         items: items
             .iter()
             .map(|item| paper_index::PackItemEntry {
@@ -3839,6 +3882,7 @@ async fn ensure_pack_file(
     retire_superseded(root, print_state, &name).await;
     Ok(BuiltPack {
         name,
+        guide_count,
         pages,
         created,
         items: items.to_vec(),
@@ -3881,11 +3925,11 @@ async fn sync_pending_pack(
         return Err(anyhow!("可合纸单不足两份，{name} 暂不可用（{error}）"));
     }
     let print_state = read_print_state().await;
-    let mut pack = ensure_pack_file(
+    let mut pack = build_pack(
+        c,
         &root,
         &loaded,
         blobs,
-        copies(c),
         t,
         print_state.as_ref(),
     )
@@ -4185,15 +4229,19 @@ async fn fetch_pdf(c: &Config, id: &str) -> Result<Vec<u8>> {
         !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()),
         "出库单编号无效"
     );
-    let url = base(&c.site_url)?.join(&format!("api/pdf/{id}"))?;
+    fetch_document(c, &format!("api/pdf/{id}"), false).await
+}
+
+async fn fetch_document(c: &Config, path: &str, guide: bool) -> Result<Vec<u8>> {
+    let url = base(&c.site_url)?.join(path)?;
     for attempt in 0..2 {
-        let response = HTTP
-            .as_ref()
-            .map_err(|_| anyhow!("HTTPS 客户端未就绪"))?
-            .post(url.clone())
-            .bearer_auth(&c.access_token)
-            .header(reqwest::header::CONTENT_LENGTH, "0")
-            .body(Vec::new())
+        let client = HTTP.as_ref().map_err(|_| anyhow!("HTTPS 客户端未就绪"))?;
+        let request = if guide {
+            client.get(url.clone()).header("X-Requested-With", "XMLHttpRequest")
+        } else {
+            client.post(url.clone()).header(reqwest::header::CONTENT_LENGTH, "0").body(Vec::new())
+        };
+        let response = request.bearer_auth(&c.access_token)
             .timeout(Duration::from_secs(60))
             .send()
             .await
@@ -5271,11 +5319,11 @@ async fn run_print_command(
         }
     };
     let print_state = read_print_state().await;
-    let pack = match ensure_pack_file(
+    let pack = match build_pack(
+        c,
         &root,
         &items,
         blobs,
-        copies(c),
         t,
         print_state.as_ref(),
     )
@@ -5342,8 +5390,13 @@ fn pack_command_text(pack: &BuiltPack, copies: u32, scope_label: &str) -> String
         .map(|(part, count)| format!("{part} {count} 份"))
         .collect::<Vec<_>>()
         .join("、");
+    let guide_note = if pack.guide_count > 0 {
+        format!("\n包尾附 {} 份黑白 A4 排序速查，每单一份。", pack.guide_count)
+    } else {
+        String::new()
+    };
     format!(
-        "已按「{}」合并 {} 份待出库纸单（{} 页 · {} · {} KB）。\n包含：{}\n已发到本会话，点开只按一次「开始打印」。",
+        "已按「{}」合并 {} 份待出库纸单（{} 页 · {} · {} KB）。\n包含：{}{guide_note}\n已发到本会话，点开只按一次「开始打印」。",
         scope_label,
         pack.items.len(),
         pack.pages,
@@ -6866,7 +6919,7 @@ mod tests {
         let blobs = load_pack_sources(&config, &root, &mut items).await.unwrap();
         assert_eq!(blobs.len(), 2);
         assert!(items.iter().all(|item| item.size > 1024 && !item.digest.is_empty()));
-        let first = ensure_pack_file(&root, &items, blobs.clone(), 2, 1797305000, None)
+        let first = ensure_pack_file(&root, &items, blobs.clone(), vec![], 2, 1797305000, None)
             .await
             .unwrap();
         assert!(first.fresh);
@@ -6881,7 +6934,7 @@ mod tests {
         assert_eq!(manifest.items[0].id, "101");
         assert_eq!(manifest.items[0].mtime, items[0].mtime);
         // 同一批内容再同步一次：复用现成文件，不重新合并，名字不变。
-        let again = ensure_pack_file(&root, &items, blobs, 2, 1797305100, None)
+        let again = ensure_pack_file(&root, &items, blobs, vec![], 2, 1797305100, None)
             .await
             .unwrap();
         assert!(!again.fresh);
@@ -6898,7 +6951,7 @@ mod tests {
         );
         three.push(third.clone());
         let blobs = load_pack_sources(&config, &root, &mut three).await.unwrap();
-        let superset = ensure_pack_file(&root, &three, blobs, 2, 1797305200, None)
+        let superset = ensure_pack_file(&root, &three, blobs, vec![], 2, 1797305200, None)
             .await
             .unwrap();
         assert_ne!(superset.name, first.name);
@@ -6934,7 +6987,7 @@ mod tests {
         std::fs::write(root.join("2026-12").join(&other[0].name), sample_pdf("five")).unwrap();
         std::fs::write(root.join("2026-12").join(&other[1].name), sample_pdf("six")).unwrap();
         let blobs = load_pack_sources(&config, &root, &mut other).await.unwrap();
-        let incremental = ensure_pack_file(&root, &other, blobs, 2, 1797305300, None)
+        let incremental = ensure_pack_file(&root, &other, blobs, vec![], 2, 1797305300, None)
             .await
             .unwrap();
         assert!(root.join("打印包").join(&superset.name).is_file(), "增量包不删无关旧包");
@@ -6972,7 +7025,7 @@ mod tests {
         ];
         let config = super::Config::default();
         let blobs = load_pack_sources(&config, &root, &mut items).await.unwrap();
-        let pack = ensure_pack_file(&root, &items, blobs, 3, 1797305000, None)
+        let pack = ensure_pack_file(&root, &items, blobs.clone(), vec![], 3, 1797305000, None)
             .await
             .unwrap();
         // 排序单 1 页 × 3 份，配送单 1 页 × 1 份：共 4 页。
@@ -6983,6 +7036,16 @@ mod tests {
         assert!(text.contains("按「未打印」合并"), "{text}");
         let manifests = super::paper_index::packs(&root).await.unwrap();
         assert_eq!(manifests[&pack.name].pages, 4);
+        assert!(config.print_sort_guides);
+        assert_eq!(super::guide_ids(&items), vec!["101"]);
+        let guided = ensure_pack_file(&root, &items, blobs, vec![sample_pdf("guide")],
+                                      3, 1797305000, None).await.unwrap();
+        assert_eq!(guided.pages, 5);
+        assert_ne!(pack.name, guided.name);
+        assert_eq!(guided.items.len(), 2);
+        assert_eq!(guided.guide_count, 1);
+        assert!(pack_command_text(&guided, 3, "未打印").contains("包尾附 1 份"));
+        assert_eq!(super::paper_index::packs(&root).await.unwrap()[&guided.name].guide_count, 1);
         // 全是配送单时：即使配置 3 份，包里仍每份一张，包名也不写 ×3。
         let only_delivery = vec![items[1].clone(), PackItem {
             id: "203".into(),
@@ -6992,8 +7055,9 @@ mod tests {
             created: 1797304046,
             ..Default::default()
         }];
-        let name = pack_name(1797304045, &only_delivery, 3);
+        let name = pack_name(1797304045, &only_delivery, 3, &[]);
         assert!(!name.contains('×'), "{name}");
+        assert!(super::guide_ids(&only_delivery).is_empty());
         assert_eq!(copies_text(3, &only_delivery), "配送单固定 1 份");
         assert_eq!(item_copies(&items[0], 3), 3);
         assert_eq!(item_copies(&items[1], 3), 1);
@@ -7015,7 +7079,7 @@ mod tests {
         ];
         let config = super::Config::default();
         let blobs = load_pack_sources(&config, &root, &mut ab).await.unwrap();
-        let old = ensure_pack_file(&root, &ab, blobs, 1, 1797305000, None)
+        let old = ensure_pack_file(&root, &ab, blobs, vec![], 1, 1797305000, None)
             .await
             .unwrap();
         let old_file = root.join("打印包").join(&old.name);
@@ -7035,7 +7099,7 @@ mod tests {
             .collect(),
             ..Default::default()
         };
-        let new_pack = ensure_pack_file(&root, &abc, blobs.clone(), 1, 1797305100, Some(&pinned))
+        let new_pack = ensure_pack_file(&root, &abc, blobs.clone(), vec![], 1, 1797305100, Some(&pinned))
             .await
             .unwrap();
         assert!(old_file.is_file(), "App 正在预览的旧包不删");

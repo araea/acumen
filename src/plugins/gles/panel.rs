@@ -160,6 +160,7 @@ pub async fn overview(ctx: &Context) -> Value {
         "print_pack": c.print_pack,
         "print_pack_push": c.print_pack_push,
         "print_copies": c.print_copies,
+        "print_sort_guides": c.print_sort_guides,
         "print_pack_delay": c.print_pack_delay,
         "phone_notifications": c.phone_notifications,
         "push_format": c.push_format,
@@ -179,6 +180,7 @@ pub async fn overview(ctx: &Context) -> Value {
             "period_times": ["07:06"],
             "report_gap_minutes": 3,
             "print_copies": 1,
+            "print_sort_guides": true,
             "print_pack_delay": 15,
             "push_format": "image",
             "report_format": "image",
@@ -206,6 +208,7 @@ pub struct Save {
     pub print_pack: bool,
     pub print_pack_push: bool,
     pub print_copies: i64,
+    pub print_sort_guides: Option<bool>,
     pub print_pack_delay: i64,
     pub phone_notifications: bool,
     pub push_format: String,
@@ -313,6 +316,9 @@ pub async fn save(ctx: &Context, body: Save) -> Result<Value, String> {
             "print_pack_push".into(),
             Toml::Boolean(body.print_pack_push),
         );
+        if let Some(enabled) = body.print_sort_guides {
+            table.insert("print_sort_guides".into(), Toml::Boolean(enabled));
+        }
         if body.print_copies != 0 {
             table.insert("print_copies".into(), Toml::Integer(body.print_copies));
         }

@@ -23,6 +23,8 @@ const VERSION: i64 = 2;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Entry {
+    /// 站点原单与速查共用的出库单 ID。
+    pub id: String,
     /// 相对 `知微纸单` 的路径：`2026-12/美辰-雾灯-第12序-看板….pdf`。
     pub path: String,
     /// `board`（排序单）或 `delivery`（看板件配送单）。
@@ -55,7 +57,8 @@ impl Entry {
     /// 除写入时刻外完全相同：轮询合并重算同一份事实时不重写索引，
     /// 避免 App 的索引缓存白白失效。
     fn same_fact(&self, other: &Self) -> bool {
-        self.path == other.path
+        self.id == other.id
+            && self.path == other.path
             && self.kind == other.kind
             && self.supplier == other.supplier
             && self.suppliers == other.suppliers
@@ -85,6 +88,8 @@ pub(crate) struct PackEntry {
     pub pages: u32,
     /// 合并时每份纸单排了几份；旧索引没有这一项时按 1 算。
     pub copies: u32,
+    /// 包尾速查对应多少张排序单，续页不重复计数。
+    pub guide_count: usize,
     pub items: Vec<PackItemEntry>,
     /// 这条清单写入时刻（Unix 秒）。
     pub at: i64,
@@ -96,6 +101,7 @@ impl PackEntry {
             && self.created == other.created
             && self.pages == other.pages
             && self.copies == other.copies
+            && self.guide_count == other.guide_count
             && self.items.len() == other.items.len()
             && self.items.iter().zip(&other.items).all(|(left, right)| {
                 left.id == right.id
@@ -439,6 +445,7 @@ mod tests {
             created: now(),
             pages: 3,
             copies: 2,
+            guide_count: 0,
             items: vec![PackItemEntry {
                 id: "1".into(),
                 name: "美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf".into(),
