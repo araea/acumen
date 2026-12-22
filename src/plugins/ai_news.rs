@@ -23,8 +23,12 @@
 //! 都按事件出卡，引用提取还能取到其它信源的链接。配置 `fold_same_event` 可关。
 //!
 //! **定时档**：日报、精选速递、热点榜按固定排期推送，负责节奏与总结。
-//! 两条线分别去重：实时线不漏资讯，定时线仍可把其中的精选内容做成回顾；
-//! 同一条内容不会在同一条推送线上反复出现。
+//! 两条线共享已送达口径：实时线发过的事件，速递不会重复发一遍；
+//! 关闭实时快报的目标由速递承担整点精选补发。
+//!
+//! 额度重置提醒（`resets.rs`）单独跟踪 AIHOT 2.0 的 Codex / Claude / Antigravity /
+//! Grok Bot / MiniMax 额度重置，新预告与确认落地各提醒一次，与实时快报共用目标开关。
+//! 价格榜（`/ai价格榜`）读 AIHOT 官方 Markdown 版的价格对比与分类价格页。
 //!
 //! 默认排期（可在配置或 `/设置` 中调整）。时间点与 `stats` 插件的统计推送
 //! 整体错峰，任何一档都不与发言排行榜 / 数据分析撞在同一分钟：
@@ -63,6 +67,8 @@
 //!   /ai周报 [期号]       最新一期 AI 周报；写明期号（2026-W41）取那一周的
 //!   /ai月报 [月份]       最新一期 AI 月报；写明月份（2026-09）取那个月的
 //!   /ai模型榜 [编程|科研|专业办公|知识问答]   AIHOT 大模型排行榜（AIHOT 评分 Top N）
+//!   /ai价格榜 [综合|编程|科研|专业办公|知识问答]  AIHOT 大模型 API 价格对比（折算价、输入输出缓存价）
+//!   /ai重置 [供应商] [序号]  最近 7 天与待生效的额度重置；供应商：Codex / Claude / Antigravity / Grok Bot / MiniMax
 //!   /ai搜索 <关键词>     按关键词检索
 //!   （提取无需指令：引用资讯图片后直接回复 `0` 全部 / `2` / `1,3-5` 即可）
 //!   /ai推送添加 <群|私聊> <ID> · /ai推送删除 <群|私聊> <ID>
@@ -100,6 +106,7 @@ pub mod leaderboard;
 mod pusher;
 mod realtime;
 mod render;
+mod resets;
 mod state;
 
 use pusher::Payload;
@@ -211,6 +218,11 @@ pub struct AiNewsConfig {
     pub realtime_muted_groups: Vec<String>,
     /// 只收定时档、不收实时快报的私聊目标
     pub realtime_muted_private_users: Vec<String>,
+    /// 额度重置提醒：跟踪 Codex / Claude / Antigravity / Grok Bot / MiniMax 的额度重置预告与确认。
+    /// 与实时快报共用目标开关、静默时段与免打扰设置。
+    pub resets_enabled: bool,
+    /// 额度重置接口的轮询间隔（分钟）。官方建议每 10 分钟带 If-None-Match 轮询一次。
+    pub reset_check_minutes: u64,
     /// 按目标覆盖分类与静默时段；群聊键沿用群号，私聊键使用 `private:<QQ号>`
     pub group_preferences: HashMap<String, GroupPreference>,
 
@@ -311,6 +323,14 @@ fn default_realtime_max_items() -> usize {
 fn default_realtime_max_per_hour() -> u32 {
     60
 }
+
+fn default_resets_enabled() -> bool {
+    true
+}
+
+fn default_reset_check_minutes() -> u64 {
+    10
+}
 fn default_quiet_start() -> String {
     String::new()
 }
@@ -372,6 +392,8 @@ impl Default for AiNewsConfig {
             realtime_max_age_minutes: default_realtime_max_age(),
             realtime_max_items: default_realtime_max_items(),
             realtime_max_per_hour: default_realtime_max_per_hour(),
+            resets_enabled: default_resets_enabled(),
+            reset_check_minutes: default_reset_check_minutes(),
             realtime_quiet_start: default_quiet_start(),
             realtime_quiet_end: default_quiet_end(),
             realtime_muted_groups: Vec::new(),
@@ -550,6 +572,7 @@ static SCHEDULED: AtomicBool = AtomicBool::new(false);
 pub fn init(ctx: Context) -> BoxFuture<'static, Result<(), PluginError>> {
     Box::pin(async move {
         state::preload().await;
+        resets::preload().await;
 
         let config = load_config(&ctx);
         if config.targets().is_empty() {
@@ -625,6 +648,8 @@ pub fn on_connected(
         // 实时快报：轮询任务常驻，开关与参数在每次节拍时重新读取，
         // 所以这里不看 realtime_enabled——关掉再打开无需重启
         realtime::spawn(&ctx, &writer);
+        // 额度重置提醒：独立轮询任务，同样运行时可开关
+        resets::spawn(&ctx, &writer);
 
         Ok(Some(ctx))
     })
@@ -863,6 +888,10 @@ pub fn handle(
             "ai模型排行榜",
             "ai模型榜",
             "ai大模型排行榜",
+            "ai模型价格榜",
+            "ai模型价格",
+            "ai价格对比",
+            "ai价格榜",
             "模型排行榜",
             "模型榜",
             "ai搜索",
@@ -872,6 +901,9 @@ pub fn handle(
             "ai日报",
             "ai周报",
             "ai月报",
+            "ai额度重置",
+            "ai重置卡",
+            "ai重置",
         ] {
             let Some(matched) = match_command(&ctx, trigger) else {
                 continue;
@@ -888,6 +920,12 @@ pub fn handle(
                 "ai月报" => query_report(&config, api::ReportKind::Monthly, &arg, &prefix).await,
                 "ai模型排行榜" | "ai模型榜" | "ai大模型排行榜" | "模型排行榜" | "模型榜" => {
                     query_models(&config, &arg, &prefix).await
+                }
+                "ai模型价格榜" | "ai模型价格" | "ai价格对比" | "ai价格榜" => {
+                    query_prices(&config, &arg, &prefix).await
+                }
+                "ai额度重置" | "ai重置卡" | "ai重置" => {
+                    query_resets(&config, &arg, &prefix).await
                 }
                 _ => query_brief(&config, current_target.as_ref(), &arg, &prefix).await,
             };
@@ -1371,6 +1409,150 @@ async fn query_models(config: &AiNewsConfig, arg: &str, prefix: &str) -> Payload
     }
 }
 
+/// 价格榜：AIHOT 价格对比页的官方 Markdown 版，按能力分类看折算价与输入输出价。
+async fn query_prices(config: &AiNewsConfig, arg: &str, prefix: &str) -> Payload {
+    let Some(category) = leaderboard::parse_category(arg) else {
+        let names: Vec<&str> = leaderboard::CATEGORIES
+            .iter()
+            .map(|(_, label, _)| *label)
+            .collect();
+        return notice(format!(
+            "❌ 没有「{}」这个价格榜\n用法：{prefix}ai价格榜 [{}]，不带参数是综合榜",
+            arg.trim(),
+            names[1..].join("|")
+        ));
+    };
+    let max_items = config.leaderboard_max_items.clamp(1, 30);
+    match leaderboard::fetch_prices_cached(
+        category,
+        config.request_timeout_seconds,
+        config.leaderboard_cache_minutes,
+    )
+    .await
+    {
+        Ok(board) if !board.entries.is_empty() => {
+            let rendered = render::render_prices(&board, max_items);
+            let html = card::prices_card(
+                &board,
+                max_items,
+                card::resolve_theme(&config.card_theme),
+            );
+            Payload::build(config, rendered, Some(html)).await
+        }
+        Ok(_) => notice("📭 AIHOT 价格榜当前没有可展示的模型"),
+        Err(e) => {
+            warn!(target: LOG_TARGET, "查询模型价格榜失败: {}", e);
+            notice(format!("❌ 获取 AI 大模型价格榜失败：{e}"))
+        }
+    }
+}
+
+/// 额度重置：`/ai重置` 看五家最近动态；`/ai重置 <供应商> [序号]` 看某一家或展开某一条
+async fn query_resets(config: &AiNewsConfig, arg: &str, prefix: &str) -> Payload {
+    let tokens: Vec<&str> = arg.split_whitespace().collect();
+    let names: Vec<&str> = resets::PROVIDERS.iter().map(|provider| provider.name).collect();
+    let usage = || {
+        format!(
+            "❌ 认不出「{}」\n用法：{prefix}ai重置 [{}] [序号]\n不带参数看五家最近 7 天与待生效的额度重置",
+            arg.trim(),
+            names.join("|")
+        )
+    };
+
+    let (provider_filter, index) = match tokens.as_slice() {
+        [] => (None, None),
+        [first, rest @ ..] => {
+            let Some(provider) = resets::parse_provider(first) else {
+                return notice(usage());
+            };
+            let index = match rest {
+                [] => None,
+                [raw] => match raw.trim_start_matches('#').parse::<usize>() {
+                    Ok(n) if n >= 1 => Some(n),
+                    _ => return notice(format!("❌ 序号「{}」无效\n写成从 1 开始的整数", raw)),
+                },
+                _ => return notice(usage()),
+            };
+            (Some(provider), index)
+        }
+    };
+
+    let (items, errors) = if let Some(provider) = provider_filter {
+        match resets::fetch_provider_events(provider, config.request_timeout_seconds).await {
+            Ok(events) => (
+                events.into_iter().map(|event| (provider, event)).collect::<Vec<_>>(),
+                Vec::new(),
+            ),
+            Err(e) => {
+                warn!(target: LOG_TARGET, "查询 {} 额度重置失败: {}", provider.name, e);
+                return notice(format!("❌ 获取 {} 额度重置失败：{e}", provider.name));
+            }
+        }
+    } else {
+        resets::fetch_all_events(config.request_timeout_seconds).await
+    };
+    if !errors.is_empty() {
+        warn!(target: LOG_TARGET, "部分额度重置来源失败: {}", errors.join("；"));
+    }
+
+    if items.is_empty() {
+        let scope = provider_filter.map_or("", |provider| provider.name);
+        let extra = if errors.is_empty() {
+            String::new()
+        } else {
+            format!("\n部分来源失败：{}", errors.join("；"))
+        };
+        return notice(format!(
+            "📭 最近 7 天没有{scope}待生效或已确认的额度重置{extra}"
+        ));
+    }
+
+    if let Some(n) = index {
+        let Some((provider, event)) = items.get(n - 1) else {
+            return notice(format!(
+                "❌ 序号 {n} 超出范围，当前共有 {} 条额度重置",
+                items.len()
+            ));
+        };
+        let rendered = render::render_reset_event(provider, event);
+        let html = card::reset_event_card(
+            provider,
+            event,
+            card::resolve_theme(&config.card_theme),
+        );
+        return Payload::build(config, rendered, Some(html)).await;
+    }
+
+    if provider_filter.is_some()
+        && items.len() == 1
+        && let Some((provider, event)) = items.first()
+    {
+        let rendered = render::render_reset_event(provider, event);
+        let html = card::reset_event_card(
+            provider,
+            event,
+            card::resolve_theme(&config.card_theme),
+        );
+        return Payload::build(config, rendered, Some(html)).await;
+    }
+
+    // 卡片最多列 12 条，避免历史上攒下很多条时拉成一张长图
+    let shown = &items[..items.len().min(12)];
+    let refs: Vec<(&'static resets::ProviderInfo, &resets::ResetEvent)> =
+        shown.iter().map(|(provider, event)| (*provider, event)).collect();
+    let heading = match provider_filter {
+        Some(provider) => format!("AIHOT 额度重置 · {} · 共 {} 条", provider.name, shown.len()),
+        None => format!("AIHOT 额度重置动态 · 共 {} 条", shown.len()),
+    };
+    let rendered = render::render_reset_events(&heading, &refs);
+    let html = card::reset_list_card(
+        provider_filter,
+        &refs,
+        card::resolve_theme(&config.card_theme),
+    );
+    Payload::build(config, rendered, Some(html)).await
+}
+
 async fn query_search(config: &AiNewsConfig, arg: &str, prefix: &str) -> Payload {
     let parsed = match parse_search_args(arg) {
         Ok(parsed) => parsed,
@@ -1455,7 +1637,11 @@ async fn handle_push_admin(
             ),
             None => None,
         };
-        return render_status(ctx, &config, target.as_ref(), pending);
+        let pending_resets = match &target {
+            Some(target) => Some(resets::pending_count(target.state_id()).await),
+            None => None,
+        };
+        return render_status(ctx, &config, target.as_ref(), pending, pending_resets);
     }
 
     if trigger == "ai实时模式" {
@@ -1565,12 +1751,16 @@ async fn handle_push_admin(
             })
             .await;
             match result {
-                Ok(_) => format!("✅ 已删除 {target} 的 AI 资讯推送权限"),
+                Ok(_) => {
+                    resets::clear_pending(target.state_id()).await;
+                    format!("✅ 已删除 {target} 的 AI 资讯推送权限")
+                }
                 Err(e) => format!("❌ 保存配置失败：{e}"),
             }
         }
         "ai推送重置" => {
             state::reset_group(target.state_id()).await;
+            resets::clear_pending(target.state_id()).await;
             format!(
                 "✅ 已清空 {target} 的推送去重记录，下次推送会重新发送近期资讯。\
                  实时快报会重新建立基线，只推此刻之后的新资讯"
@@ -1868,6 +2058,7 @@ fn render_status(
     config: &AiNewsConfig,
     target: Option<&PushTarget>,
     pending_items: Option<usize>,
+    pending_resets: Option<usize>,
 ) -> String {
     let prefix = get_prefixes(ctx)
         .first()
@@ -1939,6 +2130,16 @@ fn render_status(
         out.push_str("已停用　实时快报，只按下方排期推送\n");
     }
 
+    out.push_str("\n额度重置提醒\n");
+    if config.resets_enabled {
+        out.push_str(&format!("已启用，新预告与确认落地各提醒一次\n   覆盖 Codex / Claude / Antigravity / Grok Bot / MiniMax · 每 {} 分钟检查\n   与实时快报共用目标开关与静默 · {prefix}ai重置 手动查看\n", config.reset_check_minutes.clamp(resets::MIN_CHECK_MINUTES, 60)));
+        if let Some(pending) = pending_resets {
+            out.push_str(&format!("   待发提醒：{pending} 条\n"));
+        }
+    } else {
+        out.push_str("已停用\n");
+    }
+
     out.push_str("\n定时推送\n");
     out.push_str(&format!(
         "{}　AI 日报　{}\n",
@@ -2004,7 +2205,7 @@ fn render_status(
     }
     out.push('\n');
     out.push_str(&format!(
-        "引用卡片回复 0全部/序号 提取\n   {prefix}ai资讯 [分类] [时间窗] · {prefix}ai热点 [名次] · {prefix}ai日报 · {prefix}ai周报 · {prefix}ai月报（可带期号）\n   {prefix}ai模型榜 [编程|科研|专业办公|知识问答] · {prefix}ai搜索 <关键词>\n   {prefix}ai推送添加/删除 <群|私聊> <ID>\n   {prefix}ai推送列表 · {prefix}ai实时开启/关闭 · {prefix}ai实时模式 精选|全部\n   {prefix}ai分类 · {prefix}ai静默\n"
+        "引用卡片回复 0全部/序号 提取\n   {prefix}ai资讯 [分类] [时间窗] · {prefix}ai热点 [名次] · {prefix}ai日报 · {prefix}ai周报 · {prefix}ai月报（可带期号）\n   {prefix}ai模型榜 [编程|科研|专业办公|知识问答] · {prefix}ai搜索 <关键词>\n   {prefix}ai推送添加/删除 <群|私聊> <ID>\n   {prefix}ai推送列表 · {prefix}ai实时开启/关闭 · {prefix}ai实时模式 精选|全部\n   {prefix}ai价格榜 [分类] · {prefix}ai重置 [供应商] [序号]\n   {prefix}ai分类 · {prefix}ai静默\n"
     ));
     out.push_str(api::ATTRIBUTION);
     out

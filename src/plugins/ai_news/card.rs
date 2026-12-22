@@ -24,7 +24,8 @@
 
 use super::api::{HotTopic, Item, Report, ReportItem, Story, category_label};
 use super::cluster::{Cluster, overlap};
-use super::leaderboard::Board;
+use super::leaderboard::{Board, PriceBoard, compact_price};
+use super::resets::{ProviderInfo, ResetEvent, status_label};
 use super::render::models_meta;
 use super::render::{
     Digest, RenderOptions, STORY_NEIGHBORS, STORY_TIMELINE, clip, digest, fmt_time,
@@ -47,6 +48,8 @@ const BRIEF: Accent = Accent("seed-brief");
 const HOT: Accent = Accent("seed-hot");
 const DAILY: Accent = Accent("seed-daily");
 const MODELS: Accent = Accent("seed-models");
+const RESET: Accent = Accent("seed-reset");
+const PRICE: Accent = Accent("seed-price");
 
 /// 最终用于截图的主题。`auto` 在 07:00—18:59 使用日读，其余时间使用夜读。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,6 +248,45 @@ body{width:608px}
 .mark{width:5px;height:5px;margin-right:18px;flex:0 0 5px;border-radius:50%;
   background:color-mix(in srgb,var(--md-sys-color-primary) 70%,transparent);
   box-shadow:9px 0 0 var(--md-sys-color-outline),18px 0 0 var(--md-sys-color-outline-variant)}
+
+/* —— 额度重置 ——
+   状态与排期是这张图最先要回答的两件事：一颗实心状态胶囊 + 一块淡主色的排期牌，
+   都在正文列里与其它卡共用左右缘。官方消息与时间线沿用条目与栏目组件。 */
+.rh{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin-top:var(--md-space-4)}
+.rpill{display:inline-flex;align-items:center;padding:4px 13px;border-radius:var(--md-shape-full);
+  background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container);
+  font-size:var(--md-type-label-large-size);line-height:1.45;font-weight:800}
+.rpill.confirmed{background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary)}
+.rpill.soft{background:var(--md-sys-color-secondary-container);color:var(--md-sys-color-on-secondary-container)}
+.rwho{font-size:var(--md-type-label-large-size);font-weight:800;color:var(--md-sys-color-primary)}
+.rcond{font-size:var(--md-type-label-medium-size);line-height:1.5;color:var(--md-sys-color-on-surface-variant)}
+.rwhen{margin-top:var(--md-space-4);padding:var(--md-space-4) var(--md-space-5);border-radius:var(--md-shape-l);
+  background:var(--md-sys-color-primary-tint);border:1px solid var(--md-sys-color-primary-line)}
+.dark .rwhen{background:var(--md-sys-color-primary-tint-strong)}
+.rwhen b{display:block;font-size:var(--md-type-label-medium-size);line-height:1.5;font-weight:800;
+  letter-spacing:.06em;color:var(--md-sys-color-primary)}
+.rwhen .t{margin-top:3px;font-size:var(--md-type-title-large-size);line-height:1.4;font-weight:800;
+  color:var(--md-sys-color-on-surface);text-wrap:pretty}
+.rwhen .s{margin-top:4px;font-size:var(--md-type-label-medium-size);line-height:1.55;
+  color:var(--md-sys-color-on-surface-variant)}
+.rtime{display:flex;width:fit-content;margin-top:var(--md-space-2);padding:3px 11px;border-radius:var(--md-shape-full);
+  background:var(--md-sys-color-primary-tint);color:var(--md-sys-color-primary);
+  font-size:var(--md-type-label-medium-size);line-height:1.55;font-weight:700}
+.dark .rtime{background:var(--md-sys-color-primary-tint-strong)}
+
+/* —— 价格榜 ——
+   价格是这张图唯一要一眼看到的数字：右栏大号折算价，模型名与厂商质量在上，
+   输入/输出/缓存与上下文/评分压成两行灰阶小字。 */
+.prow{display:grid;grid-template-columns:40px minmax(0,1fr) 128px;gap:var(--md-space-3);
+  align-items:start;padding:var(--md-space-5) 0;
+  border-bottom:1px solid var(--md-sys-color-outline-variant)}
+.prow:has(+ .note){border-bottom:none}
+.pcost{text-align:right}
+.pcost strong{display:block;font-size:var(--md-type-headline-medium-size);line-height:1.1;
+  font-weight:800;letter-spacing:-.02em;color:var(--md-sys-color-primary);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.pcost small{display:block;margin-top:4px;font-size:var(--md-type-label-medium-size);
+  line-height:1.4;color:var(--md-sys-color-on-surface-variant);white-space:nowrap}
 "#;
 
 /// 套上统一的卡片外壳：页眉（主色标签 + 出图时间）、大标题、正文、页脚。
@@ -731,6 +773,247 @@ pub fn report_card(report: &Report, budget: usize, theme: CardTheme) -> String {
     )
 }
 
+/// 额度重置事件的最近更新时间，展示用
+fn reset_updated(event: &ResetEvent) -> Option<String> {
+    [
+        event.updated_at.as_deref(),
+        event.confirmed_at.as_deref(),
+        event.created_at.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(fmt_time)
+}
+
+/// 一条额度重置事件的卡片：状态与排期置顶，官方源帖按时间倒序排成条目。
+/// 序号与 [`super::render::render_reset_event`] 的条目一一对应，引用本图回复序号取链接。
+pub fn reset_event_card(provider: &ProviderInfo, event: &ResetEvent, theme: CardTheme) -> String {
+    let status = event.effective_status();
+    let mut body = String::new();
+
+    let pill_class = if status == "confirmed" {
+        "rpill confirmed"
+    } else if super::resets::is_upcoming(status) {
+        "rpill"
+    } else {
+        "rpill soft"
+    };
+    let title = event.display_title();
+    body.push_str(r#"<div class="rh">"#);
+    if !title.contains(provider.name) {
+        body.push_str(&format!(r#"<span class="rwho">{}</span>"#, esc(provider.name)));
+    }
+    body.push_str(&format!(
+        r#"<span class="{}">{}</span>"#,
+        pill_class,
+        esc(status_label(status))
+    ));
+    let label = event.display_label.trim();
+    if !label.is_empty()
+        && label != status_label(status)
+        && label != title
+        && label != provider.name
+        && !title.contains(label)
+    {
+        body.push_str(&format!(r#"<span class="rpill soft">{}</span>"#, esc(label)));
+    }
+    if let Some(cond) = event.condition_text() {
+        body.push_str(&format!(r#"<span class="rcond">{}</span>"#, esc(&cond)));
+    }
+    if let Some(updated) = reset_updated(event) {
+        body.push_str(&format!(r#"<span class="rcond">更新于 {}</span>"#, esc(&updated)));
+    }
+    body.push_str("</div>");
+
+    if let Some(timing) = event.timing_label() {
+        body.push_str(&format!(
+            r#"<div class="rwhen"><b>官方排期</b><div class="t">{}</div><div class="s">{}</div></div>"#,
+            esc(timing),
+            esc(if status == "confirmed" {
+                "已由官方消息确认落地"
+            } else {
+                "以官方后续消息为准"
+            })
+        ));
+    }
+
+    body.push_str(
+        r#"<div class="sec"><div class="sec-h"><span class="bar"></span>官方消息</div>"#,
+    );
+    if event.posts.is_empty() {
+        body.push_str(r#"<div class="sec-s">暂时没有源帖，状态与链接以官网为准。</div>"#);
+    }
+    let mut number = 0usize;
+    for post in event.posts.iter().take(6) {
+        number += 1;
+        let stage = if post.stage.trim().is_empty() {
+            "更新"
+        } else {
+            post.stage.trim()
+        };
+        body.push_str(&format!(
+            r#"<div class="li"><span class="n">{number}</span><div class="lt">{}</div>"#,
+            phrase(stage)
+        ));
+        let mut meta: Vec<String> = Vec::new();
+        if let Some(author) = post.author_label() {
+            meta.push(author);
+        }
+        if let Some(time) = post.published_at.as_deref().and_then(fmt_time) {
+            meta.push(time);
+        }
+        if !meta.is_empty() {
+            body.push_str(&format!(r#"<div class="m">{}</div>"#, esc(&meta.join(" · "))));
+        }
+        if let Some(text) = post.body() {
+            body.push_str(&format!(r#"<div class="t">{}</div>"#, esc(&clip(text, 220))));
+        }
+        body.push_str("</div>");
+    }
+    body.push_str("</div>");
+
+    shell(
+        RESET,
+        theme,
+        ("额度重置", "QUOTA RESET"),
+        event.display_title(),
+        "",
+        &body,
+        FOOT_LINKS,
+    )
+}
+
+/// 多条额度重置事件的列表卡（`/ai重置` 与 `/ai重置 <供应商>` 共用）。
+pub fn reset_list_card(
+    provider: Option<&ProviderInfo>,
+    items: &[(&ProviderInfo, &ResetEvent)],
+    theme: CardTheme,
+) -> String {
+    let mut body = String::new();
+    for (idx, (provider, event)) in items.iter().enumerate() {
+        let status = event.effective_status();
+        let mut ey = vec![badge((idx + 1) as u32, &format!("{:02}", idx + 1), false)];
+        ey.push(format!(r#"<span class="cat">{}</span>"#, esc(provider.name)));
+        ey.push(format!("<span>{}</span>", esc(status_label(status))));
+        if let Some(updated) = reset_updated(event) {
+            ey.push(format!(r#"<span class="sc">{}</span>"#, esc(&updated)));
+        }
+        body.push_str(&format!(
+            r#"<div class="row"><div class="ey">{}</div><div class="h">{}</div>"#,
+            ey.concat(),
+            phrase(event.display_title())
+        ));
+        if let Some(post) = event.latest_post()
+            && let Some(text) = post.body()
+        {
+            body.push_str(&format!(r#"<div class="sum">{}</div>"#, esc(&clip(text, 104))));
+        }
+        if let Some(timing) = event.timing_label() {
+            body.push_str(&format!(
+                r#"<div class="rtime">排期 · {}</div>"#,
+                esc(timing)
+            ));
+        }
+        body.push_str("</div>");
+    }
+
+    let title = provider.map_or_else(
+        || "额度重置动态".to_string(),
+        |provider| format!("{} 额度重置", provider.name),
+    );
+    let subtitle = format!("最近 7 天与待生效 · 共 {} 条", items.len());
+    shell(
+        RESET,
+        theme,
+        ("额度重置", "QUOTA RESET"),
+        &title,
+        &subtitle,
+        &body,
+        FOOT_LINKS,
+    )
+}
+
+/// 价格榜卡片：右栏大号折算价，左栏名次、模型、厂商与两行灰阶价格细目。
+pub fn prices_card(board: &PriceBoard, max_items: usize, theme: CardTheme) -> String {
+    let shown = &board.entries[..board.entries.len().min(max_items.max(1))];
+    let mut body = String::new();
+
+    for (idx, model) in shown.iter().enumerate() {
+        let rank = model.rank.unwrap_or((idx + 1) as u32);
+        let rank_cls = if rank <= 3 { "rank top" } else { "rank" };
+        body.push_str(&format!(
+            r#"<div class="prow"><div><div class="{rank_cls}">{rank}</div></div><div>"#,
+        ));
+        body.push_str(&format!(
+            r#"<div class="mname">{}</div>"#,
+            esc(model.display_name())
+        ));
+
+        let mut meta: Vec<String> = Vec::new();
+        if let Some(provider) = model.provider_name() {
+            meta.push(format!(r#"<span class="md-chip">{}</span>"#, esc(provider)));
+        }
+        if let Some(context) = model.context.as_deref() {
+            meta.push(format!(r"<span>上下文 {}</span>", esc(context)));
+        }
+        if let Some(score) = model.score_text() {
+            meta.push(format!(r"<span>评分 {}</span>", esc(&score)));
+        }
+        if !meta.is_empty() {
+            body.push_str(&format!(r#"<div class="mmeta">{}</div>"#, meta.concat()));
+        }
+
+        let mut prices: Vec<String> = Vec::new();
+        for (label, value) in [
+            ("输入", &model.input_price),
+            ("输出", &model.output_price),
+            ("缓存", &model.cache_price),
+        ] {
+            if let Some(value) = value.as_deref() {
+                prices.push(format!(
+                    r"<span>{} {}</span>",
+                    label,
+                    esc(&compact_price(value))
+                ));
+            }
+        }
+        if !prices.is_empty() {
+            body.push_str(&format!(r#"<div class="mmeta">{}</div>"#, prices.concat()));
+        }
+        body.push_str("</div>");
+
+        let blended = model
+            .blended_price
+            .as_deref()
+            .map(compact_price)
+            .unwrap_or_else(|| "—".to_string());
+        body.push_str(&format!(
+            r#"<div class="pcost"><strong>{}</strong><small>每百万 Token 折算</small></div></div>"#,
+            esc(&blended)
+        ));
+    }
+
+    body.push_str(
+        r#"<div class="note">价格为厂商官方 API 每百万 Token 标价；括号内原币价与折算口径见官网。</div>"#,
+    );
+
+    let mut subtitle: Vec<String> = Vec::new();
+    if let Some(updated) = board.updated_at.as_deref() {
+        subtitle.push(format!("{updated} 更新"));
+    }
+    subtitle.push(format!("共 {} 个模型", board.entries.len()));
+
+    shell(
+        PRICE,
+        theme,
+        ("价格榜", "API PRICING"),
+        &board.heading_title(),
+        &subtitle.join(" · "),
+        &body,
+        FOOT_LINKS,
+    )
+}
+
 /// 把卡片 HTML 截成图，返回 base64（JPEG）。
 ///
 /// `scale` 是设备像素比：版心宽度不变、出图分辨率翻倍，字形边缘更实，
@@ -748,3 +1031,81 @@ pub async fn capture(html: &str, scale: f64) -> Result<String> {
     )
     .await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::resets::ResetPost;
+    use super::*;
+
+    fn sample_event() -> ResetEvent {
+        ResetEvent {
+            id: "e1".into(),
+            title: "Codex 额度重置已完成".into(),
+            status: "confirmed".into(),
+            display_label: "额度重置".into(),
+            schedule_label: Some("北京时间预计 12月20日 08:00 前".into()),
+            url: Some("https://aihot.news/codex-reset".into()),
+            posts: vec![ResetPost {
+                stage: "确认完成".into(),
+                author: "thsottiaux".into(),
+                published_at: Some("2026-12-20T06:21:11.000+08:00".into()),
+                text: "回到 100% 了。".into(),
+                full_text: Some("回到 100% 了。这个周末你打算做什么？".into()),
+                url: Some("https://x.com/thsottiaux/status/1".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn reset_cards_render_status_schedule_and_posts() {
+        let provider = super::super::resets::provider_by_slug("codex").unwrap();
+        let event = sample_event();
+        let card = reset_event_card(provider, &event, CardTheme::Light);
+        assert!(card.contains("seed-reset"));
+        assert!(card.contains("rpill confirmed"));
+        assert!(card.contains("官方排期"));
+        let flat = card.replace("<wbr>", "");
+        assert!(flat.contains("Codex 额度重置已完成"));
+        assert!(card.contains("官方消息"));
+        assert!(card.contains("Tibo（OpenAI）"));
+        assert!(card.contains("回到 100% 了"));
+        assert!(card.contains("引用本图回复"));
+        let list = reset_list_card(None, &[(provider, &event)], CardTheme::Dark);
+        assert!(list.contains("seed-reset dark"));
+        assert!(list.replace("<wbr>", "").contains("额度重置动态"));
+    }
+
+    #[test]
+    fn price_card_renders_cost_and_compact_prices() {
+        let board = PriceBoard {
+            category: "overall".into(),
+            updated_at: Some("2026-12-23 02:05（北京时间）".into()),
+            entries: vec![super::super::leaderboard::PriceEntry {
+                rank: Some(1),
+                name: Some("Claude Opus 5.6".into()),
+                provider: Some("Anthropic".into()),
+                input_price: Some("¥26.83（$4）".into()),
+                output_price: Some("¥134.13（$20）".into()),
+                cache_price: Some("¥1.34（$0.2）".into()),
+                blended_price: Some("¥19.72".into()),
+                context: Some("100万".into()),
+                score: Some(78.9),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let card = prices_card(&board, 12, CardTheme::Light);
+        assert!(card.contains("seed-price"));
+        assert!(card.contains("Claude Opus 5.6"));
+        assert!(card.contains("¥19.72"));
+        assert!(card.contains("¥26.83"));
+        assert!(!card.contains("$4") && !card.contains("$20"));
+        assert!(card.replace("<wbr>", "").contains("大模型 API 价格对比"));
+        let rendered = super::super::render::render_prices(&board, 12);
+        assert!(rendered.to_text().contains("¥26.83（$4）"));
+        assert!(rendered.to_text().contains("百万 Token"));
+    }
+}
+

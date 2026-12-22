@@ -800,6 +800,8 @@ fn label_list(name: &str) -> &'static [(&'static str, &'static str)] {
             ("realtime_max_per_hour", "每小时推送上限"),
             ("realtime_quiet_start", "免打扰开始"),
             ("realtime_quiet_end", "免打扰结束"),
+            ("resets_enabled", "额度重置提醒"),
+            ("reset_check_minutes", "重置轮询（分钟）"),
             ("realtime_muted_groups", "暂停快报的群"),
             ("realtime_muted_private_users", "暂停快报的私聊"),
             ("brief_enabled", "精选速递"),

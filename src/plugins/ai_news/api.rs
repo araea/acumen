@@ -190,7 +190,7 @@ fn forget_etag(path_and_query: &str, poll: Poll) {
 ///
 /// [`Poll::Cached`] 会携带上次的 `If-None-Match`；服务端回 304 表示内容未变化，
 /// 返回 `Ok(None)`，调用方据此跳过本轮推送。
-async fn get_json(
+pub(super) async fn get_json(
     path_and_query: &str,
     timeout_secs: u64,
     poll: Poll,
@@ -817,7 +817,7 @@ impl Report {
     }
 }
 
-fn pick_str(v: &JsonValue, keys: &[&str]) -> Option<String> {
+pub(super) fn pick_str(v: &JsonValue, keys: &[&str]) -> Option<String> {
     for k in keys {
         if let Some(s) = v.get(*k).and_then(JsonValue::as_str) {
             let s = s.trim();

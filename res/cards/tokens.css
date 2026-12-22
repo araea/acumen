@@ -685,3 +685,80 @@ body.dark {
   --md-paint-azure-blue: #5b8fc4;
   --md-paint-passion-red: #c9303c;
 }
+
+/* —— 资讯卡的内容种子 ——
+   四类资讯（速递靛蓝、热点橙、日报薄荷绿、模型榜琥珀金）与两张新卡
+   （额度重置紫、价格榜森林绿）共用同一套主色角色；每种给日读与夜读各一组，
+   胶囊、序号牌、进度条、淡底与强调线都会跟着 `--md-sys-color-primary` 一起换。 */
+body.seed-brief {
+  --md-sys-color-primary: #374ebe;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #5268d8;
+  --md-sys-color-on-primary-container: #f9f6ff;
+}
+body.seed-brief.dark {
+  --md-sys-color-primary: #bac3ff;
+  --md-sys-color-on-primary: #00208d;
+  --md-sys-color-primary-container: #5268d8;
+  --md-sys-color-on-primary-container: #f9f6ff;
+}
+body.seed-hot {
+  --md-sys-color-primary: #a23a0f;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #c25127;
+  --md-sys-color-on-primary-container: #fffbff;
+}
+body.seed-hot.dark {
+  --md-sys-color-primary: #ffb59c;
+  --md-sys-color-on-primary: #5c1900;
+  --md-sys-color-primary-container: #e76c3f;
+  --md-sys-color-on-primary-container: #1d0400;
+}
+body.seed-daily {
+  --md-sys-color-primary: #006b51;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #168668;
+  --md-sys-color-on-primary-container: #ffffff;
+}
+body.seed-daily.dark {
+  --md-sys-color-primary: #77d9b6;
+  --md-sys-color-on-primary: #003829;
+  --md-sys-color-primary-container: #168668;
+  --md-sys-color-on-primary-container: #ffffff;
+}
+body.seed-models {
+  --md-sys-color-primary: #864e00;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #a86400;
+  --md-sys-color-on-primary-container: #fffaff;
+}
+body.seed-models.dark {
+  --md-sys-color-primary: #ffb86d;
+  --md-sys-color-on-primary: #492900;
+  --md-sys-color-primary-container: #a86400;
+  --md-sys-color-on-primary-container: #fffaff;
+}
+body.seed-reset {
+  --md-sys-color-primary: #73248e;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #8e3fa8;
+  --md-sys-color-on-primary-container: #f9d1ff;
+}
+body.seed-reset.dark {
+  --md-sys-color-primary: #efb0ff;
+  --md-sys-color-on-primary: #54006e;
+  --md-sys-color-primary-container: #8e3fa8;
+  --md-sys-color-on-primary-container: #f9d1ff;
+}
+body.seed-price {
+  --md-sys-color-primary: #0b6438;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #2e7d4f;
+  --md-sys-color-on-primary-container: #ceffd9;
+}
+body.seed-price.dark {
+  --md-sys-color-primary: #88d7a1;
+  --md-sys-color-on-primary: #00391d;
+  --md-sys-color-primary-container: #2e7d4f;
+  --md-sys-color-on-primary-container: #ceffd9;
+}

@@ -6,6 +6,10 @@
 //! 去重有两层：**条目**按 id（同一篇不会推两遍），**事件**按标题与摘要的相似度
 //! （同一件事的另一家报道不会再推，见 [`super::cluster`]）。后一层要拿新条目跟
 //! 已经推过的比，所以已推条目会连标题带摘要留 36 小时，过了窗口只剩 id。
+//!
+//! 实时快报与定时精选共享「已送达」口径：同一事件被实时线发过之后，速递不会再把它
+//! 重复发一遍（2026-12 实测一周 123 条速递里 111 条与实时快报重合）。两份记录仍分开
+//! 存放以便迁移历史状态，但查重与事件指纹都取两边并集。
 
 use super::api::{Item, ReportKind};
 use super::cluster::{self, Cluster, Fingerprint};
@@ -243,21 +247,41 @@ pub async fn unseen_brief(
     let now = Utc::now().timestamp();
     let cutoff = now - retain_days.max(1) * 86_400;
 
-    STORE.update(move |state| {
-        let entry = state.groups.entry(group_id.clone()).or_default();
-        let before = entry.brief_seen.len();
-        entry.brief_seen.retain(|s| s.ts >= cutoff);
-        let trimmed = forget_old_text(&mut entry.brief_seen, now);
-        let known = recent_prints(&entry.brief_seen, now);
+    STORE
+        .update(move |state| {
+            let entry = state.groups.entry(group_id.clone()).or_default();
+            unseen_brief_in(entry, items, cutoff, now, fold)
+        })
+        .await
+}
 
-        let unseen = items
-            .into_iter()
-            .filter(|(key, _)| !entry.brief_seen.iter().any(|s| &s.key == key))
-            .filter(|(_, item)| !fold || !covered(&known, item))
-            .collect();
-        (unseen, trimmed || before != entry.brief_seen.len())
-    })
-    .await
+/// 纯逻辑：从群状态里挑出两条线都没推过的新条目
+fn unseen_brief_in(
+    entry: &mut GroupState,
+    items: Vec<(String, Item)>,
+    cutoff: i64,
+    now: i64,
+    fold: bool,
+) -> (Vec<(String, Item)>, bool) {
+    let before_brief = entry.brief_seen.len();
+    let before_realtime = entry.realtime_seen.len();
+    entry.brief_seen.retain(|s| s.ts >= cutoff);
+    entry.realtime_seen.retain(|s| s.ts >= cutoff);
+    let mut trimmed = forget_old_text(&mut entry.brief_seen, now);
+    trimmed |= forget_old_text(&mut entry.realtime_seen, now);
+    let known = combined_prints(entry, now);
+
+    let unseen = items
+        .into_iter()
+        .filter(|(key, _)| !already_seen(entry, key))
+        .filter(|(_, item)| !fold || !covered(&known, item))
+        .collect();
+    (
+        unseen,
+        trimmed
+            || before_brief != entry.brief_seen.len()
+            || before_realtime != entry.realtime_seen.len(),
+    )
 }
 
 /// 记录这些条目已经通过定时精选推送给该群（折进事件里的报道也算送到了）。
@@ -332,6 +356,19 @@ fn forget_old_text(history: &mut [SeenEntry], now: i64) -> bool {
 
 fn recent_prints(history: &[SeenEntry], now: i64) -> Vec<Fingerprint> {
     history.iter().filter_map(|s| s.fingerprint(now)).collect()
+}
+
+/// 两条推送线合起来的已推事件指纹：实时发过的事件不再被速递重复
+fn combined_prints(entry: &GroupState, now: i64) -> Vec<Fingerprint> {
+    let mut prints = recent_prints(&entry.brief_seen, now);
+    prints.extend(recent_prints(&entry.realtime_seen, now));
+    prints
+}
+
+/// 两条线是否已经送过这条（按条目 id）
+fn already_seen(entry: &GroupState, key: &str) -> bool {
+    entry.brief_seen.iter().any(|s| s.key == key)
+        || entry.realtime_seen.iter().any(|s| s.key == key)
 }
 
 /// 这件事的别家报道是不是已经推过了
@@ -426,19 +463,22 @@ fn enqueue_pending(
     now: i64,
     fold: bool,
 ) -> (Enqueued, bool) {
-    let before = entry.realtime_seen.len();
+    let before_realtime = entry.realtime_seen.len();
+    let before_brief = entry.brief_seen.len();
     entry
         .realtime_seen
         .retain(|seen| seen.ts >= seen_cutoff);
-    let trimmed = forget_old_text(&mut entry.realtime_seen, now);
-    let delivered = recent_prints(&entry.realtime_seen, now);
+    entry.brief_seen.retain(|seen| seen.ts >= seen_cutoff);
+    let mut trimmed = forget_old_text(&mut entry.realtime_seen, now);
+    trimmed |= forget_old_text(&mut entry.brief_seen, now);
+    let delivered = combined_prints(entry, now);
 
     // 先报出的先入队：同一批里的几家报道，最早的那条自然成为事件的代表
     items.sort_by_key(|(_, item, ts)| (item.first_reported_ts().unwrap_or(*ts), *ts));
 
     let mut out = Enqueued::default();
     for (key, item, ts) in items {
-        if entry.realtime_seen.iter().any(|seen| seen.key == key)
+        if already_seen(entry, &key)
             || entry.realtime_pending.iter().any(|pending| pending.holds(&key))
         {
             continue;
@@ -489,7 +529,9 @@ fn enqueue_pending(
         });
         out.added += 1;
     }
-    let changed = trimmed || before != entry.realtime_seen.len();
+    let changed = trimmed
+        || before_realtime != entry.realtime_seen.len()
+        || before_brief != entry.brief_seen.len();
     if out.added + out.folded > 0 || !entry.realtime_pending.is_sorted_by_key(|p| p.discovered_ts) {
         entry.realtime_pending.sort_by_key(|pending| pending.discovered_ts);
         return (out, true);
@@ -705,3 +747,83 @@ fn apply_extraction(
 
     ExtractionOutcome::Ready(record.rendered.clone(), fresh)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: &str, title: &str) -> Item {
+        Item {
+            id: Some(id.to_string()),
+            title: Some(title.to_string()),
+            summary: None,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn brief_skips_items_already_sent_by_realtime() {
+        let now = Utc::now().timestamp();
+        let mut entry = GroupState::default();
+        entry.realtime_seen.push(SeenEntry::new(
+            "id:a".into(),
+            Some(&item("a", "OpenAI 发布新模型 GPT-X")),
+            now,
+        ));
+        let (unseen, _changed) = unseen_brief_in(
+            &mut entry,
+            vec![
+                ("id:a".into(), item("a", "OpenAI 发布新模型 GPT-X")),
+                ("id:b".into(), item("b", "Anthropic 发布新模型 Claude Y")),
+            ],
+            now - 7 * 86_400,
+            now,
+            true,
+        );
+        assert_eq!(unseen.len(), 1);
+        assert_eq!(unseen[0].0, "id:b");
+    }
+
+    #[test]
+    fn brief_folds_events_sent_by_realtime() {
+        let now = Utc::now().timestamp();
+        let mut entry = GroupState::default();
+        entry.realtime_seen.push(SeenEntry::new(
+            "id:a".into(),
+            Some(&item("a", "OpenAI 发布新模型 GPT-X，支持超长上下文")),
+            now,
+        ));
+        let (unseen, _changed) = unseen_brief_in(
+            &mut entry,
+            vec![(
+                "id:b".into(),
+                item("b", "OpenAI 发布新模型 GPT-X：支持超长上下文与更低价格"),
+            )],
+            now - 7 * 86_400,
+            now,
+            true,
+        );
+        assert!(unseen.is_empty(), "实时线发过的事件在速递里不再重复");
+    }
+
+    #[test]
+    fn realtime_skips_items_already_sent_by_brief() {
+        let now = Utc::now().timestamp();
+        let mut entry = GroupState::default();
+        entry.brief_seen.push(SeenEntry::new(
+            "id:c".into(),
+            Some(&item("c", "Google 发布 Gemini Z")),
+            now,
+        ));
+        let (out, _changed) = enqueue_pending(
+            &mut entry,
+            vec![("id:c".into(), item("c", "Google 发布 Gemini Z"), now)],
+            now - 7 * 86_400,
+            now,
+            true,
+        );
+        assert_eq!(out, Enqueued::default());
+        assert!(entry.realtime_pending.is_empty());
+    }
+}
+

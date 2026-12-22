@@ -1539,7 +1539,7 @@ send_interval_seconds = 8
 send_interval_max_seconds = 35
 
 # —— 模型榜 ——
-# /ai模型榜 单次展示的模型条数（1—30）。
+# /ai模型榜 与 /ai价格榜 单次展示的条数（1—30）。
 leaderboard_max_items = 12
 # 模型榜数据的本地缓存时长（分钟）；榜单每天只更新几次，不必每次指令都抓一遍。
 leaderboard_cache_minutes = 30
@@ -1567,8 +1567,17 @@ realtime_quiet_end = ""
 # 只收定时档、不收实时快报的目标。用指令更省事：/ai实时关闭 · /ai实时开启。
 realtime_muted_groups = []
 realtime_muted_private_users = []
+# —— 额度重置提醒 ——
+# 跟踪 AIHOT 的 Codex / Claude / Antigravity / Grok Bot / MiniMax 额度重置：
+# 新预告与确认落地各提醒一次；首次启动只记基线，不补发此前的事件。
+# 与实时快报共用上面的目标开关、静默时段与免打扰设置；/ai重置 可随时手动查看。
+resets_enabled = true
+# 轮询间隔（分钟）。官方建议每 10 分钟带 ETag 条件请求一次；低于 10 分钟没有新内容。
+reset_check_minutes = 10
 # —— 排期（按北京时间）——
 # 精选速递：一天推几档，时间点可配置多个（HH:MM:SS）。
+# 与实时线跨线去重：实时快报已经送达的事件不再在速递里重复；
+# 关闭实时快报的目标由它承担整点精选补发。
 brief_enabled = true
 brief_times = ["12:50:00", "20:10:00"]
 # 日报：每天一条汇总。

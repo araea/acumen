@@ -40,7 +40,8 @@
 //!      既不抓取也不投递，结束后也不补发夜里攒下的资讯（见 `quiet_end_floor`）。
 //!   6. **持久待发队列**：超过单次条数、撞上频次上限或发送失败的内容先落盘；
 //!      后续即使接口一直返回 304 或进程重启，也会继续按节奏投递，过期内容自动淘汰。
-//!   7. **失败退避**：投递失败的目标按 2/4/8/16 分钟递增跳过，封顶 16 分钟，成功即归零。
+//!   7. **失败退避**：抓取失败按 1/2/4/8 分钟递增跳过（网络恢复后自动继续）；
+//!      投递失败的目标按 2/4/8/16 分钟递增跳过，封顶 16 分钟，成功即归零。
 //!      断网时投递必然连续失败，没有退避的话每个节拍都要重渲一张卡片图再白发一轮——
 //!      2026-09-08 上午就这样空转了 47 分钟。条目留在待发队列里，恢复后照常送达。
 //!
@@ -59,7 +60,7 @@ use crate::adapters::satori::LockedWriter;
 use crate::event::Context;
 use chrono::{DateTime, FixedOffset, NaiveTime, TimeZone, Utc};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -75,6 +76,10 @@ const ETAG_SCOPE: &str = "realtime";
 
 /// 上次真正发起抓取的时刻（Unix 秒）
 static LAST_POLL: AtomicI64 = AtomicI64::new(0);
+/// 抓取失败后的退避截止时刻与连续失败次数
+static FETCH_RETRY_AT: AtomicI64 = AtomicI64::new(0);
+static FETCH_FAILURES: AtomicU32 = AtomicU32::new(0);
+const FETCH_BACKOFF_STEPS_SECONDS: [u64; 4] = [60, 120, 240, 480];
 /// 上一轮是否仍在逐目标发送中（目标多时一轮可能跨好几分钟）
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -218,8 +223,16 @@ async fn poll_once(ctx: Context, writer: LockedWriter, cfg: AiNewsConfig) {
         .min()
         .unwrap_or(freshness_floor);
     // 退避或 304 只跳过抓取，不跳过队列投递；此前积压的资讯仍可继续发送。
+    let retry_left = FETCH_RETRY_AT.load(Ordering::Relaxed) - now;
     let stamped: Vec<Stamped> = if api::backoff_seconds_left() > 0 {
-        info!(target: LOG_TARGET, "实时推送：AIHOT 正在退避，先处理本地待发队列。");
+        debug!(target: LOG_TARGET, "实时推送：AIHOT 要求退避，先处理本地待发队列。");
+        Vec::new()
+    } else if retry_left > 0 {
+        debug!(
+            target: LOG_TARGET,
+            "实时轮询退避中（剩余 {} 秒），先处理本地待发队列。",
+            retry_left
+        );
         Vec::new()
     } else {
         match pusher::fetch_realtime_for_push(
@@ -229,21 +242,39 @@ async fn poll_once(ctx: Context, writer: LockedWriter, cfg: AiNewsConfig) {
         )
         .await
         {
-            Ok(Some(items)) => items
-                .into_iter()
-                .filter_map(|item| {
-                    Some(Stamped {
-                        ts: item.timeline_ts()?,
-                        key: item.dedupe_key()?,
-                        item,
+            Ok(Some(items)) => {
+                FETCH_FAILURES.store(0, Ordering::Relaxed);
+                FETCH_RETRY_AT.store(0, Ordering::Relaxed);
+                items
+                    .into_iter()
+                    .filter_map(|item| {
+                        Some(Stamped {
+                            ts: item.timeline_ts()?,
+                            key: item.dedupe_key()?,
+                            item,
+                        })
                     })
-                })
-                .filter(|stamped| now - stamped.ts <= max_age)
-                .collect(),
+                    .filter(|stamped| now - stamped.ts <= max_age)
+                    .collect()
+            }
             // 304：没有新快照，但持久队列可能仍有上一轮未发完的内容
-            Ok(None) => Vec::new(),
+            Ok(None) => {
+                FETCH_FAILURES.store(0, Ordering::Relaxed);
+                FETCH_RETRY_AT.store(0, Ordering::Relaxed);
+                Vec::new()
+            }
             Err(e) => {
-                warn!(target: LOG_TARGET, "实时轮询失败，继续处理本地待发队列: {}", e);
+                let failures = FETCH_FAILURES.fetch_add(1, Ordering::Relaxed) + 1;
+                let idx = (failures as usize - 1).min(FETCH_BACKOFF_STEPS_SECONDS.len() - 1);
+                let wait = FETCH_BACKOFF_STEPS_SECONDS[idx];
+                FETCH_RETRY_AT.store(now + wait as i64, Ordering::Relaxed);
+                warn!(
+                    target: LOG_TARGET,
+                    "实时轮询失败（连续第 {} 次），{} 秒后再试；先处理本地待发队列: {}",
+                    failures,
+                    wait,
+                    e
+                );
                 Vec::new()
             }
         }

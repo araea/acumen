@@ -14,7 +14,8 @@
 
 use super::api::{HotTopic, Item, Report, ReportItem, ReportSection, Story, category_label};
 use super::cluster::Cluster;
-use super::leaderboard::{self, Board};
+use super::leaderboard::{self, Board, PriceBoard};
+use super::resets::{ProviderInfo, ResetEvent, ResetPost, status_label};
 use chrono::DateTime;
 use serde::{Deserialize, Serialize};
 
@@ -832,3 +833,244 @@ pub fn render_story(story: &Story, rank: Option<u32>, opts: &RenderOptions) -> R
         links,
     }
 }
+
+/// 额度重置里一条官方消息的时间与来源一行
+pub(super) fn reset_post_meta(post: &ResetPost) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    if !post.stage.trim().is_empty() {
+        parts.push(post.stage.trim().to_string());
+    }
+    if let Some(author) = post.author_label() {
+        parts.push(author);
+    }
+    if let Some(time) = post.published_at.as_deref().and_then(fmt_time) {
+        parts.push(time);
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// 一条额度重置事件的详情文本：状态与排期在抬头，源帖按条编号、可引用取链接。
+pub fn render_reset_event(provider: &ProviderInfo, event: &ResetEvent) -> Rendered {
+    let status = event.effective_status();
+    let mut header = format!(
+        "AIHOT 额度重置 · {} · {}\n{}",
+        provider.name,
+        status_label(status),
+        event.display_title()
+    );
+    if let Some(timing) = event.timing_label() {
+        header.push_str(&format!("\n排期：{timing}"));
+    }
+    if let Some(cond) = event.condition_text() {
+        header.push_str(&format!("\n范围：{cond}"));
+    }
+
+    let mut entries: Vec<String> = Vec::new();
+    let mut links: Vec<EntryLinks> = Vec::new();
+    for post in event.posts.iter().take(6) {
+        let stage = if post.stage.trim().is_empty() {
+            "更新"
+        } else {
+            post.stage.trim()
+        };
+        let mut out = format!("{}. {}", entries.len() + 1, stage);
+        if let Some(meta) = reset_post_meta(post) {
+            out.push_str(&format!("\n   {meta}"));
+        }
+        if let Some(body) = post.body() {
+            out.push_str(&format!("\n   {}", clip(body, 260)));
+        }
+        let mut entry_links = EntryLinks {
+            title: format!("{} · {}", provider.name, stage),
+            links: Vec::new(),
+        };
+        if let Some(url) = post.url.as_deref().filter(|url| !url.trim().is_empty()) {
+            out.push_str(&format!("\n   🔗 {url}"));
+            entry_links.links.push(EntryLink {
+                label: "原帖".to_string(),
+                url: url.to_string(),
+            });
+        }
+        entries.push(out);
+        links.push(entry_links);
+    }
+    if let Some(url) = event.url.as_deref().filter(|url| !url.trim().is_empty()) {
+        entries.push(format!(
+            "{}. 阅读 {} 官网重置页\n   🔗 {url}",
+            entries.len() + 1,
+            provider.name
+        ));
+        links.push(EntryLinks {
+            title: format!("{} 重置页", provider.name),
+            links: vec![EntryLink {
+                label: "事件页".to_string(),
+                url: url.to_string(),
+            }],
+        });
+    }
+    if entries.is_empty() {
+        entries.push(format!(
+            "{}. {} {}",
+            provider.name,
+            status_label(status),
+            event.display_title()
+        ));
+        links.push(EntryLinks::default());
+    }
+
+    Rendered {
+        header,
+        entries,
+        footer: format!(
+            "{} · {} 共 {} 条官方消息",
+            super::api::ATTRIBUTION,
+            provider.name,
+            event.posts.len()
+        ),
+        links,
+    }
+}
+
+/// 多家/多条额度重置的列表文本；每条一个序号，引用图片后可回序号取事件页或原帖。
+pub fn render_reset_events(
+    heading: &str,
+    items: &[(&ProviderInfo, &ResetEvent)],
+) -> Rendered {
+    let mut entries: Vec<String> = Vec::with_capacity(items.len());
+    let mut links: Vec<EntryLinks> = Vec::with_capacity(items.len());
+
+    for (idx, (provider, event)) in items.iter().enumerate() {
+        let status = event.effective_status();
+        let mut out = format!(
+            "{}. {} · {} · {}",
+            idx + 1,
+            provider.name,
+            status_label(status),
+            event.display_title()
+        );
+        let mut meta: Vec<String> = Vec::new();
+        if let Some(timing) = event.timing_label() {
+            meta.push(timing.to_string());
+        }
+        if let Some(cond) = event.condition_text() {
+            meta.push(cond);
+        }
+        if !meta.is_empty() {
+            out.push_str(&format!("\n   {}", meta.join(" · ")));
+        }
+        if let Some(post) = event.latest_post()
+            && let Some(body) = post.body()
+        {
+            out.push_str(&format!("\n   {}", clip(body, 120)));
+        }
+        let mut entry_links = EntryLinks {
+            title: event.display_title().to_string(),
+            links: Vec::new(),
+        };
+        if let Some(url) = event.url.as_deref().filter(|url| !url.trim().is_empty()) {
+            out.push_str(&format!("\n   🔗 {url}"));
+            entry_links.links.push(EntryLink {
+                label: "事件页".to_string(),
+                url: url.to_string(),
+            });
+        }
+        if let Some(url) = event
+            .latest_post()
+            .and_then(|post| post.url.as_deref())
+            .filter(|url| !url.trim().is_empty())
+        {
+            entry_links.links.push(EntryLink {
+                label: "原帖".to_string(),
+                url: url.to_string(),
+            });
+        }
+        entries.push(out);
+        links.push(entry_links);
+    }
+
+    Rendered {
+        header: heading.to_string(),
+        entries,
+        footer: format!("{} · 共 {} 条", super::api::ATTRIBUTION, items.len()),
+        links,
+    }
+}
+
+/// 价格榜文本：每一项先给折算单价与输入/输出/缓存，再给上下文与评分。
+pub fn render_prices(board: &PriceBoard, max_items: usize) -> Rendered {
+    let shown = &board.entries[..board.entries.len().min(max_items.max(1))];
+    let mut header = format!(
+        "AIHOT · {}",
+        board.title.clone().unwrap_or_else(|| board.heading_title())
+    );
+    if let Some(updated) = board.updated_at.as_deref() {
+        header.push_str(&format!("\n{updated} 更新"));
+    }
+
+    let mut entries = Vec::with_capacity(shown.len());
+    let mut links = Vec::with_capacity(shown.len());
+    for (idx, entry) in shown.iter().enumerate() {
+        let rank = entry.rank.unwrap_or((idx + 1) as u32);
+        let mut out = match entry.provider_name() {
+            Some(provider) => format!("第 {rank} 名 {}（{provider}）", entry.display_name()),
+            None => format!("第 {rank} 名 {}", entry.display_name()),
+        };
+        let mut prices: Vec<String> = Vec::new();
+        if let Some(price) = entry.blended_price.as_deref() {
+            prices.push(format!("折算 {price} / 百万 Token"));
+        }
+        if let Some(price) = entry.input_price.as_deref() {
+            prices.push(format!("输入 {price}"));
+        }
+        if let Some(price) = entry.output_price.as_deref() {
+            prices.push(format!("输出 {price}"));
+        }
+        if let Some(price) = entry.cache_price.as_deref() {
+            prices.push(format!("缓存 {price}"));
+        }
+        if !prices.is_empty() {
+            out.push_str(&format!("\n   {}", prices.join(" · ")));
+        }
+        let mut meta: Vec<String> = Vec::new();
+        if let Some(context) = entry.context.as_deref() {
+            meta.push(format!("上下文 {context}"));
+        }
+        if let Some(score) = entry.score_text() {
+            meta.push(format!("AIHOT 评分 {score}"));
+        }
+        if !meta.is_empty() {
+            out.push_str(&format!("\n   {}", meta.join(" · ")));
+        }
+        let mut entry_links = EntryLinks {
+            title: entry.display_name().to_string(),
+            links: Vec::new(),
+        };
+        if let Some(url) = entry.page_url() {
+            out.push_str(&format!("\n   🔗 {url}"));
+            entry_links.links.push(EntryLink {
+                label: "模型详情".to_string(),
+                url,
+            });
+        }
+        entries.push(out);
+        links.push(entry_links);
+    }
+
+    let mut footer = format!(
+        "{} · 共 {} 个模型",
+        leaderboard::ATTRIBUTION,
+        board.entries.len()
+    );
+    if let Some(note) = board.note.as_deref() {
+        footer.push_str(&format!("\n{}", clip(note, 180)));
+    }
+    footer.push_str(&format!("\n🔗 {}", board.page_url()));
+    Rendered {
+        header,
+        entries,
+        footer,
+        links,
+    }
+}
+
+

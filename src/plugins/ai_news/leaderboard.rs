@@ -426,6 +426,254 @@ fn int_before_unit(text: &str, unit: &str) -> Option<u32> {
     head[start..].parse().ok()
 }
 
+// ================= 价格榜（/leaderboard/prices.md 与分类价格页） =================
+
+/// 价格对比里的一个模型。字段全可空，取不到就少显示一项。
+#[derive(Debug, Clone, Default)]
+pub struct PriceEntry {
+    pub rank: Option<u32>,
+    pub slug: Option<String>,
+    pub name: Option<String>,
+    pub provider: Option<String>,
+    pub input_price: Option<String>,
+    pub output_price: Option<String>,
+    pub cache_price: Option<String>,
+    pub blended_price: Option<String>,
+    pub context: Option<String>,
+    pub score: Option<f64>,
+}
+
+impl PriceEntry {
+    pub fn display_name(&self) -> &str {
+        self.name.as_deref().map_or("（未知模型）", str::trim)
+    }
+
+    pub fn provider_name(&self) -> Option<&str> {
+        self.provider.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    pub fn score_text(&self) -> Option<String> {
+        self.score.map(|s| format!("{s:.1}"))
+    }
+
+    pub fn page_url(&self) -> Option<String> {
+        let slug = self.slug.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+        Some(format!("{SITE}/leaderboard/{slug}"))
+    }
+}
+
+/// 一份价格对比榜：综合榜或某个能力分类的价格页。
+#[derive(Debug, Clone, Default)]
+pub struct PriceBoard {
+    pub category: String,
+    pub title: Option<String>,
+    pub updated_at: Option<String>,
+    pub note: Option<String>,
+    pub entries: Vec<PriceEntry>,
+}
+
+impl PriceBoard {
+    pub fn page_url(&self) -> String {
+        match self.category.as_str() {
+            "" | "overall" => format!("{SITE}/leaderboard/prices"),
+            slug => format!("{SITE}/leaderboard/category/{slug}/prices"),
+        }
+    }
+
+    pub fn heading_title(&self) -> String {
+        match self.category.as_str() {
+            "" | "overall" => "大模型 API 价格对比".to_string(),
+            slug => format!("{}大模型 API 价格对比", category_label(slug)),
+        }
+    }
+}
+
+fn price_markdown_url(category: &str) -> String {
+    match category {
+        "" | "overall" => format!("{SITE}/leaderboard/prices.md"),
+        slug => format!("{SITE}/leaderboard/category/{slug}/prices.md"),
+    }
+}
+
+/// 只去掉括号里的美元原价，用于卡片等紧凑位置；人民币金额统一两位小数，价格列对齐
+pub(super) fn compact_price(raw: &str) -> String {
+    let head = raw.split(['（', '(']).next().unwrap_or(raw).trim();
+    if let Some(number) = head.strip_prefix('¥')
+        && let Ok(value) = number.parse::<f64>()
+    {
+        return format!("¥{value:.2}");
+    }
+    head.to_string()
+}
+
+enum PriceColumn {
+    Rank,
+    Model,
+    Provider,
+    Input,
+    Output,
+    Cache,
+    Blended,
+    Context,
+    Score,
+    Other,
+}
+
+impl PriceColumn {
+    fn from_header(text: &str) -> Self {
+        if text.contains("名次") {
+            Self::Rank
+        } else if text.contains("模型") {
+            Self::Model
+        } else if text.contains("厂商") || text.contains("开发方") {
+            Self::Provider
+        } else if text.contains("缓存") {
+            Self::Cache
+        } else if text.contains("输入") {
+            Self::Input
+        } else if text.contains("输出") {
+            Self::Output
+        } else if text.contains("折算") || text.contains("一般用量") || text.contains("编程用量") {
+            Self::Blended
+        } else if text.contains("上下文") {
+            Self::Context
+        } else if text.contains("评分") {
+            Self::Score
+        } else {
+            Self::Other
+        }
+    }
+}
+
+fn clean_cell(cell: &str) -> Option<String> {
+    let cell = cell.trim();
+    (!cell.is_empty() && cell != "—" && cell != "-").then(|| cell.to_string())
+}
+
+fn parse_price_row(cells: &[&str], columns: &[PriceColumn]) -> Option<PriceEntry> {
+    let mut entry = PriceEntry::default();
+    for (cell, column) in cells.iter().zip(columns.iter()) {
+        let cell = cell.trim();
+        match column {
+            PriceColumn::Rank => entry.rank = first_int(cell),
+            PriceColumn::Model => parse_model_cell(cell, &mut entry.name, &mut entry.slug),
+            PriceColumn::Provider => entry.provider = clean_cell(cell),
+            PriceColumn::Input => entry.input_price = clean_cell(cell),
+            PriceColumn::Output => entry.output_price = clean_cell(cell),
+            PriceColumn::Cache => entry.cache_price = clean_cell(cell),
+            PriceColumn::Blended => entry.blended_price = clean_cell(cell),
+            PriceColumn::Context => entry.context = clean_cell(cell),
+            PriceColumn::Score => entry.score = cell.parse::<f64>().ok(),
+            PriceColumn::Other => {}
+        }
+    }
+    (entry.name.is_some() || entry.slug.is_some()).then_some(entry)
+}
+
+/// 从 `[名称](https://aihot.news/leaderboard/<slug>)` 拆出名称与 slug
+fn parse_model_cell(cell: &str, name: &mut Option<String>, slug: &mut Option<String>) {
+    if let Some(rest) = cell.strip_prefix('[')
+        && let Some((label, tail)) = rest.split_once("](")
+    {
+        *name = Some(label.trim().to_string()).filter(|s| !s.is_empty());
+        let url = tail.trim().trim_end_matches(')');
+        *slug = url.rsplit('/').next().map(str::to_string).filter(|s| !s.is_empty());
+    } else {
+        *name = clean_cell(cell);
+    }
+}
+
+/// 解析一份价格榜 Markdown。
+pub fn parse_price_board(md: &str, category: &str) -> Result<PriceBoard, ApiError> {
+    let mut board = PriceBoard {
+        category: category.to_string(),
+        ..Default::default()
+    };
+    for line in md.lines() {
+        let line = line.trim();
+        if board.title.is_none()
+            && let Some(rest) = line.strip_prefix("# ")
+            && !rest.trim().is_empty()
+        {
+            board.title = Some(rest.trim().to_string());
+        } else if let Some(rest) = line.strip_prefix("- 更新：") {
+            board.updated_at = clean_cell(rest);
+        } else if board.note.is_none() && line.starts_with("价格是厂商官方 API") {
+            board.note = Some(line.to_string());
+        }
+    }
+
+    let mut columns: Option<Vec<PriceColumn>> = None;
+    for raw in md.lines() {
+        let line = raw.trim();
+        if !line.starts_with('|') || is_separator_row(line) {
+            continue;
+        }
+        let cells = split_row(line);
+        if let Some(cols) = &columns {
+            if let Some(entry) = parse_price_row(&cells, cols) {
+                board.entries.push(entry);
+            }
+        } else if cells.iter().any(|cell| cell.contains("模型")) {
+            columns = Some(cells.iter().map(|cell| PriceColumn::from_header(cell)).collect());
+        }
+    }
+    if board.entries.is_empty() {
+        return Err("AIHOT 价格榜当前没有可解析的条目（Markdown 结构可能已调整）".into());
+    }
+    Ok(board)
+}
+
+// ================= 抓取价格榜（共享模型榜缓存与并发闸门） =================
+
+type PriceCache = Mutex<HashMap<String, (Instant, PriceBoard)>>;
+
+fn price_cache() -> &'static PriceCache {
+    static CACHE: OnceLock<PriceCache> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn cached_price(category: &str, ttl: Duration) -> Option<PriceBoard> {
+    let guard = price_cache().lock().ok()?;
+    let (fetched_at, board) = guard.get(category)?;
+    (fetched_at.elapsed() < ttl).then(|| board.clone())
+}
+
+pub async fn fetch_prices_cached(
+    category: &str,
+    timeout_secs: u64,
+    ttl_minutes: u64,
+) -> Result<PriceBoard, ApiError> {
+    let ttl = Duration::from_secs(ttl_minutes.clamp(1, 24 * 60) * 60);
+    if let Some(board) = cached_price(category, ttl) {
+        return Ok(board);
+    }
+    let _gate = fetch_gate().lock().await;
+    if let Some(board) = cached_price(category, ttl) {
+        return Ok(board);
+    }
+    let board = fetch_prices(category, timeout_secs).await?;
+    if let Ok(mut guard) = price_cache().lock() {
+        guard.insert(category.to_string(), (Instant::now(), board.clone()));
+    }
+    Ok(board)
+}
+
+pub async fn fetch_prices(category: &str, timeout_secs: u64) -> Result<PriceBoard, ApiError> {
+    let url = price_markdown_url(category);
+    let resp = client(timeout_secs)?
+        .get(&url)
+        .header(reqwest::header::ACCEPT, "text/markdown, text/plain")
+        .send()
+        .await?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("AIHOT 价格榜返回 {}", status.as_u16()).into());
+    }
+    let md = resp.text().await?;
+    parse_price_board(&md, category)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -538,5 +786,57 @@ mod tests {
         assert_eq!(last.rank, Some(94));
         assert_eq!(last.price_text(), None);
         assert!(board.entries.iter().all(|e| e.name.is_some()));
+    }
+
+    const PRICE_SNAPSHOT: &str = include_str!("fixtures/prices-2026-12-23.md");
+
+    #[test]
+    fn parses_real_price_snapshot() {
+        let board = parse_price_board(PRICE_SNAPSHOT, "overall").unwrap();
+        assert!(board.entries.len() >= 80);
+        assert!(board.title.as_deref().is_some_and(|t| t.contains("价格对比")));
+        assert!(board.updated_at.is_some());
+        assert!(board.note.as_deref().is_some_and(|n| n.contains("百万 Token")));
+        let first = &board.entries[0];
+        assert_eq!(first.rank, Some(1));
+        assert_eq!(first.name.as_deref(), Some("Claude Opus 5.6"));
+        assert_eq!(first.slug.as_deref(), Some("claude-opus-5-6"));
+        assert_eq!(first.provider_name(), Some("Anthropic"));
+        assert_eq!(first.input_price.as_deref(), Some("¥26.83（$4）"));
+        assert_eq!(first.output_price.as_deref(), Some("¥134.13（$20）"));
+        assert_eq!(first.cache_price.as_deref(), Some("¥1.34（$0.2）"));
+        assert_eq!(first.blended_price.as_deref(), Some("¥19.72"));
+        assert_eq!(first.context.as_deref(), Some("100万"));
+        assert_eq!(first.score, Some(78.9));
+        assert_eq!(compact_price(first.input_price.as_deref().unwrap()), "¥26.83");
+        assert_eq!(first.page_url().as_deref(), Some("https://aihot.news/leaderboard/claude-opus-5-6"));
+    }
+
+    #[test]
+    fn price_urls_cover_overall_and_categories() {
+        assert_eq!(price_markdown_url("overall"), "https://aihot.news/leaderboard/prices.md");
+        assert_eq!(
+            price_markdown_url("coding"),
+            "https://aihot.news/leaderboard/category/coding/prices.md"
+        );
+        let board = PriceBoard {
+            category: "coding".into(),
+            ..Default::default()
+        };
+        assert_eq!(board.page_url(), "https://aihot.news/leaderboard/category/coding/prices");
+        assert_eq!(board.heading_title(), "编程大模型 API 价格对比");
+    }
+
+    #[test]
+    fn parses_category_price_table() {
+        let md = "# 编程大模型 API 价格对比（2026年12月）：1 个模型的官方价格\n\n- 更新：2026-12-23 02:05（北京时间）\n\n价格是厂商官方 API 每百万 Token 的标价。编程用量按 97 : 2 : 1 折算。\n\n| 名次 | 模型 | 厂商 | 输入 | 输出 | 缓存命中 | 编程用量折算 | 上下文 | AIHOT 评分 |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| 1 | [Claude Opus 5.6](https://aihot.news/leaderboard/claude-opus-5-6) | Anthropic | ¥26.83（$4） | ¥134.13（$20） | ¥1.34（$0.2） | ¥22.00 | 100万 | 78.9 |";
+        let board = parse_price_board(md, "coding").unwrap();
+        assert_eq!(board.entries.len(), 1);
+        let entry = &board.entries[0];
+        assert_eq!(entry.name.as_deref(), Some("Claude Opus 5.6"));
+        assert_eq!(entry.blended_price.as_deref(), Some("¥22.00"));
+        assert_eq!(entry.context.as_deref(), Some("100万"));
+        assert_eq!(entry.score, Some(78.9));
+        assert!(board.note.as_deref().is_some_and(|note| note.contains("97 : 2 : 1")));
     }
 }
