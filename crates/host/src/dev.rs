@@ -171,7 +171,7 @@ pub async fn run(feature: &str, root_arg: Option<&str>, port: u16) -> Result<(),
         .stdout(Stdio::from(host_out)).stderr(Stdio::from(host_err))
         .spawn().map_err(|e| format!("spawn host: {e}"))?;
     let host_pid = host.id();
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(2)).build().unwrap_or_else(|_| reqwest::Client::new());
+    let client = crate::http::builder().timeout(Duration::from_secs(2)).build().unwrap_or_else(|_| reqwest::Client::new());
     let mut identified = false;
     for _ in 0..150 {
         tokio::time::sleep(Duration::from_millis(100)).await;

@@ -87,7 +87,7 @@ async fn fetch_from(base: &str, rel: &str, max: usize) -> Result<Vec<u8>, String
         return Ok(bytes);
     }
     let url = format!("{base}/{rel}");
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+    let client = crate::http::builder().timeout(Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
     let response = client.get(&url).send().await.map_err(|e| format!("GET {url}: {e}"))?;
     let status = response.status();
     if !status.is_success() {

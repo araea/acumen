@@ -361,7 +361,7 @@ async fn http_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result
     let raw_url = params.get("url").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "url required"))?;
     let url = check_url(raw_url)?;
     let max_bytes = params.get("max_bytes").and_then(Value::as_u64).unwrap_or(512 * 1024).clamp(1, 2 * 1024 * 1024) as usize;
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().map_err(|e| ProtoError::new("http", e.to_string()))?;
+    let client = crate::http::builder().timeout(Duration::from_secs(20)).build().map_err(|e| ProtoError::new("http", e.to_string()))?;
     let response = client.get(url.clone()).send().await.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
     let status = response.status().as_u16();
     if let Some(len) = response.content_length() {

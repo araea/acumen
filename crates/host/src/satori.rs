@@ -49,7 +49,7 @@ pub struct SatoriManager {
 
 impl SatoriManager {
     pub fn new() -> Self {
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(45)).build()
+        let http = crate::http::builder().timeout(Duration::from_secs(45)).build()
             .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             connections: RwLock::new(HashMap::new()),

@@ -6,6 +6,7 @@ mod db;
 mod dev;
 mod doctor;
 mod event;
+mod http;
 mod index;
 mod instance;
 mod matcher;
