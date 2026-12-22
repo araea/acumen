@@ -237,10 +237,20 @@ impl Db {
         Ok(())
     }
 
+    fn ensure_column(&self, table: &str, column: &str, decl: &str) -> Result<(), String> {
+        let rows = self.query(&format!("PRAGMA table_info({table})"), &[])?;
+        let exists = rows.iter().any(|r| r.get(1).map(|v| v.as_str()) == Some(column));
+        if !exists {
+            self.exec(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
+        }
+        Ok(())
+    }
+
     fn migrate_rest(&self) -> Result<(), String> {
         self.exec("CREATE TABLE IF NOT EXISTS receipts (
             receipt_id TEXT PRIMARY KEY,
             op_id TEXT,
+            idem_key TEXT,
             plugin_id TEXT,
             feature TEXT,
             generation INTEGER,
@@ -248,15 +258,23 @@ impl Db {
             group_id TEXT,
             login_id TEXT,
             platform TEXT,
+            self_id TEXT,
             actor TEXT,
             call_chain TEXT,
             status TEXT,
             message_ids TEXT,
             detail TEXT,
+            text TEXT,
+            reply_to TEXT,
+            sent_after_ms INTEGER DEFAULT 0,
+            reconcile_attempts INTEGER DEFAULT 0,
+            next_reconcile INTEGER DEFAULT 0,
+            resolved_at INTEGER DEFAULT 0,
             created_at INTEGER,
             updated_at INTEGER
         );
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_op ON receipts(op_id) WHERE op_id IS NOT NULL AND op_id != '';
+        DROP INDEX IF EXISTS idx_receipts_op;
+        CREATE INDEX IF NOT EXISTS idx_receipts_op_idx ON receipts(op_id);
         CREATE TABLE IF NOT EXISTS kv (
             feature TEXT NOT NULL,
             plugin_id TEXT NOT NULL,
@@ -276,6 +294,9 @@ impl Db {
             every_seconds INTEGER NOT NULL,
             next_run INTEGER NOT NULL,
             active INTEGER NOT NULL DEFAULT 1,
+            last_run INTEGER DEFAULT 0,
+            failures INTEGER DEFAULT 0,
+            last_error TEXT DEFAULT '',
             created_at INTEGER,
             updated_at INTEGER
         );
@@ -291,6 +312,19 @@ impl Db {
             detail TEXT
         );
         ")?;
+        for (col, decl) in [
+            ("idem_key", "TEXT"), ("self_id", "TEXT"), ("text", "TEXT"), ("reply_to", "TEXT"),
+            ("sent_after_ms", "INTEGER DEFAULT 0"), ("reconcile_attempts", "INTEGER DEFAULT 0"),
+            ("next_reconcile", "INTEGER DEFAULT 0"), ("resolved_at", "INTEGER DEFAULT 0"),
+        ] {
+            self.ensure_column("receipts", col, decl)?;
+        }
+        for (col, decl) in [
+            ("last_run", "INTEGER DEFAULT 0"), ("failures", "INTEGER DEFAULT 0"), ("last_error", "TEXT DEFAULT ''"),
+        ] {
+            self.ensure_column("tasks", col, decl)?;
+        }
+        self.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_idem ON receipts(idem_key) WHERE idem_key IS NOT NULL AND idem_key != '';")?;
         Ok(())
     }
 }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-fn require_grant(app: &Arc<App>, worker: &Arc<Worker>, params: &Value) -> Result<Grant, ProtoError> {
+pub(crate) fn require_grant(app: &Arc<App>, worker: &Arc<Worker>, params: &Value) -> Result<Grant, ProtoError> {
     let token = params.get("token").and_then(Value::as_str)
         .ok_or_else(|| ProtoError::new("bad_token", "missing invocation token"))?;
     let grant = app.grant(token).ok_or_else(|| ProtoError::new("stale_token", "invocation token expired or revoked"))?;
@@ -20,7 +20,7 @@ fn require_grant(app: &Arc<App>, worker: &Arc<Worker>, params: &Value) -> Result
     Ok(grant)
 }
 
-fn require_perm(worker: &Arc<Worker>, perm: &str) -> Result<(), ProtoError> {
+pub(crate) fn require_perm(worker: &Arc<Worker>, perm: &str) -> Result<(), ProtoError> {
     if worker.manifest.requires_permission(perm) {
         Ok(())
     } else {
@@ -36,7 +36,8 @@ pub async fn handle_plugin_request(
     deadline_ms: u64,
 ) -> Result<Value, ProtoError> {
     let result = match method {
-        "send_message" => send_message(app, worker, params, deadline_ms).await,
+        "send_message" => crate::receipts::send_message(app, worker, params).await,
+        "send_file" => crate::receipts::send_file(app, worker, params).await,
         "recall_message" => recall_message(app, worker, params).await,
         "group_action" => group_action(app, worker, params).await,
         "history_query" => history_query(app, worker, params),
@@ -47,6 +48,17 @@ pub async fn handle_plugin_request(
         "schedule_cancel" => schedule_cancel(app, worker, params),
         "http_get" => http_get(app, worker, params).await,
         "matcher_wait" => matcher_wait(app, worker, params).await,
+        "matcher_submit" => matcher_submit(app, worker, params),
+        "matcher_cancel" => matcher_cancel(app, worker, params),
+        "receipt_get" => receipt_get(app, worker, params),
+        "receipt_reconcile" => receipt_reconcile(app, worker, params).await,
+        "http_request" => http_request(app, worker, params).await,
+        "http_download" => http_download(app, worker, params).await,
+        "service_call" => service_call(app, worker, params).await,
+        "help_catalog" => help_catalog(app, worker, params),
+        "features_list" => features_list(app, worker, params),
+        "stats_query" => stats_query(app, worker, params),
+        "member_get" => member_get(app, worker, params).await,
         "resource_open" => resource_open(app, worker, params),
         "resource_read" => resource_read(app, worker, params),
         "resource_close" => resource_close(app, worker, params),
@@ -54,90 +66,6 @@ pub async fn handle_plugin_request(
         other => Err(ProtoError::new("unknown_method", format!("unknown service method {other}"))),
     };
     result
-}
-
-fn receipt_to_json(receipt_id: &str, op_id: &str, status: &str, channel_id: &str, login_id: &str, platform: &str, message_ids: &str, detail: &str) -> Value {
-    let ids: Vec<String> = serde_json::from_str(message_ids).unwrap_or_default();
-    json!({
-        "receipt_id": receipt_id, "op_id": op_id, "status": status,
-        "channel_id": channel_id, "login_id": login_id, "platform": platform,
-        "message_ids": ids, "detail": detail,
-    })
-}
-
-fn find_receipt(app: &App, op_id: &str) -> Option<Value> {
-    let rows = app.db.query(
-        "SELECT receipt_id, op_id, status, channel_id, login_id, platform, message_ids, detail FROM receipts WHERE op_id = ? LIMIT 1",
-        &[SqlVal::Text(op_id.to_string())],
-    ).ok()?;
-    let row = rows.first()?;
-    if row.len() < 8 { return None; }
-    Some(receipt_to_json(row[0].as_str(), row[1].as_str(), row[2].as_str(), row[3].as_str(), row[4].as_str(), row[5].as_str(), row[6].as_str(), row[7].as_str()))
-}
-
-async fn send_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value, _deadline_ms: u64) -> Result<Value, ProtoError> {
-    require_perm(worker, "send_message")?;
-    let grant = require_grant(app, worker, &params)?;
-    let text = params.get("text").and_then(Value::as_str).unwrap_or("").to_string();
-    if text.trim().is_empty() || text.chars().count() > 8000 {
-        return Err(ProtoError::new("bad_params", "text must be 1..=8000 chars"));
-    }
-    let requested = params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty());
-    let channel = requested.unwrap_or(&grant.channel_id).to_string();
-    if channel != grant.channel_id && !grant.allowed_targets.iter().any(|t| t == &channel) {
-        return Err(ProtoError::new("cross_channel_denied", "target channel is outside this invocation grant"));
-    }
-    let reply_to = params.get("reply_to").and_then(Value::as_str).map(str::to_string);
-    let op_id = params.get("op_id").and_then(Value::as_str).unwrap_or("").to_string();
-    if !op_id.is_empty() {
-        if let Some(existing) = find_receipt(app, &op_id) {
-            return Ok(existing);
-        }
-    }
-    let receipt_id = format!("rc-{}", crate::util::random_hex(10));
-    let same_channel = channel == grant.channel_id;
-    let group_id = if same_channel { grant.group_id.clone() } else { None };
-    let user_id = if group_id.is_some() {
-        None
-    } else if same_channel {
-        Some(grant.actor.user_id.clone())
-    } else {
-        Some(channel.clone())
-    };
-    let actor_json = serde_json::to_string(&grant.actor).unwrap_or_default();
-    let chain_json = serde_json::to_string(&grant.actor.call_chain).unwrap_or_default();
-    let now = crate::util::now_secs();
-    app.db.execute(
-        "INSERT INTO receipts(receipt_id, op_id, plugin_id, feature, generation, channel_id, group_id, login_id, platform, actor, call_chain, status, message_ids, detail, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        &[
-            SqlVal::Text(receipt_id.clone()), SqlVal::Text(op_id.clone()), SqlVal::Text(worker.package_id.clone()),
-            SqlVal::Text(worker.feature.clone()), SqlVal::Int(worker.generation as i64), SqlVal::Text(channel.clone()),
-            SqlVal::Text(group_id.clone().unwrap_or_default()), SqlVal::Text(grant.login_id.clone()), SqlVal::Text(grant.platform.clone()),
-            SqlVal::Text(actor_json), SqlVal::Text(chain_json), SqlVal::Text("pending".into()),
-            SqlVal::Text("[]".into()), SqlVal::Text(String::new()), SqlVal::Int(now), SqlVal::Int(now),
-        ],
-    ).map_err(|e| ProtoError::new("db", e))?;
-    match app.satori.send(&grant, &channel, group_id.as_deref(), user_id.as_deref(), &text, reply_to.as_deref()).await {
-        Ok(ids) => {
-            let ids_json = serde_json::to_string(&ids).unwrap_or_else(|_| "[]".into());
-            let now = crate::util::now_secs();
-            app.db.execute(
-                "UPDATE receipts SET status='sent', message_ids=?, detail='', updated_at=? WHERE receipt_id=?",
-                &[SqlVal::Text(ids_json.clone()), SqlVal::Int(now), SqlVal::Text(receipt_id.clone())],
-            ).map_err(|e| ProtoError::new("db", e))?;
-            Ok(receipt_to_json(&receipt_id, &op_id, "sent", &channel, &grant.login_id, &grant.platform, &ids_json, ""))
-        }
-        Err(error) => {
-            let status = if error.ambiguous { "unknown" } else { "failed" };
-            let now = crate::util::now_secs();
-            app.db.execute(
-                "UPDATE receipts SET status=?, detail=?, updated_at=? WHERE receipt_id=?",
-                &[SqlVal::Text(status.into()), SqlVal::Text(error.message.clone()), SqlVal::Int(now), SqlVal::Text(receipt_id.clone())],
-            ).map_err(|e| ProtoError::new("db", e))?;
-            let code = if error.ambiguous { "send_unknown" } else { "send_failed" };
-            Err(ProtoError::new(code, error.message))
-        }
-    }
 }
 
 async fn recall_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
@@ -331,6 +259,60 @@ fn schedule_cancel(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Resul
     Ok(json!({"ok": true}))
 }
 
+fn blocked_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified() || v4.is_multicast(),
+        std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || v6.is_unique_local() || v6.is_unicast_link_local() || v6.is_multicast(),
+    }
+}
+
+async fn validate_url(raw: &str) -> Result<url::Url, ProtoError> {
+    let url = url::Url::parse(raw).map_err(|e| ProtoError::new("bad_params", format!("bad url: {e}")))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(ProtoError::new("bad_params", "only http/https allowed"));
+    }
+    if std::env::var("ACUMEN2_ALLOW_PRIVATE_HTTP").ok().as_deref() == Some("1") {
+        return Ok(url);
+    }
+    let host = url.host_str().unwrap_or("").to_lowercase();
+    if host.is_empty() || host == "localhost" || host.ends_with(".local") || host.ends_with(".internal") {
+        return Err(ProtoError::new("network_denied", "local host is blocked"));
+    }
+    if let Ok(ip) = host.trim_matches(|c| c == '[' || c == ']').parse::<std::net::IpAddr>() {
+        if blocked_ip(ip) {
+            return Err(ProtoError::new("network_denied", "private address is blocked"));
+        }
+        return Ok(url);
+    }
+    let port = url.port_or_known_default().unwrap_or(80);
+    match tokio::net::lookup_host((host.as_str(), port)).await {
+        Ok(addrs) => {
+            let mut any = false;
+            for addr in addrs {
+                any = true;
+                if blocked_ip(addr.ip()) {
+                    return Err(ProtoError::new("network_denied", "host resolves to a private address"));
+                }
+            }
+            if !any {
+                return Err(ProtoError::retryable("dns", "host resolved to no address"));
+            }
+        }
+        Err(error) => return Err(ProtoError::retryable("dns", format!("resolve {host}: {error}"))),
+    }
+    Ok(url)
+}
+
+fn header_map(response: &reqwest::Response) -> Value {
+    let mut map = serde_json::Map::new();
+    for (name, value) in response.headers() {
+        if let Ok(text) = value.to_str() {
+            map.insert(name.as_str().to_ascii_lowercase(), json!(text));
+        }
+    }
+    Value::Object(map)
+}
+
 fn check_url(raw: &str) -> Result<url::Url, ProtoError> {
     let url = url::Url::parse(raw).map_err(|e| ProtoError::new("bad_params", format!("bad url: {e}")))?;
     if !matches!(url.scheme(), "http" | "https") {
@@ -355,37 +337,270 @@ fn check_url(raw: &str) -> Result<url::Url, ProtoError> {
     Ok(url)
 }
 
-async fn http_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+fn allowed_method(raw: &str) -> Result<reqwest::Method, ProtoError> {
+    match raw.to_ascii_uppercase().as_str() {
+        "GET" => Ok(reqwest::Method::GET),
+        "POST" => Ok(reqwest::Method::POST),
+        "PUT" => Ok(reqwest::Method::PUT),
+        "PATCH" => Ok(reqwest::Method::PATCH),
+        "DELETE" => Ok(reqwest::Method::DELETE),
+        "HEAD" => Ok(reqwest::Method::HEAD),
+        other => Err(ProtoError::new("bad_params", format!("unsupported http method {other}"))),
+    }
+}
+
+fn apply_headers(mut req: reqwest::RequestBuilder, params: &Value) -> reqwest::RequestBuilder {
+    if let Some(headers) = params.get("headers").and_then(Value::as_object) {
+        for (key, value) in headers {
+            if let Some(value) = value.as_str() {
+                req = req.header(key.as_str(), value);
+            }
+        }
+    }
+    req
+}
+
+async fn http_request(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     require_perm(worker, "network")?;
     let _grant = require_grant(app, worker, &params)?;
     let raw_url = params.get("url").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "url required"))?;
-    let url = check_url(raw_url)?;
+    let url = validate_url(raw_url).await?;
+    let method = allowed_method(params.get("method").and_then(Value::as_str).unwrap_or("GET"))?;
     let max_bytes = params.get("max_bytes").and_then(Value::as_u64).unwrap_or(512 * 1024).clamp(1, 2 * 1024 * 1024) as usize;
-    let client = crate::http::builder().timeout(Duration::from_secs(20)).build().map_err(|e| ProtoError::new("http", e.to_string()))?;
-    let response = client.get(url.clone()).send().await.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
+    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(20_000).clamp(500, 60_000);
+    let client = crate::http::builder().timeout(Duration::from_millis(timeout_ms)).redirect(reqwest::redirect::Policy::none()).build()
+        .map_err(|e| ProtoError::new("http", e.to_string()))?;
+    let mut req = client.request(method, url.clone());
+    req = apply_headers(req, &params);
+    if let Some(body) = params.get("body").and_then(Value::as_str) {
+        if body.len() > 2 * 1024 * 1024 {
+            return Err(ProtoError::new("bad_params", "request body exceeds 2 MiB"));
+        }
+        req = req.body(body.to_string());
+    }
+    let response = req.send().await.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
     let status = response.status().as_u16();
+    let headers = header_map(&response);
     if let Some(len) = response.content_length() {
-        if len > (max_bytes as u64) * 4 {
+        if len > (max_bytes as u64) * 4 + 65536 {
             return Err(ProtoError::new("too_large", format!("response is {len} bytes")));
         }
     }
     let bytes = response.bytes().await.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
     let truncated = bytes.len() > max_bytes;
     let body = String::from_utf8_lossy(&bytes[..bytes.len().min(max_bytes)]).to_string();
-    Ok(json!({"status": status, "body": body, "truncated": truncated, "url": url.as_str()}))
+    Ok(json!({"status": status, "headers": headers, "body": body, "truncated": truncated, "url": url.as_str()}))
+}
+
+async fn http_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    let mut req = params.clone();
+    if let Some(obj) = req.as_object_mut() {
+        obj.insert("method".into(), json!("GET"));
+    }
+    let result = http_request(app, worker, req).await?;
+    Ok(json!({
+        "status": result.get("status").cloned().unwrap_or(json!(0)),
+        "body": result.get("body").cloned().unwrap_or(json!("")),
+        "truncated": result.get("truncated").cloned().unwrap_or(json!(false)),
+        "url": result.get("url").cloned().unwrap_or(json!("")),
+        "headers": result.get("headers").cloned().unwrap_or(json!({}))
+    }))
+}
+
+async fn http_download(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "network")?;
+    let _grant = require_grant(app, worker, &params)?;
+    let raw_url = params.get("url").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "url required"))?;
+    let url = validate_url(raw_url).await?;
+    let rel = params.get("path").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "path required"))?;
+    if !acumen_proto::safe_relative_path(rel) {
+        return Err(ProtoError::new("bad_params", "unsafe download path"));
+    }
+    let max_bytes = params.get("max_bytes").and_then(Value::as_u64).unwrap_or(8 * 1024 * 1024).clamp(1, 64 * 1024 * 1024) as usize;
+    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(120_000).clamp(1000, 180_000);
+    let client = crate::http::builder().timeout(Duration::from_millis(timeout_ms)).redirect(reqwest::redirect::Policy::none()).build()
+        .map_err(|e| ProtoError::new("http", e.to_string()))?;
+    let req = apply_headers(client.get(url.clone()), &params);
+    let response = req.send().await.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
+    let status = response.status().as_u16();
+    let headers = header_map(&response);
+    if !(200..300).contains(&status) {
+        return Ok(json!({"status": status, "headers": headers, "saved": false, "url": url.as_str()}));
+    }
+    if let Some(len) = response.content_length() {
+        if len > max_bytes as u64 {
+            return Err(ProtoError::new("too_large", format!("download is {len} bytes, limit {max_bytes}")));
+        }
+    }
+    let bytes = response.bytes().await.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
+    if bytes.len() > max_bytes {
+        return Err(ProtoError::new("too_large", format!("download is {} bytes, limit {max_bytes}", bytes.len())));
+    }
+    let dest = app.instance.plugin_data_dir(&worker.feature).join(rel);
+    crate::util::atomic_write(&dest, &bytes, 0o600).map_err(|e| ProtoError::new("io", format!("write download: {e}")))?;
+    Ok(json!({
+        "status": status, "headers": headers, "saved": true, "path": rel,
+        "size": bytes.len(), "sha256": crate::util::sha256_hex(&bytes), "url": url.as_str()
+    }))
 }
 
 async fn matcher_wait(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     require_perm(worker, "matcher")?;
     let grant = require_grant(app, worker, &params)?;
-    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(30_000).clamp(100, 300_000);
-    let group = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string).or_else(|| grant.group_id.clone());
-    if grant.group_id.is_some() && group != grant.group_id {
-        return Err(ProtoError::new("cross_group_denied", "matcher group outside grant"));
+    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(30_000);
+    app.matcher.wait_for(worker, &grant, &params, timeout_ms).await
+}
+
+async fn service_call(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "service")?;
+    let grant = require_grant(app, worker, &params)?;
+    let service = params.get("service").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "service required"))?;
+    let method = params.get("method").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "method required"))?;
+    let inner = params.get("params").cloned().unwrap_or_else(|| json!({}));
+    let use_decl = worker.manifest.uses.iter().find(|u| u.name == service)
+        .ok_or_else(|| ProtoError::new("service_not_declared", format!("package does not declare use of service {service}")))?;
+    let index = app.index();
+    let provider = index.features.values()
+        .filter(|f| f.enabled && f.manifest.provides.iter().any(|p| p == service))
+        .min_by(|a, b| a.feature.cmp(&b.feature))
+        .cloned();
+    let Some(provider) = provider else {
+        let fallback = if use_decl.optional { use_decl.fallback.clone() } else { String::new() };
+        return Err(ProtoError::new("dependency_unavailable", if fallback.is_empty() {
+            format!("service {service} is unavailable")
+        } else {
+            format!("service {service} is unavailable; fallback: {fallback}")
+        }));
+    };
+    if provider.feature == worker.feature {
+        return Err(ProtoError::new("cycle", "service cannot call its own provider"));
     }
-    let user = params.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-    let event = app.matcher.wait(group, user, timeout_ms).await;
-    Ok(json!({"event": event}))
+    let frontier = format!("service:{service}.{method}");
+    let mut chain = grant.actor.call_chain.clone();
+    if chain.iter().any(|c| c.contains(&format!("service:{service}"))) {
+        return Err(ProtoError::new("cycle", "service call cycle detected"));
+    }
+    chain.push(frontier);
+    let provider_worker = app.supervisor.ensure(app, &provider.feature).await?;
+    let mut actor = grant.actor.clone();
+    actor.call_chain = chain;
+    actor.on_behalf_of = Some(format!("{}:{}", worker.feature, grant.actor.user_id));
+    let token = app.create_grant(Grant {
+        feature: provider.feature.clone(),
+        package_id: provider_worker.package_id.clone(),
+        worker_id: provider_worker.worker_id,
+        generation: provider_worker.generation,
+        login_id: grant.login_id.clone(),
+        platform: grant.platform.clone(),
+        adapter: grant.adapter.clone(),
+        self_id: grant.self_id.clone(),
+        channel_id: grant.channel_id.clone(),
+        group_id: grant.group_id.clone(),
+        actor,
+        event_id: grant.event_id.clone(),
+        topic: "service".into(),
+        allowed_targets: Vec::new(),
+        created_at: crate::util::now_secs() as u64,
+    });
+    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(15_000).clamp(100, 19_000);
+    let result = provider_worker.call("service_call", json!({"token": token, "service": service, "method": method, "params": inner}), timeout_ms).await;
+    app.revoke_grant(&token);
+    result
+}
+
+fn matcher_submit(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "matcher")?;
+    let grant = require_grant(app, worker, &params)?;
+    let _ = app;
+    app.matcher.submit(worker, &grant, &params)
+}
+
+fn matcher_cancel(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "matcher")?;
+    let _grant = require_grant(app, worker, &params)?;
+    let wait_id = params.get("wait_id").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "wait_id required"))?;
+    let removed = app.matcher.cancel(&worker.feature, wait_id);
+    Ok(json!({"ok": true, "removed": removed}))
+}
+
+fn help_catalog(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    let _grant = require_grant(app, worker, &params)?;
+    let index = app.index();
+    let cfg = app.config.read().unwrap().clone();
+    let mut features = Vec::new();
+    for f in index.features.values().filter(|f| f.enabled) {
+        let m = &f.manifest;
+        features.push(json!({
+            "id": f.feature, "package_id": f.package_id, "version": f.version,
+            "display_name": m.display_name, "summary": m.summary, "tagline": m.tagline,
+            "section": m.section, "rank": m.rank, "keywords": m.keywords,
+            "help_text": m.help_text, "commands": m.commands, "permissions": m.permissions,
+            "provides": m.provides, "uses": m.uses, "panels": m.panels
+        }));
+    }
+    features.sort_by_key(|v| (v["section"].as_str().unwrap_or("").to_string(), v["rank"].as_u64().unwrap_or(50), v["display_name"].as_str().unwrap_or("").to_string()));
+    Ok(json!({"prefixes": cfg.command_prefix, "features": features}))
+}
+
+fn features_list(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    let _grant = require_grant(app, worker, &params)?;
+    let index = app.index();
+    let cfg = app.config.read().unwrap().clone();
+    let rows: Vec<Value> = index.features.values().map(|f| json!({
+        "id": f.feature, "package_id": f.package_id, "version": f.version,
+        "enabled": f.enabled && cfg.plugin_enabled(&f.feature),
+        "config_errors": f.config_errors,
+        "display_name": f.manifest.display_name,
+        "commands": f.manifest.commands.iter().map(|c| c.name.clone()).collect::<Vec<_>>(),
+        "provides": f.manifest.provides, "uses": f.manifest.uses,
+        "permissions": f.manifest.permissions,
+        "status": app.supervisor.status_for(&f.feature)
+    })).collect();
+    Ok(json!({"features": rows, "prefixes": cfg.command_prefix}))
+}
+
+fn receipt_grant(worker: &Arc<Worker>) -> Result<(), ProtoError> {
+    if worker.manifest.requires_permission("send_message") || worker.manifest.requires_permission("send_file") {
+        Ok(())
+    } else {
+        Err(ProtoError::new("permission_denied", "package did not declare send_message or send_file"))
+    }
+}
+
+fn find_receipt_for_plugin(app: &Arc<App>, worker: &Arc<Worker>, params: &Value) -> Result<Option<Value>, ProtoError> {
+    if let Some(id) = params.get("receipt_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        let found = crate::receipts::by_id(app, id);
+        return Ok(found.filter(|v| v.get("feature").and_then(Value::as_str).is_none() || found_matches_feature(app, v, &worker.feature)));
+    }
+    if let Some(op_id) = params.get("op_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        return Ok(crate::receipts::by_op_scoped(app, &worker.feature, op_id));
+    }
+    Ok(None)
+}
+
+fn found_matches_feature(app: &Arc<App>, receipt: &Value, feature: &str) -> bool {
+    let id = receipt.get("receipt_id").and_then(Value::as_str).unwrap_or("");
+    if id.is_empty() { return false; }
+    let rows = app.db.query("SELECT feature FROM receipts WHERE receipt_id = ? LIMIT 1", &[SqlVal::Text(id.to_string())]).unwrap_or_default();
+    rows.first().and_then(|r| r.first()).is_some_and(|f| f.as_str() == feature)
+}
+
+fn receipt_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    receipt_grant(worker)?;
+    let _grant = require_grant(app, worker, &params)?;
+    let receipt = find_receipt_for_plugin(app, worker, &params)?;
+    Ok(json!({"receipt": receipt}))
+}
+
+async fn receipt_reconcile(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    receipt_grant(worker)?;
+    let _grant = require_grant(app, worker, &params)?;
+    let Some(receipt) = find_receipt_for_plugin(app, worker, &params)? else {
+        return Err(ProtoError::new("not_found", "receipt not found"));
+    };
+    let id = receipt.get("receipt_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let updated = crate::receipts::reconcile(app, &id).await.map_err(|e| ProtoError::new("reconcile", e))?;
+    Ok(json!({"receipt": updated}))
 }
 
 fn resource_open(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
@@ -430,6 +645,73 @@ fn resource_close(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result
         app.resource_handles.lock().unwrap().remove(handle);
     }
     Ok(json!({"ok": true}))
+}
+
+fn stats_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "history_read")?;
+    let grant = require_grant(app, worker, &params)?;
+    let now = crate::util::now_secs();
+    let since = params.get("since").and_then(Value::as_i64).unwrap_or(now - 7 * 86400);
+    let before = params.get("before").and_then(Value::as_i64).unwrap_or(now + 1);
+    let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(20).clamp(1, 100) as i64;
+    let mut where_sql = String::from("WHERE timestamp >= ? AND timestamp < ?");
+    let mut args = vec![SqlVal::Int(since), SqlVal::Int(before)];
+    if let Some(group) = &grant.group_id {
+        if let Some(req) = params.get("group_id").and_then(Value::as_str) {
+            if req != group {
+                return Err(ProtoError::new("cross_scope_denied", "stats query outside grant group"));
+            }
+        }
+        where_sql.push_str(" AND group_id = ?");
+        args.push(SqlVal::Text(group.clone()));
+    } else {
+        let req = params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty());
+        let channel = req.unwrap_or(&grant.channel_id);
+        if !grant.channel_id.is_empty() && channel != grant.channel_id {
+            return Err(ProtoError::new("cross_scope_denied", "stats query outside grant channel"));
+        }
+        where_sql.push_str(" AND channel_id = ?");
+        args.push(SqlVal::Text(channel.to_string()));
+    }
+    if !grant.self_id.is_empty() {
+        where_sql.push_str(" AND user_id != ?");
+        args.push(SqlVal::Text(grant.self_id.clone()));
+    }
+    let total = app.db.query(&format!("SELECT COUNT(*) FROM messages {where_sql}"), &args)
+        .map_err(|e| ProtoError::new("db", e))?
+        .first().and_then(|r| r.first()).map(|v| v.as_i64()).unwrap_or(0);
+    let mut user_args = args.clone();
+    user_args.push(SqlVal::Int(limit));
+    let by_user_rows = app.db.query(&format!("SELECT user_id, COUNT(*) AS c FROM messages {where_sql} GROUP BY user_id ORDER BY c DESC LIMIT ?"), &user_args)
+        .map_err(|e| ProtoError::new("db", e))?;
+    let by_user: Vec<Value> = by_user_rows.iter().map(|r| json!({"user_id": r[0].as_str(), "count": r[1].as_i64()})).collect();
+    let by_day_rows = app.db.query(&format!("SELECT date(timestamp, 'unixepoch') AS day, COUNT(*) AS c FROM messages {where_sql} GROUP BY day ORDER BY day ASC"), &args)
+        .map_err(|e| ProtoError::new("db", e))?;
+    let by_day: Vec<Value> = by_day_rows.iter().map(|r| json!({"day": r[0].as_str(), "count": r[1].as_i64()})).collect();
+    let hour_rows = app.db.query(&format!("SELECT strftime('%H', timestamp, 'unixepoch') AS hour, COUNT(*) AS c FROM messages {where_sql} GROUP BY hour ORDER BY hour ASC"), &args)
+        .map_err(|e| ProtoError::new("db", e))?;
+    let by_hour: Vec<Value> = hour_rows.iter().map(|r| json!({"hour": r[0].as_str(), "count": r[1].as_i64()})).collect();
+    Ok(json!({"since": since, "before": before, "total": total, "by_user": by_user, "by_day": by_day, "by_hour": by_hour}))
+}
+
+async fn member_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "member_read")?;
+    let grant = require_grant(app, worker, &params)?;
+    let group_id = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+        .or_else(|| grant.group_id.clone())
+        .ok_or_else(|| ProtoError::new("bad_params", "group_id required"))?;
+    let allowed = grant.group_id.as_deref() == Some(group_id.as_str())
+        || grant.allowed_targets.iter().any(|t| t == &group_id)
+        || worker.manifest.requires_permission("broadcast");
+    if !allowed {
+        return Err(ProtoError::new("cross_group_denied", "member lookup outside grant group"));
+    }
+    let user_id = params.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty())
+        .ok_or_else(|| ProtoError::new("bad_params", "user_id required"))?;
+    match app.satori.call_api(&grant.login_id, "guild.member.get", json!({"guild_id": group_id, "user_id": user_id})).await {
+        Ok(value) => Ok(json!({"member": value})),
+        Err(error) => Err(ProtoError::new(if error.ambiguous { "action_unknown" } else { "action_failed" }, error.message)),
+    }
 }
 
 fn log_service(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {

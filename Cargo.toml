@@ -7,6 +7,16 @@ members = [
     "crates/plugins/echo",
     "crates/plugins/repeater",
     "crates/plugins/ai-news",
+    "crates/plugins/help",
+    "crates/plugins/gles",
+    "crates/plugins/welcome",
+    "crates/plugins/keyword-guard",
+    "crates/plugins/anti-recall",
+    "crates/plugins/stats",
+    "crates/plugins/sticker",
+    "crates/plugins/essence",
+    "crates/plugins/group-title",
+    "crates/plugins/channel-info",
     "crates/mock-satori",
 ]
 default-members = ["crates/host"]
@@ -29,7 +39,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 toml = "1.1"
 libsqlite3-sys = { version = "0.40", features = ["bundled"] }
 libc = "0.2"
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy", "json", "gzip"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy", "json", "gzip", "multipart"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "ws"] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }

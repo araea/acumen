@@ -1,0 +1,57 @@
+{
+  "manifest_version": 1,
+  "id": "anti_recall",
+  "version": "2.0.0",
+  "display_name": "防撤回",
+  "summary": "有人撤回消息时把发送者与原文转发到指定群或私聊，支持排除用户、媒体提示、指令与面板管理",
+  "tagline": "撤回消息原文转存",
+  "section": "chat",
+  "rank": 35,
+  "keywords": ["防撤回", "撤回", "转存", "anti_recall"],
+  "commands": [
+    {"name": "防撤回", "aliases": [], "args": "[开启|关闭|目标 添加/删除 <target>|状态]", "note": "查看或修改防撤回设置", "scope": "any", "prefix": true}
+  ],
+  "help_text": "配置 targets 接收撤回记录；发「防撤回 开启|关闭」切换，发「防撤回 目标 添加 <target>」或「防撤回 目标 删除 <target>」维护目标（group:<id>、user:<id> 或 @chatroom），发「防撤回 状态」查看当前设置。",
+  "protocol": {"min": 1, "max": 1},
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [4096, 16384],
+    "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]
+  },
+  "permissions": ["send_message", "broadcast", "history_read", "kv", "log"],
+  "features": ["anti_recall"],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "收到撤回事件时转发原文"},
+    {"key": "targets", "label": "转发目标", "kind": "list", "default": [], "description": "接收防撤回记录的会话：group:<id>、user:<id> 或 @chatroom，否则按私聊处理"},
+    {"key": "exclude_users", "label": "排除用户", "kind": "list", "default": [], "description": "这些用户的消息撤回时不转发"},
+    {"key": "include_media", "label": "包含媒体", "kind": "bool", "default": true, "description": "转发时保留图片、语音、视频、文件等媒体提示"}
+  ],
+  "subscriptions": [
+    {"hook": "pipeline", "topics": ["message.recalled", "message.created"], "priority": 50}
+  ],
+  "panels": [
+    {
+      "id": "anti_recall_console",
+      "title": "防撤回",
+      "kind": "declarative",
+      "description": "查看防撤回配置与最近转发记录，切换开关或维护目标",
+      "actions": [
+        {"id": "toggle_enabled", "label": "切换启用", "method": "toggle_enabled", "confirm": "", "dangerous": false},
+        {"id": "add_target", "label": "添加目标", "method": "add_target", "confirm": "", "dangerous": false},
+        {"id": "remove_target", "label": "删除目标", "method": "remove_target", "confirm": "", "dangerous": false},
+        {"id": "clear_recent", "label": "清空最近记录", "method": "clear_recent", "confirm": "", "dangerous": false}
+      ]
+    }
+  ],
+  "resources": [],
+  "entry": "bin/acumen-anti-recall",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "Acumen 2.0 防撤回迁移包：原文转发、排除用户、媒体提示、指令与面板"
+}

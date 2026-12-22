@@ -41,6 +41,7 @@ impl App {
     }
 
     fn record_message(&self, event: &InboundEvent) -> Result<bool, String> {
+        let _write_guard = self.db_write.lock().unwrap_or_else(|e| e.into_inner());
         if event.event_id.is_empty() {
             return Ok(true);
         }
@@ -105,9 +106,9 @@ impl App {
         } else {
             None
         };
-        if event.topic == "message.created" && self.matcher.consume(&event) {
+        if event.topic == "message.created" && self.matcher.consume(&self, &event) {
             for feature in index.candidates("receive", &event, command.as_ref()) {
-                self.supervisor.notify(&feature.feature, "event_consumed", json!({"event_id": event.event_id, "channel_id": event.channel_id, "group_id": event.group_id}));
+                self.supervisor.notify(&feature.feature, "event_consumed", json!({"event_id": event.event_id, "login_id": event.login_id, "channel_id": event.channel_id, "group_id": event.group_id}));
             }
             return EventResult { action: EventAction::Consume, rewrite_text: None };
         }
@@ -189,7 +190,7 @@ impl App {
             generation: worker.generation, platform: event.platform.clone(), adapter: event.adapter.clone(),
             self_id: event.self_id.clone(), login_id: event.login_id.clone(), channel_id: event.channel_id.clone(),
             group_id: event.group_id.clone(), user_id: event.user_id.clone(), message_id: event.message_id.clone(),
-            text: event.text.clone(), reply_to: event.reply_to.clone(), command: parsed,
+            text: event.text.clone(), reply_to: event.reply_to.clone(), segments: event.segments.clone(), payload: event.raw.clone(), command: parsed,
             actor: Some(actor), timestamp: event.timestamp, received_at: event.received_at,
             invoked_at: crate::util::now_ms(),
         };

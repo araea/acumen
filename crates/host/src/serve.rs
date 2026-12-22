@@ -14,6 +14,10 @@ pub async fn run(instance: Instance) -> Result<(), String> {
     tokio::spawn(async move {
         crate::scheduler::run_scheduler(sched_app).await;
     });
+    let rec_app = app.clone();
+    tokio::spawn(async move {
+        crate::receipts::reconcile_loop(rec_app).await;
+    });
     let auto_app = app.clone();
     tokio::spawn(async move {
         crate::update::auto_loop(auto_app).await;

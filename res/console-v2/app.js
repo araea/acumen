@@ -6,7 +6,7 @@
   const token = urlToken || localStorage.getItem('acumen_token') || '';
   const root = document.documentElement;
   const qTab = params.get('tab');
-  const store = { tab: ['installed','available','updates','recovery'].includes(qTab) ? qTab : 'installed', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0, doctor: null, polls: null, deepOpened: false };
+  const store = { tab: ['installed','available','updates','recovery'].includes(qTab) ? qTab : 'installed', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0, doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', tasks: null, tasksError: '', panelSeq: 0, focusReturn: null };
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const monogram = (name, id) => {
     const text = (name || id || '?').trim();
@@ -18,6 +18,8 @@
   const newer = (a, b) => { const x = verParts(a), y = verParts(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
   const fmtSize = (n) => { n = Number(n || 0); if (n > 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n > 1024) return (n / 1024).toFixed(0) + ' KB'; return n + ' B'; };
   const fmtUptime = (s) => { s = Number(s || 0); if (s < 60) return s + ' 秒'; if (s < 3600) return Math.floor(s / 60) + ' 分钟'; if (s < 86400) return Math.floor(s / 3600) + ' 小时 ' + Math.floor((s % 3600) / 60) + ' 分'; return Math.floor(s / 86400) + ' 天 ' + Math.floor((s % 86400) / 3600) + ' 小时'; };
+  const fmtWhen = (sec) => { const n = Number(sec || 0); if (!n) return '—'; if (n <= 1) return '即将运行'; const d = new Date(n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }); };
+  const fmtEvery = (sec) => { let s = Number(sec || 0); if (!s) return '—'; if (s < 60) return '每 ' + s + ' 秒'; if (s < 3600) return '每 ' + (Math.round(s / 60 * 10) / 10) + ' 分钟'; if (s < 86400) return '每 ' + (Math.round(s / 3600 * 10) / 10) + ' 小时'; return '每 ' + (Math.round(s / 86400 * 10) / 10) + ' 天'; };
 
   function applyTheme() {
     const qTheme = params.get('theme');
@@ -74,6 +76,14 @@
     const bi = $('#badge-installed'); bi.textContent = installed; bi.classList.toggle('show', installed > 0);
     const updates = updateEntries().length;
     const bu = $('#badge-updates'); bu.textContent = updates; bu.classList.toggle('show', updates > 0);
+    const unresolved = Number((d.receipts_summary && d.receipts_summary.unresolved) || 0);
+    const bun = $('#badge-unresolved');
+    if (bun) {
+      bun.textContent = unresolved ? '未决 ' + unresolved : '';
+      bun.title = unresolved ? unresolved + ' 条未决回执' : '';
+      bun.setAttribute('aria-label', unresolved ? '未决回执 ' + unresolved + ' 条' : '无未决回执');
+      bun.hidden = unresolved === 0;
+    }
   }
   function updateEntries() {
     const d = store.data; if (!d) return [];
@@ -170,6 +180,52 @@
       '<div class="section-head"><h2>可用更新</h2><span>' + entries.length + ' 项</span></div>' +
       (list || '<div class="empty"><strong>暂无可用更新</strong>点击「检查更新」拉取最新签名元数据。</div>') + '</div>';
   }
+  async function loadRecoveryData() {
+    try {
+      const [r, t] = await Promise.all([
+        api('/api/receipts?status=unknown&limit=50').catch((e) => ({ __error: e.message || String(e) })),
+        api('/api/tasks').catch((e) => ({ __error: e.message || String(e) })),
+      ]);
+      if (r && r.__error) { store.receiptsError = r.__error; } else { store.receipts = (r && r.receipts) || []; store.receiptsError = ''; }
+      if (t && t.__error) { store.tasksError = t.__error; } else { store.tasks = (t && t.tasks) || []; store.tasksError = ''; }
+    } catch (e) {
+      store.receiptsError = e.message || String(e);
+      store.tasksError = e.message || String(e);
+    }
+  }
+  function renderReceipts() {
+    if (store.receipts === null) return '<div class="empty compact">正在读取回执…</div>';
+    if (store.receiptsError) return '<div class="empty compact"><strong>读取回执失败</strong>' + esc(store.receiptsError) + '</div>';
+    const rows = store.receipts;
+    if (!rows.length) return '<div class="empty compact">当前没有未决回执</div>';
+    return '<div class="grid">' + rows.map((r) => {
+      const id = r.receipt_id || '';
+      const status = r.status || 'unknown';
+      const channel = [r.platform, r.login_id || r.channel_id || ''].filter(Boolean).join(' · ') || '—';
+      const detail = r.detail || '—';
+      const ids = (r.message_ids || []).join('、');
+      return '<article class="card"><div class="rec-head"><span class="chip warn">' + esc(status) + '</span><span class="rec-channel">' + esc(channel) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
+        '<p class="rec-detail">详情：' + esc(detail) + '</p>' +
+        '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span>' + (r.op_id ? '<span class="chip wrap">操作 ' + esc(r.op_id) + '</span>' : '') + (ids ? '<span class="chip">消息 ' + esc(ids) + '</span>' : '') + '<span class="chip">尝试 ' + esc(r.reconcile_attempts || 0) + ' 次</span></div>' +
+        '<div class="card-actions"><button class="mini-btn primary" data-action="receipt-reconcile" data-id="' + esc(id) + '" aria-label="对账回执 ' + esc(id) + '">对账</button></div></article>';
+    }).join('') + '</div>';
+  }
+  function renderTasks() {
+    if (store.tasks === null) return '<div class="empty compact">正在读取定时任务…</div>';
+    if (store.tasksError) return '<div class="empty compact"><strong>读取定时任务失败</strong>' + esc(store.tasksError) + '</div>';
+    const rows = store.tasks;
+    if (!rows.length) return '<div class="empty compact">暂无定时任务</div>';
+    return '<div class="grid">' + rows.map((t) => {
+      const id = t.id || '';
+      const active = !!t.active;
+      const failures = Number(t.failures || 0);
+      return '<article class="card"><div class="rec-head"><span class="chip ' + (active ? 'ok' : 'outline') + '">' + (active ? '已启用' : '已停用') + '</span><b class="rec-channel">' + esc(t.feature || '—') + '</b></div>' +
+        '<div class="card-meta"><span class="chip outline wrap" title="任务 ID">' + esc(id) + '</span><span class="chip">间隔 ' + esc(fmtEvery(t.every_seconds)) + '</span><span class="chip">下次 ' + esc(fmtWhen(t.next_run)) + '</span><span class="chip ' + (failures ? 'err' : '') + '">失败 ' + esc(failures) + ' 次</span></div>' +
+        ((t.last_error || '') ? '<div class="task-error">最近错误：' + esc(t.last_error) + '</div>' : '') +
+        '<div class="card-actions"><button class="mini-btn primary" data-action="task-run" data-id="' + esc(id) + '" aria-label="立即运行任务 ' + esc(id) + '">立即运行</button>' +
+        '<button class="mini-btn" data-action="task-cancel" data-id="' + esc(id) + '" aria-label="停用任务 ' + esc(id) + '" ' + (active ? '' : 'disabled') + '>停用</button></div></article>';
+    }).join('') + '</div>';
+  }
   function renderRecovery() {
     const d = store.data; const doc = store.doctor || d.doctor || {};
     const conns = (d.satori && d.satori.connections) || [];
@@ -184,7 +240,9 @@
       '<div class="section-head"><h2>外部连接</h2><span>' + conns.length + ' 条</span></div><ul class="list-plain">' + connHtml + '</ul>' +
       '<div class="section-head"><h2>插件进程</h2><span>' + workers.length + ' 个</span></div><ul class="list-plain">' + workerHtml + '</ul>' +
       '<div class="section-head"><h2>故障与退避</h2><span>' + errors.length + ' 项</span></div><ul class="list-plain">' + errHtml + '</ul>' +
-      '<div class="section-head"><h2>最近日志（已脱敏）</h2><button class="mini-btn" data-action="logs-copy">复制</button></div><div class="log-panel" id="log-panel">' + esc(logs || '暂无日志') + '</div>' +
+      '<div class="section-head"><h2>回执对账</h2><div class="section-actions"><span>' + ((store.receipts && store.receipts.length) || 0) + ' 条</span><button class="mini-btn" data-action="reconcile-all" aria-label="全部对账：对账所有未决回执">全部对账</button></div></div>' + renderReceipts() +
+      '<div class="section-head"><h2>定时任务</h2><span>' + ((store.tasks && store.tasks.length) || 0) + ' 个</span></div>' + renderTasks() +
+      '<div class="section-head"><h2>最近日志（已脱敏）</h2><button class="mini-btn" data-action="logs-copy" aria-label="复制最近日志">复制</button></div><div class="log-panel" id="log-panel">' + esc(logs || '暂无日志') + '</div>' +
       '<div class="section-head"><h2>从 1.x 迁移</h2></div><div class="card"><p class="card-sub">先用预览确认包、权限与缺失依赖，再停写备份切换；卸载与停用默认保留数据。</p><div class="log-panel" style="max-height:none">acumen2 migrate --from ~/dev/acumen --plan\nacumen2 migrate --apply &lt;计划ID&gt;\nacumen2 migrate --verify\nacumen2 migrate --rollback</div></div></div>';
   }
   function render(quiet) {
@@ -259,7 +317,10 @@
     }
     if (pkg.help_text) html += '<div class="section-head"><h2>说明</h2></div><p class="card-sub" style="white-space:pre-wrap">' + esc(pkg.help_text) + '</p>';
     if ((pkg.panels || []).length) {
-      html += '<div class="section-head"><h2>业务专页</h2></div><ul class="list-plain">' + pkg.panels.map((p) => '<li><b>' + esc(p.title || p.id) + '</b>' + (p.description ? '<br><span>' + esc(p.description) + '</span>' : '') + '</li>').join('') + '</ul>';
+      html += '<div class="section-head"><h2>业务专页</h2><span>' + pkg.panels.length + ' 个</span></div><div class="grid">' + pkg.panels.map((panel) =>
+        '<article class="card"><div class="card-row"><div class="card-main"><h3 class="card-title">' + esc(panel.title || panel.id) + '<span class="chip outline">' + esc(panel.kind || 'declarative') + '</span></h3>' +
+        (panel.description ? '<p class="card-sub">' + esc(panel.description) + '</p>' : '') +
+        '<div class="card-actions"><button class="mini-btn primary" data-action="open-panel" data-id="' + esc(pkg.id) + '" data-panel="' + esc(panel.id) + '" aria-label="打开面板 ' + esc(panel.title || panel.id) + '">打开面板</button></div></div></div></article>').join('') + '</div>';
     }
     html += '<div class="divider"></div><button class="tonal-btn danger" data-action="remove-plugin" data-id="' + esc(pkg.id) + '">卸载（保留数据与配置）</button>';
     return html;
@@ -274,6 +335,73 @@
         ((s.commands || []).length ? '<ul class="list-plain">' + s.commands.map((c) => '<li class="cmd"><code>' + esc(((h.prefixes || ['/'])[0] || '') + c.name) + (c.args ? ' ' + esc(c.args) : '') + '</code><span>' + esc(c.note || '') + '</span></li>').join('') + '</ul>' : '') +
         (s.help_text ? '<p class="card-sub" style="margin:8px 4px 14px;white-space:pre-wrap">' + esc(s.help_text) + '</p>' : '')).join('') : '<div class="empty">没有匹配的指令</div>');
   }
+  function renderDataValue(v) {
+    if (v && typeof v === 'object') {
+      const preview = Array.isArray(v) ? '[' + v.length + ' 项]' : '{' + Object.keys(v).length + ' 个键}';
+      return '<details class="json-fold"><summary>' + esc(preview) + '</summary><pre class="json-pre">' + esc(JSON.stringify(v, null, 2)) + '</pre></details>';
+    }
+    if (v === null || v === undefined) return '<span class="panel-muted">—</span>';
+    if (typeof v === 'boolean') return '<span class="chip ' + (v ? 'ok' : 'outline') + '">' + (v ? '是' : '否') + '</span>';
+    return '<span class="panel-val">' + esc(String(v)) + '</span>';
+  }
+  function renderPanelData(data) {
+    if (data === null || data === undefined) return '<div class="empty compact">暂无返回数据</div>';
+    if (typeof data === 'object' && !Array.isArray(data)) {
+      const entries = Object.entries(data);
+      if (!entries.length) return '<div class="empty compact">暂无返回数据</div>';
+      return '<div class="kv-list">' + entries.map(([k, v]) => '<div class="kv-row"><div class="kv-key">' + esc(k) + '</div><div class="kv-val">' + renderDataValue(v) + '</div></div>').join('') + '</div>';
+    }
+    return '<div class="kv-list"><div class="kv-row"><div class="kv-key">data</div><div class="kv-val">' + renderDataValue(data) + '</div></div></div>';
+  }
+  function renderActionResult(r) {
+    if (!r) return '';
+    let inner = '';
+    if (r.ok) {
+      const value = r.value === undefined ? {} : r.value;
+      if (value && typeof value === 'object' && !Array.isArray(value) && !Object.keys(value).length) inner = '<span class="panel-muted">无返回内容</span>';
+      else inner = renderPanelData(value);
+    } else inner = esc(r.message || '未知错误');
+    return '<div class="action-result ' + (r.ok ? 'ok' : 'err') + '" role="status" aria-live="polite"><div class="result-head">' + (r.ok ? '动作成功' : '动作失败') + (r.label ? '：' + esc(r.label) : '') + '</div>' + inner + '</div>';
+  }
+  function renderPanelSheet(s, decl) {
+    let html = '<div class="detail-actions"><button class="mini-btn" data-action="panel-back" data-id="' + esc(s.pkgId) + '" aria-label="返回插件详情">‹ 返回插件</button>';
+    if (decl && decl.kind !== 'resource') html += '<button class="mini-btn" data-action="panel-reload" aria-label="刷新面板数据">刷新</button>';
+    html += '</div>';
+    if (decl && decl.description) html += '<p class="card-sub">' + esc(decl.description) + '</p>';
+    if (s.actionResult) html += renderActionResult(s.actionResult);
+    if (decl && decl.kind === 'resource') {
+      const src = '/api/plugins/' + encodeURIComponent(s.pkgId) + '/panel/' + encodeURIComponent(s.panelId) + '/page?t=' + encodeURIComponent(token);
+      html += '<iframe class="panel-frame" src="' + esc(src) + '" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" loading="lazy" title="' + esc((decl.title || s.panelId) + ' 资源面板') + '"></iframe>';
+      html += '<p class="card-sub">资源页在沙盒 iframe 中隔离运行。</p>';
+    } else if (s.loading && s.data === null) html += '<div class="empty compact">正在读取面板数据…</div>';
+    else if (s.error) html += '<div class="empty compact"><strong>读取面板失败</strong>' + esc(s.error) + '</div>';
+    else {
+      html += '<div class="section-head"><h2>面板数据</h2><span>' + (s.data && typeof s.data === 'object' ? Object.keys(s.data).length + ' 项' : '') + '</span></div>' + renderPanelData(s.data);
+      if (s.data !== null && s.data !== undefined) html += '<details class="json-fold" style="margin-top:8px"><summary>原始 JSON</summary><pre class="json-pre">' + esc(JSON.stringify(s.data, null, 2)) + '</pre></details>';
+    }
+    const actions = (decl && decl.actions) || [];
+    if (actions.length) {
+      html += '<div class="section-head"><h2>操作</h2><span>' + actions.length + ' 项</span></div><div class="detail-actions">';
+      for (const act of actions) {
+        const label = act.label || act.id;
+        const cls = act.dangerous ? 'tonal-btn danger' : 'tonal-btn';
+        const aria = label + (act.dangerous ? '（危险操作）' : '');
+        const mark = act.dangerous ? ' · 危险' : '';
+        html += '<button class="' + cls + '" data-action="panel-run" data-panel-action="' + esc(act.id) + '" aria-label="' + esc(aria) + '">' + esc(label) + mark + '</button>';
+      }
+      html += '</div>';
+      const pending = s.pendingAction ? actions.find((a) => a.id === s.pendingAction) : null;
+      if (pending) {
+        const need = String(pending.confirm || '').trim();
+        html += '<div class="confirm-box" role="group" aria-label="确认操作"><div class="label">确认执行：' + esc(pending.label || pending.id) + '</div>';
+        if (need) html += '<p class="card-sub">请输入确认文本「<code>' + esc(need) + '</code>」后继续。</p><input class="input" data-panel-confirm-input value="' + esc(s.confirmText || '') + '" aria-label="确认文本" autocomplete="off" placeholder="' + esc(need) + '">';
+        else html += '<p class="card-sub">这是危险操作，确认后立即执行。</p>';
+        html += '<div class="card-actions"><button class="tonal-btn danger" data-action="panel-confirm" data-panel-action="' + esc(pending.id) + '" aria-label="确认执行 ' + esc(pending.label || pending.id) + '">确认执行</button>';
+        html += '<button class="tonal-btn outline" data-action="panel-cancel-confirm" aria-label="取消执行">取消</button></div></div>';
+      }
+    }
+    return html;
+  }
   function renderSheet() {
     if (!store.sheet) return;
     const { type } = store.sheet;
@@ -283,6 +411,13 @@
       $('#sheet-title').textContent = pkg.display_name;
       $('#sheet-sub').textContent = pkg.id + ' · v' + pkg.version + (pkg.pinned ? ' · 已锁版' : '');
       $('#sheet-body').innerHTML = renderPluginSheet(pkg);
+    } else if (type === 'panel') {
+      const s = store.sheet;
+      const pkg = store.data ? store.data.plugins.find((x) => x.id === s.pkgId) : null;
+      const decl = s.decl || (pkg && (pkg.panels || []).find((x) => x.id === s.panelId)) || null;
+      $('#sheet-title').textContent = (decl && decl.title) || s.panelId;
+      $('#sheet-sub').textContent = ((pkg && pkg.display_name) || s.pkgId) + ' · 面板';
+      $('#sheet-body').innerHTML = renderPanelSheet(s, decl);
     } else if (type === 'help') {
       $('#sheet-title').textContent = '帮助与指令';
       $('#sheet-sub').textContent = '前缀 ' + ((store.help && store.help.prefixes) || ['/']).join(' ');
@@ -301,16 +436,25 @@
   }
   function showSheet() {
     const sheet = $('#sheet'), scrim = $('#scrim');
+    const wasOpen = sheet.classList.contains('open');
+    if (!wasOpen) store.focusReturn = document.activeElement;
     sheet.hidden = false; scrim.hidden = false;
     sheet.style.transform = '';
     void sheet.offsetHeight;
     sheet.classList.add('open'); scrim.classList.add('show');
+    if (!wasOpen) setTimeout(() => {
+      if (!sheet.classList.contains('open')) return;
+      const first = sheet.querySelector('#sheet-close');
+      if (first && !sheet.contains(document.activeElement)) first.focus({ preventScroll: true });
+    }, 60);
   }
   function hideSheet() {
     const sheet = $('#sheet'), scrim = $('#scrim');
     sheet.classList.remove('open'); scrim.classList.remove('show');
     store.sheet = null;
+    const back = store.focusReturn; store.focusReturn = null;
     setTimeout(() => { if (!sheet.classList.contains('open')) { sheet.hidden = true; scrim.hidden = true; } }, 320);
+    if (back && typeof back.focus === 'function' && document.contains(back)) setTimeout(() => { try { back.focus({ preventScroll: true }); } catch {} }, 0);
   }
   function openPlugin(id) {
     const pkg = store.data.plugins.find((p) => p.id === id);
@@ -325,6 +469,55 @@
   function openCatalogDetail(id) {
     store.sheet = { type: 'catalog', id };
     renderSheet(); showSheet();
+  }
+  function openPanel(pkgId, panelId) {
+    const pkg = store.data && store.data.plugins.find((x) => x.id === pkgId);
+    if (!pkg) return;
+    const decl = (pkg.panels || []).find((x) => x.id === panelId) || null;
+    const sheet = { type: 'panel', pkgId, panelId, decl, data: null, loading: true, error: '', resource: (decl && decl.resource) || null, pendingAction: null, confirmText: '', actionResult: null };
+    store.sheet = sheet;
+    store.panelSeq += 1;
+    renderSheet(); showSheet();
+    loadPanelData(sheet);
+  }
+  async function loadPanelData(sheet) {
+    const seq = ++store.panelSeq;
+    sheet.loading = true; sheet.error = '';
+    if (store.sheet === sheet) renderSheet();
+    try {
+      const res = await api('/api/plugins/' + encodeURIComponent(sheet.pkgId) + '/panel/' + encodeURIComponent(sheet.panelId));
+      if (store.sheet !== sheet || seq !== store.panelSeq) return;
+      if (res.panel) sheet.decl = res.panel;
+      sheet.data = res.data === undefined ? {} : res.data;
+      sheet.resource = res.resource || (sheet.decl && sheet.decl.resource) || null;
+    } catch (e) {
+      if (store.sheet !== sheet || seq !== store.panelSeq) return;
+      sheet.error = e.message || String(e);
+    }
+    sheet.loading = false;
+    if (store.sheet === sheet) renderSheet();
+  }
+  async function runPanelAction(actionId, confirmText) {
+    const s = store.sheet;
+    if (!s || s.type !== 'panel') return;
+    const act = ((s.decl && s.decl.actions) || []).find((a) => a.id === actionId);
+    const label = (act && (act.label || act.id)) || actionId;
+    setBusy(1);
+    s.actionResult = null; s.pendingAction = null; s.confirmText = '';
+    renderSheet();
+    try {
+      const res = await api('/api/plugins/' + encodeURIComponent(s.pkgId) + '/panel/' + encodeURIComponent(s.panelId) + '/action/' + encodeURIComponent(actionId), { method: 'POST', body: { confirm: confirmText || '', params: {} } });
+      if (store.sheet !== s) { setBusy(-1); return; }
+      s.actionResult = { ok: true, label, value: res.result !== undefined ? res.result : res };
+      toast('已执行：' + label);
+      await loadPanelData(s);
+    } catch (e) {
+      if (store.sheet === s) {
+        s.actionResult = { ok: false, label, message: e.message || String(e) };
+        renderSheet();
+      }
+      toast('动作失败：' + label, true);
+    } finally { setBusy(-1); }
   }
   async function openHelp() {
     try {
@@ -341,6 +534,7 @@
       const data = await api('/api/state');
       store.data = data;
       renderTopStatus(); updateBadges();
+      if (!store.sheet && store.tab === 'recovery') await loadRecoveryData();
       if (!store.sheet) render(quiet);
       else if (store.sheet.type === 'catalog') renderSheet();
       const deepPlugin = params.get('plugin');
@@ -375,7 +569,32 @@
     if (action === 'toggle-auto' || action === 'toggle-feature') return;
     try {
       if (action === 'open-plugin') openPlugin(el.dataset.id);
-      else if (action === 'show-catalog-detail') openCatalogDetail(el.dataset.id);
+      else if (action === 'open-panel') openPanel(el.dataset.id, el.dataset.panel);
+      else if (action === 'panel-back') openPlugin(el.dataset.id);
+      else if (action === 'panel-reload') {
+        const s = store.sheet;
+        if (s && s.type === 'panel') { s.actionResult = null; s.pendingAction = null; s.confirmText = ''; loadPanelData(s); }
+      } else if (action === 'panel-run') {
+        const s = store.sheet;
+        const act = s && s.decl && (s.decl.actions || []).find((a) => a.id === el.dataset.panelAction);
+        if (!s || !act) return;
+        const needsConfirm = !!act.dangerous || String(act.confirm || '').trim() !== '';
+        if (needsConfirm) {
+          s.pendingAction = act.id; s.confirmText = ''; s.actionResult = null; renderSheet();
+          const inp = $('#sheet-body [data-panel-confirm-input]'); if (inp) inp.focus();
+        } else await runPanelAction(act.id, '');
+      } else if (action === 'panel-cancel-confirm') {
+        const s = store.sheet;
+        if (s && s.type === 'panel') { s.pendingAction = null; s.confirmText = ''; renderSheet(); }
+      } else if (action === 'panel-confirm') {
+        const s = store.sheet;
+        const act = s && s.decl && (s.decl.actions || []).find((a) => a.id === el.dataset.panelAction);
+        if (!s || !act) return;
+        const need = String(act.confirm || '').trim();
+        const inp = $('#sheet-body [data-panel-confirm-input]');
+        const typed = inp ? inp.value : (s.confirmText || '');
+        await runPanelAction(act.id, need ? typed : '');
+      } else if (action === 'show-catalog-detail') openCatalogDetail(el.dataset.id);
       else if (action === 'install-from-repo' || action === 'update-one') {
         const entry = (store.data.catalog || []).find((x) => x.id === el.dataset.id);
         const pkg = installedForEntry({ id: el.dataset.id });
@@ -453,6 +672,35 @@
           if (store.sheet) renderSheet();
         }
         setBusy(-1);
+      } else if (action === 'receipt-reconcile') {
+        setBusy(1);
+        try {
+          const res = await api('/api/receipts/' + encodeURIComponent(el.dataset.id) + '/reconcile', { method: 'POST', body: {} });
+          const st = res.receipt && res.receipt.status;
+          toast(st ? '对账完成：' + st : '对账已执行');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'reconcile-all') {
+        setBusy(1);
+        try {
+          const res = await api('/api/reconcile', { method: 'POST', body: {} });
+          toast('已对账 ' + ((res && res.checked) || 0) + ' 条回执');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'task-run') {
+        setBusy(1);
+        try {
+          await api('/api/tasks/' + encodeURIComponent(el.dataset.id) + '/run', { method: 'POST', body: {} });
+          toast('任务已排队立即运行');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'task-cancel') {
+        setBusy(1);
+        try {
+          await api('/api/tasks/' + encodeURIComponent(el.dataset.id) + '/cancel', { method: 'POST', body: {} });
+          toast('任务已停用');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
       } else if (action === 'doctor-refresh') {
         setBusy(1);
         store.doctor = await api('/api/doctor');
@@ -491,6 +739,8 @@
   document.addEventListener('input', (e) => {
     const cfg = e.target.closest('[data-config]');
     if (cfg) { updateDraft(cfg); return; }
+    const pc = e.target.closest('[data-panel-confirm-input]');
+    if (pc) { if (store.sheet && store.sheet.type === 'panel') store.sheet.confirmText = pc.value; return; }
     const helpSearch = e.target.closest('[data-help-search]');
     if (helpSearch) {
       store.helpQuery = helpSearch.value;
@@ -523,9 +773,10 @@
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tab = btn.dataset.tab;
-      if (store.tab === tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      if (store.tab === tab) { window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; }
       store.tab = tab;
       render();
+      if (tab === 'recovery') loadRecoveryData().then(() => { if (store.tab === 'recovery' && !store.sheet) render(true); });
     });
   });
   $('#search').addEventListener('input', (e) => { store.query = e.target.value; render(true); });
@@ -541,7 +792,16 @@
   $('#sheet-close').addEventListener('click', hideSheet);
   $('#scrim').addEventListener('click', hideSheet);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && store.sheet) hideSheet();
+    if (e.key === 'Escape' && store.sheet) { hideSheet(); return; }
+    if (e.key === 'Tab' && store.sheet) {
+      const sheet = $('#sheet');
+      const focusables = Array.from(sheet.querySelectorAll('button, [href], input:not([type="hidden"]), select, textarea, iframe, [tabindex]:not([tabindex="-1"])')).filter((x) => !x.disabled && x.offsetParent !== null);
+      if (!focusables.length) return;
+      const first = focusables[0], last = focusables[focusables.length - 1];
+      const inside = sheet.contains(document.activeElement);
+      if (e.shiftKey && (!inside || document.activeElement === first)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (!inside || document.activeElement === last)) { e.preventDefault(); first.focus(); }
+    }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card.tappable')) { e.preventDefault(); e.target.click(); }
   });
   $('#file-install').addEventListener('change', async (e) => {

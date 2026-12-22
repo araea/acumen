@@ -1,6 +1,6 @@
 # 性能与验收记录
 
-同机实测：Android 17 / API 37，aarch64 Termux，8 核，Rust 1.100.1，2026-12-23。原始数据在 docs/v2/perf-results.json；51 项隔离端到端/故障注入见 tests/v2_e2e.py；15 项界面检查见 scripts/v2/ui_audit.mjs。
+同机实测：Android 17 / API 37，aarch64 Termux，8 核，Rust 1.100.1，2026-12-23。原始数据在 docs/v2/perf-results.json 与 docs/v2/concurrency-results.json；109 项隔离端到端/故障注入（tests/v2_e2e.py 51、tests/v2_features.py 57、tests/v2_page_size.py 1）；19 项界面检查见 scripts/v2/ui_audit.mjs。
 
 ## 构建与热改
 
@@ -41,3 +41,15 @@
 - 高频界面/文案/帮助修改达到 100 倍以上提速：不触发 Rust 编译。
 - 插件代码热改约 28 倍：0.46 s 增量编译占近半，其余是监听、打包验签、安全解包与握手换代的固定成本；未达到 100 倍。
 - 未测：16 KiB 页设备、长时间息屏功耗与唤醒次数、真实 QQ/微信线上高并发 p99、全部 1.x 业务迁移后的内存与磁盘总量。
+
+## 并发、故障与页面尺寸（2026-12-23 增量）
+
+| 场景 | 结果 |
+| --- | --- |
+| 单群顺序 50 条 echo | p50 19.07 ms，p95 25.53 ms，p99 33.40 ms |
+| 8 群并发 200 条 echo | p50 74.16 ms，p95 127.03 ms，p99 146.15 ms；宿主 PID、echo worker PID、Satori 连接与总连接次数均不变（含一轮 harness 2.0s 宽限重试，排除重试的 199 条 p99 约 140 ms） |
+| 并发期间 SQLite 事务 | 修复多群并发写 BEGIN IMMEDIATE 竞态：宿主用独立写锁串行化消息事务；修复前压测每轮会丢 0–5 条，修复后仅剩慢尾 |
+| 16 KiB 页兼容（模拟） | ACUMEN2_PAGE_SIZE=16384 时 doctor 报 16384，13 个插件包均声明 [4096,16384] 可装；仅声明 4096 的测试包被拒绝（page size 16384 unsupported） |
+| 故障注入 | 暂停/重启 Satori 重连、worker SIGKILL 恢复、损坏包/截断包/路径穿越/未信任密钥/RLIMIT_FSIZE 磁盘不足、TUF 回退拒绝、回执 unknown 自动对账与手动对账不重发、停用/卸载保留数据与服务可选依赖降级 |
+
+未验证（本机条件限制）：真实 16 KiB 页设备上的装载运行、真实息屏长时功耗与唤醒次数、真实 QQ/微信线上高并发与 10 万级历史迁移耗时；当前模拟端只验证了协议与调度路径。

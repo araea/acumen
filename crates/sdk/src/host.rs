@@ -214,8 +214,59 @@ impl PluginContext {
         Ok(v.get("event").cloned().filter(|x| !x.is_null()))
     }
 
-    pub async fn panel_action(&self, panel: &str, action: &str, params: Value) -> Result<Value, ProtoError> {
-        self.call("panel_action", json!({ "panel": panel, "action": action, "params": params })).await
+    pub async fn send_file(&self, path: &str, name: &str, mime: &str, channel_id: Option<&str>, reply_to: Option<&str>) -> Result<Receipt, ProtoError> {
+        let value = self.call("send_file", json!({ "path": path, "name": name, "mime": mime, "channel_id": channel_id, "reply_to": reply_to })).await?;
+        serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
+    }
+
+    pub async fn http_request(&self, method: &str, url: &str, headers: Value, body: Option<&str>, max_bytes: usize) -> Result<Value, ProtoError> {
+        let mut params = json!({ "method": method, "url": url, "headers": headers, "max_bytes": max_bytes });
+        if let Some(body) = body {
+            params["body"] = json!(body);
+        }
+        self.call_timeout("http_request", params, 30_000).await
+    }
+
+    pub async fn http_download(&self, url: &str, path: &str, headers: Value, max_bytes: usize) -> Result<Value, ProtoError> {
+        self.call_timeout("http_download", json!({ "url": url, "path": path, "headers": headers, "max_bytes": max_bytes }), 120_000).await
+    }
+
+    pub async fn matcher_submit(&self, params: Value) -> Result<Value, ProtoError> {
+        self.call("matcher_submit", params).await
+    }
+
+    pub async fn matcher_cancel(&self, wait_id: &str) -> Result<(), ProtoError> {
+        self.call("matcher_cancel", json!({ "wait_id": wait_id })).await?;
+        Ok(())
+    }
+
+    pub async fn service_call(&self, service: &str, method: &str, params: Value) -> Result<Value, ProtoError> {
+        self.call_timeout("service_call", json!({ "service": service, "method": method, "params": params }), 20_000).await
+    }
+
+    pub async fn receipt_get(&self, op_id: Option<&str>, receipt_id: Option<&str>) -> Result<Option<Value>, ProtoError> {
+        let value = self.call("receipt_get", json!({ "op_id": op_id, "receipt_id": receipt_id })).await?;
+        Ok(value.get("receipt").cloned().filter(|v| !v.is_null()))
+    }
+
+    pub async fn receipt_reconcile(&self, op_id: Option<&str>, receipt_id: Option<&str>) -> Result<Value, ProtoError> {
+        self.call("receipt_reconcile", json!({ "op_id": op_id, "receipt_id": receipt_id })).await
+    }
+
+    pub async fn help_catalog(&self) -> Result<Value, ProtoError> {
+        self.call("help_catalog", json!({})).await
+    }
+
+    pub async fn features_list(&self) -> Result<Value, ProtoError> {
+        self.call("features_list", json!({})).await
+    }
+
+    pub async fn stats_query(&self, params: Value) -> Result<Value, ProtoError> {
+        self.call("stats_query", params).await
+    }
+
+    pub async fn member_get(&self, group_id: &str, user_id: &str) -> Result<Value, ProtoError> {
+        self.call("member_get", json!({ "group_id": group_id, "user_id": user_id })).await
     }
 
     pub fn log(&self, level: &str, message: &str) {

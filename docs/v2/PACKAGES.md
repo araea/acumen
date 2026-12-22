@@ -30,3 +30,18 @@ acumen2 keygen 生成 root/targets/snapshot/timestamp/publisher 五把 Ed25519 �
 ## 控制台资源包
 
 acumen2 assets pack --dir res/console-v2 --out <目录> --version <版本> 生成 bundle.json（版本、文件摘要/大小、发布者 key_id 与签名）。acumen2 assets install --src <目录> --root <实例> 验签并校验每个文件后原子替换 resources/console。宿主加载时再次验签，运行中检测到新 bundle 会热替换；被改坏的资源拒绝并回退救援页。
+
+## 服务调用、面板动作与可选依赖
+
+- 清单新增 provides（窄服务名）与 uses（name/optional/fallback）。插件以 service_call 调用提供方：宿主校验调用方已声明该服务与 service 权限，解析提供方，校验调用链无环，再以继承当前操作者与会话范围的短期令牌调用其 service_call。
+- 无提供方返回 dependency_unavailable；optional=true 时带 fallback 文案，插件据此降级（如 stats 的可选 news.items 头条）。
+- 面板 kind=declarative 由 panel_get 返回数据，panel_action 处理动作；kind=resource 返回签名包内 HTML（CSP 限制、逐文件摘要校验）。危险动作须在清单写 confirm，控制台未带匹配 confirm 时返回 409；动作写审计。
+- 权限新增 send_file、broadcast（跨会话发送，仍受全局过滤器约束）、service、member_read；发送与动作仍需有效调用令牌。
+
+## 回执对账、富消息与网络
+
+- 幂等键为 包ID|登录|目标渠道|op_id；同一插件跨账号或发送到不同目标不会互相去重。结果不明（超时、连接中断、5xx）记 unknown，保存期望文本或文件标记与开始时间；reconcile_loop 定期调用 message.list 对账，只匹配 self 账号且不早于发送时刻的消息。确认后更新为 sent 并写 audit，超过宽限期仍未观测到则 failed。等待期间同 op_id 不重发。
+- Satori 入站消息解析为 segments（text/at/image/file/quote/forward 等）与 reply_to；Envelope 附 payload 原始事件与 segments。发送支持带 segments 的富文本 content 与 send_file（upload.create 上传后发送，文件须位于插件数据目录）。
+- http_request 支持方法/请求头/请求体/超时/字节上限，返回状态码、响应头与正文；http_download 原子写入插件数据目录。两者均做 DNS 解析并拦截回环/私网/链路本地地址，禁用自动重定向，允许通过 ACUMEN2_ALLOW_PRIVATE_HTTP=1 在隔离测试放行。
+- matcher_submit 返回 wait_id 并立即返回，匹配事件时以 matcher.matched 通知插件（附短期授权令牌）；matcher_cancel 取消，matcher_wait 保留为最长 15 秒的阻塞兼容；匹配条件支持登录、平台、渠道、群、用户、主题与文本前缀/包含。
+- 调度器用原子 UPDATE 抢占 next_run，单任务重叠 tick 跳过，失败记 failures/last_error，reconcile 停用功能时使旧任务失效；schedule.tick 只投递给任务所属功能。控制台提供回执列表/对账与任务列表/立即运行/停用接口。

@@ -92,6 +92,20 @@ impl Worker {
     }
 }
 
+fn spawn_service_request(app: Arc<App>, worker: Arc<Worker>, id: u64, method: String, params: Value, deadline_ms: u64, log_dir: PathBuf, feature: String) {
+    tokio::spawn(async move {
+        let result = crate::services::handle_plugin_request(&app, &worker, &method, params, deadline_ms).await;
+        if let Err(error) = &result {
+            append_log(&log_dir, &feature, &format!("service {method} failed: {error}"));
+        }
+        let frame = match result {
+            Ok(value) => Frame::response_ok(id, value),
+            Err(error) => Frame::response_err(id, error),
+        };
+        let _ = worker.write_frame(&frame).await;
+    });
+}
+
 async fn read_frame_from<R: AsyncReadExt + Unpin>(reader: &mut R) -> Result<Frame, String> {
     let mut head = [0u8; 4];
     reader.read_exact(&mut head).await.map_err(|e| format!("read frame head: {e}"))?;
@@ -354,21 +368,7 @@ impl Supervisor {
                         }
                     }
                     Ok(Frame::Request { id, method, params, deadline_ms }) => {
-                        let app = app_r.clone();
-                        let worker = worker_r.clone();
-                        let log_dir = log_r.clone();
-                        let feature = feature_r.clone();
-                        tokio::spawn(async move {
-                            let result = crate::services::handle_plugin_request(&app, &worker, &method, params, deadline_ms).await;
-                            if let Err(error) = &result {
-                                append_log(&log_dir, &feature, &format!("service {method} failed: {error}"));
-                            }
-                            let frame = match result {
-                                Ok(value) => Frame::response_ok(id, value),
-                                Err(error) => Frame::response_err(id, error),
-                            };
-                            let _ = worker.write_frame(&frame).await;
-                        });
+                        spawn_service_request(app_r.clone(), worker_r.clone(), id, method, params, deadline_ms, log_r.clone(), feature_r.clone());
                     }
                     Ok(Frame::Log { level, message }) => {
                         append_log(&log_r, &feature_r, &format!("{level}: {message}"));
@@ -492,6 +492,37 @@ impl Supervisor {
     pub fn notify(&self, feature: &str, event: &str, data: Value) {
         let worker = self.workers.lock().unwrap().get(feature).cloned();
         if let Some(worker) = worker {
+            let frame = Frame::Event { event: event.to_string(), data };
+            tokio::spawn(async move {
+                let _ = worker.write_frame(&frame).await;
+            });
+        }
+    }
+
+    pub fn notify_for_event(&self, app: &Arc<App>, feature: &str, event: &str, mut data: Value, source: &crate::event::InboundEvent) {
+        let worker = self.workers.lock().unwrap().get(feature).cloned();
+        if let Some(worker) = worker {
+            let actor = acumen_sdk::Actor {
+                user_id: source.user_id.clone(), login_id: source.login_id.clone(), platform: source.platform.clone(),
+                channel_id: source.channel_id.clone(), group_id: source.group_id.clone(), on_behalf_of: None,
+                call_chain: vec![format!("event:{}", source.event_id)],
+            };
+            let token = app.create_grant(crate::app::Grant {
+                feature: worker.feature.clone(), package_id: worker.package_id.clone(),
+                worker_id: worker.worker_id, generation: worker.generation,
+                login_id: source.login_id.clone(), platform: source.platform.clone(), adapter: source.adapter.clone(),
+                self_id: source.self_id.clone(), channel_id: source.channel_id.clone(), group_id: source.group_id.clone(),
+                actor, event_id: source.event_id.clone(), topic: source.topic.clone(), allowed_targets: Vec::new(),
+                created_at: crate::util::now_secs() as u64,
+            });
+            if let Some(obj) = data.as_object_mut() {
+                obj.insert("__acumen_token".into(), json!(token.clone()));
+            }
+            let app2 = app.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                app2.revoke_grant(&token);
+            });
             let frame = Frame::Event { event: event.to_string(), data };
             tokio::spawn(async move {
                 let _ = worker.write_frame(&frame).await;

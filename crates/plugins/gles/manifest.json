@@ -1,0 +1,239 @@
+{
+  "manifest_version": 1,
+  "id": "gles",
+  "version": "2.0.0",
+  "display_name": "GLES 仓库",
+  "summary": "轮询远天排序台收件箱，按订阅路由推送新单与交班，提供排序统计、状态与绑定指令",
+  "tagline": "远天排序单转微信推送",
+  "section": "chat",
+  "rank": 25,
+  "keywords": [
+    "gles",
+    "排序",
+    "仓库",
+    "远天",
+    "纸单",
+    "交班"
+  ],
+  "commands": [
+    {
+      "name": "排序统计",
+      "aliases": [
+        "排序汇总"
+      ],
+      "args": "[本班|白班|夜班|周期|上周期] [全文]",
+      "note": "按口径读取站点统计文字",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "排序状态",
+      "aliases": [
+        "排序自检"
+      ],
+      "args": "",
+      "note": "查看站点采集与数据确认状态",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "排序绑定",
+      "aliases": [
+        "排序认领"
+      ],
+      "args": "<认领码>",
+      "note": "把当前会话绑定到控制台认领码",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "排序打印",
+      "aliases": [
+        "排序合并",
+        "排序打包"
+      ],
+      "args": "[新|未打印|全部|补打|上次|状态] [排序单|配送单]",
+      "note": "查看待出库投影与打印范围提示",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "配置站点地址与只读令牌；subscriptions 每条订阅一组接收人，可按供应商、部位、类型、班次筛选。新单明细齐后才推，同一事件按指纹去重。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "network",
+    "schedule",
+    "kv",
+    "send_message",
+    "broadcast",
+    "log"
+  ],
+  "features": [
+    "gles"
+  ],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "轮询与响应指令"
+    },
+    {
+      "key": "site_url",
+      "label": "站点地址",
+      "kind": "string",
+      "default": "https://120.26.241.127/yuantian/",
+      "description": "远天排序台地址"
+    },
+    {
+      "key": "access_token",
+      "label": "只读令牌",
+      "kind": "secret",
+      "default": "",
+      "description": "站点只读访问令牌"
+    },
+    {
+      "key": "target",
+      "label": "旧版单目标",
+      "kind": "string",
+      "default": "",
+      "description": "兼容旧配置；subscriptions 为空时使用"
+    },
+    {
+      "key": "subscriptions",
+      "label": "定向订阅",
+      "kind": "list",
+      "default": [],
+      "description": "每项含 name、recipients、suppliers、parts、kinds、shift 与开关"
+    },
+    {
+      "key": "reminders_enabled",
+      "label": "新单提醒",
+      "kind": "bool",
+      "default": true,
+      "description": "总开关"
+    },
+    {
+      "key": "shift_report_enabled",
+      "label": "交班摘要",
+      "kind": "bool",
+      "default": true,
+      "description": "站点下发 handoff 时推送"
+    },
+    {
+      "key": "poll_seconds",
+      "label": "轮询秒数",
+      "kind": "int",
+      "default": 10,
+      "min": 5,
+      "max": 600,
+      "description": "读取 api/inbox 间隔"
+    },
+    {
+      "key": "command_scope",
+      "label": "指令范围",
+      "kind": "enum",
+      "default": "any",
+      "choices": [
+        "any",
+        "routes"
+      ],
+      "description": "routes 时只在推送会话响应"
+    },
+    {
+      "key": "summary_image",
+      "label": "统计出图",
+      "kind": "bool",
+      "default": false,
+      "description": "2.0 当前以文字为准，保留键位兼容"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "init",
+      "topics": [
+        "init"
+      ],
+      "priority": 50
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "schedule.tick"
+      ],
+      "priority": 50
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 45
+    }
+  ],
+  "panels": [
+    {
+      "id": "gles_console",
+      "title": "GLES 推送台",
+      "kind": "declarative",
+      "description": "查看订阅、轮询状态与认领码，预览或试发统计",
+      "actions": [
+        {
+          "id": "preview",
+          "label": "预览统计",
+          "method": "preview",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "poll_now",
+          "label": "强制轮询收件箱",
+          "method": "poll",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "test_send",
+          "label": "试发统计到全部目标",
+          "method": "test",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "claim_create",
+          "label": "生成认领码",
+          "method": "claim",
+          "confirm": "",
+          "dangerous": false
+        }
+      ]
+    }
+  ],
+  "resources": [],
+  "entry": "bin/acumen-gles",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "从 1.x GLES 迁移：收件箱路由、去重、交班、统计/状态指令与控制台面板"
+}

@@ -14,6 +14,11 @@ pub fn android_api() -> Option<u32> {
 }
 
 pub fn page_size() -> u32 {
+    if let Ok(raw) = std::env::var("ACUMEN2_PAGE_SIZE") {
+        if let Ok(v) = raw.trim().parse::<u32>() {
+            if v >= 4096 { return v; }
+        }
+    }
     unsafe { libc::sysconf(libc::_SC_PAGESIZE) as u32 }.max(4096)
 }
 

@@ -1,4 +1,5 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -11,11 +12,20 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
+#[derive(Default, Clone)]
+struct FaultState {
+    mode: String,
+    remaining: u64,
+}
+
 struct MockState {
     platform: String,
     adapter: String,
     self_id: String,
     token: String,
+    fault: Mutex<FaultState>,
+    upload_seq: AtomicU64,
+    deleted: Mutex<Vec<String>>,
     sn: AtomicU64,
     out_seq: AtomicU64,
     clients: AtomicU64,
@@ -135,10 +145,17 @@ async fn mock_event(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -
         event["guild"] = json!({"id": group, "name": "测试群"});
     }
     if event_type == "message-created" {
-        event["message"] = json!({"id": message_id, "content": text});
+        let content = body.get("content").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| text.clone());
+        event["message"] = json!({"id": message_id, "content": content});
         st.messages.lock().unwrap().push(json!({
-            "id": message_id, "channel_id": channel_id, "user_id": user_id, "content": text, "timestamp": timestamp
+            "id": message_id, "channel_id": channel_id, "user_id": user_id, "content": content, "timestamp": timestamp
         }));
+    } else {
+        event["member"] = json!({"user": {"id": user_id, "name": user_id}});
+        if event_type == "message-deleted" {
+            let content = body.get("content").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| text.clone());
+            event["message"] = json!({"id": message_id, "content": content});
+        }
     }
     let _ = st.tx.send(event.clone());
     st.events.fetch_add(1, Ordering::Relaxed);
@@ -171,17 +188,70 @@ async fn v1_message_create(
         "message_type": body.get("message_type"), "platform": platform,
         "self_id": self_id, "timestamp": now_ms(), "params": body,
     });
+    let fault = {
+        let mut f = st.fault.lock().unwrap();
+        if f.remaining > 0 {
+            f.remaining -= 1;
+            f.mode.clone()
+        } else {
+            String::new()
+        }
+    };
+    if fault == "error_before_record" {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "injected failure before record"}))).into_response();
+    }
     st.messages.lock().unwrap().push(record.clone());
     st.outbox.lock().unwrap().push(record);
-    Json(json!([{"id": id, "channel_id": channel}]))
+    if fault == "error_after_record" {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "injected failure after record"}))).into_response();
+    }
+    Json(json!([{"id": id, "channel_id": channel}])).into_response()
 }
 
 async fn v1_message_list(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
     let channel = body.get("channel_id").and_then(Value::as_str).unwrap_or("");
-    let items: Vec<Value> = st.messages.lock().unwrap().iter()
+    let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(50).clamp(1, 200) as usize;
+    let mut items: Vec<Value> = st.messages.lock().unwrap().iter()
         .filter(|m| channel.is_empty() || m.get("channel_id").and_then(Value::as_str) == Some(channel))
         .cloned().collect();
+    if items.len() > limit {
+        items = items.split_off(items.len() - limit);
+    }
     Json(Value::Array(items))
+}
+
+async fn v1_upload_create(State(st): State<Arc<MockState>>, _body: Bytes) -> impl IntoResponse {
+    let seq = st.upload_seq.fetch_add(1, Ordering::Relaxed) + 1;
+    Json(json!({"file": format!("internal://mock/up-{seq}")}))
+}
+
+async fn v1_message_delete(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    if let Some(id) = body.get("message_id").and_then(Value::as_str) {
+        st.deleted.lock().unwrap().push(id.to_string());
+    }
+    Json(Value::Array(Vec::new()))
+}
+
+async fn v1_guild_member_get(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let user_id = body.get("user_id").and_then(Value::as_str).unwrap_or("");
+    let role = if user_id.starts_with("admin") || user_id == "u-admin" { "ADMIN" }
+        else if user_id.starts_with("owner") || user_id == "u-owner" { "OWNER" }
+        else { "MEMBER" };
+    let guild_id = body.get("guild_id").and_then(Value::as_str).unwrap_or("");
+    Json(json!({
+        "user": {"id": user_id, "name": user_id},
+        "nick": user_id,
+        "roles": [{"id": role, "name": role}],
+        "guild_id": guild_id,
+        "self_id": st.self_id
+    }))
+}
+
+async fn mock_fault(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let mode = body.get("mode").and_then(Value::as_str).unwrap_or("").to_string();
+    let count = body.get("count").and_then(Value::as_u64).unwrap_or(0);
+    *st.fault.lock().unwrap() = FaultState { mode: mode.clone(), remaining: count };
+    Json(json!({"ok": true, "mode": mode, "remaining": count}))
 }
 
 async fn mock_outbox(State(st): State<Arc<MockState>>, Query(q): Query<HashMap<String, String>>) -> impl IntoResponse {
@@ -200,12 +270,16 @@ async fn mock_state(State(st): State<Arc<MockState>>) -> impl IntoResponse {
         "events": st.events.load(Ordering::Relaxed),
         "sn": st.sn.load(Ordering::Relaxed),
         "outbox_count": st.outbox.lock().unwrap().len(),
+        "deleted_count": st.deleted.lock().unwrap().len(),
+        "fault": st.fault.lock().unwrap().mode,
     }))
 }
 
 async fn mock_reset(State(st): State<Arc<MockState>>) -> impl IntoResponse {
     st.outbox.lock().unwrap().clear();
     st.messages.lock().unwrap().clear();
+    st.deleted.lock().unwrap().clear();
+    *st.fault.lock().unwrap() = FaultState::default();
     Json(json!({"ok": true}))
 }
 
@@ -226,6 +300,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         adapter: flag("--adapter", "satori-qq"),
         self_id: flag("--self-id", "bot-1"),
         token: flag("--token", ""),
+        fault: Mutex::new(FaultState::default()),
+        upload_seq: AtomicU64::new(0),
+        deleted: Mutex::new(Vec::new()),
         sn: AtomicU64::new(0),
         out_seq: AtomicU64::new(0),
         clients: AtomicU64::new(0),
@@ -240,7 +317,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/events", get(ws_handler))
         .route("/v1/message.create", post(v1_message_create))
         .route("/v1/message.list", post(v1_message_list))
+        .route("/v1/message.delete", post(v1_message_delete))
+        .route("/v1/guild.member.get", post(v1_guild_member_get))
         .route("/mock/event", post(mock_event))
+        .route("/mock/fault", post(mock_fault))
         .route("/mock/outbox", get(mock_outbox))
         .route("/mock/state", get(mock_state))
         .route("/mock/reset", post(mock_reset))

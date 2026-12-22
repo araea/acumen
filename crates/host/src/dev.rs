@@ -12,21 +12,31 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 struct Spec {
-    feature: &'static str,
-    package: &'static str,
-    dir: &'static str,
-    binary: &'static str,
+    feature: String,
+    package: String,
+    dir: String,
+    binary: String,
 }
 
-fn spec_for(feature: &str) -> Option<Spec> {
-    match feature {
-        "echo" => Some(Spec { feature: "echo", package: "acumen-echo", dir: "crates/plugins/echo", binary: "acumen-echo" }),
-        "repeater" => Some(Spec { feature: "repeater", package: "acumen-repeater", dir: "crates/plugins/repeater", binary: "acumen-repeater" }),
-        "ai_news" => Some(Spec { feature: "ai_news", package: "acumen-ai-news", dir: "crates/plugins/ai-news", binary: "acumen-ai-news" }),
-        _ => None,
+fn spec_for(root: &Path, feature: &str) -> Option<Spec> {
+    let dir = root.join("crates/plugins");
+    for entry in std::fs::read_dir(&dir).ok()?.flatten() {
+        let path = entry.path();
+        let text = std::fs::read_to_string(path.join("manifest.json")).ok()?;
+        let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let id = value["id"].as_str().unwrap_or("");
+        let features = value["features"].as_array().cloned().unwrap_or_default();
+        let matched = id == feature || features.iter().any(|v| v.as_str() == Some(feature));
+        if !matched { continue; }
+        let entry_path = value["entry"].as_str().unwrap_or("");
+        let binary = entry_path.rsplit('/').next().unwrap_or("acumen-plugin").to_string();
+        let cargo = std::fs::read_to_string(path.join("Cargo.toml")).ok()?;
+        let package = cargo.lines().find_map(|l| l.strip_prefix("name = "))
+            .map(|v| v.trim_matches('"').trim().to_string()).unwrap_or_default();
+        return Some(Spec { feature: feature.to_string(), package, dir: path.to_string_lossy().to_string(), binary });
     }
+    None
 }
-
 fn workspace_root() -> Result<PathBuf, String> {
     let mut dir = std::env::current_dir().map_err(|e| e.to_string())?;
     loop {
@@ -57,7 +67,7 @@ fn walk_sig(path: &Path, acc: &mut Vec<u8>) {
 }
 
 fn code_sig(root: &Path, spec: &Spec) -> String {
-    let dir = root.join(spec.dir);
+    let dir = root.join(&spec.dir);
     let mut acc = Vec::new();
     walk_sig(&dir.join("src"), &mut acc);
     if let Ok(bytes) = std::fs::read(dir.join("Cargo.toml")) {
@@ -67,14 +77,14 @@ fn code_sig(root: &Path, spec: &Spec) -> String {
 }
 
 fn manifest_sig(root: &Path, spec: &Spec) -> String {
-    std::fs::read(root.join(spec.dir).join("manifest.json")).map(|b| util::sha256_hex(&b)).unwrap_or_default()
+    std::fs::read(root.join(&spec.dir).join("manifest.json")).map(|b| util::sha256_hex(&b)).unwrap_or_default()
 }
 
 fn run_cargo_build(root: &Path, spec: &Spec) -> Result<Duration, String> {
     let start = Instant::now();
     let output = Command::new("cargo")
         .current_dir(root)
-        .args(["build", "-p", spec.package])
+        .args(["build", "-p", &spec.package])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
@@ -90,13 +100,13 @@ fn run_cargo_build(root: &Path, spec: &Spec) -> Result<Duration, String> {
 }
 
 fn pack_and_install(instance: &Instance, root: &Path, spec: &Spec, seq: u64, trust: &crate::crypto::TrustEnvelope) -> Result<(String, pkg::InstallOutcome), String> {
-    let manifest_path = root.join(spec.dir).join("manifest.json");
+    let manifest_path = root.join(&spec.dir).join("manifest.json");
     let text = std::fs::read_to_string(&manifest_path).map_err(|e| format!("read manifest: {e}"))?;
     let mut manifest: Manifest = serde_json::from_str(&text).map_err(|e| format!("parse manifest: {e}"))?;
     let base = manifest.version.split('-').next().unwrap_or("2.0.0").to_string();
     let version = format!("{base}-dev.{seq}");
     manifest.version = version.clone();
-    let binary = root.join("target/debug").join(spec.binary);
+    let binary = root.join("target/debug").join(&spec.binary);
     let bytes = std::fs::read(&binary).map_err(|e| format!("read {}: {e}", binary.display()))?;
     let entry = manifest.entry.clone();
     let files = vec![PackFile { path: entry, bytes, mode: 0o755 }];
@@ -118,8 +128,8 @@ fn log_contains(instance: &Instance, feature: &str, needle: &str) -> bool {
 
 pub async fn run(feature: &str, root_arg: Option<&str>, port: u16) -> Result<(), String> {
     unsafe { std::env::set_var("ACUMEN2_FAST_INSTALL", "1"); }
-    let spec = spec_for(feature).ok_or_else(|| format!("dev 暂不支持功能 {feature}（可用：echo, repeater, ai_news）"))?;
     let root = workspace_root()?;
+    let spec = spec_for(&root, feature).ok_or_else(|| format!("dev 暂不支持功能 {feature}"))?;
     let prefix = std::env::var("PREFIX").unwrap_or_else(|_| "/data/data/com.termux/files/usr".into());
     let root_dir = root_arg.map(PathBuf::from).or_else(|| std::env::var("ACUMEN2_DEV_ROOT").ok().map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from(&prefix).join("tmp").join(format!("acumen2-dev-{feature}")));
@@ -254,7 +264,7 @@ pub async fn run(feature: &str, root_arg: Option<&str>, port: u16) -> Result<(),
                 let needle = format!("version={version}");
                 let mut ready = false;
                 for _ in 0..60 {
-                    if log_contains(&instance, spec.feature, &needle) {
+                    if log_contains(&instance, &spec.feature, &needle) {
                         ready = true;
                         break;
                     }

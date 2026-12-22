@@ -2,11 +2,13 @@ use crate::app::App;
 use crate::db::SqlVal;
 use crate::event::InboundEvent;
 use serde_json::Value;
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 pub async fn run_scheduler(app: Arc<App>) {
+    let running: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
     loop {
         tokio::time::sleep(Duration::from_millis(500)).await;
         if app.shutdown.load(Ordering::Relaxed) {
@@ -38,15 +40,34 @@ pub async fn run_scheduler(app: Arc<App>) {
             if next <= now {
                 next = now + every;
             }
-            let _ = app.db.execute(
-                "UPDATE tasks SET next_run = ?, updated_at = ? WHERE id = ? AND active = 1",
-                &[SqlVal::Int(next), SqlVal::Int(now), SqlVal::Text(id.clone())],
-            );
+            let claimed = app.db.execute(
+                "UPDATE tasks SET next_run = ?, updated_at = ? WHERE id = ? AND active = 1 AND next_run = ?",
+                &[SqlVal::Int(next), SqlVal::Int(now), SqlVal::Text(id.clone()), SqlVal::Int(prev_run)],
+            ).unwrap_or(0);
+            if claimed == 0 {
+                continue;
+            }
+            {
+                let mut guard = running.lock().unwrap();
+                if guard.contains(&id) {
+                    app.log_line(&format!("schedule task {id} still running; skipped overlapping tick"));
+                    continue;
+                }
+                guard.insert(id.clone());
+            }
             let app2 = app.clone();
+            let running2 = running.clone();
+            let id2 = id.clone();
             let payload2 = payload.clone();
             tokio::spawn(async move {
                 let index = app2.index();
-                if !index.features.get(&feature).is_some_and(|f| f.enabled) {
+                let Some(entry) = index.features.get(&feature) else {
+                    let _ = app2.db.execute("UPDATE tasks SET active = 0, last_error = ? WHERE id = ?", &[SqlVal::Text("feature not installed".into()), SqlVal::Text(id2.clone())]);
+                    running2.lock().unwrap().remove(&id2);
+                    return;
+                };
+                if !entry.enabled {
+                    running2.lock().unwrap().remove(&id2);
                     return;
                 }
                 let mut login_id = login_id;
@@ -70,12 +91,18 @@ pub async fn run_scheduler(app: Arc<App>) {
                     received_at: crate::util::now_ms(), is_self: false, actor: None,
                     call_chain: vec![format!("task:{id}")],
                 };
-                let index = app2.index();
-                for candidate in index.candidates("pipeline", &event, None) {
-                    if let Err(error) = app2.invoke_feature(&candidate.feature, "pipeline", &event, None).await {
-                        app2.log_line(&format!("schedule task {id} for {} failed: {error}", candidate.feature));
+                let result = app2.invoke_feature(&feature, "pipeline", &event, None).await;
+                let finished = crate::util::now_secs();
+                match &result {
+                    Ok(_) => {
+                        let _ = app2.db.execute("UPDATE tasks SET last_run = ?, failures = 0, last_error = '' WHERE id = ?", &[SqlVal::Int(finished), SqlVal::Text(id2.clone())]);
+                    }
+                    Err(error) => {
+                        app2.log_line(&format!("schedule task {id} for {feature} failed: {error}"));
+                        let _ = app2.db.execute("UPDATE tasks SET last_run = ?, failures = failures + 1, last_error = ? WHERE id = ?", &[SqlVal::Int(finished), SqlVal::Text(error.to_string()), SqlVal::Text(id2.clone())]);
                     }
                 }
+                running2.lock().unwrap().remove(&id2);
             });
         }
     }

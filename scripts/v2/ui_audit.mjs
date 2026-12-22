@@ -62,9 +62,11 @@ check('dark_no_overflow', dark.overflow <= 1, dark.overflow);
 await navigate(base + sep + 'theme=light&tab=available');
 const avail = await evaluate("document.body.innerText");
 check('available_page', avail.includes('可获取'), avail.slice(0, 60));
-await navigate(base + sep + 'theme=light&tab=recovery');
-const rec = await evaluate("document.body.innerText");
-check('recovery_page', rec.includes('故障与退避') && rec.includes('最近日志'), rec.slice(0, 80));
+await navigate(base + sep + 'theme=light&tab=recovery', 1500);
+const rec = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, reconcileAll: document.querySelectorAll('[data-action=\"reconcile-all\"]').length, headings: Array.from(document.querySelectorAll('.section-head h2')).map((e) => e.textContent), badge: !!document.querySelector('#badge-unresolved') }))()");
+check('recovery_page', rec.text.includes('故障与退避') && rec.text.includes('最近日志') && rec.headings.includes('回执对账') && rec.headings.includes('定时任务') && rec.reconcileAll >= 1, rec.headings);
+check('recovery_no_overflow', rec.overflow <= 1, rec.overflow);
+check('unresolved_badge_present', rec.badge, rec.badge);
 // large text
 await navigate(base + sep + 'theme=light&tab=installed');
 await evaluate("document.documentElement.style.fontSize='22px'; window.scrollTo(0,0);");
@@ -83,6 +85,33 @@ await evaluate("document.querySelector('#btn-help').click()");
 await sleep(600);
 const help = await evaluate("(() => ({ open: document.querySelector('#sheet').classList.contains('open'), title: document.querySelector('#sheet-title').textContent, cmds: document.querySelectorAll('#sheet-body code').length }))()");
 check('help_sheet_opens', help.open && help.title.includes('帮助') && help.cmds >= 1, help);
+const trap = await evaluate(`(() => {
+  const sheet = document.querySelector('#sheet');
+  const f = Array.from(sheet.querySelectorAll('button,[href],input:not([type="hidden"]),select,textarea,iframe,[tabindex]:not([tabindex="-1"])')).filter((e) => !e.disabled && e.offsetParent !== null);
+  if (!f.length) return false;
+  f[f.length - 1].focus();
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+  return document.activeElement === f[0] && sheet.contains(document.activeElement);
+})()`);
+check('sheet_focus_trap', trap, trap);
+const panelInfo = await evaluate(`(async () => {
+  const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || '';
+  const r = await fetch('/api/state?t=' + encodeURIComponent(t));
+  const d = await r.json();
+  const pkg = (d.plugins || []).find((x) => (x.panels || []).length);
+  return pkg ? { id: pkg.id, panel: pkg.panels[0].id } : null;
+})()`);
+if (panelInfo) {
+  await navigate(base + sep + 'theme=light&plugin=' + encodeURIComponent(panelInfo.id));
+  const opened = await evaluate("(() => { const b = document.querySelector('[data-action=\"open-panel\"]'); if (!b) return false; b.click(); return true; })()");
+  let ps = null;
+  for (let i = 0; i < 16; i++) {
+    await sleep(350);
+    ps = await evaluate(`(() => ({ open: document.querySelector('#sheet').classList.contains('open'), title: document.querySelector('#sheet-title').textContent, loading: document.body.innerText.includes('正在读取面板数据'), data: !!document.querySelector('#sheet-body .kv-list, #sheet-body .panel-frame, #sheet-body .action-result'), buttons: document.querySelectorAll('#sheet-body [data-action="panel-run"]').length, overflow: document.documentElement.scrollWidth - window.innerWidth }))()`);
+    if (!ps.loading && (ps.data || ps.buttons > 0)) break;
+  }
+  check('panel_sheet_opens', opened && ps.open && ps.title && (ps.data || ps.buttons > 0) && ps.overflow <= 1, ps);
+}
 // reduced motion
 await media([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
 await navigate(base + sep + 'theme=light');

@@ -1,0 +1,61 @@
+{
+  "manifest_version": 1,
+  "id": "keyword_guard",
+  "version": "2.0.0",
+  "display_name": "违禁词",
+  "summary": "群里出现设定的违禁词时按规则提醒、撤回、禁言或撤回并禁言，支持自定义规则、豁免管理员与命中统计",
+  "tagline": "违禁词检测与群管理",
+  "section": "chat",
+  "rank": 45,
+  "keywords": ["违禁词", "广告", "禁言", "撤回", "keyword_guard"],
+  "commands": [
+    {
+      "name": "违禁词",
+      "aliases": [],
+      "args": "[列表|添加 <词> [remind|recall|mute|recall_mute] [分钟]|删除 <词>]",
+      "note": "查看或维护违禁词规则",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "配置 rules 规则数组或发「违禁词 添加 <词> [动作] [分钟]」添加规则；命中后按规则提醒、撤回、禁言或撤回并禁言，管理员与豁免账号不处理。",
+  "protocol": {"min": 1, "max": 1},
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [4096, 16384],
+    "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]
+  },
+  "permissions": ["send_message", "recall_message", "group_action", "member_read", "kv", "log"],
+  "features": ["keyword_guard"],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "是否检测违禁词"},
+    {"key": "rules", "label": "规则", "kind": "list", "default": [], "description": "规则数组：字符串词条或 {match, action, minutes, message}"},
+    {"key": "exempt_users", "label": "豁免用户", "kind": "list", "default": [], "description": "不检测这些用户的消息"},
+    {"key": "admins", "label": "管理员", "kind": "list", "default": [], "description": "拥有豁免权限的管理员账号"}
+  ],
+  "subscriptions": [
+    {"hook": "pipeline", "topics": ["message.created"], "priority": 10}
+  ],
+  "panels": [
+    {
+      "id": "keyword_guard_console",
+      "title": "违禁词规则",
+      "kind": "declarative",
+      "description": "查看规则列表与命中计数",
+      "actions": [
+        {"id": "clear_hits", "label": "清空命中计数", "method": "clear_hits", "confirm": "", "dangerous": false}
+      ]
+    }
+  ],
+  "resources": [],
+  "entry": "bin/acumen-keyword-guard",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "Acumen 2.0 违禁词迁移包"
+}

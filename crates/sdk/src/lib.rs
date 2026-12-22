@@ -30,4 +30,23 @@ pub trait Plugin: Send + Sync + 'static {
     ) -> Result<Value, ProtoError> {
         Err(ProtoError::new("unsupported", "panel actions not supported"))
     }
+
+    async fn on_panel_view(
+        &self,
+        _ctx: &PluginContext,
+        _panel: &str,
+        _params: Value,
+    ) -> Result<Value, ProtoError> {
+        Ok(serde_json::json!({}))
+    }
+
+    async fn on_service(
+        &self,
+        _ctx: &PluginContext,
+        service: &str,
+        method: &str,
+        _params: Value,
+    ) -> Result<Value, ProtoError> {
+        Err(ProtoError::new("unsupported", format!("service {service}.{method} not supported")))
+    }
 }

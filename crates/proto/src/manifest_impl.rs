@@ -127,11 +127,62 @@ impl Manifest {
                 e.push(format!("invalid sha256 for {}", f.path));
             }
         }
+        for p in &self.panels {
+            if let Some(path) = &p.resource {
+                if !self.files.iter().any(|f| &f.path == path) {
+                    e.push(format!("panel {} resource {} is not packaged", p.id, path));
+                }
+            }
+        }
         if !safe_relative_path(&self.entry)
             || !self.files.iter().any(|f| f.path == self.entry && (f.mode & 0o111) != 0)
         {
             e.push(format!("entry {} must be an executable file in manifest", self.entry));
         }
+        }
+        let valid_service = |name: &str| -> bool {
+            !name.is_empty() && name.len() <= 80
+                && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_' || c == '-')
+                && !name.starts_with('.') && !name.ends_with('.')
+        };
+        let mut services = BTreeMap::new();
+        for name in &self.provides {
+            if !valid_service(name) || services.insert(name.clone(), ()).is_some() {
+                e.push(format!("invalid or duplicate provided service: {name}"));
+            }
+        }
+        for use_decl in &self.uses {
+            if !valid_service(&use_decl.name) {
+                e.push(format!("invalid used service name: {}", use_decl.name));
+            }
+        }
+        let mut panel_ids = BTreeMap::new();
+        for p in &self.panels {
+            if p.id.trim().is_empty() || panel_ids.insert(p.id.clone(), ()).is_some() {
+                e.push(format!("empty or duplicate panel id: {}", p.id));
+            }
+            if !matches!(p.kind.as_str(), "declarative" | "resource") {
+                e.push(format!("unknown panel kind {} for {}", p.kind, p.id));
+            }
+            if let Some(path) = &p.resource {
+                if !safe_relative_path(path) {
+                    e.push(format!("unsafe panel resource path: {path}"));
+                }
+            } else if p.kind == "resource" {
+                e.push(format!("resource panel {} requires resource path", p.id));
+            }
+            let mut action_ids = BTreeMap::new();
+            for a in &p.actions {
+                if a.id.trim().is_empty() || action_ids.insert(a.id.clone(), ()).is_some() {
+                    e.push(format!("empty or duplicate action id in panel {}", p.id));
+                }
+                if a.method.trim().is_empty() {
+                    e.push(format!("panel action {}.{} needs method", p.id, a.id));
+                }
+                if a.dangerous && a.confirm.trim().is_empty() {
+                    e.push(format!("dangerous panel action {}.{} requires confirm text", p.id, a.id));
+                }
+            }
         }
         let mut res = BTreeMap::new();
         for r in &self.resources {

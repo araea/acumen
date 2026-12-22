@@ -1,0 +1,518 @@
+use crate::app::{App, Grant};
+use crate::db::SqlVal;
+use crate::runtime::Worker;
+use crate::util::{now_ms, now_secs, random_hex};
+use acumen_proto::ProtoError;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+pub const RECEIPT_COLS: &str = "receipt_id, op_id, status, channel_id, login_id, platform, message_ids, detail, text, reply_to, self_id, group_id, idem_key, created_at, updated_at, reconcile_attempts, resolved_at";
+
+pub fn row_to_json(row: &[SqlVal]) -> Option<Value> {
+    if row.len() < 17 {
+        return None;
+    }
+    let ids: Vec<String> = serde_json::from_str(row[6].as_str()).unwrap_or_default();
+    Some(json!({
+        "receipt_id": row[0].as_str(),
+        "op_id": row[1].as_str(),
+        "status": row[2].as_str(),
+        "channel_id": row[3].as_str(),
+        "login_id": row[4].as_str(),
+        "platform": row[5].as_str(),
+        "message_ids": ids,
+        "detail": row[7].as_str(),
+        "text": row[8].as_str(),
+        "reply_to": row[9].as_str(),
+        "self_id": row[10].as_str(),
+        "group_id": row[11].as_str(),
+        "idem_key": row[12].as_str(),
+        "created_at": row[13].as_i64(),
+        "updated_at": row[14].as_i64(),
+        "reconcile_attempts": row[15].as_i64(),
+        "resolved_at": row[16].as_i64()
+    }))
+}
+
+pub fn by_id(app: &App, receipt_id: &str) -> Option<Value> {
+    let sql = format!("SELECT {RECEIPT_COLS} FROM receipts WHERE receipt_id = ? LIMIT 1");
+    let rows = app.db.query(&sql, &[SqlVal::Text(receipt_id.to_string())]).ok()?;
+    rows.first().and_then(|r| row_to_json(r))
+}
+
+pub fn by_idem(app: &App, idem_key: &str) -> Option<Value> {
+    if idem_key.is_empty() {
+        return None;
+    }
+    let sql = format!("SELECT {RECEIPT_COLS} FROM receipts WHERE idem_key = ? LIMIT 1");
+    let rows = app.db.query(&sql, &[SqlVal::Text(idem_key.to_string())]).ok()?;
+    rows.first().and_then(|r| row_to_json(r))
+}
+
+pub fn by_op_scoped(app: &App, feature: &str, op_id: &str) -> Option<Value> {
+    let sql = format!("SELECT {RECEIPT_COLS} FROM receipts WHERE feature = ? AND op_id = ? ORDER BY created_at DESC LIMIT 1");
+    let rows = app.db.query(&sql, &[SqlVal::Text(feature.to_string()), SqlVal::Text(op_id.to_string())]).ok()?;
+    rows.first().and_then(|r| row_to_json(r))
+}
+
+pub fn list(app: &App, status: Option<&str>, limit: usize) -> Vec<Value> {
+    let limit = limit.clamp(1, 500) as i64;
+    let rows = match status {
+        Some(status) if !status.is_empty() && status != "all" => app.db.query(
+            &format!("SELECT {RECEIPT_COLS} FROM receipts WHERE status = ? ORDER BY created_at DESC LIMIT ?"),
+            &[SqlVal::Text(status.to_string()), SqlVal::Int(limit)],
+        ),
+        _ => app.db.query(
+            &format!("SELECT {RECEIPT_COLS} FROM receipts ORDER BY created_at DESC LIMIT ?"),
+            &[SqlVal::Int(limit)],
+        ),
+    };
+    rows.unwrap_or_default().iter().filter_map(|r| row_to_json(r)).collect()
+}
+
+pub fn unresolved(app: &App, limit: usize) -> Vec<Value> {
+    let sql = format!("SELECT {RECEIPT_COLS} FROM receipts WHERE status IN ('unknown', 'pending') ORDER BY created_at ASC LIMIT ?");
+    let rows = app.db.query(&sql, &[SqlVal::Int(limit as i64)]).unwrap_or_default();
+    rows.iter().filter_map(|r| row_to_json(r)).collect()
+}
+
+pub struct Target {
+    pub channel: String,
+    pub group_id: Option<String>,
+    pub user_id: Option<String>,
+    pub cross: bool,
+}
+
+pub fn resolve_target(worker: &Arc<Worker>, grant: &Grant, params: &Value) -> Result<Target, ProtoError> {
+    let req_channel = params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let req_group = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let req_user = params.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let (channel, group_id, user_id) = if let Some(group) = req_group {
+        let channel = req_channel.unwrap_or_else(|| group.clone());
+        (channel, Some(group), None)
+    } else if let Some(user) = req_user {
+        let channel = req_channel.unwrap_or_else(|| user.clone());
+        (channel, None, Some(user))
+    } else {
+        let channel = req_channel.unwrap_or_else(|| grant.channel_id.clone());
+        let same = channel == grant.channel_id || grant.group_id.as_deref() == Some(channel.as_str());
+        let group = if same {
+            grant.group_id.clone()
+        } else if grant.group_id.is_some() {
+            Some(channel.clone())
+        } else {
+            None
+        };
+        let user = if group.is_some() {
+            None
+        } else if same {
+            Some(grant.actor.user_id.clone())
+        } else {
+            Some(channel.clone())
+        };
+        (channel, group, user)
+    };
+    if channel.trim().is_empty() {
+        return Err(ProtoError::new("bad_params", "target channel is empty"));
+    }
+    let cross = channel != grant.channel_id && grant.group_id.as_deref() != Some(channel.as_str());
+    if cross {
+        let allowed = grant.allowed_targets.iter().any(|t| t == &channel)
+            || worker.manifest.requires_permission("broadcast");
+        if !allowed {
+            return Err(ProtoError::new("cross_channel_denied", "target channel is outside this invocation grant"));
+        }
+    }
+    Ok(Target { channel, group_id, user_id, cross })
+}
+
+pub fn check_broadcast_scope(app: &App, grant: &Grant, target: &Target) -> Result<(), ProtoError> {
+    if target.cross {
+        if let Some(group) = &target.group_id {
+            if !app.config.read().unwrap().global_filter.allows(group) {
+                return Err(ProtoError::new("scope_denied", "target group is blocked by global filter"));
+            }
+        }
+        let _ = grant;
+    }
+    Ok(())
+}
+
+pub fn idem_key(worker: &Arc<Worker>, grant: &Grant, target: &Target, op_id: &str) -> String {
+    if op_id.is_empty() {
+        String::new()
+    } else {
+        format!("{}|{}|{}|{}", worker.package_id, grant.login_id, target.channel, op_id)
+    }
+}
+
+pub fn begin_receipt(
+    app: &App,
+    worker: &Arc<Worker>,
+    grant: &Grant,
+    target: &Target,
+    text: &str,
+    reply_to: Option<&str>,
+    op_id: &str,
+    idem: &str,
+) -> Result<(String, Option<Value>), ProtoError> {
+    if !idem.is_empty() {
+        if let Some(existing) = by_idem(app, idem) {
+            let id = existing.get("receipt_id").and_then(Value::as_str).unwrap_or("").to_string();
+            return Ok((id, Some(existing)));
+        }
+    }
+    let receipt_id = format!("rc-{}", random_hex(10));
+    let now = now_secs();
+    let now_ms_value = now_ms();
+    let actor_json = serde_json::to_string(&grant.actor).unwrap_or_default();
+    let chain_json = serde_json::to_string(&grant.actor.call_chain).unwrap_or_default();
+    let changes = app.db.execute(
+        "INSERT OR IGNORE INTO receipts(receipt_id, op_id, idem_key, plugin_id, feature, generation, channel_id, group_id, login_id, platform, self_id, actor, call_chain, status, message_ids, detail, text, reply_to, sent_after_ms, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        &[
+            SqlVal::Text(receipt_id.clone()),
+            SqlVal::Text(op_id.to_string()),
+            SqlVal::Text(idem.to_string()),
+            SqlVal::Text(worker.package_id.clone()),
+            SqlVal::Text(worker.feature.clone()),
+            SqlVal::Int(worker.generation as i64),
+            SqlVal::Text(target.channel.clone()),
+            SqlVal::Text(target.group_id.clone().unwrap_or_default()),
+            SqlVal::Text(grant.login_id.clone()),
+            SqlVal::Text(grant.platform.clone()),
+            SqlVal::Text(grant.self_id.clone()),
+            SqlVal::Text(actor_json),
+            SqlVal::Text(chain_json),
+            SqlVal::Text("pending".into()),
+            SqlVal::Text("[]".into()),
+            SqlVal::Text(String::new()),
+            SqlVal::Text(text.to_string()),
+            SqlVal::Text(reply_to.unwrap_or("").to_string()),
+            SqlVal::Int(now_ms_value as i64),
+            SqlVal::Int(now),
+            SqlVal::Int(now),
+        ],
+    ).map_err(|e| ProtoError::new("db", e))?;
+    if changes == 0 && !idem.is_empty() {
+        if let Some(existing) = by_idem(app, idem) {
+            let id = existing.get("receipt_id").and_then(Value::as_str).unwrap_or("").to_string();
+            return Ok((id, Some(existing)));
+        }
+    }
+    Ok((receipt_id, None))
+}
+
+fn mark(app: &App, receipt_id: &str, status: &str, ids: &[String], detail: &str, resolved: bool, next_reconcile: i64) -> Result<Option<Value>, ProtoError> {
+    let now = now_secs();
+    let now_ms_value = now_ms() as i64;
+    let ids_json = serde_json::to_string(ids).unwrap_or_else(|_| "[]".into());
+    if resolved {
+        app.db.execute(
+            "UPDATE receipts SET status=?, message_ids=?, detail=?, updated_at=?, resolved_at=? WHERE receipt_id=?",
+            &[SqlVal::Text(status.into()), SqlVal::Text(ids_json), SqlVal::Text(detail.to_string()), SqlVal::Int(now), SqlVal::Int(now_ms_value), SqlVal::Text(receipt_id.to_string())],
+        ).map_err(|e| ProtoError::new("db", e))?;
+    } else {
+        app.db.execute(
+            "UPDATE receipts SET status=?, message_ids=?, detail=?, updated_at=?, next_reconcile=? WHERE receipt_id=?",
+            &[SqlVal::Text(status.into()), SqlVal::Text(ids_json), SqlVal::Text(detail.to_string()), SqlVal::Int(now), SqlVal::Int(next_reconcile), SqlVal::Text(receipt_id.to_string())],
+        ).map_err(|e| ProtoError::new("db", e))?;
+    }
+    Ok(by_id(app, receipt_id))
+}
+
+fn touch_attempt(app: &App, receipt_id: &str, detail: &str) -> Result<Option<Value>, ProtoError> {
+    let now = now_secs();
+    let now_ms_value = now_ms() as i64;
+    let backoff = {
+        let current = by_id(app, receipt_id).and_then(|v| v.get("reconcile_attempts").and_then(Value::as_i64)).unwrap_or(0);
+        let attempts = current + 1;
+        let secs = match attempts {
+            0..=1 => 2,
+            2 => 5,
+            3 => 10,
+            4 => 20,
+            5 => 45,
+            _ => 90,
+        };
+        let giveup = std::env::var("ACUMEN2_RECONCILE_GIVEUP_MS").ok().and_then(|v| v.parse::<i64>().ok()).unwrap_or(900_000);
+        let created_ms = by_id(app, receipt_id).and_then(|v| v.get("created_at").and_then(Value::as_i64)).unwrap_or(now) * 1000;
+        if now_ms_value.saturating_sub(created_ms) > giveup && attempts >= 3 {
+            app.db.execute(
+                "UPDATE receipts SET status='failed', detail=?, reconcile_attempts=?, updated_at=?, resolved_at=? WHERE receipt_id=?",
+                &[SqlVal::Text(detail.to_string()), SqlVal::Int(attempts), SqlVal::Int(now), SqlVal::Int(now_ms_value), SqlVal::Text(receipt_id.to_string())],
+            ).map_err(|e| ProtoError::new("db", e))?;
+            return Ok(by_id(app, receipt_id));
+        }
+        app.db.execute(
+            "UPDATE receipts SET reconcile_attempts=?, next_reconcile=?, detail=?, updated_at=? WHERE receipt_id=?",
+            &[SqlVal::Int(attempts), SqlVal::Int(now_ms_value + secs * 1000), SqlVal::Text(detail.to_string()), SqlVal::Int(now), SqlVal::Text(receipt_id.to_string())],
+        ).map_err(|e| ProtoError::new("db", e))?;
+        now_ms_value + secs * 1000
+    };
+    let _ = backoff;
+    Ok(by_id(app, receipt_id))
+}
+
+pub async fn reconcile(app: &Arc<App>, receipt_id: &str) -> Result<Value, String> {
+    let Some(receipt) = by_id(app, receipt_id) else {
+        return Err(format!("receipt {receipt_id} not found"));
+    };
+    let status = receipt.get("status").and_then(Value::as_str).unwrap_or("");
+    if status == "sent" || status == "failed" {
+        return Ok(receipt);
+    }
+    let login_id = receipt.get("login_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let channel_id = receipt.get("channel_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let self_id = receipt.get("self_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let text = receipt.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+    let sent_after = receipt.get("sent_after_ms").and_then(Value::as_i64).unwrap_or(0);
+    let now_ms_value = now_ms() as i64;
+    app.db.execute("UPDATE receipts SET next_reconcile=? WHERE receipt_id=?", &[SqlVal::Int(now_ms_value + 4000), SqlVal::Text(receipt_id.to_string())]).map_err(|e| e.to_string())?;
+    let online = app.satori.connections.read().unwrap().contains_key(&login_id);
+    if !online {
+        let updated = touch_attempt(app, receipt_id, "connection offline; retry later").map_err(|e| e.to_string())?;
+        return Ok(updated.unwrap_or(receipt));
+    }
+    match app.satori.list_messages(&login_id, &channel_id, 50).await {
+        Ok(items) => {
+            for msg in items {
+                if message_matches(&msg, &receipt, &self_id, &text, sent_after) {
+                    let id = msg.get("id").map(id_string).unwrap_or_default();
+                    let updated = mark(app, receipt_id, "sent", &[id], "reconciled", true, 0).map_err(|e| e.to_string())?;
+                    let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+                        SqlVal::Int(now_secs()),
+                        SqlVal::Text("host".into()),
+                        SqlVal::Text("receipt.reconciled".into()),
+                        SqlVal::Text(format!("receipt_id={receipt_id}")),
+                    ]);
+                    return Ok(updated.unwrap_or(receipt));
+                }
+            }
+            let updated = touch_attempt(app, receipt_id, "not observed yet; reconcile retry").map_err(|e| e.to_string())?;
+            Ok(updated.unwrap_or(receipt))
+        }
+        Err(error) => {
+            let updated = touch_attempt(app, receipt_id, &format!("reconcile failed: {}", error.message)).map_err(|e| e.to_string())?;
+            Ok(updated.unwrap_or(receipt))
+        }
+    }
+}
+
+fn id_string(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn strip_xml(content: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for ch in content.chars() {
+        if ch == '<' {
+            in_tag = true;
+        } else if ch == '>' {
+            in_tag = false;
+        } else if !in_tag {
+            out.push(ch);
+        }
+    }
+    out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
+}
+
+fn message_matches(msg: &Value, receipt: &Value, self_id: &str, text: &str, sent_after_ms: i64) -> bool {
+    let id = msg.get("id").map(id_string).unwrap_or_default();
+    if id.is_empty() {
+        return false;
+    }
+    let sender = [
+        msg.pointer("/user/id").map(id_string),
+        msg.get("self_id").map(id_string),
+        msg.get("user_id").map(id_string),
+    ].into_iter().flatten().find(|s| !s.is_empty()).unwrap_or_default();
+    if !self_id.is_empty() && !sender.is_empty() && sender != self_id {
+        return false;
+    }
+    let ts = msg.get("timestamp").and_then(Value::as_i64).unwrap_or(0);
+    let ts_ms = if ts > 1_000_000_000_000 { ts } else { ts * 1000 };
+    if sent_after_ms > 0 && ts_ms > 0 && ts_ms + 5000 < sent_after_ms {
+        return false;
+    }
+    let content = msg.get("content").and_then(Value::as_str).unwrap_or("");
+    if let Some(name) = text.strip_prefix("__file__:") {
+        if content.contains("<file") && (name.is_empty() || content.contains(name)) {
+            return true;
+        }
+        if !name.is_empty() && content.contains(name) {
+            return true;
+        }
+        return false;
+    }
+    let plain = strip_xml(content);
+    let _ = receipt;
+    if content == text || plain.trim() == text.trim() {
+        return true;
+    }
+    if !text.is_empty() && (plain.contains(text) || content.contains(text)) {
+        return true;
+    }
+    false
+}
+
+pub async fn reconcile_loop(app: Arc<App>) {
+    loop {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if app.shutdown.load(Ordering::Relaxed) {
+            break;
+        }
+        let now_ms_value = now_ms() as i64;
+        let _ = app.db.execute(
+            "UPDATE receipts SET status='unknown', next_reconcile=? WHERE status='pending' AND created_at * 1000 < ?",
+            &[SqlVal::Int(now_ms_value), SqlVal::Int(now_ms_value - 30_000)],
+        );
+        let rows = app.db.query(
+            &format!("SELECT {RECEIPT_COLS} FROM receipts WHERE status IN ('unknown', 'pending') AND next_reconcile BETWEEN 1 AND ? ORDER BY next_reconcile ASC LIMIT 8"),
+            &[SqlVal::Int(now_ms_value)],
+        ).unwrap_or_default();
+        for row in rows {
+            if let Some(receipt) = row_to_json(&row) {
+                if let Some(id) = receipt.get("receipt_id").and_then(Value::as_str) {
+                    let app2 = app.clone();
+                    let id = id.to_string();
+                    tokio::spawn(async move {
+                        if let Err(error) = reconcile(&app2, &id).await {
+                            app2.log_line(&format!("receipt reconcile {id} failed: {error}"));
+                        }
+                    });
+                }
+            }
+        }
+    }
+}
+
+pub async fn send_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    crate::services::require_perm(worker, "send_message")?;
+    let grant = crate::services::require_grant(app, worker, &params)?;
+    let raw_text = params.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+    let content = params.get("content").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);
+    let text = if content.is_some() { content.clone().unwrap_or_default() } else { raw_text.clone() };
+    if text.trim().is_empty() || text.chars().count() > 20_000 {
+        return Err(ProtoError::new("bad_params", "text must be 1..=20000 chars"));
+    }
+    let target = resolve_target(worker, &grant, &params)?;
+    check_broadcast_scope(app, &grant, &target)?;
+    let reply_to = params.get("reply_to").and_then(Value::as_str).map(str::to_string);
+    let op_id = params.get("op_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let idem = idem_key(worker, &grant, &target, &op_id);
+    let (receipt_id_tmp, existing) = begin_receipt(app, worker, &grant, &target, &text, reply_to.as_deref(), &op_id, &idem)?;
+    if let Some(existing) = existing {
+        let status = existing.get("status").and_then(Value::as_str).unwrap_or("");
+        if status == "unknown" || status == "pending" {
+            let _ = reconcile(app, &receipt_id_tmp).await;
+            if let Some(updated) = by_id(app, &receipt_id_tmp) {
+                return Ok(updated);
+            }
+        }
+        return Ok(existing);
+    }
+    let receipt_id = receipt_id_tmp;
+    let send_started = now_ms() as i64;
+    app.db.execute("UPDATE receipts SET sent_after_ms=? WHERE receipt_id=?", &[SqlVal::Int(send_started), SqlVal::Text(receipt_id.clone())]).map_err(|e| ProtoError::new("db", e))?;
+    let send_result = if content.is_some() {
+        app.satori.send_content(&grant.login_id, &target.channel, target.group_id.as_deref(), target.user_id.as_deref(), &text, reply_to.as_deref()).await
+    } else {
+        app.satori.send(&grant, &target.channel, target.group_id.as_deref(), target.user_id.as_deref(), &text, reply_to.as_deref()).await
+    };
+    match send_result {
+        Ok(ids) => {
+            let value = mark(app, &receipt_id, "sent", &ids, "", true, 0)?.unwrap_or_else(|| json!({"receipt_id": receipt_id, "status": "sent"}));
+            Ok(value)
+        }
+        Err(error) => {
+            if error.ambiguous {
+                let next = now_ms() as i64 + 1200;
+                let _ = mark(app, &receipt_id, "unknown", &[], &error.message, false, next);
+                Err(ProtoError::new("send_unknown", format!("{} (receipt {receipt_id})", error.message)))
+            } else {
+                let _ = mark(app, &receipt_id, "failed", &[], &error.message, true, 0);
+                Err(ProtoError::new("send_failed", error.message))
+            }
+        }
+    }
+}
+
+fn xml_attr_escape(input: &str) -> String {
+    input.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+}
+
+pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    crate::services::require_perm(worker, "send_file")?;
+    let grant = crate::services::require_grant(app, worker, &params)?;
+    let rel = params.get("path").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "path required"))?;
+    if !acumen_proto::safe_relative_path(rel) {
+        return Err(ProtoError::new("bad_params", "unsafe file path"));
+    }
+    let base = app.instance.plugin_data_dir(&worker.feature);
+    let candidate = base.join(rel);
+    let canonical = candidate.canonicalize().map_err(|e| ProtoError::new("not_found", format!("file not found: {e}")))?;
+    let base_canon = base.canonicalize().unwrap_or(base.clone());
+    if !canonical.starts_with(&base_canon) {
+        return Err(ProtoError::new("bad_params", "file path escapes plugin data directory"));
+    }
+    let bytes = std::fs::read(&canonical).map_err(|e| ProtoError::new("io", format!("read file: {e}")))?;
+    if bytes.len() > 64 * 1024 * 1024 {
+        return Err(ProtoError::new("too_large", "file exceeds 64 MiB"));
+    }
+    let name = params.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+        .or_else(|| canonical.file_name().map(|n| n.to_string_lossy().to_string()))
+        .unwrap_or_else(|| "file.bin".into());
+    let mime = params.get("mime").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+        .unwrap_or_else(|| if name.ends_with(".pdf") { "application/pdf".into() } else { "application/octet-stream".into() });
+    let target = resolve_target(worker, &grant, &params)?;
+    check_broadcast_scope(app, &grant, &target)?;
+    let reply_to = params.get("reply_to").and_then(Value::as_str).map(str::to_string);
+    let op_id = params.get("op_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let idem = idem_key(worker, &grant, &target, &op_id);
+    let marker = format!("__file__:{name}");
+    let (receipt_id_tmp, existing) = begin_receipt(app, worker, &grant, &target, &marker, reply_to.as_deref(), &op_id, &idem)?;
+    if let Some(existing) = existing {
+        let status = existing.get("status").and_then(Value::as_str).unwrap_or("");
+        if status == "unknown" || status == "pending" {
+            let _ = reconcile(app, &receipt_id_tmp).await;
+            if let Some(updated) = by_id(app, &receipt_id_tmp) {
+                return Ok(updated);
+            }
+        }
+        return Ok(existing);
+    }
+    let receipt_id = receipt_id_tmp;
+    let uploaded = match app.satori.upload_file(&grant.login_id, &name, &mime, bytes).await {
+        Ok(resource) => resource,
+        Err(error) => {
+            let _ = mark(app, &receipt_id, "failed", &[], &format!("upload failed: {}", error.message), true, 0);
+            return Err(ProtoError::new("send_failed", format!("upload failed: {}", error.message)));
+        }
+    };
+    let content = format!("<file src=\"{}\" name=\"{}\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name));
+    let send_started = now_ms() as i64;
+    app.db.execute("UPDATE receipts SET sent_after_ms=? WHERE receipt_id=?", &[SqlVal::Int(send_started), SqlVal::Text(receipt_id.clone())]).map_err(|e| ProtoError::new("db", e))?;
+    match app.satori.send_content(&grant.login_id, &target.channel, target.group_id.as_deref(), target.user_id.as_deref(), &content, reply_to.as_deref()).await {
+        Ok(ids) => {
+            let value = mark(app, &receipt_id, "sent", &ids, "", true, 0)?.unwrap_or_else(|| json!({"receipt_id": receipt_id, "status": "sent"}));
+            Ok(value)
+        }
+        Err(error) => {
+            if error.ambiguous {
+                let next = now_ms() as i64 + 1200;
+                let _ = mark(app, &receipt_id, "unknown", &[], &error.message, false, next);
+                Err(ProtoError::new("send_unknown", format!("{} (receipt {receipt_id})", error.message)))
+            } else {
+                let _ = mark(app, &receipt_id, "failed", &[], &error.message, true, 0);
+                Err(ProtoError::new("send_failed", error.message))
+            }
+        }
+    }
+}

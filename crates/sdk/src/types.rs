@@ -42,6 +42,8 @@ pub struct EventEnvelope {
     pub message_id: String,
     pub text: String,
     pub reply_to: Option<String>,
+    pub segments: Value,
+    pub payload: Value,
     pub command: Option<ParsedCommand>,
     pub actor: Option<Actor>,
     pub timestamp: i64,

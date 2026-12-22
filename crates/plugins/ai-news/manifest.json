@@ -3,35 +3,380 @@
   "id": "ai_news",
   "version": "2.0.0",
   "display_name": "AI 资讯",
-  "summary": "按排期抓取 RSS/Atom 资讯源，跨轮次去重后把新条目推送到指定会话",
+  "summary": "定时抓取 RSS/Atom 与 AIHOT 精选资讯，支持实时快报、日报周报月报、热点榜、模型榜、价格榜与额度重置提醒",
   "tagline": "定时抓取并推送 AI 资讯",
   "section": "feed",
   "rank": 20,
-  "keywords": ["资讯", "新闻", "RSS", "Atom", "定时推送", "ai_news"],
-  "commands": [],
-  "help_text": "在配置里填 feeds（RSS/Atom 地址）与 targets（会话 ID，可用 group: 或 user: 前缀），插件会按 interval_seconds 定时拉取新条目并推送。",
-  "protocol": {"min": 1, "max": 1},
-  "platform": {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]},
-  "permissions": ["network", "schedule", "kv", "send_message", "log"],
-  "features": ["ai_news"],
+  "keywords": [
+    "资讯",
+    "新闻",
+    "RSS",
+    "Atom",
+    "定时推送",
+    "ai_news"
+  ],
+  "commands": [
+    {
+      "name": "ai资讯",
+      "aliases": [
+        "ai新闻"
+      ],
+      "args": "[分类] [24h|7d]",
+      "note": "查看 AIHOT 最新精选",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai搜索",
+      "aliases": [],
+      "args": "<关键词>",
+      "note": "按关键词检索资讯",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai热点",
+      "aliases": [],
+      "args": "[名次]",
+      "note": "当前热点榜；带名次展开事件详情",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai日报",
+      "aliases": [],
+      "args": "[日期]",
+      "note": "最新或指定日期 AI 日报",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai周报",
+      "aliases": [],
+      "args": "[期号]",
+      "note": "最新或指定周次 AI 周报",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai月报",
+      "aliases": [],
+      "args": "[月份]",
+      "note": "最新或指定月份 AI 月报",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai模型榜",
+      "aliases": [],
+      "args": "[编程|科研|专业办公|知识问答]",
+      "note": "AIHOT 模型榜",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai价格榜",
+      "aliases": [],
+      "args": "[编程|科研|专业办公|知识问答]",
+      "note": "AIHOT API 价格榜",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai重置",
+      "aliases": [],
+      "args": "[Codex|Claude|Antigravity|Grok Bot|MiniMax]",
+      "note": "额度重置事件",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai推送",
+      "aliases": [],
+      "args": "添加|删除|开启|关闭|列表|状态|重置 [参数]",
+      "note": "管理推送目标",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai实时",
+      "aliases": [],
+      "args": "开启|关闭 [目标] | 模式 精选|全部",
+      "note": "管理实时快报",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai分类",
+      "aliases": [],
+      "args": "[分类] [目标]",
+      "note": "设置目标分类",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai静默",
+      "aliases": [],
+      "args": "HH:MM-HH:MM|关闭|默认 [目标]",
+      "note": "设置静默时段",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "RSS 模式填 feeds 与 targets；AIHOT 模式开启后支持 ai资讯/ai搜索/ai热点/ai日报/ai周报/ai月报/ai模型榜/ai价格榜/ai重置/ai推送/ai实时/ai分类/ai静默。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "network",
+    "schedule",
+    "kv",
+    "send_message",
+    "broadcast",
+    "log",
+    "service"
+  ],
+  "features": [
+    "ai_news"
+  ],
   "requires": [],
   "config": [
-    {"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "是否启用定时资讯"},
-    {"key": "interval_seconds", "label": "抓取间隔（秒）", "kind": "int", "default": 3600, "min": 30, "max": 604800, "description": "两次抓取之间的秒数"},
-    {"key": "targets", "label": "推送目标", "kind": "list", "default": [], "description": "会话 ID 列表；group:xxx 或 user:xxx 指定类型，裸 ID 按群处理"},
-    {"key": "feeds", "label": "资讯源", "kind": "list", "default": [], "description": "RSS / Atom 地址列表"},
-    {"key": "max_items", "label": "每次最多推送", "kind": "int", "default": 5, "min": 1, "max": 20, "description": "单次推送上限"},
-    {"key": "title", "label": "摘要标题", "kind": "string", "default": "AI 资讯", "description": "推文首行标题"},
-    {"key": "include_summary", "label": "附带摘要", "kind": "bool", "default": true, "description": "条目下附一段纯文本摘要"}
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "是否启用资讯"
+    },
+    {
+      "key": "interval_seconds",
+      "label": "RSS 抓取间隔（秒）",
+      "kind": "int",
+      "default": 3600,
+      "min": 30,
+      "max": 604800,
+      "description": "RSS/Atom 定时摘要间隔"
+    },
+    {
+      "key": "targets",
+      "label": "推送目标",
+      "kind": "list",
+      "default": [],
+      "description": "会话 ID 列表；group:xxx 或 user:xxx 指定类型"
+    },
+    {
+      "key": "feeds",
+      "label": "RSS 源",
+      "kind": "list",
+      "default": [],
+      "description": "RSS / Atom 地址列表"
+    },
+    {
+      "key": "max_items",
+      "label": "每次最多推送",
+      "kind": "int",
+      "default": 5,
+      "min": 1,
+      "max": 20,
+      "description": "单次推送上限"
+    },
+    {
+      "key": "title",
+      "label": "摘要标题",
+      "kind": "string",
+      "default": "AI 资讯",
+      "description": "推文首行标题"
+    },
+    {
+      "key": "include_summary",
+      "label": "附带摘要",
+      "kind": "bool",
+      "default": true,
+      "description": "条目下附纯文本摘要"
+    },
+    {
+      "key": "aihot_enabled",
+      "label": "启用 AIHOT",
+      "kind": "bool",
+      "default": false,
+      "description": "启用 AIHOT 接口与指令"
+    },
+    {
+      "key": "aihot_base",
+      "label": "AIHOT 地址",
+      "kind": "string",
+      "default": "https://aihot.news",
+      "description": "可改为镜像地址"
+    },
+    {
+      "key": "mode",
+      "label": "实时池",
+      "kind": "enum",
+      "default": "selected",
+      "choices": [
+        "selected",
+        "all"
+      ],
+      "description": "精选或全部动态"
+    },
+    {
+      "key": "window",
+      "label": "时间窗",
+      "kind": "enum",
+      "default": "24h",
+      "choices": [
+        "24h",
+        "7d"
+      ],
+      "description": "手动查询默认时间窗"
+    },
+    {
+      "key": "category",
+      "label": "默认分类",
+      "kind": "string",
+      "default": "",
+      "description": "留空为全部分类"
+    },
+    {
+      "key": "limit",
+      "label": "单次条数",
+      "kind": "int",
+      "default": 10,
+      "min": 1,
+      "max": 50,
+      "description": "手动查询与实时推送上限"
+    },
+    {
+      "key": "dedupe_days",
+      "label": "去重天数",
+      "kind": "int",
+      "default": 14,
+      "min": 1,
+      "max": 90,
+      "description": "已推送条目记忆天数"
+    },
+    {
+      "key": "fold_same_event",
+      "label": "同事件归并",
+      "kind": "bool",
+      "default": true,
+      "description": "标题词元重合的报道折成一条"
+    },
+    {
+      "key": "realtime_enabled",
+      "label": "实时快报",
+      "kind": "bool",
+      "default": true,
+      "description": "定时轮询新条目并推送"
+    },
+    {
+      "key": "poll_seconds",
+      "label": "轮询秒数",
+      "kind": "int",
+      "default": 60,
+      "min": 30,
+      "max": 3600,
+      "description": "AIHOT 实时轮询间隔"
+    },
+    {
+      "key": "quiet_start",
+      "label": "静默开始",
+      "kind": "string",
+      "default": "",
+      "description": "HH:MM，空为不静默"
+    },
+    {
+      "key": "quiet_end",
+      "label": "静默结束",
+      "kind": "string",
+      "default": "",
+      "description": "HH:MM"
+    },
+    {
+      "key": "resets_enabled",
+      "label": "额度重置提醒",
+      "kind": "bool",
+      "default": true,
+      "description": "跟踪供应商额度重置事件"
+    },
+    {
+      "key": "schedule_enabled",
+      "label": "定时档",
+      "kind": "bool",
+      "default": true,
+      "description": "日报、速递、热点榜等定时推送"
+    }
   ],
   "subscriptions": [
-    {"hook": "init", "topics": ["init"], "priority": 50},
-    {"hook": "pipeline", "topics": ["schedule.tick"], "priority": 50}
+    {
+      "hook": "init",
+      "topics": [
+        "init"
+      ],
+      "priority": 50
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "schedule.tick"
+      ],
+      "priority": 50
+    }
   ],
-  "panels": [],
+  "panels": [
+    {
+      "id": "news_console",
+      "title": "资讯工作台",
+      "kind": "declarative",
+      "description": "查看推送目标、去重规模与轮询状态，立即抓取或发送摘要",
+      "actions": [
+        {
+          "id": "poll_now",
+          "label": "立即轮询",
+          "method": "poll",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "digest_now",
+          "label": "立即发送摘要",
+          "method": "digest",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "reset_seen",
+          "label": "清空去重记忆",
+          "method": "reset_seen",
+          "confirm": "确认清空去重记忆",
+          "dangerous": true
+        }
+      ]
+    }
+  ],
   "resources": [],
   "entry": "bin/acumen-ai-news",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 定时资讯迁移包"
+  "release_notes": "Acumen 2.0 定时资讯迁移包",
+  "provides": [
+    "news.items"
+  ],
+  "uses": []
 }

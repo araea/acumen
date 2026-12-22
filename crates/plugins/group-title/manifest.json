@@ -1,0 +1,107 @@
+{
+  "manifest_version": 1,
+  "id": "group_title",
+  "version": "2.0.0",
+  "display_name": "群头衔",
+  "summary": "在群内登记、查看与清除群头衔，支持指令与声明式面板；2.0 宿主未开放原生群头衔接口，当前以插件记录为准",
+  "tagline": "群内登记与查看群头衔",
+  "section": "group",
+  "rank": 40,
+  "keywords": [
+    "群头衔",
+    "头衔",
+    "我要头衔",
+    "group_title"
+  ],
+  "commands": [
+    {
+      "name": "群头衔",
+      "aliases": [
+        "我要头衔",
+        "头衔"
+      ],
+      "args": "[查看|列表|设置 <头衔>|清除] [@成员]",
+      "note": "查看、设置或清除群头衔",
+      "scope": "group",
+      "prefix": true
+    }
+  ],
+  "help_text": "发 前缀+群头衔 查看自己的头衔；前缀+群头衔 设置 <头衔> 登记自己的头衔；前缀+群头衔 设置 @成员 <头衔> 或 清除 @成员 由群主/管理员或配置中的管理员操作；前缀+我要头衔 <头衔> 等价于设置自己的头衔。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "kv",
+    "log"
+  ],
+  "features": [
+    "group_title"
+  ],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "响应群头衔指令"
+    },
+    {
+      "key": "admins",
+      "label": "管理员",
+      "kind": "list",
+      "default": [],
+      "description": "可为他人设置或清除头衔的账号 ID；payload 中带群主/管理员角色也可操作"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 50
+    }
+  ],
+  "panels": [
+    {
+      "id": "group_title_console",
+      "title": "群头衔",
+      "kind": "declarative",
+      "description": "查看各群登记的头衔记录与管理员设置",
+      "actions": [
+        {
+          "id": "clear_all",
+          "label": "清空全部头衔",
+          "method": "clear_all",
+          "confirm": "清空",
+          "dangerous": true
+        }
+      ]
+    }
+  ],
+  "resources": [],
+  "entry": "bin/acumen-group-title",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "Acumen 2.0 群头衔迁移包：群头衔/我要头衔指令、按群登记与面板管理"
+}

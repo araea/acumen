@@ -157,9 +157,13 @@ async fn run_async<P: Plugin>(plugin: P) -> Result<(), String> {
                 }
                 client.cancel_pending(id);
             }
-            Frame::Event { event, data } => {
+            Frame::Event { event, mut data } => {
                 let plugin = plugin.clone();
-                let ctx = base_ctx.clone();
+                let token = data.get("__acumen_token").and_then(Value::as_str).unwrap_or("").to_string();
+                if let Some(obj) = data.as_object_mut() {
+                    obj.remove("__acumen_token");
+                }
+                let ctx = if token.is_empty() { base_ctx.clone() } else { base_ctx.for_request(token) };
                 tokio::spawn(async move {
                     plugin.as_ref().on_notify(&ctx, &event, data).await;
                 });
@@ -216,6 +220,17 @@ async fn handle_request<P: Plugin>(
             let action = params.get("action").and_then(Value::as_str).unwrap_or("");
             let inner = params.get("params").cloned().unwrap_or_else(|| json!({}));
             plugin.on_panel_action(ctx, panel, action, inner).await
+        }
+        "panel_get" => {
+            let panel = params.get("panel").and_then(Value::as_str).unwrap_or("");
+            let inner = params.get("params").cloned().unwrap_or_else(|| json!({}));
+            plugin.on_panel_view(ctx, panel, inner).await
+        }
+        "service_call" => {
+            let service = params.get("service").and_then(Value::as_str).unwrap_or("");
+            let method = params.get("method").and_then(Value::as_str).unwrap_or("");
+            let inner = params.get("params").cloned().unwrap_or_else(|| json!({}));
+            plugin.on_service(ctx, service, method, inner).await
         }
         other => Err(ProtoError::new("unknown_method", format!("unknown method {other}"))),
     }

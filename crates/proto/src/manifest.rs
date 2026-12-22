@@ -8,8 +8,8 @@ pub const PACKAGE_FORMAT: u32 = 1;
 pub const MAX_PACKAGE_UNPACKED: u64 = 256 * 1024 * 1024;
 
 pub const PERMISSIONS: &[&str] = &[
-    "send_message", "recall_message", "group_action", "history_read", "history_write",
-    "kv", "schedule", "network", "matcher", "log", "resource",
+    "send_message", "send_file", "recall_message", "group_action", "history_read", "history_write",
+    "kv", "schedule", "network", "matcher", "log", "resource", "broadcast", "service", "member_read",
 ];
 
 fn default_true() -> bool { true }
@@ -32,6 +32,8 @@ pub struct Manifest {
     pub platform: PlatformReq,
     pub permissions: Vec<String>,
     pub features: Vec<String>,
+    pub provides: Vec<String>,
+    pub uses: Vec<crate::manifest_types::ServiceUse>,
     pub requires: Vec<Requirement>,
     pub config: Vec<ConfigField>,
     pub subscriptions: Vec<SubscriptionDecl>,

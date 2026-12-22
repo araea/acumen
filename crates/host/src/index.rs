@@ -211,13 +211,6 @@ impl Index {
             if !self.scope_allows(&sub.feature, event) {
                 continue;
             }
-            let has_commands = !entry.manifest.commands.is_empty();
-            if event.topic.starts_with("message.") && has_commands {
-                match command {
-                    Some(cmd) if cmd.feature == sub.feature => {}
-                    _ => continue,
-                }
-            }
             let filter = &sub.decl.filter;
             if filter.groups_only && !event.is_group() {
                 continue;

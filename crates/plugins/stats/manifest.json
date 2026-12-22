@@ -1,0 +1,60 @@
+{
+  "manifest_version": 1,
+  "id": "stats",
+  "version": "2.0.0",
+  "display_name": "统计",
+  "summary": "统计群聊消息总量、用户排行与按日趋势，支持定时昨日日报、可选新闻头条与面板立即发送",
+  "tagline": "群聊消息统计与日报",
+  "section": "chat",
+  "rank": 40,
+  "keywords": ["统计", "排行", "日报", "stats"],
+  "commands": [
+    {"name": "统计", "aliases": [], "args": "[天数]", "note": "查看总条数、用户排行与按日趋势", "scope": "any", "prefix": true},
+    {"name": "排行", "aliases": [], "args": "[天数]", "note": "查看用户发言排行", "scope": "any", "prefix": true}
+  ],
+  "help_text": "配置 targets 与 daily_report、report_hour、top_n；发「统计 [天数]」看总条数、用户排行与按日趋势，发「排行 [天数]」只看用户榜。日报在报告小时的前半小时内每日发送一次昨日统计，并附带可选新闻头条。",
+  "protocol": {"min": 1, "max": 1},
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [4096, 16384],
+    "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]
+  },
+  "permissions": ["send_message", "schedule", "kv", "broadcast", "history_read", "service", "log"],
+  "features": ["stats"],
+  "provides": [],
+  "uses": [
+    {"name": "news.items", "optional": true, "fallback": "无头条"}
+  ],
+  "requires": [],
+  "config": [
+    {"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "响应统计指令与定时日报"},
+    {"key": "targets", "label": "推送目标", "kind": "list", "default": [], "description": "接收日报的会话：group:<id>、user:<id> 或 @chatroom"},
+    {"key": "daily_report", "label": "每日日报", "kind": "bool", "default": true, "description": "在 report_hour 前后窗口发送昨日日报"},
+    {"key": "report_hour", "label": "报告小时", "kind": "int", "default": 9, "min": 0, "max": 23, "description": "北京时间报告小时"},
+    {"key": "top_n", "label": "排行人数", "kind": "int", "default": 10, "min": 1, "max": 100, "description": "用户排行与查询条数上限"}
+  ],
+  "subscriptions": [
+    {"hook": "init", "topics": ["init"], "priority": 50},
+    {"hook": "pipeline", "topics": ["schedule.tick"], "priority": 50},
+    {"hook": "pipeline", "topics": ["message.created"], "priority": 50}
+  ],
+  "panels": [
+    {
+      "id": "stats_console",
+      "title": "统计日报",
+      "kind": "declarative",
+      "description": "查看统计配置与最近一次报告，立即向全部目标发送报告",
+      "actions": [
+        {"id": "report_now", "label": "立即发送报告", "method": "report_now", "confirm": "", "dangerous": false}
+      ]
+    }
+  ],
+  "resources": [],
+  "entry": "bin/acumen-stats",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "Acumen 2.0 统计迁移包：指令统计/排行、定时昨日日报、可选新闻头条与控制台"
+}

@@ -1,0 +1,30 @@
+{
+  "manifest_version": 1,
+  "id": "help",
+  "version": "2.0.0",
+  "display_name": "帮助",
+  "summary": "按分区列出已启用插件的说明、指令索引、详情与关键词搜索",
+  "tagline": "插件说明与全部指令",
+  "section": "system",
+  "rank": 15,
+  "keywords": ["帮助", "help", "指令", "用法", "命令"],
+  "commands": [
+    {"name": "帮助", "aliases": ["help"], "args": "[插件|指令|关键词]", "note": "总览、指令索引或搜索", "scope": "any", "prefix": true}
+  ],
+  "help_text": "发送 前缀+帮助 看全部功能；前缀+帮助 指令 看指令索引；前缀+帮助 <插件名或关键词> 看详情。",
+  "protocol": {"min": 1, "max": 1},
+  "platform": {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]},
+  "permissions": ["send_message", "log"],
+  "features": ["help"],
+  "provides": ["help.render"],
+  "uses": [],
+  "requires": [],
+  "config": [{"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "响应帮助指令"}],
+  "subscriptions": [{"hook": "pipeline", "topics": ["message.created"], "priority": 40}],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-help",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "从 1.x 帮助插件迁移到签名原生包"
+}

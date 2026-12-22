@@ -1,0 +1,110 @@
+{
+  "manifest_version": 1,
+  "id": "channel_info",
+  "version": "2.0.0",
+  "display_name": "频道信息",
+  "summary": "查询当前会话的频道、群组、机器人账号与发送者 ID，引用消息时返回 reply_to，@ 时列出 at 段 ID",
+  "tagline": "查看当前频道与会话 ID",
+  "section": "system",
+  "rank": 35,
+  "keywords": [
+    "频道ID",
+    "排序ID",
+    "频道信息",
+    "会话ID",
+    "微信ID",
+    "channel_info"
+  ],
+  "commands": [
+    {
+      "name": "频道ID",
+      "aliases": [
+        "频道信息",
+        "会话ID",
+        "微信ID"
+      ],
+      "args": "",
+      "note": "查看当前频道、群组、账号与发送者 ID",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "排序ID",
+      "aliases": [],
+      "args": "",
+      "note": "查看当前频道、群组、账号与发送者 ID",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "发送 前缀+频道ID 或 前缀+排序ID，返回当前 platform、adapter、channel_id、group_id、self_id、发送人与消息 ID；引用消息时附 reply_to，@ 成员时列出 at 段 ID，私聊返回用户 ID。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "log"
+  ],
+  "features": [
+    "channel_info"
+  ],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "响应频道信息指令"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 50
+    }
+  ],
+  "panels": [
+    {
+      "id": "channel_info_console",
+      "title": "频道查询",
+      "kind": "declarative",
+      "description": "查看最近查询过的会话 ID 记录并可清空",
+      "actions": [
+        {
+          "id": "clear_recent",
+          "label": "清空最近查询",
+          "method": "clear_recent",
+          "confirm": "",
+          "dangerous": false
+        }
+      ]
+    }
+  ],
+  "resources": [],
+  "entry": "bin/acumen-channel-info",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "Acumen 2.0 频道信息迁移包：频道ID/排序ID、引用与 @ ID 返回、查询面板"
+}

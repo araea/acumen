@@ -304,7 +304,7 @@ def test_migration():
     con.execute("CREATE TABLE legacy_notes(id INTEGER PRIMARY KEY, body TEXT)")
     con.execute("INSERT INTO legacy_notes(body) VALUES ('a'),('b')"); con.commit(); con.close()
     plan = json.loads(ac2("migrate", "--from", old, "--plan", root=new).stdout)
-    ok("migrate.plan_features", {f["id"]: f["status"] for f in plan["features"]}.get("echo") == "migrated" and any(f["id"] == "gles" and f["status"] == "preserved_unmigrated" for f in plan["features"]))
+    ok("migrate.plan_features", {f["id"]: f["status"] for f in plan["features"]}.get("echo") == "migrated" and any(f["id"] == "gles" and f["status"] == "migrated" for f in plan["features"]))
     ok("migrate.plan_conflict_bot", any("url" in c for c in plan["conflicts"]))
     ok("migrate.plan_leaves_old_untouched", (old / "data/gles/paper1.txt").exists() and not (old / "data/legacy").exists())
     res = json.loads(ac2("migrate", "--apply", plan["plan_id"], root=new).stdout)

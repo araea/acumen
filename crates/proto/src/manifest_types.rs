@@ -92,6 +92,20 @@ impl Default for FileDecl {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ServiceUse {
+    pub name: String,
+    pub optional: bool,
+    pub fallback: String,
+}
+
+impl Default for ServiceUse {
+    fn default() -> Self {
+        Self { name: String::new(), optional: false, fallback: String::new() }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PackageSignature {
     pub algorithm: String,

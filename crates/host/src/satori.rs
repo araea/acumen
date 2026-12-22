@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::sync::mpsc;
+use quick_xml::events::Event as XmlEvent;
+use quick_xml::Reader as XmlReader;
 use tokio_tungstenite::tungstenite::Message;
 
 const OP_EVENT: i64 = 0;
@@ -171,6 +173,87 @@ impl SatoriManager {
     }
 }
 
+impl SatoriManager {
+    pub async fn list_messages(&self, login_id: &str, channel_id: &str, limit: u32) -> Result<Vec<Value>, SatoriError> {
+        let value = self.call_api(login_id, "message.list", json!({"channel_id": channel_id, "limit": limit})).await?;
+        let items = if let Some(array) = value.as_array() {
+            array.clone()
+        } else if let Some(array) = value.get("data").and_then(Value::as_array) {
+            array.clone()
+        } else if value.is_object() && value.get("id").is_some() {
+            vec![value]
+        } else {
+            vec![]
+        };
+        Ok(items)
+    }
+
+    pub async fn upload_file(&self, login_id: &str, name: &str, mime: &str, bytes: Vec<u8>) -> Result<String, SatoriError> {
+        let conn = self.connections.read().unwrap().get(login_id).cloned().ok_or_else(|| SatoriError {
+            message: format!("no live connection for login {login_id}"), ambiguous: false,
+        })?;
+        let part = reqwest::multipart::Part::bytes(bytes).file_name(name.to_string()).mime_str(mime)
+            .map_err(|e| SatoriError { message: format!("bad mime: {e}"), ambiguous: false })?;
+        let form = reqwest::multipart::Form::new().part("file", part);
+        let response = tokio::time::timeout(Duration::from_secs(60), self.post_request(&conn, "upload.create").multipart(form).send()).await;
+        let response = match response {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => return Err(SatoriError { message: format!("upload.create failed: {e}"), ambiguous: !e.is_connect() }),
+            Err(_) => return Err(SatoriError { message: "upload.create timeout".into(), ambiguous: true }),
+        };
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(SatoriError { message: format!("upload.create HTTP {}: {}", status.as_u16(), body.chars().take(200).collect::<String>()), ambiguous: status.is_server_error() });
+        }
+        let value: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+        if let Some(file) = value.get("file").and_then(Value::as_str) {
+            return Ok(file.to_string());
+        }
+        if let Some(file) = value.pointer("/data/file").and_then(Value::as_str) {
+            return Ok(file.to_string());
+        }
+        if let Some(file) = value.as_array().and_then(|a| a.first()).and_then(|v| v.get("file")).and_then(Value::as_str) {
+            return Ok(file.to_string());
+        }
+        Err(SatoriError { message: "upload.create response has no file resource".into(), ambiguous: true })
+    }
+
+    pub async fn send_content(&self, login_id: &str, channel_id: &str, group_id: Option<&str>, user_id: Option<&str>, content: &str, reply_to: Option<&str>) -> Result<Vec<String>, SatoriError> {
+        let conn = self.connections.read().unwrap().get(login_id).cloned().ok_or_else(|| SatoriError {
+            message: format!("no live connection for login {login_id}"), ambiguous: false,
+        })?;
+        let message_type = if group_id.is_some() { "group" } else { "private" };
+        let body = json!({
+            "channel_id": channel_id,
+            "content": content,
+            "message_type": message_type,
+            "group_id": group_id,
+            "user_id": user_id,
+            "reply_to": reply_to,
+        });
+        let response = tokio::time::timeout(Duration::from_secs(30), self.post_request(&conn, "message.create").json(&body).send()).await;
+        let response = match response {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => return Err(SatoriError { message: format!("message.create failed: {e}"), ambiguous: !e.is_connect() }),
+            Err(_) => return Err(SatoriError { message: "message.create timeout".into(), ambiguous: true }),
+        };
+        let status = response.status();
+        let text_body = match tokio::time::timeout(Duration::from_secs(20), response.text()).await {
+            Ok(Ok(t)) => t,
+            _ => return Err(SatoriError { message: "message.create response lost".into(), ambiguous: true }),
+        };
+        if !status.is_success() {
+            return Err(SatoriError { message: format!("message.create HTTP {}: {}", status.as_u16(), text_body.chars().take(200).collect::<String>()), ambiguous: status.is_server_error() });
+        }
+        let value: Value = if text_body.trim().is_empty() { Value::Null } else { serde_json::from_str(&text_body).unwrap_or(Value::Null) };
+        let items = if let Some(array) = value.as_array() { array.clone() }
+            else if let Some(array) = value.get("data").and_then(Value::as_array) { array.clone() }
+            else if value.is_object() && value.get("id").is_some() { vec![value] } else { vec![] };
+        Ok(items.iter().filter_map(|item| item.get("id").and_then(Value::as_str).map(str::to_string)).collect())
+    }
+}
+
 fn id_val(value: &Value) -> String {
     match value {
         Value::String(s) => s.clone(),
@@ -208,6 +291,124 @@ fn extract_text(content: &str) -> String {
     out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\u{22}").replace("&#39;", "\u{27}")
 }
 
+fn xml_local(name: &str) -> String {
+    name.rsplit(':').next().unwrap_or("").to_ascii_lowercase()
+}
+
+fn xml_attrs(e: &quick_xml::events::BytesStart<'_>) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    for attr in e.attributes().flatten() {
+        let key = xml_local(attr.key.as_ref());
+        let value = attr.value.as_ref().to_string();
+        out.insert(key, value);
+    }
+    out
+}
+
+fn push_text_segment(segments: &mut Vec<Value>, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    if let Some(last) = segments.last_mut() {
+        if last.get("type").and_then(Value::as_str) == Some("text") {
+            if let Some(slot) = last.pointer_mut("/data/text").and_then(|v| v.as_str()).map(str::to_string) {
+                let mut merged = slot;
+                merged.push_str(text);
+                last["data"]["text"] = json!(merged);
+                return;
+            }
+        }
+    }
+    segments.push(json!({"type": "text", "data": {"text": text}}));
+}
+
+/// 把 Satori 消息 XML 解析成纯文本、结构化消息段与引用目标。
+/// 解析失败时退回旧的去标签文本，保证任何外来内容都不会丢。
+fn parse_content(content: &str) -> (String, Value, Option<String>) {
+    if content.trim().is_empty() {
+        return (String::new(), json!([]), None);
+    }
+    let mut reader = XmlReader::from_str(content);
+    reader.config_mut().trim_text(false);
+    let mut text = String::new();
+    let mut segments: Vec<Value> = Vec::new();
+    let mut reply_to: Option<String> = None;
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) | Ok(XmlEvent::Empty(e)) => {
+                let name = xml_local(e.name().as_ref());
+                let attrs = xml_attrs(&e);
+                match name.as_str() {
+                    "message" | "root" => {}
+                    "at" => {
+                        let id = attrs.get("id").cloned().unwrap_or_default();
+                        let mention = attrs.get("name").cloned().unwrap_or_default();
+                        segments.push(json!({"type": "at", "data": {"id": id, "name": mention}}));
+                    }
+                    "img" | "image" => {
+                        segments.push(json!({"type": "image", "data": {"src": attrs.get("src").cloned().unwrap_or_default(), "file": attrs.get("file").cloned().unwrap_or_default()}}));
+                    }
+                    "file" => {
+                        segments.push(json!({"type": "file", "data": {"src": attrs.get("src").cloned().unwrap_or_default(), "name": attrs.get("name").cloned().unwrap_or_default(), "size": attrs.get("size").and_then(|v| v.parse::<u64>().ok())}}));
+                    }
+                    "audio" | "video" | "face" | "button" => {
+                        let data: serde_json::Map<String, Value> = attrs.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+                        segments.push(json!({"type": name, "data": data}));
+                    }
+                    "quote" => {
+                        let id = attrs.get("id").cloned().unwrap_or_default();
+                        if !id.is_empty() {
+                            reply_to = Some(id.clone());
+                        }
+                        segments.push(json!({"type": "quote", "data": {"id": id}}));
+                    }
+                    "forward" => {
+                        segments.push(json!({"type": "forward", "data": {"id": attrs.get("id").cloned().unwrap_or_default()}}));
+                    }
+                    other => {
+                        let data: serde_json::Map<String, Value> = attrs.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+                        segments.push(json!({"type": other, "data": data}));
+                    }
+                }
+            }
+            Ok(XmlEvent::Text(e)) => {
+                let raw = e.into_inner();
+                let decoded = quick_xml::escape::unescape(raw.as_ref()).map(|v| v.into_owned()).unwrap_or_else(|_| raw.as_ref().to_string());
+                text.push_str(&decoded);
+                push_text_segment(&mut segments, &decoded);
+            }
+            Ok(XmlEvent::CData(e)) => {
+                let decoded = e.into_inner().as_ref().to_string();
+                text.push_str(&decoded);
+                push_text_segment(&mut segments, &decoded);
+            }
+            Ok(XmlEvent::GeneralRef(r)) => {
+                let name = r.into_inner().as_ref().to_string();
+                let value = if let Some(number) = name.strip_prefix("#x") {
+                    u32::from_str_radix(number, 16).ok().and_then(char::from_u32)
+                } else if let Some(number) = name.strip_prefix('#') {
+                    number.parse::<u32>().ok().and_then(char::from_u32)
+                } else {
+                    quick_xml::escape::resolve_xml_entity(&name).and_then(|v| v.chars().next())
+                }
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| format!("&{name};"));
+                text.push_str(&value);
+                push_text_segment(&mut segments, &value);
+            }
+            Ok(XmlEvent::Eof) => break,
+            Err(_) => {
+                let plain = extract_text(content);
+                let segments = if plain.is_empty() { json!([]) } else { json!([{"type": "text", "data": {"text": plain}}]) };
+                return (plain, segments, None);
+            }
+            _ => {}
+        }
+    }
+    let cleaned = text.trim().to_string();
+    (cleaned, Value::Array(segments), reply_to)
+}
+
 fn normalize_event(body: &Value, fallback: &Connection, session_tag: &str) -> InboundEvent {
     let event_type = body.get("type").and_then(Value::as_str).unwrap_or("unknown");
     let guild = body.get("guild").cloned().unwrap_or(Value::Null);
@@ -236,12 +437,14 @@ fn normalize_event(body: &Value, fallback: &Connection, session_tag: &str) -> In
     }
     let platform = body.pointer("/login/platform").and_then(Value::as_str).unwrap_or(&fallback.platform).to_string();
     let login_id = format!("{platform}:{self_id}");
+    let mut parsed_reply: Option<String> = None;
     let (topic, message_id, text, segments) = if event_type == "message-created" {
         let message = body.get("message").cloned().unwrap_or(Value::Null);
         let content = message.get("content").and_then(Value::as_str).unwrap_or("");
-        let text = extract_text(content);
+        let (text, segments, reply) = parse_content(content);
+        parsed_reply = reply;
         let mid = id_val(message.get("id").unwrap_or(&Value::Null));
-        ("message.created".to_string(), mid, text, Value::String(content.to_string()))
+        ("message.created".to_string(), mid, text, segments)
     } else {
         let topic = match event_type {
             "message-deleted" => "message.recalled",
@@ -276,7 +479,7 @@ fn normalize_event(body: &Value, fallback: &Connection, session_tag: &str) -> In
     let is_self = event_type == "message-created" && user_id == self_id;
     InboundEvent {
         topic, event_id, platform, adapter: fallback.adapter.clone(), login_id, self_id,
-        channel_id, group_id, user_id, message_id, text, reply_to: None, segments,
+        channel_id, group_id, user_id, message_id, text, reply_to: parsed_reply, segments,
         raw: body.clone(), timestamp, received_at: now_ms(), is_self, actor: None, call_chain: vec![],
     }
 }

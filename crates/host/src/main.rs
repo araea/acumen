@@ -14,6 +14,7 @@ mod migration;
 mod pipeline;
 mod pkg;
 mod repo_publish;
+mod receipts;
 mod runtime;
 mod satori;
 mod scheduler;

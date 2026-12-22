@@ -1,0 +1,64 @@
+{
+  "manifest_version": 1,
+  "id": "welcome",
+  "version": "2.0.0",
+  "display_name": "入群欢迎",
+  "summary": "新成员入群自动发送欢迎语并可选择入群验证，退群发送送别语，支持指令修改文案与验证设置",
+  "tagline": "进群欢迎与入群验证",
+  "section": "chat",
+  "rank": 40,
+  "keywords": ["欢迎", "入群", "退群", "验证", "welcome"],
+  "commands": [
+    {
+      "name": "欢迎",
+      "aliases": [],
+      "args": "[预览|设置欢迎语 <内容>|设置验证 <问题>|<答案>|关闭验证]",
+      "note": "查看或修改入群欢迎与验证设置",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "配置欢迎语、送别语与入群验证；发「欢迎 预览」预览欢迎语，发「欢迎 设置欢迎语 ...」修改欢迎语，发「欢迎 设置验证 问题|答案」开启入群验证，发「欢迎 关闭验证」关闭验证。",
+  "protocol": {"min": 1, "max": 1},
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [4096, 16384],
+    "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]
+  },
+  "permissions": ["send_message", "kv", "matcher", "log"],
+  "features": ["welcome"],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {"key": "welcome_text", "label": "欢迎语", "kind": "string", "default": "欢迎 {name} 加入本群！", "description": "新成员入群时发送的文字，可用 {name}、{user_id}、{group_id}"},
+    {"key": "farewell_text", "label": "送别语", "kind": "string", "default": "{name} 已退出本群。", "description": "成员退群时发送的文字，留空则不发送"},
+    {"key": "verify_enabled", "label": "启用入群验证", "kind": "bool", "default": false, "description": "新成员入群后要求回答验证问题"},
+    {"key": "verify_question", "label": "验证问题", "kind": "string", "default": "请回答验证问题", "description": "入群验证时发送的问题"},
+    {"key": "verify_answer", "label": "验证答案", "kind": "string", "default": "", "description": "新成员必须回答正确的答案"},
+    {"key": "verify_timeout_seconds", "label": "验证超时（秒）", "kind": "int", "default": 60, "min": 5, "max": 3600, "description": "等待答案的最长时间"}
+  ],
+  "subscriptions": [
+    {"hook": "pipeline", "topics": ["notice.group_increase", "notice.group_decrease"], "priority": 50},
+    {"hook": "pipeline", "topics": ["message.created"], "priority": 50}
+  ],
+  "panels": [
+    {
+      "id": "welcome_console",
+      "title": "入群欢迎",
+      "kind": "declarative",
+      "description": "查看欢迎语、送别语与入群验证设置，预览欢迎文案",
+      "actions": [
+        {"id": "preview", "label": "预览欢迎语", "method": "preview", "confirm": "", "dangerous": false}
+      ]
+    }
+  ],
+  "resources": [],
+  "entry": "bin/acumen-welcome",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "Acumen 2.0 入群欢迎与入群验证迁移包"
+}

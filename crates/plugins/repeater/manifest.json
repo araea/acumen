@@ -3,37 +3,178 @@
   "id": "repeater",
   "version": "2.0.0",
   "display_name": "复读机",
-  "summary": "同一句话在会话里被接力达到阈值时跟读一次；指令、消费与冷却会打断接力",
+  "summary": "同一句话在会话里接力达到阈值后按配置停顿、判定并跟读一次；支持图片指纹、时效与跨重启记忆",
   "tagline": "跟上群里的接力复读",
   "section": "chat",
   "rank": 30,
-  "keywords": ["复读", "跟读", "repeat", "打断"],
+  "keywords": [
+    "复读",
+    "跟读",
+    "repeat",
+    "打断"
+  ],
   "commands": [],
   "help_text": "无需指令。连续相同消息达到阈值后按概率跟读一次，跨重启记住跟过的内容。",
-  "protocol": {"min": 1, "max": 1},
-  "platform": {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]},
-  "permissions": ["send_message", "kv", "log"],
-  "features": ["repeater"],
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "kv",
+    "log",
+    "schedule"
+  ],
+  "features": [
+    "repeater"
+  ],
   "requires": [],
   "config": [
-    {"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "是否参与复读"},
-    {"key": "min_times", "label": "触发条数", "kind": "int", "default": 2, "min": 2, "max": 10, "description": "同一句话累计几条开始判定"},
-    {"key": "probability", "label": "跟读概率", "kind": "float", "default": 0.7, "min": 0, "max": 1, "description": "每次接力只摇一次"},
-    {"key": "cooldown_seconds", "label": "冷却秒数", "kind": "int", "default": 15, "min": 0, "max": 3600, "description": "两次跟读的最小间隔"},
-    {"key": "max_chars", "label": "长文上限", "kind": "int", "default": 200, "min": 0, "max": 5000, "description": "超过这个字数不复读且打断接力"},
-    {"key": "allow_same_user", "label": "允许自刷", "kind": "bool", "default": false, "description": "同一个人连续发同样的话也计数"},
-    {"key": "ignore_commands", "label": "跳过指令", "kind": "bool", "default": true, "description": "以指令前缀开头的消息打断接力"},
-    {"key": "interrupt_probability", "label": "打断概率", "kind": "float", "default": 0.0, "min": 0, "max": 1, "description": "达到阈值时改发一句打断语"},
-    {"key": "interrupt_texts", "label": "打断语文案", "kind": "list", "default": ["打断复读", "打断施法"], "description": "随机取一条"},
-    {"key": "remember_hours", "label": "跨接力去重小时", "kind": "int", "default": 24, "min": 0, "max": 8760, "description": "跟过的内容多少小时内不再跟"}
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "是否参与复读"
+    },
+    {
+      "key": "delay",
+      "label": "发送停顿",
+      "kind": "table",
+      "default": {
+        "mode": "random",
+        "fixed_ms": 800,
+        "min_ms": 250,
+        "max_ms": 1200
+      },
+      "description": "off 立刻发送；fixed 固定毫秒；random 在区间内取随机值"
+    },
+    {
+      "key": "min_times",
+      "label": "触发条数",
+      "kind": "int",
+      "default": 2,
+      "min": 2,
+      "max": 10,
+      "description": "同一句话累计几条开始判定"
+    },
+    {
+      "key": "probability",
+      "label": "跟读概率",
+      "kind": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 1,
+      "description": "每次接力只摇一次"
+    },
+    {
+      "key": "cooldown_seconds",
+      "label": "冷却秒数",
+      "kind": "int",
+      "default": 15,
+      "min": 0,
+      "max": 3600,
+      "description": "两次跟读的最小间隔"
+    },
+    {
+      "key": "max_delay_ms",
+      "label": "时效毫秒",
+      "kind": "int",
+      "default": 3000,
+      "min": 1,
+      "max": 600000,
+      "description": "超过这个时间才到达的消息不复读"
+    },
+    {
+      "key": "max_chars",
+      "label": "长文上限",
+      "kind": "int",
+      "default": 200,
+      "min": 0,
+      "max": 5000,
+      "description": "超过这个字数不复读且打断接力"
+    },
+    {
+      "key": "allow_same_user",
+      "label": "允许自刷",
+      "kind": "bool",
+      "default": false,
+      "description": "同一个人连续发同样的话也计数"
+    },
+    {
+      "key": "ignore_commands",
+      "label": "跳过指令",
+      "kind": "bool",
+      "default": true,
+      "description": "以指令前缀开头的消息打断接力"
+    },
+    {
+      "key": "allow_media",
+      "label": "图片与表情",
+      "kind": "bool",
+      "default": true,
+      "description": "允许复读图片与表情"
+    },
+    {
+      "key": "interrupt_probability",
+      "label": "打断概率",
+      "kind": "float",
+      "default": 0.0,
+      "min": 0,
+      "max": 1,
+      "description": "达到阈值时改发一句打断语"
+    },
+    {
+      "key": "interrupt_texts",
+      "label": "打断语文案",
+      "kind": "list",
+      "default": [
+        "打断复读",
+        "打断施法"
+      ],
+      "description": "随机取一条"
+    },
+    {
+      "key": "remember_hours",
+      "label": "跨接力去重小时",
+      "kind": "int",
+      "default": 24,
+      "min": 0,
+      "max": 8760,
+      "description": "跟过的内容多少小时内不再跟"
+    }
   ],
   "subscriptions": [
-    {"hook": "receive", "topics": ["message.created"], "priority": 10, "filter": {}}
+    {
+      "hook": "receive",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 10,
+      "filter": {}
+    }
   ],
   "panels": [],
   "resources": [],
   "entry": "bin/acumen-repeater",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 复读机迁移包"
+  "release_notes": "Acumen 2.0 复读机迁移包",
+  "provides": [],
+  "uses": []
 }

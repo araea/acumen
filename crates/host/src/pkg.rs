@@ -167,7 +167,7 @@ pub fn check_platform(manifest: &Manifest) -> Result<(), String> {
         return Err(format!("os mismatch: package {} host {}", req.os, os));
     }
     if !req.page_sizes.is_empty() {
-        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u32;
+        let page = crate::doctor::page_size();
         if page > 0 && !req.page_sizes.contains(&page) {
             return Err(format!("page size {page} unsupported by package"));
         }

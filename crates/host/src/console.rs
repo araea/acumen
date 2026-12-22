@@ -132,6 +132,16 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/plugins/{id}/remove", post(api_plugin_remove))
         .route("/api/plugins/{id}/rollback", post(api_plugin_rollback))
         .route("/api/plugins/{id}/lock", post(api_plugin_lock))
+        .route("/api/plugins/{id}/panel/{panel}", get(api_panel_get))
+        .route("/api/plugins/{id}/panel/{panel}/action/{action}", post(api_panel_action))
+        .route("/api/plugins/{id}/panel/{panel}/page", get(api_panel_page))
+        .route("/api/receipts", get(api_receipts))
+        .route("/api/receipts/{id}/reconcile", post(api_receipt_reconcile))
+        .route("/api/reconcile", post(api_reconcile_all))
+        .route("/api/tasks", get(api_tasks))
+        .route("/api/tasks/{id}/run", post(api_task_run))
+        .route("/api/tasks/{id}/cancel", post(api_task_cancel))
+        .route("/api/audit", get(api_audit))
         .route("/api/install", post(api_install))
         .route("/api/update/check", post(api_update_check))
         .route("/api/update/apply", post(api_update_apply))
@@ -267,7 +277,16 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
     let workers = app.supervisor.snapshot();
     let errors = app.supervisor.errors();
     let logs = tail_logs(app, 60);
+    let task_counts = app.db.query("SELECT COUNT(*), COALESCE(SUM(CASE WHEN active = 1 THEN 1 ELSE 0 END), 0) FROM tasks", &[])
+        .ok().and_then(|r| r.first().cloned()).unwrap_or_default();
+    let task_total = task_counts.first().map(|v| v.as_i64()).unwrap_or(0);
+    let task_active = task_counts.get(1).map(|v| v.as_i64()).unwrap_or(0);
+    let unresolved = crate::receipts::unresolved(app, 200).len();
+    let recent_receipts = crate::receipts::list(app, None, 20);
     Ok(Json(json!({
+        "receipts_summary": {"unresolved": unresolved, "recent": recent_receipts},
+        "tasks_summary": {"total": task_total, "active": task_active},
+        "matcher_waiting": app.matcher.waiting_count(),
         "ok": true,
         "host": {
             "version": env!("CARGO_PKG_VERSION"),
@@ -324,6 +343,202 @@ async fn api_plugin_lock(State(st): State<Arc<ConsoleState>>, Path(id): Path<Str
     let pinned = body.get("pinned").and_then(Value::as_bool).unwrap_or(true);
     st.app.pin_package(&id, pinned).await.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(json!({"ok": true, "pinned": pinned})))
+}
+
+fn panel_call_grant(app: &Arc<App>, package_id: &str, feature: &str, worker: &crate::runtime::Worker, topic: &str) -> String {
+    let live = app.satori.connections.read().unwrap().values()
+        .find(|c| c.online.load(std::sync::atomic::Ordering::Relaxed))
+        .map(|c| (c.login_id.clone(), c.platform.clone(), c.adapter.clone(), c.self_id.clone()))
+        .unwrap_or_else(|| (String::new(), "console".into(), "console".into(), String::new()));
+    app.create_grant(crate::app::Grant {
+        feature: feature.to_string(),
+        package_id: package_id.to_string(),
+        worker_id: worker.worker_id,
+        generation: worker.generation,
+        login_id: live.0,
+        platform: live.1,
+        adapter: live.2,
+        self_id: live.3,
+        channel_id: String::new(),
+        group_id: None,
+        actor: acumen_sdk::Actor { user_id: "console".into(), login_id: "console".into(), platform: "console".into(), ..Default::default() },
+        event_id: format!("panel:{topic}"),
+        topic: topic.to_string(),
+        allowed_targets: Vec::new(),
+        created_at: now_secs() as u64,
+    })
+}
+
+async fn api_panel_get(State(st): State<Arc<ConsoleState>>, Path((id, panel)): Path<(String, String)>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let state = st.app.state.read().unwrap().clone();
+    let pkg = state.packages.get(&id).cloned().or_else(|| state.package_for_feature(&id).cloned())
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("package {id} is not installed")))?;
+    let decl = pkg.manifest.panels.iter().find(|p| p.id == panel).cloned()
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("panel {panel} is not declared")))?;
+    if decl.kind == "resource" {
+        return Ok(Json(json!({"ok": true, "panel": decl, "data": {}, "resource": decl.resource})));
+    }
+    let feature = pkg.manifest.feature_ids().into_iter().next().ok_or_else(|| (StatusCode::BAD_REQUEST, "package has no feature".into()))?;
+    let entry = st.app.index().features.get(&feature).cloned().ok_or_else(|| (StatusCode::NOT_FOUND, "feature not indexed".into()))?;
+    if !entry.enabled {
+        return Err((StatusCode::BAD_REQUEST, "feature is disabled or misconfigured".into()));
+    }
+    let worker = st.app.supervisor.ensure(&st.app, &feature).await.map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let token = panel_call_grant(&st.app, &pkg.id, &feature, &worker, "panel.view");
+    let mut params = serde_json::Map::new();
+    for (k, v) in q {
+        if k != "t" { params.insert(k, json!(v)); }
+    }
+    let result = worker.call("panel_get", json!({"token": token, "panel": panel, "params": Value::Object(params)}), 10_000).await;
+    st.app.revoke_grant(&token);
+    match result {
+        Ok(data) => Ok(Json(json!({"ok": true, "panel": decl, "data": data}))),
+        Err(error) => Err((StatusCode::BAD_GATEWAY, error.to_string())),
+    }
+}
+
+async fn api_panel_action(State(st): State<Arc<ConsoleState>>, Path((id, panel, action)): Path<(String, String, String)>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let state = st.app.state.read().unwrap().clone();
+    let pkg = state.packages.get(&id).cloned().or_else(|| state.package_for_feature(&id).cloned())
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("package {id} is not installed")))?;
+    let decl = pkg.manifest.panels.iter().find(|p| p.id == panel).cloned()
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("panel {panel} is not declared")))?;
+    let act = decl.actions.iter().find(|a| a.id == action).cloned()
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("action {action} is not declared")))?;
+    let confirm = body.get("confirm").and_then(Value::as_str).unwrap_or("");
+    if !act.confirm.trim().is_empty() && confirm != act.confirm {
+        return Err((StatusCode::CONFLICT, format!("confirmation text required: {}", act.confirm)));
+    }
+    let feature = pkg.manifest.feature_ids().into_iter().next().ok_or_else(|| (StatusCode::BAD_REQUEST, "package has no feature".into()))?;
+    let entry = st.app.index().features.get(&feature).cloned().ok_or_else(|| (StatusCode::NOT_FOUND, "feature not indexed".into()))?;
+    if !entry.enabled {
+        return Err((StatusCode::BAD_REQUEST, "feature is disabled or misconfigured".into()));
+    }
+    let worker = st.app.supervisor.ensure(&st.app, &feature).await.map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let token = panel_call_grant(&st.app, &pkg.id, &feature, &worker, &format!("panel.action:{panel}:{action}"));
+    let inner = body.get("params").cloned().unwrap_or_else(|| json!({}));
+    let result = worker.call("panel_action", json!({"token": token, "panel": panel, "action": action, "params": inner}), 25_000).await;
+    st.app.revoke_grant(&token);
+    match result {
+        Ok(value) => {
+            let detail = json!({"panel": panel, "action": action, "actor": "console", "dangerous": act.dangerous}).to_string();
+            let _ = st.app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+                crate::db::SqlVal::Int(now_secs()),
+                crate::db::SqlVal::Text("console".into()),
+                crate::db::SqlVal::Text(format!("panel:{panel}:{action}")),
+                crate::db::SqlVal::Text(detail),
+            ]);
+            Ok(Json(json!({"ok": true, "result": value})))
+        }
+        Err(error) => Err((StatusCode::BAD_REQUEST, error.to_string())),
+    }
+}
+
+async fn api_panel_page(State(st): State<Arc<ConsoleState>>, Path((id, panel)): Path<(String, String)>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    if !authorized(&st, &headers, &q) { return unauthorized().into_response(); }
+    let state = st.app.state.read().unwrap().clone();
+    let Some(pkg) = state.packages.get(&id).cloned().or_else(|| state.package_for_feature(&id).cloned()) else {
+        return (StatusCode::NOT_FOUND, "package not installed").into_response();
+    };
+    let Some(decl) = pkg.manifest.panels.iter().find(|p| p.id == panel).cloned() else {
+        return (StatusCode::NOT_FOUND, "panel not declared").into_response();
+    };
+    let Some(resource) = decl.resource else {
+        return (StatusCode::NOT_FOUND, "panel has no resource page").into_response();
+    };
+    let Some(decl_file) = pkg.manifest.files.iter().find(|f| f.path == resource) else {
+        return (StatusCode::NOT_FOUND, "resource missing from manifest").into_response();
+    };
+    let path = st.app.instance.packages_dir().join(&pkg.id).join(&pkg.version).join(&resource);
+    let Ok(bytes) = std::fs::read(&path) else {
+        return (StatusCode::NOT_FOUND, "resource missing on disk").into_response();
+    };
+    if bytes.len() as u64 != decl_file.size || crate::util::sha256_hex(&bytes) != decl_file.sha256 {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "panel resource digest mismatch").into_response();
+    }
+    let mime = mime_for(&resource);
+    (
+        [
+            (header::CONTENT_TYPE, mime.to_string()),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (header::CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: https:; connect-src 'self'; base-uri 'none'; form-action 'none'".to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        ],
+        bytes,
+    ).into_response()
+}
+
+async fn api_receipts(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let status = q.get("status").map(String::as_str);
+    let limit = q.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(100);
+    let rows = crate::receipts::list(&st.app, status, limit);
+    Ok(Json(json!({"ok": true, "receipts": rows, "unresolved": crate::receipts::unresolved(&st.app, 200).len()})))
+}
+
+async fn api_receipt_reconcile(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let receipt = crate::receipts::reconcile(&st.app, &id).await.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(json!({"ok": true, "receipt": receipt})))
+}
+
+async fn api_reconcile_all(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let pending = crate::receipts::unresolved(&st.app, 200);
+    let mut results = Vec::new();
+    for row in pending {
+        let Some(id) = row.get("receipt_id").and_then(Value::as_str) else { continue; };
+        if let Ok(updated) = crate::receipts::reconcile(&st.app, id).await {
+            results.push(updated);
+        }
+    }
+    Ok(Json(json!({"ok": true, "checked": results.len(), "receipts": results})))
+}
+
+async fn api_tasks(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let rows = st.app.db.query(
+        "SELECT id, plugin_id, feature, generation, login_id, channel_id, payload, every_seconds, next_run, active, last_run, failures, last_error, created_at, updated_at FROM tasks ORDER BY feature ASC, id ASC LIMIT 500",
+        &[],
+    ).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let tasks: Vec<Value> = rows.iter().map(|r| json!({
+        "id": r[0].as_str(), "plugin_id": r[1].as_str(), "feature": r[2].as_str(),
+        "generation": r[3].as_i64(), "login_id": r[4].as_str(), "channel_id": r[5].as_str(),
+        "payload": serde_json::from_str::<Value>(r[6].as_str()).unwrap_or(Value::Null),
+        "every_seconds": r[7].as_i64(), "next_run": r[8].as_i64(), "active": r[9].as_i64() != 0,
+        "last_run": r[10].as_i64(), "failures": r[11].as_i64(), "last_error": r[12].as_str(),
+        "created_at": r[13].as_i64(), "updated_at": r[14].as_i64()
+    })).collect();
+    Ok(Json(json!({"ok": true, "tasks": tasks})))
+}
+
+async fn api_task_run(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let changes = st.app.db.execute("UPDATE tasks SET next_run = 1, updated_at = ? WHERE id = ?", &[crate::db::SqlVal::Int(now_secs()), crate::db::SqlVal::Text(id.clone())])
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if changes == 0 { return Err((StatusCode::NOT_FOUND, "task not found".into())); }
+    Ok(Json(json!({"ok": true, "id": id})))
+}
+
+async fn api_task_cancel(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let changes = st.app.db.execute("UPDATE tasks SET active = 0, updated_at = ? WHERE id = ?", &[crate::db::SqlVal::Int(now_secs()), crate::db::SqlVal::Text(id.clone())])
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if changes == 0 { return Err((StatusCode::NOT_FOUND, "task not found".into())); }
+    Ok(Json(json!({"ok": true, "id": id, "active": false})))
+}
+
+async fn api_audit(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let limit = q.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(100).clamp(1, 500);
+    let rows = st.app.db.query("SELECT id, ts, actor, action, detail FROM audit ORDER BY id DESC LIMIT ?", &[crate::db::SqlVal::Int(limit)])
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let items: Vec<Value> = rows.iter().map(|r| json!({
+        "id": r[0].as_i64(), "ts": r[1].as_i64(), "actor": r[2].as_str(), "action": r[3].as_str(), "detail": r[4].as_str()
+    })).collect();
+    Ok(Json(json!({"ok": true, "items": items})))
 }
 
 async fn api_install(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, body: Bytes) -> ApiResult {
