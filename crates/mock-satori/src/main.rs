@@ -26,6 +26,8 @@ struct MockState {
     fault: Mutex<FaultState>,
     upload_seq: AtomicU64,
     deleted: Mutex<Vec<String>>,
+    kicked: Mutex<Vec<Value>>,
+    members: Mutex<Vec<Value>>,
     sn: AtomicU64,
     out_seq: AtomicU64,
     clients: AtomicU64,
@@ -247,6 +249,53 @@ async fn v1_guild_member_get(State(st): State<Arc<MockState>>, Json(body): Json<
     }))
 }
 
+async fn v1_message_get(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let id = body.get("message_id").and_then(Value::as_str).unwrap_or("");
+    let found = st.messages.lock().unwrap().iter().rev().find(|m| {
+        let mid = match m.get("id") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => String::new(),
+        };
+        mid == id
+    }).cloned();
+    match found {
+        Some(m) => Json(m).into_response(),
+        None => (StatusCode::NOT_FOUND, Json(json!({"error": "message not found"}))).into_response(),
+    }
+}
+
+async fn v1_guild_member_list(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let guild_id = body.get("guild_id").and_then(Value::as_str).unwrap_or("");
+    let next = body.get("next").and_then(Value::as_str).unwrap_or("");
+    let mut members = st.members.lock().unwrap().clone();
+    if members.is_empty() {
+        members.push(json!({
+            "user": {"id": "u1", "name": "u1"}, "nick": "u1", "roles": [{"id": "member", "name": "MEMBER"}],
+            "guild_id": guild_id, "joined_at": now_ms() - 90 * 86400 * 1000, "last_sent_at": now_ms() - 10 * 86400 * 1000, "level": 1
+        }));
+    }
+    if next.is_empty() {
+        Json(json!({"data": members, "next": ""}))
+    } else {
+        Json(json!({"data": [], "next": ""}))
+    }
+}
+
+async fn v1_guild_member_kick(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let guild = body.get("guild_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let user = body.get("user_id").and_then(Value::as_str).unwrap_or("").to_string();
+    st.kicked.lock().unwrap().push(json!({"guild_id": guild, "user_id": user, "permanent": body.get("permanent")}));
+    Json(json!([{"ok": true}]))
+}
+
+async fn mock_members(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    if let Some(items) = body.get("members").and_then(Value::as_array) {
+        *st.members.lock().unwrap() = items.clone();
+    }
+    Json(json!({"ok": true, "count": st.members.lock().unwrap().len()}))
+}
+
 async fn mock_fault(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
     let mode = body.get("mode").and_then(Value::as_str).unwrap_or("").to_string();
     let count = body.get("count").and_then(Value::as_u64).unwrap_or(0);
@@ -271,6 +320,8 @@ async fn mock_state(State(st): State<Arc<MockState>>) -> impl IntoResponse {
         "sn": st.sn.load(Ordering::Relaxed),
         "outbox_count": st.outbox.lock().unwrap().len(),
         "deleted_count": st.deleted.lock().unwrap().len(),
+        "deleted": st.deleted.lock().unwrap().clone(),
+        "kicked": st.kicked.lock().unwrap().clone(),
         "fault": st.fault.lock().unwrap().mode,
     }))
 }
@@ -279,6 +330,7 @@ async fn mock_reset(State(st): State<Arc<MockState>>) -> impl IntoResponse {
     st.outbox.lock().unwrap().clear();
     st.messages.lock().unwrap().clear();
     st.deleted.lock().unwrap().clear();
+    st.kicked.lock().unwrap().clear();
     *st.fault.lock().unwrap() = FaultState::default();
     Json(json!({"ok": true}))
 }
@@ -303,6 +355,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         fault: Mutex::new(FaultState::default()),
         upload_seq: AtomicU64::new(0),
         deleted: Mutex::new(Vec::new()),
+        kicked: Mutex::new(Vec::new()),
+        members: Mutex::new(Vec::new()),
         sn: AtomicU64::new(0),
         out_seq: AtomicU64::new(0),
         clients: AtomicU64::new(0),
@@ -318,6 +372,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/message.create", post(v1_message_create))
         .route("/v1/message.list", post(v1_message_list))
         .route("/v1/message.delete", post(v1_message_delete))
+        .route("/v1/message.get", post(v1_message_get))
+        .route("/v1/upload.create", post(v1_upload_create))
+        .route("/v1/guild.member.list", post(v1_guild_member_list))
+        .route("/v1/guild.member.kick", post(v1_guild_member_kick))
+        .route("/mock/members", post(mock_members))
         .route("/v1/guild.member.get", post(v1_guild_member_get))
         .route("/mock/event", post(mock_event))
         .route("/mock/fault", post(mock_fault))

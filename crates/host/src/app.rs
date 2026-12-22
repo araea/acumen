@@ -30,6 +30,7 @@ pub struct Grant {
     pub actor: Actor,
     pub event_id: String,
     pub topic: String,
+    pub trigger_message_id: String,
     pub allowed_targets: Vec<String>,
     pub created_at: u64,
 }

@@ -1,0 +1,98 @@
+{
+  "manifest_version": 1,
+  "id": "recall",
+  "version": "2.0.0",
+  "display_name": "撤回跟随",
+  "summary": "回复被撤回时跟着撤回机器人发过的应答；引用任意消息发撤回指令可撤回它",
+  "tagline": "跟着撤回自己的话，也能帮撤回引用消息",
+  "section": "chat",
+  "rank": 40,
+  "keywords": [
+    "撤回",
+    "防撤回",
+    "recall"
+  ],
+  "commands": [
+    {
+      "name": "撤回",
+      "aliases": [],
+      "args": "",
+      "note": "引用要撤回的消息再发指令，机器人在时限内撤回它",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "引用一条消息发「撤回」由机器人尝试撤回；打开跟随撤回后，用户消息被撤回时机器人为它发出的回复也会跟着撤回。跨重启记得最近 30 分钟内的应答。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "recall_message",
+    "kv",
+    "log"
+  ],
+  "features": [
+    "recall"
+  ],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "响应撤回指令与跟随撤回"
+    },
+    {
+      "key": "follow_recall",
+      "label": "跟随撤回",
+      "kind": "bool",
+      "default": true,
+      "description": "触发消息被撤回时也撤回机器人的应答"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "receive",
+      "topics": [
+        "message.created",
+        "message.recalled"
+      ],
+      "priority": 40,
+      "filter": {}
+    },
+    {
+      "hook": "sent",
+      "topics": [
+        "message.sent"
+      ],
+      "priority": 40,
+      "filter": {}
+    }
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-recall",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x 撤回插件迁移：撤回指令与跟随撤回，状态落 kv 可跨重启"
+}

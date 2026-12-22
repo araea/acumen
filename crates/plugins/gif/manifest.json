@@ -1,0 +1,160 @@
+{
+  "manifest_version": 1,
+  "id": "gif",
+  "version": "2.0.0",
+  "display_name": "GIF 工具箱",
+  "summary": "合成、拆分、缩放、旋转、翻转、变速、倒放、拼图与查看 GIF 信息，最多 256 帧与 3200 万像素",
+  "tagline": "动图处理一整套",
+  "section": "media",
+  "rank": 65,
+  "keywords": [
+    "gif",
+    "动图",
+    "合成",
+    "变速",
+    "倒放",
+    "拼图"
+  ],
+  "commands": [
+    {
+      "name": "gif帮助",
+      "aliases": [
+        "gifhelp"
+      ],
+      "args": "",
+      "note": "显示 GIF 指令列表",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "合成gif",
+      "aliases": [],
+      "args": "[行x列] [间隔秒] [边距]",
+      "note": "把网格图合成为动图",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "gif变速",
+      "aliases": [],
+      "args": "[倍率]",
+      "note": "调整播放速度",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "gif倒放",
+      "aliases": [],
+      "args": "",
+      "note": "倒序播放",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "gif信息",
+      "aliases": [],
+      "args": "",
+      "note": "查看尺寸、帧数、时长与大小",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "gif缩放",
+      "aliases": [],
+      "args": "[倍率|宽x高]",
+      "note": "按倍率或尺寸缩放",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "gif旋转",
+      "aliases": [],
+      "args": "[角度]",
+      "note": "旋转 90/180/270 度",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "gif翻转",
+      "aliases": [],
+      "args": "[水平|垂直]",
+      "note": "镜像翻转",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "gif拆分",
+      "aliases": [],
+      "args": "",
+      "note": "把动图拆成多张 PNG",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "gif拼图",
+      "aliases": [],
+      "args": "[列数]",
+      "note": "把动图帧拼成一张网格图",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "附带图片或引用图片消息后发对应 gif 指令。合成gif 把网格图变成动图；gif拆分 把帧逐张发出（最多 99 张），gif拼图 把帧拼成一张网格图，gif信息 查看尺寸、帧数与时长。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "send_file",
+    "network",
+    "message_read",
+    "log"
+  ],
+  "features": [
+    "gif"
+  ],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "启用 GIF 工具"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 50,
+      "filter": {}
+    }
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-gif",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x GIF 工具箱迁移：完整变换、拼图/合成与拆分，统一文件输出与码制"
+}

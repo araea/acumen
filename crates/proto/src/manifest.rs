@@ -8,8 +8,7 @@ pub const PACKAGE_FORMAT: u32 = 1;
 pub const MAX_PACKAGE_UNPACKED: u64 = 256 * 1024 * 1024;
 
 pub const PERMISSIONS: &[&str] = &[
-    "send_message", "send_file", "recall_message", "group_action", "history_read", "history_write",
-    "kv", "schedule", "network", "matcher", "log", "resource", "broadcast", "service", "member_read",
+    "send_message", "send_file", "recall_message", "group_action", "history_read", "history_write", "message_read", "kv", "schedule", "network", "matcher", "log", "resource", "broadcast", "service", "member_read", "notify",
 ];
 
 fn default_true() -> bool { true }

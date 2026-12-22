@@ -1,0 +1,53 @@
+{
+  "manifest_version": 1,
+  "id": "live_remind",
+  "version": "2.0.0",
+  "display_name": "开播提醒",
+  "summary": "按群盯抖音直播间，开播与下播各连续两轮确认后推送，并可同时发本机通知",
+  "tagline": "盯主播开播，状态稳了才提醒",
+  "section": "feed",
+  "rank": 40,
+  "keywords": ["开播", "直播", "抖音", "提醒", "live"],
+  "commands": [],
+  "help_text": "后台按配置轮询抖音公开房间状态；首次只记基线不推送，状态变化需连续两轮一致才确认。状态落 kv，跨重启不重复提醒；推送与手机通知均按 op_id 幂等。",
+  "protocol": {"min": 1, "max": 1},
+  "platform": {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]},
+  "permissions": ["network", "schedule", "send_message", "broadcast", "kv", "notify", "log"],
+  "features": ["live_remind"],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {"key": "enabled", "label": "启用", "kind": "bool", "default": false, "description": "启用开播轮询与推送"},
+    {"key": "poll_seconds", "label": "轮询秒数", "kind": "int", "default": 60, "min": 30, "max": 3600, "description": "最小 30 秒"},
+    {"key": "phone_notifications", "label": "手机通知", "kind": "bool", "default": false, "description": "状态变化时同时发本机通知"},
+    {"key": "targets", "label": "推送目标", "kind": "list", "default": [], "description": "每项 group 与 streamers（name、rid）"},
+    {"key": "start_text", "label": "开播文案", "kind": "string", "default": "开播了 {name}", "description": "可用 {name}"},
+    {"key": "end_text", "label": "下播文案", "kind": "string", "default": "下播了 {name}", "description": "可用 {name}"},
+    {"key": "api_base", "label": "接口根地址", "kind": "string", "default": "https://live.douyin.com", "description": "默认抖音网页端，隔离演练可指向模拟站"}
+  ],
+  "subscriptions": [
+    {"hook": "init", "topics": ["init"], "priority": 50, "filter": {}},
+    {"hook": "pipeline", "topics": ["schedule.tick"], "priority": 50, "filter": {}}
+  ],
+  "panels": [
+    {
+      "id": "live_remind_console",
+      "title": "开播提醒",
+      "kind": "declarative",
+      "description": "查看各直播间状态，立即轮询、探测房间、试发与保存覆盖设置",
+      "actions": [
+        {"id": "poll_now", "label": "立即轮询", "method": "poll", "confirm": "", "dangerous": false},
+        {"id": "probe", "label": "探测直播间", "method": "probe", "confirm": "", "dangerous": false},
+        {"id": "save_settings", "label": "保存设置", "method": "save", "confirm": "", "dangerous": false},
+        {"id": "test_send", "label": "试发提醒", "method": "test", "confirm": "", "dangerous": false},
+        {"id": "test_phone", "label": "测试手机通知", "method": "phone", "confirm": "", "dangerous": false}
+      ]
+    }
+  ],
+  "resources": [],
+  "entry": "bin/acumen-live-remind",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x 开播提醒迁移：两轮确认、持久化状态与通知队列、面板动作"
+}

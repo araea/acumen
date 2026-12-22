@@ -74,7 +74,17 @@ pub async fn run_scheduler(app: Arc<App>) {
                 if login_id.is_empty() {
                     login_id = app2.satori.channel_routes.read().unwrap().get(&channel_id).cloned().unwrap_or_default();
                 }
-                let conn = app2.satori.connections.read().unwrap().get(&login_id).cloned();
+                let mut conn = app2.satori.connections.read().unwrap().get(&login_id).cloned();
+                if conn.is_none() {
+                    // 后台任务绑定的登录可能还没连上或任务在 init 时登记；落到任意一条在线连接。
+                    let fallback = app2.satori.connections.read().unwrap().values()
+                        .find(|c| c.online.load(Ordering::Relaxed)).cloned()
+                        .or_else(|| app2.satori.connections.read().unwrap().values().next().cloned());
+                    if let Some(c) = fallback {
+                        login_id = c.login_id.clone();
+                        conn = Some(c);
+                    }
+                }
                 let platform = payload2.get("__platform").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
                     .or_else(|| conn.as_ref().map(|c| c.platform.clone())).unwrap_or_else(|| "red".into());
                 let adapter = payload2.get("__adapter").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)

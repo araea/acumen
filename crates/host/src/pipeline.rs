@@ -178,6 +178,7 @@ impl App {
             actor: actor.clone(),
             event_id: event.event_id.clone(),
             topic: event.topic.clone(),
+            trigger_message_id: event.message_id.clone(),
             allowed_targets: Vec::new(),
             created_at: crate::util::now_secs() as u64,
         });

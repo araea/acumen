@@ -38,6 +38,7 @@ pub async fn handle_plugin_request(
     let result = match method {
         "send_message" => crate::receipts::send_message(app, worker, params).await,
         "send_file" => crate::receipts::send_file(app, worker, params).await,
+        "message_get" => message_get(app, worker, params).await,
         "recall_message" => recall_message(app, worker, params).await,
         "group_action" => group_action(app, worker, params).await,
         "history_query" => history_query(app, worker, params),
@@ -59,6 +60,8 @@ pub async fn handle_plugin_request(
         "features_list" => features_list(app, worker, params),
         "stats_query" => stats_query(app, worker, params),
         "member_get" => member_get(app, worker, params).await,
+        "member_list" => member_list(app, worker, params).await,
+        "notify" => notify(app, worker, params).await,
         "resource_open" => resource_open(app, worker, params),
         "resource_read" => resource_read(app, worker, params),
         "resource_close" => resource_close(app, worker, params),
@@ -307,7 +310,15 @@ fn header_map(response: &reqwest::Response) -> Value {
     let mut map = serde_json::Map::new();
     for (name, value) in response.headers() {
         if let Ok(text) = value.to_str() {
-            map.insert(name.as_str().to_ascii_lowercase(), json!(text));
+            let key = name.as_str().to_ascii_lowercase();
+            // 重复的同名头（尤其 set-cookie）不能互相覆盖：按出现顺序用换行拼在一起。
+            match map.get_mut(&key) {
+                Some(Value::String(existing)) => {
+                    existing.push('\n');
+                    existing.push_str(text);
+                }
+                _ => { map.insert(key, json!(text)); }
+            }
         }
     }
     Value::Object(map)
@@ -499,6 +510,7 @@ async fn service_call(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
         actor,
         event_id: grant.event_id.clone(),
         topic: "service".into(),
+        trigger_message_id: grant.trigger_message_id.clone(),
         allowed_targets: Vec::new(),
         created_at: crate::util::now_secs() as u64,
     });
@@ -647,6 +659,58 @@ fn resource_close(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result
     Ok(json!({"ok": true}))
 }
 
+async fn member_list(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "member_read")?;
+    let grant = require_grant(app, worker, &params)?;
+    let group_id = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+        .or_else(|| grant.group_id.clone())
+        .ok_or_else(|| ProtoError::new("bad_params", "group_id required"))?;
+    let allowed = grant.group_id.as_deref() == Some(group_id.as_str())
+        || grant.allowed_targets.iter().any(|t| t == &group_id)
+        || worker.manifest.requires_permission("broadcast");
+    if !allowed {
+        return Err(ProtoError::new("cross_group_denied", "member list outside grant group"));
+    }
+    let mut body = json!({"guild_id": group_id});
+    if let Some(next) = params.get("next").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        body["next"] = json!(next);
+    }
+    if params.get("refresh").and_then(Value::as_bool) == Some(true) {
+        body["refresh"] = json!(true);
+    }
+    match app.satori.call_api(&grant.login_id, "guild.member.list", body).await {
+        Ok(value) => {
+            let data = value.get("data").and_then(Value::as_array).cloned()
+                .or_else(|| value.as_array().cloned())
+                .unwrap_or_default();
+            let next = value.get("next").and_then(Value::as_str).unwrap_or("").to_string();
+            Ok(json!({"data": data, "next": next, "raw": value}))
+        }
+        Err(error) => Err(ProtoError::new(if error.ambiguous { "action_unknown" } else { "action_failed" }, error.message)),
+    }
+}
+
+async fn notify(_app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "notify")?;
+    let _grant = require_grant(_app, worker, &params)?;
+    let id = params.get("id").and_then(Value::as_str).filter(|s| !s.is_empty())
+        .ok_or_else(|| ProtoError::new("bad_params", "notify id required"))?;
+    let title = params.get("title").and_then(Value::as_str).unwrap_or("知微");
+    let content = params.get("content").and_then(Value::as_str).unwrap_or("");
+    if title.chars().count() > 200 || content.chars().count() > 4000 || id.len() > 120 {
+        return Err(ProtoError::new("bad_params", "notification too large"));
+    }
+    let bin = std::env::var("ACUMEN2_NOTIFY_BIN").unwrap_or_else(|_| "termux-notification".into());
+    let mut command = tokio::process::Command::new(bin);
+    command.args(["--id", id, "--title", title, "--content", content]).kill_on_drop(true);
+    match tokio::time::timeout(Duration::from_secs(4), command.output()).await {
+        Ok(Ok(output)) if output.status.success() => Ok(json!({"ok": true})),
+        Ok(Ok(output)) => Err(ProtoError::new("notify_failed", format!("notification command exited with {}", output.status))),
+        Ok(Err(error)) => Err(ProtoError::new("notify_unavailable", format!("cannot run termux-notification: {error}"))),
+        Err(_) => Err(ProtoError::new("notify_timeout", "notification command timed out")),
+    }
+}
+
 fn stats_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     require_perm(worker, "history_read")?;
     let grant = require_grant(app, worker, &params)?;
@@ -692,6 +756,31 @@ fn stats_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Va
         .map_err(|e| ProtoError::new("db", e))?;
     let by_hour: Vec<Value> = hour_rows.iter().map(|r| json!({"hour": r[0].as_str(), "count": r[1].as_i64()})).collect();
     Ok(json!({"since": since, "before": before, "total": total, "by_user": by_user, "by_day": by_day, "by_hour": by_hour}))
+}
+
+async fn message_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "message_read")?;
+    let grant = require_grant(app, worker, &params)?;
+    let message_id = params.get("message_id").and_then(Value::as_str).filter(|s| !s.is_empty())
+        .ok_or_else(|| ProtoError::new("bad_params", "message_id required"))?;
+    let channel = params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty())
+        .unwrap_or(&grant.channel_id);
+    if grant.topic != "init" && !grant.channel_id.is_empty() && channel != grant.channel_id
+        && !grant.allowed_targets.iter().any(|t| t == channel) && !worker.manifest.requires_permission("broadcast")
+    {
+        return Err(ProtoError::new("cross_scope_denied", "message lookup outside grant channel"));
+    }
+    let mut body = json!({"message_id": message_id});
+    if !channel.is_empty() { body["channel_id"] = json!(channel); }
+    match app.satori.call_api(&grant.login_id, "message.get", body).await {
+        Ok(value) => {
+            let message = if let Some(arr) = value.as_array() { arr.first().cloned().unwrap_or(Value::Null) } else { value.clone() };
+            let content = message.get("content").and_then(Value::as_str).unwrap_or("");
+            let (text, segments, reply_to) = crate::satori::parse_content(content);
+            Ok(json!({"message": message, "text": text, "segments": segments, "reply_to": reply_to}))
+        }
+        Err(error) => Err(ProtoError::new(if error.ambiguous { "action_unknown" } else { "action_failed" }, error.message)),
+    }
 }
 
 async fn member_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {

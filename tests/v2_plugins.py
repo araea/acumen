@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""知微 2.0 新增插件验收：自动回复、撤回跟随、开播提醒、媒体转换、图片切分。"""
+import json, os, shutil, sqlite3, struct, subprocess, sys, threading, time, urllib.parse, zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import v2_features as base
+
+ROOT = base.ROOT
+BIN = base.BIN
+PREFIX = base.PREFIX
+WORK = PREFIX / "tmp" / "ac2-plugins"
+
+PLUGINS = [
+    ("echo", "crates/plugins/echo/manifest.json", "acumen-echo", "echo"),
+    ("recall", "crates/plugins/recall/manifest.json", "acumen-recall", "recall"),
+    ("autoreply", "crates/plugins/autoreply/manifest.json", "acumen-autoreply", "autoreply"),
+    ("live_remind", "crates/plugins/live-remind/manifest.json", "acumen-live-remind", "live_remind"),
+    ("media", "crates/plugins/media/manifest.json", "acumen-media", "media"),
+    ("image_split", "crates/plugins/image-split/manifest.json", "acumen-image-split", "image_split"),
+    ("gif", "crates/plugins/gif/manifest.json", "acumen-gif", "gif"),
+]
+
+
+def make_png(width, height):
+    raw = b"".join(bytes([0]) + bytes([220, 40, 40]) * width for _ in range(height))
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return bytes([137, 80, 78, 71, 13, 10, 26, 10]) + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+
+SITE = {"port": 0, "live": False, "nickname": "主播A", "title": "测试直播", "png": make_png(16, 16), "gif": b""}
+
+
+class SiteHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, status, body, ctype="application/octet-stream", headers=None):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False).encode()
+            ctype = "application/json; charset=utf-8"
+        elif isinstance(body, str):
+            body = body.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def do_GET(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if path == "/":
+            self._send(200, "ok", "text/plain", {"Set-Cookie": "ttwid=testttwid; Path=/; HttpOnly"})
+            return
+        if path.startswith("/webcast/room/web/enter/"):
+            if "ttwid=testttwid" not in (self.headers.get("Cookie") or ""):
+                self._send(403, {"error": "missing ttwid"})
+                return
+            payload = {"status_code": 0, "data": {"data": [{"status": 2 if SITE["live"] else 4, "title": SITE["title"]}], "user": {"nickname": SITE["nickname"]}}}
+            self._send(200, payload)
+            return
+        if path == "/pic.png":
+            self._send(200, SITE["png"], "image/png", {"ETag": '"pic1"'})
+            return
+        if path == "/anim.gif":
+            self._send(200, SITE["gif"], "image/gif")
+            return
+        if path == "/clip.mp4":
+            self._send(200, b"FAKEMP4DATA" * 8, "video/mp4")
+            return
+        self._send(404, {"error": "not found"})
+
+
+def main():
+    shutil.rmtree(WORK, ignore_errors=True)
+    WORK.mkdir(parents=True)
+    site_server = None
+    try:
+        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=16x16:rate=2:duration=1", "-f", "gif", str(WORK / "anim.gif")], check=True)
+        SITE["gif"] = (WORK / "anim.gif").read_bytes()
+        site_port = base.free_port()
+        SITE["port"] = site_port
+        site_server = ThreadingHTTPServer(("127.0.0.1", site_port), SiteHandler)
+        threading.Thread(target=site_server.serve_forever, daemon=True).start()
+        site = f"http://127.0.0.1:{site_port}"
+
+        pkg_dir = WORK / "packages"
+        pkg_dir.mkdir()
+        mock_port = base.free_port()
+        console_port = base.free_port()
+        root = WORK / "root"
+        pkgs = {}
+        for folder, manifest_rel, binary, feature in PLUGINS:
+            out = pkg_dir / f"{folder}.apkg"
+            base.ac2("pack", "--manifest", ROOT / manifest_rel, "--binary", BIN / binary, "--out", out)
+            pkgs[folder] = out
+        for folder, _, _, feature in PLUGINS:
+            res = json.loads(base.ac2("install", pkgs[folder], root=root).stdout)
+            base.ok(f"install.{folder}", res.get("changed") and res.get("version") == "2.0.0", res)
+
+        cfg = 'command_prefix = ["!"]\n\n[[bots]]\nid = "mock1"\nenabled = true\nprotocol = "satori"\nurl = "http://127.0.0.1:%d"\ntoken = "devtoken"\n\n[console]\nenabled = true\nport = %d\ndev_assets = "%s"\n' % (
+            mock_port, console_port, str(ROOT / "res/console-v2"))
+        (root / "config.toml").write_text(cfg)
+        # 1.x 旧规则文件直接放在插件数据目录，验证按旧格式读取。
+        rules_dir = root / "data/plugins/autoreply"
+        rules_dir.mkdir(parents=True, exist_ok=True)
+        legacy_rules = {"next_id": 5, "rules": [
+            {"id": 1, "enabled": True, "keywords": ["下载地址"], "mode": "exact", "replies": [{"text": "https://example.test/download"}], "groups": ["g-auto"]},
+            {"id": 2, "enabled": True, "keywords": ["群规"], "mode": "contains", "replies": [{"text": "群规：保持活跃"}], "exclude": ["g-no"]},
+            {"id": 3, "enabled": True, "keywords": ["^在吗"], "mode": "regex", "replies": [{"text": "在的"}], "groups": ["g-auto"]},
+            {"id": 4, "enabled": True, "keywords": ["签到"], "mode": "contains", "replies": [{"text": "签到成功"}], "groups": ["g-auto"], "at_only": True},
+            {"id": 5, "enabled": True, "keywords": ["暗号"], "mode": "contains", "replies": [{"text": "别的群"}], "groups": ["g-other"]},
+        ], "trash": []}
+        (rules_dir / "rules.json").write_text(json.dumps(legacy_rules, ensure_ascii=False, indent=2))
+
+        notify_log = WORK / "notify.log"
+        notify_bin = WORK / "notify.sh"
+        notify_bin.write_text("#!/data/data/com.termux/files/usr/bin/bash\nprintf '%s\\n' \"$*\" >> \"$ACUMEN2_NOTIFY_LOG\"\n")
+        os.chmod(notify_bin, 0o755)
+
+        mock = base.start([str(BIN / "acumen-mock-satori"), "--listen", "127.0.0.1:%d" % mock_port,
+                           "--token", "devtoken", "--self-id", "bot-1"], log=WORK / "mock.log")
+        host = base.start([str(BIN / "acumen2"), "serve", "--root", str(root)], env={
+            "ACUMEN2_ALLOW_PRIVATE_HTTP": "1", "ACUMEN2_IDLE_TTL_MS": "120000", "ACUMEN2_MAX_WORKERS": "16",
+            "ACUMEN2_NOTIFY_BIN": str(notify_bin), "ACUMEN2_NOTIFY_LOG": str(notify_log),
+        }, log=WORK / "host.log")
+        base.ok("runtime.console_up", base.wait_until(lambda: (root / "state/console-url.txt").exists() and len((root / "state/console-token").read_text().strip()) > 8, 15))
+        base.ok("runtime.mock_connected", base.wait_until(lambda: base.mock_state(mock_port).get("identified") == 1, 15))
+        token = (root / "state/console-token").read_text().strip()
+        api = f"http://127.0.0.1:{console_port}"
+
+        def cget(path):
+            code, data = base.http_json(api + path + ("&" if "?" in path else "?") + "t=" + token)
+            if code != 200:
+                raise AssertionError(f"GET {path} -> {code} {data}")
+            return data
+
+        def cpost(path, body=None):
+            return base.http_json(api + path, body if body is not None else {}, token=token)
+
+        def cfg_plugin(feature, config):
+            code, data = cpost(f"/api/plugins/{feature}/config", {"config": config})
+            if code != 200 or not (isinstance(data, dict) and data.get("ok")):
+                raise AssertionError(f"config {feature} -> {code} {data}")
+            return data
+        db_path = root / "data/acumen2.db"
+
+        def db_rows(sql, args=()):
+            con = sqlite3.connect(str(db_path), timeout=5)
+            try:
+                return con.execute(sql, args).fetchall()
+            finally:
+                con.close()
+
+        def wait_outbox(port, group, pred, timeout=10):
+            return base.wait_until(lambda: pred(base.outbox_texts(port, group)), timeout)
+
+        def cnt_text(port, group, needle):
+            return sum(1 for t in base.outbox_texts(port, group) if needle in t)
+
+        cfg_plugin("autoreply", {
+            "enabled": True, "quote": True, "owner_triggers": True, "menu": True, "managers": "staff",
+            "admins": [], "ignore_users": [],
+            "limits": {"contains_max_chars": 40, "cooldown_seconds": 0, "user_cooldown_seconds": 0, "per_minute": 0},
+        })
+        cfg_plugin("recall", {"enabled": True, "follow_recall": True})
+
+        # --- 自动回复 ---
+        res = base.send_event(mock_port, "g-auto", "下载地址！", user="u1", message_id="ar-exact-1")
+        ok = wait_outbox(mock_port, "g-auto", lambda ts: "https://example.test/download" in ts)
+        base.ok("autoreply.exact_normalized", bool(ok), base.outbox_texts(mock_port, "g-auto"))
+        items = base.outbox_items(mock_port, "g-auto")
+        base.ok("autoreply.quote_reply", bool(items) and items[0].get("params", {}).get("reply_to") == "ar-exact-1", items[:1])
+
+        res = base.send_event(mock_port, "g-auto", "请问 群 规 是什么？", user="u2", message_id="ar-contain-1")
+        base.ok("autoreply.contains_folded", bool(wait_outbox(mock_port, "g-auto", lambda ts: "群规：保持活跃" in ts)), base.outbox_texts(mock_port, "g-auto"))
+        before = len(base.outbox_texts(mock_port, "g-auto"))
+        base.send_event(mock_port, "g-auto", "!下载地址", user="u3", message_id="ar-prefix-1")
+        time.sleep(0.6)
+        base.ok("autoreply.command_prefix_skipped", len(base.outbox_texts(mock_port, "g-auto")) == before, base.outbox_texts(mock_port, "g-auto"))
+
+        base.send_event(mock_port, "g-no", "群规 是什么", user="u1", message_id="ar-excl-1")
+        time.sleep(0.6)
+        base.ok("autoreply.exclude_group_silent", not base.outbox_texts(mock_port, "g-no"), base.outbox_texts(mock_port, "g-no"))
+        base.send_event(mock_port, "g-other", "暗号", user="u1", message_id="ar-scope-1")
+        base.ok("autoreply.scoped_group_reply", bool(wait_outbox(mock_port, "g-other", lambda ts: "别的群" in ts)), base.outbox_texts(mock_port, "g-other"))
+        base.send_event(mock_port, "g-auto", "在吗？", user="u1", message_id="ar-regex-1")
+        base.ok("autoreply.regex_reply", bool(wait_outbox(mock_port, "g-auto", lambda ts: "在的" in ts)), base.outbox_texts(mock_port, "g-auto"))
+
+        base.send_event(mock_port, "g-auto", "签到", user="u1", message_id="ar-at-1")
+        time.sleep(0.5)
+        base.ok("autoreply.at_only_without_at_silent", cnt_text(mock_port, "g-auto", "签到成功") == 0, base.outbox_texts(mock_port, "g-auto"))
+        base.send_event(mock_port, "g-auto", "", content='<at id="bot-1"/>签到', user="u1", message_id="ar-at-2")
+        base.ok("autoreply.at_only_with_at_reply", bool(wait_outbox(mock_port, "g-auto", lambda ts: "签到成功" in ts)), base.outbox_texts(mock_port, "g-auto"))
+
+        base.send_event(mock_port, "g-auto", "!问答", user="u1", message_id="ar-menu-1")
+        ok = wait_outbox(mock_port, "g-auto", lambda ts: any("本群能问" in t and "下载地址" in t and "暗号" not in t for t in ts))
+        base.ok("autoreply.menu_scoped", bool(ok), base.outbox_texts(mock_port, "g-auto")[-3:])
+
+        base.send_event(mock_port, "g-mgmt", "!自动回复 加 客服 => 你好呀", user="u1")
+        base.ok("autoreply.manage_denied_for_member", bool(wait_outbox(mock_port, "g-mgmt", lambda ts: any("只有群主" in t for t in ts))), base.outbox_texts(mock_port, "g-mgmt"))
+        base.send_event(mock_port, "g-mgmt", "!自动回复 加 客服 => 你好呀", user="u-admin")
+        base.ok("autoreply.manage_add_ok", bool(wait_outbox(mock_port, "g-mgmt", lambda ts: any("已添加规则" in t for t in ts))), base.outbox_texts(mock_port, "g-mgmt"))
+        base.send_event(mock_port, "g-mgmt", "客服在吗", user="u1")
+        base.ok("autoreply.added_rule_replies", bool(wait_outbox(mock_port, "g-mgmt", lambda ts: "你好呀" in ts)), base.outbox_texts(mock_port, "g-mgmt"))
+        base.send_event(mock_port, "g-mgmt", "!自动回复 开关 6", user="u-admin")
+        base.ok("autoreply.toggle_off", bool(wait_outbox(mock_port, "g-mgmt", lambda ts: any("已停用" in t for t in ts))), base.outbox_texts(mock_port, "g-mgmt"))
+        before = cnt_text(mock_port, "g-mgmt", "你好呀")
+        base.send_event(mock_port, "g-mgmt", "客服在吗", user="u1")
+        time.sleep(0.5)
+        base.ok("autoreply.toggled_rule_silent", cnt_text(mock_port, "g-mgmt", "你好呀") == before)
+        base.send_event(mock_port, "g-mgmt", "!自动回复 删 6", user="u-admin")
+        base.ok("autoreply.delete_ok", bool(wait_outbox(mock_port, "g-mgmt", lambda ts: any("已删除规则 #6" in t for t in ts))))
+        base.send_event(mock_port, "g-mgmt", "!自动回复 恢复", user="u-admin")
+        base.ok("autoreply.restore_ok", bool(wait_outbox(mock_port, "g-mgmt", lambda ts: any("已恢复规则 #6" in t for t in ts))))
+        base.send_event(mock_port, "g-mgmt", "客服在吗", user="u1")
+        base.ok("autoreply.restored_rule_replies", bool(wait_outbox(mock_port, "g-mgmt", lambda ts: cnt_text(mock_port, "g-mgmt", "你好呀") >= 2)))
+
+        panel = cget("/api/plugins/autoreply/panel/autoreply_console")
+        base.ok("autoreply.panel_view", panel.get("ok") and len(panel["data"].get("rules", [])) >= 5 and "summary" in panel["data"], panel["data"].get("summary"))
+        code, data = cpost("/api/plugins/autoreply/panel/autoreply_console/action/trial", {"params": {"text": "群规是什么", "group": "g-auto"}})
+        base.ok("autoreply.panel_trial", code == 200 and data["result"]["trial"].get("hit") is True and "会由" in data["result"]["message"], (code, data))
+        code, data = cpost("/api/plugins/autoreply/panel/autoreply_console/action/save_rule", {"params": {"rule": {"keywords": ["面板词"], "mode": "contains", "replies": [{"text": "面板回复"}], "groups": ["g-panel"]}}})
+        base.ok("autoreply.panel_save", code == 200 and data["result"].get("ok") and data["result"].get("id", 0) > 0, (code, data))
+        new_id = data["result"]["id"]
+        base.send_event(mock_port, "g-panel", "面板词测试", user="u1")
+        base.ok("autoreply.panel_saved_rule_works", bool(wait_outbox(mock_port, "g-panel", lambda ts: "面板回复" in ts)))
+        code, data = cpost(f"/api/plugins/autoreply/panel/autoreply_console/action/delete_rule", {"params": {"id": new_id}})
+        base.ok("autoreply.panel_delete_needs_confirm", code == 409, (code, data))
+        code, data = cpost(f"/api/plugins/autoreply/panel/autoreply_console/action/delete_rule", {"confirm": "确认删除规则", "params": {"id": new_id}})
+        base.ok("autoreply.panel_delete_with_confirm", code == 200 and data["result"].get("ok"), (code, data))
+        base.send_event(mock_port, "g-panel", "面板词测试", user="u1")
+        time.sleep(0.5)
+        base.ok("autoreply.deleted_rule_silent", cnt_text(mock_port, "g-panel", "面板回复") == 1)
+        saved = json.loads((rules_dir / "rules.json").read_text())
+        base.ok("autoreply.rules_persisted", any(r.get("id") == 6 for r in saved.get("rules", [])), len(saved.get("rules", [])))
+
+        cfg_plugin("autoreply", {
+            "enabled": True, "quote": True, "owner_triggers": True, "menu": True, "managers": "staff",
+            "admins": [], "ignore_users": [],
+            "limits": {"contains_max_chars": 40, "cooldown_seconds": 30, "user_cooldown_seconds": 120, "per_minute": 0},
+        })
+        code, data = cpost("/api/plugins/autoreply/panel/autoreply_console/action/save_rule", {"params": {"rule": {"keywords": ["冷却词"], "mode": "contains", "replies": [{"text": "冷却回复"}], "groups": ["g-cool"]}}})
+        base.ok("autoreply.cooldown_rule_added", code == 200 and data["result"].get("ok"), (code, data))
+        base.send_event(mock_port, "g-cool", "冷却词", user="u1", message_id="cool-1")
+        base.ok("autoreply.cooldown_first_reply", bool(wait_outbox(mock_port, "g-cool", lambda ts: "冷却回复" in ts)))
+        base.send_event(mock_port, "g-cool", "冷却词", user="u2", message_id="cool-2")
+        time.sleep(0.6)
+        base.ok("autoreply.cooldown_blocks_repeat", cnt_text(mock_port, "g-cool", "冷却回复") == 1, base.outbox_texts(mock_port, "g-cool"))
+
+        # --- 撤回跟随与撤回指令 ---
+        base.ok("recall.no_deletes_initially", base.mock_state(mock_port).get("deleted_count") == 0, base.mock_state(mock_port))
+        base.send_event(mock_port, "g-recall", "!echo recall-origin", user="u1", message_id="trig-recall-1")
+        origin = base.wait_until(lambda: next((m for m in base.outbox_items(mock_port, "g-recall") if m.get("content") == "recall-origin"), None), 8)
+        base.ok("recall.echo_sent", bool(origin and origin.get("id")), origin)
+        pending_saved = base.wait_until(lambda: any("trig-recall-1" in (r[0] or "") for r in db_rows("SELECT value FROM kv WHERE feature='recall' AND key='pending'")), 8)
+        base.ok("recall.sent_hook_recorded", bool(pending_saved), db_rows("SELECT key, substr(value,1,120) FROM kv WHERE feature='recall'"))
+        base.send_event(mock_port, "g-recall", "recall-origin", user="u1", etype="message-deleted", message_id="trig-recall-1")
+        def reply_deleted():
+            deleted = base.mock_state(mock_port).get("deleted", [])
+            return origin["id"] in deleted
+        base.ok("recall.follow_deleted_reply", bool(base.wait_until(reply_deleted, 8)), base.mock_state(mock_port).get("deleted"))
+        base.send_event(mock_port, "g-recall", "!撤回", user="u1", message_id="trig-noquote")
+        base.ok("recall.command_needs_quote", bool(wait_outbox(mock_port, "g-recall", lambda ts: any("请先引用" in t for t in ts))), base.outbox_texts(mock_port, "g-recall"))
+        base.send_event(mock_port, "g-recall", "!echo recall-command-target", user="u1", message_id="trig-cmd-1")
+        target = base.wait_until(lambda: next((m for m in base.outbox_items(mock_port, "g-recall") if m.get("content") == "recall-command-target"), None), 8)
+        base.ok("recall.command_target_exists", bool(target and target.get("id")), target)
+        base.send_event(mock_port, "g-recall", "", content=f'<quote id="{target["id"]}"/>!撤回', user="u1", message_id="trig-cmd-rm")
+        def both_deleted():
+            deleted = base.mock_state(mock_port).get("deleted", [])
+            return target["id"] in deleted and "trig-cmd-rm" in deleted
+        base.ok("recall.command_deletes_quoted_and_self", bool(base.wait_until(both_deleted, 8)), base.mock_state(mock_port).get("deleted"))
+
+        # --- 开播提醒 ---
+        cfg_plugin("live_remind", {
+            "enabled": True, "poll_seconds": 3600, "phone_notifications": True,
+            "targets": [{"group": "g-live", "streamers": [{"name": "主播A", "rid": "12345"}]}],
+            "start_text": "开播 {name}", "end_text": "下播 {name}", "api_base": site,
+        })
+        tasks = base.wait_until(lambda: [t for t in cget("/api/tasks").get("tasks", []) if t["feature"] == "live_remind"], 8)
+        base.ok("live.schedule_registered", bool(tasks) and tasks[0]["every_seconds"] == 15, tasks)
+        SITE["live"] = False
+        code, data = cpost("/api/plugins/live_remind/panel/live_remind_console/action/poll_now", {"params": {}})
+        base.ok("live.poll_baseline", code == 200 and data["result"]["result"]["polled"] == 1 and data["result"]["result"]["changes"] == [], (code, data))
+        SITE["live"] = True
+        code, data = cpost("/api/plugins/live_remind/panel/live_remind_console/action/poll_now", {"params": {}})
+        base.ok("live.first_change_pending", code == 200 and data["result"]["result"]["changes"] == [] and not base.outbox_texts(mock_port, "g-live"), (code, data))
+        code, data = cpost("/api/plugins/live_remind/panel/live_remind_console/action/poll_now", {"params": {}})
+        base.ok("live.second_change_confirmed", code == 200 and data["result"]["result"]["changes"] == ["12345:on"], (code, data))
+        base.ok("live.start_pushed", bool(wait_outbox(mock_port, "g-live", lambda ts: "开播 主播A" in ts)), base.outbox_texts(mock_port, "g-live"))
+        def notify_lines():
+            return notify_log.read_text().splitlines() if notify_log.exists() else []
+        base.ok("live.start_phone_notified", bool(base.wait_until(lambda: any("acumen-live-12345" in l and "开播 主播A" in l for l in notify_lines()), 8)), notify_lines())
+        code, data = cpost("/api/plugins/live_remind/panel/live_remind_console/action/poll_now", {"params": {}})
+        time.sleep(0.4)
+        base.ok("live.no_duplicate_push", cnt_text(mock_port, "g-live", "开播 主播A") == 1 and len(notify_lines()) == 1, (base.outbox_texts(mock_port, "g-live"), notify_lines()))
+        SITE["live"] = False
+        cpost("/api/plugins/live_remind/panel/live_remind_console/action/poll_now", {"params": {}})
+        code, data = cpost("/api/plugins/live_remind/panel/live_remind_console/action/poll_now", {"params": {}})
+        base.ok("live.stop_confirmed", code == 200 and data["result"]["result"]["changes"] == ["12345:off"], (code, data))
+        base.ok("live.stop_pushed", bool(wait_outbox(mock_port, "g-live", lambda ts: "下播 主播A" in ts)), base.outbox_texts(mock_port, "g-live"))
+        base.ok("live.stop_phone_notified", bool(base.wait_until(lambda: sum(1 for l in notify_lines() if "acumen-live-12345" in l and "下播 主播A" in l) == 1, 8)), notify_lines())
+        code, data = cpost("/api/plugins/live_remind/panel/live_remind_console/action/probe", {"params": {"rid": "12345"}})
+        base.ok("live.probe_action", code == 200 and data["result"].get("live") is False and data["result"].get("nickname") == "主播A" and data["result"].get("title") == "测试直播", (code, data))
+        view = cget("/api/plugins/live_remind/panel/live_remind_console")
+        base.ok("live.panel_view", view.get("ok") and "12345" in view["data"].get("states", {}) and view["data"].get("last_poll", 0) > 0, view["data"].get("summary"))
+        code, data = cpost("/api/plugins/live_remind/panel/live_remind_console/action/save_settings", {"params": {"settings": {"start_text": "NEW {name} 开播啦"}}})
+        base.ok("live.save_settings", code == 200 and data["result"].get("ok"), (code, data))
+        SITE["live"] = True
+        cpost("/api/plugins/live_remind/panel/live_remind_console/action/poll_now", {"params": {}})
+        code, data = cpost("/api/plugins/live_remind/panel/live_remind_console/action/poll_now", {"params": {}})
+        base.ok("live.override_transition_sent", code == 200 and bool(wait_outbox(mock_port, "g-live", lambda ts: any("NEW 主播A 开播啦" in t for t in ts))), (code, data, base.outbox_texts(mock_port, "g-live")))
+        code, data = cpost("/api/plugins/live_remind/panel/live_remind_console/action/test_send", {"params": {"group": "g-live", "text": "试发一条"}})
+        base.ok("live.test_send", code == 200 and bool(wait_outbox(mock_port, "g-live", lambda ts: "试发一条" in ts)), (code, data))
+        before_notes = len(notify_lines())
+        code, data = cpost("/api/plugins/live_remind/panel/live_remind_console/action/test_phone", {"params": {}})
+        base.ok("live.test_phone", code == 200 and bool(base.wait_until(lambda: len(notify_lines()) > before_notes and any("acumen-live-preview" in l for l in notify_lines()), 8)), (code, data, notify_lines()))
+        kv_state = db_rows("SELECT value FROM kv WHERE feature='live_remind' AND key='state'")
+        base.ok("live.state_persisted", bool(kv_state) and "12345" in kv_state[0][0], bool(kv_state))
+
+        # --- 媒体转换 ---
+        media_png = f"{site}/pic.png"
+        base.send_event(mock_port, "g-media", "", content=f'<img src="{media_png}" name="src.png"/>!转链接', user="u1", message_id="media-1")
+        base.ok("media.to_url_from_segments", bool(wait_outbox(mock_port, "g-media", lambda ts: any(media_png in t for t in ts))), base.outbox_texts(mock_port, "g-media"))
+        base.send_event(mock_port, "g-media2", "", content=f'<img src="{media_png}" name="src.png"/>', user="u1", message_id="pic-msg-1")
+        base.send_event(mock_port, "g-media2", "", content='<quote id="pic-msg-1"/>!转链接', user="u1", message_id="media-2")
+        base.ok("media.to_url_from_quoted", bool(wait_outbox(mock_port, "g-media2", lambda ts: any(media_png in t for t in ts))), base.outbox_texts(mock_port, "g-media2"))
+        base.send_event(mock_port, "g-media3", f"!转图片 {media_png}", user="u1", message_id="media-3")
+        ok = base.wait_until(lambda: any("<img" in m.get("content", "") for m in base.outbox_items(mock_port, "g-media3")), 10)
+        base.ok("media.to_image_uploaded", bool(ok), base.outbox_items(mock_port, "g-media3"))
+        base.send_event(mock_port, "g-media4", f"!转视频 {site}/clip.mp4", user="u1", message_id="media-4")
+        ok = base.wait_until(lambda: any("<video" in m.get("content", "") for m in base.outbox_items(mock_port, "g-media4")), 10)
+        base.ok("media.to_video_uploaded", bool(ok), base.outbox_items(mock_port, "g-media4"))
+        base.send_event(mock_port, "g-media5", "!转链接", user="u1", message_id="media-5")
+        base.ok("media.no_media_message", bool(wait_outbox(mock_port, "g-media5", lambda ts: any("未检测到媒体文件" in t for t in ts))), base.outbox_texts(mock_port, "g-media5"))
+        base.send_event(mock_port, "g-media6", "!转图片", user="u1", message_id="media-6")
+        base.ok("media.no_link_message", bool(wait_outbox(mock_port, "g-media6", lambda ts: any("未检测到有效链接" in t for t in ts))), base.outbox_texts(mock_port, "g-media6"))
+
+        # --- 图片切分 ---
+        base.send_event(mock_port, "g-split", "", content=f'<img src="{media_png}" name="big.png"/>!裁剪 2x2', user="u1", message_id="split-1")
+        def tile_items():
+            return [m for m in base.outbox_items(mock_port, "g-split") if "<img" in m.get("content", "")]
+        base.ok("image_split.four_tiles", bool(base.wait_until(lambda: len(tile_items()) == 4, 15)), len(tile_items()))
+        names = " ".join(m.get("content", "") for m in tile_items())
+        base.ok("image_split.tile_names", all(n in names for n in ["t1-1.png", "t1-2.png", "t2-1.png", "t2-2.png"]), names)
+        out_root = root / "data/plugins/image_split/out"
+        tile_dirs = [d for d in out_root.iterdir() if d.is_dir()] if out_root.exists() else []
+        tile_files = [f for d in tile_dirs for f in d.iterdir() if f.suffix == ".png"]
+        base.ok("image_split.files_on_disk", len(tile_files) == 4 and all(f.stat().st_size > 0 for f in tile_files), len(tile_files))
+        base.send_event(mock_port, "g-split-bad", "", content=f'<img src="{media_png}" name="big.png"/>!裁剪 99x99', user="u1", message_id="split-bad")
+        base.ok("image_split.limit_enforced", bool(wait_outbox(mock_port, "g-split-bad", lambda ts: any("最多 10 行 x 10 列" in t for t in ts))), base.outbox_texts(mock_port, "g-split-bad"))
+        base.send_event(mock_port, "g-split-q", "", content=f'<img src="{media_png}" name="q.png"/>', user="u1", message_id="pic-msg-2")
+        base.send_event(mock_port, "g-split-q", "", content='<quote id="pic-msg-2"/>!切图 2x2', user="u1", message_id="split-2")
+        base.ok("image_split.quoted_source", bool(base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-split-q") if "<img" in m.get("content", "")]) == 4, 15)))
+
+        # --- GIF 工具箱 ---
+        base.send_event(mock_port, "g-gif-help", "!gif帮助", user="u1", message_id="gif-help")
+        base.ok("gif.help", bool(wait_outbox(mock_port, "g-gif-help", lambda ts: any("合成gif" in t for t in ts))), base.outbox_texts(mock_port, "g-gif-help"))
+        gif_url = f"{site}/anim.gif"
+        base.send_event(mock_port, "g-gif", "", content=f'<img src="{gif_url}" name="anim.gif"/>!gif信息', user="u1", message_id="gif-info")
+        ok = wait_outbox(mock_port, "g-gif", lambda ts: any("帧数：" in t and "尺寸：" in t for t in ts))
+        base.ok("gif.info", bool(ok), base.outbox_texts(mock_port, "g-gif"))
+        base.send_event(mock_port, "g-gif-scale", "", content=f'<img src="{gif_url}"/>!gif缩放 0.5', user="u1", message_id="gif-scale")
+        base.ok("gif.scale_png_out", bool(wait_outbox(mock_port, "g-gif-scale", lambda ts: any(m.get("content", "").find("<img") >= 0 and "out.gif" in m.get("content", "") for m in base.outbox_items(mock_port, "g-gif-scale")))))
+        base.send_event(mock_port, "g-gif-rot", "", content=f'<img src="{gif_url}"/>!gif旋转 90', user="u1", message_id="gif-rot")
+        base.ok("gif.rotate_out", bool(wait_outbox(mock_port, "g-gif-rot", lambda ts: any("out.gif" in m.get("content", "") for m in base.outbox_items(mock_port, "g-gif-rot")))))
+        base.send_event(mock_port, "g-gif-speed", "", content=f'<img src="{gif_url}"/>!gif变速 2', user="u1", message_id="gif-speed")
+        base.ok("gif.speed_out", bool(wait_outbox(mock_port, "g-gif-speed", lambda ts: any("out.gif" in m.get("content", "") for m in base.outbox_items(mock_port, "g-gif-speed")))))
+        base.send_event(mock_port, "g-gif-rev", "", content=f'<img src="{gif_url}"/>!gif倒放', user="u1", message_id="gif-rev")
+        base.ok("gif.reverse_out", bool(wait_outbox(mock_port, "g-gif-rev", lambda ts: any("out.gif" in m.get("content", "") for m in base.outbox_items(mock_port, "g-gif-rev")))))
+        base.send_event(mock_port, "g-gif-flip", "", content=f'<img src="{gif_url}"/>!gif翻转 垂直', user="u1", message_id="gif-flip")
+        base.ok("gif.flip_out", bool(wait_outbox(mock_port, "g-gif-flip", lambda ts: any("out.gif" in m.get("content", "") for m in base.outbox_items(mock_port, "g-gif-flip")))))
+        base.send_event(mock_port, "g-gif-grid", "", content=f'<img src="{gif_url}"/>!gif拼图 2', user="u1", message_id="gif-grid")
+        ok = wait_outbox(mock_port, "g-gif-grid", lambda ts: any("out.png" in m.get("content", "") for m in base.outbox_items(mock_port, "g-gif-grid")))
+        base.ok("gif.grid_out", bool(ok), base.outbox_items(mock_port, "g-gif-grid"))
+        base.send_event(mock_port, "g-gif-frames", "", content=f'<img src="{gif_url}"/>!gif拆分', user="u1", message_id="gif-frames")
+        ok = base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-gif-frames") if "<img" in m.get("content", "")]) == 2, 12)
+        base.ok("gif.split_frames", bool(ok), base.outbox_items(mock_port, "g-gif-frames"))
+        png_url = f"{site}/pic.png"
+        base.send_event(mock_port, "g-gif-make", "", content=f'<img src="{png_url}"/>!合成gif 2x2 0.1 0', user="u1", message_id="gif-make")
+        ok = wait_outbox(mock_port, "g-gif-make", lambda ts: any("out.gif" in m.get("content", "") for m in base.outbox_items(mock_port, "g-gif-make")))
+        base.ok("gif.compose_from_grid", bool(ok), base.outbox_items(mock_port, "g-gif-make"))
+        base.send_event(mock_port, "g-gif-none", "!gif信息", user="u1", message_id="gif-none")
+        base.ok("gif.no_image_hint", bool(wait_outbox(mock_port, "g-gif-none", lambda ts: any("请附带图片" in t for t in ts))), base.outbox_texts(mock_port, "g-gif-none"))
+        gif_dirs = [d for d in (root / "data/plugins/gif/out").iterdir() if d.is_dir()]
+        base.ok("gif.output_files_exist", len(gif_dirs) >= 1 and any(p.suffix == ".gif" for d in gif_dirs for p in d.iterdir()), [str(d.name) for d in gif_dirs])
+
+    finally:
+        base.cleanup_procs()
+        if site_server is not None:
+            try: site_server.shutdown(); site_server.server_close()
+            except Exception: pass
+
+    passed = sum(1 for _, good, _ in base.RESULTS if good)
+    print(f"\nSUMMARY {passed}/{len(base.RESULTS)} passed")
+    return 0 if passed == len(base.RESULTS) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

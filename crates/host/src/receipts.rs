@@ -343,7 +343,7 @@ fn message_matches(msg: &Value, receipt: &Value, self_id: &str, text: &str, sent
     }
     let content = msg.get("content").and_then(Value::as_str).unwrap_or("");
     if let Some(name) = text.strip_prefix("__file__:") {
-        if content.contains("<file") && (name.is_empty() || content.contains(name)) {
+        if (content.contains("<file") || content.contains("<img") || content.contains("<video")) && (name.is_empty() || content.contains(name)) {
             return true;
         }
         if !name.is_empty() && content.contains(name) {
@@ -429,6 +429,7 @@ pub async fn send_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -
     match send_result {
         Ok(ids) => {
             let value = mark(app, &receipt_id, "sent", &ids, "", true, 0)?.unwrap_or_else(|| json!({"receipt_id": receipt_id, "status": "sent"}));
+            dispatch_sent(app, worker, &grant, &receipt_id, &ids, &text, &target, reply_to.as_deref());
             Ok(value)
         }
         Err(error) => {
@@ -441,6 +442,52 @@ pub async fn send_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -
                 Err(ProtoError::new("send_failed", error.message))
             }
         }
+    }
+}
+
+fn dispatch_sent(
+    app: &Arc<App>, worker: &Arc<Worker>, grant: &Grant, receipt_id: &str, ids: &[String],
+    text: &str, target: &Target, reply_to: Option<&str>,
+) {
+    if grant.trigger_message_id.is_empty() {
+        return;
+    }
+    let index = app.index();
+    let mut targets = Vec::new();
+    for entry in index.features.values() {
+        if !entry.enabled {
+            continue;
+        }
+        let subscribed = entry.manifest.subscriptions.iter().any(|s| s.hook == "sent"
+            && s.topics.iter().any(|t| t == "message.sent" || t == "*" || t == "sent"));
+        if subscribed {
+            targets.push(entry.feature.clone());
+        }
+    }
+    if targets.is_empty() {
+        return;
+    }
+    let data = json!({
+        "receipt_id": receipt_id, "message_ids": ids, "trigger_message_id": grant.trigger_message_id,
+        "channel_id": target.channel, "group_id": target.group_id, "login_id": grant.login_id,
+        "platform": grant.platform, "sender_feature": worker.feature, "text": text,
+        "reply_to": reply_to, "target_user_id": target.user_id, "cross": target.cross,
+    });
+    let source = crate::event::InboundEvent {
+        topic: "message.sent".into(), event_id: format!("sent:{receipt_id}"),
+        platform: grant.platform.clone(), adapter: grant.adapter.clone(), login_id: grant.login_id.clone(),
+        self_id: grant.self_id.clone(), channel_id: target.channel.clone(), group_id: target.group_id.clone(),
+        user_id: grant.actor.user_id.clone(), message_id: grant.trigger_message_id.clone(),
+        text: text.to_string(), reply_to: reply_to.map(str::to_string), segments: Value::Null, raw: data.clone(),
+        timestamp: now_secs(), received_at: now_ms(), is_self: false, actor: Some(grant.actor.clone()), call_chain: Vec::new(),
+    };
+    for feature in targets {
+        let app2 = app.clone();
+        let source2 = source.clone();
+        let data2 = data.clone();
+        tokio::spawn(async move {
+            app2.supervisor.notify_ensured(&app2, &feature, "message.sent", data2, &source2).await;
+        });
     }
 }
 
@@ -476,6 +523,8 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
     let reply_to = params.get("reply_to").and_then(Value::as_str).map(str::to_string);
     let op_id = params.get("op_id").and_then(Value::as_str).unwrap_or("").to_string();
     let idem = idem_key(worker, &grant, &target, &op_id);
+    let as_image = params.get("image").and_then(Value::as_bool).unwrap_or(false);
+    let as_video = params.get("video").and_then(Value::as_bool).unwrap_or(false);
     let marker = format!("__file__:{name}");
     let (receipt_id_tmp, existing) = begin_receipt(app, worker, &grant, &target, &marker, reply_to.as_deref(), &op_id, &idem)?;
     if let Some(existing) = existing {
@@ -496,12 +545,19 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
             return Err(ProtoError::new("send_failed", format!("upload failed: {}", error.message)));
         }
     };
-    let content = format!("<file src=\"{}\" name=\"{}\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name));
+    let content = if as_image {
+        format!("<img src=\"{}\" name=\"{}\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name))
+    } else if as_video {
+        format!("<video src=\"{}\" name=\"{}\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name))
+    } else {
+        format!("<file src=\"{}\" name=\"{}\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name))
+    };
     let send_started = now_ms() as i64;
     app.db.execute("UPDATE receipts SET sent_after_ms=? WHERE receipt_id=?", &[SqlVal::Int(send_started), SqlVal::Text(receipt_id.clone())]).map_err(|e| ProtoError::new("db", e))?;
     match app.satori.send_content(&grant.login_id, &target.channel, target.group_id.as_deref(), target.user_id.as_deref(), &content, reply_to.as_deref()).await {
         Ok(ids) => {
             let value = mark(app, &receipt_id, "sent", &ids, "", true, 0)?.unwrap_or_else(|| json!({"receipt_id": receipt_id, "status": "sent"}));
+            dispatch_sent(app, worker, &grant, &receipt_id, &ids, &marker, &target, reply_to.as_deref());
             Ok(value)
         }
         Err(error) => {

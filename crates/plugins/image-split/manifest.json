@@ -1,0 +1,26 @@
+{
+  "manifest_version": 1,
+  "id": "image_split",
+  "version": "2.0.0",
+  "display_name": "图片切分",
+  "summary": "按行列把一张图片均匀切成多张 PNG，像素边界精确分余数，逐张发回",
+  "tagline": "一张图切成九宫格",
+  "section": "media",
+  "rank": 60,
+  "keywords": ["切图", "裁剪", "分割", "九宫格"],
+  "commands": [{"name": "裁剪", "aliases": ["切图", "分割"], "args": "[行x列]", "note": "附带或引用图片切分成多张", "scope": "any", "prefix": true}],
+  "help_text": "发「裁剪 3x3」并附带图片或引用图片消息；省略参数默认 3x3。行列上限来自配置，最多 100 块，边界按比例分配不丢边缘像素。",
+  "protocol": {"min": 1, "max": 1},
+  "platform": {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]},
+  "permissions": ["send_message", "send_file", "network", "message_read", "log"],
+  "features": ["image_split"],
+  "provides": [], "uses": [], "requires": [],
+  "config": [
+    {"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "启用切图指令"},
+    {"key": "max_rows", "label": "最多行数", "kind": "int", "default": 10, "min": 1, "max": 100, "description": "单次最多切几行"},
+    {"key": "max_cols", "label": "最多列数", "kind": "int", "default": 10, "min": 1, "max": 100, "description": "单次最多切几列"}
+  ],
+  "subscriptions": [{"hook": "pipeline", "topics": ["message.created"], "priority": 50, "filter": {}}],
+  "panels": [], "resources": [], "entry": "bin/acumen-image-split", "config_version": 1, "state_schema": 1,
+  "release_notes": "1.x 图片切分迁移：精确边界、配置行列上限、引用消息与结果图发送"
+}

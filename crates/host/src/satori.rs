@@ -254,7 +254,7 @@ impl SatoriManager {
     }
 }
 
-fn id_val(value: &Value) -> String {
+pub(crate) fn id_val(value: &Value) -> String {
     match value {
         Value::String(s) => s.clone(),
         Value::Number(n) => n.to_string(),
@@ -324,7 +324,7 @@ fn push_text_segment(segments: &mut Vec<Value>, text: &str) {
 
 /// 把 Satori 消息 XML 解析成纯文本、结构化消息段与引用目标。
 /// 解析失败时退回旧的去标签文本，保证任何外来内容都不会丢。
-fn parse_content(content: &str) -> (String, Value, Option<String>) {
+pub(crate) fn parse_content(content: &str) -> (String, Value, Option<String>) {
     if content.trim().is_empty() {
         return (String::new(), json!([]), None);
     }

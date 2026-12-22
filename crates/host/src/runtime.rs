@@ -512,7 +512,7 @@ impl Supervisor {
                 worker_id: worker.worker_id, generation: worker.generation,
                 login_id: source.login_id.clone(), platform: source.platform.clone(), adapter: source.adapter.clone(),
                 self_id: source.self_id.clone(), channel_id: source.channel_id.clone(), group_id: source.group_id.clone(),
-                actor, event_id: source.event_id.clone(), topic: source.topic.clone(), allowed_targets: Vec::new(),
+                actor, event_id: source.event_id.clone(), topic: source.topic.clone(), trigger_message_id: source.message_id.clone(), allowed_targets: Vec::new(),
                 created_at: crate::util::now_secs() as u64,
             });
             if let Some(obj) = data.as_object_mut() {
@@ -528,6 +528,39 @@ impl Supervisor {
                 let _ = worker.write_frame(&frame).await;
             });
         }
+    }
+
+    /// 像 notify_for_event，但目标插件不在内存时先按需拉起；用于回执发送后的 sent 钩子。
+    pub async fn notify_ensured(self: &Arc<Self>, app: &Arc<App>, feature: &str, event: &str, mut data: Value, source: &crate::event::InboundEvent) -> bool {
+        let worker = match self.ensure(app, feature).await {
+            Ok(worker) => worker,
+            Err(_) => return false,
+        };
+        let actor = acumen_sdk::Actor {
+            user_id: source.user_id.clone(), login_id: source.login_id.clone(), platform: source.platform.clone(),
+            channel_id: source.channel_id.clone(), group_id: source.group_id.clone(), on_behalf_of: None,
+            call_chain: vec![format!("event:{}", source.event_id)],
+        };
+        let token = app.create_grant(crate::app::Grant {
+            feature: worker.feature.clone(), package_id: worker.package_id.clone(),
+            worker_id: worker.worker_id, generation: worker.generation,
+            login_id: source.login_id.clone(), platform: source.platform.clone(), adapter: source.adapter.clone(),
+            self_id: source.self_id.clone(), channel_id: source.channel_id.clone(), group_id: source.group_id.clone(),
+            actor, event_id: source.event_id.clone(), topic: source.topic.clone(),
+            trigger_message_id: source.message_id.clone(), allowed_targets: Vec::new(),
+            created_at: crate::util::now_secs() as u64,
+        });
+        if let Some(obj) = data.as_object_mut() {
+            obj.insert("__acumen_token".into(), json!(token.clone()));
+        }
+        let app2 = app.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            app2.revoke_grant(&token);
+        });
+        let frame = Frame::Event { event: event.to_string(), data };
+        let _ = worker.write_frame(&frame).await;
+        true
     }
 }
 
@@ -610,7 +643,7 @@ async fn init_worker(app: &Arc<App>, worker: &Arc<Worker>) -> Result<(), ProtoEr
         feature: worker.feature.clone(), package_id: worker.package_id.clone(), worker_id: worker.worker_id,
         generation: worker.generation, login_id: String::new(), platform: String::new(), adapter: String::new(),
         self_id: String::new(), channel_id: String::new(), group_id: None, actor: acumen_sdk::Actor::default(),
-        event_id: "init".into(), topic: "init".into(), allowed_targets: Vec::new(),
+        event_id: "init".into(), topic: "init".into(), trigger_message_id: String::new(), allowed_targets: Vec::new(),
         created_at: crate::util::now_secs() as u64,
     });
     let result = worker.call("init", json!({"token": token}), 8000).await;

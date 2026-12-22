@@ -364,6 +364,7 @@ fn panel_call_grant(app: &Arc<App>, package_id: &str, feature: &str, worker: &cr
         actor: acumen_sdk::Actor { user_id: "console".into(), login_id: "console".into(), platform: "console".into(), ..Default::default() },
         event_id: format!("panel:{topic}"),
         topic: topic.to_string(),
+        trigger_message_id: String::new(),
         allowed_targets: Vec::new(),
         created_at: now_secs() as u64,
     })

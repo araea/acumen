@@ -1,0 +1,32 @@
+# 知微 Acumen 2.0 迁移进度
+
+更新时间：2026-12-23。工作区 `~/dev/araea/acumen`，生产 `~/dev/acumen`（1.167.0）未动，未发 Release/灰度。
+
+## 总体进度（约 68%）
+
+已完成可验收：
+- 宿主/协议/SDK/TUF/控制台/迁移器全部既有基线（13 个业务插件 + 5 个新插件）。
+- 本轮新迁 6 个插件（共 19 个业务插件）：
+  - `recall`：撤回指令 + 跟随撤回；新增宿主 `sent` 钩子与 `trigger_message_id`，pending 落 kv（30 分钟、512 条上限，跨登录/渠道/触发消息隔离）。
+  - `autoreply`：兼容旧 `rules.json`，四种匹配、折叠归一化、指令前缀闸、仅 @、群范围/排除、冷却与分钟限流、`{at}/{name}/{image:}/{face:}/{a|b}` 模板、群管指令增删改查恢复、声明式面板（试一句/保存/开关/确认删除/恢复）。
+  - `live_remind`：`api_base` 可配、ttwid 缓存、连续两轮确认、状态与待送通知持久化、群推送与本机通知 op_id 幂等、面板轮询/探测/覆盖设置/试发/测试通知。
+  - `media`：消息段与引用消息提取链接、下载图片/视频并上传发送；宿主 `message_get` 服务、`message_read` 权限、图片/视频上传发送。
+  - `image_split`：行列解析、精确余数边界切分、输出落盘并逐张上传图片，限制与旧图清理。
+  - `gif`：合成、拆分、拼图、缩放、旋转、翻转、变速、倒放、信息；统一文件输出与尺寸/帧数上限。
+- 新增宿主能力：`message_get`、`member_list`（模拟端配套 `message.get`/`guild.member.list`/`guild.member.kick`/`/mock/members`）、`notify`（Termux 通知可注入测试命令）、`sent` 钩子、视频文件消息、重复响应头（set-cookie）不覆盖、调度器无绑定登录时落在线连接。
+- 新验收 `tests/v2_plugins.py` 85/85；原有计数保持：`cargo test --workspace` 通过、`tests/v2_e2e.py` 51/51、`tests/v2_features.py` 57/57、`tests/v2_page_size.py` 1/1、`assert-boundaries.sh` 通过。
+
+## 待办
+
+- [ ] 剩余 1.x 业务迁移：`lurker`（成员名单/活跃判定/提醒/移出/自动）、`wordcloud`、`markdown`、`song`、`video_parse`、`webshot`、`phone`（已由宿主 `notify` 覆盖，待决定是否标 builtin）、`ctl/logger/recorder/restart` 内置面补齐；`oai/ambient` 待评估拆分。
+- [ ] 已迁业务缺口：GLES PDF 原单下载/合并打印包/速查出图/打印 App 状态联动；ai_news 卡片图与 AIHOT 深度指令/引用取链；repeater 全媒体与复杂时序。
+- [ ] 复杂业务资源专页面板、面板动作幂等/审计补强、回执对账失败路径与告警页。
+- [ ] 故障注入扩展：断网、重连、损坏包、磁盘满、断电恢复、跨账号并发、结果不明对账；真实 16 KiB 页/息屏功耗未验证。
+- [ ] 全部迁完后的版本号/CHANGELOG/Release/TUF 与阿里云隔离发布、灰度切生产。
+
+## 已知风险
+
+- `recall` 的 sent 钩子通过新建短期 grant 通知订阅者，跨群广播发送时 grant 渠道为目标渠道；多登录隔离已按 login|channel|trigger 入库。
+- `autoreply` 合并转发在无平台转发节点能力时按顺序文本发送（降级），未复刻合并气泡。
+- `gif` 单帧输出为 GIF；静态 PNG 走 `gif帮助` 之外指令按原图解码处理。
+- 44 条新测试覆盖本地模拟站；真实抖音网络、真实平台限流/权限未在线验证。

@@ -1,0 +1,56 @@
+{
+  "manifest_version": 1,
+  "id": "autoreply",
+  "version": "2.0.0",
+  "display_name": "自动回复",
+  "summary": "按触发词自动答常见问题；规则可在群里维护，也可在控制台面板编辑与试一句",
+  "tagline": "常见问题自动答，防误触有冷却与范围",
+  "section": "chat",
+  "rank": 35,
+  "keywords": ["自动回复", "问答", "FAQ", "关键词回复"],
+  "commands": [
+    {"name": "自动回复", "aliases": ["答录"], "args": "[列表|加 <触发词> => <回复>|删 <序号>|开关 <序号>|试 <一句话>|恢复|帮助]", "note": "查看或维护自动回复规则", "scope": "any", "prefix": true},
+    {"name": "问答", "aliases": [], "args": "", "note": "列出本群能问的触发词", "scope": "any", "prefix": true}
+  ],
+  "help_text": "规则保存在 data/autoreply/rules.json，兼容 1.x 格式。支持精确、包含、开头、正则四种匹配；包含匹配忽略空格标点并有字数上限；同规则和同用户冷却与每群每分钟上限；可限定群、停用群、仅 @ 与私聊。群里管理员发「自动回复 加 触发词 => 回复」维护。",
+  "protocol": {"min": 1, "max": 1},
+  "platform": {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]},
+  "permissions": ["send_message", "send_file", "network", "kv", "log", "member_read"],
+  "features": ["autoreply"],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "启用自动回复"},
+    {"key": "quote", "label": "引用提问消息", "kind": "bool", "default": true, "description": "回复时引用提问的那条消息"},
+    {"key": "owner_triggers", "label": "号主自己说也回", "kind": "bool", "default": true, "description": "机器人登录账号亲手发的话也触发"},
+    {"key": "menu", "label": "问答列触发词", "kind": "bool", "default": true, "description": "群里发问答列出本群可问的触发词"},
+    {"key": "managers", "label": "谁能用指令管理", "kind": "enum", "default": "staff", "choices": ["staff", "admin"], "description": "staff 为群主和群管理员，admin 为 admins 名单"},
+    {"key": "admins", "label": "机器人管理员", "kind": "list", "default": [], "description": "允许管理规则的账号"},
+    {"key": "ignore_users", "label": "不回这些账号", "kind": "list", "default": [], "description": "这些账号发言不触发"},
+    {"key": "limits", "label": "防刷屏", "kind": "table", "default": {"contains_max_chars": 40, "cooldown_seconds": 30, "user_cooldown_seconds": 120, "per_minute": 6}, "description": "包含字数上限、规则冷却、个人冷却与每群每分钟上限"}
+  ],
+  "subscriptions": [
+    {"hook": "pipeline", "topics": ["message.created"], "priority": 40, "filter": {}}
+  ],
+  "panels": [
+    {
+      "id": "autoreply_console",
+      "title": "自动回复规则",
+      "kind": "declarative",
+      "description": "查看与编辑规则、回收站，试一句看会不会回",
+      "actions": [
+        {"id": "trial", "label": "试一句", "method": "trial", "confirm": "", "dangerous": false},
+        {"id": "save_rule", "label": "保存规则", "method": "save_rule", "confirm": "", "dangerous": false},
+        {"id": "toggle_rule", "label": "启用或停用规则", "method": "toggle_rule", "confirm": "", "dangerous": false},
+        {"id": "delete_rule", "label": "删除规则", "method": "delete_rule", "confirm": "确认删除规则", "dangerous": true},
+        {"id": "restore_rule", "label": "从回收站恢复", "method": "restore_rule", "confirm": "", "dangerous": false}
+      ]
+    }
+  ],
+  "resources": [],
+  "entry": "bin/acumen-autoreply",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x 自动回复迁移：兼容 rules.json、四种匹配、冷却限流、群内指令与管理面板"
+}

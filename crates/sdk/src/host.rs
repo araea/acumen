@@ -145,6 +145,13 @@ impl PluginContext {
         self.token.as_deref()
     }
 
+    /// 插件自己的持久数据目录；文件与下载都只能放在这里。
+    pub fn data_dir(&self) -> std::path::PathBuf {
+        self.instance.get("data_dir").and_then(Value::as_str).filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| self.instance.get("root").and_then(Value::as_str).map(|r| std::path::PathBuf::from(r).join("data/plugins").join(&self.feature)).unwrap_or_default())
+    }
+
     pub async fn call(&self, method: &str, mut params: Value) -> Result<Value, ProtoError> {
         if let Some(token) = &self.token {
             if let Some(obj) = params.as_object_mut() {
@@ -267,6 +274,103 @@ impl PluginContext {
 
     pub async fn member_get(&self, group_id: &str, user_id: &str) -> Result<Value, ProtoError> {
         self.call("member_get", json!({ "group_id": group_id, "user_id": user_id })).await
+    }
+
+    pub async fn send_content(&self, content: &str) -> Result<Receipt, ProtoError> {
+        let value = self.call("send_message", json!({ "text": "", "content": content })).await?;
+        serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
+    }
+
+    pub async fn send_content_to(
+        &self, channel_id: &str, group_id: Option<&str>, user_id: Option<&str>,
+        content: &str, reply_to: Option<&str>, op_id: &str,
+    ) -> Result<Value, ProtoError> {
+        let mut params = json!({
+            "channel_id": channel_id, "text": "", "content": content,
+            "reply_to": reply_to, "op_id": op_id,
+        });
+        if let Some(group_id) = group_id { params["group_id"] = json!(group_id); }
+        if let Some(user_id) = user_id { params["user_id"] = json!(user_id); }
+        self.call_timeout("send_message", params, 25_000).await
+    }
+
+    pub async fn send_to_target(
+        &self, channel_id: &str, group_id: Option<&str>, user_id: Option<&str>,
+        text: &str, reply_to: Option<&str>, op_id: &str,
+    ) -> Result<Value, ProtoError> {
+        let mut params = json!({
+            "channel_id": channel_id, "text": text,
+            "reply_to": reply_to, "op_id": op_id,
+        });
+        if let Some(group_id) = group_id { params["group_id"] = json!(group_id); }
+        if let Some(user_id) = user_id { params["user_id"] = json!(user_id); }
+        self.call_timeout("send_message", params, 25_000).await
+    }
+
+    pub async fn send_image(
+        &self, path: &str, name: &str, mime: &str, channel_id: Option<&str>, reply_to: Option<&str>,
+    ) -> Result<Receipt, ProtoError> {
+        let mut params = json!({
+            "path": path, "name": name, "mime": mime, "image": true,
+            "channel_id": channel_id, "reply_to": reply_to,
+        });
+        if let Some(channel_id) = channel_id { params["channel_id"] = json!(channel_id); }
+        let value = self.call("send_file", params).await?;
+        serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
+    }
+
+    pub async fn send_video(
+        &self, path: &str, name: &str, mime: &str, channel_id: Option<&str>, reply_to: Option<&str>,
+    ) -> Result<Receipt, ProtoError> {
+        let mut params = json!({
+            "path": path, "name": name, "mime": mime, "video": true,
+            "channel_id": channel_id, "reply_to": reply_to,
+        });
+        if let Some(channel_id) = channel_id { params["channel_id"] = json!(channel_id); }
+        let value = self.call("send_file", params).await?;
+        serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
+    }
+
+    pub async fn recall_message(&self, message_id: &str) -> Result<Value, ProtoError> {
+        self.call("recall_message", json!({ "message_id": message_id })).await
+    }
+
+    pub async fn group_action(
+        &self, action: &str, group_id: &str, user_id: &str, minutes: Option<u64>, op_id: &str,
+    ) -> Result<Value, ProtoError> {
+        let mut params = json!({
+            "action": action, "group_id": group_id, "user_id": user_id, "op_id": op_id,
+        });
+        if let Some(minutes) = minutes { params["minutes"] = json!(minutes); }
+        self.call_timeout("group_action", params, 20_000).await
+    }
+
+    pub async fn message_get(&self, message_id: &str, channel_id: Option<&str>) -> Result<Value, ProtoError> {
+        let mut params = json!({ "message_id": message_id });
+        if let Some(channel_id) = channel_id {
+            params["channel_id"] = json!(channel_id);
+        }
+        self.call("message_get", params).await
+    }
+
+    pub async fn member_list(&self, group_id: &str, next: Option<&str>, refresh: bool) -> Result<Value, ProtoError> {
+        let mut params = json!({ "group_id": group_id, "refresh": refresh });
+        if let Some(next) = next { params["next"] = json!(next); }
+        self.call_timeout("member_list", params, 25_000).await
+    }
+
+    pub async fn notify(&self, id: &str, title: &str, content: &str) -> Result<Value, ProtoError> {
+        self.call("notify", json!({"id": id, "title": title, "content": content})).await
+    }
+
+    pub async fn http_request_with_timeout(
+        &self, method: &str, url: &str, headers: Value, body: Option<&str>, max_bytes: usize, timeout_ms: u64,
+    ) -> Result<Value, ProtoError> {
+        let mut params = json!({
+            "method": method, "url": url, "headers": headers, "max_bytes": max_bytes, "timeout_ms": timeout_ms,
+        });
+        if let Some(body) = body { params["body"] = json!(body); }
+        self.call_timeout("http_request", params, timeout_ms + 2500).await
     }
 
     pub fn log(&self, level: &str, message: &str) {
