@@ -15,7 +15,7 @@
 
 mod card;
 
-use crate::adapters::satori::{LockedWriter, send_msg};
+use crate::adapters::satori::{LockedWriter, send_msg, send_text_pages};
 use crate::command::{extract_text_arg, get_prefixes, match_command};
 use crate::event::Context;
 use crate::message::Message;
@@ -281,7 +281,100 @@ fn render_overview(ctx: &Context, groups: &[Group]) -> String {
     }
 
     out.push_str(&format!(
-        "\n💡 看全部指令：{prefix}help <插件名>\n管理开关与配置：{prefix}ctl（聊天）\n连接：Satori v1；状态为配置开关，首次启用自动初始化；排期修改下次连接生效。"
+        "\n💡 单个插件：{prefix}help <插件名>\n　 全部指令：{prefix}help 指令（或 {prefix}help 排序打印 直接搜指令）\n管理开关与配置：{prefix}ctl（聊天）\n连接：Satori v1；状态为配置开关，首次启用自动初始化；排期修改下次连接生效。"
+    ));
+    out
+}
+
+/// 带前缀的完整指令写法；符号指令与 oai 系列保持原样。
+fn full_command(prefix: &str, cmd: &str) -> String {
+    if needs_prefix(cmd) {
+        format!("{prefix}{cmd}")
+    } else {
+        cmd.to_string()
+    }
+}
+
+/// help 指令 / help all 一类的总索引请求。
+fn wants_all_commands(arg: &str) -> bool {
+    matches!(
+        crate::text::fold(arg).as_str(),
+        "指令" | "全部指令" | "所有指令" | "指令表" | "命令" | "commands" | "all"
+    )
+}
+
+/// 全部插件指令的紧凑索引：只列指令写法，不带长说明，便于一眼找词；
+/// 需要说明时再 help <关键词> 或 help <插件名>。
+fn all_commands_text(prefix: &str) -> String {
+    let plugins = get_plugins();
+    let total: usize = plugins.iter().map(|p| p.commands.len()).sum();
+    let mut out = format!(
+        "acumen 全部指令（{total} 条 · 指令前缀 {prefix}）\n发 {prefix}help <插件名> 看详细说明；发 {prefix}help <关键词> 只查匹配指令。\n"
+    );
+    for plugin in plugins {
+        if plugin.commands.is_empty() {
+            continue;
+        }
+        out.push_str(&format!(
+            "\n▍{}（{} · {} 条）\n",
+            plugin.display_name,
+            plugin.name,
+            plugin.commands.len()
+        ));
+        for cmd in plugin.commands {
+            out.push_str(&format!("· {}\n", full_command(prefix, cmd.cmd)));
+        }
+    }
+    out
+}
+
+/// 在所有插件的指令名与说明里搜一个关键词；全角/空格/大小写都按文本归一化处理。
+fn search_commands(query: &str) -> Vec<(&'static crate::plugins::Plugin, &'static Cmd)> {
+    let needle = crate::text::fold(query);
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let mut hits = Vec::new();
+    for plugin in get_plugins() {
+        for cmd in plugin.commands {
+            let hay = format!(
+                "{} {} {} {}",
+                plugin.display_name, plugin.name, cmd.cmd, cmd.note
+            );
+            if crate::text::fold(&hay).contains(&needle) {
+                hits.push((plugin, cmd));
+            }
+        }
+    }
+    hits
+}
+
+fn render_command_search(
+    prefix: &str,
+    query: &str,
+    hits: &[(&'static crate::plugins::Plugin, &'static Cmd)],
+) -> String {
+    const LIMIT: usize = 24;
+    let total = hits.len();
+    let mut out = format!("acumen 指令搜索「{}」（找到 {total} 条）\n", query.trim());
+    for (plugin, cmd) in hits.iter().take(LIMIT) {
+        out.push_str(&format!(
+            "\n· {}　〔{}〕\n",
+            full_command(prefix, cmd.cmd),
+            plugin.display_name
+        ));
+        if !cmd.note.is_empty() {
+            out.push_str(&format!("  {}\n", cmd.note));
+        }
+    }
+    if total > LIMIT {
+        out.push_str(&format!(
+            "\n另有 {} 条未显示，请把关键词写具体些。\n",
+            total - LIMIT
+        ));
+    }
+    out.push_str(&format!(
+        "发 {prefix}help 指令 看全部指令索引，{prefix}help <插件名> 看单个插件。"
     ));
     out
 }
@@ -311,11 +404,7 @@ fn render_detail(ctx: &Context, entry: &Entry, cmds: &[Cmd]) -> String {
 
     out.push_str("指令\n");
     for c in cmds {
-        let full = if needs_prefix(c.cmd) {
-            format!("{}{}", prefix, c.cmd)
-        } else {
-            c.cmd.to_string()
-        };
+        let full = full_command(&prefix, c.cmd);
         if c.note.is_empty() {
             out.push_str(&format!("· {full}\n"));
         } else {
@@ -328,10 +417,10 @@ fn render_detail(ctx: &Context, entry: &Entry, cmds: &[Cmd]) -> String {
 }
 
 fn not_found(ctx: &Context, name: &str) -> String {
+    let prefix = prefix_of(ctx);
     format!(
-        "❌ 没有找到插件「{}」\n发送 {}help 可以查看全部插件",
-        name,
-        prefix_of(ctx)
+        "❌ 没有找到插件或指令「{}」\n发 {}help 看插件总览，{}help 指令 看全部指令，{}help <插件名> 看单个插件",
+        name, prefix, prefix, prefix
     )
 }
 
@@ -375,6 +464,13 @@ fn build_reply(ctx: &Context, arg: &str) -> Reply {
         };
     }
 
+    if wants_all_commands(arg) {
+        return Reply {
+            text: all_commands_text(&prefix),
+            card: None,
+        };
+    }
+
     match lookup(ctx, arg) {
         Some(entry) => {
             let cmds = commands_of(entry.name);
@@ -383,11 +479,21 @@ fn build_reply(ctx: &Context, arg: &str) -> Reply {
                 card: Some(card::detail(&entry, cmds, &prefix)),
             }
         }
-        // 找不到时只回一行提示，没必要为一句话专门出图
-        None => Reply {
-            text: not_found(ctx, arg),
-            card: None,
-        },
+        None => {
+            // 不是插件名时按指令关键词搜全部插件：help 排序打印 直接列出相关用法。
+            let hits = search_commands(arg);
+            if hits.is_empty() {
+                Reply {
+                    text: not_found(ctx, arg),
+                    card: None,
+                }
+            } else {
+                Reply {
+                    text: render_command_search(&prefix, arg, &hits),
+                    card: None,
+                }
+            }
+        }
     }
 }
 
@@ -416,7 +522,6 @@ pub fn handle(
                 let arg = extract_text_arg(&matched.args);
                 let reply = build_reply(&ctx, &arg);
 
-                let mut out = Message::new().reply(msg.message_id());
                 let browser_path = ctx.browser_path();
                 let image = match (&reply.card, config.image_enabled) {
                     (Some(c), true) => {
@@ -430,6 +535,19 @@ pub fn handle(
                     }
                     _ => None,
                 };
+                // 纯文本索引 / 搜索结果可能超过单条微信字节上限：自动分页，别整段被拒。
+                if image.is_none() && reply.text.len() > 2800 {
+                    send_text_pages(
+                        &ctx,
+                        writer,
+                        msg.group_id(),
+                        Some(msg.user_id()),
+                        &reply.text,
+                    )
+                    .await?;
+                    return Ok(None);
+                }
+                let mut out = Message::new().reply(msg.message_id());
                 out = match image {
                     Some(b64) => out.image_described(format!("base64://{b64}"), "帮助卡片"),
                     None => out.text(&reply.text),
@@ -457,6 +575,50 @@ mod tests {
 
     /// 分区表本身要自洽：代号不重复、名字与说明都不空；注册表里每个插件都能在
     /// 分区表里找到自己的那一栏（写错代号会悄悄落到「其他」，控制台上看着就像丢了）。
+    #[test]
+    fn command_index_and_search_cover_registered_commands() {
+        let all = all_commands_text("/");
+        assert!(all.contains("/排序打印 状态"), "总索引应列出 GLES 全部范围");
+        assert!(all.contains("/help 指令"), "总索引应包含帮助插件自己的指令");
+        assert!(wants_all_commands("指令"));
+        assert!(wants_all_commands(" 全部指令 "));
+        assert!(wants_all_commands("ALL"));
+        assert!(!wants_all_commands("排序打印"));
+        let hits = search_commands("排序打印");
+        assert!(
+            hits.iter()
+                .any(|(plugin, cmd)| plugin.name == "gles" && cmd.cmd == "排序打印 状态"),
+            "按指令名搜索应命中 GLES 范围"
+        );
+        assert!(
+            search_commands("排序 打印")
+                .iter()
+                .any(|(plugin, cmd)| plugin.name == "gles" && cmd.cmd.starts_with("排序打印")),
+            "搜索忽略空格"
+        );
+        assert!(search_commands("绝不存在的指令 zzz").is_empty());
+        let cmds = commands_of("gles");
+        for wanted in [
+            "排序统计",
+            "排序打印",
+            "排序打印 新",
+            "排序打印 未打印",
+            "排序打印 全部",
+            "排序打印 补打",
+            "排序打印 上次",
+            "排序打印 状态",
+            "排序打印 帮助",
+            "排序状态",
+            "排序绑定",
+            "排序ID",
+        ] {
+            assert!(
+                cmds.iter().any(|cmd| cmd.cmd.starts_with(wanted)),
+                "GLES 指令清单缺少 {wanted}"
+            );
+        }
+    }
+
     #[test]
     fn sections_cover_every_registered_plugin() {
         let mut seen = std::collections::HashSet::new();

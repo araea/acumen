@@ -103,8 +103,8 @@ pub fn overview(groups: &[Group], prefix: &str) -> Card {
         blocks,
         foot: "开关状态以当前配置为准".into(),
         hint: (
-            "查看某个插件的全部指令".into(),
-            format!("{prefix}help <插件名>"),
+            "按关键词搜指令，或看全部指令索引".into(),
+            format!("{prefix}help 排序打印 · {prefix}help 指令"),
         ),
     })
 }

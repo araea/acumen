@@ -2721,18 +2721,35 @@
           ${plugin.commands.length ? jump("commands-title", "terminal", "指令", plugin.commands.length) : ""}
           <button type="button" class="btn state" data-directory aria-haspopup="dialog">${icon("grid_view")}目录</button>
         </nav>` : "";
+    const commandAliases = (command) => (Array.isArray(command.aliases) ? command.aliases : []);
+    const commandSearch = (command) =>
+      [command.cmd, ...commandAliases(command), command.note || ""].join(" ").normalize("NFKC").toLowerCase();
     const commands = plugin.commands.length
-      ? h`<section class="section" aria-labelledby="commands-title">
+      ? h`<section class="section commands-section" aria-labelledby="commands-title">
           <div class="section-head">
             ${heading(sub, "commands-title", "指令")}
-            <span class="section-meta">${plugin.commands.length} 条 · 点按复制</span>
+            <span class="section-meta" id="commands-count">${plugin.commands.length} 条 · 点按复制</span>
           </div>
-          <ul class="group plate-list">${plugin.commands.map(
-            (command) => h`<li><button class="item" type="button" data-copy="${command.cmd}" aria-label="复制指令 ${command.cmd}">
-              <span class="item-content"><span class="item-title"><code class="tag">${command.cmd}</code></span>
-              <span class="item-sub">${command.note}</span></span>
-              <span class="item-trailing">${icon("content_copy")}</span></button></li>`
+          ${plugin.commands.length >= 5
+            ? h`<div class="command-tools"><div class="search">${icon("search")}<input class="input" id="commands-filter" type="search"
+                placeholder="筛选指令或说明" aria-label="筛选指令" aria-describedby="commands-filter-status"
+                autocomplete="off" spellcheck="false" enterkeyhint="search"></div>
+                <span class="section-meta" id="commands-filter-status" role="status"></span></div>`
+            : ""}
+          <ul class="group plate-list" id="commands-list">${plugin.commands.map(
+            (command) => {
+              const aliases = commandAliases(command);
+              return h`<li data-command-search="${commandSearch(command)}"><button class="item command-item" type="button" data-copy="${command.cmd}" aria-label="复制指令 ${command.cmd}">
+                <span class="item-content">
+                  <span class="item-title"><code class="tag">${command.cmd}</code></span>
+                  ${aliases.length ? h`<span class="command-aliases"><span>别名</span>${aliases.map((alias) => h`<code class="command-alias">${alias}</code>`)}</span>` : ""}
+                  <span class="item-sub command-note">${command.note}</span>
+                </span>
+                <span class="item-trailing">${icon("content_copy")}</span>
+              </button></li>`;
+            }
           )}</ul>
+          <p class="note command-empty" id="commands-empty" hidden>没有匹配的指令，换个关键词试试。</p>
         </section>`
       : "";
 
@@ -4188,6 +4205,30 @@
       dialog.showModal();
       input.focus();
     });
+  }
+
+  /** 指令清单筛选：同时匹配指令、别名与说明，只切换 hidden，不重建节点。 */
+  function filterCommands(input) {
+    const section = input.closest(".commands-section");
+    const list = section ? $("#commands-list", section) : null;
+    if (!list) return;
+    const terms = input.value.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = list.children;
+    let shown = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const hay = row.dataset.commandSearch || "";
+      const hit = !terms.length || terms.every((term) => hay.indexOf(term) !== -1);
+      if (row.hidden === hit) row.hidden = !hit;
+      if (hit) shown++;
+    }
+    const total = rows.length;
+    const status = $("#commands-filter-status", section);
+    if (status) status.textContent = !terms.length ? total + " 条" : shown ? shown + " / " + total + " 条" : "没有匹配";
+    const count = $("#commands-count", section);
+    if (count) count.textContent = (terms.length ? shown : total) + " 条 · 点按复制";
+    const empty = $("#commands-empty", section);
+    if (empty) empty.hidden = shown > 0;
   }
 
   /** 配置项筛选：键名与说明都认，匹配时展开折叠项。 */
@@ -13359,6 +13400,7 @@
       }
       if (target.id === "rules-try-input") return ruleTry();
       if (target.id === "rules-search") return rulesFilter(target);
+      if (target.id === "commands-filter") return filterCommands(target);
       if (target.matches?.(".picker-add input")) {
         const root = target.closest(".picker");
         // 刚加完一个又敲了空格：框里只剩空白就清掉，别留个看不见的前导空格。
@@ -13512,6 +13554,16 @@
             plugins.query = "";
             target.value = "";
             plugins.repaint();
+          } else {
+            target.blur();
+          }
+          return;
+        }
+        if (event.key === "Escape" && target.id === "commands-filter") {
+          event.preventDefault();
+          if (target.value) {
+            target.value = "";
+            filterCommands(target);
           } else {
             target.blur();
           }

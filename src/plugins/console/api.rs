@@ -234,20 +234,62 @@ fn avatar_for(platform: &str, id: &str, avatar: Option<&str>) -> Option<String> 
 
 // ==================== 插件 ====================
 
+#[cfg(test)]
+mod command_entry_tests {
+    use super::*;
+
+    #[test]
+    fn command_entries_keep_aliases_and_prefix() {
+        let plugin = get_plugins()
+            .iter()
+            .find(|plugin| plugin.name == "channel_info")
+            .expect("channel_info 已注册");
+        let entries = command_entries(plugin, "/");
+        assert_eq!(entries[0]["cmd"], "/频道ID");
+        assert!(
+            entries[0]["aliases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|alias| alias == "/排序ID"),
+            "控制台要能看到指令别名"
+        );
+        let gles = get_plugins()
+            .iter()
+            .find(|plugin| plugin.name == "gles")
+            .expect("gles 已注册");
+        let entries = command_entries(gles, "!");
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry["cmd"] == "!排序打印 未打印"),
+            "GLES 各范围都应展示在控制台"
+        );
+    }
+}
+
 /// 列表与详情共用同一份指令文本：列表靠它支持按指令搜索，详情靠它显示完整清单。
 /// 前缀取配置里的第一条，与机器人实际认的写法一致。
 fn command_entries(plugin: &Plugin, prefix: &str) -> Vec<Value> {
+    let full = |cmd: &str| {
+        if crate::plugins::help::needs_prefix(cmd) {
+            format!("{prefix}{cmd}")
+        } else {
+            cmd.to_string()
+        }
+    };
     plugin
         .commands
         .iter()
         .map(|cmd| {
-            let first = cmd.cmd.split(" / ").next().unwrap_or(cmd.cmd);
-            let text = if crate::plugins::help::needs_prefix(first) {
-                format!("{prefix}{first}")
-            } else {
-                first.to_string()
-            };
-            json!({ "cmd": text, "note": cmd.note })
+            let mut parts = cmd.cmd.split(" / ").map(str::trim).filter(|part| !part.is_empty());
+            let first = parts.next().unwrap_or(cmd.cmd);
+            let aliases: Vec<String> = parts.map(full).collect();
+            json!({
+                "cmd": full(first),
+                "note": cmd.note,
+                "aliases": aliases,
+            })
         })
         .collect()
 }

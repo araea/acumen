@@ -1301,6 +1301,48 @@ button.item {
   text-wrap: pretty;
 }
 
+/* 插件页指令清单：指令、别名、说明分层显示；说明保留换行，行内筛选不重建节点。 */
+.command-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-02) var(--zw-space-03);
+  margin-bottom: var(--zw-space-03);
+}
+.command-tools .search {
+  flex: 1 1 220px;
+}
+.command-item {
+  align-items: flex-start;
+}
+.command-item .item-trailing {
+  padding-top: var(--zw-space-01);
+}
+.command-aliases {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zw-space-01) var(--zw-space-02);
+  margin-top: calc(var(--zw-space-01) * -1);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-small-size);
+  line-height: var(--md-sys-typescale-label-small-line-height);
+}
+.command-alias {
+  padding: 0 var(--zw-space-02);
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container-high);
+  font-family: var(--md-ref-typeface-mono);
+  font-size: var(--md-sys-typescale-label-small-size);
+  overflow-wrap: anywhere;
+}
+.command-note {
+  white-space: pre-line;
+}
+.command-empty {
+  margin-top: var(--zw-space-03);
+}
+
 .item[aria-current="true"] .item-sub,
 .item:has(.item-link[aria-current="page"]) .item-sub {
   color: var(--zw-selected-ink);
