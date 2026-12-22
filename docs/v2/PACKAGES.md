@@ -1,0 +1,32 @@
+# 包、签名与仓库
+
+## 包文件
+
+.apkg 是确定性容器：8 字节魔数 AC2PKG01、4 字节大端头长度、UTF-8 JSON 包头，随后按清单顺序拼接文件原始字节。包头包含 format、manifest 与 signature（Ed25519，签名为 acumen2-package-v1 换行加清单规范 JSON）。文件摘要、尺寸、模式在清单里；安装逐项校验并拒绝尾部多余字节。
+
+清单字段：id、version（SemVer）、显示名/摘要/分区/关键词、指令声明（名称、别名、参数、范围、是否要求前缀）、协议区间、平台要求（os/arch/abi/最低 API/页大小）、权限、features（共包时可提供多个功能 ID）、依赖（必需/可选与降级说明）、配置模式、订阅钩子、面板、资源、文件与入口、配置/数据模式版本。
+
+安装前校验：发布者密钥在可信根内、签名、清单合法性、平台/页大小/已测 API、重复路径与目录逃逸、总展开上限、文件摘要。解包到同文件系统暂存目录，同步落盘后原子改名为 packages/<id>/<version>，最后原子替换安装状态；失败时旧版本与旧状态保留。缺必需依赖拒绝安装；可选依赖缺失只告警。权限变化、跨主版本、不可逆数据模式在更新时需要显式确认。
+
+## 信任根与密钥
+
+acumen2 keygen 生成 root/targets/snapshot/timestamp/publisher 五把 Ed25519 密钥。私钥只在 ~/.config/acumen2/keys（0600），可用 ACUMEN2_KEYS 改目录。公开信任根（引导根 + 发布者公钥 + 根签名信任包）编入宿主 crates/host/assets/trust-root.json。实例 trust/trust-root.json 可升级，但引导公钥必须一致且版本不能回退。
+
+## 协议与进程
+
+插件按需启动，stdout 只承载帧，stderr 写日志。空闲 TTL 后回收；每个功能一个当前代次；并发进程上限 ACUMEN2_MAX_WORKERS，超额回收最久空闲者。握手校验协议、ID、版本（开发允许 SemVer 基版本一致的 -dev.N）、权限并自检；换代先完成新进程握手自检再原子切换，旧代立刻撤销发送权并停用旧任务，失败时旧代继续服务。重复崩溃按 500ms 起指数退避，最长 30s；短退避（≤2.5s）在调用时等待，更长直接返回 backoff。
+
+调用令牌绑定功能、包、工作代次、登录、渠道、群、真实操作者与调用链；每次投递签发，返回即撤销。插件只能调用清单声明的权限；发送目标必须在令牌上下文内，跨群/跨渠道拒绝。发送、撤回、群动作有回执与审计；结果不明记 unknown，不盲目重试。资源句柄分块读，单句柄上限 8 MiB，单次读 64 KiB。
+
+## TUF 仓库
+
+- 元数据：metadata/root.json、版本化 <n>.root.json / <n>.targets.json / <n>.snapshot.json、timestamp.json。
+- 目标：targets/<sha256>.<文件名>，不可变。
+- 发布顺序：先写目标与版本化元数据，确认可达后最后原子替换短效 timestamp.json。
+- 客户端持久化已接受的 root/timestamp/snapshot/targets 版本；拒绝时间戳、快照或目标回退；校验长度、SHA-256、角色签名与过期时间；失败保留已装版本且不更新目录。首次引导还要求根元数据未过期。
+- 命令：acumen2 repo init --dir <仓库>；acumen2 repo publish --dir <仓库> <包...> [--channel stable]；scripts/v2/publish_repo.py bot <仓库> 通过 SSH 发布到隔离目录 /var/www/bot-updates/acumen-v2/，不触碰 v1 路径。
+- 自动更新只在维护窗口内执行兼容更新；锁版、增权、跨主版与不可逆模式不会被自动应用。
+
+## 控制台资源包
+
+acumen2 assets pack --dir res/console-v2 --out <目录> --version <版本> 生成 bundle.json（版本、文件摘要/大小、发布者 key_id 与签名）。acumen2 assets install --src <目录> --root <实例> 验签并校验每个文件后原子替换 resources/console。宿主加载时再次验签，运行中检测到新 bundle 会热替换；被改坏的资源拒绝并回退救援页。

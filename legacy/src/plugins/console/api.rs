@@ -2469,7 +2469,7 @@ fn field_reference(plugin: &str) -> (std::collections::BTreeMap<String, String>,
     };
     let mut section = None;
     let mut comments = Vec::new();
-    for line in include_str!("../../../config.example.toml").lines().map(str::trim) {
+    for line in include_str!("../../../../config.example.toml").lines().map(str::trim) {
         if let Some(comment) = line.strip_prefix("# ") {
             if !comment.starts_with('=') {
                 comments.push(comment);

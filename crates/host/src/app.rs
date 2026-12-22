@@ -1,0 +1,342 @@
+use crate::config::HostConfig;
+use crate::db::Db;
+use crate::event::InboundEvent;
+use crate::index::Index;
+use crate::instance::Instance;
+use crate::matcher::Matcher;
+use crate::pkg::InstalledState;
+use crate::runtime::Supervisor;
+use crate::satori::SatoriManager;
+use crate::util::{now_secs, random_hex, sha256_hex};
+use crate::crypto::TrustEnvelope;
+use acumen_sdk::Actor;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+#[derive(Debug, Clone)]
+pub struct Grant {
+    pub feature: String,
+    pub package_id: String,
+    pub worker_id: u64,
+    pub generation: u64,
+    pub login_id: String,
+    pub platform: String,
+    pub adapter: String,
+    pub self_id: String,
+    pub channel_id: String,
+    pub group_id: Option<String>,
+    pub actor: Actor,
+    pub event_id: String,
+    pub topic: String,
+    pub allowed_targets: Vec<String>,
+    pub created_at: u64,
+}
+
+pub struct App {
+    pub instance: Instance,
+    pub db: Arc<Db>,
+    pub config: RwLock<HostConfig>,
+    pub state: RwLock<InstalledState>,
+    pub index: RwLock<Arc<Index>>,
+    pub trust: TrustEnvelope,
+    pub grants: Mutex<HashMap<String, Grant>>,
+    pub supervisor: Arc<Supervisor>,
+    pub matcher: Arc<Matcher>,
+    pub satori: Arc<SatoriManager>,
+    pub txn: tokio::sync::Mutex<()>,
+    pub started_at: u64,
+    pub host_sha256: String,
+    pub shutdown: AtomicBool,
+    pub event_tx: Mutex<Option<tokio::sync::mpsc::Sender<InboundEvent>>>,
+    pub config_sig: Mutex<(u64, u64)>,
+    pub resource_handles: Mutex<HashMap<String, Arc<Vec<u8>>>>,
+}
+
+pub fn file_sig(path: &std::path::Path) -> (u64, u64) {
+    std::fs::metadata(path).ok().and_then(|m| {
+        let mtime = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+        Some((mtime, m.len()))
+    }).unwrap_or((0, 0))
+}
+
+impl App {
+    pub fn new(instance: Instance) -> Result<Arc<Self>, String> {
+        instance.init()?;
+        let config_path = instance.config_path();
+        if !config_path.exists() {
+            HostConfig::default().save(&config_path)?;
+        }
+        let config = HostConfig::load(&config_path)?;
+        let state = InstalledState::load(&instance)?;
+        let db = Arc::new(Db::open(&instance.db_path())?);
+        let trust = crate::trust::load_trust(&instance)?;
+        let index = Arc::new(Index::build(&instance, &state, &config));
+        let max_workers = std::env::var("ACUMEN2_MAX_WORKERS").ok().and_then(|v| v.parse().ok()).unwrap_or(4usize);
+        let idle_ttl = std::env::var("ACUMEN2_IDLE_TTL_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(120_000u64);
+        let supervisor = Supervisor::new(instance.logs_dir(), max_workers, idle_ttl);
+        let host_sha256 = std::env::current_exe().ok()
+            .and_then(|p| std::fs::read(p).ok())
+            .map(|b| sha256_hex(&b)).unwrap_or_default();
+        let sig = file_sig(&config_path);
+        let state_sig = file_sig(&instance.state_dir().join("packages.json"));
+        let app = Arc::new(Self {
+            instance: instance.clone(),
+            db,
+            config: RwLock::new(config),
+            state: RwLock::new(state),
+            index: RwLock::new(index),
+            trust,
+            grants: Mutex::new(HashMap::new()),
+            supervisor,
+            matcher: Arc::new(Matcher::new()),
+            satori: Arc::new(SatoriManager::new()),
+            txn: tokio::sync::Mutex::new(()),
+            started_at: now_secs() as u64,
+            host_sha256,
+            shutdown: AtomicBool::new(false),
+            event_tx: Mutex::new(None),
+            config_sig: Mutex::new((sig.0 ^ state_sig.0, sig.1 ^ state_sig.1)),
+            resource_handles: Mutex::new(HashMap::new()),
+        });
+        app.supervisor.start_reaper();
+        Ok(app)
+    }
+
+    pub fn index(&self) -> Arc<Index> {
+        self.index.read().unwrap().clone()
+    }
+
+    pub fn create_grant(&self, grant: Grant) -> String {
+        let token = random_hex(16);
+        self.grants.lock().unwrap().insert(token.clone(), grant);
+        token
+    }
+
+    pub fn grant(&self, token: &str) -> Option<Grant> {
+        self.grants.lock().unwrap().get(token).cloned()
+    }
+
+    pub fn revoke_grant(&self, token: &str) {
+        self.grants.lock().unwrap().remove(token);
+    }
+
+    pub fn revoke_all_grants(&self) {
+        self.grants.lock().unwrap().clear();
+    }
+
+    pub fn set_event_sender(&self, tx: tokio::sync::mpsc::Sender<InboundEvent>) {
+        *self.event_tx.lock().unwrap() = Some(tx);
+    }
+
+    pub async fn rebuild_and_reconcile(self: &Arc<Self>, config: HostConfig, state: InstalledState) -> Result<(), String> {
+        let new_index = Arc::new(Index::build(&self.instance, &state, &config));
+        {
+            *self.config.write().unwrap() = config;
+            *self.state.write().unwrap() = state;
+            *self.index.write().unwrap() = new_index.clone();
+            *self.config_sig.lock().unwrap() = file_sig(&self.instance.config_path());
+        }
+        self.supervisor.reconcile(self, &new_index).await
+    }
+
+    pub async fn reload_from_disk(self: &Arc<Self>, force: bool) -> Result<bool, String> {
+        let config_path = self.instance.config_path();
+        let state_path = self.instance.state_dir().join("packages.json");
+        let sig = file_sig(&config_path);
+        let state_sig = file_sig(&state_path);
+        {
+            let current = *self.config_sig.lock().unwrap();
+            if !force && current == (sig.0 ^ state_sig.0, sig.1 ^ state_sig.1) {
+                return Ok(false);
+            }
+        }
+        let _guard = self.txn.lock().await;
+        let config = HostConfig::load(&config_path)?;
+        let state = InstalledState::load(&self.instance)?;
+        let new_index = Arc::new(Index::build(&self.instance, &state, &config));
+        {
+            *self.config.write().unwrap() = config;
+            *self.state.write().unwrap() = state;
+            *self.index.write().unwrap() = new_index.clone();
+            *self.config_sig.lock().unwrap() = (sig.0 ^ state_sig.0, sig.1 ^ state_sig.1);
+        }
+        self.supervisor.reconcile(self, &new_index).await?;
+        Ok(true)
+    }
+
+    pub async fn persist_config(&self, cfg: &HostConfig) -> Result<(), String> {
+        cfg.save(&self.instance.config_path())?;
+        *self.config.write().unwrap() = cfg.clone();
+        let csig = file_sig(&self.instance.config_path());
+        let ssig = file_sig(&self.instance.state_dir().join("packages.json"));
+        *self.config_sig.lock().unwrap() = (csig.0 ^ ssig.0, csig.1 ^ ssig.1);
+        Ok(())
+    }
+
+    pub fn log_line(&self, line: &str) {
+        crate::runtime::append_log(&self.instance.logs_dir(), "host", line);
+    }
+
+    pub async fn install_package(self: &Arc<Self>, bytes: &[u8], source: &str, allow_downgrade: bool) -> Result<crate::pkg::InstallOutcome, String> {
+        let _txn = self.txn.lock().await;
+        let _file_lock = self.instance.lock()?;
+        let mut cfg = HostConfig::load(&self.instance.config_path())?;
+        let mut state = InstalledState::load(&self.instance)?;
+        let outcome = crate::pkg::install_bytes(&self.instance, &mut state, &mut cfg, bytes, &self.trust, source, allow_downgrade)?;
+        if let Some(pkg) = state.packages.get(&outcome.id) {
+            for feature in pkg.manifest.feature_ids() {
+                let _ = self.db.execute(
+                    "INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))",
+                    &[crate::db::SqlVal::Text(format!("schema:{feature}")), crate::db::SqlVal::Text(pkg.manifest.state_schema.to_string())],
+                );
+            }
+        }
+        self.rebuild_and_reconcile(cfg, state).await?;
+        self.log_line(&format!("installed {} {} ({})", outcome.id, outcome.version, source));
+        Ok(outcome)
+    }
+
+    pub async fn start_watcher(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut last_error = String::new();
+            loop {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                let Some(app) = weak.upgrade() else { break; };
+                if app.shutdown.load(Ordering::Relaxed) { break; }
+                match app.reload_from_disk(false).await {
+                    Ok(_) => { last_error.clear(); }
+                    Err(error) => {
+                        if last_error != error {
+                            app.log_line(&format!("reload failed (keeping current index): {error}"));
+                            last_error = error;
+                        }
+                    }
+                }
+            }
+        });
+    }
+}
+
+fn json_to_toml_value(value: &serde_json::Value) -> Option<toml::Value> {
+    Some(match value {
+        serde_json::Value::Null => return None,
+        serde_json::Value::Bool(b) => toml::Value::Boolean(*b),
+        serde_json::Value::Number(n) => {
+            if let Some(i) = n.as_i64() { toml::Value::Integer(i) } else { toml::Value::Float(n.as_f64()?) }
+        }
+        serde_json::Value::String(s) => toml::Value::String(s.clone()),
+        serde_json::Value::Array(items) => toml::Value::Array(items.iter().filter_map(json_to_toml_value).collect()),
+        serde_json::Value::Object(map) => {
+            let mut table = toml::Table::new();
+            for (k, v) in map {
+                if let Some(t) = json_to_toml_value(v) { table.insert(k.clone(), t); }
+            }
+            toml::Value::Table(table)
+        }
+    })
+}
+
+impl App {
+    pub async fn uninstall_package(self: &Arc<Self>, id: &str) -> Result<String, String> {
+        let _txn = self.txn.lock().await;
+        let _file_lock = self.instance.lock()?;
+        let mut cfg = HostConfig::load(&self.instance.config_path())?;
+        let mut state = InstalledState::load(&self.instance)?;
+        let msg = crate::pkg::uninstall(&self.instance, &mut state, &mut cfg, id)?;
+        self.rebuild_and_reconcile(cfg, state).await?;
+        self.log_line(&format!("uninstalled {id} (data kept)"));
+        Ok(msg)
+    }
+
+    pub async fn rollback_feature(self: &Arc<Self>, id: &str) -> Result<crate::pkg::InstallOutcome, String> {
+        let _txn = self.txn.lock().await;
+        let _file_lock = self.instance.lock()?;
+        let mut state = InstalledState::load(&self.instance)?;
+        let mut recorded = 0u32;
+        if let Some(pkg) = state.packages.get(id) {
+            for feature in pkg.manifest.feature_ids() {
+                let rows = self.db.query("SELECT value FROM meta WHERE key = ?", &[crate::db::SqlVal::Text(format!("schema:{feature}"))]).unwrap_or_default();
+                if let Some(v) = rows.first().and_then(|r| r.first()).map(|v| v.as_str().parse::<u32>().unwrap_or(0)) {
+                    recorded = recorded.max(v);
+                }
+            }
+        }
+        let outcome = crate::pkg::rollback_package(&self.instance, &mut state, id, recorded)?;
+        let cfg = HostConfig::load(&self.instance.config_path())?;
+        self.rebuild_and_reconcile(cfg, state).await?;
+        self.log_line(&format!("rolled back {id} to {}", outcome.version));
+        Ok(outcome)
+    }
+
+    pub async fn set_feature_enabled(self: &Arc<Self>, feature: &str, enabled: bool) -> Result<(), String> {
+        let _txn = self.txn.lock().await;
+        let _file_lock = self.instance.lock()?;
+        let mut cfg = HostConfig::load(&self.instance.config_path())?;
+        cfg.set_plugin_enabled(feature, enabled);
+        cfg.save(&self.instance.config_path())?;
+        let state = InstalledState::load(&self.instance)?;
+        self.rebuild_and_reconcile(cfg, state).await
+    }
+
+    pub async fn update_plugin_config(self: &Arc<Self>, feature: &str, input: serde_json::Value) -> Result<acumen_proto::ConfigReport, String> {
+        let entry = self.index().features.get(feature).cloned().ok_or_else(|| format!("feature {feature} is not installed"))?;
+        let _txn = self.txn.lock().await;
+        let _file_lock = self.instance.lock()?;
+        let mut cfg = HostConfig::load(&self.instance.config_path())?;
+        let existing_table = cfg.plugin_table(feature);
+        let mut merged = crate::index::toml_to_json(&toml::Value::Table(existing_table.clone()));
+        if !merged.is_object() {
+            merged = serde_json::json!({});
+        }
+        if let Some(incoming) = input.as_object() {
+            let mut clean = incoming.clone();
+            for field in entry.manifest.config.iter().filter(|f| f.is_secret()) {
+                if clean.get(&field.key).and_then(serde_json::Value::as_str) == Some("********") {
+                    clean.remove(&field.key);
+                }
+            }
+            if let Some(target) = merged.as_object_mut() {
+                for (k, v) in clean {
+                    target.insert(k, v);
+                }
+            }
+        }
+        let report = acumen_proto::validate_config(&entry.manifest.config, &merged);
+        if !report.ok {
+            return Ok(report);
+        }
+        let mut table = existing_table;
+        if let Some(obj) = report.config.as_object() {
+            for field in &entry.manifest.config {
+                if let Some(value) = obj.get(&field.key) {
+                    if let Some(toml_value) = json_to_toml_value(value) {
+                        table.insert(field.key.clone(), toml_value);
+                    }
+                }
+            }
+        }
+        cfg.set_plugin_config(feature, table);
+        cfg.save(&self.instance.config_path())?;
+        let state = InstalledState::load(&self.instance)?;
+        self.rebuild_and_reconcile(cfg, state).await?;
+        self.log_line(&format!("config updated for {feature}"));
+        Ok(report)
+    }
+
+    pub async fn pin_package(&self, id: &str, pinned: bool) -> Result<(), String> {
+        let _txn = self.txn.lock().await;
+        let _file_lock = self.instance.lock()?;
+        let mut state = InstalledState::load(&self.instance)?;
+        let Some(pkg) = state.packages.get_mut(id) else {
+            return Err(format!("package {id} is not installed"));
+        };
+        pkg.pinned = pinned;
+        state.save(&self.instance)?;
+        *self.state.write().unwrap() = state;
+        self.log_line(&format!("package {id} pinned={pinned}"));
+        Ok(())
+    }
+}

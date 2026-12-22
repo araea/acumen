@@ -1,0 +1,64 @@
+# 知微 Acumen 2.0
+
+单仓 Rust 虚拟工作区的群聊机器人宿主。宿主只管协议、身份与权限、路由、记录查询、任务、回执、帮助与管理；业务功能是独立编译、单独签名、按功能选装的 Termux arm64 原生可执行包。
+
+## 组成
+
+- `crates/proto`：窄协议库。4 字节大端长度 + UTF-8 JSON 帧，单帧 1 MiB、排队 8 MiB；版本化清单、配置模式校验/脱敏、规范 JSON 与包签名载荷。
+- `crates/sdk`：插件运行时。继承的 stdin/stdout 私有管道；握手、请求关联、超时取消、宿主服务调用、资源句柄。
+- `crates/host`：`acumen2` 宿主可执行文件。默认工作区成员只有它。
+- `crates/plugins/{echo,repeater,ai-news}`：首批签名原生插件，分别提供回显、复读机和定时资讯。
+- `crates/mock-satori`：隔离演练与验收用 Satori 模拟实现端。
+- `legacy/`：1.x 源码与测试，不参与默认构建，宿主不引用；同时保留旧版构建与比对能力。
+
+## 快速开始
+
+```sh
+cargo build                      # 只构建宿主
+cargo build -p acumen-echo -p acumen-repeater -p acumen-ai-news
+target/debug/acumen2 dev echo    # 隔离实例 + 模拟 Satori + 热替换
+```
+
+`dev` 默认把实例放在 `$PREFIX/tmp/acumen2-dev-<功能>`，带实时控制台、模拟 Satori 与 `!/` 前缀。保存插件源码后只重建该插件包，宿主 PID、二进制和连接不变。保存失败保留上一版；只改 manifest 的帮助/配置说明不触发 Rust 编译；控制台资源改动直接热加载。
+
+## 常用命令
+
+| 命令 | 说明 |
+| --- | --- |
+| `acumen2 keygen --emit-trust crates/host/assets/trust-root.json` | 生成离线根与 TUF/插件签名密钥（默认在 `~/.config/acumen2/keys`，私钥不入库） |
+| `acumen2 pack --manifest <清单> --binary <可执行文件> --out <包.apkg>` | 构建带清单与 Ed25519 签名的包 |
+| `acumen2 install <包.apkg> [--root <实例>]` | 验签、验平台、安全解包、原子切换 |
+| `acumen2 list` / `status` / `doctor` | 已装包、运行状态、平台与依赖诊断 |
+| `acumen2 enable <功能>` / `disable <功能>` | 切换功能开关（配置保存在 `[plugins.<功能>]`） |
+| `acumen2 lock <包>` / `unlock <包>` | 锁版：自动更新跳过 |
+| `acumen2 rollback <包>` | 回退到上一个已装版本；数据模式不兼容时拒绝 |
+| `acumen2 remove <包>` | 卸载代码；配置与数据保留 |
+| `acumen2 serve --root <实例>` | 启动宿主、Satori 连接、调度器、自动更新与本地控制台 |
+| `acumen2 dev <功能>` | 开发闭环 |
+| `acumen2 repo init/publish --dir <目录>` | 生成/发布 TUF 仓库元数据与不可变包 |
+| `acumen2 update check/apply/catalog/settings` | 检查、安装兼容更新、锁版与维护窗口设置 |
+| `acumen2 assets pack/install` | 签名控制台资源包与本地验签安装 |
+| `acumen2 migrate --from <旧实例> --plan` | 1.x 迁移预览（不写旧数据） |
+| `acumen2 migrate --apply <计划ID> [--stop-old]` | 备份、导入、切换 |
+| `acumen2 migrate --verify` / `--rollback [--force]` | 校验与无损回退 |
+
+## 实例根
+
+实例根与程序版本、二进制位置、工作目录无关。优先级：`--root`、`ACUMEN2_HOME`、`~/.local/share/acumen2`。
+
+- `config.toml`：宿主配置与各功能配置。未知配置段与未知字段保留。
+- `data/acumen2.db`：消息、日聚合、回执、kv、定时任务、元数据与审计，WAL + 事务记账。
+- `packages/<包>/<版本>/`：不可变已解包版本；清单与文件摘要随包签名。
+- `resources/console/`：已验签控制台资源包（`bundle.json` 含文件摘要与发布者签名）。
+- `state/`：安装清单、锁版、迁移标记、TUF 可信元数据与目录缓存。
+- `logs/plugin-*.log`：宿主与各插件日志，控制台展示时脱敏。
+
+## 控制台
+
+`serve` 在回环地址启动本机控制台，口令在 `state/console-token`，完整地址写入 `state/console-url.txt`（运行中）。API 与 URL 都要求口令。界面是 `res/console-v2/`：已安装、可获取、更新、恢复四个页面，插件详情底部弹层含配置表单、开关、锁版、回退、卸载与权限/依赖展示；帮助弹层汇总全部指令。生产环境从已验签资源包加载，资源包被篡改会被拒绝并回退救援页；替换签名资源包后无需重启宿主即可生效。
+
+## 2.0 边界
+
+- 已迁移插件：echo、repeater、ai_news（新实现，保留原功能语义与数据目录约定）。
+- 其余 1.x 业务（GLES、智能对话、搭话、群管、媒体等）仍在 `legacy/`，不在 2.0 宿主静态依赖内；迁移工具保留其配置与数据备份，待对应签名包完成后再启用。生产实例未切换。
+- 详细包格式与签名见 [PACKAGES.md](PACKAGES.md)，迁移安全顺序见 [MIGRATION.md](MIGRATION.md)。

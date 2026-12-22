@@ -117,6 +117,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     // 动态合并插件默认配置
     let registered_plugins = plugins::get_plugins();
+    let original_config = app_config.clone();
     let mut config_dirty = config::migrate_gles(&mut app_config);
     if config_dirty {
         info!("配置迁移：[gles] 已规范为微信消息配置");
@@ -128,7 +129,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         config_dirty = true;
     }
 
-    // 清理无效配置：只保留注册过的插件配置
+    // 未注册的配置段属于用户数据：保留原文与未知字段，只记录提示，绝不静默删除。
     let valid_plugin_names: HashSet<&str> = registered_plugins.iter().map(|p| p.name).collect();
     let unknown_keys: Vec<String> = app_config
         .plugins
@@ -138,9 +139,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .collect();
 
     for key in unknown_keys {
-        info!("清理无效配置项: [{}]", key);
-        app_config.plugins.remove(&key);
-        config_dirty = true;
+        info!("保留未注册配置段: [{}]（原样保留，不参与本次运行）", key);
     }
 
     for plugin in registered_plugins {
@@ -165,9 +164,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
 
     if config_dirty || !Path::new(config_path).exists() {
-        app_config.save(config_path).await?;
-        if config_dirty {
-            info!("配置文件已更新。");
+        // 先在副本上序列化并重新解析校验，全部通过后才写入磁盘；失败则回退整份配置。
+        let rendered = toml::to_string_pretty(&app_config);
+        let valid = rendered
+            .as_ref()
+            .ok()
+            .and_then(|text| toml::from_str::<AppConfig>(text).ok())
+            .is_some();
+        if valid {
+            if let Ok(text) = rendered {
+                crate::storage::write_atomic_private_async(
+                    Path::new(config_path).to_path_buf(),
+                    text.into_bytes(),
+                )
+                .await?;
+            }
+            if config_dirty {
+                info!("配置文件已更新。");
+            }
+        } else {
+            error!("配置迁移结果校验失败，保留原配置不写入磁盘。");
+            app_config = original_config;
         }
     }
 

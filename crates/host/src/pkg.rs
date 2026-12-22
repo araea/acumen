@@ -1,0 +1,442 @@
+use crate::config::HostConfig;
+use crate::crypto::{self, TrustEnvelope};
+use crate::instance::Instance;
+use crate::util::{atomic_write, ensure_dir, fsync_dir, now_secs, sha256_hex};
+use acumen_proto::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::os::unix::fs::OpenOptionsExt;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct InstalledPackage {
+    pub id: String,
+    pub version: String,
+    pub manifest: Manifest,
+    pub package_sha256: String,
+    pub file_size: u64,
+    pub installed_at: u64,
+    pub previous_versions: Vec<String>,
+    pub source: String,
+    pub features: Vec<String>,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct InstalledState {
+    pub generation: u64,
+    pub packages: BTreeMap<String, InstalledPackage>,
+}
+
+impl InstalledState {
+    pub fn load(instance: &Instance) -> Result<Self, String> {
+        let path = instance.state_dir().join("packages.json");
+        if !path.exists() {
+            return Ok(Self::default());
+        }
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("read installed state: {e}"))?;
+        serde_json::from_str(&text).map_err(|e| format!("parse installed state: {e}"))
+    }
+
+    pub fn save(&self, instance: &Instance) -> Result<(), String> {
+        let path = instance.state_dir().join("packages.json");
+        let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        atomic_write(&path, &text, 0o600).map_err(|e| format!("write installed state: {e}"))
+    }
+
+    pub fn version_dir(&self, instance: &Instance, id: &str, version: &str) -> std::path::PathBuf {
+        instance.packages_dir().join(id).join(version)
+    }
+
+    pub fn package_for_feature(&self, feature: &str) -> Option<&InstalledPackage> {
+        self.packages.values().find(|pkg| {
+            let ids = pkg.manifest.feature_ids();
+            ids.iter().any(|id| id == feature)
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PackFile {
+    pub path: String,
+    pub bytes: Vec<u8>,
+    pub mode: u32,
+}
+
+pub fn pack(
+    source: &Manifest,
+    files: Vec<PackFile>,
+    publisher_key_id: &str,
+    signer_seed_hex: &str,
+) -> Result<Vec<u8>, String> {
+    let mut manifest = source.clone();
+    manifest.manifest_version = 1;
+    if manifest.protocol.min == 0 || manifest.protocol.max == 0 {
+        manifest.protocol = ProtocolRange::default();
+    }
+    if manifest.config_version == 0 { manifest.config_version = 1; }
+    if manifest.state_schema == 0 { manifest.state_schema = 1; }
+    let mut decls = Vec::new();
+    let mut payload = Vec::new();
+    let mut total: u64 = 0;
+    for file in &files {
+        if !safe_relative_path(&file.path) {
+            return Err(format!("unsafe path in package: {}", file.path));
+        }
+        total += file.bytes.len() as u64;
+        if total > MAX_PACKAGE_UNPACKED {
+            return Err("package unpacked size exceeds limit".into());
+        }
+        decls.push(FileDecl {
+            path: file.path.clone(),
+            sha256: sha256_hex(&file.bytes),
+            size: file.bytes.len() as u64,
+            mode: file.mode,
+        });
+        payload.extend_from_slice(&file.bytes);
+    }
+    manifest.files = decls;
+    manifest.validate().map_err(|e| e.join("; "))?;
+    let signing = package_signing_payload(&manifest);
+    let signature_hex = crypto::sign_bytes(signer_seed_hex, &signing)?;
+    let header = PackageHeader {
+        format: PACKAGE_FORMAT,
+        manifest,
+        signature: PackageSignature {
+            algorithm: "ed25519".into(),
+            key_id: publisher_key_id.to_string(),
+            signature: signature_hex,
+        },
+    };
+    let mut out = encode_header(&header)?;
+    out.extend_from_slice(&payload);
+    Ok(out)
+}
+
+pub struct VerifiedPackage<'a> {
+    pub manifest: Manifest,
+    pub signature: PackageSignature,
+    pub files: Vec<(FileDecl, &'a [u8])>,
+}
+
+pub fn verify_package<'a>(bytes: &'a [u8], trust: &TrustEnvelope) -> Result<VerifiedPackage<'a>, String> {
+    trust.verify()?;
+    let (header, offset) = parse_header(bytes)?;
+    if header.format != PACKAGE_FORMAT {
+        return Err(format!("unsupported package format {}", header.format));
+    }
+    header.manifest.validate().map_err(|e| e.join("; "))?;
+    if header.signature.algorithm != "ed25519" {
+        return Err("unsupported signature algorithm".into());
+    }
+    let publisher = trust.publishers.values().find(|p| {
+        crypto::key_id(&p.public) == header.signature.key_id || p.public.eq_ignore_ascii_case(&header.signature.key_id)
+    }).ok_or_else(|| "package signing key is not trusted".to_string())?;
+    let payload = package_signing_payload(&header.manifest);
+    crypto::verify_bytes(&publisher.public, &payload, &header.signature.signature)
+        .map_err(|e| format!("package signature invalid: {e}"))?;
+    check_platform(&header.manifest)?;
+    let mut cursor = offset;
+    let mut files = Vec::new();
+    for decl in &header.manifest.files {
+        let end = cursor.checked_add(decl.size as usize).ok_or("size overflow")?;
+        if end > bytes.len() {
+            return Err(format!("package truncated at {}", decl.path));
+        }
+        let data = &bytes[cursor..end];
+        cursor = end;
+        if sha256_hex(data) != decl.sha256 {
+            return Err(format!("file digest mismatch: {}", decl.path));
+        }
+        files.push((decl.clone(), data));
+    }
+    if cursor != bytes.len() {
+        return Err("package has trailing bytes".into());
+    }
+    Ok(VerifiedPackage { manifest: header.manifest, signature: header.signature, files })
+}
+
+pub fn check_platform(manifest: &Manifest) -> Result<(), String> {
+    let req = &manifest.platform;
+    let arch = std::env::consts::ARCH;
+    if !req.arch.is_empty() && req.arch != arch {
+        return Err(format!("arch mismatch: package {} host {}", req.arch, arch));
+    }
+    let os = if cfg!(target_os = "android") { "android" } else { std::env::consts::OS };
+    if !req.os.is_empty() && req.os != os {
+        return Err(format!("os mismatch: package {} host {}", req.os, os));
+    }
+    if !req.page_sizes.is_empty() {
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u32;
+        if page > 0 && !req.page_sizes.contains(&page) {
+            return Err(format!("page size {page} unsupported by package"));
+        }
+    }
+    if req.min_api > 0 {
+        if let Some(api) = crate::doctor::android_api() {
+            if api < req.min_api {
+                return Err(format!("Android API {api} below required {}", req.min_api));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InstallOutcome {
+    pub id: String,
+    pub version: String,
+    pub previous: Option<String>,
+    pub features: Vec<String>,
+    pub permissions_added: Vec<String>,
+    pub config_seeded: Vec<String>,
+    pub generation: u64,
+    pub changed: bool,
+    pub warnings: Vec<String>,
+}
+
+pub fn install_bytes(
+    instance: &Instance,
+    state: &mut InstalledState,
+    config: &mut HostConfig,
+    bytes: &[u8],
+    trust: &TrustEnvelope,
+    source: &str,
+    allow_downgrade: bool,
+) -> Result<InstallOutcome, String> {
+    let verified = verify_package(bytes, trust)?;
+    let manifest = verified.manifest.clone();
+    let package_sha = sha256_hex(bytes);
+    let mut warnings = Vec::new();
+    let own_features = manifest.feature_ids();
+    for req in &manifest.requires {
+        if own_features.contains(&req.id) {
+            continue;
+        }
+        let satisfied = state
+            .package_for_feature(&req.id)
+            .filter(|pkg| version_satisfies(&pkg.version, &req.version))
+            .is_some();
+        if !satisfied {
+            if req.optional {
+                warnings.push(format!("缺少可选依赖 {}（{}），将降级：{}", req.id, req.reason, req.fallback));
+            } else {
+                return Err(format!("缺少必需依赖 {} {}", req.id, req.version));
+            }
+        }
+    }
+
+    let old = state.packages.get(&manifest.id).cloned();
+    if let Some(prev) = &old {
+        if prev.version == manifest.version && prev.package_sha256 == package_sha {
+            return Ok(InstallOutcome {
+                id: manifest.id.clone(),
+                version: manifest.version.clone(),
+                previous: Some(prev.version.clone()),
+                features: own_features,
+                permissions_added: vec![],
+                config_seeded: vec![],
+                generation: state.generation,
+                changed: false,
+                warnings,
+            });
+        }
+        let new_ver = Semver::parse(&manifest.version).ok_or("invalid package version")?;
+        let old_ver = Semver::parse(&prev.version).ok_or("invalid installed version")?;
+        if new_ver < old_ver && !allow_downgrade {
+            return Err(format!(
+                "拒绝降级：已装 {}，包为 {}；如确需降级请显式加 --allow-downgrade",
+                prev.version, manifest.version
+            ));
+        }
+    }
+    let fast_sync = std::env::var("ACUMEN2_FAST_INSTALL").ok().as_deref() == Some("1");
+    let staging = instance.packages_dir().join(format!(".staging-{}-{}", manifest.id, crate::util::random_hex(4)));
+    let _ = std::fs::remove_dir_all(&staging);
+    ensure_dir(&staging).map_err(|e| format!("create staging: {e}"))?;
+    for (decl, data) in &verified.files {
+        let path = staging.join(&decl.path);
+        if let Some(parent) = path.parent() {
+            ensure_dir(parent).map_err(|e| format!("create dir: {e}"))?;
+        }
+        let mode = if decl.mode & 0o111 != 0 { 0o755 } else { 0o644 };
+        let mut file = std::fs::OpenOptions::new()
+            .write(true).create(true).truncate(true).mode(mode)
+            .open(&path).map_err(|e| format!("write {}: {e}", decl.path))?;
+        use std::io::Write;
+        file.write_all(data).map_err(|e| format!("write {}: {e}", decl.path))?;
+        if !fast_sync {
+            file.sync_all().map_err(|e| format!("sync {}: {e}", decl.path))?;
+        }
+    }
+    let manifest_json = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+    atomic_write(&staging.join("manifest.json"), &manifest_json, 0o644).map_err(|e| e.to_string())?;
+    if !fast_sync { fsync_dir(&staging); }
+    let pkg_parent = instance.packages_dir().join(&manifest.id);
+    ensure_dir(&pkg_parent).map_err(|e| format!("create package dir: {e}"))?;
+    let target = pkg_parent.join(&manifest.version);
+    if target.exists() {
+        let existing: Option<Manifest> = std::fs::read_to_string(target.join("manifest.json")).ok().and_then(|t| serde_json::from_str::<Manifest>(&t).ok());
+        if existing.as_ref() == Some(&manifest) {
+            let _ = std::fs::remove_dir_all(&staging);
+        } else {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(format!("版本 {} 的目录已存在但内容不同，请提升版本号", manifest.version));
+        }
+    } else {
+        std::fs::rename(&staging, &target).map_err(|e| format!("commit version dir: {e}"))?;
+        if !fast_sync { fsync_dir(&pkg_parent); }
+    }
+    let defaults = schema_defaults(&manifest.config);
+    let mut config_seeded = Vec::new();
+    for feature in &own_features {
+        let mut table = config.plugin_table(feature);
+        let before = table.len();
+        if let Some(obj) = defaults.as_object() {
+            for (key, value) in obj {
+                if value.is_null() { continue; }
+                if !table.contains_key(key) {
+                    if let Some(t) = json_to_toml(value) {
+                        table.insert(key.clone(), t);
+                    }
+                }
+            }
+        }
+        if !table.contains_key("enabled") {
+            table.insert("enabled".into(), toml::Value::Boolean(true));
+        }
+        if !config.plugins.contains_key(feature) || table.len() != before {
+            config.set_plugin_config(feature, table);
+            config_seeded.push(feature.clone());
+        }
+    }
+    config.save(&instance.config_path())?;
+    let permissions_added: Vec<String> = manifest
+        .permissions
+        .iter()
+        .filter(|p| old.as_ref().is_none_or(|o| !o.manifest.permissions.contains(p)))
+        .cloned()
+        .collect();
+    let mut previous_versions = old.as_ref().map(|o| o.previous_versions.clone()).unwrap_or_default();
+    if let Some(prev) = &old {
+        if prev.version != manifest.version && !previous_versions.contains(&prev.version) {
+            previous_versions.push(prev.version.clone());
+        }
+    }
+    let pkg_id = manifest.id.clone();
+    let pkg_version = manifest.version.clone();
+    let package = InstalledPackage {
+        id: pkg_id.clone(),
+        version: pkg_version.clone(),
+        manifest,
+        package_sha256: package_sha,
+        file_size: bytes.len() as u64,
+        installed_at: now_secs() as u64,
+        previous_versions,
+        source: source.to_string(),
+        features: own_features.clone(),
+        pinned: old.as_ref().is_some_and(|o| o.pinned),
+    };
+    let previous = old.as_ref().map(|o| o.version.clone());
+    state.packages.insert(pkg_id.clone(), package);
+    state.generation += 1;
+    state.save(instance)?;
+    Ok(InstallOutcome {
+        id: pkg_id,
+        version: pkg_version,
+        previous,
+        features: own_features,
+        permissions_added,
+        config_seeded,
+        generation: state.generation,
+        changed: true,
+        warnings,
+    })
+}
+
+fn json_to_toml(value: &serde_json::Value) -> Option<toml::Value> {
+    Some(match value {
+        serde_json::Value::Null => return None,
+        serde_json::Value::Bool(b) => toml::Value::Boolean(*b),
+        serde_json::Value::Number(n) => {
+            if let Some(i) = n.as_i64() { toml::Value::Integer(i) } else { toml::Value::Float(n.as_f64()?) }
+        }
+        serde_json::Value::String(s) => toml::Value::String(s.clone()),
+        serde_json::Value::Array(items) => toml::Value::Array(items.iter().filter_map(json_to_toml).collect()),
+        serde_json::Value::Object(map) => {
+            let mut table = toml::Table::new();
+            for (k, v) in map {
+                if let Some(t) = json_to_toml(v) { table.insert(k.clone(), t); }
+            }
+            toml::Value::Table(table)
+        }
+    })
+}
+
+pub fn uninstall(
+    instance: &Instance,
+    state: &mut InstalledState,
+    config: &mut HostConfig,
+    id: &str,
+) -> Result<String, String> {
+    let Some(pkg) = state.packages.remove(id) else {
+        return Err(format!("package {id} is not installed"));
+    };
+    state.generation += 1;
+    state.save(instance)?;
+    for feature in pkg.manifest.feature_ids() {
+        config.set_plugin_enabled(&feature, false);
+    }
+    config.save(&instance.config_path())?;
+    let dir = instance.packages_dir().join(id);
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(format!("uninstalled {id} {} (data and config preserved)", pkg.version))
+}
+
+pub fn rollback_package(
+    instance: &Instance,
+    state: &mut InstalledState,
+    id: &str,
+    recorded_schema: u32,
+) -> Result<InstallOutcome, String> {
+    let pkg = state.packages.get(id).cloned().ok_or_else(|| format!("package {id} is not installed"))?;
+    let target = pkg.previous_versions.last().cloned().ok_or("no previous version to roll back to")?;
+    let dir = state.version_dir(instance, id, &target);
+    let manifest_path = dir.join("manifest.json");
+    if !manifest_path.exists() {
+        return Err(format!("rollback target {id} {target} is missing from disk"));
+    }
+    let manifest: Manifest = serde_json::from_str(
+        &std::fs::read_to_string(&manifest_path).map_err(|e| e.to_string())?,
+    ).map_err(|e| e.to_string())?;
+    manifest.validate().map_err(|e| e.join("; "))?;
+    if recorded_schema > 0 && manifest.state_schema < recorded_schema {
+        return Err(format!(
+            "rollback refused: data schema {recorded_schema} is newer than {id} {target} understands ({}); export or migrate first",
+            manifest.state_schema
+        ));
+    }
+    let mut updated = pkg.clone();
+    updated.previous_versions.pop();
+    updated.previous_versions.push(pkg.version.clone());
+    updated.version = target.clone();
+    updated.manifest = manifest;
+    updated.source = "rollback".into();
+    let features = updated.manifest.feature_ids();
+    updated.features = features.clone();
+    let previous = Some(pkg.version);
+    state.packages.insert(id.to_string(), updated);
+    state.generation += 1;
+    state.save(instance)?;
+    Ok(InstallOutcome {
+        id: id.to_string(),
+        version: target,
+        previous,
+        features,
+        permissions_added: vec![],
+        config_seeded: vec![],
+        generation: state.generation,
+        changed: true,
+        warnings: vec![],
+    })
+}

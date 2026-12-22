@@ -122,22 +122,27 @@ pub fn migrate_channels(config: &mut AppConfig) -> bool {
         let Some(table) = value.as_table_mut() else {
             continue;
         };
-        let Some(channel) = table.remove("channel") else {
+        let Some(channel) = table.get("channel").cloned() else {
             continue;
         };
+        // 先转换、校验，成功后才从原表删除；读不通时保留原字段，不能静默丢配置。
+        let policy = match ChannelConfig::deserialize(channel) {
+            Ok(policy) => policy,
+            Err(error) => {
+                crate::warn!(
+                    target: "Config",
+                    "旧版 [{name}.channel] 读不通，保留原字段待人工核对: {error}"
+                );
+                continue;
+            }
+        };
+        table.remove("channel");
         moved = true;
         if config.channels.contains_key(name) {
             continue;
         }
-        match ChannelConfig::deserialize(channel) {
-            Ok(policy) => {
-                if !(policy.white.is_empty() && policy.black.is_empty()) {
-                    adopted.push((name.clone(), policy));
-                }
-            }
-            Err(error) => {
-                crate::warn!(target: "Config", "旧版 [{name}.channel] 读不通，没有搬过来: {error}");
-            }
+        if !(policy.white.is_empty() && policy.black.is_empty()) {
+            adopted.push((name.clone(), policy));
         }
     }
     for (name, policy) in adopted {
@@ -213,6 +218,21 @@ fn gles_migration_adopts_legacy_or_prefers_the_whole_new_table() {
         current.plugins["gles"]["subscriptions"][0]["target"].as_str(),
         Some("wxid_x")
     );
+}
+
+#[test]
+fn channel_migration_keeps_unparseable_field_and_original_value() {
+    let mut config: AppConfig = toml::from_str(
+        "[echo.channel]\nwhite = true\n[other.channel]\nwhite = [\"100\"]\n",
+    )
+    .unwrap();
+    assert!(migrate_channels(&mut config));
+    // 解析失败的旧字段原样保留
+    assert_eq!(config.plugins["echo"]["channel"]["white"].as_bool(), Some(true));
+    // 解析成功的已搬到顶层并从插件表移除
+    assert!(config.plugins["other"].get("channel").is_none());
+    assert_eq!(config.channels["other"].white, vec!["100".to_string()]);
+    assert!(!migrate_channels(&mut config));
 }
 
 fn default_prefix() -> Vec<String> {

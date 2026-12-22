@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+// CDP check for narrow width, dark/light, large text, touch targets, reduced motion, offline and sheets.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+const CHROME = process.env.CHROME || '/data/data/com.termux/files/usr/bin/chromium-browser';
+const url = process.argv[2];
+if (!url) { console.error('usage: ui_audit.mjs <console-url>'); process.exit(2); }
+const port = 9333 + (process.pid % 500);
+const profile = '/data/data/com.termux/files/usr/tmp/ac2-ui-profile-' + process.pid;
+fs.rmSync(profile, { recursive: true, force: true }); fs.mkdirSync(profile, { recursive: true });
+const chrome = spawn(CHROME, ['--headless', '--disable-gpu', '--no-sandbox', '--hide-scrollbars', '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitVersion() {
+  for (let i = 0; i < 150; i++) {
+    try { const r = await fetch('http://127.0.0.1:' + port + '/json/version'); if (r.ok) return await r.json(); } catch {}
+    await sleep(100);
+  }
+  throw new Error('chromium devtools did not start');
+}
+const version = await waitVersion();
+const ws = new WebSocket(version.webSocketDebuggerUrl);
+await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+let seq = 0; const pending = new Map();
+ws.onmessage = (ev) => {
+  const msg = JSON.parse(ev.data);
+  if (msg.id && pending.has(msg.id)) { const { res, rej } = pending.get(msg.id); pending.delete(msg.id); msg.error ? rej(new Error(JSON.stringify(msg.error))) : res(msg.result); }
+};
+function send(method, params = {}, sessionId) {
+  const id = ++seq;
+  return new Promise((res, rej) => { pending.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params, sessionId })); });
+}
+const target = await send('Target.createTarget', { url: 'about:blank' });
+const attached = await send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+const sid = attached.sessionId;
+await send('Page.enable', {}, sid); await send('Runtime.enable', {}, sid); await send('Network.enable', {}, sid);
+async function evaluate(expression) {
+  const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sid);
+  if (r.exceptionDetails) throw new Error('js error: ' + JSON.stringify(r.exceptionDetails));
+  return r.result.value;
+}
+async function navigate(u, wait = 1100) { await send('Page.navigate', { url: u }, sid); await sleep(wait); }
+async function media(features){ await send('Emulation.setEmulatedMedia', { features }, sid); }
+async function viewport(width, height) { await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true }, sid); }
+const results = {};
+function check(name, cond, detail) { results[name] = { ok: !!cond, detail }; if (!cond) console.error('FAIL', name, detail); }
+const sep = url.includes('?') ? '&' : '?';
+const base = url;
+await viewport(360, 780);
+await media([{ name: 'prefers-color-scheme', value: 'light' }]);
+await navigate(base, 3000);
+const light = await evaluate("(() => { const vis = Array.from(document.querySelectorAll('button, .tonal-btn, .mini-btn, .card.tappable')).filter(e => e.offsetParent !== null); const small = vis.map(e => ({t:e.textContent.trim().slice(0,12), h:e.getBoundingClientRect().height})).filter(x => x.h < 40); return { overflow: document.documentElement.scrollWidth - window.innerWidth, cards: document.querySelectorAll('.card').length, small, bg: getComputedStyle(document.body).backgroundColor, status: document.querySelector('#host-status').textContent, nav: document.querySelectorAll('.nav-item').length }; })()");
+check('narrow_no_overflow', light.overflow <= 1, light.overflow);
+check('narrow_cards_loaded', light.cards >= 1 && light.status.includes('v2.0.0'), light.status);
+check('touch_targets_44', light.small.length === 0, light.small);
+// dark theme + updates page
+await navigate(base + sep + 'theme=dark&tab=updates');
+const dark = await evaluate("(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor, text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth }))()");
+check('dark_theme_applied', dark.theme === 'dark' && dark.bg !== light.bg, dark.bg);
+check('updates_page', dark.text.includes('更新与版本') && dark.text.includes('检查更新'), dark.text.slice(0, 60));
+check('dark_no_overflow', dark.overflow <= 1, dark.overflow);
+// available + recovery pages
+await navigate(base + sep + 'theme=light&tab=available');
+const avail = await evaluate("document.body.innerText");
+check('available_page', avail.includes('可获取'), avail.slice(0, 60));
+await navigate(base + sep + 'theme=light&tab=recovery');
+const rec = await evaluate("document.body.innerText");
+check('recovery_page', rec.includes('故障与退避') && rec.includes('最近日志'), rec.slice(0, 80));
+// large text
+await navigate(base + sep + 'theme=light&tab=installed');
+await evaluate("document.documentElement.style.fontSize='22px'; window.scrollTo(0,0);");
+await sleep(150);
+const large = await evaluate("(() => ({ overflow: document.documentElement.scrollWidth - window.innerWidth, title: parseFloat(getComputedStyle(document.querySelector('.brand h1')).fontSize), cards: document.querySelectorAll('.card').length }))()");
+check('large_text_reflows', large.overflow <= 1 && large.title >= 26 && large.cards >= 1, large);
+await evaluate("document.documentElement.style.fontSize=''");
+// plugin sheet
+await navigate(base + sep + 'theme=dark&plugin=echo');
+const sheet = await evaluate("(() => ({ open: document.querySelector('#sheet').classList.contains('open'), title: document.querySelector('#sheet-title').textContent, fields: document.querySelectorAll('#sheet-body [data-config]').length, bodyOverflow: document.body.scrollWidth - window.innerWidth }))()");
+check('plugin_sheet_opens', sheet.open && sheet.title.includes('回显') && sheet.fields >= 1, sheet);
+check('plugin_sheet_no_overflow', sheet.bodyOverflow <= 1, sheet.bodyOverflow);
+// help sheet via button
+await navigate(base + sep + 'theme=light');
+await evaluate("document.querySelector('#btn-help').click()");
+await sleep(600);
+const help = await evaluate("(() => ({ open: document.querySelector('#sheet').classList.contains('open'), title: document.querySelector('#sheet-title').textContent, cmds: document.querySelectorAll('#sheet-body code').length }))()");
+check('help_sheet_opens', help.open && help.title.includes('帮助') && help.cmds >= 1, help);
+// reduced motion
+await media([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+await navigate(base + sep + 'theme=light');
+const motion = await evaluate("(() => { const p = getComputedStyle(document.querySelector('.page')); return { animation: p.animationName, dur: getComputedStyle(document.documentElement).getPropertyValue('--zw-dur').trim() }; })()");
+check('reduced_motion_respected', motion.animation === 'none' && motion.dur === '1ms', motion);
+await media([{ name: 'prefers-color-scheme', value: 'light' }]);
+// weak/offline network shows error and recovers
+await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 }, sid);
+await evaluate("document.querySelector('#btn-refresh').click()");
+await sleep(300);
+const offline = await evaluate("document.querySelector('#host-status').textContent");
+check('offline_shows_error', offline.includes('失败') || offline.includes('未连接'), offline);
+await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, sid);
+await navigate(base);
+const recovered = await evaluate("document.querySelector('#host-status').textContent");
+check('online_recovers', recovered.includes('v2.0.0'), recovered);
+fs.rmSync(profile, { recursive: true, force: true });
+chrome.kill();
+const failed = Object.entries(results).filter(([, v]) => !v.ok);
+console.log(JSON.stringify({ ok: failed.length === 0, results }, null, 2));
+process.exit(failed.length ? 1 : 0);

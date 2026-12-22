@@ -1,0 +1,12 @@
+[package]
+name = "acumen-proto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "知微 Acumen 2.0 窄协议：有界帧、版本化清单、配置模式与包元数据"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true

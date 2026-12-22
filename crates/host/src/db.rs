@@ -1,0 +1,302 @@
+use libsqlite3_sys as ffi;
+use std::ffi::{CStr, CString};
+use std::os::raw::c_int;
+use std::path::Path;
+use std::ptr;
+
+#[derive(Debug, Clone)]
+pub enum SqlVal {
+    Null,
+    Int(i64),
+    Text(String),
+}
+
+impl SqlVal {
+    pub fn as_str(&self) -> &str {
+        match self {
+            SqlVal::Text(s) => s,
+            _ => "",
+        }
+    }
+    pub fn as_i64(&self) -> i64 {
+        match self {
+            SqlVal::Int(n) => *n,
+            SqlVal::Text(s) => s.parse().unwrap_or(0),
+            SqlVal::Null => 0,
+        }
+    }
+}
+
+pub struct Db {
+    raw: *mut ffi::sqlite3,
+}
+unsafe impl Send for Db {}
+unsafe impl Sync for Db {}
+
+impl Db {
+    pub fn open(path: &Path) -> Result<Self, String> {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let cpath = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "bad db path")?;
+        let mut raw: *mut ffi::sqlite3 = ptr::null_mut();
+        let flags = ffi::SQLITE_OPEN_READWRITE | ffi::SQLITE_OPEN_CREATE | ffi::SQLITE_OPEN_FULLMUTEX;
+        let rc = unsafe { ffi::sqlite3_open_v2(cpath.as_ptr(), &mut raw, flags, ptr::null()) };
+        if rc != ffi::SQLITE_OK {
+            let msg = if raw.is_null() { format!("sqlite open error {rc}") } else {
+                let m = unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(raw)) }.to_string_lossy().to_string();
+                unsafe { ffi::sqlite3_close(raw) };
+                m
+            };
+            return Err(msg);
+        }
+        let db = Self { raw };
+        db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=8000; PRAGMA foreign_keys=ON;")?;
+        db.migrate()?;
+        db.migrate_rest()?;
+        Ok(db)
+    }
+
+    pub fn open_readonly(path: &Path) -> Result<Self, String> {
+        let cpath = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "bad db path")?;
+        let mut raw: *mut ffi::sqlite3 = ptr::null_mut();
+        let flags = ffi::SQLITE_OPEN_READONLY | ffi::SQLITE_OPEN_FULLMUTEX;
+        let rc = unsafe { ffi::sqlite3_open_v2(cpath.as_ptr(), &mut raw, flags, ptr::null()) };
+        if rc != ffi::SQLITE_OK {
+            return Err(format!("open readonly {} failed: rc={rc}", path.display()));
+        }
+        let db = Self { raw };
+        let _ = db.exec("PRAGMA busy_timeout=5000;");
+        Ok(db)
+    }
+
+    pub fn err(&self) -> String {
+        unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(self.raw)) }.to_string_lossy().to_string()
+    }
+
+    pub fn exec(&self, sql: &str) -> Result<(), String> {
+        let csql = CString::new(sql).map_err(|_| "sql contains nul")?;
+        let mut errmsg: *mut std::os::raw::c_char = ptr::null_mut();
+        let rc = unsafe { ffi::sqlite3_exec(self.raw, csql.as_ptr(), None, ptr::null_mut(), &mut errmsg) };
+        if rc != ffi::SQLITE_OK {
+            let msg = if errmsg.is_null() { self.err() } else {
+                let m = unsafe { CStr::from_ptr(errmsg) }.to_string_lossy().to_string();
+                unsafe { ffi::sqlite3_free(errmsg as *mut _) };
+                m
+            };
+            return Err(msg);
+        }
+        Ok(())
+    }
+
+    fn prepare(&self, sql: &str) -> Result<*mut ffi::sqlite3_stmt, String> {
+        let csql = CString::new(sql).map_err(|_| "sql contains nul")?;
+        let mut stmt: *mut ffi::sqlite3_stmt = ptr::null_mut();
+        let rc = unsafe { ffi::sqlite3_prepare_v2(self.raw, csql.as_ptr(), -1, &mut stmt, ptr::null_mut()) };
+        if rc != ffi::SQLITE_OK {
+            return Err(self.err());
+        }
+        Ok(stmt)
+    }
+
+    fn bind(&self, stmt: *mut ffi::sqlite3_stmt, params: &[SqlVal]) -> Result<(), String> {
+        for (i, value) in params.iter().enumerate() {
+            let idx = (i + 1) as c_int;
+            let rc = match value {
+                SqlVal::Null => unsafe { ffi::sqlite3_bind_null(stmt, idx) },
+                SqlVal::Int(n) => unsafe { ffi::sqlite3_bind_int64(stmt, idx, *n) },
+                SqlVal::Text(s) => {
+                    let transient = unsafe { std::mem::transmute::<isize, ffi::sqlite3_destructor_type>(-1) };
+                    unsafe { ffi::sqlite3_bind_text(stmt, idx, s.as_ptr() as *const _, s.len() as c_int, transient) }
+                }
+            };
+            if rc != ffi::SQLITE_OK {
+                return Err(self.err());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn execute(&self, sql: &str, params: &[SqlVal]) -> Result<i64, String> {
+        let stmt = self.prepare(sql)?;
+        self.bind(stmt, params)?;
+        let rc = unsafe { ffi::sqlite3_step(stmt) };
+        unsafe { ffi::sqlite3_finalize(stmt) };
+        if rc != ffi::SQLITE_DONE && rc != ffi::SQLITE_ROW {
+            return Err(self.err());
+        }
+        Ok(unsafe { ffi::sqlite3_changes64(self.raw) })
+    }
+
+    pub fn query(&self, sql: &str, params: &[SqlVal]) -> Result<Vec<Vec<SqlVal>>, String> {
+        let stmt = self.prepare(sql)?;
+        self.bind(stmt, params)?;
+        let mut rows = Vec::new();
+        loop {
+            let rc = unsafe { ffi::sqlite3_step(stmt) };
+            if rc == ffi::SQLITE_DONE {
+                break;
+            }
+            if rc != ffi::SQLITE_ROW {
+                let msg = self.err();
+                unsafe { ffi::sqlite3_finalize(stmt) };
+                return Err(msg);
+            }
+            let cols = unsafe { ffi::sqlite3_column_count(stmt) };
+            let mut row = Vec::with_capacity(cols as usize);
+            for i in 0..cols {
+                let ty = unsafe { ffi::sqlite3_column_type(stmt, i) };
+                let value = match ty {
+                    ffi::SQLITE_INTEGER => SqlVal::Int(unsafe { ffi::sqlite3_column_int64(stmt, i) }),
+                    ffi::SQLITE_NULL => SqlVal::Null,
+                    _ => {
+                        let ptr = unsafe { ffi::sqlite3_column_text(stmt, i) };
+                        let len = unsafe { ffi::sqlite3_column_bytes(stmt, i) } as usize;
+                        if ptr.is_null() {
+                            SqlVal::Null
+                        } else {
+                            let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+                            SqlVal::Text(String::from_utf8_lossy(bytes).to_string())
+                        }
+                    }
+                };
+                row.push(value);
+            }
+            rows.push(row);
+        }
+        unsafe { ffi::sqlite3_finalize(stmt) };
+        Ok(rows)
+    }
+
+    pub fn backup_to(&self, dest: &Path) -> Result<(), String> {
+        let cpath = CString::new(dest.to_string_lossy().as_bytes()).map_err(|_| "bad dest path")?;
+        let mut dst: *mut ffi::sqlite3 = ptr::null_mut();
+        let flags = ffi::SQLITE_OPEN_READWRITE | ffi::SQLITE_OPEN_CREATE;
+        let rc = unsafe { ffi::sqlite3_open_v2(cpath.as_ptr(), &mut dst, flags, ptr::null()) };
+        if rc != ffi::SQLITE_OK {
+            return Err("open backup destination failed".into());
+        }
+        let name = CString::new("main").unwrap();
+        let backup = unsafe { ffi::sqlite3_backup_init(dst, name.as_ptr(), self.raw, name.as_ptr()) };
+        if backup.is_null() {
+            unsafe { ffi::sqlite3_close(dst) };
+            return Err("backup init failed".into());
+        }
+        let mut rc = ffi::SQLITE_OK;
+        for _ in 0..50 {
+            rc = unsafe { ffi::sqlite3_backup_step(backup, 256) };
+            if rc == ffi::SQLITE_DONE {
+                break;
+            }
+            if rc == ffi::SQLITE_BUSY || rc == ffi::SQLITE_LOCKED {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                rc = ffi::SQLITE_OK;
+                continue;
+            }
+            if rc != ffi::SQLITE_OK {
+                break;
+            }
+        }
+        let finish = unsafe { ffi::sqlite3_backup_finish(backup) };
+        unsafe { ffi::sqlite3_close(dst) };
+        if rc == ffi::SQLITE_DONE && finish == ffi::SQLITE_OK {
+            Ok(())
+        } else {
+            Err(format!("backup rc={rc} finish={finish}"))
+        }
+    }
+
+    fn migrate(&self) -> Result<(), String> {
+        self.exec("CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_id TEXT UNIQUE,
+            platform TEXT NOT NULL,
+            adapter TEXT,
+            login_id TEXT,
+            self_id TEXT,
+            channel_id TEXT NOT NULL,
+            group_id TEXT,
+            user_id TEXT,
+            message_id TEXT,
+            text TEXT,
+            payload TEXT,
+            timestamp INTEGER,
+            received_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_messages_channel_time ON messages(channel_id, timestamp);
+        CREATE INDEX IF NOT EXISTS idx_messages_group_time ON messages(group_id, timestamp);
+        CREATE TABLE IF NOT EXISTS daily_stats (
+            day TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            group_id TEXT,
+            user_id TEXT NOT NULL,
+            count INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (day, platform, channel_id, user_id)
+        );")?;
+        Ok(())
+    }
+
+    fn migrate_rest(&self) -> Result<(), String> {
+        self.exec("CREATE TABLE IF NOT EXISTS receipts (
+            receipt_id TEXT PRIMARY KEY,
+            op_id TEXT,
+            plugin_id TEXT,
+            feature TEXT,
+            generation INTEGER,
+            channel_id TEXT,
+            group_id TEXT,
+            login_id TEXT,
+            platform TEXT,
+            actor TEXT,
+            call_chain TEXT,
+            status TEXT,
+            message_ids TEXT,
+            detail TEXT,
+            created_at INTEGER,
+            updated_at INTEGER
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_op ON receipts(op_id) WHERE op_id IS NOT NULL AND op_id != '';
+        CREATE TABLE IF NOT EXISTS kv (
+            feature TEXT NOT NULL,
+            plugin_id TEXT NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (feature, key)
+        );
+        CREATE TABLE IF NOT EXISTS tasks (
+            id TEXT PRIMARY KEY,
+            plugin_id TEXT NOT NULL,
+            feature TEXT NOT NULL,
+            generation INTEGER NOT NULL,
+            login_id TEXT,
+            channel_id TEXT,
+            payload TEXT,
+            every_seconds INTEGER NOT NULL,
+            next_run INTEGER NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER,
+            updated_at INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS audit (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts INTEGER NOT NULL,
+            actor TEXT,
+            action TEXT NOT NULL,
+            detail TEXT
+        );
+        ")?;
+        Ok(())
+    }
+}
+
+impl Drop for Db {
+    fn drop(&mut self) {
+        unsafe { ffi::sqlite3_close(self.raw) };
+    }
+}

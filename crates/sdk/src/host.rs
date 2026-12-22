@@ -1,0 +1,289 @@
+use crate::types::Receipt;
+use acumen_proto::{Frame, MAX_QUEUE_BYTES, Manifest, ProtoError};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use tokio::sync::{mpsc, oneshot};
+
+pub struct PendingCall {
+    pub tx: oneshot::Sender<Result<Value, ProtoError>>,
+    pub cancel: Arc<AtomicBool>,
+}
+
+pub struct HostClient {
+    writer: mpsc::Sender<Vec<u8>>,
+    pending: Mutex<HashMap<u64, PendingCall>>,
+    next_id: AtomicU64,
+    queued_bytes: AtomicU64,
+}
+
+impl HostClient {
+    pub fn new(writer: mpsc::Sender<Vec<u8>>) -> Self {
+        Self {
+            writer,
+            pending: Mutex::new(HashMap::new()),
+            next_id: AtomicU64::new(1),
+            queued_bytes: AtomicU64::new(0),
+        }
+    }
+
+    pub fn queue_bytes(&self) -> u64 {
+        self.queued_bytes.load(Ordering::Relaxed)
+    }
+
+    pub fn next_request_id(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+    pub async fn request(&self, method: &str, params: Value, timeout_ms: u64) -> Result<Value, ProtoError> {
+        let id = self.next_request_id();
+        let (tx, rx) = oneshot::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.pending.lock().unwrap().insert(id, PendingCall { tx, cancel: cancel.clone() });
+        let frame = Frame::Request { id, method: method.to_string(), params, deadline_ms: timeout_ms };
+        let bytes = acumen_proto::encode_frame(&frame).map_err(|e| ProtoError::new("encode", e.to_string()))?;
+        if self.queued_bytes.load(Ordering::Relaxed) + bytes.len() as u64 > MAX_QUEUE_BYTES as u64 {
+            self.pending.lock().unwrap().remove(&id);
+            return Err(ProtoError::retryable("backpressure", "host queue is full"));
+        }
+        self.queued_bytes.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        if self.writer.send(bytes).await.is_err() {
+            self.pending.lock().unwrap().remove(&id);
+            return Err(ProtoError::new("closed", "host pipe closed"));
+        }
+        let result = tokio::time::timeout(std::time::Duration::from_millis(timeout_ms), rx).await;
+        match result {
+            Ok(Ok(value)) => value,
+            Ok(Err(_)) => Err(ProtoError::new("closed", "pending call dropped")),
+            Err(_) => {
+                cancel.store(true, Ordering::Relaxed);
+                self.pending.lock().unwrap().remove(&id);
+                let _ = self.writer.try_send(acumen_proto::encode_frame(&Frame::Cancel { id, reason: Some("timeout".into()) }).unwrap_or_default());
+                Err(ProtoError::retryable("timeout", "host call timed out"))
+            }
+        }
+    }
+
+    pub fn resolve(&self, id: u64, value: Result<Value, ProtoError>) {
+        if let Some(p) = self.pending.lock().unwrap().remove(&id) {
+            let _ = p.tx.send(value);
+        }
+    }
+
+    pub fn cancel_pending(&self, id: u64) {
+        if let Some(p) = self.pending.lock().unwrap().remove(&id) {
+            p.cancel.store(true, Ordering::Relaxed);
+            let _ = p.tx.send(Err(ProtoError::new("cancelled", "request cancelled by host")));
+        }
+    }
+
+    pub fn release_bytes(&self, n: u64) {
+        let now = self.queued_bytes.load(Ordering::Relaxed);
+        self.queued_bytes.store(now.saturating_sub(n), Ordering::Relaxed);
+    }
+}
+
+#[derive(Clone)]
+pub struct PluginContext {
+    client: Arc<HostClient>,
+    manifest: Arc<Manifest>,
+    config: Arc<std::sync::RwLock<Value>>,
+    feature: String,
+    generation: u64,
+    permissions: Vec<String>,
+    instance: Value,
+    token: Option<String>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl PluginContext {
+    pub fn new(
+        client: Arc<HostClient>,
+        manifest: Arc<Manifest>,
+        config: Arc<std::sync::RwLock<Value>>,
+        feature: String,
+        generation: u64,
+        permissions: Vec<String>,
+        instance: Value,
+    ) -> Self {
+        Self { client, manifest, config, feature, generation, permissions, instance, token: None, cancel: Arc::new(AtomicBool::new(false)) }
+    }
+
+    pub fn scoped(&self, token: String) -> Self {
+        let mut next = self.clone_for_request();
+        next.token = Some(token);
+        next
+    }
+
+    fn clone_for_request(&self) -> Self {
+        Self {
+            client: self.client.clone(),
+            manifest: self.manifest.clone(),
+            config: self.config.clone(),
+            feature: self.feature.clone(),
+            generation: self.generation,
+            permissions: self.permissions.clone(),
+            instance: self.instance.clone(),
+            token: self.token.clone(),
+            cancel: self.cancel.clone(),
+        }
+    }
+
+    pub fn config(&self) -> Value {
+        self.config.read().unwrap().clone()
+    }
+
+    pub fn has_permission(&self, perm: &str) -> bool {
+        self.permissions.iter().any(|p| p == perm)
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
+
+    pub async fn call(&self, method: &str, mut params: Value) -> Result<Value, ProtoError> {
+        if let Some(token) = &self.token {
+            if let Some(obj) = params.as_object_mut() {
+                obj.insert("token".to_string(), json!(token));
+            }
+        }
+        self.client.request(method, params, 30_000).await
+    }
+
+    pub async fn call_timeout(&self, method: &str, mut params: Value, timeout_ms: u64) -> Result<Value, ProtoError> {
+        if let Some(token) = &self.token {
+            if let Some(obj) = params.as_object_mut() {
+                obj.insert("token".to_string(), json!(token));
+            }
+        }
+        self.client.request(method, params, timeout_ms).await
+    }
+
+    pub async fn send_text(&self, text: &str) -> Result<Receipt, ProtoError> {
+        let value = self.call("send_message", json!({ "text": text })).await?;
+        serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
+    }
+
+    pub async fn send_to(&self, channel_id: &str, text: &str, reply_to: Option<&str>) -> Result<Receipt, ProtoError> {
+        let value = self.call("send_message", json!({ "channel_id": channel_id, "text": text, "reply_to": reply_to })).await?;
+        serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
+    }
+
+    pub async fn kv_get(&self, key: &str) -> Result<Option<Value>, ProtoError> {
+        let v = self.call("kv_get", json!({ "key": key })).await?;
+        Ok(v.get("value").cloned().filter(|x| !x.is_null()))
+    }
+
+    pub async fn kv_set(&self, key: &str, value: Value) -> Result<(), ProtoError> {
+        self.call("kv_set", json!({ "key": key, "value": value })).await?;
+        Ok(())
+    }
+
+    pub async fn kv_del(&self, key: &str) -> Result<(), ProtoError> {
+        self.call("kv_del", json!({ "key": key })).await?;
+        Ok(())
+    }
+
+    pub async fn http_get(&self, url: &str, max_bytes: usize) -> Result<Value, ProtoError> {
+        self.call_timeout("http_get", json!({ "url": url, "max_bytes": max_bytes }), 25_000).await
+    }
+
+    pub async fn schedule_set(&self, id: &str, every_seconds: u64, payload: Value) -> Result<Value, ProtoError> {
+        self.call("schedule_set", json!({ "id": id, "every_seconds": every_seconds, "payload": payload })).await
+    }
+
+    pub async fn schedule_set_for(&self, id: &str, every_seconds: u64, channel_id: &str, group_id: Option<&str>, payload: Value) -> Result<Value, ProtoError> {
+        self.call("schedule_set", json!({ "id": id, "every_seconds": every_seconds, "channel_id": channel_id, "group_id": group_id, "payload": payload })).await
+    }
+
+    pub async fn schedule_cancel(&self, id: &str) -> Result<(), ProtoError> {
+        self.call("schedule_cancel", json!({ "id": id })).await?;
+        Ok(())
+    }
+
+    pub async fn history_query(&self, params: Value) -> Result<Value, ProtoError> {
+        self.call("history_query", params).await
+    }
+
+    pub async fn matcher_wait(&self, group_id: Option<&str>, user_id: Option<&str>, timeout_ms: u64) -> Result<Option<Value>, ProtoError> {
+        let v = self.call_timeout("matcher_wait", json!({ "group_id": group_id, "user_id": user_id, "timeout_ms": timeout_ms }), timeout_ms + 2000).await?;
+        Ok(v.get("event").cloned().filter(|x| !x.is_null()))
+    }
+
+    pub async fn panel_action(&self, panel: &str, action: &str, params: Value) -> Result<Value, ProtoError> {
+        self.call("panel_action", json!({ "panel": panel, "action": action, "params": params })).await
+    }
+
+    pub fn log(&self, level: &str, message: &str) {
+        let _ = self.client.notify_log(level, message);
+    }
+}
+
+impl HostClient {
+    pub fn notify_log(&self, level: &str, message: &str) -> Result<(), ProtoError> {
+        let frame = Frame::Log { level: level.to_string(), message: message.to_string() };
+        let bytes = acumen_proto::encode_frame(&frame).map_err(|e| ProtoError::new("encode", e.to_string()))?;
+        self.writer.try_send(bytes).map_err(|_| ProtoError::retryable("backpressure", "log queue full"))
+    }
+}
+
+impl PluginContext {
+    pub(crate) fn with_config(&self, config: Arc<std::sync::RwLock<Value>>) -> Self {
+        let mut next = self.clone_for_request();
+        next.config = config;
+        next
+    }
+
+    pub(crate) fn for_request(&self, token: String) -> Self {
+        let mut next = self.clone_for_request();
+        next.token = Some(token);
+        next.cancel = Arc::new(AtomicBool::new(false));
+        next
+    }
+
+    pub(crate) fn cancel_flag(&self) -> Arc<AtomicBool> {
+        self.cancel.clone()
+    }
+}
+
+impl HostClient {
+    pub async fn send_frame(&self, frame: &Frame) -> Result<(), ProtoError> {
+        let bytes = acumen_proto::encode_frame(frame).map_err(|e| ProtoError::new("encode", e.to_string()))?;
+        if bytes.len() > MAX_QUEUE_BYTES {
+            return Err(ProtoError::new("too_large", "frame exceeds queue budget"));
+        }
+        self.writer.send(bytes).await.map_err(|_| ProtoError::new("closed", "host pipe closed"))
+    }
+}
+
+impl PluginContext {
+    pub(crate) fn set_cancel(&mut self, flag: Arc<AtomicBool>) {
+        self.cancel = flag;
+    }
+
+    pub(crate) fn set_config_value(&self, value: Value) {
+        *self.config.write().unwrap() = value;
+    }
+}
+
+impl PluginContext {
+    pub fn manifest_id(&self) -> &str {
+        &self.manifest.id
+    }
+
+    pub fn feature(&self) -> &str {
+        &self.feature
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn instance_info(&self) -> &Value {
+        &self.instance
+    }
+}

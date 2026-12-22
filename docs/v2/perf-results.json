@@ -1,0 +1,92 @@
+{
+  "build_host_noop_s": 0.4252102080063196,
+  "check_host_s": 11.115484163005021,
+  "test_proto_sdk_s": 1.7563173429953167,
+  "build_release_warm_s": 0.2881740619923221,
+  "edit_echo_build_s": [
+    0.49168072899919935,
+    0.49727317701035645,
+    0.4643403119989671,
+    0.4079981249960838,
+    0.44463973899837583
+  ],
+  "edit_echo_build_median_s": 0.4643403119989671,
+  "host_binary_unchanged_by_plugin_build": true,
+  "sizes_bytes": {
+    "debug_host": 80582816,
+    "release_host": 16181992,
+    "release_echo": 2324624
+  },
+  "dev_edit_live_s": [
+    0.9743887499935227,
+    1.1457595310057513,
+    0.98063973900571,
+    1.0146097390097566,
+    0.9755381240101997,
+    1.0023700519959675,
+    0.9926666139945155,
+    0.994457134991535,
+    1.0003509889938869,
+    1.0914473439916037
+  ],
+  "dev_edit_live_median_s": 0.9974040619927109,
+  "dev_save_to_reply_s": [
+    0.9908180719939992,
+    1.162043802003609,
+    0.9977417710033478,
+    1.0306014050001977,
+    0.9898859890090534,
+    1.0207701039907988,
+    1.0065794270049082,
+    1.0127031769952737,
+    1.0216567710012896,
+    1.1079824999906123
+  ],
+  "dev_save_to_reply_median_s": 1.0167366404930362,
+  "dev_save_to_reply_p95_s": 1.162043802003609,
+  "dev_save_to_reply_p99_s": 1.162043802003609,
+  "reply_latency_ms": {
+    "n": 60,
+    "p50": 13.07049450406339,
+    "p95": 22.035625006537884,
+    "p99": 23.840676993131638
+  },
+  "ui_asset_edit_visible_s": [
+    0.0015371350018540397,
+    0.0011617709969868883,
+    0.0012434889940777794,
+    0.0013000000035390258,
+    0.0013452080020215362,
+    0.001156250000349246,
+    0.0010347390052629635,
+    0.0011217189894523472,
+    0.0008098440011963248,
+    0.0013166670105420053
+  ],
+  "ui_asset_edit_visible_median_s": 0.0012026299955323339,
+  "ui_asset_edit_rust_compiles": 0,
+  "help_manifest_edit_visible_s": 0.4222255210042931,
+  "help_manifest_edit_rust_compiles": 0,
+  "help_manifest_edit_no_compile_logged": true,
+  "dev_invariants": {
+    "host_pid": 8877,
+    "host_pid_unchanged": true,
+    "mock_clients": 1,
+    "mock_identified": 1,
+    "satori_connections_online": 1,
+    "host_binary_sha256_unchanged": true
+  },
+  "memory_pss_kb": {
+    "host": 10319,
+    "mock": 5381,
+    "plugin_workers": {
+      "echo": 2839
+    }
+  },
+  "memory_pss_total_kb": 18539,
+  "process_counts": {
+    "host": 1,
+    "mock": 1,
+    "workers": 1
+  }
+}

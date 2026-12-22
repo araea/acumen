@@ -1,0 +1,253 @@
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use tokio::sync::broadcast;
+
+struct MockState {
+    platform: String,
+    adapter: String,
+    self_id: String,
+    token: String,
+    sn: AtomicU64,
+    out_seq: AtomicU64,
+    clients: AtomicU64,
+    identified: AtomicU64,
+    events: AtomicU64,
+    tx: broadcast::Sender<Value>,
+    outbox: Mutex<Vec<Value>>,
+    messages: Mutex<Vec<Value>>,
+    session_id: String,
+}
+
+async fn ws_handler(ws: WebSocketUpgrade, State(st): State<Arc<MockState>>) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_ws(socket, st))
+}
+
+async fn handle_ws(socket: WebSocket, st: Arc<MockState>) {
+    let (mut sink, mut stream) = socket.split();
+    st.clients.fetch_add(1, Ordering::Relaxed);
+    let identified = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            match stream.next().await {
+                Some(Ok(Message::Text(text))) => {
+                    let Ok(value) = serde_json::from_str::<Value>(&text) else { return false; };
+                    if value.get("op").and_then(Value::as_i64) == Some(3) {
+                        if !st.token.is_empty() {
+                            let token = value.pointer("/body/token").and_then(Value::as_str).unwrap_or("");
+                            if token != st.token { return false; }
+                        }
+                        return true;
+                    }
+                }
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return false,
+                _ => {}
+            }
+        }
+    }).await.unwrap_or(false);
+    if !identified {
+        st.clients.fetch_sub(1, Ordering::Relaxed);
+        let _ = sink.close().await;
+        return;
+    }
+    st.identified.fetch_add(1, Ordering::Relaxed);
+    let ready = json!({
+        "op": 4,
+        "body": {
+            "logins": [{
+                "user": {"id": st.self_id, "name": "mock-bot"},
+                "platform": st.platform, "adapter": st.adapter, "status": 1,
+            }],
+            "mock": {"session_id": st.session_id},
+        }
+    });
+    if sink.send(Message::Text(ready.to_string().into())).await.is_err() {
+        st.identified.fetch_sub(1, Ordering::Relaxed);
+        st.clients.fetch_sub(1, Ordering::Relaxed);
+        return;
+    }
+    let mut rx = st.tx.subscribe();
+    loop {
+        tokio::select! {
+            event = rx.recv() => {
+                match event {
+                    Ok(event) => {
+                        let frame = json!({"op": 0, "body": event});
+                        if sink.send(Message::Text(frame.to_string().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                }
+            }
+            incoming = stream.next() => {
+                match incoming {
+                    Some(Ok(Message::Text(text))) => {
+                        let Ok(value) = serde_json::from_str::<Value>(&text) else { continue; };
+                        let op = value.get("op").and_then(Value::as_i64);
+                        if op == Some(1) {
+                            let pong = json!({"op": 2, "body": {}});
+                            let _ = sink.send(Message::Text(pong.to_string().into())).await;
+                        }
+                    }
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+    st.identified.fetch_sub(1, Ordering::Relaxed);
+    st.clients.fetch_sub(1, Ordering::Relaxed);
+    let _ = sink.close().await;
+}
+
+async fn mock_event(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let group = body.get("group_id").and_then(Value::as_str).map(str::to_string);
+    let channel_id = body.get("channel_id").and_then(Value::as_str).map(str::to_string)
+        .or_else(|| group.clone()).unwrap_or_else(|| "group-1".into());
+    let user_id = body.get("user_id").and_then(Value::as_str).unwrap_or("user-1").to_string();
+    let text = body.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+    let event_type = body.get("type").and_then(Value::as_str).unwrap_or("message-created").to_string();
+    let message_id = body.get("message_id").and_then(Value::as_str).map(str::to_string)
+        .unwrap_or_else(|| format!("msg-{}", st.sn.load(Ordering::Relaxed) + 1));
+    let sn = st.sn.fetch_add(1, Ordering::Relaxed) + 1;
+    let timestamp = crate::now_ms();
+    let mut event = json!({
+        "sn": sn,
+        "type": event_type,
+        "timestamp": timestamp,
+        "login": {
+            "user": {"id": st.self_id, "name": "mock-bot"},
+            "platform": st.platform, "adapter": st.adapter
+        },
+        "user": {"id": user_id, "name": "tester"},
+        "channel": {"id": channel_id, "type": if group.is_some() { 0 } else { 1 }}
+    });
+    if let Some(group) = &group {
+        event["guild"] = json!({"id": group, "name": "测试群"});
+    }
+    if event_type == "message-created" {
+        event["message"] = json!({"id": message_id, "content": text});
+        st.messages.lock().unwrap().push(json!({
+            "id": message_id, "channel_id": channel_id, "user_id": user_id, "content": text, "timestamp": timestamp
+        }));
+    }
+    let _ = st.tx.send(event.clone());
+    st.events.fetch_add(1, Ordering::Relaxed);
+    Json(json!({"ok": true, "sn": sn, "event": event}))
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+async fn v1_message_create(
+    State(st): State<Arc<MockState>>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let id = format!("out-{}", st.out_seq.fetch_add(1, Ordering::Relaxed) + 1);
+    let channel = body.get("channel_id").and_then(Value::as_str).map(str::to_string)
+        .or_else(|| body.get("group_id").and_then(Value::as_str).map(str::to_string))
+        .or_else(|| body.get("user_id").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default();
+    let content = body.get("content").and_then(Value::as_str).map(str::to_string)
+        .or_else(|| body.pointer("/message/0/data/text").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default();
+    let platform = headers.get("satori-platform").and_then(|v| v.to_str().ok()).unwrap_or(&st.platform).to_string();
+    let self_id = headers.get("satori-user-id").and_then(|v| v.to_str().ok()).unwrap_or(&st.self_id).to_string();
+    let record = json!({
+        "id": id, "channel_id": channel, "group_id": body.get("group_id"),
+        "user_id": body.get("user_id"), "content": content,
+        "message_type": body.get("message_type"), "platform": platform,
+        "self_id": self_id, "timestamp": now_ms(), "params": body,
+    });
+    st.messages.lock().unwrap().push(record.clone());
+    st.outbox.lock().unwrap().push(record);
+    Json(json!([{"id": id, "channel_id": channel}]))
+}
+
+async fn v1_message_list(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let channel = body.get("channel_id").and_then(Value::as_str).unwrap_or("");
+    let items: Vec<Value> = st.messages.lock().unwrap().iter()
+        .filter(|m| channel.is_empty() || m.get("channel_id").and_then(Value::as_str) == Some(channel))
+        .cloned().collect();
+    Json(Value::Array(items))
+}
+
+async fn mock_outbox(State(st): State<Arc<MockState>>, Query(q): Query<HashMap<String, String>>) -> impl IntoResponse {
+    let channel = q.get("channel_id").map(String::as_str).unwrap_or("");
+    let items: Vec<Value> = st.outbox.lock().unwrap().iter()
+        .filter(|m| channel.is_empty() || m.get("channel_id").and_then(Value::as_str) == Some(channel))
+        .cloned().collect();
+    Json(json!({"outbox": items}))
+}
+
+async fn mock_state(State(st): State<Arc<MockState>>) -> impl IntoResponse {
+    Json(json!({
+        "platform": st.platform, "self_id": st.self_id,
+        "clients": st.clients.load(Ordering::Relaxed),
+        "identified": st.identified.load(Ordering::Relaxed),
+        "events": st.events.load(Ordering::Relaxed),
+        "sn": st.sn.load(Ordering::Relaxed),
+        "outbox_count": st.outbox.lock().unwrap().len(),
+    }))
+}
+
+async fn mock_reset(State(st): State<Arc<MockState>>) -> impl IntoResponse {
+    st.outbox.lock().unwrap().clear();
+    st.messages.lock().unwrap().clear();
+    Json(json!({"ok": true}))
+}
+
+async fn health() -> impl IntoResponse {
+    Json(json!({"ok": true}))
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let flag = |name: &str, default: &str| -> String {
+        args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| default.to_string())
+    };
+    let listen = flag("--listen", "127.0.0.1:5700");
+    let (tx, _) = broadcast::channel::<Value>(1024);
+    let state = Arc::new(MockState {
+        platform: flag("--platform", "red"),
+        adapter: flag("--adapter", "satori-qq"),
+        self_id: flag("--self-id", "bot-1"),
+        token: flag("--token", ""),
+        sn: AtomicU64::new(0),
+        out_seq: AtomicU64::new(0),
+        clients: AtomicU64::new(0),
+        identified: AtomicU64::new(0),
+        events: AtomicU64::new(0),
+        tx,
+        outbox: Mutex::new(Vec::new()),
+        messages: Mutex::new(Vec::new()),
+        session_id: format!("mock-{}-{}", std::process::id(), now_ms()),
+    });
+    let app = Router::new()
+        .route("/v1/events", get(ws_handler))
+        .route("/v1/message.create", post(v1_message_create))
+        .route("/v1/message.list", post(v1_message_list))
+        .route("/mock/event", post(mock_event))
+        .route("/mock/outbox", get(mock_outbox))
+        .route("/mock/state", get(mock_state))
+        .route("/mock/reset", post(mock_reset))
+        .route("/health", get(health))
+        .with_state(state);
+    let listener = tokio::net::TcpListener::bind(&listen).await?;
+    println!("mock-satori listening on {listen}");
+    axum::serve(listener, app).await?;
+    Ok(())
+}

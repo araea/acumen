@@ -21,9 +21,9 @@ const MAX_PACKED: usize = 128 * 1024 * 1024;
 const MAX_BINARY: u64 = 256 * 1024 * 1024;
 
 /// 管理命令，装到 `$PREFIX/bin/acumen`。
-const CLI: &str = include_str!("../scripts/acumen");
+const CLI: &str = include_str!("../../scripts/acumen");
 /// root 守护，装到 `/data/adb/service.d/acumen.sh`（开机由 KernelSU / Magisk 拉起）。
-const KEEPER: &str = include_str!("../scripts/keeper.sh");
+const KEEPER: &str = include_str!("../../scripts/keeper.sh");
 const KEEPER_PATH: &str = "/data/adb/service.d/acumen.sh";
 
 /// 发布清单的签名公钥（Ed25519）。私钥只在维护者手里（`scripts/release.sh` 用它签名），
@@ -1165,7 +1165,7 @@ mod tests {
     /// 安装脚本与可执行文件里是同一份加速站名单，改一边忘了另一边会让离线安装绕远路。
     #[test]
     fn install_script_uses_the_same_mirrors() {
-        let line = include_str!("../scripts/install.sh")
+        let line = include_str!("../../scripts/install.sh")
             .lines()
             .find(|line| line.trim_start().starts_with("local mirrors="))
             .expect("install.sh 里找不到 mirrors 一行");

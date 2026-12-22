@@ -1,0 +1,461 @@
+mod app;
+mod config;
+mod console;
+mod crypto;
+mod db;
+mod dev;
+mod doctor;
+mod event;
+mod index;
+mod instance;
+mod matcher;
+mod migration;
+mod pipeline;
+mod pkg;
+mod repo_publish;
+mod runtime;
+mod satori;
+mod scheduler;
+mod serve;
+mod services;
+mod trust;
+mod update;
+mod util;
+
+use std::process::ExitCode;
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match run(&args).await {
+        Ok(code) => ExitCode::from(code as u8),
+        Err(error) => {
+            eprintln!("acumen2: {error}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn flag_value(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+}
+
+fn flag(args: &[String], name: &str) -> bool {
+    args.iter().any(|a| a == name)
+}
+
+fn root_arg(args: &[String]) -> Option<String> {
+    flag_value(args, "--root")
+}
+
+fn resolve_instance(args: &[String]) -> Result<instance::Instance, String> {
+    let inst = instance::Instance::resolve(root_arg(args).as_deref())?;
+    inst.init()?;
+    Ok(inst)
+}
+
+
+async fn run(args: &[String]) -> Result<u32, String> {
+    let Some(cmd) = args.first().map(String::as_str) else {
+        return Err("usage: acumen2 <init|status|doctor|list|install|remove|rollback|pack|keygen|dev|serve|console|repo|migrate>".into());
+    };
+    let rest = &args[1..];
+    match cmd {
+        "version" | "--version" => {
+            println!("acumen2 {}", env!("CARGO_PKG_VERSION"));
+            Ok(0)
+        }
+        "keygen" => {
+            let emit = flag_value(rest, "--emit-trust").map(std::path::PathBuf::from);
+            let info = trust::keygen(emit.as_deref())?;
+            println!("{}", serde_json::to_string_pretty(&info).unwrap_or_default());
+            Ok(0)
+        }
+        "dev" => {
+            let feature = rest.iter().find(|a| !a.starts_with("--")).ok_or("dev 需要 <功能ID>，例如 acumen2 dev echo")?;
+            let root = flag_value(rest, "--root");
+            let port = flag_value(rest, "--port").and_then(|p| p.parse::<u16>().ok()).unwrap_or(5781);
+            dev::run(feature, root.as_deref(), port).await?;
+            Ok(0)
+        }
+        "serve" => {
+            let inst = resolve_instance(rest)?;
+            serve::run(inst).await?;
+            Ok(0)
+        }
+        "migrate" => cmd_migrate(rest),
+        "repo" => cmd_repo(rest),
+        "assets" => cmd_assets(rest),
+        "update" => cmd_update(rest).await,
+        "search" => cmd_search(rest),
+        "enable" => cmd_toggle(rest, true),
+        "disable" => cmd_toggle(rest, false),
+        "lock" => cmd_lock(rest, true),
+        "unlock" => cmd_lock(rest, false),
+        "pack" => cmd_pack(rest),
+        "install" => cmd_install(rest),
+        "status" => cmd_status(rest),
+        "list" => cmd_list(rest),
+        "remove" => cmd_remove(rest),
+        "rollback" => cmd_rollback(rest),
+        "init" => cmd_init(rest),
+        "doctor" => cmd_doctor(rest),
+        other => Err(format!("unknown command: {other}")),
+    }
+}
+
+fn cmd_pack(rest: &[String]) -> Result<u32, String> {
+    let manifest_path = flag_value(rest, "--manifest").ok_or("pack 需要 --manifest <清单.json>")?;
+    let out_path = flag_value(rest, "--out").ok_or("pack 需要 --out <文件.apkg>")?;
+    let text = std::fs::read_to_string(&manifest_path).map_err(|e| format!("read manifest: {e}"))?;
+    let mut manifest: acumen_proto::Manifest = serde_json::from_str(&text).map_err(|e| format!("parse manifest: {e}"))?;
+    let mut files: Vec<pkg::PackFile> = Vec::new();
+    if let Some(binary) = flag_value(rest, "--binary") {
+        let entry = flag_value(rest, "--entry").unwrap_or_else(|| manifest.entry.clone());
+        let bytes = std::fs::read(&binary).map_err(|e| format!("read binary {}: {e}", binary))?;
+        files.push(pkg::PackFile { path: entry, bytes, mode: 0o755 });
+    }
+    let mut i = 0;
+    while i < rest.len() {
+        if rest[i] == "--file" {
+            let spec = rest.get(i + 1).ok_or("--file 需要 <源>:<包内路径>")?;
+            let (src, dest) = spec.split_once(':').ok_or("--file 需要 <源>:<包内路径>")?;
+            let bytes = std::fs::read(src).map_err(|e| format!("read {}: {e}", src))?;
+            let mode = if flag(rest, "--exec-file") { 0o755 } else { 0o644 };
+            files.push(pkg::PackFile { path: dest.to_string(), bytes, mode });
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    for res in &mut manifest.resources {
+        if let Some(file) = files.iter().find(|f| f.path == res.path) {
+            res.sha256 = util::sha256_hex(&file.bytes);
+            res.size = file.bytes.len() as u64;
+        }
+    }
+    if let Some(kind) = flag_value(rest, "--kind").or_else(|| flag_value(rest, "--asset-kind")) {
+        let _ = kind;
+    }
+    let seed = trust::load_seed("publisher")?;
+    let public = crypto::public_from_seed(&seed)?;
+    let key_id = crypto::key_id(&public);
+    let bytes = pkg::pack(&manifest, files, &key_id, &seed)?;
+    util::atomic_write(std::path::Path::new(&out_path), &bytes, 0o644)
+        .map_err(|e| format!("write package: {e}"))?;
+    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+        "id": manifest.id,
+        "version": manifest.version,
+        "out": out_path,
+        "size": bytes.len(),
+        "sha256": util::sha256_hex(&bytes),
+        "key_id": key_id,
+    })).unwrap_or_default());
+    Ok(0)
+}
+
+fn cmd_init(rest: &[String]) -> Result<u32, String> {
+    let inst = resolve_instance(rest)?;
+    let path = inst.config_path();
+    if !path.exists() {
+        let cfg = config::HostConfig::default();
+        cfg.save(&path)?;
+    }
+    let _lock = inst.lock()?;
+    let _ = config::HostConfig::load(&path)?;
+    println!("instance ready: {}", inst.root.display());
+    Ok(0)
+}
+
+fn cmd_install(rest: &[String]) -> Result<u32, String> {
+    let file = rest.iter().find(|a| !a.starts_with("--")).ok_or("install 需要 <包文件>")?;
+    let inst = resolve_instance(rest)?;
+    let _lock = inst.lock()?;
+    let mut cfg = config::HostConfig::load(&inst.config_path())?;
+    let mut state = pkg::InstalledState::load(&inst)?;
+    let trust = trust::load_trust(&inst)?;
+    let bytes = std::fs::read(file).map_err(|e| format!("read package {}: {e}", file))?;
+    let outcome = pkg::install_bytes(&inst, &mut state, &mut cfg, &bytes, &trust, "local", flag(rest, "--allow-downgrade"))?;
+    println!("{}", serde_json::to_string_pretty(&outcome).unwrap_or_default());
+    Ok(0)
+}
+
+fn cmd_list(rest: &[String]) -> Result<u32, String> {
+    let inst = resolve_instance(rest)?;
+    let cfg = config::HostConfig::load(&inst.config_path())?;
+    let state = pkg::InstalledState::load(&inst)?;
+    let mut rows = Vec::new();
+    for p in state.packages.values() {
+        rows.push(serde_json::json!({
+            "id": p.id,
+            "version": p.version,
+            "display_name": p.manifest.display_name,
+            "features": p.features,
+            "enabled": p.manifest.feature_ids().iter().map(|f| (f.clone(), cfg.plugin_enabled(f))).collect::<std::collections::BTreeMap<_, _>>(),
+            "previous_versions": p.previous_versions,
+            "source": p.source,
+        }));
+    }
+    println!("{}", serde_json::to_string_pretty(&serde_json::json!({"generation": state.generation, "packages": rows})).unwrap_or_default());
+    Ok(0)
+}
+
+fn cmd_remove(rest: &[String]) -> Result<u32, String> {
+    let id = rest.iter().find(|a| !a.starts_with("--")).ok_or("remove 需要 <包 ID>")?;
+    let inst = resolve_instance(rest)?;
+    let _lock = inst.lock()?;
+    let mut cfg = config::HostConfig::load(&inst.config_path())?;
+    let mut state = pkg::InstalledState::load(&inst)?;
+    let msg = pkg::uninstall(&inst, &mut state, &mut cfg, id)?;
+    println!("{msg}");
+    Ok(0)
+}
+
+fn cmd_rollback(rest: &[String]) -> Result<u32, String> {
+    let id = rest.iter().find(|a| !a.starts_with("--")).ok_or("rollback 需要 <包 ID>")?;
+    let inst = resolve_instance(rest)?;
+    let _lock = inst.lock()?;
+    let mut state = pkg::InstalledState::load(&inst)?;
+    let mut recorded = 0u32;
+    if let Some(pkg) = state.packages.get(id) {
+        if let Ok(db) = db::Db::open(&inst.db_path()) {
+            for feature in pkg.manifest.feature_ids() {
+                let rows = db.query("SELECT value FROM meta WHERE key = ?", &[db::SqlVal::Text(format!("schema:{feature}"))]).unwrap_or_default();
+                if let Some(v) = rows.first().and_then(|r| r.first()).map(|v| v.as_str().parse::<u32>().unwrap_or(0)) {
+                    recorded = recorded.max(v);
+                }
+            }
+        }
+    }
+    let outcome = pkg::rollback_package(&inst, &mut state, id, recorded)?;
+    println!("{}", serde_json::to_string_pretty(&outcome).unwrap_or_default());
+    Ok(0)
+}
+
+fn cmd_doctor(rest: &[String]) -> Result<u32, String> {
+    let inst = resolve_instance(rest)?;
+    let report = doctor::report(&inst);
+    println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+    Ok(if report["ok"].as_bool().unwrap_or(false) { 0 } else { 2 })
+}
+
+fn cmd_repo(rest: &[String]) -> Result<u32, String> {
+    let Some(sub) = rest.first().map(String::as_str) else {
+        return Err("用法: acumen2 repo <init|publish> --dir <仓库目录> [包文件…]".into());
+    };
+    let dir = flag_value(rest, "--dir").ok_or("repo 需要 --dir <仓库目录>")?;
+    match sub {
+        "init" => {
+            let report = repo_publish::repo_init(std::path::Path::new(&dir))?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(0)
+        }
+        "publish" => {
+            let packages: Vec<std::path::PathBuf> = rest.iter().skip(1)
+                .filter(|a| !a.starts_with("--") && **a != dir)
+                .filter(|a| !matches!(rest.iter().position(|x| x == *a), Some(i) if i > 0 && rest[i - 1].starts_with("--")))
+                .map(std::path::PathBuf::from).collect();
+            if packages.is_empty() {
+                return Err("repo publish 需要至少一个 .apkg 文件".into());
+            }
+            let channel = flag_value(rest, "--channel").unwrap_or_else(|| "stable".into());
+            let report = repo_publish::repo_publish(std::path::Path::new(&dir), &packages, &channel)?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(0)
+        }
+        other => Err(format!("unknown repo subcommand: {other}")),
+    }
+}
+
+fn cmd_assets(rest: &[String]) -> Result<u32, String> {
+    let Some(sub) = rest.first().map(String::as_str) else {
+        return Err("用法: acumen2 assets <pack|install> …".into());
+    };
+    match sub {
+        "pack" => {
+            let dir = flag_value(rest, "--dir").ok_or("assets pack 需要 --dir <源目录>")?;
+            let out = flag_value(rest, "--out").ok_or("assets pack 需要 --out <目标目录>")?;
+            let version = flag_value(rest, "--version").unwrap_or_else(|| format!("{}", util::now_secs()));
+            let report = repo_publish::assets_pack(std::path::Path::new(&dir), std::path::Path::new(&out), &version)?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(0)
+        }
+        "install" => {
+            let src = flag_value(rest, "--src").ok_or("assets install 需要 --src <已签名目录>")?;
+            let inst = resolve_instance(rest)?;
+            let report = repo_publish::assets_install(&inst, std::path::Path::new(&src))?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(0)
+        }
+        other => Err(format!("unknown assets subcommand: {other}")),
+    }
+}
+
+async fn cmd_update(rest: &[String]) -> Result<u32, String> {
+    let sub = rest.first().map(String::as_str).unwrap_or("check");
+    match sub {
+        "check" | "refresh" => {
+            let inst = resolve_instance(rest)?;
+            let app = app::App::new(inst)?;
+            let report = update::refresh(&app).await?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(0)
+        }
+        "apply" => {
+            let inst = resolve_instance(rest)?;
+            let app = app::App::new(inst)?;
+            let id = flag_value(rest, "--id");
+            let report = update::apply(&app, id.as_deref(), flag(rest, "--accept-major")).await?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(0)
+        }
+        "catalog" => {
+            let inst = resolve_instance(rest)?;
+            let app = app::App::new(inst)?;
+            let entries = update::catalog(&app)?;
+            println!("{}", serde_json::to_string_pretty(&entries).unwrap_or_default());
+            Ok(0)
+        }
+        "settings" => {
+            let inst = resolve_instance(rest)?;
+            let _lock = inst.lock()?;
+            let mut cfg = config::HostConfig::load(&inst.config_path())?;
+            if let Some(v) = flag_value(rest, "--auto") { cfg.update.auto = v == "true" || v == "1" || v == "on"; }
+            if let Some(v) = flag_value(rest, "--channel") { cfg.update.channel = v; }
+            if let Some(v) = flag_value(rest, "--window-start") { cfg.update.window_start = v; }
+            if let Some(v) = flag_value(rest, "--window-end") { cfg.update.window_end = v; }
+            if let Some(v) = flag_value(rest, "--jitter") { cfg.update.jitter_seconds = v.parse().unwrap_or(cfg.update.jitter_seconds); }
+            if let Some(v) = flag_value(rest, "--interval-minutes") { cfg.update.check_interval_minutes = v.parse().unwrap_or(cfg.update.check_interval_minutes); }
+            if flag(rest, "--repo-clear") { cfg.update.repositories.clear(); }
+            if let Some(v) = flag_value(rest, "--repo") { cfg.update.repositories = vec![v]; }
+            if let Some(v) = flag_value(rest, "--add-repo") { if !cfg.update.repositories.contains(&v) { cfg.update.repositories.push(v); } }
+            cfg.save(&inst.config_path())?;
+            println!("{}", serde_json::to_string_pretty(&cfg.update).unwrap_or_default());
+            Ok(0)
+        }
+        other => Err(format!("unknown update subcommand: {other}（check|apply|catalog|settings）")),
+    }
+}
+
+fn cmd_search(rest: &[String]) -> Result<u32, String> {
+    let query = rest.iter().filter(|a| !a.starts_with("--")).cloned().collect::<Vec<_>>().join(" ").to_lowercase();
+    let inst = resolve_instance(rest)?;
+    let path = inst.state_dir().join("catalog.json");
+    let catalog: serde_json::Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({"packages": []}));
+    let state = pkg::InstalledState::load(&inst)?;
+    let mut rows = Vec::new();
+    for entry in catalog.get("packages").and_then(serde_json::Value::as_array).cloned().unwrap_or_default() {
+        let hay = entry.to_string().to_lowercase();
+        if !query.is_empty() && !hay.contains(&query) { continue; }
+        let id = entry["id"].as_str().unwrap_or("").to_string();
+        let installed = state.packages.get(&id).map(|p| p.version.clone()).or_else(|| state.package_for_feature(&id).map(|p| p.version.clone()));
+        rows.push(serde_json::json!({
+            "id": id, "version": entry["version"], "display_name": entry["display_name"],
+            "summary": entry["summary"], "permissions": entry["permissions"], "size": entry["size"],
+            "installed": installed,
+        }));
+    }
+    println!("{}", serde_json::to_string_pretty(&rows).unwrap_or_default());
+    Ok(0)
+}
+
+fn cmd_toggle(rest: &[String], enabled: bool) -> Result<u32, String> {
+    let feature = rest.iter().find(|a| !a.starts_with("--")).ok_or("需要 <功能ID>")?;
+    let inst = resolve_instance(rest)?;
+    let _lock = inst.lock()?;
+    let state = pkg::InstalledState::load(&inst)?;
+    if state.package_for_feature(feature).is_none() {
+        return Err(format!("功能 {feature} 尚未安装"));
+    }
+    let mut cfg = config::HostConfig::load(&inst.config_path())?;
+    cfg.set_plugin_enabled(feature, enabled);
+    cfg.save(&inst.config_path())?;
+    println!("{} enabled={}", feature, enabled);
+    Ok(0)
+}
+
+fn cmd_lock(rest: &[String], pinned: bool) -> Result<u32, String> {
+    let id = rest.iter().find(|a| !a.starts_with("--")).ok_or("需要 <包ID>")?;
+    let inst = resolve_instance(rest)?;
+    let _lock = inst.lock()?;
+    let mut state = pkg::InstalledState::load(&inst)?;
+    let pkg = state.packages.get_mut(id).ok_or_else(|| format!("包 {id} 未安装"))?;
+    pkg.pinned = pinned;
+    state.save(&inst)?;
+    println!("{} pinned={}", id, pinned);
+    Ok(0)
+}
+
+fn cmd_migrate(rest: &[String]) -> Result<u32, String> {
+    let inst = resolve_instance(rest)?;
+    if flag(rest, "--plan") {
+        let from = flag_value(rest, "--from").ok_or("migrate --plan 需要 --from <旧实例目录>")?;
+        let plan = migration::plan(&inst, std::path::Path::new(&from))?;
+        println!("{}", serde_json::to_string_pretty(&plan).unwrap_or_default());
+        return Ok(0);
+    }
+    if let Some(id) = flag_value(rest, "--apply") {
+        let report = migration::apply(&inst, &id, flag(rest, "--stop-old"))?;
+        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+        return Ok(0);
+    }
+    if flag(rest, "--verify") {
+        let report = migration::verify(&inst)?;
+        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+        return Ok(if report["ok"].as_bool().unwrap_or(false) { 0 } else { 2 });
+    }
+    if flag(rest, "--rollback") {
+        let report = migration::rollback(&inst, flag(rest, "--force"))?;
+        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+        return Ok(0);
+    }
+    Err("用法: acumen2 migrate --from <旧实例目录> --plan | --apply <计划ID> [--stop-old] | --verify | --rollback [--force]".into())
+}
+
+fn cmd_status(rest: &[String]) -> Result<u32, String> {
+    let inst = resolve_instance(rest)?;
+    let state = pkg::InstalledState::load(&inst)?;
+    let cfg = config::HostConfig::load(&inst.config_path())?;
+    let pid_path = inst.run_dir().join("host.pid");
+    let pid = std::fs::read_to_string(&pid_path).ok().and_then(|t| t.trim().parse::<u32>().ok());
+    let alive = pid.map(|p| std::path::Path::new(&format!("/proc/{p}")).exists()).unwrap_or(false);
+    let console = std::fs::read_to_string(inst.state_dir().join("console-url.txt")).unwrap_or_default();
+    let migration = std::fs::read_to_string(inst.state_dir().join("migration.json")).ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let report = doctor::report(&inst);
+    if flag(rest, "--json") {
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "root": inst.root,
+            "host_pid": pid,
+            "host_running": alive,
+            "console_url": console.trim(),
+            "packages": state.packages.values().map(|p| serde_json::json!({
+                "id": p.id, "version": p.version, "pinned": p.pinned,
+                "features": p.features.iter().map(|f| serde_json::json!({"id": f, "enabled": cfg.plugin_enabled(f)})).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "migration": migration,
+            "doctor_ok": report["ok"],
+        })).unwrap_or_default());
+        return Ok(0);
+    }
+    println!("知微 Acumen 2.0 {}", env!("CARGO_PKG_VERSION"));
+    println!("  实例根：{}", inst.root.display());
+    if alive {
+        println!("  ✓ 宿主运行中（PID {}）", pid.unwrap_or(0));
+    } else {
+        println!("  · 宿主未运行");
+    }
+    if !console.trim().is_empty() {
+        println!("  ✓ 控制台 {}", console.trim());
+    }
+    for p in state.packages.values() {
+        let feats: Vec<String> = p.features.iter().map(|f| format!("{}{}", f, if cfg.plugin_enabled(f) { "" } else { "(停用)" })).collect();
+        println!("  · {} v{} [{}]{}", p.id, p.version, feats.join(", "), if p.pinned { " 已锁版" } else { "" });
+    }
+    if let Some(m) = &migration {
+        println!("  · 迁移：{} {}", m["status"].as_str().unwrap_or(""), m["plan_id"].as_str().unwrap_or(""));
+    }
+    println!("  诊断：{}", if report["ok"].as_bool().unwrap_or(false) { "通过" } else { "有告警" });
+    Ok(0)
+}

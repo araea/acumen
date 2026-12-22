@@ -1,0 +1,469 @@
+use crate::app::App;
+use crate::util::{atomic_write, now_secs, sha256_hex};
+use acumen_proto::{canonical_json, Semver};
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use serde_json::{Map, Value, json};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+fn parse_expires(text: &str) -> Result<DateTime<Utc>, String> {
+    DateTime::parse_from_rfc3339(text).map(|d| d.with_timezone(&Utc)).map_err(|e| format!("bad expires {text}: {e}"))
+}
+
+fn check_expiry(signed: &Value, what: &str) -> Result<(), String> {
+    let expires = signed.get("expires").and_then(Value::as_str).ok_or_else(|| format!("{what} missing expires"))?;
+    let when = parse_expires(expires)?;
+    if when <= Utc::now() {
+        return Err(format!("{what} metadata expired at {expires}"));
+    }
+    Ok(())
+}
+
+fn role_keys(root_signed: &Value, role: &str) -> Result<(Map<String, Value>, Vec<String>, usize), String> {
+    let keys = root_signed.pointer("/keys").and_then(Value::as_object).cloned().ok_or("root has no keys")?;
+    let role_obj = root_signed.pointer(&format!("/roles/{role}")).ok_or_else(|| format!("root has no role {role}"))?;
+    let keyids: Vec<String> = role_obj.get("keyids").and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    let threshold = role_obj.get("threshold").and_then(Value::as_u64).unwrap_or(1) as usize;
+    Ok((keys, keyids, threshold))
+}
+
+fn verify_meta(meta: &Value, keys: &Map<String, Value>, keyids: &[String], threshold: usize, what: &str) -> Result<(), String> {
+    let signed = meta.get("signed").ok_or_else(|| format!("{what} has no signed body"))?;
+    let signatures = meta.get("signatures").and_then(Value::as_array).ok_or_else(|| format!("{what} has no signatures"))?;
+    let payload = canonical_json(signed).into_bytes();
+    let mut valid: HashSet<String> = HashSet::new();
+    for sig in signatures {
+        let Some(keyid) = sig.get("keyid").and_then(Value::as_str) else { continue; };
+        if !keyids.iter().any(|k| k == keyid) || valid.contains(keyid) { continue; }
+        let Some(public) = keys.get(keyid).and_then(|k| k.pointer("/keyval/public")).and_then(Value::as_str) else { continue; };
+        if crate::crypto::key_id(public) != keyid { continue; }
+        if let Some(sig_hex) = sig.get("sig").and_then(Value::as_str) {
+            if crate::crypto::verify_bytes(public, &payload, sig_hex).is_ok() {
+                valid.insert(keyid.to_string());
+            }
+        }
+    }
+    if valid.len() >= threshold.max(1) {
+        Ok(())
+    } else {
+        Err(format!("{what}: signature threshold not met ({}/{})", valid.len(), threshold))
+    }
+}
+
+fn verify_role_meta(meta: &Value, root_signed: &Value, role: &str, what: &str) -> Result<(), String> {
+    let (keys, keyids, threshold) = role_keys(root_signed, role)?;
+    verify_meta(meta, &keys, &keyids, threshold, what)
+}
+
+fn repo_list(app: &App) -> Vec<String> {
+    let repos = app.config.read().unwrap().update.repositories.clone();
+    if !repos.is_empty() {
+        return repos;
+    }
+    if let Ok(env_repo) = std::env::var("ACUMEN2_REPO") {
+        if !env_repo.trim().is_empty() {
+            return vec![env_repo.trim().to_string()];
+        }
+    }
+    Vec::new()
+}
+
+async fn fetch_from(base: &str, rel: &str, max: usize) -> Result<Vec<u8>, String> {
+    let base = base.trim_end_matches('/');
+    if let Some(root) = base.strip_prefix("file://") {
+        let path = PathBuf::from(root).join(rel);
+        let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        if bytes.len() > max { return Err("content too large".into()); }
+        return Ok(bytes);
+    }
+    if base.starts_with('/') {
+        let path = PathBuf::from(base).join(rel);
+        let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        if bytes.len() > max { return Err("content too large".into()); }
+        return Ok(bytes);
+    }
+    let url = format!("{base}/{rel}");
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+    let response = client.get(&url).send().await.map_err(|e| format!("GET {url}: {e}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {} for {url}", status.as_u16()));
+    }
+    if let Some(len) = response.content_length() {
+        if len > max as u64 { return Err(format!("{url} too large ({len})")); }
+    }
+    let bytes = response.bytes().await.map_err(|e| format!("read {url}: {e}"))?;
+    if bytes.len() > max { return Err(format!("{url} too large")); }
+    Ok(bytes.to_vec())
+}
+
+async fn fetch_first(repos: &[String], rel: &str, max: usize) -> Result<(Vec<u8>, String), String> {
+    if repos.is_empty() {
+        return Err("没有配置更新源（update.repositories）".into());
+    }
+    let mut last = String::new();
+    for base in repos {
+        match fetch_from(base, rel, max).await {
+            Ok(bytes) => return Ok((bytes, base.clone())),
+            Err(error) => last = format!("{base}: {error}"),
+        }
+    }
+    Err(last)
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
+pub struct TufState {
+    pub root_version: u64,
+    pub timestamp_version: u64,
+    pub snapshot_version: u64,
+    pub targets_version: u64,
+    pub updated_at: i64,
+}
+
+fn tuf_dir(app: &App) -> PathBuf {
+    app.instance.state_dir().join("tuf")
+}
+
+fn read_tuf_state(app: &App) -> TufState {
+    std::fs::read_to_string(tuf_dir(app).join("state.json"))
+        .ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn trusted_root_meta(app: &App) -> Value {
+    std::fs::read_to_string(tuf_dir(app).join("root.json"))
+        .ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .filter(|v| v.get("signed").is_some())
+        .unwrap_or_else(|| app.trust.tuf.clone())
+}
+
+fn targets_entries(targets_signed: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    let Some(map) = targets_signed.get("targets").and_then(Value::as_object) else { return out; };
+    for (name, entry) in map {
+        let custom = entry.get("custom").cloned().unwrap_or(Value::Null);
+        let kind = custom.get("kind").and_then(Value::as_str).unwrap_or("");
+        if kind != "package" {
+            continue;
+        }
+        let sha = entry.pointer("/hashes/sha256").and_then(Value::as_str).unwrap_or("");
+        if sha.len() != 64 { continue; }
+        out.push(json!({
+            "id": custom.get("package_id").and_then(Value::as_str).unwrap_or(name),
+            "version": custom.get("version").and_then(Value::as_str).unwrap_or("0.0.0"),
+            "display_name": custom.get("display_name").and_then(Value::as_str).unwrap_or(""),
+            "summary": custom.get("summary").and_then(Value::as_str).unwrap_or(""),
+            "tagline": custom.get("tagline").and_then(Value::as_str).unwrap_or(""),
+            "features": custom.get("features").cloned().unwrap_or(json!([])),
+            "permissions": custom.get("permissions").cloned().unwrap_or(json!([])),
+            "requires": custom.get("requires").cloned().unwrap_or(json!([])),
+            "channel": custom.get("channel").and_then(Value::as_str).unwrap_or("stable"),
+            "config_version": custom.get("config_version").cloned().unwrap_or(json!(1)),
+            "state_schema": custom.get("state_schema").cloned().unwrap_or(json!(1)),
+            "min_host": custom.get("min_host").cloned().unwrap_or(Value::Null),
+            "size": entry.get("length").and_then(Value::as_u64).unwrap_or(0),
+            "sha256": sha,
+            "filename": custom.get("filename").and_then(Value::as_str).unwrap_or(name),
+            "target": name,
+        }));
+    }
+    out
+}
+
+fn is_not_found(error: &str) -> bool {
+    error.contains("404") || error.contains("No such file") || error.contains("os error 2")
+}
+
+fn check_meta_bytes(bytes: &[u8], meta: &Value, what: &str) -> Result<(), String> {
+    if let Some(len) = meta.get("length").and_then(Value::as_u64) {
+        if bytes.len() as u64 != len {
+            return Err(format!("{what}: length mismatch {} != {len}", bytes.len()));
+        }
+    }
+    if let Some(hash) = meta.pointer("/hashes/sha256").and_then(Value::as_str) {
+        if sha256_hex(bytes) != hash {
+            return Err(format!("{what}: sha256 mismatch"));
+        }
+    }
+    Ok(())
+}
+
+pub async fn refresh(app: &App) -> Result<Value, String> {
+    let repos = repo_list(app);
+    if repos.is_empty() {
+        return Err("没有配置更新源（update.repositories 或 ACUMEN2_REPO）".into());
+    }
+    let mut root_meta = trusted_root_meta(app);
+    let mut root_signed = root_meta.get("signed").cloned().ok_or("trusted root has no signed body")?;
+    if root_signed.get("_type").and_then(Value::as_str) != Some("root") {
+        return Err("trusted root is not root metadata".into());
+    }
+    check_expiry(&root_signed, "root")?;
+    verify_role_meta(&root_meta, &root_signed, "root", "trusted root")?;
+    for _ in 0..10 {
+        let current_version = root_signed.get("version").and_then(Value::as_u64).unwrap_or(1);
+        let next = current_version + 1;
+        let rel = format!("metadata/{next}.root.json");
+        match fetch_first(&repos, &rel, 256 * 1024).await {
+            Ok((bytes, _)) => {
+                let candidate: Value = serde_json::from_slice(&bytes).map_err(|e| format!("root {next}: {e}"))?;
+                let signed = candidate.get("signed").cloned().ok_or("new root missing signed")?;
+                if signed.get("_type").and_then(Value::as_str) != Some("root") || signed.get("version").and_then(Value::as_u64) != Some(next) {
+                    return Err(format!("root {next}: bad type/version"));
+                }
+                check_expiry(&signed, &format!("root {next}"))?;
+                verify_role_meta(&candidate, &root_signed, "root", &format!("root {next} (old keys)"))?;
+                verify_role_meta(&candidate, &signed, "root", &format!("root {next} (new keys)"))?;
+                root_meta = candidate;
+                root_signed = signed;
+            }
+            Err(error) if is_not_found(&error) => break,
+            Err(error) => return Err(error),
+        }
+    }
+    let mut tstate = read_tuf_state(app);
+    let (ts_bytes, _) = fetch_first(&repos, "metadata/timestamp.json", 256 * 1024).await?;
+    let timestamp: Value = serde_json::from_slice(&ts_bytes).map_err(|e| format!("timestamp: {e}"))?;
+    let ts_signed = timestamp.get("signed").cloned().ok_or("timestamp missing signed")?;
+    if ts_signed.get("_type").and_then(Value::as_str) != Some("timestamp") {
+        return Err("timestamp: bad type".into());
+    }
+    verify_role_meta(&timestamp, &root_signed, "timestamp", "timestamp")?;
+    check_expiry(&ts_signed, "timestamp")?;
+    let ts_ver = ts_signed.get("version").and_then(Value::as_u64).ok_or("timestamp version missing")?;
+    if ts_ver < tstate.timestamp_version {
+        return Err(format!("timestamp rollback refused: {ts_ver} < {}", tstate.timestamp_version));
+    }
+    let snap_meta = ts_signed.pointer("/meta/snapshot.json").cloned().ok_or("timestamp has no snapshot meta")?;
+    let snap_ver = snap_meta.get("version").and_then(Value::as_u64).ok_or("snapshot meta version missing")?;
+    let snap_rel = format!("metadata/{snap_ver}.snapshot.json");
+    let (snap_bytes, _) = fetch_first(&repos, &snap_rel, 4 * 1024 * 1024).await?;
+    check_meta_bytes(&snap_bytes, &snap_meta, "snapshot")?;
+    let snapshot: Value = serde_json::from_slice(&snap_bytes).map_err(|e| format!("snapshot: {e}"))?;
+    let snap_signed = snapshot.get("signed").cloned().ok_or("snapshot missing signed")?;
+    if snap_signed.get("_type").and_then(Value::as_str) != Some("snapshot") || snap_signed.get("version").and_then(Value::as_u64) != Some(snap_ver) {
+        return Err("snapshot: bad type/version".into());
+    }
+    verify_role_meta(&snapshot, &root_signed, "snapshot", "snapshot")?;
+    check_expiry(&snap_signed, "snapshot")?;
+    if snap_ver < tstate.snapshot_version {
+        return Err(format!("snapshot rollback refused: {snap_ver} < {}", tstate.snapshot_version));
+    }
+    let tgt_meta = snap_signed.pointer("/meta/targets.json").cloned().ok_or("snapshot has no targets meta")?;
+    let tgt_ver = tgt_meta.get("version").and_then(Value::as_u64).ok_or("targets meta version missing")?;
+    let tgt_rel = format!("metadata/{tgt_ver}.targets.json");
+    let (tgt_bytes, _) = fetch_first(&repos, &tgt_rel, 8 * 1024 * 1024).await?;
+    check_meta_bytes(&tgt_bytes, &tgt_meta, "targets")?;
+    let targets_meta: Value = serde_json::from_slice(&tgt_bytes).map_err(|e| format!("targets: {e}"))?;
+    let targets_signed = targets_meta.get("signed").cloned().ok_or("targets missing signed")?;
+    if targets_signed.get("_type").and_then(Value::as_str) != Some("targets") || targets_signed.get("version").and_then(Value::as_u64) != Some(tgt_ver) {
+        return Err("targets: bad type/version".into());
+    }
+    verify_role_meta(&targets_meta, &root_signed, "targets", "targets")?;
+    check_expiry(&targets_signed, "targets")?;
+    if tgt_ver < tstate.targets_version {
+        return Err(format!("targets rollback refused: {tgt_ver} < {}", tstate.targets_version));
+    }
+    let entries = targets_entries(&targets_signed);
+    let dir = tuf_dir(app);
+    let _ = std::fs::create_dir_all(&dir);
+    let root_ver = root_signed.get("version").and_then(Value::as_u64).unwrap_or(1);
+    atomic_write(&dir.join("root.json"), serde_json::to_string_pretty(&root_meta).unwrap_or_default().as_bytes(), 0o600).map_err(|e| e.to_string())?;
+    atomic_write(&dir.join("timestamp.json"), serde_json::to_string_pretty(&timestamp).unwrap_or_default().as_bytes(), 0o600).map_err(|e| e.to_string())?;
+    atomic_write(&dir.join("snapshot.json"), serde_json::to_string_pretty(&snapshot).unwrap_or_default().as_bytes(), 0o600).map_err(|e| e.to_string())?;
+    atomic_write(&dir.join("targets.json"), serde_json::to_string_pretty(&targets_meta).unwrap_or_default().as_bytes(), 0o600).map_err(|e| e.to_string())?;
+    let new_state = TufState {
+        root_version: root_ver.max(tstate.root_version),
+        timestamp_version: ts_ver.max(tstate.timestamp_version),
+        snapshot_version: snap_ver.max(tstate.snapshot_version),
+        targets_version: tgt_ver.max(tstate.targets_version),
+        updated_at: now_secs(),
+    };
+    atomic_write(&dir.join("state.json"), serde_json::to_string_pretty(&new_state).unwrap_or_default().as_bytes(), 0o600).map_err(|e| e.to_string())?;
+    tstate = new_state;
+    let catalog = json!({"updated_at": tstate.updated_at, "repositories": repos, "packages": entries});
+    atomic_write(&app.instance.state_dir().join("catalog.json"), serde_json::to_string_pretty(&catalog).unwrap_or_default().as_bytes(), 0o600).map_err(|e| e.to_string())?;
+    Ok(json!({
+        "updated": true,
+        "root_version": tstate.root_version,
+        "timestamp_version": tstate.timestamp_version,
+        "snapshot_version": tstate.snapshot_version,
+        "targets_version": tstate.targets_version,
+        "packages": entries,
+    }))
+}
+
+pub fn catalog(app: &App) -> Result<Vec<Value>, String> {
+    let path = app.instance.state_dir().join("catalog.json");
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let value: Value = serde_json::from_str(&text).map_err(|e| format!("parse catalog: {e}"))?;
+    Ok(value.get("packages").and_then(Value::as_array).cloned().unwrap_or_default())
+}
+
+pub fn in_window(start: &str, end: &str) -> bool {
+    if start.is_empty() || end.is_empty() {
+        return true;
+    }
+    let now = chrono::Local::now().format("%H:%M").to_string();
+    if start <= end {
+        now.as_str() >= start && now.as_str() < end
+    } else {
+        now.as_str() >= start || now.as_str() < end
+    }
+}
+
+async fn download_target(repos: &[String], entry: &Value) -> Result<Vec<u8>, String> {
+    let sha = entry.get("sha256").and_then(Value::as_str).ok_or("target has no sha256")?;
+    let filename = entry.get("filename").and_then(Value::as_str).ok_or("target has no filename")?;
+    let size = entry.get("size").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let max = (size + 1024).min(96 * 1024 * 1024);
+    let rel = format!("targets/{sha}.{filename}");
+    let mut last = String::new();
+    for base in repos {
+        match fetch_from(base, &rel, max).await {
+            Ok(bytes) => {
+                if bytes.len() != size {
+                    last = format!("{base}: size mismatch {} != {size}", bytes.len());
+                    continue;
+                }
+                if sha256_hex(&bytes) != sha {
+                    last = format!("{base}: sha256 mismatch");
+                    continue;
+                }
+                return Ok(bytes);
+            }
+            Err(error) => last = format!("{base}: {error}"),
+        }
+    }
+    Err(format!("download {rel} failed: {last}"))
+}
+
+pub async fn apply(app: &Arc<App>, id_filter: Option<&str>, accept_major: bool) -> Result<Value, String> {
+    let entries = catalog(app)?;
+    if entries.is_empty() {
+        return Err("更新目录为空，请先检查更新".into());
+    }
+    let repos = repo_list(app);
+    if repos.is_empty() {
+        return Err("没有配置更新源".into());
+    }
+    let cfg = app.config.read().unwrap().clone();
+    let state = app.state.read().unwrap().clone();
+    let mut sorted = entries;
+    sorted.sort_by(|a, b| {
+        let va = Semver::parse(a["version"].as_str().unwrap_or("0")).unwrap_or(Semver { major: 0, minor: 0, patch: 0 });
+        let vb = Semver::parse(b["version"].as_str().unwrap_or("0")).unwrap_or(Semver { major: 0, minor: 0, patch: 0 });
+        vb.cmp(&va)
+    });
+    let mut seen = HashSet::new();
+    let mut applied = Vec::new();
+    let mut skipped = Vec::new();
+    for entry in sorted {
+        let pkg_id = entry.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        if let Some(filter) = id_filter {
+            if pkg_id != filter {
+                continue;
+            }
+        }
+        if !seen.insert(pkg_id.clone()) {
+            continue;
+        }
+        let version = entry.get("version").and_then(Value::as_str).unwrap_or("0.0.0").to_string();
+        let channel = entry.get("channel").and_then(Value::as_str).unwrap_or("stable");
+        if channel != cfg.update.channel {
+            skipped.push(json!({"id": pkg_id, "version": version, "reason": "channel_mismatch"}));
+            continue;
+        }
+        let installed = state.packages.get(&pkg_id).cloned().or_else(|| state.package_for_feature(&pkg_id).cloned());
+        if let Some(pkg) = &installed {
+            if pkg.pinned {
+                skipped.push(json!({"id": pkg_id, "version": version, "reason": "pinned"}));
+                continue;
+            }
+            let target = Semver::parse(&version).ok_or("bad target version")?;
+            let current = Semver::parse(&pkg.version).ok_or("bad installed version")?;
+            if target <= current {
+                skipped.push(json!({"id": pkg_id, "version": version, "reason": "up_to_date"}));
+                continue;
+            }
+            if target.major != current.major && !accept_major {
+                skipped.push(json!({"id": pkg_id, "version": version, "reason": "major_upgrade_requires_confirmation"}));
+                continue;
+            }
+            let new_perms: Vec<&str> = entry.get("permissions").and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let added: Vec<&str> = new_perms.iter().filter(|p| !pkg.manifest.permissions.contains(&p.to_string())).copied().collect();
+            if !added.is_empty() && !accept_major {
+                skipped.push(json!({"id": pkg_id, "version": version, "reason": "permission_change_requires_confirmation", "added_permissions": added}));
+                continue;
+            }
+            let schema_target = entry.get("state_schema").and_then(Value::as_u64).unwrap_or(1) as u32;
+            let mut recorded = 0u32;
+            for feature in pkg.manifest.feature_ids() {
+                let rows = app.db.query("SELECT value FROM meta WHERE key = ?", &[crate::db::SqlVal::Text(format!("schema:{feature}"))]).unwrap_or_default();
+                if let Some(v) = rows.first().and_then(|r| r.first()).map(|v| v.as_str().parse::<u32>().unwrap_or(0)) {
+                    recorded = recorded.max(v);
+                }
+            }
+            if recorded > schema_target {
+                skipped.push(json!({"id": pkg_id, "version": version, "reason": "schema_irreversible"}));
+                continue;
+            }
+        } else if id_filter.is_none() {
+            skipped.push(json!({"id": pkg_id, "version": version, "reason": "not_installed"}));
+            continue;
+        }
+        match download_target(&repos, &entry).await {
+            Ok(bytes) => match app.install_package(&bytes, "repo", false).await {
+                Ok(outcome) => applied.push(json!({"id": outcome.id, "version": outcome.version, "previous": outcome.previous, "permissions_added": outcome.permissions_added})),
+                Err(error) => skipped.push(json!({"id": pkg_id, "version": version, "reason": "install_failed", "detail": error})),
+            },
+            Err(error) => skipped.push(json!({"id": pkg_id, "version": version, "reason": "download_failed", "detail": error})),
+        }
+    }
+    Ok(json!({"applied": applied, "skipped": skipped}))
+}
+
+pub async fn auto_loop(app: Arc<App>) {
+    let mut last_check: i64 = 0;
+    loop {
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        if app.shutdown.load(Ordering::Relaxed) {
+            break;
+        }
+        let cfg = app.config.read().unwrap().update.clone();
+        if !cfg.auto || repo_list(&app).is_empty() {
+            continue;
+        }
+        let now = now_secs();
+        let interval = cfg.check_interval_minutes.max(1) as i64 * 60 + cfg.jitter_seconds as i64;
+        if now - last_check < interval {
+            continue;
+        }
+        if !in_window(&cfg.window_start, &cfg.window_end) {
+            continue;
+        }
+        last_check = now;
+        match refresh(&app).await {
+            Ok(_) => match apply(&app, None, false).await {
+                Ok(report) => app.log_line(&format!("auto update: {}", report)),
+                Err(error) => app.log_line(&format!("auto update apply failed: {error}")),
+            },
+            Err(error) => app.log_line(&format!("auto update check failed (installed kept): {error}")),
+        }
+    }
+}
+
+pub fn expiry_from_now(days: i64) -> String {
+    (Utc::now() + ChronoDuration::days(days)).format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+pub fn now_utc() -> DateTime<Utc> {
+    Utc::now()
+}

@@ -27,3 +27,5 @@ sorting-ledger*.csv
 
 # 本地构建/发布日志
 /.work
+
+/legacy/dist/

@@ -1,0 +1,37 @@
+{
+  "manifest_version": 1,
+  "id": "ai_news",
+  "version": "2.0.0",
+  "display_name": "AI 资讯",
+  "summary": "按排期抓取 RSS/Atom 资讯源，跨轮次去重后把新条目推送到指定会话",
+  "tagline": "定时抓取并推送 AI 资讯",
+  "section": "feed",
+  "rank": 20,
+  "keywords": ["资讯", "新闻", "RSS", "Atom", "定时推送", "ai_news"],
+  "commands": [],
+  "help_text": "在配置里填 feeds（RSS/Atom 地址）与 targets（会话 ID，可用 group: 或 user: 前缀），插件会按 interval_seconds 定时拉取新条目并推送。",
+  "protocol": {"min": 1, "max": 1},
+  "platform": {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]},
+  "permissions": ["network", "schedule", "kv", "send_message", "log"],
+  "features": ["ai_news"],
+  "requires": [],
+  "config": [
+    {"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "是否启用定时资讯"},
+    {"key": "interval_seconds", "label": "抓取间隔（秒）", "kind": "int", "default": 3600, "min": 30, "max": 604800, "description": "两次抓取之间的秒数"},
+    {"key": "targets", "label": "推送目标", "kind": "list", "default": [], "description": "会话 ID 列表；group:xxx 或 user:xxx 指定类型，裸 ID 按群处理"},
+    {"key": "feeds", "label": "资讯源", "kind": "list", "default": [], "description": "RSS / Atom 地址列表"},
+    {"key": "max_items", "label": "每次最多推送", "kind": "int", "default": 5, "min": 1, "max": 20, "description": "单次推送上限"},
+    {"key": "title", "label": "摘要标题", "kind": "string", "default": "AI 资讯", "description": "推文首行标题"},
+    {"key": "include_summary", "label": "附带摘要", "kind": "bool", "default": true, "description": "条目下附一段纯文本摘要"}
+  ],
+  "subscriptions": [
+    {"hook": "init", "topics": ["init"], "priority": 50},
+    {"hook": "pipeline", "topics": ["schedule.tick"], "priority": 50}
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-ai-news",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "Acumen 2.0 定时资讯迁移包"
+}
