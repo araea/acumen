@@ -469,7 +469,7 @@ fn infer_color(code: &str, contexts: &[&str]) -> Option<PaintStyle> {
                 code: suffix.to_string(),
             });
         }
-        if (suffix == "E69" || suffix == "K48") && common_base(base) {
+        if (suffix == "E69" || suffix == "K48") && (common_base(base) || p_base(base)) {
             let color = if suffix == "E69" {
                 PaintColor::Wine
             } else {
@@ -507,8 +507,8 @@ fn infer_color(code: &str, contexts: &[&str]) -> Option<PaintStyle> {
 }
 
 fn infer_variant(code: &str) -> Option<Variant> {
-    let (base, _) = code_tail(code.trim())?;
-    if p_base(base) {
+    let (base, suffix) = code_tail(code.trim())?;
+    if p_base(base) && suffix == "BD7" {
         Some(Variant::P)
     } else if matches!(base, "6215" | "6216") {
         Some(Variant::Trial)
@@ -2302,11 +2302,19 @@ mod tests {
                 assert_eq!(style.color, PaintColor::HighlightBlack, "{code}");
                 assert_eq!(infer_variant(code), Some(Variant::P), "{code}");
             }
-            // 杠P 编号只映射高亮黑，不把酒红/铂金棕误挂上去。
-            for suffix in ["E69", "K48"] {
-                let code = format!("{base}{suffix}");
-                assert!(infer_color(&code, &[]).is_none(), "{code}");
-                assert_eq!(infer_variant(&code), Some(Variant::P), "{code}");
+            // 三色共用编号；杠P 只跟高亮黑 BD7，酒红 / 铂金棕正常标色不标杠P。
+            for (suffix, name, color) in [
+                ("E69", "酒红", PaintColor::Wine),
+                ("K48", "铂金棕", PaintColor::PlatinumBrown),
+            ] {
+                let short = format!("{base}{suffix}");
+                let full = format!("660839{base}{suffix}");
+                for code in [&short, &full] {
+                    let style = infer_color(code, &[]).expect("普通色应有漆色");
+                    assert_eq!(style.color.name(), name, "{code}");
+                    assert_eq!(style.color, color, "{code}");
+                    assert_eq!(infer_variant(code), None, "{code}");
+                }
             }
         }
     }
