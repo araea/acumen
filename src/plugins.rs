@@ -104,6 +104,8 @@ pub struct Plugin {
     pub section: &'static str,
     /// 一句话说明：这个插件到底做什么
     pub summary: &'static str,
+    /// 总览里的一行短签（十来个字）：`/help` 总览只显示它，完整说明在详情页
+    pub tagline: &'static str,
     /// 同一分区内的先后：数小的排前面（帮助总览与控制台共用）。缺省 50，
     /// 只有「它该排第一」这类个别情况才在注册表里点一下。
     pub rank: u8,
@@ -267,6 +269,7 @@ macro_rules! register_plugins {
                                 migrate_config: <$config as PluginConfig>::migrate,
                                 section: "misc",
                                 summary: "",
+                                tagline: "",
                                 rank: 50,
                                 keywords: &[],
                                 commands: &[],

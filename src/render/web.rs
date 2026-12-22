@@ -39,6 +39,21 @@ pub struct Cmd {
     pub note: String,
     pub aliases: Vec<String>,
 }
+/// 指令索引里的一组：一个插件与它的全部指令。
+pub struct IndexGroup {
+    pub name: String,
+    pub key: String,
+    pub cmds: Vec<Cmd>,
+}
+/// 搜索结果里的一组命中：插件身份、所在分区与匹配到的指令。
+pub struct SearchGroup {
+    pub name: String,
+    pub key: String,
+    pub section: String,
+    pub icon: &'static str,
+    pub tone: &'static str,
+    pub hits: Vec<Cmd>,
+}
 /// 状态：圆点的形状与颜色、读数格的底色都由它定。
 ///
 /// 颜色从来不单独传信息——同一处总有文字（分组标题、徽章、读数标签）说出同一件事，
@@ -131,6 +146,21 @@ pub enum Block {
         pill: Option<(String, bool)>,
         sub: String,
     },
+    /// 帮助卡片的头图：大标题旁可挂状态胶囊，右侧是一枚淡出的品牌标记。
+    Hero {
+        title: String,
+        pill: Option<(String, bool)>,
+        sub: String,
+    },
+    /// 带图标、色调与一句说明的分区头，帮助总览、索引与搜索共用。
+    SectionGuide {
+        title: String,
+        en: String,
+        count: String,
+        icon: &'static str,
+        tone: &'static str,
+        hint: String,
+    },
     /// 标题下的一段导语。
     Lead(String),
     /// 一排读数格。
@@ -154,6 +184,15 @@ pub enum Block {
     /// 模型列表：序号、名称、标签。
     Models(Vec<ModelRow>),
     Cmds(Vec<Cmd>),
+    /// 手册式指令清单：一条一段，指令与别名一行，说明另起一行占满版心。
+    Docs(Vec<Cmd>),
+    /// 全部指令索引：按插件分组，指令压成可折行的等宽小胶囊。
+    CommandIndex(Vec<IndexGroup>),
+    /// 关键词搜索结果：每组一个插件，命中的字在指令、别名与说明里标出来。
+    SearchHits {
+        query: String,
+        groups: Vec<SearchGroup>,
+    },
     /// 紧凑指令格：两列并排，一条指令一格，适合照单查用法。
     CommandGrid(Vec<Cmd>),
     /// 一串可选项（如思考强度档位），当前项高亮。
@@ -229,6 +268,7 @@ fn kicker_en(kicker: &str) -> &str {
     kicker
         .strip_prefix("ACUMEN · ")
         .or_else(|| kicker.strip_prefix("ACUMEN·"))
+        .or_else(|| kicker.strip_prefix("知微 · "))
         .unwrap_or(kicker)
         .trim()
 }
@@ -241,12 +281,73 @@ fn kicker_en(kicker: &str) -> &str {
 ///
 /// 花括号是手册卡的说法（占位符就是一个槽），尖括号留着给别的卡（它们照的是
 /// 指令原文里那对括号），两种都认。
+/// 品牌标记「环抱一粒光」：几何与 `scripts/make-icon.py` / 控制台顶栏同源。
+pub(crate) fn brand_glyph() -> &'static str {
+    r#"<svg class="md-brand-glyph" viewBox="19 19 70 70" aria-hidden="true" focusable="false"><path class="md-brand-ring" d="M50.71 22.67A31.5 31.5 0 1 0 85.33 57.29A6.5 6.5 0 0 0 72.4 55.93A18.5 18.5 0 1 1 52.07 35.6A6.5 6.5 0 0 0 50.71 22.67Z"/><path class="md-brand-bead" d="M70.8 23C71.6 20.3 74.4 20.3 75.2 23C77.1 29.5 78.5 30.9 85 32.8C87.7 33.6 87.7 36.4 85 37.2C78.5 39.1 77.1 40.5 75.2 47C74.4 49.7 71.6 49.7 70.8 47C68.9 40.5 67.5 39.1 61 37.2C58.3 36.4 58.3 33.6 61 32.8C67.5 30.9 68.9 29.5 70.8 23Z"/></svg>"#
+}
+
+/// 把文本转义并在命中查询词的位置套上 `<mark>`。
+///
+/// 与搜索共用同一套归一化：忽略空白、标点、全半角与大小写；回到原文按字符区间
+/// 上标记，所以「排序 打印」也能把原文里的「排序打印」整段标出来。
+pub(crate) fn mark_html(text: &str, query: Option<&str>) -> String {
+    let Some(query) = query else { return esc(text) };
+    let needle: Vec<char> = crate::text::fold(query).chars().collect();
+    if needle.is_empty() {
+        return esc(text);
+    }
+    let mapped = crate::text::fold_map(text);
+    let hay: Vec<char> = mapped.iter().map(|(ch, _, _)| *ch).collect();
+    if hay.len() < needle.len() {
+        return esc(text);
+    }
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    let mut index = 0;
+    while index + needle.len() <= hay.len() {
+        if hay[index..index + needle.len()] == needle[..] {
+            let start = mapped[index].1;
+            let end = mapped[index + needle.len() - 1].2;
+            match ranges.last_mut() {
+                Some(last) if start <= last.1 => last.1 = last.1.max(end),
+                _ => ranges.push((start, end)),
+            }
+            index += needle.len();
+        } else {
+            index += 1;
+        }
+    }
+    if ranges.is_empty() {
+        return esc(text);
+    }
+    let mut out = String::with_capacity(text.len() + 32);
+    let mut last = 0;
+    for (start, end) in ranges {
+        if start > last {
+            out.push_str(&esc(&text[last..start]));
+        }
+        out.push_str(r#"<mark class="md-hit">"#);
+        out.push_str(&esc(&text[start..end]));
+        out.push_str("</mark>");
+        last = end;
+    }
+    if last < text.len() {
+        out.push_str(&esc(&text[last..]));
+    }
+    out
+}
+
 fn command_html(prefix: &str, cmd: &str) -> String {
+    command_html_hl(prefix, cmd, None)
+}
+
+/// 指令写成 HTML：`{名称}`、`[路径]` 这类占位符与照打的字分两种样式；
+/// 搜索卡传入查询词时，同时在照打段与占位符里标出命中的字。
+fn command_html_hl(prefix: &str, cmd: &str, query: Option<&str>) -> String {
     let mut out = String::new();
     let mut literal = String::from(prefix);
     let flush = |literal: &mut String, out: &mut String| {
         if !literal.is_empty() {
-            out.push_str(&esc(literal));
+            out.push_str(&mark_html(literal, query));
             literal.clear();
         }
     };
@@ -270,7 +371,7 @@ fn command_html(prefix: &str, cmd: &str) -> String {
         let end = start + len + close.len_utf8();
         out.push_str(&format!(
             r#"<span class="ph">{}</span>"#,
-            esc(&cmd[start..end])
+            mark_html(&cmd[start..end], query)
         ));
         while chars.peek().is_some_and(|(i, _)| *i < end) {
             chars.next();
@@ -309,6 +410,23 @@ fn html_at(doc: &Doc, stamp: &str) -> String {
                 body.push_str(&format!("<header class=head><div class=heading><h1 class=\"md-title md-type-headline-large md-balance\">{}</h1>{}</div><p class=\"md-subtitle md-type-title-small\">{}</p></header>",
                     esc(title), pill.as_ref().map(|(label, on)| badge(label, if *on { "on" } else { "off" })).unwrap_or_default(), esc(sub)));
             }
+            Block::Hero { title, pill, sub } => body.push_str(&format!(
+                r#"<header class=hero><div class=hero-main><div class=hero-title-row><h1 class="md-title md-type-headline-large md-balance">{}</h1>{}</div><p class="hero-sub md-type-title-small">{}</p></div><span class=hero-mark aria-hidden=true>{}</span></header>"#,
+                esc(title),
+                pill.as_ref().map(|(label, on)| badge(label, if *on { "on" } else { "off" })).unwrap_or_default(),
+                esc(sub),
+                brand_glyph()
+            )),
+            Block::SectionGuide { title, en, count, icon, tone, hint } => body.push_str(&format!(
+                r#"<section class=guide data-tone="{}"><span class=guide-icon aria-hidden=true>{}</span><div class=guide-copy><div class=guide-line><h2 class="md-title md-type-title-medium md-balance">{}</h2>{}{}</div>{}</div></section>"#,
+                esc(tone),
+                super::glyphs::svg(icon),
+                esc(title),
+                if en.is_empty() { String::new() } else { format!("<span class=md-section-en>{}</span>", esc(en)) },
+                if count.is_empty() { String::new() } else { format!("<span class=md-count>{}</span>", esc(count)) },
+                if hint.is_empty() { String::new() } else { format!("<p class=guide-hint>{}</p>", esc(hint)) }
+            )),
+
             Block::Lead(text) => body.push_str(&format!("<p class=\"lead md-type-body-large\">{}</p>", esc(text))),
             Block::Tiles(tiles) => {
                 body.push_str("<div class=\"tiles md-tiles\">");
@@ -351,14 +469,18 @@ fn html_at(doc: &Doc, stamp: &str) -> String {
                 body.push_str("</ul>");
             }
             Block::Items(items) => {
-                body.push_str("<ul class=\"md-seg items\">");
+                body.push_str("<div class=dir>");
                 for item in items {
-                    body.push_str(&format!("<li><div class=item-head><h3 class=item-name>{}</h3><code class=item-key>{}</code>{}</div><p class=item-desc>{}</p></li>",
-                        esc(&item.name), esc(&item.key),
-                        if item.on { String::new() } else { badge("已停用", "off") },
-                        esc(&item.desc)));
+                    body.push_str(&format!(
+                        "<div class=\"dir-row{}\"><span class=dir-dot aria-hidden=true></span><span class=dir-name>{}</span><code class=dir-key>{}</code><span class=dir-desc>{}</span>{}</div>",
+                        if item.on { "" } else { " off" },
+                        esc(&item.name),
+                        esc(&item.key),
+                        esc(&item.desc),
+                        if item.on { String::new() } else { "<span class=dir-off>已停用</span>".to_string() }
+                    ));
                 }
-                body.push_str("</ul>");
+                body.push_str("</div>");
             }
             Block::Cmds(cmds) => {
                 body.push_str("<ol class=\"md-seg commands\">");
@@ -373,6 +495,80 @@ fn html_at(doc: &Doc, stamp: &str) -> String {
                     body.push_str("</li>");
                 }
                 body.push_str("</ol>");
+            }
+            Block::Docs(cmds) => {
+                body.push_str("<ol class=docs>");
+                for cmd in cmds {
+                    body.push_str("<li><div class=doc-head><code class=doc-cmd>");
+                    body.push_str(&command_html(&cmd.prefix, &cmd.cmd));
+                    body.push_str("</code>");
+                    if !cmd.aliases.is_empty() {
+                        body.push_str("<span class=doc-aliases><span>别名</span>");
+                        for alias in &cmd.aliases {
+                            body.push_str(&format!("<code>{}</code>", esc(alias)));
+                        }
+                        body.push_str("</span>");
+                    }
+                    body.push_str("</div>");
+                    if !cmd.note.is_empty() {
+                        body.push_str(&format!("<p class=doc-note>{}</p>", esc(&cmd.note)));
+                    }
+                    body.push_str("</li>");
+                }
+                body.push_str("</ol>");
+            }
+            Block::CommandIndex(groups) => {
+                body.push_str("<div class=index>");
+                for group in groups {
+                    body.push_str(&format!(
+                        "<div class=idx-group><div class=idx-head><h3>{}</h3><code>{}</code><span class=idx-count>{} 条</span></div><div class=idx-cmds>",
+                        esc(&group.name), esc(&group.key), group.cmds.len()
+                    ));
+                    for cmd in &group.cmds {
+                        body.push_str("<span class=idx-item><code class=idx-cmd>");
+                        body.push_str(&command_html(&cmd.prefix, &cmd.cmd));
+                        body.push_str("</code>");
+                        if !cmd.aliases.is_empty() {
+                            body.push_str("<span class=doc-aliases><span>别名</span>");
+                            for alias in &cmd.aliases {
+                                body.push_str(&format!("<code>{}</code>", esc(alias)));
+                            }
+                            body.push_str("</span>");
+                        }
+                        body.push_str("</span>");
+                    }
+                    body.push_str("</div></div>");
+                }
+                body.push_str("</div>");
+            }
+            Block::SearchHits { query, groups } => {
+                body.push_str("<div class=hits>");
+                for group in groups {
+                    body.push_str(&format!(
+                        r#"<div class=hit-group><div class=hit-head><span class=hit-icon data-tone="{}" aria-hidden=true>{}</span><div class=hit-title><h3>{}</h3><code>{}</code></div><span class=hit-sec>{}</span></div><ol class=docs>"#,
+                        esc(group.tone), super::glyphs::svg(group.icon),
+                        mark_html(&group.name, Some(query)), esc(&group.key), esc(&group.section)
+                    ));
+                    for cmd in &group.hits {
+                        body.push_str("<li><div class=doc-head><code class=doc-cmd>");
+                        body.push_str(&command_html_hl(&cmd.prefix, &cmd.cmd, Some(query)));
+                        body.push_str("</code>");
+                        if !cmd.aliases.is_empty() {
+                            body.push_str("<span class=doc-aliases><span>别名</span>");
+                            for alias in &cmd.aliases {
+                                body.push_str(&format!("<code>{}</code>", mark_html(alias, Some(query))));
+                            }
+                            body.push_str("</span>");
+                        }
+                        body.push_str("</div>");
+                        if !cmd.note.is_empty() {
+                            body.push_str(&format!("<p class=doc-note>{}</p>", mark_html(&cmd.note, Some(query))));
+                        }
+                        body.push_str("</li>");
+                    }
+                    body.push_str("</ol></div>");
+                }
+                body.push_str("</div>");
             }
             Block::CommandGrid(cmds) => {
                 body.push_str("<div class=\"md-cmd-grid\">");
@@ -475,9 +671,9 @@ fn html_at(doc: &Doc, stamp: &str) -> String {
         r#"<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:">
-<title>ACUMEN · {title}</title><style>{system}{css}</style></head>
+<title>知微 · {title}</title><style>{system}{css}</style></head>
 <body class="{scheme} md-text" style="width:{width}px"><main class=shot><div class="card md-card">
-<div class=md-eyebrow><div class=md-kicker><span class=md-dot></span>ACUMEN<span class=md-kicker-en>{kicker}</span></div><span class=md-stamp>{stamp}</span></div>
+<div class=md-eyebrow><div class=md-kicker><span class=md-brand>{brand}</span><span class=md-brand-name>知微</span><span class=md-kicker-en>{kicker}</span></div><span class=md-stamp>{stamp}</span></div>
 {body}<footer class=md-foot><div class=md-hint><span>{hint}</span><code>{command}</code></div><p class=md-note>{foot}</p></footer>
 </div></main></body></html>"#,
         system = DESIGN_SYSTEM,
@@ -485,6 +681,7 @@ fn html_at(doc: &Doc, stamp: &str) -> String {
         css = include_str!("../../res/cards/reading.css"),
         width = doc.width,
         kicker = esc(kicker_en(&doc.kicker)),
+        brand = brand_glyph(),
         stamp = esc(stamp),
         hint = esc(&doc.hint.0),
         command = esc(&doc.hint.1),
@@ -640,14 +837,102 @@ pub async fn capture(doc: &Doc, scale: f64, browser_path: Option<&str>) -> Resul
     if let Some(hit) = cache::get(&key) {
         return Ok(hit);
     }
-    let shot = shoot(
+    // 同一张卡同时被几个人要时只渲染一次：先到的当主渲染者，其余等它的结果。
+    let owner = match inflight::join(&key) {
+        inflight::Join::Waiter(receiver) => {
+            let outcome = receiver.await.map_err(|_| anyhow!("卡片渲染中断"))?;
+            return outcome.map_err(anyhow::Error::msg);
+        }
+        inflight::Join::Owner(owner) => owner,
+    };
+    // 从「查缓存未命中」到「登记成主渲染者」之间，前一张可能刚好渲染完并写入缓存。
+    if let Some(hit) = cache::get(&key) {
+        owner.finish(&Ok(hit.clone()));
+        return Ok(hit);
+    }
+    let outcome = match shoot(
         Shot::new(&html(doc), doc.width as u32)
             .scale(scale)
             .browser(browser_path),
     )
-    .await?;
-    cache::put(key, &shot);
-    Ok(shot)
+    .await
+    {
+        Ok(shot) => {
+            cache::put(key, &shot);
+            Ok(shot)
+        }
+        Err(error) => Err(error.to_string()),
+    };
+    owner.finish(&outcome);
+    outcome.map_err(anyhow::Error::msg)
+}
+
+/// 同内容卡片的并发合并：主渲染者未完成前，后来者只等结果不重复开页。
+///
+/// 渲染 future 若被取消（例如请求超时），主渲染者的 [`inflight::Owner`] 在 Drop 时
+/// 摘掉登记并通知等待者，不会把它们悬在半空。
+mod inflight {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex, PoisonError};
+    use tokio::sync::oneshot;
+
+    type Outcome = Result<String, String>;
+    type Waiters = Vec<oneshot::Sender<Outcome>>;
+    static WAITING: LazyLock<Mutex<HashMap<String, Waiters>>> = LazyLock::new(Default::default);
+
+    pub(super) enum Join {
+        Owner(Owner),
+        Waiter(oneshot::Receiver<Outcome>),
+    }
+
+    pub(super) struct Owner {
+        key: String,
+        done: bool,
+    }
+
+    fn waiting() -> std::sync::MutexGuard<'static, HashMap<String, Waiters>> {
+        WAITING.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn join(key: &str) -> Join {
+        let mut map = waiting();
+        if let Some(waiters) = map.get_mut(key) {
+            let (sender, receiver) = oneshot::channel();
+            waiters.push(sender);
+            return Join::Waiter(receiver);
+        }
+        map.insert(key.to_owned(), Vec::new());
+        Join::Owner(Owner {
+            key: key.to_owned(),
+            done: false,
+        })
+    }
+
+    impl Owner {
+        pub(super) fn finish(mut self, outcome: &Outcome) {
+            self.done = true;
+            let waiters = waiting().remove(&self.key);
+            if let Some(waiters) = waiters {
+                for waiter in waiters {
+                    let _ = waiter.send(outcome.clone());
+                }
+            }
+        }
+    }
+
+    impl Drop for Owner {
+        fn drop(&mut self) {
+            if self.done {
+                return;
+            }
+            let waiters = waiting().remove(&self.key);
+            if let Some(waiters) = waiters {
+                for waiter in waiters {
+                    let _ = waiter.send(Err("卡片渲染已中断".into()));
+                }
+            }
+        }
+    }
 }
 
 /// 结构化卡片的成图缓存。
@@ -668,7 +953,9 @@ mod cache {
     use std::sync::{LazyLock, Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
-    pub(super) const CAPACITY: usize = 12;
+    pub(super) const CAPACITY: usize = 32;
+    /// base64 字符串总预算：够放一整套帮助卡与常用回答卡，又不至于把手机内存吃满。
+    pub(super) const MAX_BYTES: usize = 48 * 1024 * 1024;
     pub(super) const TTL: Duration = Duration::from_hours(12);
 
     type Entries = VecDeque<(String, Instant, String)>;
@@ -676,6 +963,10 @@ mod cache {
 
     fn entries() -> std::sync::MutexGuard<'static, Entries> {
         ENTRIES.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn total_bytes(entries: &Entries) -> usize {
+        entries.iter().map(|(_, _, image)| image.len()).sum()
     }
 
     pub(super) fn key(html: &str, scale: f64) -> String {
@@ -698,10 +989,16 @@ mod cache {
     }
 
     pub(super) fn put(key: String, image: &str) {
+        // 单张超过总预算的图不进缓存：存进去也会把别的卡全挤掉，下次照样重出。
+        if image.len() > MAX_BYTES {
+            return;
+        }
         let mut entries = entries();
-        entries.retain(|(k, _, _)| *k != key);
-        while entries.len() >= CAPACITY {
-            entries.pop_front();
+        entries.retain(|(k, at, _)| *k != key && at.elapsed() < TTL);
+        while entries.len() >= CAPACITY || total_bytes(&entries) + image.len() > MAX_BYTES {
+            if entries.pop_front().is_none() {
+                break;
+            }
         }
         entries.push_back((key, Instant::now(), image.to_string()));
     }
@@ -834,5 +1131,62 @@ pub async fn shoot(shot: Shot<'_>) -> Result<String> {
         Ok(Ok(image)) => image,
         Ok(Err(_elapsed)) => Err(anyhow!("网页卡片截图超时（45 秒）")),
         Err(_panic) => Err(anyhow!("浏览器初始化失败")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mark_html_highlights_across_spaces_and_fullwidth() {
+        assert_eq!(
+            mark_html("排序打印 状态", Some("排序 打印")),
+            r#"<mark class="md-hit">排序打印</mark> 状态"#
+        );
+        assert_eq!(
+            mark_html("ＱＲ 扫码", Some("qr")),
+            r#"<mark class="md-hit">ＱＲ</mark> 扫码"#
+        );
+        assert_eq!(mark_html("><script>", Some("script")), "&gt;&lt;<mark class=\"md-hit\">script</mark>&gt;");
+        assert_eq!(mark_html("完整", Some("zzz")), "完整");
+        assert_eq!(mark_html("完整", None), "完整");
+    }
+
+    #[test]
+    fn inflight_merges_waiters_and_releases_on_cancel() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let owner = match inflight::join("k") {
+                inflight::Join::Owner(owner) => owner,
+                inflight::Join::Waiter(_) => panic!("首个应为主渲染者"),
+            };
+            let waiter = match inflight::join("k") {
+                inflight::Join::Waiter(receiver) => receiver,
+                inflight::Join::Owner(_) => panic!("后来者应等待"),
+            };
+            owner.finish(&Ok("图".into()));
+            assert_eq!(waiter.await.unwrap(), Ok("图".into()));
+
+            let cancelled = match inflight::join("k") {
+                inflight::Join::Owner(owner) => owner,
+                inflight::Join::Waiter(_) => panic!("完成登记后应重新成为主渲染者"),
+            };
+            let lingering = match inflight::join("k") {
+                inflight::Join::Waiter(receiver) => receiver,
+                inflight::Join::Owner(_) => panic!("第二个应等待"),
+            };
+            drop(cancelled);
+            assert!(lingering.await.unwrap().is_err(), "主渲染者取消时等待者应收到错误");
+        });
+    }
+
+    #[test]
+    fn command_html_keeps_placeholders_and_escapes() {
+        let html = command_html("/", "排序打印 <范围> [类型] {房间}");
+        assert!(html.contains("<span class=\"ph\">&lt;范围&gt;</span>"));
+        assert!(html.contains("<span class=\"ph\">[类型]</span>"));
+        assert!(html.contains("<span class=\"ph\">{房间}</span>"));
+        assert!(html.starts_with("/排序打印 "));
     }
 }

@@ -89,6 +89,23 @@ pub fn fold(text: &str) -> String {
         .collect()
 }
 
+/// 与 [`fold`] 同一套归一化，但保留每个折叠字符对应的原文字节区间。
+/// 高亮命中时用它把折叠后的匹配位置映射回原文。
+pub fn fold_map(text: &str) -> Vec<(char, usize, usize)> {
+    let mut out = Vec::new();
+    for (index, ch) in text.char_indices() {
+        let end = index + ch.len_utf8();
+        let ch = width(ch);
+        if ch.is_whitespace() || punctuation(ch) || invisible(ch) {
+            continue;
+        }
+        for lower in ch.to_lowercase() {
+            out.push((lower, index, end));
+        }
+    }
+    out
+}
+
 /// 正则比对用的归一化：全角转半角、不分大小写、去掉零宽字符，但保留空白与标点——
 /// 正则里的 `\s*`、`[，,]` 还得对得上。想连空白一起忽略就写折叠后的文本。
 pub fn plain(text: &str) -> String {

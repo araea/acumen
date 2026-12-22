@@ -573,3 +573,36 @@
   border-bottom-left-radius: var(--md-seg-outer);
   border-bottom-right-radius: var(--md-seg-outer);
 }
+
+/* —— 品牌标记与命中高亮 —— */
+/* 标记「环抱一粒光」的控制台同款几何（scripts/make-icon.py）；卡面用内联 SVG，不依赖字体或外链。 */
+.md-brand {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.md-brand-glyph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.md-brand-ring {
+  fill: var(--md-sys-color-primary);
+}
+.md-brand-bead {
+  fill: var(--md-sys-color-glimmer);
+}
+.md-brand-name {
+  color: var(--md-sys-color-on-surface);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.md-hit {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}

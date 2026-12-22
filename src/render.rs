@@ -8,6 +8,7 @@
 
 pub mod canvas;
 pub mod font;
+pub mod glyphs;
 pub mod markdown;
 pub mod math;
 pub mod tokens;

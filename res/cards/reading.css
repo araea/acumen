@@ -16,7 +16,7 @@
 /* 卡面内边距比通用卡面紧一档：手册是「查一条就走」的东西，四周的留白
    不该比内容还占地方。相纸的内边距与底色由 m3e.css 的 `.shot` 给。 */
 .shot > .md-card {
-  padding: var(--md-space-7) var(--md-space-6) var(--md-space-6);
+  padding: var(--md-space-6) var(--md-space-6) var(--md-space-5);
 }
 .card {
   font-family: var(--md-font-plain);
@@ -131,33 +131,7 @@ code {
   margin-top: var(--md-space-6);
 }
 
-/* —— 插件条目 —— */
-/* 名称与配置键同一行，停用的挂一枚徽章靠右；简介另起一行。
-   启用是常态，不挂徽章：二十几条里每条都写「已启用」，真正的例外反而淹没了。
-   总数在页首的读数格里，「没标的都是启用」写在页脚。 */
-.item-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px var(--md-space-3);
-}
-.item-name {
-  font-size: var(--md-type-title-medium-size);
-  line-height: var(--md-type-title-medium-line);
-  font-weight: var(--md-sys-typescale-weight-emphasized);
-  color: var(--md-sys-color-on-surface);
-}
-.item-key {
-  padding: 0 var(--md-space-2);
-  border-radius: var(--md-shape-xs);
-  background: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-type-label-medium-size);
-  line-height: 1.55;
-}
-.item-head .md-badge {
-  margin-left: auto;
-}
+/* —— 指令说明（指令表、档位、步骤与搜索共用） —— */
 .item-desc {
   margin-top: var(--md-space-1);
   color: var(--md-sys-color-on-surface-variant);
@@ -793,3 +767,453 @@ footer {
 .cmd-tile .command { font-size: var(--md-type-body-medium-size); }
 .cmd-tile .item-desc { font-size: var(--md-type-label-medium-size); line-height: 1.5; }
 .shot .section { margin-top: var(--md-space-4); }
+
+
+/* ==================== 手册卡 2.0：头图 / 分区图标 / 紧凑目录 / 手册式指令 / 索引与搜索 ==================== */
+
+/* —— 头图 —— */
+/* 标题抬进一块主色淡层，右侧淡出品牌标记；字压在左边，标记只占右侧留白。 */
+.hero {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: var(--md-space-4);
+  padding: 15px 78px 16px 18px;
+  border-radius: var(--md-shape-l-plus);
+  background: linear-gradient(
+    132deg,
+    color-mix(in srgb, var(--md-sys-color-primary) 13%, var(--md-sys-color-surface-container-low)) 0%,
+    var(--md-sys-color-surface-container-low) 72%
+  );
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 15%, var(--md-sys-color-surface));
+}
+.hero-main {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+}
+.hero-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.hero-title-row h1 {
+  color: var(--md-sys-color-on-surface);
+}
+.hero-sub {
+  margin-top: 5px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 13.5px;
+  line-height: 1.55;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.hero-mark {
+  position: absolute;
+  right: -8px;
+  top: 50%;
+  width: 92px;
+  height: 92px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.hero-mark .md-brand-glyph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.hero-mark .md-brand-ring {
+  fill: color-mix(in srgb, var(--md-sys-color-primary) 13%, transparent);
+}
+.hero-mark .md-brand-bead {
+  fill: color-mix(in srgb, var(--md-sys-color-glimmer) 38%, transparent);
+}
+.hero + .md-tiles {
+  margin-top: 0;
+}
+
+/* —— 分区头：一枚色调图标 + 标题 + 一句人话 —— */
+/* 色调与形状沿用控制台的 section tile 语言：圆环、叶角、斜角与中性方，
+   一眼分出这是哪类功能；颜色只是分组识别，标题文字本身说全了。 */
+.guide {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  margin: var(--md-space-4) 0 var(--md-space-2);
+}
+.guide-icon,
+.hit-icon {
+  --_tone: var(--md-sys-color-primary);
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: color-mix(in srgb, var(--_tone) 14%, var(--md-sys-color-surface-container));
+  color: color-mix(in srgb, var(--_tone) 72%, var(--md-sys-color-on-surface-variant));
+}
+.guide-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+.guide-icon .glyph,
+.hit-icon .glyph {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+.guide[data-tone="chat"] .guide-icon,
+.hit-icon[data-tone="chat"] {
+  --_tone: var(--md-sys-color-tertiary);
+  border-end-start-radius: 4px;
+}
+.guide[data-tone="ai"] .guide-icon,
+.guide[data-tone="data"] .guide-icon,
+.hit-icon[data-tone="ai"],
+.hit-icon[data-tone="data"] {
+  --_tone: var(--md-sys-color-success);
+  border-radius: var(--md-shape-full);
+}
+.guide[data-tone="image"] .guide-icon,
+.guide[data-tone="media"] .guide-icon,
+.hit-icon[data-tone="image"],
+.hit-icon[data-tone="media"] {
+  --_tone: var(--md-sys-color-secondary);
+}
+.guide[data-tone="feed"] .guide-icon,
+.hit-icon[data-tone="feed"] {
+  --_tone: var(--md-sys-color-tertiary);
+  border-radius: var(--md-shape-l) var(--md-shape-xs);
+}
+.guide[data-tone="system"] .guide-icon,
+.guide[data-tone="misc"] .guide-icon,
+.hit-icon[data-tone="system"],
+.hit-icon[data-tone="misc"] {
+  --_tone: var(--md-sys-color-on-surface-variant);
+}
+.guide-copy {
+  min-width: 0;
+}
+.guide-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
+  min-height: 34px;
+}
+.guide-line h2 {
+  color: var(--md-sys-color-on-surface);
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 700;
+}
+.guide-line .md-section-en {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+.guide-line .md-count {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 11px;
+  line-height: 1.65;
+  font-weight: 600;
+}
+.guide-hint {
+  margin-top: 1px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 13px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* —— 总览目录：一插件一行，点 + 名称 + 配置键 + 一行短签 —— */
+/* 左对齐成四条竖线：圆点、名称、配置键、说明；短签放不下时只在说明列里折行。 */
+.dir {
+  padding: 2px 14px;
+  border-radius: var(--md-shape-l);
+  background: var(--md-sys-color-surface-container-low);
+}
+.dir-row {
+  display: grid;
+  grid-template-columns: 9px auto auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 7px;
+  padding: 8px 0;
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
+}
+.dir-row:first-child {
+  border-top: 0;
+}
+.dir-dot {
+  align-self: start;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-sys-color-success) 16%, transparent);
+}
+.dir-row.off .dir-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--md-sys-color-on-surface-variant);
+}
+.dir-name {
+  color: var(--md-sys-color-on-surface);
+  font-size: 15px;
+  line-height: 1.45;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.dir-row.off .dir-name {
+  color: var(--md-sys-color-on-surface-variant);
+}
+.dir-key {
+  padding: 0 4px;
+  border-radius: var(--md-shape-xs);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+.dir-desc {
+  min-width: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 13.5px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.dir-off {
+  padding: 0 6px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 10.5px;
+  line-height: 1.65;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* —— 手册式指令清单：一条一段，指令与别名一行，说明占满版心 —— */
+.docs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.docs > li {
+  padding: 10px 0 11px;
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
+}
+.docs > li:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+.docs > li:last-child {
+  padding-bottom: 6px;
+}
+.doc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+}
+.doc-cmd {
+  color: var(--md-sys-color-primary);
+  font-size: 14.5px;
+  line-height: 1.5;
+  font-weight: 700;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.doc-cmd .ph {
+  color: var(--md-sys-color-on-surface-variant);
+  font-weight: 500;
+}
+.doc-aliases {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 10.5px;
+}
+.doc-aliases > span {
+  letter-spacing: 0.04em;
+}
+.doc-aliases code {
+  padding: 0 6px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 11px;
+  line-height: 1.55;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.doc-note {
+  margin-top: 3px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 13.5px;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+/* —— 全部指令索引：插件一行标题，指令压成可折行的等宽小胶囊 —— */
+.index {
+  display: flex;
+  flex-direction: column;
+  margin-top: 2px;
+}
+.idx-group {
+  padding: 5px 0 6px;
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
+}
+.idx-group:first-child {
+  padding-top: 1px;
+  border-top: 0;
+}
+.idx-group:last-child {
+  padding-bottom: 2px;
+}
+.idx-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 8px;
+  line-height: 1.45;
+}
+.idx-head h3 {
+  color: var(--md-sys-color-on-surface);
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 700;
+}
+.idx-head code {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 11px;
+}
+.idx-count {
+  margin-left: auto;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.idx-cmds {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.75;
+}
+.idx-item {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+.idx-item:not(:last-child)::after {
+  content: "·";
+  margin: 0 6px 0 5px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--md-font-plain);
+  font-weight: 400;
+}
+.idx-cmd {
+  display: inline;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--md-sys-color-primary);
+  font-size: 12.5px;
+  line-height: inherit;
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.idx-cmd .ph {
+  color: var(--md-sys-color-on-surface-variant);
+  font-weight: 500;
+}
+.idx-item .doc-aliases {
+  display: inline;
+  margin-left: 4px;
+  font-size: 10.5px;
+}
+.idx-item .doc-aliases > span {
+  margin-right: 2px;
+}
+.idx-item .doc-aliases code {
+  margin-left: 3px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 11px;
+  line-height: inherit;
+  font-weight: 500;
+  white-space: pre-wrap;
+}
+
+/* —— 指令搜索结果：每个插件一组，命中文字标亮 —— */
+.hits {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 2px;
+}
+.hit-group {
+  padding: 2px 14px 3px;
+  border-radius: var(--md-shape-l);
+  background: var(--md-sys-color-surface-container-low);
+}
+.hit-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 0 4px;
+}
+.hit-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.hit-icon .glyph {
+  width: 17px;
+  height: 17px;
+}
+.hit-title {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 7px;
+  min-width: 0;
+}
+.hit-title h3 {
+  color: var(--md-sys-color-on-surface);
+  font-size: 13.5px;
+  line-height: 1.4;
+  font-weight: 700;
+}
+.hit-title code {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 11px;
+}
+.hit-sec {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.hit-group .docs > li {
+  padding: 8px 0 9px;
+}
+.hit-group .docs > li:first-child {
+  padding-top: 2px;
+}
+.hit-group .docs > li:last-child {
+  padding-bottom: 7px;
+}

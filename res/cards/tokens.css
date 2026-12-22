@@ -664,6 +664,8 @@ body.dark {
   --md-sys-color-primary-tint: color-mix(in srgb, var(--md-sys-color-primary) 7%, transparent);
   --md-sys-color-primary-tint-strong: color-mix(in srgb, var(--md-sys-color-primary) 15%, transparent);
   --md-sys-color-primary-line: color-mix(in srgb, var(--md-sys-color-primary) 34%, transparent);
+  /* 品牌标记右上角那粒光：控制台是 --zw-accent；卡面白底上略压深一档，保持图形对比度 ≥ 3:1。 */
+  --md-sys-color-glimmer: #b07a16;
 }
 
 /* —— 远天排序台漆色（5.3.1 零件汇总同源） ——
