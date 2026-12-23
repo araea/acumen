@@ -1,4 +1,4 @@
-# 知微 Acumen 3.2
+# 知微 Acumen 3.3
 
 群聊机器人。单仓 Rust 虚拟工作区：宿主负责 Satori 协议接入、身份与权限、路由、记录与查询、任务、回执、帮助与管理；业务功能是独立编译、单独签名、按功能选装的跨平台原生可执行包（默认工作区只构建宿主）。3.0 新增宿主托管可恢复后台任务（同群慢模型不阻塞交互）、跨语言协议规范与 Go/Python 参考插件、M3E 控制台任务页、离线路由回放、2.x→3.0 迁移与独立 v3 更新渠道。
 
@@ -34,14 +34,14 @@ target/debug/acumen2 dev echo                 # 隔离实例 + 模拟 Satori + �
 | `acumen2 dev <功能> [--dir <项目>]` / `new-plugin <名> [--dir]` | 开发闭环与独立项目模板 |
 | `acumen2 replay --events <文件> [--compare <实例>]` | 离线脱敏路由回放与升级前后差异 |
 
-3.2/3.1 说明见 [进度](docs/v3/PROGRESS.md)、[GLES](docs/v3/GLES.md)、[协议](docs/v3/PROTOCOL.md)、[SDK](docs/v3/SDK.md)、[性能](docs/v3/PERFORMANCE.md)；2.x 历史文档保留在 [docs/v2/README.md](docs/v2/README.md)。
+3.3/3.2/3.1 说明见 [进度](docs/v3/PROGRESS.md)、[GLES](docs/v3/GLES.md)、[协议](docs/v3/PROTOCOL.md)、[SDK](docs/v3/SDK.md)、[性能](docs/v3/PERFORMANCE.md)；2.x 历史文档保留在 [docs/v2/README.md](docs/v2/README.md)。
 
 ## 现状边界
 
 - 已完成并验收：工作区/协议/SDK、按需进程与代次热替换、发送权与回执（失败重试与对账页）、SQLite 历史、Satori 重连与游标、TUF 仓与更新器、一次性定时器、验签控制台资源与 M3E 界面（含签名资源页）、迁移预览/备份/切换/回退、隔离端到端/故障注入与界面检查。
 - 已迁移签名插件（28 个）：echo、repeater、ai_news、help、gles、welcome、keyword_guard、anti_recall、stats、channel_info、group_title、essence、sticker、recall、autoreply、live_remind、media、image_split、gif、lurker、wordcloud、qr_scan、markdown、webshot、video_parse、song、oai、ambient。
 - 路由与调度：订阅可声明宿主路由条件（command_only、keywords_any/exclude_keywords、media_any、links_only、reply_only、mentions_self、platforms/logins、config_groups_key），宿主按 hook/topic 建原子替换索引；纯命令只投归属插件，观察订阅（observe）进每功能有界 FIFO 队列，慢插件不阻塞主链路。进程预算按内存与已装包数自适应，保留 ACUMEN2_MAX_WORKERS、ACUMEN2_IDLE_TTL_MS、ACUMEN2_OBSERVE_QUEUE、ACUMEN2_OBSERVE_TIMEOUT_MS、ACUMEN2_EVENT_TIMEOUT_MS；同插件并发冷启动合并，换载/禁用/升级/卸载先排空在途 RPC。/api/state 暴露 dispatch/routing/budget 指标。
-- 1.x 业务已全部有 3.0 包；管理面 ctl/logger/recorder/restart/meta_filter 由宿主与控制台接管，phone 通知由宿主 notify 覆盖。oai 房间对话已改为宿主可恢复后台任务（打断/追加/取消/重启恢复），web/full 房间已接入联网搜索与网页读取工具（web_search/web_fetch）；ambient 已接高峰模型切换/休眠与确定性世界·心情状态；video_parse 的 B 站取片已支持原生 API（DASH + 安全重定向 + FFmpeg 合流）并保留 yt-dlp 回退；GLES 已在 3.2.0 按 1.x 全量恢复（卡片图/报告/纸单目录/打印包/App 状态联动/控制台面板）；终端/文件工具沙箱、语音视觉/媒体生成、ambient 群管/复盘/扫群、song 登录与更多音源等仍未补齐，清单见 [docs/v3/PROGRESS.md](docs/v3/PROGRESS.md)。3.3.0 起视频解析已按 1.x 全量恢复并修复 B 站链接/小程序卡被截图问题；统一配置入口（Web/CLI/config.toml）带深度脱敏/校验/自动备份/差异回滚，M3E 控制台补齐全部插件配置、设置、日志、审计、迁移核验与备份页；恢复 `acumen` CLI/别名、9 个快捷指令与 root 常驻守护。一键安装与 V1→V3 一键升级按用户要求推迟。生产已切换到 ~/dev/acumen3（runit 服务 acumen3），旧 ~/dev/acumen2 与 ~/dev/acumen 保留回退。
+- 1.x 业务已全部有 3.0 包；管理面 ctl/logger/recorder/restart/meta_filter 由宿主与控制台接管，phone 通知由宿主 notify 覆盖。oai 房间对话已改为宿主可恢复后台任务（打断/追加/取消/重启恢复），web/full 房间已接入联网搜索与网页读取工具（web_search/web_fetch）；ambient 已接高峰模型切换/休眠与确定性世界·心情状态；video_parse 的 B 站取片已支持原生 API（DASH + 安全重定向 + FFmpeg 合流）并保留 yt-dlp 回退；GLES 已在 3.2.0 按 1.x 全量恢复（卡片图/报告/纸单目录/打印包/App 状态联动/控制台面板）；终端/文件工具沙箱、语音视觉/媒体生成、ambient 群管/复盘/扫群、song 登录与更多音源等仍未补齐，清单见 [docs/v3/PROGRESS.md](docs/v3/PROGRESS.md)。3.3.0 起视频解析已按 1.x 全量恢复并修复 B 站链接/小程序卡被截图问题；统一配置入口（Web/CLI/config.toml）带深度脱敏/校验/自动备份/差异回滚，M3E 控制台补齐全部插件配置、设置、日志、审计、迁移核验与备份页；恢复 `acumen` CLI/别名、9 个快捷指令与 root 常驻守护。一键安装与 V1→V3 一键升级按用户要求推迟。生产运行在 ~/dev/acumen3（runit 服务 acumen3）；旧 1.x/2.x 部署已按用户要求清除，回退依靠迁移前备份与版本锁定。
 - 旧 1.x 安装与说明见 [legacy/README-1.x.md](legacy/README-1.x.md)。
 
 验收脚本：`tests/v3_gles.py` 119、`tests/v3_jobs.py`、 `tests/v3_protocol.py`、 `tests/v3_sdk_dev.py`、 `tests/v3_replay.py`、 `tests/v3_migrate.py`、`tests/v2_e2e.py` 58、`tests/v2_features.py` 57、`tests/v2_page_size.py` 1、`tests/v2_plugins.py` 247、`tests/v2_routing.py` 75、`scripts/v2/ui_audit.mjs` 22；性能对比见 `scripts/v2/bench.py`、`bench_concurrency.py`、`bench_scale.py`、`bench_paired.py`、`bench_fanout.py`，数据见 docs/v2/PERFORMANCE.md。
