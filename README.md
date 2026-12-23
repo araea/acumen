@@ -4,7 +4,7 @@
 
 ## 维护范围
 
-2026-12-23 起，唯一必须维护与验收的发布目标是 **Android Termux**（`android/aarch64/termux`）：生产 `~/dev/acumen3`、GLES/宿主测试和 TUF 的 Android 目标都要保持可用并上线验证。Linux / macOS / Windows 桌面宿主与插件是附带能力：能构建、能随缘发布即可，不要求每版跟随；桌面 CI 失败、缺少桌面目标或桌面目标停留在旧版本，不阻塞 Android Termux 交付。新功能先保证 Android Termux 构建、`cargo test --locked --workspace`、`tests/v3_gles.py`、生产升级与 TUF Android 目标校验通过。
+2026-12-23 起，唯一必须维护与验收的发布目标是 **Android Termux**（`android/aarch64/termux`）：生产 `~/dev/acumen3`、GLES/宿主测试和 TUF 的 Android 目标都要保持可用并上线验证。Linux / macOS / Windows 桌面宿主与插件是附带能力：能构建、能随缘发布即可，不要求每版跟随；桌面 CI 为非阻塞（workflow 中 continue-on-error）、失败/排队取消、缺少桌面目标或桌面目标停留在旧版本，都不阻塞 Android Termux 交付，需要时按需在本机或 CI 单独编译。新功能先保证 Android Termux 构建、`cargo test --locked --workspace`、`tests/v3_gles.py`、生产升级与 TUF Android 目标校验通过。
 
 ## 构建与开发
 

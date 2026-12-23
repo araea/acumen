@@ -1,0 +1,209 @@
+{
+  "version": "3.3.1",
+  "verified_at": 1798047680,
+  "host": {
+    "version": "3.3.1",
+    "pid": 32101,
+    "host_sha256": "2d8f3b7358f513f634260482f383435226c43dc5c5998c9f683cd9794646b40f",
+    "prefixes": [
+      "!"
+    ],
+    "path": "~/dev/acumen3"
+  },
+  "deployment": {
+    "backup_full": "~/dev/backups/acumen3-pre-3.3.0-20261224-005040",
+    "backup_fresh": "~/dev/backups/acumen3-pre-upgrade-3.3.0-20261224-012921",
+    "steps": [
+      "sv down acumen3; 确认无 acumen2 serve 进程",
+      "备份 config/state/packages/resources/trust 与 3.2.2 宿主二进制",
+      "acumen2 install --batch dist/release-3.3.0/platforms/android-aarch64/packages (11 个 3.3.0 包，无崩溃/无警告)",
+      "acumen2 assets install --src .../console-assets (bundle 3.3.0，6 文件，验签通过)",
+      "sv up acumen3 → 宿主 3.3.0，video_parse enabled 且 config_errors=[]",
+      "备份 3.3.0 宿主二进制；替换为 3.3.1 宿主二进制后 sv restart acumen3 → 宿主 3.3.1"
+    ]
+  },
+  "packages": {
+    "total": 28,
+    "features_enabled": 20,
+    "updated_to_3_3_0": [
+      "ai_news",
+      "ambient",
+      "anti_recall",
+      "help",
+      "keyword_guard",
+      "oai",
+      "song",
+      "stats",
+      "video_parse",
+      "webshot",
+      "welcome"
+    ],
+    "others": {
+      "gles": "3.2.2",
+      "autoreply": "3.0.0",
+      "channel_info": "3.0.0",
+      "echo": "3.0.0",
+      "essence": "3.0.0",
+      "gif": "3.0.0",
+      "group_title": "3.0.0",
+      "image_split": "3.0.0",
+      "live_remind": "3.0.0",
+      "lurker": "3.0.0",
+      "markdown": "3.0.0",
+      "media": "3.0.0",
+      "qr_scan": "3.0.0",
+      "recall": "3.0.0",
+      "repeater": "3.0.0",
+      "sticker": "3.0.0",
+      "wordcloud": "3.0.0"
+    }
+  },
+  "video_parse": {
+    "version": "3.3.0",
+    "enabled": true,
+    "config_errors": [],
+    "max_size_mb": 80,
+    "allow_fake_ip_dns": true,
+    "cookie": "********",
+    "send": "bubble",
+    "platforms": 21
+  },
+  "console": {
+    "version": "3.3.0",
+    "files": 6,
+    "resources_dir": "~/dev/acumen3/resources/console",
+    "app_js_sha256_matches_dist": true
+  },
+  "satori": {
+    "connections": 2,
+    "all_online": true,
+    "all_events_live": true,
+    "platforms": [
+      "red/satori-qq",
+      "wechat/satori-wx"
+    ]
+  },
+  "health": {
+    "doctor_ok": true,
+    "doctor_packages": 28,
+    "doctor_missing_required": [],
+    "config_validate_ok": true,
+    "migrate_verify_ok": true,
+    "migrate_warnings": [
+      "源实例目录已移除；目标数据完整性通过，但无法再从源实例回退（仍可从迁移前备份恢复）"
+    ],
+    "worker_errors": [],
+    "feature_dispatch_errors": {}
+  },
+  "update": {
+    "targets_version": 7,
+    "snapshot_version": 7,
+    "timestamp_version": 7,
+    "cache_updated": true,
+    "pending_updates": 0
+  },
+  "logs": {
+    "lines_after_start": 26,
+    "warn_or_error_after_start": 0,
+    "token_leak": false,
+    "cookie_leak": false,
+    "state_secret_leak": false
+  },
+  "runtime": {
+    "jobs_done": 1479,
+    "jobs_status": {
+      "done": 1479
+    },
+    "jobs_recent_statuses": [
+      "done"
+    ],
+    "receipts": {
+      "sent": 200,
+      "failed": 7,
+      "unresolved": 0,
+      "note": "7 条 failed 为 3.0.0 时期历史 invalid channel_id 回执；升级后无新增失败"
+    },
+    "db_counts": {
+      "messages": 18275,
+      "jobs": 1479,
+      "receipts": 207,
+      "daily_stats": 1342
+    },
+    "gles_orders": 99,
+    "paper_orders": {
+      "files": 769,
+      "pdfs": 767,
+      "invalid_pdfs": 0,
+      "note": "目录只增不减，旧记录未受影响"
+    }
+  },
+  "ui_audit": {
+    "ok": true,
+    "passed": 35,
+    "total": 35,
+    "failed": []
+  },
+  "cli_and_keeper": {
+    "acumen_status": "知微 v3.3.1 · 28 插件/20 启用 · Satori 2/2 在线 · 健康检查正常",
+    "shortcuts": 9,
+    "keeper": {
+      "installed": "/data/adb/service.d/acumen.sh",
+      "pid": 17017,
+      "status": {
+        "runit": true,
+        "wakelock": true,
+        "exempt": true
+      }
+    }
+  },
+  "online_update_rehearsal": {
+    "instance": "~/dev/acumen3-rehearsal-3.3.0（隔离 mock 实例，不接真实群）",
+    "method": "rollback video_parse 3.3.0→3.1.0 后清/复用 TUF 缓存，update check 拉取线上 v7；用旧 3.3.0 宿主 apply 复现 download_failed（目标 12.1 MB 在 437 KB/s 链路上需 27.7 秒，超过 20 秒总超时）；换 3.3.1 宿主后同一命令 28.2 秒下载校验并安装 3.3.0",
+    "platform_filtering": "仅应用 Android 目标，其余 4 平台包 skipped(platform_mismatch)",
+    "old_failure": {
+      "reason": "download_failed",
+      "root_cause": "fetch_from 对目标下载也套用了 20 秒总超时",
+      "measured_download_seconds": 27.7
+    },
+    "fixed": {
+      "applied": [
+        {
+          "id": "video_parse",
+          "previous": "3.1.0",
+          "version": "3.3.0"
+        }
+      ],
+      "elapsed_seconds": 28.2
+    },
+    "tuf_checks": {
+      "online_metadata_matches_local": true,
+      "console_3_3_0_bundle_ok": true,
+      "old_console_versions_kept": [
+        "3.0.0",
+        "3.1.0",
+        "3.2.0"
+      ]
+    }
+  },
+  "weaknesses": [
+    "真实外部平台（B 站/抖音/快手等）在风控高峰时段的成功率、真实 Cookie 登录与视频发送未在真实群实测（遵守不向真实群发测试消息）",
+    "16KiB 页真机、息屏/低电长稳、真正重启后的自愈只做了 runit 强杀与守护快照验证，未重启手机（等用户确认）",
+    "root 守护日志在 00:20–00:48 记录过 3 次唤醒锁掉线并补回，之后稳定；未定位 Termux 唤醒锁被回收的触发源",
+    "OAI 供应商模型拉取/ping 面板、ambient 人设/记录副页网页编辑、Web 启停按钮、SSE 实时日志（当前 4 秒轮询）、图库仍缺",
+    "一键全新安装与 V1→V3 一键升级按用户要求推迟，未提供半成品",
+    "macOS/Windows/Linux 桌面宿主仅 CI 构建与烟测，未实机运行"
+  ],
+  "evidence": [
+    "docs/v3/release-3.3.0.json",
+    "docs/v3/release-3.3.1.json",
+    "docs/v3/rehearsal-3.3.0.json",
+    "docs/v3/rehearsal-3.3.0-ui-audit.json",
+    "docs/v3/video-results.json",
+    "docs/v3/console-results.json",
+    "docs/v3/cli-results.json",
+    "docs/v3/update-results.json",
+    "docs/v3/CONSOLE.md",
+    "docs/v3/VIDEO_PARSE.md",
+    "docs/v3/PROGRESS.md"
+  ]
+}

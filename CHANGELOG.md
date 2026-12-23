@@ -6,7 +6,8 @@
 
 - 更新器（crates/host/src/update.rs）：元数据请求保留 20 秒总超时，目标包下载改为 600 秒总超时（连接仍 15 秒超时），并保留大小上限、长度与 SHA-256 校验；修复 12 MB 视频解析包在约 437 KB/s 链路上需 27.7 秒、被 20 秒超时截断导致 update apply 报 download_failed / error decoding response body 的问题。
 - CLI（crates/host/src/main.rs）：remove / rollback / enable / disable / lock / unlock / dev 的位置参数解析跳过 --root / --dir 的值，acumen2 rollback --root <实例> video_parse 与 acumen2 rollback video_parse --root <实例> 等价。
-- 验收：tests/v3_update.py 新增慢速目标下载回归（目标体 22 秒后结束仍成功安装 3.0.1 包）；全工作区测试与 CI 四平台构建；演练副本在线 update apply 从线上源装回 video_parse 3.3.0；生产升级宿主 3.3.1 后核验。
+- 验收：tests/v3_update.py 新增慢速目标下载回归（目标体 22 秒后结束仍成功安装 3.0.1 包）；cargo test --locked --workspace 全过；演练副本在线 update apply 从线上源装回 video_parse 3.3.0；生产升级宿主 3.3.1 后核验（docs/v3/production-3.3.1.json）。
+- 发布范围：Android Termux 必保并已上线；桌面/Linux/macOS/Windows 为可选附带能力，CI 标记为非阻塞，不要求每版跟随；3.3.1 随版提供 Android、Linux x86_64/aarch64、Windows 宿主，macOS 可按需自行编译。
 
 ## 3.3.0
 

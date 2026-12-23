@@ -1,0 +1,99 @@
+{
+  "version": "3.3.0",
+  "verified_at": 1798047680,
+  "source_commit": "861a572",
+  "previous_tag": "v3.2.2",
+  "ci": {
+    "run_id": 51387565686,
+    "all_success": true,
+    "jobs": [
+      "linux-x86_64",
+      "linux-aarch64",
+      "windows-x86_64",
+      "macos-aarch64",
+      "protocol-jobs-linux"
+    ]
+  },
+  "github_release": {
+    "tag": "v3.3.0",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.3.0",
+    "assets": [
+      "acumen2-3.3.0-android-aarch64.gz",
+      "acumen2-3.3.0-linux-aarch64.gz",
+      "acumen2-3.3.0-linux-x86_64.gz",
+      "acumen2-3.3.0-macos-aarch64.gz",
+      "acumen2-3.3.0-windows-x86_64.gz",
+      "acumen-v3-3.3.0-offline.tar.gz",
+      "acumen-v3-3.3.0-repo.tar.gz",
+      "acumen-sdk-3.3.0.tar.gz",
+      "SHA256SUMS-3.3.0.txt",
+      "assemble-report.json"
+    ],
+    "body_from": "notes.md（正文，非单独资产）"
+  },
+  "tuf": {
+    "targets_version": 7,
+    "snapshot_version": 7,
+    "timestamp_version": 7,
+    "targets_total": 209,
+    "new_targets_uploaded": 123,
+    "uploaded_files": 125,
+    "uploaded_bytes_mb": 487.7,
+    "breakdown": {
+      "new_3_3_0_android": 11,
+      "new_3_3_0_other_platforms": 44,
+      "rebuilt_unchanged_version_other_platforms": 68
+    },
+    "target_entries_by_os": {
+      "android": 45,
+      "linux": 82,
+      "macos": 41,
+      "windows": 41
+    },
+    "console": {
+      "version": "3.3.0",
+      "files": 6,
+      "path": "/var/www/bot-updates/acumen-v3/console/3.3.0",
+      "retained": [
+        "3.0.0",
+        "3.1.0",
+        "3.2.0"
+      ]
+    },
+    "online_verified": {
+      "timestamp_sha256_matches_local": true,
+      "targets_sha256_matches_local": true,
+      "snapshot_sha256_matches_local": true
+    }
+  },
+  "packages": {
+    "plugin_version": "3.3.0",
+    "updated_plugins": 11,
+    "android": 11,
+    "linux_x86_64": 28,
+    "linux_aarch64": 28,
+    "macos_aarch64": 28,
+    "windows_x86_64": 28
+  },
+  "tests": {
+    "cargo_workspace": "ok",
+    "v3_video": 40,
+    "v3_video_native": 6,
+    "v3_console": 52,
+    "v3_cli": 44,
+    "v3_gles": 122,
+    "v2_plugins": 247,
+    "v2_features": 57,
+    "v2_routing": 75,
+    "v2_e2e": 58,
+    "ui_audit": 34,
+    "ui_e2e": 11,
+    "rehearsal": "docs/v3/rehearsal-3.3.0.json"
+  },
+  "release_assets": {
+    "offline_tar_sha256": "f14b7786ee46e573dd0874e6435970198925f1f969a7d0d8a6f28e88b8630545",
+    "repo_tar_sha256": "9f51deb3a8b381cd156d1a85c1a1b9260090a4f67054e287d6967f4a7cb14f51",
+    "sdk_tar_sha256": "f79f0237acf3ecb7a7ae86c15006e7e79633b5be0bb50ff6b13437d4ed3f05e6"
+  },
+  "known_issue_fixed_in_next": "3.3.0 宿主更新下载总超时 20 秒，慢网下载 12 MB 包会 download_failed；已在 3.3.1 修复，线上演练验证后生产升级 3.3.1"
+}

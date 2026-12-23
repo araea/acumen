@@ -10,8 +10,10 @@ env:
   ACUMEN2_KEYS: ${{ github.workspace }}/.ci-keys
 
 jobs:
+  # 桌面/Linux/macOS/Windows 仅为附带能力的可选构建，失败或排队取消不阻塞 Android Termux 交付
   build-test:
     name: build-test (${{ matrix.os }} ${{ matrix.arch }})
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -92,6 +94,7 @@ jobs:
 
   protocol-and-jobs:
     name: protocol-jobs-linux
+    continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

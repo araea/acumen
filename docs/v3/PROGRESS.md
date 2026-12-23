@@ -101,3 +101,11 @@
 - 回归：cargo test --locked --workspace；v2_features 57、v2_plugins 247、v2_routing 75、v2_e2e 58、v3_gles 122（当前计数）、v3_jobs/protocol/tools/faults/ambient/migrate/replay/update/sdk_dev 全过。
 - 未完成/后续：OAI 模型拉取/ping 面板、ambient 文件编辑/记录副页、部分 v1 记录页、Web 启停（保持常驻用 CLI/守护）、SSE 日志、图库；一键安装与 V1→V3 一键迁移仍推迟；真实外部平台风控、真机重启/息屏/低电（reboot 待用户确认）与 16KiB 页证据未做；发布/生产上线记录见后续 release/production JSON。
 
+- 发布与上线（3.3.0）：CI run 51387565686 5/5 jobs 全过；TUF 仓库版本 v7，209 条目标（Android 45 / Linux 82 / macOS 41 / Windows 41），本次上传 125 文件 487.7 MB，含 123 个新目标（55 个 3.3.0 插件目标 + 68 个非 Android 旧版本因子宿主/协议重编替换）；console/3.3.0 独立原子发布并保留 3.0.0/3.1.0/3.2.0；线上 timestamp/targets/snapshot SHA-256 与本地一致。GitHub Release v3.3.0 已发布（5 宿主 gz、离线包、TUF 仓库 tar、SDK tar、notes 正文、assemble-report、SHA256SUMS）。生产备份 `~/dev/backups/acumen3-pre-3.3.0-20261224-005040` 与 `~/dev/backups/acumen3-pre-upgrade-3.3.0-20261224-012921`；停服务批量安装 11 个 3.3.0 包 + console 3.3.0 后上线：宿主 3.3.0、video_parse enabled 且 config_errors=[]（max_size_mb=80、allow_fake_ip_dns=true、cookie 显示 ********）、双 Satori online+events_live、doctor ok、migrate verify ok（源已清理仅 warning）、worker_errors=[]、UI 审计 35/35、纸单 766 个 PDF 全部合法、消息/任务/回执持续增长、无新增 warn/error 与口令泄漏。在线演练发现 3.3.0 宿主更新下载 12 MB 包被 20 秒总超时截断（详见 3.3.1）。
+
+## 十一、3.3.1：宿主更新下载超时与 CLI 参数顺序修复（2026-12-24）
+
+- 根因：`update.rs::fetch_from` 对元数据与目标包共用 20 秒总超时；线上目标实测约 437 KB/s，12.1 MB 的 video_parse 包需 27.7 秒，导致 `update apply` 报 `download_failed` / `error decoding response body`。修复：元数据保留 20 秒总超时，目标下载 600 秒（连接超时仍 15 秒），大小上限/长度/SHA-256 校验不变。
+- CLI：`remove/rollback/enable/disable/lock/unlock/dev` 的位置参数跳过 `--root`/`--dir` 的值，两种参数顺序等价；`rollback --root <实例> video_parse` 回归可用。
+- 测试：`cargo test --locked --workspace` 全过；`tests/v3_update.py` 9/9，新增慢速目标下载回归（22.3 秒目标体仍成功装 3.0.1）；隔离演练实例从线上 v7 源 `update apply` 将 video_parse 3.1.0 装回 3.3.0（28.2 秒，4 个非 Android 平台目标 skipped），旧 3.3.0 宿主同一路径稳定复现超时失败。
+- 生产：备份 3.3.0 宿主后重启为 3.3.1（宿主 3.3.1/插件 3.3.0），28 包、20 启用、video_parse 配置与运行状态不变，doctor ok、config validate ok、migrate verify ok、双连接 online+events_live、worker_errors=[]、UI 审计 35/35、启动后日志 0 warn/error、无口令/cookie 泄漏；任务 1479 done、回执 200 sent / 7 条 3.0.0 历史 failed（unresolved=0）、纸单目录 769 文件 / 767 PDF 全部合法、GLES orders 99；`acumen` CLI/9 个快捷指令/root 守护在岗。证据：`docs/v3/production-3.3.1.json`、`docs/v3/release-3.3.1.json`、`docs/v3/update-results.json`。
