@@ -1,0 +1,109 @@
+{
+  "version": "3.5.0",
+  "kind": "host-plugin-console",
+  "verified_at": 1798067800,
+  "source_commit": "34c64fa",
+  "previous_tag": "v3.4.4",
+  "summary": "Web 控制台欢迎配图图库/photoEditor、OAI 房间与收件箱业务面板、OAI 工作区文件工具沙箱；修复 OAI 面板前端未解包 data；宿主 3.5.0、oai 1.1.0、控制台资源 3.5.0。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test --locked --workspace; run_suite 21/21; v3_console 104/104; v3_tools 13/13; production ~/dev/acumen3 host 3.5.0/oai 1.1.0/console 3.5.0; docs/v3/production-3.5.0.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.5.0"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.5.0"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.5.0"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.5.0"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "ok",
+    "run_suite": "21/21",
+    "v3_console": 104,
+    "v3_tools": 13,
+    "v3_gles": 123
+  },
+  "packages": {
+    "host": "3.5.0",
+    "oai": "1.1.0",
+    "gles": "1.0.1",
+    "ai_news": "1.1.0",
+    "other_25_plugins": "1.0.0",
+    "version_epoch": 1,
+    "plugin_count": 28,
+    "console_version": "3.5.0"
+  },
+  "github_release": {
+    "tag": "v3.5.0",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.5.0",
+    "assets": [
+      "acumen2-3.5.0-android-aarch64.gz",
+      "acumen-v3-3.5.0-offline.tar.gz",
+      "acumen-v3-3.5.0-repo.tar.gz",
+      "acumen-sdk-3.5.0.tar.gz",
+      "oai-1.1.0-e1-android-aarch64-termux.apkg",
+      "notes.md",
+      "SHA256SUMS-3.5.0.txt"
+    ],
+    "assets_sha256": {
+      "acumen-sdk-3.5.0.tar.gz": "498b94e2d40c26b0053602fad5dc5869047108d5fc3e8b6a8e6285a55b9702b5",
+      "acumen-v3-3.5.0-offline.tar.gz": "0b17b7a95757269e6ac02e60533288e397e0ba1cf10dd72dc7d40ead732c71e3",
+      "acumen-v3-3.5.0-repo.tar.gz": "dbc3afde4eb91613a7b28cb185505ce0aeb2bab621414c5ab534832b1d3d0fe9",
+      "acumen2-3.5.0-android-aarch64.gz": "5e4f132e593febf69168a07c7af2be98ad31058140872c75c39a8e1dfd4b4135",
+      "notes.md": "0dbb6c4ae7b648fbec9fe2eca15d233517b52640ed365f971c9733226ecc3106",
+      "oai-1.1.0-e1-android-aarch64-termux.apkg": "6c93dcde0b59c7d0806c86da8946a0347e4dd3d8e162c09f34ccb9de54e7d0c7",
+      "SHA256SUMS-3.5.0.txt": "a4538bb89158b8eb45910b6affddbd9f6a1931fefac20c690a6bf52ad135ead6"
+    }
+  },
+  "tuf": {
+    "base_version": 11,
+    "targets_version": 12,
+    "snapshot_version": 12,
+    "timestamp_version": 12,
+    "targets_total": 268,
+    "target_entries_by_os": {
+      "android": 104,
+      "linux": 82,
+      "macos": 41,
+      "windows": 41
+    },
+    "new_target_this_release": "oai-1.1.0-android-aarch64-termux.apkg",
+    "uploaded_files": 4,
+    "base_skipped_identical": 291,
+    "local_metadata_sha256": {
+      "12.targets.json": "a122794b55232d61577ea62e2869e9882560df44217a0c6048b904ef6ce33945",
+      "12.snapshot.json": "2b7ed23efeb9ce3a027b2a90a1e7d7d09726f8bb4b0fa10e085725fe84636012",
+      "timestamp.json": "fffe036aeb64b2befa08c2da6a6c892b997a564497b48aea1611b79bfae3b285"
+    },
+    "target_sha256": "6c93dcde0b59c7d0806c86da8946a0347e4dd3d8e162c09f34ccb9de54e7d0c7",
+    "online_verified": true,
+    "online_hashes_match_local": true
+  },
+  "console": {
+    "version": "3.5.0",
+    "published_path": "/var/www/bot-updates/acumen-v3/console/3.5.0",
+    "files": 7,
+    "bundle_sha256": "1d045b66b7dc795716f8df7bf80a45bb93e2edce83cdccd3c0e484ee3bb7d099",
+    "app_js_sha256": "f557149701f8b7f54305fd905f149152f140ae045500895b5db762fa5be9ff96",
+    "online_hashes_match_local": true,
+    "installed_production": "resources/console 3.5.0"
+  },
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.5.0",
+    "host_sha256": "f7e7d92ff3ed459dfcf00a68135ca13b36e962425fa060dc9abe30d148860809",
+    "oai_version": "1.1.0",
+    "packages": 28,
+    "backup": "~/dev/backups/acumen3-pre-3.5.0-20261224-070512",
+    "verified": "docs/v3/production-3.5.0.json",
+    "enabled_features": 20
+  },
+  "known_gaps": "oai 终端执行/会话附件取回/卡片图/语音视觉/媒体生成；ambient 群管/复盘/扫群/表情库；song 登录与音源；autoreply 合并转发电商气泡；webshot 行盒避让；GLES 真机触屏/超大打印包/高并发；一键安装与 V1→V3 一键升级继续推迟；真实 16KiB 页、息屏低电、整机重启长稳未实测；桌面平台未随本版重编。"
+}

@@ -1,0 +1,92 @@
+{
+  "version": "3.5.0",
+  "kind": "host-plugin-console",
+  "verified_at": 1798067900,
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.5.0",
+    "host_sha256": "f7e7d92ff3ed459dfcf00a68135ca13b36e962425fa060dc9abe30d148860809",
+    "pid": 8394,
+    "started_at": 1798067120,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.5.0-20261224-070512",
+    "packages": 28,
+    "plugin_versions": {
+      "oai": "1.1.0",
+      "gles": "1.0.1",
+      "ai_news": "1.1.0",
+      "other_25": "1.0.0",
+      "version_epoch": 1
+    },
+    "console_version": "3.5.0",
+    "console_assets_install": {
+      "installed": true,
+      "files": 7,
+      "version": "3.5.0"
+    },
+    "oai_upgrade": {
+      "from": "1.0.0",
+      "to": "1.1.0",
+      "method": "acumen2 install while service stopped before restart"
+    },
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "migrate_verify_ok": true,
+    "worker_errors": [],
+    "connections": [
+      {
+        "platform": "wechat",
+        "adapter": "satori-wx",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "platform": "red",
+        "adapter": "satori-qq",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "receipts": {
+      "failed": 0,
+      "failed_dismissed": 7,
+      "unresolved": 0
+    },
+    "recent_warn_error_count": 0,
+    "papers": {
+      "files": 793,
+      "pdfs": 791,
+      "invalid": 0
+    },
+    "update_check": {
+      "timestamp_version": 12,
+      "snapshot_version": 12,
+      "targets_version": 12
+    },
+    "gallery_api_probe": {
+      "upload": 200,
+      "listed": true,
+      "thumbnail_status": 200,
+      "thumbnail_mime": "image/jpeg",
+      "delete": 200,
+      "deleted": true,
+      "exists_after_delete": false,
+      "config_touched": false
+    },
+    "console_probe": {
+      "title_3_5": true,
+      "gallery_css_served": true,
+      "oai_panel_keys": [
+        "configured",
+        "default_model",
+        "effective_default_model",
+        "inbox",
+        "providers",
+        "room_list",
+        "room_names",
+        "rooms"
+      ]
+    },
+    "delivery_fix_note": "历史回执仍保留修复前 05:27/05:52 的两份重复配送单 PDF；3.5.0 启动后日志 0 warn/error，未出现新的重复配送单。"
+  },
+  "rollback": "sv down acumen3；恢复 backup 中 config/state/packages/resources/trust/acumen2.db* 与 oai-data，并用 ~/dev/backups/acumen3-pre-3.4.3-20261224-054529/acumen2-3.4.2 或重建 3.4.x 宿主回退；TUF v12 旧目标与 console 旧版本保留。"
+}
