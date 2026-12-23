@@ -1,0 +1,117 @@
+{
+  "version": "3.3.1",
+  "verified_at": 1798049058,
+  "source_commit": "0188166c1e245ad64ca739bdaa6ba827e7bafb62",
+  "code_fix_commit": "3045ab2",
+  "previous_tag": "v3.3.0",
+  "summary": "宿主修复：更新目标下载 20 秒总超时误杀大包（改为 600 秒，元数据仍 20 秒）；CLI --root/--dir 参数顺序兼容。插件/协议/SDK/console/TUF 目标保持 3.3.0 与 v7 不变。",
+  "ci": {
+    "run_id": 51396905921,
+    "results": {
+      "linux-x86_64": "success",
+      "linux-aarch64": "success",
+      "windows-x86_64": "success",
+      "protocol-jobs-linux": "success",
+      "macos-aarch64": "queued then cancelled (runner capacity), attempt 2 in progress and not awaited"
+    },
+    "note": "按用户 2026-12-24 指示，唯一必保目标是 Android Termux（本机构建/测试/上线核验）；桌面/Linux/macOS/Windows 为可选附带能力，CI 已改为 continue-on-error 非阻塞。首个 3.3.1 CI run attempt 1 因 macOS 排队取消整体标记失败，4 个已完成 job 全 success。"
+  },
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "生产 ~/dev/acumen3 宿主 3.3.1；cargo test --locked --workspace；tests/v3_update.py 9/9；线上 TUF 演练 apply 28.2s 成功；docs/v3/production-3.3.1.json"
+    },
+    "linux-x86_64": {
+      "status": "ci-verified",
+      "evidence": "CI build/test/package smoke success"
+    },
+    "linux-aarch64": {
+      "status": "ci-verified",
+      "evidence": "CI build/test/package smoke success"
+    },
+    "windows-x86_64": {
+      "status": "ci-verified",
+      "evidence": "CI build/test/package smoke success"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-shipped",
+      "evidence": "未随 3.3.1 发布；可按需自行编译。CI macOS 队列不足被取消；README 维护范围为非必保。"
+    }
+  },
+  "tests": {
+    "cargo_test_workspace": "ok",
+    "v3_update": 9,
+    "v3_update_new": "update.slow_target_over_20s_downloads elapsed 22.3s applied echo 3.0.1",
+    "online_tuf_rehearsal": "隔离实例 video_parse 3.1.0 -> 3.3.0 via update apply --accept-major in 28.2s; other 4 platform targets skipped(platform_mismatch)",
+    "ui_audit_production": "35/35"
+  },
+  "tuf": {
+    "targets_version": 7,
+    "snapshot_version": 7,
+    "timestamp_version": 7,
+    "targets_total": 209,
+    "changed_this_release": false,
+    "console": "3.3.0 (unchanged)",
+    "note": "host 二进制不进入 TUF 目标；repo tar 与 3.3.0 相同"
+  },
+  "github_release": {
+    "tag": "v3.3.1",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.3.1",
+    "assets": [
+      "acumen2-3.3.1-android-aarch64.gz",
+      "acumen2-3.3.1-linux-aarch64.gz",
+      "acumen2-3.3.1-linux-x86_64.gz",
+      "acumen2-3.3.1-windows-x86_64.gz",
+      "acumen-v3-3.3.1-offline.tar.gz",
+      "acumen-v3-3.3.1-repo.tar.gz",
+      "acumen-sdk-3.3.0.tar.gz",
+      "notes.md",
+      "SHA256SUMS-3.3.1.txt"
+    ],
+    "assets_sha256": {
+      "acumen2-3.3.1-android-aarch64.gz": "7c25f96386bfc87b1f1f514163e4b9850c398fe28e860d732c18bd93243cb7b1",
+      "acumen2-3.3.1-linux-aarch64.gz": "dbc627eee4334d6d97548b6b441234f8f4117d44f5a1eeeefebac8834b5ea331",
+      "acumen2-3.3.1-linux-x86_64.gz": "e479f2b3212e3822ac8515fc72eaed9fdede24aceb0b880afb6bbabb0533d580",
+      "acumen2-3.3.1-windows-x86_64.gz": "7d1a810b5096120ec81aa9eb216bb8e35c2b0a1eaeab9526fb133398d929c4c1",
+      "acumen-v3-3.3.1-offline.tar.gz": "ca6b802a890db8d3b595dc8bb100cc28a81fae9a5b5466776ff06e230131d19d",
+      "acumen-v3-3.3.1-repo.tar.gz": "9f51deb3a8b381cd156d1a85c1a1b9260090a4f67054e287d6967f4a7cb14f51",
+      "acumen-sdk-3.3.0.tar.gz": "f79f0237acf3ecb7a7ae86c15006e7e79633b5be0bb50ff6b13437d4ed3f05e6",
+      "notes.md": "033a09519613fe27b19aa41a935fe5c53aa6e65d3b5d86f58a72c73ceb985bbf",
+      "SHA256SUMS-3.3.1.txt": "18c70f1144ca7862645caaabd5e6afdabdeec7abfb0c783700b6893236adc751"
+    }
+  },
+  "production": {
+    "host": "3.3.1",
+    "pid": 32101,
+    "host_sha256": "2d8f3b7358f513f634260482f383435226c43dc5c5998c9f683cd9794646b40f",
+    "packages": 28,
+    "plugins_3_3_0": 11,
+    "enabled_features": 20,
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "migrate_verify_ok": true,
+    "worker_errors": [],
+    "satori_online": "2/2",
+    "ui_audit": "35/35",
+    "logs_warn_error_after_start": 0,
+    "jobs_done": 1479,
+    "receipts": {
+      "sent": 200,
+      "failed": 7,
+      "unresolved": 0
+    },
+    "paper_orders": {
+      "files": 769,
+      "pdfs": 767,
+      "invalid": 0
+    }
+  },
+  "rollback": "~/dev/backups/acumen3-pre-upgrade-3.3.0-20261224-012921 含 config/state/packages/resources/trust 与 3.2.2、3.3.0 宿主二进制；完整数据备份 ~/dev/backups/acumen3-pre-3.3.0-20261224-005040",
+  "evidence": [
+    "docs/v3/production-3.3.1.json",
+    "docs/v3/update-results.json",
+    "docs/v3/release-3.3.0.json",
+    "docs/v3/PROGRESS.md",
+    "CHANGELOG.md"
+  ]
+}
