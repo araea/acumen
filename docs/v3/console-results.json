@@ -1,6 +1,66 @@
 {
   "results": [
     {
+      "name": "auth.cookie_set_on_token_url",
+      "ok": true,
+      "detail": "cookie set with HttpOnly/SameSite"
+    },
+    {
+      "name": "auth.cookie_authenticates_api",
+      "ok": true,
+      "detail": "3.4.2"
+    },
+    {
+      "name": "auth.no_cookie_rejected",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "console.favicon_served",
+      "ok": true,
+      "detail": "(200, 'image/svg+xml')"
+    },
+    {
+      "name": "receipts.failed_active_counted",
+      "ok": true,
+      "detail": "{'failed': 2, 'failed_dismissed': 0}"
+    },
+    {
+      "name": "receipts.failed_list_includes_dismissed_flag",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "name": "receipts.dismiss_one",
+      "ok": true,
+      "detail": "1798056278560"
+    },
+    {
+      "name": "receipts.dismiss_one_counts",
+      "ok": true,
+      "detail": "{'failed': 1, 'failed_dismissed': 1}"
+    },
+    {
+      "name": "receipts.active_list_hides_dismissed",
+      "ok": true,
+      "detail": "['rc-api-b']"
+    },
+    {
+      "name": "receipts.dismiss_all",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "receipts.dismiss_all_clears_active",
+      "ok": true,
+      "detail": "{'failed': 0, 'failed_dismissed': 2}"
+    },
+    {
+      "name": "receipts.dismiss_audited",
+      "ok": true,
+      "detail": "audit ok"
+    },
+    {
       "name": "settings.view",
       "ok": true,
       "detail": "知微"
@@ -13,7 +73,7 @@
     {
       "name": "settings.bot_token_set_flag",
       "ok": true,
-      "detail": "[{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url': 'http://127.0.0.1:51813'}]"
+      "detail": "[{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url': 'http://127.0.0.1:52609'}]"
     },
     {
       "name": "settings.paths_and_backups_present",
@@ -38,12 +98,12 @@
     {
       "name": "settings.save_ok",
       "ok": true,
-      "detail": "{'code': 200, 'changed': ['channels', 'command_prefix', 'global_filter', 'instance_name', 'update'], 'backup': '1798052093887-update.toml'}"
+      "detail": "{'code': 200, 'changed': ['channels', 'command_prefix', 'global_filter', 'instance_name', 'update'], 'backup': '1798056278580-update.toml'}"
     },
     {
       "name": "settings.saved_to_disk",
       "ok": true,
-      "detail": "instance_name = \"知微测试\"\ncommand_prefix = [\n    \"!\",\n    \"/\",\n]\n\n[[bots]]\nid = \"mock\"\nenabled = true\nprotocol = \"satori\"\nurl = \"http://127.0.0.1:51813\"\ntoken = \"devtoken\"\nmodule = \"satori_qq\"\n\n[global_f"
+      "detail": "instance_name = \"知微测试\"\ncommand_prefix = [\n    \"!\",\n    \"/\",\n]\n\n[[bots]]\nid = \"mock\"\nenabled = true\nprotocol = \"satori\"\nurl = \"http://127.0.0.1:52609\"\ntoken = \"devtoken\"\nmodule = \"satori_qq\"\n\n[global_f"
     },
     {
       "name": "settings.bot_token_preserved_on_empty",
@@ -53,7 +113,7 @@
     {
       "name": "settings.backup_created_before_save",
       "ok": true,
-      "detail": "1798052093887-update.toml"
+      "detail": "1798056278580-update.toml"
     },
     {
       "name": "settings.live_prefix_reload",
@@ -63,17 +123,17 @@
     {
       "name": "settings.bots_reconnect_live",
       "ok": true,
-      "detail": "[{'adapter': 'satori-qq', 'connected_at': 1798052093, 'endpoint': 'http://127.0.0.1:51813', 'epoch': 2, 'events_live': True, 'last_pong': 1798052093898, 'login_id': 'red:bot-1', 'online': True, 'platform': 'red', 'self_id': 'bot-1'}]"
+      "detail": "[{'adapter': 'satori-qq', 'connected_at': 1798056278, 'endpoint': 'http://127.0.0.1:52609', 'epoch': 2, 'events_live': True, 'last_pong': 1798056278592, 'login_id': 'red:bot-1', 'online': True, 'platform': 'red', 'self_id': 'bot-1'}]"
     },
     {
       "name": "audit.settings_recorded",
       "ok": true,
-      "detail": "['settings:update']"
+      "detail": "['settings:update', 'receipt.dismissed_all', 'receipt.dismissed']"
     },
     {
       "name": "backup.detail_redacted",
       "ok": true,
-      "detail": "{'created_at': 1798052093887, 'id': '1798052093887-update.toml', 'reason': 'update', 'size': 787}"
+      "detail": "{'created_at': 1798056278580, 'id': '1798056278580-update.toml', 'reason': 'update', 'size': 787}"
     },
     {
       "name": "backup.diff_shows_changes",
@@ -93,17 +153,17 @@
     {
       "name": "backup.manual_create",
       "ok": true,
-      "detail": "1798052093943-manual.toml"
+      "detail": "1798056278618-manual.toml"
     },
     {
       "name": "backup.restore",
       "ok": true,
-      "detail": "{'code': 200, 'res': {'ok': True, 'reason': 'pre-restore backup created', 'restored': '1798052093887-update.toml'}}"
+      "detail": "{'code': 200, 'res': {'ok': True, 'reason': 'pre-restore backup created', 'restored': '1798056278580-update.toml'}}"
     },
     {
       "name": "backup.pre_restore_saved",
       "ok": true,
-      "detail": "['1798052093946-pre-restore.toml', '1798052093943-manual.toml', '1798052093887-update.toml']"
+      "detail": "['1798056278620-pre-restore.toml', '1798056278618-manual.toml', '1798056278580-update.toml']"
     },
     {
       "name": "backup.restore_hot_reconnect",
@@ -193,7 +253,7 @@
     {
       "name": "settings.reconnect",
       "ok": true,
-      "detail": "{'backups': [{'created_at': 1798052094010, 'id': '1798052094010-plugin-echo.toml', 'reason': 'plugin-echo', 'size': 787}, {'created_at': 1798052093946, 'id': '1798052093946-pre-restore.toml', 'reason': 'pre-restore', 'size': 1030}, {'created_at': 1798052093943, 'id': '1798052093943-manual.toml', 'reason': 'manual', 'size': 1030}, {'created_at': 1798052093887, 'id': '1798052093887-update.toml', 'reason': 'update', 'size': 787}], 'changed': [], 'ok': True, 'reconnected': True, 'settings': {'bots': [{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'u"
+      "detail": "{'backups': [{'created_at': 1798056278681, 'id': '1798056278681-plugin-echo.toml', 'reason': 'plugin-echo', 'size': 787}, {'created_at': 1798056278620, 'id': '1798056278620-pre-restore.toml', 'reason': 'pre-restore', 'size': 1030}, {'created_at': 1798056278618, 'id': '1798056278618-manual.toml', 'reason': 'manual', 'size': 1030}, {'created_at': 1798056278580, 'id': '1798056278580-update.toml', 'reason': 'update', 'size': 787}], 'changed': [], 'ok': True, 'reconnected': True, 'settings': {'bots': [{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'u"
     },
     {
       "name": "settings.reconnect_online",
@@ -218,7 +278,7 @@
     {
       "name": "ambient.persona_reloaded",
       "ok": true,
-      "detail": "测试人格 PANEL_PERSONA_d1d9d9"
+      "detail": "测试人格 PANEL_PERSONA_c0d61a"
     },
     {
       "name": "ambient.persona_reset_template",
@@ -228,7 +288,7 @@
     {
       "name": "oai.panel_view",
       "ok": true,
-      "detail": "{'api_base': 'http://127.0.0.1:38469', 'key_set': True, 'models': ['demo-seed'], 'models_count': 1, 'name': 'demo', 'source': '配置'}"
+      "detail": "{'api_base': 'http://127.0.0.1:52697', 'key_set': True, 'models': ['demo-seed'], 'models_count': 1, 'name': 'demo', 'source': '配置'}"
     },
     {
       "name": "oai.refresh_models",
@@ -243,7 +303,7 @@
     {
       "name": "oai.ping",
       "ok": true,
-      "detail": "{'count': 2, 'latency_ms': 13, 'models': ['demo-a', 'demo-b'], 'name': 'demo', 'ok': True, 'preview': 'demo-a、demo-b'}"
+      "detail": "{'count': 2, 'latency_ms': 12, 'models': ['demo-a', 'demo-b'], 'name': 'demo', 'ok': True, 'preview': 'demo-a、demo-b'}"
     },
     {
       "name": "logs.sse_connected",
@@ -253,7 +313,7 @@
     {
       "name": "logs.sse_pushes_new_line",
       "ok": true,
-      "detail": "['{\"ok\":true}', '{\"entries\":[{\"file\":\"plugin-host.log\",\"level\":\"info\",\"text\":\"1798052094 SSE_MARKER_line_from_test\"}]}']"
+      "detail": "['{\"ok\":true}', '{\"entries\":[{\"file\":\"plugin-host.log\",\"level\":\"info\",\"text\":\"1798056279 SSE_MARKER_line_from_test\"}]}']"
     },
     {
       "name": "power.flags_in_state",
@@ -288,72 +348,97 @@
     {
       "name": "ui.interactive_e2e",
       "ok": true,
-      "detail": "{'count': 11, 'failed': [], 'out': 'es\":2,\"secret\":false,\"token\":false}\\nPASS e2e.backup_restore_via_ui :: true\\nPASS e2e.logs_filter :: {\"before\":34,\"after\":4}\\nPASS e2e.migrate_verify_ui :: \"未通过(无迁移记录)\"\\nPASS e2e.audit_filter :: {\"before\":15,\"after\":5}\\n{\"ok\":true,\"count\":11,\"failed\":[]}\\n'}"
+      "detail": "{'count': 11, 'failed': [], 'out': 'es\":2,\"secret\":false,\"token\":false}\\nPASS e2e.backup_restore_via_ui :: true\\nPASS e2e.logs_filter :: {\"before\":34,\"after\":4}\\nPASS e2e.migrate_verify_ui :: \"未通过(无迁移记录)\"\\nPASS e2e.audit_filter :: {\"before\":17,\"after\":5}\\n{\"ok\":true,\"count\":11,\"failed\":[]}\\n'}"
+    },
+    {
+      "name": "ui.stability",
+      "ok": true,
+      "detail": "{'count': 20, 'failed': [], 'out': 'ext\":\"AI 供应商与模型 默认模型 — · 房间 0 间；密钥只显示是否已设置，不回显\"}\\nPASS no_console_errors :: []\\nPASS unauthorized_inline_no_toast :: {\"toast\":\"toast\",\"hint\":true,\"status\":\"需要访问口令\"}\\n{\"ok\":true,\"count\":20,\"failures\":[]}\\n'}"
+    },
+    {
+      "name": "ui.receipts_dismiss",
+      "ok": true,
+      "detail": "{'count': 5, 'failed': [], 'out': 'miss\":1}\\nPASS rcpt.dismiss_all_confirm :: {\"dlg\":true,\"title\":\"忽略全部失败回执？\"}\\nPASS rcpt.dismiss_all_clears_badge :: {\"hidden\":true,\"dismiss\":0,\"history\":1,\"summary\":\"已忽略的历史失败 4 条\"}\\n{\"ok\":true,\"count\":5}\\n'}"
+    },
+    {
+      "name": "ui.receipts_no_active_after",
+      "ok": true,
+      "detail": "0"
     },
     {
       "name": "ui.screenshots_generated",
       "ok": true,
-      "detail": "\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-ambient-dark.png 117685\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-oai-light.png 135055\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-oai-dark.png 137458\n"
+      "detail": "\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-ambient-dark.png 117557\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-oai-light.png 135028\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-oai-dark.png 137338\n"
     },
     {
       "name": "ui.screenshot_config_light",
       "ok": true,
-      "detail": "219457"
+      "detail": "219441"
     },
     {
       "name": "ui.screenshot_config_dark",
       "ok": true,
-      "detail": "225357"
+      "detail": "225269"
     },
     {
       "name": "ui.screenshot_settings_light",
       "ok": true,
-      "detail": "188948"
+      "detail": "188849"
     },
     {
       "name": "ui.screenshot_settings_dark",
       "ok": true,
-      "detail": "191326"
+      "detail": "191233"
     },
     {
       "name": "ui.screenshot_logs_light",
       "ok": true,
-      "detail": "275651"
+      "detail": "283428"
     },
     {
       "name": "ui.screenshot_logs_dark",
       "ok": true,
-      "detail": "273937"
+      "detail": "281654"
     },
     {
       "name": "ui.screenshot_backups_light",
       "ok": true,
-      "detail": "239694"
+      "detail": "241322"
     },
     {
       "name": "ui.screenshot_backups_dark",
       "ok": true,
-      "detail": "241172"
+      "detail": "242721"
     },
     {
       "name": "ui.screenshot_ambient_light",
       "ok": true,
-      "detail": "115460"
+      "detail": "115436"
     },
     {
       "name": "ui.screenshot_ambient_dark",
       "ok": true,
-      "detail": "117685"
+      "detail": "117557"
     },
     {
       "name": "ui.screenshot_oai_light",
       "ok": true,
-      "detail": "135055"
+      "detail": "135028"
     },
     {
       "name": "ui.screenshot_oai_dark",
       "ok": true,
-      "detail": "137458"
+      "detail": "137338"
+    },
+    {
+      "name": "ui.plugin_uninstall_reinstall",
+      "ok": true,
+      "detail": "{'count': 10, 'failed': [], 'out': '{\"changed\":true,\"config_seeded\":[],\"features\":[\"echo\"],\"generation\":6,\"id\":\"echo\",\"permissions_added\":[\"send_message\",\"log\"],\"previous\":null,\"version\":\"3.4.0\",\"warnings\":[]}}},\"reinstall_state\":{\"ok\":true,\"detail\":[\"ambient\",\"echo\",\"help\",\"oai\"]},\"config_still_preserved\":{\"ok\":true,\"detail\":true}}}\\n'}"
+    },
+    {
+      "name": "lifecycle.reinstalled_state",
+      "ok": true,
+      "detail": "['ambient', 'echo', 'help', 'oai']"
     }
   ]
 }

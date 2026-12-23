@@ -65,7 +65,7 @@
     "e2e.audit_filter": {
       "ok": true,
       "detail": {
-        "before": 15,
+        "before": 17,
         "after": 5
       }
     }

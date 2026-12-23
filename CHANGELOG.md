@@ -1,5 +1,15 @@
 # 更新记录
 
+## 3.4.2
+
+**Web 控制台不再弹失败提示或遗留告警、页面不再闪烁/自行滚动；插件卸载入口置顶并改用应用内确认，支持按功能 ID 卸载与大包本地安装；宿主新增控制台登录 Cookie、回执忽略与 128MiB 上传上限。**
+
+- 打开控制台无失败提示与告警：宿主在带有效 `t` 打开首页/API 时下发 `HttpOnly; SameSite=Strict; Max-Age=1年` 的 `acumen_token` Cookie（带 `t` 的首页静态资源/API 响应），控制台保留 localStorage 作为回退；之后不带口令打开 `/` 或 PWA（manifest `start_url: "/"`）仍自动登录。app.js 读取后从地址栏移除 `t`，未授权时只显示内联引导卡而不弹红色失败 toast；补 `<link rel="icon">` 与 `/favicon.ico` 消除 404。失败回执新增忽略能力：`receipts.dismissed_at` 列、`POST /api/receipts/{id}/dismiss`、`POST /api/receipts/dismiss-failed`（审计 `receipt.dismissed`/`receipt.dismissed_all`），恢复页每张失败卡「忽略」+ 顶部「忽略全部」，忽略后只收进可折叠「已忽略的历史失败」；头部 `失败 N` 徽标（错误色）只统计未忽略失败。生产 3.0.0 遗留的 7 条 invalid channel_id 失败已审计忽略，打开控制台不再出现黄色失败告警。
+- 消除闪烁、抖动与自行滚动：轮询刷新按页面内容签名门控（installed/available/updates/jobs/recovery/config/logs），数据不变时零 DOM 重绘；恢复页运行时长/调度 p95/日志面板改为原地差异更新；`.page` 入场动画只在切换页面时播放一次（520ms 后移除 class），刷新不再重放；重建时保持窗口滚动与焦点并 `preventScroll`；插件配置定位只滚动弹层内部（不再 `scrollIntoView` 带动整页）；日志页改为增量追加/裁剪单行 DOM（保留已有首行节点），只有跟随开启且已在底部才吸底，用户上滚不抢滚动、滚回底部恢复跟随；日志区 `overflow-anchor: none`。CDP 实测 13 页各 4.6s 空闲轮询 DOM 变更为 0、滚动位移为 0、动画 none、无 toast/溢出；日志追加 6 行仅 6 次节点新增，上滚保持 scrollTop=0、底部自动跟随。
+- 插件可卸载/重装：卸载按钮从超长配置弹层底部移到详情顶部操作区，说明数据/配置默认保留；全部 `confirm()` 改为 M3E 应用内确认对话框（`#confirm-dialog` alertdialog，焦点陷阱/Esc/遮罩取消，危险操作默认聚焦取消），不再依赖可能被 PWA/WebView 屏蔽的原生 confirm，并为卸载/回滚/安装/恢复操作补 `try/finally` 保证 busy 复位；宿主 `uninstall` 支持包 ID 或任意功能 ID 解析。界面卸载→状态移除→config `[plugins.echo]` 与 data/echo 保留→`/api/install` 重装闭环通过；修复控制台 `/api/install` 受 axum 默认 2MiB 请求体限制无法上传大包（`DefaultBodyLimit::max(128MiB)`），14MB 测试包上传/重装通过。
+- 测试与维护：v3_console 扩展至 88/88（新增 Cookie/API 认证 4、favicon 1、回执忽略 7，以及 `ui_stability.mjs` 20/20、`ui_receipts_e2e.mjs` 5/5、`ui_plugin_lifecycle.mjs` 10/10、UI 审计 35/35、交互 e2e 11/11 与截图）；更新 v3_e2e 标题替换、v3_ai_news 版本断言（读清单）、v3_update 夹具版本与 v3_plugins 非卡片引用/歌曲导出清理竞态，修复 3.4.1 并发提交后的测试夹具漂移。
+- 发布范围：宿主 3.4.2（Android Termux 必保并已上线）；控制台资源 3.4.2 原子发布到线上并安装到生产；插件保持 ai_news 3.4.1 + 其余 27 个 3.4.0；TUF v9（238 目标）未变。证据 `docs/v3/{console-ui-stability,console-ui-receipts,console-ui-lifecycle,production-3.4.2,release-3.4.2}.json`、`docs/v3/console-results.json`。
+
 ## 3.4.1
 
 **AI 资讯引用修复：引用普通群消息回复纯数字不再误报「没有找到这张卡片对应的资讯」；只有引用本插件近 30 天内的资讯卡片才按序号提取链接。**

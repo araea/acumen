@@ -1,0 +1,44 @@
+{
+  "ok": true,
+  "results": {
+    "rcpt.badge_counts_active": {
+      "ok": true,
+      "detail": {
+        "badge": "失败 2",
+        "hidden": false,
+        "toast": "toast"
+      }
+    },
+    "rcpt.recovery_lists_active": {
+      "ok": true,
+      "detail": {
+        "dismiss": 2,
+        "all": 1
+      }
+    },
+    "rcpt.dismiss_one": {
+      "ok": true,
+      "detail": {
+        "badge": "失败 1",
+        "hidden": false,
+        "dismiss": 1
+      }
+    },
+    "rcpt.dismiss_all_confirm": {
+      "ok": true,
+      "detail": {
+        "dlg": true,
+        "title": "忽略全部失败回执？"
+      }
+    },
+    "rcpt.dismiss_all_clears_badge": {
+      "ok": true,
+      "detail": {
+        "hidden": true,
+        "dismiss": 0,
+        "history": 1,
+        "summary": "已忽略的历史失败 4 条"
+      }
+    }
+  }
+}

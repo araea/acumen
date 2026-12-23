@@ -277,6 +277,7 @@ impl Db {
             reconcile_attempts INTEGER DEFAULT 0,
             next_reconcile INTEGER DEFAULT 0,
             resolved_at INTEGER DEFAULT 0,
+            dismissed_at INTEGER DEFAULT 0,
             created_at INTEGER,
             updated_at INTEGER
         );
@@ -325,6 +326,7 @@ impl Db {
             ("idem_key", "TEXT"), ("self_id", "TEXT"), ("text", "TEXT"), ("reply_to", "TEXT"),
             ("sent_after_ms", "INTEGER DEFAULT 0"), ("reconcile_attempts", "INTEGER DEFAULT 0"),
             ("next_reconcile", "INTEGER DEFAULT 0"), ("resolved_at", "INTEGER DEFAULT 0"),
+            ("dismissed_at", "INTEGER DEFAULT 0"),
         ] {
             self.ensure_column("receipts", col, decl)?;
         }

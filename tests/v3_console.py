@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """统一配置/设置/备份/日志/审计/迁移核验与 M3E 控制台增强的隔离端到端验收。"""
-import json, os, shutil, signal, socket, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import json, os, shutil, signal, socket, sqlite3, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -166,6 +166,49 @@ models = ["demo-seed"]
 
         def state():
             return api("/api/state")[1]
+
+        # 0. 控制台登录 Cookie、favicon 与回执忽略
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/?t={token}")) as resp:
+            set_cookie = resp.headers.get("set-cookie", "")
+        ok("auth.cookie_set_on_token_url", set_cookie.startswith(f"acumen_token={token};") and "HttpOnly" in set_cookie and "SameSite=Strict" in set_cookie, "cookie set with HttpOnly/SameSite")
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/api/state", headers={"Cookie": f"acumen_token={token}"})) as resp:
+            cookie_state = json.loads(resp.read().decode("utf-8"))
+        ok("auth.cookie_authenticates_api", cookie_state.get("ok") is True and cookie_state["host"]["version"] == "3.4.2", cookie_state.get("host", {}).get("version"))
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/api/state"), timeout=5)
+            no_cookie_code = 200
+        except urllib.error.HTTPError as err:
+            no_cookie_code = err.code
+        ok("auth.no_cookie_rejected", no_cookie_code == 401, no_cookie_code)
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/favicon.ico")) as resp:
+            fav_status, fav_type = resp.status, resp.headers.get("content-type", "")
+        ok("console.favicon_served", fav_status == 200 and "svg" in fav_type, (fav_status, fav_type))
+
+        db_path = root / "data/acumen2.db"
+        assert wait_until(lambda: db_path.exists(), 10), "db not found"
+        def seed_failed(ids):
+            con = sqlite3.connect(str(db_path))
+            now_i = int(time.time())
+            for rid in ids:
+                con.execute("INSERT OR REPLACE INTO receipts(receipt_id,op_id,idem_key,plugin_id,feature,generation,channel_id,group_id,login_id,platform,self_id,actor,call_chain,status,message_ids,detail,text,reply_to,sent_after_ms,created_at,updated_at,reconcile_attempts,next_reconcile,resolved_at,dismissed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (rid, "", "", "echo", "echo", 1, "10001", "10001", "mock", "red", "bot-1", "{}", "[]", "failed", "[]", "invalid channel_id", "hello", "", 0, now_i, now_i, 0, 0, now_i * 1000, 0))
+            con.commit(); con.close()
+        seed_failed(["rc-api-a", "rc-api-b"])
+        s0 = state()
+        ok("receipts.failed_active_counted", s0["receipts_summary"]["failed"] == 2 and s0["receipts_summary"]["failed_dismissed"] == 0, {k: s0["receipts_summary"][k] for k in ("failed", "failed_dismissed")})
+        code, listing = api("/api/receipts?status=failed&limit=10&include_dismissed=1")
+        ok("receipts.failed_list_includes_dismissed_flag", code == 200 and len(listing["receipts"]) == 2 and all(r.get("dismissed_at", 0) == 0 for r in listing["receipts"]), listing.get("failed"))
+        code, one = api("/api/receipts/rc-api-a/dismiss", {})
+        ok("receipts.dismiss_one", code == 200 and one.get("ok") and one["receipt"]["dismissed_at"] > 0, one.get("receipt", {}).get("dismissed_at"))
+        s1 = state()
+        ok("receipts.dismiss_one_counts", s1["receipts_summary"]["failed"] == 1 and s1["receipts_summary"]["failed_dismissed"] == 1, {k: s1["receipts_summary"][k] for k in ("failed", "failed_dismissed")})
+        code, listing2 = api("/api/receipts?status=failed&limit=10")
+        ok("receipts.active_list_hides_dismissed", code == 200 and len(listing2["receipts"]) == 1 and listing2["receipts"][0]["receipt_id"] == "rc-api-b", [r["receipt_id"] for r in listing2.get("receipts", [])])
+        code, all_done = api("/api/receipts/dismiss-failed", {})
+        ok("receipts.dismiss_all", code == 200 and all_done.get("ok") and all_done.get("dismissed") == 1, all_done.get("dismissed"))
+        s2 = state()
+        ok("receipts.dismiss_all_clears_active", s2["receipts_summary"]["failed"] == 0 and s2["receipts_summary"]["failed_dismissed"] == 2, {k: s2["receipts_summary"][k] for k in ("failed", "failed_dismissed")})
+        ok("receipts.dismiss_audited", any(x["action"] in ("receipt.dismissed", "receipt.dismissed_all") for x in api("/api/audit?limit=120")[1]["items"]), "audit ok")
 
         # 1. 设置视图脱敏
         code, res = api("/api/settings")
@@ -364,6 +407,28 @@ models = ["demo-seed"]
         e2e_failed = [k for k, v in e2e_json.get("results", {}).items() if not v.get("ok")]
         ok("ui.interactive_e2e", e2e_proc.returncode == 0 and e2e_json.get("ok") and not e2e_failed, {"count": len(e2e_json.get("results", {})), "failed": e2e_failed, "out": (e2e_proc.stdout or "")[-250:]})
 
+        # 11c. CDP 稳定性：无失败提示/告警、Cookie 免口令、无重绘抖动与自动滚动
+        stab_out = ROOT / "docs/v3/console-ui-stability.json"
+        stab_proc = subprocess.run([node, str(ROOT / "scripts/v3/ui_stability.mjs"), console_url, str(stab_out)], capture_output=True, text=True, timeout=300, env=env)
+        try:
+            stab_json = json.loads(stab_out.read_text(encoding="utf-8")) if stab_out.exists() else {"ok": False, "results": {}}
+        except Exception:
+            stab_json = {"ok": False, "results": {}}
+        stab_failed = [k for k, v in stab_json.get("results", {}).items() if not v.get("ok")]
+        ok("ui.stability", stab_proc.returncode == 0 and stab_json.get("ok") and not stab_failed, {"count": len(stab_json.get("results", {})), "failed": stab_failed, "out": (stab_proc.stdout or "")[-200:]})
+
+        # 11d. 失败回执忽略界面回归
+        seed_failed(["rc-ui-a", "rc-ui-b"])
+        rcpt_out = ROOT / "docs/v3/console-ui-receipts.json"
+        rcpt_proc = subprocess.run([node, str(ROOT / "scripts/v3/ui_receipts_e2e.mjs"), console_url, str(rcpt_out)], capture_output=True, text=True, timeout=120, env=env)
+        try:
+            rcpt_json = json.loads(rcpt_out.read_text(encoding="utf-8")) if rcpt_out.exists() else {"ok": False, "results": {}}
+        except Exception:
+            rcpt_json = {"ok": False, "results": {}}
+        rcpt_failed = [k for k, v in rcpt_json.get("results", {}).items() if not v.get("ok")]
+        ok("ui.receipts_dismiss", rcpt_proc.returncode == 0 and rcpt_json.get("ok") and not rcpt_failed, {"count": len(rcpt_json.get("results", {})), "failed": rcpt_failed, "out": (rcpt_proc.stdout or "")[-200:]})
+        ok("ui.receipts_no_active_after", state()["receipts_summary"]["failed"] == 0, state()["receipts_summary"]["failed"])
+
         # 12. 新页面截图（浅/深，CDP 等待加载与动画）
         chrome = os.environ.get("CHROME") or shutil.which("chromium-browser") or shutil.which("chromium")
         if chrome and "ACUMEN_SKIP_SHOTS" not in os.environ:
@@ -375,6 +440,16 @@ models = ["demo-seed"]
                 for theme in ["light", "dark"]:
                     dest = shots / f"console-{page}-{theme}.png"
                     ok(f"ui.screenshot_{page}_{theme}", dest.exists() and dest.stat().st_size > 5000, dest.stat().st_size if dest.exists() else 0)
+        # 13. 插件卸载与重装闭环（UI 卸载 -> 状态/配置/数据保留 -> 大包上传重装）
+        life_out = ROOT / "docs/v3/console-ui-lifecycle.json"
+        life_proc = subprocess.run([node, str(ROOT / "scripts/v3/ui_plugin_lifecycle.mjs"), console_url, str(WORK / "echo.apkg"), str(root), str(life_out)], capture_output=True, text=True, timeout=180, env=env)
+        try:
+            life_json = json.loads(life_out.read_text(encoding="utf-8")) if life_out.exists() else {"ok": False, "results": {}}
+        except Exception:
+            life_json = {"ok": False, "results": {}}
+        life_failed = [k for k, v in life_json.get("results", {}).items() if not v.get("ok")]
+        ok("ui.plugin_uninstall_reinstall", life_proc.returncode == 0 and life_json.get("ok") and not life_failed, {"count": len(life_json.get("results", {})), "failed": life_failed, "out": (life_proc.stdout or "")[-300:]})
+        ok("lifecycle.reinstalled_state", any(p["id"] == "echo" for p in state()["plugins"]), [p["id"] for p in state()["plugins"]])
     finally:
         out = ROOT / "docs/v3/console-results.json"
         out.write_text(json.dumps({"results": RESULTS}, ensure_ascii=False, indent=2), encoding="utf-8")

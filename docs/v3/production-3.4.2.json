@@ -1,0 +1,74 @@
+{
+  "version": "3.4.2",
+  "kind": "host-and-console",
+  "verified_at": 1798056341,
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.4.2",
+    "host_sha256": "e776bfc47a9f22ea33a71ce6054762184e098d4676f48ecc7f07693b981451ea",
+    "pid": 21586,
+    "console_version": "3.4.2",
+    "console_files": 6,
+    "console_online": "aliyun acumen-v3/console/3.4.2 atomically published; 3.0.0-3.4.0 preserved; hashes match local",
+    "packages": 28,
+    "enabled_features": 20,
+    "plugin_versions": {
+      "ai_news": "3.4.1",
+      "other_27": "3.4.0"
+    },
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.4.2-20261224-040124",
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "migrate_verify_ok": true,
+    "worker_errors": [],
+    "connections": [
+      {
+        "login_id": "wechat:wxid_8zxjsghrk8vz41",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "login_id": "red:3373167460",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "receipts": {
+      "failed": 0,
+      "failed_dismissed": 7,
+      "unresolved": 0,
+      "legacy_failed_dismissed": 7,
+      "dismiss_audit": "receipt.dismissed_all count=7"
+    },
+    "recent_warn_error_count": 0,
+    "papers": {
+      "files": 779,
+      "pdfs": 777,
+      "invalid": 0
+    },
+    "ui_audit": "35/35",
+    "ui_stability": "20/20",
+    "update_check": {
+      "timestamp_version": 9,
+      "targets_version": 9
+    },
+    "keeper": "present runit=1 wakelock=1 exempt=1",
+    "rollback": "sv down acumen3; restore /data/data/com.termux/files/home/dev/backups/acumen3-pre-3.4.2-20261224-040124/{config.toml,state,packages,resources,trust,data/acumen2.db*} and acumen2-3.4.0 into target/release/acumen2; sv up acumen3"
+  },
+  "fixes": {
+    "no_failure_toast_or_warnings": "Cookie auth on first t open; token stripped from address; inline unauthorized guide without toast; favicon added; 7 legacy failed receipts dismissed via audited API and hidden in collapsed history",
+    "flicker_and_autoscroll": "Content signature gating + zero idle DOM mutations; page enter animation only on tab switch; volatile recovery text updated in place; logs incremental row append/cap with stick-to-bottom only when user at bottom; focus/scroll preserved; sheet-internal scroll only",
+    "uninstall_and_reinstall": "Uninstall action moved to top action row; all confirms use in-app alertdialog with focus trap/Esc; host uninstall resolves package or feature id; try/finally busy cleanup; /api/install body limit raised to 128MiB"
+  },
+  "evidence": [
+    "docs/v3/console-ui-stability.json",
+    "docs/v3/console-ui-receipts.json",
+    "docs/v3/console-ui-lifecycle.json",
+    "docs/v3/production-3.4.2-ui-audit.json",
+    "docs/v3/production-3.4.2-ui-stability.json",
+    "docs/v3/screenshots/console-installed-light.png",
+    "docs/v3/screenshots/console-recovery-light.png",
+    "docs/v3/console-results.json",
+    "docs/v3/screenshots/"
+  ]
+}

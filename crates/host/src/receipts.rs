@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-pub const RECEIPT_COLS: &str = "receipt_id, op_id, status, channel_id, login_id, platform, message_ids, detail, text, reply_to, self_id, group_id, idem_key, created_at, updated_at, reconcile_attempts, resolved_at";
+pub const RECEIPT_COLS: &str = "receipt_id, op_id, status, channel_id, login_id, platform, message_ids, detail, text, reply_to, self_id, group_id, idem_key, created_at, updated_at, reconcile_attempts, resolved_at, dismissed_at";
 
 pub fn row_to_json(row: &[SqlVal]) -> Option<Value> {
     if row.len() < 17 {
@@ -32,7 +32,8 @@ pub fn row_to_json(row: &[SqlVal]) -> Option<Value> {
         "created_at": row[13].as_i64(),
         "updated_at": row[14].as_i64(),
         "reconcile_attempts": row[15].as_i64(),
-        "resolved_at": row[16].as_i64()
+        "resolved_at": row[16].as_i64(),
+        "dismissed_at": if row.len() > 17 { row[17].as_i64() } else { 0 }
     }))
 }
 
@@ -58,8 +59,16 @@ pub fn by_op_scoped(app: &App, feature: &str, op_id: &str) -> Option<Value> {
 }
 
 pub fn list(app: &App, status: Option<&str>, limit: usize) -> Vec<Value> {
+    list_filtered(app, status, limit, false)
+}
+
+pub fn list_filtered(app: &App, status: Option<&str>, limit: usize, include_dismissed: bool) -> Vec<Value> {
     let limit = limit.clamp(1, 500) as i64;
     let rows = match status {
+        Some("failed") if !include_dismissed => app.db.query(
+            &format!("SELECT {RECEIPT_COLS} FROM receipts WHERE status = 'failed' AND COALESCE(dismissed_at, 0) = 0 ORDER BY created_at DESC LIMIT ?"),
+            &[SqlVal::Int(limit)],
+        ),
         Some(status) if !status.is_empty() && status != "all" => app.db.query(
             &format!("SELECT {RECEIPT_COLS} FROM receipts WHERE status = ? ORDER BY created_at DESC LIMIT ?"),
             &[SqlVal::Text(status.to_string()), SqlVal::Int(limit)],
@@ -70,6 +79,52 @@ pub fn list(app: &App, status: Option<&str>, limit: usize) -> Vec<Value> {
         ),
     };
     rows.unwrap_or_default().iter().filter_map(|r| row_to_json(r)).collect()
+}
+
+pub fn failed_counts(app: &App) -> (usize, usize) {
+    let rows = app.db.query(
+        "SELECT COALESCE(SUM(CASE WHEN COALESCE(dismissed_at, 0) = 0 THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN COALESCE(dismissed_at, 0) > 0 THEN 1 ELSE 0 END), 0) FROM receipts WHERE status = 'failed'",
+        &[],
+    ).unwrap_or_default();
+    let active = rows.first().and_then(|r| r.first()).map(|v| v.as_i64()).unwrap_or(0).max(0) as usize;
+    let dismissed = rows.first().and_then(|r| r.get(1)).map(|v| v.as_i64()).unwrap_or(0).max(0) as usize;
+    (active, dismissed)
+}
+
+pub fn dismiss_failed(app: &App, receipt_id: &str) -> Result<Value, String> {
+    let Some(receipt) = by_id(app, receipt_id) else {
+        return Err(format!("receipt {receipt_id} not found"));
+    };
+    if receipt.get("status").and_then(Value::as_str) != Some("failed") {
+        return Err(format!("receipt {receipt_id} is not failed"));
+    }
+    let now = now_secs();
+    app.db.execute(
+        "UPDATE receipts SET dismissed_at=?, updated_at=? WHERE receipt_id=? AND status='failed'",
+        &[SqlVal::Int(now_ms() as i64), SqlVal::Int(now), SqlVal::Text(receipt_id.to_string())],
+    ).map_err(|e| e.to_string())?;
+    let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+        SqlVal::Int(now), SqlVal::Text("console".into()), SqlVal::Text("receipt.dismissed".into()),
+        SqlVal::Text(format!("receipt_id={receipt_id}")),
+    ]);
+    Ok(by_id(app, receipt_id).unwrap_or(receipt))
+}
+
+pub fn dismiss_all_failed(app: &App) -> Result<usize, String> {
+    let (active, _) = failed_counts(app);
+    if active == 0 {
+        return Ok(0);
+    }
+    let now = now_secs();
+    app.db.execute(
+        "UPDATE receipts SET dismissed_at=?, updated_at=? WHERE status='failed' AND COALESCE(dismissed_at, 0) = 0",
+        &[SqlVal::Int(now_ms() as i64), SqlVal::Int(now)],
+    ).map_err(|e| e.to_string())?;
+    let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+        SqlVal::Int(now), SqlVal::Text("console".into()), SqlVal::Text("receipt.dismissed_all".into()),
+        SqlVal::Text(format!("count={active}")),
+    ]);
+    Ok(active)
 }
 
 pub fn unresolved(app: &App, limit: usize) -> Vec<Value> {
@@ -198,7 +253,7 @@ pub fn begin_receipt(
     let chain_json = serde_json::to_string(&grant.actor.call_chain).unwrap_or_default();
     if retrying {
         app.db.execute(
-            "UPDATE receipts SET status='pending', generation=?, channel_id=?, group_id=?, login_id=?, platform=?, self_id=?, actor=?, call_chain=?, message_ids='[]', detail='', text=?, reply_to=?, sent_after_ms=?, reconcile_attempts=0, next_reconcile=0, resolved_at=0, created_at=?, updated_at=? WHERE receipt_id=?",
+            "UPDATE receipts SET status='pending', generation=?, channel_id=?, group_id=?, login_id=?, platform=?, self_id=?, actor=?, call_chain=?, message_ids='[]', detail='', text=?, reply_to=?, sent_after_ms=?, reconcile_attempts=0, next_reconcile=0, resolved_at=0, dismissed_at=0, created_at=?, updated_at=? WHERE receipt_id=?",
             &[
                 SqlVal::Int(worker.generation as i64),
                 SqlVal::Text(target.channel.clone()),
@@ -361,7 +416,7 @@ pub async fn retry_failed(app: &Arc<App>, receipt_id: &str) -> Result<Value, Str
     }
     let now = now_secs();
     app.db.execute(
-        "UPDATE receipts SET status='unknown', reconcile_attempts=0, next_reconcile=?, resolved_at=0, detail='manual retry requested', updated_at=? WHERE receipt_id=? AND status='failed'",
+        "UPDATE receipts SET status='unknown', reconcile_attempts=0, next_reconcile=?, resolved_at=0, dismissed_at=0, detail='manual retry requested', updated_at=? WHERE receipt_id=? AND status='failed'",
         &[SqlVal::Int(now_ms() as i64 + 10), SqlVal::Int(now), SqlVal::Text(receipt_id.to_string())],
     ).map_err(|e| e.to_string())?;
     let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[

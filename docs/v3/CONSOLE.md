@@ -1,6 +1,8 @@
 # 知微 V3 Web 控制台、统一配置与日常运维
 
-更新：2026-12-24（3.4.0）。实现：`res/console-v2/`、`crates/host/src/console.rs`、`configapi.rs`、`configcli.rs`、`scripts/v3/{acumen,keeper.sh,shortcuts/}`。
+更新：2026-12-24（3.4.2）。实现：`res/console-v2/`、`crates/host/src/console.rs`、`configapi.rs`、`configcli.rs`、`scripts/v3/{acumen,keeper.sh,shortcuts/}`。
+
+3.4.2 体验基线：打开控制台不再弹失败提示或遗留黄色告警（带口令首次打开下发 HttpOnly Cookie，之后裸域/PWA 自动登录；未授权时仅内联引导；标题 3.4 + favicon）；轮询改为内容签名门控、数据不变零 DOM 重绘，页面切换才播入场动画，日志增量追加且不抢滚动；卸载按钮置顶、所有确认改用应用内 M3E 确认框；失败回执可单条/全部忽略并留历史折叠；`/api/install` 上传上限 128MiB。验收脚本 `ui_stability.mjs`、`ui_receipts_e2e.mjs`、`ui_plugin_lifecycle.mjs`。
 
 ## 一、信息架构与页面
 
@@ -52,7 +54,7 @@
 
 ## 五、验收与证据
 
-- `tests/v3_console.py`：67/67（`docs/v3/console-results.json`）——设置视图脱敏、非法设置拒绝且无备份、保存/自动备份/热加载/账号重连、备份脱敏与 diff、路径穿越拒绝、恢复与恢复前备份、插件嵌套密钥脱敏/占位保留/未知键/非法类型拒绝、日志与审计筛选、迁移状态/核验、诊断缓存清理；含 CDP `ui_audit` 35/35（`console-ui-audit.json`）与交互 `ui_console_e2e.mjs` 11/11（`console-ui-e2e.json`：配置弹层保存未知键/撤销/恢复默认、设置保存与脏状态、备份差异与 UI 恢复、日志筛选、核验按钮、审计筛选），并生成深浅色截图 `docs/v3/screenshots/console-{config,settings,logs,backups,ambient,oai}-{light,dark}.png`。
+- `tests/v3_console.py`：88/88（`docs/v3/console-results.json`；新增认证 Cookie 4 项、回执忽略 7 项，以及 `ui_stability.mjs` 20 项、`ui_receipts_e2e.mjs` 5 项、`ui_plugin_lifecycle.mjs` 10 项与对应证据 `console-ui-stability.json`、`console-ui-receipts.json`、`console-ui-lifecycle.json`）——设置视图脱敏、非法设置拒绝且无备份、保存/自动备份/热加载/账号重连、备份脱敏与 diff、路径穿越拒绝、恢复与恢复前备份、插件嵌套密钥脱敏/占位保留/未知键/非法类型拒绝、日志与审计筛选、迁移状态/核验、诊断缓存清理；含 CDP `ui_audit` 35/35（`console-ui-audit.json`）与交互 `ui_console_e2e.mjs` 11/11（`console-ui-e2e.json`：配置弹层保存未知键/撤销/恢复默认、设置保存与脏状态、备份差异与 UI 恢复、日志筛选、核验按钮、审计筛选），并生成深浅色截图 `docs/v3/screenshots/console-{config,settings,logs,backups,ambient,oai}-{light,dark}.png`。
 - `tests/v3_cli.py`：44/44（`docs/v3/cli-results.json`）——隔离 runit 服务上启动提示、状态/别名、console path/open、日志脱敏、配置 set/show/get/validate/非法拒绝/备份/diff/restore、doctor/verify、wake、重启、runit 强杀后自愈、9 个快捷指令与无内嵌口令检查。
 - root 守护实测：`su -c 'sh /data/adb/service.d/acumen.sh status'` 在岗；`acumen status` 显示 `root 守护：在岗（runit=在 · 唤醒锁=有 · 省电白名单=有）`。
 

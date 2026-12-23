@@ -85,6 +85,8 @@ try {
   check('e2e.plugin_reload_discards', toggled && reverted.checked === true && reverted.toast.includes('撤销'), reverted);
   // 恢复默认字段后保存 enabled 仍为 true（默认）
   await evaluate("document.querySelector('#sheet-body [data-action=\"reset-config\"]').click()");
+  await sleep(200);
+  await evaluate("(() => { const d = document.querySelector('#confirm-dialog'); if (!d.hidden) document.querySelector('#confirm-ok').click(); })()");
   await sleep(300);
   const resetToast = await evaluate("document.querySelector('#toast').textContent");
   check('e2e.plugin_defaults_loaded', resetToast.includes('默认'), resetToast);
@@ -107,6 +109,8 @@ try {
   const diffInfo = await evaluate("(() => ({ lines: document.querySelectorAll('.diff-line.add, .diff-line.del').length, secret: document.body.innerText.includes('secret123'), token: document.body.innerText.includes('devtoken') }))()");
   check('e2e.backup_diff_visible', diffShown && diffInfo.lines > 0 && !diffInfo.secret && !diffInfo.token, diffInfo);
   await evaluate("document.querySelector('[data-action=\"backup-restore\"]').click()");
+  await sleep(250);
+  await evaluate("(() => { const d = document.querySelector('#confirm-dialog'); if (!d.hidden) document.querySelector('#confirm-ok').click(); })()");
   const restored = await waitFor("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/settings?t=' + encodeURIComponent(t)); const d = await r.json(); return d.settings && d.settings.instance_name === '知微'; })()", 7000);
   check('e2e.backup_restore_via_ui', restored, restored);
 

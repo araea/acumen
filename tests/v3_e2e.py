@@ -310,7 +310,7 @@ def test_assets():
     code_css, css = fetch_text(base + "/app.css")
     ok("assets.css_served", code_css == 200 and len(css) > 5000)
     # live signed resource update without restarting host
-    (src / "index.html").write_text((src / "index.html").read_text().replace("<title>知微 · 3.0</title>", "<title>知微 · 3.0 LIVE-ASSET</title>"))
+    (src / "index.html").write_text((src / "index.html").read_text().replace("<title>知微 · 3.4</title>", "<title>知微 · 3.0 LIVE-ASSET</title>"))
     ac2("assets", "pack", "--dir", src, "--out", d / "bundle2", "--version", "3.0.0")
     ac2("assets", "install", "--src", d / "bundle2", root=root)
     ok("assets.live_reload_zero_rust", wait_until(lambda: "LIVE-ASSET" in fetch_text(base + "/")[1], 4))

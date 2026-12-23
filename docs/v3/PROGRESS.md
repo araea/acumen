@@ -128,3 +128,10 @@
 - 根因：crates/plugins/ai-news/src/card.rs::extract_reply 在存在引用且文本被解析为纯数字时，如果被引用消息不在本插件卡片记录里就返回「❌ 没有找到这张卡片对应的资讯…」。因此群里引用任意普通消息回「6」等数字也会触发机器人报错。修复为卡片记录缺失时返回 None 静默忽略；引用本插件卡片时仍提取序号对应标题/AIHOT/原文/摘要，0=全部与越界提示不变。
 - 测试：tests/v3_ai_news.py 新增非卡片引用数字静默、卡片引用数字提取链接、卡片正常发送 3 项，33/33 通过；cargo test --locked --workspace 全过。
 - 发布与生产：仅 ai_news 升 3.4.1（宿主/其余 27 包保持 3.4.0）。备份 ~/dev/backups/acumen3-pre-ai-news-3.4.1-20261224-033350；停服 acumen2 install ai_news.apkg --root ~/dev/acumen3 并启动；doctor 显示 ai_news 3.4.1，28 包，宿主 3.4.0，双 Satori online+events_live，worker_errors=[]，启动后日志 0 warn/error，ai_news worker 3.4.1 ready，回执历史 failed 7 均为旧版本，unresolved=0。TUF 增量 v9（238 目标，上传 4 文件），线上 metadata/target 哈希与本地一致；生产 update check 读 v9。证据：docs/v3/release-3.4.1.json、docs/v3/production-3.4.1.json。
+
+## 十四、3.4.2：控制台无告警/零抖动、卸载闭环与大包上传（2026-12-24）
+
+- 控制台稳定性：轮询按内容签名门控，13 页空闲 4.6s DOM 变更 0 / 滚动位移 0 / 动画 none / 无 toast（`ui_stability.mjs` 20/20，含 Cookie 免口令、裸域重载、未授权内联引导、控制台 0 error/无 404）；`.page` 入场仅在切页播放一次；恢复页运行时长与 p95 原地更新；日志增量追加并保持用户滚动位置（上滚保持 0、底部跟随、首行节点保留）；配置定位只滚弹层内部。
+- 打开无失败提示/告警：首次带 `t` 下发 `HttpOnly; SameSite=Strict` 的 `acumen_token` Cookie，之后裸域或 PWA 启动自动登录，地址栏移除 `t`；未授权只显示内联引导卡（无红色 toast）；标题 3.4 + `favicon.ico`。失败回执新增 `dismissed_at` 与 `POST /api/receipts/{id}/dismiss`、`/api/receipts/dismiss-failed`（审计），恢复页可单条/全部忽略并折叠历史；生产 7 条 3.0.0 历史失败已忽略，徽标归零。
+- 插件卸载闭环：卸载按钮置顶；全部原生 `confirm()` 换为应用内 M3E alertdialog（焦点陷阱/Esc/遮罩/危险默认取消）并补 `try/finally`；宿主卸载解析包 ID 或功能 ID；控制台 `/api/install` 放宽到 128MiB。UI 卸载→状态/配置/数据保留→API 重装闭环 10/10（`ui_plugin_lifecycle.mjs`）。
+- 测试与发布：v3_console 扩展、`ui_receipts_e2e.mjs` 5/5；修复 3.4.1 后的 v3_e2e 标题/v3_ai_news 版本/v3_update 夹具/v3_plugins 非卡片引用旧预期。宿主 3.4.2（Android Termux 上线），console 3.4.2 原子发布并安装到生产；插件保持 ai_news 3.4.1 + 27×3.4.0，TUF v9 未变。证据 `docs/v3/{production-3.4.2,release-3.4.2,console-ui-stability,console-ui-receipts,console-ui-lifecycle}.json`。

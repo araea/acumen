@@ -1,9 +1,18 @@
 (() => {
   const $ = (sel) => document.querySelector(sel);
   const params = new URLSearchParams(location.search);
-  const urlToken = params.get('t');
+  const readCookie = (name) => { try { return document.cookie.split(';').map((x) => x.trim()).find((x) => x.startsWith(name + '='))?.slice(name.length + 1) || ''; } catch { return ''; } };
+  const urlToken = (params.get('t') || '').trim();
   if (urlToken) localStorage.setItem('acumen_token', urlToken);
-  const token = urlToken || localStorage.getItem('acumen_token') || '';
+  let token = urlToken || localStorage.getItem('acumen_token') || readCookie('acumen_token') || '';
+  if (urlToken) {
+    try {
+      const clean = new URLSearchParams(location.search);
+      clean.delete('t');
+      const qs = clean.toString();
+      history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+    } catch {}
+  }
   const root = document.documentElement;
   const qTab = params.get('tab');
   const TAB_IDS = ['installed','available','updates','jobs','recovery','config','settings','logs','audit','migrate','backups','ambient','oai'];
@@ -21,6 +30,8 @@
     logStream: null, logStreamOn: false, powerConfirm: '', powerBusy: false,
     ambientData: null, ambientError: '', ambientBusy: false, ambientTab: 'files',
     oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false,
+    lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, chromeCache: {},
+    failedDismissed: [], confirmResolver: null, logStick: true, logFilterSig: '',
   };
   const FORM_TABS = ['config','settings','logs','audit','migrate','backups','ambient','oai'];
   const cnTime = (value, ms = false) => { const n = Number(value || 0); if (!n) return '—'; const d = new Date(ms ? n : n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
@@ -61,14 +72,19 @@
   const uniq = (list) => { const out = []; for (const x of list) if (x && !out.includes(x)) out.push(x); return out; };
   const pretty = (v) => { try { return JSON.stringify(v, null, 2); } catch { return String(v ?? ''); } };
   const lines = (list) => (list || []).join('\n');
+  const setText = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
+  const setHidden = (el, hidden) => { if (el && el.hidden !== hidden) el.hidden = hidden; };
+  const setCls = (el, name, on) => { if (el && el.classList.contains(name) !== on) el.classList.toggle(name, on); };
   function renderDrawerFoot() {
     const foot = $('#drawer-foot');
     if (!foot) return;
     const d = store.data;
-    if (!d) { foot.innerHTML = '尚未连接宿主'; return; }
+    if (!d) { if (store.chromeCache.drawer !== 'offline') { store.chromeCache.drawer = 'offline'; foot.innerHTML = '尚未连接宿主'; } return; }
     const conns = (d.satori && d.satori.connections) || [];
     const online = conns.filter((c) => c.online && c.events_live).length;
-    foot.innerHTML = '<b>知微 v' + esc(d.host.version) + '</b><span>' + (online || 0) + '/' + conns.length + ' 个 Satori 连接在线 · ' + esc(d.plugins.length) + ' 个插件</span><span>' + esc(d.host.instance_root || '') + '</span>';
+       const html = '<b>知微 v' + esc(d.host.version) + '</b><span>' + (online || 0) + '/' + conns.length + ' 个 Satori 连接在线 · ' + esc(d.plugins.length) + ' 个插件</span><span>' + esc(d.host.instance_root || '') + '</span>';
+    if (store.chromeCache.drawer === html) return;
+    store.chromeCache.drawer = html; foot.innerHTML = html;
   }
   function updateDrawerActive() {
     document.querySelectorAll('.drawer-link').forEach((b) => b.classList.toggle('active', b.dataset.nav === store.tab));
@@ -79,28 +95,58 @@
     if (!drawer || !drawer.hidden) return;
     drawer.hidden = false; scrim.hidden = false; store.drawerOpen = true; updateDrawerActive(); renderDrawerFoot();
     const active = drawer.querySelector('.drawer-link.active') || drawer.querySelector('.drawer-link');
-    if (active) active.focus();
+    if (active) { try { active.focus({ preventScroll: true }); } catch {} }
   }
   function closeDrawer(restoreFocus = true) {
     const drawer = $('#nav-drawer'), scrim = $('#drawer-scrim');
     if (!drawer || drawer.hidden) return;
     drawer.hidden = true; scrim.hidden = true; store.drawerOpen = false; updateDrawerActive();
-    if (restoreFocus) { const menu = $('#btn-menu'); if (menu) menu.focus(); }
+    if (restoreFocus) { const menu = $('#btn-menu'); if (menu) { try { menu.focus({ preventScroll: true }); } catch {} } }
   }
   function toast(message, isError = false) {
     const el = $('#toast');
-    el.textContent = message;
+    if (el.textContent !== message) el.textContent = message;
     el.className = 'toast show' + (isError ? ' err' : '');
     clearTimeout(el._timer);
     el._timer = setTimeout(() => { el.className = 'toast' + (isError ? ' err' : ''); }, isError ? 5200 : 2600);
   }
+  function confirmDialog({ title, body, confirmLabel = '确认', cancelLabel = '取消', danger = false } = {}) {
+    return new Promise((resolve) => {
+      const dialog = $('#confirm-dialog'), scrim = $('#confirm-scrim');
+      if (!dialog || !scrim) { resolve(true); return; }
+      if (store.confirmResolver) { const prev = store.confirmResolver; store.confirmResolver = null; prev(false); }
+      store.confirmResolver = resolve;
+      $('#confirm-title').textContent = title || '确认操作';
+      $('#confirm-body').textContent = body || '';
+      const ok = $('#confirm-ok'), cancel = $('#confirm-cancel');
+      ok.textContent = confirmLabel;
+      cancel.textContent = cancelLabel;
+      ok.className = 'tonal-btn ' + (danger ? 'danger' : 'primary');
+      scrim.hidden = false; dialog.hidden = false;
+      void dialog.offsetHeight;
+      scrim.classList.add('show'); dialog.classList.add('open');
+      setTimeout(() => { try { (danger ? cancel : ok).focus({ preventScroll: true }); } catch {} }, 40);
+    });
+  }
+  function settleConfirm(value) {
+    const dialog = $('#confirm-dialog'), scrim = $('#confirm-scrim');
+    if (!store.confirmResolver) return;
+    const resolve = store.confirmResolver; store.confirmResolver = null;
+    if (dialog) dialog.classList.remove('open');
+    if (scrim) scrim.classList.remove('show');
+    setTimeout(() => { if (!store.confirmResolver) { if (dialog) dialog.hidden = true; if (scrim) scrim.hidden = true; } }, 240);
+    resolve(value);
+  }
+  $('#confirm-ok').addEventListener('click', () => settleConfirm(true));
+  $('#confirm-cancel').addEventListener('click', () => settleConfirm(false));
+  $('#confirm-scrim').addEventListener('click', () => settleConfirm(false));
   function setBusy(delta) {
     store.busy = Math.max(0, store.busy + delta);
     $('#busy').hidden = store.busy === 0;
   }
   async function api(path, options = {}) {
     const sep = path.includes('?') ? '&' : '?';
-    const url = path + sep + 't=' + encodeURIComponent(token);
+    const url = token ? (path + sep + 't=' + encodeURIComponent(token)) : path;
     const init = { method: options.method || 'GET', headers: {} };
     if (options.body !== undefined) {
       if (typeof options.body === 'string' || options.raw) {
@@ -128,37 +174,40 @@
     }
     const conns = (d.satori && d.satori.connections) || [];
     const online = conns.filter((c) => c.online && c.events_live).length;
-    el.textContent = 'v' + d.host.version + ' · ' + (online ? online + ' 在线' : '等待连接');
-    el.title = 'PID ' + d.host.pid + ' · ' + esc(d.host.instance_root || '');
-    if (dot) dot.dataset.state = online ? 'online' : 'offline';
+    const statusText = 'v' + d.host.version + ' · ' + (online ? online + ' 在线' : '等待连接');
+    if (el.textContent !== statusText) el.textContent = statusText;
+    const titleText = 'PID ' + d.host.pid + ' · ' + (d.host.instance_root || '');
+    if (el.title !== titleText) el.title = titleText;
+    if (dot && dot.dataset.state !== (online ? 'online' : 'offline')) dot.dataset.state = online ? 'online' : 'offline';
   }
   function updateBadges() {
     const d = store.data; if (!d) return;
     const installed = d.plugins.length;
-    const bi = $('#badge-installed'); bi.textContent = installed; bi.classList.toggle('show', installed > 0);
+    const bi = $('#badge-installed'); setText(bi, String(installed)); setCls(bi, 'show', installed > 0);
     const updates = updateEntries().length;
-    const bu = $('#badge-updates'); bu.textContent = updates; bu.classList.toggle('show', updates > 0);
+    const bu = $('#badge-updates'); setText(bu, String(updates)); setCls(bu, 'show', updates > 0);
     const unresolved = Number((d.receipts_summary && d.receipts_summary.unresolved) || 0);
     const bun = $('#badge-unresolved');
     if (bun) {
-      bun.textContent = unresolved ? '未决 ' + unresolved : '';
+      setText(bun, unresolved ? '未决 ' + unresolved : '');
       bun.title = unresolved ? unresolved + ' 条未决回执' : '';
       bun.setAttribute('aria-label', unresolved ? '未决回执 ' + unresolved + ' 条' : '无未决回执');
-      bun.hidden = unresolved === 0;
+      setHidden(bun, unresolved === 0);
     }
     const bj = $('#badge-jobs');
     if (bj) {
       const counts = (d.jobs && d.jobs.counts) || {};
       const activeJobs = Number(counts.queued || 0) + Number(counts.running || 0);
-      bj.textContent = activeJobs; bj.classList.toggle('show', activeJobs > 0);
+      setText(bj, String(activeJobs)); setCls(bj, 'show', activeJobs > 0);
     }
     const failed = Number((d.receipts_summary && d.receipts_summary.failed) || 0);
     const bf = $('#badge-failed');
     if (bf) {
-      bf.textContent = failed ? '失败 ' + failed : '';
-      bf.title = failed ? failed + ' 条对账失败回执' : '';
+      setText(bf, failed ? '失败 ' + failed : '');
+      bf.title = failed ? failed + ' 条对账失败回执（可在恢复页忽略历史失败）' : '';
       bf.setAttribute('aria-label', failed ? '对账失败回执 ' + failed + ' 条' : '无对账失败回执');
-      bf.hidden = failed === 0;
+      setCls(bf, 'err-badge', failed > 0);
+      setHidden(bf, failed === 0);
     }
   }
   function updateEntries() {
@@ -270,11 +319,11 @@
     try {
       const [r, f, t] = await Promise.all([
         api('/api/receipts?status=unknown&limit=50').catch((e) => ({ __error: e.message || String(e) })),
-        api('/api/receipts?status=failed&limit=30').catch((e) => ({ __error: e.message || String(e) })),
+        api('/api/receipts?status=failed&limit=30&include_dismissed=1').catch((e) => ({ __error: e.message || String(e) })),
         api('/api/tasks').catch((e) => ({ __error: e.message || String(e) })),
       ]);
       if (r && r.__error) { store.receiptsError = r.__error; } else { store.receipts = (r && r.receipts) || []; store.receiptsError = ''; }
-      if (f && f.__error) { store.failedError = f.__error; } else { store.failedReceipts = (f && f.receipts) || []; store.failedError = ''; }
+      if (f && f.__error) { store.failedError = f.__error; } else { const all = (f && f.receipts) || []; store.failedReceipts = all.filter((r) => !(Number(r.dismissed_at || 0) > 0)); store.failedDismissed = all.filter((r) => Number(r.dismissed_at || 0) > 0); store.failedError = ''; }
       if (t && t.__error) { store.tasksError = t.__error; } else { store.tasks = (t && t.tasks) || []; store.tasksError = ''; }
     } catch (e) {
       store.receiptsError = e.message || String(e);
@@ -282,19 +331,19 @@
       store.tasksError = e.message || String(e);
     }
   }
-  function receiptCard(r, failedMode) {
+  function receiptCard(r, failedMode, dismissedMode = false) {
     const id = r.receipt_id || '';
-    const status = r.status || (failedMode ? 'failed' : 'unknown');
+    const status = dismissedMode ? '已忽略' : (r.status || (failedMode ? 'failed' : 'unknown'));
     const channel = [r.platform, r.login_id || r.channel_id || ''].filter(Boolean).join(' · ') || '—';
     const detail = r.detail || '—';
     const ids = (r.message_ids || []).join('、');
-    const btn = failedMode
-      ? '<button class="mini-btn primary" data-action="receipt-retry" data-id="' + esc(id) + '" aria-label="重试对账 ' + esc(id) + '">重试对账</button>'
+    const btn = dismissedMode ? '' : failedMode
+      ? '<button class="mini-btn primary" data-action="receipt-retry" data-id="' + esc(id) + '" aria-label="重试对账 ' + esc(id) + '">重试对账</button><button class="mini-btn" data-action="receipt-dismiss" data-id="' + esc(id) + '" aria-label="忽略失败回执 ' + esc(id) + '">忽略</button>'
       : '<button class="mini-btn primary" data-action="receipt-reconcile" data-id="' + esc(id) + '" aria-label="对账回执 ' + esc(id) + '">对账</button>';
-    return '<article class="card"><div class="rec-head"><span class="chip ' + (failedMode ? 'err' : 'warn') + '">' + esc(status) + '</span><span class="rec-channel">' + esc(channel) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
+    return '<article class="card"><div class="rec-head"><span class="chip ' + (dismissedMode ? 'outline' : failedMode ? 'err' : 'warn') + '">' + esc(status) + '</span><span class="rec-channel">' + esc(channel) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
       '<p class="rec-detail">详情：' + esc(detail) + '</p>' +
       '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span>' + (r.op_id ? '<span class="chip wrap">操作 ' + esc(r.op_id) + '</span>' : '') + (ids ? '<span class="chip">消息 ' + esc(ids) + '</span>' : '') + '<span class="chip">尝试 ' + esc(r.reconcile_attempts || 0) + ' 次</span></div>' +
-      '<div class="card-actions">' + btn + '</div></article>';
+      (btn ? '<div class="card-actions">' + btn + '</div>' : '') + '</article>';
   }
   function renderReceipts() {
     if (store.receipts === null) return '<div class="empty compact">正在读取回执…</div>';
@@ -305,8 +354,13 @@
   function renderFailedReceipts() {
     if (store.failedReceipts === null) return '<div class="empty compact">正在读取失败回执…</div>';
     if (store.failedError) return '<div class="empty compact"><strong>读取失败回执出错</strong>' + esc(store.failedError) + '</div>';
-    if (!store.failedReceipts.length) return '<div class="empty compact">没有对账失败的回执</div>';
-    return '<div class="grid">' + store.failedReceipts.map((r) => receiptCard(r, true)).join('') + '</div>';
+    const active = store.failedReceipts.length
+      ? '<div class="grid">' + store.failedReceipts.map((r) => receiptCard(r, true)).join('') + '</div>'
+      : '<div class="empty compact">没有待处理的对账失败回执</div>';
+    const dismissed = (store.failedDismissed || []).length
+      ? '<details class="dismissed-history"><summary>已忽略的历史失败 ' + store.failedDismissed.length + ' 条</summary><div class="grid" style="margin-top:8px">' + store.failedDismissed.map((r) => receiptCard(r, true, true)).join('') + '</div></details>'
+      : '';
+    return active + dismissed;
   }
   function renderTasks() {
     if (store.tasks === null) return '<div class="empty compact">正在读取定时任务…</div>';
@@ -399,21 +453,21 @@
     const workerHtml = workers.length ? workers.map((w) => '<li><b>' + esc(w.feature) + '</b> v' + esc(w.version) + ' · pid ' + esc(w.pid) + ' · ' + (w.alive ? '运行中' : '已退出') + ' · inflight ' + esc(w.inflight) + '</li>').join('') : '<li>当前没有常驻插件进程（按需启动）</li>';
     const errHtml = errors.length ? errors.map((e) => '<li><b>' + esc(e.feature) + '</b> 连续失败 ' + esc(e.failures) + ' 次：' + esc(e.last_error) + '</li>').join('') : '<li>无故障记录</li>';
     const logs = (d.logs || []).slice(-80).join('\n');
-    return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">宿主 ' + esc(d.host.version) + '</div><div class="hint">PID ' + esc(d.host.pid) + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + esc(d.host.dev ? '开发实例' : '生产实例') + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新诊断</button></div>' +
+    return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">宿主 ' + esc(d.host.version) + '</div><div class="hint" id="rec-host-hint">PID ' + esc(d.host.pid) + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + esc(d.host.dev ? '开发实例' : '生产实例') + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新诊断</button></div>' +
       '<div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(d.host.instance_root) + '</span></div><div class="info-tile"><b>宿主摘要</b><span>' + esc((d.host.host_sha256 || '').slice(0, 16)) + '…</span></div><div class="info-tile"><b>平台</b><span>' + esc((doc.platform && (doc.platform.os + ' ' + doc.platform.arch + ' · 页 ' + doc.platform.page_size)) || '未知') + '</span></div><div class="info-tile"><b>健康检查</b><span>' + (doc.ok ? '通过' : '有告警，见下方') + '</span></div></div></div>' +
       '<div class="section-head"><h2>外部连接</h2><span>' + conns.length + ' 条</span></div><ul class="list-plain">' + connHtml + '</ul>' +
       '<div class="section-head"><h2>插件进程</h2><span>' + workers.length + ' 个</span></div><ul class="list-plain">' + workerHtml + '</ul>' +
       (() => { const dp = d.dispatch || {}; const q = dp.queue_ms || {}; const h = dp.handler_ms || {}; const r = dp.route_ms || {}; return '<div class="section-head"><h2>调度与观测</h2><span>' + (dp.events_total || 0) + ' 条事件</span></div><div class="metric-grid">' +
-        '<div class="metric-tile"><b>' + (q.p95 ?? '—') + ' ms</b><span>排队 p95</span></div>' +
-        '<div class="metric-tile"><b>' + (r.p95 ?? '—') + ' ms</b><span>路由 p95</span></div>' +
-        '<div class="metric-tile"><b>' + (h.p95 ?? '—') + ' ms</b><span>处理 p95</span></div>' +
-        '<div class="metric-tile"><b>' + (dp.jobs_done_total || 0) + '</b><span>完成任务</span></div>' +
-        '<div class="metric-tile"><b>' + (dp.observe_dropped_total || 0) + '</b><span>观察丢弃</span></div>' +
-        '<div class="metric-tile"><b>' + (dp.observe_flush_timeout_total || 0) + '</b><span>观察让路</span></div></div>'; })() +
+        '<div class="metric-tile"><b id="rec-q">' + (q.p95 ?? '—') + ' ms</b><span>排队 p95</span></div>' +
+        '<div class="metric-tile"><b id="rec-r">' + (r.p95 ?? '—') + ' ms</b><span>路由 p95</span></div>' +
+        '<div class="metric-tile"><b id="rec-h">' + (h.p95 ?? '—') + ' ms</b><span>处理 p95</span></div>' +
+        '<div class="metric-tile"><b id="rec-jobs">' + (dp.jobs_done_total || 0) + '</b><span>完成任务</span></div>' +
+        '<div class="metric-tile"><b id="rec-od">' + (dp.observe_dropped_total || 0) + '</b><span>观察丢弃</span></div>' +
+        '<div class="metric-tile"><b id="rec-of">' + (dp.observe_flush_timeout_total || 0) + '</b><span>观察让路</span></div></div>'; })() +
       '<div class="section-head"><h2>故障与退避</h2><span>' + errors.length + ' 项</span></div><ul class="list-plain">' + errHtml + '</ul>' +
       (store.lastReconcile ? '<div class="hint" role="status" style="margin:6px 4px">最近一次对账：' + esc(store.lastReconcile) + '</div>' : '') +
       '<div class="section-head"><h2>回执对账</h2><div class="section-actions"><span>' + ((store.receipts && store.receipts.length) || 0) + ' 条</span><button class="mini-btn" data-action="reconcile-all" aria-label="全部对账：对账所有未决回执">全部对账</button></div></div>' + renderReceipts() +
-      '<div class="section-head"><h2>对账失败</h2><span>' + ((store.failedReceipts && store.failedReceipts.length) || 0) + ' 条</span></div>' + renderFailedReceipts() +
+      '<div class="section-head"><h2>对账失败</h2><div class="section-actions"><span>' + ((store.failedReceipts && store.failedReceipts.length) || 0) + ' 条</span>' + ((store.failedReceipts && store.failedReceipts.length) ? '<button class="mini-btn" data-action="dismiss-all-failed" aria-label="忽略全部历史失败回执">忽略全部</button>' : '') + '</div></div>' + renderFailedReceipts() +
       '<div class="section-head"><h2>定时任务</h2><span>' + ((store.tasks && store.tasks.length) || 0) + ' 个</span></div>' + renderTasks() +
       '<div class="section-head"><h2>最近日志（已脱敏）</h2><button class="mini-btn" data-action="logs-copy" aria-label="复制最近日志">复制</button></div><div class="log-panel" id="log-panel">' + esc(logs || '暂无日志') + '</div>' +
       '<div class="section-head"><h2>从 1.x 迁移</h2></div><div class="card"><p class="card-sub">先用预览确认包、权限与缺失依赖，再停写备份切换；卸载与停用默认保留数据。</p><div class="log-panel" style="max-height:none">acumen2 migrate --from ~/dev/acumen --plan\nacumen2 migrate --apply &lt;计划ID&gt;\nacumen2 migrate --verify\nacumen2 migrate --rollback</div></div></div>';
@@ -620,16 +674,55 @@
     const q = store.logQuery.trim().toLowerCase();
     return list.filter((e) => (!store.logLevel || e.level === store.logLevel) && (!store.logFile || e.file === store.logFile) && (!q || ((e.text || '') + ' ' + (e.file || '')).toLowerCase().includes(q)));
   }
+  function logRowHtml(e) {
+    return '<div class="log-line lv-' + esc(e.level || 'info') + '"><span class="log-file">' + esc((e.file || '').replace(/^plugin-/, '').replace(/\.log$/, '')) + '</span><span>' + esc(e.text || '') + '</span></div>';
+  }
   function logEntriesHtml() {
     const rows = filteredLogs();
     if (!rows.length) return '<div class="log-empty">没有匹配的日志</div>';
-    return rows.slice(-800).map((e) => '<div class="log-line lv-' + esc(e.level || 'info') + '"><span class="log-file">' + esc((e.file || '').replace(/^plugin-/, '').replace(/\\.log$/, '')) + '</span><span>' + esc(e.text || '') + '</span></div>').join('');
+    return rows.slice(-800).map(logRowHtml).join('');
   }
-  function updateLogView() {
+  function logFilterKey() {
+    return [store.logQuery, store.logLevel, store.logFile, ((store.logsData && store.logsData.files) || []).map((f) => f.name).join(',')].join('\u0001');
+  }
+  function updateLogView(opts = {}) {
     const box = $('#log-entries'); if (!box) return;
-    box.innerHTML = logEntriesHtml();
     const meta = $('#log-count');
-    if (meta) meta.textContent = filteredLogs().length + ' / ' + (((store.logsData && store.logsData.entries) || []).length) + ' 条';
+    const rows = filteredLogs();
+    const slice = rows.slice(-800);
+    const total = rows.length;
+    const fkey = logFilterKey();
+    const prevTotal = Number(box.dataset.total || 0);
+    const prevCount = Number(box.dataset.count || 0);
+    const sameFilter = !opts.reset && box.dataset.filterKey === fkey;
+    const added = total - prevTotal;
+    const drop = prevCount + added - slice.length;
+    const canPatch = sameFilter && added >= 0 && added <= 500 && prevCount > 0 && drop >= 0 && drop <= prevCount && !!box.querySelector('.log-line');
+    const wasStick = store.logFollow && (box.scrollHeight - box.scrollTop - box.clientHeight < 48);
+    if (canPatch) {
+      const oldTop = box.scrollTop;
+      if (drop > 0) {
+        let removed = 0;
+        for (let i = 0; i < drop && box.firstElementChild; i++) { removed += box.firstElementChild.offsetHeight || 0; box.removeChild(box.firstElementChild); }
+        box.scrollTop = Math.max(0, oldTop - removed);
+      }
+      if (added > 0) box.insertAdjacentHTML('beforeend', slice.slice(slice.length - added).map(logRowHtml).join(''));
+    } else {
+      const oldTop = box.scrollTop;
+      box.innerHTML = logEntriesHtml();
+      if (!wasStick) box.scrollTop = oldTop;
+    }
+    box.dataset.filterKey = fkey;
+    box.dataset.total = String(total);
+    box.dataset.count = String(slice.length);
+    if (wasStick || opts.forceBottom) box.scrollTop = box.scrollHeight;
+    if (meta) setText(meta, rows.length + ' / ' + (((store.logsData && store.logsData.entries) || []).length) + ' 条');
+  }
+  function logTailKey(list) {
+    const n = (list || []).length;
+    if (!n) return '0';
+    const e = list[n - 1];
+    return n + '|' + (e.file || '') + '|' + (e.level || '') + '|' + (e.text || '');
   }
   async function loadLogs(silent = false) {
     if (store.logsBusy) return;
@@ -637,8 +730,14 @@
     if (!silent) setBusy(1);
     try {
       const data = await api('/api/logs?n=2000');
+      const prevTail = logTailKey(store.logsData && store.logsData.entries);
+      const nextTail = logTailKey(data.entries);
+      const changed = !store.logsData || prevTail !== nextTail || store.logsError;
       store.logsData = data; store.logsError = '';
-      if (store.tab === 'logs') { if (silent && $('#log-entries')) updateLogView(); else render(true); }
+      if (store.tab === 'logs') {
+        if (silent && $('#log-entries')) { if (changed) updateLogView({ reset: true }); }
+        else render(true);
+      }
     } catch (e) {
       store.logsError = e.message || String(e);
       if (store.tab === 'logs') render(true);
@@ -742,7 +841,7 @@
   function openLogStream() {
     if (!store.logFollow || typeof EventSource === 'undefined') return;
     if (store.logStream) return;
-    const es = new EventSource('/api/logs/stream?t=' + encodeURIComponent(token));
+    const es = new EventSource('/api/logs/stream' + (token ? '?t=' + encodeURIComponent(token) : ''));
     store.logStream = es;
     es.addEventListener('ready', () => {
       store.logStreamOn = true;
@@ -755,11 +854,7 @@
         if (!entries.length || !store.logsData) return;
         store.logsData.entries = (store.logsData.entries || []).concat(entries).slice(-4000);
         store.logsData.returned = store.logsData.entries.length;
-        if (store.tab === 'logs') {
-          if ($('#log-entries')) updateLogView();
-          const box = $('#log-entries');
-          if (box && store.logFollow) box.scrollTop = box.scrollHeight;
-        }
+        if (store.tab === 'logs' && $('#log-entries')) updateLogView();
       } catch {}
     };
     es.onerror = () => {
@@ -844,13 +939,92 @@
       '<div class="grid" style="margin-top:12px">' + (cards || '<div class="empty">还没有配置供应商；点「编辑 OAI 配置」在 providers 里填写 api_base / api_key / models，或使用群里的 oai 指令接入。</div>') + '</div>' + resultHtml + '</div>';
   }
 
+  function contentSignature() {
+    const d = store.data;
+    if (!d) return 'none:' + (store.connError || '');
+    const tab = store.tab;
+    if (tab === 'installed') {
+      const workers = (d.workers || []).filter((w) => w.alive).length;
+      const conns = (d.satori && d.satori.connections) || [];
+      const online = conns.filter((c) => c.online && c.events_live).length;
+      const jc = (d.jobs && d.jobs.counts) || {};
+      const plugins = (d.plugins || []).map((p) => [p.id, p.version, p.display_name, p.tagline, p.rank, p.pinned, (p.permissions || []).length, (p.features || []).map((f) => [f.id, f.enabled, f.running, f.pid, (f.config_errors || []).join('|')])]);
+      return JSON.stringify(['installed', store.query, d.host.version, workers, online, conns.length, Number(jc.queued || 0) + Number(jc.running || 0), plugins]);
+    }
+    if (tab === 'available') {
+      const cat = (d.catalog || []).map((e) => [e.id, e.version, e.display_name, e.summary, e.tagline, e.size, (e.permissions || []).length, (e.features || []).length]);
+      return JSON.stringify(['available', store.query, cat, (d.plugins || []).map((p) => [p.id, p.version])]);
+    }
+    if (tab === 'updates') {
+      const updates = updateEntries().filter(({ entry, pkg }) => matchesText(pluginSearchText(pkg) + (entry.summary || ''), store.query)).map(({ entry, pkg }) => [pkg.id, pkg.version, pkg.pinned, entry.version, entry.summary, entry.size, (entry.permissions || []).length]);
+      return JSON.stringify(['updates', store.query, d.update || {}, updates, (d.catalog || []).length]);
+    }
+    if (tab === 'jobs') {
+      const jobs = (store.jobs || []).map((j) => [j.id, j.status, j.feature, j.kind, j.created_at, j.started_at, j.finished_at, j.attempts, j.max_attempts, j.error || '', j.op_key || '']);
+      return JSON.stringify(['jobs', store.jobsFilter, store.jobsError, store.jobsSummary && store.jobsSummary.counts, jobs]);
+    }
+    if (tab === 'recovery') {
+      const doc = store.doctor || d.doctor || {};
+      const sig = ['recovery', d.host.version, doc.ok, doc.platform || {}, (d.satori && d.satori.connections) || [], (d.workers || []).map((w) => [w.feature, w.version, w.pid, w.alive, w.inflight]), d.worker_errors || [], store.receipts, store.failedReceipts, store.failedDismissed, store.receiptsError, store.failedError, store.tasksError, store.tasks, store.lastReconcile, d.receipts_summary];
+      return JSON.stringify(sig);
+    }
+    if (tab === 'config') {
+      const ps = (d.plugins || []).map((p) => [p.id, p.version, p.display_name, p.rank, (p.features || []).map((f) => [f.id, f.enabled, f.config_errors || []]), (p.panels || []).length, (p.config_schema || []).length]);
+      return JSON.stringify(['config', store.query, store.configFilter, ps]);
+    }
+    if (tab === 'logs') return JSON.stringify(['logs', store.logsError, (store.logsData && store.logsData.files) || []]);
+    return JSON.stringify([tab]);
+  }
+  function renderConnectionIssue() {
+    const unauthorized = !!store.connUnauthorized || /unauthorized/i.test(store.connError || '');
+    const title = unauthorized ? '需要控制台访问口令' : '暂时无法连接宿主';
+    const body = unauthorized
+      ? '控制台只监听本机回环地址。请在 Termux 执行 acumen console（或打开 state/console-url.txt 里的完整地址）；首次打开后会自动记住登录。'
+      : '无法读取宿主状态。宿主可能正在重启或暂时繁忙，页面会自动重试，也可以点下方按钮立即重试。';
+    const html = '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">' + title + '</div><div class="hint">' + body + '</div>' + (store.connError && !unauthorized ? '<div class="hint">最近错误：' + esc(store.connError) + '</div>' : '') + '</div></div><div class="card-actions"><button class="tonal-btn primary" data-action="retry-connection">重新连接</button></div></div></div>';
+    const content = $('#content');
+    const key = 'issue:' + (store.connError || '');
+    if (content && store.lastSig !== key) { store.lastSig = key; content.innerHTML = html; }
+    const row = document.querySelector('.search-row'); if (row) row.hidden = true;
+  }
+  function updateNavActive() {
+    document.querySelectorAll('.nav-item').forEach((b) => {
+      const active = b.dataset.tab === store.tab;
+      setCls(b, 'active', active);
+      if (active) { if (b.getAttribute('aria-current') !== 'page') b.setAttribute('aria-current', 'page'); } else if (b.hasAttribute('aria-current')) b.removeAttribute('aria-current');
+    });
+    updateDrawerActive();
+  }
+  function updateVolatile() {
+    const d = store.data; if (!d) return;
+    if (store.tab !== 'recovery') return;
+    const hint = $('#rec-host-hint');
+    if (hint) setText(hint, 'PID ' + d.host.pid + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + (d.host.dev ? '开发实例' : '生产实例'));
+    const dp = d.dispatch || {}; const q = dp.queue_ms || {}; const h = dp.handler_ms || {}; const r = dp.route_ms || {};
+    setText($('#rec-q'), (q.p95 ?? '—') + ' ms');
+    setText($('#rec-r'), (r.p95 ?? '—') + ' ms');
+    setText($('#rec-h'), (h.p95 ?? '—') + ' ms');
+    setText($('#rec-jobs'), String(dp.jobs_done_total || 0));
+    setText($('#rec-od'), String(dp.observe_dropped_total || 0));
+    setText($('#rec-of'), String(dp.observe_flush_timeout_total || 0));
+    const panel = $('#log-panel');
+    if (panel) {
+      const text = (d.logs || []).slice(-80).join(String.fromCharCode(10)) || '暂无日志';
+      if (panel.textContent !== text) {
+        const atBottom = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 24;
+        const top = panel.scrollTop;
+        panel.textContent = text;
+        panel.scrollTop = atBottom ? panel.scrollHeight : top;
+      }
+    }
+  }
   async function enterTab(tab) {
     if (!TAB_IDS.includes(tab)) return;
     store.tab = tab;
     closeDrawer(false);
     if (tab !== 'logs') closeLogStream();
     updateDrawerActive();
-    render();
+    render(true);
     try {
       if (tab === 'recovery') { await loadRecoveryData(); if (store.tab === tab) render(true); }
       else if (tab === 'jobs') { await loadJobsData(); if (store.tab === tab) render(true); }
@@ -864,22 +1038,45 @@
     } catch (e) { toast(e.message || String(e), true); }
   }
 
-  function render(quiet) {
-    if (!store.data) { $('#content').innerHTML = '<div class="empty"><strong>无法读取宿主状态</strong>请用运行中的控制台 URL（带 ?t= 口令）打开，或检查宿主日志。</div>'; return; }
+  function render(force = false, opts = {}) {
+    const content = $('#content');
+    if (!store.data) { renderConnectionIssue(); return false; }
+    const sig = contentSignature();
+    if (!force && sig === store.lastSig && store.lastTab === store.tab) { updateVolatile(); return false; }
+    const tabChanged = store.lastTab !== store.tab;
+    const sameTab = !tabChanged && !!store.lastSig && !store.lastSig.startsWith('issue:') && !store.lastSig.startsWith('none:');
+    const scrollY = sameTab ? window.scrollY : 0;
+    const active = document.activeElement;
+    let focusSel = null;
+    if (sameTab && active && content.contains(active)) {
+      if (active.id) focusSel = '#' + CSS.escape(active.id);
+      else if (active.dataset && active.dataset.action && active.dataset.id) focusSel = '[data-action="' + active.dataset.action + '"][data-id="' + CSS.escape(active.dataset.id) + '"]';
+    }
     const html = store.tab === 'installed' ? renderInstalled() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
-    $('#content').classList.toggle('quiet', !!quiet);
-    $('#content').innerHTML = html;
-    document.querySelectorAll('.nav-item').forEach((b) => {
-      const active = b.dataset.tab === store.tab;
-      b.classList.toggle('active', active);
-      if (active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-    });
-    updateDrawerActive();
+    content.classList.remove('quiet');
+    content.innerHTML = html;
+    const pageEl = content.querySelector('.page');
+    const animate = (tabChanged || opts.enter) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (pageEl && animate) { pageEl.classList.remove('enter'); void pageEl.offsetWidth; pageEl.classList.add('enter'); const marked = pageEl; setTimeout(() => { if (marked.isConnected) marked.classList.remove('enter'); }, 520); }
+    if (store.tab === 'logs') { const box = $('#log-entries'); if (box) { box.dataset.filterKey = logFilterKey(); box.dataset.total = String(filteredLogs().length); box.dataset.count = String(Math.min(800, filteredLogs().length)); if (store.logFollow) box.scrollTop = box.scrollHeight; } }
+    store.lastSig = sig; store.lastTab = store.tab; store.renderCount += 1;
+    updateNavActive();
     renderDrawerFoot();
+    if (store.tab === 'recovery') updateVolatile();
     const searchRow = document.querySelector('.search-row');
     if (searchRow) searchRow.hidden = ['settings', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai'].includes(store.tab);
     const searchInput = $('#search');
-    if (searchInput) searchInput.placeholder = store.tab === 'config' ? '搜索插件、配置键或说明' : '搜索功能、指令、关键词';
+    if (searchInput) {
+      const ph = store.tab === 'config' ? '搜索插件、配置键或说明' : '搜索功能、指令、关键词';
+      if (searchInput.placeholder !== ph) searchInput.placeholder = ph;
+    }
+    if (sameTab && scrollY && Math.abs(window.scrollY - scrollY) > 1) window.scrollTo(0, scrollY);
+    if (focusSel) { const el = content.querySelector(focusSel); if (el) { try { el.focus({ preventScroll: true }); } catch {} } }
+    return true;
+  }
+  function renderIfChanged() {
+    if (['settings', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai'].includes(store.tab)) return false;
+    return render(false);
   }
   function fieldError(pkgId, feature, key) { return (store.fieldErrors && store.fieldErrors[pkgId + ':' + feature + ':' + key]) || ''; }
   function renderField(pkgId, feature, field, value, origValue) {
@@ -931,6 +1128,7 @@
     html += '<button class="tonal-btn" data-action="lock-plugin" data-id="' + esc(pkg.id) + '" data-pinned="' + (pkg.pinned ? '0' : '1') + '">' + (pkg.pinned ? '解除锁版' : '锁定版本') + '</button>';
     if (update) html += '<button class="tonal-btn primary" data-action="update-one" data-id="' + esc(pkg.id) + '">更新到 v' + esc(update.version) + '</button>';
     if ((pkg.previous_versions || []).length) html += '<button class="tonal-btn" data-action="rollback-plugin" data-id="' + esc(pkg.id) + '">回退到 v' + esc(pkg.previous_versions[pkg.previous_versions.length - 1]) + '</button>';
+    html += '<button class="tonal-btn danger" data-action="remove-plugin" data-id="' + esc(pkg.id) + '">卸载</button>';
     html += '</div>';
     const schema = pkg.config_schema || [];
     for (const f of pkg.features || []) {
@@ -973,7 +1171,7 @@
         (panel.description ? '<p class="card-sub">' + esc(panel.description) + '</p>' : '') +
         '<div class="card-actions"><button class="mini-btn primary" data-action="open-panel" data-id="' + esc(pkg.id) + '" data-panel="' + esc(panel.id) + '" aria-label="打开面板 ' + esc(panel.title || panel.id) + '">打开面板</button></div></div></div></article>').join('') + '</div>';
     }
-    html += '<div class="divider"></div><button class="tonal-btn danger" data-action="remove-plugin" data-id="' + esc(pkg.id) + '">卸载（保留数据与配置）</button>';
+    html += '<div class="divider"></div><p class="hint-inline">卸载会移除插件代码并停用功能；配置与数据默认保留，可随时从「可获取」重新安装。</p>';
     return html;
   }
 
@@ -1106,7 +1304,7 @@
     store.sheet = null;
     const back = store.focusReturn; store.focusReturn = null;
     setTimeout(() => { if (!sheet.classList.contains('open')) { sheet.hidden = true; scrim.hidden = true; } }, 320);
-    if (back && typeof back.focus === 'function' && document.contains(back)) setTimeout(() => { try { back.focus({ preventScroll: true }); } catch {} }, 0);
+    if (back && typeof back.focus === 'function' && document.contains(back)) setTimeout(() => { try { back.focus({ preventScroll: true }); scrollTo(0, window.scrollY); } catch {} }, 0);
   }
   function openPlugin(id, focusConfig) {
     const pkg = store.data.plugins.find((p) => p.id === id);
@@ -1119,7 +1317,11 @@
     renderSheet(); showSheet();
     if (focusConfig) {
       const first = pkg.features && pkg.features[0] && $('#plugin-config-' + pkg.features[0].id);
-      if (first) setTimeout(() => first.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+      if (first) setTimeout(() => {
+        const body = $('#sheet-body'); if (!body) return;
+        const top = first.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 8;
+        body.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      }, 120);
     }
   }
   function openCatalogDetail(id) {
@@ -1185,18 +1387,17 @@
     } catch (e) { toast('读取帮助失败：' + e.message, true); }
     finally { setBusy(-1); }
   }
-  async function refresh(quiet = false) {
+  async function refresh(quiet = false, initial = false) {
     try {
       const data = await api('/api/state');
-      store.data = data;
+      store.data = data; store.connError = ''; store.connUnauthorized = false; store.booted = true;
       renderTopStatus(); updateBadges(); renderDrawerFoot();
       if (!store.sheet && store.tab === 'recovery') await loadRecoveryData();
       if (!store.sheet && store.tab === 'jobs') await loadJobsData();
-      const editing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#content') && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
       if (!store.sheet) {
-        if (!quiet || (!FORM_TABS.includes(store.tab) && !editing)) render(quiet);
-      }
-      else if (store.sheet.type === 'catalog') renderSheet();
+        renderIfChanged();
+        updateVolatile();
+      } else if (store.sheet.type === 'catalog') renderSheet();
       const deepPlugin = params.get('plugin');
       if (!store.deepOpened && deepPlugin && data.plugins.some((p) => p.id === deepPlugin)) {
         store.deepOpened = true;
@@ -1204,8 +1405,19 @@
       }
       return data;
     } catch (e) {
-      if (!quiet) { const reason = String(e.message || '').includes('Failed to fetch') ? '无法访问宿主（离线时保留上次内容）' : String(e.message).slice(0, 90); const st = $('#host-status'); if (st) st.textContent = '连接失败：' + reason; const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error'; toast('连接宿主失败：' + reason, true); }
-      if (!quiet) throw e;
+      const raw = String(e.message || String(e));
+      const unauth = /unauthorized/i.test(raw) || /HTTP 401/.test(raw);
+      const reason = raw.includes('Failed to fetch') ? '无法访问宿主（离线时保留上次内容）' : (unauth ? '口令缺失或已过期' : raw.slice(0, 90));
+      store.connError = reason; store.connUnauthorized = unauth;
+      const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error';
+      if (quiet) {
+        const st = $('#host-status'); if (st) setText(st, '连接中断 · 自动重试中');
+        return;
+      }
+      const st = $('#host-status'); if (st) setText(st, unauth ? '需要访问口令' : '连接失败：' + reason);
+      if (!store.data) renderConnectionIssue();
+      if (!initial) toast('连接宿主失败：' + reason, true);
+      if (!initial) throw e;
     }
   }
   async function applyFromRepo(id, acceptMajor, label) {
@@ -1256,7 +1468,7 @@
         render(true); toast('已添加新账号，填写后保存');
       } else if (action === 'remove-bot') {
         const idx = Number(el.dataset.idx); if (!store.settingsForm || !store.settingsForm.bots[idx]) return;
-        if (!confirm('移除账号 ' + store.settingsForm.bots[idx].id + '？保存后该连接会被移除。')) return;
+        if (!(await confirmDialog({ title: '移除账号？', body: '将移除账号 ' + store.settingsForm.bots[idx].id + '，保存设置后该连接会断开。', confirmLabel: '移除', danger: true }))) return;
         store.settingsForm.bots.splice(idx, 1); render(true);
       } else if (action === 'go-backups') { await enterTab('backups'); }
       else if (action === 'go-migrate') { await enterTab('migrate'); }
@@ -1284,7 +1496,7 @@
         catch (err) { store.backupDetailError = err.message || String(err); render(true); } finally { setBusy(-1); }
       } else if (action === 'close-backup-detail') { store.backupDetail = null; store.backupDetailError = ''; render(true); }
       else if (action === 'backup-restore') {
-        if (!confirm('恢复备份 ' + el.dataset.id + '？当前配置会先自动备份，随后热重载配置并重连账号。')) return;
+        if (!(await confirmDialog({ title: '恢复备份？', body: '恢复备份 ' + el.dataset.id + '？当前配置会先自动备份，随后热重载配置并重连账号。', confirmLabel: '恢复', danger: true }))) return;
         setBusy(1); try {
           const res = await api('/api/config/backups/' + encodeURIComponent(el.dataset.id) + '/restore', { method: 'POST', body: {} });
           store.backupDetail = null; store.backupDetailError = ''; store.settings = null; store.settingsForm = null;
@@ -1313,7 +1525,7 @@
         const needsConfirm = !!act.dangerous || String(act.confirm || '').trim() !== '';
         if (needsConfirm) {
           s.pendingAction = act.id; s.confirmText = ''; s.actionResult = null; renderSheet();
-          const inp = $('#sheet-body [data-panel-confirm-input]'); if (inp) inp.focus();
+          const inp = $('#sheet-body [data-panel-confirm-input]'); if (inp) inp.focus({ preventScroll: true });
         } else await runPanelAction(act.id, '');
       } else if (action === 'panel-cancel-confirm') {
         const s = store.sheet;
@@ -1335,7 +1547,7 @@
         const majorNote = pkg && entry && verParts(entry.version)[0] !== verParts(pkg.version)[0] ? '\n注意：跨主版本，数据迁移可能不可逆。' : '';
         const extra = entry && entry.features && entry.features.length > 1 ? '\n联动功能：' + entry.features.join('、') + '（共包同进程）' : '';
         const msg = (pkg ? '把 ' + (pkg.display_name || el.dataset.id) + ' 从 v' + pkg.version + ' 更新到 v' + entry.version : '安装 ' + ((entry && entry.display_name) || el.dataset.id) + ' v' + ((entry && entry.version) || '')) + '？\n权限：' + perms + '\n大小：' + fmtSize(entry && entry.size) + extra + majorNote;
-        if (!confirm(msg)) return;
+        if (!(await confirmDialog({ title: '确认安装或更新？', body: msg, confirmLabel: label, danger: /跨主版本/.test(msg) }))) return;
         await applyFromRepo(el.dataset.id, true, label);
       } else if (action === 'update-check') {
         setBusy(1);
@@ -1358,7 +1570,7 @@
         await refresh(true);
         if (store.sheet) renderSheet();
       } else if (action === 'rollback-plugin') {
-        if (!confirm('回退到上一个版本？仅在数据模式兼容时允许。')) return;
+        if (!(await confirmDialog({ title: '回退版本？', body: '回退到上一个版本？仅在数据模式兼容时允许；回退后插件会立即热加载。', confirmLabel: '回退', danger: true }))) return;
         setBusy(1);
         const res = await api('/api/plugins/' + encodeURIComponent(el.dataset.id) + '/rollback', { method: 'POST', body: {} });
         toast('已回退到 v' + res.outcome.version);
@@ -1366,13 +1578,14 @@
         if (store.sheet) renderSheet();
         setBusy(-1);
       } else if (action === 'remove-plugin') {
-        if (!confirm('卸载这个包？代码会移除，配置与数据默认保留。')) return;
+        if (!(await confirmDialog({ title: '卸载插件？', body: '将移除插件代码并停用其全部功能；配置与数据默认保留，之后可从「可获取」重新安装。', confirmLabel: '卸载', danger: true }))) return;
         setBusy(1);
-        await api('/api/plugins/' + encodeURIComponent(el.dataset.id) + '/remove', { method: 'POST', body: {} });
-        hideSheet();
-        toast('已卸载，数据与配置已保留');
-        await refresh(true);
-        setBusy(-1);
+        try {
+          await api('/api/plugins/' + encodeURIComponent(el.dataset.id) + '/remove', { method: 'POST', body: {} });
+          hideSheet();
+          toast('已卸载，数据与配置已保留');
+          await refresh(true);
+        } finally { setBusy(-1); }
       } else if (action === 'clear-secret') {
         const s = store.sheet; if (!s || s.type !== 'plugin') return;
         const feature = el.dataset.feature, key = el.dataset.key;
@@ -1393,7 +1606,7 @@
         const s = store.sheet, pkg = s && store.data.plugins.find((p) => p.id === s.id);
         const feature = el.dataset.feature;
         if (!pkg || !feature) return;
-        if (!confirm('恢复为默认字段？未建模键会保留；密钥默认清空后需保存才生效。')) return;
+        if (!(await confirmDialog({ title: '恢复默认字段？', body: '未建模键会保留；密钥默认清空后需保存才生效。', confirmLabel: '恢复默认' }))) return;
         const schema = pkg.config_schema || [];
         const known = new Set(schema.map((f) => f.key));
         const prev = store.drafts[pkg.id][feature] || {};
@@ -1470,6 +1683,25 @@
           toast('重试对账：' + (st || '已执行'));
           await loadRecoveryData(); await refresh(true);
         } finally { setBusy(-1); }
+      } else if (action === 'receipt-dismiss') {
+        setBusy(1);
+        try {
+          await api('/api/receipts/' + encodeURIComponent(el.dataset.id) + '/dismiss', { method: 'POST', body: {} });
+          toast('已忽略这条历史失败回执');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'dismiss-all-failed') {
+        const ok = await confirmDialog({ title: '忽略全部失败回执？', body: '这些回执仍保留在「已忽略的历史失败」中可供查看，只是不再计入顶部告警；之后的新失败仍会照常提醒。', confirmLabel: '全部忽略' });
+        if (!ok) return;
+        setBusy(1);
+        try {
+          const res = await api('/api/receipts/dismiss-failed', { method: 'POST', body: {} });
+          toast('已忽略 ' + (res.dismissed || 0) + ' 条历史失败回执');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'retry-connection') {
+        setBusy(1);
+        try { await refresh(false, true); toast('已重新连接宿主'); } finally { setBusy(-1); }
       } else if (action === 'reconcile-all') {
         setBusy(1);
         try {
@@ -1505,7 +1737,7 @@
         } finally { setBusy(-1); }
       } else if (action === 'ambient-reset') {
         const name = el.dataset.name;
-        if (!window.confirm('确认把 ' + name + '.md 恢复为默认模板？')) return;
+        if (!(await confirmDialog({ title: '恢复默认模板？', body: '确认把 ' + name + '.md 恢复为内建默认模板？当前自定义内容会被覆盖。', confirmLabel: '恢复模板', danger: true }))) return;
         setBusy(1);
         try {
           await api('/api/plugins/ambient/panel/ambient_console/action/reset_file', { method: 'POST', body: { params: { name }, confirm: '恢复模板' } });
@@ -1594,7 +1826,7 @@
       const pos = helpSearch.selectionStart || helpSearch.value.length;
       renderSheet();
       const again = $('#sheet-body [data-help-search]');
-      if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch {} }
+      if (again) { try { again.focus({ preventScroll: true }); again.setSelectionRange(pos, pos); } catch {} }
     }
   });
   document.addEventListener('input', (e) => {
@@ -1679,6 +1911,17 @@
   $('#sheet-close').addEventListener('click', hideSheet);
   $('#scrim').addEventListener('click', hideSheet);
   document.addEventListener('keydown', (e) => {
+    if (store.confirmResolver) {
+      if (e.key === 'Escape') { e.preventDefault(); settleConfirm(false); return; }
+      if (e.key === 'Tab') {
+        const a = $('#confirm-cancel'), b = $('#confirm-ok'), dlg = $('#confirm-dialog');
+        const inside = dlg.contains(document.activeElement);
+        if (e.shiftKey && (!inside || document.activeElement === a)) { e.preventDefault(); b.focus(); }
+        else if (!e.shiftKey && (!inside || document.activeElement === b)) { e.preventDefault(); a.focus(); }
+        return;
+      }
+      return;
+    }
     if (e.key === 'Escape') {
       if (store.drawerOpen) { closeDrawer(); return; }
       if (store.sheet) { hideSheet(); return; }
@@ -1738,7 +1981,7 @@
   })();
   window.addEventListener('offline', () => { const st = $('#host-status'); if (st) st.textContent = '网络已断开 · 显示上次内容'; const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error'; });
   window.addEventListener('online', () => { refresh(true).catch(() => {}); });
-  refresh(false).then(() => { if (FORM_TABS.includes(store.tab)) enterTab(store.tab); else if (store.tab === 'recovery' || store.tab === 'jobs') enterTab(store.tab); }).catch(() => {});
+  refresh(false, true).then(() => { if (FORM_TABS.includes(store.tab)) enterTab(store.tab); else if (store.tab === 'recovery' || store.tab === 'jobs') enterTab(store.tab); }).catch(() => {});
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     refresh(true).catch(() => {});

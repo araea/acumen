@@ -36,6 +36,7 @@ def main():
     if not (OLD / "acumen2").exists(): raise SystemExit("missing 2.1.1 baseline")
     # 造两个平台的 echo 3.0.0 包：Android 正式包 + Linux x86_64 错平台包
     src_manifest = json.loads((ROOT / "crates/plugins/echo/manifest.json").read_text())
+    src_manifest["version"] = "3.0.0"
     android_manifest = WORK / "echo-android.json"
     android_manifest.write_text(json.dumps(src_manifest, ensure_ascii=False))
     pack_android = WORK / "echo-android.apkg"

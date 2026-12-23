@@ -489,8 +489,15 @@ pub fn uninstall(
     config: &mut HostConfig,
     id: &str,
 ) -> Result<String, String> {
-    let Some(pkg) = state.packages.remove(id) else {
-        return Err(format!("package {id} is not installed"));
+    let package_id = if state.packages.contains_key(id) {
+        id.to_string()
+    } else {
+        state.packages.iter().find_map(|(key, pkg)| {
+            pkg.manifest.feature_ids().iter().any(|f| f == id).then(|| key.clone())
+        }).ok_or_else(|| format!("package {id} is not installed"))?
+    };
+    let Some(pkg) = state.packages.remove(&package_id) else {
+        return Err(format!("package {package_id} is not installed"));
     };
     state.generation += 1;
     state.save(instance)?;
@@ -498,9 +505,9 @@ pub fn uninstall(
         config.set_plugin_enabled(&feature, false);
     }
     config.save(&instance.config_path())?;
-    let dir = instance.packages_dir().join(id);
+    let dir = instance.packages_dir().join(&package_id);
     let _ = std::fs::remove_dir_all(&dir);
-    Ok(format!("uninstalled {id} {} (data and config preserved)", pkg.version))
+    Ok(format!("uninstalled {package_id} {} (data and config preserved)", pkg.version))
 }
 
 pub fn rollback_package(

@@ -43,7 +43,7 @@
     {
       "name": "update.slow_target_over_20s_downloads",
       "ok": true,
-      "detail": "{'elapsed': 22.3, 'report': {'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.1'}], 'skipped': []}}"
+      "detail": "{'elapsed': 22.2, 'report': {'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.1'}], 'skipped': []}}"
     }
   ]
 }

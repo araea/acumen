@@ -250,7 +250,7 @@ def main():
                    cwd=ROOT, check=True, capture_output=True)
     res = subprocess.run([str(BIN / "acumen2"), "install", str(apkg), "--root", str(root)], cwd=ROOT, check=True, capture_output=True, text=True)
     installed = json.loads(res.stdout)
-    ok("install.ai_news_version", installed.get("changed") and installed.get("version") == "3.4.0", installed)
+    ok("install.ai_news_version", installed.get("changed") and installed.get("version") == mf["version"], installed)
     cfg_path = root / "config.toml"
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
     cfg_path.write_text(

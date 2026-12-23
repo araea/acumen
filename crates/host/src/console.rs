@@ -4,8 +4,8 @@ use crate::instance::Instance;
 use crate::util::{atomic_write, now_secs, random_hex};
 use acumen_proto::canonical_json;
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -146,6 +146,8 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/receipts", get(api_receipts))
         .route("/api/receipts/{id}/reconcile", post(api_receipt_reconcile))
         .route("/api/receipts/{id}/retry", post(api_receipt_retry))
+        .route("/api/receipts/{id}/dismiss", post(api_receipt_dismiss))
+        .route("/api/receipts/dismiss-failed", post(api_receipt_dismiss_all))
         .route("/api/reconcile", post(api_reconcile_all))
         .route("/api/tasks", get(api_tasks))
         .route("/api/tasks/{id}/run", post(api_task_run))
@@ -164,7 +166,9 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/logs/stream", get(api_logs_stream))
         .route("/api/power", post(api_power))
         .route("/api/doctor", get(api_doctor))
+        .route("/favicon.ico", get(favicon_asset))
         .route("/{*path}", get(static_asset))
+        .layer(DefaultBodyLimit::max(128 * 1024 * 1024))
         .with_state(state);
     let addr = format!("{bind}:{}", cfg.port);
     let listener = tokio::net::TcpListener::bind(&addr).await.map_err(|e| format!("bind console {addr}: {e}"))?;
@@ -242,12 +246,33 @@ fn serve_asset(st: &ConsoleState, path: &str) -> Response {
     }
 }
 
-async fn root_asset(State(st): State<Arc<ConsoleState>>) -> Response {
-    serve_asset(&st, "index.html")
+fn set_auth_cookie(resp: &mut Response, st: &ConsoleState, q: &HashMap<String, String>) {
+    if q.get("t").is_some_and(|t| t == &st.token) {
+        if let Ok(value) = HeaderValue::from_str(&format!("acumen_token={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000", st.token)) {
+            resp.headers_mut().insert(header::SET_COOKIE, value);
+        }
+    }
 }
 
-async fn static_asset(State(st): State<Arc<ConsoleState>>, Path(path): Path<String>) -> Response {
-    serve_asset(&st, path.trim_start_matches('/'))
+async fn root_asset(State(st): State<Arc<ConsoleState>>, Query(q): Query<HashMap<String, String>>) -> Response {
+    let mut resp = serve_asset(&st, "index.html");
+    set_auth_cookie(&mut resp, &st, &q);
+    resp
+}
+
+async fn favicon_asset(State(st): State<Arc<ConsoleState>>) -> Response {
+    match st.assets.get("icon.svg") {
+        Some(bytes) => ([(header::CONTENT_TYPE, "image/svg+xml"), (header::CACHE_CONTROL, "private, max-age=3600")], bytes.as_ref().clone()).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    }
+}
+
+async fn static_asset(State(st): State<Arc<ConsoleState>>, Path(path): Path<String>, Query(q): Query<HashMap<String, String>>) -> Response {
+    let mut resp = serve_asset(&st, path.trim_start_matches('/'));
+    if path.trim_start_matches('/') == "index.html" {
+        set_auth_cookie(&mut resp, &st, &q);
+    }
+    resp
 }
 
 async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
@@ -312,10 +337,10 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
     let task_total = task_counts.first().map(|v| v.as_i64()).unwrap_or(0);
     let task_active = task_counts.get(1).map(|v| v.as_i64()).unwrap_or(0);
     let unresolved = crate::receipts::unresolved(app, 200).len();
-    let failed = crate::receipts::list(app, Some("failed"), 200).len();
+    let (failed, failed_dismissed) = crate::receipts::failed_counts(app);
     let recent_receipts = crate::receipts::list(app, None, 20);
     Ok(Json(json!({
-        "receipts_summary": {"unresolved": unresolved, "failed": failed, "recent": recent_receipts},
+        "receipts_summary": {"unresolved": unresolved, "failed": failed, "failed_dismissed": failed_dismissed, "recent": recent_receipts},
         "tasks_summary": {"total": task_total, "active": task_active},
         "jobs": crate::jobs::summary(app),
         "matcher_waiting": app.matcher.waiting_count(),
@@ -596,9 +621,10 @@ async fn api_receipts(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Q
     if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
     let status = q.get("status").map(String::as_str);
     let limit = q.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(100);
-    let rows = crate::receipts::list(&st.app, status, limit);
-    let failed = crate::receipts::list(&st.app, Some("failed"), 200).len();
-    Ok(Json(json!({"ok": true, "receipts": rows, "unresolved": crate::receipts::unresolved(&st.app, 200).len(), "failed": failed})))
+    let include_dismissed = q.get("include_dismissed").is_some_and(|v| v == "1" || v == "true");
+    let rows = crate::receipts::list_filtered(&st.app, status, limit, include_dismissed);
+    let (failed, failed_dismissed) = crate::receipts::failed_counts(&st.app);
+    Ok(Json(json!({"ok": true, "receipts": rows, "unresolved": crate::receipts::unresolved(&st.app, 200).len(), "failed": failed, "failed_dismissed": failed_dismissed})))
 }
 
 async fn api_receipt_reconcile(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
@@ -611,6 +637,18 @@ async fn api_receipt_retry(State(st): State<Arc<ConsoleState>>, Path(id): Path<S
     if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
     let receipt = crate::receipts::retry_failed(&st.app, &id).await.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(json!({"ok": true, "receipt": receipt})))
+}
+
+async fn api_receipt_dismiss(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let receipt = crate::receipts::dismiss_failed(&st.app, &id).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(json!({"ok": true, "receipt": receipt})))
+}
+
+async fn api_receipt_dismiss_all(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let dismissed = crate::receipts::dismiss_all_failed(&st.app).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(json!({"ok": true, "dismissed": dismissed})))
 }
 
 async fn api_reconcile_all(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
