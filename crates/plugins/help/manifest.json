@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "help",
-  "version": "3.0.0",
+  "version": "3.3.0",
   "display_name": "帮助",
   "summary": "按分区列出已启用插件的说明、指令索引、详情与关键词搜索",
   "tagline": "插件说明与全部指令",
@@ -108,5 +108,5 @@
   "entry": "bin/acumen-help",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "从 1.x 帮助插件迁移到签名原生包"
+  "release_notes": "从 1.x 帮助插件迁移到签名原生包；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）"
 }

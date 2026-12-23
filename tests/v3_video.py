@@ -212,7 +212,7 @@ def main():
     ytdlp_log = WORK / "ytdlp.log"
     nl = chr(10)
     ytdlp.write_text(
-        "#!/data/data/com.termux/files/usr/bin/python3" + nl +
+        "#!" + sys.executable + nl +
         "import os, shutil, sys" + nl +
         "rec = {'argv': sys.argv[1:], 'leak': [k for k in os.environ if k.startswith('ACUMEN2_') or k in ('SESSDATA','GH_TOKEN')]}" + nl +
         "open(%r, 'a').write(__import__('json').dumps(rec, ensure_ascii=False) + chr(10))" % str(ytdlp_log) + nl +

@@ -18,7 +18,7 @@ TARGETS = {
     "windows-x86_64": ("windows", "x86_64", "native", "acumen-v3-windows-x86_64-binaries"),
     "macos-aarch64": ("macos", "aarch64", "native", "acumen-v3-macos-aarch64-binaries"),
 }
-ANDROID_ONLY = "gles"
+ANDROID_ONLY = "video_parse,webshot,song,ai_news,ambient,anti_recall,help,keyword_guard,oai,stats,welcome"
 
 
 def run(cmd, **kw):
@@ -35,7 +35,8 @@ def main() -> int:
     ap.add_argument("--artifacts", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--base-repo", default="", help="已同步线上 metadata/targets 的本地仓库目录")
-    ap.add_argument("--version", default="3.2.0")
+    ap.add_argument("--android-only", default=ANDROID_ONLY, help="Android 只重打的包，逗号分隔")
+    ap.add_argument("--version", default="3.3.0")
     args = ap.parse_args()
     artifacts = Path(args.artifacts)
     out = Path(args.out)
@@ -50,7 +51,7 @@ def main() -> int:
     # 1. Android：本机 Termux release 构建（生产信任根），只重打本次改动的包
     android_out = platforms / "android-aarch64"
     run(["python3", "scripts/v3/build_matrix.py", "--profile", "release", "--no-build", "--bindir", "target/release",
-         "--only", ANDROID_ONLY, "--out", android_out])
+         "--only", args.android_only, "--out", android_out])
     shutil.copy2(ROOT / "target/release/acumen2", hosts / "acumen2")
     android_pkgs = sorted((android_out / "packages").glob("*.apkg"))
 

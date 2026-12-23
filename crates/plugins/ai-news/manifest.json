@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ai_news",
-  "version": "3.0.0",
+  "version": "3.3.0",
   "display_name": "AI 资讯",
   "summary": "定时抓取 RSS/Atom 与 AIHOT 精选资讯，支持卡片图推送、实时快报、日报周报月报、热点榜、模型榜、价格榜、额度重置提醒与引用卡片提取链接",
   "tagline": "定时抓取并推送 AI 资讯",
@@ -748,7 +748,7 @@
   "entry": "bin/acumen-ai-news",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 定时资讯迁移包",
+  "release_notes": "Acumen 2.0 定时资讯迁移包；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）",
   "provides": [
     "news.items"
   ],

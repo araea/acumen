@@ -1,0 +1,63 @@
+# 知微 V3 Web 控制台、统一配置与日常运维
+
+更新：2026-12-24（3.3.0）。实现：`res/console-v2/`、`crates/host/src/console.rs`、`configapi.rs`、`configcli.rs`、`scripts/v3/{acumen,keeper.sh,shortcuts/}`。
+
+## 一、信息架构与页面
+
+底部五格主导航（已安装 / 可获取 / 更新 / 任务 / 恢复）保持 M3E 紧凑外壳；左上菜单按钮打开导航抽屉，列出全部目的地（含系统设置、实时日志、审计、迁移核验、配置备份、帮助）。深/浅色、字号三档、减少动效、44px 触控、焦点陷阱与 Esc/下滑关闭（沿用 `scripts/v2/ui_audit.mjs` 34 项）。
+
+| 目的地 | 能力 |
+| --- | --- |
+| 已安装 | 运行总览（插件/常驻进程/进行中任务/连接在线）、插件卡片搜索、详情弹层 |
+| 可获取 | 目录条目、已装/可更新状态、确认安装、详情 |
+| 更新 | 更新源/通道/维护窗口、检查更新、兼容更新一键应用、锁版、跨主版本与新权限确认 |
+| 后台任务 | 状态摘要、筛选、取消、重新排队、载荷折叠 |
+| 恢复与诊断 | 宿主/平台/健康、外部连接、worker 进程、调度 p95/丢弃/让路、故障退避、未决/失败回执对账、定时任务、最近日志、迁移命令 |
+| 全部插件配置 | 所有插件配置卡片与错误筛选；一键进入带定位的配置弹层 |
+| 系统设置 · 全局 | 实例名、指令前缀、TUF 更新源列表/通道/维护窗口/间隔/自动更新、控制台监听与开发资源、主题（跟随系统/浅/深）、字号（标准/大/特大） |
+| 系统设置 · 范围 | 既有 `[channels.*]` 功能黑白名单（每行一个 ID）与全局黑白名单；清空保存会移除功能单独范围 |
+| 系统设置 · 连接 | Satori 连接实时状态、账号增删改（协议/URL/模块/令牌留空保持/启停）、立即重连；保存即重启连接任务 |
+| 系统设置 · 系统 | 实例/配置/数据/日志/备份路径、平台与外部工具诊断、worker 故障、清理诊断缓存、快捷跳转 |
+| 实时日志 | 合并宿主与插件日志、关键词/级别/来源筛选、跟随开关（4s 轮询）、复制、导出；展示前脱敏 |
+| 审计记录 | 最近 300 条控制面板/配置/备份/恢复/设置动作，本地筛选 |
+| 迁移与核验 | 2.x/1.x 迁移记录摘要、只读核验 checks（运行核验）、CLI 命令与复制、回退注意 |
+| 配置备份 | 每次保存自动备份（保留 40 份）、手动备份、脱敏差异（变更行 +/-）、一键恢复（恢复前自动备份） |
+| 帮助与指令 | 帮助目录/功能说明/指令索引与搜索（沿用 `/api/help`） |
+
+## 二、配置编辑
+
+- 插件配置弹层按 manifest schema 渲染：bool 开关、数字（min/max 前端预检）、enum 下拉、文本/文本域、JSON 列表/对象（即时 JSON 校验）、secret（永不回显，留空保持，支持「清除已保存值」且保存后生效）。
+- 1.x 全量键：对 ai_news、ambient、anti_recall、help、keyword_guard、oai、stats、welcome 补齐 1.x 示例与生产配置出现的全部顶层键（共 151 项，默认值来自 v1 示例，标记为高级折叠组）；视频解析接受 `max_size_mb` 1–2048、`allow_fake_ip_dns` 等 v1 键。
+- 未知/未建模键保留并可编辑（JSON 值），保存时原样写回。
+- 每字段显示中文说明、默认/范围提示、已修改标记与字段级错误；支持「撤销修改」「恢复默认字段」「配置备份」。
+- 服务端 `/api/plugins/{feature}/config` 用统一校验（schema + 类型/范围）并在写入前自动备份；配置监视热加载插件与路由，控制台监听和账号连接由设置保存直接热重启 Satori。
+- 密钥/令牌：`redact_value` 递归脱敏（含嵌套表、数组对象、内联表与 `api_key/token/cookie/secret/password/authorization/key` 等键）；保存时递归保留 `********` 占位对应的原值；日志 API/CLI 对 `console ready at …?t=` 与 URL `t=` 参数脱敏。
+
+## 三、配置备份与回滚
+
+- 备份目录：`<实例>/backups/config-history/<毫秒时间戳>-<原因>.toml`（0600，自动裁剪到最近 40 份）。触发：Web 设置保存、插件配置保存、Web/CLI 恢复前、CLI set/unset/restore。
+- API：`GET /api/settings`、`POST /api/settings`（校验→备份→原子写→重建索引→Satori 重连→审计）、`GET/POST /api/config/backups`、`GET /api/config/backups/{id}`（脱敏差异）、`POST /api/config/backups/{id}/restore`（先备份当前；写盘后重建失败自动写回原配置）。
+- CLI：`acumen config show [路径] | get | set <路径> <值> | unset <路径> | validate | backups | diff <编号> | restore <编号>`，与 Web 共用同一校验/备份/脱敏口径；支持裸值或 JSON 值，非法值与 schema 错误拒绝并给字段级中文报错。
+- 恢复备份后账号连接/控制台监听需 `acumen restart`，其余字段由配置监视热加载。
+
+## 四、Termux 日常命令、快捷指令与 root 守护
+
+- `$PREFIX/bin/acumen` 与同名别名 `acumen-{start,stop,restart,status,open,console,ui,logs,doctor,update,verify,config}`（符号链接按命令名映射子命令）。
+- 命令：`acumen open`（查看状态并打开控制台）、`console`（打开；`console path` 只给地址文件路径）、`start/stop/restart`、`status`、`logs [功能] [-f]`、`doctor`、`verify`、`update [check|apply]`、`config …`、`wake`（root 守护调用）、`help`。
+- 输出永不打印控制台 URL 中的口令；`start/restart` 输出启动提示（版本、实例根、运行状态、连接、插件与健康、控制台入口文件、常用命令、缺失工具与可用更新提示）。`stop` 写入 `服务目录/down`，守护与 `wake` 尊重该标记。
+- 快捷指令（`~/.shortcuts`）：`acumen-启动`、`acumen-停止`、`acumen-重启`、`acumen-状态`、`acumen-状态并打开`、`acumen-打开控制台`、`acumen-日志`、`acumen-doctor`、`acumen-检查更新`（模板在 `scripts/v3/shortcuts/`）。
+- root 守护 `scripts/v3/keeper.sh` → `/data/adb/service.d/acumen.sh`：开机等解锁后循环检查 runsvdir；Termux 被清掉时经 `RunCommandService` 调用 `acumen wake`（无外部应用禁止时回退打开 Termux 界面）、补唤醒锁（termux:service-wakelock）、电池优化白名单/后台运行/待机桶；尊重 `down` 标记与系统「强行停止」。状态文件 `/data/local/tmp/acumen3-keeper.status`，CLI 状态会显示在岗/唤醒锁/白名单。避免与既有 `/data/adb/service.d/99-no-doze.sh`、Termux 唤醒锁重复叠加。
+
+## 五、验收与证据
+
+- `tests/v3_console.py`：52/52（`docs/v3/console-results.json`）——设置视图脱敏、非法设置拒绝且无备份、保存/自动备份/热加载/账号重连、备份脱敏与 diff、路径穿越拒绝、恢复与恢复前备份、插件嵌套密钥脱敏/占位保留/未知键/非法类型拒绝、日志与审计筛选、迁移状态/核验、诊断缓存清理；含 CDP `ui_audit` 34/34（`console-ui-audit.json`）与交互 `ui_console_e2e.mjs` 11/11（`console-ui-e2e.json`：配置弹层保存未知键/撤销/恢复默认、设置保存与脏状态、备份差异与 UI 恢复、日志筛选、核验按钮、审计筛选），并生成深浅色截图 `docs/v3/screenshots/console-{config,settings,logs,backups}-{light,dark}.png`。
+- `tests/v3_cli.py`：44/44（`docs/v3/cli-results.json`）——隔离 runit 服务上启动提示、状态/别名、console path/open、日志脱敏、配置 set/show/get/validate/非法拒绝/备份/diff/restore、doctor/verify、wake、重启、runit 强杀后自愈、9 个快捷指令与无内嵌口令检查。
+- root 守护实测：`su -c 'sh /data/adb/service.d/acumen.sh status'` 在岗；`acumen status` 显示 `root 守护：在岗（runit=在 · 唤醒锁=有 · 省电白名单=有）`。
+
+## 六、仍未补齐（如实记录）
+
+- OAI 高级供应商/模型拉取/连通探测与房间管理面板（当前可编辑全部配置表并热加载；v1 的 `fetch_models/ping` 面板动作未移植）。
+- ambient 人设/自我/规则/声音文件网页编辑器、表情库浏览与世界/复盘子面板（当前人设仍按文件编辑；世界与高峰配置可在高级设置中编辑）。
+- v1 控制台的部分记录类副页（入群欢迎记录/踢人、潜水记录页的自定义图表等）尚未逐一复刻；对应核心动作已由插件声明式面板提供。
+- Web 控制台不提供停止/重启宿主按钮（避免与 runit/root 守护「常驻不自行停止」竞争），统一用 `acumen stop/restart` 或快捷指令；日志为 4s 轮询而非 SSE；V1 配图图库/photoEditor 未迁。
+- 一键安装与 V1→V3 一键升级按用户要求推迟到全部业务与体验对齐后实施；本次只交付 `acumen config` 等日常运维与统一配置能力。

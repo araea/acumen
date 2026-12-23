@@ -91,3 +91,13 @@
 - 面板：`res/gles.html` M3E 资源页（设置/订阅/认领/找接收人/预览/试发/健康/轮询），配置写入走 console 通道并审计；深浅色截图 `docs/v3/screenshots/gles-panel-{light,dark}.png`。
 - 验收：`tests/v3_gles.py` 119/119（`docs/v3/gles-results.json`）、`cargo test -p acumen-gles` 49（含 2 ignored 手工出图）、全工作区测试、`v2_features` 57/57、`v2_plugins` 247/247；生产副本升级演练 28/28（`docs/v3/gles-rehearsal.json`：gles 3.0.0→3.2.0 后双连接 live、无 worker 错误、面板/资源页可用、空轮询成功、纸单目录 715 纸单+32 包与索引/打印状态 SHA-256 全部不变、状态文件一致）。
 - 生产（`docs/v3/production-3.2.0.json`，最终核验 34/34）：备份于 `~/dev/backups/acumen3-pre-3.2.0-20261223-211717`；停服务安装 gles 3.2.0 + console 3.2.0 后重启，宿主/插件 3.2.0、doctor ok、worker_errors=[]、双连接 online+events_live、面板与资源页正常；真实轮询 12 job done、17 条 gles 回执 sent、0 条升级后失败、无插件 warn；真实新单落盘 715→724 纸单 / 747→756 文件，打印状态 SHA-256 不变；旧 3.0.0 的 7 条 failed 回执留在历史。发布：CI run 51341123522 attempt 2 5/5 全过；TUF v4 发布 148 targets（Android 32/Linux 58/macOS 29/Windows 29；5 个 gles-3.2.0 新目标 + 108 个非 Android 目标重编替换），console/3.2.0 上线，线上 metadata/新目标字节一致；GitHub Release v3.2.0 上传 5 宿主 gz、离线/仓库/SDK tar、notes.md、SHA256SUMS-3.2.0.txt（`docs/v3/release-3.2.0.json`）。在线 TUF 实测：演练副本回滚 gles 3.0.0 并清迁移遗留 v2 更新缓存后 update check 取到 v4、apply --accept-major 装回 3.2.0；生产旧 v2 缓存（version 7）移至备份目录 state-tuf-v2-cache，CLI/控制台 update check 返回 v4。
+
+## 十、3.3.0：video_parse 全量恢复、统一配置/备份、M3E 控制台补全与 Termux 常驻（2026-12-24）
+
+- 视频解析：共享 `video-links`；B 站原生/PGC/分 P/durl+DASH/镜像/FFmpeg 合流/匿名指纹/Cookie/风控归因；抖音/快手原生；yt-dlp 出网闸与沙箱；卡片隐藏链接与 webshot claims 交接；后台 job；配置 v1 兼容（80MB/allow_fake_ip_dns）。验收 `tests/v3_video.py` 40/40、`v3_video_native.py` 6/6、`v2_plugins.py` 247/247、单测 17 项；说明 `docs/v3/VIDEO_PARSE.md`。
+- 配置与备份：proto 深度脱敏；插件配置递归占位保留/未知键/全键写回/备份/审计；`configapi` 历史备份/diff/恢复/设置热加载与 Satori 重连；CLI `acumen2 config`；日志/审计筛选与口令脱敏；迁移状态/核验/清缓存/手动备份 API。8 个插件 schema 补齐 1.x 全量键（151 项，高级折叠）。
+- 控制台（M3E）：导航抽屉 + 配置中心 + 设置四分区 + 实时日志 + 审计 + 迁移核验 + 配置备份（差异/恢复）+ 插件配置高级/未知键/撤销/默认/secret 清除。验收 `tests/v3_console.py` 52/52（含 CDP `ui_audit` 34/34、交互 e2e 11/11、深浅截图 8 张），说明 `docs/v3/CONSOLE.md`。
+- Termux：`$PREFIX/bin/acumen` + 12 别名；9 个快捷指令；root 守护 `/data/adb/service.d/acumen.sh`（runit/Termux 拉起、唤醒锁、省电白名单、down/强停尊重）；启动提示与无口令输出；`.bashrc` 更新。验收 `tests/v3_cli.py` 44/44（含 runit 强杀自愈）；root 守护实测在岗（runit/唤醒锁/白名单）。
+- 回归：cargo test --locked --workspace；v2_features 57、v2_plugins 247、v2_routing 75、v2_e2e 58、v3_gles 122（当前计数）、v3_jobs/protocol/tools/faults/ambient/migrate/replay/update/sdk_dev 全过。
+- 未完成/后续：OAI 模型拉取/ping 面板、ambient 文件编辑/记录副页、部分 v1 记录页、Web 启停（保持常驻用 CLI/守护）、SSE 日志、图库；一键安装与 V1→V3 一键迁移仍推迟；真实外部平台风控、真机重启/息屏/低电（reboot 待用户确认）与 16KiB 页证据未做；发布/生产上线记录见后续 release/production JSON。
+

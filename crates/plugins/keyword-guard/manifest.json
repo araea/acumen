@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "keyword_guard",
-  "version": "3.0.0",
+  "version": "3.3.0",
   "display_name": "违禁词",
   "summary": "群里出现设定的违禁词时按规则提醒、撤回、禁言或撤回并禁言，支持自定义规则、豁免管理员与命中统计",
   "tagline": "违禁词检测与群管理",
@@ -190,5 +190,5 @@
   "entry": "bin/acumen-keyword-guard",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 违禁词迁移包"
+  "release_notes": "Acumen 2.0 违禁词迁移包；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）"
 }

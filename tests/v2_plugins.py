@@ -914,7 +914,7 @@ def main():
         pack_files = sorted(pack_dir.glob("知微打印包-*.pdf")) if pack_dir.exists() else []
         base.ok("gles.print_pack_merged", bool(ok) and len(pack_files) >= 1 and pack_files[-1].stat().st_size > 1000, (ok, [f.stat().st_size for f in pack_files], base.outbox_texts(mock_port, "g-gles")[-2:]))
         summary = [t for t in base.outbox_texts(mock_port, "g-gles") if "已按「新单」合并" in t][-1] if ok else ""
-        base.ok("gles.print_pack_summary", "排序单每份 2 份，配送单固定 1 份" in summary and "包尾附 2 份黑白 A4 排序速查" in summary and "包含：board 2 份、delivery 1 份" in summary, summary)
+        base.ok("gles.print_pack_summary", "排序单每份 2 份，配送单固定 1 份" in summary and "包首附 2 份黑白 A4 排序速查" in summary and "包含：board 2 份、delivery 1 份" in summary, summary)
         if pack_files:
             info = subprocess.check_output(["pdfinfo", str(pack_files[-1])], text=True)
             pages = next((int(line.split(":")[1]) for line in info.splitlines() if line.startswith("Pages:")), 0)

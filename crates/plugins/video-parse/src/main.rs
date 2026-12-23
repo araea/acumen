@@ -355,7 +355,7 @@ async fn bili_source(video: &bilibili::Video, config: &Config, cap: u64) -> AnyR
 }
 
 fn fallback_eligible(error: &str) -> bool {
-    !["付费", "充电", "大会员", "试看", "DRM", "时长上限", "大小上限", "最小", "不存在", "不可见", "审核", "看不了", "地区限制", "不解析", "需要登录"]
+    !["付费", "充电", "大会员", "试看", "DRM", "时长上限", "大小上限", "最小"]
         .iter()
         .any(|needle| error.contains(needle))
 }

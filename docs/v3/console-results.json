@@ -13,7 +13,7 @@
     {
       "name": "settings.bot_token_set_flag",
       "ok": true,
-      "detail": "[{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url': 'http://127.0.0.1:53923'}]"
+      "detail": "[{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url': 'http://127.0.0.1:60047'}]"
     },
     {
       "name": "settings.paths_and_backups_present",
@@ -38,12 +38,12 @@
     {
       "name": "settings.save_ok",
       "ok": true,
-      "detail": "{'code': 200, 'changed': ['channels', 'command_prefix', 'global_filter', 'instance_name', 'update'], 'backup': '1798043028775-update.toml'}"
+      "detail": "{'code': 200, 'changed': ['channels', 'command_prefix', 'global_filter', 'instance_name', 'update'], 'backup': '1798044389527-update.toml'}"
     },
     {
       "name": "settings.saved_to_disk",
       "ok": true,
-      "detail": "instance_name = \"知微测试\"\ncommand_prefix = [\n    \"!\",\n    \"/\",\n]\n\n[[bots]]\nid = \"mock\"\nenabled = true\nprotocol = \"satori\"\nurl = \"http://127.0.0.1:53923\"\ntoken = \"devtoken\"\nmodule = \"satori_qq\"\n\n[global_f"
+      "detail": "instance_name = \"知微测试\"\ncommand_prefix = [\n    \"!\",\n    \"/\",\n]\n\n[[bots]]\nid = \"mock\"\nenabled = true\nprotocol = \"satori\"\nurl = \"http://127.0.0.1:60047\"\ntoken = \"devtoken\"\nmodule = \"satori_qq\"\n\n[global_f"
     },
     {
       "name": "settings.bot_token_preserved_on_empty",
@@ -53,7 +53,7 @@
     {
       "name": "settings.backup_created_before_save",
       "ok": true,
-      "detail": "1798043028775-update.toml"
+      "detail": "1798044389527-update.toml"
     },
     {
       "name": "settings.live_prefix_reload",
@@ -63,7 +63,7 @@
     {
       "name": "settings.bots_reconnect_live",
       "ok": true,
-      "detail": "[{'adapter': 'satori-qq', 'connected_at': 1798043028, 'endpoint': 'http://127.0.0.1:53923', 'epoch': 2, 'events_live': True, 'last_pong': 1798043028787, 'login_id': 'red:bot-1', 'online': True, 'platform': 'red', 'self_id': 'bot-1'}]"
+      "detail": "[{'adapter': 'satori-qq', 'connected_at': 1798044389, 'endpoint': 'http://127.0.0.1:60047', 'epoch': 2, 'events_live': True, 'last_pong': 1798044389541, 'login_id': 'red:bot-1', 'online': True, 'platform': 'red', 'self_id': 'bot-1'}]"
     },
     {
       "name": "audit.settings_recorded",
@@ -73,7 +73,7 @@
     {
       "name": "backup.detail_redacted",
       "ok": true,
-      "detail": "{'created_at': 1798043028775, 'id': '1798043028775-update.toml', 'reason': 'update', 'size': 641}"
+      "detail": "{'created_at': 1798044389527, 'id': '1798044389527-update.toml', 'reason': 'update', 'size': 641}"
     },
     {
       "name": "backup.diff_shows_changes",
@@ -93,17 +93,17 @@
     {
       "name": "backup.manual_create",
       "ok": true,
-      "detail": "1798043028802-manual.toml"
+      "detail": "1798044389558-manual.toml"
     },
     {
       "name": "backup.restore",
       "ok": true,
-      "detail": "{'code': 200, 'res': {'ok': True, 'reason': 'pre-restore backup created', 'restored': '1798043028775-update.toml'}}"
+      "detail": "{'code': 200, 'res': {'ok': True, 'reason': 'pre-restore backup created', 'restored': '1798044389527-update.toml'}}"
     },
     {
       "name": "backup.pre_restore_saved",
       "ok": true,
-      "detail": "['1798043028805-pre-restore.toml', '1798043028802-manual.toml', '1798043028775-update.toml']"
+      "detail": "['1798044389561-pre-restore.toml', '1798044389558-manual.toml', '1798044389527-update.toml']"
     },
     {
       "name": "backup.restore_hot_reconnect",
@@ -193,7 +193,7 @@
     {
       "name": "settings.reconnect",
       "ok": true,
-      "detail": "{'backups': [{'created_at': 1798043028832, 'id': '1798043028832-plugin-echo.toml', 'reason': 'plugin-echo', 'size': 641}, {'created_at': 1798043028805, 'id': '1798043028805-pre-restore.toml', 'reason': 'pre-restore', 'size': 884}, {'created_at': 1798043028802, 'id': '1798043028802-manual.toml', 'reason': 'manual', 'size': 884}, {'created_at': 1798043028775, 'id': '1798043028775-update.toml', 'reason': 'update', 'size': 641}], 'changed': [], 'ok': True, 'reconnected': True, 'settings': {'bots': [{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url"
+      "detail": "{'backups': [{'created_at': 1798044389582, 'id': '1798044389582-plugin-echo.toml', 'reason': 'plugin-echo', 'size': 641}, {'created_at': 1798044389561, 'id': '1798044389561-pre-restore.toml', 'reason': 'pre-restore', 'size': 884}, {'created_at': 1798044389558, 'id': '1798044389558-manual.toml', 'reason': 'manual', 'size': 884}, {'created_at': 1798044389527, 'id': '1798044389527-update.toml', 'reason': 'update', 'size': 641}], 'changed': [], 'ok': True, 'reconnected': True, 'settings': {'bots': [{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url"
     },
     {
       "name": "settings.reconnect_online",
@@ -218,47 +218,47 @@
     {
       "name": "ui.screenshots_generated",
       "ok": true,
-      "detail": "a/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-logs-dark.png 281209\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-backups-light.png 242591\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-backups-dark.png 244248\n"
+      "detail": "a/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-logs-dark.png 282048\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-backups-light.png 241992\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-backups-dark.png 243306\n"
     },
     {
       "name": "ui.screenshot_config_light",
       "ok": true,
-      "detail": "186094"
+      "detail": "186203"
     },
     {
       "name": "ui.screenshot_config_dark",
       "ok": true,
-      "detail": "190439"
+      "detail": "190456"
     },
     {
       "name": "ui.screenshot_settings_light",
       "ok": true,
-      "detail": "189181"
+      "detail": "189303"
     },
     {
       "name": "ui.screenshot_settings_dark",
       "ok": true,
-      "detail": "191461"
+      "detail": "191608"
     },
     {
       "name": "ui.screenshot_logs_light",
       "ok": true,
-      "detail": "283806"
+      "detail": "284279"
     },
     {
       "name": "ui.screenshot_logs_dark",
       "ok": true,
-      "detail": "281209"
+      "detail": "282048"
     },
     {
       "name": "ui.screenshot_backups_light",
       "ok": true,
-      "detail": "242591"
+      "detail": "241992"
     },
     {
       "name": "ui.screenshot_backups_dark",
       "ok": true,
-      "detail": "244248"
+      "detail": "243306"
     }
   ]
 }

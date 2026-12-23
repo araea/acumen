@@ -1,5 +1,17 @@
 # 更新记录
 
+## 3.3.0
+
+**视频解析按 1.x 全量恢复：B 站原生（稿件/分 P/番剧、durl+DASH 选流、多分片镜像与 FFmpeg 合流、匿名指纹/Cookie/风控归因）、抖音/快手原生解析、yt-dlp 出网闸沙箱与回退、QQ 卡片/小程序隐藏链接与 webshot 交接；统一配置入口（Web/CLI/config.toml）带深度脱敏、自动备份、差异与回滚；M3E 控制台补齐配置中心/设置/日志/审计/迁移核验/备份页；恢复 acumen CLI、快捷指令与 root 常驻守护。**
+
+- 视频解析（最高优先）：新增共享 `crates/video-links`（21 站路由、AV/BV/分 P/ep/ss、短链）；`video_parse` 全量移植 1.x：B 站 view/playurl + PGC 季/单集、durl 多分片/镜像、DASH 按画质与体积预算选流（H.264 优先、4 档回退）、并行共享字节预算、FFmpeg 无转码 faststart 合流、409/412/429/403 风控中文归因、匿名 buvid3/buvid4 指纹与 Cookie、桌面 UA+Referer、付费/充电/预览/DRM/时长/体积拒绝；抖音 `_ROUTER_DATA`、快手 `INIT_STATE` 原生，抖音失败回退 yt-dlp；`egress` 公网地址/DNS 解析即连接/Fake-IP 仅按配置、每单随机口令本地 CONNECT 代理；`ytdlp` env_clear、进程组、RLIMIT_FSIZE、ffprobe 校验、TS remux 与诊断脱敏；状态去重兼容 v1（10 分钟/30 秒窗口）、短链单飞缓存 1h、消息别名归一后再计额度、发送 bubble/file/both 与静默语义；`on_event` 入宿主 job 后台取片、稳定 op_id、临时目录清理；服务 `video_parse.take/claims`，点歌跳过时长限制复用，webshot 通过共享路由 + claims 服务让路不再截 B 站/视频站；宿主 `EventFacts` 识别 QQ 卡片段里的隐藏链接。配置接受生产/1.x 全量键（`max_size_mb` 1–2048 实发按宿主 64 MiB 裁剪、`allow_fake_ip_dns`、secret cookie）。验收 `tests/v3_video.py` 40/40、`v3_video_native.py` 6/6、单测 17 项、`v2_plugins.py` 247/247；说明 `docs/v3/VIDEO_PARSE.md`。
+- 统一配置与备份：`crates/proto` 递归脱敏嵌套表/数组/内联表密钥（`api_key/token/secret/cookie/...`）；插件配置保存递归保留 `********` 占位、保留未知键并写回全量键、写入前备份与审计；`configapi` 自动配置历史（`backups/config-history`，保留 40 份）、行级脱敏差异、恢复前自动备份与失败回写；`POST /api/settings` 校验/备份/热加载/重启 Satori 连接/审计；新增 `acumen2 config show|get|set|unset|validate|backups|diff|restore`；日志/审计 API 支持筛选并脱敏 `console ready …?t=` 与查询口令；新增迁移状态/核验 API、诊断缓存清理、手动备份 API。
+- 8 个业务插件配置 schema 补齐 1.x 全量键（ai_news、ambient、anti_recall、help、keyword_guard、oai、stats、welcome），默认值取 v1 示例并归入高级折叠组；控制台配置弹层支持数字范围/JSON/必填前端校验、secret 清除、未建模键 JSON 编辑、撤销与恢复默认。
+- M3E 控制台：顶部菜单 + 导航抽屉覆盖全部目的地；新增全部插件配置页、系统设置（全局/范围/连接/系统）、实时日志（搜索/级别/来源/跟随/复制/导出）、审计记录、迁移与核验、配置备份（脱敏差异/恢复）；外观主题三态与字号三档；深度脱敏展示；UI 审计 34/34 + 交互 e2e 11/11 + 截图 8 张（`docs/v3/CONSOLE.md`）。
+- Termux 体验：恢复 `$PREFIX/bin/acumen` 与 12 个别名（start/stop/restart/status/open/console/ui/logs/doctor/update/verify/config）；`acumen open` 一条命令查看状态并打开控制台（口令不回显，无图形环境给地址文件路径）；启动提示含版本/根/连接/插件/健康/依赖缺失/可用更新/常用命令；9 个快捷指令模板与安装；root 守护 `/data/adb/service.d/acumen.sh`（runit/Termux 拉起、唤醒锁、省电白名单、尊重 down/强停）；更新 `.bashrc` 指到 V3。验收 `tests/v3_cli.py` 44/44 含 runit 强杀自愈。
+- 测试：`cargo test --locked --workspace`、`v2_features` 57/57、`v2_plugins` 247/247、`v2_routing` 75/75、`v2_e2e` 58/58、`v3_gles` 122/122、`v3_jobs/v3_protocol/v3_tools/v3_faults/v3_ambient/v3_migrate/v3_replay/v3_update/v3_sdk_dev`、`v3_console` 52/52、`v3_cli` 44/44。
+- 仍薄弱/未完成：OAI 供应商模型拉取/ping 面板、ambient 人设文件网页编辑与记录副页、部分 v1 记录类控制台页、Web 停止/重启按钮（交由 CLI/守护保持常驻）、SSE 日志（当前 4s 轮询）、配图图库；一键安装与 V1→V3 一键升级按用户要求推迟；真实外部平台风控与 16KiB 屏保/重启长稳仍未实机验证；详见 `docs/v3/CONSOLE.md`、`VIDEO_PARSE.md`、`PROGRESS.md`。
+
 ## 3.2.0
 
 **GLES 插件按 1.x 全量恢复并升级为后台任务：统计/新单卡片图、订阅筛选与格式主题、交班与周期报告、共享纸单目录与索引、打印包（速查/份数/归拢/旧包回收/清理）与 App 打印状态联动全部落地；宿主补齐微信连接路由、目录查询、JPEG 整页截图、POST 下载与配置热更新钩子；119 项 GLES 隔离验收与 49 项单测通过。**
