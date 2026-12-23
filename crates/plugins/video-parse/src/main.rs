@@ -8,6 +8,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use url::Url;
 
+mod bilibili;
 mod extract;
 mod links;
 mod ytdlp;
@@ -251,7 +252,17 @@ async fn take_one(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, cand
         let job = JobDir(data.join("jobs").join(format!("job-{stamp:032x}")));
         std::fs::create_dir_all(&job.0).map_err(|e| format!("建立临时目录失败：{e}"))?;
         let cap = cfg.max_size_mb.clamp(1, 64) * 1_048_576;
-        let artifact = ytdlp::fetch(platform, url.as_str(), &job.0, cap, cfg.prefer_quality, cfg.max_duration_seconds, timeout, &cfg.cookie).await?;
+        let artifact = if platform == Platform::Bilibili {
+            match bilibili::fetch(ctx, &id, &data, &job.0, cap, cfg.prefer_quality, cfg.max_duration_seconds, timeout, &cfg.cookie).await {
+                Ok(artifact) => artifact,
+                Err(native_error) => {
+                    ctx.log("info", &format!("B 站原生接口未成（{native_error}），回退 yt-dlp"));
+                    ytdlp::fetch(platform, url.as_str(), &job.0, cap, cfg.prefer_quality, cfg.max_duration_seconds, timeout, &cfg.cookie).await?
+                }
+            }
+        } else {
+            ytdlp::fetch(platform, url.as_str(), &job.0, cap, cfg.prefer_quality, cfg.max_duration_seconds, timeout, &cfg.cookie).await?
+        };
         let rel = artifact.path.strip_prefix(&data).map(|p| p.to_string_lossy().to_string())
             .map_err(|_| "产物不在插件数据目录内".to_string())?;
         let name = format!("{}.mp4", sanitize_title(&artifact.title));

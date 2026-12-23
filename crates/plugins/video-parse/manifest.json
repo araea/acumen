@@ -3,7 +3,7 @@
   "id": "video_parse",
   "version": "3.0.0",
   "display_name": "视频解析",
-  "summary": "自动识别群里公开视频作品链接，用 yt-dlp 取回可播放 MP4 发到群；支持 21 个视频站链接归一去重、短链展开、体积与时长上限",
+  "summary": "自动识别群里公开视频作品链接，B 站优先走原生 API（view/playurl DASH + FFmpeg 合流），其余与回退走 yt-dlp 取回可播放 MP4 发到群；支持 21 个视频站链接归一去重、短链展开、体积与时长上限",
   "tagline": "视频链接自动变成能看的片子",
   "section": "media",
   "rank": 60,
@@ -30,7 +30,7 @@
       "prefix": true
     }
   ],
-  "help_text": "普通消息里贴出视频作品页或分享短链会自动取片（按 platforms 配置与 max_videos_per_message 限制）；也可发「取片 <链接>」或引用含链接的消息手动取片。支持 B 站、抖音、快手、小红书、微博、西瓜、AcFun、YouTube、TikTok、Instagram、X、Facebook、Vimeo、Dailymotion、Reddit、Bluesky、Twitch、Niconico、Streamable、Loom、Snapchat。实际下载由外部 yt-dlp（可用 ACUMEN2_YTDLP_BIN 指定路径）与 ffmpeg 完成；同一群同作品 10 分钟去重、他人转发 30 秒合并。2.0 体积上限受宿主上传口径限制为 64 MiB。",
+  "help_text": "普通消息里贴出视频作品页或分享短链会自动取片（按 platforms 配置与 max_videos_per_message 限制）；也可发「取片 <链接>」或引用含链接的消息手动取片。支持 B 站、抖音、快手、小红书、微博、西瓜、AcFun、YouTube、TikTok、Instagram、X、Facebook、Vimeo、Dailymotion、Reddit、Bluesky、Twitch、Niconico、Streamable、Loom、Snapchat。B 站视频优先走原生 API（DASH 选流、宿主安全重定向下载、FFmpeg 合流），失败回退 yt-dlp；其他站点由 yt-dlp（可用 ACUMEN2_YTDLP_BIN 指定路径）与 ffmpeg 完成；同一群同作品 10 分钟去重、他人转发 30 秒合并。2.0 体积上限受宿主上传口径限制为 64 MiB。",
   "protocol": {
     "min": 2,
     "max": 2

@@ -90,7 +90,10 @@ def write_manifest(data, name):
 
 
 def make_pkg_manifest(base_path, pid, version="3.0.0", extra=None):
-    m = json.loads(Path(base_path).read_text())
+    m = json.loads(Path(base_path).read_text(encoding="utf-8"))
+    m["platform"] = host_platform()
+    if m["platform"]["os"] == "windows" and not m.get("entry", "").endswith(".exe"):
+        m["entry"] = m.get("entry", "") + ".exe"
     m["id"] = pid
     m["version"] = version
     m["display_name"] = pid
@@ -312,7 +315,9 @@ enabled = true
 
         # 8. 热替换：升级后新代服务，旧命令立即路由到新版本
         py_manifest_path = ROOT / "sdk/reference/python/manifest.json"
-        m2 = json.loads(py_manifest_path.read_text()); m2["version"] = "3.0.1"
+        m2 = json.loads(py_manifest_path.read_text(encoding="utf-8")); m2["version"] = "3.0.1"; m2["platform"] = host_platform()
+        if m2["platform"]["os"] == "windows" and not m2.get("entry", "").endswith(".exe"):
+            m2["entry"] = m2.get("entry", "") + ".exe"
         m2p = write_manifest(m2, "pyref-301.json")
         old_pid = next((w["pid"] for w in host.state().get("workers", []) if w["feature"] == "pyref"), None)
         pkg2 = WORK / "packages/pyref-301.apkg"

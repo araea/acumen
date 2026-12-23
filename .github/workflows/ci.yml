@@ -124,6 +124,10 @@ jobs:
         env:
           PREFIX: ${{ runner.temp }}/prefix
         run: python3 tests/v3_migrate.py
+      - name: Bilibili native API video fetch end-to-end
+        env:
+          PREFIX: ${{ runner.temp }}/prefix
+        run: python3 tests/v3_video_native.py
       - uses: actions/upload-artifact@v4
         with:
           name: v3-results
@@ -134,3 +138,4 @@ jobs:
             docs/v3/fault-results.json
             docs/v3/ambient-results.json
             docs/v3/migrate-results.json
+            docs/v3/video-native-results.json

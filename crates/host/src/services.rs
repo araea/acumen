@@ -520,28 +520,41 @@ async fn http_download(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
     let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(120_000).clamp(1000, 180_000);
     let client = crate::http::builder().timeout(Duration::from_millis(timeout_ms)).redirect(reqwest::redirect::Policy::none()).build()
         .map_err(|e| ProtoError::new("http", e.to_string()))?;
-    let req = apply_headers(client.get(url.clone()), &params);
-    let response = cancellable(app, &grant, req.send()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
-    let status = response.status().as_u16();
-    let headers = header_map(&response);
-    if !(200..300).contains(&status) {
-        return Ok(json!({"status": status, "headers": headers, "saved": false, "url": url.as_str()}));
-    }
-    if let Some(len) = response.content_length() {
-        if len > max_bytes as u64 {
-            return Err(ProtoError::new("too_large", format!("download is {len} bytes, limit {max_bytes}")));
+    let mut current = url.clone();
+    for _ in 0..6 {
+        let req = apply_headers(client.get(current.clone()), &params);
+        let response = cancellable(app, &grant, req.send()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
+        let status = response.status().as_u16();
+        let headers = header_map(&response);
+        if (300..400).contains(&status) {
+            let location = headers.get("location").and_then(Value::as_str).unwrap_or("").trim();
+            if location.is_empty() {
+                return Ok(json!({"status": status, "headers": headers, "saved": false, "url": current.as_str()}));
+            }
+            let next = current.join(location).or_else(|_| url::Url::parse(location)).map_err(|e| ProtoError::new("http", format!("bad redirect: {e}")))?;
+            current = validate_url(next.as_str()).await?;
+            continue;
         }
+        if !(200..300).contains(&status) {
+            return Ok(json!({"status": status, "headers": headers, "saved": false, "url": current.as_str()}));
+        }
+        if let Some(len) = response.content_length() {
+            if len > max_bytes as u64 {
+                return Err(ProtoError::new("too_large", format!("download is {len} bytes, limit {max_bytes}")));
+            }
+        }
+        let bytes = cancellable(app, &grant, response.bytes()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
+        if bytes.len() > max_bytes {
+            return Err(ProtoError::new("too_large", format!("download is {} bytes, limit {max_bytes}", bytes.len())));
+        }
+        let dest = app.instance.plugin_data_dir(&worker.feature).join(rel);
+        crate::util::atomic_write(&dest, &bytes, 0o600).map_err(|e| ProtoError::new("io", format!("write download: {e}")))?;
+        return Ok(json!({
+            "status": status, "headers": headers, "saved": true, "path": rel,
+            "size": bytes.len(), "sha256": crate::util::sha256_hex(&bytes), "url": current.as_str()
+        }));
     }
-    let bytes = cancellable(app, &grant, response.bytes()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
-    if bytes.len() > max_bytes {
-        return Err(ProtoError::new("too_large", format!("download is {} bytes, limit {max_bytes}", bytes.len())));
-    }
-    let dest = app.instance.plugin_data_dir(&worker.feature).join(rel);
-    crate::util::atomic_write(&dest, &bytes, 0o600).map_err(|e| ProtoError::new("io", format!("write download: {e}")))?;
-    Ok(json!({
-        "status": status, "headers": headers, "saved": true, "path": rel,
-        "size": bytes.len(), "sha256": crate::util::sha256_hex(&bytes), "url": url.as_str()
-    }))
+    Err(ProtoError::new("http", "too many redirects"))
 }
 
 async fn matcher_wait(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
