@@ -1155,7 +1155,14 @@ async fn print_command_text(ctx: &PluginContext, cfg: &Value, args: &str, quote:
     if let Err(error) = std::fs::write(data_dir.join(&rel), &merged.bytes) {
         return format!("打印包保存失败：{error}");
     }
-    let name = format!("知微打印包-{}-{}份含速查.pdf", chrono::Local::now().format("%m%d-%H%M"), copies);
+    let stamp_label = chrono::Local::now().format("%m%d-%H%M");
+    let name = if guide_count > 0 {
+        format!("知微打印包-{}-{}份含速查.pdf", stamp_label, copies)
+    } else if board_count > 0 {
+        format!("知微打印包-{}-{}份.pdf", stamp_label, copies)
+    } else {
+        format!("知微打印包-{}.pdf", stamp_label)
+    };
     let mut params = json!({"path": rel, "name": name, "mime": "application/pdf"});
     if let Some(q) = quote_opt { params["reply_to"] = json!(q); }
     if let Err(error) = ctx.call_timeout("send_file", params, 30_000).await {

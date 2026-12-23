@@ -94,6 +94,7 @@ pub struct ConsoleState {
     pub app: Arc<App>,
     pub token: String,
     pub assets: Assets,
+    pub doctor_cache: std::sync::Mutex<Option<(u64, i64, Value)>>,
 }
 
 pub struct ConsoleHandle {
@@ -123,7 +124,7 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         t
     };
     let assets = Assets::load(&app.instance, &cfg);
-    let state = Arc::new(ConsoleState { app: app.clone(), token: token.clone(), assets });
+    let state = Arc::new(ConsoleState { app: app.clone(), token: token.clone(), assets, doctor_cache: std::sync::Mutex::new(None) });
     let router = Router::new()
         .route("/", get(root_asset))
         .route("/api/state", get(api_state))
@@ -196,6 +197,19 @@ fn mime_for(path: &str) -> &'static str {
         "woff2" => "font/woff2",
         _ => "application/octet-stream",
     }
+}
+
+fn cached_doctor(st: &ConsoleState) -> Value {
+    let generation = st.app.index().generation;
+    let now = now_secs();
+    if let Some((cached_gen, at, value)) = st.doctor_cache.lock().unwrap().as_ref() {
+        if *cached_gen == generation && now - *at < 300 {
+            return value.clone();
+        }
+    }
+    let value = crate::doctor::report(&st.app.instance);
+    *st.doctor_cache.lock().unwrap() = Some((generation, now, value.clone()));
+    value
 }
 
 fn serve_asset(st: &ConsoleState, path: &str) -> Response {
@@ -308,7 +322,7 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
         "workers": workers,
         "worker_errors": errors,
         "update": cfg.update,
-        "doctor": crate::doctor::report(&app.instance),
+        "doctor": cached_doctor(&st),
         "logs": logs,
     })))
 }
