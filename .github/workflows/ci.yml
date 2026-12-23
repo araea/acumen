@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  PYTHONUTF8: "1"
+  ACUMEN2_KEYS: ${{ runner.temp }}/acumen-ci-keys
+
 jobs:
   build-test:
     name: build-test (${{ matrix.os }} ${{ matrix.arch }})
@@ -21,7 +25,7 @@ jobs:
           - os: windows-latest
             arch: x86_64
             label: windows-x86_64
-          - os: macos-14
+          - os: macos-15
             arch: aarch64
             label: macos-aarch64
     runs-on: ${{ matrix.os }}
@@ -35,27 +39,41 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-${{ matrix.arch }}-cargo-${{ hashFiles('Cargo.lock') }}
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.22'
-        if: matrix.os == 'ubuntu-latest'
-      - name: Build workspace
-        run: cargo build --locked --workspace
-      - name: Unit and integration tests
-        run: cargo test --locked --workspace
-      - name: Pack signed packages and TUF repo for target
-        run: python3 scripts/v3/build_matrix.py --profile debug --no-build --out dist/acumen-v3-${{ matrix.label }}
+      - name: Build and test debug workspace
+        run: |
+          cargo build --locked --workspace
+          cargo test --locked --workspace
+      - name: Build release workspace
+        run: cargo build --locked --release --workspace
+      - name: Prepare CI signing trust and embed it
+        run: |
+          python3 scripts/v3/ci_trust.py --profile release
+          cargo build --locked --release --workspace
+      - name: Pack signed release packages and TUF repo for target
+        run: python3 scripts/v3/build_matrix.py --profile release --no-build --out dist/acumen-v3-${{ matrix.label }}
       - name: Smoke check host version
         shell: python
         run: |
           import subprocess, pathlib, sys
-          exe = pathlib.Path("target/debug") / ("acumen2.exe" if sys.platform.startswith("win") else "acumen2")
-          r = subprocess.run([str(exe), "version"], capture_output=True, text=True)
+          exe = pathlib.Path("target/release") / ("acumen2.exe" if sys.platform.startswith("win") else "acumen2")
+          r = subprocess.run([str(exe), "version"], capture_output=True, text=True, encoding="utf-8", errors="replace")
           print(r.stdout)
           assert r.returncode == 0 and "3.0.0" in r.stdout
+      - name: Run packaged host smoke (init/doctor/list)
+        shell: python
+        run: |
+          import subprocess, pathlib, sys, tempfile
+          base = pathlib.Path("target/release")
+          exe = base / ("acumen2.exe" if sys.platform.startswith("win") else "acumen2")
+          with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td) / "inst"
+            for args in (["init", "--root", str(root)], ["doctor", "--root", str(root)], ["list", "--root", str(root)]):
+              r = subprocess.run([str(exe), *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+              print(r.stdout[-500:])
+              assert r.returncode == 0, r.stderr[-500:]
       - uses: actions/upload-artifact@v4
         with:
-          name: acumen-v3-${{ matrix.label }}-debug
+          name: acumen-v3-${{ matrix.label }}-release
           path: dist/acumen-v3-${{ matrix.label }}
 
   protocol-and-jobs:
@@ -76,6 +94,10 @@ jobs:
           go-version: '1.22'
       - name: Build debug binaries
         run: cargo build --locked --workspace
+      - name: Prepare CI signing trust and embed it
+        run: |
+          python3 scripts/v3/ci_trust.py --profile debug
+          cargo build --locked --workspace
       - name: Protocol conformance (Go + Python)
         env:
           PREFIX: ${{ runner.temp }}/prefix
@@ -92,4 +114,3 @@ jobs:
           path: |
             docs/v3/slow-model-results.json
             docs/v3/protocol-results.json
-

@@ -55,7 +55,7 @@ def detect_target(args):
 
 
 def run(cmd, cwd=ROOT, capture=True):
-    r = subprocess.run([str(c) for c in cmd], cwd=cwd, capture_output=capture, text=True)
+    r = subprocess.run([str(c) for c in cmd], cwd=cwd, capture_output=capture, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         sys.stderr.write((r.stdout or "")[-1500:] + "\n" + (r.stderr or "")[-2500:] + "\n")
         raise SystemExit(f"command failed: {' '.join(map(str, cmd))}")
@@ -80,7 +80,7 @@ def main():
     if not args.no_build:
         run(["cargo", "build", "--locked", *cargo_flags, "--workspace"])
     bindir = ROOT / "target" / profile_dir
-    version = args.version or json.loads((ROOT / "docs/v3/release-meta.json").read_text())["version"] if (ROOT / "docs/v3/release-meta.json").exists() else "3.0.0"
+    version = args.version or json.loads((ROOT / "docs/v3/release-meta.json").read_text(encoding="utf-8"))["version"] if (ROOT / "docs/v3/release-meta.json").exists() else "3.0.0"
     host_bin = bindir / ("acumen2.exe" if host_os == "windows" else "acumen2")
     if not host_bin.exists():
         raise SystemExit(f"missing host binary {host_bin}")
@@ -93,12 +93,12 @@ def main():
     dyn_libs = ["libc.so", "libm.so", "libdl.so"] if host_os == "android" else []
     packages = []
     for feature, manifest_rel, binary_name in PLUGINS:
-        manifest = json.loads((ROOT / manifest_rel).read_text())
+        manifest = json.loads((ROOT / manifest_rel).read_text(encoding="utf-8"))
         manifest["platform"] = {"os": host_os, "arch": host_arch, "abi": host_abi, "min_api": min_api, "page_sizes": [4096, 16384], "dynamic_libs": dyn_libs}
         if host_os == "windows":
             manifest["entry"] = manifest["entry"] + ".exe"
         manifest_path = out / "manifests" / f"{feature}.json"
-        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         binary_path = bindir / (binary_name + (".exe" if host_os == "windows" else ""))
         if not binary_path.exists():
             raise SystemExit(f"missing plugin binary {binary_path}")
@@ -125,7 +125,7 @@ def main():
         "packages": len(packages), "repo": str(repo.relative_to(out)), "assets": str(assets.relative_to(out)),
         "published": report, "assets_report": assets_report,
     }
-    (out / "build-meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
+    (out / "build-meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     print("built", out)
 
 
