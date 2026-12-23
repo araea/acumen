@@ -1,0 +1,189 @@
+{
+  "version": "3.2.0",
+  "verified_at": 1798034512,
+  "source_commit": "36d20b7",
+  "ci": {
+    "run_id": 51341123522,
+    "attempt": 2,
+    "jobs": [
+      "linux-x86_64",
+      "linux-aarch64",
+      "windows-x86_64",
+      "macos-aarch64",
+      "protocol-jobs-linux"
+    ],
+    "all_success": true,
+    "note": "首次运行 macOS job 排队后被取消，仅重跑失败 job（attempt 2）后 5/5 成功"
+  },
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "生产 ~/dev/acumen3 运行宿主 3.2.0 + gles 3.2.0（34/34，docs/v3/production-3.2.0.json）；生产副本升级演练 28/28（docs/v3/gles-rehearsal.json）；tests/v3_gles.py 119/119"
+    },
+    "linux-x86_64": {
+      "status": "ci-verified",
+      "evidence": "release build+test, CI packaging + init/batch-install-28/list smoke"
+    },
+    "linux-aarch64": {
+      "status": "ci-verified",
+      "evidence": "release build+test, CI packaging + init/batch-install-28/list smoke"
+    },
+    "windows-x86_64": {
+      "status": "ci-verified",
+      "evidence": "release build+test, CI packaging + init/batch-install-28/list smoke"
+    },
+    "macos-aarch64": {
+      "status": "ci-verified",
+      "evidence": "release build+test, CI packaging + init/batch-install-28/list smoke"
+    }
+  },
+  "host_sha256": {
+    "linux-x86_64": "2cc6a141c32094a30ad487292ed42536553b4a62891ad98f4009b4238611dc7a",
+    "linux-aarch64": "abe59bb002c54df5828d5e433c74c6c9e155ab8e9542f3b7aa3e1b97dede6479",
+    "macos-aarch64": "dc062d15abd391cc64ddc88f6d40e3f40cbc0ee6f6b113086de1fbcdbadd1942",
+    "windows-x86_64": "82e7db6172240ca8ad4c10cc9715ca82b4b4a90c1837fb7162143892b257eae2",
+    "android-aarch64": "1015c884c1253150591e4448af6c3a7cd08313149a4d41d2567d3eea3f481f60"
+  },
+  "packages_per_platform": {
+    "android-aarch64": 1,
+    "linux-aarch64": 28,
+    "linux-x86_64": 28,
+    "macos-aarch64": 28,
+    "windows-x86_64": 28
+  },
+  "package_changes": {
+    "gles": "3.0.0 -> 3.2.0 (all 5 platforms)",
+    "other_platform_targets_rebuilt": 108,
+    "note": "宿主 SDK/proto 3.2.0 变更使非 Android 其余 27 包（108 目标）二进制重编并替换 TUF 目标；Android 仅重打 gles.apkg，其余包沿用。"
+  },
+  "tests": {
+    "v3_gles": 119,
+    "gles_rust_unit": 49,
+    "gles_rehearsal": "28/28",
+    "gles_production": "34/34",
+    "v3_jobs": 22,
+    "v3_protocol": 32,
+    "v3_tools": 9,
+    "v3_faults": 14,
+    "v3_ambient": 4,
+    "v3_migrate": 19,
+    "v3_video_native": 6,
+    "v3_replay": 6,
+    "v3_sdk_dev": 9,
+    "v3_update": 8,
+    "v2_e2e": 58,
+    "v2_features": 57,
+    "v2_plugins": 247,
+    "v2_routing": 75,
+    "v2_page_size": 1,
+    "cargo_test_workspace": "ok"
+  },
+  "performance": {
+    "gles_command_under_slow_pdf_ms": 4.9,
+    "install_1000_batch_seconds": 5.645,
+    "install_1000_baseline_seconds": 325.9,
+    "install_speedup": 57.7,
+    "note": "安装性能为 3.1.0 基线延续；3.2.0 新增慢 PDF 下载期间同群 !排序状态 延迟实测 4.9ms（docs/v3/gles-results.json）"
+  },
+  "tuf": {
+    "url": "https://120.26.241.127/bot-updates/acumen-v3",
+    "timestamp_version": 4,
+    "snapshot_version": 4,
+    "targets_version": 4,
+    "targets_total": 148,
+    "by_os": {
+      "android": 32,
+      "linux": 58,
+      "macos": 29,
+      "windows": 29
+    },
+    "console_versions": [
+      "3.0.0",
+      "3.1.0",
+      "3.2.0"
+    ],
+    "new_gles_targets_sha256": {
+      "gles-3.2.0-android-aarch64-termux.apkg": "6fe6ad6cb06f2bbe4eaa15822e5abed561482c0f6ec6e752c2c217b20afdc61a",
+      "gles-3.2.0-linux-aarch64-native.apkg": "a553c4985e86a6b93eeefd88e287412ee48b46057c403512af89ee28f14cfaf7",
+      "gles-3.2.0-linux-x86_64-native.apkg": "faf1a24f55d6296af672f0621332cfa6fd1170b00751bcffaeaa97a5f40556bb",
+      "gles-3.2.0-macos-aarch64-native.apkg": "0ed9f99b62cfc3692ef8c5796f1083fc607b9313d7d84697047ff789d5b45d21",
+      "gles-3.2.0-windows-x86_64-native.apkg": "96e04039c91e458e44fa06e91fb6ccbb7a12a5eed95531189c32578af27026b3"
+    },
+    "online_verified": "metadata/4.targets.json 与 4.snapshot.json、timestamp.json 线上字节与本地一致；5 个新 gles-3.2.0 目标线上内容一致；console/3.2.0 bundle version=3.2.0",
+    "online_update_test": {
+      "root": "/data/data/com.termux/files/home/dev/acumen3-rehearsal-3.2.0",
+      "steps": "gles rollback 3.2.0->3.0.0；移除迁移遗留 v2 state/tuf 缓存；update check 新拉 timestamp/snapshot/targets v4；update apply --id gles --accept-major 安装 3.2.0（新增权限 notify/screenshot/satori_read 确认），其余平台包 platform_mismatch 跳过",
+      "result": "applied gles 3.0.0 -> 3.2.0; active gles 3.2.0; tuf cache state version 4"
+    }
+  },
+  "production": {
+    "root": "/data/data/com.termux/files/home/dev/acumen3",
+    "service": "acumen3",
+    "host": "3.2.0",
+    "host_binary_sha256": "1015c884c1253150591e4448af6c3a7cd08313149a4d41d2567d3eea3f481f60",
+    "changed_packages": [
+      "gles"
+    ],
+    "gles_version": "3.2.0",
+    "packages": 28,
+    "doctor_ok": true,
+    "worker_errors": [],
+    "satori_online": 2,
+    "receipts_post_upgrade_failed": 0,
+    "receipts_post_upgrade_sent_gles": 17,
+    "paper_files_before_after": [
+      747,
+      756
+    ],
+    "paper_index_papers_before_after": [
+      715,
+      724
+    ],
+    "print_state_sha_unchanged": true,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.2.0-20261223-211717",
+    "verification_passed": 34,
+    "source": "docs/v3/production-3.2.0.json",
+    "tuf_cache_reset": {
+      "stale_cache": "迁移遗留 v2 cache (version 7, 87 packages) 拒绝 v3 timestamp v4",
+      "action": "moved to backup/state-tuf-v2-cache; update check now v4",
+      "cli_update_check_ok": true,
+      "console_update_check_ok": true
+    }
+  },
+  "rehearsal": {
+    "passed": 28,
+    "failed": 0,
+    "ok": true,
+    "paper_sha_unchanged": true,
+    "source": "docs/v3/gles-rehearsal.json"
+  },
+  "release_assets": {
+    "acumen-sdk-3.2.0.tar.gz": "ea79e87346849f91cb49aab30eb9888252f76c99495acd4c6d203dca3aa21d1a",
+    "acumen-v3-3.2.0-offline.tar.gz": "90447189e08ef44aae4f645f0dbe55490a0f341485fd6013f77e5bcf68c0674a",
+    "acumen-v3-3.2.0-repo.tar.gz": "da0e06c6e6845fb9179982b13e32ce85b137b7e9d248598d4b0e06edb2067268",
+    "acumen2-3.2.0-android-aarch64.gz": "6143789fbbf71c72f328091bb873827c696ad63ea27330096bebab7c24141389",
+    "acumen2-3.2.0-linux-aarch64.gz": "e8ed78fb571438014b3ad1f1911e9af623e38f2a88f433d8d5844f2ce2810e53",
+    "acumen2-3.2.0-linux-x86_64.gz": "49dae52410319d43d6673a1a41913dec952a34db24e96ae80e1a595c459ebe0e",
+    "acumen2-3.2.0-macos-aarch64.gz": "13ab392611d6bb236789798d3e1f23da6a207f2d34e4da86d272d04e258416dc",
+    "acumen2-3.2.0-windows-x86_64.gz": "8f05b8d9d5f91622e8142133ebb3a7cdbdae0c01414fdce1c4cd70348e7513a9",
+    "assemble-report.json": "12128e1b23a82a4786a8940b03c5b9eeb40f4713f52bf0ef28b2219e4167448f",
+    "notes.md": "5f2b2d19e9d74066e54d20fbedd5b04ce5ab51b91d34b21979b7fc7aa9ec300b"
+  },
+  "release_assets_sha256_file": "88a12a5ed37001fa22eed9649e2942c3de81f61724c790c5b8e064aa17ca7ca2",
+  "remaining_gaps": [
+    "oai terminal/file/group tool sandbox, M3E card images, speech/vision, media generation/MJ, inbox/reminders/panel",
+    "ambient management actions, reflection/learning, scheduled group scan/panel, voice/image understanding; reply still sync in on_event",
+    "video_parse Douyin/Kuaishou native parsing & real risk-control/login",
+    "song login/more sources",
+    "autoreply merged-forward bubble",
+    "webshot line-box gap avoidance",
+    "GLES print pack >64MiB limited by host send_file 64MiB; real 100+ subscriptions concurrency / abnormal directory API / 16KiB page device / screen-off long power / 100k migration / non-Android long-running real host unverified; panel real-device touch walkthrough pending"
+  ],
+  "evidence": [
+    "docs/v3/GLES.md",
+    "docs/v3/gles-results.json",
+    "docs/v3/gles-rehearsal.json",
+    "docs/v3/production-3.2.0.json",
+    "dist/release-3.2.0/assemble-report.json"
+  ]
+}

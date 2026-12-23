@@ -30,7 +30,7 @@ target/debug/acumen2 dev echo                 # 隔离实例 + 模拟 Satori + �
 | `acumen2 dev <功能> [--dir <项目>]` / `new-plugin <名> [--dir]` | 开发闭环与独立项目模板 |
 | `acumen2 replay --events <文件> [--compare <实例>]` | 离线脱敏路由回放与升级前后差异 |
 
-3.2/3.1 说明见 [docs/v3/PROGRESS.md]、[GLES](docs/v3/GLES.md)、[协议](docs/v3/PROTOCOL.md)、[SDK](docs/v3/SDK.md)、[性能](docs/v3/PERFORMANCE.md)(docs/v3/PROGRESS.md)、[协议](docs/v3/PROTOCOL.md)、[SDK](docs/v3/SDK.md)、[性能](docs/v3/PERFORMANCE.md)；2.x 历史文档保留在 [docs/v2/README.md](docs/v2/README.md)。
+3.2/3.1 说明见 [进度](docs/v3/PROGRESS.md)、[GLES](docs/v3/GLES.md)、[协议](docs/v3/PROTOCOL.md)、[SDK](docs/v3/SDK.md)、[性能](docs/v3/PERFORMANCE.md)；2.x 历史文档保留在 [docs/v2/README.md](docs/v2/README.md)。
 
 ## 现状边界
 

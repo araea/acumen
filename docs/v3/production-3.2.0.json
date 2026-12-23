@@ -1,0 +1,1693 @@
+{
+  "before": {
+    "checked_at": 1798032989,
+    "host": {
+      "console_port": 7802,
+      "dev": false,
+      "host_sha256": "dbe0c78d748f6b7e804aacf0202ab05e3717b0c308d370630785c412762e39ec",
+      "instance_id": "2a2506eb8a9d4dbd9fcfc436bae146ca",
+      "instance_root": "/data/data/com.termux/files/home/dev/acumen3",
+      "pid": 32513,
+      "prefixes": [
+        "!"
+      ],
+      "started_at": 1798029453,
+      "uptime_seconds": 3536,
+      "version": "3.1.0"
+    },
+    "gles": {
+      "id": "gles",
+      "version": "3.0.0",
+      "enabled": null
+    },
+    "satori": [
+      {
+        "platform": "wechat",
+        "online": true,
+        "events_live": true,
+        "id": null
+      },
+      {
+        "platform": "red",
+        "online": false,
+        "events_live": true,
+        "id": null
+      }
+    ],
+    "worker_errors": [],
+    "doctor_ok": true,
+    "plugins_count": 28,
+    "db_counts": {},
+    "paper": {
+      "index": {
+        "sha256": "dfd25b2b7a93be449622afa25f46a043b2460c294ca129b7f228e7c37fc52a47",
+        "size": 459509,
+        "papers": 715,
+        "packs": 32
+      },
+      "print_state": {
+        "sha256": "7125699d3260ae04a3b03268c1f7cd1494090866878aace7be4ffc35f2315d9a",
+        "size": 328228,
+        "papers": null,
+        "packs": 1
+      },
+      "files": 747,
+      "total_bytes": 21212393
+    },
+    "gles_data": {
+      "files": [
+        "claims.json",
+        "credentials.toml",
+        "orders.sqlite3",
+        "orders.sqlite3-shm",
+        "orders.sqlite3-wal",
+        "wechat.json",
+        "wechat.json.bak-1.124.0"
+      ],
+      "wechat_routes": 3,
+      "claims": null,
+      "hashes": {
+        "credentials.toml": "7bdce092cada240f620431a6c4fdec7d77ec0f632cf6415e0e8eaaf2f1a91539",
+        "orders.sqlite3": "a5803821d8b1819ca1400e11a3621692b8eb7f32146c11a920776302e012f2ee",
+        "orders.sqlite3-wal": "a5e5f498612f41b4dd3432dd2d8845a46501dff3e1f795feb1f38c6c9b2fcf6d",
+        "orders.sqlite3-shm": "0fb81accc5862fcdb90f66a961435711ed07224d5592354908502c2a8ac7ce1c",
+        "wechat.json.bak-1.124.0": "fdb95a7ab6eb2ab902c076c2ab1f089714ab6fbab4f7e63b76742f13256a6fce",
+        "wechat.json": "4fd30c1f3279fba2d94b87280f14b1246ddd13ee08969e50e71aeebaba95fba8",
+        "claims.json": "690b364eeb2dc338b5f2e3fb436d805765c99c3a4d024aa67a92970e1ed75157"
+      }
+    },
+    "old_panel_keys": [
+      "claims",
+      "config",
+      "enabled",
+      "last_error",
+      "last_poll",
+      "panel",
+      "poll",
+      "poll_seconds",
+      "site_url",
+      "subscriptions",
+      "targets",
+      "token_set"
+    ],
+    "service_pids": [
+      32513
+    ]
+  },
+  "stop": {
+    "sv_down": "",
+    "pids_left": []
+  },
+  "install": {
+    "gles": {
+      "id": "gles",
+      "version": "3.2.0",
+      "previous": "3.0.0",
+      "changed": true,
+      "permissions_added": [
+        "notify",
+        "screenshot",
+        "satori_read"
+      ]
+    },
+    "assets": {
+      "dir": "/data/data/com.termux/files/home/dev/acumen3/resources/console",
+      "files": 6,
+      "installed": true,
+      "version": "3.2.0"
+    }
+  },
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.2.0-20261223-211717",
+  "start": {
+    "sv_up": ""
+  },
+  "after_boot": {
+    "host": {
+      "console_port": 7802,
+      "dev": false,
+      "host_sha256": "1015c884c1253150591e4448af6c3a7cd08313149a4d41d2567d3eea3f481f60",
+      "instance_id": "2a2506eb8a9d4dbd9fcfc436bae146ca",
+      "instance_root": "/data/data/com.termux/files/home/dev/acumen3",
+      "pid": 31932,
+      "prefixes": [
+        "!"
+      ],
+      "started_at": 1798032990,
+      "uptime_seconds": 0,
+      "version": "3.2.0"
+    },
+    "ok": true,
+    "doctor_ok": true,
+    "doctor_generation": 60,
+    "plugins_count": 28,
+    "gles": {
+      "id": "gles",
+      "version": "3.2.0",
+      "enabled": null
+    },
+    "satori": [
+      {
+        "platform": "red",
+        "online": true,
+        "events_live": true,
+        "id": null
+      },
+      {
+        "platform": "wechat",
+        "online": true,
+        "events_live": true,
+        "id": null
+      }
+    ],
+    "worker_errors": [],
+    "jobs": {
+      "active": 0,
+      "queued": 0,
+      "running": 0,
+      "total": 0,
+      "counts": {}
+    },
+    "receipts_summary": {
+      "failed": 7,
+      "recent": [
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798032713,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:388e575f7a5d79c8",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38923"
+          ],
+          "op_id": "gles:event:388e575f7a5d79c8",
+          "platform": "wechat",
+          "receipt_id": "rc-631e40ddb30943cfb0d7",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798032714024,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "看板件配送单｜物产 · 需发货\n配送编号 RLN261223998648-001 · 看板 RLN261223998648\n物料 6608181492BD7 右翼子板盖板｜112 EA\n原库位 Y01-01-01 → 目标库位 FR12 · 需求组 AS01\n\n出单 12-23 21:31 · 待发货",
+          "updated_at": 1798032714
+        },
+        {
+          "channel_id": "426230045",
+          "created_at": 1798032049,
+          "detail": "",
+          "group_id": "426230045",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796705883408199860"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-a0ae2a39a3272d8710c0",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798032050357,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "<img src=\"internal:red/3373167460/_tmp/f89c3dec892f7b9c245d50fb962b6252.image\"/>",
+          "updated_at": 1798032050
+        },
+        {
+          "channel_id": "46360522",
+          "created_at": 1798031636,
+          "detail": "",
+          "group_id": "46360522",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796704109314351807"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-19dd47b60ba4baf1900d",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798031636543,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "我发现我越来越像萌新了",
+          "updated_at": 1798031636
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798031353,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:faf15b89987990fd",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38903"
+          ],
+          "op_id": "gles:event:faf15b89987990fd",
+          "platform": "wechat",
+          "receipt_id": "rc-7d6bb4cddeeb2a9cf6b7",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798031353619,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 21 序｜美辰 · 雾灯\n看板 RLN261223997820 · 12-23 21:09 出单\n\n6 种零件 · 48 EA · 48 个地址 · 库位 1P06\n车号 922999–923022\n6608509493K34 右｜15 EA｜地址 1-33 奇数（不含 5、7）\n6608509494K34 左｜15 EA｜地址 2-34 偶数（不含 6、8）\n6608509493C49 右｜4 EA｜地址 5、7、37、39\n6608509494C49 左｜4 EA｜地址 6、8、38、40\n6608509493G79 右｜5 EA｜地址 35、41-47 奇数\n6608509494G79 左｜5 EA｜地址 36、42-48 偶数",
+          "updated_at": 1798031353
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798030473,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:84f89c5e92df84da",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38901"
+          ],
+          "op_id": "gles:event:84f89c5e92df84da",
+          "platform": "wechat",
+          "receipt_id": "rc-d27901fbfd03f93f3e25",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798030473721,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 6 序｜物产 · 后轮眉后段\n看板 RLN261223997411 · 左后 · 12-23 20:54 出单\n\n3 种零件 · 16 EA · 16 个地址 · 库位 1P04\n车号 088297–088311、005814\n6608203007BD7 左｜14 EA｜地址 1-9、12-16\n6608203007E69 左｜1 EA｜地址 10\n6608390426BD7 左｜1 EA｜地址 11",
+          "updated_at": 1798030473
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798030473,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:6c897af88e661fca",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38902"
+          ],
+          "op_id": "gles:event:6c897af88e661fca",
+          "platform": "wechat",
+          "receipt_id": "rc-f0761c4f8e3849edcd61",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798030473734,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 6 序｜物产 · 后轮眉后段\n看板 RLN261223997412 · 右后 · 12-23 20:54 出单\n\n3 种零件 · 16 EA · 16 个地址 · 库位 1P04\n车号 088297–088311、005814\n6608203006BD7 右｜14 EA｜地址 1-9、12-16\n6608203006E69 右｜1 EA｜地址 10\n6608390425BD7 右｜1 EA｜地址 11",
+          "updated_at": 1798030473
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798029573,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:4c9f60e251ac5cb8",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38899"
+          ],
+          "op_id": "gles:event:4c9f60e251ac5cb8",
+          "platform": "wechat",
+          "receipt_id": "rc-5699154b30089c2fa06c",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798029574029,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 20 序｜美辰 · 雾灯\n看板 RLN261223996950 · 12-23 20:39 出单\n\n8 种零件 · 48 EA · 48 个地址 · 库位 1P06\n车号 922975–922998\n6608509493C49 右｜4 EA｜地址 1、3、23、27\n6608509494C49 左｜4 EA｜地址 2、4、24、28\n6608509494J16 左｜4 EA｜地址 5、7、11、29\n6608509493J16 右｜4 EA｜地址 6、8、12、30\n6608509493K34 右｜5 EA｜地址 9、41-47 奇数\n6608509494K34 左｜5 EA｜地址 10、42-48 偶数\n6608509493G79 右｜11 EA｜地址 13-39 奇数（不含 23、27、29）\n6608509494G79 左｜11 EA｜地址 14-40 偶数（不含 24、28、30）",
+          "updated_at": 1798029574
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798029443,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:3bc139d4521958e1",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38893"
+          ],
+          "op_id": "gles:event:3bc139d4521958e1",
+          "platform": "wechat",
+          "receipt_id": "rc-4a72f89dac2d1cdc4f4e",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798029443179,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 7 序｜物产 · 门下装饰板\n看板 RLN261223996921 · 右前 · 12-23 20:37 出单\n\n1 种零件 · 33 EA · 33 个地址 · 库位 1P04\n车号 005781–005813\n6608382495BD7 右｜33 EA｜地址 1-33",
+          "updated_at": 1798029443
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798029443,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:c8bec443e479e007",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38894"
+          ],
+          "op_id": "gles:event:c8bec443e479e007",
+          "platform": "wechat",
+          "receipt_id": "rc-d0c0b0c3821a61fe9158",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798029443195,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 7 序｜物产 · 门下装饰板\n看板 RLN261223996922 · 左前 · 12-23 20:37 出单\n\n1 种零件 · 33 EA · 33 个地址 · 库位 1P04\n车号 005781–005813\n6608382496BD7 左｜33 EA｜地址 1-33",
+          "updated_at": 1798029443
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798029443,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:cf97700cd98080a1",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38895"
+          ],
+          "op_id": "gles:event:cf97700cd98080a1",
+          "platform": "wechat",
+          "receipt_id": "rc-8993f37a3830f089fd88",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798029443209,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 7 序｜物产 · 门下装饰板\n看板 RLN261223996923 · 左后 · 12-23 20:37 出单\n\n1 种零件 · 33 EA · 33 个地址 · 库位 1P04\n车号 005781–005813\n6608382494BD7 左｜33 EA｜地址 1-33",
+          "updated_at": 1798029443
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798029443,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:1e89e95ab6443da7",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38896"
+          ],
+          "op_id": "gles:event:1e89e95ab6443da7",
+          "platform": "wechat",
+          "receipt_id": "rc-853d60fb857e59a791d1",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798029443223,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 7 序｜物产 · 门下装饰板\n看板 RLN261223996924 · 右后 · 12-23 20:37 出单\n\n1 种零件 · 33 EA · 33 个地址 · 库位 1P04\n车号 005781–005813\n6608382493BD7 右｜33 EA｜地址 1-33",
+          "updated_at": 1798029443
+        },
+        {
+          "channel_id": "175131947",
+          "created_at": 1798028956,
+          "detail": "",
+          "group_id": "175131947",
+          "idem_key": "",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38884"
+          ],
+          "op_id": "",
+          "platform": "wechat",
+          "receipt_id": "rc-2e65a5d5ee0ed9f3e966",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798028956961,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "__file__:ai-news.png",
+          "updated_at": 1798028956
+        },
+        {
+          "channel_id": "88083853",
+          "created_at": 1798028909,
+          "detail": "",
+          "group_id": "88083853",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796692397240500490"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-c785c075b08e00f8e000",
+          "reconcile_attempts": 0,
+          "reply_to": "7722475263270220861",
+          "resolved_at": 1798028912107,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "__file__:shot.png",
+          "updated_at": 1798028912
+        },
+        {
+          "channel_id": "175131947",
+          "created_at": 1798028296,
+          "detail": "",
+          "group_id": "175131947",
+          "idem_key": "",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38881"
+          ],
+          "op_id": "",
+          "platform": "wechat",
+          "receipt_id": "rc-be438fb1727db3dc231d",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798028296410,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "__file__:ai-news.png",
+          "updated_at": 1798028296
+        },
+        {
+          "channel_id": "88083853",
+          "created_at": 1798028215,
+          "detail": "",
+          "group_id": "88083853",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796689416335042138"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-a91b3ae76a04ef88167b",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798028215852,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "有点意思",
+          "updated_at": 1798028215
+        },
+        {
+          "channel_id": "88083853",
+          "created_at": 1798028062,
+          "detail": "",
+          "group_id": "88083853",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796688763590522719"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-f0436cd922a02a8dee55",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798028065636,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "__file__:shot-1798028051716373991-0-p02.png",
+          "updated_at": 1798028065
+        },
+        {
+          "channel_id": "88083853",
+          "created_at": 1798028060,
+          "detail": "",
+          "group_id": "88083853",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796688751804579918"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-0b9617f39fca22a904b0",
+          "reconcile_attempts": 0,
+          "reply_to": "7722471677576322439",
+          "resolved_at": 1798028062456,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "__file__:shot-1798028051716373991-0-p01.jpg",
+          "updated_at": 1798028062
+        },
+        {
+          "channel_id": "731948318",
+          "created_at": 1798027957,
+          "detail": "",
+          "group_id": "731948318",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796688308291799435"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-5841addb96e77ae09102",
+          "reconcile_attempts": 0,
+          "reply_to": "7722471244056296851",
+          "resolved_at": 1798027958786,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "__file__:shot.png",
+          "updated_at": 1798027958
+        },
+        {
+          "channel_id": "707522872",
+          "created_at": 1798027952,
+          "detail": "",
+          "group_id": "707522872",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796688287241940550"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-d215f3e6395a2be13833",
+          "reconcile_attempts": 0,
+          "reply_to": "7722471235841817873",
+          "resolved_at": 1798027954814,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "__file__:shot.png",
+          "updated_at": 1798027954
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798027652,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:abcd871bd7f6854f",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38878"
+          ],
+          "op_id": "gles:event:abcd871bd7f6854f",
+          "platform": "wechat",
+          "receipt_id": "rc-1908217b0af005399667",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798027652748,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 19 序｜美辰 · 雾灯\n看板 RLN261223996013 · 12-23 20:07 出单\n\n4 种零件 · 48 EA · 48 个地址 · 库位 1P06\n车号 922951–922974\n6608509493G79 右｜20 EA｜地址 1-45 奇数（不含 5、13、19）\n6608509494G79 左｜20 EA｜地址 2-46 偶数（不含 6、14、20）\n6608509493C49 右｜4 EA｜地址 5、13、19、47\n6608509494C49 左｜4 EA｜地址 6、14、20、48",
+          "updated_at": 1798027652
+        }
+      ],
+      "unresolved": 0
+    },
+    "logs_tail": [
+      "1798032785 info: anti_recall skipped: no targets configured",
+      "1798032816 info: anti_recall skipped: no targets configured",
+      "1798032916 info: anti_recall skipped: no targets configured",
+      "1798032924 info: anti_recall skipped: no targets configured",
+      "1798032990 worker 20 stopped (read frame head: early eof)"
+    ],
+    "keys": [
+      "budget",
+      "catalog",
+      "dispatch",
+      "doctor",
+      "host",
+      "jobs",
+      "logs",
+      "matcher_waiting",
+      "ok",
+      "plugins",
+      "receipts_summary",
+      "routing",
+      "satori",
+      "tasks_summary",
+      "update",
+      "worker_errors",
+      "workers"
+    ]
+  },
+  "panel": {
+    "panel": "gles_console",
+    "enabled": true,
+    "site_url": "https://120.26.241.127/yuantian/",
+    "token_set": true,
+    "print_copies": 2,
+    "summary_image": true,
+    "print_pack": true,
+    "print_sort_guides": true,
+    "push_format": "image",
+    "report_format": "image",
+    "period_times": [
+      "07:06"
+    ],
+    "report_gap_minutes": 3,
+    "poll_seconds": 10,
+    "command_scope": "any",
+    "next": [
+      "夜班交班 12-24 07:00",
+      "白班交班 12-24 19:00"
+    ],
+    "runtime": {
+      "generated": 1798032991,
+      "routes": 3
+    },
+    "subscriptions": 3,
+    "claims": {
+      "items": [],
+      "ttl": 900
+    },
+    "page_bytes": 39996
+  },
+  "recovery_sv_up": "",
+  "checks": [
+    {
+      "name": "host.version_3_2_0",
+      "ok": true,
+      "detail": "3.2.0"
+    },
+    {
+      "name": "host.binary_sha_match",
+      "ok": true,
+      "detail": "('1015c884c1253150591e4448af6c3a7cd08313149a4d41d2567d3eea3f481f60', '1015c884c1253150591e4448af6c3a7cd08313149a4d41d2567d3eea3f481f60')"
+    },
+    {
+      "name": "host.doctor_ok",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "host.plugins_28",
+      "ok": true,
+      "detail": "28"
+    },
+    {
+      "name": "host.worker_errors_empty",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "gles.version_3_2_0",
+      "ok": true,
+      "detail": "3.2.0"
+    },
+    {
+      "name": "gles.package_rollback_kept",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gles.config_not_seeded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "satori.wechat_online_live",
+      "ok": true,
+      "detail": "[{'platform': 'red', 'online': True, 'events_live': True}, {'platform': 'wechat', 'online': True, 'events_live': True}]"
+    },
+    {
+      "name": "satori.red_online_live",
+      "ok": true,
+      "detail": "[{'platform': 'red', 'online': True, 'events_live': True}, {'platform': 'wechat', 'online': True, 'events_live': True}]"
+    },
+    {
+      "name": "console.assets_3_2_0",
+      "ok": true,
+      "detail": "3.2.0"
+    },
+    {
+      "name": "panel.overview_ok",
+      "ok": true,
+      "detail": "https://120.26.241.127/yuantian/"
+    },
+    {
+      "name": "panel.token_set",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "panel.print_copies_2",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "name": "panel.summary_image",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "panel.subscriptions_3",
+      "ok": true,
+      "detail": "3"
+    },
+    {
+      "name": "panel.routes_3",
+      "ok": true,
+      "detail": "{'generated': 1798033081, 'routes': 3}"
+    },
+    {
+      "name": "panel.page_served",
+      "ok": true,
+      "detail": "39996"
+    },
+    {
+      "name": "live.tick_jobs_done",
+      "ok": true,
+      "detail": "{'done': 12}"
+    },
+    {
+      "name": "live.gles_log_job_done",
+      "ok": true,
+      "detail": "['1798033060 job job-f9e53b3fe098053f done in 110 ms', '1798033070 job job-545cb57364a98db7 done in 89 ms', '1798033080 job job-ee8e3efd0a5b4547 done in 82 ms']"
+    },
+    {
+      "name": "live.gles_log_version_3_2_0",
+      "ok": true,
+      "detail": "['1798032990 worker 3 stopped (read frame head: early eof)', '1798032990 started worker 3 pid=31959 version=3.2.0 generation=3 reason=init in 23 ms', '1798033004 job job-5c6c1226f8681e07 done in 4380 ms']"
+    },
+    {
+      "name": "live.gles_log_no_warn_error",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "live.host_log_no_error",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "live.receipts_sent_new",
+      "ok": true,
+      "detail": "['gles:pdf:e2cdc50b1eb8866b9040a1368ed8f0c2', 'gles:pdf:a9f8cf7ff45401f7e48a1b4f05dfa85b', 'gles:pdf:f22e38259827aa6714d98325b2d69bd8', 'gles:pdf:b8bd121c19419b0dd0bf886268083a89', 'gles:pdf:d142638dfc78b1d313f20ff5bac8edb1']"
+    },
+    {
+      "name": "live.receipts_unresolved_zero",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "live.routes_sent_after_upgrade",
+      "ok": true,
+      "detail": "[('wxid_ud8fwsjl4kf322', 1798033012), ('51821155070@chatroom', 1797102949), ('wxid_js4fhacr8i8i22', 1798010904)]"
+    },
+    {
+      "name": "preserve.print_state_unchanged",
+      "ok": true,
+      "detail": "('7125699d3260ae04a3b03268c1f7cd1494090866878aace7be4ffc35f2315d9a', '7125699d3260ae04a3b03268c1f7cd1494090866878aace7be4ffc35f2315d9a')"
+    },
+    {
+      "name": "preserve.paper_index_valid_monotonic",
+      "ok": true,
+      "detail": "({'sha256': 'dfd25b2b7a93be449622afa25f46a043b2460c294ca129b7f228e7c37fc52a47', 'size': 459509, 'papers': 715, 'packs': 32}, {'sha256': 'ef477f8fbdee9158c9634d7cced74a2b877cf1d144a55f920fffe398333267a7', 'size': 464441, 'papers': 724, 'packs': 32})"
+    },
+    {
+      "name": "live.paper_grew_by_real_orders",
+      "ok": true,
+      "detail": "(747, 756, 715, 724)"
+    },
+    {
+      "name": "live.new_pdf_files_valid",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "preserve.wechat_routes_3",
+      "ok": true,
+      "detail": "(3, 3)"
+    },
+    {
+      "name": "preserve.claims_valid_empty",
+      "ok": true,
+      "detail": "{'claims': []}"
+    },
+    {
+      "name": "service.running",
+      "ok": true,
+      "detail": "run: acumen3: (pid 31932) 91s"
+    },
+    {
+      "name": "live.receipts_zero_post_upgrade_failed",
+      "ok": true,
+      "detail": "[]"
+    }
+  ],
+  "passed": 34,
+  "failed": 0,
+  "ok": true,
+  "checked_at": 1798033005,
+  "verified_at": 1798033081,
+  "after": {
+    "checked_at": 1798033081,
+    "host": {
+      "version": "3.2.0",
+      "host_sha256": "1015c884c1253150591e4448af6c3a7cd08313149a4d41d2567d3eea3f481f60",
+      "pid": 31932,
+      "started_at": 1798032990,
+      "uptime_seconds": 91
+    },
+    "ok": true,
+    "doctor_ok": true,
+    "doctor_generation": 60,
+    "plugins_count": 28,
+    "gles": {
+      "id": "gles",
+      "version": "3.2.0"
+    },
+    "gles_pkg_versions": [
+      "2.1.1",
+      "3.0.0",
+      "3.2.0"
+    ],
+    "satori": [
+      {
+        "platform": "red",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "platform": "wechat",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "worker_errors": [],
+    "jobs": {
+      "active": 0,
+      "queued": 0,
+      "running": 0,
+      "total": 12,
+      "counts": {
+        "done": 12
+      }
+    },
+    "receipts_summary": {
+      "failed": 7,
+      "unresolved": 0
+    },
+    "recent_sent_gles": 17,
+    "console_assets": "3.2.0",
+    "service": "run: acumen3: (pid 31932) 91s",
+    "panel": {
+      "panel": "gles_console",
+      "enabled": true,
+      "site_url": "https://120.26.241.127/yuantian/",
+      "token_set": true,
+      "print_copies": 2,
+      "summary_image": true,
+      "print_pack": true,
+      "print_sort_guides": true,
+      "push_format": "image",
+      "report_format": "image",
+      "period_times": [
+        "07:06"
+      ],
+      "report_gap_minutes": 3,
+      "poll_seconds": 10,
+      "command_scope": "any",
+      "next": [
+        "夜班交班 12-24 07:00",
+        "白班交班 12-24 19:00"
+      ],
+      "runtime": {
+        "generated": 1798033081,
+        "routes": 3
+      }
+    },
+    "panel_subscriptions": 3,
+    "panel_claims": {
+      "items": [],
+      "ttl": 900
+    },
+    "panel_page_bytes": 39996,
+    "paper": {
+      "index": {
+        "sha256": "ef477f8fbdee9158c9634d7cced74a2b877cf1d144a55f920fffe398333267a7",
+        "size": 464441,
+        "papers": 724,
+        "packs": 32
+      },
+      "print_state": {
+        "sha256": "7125699d3260ae04a3b03268c1f7cd1494090866878aace7be4ffc35f2315d9a",
+        "size": 328228,
+        "papers": null,
+        "packs": 1
+      },
+      "files": 756,
+      "total_bytes": 21425509
+    },
+    "gles_data_files": [
+      "claims.json",
+      "credentials.toml",
+      "orders.sqlite3",
+      "orders.sqlite3-shm",
+      "orders.sqlite3-wal",
+      "wechat.json",
+      "wechat.json.bak-1.124.0"
+    ],
+    "wechat_routes": 3,
+    "claims": {
+      "claims": []
+    },
+    "gles_log_new_lines": [
+      "1798032990 worker 3 stopped (read frame head: early eof)",
+      "1798032990 started worker 3 pid=31959 version=3.2.0 generation=3 reason=init in 23 ms",
+      "1798033004 job job-5c6c1226f8681e07 done in 4380 ms",
+      "1798033008 job job-d5dd71cea7058b75 done in 3799 ms",
+      "1798033013 job job-f7a109cfcbd01a73 done in 2977 ms",
+      "1798033017 job job-71c4844ae2c33f3e done in 4029 ms",
+      "1798033020 job job-9748fb68f473a2e7 done in 89 ms",
+      "1798033030 job job-de38d94a5bc04343 done in 102 ms",
+      "1798033030 job job-a3bea3c6a24d99e1 done in 144 ms",
+      "1798033040 job job-f7f436664323022b done in 89 ms",
+      "1798033050 job job-64894474e7998888 done in 95 ms",
+      "1798033060 job job-f9e53b3fe098053f done in 110 ms",
+      "1798033070 job job-545cb57364a98db7 done in 89 ms",
+      "1798033080 job job-ee8e3efd0a5b4547 done in 82 ms"
+    ],
+    "gles_log_warn": [],
+    "host_log_new_errors": [],
+    "failed_or_unknown_receipts": [
+      {
+        "id": "rc-bd8dc8cb93e09f2ae11f",
+        "status": "failed",
+        "op_id": "gles:event:502172ae21265bd6",
+        "created_at": 1798025371,
+        "detail": "message.create HTTP 400: {\"code\":\"invalid_request\",\"message\":\"invalid channel_id\"}"
+      },
+      {
+        "id": "rc-1ac0cf6a4e7700ef2e31",
+        "status": "failed",
+        "op_id": "gles:event:36a87aa824aaba07",
+        "created_at": 1798024301,
+        "detail": "message.create HTTP 400: {\"code\":\"invalid_request\",\"message\":\"invalid channel_id\"}"
+      },
+      {
+        "id": "rc-170fb409e402f160c82e",
+        "status": "failed",
+        "op_id": "gles:event:2b0434f7316eac15",
+        "created_at": 1798024301,
+        "detail": "message.create HTTP 400: {\"code\":\"invalid_request\",\"message\":\"invalid channel_id\"}"
+      },
+      {
+        "id": "rc-3249e8e26222b7772726",
+        "status": "failed",
+        "op_id": "gles:handoff:09516590407ee9a5",
+        "created_at": 1798023601,
+        "detail": "message.create HTTP 400: {\"code\":\"invalid_request\",\"message\":\"invalid channel_id\"}"
+      },
+      {
+        "id": "rc-a770440d85ff4d5eea65",
+        "status": "failed",
+        "op_id": "gles:event:48e04a0b2fb7a506",
+        "created_at": 1798014755,
+        "detail": "message.create HTTP 400: {\"code\":\"invalid_request\",\"message\":\"invalid channel_id\"}"
+      },
+      {
+        "id": "rc-c4decf7faa635db85b9e",
+        "status": "failed",
+        "op_id": "gles:event:077baf8336dcbc8a",
+        "created_at": 1798014745,
+        "detail": "message.create HTTP 400: {\"code\":\"invalid_request\",\"message\":\"invalid channel_id\"}"
+      },
+      {
+        "id": "rc-f67abe1fd98a92aa3d3f",
+        "status": "failed",
+        "op_id": "gles:event:1ac00daeb6d6f881",
+        "created_at": 1798012956,
+        "detail": "message.create HTTP 400: {\"code\":\"invalid_request\",\"message\":\"invalid channel_id\"}"
+      }
+    ]
+  },
+  "note": "部署阶段 29 项中 27 项通过，2 项检查口径偏差：panel_last_poll_ok 沿用了 3.0.0 面板字段 last_poll（3.2.0 概览无此字段），preserve 检查未计入上线后真实新单落盘。最终只读核验 34/34 通过：以宿主 started_at 后的插件 job、receipts、订阅 sent_at 与真实新单文件增长作为实际活动证据。",
+  "receipts_after": {
+    "total": 100,
+    "sent": 93,
+    "failed_pre_upgrade_old_plugin": 7,
+    "failed_post_upgrade": 0,
+    "post_upgrade_sent_gles": 17
+  },
+  "deploy_phase_checks": {
+    "passed": 27,
+    "failed": 1,
+    "items": [
+      {
+        "name": "backup.exists",
+        "ok": true,
+        "detail": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.2.0-20261223-211717"
+      },
+      {
+        "name": "apkg.exists",
+        "ok": true,
+        "detail": "5841637"
+      },
+      {
+        "name": "bin.version",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "name": "baseline.host_3_1_0",
+        "ok": true,
+        "detail": "3.1.0"
+      },
+      {
+        "name": "baseline.gles_3_0_0",
+        "ok": true,
+        "detail": "{'id': 'gles', 'version': '3.0.0', 'enabled': None}"
+      },
+      {
+        "name": "baseline.wechat_online",
+        "ok": true,
+        "detail": "[{'platform': 'wechat', 'online': True, 'events_live': True, 'id': None}, {'platform': 'red', 'online': False, 'events_live': True, 'id': None}]"
+      },
+      {
+        "name": "stop.sv_down",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "name": "install.rc",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "name": "install.gles_3_2_0",
+        "ok": true,
+        "detail": "{'id': 'gles', 'version': '3.2.0', 'previous': '3.0.0', 'features': ['gles'], 'permissions_added': ['notify', 'screenshot', 'satori_read'], 'config_seeded': [], 'generation': 60, 'changed': True, 'warnings': []}"
+      },
+      {
+        "name": "assets.rc",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "name": "assets.version_3_2_0",
+        "ok": true,
+        "detail": "{'dir': '/data/data/com.termux/files/home/dev/acumen3/resources/console', 'files': 6, 'installed': True, 'version': '3.2.0'}"
+      },
+      {
+        "name": "after.host_3_2_0",
+        "ok": true,
+        "detail": "3.2.0"
+      },
+      {
+        "name": "after.host_sha_profile",
+        "ok": true,
+        "detail": "('1015c884c1253150591e4448af6c3a7cd08313149a4d41d2567d3eea3f481f60', '1015c884c1253150591e4448af6c3a7cd08313149a4d41d2567d3eea3f481f60')"
+      },
+      {
+        "name": "after.gles_3_2_0",
+        "ok": true,
+        "detail": "{'id': 'gles', 'version': '3.2.0', 'enabled': None}"
+      },
+      {
+        "name": "after.wechat_online_live",
+        "ok": true,
+        "detail": "[{'platform': 'red', 'online': True, 'events_live': True, 'id': None}, {'platform': 'wechat', 'online': True, 'events_live': True, 'id': None}]"
+      },
+      {
+        "name": "after.worker_errors_empty",
+        "ok": true,
+        "detail": "[]"
+      },
+      {
+        "name": "after.doctor_ok",
+        "ok": true,
+        "detail": "True"
+      },
+      {
+        "name": "panel.http_ok",
+        "ok": true,
+        "detail": "{'data': {'claims': {'items': [], 'ttl': 900}, 'command_scope': 'any', 'config': {'enabled': True, 'site_url': 'https://120.26.241.127/yuantian/', 'su"
+      },
+      {
+        "name": "panel.token_set",
+        "ok": true,
+        "detail": "True"
+      },
+      {
+        "name": "panel.print_copies_2",
+        "ok": true,
+        "detail": "2"
+      },
+      {
+        "name": "panel.summary_image",
+        "ok": true,
+        "detail": "True"
+      },
+      {
+        "name": "panel.subscriptions_3",
+        "ok": true,
+        "detail": "3"
+      },
+      {
+        "name": "panel.routes_3",
+        "ok": true,
+        "detail": "{'generated': 1798032991, 'routes': 3}"
+      },
+      {
+        "name": "panel.site_url_prod",
+        "ok": true,
+        "detail": "https://120.26.241.127/yuantian/"
+      },
+      {
+        "name": "panel.page_ok",
+        "ok": true,
+        "detail": "39996"
+      },
+      {
+        "name": "tick.no_worker_errors",
+        "ok": true,
+        "detail": "[]"
+      },
+      {
+        "name": "tick.no_gles_warn_error",
+        "ok": true,
+        "detail": "[]"
+      },
+      {
+        "name": "tick.panel_last_poll_ok",
+        "ok": false,
+        "detail": "{'last_poll': None, 'last_error': None}"
+      }
+    ]
+  },
+  "after_tick_initial_snapshot": {
+    "checked_at": 1798033005,
+    "gles": {
+      "id": "gles",
+      "version": "3.2.0",
+      "enabled": null
+    },
+    "satori": [
+      {
+        "platform": "red",
+        "online": true,
+        "events_live": true,
+        "id": null
+      },
+      {
+        "platform": "wechat",
+        "online": true,
+        "events_live": true,
+        "id": null
+      }
+    ],
+    "worker_errors": [],
+    "jobs": {
+      "active": 1,
+      "queued": 0,
+      "running": 1,
+      "total": 2,
+      "counts": {
+        "done": 1,
+        "running": 1
+      }
+    },
+    "receipts_summary": {
+      "failed": 7,
+      "recent": [
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798033005,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:pdf:d6c47ab6863ab5191b7d4730449ee72b",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38927"
+          ],
+          "op_id": "gles:pdf:d6c47ab6863ab5191b7d4730449ee72b",
+          "platform": "wechat",
+          "receipt_id": "rc-31eb0f1590b23b0caf46",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798033005453,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "__file__:物产-后轮眉前段-第4序-看板RLN261223994390-出库单PDO1261223015916.pdf",
+          "updated_at": 1798033005
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798033005,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:pdf:14762f8666e72b81cee47eb2f7600416",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [],
+          "op_id": "gles:pdf:14762f8666e72b81cee47eb2f7600416",
+          "platform": "wechat",
+          "receipt_id": "rc-ed905a7f16c7ce5d0780",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 0,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "pending",
+          "text": "__file__:美辰-雾灯-第18序-看板RLN261223994820-出库单PDO1261223016193.pdf",
+          "updated_at": 1798033005
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798033004,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:pdf:0fb844874f9bc59b31056810594ec3cd",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38926"
+          ],
+          "op_id": "gles:pdf:0fb844874f9bc59b31056810594ec3cd",
+          "platform": "wechat",
+          "receipt_id": "rc-0e84550b27d5b8d5dc9e",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798033005000,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "__file__:物产-后轮眉前段-第4序-看板RLN261223994389-出库单PDO1261223015915.pdf",
+          "updated_at": 1798033005
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798033003,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:new:12d6ce2960f531d76aa92e8ba7e3ef73:img",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38925"
+          ],
+          "op_id": "gles:new:12d6ce2960f531d76aa92e8ba7e3ef73:img",
+          "platform": "wechat",
+          "receipt_id": "rc-58fdc222fa9c233117a2",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798033004166,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "__file__:新单-1223-1911.jpg",
+          "updated_at": 1798033004
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798032713,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:388e575f7a5d79c8",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38923"
+          ],
+          "op_id": "gles:event:388e575f7a5d79c8",
+          "platform": "wechat",
+          "receipt_id": "rc-631e40ddb30943cfb0d7",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798032714024,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "看板件配送单｜物产 · 需发货\n配送编号 RLN261223998648-001 · 看板 RLN261223998648\n物料 6608181492BD7 右翼子板盖板｜112 EA\n原库位 Y01-01-01 → 目标库位 FR12 · 需求组 AS01\n\n出单 12-23 21:31 · 待发货",
+          "updated_at": 1798032714
+        },
+        {
+          "channel_id": "426230045",
+          "created_at": 1798032049,
+          "detail": "",
+          "group_id": "426230045",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796705883408199860"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-a0ae2a39a3272d8710c0",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798032050357,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "<img src=\"internal:red/3373167460/_tmp/f89c3dec892f7b9c245d50fb962b6252.image\"/>",
+          "updated_at": 1798032050
+        },
+        {
+          "channel_id": "46360522",
+          "created_at": 1798031636,
+          "detail": "",
+          "group_id": "46360522",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796704109314351807"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-19dd47b60ba4baf1900d",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798031636543,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "我发现我越来越像萌新了",
+          "updated_at": 1798031636
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798031353,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:faf15b89987990fd",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38903"
+          ],
+          "op_id": "gles:event:faf15b89987990fd",
+          "platform": "wechat",
+          "receipt_id": "rc-7d6bb4cddeeb2a9cf6b7",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798031353619,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 21 序｜美辰 · 雾灯\n看板 RLN261223997820 · 12-23 21:09 出单\n\n6 种零件 · 48 EA · 48 个地址 · 库位 1P06\n车号 922999–923022\n6608509493K34 右｜15 EA｜地址 1-33 奇数（不含 5、7）\n6608509494K34 左｜15 EA｜地址 2-34 偶数（不含 6、8）\n6608509493C49 右｜4 EA｜地址 5、7、37、39\n6608509494C49 左｜4 EA｜地址 6、8、38、40\n6608509493G79 右｜5 EA｜地址 35、41-47 奇数\n6608509494G79 左｜5 EA｜地址 36、42-48 偶数",
+          "updated_at": 1798031353
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798030473,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:84f89c5e92df84da",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38901"
+          ],
+          "op_id": "gles:event:84f89c5e92df84da",
+          "platform": "wechat",
+          "receipt_id": "rc-d27901fbfd03f93f3e25",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798030473721,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 6 序｜物产 · 后轮眉后段\n看板 RLN261223997411 · 左后 · 12-23 20:54 出单\n\n3 种零件 · 16 EA · 16 个地址 · 库位 1P04\n车号 088297–088311、005814\n6608203007BD7 左｜14 EA｜地址 1-9、12-16\n6608203007E69 左｜1 EA｜地址 10\n6608390426BD7 左｜1 EA｜地址 11",
+          "updated_at": 1798030473
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798030473,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:6c897af88e661fca",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38902"
+          ],
+          "op_id": "gles:event:6c897af88e661fca",
+          "platform": "wechat",
+          "receipt_id": "rc-f0761c4f8e3849edcd61",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798030473734,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 6 序｜物产 · 后轮眉后段\n看板 RLN261223997412 · 右后 · 12-23 20:54 出单\n\n3 种零件 · 16 EA · 16 个地址 · 库位 1P04\n车号 088297–088311、005814\n6608203006BD7 右｜14 EA｜地址 1-9、12-16\n6608203006E69 右｜1 EA｜地址 10\n6608390425BD7 右｜1 EA｜地址 11",
+          "updated_at": 1798030473
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798029573,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:4c9f60e251ac5cb8",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38899"
+          ],
+          "op_id": "gles:event:4c9f60e251ac5cb8",
+          "platform": "wechat",
+          "receipt_id": "rc-5699154b30089c2fa06c",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798029574029,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 20 序｜美辰 · 雾灯\n看板 RLN261223996950 · 12-23 20:39 出单\n\n8 种零件 · 48 EA · 48 个地址 · 库位 1P06\n车号 922975–922998\n6608509493C49 右｜4 EA｜地址 1、3、23、27\n6608509494C49 左｜4 EA｜地址 2、4、24、28\n6608509494J16 左｜4 EA｜地址 5、7、11、29\n6608509493J16 右｜4 EA｜地址 6、8、12、30\n6608509493K34 右｜5 EA｜地址 9、41-47 奇数\n6608509494K34 左｜5 EA｜地址 10、42-48 偶数\n6608509493G79 右｜11 EA｜地址 13-39 奇数（不含 23、27、29）\n6608509494G79 左｜11 EA｜地址 14-40 偶数（不含 24、28、30）",
+          "updated_at": 1798029574
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798029443,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:3bc139d4521958e1",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38893"
+          ],
+          "op_id": "gles:event:3bc139d4521958e1",
+          "platform": "wechat",
+          "receipt_id": "rc-4a72f89dac2d1cdc4f4e",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798029443179,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 7 序｜物产 · 门下装饰板\n看板 RLN261223996921 · 右前 · 12-23 20:37 出单\n\n1 种零件 · 33 EA · 33 个地址 · 库位 1P04\n车号 005781–005813\n6608382495BD7 右｜33 EA｜地址 1-33",
+          "updated_at": 1798029443
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798029443,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:c8bec443e479e007",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38894"
+          ],
+          "op_id": "gles:event:c8bec443e479e007",
+          "platform": "wechat",
+          "receipt_id": "rc-d0c0b0c3821a61fe9158",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798029443195,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 7 序｜物产 · 门下装饰板\n看板 RLN261223996922 · 左前 · 12-23 20:37 出单\n\n1 种零件 · 33 EA · 33 个地址 · 库位 1P04\n车号 005781–005813\n6608382496BD7 左｜33 EA｜地址 1-33",
+          "updated_at": 1798029443
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798029443,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:cf97700cd98080a1",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38895"
+          ],
+          "op_id": "gles:event:cf97700cd98080a1",
+          "platform": "wechat",
+          "receipt_id": "rc-8993f37a3830f089fd88",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798029443209,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 7 序｜物产 · 门下装饰板\n看板 RLN261223996923 · 左后 · 12-23 20:37 出单\n\n1 种零件 · 33 EA · 33 个地址 · 库位 1P04\n车号 005781–005813\n6608382494BD7 左｜33 EA｜地址 1-33",
+          "updated_at": 1798029443
+        },
+        {
+          "channel_id": "wxid_ud8fwsjl4kf322",
+          "created_at": 1798029443,
+          "detail": "",
+          "group_id": "",
+          "idem_key": "gles|wechat:wxid_8zxjsghrk8vz41|wxid_ud8fwsjl4kf322|gles:event:1e89e95ab6443da7",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38896"
+          ],
+          "op_id": "gles:event:1e89e95ab6443da7",
+          "platform": "wechat",
+          "receipt_id": "rc-853d60fb857e59a791d1",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798029443223,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "第 7 序｜物产 · 门下装饰板\n看板 RLN261223996924 · 右后 · 12-23 20:37 出单\n\n1 种零件 · 33 EA · 33 个地址 · 库位 1P04\n车号 005781–005813\n6608382493BD7 右｜33 EA｜地址 1-33",
+          "updated_at": 1798029443
+        },
+        {
+          "channel_id": "175131947",
+          "created_at": 1798028956,
+          "detail": "",
+          "group_id": "175131947",
+          "idem_key": "",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38884"
+          ],
+          "op_id": "",
+          "platform": "wechat",
+          "receipt_id": "rc-2e65a5d5ee0ed9f3e966",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798028956961,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "__file__:ai-news.png",
+          "updated_at": 1798028956
+        },
+        {
+          "channel_id": "88083853",
+          "created_at": 1798028909,
+          "detail": "",
+          "group_id": "88083853",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796692397240500490"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-c785c075b08e00f8e000",
+          "reconcile_attempts": 0,
+          "reply_to": "7722475263270220861",
+          "resolved_at": 1798028912107,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "__file__:shot.png",
+          "updated_at": 1798028912
+        },
+        {
+          "channel_id": "175131947",
+          "created_at": 1798028296,
+          "detail": "",
+          "group_id": "175131947",
+          "idem_key": "",
+          "login_id": "wechat:wxid_8zxjsghrk8vz41",
+          "message_ids": [
+            "38881"
+          ],
+          "op_id": "",
+          "platform": "wechat",
+          "receipt_id": "rc-be438fb1727db3dc231d",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798028296410,
+          "self_id": "wxid_8zxjsghrk8vz41",
+          "status": "sent",
+          "text": "__file__:ai-news.png",
+          "updated_at": 1798028296
+        },
+        {
+          "channel_id": "88083853",
+          "created_at": 1798028215,
+          "detail": "",
+          "group_id": "88083853",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796689416335042138"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-a91b3ae76a04ef88167b",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798028215852,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "有点意思",
+          "updated_at": 1798028215
+        },
+        {
+          "channel_id": "88083853",
+          "created_at": 1798028062,
+          "detail": "",
+          "group_id": "88083853",
+          "idem_key": "",
+          "login_id": "red:3373167460",
+          "message_ids": [
+            "7796688763590522719"
+          ],
+          "op_id": "",
+          "platform": "red",
+          "receipt_id": "rc-f0436cd922a02a8dee55",
+          "reconcile_attempts": 0,
+          "reply_to": "",
+          "resolved_at": 1798028065636,
+          "self_id": "3373167460",
+          "status": "sent",
+          "text": "__file__:shot-1798028051716373991-0-p02.png",
+          "updated_at": 1798028065
+        }
+      ],
+      "unresolved": 1
+    },
+    "db_counts": {},
+    "paper": {
+      "index": {
+        "sha256": "dfd25b2b7a93be449622afa25f46a043b2460c294ca129b7f228e7c37fc52a47",
+        "size": 459509,
+        "papers": 715,
+        "packs": 32
+      },
+      "print_state": {
+        "sha256": "7125699d3260ae04a3b03268c1f7cd1494090866878aace7be4ffc35f2315d9a",
+        "size": 328228,
+        "papers": null,
+        "packs": 1
+      },
+      "files": 747,
+      "total_bytes": 21212393
+    },
+    "gles_data": {
+      "files": [
+        "claims.json",
+        "credentials.toml",
+        "orders.sqlite3",
+        "orders.sqlite3-shm",
+        "orders.sqlite3-wal",
+        "wechat.json",
+        "wechat.json.bak-1.124.0"
+      ],
+      "wechat_routes": 3,
+      "claims": null,
+      "hashes": {
+        "credentials.toml": "7bdce092cada240f620431a6c4fdec7d77ec0f632cf6415e0e8eaaf2f1a91539",
+        "orders.sqlite3": "a5803821d8b1819ca1400e11a3621692b8eb7f32146c11a920776302e012f2ee",
+        "orders.sqlite3-wal": "a5e5f498612f41b4dd3432dd2d8845a46501dff3e1f795feb1f38c6c9b2fcf6d",
+        "orders.sqlite3-shm": "0fb81accc5862fcdb90f66a961435711ed07224d5592354908502c2a8ac7ce1c",
+        "wechat.json.bak-1.124.0": "fdb95a7ab6eb2ab902c076c2ab1f089714ab6fbab4f7e63b76742f13256a6fce",
+        "wechat.json": "06c2c535745fd486f28b8749e25f901a7c5b715870f530e7ebd6c542d6617607",
+        "claims.json": "9ab10f0f885c9c17b9bb160e685330f8e0891ef8f13bba2ae0d86091e62bb844"
+      }
+    },
+    "panel_last_poll": null,
+    "panel_last_error": null,
+    "gles_log_warn": [],
+    "host_log_error": [],
+    "gles_log_tail": [
+      "1798032990 started worker 3 pid=31959 version=3.2.0 generation=3 reason=init in 23 ms",
+      "1798033004 job job-5c6c1226f8681e07 done in 4380 ms"
+    ]
+  },
+  "tuf_cache_reset": {
+    "checked_at": 1798034700,
+    "stale_cache": "state/tuf 为迁移遗留 v2 缓存（timestamp/snapshot/targets version 7，87 个 2.x 包），会拒绝 v3 timestamp v4（timestamp rollback refused: 4 < 7）",
+    "action": "移至备份目录后重新执行 update check",
+    "backup_moved_to": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.2.0-20261223-211717/state-tuf-v2-cache",
+    "cli_update_check": {
+      "rc": 0,
+      "timestamp_version": 4,
+      "snapshot_version": 4,
+      "targets_version": 4,
+      "packages": 148
+    },
+    "console_update_check": {
+      "ok": true,
+      "updated": true,
+      "timestamp_version": 4,
+      "snapshot_version": 4,
+      "targets_version": 4
+    }
+  }
+}

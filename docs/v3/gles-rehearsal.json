@@ -1,0 +1,384 @@
+{
+  "prod_copy": {
+    "source": "/data/data/com.termux/files/home/dev/acumen3",
+    "rehearsal_root": "/data/data/com.termux/files/home/dev/acumen3-rehearsal-3.2.0",
+    "download_dir": "/data/data/com.termux/files/usr/tmp/ac3-gles-rehearsal/download",
+    "adapted": [
+      "[[bots]] url/token -> 本机 mock-satori",
+      "[console] port/token -> 本机回环 devtoken",
+      "[plugins.gles] poll_seconds=600, site_url -> 本机 mock 站点",
+      "data/legacy 未复制",
+      "logs 仅复制日志文件名"
+    ]
+  },
+  "before": {
+    "gles_version": "3.0.0",
+    "gles_data": {
+      "files": [
+        "claims.json",
+        "credentials.toml",
+        "orders.sqlite3",
+        "orders.sqlite3-shm",
+        "orders.sqlite3-wal",
+        "wechat.json",
+        "wechat.json.bak-1.124.0"
+      ],
+      "sha256": {
+        "claims.json": "690b364eeb2dc338b5f2e3fb436d805765c99c3a4d024aa67a92970e1ed75157",
+        "credentials.toml": "7bdce092cada240f620431a6c4fdec7d77ec0f632cf6415e0e8eaaf2f1a91539",
+        "orders.sqlite3": "a5803821d8b1819ca1400e11a3621692b8eb7f32146c11a920776302e012f2ee",
+        "orders.sqlite3-shm": "0fb81accc5862fcdb90f66a961435711ed07224d5592354908502c2a8ac7ce1c",
+        "orders.sqlite3-wal": "a5e5f498612f41b4dd3432dd2d8845a46501dff3e1f795feb1f38c6c9b2fcf6d",
+        "wechat.json": "4fd30c1f3279fba2d94b87280f14b1246ddd13ee08969e50e71aeebaba95fba8",
+        "wechat.json.bak-1.124.0": "fdb95a7ab6eb2ab902c076c2ab1f089714ab6fbab4f7e63b76742f13256a6fce"
+      },
+      "wechat_routes": 3,
+      "claims": null
+    },
+    "paper": {
+      "index_sha256": "dfd25b2b7a93be449622afa25f46a043b2460c294ca129b7f228e7c37fc52a47",
+      "print_state_sha256": "7125699d3260ae04a3b03268c1f7cd1494090866878aace7be4ffc35f2315d9a",
+      "root_files": [
+        ".zhimei-paper-index.json",
+        ".zhimei-print-state.json"
+      ],
+      "month_files": 715,
+      "print_pack_files": 32,
+      "total_bytes": 21212393,
+      "detail": {
+        "index_keys": [
+          "packs",
+          "papers",
+          "pdf_keep_days",
+          "updated_at",
+          "version"
+        ],
+        "index_papers": 715,
+        "index_packs": 32,
+        "index_pdf_keep_days": 14,
+        "print_files": 715,
+        "print_packs": 1
+      }
+    },
+    "packages_gles_versions": [
+      "2.1.1",
+      "3.0.0"
+    ],
+    "host_state": {
+      "host_version": null,
+      "connections": [
+        {
+          "id": null,
+          "platform": "wechat",
+          "events_live": true,
+          "online": true
+        },
+        {
+          "id": null,
+          "platform": "red",
+          "events_live": true,
+          "online": true
+        }
+      ],
+      "gles_plugin": {
+        "id": "gles",
+        "version": "3.0.0",
+        "enabled": null
+      },
+      "state_keys": [
+        "budget",
+        "catalog",
+        "dispatch",
+        "doctor",
+        "host",
+        "jobs",
+        "logs",
+        "matcher_waiting",
+        "ok",
+        "plugins",
+        "receipts_summary",
+        "routing",
+        "satori",
+        "tasks_summary",
+        "update",
+        "worker_errors",
+        "workers"
+      ]
+    }
+  },
+  "install": {
+    "id": "gles",
+    "version": "3.2.0",
+    "changed": true,
+    "enabled": null,
+    "old_kept": [
+      "2.1.1",
+      "3.0.0",
+      "3.2.0"
+    ]
+  },
+  "after": {
+    "host_version": null,
+    "gles_plugin": {
+      "id": "gles",
+      "version": "3.2.0",
+      "enabled": null
+    },
+    "connections": [
+      {
+        "id": null,
+        "platform": "red",
+        "events_live": true,
+        "online": true
+      },
+      {
+        "id": null,
+        "platform": "wechat",
+        "events_live": true,
+        "online": true
+      }
+    ],
+    "worker_errors": [],
+    "paper": {
+      "index_sha256": "dfd25b2b7a93be449622afa25f46a043b2460c294ca129b7f228e7c37fc52a47",
+      "print_state_sha256": "7125699d3260ae04a3b03268c1f7cd1494090866878aace7be4ffc35f2315d9a",
+      "root_files": [
+        ".zhimei-paper-index.json",
+        ".zhimei-print-state.json"
+      ],
+      "month_files": 715,
+      "print_pack_files": 32,
+      "total_bytes": 21212393,
+      "detail": {
+        "index_keys": [
+          "packs",
+          "papers",
+          "pdf_keep_days",
+          "updated_at",
+          "version"
+        ],
+        "index_papers": 715,
+        "index_packs": 32,
+        "index_pdf_keep_days": 14,
+        "print_files": 715,
+        "print_packs": 1
+      }
+    },
+    "gles_data": {
+      "files": [
+        "claims.json",
+        "credentials.toml",
+        "orders.sqlite3",
+        "orders.sqlite3-shm",
+        "orders.sqlite3-wal",
+        "wechat.json",
+        "wechat.json.bak-1.124.0"
+      ],
+      "sha256": {
+        "claims.json": "690b364eeb2dc338b5f2e3fb436d805765c99c3a4d024aa67a92970e1ed75157",
+        "credentials.toml": "7bdce092cada240f620431a6c4fdec7d77ec0f632cf6415e0e8eaaf2f1a91539",
+        "orders.sqlite3": "a5803821d8b1819ca1400e11a3621692b8eb7f32146c11a920776302e012f2ee",
+        "orders.sqlite3-shm": "0fb81accc5862fcdb90f66a961435711ed07224d5592354908502c2a8ac7ce1c",
+        "orders.sqlite3-wal": "a5e5f498612f41b4dd3432dd2d8845a46501dff3e1f795feb1f38c6c9b2fcf6d",
+        "wechat.json": "4fd30c1f3279fba2d94b87280f14b1246ddd13ee08969e50e71aeebaba95fba8",
+        "wechat.json.bak-1.124.0": "fdb95a7ab6eb2ab902c076c2ab1f089714ab6fbab4f7e63b76742f13256a6fce"
+      },
+      "wechat_routes": 3,
+      "claims": null
+    }
+  },
+  "panel": {
+    "site_url": "http://127.0.0.1:54451/",
+    "token_set": true,
+    "subscriptions": 3,
+    "routes": 3,
+    "claims": null,
+    "print_copies": 2,
+    "summary_image": true,
+    "period_times": [
+      "07:06"
+    ],
+    "push_format": "image",
+    "report_format": "image",
+    "print_pack": true,
+    "print_sort_guides": true,
+    "next": [
+      "夜班交班 12-24 07:00",
+      "白班交班 12-24 19:00"
+    ]
+  },
+  "panel_page_bytes": 39996,
+  "preserve_sha_changed": {},
+  "health": {
+    "ok": true,
+    "label": "采集在线",
+    "detail": "尚未成功采集",
+    "alive": true,
+    "through": 0,
+    "source": "gateway"
+  },
+  "tick": {
+    "result": {
+      "errors": [],
+      "events": 0,
+      "handoffs": 0,
+      "not_modified": false,
+      "ok": true,
+      "sent_events": 0,
+      "sent_handoffs": 0,
+      "targets": 2
+    },
+    "site_requests": 1,
+    "outbox": {
+      "wx": 0,
+      "qq": 0
+    }
+  },
+  "gles_log_warn_samples": [],
+  "checks": [
+    {
+      "name": "backup.prod_gles_is_3_0_0",
+      "ok": true,
+      "detail": "3.0.0"
+    },
+    {
+      "name": "config.token_present",
+      "ok": true,
+      "detail": "access_token len"
+    },
+    {
+      "name": "mock.bot-qq.health",
+      "ok": true,
+      "detail": "44395"
+    },
+    {
+      "name": "mock.bot-wx.health",
+      "ok": true,
+      "detail": "40255"
+    },
+    {
+      "name": "baseline.gles_3_0_0_active",
+      "ok": true,
+      "detail": "3.0.0"
+    },
+    {
+      "name": "baseline.connections_live",
+      "ok": true,
+      "detail": "[None, None]"
+    },
+    {
+      "name": "install.rc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "install.version_3_2_0",
+      "ok": true,
+      "detail": "{'id': 'gles', 'version': '3.2.0', 'previous': '3.0.0', 'features': ['gles'], 'permissions_added': ['notify', 'screenshot', 'satori_read'], 'config_seeded': [], 'generation': 60, 'changed': True, 'warnings': []}"
+    },
+    {
+      "name": "after.gles_3_2_0_active",
+      "ok": true,
+      "detail": "{'commands': [{'aliases': ['排序汇总'], 'args': '[本班|白班|夜班|周期|上周期] [全文]', 'name': '排序统计', 'note': '按口径出统计卡片图（失败自动回退文字）或取全文', 'prefix': True, 'scope': 'any'}, {'aliases': ['排序自检'], 'args': '', 'name': '排序状态', 'note': '查看站点采集、入口与现场接力状态', 'prefix': True, 'scope': 'any'}, {'aliases': ['排序认领'], 'args': '<认领码>', 'name': '排序绑定', 'note': '把当前会话绑定到控制台认领码', 'prefix': True, 'scope': 'any'}, {'aliases': ['排序合并', '排序打包'], 'args': '[新|未打印|全部|补打|上次|状态] [排序单|配送单]', 'name': '排序打印', 'note': '合并待出库纸单为打印包（含速查与份数）并发送到当前会话', 'prefix': True, 'scope': 'any'}], 'config_schema': [{'advanced': False, 'choices': [], 'default': True, 'description': '轮询与响应指令', 'key': 'enabled', 'kind': 'bool', 'label': '启用', 'max': None, 'min': None, 'required': False, 'scope': ''}, {'advanced': False, 'choices': [], 'default': 'https://120.26.241.127/yuantian/', 'description': '远天排序台 HTTPS 地址', 'key': 'site_url', 'kind': 'string', 'labe"
+    },
+    {
+      "name": "after.no_worker_errors",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "panel.http_200",
+      "ok": true,
+      "detail": "200 {'data': {'claims': {'items': [], 'ttl': 900}, 'command_scope': 'any', 'config': {'enabled': True, 'site_url': 'http://1"
+    },
+    {
+      "name": "panel.site_url_local",
+      "ok": true,
+      "detail": "http://127.0.0.1:54451/"
+    },
+    {
+      "name": "panel.token_set_true",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "name": "panel.print_copies_2",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "name": "panel.summary_image_true",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "name": "panel.subscriptions_ge_2",
+      "ok": true,
+      "detail": "3"
+    },
+    {
+      "name": "panel.routes_ge_1",
+      "ok": true,
+      "detail": "{'generated': 1798032373, 'routes': 3}"
+    },
+    {
+      "name": "panel.page_200_html",
+      "ok": true,
+      "detail": "200 len=39996"
+    },
+    {
+      "name": "preserve.paper_index_sha",
+      "ok": true,
+      "detail": "index changed"
+    },
+    {
+      "name": "preserve.paper_print_state_sha",
+      "ok": true,
+      "detail": "print state changed"
+    },
+    {
+      "name": "preserve.paper_month_files",
+      "ok": true,
+      "detail": "(715, 715)"
+    },
+    {
+      "name": "preserve.paper_total_bytes",
+      "ok": true,
+      "detail": "(21212393, 21212393)"
+    },
+    {
+      "name": "preserve.wechat_json",
+      "ok": true,
+      "detail": "(3, 3)"
+    },
+    {
+      "name": "preserve.claims_json",
+      "ok": true,
+      "detail": "(None, None)"
+    },
+    {
+      "name": "site.health_ok",
+      "ok": true,
+      "detail": "200 {'alive': True, 'checked': 1798032373, 'detail': '尚未成功采集', 'label': '采集在线', 'lag': 30, 'lag_text': '30 秒', 'ok': True, 'source': 'gateway', 'through': 0}"
+    },
+    {
+      "name": "tick.poll_now_200",
+      "ok": true,
+      "detail": "200 {'ok': True, 'result': {'errors': [], 'events': 0, 'handoffs': 0, 'not_modified': False, 'ok': True, 'sent_events': 0, 'sent_handoffs': 0, 'targets': 2}}"
+    },
+    {
+      "name": "tick.site_inbox_called",
+      "ok": true,
+      "detail": "[{'method': 'GET', 'path': '/api/inbox', 'query': {'brief': ['0']}, 'body': ''}]"
+    },
+    {
+      "name": "log.no_gles_error_after_upgrade",
+      "ok": true,
+      "detail": "[]"
+    }
+  ],
+  "passed": 28,
+  "failed": 0,
+  "ok": true,
+  "generated": "2026-12-23T21:26:14+08:00"
+}
