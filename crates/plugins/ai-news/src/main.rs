@@ -1,4 +1,5 @@
 mod aihot;
+mod card;
 
 use aihot::*;
 use acumen_proto::{Manifest, ProtoError};
@@ -281,8 +282,20 @@ async fn poll_aihot(ctx: &PluginContext, cfg: &Value, target: &str) -> Result<us
     let limit = cfg_u64(cfg, "limit", 10).clamp(1, 50) as usize;
     fresh.truncate(limit);
     let title = cfg_str(cfg, "title", "AI 资讯");
-    let text = items_text(&format!("⚡ {title}速报"), &fresh, cfg_bool(cfg, "include_summary", true));
-    send_to_target(ctx, target, &text).await.map_err(|e| e.to_string())?;
+    let card_title = format!("⚡ {title}速报");
+    let card_enabled = cfg_bool(cfg, "card_enabled", true);
+    let mut card_sent = false;
+    if card_enabled {
+        match card::send_items_card(ctx, cfg, "brief", &card_title, &fresh, target).await {
+            Ok(ids) if !ids.is_empty() => { card_sent = true; ctx.log("info", &format!("news card sent {} ({})", ids.join(","), card_title)); }
+            Ok(_) => { ctx.log("warn", "news card produced no message id; falling back to text"); }
+            Err(error) => { ctx.log("warn", &format!("news card failed, falling back to text: {error}")); }
+        }
+    }
+    if !card_sent {
+        let text = items_text(&card_title, &fresh, cfg_bool(cfg, "include_summary", true));
+        send_to_target(ctx, target, &text).await.map_err(|e| e.to_string())?;
+    }
     let now = now_secs();
     for item in &fresh { seen.insert(seen_key(item, true), json!(now)); }
     let _ = ctx.kv_set("seen", Value::Object(seen)).await;
@@ -688,6 +701,10 @@ impl Plugin for AiNews {
             return EventResult::default();
         }
         if event.topic != "message.created" { return EventResult::default(); }
+        if let Some(reply) = card::extract_reply(ctx, event.reply_to.as_deref(), &event.text).await {
+            if let Err(error) = ctx.send_text(&reply).await { ctx.log("error", &format!("card extract send failed: {error}")); }
+            return EventResult { action: EventAction::Consume, rewrite_text: None };
+        }
         let Some(cmd) = event.command.as_ref() else { return EventResult::default(); };
         let name = cmd.name.as_str();
         if !name.starts_with("ai") { return EventResult::default(); }

@@ -65,6 +65,7 @@ pub async fn handle_plugin_request(
         "activity_query" => activity_query(app, worker, params),
         "text_corpus" => text_corpus(app, worker, params),
         "notify" => notify(app, worker, params).await,
+        "screenshot" => screenshot_html(app, worker, params).await,
         "resource_open" => resource_open(app, worker, params),
         "resource_read" => resource_read(app, worker, params),
         "resource_close" => resource_close(app, worker, params),
@@ -796,6 +797,72 @@ async fn member_list(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Res
         }
         Err(error) => Err(ProtoError::new(if error.ambiguous { "action_unknown" } else { "action_failed" }, error.message)),
     }
+}
+
+fn safe_path_join(base: &std::path::Path, rel: &str) -> Result<std::path::PathBuf, ProtoError> {
+    let candidate = base.join(rel);
+    let parent = candidate.parent().ok_or_else(|| ProtoError::new("bad_params", "path has no parent"))?;
+    std::fs::create_dir_all(parent).map_err(|e| ProtoError::new("io", format!("create dir: {e}")))?;
+    Ok(candidate)
+}
+
+async fn screenshot_html(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "screenshot")?;
+    let _grant = require_grant(app, worker, &params)?;
+    let html = params.get("html").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "html required"))?;
+    if html.trim().is_empty() || html.len() > 512 * 1024 {
+        return Err(ProtoError::new("bad_params", "html must be 1..=512 KiB"));
+    }
+    let width = params.get("width").and_then(Value::as_u64).unwrap_or(608).clamp(200, 2000);
+    let height = params.get("height").and_then(Value::as_u64).unwrap_or(800).clamp(200, 8000);
+    let scale = params.get("scale").and_then(Value::as_f64).unwrap_or(2.0).clamp(1.0, 3.0);
+    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(20_000).clamp(1000, 40_000);
+    let rel = params.get("path").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "path required"))?;
+    if !acumen_proto::safe_relative_path(rel) {
+        return Err(ProtoError::new("bad_params", "unsafe screenshot path"));
+    }
+    let data_dir = app.instance.plugin_data_dir(&worker.feature);
+    let dest = safe_path_join(&data_dir, rel)?;
+    let stamp = crate::util::random_hex(8);
+    let tmp_dir = data_dir.join("cache");
+    std::fs::create_dir_all(&tmp_dir).map_err(|e| ProtoError::new("io", format!("create cache: {e}")))?;
+    let html_path = tmp_dir.join(format!("shot-{stamp}.html"));
+    std::fs::write(&html_path, html.as_bytes()).map_err(|e| ProtoError::new("io", format!("write html: {e}")))?;
+    let _ = std::fs::remove_file(&dest);
+    let bin = std::env::var("ACUMEN2_CHROMIUM_BIN").unwrap_or_else(|_| "chromium-browser".into());
+    let mut command = tokio::process::Command::new(&bin);
+    command
+        .args(["--headless", "--disable-gpu", "--no-sandbox", "--hide-scrollbars"])
+        .arg(format!("--window-size={width},{height}"))
+        .arg(format!("--force-device-scale-factor={scale}"))
+        .args(["--virtual-time-budget=4000"])
+        .arg(format!("--screenshot={}", dest.display()))
+        .arg(format!("file://{}", html_path.display()))
+        .kill_on_drop(true);
+    let output = match tokio::time::timeout(Duration::from_millis(timeout_ms), command.output()).await {
+        Ok(Ok(output)) => output,
+        Ok(Err(error)) => {
+            let _ = std::fs::remove_file(&html_path);
+            return Err(ProtoError::new("screenshot_failed", format!("cannot run {bin}: {error}")));
+        }
+        Err(_) => {
+            let _ = std::fs::remove_file(&html_path);
+            return Err(ProtoError::new("screenshot_timeout", "chromium screenshot timed out"));
+        }
+    };
+    let _ = std::fs::remove_file(&html_path);
+    if !dest.is_file() {
+        let _ = std::fs::remove_file(&dest);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(ProtoError::new("screenshot_failed", format!("chromium produced no image: {}", stderr.chars().take(200).collect::<String>())));
+    }
+    let bytes = std::fs::read(&dest).map_err(|e| ProtoError::new("io", format!("read screenshot: {e}")))?;
+    if bytes.len() < 100 || bytes.len() > 16 * 1024 * 1024 {
+        let _ = std::fs::remove_file(&dest);
+        return Err(ProtoError::new("screenshot_failed", "screenshot size invalid"));
+    }
+    let sha = crate::util::sha256_hex(&bytes);
+    Ok(json!({"ok": true, "path": rel, "size": bytes.len(), "sha256": sha}))
 }
 
 async fn notify(_app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {

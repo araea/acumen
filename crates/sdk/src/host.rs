@@ -371,6 +371,15 @@ impl PluginContext {
         self.call_timeout("member_list", params, 25_000).await
     }
 
+    pub async fn screenshot_html(
+        &self, html: &str, width: u32, height: u32, scale: f64, path: &str, timeout_ms: u64,
+    ) -> Result<Value, ProtoError> {
+        self.call_timeout("screenshot", json!({
+            "html": html, "width": width, "height": height, "scale": scale,
+            "path": path, "timeout_ms": timeout_ms,
+        }), timeout_ms + 5000).await
+    }
+
     pub async fn notify(&self, id: &str, title: &str, content: &str) -> Result<Value, ProtoError> {
         self.call("notify", json!({"id": id, "title": title, "content": content})).await
     }

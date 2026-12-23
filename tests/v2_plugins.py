@@ -24,6 +24,7 @@ PLUGINS = [
     ("wordcloud", "crates/plugins/wordcloud/manifest.json", "acumen-wordcloud", "wordcloud"),
     ("repeater", "crates/plugins/repeater/manifest.json", "acumen-repeater", "repeater"),
     ("qr_scan", "crates/plugins/qr-scan/manifest.json", "acumen-qr-scan", "qr_scan"),
+    ("ai_news", "crates/plugins/ai-news/manifest.json", "acumen-ai-news", "ai_news"),
 ]
 
 
@@ -74,6 +75,23 @@ class SiteHandler(BaseHTTPRequestHandler):
             return
         if path == "/anim.gif":
             self._send(200, SITE["gif"], "image/gif")
+            return
+        if path == "/api/v1/items":
+            now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            self._send(200, {"items": [
+                {"id": "card-1", "title": "卡片头条测试", "summary": "这是一段用于卡片渲染与引用提取的摘要内容。",
+                 "links": {"aihot": "https://aihot.example/items/card-1", "original": "https://orig.example/card-1"},
+                 "source": {"name": "测试源"}, "category": "ai-models", "publishedAt": now_iso, "selected": True, "score": 95},
+                {"id": "card-2", "title": "第二条资讯标题", "summary": "第二条摘要，用来验证序号提取只取指定条目。",
+                 "links": {"aihot": "https://aihot.example/items/card-2", "original": "https://orig.example/card-2"},
+                 "source": {"name": "第二源"}, "category": "industry", "publishedAt": now_iso, "selected": True, "score": 88},
+            ]})
+            return
+        if path == "/api/v1/stories/s1":
+            self._send(200, {"title": "热点一深度详情", "digest": "事件来龙去脉摘要"})
+            return
+        if path == "/api/v1/hot-topics":
+            self._send(200, {"items": [{"rank": 1, "title": "热点一", "summary": "热点摘要", "links": {"story": "https://aihot.example/stories/s1"}}]})
             return
         if path in ("/qr.png", "/qrmulti.png"):
             key = "qr" if path == "/qr.png" else "qrmulti"
@@ -641,6 +659,35 @@ def main():
         base.send_event(mock_port, "g-qr-qscan", "", content=f'<img src="{qr_url}" name="qr.png"/>', user="u1", message_id="qr-img-1")
         base.send_event(mock_port, "g-qr-qscan", "", content='<quote id="qr-img-1"/>!二维码', user="u1", message_id="qr-qscan-1")
         base.ok("qr.either_scans_quote", bool(wait_outbox(mock_port, "g-qr-qscan", lambda ts: any("https://example.test/path" in t for t in ts))), base.outbox_texts(mock_port, "g-qr-qscan"))
+        # --- AI 资讯：卡片图推送与引用卡片序号提取 ---
+        cfg_plugin("ai_news", {
+            "enabled": True, "interval_seconds": 3600, "targets": ["group:g-card"], "feeds": [],
+            "max_items": 5, "title": "卡片测试", "include_summary": True, "aihot_enabled": True,
+            "aihot_base": site, "mode": "selected", "window": "24h", "category": "", "limit": 10,
+            "dedupe_days": 14, "fold_same_event": True, "realtime_enabled": True, "poll_seconds": 3600,
+            "quiet_start": "", "quiet_end": "", "resets_enabled": True, "schedule_enabled": True,
+            "card_enabled": True, "card_max_items": 4, "card_theme": "light", "card_scale": 1.0,
+        })
+        code, data = cpost("/api/plugins/ai_news/panel/news_console/action/poll_now", {"params": {}})
+        base.ok("news_card.poll_action", code == 200 and data.get("result", {}).get("ok"), (code, data))
+        card_item = base.wait_until(lambda: next((m for m in base.outbox_items(mock_port, "g-card") if "ai-news.png" in m.get("content", "")), None), 20)
+        card_files = list((root / "data/plugins/ai_news/out/cards").glob("card-*.png")) if (root / "data/plugins/ai_news/out/cards").exists() else []
+        base.ok("news_card.image_sent", bool(card_item) and card_item.get("content", "").count("<img") == 1 and len(card_files) >= 1 and card_files[-1].stat().st_size > 5000, (bool(card_item), [f.stat().st_size for f in card_files]))
+        cid = card_item["id"] if card_item else ""
+        base.send_event(mock_port, "g-card", "", content=f'<quote id="{cid}"/>0', user="u1", message_id="extract-all-1")
+        ok = base.wait_until(lambda: any("卡片头条测试" in t and "第二条资讯标题" in t and "https://aihot.example/items/card-1" in t and "https://orig.example/card-2" in t for t in base.outbox_texts(mock_port, "g-card")), 10)
+        base.ok("news_card.extract_all", bool(ok), base.outbox_texts(mock_port, "g-card")[-2:])
+        base.send_event(mock_port, "g-card", "", content=f'<quote id="{cid}"/>2', user="u2", message_id="extract-one-1")
+        ok = base.wait_until(lambda: any("第二条资讯标题" in t and "卡片头条测试" not in t and "https://aihot.example/items/card-2" in t for t in base.outbox_texts(mock_port, "g-card")), 10)
+        base.ok("news_card.extract_single", bool(ok), base.outbox_texts(mock_port, "g-card")[-2:])
+        base.send_event(mock_port, "g-card", "", content='<quote id="not-a-card"/>1', user="u1", message_id="extract-miss")
+        base.ok("news_card.extract_missing_card", bool(wait_outbox(mock_port, "g-card", lambda ts: any("没有找到这张卡片" in t for t in ts))), base.outbox_texts(mock_port, "g-card")[-2:])
+        kv_cards = db_rows("SELECT value FROM kv WHERE feature='ai_news' AND key='cards'")
+        base.ok("news_card.mapping_persisted", bool(kv_cards) and cid in kv_cards[-1][0], bool(kv_cards))
+        base.send_event(mock_port, "g-card", "!ai资讯", user="u1", message_id="news-cmd-1")
+        base.ok("news_card.command_items", bool(wait_outbox(mock_port, "g-card", lambda ts: any("卡片头条测试" in t and "第二条资讯标题" in t for t in ts))), base.outbox_texts(mock_port, "g-card")[-2:])
+        base.send_event(mock_port, "g-card", "!ai热点 1", user="u1", message_id="news-hot-1")
+        base.ok("news_card.command_hot_detail", bool(wait_outbox(mock_port, "g-card", lambda ts: any("热点一" in t and "热点一深度详情" in t and "事件来龙去脉摘要" in t for t in ts))), base.outbox_texts(mock_port, "g-card")[-2:])
     finally:
         base.cleanup_procs()
         if site_server is not None:

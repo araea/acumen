@@ -3,7 +3,7 @@
   "id": "ai_news",
   "version": "2.0.0",
   "display_name": "AI 资讯",
-  "summary": "定时抓取 RSS/Atom 与 AIHOT 精选资讯，支持实时快报、日报周报月报、热点榜、模型榜、价格榜与额度重置提醒",
+  "summary": "定时抓取 RSS/Atom 与 AIHOT 精选资讯，支持卡片图推送、实时快报、日报周报月报、热点榜、模型榜、价格榜、额度重置提醒与引用卡片提取链接",
   "tagline": "定时抓取并推送 AI 资讯",
   "section": "feed",
   "rank": 20,
@@ -150,7 +150,9 @@
     "send_message",
     "broadcast",
     "log",
-    "service"
+    "service",
+    "screenshot",
+    "send_file"
   ],
   "features": [
     "ai_news"
@@ -321,6 +323,43 @@
       "kind": "bool",
       "default": true,
       "description": "日报、速递、热点榜等定时推送"
+    },
+    {
+      "key": "card_enabled",
+      "label": "卡片图推送",
+      "kind": "bool",
+      "default": true,
+      "description": "开启时速报优先发卡片图，失败自动退回文字"
+    },
+    {
+      "key": "card_max_items",
+      "label": "卡片最多条数",
+      "kind": "int",
+      "default": 6,
+      "min": 1,
+      "max": 10,
+      "description": "卡片图最多展示几条，其余引用卡片回复 0 提取"
+    },
+    {
+      "key": "card_theme",
+      "label": "卡片主题",
+      "kind": "enum",
+      "default": "auto",
+      "choices": [
+        "auto",
+        "light",
+        "dark"
+      ],
+      "description": "auto 按北京时间白天/夜晚切换"
+    },
+    {
+      "key": "card_scale",
+      "label": "卡片渲染倍率",
+      "kind": "float",
+      "default": 2.0,
+      "min": 1.0,
+      "max": 3.0,
+      "description": "1.0 到 3.0"
     }
   ],
   "subscriptions": [
@@ -337,6 +376,14 @@
         "schedule.tick"
       ],
       "priority": 50
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 45,
+      "filter": {}
     }
   ],
   "panels": [
