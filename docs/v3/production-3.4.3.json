@@ -1,0 +1,67 @@
+{
+  "version": "3.4.3",
+  "kind": "host-and-plugins-versioning-ai-news-visual",
+  "verified_at": 1798062414,
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.4.3",
+    "host_sha256": "b10daa8825e20fe677013fd34a21052b979f697554b2c429f34377329395b501",
+    "pid": 25912,
+    "packages": 28,
+    "plugin_versions": {
+      "ai_news": "1.1.0",
+      "other_27": "1.0.0",
+      "version_epoch": 1
+    },
+    "ai_news_card_scale": 3.0,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.4.3-20261224-054529",
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "migrate_verify_ok": true,
+    "worker_errors": [],
+    "connections": [
+      {
+        "platform": "wechat",
+        "adapter": "satori-wx",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "platform": "red",
+        "adapter": "satori-qq",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "receipts": {
+      "failed": 0,
+      "failed_dismissed": 7,
+      "unresolved": 0
+    },
+    "recent_warn_error_count": 0,
+    "papers": {
+      "files": 785,
+      "pdfs": 783,
+      "invalid": 0
+    },
+    "update_check": {
+      "timestamp_version": 10,
+      "snapshot_version": 10,
+      "targets_version": 10
+    },
+    "keeper_file_present": false,
+    "rollback": "sv down acumen3; restore backups/acumen3-pre-3.4.3-20261224-054529/{config.toml,state,packages,resources,trust,acumen2.db*} and acumen2-3.4.2 into target/release/acumen2; sv up acumen3"
+  },
+  "evidence": [
+    "docs/v3/versions-results.json",
+    "docs/v3/ai-news-results.json",
+    "docs/v3/test-suite-results.json",
+    "docs/v3/release-3.4.3.json",
+    "docs/v3/TESTS.md",
+    "docs/v3/AI_NEWS.md",
+    "docs/v3/screenshots/ai-news-before.png",
+    "docs/v3/screenshots/ai-news-after-light.png",
+    "docs/v3/screenshots/ai-news-after-dark.png",
+    "docs/v3/screenshots/ai-news-doc-light.png"
+  ]
+}

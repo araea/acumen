@@ -154,6 +154,7 @@ fn targets_entries(targets_signed: &Value) -> Vec<Value> {
         out.push(json!({
             "id": custom.get("package_id").and_then(Value::as_str).unwrap_or(name),
             "version": custom.get("version").and_then(Value::as_str).unwrap_or("0.0.0"),
+            "version_epoch": custom.get("version_epoch").and_then(Value::as_u64).unwrap_or(0),
             "display_name": custom.get("display_name").and_then(Value::as_str).unwrap_or(""),
             "summary": custom.get("summary").and_then(Value::as_str).unwrap_or(""),
             "tagline": custom.get("tagline").and_then(Value::as_str).unwrap_or(""),
@@ -320,6 +321,14 @@ pub fn in_window(start: &str, end: &str) -> bool {
     }
 }
 
+fn parse_target_timeout(raw: Option<String>) -> u64 {
+    raw.and_then(|v| v.parse::<u64>().ok()).filter(|v| *v > 0).unwrap_or(600)
+}
+
+fn target_timeout_secs() -> u64 {
+    parse_target_timeout(std::env::var("ACUMEN2_UPDATE_TARGET_TIMEOUT_SECS").ok())
+}
+
 async fn download_target(repos: &[String], entry: &Value) -> Result<Vec<u8>, String> {
     let sha = entry.get("sha256").and_then(Value::as_str).ok_or("target has no sha256")?;
     let filename = entry.get("filename").and_then(Value::as_str).ok_or("target has no filename")?;
@@ -328,7 +337,7 @@ async fn download_target(repos: &[String], entry: &Value) -> Result<Vec<u8>, Str
     let rel = format!("targets/{sha}.{filename}");
     let mut last = String::new();
     for base in repos {
-        match fetch_from(base, &rel, max, 600).await {
+        match fetch_from(base, &rel, max, target_timeout_secs()).await {
             Ok(bytes) => {
                 if bytes.len() != size {
                     last = format!("{base}: size mismatch {} != {size}", bytes.len());
@@ -359,9 +368,11 @@ pub async fn apply(app: &Arc<App>, id_filter: Option<&str>, accept_major: bool) 
     let state = app.state.read().unwrap().clone();
     let mut sorted = entries;
     sorted.sort_by(|a, b| {
+        let ea = a["version_epoch"].as_u64().unwrap_or(0);
+        let eb = b["version_epoch"].as_u64().unwrap_or(0);
         let va = Semver::parse(a["version"].as_str().unwrap_or("0")).unwrap_or(Semver { major: 0, minor: 0, patch: 0 });
         let vb = Semver::parse(b["version"].as_str().unwrap_or("0")).unwrap_or(Semver { major: 0, minor: 0, patch: 0 });
-        vb.cmp(&va)
+        eb.cmp(&ea).then_with(|| vb.cmp(&va))
     });
     let mut seen = HashSet::new();
     let mut applied = Vec::new();
@@ -374,6 +385,7 @@ pub async fn apply(app: &Arc<App>, id_filter: Option<&str>, accept_major: bool) 
             }
         }
         let version = entry.get("version").and_then(Value::as_str).unwrap_or("0.0.0").to_string();
+        let epoch = entry.get("version_epoch").and_then(Value::as_u64).unwrap_or(0) as u32;
         let channel = entry.get("channel").and_then(Value::as_str).unwrap_or("stable");
         if channel != cfg.update.channel {
             skipped.push(json!({"id": pkg_id, "version": version, "reason": "channel_mismatch"}));
@@ -415,11 +427,12 @@ pub async fn apply(app: &Arc<App>, id_filter: Option<&str>, accept_major: bool) 
             }
             let target = Semver::parse(&version).ok_or("bad target version")?;
             let current = Semver::parse(&pkg.version).ok_or("bad installed version")?;
-            if target <= current {
+            let newer = epoch > pkg.version_epoch || (epoch == pkg.version_epoch && target > current);
+            if !newer {
                 skipped.push(json!({"id": pkg_id, "version": version, "reason": "up_to_date"}));
                 continue;
             }
-            if target.major != current.major && !accept_major {
+            if epoch == pkg.version_epoch && target.major != current.major && !accept_major {
                 skipped.push(json!({"id": pkg_id, "version": version, "reason": "major_upgrade_requires_confirmation"}));
                 continue;
             }
@@ -493,4 +506,14 @@ pub fn expiry_from_now(days: i64) -> String {
 
 pub fn now_utc() -> DateTime<Utc> {
     Utc::now()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn target_download_timeout_defaults_to_600s() {
+        assert_eq!(super::parse_target_timeout(None), 600);
+        assert_eq!(super::parse_target_timeout(Some("7".into())), 7);
+        assert_eq!(super::parse_target_timeout(Some("0".into())), 600);
+    }
 }

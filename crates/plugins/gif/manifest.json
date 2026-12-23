@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "gif",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "GIF 工具箱",
   "summary": "合成、拆分、缩放、旋转、翻转、变速、倒放、拼图与查看 GIF 信息，最多 256 帧与 3200 万像素",
   "tagline": "动图处理一整套",
@@ -158,5 +158,6 @@
   "entry": "bin/acumen-gif",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x GIF 工具箱迁移：完整变换、拼图/合成与拆分，统一文件输出与码制"
+  "release_notes": "1.x GIF 工具箱迁移：完整变换、拼图/合成与拆分，统一文件输出与码制",
+  "version_epoch": 1
 }

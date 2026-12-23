@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "AI 房间与模型接入",
   "summary": "多房间 AI 对话：可配置供应商接入、房间历史与模型/思考/提示词管理；向搭话插件提供统一模型调用服务",
   "tagline": "给群聊开几间 AI 房间",
@@ -342,5 +342,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 模型接入与房间迁移：兼容旧 config.json 房间与历史、多供应商解析、oai 接入/切换指令、对话/重生/复制/改名/提示词/思考/历史管理，oai 服务供搭话插件复用；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）"
+  "release_notes": "1.x 模型接入与房间迁移：兼容旧 config.json 房间与历史、多供应商解析、oai 接入/切换指令、对话/重生/复制/改名/提示词/思考/历史管理，oai 服务供搭话插件复用；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）",
+  "version_epoch": 1
 }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "video_parse",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "视频解析",
   "summary": "自动识别群里公开视频作品链接：B 站原生 API（稿件/分 P/番剧、mp4 分片与 DASH 选流、FFmpeg 合流）、抖音/快手原生解析，其余与回退走 yt-dlp；公共地址出网闸、体积与时长上限、去重与静默发送",
   "tagline": "视频链接自动变成能看的片子",
@@ -200,5 +200,6 @@
   "entry": "bin/acumen-video-parse",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "按 1.x 全量恢复：B 站稿件/分 P/番剧原生 API（durl+DASH 选流、多分片/镜像、FFmpeg 合流）、匿名指纹与登录 Cookie、抖音/快手原生解析、yt-dlp 出网闸沙箱、卡片隐藏链接、去重/并发/静默/发送模式、后台任务与 webshot 交接"
+  "release_notes": "按 1.x 全量恢复：B 站稿件/分 P/番剧原生 API（durl+DASH 选流、多分片/镜像、FFmpeg 合流）、匿名指纹与登录 Cookie、抖音/快手原生解析、yt-dlp 出网闸沙箱、卡片隐藏链接、去重/并发/静默/发送模式、后台任务与 webshot 交接",
+  "version_epoch": 1
 }

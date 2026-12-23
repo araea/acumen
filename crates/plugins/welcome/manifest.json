@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "welcome",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "入群欢迎",
   "summary": "新成员入群自动发送欢迎语并可选择入群验证，退群发送送别语，支持指令修改文案与验证设置",
   "tagline": "进群欢迎与入群验证",
@@ -207,5 +207,6 @@
   "entry": "bin/acumen-welcome",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 入群欢迎与入群验证迁移包；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）"
+  "release_notes": "Acumen 2.0 入群欢迎与入群验证迁移包；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）",
+  "version_epoch": 1
 }

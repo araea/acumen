@@ -1,5 +1,22 @@
 # 更新记录
 
+## 3.4.3
+
+**插件独立语义版本与独立热更新：28 个插件重基到各自 1.0.0 版本线（ai_news 1.1.0），宿主按 (version_epoch, version) 比较并支持 epoch 重基升级；核心不升、仅发单个插件即可经 TUF 更新并在运行中热替换该插件 worker。AI 资讯卡片恢复并升级 V1 M3E 视觉；测试套件从 507s 精简/并行到 139s。**
+
+- 插件独立版本（crates/proto、host/pkg.rs、repo_publish.rs、update.rs）：
+  - 清单 version 即插件自己的语义化版本，与宿主版本解耦，每个插件 Cargo.toml 改为显式版本。宿主/SDK 改为 3.4.3 / 3.5.0（Manifest.version_epoch 默认 0 不进入签名规范化载荷，旧 2.1.1 包验签继续通过）。
+  - version_epoch 单调版本线：先比 epoch 再比 semver；3.4.x(epoch 0) → 1.0.0(epoch 1) 视为升级，无需 --allow-downgrade/--accept-major。packages.json 记录 epoch，TUF custom 携带 version_epoch，epoch>0 文件名带 -e1。
+  - 新增 tests/v3_versions.py 14/14：3.4.0(e0) → 1.0.0(e1) 经本地 TUF 更新，宿主 PID 不变、hello worker 热换 1.0.0、无关 echo worker PID 不变、新回复生效；rollback 再热换回 3.4.0 且回复恢复。
+- AI 资讯卡片重构（ai-news card.rs、res/cards/*、main.rs、aihot.rs）：
+  - 迁入 V1 M3E tokens/m3e 设计系统（608px 版心、20px 根字号、27.5px 标题/17.5px 正文/12px label、800 字重、tabular-nums、balance/pretty），相纸+大圆角卡面+描边、主色圆点眉标与时间戳、主色规则线；序号牌+中文分类+信源+时间+评分，句末智能截断 128 字，细线分隔。
+  - 六类主色 seed 浅深双套，日读/夜读自动切换；card_scale 默认 2.0→3.0（1824px 输出）；标题移除 ⚡ 前缀。
+  - 文档卡结构化渲染：【导语】→lead 卡、▍栏目→主色竖条栏目头、数字条目→悬挂序号列表、缩进行→元信息、·→圆点快讯；标题>12 字自动降 headline-medium；整页截图底部引用行完整。
+  - v3_ai_news 36/36（新增夜间主题像素与日报文档卡渲染检查）；样张 docs/v3/screenshots/ai-news-{before,after-light,after-dark,doc-light}.png；说明 docs/v3/AI_NEWS.md。
+- 测试精简提效（scripts/v3/run_suite.py、docs/v3/TESTS.md）：21 个 Python 回归由串行 507s 降到 3 并发 139s（3.65×），CPU 累计 405s（-20%）。v3_console 195s→108s（截图默认移出回归、稳定性页签 13→6 个代表页）；v3_update 22s→6.5s（4s 慢响应+ACUMEN2_UPDATE_TARGET_TIMEOUT_SECS=10，Rust 单测断言默认 600s）；删除 v3_plugins 中与 v3_video/v3_video_native 重复的 9 项 video_parse 检查；修复 v3_migrate 版本夹具。
+- 验收：cargo test --locked --workspace 全过；run_suite 21/21（docs/v3/test-suite-results.json）；v3_versions 14/14；v3_ai_news 36/36。
+- 发布：宿主 3.4.3 / 28 插件（ai_news 1.1.0 + 27×1.0.0，epoch 1）/ 控制台保持 3.4.2；TUF v10 与生产上线核验见 docs/v3/release-3.4.3.json、docs/v3/production-3.4.3.json。
+
 ## 3.4.2
 
 **Web 控制台不再弹失败提示或遗留告警、页面不再闪烁/自行滚动；插件卸载入口置顶并改用应用内确认，支持按功能 ID 卸载与大包本地安装；宿主新增控制台登录 Cookie、回执忽略与 128MiB 上传上限。**

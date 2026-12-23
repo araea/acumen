@@ -3,22 +3,22 @@
     {
       "name": "batch.install_once",
       "ok": true,
-      "detail": "{'changed': 3, 'count': 3, 'generation': 3, 'outcomes': [{'changed': True, 'config_seeded': ['batch_a'], 'features': ['batch_a'], 'generation': 1, 'id': 'batch_a', 'permissions_added': ['send_message', 'log'], 'previous': None, 'version': '3.0.0', 'warnings': []}, {'changed': True, 'config_seeded': ['batch_b'], 'features': ['batch_b'], 'generation': 2, 'id': 'batch_b', 'permissions_added': ['send_message', 'log'], 'previous': None, 'version': '3.0.0', 'warnings': []}, {'changed': True, 'config_seeded': ['batch_c'], 'features': ['batch_c'], 'generation': 3, 'id': 'batch_c', 'permissions_added': ['send_message', 'log'], 'previous': None, 'version': '3.0.0', 'warnings': []}]}"
+      "detail": "{'changed': 3, 'count': 3, 'generation': 3, 'outcomes': [{'changed': True, 'config_seeded': ['batch_a'], 'features': ['batch_a'], 'generation': 1, 'id': 'batch_a', 'permissions_added': ['send_message', 'log'], 'previous': None, 'version': '3.0.0', 'version_epoch': 1, 'warnings': []}, {'changed': True, 'config_seeded': ['batch_b'], 'features': ['batch_b'], 'generation': 2, 'id': 'batch_b', 'permissions_added': ['send_message', 'log'], 'previous': None, 'version': '3.0.0', 'version_epoch': 1, 'warnings': []}, {'changed': True, 'config_seeded': ['batch_c'], 'features': ['batch_c'], 'generation': 3, 'id': 'batch_c', 'permissions_added': ['send_message', 'log'], 'previous': None, 'version': '3.0.0', 'version_epoch': 1, 'warnings': []}]}"
     },
     {
       "name": "batch.idempotent",
       "ok": true,
-      "detail": "{'changed': 0, 'count': 3, 'generation': 3, 'outcomes': [{'changed': False, 'config_seeded': [], 'features': ['batch_a'], 'generation': 3, 'id': 'batch_a', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.0', 'warnings': []}, {'changed': False, 'config_seeded': [], 'features': ['batch_b'], 'generation': 3, 'id': 'batch_b', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.0', 'warnings': []}, {'changed': False, 'config_seeded': [], 'features': ['batch_c'], 'generation': 3, 'id': 'batch_c', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.0', 'warnings': []}]}"
+      "detail": "{'changed': 0, 'count': 3, 'generation': 3, 'outcomes': [{'changed': False, 'config_seeded': [], 'features': ['batch_a'], 'generation': 3, 'id': 'batch_a', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.0', 'version_epoch': 1, 'warnings': []}, {'changed': False, 'config_seeded': [], 'features': ['batch_b'], 'generation': 3, 'id': 'batch_b', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.0', 'version_epoch': 1, 'warnings': []}, {'changed': False, 'config_seeded': [], 'features': ['batch_c'], 'generation': 3, 'id': 'batch_c', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.0', 'version_epoch': 1, 'warnings': []}]}"
     },
     {
       "name": "single.output_compatible",
       "ok": true,
-      "detail": "{'id': 'batch_a', 'version': '3.0.0', 'previous': '3.0.0', 'features': ['batch_a'], 'permissions_added': [], 'config_seeded': [], 'generation': 3, 'changed': False, 'warnings': []}"
+      "detail": "{'id': 'batch_a', 'version': '3.0.0', 'version_epoch': 1, 'previous': '3.0.0', 'features': ['batch_a'], 'permissions_added': [], 'config_seeded': [], 'generation': 3, 'changed': False, 'warnings': []}"
     },
     {
       "name": "batch.list_file",
       "ok": true,
-      "detail": "{'changed': 2, 'count': 2, 'generation': 2, 'outcomes': [{'changed': True, 'config_seeded': ['batch_a'], 'features': ['batch_a'], 'generation': 1, 'id': 'batch_a', 'permissions_added': ['send_message', 'log'], 'previous': None, 'version': '3.0.0', 'warnings': []}, {'changed': True, 'config_seeded': ['batch_b'], 'features': ['batch_b'], 'generation': 2, 'id': 'batch_b', 'permissions_added': ['send_message', 'log'], 'previous': None, 'version': '3.0.0', 'warnings': []}]}"
+      "detail": "{'changed': 2, 'count': 2, 'generation': 2, 'outcomes': [{'changed': True, 'config_seeded': ['batch_a'], 'features': ['batch_a'], 'generation': 1, 'id': 'batch_a', 'permissions_added': ['send_message', 'log'], 'previous': None, 'version': '3.0.0', 'version_epoch': 1, 'warnings': []}, {'changed': True, 'config_seeded': ['batch_b'], 'features': ['batch_b'], 'generation': 2, 'id': 'batch_b', 'permissions_added': ['send_message', 'log'], 'previous': None, 'version': '3.0.0', 'version_epoch': 1, 'warnings': []}]}"
     },
     {
       "name": "batch.corrupt_rejected",
@@ -53,22 +53,22 @@
     {
       "name": "update.repo_has_v2_target",
       "ok": true,
-      "detail": "['d48e8d22ffcfd4ca1dcf747b2e2afbd7bd5e5206fd75f186ee28ce1141be5c17.echo-3.0.0-android-aarch64-termux.apkg', '1a477cb5e76048f094ec8b762634a3ca736c613e210cf4ae9e1a1bcc98b3da4a.echo-3.0.1-android-aarch64-termux.apkg']"
+      "detail": "['b046a33ed7dcbcbef0380012c2a50664a9931a1b28f87a99a523461d83e30d43.echo-3.0.0-e1-android-aarch64-termux.apkg', '4272b8520af6bfaff49dc765bb48be09e33406a2ddecb4bebbdb0d4bbd40b619.echo-3.0.1-e1-android-aarch64-termux.apkg']"
     },
     {
       "name": "update.interrupted_apply_rejected",
       "ok": true,
-      "detail": "('s/1a477cb5e76048f094ec8b762634a3ca736c613e210cf4ae9e1a1bcc98b3da4a.echo-3.0.1-android-aarch64-termux.apkg: No such file or directory (os error 2)\",\\n      \"id\": \"echo\",\\n      \"reason\": \"download_failed\",\\n      \"version\": \"3.0.1\"\\n    }\\n  ]\\n}\\n', '')"
+      "detail": "('272b8520af6bfaff49dc765bb48be09e33406a2ddecb4bebbdb0d4bbd40b619.echo-3.0.1-e1-android-aarch64-termux.apkg: No such file or directory (os error 2)\",\\n      \"id\": \"echo\",\\n      \"reason\": \"download_failed\",\\n      \"version\": \"3.0.1\"\\n    }\\n  ]\\n}\\n', '')"
     },
     {
       "name": "update.interrupted_keeps_old",
       "ok": true,
-      "detail": "{'display_name': 'echo', 'enabled': {'echo': True}, 'features': ['echo'], 'id': 'echo', 'previous_versions': [], 'source': '/data/data/com.termux/files/usr/tmp/ac3-faults/repo-src/echo.apkg', 'version': '3.0.0'}"
+      "detail": "{'display_name': 'echo', 'enabled': {'echo': True}, 'features': ['echo'], 'id': 'echo', 'previous_versions': [], 'source': '/data/data/com.termux/files/usr/tmp/ac3-faults/repo-src/echo.apkg', 'version': '3.0.0', 'version_epoch': 1}"
     },
     {
       "name": "update.recovered_after_restore",
       "ok": true,
-      "detail": "({'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.1'}], 'skipped': []}, {'display_name': 'echo', 'enabled': {'echo': True}, 'features': ['echo'], 'id': 'echo', 'previous_versions': ['3.0.0'], 'source': 'repo', 'version': '3.0.1'})"
+      "detail": "({'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.1'}], 'skipped': []}, {'display_name': 'echo', 'enabled': {'echo': True}, 'features': ['echo'], 'id': 'echo', 'previous_versions': ['3.0.0'], 'source': 'repo', 'version': '3.0.1', 'version_epoch': 1})"
     }
   ]
 }

@@ -94,6 +94,7 @@
 - 签名算法 Ed25519，签名载荷为 `acumen2-package-v1\n` + 规范化 JSON（键排序、无多余空白）。为兼容 2.0/2.1 宿主，v1 载荷投影剥离 2.1 新增订阅字段与 v3 可选字段；执行相关字段（文件摘要、权限、入口、命令、平台）全部在签名内。v3 若不兼容地升级签名格式，须新开签名版本与仓库渠道，不覆盖 v1/v2。
 - 协议版本与兼容范围：3.0 宿主支持协议 1 与 2。官方 v3 包与参考插件声明 `protocol: {min:2,max:2}`（依赖 jobs/宿主 3.0 能力），2.x 旧宿主验清单直接拒绝（旧客户端保护，不会误升不兼容包）；旧 2.0/2.1 包声明 `protocol: {min:1,max:1}`，在 3.0 宿主继续运行并经 capabilities 缺省降级为无 jobs。不兼容变更必须提升清单协议 min 并只发布到新渠道（v3 独立 `/bot-updates/acumen-v3/`），不得覆盖 v1/v2 渠道。
 - 平台：清单 `platform` 声明 `os/arch/abi/min_api/page_sizes/dynamic_libs`；宿主按当前平台与 4/16 KiB 页大小拒绝错包。v3 跨平台目标：Android Termux arm64、Linux amd64/arm64、Windows amd64、macOS arm64。
+- 独立版本（3.4.3 起）：清单 `version` 是插件自己的语义化版本，与宿主版本解耦；`version_epoch`（默认 0）是单调版本线标记。比较安装/更新目标时先比 `version_epoch`，同 epoch 再比 `version`；例如从旧统一版本线 3.4.0(epoch 0) 重基到 1.0.0(epoch 1) 会被视为升级而无需 --accept-major。TUF 目录 custom 携带 `version_epoch`，epoch>0 的目标文件名带 `-e<epoch>`；`packages.json` 记录已装 `version_epoch`。同 id+同一平台+同 version+同 epoch 的内容不可变；跨 epoch 允许复用版本号。核心不升、仅发布单个插件的新版本包时，运行中的宿主由 watcher 检测 packages.json 变化并热替换该插件 worker，宿主进程与其它插件 worker 保持不变。
 
 ## 8. 参考实现与验收
 

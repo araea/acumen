@@ -35,11 +35,17 @@ acumen2 remove hello --root <实例>     # 保留配置与数据
 - 包格式与签名兼容说明见 [PROTOCOL.md](PROTOCOL.md) 第 7 节；旧 2.0.1/2.1.1 宿主仍可验签 3.0 包（协议 1、新增能力用 `capabilities` 协商）。
 - 插件清单 `platform` 决定可安装平台；`scripts/v3/build_matrix.py` 按目标平台改写并生成签名包、TUF 仓库与控制台资源包。
 
+## 独立版本与热更新
+
+- 每个插件拥有独立的语义化版本：清单 `version` 与 Cargo.toml 的 `package.version` 一致，不跟随宿主 workspace 版本。只有被改动的插件才需要升版、重编、重发；宿主升级不必重发未改动插件。
+- `version_epoch`（默认 0）用于一次性版本线重置。2026-12-24 起全部 28 个官方插件重基到独立版本线（`version_epoch: 1`，ai_news 1.1.0，其余 1.0.0）；从此按各自语义化规则递增。运行时宿主按 `(version_epoch, version)` 比较，更新/安装无需手工降级。
+- 独立升级：`acumen2 repo publish` 只接收本次要发的包，生成下一版 TUF targets；宿主 `update apply` 只装目标平台且已升版的包。安装写入 `state/packages.json` 后，运行中的宿主在 150ms 内检测到变化，仅热替换受影响的插件 worker（旧 worker 完成在途请求后退出，插件换代使旧任务过期），宿主 PID、Satori 连接与其他插件 worker 不变。`acumen2 rollback <id>` 与 `install --allow-downgrade` 同样走热替换。验收见 `tests/v3_versions.py`。
+
 ## Rust SDK 结构
 
 - `crates/proto`（`acumen-proto`）：帧编解码与上限、清单/配置模式/校验、语义版本、包规范化 JSON 与签名载荷。
 - `crates/sdk`（`acumen-sdk`）：`acumen_sdk::run(plugin)` 运行时：握手、并发请求/响应、取消、宿主服务调用（`PluginContext`）、后台任务。
-- 两个 crate 已改为独立版本（3.1.0）与显式依赖，可直接路径引用或作为独立仓库/包发布（`cargo package`）；不依赖宿主工作区其他成员。
+- 两个 crate 使用独立版本（当前 3.5.0，新增 Manifest.version_epoch）与显式依赖，可直接路径引用或作为独立仓库/包发布（`cargo package`）；不依赖宿主工作区其他成员。
 - 官方插件继续通过工作区按需构建：默认 `cargo build` 只建宿主，改一个插件只构建该插件；边界由 `scripts/v3/assert-boundaries.sh` 断言。
 
 ### Plugin trait 要点

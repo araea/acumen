@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "channel_info",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "频道信息",
   "summary": "查询当前会话的频道、群组、机器人账号与发送者 ID，引用消息时返回 reply_to，@ 时列出 at 段 ID",
   "tagline": "查看当前频道与会话 ID",
@@ -109,5 +109,6 @@
   "entry": "bin/acumen-channel-info",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 频道信息迁移包：频道ID/排序ID、引用与 @ ID 返回、查询面板"
+  "release_notes": "Acumen 2.0 频道信息迁移包：频道ID/排序ID、引用与 @ ID 返回、查询面板",
+  "version_epoch": 1
 }

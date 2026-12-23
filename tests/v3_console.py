@@ -173,7 +173,7 @@ models = ["demo-seed"]
         ok("auth.cookie_set_on_token_url", set_cookie.startswith(f"acumen_token={token};") and "HttpOnly" in set_cookie and "SameSite=Strict" in set_cookie, "cookie set with HttpOnly/SameSite")
         with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/api/state", headers={"Cookie": f"acumen_token={token}"})) as resp:
             cookie_state = json.loads(resp.read().decode("utf-8"))
-        ok("auth.cookie_authenticates_api", cookie_state.get("ok") is True and cookie_state["host"]["version"] == "3.4.2", cookie_state.get("host", {}).get("version"))
+        ok("auth.cookie_authenticates_api", cookie_state.get("ok") is True and cookie_state["host"]["version"] == "3.4.3", cookie_state.get("host", {}).get("version"))
         try:
             urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/api/state"), timeout=5)
             no_cookie_code = 200
@@ -431,7 +431,7 @@ models = ["demo-seed"]
 
         # 12. 新页面截图（浅/深，CDP 等待加载与动画）
         chrome = os.environ.get("CHROME") or shutil.which("chromium-browser") or shutil.which("chromium")
-        if chrome and "ACUMEN_SKIP_SHOTS" not in os.environ:
+        if chrome and os.environ.get("ACUMEN_UI_SHOTS") == "1" and "ACUMEN_SKIP_SHOTS" not in os.environ:
             shots = ROOT / "docs/v3/screenshots"; shots.mkdir(parents=True, exist_ok=True)
             env2 = os.environ.copy(); env2["CHROME"] = chrome
             shot_proc = subprocess.run([node, str(ROOT / "scripts/v3/ui_shots.mjs"), console_url, str(shots), "config", "settings", "logs", "backups", "ambient", "oai"], capture_output=True, text=True, timeout=240, env=env2)

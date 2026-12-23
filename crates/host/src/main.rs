@@ -269,6 +269,7 @@ fn cmd_list(rest: &[String]) -> Result<u32, String> {
         rows.push(serde_json::json!({
             "id": p.id,
             "version": p.version,
+            "version_epoch": p.version_epoch,
             "display_name": p.manifest.display_name,
             "features": p.features,
             "enabled": p.manifest.feature_ids().iter().map(|f| (f.clone(), cfg.plugin_enabled(f))).collect::<std::collections::BTreeMap<_, _>>(),

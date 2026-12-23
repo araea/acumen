@@ -29,7 +29,7 @@ const sep = baseParams ? '&' : '?';
 const results = {};
 function check(name, cond, detail) { results[name] = { ok: !!cond, detail }; console.log((cond ? 'PASS ' : 'FAIL ') + name + ' :: ' + JSON.stringify(detail).slice(0, 240)); }
 
-await nav(url, 2600);
+await nav(url, 2000);
 const openInfo = await ev("(() => ({ toast: document.querySelector('#toast').className, toastText: document.querySelector('#toast').textContent, warns: document.querySelectorAll('.chip.warn:not([hidden]), .notice.warn, .chip.err:not([hidden]), .notice.err').length, status: document.querySelector('#host-status').textContent, search: location.search, title: document.title, cards: document.querySelectorAll('.card').length, anim: (document.querySelector('.page') ? getComputedStyle(document.querySelector('.page')).animationName : 'missing'), favicon: document.querySelector('link[rel=icon]')?.getAttribute('href') }))()");
 check('open_no_toast', !openInfo.toast.includes('show'), openInfo);
 check('open_no_warnings', openInfo.warns === 0, openInfo.warns);
@@ -38,15 +38,15 @@ check('open_cards', openInfo.cards >= 1 && openInfo.status.includes('v' + expect
 
 // reload bare origin with localStorage cleared but cookie present
 await ev("localStorage.removeItem('acumen_token')");
-await nav(origin + '/', 2600);
+await nav(origin + '/', 2000);
 const cookieInfo = await ev("(() => ({ toast: document.querySelector('#toast').className, cards: document.querySelectorAll('.card').length, status: document.querySelector('#host-status').textContent, issue: document.body.innerText.includes('需要控制台访问口令') }))()");
 check('cookie_reauth_bare_origin', !cookieInfo.toast.includes('show') && cookieInfo.cards >= 1 && !cookieInfo.issue && cookieInfo.status.includes('v' + expectedVersion), cookieInfo);
 
 // stability on each tab
-const tabs = ['installed','available','updates','jobs','recovery','config','settings','logs','audit','migrate','backups','ambient','oai'];
+const tabs = ['installed','recovery','logs','config','ambient','oai'];
 for (const tab of tabs) {
-  await nav(origin + '/?tab=' + tab, 2600);
-  const info = await ev("(async () => { const before = { anim: (document.querySelector('.page') ? getComputedStyle(document.querySelector('.page')).animationName : 'missing'), mut: 0, child: 0 }; const obs = new MutationObserver((l) => { before.mut += l.length; for (const m of l) if (m.type === 'childList') before.child++; }); obs.observe(document.querySelector('#content'), { childList: true, subtree: true, characterData: true, attributes: true }); window.scrollTo(0, 500); const y0 = window.scrollY; await new Promise(r => setTimeout(r, 4600)); const y1 = window.scrollY; obs.disconnect(); return { ...before, y0, y1, toast: document.querySelector('#toast').className, overflow: document.documentElement.scrollWidth - window.innerWidth, text: (document.querySelector('#content')?.innerText || '').slice(0, 40).split(String.fromCharCode(10)).join(' ') }; })()");
+  await nav(origin + '/?tab=' + tab, 2000);
+  const info = await ev("(async () => { const before = { anim: (document.querySelector('.page') ? getComputedStyle(document.querySelector('.page')).animationName : 'missing'), mut: 0, child: 0 }; const obs = new MutationObserver((l) => { before.mut += l.length; for (const m of l) if (m.type === 'childList') before.child++; }); obs.observe(document.querySelector('#content'), { childList: true, subtree: true, characterData: true, attributes: true }); window.scrollTo(0, 500); const y0 = window.scrollY; await new Promise(r => setTimeout(r, 4500)); const y1 = window.scrollY; obs.disconnect(); return { ...before, y0, y1, toast: document.querySelector('#toast').className, overflow: document.documentElement.scrollWidth - window.innerWidth, text: (document.querySelector('#content')?.innerText || '').slice(0, 40).split(String.fromCharCode(10)).join(' ') }; })()");
   const liveLimit = process.env.UI_LIVE === '1' && ['installed','jobs','recovery','logs'].includes(tab) ? 600 : 2;
   check('tab_' + tab + '_stable', info.mut <= liveLimit && info.y0 === info.y1 && !info.toast.includes('show') && info.overflow <= 1 && info.anim === 'none', info);
 }

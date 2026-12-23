@@ -13,7 +13,7 @@
     {
       "name": "update.multi_platform_repo",
       "ok": true,
-      "detail": "['echo-3.0.0-linux-x86_64-native.apkg', 'echo-3.0.0-android-aarch64-termux.apkg']"
+      "detail": "['echo-3.0.0-e1-linux-x86_64-native.apkg', 'echo-3.0.0-e1-android-aarch64-termux.apkg']"
     },
     {
       "name": "update.catalog_lists_both_platforms",
@@ -41,9 +41,9 @@
       "detail": "{'apply_rc': 0, 'out': '{\\n  \"applied\": [],\\n  \"skipped\": [\\n    {\\n      \"detail\": \"unsupported protocol range 2..2\",\\n      \"id\": \"echo\",\\n      \"reason\": \"install_failed\",\\n      \"version\": \"3.0.0\"\\n    }\\n  ]\\n}\\n', 'err': ''}"
     },
     {
-      "name": "update.slow_target_over_20s_downloads",
+      "name": "update.slow_target_exceeding_timeout_succeeds",
       "ok": true,
-      "detail": "{'elapsed': 22.2, 'report': {'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.1'}], 'skipped': []}}"
+      "detail": "{'elapsed': 4.3, 'report': {'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.1'}], 'skipped': []}}"
     }
   ]
 }

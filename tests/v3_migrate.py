@@ -114,7 +114,8 @@ def main():
     ok("migrate2.config_exact_copy", (dst / "config.toml").read_text() == (src / "config.toml").read_text() and (dst / "config.toml").stat().st_mode & 0o777 == 0o600)
     ok("migrate2.data_copied", (dst / "data/plugins/echo/state.txt").read_text() == "plugin-state-keep\n" and (dst / "data/plugins/oai/config.json").exists())
     ok("migrate2.legacy_present", (dst / "data/legacy/bot.db").exists() and abs((dst / "data/legacy/bot.db").stat().st_size - (src / "data/legacy/bot.db").stat().st_size) == 0)
-    ok("migrate2.packages_and_trust", (dst / "packages/echo/3.0.0").is_dir() and (dst / "state/packages.json").exists() and (dst / "trust/root.json").exists() and (dst / "state/tuf/timestamp.json").exists())
+    echo_ver = json.loads((ROOT / "crates/plugins/echo/manifest.json").read_text())["version"]
+    ok("migrate2.packages_and_trust", (dst / f"packages/echo/{echo_ver}").is_dir() and (dst / "state/packages.json").exists() and (dst / "trust/root.json").exists() and (dst / "state/tuf/timestamp.json").exists())
     again = json.loads(ac2("migrate", "--apply", pid, "--root", dst).stdout)
     ok("migrate2.idempotent", again.get("already_applied") is True and again.get("ok") is True, again.get("already_applied"))
     ver = json.loads(ac2("migrate", "--verify", "--root", dst).stdout)

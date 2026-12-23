@@ -12,6 +12,7 @@ pub const PERMISSIONS: &[&str] = &[
 ];
 
 fn default_true() -> bool { true }
+fn is_zero_epoch(v: &u32) -> bool { *v == 0 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(default)]
@@ -19,6 +20,9 @@ pub struct Manifest {
     pub manifest_version: u32,
     pub id: String,
     pub version: String,
+    /// Monotonic line reset marker: higher epoch wins even if semver is lower.
+    #[serde(skip_serializing_if = "is_zero_epoch")]
+    pub version_epoch: u32,
     pub display_name: String,
     pub summary: String,
     pub tagline: String,

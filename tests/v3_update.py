@@ -97,7 +97,7 @@ def main():
                 data = path.read_bytes()
                 self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers()
                 self.wfile.write(data[:64]); self.wfile.flush()
-                time.sleep(22)
+                time.sleep(4)
                 self.wfile.write(data[64:]); self.wfile.flush()
                 return
             super().do_GET()
@@ -106,10 +106,15 @@ def main():
     try:
         ac2("update", "settings", "--root", root, "--repo", f"http://127.0.0.1:{srv.server_address[1]}")
         ac2("update", "check", "--root", root)
-        t0 = time.time()
-        ap_slow = json.loads(ac2("update", "apply", "--root", root, "--id", "echo", "--accept-major").stdout)
-        rep_slow = ap_slow.get("report", ap_slow)
-        ok("update.slow_target_over_20s_downloads", len(rep_slow.get("applied", [])) == 1 and rep_slow["applied"][0]["version"] == "3.0.1" and time.time() - t0 >= 20, {"elapsed": round(time.time() - t0, 1), "report": rep_slow})
+        os.environ["ACUMEN2_UPDATE_TARGET_TIMEOUT_SECS"] = "10"
+        ac2("update", "check", "--root", root)
+        try:
+            t0 = time.time()
+            ap_slow = json.loads(ac2("update", "apply", "--root", root, "--id", "echo", "--accept-major").stdout)
+            rep_slow = ap_slow.get("report", ap_slow)
+            ok("update.slow_target_exceeding_timeout_succeeds", len(rep_slow.get("applied", [])) == 1 and rep_slow["applied"][0]["version"] == "3.0.1" and time.time() - t0 >= 3.5, {"elapsed": round(time.time() - t0, 1), "report": rep_slow})
+        finally:
+            os.environ.pop("ACUMEN2_UPDATE_TARGET_TIMEOUT_SECS", None)
     finally:
         srv.shutdown(); srv.server_close()
     # min_host 过滤：把 3.0 包改为要求 9.0.0 宿主

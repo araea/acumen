@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "sticker",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "表情包",
   "summary": "引用图片或表情消息后提取原图并发送，支持 收/偷/存表情/表情转图片 指令与近期图片缓存",
   "tagline": "提取引用的表情图片",
@@ -132,5 +132,6 @@
   "entry": "bin/acumen-sticker",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 表情包迁移包：收/偷/存表情/表情转图片指令、图片缓存与面板"
+  "release_notes": "Acumen 2.0 表情包迁移包：收/偷/存表情/表情转图片指令、图片缓存与面板",
+  "version_epoch": 1
 }

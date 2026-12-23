@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "recall",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "撤回跟随",
   "summary": "回复被撤回时跟着撤回机器人发过的应答；引用任意消息发撤回指令可撤回它",
   "tagline": "跟着撤回自己的话，也能帮撤回引用消息",
@@ -103,5 +103,6 @@
   "entry": "bin/acumen-recall",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 撤回插件迁移：撤回指令与跟随撤回，状态落 kv 可跨重启"
+  "release_notes": "1.x 撤回插件迁移：撤回指令与跟随撤回，状态落 kv 可跨重启",
+  "version_epoch": 1
 }

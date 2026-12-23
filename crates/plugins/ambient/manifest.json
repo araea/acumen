@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ambient",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "群聊搭话",
   "summary": "让人格以群友身份长期待在群里：窗口记忆、判定打分后偶尔搭话，被点名或搭话指令直接回应；复用 oai 模型服务",
   "tagline": "群里那个偶尔接话的人格",
@@ -788,5 +788,6 @@
   "entry": "bin/acumen-ambient",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 群聊搭话迁移核心：每群窗口落盘、显式点名/称呼/指令直答、oai 服务判定与发言、冷却与小时限速、人格档案文件种子与旧数据读取；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）"
+  "release_notes": "1.x 群聊搭话迁移核心：每群窗口落盘、显式点名/称呼/指令直答、oai 服务判定与发言、冷却与小时限速、人格档案文件种子与旧数据读取；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）",
+  "version_epoch": 1
 }

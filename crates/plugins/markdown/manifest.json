@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "markdown",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "Markdown 转图",
   "summary": "把 Markdown 或引用消息渲染成 M3E 排版的长图，按页拆分并逐页发回",
   "tagline": "Markdown 排版成一页页长图",
@@ -157,5 +157,6 @@
   "entry": "bin/acumen-markdown",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x Markdown 转图迁移：pulldown-cmark 解析、M3E 明暗主题、按估计高度分页与截图输出"
+  "release_notes": "1.x Markdown 转图迁移：pulldown-cmark 解析、M3E 明暗主题、按估计高度分页与截图输出",
+  "version_epoch": 1
 }

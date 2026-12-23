@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "lurker",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "潜水清理",
   "summary": "查群成员多久没说话，生成带序号名单；管理员确认后分批提醒与移出，支持豁免、自动化与持久化记录",
   "tagline": "按群规清理长期潜水成员",
@@ -304,5 +304,6 @@
   "entry": "bin/acumen-lurker",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 潜水清理迁移：名单/提醒/两步移出/豁免/自动规则/面板与持久化"
+  "release_notes": "1.x 潜水清理迁移：名单/提醒/两步移出/豁免/自动规则/面板与持久化",
+  "version_epoch": 1
 }

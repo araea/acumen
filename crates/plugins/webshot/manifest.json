@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "webshot",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "网页截图",
   "summary": "群里贴出网页链接自动截一张图，或发指令手动截图；含域名忽略、手动名单与同链接去重",
   "tagline": "链接自动变成网页截图",
@@ -209,5 +209,6 @@
   "entry": "bin/acumen-webshot",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "B 站与视频站链接交给 video_parse（共享 links 路由 + claims 服务），不再误截成网页图；新增 service 权限与可选 uses video_parse"
+  "release_notes": "B 站与视频站链接交给 video_parse（共享 links 路由 + claims 服务），不再误截成网页图；新增 service 权限与可选 uses video_parse",
+  "version_epoch": 1
 }

@@ -339,7 +339,7 @@ async fn poll_aihot(ctx: &PluginContext, cfg: &Value, target: &Target) -> Result
     let limit = cfg_u64(cfg, "limit", 10).clamp(1, 50) as usize;
     fresh.truncate(limit);
     let title = cfg_str(cfg, "title", "AI 资讯");
-    let card_title = format!("⚡ {title}速报");
+    let card_title = format!("{title}速报");
     let card_enabled = cfg_bool(cfg, "card_enabled", true);
     let op_id = batch_op_id("brief", target, &fresh);
     let mut card_sent = false;

@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "song",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "点歌",
   "summary": "B 站搜歌、挑一条最贴近的结果并由视频解析取片进群；引用视频消息可导出音频文件",
   "tagline": "群里一句话点歌",
@@ -162,5 +162,6 @@
   "entry": "bin/acumen-song",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "点歌服务取片跳过时长上限并复用 video_parse 链路"
+  "release_notes": "点歌服务取片跳过时长上限并复用 video_parse 链路",
+  "version_epoch": 1
 }

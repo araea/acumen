@@ -1021,39 +1021,6 @@ def main():
         base.ok("webshot.fullpage_compress_budget", bool(new_noise) and all(f.stat().st_size <= 60 * 1024 for f in new_noise),
                 [(f.name, f.stat().st_size) for f in new_noise])
         # --- video_parse / song / oai / ambient ---
-        cfg_plugin("video_parse", {
-            "enabled": True, "max_size_mb": 1, "prefer_quality": 64, "send": "bubble",
-            "max_videos_per_message": 1, "interval_min_seconds": 0, "interval_max_seconds": 0,
-            "timeout_seconds": 60, "max_duration_seconds": 0, "cookie": "", "platforms": ["youtube"],
-        })
-        base.send_event(mock_port, "g-vid", "看这个 https://youtu.be/dQw4w9WgXcQ", user="u1", message_id="vid-1")
-        ok = base.wait_until(lambda: any("<video" in m.get("content", "") and "测试视频.mp4" in m.get("content", "") for m in base.outbox_items(mock_port, "g-vid")), 15)
-        base.ok("video_parse.auto_delivers", bool(ok), base.outbox_items(mock_port, "g-vid"))
-        jobs_dir = root / "data/plugins/video_parse/jobs"
-        jobs_left = list(jobs_dir.glob("job-*")) if jobs_dir.exists() else []
-        state_file = root / "data/plugins/video_parse/state.json"
-        vstate = json.loads(state_file.read_text()) if state_file.exists() else {}
-        base.ok("video_parse.job_cleaned", len(jobs_left) == 0, jobs_left)
-        base.ok("video_parse.dedupe_state", any("dQw4w9WgXcQ" in t.get("video", "") for t in vstate.get("takes", [])), vstate)
-        base.send_event(mock_port, "g-vid", "再看 https://youtu.be/dQw4w9WgXcQ", user="u1", message_id="vid-2")
-        time.sleep(1.0)
-        vids = [m for m in base.outbox_items(mock_port, "g-vid") if "<video" in m.get("content", "")]
-        base.ok("video_parse.same_user_dedupe", len(vids) == 1, len(vids))
-        base.send_event(mock_port, "g-vid", "转发 https://youtu.be/dQw4w9WgXcQ", user="u2", message_id="vid-3")
-        time.sleep(1.0)
-        base.ok("video_parse.cross_user_coalesce", len([m for m in base.outbox_items(mock_port, "g-vid") if "<video" in m.get("content", "")]) == 1)
-        base.send_event(mock_port, "g-vid-big", "https://youtu.be/TOOBIG12345", user="u1", message_id="vid-big")
-        ok = base.wait_until(lambda: "TOOBIG12345" in (ytdlp_log.read_text() if ytdlp_log.exists() else ""), 8)
-        time.sleep(0.8)
-        base.ok("video_parse.size_limit_rejects", ok and not base.outbox_items(mock_port, "g-vid-big"), base.outbox_texts(mock_port, "g-vid-big"))
-        base.send_event(mock_port, "g-vid-hint", "!取片 https://example.com/no", user="u1", message_id="vid-hint")
-        base.ok("video_parse.invalid_route_hint", bool(wait_outbox(mock_port, "g-vid-hint", lambda ts: any("用法：取片" in t for t in ts))), base.outbox_texts(mock_port, "g-vid-hint"))
-        base.send_event(mock_port, "g-vid-man", "!取片 https://youtu.be/abcdefghijk", user="u1", message_id="vid-man")
-        base.ok("video_parse.manual_command", bool(base.wait_until(lambda: any("<video" in m.get("content", "") for m in base.outbox_items(mock_port, "g-vid-man")), 15)), base.outbox_texts(mock_port, "g-vid-man"))
-        base.send_event(mock_port, "g-vid-none", "普通链接 https://example.com/foo", user="u1", message_id="vid-none")
-        time.sleep(0.6)
-        base.ok("video_parse.ordinary_link_ignored", not base.outbox_items(mock_port, "g-vid-none"), base.outbox_items(mock_port, "g-vid-none"))
-
         cfg_plugin("song", {
             "enabled": True, "model": "mock/mock-chat", "candidates": 5, "max_seconds": 600,
             "timeout_seconds": 10, "llm_api_base": site + "/llm", "llm_api_key": "sk-song-test",

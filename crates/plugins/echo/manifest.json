@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "echo",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "消息回显",
   "summary": "收到 echo 指令后原样回显参数，验证插件安装、热替换与回执闭环",
   "tagline": "原样回显参数",
@@ -76,5 +76,6 @@
   "entry": "bin/acumen-echo",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 首个签名原生插件"
+  "release_notes": "Acumen 2.0 首个签名原生插件",
+  "version_epoch": 1
 }

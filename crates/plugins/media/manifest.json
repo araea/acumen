@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "media",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "媒体转换",
   "summary": "把图片或视频消息里的链接提取出来，或把链接下载成图片、视频发回群里",
   "tagline": "链接与媒体互相转换",
@@ -105,5 +105,6 @@
   "entry": "bin/acumen-media",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 媒体转换迁移：链接提取、图片与视频下载发送、引用消息读取"
+  "release_notes": "1.x 媒体转换迁移：链接提取、图片与视频下载发送、引用消息读取",
+  "version_epoch": 1
 }

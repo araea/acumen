@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ai_news",
-  "version": "3.4.1",
+  "version": "1.1.0",
   "display_name": "AI 资讯",
   "summary": "定时抓取 RSS/Atom 与 AIHOT 精选资讯，支持卡片图推送、实时快报、日报周报月报、热点榜、模型榜、价格榜、额度重置提醒与引用卡片提取链接",
   "tagline": "定时抓取并推送 AI 资讯",
@@ -367,7 +367,7 @@
       "key": "card_scale",
       "label": "卡片渲染倍率",
       "kind": "float",
-      "default": 2.0,
+      "default": 3.0,
       "min": 1.0,
       "max": 3.0,
       "description": "1.0 到 3.0"
@@ -759,9 +759,10 @@
   "entry": "bin/acumen-ai-news",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 定时资讯迁移包；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）",
+  "release_notes": "卡片图视觉重构：恢复并升级 V1 M3E 排版（608px 版心、可读字阶、纸张卡面、结构化文档卡）；引用误报修复；独立语义版本 1.1.0",
   "provides": [
     "news.items"
   ],
-  "uses": []
+  "uses": [],
+  "version_epoch": 1
 }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "live_remind",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "开播提醒",
   "summary": "按群盯抖音直播间，开播与下播各连续两轮确认后推送，并可同时发本机通知",
   "tagline": "盯主播开播，状态稳了才提醒",
@@ -170,5 +170,6 @@
   "entry": "bin/acumen-live-remind",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 开播提醒迁移：两轮确认、持久化状态与通知队列、面板动作"
+  "release_notes": "1.x 开播提醒迁移：两轮确认、持久化状态与通知队列、面板动作",
+  "version_epoch": 1
 }

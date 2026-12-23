@@ -1,13 +1,13 @@
 [package]
 name = "acumen-sdk"
-version = "3.4.0"
+version = "3.5.0"
 edition = "2024"
 rust-version = "1.99"
 description = "知微 Acumen 插件 SDK：握手、并发 RPC、取消、服务调用与后台任务（按需依赖）"
 license = "MIT"
 
 [dependencies]
-acumen-proto = { path = "../proto", version = "3.1.0" }
+acumen-proto = { path = "../proto", version = "3.5.0" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "io-std"] }

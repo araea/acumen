@@ -8,7 +8,7 @@
         "toast": "toast",
         "toastText": "",
         "warns": 0,
-        "status": "v3.4.2 · 1 在线",
+        "status": "v3.4.3 · 1 在线",
         "search": "",
         "title": "知微 · 3.4",
         "cards": 5,
@@ -26,14 +26,14 @@
     },
     "open_cards": {
       "ok": true,
-      "detail": "v3.4.2 · 1 在线"
+      "detail": "v3.4.3 · 1 在线"
     },
     "cookie_reauth_bare_origin": {
       "ok": true,
       "detail": {
         "toast": "toast",
         "cards": 5,
-        "status": "v3.4.2 · 1 在线",
+        "status": "v3.4.3 · 1 在线",
         "issue": false
       }
     },
@@ -50,45 +50,6 @@
         "text": "4 已安装插件 2 常驻进程 0 进行中任务 1/1 连接在线 已安装 4 / "
       }
     },
-    "tab_available_stable": {
-      "ok": true,
-      "detail": {
-        "anim": "none",
-        "mut": 0,
-        "child": 0,
-        "y0": 0,
-        "y1": 0,
-        "toast": "toast",
-        "overflow": 0,
-        "text": "可获取 0 项 更新目录为空 在「更新」页配置 TUF 仓库并点检查更新，随后可"
-      }
-    },
-    "tab_updates_stable": {
-      "ok": true,
-      "detail": {
-        "anim": "none",
-        "mut": 0,
-        "child": 0,
-        "y0": 32,
-        "y1": 32,
-        "toast": "toast",
-        "overflow": 0,
-        "text": "更新与版本  先发不可变包再切索引；离线与坏更新不影响已装版本  通道 stab"
-      }
-    },
-    "tab_jobs_stable": {
-      "ok": true,
-      "detail": {
-        "anim": "none",
-        "mut": 0,
-        "child": 0,
-        "y0": 57,
-        "y1": 57,
-        "toast": "toast",
-        "overflow": 0,
-        "text": "后台任务 宿主持久化接收 · 绑定操作者与授权范围 · 取消/换代丢弃过期结果 "
-      }
-    },
     "tab_recovery_stable": {
       "ok": true,
       "detail": {
@@ -99,33 +60,7 @@
         "y1": 500,
         "toast": "toast",
         "overflow": 0,
-        "text": "宿主 3.4.2 PID 31752 · 已运行 1 分钟 · 生产实例 刷新诊"
-      }
-    },
-    "tab_config_stable": {
-      "ok": true,
-      "detail": {
-        "anim": "none",
-        "mut": 0,
-        "child": 0,
-        "y0": 316,
-        "y1": 316,
-        "toast": "toast",
-        "overflow": 0,
-        "text": "全部插件配置 4 个插件 · 114 个可编辑字段 · 含高级折叠与未建模键保留"
-      }
-    },
-    "tab_settings_stable": {
-      "ok": true,
-      "detail": {
-        "anim": "none",
-        "mut": 0,
-        "child": 0,
-        "y0": 500,
-        "y1": 500,
-        "toast": "toast",
-        "overflow": 0,
-        "text": "系统设置 统一编辑 config.toml；校验通过才落盘，每次保存自动生成备份"
+        "text": "宿主 3.4.3 PID 10446 · 已运行 1 分钟 · 生产实例 刷新诊"
       }
     },
     "tab_logs_stable": {
@@ -141,43 +76,17 @@
         "text": "实时日志 按时间合并所有插件与宿主日志，已脱敏；可搜索、筛选级别与来源，支持复制"
       }
     },
-    "tab_audit_stable": {
+    "tab_config_stable": {
       "ok": true,
       "detail": {
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 500,
-        "y1": 500,
+        "y0": 316,
+        "y1": 316,
         "toast": "toast",
         "overflow": 0,
-        "text": "审计记录 控制面板动作、配置修改、备份恢复与管理操作留痕（最近 300 条） 刷"
-      }
-    },
-    "tab_migrate_stable": {
-      "ok": true,
-      "detail": {
-        "anim": "none",
-        "mut": 0,
-        "child": 0,
-        "y0": 239,
-        "y1": 239,
-        "toast": "toast",
-        "overflow": 0,
-        "text": "迁移与核验 1.x / 2.x → 3.x 迁移状态与只读核验；回退会先停止服务"
-      }
-    },
-    "tab_backups_stable": {
-      "ok": true,
-      "detail": {
-        "anim": "none",
-        "mut": 0,
-        "child": 0,
-        "y0": 353,
-        "y1": 353,
-        "toast": "toast",
-        "overflow": 0,
-        "text": "配置备份 每次保存配置、设置与恢复前自动备份原 config.toml（保留最近"
+        "text": "全部插件配置 4 个插件 · 114 个可编辑字段 · 含高级折叠与未建模键保留"
       }
     },
     "tab_ambient_stable": {

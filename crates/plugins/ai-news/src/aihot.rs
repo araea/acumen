@@ -95,6 +95,18 @@ pub fn item_key(item: &Item) -> String {
     format!("title:{}", item.title)
 }
 
+pub fn category_label(slug: &str) -> &str {
+    match slug {
+        "ai-models" => "模型",
+        "ai-products" => "产品",
+        "industry" => "行业",
+        "paper" => "论文",
+        "tip" => "教程",
+        "opinion" => "观点",
+        _ => slug,
+    }
+}
+
 pub fn format_item(index: usize, item: &Item, include_summary: bool) -> String {
     let mut line = format!("{}. {}", index + 1, item.title);
     if item.alt_sources > 0 {
@@ -103,7 +115,7 @@ pub fn format_item(index: usize, item: &Item, include_summary: bool) -> String {
     line.push('\n');
     let mut meta: Vec<String> = Vec::new();
     if !item.source.is_empty() { meta.push(item.source.clone()); }
-    if !item.category.is_empty() { meta.push(item.category.clone()); }
+    if !item.category.is_empty() { meta.push(category_label(&item.category).to_string()); }
     if let Some(score) = item.score { meta.push(format!("AI 评分 {score:.0}")); }
     if !meta.is_empty() { line.push_str(&format!("   {}\n", meta.join(" · "))); }
     if include_summary && !item.summary.is_empty() {

@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "essence",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "群精华",
   "summary": "引用一条消息后加精或取消加精，查看本群精华列表，并提供声明式管理面板",
   "tagline": "群消息设精与查看",
@@ -137,5 +137,6 @@
   "entry": "bin/acumen-essence",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 群精华迁移包：加精/取消加精/精华列表与面板"
+  "release_notes": "Acumen 2.0 群精华迁移包：加精/取消加精/精华列表与面板",
+  "version_epoch": 1
 }

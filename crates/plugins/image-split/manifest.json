@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "image_split",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "图片切分",
   "summary": "按行列把一张图片均匀切成多张 PNG，像素边界精确分余数，逐张发回",
   "tagline": "一张图切成九宫格",
@@ -103,5 +103,6 @@
   "entry": "bin/acumen-image-split",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 图片切分迁移：精确边界、配置行列上限、引用消息与结果图发送"
+  "release_notes": "1.x 图片切分迁移：精确边界、配置行列上限、引用消息与结果图发送",
+  "version_epoch": 1
 }

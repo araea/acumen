@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "qr_scan",
-  "version": "3.4.0",
+  "version": "1.0.0",
   "display_name": "二维码",
   "summary": "识别图片或引用消息里的全部二维码并编号，或把文字与链接生成好扫的二维码图",
   "tagline": "扫码与生成二维码",
@@ -149,5 +149,6 @@
   "entry": "bin/acumen-qr-scan",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 二维码插件迁移：生成避免 Kanji 乱码、裸域名补全、多尺度识别与反色兜底、多码标注与引用读取"
+  "release_notes": "1.x 二维码插件迁移：生成避免 Kanji 乱码、裸域名补全、多尺度识别与反色兜底、多码标注与引用读取",
+  "version_epoch": 1
 }

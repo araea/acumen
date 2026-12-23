@@ -12,6 +12,8 @@ use std::os::unix::fs::OpenOptionsExt;
 pub struct InstalledPackage {
     pub id: String,
     pub version: String,
+    #[serde(default)]
+    pub version_epoch: u32,
     pub manifest: Manifest,
     pub package_sha256: String,
     pub file_size: u64,
@@ -199,6 +201,7 @@ pub fn check_platform_req(req: &acumen_proto::PlatformReq) -> Result<(), String>
 pub struct InstallOutcome {
     pub id: String,
     pub version: String,
+    pub version_epoch: u32,
     pub previous: Option<String>,
     pub features: Vec<String>,
     pub permissions_added: Vec<String>,
@@ -311,10 +314,11 @@ pub(crate) fn install_bytes_inner(
 
     let old = state.packages.get(&manifest.id).cloned();
     if let Some(prev) = &old {
-        if prev.version == manifest.version && prev.package_sha256 == package_sha {
+        if prev.version == manifest.version && prev.version_epoch == manifest.version_epoch && prev.package_sha256 == package_sha {
             return Ok(InstallOutcome {
                 id: manifest.id.clone(),
                 version: manifest.version.clone(),
+                version_epoch: manifest.version_epoch,
                 previous: Some(prev.version.clone()),
                 features: own_features,
                 permissions_added: vec![],
@@ -326,7 +330,7 @@ pub(crate) fn install_bytes_inner(
         }
         let new_ver = Semver::parse(&manifest.version).ok_or("invalid package version")?;
         let old_ver = Semver::parse(&prev.version).ok_or("invalid installed version")?;
-        if new_ver < old_ver && !allow_downgrade {
+        if (manifest.version_epoch < prev.version_epoch || (manifest.version_epoch == prev.version_epoch && new_ver < old_ver)) && !allow_downgrade {
             return Err(format!(
                 "拒绝降级：已装 {}，包为 {}；如确需降级请显式加 --allow-downgrade",
                 prev.version, manifest.version
@@ -435,9 +439,11 @@ pub(crate) fn install_bytes_inner(
     }
     let pkg_id = manifest.id.clone();
     let pkg_version = manifest.version.clone();
+    let pkg_epoch = manifest.version_epoch;
     let package = InstalledPackage {
         id: pkg_id.clone(),
         version: pkg_version.clone(),
+        version_epoch: pkg_epoch,
         manifest,
         package_sha256: package_sha,
         file_size: bytes.len() as u64,
@@ -454,6 +460,7 @@ pub(crate) fn install_bytes_inner(
     Ok(InstallOutcome {
         id: pkg_id,
         version: pkg_version,
+        version_epoch: pkg_epoch,
         previous,
         features: own_features,
         permissions_added,
@@ -537,17 +544,20 @@ pub fn rollback_package(
     updated.previous_versions.pop();
     updated.previous_versions.push(pkg.version.clone());
     updated.version = target.clone();
+    updated.version_epoch = manifest.version_epoch;
     updated.manifest = manifest;
     updated.source = "rollback".into();
     let features = updated.manifest.feature_ids();
     updated.features = features.clone();
     let previous = Some(pkg.version);
+    let rollback_epoch = updated.version_epoch;
     state.packages.insert(id.to_string(), updated);
     state.generation += 1;
     state.save(instance)?;
     Ok(InstallOutcome {
         id: id.to_string(),
         version: target,
+        version_epoch: rollback_epoch,
         previous,
         features,
         permissions_added: vec![],

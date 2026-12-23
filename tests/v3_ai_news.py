@@ -88,6 +88,12 @@ class SiteHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if path == "/api/v1/dailies/latest":
+            item = make_item(1, "daily", False)
+            report = {"report": {"date": "2026-12-24", "headline": "模型与产品一起加速", "overview": "今天的关键进展集中在推理效率与开发工具。", "sections": [{"label": "模型", "items": [item]}], "flashes": [make_item(2, "flash", False)]}}
+            body = json.dumps(report, ensure_ascii=False).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json; charset=utf-8"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+            return
         if path == "/api/v1/hot-topics":
             body = json.dumps({"data": []}).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
@@ -220,7 +226,7 @@ def assert_footer_visible(path, expect_min_height):
             dark_in_footer += 1
             last_dark = y
     assert dark_in_footer >= 5, f"footer text pixels missing ({dark_in_footer})"
-    assert 0 < h - last_dark <= 34, f"footer bottom padding unexpected: h={h} last_dark={last_dark}"
+    assert 0 < h - last_dark <= 56, f"footer bottom padding unexpected: h={h} last_dark={last_dark}"
     return w, h, dark_in_footer, last_dark
 
 
@@ -364,6 +370,25 @@ def main():
         res4 = data.get("result", {}) if isinstance(data, dict) else {}
         ok("reconcile.replay_no_duplicate", code == 200 and res4.get("ok") and len(h.outbox(qq_port, "175131947")) == before + 1, (code, data, len(h.outbox(qq_port, "175131947"))))
 
+        # 5b) 夜间卡片主题
+        h.action("reset_seen", {})
+        SITE["items"] = [make_item(i, "dark", False) for i in range(1, 4)]
+        h.configure(base_config(site, groups=["175131947"], card_enabled=True, card_theme="dark"))
+        before_dark = len(h.outbox(qq_port, "175131947"))
+        h.rows("UPDATE tasks SET next_run = 1 WHERE feature='ai_news' AND id LIKE 'ai_news:watch-%'")
+        dark_card = wait_until(lambda: next((m for m in h.outbox(qq_port, "175131947")[before_dark:] if "ai-news.png" in m.get("content", "")), None), 25)
+        dark_files = sorted((root / "data/plugins/ai_news/out/cards").glob("card-*.png"), key=lambda p: p.stat().st_mtime)
+        from PIL import Image
+        di = Image.open(dark_files[-1]).convert("RGB")
+        ok("card.dark_theme_background", bool(dark_card) and di.size[0] == 608 and max(di.getpixel((2, 2))) < 90, {"corner": di.getpixel((2, 2)), "size": di.size})
+        # 5c) 文档卡（ai日报）
+        h.configure(base_config(site, groups=["175131947"], card_enabled=True, card_theme="light"))
+        h.mock_event(qq_port, "175131947", "!ai日报")
+        doc_msg = wait_until(lambda: next((m for m in h.outbox(qq_port, "175131947") if "ai-news-doc.png" in m.get("content", "")), None), 20)
+        doc_files = sorted((root / "data/plugins/ai_news/out/cards").glob("doc-*.png"), key=lambda p: p.stat().st_mtime)
+        ok("doc_card.sent", bool(doc_msg) and len(doc_files) >= 1 and doc_files[-1].stat().st_size > 5000, doc_msg)
+        dd = Image.open(doc_files[-1]).convert("RGB")
+        ok("doc_card.rendered", dd.size[0] == 608 and dd.size[1] >= 520 and dd.getpixel((2, 2))[0] > 150, dd.size)
         # 6) 目标平台离线：不向另一平台兜底发送，脱敏告警并跳过
         qq_proc.terminate()
         try: qq_proc.wait(timeout=5)
