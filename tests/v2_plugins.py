@@ -25,6 +25,7 @@ PLUGINS = [
     ("repeater", "crates/plugins/repeater/manifest.json", "acumen-repeater", "repeater"),
     ("qr_scan", "crates/plugins/qr-scan/manifest.json", "acumen-qr-scan", "qr_scan"),
     ("ai_news", "crates/plugins/ai-news/manifest.json", "acumen-ai-news", "ai_news"),
+    ("markdown", "crates/plugins/markdown/manifest.json", "acumen-markdown", "markdown"),
 ]
 
 
@@ -688,6 +689,28 @@ def main():
         base.ok("news_card.command_items", bool(wait_outbox(mock_port, "g-card", lambda ts: any("卡片头条测试" in t and "第二条资讯标题" in t for t in ts))), base.outbox_texts(mock_port, "g-card")[-2:])
         base.send_event(mock_port, "g-card", "!ai热点 1", user="u1", message_id="news-hot-1")
         base.ok("news_card.command_hot_detail", bool(wait_outbox(mock_port, "g-card", lambda ts: any("热点一" in t and "热点一深度详情" in t and "事件来龙去脉摘要" in t for t in ts))), base.outbox_texts(mock_port, "g-card")[-2:])
+        # --- Markdown 转图 ---
+        cfg_plugin("markdown", {"enabled": True, "theme": "light", "width": 560, "font_size": 18,
+                                "image_scale": 1.0, "page_height": 900, "max_pages": 3, "max_chars": 5000, "keep_line_breaks": True})
+        md = "# 标题测试\n\n- 列表一\n- 列表二\n\n**粗体** 与 代码样式 和 [链接](https://example.com)\n\n| 列A | 列B |\n|---|---|\n| 1 | 2 |"
+        base.send_event(mock_port, "g-md", "!md " + md, user="u1", message_id="md-1")
+        ok = base.wait_until(lambda: any("page-1.png" in m.get("content", "") for m in base.outbox_items(mock_port, "g-md")), 15)
+        md_files = list((root / "data/plugins/markdown/out/md").glob("*/page-1.png")) if (root / "data/plugins/markdown/out/md").exists() else []
+        base.ok("markdown.render_image", bool(ok) and len(md_files) >= 1 and md_files[-1].stat().st_size > 5000, (bool(ok), [f.stat().st_size for f in md_files]))
+        if md_files:
+            raw = md_files[-1].read_bytes()
+            w, h = struct.unpack(">II", raw[16:24])
+            base.ok("markdown.png_dimensions", w == 560 and 300 <= h <= 900, (w, h))
+        base.send_event(mock_port, "g-md-q", "# 引用标题\n\n引用段落内容", user="u1", message_id="md-src-1")
+        base.send_event(mock_port, "g-md-q", "", content='<quote id="md-src-1"/>!md', user="u1", message_id="md-q-1")
+        base.ok("markdown.quoted_source", bool(base.wait_until(lambda: any("page-1.png" in m.get("content", "") for m in base.outbox_items(mock_port, "g-md-q")), 15)))
+        long_md = "\n\n".join(["## 第%d段\n\n这是一段用于分页测试的较长正文内容，包含中文与 English words 以便检查换行与分页估算。" % i for i in range(1, 41)])
+        base.send_event(mock_port, "g-md-long", "!md " + long_md, user="u1", message_id="md-long-1")
+        ok = base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-md-long") if "page-" in m.get("content", "")]) >= 3, 25)
+        pages = [m for m in base.outbox_items(mock_port, "g-md-long") if "page-" in m.get("content", "")]
+        base.ok("markdown.pagination_capped", bool(ok) and len(pages) == 3 and any("已渲染前 3 页" in t for t in base.outbox_texts(mock_port, "g-md-long")), (len(pages), base.outbox_texts(mock_port, "g-md-long")[-2:]))
+        base.send_event(mock_port, "g-md-empty", "!md", user="u1", message_id="md-empty-1")
+        base.ok("markdown.empty_usage", bool(wait_outbox(mock_port, "g-md-empty", lambda ts: any("把 Markdown 渲染成图" in t for t in ts))), base.outbox_texts(mock_port, "g-md-empty"))
     finally:
         base.cleanup_procs()
         if site_server is not None:

@@ -1,0 +1,18 @@
+[package]
+name = "acumen-markdown"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "acumen-markdown"
+path = "src/main.rs"
+
+[dependencies]
+acumen-proto.workspace = true
+acumen-sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+pulldown-cmark.workspace = true

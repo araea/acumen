@@ -1,0 +1,159 @@
+{
+  "manifest_version": 1,
+  "id": "markdown",
+  "version": "2.0.0",
+  "display_name": "Markdown 转图",
+  "summary": "把 Markdown 或引用消息渲染成 M3E 排版的长图，按页拆分并逐页发回",
+  "tagline": "Markdown 排版成一页页长图",
+  "section": "media",
+  "rank": 55,
+  "keywords": [
+    "md",
+    "markdown",
+    "渲染",
+    "转图"
+  ],
+  "commands": [
+    {
+      "name": "md",
+      "aliases": [
+        "markdown",
+        "渲染"
+      ],
+      "args": "<Markdown 内容>",
+      "note": "渲染 Markdown 为图片；引用一条消息可取其文字",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "发「md」后直接写 Markdown（可多行），或引用一条文字消息再发「md」。支持标题、列表、表格、代码块、引用；按宽度与每页高度分页，最多 max_pages 页，超出部分说明。使用宿主截图服务输出 PNG，失败会明确报错。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "send_file",
+    "message_read",
+    "screenshot",
+    "log"
+  ],
+  "features": [
+    "markdown"
+  ],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "启用 Markdown 转图"
+    },
+    {
+      "key": "theme",
+      "label": "配色",
+      "kind": "enum",
+      "default": "light",
+      "choices": [
+        "light",
+        "dark"
+      ],
+      "description": "light 或 dark"
+    },
+    {
+      "key": "width",
+      "label": "卡面宽度",
+      "kind": "int",
+      "default": 560,
+      "min": 320,
+      "max": 1200,
+      "description": "CSS 像素"
+    },
+    {
+      "key": "font_size",
+      "label": "正文字号",
+      "kind": "int",
+      "default": 18,
+      "min": 14,
+      "max": 26,
+      "description": "CSS 像素"
+    },
+    {
+      "key": "image_scale",
+      "label": "出图倍率",
+      "kind": "float",
+      "default": 2.0,
+      "min": 1.0,
+      "max": 4.0,
+      "description": "1 到 4 倍"
+    },
+    {
+      "key": "page_height",
+      "label": "每页高度",
+      "kind": "int",
+      "default": 2000,
+      "min": 600,
+      "max": 8000,
+      "description": "CSS 像素"
+    },
+    {
+      "key": "max_pages",
+      "label": "最多页数",
+      "kind": "int",
+      "default": 6,
+      "min": 1,
+      "max": 10,
+      "description": "超过不发并说明"
+    },
+    {
+      "key": "max_chars",
+      "label": "最多字符",
+      "kind": "int",
+      "default": 20000,
+      "min": 100,
+      "max": 100000,
+      "description": "单次最多渲染多少字"
+    },
+    {
+      "key": "keep_line_breaks",
+      "label": "单换行即换行",
+      "kind": "bool",
+      "default": true,
+      "description": "聊天写法：单个换行直接显示为换行"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 50,
+      "filter": {}
+    }
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-markdown",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x Markdown 转图迁移：pulldown-cmark 解析、M3E 明暗主题、按估计高度分页与截图输出"
+}

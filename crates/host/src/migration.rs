@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-const V2_FEATURES: &[(&str, &str)] = &[("echo", "echo"), ("repeater", "repeater"), ("ai_news", "ai_news"), ("help", "help"), ("gles", "gles"), ("welcome", "welcome"), ("keyword_guard", "keyword_guard"), ("anti_recall", "anti_recall"), ("stats", "stats"), ("channel_info", "channel_info"), ("group_title", "group_title"), ("essence", "essence"), ("sticker", "sticker"), ("recall", "recall"), ("autoreply", "autoreply"), ("live_remind", "live_remind"), ("media", "media"), ("image_split", "image_split"), ("gif", "gif"), ("lurker", "lurker"), ("wordcloud", "wordcloud"), ("qr_scan", "qr_scan")];
+const V2_FEATURES: &[(&str, &str)] = &[("echo", "echo"), ("repeater", "repeater"), ("ai_news", "ai_news"), ("help", "help"), ("gles", "gles"), ("welcome", "welcome"), ("keyword_guard", "keyword_guard"), ("anti_recall", "anti_recall"), ("stats", "stats"), ("channel_info", "channel_info"), ("group_title", "group_title"), ("essence", "essence"), ("sticker", "sticker"), ("recall", "recall"), ("autoreply", "autoreply"), ("live_remind", "live_remind"), ("media", "media"), ("image_split", "image_split"), ("gif", "gif"), ("lurker", "lurker"), ("wordcloud", "wordcloud"), ("qr_scan", "qr_scan"), ("markdown", "markdown")];
 const HOST_BUILTIN: &[&str] = &["meta_filter", "ctl", "console", "logger", "recorder", "help", "restart", "channel_info"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
