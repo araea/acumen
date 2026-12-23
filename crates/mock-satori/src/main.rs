@@ -236,8 +236,8 @@ async fn v1_message_delete(State(st): State<Arc<MockState>>, Json(body): Json<Va
 
 async fn v1_guild_member_get(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
     let user_id = body.get("user_id").and_then(Value::as_str).unwrap_or("");
-    let role = if user_id.starts_with("admin") || user_id == "u-admin" { "ADMIN" }
-        else if user_id.starts_with("owner") || user_id == "u-owner" { "OWNER" }
+    let role = if user_id == st.self_id || user_id.starts_with("owner") || user_id == "u-owner" { "OWNER" }
+        else if user_id.starts_with("admin") || user_id == "u-admin" { "ADMIN" }
         else { "MEMBER" };
     let guild_id = body.get("guild_id").and_then(Value::as_str).unwrap_or("");
     Json(json!({
@@ -285,7 +285,11 @@ async fn v1_guild_member_list(State(st): State<Arc<MockState>>, Json(body): Json
 async fn v1_guild_member_kick(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
     let guild = body.get("guild_id").and_then(Value::as_str).unwrap_or("").to_string();
     let user = body.get("user_id").and_then(Value::as_str).unwrap_or("").to_string();
-    st.kicked.lock().unwrap().push(json!({"guild_id": guild, "user_id": user, "permanent": body.get("permanent")}));
+    st.kicked.lock().unwrap().push(json!({"guild_id": guild.clone(), "user_id": user.clone(), "permanent": body.get("permanent")}));
+    st.members.lock().unwrap().retain(|m| {
+        let uid = m.pointer("/user/id").and_then(Value::as_str).unwrap_or("");
+        uid != user
+    });
     Json(json!([{"ok": true}]))
 }
 

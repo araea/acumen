@@ -61,6 +61,7 @@ pub async fn handle_plugin_request(
         "stats_query" => stats_query(app, worker, params),
         "member_get" => member_get(app, worker, params).await,
         "member_list" => member_list(app, worker, params).await,
+        "activity_query" => activity_query(app, worker, params),
         "notify" => notify(app, worker, params).await,
         "resource_open" => resource_open(app, worker, params),
         "resource_read" => resource_read(app, worker, params),
@@ -100,7 +101,8 @@ async fn group_action(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
     let action = params.get("action").and_then(Value::as_str).unwrap_or("");
     let group_id = params.get("group_id").and_then(Value::as_str).unwrap_or("");
     let allowed = grant.group_id.as_deref() == Some(group_id)
-        || grant.allowed_targets.iter().any(|t| t == group_id);
+        || grant.allowed_targets.iter().any(|t| t == group_id)
+        || worker.manifest.requires_permission("broadcast");
     if group_id.is_empty() || !allowed {
         return Err(ProtoError::new("cross_group_denied", "action target is outside this invocation grant"));
     }
@@ -118,7 +120,10 @@ async fn group_action(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
         }
     }
     let (method, body) = match action {
-        "kick" => ("guild.member.kick", json!({"guild_id": group_id, "user_id": user_id, "permanent": false})),
+        "kick" => {
+            let permanent = params.get("permanent").and_then(Value::as_bool).unwrap_or(false);
+            ("guild.member.kick", json!({"guild_id": group_id, "user_id": user_id, "permanent": permanent}))
+        },
         "mute" => {
             let minutes = params.get("minutes").and_then(Value::as_u64).unwrap_or(10).min(43200);
             ("guild.member.mute", json!({"guild_id": group_id, "user_id": user_id, "duration": minutes * 60 * 1000}))
@@ -657,6 +662,30 @@ fn resource_close(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result
         app.resource_handles.lock().unwrap().remove(handle);
     }
     Ok(json!({"ok": true}))
+}
+
+fn activity_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "history_read")?;
+    let grant = require_grant(app, worker, &params)?;
+    let group_id = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+        .or_else(|| grant.group_id.clone())
+        .ok_or_else(|| ProtoError::new("bad_params", "group_id required"))?;
+    let allowed = grant.group_id.as_deref() == Some(group_id.as_str())
+        || grant.allowed_targets.iter().any(|t| t == &group_id)
+        || worker.manifest.requires_permission("broadcast");
+    if !allowed {
+        return Err(ProtoError::new("cross_group_denied", "activity query outside grant group"));
+    }
+    let since = params.get("since").and_then(Value::as_i64).unwrap_or(0);
+    let until = params.get("until").and_then(Value::as_i64).unwrap_or(crate::util::now_secs() + 1);
+    let rows = app.db.query(
+        "SELECT user_id, COUNT(*), MAX(timestamp) FROM messages WHERE group_id = ? AND timestamp >= ? AND timestamp < ? AND user_id != ? GROUP BY user_id",
+        &[SqlVal::Text(group_id.clone()), SqlVal::Int(since), SqlVal::Int(until), SqlVal::Text(grant.self_id.clone())],
+    ).map_err(|e| ProtoError::new("db", e))?;
+    let activity: Vec<Value> = rows.iter().map(|r| serde_json::json!({
+        "user_id": r[0].as_str(), "count": r[1].as_i64(), "last": r[2].as_i64(),
+    })).collect();
+    Ok(serde_json::json!({"group_id": group_id, "since": since, "until": until, "activity": activity}))
 }
 
 async fn member_list(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {

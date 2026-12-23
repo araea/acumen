@@ -39,6 +39,7 @@ pub struct Notice {
 #[serde(default)]
 pub struct State {
     pub last_poll: i64,
+    pub seq: u64,
     pub rooms: BTreeMap<String, RoomState>,
     pub notices: Vec<Notice>,
 }

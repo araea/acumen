@@ -353,6 +353,10 @@ impl PluginContext {
         self.call("message_get", params).await
     }
 
+    pub async fn activity_query(&self, params: Value) -> Result<Value, ProtoError> {
+        self.call("activity_query", params).await
+    }
+
     pub async fn member_list(&self, group_id: &str, next: Option<&str>, refresh: bool) -> Result<Value, ProtoError> {
         let mut params = json!({ "group_id": group_id, "refresh": refresh });
         if let Some(next) = next { params["next"] = json!(next); }

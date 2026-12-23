@@ -1,0 +1,298 @@
+{
+  "manifest_version": 1,
+  "id": "lurker",
+  "version": "2.0.0",
+  "display_name": "潜水清理",
+  "summary": "查群成员多久没说话，生成带序号名单；管理员确认后分批提醒与移出，支持豁免、自动化与持久化记录",
+  "tagline": "按群规清理长期潜水成员",
+  "section": "group",
+  "rank": 30,
+  "keywords": [
+    "潜水",
+    "清理",
+    "不活跃",
+    "移出",
+    "群管"
+  ],
+  "commands": [
+    {
+      "name": "潜水",
+      "aliases": [
+        "潜水清理"
+      ],
+      "args": "[名单|[天数]|踢 <序号>|提醒 <序号>|确认|取消|豁免 <账号>|取消豁免 <账号>|天数 <N|默认>|记录|进度|帮助]",
+      "note": "查看或处理本群潜水成员",
+      "scope": "group",
+      "prefix": true
+    }
+  ],
+  "help_text": "查名单谁都能用；移出、提醒与改设置需群主、群管理员或 admins 名单。移出必须两步：先「潜水 踢 1-20」看计划，2 分钟内回「潜水 确认」才执行；执行前复核是否刚冒泡。配置与豁免按群可覆盖，扫描结果、计划与移出记录落入 kv，跨重启可续。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "broadcast",
+    "group_action",
+    "member_read",
+    "history_read",
+    "kv",
+    "schedule",
+    "log"
+  ],
+  "features": [
+    "lurker"
+  ],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "启用潜水清理"
+    },
+    {
+      "key": "days",
+      "label": "潜水天数",
+      "kind": "int",
+      "default": 30,
+      "min": 1,
+      "max": 3650,
+      "description": "多少天没在群里说话算潜水"
+    },
+    {
+      "key": "min_messages",
+      "label": "活跃最少条数",
+      "kind": "int",
+      "default": 1,
+      "min": 1,
+      "max": 1000,
+      "description": "统计窗口内至少说几句才算活跃；1 表示说过话就行"
+    },
+    {
+      "key": "newcomer_days",
+      "label": "新人保护天数",
+      "kind": "int",
+      "default": 0,
+      "min": 0,
+      "max": 3650,
+      "description": "进群不满这么多天不进名单；0 关闭"
+    },
+    {
+      "key": "protect_titled",
+      "label": "保护有头衔成员",
+      "kind": "bool",
+      "default": false,
+      "description": "有群头衔的人不进名单"
+    },
+    {
+      "key": "protect_level",
+      "label": "保护等级",
+      "kind": "int",
+      "default": 0,
+      "min": 0,
+      "max": 1000,
+      "description": "群等级不低于该值不进名单；0 关闭"
+    },
+    {
+      "key": "exempt",
+      "label": "豁免账号",
+      "kind": "list",
+      "default": [],
+      "description": "永远不进名单"
+    },
+    {
+      "key": "managers",
+      "label": "管理权限",
+      "kind": "enum",
+      "default": "staff",
+      "choices": [
+        "staff",
+        "admin"
+      ],
+      "description": "staff 含群主和群管理员；admin 仅 admins"
+    },
+    {
+      "key": "admins",
+      "label": "机器人管理员",
+      "kind": "list",
+      "default": [],
+      "description": "始终允许操作的账号"
+    },
+    {
+      "key": "permanent",
+      "label": "移出后禁止再次加群",
+      "kind": "bool",
+      "default": false,
+      "description": "踢出时永久拒绝"
+    },
+    {
+      "key": "list",
+      "label": "名单显示",
+      "kind": "table",
+      "default": {
+        "image": false,
+        "rows_per_image": 50,
+        "avatars": false
+      },
+      "description": "2.0 文字名单为准，image/avatars 保留兼容"
+    },
+    {
+      "key": "pace",
+      "label": "移出节奏",
+      "kind": "table",
+      "default": {
+        "interval_seconds": 4,
+        "burst": 15,
+        "rest_seconds": 40,
+        "max_per_run": 100
+      },
+      "description": "两次移出间隔、每批人数与休息时间、单次上限"
+    },
+    {
+      "key": "warn",
+      "label": "提醒",
+      "kind": "table",
+      "default": {
+        "grace_days": 3,
+        "mode": "mention",
+        "batch": 20,
+        "pause_seconds": 2,
+        "text": [
+          "{at}\\n你们在群里已经 {days} 天以上没说话了。按群规，{deadline}前还没冒泡的会被移出群聊——说句话就好，不用多～"
+        ],
+        "digest_text": [
+          "{names}\\n你们在群里已经 {days} 天以上没说话了。按群规，{deadline}前还没冒泡的会被移出群聊——说句话就好，不用多～"
+        ],
+        "private_text": [
+          "你在「{group}」已经 {days} 天以上没说话了。按群规，{deadline}前还没冒泡的会被移出群聊——说句话就好，不用多～"
+        ],
+        "escalate": false
+      },
+      "description": "提醒模式、批量、宽限期与文案"
+    },
+    {
+      "key": "auto",
+      "label": "自动清理",
+      "kind": "table",
+      "default": {
+        "enabled": false,
+        "groups": [],
+        "weekdays": [
+          1
+        ],
+        "time": "20:00",
+        "warn": true,
+        "max_kicks": 30,
+        "max_ratio": 15,
+        "announce": true,
+        "announce_text": [
+          "按群规，{count} 位 {days} 天以上没说话的成员已移出群聊：{names}。"
+        ]
+      },
+      "description": "按周/时间自动扫指定群"
+    },
+    {
+      "key": "groups",
+      "label": "每群口径",
+      "kind": "table",
+      "default": {},
+      "description": "按群覆盖 days/min_messages/newcomer_days/exempt"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "init",
+      "topics": [
+        "init"
+      ],
+      "priority": 50,
+      "filter": {}
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 35,
+      "filter": {}
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "schedule.tick"
+      ],
+      "priority": 50,
+      "filter": {}
+    }
+  ],
+  "panels": [
+    {
+      "id": "lurker_console",
+      "title": "潜水清理",
+      "kind": "declarative",
+      "description": "查看名单、计划与记录，扫描、提醒、确认移出与立即执行自动规则",
+      "actions": [
+        {
+          "id": "scan",
+          "label": "重新扫描本群",
+          "method": "scan",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "plan_kick",
+          "label": "计划移出",
+          "method": "plan",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "confirm_kick",
+          "label": "确认移出",
+          "method": "confirm",
+          "confirm": "确认移出",
+          "dangerous": true
+        },
+        {
+          "id": "warn",
+          "label": "提醒名单成员",
+          "method": "warn",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "auto_run",
+          "label": "立即执行自动规则",
+          "method": "auto",
+          "confirm": "",
+          "dangerous": false
+        }
+      ]
+    }
+  ],
+  "resources": [],
+  "entry": "bin/acumen-lurker",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x 潜水清理迁移：名单/提醒/两步移出/豁免/自动规则/面板与持久化"
+}

@@ -23,6 +23,7 @@ members = [
     "crates/plugins/media",
     "crates/plugins/image-split",
     "crates/plugins/gif",
+    "crates/plugins/lurker",
     "crates/mock-satori",
 ]
 default-members = ["crates/host"]

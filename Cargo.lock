@@ -189,6 +189,18 @@ dependencies = [
  "acumen-proto",
  "acumen-sdk",
  "async-trait",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "acumen-lurker"
+version = "2.0.0"
+dependencies = [
+ "acumen-proto",
+ "acumen-sdk",
+ "async-trait",
  "chrono",
  "serde",
  "serde_json",

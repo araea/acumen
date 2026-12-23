@@ -37,7 +37,7 @@ pub async fn deliver_notices(ctx: &PluginContext, cfg: &Config, state: &mut Stat
     notes
 }
 
-fn build_notice(cfg: &Config, rid: &str, live: bool, nickname: Option<&str>, now: i64) -> Option<Notice> {
+fn build_notice(cfg: &Config, rid: &str, live: bool, nickname: Option<&str>, now: i64, seq: u64) -> Option<Notice> {
     let mut groups: Vec<String> = Vec::new();
     let mut display = String::new();
     for target in &cfg.targets {
@@ -54,7 +54,7 @@ fn build_notice(cfg: &Config, rid: &str, live: bool, nickname: Option<&str>, now
     if text.trim().is_empty() || (groups.is_empty() && !cfg.phone_notifications) { return None; }
     let state_word = if live { "on" } else { "off" };
     Some(Notice {
-        id: format!("{}:{}:{}", rid, state_word, now), rid: rid.to_string(), live, text,
+        id: format!("{}:{}:{}:{}", rid, state_word, now, seq), rid: rid.to_string(), live, text,
         groups, phone: cfg.phone_notifications, sent_groups: Vec::new(), phone_done: !cfg.phone_notifications,
     })
 }
@@ -106,7 +106,8 @@ pub async fn run_tick(ctx: &PluginContext, cfg: &Config, force: bool) -> Value {
                         room.at = now;
                         let word = if *value { "on" } else { "off" };
                         changes.push(format!("{}:{}", rid, word));
-                        if let Some(notice) = build_notice(cfg, rid, *value, nickname.as_deref(), now) {
+                        state.seq += 1;
+                        if let Some(notice) = build_notice(cfg, rid, *value, nickname.as_deref(), now, state.seq) {
                             state.notices.push(notice);
                         }
                     } else {

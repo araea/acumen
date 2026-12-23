@@ -20,6 +20,7 @@ PLUGINS = [
     ("media", "crates/plugins/media/manifest.json", "acumen-media", "media"),
     ("image_split", "crates/plugins/image-split/manifest.json", "acumen-image-split", "image_split"),
     ("gif", "crates/plugins/gif/manifest.json", "acumen-gif", "gif"),
+    ("lurker", "crates/plugins/lurker/manifest.json", "acumen-lurker", "lurker"),
 ]
 
 
@@ -391,6 +392,107 @@ def main():
         gif_dirs = [d for d in (root / "data/plugins/gif/out").iterdir() if d.is_dir()]
         base.ok("gif.output_files_exist", len(gif_dirs) >= 1 and any(p.suffix == ".gif" for d in gif_dirs for p in d.iterdir()), [str(d.name) for d in gif_dirs])
 
+        # --- 潜水清理 ---
+        cfg_plugin("lurker", {
+            "enabled": True, "days": 30, "min_messages": 1, "newcomer_days": 7,
+            "exempt": ["u-exempt"], "managers": "staff", "admins": ["u-admin"], "permanent": False,
+            "pace": {"interval_seconds": 0, "burst": 15, "rest_seconds": 0, "max_per_run": 3},
+            "warn": {"grace_days": 0, "mode": "mention", "batch": 20, "pause_seconds": 0,
+                     "text": ["{at}\n{days}天提醒 {deadline}"], "digest_text": ["{names} {days} {deadline}"],
+                     "private_text": ["私聊 {group} {days} {deadline}"], "escalate": False},
+            "auto": {"enabled": True, "groups": ["g-lurk"], "weekdays": [], "time": "00:00", "warn": True,
+                     "max_kicks": 10, "max_ratio": 90, "announce": True, "announce_text": ["自动移出 {count} 人：{names}"]},
+        })
+        now_ms = int(time.time() * 1000)
+        def member(uid, roles, joined_days, last_days=None):
+            row = {"user": {"id": uid, "name": uid}, "nick": uid, "roles": [{"id": r, "name": r} for r in roles],
+                   "joined_at": now_ms - joined_days * 86400000, "level": 1, "title": ""}
+            if last_days is not None:
+                row["last_sent_at"] = now_ms - last_days * 86400000
+            return row
+        members = [
+            member("u-owner", ["OWNER"], 120, 1), member("u-active", ["MEMBER"], 120, None),
+            member("u2", ["MEMBER"], 90, 60), member("u3", ["MEMBER"], 90, 40),
+            member("u4", ["MEMBER"], 60, None), member("u5", ["MEMBER"], 120, 70),
+            member("u-extra", ["MEMBER"], 100, 80), member("u-auto", ["MEMBER"], 100, 75),
+            member("u-new", ["MEMBER"], 2, None), member("u-exempt", ["MEMBER"], 120, 100),
+        ]
+        code, data = base.http_json(f"http://127.0.0.1:{mock_port}/mock/members", {"members": members})
+        base.ok("lurk.members_seeded", code == 200 and data.get("count") == len(members), (code, data))
+        base.send_event(mock_port, "g-lurk", "大家好", user="u-active", message_id="lurk-active-1")
+        time.sleep(0.3)
+        base.send_event(mock_port, "g-lurk", "!潜水", user="u1", message_id="lurk-scan-1")
+        ok = wait_outbox(mock_port, "g-lurk", lambda ts: any("潜水名单" in t for t in ts))
+        base.ok("lurk.scan_lists_silent", bool(ok), base.outbox_texts(mock_port, "g-lurk"))
+        report = [t for t in base.outbox_texts(mock_port, "g-lurk") if "潜水名单" in t][-1]
+        base.ok("lurk.scan_content", all(x in report for x in ["u2", "u3", "u4", "u5", "u-extra", "u-auto"]) and "u-active" not in report and "u-owner" not in report and "u-new" not in report, report)
+        rows = db_rows("SELECT value FROM kv WHERE feature='lurker' AND key='scan:g-lurk'")
+        scan = json.loads(rows[-1][0])
+        entries = scan["entries"]
+        base.ok("lurk.scan_state", len(entries) == 6 and scan["newcomers"] == 1 and any(k == "群主与管理员" for k, v in scan["protected"]) and any(k == "豁免名单" for k, v in scan["protected"]), (len(entries), scan["newcomers"], scan["protected"]))
+        base.ok("lurk.schedule_registered", bool(base.wait_until(lambda: [t for t in cget("/api/tasks").get("tasks", []) if t["feature"] == "lurker"], 8)))
+        e1, e2, e3, e4 = entries[0], entries[1], entries[2], entries[3]
+        base.send_event(mock_port, "g-lurk", "!潜水 踢 1-2", user="u1")
+        base.ok("lurk.kick_denied_member", bool(wait_outbox(mock_port, "g-lurk", lambda ts: any("要群主或管理员" in t for t in ts))), base.outbox_texts(mock_port, "g-lurk")[-2:])
+        base.send_event(mock_port, "g-lurk", "!潜水 踢 1-2", user="u-admin", message_id="lurk-plan-1")
+        base.ok("lurk.plan_two", bool(wait_outbox(mock_port, "g-lurk", lambda ts: any("将移出 2 人" in t for t in ts))), base.outbox_texts(mock_port, "g-lurk")[-2:])
+        base.ok("lurk.plan_not_executed", len(base.mock_state(mock_port).get("kicked", [])) == 0, base.mock_state(mock_port).get("kicked"))
+        base.send_event(mock_port, "g-lurk", "!潜水 确认", user="u-admin", message_id="lurk-confirm-1")
+        ok = wait_outbox(mock_port, "g-lurk", lambda ts: any("已移出 2 人" in t for t in ts))
+        kicked = base.mock_state(mock_port).get("kicked", [])
+        base.ok("lurk.confirm_kicks_two", bool(ok) and {e1["id"], e2["id"]} <= {k["user_id"] for k in kicked}, (base.outbox_texts(mock_port, "g-lurk")[-2:], kicked))
+        base.send_event(mock_port, "g-lurk", f"!潜水 踢 {e3['no']}", user="u-admin")
+        base.ok("lurk.plan_third", bool(wait_outbox(mock_port, "g-lurk", lambda ts: any("将移出 1 人" in t for t in ts))))
+        base.send_event(mock_port, "g-lurk", "!潜水 取消", user="u-admin")
+        base.ok("lurk.cancel_plan", bool(wait_outbox(mock_port, "g-lurk", lambda ts: any("好，不移出了" in t for t in ts))) and len(base.mock_state(mock_port).get("kicked", [])) == 2)
+        base.send_event(mock_port, "g-lurk", f"!潜水 踢 {e3['no']}", user="u-admin")
+        wait_outbox(mock_port, "g-lurk", lambda ts: sum(1 for t in ts if "将移出 1 人" in t) >= 2)
+        base.send_event(mock_port, "g-lurk", "!潜水 确认", user="u-admin", message_id="lurk-confirm-2")
+        ok = wait_outbox(mock_port, "g-lurk", lambda ts: sum(1 for t in ts if "已移出 1 人" in t) >= 1)
+        kicked = base.mock_state(mock_port).get("kicked", [])
+        base.ok("lurk.confirm_third", bool(ok) and e3["id"] in {k["user_id"] for k in kicked} and len(kicked) == 3, (base.outbox_texts(mock_port, "g-lurk")[-2:], kicked))
+        base.send_event(mock_port, "g-lurk", f"!潜水 提醒 {e4['no']}", user="u-admin", message_id="lurk-warn-1")
+        ok = wait_outbox(mock_port, "g-lurk", lambda ts: any("已提醒 1 人" in t for t in ts))
+        warn_items = [m for m in base.outbox_items(mock_port, "g-lurk") if "<at id=" in m.get("content", "")]
+        base.ok("lurk.warn_mention", bool(ok) and any(f'<at id="{e4["id"]}"/>' in m.get("content", "") and "30天提醒" in m.get("content", "") for m in warn_items), warn_items)
+        rows = db_rows("SELECT value FROM kv WHERE feature='lurker' AND key='scan:g-lurk'")
+        scan_after = json.loads(rows[-1][0])
+        base.ok("lurk.warned_persisted", any(x["id"] == e4["id"] and x.get("warned", 0) > 0 for x in scan_after["entries"]), scan_after["entries"])
+        base.send_event(mock_port, "g-lurk", f"!潜水 豁免 {e4['id']}", user="u-admin")
+        base.ok("lurk.exempt_added", bool(wait_outbox(mock_port, "g-lurk", lambda ts: any("已加入豁免" in t for t in ts))), base.outbox_texts(mock_port, "g-lurk")[-2:])
+        before = len(base.outbox_texts(mock_port, "g-lurk"))
+        base.send_event(mock_port, "g-lurk", "!潜水", user="u1")
+        ok = base.wait_until(lambda: len(base.outbox_texts(mock_port, "g-lurk")) > before, 8)
+        latest = base.outbox_texts(mock_port, "g-lurk")[-1] if ok else ""
+        base.ok("lurk.exempt_removed_from_scan", bool(ok) and "潜水名单" in latest and e4["id"] not in latest and "豁免名单" in latest, latest)
+        base.send_event(mock_port, "g-lurk", "!潜水 天数 90", user="u-admin")
+        base.ok("lurk.days_override", bool(wait_outbox(mock_port, "g-lurk", lambda ts: any("潜水天数已设为 90 天" in t for t in ts))) and "90" in (db_rows("SELECT value FROM kv WHERE feature='lurker' AND key='override:g-lurk'")[-1][0]), base.outbox_texts(mock_port, "g-lurk")[-2:])
+        base.send_event(mock_port, "g-lurk", "!潜水 天数 默认", user="u-admin")
+        base.ok("lurk.days_override_reset", bool(wait_outbox(mock_port, "g-lurk", lambda ts: any("恢复默认天数" in t for t in ts))))
+        base.send_event(mock_port, "g-lurk", "!潜水 记录", user="u-admin")
+        base.ok("lurk.history", bool(wait_outbox(mock_port, "g-lurk", lambda ts: any("最近记录" in t and "kick" in t for t in ts))), base.outbox_texts(mock_port, "g-lurk")[-2:])
+        kicked_ids = {k["user_id"] for k in base.mock_state(mock_port).get("kicked", [])}
+        scan_now = json.loads(db_rows("SELECT value FROM kv WHERE feature='lurker' AND key='scan:g-lurk'")[-1][0])
+        remaining = [e for e in scan_now["entries"] if e["id"] not in kicked_ids and e["id"] != e4["id"]]
+        base.ok("lurk.remaining_two", len(remaining) == 2, [e["id"] for e in remaining])
+        rem1, rem2 = remaining[0], remaining[1]
+        view = cget("/api/plugins/lurker/panel/lurker_console?group=g-lurk")
+        base.ok("lurk.panel_view", view.get("ok") and view["data"].get("group") == "g-lurk" and view["data"].get("scan") and len(view["data"]["history"]) >= 2, view["data"].get("summary"))
+        code, data = cpost("/api/plugins/lurker/panel/lurker_console/action/plan_kick", {"params": {"group": "g-lurk", "nums": str(rem1["no"])}})
+        base.ok("lurk.panel_plan", code == 200 and data["result"].get("ok") and len(data["result"].get("plan", {}).get("targets", [])) == 1, (code, data))
+        code, data = cpost("/api/plugins/lurker/panel/lurker_console/action/confirm_kick", {"params": {"group": "g-lurk"}})
+        base.ok("lurk.panel_confirm_requires_confirm", code == 409, (code, data))
+        code, data = cpost("/api/plugins/lurker/panel/lurker_console/action/confirm_kick", {"confirm": "确认移出", "params": {"group": "g-lurk"}})
+        kicked = base.mock_state(mock_port).get("kicked", [])
+        base.ok("lurk.panel_confirm_kicks", code == 200 and data["result"].get("ok") and rem1["id"] in {k["user_id"] for k in kicked} and len(kicked) == 4, (code, data, kicked))
+        base.send_event(mock_port, "g-lurk", f"!潜水 提醒 {rem2['no']}", user="u-admin", message_id="lurk-warn-2")
+        base.ok("lurk.warn_rem2", bool(wait_outbox(mock_port, "g-lurk", lambda ts: sum(1 for t in ts if "已提醒 1 人" in t) >= 2)))
+        code, data = cpost("/api/plugins/lurker/panel/lurker_console/action/auto_run", {"params": {"group": "g-lurk"}})
+        kicked = base.mock_state(mock_port).get("kicked", [])
+        base.ok("lurk.auto_run_escalates", code == 200 and data["result"].get("ok") and rem2["id"] in {k["user_id"] for k in kicked} and len(kicked) == 5, (code, data, kicked))
+        base.ok("lurk.auto_announce", bool(wait_outbox(mock_port, "g-lurk", lambda ts: any("自动移出 1 人" in t and rem2["id"] in t for t in ts))), base.outbox_texts(mock_port, "g-lurk")[-3:])
+        history = db_rows("SELECT value FROM kv WHERE feature='lurker' AND key='history:g-lurk'")
+        base.ok("lurk.history_has_auto", bool(history) and "auto_kick" in history[-1][0], bool(history))
     finally:
         base.cleanup_procs()
         if site_server is not None:
