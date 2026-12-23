@@ -17,6 +17,25 @@ def ok(name, cond, detail=""):
         raise AssertionError(name + " " + str(detail))
 
 
+
+def host_platform():
+    import platform
+    if os.environ.get("TERMUX_VERSION") or "com.termux" in os.environ.get("PREFIX", ""):
+        return {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]}
+    sysname = platform.system().lower()
+    os_name = {"linux": "linux", "darwin": "macos", "windows": "windows"}.get(sysname, sysname)
+    arch = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(platform.machine().lower(), platform.machine().lower())
+    return {"os": os_name, "arch": arch, "abi": "native", "min_api": 0, "page_sizes": [4096], "dynamic_libs": []}
+
+
+def staged_manifest(src, dest):
+    m = json.loads(Path(src).read_text(encoding="utf-8"))
+    m["platform"] = host_platform()
+    if m["platform"]["os"] == "windows" and not m.get("entry", "").endswith(".exe"):
+        m["entry"] = m.get("entry", "") + ".exe"
+    Path(dest).write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+    return Path(dest)
+
 def ac2(*args, expect=0):
     p = subprocess.run([str(BIN / "acumen2"), *map(str, args)], cwd=ROOT, capture_output=True, text=True)
     if expect is not None and p.returncode != expect:
@@ -27,7 +46,10 @@ def ac2(*args, expect=0):
 def make_source(root):
     root.mkdir(parents=True)
     pkg = WORK / "echo.apkg"
-    ac2("pack", "--manifest", ROOT / "crates/plugins/echo/manifest.json", "--binary", BIN / "acumen-echo", "--out", pkg)
+    ROOT.mkdir(exist_ok=True)
+    mp = staged_manifest(ROOT / "crates/plugins/echo/manifest.json", WORK / "echo-manifest.json")
+    exe = "acumen-echo" + (".exe" if host_platform()["os"] == "windows" else "")
+    ac2("pack", "--manifest", mp, "--binary", BIN / exe, "--out", pkg)
     ac2("install", pkg, "--root", root)
     # 2.x-style data
     (root / "data/plugins/echo").mkdir(parents=True, exist_ok=True)

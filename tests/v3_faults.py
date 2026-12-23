@@ -17,6 +17,25 @@ def ok(name, cond, detail=""):
         raise AssertionError(name + " " + str(detail))
 
 
+
+def host_platform():
+    import platform
+    if os.environ.get("TERMUX_VERSION") or "com.termux" in os.environ.get("PREFIX", ""):
+        return {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]}
+    sysname = platform.system().lower()
+    os_name = {"linux": "linux", "darwin": "macos", "windows": "windows"}.get(sysname, sysname)
+    arch = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(platform.machine().lower(), platform.machine().lower())
+    return {"os": os_name, "arch": arch, "abi": "native", "min_api": 0, "page_sizes": [4096], "dynamic_libs": []}
+
+
+def staged_manifest(src, dest):
+    m = json.loads(Path(src).read_text(encoding="utf-8"))
+    m["platform"] = host_platform()
+    if m["platform"]["os"] == "windows" and not m.get("entry", "").endswith(".exe"):
+        m["entry"] = m.get("entry", "") + ".exe"
+    Path(dest).write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+    return Path(dest)
+
 def ac2(*args, expect=0, env=None, timeout=120):
     merged = os.environ.copy()
     if env: merged.update(env)
@@ -49,9 +68,12 @@ def manifest_for(pid, version="3.0.0", base_rel="crates/plugins/echo/manifest.js
 def pack(pid, out_dir, version="3.0.0", env=None, binary=None, base_rel="crates/plugins/echo/manifest.json"):
     out_dir.mkdir(parents=True, exist_ok=True)
     mf = out_dir / f"{pid}.json"
-    mf.write_text(json.dumps(manifest_for(pid, version, base_rel), ensure_ascii=False), encoding="utf-8")
+    manifest = manifest_for(pid, version, base_rel)
+    manifest["platform"] = host_platform()
+    mf.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     pkg = out_dir / f"{pid}.apkg"
-    ac2("pack", "--manifest", mf, "--binary", binary or (BIN / "acumen-echo"), "--out", pkg, env=env)
+    exe = "acumen-echo" + (".exe" if host_platform()["os"] == "windows" else "")
+    ac2("pack", "--manifest", mf, "--binary", binary or (BIN / exe), "--out", pkg, env=env)
     return pkg
 
 

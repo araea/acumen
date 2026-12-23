@@ -1,5 +1,6 @@
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{EventEnvelope, EventResult, Plugin, PluginContext};
+mod life;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -32,6 +33,7 @@ struct Entry {
 struct ChatState {
     recent: Vec<Entry>,
     last_spoke: i64,
+    last_gate: i64,
     spoken: Vec<i64>,
     notes: Vec<String>,
 }
@@ -63,6 +65,10 @@ struct Cfg {
     summon_command: String,
     memory_enabled: bool,
     gate_persona: String,
+    life_enabled: bool,
+    mood_enabled: bool,
+    world: Value,
+    peak: Value,
 }
 
 impl Default for Cfg {
@@ -87,6 +93,10 @@ impl Default for Cfg {
             summon_command: "/搭话".into(),
             memory_enabled: true,
             gate_persona: String::new(),
+            life_enabled: false,
+            mood_enabled: true,
+            world: json!({}),
+            peak: json!({}),
         }
     }
 }
@@ -119,6 +129,10 @@ impl Cfg {
         if let Some(s) = v.get("summon_command").and_then(Value::as_str) { cfg.summon_command = s.to_string(); }
         if let Some(b) = v.get("memory_enabled").and_then(Value::as_bool) { cfg.memory_enabled = b; }
         if let Some(s) = v.get("gate_persona").and_then(Value::as_str) { cfg.gate_persona = s.to_string(); }
+        if let Some(b) = v.get("life_enabled").and_then(Value::as_bool) { cfg.life_enabled = b; }
+        if let Some(b) = v.get("mood_enabled").and_then(Value::as_bool) { cfg.mood_enabled = b; }
+        if let Some(w) = v.get("world") { cfg.world = w.clone(); }
+        if let Some(p) = v.get("peak") { cfg.peak = p.clone(); }
         cfg
     }
     fn threshold(&self) -> i64 {
@@ -165,6 +179,22 @@ fn save_data(ctx: &PluginContext, data: &Data) {
     if let Ok(text) = serde_json::to_string_pretty(data) {
         if std::fs::write(&tmp, text).is_ok() {
             let _ = std::fs::rename(&tmp, dir.join("state.json"));
+        }
+    }
+}
+
+fn load_world(ctx: &PluginContext) -> life::WorldState {
+    std::fs::read_to_string(data_dir(ctx).join("world.json")).ok()
+        .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+fn save_world(ctx: &PluginContext, state: &life::WorldState) {
+    let dir = data_dir(ctx);
+    let _ = std::fs::create_dir_all(&dir);
+    let tmp = dir.join(format!("world.json.tmp-{}", std::process::id()));
+    if let Ok(text) = serde_json::to_string_pretty(state) {
+        if std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, dir.join("world.json"));
         }
     }
 }
@@ -311,11 +341,11 @@ impl Plugin for Ambient {
             save_data(ctx, &data);
         }
         // cooldown & hourly rate limit (explicit call skips)
-        let (recent_snapshot, notes_snapshot, last_spoke, spoken) = {
+        let (recent_snapshot, notes_snapshot, last_spoke, last_gate, spoken) = {
             let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
             let data = load_data(ctx);
             let chat = data.chats.get(&key).cloned().unwrap_or_default();
-            (chat.recent.clone(), chat.notes.clone(), chat.last_spoke, chat.spoken.clone())
+            (chat.recent.clone(), chat.notes.clone(), chat.last_spoke, chat.last_gate, chat.spoken.clone())
         };
         if !explicit {
             if cfg.cooldown_seconds > 0 && now - last_spoke < cfg.cooldown_seconds as i64 {
@@ -330,8 +360,35 @@ impl Plugin for Ambient {
                 }
             }
         }
+        let now_dt = life::now();
+        let peak_stance = life::stance(&cfg.peak, now_dt);
+        if !explicit && peak_stance == life::Stance::Asleep {
+            ctx.log("info", "高峰时段停用，跳过搭话");
+            return EventResult::default();
+        }
+        if !explicit && peak_stance == life::Stance::Dozing {
+            let (gate_gap, reply_limit) = life::doze_config(&cfg.peak);
+            if gate_gap == 0 {
+                ctx.log("info", "高峰时段休眠，仅点名/指令唤醒");
+                return EventResult::default();
+            }
+            if last_gate > 0 && now - last_gate < gate_gap as i64 {
+                return EventResult::default();
+            }
+            if reply_limit > 0 && spoken.iter().filter(|t| **t >= now - 3600).count() >= reply_limit {
+                ctx.log("info", "高峰打盹已达每小时发言上限，跳过");
+                return EventResult::default();
+            }
+            let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let mut data = load_data(ctx);
+            let chat = data.chats.entry(key.clone()).or_default();
+            chat.last_gate = now;
+            save_data(ctx, &data);
+        }
         let window = format_window(&recent_snapshot, cfg.context_turns);
-        let gate_model = if cfg.gate_model.trim().is_empty() { cfg.reply_model.clone() } else { cfg.gate_model.clone() };
+        let base_gate_model = if cfg.gate_model.trim().is_empty() { cfg.reply_model.clone() } else { cfg.gate_model.clone() };
+        let gate_model = life::swap_gate_model(&base_gate_model, &cfg.peak, peak_stance);
+        let reply_model = life::swap_reply_model(&cfg.reply_model, &cfg.peak, peak_stance);
         if !explicit {
             if gate_model.trim().is_empty() {
                 return EventResult::default();
@@ -370,6 +427,13 @@ impl Plugin for Ambient {
             system.push_str("\n\n## 记住的事\n");
             system.push_str(&notes_snapshot.iter().rev().take(20).cloned().collect::<Vec<_>>().join("\n"));
         }
+        if cfg.life_enabled && cfg.world.get("enabled").and_then(Value::as_bool).unwrap_or(false) {
+            let mut world_state = load_world(ctx);
+            life::world_tick(&mut world_state, &cfg.world, now_dt);
+            system.push_str("\n\n");
+            system.push_str(&life::world_prompt(&cfg.world, &world_state, now_dt));
+            save_world(ctx, &world_state);
+        }
         let instruction = if event.command.as_ref().is_some_and(|c| c.name == "搭话") || !explicit {
             if !text.is_empty() { format!("\n\n[系统] 群友刚才说的是：{text}\n请以你的身份自然地在群里接一句，只输出要发送的群消息正文。") }
             else { "\n\n[系统] 请以你的身份自然地在群里接一句，只输出要发送的群消息正文。".into() }
@@ -382,7 +446,7 @@ impl Plugin for Ambient {
             { "role": "user", "content": format!("最近的群聊：\n{window}\n\n请你现在要说的话：") }
         ]);
         let mut params = json!({
-            "model": cfg.reply_model,
+            "model": reply_model,
             "messages": messages,
             "thinking": cfg.thinking,
             "max_tokens": 600
@@ -411,6 +475,13 @@ impl Plugin for Ambient {
                 chat.spoken.push(now);
                 let _ = chat.notes.len();
                 save_data(ctx, &data);
+                if cfg.life_enabled || cfg.mood_enabled {
+                    let mut world_state = load_world(ctx);
+                    life::world_tick(&mut world_state, &cfg.world, now_dt);
+                    world_state.spoke_today = world_state.spoke_today.saturating_add(1);
+                    life::touch_mood(&mut world_state, if explicit { 2.5 } else { 4.0 });
+                    save_world(ctx, &world_state);
+                }
                 ctx.log("info", &format!("已搭话（{}，{} 字）", if explicit { "点名" } else { "判定通过" }, reply_text.chars().count()));
             }
             Err(error) => ctx.log("warn", &format!("搭话发送失败：{error}")),

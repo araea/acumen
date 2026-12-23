@@ -24,6 +24,25 @@ def ok(name, cond, detail=""):
         raise AssertionError(name + " " + str(detail))
 
 
+
+def host_platform():
+    import platform
+    if os.environ.get("TERMUX_VERSION") or "com.termux" in os.environ.get("PREFIX", ""):
+        return {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]}
+    sysname = platform.system().lower()
+    os_name = {"linux": "linux", "darwin": "macos", "windows": "windows"}.get(sysname, sysname)
+    arch = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(platform.machine().lower(), platform.machine().lower())
+    return {"os": os_name, "arch": arch, "abi": "native", "min_api": 0, "page_sizes": [4096], "dynamic_libs": []}
+
+
+def staged_manifest(src, dest):
+    m = json.loads(Path(src).read_text(encoding="utf-8"))
+    m["platform"] = host_platform()
+    if m["platform"]["os"] == "windows" and not m.get("entry", "").endswith(".exe"):
+        m["entry"] = m.get("entry", "") + ".exe"
+    Path(dest).write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+    return Path(dest)
+
 def free_port():
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
@@ -257,7 +276,9 @@ def main():
         ("oai", ROOT / "crates/plugins/oai/manifest.json", "acumen-oai"),
     ]:
         apkg = d / f"{pkg[0]}.apkg"
-        subprocess.run([str(BIN / "acumen2"), "pack", "--manifest", str(pkg[1]), "--binary", str(BIN / pkg[2]), "--out", str(apkg)], cwd=ROOT, check=True, capture_output=True)
+        mp = staged_manifest(pkg[1], d / f"{pkg[0]}.json")
+        exe = pkg[2] + (".exe" if host_platform()["os"] == "windows" else "")
+        subprocess.run([str(BIN / "acumen2"), "pack", "--manifest", str(mp), "--binary", str(BIN / exe), "--out", str(apkg)], cwd=ROOT, check=True, capture_output=True)
         subprocess.run([str(BIN / "acumen2"), "install", str(apkg), "--root", str(root)], cwd=ROOT, check=True, capture_output=True)
     # 先创建空配置再安装后写配置（安装会种子配置）
     make_config(root, mock_port, console_port, model_port)

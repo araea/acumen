@@ -108,9 +108,29 @@ jobs:
         run: python3 tests/v3_jobs.py
       - name: Boundary assertions
         run: bash scripts/v2/assert-boundaries.sh
+      - name: OAI web tools end-to-end
+        env:
+          PREFIX: ${{ runner.temp }}/prefix
+        run: python3 tests/v3_tools.py
+      - name: Install and fault drills
+        env:
+          PREFIX: ${{ runner.temp }}/prefix
+        run: python3 tests/v3_faults.py
+      - name: Ambient peak/world end-to-end
+        env:
+          PREFIX: ${{ runner.temp }}/prefix
+        run: python3 tests/v3_ambient.py
+      - name: Migration plan/apply/verify/rollback
+        env:
+          PREFIX: ${{ runner.temp }}/prefix
+        run: python3 tests/v3_migrate.py
       - uses: actions/upload-artifact@v4
         with:
           name: v3-results
           path: |
             docs/v3/slow-model-results.json
             docs/v3/protocol-results.json
+            docs/v3/oai-tools-results.json
+            docs/v3/fault-results.json
+            docs/v3/ambient-results.json
+            docs/v3/migrate-results.json

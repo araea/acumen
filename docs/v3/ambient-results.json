@@ -1,0 +1,24 @@
+{
+  "results": [
+    {
+      "name": "ambient.reply",
+      "ok": true,
+      "detail": "回答：好"
+    },
+    {
+      "name": "ambient.peak_swap_gate_model",
+      "ok": true,
+      "detail": "['fast', 'reply']"
+    },
+    {
+      "name": "ambient.peak_keeps_reply_without_swap_reply",
+      "ok": true,
+      "detail": "['fast', 'reply']"
+    },
+    {
+      "name": "ambient.world_state_persisted",
+      "ok": true,
+      "detail": "{'world': {'energy': 72.0, 'mood': 66.0, 'last_tick': 1790560800, 'day': '2026-09-28', 'weather': '多云', 'temp_c': 16, 'spoke_today': 1, 'initialized': True}, 'has_world_prompt': True}"
+    }
+  ]
+}
