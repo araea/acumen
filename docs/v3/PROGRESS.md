@@ -2,7 +2,7 @@
 
 更新时间：2026-12-23。基线：acumen 2.1.1（2ee2263）与生产 ~/dev/acumen2；本轮工作区 ~/dev/araea/acumen（master，向 3.0.0 推进）。
 
-## 总体进度：约 72%（核心架构/SDK/协议/迁移/界面已落地，发布与生产切换及部分高级业务在收尾）
+## 总体进度：约 84%（核心架构/SDK/协议/界面/迁移/发布与生产切换已完成；剩余主要是 1.x 遗留高级业务能力补齐与跨平台 CI 实机验收）
 
 | 范围 | 验收条件 | 进度 | 证据 |
 | --- | --- | --- | --- |
@@ -12,11 +12,11 @@
 | Rust SDK 与开发体验 | scaffold 一条命令；独立项目构建；dev --dir 热更；SDK 可独立引用 | 完成 | docs/v3/SDK.md、tests/v3_sdk_dev.py；独立 hello 冷构建 9.4s（Termux） |
 | 控制台 M3E | 五页（安装/可获取/更新/任务/恢复）+ 弹层；加载/空态/断网/失败/大字/深色/减少动效；44px 触控 | 完成首轮+复检 | res/console-v2、ui_audit.mjs 22/22、docs/v3/screenshots |
 | 可观测与回放 | dispatch/jobs/trace；离线路由 replay + 升级 diff；日志/任务留存上限；不记密钥正文 | 完成 | /api/trace、acumen2 replay、tests/v3_replay.py、jobs 14 天/5000 条留存 |
-| 跨平台与 CI | Android Termux + Linux amd64/arm64 + Windows amd64 + macOS arm64 构建矩阵；平台声明/签名包 | 进行中（代码去 Unix 硬编码 + CI 矩阵已写；本机仅 Termux 实机验收） | .github/workflows/ci.yml、scripts/v3/build_matrix.py、release-meta.json |
+| 跨平台与 CI | Android Termux + Linux amd64/arm64 + Windows amd64 + macOS arm64 构建矩阵；平台声明/签名包 | 部分完成（Termux 实机验收；代码去 Unix 硬编码、多平台仓库/平台筛选、CI 矩阵已写，其他平台待 CI 结果） | .github/workflows/ci.yml、scripts/v3/build_matrix.py、tests/v3_update.py、release-meta.json |
 | 规模与性能 | 100/300/500 启用、1000 安装；固定命中 p95 增量 ≤max(10%,2ms)；无关零调用/唤醒 | 进行中（复用 bench_scale，新增 --probes 1000/installed；待跑正式数据） | docs/v2/PERFORMANCE.md、docs/v3/PERFORMANCE.md |
 | 功能补齐 | oai 搜索/工具/卡片/语音视觉/生成/面板；ambient 世界/群管/面板；video_parse/song/autoreply/gles 缺口 | 部分（oai 房间对话已改后台任务，支持打断/追加/取消/恢复；其余高级业务仍缺） | docs/v2/PROGRESS.md 缺口清单继续有效 |
-| 2.x→3.0 迁移 | 预览/备份/幂等/校验/回退、源保护、写入后回退保护 | 完成（合成测试 + 待生产副本演练） | tests/v3_migrate.py、migrate-results.json |
-| 发布与生产切换 | v3 Release、TUF v3 独立渠道、~/dev/acumen3 + runit acumen3、隔离灰度后切换、保留回退 | 进行中 | TBD |
+| 2.x→3.0 迁移 | 预览/备份/幂等/校验/回退、源保护、写入后回退保护 | 完成（合成测试 + 生产副本演练 + 生产迁移 2.25s） | tests/v3_migrate.py、migrate-results.json、生产 state/migration2.json |
+| 发布与生产切换 | v3 Release、TUF v3 独立渠道、~/dev/acumen3 + runit acumen3、隔离演练后切换、保留回退 | 完成 | GitHub Release v3.0.0、阿里云 acumen-v3 TUF/console、runit acumen3 在线 |
 
 ## 已完成细节
 
@@ -59,3 +59,13 @@
 - 跨平台：本机仅 Android Termux aarch64 实机；Linux amd64/arm64、Windows amd64、macOS arm64 依赖 GitHub Actions 构建，尚未取得本机以外运行验收证据。
 - 1000 安装与 100/300/500/1000 启用正式规模数据、release 宿主慢模型数据待跑；生产 v3 切换、TUF v3 渠道与 GitHub Release 待发布后更新。
 - 真实 16 KiB 页设备、息屏功耗、真实 QQ/微信高并发风控仍受环境限制。
+
+
+## 七、v3.0.0 发布、生产切换与回退（2026-12-23 完成）
+
+- GitHub：master e95e277 已推送；Release https://github.com/araea/acumen/releases/tag/v3.0.0 资产：acumen2-3.0.0-termux-aarch64.gz、acumen-v3-3.0.0-offline.tar.gz（宿主+28 包+控制台资源+文档+CHANGELOG+SHA256SUMS）、acumen-v3-3.0.0-repo.tar.gz（28 不可变 targets + TUF 元数据）、acumen-sdk-3.0.0.tar.gz（独立协议/SDK/参考插件源码+文档）、notes.md、SHA256SUMS-3.0.0.txt。
+- TUF v3 独立渠道：阿里云 /var/www/bot-updates/acumen-v3（Caddy 新增隔离静态路由 @acumenV3，未改 acumen-v1/acumen-v2；旧渠道与根目录保持原样）；timestamp version=2、2.targets.json 28 个不可变 *-3.0.0-android-aarch64-termux.apkg；console/3.0.0 已上线；线上隔离实例 update check/apply 已验证新装 echo 3.0.0 成功；2.1.1 旧宿主尝试 3.0 包被清单协议 2..2 拒绝并保留旧版（tests/v3_update.py 同时覆盖同仓多平台包过滤与错平台拒绝）。
+- 生产副本演练：从运行中的 ~/dev/acumen2 生成 SQLite 备份一致的副本与 ~/dev/acumen3-rehearsal，执行 plan/apply/verify（28 包、legacy 2,992,591+14,406=3,006,997、integrity ok、28→28 安装 3.0.0、20 启用功能）；用 mock Satori 启动 v3 宿主验证连接/命令回显/legacy 查询/无 worker 错误后清理。
+- 生产切换：sv down acumen2 + down 标记并确认无进程；migrate --from ~/dev/acumen2 --plan/--apply --root ~/dev/acumen3 耗时 2.25s，verify 全过；安装 28 个 3.0.0 包与 console 3.0.0 资源，更新源切到 https://120.26.241.127/bot-updates/acumen-v3；新建 runit 服务 acumen3（ACUMEN2_HOME=~/dev/acumen3，exec release acumen2 serve --root ~/dev/acumen3）。
+- 上线后实测：两条 Satori 连接 wechat:wxid_8zxjsghrk8vz41、red:3373167460 均 online=true/events_live=true；28 包版本全部 3.0.0、20 启用功能；worker_errors=[]；真实事件持续增长（27→30 /5s，期间消息库 2130 条、回执 56）；legacy 只读查询返回 3,006,997 条（red 2,992,591 / wx 14,406）；doctor ok；console 资源版本 3.0.0（6 文件）；旧 ~/dev/acumen2 目录与 1.6GB 数据未修改。
+- 回退：sv down acumen3 并确认无 acumen3 进程；rm -f /data/data/com.termux/files/usr/var/service/acumen2/down && sv up acumen2 即回到 2.1.1（数据保留原根）；旧 1.x 回退仍是 /data/data/com.termux/files/usr/bin/acumen start（先停 acumen3/acumen2）。v3 根内 acumen2 migrate --rollback [--force] --root ~/dev/acumen3 亦可用（写入新数据后需 --force，先暂存）。
