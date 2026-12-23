@@ -1,0 +1,132 @@
+{
+  "version": "3.1.0",
+  "verified_at": 1798026992,
+  "source_commit": "4852ebe",
+  "ci": {
+    "run_id": 51319590164,
+    "attempt": 2,
+    "jobs": [
+      "linux-x86_64",
+      "linux-aarch64",
+      "windows-x86_64",
+      "macos-aarch64",
+      "protocol-jobs-linux"
+    ],
+    "all_success": true
+  },
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "production ~/dev/acumen3 running 3.1.0; rehearsal batch/doctor/verify; offline+batch install test 28/28"
+    },
+    "linux-x86_64": {
+      "status": "ci-verified",
+      "evidence": "release build+test, CI packaging + init/batch-install-28/list smoke"
+    },
+    "linux-aarch64": {
+      "status": "ci-verified",
+      "evidence": "release build+test, CI packaging + init/batch-install-28/list smoke"
+    },
+    "windows-x86_64": {
+      "status": "ci-verified",
+      "evidence": "release build+test (fixed cmd_pack --file drive colon), CI packaging + init/batch-install-28/list smoke"
+    },
+    "macos-aarch64": {
+      "status": "ci-verified",
+      "evidence": "release build+test (fixed statvfs types), CI packaging + init/batch-install-28/list smoke"
+    }
+  },
+  "host_sha256": {
+    "linux-x86_64": "f1965bbfd78ed7c3f3b7955271e59bc2973f3012d89657889e5b4429de5ad4e5",
+    "linux-aarch64": "c21f0c3fb6ad263bf070da42d0737525934ccb3585c0aebd5c99ec5733a58734",
+    "macos-aarch64": "2f32ac043d4d14fa759a59cd8e4e86ed3d883cbd5e46693fd618c2db28c43ad9",
+    "windows-x86_64": "c404b42eaadc2bc8879da7029a903bf5341b717ca3a1b107ffdaf69083018147",
+    "android-aarch64": "dbe0c78d748f6b7e804aacf0202ab05e3717b0c308d370630785c412762e39ec"
+  },
+  "packages_per_platform": {
+    "android-aarch64": 3,
+    "linux-aarch64": 28,
+    "linux-x86_64": 28,
+    "macos-aarch64": 28,
+    "windows-x86_64": 28
+  },
+  "tests": {
+    "v3_jobs": 22,
+    "v3_protocol": 32,
+    "v3_tools": 9,
+    "v3_faults": 14,
+    "v3_ambient": 4,
+    "v3_migrate": 19,
+    "v3_video_native": 6,
+    "v3_replay": 6,
+    "v3_sdk_dev": 9,
+    "v3_update": 8,
+    "v2_e2e": 58,
+    "v2_features": 57,
+    "v2_plugins": 247,
+    "v2_routing": 75,
+    "v2_page_size": 1,
+    "cargo_test_workspace": "ok"
+  },
+  "performance": {
+    "install_1000_batch_seconds": 5.645,
+    "install_1000_baseline_seconds": 325.9,
+    "speedup": 57.7
+  },
+  "tuf": {
+    "url": "https://120.26.241.127/bot-updates/acumen-v3",
+    "timestamp_version": 3,
+    "targets_version": 3,
+    "targets_total": 143,
+    "by_os": {
+      "android": 31,
+      "linux": 56,
+      "macos": 28,
+      "windows": 28
+    },
+    "console_versions": [
+      "3.0.0",
+      "3.1.0"
+    ]
+  },
+  "production": {
+    "root": "/data/data/com.termux/files/home/dev/acumen3",
+    "service": "acumen3",
+    "host": "3.1.0",
+    "changed_packages": [
+      "oai",
+      "ambient",
+      "video_parse"
+    ],
+    "packages": 28,
+    "doctor_ok": true,
+    "migrate_verify_ok": true,
+    "legacy_records": 3006997,
+    "satori_online": 2,
+    "worker_errors": [],
+    "source": "docs/v3/production-3.1.0.json"
+  },
+  "release_assets": {
+    "acumen-sdk-3.1.0.tar.gz": "d7ccd8383897edf2ba7c7ec79c0c190df23587e150b7945b5deea42a5223a184",
+    "acumen-v3-3.1.0-offline.tar.gz": "0ade0b2694c910631e380d746fb46a150ffaaa4ee942070f94430707ad419dd3",
+    "acumen-v3-3.1.0-repo.tar.gz": "8047151e650fd5301086ec0c5165eaded2be11bfa1965d5134057c72d8b2792b",
+    "acumen2-3.1.0-android-aarch64.gz": "43ae2446a0ea0da6e5129f5e70407a2af9b101a5878bb59fe4bbf0b2d6b1d971",
+    "acumen2-3.1.0-linux-aarch64.gz": "d45a5676d75fc444b9a8f5fcf5c2531bbc82163c61c4a91b65552fc6810dd70b",
+    "acumen2-3.1.0-linux-x86_64.gz": "e513cfc28c6d537b28c29c96e627a50f80f26e2492e974e78018334d02f0baad",
+    "acumen2-3.1.0-macos-aarch64.gz": "bf355973c58e098893d88bcd25ee69a5235319ab4978994ac7322cf1d75544c8",
+    "acumen2-3.1.0-windows-x86_64.gz": "d04d38467f5f1df81782fe57e84fce286d8880d5e575469f29d23479652f346c",
+    "assemble-report.json": "442507f4bd267323fca6a442edc3e9fbf07cfc85ef84be7d640677525351ad3c",
+    "notes.md": "54d968d8fad252b3db43cff6781536e2809da9f5c59b6ae32d3d7719f96ed14c"
+  },
+  "remaining_gaps": [
+    "oai terminal/file/group tool sandbox, M3E card images, speech/vision, media generation/MJ, inbox/reminders/panel",
+    "ambient management actions, reflection/learning, scheduled group scan/panel, voice/image understanding; reply still sync in on_event",
+    "video_parse Douyin/Kuaishou native parsing & real risk-control/login",
+    "song login/more sources",
+    "autoreply merged-forward bubble",
+    "gles printer app state linkage",
+    "webshot line-box gap avoidance",
+    "real 16KiB page device, screen-off long power, 100k migration, non-Android long-running real host"
+  ],
+  "release_assets_sha256_file": "986c9d9861f39dec88cf66078042428f9b0af4dc6995fc7e8ebfb6ae6873f866"
+}

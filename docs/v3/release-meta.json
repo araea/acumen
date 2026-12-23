@@ -20,25 +20,25 @@
       "os": "linux",
       "arch": "x86_64",
       "abi": "native",
-      "status": "ci-built"
+      "status": "ci-verified"
     },
     {
       "os": "linux",
       "arch": "aarch64",
       "abi": "native",
-      "status": "ci-built"
+      "status": "ci-verified"
     },
     {
       "os": "windows",
       "arch": "x86_64",
       "abi": "native",
-      "status": "ci-built"
+      "status": "ci-verified"
     },
     {
       "os": "macos",
       "arch": "aarch64",
       "abi": "native",
-      "status": "ci-built"
+      "status": "ci-verified"
     }
   ]
 }
