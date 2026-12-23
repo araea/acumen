@@ -81,7 +81,7 @@ fn free_port() -> Result<u16, String> {
     listener.local_addr().map(|a| a.port()).map_err(|e| format!("debug port addr: {e}"))
 }
 
-async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u32, max_height: u32) -> Result<FullPageShot, String> {
+async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u32, max_height: u32, format: &str, quality: u8) -> Result<FullPageShot, String> {
     // 等调试端口就绪并取页面 websocket 地址
     let mut ws_url: Option<String> = None;
     for _ in 0..120 {
@@ -126,17 +126,21 @@ async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u3
             page_height = page_height.max(h.ceil().max(1.0) as u32);
         }
     }
-    // 像素预算：限制整页位图内存（约 24M 像素）
-    let pixel_cap = (24_000_000.0 / (f64::from(width) * scale * scale)).floor().max(600.0) as u32;
+    // 像素预算：限制整页位图内存（默认约 32M 像素，可由环境覆盖）
+    let budget = std::env::var("ACUMEN2_SCREENSHOT_PIXELS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| (1_000_000.0..=120_000_000.0).contains(v)).unwrap_or(32_000_000.0);
+    let pixel_cap = (budget / (f64::from(width) * scale * scale)).floor().max(600.0) as u32;
     let capped = page_height.min(max_height).min(pixel_cap).max(min_height.min(max_height)).max(1);
     let truncated = page_height > capped;
     cdp.call("Emulation.setDeviceMetricsOverride", json!({
         "width": width, "height": capped, "deviceScaleFactor": scale, "mobile": false
     })).await?;
     tokio::time::sleep(Duration::from_millis(350)).await;
-    let shot = cdp.call("Page.captureScreenshot", json!({
-        "format": "png", "fromSurface": true, "captureBeyondViewport": true
-    })).await?;
+    let shot_params = if format == "jpeg" {
+        json!({"format": "jpeg", "quality": quality.clamp(30, 100), "fromSurface": true, "captureBeyondViewport": true})
+    } else {
+        json!({"format": "png", "fromSurface": true, "captureBeyondViewport": true})
+    };
+    let shot = cdp.call("Page.captureScreenshot", shot_params).await?;
     let data = shot.get("data").and_then(Value::as_str).ok_or_else(|| "captureScreenshot no data".to_string())?;
     let png = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| format!("decode screenshot: {e}"))?;
     Ok(FullPageShot { png, page_height, height: capped, width, truncated })
@@ -146,8 +150,15 @@ pub async fn capture(
     html: Option<&str>, url: Option<&str>, width: u32, scale: f64,
     min_height: u32, max_height: u32, timeout: Duration, cache_dir: &Path,
 ) -> Result<FullPageShot, String> {
+    capture_formatted(html, url, width, scale, min_height, max_height, "png", 90, timeout, cache_dir).await
+}
+
+pub async fn capture_formatted(
+    html: Option<&str>, url: Option<&str>, width: u32, scale: f64,
+    min_height: u32, max_height: u32, format: &str, quality: u8, timeout: Duration, cache_dir: &Path,
+) -> Result<FullPageShot, String> {
     let small = width.clamp(200, 2000);
-    let scale = scale.clamp(1.0, 3.0);
+    let scale = scale.clamp(1.0, 4.0);
     let stamp = crate::util::random_hex(6);
     let user_dir = cache_dir.join(format!("cdp-{stamp}"));
     std::fs::create_dir_all(&user_dir).map_err(|e| format!("create cdp dir: {e}"))?;
@@ -179,7 +190,7 @@ pub async fn capture(
     }
     let mut child = command.spawn().map_err(|e| format!("cannot run {bin}: {e}"))?;
     let pid = child.id().unwrap_or(0) as i32;
-    let result = tokio::time::timeout(timeout, run_cdp(port, &target, small, scale, min_height, max_height)).await;
+    let result = tokio::time::timeout(timeout, run_cdp(port, &target, small, scale, min_height, max_height, format, quality)).await;
     #[cfg(unix)]
     if pid > 0 {
         unsafe { libc::kill(-pid, libc::SIGKILL); }

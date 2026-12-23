@@ -354,13 +354,21 @@ impl Index {
         &self.init_features
     }
 
-    pub fn parse_command(&self, text: &str) -> Option<CommandMatch> {
-        let trimmed = text.trim_start();
+    fn parse_command_once(&self, trimmed: &str) -> Option<CommandMatch> {
         for prefix in &self.prefixes {
-            if prefix.is_empty() || !trimmed.starts_with(prefix.as_str()) {
+            if prefix.is_empty() {
                 continue;
             }
-            let rest = trimmed[prefix.len()..].trim_start();
+            let matched_len = if trimmed.starts_with(prefix.as_str()) {
+                prefix.len()
+            } else {
+                // 中文输入法常把半角感叹号打成全角；命令行前缀也接受同形的全角写法。
+                let wide: String = prefix.chars().map(|c| if ('!'..='~').contains(&c) {
+                    char::from_u32(c as u32 + 0xFEE0).unwrap_or(c)
+                } else { c }).collect();
+                if wide != *prefix && trimmed.starts_with(wide.as_str()) { wide.len() } else { continue; }
+            };
+            let rest = trimmed[matched_len..].trim_start();
             if rest.len() == trimmed.len() {
                 continue;
             }
@@ -395,6 +403,28 @@ impl Index {
                         prefix: None,
                         feature: route.feature.clone(),
                     });
+                }
+            }
+        }
+        None
+    }
+
+    pub fn parse_command(&self, text: &str) -> Option<CommandMatch> {
+        let trimmed = text.trim_start();
+        if let Some(found) = self.parse_command_once(trimmed) {
+            return Some(found);
+        }
+        // 微信里 @ 机器人后接指令（或引用回复自带的「@昵称 」）：逐段越过 @ 开头的显示名再试。
+        if trimmed.starts_with('@') {
+            let mut tail = trimmed.trim_start_matches('@').trim_start();
+            for _ in 0..6 {
+                if tail.is_empty() { break; }
+                if let Some(found) = self.parse_command_once(tail) {
+                    return Some(found);
+                }
+                match tail.split_once(char::is_whitespace) {
+                    Some((_, next)) => tail = next.trim_start(),
+                    None => break,
                 }
             }
         }

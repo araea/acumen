@@ -21,6 +21,9 @@ pub trait Plugin: Send + Sync + 'static {
 
     async fn on_notify(&self, _ctx: &PluginContext, _event: &str, _data: Value) {}
 
+    /// 宿主热更新插件配置后调用（可选）：用于重新登记定时任务等。
+    async fn on_config_changed(&self, _ctx: &PluginContext, _config: Value) {}
+
     /// 后台任务（宿主已明确接收并持久化）；返回 { "ok": true, "result": ... } 或错误。
     async fn on_job(&self, _ctx: &PluginContext, _job: JobEnvelope) -> Result<Value, ProtoError> {
         Err(ProtoError::new("unsupported", "background jobs not supported"))

@@ -95,6 +95,8 @@ pub async fn handle_plugin_request(
         "stats_query" => stats_query(app, worker, params),
         "member_get" => member_get(app, worker, params).await,
         "member_list" => member_list(app, worker, params).await,
+        "satori_logins" => satori_logins(app, worker, params),
+        "directory_query" => directory_query(app, worker, params).await,
         "activity_query" => activity_query(app, worker, params),
         "text_corpus" => text_corpus(app, worker, params),
         "notify" => notify(app, worker, params).await,
@@ -295,9 +297,24 @@ fn schedule_set(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<V
     let full_id = format!("{}:{}", worker.feature, id);
     let next_run = crate::util::now_secs() + every as i64;
     let now = crate::util::now_secs();
+    let requested_login = params.get("login_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let task_login = match requested_login {
+        Some(login) if login != grant.login_id => {
+            if grant.topic != "init" && !worker.manifest.requires_permission("broadcast") {
+                return Err(ProtoError::new("cross_scope_denied", "schedule login outside grant"));
+            }
+            let exists = app.satori.connections.read().unwrap().contains_key(&login);
+            if !exists {
+                grant.login_id.clone()
+            } else {
+                login
+            }
+        }
+        _ => grant.login_id.clone(),
+    };
     app.db.execute(
         "INSERT INTO tasks(id, plugin_id, feature, generation, login_id, channel_id, payload, every_seconds, next_run, active, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(id) DO UPDATE SET generation=excluded.generation, login_id=excluded.login_id, channel_id=excluded.channel_id, payload=excluded.payload, every_seconds=excluded.every_seconds, next_run=excluded.next_run, active=1, updated_at=excluded.updated_at",
-        &[SqlVal::Text(full_id.clone()), SqlVal::Text(worker.package_id.clone()), SqlVal::Text(worker.feature.clone()), SqlVal::Int(worker.generation as i64), SqlVal::Text(grant.login_id.clone()), SqlVal::Text(channel), SqlVal::Text(payload_text), SqlVal::Int(every as i64), SqlVal::Int(next_run), SqlVal::Int(now), SqlVal::Int(now)],
+        &[SqlVal::Text(full_id.clone()), SqlVal::Text(worker.package_id.clone()), SqlVal::Text(worker.feature.clone()), SqlVal::Int(worker.generation as i64), SqlVal::Text(task_login), SqlVal::Text(channel), SqlVal::Text(payload_text), SqlVal::Int(every as i64), SqlVal::Int(next_run), SqlVal::Int(now), SqlVal::Int(now)],
     ).map_err(|e| ProtoError::new("db", e))?;
     Ok(json!({"id": id, "next_run": next_run}))
 }
@@ -520,9 +537,19 @@ async fn http_download(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
     let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(120_000).clamp(1000, 180_000);
     let client = crate::http::builder().timeout(Duration::from_millis(timeout_ms)).redirect(reqwest::redirect::Policy::none()).build()
         .map_err(|e| ProtoError::new("http", e.to_string()))?;
+    let method = allowed_method(params.get("method").and_then(Value::as_str).unwrap_or("GET"))?;
+    let body = params.get("body").and_then(Value::as_str).map(str::to_string);
+    if let Some(body) = &body {
+        if body.len() > 2 * 1024 * 1024 {
+            return Err(ProtoError::new("bad_params", "request body exceeds 2 MiB"));
+        }
+    }
     let mut current = url.clone();
     for _ in 0..6 {
-        let req = apply_headers(client.get(current.clone()), &params);
+        let mut req = apply_headers(client.request(method.clone(), current.clone()), &params);
+        if let Some(body) = &body {
+            req = req.body(body.clone());
+        }
         let response = cancellable(app, &grant, req.send()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
         let status = response.status().as_u16();
         let headers = header_map(&response);
@@ -833,6 +860,62 @@ fn activity_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result
     Ok(serde_json::json!({"group_id": group_id, "since": since, "until": until, "activity": activity}))
 }
 
+fn satori_logins(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "satori_read")?;
+    let _grant = require_grant(app, worker, &params)?;
+    let connections: Vec<Value> = app.satori.connections.read().unwrap().values().map(|c| json!({
+        "login_id": c.login_id, "platform": c.platform, "adapter": c.adapter, "self_id": c.self_id,
+        "online": c.online.load(Ordering::Relaxed), "events_live": c.events_live.load(Ordering::Relaxed),
+        "connected_at": c.connected_at.load(Ordering::Relaxed), "last_pong": c.last_pong.load(Ordering::Relaxed),
+    })).collect();
+    Ok(json!({"connections": connections}))
+}
+
+async fn directory_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "satori_read")?;
+    let grant = require_grant(app, worker, &params)?;
+    let action = params.get("action").and_then(Value::as_str).unwrap_or("");
+    let (method, body) = match action {
+        "contacts" => {
+            let query = params.get("query").and_then(Value::as_str).unwrap_or("").to_string();
+            ("internal/contact.search", json!({"query": query}))
+        }
+        "recent" => ("internal/conversation.list", json!({})),
+        "members" => {
+            let group = params.get("group").and_then(Value::as_str).unwrap_or("").to_string();
+            if group.is_empty() {
+                return Err(ProtoError::new("bad_params", "group required"));
+            }
+            let mut body = json!({"guild_id": group});
+            if let Some(next) = params.get("next").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                body["next"] = json!(next);
+            }
+            ("guild.member.list", body)
+        }
+        other => return Err(ProtoError::new("bad_params", format!("unknown directory action {other}"))),
+    };
+    let candidates: Vec<(String, String)> = app.satori.connections.read().unwrap().values()
+        .filter(|c| c.platform == "wechat" && (c.events_live.load(Ordering::Relaxed) || c.online.load(Ordering::Relaxed)))
+        .map(|c| (c.login_id.clone(), c.adapter.clone()))
+        .collect();
+    let login_id = if candidates.len() == 1 {
+        candidates[0].0.clone()
+    } else if candidates.len() > 1 {
+        let wx: Vec<_> = candidates.iter().filter(|(_, adapter)| adapter.contains("wx")).collect();
+        if wx.len() == 1 {
+            wx[0].0.clone()
+        } else {
+            return Err(ProtoError::new("multiple_accounts", "登录了多个微信账号，无法确定发送账号"));
+        }
+    } else {
+        return Err(ProtoError::new("not_connected", "微信暂未连接；连上后这里就能按名字找人和群"));
+    };
+    match app.satori.call_api(&login_id, method, body).await {
+        Ok(value) => Ok(value),
+        Err(error) => Err(ProtoError::new(if error.ambiguous { "action_unknown" } else { "action_failed" }, error.message)),
+    }
+}
+
 async fn member_list(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     require_perm(worker, "member_read")?;
     let grant = require_grant(app, worker, &params)?;
@@ -885,7 +968,9 @@ async fn screenshot_full_page(app: &Arc<App>, worker: &Arc<Worker>, params: &Val
         }
     }
     let width = params.get("width").and_then(Value::as_u64).unwrap_or(608).clamp(200, 2000) as u32;
-    let scale = params.get("scale").and_then(Value::as_f64).unwrap_or(1.0).clamp(1.0, 3.0);
+    let scale = params.get("scale").and_then(Value::as_f64).unwrap_or(1.0).clamp(1.0, 4.0);
+    let image_format = if params.get("format").and_then(Value::as_str) == Some("jpeg") { "jpeg" } else { "png" };
+    let quality = params.get("quality").and_then(Value::as_u64).unwrap_or(90).clamp(30, 100) as u8;
     let min_height = params.get("min_height").and_then(Value::as_u64).or_else(|| params.get("height").and_then(Value::as_u64)).unwrap_or(800).clamp(200, 30_000) as u32;
     let max_height = params.get("max_height").and_then(Value::as_u64).unwrap_or(30_000).clamp(600, 60_000) as u32;
     let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(25_000).clamp(1000, 45_000);
@@ -900,19 +985,21 @@ async fn screenshot_full_page(app: &Arc<App>, worker: &Arc<Worker>, params: &Val
     let data_dir = app.instance.plugin_data_dir(&worker.feature);
     let cache_dir = data_dir.join("cache");
     std::fs::create_dir_all(&cache_dir).map_err(|e| ProtoError::new("io", format!("create cache: {e}")))?;
-    let shot = crate::cdp_shot::capture(
+    let shot = crate::cdp_shot::capture_formatted(
         if validated_url.is_some() { None } else { html }, validated_url.as_deref(),
-        width, scale, min_height, max_height, Duration::from_millis(timeout_ms), &cache_dir,
+        width, scale, min_height, max_height, image_format, quality, Duration::from_millis(timeout_ms), &cache_dir,
     ).await.map_err(|e| {
         if e.contains("timed out") { ProtoError::new("screenshot_timeout", e) } else { ProtoError::new("screenshot_failed", e) }
     })?;
-    let raw_rel = format!("cache/full-{}.png", crate::util::random_hex(8));
+    let ext = if image_format == "jpeg" { "jpg" } else { "png" };
+    let raw_rel = format!("cache/full-{}.{ext}", crate::util::random_hex(8));
     let raw_path = safe_path_join(&data_dir, &raw_rel)?;
     std::fs::write(&raw_path, &shot.png).map_err(|e| ProtoError::new("io", format!("write screenshot: {e}")))?;
     Ok(json!({
         "ok": true, "full_page": true, "raw_path": raw_rel, "bytes": shot.png.len(),
         "width": shot.width, "height": shot.height, "page_height": shot.page_height,
-        "truncated": shot.truncated, "scale": scale,
+        "truncated": shot.truncated, "scale": scale, "format": image_format,
+        "mime": if image_format == "jpeg" { "image/jpeg" } else { "image/png" },
     }))
 }
 

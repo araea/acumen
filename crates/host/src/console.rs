@@ -411,12 +411,12 @@ async fn api_panel_get(State(st): State<Arc<ConsoleState>>, Path((id, panel)): P
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("package {id} is not installed")))?;
     let decl = pkg.manifest.panels.iter().find(|p| p.id == panel).cloned()
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("panel {panel} is not declared")))?;
-    if decl.kind == "resource" {
-        return Ok(Json(json!({"ok": true, "panel": decl, "data": {}, "resource": decl.resource})));
-    }
     let feature = pkg.manifest.feature_ids().into_iter().next().ok_or_else(|| (StatusCode::BAD_REQUEST, "package has no feature".into()))?;
     let entry = st.app.index().features.get(&feature).cloned().ok_or_else(|| (StatusCode::NOT_FOUND, "feature not indexed".into()))?;
     if !entry.enabled {
+        if decl.kind == "resource" {
+            return Ok(Json(json!({"ok": true, "panel": decl, "data": {}, "resource": decl.resource})));
+        }
         return Err((StatusCode::BAD_REQUEST, "feature is disabled or misconfigured".into()));
     }
     let worker = st.app.supervisor.ensure(&st.app, &feature).await.map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
@@ -427,6 +427,10 @@ async fn api_panel_get(State(st): State<Arc<ConsoleState>>, Path((id, panel)): P
     }
     let result = worker.call("panel_get", json!({"token": token, "panel": panel, "params": Value::Object(params)}), 10_000).await;
     st.app.revoke_grant(&token);
+    if decl.kind == "resource" {
+        let data = result.unwrap_or_else(|_| json!({}));
+        return Ok(Json(json!({"ok": true, "panel": decl, "data": data, "resource": decl.resource})));
+    }
     match result {
         Ok(data) => Ok(Json(json!({"ok": true, "panel": decl, "data": data}))),
         Err(error) => Err((StatusCode::BAD_GATEWAY, error.to_string())),

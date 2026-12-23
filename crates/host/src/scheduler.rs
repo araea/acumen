@@ -76,10 +76,18 @@ pub async fn run_scheduler(app: Arc<App>) {
                 }
                 let mut conn = app2.satori.connections.read().unwrap().get(&login_id).cloned();
                 if conn.is_none() {
-                    // 后台任务绑定的登录可能还没连上或任务在 init 时登记；落到任意一条在线连接。
-                    let fallback = app2.satori.connections.read().unwrap().values()
-                        .find(|c| c.online.load(Ordering::Relaxed)).cloned()
-                        .or_else(|| app2.satori.connections.read().unwrap().values().next().cloned());
+                    // 后台任务绑定的登录可能还没连上或任务在 init 时登记；微信目标优先落到微信在线连接。
+                    let looks_wechat = channel_id.starts_with("wxid_") || channel_id.ends_with("@chatroom");
+                    let fallback = {
+                        let connections = app2.satori.connections.read().unwrap();
+                        let prefer = || connections.values().filter(|c| c.platform == "wechat" && c.online.load(Ordering::Relaxed))
+                            .max_by_key(|c| c.adapter.contains("wx")).cloned();
+                        if looks_wechat {
+                            prefer().or_else(|| connections.values().find(|c| c.online.load(Ordering::Relaxed)).cloned())
+                        } else {
+                            connections.values().find(|c| c.online.load(Ordering::Relaxed)).cloned().or_else(prefer)
+                        }
+                    };
                     if let Some(c) = fallback {
                         login_id = c.login_id.clone();
                         conn = Some(c);

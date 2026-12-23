@@ -46,7 +46,7 @@ pub fn by_idem(app: &App, idem_key: &str) -> Option<Value> {
     if idem_key.is_empty() {
         return None;
     }
-    let sql = format!("SELECT {RECEIPT_COLS} FROM receipts WHERE idem_key = ? LIMIT 1");
+    let sql = format!("SELECT {RECEIPT_COLS} FROM receipts WHERE idem_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1");
     let rows = app.db.query(&sql, &[SqlVal::Text(idem_key.to_string())]).ok()?;
     rows.first().and_then(|r| row_to_json(r))
 }
@@ -158,17 +158,47 @@ pub fn begin_receipt(
     op_id: &str,
     idem: &str,
 ) -> Result<(String, Option<Value>), ProtoError> {
+    let mut retry_id: Option<String> = None;
     if !idem.is_empty() {
         if let Some(existing) = by_idem(app, idem) {
             let id = existing.get("receipt_id").and_then(Value::as_str).unwrap_or("").to_string();
-            return Ok((id, Some(existing)));
+            // 明确失败（send_failed / upload failed）的同幂等键可以重试：复用回执行重新置 pending
+            // 再发一次；已发送或回执不明确的仍按原回执返回，不重复发消息。
+            if existing.get("status").and_then(Value::as_str) == Some("failed") && !id.is_empty() {
+                retry_id = Some(id);
+            } else {
+                return Ok((id, Some(existing)));
+            }
         }
     }
-    let receipt_id = format!("rc-{}", random_hex(10));
+    let retrying = retry_id.is_some();
+    let receipt_id = retry_id.unwrap_or_else(|| format!("rc-{}", random_hex(10)));
     let now = now_secs();
     let now_ms_value = now_ms();
     let actor_json = serde_json::to_string(&grant.actor).unwrap_or_default();
     let chain_json = serde_json::to_string(&grant.actor.call_chain).unwrap_or_default();
+    if retrying {
+        app.db.execute(
+            "UPDATE receipts SET status='pending', generation=?, channel_id=?, group_id=?, login_id=?, platform=?, self_id=?, actor=?, call_chain=?, message_ids='[]', detail='', text=?, reply_to=?, sent_after_ms=?, reconcile_attempts=0, next_reconcile=0, resolved_at=0, created_at=?, updated_at=? WHERE receipt_id=?",
+            &[
+                SqlVal::Int(worker.generation as i64),
+                SqlVal::Text(target.channel.clone()),
+                SqlVal::Text(target.group_id.clone().unwrap_or_default()),
+                SqlVal::Text(grant.login_id.clone()),
+                SqlVal::Text(grant.platform.clone()),
+                SqlVal::Text(grant.self_id.clone()),
+                SqlVal::Text(actor_json),
+                SqlVal::Text(chain_json),
+                SqlVal::Text(text.to_string()),
+                SqlVal::Text(reply_to.unwrap_or("").to_string()),
+                SqlVal::Int(now_ms_value as i64),
+                SqlVal::Int(now),
+                SqlVal::Int(now),
+                SqlVal::Text(receipt_id.clone()),
+            ],
+        ).map_err(|e| ProtoError::new("db", e))?;
+        return Ok((receipt_id, None));
+    }
     let changes = app.db.execute(
         "INSERT OR IGNORE INTO receipts(receipt_id, op_id, idem_key, plugin_id, feature, generation, channel_id, group_id, login_id, platform, self_id, actor, call_chain, status, message_ids, detail, text, reply_to, sent_after_ms, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         &[
@@ -415,9 +445,33 @@ pub async fn reconcile_loop(app: Arc<App>) {
     }
 }
 
+pub fn effective_grant(app: &App, worker: &Arc<Worker>, grant: &Grant, params: &Value) -> Result<Grant, ProtoError> {
+    let Some(login_id) = params.get("login_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+        return Ok(grant.clone());
+    };
+    if login_id == grant.login_id {
+        return Ok(grant.clone());
+    }
+    if !worker.manifest.requires_permission("broadcast") {
+        return Err(ProtoError::new("permission_denied", "explicit login_id requires broadcast permission"));
+    }
+    let conn = app.satori.connections.read().unwrap().get(login_id).cloned()
+        .ok_or_else(|| ProtoError::new("not_connected", format!("login {login_id} is not connected")))?;
+    if !conn.online.load(Ordering::Relaxed) && !conn.events_live.load(Ordering::Relaxed) {
+        return Err(ProtoError::new("not_connected", format!("login {login_id} is offline")));
+    }
+    let mut next = grant.clone();
+    next.login_id = conn.login_id.clone();
+    next.platform = conn.platform.clone();
+    next.adapter = conn.adapter.clone();
+    next.self_id = conn.self_id.clone();
+    Ok(next)
+}
+
 pub async fn send_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     crate::services::require_perm(worker, "send_message")?;
     let grant = crate::services::require_grant(app, worker, &params)?;
+    let grant = effective_grant(app, worker, &grant, &params)?;
     let raw_text = params.get("text").and_then(Value::as_str).unwrap_or("").to_string();
     let content = params.get("content").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);
     let text = if content.is_some() { content.clone().unwrap_or_default() } else { raw_text.clone() };
@@ -455,7 +509,7 @@ pub async fn send_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -
             Ok(value)
         }
         Err(error) => {
-            if error.ambiguous {
+            if error.ambiguous && !strict_http_failed(&params, &error.message) {
                 let next = now_ms() as i64 + 1200;
                 let _ = mark(app, &receipt_id, "unknown", &[], &error.message, false, next);
                 Err(ProtoError::new("send_unknown", format!("{} (receipt {receipt_id})", error.message)))
@@ -503,6 +557,13 @@ fn dispatch_sent(
     }
 }
 
+/// 明确拒收的 HTTP 状态（429/503）：插件显式声明 strict_http_failure 时按失败处理，
+/// 可马上用同幂等键重试；未声明的调用仍按回执不明确处理，绝不冒重复发送风险。
+fn strict_http_failed(params: &Value, message: &str) -> bool {
+    params.get("strict_http_failure").and_then(Value::as_bool).unwrap_or(false)
+        && (message.contains("HTTP 503") || message.contains("HTTP 429"))
+}
+
 fn xml_attr_escape(input: &str) -> String {
     input.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
@@ -510,6 +571,7 @@ fn xml_attr_escape(input: &str) -> String {
 pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     crate::services::require_perm(worker, "send_file")?;
     let grant = crate::services::require_grant(app, worker, &params)?;
+    let grant = effective_grant(app, worker, &grant, &params)?;
     let rel = params.get("path").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "path required"))?;
     if !acumen_proto::safe_relative_path(rel) {
         return Err(ProtoError::new("bad_params", "unsafe file path"));
@@ -573,7 +635,7 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
             Ok(value)
         }
         Err(error) => {
-            if error.ambiguous {
+            if error.ambiguous && !strict_http_failed(&params, &error.message) {
                 let next = now_ms() as i64 + 1200;
                 let _ = mark(app, &receipt_id, "unknown", &[], &error.message, false, next);
                 Err(ProtoError::new("send_unknown", format!("{} (receipt {receipt_id})", error.message)))

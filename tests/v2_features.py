@@ -246,7 +246,8 @@ def main():
         pkg_files = {}
         for folder, manifest_rel, binary in PLUGINS:
             out = pkg_dir / f"{folder}.apkg"
-            ac2("pack", "--manifest", ROOT / manifest_rel, "--binary", BIN / binary, "--out", out)
+            extra = ["--file", "crates/plugins/gles/res/gles.html:res/gles.html"] if folder == "gles" else []
+            ac2("pack", "--manifest", ROOT / manifest_rel, "--binary", BIN / binary, "--out", out, *extra)
             pkg_files[folder] = out
         for folder, manifest_rel, _ in PLUGINS:
             res = json.loads(ac2("install", pkg_files[folder], root=root).stdout)
@@ -265,6 +266,7 @@ def main():
         mock2 = start_mock(mock2_port, "bot-2", "mock2.log")
         host = start([str(BIN / "acumen2"), "serve", "--root", str(root)], env={
             "ACUMEN2_ALLOW_PRIVATE_HTTP": "1", "ACUMEN2_IDLE_TTL_MS": "120000", "ACUMEN2_MAX_WORKERS": "32",
+            "ACUMEN_DOWNLOAD_DIR": str(WORK / "download"),
         }, log=WORK / "host.log")
         ok("runtime.console_up", wait_until(lambda: (root / "state/console-url.txt").exists() and len((root / "state/console-token").read_text().strip()) > 8, 15))
         ok("runtime.mock1_connected", wait_until(lambda: mock_state(mock1_port).get("identified") == 1, 15))
@@ -317,6 +319,7 @@ def main():
             "enabled": True, "site_url": site_base, "access_token": TOKEN, "target": "group:g1",
             "subscriptions": [], "reminders_enabled": True, "shift_report_enabled": True,
             "poll_seconds": 600, "command_scope": "any", "summary_image": False,
+            "push_format": "text", "report_format": "text",
         })
 
         # 2) 回执对账

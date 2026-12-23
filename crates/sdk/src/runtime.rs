@@ -224,7 +224,8 @@ async fn handle_request<P: Plugin>(
         }
         "config_update" => {
             let config = params.get("config").cloned().unwrap_or_else(|| json!({}));
-            ctx.set_config_value(config);
+            ctx.set_config_value(config.clone());
+            plugin.on_config_changed(ctx, config).await;
             Ok(json!({ "ok": true }))
         }
         "self_test" => Ok(json!({

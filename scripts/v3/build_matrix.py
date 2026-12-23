@@ -40,7 +40,10 @@ PLUGINS = [
     ("oai", "crates/plugins/oai/manifest.json", "acumen-oai"),
     ("ambient", "crates/plugins/ambient/manifest.json", "acumen-ambient"),
 ]
-EXTRA_FILES = {"lurker": [("crates/plugins/lurker/res/lurker.html", "res/lurker.html")]}
+EXTRA_FILES = {
+    "lurker": [("crates/plugins/lurker/res/lurker.html", "res/lurker.html")],
+    "gles": [("crates/plugins/gles/res/gles.html", "res/gles.html")],
+}
 
 
 def detect_target(args):

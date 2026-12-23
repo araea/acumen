@@ -28,6 +28,8 @@ struct MockState {
     deleted: Mutex<Vec<String>>,
     kicked: Mutex<Vec<Value>>,
     members: Mutex<Vec<Value>>,
+    contacts: Mutex<Vec<Value>>,
+    conversations: Mutex<Vec<Value>>,
     sn: AtomicU64,
     out_seq: AtomicU64,
     clients: AtomicU64,
@@ -334,6 +336,34 @@ async fn mock_state(State(st): State<Arc<MockState>>) -> impl IntoResponse {
     }))
 }
 
+
+async fn mock_directory(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    if let Some(items) = body.get("contacts").and_then(Value::as_array) {
+        *st.contacts.lock().unwrap() = items.clone();
+    }
+    if let Some(items) = body.get("conversations").and_then(Value::as_array) {
+        *st.conversations.lock().unwrap() = items.clone();
+    }
+    Json(json!({"ok": true}))
+}
+
+async fn v1_contact_search(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let query = body.get("query").and_then(Value::as_str).unwrap_or("").to_lowercase();
+    let items: Vec<Value> = st.contacts.lock().unwrap().iter().filter(|item| {
+        if query.is_empty() { return true; }
+        let user = item.get("user").unwrap_or(item);
+        let id = user.get("id").and_then(Value::as_str).unwrap_or("");
+        let name = user.get("name").and_then(Value::as_str).unwrap_or("");
+        let nick = user.get("nick").and_then(Value::as_str).unwrap_or("");
+        format!("{id} {name} {nick}").to_lowercase().contains(&query)
+    }).cloned().collect();
+    Json(json!({"data": items}))
+}
+
+async fn v1_conversation_list(State(st): State<Arc<MockState>>) -> impl IntoResponse {
+    Json(json!({"data": st.conversations.lock().unwrap().clone()}))
+}
+
 async fn mock_reset(State(st): State<Arc<MockState>>) -> impl IntoResponse {
     st.outbox.lock().unwrap().clear();
     st.messages.lock().unwrap().clear();
@@ -365,6 +395,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         deleted: Mutex::new(Vec::new()),
         kicked: Mutex::new(Vec::new()),
         members: Mutex::new(Vec::new()),
+        contacts: Mutex::new(vec![
+            json!({"user": {"id": "wxid_boss", "name": "王师傅", "nick": "王宇波"}}),
+            json!({"user": {"id": "wxid_clerk", "name": "陈晓红师傅", "nick": "陈晓红"}}),
+        ]),
+        conversations: Mutex::new(vec![
+            json!({"id": "51821155070@chatroom", "name": "排序单通知", "type": 0, "updated_at": 1797000000000i64}),
+            json!({"id": "wxid_boss", "name": "王师傅", "type": 1, "updated_at": 1797100000000i64}),
+        ]),
         sn: AtomicU64::new(0),
         out_seq: AtomicU64::new(0),
         clients: AtomicU64::new(0),
@@ -383,6 +421,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/message.get", post(v1_message_get))
         .route("/v1/upload.create", post(v1_upload_create))
         .route("/v1/guild.member.list", post(v1_guild_member_list))
+        .route("/v1/internal/contact.search", post(v1_contact_search))
+        .route("/v1/internal/conversation.list", post(v1_conversation_list))
+        .route("/mock/directory", post(mock_directory))
         .route("/v1/guild.member.kick", post(v1_guild_member_kick))
         .route("/mock/members", post(mock_members))
         .route("/v1/guild.member.get", post(v1_guild_member_get))

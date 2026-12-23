@@ -18,7 +18,7 @@ TARGETS = {
     "windows-x86_64": ("windows", "x86_64", "native", "acumen-v3-windows-x86_64-binaries"),
     "macos-aarch64": ("macos", "aarch64", "native", "acumen-v3-macos-aarch64-binaries"),
 }
-ANDROID_ONLY = "oai,ambient,video_parse"
+ANDROID_ONLY = "gles"
 
 
 def run(cmd, **kw):
@@ -35,7 +35,7 @@ def main() -> int:
     ap.add_argument("--artifacts", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--base-repo", default="", help="已同步线上 metadata/targets 的本地仓库目录")
-    ap.add_argument("--version", default="3.1.0")
+    ap.add_argument("--version", default="3.2.0")
     args = ap.parse_args()
     artifacts = Path(args.artifacts)
     out = Path(args.out)

@@ -81,3 +81,13 @@
 - 跨平台 CI：临时密钥嵌入信任根完成验证打包；release-only 矩阵构建/测试；上传内嵌生产信任根的宿主与全部插件二进制（供本地官方密钥重签，私钥不进 CI）；每平台对 28 包做 init + batch install + doctor + list 烟测；协议任务新增 tools/faults/ambient/migrate/video_native 并安装 ffmpeg；macOS 修正 statvfs 类型后四目标编译/测试全部通过（GitHub Actions run 51319590164 attempt 2，5/5 jobs），平台明细与产物哈希见 docs/v3/release-3.1.0.json。
 - 生产与分发：3.1.0 宿主（最终二进制含 Windows --file 修复）与 oai/ambient/video_parse 3.1.0 包、console 3.1.0 已部署到 ~/dev/acumen3（runit acumen3）；线上 acumen-v3 TUF 已合并 4 平台 143 targets（timestamp/targets v3），console/3.1.0 已发布；在线隔离实例 update check/apply --id oai 成功装到 3.1.0 并按平台跳过其余 4 个平台包，先在生产副本演练 batch 安装/doctor/verify 全过；上线后 28 包、doctor ok、migrate verify ok、legacy 3,006,997 条、双 Satori online/events_live、worker_errors=[]、消息持续增长。回退：`sv down acumen3` 后改回 3.0.0 包/宿主或按既有 2.1.1/1.x 回退流程。
 - 仍缺：oai 终端/文件/群聊工具沙箱、M3E 卡片图、语音视觉、媒体生成/MJ/收件箱/提醒/面板；ambient 群管动作、复盘学习、定时扫群/面板、语音图片理解（回复仍在事件内同步调用模型）；video_parse 抖音/快手原生解析与真实风控登录；song 登录与更多音源；autoreply 合并转发电商气泡；gles 打印 App 本机状态联动；webshot 行盒缝隙逐行避让；真实 16KiB 页设备/息屏长时功耗/10 万级迁移/非 Android 实机运行仍未验证。
+
+## 九、3.2.0：GLES 按 1.x 全量恢复与宿主能力补齐（2026-12-23）
+
+- 目标：把 v1 `legacy/src/plugins/gles`（13.8k 行）全部业务迁移到 v3 插件模型；不保留降级/占位，宿主缺能力就补宿主（协议权限/服务/测试/文档）。
+- 业务：配置全量兼容（`period_report_enabled/period_times/report_gap_minutes/print_pack_delay/phone_notifications/push_format/report_format/summary_theme/summary_scale` 等全部生效）；订阅组/成员 `print_pack` 覆盖与筛选；新单与统计卡片图（真实 Chromium JPEG，失败回退文字不重复）；新单手机通知与待齐通知；交班/周期报告（北京时间有效槽、30 分钟补发、槽键幂等、间隔）；纸单下载校验原子写盘、品牌索引 v2、配送单 A4、失败退避与重启恢复；打印包自动/手动全链路（归拢防抖、速查、份数、复用、旧包回收、推送开关、单份直发、App 打印状态联动补打）；清理（仅已打印过期、pin/未打印/manual 保留、0 不清理）；认领码/找接收人/状态/帮助。
+- 后台任务化：`schedule.tick → tick job → drain job/command job`；所有发送带稳定 op_id；明确失败重试、不明确回执不重发；慢 PDF 下载期间同群指令 <1s（实测见 gles-results.json）。
+- 宿主 3.2.0：`satori_logins`、`directory_query`（`satori_read`）、显式 `login_id` 发送、`strict_http_failure`、失败回执行复用重试、调度绑定登录/微信回退、整页 JPEG/scale4/像素预算、`http_download` POST、全角/@ 命令解析、`on_config_changed`、资源面板 GET 数据。
+- 面板：`res/gles.html` M3E 资源页（设置/订阅/认领/找接收人/预览/试发/健康/轮询），配置写入走 console 通道并审计；深浅色截图 `docs/v3/screenshots/gles-panel-{light,dark}.png`。
+- 验收：`tests/v3_gles.py` 119/119（`docs/v3/gles-results.json`）、`cargo test -p acumen-gles` 49（含 2 ignored 手工出图）、全工作区测试、`v2_features` 57/57、`v2_plugins` 247/247；GLES 生产配置/旧状态兼容在隔离实例验证。
+- 发布/生产：见 `docs/v3/release-3.2.0.json` 与本文件后续发布记录。

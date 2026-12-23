@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "gles",
-  "version": "3.0.0",
+  "version": "3.2.0",
   "display_name": "GLES 仓库",
-  "summary": "轮询远天排序台收件箱，按订阅路由推送新单与交班，提供排序统计、状态、绑定与纸单打印包合并指令",
+  "summary": "轮询远天排序台收件箱，按订阅路由推送新单图文与交班/周期报告，维护纸单目录与打印包（含速查/份数/归拢/清理），提供统计、状态、绑定与打印指令及完整控制台面板",
   "tagline": "远天排序单转微信推送",
   "section": "chat",
   "rank": 25,
@@ -13,7 +13,9 @@
     "仓库",
     "远天",
     "纸单",
-    "交班"
+    "交班",
+    "打印包",
+    "认领"
   ],
   "commands": [
     {
@@ -22,7 +24,7 @@
         "排序汇总"
       ],
       "args": "[本班|白班|夜班|周期|上周期] [全文]",
-      "note": "按口径读取站点统计文字",
+      "note": "按口径出统计卡片图（失败自动回退文字）或取全文",
       "scope": "any",
       "prefix": true
     },
@@ -32,7 +34,7 @@
         "排序自检"
       ],
       "args": "",
-      "note": "查看站点采集与数据确认状态",
+      "note": "查看站点采集、入口与现场接力状态",
       "scope": "any",
       "prefix": true
     },
@@ -53,12 +55,12 @@
         "排序打包"
       ],
       "args": "[新|未打印|全部|补打|上次|状态] [排序单|配送单]",
-      "note": "合并待出库纸单为打印包 PDF 并发送到当前会话，可附排序速查",
+      "note": "合并待出库纸单为打印包（含速查与份数）并发送到当前会话",
       "scope": "any",
       "prefix": true
     }
   ],
-  "help_text": "配置站点地址与只读令牌；subscriptions 每条订阅一组接收人，可按供应商、部位、类型、班次筛选。新单明细齐后才推，同一事件按指纹去重。",
+  "help_text": "配置站点地址与只读令牌；subscriptions 每条订阅一组接收人，可按供应商、部位、类型、班次筛选。新单明细齐后推送（可出图/文字），同一事件按指纹去重；纸单自动落到 Download/知微纸单 并在待出库纸单齐后合并打印包；07:00/19:00 交班摘要与 07:00–12:00 周期报告按订阅推送；控制台面板可编辑配置、预览出图、试发、找接收人与认领码。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -85,7 +87,10 @@
     "send_message",
     "broadcast",
     "log",
-    "send_file"
+    "send_file",
+    "notify",
+    "screenshot",
+    "satori_read"
   ],
   "features": [
     "gles"
@@ -106,7 +111,7 @@
       "label": "站点地址",
       "kind": "string",
       "default": "https://120.26.241.127/yuantian/",
-      "description": "远天排序台地址"
+      "description": "远天排序台 HTTPS 地址"
     },
     {
       "key": "access_token",
@@ -127,76 +132,83 @@
       "label": "定向订阅",
       "kind": "list",
       "default": [],
-      "description": "每项含 name、recipients、suppliers、parts、kinds、shift 与开关"
+      "description": "每组 recipients 接收人（target/name/enabled/print_pack）与筛选规则（suppliers/parts/kinds/shift/reminders/shift_report/period_report/format/theme/print_pack）"
     },
     {
       "key": "reminders_enabled",
       "label": "新单提醒",
       "kind": "bool",
       "default": true,
-      "description": "总开关"
+      "description": "新单推送总开关"
     },
     {
       "key": "shift_report_enabled",
       "label": "交班摘要",
       "kind": "bool",
       "default": true,
-      "description": "站点下发 handoff 时推送"
+      "description": "站点下发 handoff 时推送 07:00/19:00 交班统计"
     },
     {
-      "key": "poll_seconds",
-      "label": "轮询秒数",
-      "kind": "int",
-      "default": 10,
-      "min": 5,
-      "max": 600,
-      "description": "读取 api/inbox 间隔"
-    },
-    {
-      "key": "command_scope",
-      "label": "指令范围",
-      "kind": "enum",
-      "default": "any",
-      "choices": [
-        "any",
-        "routes"
-      ],
-      "description": "routes 时只在推送会话响应"
-    },
-    {
-      "key": "summary_image",
-      "label": "统计出图",
+      "key": "period_report_enabled",
+      "label": "周期报告",
       "kind": "bool",
-      "default": false,
-      "description": "2.0 当前以文字为准，保留键位兼容"
+      "default": true,
+      "description": "在周期时刻发已结束周期统计"
+    },
+    {
+      "key": "period_times",
+      "label": "周期报告时刻",
+      "kind": "list",
+      "default": [
+        "07:06"
+      ],
+      "description": "北京时间 HH:MM 列表，仅 07:00–12:00 有效"
+    },
+    {
+      "key": "report_gap_minutes",
+      "label": "报告最小间隔（分）",
+      "kind": "int",
+      "default": 3,
+      "min": 0,
+      "max": 60,
+      "description": "交班与周期报告之间至少间隔"
     },
     {
       "key": "pdf_attachments",
       "label": "附原版纸单 PDF",
       "kind": "bool",
       "default": true,
-      "description": "新单推送附带站点原版纸单 PDF"
+      "description": "新单推送附带站点原版纸单 PDF 并落到共享目录"
+    },
+    {
+      "key": "pdf_keep_days",
+      "label": "PDF 保留天数",
+      "kind": "int",
+      "default": 14,
+      "min": 0,
+      "max": 3650,
+      "description": "只清理 App 已核对出纸的纸单；0 表示不自动清理"
     },
     {
       "key": "print_pack",
       "label": "自动合并打印包",
       "kind": "bool",
       "default": true,
-      "description": "新单汇总后合并打印包"
+      "description": "新单汇总后合并待出库打印包"
     },
     {
       "key": "print_pack_push",
       "label": "打印包推送到群",
       "kind": "bool",
       "default": true,
-      "description": "合并包生成后同时发到群"
+      "description": "合并包生成后同时发到微信；关掉只留给手机 App"
     },
     {
       "key": "print_sort_guides",
       "label": "附排序速查",
       "kind": "bool",
       "default": true,
-      "description": "打印包末尾按排序单附加黑白速查"
+      "description": "打印包末尾按排序单附加黑白 A4 速查"
     },
     {
       "key": "print_copies",
@@ -208,13 +220,77 @@
       "description": "1 到 5 份；配送单永远 1 份"
     },
     {
-      "key": "pdf_keep_days",
-      "label": "PDF 保留天数",
+      "key": "print_pack_delay",
+      "label": "打印包归拢等待（秒）",
       "kind": "int",
-      "default": 14,
+      "default": 15,
       "min": 0,
-      "max": 3650,
-      "description": "本地打印文件保留天数"
+      "max": 600,
+      "description": "新单到达后先等几秒把同一批单归拢成一份包"
+    },
+    {
+      "key": "phone_notifications",
+      "label": "手机通知",
+      "kind": "bool",
+      "default": false,
+      "description": "新单送达与待齐看板时发运行知微的手机通知"
+    },
+    {
+      "key": "push_format",
+      "label": "新单推送形式",
+      "kind": "string",
+      "default": "image",
+      "description": "image（默认，失败回退文字）/ text / both"
+    },
+    {
+      "key": "report_format",
+      "label": "报告形式",
+      "kind": "string",
+      "default": "image",
+      "description": "image（默认，失败回退文字）/ text / both"
+    },
+    {
+      "key": "summary_image",
+      "label": "统计出图",
+      "kind": "bool",
+      "default": true,
+      "description": "排序统计出卡片图；失败自动回退文字"
+    },
+    {
+      "key": "summary_theme",
+      "label": "卡片主题",
+      "kind": "string",
+      "default": "auto",
+      "description": "auto（北京时间 07–18 浅色）/ light / dark"
+    },
+    {
+      "key": "summary_scale",
+      "label": "卡片倍率",
+      "kind": "float",
+      "default": 2.5,
+      "min": 1,
+      "max": 4,
+      "description": "卡片出图倍率 1–4"
+    },
+    {
+      "key": "command_scope",
+      "label": "指令范围",
+      "kind": "enum",
+      "default": "any",
+      "choices": [
+        "any",
+        "routes"
+      ],
+      "description": "any 任意微信会话；routes 只在推送会话响应"
+    },
+    {
+      "key": "poll_seconds",
+      "label": "轮询秒数",
+      "kind": "int",
+      "default": 10,
+      "min": 5,
+      "max": 600,
+      "description": "读取 api/inbox 间隔"
     }
   ],
   "subscriptions": [
@@ -247,34 +323,84 @@
     {
       "id": "gles_console",
       "title": "GLES 推送台",
-      "kind": "declarative",
-      "description": "查看订阅、轮询状态与认领码，预览或试发统计",
+      "kind": "resource",
+      "resource": "res/gles.html",
+      "description": "订阅与接收人、站点与报告设置、统计预览出图、试发、状态自检、找接收人与认领码",
       "actions": [
         {
           "id": "preview",
-          "label": "预览统计",
+          "label": "preview",
           "method": "preview",
           "confirm": "",
           "dangerous": false
         },
         {
+          "id": "health",
+          "label": "health",
+          "method": "health",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
           "id": "poll_now",
-          "label": "强制轮询收件箱",
-          "method": "poll",
+          "label": "poll_now",
+          "method": "poll_now",
           "confirm": "",
           "dangerous": false
         },
         {
           "id": "test_send",
-          "label": "试发统计到全部目标",
-          "method": "test",
+          "label": "test_send",
+          "method": "test_send",
           "confirm": "",
           "dangerous": false
         },
         {
           "id": "claim_create",
-          "label": "生成认领码",
-          "method": "claim",
+          "label": "claim_create",
+          "method": "claim_create",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "claims",
+          "label": "claims",
+          "method": "claims",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "claim_cancel",
+          "label": "claim_cancel",
+          "method": "claim_cancel",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "directory",
+          "label": "directory",
+          "method": "directory",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "recent",
+          "label": "recent",
+          "method": "recent",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "members",
+          "label": "members",
+          "method": "members",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "save",
+          "label": "save",
+          "method": "save",
           "confirm": "",
           "dangerous": false
         }
@@ -285,5 +411,5 @@
   "entry": "bin/acumen-gles",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "从 1.x GLES 迁移：收件箱路由、去重、交班、统计/状态指令与控制台面板"
+  "release_notes": "3.2.0：按 1.x 全量恢复 GLES 业务——订阅筛选/格式/主题全量配置、统计与新单卡片图、交班与周期报告、站点原版纸单与共享目录索引、打印包（速查/份数/归拢/旧包回收/清理）、打印 App 状态联动与清理、手机通知、找接收人与认领码控制台面板；纸单下载/合并与指令执行走宿主后台任务。"
 }

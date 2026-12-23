@@ -20,6 +20,8 @@ for spec in "echo crates/plugins/echo/manifest.json acumen-echo" "repeater crate
   set -- $spec
   if [ "$1" = "lurker" ]; then
     ac2 pack --manifest "$2" --binary "$BIN/$3" --file crates/plugins/lurker/res/lurker.html:res/lurker.html --out "$OUT/packages/$1.apkg" >/dev/null
+  elif [ "$1" = "gles" ]; then
+    ac2 pack --manifest "$2" --binary "$BIN/$3" --file crates/plugins/gles/res/gles.html:res/gles.html --out "$OUT/packages/$1.apkg" >/dev/null
   else
     ac2 pack --manifest "$2" --binary "$BIN/$3" --out "$OUT/packages/$1.apkg" >/dev/null
   fi

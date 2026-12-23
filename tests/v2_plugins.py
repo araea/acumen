@@ -58,7 +58,8 @@ def make_pdf(marker, pages=1):
     for i, pid in enumerate(page_ids):
         cid = pid + 1
         text = (marker + f"-P{i+1}").replace("(", "").replace(")", "")
-        stream = f"BT /F1 24 Tf 50 700 Td ({text}) Tj ET".encode()
+        pad = bytes((33 + ((i * 37 + 11) % 90)) for i in range(1800))
+        stream = f"BT /F1 24 Tf 50 700 Td ({text}) Tj ET\n%".encode() + pad + b"\n"
         objs[pid] = f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {cid} 0 R >>".encode()
         objs[cid] = b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"
     out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
@@ -266,7 +267,7 @@ def main():
         pkgs = {}
         for folder, manifest_rel, binary, feature in PLUGINS:
             out = pkg_dir / f"{folder}.apkg"
-            extra = ["--file", "crates/plugins/lurker/res/lurker.html:res/lurker.html"] if folder == "lurker" else []
+            extra = ["--file", "crates/plugins/lurker/res/lurker.html:res/lurker.html"] if folder == "lurker" else (["--file", "crates/plugins/gles/res/gles.html:res/gles.html"] if folder == "gles" else [])
             base.ac2("pack", "--manifest", ROOT / manifest_rel, "--binary", BIN / binary, "--out", out, *extra)
             pkgs[folder] = out
         for folder, manifest_rel, _, feature in PLUGINS:
@@ -312,6 +313,7 @@ def main():
             "ACUMEN2_ALLOW_PRIVATE_HTTP": "1", "ACUMEN2_IDLE_TTL_MS": "120000", "ACUMEN2_MAX_WORKERS": "32",
             "ACUMEN2_NOTIFY_BIN": str(notify_bin), "ACUMEN2_NOTIFY_LOG": str(notify_log), "ACUMEN2_RECONCILE_GIVEUP_MS": "0",
             "ACUMEN2_YTDLP_BIN": str(ytdlp_bin), "ACUMEN2_YTDLP_LOG": str(ytdlp_log),
+            "ACUMEN_DOWNLOAD_DIR": str(WORK / "download"),
         }, log=WORK / "host.log")
         base.ok("runtime.console_up", base.wait_until(lambda: (root / "state/console-url.txt").exists() and len((root / "state/console-token").read_text().strip()) > 8, 15))
         base.ok("runtime.mock_connected", base.wait_until(lambda: base.mock_state(mock_port).get("identified") == 1, 15))
@@ -905,33 +907,43 @@ def main():
         base.send_event(mock_port, "g-gles", "!排序打印 状态", user="u1", message_id="gles-status-1")
         base.ok("gles.print_status", bool(wait_outbox(mock_port, "g-gles", lambda ts: any("待出库 3 份：排序单 2 · 配送单 1" in t for t in ts))), base.outbox_texts(mock_port, "g-gles"))
         base.send_event(mock_port, "g-gles", "!排序打印", user="u1", message_id="gles-print-1")
-        ok = wait_outbox(mock_port, "g-gles", lambda ts: any("打印包已发送：3 份原单" in t for t in ts), 20)
-        pack_files = list((root / "data/plugins/gles/out/print").glob("print-pack-*.pdf")) if (root / "data/plugins/gles/out/print").exists() else []
+        ok = wait_outbox(mock_port, "g-gles", lambda ts: any("已按「新单」合并 3 份待出库纸单" in t for t in ts), 20)
+        pack_dir = WORK / "download" / "知微纸单" / "打印包"
+        pack_files = sorted(pack_dir.glob("知微打印包-*.pdf")) if pack_dir.exists() else []
         base.ok("gles.print_pack_merged", bool(ok) and len(pack_files) >= 1 and pack_files[-1].stat().st_size > 1000, (ok, [f.stat().st_size for f in pack_files], base.outbox_texts(mock_port, "g-gles")[-2:]))
-        summary = [t for t in base.outbox_texts(mock_port, "g-gles") if "打印包已发送" in t][-1] if ok else ""
-        base.ok("gles.print_pack_summary", "排序单 2、配送单 1" in summary and "速查 2 张" in summary and "排序单打印 2 份" in summary, summary)
+        summary = [t for t in base.outbox_texts(mock_port, "g-gles") if "已按「新单」合并" in t][-1] if ok else ""
+        base.ok("gles.print_pack_summary", "排序单每份 2 份，配送单固定 1 份" in summary and "包尾附 2 份黑白 A4 排序速查" in summary and "包含：board 2 份、delivery 1 份" in summary, summary)
         if pack_files:
             info = subprocess.check_output(["pdfinfo", str(pack_files[-1])], text=True)
             pages = next((int(line.split(":")[1]) for line in info.splitlines() if line.startswith("Pages:")), 0)
             base.ok("gles.print_pack_pages", pages == 8, (pages, info[:200]))
             raw = pack_files[-1].read_bytes()
-            base.ok("gles.print_pack_contains_sources", b"ORDER-ONE" in raw and b"ORDER-TWO" in raw and b"DELIVERY" in raw and b"GUIDE" in raw, len(raw))
+            txt = subprocess.check_output(["pdftotext", str(pack_files[-1]), "-"], text=True)
+            base.ok("gles.print_pack_contains_sources", all(x in txt for x in ["ORDER-ONE", "ORDER-TWO", "DELIVERY", "GUIDE"]), (len(raw), txt[:120]))
         pack_msgs = [m for m in base.outbox_items(mock_port, "g-gles") if "application/pdf" in str(m) or "知微打印包" in m.get("content", "")]
         file_msgs = [m for m in base.outbox_items(mock_port, "g-gles") if "<file" in m.get("content", "")]
         base.ok("gles.print_pack_sent_to_chat", len(file_msgs) >= 1, len(file_msgs))
         count_before_resend = len(base.outbox_items(mock_port, "g-gles"))
         base.send_event(mock_port, "g-gles", "!排序打印 上次", user="u1", message_id="gles-print-2")
-        base.ok("gles.print_resend_last", bool(wait_outbox(mock_port, "g-gles", lambda ts: any("已重发上次打印包" in t for t in ts))) and len(base.outbox_items(mock_port, "g-gles")) > count_before_resend, base.outbox_texts(mock_port, "g-gles")[-2:])
-        base.send_event(mock_port, "g-gles", "!排序打印 未打印", user="u1", message_id="gles-print-3")
-        base.ok("gles.print_unprinted_now_empty", bool(wait_outbox(mock_port, "g-gles", lambda ts: any("没有符合条件的待出库" in t for t in ts))), base.outbox_texts(mock_port, "g-gles")[-2:])
+        base.ok("gles.print_resend_last", bool(wait_outbox(mock_port, "g-gles", lambda ts: any("已重发最近的打印包" in t for t in ts))) and len(base.outbox_items(mock_port, "g-gles")) > count_before_resend, base.outbox_texts(mock_port, "g-gles")[-2:])
+        base.send_event(mock_port, "g-gles", "!排序打印 新", user="u1", message_id="gles-print-3")
+        base.ok("gles.print_unprinted_now_empty", bool(wait_outbox(mock_port, "g-gles", lambda ts: any("当前没有尚未合包的待出库" in t for t in ts))), base.outbox_texts(mock_port, "g-gles")[-2:])
+        saved = {}
+        now_ms_val = int(time.time() * 1000)
+        paper_root = WORK / "download" / "知微纸单"
+        for f in (paper_root / "2026-12").glob("*.pdf") if (paper_root / "2026-12").exists() else []:
+            stt = f.stat()
+            saved[f.name] = {"mtime": stt.st_mtime_ns // 1000000, "size": stt.st_size, "printed_at": now_ms_val,
+                             "pinned_until": 0, "manual_unprinted": False, "source": "cv81", "sha256": ""}
+        (paper_root / ".zhimei-print-state.json").write_text(json.dumps({"version": 1, "files": saved, "packs": {}}), encoding="utf-8")
         base.send_event(mock_port, "g-gles", "!排序打印 补打", user="u1", message_id="gles-print-4")
-        base.ok("gles.print_reprint_packed", bool(wait_outbox(mock_port, "g-gles", lambda ts: any("打印包已发送：3 份原单" in t for t in ts))), base.outbox_texts(mock_port, "g-gles")[-2:])
+        base.ok("gles.print_reprint_packed", bool(wait_outbox(mock_port, "g-gles", lambda ts: any("已按「补打」合并 3 份待出库纸单" in t for t in ts))), base.outbox_texts(mock_port, "g-gles")[-2:])
         base.send_event(mock_port, "g-gles2", "!排序打印 全部 配送单", user="u1", message_id="gles-print-d1")
         base.send_event(mock_port, "g-gles2", "!排序打印 全部 配送单", user="u1", message_id="gles-print-d2")
-        ok = base.wait_until(lambda: any("排序单 0、配送单 1" in t for t in base.outbox_texts(mock_port, "g-gles2")), 15)
+        ok = base.wait_until(lambda: any("已按「全部」发送 1 份原纸单（单份不合并）" in t for t in base.outbox_texts(mock_port, "g-gles2")), 15)
         base.ok("gles.print_filter_delivery", bool(ok), base.outbox_texts(mock_port, "g-gles2")[-2:])
-        guide_files = list((root / "data/plugins/gles/out/print").glob("print-pack-*.pdf"))
-        base.ok("gles.print_files_pruned", len(guide_files) <= 5, len(guide_files))
+        guide_files = list(pack_dir.glob("知微打印包-*.pdf")) if pack_dir.exists() else []
+        base.ok("gles.print_files_pruned", len(guide_files) >= 1 and len(guide_files) <= 8, len(guide_files))
         import urllib.request
         req = urllib.request.Request(api + "/api/plugins/lurker/panel/lurker_page/page?t=" + token)
         with urllib.request.urlopen(req, timeout=10) as resp:

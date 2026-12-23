@@ -51,6 +51,7 @@ acumen2 remove hello --root <实例>     # 保留配置与数据
 | `on_event(ctx, event)` | 快速决策阶段：权限、拦截、改写、Matcher、消费裁决；长任务应 `ctx.submit_job` 后立即返回 |
 | `on_job(ctx, job)` | 宿主独立授权执行后台任务；可用 `ctx.is_cancelled()`、稳定 `op_id`、返回 `ProtoError`（`retryable` 控制重试） |
 | `on_notify(ctx, event, data)` | 异步通知（`message.sent`、`matcher.matched` 等） |
+| `on_config_changed(ctx, config)` | 宿主热更新配置后回调（3.2.0；重排定时任务等） |
 | `on_service(ctx, service, method, params)` | 向其他插件提供服务（清单 `provides` / `uses`） |
 | `on_panel_view/action` | 控制台资源/声明式面板数据与动作 |
 
@@ -73,10 +74,20 @@ ctx.call_timeout("send_message", serde_json::json!({
 - 每次 `handle_job` 的授权令牌绑定操作者、账号、目标、调用链、截止时间与 worker 代次；取消/过期/换代的发送会被宿主拒绝。
 - 重试与恢复时用同一 `op_id` 发送：宿主按 `包|账号|目标|op_id` 去重并对未知回执对账，避免重复副作用。
 
+### 3.2.0 宿主服务补充（按权限）
+
+- `satori_logins`（`satori_read`）：当前连接列表（`login_id/platform/adapter/self_id/online/events_live`），用于选择发送账号。
+- `directory_query`（`satori_read`，微信连接）：`action=contacts|recent|members`，返回原 Satori 响应（联系搜索/最近会话/群成员）。
+- `send_message` / `send_file`：可选 `login_id`（需 `broadcast`；显式跨登录路由）、`strict_http_failure=true`（429/503 按明确失败标记并允许同 `op_id` 重试；未声明保持不明确回执语义）。失败回执行可按同幂等键重试并复用原回执行。
+- `http_download`：支持 `method`（GET/POST）与 `body`（≤2 MiB），仍逐跳重定向/SSRF 校验。
+- `screenshot`（整页）：`format=jpeg`、`quality`、`scale` 1–4、`ACUMEN2_SCREENSHOT_PIXELS` 覆盖像素预算（默认约 32M 像素）。
+- `schedule_set`：可选 `login_id`（init 或 `broadcast`）；微信目标无绑定登录时调度器优先微信连接。
+
 ## 测试与参考实现
 
 - `tests/v3_jobs.py`：慢模型 3 秒期间同群 !echo 延迟、最终回答、取消/打断追加/强杀恢复/禁用过期。
 - `tests/v3_protocol.py`：Go/Python 参考插件跨语言收发、双向服务调用、权限与跨目标拒绝、任务幂等、背压、崩溃恢复、热替换、异常帧与协议越界。
 - `tests/v3_sdk_dev.py`：`new-plugin` 独立项目构建 + `dev --dir` 保存热更到正确回复。
+- `tests/v3_gles.py`：GLES 3.2.0 业务全链路（119 项，见 docs/v3/GLES.md）。
 - `tests/v3_replay.py`：离线路由回放与升级前后决策差异。
 - `tests/v3_migrate.py`：2.x → 3.0 预览/幂等/校验/回退。
