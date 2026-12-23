@@ -23,7 +23,7 @@
     {
       "name": "oai.tool_fetch_strips_script",
       "ok": true,
-      "detail": "{'tools': True, 'last_role': 'tool', 'last_content': '页面：测试页\\n网址：http://127.0.0.1:56925/page\\n字符 0..26 / 26\\n---\\n测试页 标题 PAGE-BODY 正文内容 & 说明', 'user': '读网页'}"
+      "detail": "{'tools': True, 'last_role': 'tool', 'last_content': '页面：测试页\\n网址：http://127.0.0.1:49127/page\\n字符 0..26 / 26\\n---\\n测试页 标题 PAGE-BODY 正文内容 & 说明', 'user': '读网页'}"
     },
     {
       "name": "oai.tool_max_uses_enforced",
@@ -36,9 +36,29 @@
       "detail": "3"
     },
     {
+      "name": "oai.local_write_end_to_end",
+      "ok": true,
+      "detail": "['已创建房间 全房（模型：跟随默认）', '全房 的工具档位已设为：full', 'LOCAL-WRITE-OK']"
+    },
+    {
+      "name": "oai.local_read_end_to_end",
+      "ok": true,
+      "detail": "['全房 的工具档位已设为：full', 'LOCAL-WRITE-OK', 'LOCAL-READ-OK']"
+    },
+    {
+      "name": "oai.local_path_escape_rejected",
+      "ok": true,
+      "detail": "['LOCAL-WRITE-OK', 'LOCAL-READ-OK', 'TOOL-UNEXPECTED: 工具执行失败：只能使用工作区内的相对路径']"
+    },
+    {
+      "name": "oai.local_tools_admin_only",
+      "ok": true,
+      "detail": "['LOCAL-READ-OK', 'TOOL-UNEXPECTED: 工具执行失败：只能使用工作区内的相对路径', 'TOOL-UNEXPECTED: 工具执行失败：未知工具：read_file']"
+    },
+    {
       "name": "oai.tool_off_plain_chat",
       "ok": true,
-      "detail": "['LIMIT-OK', '已创建房间 聊房（模型：跟随默认）', 'PLAIN-OK']"
+      "detail": "['TOOL-UNEXPECTED: 工具执行失败：未知工具：read_file', '已创建房间 聊房（模型：跟随默认）', 'PLAIN-OK']"
     },
     {
       "name": "oai.tool_off_no_tools_param",

@@ -29,7 +29,7 @@
     configFilter: 'all', fieldErrors: {},
     logStream: null, logStreamOn: false, powerConfirm: '', powerBusy: false,
     ambientData: null, ambientError: '', ambientBusy: false, ambientTab: 'files',
-    oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false,
+    oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false, oaiTab: 'providers', oaiRoom: null, oaiRoomLoading: false, oaiRoomError: '', oaiRoomEdit: null, oaiRoomOriginal: '', gallery: {}, galleryBusy: '', galleryProgress: '', photoReturn: null,
     lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, chromeCache: {},
     failedDismissed: [], confirmResolver: null, logStick: true, logFilterSig: '',
   };
@@ -910,7 +910,8 @@
   async function loadOai(silent = false) {
     if (!silent) setBusy(1);
     try {
-      store.oaiData = await api('/api/plugins/oai/panel/oai_console');
+      const oaiRes = await api('/api/plugins/oai/panel/oai_console');
+      store.oaiData = (oaiRes && oaiRes.data) ? oaiRes.data : oaiRes;
       store.oaiError = '';
       if (store.tab === 'oai') render(true);
     } catch (e) {
@@ -918,9 +919,7 @@
       if (store.tab === 'oai') render(true);
     } finally { if (!silent) setBusy(-1); }
   }
-  function renderOai() {
-    const d = store.oaiData;
-    if (!d) return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">AI 供应商与模型</div><div class="hint">' + (store.oaiError ? esc(store.oaiError) : '正在读取 OAI 面板…') + '</div></div><button class="mini-btn" data-action="oai-refresh">重试</button></div></div></div>';
+  function renderOaiProvidersTab(d) {
     const providers = d.providers || [];
     const cards = providers.map((p) => '<article class="card"><div class="card-row">' + monogram(p.name, p.name) + '<div class="card-main"><h3 class="card-title">' + esc(p.name) + '<span class="chip outline">' + esc(p.source || '') + '</span><span class="chip ' + (p.key_set ? 'ok' : 'err') + '">' + (p.key_set ? '密钥已设置' : '缺少密钥') + '</span></h3>' +
       '<div class="card-meta"><span class="mono">' + esc(p.api_base || '未设置地址') + '</span><span class="chip">' + esc(p.models_count || 0) + ' 个模型</span></div>' +
@@ -934,11 +933,134 @@
         (rs.length ? rs.map((x) => '<div class="card" style="margin-bottom:8px"><div class="switch-row" style="padding-top:0"><div><div class="label">' + esc(x.name) + '</div><div class="hint">' + (x.ok ? ('模型 ' + x.count + ' 个 · ' + x.latency_ms + ' ms') : esc(x.error || '失败')) + '</div></div><span class="chip ' + (x.ok ? 'ok' : 'err') + '">' + (x.ok ? '正常' : '失败') + '</span></div>' +
           (x.ok && x.preview ? '<p class="card-sub">' + esc(x.preview) + '</p>' : '') + '</div>').join('') : '<div class="card"><div class="empty-inline">' + esc(r.error || '没有结果') + '</div></div>');
     }
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">AI 供应商与模型</div><div class="hint">默认模型 ' + esc(d.effective_default_model || d.default_model || '—') + ' · 房间 ' + esc(d.rooms || 0) + ' 间；密钥只显示是否已设置，不回显</div></div><div class="card-actions" style="margin:0"><button class="mini-btn primary" data-action="oai-run" data-op="refresh_models">拉取全部模型</button><button class="mini-btn" data-action="oai-run" data-op="ping">Ping 全部</button><button class="mini-btn" data-action="open-plugin-config" data-id="oai">编辑 OAI 配置</button></div></div>' +
-      (store.oaiError ? '<div class="notice err">' + esc(store.oaiError) + '</div>' : '') + '</div>' +
-      '<div class="grid" style="margin-top:12px">' + (cards || '<div class="empty">还没有配置供应商；点「编辑 OAI 配置」在 providers 里填写 api_base / api_key / models，或使用群里的 oai 指令接入。</div>') + '</div>' + resultHtml + '</div>';
+    return '<div class="card-actions" style="margin-top:12px"><button class="mini-btn primary" data-action="oai-run" data-op="refresh_models">拉取全部模型</button><button class="mini-btn" data-action="oai-run" data-op="ping">Ping 全部</button><button class="mini-btn" data-action="open-plugin-config" data-id="oai">编辑 OAI 配置</button></div>' +
+      '<div class="grid" style="margin-top:12px">' + (cards || '<div class="empty">还没有配置供应商；点「编辑 OAI 配置」在 providers 里填写 api_base / api_key / models，或使用群里的 oai 指令接入。</div>') + '</div>' + resultHtml;
   }
-
+  function oaiToolLabel(t) { return ({ off: '无工具', web: '联网', full: '全量' })[t] || t || '无工具'; }
+  function oaiRoomScopeName(room, detail) {
+    if (detail.scope === 'private') {
+      const hit = ((room && room.private_users) || []).find((x) => x.user_id === detail.user_id);
+      return '私聊 ' + (detail.user_id || '') + (hit ? '（' + hit.count + ' 条）' : '');
+    }
+    return '公共历史';
+  }
+  function renderOaiRoomDetail(detail) {
+    const room = detail.room || {};
+    const users = room.private_users || [];
+    const msgRows = (detail.messages || []).map((m) => '<div class="oai-msg ' + (m.role === 'user' ? 'user' : 'assistant') + '"><div class="oai-msg-head"><b>' + (m.role === 'user' ? '用户' : '知微') + '</b><span>' + esc(cnTime(m.timestamp)) + (m.from ? ' · ' + esc(m.from) : '') + '</span>' + ((m.images || []).length ? '<span class="chip">图 ' + m.images.length + '</span>' : '') + '</div><div class="oai-msg-body">' + esc(m.content || '') + '</div></div>').join('');
+    let scopeChips = '<button class="chip ' + (detail.scope !== 'private' ? 'ok' : 'outline') + '" type="button" data-action="oai-room-scope" data-name="' + esc(room.name || '') + '" data-scope="public">公共历史 ' + (room.public_count || 0) + ' 条</button>';
+    for (const u of users.slice(0, 20)) {
+      const active = detail.scope === 'private' && detail.user_id === u.user_id;
+      scopeChips += '<button class="chip ' + (active ? 'ok' : 'outline') + '" type="button" data-action="oai-room-scope" data-name="' + esc(room.name || '') + '" data-scope="private" data-uid="' + esc(u.user_id) + '">' + esc(u.user_id) + ' · ' + u.count + ' 条</button>';
+    }
+    if (users.length > 20) scopeChips += '<span class="hint">另有 ' + (users.length - 20) + ' 位私聊用户未列出</span>';
+    if (!users.length) scopeChips += '<span class="hint">暂无私聊历史</span>';
+    const clearScope = detail.scope === 'private' ? 'private' : 'public';
+    return '<div class="section-head"><h2>' + esc(room.name || '房间') + '</h2><span>' + esc(oaiRoomScopeName(room, detail)) + '</span></div>' +
+      '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">' + esc(room.name || '') + '</div><div class="hint">' + esc(room.description || '无描述') + ' · 模型 ' + esc(room.model || '—') + ' · 工具 ' + esc(oaiToolLabel(room.tools)) + ' · 思考 ' + esc(room.thinking || '跟随默认') + '</div></div>' +
+      '<div class="card-actions" style="margin:0"><button class="mini-btn" data-action="oai-room-back">返回房间列表</button><button class="mini-btn" data-action="oai-room-edit" data-name="' + esc(room.name || '') + '">编辑</button><button class="mini-btn" data-action="oai-room-refresh" data-name="' + esc(room.name || '') + '">刷新</button></div></div>' +
+      '<div class="section-head" style="margin-top:10px"><h2>历史范围</h2><span>' + (detail.total || 0) + ' 条</span></div><div class="chip-row">' + scopeChips + '</div>' +
+      (detail.truncated ? '<p class="hint-inline">仅显示最近 200 条，共 ' + (detail.total || 0) + ' 条。</p>' : '') +
+      '<div class="oai-msg-list">' + (msgRows || '<div class="empty-inline">这个范围还没有对话记录</div>') + '</div>' +
+      '<div class="card-actions"><button class="mini-btn danger" data-action="oai-room-clear" data-name="' + esc(room.name || '') + '" data-scope="' + clearScope + '" data-uid="' + esc(detail.user_id || '') + '">清空当前历史</button><button class="mini-btn danger" data-action="oai-room-clear" data-name="' + esc(room.name || '') + '" data-scope="all" data-uid="">清空全部历史</button><button class="mini-btn danger" data-action="oai-room-delete" data-name="' + esc(room.name || '') + '">删除房间</button></div></div>';
+  }
+  function renderOaiRoomEditor(d) {
+    const f = store.oaiRoomEdit || {};
+    const thinking = f.thinking || '';
+    const tools = f.tools || 'off';
+    const thinkingChoices = [['', '跟随默认'], ['off', 'off'], ['minimal', 'minimal'], ['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh'], ['max', 'max']];
+    const toolChoices = [['off', 'off · 无工具'], ['web', 'web · 联网搜索与读取'], ['full', 'full · 全量']];
+    const title = store.oaiRoomOriginal ? ('编辑房间 · ' + store.oaiRoomOriginal) : '新建房间';
+    return '<div class="section-head"><h2>' + esc(title) + '</h2><span>名称 1-7 字，保存后立即生效</span></div>' +
+      '<div class="card">' +
+      '<div class="form-row"><label for="oai-field-name">房间名</label><input class="input" id="oai-field-name" maxlength="7" autocomplete="off" value="' + esc(f.name || '') + '" placeholder="例如 管家大人"></div>' +
+      '<div class="form-row"><label for="oai-field-desc">描述</label><input class="input" id="oai-field-desc" maxlength="160" autocomplete="off" value="' + esc(f.description || '') + '" placeholder="显示在房间列表里的一句话"></div>' +
+      '<div class="form-row"><label for="oai-field-model">模型</label><input class="input" id="oai-field-model" maxlength="120" autocomplete="off" value="' + esc(f.model || '') + '" placeholder="留空跟随默认：' + esc(d.effective_default_model || d.default_model || '') + '；可写 供应商/模型"></div>' +
+      '<div class="form-grid"><div class="form-row"><label for="oai-field-thinking">思考强度</label><select class="input" id="oai-field-thinking">' + thinkingChoices.map(([v, l]) => '<option value="' + esc(v) + '"' + (thinking === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></div>' +
+      '<div class="form-row"><label for="oai-field-tools">工具档位</label><select class="input" id="oai-field-tools">' + toolChoices.map(([v, l]) => '<option value="' + esc(v) + '"' + (tools === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></div></div>' +
+      '<div class="form-row"><label for="oai-field-prompt">系统提示词</label><textarea class="input" id="oai-field-prompt" rows="7" placeholder="这间房的人格与做事方式">' + esc(f.system_prompt || '') + '</textarea></div>' +
+      '<div class="card-actions"><button class="mini-btn primary" data-action="oai-room-save">保存房间</button><button class="mini-btn" data-action="oai-room-cancel">取消</button></div></div>';
+  }
+  function renderOaiRoomsTab(d) {
+    if (store.oaiRoomEdit) return renderOaiRoomEditor(d);
+    if (store.oaiRoomLoading) return '<div class="card"><div class="empty-inline">正在读取房间历史…</div></div>';
+    if (store.oaiRoomError) return '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">读取失败</div><div class="hint">' + esc(store.oaiRoomError) + '</div></div><button class="mini-btn" data-action="oai-room-back">返回</button></div></div>';
+    if (store.oaiRoom) return renderOaiRoomDetail(store.oaiRoom);
+    const rooms = d.room_list || [];
+    const card = (r) => '<article class="card"><div class="card-row">' + monogram(r.name, r.name) + '<div class="card-main"><h3 class="card-title">' + esc(r.name) + '<span class="chip outline">' + (r.model_custom ? esc(r.model) : '默认模型') + '</span><span class="chip">工具 ' + esc(oaiToolLabel(r.tools)) + '</span>' + (r.thinking ? '<span class="chip">思考 ' + esc(r.thinking) + '</span>' : '') + '</h3>' +
+      (r.description ? '<p class="card-sub">' + esc(r.description) + '</p>' : '') +
+      '<div class="card-meta"><span class="chip">公共 ' + (r.public_count || 0) + ' 条</span><span class="chip">私聊 ' + ((r.private_users || []).length) + ' 人 · ' + (r.private_total || 0) + ' 条</span><span>最近 ' + esc(cnTime(r.public_last_at || 0)) + '</span></div>' +
+      '<div class="card-actions"><button class="mini-btn primary" data-action="oai-room-open" data-name="' + esc(r.name) + '">查看历史</button><button class="mini-btn" data-action="oai-room-edit" data-name="' + esc(r.name) + '">编辑</button></div></div></div></article>';
+    const cards = rooms.map(card).join('');
+    const empty = '还没有房间；点「新建房间」或在群里发 ##名称 创建。';
+    return '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">AI 房间</div><div class="hint">共 ' + rooms.length + ' 间；房间里发「房间名 内容」对话，公共历史与每个私聊用户独立保存</div></div><div class="card-actions" style="margin:0"><button class="mini-btn primary" data-action="oai-room-new">新建房间</button><button class="mini-btn" data-action="oai-refresh">刷新</button></div></div></div>' +
+      '<div class="grid" style="margin-top:12px">' + (cards || '<div class="empty">' + empty + '</div>') + '</div>';
+  }
+  function renderOaiInboxTab(d) {
+    const files = d.inbox || [];
+    const rows = files.map((f) => '<li class="kv-row"><div class="kv-key">' + esc(f.name) + '</div><div class="kv-val">' + fmtSize(f.size) + ' · ' + esc(cnTime(f.mtime)) + '</div></li>').join('');
+    const hint = '房间收到的文件保存在 data/oai/inbox/；共 ' + files.length + ' 个文件';
+    const empty = '<div class="empty-inline">收件箱是空的</div>';
+    return '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">收件箱</div><div class="hint">' + hint + '</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="oai-refresh">刷新</button><button class="mini-btn danger" data-action="oai-inbox-clear">清理收件箱</button></div></div>' +
+      (files.length ? '<ul class="list-plain" style="margin-top:10px">' + rows + '</ul>' : empty) + '</div>';
+  }  function renderOai() {
+    const d = store.oaiData;
+    if (!d) return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">AI 房间与供应商</div><div class="hint">' + (store.oaiError ? esc(store.oaiError) : '正在读取 OAI 面板…') + '</div></div><button class="mini-btn" data-action="oai-refresh">重试</button></div></div></div>';
+    const tab = store.oaiTab || 'providers';
+    const rooms = (d.room_list || []).length;
+    const inbox = (d.inbox || []).length;
+    const tabs = [['providers', '供应商'], ['rooms', '房间 ' + rooms], ['inbox', '收件箱 ' + inbox]];
+    const body = tab === 'rooms' ? renderOaiRoomsTab(d) : tab === 'inbox' ? renderOaiInboxTab(d) : renderOaiProvidersTab(d);
+    const hint = '默认模型 ' + esc(d.effective_default_model || d.default_model || '—') + ' · ' + rooms + ' 间房 · 收件箱 ' + inbox + ' 个文件；密钥只显示是否已设置、不回显';
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">AI 房间与供应商</div><div class="hint">' + hint + '</div></div></div>' +
+      (store.oaiError ? '<div class="notice err">' + esc(store.oaiError) + '</div>' : '') +
+      '<nav class="settings-tabs" role="tablist" aria-label="OAI 分区">' + tabs.map(([id, label]) => '<button class="settings-tab" role="tab" aria-selected="' + (tab === id) + '" data-action="oai-tab" data-otab="' + id + '">' + esc(label) + '</button>').join('') + '</nav></div>' +
+      '<div style="margin-top:12px">' + body + '</div></div>';
+  }
+  async function oaiPanelAction(action, params, confirm) {
+    const body = { params: params || {} };
+    if (confirm) body.confirm = confirm;
+    return api('/api/plugins/oai/panel/oai_console/action/' + action, { method: 'POST', body });
+  }
+  async function loadOaiRoom(name, scope, user_id) {
+    store.oaiRoomEdit = null; store.oaiRoomOriginal = '';
+    store.oaiRoomLoading = true; store.oaiRoomError = '';
+    if (store.tab === 'oai') render(true);
+    try {
+      const res = await oaiPanelAction('room_detail', { name, scope: scope || 'public', user_id: user_id || '' });
+      store.oaiRoom = res.result || null;
+    } catch (e) {
+      store.oaiRoom = null; store.oaiRoomError = e.message || String(e);
+    }
+    store.oaiRoomLoading = false;
+    if (store.tab === 'oai') render(true);
+  }
+  async function editOaiRoom(name) {
+    setBusy(1);
+    try {
+      const res = await oaiPanelAction('room_detail', { name, scope: 'public', user_id: '' });
+      const room = (res.result && res.result.room) || {};
+      store.oaiRoomEdit = { name: room.name || name, description: room.description || '', model: room.model_custom ? (room.model || '') : '', thinking: room.thinking || '', tools: room.tools || 'off', system_prompt: room.system_prompt || '' };
+      store.oaiRoomOriginal = room.name || name;
+      store.oaiRoom = null; store.oaiRoomLoading = false; store.oaiRoomError = '';
+      if (store.tab === 'oai') render(true);
+    } catch (e) { toast('读取房间失败：' + (e.message || String(e)), true); }
+    finally { setBusy(-1); }
+  }
+  async function saveOaiRoom() {
+    const val = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+    const params = { original_name: store.oaiRoomOriginal || '', name: val('oai-field-name').trim(), description: val('oai-field-desc').trim(), model: val('oai-field-model').trim(), thinking: val('oai-field-thinking'), tools: val('oai-field-tools'), system_prompt: val('oai-field-prompt') };
+    if (!params.name) { toast('请填写房间名', true); const el = document.getElementById('oai-field-name'); if (el) el.focus(); return; }
+    setBusy(1);
+    try {
+      const res = await oaiPanelAction('room_save', params);
+      store.oaiRoomEdit = null; store.oaiRoomOriginal = ''; store.oaiRoom = null;
+      await loadOai(true);
+      if (store.tab === 'oai') render(true);
+      toast((res.result && res.result.created) ? '已创建房间 ' + params.name : '已保存房间 ' + params.name);
+    } catch (e) { toast('保存失败：' + (e.message || String(e)), true); }
+    finally { setBusy(-1); }
+  }
   function contentSignature() {
     const d = store.data;
     if (!d) return 'none:' + (store.connError || '');
@@ -1078,6 +1200,197 @@
     if (['settings', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai'].includes(store.tab)) return false;
     return render(false);
   }
+
+  const GALLERY_PLUGINS = { welcome: 'welcome' };
+  const gallerySupported = (id) => Object.prototype.hasOwnProperty.call(GALLERY_PLUGINS, id);
+  function galleryDraft() {
+    const s = store.sheet;
+    if (!s || s.type !== 'plugin') return null;
+    const draft = store.drafts[s.id] && store.drafts[s.id][s.id];
+    return draft || null;
+  }
+  function galleryImages(draft) {
+    const join = draft && draft.join && typeof draft.join === 'object' && !Array.isArray(draft.join) ? draft.join : {};
+    return Array.isArray(join.images) ? join.images.map((x) => String(x)) : [];
+  }
+  function setGalleryImages(draft, images) {
+    if (!draft.join || typeof draft.join !== 'object' || Array.isArray(draft.join)) draft.join = {};
+    draft.join.images = images;
+    if (store.sheet) {
+      const key = store.sheet.id + ':' + store.sheet.id + ':join';
+      if (store.fieldErrors && store.fieldErrors[key]) delete store.fieldErrors[key];
+    }
+  }
+  function gallerySrc(plugin, item, width) {
+    const text = String(item || '').trim();
+    if (/^https?:\/\//i.test(text) || /^data:image\//i.test(text)) return text;
+    if (!text || text.startsWith('/') || text.startsWith('~') || text.includes('\\')) return '';
+    const q = [];
+    if (token) q.push('t=' + encodeURIComponent(token));
+    if (width) q.push('w=' + width);
+    return '/api/plugins/' + encodeURIComponent(plugin) + '/asset/' + encodeURIComponent(text) + (q.length ? '?' + q.join('&') : '');
+  }
+  function galleryName(item) {
+    const text = String(item || '').trim();
+    if (/^https?:\/\//i.test(text)) {
+      try { const u = new URL(text); const last = u.pathname.split('/').filter(Boolean).pop(); return u.hostname + (last ? ' · ' + last : ''); } catch { return text; }
+    }
+    return text.split(/[\\/]/).pop() || text;
+  }
+  function galleryTile(plugin, item, index, total, mode) {
+    const src = gallerySrc(plugin, item, 480);
+    const name = galleryName(item);
+    const label = mode === 'library' ? ('加入图库图片 ' + name) : ('查看第 ' + (index + 1) + ' 张配图');
+    return '<li class="photo-tile">' +
+      '<button class="photo-open" type="button" data-action="' + (mode === 'library' ? 'gallery-pick' : 'photo-open') + '" data-plugin="' + esc(plugin) + '" data-index="' + index + '"' + (mode === 'library' ? ' data-name="' + esc(String(item)) + '"' : '') + ' aria-label="' + esc(label) + '">' +
+      (src ? '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '<span class="photo-void" aria-hidden="true">图</span>') +
+      (mode === 'library' ? '<span class="photo-add" aria-hidden="true">＋</span>' : '') +
+      '</button>' +
+      (mode === 'library' ? '' : '<button class="photo-remove" type="button" data-action="photo-remove" data-plugin="' + esc(plugin) + '" data-index="' + index + '" aria-label="移除第 ' + (index + 1) + ' 张配图">✕</button>') +
+      '<span class="photo-name" title="' + esc(name) + '">' + esc(name) + '</span></li>';
+  }
+  function renderWelcomeGallery(pkgId, feature, draft) {
+    const images = galleryImages(draft);
+    const g = store.gallery[pkgId] || { loading: true, assets: [], error: '' };
+    const assets = Array.isArray(g.assets) ? g.assets : [];
+    const others = assets.filter((a) => !images.includes(a.name));
+    const busy = store.galleryBusy === pkgId;
+    const progress = busy && store.galleryProgress ? store.galleryProgress : '';
+    let html = '<section class="gallery-field" data-gallery="' + esc(pkgId) + '" data-feature="' + esc(feature) + '" aria-label="入群欢迎配图">';
+    html += '<div class="gallery-top"><div><div class="gallery-title">入群欢迎配图 <span class="picker-count">' + (images.length ? images.length + ' 张' : '未设置') + '</span></div>';
+    html += '<div class="hint">图片存在 data/' + esc(GALLERY_PLUGINS[pkgId] || pkgId) + '/，配置里只写文件名；上传会自动缩小并去重，也支持图片直链。</div></div>';
+    html += '<div class="gallery-actions"><button class="tonal-btn" type="button" data-action="gallery-upload" data-plugin="' + esc(pkgId) + '"' + (busy ? ' disabled' : '') + '>' + (busy ? '处理中…' : '从相册选择') + '</button>';
+    html += '<button class="tonal-btn outline" type="button" data-action="gallery-link" data-plugin="' + esc(pkgId) + '">粘贴链接</button>';
+    html += '<input class="gallery-file" type="file" data-plugin="' + esc(pkgId) + '" accept="image/*" multiple hidden aria-hidden="true" tabindex="-1"></div></div>';
+    html += '<div class="gallery-link-row" hidden><input class="input mono" data-gallery-link-input type="url" inputmode="url" autocomplete="off" placeholder="https://… 图片直链" aria-label="图片直链"><button class="tonal-btn" type="button" data-action="gallery-link-add" data-plugin="' + esc(pkgId) + '">添加</button></div>';
+    if (progress) html += '<div class="gallery-progress" role="status" aria-live="polite">' + esc(progress) + '</div>';
+    if (images.length) html += '<ul class="photo-grid" aria-label="已配置的欢迎配图">' + images.map((item, i) => galleryTile(pkgId, item, i, images.length, 'selected')).join('') + '</ul>';
+    else html += '<div class="photos-empty"><span class="photos-empty-glyph" aria-hidden="true">图</span><span>还没有配图。</span><span class="field-hint">从相册选一张，或粘贴图片直链；不发图时欢迎语照常生效。</span></div>';
+    if (others.length) html += '<details class="gallery-library"><summary>本机图库还有 ' + others.length + ' 张可选</summary><ul class="photo-grid">' + others.map((a) => galleryTile(pkgId, a.name, 0, others.length, 'library')).join('') + '</ul></details>';
+    else if (g.loading) html += '<div class="gallery-library-note">正在读取本机图库…</div>';
+    else if (g.error) html += '<div class="gallery-library-note err">读取本机图库失败：' + esc(g.error) + '</div>';
+    html += '</section>';
+    return html;
+  }
+  async function loadGallery(plugin) {
+    if (!gallerySupported(plugin)) return;
+    const prev = store.gallery[plugin];
+    store.gallery[plugin] = { loading: true, assets: prev && prev.assets ? prev.assets : [], error: '' };
+    try {
+      const res = await api('/api/plugins/' + encodeURIComponent(plugin) + '/gallery');
+      store.gallery[plugin] = { loading: false, assets: Array.isArray(res.assets) ? res.assets : [], error: '' };
+    } catch (e) {
+      store.gallery[plugin] = { loading: false, assets: prev && prev.assets ? prev.assets : [], error: e.message || String(e) };
+    }
+    const s = store.sheet;
+    if (s && s.type === 'plugin' && s.id === plugin) {
+      const active = document.activeElement;
+      const body = $('#sheet-body');
+      if (active && body && body.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return;
+      renderSheetPreserve();
+    }
+  }
+  function renderSheetPreserve() {
+    const body = $('#sheet-body');
+    const top = body ? body.scrollTop : 0;
+    renderSheet();
+    const next = $('#sheet-body');
+    if (next) next.scrollTop = top;
+  }
+  function galleryAdd(plugin, names) {
+    const draft = galleryDraft();
+    if (!draft) return [];
+    const images = galleryImages(draft);
+    const added = [];
+    for (const raw of names) {
+      const name = String(raw || '').trim();
+      if (name && !images.includes(name)) { images.push(name); added.push(name); }
+    }
+    if (added.length) setGalleryImages(draft, images);
+    return added;
+  }
+  async function uploadGalleryFiles(plugin, files) {
+    if (!files || !files.length || store.galleryBusy) return;
+    const list = Array.from(files).filter((f) => !f.type || f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name || ''));
+    if (!list.length) { toast('只认得图片文件', true); return; }
+    store.galleryBusy = plugin; store.galleryProgress = '';
+    renderSheetPreserve();
+    const added = []; const fails = []; let dup = 0;
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const file = list[i];
+        store.galleryProgress = list.length > 1 ? ('正在上传 ' + (i + 1) + ' / ' + list.length + '：' + (file.name || '图片')) : ('正在上传：' + (file.name || '图片'));
+        renderSheetPreserve();
+        try {
+          const res = await api('/api/plugins/' + encodeURIComponent(plugin) + '/asset?name=' + encodeURIComponent(file.name || 'image'), { method: 'POST', raw: true, body: file, contentType: file.type || 'application/octet-stream' });
+          if (res && res.name) { const fresh = galleryAdd(plugin, [res.name]); if (fresh.length) added.push(res.name); else dup += 1; renderSheetPreserve(); }
+        } catch (e) { fails.push((file.name || '图片') + '：' + (e.message || String(e)).slice(0, 80)); }
+      }
+    } finally {
+      store.galleryBusy = ''; store.galleryProgress = '';
+    }
+    await loadGallery(plugin);
+    if (fails.length) toast('有 ' + fails.length + ' 张没传上去：' + fails[0], true);
+    else if (added.length) toast('已加入 ' + added.length + ' 张欢迎配图' + (dup ? '（' + dup + ' 张已在列表里）' : '') + '，保存后生效');
+    else toast('这几张已经在列表里了');
+  }
+  function addGalleryLink(plugin) {
+    const root = document.querySelector('.gallery-field[data-gallery="' + plugin + '"]');
+    const input = root && root.querySelector('[data-gallery-link-input]');
+    const text = input ? input.value.trim() : '';
+    if (!/^https?:\/\/\S+$/i.test(text)) { toast('请填写 http(s) 开头的图片直链', true); if (input) input.focus(); return; }
+    const added = galleryAdd(plugin, [text]);
+    renderSheetPreserve();
+    if (!added.length) toast('这张图片已经在列表里了');
+    else toast('已添加图片链接，保存后生效');
+  }
+  function galleryDraftAction(el) {
+    const plugin = el.dataset.plugin;
+    const draft = galleryDraft();
+    if (!draft || !plugin) return null;
+    return { plugin, draft, images: galleryImages(draft) };
+  }
+  function pickGalleryAsset(el) {
+    const info = galleryDraftAction(el);
+    if (!info) return;
+    const added = galleryAdd(info.plugin, [el.dataset.name || '']);
+    renderSheetPreserve();
+    toast(added.length ? '已加入图库图片，保存后生效' : '这张已经在列表里了');
+  }
+  function removeGalleryImage(el) {
+    const info = galleryDraftAction(el);
+    if (!info) return;
+    const index = Number(el.dataset.index);
+    if (!Number.isInteger(index) || index < 0 || index >= info.images.length) return;
+    info.images.splice(index, 1);
+    setGalleryImages(info.draft, info.images);
+    renderSheetPreserve();
+    toast('已移除，保存后生效');
+  }
+  function openGalleryPhoto(el) {
+    const plugin = el.dataset.plugin;
+    const index = Number(el.dataset.index);
+    const draft = galleryDraft();
+    const images = galleryImages(draft);
+    const item = images[index];
+    if (!item) return;
+    const box = $('#photo-lightbox'), img = $('#photo-lightbox-img'), cap = $('#photo-lightbox-caption');
+    if (!box || !img) return;
+    const src = gallerySrc(plugin, item, 0);
+    img.alt = '配图 ' + (index + 1) + ' / ' + images.length;
+    if (src) { img.src = src; img.hidden = false; } else { img.removeAttribute('src'); img.hidden = true; }
+    if (cap) cap.textContent = '配图 ' + (index + 1) + ' / ' + images.length + (galleryName(item) ? ' · ' + galleryName(item) : '');
+    box.hidden = false;
+    store.photoReturn = el;
+    const closeBtn = $('#photo-lightbox-close'); if (closeBtn) { try { closeBtn.focus({ preventScroll: true }); } catch {} }
+  }
+  function closePhotoLightbox() {
+    const box = $('#photo-lightbox'); if (!box || box.hidden) return;
+    box.hidden = true; const img = $('#photo-lightbox-img'); if (img) img.removeAttribute('src');
+    const back = store.photoReturn; store.photoReturn = null;
+    if (back && typeof back.focus === 'function' && document.contains(back)) { try { back.focus({ preventScroll: true }); } catch {} }
+  }
+
   function fieldError(pkgId, feature, key) { return (store.fieldErrors && store.fieldErrors[pkgId + ':' + feature + ':' + key]) || ''; }
   function renderField(pkgId, feature, field, value, origValue) {
     const err = fieldError(pkgId, feature, field.key);
@@ -1141,6 +1454,7 @@
       const extraKeys = Object.keys(draft).filter((k) => !known.has(k));
       html += '<div id="feature-' + esc(f.id) + '" class="switch-row"><div><div class="label">' + esc(pkg.display_name) + (pkg.features.length > 1 ? ' · ' + esc(f.id) : '') + (dirty ? '<span class="field-dirty-mark">有未保存修改</span>' : '') + '</div><div class="hint">' + (f.running ? '运行中 pid ' + esc(f.pid) : '按需待命（收到工作后启动，空闲自动回收）') + (f.config_errors && f.config_errors.length ? ' · 配置错误：' + esc(f.config_errors.join('; ')) : '') + '</div></div></div>';
       if ((f.config_errors || []).length) html += '<div class="notice err">' + esc(f.config_errors.join('; ')) + '</div>';
+      if (pkg.id === 'welcome') html += renderWelcomeGallery(pkg.id, f.id, draft);
       if (schema.length) {
         html += '<div id="plugin-config-' + esc(f.id) + '">';
         html += '<div class="sheet-section-title"><span>配置字段</span><span>' + schema.length + ' 项' + (advanced.length ? ' · 高级 ' + advanced.length : '') + ' · 留空密钥保持不变</span></div>';
@@ -1229,7 +1543,7 @@
       html += '<div class="section-head"><h2>面板数据</h2><span>' + (s.data && typeof s.data === 'object' ? Object.keys(s.data).length + ' 项' : '') + '</span></div>' + renderPanelData(s.data);
       if (s.data !== null && s.data !== undefined) html += '<details class="json-fold" style="margin-top:8px"><summary>原始 JSON</summary><pre class="json-pre">' + esc(JSON.stringify(s.data, null, 2)) + '</pre></details>';
     }
-    const actions = (decl && decl.actions) || [];
+    const actions = ((decl && decl.actions) || []).filter((a) => String(a.label || '').trim());
     if (actions.length) {
       html += '<div class="section-head"><h2>操作</h2><span>' + actions.length + ' 项</span></div><div class="detail-actions">';
       for (const act of actions) {
@@ -1315,6 +1629,7 @@
     store.fieldErrors = {};
     store.sheet = { type: 'plugin', id, focusConfig: !!focusConfig };
     renderSheet(); showSheet();
+    if (gallerySupported(id)) loadGallery(id);
     if (focusConfig) {
       const first = pkg.features && pkg.features[0] && $('#plugin-config-' + pkg.features[0].id);
       if (first) setTimeout(() => {
@@ -1514,6 +1829,12 @@
       else if (action === 'job-retry') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/retry', { method: 'POST', body: {} }); toast('任务已重新排队'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
       else if (action === 'open-plugin') openPlugin(el.dataset.id);
       else if (action === 'open-panel') openPanel(el.dataset.id, el.dataset.panel);
+      else if (action === 'gallery-upload') { const root = el.closest('.gallery-field'); const input = root && root.querySelector('.gallery-file'); if (input) input.click(); }
+      else if (action === 'gallery-link') { const field = el.closest('.gallery-field'); const row = field && field.querySelector('.gallery-link-row'); if (row) { row.hidden = !row.hidden; const input = row.querySelector('input'); if (!row.hidden && input) input.focus({ preventScroll: true }); } }
+      else if (action === 'gallery-link-add') addGalleryLink(el.dataset.plugin);
+      else if (action === 'gallery-pick') pickGalleryAsset(el);
+      else if (action === 'photo-remove') removeGalleryImage(el);
+      else if (action === 'photo-open') openGalleryPhoto(el);
       else if (action === 'panel-back') openPlugin(el.dataset.id);
       else if (action === 'panel-reload') {
         const s = store.sheet;
@@ -1755,6 +2076,63 @@
           const okAll = !!(store.oaiResult && store.oaiResult.ok);
           toast((op === 'ping' ? 'Ping ' : '模型拉取') + (okAll ? '完成' : '有失败'), !okAll);
         } finally { setBusy(-1); }
+      } else if (action === 'oai-tab') {
+        store.oaiTab = el.dataset.otab || 'providers';
+        store.oaiRoom = null; store.oaiRoomEdit = null; store.oaiRoomOriginal = ''; store.oaiRoomError = ''; store.oaiRoomLoading = false;
+        render(true);
+      } else if (action === 'oai-room-new') {
+        store.oaiRoomEdit = { name: '', description: '', model: '', thinking: '', tools: 'off', system_prompt: '' };
+        store.oaiRoomOriginal = ''; store.oaiRoom = null; store.oaiRoomError = '';
+        render(true);
+        const first = document.getElementById('oai-field-name'); if (first) { try { first.focus({ preventScroll: true }); } catch {} }
+      } else if (action === 'oai-room-back' || action === 'oai-room-cancel') {
+        store.oaiRoom = null; store.oaiRoomEdit = null; store.oaiRoomOriginal = ''; store.oaiRoomError = ''; store.oaiRoomLoading = false;
+        render(true);
+      } else if (action === 'oai-room-open') {
+        loadOaiRoom(el.dataset.name || '', 'public', '');
+      } else if (action === 'oai-room-scope') {
+        loadOaiRoom(el.dataset.name || '', el.dataset.scope || 'public', el.dataset.uid || '');
+      } else if (action === 'oai-room-refresh') {
+        const detail = store.oaiRoom && store.oaiRoom.room && store.oaiRoom.room.name;
+        const name = el.dataset.name || detail || '';
+        if (store.oaiRoom) loadOaiRoom(name, store.oaiRoom.scope || 'public', store.oaiRoom.user_id || '');
+        else loadOaiRoom(name, 'public', '');
+      } else if (action === 'oai-room-edit') {
+        editOaiRoom(el.dataset.name || '');
+      } else if (action === 'oai-room-save') {
+        saveOaiRoom();
+      } else if (action === 'oai-room-clear') {
+        const name = el.dataset.name || ''; const scope = el.dataset.scope || 'public'; const uid = el.dataset.uid || '';
+        const label = scope === 'public' ? '公共历史' : scope === 'private' ? ('私聊 ' + uid + ' 的历史') : '全部历史';
+        if (!(await confirmDialog({ title: '清空历史？', body: '将清空房间 ' + name + ' 的' + label + '，不可恢复。', confirmLabel: '清空', danger: true }))) return;
+        setBusy(1);
+        try {
+          await oaiPanelAction('room_clear', { name, scope, user_id: uid }, '清空历史');
+          toast('已清空' + label);
+          await loadOai(true);
+          if (scope === 'all') { store.oaiRoom = null; if (store.tab === 'oai') render(true); }
+          else loadOaiRoom(name, scope, uid);
+        } finally { setBusy(-1); }
+      } else if (action === 'oai-room-delete') {
+        const name = el.dataset.name || '';
+        if (!(await confirmDialog({ title: '删除房间？', body: '将删除房间 ' + name + ' 以及它的全部公共与私聊历史，不可恢复。', confirmLabel: '删除', danger: true }))) return;
+        setBusy(1);
+        try {
+          await oaiPanelAction('room_delete', { name }, '删除房间');
+          store.oaiRoom = null; store.oaiRoomEdit = null;
+          await loadOai(true);
+          if (store.tab === 'oai') render(true);
+          toast('已删除房间 ' + name);
+        } finally { setBusy(-1); }
+      } else if (action === 'oai-inbox-clear') {
+        if (!(await confirmDialog({ title: '清理收件箱？', body: '将删除 data/oai/inbox/ 里收件箱的文件，不可恢复。', confirmLabel: '清理', danger: true }))) return;
+        setBusy(1);
+        try {
+          const res = await oaiPanelAction('inbox_clear', {}, '清理收件箱');
+          await loadOai(true);
+          if (store.tab === 'oai') render(true);
+          toast('已清理 ' + ((res.result && res.result.removed) || 0) + ' 个文件');
+        } finally { setBusy(-1); }
       } else if (action === 'power-ask') { store.powerConfirm = el.dataset.power || ''; render(true);
       } else if (action === 'power-cancel') { store.powerConfirm = ''; render(true);
       } else if (action === 'power-confirm') {
@@ -1777,6 +2155,8 @@
     } catch (err) { toast(err.message || String(err), true); }
   });
   document.addEventListener('change', async (e) => {
+    const gf = e.target.closest && e.target.closest('.gallery-file');
+    if (gf) { const plugin = gf.dataset.plugin; const files = gf.files ? Array.from(gf.files) : []; gf.value = ''; uploadGalleryFiles(plugin, files).catch((err) => toast(err.message || String(err), true)); return; }
     const sfc = e.target.closest('[data-sf-check]');
     if (sfc) { settingsField(sfc.dataset.sfCheck, sfc.checked); return; }
     const sf = e.target.closest('[data-sf]');
@@ -1910,7 +2290,13 @@
   $('#btn-help').addEventListener('click', openHelp);
   $('#sheet-close').addEventListener('click', hideSheet);
   $('#scrim').addEventListener('click', hideSheet);
+  const lbBox = $('#photo-lightbox');
+  if (lbBox) {
+    lbBox.addEventListener('click', (e) => { if (e.target === lbBox) closePhotoLightbox(); });
+    const lbClose = $('#photo-lightbox-close'); if (lbClose) lbClose.addEventListener('click', closePhotoLightbox);
+  }
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('#photo-lightbox').hidden) { closePhotoLightbox(); return; }
     if (store.confirmResolver) {
       if (e.key === 'Escape') { e.preventDefault(); settleConfirm(false); return; }
       if (e.key === 'Tab') {

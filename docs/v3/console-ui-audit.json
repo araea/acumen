@@ -7,7 +7,7 @@
     },
     "narrow_cards_loaded": {
       "ok": true,
-      "detail": "v3.4.3 · 1 在线 expected v3.4.3"
+      "detail": "v3.5.0 · 1 在线 expected v3.5.0"
     },
     "nav_five_tabs": {
       "ok": true,
@@ -23,7 +23,7 @@
     },
     "updates_page": {
       "ok": true,
-      "detail": "知微\nv3.4.3 · 1 在线\n☰\n?\n☀\n↻\n⌕\n本地包\n更新与版本\n\n先发不可变包再切索引；离线与坏更新不影响已装"
+      "detail": "知微\nv3.5.0 · 1 在线\n☰\n?\n☀\n↻\n⌕\n本地包\n更新与版本\n\n先发不可变包再切索引；离线与坏更新不影响已装"
     },
     "dark_no_overflow": {
       "ok": true,
@@ -31,7 +31,7 @@
     },
     "available_page": {
       "ok": true,
-      "detail": "知微\nv3.4.3 · 1 在线\n☰\n?\n◐\n↻\n⌕\n本地包\n可获取\n0 项\n更新目录为空\n在「更新」页配置 TUF 仓"
+      "detail": "知微\nv3.5.0 · 1 在线\n☰\n?\n◐\n↻\n⌕\n本地包\n可获取\n0 项\n更新目录为空\n在「更新」页配置 TUF 仓"
     },
     "jobs_page": {
       "ok": true,
@@ -76,7 +76,7 @@
       "detail": {
         "overflow": 0,
         "title": 26.4,
-        "cards": 5
+        "cards": 6
       }
     },
     "plugin_sheet_opens": {
@@ -97,7 +97,7 @@
       "detail": {
         "open": true,
         "title": "帮助与指令",
-        "cmds": 4
+        "cmds": 5
       }
     },
     "sheet_focus_trap": {
@@ -131,14 +131,14 @@
     "config_page": {
       "ok": true,
       "detail": {
-        "edit": 4,
+        "edit": 5,
         "overflow": 0
       }
     },
     "settings_page": {
       "ok": true,
       "detail": {
-        "text": "知微\nv3.4.3 · 1 在线\n☰\n?\n◐\n↻\n系统设置\n统一编辑 config.toml；校验通过才落盘，每次保存自动生成备份，可对比与恢复\n重新读取\n全局\n范围\n连接\n系统\n实例与指令\n实例名称\n指令前缀\n空格或逗号分隔，最多 8 个；改后指令解析立即热更新\n更新与镜像\nTUF 更新源\n每行一个仓库地址；空列表时「可获取」与自动更新没有来源\n更新通道\n维护窗口开始\n维护窗口结束\n检查抖动（秒）\n检查间隔（分钟）\n自动更新\n只在维护窗口内安装兼容更新；增权与跨主版本仍停在列表等待确认\n控制台\n绑定地址\n端口\n开发资源目录（可选）\n启用控制台\n访问口令 已设置（不回显）。绑定地址、端口与开关改动需重启宿主后生效；配置保存后其余项立即热加载\n外观与阅读\n主题\n跟随系统\n浅色\n深色\n字号\n标准\n大\n特大\n外观设置保存在本机浏览器，不改变其他设备\n保存设置并热加载\n还原为已保存值\n◈\n已安装\n4\n✦\n可获取\n⇪\n更新\n◷\n任务\n✚\n恢复",
+        "text": "知微\nv3.5.0 · 1 在线\n☰\n?\n◐\n↻\n系统设置\n统一编辑 config.toml；校验通过才落盘，每次保存自动生成备份，可对比与恢复\n重新读取\n全局\n范围\n连接\n系统\n实例与指令\n实例名称\n指令前缀\n空格或逗号分隔，最多 8 个；改后指令解析立即热更新\n更新与镜像\nTUF 更新源\n每行一个仓库地址；空列表时「可获取」与自动更新没有来源\n更新通道\n维护窗口开始\n维护窗口结束\n检查抖动（秒）\n检查间隔（分钟）\n自动更新\n只在维护窗口内安装兼容更新；增权与跨主版本仍停在列表等待确认\n控制台\n绑定地址\n端口\n开发资源目录（可选）\n启用控制台\n访问口令 已设置（不回显）。绑定地址、端口与开关改动需重启宿主后生效；配置保存后其余项立即热加载\n外观与阅读\n主题\n跟随系统\n浅色\n深色\n字号\n标准\n大\n特大\n外观设置保存在本机浏览器，不改变其他设备\n保存设置并热加载\n还原为已保存值\n◈\n已安装\n5\n✦\n可获取\n⇪\n更新\n◷\n任务\n✚\n恢复",
         "overflow": 0,
         "tabs": 4,
         "inputs": 13,
@@ -155,28 +155,28 @@
     },
     "settings_tab_system": {
       "ok": true,
-      "detail": "宿主与路径\n版本 v3.4.3 · PID 10446\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-con"
+      "detail": "宿主与路径\n版本 v3.5.0 · PID 8583\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-cons"
     },
     "logs_page": {
       "ok": true,
       "detail": {
         "toolbar": 3,
-        "lines": 25
+        "lines": 32
       }
     },
     "audit_page": {
       "ok": true,
       "detail": {
-        "items": 14
+        "items": 24
       }
     },
     "migrate_page": {
       "ok": true,
-      "detail": "知微\nv3.4.3 · 1 在线\n☰\n?\n◐\n↻\n迁移与核验\n1.x / 2.x → 3.x 迁移状态与只读核验；回退会先停止服务并自动暂存迁移后新数据\n读取状"
+      "detail": "知微\nv3.5.0 · 1 在线\n☰\n?\n◐\n↻\n迁移与核验\n1.x / 2.x → 3.x 迁移状态与只读核验；回退会先停止服务并自动暂存迁移后新数据\n读取状"
     },
     "backups_page": {
       "ok": true,
-      "detail": "知微\nv3.4.3 · 1 在线\n☰\n?\n◐\n↻\n配置备份\n每次保存配置、设置与恢复前自动备份原 config.toml（保留最近 40 份）；可查看脱敏差异并"
+      "detail": "知微\nv3.5.0 · 1 在线\n☰\n?\n◐\n↻\n配置备份\n每次保存配置、设置与恢复前自动备份原 config.toml（保留最近 40 份）；可查看脱敏差异并"
     },
     "plugin_advanced_config_sheet": {
       "ok": true,
@@ -200,7 +200,7 @@
     },
     "online_recovers": {
       "ok": true,
-      "detail": "v3.4.3 · 1 在线"
+      "detail": "v3.5.0 · 1 在线"
     }
   }
 }

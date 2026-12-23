@@ -318,7 +318,7 @@ def main():
         cfg_plugin("gles", {
             "enabled": True, "site_url": site_base, "access_token": TOKEN, "target": "group:g1",
             "subscriptions": [], "reminders_enabled": True, "shift_report_enabled": True,
-            "poll_seconds": 600, "command_scope": "any", "summary_image": False,
+            "period_report_enabled": False, "poll_seconds": 600, "command_scope": "any", "summary_image": False,
             "push_format": "text", "report_format": "text",
         })
 

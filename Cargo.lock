@@ -153,7 +153,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "3.4.3"
+version = "3.5.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -162,6 +162,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "hex",
+ "image",
  "libc",
  "libsqlite3-sys",
  "quick-xml",
@@ -254,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-mock-satori"
-version = "3.4.3"
+version = "3.5.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -266,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-oai"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -280,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-probe"
-version = "3.4.3"
+version = "3.5.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -392,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-video-links"
-version = "3.4.3"
+version = "3.5.0"
 dependencies = [
  "url",
 ]

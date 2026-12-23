@@ -1,0 +1,50 @@
+{
+  "ok": true,
+  "results": {
+    "gallery.ui_sheet_opens": {
+      "ok": true,
+      "detail": {
+        "tiles": 1,
+        "save": 1
+      }
+    },
+    "gallery.ui_upload_tile": {
+      "ok": true,
+      "detail": {
+        "tiles": 2,
+        "toast": "已加入 1 张欢迎配图，保存后生效",
+        "names": [
+          "keep-c414cd0e.png",
+          "ui-gal-73062c7f.png"
+        ]
+      }
+    },
+    "gallery.ui_preview_lightbox": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "src": "/api/plugins/welcome/asset/keep-c414cd0e.png?t=ce3134e09fe361769a03002ae0ba7f65",
+        "cap": "配图 1 / 2 · keep-c414cd0e.png"
+      }
+    },
+    "gallery.ui_preview_closes": {
+      "ok": true,
+      "detail": true
+    },
+    "gallery.ui_remove_tile": {
+      "ok": true,
+      "detail": {
+        "tiles": 1,
+        "toast": "已移除，保存后生效"
+      }
+    },
+    "gallery.ui_library_pick": {
+      "ok": true,
+      "detail": 2
+    },
+    "gallery.ui_saved_images": {
+      "ok": true,
+      "detail": true
+    }
+  }
+}

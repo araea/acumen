@@ -1,5 +1,17 @@
 # 更新记录
 
+## 3.5.0
+
+**Web 控制台与 OAI 房间能力补齐：欢迎配图图库/photoEditor（相册上传、缩略图、内容哈希去重、图库选择、预览与移除）、AI 房间与收件箱业务页（分区、建房/改房/历史/清空/删除、收件箱清理）、OAI 工作区文件工具沙箱（仅 full 档且配置 admins 的号主可用，工作区隔离、拒绝越界与符号链接）。修复 OAI 面板前端未解包 data 导致供应商/房间数据一直为空。**
+
+- 欢迎配图图库 / photoEditor（宿主 gallery.rs + /api/plugins/{id}/gallery、asset 上传/读取/删除 + 控制台）：只对登记插件 welcome 开放；上传按字节识别 PNG/JPEG/WebP/GIF，16 MB 上限，超过 2560 像素或 3 MB 非 GIF 先缩到 2560，按内容 sha256 前 8 位去重并保留可读词干；缩略图按需生成并缓存 .thumbs/（JPEG）；取文件仅认普通文件名，拒绝路径穿越、未登记插件与非图片。
+- 配置弹层欢迎图库编辑器：显示已配置 join.images 方格缩略图，可点开预览大图（M3E 灯箱，Esc/遮罩关闭）、移除、粘贴图片直链；「从相册选择」多选逐张上传，失败不耽误其余并提示；本机图库其余图片可一键选回；保存沿用现有配置校验/自动备份/热加载。
+- OAI 房间与收件箱面板：oai 插件面板新增 room_detail / room_save / room_delete / room_clear / inbox_clear 动作与 manifest 确认约束（删除房间、清空历史、清理收件箱需确认文本）；控制台「AI 房间与供应商」页分「供应商 / 房间 / 收件箱」三区：房间卡片与统计、新建/编辑房间（描述/模型/思考强度/工具档位/系统提示词）、公共与每个私聊用户历史查看（最近 200 条）、清空、删除；收件箱列出 data/oai/inbox 文件并可清理。
+- OAI 数据解包修复：面板接口返回 {ok,panel,data}，前端此前直接当数据对象读取导致默认模型/供应商/房间数长期显示空；现统一解包 data，供应商页与房间页均显示真实数据。
+- OAI 工作区文件工具沙箱（crates/plugins/oai/src/local.rs）：full 档且发送者在 [plugins.oai].admins 中时，模型可调用 list_dir / read_file（offset/limit 分段）/ write_file（≤256 KB）；全部限定 data/oai/workspace 内，拒绝绝对路径、..、符号链接与越界 canonical 路径，读限 2 MB 文本并拒绝二进制，写文件 0600；非管理员或未配置 admins 不提供这些工具。
+- 测试：v3_console 扩展至 104/104（新增图库 API/UI 与 OAI 房间/收件箱 API/UI，含 CDP 审计 35/35、交互 e2e 11/11、稳定性 13/13、回执忽略 5/5、ui_gallery_e2e 7/7、ui_oai_e2e 6/6）；v3_tools 扩展至 13/13（本地文件写/读 e2e、路径逃逸拒绝、非管理员不可用）；cargo test --locked --workspace 全过。
+- 发布范围：宿主 3.5.0（Android Termux）、oai 插件 1.1.0（epoch 1，独立包与 TUF 增量）、welcome 1.0.0 不变、其余插件保持（ai_news 1.1.0、gles 1.0.1、其余 1.0.0）、控制台资源 3.5.0；一键安装与 V1→V3 一键升级继续推迟。
+
 ## 3.4.4
 
 **GLES 配送单只提醒一次（PDF 附件同口径）：同一张看板件配送单在下载地址/状态更新（同单 digest 变化）后不再重推第二份 PDF；修复前 05:27 与 05:52 同一配送单文件重复发送的线上问题。gles 插件 1.0.1 独立热更新，宿主与其余插件保持 3.4.3。

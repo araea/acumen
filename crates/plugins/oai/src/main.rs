@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use crate::parser::{Action, Global, RoomCmd};
 use crate::state::{Agent, ChatMessage, OaiCfg, StoredConfig};
 
+mod local;
 mod parser;
 mod search;
 mod state;
@@ -49,7 +50,7 @@ async fn handle_help(ctx: &PluginContext, event: &EventEnvelope) {
         "建房：##名称 (描述) [模型] [提示词]；删房：-#名称".into(),
         "接入：oai <地址> <密钥>（默认接口）；oai <供应商> <密钥>；oai <供应商> <地址> <密钥>；oai <供应商> 清除；oai 用 <模型>".into(),
         "清空：-* 清空公共历史；-*! 清空全部历史".into(),
-        "说明：工具档位 off 无工具，web 可联网搜索与读取网页（模型自动调用），full 同含联网；终端/图像/语音等未迁能力见 docs/v3/PROGRESS.md。".into(),
+        "说明：工具档位 off 无工具，web 可联网搜索与读取网页（模型自动调用），full 同含联网，配置了 admins 的号主还能让模型读写房间工作区文件（list_dir/read_file/write_file，data/oai/workspace）；终端/图像/语音等未迁能力见 docs/v3/PROGRESS.md。".into(),
     ];
     if !cfg.providers.is_empty() {
         let names: Vec<String> = cfg.providers.keys().cloned().collect();
@@ -542,6 +543,7 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
     }
     messages.push(json!({ "role": "user", "content": current_user }));
     let room_key = room_job_key(&agent.name, private, user_id);
+    let local_tools = agent.tools == "full" && cfg.admins.iter().any(|a| a == user_id);
     let payload = json!({
         "agent": agent.name,
         "private": private,
@@ -560,6 +562,7 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
         "login_id": event.login_id,
         "event_text": event.text,
         "tools": agent.tools,
+        "local_tools": local_tools,
     });
     let opts = json!({
         "deadline_ms": 600_000,
@@ -619,12 +622,22 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
     let tools_level = job_str(payload, "tools").to_string();
     let oai_config_value = ctx.config();
     let search_cfg = search::SearchConfig::from_oai_config(&oai_config_value);
-    let use_tools = search_cfg.enabled && matches!(tools_level.as_str(), "web" | "full") && ctx.has_permission("network");
+    let use_web = search_cfg.enabled && matches!(tools_level.as_str(), "web" | "full") && ctx.has_permission("network");
+    let local_tools = payload.get("local_tools").and_then(Value::as_bool).unwrap_or(false) && tools_level == "full";
+    let use_tools = use_web || local_tools;
     let mut conversation = messages.as_array().cloned().unwrap_or_default();
     let mut tool_session = search::Session::new(&search_cfg);
     let mut final_text: Option<String> = None;
     let mut first_error: Option<String> = None;
-    let tool_defs = search::tool_definitions();
+    let mut tool_defs = json!([]);
+    if let Some(out) = tool_defs.as_array_mut() {
+        if use_web {
+            if let Some(arr) = search::tool_definitions().as_array() { out.extend(arr.iter().cloned()); }
+        }
+        if local_tools {
+            if let Some(arr) = local::definitions().as_array() { out.extend(arr.iter().cloned()); }
+        }
+    }
     let max_steps = 6u32;
     let mut step = 0u32;
     loop {
@@ -688,17 +701,18 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
                 None => json!({}),
             };
             let result = match name {
-                "web_search" => {
+                "web_search" if use_web => {
                     let query = args.get("query").and_then(Value::as_str).unwrap_or("");
                     let site = args.get("site").and_then(Value::as_str);
                     let count = args.get("count").and_then(Value::as_u64).map(|n| n as usize);
                     search::web_search(ctx, &oai_config_value, &mut tool_session, query, site, count).await
                 }
-                "web_fetch" => {
+                "web_fetch" if use_web => {
                     let url = args.get("url").and_then(Value::as_str).unwrap_or("");
                     let offset = args.get("offset").and_then(Value::as_u64).map(|n| n as usize);
                     search::web_fetch(ctx, &oai_config_value, &mut tool_session, url, offset).await
                 }
+                "list_dir" | "read_file" | "write_file" if local_tools => local::execute(ctx, name, &args),
                 other => Err(format!("未知工具：{other}")),
             };
             let content = match result {
@@ -773,6 +787,204 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
             Err(ProtoError::new("cancelled", error.to_string()))
         }
         Err(error) => Err(ProtoError::retryable("send_failed", error.to_string())),
+    }
+}
+
+fn room_summary(a: &Agent, default_model: &str) -> Value {
+    let mut priv_users: Vec<Value> = a.private_histories.iter().map(|(uid, hist)| {
+        json!({ "user_id": uid, "count": hist.len(), "last_at": hist.last().map(|m| m.timestamp).unwrap_or(0) })
+    }).collect();
+    priv_users.sort_by(|x, y| y["last_at"].as_i64().cmp(&x["last_at"].as_i64()));
+    let priv_total: usize = a.private_histories.values().map(Vec::len).sum();
+    let model = if a.model.trim().is_empty() { default_model.to_string() } else { a.model.clone() };
+    json!({
+        "name": a.name,
+        "description": a.description,
+        "model": model,
+        "model_custom": !a.model.trim().is_empty(),
+        "thinking": a.thinking,
+        "tools": if a.tools.trim().is_empty() { "off" } else { a.tools.as_str() },
+        "system_prompt_chars": a.system_prompt.chars().count(),
+        "public_count": a.public_history.len(),
+        "public_last_at": a.public_history.last().map(|m| m.timestamp).unwrap_or(0),
+        "private_total": priv_total,
+        "private_users": priv_users,
+        "created_at": a.created_at,
+    })
+}
+
+fn inbox_files(ctx: &PluginContext) -> Vec<Value> {
+    let dir = ctx.data_dir().join("inbox");
+    let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new(); };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else { continue; };
+        if !kind.is_file() { continue; }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.is_empty() || name.starts_with('.') || name.len() > 160 || name.contains(['/', '\\', '\0']) { continue; }
+        let Ok(meta) = entry.metadata() else { continue; };
+        let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+        out.push(json!({ "name": name, "size": meta.len(), "mtime": mtime }));
+    }
+    out.sort_by(|x, y| y["mtime"].as_i64().cmp(&x["mtime"].as_i64()));
+    out.truncate(100);
+    out
+}
+
+fn message_value(m: &ChatMessage) -> Value {
+    json!({
+        "role": m.role, "content": m.content, "images": m.images,
+        "timestamp": m.timestamp, "from": m.from, "note": m.note, "work": m.work,
+    })
+}
+async fn oai_panel_room_action(ctx: &PluginContext, action: &str, params: &Value) -> Result<Option<Value>, ProtoError> {
+    let text = |key: &str| params.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string();
+    match action {
+        "room_detail" => {
+            let name = text("name");
+            let scope = { let s = text("scope"); if s.is_empty() { "public".to_string() } else { s } };
+            let uid = text("user_id");
+            let cfg = OaiCfg::from_value(&ctx.config());
+            let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let stored = state::load(ctx);
+            let default_model = state::effective_default_model(&cfg, &stored);
+            let Some(agent) = stored.agents.iter().find(|a| a.name.eq_ignore_ascii_case(&name)) else {
+                return Err(ProtoError::new("not_found", format!("房间 {name} 不存在")));
+            };
+            let hist: &[ChatMessage] = match scope.as_str() {
+                "private" => agent.private_histories.get(&uid).map(Vec::as_slice).unwrap_or(&[]),
+                _ => agent.public_history.as_slice(),
+            };
+            let total = hist.len();
+            let start = total.saturating_sub(200);
+            let messages: Vec<Value> = hist[start..].iter().map(message_value).collect();
+            let mut summary = room_summary(agent, &default_model);
+            if let Some(obj) = summary.as_object_mut() {
+                obj.insert("system_prompt".into(), json!(agent.system_prompt));
+            }
+            Ok(Some(json!({
+                "ok": true, "room": summary, "scope": scope, "user_id": uid,
+                "messages": messages, "total": total, "truncated": start > 0,
+            })))
+        }
+        "room_save" => {
+            let name = text("name");
+            let original = text("original_name");
+            if !parser::valid_agent_name(&name) {
+                return Err(ProtoError::new("bad_request", "房间名不合法：1-7 个字，不含空格、符号、短横线"));
+            }
+            let description = text("description");
+            if description.chars().count() > 160 { return Err(ProtoError::new("bad_request", "描述最多 160 字")); }
+            let model = text("model");
+            if model.chars().count() > 120 { return Err(ProtoError::new("bad_request", "模型名最多 120 字")); }
+            let thinking_raw = text("thinking");
+            let thinking = if thinking_raw.is_empty() { String::new() } else {
+                state::normalize_thinking(&thinking_raw).ok_or_else(|| ProtoError::new("bad_request", "思考强度只认 off/minimal/low/medium/high/xhigh/max"))?
+            };
+            let tools_raw = text("tools").to_ascii_lowercase();
+            let tools = match tools_raw.as_str() {
+                "" => "off".to_string(),
+                "off" | "web" | "full" => tools_raw,
+                _ => return Err(ProtoError::new("bad_request", "工具档位只认 off / web / full")),
+            };
+            let system_prompt = params.get("system_prompt").and_then(Value::as_str).unwrap_or("").to_string();
+            if system_prompt.chars().count() > 20000 { return Err(ProtoError::new("bad_request", "系统提示词最多 20000 字")); }
+            let cfg = OaiCfg::from_value(&ctx.config());
+            let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let mut stored = state::load(ctx);
+            let existing = if original.is_empty() {
+                None
+            } else {
+                let found = stored.agents.iter().position(|a| a.name.eq_ignore_ascii_case(&original));
+                if found.is_none() { return Err(ProtoError::new("not_found", format!("房间 {original} 不存在"))); }
+                found
+            };
+            if stored.agents.iter().enumerate().any(|(i, a)| Some(i) != existing && a.name.eq_ignore_ascii_case(&name)) {
+                return Err(ProtoError::new("conflict", format!("房间 {name} 已存在")));
+            }
+            let created;
+            let summary;
+            if let Some(idx) = existing {
+                {
+                    let a = &mut stored.agents[idx];
+                    a.name = name.clone();
+                    a.description = description;
+                    a.model = model;
+                    a.thinking = thinking;
+                    a.tools = tools;
+                    a.system_prompt = system_prompt;
+                }
+                created = false;
+                summary = room_summary(&stored.agents[idx], &state::effective_default_model(&cfg, &stored));
+            } else {
+                if stored.agents.len() >= 100 { return Err(ProtoError::new("bad_request", "房间数量已达上限 100")); }
+                let mut room = Agent::new(&name, &model, &system_prompt, &description);
+                room.thinking = thinking;
+                room.tools = tools;
+                stored.agents.push(room);
+                created = true;
+                summary = room_summary(stored.agents.last().expect("room"), &state::effective_default_model(&cfg, &stored));
+            }
+            state::save(ctx, &stored).map_err(|e| ProtoError::new("io", e.to_string()))?;
+            ctx.log("info", &format!("oai panel room_save name={name} created={created}"));
+            Ok(Some(json!({ "ok": true, "created": created, "room": summary })))
+        }
+        "room_delete" => {
+            let name = text("name");
+            let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let mut stored = state::load(ctx);
+            let before = stored.agents.len();
+            stored.agents.retain(|a| !a.name.eq_ignore_ascii_case(&name));
+            if stored.agents.len() == before {
+                return Err(ProtoError::new("not_found", format!("房间 {name} 不存在")));
+            }
+            state::save(ctx, &stored).map_err(|e| ProtoError::new("io", e.to_string()))?;
+            ctx.log("info", &format!("oai panel room_delete name={name}"));
+            Ok(Some(json!({ "ok": true, "deleted": name })))
+        }
+        "room_clear" => {
+            let name = text("name");
+            let scope = { let s = text("scope"); if s.is_empty() { "public".to_string() } else { s } };
+            let uid = text("user_id");
+            let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let mut stored = state::load(ctx);
+            let Some(idx) = stored.agents.iter().position(|a| a.name.eq_ignore_ascii_case(&name)) else {
+                return Err(ProtoError::new("not_found", format!("房间 {name} 不存在")));
+            };
+            let removed;
+            match scope.as_str() {
+                "public" => {
+                    removed = stored.agents[idx].public_history.len();
+                    stored.agents[idx].public_history.clear();
+                }
+                "private" => {
+                    if uid.is_empty() { return Err(ProtoError::new("bad_request", "清空私聊历史需要 user_id")); }
+                    removed = stored.agents[idx].private_histories.remove(&uid).map(|h| h.len()).unwrap_or(0);
+                }
+                "all" => {
+                    let a = &mut stored.agents[idx];
+                    removed = a.public_history.len() + a.private_histories.values().map(Vec::len).sum::<usize>();
+                    a.public_history.clear();
+                    a.private_histories.clear();
+                }
+                _ => return Err(ProtoError::new("bad_request", "scope 只认 public / private / all")),
+            }
+            state::save(ctx, &stored).map_err(|e| ProtoError::new("io", e.to_string()))?;
+            ctx.log("info", &format!("oai panel room_clear name={name} scope={scope} removed={removed}"));
+            Ok(Some(json!({ "ok": true, "removed": removed, "scope": scope })))
+        }
+        "inbox_clear" => {
+            let dir = ctx.data_dir().join("inbox");
+            let mut removed = 0usize;
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    if entry.file_type().map(|t| t.is_file()).unwrap_or(false) && std::fs::remove_file(entry.path()).is_ok() { removed += 1; }
+                }
+            }
+            ctx.log("info", &format!("oai panel inbox_clear removed={removed}"));
+            Ok(Some(json!({ "ok": true, "removed": removed })))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -916,15 +1128,19 @@ impl Plugin for Oai {
             }));
         }
         let default_model = state::effective_default_model(&cfg, &stored);
+        let room_list: Vec<Value> = stored.agents.iter().map(|a| room_summary(a, &default_model)).collect();
+        let inbox = inbox_files(ctx);
         Ok(json!({
             "providers": providers, "default_model": stored.default_model, "effective_default_model": default_model,
             "configured": !providers.is_empty(), "rooms": stored.agents.len(),
             "room_names": stored.agents.iter().map(|a| a.name.clone()).collect::<Vec<_>>(),
+            "room_list": room_list, "inbox": inbox,
         }))
     }
 
     async fn on_panel_action(&self, ctx: &PluginContext, panel: &str, action: &str, params: Value) -> Result<Value, ProtoError> {
         if panel != "oai_console" { return Err(ProtoError::new("not_found", "unknown panel")); }
+        if let Some(value) = oai_panel_room_action(ctx, action, &params).await? { return Ok(value); }
         if action != "refresh_models" && action != "ping" {
             return Err(ProtoError::new("unknown_action", format!("unknown action {action}")));
         }

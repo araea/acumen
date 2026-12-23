@@ -1,0 +1,45 @@
+{
+  "ok": true,
+  "results": {
+    "oai.ui_tabs": {
+      "ok": true,
+      "detail": [
+        "providers",
+        "rooms",
+        "inbox"
+      ]
+    },
+    "oai.ui_rooms_tab": {
+      "ok": true,
+      "detail": {
+        "newBtn": true,
+        "hint": true
+      }
+    },
+    "oai.ui_room_created": {
+      "ok": true,
+      "detail": {
+        "formReady": true,
+        "saved": true
+      }
+    },
+    "oai.ui_room_detail": {
+      "ok": true,
+      "detail": {
+        "opened": true,
+        "detail": true
+      }
+    },
+    "oai.ui_inbox_tab": {
+      "ok": true,
+      "detail": {
+        "text": true,
+        "clear": true
+      }
+    },
+    "oai.ui_room_deleted": {
+      "ok": true,
+      "detail": true
+    }
+  }
+}

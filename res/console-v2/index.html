@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#6750A4">
-<meta name="description" content="知微 Acumen 3.4 本机控制台：插件、更新、后台任务与恢复">
-<title>知微 · 3.4</title>
+<meta name="description" content="知微 Acumen 3.5 本机控制台：插件、AI 房间、图库、后台任务与恢复">
+<title>知微 · 3.5</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="tokens.css">
@@ -122,6 +122,10 @@
     <button id="confirm-cancel" class="tonal-btn outline" type="button">取消</button>
     <button id="confirm-ok" class="tonal-btn primary" type="button">确认</button>
   </div>
+</div>
+<div id="photo-lightbox" class="photo-lightbox" role="dialog" aria-modal="true" aria-label="配图预览" hidden>
+  <button id="photo-lightbox-close" class="photo-lightbox-close" type="button" aria-label="关闭配图预览">✕</button>
+  <figure><img id="photo-lightbox-img" alt="" decoding="async" referrerpolicy="no-referrer"><figcaption id="photo-lightbox-caption"></figcaption></figure>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="busy" class="busy" hidden aria-hidden="true"><span class="spinner"></span></div>

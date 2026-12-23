@@ -121,7 +121,11 @@ class MockHandler(BaseHTTPRequestHandler):
             last_content = str(last.get("content", ""))
             if last.get("role") == "tool":
                 all_user = " ".join(str(u) for u in users)
-                if "上限" in last_content:
+                if "已写入" in last_content:
+                    plain("LOCAL-WRITE-OK")
+                elif "hello local" in last_content:
+                    plain("LOCAL-READ-OK")
+                elif "上限" in last_content:
                     plain("LIMIT-OK")
                 elif "连续搜" in all_user:
                     tool_call("web_search", {"query": "连续搜索"})
@@ -140,6 +144,12 @@ class MockHandler(BaseHTTPRequestHandler):
                 tool_call("web_fetch", {"url": f"http://127.0.0.1:{PORT}/page"})
             elif "连续搜" in str(last_user):
                 tool_call("web_search", {"query": "连续搜索"})
+            elif "本地写" in str(last_user):
+                tool_call("write_file", {"path": "notes/demo.txt", "content": "hello local"})
+            elif "本地读" in str(last_user):
+                tool_call("read_file", {"path": "notes/demo.txt"})
+            elif "本地逃逸" in str(last_user):
+                tool_call("read_file", {"path": "../config.toml"})
             else:
                 plain("PLAIN-OK")
             return
@@ -239,6 +249,7 @@ dev_assets = "{ROOT / 'res/console-v2'}"
 enabled = true
 agent_default_model = "local/tool-model"
 agent_default_thinking = "off"
+admins = ["u1"]
 
 [plugins.oai.providers.local]
 api_base = "http://127.0.0.1:{PORT}/v1"
@@ -281,6 +292,23 @@ base_url = "http://127.0.0.1:{PORT}"
         ok("oai.tool_max_uses_enforced", bool(limited), host.outbox("g-tools")[-3:])
         ok("oai.tool_max_uses_backend_calls", STATE["searches"] == 3, STATE["searches"])
 
+        host.send("g-tools", "##全房 (全量) local/tool-model")
+        assert host.wait_outbox("g-tools", lambda m: "已创建房间" in m and "全房" in m, 8), host.outbox("g-tools")
+        host.send("g-tools", "全房? full")
+        assert host.wait_outbox("g-tools", lambda m: "工具档位已设为：full" in m, 8), host.outbox("g-tools")
+        host.send("g-tools", "全房 本地写")
+        wrote = host.wait_outbox("g-tools", lambda m: "LOCAL-WRITE-OK" in m, 15)
+        ws_path = root / "data/plugins/oai/workspace/notes/demo.txt"
+        ok("oai.local_write_end_to_end", bool(wrote) and ws_path.exists() and ws_path.read_text(encoding="utf-8") == "hello local", host.outbox("g-tools")[-3:])
+        host.send("g-tools", "全房 本地读")
+        read_back = host.wait_outbox("g-tools", lambda m: "LOCAL-READ-OK" in m, 15)
+        ok("oai.local_read_end_to_end", bool(read_back), host.outbox("g-tools")[-3:])
+        host.send("g-tools", "全房 本地逃逸")
+        escaped = host.wait_outbox("g-tools", lambda m: "TOOL-UNEXPECTED" in m, 15)
+        ok("oai.local_path_escape_rejected", bool(escaped) and ("工作区" in escaped or "路径" in escaped) and "sk-local" not in escaped, host.outbox("g-tools")[-3:])
+        host.send("g-tools", "全房 本地逃逸", user="u2")
+        non_admin = host.wait_outbox("g-tools", lambda m: "未知工具" in m, 15)
+        ok("oai.local_tools_admin_only", bool(non_admin), host.outbox("g-tools")[-3:])
         host.send("g-tools", "##聊房 (无工具) local/tool-model")
         assert host.wait_outbox("g-tools", lambda m: "已创建房间" in m and "聊房" in m, 8), host.outbox("g-tools")
         with STATE["lock"]:

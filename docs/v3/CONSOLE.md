@@ -2,6 +2,8 @@
 
 更新：2026-12-24（3.4.2）。实现：`res/console-v2/`、`crates/host/src/console.rs`、`configapi.rs`、`configcli.rs`、`scripts/v3/{acumen,keeper.sh,shortcuts/}`。
 
+3.5.0 新增：欢迎插件配置弹层内置「入群欢迎配图」图库/photoEditor（相册多选上传、内容哈希去重、缩略图缓存、预览灯箱、移除、粘贴直链、本机图库选回，后端只对登记插件开放 `GET /api/plugins/{id}/gallery`、`POST /api/plugins/{id}/asset`、`GET/DELETE /api/plugins/{id}/asset/{name}`）；「AI 房间与供应商」页改为三区（供应商 / 房间 / 收件箱），可建房/改房/看公共与私聊历史/清空/删除/清理收件箱，详见 `docs/v3/OAI.md`；修复 OAI 面板前端未解包 `data` 导致数据为空。
+
 3.4.2 体验基线：打开控制台不再弹失败提示或遗留黄色告警（带口令首次打开下发 HttpOnly Cookie，之后裸域/PWA 自动登录；未授权时仅内联引导；标题 3.4 + favicon）；轮询改为内容签名门控、数据不变零 DOM 重绘，页面切换才播入场动画，日志增量追加且不抢滚动；卸载按钮置顶、所有确认改用应用内 M3E 确认框；失败回执可单条/全部忽略并留历史折叠；`/api/install` 上传上限 128MiB。验收脚本 `ui_stability.mjs`、`ui_receipts_e2e.mjs`、`ui_plugin_lifecycle.mjs`。
 
 ## 一、信息架构与页面
@@ -60,8 +62,8 @@
 
 ## 六、仍未补齐（如实记录）
 
-- OAI 房间管理与收件箱面板（当前供应商/模型拉取/Ping 已提供；房间创建/删除/历史管理仍用群指令，配置可在「全部插件配置」编辑）。
 - v1 控制台的部分记录类副页（入群欢迎记录/踢人、潜水记录页的自定义图表等）尚未逐一复刻；对应核心动作已由插件声明式面板提供。
-- V1 配图图库/photoEditor 未迁；ambient 表情库浏览与复盘详细图表未迁（世界状态与搭话记录已可查看，人设文件可编辑）。
+- ambient 表情库浏览与复盘详细图表未迁（世界状态与搭话记录已可查看，人设文件可编辑）。
+- OAI 房间面板未覆盖会话附件取回（收件箱目前展示并清理 data/oai/inbox 现有文件）、终端/语音视觉/媒体生成与卡片图未迁。
 - Web 启停需在服务环境配置 `ACUMEN_POWER_RESTART_CMD` / `ACUMEN_POWER_STOP_CMD`（生产 runit run 脚本应设为 `acumen restart` / `acumen stop`），未配置时按钮给出明确指引；停止后由用户手动 `acumen start` 恢复。
 - 一键安装与 V1→V3 一键升级按用户要求推迟到全部业务与体验对齐后实施。

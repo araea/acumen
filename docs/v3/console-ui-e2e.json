@@ -36,7 +36,7 @@
     "e2e.backups_listed": {
       "ok": true,
       "detail": {
-        "count": 6
+        "count": 8
       }
     },
     "e2e.backup_diff_visible": {
@@ -54,8 +54,8 @@
     "e2e.logs_filter": {
       "ok": true,
       "detail": {
-        "before": 34,
-        "after": 4
+        "before": 41,
+        "after": 6
       }
     },
     "e2e.migrate_verify_ui": {
@@ -65,8 +65,8 @@
     "e2e.audit_filter": {
       "ok": true,
       "detail": {
-        "before": 17,
-        "after": 5
+        "before": 27,
+        "after": 7
       }
     }
   }

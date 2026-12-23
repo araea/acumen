@@ -8,7 +8,7 @@
     {
       "name": "auth.cookie_authenticates_api",
       "ok": true,
-      "detail": "3.4.3"
+      "detail": "3.5.0"
     },
     {
       "name": "auth.no_cookie_rejected",
@@ -33,7 +33,7 @@
     {
       "name": "receipts.dismiss_one",
       "ok": true,
-      "detail": "1798061862972"
+      "detail": "1798067466023"
     },
     {
       "name": "receipts.dismiss_one_counts",
@@ -73,7 +73,7 @@
     {
       "name": "settings.bot_token_set_flag",
       "ok": true,
-      "detail": "[{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url': 'http://127.0.0.1:38699'}]"
+      "detail": "[{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url': 'http://127.0.0.1:43545'}]"
     },
     {
       "name": "settings.paths_and_backups_present",
@@ -98,12 +98,12 @@
     {
       "name": "settings.save_ok",
       "ok": true,
-      "detail": "{'code': 200, 'changed': ['channels', 'command_prefix', 'global_filter', 'instance_name', 'update'], 'backup': '1798061863007-update.toml'}"
+      "detail": "{'code': 200, 'changed': ['channels', 'command_prefix', 'global_filter', 'instance_name', 'update'], 'backup': '1798067466053-update.toml'}"
     },
     {
       "name": "settings.saved_to_disk",
       "ok": true,
-      "detail": "instance_name = \"知微测试\"\ncommand_prefix = [\n    \"!\",\n    \"/\",\n]\n\n[[bots]]\nid = \"mock\"\nenabled = true\nprotocol = \"satori\"\nurl = \"http://127.0.0.1:38699\"\ntoken = \"devtoken\"\nmodule = \"satori_qq\"\n\n[global_f"
+      "detail": "instance_name = \"知微测试\"\ncommand_prefix = [\n    \"!\",\n    \"/\",\n]\n\n[[bots]]\nid = \"mock\"\nenabled = true\nprotocol = \"satori\"\nurl = \"http://127.0.0.1:43545\"\ntoken = \"devtoken\"\nmodule = \"satori_qq\"\n\n[global_f"
     },
     {
       "name": "settings.bot_token_preserved_on_empty",
@@ -113,7 +113,7 @@
     {
       "name": "settings.backup_created_before_save",
       "ok": true,
-      "detail": "1798061863007-update.toml"
+      "detail": "1798067466053-update.toml"
     },
     {
       "name": "settings.live_prefix_reload",
@@ -123,7 +123,7 @@
     {
       "name": "settings.bots_reconnect_live",
       "ok": true,
-      "detail": "[{'adapter': 'satori-qq', 'connected_at': 1798061863, 'endpoint': 'http://127.0.0.1:38699', 'epoch': 2, 'events_live': True, 'last_pong': 1798061863022, 'login_id': 'red:bot-1', 'online': True, 'platform': 'red', 'self_id': 'bot-1'}]"
+      "detail": "[{'adapter': 'satori-qq', 'connected_at': 1798067466, 'endpoint': 'http://127.0.0.1:43545', 'epoch': 2, 'events_live': True, 'last_pong': 1798067466061, 'login_id': 'red:bot-1', 'online': True, 'platform': 'red', 'self_id': 'bot-1'}]"
     },
     {
       "name": "audit.settings_recorded",
@@ -133,7 +133,7 @@
     {
       "name": "backup.detail_redacted",
       "ok": true,
-      "detail": "{'created_at': 1798061863007, 'id': '1798061863007-update.toml', 'reason': 'update', 'size': 787}"
+      "detail": "{'created_at': 1798067466053, 'id': '1798067466053-update.toml', 'reason': 'update', 'size': 787}"
     },
     {
       "name": "backup.diff_shows_changes",
@@ -153,17 +153,17 @@
     {
       "name": "backup.manual_create",
       "ok": true,
-      "detail": "1798061863055-manual.toml"
+      "detail": "1798067466091-manual.toml"
     },
     {
       "name": "backup.restore",
       "ok": true,
-      "detail": "{'code': 200, 'res': {'ok': True, 'reason': 'pre-restore backup created', 'restored': '1798061863007-update.toml'}}"
+      "detail": "{'code': 200, 'res': {'ok': True, 'reason': 'pre-restore backup created', 'restored': '1798067466053-update.toml'}}"
     },
     {
       "name": "backup.pre_restore_saved",
       "ok": true,
-      "detail": "['1798061863057-pre-restore.toml', '1798061863055-manual.toml', '1798061863007-update.toml']"
+      "detail": "['1798067466093-pre-restore.toml', '1798067466091-manual.toml', '1798067466053-update.toml']"
     },
     {
       "name": "backup.restore_hot_reconnect",
@@ -253,7 +253,7 @@
     {
       "name": "settings.reconnect",
       "ok": true,
-      "detail": "{'backups': [{'created_at': 1798061863099, 'id': '1798061863099-plugin-echo.toml', 'reason': 'plugin-echo', 'size': 787}, {'created_at': 1798061863057, 'id': '1798061863057-pre-restore.toml', 'reason': 'pre-restore', 'size': 1030}, {'created_at': 1798061863055, 'id': '1798061863055-manual.toml', 'reason': 'manual', 'size': 1030}, {'created_at': 1798061863007, 'id': '1798061863007-update.toml', 'reason': 'update', 'size': 787}], 'changed': [], 'ok': True, 'reconnected': True, 'settings': {'bots': [{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'u"
+      "detail": "{'backups': [{'created_at': 1798067466127, 'id': '1798067466127-plugin-echo.toml', 'reason': 'plugin-echo', 'size': 787}, {'created_at': 1798067466093, 'id': '1798067466093-pre-restore.toml', 'reason': 'pre-restore', 'size': 1030}, {'created_at': 1798067466091, 'id': '1798067466091-manual.toml', 'reason': 'manual', 'size': 1030}, {'created_at': 1798067466053, 'id': '1798067466053-update.toml', 'reason': 'update', 'size': 787}], 'changed': [], 'ok': True, 'reconnected': True, 'settings': {'bots': [{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'u"
     },
     {
       "name": "settings.reconnect_online",
@@ -278,7 +278,7 @@
     {
       "name": "ambient.persona_reloaded",
       "ok": true,
-      "detail": "测试人格 PANEL_PERSONA_a4f708"
+      "detail": "测试人格 PANEL_PERSONA_ce3134"
     },
     {
       "name": "ambient.persona_reset_template",
@@ -288,12 +288,12 @@
     {
       "name": "oai.panel_view",
       "ok": true,
-      "detail": "{'api_base': 'http://127.0.0.1:42323', 'key_set': True, 'models': ['demo-seed'], 'models_count': 1, 'name': 'demo', 'source': '配置'}"
+      "detail": "{'api_base': 'http://127.0.0.1:45569', 'key_set': True, 'models': ['demo-seed'], 'models_count': 1, 'name': 'demo', 'source': '配置'}"
     },
     {
       "name": "oai.refresh_models",
       "ok": true,
-      "detail": "{'count': 2, 'latency_ms': 11, 'models': ['demo-a', 'demo-b'], 'name': 'demo', 'ok': True, 'preview': 'demo-a、demo-b'}"
+      "detail": "{'count': 2, 'latency_ms': 19, 'models': ['demo-a', 'demo-b'], 'name': 'demo', 'ok': True, 'preview': 'demo-a、demo-b'}"
     },
     {
       "name": "oai.models_persisted",
@@ -303,7 +303,7 @@
     {
       "name": "oai.ping",
       "ok": true,
-      "detail": "{'count': 2, 'latency_ms': 11, 'models': ['demo-a', 'demo-b'], 'name': 'demo', 'ok': True, 'preview': 'demo-a、demo-b'}"
+      "detail": "{'count': 2, 'latency_ms': 20, 'models': ['demo-a', 'demo-b'], 'name': 'demo', 'ok': True, 'preview': 'demo-a、demo-b'}"
     },
     {
       "name": "logs.sse_connected",
@@ -313,7 +313,7 @@
     {
       "name": "logs.sse_pushes_new_line",
       "ok": true,
-      "detail": "['{\"ok\":true}', '{\"entries\":[{\"file\":\"plugin-host.log\",\"level\":\"info\",\"text\":\"1798061863 SSE_MARKER_line_from_test\"}]}']"
+      "detail": "['{\"ok\":true}', '{\"entries\":[{\"file\":\"plugin-host.log\",\"level\":\"info\",\"text\":\"1798067467 SSE_MARKER_line_from_test\"}]}']"
     },
     {
       "name": "power.flags_in_state",
@@ -341,6 +341,141 @@
       "detail": ""
     },
     {
+      "name": "gallery.upload_new",
+      "ok": true,
+      "detail": "(200, {'bytes': 70, 'height': 1, 'name': '欢迎图1-c414cd0e.png', 'reused': False, 'width': 1})"
+    },
+    {
+      "name": "gallery.upload_dedup_reuse",
+      "ok": true,
+      "detail": "(200, {'bytes': 70, 'height': 1, 'name': '欢迎图1-c414cd0e.png', 'reused': True, 'width': 1})"
+    },
+    {
+      "name": "gallery.list_assets",
+      "ok": true,
+      "detail": "(200, {'assets': [{'height': 1, 'mtime': 1798067469, 'name': '欢迎图1-c414cd0e.png', 'size': 70, 'width': 1}], 'plugin': 'welcome'})"
+    },
+    {
+      "name": "gallery.asset_original",
+      "ok": true,
+      "detail": "(200, 'image/png', 70)"
+    },
+    {
+      "name": "gallery.asset_thumbnail",
+      "ok": true,
+      "detail": "(200, 'image/jpeg', 741)"
+    },
+    {
+      "name": "gallery.asset_missing_404",
+      "ok": true,
+      "detail": "404"
+    },
+    {
+      "name": "gallery.asset_path_traversal_rejected",
+      "ok": true,
+      "detail": "404"
+    },
+    {
+      "name": "gallery.plugin_not_registered_404",
+      "ok": true,
+      "detail": "404"
+    },
+    {
+      "name": "gallery.upload_non_image_rejected",
+      "ok": true,
+      "detail": "(400, 'unknown image format')"
+    },
+    {
+      "name": "gallery.config_saved",
+      "ok": true,
+      "detail": "(200, True)"
+    },
+    {
+      "name": "gallery.delete_asset",
+      "ok": true,
+      "detail": "{'deleted': True}"
+    },
+    {
+      "name": "gallery.reupload_after_delete",
+      "ok": true,
+      "detail": "(200, {'bytes': 70, 'height': 1, 'name': 'keep-c414cd0e.png', 'reused': False, 'width': 1})"
+    },
+    {
+      "name": "oai.room_list_shape",
+      "ok": true,
+      "detail": "['configured', 'default_model', 'effective_default_model', 'inbox', 'providers', 'room_list', 'room_names', 'rooms']"
+    },
+    {
+      "name": "oai.room_create",
+      "ok": true,
+      "detail": "(200, {'created': True, 'ok': True, 'room': {'created_at': 1798067469, 'description': '集成测试', 'model': 'demo/custom', 'model_custom': True, 'name': '测试房', 'private_total': 0, 'private_users': [], 'public_count': 0, 'public_last_at': 0, 'system_prompt_chars': 7, 'thinking': 'high', 'tools': 'web'}})"
+    },
+    {
+      "name": "oai.room_invalid_name_rejected",
+      "ok": true,
+      "detail": "(400, 'bad_request: 房间名不合法：1-7 个字，不含空格、符号、短横线')"
+    },
+    {
+      "name": "oai.room_duplicate_rejected",
+      "ok": true,
+      "detail": "(400, 'conflict: 房间 测试房 已存在')"
+    },
+    {
+      "name": "oai.room_update",
+      "ok": true,
+      "detail": "(200, {'created_at': 1798067469, 'description': '改过描述', 'model': 'deepseek/deepseek-flash', 'model_custom': False, 'name': '二房', 'private_total': 0, 'private_users': [], 'public_count': 0, 'public_last_at': 0, 'system_prompt_chars': 4, 'thinking': 'low', 'tools': 'full'})"
+    },
+    {
+      "name": "oai.room_history_public",
+      "ok": true,
+      "detail": "(200, 2)"
+    },
+    {
+      "name": "oai.room_history_private",
+      "ok": true,
+      "detail": "(200, 1)"
+    },
+    {
+      "name": "oai.room_clear_needs_confirm",
+      "ok": true,
+      "detail": "409"
+    },
+    {
+      "name": "oai.room_clear_public",
+      "ok": true,
+      "detail": "(200, {'ok': True, 'result': {'ok': True, 'removed': 2, 'scope': 'public'}})"
+    },
+    {
+      "name": "oai.room_clear_keeps_private",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "oai.inbox_listed",
+      "ok": true,
+      "detail": "[{'mtime': 1798067469, 'name': 'report.txt', 'size': 11}]"
+    },
+    {
+      "name": "oai.inbox_clear_needs_confirm",
+      "ok": true,
+      "detail": "409"
+    },
+    {
+      "name": "oai.inbox_clear",
+      "ok": true,
+      "detail": "(200, {'ok': True, 'result': {'ok': True, 'removed': 1}})"
+    },
+    {
+      "name": "oai.room_delete_needs_confirm",
+      "ok": true,
+      "detail": "409"
+    },
+    {
+      "name": "oai.room_delete",
+      "ok": true,
+      "detail": "{'ok': True, 'result': {'deleted': '二房', 'ok': True}}"
+    },
+    {
       "name": "ui.audit_all",
       "ok": true,
       "detail": "{'count': 35, 'failed': {}}"
@@ -348,12 +483,12 @@
     {
       "name": "ui.interactive_e2e",
       "ok": true,
-      "detail": "{'count': 11, 'failed': [], 'out': 'es\":2,\"secret\":false,\"token\":false}\\nPASS e2e.backup_restore_via_ui :: true\\nPASS e2e.logs_filter :: {\"before\":34,\"after\":4}\\nPASS e2e.migrate_verify_ui :: \"未通过(无迁移记录)\"\\nPASS e2e.audit_filter :: {\"before\":17,\"after\":5}\\n{\"ok\":true,\"count\":11,\"failed\":[]}\\n'}"
+      "detail": "{'count': 11, 'failed': [], 'out': 'es\":2,\"secret\":false,\"token\":false}\\nPASS e2e.backup_restore_via_ui :: true\\nPASS e2e.logs_filter :: {\"before\":41,\"after\":6}\\nPASS e2e.migrate_verify_ui :: \"未通过(无迁移记录)\"\\nPASS e2e.audit_filter :: {\"before\":27,\"after\":7}\\n{\"ok\":true,\"count\":11,\"failed\":[]}\\n'}"
     },
     {
       "name": "ui.stability",
       "ok": true,
-      "detail": "{'count': 13, 'failed': [], 'out': 'ext\":\"AI 供应商与模型 默认模型 — · 房间 0 间；密钥只显示是否已设置，不回显\"}\\nPASS no_console_errors :: []\\nPASS unauthorized_inline_no_toast :: {\"toast\":\"toast\",\"hint\":true,\"status\":\"需要访问口令\"}\\n{\"ok\":true,\"count\":13,\"failures\":[]}\\n'}"
+      "detail": "{'count': 13, 'failed': [], 'out': 'ext\":\"AI 房间与供应商 默认模型 deepseek/deepseek-flash ·\"}\\nPASS no_console_errors :: []\\nPASS unauthorized_inline_no_toast :: {\"toast\":\"toast\",\"hint\":true,\"status\":\"需要访问口令\"}\\n{\"ok\":true,\"count\":13,\"failures\":[]}\\n'}"
     },
     {
       "name": "ui.receipts_dismiss",
@@ -366,14 +501,24 @@
       "detail": "0"
     },
     {
+      "name": "ui.gallery_e2e",
+      "ok": true,
+      "detail": "{'count': 7, 'failed': [], 'out': 'f65\",\"cap\":\"配图 1 / 2 · keep-c414cd0e.png\"}\\nPASS gallery.ui_preview_closes :: true\\nPASS gallery.ui_remove_tile :: {\"tiles\":1,\"toast\":\"已移除，保存后生效\"}\\nPASS gallery.ui_library_pick :: 2\\nPASS gallery.ui_saved_images :: true\\n{\"ok\":true,\"count\":7,\"failed\":[]}\\n'}"
+    },
+    {
+      "name": "ui.oai_rooms_e2e",
+      "ok": true,
+      "detail": "{'count': 6, 'failed': [], 'out': ',\"hint\":true}\\nPASS oai.ui_room_created :: {\"formReady\":true,\"saved\":true}\\nPASS oai.ui_room_detail :: {\"opened\":true,\"detail\":true}\\nPASS oai.ui_inbox_tab :: {\"text\":true,\"clear\":true}\\nPASS oai.ui_room_deleted :: true\\n{\"ok\":true,\"count\":6,\"failed\":[]}\\n'}"
+    },
+    {
       "name": "ui.plugin_uninstall_reinstall",
       "ok": true,
-      "detail": "{'count': 10, 'failed': [], 'out': 'onfig_seeded\":[],\"features\":[\"echo\"],\"generation\":6,\"id\":\"echo\",\"permissions_added\":[\"send_message\",\"log\"],\"previous\":null,\"version\":\"1.0.0\",\"version_epoch\":1,\"warnings\":[]}}},\"reinstall_state\":{\"ok\":true,\"detail\":[\"ambient\",\"echo\",\"help\",\"oai\"]},\"config_still_preserved\":{\"ok\":true,\"detail\":true}}}\\n'}"
+      "detail": "{'count': 10, 'failed': [], 'out': 'ed\":[],\"features\":[\"echo\"],\"generation\":7,\"id\":\"echo\",\"permissions_added\":[\"send_message\",\"log\"],\"previous\":null,\"version\":\"1.0.0\",\"version_epoch\":1,\"warnings\":[]}}},\"reinstall_state\":{\"ok\":true,\"detail\":[\"ambient\",\"echo\",\"help\",\"oai\",\"welcome\"]},\"config_still_preserved\":{\"ok\":true,\"detail\":true}}}\\n'}"
     },
     {
       "name": "lifecycle.reinstalled_state",
       "ok": true,
-      "detail": "['ambient', 'echo', 'help', 'oai']"
+      "detail": "['ambient', 'echo', 'help', 'oai', 'welcome']"
     }
   ]
 }

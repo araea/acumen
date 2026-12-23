@@ -136,6 +136,9 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/migrate/verify", post(api_migrate_verify))
         .route("/api/cache/clear", post(api_cache_clear))
         .route("/api/plugins/{id}/config", post(api_plugin_config))
+        .route("/api/plugins/{id}/gallery", get(api_gallery_list))
+        .route("/api/plugins/{id}/asset", post(api_gallery_upload))
+        .route("/api/plugins/{id}/asset/{name}", get(api_gallery_asset).delete(api_gallery_delete))
         .route("/api/plugins/{id}/enable", post(api_plugin_enable))
         .route("/api/plugins/{id}/remove", post(api_plugin_remove))
         .route("/api/plugins/{id}/rollback", post(api_plugin_rollback))
@@ -457,6 +460,64 @@ async fn api_plugin_config(State(st): State<Arc<ConsoleState>>, Path(id): Path<S
         ]);
     }
     Ok(Json(json!({"ok": report.ok, "report": report})))
+}
+
+
+async fn api_gallery_list(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let value = crate::gallery::list(&st.app.instance, &id).await.map_err(|e| e.status())?;
+    Ok(Json(value))
+}
+
+async fn api_gallery_upload(
+    State(st): State<Arc<ConsoleState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    if body.len() > 16 * 1024 * 1024 {
+        return Err((StatusCode::BAD_REQUEST, "image exceeds 16 MB limit".into()));
+    }
+    let content_type = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let name = q.get("name").map(String::as_str);
+    let value = crate::gallery::upload(&st.app.instance, &id, name, content_type, body.to_vec()).await.map_err(|e| e.status())?;
+    Ok(Json(value))
+}
+
+async fn api_gallery_asset(
+    State(st): State<Arc<ConsoleState>>,
+    Path((id, name)): Path<(String, String)>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if !authorized(&st, &headers, &q) {
+        return (StatusCode::UNAUTHORIZED, "unauthorized".to_string()).into_response();
+    }
+    let width = q.get("w").and_then(|v| v.parse::<u32>().ok());
+    match crate::gallery::read_asset(&st.app.instance, &id, &name, width).await {
+        Ok((bytes, mime)) => (
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "private, max-age=86400"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            bytes,
+        ).into_response(),
+        Err(error) => error.status().into_response(),
+    }
+}
+
+async fn api_gallery_delete(
+    State(st): State<Arc<ConsoleState>>,
+    Path((id, name)): Path<(String, String)>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let value = crate::gallery::delete_asset(&st.app.instance, &id, &name).await.map_err(|e| e.status())?;
+    Ok(Json(value))
 }
 
 async fn api_plugin_enable(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {

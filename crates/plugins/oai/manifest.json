@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "display_name": "AI 房间与模型接入",
   "summary": "多房间 AI 对话：可配置供应商接入、房间历史与模型/思考/提示词管理；向搭话插件提供统一模型调用服务",
   "tagline": "给群聊开几间 AI 房间",
@@ -317,9 +317,9 @@
   "panels": [
     {
       "id": "oai_console",
-      "title": "供应商与模型",
+      "title": "AI 房间与供应商",
       "kind": "declarative",
-      "description": "查看已配置供应商、拉取模型列表并测试连通性；密钥只显示是否已设置",
+      "description": "管理 AI 房间、历史与收件箱，查看供应商与模型列表并测试连通性；密钥只显示是否已设置",
       "actions": [
         {
           "id": "refresh_models",
@@ -334,6 +334,41 @@
           "method": "ping",
           "confirm": "",
           "dangerous": false
+        },
+        {
+          "id": "room_detail",
+          "label": "",
+          "method": "room_detail",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "room_save",
+          "label": "",
+          "method": "room_save",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "room_delete",
+          "label": "",
+          "method": "room_delete",
+          "confirm": "删除房间",
+          "dangerous": true
+        },
+        {
+          "id": "room_clear",
+          "label": "",
+          "method": "room_clear",
+          "confirm": "清空历史",
+          "dangerous": true
+        },
+        {
+          "id": "inbox_clear",
+          "label": "",
+          "method": "inbox_clear",
+          "confirm": "清理收件箱",
+          "dangerous": true
         }
       ]
     }

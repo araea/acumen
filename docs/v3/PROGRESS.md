@@ -148,3 +148,10 @@
 - 现象与根因：线上同一张看板件配送单 delivery:18891773 在 05:27:08 与 05:52:06 各发一份同名 PDF（消息 39006/39007）。站点补充状态后 digest 变化（rev 仍 3），GLES paper.rs::watch_pdfs 的 current 要求 digest 相等，已送达记录失效并重新入队发送；引擎层 delivery 只首次提醒的规则只拦卡片不拦 PDF。
 - 修复：配送单（kind=delivery）一旦进入 pdf_done 或已有 sent_at>0 文件记录即跳过，不再补推；board/id 订单维持 digest 更新重发语义。新增回归 v3_gles.pdf.delivery_digest_change_no_resend，v3_gles 123/123、acumen-gles 单测 52 通过。
 - 发布：gles 1.0.1（epoch 1，包 5.9 MB，sha256 8ca07b0f…）；TUF v11（267 目标，上传 4 文件，跳过 288 相同基线文件），线上 metadata/target 哈希一致；生产备份 acumen3-pre-gles-1.0.1-20261224-060241 后热安装，宿主 PID/其它 worker 不变，gles worker 1.0.0→1.0.1，doctor ok、双连接 online+events_live、worker_errors=[]、update check v11。单插件增量发布流程写入 docs/v3/RELEASE.md。证据 docs/v3/release-3.4.4.json、docs/v3/production-3.4.4.json。
+
+## 十七、3.5.0：欢迎图库/photoEditor、OAI 房间与收件箱面板、OAI 文件工具沙箱（2026-12-24）
+
+- 欢迎图库/photoEditor：宿主新增 `crates/host/src/gallery.rs`（登记插件 welcome；16 MB、2560 像素/3 MB 采样、内容 sha256 去重、`data/welcome/<词干>-<hash8>.<ext>`、`.thumbs` 缩略图、路径穿越/未登记插件拒绝）；控制台配置弹层加入欢迎配图编辑器（上传/预览灯箱/移除/直链/图库选回）。
+- OAI 房间与收件箱：oai 面板新增 room_detail/room_save/room_delete/room_clear/inbox_clear 与 manifest 动作；控制台「AI 房间与供应商」页三区，房间列表/新建编辑/历史查看（公共与各私聊用户最近 200 条）/清空/删除/收件箱清理；修复 OAI 面板前端未解包 data 的数据显示 bug。
+- OAI 文件工具沙箱：`crates/plugins/oai/src/local.rs` 提供 list_dir/read_file/write_file；仅 full 档且 user_id 在 admins 列表中启用；工作区限定 `data/oai/workspace`，拒绝绝对路径/.. /符号链接/canonical 越界，读限 2 MB 文本、写限 256 KB、权限 0600。终端执行未提供（同用户权限无法真正沙箱），如实列为缺口。
+- 文档：`docs/v3/OAI.md`、`docs/v3/CONSOLE.md`、`docs/v3/RELEASE.md`。测试：v3_console（图库 API/UI、OAI API/UI 扩展）与 v3_tools（本地文件工具、路径逃逸拒绝、非管理员拒绝）见 evidence；cargo test --locked --workspace、release 构建与生产上线记录见 release/production evidence。

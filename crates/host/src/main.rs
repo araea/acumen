@@ -10,6 +10,7 @@ mod dev;
 mod dispatch;
 mod doctor;
 mod event;
+mod gallery;
 mod http;
 mod index;
 mod instance;

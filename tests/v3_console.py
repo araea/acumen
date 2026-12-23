@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """统一配置/设置/备份/日志/审计/迁移核验与 M3E 控制台增强的隔离端到端验收。"""
-import json, os, shutil, signal, socket, sqlite3, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import base64, json, os, shutil, signal, socket, sqlite3, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -69,7 +69,7 @@ class MockHandler(BaseHTTPRequestHandler):
 
 def main():
     shutil.rmtree(WORK, ignore_errors=True); WORK.mkdir(parents=True)
-    for name in ["acumen2", "acumen-mock-satori", "acumen-echo", "acumen-help", "acumen-ambient", "acumen-oai"]:
+    for name in ["acumen2", "acumen-mock-satori", "acumen-echo", "acumen-help", "acumen-ambient", "acumen-oai", "acumen-welcome"]:
         if not (BIN / name).exists():
             raise SystemExit(f"missing {BIN / name}; build first")
     site_port = free_port()
@@ -87,7 +87,7 @@ def main():
     subprocess.run([str(BIN / "acumen2"), "init", "--root", str(root)], cwd=ROOT, check=True, capture_output=True)
     import platform as pf
     termux = bool(os.environ.get("TERMUX_VERSION") or "com.termux" in os.environ.get("PREFIX", ""))
-    for folder, manifest_rel, binary in [("echo", "crates/plugins/echo/manifest.json", "acumen-echo"), ("help", "crates/plugins/help/manifest.json", "acumen-help"), ("ambient", "crates/plugins/ambient/manifest.json", "acumen-ambient"), ("oai", "crates/plugins/oai/manifest.json", "acumen-oai")]:
+    for folder, manifest_rel, binary in [("echo", "crates/plugins/echo/manifest.json", "acumen-echo"), ("help", "crates/plugins/help/manifest.json", "acumen-help"), ("ambient", "crates/plugins/ambient/manifest.json", "acumen-ambient"), ("oai", "crates/plugins/oai/manifest.json", "acumen-oai"), ("welcome", "crates/plugins/welcome/manifest.json", "acumen-welcome")]:
         m = json.loads((ROOT / manifest_rel).read_text(encoding="utf-8"))
         if termux:
             m["platform"] = {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]}
@@ -173,7 +173,7 @@ models = ["demo-seed"]
         ok("auth.cookie_set_on_token_url", set_cookie.startswith(f"acumen_token={token};") and "HttpOnly" in set_cookie and "SameSite=Strict" in set_cookie, "cookie set with HttpOnly/SameSite")
         with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/api/state", headers={"Cookie": f"acumen_token={token}"})) as resp:
             cookie_state = json.loads(resp.read().decode("utf-8"))
-        ok("auth.cookie_authenticates_api", cookie_state.get("ok") is True and cookie_state["host"]["version"] == "3.4.3", cookie_state.get("host", {}).get("version"))
+        ok("auth.cookie_authenticates_api", cookie_state.get("ok") is True and cookie_state["host"]["version"] == "3.5.0", cookie_state.get("host", {}).get("version"))
         try:
             urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/api/state"), timeout=5)
             no_cookie_code = 200
@@ -382,6 +382,100 @@ models = ["demo-seed"]
         ok("power.stop_scheduled", code == 200 and ok_stop.get("ok") and wait_until(lambda: "stop" in power_log.read_text(encoding="utf-8"), 5), (code, ok_stop))
         ok("power.audited", any(x["action"] == "power.restart" for x in api("/api/audit?limit=120")[1]["items"]) and any(x["action"] == "power.stop" for x in api("/api/audit?limit=120")[1]["items"]))
 
+        # 10e. 配图图库 / photoEditor：上传去重、缩略图、越权拒绝、删除与配置保存
+        tiny_png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+        code, up1 = api('/api/plugins/welcome/asset?name=' + urllib.parse.quote('欢迎图 1.png'), tiny_png, raw=True)
+        up_name = up1.get('name', '') if isinstance(up1, dict) else ''
+        ok('gallery.upload_new', code == 200 and up_name.startswith('欢迎图1-') and up_name.endswith('.png') and up1.get('width') == 1 and up1.get('height') == 1 and up1.get('reused') is False, (code, up1))
+        code, up2 = api('/api/plugins/welcome/asset?name=dupe.png', tiny_png, raw=True)
+        ok('gallery.upload_dedup_reuse', code == 200 and up2.get('name') == up_name and up2.get('reused') is True, (code, up2))
+        code, lst = api('/api/plugins/welcome/gallery')
+        gasset = next((a for a in lst.get('assets', []) if a.get('name') == up_name), {})
+        ok('gallery.list_assets', code == 200 and gasset.get('width') == 1 and gasset.get('height') == 1 and gasset.get('size') == len(tiny_png), (code, lst))
+        def raw_get(path):
+            sep = '&' if '?' in path else '?'
+            with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{console_port}{path}{sep}t={token}')) as resp:
+                return resp.status, resp.headers.get('content-type', ''), resp.read()
+        st, ctype, got = raw_get('/api/plugins/welcome/asset/' + urllib.parse.quote(up_name))
+        ok('gallery.asset_original', st == 200 and ctype == 'image/png' and got == tiny_png, (st, ctype, len(got)))
+        st, ctype, thumb = raw_get('/api/plugins/welcome/asset/' + urllib.parse.quote(up_name) + '?w=64')
+        ok('gallery.asset_thumbnail', st == 200 and ctype == 'image/jpeg' and thumb[:2] == b'\xff\xd8' and len(thumb) > 20, (st, ctype, len(thumb)))
+        try:
+            st, ctype, _ = raw_get('/api/plugins/welcome/asset/no-such-file.png')
+        except urllib.error.HTTPError as err:
+            st = err.code
+        ok('gallery.asset_missing_404', st == 404, st)
+        try:
+            raw_get('/api/plugins/welcome/asset/..%2F..%2Fconfig.toml')
+            trav = 200
+        except urllib.error.HTTPError as err:
+            trav = err.code
+        ok('gallery.asset_path_traversal_rejected', trav in (400, 404), trav)
+        code, no_gal = api('/api/plugins/echo/gallery')
+        ok('gallery.plugin_not_registered_404', code == 404, code)
+        code, bad_img = api('/api/plugins/welcome/asset?name=bad.txt', b'not an image at all', raw=True)
+        ok('gallery.upload_non_image_rejected', code == 400, (code, bad_img))
+        wel = next(p for p in state()['plugins'] if p['id'] == 'welcome')
+        wcfg = json.loads(json.dumps(wel['features'][0]['config']))
+        wjoin = dict(wcfg.get('join') or {})
+        wjoin['images'] = [up_name]
+        wcfg['join'] = wjoin
+        code, wres = api('/api/plugins/welcome/config', {'config': wcfg})
+        wel2 = next(p for p in state()['plugins'] if p['id'] == 'welcome')
+        ok('gallery.config_saved', code == 200 and wres.get('ok') is True and wel2['features'][0]['config']['join']['images'] == [up_name], (code, wres.get('ok')))
+        del_req = urllib.request.Request(f'http://127.0.0.1:{console_port}/api/plugins/welcome/asset/' + urllib.parse.quote(up_name) + f'?t={token}', method='DELETE')
+        with urllib.request.urlopen(del_req) as resp:
+            deleted = json.loads(resp.read().decode('utf-8'))
+        ok('gallery.delete_asset', deleted.get('deleted') is True and not (root / 'data/plugins/welcome' / up_name).exists(), deleted)
+        code, up3 = api('/api/plugins/welcome/asset?name=keep.png', tiny_png, raw=True)
+        ok('gallery.reupload_after_delete', code == 200 and up3.get('reused') is False, (code, up3))
+        wjoin['images'] = [up3.get('name', '')]
+        wcfg['join'] = wjoin
+        api('/api/plugins/welcome/config', {'config': wcfg})
+        # 10f. OAI 房间与收件箱面板：建房/详情/历史/清空/删除与收件箱清理
+        code, ov = api('/api/plugins/oai/panel/oai_console')
+        ok('oai.room_list_shape', code == 200 and isinstance(ov.get('data', {}).get('room_list'), list) and isinstance(ov.get('data', {}).get('inbox'), list), list(ov.get('data', {}).keys()))
+        code, created_room = api('/api/plugins/oai/panel/oai_console/action/room_save', {'params': {'name': '测试房', 'description': '集成测试', 'model': 'demo/custom', 'thinking': 'high', 'tools': 'web', 'system_prompt': '你是一只测试猫'}})
+        cr = created_room.get('result', {})
+        ok('oai.room_create', code == 200 and cr.get('ok') and cr.get('created') is True and cr.get('room', {}).get('name') == '测试房', (code, cr))
+        code, bad_room = api('/api/plugins/oai/panel/oai_console/action/room_save', {'params': {'name': '带 空格'}})
+        ok('oai.room_invalid_name_rejected', code == 400, (code, bad_room))
+        code, bad_room2 = api('/api/plugins/oai/panel/oai_console/action/room_save', {'params': {'name': '测试房'}})
+        ok('oai.room_duplicate_rejected', code == 400 and '已存在' in str(bad_room2), (code, bad_room2))
+        code, saved_room = api('/api/plugins/oai/panel/oai_console/action/room_save', {'params': {'original_name': '测试房', 'name': '二房', 'description': '改过描述', 'model': '', 'thinking': 'low', 'tools': 'full', 'system_prompt': '新提示词'}})
+        ok('oai.room_update', code == 200 and saved_room.get('result', {}).get('created') is False, (code, saved_room.get('result', {}).get('room')))
+        cfg_file = root / 'data/plugins/oai/config.json'
+        stored_cfg = json.loads(cfg_file.read_text(encoding='utf-8'))
+        room_cfg = next(a for a in stored_cfg['agents'] if a['name'] == '二房')
+        room_cfg['public_history'] = [{'role': 'user', 'content': '你好', 'timestamp': 100, 'from': 'u1'}, {'role': 'assistant', 'content': '在的', 'timestamp': 101, 'from': 'bot'}]
+        room_cfg['private_histories'] = {'wx_u9': [{'role': 'user', 'content': '私聊消息', 'timestamp': 102, 'from': 'wx_u9'}]}
+        cfg_file.write_text(json.dumps(stored_cfg, ensure_ascii=False, indent=2), encoding='utf-8')
+        code, detail_pub = api('/api/plugins/oai/panel/oai_console/action/room_detail', {'params': {'name': '二房', 'scope': 'public', 'user_id': ''}})
+        dp = detail_pub.get('result', {})
+        ok('oai.room_history_public', code == 200 and dp.get('total') == 2 and len(dp.get('messages', [])) == 2 and dp.get('room', {}).get('system_prompt') == '新提示词', (code, dp.get('total')))
+        code, detail_priv = api('/api/plugins/oai/panel/oai_console/action/room_detail', {'params': {'name': '二房', 'scope': 'private', 'user_id': 'wx_u9'}})
+        dpr = detail_priv.get('result', {})
+        ok('oai.room_history_private', code == 200 and dpr.get('total') == 1 and dpr.get('messages', [{}])[0].get('content') == '私聊消息', (code, dpr.get('total')))
+        code, bad_clear = api('/api/plugins/oai/panel/oai_console/action/room_clear', {'params': {'name': '二房', 'scope': 'public'}, 'confirm': '错'})
+        ok('oai.room_clear_needs_confirm', code in (400, 409), code)
+        code, cleared = api('/api/plugins/oai/panel/oai_console/action/room_clear', {'params': {'name': '二房', 'scope': 'public'}, 'confirm': '清空历史'})
+        ok('oai.room_clear_public', code == 200 and cleared.get('result', {}).get('removed') == 2, (code, cleared))
+        code, after_pub = api('/api/plugins/oai/panel/oai_console/action/room_detail', {'params': {'name': '二房', 'scope': 'public'}})
+        ok('oai.room_clear_keeps_private', after_pub.get('result', {}).get('total') == 0 and after_pub.get('result', {}).get('room', {}).get('private_total') == 1, after_pub.get('result', {}).get('total'))
+        inbox_dir = root / 'data/plugins/oai/inbox'
+        inbox_dir.mkdir(parents=True, exist_ok=True)
+        (inbox_dir / 'report.txt').write_text('hello inbox', encoding='utf-8')
+        code, ov2 = api('/api/plugins/oai/panel/oai_console')
+        ok('oai.inbox_listed', code == 200 and any(x.get('name') == 'report.txt' and x.get('size') == 11 for x in ov2.get('data', {}).get('inbox', [])), ov2.get('data', {}).get('inbox'))
+        code, bad_inbox = api('/api/plugins/oai/panel/oai_console/action/inbox_clear', {'params': {}, 'confirm': '错'})
+        ok('oai.inbox_clear_needs_confirm', code in (400, 409), code)
+        code, cleared_inbox = api('/api/plugins/oai/panel/oai_console/action/inbox_clear', {'params': {}, 'confirm': '清理收件箱'})
+        ok('oai.inbox_clear', code == 200 and cleared_inbox.get('result', {}).get('removed') == 1 and not (inbox_dir / 'report.txt').exists(), (code, cleared_inbox))
+        code, del_bad = api('/api/plugins/oai/panel/oai_console/action/room_delete', {'params': {'name': '二房'}, 'confirm': '错'})
+        ok('oai.room_delete_needs_confirm', code in (400, 409), code)
+        code, deleted = api('/api/plugins/oai/panel/oai_console/action/room_delete', {'params': {'name': '二房'}, 'confirm': '删除房间'})
+        code, ov3 = api('/api/plugins/oai/panel/oai_console')
+        ok('oai.room_delete', code == 200 and deleted.get('result', {}).get('ok') and not any(a.get('name') == '二房' for a in ov3.get('data', {}).get('room_list', [])), deleted)
         # 11. CDP UI 审计（M3E、抽屉、新页面、深浅色、大字、离线恢复、面板）
         console_url = f"http://127.0.0.1:{console_port}/?t={token}"
         audit_path = ROOT / "docs/v3/console-ui-audit.json"
@@ -429,6 +523,24 @@ models = ["demo-seed"]
         ok("ui.receipts_dismiss", rcpt_proc.returncode == 0 and rcpt_json.get("ok") and not rcpt_failed, {"count": len(rcpt_json.get("results", {})), "failed": rcpt_failed, "out": (rcpt_proc.stdout or "")[-200:]})
         ok("ui.receipts_no_active_after", state()["receipts_summary"]["failed"] == 0, state()["receipts_summary"]["failed"])
 
+        # 11e. 配图图库 / photoEditor 界面交互（上传、预览、移除、图库选回、保存）
+        gal_out = ROOT / 'docs/v3/console-ui-gallery.json'
+        gal_proc = subprocess.run([node, str(ROOT / 'scripts/v3/ui_gallery_e2e.mjs'), console_url, str(gal_out)], capture_output=True, text=True, timeout=180, env=env)
+        try:
+            gal_json = json.loads(gal_out.read_text(encoding='utf-8')) if gal_out.exists() else {'ok': False, 'results': {}}
+        except Exception:
+            gal_json = {'ok': False, 'results': {}}
+        gal_failed = [k for k, v in gal_json.get('results', {}).items() if not v.get('ok')]
+        ok('ui.gallery_e2e', gal_proc.returncode == 0 and gal_json.get('ok') and not gal_failed, {'count': len(gal_json.get('results', {})), 'failed': gal_failed, 'out': (gal_proc.stdout or '')[-250:]})
+        # 11f. OAI 房间与收件箱面板界面交互（分区、新建房间、历史详情、删除）
+        oai_ui_out = ROOT / 'docs/v3/console-ui-oai.json'
+        oai_ui_proc = subprocess.run([node, str(ROOT / 'scripts/v3/ui_oai_e2e.mjs'), console_url, str(oai_ui_out)], capture_output=True, text=True, timeout=180, env=env)
+        try:
+            oai_ui_json = json.loads(oai_ui_out.read_text(encoding='utf-8')) if oai_ui_out.exists() else {'ok': False, 'results': {}}
+        except Exception:
+            oai_ui_json = {'ok': False, 'results': {}}
+        oai_ui_failed = [k for k, v in oai_ui_json.get('results', {}).items() if not v.get('ok')]
+        ok('ui.oai_rooms_e2e', oai_ui_proc.returncode == 0 and oai_ui_json.get('ok') and not oai_ui_failed, {'count': len(oai_ui_json.get('results', {})), 'failed': oai_ui_failed, 'out': (oai_ui_proc.stdout or '')[-250:]})
         # 12. 新页面截图（浅/深，CDP 等待加载与动画）
         chrome = os.environ.get("CHROME") or shutil.which("chromium-browser") or shutil.which("chromium")
         if chrome and os.environ.get("ACUMEN_UI_SHOTS") == "1" and "ACUMEN_SKIP_SHOTS" not in os.environ:

@@ -35,7 +35,8 @@ impl Plugin for Probe {
         }
         if config_bool(&cfg, "trace", false) {
             if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open("trace.log") {
-                let _ = writeln!(file, "{} {} {}", event.topic, event.event_id, event.command.as_ref().map(|c| c.name.as_str()).unwrap_or("-"));
+                let line = format!("{} {} {}\n", event.topic, event.event_id, event.command.as_ref().map(|c| c.name.as_str()).unwrap_or("-"));
+                let _ = file.write_all(line.as_bytes());
             }
         }
         let rewrite_from = cfg.get("rewrite_from").and_then(Value::as_str).unwrap_or("");
@@ -70,7 +71,8 @@ impl Plugin for Probe {
         let cfg = ctx.config();
         if config_bool(&cfg, "trace", false) {
             if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open("notify.log") {
-                let _ = writeln!(file, "{} {}", event, data.get("receipt_id").and_then(Value::as_str).unwrap_or("-"));
+                let line = format!("{} {}\n", event, data.get("receipt_id").and_then(Value::as_str).unwrap_or("-"));
+                let _ = file.write_all(line.as_bytes());
             }
         }
     }

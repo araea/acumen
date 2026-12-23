@@ -8,10 +8,10 @@
         "toast": "toast",
         "toastText": "",
         "warns": 0,
-        "status": "v3.4.3 · 1 在线",
+        "status": "v3.5.0 · 1 在线",
         "search": "",
-        "title": "知微 · 3.4",
-        "cards": 5,
+        "title": "知微 · 3.5",
+        "cards": 6,
         "anim": "none",
         "favicon": "icon.svg"
       }
@@ -26,14 +26,14 @@
     },
     "open_cards": {
       "ok": true,
-      "detail": "v3.4.3 · 1 在线"
+      "detail": "v3.5.0 · 1 在线"
     },
     "cookie_reauth_bare_origin": {
       "ok": true,
       "detail": {
         "toast": "toast",
-        "cards": 5,
-        "status": "v3.4.3 · 1 在线",
+        "cards": 6,
+        "status": "v3.5.0 · 1 在线",
         "issue": false
       }
     },
@@ -43,11 +43,11 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 151,
-        "y1": 151,
+        "y0": 278,
+        "y1": 278,
         "toast": "toast",
         "overflow": 0,
-        "text": "4 已安装插件 2 常驻进程 0 进行中任务 1/1 连接在线 已安装 4 / "
+        "text": "5 已安装插件 2 常驻进程 0 进行中任务 1/1 连接在线 已安装 5 / "
       }
     },
     "tab_recovery_stable": {
@@ -60,7 +60,7 @@
         "y1": 500,
         "toast": "toast",
         "overflow": 0,
-        "text": "宿主 3.4.3 PID 10446 · 已运行 1 分钟 · 生产实例 刷新诊"
+        "text": "宿主 3.5.0 PID 8583 · 已运行 1 分钟 · 生产实例 刷新诊断"
       }
     },
     "tab_logs_stable": {
@@ -82,11 +82,11 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 316,
-        "y1": 316,
+        "y0": 476,
+        "y1": 476,
         "toast": "toast",
         "overflow": 0,
-        "text": "全部插件配置 4 个插件 · 114 个可编辑字段 · 含高级折叠与未建模键保留"
+        "text": "全部插件配置 5 个插件 · 128 个可编辑字段 · 含高级折叠与未建模键保留"
       }
     },
     "tab_ambient_stable": {
@@ -112,7 +112,7 @@
         "y1": 0,
         "toast": "toast",
         "overflow": 0,
-        "text": "AI 供应商与模型 默认模型 — · 房间 0 间；密钥只显示是否已设置，不回显"
+        "text": "AI 房间与供应商 默认模型 deepseek/deepseek-flash ·"
       }
     },
     "no_console_errors": {
