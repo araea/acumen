@@ -1,0 +1,31 @@
+{
+  "count": 1000,
+  "package_total_bytes": 2475934000,
+  "package_max_bytes": 2475934,
+  "batch_seconds": 5.645,
+  "per_package_ms": 5.64,
+  "installed": 1000,
+  "changed": 1000,
+  "generation": 1000,
+  "state_bytes": 1398032,
+  "config_bytes": 36389,
+  "baseline_single_1000_seconds": 325.9,
+  "speedup_vs_recorded_baseline": 57.7,
+  "host": "target/release/acumen2",
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "host_version": "acumen2 3.1.0"
+}

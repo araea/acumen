@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ambient",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "display_name": "群聊搭话",
   "summary": "让人格以群友身份长期待在群里：窗口记忆、判定打分后偶尔搭话，被点名或搭话指令直接回应；复用 oai 模型服务",
   "tagline": "群里那个偶尔接话的人格",

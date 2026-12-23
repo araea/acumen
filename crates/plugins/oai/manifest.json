@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "display_name": "AI 房间与模型接入",
   "summary": "多房间 AI 对话：可配置供应商接入、房间历史与模型/思考/提示词管理；向搭话插件提供统一模型调用服务",
   "tagline": "给群聊开几间 AI 房间",

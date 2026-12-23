@@ -28,7 +28,7 @@
     {
       "name": "video_native.dedupe_recorded",
       "ok": true,
-      "detail": "{'takes': [{'target_id': 'g:g-vn', 'requester': 'u1', 'video': 'bilibili:BV1GJ411x7h7.1', 'created_ts': 1798022725}]}"
+      "detail": "{'takes': [{'target_id': 'g:g-vn', 'requester': 'u1', 'video': 'bilibili:BV1GJ411x7h7.1', 'created_ts': 1798023152}]}"
     }
   ]
 }

@@ -269,9 +269,10 @@ def main():
             extra = ["--file", "crates/plugins/lurker/res/lurker.html:res/lurker.html"] if folder == "lurker" else []
             base.ac2("pack", "--manifest", ROOT / manifest_rel, "--binary", BIN / binary, "--out", out, *extra)
             pkgs[folder] = out
-        for folder, _, _, feature in PLUGINS:
+        for folder, manifest_rel, _, feature in PLUGINS:
             res = json.loads(base.ac2("install", pkgs[folder], root=root).stdout)
-            base.ok(f"install.{folder}", res.get("changed") and res.get("version") == "3.0.0", res)
+            want = json.loads((ROOT / manifest_rel).read_text(encoding="utf-8")).get("version", "3.0.0")
+            base.ok(f"install.{folder}", res.get("changed") and res.get("version") == want, res)
 
         cfg = 'command_prefix = ["!"]\n\n[[bots]]\nid = "mock1"\nenabled = true\nprotocol = "satori"\nurl = "http://127.0.0.1:%d"\ntoken = "devtoken"\n\n[console]\nenabled = true\nport = %d\ndev_assets = "%s"\n' % (
             mock_port, console_port, str(ROOT / "res/console-v2"))

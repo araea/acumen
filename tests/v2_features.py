@@ -248,9 +248,10 @@ def main():
             out = pkg_dir / f"{folder}.apkg"
             ac2("pack", "--manifest", ROOT / manifest_rel, "--binary", BIN / binary, "--out", out)
             pkg_files[folder] = out
-        for folder, _, _ in PLUGINS:
+        for folder, manifest_rel, _ in PLUGINS:
             res = json.loads(ac2("install", pkg_files[folder], root=root).stdout)
-            ok(f"install.{folder}", res.get("changed") and res.get("version") == "3.0.0", res)
+            want = json.loads((ROOT / manifest_rel).read_text(encoding="utf-8")).get("version", "3.0.0")
+            ok(f"install.{folder}", res.get("changed") and res.get("version") == want, res)
 
         cfg = 'command_prefix = ["!"]\n\n[[bots]]\nid = "mock1"\nenabled = true\nprotocol = "satori"\nurl = "http://127.0.0.1:%d"\ntoken = "devtoken"\n\n[[bots]]\nid = "mock2"\nenabled = true\nprotocol = "satori"\nurl = "http://127.0.0.1:%d"\ntoken = "devtoken"\n\n[console]\nenabled = true\nport = %d\ndev_assets = "%s"\n' % (
             mock1_port, mock2_port, console_port, str(ROOT / "res/console-v2"))

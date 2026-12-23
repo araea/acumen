@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "video_parse",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "display_name": "视频解析",
   "summary": "自动识别群里公开视频作品链接，B 站优先走原生 API（view/playurl DASH + FFmpeg 合流），其余与回退走 yt-dlp 取回可播放 MP4 发到群；支持 21 个视频站链接归一去重、短链展开、体积与时长上限",
   "tagline": "视频链接自动变成能看的片子",
