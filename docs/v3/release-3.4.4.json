@@ -1,0 +1,86 @@
+{
+  "version": "3.4.4",
+  "kind": "plugin-only",
+  "verified_at": 1798063655,
+  "source_commit": "87c315e",
+  "previous_tag": "v3.4.3",
+  "summary": "GLES 看板件配送单 PDF 只推送一次：同一张单的状态/摘要更新（digest 变化）不再补发第二份 PDF；gles 插件 1.0.1 独立热更新，宿主与其余插件保持 3.4.3。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test -p acumen-gles 52; tests/v3_gles.py 123/123; production ~/dev/acumen3 hot install gles 1.0.1; docs/v3/production-3.4.4.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.4.4"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.4.4"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.4.4"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.4.4"
+    }
+  },
+  "tests": {
+    "cargo_acumen_gles": 52,
+    "v3_gles": 123
+  },
+  "packages": {
+    "gles": "1.0.1",
+    "host": "3.4.3",
+    "ai_news": "1.1.0",
+    "other_26_plugins": "1.0.0",
+    "version_epoch": 1,
+    "plugin_count": 28
+  },
+  "github_release": {
+    "tag": "v3.4.4",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.4.4",
+    "assets": [
+      "gles-1.0.1-e1-android-aarch64-termux.apkg",
+      "SHA256SUMS-3.4.4.txt",
+      "notes.md"
+    ],
+    "assets_sha256": {
+      "gles-1.0.1-e1-android-aarch64-termux.apkg": "8ca07b0f8659cffffd914688421713f7b75750ad9fabdae16ca51922215e61e7",
+      "SHA256SUMS-3.4.4.txt": "7504359a39cc6954c4fb0f743e0193cc67152bdc022ce0c813d157e8af77d592",
+      "notes.md": "234dac73d12e0066cbfc9893b9c0ccb4e977f31999677f455f17efcd9d115e1f"
+    }
+  },
+  "tuf": {
+    "base_version": 10,
+    "targets_version": 11,
+    "snapshot_version": 11,
+    "timestamp_version": 11,
+    "targets_total": 267,
+    "target_entries_by_os": {
+      "android": 103,
+      "linux": 82,
+      "macos": 41,
+      "windows": 41
+    },
+    "new_target_this_release": "gles-1.0.1-e1-android-aarch64-termux.apkg",
+    "uploaded_files": 4,
+    "base_skipped_identical": 288,
+    "local_metadata_sha256": {
+      "11.targets.json": "1794ff7ebcd7a3a1ea144d268ebc92d429fa821e817861b6cd6afa52ac93c61a",
+      "11.snapshot.json": "a8b1de30cc516820849e489d8a55a5c83b0d861198856b725f1e8f8923dba4a3",
+      "timestamp.json": "8c6441d4fa69b372cb2940224dff7aab21620761cd77f15e6df00144e82bed04"
+    },
+    "target_sha256": "8ca07b0f8659cffffd914688421713f7b75750ad9fabdae16ca51922215e61e7",
+    "online_verified": true,
+    "online_hashes_match_local": true
+  },
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.4.3",
+    "gles_version": "1.0.1",
+    "packages": 28,
+    "backup": "~/dev/backups/acumen3-pre-gles-1.0.1-20261224-060241",
+    "verified": "docs/v3/production-3.4.4.json",
+    "enabled_features": 20
+  },
+  "known_gaps": "与 3.4.3 相同，未在本版处理（oai 工具沙箱/卡片图/语音视觉/媒体生成与面板；ambient 群管/复盘/扫群/表情库；song 登录与音源；autoreply 合并转发电商气泡；webshot 行盒避让；GLES 真机触屏/超大打印包/高并发；控制台配图图库/photoEditor；一键安装与 V1-V3 一键升级继续推迟；真实 16KiB 页、息屏低电、整机重启长稳未实测；桌面平台未随本版重编）。"
+}

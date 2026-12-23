@@ -1,0 +1,82 @@
+{
+  "version": "3.4.4",
+  "kind": "plugin-only-gles-delivery-dedup",
+  "verified_at": 1798063655,
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.4.3",
+    "host_sha256": "b10daa8825e20fe677013fd34a21052b979f697554b2c429f34377329395b501",
+    "pid": 25912,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-gles-1.0.1-20261224-060241",
+    "packages": 28,
+    "plugin_versions": {
+      "gles": "1.0.1",
+      "ai_news": "1.1.0",
+      "other_26": "1.0.0",
+      "version_epoch": 1
+    },
+    "hot_swap": {
+      "method": "acumen2 install (running host watcher)",
+      "host_pid_unchanged": true,
+      "host_pid": 25912,
+      "gles_worker": {
+        "from": "1.0.0",
+        "to": "1.0.1",
+        "pid": 26772,
+        "generation": 11,
+        "reason": "reload"
+      },
+      "other_workers_unchanged": true
+    },
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "migrate_verify": "ok (data_growth config_changed allowed)",
+    "worker_errors": [],
+    "connections": [
+      {
+        "platform": "wechat",
+        "adapter": "satori-wx",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "platform": "red",
+        "adapter": "satori-qq",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "receipts": {
+      "failed": 0,
+      "failed_dismissed": 7,
+      "unresolved": 0
+    },
+    "recent_warn_error_count": 0,
+    "papers": {
+      "files": 785,
+      "pdfs": 783,
+      "invalid": 0
+    },
+    "update_check": {
+      "timestamp_version": 11,
+      "snapshot_version": 11,
+      "targets_version": 11
+    }
+  },
+  "incident": {
+    "delivery_key": "delivery:18891773",
+    "kind": "delivery",
+    "first_push_bj": "2026-12-24 05:27:07",
+    "duplicate_push_bj": "2026-12-24 05:52:06",
+    "messages": {
+      "first_card": 39005,
+      "first_pdf": 39006,
+      "duplicate_pdf": 39007
+    },
+    "digest_before": "90fe25136fca",
+    "digest_after": "8dfc65647e10",
+    "root_cause": "watch_pdfs treated a digest change on the same delivery PDF as stale; pdf_done was not checked, so the PDF was queued and sent again with a new op_id",
+    "fix": "paper.rs watch_pdfs skips delivery events already in pdf_done and treats delivered delivery files as current; tests/v3_gles.py pdf.delivery_digest_change_no_resend"
+  },
+  "rollback": "acumen2 rollback gles --root ~/dev/acumen3 (hot swap back to 1.0.0) or restore ~/dev/backups/acumen3-pre-gles-1.0.1-20261224-060241; host unchanged"
+}
