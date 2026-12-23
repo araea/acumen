@@ -2,7 +2,7 @@
 
 更新时间：2026-12-23。基线：acumen 2.1.1（2ee2263）与生产 ~/dev/acumen2；本轮工作区 ~/dev/araea/acumen（master，向 3.0.0 推进）。
 
-## 总体进度：约 84%（核心架构/SDK/协议/界面/迁移/发布与生产切换已完成；剩余主要是 1.x 遗留高级业务能力补齐与跨平台 CI 实机验收）
+## 总体进度：约 84%（核心架构/SDK/协议/界面/迁移/发布与生产切换已完成；剩余主要是 1.x 遗留高级业务能力补齐与桌面按需编译）
 
 | 范围 | 验收条件 | 进度 | 证据 |
 | --- | --- | --- | --- |
@@ -12,7 +12,7 @@
 | Rust SDK 与开发体验 | scaffold 一条命令；独立项目构建；dev --dir 热更；SDK 可独立引用 | 完成 | docs/v3/SDK.md、tests/v3_sdk_dev.py；独立 hello 冷构建 9.4s（Termux） |
 | 控制台 M3E | 五页（安装/可获取/更新/任务/恢复）+ 弹层；加载/空态/断网/失败/大字/深色/减少动效；44px 触控 | 完成首轮+复检 | res/console-v2、ui_audit.mjs 22/22、docs/v3/screenshots |
 | 可观测与回放 | dispatch/jobs/trace；离线路由 replay + 升级 diff；日志/任务留存上限；不记密钥正文 | 完成 | /api/trace、acumen2 replay、tests/v3_replay.py、jobs 14 天/5000 条留存 |
-| 跨平台与 CI | Android Termux + Linux amd64/arm64 + Windows amd64 + macOS arm64 构建矩阵；平台声明/签名包 | 部分完成（Termux 实机验收；代码去 Unix 硬编码、多平台仓库/平台筛选、CI 矩阵已写，其他平台待 CI 结果） | .github/workflows/ci.yml、scripts/v3/build_matrix.py、tests/v3_update.py、release-meta.json |
+| 跨平台与发布 | Android Termux 必保；桌面平台按需本机编译；平台声明/签名包/TUF 平台筛选 | 完成（Termux 实机验收；GitHub Actions CI 已移除，桌面不随版保证） | scripts/v3/build_matrix.py、tests/v3_update.py、release-meta.json、docs/v3/PROGRESS.md |
 | 规模与性能 | 100/300/500 启用、1000 安装；固定命中 p95 增量 ≤max(10%,2ms)；无关零调用/唤醒 | 进行中（复用 bench_scale，新增 --probes 1000/installed；待跑正式数据） | docs/v3/PERFORMANCE.md、docs/v3/PERFORMANCE.md |
 | 功能补齐 | oai 搜索/工具/卡片/语音视觉/生成/面板；ambient 世界/群管/面板；video_parse/song/autoreply/gles 缺口 | 部分（oai 房间对话已改后台任务，支持打断/追加/取消/恢复；其余高级业务仍缺） | 早期 2.x 缺口清单（其中多数已在 3.1–3.3 补齐；仍缺项见本文件末尾） |
 | 2.x→3.0 迁移 | 预览/备份/幂等/校验/回退、源保护、写入后回退保护 | 完成（合成测试 + 生产副本演练 + 生产迁移 2.25s） | tests/v3_migrate.py、migrate-results.json、生产 state/migration2.json |
