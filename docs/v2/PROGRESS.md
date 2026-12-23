@@ -16,7 +16,7 @@
   - lurker：宿主 activity_query 活跃判定、两步确认移出、提醒、豁免/天数覆盖、自动规则、签名资源专页 lurker_page（验签、CSP、页内确认）。
 - 宿主新能力：message_get、member_list、activity_query、text_corpus、notify、screenshot（HTML 与校验后 URL）、schedule_once、sent 钩子、视频文件消息、重复响应头不覆盖、广播群动作权限、调度器无绑定登录回退在线连接；回执失败路径（receipt.failed 审计、failed 计数/列表、/api/receipts/{id}/retry 重试恢复）。
 - 控制台恢复页新增对账失败分区、失败告警 badge、最近一次对账提示与失败回执重试。ui_audit.mjs 19/19。
-- 验收：cargo test --locked --workspace 通过；assert-boundaries.sh 通过；v2_page_size 1/1；v2_features 57/57；v2_e2e 51/51；v2_plugins 188/188。
+- 验收：cargo test --locked --workspace 通过；assert-boundaries.sh 通过；v2_page_size 1/1；v2_features 57/57；v2_e2e 52/52；v2_plugins 188/188。
 
 ## 待办与未完成（未达全业务迁完，故未发布/未切生产）
 
