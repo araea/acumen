@@ -272,20 +272,27 @@ fn verify_target(instance: &Instance, plan: &V2Plan, allow_growth: bool) -> Resu
             data_growth.push(json!({"name": summary.name, "files": files, "bytes": bytes, "baseline_files": summary.files, "baseline_bytes": summary.bytes}));
         }
     }
+    let from = Path::new(&plan.from);
+    let source_present = from.exists();
     let source_ok = {
-        let from = Path::new(&plan.from);
         match parse_source(from) {
             Ok((_, cfg_sha, pkg_sha, _)) => cfg_sha == plan.config_sha256 && pkg_sha == plan.packages_sha256,
             Err(_) => false,
         }
     };
-    if !source_ok { errors.push("源实例配置或包状态已变化/不可访问（源应保持原样供回退）".into()); }
+    let mut warnings: Vec<String> = Vec::new();
+    if !source_present {
+        // 用户清理旧实例后，源目录不再存在：目标数据与回退备份仍完整即可通过核验，但明确标注无法再从源回退。
+        warnings.push("源实例目录已移除；目标数据完整性通过，但无法再从源实例回退（仍可从迁移前备份恢复）".into());
+    } else if !source_ok {
+        errors.push("源实例配置或包状态已变化/不可访问（源应保持原样供回退）".into());
+    }
     Ok(json!({
-        "ok": errors.is_empty(), "errors": errors, "plan_id": plan.plan_id, "from": plan.from,
+        "ok": errors.is_empty(), "errors": errors, "warnings": warnings, "plan_id": plan.plan_id, "from": plan.from,
         "config_prefixes": cfg.command_prefix, "config_changed": config_changed, "config_sha256": config_now_sha, "packages": state.packages.len(),
         "features_enabled": plan.features.iter().filter(|f| f.enabled).count(),
         "db_counts": counts, "legacy_records": legacy_now, "legacy_expected": plan.legacy_records,
-        "integrity": integrity, "source_intact": source_ok, "data_growth": data_growth,
+        "integrity": integrity, "source_intact": source_ok, "source_present": source_present, "data_growth": data_growth,
     }))
 }
 
