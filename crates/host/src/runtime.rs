@@ -483,7 +483,12 @@ impl Supervisor {
                 let _ = child.start_kill();
                 let _ = child.wait().await;
             }
-            sup_r.note_exit(&worker_r.feature, worker_r.worker_id, worker_r.started_at, &reason);
+            if worker_r.revoked.load(Ordering::Relaxed) {
+                // 正常回收/换代/禁用/停止：不计入崩溃退避与 worker_errors
+                append_log(&sup_r.log_dir, &worker_r.feature, &format!("worker {} stopped ({reason})", worker_r.worker_id));
+            } else {
+                sup_r.note_exit(&worker_r.feature, worker_r.worker_id, worker_r.started_at, &reason);
+            }
         });
         match worker.call("self_test", json!({}), 3000).await {
             Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => {}
