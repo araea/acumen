@@ -82,9 +82,18 @@ def main() -> int:
     ap.add_argument("host")
     ap.add_argument("repo", type=Path)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--skip-identical", default="", help="已从线上同步的本地基线目录；与基线字节相同的文件不再重复上传（仍逐项校验）")
     args = ap.parse_args()
     files = collect(args.repo)
     validate(files)
+    if args.skip_identical:
+        base = Path(args.skip_identical)
+        before = len(files)
+        files = {rel: data for rel, data in files.items() if not ((base / rel).is_file() and (base / rel).read_bytes() == data)}
+        print(f"skip {before - len(files)} unchanged base files; uploading {len(files)} files")
+    if not files:
+        print("nothing to publish")
+        return 0
     checksums = "".join(f"{digest(data)}  {rel}\n" for rel, data in sorted(files.items())).encode()
     with tempfile.TemporaryFile() as stream:
         with tarfile.open(mode="w", fileobj=stream) as tar:

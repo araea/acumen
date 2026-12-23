@@ -1,0 +1,42 @@
+{
+  "host_version": "3.3.0",
+  "packages": 28,
+  "changed_versions": {
+    "video_parse": "3.3.0",
+    "webshot": "3.3.0",
+    "song": "3.3.0",
+    "ai_news": "3.3.0",
+    "ambient": "3.3.0",
+    "anti_recall": "3.3.0",
+    "help": "3.3.0",
+    "keyword_guard": "3.3.0",
+    "oai": "3.3.0",
+    "stats": "3.3.0",
+    "welcome": "3.3.0"
+  },
+  "video_parse": {
+    "enabled": true,
+    "config_errors": [],
+    "max_size_mb": 80,
+    "allow_fake_ip_dns": true,
+    "cookie_redacted": true
+  },
+  "connections": [
+    [
+      "red:bot-1",
+      true,
+      true
+    ]
+  ],
+  "worker_errors": [],
+  "doctor_ok": true,
+  "migrate_verify_ok": true,
+  "migrate_checks": 1,
+  "migrate_error": null,
+  "ui_audit_ok": true,
+  "ui_audit_count": 35,
+  "ui_audit_failed": [],
+  "migrate_warnings": [
+    "源实例目录已移除；目标数据完整性通过，但无法再从源实例回退（仍可从迁移前备份恢复）"
+  ]
+}
