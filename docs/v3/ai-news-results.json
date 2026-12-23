@@ -1,9 +1,9 @@
 {
-  "started_at": 1798052179.0621486,
+  "started_at": 1798054343.1756272,
   "binary_dir": "/data/data/com.termux/files/home/dev/araea/acumen/target/debug",
-  "finished_at": 1798052184.8657055,
-  "checks": 30,
-  "passed": 30,
+  "finished_at": 1798054351.9359558,
+  "checks": 33,
+  "passed": 33,
   "results": [
     {
       "name": "install.ai_news_version",
@@ -33,17 +33,32 @@
     {
       "name": "card.file_created",
       "ok": true,
-      "detail": "['card-1798052180414037651.png']"
+      "detail": "['card-1798054344760192659.png']"
     },
     {
       "name": "card.footer_fully_visible",
       "ok": true,
-      "detail": "{'width': 608, 'height': 1358, 'dark_footer_rows': 12, 'last_dark_y': 1335, 'file': 'card-1798052180414037651.png'}"
+      "detail": "{'width': 608, 'height': 1358, 'dark_footer_rows': 12, 'last_dark_y': 1335, 'file': 'card-1798054344760192659.png'}"
     },
     {
       "name": "card.receipt_platform",
       "ok": true,
-      "detail": "[('rc-58e87bac3900d76a36f1', 'sent', 'red', 'red:bot-qq', '175131947')]"
+      "detail": "[('rc-f53e23c7671bf67d661a', 'sent', 'red', 'red:bot-qq', '175131947')]"
+    },
+    {
+      "name": "reply.card_sent",
+      "ok": true,
+      "detail": "{'channel_id': '175131947', 'content': '<img src=\"internal://mock/up-2\" name=\"ai-news.png\"/>', 'group_id': '175131947', 'id': 'out-2', 'message_type': 'group', 'params': {'channel_id': '175131947', 'content': '<img src=\"internal://mock/up-2\" name=\"ai-news.png\"/>', 'group_id': '175131947', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-qq', 'timestamp': 1798054348251, 'user_id': None}"
+    },
+    {
+      "name": "reply.non_card_numeric_ignored",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "reply.card_numeric_extracts_link",
+      "ok": true,
+      "detail": "[{'channel_id': '175131947', 'content': '1. 第1条 短标题\\n🔗 AIHOT：https://aihot.example/items/reply-1\\n📄 原文：https://orig.example/reply-1\\n第1条 摘要', 'group_id': '175131947', 'id': 'out-3', 'message_type': 'group', 'params': {'channel_id': '175131947', 'content': '1. 第1条 短标题\\n🔗 AIHOT：https://aihot.example/items/reply-1\\n📄 原文：https://orig.example/reply-1\\n第1条 摘要', 'group_id': '175131947', 'message': [{'data': {'text': '1. 第1条 短标题\\n🔗 AIHOT：https://aihot.example/items/reply-1\\n📄 原文：https://orig.example/reply-1\\n第1条 摘要'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-qq', 'timestamp': 1798054349113, 'user_id': None}]"
     },
     {
       "name": "target.multi_digest_ok",
@@ -53,7 +68,7 @@
     {
       "name": "target.qq_group_sent",
       "ok": true,
-      "detail": "[{'channel_id': '175131947', 'content': 'AI 资讯\\n1. 第1条 短标题\\n   测试源 · ai-models · AI 评分 88\\n   第1条 摘要\\n   https://aihot.example/items/multi-1\\n   原文 https://orig.example/multi-1\\n2. 第2条 短标题\\n   测试源 · ai-models · AI 评分 88\\n   第2条 摘要\\n   https://aihot.example/items/multi-2\\n   原文 https://orig.example/multi-2\\n\\n数据来源：AIHOT (aihot.news)', 'group_id': '175131947', 'id': 'out-2', 'message_type': 'group', 'params': {'channel_id': '175131947', 'content': 'AI 资讯\\n1. 第1条 短标题\\n   测试源 · ai-models · AI 评分 88\\n   第1条 摘要\\n   https://aihot.example/items/multi-1\\n   原文 https://orig.example/multi-1\\n2. 第2条 短标题\\n   测试源 · ai-models · AI 评分 88\\n   第2条 摘要\\n   https://aihot.example/items/multi-2\\n   原文 https://orig.example/multi-2\\n\\n数据来源：AIHOT (aihot.news)', 'group_id': '175131947', 'message': [{'data': {'text': 'AI 资讯\\n1. 第1条 短标题\\n   测试源 · ai-models · AI 评分 88\\n   第1条 摘要\\n   https://aihot.example/items/multi-1\\n   原文 https://orig.example/multi-1\\n2. 第2条 短标题\\n   测试源 · ai-models · AI 评分 88\\n   第2条 摘要\\n   https://aihot.example/items/multi-2\\n   原文 https://orig.example/multi-2\\n\\n数据来源：AIHOT (aihot.news)'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'sel"
+      "detail": "[{'channel_id': '175131947', 'content': 'AI 资讯\\n1. 第1条 短标题\\n   测试源 · ai-models · AI 评分 88\\n   第1条 摘要\\n   https://aihot.example/items/multi-1\\n   原文 https://orig.example/multi-1\\n2. 第2条 短标题\\n   测试源 · ai-models · AI 评分 88\\n   第2条 摘要\\n   https://aihot.example/items/multi-2\\n   原文 https://orig.example/multi-2\\n\\n数据来源：AIHOT (aihot.news)', 'group_id': '175131947', 'id': 'out-4', 'message_type': 'group', 'params': {'channel_id': '175131947', 'content': 'AI 资讯\\n1. 第1条 短标题\\n   测试源 · ai-models · AI 评分 88\\n   第1条 摘要\\n   https://aihot.example/items/multi-1\\n   原文 https://orig.example/multi-1\\n2. 第2条 短标题\\n   测试源 · ai-models · AI 评分 88\\n   第2条 摘要\\n   https://aihot.example/items/multi-2\\n   原文 https://orig.example/multi-2\\n\\n数据来源：AIHOT (aihot.news)', 'group_id': '175131947', 'message': [{'data': {'text': 'AI 资讯\\n1. 第1条 短标题\\n   测试源 · ai-models · AI 评分 88\\n   第1条 摘要\\n   https://aihot.example/items/multi-1\\n   原文 https://orig.example/multi-1\\n2. 第2条 短标题\\n   测试源 · ai-models · AI 评分 88\\n   第2条 摘要\\n   https://aihot.example/items/multi-2\\n   原文 https://orig.example/multi-2\\n\\n数据来源：AIHOT (aihot.news)'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'sel"
     },
     {
       "name": "target.wechat_private_sent",
@@ -83,7 +98,7 @@
     {
       "name": "target.unknown_no_fallback_send",
       "ok": true,
-      "detail": "(3, 1)"
+      "detail": "(5, 1)"
     },
     {
       "name": "retry.first_failed",
@@ -93,7 +108,7 @@
     {
       "name": "retry.failed_receipt_recorded",
       "ok": true,
-      "detail": "[('rc-75892a47e9483d53b3dc', 'failed', 'red', 'red:bot-qq')]"
+      "detail": "[('rc-5fa17e25a8fe02fc74eb', 'failed', 'red', 'red:bot-qq')]"
     },
     {
       "name": "retry.second_succeeds",
@@ -103,37 +118,37 @@
     {
       "name": "retry.reuses_failed_receipt",
       "ok": true,
-      "detail": "([('rc-75892a47e9483d53b3dc', 'failed', 'red', 'red:bot-qq')], [('rc-75892a47e9483d53b3dc', 'sent', 'red', 'red:bot-qq')])"
+      "detail": "([('rc-5fa17e25a8fe02fc74eb', 'failed', 'red', 'red:bot-qq')], [('rc-5fa17e25a8fe02fc74eb', 'sent', 'red', 'red:bot-qq')])"
     },
     {
       "name": "retry.single_delivery",
       "ok": true,
-      "detail": "4"
+      "detail": "6"
     },
     {
       "name": "reconcile.send_uncertain",
       "ok": true,
-      "detail": "(200, {'ok': True, 'result': {'errors': ['red:group:175***47: send_unknown: message.create HTTP 500: {\"error\":\"injected failure after record\"} (receipt rc-6c1da6ab4849a855e9b3)'], 'ok': False, 'sent': 0}})"
+      "detail": "(200, {'ok': True, 'result': {'errors': ['red:group:175***47: send_unknown: message.create HTTP 500: {\"error\":\"injected failure after record\"} (receipt rc-e9d46bc1d962f581d1f5)'], 'ok': False, 'sent': 0}})"
     },
     {
       "name": "reconcile.message_recorded_once",
       "ok": true,
-      "detail": "5"
+      "detail": "7"
     },
     {
       "name": "reconcile.receipt_marked_sent",
       "ok": true,
-      "detail": "[('rc-6c1da6ab4849a855e9b3', 'sent', 'reconciled')]"
+      "detail": "[('rc-e9d46bc1d962f581d1f5', 'sent', 'reconciled')]"
     },
     {
       "name": "reconcile.replay_no_duplicate",
       "ok": true,
-      "detail": "(200, {'ok': True, 'result': {'errors': [], 'ok': True, 'sent': 1}}, 5)"
+      "detail": "(200, {'ok': True, 'result': {'errors': [], 'ok': True, 'sent': 1}}, 7)"
     },
     {
       "name": "offline.qq_disconnected",
       "ok": true,
-      "detail": "[{'adapter': 'satori-wx', 'connected_at': 1798052179, 'endpoint': 'http://127.0.0.1:46025', 'epoch': 1, 'events_live': True, 'last_pong': 1798052179881, 'login_id': 'wechat:bot-wx', 'online': True, 'platform': 'wechat', 'self_id': 'bot-wx'}]"
+      "detail": "[{'adapter': 'satori-wx', 'connected_at': 1798054343, 'endpoint': 'http://127.0.0.1:53745', 'epoch': 1, 'events_live': True, 'last_pong': 1798054344232, 'login_id': 'wechat:bot-wx', 'online': True, 'platform': 'wechat', 'self_id': 'bot-wx'}]"
     },
     {
       "name": "offline.red_target_skipped_no_cross_fallback",
@@ -153,7 +168,7 @@
     {
       "name": "offline.log_redacted",
       "ok": true,
-      "detail": "ode ready\n1798052182 service send_message failed: send_failed: message.create HTTP 400: {\"code\":\"invalid_request\",\"message\":\"invalid channel_id\"}\n1798052182 service send_message failed: send_unknown: message.create HTTP 500: {\"error\":\"injected failure after record\"} (receipt rc-6c1da6ab4849a855e9b3)\n1798052184 service send_message failed: not_connected: no connected login for platform red\n1798052184 warn: digest skipped for red:group:175***47: not_connected (no connected login for platform red)\n"
+      "detail": "ode ready\n1798054349 service send_message failed: send_failed: message.create HTTP 400: {\"code\":\"invalid_request\",\"message\":\"invalid channel_id\"}\n1798054349 service send_message failed: send_unknown: message.create HTTP 500: {\"error\":\"injected failure after record\"} (receipt rc-e9d46bc1d962f581d1f5)\n1798054351 service send_message failed: not_connected: no connected login for platform red\n1798054351 warn: digest skipped for red:group:175***47: not_connected (no connected login for platform red)\n"
     }
   ]
 }

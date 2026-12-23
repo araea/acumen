@@ -141,8 +141,10 @@ class Harness:
     def action(self, action, params=None):
         return self.api(f"/api/plugins/ai_news/panel/news_console/action/{action}", {"params": params or {}})
 
-    def mock_event(self, port, group, text, user="u1"):
+    def mock_event(self, port, group, text, user="u1", content=None):
         body = {"group_id": group, "channel_id": group, "user_id": user, "text": text}
+        if content is not None:
+            body["content"] = content
         return http_json(f"http://127.0.0.1:{port}/mock/event", body)[1]
 
     def outbox(self, port, channel):
@@ -282,6 +284,23 @@ def main():
         ok("card.footer_fully_visible", True, {"width": w, "height": hgt, "dark_footer_rows": rows, "last_dark_y": last, "file": cards[-1].name})
         receipt = h.rows("SELECT receipt_id, status, platform, login_id, channel_id FROM receipts WHERE feature='ai_news' ORDER BY rowid DESC LIMIT 1")
         ok("card.receipt_platform", bool(receipt) and receipt[0][1] == "sent" and receipt[0][2] == "red" and receipt[0][3] == "red:bot-qq" and receipt[0][4] == "175131947", receipt)
+
+        # 1b) 引用普通群友消息回复「6」：静默忽略，不误报为卡片失效
+        h.action("reset_seen", {})
+        h.configure(base_config(site, groups=["175131947"], card_enabled=True))
+        SITE["items"] = [make_item(1, "reply", False)]
+        h.rows("UPDATE tasks SET next_run = 1 WHERE feature='ai_news' AND id LIKE 'ai_news:watch-%'")
+        reply_card = wait_until(lambda: next((m for m in h.outbox(qq_port, "175131947") if "ai-news.png" in m.get("content", "") and m.get("id") != (card_msg or {}).get("id")), None), 25)
+        ok("reply.card_sent", bool(reply_card) and bool(reply_card.get("id")), reply_card)
+        before_reply = len(h.outbox(qq_port, "175131947"))
+        h.mock_event(qq_port, "175131947", "6", content='<quote id="other-user-msg"/><text>6</text>')
+        time.sleep(0.8)
+        after_reply = h.outbox(qq_port, "175131947")
+        ok("reply.non_card_numeric_ignored", len(after_reply) == before_reply and all("没有找到这张卡片" not in m.get("content", "") for m in after_reply[before_reply:]), after_reply[before_reply:])
+        before_extract = len(h.outbox(qq_port, "175131947"))
+        h.mock_event(qq_port, "175131947", "1", content=f'<quote id="{reply_card.get("id")}"/><text>1</text>')
+        extracted = wait_until(lambda: next((m for m in h.outbox(qq_port, "175131947")[before_extract:] if "aihot.example/items/reply-1" in m.get("content", "")), None), 8)
+        ok("reply.card_numeric_extracts_link", bool(extracted), h.outbox(qq_port, "175131947")[before_extract:])
 
         # 2) 多平台显式目标：QQ 群 + 微信私聊同时推送，各自走对应登录
         h.action("reset_seen", {})

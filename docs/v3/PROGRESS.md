@@ -122,3 +122,9 @@
 - 仍缺：oai 终端/文件/群聊工具沙箱、卡片图、语音视觉、媒体生成/面板；ambient 群管/复盘/扫群/表情库；song 登录与音源；autoreply 合并转发气泡；webshot 行盒避让；GLES 面板真机触屏/超大打印包/高并发；控制台配图图库；真实 16KiB/息屏低电/重启长稳未实测；一键安装与 V1→V3 一键升级继续推迟。
 
 - 发布与上线（3.4.0）：全部 28 插件 3.4.0 + 宿主 3.4.0 + SDK 3.4.0 + console 3.4.0；TUF 仓库 v8（237 目标，Android 73/Linux 82/macOS 41/Windows 41；新增 28 个 Android 3.4.0 目标，上传 31 文件，跳过基线 397 相同文件），线上 metadata 与本地 SHA-256 一致；console/3.4.0 原子发布并保留 3.0.0–3.3.0；GitHub Release v3.4.0 已发布（Android 宿主 gz、离线包、TUF 仓库 tar、SDK tar、notes、SHA256SUMS）；生产 `~/dev/acumen3` 备份后停服批量安装 28 包 + console 并启动，runit run 加入 `ACUMEN_POWER_RESTART_CMD/STOP_CMD`；线上核验 host 3.4.0 / 28 包 / 20 启用 / 双 Satori online+events_live / doctor ok / migrate verify ok / config validate ok / worker_errors=[] / 日志 warn-error 0 / 回执 sent 217 failed 7 unresolved 0 / 纸单 773 文件 771 PDF 全合法 / GLES orders 99 / UI 审计 35/35 / tasks 显式绑定（ai_news red:3373167460→175131947，gles wechat:...）；证据 `docs/v3/production-3.4.0.json`、`release-3.4.0.json`、`production-3.4.0-ui-audit.json`。升级前 7 分钟旧版本 ai_news 仍把 175131947 发到微信登录并成功，升级后任务平台已显式绑定 red。
+
+## 十三、3.4.1：AI 资讯引用误报修复（2026-12-24）
+
+- 根因：crates/plugins/ai-news/src/card.rs::extract_reply 在存在引用且文本被解析为纯数字时，如果被引用消息不在本插件卡片记录里就返回「❌ 没有找到这张卡片对应的资讯…」。因此群里引用任意普通消息回「6」等数字也会触发机器人报错。修复为卡片记录缺失时返回 None 静默忽略；引用本插件卡片时仍提取序号对应标题/AIHOT/原文/摘要，0=全部与越界提示不变。
+- 测试：tests/v3_ai_news.py 新增非卡片引用数字静默、卡片引用数字提取链接、卡片正常发送 3 项，33/33 通过；cargo test --locked --workspace 全过。
+- 发布与生产：仅 ai_news 升 3.4.1（宿主/其余 27 包保持 3.4.0）。备份 ~/dev/backups/acumen3-pre-ai-news-3.4.1-20261224-033350；停服 acumen2 install ai_news.apkg --root ~/dev/acumen3 并启动；doctor 显示 ai_news 3.4.1，28 包，宿主 3.4.0，双 Satori online+events_live，worker_errors=[]，启动后日志 0 warn/error，ai_news worker 3.4.1 ready，回执历史 failed 7 均为旧版本，unresolved=0。TUF 增量 v9（238 目标，上传 4 文件），线上 metadata/target 哈希与本地一致；生产 update check 读 v9。证据：docs/v3/release-3.4.1.json、docs/v3/production-3.4.1.json。

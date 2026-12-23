@@ -1,5 +1,13 @@
 # 更新记录
 
+## 3.4.1
+
+**AI 资讯引用修复：引用普通群消息回复纯数字不再误报「没有找到这张卡片对应的资讯」；只有引用本插件近 30 天内的资讯卡片才按序号提取链接。**
+
+- 根因（crates/plugins/ai-news/src/card.rs::extract_reply）：引用目标存在且文本可解析为序号时，无论被引用消息是否属于本插件的卡片，都会返回错误提示；因此在群里引用别人的消息回「6」「1」等常见数字也会触发机器人回复报错。修复：被引用消息不在卡片记录中时返回 None 静默忽略，交由后续正常命令/消息处理；引用本插件卡片时的序号解析、0=全部、范围校验与链接提取保持不变。
+- 测试（tests/v3_ai_news.py）：新增 3 项回归——普通消息引用 + 数字不产生任何回复；本插件卡片引用 + 序号仍正确提取 AIHOT 链接；卡片发送路径正常。套件 33/33 通过（docs/v3/ai-news-results.json），cargo test --locked --workspace 全过。
+- 发布范围：仅 ai_news 插件 3.4.1（宿主与其余 27 个插件保持 3.4.0）；TUF 仓库 v9（238 目标，增量新增 ai_news-3.4.1-android-aarch64-termux.apkg），生产 ~/dev/acumen3 已安装并核验 doctor ok / 双 Satori online+events_live / 启动后 0 warn-error / worker_errors=[]；证据 docs/v3/release-3.4.1.json、production-3.4.1.json。
+
 ## 3.4.0
 
 **AI 资讯与跨平台发送架构修复、GLES 黑色/杠P 可视区分、M3E 控制台业务面板与仓库清理：卡片整页截图不再裁掉底部引用行；发送目标改为显式平台/类型/会话/登录绑定，调度器与回执不再从最近会话或在线连接猜测；GLES 新单卡用斜纹漆点/底纹胶囊/高对比「杠P」字标/行底主色带区分黑色基础版与杠P；控制台新增 ambient 人格与记录页、OAI 供应商模型拉取与 Ping、SSE 实时日志与 Web 启停确认；删除 legacy、docs/v2 与旧 1.x/2.x 脚本，v2 回归改名 v3。**

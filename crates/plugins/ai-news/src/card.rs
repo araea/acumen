@@ -212,9 +212,8 @@ pub async fn extract_reply(ctx: &PluginContext, reply_to: Option<&str>, text: &s
     let reply_id = reply_to.filter(|s| !s.is_empty())?;
     let Some(requests) = parse_request(text) else { return None; };
     let cards: BTreeMap<String, Value> = ctx.kv_get("cards").await.ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
-    let Some(entry) = cards.get(reply_id) else {
-        return Some("❌ 没有找到这张卡片对应的资讯\n引用本插件近 30 天内发出的资讯卡片再回复序号才算数。".into());
-    };
+    // 引用的是别人的普通消息（例如群里回「6」）时静默忽略，不能误报成卡片失效。
+    let Some(entry) = cards.get(reply_id) else { return None; };
     let items = entry.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
     if items.is_empty() { return Some("这张卡片没有可提取的资讯条目。".into()); }
     let indices: Vec<usize> = if requests == vec![0] { (0..items.len()).collect() } else {
