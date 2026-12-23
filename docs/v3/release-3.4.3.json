@@ -1,0 +1,102 @@
+{
+  "version": "3.4.3",
+  "kind": "host-plugins-independent-versioning-ai-news-visual-tests",
+  "verified_at": 1798062593,
+  "source_commit": "8575584",
+  "previous_tag": "v3.4.2",
+  "summary": "插件独立语义版本与热更新：28 个插件重基到 1.0.0/ai_news 1.1.0（version_epoch 1），宿主 3.4.3 按 (epoch, semver) 比较并支持单插件 TUF 更新/热换/回滚；AI 资讯卡片恢复 V1 M3E 排版与结构化文档卡；测试套件从 507s 精简并行到 139s。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test --locked --workspace; scripts/v3/run_suite.py 21/21; production ~/dev/acumen3 3.4.3; docs/v3/production-3.4.3.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.4.3"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.4.3"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.4.3"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.4.3"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "ok",
+    "v3_versions": 14,
+    "v3_ai_news": 36,
+    "suite_files": 21,
+    "suite_wall_seconds": 138.88,
+    "suite_cpu_seconds": 404.9,
+    "baseline_sequential_seconds": 507,
+    "v3_console_seconds": 108.31,
+    "v3_plugins_seconds": 90.68,
+    "v3_update_seconds": 6.5
+  },
+  "plugin_versioning": {
+    "host": "3.4.3",
+    "sdk": "3.5.0",
+    "proto": "3.5.0",
+    "version_epoch": 1,
+    "ai_news": "1.1.0",
+    "other_27": "1.0.0",
+    "hot_swap": "host PID unchanged, only target plugin worker replaced; rollback hot-swapped",
+    "evidence": "docs/v3/versions-results.json"
+  },
+  "ai_news_visual": {
+    "design": "V1 M3E tokens/m3e.css + news.css, 608px, root 20px, title 27.5px/body 17.5px, paper+card, 6 seeds light/dark, structured doc cards, card_scale default 3.0",
+    "evidence": [
+      "docs/v3/ai-news-results.json",
+      "docs/v3/AI_NEWS.md",
+      "docs/v3/screenshots/ai-news-before.png",
+      "docs/v3/screenshots/ai-news-after-light.png",
+      "docs/v3/screenshots/ai-news-after-dark.png",
+      "docs/v3/screenshots/ai-news-doc-light.png"
+    ]
+  },
+  "tuf": {
+    "targets_version": 10,
+    "snapshot_version": 10,
+    "timestamp_version": 10,
+    "targets_total": 266,
+    "uploaded_files": 31,
+    "new_targets": 28,
+    "online_hashes_match": true,
+    "note": "v9 238 targets preserved; 28 new Android epoch-1 packages with -e1 filenames; metadata 10.targets/10.snapshot/timestamp uploaded"
+  },
+  "github_release": {
+    "tag": "v3.4.3",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.4.3",
+    "assets": [
+      "acumen-sdk-3.5.0.tar.gz",
+      "acumen-v3-3.4.3-offline.tar.gz",
+      "acumen-v3-3.4.3-repo.tar.gz",
+      "acumen2-3.4.3-android-aarch64.gz",
+      "notes.md"
+    ],
+    "assets_sha256": {
+      "acumen-sdk-3.5.0.tar.gz": "498b94e2d40c26b0053602fad5dc5869047108d5fc3e8b6a8e6285a55b9702b5",
+      "acumen-v3-3.4.3-offline.tar.gz": "f29bb86047a6f6a6fa3137ed25ea144ce689c5978a60b9ec3a18a3a9bf1060d4",
+      "acumen-v3-3.4.3-repo.tar.gz": "530b806a06f1d1678f09fbf9f4a2e587ca2942d9cbd5fa83dbb7eedbe0724591",
+      "acumen2-3.4.3-android-aarch64.gz": "7ed200c16050b720df7f36d021f0e52f2d2c2ce019878f5d6e5dfe0ab3733662",
+      "notes.md": "fea2be8e40b1ca431ef85bf4a17d93b9da0f53e01cbe2bbf48aebf216364ca8b"
+    }
+  },
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.4.3",
+    "enabled_features": 20,
+    "plugin_versions": {
+      "ai_news": "1.1.0",
+      "other_27": "1.0.0"
+    },
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.4.3-20261224-054529",
+    "verified": "docs/v3/production-3.4.3.json",
+    "ui_audit": "35/35",
+    "packages": 28,
+    "host_sha256": "b10daa8825e20fe677013fd34a21052b979f697554b2c429f34377329395b501"
+  },
+  "known_gaps": "oai 终端/文件/群聊工具沙箱、卡片图、语音视觉、媒体生成/面板；ambient 群管/复盘/扫群/表情库；song 登录与音源；autoreply 合并转发电商气泡；webshot 行盒避让；GLES 真机触屏/超大打印包/高并发；控制台配图图库/photoEditor；一键安装与 V1-V3 一键升级继续推迟；真实 16KiB 页、息屏低电、整机重启长稳未实测；桌面平台未随本版重编。"
+}
