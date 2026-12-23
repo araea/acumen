@@ -1,0 +1,81 @@
+{
+  "version": "3.4.1",
+  "kind": "plugin-only",
+  "verified_at": 1798054555,
+  "source_commit": "b7a5fd6",
+  "previous_tag": "v3.4.0",
+  "summary": "AI 资讯引用修复：引用普通群消息回复个位数字不再误报卡片失效；仅引用本插件 30 天内卡片才按序号提取链接。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test --locked --workspace; tests/v3_ai_news.py 33/33; production ~/dev/acumen3 ai_news 3.4.1; docs/v3/production-3.4.1.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.4.1"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.4.1"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.4.1"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.4.1"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "ok",
+    "v3_ai_news": 33
+  },
+  "packages": {
+    "ai_news": "3.4.1",
+    "host": "3.4.0",
+    "other_plugins": "3.4.0",
+    "plugin_count": 28
+  },
+  "github_release": {
+    "tag": "v3.4.1",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.4.1",
+    "assets": [
+      "ai_news-3.4.1-android-aarch64-termux.apkg",
+      "SHA256SUMS-3.4.1.txt"
+    ],
+    "assets_sha256": {
+      "ai_news-3.4.1-android-aarch64-termux.apkg": "136d9955938c814e484986d89200ab69c52d7d749bd55ee3148c72fa65ca86e2",
+      "SHA256SUMS-3.4.1.txt": "86c8dff0404e423c7d0238e3a67fc7087d879df67acb3f47906e75aa98d13231"
+    }
+  },
+  "tuf": {
+    "targets_version": 9,
+    "snapshot_version": 9,
+    "timestamp_version": 9,
+    "targets_total": 238,
+    "target_entries_by_os": {
+      "android": 74,
+      "linux": 82,
+      "macos": 41,
+      "windows": 41
+    },
+    "new_target_this_release": "ai_news-3.4.1-android-aarch64-termux.apkg",
+    "uploaded_files": 4,
+    "base_skipped_identical": 255,
+    "local_metadata_sha256": {
+      "9.targets.json": "8449a7cdfcc9a4051a9a4df8deebf21a2e0045167d4e34dbf5b52056361ca0b6",
+      "9.snapshot.json": "495f5d0743a21773b7df06f53e48be89f2f385e3928c6f5e89df36c2558e16b4",
+      "timestamp.json": "30345c0318ad26aadea86823f916d02c64441b253f9084355d5bca56f944f700"
+    },
+    "target_sha256": "136d9955938c814e484986d89200ab69c52d7d749bd55ee3148c72fa65ca86e2",
+    "online_verified": true,
+    "online_hashes_match_local": true
+  },
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.4.0",
+    "ai_news_version": "3.4.1",
+    "packages": 28,
+    "backup": "~/dev/backups/acumen3-pre-ai-news-3.4.1-20261224-033350",
+    "verified": "docs/v3/production-3.4.1.json",
+    "enabled_features": 20
+  },
+  "known_gaps": "与 3.4.0 相同，未在本版处理"
+}
