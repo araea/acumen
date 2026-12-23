@@ -7,7 +7,7 @@
 - `crates/proto`：窄协议库。4 字节大端长度 + UTF-8 JSON 帧，单帧 1 MiB、排队 8 MiB；版本化清单、配置模式校验/脱敏、规范 JSON 与包签名载荷。
 - `crates/sdk`：插件运行时。继承的 stdin/stdout 私有管道；握手、请求关联、超时取消、宿主服务调用、资源句柄。
 - `crates/host`：`acumen2` 宿主可执行文件。默认工作区成员只有它。
-- `crates/plugins/`：13 个签名原生插件：echo、repeater、ai_news、help、gles、welcome、keyword_guard、anti_recall、stats、channel_info、group_title、essence、sticker。
+- `crates/plugins/`：24 个签名原生插件：echo、repeater、ai_news、help、gles、welcome、keyword_guard、anti_recall、stats、channel_info、group_title、essence、sticker、recall、autoreply、live_remind、media、image_split、gif、lurker、wordcloud、qr_scan、markdown、webshot。
 - `crates/mock-satori`：隔离演练与验收用 Satori 模拟实现端。
 - `legacy/`：1.x 源码与测试，不参与默认构建，宿主不引用；同时保留旧版构建与比对能力。
 
@@ -59,6 +59,6 @@ target/debug/acumen2 dev echo    # 隔离实例 + 模拟 Satori + 热替换
 
 ## 2.0 边界
 
-- 已迁移 13 个业务插件：echo、repeater、ai_news（RSS/Atom + AIHOT）、help、gles、welcome、keyword_guard、anti_recall、stats、channel_info、group_title、essence、sticker；迁移器把这些功能标为 migrated，并复制对应数据目录。
-- 仍未迁移的 1.x 业务（配置与数据由迁移器保留）：oai/ambient、autoreply、video_parse、webshot、song、wordcloud、live_remind、lurker、media、qr_scan、image_split、gif、markdown、recall、restart、phone、ctl、logger、recorder 等；准确清单见 docs/v2/MIGRATION.md。生产实例（~/dev/acumen 1.167.0）未切换。
-- 宿主已支持：回执自动对账与跨账号隔离、非阻塞 Matcher 交互、声明式/资源面板动作、插件间窄服务调用与可选依赖降级、HTTP 请求/下载（含 DNS 私网拦截）、调度原子抢占与重叠保护、富消息段解析与文件发送。
+- 已迁移 24 个业务插件：echo、repeater（全媒体指纹/换载取消延迟复读）、ai_news（RSS/Atom + AIHOT/卡片图/引用提取）、help、gles（统计/状态/绑定/打印包合并+速查）、welcome、keyword_guard、anti_recall、stats、channel_info、group_title、essence、sticker、recall、autoreply、live_remind、media、image_split、gif、lurker（含签名资源专页）、wordcloud、qr_scan、markdown、webshot；迁移器把这些功能标为 migrated，并复制对应数据目录。
+- 仍未迁移（配置与数据由迁移器保留）：oai/ambient、video_parse、song 等；准确清单见 docs/v2/MIGRATION.md。生产实例（~/dev/acumen 1.167.0）未切换。
+- 宿主已支持：回执自动对账/失败重试与跨账号隔离、非阻塞 Matcher 交互、声明式/资源面板动作与审计、插件间窄服务调用与可选依赖降级、HTTP 请求/下载（含 DNS 私网拦截）、一次性定时器 schedule_once、调度原子抢占与重叠保护、富消息段解析与图片/视频/文件发送、notify 本机通知、message_get/member_list/activity_query/text_corpus、screenshot（HTML/URL 截图）。

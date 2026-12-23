@@ -1,6 +1,6 @@
 # 性能与验收记录
 
-同机实测：Android 17 / API 37，aarch64 Termux，8 核，Rust 1.100.1，2026-12-23。原始数据在 docs/v2/perf-results.json 与 docs/v2/concurrency-results.json；268 项隔离端到端/故障注入（tests/v2_e2e.py 51、tests/v2_features.py 57、tests/v2_page_size.py 1、tests/v2_plugins.py 188）；19 项界面检查见 scripts/v2/ui_audit.mjs（恢复页新增对账失败分区后复测 19/19）。
+同机实测：Android 17 / API 37，aarch64 Termux，8 核，Rust 1.100.1，2026-12-23。原始数据在 docs/v2/perf-results.json 与 docs/v2/concurrency-results.json；297 项隔离端到端/故障注入（tests/v2_e2e.py 51、tests/v2_features.py 57、tests/v2_page_size.py 1、tests/v2_plugins.py 188）；19 项界面检查见 scripts/v2/ui_audit.mjs（恢复页新增对账失败分区后复测 19/19）。
 
 ## 构建与热改
 
@@ -53,3 +53,16 @@
 | 故障注入 | 暂停/重启 Satori 重连、worker SIGKILL 恢复、损坏包/截断包/路径穿越/未信任密钥/RLIMIT_FSIZE 磁盘不足、TUF 回退拒绝、回执 unknown 自动对账与手动对账不重发、停用/卸载保留数据与服务可选依赖降级 |
 
 未验证（本机条件限制）：真实 16 KiB 页设备上的装载运行、真实息屏长时功耗与唤醒次数、真实 QQ/微信线上高并发与 10 万级历史迁移耗时；当前模拟端只验证了协议与调度路径。
+
+## 本轮新能力实测（2026-12-23）
+
+| 场景 | 结果与证据 |
+| --- | --- |
+| 新增 11 个签名业务插件 | recall、autoreply、live_remind、media、image_split、gif、lurker、wordcloud、qr_scan、markdown、webshot；安装/配置/权限/事件/停启/面板/降级路径见 `tests/v2_plugins.py` 188 项 |
+| 卡片图与长图渲染 | 宿主 `screenshot`（Chromium headless）输出 ai_news 卡片 38,331 B、markdown 560×553 PNG 16,232 B、网页截图 480×600 PNG 16,985 B；隔离实例实测 |
+| QR 生成与多码识别 | 生成 PNG 5,917 B；双码合成图一次识别 2 个码并按阅读顺序列出；多码标注图 23,641 B |
+| GLES 打印包 | 工作台待出库 3 份（排序单 2、配送单 1），下载 PDF、按份合并、附 2 张速查与配送单，`pdfinfo` 实测 8 页（2×1 + 2×2 + 1 + 1），输出 2,079 B；上次重发/补打/筛选/产物轮换通过 |
+| 回执失败与重试 | error_before_record 生成 unknown，重试退避后落 `failed` 并写 `receipt.failed` 审计；`/api/state` 失败计数、失败列表、`/api/receipts/{id}/retry` 对账恢复为 sent，无重复发送 |
+| 延迟复读取消 | 宿主 `schedule_once` 定时触发；等待期间另一句话打断，换代检查取消发送（0 条误发）；无打断时 0.5 s 实际 0.62 s 送达 |
+| 控制台资源专页 | lurker `lurker_page` 经面板页接口验签返回 9,522 B，CSP `default-src 'none'; connect-src 'self'`，含名单/计划/页内二次确认移出 |
+| 未验证/缺口 | 真实 16 KiB 页设备装载与长时息屏功耗未测；真实 QQ/微信线上高并发、断网断电长时恢复、10 万级历史迁移耗时未测；`oai/ambient`、`video_parse`、`song` 尚未迁移 |

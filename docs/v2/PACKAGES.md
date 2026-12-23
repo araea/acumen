@@ -36,7 +36,7 @@ acumen2 assets pack --dir res/console-v2 --out <目录> --version <版本> 生�
 - 清单新增 provides（窄服务名）与 uses（name/optional/fallback）。插件以 service_call 调用提供方：宿主校验调用方已声明该服务与 service 权限，解析提供方，校验调用链无环，再以继承当前操作者与会话范围的短期令牌调用其 service_call。
 - 无提供方返回 dependency_unavailable；optional=true 时带 fallback 文案，插件据此降级（如 stats 的可选 news.items 头条）。
 - 面板 kind=declarative 由 panel_get 返回数据，panel_action 处理动作；kind=resource 返回签名包内 HTML（CSP 限制、逐文件摘要校验）。危险动作须在清单写 confirm，控制台未带匹配 confirm 时返回 409；动作写审计。
-- 权限新增 send_file、broadcast（跨会话发送，仍受全局过滤器约束）、service、member_read；发送与动作仍需有效调用令牌。
+- 权限新增 send_file、broadcast（跨会话发送/广播群动作，仍受全局过滤器约束）、service、member_read、message_read、notify、screenshot；发送与动作仍需有效调用令牌。
 
 ## 回执对账、富消息与网络
 
@@ -44,4 +44,6 @@ acumen2 assets pack --dir res/console-v2 --out <目录> --version <版本> 生�
 - Satori 入站消息解析为 segments（text/at/image/file/quote/forward 等）与 reply_to；Envelope 附 payload 原始事件与 segments。发送支持带 segments 的富文本 content 与 send_file（upload.create 上传后发送，文件须位于插件数据目录）。
 - http_request 支持方法/请求头/请求体/超时/字节上限，返回状态码、响应头与正文；http_download 原子写入插件数据目录。两者均做 DNS 解析并拦截回环/私网/链路本地地址，禁用自动重定向，允许通过 ACUMEN2_ALLOW_PRIVATE_HTTP=1 在隔离测试放行。
 - matcher_submit 返回 wait_id 并立即返回，匹配事件时以 matcher.matched 通知插件（附短期授权令牌）；matcher_cancel 取消，matcher_wait 保留为最长 15 秒的阻塞兼容；匹配条件支持登录、平台、渠道、群、用户、主题与文本前缀/包含。
-- 调度器用原子 UPDATE 抢占 next_run，单任务重叠 tick 跳过，失败记 failures/last_error，reconcile 停用功能时使旧任务失效；schedule.tick 只投递给任务所属功能。控制台提供回执列表/对账与任务列表/立即运行/停用接口。
+- 调度器用原子 UPDATE 抢占 next_run，单任务重叠 tick 跳过，失败记 failures/last_error，reconcile 停用功能时使旧任务失效；schedule.tick 只投递给任务所属功能；schedule_once 提供 1 ms–60 s 一次性定时事件（timer.fired），用于延迟复读等可被后续事件换代取消的条件动作。控制台提供回执列表/对账/失败重试（/api/receipts/{id}/retry）与任务列表/立即运行/停用接口。
+- sent 钩子：发送成功且带触发消息 ID 时，通知声明 sent/message.sent 订阅的插件，携带回执 ID、消息 ID 列表、触发消息 ID、目标、文本与短期令牌；回执对账失败写 receipt.failed 审计并在 /api/state 汇总 failed 数。
+- 新宿主服务：message_get（message_read，引用消息文本/段）、member_list（member_read 分页成员）、activity_query（history_read 按群统计窗口内发言次数与最后时间）、text_corpus（history_read；无 broadcast 权限时受当前群/渠道约束，512 KiB/50k 行上限）、notify（调用 termux-notification，ACUMEN2_NOTIFY_BIN 可替换）、screenshot（Chromium headless 截图 HTML 或经校验的 URL 到插件数据目录，限制像素/超时/体积，ACUMEN2_CHROMIUM_BIN 可替换）、schedule_once。
