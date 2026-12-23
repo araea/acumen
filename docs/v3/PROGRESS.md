@@ -142,3 +142,9 @@
 - AI 资讯卡片：迁入 V1 M3E tokens/m3e.css，608px 版心/20px 根字号/27.5px 标题/17.5px 正文，相纸+圆角卡面+主色眉标与规则线；条目序号牌/中文分类/信源/时间/评分/句末截断 128 字/细线分隔；六类 seed 浅深主题；文档卡解析【导语】/▍栏目/序号条目/缩进信息/·快讯；card_scale 默认 3.0；生产同步 3.0；标题去 ⚡。tests/v3_ai_news.py 36/36（新增夜间主题像素与日报文档卡），样张 docs/v3/screenshots/ai-news-*.png，说明 docs/v3/AI_NEWS.md。
 - 测试精简提效：新增 scripts/v3/run_suite.py 并行调度；21 个回归串行 507s 到 3 并发 138.9s（3.65×），CPU 405s；v3_console 195 到 108s（截图默认移出、稳定性 6 代表页），v3_update 22 到 6.5s（env target 超时 + Rust 单测默认 600s），删除 v3_plugins 9 项与 v3_video 重复的 video_parse 检查，修复 migrate 版本夹具。说明 docs/v3/TESTS.md，数据 docs/v3/test-suite-results.json。
 - 验收与生产：cargo test --locked --workspace 全过；run_suite 21/21；生产 ~/dev/acumen3 备份 acumen3-pre-3.4.3-20261224-054529 后停服装宿主 3.4.3 + 28 包 epoch1，ai_news card_scale=3.0，上线后双 Satori online+events_live、doctor/validate/verify ok、worker_errors=[]、启动后 warn/error 0、回执 failed 0/dismissed 7/unresolved 0、纸单 785 文件 783 PDF 全合法、UI 审计 35/35、update check v10。TUF v10（266 目标，上传 31 文件，线上哈希一致）；GitHub Release v3.4.3。证据 docs/v3/{production-3.4.3,release-3.4.3,production-3.4.3-ui-audit,versions-results,ai-news-results,test-suite-results}.json。
+
+## 十六、3.4.4：GLES 配送单 PDF 去重（2026-12-24，仅 gles 1.0.1）
+
+- 现象与根因：线上同一张看板件配送单 delivery:18891773 在 05:27:08 与 05:52:06 各发一份同名 PDF（消息 39006/39007）。站点补充状态后 digest 变化（rev 仍 3），GLES paper.rs::watch_pdfs 的 current 要求 digest 相等，已送达记录失效并重新入队发送；引擎层 delivery 只首次提醒的规则只拦卡片不拦 PDF。
+- 修复：配送单（kind=delivery）一旦进入 pdf_done 或已有 sent_at>0 文件记录即跳过，不再补推；board/id 订单维持 digest 更新重发语义。新增回归 v3_gles.pdf.delivery_digest_change_no_resend，v3_gles 123/123、acumen-gles 单测 52 通过。
+- 发布：gles 1.0.1（epoch 1，包 5.9 MB，sha256 8ca07b0f…）；TUF v11（267 目标，上传 4 文件，跳过 288 相同基线文件），线上 metadata/target 哈希一致；生产备份 acumen3-pre-gles-1.0.1-20261224-060241 后热安装，宿主 PID/其它 worker 不变，gles worker 1.0.0→1.0.1，doctor ok、双连接 online+events_live、worker_errors=[]、update check v11。单插件增量发布流程写入 docs/v3/RELEASE.md。证据 docs/v3/release-3.4.4.json、docs/v3/production-3.4.4.json。

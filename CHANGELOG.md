@@ -1,5 +1,13 @@
 # 更新记录
 
+## 3.4.4
+
+**GLES 配送单只提醒一次（PDF 附件同口径）：同一张看板件配送单在下载地址/状态更新（同单 digest 变化）后不再重推第二份 PDF；修复前 05:27 与 05:52 同一配送单文件重复发送的线上问题。gles 插件 1.0.1 独立热更新，宿主与其余插件保持 3.4.3。
+
+- 根因（crates/plugins/gles/src/paper.rs::watch_pdfs）：已送达的 PDF 以「文件名命中的 files 记录 + digest 相等」判 current；配送单正文状态更新后站点 digest 变化、rev 不变，watch_pdfs 把同一 id 重新排入待发并 send=true，drain 再次发送同名 PDF。现在配送单一旦进入 pdf_done 或其文件记录已 sent_at>0 就不再安排发送，其他单（board/id）仍按 digest 更新重发。
+- 回归：tests/v3_gles.py 新增 pdf.delivery_digest_change_no_resend（同单 digest 更新后轮询不产生第二份 RLN9.pdf），全套 123/123（docs/v3/gles-results.json）；cargo test -p acumen-gles 52 通过。
+- 发布与生产：gles 1.0.1（epoch 1）包 SHA-256 8ca07b0f8659cffffd914688421713f7b75750ad9fabdae16ca51922215e61e7；TUF 在 v10 基线上增量发布为 v11（267 目标；上传 4 个文件，跳过 288 相同基线文件），线上 metadata/target 哈希与本地一致；生产 ~/dev/acumen3 备份 ~/dev/backups/acumen3-pre-gles-1.0.1-20261224-060241 后热安装：宿主 PID 25912 与其余 worker 不变，gles worker 由 1.0.0 热换为 1.0.1（pid 26772，generation 11），doctor ok、双 Satori online+events_live、worker_errors=[]、回执 failed 0 / dismissed 7 / unresolved 0、update check 读到 metadata v11。证据 docs/v3/release-3.4.4.json、production-3.4.4.json。已知薄弱项与 3.4.3 相同，未在本版处理。
+
 ## 3.4.3
 
 **插件独立语义版本与独立热更新：28 个插件重基到各自 1.0.0 版本线（ai_news 1.1.0），宿主按 (version_epoch, version) 比较并支持 epoch 重基升级；核心不升、仅发单个插件即可经 TUF 更新并在运行中热替换该插件 worker。AI 资讯卡片恢复并升级 V1 M3E 视觉；测试套件从 507s 精简/并行到 139s。**

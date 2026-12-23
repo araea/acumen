@@ -789,6 +789,16 @@ enabled = true
         info = subprocess.check_output(["pdfinfo", str(p3_path)], text=True) if shutil.which("pdfinfo") else ""
         ok("pdf.delivery_converted_a4_portrait", (not info) or ("595" in info.split("Page size:")[1].splitlines()[0] if "Page size:" in info else False), info[:180] if info else "pdfinfo unavailable")
         ok("pdf.delivery_sent_file", bool(wait_until(lambda: any("RLN9.pdf" in m.get("content", "") and "<file" in m.get("content", "") for m in h.outbox(wx_port, "wxid_boss")), 10)))
+        # 配送单状态更新（同单 digest 变化）：不再补推第二份 PDF
+        with SITE["lock"]:
+            SITE["inbox"]["events"][0]["digest"] = "p2d-updated"
+            SITE["inbox"]["events"][0]["sequences"] = ["看板件配送单｜物产 · 已发货\n配送编号 D1 · 已发货"]
+        h.poll()
+        time.sleep(1.2)
+        h.poll()
+        ok("pdf.delivery_digest_change_no_resend",
+           len([m for m in h.outbox(wx_port, "wxid_boss") if "RLN9.pdf" in m.get("content", "") and "<file" in m.get("content", "")]) == 1,
+           h.outbox_text(wx_port, "wxid_boss")[-3:])
 
         # 3.10 打印包：自动增量（防抖 0）、份数（排序单 2 / 配送单 1）、速查、8 页、只推一次、文件名含 ×2 与含速查
         with SITE["lock"]:

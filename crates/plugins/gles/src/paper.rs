@@ -1069,11 +1069,19 @@ pub fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) -> bool {
         if !state.want.contains_key(&e.key) {
             continue;
         }
+        let delivery_event = e.kind.eq_ignore_ascii_case("delivery");
         for EventPaper { pdf, name, rel, summary } in event_papers(e) {
             let candidate = pending_for(e, &pdf, name, rel, summary);
             let stored = state.files.get(&candidate.name).cloned();
             let done = state.pdf_done.contains_key(&pdf.id);
-            let current = stored.as_ref().is_some_and(|file| file.sent_at > 0 && (e.digest.is_empty() || file.digest == e.digest));
+            // 配送单只提醒一次：正文/状态或下载地址后续刷新（digest 变化）也只发首份，
+            // 已送达过的同一张配送单不再推第二份 PDF。
+            if delivery_event && done {
+                continue;
+            }
+            let current = stored
+                .as_ref()
+                .is_some_and(|file| file.sent_at > 0 && (delivery_event || e.digest.is_empty() || file.digest == e.digest));
             if current {
                 if !done {
                     state.pdf_done.insert(pdf.id.clone(), t);

@@ -44,6 +44,13 @@
 - 生产升级（`docs/v3/production-3.2.0.json`，最终核验 34/34）：先备份 config/state/packages/gles/data/plugins/gles/console 资源与 3.1.0 宿主二进制；停 `acumen3` → 安装 gles 3.2.0 + console 3.2.0 → 启动。宿主/插件 3.2.0、doctor ok、`worker_errors=[]`、双连接 online+events_live、面板（`print_copies=2`、`summary_image`、订阅 3、路由 3、资源页 39,996 字节）；升级后真实轮询持续完成 12 个 job、17 条 gles 回执 sent、无 post-upgrade 失败与插件 warn；真实新单落盘使纸单 715→724、文件 747→756（均合法 `%PDF-`），打印状态文件 SHA-256 不变，`wechat.json` routes=3 保留。升级前 3.0.0 遗留 7 条 `invalid channel_id` failed 回执（unresolved=0）保持原样。
 - 生产副本升级演练（`docs/v3/gles-rehearsal.json`，28/28）：复制生产实例（SQLite 一致性备份，站点/机器人/控制台端口改指本机 mock，纸单目录另拷）；基线 gles 3.0.0 双连接在线且 live；安装 3.2.0 重启后双连接 live、无 worker 错误、面板 overview 与配置一致（`print_copies=2`、`summary_image=true`、订阅 3、路由 3）、资源页 HTML 可读、`api/status` 健康与一次空收件箱 `poll_now` 成功且零出站；纸单索引/打印状态/715 个纸单/32 个打印包字节与 SHA-256 完全不变，`wechat.json`/`claims.json` 内容一致，升级后插件日志无 error/warn。
 
+## 1.0.1 配送单 PDF 去重（2026-12-24）
+
+- 线上现象：同一张看板件配送单（delivery:18891773）在 05:27 与 05:52 各推送一次同名 PDF（文件名 物产-看板件配送单-6608181454BD7-RLN261224010823-001.pdf）。核对 Satori 消息列表与生产回执：05:27:08 消息 39006、05:52:06 消息 39007，op_id 不同（digest 变化导致），同单文本卡片只推了一次。
+- 根因：站点给配送单补充状态后 digest 从 90fe… 变为 8dfc…（rev 仍为 3）；watch_pdfs 的 current 判定要求 file.digest == e.digest，配送单已送达记录因此失效，重新入队并 send=true。引擎层的「delivery 只首次提醒」只拦卡片，不拦 PDF 附件。
+- 修复：配送单 kind 且 pdf_done 已有该 id 时直接跳过；同时 current 对配送单只看 sent_at>0。不同类型订单（board/id）保持 digest 更新重发 PDF 的原有语义。
+- 验收：tests/v3_gles.py 新增 pdf.delivery_digest_change_no_resend，全量 123/123；cargo test -p acumen-gles 52 通过；生产热更新核验见 docs/v3/production-3.4.4.json。发布流程见 docs/v3/RELEASE.md（单插件增量 TUF 上传）。
+
 ## 3.2.2 修复与上线
 
 - 配送单提醒幂等：远天 17.2.2 的 `delivery_payload` 去掉发货/未知状态与配送编号后缀等易变字段，并保留单头看板号；GLES 对同一 `delivery:<id>` 只首次提醒，之后补充状态不重发。生产备份 `~/dev/backups/acumen3-pre-3.2.2-20261223-232728` 后替换宿主二进制为 3.2.2 并安装 gles 3.2.2，doctor ok、任务正常。
