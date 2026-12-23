@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ai_news",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "display_name": "AI 资讯",
   "summary": "定时抓取 RSS/Atom 与 AIHOT 精选资讯，支持卡片图推送、实时快报、日报周报月报、热点榜、模型榜、价格榜、额度重置提醒与引用卡片提取链接",
   "tagline": "定时抓取并推送 AI 资讯",

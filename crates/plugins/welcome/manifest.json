@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "welcome",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "display_name": "入群欢迎",
   "summary": "新成员入群自动发送欢迎语并可选择入群验证，退群发送送别语，支持指令修改文案与验证设置",
   "tagline": "进群欢迎与入群验证",

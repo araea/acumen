@@ -101,14 +101,14 @@ def make_manifest(version, summary=None, extra=None):
 
 def test_packages():
     d = WORK / "packages"; shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
-    m201 = d / "m201.json"; m201.write_text(json.dumps(make_manifest("2.0.1", "update test"), ensure_ascii=False))
+    m201 = d / "m201.json"; m201.write_text(json.dumps(make_manifest("2.0.2", "update test"), ensure_ascii=False))
     m200 = ROOT / "crates/plugins/echo/manifest.json"
     p200 = d / "echo200.apkg"; p201 = d / "echo201.apkg"
     ac2("pack", "--manifest", m200, "--binary", BIN / "acumen-echo", "--out", p200)
     ac2("pack", "--manifest", m201, "--binary", BIN / "acumen-echo", "--out", p201)
     root = d / "root"
     out = json.loads(ac2("install", p200, root=root).stdout)
-    ok("pkg.install_basic", out["changed"] and out["version"] == "2.0.0")
+    ok("pkg.install_basic", out["changed"] and out["version"] == "2.0.1")
     # corrupt payload byte
     bad = bytearray(p201.read_bytes()); bad[-100] ^= 0xFF; badp = d / "bad.apkg"; badp.write_bytes(bad)
     p = ac2("install", badp, root=root, expect=None)
@@ -140,14 +140,14 @@ def test_packages():
     p = ac2("install", p201, root=root, expect=None, preexec=limit)
     ok("pkg.disk_full_keeps_old", p.returncode != 0, f"rc={p.returncode}")
     listing = json.loads(ac2("list", root=root).stdout)
-    ok("pkg.state_intact_after_failures", listing["packages"][0]["version"] == "2.0.0")
+    ok("pkg.state_intact_after_failures", listing["packages"][0]["version"] == "2.0.1")
     # downgrade guard after install 2.0.1
     ac2("install", p201, root=root)
     p = ac2("install", p200, root=root, expect=None)
     ok("pkg.downgrade_refused", p.returncode != 0 and "降级" in p.stderr, p.stderr.strip()[-100:])
     ac2("install", p200, "--allow-downgrade", root=root)
     listing = json.loads(ac2("list", root=root).stdout)
-    ok("pkg.downgrade_explicit_ok", listing["packages"][0]["version"] == "2.0.0")
+    ok("pkg.downgrade_explicit_ok", listing["packages"][0]["version"] == "2.0.1")
 
 def test_runtime():
     d = WORK / "runtime"; shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
@@ -240,11 +240,11 @@ def test_runtime():
     ok("runtime.pinned_skips_update", code == 200 and not data["report"]["applied"] and any(s["reason"] == "pinned" for s in data["report"]["skipped"]), data)
     cpost("/api/plugins/echo/lock", {"pinned": False})
     code, data = cpost("/api/update/apply", {"id": "echo", "accept_major": False})
-    ok("runtime.tuf_apply_update", code == 200 and data["report"]["applied"] and data["report"]["applied"][0]["version"] == "2.0.1", data)
+    ok("runtime.tuf_apply_update", code == 200 and data["report"]["applied"] and data["report"]["applied"][0]["version"] == "2.0.2", data)
     time.sleep(0.6)
     mock_event(mock_port, "g1", "!echo after-update")
     ok("runtime.updated_plugin_serves", wait_until(lambda: "after-update" in outbox(mock_port, "g1"), 6))
-    ok("runtime.version_updated", next(p for p in cget("/api/state")["plugins"] if p["id"] == "echo")["version"] == "2.0.1")
+    ok("runtime.version_updated", next(p for p in cget("/api/state")["plugins"] if p["id"] == "echo")["version"] == "2.0.2")
     new_ts = (repo / "metadata/timestamp.json").read_bytes()
     (repo / "metadata/timestamp.json").write_bytes(old_ts)
     code, text = cpost("/api/update/check", {})
@@ -255,7 +255,7 @@ def test_runtime():
     ok("runtime.schema_rollback_refused", code == 400 and "data schema" in str(text), str(text)[:120])
     con = sqlite3.connect(str(root / "data/acumen2.db"), timeout=5); con.execute("UPDATE meta SET value='1' WHERE key='schema:echo'"); con.commit(); con.close()
     code, data = cpost("/api/plugins/echo/rollback", {})
-    ok("runtime.rollback_ok_after_schema", code == 200 and data["outcome"]["version"] == "2.0.0", data)
+    ok("runtime.rollback_ok_after_schema", code == 200 and data["outcome"]["version"] == "2.0.1", data)
     # 断电恢复演练：写入消息与回执后直接 SIGKILL 宿主（无优雅退出），同根目录重启并核对持久状态与服务可用。
     mock_event(mock_port, "g1", "!echo before-powerloss")
     ok("runtime.powerloss_written", wait_until(lambda: "before-powerloss" in outbox(mock_port, "g1"), 6))
@@ -278,7 +278,7 @@ def test_runtime():
     post_tasks = con.execute("SELECT COUNT(*) FROM tasks WHERE feature='ai_news' AND active=1").fetchone()[0]
     con.close()
     ok("runtime.powerloss_state_intact", post_messages >= pre_messages and post_receipts >= pre_receipts and post_tasks >= pre_tasks, (pre_messages, post_messages, pre_receipts, post_receipts, pre_tasks, post_tasks))
-    ok("runtime.powerloss_version_intact", next(p for p in cget("/api/state")["plugins"] if p["id"] == "echo")["version"] == "2.0.0")
+    ok("runtime.powerloss_version_intact", next(p for p in cget("/api/state")["plugins"] if p["id"] == "echo")["version"] == "2.0.1")
     mock_event(mock_port, "g1", "!echo after-powerloss")
     ok("runtime.powerloss_serves_after_restart", wait_until(lambda: "after-powerloss" in outbox(mock_port, "g1"), 8))
     stop(host); stop(mock); stop(feed_proc)
@@ -291,7 +291,7 @@ def test_assets():
     d = WORK / "assets"; shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
     src = d / "src"; shutil.copytree(ROOT / "res/console-v2", src)
     bundle = d / "bundle"
-    ac2("assets", "pack", "--dir", src, "--out", bundle, "--version", "2.0.0")
+    ac2("assets", "pack", "--dir", src, "--out", bundle, "--version", "2.0.1")
     root = d / "root"; port = free_port()
     cfg = '[console]\nenabled = true\nport = %d\n' % port
     (root / "config.toml").parent.mkdir(parents=True, exist_ok=True)

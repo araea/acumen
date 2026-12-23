@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "qr_scan",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "display_name": "二维码",
   "summary": "识别图片或引用消息里的全部二维码并编号，或把文字与链接生成好扫的二维码图",
   "tagline": "扫码与生成二维码",

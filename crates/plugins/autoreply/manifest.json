@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "autoreply",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "display_name": "自动回复",
   "summary": "按触发词自动答常见问题；规则可在群里维护，也可在控制台面板编辑与试一句",
   "tagline": "常见问题自动答，防误触有冷却与范围",

@@ -1,5 +1,15 @@
 # 更新记录
 
+## 2.0.1
+
+**知微 2.0 全量迁移发布：28 个签名原生业务插件全部落地并通过隔离回归、故障与断电恢复演练；补齐 OAI 房间与搭话、点歌、视频解析、AI 资讯文档卡片，发布 TUF 不可变包与隔离灰度校验基准。**
+
+- 完整迁移 28 个业务插件（本轮补迁 video_parse、song、oai、ambient；前序 recall、autoreply、live_remind、media、image_split、gif、lurker、wordcloud、qr_scan、markdown、webshot 与原有 13 个）：oai 兼容旧 config.json 房间与历史、多供应商/环境变量密钥解析、oai 服务供搭话复用；song 支持 B 站搜索、可选模型挑歌与导出音频；video_parse 覆盖 21 站链接路由、yt-dlp 取片、去重限额与手动取片；ambient 提供人格窗口、判定搭话与点名直答。迁移器 28 项全部 migrated 并复制对应数据目录，ctl/logger/recorder/restart/meta_filter 由宿主接管、phone 由宿主 notify 覆盖。
+- 业务补强：ai_news 日报/周报/月报、模型榜、价格榜、额度重置输出 M3E 文档卡片图并保留文字降级；GLES 工作台待出库拉取、PDF 原单等比合并与排序速查、上次重发/补打/筛选；repeater 全媒体指纹、延迟复读与打断取消；lurker 两步移出与签名资源专页；回执失败路径与重试、对账告警与恢复页；webshot 自动跳过视频站链接。
+- 宿主能力：message_get/member_list/activity_query/text_corpus/notify/screenshot/schedule_once、sent 钩子、视频文件消息、服务调用与 http 请求超时上限 180 s、worker 默认上限随已装包自适应（packages×2 夹 16–128）避免多插件 LRU 换载。
+- 验收：cargo test --locked --workspace、边界检查、页面尺寸 1/1、v2_e2e 58/58（含 SIGKILL 断电恢复演练与迁移数据复制）、v2_features 57/57、v2_plugins 243/243、ui_audit 19/19。明确降级与未验证项（真实 16 KiB 页设备、息屏功耗、真实平台风控/高并发、oai/ambient 高级能力子集、webshot 整页滚动）记录在 docs/v2/PROGRESS.md。
+- 发布：TUF 不可变包与版本化元数据先写入 /var/www/bot-updates/acumen-v2/，最后原子切换 timestamp；保留 GitHub 同签名备源与离线包，旧 2.0.0 预发布包保持在不可变 targets 中不再作为最新版本。
+
 ## 2.0.0
 
 **宿主与业务拆分为 Cargo 虚拟工作区：默认只构建 acumen2 宿主，业务改为独立编译、签名、按功能选装的 Termux arm64 原生包。首批迁出 echo、复读机、定时资讯；增加按需进程代次换载、TUF 仓库与更新器、验签控制台资源、M3E 控制台与一次性 1.x 迁移器。1.x 源码保留在 legacy/，生产实例未切换。**
