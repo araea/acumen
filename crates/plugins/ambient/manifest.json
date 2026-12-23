@@ -1,0 +1,263 @@
+{
+  "manifest_version": 1,
+  "id": "ambient",
+  "version": "2.0.0",
+  "display_name": "群聊搭话",
+  "summary": "让人格以群友身份长期待在群里：窗口记忆、判定打分后偶尔搭话，被点名或搭话指令直接回应；复用 oai 模型服务",
+  "tagline": "群里那个偶尔接话的人格",
+  "section": "ai",
+  "rank": 20,
+  "keywords": [
+    "搭话",
+    "ambient",
+    "人格",
+    "群聊",
+    "闲聊"
+  ],
+  "commands": [
+    {
+      "name": "搭话",
+      "aliases": [],
+      "args": "[内容]",
+      "note": "直接唤起身人格接话",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "在配置的 groups 群里监听消息，攒进每群滚动窗口；群里安静后按 gate_model 打分，超过 score_threshold 才用 reply_model 以人格口吻接一句；@ 机器人、叫 preferred_name/aliases、或发搭话指令会跳过判定直接回应。受 cooldown_seconds 与 max_per_hour 限速。人格、档案、群规与语感文件放在插件数据目录（首次启动写入默认模板）。2.0 当前只迁了核心搭话：不包含 1.x 的世界模拟、情绪/身体、复盘学习、群管动作、语音/图片理解与定时主动扫群。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "message_read",
+    "service",
+    "log"
+  ],
+  "features": [
+    "ambient"
+  ],
+  "provides": [],
+  "uses": [
+    {
+      "name": "oai",
+      "optional": true,
+      "fallback": "未安装或未启用 oai 插件时无法调用模型"
+    }
+  ],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "启用群聊搭话"
+    },
+    {
+      "key": "groups",
+      "label": "开启搭话的群",
+      "kind": "list",
+      "default": [],
+      "description": "群号列表；空列表不监听任何群；也支持 * 监听全部"
+    },
+    {
+      "key": "private",
+      "label": "私聊启用",
+      "kind": "bool",
+      "default": false,
+      "description": "是否在私聊里使用同一个人格"
+    },
+    {
+      "key": "private_users",
+      "label": "允许私聊的用户",
+      "kind": "list",
+      "default": [],
+      "description": "空列表不限制；只在 private = true 时生效"
+    },
+    {
+      "key": "talk",
+      "label": "话量",
+      "kind": "enum",
+      "default": "normal",
+      "choices": [
+        "quiet",
+        "normal",
+        "lively"
+      ],
+      "description": "整体调整判定分数门槛"
+    },
+    {
+      "key": "reply_model",
+      "label": "发言模型",
+      "kind": "string",
+      "default": "deepseek/deepseek-flash",
+      "description": "写 供应商/模型"
+    },
+    {
+      "key": "gate_model",
+      "label": "判定模型",
+      "kind": "string",
+      "default": "deepseek/deepseek-flash",
+      "description": "便宜、快的打分模型；留空则不自动搭话"
+    },
+    {
+      "key": "gate_fast",
+      "label": "快判",
+      "kind": "bool",
+      "default": true,
+      "description": "判定不开启思考"
+    },
+    {
+      "key": "score_threshold",
+      "label": "开口门槛",
+      "kind": "int",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "description": "0-100，越高越沉默"
+    },
+    {
+      "key": "context_turns",
+      "label": "上下文轮数",
+      "kind": "int",
+      "default": 30,
+      "min": 2,
+      "max": 200,
+      "description": "送进模型的最近消息条数上限"
+    },
+    {
+      "key": "cooldown_seconds",
+      "label": "冷却秒数",
+      "kind": "int",
+      "default": 90,
+      "min": 0,
+      "max": 86400,
+      "description": "两次主动搭话的最短间隔；被点名不受限"
+    },
+    {
+      "key": "max_per_hour",
+      "label": "每小时上限",
+      "kind": "int",
+      "default": 4,
+      "min": 0,
+      "max": 1000,
+      "description": "每群每小时主动搭话次数上限；0 不限"
+    },
+    {
+      "key": "thinking",
+      "label": "发言思考强度",
+      "kind": "string",
+      "default": "low",
+      "description": "off/minimal/low/medium/high/max"
+    },
+    {
+      "key": "temperature",
+      "label": "采样温度",
+      "kind": "float",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "description": "发言模型温度"
+    },
+    {
+      "key": "gate_persona",
+      "label": "判定人设画像",
+      "kind": "string",
+      "default": "",
+      "description": "判定用的浓缩兴趣画像；留空用内置提示"
+    },
+    {
+      "key": "aliases",
+      "label": "小名与称呼",
+      "kind": "list",
+      "default": [],
+      "description": "群里怎么叫它会直接跳过判定"
+    },
+    {
+      "key": "preferred_name",
+      "label": "自称称呼",
+      "kind": "string",
+      "default": "",
+      "description": "出现这个名字会直接跳过判定"
+    },
+    {
+      "key": "summon_command",
+      "label": "搭话指令",
+      "kind": "string",
+      "default": "/搭话",
+      "description": "文本里以它开头会跳过判定；空关闭"
+    },
+    {
+      "key": "memory_enabled",
+      "label": "跟随窗口记忆",
+      "kind": "bool",
+      "default": true,
+      "description": "保留每群滚动窗口；关掉后只处理当前消息"
+    },
+    {
+      "key": "mood_enabled",
+      "label": "状态情绪",
+      "kind": "bool",
+      "default": true,
+      "advanced": true,
+      "description": "保留兼容；2.0 未实现"
+    },
+    {
+      "key": "world",
+      "label": "世界模拟",
+      "kind": "table",
+      "default": {},
+      "advanced": true,
+      "description": "保留兼容；2.0 未实现"
+    },
+    {
+      "key": "peak",
+      "label": "高峰时段",
+      "kind": "table",
+      "default": {},
+      "advanced": true,
+      "description": "保留兼容；2.0 未实现"
+    },
+    {
+      "key": "learning",
+      "label": "风格学习",
+      "kind": "table",
+      "default": {},
+      "advanced": true,
+      "description": "保留兼容；2.0 未实现"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 20,
+      "filter": {}
+    }
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-ambient",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x 群聊搭话迁移核心：每群窗口落盘、显式点名/称呼/指令直答、oai 服务判定与发言、冷却与小时限速、人格档案文件种子与旧数据读取"
+}

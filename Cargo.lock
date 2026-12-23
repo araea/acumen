@@ -17,6 +17,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "acumen-ambient"
+version = "2.0.0"
+dependencies = [
+ "acumen-proto",
+ "acumen-sdk",
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "acumen-anti-recall"
 version = "2.0.0"
 dependencies = [
@@ -246,6 +259,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "acumen-oai"
+version = "2.0.0"
+dependencies = [
+ "acumen-proto",
+ "acumen-sdk",
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "acumen-proto"
 version = "2.0.0"
 dependencies = [
@@ -307,6 +334,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "acumen-song"
+version = "2.0.0"
+dependencies = [
+ "acumen-proto",
+ "acumen-sdk",
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "acumen-stats"
 version = "2.0.0"
 dependencies = [
@@ -330,6 +371,21 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "acumen-video-parse"
+version = "2.0.0"
+dependencies = [
+ "acumen-proto",
+ "acumen-sdk",
+ "async-trait",
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
 ]
 
 [[package]]

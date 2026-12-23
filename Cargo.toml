@@ -28,6 +28,10 @@ members = [
     "crates/plugins/qr-scan",
     "crates/plugins/markdown",
     "crates/plugins/webshot",
+    "crates/plugins/video-parse",
+    "crates/plugins/song",
+    "crates/plugins/oai",
+    "crates/plugins/ambient",
     "crates/mock-satori",
 ]
 default-members = ["crates/host"]

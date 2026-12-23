@@ -263,7 +263,7 @@ def main():
         mock1 = start_mock(mock1_port, "bot-1", "mock1.log")
         mock2 = start_mock(mock2_port, "bot-2", "mock2.log")
         host = start([str(BIN / "acumen2"), "serve", "--root", str(root)], env={
-            "ACUMEN2_ALLOW_PRIVATE_HTTP": "1", "ACUMEN2_IDLE_TTL_MS": "120000", "ACUMEN2_MAX_WORKERS": "16",
+            "ACUMEN2_ALLOW_PRIVATE_HTTP": "1", "ACUMEN2_IDLE_TTL_MS": "120000", "ACUMEN2_MAX_WORKERS": "32",
         }, log=WORK / "host.log")
         ok("runtime.console_up", wait_until(lambda: (root / "state/console-url.txt").exists() and len((root / "state/console-token").read_text().strip()) > 8, 15))
         ok("runtime.mock1_connected", wait_until(lambda: mock_state(mock1_port).get("identified") == 1, 15))

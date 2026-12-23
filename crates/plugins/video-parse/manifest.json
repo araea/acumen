@@ -1,0 +1,184 @@
+{
+  "manifest_version": 1,
+  "id": "video_parse",
+  "version": "2.0.0",
+  "display_name": "视频解析",
+  "summary": "自动识别群里公开视频作品链接，用 yt-dlp 取回可播放 MP4 发到群；支持 21 个视频站链接归一去重、短链展开、体积与时长上限",
+  "tagline": "视频链接自动变成能看的片子",
+  "section": "media",
+  "rank": 60,
+  "keywords": [
+    "视频",
+    "解析",
+    "下载",
+    "取片",
+    "yt-dlp",
+    "bilibili",
+    "抖音",
+    "youtube"
+  ],
+  "commands": [
+    {
+      "name": "取片",
+      "aliases": [
+        "视频解析",
+        "解析视频"
+      ],
+      "args": "[链接]",
+      "note": "手动解析一个视频作品链接并取回 MP4",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "普通消息里贴出视频作品页或分享短链会自动取片（按 platforms 配置与 max_videos_per_message 限制）；也可发「取片 <链接>」或引用含链接的消息手动取片。支持 B 站、抖音、快手、小红书、微博、西瓜、AcFun、YouTube、TikTok、Instagram、X、Facebook、Vimeo、Dailymotion、Reddit、Bluesky、Twitch、Niconico、Streamable、Loom、Snapchat。实际下载由外部 yt-dlp（可用 ACUMEN2_YTDLP_BIN 指定路径）与 ffmpeg 完成；同一群同作品 10 分钟去重、他人转发 30 秒合并。2.0 体积上限受宿主上传口径限制为 64 MiB。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "send_file",
+    "message_read",
+    "network",
+    "log"
+  ],
+  "features": [
+    "video_parse"
+  ],
+  "provides": [
+    "video_parse"
+  ],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "启用视频链接自动解析"
+    },
+    {
+      "key": "max_size_mb",
+      "label": "体积上限 (MB)",
+      "kind": "int",
+      "default": 80,
+      "min": 1,
+      "max": 64,
+      "description": "单条成品大小上限；宿主单文件上限 64 MiB"
+    },
+    {
+      "key": "prefer_quality",
+      "label": "偏好清晰度",
+      "kind": "int",
+      "default": 64,
+      "min": 0,
+      "max": 2160,
+      "description": "0-16→360p，17-32→480p，33-74→720p，其余→1080p"
+    },
+    {
+      "key": "send",
+      "label": "发送方式",
+      "kind": "enum",
+      "default": "bubble",
+      "choices": [
+        "bubble",
+        "file",
+        "both"
+      ],
+      "description": "bubble 视频气泡 / file 文件 / both 两者都试"
+    },
+    {
+      "key": "max_videos_per_message",
+      "label": "每条消息最多取几个",
+      "kind": "int",
+      "default": 3,
+      "min": 0,
+      "max": 10,
+      "description": "0 表示按 10 条处理"
+    },
+    {
+      "key": "interval_min_seconds",
+      "label": "取片间隔下限",
+      "kind": "int",
+      "default": 0,
+      "min": 0,
+      "max": 600,
+      "description": "同条消息多作品之间的随机等待下限"
+    },
+    {
+      "key": "interval_max_seconds",
+      "label": "取片间隔上限",
+      "kind": "int",
+      "default": 0,
+      "min": 0,
+      "max": 600,
+      "description": "同条消息多作品之间的随机等待上限"
+    },
+    {
+      "key": "timeout_seconds",
+      "label": "单次超时 (秒)",
+      "kind": "int",
+      "default": 300,
+      "min": 30,
+      "max": 1800,
+      "description": "单个作品解析下载的总时间预算"
+    },
+    {
+      "key": "max_duration_seconds",
+      "label": "时长上限 (秒)",
+      "kind": "int",
+      "default": 0,
+      "min": 0,
+      "max": 86400,
+      "description": "超过时长的作品不取；0 不限"
+    },
+    {
+      "key": "cookie",
+      "label": "B 站 Cookie",
+      "kind": "string",
+      "default": "",
+      "description": "可选，传给 yt-dlp 的 Cookie 文件内容（高画质/会员内容）"
+    },
+    {
+      "key": "platforms",
+      "label": "启用平台",
+      "kind": "list",
+      "default": [
+        "bilibili"
+      ],
+      "description": "自动识别哪些平台的链接；取片指令不受此限制"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 55,
+      "filter": {}
+    }
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-video-parse",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x 视频解析迁移：平台链接归一与去重、短链展开、yt-dlp 取片、体积时长限制、延迟间隔与发送方式"
+}

@@ -47,3 +47,11 @@ acumen2 assets pack --dir res/console-v2 --out <目录> --version <版本> 生�
 - 调度器用原子 UPDATE 抢占 next_run，单任务重叠 tick 跳过，失败记 failures/last_error，reconcile 停用功能时使旧任务失效；schedule.tick 只投递给任务所属功能；schedule_once 提供 1 ms–60 s 一次性定时事件（timer.fired），用于延迟复读等可被后续事件换代取消的条件动作。控制台提供回执列表/对账/失败重试（/api/receipts/{id}/retry）与任务列表/立即运行/停用接口。
 - sent 钩子：发送成功且带触发消息 ID 时，通知声明 sent/message.sent 订阅的插件，携带回执 ID、消息 ID 列表、触发消息 ID、目标、文本与短期令牌；回执对账失败写 receipt.failed 审计并在 /api/state 汇总 failed 数。
 - 新宿主服务：message_get（message_read，引用消息文本/段）、member_list（member_read 分页成员）、activity_query（history_read 按群统计窗口内发言次数与最后时间）、text_corpus（history_read；无 broadcast 权限时受当前群/渠道约束，512 KiB/50k 行上限）、notify（调用 termux-notification，ACUMEN2_NOTIFY_BIN 可替换）、screenshot（Chromium headless 截图 HTML 或经校验的 URL 到插件数据目录，限制像素/超时/体积，ACUMEN2_CHROMIUM_BIN 可替换）、schedule_once。
+
+
+## 2.0 本轮补充：服务提供方、超时与 worker
+
+- 服务提供方：`video_parse` 提供 `video_parse.take`（取片服务，供 song 复用，参数 url/channel_id/group_id/user_id）；`oai` 提供 `oai.complete` 与 `oai.status`（供 ambient 等复用模型调用）。song 声明 uses video_parse；ambient 声明 uses oai（optional=true，可降级记录未安装）。
+- 超时上限：service_call 可由调用方传 timeout_ms（夹在 100 ms–180 s），SDK 新增 `service_call_with_timeout`；http_request 单次超时上限提升至 180 s，仍受 host 队列/帧限与等待字节上限约束；http_download 单文件上限维持 64 MiB。
+- worker 上限：默认值从固定 4 改为按已装包数量自适应 `packages.len()*2` 并夹在 16–128；环境变量 ACUMEN2_MAX_WORKERS 仍可覆盖。28 插件全装时不再因 16 上限反复 LRU 换载。
+- 插件数据：`oai/config.json` 保存房间、历史、指令接入的 local_providers 与密钥（0600）；`video_parse/state.json` 保存去重记录；`ambient/state.json` 保存每群窗口与限速时间戳；`song/out/` 为导出临时目录并在结束后清理。

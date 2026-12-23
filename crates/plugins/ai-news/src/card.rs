@@ -70,6 +70,48 @@ fn build_html(theme: &str, kind_label: &str, accent_hex: &str, title: &str, item
     html
 }
 
+
+fn build_doc_html(theme: &str, kind_label: &str, accent_hex: &str, title: &str, body: &str) -> String {
+    let dark = theme == "dark";
+    let bg = if dark { "#131318" } else { "#fbf8ff" };
+    let text = if dark { "#e7e3ec" } else { "#1a1b22" };
+    let sub = if dark { "#b9b4c2" } else { "#55545f" };
+    let outline = if dark { "#3a3a44" } else { "#d9d6e2" };
+    let css = format!(
+        r#"*{{box-sizing:border-box}}html,body{{margin:0;padding:0;background:{bg};color:{text};font-family:'Noto Sans CJK SC','Noto Sans SC','Droid Sans Fallback',sans-serif;-webkit-font-smoothing:antialiased}}body{{padding:22px 24px 16px}}.wrap{{width:560px}}.top{{height:48px;display:flex;align-items:center;justify-content:space-between}}.brand{{font-size:14px;font-weight:700;letter-spacing:.08em;color:{sub}}}.pill{{font-size:13px;font-weight:700;color:{bg};background:{accent_hex};padding:5px 12px;border-radius:999px}}.title{{font-size:24px;font-weight:800;line-height:1.3;margin:4px 0 14px;letter-spacing:.01em}}.doc{{background:transparent;border:1px solid {outline};border-radius:18px;padding:16px 18px;font-size:14px;line-height:1.62;white-space:pre-wrap;word-break:break-word;color:{text}}}.foot{{font-size:12px;color:{sub};margin-top:10px;display:flex;justify-content:space-between}}"#,
+        bg=bg, text=text, sub=sub, outline=outline, accent_hex=accent_hex
+    );
+    format!(
+        r#"<!doctype html><html><head><meta charset="utf-8"><style>{css}</style></head><body><div class="wrap"><div class="top"><div class="brand">知微 · AI 资讯</div><div class="pill">{kind}</div></div><h1 class="title">{title}</h1><div class="doc">{body}</div><div class="foot"><span>数据来源：AIHOT (aihot.news)</span><span>知微 2.0</span></div></div></body></html>"#,
+        css=css, kind=esc(kind_label), title=esc(title), body=esc(body)
+    )
+}
+
+fn wrapped_lines(body: &str, width_chars: usize) -> usize {
+    let width_chars = width_chars.max(10);
+    body.lines().map(|line| {
+        let count = line.chars().count();
+        if count == 0 { 1 } else { (count + width_chars - 1) / width_chars }
+    }).sum()
+}
+
+pub async fn send_doc_card(ctx: &PluginContext, cfg: &Value, kind: &str, title: &str, body: &str, quote: Option<&str>) -> Result<Vec<String>, String> {
+    let (kind_label, accent_hex) = accent(kind);
+    let theme = theme_class(cfg);
+    let html = build_doc_html(theme, kind_label, accent_hex, title, body);
+    let lines = wrapped_lines(body, 36);
+    let height = (190 + lines as u32 * 23).clamp(320, 7600);
+    let scale = cfg.get("card_scale").and_then(Value::as_f64).unwrap_or(2.0).clamp(1.0, 3.0);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let rel = format!("out/cards/doc-{}.png", stamp);
+    let shot = ctx.screenshot_html(&html, 608, height, scale, &rel, 20_000).await.map_err(|e| e.to_string())?;
+    if shot.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err("screenshot failed".into());
+    }
+    let receipt = ctx.send_image(&rel, "ai-news-doc.png", "image/png", None, quote).await.map_err(|e| e.to_string())?;
+    Ok(receipt.message_ids)
+}
+
 fn parse_target(raw: &str) -> (String, Option<String>) {
     if let Some(rest) = raw.strip_prefix("user:") { (rest.to_string(), None) }
     else if let Some(rest) = raw.strip_prefix("group:") { (rest.to_string(), Some(rest.to_string())) }

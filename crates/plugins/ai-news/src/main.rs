@@ -5,7 +5,6 @@ use aihot::*;
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 
 fn aihot_enabled(cfg: &Value) -> bool {
     if cfg.get("aihot_enabled").and_then(Value::as_bool).unwrap_or(false) { return true; }
@@ -711,6 +710,7 @@ impl Plugin for AiNews {
         let active = effective_targets(ctx, &cfg).await;
         let current = current_target(&active, &event);
         let args = cmd.args.trim();
+        let mut doc_card: Option<(&str, String)> = None;
         let reply = if !aihot_enabled(&cfg) && name != "ai推送" && name != "ai实时" && name != "ai分类" && name != "ai静默" {
             "AIHOT 未启用；请在配置中开启 aihot_enabled。".to_string()
         } else {
@@ -718,12 +718,12 @@ impl Plugin for AiNews {
                 "ai资讯" | "ai新闻" => cmd_items(ctx, &cfg, args, false).await,
                 "ai搜索" => cmd_items(ctx, &cfg, args, true).await,
                 "ai热点" => cmd_hot(ctx, &cfg, args).await,
-                "ai日报" => cmd_report(ctx, &cfg, "daily", args).await,
-                "ai周报" => cmd_report(ctx, &cfg, "weekly", args).await,
-                "ai月报" => cmd_report(ctx, &cfg, "monthly", args).await,
-                "ai模型榜" => cmd_board(ctx, &cfg, args, false).await,
-                "ai价格榜" => cmd_board(ctx, &cfg, args, true).await,
-                "ai重置" => cmd_resets(ctx, &cfg, args).await,
+                "ai日报" => { let t = cmd_report(ctx, &cfg, "daily", args).await; doc_card = Some(("daily", "AI 日报".into())); t },
+                "ai周报" => { let t = cmd_report(ctx, &cfg, "weekly", args).await; doc_card = Some(("daily", "AI 周报".into())); t },
+                "ai月报" => { let t = cmd_report(ctx, &cfg, "monthly", args).await; doc_card = Some(("daily", "AI 月报".into())); t },
+                "ai模型榜" => { let t = cmd_board(ctx, &cfg, args, false).await; doc_card = Some(("models", "AI 模型榜".into())); t },
+                "ai价格榜" => { let t = cmd_board(ctx, &cfg, args, true).await; doc_card = Some(("prices", "API 价格榜".into())); t },
+                "ai重置" => { let t = cmd_resets(ctx, &cfg, args).await; doc_card = Some(("reset", "额度重置".into())); t },
                 "ai推送" => cmd_push(ctx, &cfg, args, &current).await,
                 "ai实时" => cmd_realtime(ctx, args, &current).await,
                 "ai分类" => cmd_category(ctx, args, &current).await,
@@ -732,8 +732,27 @@ impl Plugin for AiNews {
             }
         };
         let clipped: String = reply.chars().take(7800).collect();
-        if let Err(e) = ctx.send_text(&clipped).await {
-            ctx.log("error", &format!("reply send failed: {e}"));
+        let mut sent_as_card = false;
+        if let Some((kind, title)) = doc_card {
+            let looks_like_content = !clipped.trim().is_empty()
+                && !clipped.contains("失败")
+                && !clipped.contains("暂无内容")
+                && !clipped.starts_with("用法：")
+                && !clipped.starts_with("未知资讯指令")
+                && !clipped.starts_with("AIHOT 未启用");
+            if looks_like_content && cfg_bool(&cfg, "card_enabled", true) {
+                let quote = if event.message_id.is_empty() { None } else { Some(event.message_id.as_str()) };
+                match card::send_doc_card(ctx, &cfg, kind, &title, &clipped, quote).await {
+                    Ok(ids) if !ids.is_empty() => { sent_as_card = true; ctx.log("info", &format!("news doc card sent ({})", ids.join(","))); }
+                    Ok(_) => ctx.log("warn", "news doc card produced no message id; falling back to text"),
+                    Err(error) => ctx.log("warn", &format!("news doc card failed, falling back to text: {error}")),
+                }
+            }
+        }
+        if !sent_as_card {
+            if let Err(e) = ctx.send_text(&clipped).await {
+                ctx.log("error", &format!("reply send failed: {e}"));
+            }
         }
         EventResult { action: EventAction::Consume, rewrite_text: None }
     }

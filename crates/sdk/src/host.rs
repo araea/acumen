@@ -255,6 +255,12 @@ impl PluginContext {
         self.call_timeout("service_call", json!({ "service": service, "method": method, "params": params }), 20_000).await
     }
 
+    pub async fn service_call_with_timeout(&self, service: &str, method: &str, params: Value, timeout_ms: u64) -> Result<Value, ProtoError> {
+        self.call_timeout("service_call", json!({
+            "service": service, "method": method, "params": params, "timeout_ms": timeout_ms
+        }), timeout_ms + 2500).await
+    }
+
     pub async fn receipt_get(&self, op_id: Option<&str>, receipt_id: Option<&str>) -> Result<Option<Value>, ProtoError> {
         let value = self.call("receipt_get", json!({ "op_id": op_id, "receipt_id": receipt_id })).await?;
         Ok(value.get("receipt").cloned().filter(|v| !v.is_null()))

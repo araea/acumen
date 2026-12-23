@@ -12,6 +12,10 @@
 - 迁移器：预览不写旧数据，停止协调、SQLite Backup API 一致快照、数据目录备份、配置原样导入校验后写入、幂等、校验与带写入保护的回退。
 - 先修复 1.x 两处静默丢配置（legacy/）：保留未注册插件配置段；旧 channel 范围转换成功后才移除。
 - 实测：宿主冷构建 74.96 s（旧 399.32 s）；echo 热改到正确回复中位 1.02 s（旧 28.47 s）；CSS/帮助零 Rust 编译生效；三插件全装约 23.5 MB。
+- 完整迁移 28 个业务插件（新增 recall、autoreply、live_remind、media、image_split、gif、lurker、wordcloud、qr_scan、markdown、webshot、video_parse、song、oai、ambient）：chat 房间兼容旧 config.json 与历史、多供应商/环境变量密钥解析、oai 服务供搭话复用；B 站搜索、可选模型挑歌与导出音频；21 站链接路由、yt-dlp 取片与去重限额；人格窗口、判定搭话与点名直答；迁移器 28 项全部 migrated 且复制对应数据目录，管理面 ctl/logger/recorder/restart/meta_filter 由宿主接管、phone 由宿主 notify 覆盖。
+- 业务补强：ai_news 日报/周报/月报、模型榜、价格榜、额度重置输出 M3E 文档卡片图并保留文字降级；GLES 工作台待出库拉取、PDF 原单等比合并与排序速查、上次重发/补打/筛选；repeater 全媒体指纹、延迟复读与打断取消；lurker 两步移出与签名资源专页；回执失败路径与重试、对账告警与恢复页；webshot 自动跳过视频站链接。
+- 宿主能力：message_get/member_list/activity_query/text_corpus/notify/screenshot/schedule_once、sent 钩子、视频文件消息、服务调用与 http 请求超时上限 180 s、worker 默认上限随已装包自适应（packages×2 夹 16–128）避免多插件 LRU 换载。
+- 验收：cargo test --locked --workspace、边界检查、页面尺寸 1/1、v2_e2e 58/58（含 SIGKILL 断电恢复演练与迁移数据复制）、v2_features 57/57、v2_plugins 243/243、ui_audit 19/19。明确降级与未验证项（真实 16 KiB 页设备、息屏功耗、真实平台风控/高并发、oai/ambient 高级能力子集、webshot 整页滚动）记录在 docs/v2/PROGRESS.md；生产 1.x 仍未切换，待按发布清单灰度。
 
 ## 1.167.0
 

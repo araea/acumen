@@ -256,6 +256,31 @@ def test_runtime():
     con = sqlite3.connect(str(root / "data/acumen2.db"), timeout=5); con.execute("UPDATE meta SET value='1' WHERE key='schema:echo'"); con.commit(); con.close()
     code, data = cpost("/api/plugins/echo/rollback", {})
     ok("runtime.rollback_ok_after_schema", code == 200 and data["outcome"]["version"] == "2.0.0", data)
+    # 断电恢复演练：写入消息与回执后直接 SIGKILL 宿主（无优雅退出），同根目录重启并核对持久状态与服务可用。
+    mock_event(mock_port, "g1", "!echo before-powerloss")
+    ok("runtime.powerloss_written", wait_until(lambda: "before-powerloss" in outbox(mock_port, "g1"), 6))
+    con = sqlite3.connect(str(root / "data/acumen2.db"), timeout=5)
+    pre_messages = con.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+    pre_receipts = con.execute("SELECT COUNT(*) FROM receipts WHERE status='sent'").fetchone()[0]
+    pre_tasks = con.execute("SELECT COUNT(*) FROM tasks WHERE feature='ai_news' AND active=1").fetchone()[0]
+    con.close()
+    host.kill(); host.wait(timeout=5)
+    time.sleep(0.3)
+    for stale in (root / "state/console-url.txt", root / "state/console-token"):
+        if stale.exists(): stale.unlink()
+    host = start([str(BIN / "acumen2"), "serve", "--root", str(root)], env={"ACUMEN2_ALLOW_PRIVATE_HTTP": "1", "ACUMEN2_IDLE_TTL_MS": "60000"}, log=d / "host2.log")
+    ok("runtime.powerloss_host_restarts", wait_until(lambda: (root / "state/console-url.txt").exists() and len((root / "state/console-token").read_text().strip()) > 8, 15))
+    token = (root / "state/console-token").read_text().strip()
+    ok("runtime.powerloss_satori_reconnects", wait_until(lambda: http_json("http://127.0.0.1:%d/mock/state" % mock_port)[1].get("identified") == 1, 15))
+    con = sqlite3.connect(str(root / "data/acumen2.db"), timeout=5)
+    post_messages = con.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+    post_receipts = con.execute("SELECT COUNT(*) FROM receipts WHERE status='sent'").fetchone()[0]
+    post_tasks = con.execute("SELECT COUNT(*) FROM tasks WHERE feature='ai_news' AND active=1").fetchone()[0]
+    con.close()
+    ok("runtime.powerloss_state_intact", post_messages >= pre_messages and post_receipts >= pre_receipts and post_tasks >= pre_tasks, (pre_messages, post_messages, pre_receipts, post_receipts, pre_tasks, post_tasks))
+    ok("runtime.powerloss_version_intact", next(p for p in cget("/api/state")["plugins"] if p["id"] == "echo")["version"] == "2.0.0")
+    mock_event(mock_port, "g1", "!echo after-powerloss")
+    ok("runtime.powerloss_serves_after_restart", wait_until(lambda: "after-powerloss" in outbox(mock_port, "g1"), 8))
     stop(host); stop(mock); stop(feed_proc)
 
 def fetch_text(url):
@@ -296,9 +321,11 @@ def test_assets():
 def test_migration():
     d = WORK / "migrate"; shutil.rmtree(d, ignore_errors=True)
     old = d / "old"; new = d / "new"
-    (old / "data/gles").mkdir(parents=True); (old / "data/repeater").mkdir(parents=True); (old / "data/autoreply").mkdir(parents=True); new.mkdir(parents=True)
-    (old / "config.toml").write_text('command_prefix = ["!"]\n[global_filter]\nenable_blacklist = true\nblacklist = ["999"]\n[channels.video_parse]\nblack = ["111"]\n[[bots]]\nprotocol = "satori"\nmodule = "satori_qq"\nenabled = true\n[echo]\nenabled = true\n[repeater]\nenabled = true\nmin_times = 3\n[gles]\nenabled = true\nsummary_scale = 3.0\n[autoreply]\nenabled = true\n[autoreply.limits]\ncooldown_seconds = 12\n[qr_scan]\nenabled = true\ngenerate = false\n[lurker]\nenabled = true\ndays = 45\n[ambient]\nenabled = false\n')
+    (old / "data/gles").mkdir(parents=True); (old / "data/repeater").mkdir(parents=True); (old / "data/autoreply").mkdir(parents=True); (old / "data/oai").mkdir(parents=True); (old / "data/ambient").mkdir(parents=True); new.mkdir(parents=True)
+    (old / "config.toml").write_text('command_prefix = ["!"]\n[global_filter]\nenable_blacklist = true\nblacklist = ["999"]\n[channels.video_parse]\nblack = ["111"]\n[[bots]]\nprotocol = "satori"\nmodule = "satori_qq"\nenabled = true\n[echo]\nenabled = true\n[repeater]\nenabled = true\nmin_times = 3\n[gles]\nenabled = true\nsummary_scale = 3.0\n[autoreply]\nenabled = true\n[autoreply.limits]\ncooldown_seconds = 12\n[qr_scan]\nenabled = true\ngenerate = false\n[lurker]\nenabled = true\ndays = 45\n[video_parse]\nenabled = false\nmax_size_mb = 20\n[song]\nenabled = true\nmax_seconds = 120\n[oai]\nenabled = true\nagent_default_model = "mock/mock-chat"\n[ambient]\nenabled = false\ngroups = ["g1"]\n')
     (old / "data/autoreply/rules.json").write_text('{"next_id": 2, "rules": [{"id": 1, "keywords": ["旧规则"], "mode": "exact", "replies": [{"text": "旧回复"}]}]}')
+    (old / "data/oai/config.json").write_text('{"agents": [{"name": "旧房间", "model": "mock/mock-chat", "public_history": [{"role": "user", "content": "旧问题"}, {"role": "assistant", "content": "旧回答"}]}], "default_model": "gpt-4o", "defaults_version": 0}')
+    (old / "data/ambient/persona.md").write_text("旧人格\n")
     (old / "data/gles/paper1.txt").write_text("paper-state\n")
     (old / "data/repeater/recent.json").write_text('{"x":1}')
     con = sqlite3.connect(str(old / "data/bot.db"))
@@ -306,15 +333,15 @@ def test_migration():
     con.execute("INSERT INTO legacy_notes(body) VALUES ('a'),('b')"); con.commit(); con.close()
     plan = json.loads(ac2("migrate", "--from", old, "--plan", root=new).stdout)
     statuses = {f["id"]: f["status"] for f in plan["features"]}
-    ok("migrate.plan_features", statuses.get("echo") == "migrated" and statuses.get("gles") == "migrated" and statuses.get("autoreply") == "migrated" and statuses.get("qr_scan") == "migrated" and statuses.get("lurker") == "migrated" and statuses.get("ambient") == "preserved_unmigrated", statuses)
+    ok("migrate.plan_features", statuses.get("echo") == "migrated" and statuses.get("gles") == "migrated" and statuses.get("autoreply") == "migrated" and statuses.get("qr_scan") == "migrated" and statuses.get("lurker") == "migrated" and statuses.get("video_parse") == "migrated" and statuses.get("song") == "migrated" and statuses.get("oai") == "migrated" and statuses.get("ambient") == "migrated", statuses)
     ok("migrate.plan_conflict_bot", any("url" in c for c in plan["conflicts"]))
     ok("migrate.plan_leaves_old_untouched", (old / "data/gles/paper1.txt").exists() and not (old / "data/legacy").exists())
     res = json.loads(ac2("migrate", "--apply", plan["plan_id"], root=new).stdout)
     ok("migrate.apply_ok", res["ok"] and not res["already_applied"])
     text = (new / "config.toml").read_text()
-    ok("migrate.config_import", "[plugins.echo]" in text and "[plugins.gles]" in text and "summary_scale = 3.0" in text and "min_times = 3" in text and "cooldown_seconds = 12" in text and "generate = false" in text and "days = 45" in text and "legacy_bots_raw" in text)
+    ok("migrate.config_import", "[plugins.echo]" in text and "[plugins.gles]" in text and "summary_scale = 3.0" in text and "min_times = 3" in text and "cooldown_seconds = 12" in text and "generate = false" in text and "days = 45" in text and "max_seconds = 120" in text and 'groups = ["g1"]' in text and "legacy_bots_raw" in text)
     ok("migrate.data_preserved", (new / "data/legacy/gles/paper1.txt").read_text() == "paper-state\n" and (new / "data/plugins/repeater/recent.json").exists())
-    ok("migrate.new_feature_data_copied", (new / "data/plugins/autoreply/rules.json").exists() and "旧规则" in (new / "data/plugins/autoreply/rules.json").read_text() and (new / "data/legacy/autoreply/rules.json").exists())
+    ok("migrate.new_feature_data_copied", (new / "data/plugins/autoreply/rules.json").exists() and "旧规则" in (new / "data/plugins/autoreply/rules.json").read_text() and (new / "data/legacy/autoreply/rules.json").exists() and (new / "data/plugins/oai/config.json").exists() and "旧房间" in (new / "data/plugins/oai/config.json").read_text() and (new / "data/plugins/ambient/persona.md").read_text() == "旧人格\n")
     ok("migrate.sqlite_backup", (new / "data/legacy/bot.db").exists() and (new / "data/legacy/bot.db").stat().st_size > 0)
     ver = json.loads(ac2("migrate", "--verify", root=new).stdout)
     ok("migrate.verify_ok", ver["ok"], ver)

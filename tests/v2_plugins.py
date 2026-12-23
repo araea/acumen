@@ -28,6 +28,10 @@ PLUGINS = [
     ("markdown", "crates/plugins/markdown/manifest.json", "acumen-markdown", "markdown"),
     ("gles", "crates/plugins/gles/manifest.json", "acumen-gles", "gles"),
     ("webshot", "crates/plugins/webshot/manifest.json", "acumen-webshot", "webshot"),
+    ("video_parse", "crates/plugins/video-parse/manifest.json", "acumen-video-parse", "video_parse"),
+    ("song", "crates/plugins/song/manifest.json", "acumen-song", "song"),
+    ("oai", "crates/plugins/oai/manifest.json", "acumen-oai", "oai"),
+    ("ambient", "crates/plugins/ambient/manifest.json", "acumen-ambient", "ambient"),
 ]
 
 
@@ -73,7 +77,7 @@ def make_pdf(marker, pages=1):
     return bytes(out)
 
 
-SITE = {"port": 0, "live": False, "nickname": "主播A", "title": "测试直播", "png": make_png(16, 16), "gif": b""}
+SITE = {"port": 0, "live": False, "nickname": "主播A", "title": "测试直播", "png": make_png(16, 16), "gif": b"", "song_video": b"", "llm_requests": []}
 
 
 class SiteHandler(BaseHTTPRequestHandler):
@@ -159,6 +163,58 @@ class SiteHandler(BaseHTTPRequestHandler):
         if path == "/clip.mp4":
             self._send(200, b"FAKEMP4DATA" * 8, "video/mp4")
             return
+        if path == "/api/v1/dailies/latest":
+            self._send(200, {"date": "2026-12-23", "headline": "日报头条测试", "overview": "今日 AI 圈概览内容",
+                "sections": [{"label": "模型", "items": [{"title": "日报条目一", "summary": "条目摘要"}]}]})
+            return
+        if path in ("/leaderboard.md", "/leaderboard/prices.md"):
+            self._send(200, "| 模型 | 分数 | 价格 |\n| --- | --- | --- |\n| 模型甲 | 95 | $1 |\n| 模型乙 | 90 | $2 |", "text/markdown")
+            return
+        if path == "/api/v1/codex-resets/recent":
+            self._send(200, {"events": [{"title": "Codex 重置测试", "presentation": {"status": "待生效"}, "posts": [{"text": "官方重置消息"}]}]})
+            return
+        if path == "/song-video.mp4":
+            self._send(200, SITE.get("song_video", b""), "video/mp4")
+            return
+        if path == "/song/spi":
+            self._send(200, {"code": 0, "data": {"b_3": "testbuvid3"}})
+            return
+        if path == "/song/search":
+            self._send(200, {"code": 0, "data": {"result": [
+                {"bvid": "BV1TEST00001", "title": "<em class=\"keyword\">晴天</em> 翻唱", "author": "翻唱歌手", "duration": "3:20", "play": 120},
+                {"bvid": "BV1TEST00002", "title": "晴天 官方原唱", "author": "周杰伦", "duration": "4:29", "play": 9999},
+                {"bvid": "BV1TEST00003", "title": "超长合集", "author": "合集", "duration": "3:00:00", "play": 50},
+            ]}})
+            return
+        if path in ("/v1/models", "/llm/models"):
+            self._send(200, {"object": "list", "data": [{"id": "mock-chat"}, {"id": "mock-reasoner"}]})
+            return
+        self._send(404, {"error": "not found"})
+
+    def do_POST(self):
+        path = urllib.parse.urlsplit(self.path).path
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        if path in ("/v1/chat/completions", "/llm/chat/completions"):
+            try:
+                body = json.loads(raw.decode() or "{}")
+            except Exception:
+                body = {}
+            messages = body.get("messages") or []
+            system = " ".join(str(m.get("content", "")) for m in messages if m.get("role") == "system")
+            last_user = ""
+            for m in reversed(messages):
+                if m.get("role") == "user":
+                    last_user = str(m.get("content", "")); break
+            if "群友点歌" in last_user:
+                content = "2"
+            elif "搭话判定器" in system:
+                content = "10" if "安静" in last_user else "80"
+            else:
+                content = "回答：" + last_user.replace("\n", " ")[:120]
+            SITE.setdefault("llm_requests", []).append({"path": path, "body": body})
+            self._send(200, {"choices": [{"message": {"role": "assistant", "content": content}}], "usage": {"total_tokens": 10}})
+            return
         self._send(404, {"error": "not found"})
 
 
@@ -169,6 +225,22 @@ def main():
     try:
         subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=16x16:rate=2:duration=1", "-f", "gif", str(WORK / "anim.gif")], check=True)
         SITE["gif"] = (WORK / "anim.gif").read_bytes()
+        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=1", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:v", "mpeg4", "-c:a", "aac", "-shortest", str(WORK / "song-video.mp4")], check=True)
+        SITE["song_video"] = (WORK / "song-video.mp4").read_bytes()
+        ytdlp_bin = WORK / "fake-ytdlp.py"
+        ytdlp_log = WORK / "ytdlp.log"
+        nl = chr(10)
+        fake_script = (
+            '#!/data/data/com.termux/files/usr/bin/python3' + nl +
+            'import os, sys' + nl +
+            "open(os.environ['ACUMEN2_YTDLP_LOG'], 'a').write(' '.join(sys.argv[1:]) + chr(10))" + nl +
+            'url = sys.argv[-1]' + nl +
+            "size = 2 * 1024 * 1024 if 'TOOBIG' in url else 4096" + nl +
+            "open('video.mp4', 'wb').write(bytes([0,0,0,24]) + b'ftypmp42' + b'0' * (size - 12))" + nl +
+            'sys.stdout.write(chr(34) + "测试视频" + chr(34) + chr(10))' + nl
+        )
+        ytdlp_bin.write_text(fake_script)
+        os.chmod(ytdlp_bin, 0o755)
         site_port = base.free_port()
         SITE["port"] = site_port
         site_server = ThreadingHTTPServer(("127.0.0.1", site_port), SiteHandler)
@@ -193,6 +265,18 @@ def main():
         cfg = 'command_prefix = ["!"]\n\n[[bots]]\nid = "mock1"\nenabled = true\nprotocol = "satori"\nurl = "http://127.0.0.1:%d"\ntoken = "devtoken"\n\n[console]\nenabled = true\nport = %d\ndev_assets = "%s"\n' % (
             mock_port, console_port, str(ROOT / "res/console-v2"))
         (root / "config.toml").write_text(cfg)
+        oai_dir = root / "data/plugins/oai"
+        oai_dir.mkdir(parents=True, exist_ok=True)
+        legacy_oai = {"api_base": "", "api_key": "", "models": [], "provider_models": {},
+            "agents": [{"name": "旧房间", "description": "旧描述", "tools": "off", "model": "mock/mock-chat", "system_prompt": "旧提示",
+                        "public_history": [{"role": "user", "content": "旧历史问题", "timestamp": 1},
+                                           {"role": "assistant", "content": "旧历史回答", "timestamp": 2}],
+                        "private_histories": {}, "generation_id": 0, "created_at": 1}],
+            "default_model": "gpt-4o", "defaults_version": 0, "seeded_presets": []}
+        (oai_dir / "config.json").write_text(json.dumps(legacy_oai, ensure_ascii=False))
+        amb_dir = root / "data/plugins/ambient"
+        amb_dir.mkdir(parents=True, exist_ok=True)
+        (amb_dir / "persona.md").write_text("测试人格：你叫小微，说话简短。\n")
         # 1.x 旧规则文件直接放在插件数据目录，验证按旧格式读取。
         rules_dir = root / "data/plugins/autoreply"
         rules_dir.mkdir(parents=True, exist_ok=True)
@@ -213,8 +297,9 @@ def main():
         mock = base.start([str(BIN / "acumen-mock-satori"), "--listen", "127.0.0.1:%d" % mock_port,
                            "--token", "devtoken", "--self-id", "bot-1"], log=WORK / "mock.log")
         host = base.start([str(BIN / "acumen2"), "serve", "--root", str(root)], env={
-            "ACUMEN2_ALLOW_PRIVATE_HTTP": "1", "ACUMEN2_IDLE_TTL_MS": "120000", "ACUMEN2_MAX_WORKERS": "16",
+            "ACUMEN2_ALLOW_PRIVATE_HTTP": "1", "ACUMEN2_IDLE_TTL_MS": "120000", "ACUMEN2_MAX_WORKERS": "32",
             "ACUMEN2_NOTIFY_BIN": str(notify_bin), "ACUMEN2_NOTIFY_LOG": str(notify_log), "ACUMEN2_RECONCILE_GIVEUP_MS": "0",
+            "ACUMEN2_YTDLP_BIN": str(ytdlp_bin), "ACUMEN2_YTDLP_LOG": str(ytdlp_log),
         }, log=WORK / "host.log")
         base.ok("runtime.console_up", base.wait_until(lambda: (root / "state/console-url.txt").exists() and len((root / "state/console-token").read_text().strip()) > 8, 15))
         base.ok("runtime.mock_connected", base.wait_until(lambda: base.mock_state(mock_port).get("identified") == 1, 15))
@@ -748,6 +833,17 @@ def main():
         base.ok("news_card.command_items", bool(wait_outbox(mock_port, "g-card", lambda ts: any("卡片头条测试" in t and "第二条资讯标题" in t for t in ts))), base.outbox_texts(mock_port, "g-card")[-2:])
         base.send_event(mock_port, "g-card", "!ai热点 1", user="u1", message_id="news-hot-1")
         base.ok("news_card.command_hot_detail", bool(wait_outbox(mock_port, "g-card", lambda ts: any("热点一" in t and "热点一深度详情" in t and "事件来龙去脉摘要" in t for t in ts))), base.outbox_texts(mock_port, "g-card")[-2:])
+        base.send_event(mock_port, "g-card", "!ai日报", user="u1", message_id="doc-1")
+        ok = base.wait_until(lambda: any("ai-news-doc.png" in m.get("content", "") for m in base.outbox_items(mock_port, "g-card")), 20)
+        doc_files = list((root / "data/plugins/ai_news/out/cards").glob("doc-*.png")) if (root / "data/plugins/ai_news/out/cards").exists() else []
+        base.ok("news_doc.daily_card", bool(ok) and len(doc_files) >= 1 and doc_files[-1].stat().st_size > 3000, (bool(ok), [f.stat().st_size for f in doc_files]))
+        base.send_event(mock_port, "g-card", "!ai价格榜", user="u1", message_id="doc-2")
+        ok = base.wait_until(lambda: sum(1 for m in base.outbox_items(mock_port, "g-card") if "ai-news-doc.png" in m.get("content", "")) >= 2, 20)
+        doc_files = list((root / "data/plugins/ai_news/out/cards").glob("doc-*.png"))
+        base.ok("news_doc.price_board_card", bool(ok) and len(doc_files) >= 2, len(doc_files))
+        base.send_event(mock_port, "g-card", "!ai重置 Codex", user="u1", message_id="doc-3")
+        ok = base.wait_until(lambda: sum(1 for m in base.outbox_items(mock_port, "g-card") if "ai-news-doc.png" in m.get("content", "")) >= 3, 20)
+        base.ok("news_doc.resets_card", bool(ok), base.outbox_texts(mock_port, "g-card")[-2:])
         # --- Markdown 转图 ---
         cfg_plugin("markdown", {"enabled": True, "theme": "light", "width": 560, "font_size": 18,
                                 "image_scale": 1.0, "page_height": 900, "max_pages": 3, "max_chars": 5000, "keep_line_breaks": True})
@@ -863,6 +959,161 @@ def main():
         base.send_event(mock_port, "g-web-ignore", "http://ignore.test/page", user="u1", message_id="web-ignore-1")
         time.sleep(0.5)
         base.ok("webshot.ignored_domain_skipped", not base.outbox_items(mock_port, "g-web-ignore"), base.outbox_items(mock_port, "g-web-ignore"))
+        # --- video_parse / song / oai / ambient ---
+        cfg_plugin("video_parse", {
+            "enabled": True, "max_size_mb": 1, "prefer_quality": 64, "send": "bubble",
+            "max_videos_per_message": 1, "interval_min_seconds": 0, "interval_max_seconds": 0,
+            "timeout_seconds": 60, "max_duration_seconds": 0, "cookie": "", "platforms": ["youtube"],
+        })
+        base.send_event(mock_port, "g-vid", "看这个 https://youtu.be/dQw4w9WgXcQ", user="u1", message_id="vid-1")
+        ok = base.wait_until(lambda: any("<video" in m.get("content", "") and "测试视频.mp4" in m.get("content", "") for m in base.outbox_items(mock_port, "g-vid")), 15)
+        base.ok("video_parse.auto_delivers", bool(ok), base.outbox_items(mock_port, "g-vid"))
+        jobs_dir = root / "data/plugins/video_parse/jobs"
+        jobs_left = list(jobs_dir.glob("job-*")) if jobs_dir.exists() else []
+        state_file = root / "data/plugins/video_parse/state.json"
+        vstate = json.loads(state_file.read_text()) if state_file.exists() else {}
+        base.ok("video_parse.job_cleaned", len(jobs_left) == 0, jobs_left)
+        base.ok("video_parse.dedupe_state", any("dQw4w9WgXcQ" in t.get("video", "") for t in vstate.get("takes", [])), vstate)
+        base.send_event(mock_port, "g-vid", "再看 https://youtu.be/dQw4w9WgXcQ", user="u1", message_id="vid-2")
+        time.sleep(1.0)
+        vids = [m for m in base.outbox_items(mock_port, "g-vid") if "<video" in m.get("content", "")]
+        base.ok("video_parse.same_user_dedupe", len(vids) == 1, len(vids))
+        base.send_event(mock_port, "g-vid", "转发 https://youtu.be/dQw4w9WgXcQ", user="u2", message_id="vid-3")
+        time.sleep(1.0)
+        base.ok("video_parse.cross_user_coalesce", len([m for m in base.outbox_items(mock_port, "g-vid") if "<video" in m.get("content", "")]) == 1)
+        base.send_event(mock_port, "g-vid-big", "https://youtu.be/TOOBIG12345", user="u1", message_id="vid-big")
+        ok = base.wait_until(lambda: "TOOBIG12345" in (ytdlp_log.read_text() if ytdlp_log.exists() else ""), 8)
+        time.sleep(0.8)
+        base.ok("video_parse.size_limit_rejects", ok and not base.outbox_items(mock_port, "g-vid-big"), base.outbox_texts(mock_port, "g-vid-big"))
+        base.send_event(mock_port, "g-vid-hint", "!取片 https://example.com/no", user="u1", message_id="vid-hint")
+        base.ok("video_parse.invalid_route_hint", bool(wait_outbox(mock_port, "g-vid-hint", lambda ts: any("用法：取片" in t for t in ts))), base.outbox_texts(mock_port, "g-vid-hint"))
+        base.send_event(mock_port, "g-vid-man", "!取片 https://youtu.be/abcdefghijk", user="u1", message_id="vid-man")
+        base.ok("video_parse.manual_command", bool(base.wait_until(lambda: any("<video" in m.get("content", "") for m in base.outbox_items(mock_port, "g-vid-man")), 15)), base.outbox_texts(mock_port, "g-vid-man"))
+        base.send_event(mock_port, "g-vid-none", "普通链接 https://example.com/foo", user="u1", message_id="vid-none")
+        time.sleep(0.6)
+        base.ok("video_parse.ordinary_link_ignored", not base.outbox_items(mock_port, "g-vid-none"), base.outbox_items(mock_port, "g-vid-none"))
+
+        cfg_plugin("song", {
+            "enabled": True, "model": "mock/mock-chat", "candidates": 5, "max_seconds": 600,
+            "timeout_seconds": 10, "llm_api_base": site + "/llm", "llm_api_key": "sk-song-test",
+            "search_api": site + "/song/search", "spi_api": site + "/song/spi",
+        })
+        before_song_lines = len(ytdlp_log.read_text().splitlines()) if ytdlp_log.exists() else 0
+        base.send_event(mock_port, "g-song", "!点歌 晴天", user="u1", message_id="song-1")
+        ok = base.wait_until(lambda: any("<video" in m.get("content", "") for m in base.outbox_items(mock_port, "g-song")), 20)
+        song_lines = ytdlp_log.read_text().splitlines()[before_song_lines:] if ytdlp_log.exists() else []
+        base.ok("song.pick_and_deliver", bool(ok) and any("BV1TEST00002" in l for l in song_lines) and not any("BV1TEST00001" in l for l in song_lines), song_lines[-2:])
+        os.makedirs(root / "data/plugins/song/out", exist_ok=True)
+        base.send_event(mock_port, "g-song-ex", "", content=f'<video src="{site}/song-video.mp4" name="我的歌.mp4"/>', user="u1", message_id="song-v1")
+        base.send_event(mock_port, "g-song-ex", "", content='<quote id="song-v1"/>!导出音频', user="u1", message_id="song-ex-1")
+        ok = base.wait_until(lambda: any("<file" in m.get("content", "") and "我的歌.m4a" in m.get("content", "") for m in base.outbox_items(mock_port, "g-song-ex")), 25)
+        leftovers = list((root / "data/plugins/song/out").glob("export-*")) if (root / "data/plugins/song/out").exists() else []
+        base.ok("song.export_audio_file", bool(ok) and len(leftovers) == 0, (base.outbox_texts(mock_port, "g-song-ex"), leftovers))
+        base.send_event(mock_port, "g-song-no", "普通文字", user="u1", message_id="song-v2")
+        base.send_event(mock_port, "g-song-no", "", content='<quote id="song-v2"/>!导出音频', user="u1", message_id="song-ex-2")
+        base.ok("song.export_requires_video", bool(wait_outbox(mock_port, "g-song-no", lambda ts: any("引用的消息里没有视频" in t for t in ts))), base.outbox_texts(mock_port, "g-song-no"))
+        base.send_event(mock_port, "g-song-no", "!导出音频", user="u1", message_id="song-ex-3")
+        base.ok("song.export_requires_quote", bool(wait_outbox(mock_port, "g-song-no", lambda ts: any("没有引用消息" in t for t in ts))), base.outbox_texts(mock_port, "g-song-no"))
+
+        cfg_plugin("oai", {
+            "enabled": True, "agent_default_model": "mock/mock-chat", "agent_default_thinking": "max",
+            "agent_owner_only": False, "request_timeout_seconds": 60, "plain_text_max_chars": 120,
+            "image_enabled": True, "image_scale": 2.0, "show_trace_footer": True, "admins": [],
+            "providers": {"mock": {"api_base": site + "/v1", "api_key": "sk-config-key", "models": ["mock-chat"]}},
+        })
+        base.send_event(mock_port, "g-oai", "oai", user="u1", message_id="oai-help-1")
+        base.ok("oai.help", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("知微 AI 房间" in t for t in ts))), base.outbox_texts(mock_port, "g-oai"))
+        legacy_saved = json.loads((oai_dir / "config.json").read_text())
+        room_names = {a.get("name") for a in legacy_saved.get("agents", [])}
+        base.ok("oai.legacy_config_preserved", "旧房间" in room_names and "管家大人" in room_names and legacy_saved.get("default_model") == "deepseek/deepseek-flash", (room_names, legacy_saved.get("default_model")))
+        base.send_event(mock_port, "g-oai", f"oai mock {site}/v1 sk-oai-test-123456789", user="u1", message_id="oai-connect-1")
+        base.ok("oai.connect_provider", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("已接上供应商 mock" in t for t in ts))), base.outbox_texts(mock_port, "g-oai"))
+        saved = json.loads((oai_dir / "config.json").read_text())
+        base.ok("oai.connect_persisted_private", saved.get("local_providers", {}).get("mock", {}).get("api_key") == "sk-oai-test-123456789" and ((oai_dir / "config.json").stat().st_mode & 0o777) == 0o600, oct((oai_dir / "config.json").stat().st_mode & 0o777))
+        base.send_event(mock_port, "g-oai", "/%", user="u1", message_id="oai-models-1")
+        base.ok("oai.models_list", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("mock-chat" in t and "mock-reasoner" in t for t in ts))), base.outbox_texts(mock_port, "g-oai")[-2:])
+        base.send_event(mock_port, "g-oai", "/#", user="u1", message_id="oai-list-1")
+        base.ok("oai.room_list", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("旧房间" in t and "管家大人" in t for t in ts))), base.outbox_texts(mock_port, "g-oai")[-2:])
+        base.send_event(mock_port, "g-oai", "##测试 默认 你是测试助手", user="u1", message_id="oai-create-1")
+        base.ok("oai.create_room", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("已创建房间 测试" in t for t in ts))), base.outbox_texts(mock_port, "g-oai")[-2:])
+        base.send_event(mock_port, "g-oai", "测试 你好世界", user="u1", message_id="oai-chat-1")
+        base.ok("oai.chat_reply", bool(base.wait_until(lambda: any("回答：你好世界" in t for t in base.outbox_texts(mock_port, "g-oai")), 10)), base.outbox_texts(mock_port, "g-oai")[-2:])
+        saved = json.loads((oai_dir / "config.json").read_text())
+        test_room = next((a for a in saved.get("agents", []) if a.get("name") == "测试"), {})
+        hist = test_room.get("public_history", [])
+        base.ok("oai.chat_history_persisted", len(hist) >= 2 and hist[-1].get("content") == "回答：你好世界", hist[-2:])
+        base.send_event(mock_port, "g-oai", "测试%思考 high", user="u1", message_id="oai-think-1")
+        base.ok("oai.set_thinking", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("思考强度已设为：high" in t for t in ts))))
+        base.send_event(mock_port, "g-oai", "测试%思考", user="u1", message_id="oai-think-2")
+        base.ok("oai.view_thinking", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("当前思考强度：high" in t for t in ts))))
+        base.send_event(mock_port, "g-oai", "测试%模型 mock/mock-reasoner", user="u1", message_id="oai-model-1")
+        base.ok("oai.set_model", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("模型已设为：mock/mock-reasoner" in t for t in ts))))
+        base.send_event(mock_port, "g-oai", "测试%模型 默认", user="u1", message_id="oai-model-2")
+        base.ok("oai.reset_model", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("已改回跟随默认模型" in t for t in ts))))
+        base.send_event(mock_port, "g-oai", "测试$ 这是新提示", user="u1", message_id="oai-prompt-1")
+        base.ok("oai.set_prompt", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("系统提示词已更新" in t for t in ts))))
+        base.send_event(mock_port, "g-oai", "测试/$", user="u1", message_id="oai-prompt-2")
+        base.ok("oai.view_prompt", bool(wait_outbox(mock_port, "g-oai", lambda ts: any(t == "这是新提示" for t in ts))), base.outbox_texts(mock_port, "g-oai")[-2:])
+        base.send_event(mock_port, "g-oai", "测试/*", user="u1", message_id="oai-hist-1")
+        base.ok("oai.view_history", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("1. [用户]" in t and "你好世界" in t for t in ts))), base.outbox_texts(mock_port, "g-oai")[-2:])
+        base.send_event(mock_port, "g-oai", "测试'1 改写的问题", user="u1", message_id="oai-edit-1")
+        base.ok("oai.edit_history", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("已修改 1 条历史内容" in t for t in ts))))
+        base.send_event(mock_port, "g-oai", "测试/1", user="u1", message_id="oai-hist-2")
+        base.ok("oai.view_history_entry", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("改写的问题" in t for t in ts))))
+        before_regen = cnt_text(mock_port, "g-oai", "回答：")
+        base.send_event(mock_port, "g-oai", "测试~", user="u1", message_id="oai-regen-1")
+        base.ok("oai.regenerate", bool(base.wait_until(lambda: cnt_text(mock_port, "g-oai", "回答：") > before_regen, 8)), (before_regen, base.outbox_texts(mock_port, "g-oai")[-2:]))
+        base.send_event(mock_port, "g-oai", "测试-1", user="u1", message_id="oai-del-1")
+        base.ok("oai.delete_history_entry", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("已删除 1 条历史" in t for t in ts))))
+        base.send_event(mock_port, "g-oai", "旧房间/*", user="u1", message_id="oai-legacy-1")
+        base.ok("oai.legacy_history_view", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("旧历史问题" in t and "旧历史回答" in t for t in ts))))
+        base.send_event(mock_port, "g-oai", "旧房间 新问题", user="u1", message_id="oai-legacy-2")
+        ok = base.wait_until(lambda: any("回答：新问题" in t for t in base.outbox_texts(mock_port, "g-oai")), 10)
+        oai_reqs = [r for r in SITE.get("llm_requests", []) if r.get("path") == "/v1/chat/completions"]
+        last_req = oai_reqs[-1]["body"] if oai_reqs else {}
+        ctx_texts = " ".join(str(m.get("content", "")) for m in last_req.get("messages", []))
+        base.ok("oai.legacy_history_used_in_context", bool(ok) and "旧历史问题" in ctx_texts and "旧历史回答" in ctx_texts, ctx_texts[:200])
+        base.send_event(mock_port, "g-oai", "测试-*", user="u1", message_id="oai-clear-1")
+        base.ok("oai.clear_history", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("已清空 测试 的公共历史" in t for t in ts))))
+        base.send_event(mock_port, "g-oai", "-#测试", user="u1", message_id="oai-rm-1")
+        base.ok("oai.delete_room", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("已删除房间 测试" in t for t in ts))))
+        base.send_event(mock_port, "g-oai", "oai 用 mock/mock-reasoner", user="u1", message_id="oai-use-1")
+        base.ok("oai.use_model", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("默认模型已切换为：mock/mock-reasoner" in t for t in ts))))
+        base.send_event(mock_port, "g-oai", "oai 用 默认", user="u1", message_id="oai-use-2")
+        base.ok("oai.use_default_model", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("默认模型已切换为：mock/mock-chat" in t for t in ts))))
+
+        cfg_plugin("ambient", {
+            "enabled": True, "groups": ["g-amb"], "private": False, "private_users": [], "talk": "normal",
+            "gate_model": "mock/mock-chat", "gate_fast": True, "reply_model": "mock/mock-chat",
+            "thinking": "off", "temperature": 0.7, "score_threshold": 55, "context_turns": 10,
+            "cooldown_seconds": 0, "max_per_hour": 100, "aliases": ["阿微"], "preferred_name": "小微",
+            "summon_command": "/搭话", "memory_enabled": True,
+        })
+        base.ok("ambient.persona_preserved", (amb_dir / "persona.md").exists() and "测试人格" in (amb_dir / "persona.md").read_text() and (amb_dir / "rules.md").exists(), sorted(p.name for p in amb_dir.iterdir()))
+        base.send_event(mock_port, "g-amb", "今天天气不错", user="u1", message_id="amb-1")
+        ok = base.wait_until(lambda: any("回答：" in t for t in base.outbox_texts(mock_port, "g-amb")), 12)
+        amb_state = json.loads((amb_dir / "state.json").read_text()) if (amb_dir / "state.json").exists() else {}
+        recent = amb_state.get("chats", {}).get("g:g-amb", {}).get("recent", [])
+        base.ok("ambient.gate_reply", bool(ok), base.outbox_texts(mock_port, "g-amb"))
+        base.ok("ambient.window_persisted", len(recent) >= 2 and any(r.get("text") == "今天天气不错" for r in recent) and any(r.get("role") == "assistant" for r in recent), recent)
+        amb_reqs = [r for r in SITE.get("llm_requests", []) if r.get("path") == "/v1/chat/completions"]
+        persona_used = any("测试人格" in " ".join(str(m.get("content", "")) for m in r.get("body", {}).get("messages", []) if m.get("role") == "system") for r in amb_reqs)
+        base.ok("ambient.persona_read_from_data", persona_used)
+        before = cnt_text(mock_port, "g-amb", "回答：")
+        base.send_event(mock_port, "g-amb", "安静一点", user="u1", message_id="amb-2")
+        time.sleep(1.0)
+        base.ok("ambient.gate_below_threshold_silent", cnt_text(mock_port, "g-amb", "回答：") == before, base.outbox_texts(mock_port, "g-amb"))
+        base.send_event(mock_port, "g-amb", "", content='<at id="bot-1"/>你好', user="u1", message_id="amb-at-1")
+        base.ok("ambient.explicit_at_reply", bool(base.wait_until(lambda: cnt_text(mock_port, "g-amb", "回答：") > before, 10)))
+        before = cnt_text(mock_port, "g-amb", "回答：")
+        base.send_event(mock_port, "g-amb", "阿微 在吗", user="u1", message_id="amb-alias-1")
+        base.ok("ambient.alias_reply", bool(base.wait_until(lambda: cnt_text(mock_port, "g-amb", "回答：") > before, 10)))
+        before = cnt_text(mock_port, "g-amb", "回答：")
+        base.send_event(mock_port, "g-amb", "!搭话 说说看", user="u1", message_id="amb-cmd-1")
+        base.ok("ambient.summon_command_reply", bool(base.wait_until(lambda: cnt_text(mock_port, "g-amb", "回答：") > before, 10)))
+        base.send_event(mock_port, "g-amb-other", "别群说话", user="u1", message_id="amb-other-1")
+        time.sleep(0.8)
+        base.ok("ambient.other_group_silent", not base.outbox_items(mock_port, "g-amb-other"), base.outbox_items(mock_port, "g-amb-other"))
     finally:
         base.cleanup_procs()
         if site_server is not None:

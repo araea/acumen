@@ -1,0 +1,164 @@
+{
+  "manifest_version": 1,
+  "id": "song",
+  "version": "2.0.0",
+  "display_name": "点歌",
+  "summary": "B 站搜歌、挑一条最贴近的结果并由视频解析取片进群；引用视频消息可导出音频文件",
+  "tagline": "群里一句话点歌",
+  "section": "media",
+  "rank": 66,
+  "keywords": [
+    "点歌",
+    "音乐",
+    "歌曲",
+    "导出音频",
+    "提取音频"
+  ],
+  "commands": [
+    {
+      "name": "点歌",
+      "aliases": [],
+      "args": "<歌名或关键词>",
+      "note": "在 B 站搜歌并取回可播放的视频",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "导出音频",
+      "aliases": [
+        "提取音频"
+      ],
+      "args": "",
+      "note": "引用一条视频消息，抽出声音作为音频文件发回",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "发「点歌 <歌名>」：插件匿名搜索 B 站视频，按时长上限过滤候选；配置了 llm_api_base 时让模型挑最贴近的一条，否则取相关度最高的。成品通过 video_parse 服务取片入群，不发送过程提示。引用一条视频消息发「导出音频」或「提取音频」，用 ffmpeg 抽成 m4a 音频文件发送；失败会在群里回复原因。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "send_file",
+    "message_read",
+    "network",
+    "service",
+    "log"
+  ],
+  "features": [
+    "song"
+  ],
+  "provides": [],
+  "uses": [
+    {
+      "name": "video_parse",
+      "optional": false,
+      "fallback": ""
+    }
+  ],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "启用点歌与导出音频"
+    },
+    {
+      "key": "model",
+      "label": "挑选模型",
+      "kind": "string",
+      "default": "deepseek/deepseek-flash",
+      "description": "配置了 llm_api_base 时用于挑候选的模型名（取最后一段）"
+    },
+    {
+      "key": "candidates",
+      "label": "候选条数",
+      "kind": "int",
+      "default": 10,
+      "min": 1,
+      "max": 20,
+      "description": "交给模型挑选的候选上限"
+    },
+    {
+      "key": "max_seconds",
+      "label": "时长上限 (秒)",
+      "kind": "int",
+      "default": 600,
+      "min": 1,
+      "max": 86400,
+      "description": "超过时长的候选直接过滤"
+    },
+    {
+      "key": "timeout_seconds",
+      "label": "挑选超时 (秒)",
+      "kind": "int",
+      "default": 30,
+      "min": 5,
+      "max": 120,
+      "description": "等模型挑结果的上限，超时退回相关度最高"
+    },
+    {
+      "key": "llm_api_base",
+      "label": "模型接口基址",
+      "kind": "string",
+      "default": "",
+      "description": "可选 OpenAI 兼容 /chat/completions 基址；留空则不调用模型"
+    },
+    {
+      "key": "llm_api_key",
+      "label": "模型接口密钥",
+      "kind": "string",
+      "default": "",
+      "description": "llm_api_base 的 Bearer 密钥"
+    },
+    {
+      "key": "search_api",
+      "label": "搜索接口",
+      "kind": "string",
+      "default": "",
+      "description": "高级：B 站视频搜索接口，留空用官方地址"
+    },
+    {
+      "key": "spi_api",
+      "label": "Cookie 接口",
+      "kind": "string",
+      "default": "",
+      "description": "高级：领 buvid3 Cookie 的接口，留空用官方地址"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 50,
+      "filter": {}
+    }
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-song",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x 点歌迁移：B 站搜索与一次风控重试、候选时长上限、可选模型挑选、video_parse 服务取片、引用视频导出 m4a 音频"
+}

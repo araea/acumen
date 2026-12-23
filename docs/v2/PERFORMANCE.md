@@ -1,6 +1,6 @@
 # 性能与验收记录
 
-同机实测：Android 17 / API 37，aarch64 Termux，8 核，Rust 1.100.1，2026-12-23。原始数据在 docs/v2/perf-results.json 与 docs/v2/concurrency-results.json；298 项隔离端到端/故障注入（tests/v2_e2e.py 52、tests/v2_features.py 57、tests/v2_page_size.py 1、tests/v2_plugins.py 188）；19 项界面检查见 scripts/v2/ui_audit.mjs（恢复页新增对账失败分区后复测 19/19）。
+同机实测：Android 17 / API 37，aarch64 Termux，8 核，Rust 1.100.1，2026-12-23。原始数据在 docs/v2/perf-results.json 与 docs/v2/concurrency-results.json；359 项隔离端到端/故障注入（tests/v2_e2e.py 58、tests/v2_features.py 57、tests/v2_page_size.py 1、tests/v2_plugins.py 243）；19 项界面检查见 scripts/v2/ui_audit.mjs（恢复页新增对账失败分区后复测 19/19）。
 
 ## 构建与热改
 
@@ -66,3 +66,26 @@
 | 延迟复读取消 | 宿主 `schedule_once` 定时触发；等待期间另一句话打断，换代检查取消发送（0 条误发）；无打断时 0.5 s 实际 0.62 s 送达 |
 | 控制台资源专页 | lurker `lurker_page` 经面板页接口验签返回 9,522 B，CSP `default-src 'none'; connect-src 'self'`，含名单/计划/页内二次确认移出 |
 | 未验证/缺口 | 真实 16 KiB 页设备装载与长时息屏功耗未测；真实 QQ/微信线上高并发、断网断电长时恢复、10 万级历史迁移耗时未测；`oai/ambient`、`video_parse`、`song` 尚未迁移 |
+
+# 性能与验收记录（本轮增补）
+
+本轮补迁 video_parse、song、oai、ambient，并新增 ai_news 文档卡片图、断电恢复演练与 worker 上限自适应。隔离端到端/故障注入共 359 项：tests/v2_e2e.py 58、tests/v2_features.py 57、tests/v2_page_size.py 1、tests/v2_plugins.py 243；界面检查 scripts/v2/ui_audit.mjs 19/19。原始性能数据仍在 docs/v2/perf-results.json 与 docs/v2/concurrency-results.json。
+
+## 本轮新能力实测
+
+| 场景 | 结果与证据 |
+| --- | --- |
+| video_parse 自动取片 | 隔离消息中的 YouTube 作品链接经 yt-dlp 产出 4 KiB MP4，发送为 `<video name="测试视频.mp4"/>`；任务目录清空；state.json 记录 youtube:dQw4w9WgXcQ 去重键 |
+| video_parse 去重与限额 | 同群同一人重复链接 1 次上限内不再发送；他人转发 30 秒合并；2 MiB 成品在 max_size_mb=1 下被拒且不发送；普通链接忽略；手动「取片」有效链接发送、无效链接回用法提示 |
+| song 点歌 | B 站搜索模拟返回 3 条候选（含 3 小时超长项被时长过滤）；可选模型接口返回编号 2，yt-dlp 日志确认取 BV1TEST00002；经 video_parse 服务发送 |
+| song 导出音频 | 引用真实 1 秒测试 MP4，经宿主下载与 ffmpeg 抽成 m4a 发送 `<file name="我的歌.m4a"/>`；临时文件清理；无视频/无引用各有提示 |
+| oai 房间与兼容 | 旧 config.json 的「旧房间」与历史保留，default_model 升级为 deepseek/deepseek-flash 并补齐管家大人；oai 指令接入供应商密钥写 0600 config.json；对话/历史持久化/思考/模型/提示词/重生/编辑删除清空/导出命令通过；/% 拉到 mock-chat、mock-reasoner |
+| oai 服务与计时 | ambient 经 oai.complete 服务调用；服务调用与宿主 http_request 超时上限提升至 180 s（单次长回复可配置） |
+| ambient 搭话 | 人格文件读取旧数据；滚动窗口落盘 state.json；判定 80 分过线回复、10 分沉默；@、别名、搭话指令跳判定回应；未配置群不响应 |
+| ai_news 文档卡片 | 日报、价格榜、额度重置分别经 M3E 文档卡片 PNG 发送（日报卡 25,964 B），失败/空内容退回文字；原速报卡片 38,331 B 与引用取链保持 |
+| worker 上限自适应 | 28 插件全装时默认按 packages×2（16–128）避免 16 上限引发 LRU 反复换载；测试 ACUMEN2_MAX_WORKERS=32 下 243 项稳定通过 |
+| 断电恢复演练 | 写入消息/回执/任务后对宿主 SIGKILL，同根目录重启：messages/receipts/tasks 计数保持（12/8/1），echo 版本保持 2.0.0，重连 mock 后事件继续回复；e2e 58/58 |
+
+## 明确未验证
+
+真实 16 KiB 页设备装载运行、真实息屏长时功耗与唤醒次数、真实 QQ/微信线上高并发与限流、10 万级历史迁移耗时；AIHOT/B 站/抖音/YouTube 等外部服务仅用本地模拟端验证，未在线验证真实限流、登录墙与地域限制。oai/ambient 高级能力与 webshot 整页滚动截图的降级明细见 docs/v2/PROGRESS.md。

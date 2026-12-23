@@ -425,7 +425,7 @@ async fn http_request(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
     let url = validate_url(raw_url).await?;
     let method = allowed_method(params.get("method").and_then(Value::as_str).unwrap_or("GET"))?;
     let max_bytes = params.get("max_bytes").and_then(Value::as_u64).unwrap_or(512 * 1024).clamp(1, 2 * 1024 * 1024) as usize;
-    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(20_000).clamp(500, 60_000);
+    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(20_000).clamp(500, 180_000);
     let client = crate::http::builder().timeout(Duration::from_millis(timeout_ms)).redirect(reqwest::redirect::Policy::none()).build()
         .map_err(|e| ProtoError::new("http", e.to_string()))?;
     let mut req = client.request(method, url.clone());
@@ -561,7 +561,7 @@ async fn service_call(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
         allowed_targets: Vec::new(),
         created_at: crate::util::now_secs() as u64,
     });
-    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(15_000).clamp(100, 19_000);
+    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(15_000).clamp(100, 180_000);
     let result = provider_worker.call("service_call", json!({"token": token, "service": service, "method": method, "params": inner}), timeout_ms).await;
     app.revoke_grant(&token);
     result

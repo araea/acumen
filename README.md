@@ -33,8 +33,8 @@ target/debug/acumen2 dev echo                 # 隔离实例 + 模拟 Satori + �
 ## 现状边界
 
 - 已完成并验收：工作区/协议/SDK、按需进程与代次热替换、发送权与回执（失败重试与对账页）、SQLite 历史、Satori 重连与游标、TUF 仓与更新器、一次性定时器、验签控制台资源与 M3E 界面（含签名资源页）、迁移预览/备份/切换/回退、隔离端到端/故障注入与界面检查。
-- 已迁移签名插件（24 个）：echo、repeater、ai_news、help、gles、welcome、keyword_guard、anti_recall、stats、channel_info、group_title、essence、sticker、recall、autoreply、live_remind、media、image_split、gif、lurker、wordcloud、qr_scan、markdown、webshot。
-- 未迁移仍在 `legacy/`（配置与数据由迁移器原样保留）：oai/ambient、video_parse、song 等；全业务迁完并全量演练前不发 Release、不切生产，生产 1.x 实例未切换。
+- 已迁移签名插件（28 个）：echo、repeater、ai_news、help、gles、welcome、keyword_guard、anti_recall、stats、channel_info、group_title、essence、sticker、recall、autoreply、live_remind、media、image_split、gif、lurker、wordcloud、qr_scan、markdown、webshot、video_parse、song、oai、ambient。
+- 1.x 业务已全部有 2.0 包；管理面 ctl/logger/recorder/restart/meta_filter 由宿主与控制台接管，phone 通知由宿主 `notify` 覆盖。oai/ambient/video_parse/song 的高级能力仍有明确降级，见 [docs/v2/PROGRESS.md](docs/v2/PROGRESS.md)。生产 1.x 实例切换与发布流程见该文件末尾。
 - 旧 1.x 安装与说明见 [legacy/README-1.x.md](legacy/README-1.x.md)。
 
-验收脚本：`tests/v2_e2e.py` 51、`tests/v2_features.py` 57、`tests/v2_page_size.py` 1、`tests/v2_plugins.py` 188、`scripts/v2/ui_audit.mjs` 19；性能对比见 `scripts/v2/bench.py` 与 `scripts/v2/bench_concurrency.py`。
+验收脚本：`tests/v2_e2e.py` 58、`tests/v2_features.py` 57、`tests/v2_page_size.py` 1、`tests/v2_plugins.py` 243、`scripts/v2/ui_audit.mjs` 19；性能对比见 `scripts/v2/bench.py` 与 `scripts/v2/bench_concurrency.py`。

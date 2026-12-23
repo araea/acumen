@@ -1,0 +1,307 @@
+{
+  "manifest_version": 1,
+  "id": "oai",
+  "version": "2.0.0",
+  "display_name": "AI 房间与模型接入",
+  "summary": "多房间 AI 对话：可配置供应商接入、房间历史与模型/思考/提示词管理；向搭话插件提供统一模型调用服务",
+  "tagline": "给群聊开几间 AI 房间",
+  "section": "ai",
+  "rank": 10,
+  "keywords": [
+    "oai",
+    "ai",
+    "ai对话",
+    "房间",
+    "模型",
+    "gpt",
+    "deepseek",
+    "聊天"
+  ],
+  "commands": [
+    {
+      "name": "oai",
+      "aliases": [],
+      "args": "[供应商 密钥|供应商 地址 密钥|供应商 清除|用 <模型>]",
+      "note": "查看 AI 房间帮助与接入状态，或接入模型供应商",
+      "scope": "any",
+      "prefix": false
+    }
+  ],
+  "help_text": "发 oai 看帮助与接入状态；/# 列房间，/% 拉模型列表。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词，/*、/N、_* 看/导出历史，-* 清空公共历史，-*! 清空全部。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。2.0 当前回复为纯文本，尚未迁移联网搜索、终端/群管工具执行与图像/音乐/视频生成。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "send_file",
+    "message_read",
+    "network",
+    "recall_message",
+    "log"
+  ],
+  "features": [
+    "oai"
+  ],
+  "provides": [
+    "oai"
+  ],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "启用 AI 房间与模型服务"
+    },
+    {
+      "key": "agent_default_model",
+      "label": "默认模型",
+      "kind": "string",
+      "default": "deepseek/deepseek-flash",
+      "description": "房间未指定模型时使用，写 供应商/模型 或裸模型 ID"
+    },
+    {
+      "key": "agent_default_thinking",
+      "label": "默认思考强度",
+      "kind": "string",
+      "default": "max",
+      "description": "deepseek-flash 房间的默认档位"
+    },
+    {
+      "key": "agent_owner_only",
+      "label": "全量档仅号主",
+      "kind": "bool",
+      "default": false,
+      "description": "开启后工具档位为 full 的房间只允许 admins 名单使用"
+    },
+    {
+      "key": "request_timeout_seconds",
+      "label": "请求超时 (秒)",
+      "kind": "int",
+      "default": 180,
+      "min": 30,
+      "max": 1800,
+      "description": "单次模型请求总超时"
+    },
+    {
+      "key": "request_stall_seconds",
+      "label": "静默超时 (秒)",
+      "kind": "int",
+      "default": 240,
+      "min": 0,
+      "max": 3600,
+      "description": "保留兼容；2.0 由总超时约束"
+    },
+    {
+      "key": "plain_text_max_chars",
+      "label": "纯文本字数上限",
+      "kind": "int",
+      "default": 120,
+      "min": 0,
+      "max": 4000,
+      "description": "保留兼容；2.0 始终回复纯文本"
+    },
+    {
+      "key": "image_enabled",
+      "label": "渲染回复卡片图",
+      "kind": "bool",
+      "default": true,
+      "description": "保留兼容；2.0 暂不渲染卡片图"
+    },
+    {
+      "key": "image_scale",
+      "label": "出图倍率",
+      "kind": "float",
+      "default": 2,
+      "min": 1,
+      "max": 4,
+      "description": "保留兼容"
+    },
+    {
+      "key": "show_trace_footer",
+      "label": "显示调用轨迹页脚",
+      "kind": "bool",
+      "default": true,
+      "description": "保留兼容"
+    },
+    {
+      "key": "admins",
+      "label": "管理员账号",
+      "kind": "list",
+      "default": [],
+      "description": "允许修改接口与全量房间的账号；留空则不限制"
+    },
+    {
+      "key": "providers",
+      "label": "模型供应商",
+      "kind": "table",
+      "default": {},
+      "advanced": true,
+      "description": "每项含 api_base、api_key、models，键名供 供应商/模型 前缀使用"
+    },
+    {
+      "key": "image_models",
+      "label": "图像模型关键字",
+      "kind": "list",
+      "default": [
+        "gpt-image",
+        "dall-e",
+        "flux",
+        "seedream",
+        "imagen",
+        "gemini-2.5-flash-image",
+        "qwen-image"
+      ],
+      "advanced": true,
+      "description": "保留兼容；2.0 图像生成未迁移"
+    },
+    {
+      "key": "music_models",
+      "label": "音乐模型关键字",
+      "kind": "list",
+      "default": [
+        "suno",
+        "chirp",
+        "musicgen"
+      ],
+      "advanced": true,
+      "description": "保留兼容；2.0 音乐生成未迁移"
+    },
+    {
+      "key": "music_version",
+      "label": "音乐版本",
+      "kind": "string",
+      "default": "chirp-v4",
+      "advanced": true,
+      "description": "保留兼容"
+    },
+    {
+      "key": "music_send",
+      "label": "音乐发送方式",
+      "kind": "enum",
+      "default": "both",
+      "choices": [
+        "file",
+        "voice",
+        "both"
+      ],
+      "advanced": true,
+      "description": "保留兼容"
+    },
+    {
+      "key": "video_models",
+      "label": "视频模型关键字",
+      "kind": "list",
+      "default": [
+        "sora",
+        "veo",
+        "kling",
+        "hailuo",
+        "seedance"
+      ],
+      "advanced": true,
+      "description": "保留兼容；2.0 视频生成未迁移"
+    },
+    {
+      "key": "video_seconds",
+      "label": "视频默认时长",
+      "kind": "int",
+      "default": 5,
+      "min": 1,
+      "max": 30,
+      "advanced": true,
+      "description": "保留兼容"
+    },
+    {
+      "key": "video_send",
+      "label": "视频发送方式",
+      "kind": "enum",
+      "default": "both",
+      "choices": [
+        "file",
+        "video",
+        "both"
+      ],
+      "advanced": true,
+      "description": "保留兼容"
+    },
+    {
+      "key": "media_timeout_seconds",
+      "label": "媒体生成等待 (秒)",
+      "kind": "int",
+      "default": 900,
+      "min": 60,
+      "max": 3600,
+      "advanced": true,
+      "description": "保留兼容"
+    },
+    {
+      "key": "media",
+      "label": "媒体模型路由",
+      "kind": "table",
+      "default": {
+        "image": "",
+        "music": "",
+        "video": ""
+      },
+      "advanced": true,
+      "description": "保留兼容"
+    },
+    {
+      "key": "search",
+      "label": "联网搜索配置",
+      "kind": "table",
+      "default": {
+        "enabled": true
+      },
+      "advanced": true,
+      "description": "保留兼容；2.0 联网搜索未迁移"
+    },
+    {
+      "key": "chat",
+      "label": "聊天限制",
+      "kind": "table",
+      "default": {
+        "max_messages": 6,
+        "max_searches": 3,
+        "max_images": 2
+      },
+      "advanced": true,
+      "description": "保留兼容"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 10,
+      "filter": {}
+    }
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-oai",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x 模型接入与房间迁移：兼容旧 config.json 房间与历史、多供应商解析、oai 接入/切换指令、对话/重生/复制/改名/提示词/思考/历史管理，oai 服务供搭话插件复用"
+}

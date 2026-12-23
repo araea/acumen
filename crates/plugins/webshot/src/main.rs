@@ -79,6 +79,22 @@ fn is_official(user: &str) -> bool {
     lower.starts_with("openim") || lower.contains("openim") || lower.starts_with("wechat")
 }
 
+fn is_video_url(url: &str) -> bool {
+    const VIDEO_HOSTS: &[&str] = &[
+        "b23.tv", "bili2233.cn", "youtu.be", "youtube.com", "youtube-nocookie.com",
+        "v.douyin.com", "jx.douyin.com", "iesdouyin.com", "douyin.com",
+        "v.kuaishou.com", "v.kuaishou.cn", "kuaishou.com", "chenzhongtech.com",
+        "xhslink.com", "xiaohongshu.com", "xhs.cn", "v.ixigua.com", "ixigua.com",
+        "acfun.cn", "vm.tiktok.com", "vt.tiktok.com", "tiktok.com",
+        "instagr.am", "instagram.com", "x.com", "twitter.com", "fb.watch", "facebook.com",
+        "vimeo.com", "dai.ly", "dailymotion.com", "redd.it", "reddit.com",
+        "bsky.app", "twitch.tv", "clips.twitch.tv", "nicovideo.jp", "nico.ms",
+        "streamable.com", "loom.com", "snapchat.com",
+    ];
+    let host = host_of(url);
+    VIDEO_HOSTS.iter().any(|d| domain_matches(&host, d))
+}
+
 fn prune_files(dir: &std::path::Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return; };
     let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries.flatten()
@@ -186,7 +202,7 @@ impl Plugin for Webshot {
         let mut sent = 0usize;
         for (idx, url) in candidates.iter().enumerate() {
             let host = host_of(url);
-            if host.is_empty() || ignored(&host, &cfg) || walled(&host, &cfg) { continue; }
+            if host.is_empty() || ignored(&host, &cfg) || walled(&host, &cfg) || is_video_url(url) { continue; }
             if !claim_dedup(ctx, &cfg, &event.login_id, &channel, &event.user_id, url).await { continue; }
             let q = if idx == 0 { quote } else { None };
             match capture_one(ctx, &cfg, url, q, stamp, idx).await {

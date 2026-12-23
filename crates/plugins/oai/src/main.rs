@@ -1,0 +1,661 @@
+use acumen_proto::{Manifest, ProtoError};
+use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
+use serde_json::{json, Value};
+use crate::parser::{Action, Global, RoomCmd};
+use crate::state::{Agent, ChatMessage, OaiCfg, StoredConfig};
+
+mod parser;
+mod state;
+
+async fn reply(ctx: &PluginContext, event: &EventEnvelope, text: &str) {
+    let quote = if event.message_id.is_empty() { None } else { Some(event.message_id.clone()) };
+    let _ = ctx.call_timeout("send_message", json!({ "text": text, "reply_to": quote }), 25_000).await;
+}
+
+fn all_models(cfg: &OaiCfg, stored: &StoredConfig) -> Vec<String> {
+    let mut out = stored.models.clone();
+    for (name, models) in &stored.provider_models {
+        for m in models { out.push(format!("{name}/{m}")); }
+    }
+    for name in cfg.providers.keys() {
+        if !stored.provider_models.contains_key(name) {
+            if let Some(entry) = cfg.providers.get(name) {
+                for m in &entry.models { out.push(format!("{name}/{m}")); }
+            }
+        }
+    }
+    for (name, local) in &stored.local_providers {
+        for m in &local.models { out.push(format!("{name}/{m}")); }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+async fn handle_help(ctx: &PluginContext, event: &EventEnvelope) {
+    let cfg = OaiCfg::from_value(&ctx.config());
+    let (stored, default_model) = {
+        let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let stored = state::load(ctx);
+        let default = state::effective_default_model(&cfg, &stored);
+        (stored, default)
+    };
+    let mut lines = vec![
+        "知微 AI 房间".to_string(),
+        format!("默认模型：{default_model}"),
+        format!("房间 {} 间；模型列表 /%；房间列表 /#", stored.agents.len()),
+        "房间对话：<房间名> <内容>；<房间名>~ 重生；<房间名>%模型 换模型；<房间名>%思考 <off|low|medium|high|max>；<房间名>? [off|web|full]；<房间名>$ [提示词]；<房间名>/* 看历史；<房间名>_* 导出历史；<房间名>-* 清空历史".into(),
+        "建房：##名称 (描述) [模型] [提示词]；删房：-#名称".into(),
+        "接入：oai <地址> <密钥>（默认接口）；oai <供应商> <密钥>；oai <供应商> <地址> <密钥>；oai <供应商> 清除；oai 用 <模型>".into(),
+        "清空：-* 清空公共历史；-*! 清空全部历史".into(),
+        "说明：2.0 当前房间回复为纯文本；联网搜索、终端/群管工具、图像/音乐/视频生成等 1.x 专有能力未迁移，详见 docs/v2/PROGRESS.md。".into(),
+    ];
+    if !cfg.providers.is_empty() {
+        let names: Vec<String> = cfg.providers.keys().cloned().collect();
+        lines.push(format!("已配置供应商：{}", names.join("、")));
+    }
+    if !stored.local_providers.is_empty() {
+        let names: Vec<String> = stored.local_providers.keys().cloned().collect();
+        lines.push(format!("指令接入供应商：{}", names.join("、")));
+    }
+    reply(ctx, event, &lines.join("\n")).await;
+}
+
+async fn handle_list(ctx: &PluginContext, event: &EventEnvelope) {
+    {
+        let cfg = OaiCfg::from_value(&ctx.config());
+        let stored = { let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) };
+        if stored.agents.is_empty() {
+            reply(ctx, event, "还没有房间。发 ##名称 (描述) 模型 提示词 建一间，或看 oai 帮助。").await;
+            return;
+        }
+        let default = state::effective_default_model(&cfg, &stored);
+        let mut lines = vec![format!("房间列表（默认模型 {default}）")];
+        for a in &stored.agents {
+            let model = if a.model.trim().is_empty() { format!("默认({default})") } else { a.model.clone() };
+            let desc = if a.description.trim().is_empty() { "无描述" } else { a.description.trim() };
+            let priv_total: usize = a.private_histories.values().map(Vec::len).sum();
+            lines.push(format!("- {}｜{}｜{}｜工具 {}｜公共 {} 条/私聊 {} 条", a.name, desc, model, a.tools, a.public_history.len(), priv_total));
+        }
+        reply(ctx, event, &lines.join("\n")).await;
+    }
+}
+
+async fn handle_models(ctx: &PluginContext, event: &EventEnvelope) {
+    let cfg = OaiCfg::from_value(&ctx.config());
+    let stored = { let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) };
+    let mut targets: Vec<(String, String, String)> = Vec::new();
+    if !stored.api_base.trim().is_empty() && !stored.api_key.trim().is_empty() {
+        targets.push(("默认接口".into(), stored.api_base.clone(), stored.api_key.clone()));
+    }
+    for (name, entry) in &cfg.providers {
+        let base = entry.api_base.clone();
+        let key = entry.api_key.clone();
+        if !base.trim().is_empty() && !key.trim().is_empty() { targets.push((name.clone(), base, key)); }
+    }
+    for (name, local) in &stored.local_providers {
+        if !local.api_base.trim().is_empty() && !local.api_key.trim().is_empty() {
+            targets.push((name.clone(), local.api_base.clone(), local.api_key.clone()));
+        }
+    }
+    if targets.is_empty() {
+        reply(ctx, event, "还没有配模型接口。发 oai <地址> <密钥> 或 oai deepseek <密钥> 接上，再发 /%。").await;
+        return;
+    }
+    let mut lines = Vec::new();
+    let mut fetched: Vec<(String, Vec<String>)> = Vec::new();
+    for (name, base, key) in targets {
+        match state::list_models_for(ctx, &base, &key).await {
+            Ok(models) => {
+                lines.push(format!("{name}（{} 个）：{}", models.len(), if models.is_empty() { "(无)".into() } else { models.iter().take(40).cloned().collect::<Vec<_>>().join("、") }));
+                fetched.push((name, models));
+            }
+            Err(error) => lines.push(format!("{name}：拉取失败（{error}）")),
+        }
+    }
+    if !fetched.is_empty() {
+        let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut stored = state::load(ctx);
+        for (name, models) in fetched {
+            if name == "默认接口" { stored.models = models; }
+            else { stored.provider_models.insert(name, models); }
+        }
+        let _ = state::save(ctx, &stored);
+    }
+    reply(ctx, event, &format!("模型列表\n{}", lines.join("\n"))).await;
+}
+
+async fn handle_connect(ctx: &PluginContext, event: &EventEnvelope, name: Option<String>, base: Option<String>, key: Option<String>, clear: bool, use_spec: Option<String>) {
+    let cfg = OaiCfg::from_value(&ctx.config());
+    if !cfg.is_admin(&event.user_id) {
+        ctx.log("info", &format!("非管理员 {} 尝试修改模型接口，已忽略", event.user_id));
+        return;
+    }
+    if let Some(spec) = use_spec {
+        let spec = spec.trim().to_string();
+        if spec.is_empty() {
+            let (stored, default) = {
+                let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+                let stored = state::load(ctx);
+                let default = state::effective_default_model(&cfg, &stored);
+                (stored, default)
+            };
+            let models = all_models(&cfg, &stored);
+            let hint = if models.is_empty() { String::new() } else { format!("\n可选：{}", models.iter().take(30).cloned().collect::<Vec<_>>().join("、")) };
+            reply(ctx, event, &format!("当前默认模型：{default}{hint}")).await;
+            return;
+        }
+        let chosen = {
+            let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let mut stored = state::load(ctx);
+            let models = all_models(&cfg, &stored);
+            let chosen = if let Ok(idx) = spec.parse::<usize>() {
+                if idx > 0 && idx <= models.len() { models[idx - 1].clone() } else { spec.clone() }
+            } else { spec.clone() };
+            stored.use_model = if chosen == "默认" || chosen.eq_ignore_ascii_case("default") || chosen.is_empty() { String::new() } else { chosen.clone() };
+            let _ = state::save(ctx, &stored);
+            chosen
+        };
+        let default = if chosen.trim().is_empty() || chosen == "默认" || chosen.eq_ignore_ascii_case("default") {
+            state::effective_default_model(&cfg, &{ let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) })
+        } else { chosen };
+        reply(ctx, event, &format!("默认模型已切换为：{default}")).await;
+        return;
+    }
+    if clear {
+        let Some(name) = name else { return; };
+        {
+            let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let mut stored = state::load(ctx);
+            stored.local_providers.remove(&name);
+            let _ = state::save(ctx, &stored);
+        }
+        reply(ctx, event, &format!("已清除供应商 {name} 的指令密钥；[oai.providers] 里的配置未改动。")).await;
+        return;
+    }
+    let Some(key) = key else { return; };
+    let key = key.trim().to_string();
+    let (resolved_name, base, is_default) = match name {
+        None => {
+            let Some(base) = base else { return; };
+            (String::new(), state::openai_api_base(&base), true)
+        }
+        Some(name) => {
+            let existing_base = {
+                let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+                let stored = state::load(ctx);
+                stored.local_providers.get(&name).map(|p| p.api_base.clone())
+                    .or_else(|| cfg.providers.get(&name).map(|p| p.api_base.clone())).unwrap_or_default()
+            };
+            let mut chosen = base.unwrap_or_default();
+            if chosen.trim().is_empty() { chosen = existing_base; }
+            if chosen.trim().is_empty() {
+                chosen = match name.as_str() {
+                    "deepseek" => "https://api.deepseek.com".to_string(),
+                    "moonshot" | "kimi" => "https://api.moonshot.cn".to_string(),
+                    "openai" => "https://api.openai.com".to_string(),
+                    _ => {
+                        reply(ctx, event, &format!("未知供应商 {name}：请写成 oai {name} <地址> <密钥>。")).await;
+                        return;
+                    }
+                };
+            }
+            (name, state::openai_api_base(&chosen), false)
+        }
+    };
+    let listed = state::list_models_for(ctx, &base, &key).await;
+    if let Err(error) = &listed {
+        if error.starts_with("密钥无效") {
+            reply(ctx, event, &format!("❌ {error}，没有保存。")).await;
+            return;
+        }
+    }
+    let model_count = match &listed { Ok(models) => Some(models.len()), Err(_) => None };
+    {
+        let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut stored = state::load(ctx);
+        if is_default {
+            stored.api_base = base.clone();
+            stored.api_key = key.clone();
+            if let Ok(models) = &listed { stored.models = models.clone(); }
+        } else {
+            let entry = stored.local_providers.entry(resolved_name.clone()).or_default();
+            entry.api_base = base.clone();
+            entry.api_key = key.clone();
+            if let Ok(models) = &listed { entry.models = models.clone(); }
+        }
+        let _ = state::save(ctx, &stored);
+    }
+    let label = if is_default { format!("默认接口 {base}") } else { format!("供应商 {resolved_name}（{base}）") };
+    let count_note = model_count.map(|n| format!("{n} 个模型")).unwrap_or_else(|| "暂未拉到模型列表，先存下了".into());
+    let mut text = format!("✅ 已接上{label}（{count_note}）。密钥只保存在插件数据目录的 0600 config.json。");
+    if let Err(error) = ctx.recall_message(&event.message_id).await {
+        text.push_str(&format!("\n⚠️ 带密钥的消息撤回失败（{error}），请尽快在群里手动删除。"));
+    } else {
+        text.push_str("\n带密钥的那条消息已撤回。");
+    }
+    reply(ctx, event, &text).await;
+}
+
+fn sorted_agent_names(stored: &StoredConfig) -> Vec<String> {
+    stored.agents.iter().map(|a| a.name.clone()).collect()
+}
+
+async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
+    let cfg = OaiCfg::from_value(&ctx.config());
+    let user_id = event.user_id.clone();
+
+    // Sync actions first (lock; no await inside)
+    enum Next { Done(String), Chat { agent: Agent, prompt: String, temp_mode: bool } }
+    let private = cmd.private_reply;
+    let next: Next = {
+        let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut stored = state::load(ctx);
+        let Some(idx) = stored.agents.iter().position(|a| a.name.eq_ignore_ascii_case(&cmd.agent)) else {
+            return;
+        };
+        let agent = stored.agents[idx].clone();
+        let mut result_text: Option<String> = None;
+        let mut chat_prompt: Option<String> = None;
+        match &cmd.action {
+            Action::Chat => {
+                if cmd.args.trim().is_empty() {
+                    result_text = Some(format!("用法：{} <内容>（当前模型：{}）", agent.name, if agent.model.is_empty() { "默认".to_string() } else { agent.model.clone() }));
+                } else {
+                    chat_prompt = Some(cmd.args.trim().to_string());
+                }
+            }
+            Action::Stop => result_text = Some("当前没有可以停止的生成（2.0 是一次性回复）。".into()),
+            Action::Copy => {
+                let new_name = cmd.args.trim();
+                if !parser::valid_agent_name(new_name) {
+                    result_text = Some("房间名不合法：1-7 个字，不含空格、符号、短横线。".into());
+                } else if stored.agents.iter().any(|a| a.name.eq_ignore_ascii_case(new_name)) {
+                    result_text = Some(format!("房间 {new_name} 已存在。"));
+                } else {
+                    let mut copy = agent.clone();
+                    copy.name = new_name.to_string();
+                    stored.agents.push(copy);
+                    result_text = Some(format!("已复制 {} → {new_name}", agent.name));
+                }
+            }
+            Action::Rename => {
+                let new_name = cmd.args.trim();
+                if !parser::valid_agent_name(new_name) {
+                    result_text = Some("房间名不合法：1-7 个字，不含空格、符号、短横线。".into());
+                } else if stored.agents.iter().any(|a| a.name.eq_ignore_ascii_case(new_name)) {
+                    result_text = Some(format!("房间 {new_name} 已存在。"));
+                } else {
+                    stored.agents[idx].name = new_name.to_string();
+                    result_text = Some(format!("已重命名 {} → {new_name}", cmd.agent));
+                }
+            }
+            Action::SetDesc => {
+                let desc = cmd.args.trim();
+                stored.agents[idx].description = desc.to_string();
+                result_text = Some(if desc.is_empty() { "已清空描述。".into() } else { format!("描述已设为：{desc}") });
+            }
+            Action::SetModel => {
+                let arg = cmd.args.trim();
+                if arg.is_empty() {
+                    let shown = if agent.model.trim().is_empty() { format!("默认（当前默认模型 {}）", state::effective_default_model(&cfg, &stored)) } else { agent.model.clone() };
+                    result_text = Some(format!("{} 当前模型：{shown}", agent.name));
+                } else if ["默认", "default", "清空", "重置"].contains(&arg) {
+                    stored.agents[idx].model.clear();
+                    result_text = Some(format!("{} 已改回跟随默认模型。", agent.name));
+                } else {
+                    stored.agents[idx].model = arg.to_string();
+                    result_text = Some(format!("{} 的模型已设为：{arg}", agent.name));
+                }
+            }
+            Action::SetThinking => {
+                let arg = cmd.args.trim();
+                if arg.is_empty() {
+                    let eff = agent.effective_thinking(&state::effective_default_model(&cfg, &stored), &cfg.agent_default_thinking);
+                    result_text = Some(format!("{} 当前思考强度：{}", agent.name, eff.unwrap_or_else(|| "(跟随接口默认)".into())));
+                } else if let Some(level) = state::normalize_thinking(arg) {
+                    stored.agents[idx].thinking = level.clone();
+                    if agent.model.contains(':') {
+                        let (bare, _) = parser::split_thinking(&agent.model);
+                        stored.agents[idx].model = bare;
+                    }
+                    result_text = Some(format!("{} 的思考强度已设为：{level}", agent.name));
+                } else {
+                    result_text = Some("思考强度只认 off/minimal/low/medium/high/xhigh/max（或 关/低/中/高/拉满）。".into());
+                }
+            }
+            Action::SetTools => {
+                let arg = cmd.args.trim().to_ascii_lowercase();
+                if arg.is_empty() {
+                    result_text = Some(format!("{} 当前工具档位：{}（2.0 只记录档位，不执行工具）", agent.name, agent.tools));
+                } else {
+                    let level = match arg.as_str() {
+                        "off" | "无工具" | "无" | "关" | "关闭" | "聊天" | "0" => "off",
+                        "web" | "联网" | "搜索" | "开" | "1" => "web",
+                        "full" | "全量" | "全部" | "全能" | "满血" | "2" => "full",
+                        _ => "",
+                    };
+                    if level.is_empty() {
+                        result_text = Some("工具档位只认 off（无工具）/ web（联网）/ full（全量）。".into());
+                    } else {
+                        stored.agents[idx].tools = level.to_string();
+                        result_text = Some(format!("{} 的工具档位已设为：{level}（2.0 当前仅记录，不执行工具）", agent.name));
+                    }
+                }
+            }
+            Action::SetPrompt => {
+                stored.agents[idx].system_prompt = cmd.args.clone();
+                result_text = Some(if cmd.args.trim().is_empty() { "已清空系统提示词。".into() } else { format!("系统提示词已更新（{} 字）。", cmd.args.chars().count()) });
+            }
+            Action::ViewPrompt => {
+                let p = stored.agents[idx].system_prompt.trim();
+                result_text = Some(if p.is_empty() { "(系统提示词为空)".into() } else { p.to_string() });
+            }
+            Action::ViewAll(is_private) => {
+                let hist = stored.agents[idx].history(*is_private, &user_id);
+                result_text = Some(format!("{} 的{}历史（{} 条）\n{}", agent.name, if *is_private { "私聊" } else { "公共" }, hist.len(), parser::format_history(hist, 0)));
+            }
+            Action::ViewAt(is_private) => {
+                let hist = stored.agents[idx].history(*is_private, &user_id);
+                let mut lines = Vec::new();
+                for i in &cmd.indices {
+                    if *i > 0 && *i <= hist.len() {
+                        let m = &hist[*i - 1];
+                        lines.push(format!("{}. [{}] {}", i, if m.role == "user" { "用户" } else { "助手" }, m.content));
+                    } else {
+                        lines.push(format!("{i}. (不存在)"));
+                    }
+                }
+                result_text = Some(if lines.is_empty() { "没有指定条目。".into() } else { lines.join("\n") });
+            }
+            Action::Export(is_private) => {
+                let hist = stored.agents[idx].history(*is_private, &user_id);
+                let dir = ctx.data_dir().join("exports");
+                let _ = std::fs::create_dir_all(&dir);
+                let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+                let filename = format!("{}-{}-{:x}.json", agent.name, if *is_private { "private" } else { "public" }, stamp);
+                let rel = format!("exports/{filename}");
+                let body = serde_json::to_string_pretty(hist).unwrap_or_else(|_| "[]".into());
+                match std::fs::write(dir.join(&filename), body) {
+                    Ok(()) => {
+                        // 发送文件是异步的，先在锁外做；这里先记下路径，用特殊前缀带回
+                        result_text = Some(format!("__EXPORT__{}|{}|{}", rel, filename, hist.len()));
+                    }
+                    Err(error) => result_text = Some(format!("导出失败：{error}")),
+                }
+            }
+            Action::EditAt(is_private) => {
+                let indices = &cmd.indices;
+                let hist = stored.agents[idx].history_mut(*is_private, &user_id);
+                let mut changed = 0;
+                for i in indices {
+                    if *i > 0 && *i <= hist.len() {
+                        hist[*i - 1].content = cmd.args.clone();
+                        changed += 1;
+                    }
+                }
+                result_text = Some(if changed == 0 { "没有可编辑的条目。".into() } else { format!("已修改 {changed} 条历史内容。") });
+            }
+            Action::DeleteAt(is_private) => {
+                let hist = stored.agents[idx].history_mut(*is_private, &user_id);
+                let mut sorted = cmd.indices.clone();
+                sorted.sort_unstable_by(|a, b| b.cmp(a));
+                sorted.dedup();
+                let mut removed = 0;
+                for i in sorted {
+                    if i > 0 && i <= hist.len() { hist.remove(i - 1); removed += 1; }
+                }
+                result_text = Some(if removed == 0 { "没有可删除的条目。".into() } else { format!("已删除 {removed} 条历史。") });
+            }
+            Action::ClearHistory(is_private) => {
+                stored.agents[idx].clear_history(*is_private, &user_id);
+                result_text = Some(format!("已清空 {} 的{}历史。", agent.name, if *is_private { "私聊" } else { "公共" }));
+            }
+            Action::Regenerate => {
+                if stored.agents[idx].history(private, &user_id).is_empty() {
+                    result_text = Some("还没有可重生的对话。".into());
+                } else {
+                    chat_prompt = Some("__REGENERATE__".into());
+                }
+            }
+        }
+        if let Some(text) = result_text {
+            let _ = state::save(ctx, &stored);
+            Next::Done(text)
+        } else {
+            let _ = state::save(ctx, &stored);
+            let agent = stored.agents[idx].clone();
+            let prompt = chat_prompt.unwrap_or_default();
+            Next::Chat { agent, prompt, temp_mode: cmd.temp_mode }
+        }
+    };
+    match next {
+        Next::Done(text) => {
+            if let Some(rest) = text.strip_prefix("__EXPORT__") {
+                let mut parts = rest.splitn(3, '|');
+                let rel = parts.next().unwrap_or("");
+                let filename = parts.next().unwrap_or("history.json");
+                let count = parts.next().unwrap_or("0");
+                match ctx.send_file(rel, filename, "application/json", None, None).await {
+                    Ok(_) => reply(ctx, event, &format!("已导出 {count} 条历史：{filename}")).await,
+                    Err(error) => reply(ctx, event, &format!("导出文件已生成但发送失败：{error}")).await,
+                }
+            } else {
+                reply(ctx, event, &text).await;
+            }
+        }
+        Next::Chat { mut agent, prompt, temp_mode } => {
+            let stored_now = { let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) };
+            do_chat(ctx, event, &cfg, &stored_now, &mut agent, private, &prompt, &user_id, temp_mode).await;
+        }
+    }
+}
+
+async fn do_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, stored: &StoredConfig, agent: &mut Agent, private: bool, prompt: &str, user_id: &str, temp_mode: bool) {
+    let regenerate = prompt == "__REGENERATE__";
+    if cfg.agent_owner_only && agent.tools == "full" && !cfg.admins.iter().any(|a| a == user_id) {
+        reply(ctx, event, "这间房是全量档，只对号主开放。").await;
+        return;
+    }
+    let mut effective_prompt = prompt.to_string();
+    if !regenerate {
+        if let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
+            if let Ok(quoted) = ctx.message_get(reply_id, Some(&event.channel_id)).await {
+                if let Some(q) = quoted.get("text").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+                    effective_prompt = format!("引用消息：{}
+{}", q.trim(), effective_prompt);
+                }
+            }
+        }
+    }
+    let default_model = state::effective_default_model(cfg, stored);
+    let thinking = agent.effective_thinking(&default_model, &cfg.agent_default_thinking);
+    let history = agent.history(private, user_id).to_vec();
+    let current_user = if regenerate {
+        history.iter().rev().find(|m| m.role == "user").map(|m| m.content.clone()).unwrap_or_default()
+    } else {
+        effective_prompt.clone()
+    };
+    if current_user.trim().is_empty() {
+        reply(ctx, event, "用法：房间名 <内容>，内容不能为空。").await;
+        return;
+    }
+    let mut context: Vec<ChatMessage> = history;
+    if regenerate {
+        while context.last().is_some_and(|m| m.role == "assistant") { context.pop(); }
+        if context.last().is_some_and(|m| m.role == "user" && m.content == current_user) { context.pop(); }
+    }
+    let mut messages: Vec<Value> = Vec::new();
+    if !agent.system_prompt.trim().is_empty() {
+        messages.push(json!({ "role": "system", "content": agent.system_prompt }));
+    }
+    let start = context.len().saturating_sub(40);
+    for m in &context[start..] {
+        if m.role == "assistant" || m.role == "user" {
+            messages.push(json!({ "role": m.role, "content": m.content }));
+        }
+    }
+    messages.push(json!({ "role": "user", "content": current_user }));
+    let params = json!({
+        "model": agent.model,
+        "messages": messages,
+        "thinking": thinking,
+    });
+    match state::complete(ctx, params).await {
+        Ok(value) => {
+            let text = value.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            if text.is_empty() {
+                reply(ctx, event, "❌ 模型没有返回内容。").await;
+                return;
+            }
+            reply(ctx, event, &text).await;
+            if temp_mode { return; }
+            let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let mut current = state::load(ctx);
+            if let Some(target) = current.agents.iter_mut().find(|a| a.name.eq_ignore_ascii_case(&agent.name)) {
+                if regenerate {
+                    let hist = target.history_mut(private, user_id);
+                    while hist.last().is_some_and(|m| m.role == "assistant") { hist.pop(); }
+                    hist.push(ChatMessage::new("assistant", &text, ""));
+                } else {
+                    let hist = target.history_mut(private, user_id);
+                    hist.push(ChatMessage::new("user", &current_user, user_id));
+                    hist.push(ChatMessage::new("assistant", &text, ""));
+                }
+                let hist = target.history_mut(private, user_id);
+                if hist.len() > 100 {
+                    let drain = hist.len() - 100;
+                    hist.drain(0..drain);
+                }
+                let _ = state::save(ctx, &current);
+            }
+        }
+        Err(error) => {
+            reply(ctx, event, &format!("❌ {error}")).await;
+        }
+    }
+    let _ = agent;
+}
+
+struct Oai;
+
+#[async_trait::async_trait]
+impl Plugin for Oai {
+    fn manifest(&self) -> Manifest {
+        serde_json::from_str(include_str!("../manifest.json")).expect("oai manifest")
+    }
+
+    async fn on_init(&self, ctx: &PluginContext) -> Result<(), ProtoError> {
+        let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _ = state::load(ctx);
+        Ok(())
+    }
+
+    async fn on_event(&self, ctx: &PluginContext, event: EventEnvelope) -> EventResult {
+        if event.topic != "message.created" { return EventResult::default(); }
+        if !event.self_id.is_empty() && event.user_id == event.self_id { return EventResult::default(); }
+        let cfg = OaiCfg::from_value(&ctx.config());
+        if !cfg.enabled { return EventResult::default(); }
+        let raw = event.text.trim().to_string();
+        if raw.is_empty() { return EventResult::default(); }
+        if let Some(global) = parser::parse_global(&raw) {
+            match global {
+                Global::Help => handle_help(ctx, &event).await,
+                Global::List => handle_list(ctx, &event).await,
+                Global::ListModels => handle_models(ctx, &event).await,
+                Global::ClearAllPublic => {
+                    let n = state::with_store(ctx, |s| {
+                        let mut n = 0;
+                        for a in &mut s.agents { n += a.public_history.len(); a.public_history.clear(); }
+                        n
+                    });
+                    reply(ctx, &event, &format!("已清空所有公共历史（共 {n} 条）。")).await;
+                }
+                Global::ClearEverything => {
+                    let n = state::with_store(ctx, |s| {
+                        let mut n = 0;
+                        for a in &mut s.agents {
+                            n += a.public_history.len();
+                            for h in a.private_histories.values() { n += h.len(); }
+                            a.public_history.clear();
+                            a.private_histories.clear();
+                        }
+                        n
+                    });
+                    reply(ctx, &event, &format!("已清空全部历史（共 {n} 条）。")).await;
+                }
+                Global::AutoFill => {
+                    let n = state::with_store(ctx, |s| {
+                        let mut n = 0;
+                        for a in &mut s.agents {
+                            if a.description.trim().is_empty() {
+                                let snippet: String = a.system_prompt.trim().chars().take(20).collect();
+                                a.description = if snippet.is_empty() { "AI 房间".into() } else { snippet };
+                                n += 1;
+                            }
+                        }
+                        n
+                    });
+                    reply(ctx, &event, &format!("已为 {n} 间房补全描述。")).await;
+                }
+                Global::Connect { name, base, key, clear, use_spec } => {
+                    handle_connect(ctx, &event, name, base, key, clear, use_spec).await;
+                }
+            }
+            return EventResult { action: EventAction::Consume, rewrite_text: None };
+        }
+        let agents = {
+            let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+            sorted_agent_names(&state::load(ctx))
+        };
+        if let Some((name, desc, model, prompt)) = parser::parse_create(&raw) {
+            let model = if model.trim().is_empty() || model.trim() == "默认" || model.trim() == "-" { String::new() } else { model };
+            let result = state::with_store(ctx, |s| {
+                if s.agents.iter().any(|a| a.name.eq_ignore_ascii_case(&name)) {
+                    return format!("❌ 房间 {name} 已存在");
+                }
+                let mut room = Agent::new(&name, &model, &prompt, &desc);
+                room.tools = "off".into();
+                s.agents.push(room);
+                format!("已创建房间 {name}（模型：{}）", if model.is_empty() { "跟随默认".into() } else { model })
+            });
+            reply(ctx, &event, &result).await;
+            return EventResult { action: EventAction::Consume, rewrite_text: None };
+        }
+        if let Some(name) = parser::parse_delete(&raw, &agents) {
+            let result = state::with_store(ctx, |s| {
+                s.agents.retain(|a| !a.name.eq_ignore_ascii_case(&name));
+                format!("已删除房间 {name}。")
+            });
+            reply(ctx, &event, &result).await;
+            return EventResult { action: EventAction::Consume, rewrite_text: None };
+        }
+        if let Some(cmd) = parser::parse_agent_cmd(&raw, &agents) {
+            handle_room(ctx, &event, cmd).await;
+            return EventResult { action: EventAction::Consume, rewrite_text: None };
+        }
+        EventResult::default()
+    }
+
+    async fn on_service(&self, ctx: &PluginContext, service: &str, method: &str, params: Value) -> Result<Value, ProtoError> {
+        if service != "oai" {
+            return Err(ProtoError::new("unsupported", format!("service {service} not supported")));
+        }
+        match method {
+            "complete" => state::complete(ctx, params).await.map_err(|e| ProtoError::new("llm_failed", e)),
+            "status" => {
+                let cfg = OaiCfg::from_value(&ctx.config());
+                let stored = { let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) };
+                Ok(json!({
+                    "default_model": state::effective_default_model(&cfg, &stored),
+                    "rooms": stored.agents.len(),
+                    "providers": cfg.providers.keys().cloned().collect::<Vec<_>>(),
+                    "configured": !stored.api_base.trim().is_empty() || !stored.local_providers.is_empty() || !cfg.providers.is_empty(),
+                }))
+            }
+            other => Err(ProtoError::new("unsupported", format!("oai.{other} not supported"))),
+        }
+    }
+}
+
+fn main() { acumen_sdk::run(Oai); }

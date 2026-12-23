@@ -1,0 +1,477 @@
+use acumen_sdk::PluginContext;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+
+pub const DEFAULT_MODEL: &str = "deepseek/deepseek-flash";
+pub const BUILTIN_ROOM: &str = "管家大人";
+pub const BUILTIN_PERSONA: &str = "你是管家大人：一位干练的老管家，务实、可靠、有分寸，不卖萌也不谄媚。\
+办正事时先给结论再给依据，条理清楚、不说废话；该提醒的风险直说，不绕弯。\
+闲聊时随和自然，一两句就好，偶尔带点不动声色的幽默。对号主忠心但不盲从，对客人客气但守得住分寸。";
+const CURRENT_DEFAULTS_VERSION: u32 = 7;
+
+static STORE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+pub fn store_lock() -> &'static Mutex<()> {
+    STORE_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+    pub images: Vec<String>,
+    pub timestamp: i64,
+    pub work: String,
+    pub from: String,
+    pub note: String,
+}
+
+impl ChatMessage {
+    pub fn new(role: &str, content: &str, from: &str) -> Self {
+        Self {
+            role: role.to_string(),
+            content: content.to_string(),
+            images: Vec::new(),
+            timestamp: chrono::Utc::now().timestamp(),
+            work: String::new(),
+            from: from.to_string(),
+            note: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Agent {
+    pub name: String,
+    pub description: String,
+    pub section: String,
+    pub tools: String,
+    pub model: String,
+    pub thinking: String,
+    #[serde(skip_serializing)]
+    pub engine: String,
+    pub system_prompt: String,
+    pub public_history: Vec<ChatMessage>,
+    pub private_histories: HashMap<String, Vec<ChatMessage>>,
+    pub generation_id: u64,
+    pub created_at: i64,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Default for Agent {
+    fn default() -> Self {
+        Self {
+            name: String::new(), description: String::new(), section: String::new(),
+            tools: "off".into(), model: String::new(), thinking: String::new(), engine: String::new(),
+            system_prompt: String::new(), public_history: Vec::new(), private_histories: HashMap::new(),
+            generation_id: 0, created_at: chrono::Utc::now().timestamp(), extra: Map::new(),
+        }
+    }
+}
+
+impl Agent {
+    pub fn new(name: &str, model: &str, prompt: &str, desc: &str) -> Self {
+        Self {
+            name: name.to_string(), description: desc.to_string(), model: model.to_string(),
+            system_prompt: prompt.to_string(), ..Default::default()
+        }
+    }
+    pub fn history(&self, private: bool, uid: &str) -> &[ChatMessage] {
+        if private {
+            self.private_histories.get(uid).map(Vec::as_slice).unwrap_or(&[])
+        } else {
+            &self.public_history
+        }
+    }
+    pub fn history_mut(&mut self, private: bool, uid: &str) -> &mut Vec<ChatMessage> {
+        if private {
+            self.private_histories.entry(uid.to_string()).or_default()
+        } else {
+            &mut self.public_history
+        }
+    }
+    pub fn clear_history(&mut self, private: bool, uid: &str) {
+        if private {
+            if let Some(h) = self.private_histories.get_mut(uid) { h.clear(); }
+        } else {
+            self.public_history.clear();
+        }
+    }
+    pub fn effective_thinking(&self, default_model: &str, default_flash: &str) -> Option<String> {
+        let (_, suffix) = super::parser::split_thinking(&self.model);
+        if suffix.is_some() { return suffix; }
+        if let Some(level) = normalize_thinking(&self.thinking) { return Some(level); }
+        let model = if self.model.trim().is_empty() { default_model } else { &self.model };
+        let id = model.split(':').next().unwrap_or(model).rsplit('/').next().unwrap_or(model);
+        if id.eq_ignore_ascii_case("deepseek-flash") {
+            return Some(normalize_thinking(default_flash).unwrap_or_else(|| "max".into()));
+        }
+        None
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct LocalProvider {
+    pub api_base: String,
+    pub api_key: String,
+    pub models: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct StoredConfig {
+    pub api_base: String,
+    pub api_key: String,
+    pub models: Vec<String>,
+    pub provider_models: BTreeMap<String, Vec<String>>,
+    pub agents: Vec<Agent>,
+    pub default_model: String,
+    pub defaults_version: u32,
+    pub seeded_presets: Vec<String>,
+    pub local_providers: BTreeMap<String, LocalProvider>,
+    pub use_model: String,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Provider {
+    pub api_base: String,
+    pub api_key: String,
+    pub models: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct OaiCfg {
+    pub enabled: bool,
+    pub agent_default_model: String,
+    pub agent_default_thinking: String,
+    pub agent_owner_only: bool,
+    pub request_timeout_seconds: u64,
+    pub request_stall_seconds: u64,
+    pub plain_text_max_chars: usize,
+    pub image_enabled: bool,
+    pub image_scale: f64,
+    pub show_trace_footer: bool,
+    pub providers: HashMap<String, Provider>,
+    pub admins: Vec<String>,
+    pub search_enabled: bool,
+    pub chat_max_messages: u32,
+    pub chat_max_searches: u32,
+    pub chat_max_images: u32,
+}
+
+impl Default for OaiCfg {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            agent_default_model: DEFAULT_MODEL.into(),
+            agent_default_thinking: "max".into(),
+            agent_owner_only: false,
+            request_timeout_seconds: 180,
+            request_stall_seconds: 240,
+            plain_text_max_chars: 120,
+            image_enabled: true,
+            image_scale: 2.0,
+            show_trace_footer: true,
+            providers: HashMap::new(),
+            admins: Vec::new(),
+            search_enabled: true,
+            chat_max_messages: 6,
+            chat_max_searches: 3,
+            chat_max_images: 2,
+        }
+    }
+}
+
+impl OaiCfg {
+    pub fn from_value(v: &Value) -> Self {
+        let mut cfg = Self::default();
+        if let Some(b) = v.get("enabled").and_then(Value::as_bool) { cfg.enabled = b; }
+        if let Some(s) = v.get("agent_default_model").and_then(Value::as_str) { if !s.trim().is_empty() { cfg.agent_default_model = s.to_string(); } }
+        if let Some(s) = v.get("agent_default_thinking").and_then(Value::as_str) { cfg.agent_default_thinking = s.to_string(); }
+        if let Some(b) = v.get("agent_owner_only").and_then(Value::as_bool) { cfg.agent_owner_only = b; }
+        if let Some(n) = v.get("request_timeout_seconds").and_then(Value::as_u64) { cfg.request_timeout_seconds = n.clamp(30, 1800); }
+        if let Some(n) = v.get("request_stall_seconds").and_then(Value::as_u64) { cfg.request_stall_seconds = n; }
+        if let Some(n) = v.get("plain_text_max_chars").and_then(Value::as_u64) { cfg.plain_text_max_chars = n as usize; }
+        if let Some(b) = v.get("image_enabled").and_then(Value::as_bool) { cfg.image_enabled = b; }
+        if let Some(n) = v.get("image_scale").and_then(Value::as_f64) { if (1.0..=4.0).contains(&n) { cfg.image_scale = n; } }
+        if let Some(b) = v.get("show_trace_footer").and_then(Value::as_bool) { cfg.show_trace_footer = b; }
+        if let Some(arr) = v.get("admins").and_then(Value::as_array) {
+            cfg.admins = arr.iter().filter_map(Value::as_str).map(str::to_string).collect();
+        }
+        if let Some(table) = v.get("providers").and_then(Value::as_object) {
+            for (name, entry) in table {
+                cfg.providers.insert(name.to_ascii_lowercase(), Provider {
+                    api_base: entry.get("api_base").and_then(Value::as_str).unwrap_or("").to_string(),
+                    api_key: entry.get("api_key").and_then(Value::as_str).unwrap_or("").to_string(),
+                    models: entry.get("models").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
+                });
+            }
+        }
+        if let Some(search) = v.get("search").and_then(Value::as_object) {
+            if let Some(b) = search.get("enabled").and_then(Value::as_bool) { cfg.search_enabled = b; }
+        }
+        if let Some(chat) = v.get("chat").and_then(Value::as_object) {
+            if let Some(n) = chat.get("max_messages").and_then(Value::as_u64) { cfg.chat_max_messages = n as u32; }
+            if let Some(n) = chat.get("max_searches").and_then(Value::as_u64) { cfg.chat_max_searches = n as u32; }
+            if let Some(n) = chat.get("max_images").and_then(Value::as_u64) { cfg.chat_max_images = n as u32; }
+        }
+        cfg
+    }
+    pub fn is_admin(&self, user_id: &str) -> bool {
+        self.admins.is_empty() || self.admins.iter().any(|a| a == user_id)
+    }
+    pub fn request_timeout_ms(&self) -> u64 {
+        self.request_timeout_seconds.saturating_mul(1000).clamp(30_000, 180_000)
+    }
+}
+
+pub fn normalize_thinking(value: &str) -> Option<String> {
+    let level = value.trim().to_ascii_lowercase();
+    let canonical = match level.as_str() {
+        "off" | "none" | "关" | "关闭" | "不思考" | "0" => "off",
+        "minimal" | "最低" | "极少" => "minimal",
+        "low" | "少" | "低" => "low",
+        "medium" | "中" | "中等" => "medium",
+        "high" | "高" => "high",
+        "xhigh" | "超高" => "xhigh",
+        "max" | "ultra" | "最高" | "拉满" | "满" | "极限" => "max",
+        _ => return None,
+    };
+    Some(canonical.to_string())
+}
+
+pub fn config_path(ctx: &PluginContext) -> PathBuf { ctx.data_dir().join("config.json") }
+
+pub fn load(ctx: &PluginContext) -> StoredConfig {
+    let path = config_path(ctx);
+    let mut cfg: StoredConfig = std::fs::read_to_string(&path).ok()
+        .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let mut dirty = false;
+    if cfg.default_model.trim().is_empty() || cfg.default_model.eq_ignore_ascii_case("gpt-4o") {
+        cfg.default_model = DEFAULT_MODEL.to_string();
+        dirty = true;
+    }
+    if cfg.defaults_version < CURRENT_DEFAULTS_VERSION {
+        for agent in &mut cfg.agents {
+            if agent.system_prompt == "You are a helpful assistant." { agent.system_prompt.clear(); }
+            if ["agent", "pi"].contains(&agent.engine.to_ascii_lowercase().as_str()) {
+                agent.tools = "full".into();
+            } else if agent.tools.is_empty() || agent.tools == "off" {
+                agent.tools = "off".into();
+            }
+            if agent.name.eq_ignore_ascii_case(BUILTIN_ROOM)
+                && ["agent", "pi"].contains(&agent.engine.to_ascii_lowercase().as_str())
+                && [DEFAULT_MODEL, "deepseek/deepseek-flash"].iter().any(|m| agent.model.eq_ignore_ascii_case(m))
+            {
+                agent.model.clear();
+            }
+        }
+        cfg.seeded_presets.retain(|n| n.eq_ignore_ascii_case(BUILTIN_ROOM));
+        cfg.defaults_version = CURRENT_DEFAULTS_VERSION;
+        dirty = true;
+    }
+    if !cfg.seeded_presets.iter().any(|n| n.eq_ignore_ascii_case(BUILTIN_ROOM)) {
+        if !cfg.agents.iter().any(|a| a.name.eq_ignore_ascii_case(BUILTIN_ROOM)) {
+            let mut room = Agent::new(BUILTIN_ROOM, "", BUILTIN_PERSONA, "终端与联网工具助手");
+            room.tools = "full".into();
+            cfg.agents.push(room);
+        }
+        cfg.seeded_presets.push(BUILTIN_ROOM.to_string());
+        dirty = true;
+    }
+    if dirty { let _ = save(ctx, &cfg); }
+    cfg
+}
+
+pub fn save(ctx: &PluginContext, cfg: &StoredConfig) -> Result<(), String> {
+    let dir = ctx.data_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = config_path(ctx);
+    let text = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    let tmp = dir.join(format!("config.json.tmp-{}", std::process::id()));
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn with_store<T>(ctx: &PluginContext, f: impl FnOnce(&mut StoredConfig) -> T) -> T {
+    let _guard = store_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let mut cfg = load(ctx);
+    let out = f(&mut cfg);
+    let _ = save(ctx, &cfg);
+    out
+}
+
+pub fn effective_default_model(cfg: &OaiCfg, stored: &StoredConfig) -> String {
+    if !stored.use_model.trim().is_empty() {
+        stored.use_model.clone()
+    } else if !cfg.agent_default_model.trim().is_empty() {
+        cfg.agent_default_model.clone()
+    } else if !stored.default_model.trim().is_empty() {
+        stored.default_model.clone()
+    } else {
+        DEFAULT_MODEL.to_string()
+    }
+}
+
+pub fn openai_api_base(configured: &str) -> String {
+    let configured = configured.trim().trim_end_matches('/');
+    if let Ok(mut parsed) = url::Url::parse(configured) {
+        if parsed.path().is_empty() || parsed.path() == "/" {
+            parsed.set_path("/v1");
+        }
+        parsed.to_string().trim_end_matches('/').to_string()
+    } else {
+        configured.to_string()
+    }
+}
+
+fn known_official(name: &str) -> Option<(&'static str, &'static str)> {
+    match name.to_ascii_lowercase().as_str() {
+        "deepseek" => Some(("https://api.deepseek.com", "DEEPSEEK_API_KEY")),
+        "moonshot" | "kimi" => Some(("https://api.moonshot.cn", "MOONSHOT_API_KEY")),
+        "openai" => Some(("https://api.openai.com", "OPENAI_API_KEY")),
+        _ => None,
+    }
+}
+
+pub struct Endpoint {
+    pub base: String,
+    pub key: String,
+    pub model: String,
+    pub provider: Option<String>,
+}
+
+pub fn resolve_endpoint(ctx: &PluginContext, cfg: &OaiCfg, stored: &StoredConfig, spec: &str) -> Result<Endpoint, String> {
+    let _ = ctx;
+    let (bare, _) = super::parser::split_thinking(spec.trim());
+    let spec = if bare.trim().is_empty() { effective_default_model(cfg, stored) } else { bare };
+    let (provider, model) = super::parser::split_provider(&spec);
+    let model = if model.trim().is_empty() { spec.clone() } else { model };
+    let mut base = String::new();
+    let mut key = String::new();
+    match provider.as_deref() {
+        None => {
+            base = stored.api_base.clone();
+            key = stored.api_key.clone();
+        }
+        Some(name) => {
+            let lower = name.to_ascii_lowercase();
+            if lower == "apilio" && !cfg.providers.contains_key(&lower) && !stored.local_providers.contains_key(&lower) {
+                base = stored.api_base.clone();
+                key = stored.api_key.clone();
+            } else if let Some(local) = stored.local_providers.get(&lower) {
+                base = local.api_base.clone();
+                key = local.api_key.clone();
+            } else if let Some(entry) = cfg.providers.get(&lower) {
+                base = entry.api_base.clone();
+                key = entry.api_key.clone();
+            }
+            if base.trim().is_empty() {
+                if let Some((official, _)) = known_official(&lower) { base = official.to_string(); }
+            }
+            if key.trim().is_empty() {
+                if let Some((_, env_name)) = known_official(&lower) {
+                    if let Ok(value) = std::env::var(env_name) { key = value; }
+                }
+                if key.trim().is_empty() && lower == "deepseek" {
+                    if let Ok(value) = std::env::var("DEEPSEEK_API_KEY") { key = value; }
+                }
+            }
+        }
+    }
+    if base.trim().is_empty() || key.trim().is_empty() {
+        return Err("模型接口还没配：发 oai deepseek <密钥>、oai <地址> <密钥>，或在控制台配置 [oai.providers]".into());
+    }
+    Ok(Endpoint { base: openai_api_base(&base), key, model: model.trim().to_string(), provider })
+}
+
+pub fn extract_text(value: &Value) -> Option<String> {
+    let message = value.pointer("/choices/0/message")?;
+    let content = message.get("content").and_then(|c| {
+        c.as_str().map(str::to_string).or_else(|| c.as_array().map(|parts| {
+            parts.iter().filter_map(|p| p.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("")
+        }))
+    });
+    let content = content.filter(|s| !s.trim().is_empty());
+    if content.is_some() { return content; }
+    message.get("reasoning_content").and_then(Value::as_str).map(str::to_string).filter(|s| !s.trim().is_empty())
+}
+
+pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, String> {
+    let config_val = ctx.config();
+    let cfg = OaiCfg::from_value(&config_val);
+    if !cfg.enabled { return Err("oai 插件已停用".into()); }
+    let stored = { let _g = store_lock().lock().unwrap_or_else(|e| e.into_inner()); load(ctx) };
+    let model_spec = params.get("model").and_then(Value::as_str).unwrap_or("").to_string();
+    let endpoint = resolve_endpoint(ctx, &cfg, &stored, &model_spec)?;
+    let mut body = json!({
+        "model": endpoint.model,
+        "messages": params.get("messages").cloned().unwrap_or_else(|| json!([])),
+        "stream": false
+    });
+    if let Some(thinking) = params.get("thinking").and_then(Value::as_str).and_then(normalize_thinking) {
+        if thinking != "off" {
+            let effort = match thinking.as_str() { "xhigh" => "max", other => other };
+            body["reasoning_effort"] = json!(effort);
+        }
+    }
+    if let Some(temp) = params.get("temperature").and_then(Value::as_f64) { body["temperature"] = json!(temp); }
+    if let Some(max) = params.get("max_tokens").and_then(Value::as_u64) { body["max_tokens"] = json!(max); }
+    let url = format!("{}/chat/completions", endpoint.base.trim_end_matches('/'));
+    let headers = json!({
+        "Content-Type": "application/json",
+        "Authorization": format!("Bearer {}", endpoint.key)
+    });
+    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(cfg.request_timeout_ms()).clamp(5_000, 180_000);
+    let resp = ctx.http_request_with_timeout("POST", &url, headers, Some(&body.to_string()), 1024 * 1024, timeout_ms).await
+        .map_err(|e| format!("模型请求失败：{e}"))?;
+    let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
+    let text = resp.get("body").and_then(Value::as_str).unwrap_or("");
+    if !(200..300).contains(&status) {
+        let snippet: String = text.chars().take(160).collect();
+        return Err(format!("模型接口返回 HTTP {status}：{snippet}"));
+    }
+    let parsed: Value = serde_json::from_str(text).map_err(|e| format!("模型响应不是 JSON：{e}"))?;
+    if let Some(err) = parsed.get("error") {
+        return Err(format!("模型接口报错：{}", err.get("message").and_then(Value::as_str).unwrap_or(&err.to_string())));
+    }
+    let answer = extract_text(&parsed).ok_or_else(|| "模型响应里没有可读文本".to_string())?;
+    Ok(json!({
+        "text": answer,
+        "model": match &endpoint.provider { Some(p) => format!("{p}/{}", endpoint.model), None => endpoint.model.clone() },
+        "usage": parsed.get("usage").cloned().unwrap_or(Value::Null)
+    }))
+}
+
+pub async fn list_models_for(ctx: &PluginContext, base: &str, key: &str) -> Result<Vec<String>, String> {
+    let url = format!("{}/models", openai_api_base(base).trim_end_matches('/'));
+    let headers = json!({ "Authorization": format!("Bearer {key}") });
+    let resp = ctx.http_request_with_timeout("GET", &url, headers, None, 512 * 1024, 20_000).await
+        .map_err(|e| format!("请求模型列表失败：{e}"))?;
+    let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
+    if matches!(status, 401 | 403) { return Err(format!("密钥无效（HTTP {status}）")); }
+    if !(200..300).contains(&status) { return Err(format!("HTTP {status}")); }
+    let body = resp.get("body").and_then(Value::as_str).unwrap_or("");
+    let value: Value = serde_json::from_str(body).map_err(|e| format!("模型列表不是 JSON：{e}"))?;
+    let mut models: Vec<String> = value.get("data").and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(|m| m.get("id").and_then(Value::as_str)).map(str::to_string).collect())
+        .unwrap_or_default();
+    models.sort();
+    models.dedup();
+    Ok(models)
+}

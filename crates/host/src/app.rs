@@ -75,7 +75,8 @@ impl App {
         let db = Arc::new(Db::open(&instance.db_path())?);
         let trust = crate::trust::load_trust(&instance)?;
         let index = Arc::new(Index::build(&instance, &state, &config));
-        let max_workers = std::env::var("ACUMEN2_MAX_WORKERS").ok().and_then(|v| v.parse().ok()).unwrap_or(4usize);
+        let default_workers = (state.packages.len().saturating_mul(2)).clamp(16, 128);
+        let max_workers = std::env::var("ACUMEN2_MAX_WORKERS").ok().and_then(|v| v.parse().ok()).unwrap_or(default_workers);
         let idle_ttl = std::env::var("ACUMEN2_IDLE_TTL_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(120_000u64);
         let supervisor = Supervisor::new(instance.logs_dir(), max_workers, idle_ttl);
         let host_sha256 = std::env::current_exe().ok()
