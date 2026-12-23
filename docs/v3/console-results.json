@@ -13,7 +13,7 @@
     {
       "name": "settings.bot_token_set_flag",
       "ok": true,
-      "detail": "[{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url': 'http://127.0.0.1:60047'}]"
+      "detail": "[{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url': 'http://127.0.0.1:51813'}]"
     },
     {
       "name": "settings.paths_and_backups_present",
@@ -38,12 +38,12 @@
     {
       "name": "settings.save_ok",
       "ok": true,
-      "detail": "{'code': 200, 'changed': ['channels', 'command_prefix', 'global_filter', 'instance_name', 'update'], 'backup': '1798044389527-update.toml'}"
+      "detail": "{'code': 200, 'changed': ['channels', 'command_prefix', 'global_filter', 'instance_name', 'update'], 'backup': '1798052093887-update.toml'}"
     },
     {
       "name": "settings.saved_to_disk",
       "ok": true,
-      "detail": "instance_name = \"知微测试\"\ncommand_prefix = [\n    \"!\",\n    \"/\",\n]\n\n[[bots]]\nid = \"mock\"\nenabled = true\nprotocol = \"satori\"\nurl = \"http://127.0.0.1:60047\"\ntoken = \"devtoken\"\nmodule = \"satori_qq\"\n\n[global_f"
+      "detail": "instance_name = \"知微测试\"\ncommand_prefix = [\n    \"!\",\n    \"/\",\n]\n\n[[bots]]\nid = \"mock\"\nenabled = true\nprotocol = \"satori\"\nurl = \"http://127.0.0.1:51813\"\ntoken = \"devtoken\"\nmodule = \"satori_qq\"\n\n[global_f"
     },
     {
       "name": "settings.bot_token_preserved_on_empty",
@@ -53,7 +53,7 @@
     {
       "name": "settings.backup_created_before_save",
       "ok": true,
-      "detail": "1798044389527-update.toml"
+      "detail": "1798052093887-update.toml"
     },
     {
       "name": "settings.live_prefix_reload",
@@ -63,7 +63,7 @@
     {
       "name": "settings.bots_reconnect_live",
       "ok": true,
-      "detail": "[{'adapter': 'satori-qq', 'connected_at': 1798044389, 'endpoint': 'http://127.0.0.1:60047', 'epoch': 2, 'events_live': True, 'last_pong': 1798044389541, 'login_id': 'red:bot-1', 'online': True, 'platform': 'red', 'self_id': 'bot-1'}]"
+      "detail": "[{'adapter': 'satori-qq', 'connected_at': 1798052093, 'endpoint': 'http://127.0.0.1:51813', 'epoch': 2, 'events_live': True, 'last_pong': 1798052093898, 'login_id': 'red:bot-1', 'online': True, 'platform': 'red', 'self_id': 'bot-1'}]"
     },
     {
       "name": "audit.settings_recorded",
@@ -73,12 +73,12 @@
     {
       "name": "backup.detail_redacted",
       "ok": true,
-      "detail": "{'created_at': 1798044389527, 'id': '1798044389527-update.toml', 'reason': 'update', 'size': 641}"
+      "detail": "{'created_at': 1798052093887, 'id': '1798052093887-update.toml', 'reason': 'update', 'size': 787}"
     },
     {
       "name": "backup.diff_shows_changes",
       "ok": true,
-      "detail": "65"
+      "detail": "75"
     },
     {
       "name": "backup.diff_not_expose_secret",
@@ -93,17 +93,17 @@
     {
       "name": "backup.manual_create",
       "ok": true,
-      "detail": "1798044389558-manual.toml"
+      "detail": "1798052093943-manual.toml"
     },
     {
       "name": "backup.restore",
       "ok": true,
-      "detail": "{'code': 200, 'res': {'ok': True, 'reason': 'pre-restore backup created', 'restored': '1798044389527-update.toml'}}"
+      "detail": "{'code': 200, 'res': {'ok': True, 'reason': 'pre-restore backup created', 'restored': '1798052093887-update.toml'}}"
     },
     {
       "name": "backup.pre_restore_saved",
       "ok": true,
-      "detail": "['1798044389561-pre-restore.toml', '1798044389558-manual.toml', '1798044389527-update.toml']"
+      "detail": "['1798052093946-pre-restore.toml', '1798052093943-manual.toml', '1798052093887-update.toml']"
     },
     {
       "name": "backup.restore_hot_reconnect",
@@ -153,7 +153,7 @@
     {
       "name": "logs.api_filtered_shape",
       "ok": true,
-      "detail": "{'files': 1, 'entries': 14}"
+      "detail": "{'files': 2, 'entries': 15}"
     },
     {
       "name": "logs.no_secret_leak",
@@ -193,7 +193,7 @@
     {
       "name": "settings.reconnect",
       "ok": true,
-      "detail": "{'backups': [{'created_at': 1798044389582, 'id': '1798044389582-plugin-echo.toml', 'reason': 'plugin-echo', 'size': 641}, {'created_at': 1798044389561, 'id': '1798044389561-pre-restore.toml', 'reason': 'pre-restore', 'size': 884}, {'created_at': 1798044389558, 'id': '1798044389558-manual.toml', 'reason': 'manual', 'size': 884}, {'created_at': 1798044389527, 'id': '1798044389527-update.toml', 'reason': 'update', 'size': 641}], 'changed': [], 'ok': True, 'reconnected': True, 'settings': {'bots': [{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url"
+      "detail": "{'backups': [{'created_at': 1798052094010, 'id': '1798052094010-plugin-echo.toml', 'reason': 'plugin-echo', 'size': 787}, {'created_at': 1798052093946, 'id': '1798052093946-pre-restore.toml', 'reason': 'pre-restore', 'size': 1030}, {'created_at': 1798052093943, 'id': '1798052093943-manual.toml', 'reason': 'manual', 'size': 1030}, {'created_at': 1798052093887, 'id': '1798052093887-update.toml', 'reason': 'update', 'size': 787}], 'changed': [], 'ok': True, 'reconnected': True, 'settings': {'bots': [{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'u"
     },
     {
       "name": "settings.reconnect_online",
@@ -206,59 +206,154 @@
       "detail": ""
     },
     {
+      "name": "ambient.panel_view",
+      "ok": true,
+      "detail": "['persona', 'self', 'rules', 'voice']"
+    },
+    {
+      "name": "ambient.persona_save",
+      "ok": true,
+      "detail": "(200, {'ok': True, 'result': {'chars': 25, 'file': 'persona.md', 'name': 'persona', 'ok': True}})"
+    },
+    {
+      "name": "ambient.persona_reloaded",
+      "ok": true,
+      "detail": "测试人格 PANEL_PERSONA_d1d9d9"
+    },
+    {
+      "name": "ambient.persona_reset_template",
+      "ok": true,
+      "detail": "(200, {'ok': True, 'result': {'content': '# 你是谁\\n\\n你在群里就是个普通群友，泡久了的那种。\\n\\n不是客服，也不是谁的工具。没人找你的时候你自己刷手机，看到有意思的就插一句，没意思就划过去；一天几百条消息，你大概只回其中几条。\\n\\n你说话直，偶尔损人，被抬杠了也会顶回去；但不记仇，不拿别人的痛处开玩笑。熟人面前随便，生人面前客气，但不热络。遇到自己懂的事会多聊两句，不懂的就听别人说。\\n\\n# 怎么说话\\n\\n- 短。一句能说完就一句，两三个字也行：「？」「啊这」「确实」「离谱」都是完整的话。\\n- 用平时的话。怎么顺口怎么说，别端着，别写书面语。「诚然」「倘若」「何至于」这种词一出口就假。\\n- 有几个顺手的小反应：真没看懂就「？」，觉得巧妙就「有点东西」，准备核实就「我看看」。它们是偶尔蹦出来的口癖，不是句尾装饰，不用每天凑齐；同一个词连着用就像复读机。\\n- 稳定的是分寸和看法，不是固定台词。别每次都用「哈哈 / 确实 / 不是」开头再复述对方一遍，群里正在怎么聊，你就怎么自然接。\\n- 网上聊天那套写法你很熟：「草」「绷不住了」「6」「典」「蚌埠住了」「懂了」顺手就用，一句里最多一个；过气的流行语（yyds、绝绝子）不用。群里有自己的叫法和梗，就跟着群里的叫法走。\\n- 接话像人的几种形状：一个反应（「？」「好怪」）、一句"
+    },
+    {
+      "name": "oai.panel_view",
+      "ok": true,
+      "detail": "{'api_base': 'http://127.0.0.1:38469', 'key_set': True, 'models': ['demo-seed'], 'models_count': 1, 'name': 'demo', 'source': '配置'}"
+    },
+    {
+      "name": "oai.refresh_models",
+      "ok": true,
+      "detail": "{'count': 2, 'latency_ms': 14, 'models': ['demo-a', 'demo-b'], 'name': 'demo', 'ok': True, 'preview': 'demo-a、demo-b'}"
+    },
+    {
+      "name": "oai.models_persisted",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "name": "oai.ping",
+      "ok": true,
+      "detail": "{'count': 2, 'latency_ms': 13, 'models': ['demo-a', 'demo-b'], 'name': 'demo', 'ok': True, 'preview': 'demo-a、demo-b'}"
+    },
+    {
+      "name": "logs.sse_connected",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "name": "logs.sse_pushes_new_line",
+      "ok": true,
+      "detail": "['{\"ok\":true}', '{\"entries\":[{\"file\":\"plugin-host.log\",\"level\":\"info\",\"text\":\"1798052094 SSE_MARKER_line_from_test\"}]}']"
+    },
+    {
+      "name": "power.flags_in_state",
+      "ok": true,
+      "detail": "{'restart_configured': True, 'stop_configured': True}"
+    },
+    {
+      "name": "power.rejects_wrong_confirm",
+      "ok": true,
+      "detail": "(409, 'confirmation text required: 重启知微')"
+    },
+    {
+      "name": "power.restart_scheduled",
+      "ok": true,
+      "detail": "(200, {'action': 'restart', 'ok': True, 'scheduled': True})"
+    },
+    {
+      "name": "power.stop_scheduled",
+      "ok": true,
+      "detail": "(200, {'action': 'stop', 'ok': True, 'scheduled': True})"
+    },
+    {
+      "name": "power.audited",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "ui.audit_all",
       "ok": true,
-      "detail": "{'count': 34, 'failed': {}}"
+      "detail": "{'count': 35, 'failed': {}}"
     },
     {
       "name": "ui.interactive_e2e",
       "ok": true,
-      "detail": "{'count': 11, 'failed': [], 'out': 'nes\":2,\"secret\":false,\"token\":false}\\nPASS e2e.backup_restore_via_ui :: true\\nPASS e2e.logs_filter :: {\"before\":27,\"after\":4}\\nPASS e2e.migrate_verify_ui :: \"未通过(无迁移记录)\"\\nPASS e2e.audit_filter :: {\"before\":9,\"after\":5}\\n{\"ok\":true,\"count\":11,\"failed\":[]}\\n'}"
+      "detail": "{'count': 11, 'failed': [], 'out': 'es\":2,\"secret\":false,\"token\":false}\\nPASS e2e.backup_restore_via_ui :: true\\nPASS e2e.logs_filter :: {\"before\":34,\"after\":4}\\nPASS e2e.migrate_verify_ui :: \"未通过(无迁移记录)\"\\nPASS e2e.audit_filter :: {\"before\":15,\"after\":5}\\n{\"ok\":true,\"count\":11,\"failed\":[]}\\n'}"
     },
     {
       "name": "ui.screenshots_generated",
       "ok": true,
-      "detail": "a/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-logs-dark.png 282048\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-backups-light.png 241992\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-backups-dark.png 243306\n"
+      "detail": "\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-ambient-dark.png 117685\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-oai-light.png 135055\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-oai-dark.png 137458\n"
     },
     {
       "name": "ui.screenshot_config_light",
       "ok": true,
-      "detail": "186203"
+      "detail": "219457"
     },
     {
       "name": "ui.screenshot_config_dark",
       "ok": true,
-      "detail": "190456"
+      "detail": "225357"
     },
     {
       "name": "ui.screenshot_settings_light",
       "ok": true,
-      "detail": "189303"
+      "detail": "188948"
     },
     {
       "name": "ui.screenshot_settings_dark",
       "ok": true,
-      "detail": "191608"
+      "detail": "191326"
     },
     {
       "name": "ui.screenshot_logs_light",
       "ok": true,
-      "detail": "284279"
+      "detail": "275651"
     },
     {
       "name": "ui.screenshot_logs_dark",
       "ok": true,
-      "detail": "282048"
+      "detail": "273937"
     },
     {
       "name": "ui.screenshot_backups_light",
       "ok": true,
-      "detail": "241992"
+      "detail": "239694"
     },
     {
       "name": "ui.screenshot_backups_dark",
       "ok": true,
-      "detail": "243306"
+      "detail": "241172"
+    },
+    {
+      "name": "ui.screenshot_ambient_light",
+      "ok": true,
+      "detail": "115460"
+    },
+    {
+      "name": "ui.screenshot_ambient_dark",
+      "ok": true,
+      "detail": "117685"
+    },
+    {
+      "name": "ui.screenshot_oai_light",
+      "ok": true,
+      "detail": "135055"
+    },
+    {
+      "name": "ui.screenshot_oai_dark",
+      "ok": true,
+      "detail": "137458"
     }
   ]
 }

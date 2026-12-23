@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "gif",
-  "version": "3.0.0",
+  "version": "3.4.0",
   "display_name": "GIF 工具箱",
   "summary": "合成、拆分、缩放、旋转、翻转、变速、倒放、拼图与查看 GIF 信息，最多 256 帧与 3200 万像素",
   "tagline": "动图处理一整套",

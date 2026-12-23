@@ -1,6 +1,7 @@
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
 use chrono::{DateTime, FixedOffset, Timelike};
+use acumen_sdk::Target;
 use serde_json::{json, Map, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -60,23 +61,23 @@ fn list_strings(value: Option<&Value>) -> Vec<String> {
     out
 }
 
-fn all_targets(cfg: &Value) -> Vec<String> {
-    list_strings(cfg.get("targets"))
+fn target_of(cfg: &Value, raw: &str) -> Result<Target, String> {
+    let platform = cfg.get("platform").and_then(Value::as_str).map(str::trim)
+        .filter(|s| !s.is_empty()).unwrap_or("red").to_ascii_lowercase();
+    let raw = raw.trim();
+    let default_kind = if raw.ends_with("@chatroom") { "group" } else { "private" };
+    Target::parse(raw, &platform, default_kind)
 }
 
-fn parse_target(raw: &str) -> (String, Option<String>) {
-    let raw = raw.trim();
-    if let Some(rest) = raw.strip_prefix("group:") {
-        let id = rest.trim().to_string();
-        return (id.clone(), Some(id));
+fn all_targets(cfg: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in list_strings(cfg.get("targets")) {
+        if let Ok(target) = target_of(cfg, &raw) {
+            let key = target.key();
+            if !out.contains(&key) { out.push(key); }
+        }
     }
-    if let Some(rest) = raw.strip_prefix("user:") {
-        return (rest.trim().to_string(), None);
-    }
-    if raw.ends_with("@chatroom") {
-        return (raw.to_string(), Some(raw.to_string()));
-    }
-    (raw.to_string(), None)
+    out
 }
 
 fn hash_hex(seed: &str) -> String {
@@ -97,21 +98,9 @@ fn clip_text(text: &str, limit: usize) -> String {
     out
 }
 
-async fn send_to_target(ctx: &PluginContext, raw: &str, text: &str) -> Result<Value, ProtoError> {
-    let (channel, group) = parse_target(raw);
-    if channel.is_empty() {
-        return Err(ProtoError::new("bad_params", "target is empty"));
-    }
-    let mut params = Map::new();
-    params.insert("text".into(), json!(clip_text(text, 19_000)));
-    params.insert("channel_id".into(), json!(channel));
-    if let Some(group) = group {
-        params.insert("group_id".into(), json!(group));
-    } else {
-        params.insert("user_id".into(), json!(channel));
-    }
-    ctx.call_timeout("send_message", Value::Object(params), SEND_TIMEOUT_MS)
-        .await
+async fn send_to_target(ctx: &PluginContext, cfg: &Value, raw: &str, text: &str) -> Result<Value, ProtoError> {
+    let target = target_of(cfg, raw).map_err(|e| ProtoError::new("bad_params", e))?;
+    ctx.send_to_explicit(&target, &clip_text(text, 19_000), None, "").await
 }
 
 async fn send_reply(
@@ -397,7 +386,7 @@ async fn handle_schedule_tick(ctx: &PluginContext, cfg: &Value, event: &EventEnv
             return;
         }
     };
-    match send_to_target(ctx, &target, &text).await {
+    match send_to_target(ctx, cfg, &target, &text).await {
         Ok(_) => {
             let _ = ctx.kv_set(&slot_key, json!(now)).await;
             remember_report(ctx, "daily", &target, &text).await;
@@ -413,7 +402,7 @@ async fn build_current_report(
     cfg: &Value,
     target: &str,
 ) -> Result<String, ProtoError> {
-    let (channel, _) = parse_target(target);
+    let channel = target_of(cfg, target).map_err(|e| ProtoError::new("bad_params", e))?.channel_id;
     let now = now_secs();
     let since = now - DEFAULT_DAYS * 86400;
     let limit = top_n(cfg);
@@ -436,23 +425,11 @@ impl Plugin for Stats {
             return Ok(());
         }
         for raw in all_targets(&cfg) {
-            let (channel, group) = parse_target(&raw);
-            if channel.is_empty() {
-                continue;
-            }
-            let slot = hash_hex(&raw);
-            let payload = json!({"phase": "report", "target": raw});
-            if let Err(error) = ctx
-                .schedule_set_for(
-                    &format!("hourly-{}", slot),
-                    900,
-                    &channel,
-                    group.as_deref(),
-                    payload,
-                )
-                .await
-            {
-                ctx.log("error", &format!("stats schedule for {raw}: {error}"));
+            let Ok(target) = target_of(&cfg, &raw) else { continue; };
+            let slot = hash_hex(&target.key());
+            let payload = json!({"phase": "report", "target": target.key()});
+            if let Err(error) = ctx.schedule_set_target(&format!("hourly-{}", slot), 900, &target, payload).await {
+                ctx.log("warn", &format!("stats schedule for {} failed: {} ({})", target.masked(), error.code, error.message));
             }
         }
         ctx.log("info", "stats ready");
@@ -560,7 +537,7 @@ impl Plugin for Stats {
                 let mut errors: Vec<String> = Vec::new();
                 for target in &targets {
                     match build_current_report(ctx, &cfg, target).await {
-                        Ok(text) => match send_to_target(ctx, target, &text).await {
+                        Ok(text) => match send_to_target(ctx, &cfg, target, &text).await {
                             Ok(_) => {
                                 sent += 1;
                                 remember_report(ctx, "manual", target, &text).await;

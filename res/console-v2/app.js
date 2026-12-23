@@ -6,7 +6,7 @@
   const token = urlToken || localStorage.getItem('acumen_token') || '';
   const root = document.documentElement;
   const qTab = params.get('tab');
-  const TAB_IDS = ['installed','available','updates','jobs','recovery','config','settings','logs','audit','migrate','backups'];
+  const TAB_IDS = ['installed','available','updates','jobs','recovery','config','settings','logs','audit','migrate','backups','ambient','oai'];
   const store = {
     tab: TAB_IDS.includes(qTab) ? qTab : 'installed', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0,
     doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', failedReceipts: null, failedError: '',
@@ -18,8 +18,11 @@
     auditData: null, auditError: '', auditQuery: '', auditBusy: false,
     migrateData: null, migrateVerify: null, migrateError: '', migrateBusy: false,
     configFilter: 'all', fieldErrors: {},
+    logStream: null, logStreamOn: false, powerConfirm: '', powerBusy: false,
+    ambientData: null, ambientError: '', ambientBusy: false, ambientTab: 'files',
+    oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false,
   };
-  const FORM_TABS = ['config','settings','logs','audit','migrate','backups'];
+  const FORM_TABS = ['config','settings','logs','audit','migrate','backups','ambient','oai'];
   const cnTime = (value, ms = false) => { const n = Number(value || 0); if (!n) return '—'; const d = new Date(ms ? n : n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const monogram = (name, id) => {
@@ -573,7 +576,11 @@
           '<button class="mini-btn" data-action="go-backups">配置备份</button>' +
           '<button class="mini-btn" data-action="go-migrate">迁移与核验</button>' +
           '<button class="mini-btn" data-action="go-logs">实时日志</button></div>' +
-          '<p class="hint-inline" style="margin:10px 0 0">常驻由 runit 与系统看守负责；停止/重启/状态/日志等日常命令见「帮助与指令」或本机快捷指令。Web 控制台不直接终止自身进程，避免与常驻拉起竞争。</p></div>';
+          '<p class="hint-inline" style="margin:10px 0 0">常驻由 runit 与系统看守负责。配置外部启停命令后可在下方直接重启或停止；未配置时请使用 acumen restart / acumen stop。</p></div>' +
+        '<div class="section-head"><h2>服务启停</h2><span>' + (((store.data && store.data.power && (store.data.power.restart_configured || store.data.power.stop_configured))) ? '已配置' : '仅命令行') + '</span></div>' +
+        '<div class="card"><div class="hint-inline">执行前需输入确认文本；重启由外部服务拉起，停止后需在 Termux 执行 acumen start。</div>' +
+        ((store.data && store.data.power && (store.data.power.restart_configured || store.data.power.stop_configured)) ? '<div class="card-actions" style="margin-top:10px">' + (store.data.power.restart_configured ? '<button class="mini-btn" data-action="power-ask" data-power="restart">重启服务</button>' : '') + (store.data.power.stop_configured ? '<button class="mini-btn danger" data-action="power-ask" data-power="stop">停止服务</button>' : '') + '</div>' : '<div class="notice">未配置 ACUMEN_POWER_RESTART_CMD / ACUMEN_POWER_STOP_CMD；请使用命令行 acumen restart / acumen stop。</div>') +
+        (store.powerConfirm ? '<div class="confirm-box"><div class="label">确认' + (store.powerConfirm === 'stop' ? '停止' : '重启') + '知微</div><p class="card-sub">请输入确认文本「<code>' + (store.powerConfirm === 'stop' ? '停止知微' : '重启知微') + '</code>」后继续。</p><input class="input" id="power-confirm" autocomplete="off" placeholder="' + (store.powerConfirm === 'stop' ? '停止知微' : '重启知微') + '"><div class="card-actions"><button class="tonal-btn danger" data-action="power-confirm" data-power="' + store.powerConfirm + '">确认执行</button><button class="tonal-btn outline" data-action="power-cancel">取消</button></div></div>' : '') + '</div>';
     }
     return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">系统设置</div><div class="hint">统一编辑 config.toml；校验通过才落盘，每次保存自动生成备份，可对比与恢复</div></div><button class="mini-btn" data-action="settings-refresh">重新读取</button></div>' +
       (store.settingsError ? '<div class="notice err">' + esc(store.settingsError) + '</div>' : '') +
@@ -646,7 +653,7 @@
       '<select class="input" id="log-file" data-log="file" aria-label="日志来源"><option value="">全部来源</option>' + files.map((f) => '<option value="' + esc(f.name) + '" ' + (store.logFile === f.name ? 'selected' : '') + '>' + esc(f.name.replace(/^plugin-/, '').replace(/\\.log$/, '')) + '</option>').join('') + '</select>' +
       '<button class="mini-btn" data-action="logs-refresh">刷新</button><button class="mini-btn" data-action="logs-copy">复制</button><button class="mini-btn" data-action="logs-export">导出</button></div>' +
       (store.logsError ? '<div class="notice err">' + esc(store.logsError) + '</div>' : '') +
-      '<div class="log-meta"><span id="log-count">' + filteredLogs().length + ' / ' + ((store.logsData.entries || []).length) + ' 条</span><span>共 ' + files.length + ' 个日志文件 · 最近 ' + (store.logsData.returned || 0) + ' 行</span></div>' +
+      '<div class="log-meta"><span id="log-count">' + filteredLogs().length + ' / ' + ((store.logsData.entries || []).length) + ' 条</span><span>共 ' + files.length + ' 个日志文件 · 最近 ' + (store.logsData.returned || 0) + ' 行 · <span id="log-stream-state">' + (store.logStreamOn ? 'SSE 实时推送中' : '轮询回退') + '</span></span></div>' +
       '<div class="log-view" id="log-entries" tabindex="0" aria-label="运行日志列表">' + logEntriesHtml() + '</div></div></div>';
   }
   function auditItemsHtml() {
@@ -726,26 +733,140 @@
       (store.backupsError ? '<div class="notice err">' + esc(store.backupsError) + '</div>' : '') +
       (store.backups === null ? '<div class="empty-inline">正在读取备份…</div>' : (list.length ? '<div class="kv-list">' + list.map((b) => '<div class="backup-item"><div class="backup-meta"><b>' + esc(b.id) + '</b><span>' + esc(cnTime(b.created_at, true)) + ' · ' + esc(b.reason || '') + ' · ' + fmtSize(b.size) + '</span></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="backup-diff" data-id="' + esc(b.id) + '">查看差异</button><button class="mini-btn" data-action="backup-restore" data-id="' + esc(b.id) + '">恢复此备份</button></div></div>').join('') + '</div>' : '<div class="empty-inline">还没有配置备份；首次保存设置或手动备份后会出现在这里</div>')) + '</div>' + detailHtml + '</div>';
   }
+
+  function closeLogStream() {
+    if (store.logStream) { try { store.logStream.close(); } catch {} store.logStream = null; }
+    const was = store.logStreamOn; store.logStreamOn = false;
+    if (was) { const el = $('#log-stream-state'); if (el) el.textContent = '轮询回退'; }
+  }
+  function openLogStream() {
+    if (!store.logFollow || typeof EventSource === 'undefined') return;
+    if (store.logStream) return;
+    const es = new EventSource('/api/logs/stream?t=' + encodeURIComponent(token));
+    store.logStream = es;
+    es.addEventListener('ready', () => {
+      store.logStreamOn = true;
+      const el = $('#log-stream-state'); if (el) el.textContent = 'SSE 实时推送中';
+    });
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data || '{}');
+        const entries = msg.entries || [];
+        if (!entries.length || !store.logsData) return;
+        store.logsData.entries = (store.logsData.entries || []).concat(entries).slice(-4000);
+        store.logsData.returned = store.logsData.entries.length;
+        if (store.tab === 'logs') {
+          if ($('#log-entries')) updateLogView();
+          const box = $('#log-entries');
+          if (box && store.logFollow) box.scrollTop = box.scrollHeight;
+        }
+      } catch {}
+    };
+    es.onerror = () => {
+      store.logStreamOn = false;
+      const el = $('#log-stream-state'); if (el) el.textContent = '连接中断，重连中';
+    };
+  }
+  async function loadAmbient(silent = false) {
+    if (!silent) setBusy(1);
+    try {
+      store.ambientData = await api('/api/plugins/ambient/panel/ambient_console');
+      store.ambientError = '';
+      if (store.tab === 'ambient') render(true);
+    } catch (e) {
+      store.ambientError = e.message || String(e);
+      if (store.tab === 'ambient') render(true);
+    } finally { if (!silent) setBusy(-1); }
+  }
+  function renderAmbient() {
+    const d = store.ambientData;
+    if (!d) return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">角色与记录</div><div class="hint">' + (store.ambientError ? esc(store.ambientError) : '正在读取 ambient 面板…') + '</div></div><button class="mini-btn" data-action="ambient-refresh">重试</button></div></div></div>';
+    const tab = store.ambientTab || 'files';
+    let body = '';
+    if (tab === 'files') {
+      const labels = { persona: '人格 persona.md', self: '本体档案 self.md', rules: '群规 rules.md', voice: '语感 voice.md' };
+      body = '<div class="grid">' + (d.files || []).map((f) => {
+        const id = 'amb-text-' + f.name;
+        return '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">' + esc(labels[f.name] || f.file) + '</div><div class="hint">' + esc(f.file) + ' · 保存后下一条消息立即生效 · 模板 ' + esc(f.template_chars) + ' 字</div></div>' +
+          '<div class="card-actions" style="margin:0"><button class="mini-btn primary" data-action="ambient-save" data-name="' + esc(f.name) + '">保存</button><button class="mini-btn" data-action="ambient-reset" data-name="' + esc(f.name) + '">恢复模板</button></div></div>' +
+          '<textarea class="input mono" id="' + id + '" rows="' + (f.name === 'persona' ? '12' : '7') + '" data-ambient-file="' + esc(f.name) + '" aria-label="' + esc(labels[f.name] || f.file) + '">' + esc(f.content || '') + '</textarea>' +
+          '<div class="hint-inline"><span id="amb-char-' + esc(f.name) + '">' + (f.content || '').length + ' 字</span> · 留空会被拒绝；需要默认内容用「恢复模板」</div></div>';
+      }).join('') + '</div>';
+    } else {
+      const w = d.world || {};
+      const chats = d.chats || [];
+      body = '<div class="card"><div class="section-head" style="margin:0"><h2>世界与身体状态</h2><span>world.json</span></div><div class="info-grid">' +
+        '<div class="info-tile"><b>精力</b><span>' + esc(Number(w.energy || 0).toFixed(2)) + '</span></div>' +
+        '<div class="info-tile"><b>心情</b><span>' + esc(Number(w.mood || 0).toFixed(2)) + '</span></div>' +
+        '<div class="info-tile"><b>天气</b><span>' + esc((w.weather || '—') + (w.temp_c !== undefined ? ' ' + w.temp_c + '°C' : '')) + '</span></div>' +
+        '<div class="info-tile"><b>日期</b><span>' + esc(w.day || '—') + '</span></div>' +
+        '<div class="info-tile"><b>今日发言</b><span>' + esc(w.spoke_today ?? 0) + ' 次</span></div>' +
+        '<div class="info-tile"><b>最近更新</b><span>' + esc(cnTime(w.last_tick)) + '</span></div></div></div>' +
+        '<div class="section-head"><h2>最近搭话记录</h2><span>' + chats.length + ' 个会话</span></div>' +
+        (chats.length ? chats.map((c) => '<details class="card" style="margin-bottom:8px"><summary style="cursor:pointer"><b>' + esc(c.key) + '</b> <span class="hint-inline">最近发言 ' + esc(cnTime(c.last_spoke)) + ' · 记录 ' + ((c.recent || []).length) + ' 条</span></summary>' +
+          ((c.notes || []).length ? '<div class="card-meta" style="margin-top:8px">' + (c.notes || []).map((n) => '<span class="chip">' + esc(n) + '</span>').join('') + '</div>' : '') +
+          '<div class="kv-list" style="margin-top:8px">' + ((c.recent || []).length ? (c.recent || []).map((m) => '<div class="kv-row"><div class="kv-key">' + esc(m.role === 'assistant' ? '知微' : (m.user || '群友')) + ' · ' + esc(cnTime(m.ts)) + '</div><div class="kv-val">' + esc(m.text || '') + '</div></div>').join('') : '<div class="empty-inline">暂无记录</div>') + '</div></details>').join('') : '<div class="card"><div class="empty-inline">还没有搭话记录</div></div>');
+    }
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">角色与记录</div><div class="hint">人设、本体、群规、语感四个文件可直接编辑并热生效；另可查看世界状态与近期搭话记录</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="ambient-refresh">刷新</button><button class="mini-btn" data-action="open-plugin-config" data-id="ambient">编辑 ambient 配置</button></div></div>' +
+      (store.ambientError ? '<div class="notice err">' + esc(store.ambientError) + '</div>' : '') +
+      '<nav class="settings-tabs" role="tablist" aria-label="ambient 分区"><button class="settings-tab" role="tab" aria-selected="' + (tab === 'files') + '" data-action="ambient-tab" data-atab="files">人设与规则</button><button class="settings-tab" role="tab" aria-selected="' + (tab === 'records') + '" data-action="ambient-tab" data-atab="records">世界与记录</button></nav></div>' +
+      '<div style="margin-top:12px">' + body + '</div></div>';
+  }
+  async function loadOai(silent = false) {
+    if (!silent) setBusy(1);
+    try {
+      store.oaiData = await api('/api/plugins/oai/panel/oai_console');
+      store.oaiError = '';
+      if (store.tab === 'oai') render(true);
+    } catch (e) {
+      store.oaiError = e.message || String(e);
+      if (store.tab === 'oai') render(true);
+    } finally { if (!silent) setBusy(-1); }
+  }
+  function renderOai() {
+    const d = store.oaiData;
+    if (!d) return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">AI 供应商与模型</div><div class="hint">' + (store.oaiError ? esc(store.oaiError) : '正在读取 OAI 面板…') + '</div></div><button class="mini-btn" data-action="oai-refresh">重试</button></div></div></div>';
+    const providers = d.providers || [];
+    const cards = providers.map((p) => '<article class="card"><div class="card-row">' + monogram(p.name, p.name) + '<div class="card-main"><h3 class="card-title">' + esc(p.name) + '<span class="chip outline">' + esc(p.source || '') + '</span><span class="chip ' + (p.key_set ? 'ok' : 'err') + '">' + (p.key_set ? '密钥已设置' : '缺少密钥') + '</span></h3>' +
+      '<div class="card-meta"><span class="mono">' + esc(p.api_base || '未设置地址') + '</span><span class="chip">' + esc(p.models_count || 0) + ' 个模型</span></div>' +
+      ((p.models || []).length ? '<p class="card-sub">' + esc((p.models || []).join('、')) + '</p>' : '<p class="card-sub">还没有模型列表，点「拉取模型」或去配置中心补全地址与密钥。</p>') +
+      '<div class="card-actions"><button class="mini-btn" data-action="oai-run" data-op="refresh_models" data-name="' + esc(p.name) + '">拉取模型</button><button class="mini-btn" data-action="oai-run" data-op="ping" data-name="' + esc(p.name) + '">Ping</button></div></div></div></article>').join('');
+    const r = store.oaiResult;
+    let resultHtml = '';
+    if (r) {
+      const rs = r.providers || [];
+      resultHtml = '<div class="section-head"><h2>检测结果</h2><span>' + (r.ok ? '全部通过' : '有失败') + ' · ' + esc(cnTime(r.checked_at)) + '</span></div>' +
+        (rs.length ? rs.map((x) => '<div class="card" style="margin-bottom:8px"><div class="switch-row" style="padding-top:0"><div><div class="label">' + esc(x.name) + '</div><div class="hint">' + (x.ok ? ('模型 ' + x.count + ' 个 · ' + x.latency_ms + ' ms') : esc(x.error || '失败')) + '</div></div><span class="chip ' + (x.ok ? 'ok' : 'err') + '">' + (x.ok ? '正常' : '失败') + '</span></div>' +
+          (x.ok && x.preview ? '<p class="card-sub">' + esc(x.preview) + '</p>' : '') + '</div>').join('') : '<div class="card"><div class="empty-inline">' + esc(r.error || '没有结果') + '</div></div>');
+    }
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">AI 供应商与模型</div><div class="hint">默认模型 ' + esc(d.effective_default_model || d.default_model || '—') + ' · 房间 ' + esc(d.rooms || 0) + ' 间；密钥只显示是否已设置，不回显</div></div><div class="card-actions" style="margin:0"><button class="mini-btn primary" data-action="oai-run" data-op="refresh_models">拉取全部模型</button><button class="mini-btn" data-action="oai-run" data-op="ping">Ping 全部</button><button class="mini-btn" data-action="open-plugin-config" data-id="oai">编辑 OAI 配置</button></div></div>' +
+      (store.oaiError ? '<div class="notice err">' + esc(store.oaiError) + '</div>' : '') + '</div>' +
+      '<div class="grid" style="margin-top:12px">' + (cards || '<div class="empty">还没有配置供应商；点「编辑 OAI 配置」在 providers 里填写 api_base / api_key / models，或使用群里的 oai 指令接入。</div>') + '</div>' + resultHtml + '</div>';
+  }
+
   async function enterTab(tab) {
     if (!TAB_IDS.includes(tab)) return;
     store.tab = tab;
     closeDrawer(false);
+    if (tab !== 'logs') closeLogStream();
     updateDrawerActive();
     render();
     try {
       if (tab === 'recovery') { await loadRecoveryData(); if (store.tab === tab) render(true); }
       else if (tab === 'jobs') { await loadJobsData(); if (store.tab === tab) render(true); }
       else if (tab === 'settings') await loadSettings();
-      else if (tab === 'logs') await loadLogs();
+      else if (tab === 'logs') { await loadLogs(); if (store.logFollow) openLogStream(); }
       else if (tab === 'audit') await loadAudit();
       else if (tab === 'migrate') await loadMigrate(false);
       else if (tab === 'backups') await loadBackups();
+      else if (tab === 'ambient') await loadAmbient(false);
+      else if (tab === 'oai') await loadOai(false);
     } catch (e) { toast(e.message || String(e), true); }
   }
 
   function render(quiet) {
     if (!store.data) { $('#content').innerHTML = '<div class="empty"><strong>无法读取宿主状态</strong>请用运行中的控制台 URL（带 ?t= 口令）打开，或检查宿主日志。</div>'; return; }
-    const html = store.tab === 'installed' ? renderInstalled() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : renderRecovery();
+    const html = store.tab === 'installed' ? renderInstalled() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
     $('#content').classList.toggle('quiet', !!quiet);
     $('#content').innerHTML = html;
     document.querySelectorAll('.nav-item').forEach((b) => {
@@ -756,7 +877,7 @@
     updateDrawerActive();
     renderDrawerFoot();
     const searchRow = document.querySelector('.search-row');
-    if (searchRow) searchRow.hidden = ['settings', 'logs', 'audit', 'migrate', 'backups'].includes(store.tab);
+    if (searchRow) searchRow.hidden = ['settings', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai'].includes(store.tab);
     const searchInput = $('#search');
     if (searchInput) searchInput.placeholder = store.tab === 'config' ? '搜索插件、配置键或说明' : '搜索功能、指令、关键词';
   }
@@ -1371,6 +1492,47 @@
           toast('任务已停用');
           await loadRecoveryData(); await refresh(true);
         } finally { setBusy(-1); }
+      } else if (action === 'ambient-refresh') { await loadAmbient(false);
+      } else if (action === 'ambient-tab') { store.ambientTab = el.dataset.atab || 'files'; render(true);
+      } else if (action === 'ambient-save') {
+        const name = el.dataset.name; const ta = document.getElementById('amb-text-' + name);
+        if (!ta) return;
+        setBusy(1);
+        try {
+          await api('/api/plugins/ambient/panel/ambient_console/action/save_file', { method: 'POST', body: { params: { name, content: ta.value } } });
+          toast(name + '.md 已保存，下一条消息生效');
+          await loadAmbient(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'ambient-reset') {
+        const name = el.dataset.name;
+        if (!window.confirm('确认把 ' + name + '.md 恢复为默认模板？')) return;
+        setBusy(1);
+        try {
+          await api('/api/plugins/ambient/panel/ambient_console/action/reset_file', { method: 'POST', body: { params: { name }, confirm: '恢复模板' } });
+          toast(name + '.md 已恢复模板');
+          await loadAmbient(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'oai-refresh') { await loadOai(false);
+      } else if (action === 'oai-run') {
+        const op = el.dataset.op || 'refresh_models'; const name = el.dataset.name || '';
+        setBusy(1);
+        try {
+          const res = await api('/api/plugins/oai/panel/oai_console/action/' + op, { method: 'POST', body: { params: name ? { name } : {} } });
+          store.oaiResult = res.result || null;
+          await loadOai(true);
+          const okAll = !!(store.oaiResult && store.oaiResult.ok);
+          toast((op === 'ping' ? 'Ping ' : '模型拉取') + (okAll ? '完成' : '有失败'), !okAll);
+        } finally { setBusy(-1); }
+      } else if (action === 'power-ask') { store.powerConfirm = el.dataset.power || ''; render(true);
+      } else if (action === 'power-cancel') { store.powerConfirm = ''; render(true);
+      } else if (action === 'power-confirm') {
+        const actionName = el.dataset.power || ''; const inp = document.getElementById('power-confirm'); const text = ((inp && inp.value) || '').trim();
+        setBusy(1);
+        try {
+          const res = await api('/api/power', { method: 'POST', body: { action: actionName, confirm: text } });
+          toast(res.ok ? ('已安排' + (actionName === 'stop' ? '停止' : '重启')) : '未执行', !res.ok);
+          store.powerConfirm = ''; render(true);
+        } finally { setBusy(-1); }
       } else if (action === 'doctor-refresh') {
         setBusy(1);
         store.doctor = await api('/api/doctor');
@@ -1387,7 +1549,7 @@
     if (sfc) { settingsField(sfc.dataset.sfCheck, sfc.checked); return; }
     const sf = e.target.closest('[data-sf]');
     if (sf) { settingsField(sf.dataset.sf, sf.value); return; }
-    if (e.target.id === 'log-follow') { store.logFollow = e.target.checked; if (store.logFollow) loadLogs(true).catch(() => {}); return; }
+    if (e.target.id === 'log-follow') { store.logFollow = e.target.checked; if (store.logFollow) { loadLogs(true).catch(() => {}); openLogStream(); } else closeLogStream(); return; }
     if (e.target.id === 'log-level') { store.logLevel = e.target.value; updateLogView(); return; }
     if (e.target.id === 'log-file') { store.logFile = e.target.value; updateLogView(); return; }
     const extraChange = e.target.closest('[data-extra]');
@@ -1434,6 +1596,10 @@
       const again = $('#sheet-body [data-help-search]');
       if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch {} }
     }
+  });
+  document.addEventListener('input', (e) => {
+    const ta = e.target.closest && e.target.closest('[data-ambient-file]');
+    if (ta) { const el = document.getElementById('amb-char-' + ta.dataset.ambientFile); if (el) el.textContent = ta.value.length + ' 字'; }
   });
   function updateDraft(el) {
     if (!store.sheet || store.sheet.type !== 'plugin') return;
@@ -1576,6 +1742,6 @@
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     refresh(true).catch(() => {});
-    if (store.tab === 'logs' && store.logFollow && !store.sheet) loadLogs(true).catch(() => {});
+    if (store.tab === 'logs' && store.logFollow && !store.logStreamOn && !store.sheet) loadLogs(true).catch(() => {});
   }, 4000);
 })();

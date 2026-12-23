@@ -1,10 +1,10 @@
 # 知微 V3 Web 控制台、统一配置与日常运维
 
-更新：2026-12-24（3.3.0）。实现：`res/console-v2/`、`crates/host/src/console.rs`、`configapi.rs`、`configcli.rs`、`scripts/v3/{acumen,keeper.sh,shortcuts/}`。
+更新：2026-12-24（3.4.0）。实现：`res/console-v2/`、`crates/host/src/console.rs`、`configapi.rs`、`configcli.rs`、`scripts/v3/{acumen,keeper.sh,shortcuts/}`。
 
 ## 一、信息架构与页面
 
-底部五格主导航（已安装 / 可获取 / 更新 / 任务 / 恢复）保持 M3E 紧凑外壳；左上菜单按钮打开导航抽屉，列出全部目的地（含系统设置、实时日志、审计、迁移核验、配置备份、帮助）。深/浅色、字号三档、减少动效、44px 触控、焦点陷阱与 Esc/下滑关闭（沿用 `scripts/v2/ui_audit.mjs` 34 项）。
+底部五格主导航（已安装 / 可获取 / 更新 / 任务 / 恢复）保持 M3E 紧凑外壳；左上菜单按钮打开导航抽屉，列出全部目的地（含系统设置、实时日志、审计、迁移核验、配置备份、帮助）。深/浅色、字号三档、减少动效、44px 触控、焦点陷阱与 Esc/下滑关闭（沿用 `scripts/v3/ui_audit.mjs` 34 项）。
 
 | 目的地 | 能力 |
 | --- | --- |
@@ -14,11 +14,13 @@
 | 后台任务 | 状态摘要、筛选、取消、重新排队、载荷折叠 |
 | 恢复与诊断 | 宿主/平台/健康、外部连接、worker 进程、调度 p95/丢弃/让路、故障退避、未决/失败回执对账、定时任务、最近日志、迁移命令 |
 | 全部插件配置 | 所有插件配置卡片与错误筛选；一键进入带定位的配置弹层 |
+| 角色与记录 | ambient persona/self/rules/voice 文件网页编辑（保存热生效、留空拒绝、恢复模板确认）；world.json 世界/身体状态与最近搭话记录 |
+| AI 供应商 | OAI 已配置供应商（api_base/密钥是否设置/模型列表，密钥不回显）；单项或全部拉取模型、Ping 连通性与延迟，模型列表持久化；跳转 OAI 配置编辑 |
 | 系统设置 · 全局 | 实例名、指令前缀、TUF 更新源列表/通道/维护窗口/间隔/自动更新、控制台监听与开发资源、主题（跟随系统/浅/深）、字号（标准/大/特大） |
 | 系统设置 · 范围 | 既有 `[channels.*]` 功能黑白名单（每行一个 ID）与全局黑白名单；清空保存会移除功能单独范围 |
 | 系统设置 · 连接 | Satori 连接实时状态、账号增删改（协议/URL/模块/令牌留空保持/启停）、立即重连；保存即重启连接任务 |
-| 系统设置 · 系统 | 实例/配置/数据/日志/备份路径、平台与外部工具诊断、worker 故障、清理诊断缓存、快捷跳转 |
-| 实时日志 | 合并宿主与插件日志、关键词/级别/来源筛选、跟随开关（4s 轮询）、复制、导出；展示前脱敏 |
+| 系统设置 · 系统 | 实例/配置/数据/日志/备份路径、平台与外部工具诊断、worker 故障、清理诊断缓存、快捷跳转、服务启停（确认文本 + /api/power 调度 ACUMEN_POWER_{RESTART,STOP}_CMD 并审计，未配置时提示 CLI） |
+| 实时日志 | 合并宿主与插件日志、关键词/级别/来源筛选、跟随开关（SSE 实时推送 /api/logs/stream，断线重连并在 SSE 不可用时回退轮询）、复制、导出；展示前脱敏 |
 | 审计记录 | 最近 300 条控制面板/配置/备份/恢复/设置动作，本地筛选 |
 | 迁移与核验 | 2.x/1.x 迁移记录摘要、只读核验 checks（运行核验）、CLI 命令与复制、回退注意 |
 | 配置备份 | 每次保存自动备份（保留 40 份）、手动备份、脱敏差异（变更行 +/-）、一键恢复（恢复前自动备份） |
@@ -50,14 +52,14 @@
 
 ## 五、验收与证据
 
-- `tests/v3_console.py`：52/52（`docs/v3/console-results.json`）——设置视图脱敏、非法设置拒绝且无备份、保存/自动备份/热加载/账号重连、备份脱敏与 diff、路径穿越拒绝、恢复与恢复前备份、插件嵌套密钥脱敏/占位保留/未知键/非法类型拒绝、日志与审计筛选、迁移状态/核验、诊断缓存清理；含 CDP `ui_audit` 34/34（`console-ui-audit.json`）与交互 `ui_console_e2e.mjs` 11/11（`console-ui-e2e.json`：配置弹层保存未知键/撤销/恢复默认、设置保存与脏状态、备份差异与 UI 恢复、日志筛选、核验按钮、审计筛选），并生成深浅色截图 `docs/v3/screenshots/console-{config,settings,logs,backups}-{light,dark}.png`。
+- `tests/v3_console.py`：67/67（`docs/v3/console-results.json`）——设置视图脱敏、非法设置拒绝且无备份、保存/自动备份/热加载/账号重连、备份脱敏与 diff、路径穿越拒绝、恢复与恢复前备份、插件嵌套密钥脱敏/占位保留/未知键/非法类型拒绝、日志与审计筛选、迁移状态/核验、诊断缓存清理；含 CDP `ui_audit` 35/35（`console-ui-audit.json`）与交互 `ui_console_e2e.mjs` 11/11（`console-ui-e2e.json`：配置弹层保存未知键/撤销/恢复默认、设置保存与脏状态、备份差异与 UI 恢复、日志筛选、核验按钮、审计筛选），并生成深浅色截图 `docs/v3/screenshots/console-{config,settings,logs,backups,ambient,oai}-{light,dark}.png`。
 - `tests/v3_cli.py`：44/44（`docs/v3/cli-results.json`）——隔离 runit 服务上启动提示、状态/别名、console path/open、日志脱敏、配置 set/show/get/validate/非法拒绝/备份/diff/restore、doctor/verify、wake、重启、runit 强杀后自愈、9 个快捷指令与无内嵌口令检查。
 - root 守护实测：`su -c 'sh /data/adb/service.d/acumen.sh status'` 在岗；`acumen status` 显示 `root 守护：在岗（runit=在 · 唤醒锁=有 · 省电白名单=有）`。
 
 ## 六、仍未补齐（如实记录）
 
-- OAI 高级供应商/模型拉取/连通探测与房间管理面板（当前可编辑全部配置表并热加载；v1 的 `fetch_models/ping` 面板动作未移植）。
-- ambient 人设/自我/规则/声音文件网页编辑器、表情库浏览与世界/复盘子面板（当前人设仍按文件编辑；世界与高峰配置可在高级设置中编辑）。
+- OAI 房间管理与收件箱面板（当前供应商/模型拉取/Ping 已提供；房间创建/删除/历史管理仍用群指令，配置可在「全部插件配置」编辑）。
 - v1 控制台的部分记录类副页（入群欢迎记录/踢人、潜水记录页的自定义图表等）尚未逐一复刻；对应核心动作已由插件声明式面板提供。
-- Web 控制台不提供停止/重启宿主按钮（避免与 runit/root 守护「常驻不自行停止」竞争），统一用 `acumen stop/restart` 或快捷指令；日志为 4s 轮询而非 SSE；V1 配图图库/photoEditor 未迁。
-- 一键安装与 V1→V3 一键升级按用户要求推迟到全部业务与体验对齐后实施；本次只交付 `acumen config` 等日常运维与统一配置能力。
+- V1 配图图库/photoEditor 未迁；ambient 表情库浏览与复盘详细图表未迁（世界状态与搭话记录已可查看，人设文件可编辑）。
+- Web 启停需在服务环境配置 `ACUMEN_POWER_RESTART_CMD` / `ACUMEN_POWER_STOP_CMD`（生产 runit run 脚本应设为 `acumen restart` / `acumen stop`），未配置时按钮给出明确指引；停止后由用户手动 `acumen start` 恢复。
+- 一键安装与 V1→V3 一键升级按用户要求推迟到全部业务与体验对齐后实施。

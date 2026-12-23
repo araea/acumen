@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "stats",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "display_name": "统计",
   "summary": "统计群聊消息总量、用户排行与按日趋势，支持定时昨日日报、可选新闻头条与面板立即发送",
   "tagline": "群聊消息统计与日报",

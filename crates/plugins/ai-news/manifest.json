@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ai_news",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "display_name": "AI 资讯",
   "summary": "定时抓取 RSS/Atom 与 AIHOT 精选资讯，支持卡片图推送、实时快报、日报周报月报、热点榜、模型榜、价格榜、额度重置提醒与引用卡片提取链接",
   "tagline": "定时抓取并推送 AI 资讯",
@@ -176,11 +176,22 @@
       "description": "RSS/Atom 定时摘要间隔"
     },
     {
+      "key": "platform",
+      "label": "旧目标所属平台",
+      "kind": "enum",
+      "default": "red",
+      "choices": [
+        "red",
+        "wechat"
+      ],
+      "description": "仅用于 targets 未写平台以及旧 groups/private_users 的所属平台；推荐在 targets 里写 平台:类型:ID"
+    },
+    {
       "key": "targets",
       "label": "推送目标",
       "kind": "list",
       "default": [],
-      "description": "会话 ID 列表；group:xxx 或 user:xxx 指定类型"
+      "description": "显式目标列表：平台:类型:ID（如 red:group:175131947、wechat:private:wxid_xxx），末尾 |登录ID 可绑定账号；兼容 group:xxx / user:xxx（用 platform 配置项）"
     },
     {
       "key": "feeds",
@@ -366,7 +377,7 @@
       "label": "推送群组",
       "kind": "list",
       "default": [],
-      "description": "自动推送启用的群号列表",
+      "description": "自动推送启用的群号列表（旧配置；所属平台取 platform 项，建议改用 targets 显式写法）",
       "advanced": true
     },
     {
@@ -374,7 +385,7 @@
       "label": "私聊推送对象",
       "kind": "list",
       "default": [],
-      "description": "接收推送的私聊用户列表",
+      "description": "接收推送的私聊用户列表（旧配置；所属平台取 platform 项，建议改用 targets 显式写法）",
       "advanced": true
     },
     {

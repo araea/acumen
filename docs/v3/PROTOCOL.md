@@ -44,7 +44,10 @@
 
 所有服务调用参数携带当前授权 `token`（v3 参考实现把 `token` 放入 `params.token`）。宿主按授权复核权限、账号、群/渠道与目标范围。常用方法：
 
-- 消息：`send_message`（`text`/`content`、可选 `channel_id/group_id/user_id/reply_to/op_id`；返回回执对象含 `receipt_id,status,message_ids`）、`send_file`、`message_get`、`recall_message`、`group_action`。
+- 消息：`send_message`（`text`/`content`、可选 `channel_id/group_id/user_id/target_type/platform/login_id/adapter/reply_to/op_id`；返回回执对象含 `receipt_id,status,message_ids,login_id,platform`）、`send_file`、`message_get`、`recall_message`、`group_action`。
+  - 显式目标：`platform`（如 `red`/`wechat`）+ `target_type`（`group`/`private`）+ 平台内 `channel_id`；`group_id`/`user_id` 与 `target_type` 冲突报 `bad_params`。
+  - 账号解析：可选 `login_id` 或 `platform`(+ `adapter`) 必须唯一解析到在线连接；缺失/多账号歧义/离线/平台冲突分别报 `target_platform_required`/`ambiguous_target`/`not_connected`/`bad_params`，绝不跨平台兜底或从最近会话猜测。事件上下文回复可省略（沿用当前授权登录）；后台任务/定时任务必须在绑定上下文中显式给出。
+  - 定时任务：`schedule_set` 接收 `platform/adapter/login_id` 并持久化到 `tasks` 表；调度 tick 只按任务绑定的 `login_id` 或 `platform(+adapter)` 解析唯一在线连接，解析失败跳过并记录 `last_error`，不向其它平台发送。
 - 查询：`history_query`、`stats_query`、`activity_query`、`text_corpus`、`member_get`、`member_list`、`receipt_get`、`receipt_reconcile`。
 - 状态：`kv_get/kv_set/kv_del`、`schedule_set/schedule_once/schedule_cancel`、`matcher_wait/matcher_submit/matcher_cancel`。
 - 外部与服务：`http_get/http_request/http_download`（私网地址需显式 `ACUMEN2_ALLOW_PRIVATE_HTTP=1`）、`service_call`（需要 `service` 权限且在清单 `uses` 中声明，不能调用自己，回环检测）、`help_catalog`、`features_list`、`notify`、`screenshot`、`resource_open/read/close`、`log`。

@@ -883,6 +883,111 @@ impl Plugin for Oai {
         Err(ProtoError::new("unsupported", format!("oai job kind {} not supported", job.kind)))
     }
 
+    async fn on_panel_view(&self, ctx: &PluginContext, panel: &str, _params: Value) -> Result<Value, ProtoError> {
+        if panel != "oai_console" { return Ok(json!({})); }
+        let cfg = OaiCfg::from_value(&ctx.config());
+        let stored = { let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) };
+        let mut providers: Vec<Value> = Vec::new();
+        let mut names: Vec<(String, String)> = Vec::new();
+        if !stored.api_base.trim().is_empty() || !stored.api_key.trim().is_empty() {
+            names.push(("默认接口".into(), "指令接入".into()));
+        }
+        for name in cfg.providers.keys() { names.push((name.clone(), "配置".into())); }
+        for name in stored.local_providers.keys() {
+            if !names.iter().any(|(n, _)| n == name) { names.push((name.clone(), "指令接入".into())); }
+        }
+        names.sort_by(|a, b| a.0.cmp(&b.0));
+        for (name, source) in names {
+            let (base, key_set) = if name == "默认接口" {
+                (stored.api_base.clone(), !stored.api_key.trim().is_empty())
+            } else if let Some(local) = stored.local_providers.get(&name) {
+                (if local.api_base.trim().is_empty() { cfg.providers.get(&name).map(|p| p.api_base.clone()).unwrap_or_default() } else { local.api_base.clone() },
+                 !local.api_key.trim().is_empty() || cfg.providers.get(&name).is_some_and(|p| !p.api_key.trim().is_empty()))
+            } else if let Some(entry) = cfg.providers.get(&name) {
+                (entry.api_base.clone(), !entry.api_key.trim().is_empty())
+            } else { (String::new(), false) };
+            let models: Vec<String> = stored.provider_models.get(&name).cloned()
+                .or_else(|| stored.local_providers.get(&name).map(|l| l.models.clone()))
+                .or_else(|| cfg.providers.get(&name).map(|p| p.models.clone()))
+                .unwrap_or_default();
+            providers.push(json!({
+                "name": name, "source": source, "api_base": base, "key_set": key_set,
+                "models_count": models.len(), "models": models.iter().take(40).cloned().collect::<Vec<_>>(),
+            }));
+        }
+        let default_model = state::effective_default_model(&cfg, &stored);
+        Ok(json!({
+            "providers": providers, "default_model": stored.default_model, "effective_default_model": default_model,
+            "configured": !providers.is_empty(), "rooms": stored.agents.len(),
+            "room_names": stored.agents.iter().map(|a| a.name.clone()).collect::<Vec<_>>(),
+        }))
+    }
+
+    async fn on_panel_action(&self, ctx: &PluginContext, panel: &str, action: &str, params: Value) -> Result<Value, ProtoError> {
+        if panel != "oai_console" { return Err(ProtoError::new("not_found", "unknown panel")); }
+        if action != "refresh_models" && action != "ping" {
+            return Err(ProtoError::new("unknown_action", format!("unknown action {action}")));
+        }
+        let only = params.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let cfg = OaiCfg::from_value(&ctx.config());
+        let stored = { let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) };
+        let mut targets: std::collections::BTreeMap<String, (String, String)> = std::collections::BTreeMap::new();
+        if !stored.api_base.trim().is_empty() && !stored.api_key.trim().is_empty() {
+            targets.insert("默认接口".into(), (stored.api_base.clone(), stored.api_key.clone()));
+        }
+        for (name, entry) in &cfg.providers {
+            if !entry.api_base.trim().is_empty() && !entry.api_key.trim().is_empty() {
+                targets.insert(name.clone(), (entry.api_base.clone(), entry.api_key.clone()));
+            }
+        }
+        for (name, local) in &stored.local_providers {
+            if !local.api_base.trim().is_empty() && !local.api_key.trim().is_empty() {
+                targets.insert(name.clone(), (local.api_base.clone(), local.api_key.clone()));
+            }
+        }
+        let selected: Vec<(String, String, String)> = targets.into_iter()
+            .filter(|(name, _)| only.is_empty() || name == &only)
+            .map(|(name, (base, key))| (name, base, key))
+            .collect();
+        if selected.is_empty() {
+            return Ok(json!({"ok": false, "action": action, "error": if only.is_empty() { "尚未配置任何模型接口".to_string() } else { format!("未找到供应商 {only} 或缺少地址/密钥") }, "providers": []}));
+        }
+        let mut results: Vec<Value> = Vec::new();
+        let mut fetched: Vec<(String, Vec<String>)> = Vec::new();
+        let mut all_ok = true;
+        for (name, base, key) in selected {
+            let started = std::time::Instant::now();
+            match state::list_models_for(ctx, &base, &key).await {
+                Ok(models) => {
+                    let latency = started.elapsed().as_millis() as u64;
+                    results.push(json!({
+                        "name": name, "ok": true, "latency_ms": latency, "count": models.len(),
+                        "models": models.iter().take(80).cloned().collect::<Vec<_>>(),
+                        "preview": if models.is_empty() { "（无模型）".to_string() } else { models.iter().take(12).cloned().collect::<Vec<_>>().join("、") },
+                    }));
+                    fetched.push((name, models));
+                }
+                Err(error) => {
+                    all_ok = false;
+                    results.push(json!({"name": name, "ok": false, "latency_ms": started.elapsed().as_millis() as u64, "error": error}));
+                }
+            }
+        }
+        if action == "refresh_models" && !fetched.is_empty() {
+            let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let mut latest = state::load(ctx);
+            for (name, models) in fetched {
+                if name == "默认接口" { latest.models = models; }
+                else { latest.provider_models.insert(name, models); }
+            }
+            let _ = state::save(ctx, &latest);
+        }
+        if action == "refresh_models" || action == "ping" {
+            ctx.log("info", &format!("oai panel {action} checked {} provider(s), ok={all_ok}", results.len()));
+        }
+        Ok(json!({"ok": all_ok, "action": action, "checked_at": chrono::Utc::now().timestamp(), "providers": results}))
+    }
+
     async fn on_service(&self, ctx: &PluginContext, service: &str, method: &str, params: Value) -> Result<Value, ProtoError> {
         if service != "oai" {
             return Err(ProtoError::new("unsupported", format!("service {service} not supported")));

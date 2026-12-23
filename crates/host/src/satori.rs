@@ -41,7 +41,6 @@ pub struct Connection {
 
 pub struct SatoriManager {
     pub connections: RwLock<HashMap<String, Arc<Connection>>>,
-    pub channel_routes: RwLock<HashMap<String, String>>,
     pub http: reqwest::Client,
     pub total_connects: AtomicU64,
     pub total_events: AtomicU64,
@@ -56,7 +55,6 @@ impl SatoriManager {
             .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             connections: RwLock::new(HashMap::new()),
-            channel_routes: RwLock::new(HashMap::new()),
             http,
             total_connects: AtomicU64::new(0),
             total_events: AtomicU64::new(0),
@@ -98,7 +96,6 @@ impl SatoriManager {
         let tasks: Vec<_> = self.bot_tasks.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
         for task in tasks { task.abort(); }
         self.connections.write().unwrap_or_else(|e| e.into_inner()).clear();
-        self.channel_routes.write().unwrap_or_else(|e| e.into_inner()).clear();
         app.log_line("satori connections restarting");
         self.spawn_bots(app);
     }
@@ -112,7 +109,6 @@ impl SatoriManager {
         })).collect();
         json!({
             "connections": connections,
-            "channel_routes": self.channel_routes.read().unwrap().clone(),
             "total_connects": self.total_connects.load(Ordering::Relaxed),
             "total_events": self.total_events.load(Ordering::Relaxed),
             "last_event_at": self.last_event_at.load(Ordering::Relaxed),
@@ -121,6 +117,48 @@ impl SatoriManager {
 }
 
 impl SatoriManager {
+    /// 显式绑定发送账号：只按 login_id 或 platform(+adapter) 解析，不在多个账号/平台间猜测。
+    /// 返回 (错误码, 错误信息)，供宿主服务转成 ProtoError。
+    pub fn resolve_connection(&self, platform: &str, adapter: &str, login_id: &str) -> Result<Arc<Connection>, (&'static str, String)> {
+        let map = self.connections.read().unwrap_or_else(|e| e.into_inner());
+        if !login_id.is_empty() {
+            let conn = map.get(login_id).cloned().ok_or(("not_connected", format!("login {login_id} is not connected")))?;
+            if !platform.is_empty() && conn.platform != platform {
+                return Err(("bad_params", format!("login {login_id} belongs to platform {}, not {platform}", conn.platform)));
+            }
+            if !adapter.is_empty() && conn.adapter != adapter {
+                return Err(("bad_params", format!("login {login_id} uses adapter {}, not {adapter}", conn.adapter)));
+            }
+            if !conn.online.load(Ordering::Relaxed) && !conn.events_live.load(Ordering::Relaxed) {
+                return Err(("not_connected", format!("login {login_id} is offline")));
+            }
+            return Ok(conn);
+        }
+        if platform.is_empty() {
+            return Err(("target_platform_required", "explicit platform or login_id required".into()));
+        }
+        let mut live: Vec<Arc<Connection>> = map.values()
+            .filter(|c| c.platform == platform
+                && (adapter.is_empty() || c.adapter == adapter)
+                && (c.online.load(Ordering::Relaxed) || c.events_live.load(Ordering::Relaxed)))
+            .cloned()
+            .collect();
+        live.sort_by(|a, b| a.login_id.cmp(&b.login_id));
+        if live.is_empty() {
+            return Err(("not_connected", format!("no connected login for platform {platform}")));
+        }
+        if live.len() > 1 {
+            let names: Vec<&str> = live.iter().map(|c| c.login_id.as_str()).collect();
+            return Err(("ambiguous_target", format!("multiple connected logins for platform {platform}: {}; bind explicit login_id", names.join(", "))));
+        }
+        Ok(live.remove(0))
+    }
+
+    /// 按 login_id 取连接（不要求在线）：调度登记时可先绑定已知账号。
+    pub fn lookup_connection(&self, login_id: &str) -> Option<Arc<Connection>> {
+        self.connections.read().unwrap_or_else(|e| e.into_inner()).get(login_id).cloned()
+    }
+
     fn post_request(&self, conn: &Connection, method: &str) -> reqwest::RequestBuilder {
         let url = format!("{}/v1/{}", conn.endpoint.trim_end_matches('/'), method);
         let mut req = self.http.post(url)
@@ -658,9 +696,6 @@ async fn run_session(app: &Arc<App>, manager: &Arc<SatoriManager>, conn: &Arc<Co
                                     session_sn.insert(ev_login, sn);
                                 }
                                 let event = normalize_event(body, conn, session_tag);
-                                if !event.channel_id.is_empty() {
-                                    manager.channel_routes.write().unwrap().insert(event.channel_id.clone(), event.login_id.clone());
-                                }
                                 manager.total_events.fetch_add(1, Ordering::Relaxed);
                                 manager.last_event_at.store(now_ms(), Ordering::Relaxed);
                                 if let Some(tx) = app.event_tx.lock().unwrap().clone() {
@@ -693,3 +728,50 @@ async fn run_session(app: &Arc<App>, manager: &Arc<SatoriManager>, conn: &Arc<Co
         }
     }
 }
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::*;
+
+    fn conn(platform: &str, adapter: &str, id: &str, self_id: &str, online: bool) -> Arc<Connection> {
+        Arc::new(Connection {
+            login_id: id.to_string(), platform: platform.to_string(), adapter: adapter.to_string(),
+            self_id: self_id.to_string(), endpoint: "http://127.0.0.1:1".into(), token: String::new(),
+            online: AtomicBool::new(online), events_live: AtomicBool::new(online),
+            connected_at: AtomicU64::new(1), last_pong: AtomicU64::new(1), epoch: AtomicU64::new(1),
+            tx: Mutex::new(None),
+        })
+    }
+
+    fn manager() -> SatoriManager {
+        let m = SatoriManager::new();
+        {
+            let mut map = m.connections.write().unwrap();
+            map.insert("red:1".into(), conn("red", "satori-qq", "red:1", "1", true));
+            map.insert("red:2".into(), conn("red", "satori-qq2", "red:2", "2", true));
+            map.insert("wechat:w1".into(), conn("wechat", "satori-wx", "wechat:w1", "w1", false));
+        }
+        m
+    }
+
+    #[test]
+    fn resolve_never_guesses_between_accounts() {
+        let m = manager();
+        assert_eq!(m.resolve_connection("red", "", "").err().unwrap().0, "ambiguous_target");
+        assert_eq!(m.resolve_connection("", "", "").err().unwrap().0, "target_platform_required");
+        assert_eq!(m.resolve_connection("wechat", "", "").err().unwrap().0, "not_connected");
+        assert_eq!(m.resolve_connection("myspace", "", "").err().unwrap().0, "not_connected");
+        assert_eq!(m.resolve_connection("", "", "red:999").err().unwrap().0, "not_connected");
+        assert_eq!(m.resolve_connection("wechat", "", "red:1").err().unwrap().0, "bad_params");
+        assert_eq!(m.resolve_connection("red", "satori-wx", "red:1").err().unwrap().0, "bad_params");
+    }
+
+    #[test]
+    fn resolve_accepts_explicit_unique_bindings() {
+        let m = manager();
+        assert_eq!(m.resolve_connection("red", "satori-qq", "").unwrap().login_id, "red:1");
+        assert_eq!(m.resolve_connection("", "", "red:2").unwrap().login_id, "red:2");
+        assert_eq!(m.resolve_connection("red", "", "red:1").unwrap().self_id, "1");
+    }
+}
+

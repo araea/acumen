@@ -772,7 +772,16 @@ impl Supervisor {
             if worker.version == entry.version && worker.dir == entry.dir {
                 let changed = *worker.config.read().unwrap() != entry.config;
                 if changed {
-                    match worker.call("config_update", json!({"config": entry.config}), 5000).await {
+                    let token = app.create_grant(crate::app::Grant {
+                        feature: worker.feature.clone(), package_id: worker.package_id.clone(), worker_id: worker.worker_id,
+                        generation: worker.generation, login_id: String::new(), platform: String::new(), adapter: String::new(),
+                        self_id: String::new(), channel_id: String::new(), group_id: None, actor: acumen_sdk::Actor::default(),
+                        event_id: "config_update".into(), topic: "init".into(), trigger_message_id: String::new(),
+                        allowed_targets: Vec::new(), created_at: crate::util::now_secs() as u64, job_id: None, deadline_at_ms: 0,
+                    });
+                    let update_result = worker.call("config_update", json!({"token": token, "config": entry.config}), 5000).await;
+                    app.revoke_grant(&token);
+                    match update_result {
                         Ok(_) => {
                             *worker.config.write().unwrap() = entry.config.clone();
                             append_log(&self.log_dir, &feature, "config updated in place");

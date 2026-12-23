@@ -201,6 +201,9 @@ async fn v1_message_create(
             String::new()
         }
     };
+    if fault == "bad_request" {
+        return (StatusCode::BAD_REQUEST, Json(json!({"code": "invalid_request", "message": "invalid channel_id"}))).into_response();
+    }
     if fault == "error_before_record" {
         return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "injected failure before record"}))).into_response();
     }

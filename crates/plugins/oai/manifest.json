@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "display_name": "AI 房间与模型接入",
   "summary": "多房间 AI 对话：可配置供应商接入、房间历史与模型/思考/提示词管理；向搭话插件提供统一模型调用服务",
   "tagline": "给群聊开几间 AI 房间",
@@ -314,7 +314,30 @@
       "filter": {}
     }
   ],
-  "panels": [],
+  "panels": [
+    {
+      "id": "oai_console",
+      "title": "供应商与模型",
+      "kind": "declarative",
+      "description": "查看已配置供应商、拉取模型列表并测试连通性；密钥只显示是否已设置",
+      "actions": [
+        {
+          "id": "refresh_models",
+          "label": "拉取模型列表",
+          "method": "refresh_models",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "ping",
+          "label": "Ping 连通性",
+          "method": "ping",
+          "confirm": "",
+          "dangerous": false
+        }
+      ]
+    }
+  ],
   "resources": [],
   "entry": "bin/acumen-oai",
   "config_version": 1,

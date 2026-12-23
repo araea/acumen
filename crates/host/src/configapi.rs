@@ -523,7 +523,7 @@ pub struct LogsQuery {
     pub level: String,
 }
 
-fn line_level(line: &str) -> &'static str {
+pub(crate) fn line_level(line: &str) -> &'static str {
     let lower = line.to_ascii_lowercase();
     if lower.contains("error") || lower.contains("failed") || lower.contains("panic") { "error" }
     else if lower.contains("warn") { "warn" }

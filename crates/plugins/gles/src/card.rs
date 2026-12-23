@@ -927,8 +927,9 @@ body{width:608px}
 .meta b{font-weight:700;color:var(--md-sys-color-on-surface-variant)}
 
 /* —— 漆色胶囊与件别 ——
-   与远天排序台 5.3.1 零件汇总同形：色名文字是主识别，色点与同系浅底/描边辅助分辨。
-   基础版：圆形漆点 + 实线胶囊；杠P：方形漆点 + 中性方形「杠P」标记；
+   色名文字是主识别，色点与同系浅底/描边辅助分辨。黑色基础版与黑色杠P
+   不能只靠相近色值：基础版是圆形漆点 + 实线胶囊；杠P 同时叠加
+   ① 斜纹漆点（方形）+ ② 斜纹底纹胶囊 + ③ 高对比主色「杠P」字标 + ④ 行底浅主色带。
    试装：菱形漆点 + 虚线胶囊 + 虚线「试装」标记。 */
 .paint{display:inline-flex;align-items:center;gap:4px;flex:none;max-width:100%;
   padding:1px 7px 1px 6px;border:1px solid;border-radius:var(--md-shape-full);
@@ -954,11 +955,20 @@ body{width:608px}
 .paint[data-swatch="瓦当绿"]{--paint:var(--md-paint-eave-green)}
 .paint[data-swatch="碧霄蓝"]{--paint:var(--md-paint-azure-blue)}
 .paint[data-swatch="激情红"]{--paint:var(--md-paint-passion-red)}
-.paint[data-variant="p"]{box-shadow:inset 0 0 0 1px
-  color-mix(in oklab,var(--paint) 28%,transparent)}
-.paint[data-variant="p"]::before{border-radius:3px;
-  background:linear-gradient(135deg,var(--paint) 58%,
-    color-mix(in oklab,var(--paint) 82%,var(--md-sys-color-on-surface)))}
+.paint[data-variant="p"]{border-width:1.5px;
+  border-color:color-mix(in oklab,var(--paint) 64%,var(--md-sys-color-primary) 36%);
+  background:
+    repeating-linear-gradient(135deg, transparent 0 3px,
+      color-mix(in oklab,var(--paint) 22%,transparent) 3px 5px),
+    color-mix(in oklab,var(--paint) 18%,var(--md-sys-color-surface-container-lowest));
+  box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--md-sys-color-primary) 34%,transparent)}
+.paint[data-variant="p"]::before{border-radius:2px;width:.76em;height:.76em;
+  background:
+    repeating-linear-gradient(135deg, color-mix(in oklab,white 78%,transparent) 0 1.5px,
+      transparent 1.5px 4px),
+    var(--paint);
+  box-shadow:0 0 0 1px var(--md-sys-color-on-surface),
+    inset 0 0 0 1px color-mix(in oklab,var(--paint) 70%,var(--md-sys-color-on-surface))}
 .paint[data-variant="trial"]{border-style:dashed;
   border-color:color-mix(in oklab,var(--md-sys-color-tertiary) 52%,var(--md-sys-color-outline-variant))}
 .paint[data-variant="trial"]::before{width:.64em;height:.64em;border-radius:2px;transform:rotate(45deg)}
@@ -969,6 +979,11 @@ body{width:608px}
   background:color-mix(in oklab,var(--md-sys-color-surface-container-high) 72%,transparent);
   color:var(--md-sys-color-on-surface-variant);font-family:var(--md-font-mono);
   font-size:10px;font-weight:800;line-height:1.25;white-space:nowrap}
+.vmark[data-variant="p"]{min-height:17px;padding:0 6px;border-radius:5px;
+  border:1px solid var(--md-sys-color-primary);
+  background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);
+  font-family:var(--md-font-sans);font-size:10.5px;font-weight:900;letter-spacing:.03em;
+  box-shadow:0 0 0 1px color-mix(in oklab,var(--md-sys-color-surface-container-lowest) 88%,transparent)}
 .vmark[data-variant="trial"]{border-style:dashed;border-radius:var(--md-shape-full);
   border-color:color-mix(in oklab,var(--md-sys-color-tertiary) 46%,var(--md-sys-color-outline-variant));
   background:color-mix(in oklab,var(--md-sys-color-tertiary-container) 58%,var(--md-sys-color-surface-container-lowest));
@@ -980,6 +995,15 @@ body{width:608px}
   background:color-mix(in oklab,var(--md-sys-color-surface-container-high) 76%,transparent);
   color:var(--md-sys-color-on-surface-variant);font-size:11px;line-height:1.4;
   font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.vcount[data-variant="p"]{gap:4px;font-weight:800;
+  border-color:color-mix(in oklab,var(--md-sys-color-primary) 56%,var(--md-sys-color-outline-variant));
+  background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container)}
+.vcount[data-variant="p"]::before{content:"";flex:none;width:8px;height:8px;border-radius:2px;
+  background:repeating-linear-gradient(135deg,
+    color-mix(in oklab,var(--md-sys-color-on-primary-container) 82%,transparent) 0 1.4px,
+    transparent 1.4px 3.6px),
+    color-mix(in oklab,var(--md-paint-highlight-black) 88%,var(--md-sys-color-on-surface));
+  border:1px solid var(--md-sys-color-primary)}
 .vcount[data-variant="trial"]{border-style:dashed;border-radius:var(--md-shape-full);
   border-color:color-mix(in oklab,var(--md-sys-color-tertiary) 46%,var(--md-sys-color-outline-variant));
   background:color-mix(in oklab,var(--md-sys-color-tertiary-container) 58%,var(--md-sys-color-surface-container-lowest));
@@ -1083,7 +1107,14 @@ body{width:608px}
 .rk-cell[data-paint="瓦当绿"]{--rk-paint:var(--md-paint-eave-green)}
 .rk-cell[data-paint="碧霄蓝"]{--rk-paint:var(--md-paint-azure-blue)}
 .rk-cell[data-paint="激情红"]{--rk-paint:var(--md-paint-passion-red)}
-.rk-cell[data-variant="p"] .rk-tag::after{content:" · P"}
+.rk-cell[data-variant="p"]{box-shadow:inset 0 0 0 1.5px var(--md-sys-color-primary);
+  background:
+    repeating-linear-gradient(135deg, transparent 0 3px,
+      color-mix(in oklab,var(--md-sys-color-primary) 16%,transparent) 3px 5px),
+    color-mix(in oklab,var(--rk-paint,var(--md-sys-color-outline)) 24%,var(--md-sys-color-surface-container-lowest))}
+.rk-cell[data-variant="p"] .rk-tag{padding:0 2px;border-radius:2px;font-weight:900;
+  background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary)}
+.rk-cell[data-variant="p"] .rk-tag::after{content:" P";font-weight:900}
 .rk-cell[data-variant="trial"] .rk-tag::after{content:" · 试"}
 
 /* ==================== 新单速递 ==================== */
@@ -1152,8 +1183,15 @@ body{width:608px}
   letter-spacing:.01em;color:var(--md-sys-color-on-surface-variant);opacity:.82;
   white-space:nowrap}
 .opart .side{line-height:1.5}
-.opart .paint{font-size:0.62rem;gap:2px;padding:1px 4px}
+.opart .paint{font-size:0.6rem;gap:2px;padding:1px 4px 1px 3px}
+.opart .paint[data-variant="p"]{padding-right:5px;border-width:1px}
 .opart .vmark{padding:0 3px}
+.opart .vmark[data-variant="p"]{font-size:10px;line-height:1.25;padding:0 4px;min-height:15px;border-radius:4px}
+.oitem.is-p,.row.is-p{background:linear-gradient(90deg,
+  color-mix(in oklab,var(--md-sys-color-primary) 11%,transparent), transparent 78%);
+  border-radius:6px}
+.oitem.is-p .opart .code,.row.is-p .code{color:var(--md-sys-color-on-primary-container)}
+.oitem.is-trial .opart .code,.row.is-trial .code{color:var(--md-sys-color-on-tertiary-container)}
 .oqty{display:flex;align-items:baseline;justify-content:center;justify-self:center;gap:2px;
   min-width:32px;padding:0 5px;border-radius:var(--md-shape-s);
   background:color-mix(in srgb, var(--md-sys-color-primary-container) 58%, transparent);
@@ -1286,8 +1324,9 @@ fn groups_html(card: &Card) -> (String, usize) {
             let (paint, variant) = item_style(item, &group.name);
             let paint = paint_html(paint.as_ref(), variant);
             let mark = variant_mark_html(variant);
+            let row_class = match variant { Some(Variant::P) => "row is-p", Some(Variant::Trial) => "row is-trial", None => "row" };
             body.push_str(&format!(
-                r#"<div class="row"><div class="who"><b class="code">{}</b>{side}{paint}{mark}</div><div class="qty">{}</div><div class="meta">{}</div></div>"#,
+                r#"<div class="{row_class}"><div class="who"><b class="code">{}</b>{side}{paint}{mark}</div><div class="qty">{}</div><div class="meta">{}</div></div>"#,
                 esc(&item.key),
                 esc(&item.quantity_text),
                 item_meta(item),
@@ -2236,14 +2275,15 @@ fn order_section_html(section: &ParsedSection, view: &OrderView, guide_html: &st
         } else {
             format!(r#"<div class="oqty">{}</div>"#, qty_html(&item.quantity))
         };
+        let item_class = match variant { Some(Variant::P) => "oitem is-p", Some(Variant::Trial) => "oitem is-trial", None => "oitem" };
         if delivery {
             rows.push_str(&format!(
-                r#"<li class="oitem"><div class="oline dline">{part}{qty}</div></li>"#
+                r#"<li class="{item_class}"><div class="oline dline">{part}{qty}</div></li>"#
             ));
         } else {
             let address = format!(r#"<div class="oaddr">{}</div>"#, address_html(&item.address));
             rows.push_str(&format!(
-                r#"<li class="oitem"><div class="oline">{part}{qty}{address}</div></li>"#
+                r#"<li class="{item_class}"><div class="oline">{part}{qty}{address}</div></li>"#
             ));
         }
     }
@@ -3339,4 +3379,73 @@ mod tests {
                 .expect("写图");
         }
     }
+    #[test]
+    fn order_card_distinguishes_black_base_and_black_p() {
+        let view = OrderView {
+            kind: "board".into(),
+            supplier: "物产".into(),
+            part: "雾灯".into(),
+            board: "RLN261224000001".into(),
+            created: 1_797_421_868,
+            sequences: vec![
+                "第 6 序｜物产 · 雾灯\n看板 RLN261224000001\n\n2 种零件 · 2 EA\n3004BD7 右｜1 EA｜地址 1\n3873BD7 左｜1 EA｜地址 2".into(),
+            ],
+            ..Default::default()
+        };
+        let page = new_orders_html(&[view], Theme::Light);
+        let all = page.matches(r#"class="paint" data-swatch="高亮黑" data-color-code="BD7""#).count();
+        let bold = page.matches(r#"class="paint" data-swatch="高亮黑" data-color-code="BD7" data-variant="p""#).count();
+        assert_eq!(all, 2, "应同时出现基础版与杠P 两枚高亮黑胶囊");
+        assert_eq!(bold, 1, "杠P 应带 p 变体胶囊");
+        assert_eq!(all - bold, 1, "黑色基础版应保留普通胶囊");
+        assert_eq!(page.matches(r#"class="vmark" data-variant="p""#).count(), 1);
+        assert_eq!(page.matches(r#"class="oitem is-p""#).count(), 1);
+        assert_eq!(page.matches(r#"class="oitem""#).count(), 1);
+        assert!(page.contains("杠P 1"));
+        assert!(page.contains(r#".paint[data-variant="p"]"#));
+        assert!(page.contains("repeating-linear-gradient(135deg"));
+        assert!(page.contains(r#".vmark[data-variant="p"]"#));
+        assert!(page.contains(r#".oitem.is-p"#));
+    }
+
+    fn all_color_order(supplier: &str, codes: &[(&str, &str)]) -> OrderView {
+        let mut lines = format!("第 8 序｜{supplier} · 雾灯\n看板 RLN261224000009\n\n{} 种零件\n", codes.len());
+        for (index, (code, side)) in codes.iter().enumerate() {
+            lines.push_str(&format!("{code} {side}｜1 EA｜地址 {}\n", index + 1));
+        }
+        OrderView {
+            kind: "board".into(),
+            supplier: supplier.into(),
+            part: "雾灯".into(),
+            board: "RLN261224000009".into(),
+            created: 1_797_421_868,
+            sequences: vec![lines],
+            ..Default::default()
+        }
+    }
+
+    /// 全部漆色 × 件别组合的一页样张（物产/乔路铭 普通色 + 杠P，美辰 雾灯多色 + 试装）。
+    #[tokio::test]
+    #[ignore]
+    async fn render_color_matrix_orders() {
+        let wuchan = all_color_order("物产", &[
+            ("3004BD7", "右"), ("3004E69", "左"), ("3004K48", "右"),
+            ("3873BD7", "左"), ("3874BD7", "右"), ("3873E69", "左"),
+        ]);
+        let qiaolum = all_color_order("乔路铭", &[
+            ("2823BD7", "右"), ("2823K48", "左"), ("2824E69", "右"), ("3882BD7", "左"),
+        ]);
+        let meichen = all_color_order("美辰", &[
+            ("9493K34", "右"), ("9494C49", "左"), ("9493J16", "右"), ("9494C34", "左"),
+            ("9493E62", "右"), ("9494G79", "左"), ("9493I66", "右"), ("9494GC4", "左"),
+            ("6216K34", "左"), ("6215C49", "右"),
+        ]);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".work");
+        tokio::fs::create_dir_all(&dir).await.expect("建目录");
+        for (theme, name) in [(Theme::Light, "colors"), (Theme::Dark, "colors-dark")] {
+            let page = new_orders_html(&[wuchan.clone(), qiaolum.clone(), meichen.clone()], theme);
+            tokio::fs::write(dir.join(format!("{name}.html")), &page).await.expect("写 HTML");
+        }
+    }
+
 }

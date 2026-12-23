@@ -207,6 +207,19 @@ impl PluginContext {
         self.call("schedule_set", json!({ "id": id, "every_seconds": every_seconds, "channel_id": channel_id, "group_id": group_id, "payload": payload })).await
     }
 
+    /// 按显式目标登记定时任务：持久化平台/类型/会话与可选登录绑定，后台 tick 不再猜账号。
+    pub async fn schedule_set_target(&self, id: &str, every_seconds: u64, target: &crate::types::Target, payload: Value) -> Result<Value, ProtoError> {
+        let mut params = json!({ "id": id, "every_seconds": every_seconds, "payload": payload });
+        if let Some(obj) = params.as_object_mut() {
+            for (key, value) in target.params() {
+                if key != "target_type" {
+                    obj.insert(key, value);
+                }
+            }
+        }
+        self.call("schedule_set", params).await
+    }
+
     pub async fn schedule_once(&self, id: &str, delay_ms: u64, payload: Value) -> Result<Value, ProtoError> {
         self.call("schedule_once", json!({ "id": id, "delay_ms": delay_ms, "payload": payload })).await
     }
@@ -311,6 +324,34 @@ impl PluginContext {
 
     pub async fn member_get(&self, group_id: &str, user_id: &str) -> Result<Value, ProtoError> {
         self.call("member_get", json!({ "group_id": group_id, "user_id": user_id })).await
+    }
+
+    /// 按显式目标发送文字（跨平台/后台推送统一走这里）。
+    pub async fn send_to_explicit(&self, target: &crate::types::Target, text: &str, reply_to: Option<&str>, op_id: &str) -> Result<Value, ProtoError> {
+        let mut params = Value::Object(target.params());
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert("text".into(), json!(text));
+            if let Some(reply_to) = reply_to { obj.insert("reply_to".into(), json!(reply_to)); }
+            if !op_id.is_empty() { obj.insert("op_id".into(), json!(op_id)); }
+        }
+        self.call_timeout("send_message", params, 25_000).await
+    }
+
+    /// 按显式目标发送文件/图片。
+    pub async fn send_file_explicit(
+        &self, target: &crate::types::Target, path: &str, name: &str, mime: &str,
+        image: bool, reply_to: Option<&str>, op_id: &str,
+    ) -> Result<Value, ProtoError> {
+        let mut params = Value::Object(target.params());
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert("path".into(), json!(path));
+            obj.insert("name".into(), json!(name));
+            obj.insert("mime".into(), json!(mime));
+            if image { obj.insert("image".into(), json!(true)); }
+            if let Some(reply_to) = reply_to { obj.insert("reply_to".into(), json!(reply_to)); }
+            if !op_id.is_empty() { obj.insert("op_id".into(), json!(op_id)); }
+        }
+        self.call_timeout("send_file", params, 30_000).await
     }
 
     pub async fn send_content(&self, content: &str) -> Result<Receipt, ProtoError> {
@@ -418,6 +459,19 @@ impl PluginContext {
     ) -> Result<Value, ProtoError> {
         self.call_timeout("screenshot", json!({
             "html": html, "width": width, "height": height, "scale": scale,
+            "path": path, "timeout_ms": timeout_ms,
+        }), timeout_ms + 5000).await
+    }
+
+    /// 整页截图：宿主用 CDP 按内容实际高度取图，返回 `raw_path`（插件数据目录下的相对路径）。
+    /// 调用方读完原始文件后自行移动到目标位置并清理。
+    pub async fn screenshot_html_full(
+        &self, html: &str, width: u32, min_height: u32, max_height: u32, scale: f64,
+        format: &str, quality: u8, path: &str, timeout_ms: u64,
+    ) -> Result<Value, ProtoError> {
+        self.call_timeout("screenshot", json!({
+            "html": html, "width": width, "min_height": min_height, "max_height": max_height,
+            "scale": scale, "full_page": true, "format": format, "quality": quality,
             "path": path, "timeout_ms": timeout_ms,
         }), timeout_ms + 5000).await
     }

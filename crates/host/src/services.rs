@@ -285,36 +285,69 @@ fn schedule_set(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<V
         return Err(ProtoError::new("cross_channel_denied", "schedule target outside grant"));
     }
     let group_id = params.get("group_id").and_then(Value::as_str).map(str::to_string)
-        .or_else(|| if channel == grant.channel_id { grant.group_id.clone() } else { None });
+        .or_else(|| if channel == grant.channel_id && grant.topic != "init" { grant.group_id.clone() } else { None });
+    let requested_login = params.get("login_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let requested_platform = params.get("platform").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let requested_adapter = params.get("adapter").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    // 调度任务必须绑定明确的发送账号/平台；事件上下文的定时任务沿用当前登录。
+    let (task_login, task_platform, task_adapter, task_self) = match (requested_login, requested_platform) {
+        (Some(login), platform) => {
+            let conn = app.satori.lookup_connection(&login)
+                .ok_or_else(|| ProtoError::new("not_connected", format!("login {login} is not connected")))?;
+            if let Some(platform) = platform.as_deref().filter(|p| *p != conn.platform) {
+                return Err(ProtoError::new("bad_params", format!("login {login} belongs to platform {}, not {platform}", conn.platform)));
+            }
+            if let Some(adapter) = requested_adapter.as_deref().filter(|a| *a != conn.adapter) {
+                return Err(ProtoError::new("bad_params", format!("login {login} uses adapter {}, not {adapter}", conn.adapter)));
+            }
+            if !grant.login_id.is_empty() && login != grant.login_id && !worker.manifest.requires_permission("broadcast") {
+                return Err(ProtoError::new("cross_scope_denied", "schedule login outside grant"));
+            }
+            (login, conn.platform.clone(), conn.adapter.clone(), conn.self_id.clone())
+        }
+        (None, Some(platform)) => {
+            if !grant.login_id.is_empty() && grant.platform != platform && !worker.manifest.requires_permission("broadcast") {
+                return Err(ProtoError::new("cross_scope_denied", "schedule platform outside grant"));
+            }
+            if platform.len() > 64 || !platform.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+                return Err(ProtoError::new("bad_params", "invalid target platform"));
+            }
+            let adapter = requested_adapter.unwrap_or_default();
+            // 已知平台时若只有一个同平台账号，可顺便绑定 login_id；未连接或尚未启动时只保存 platform。
+            let live: Vec<String> = app.satori.connections.read().unwrap().values()
+                .filter(|c| c.platform == platform && (adapter.is_empty() || c.adapter == adapter))
+                .map(|c| c.login_id.clone())
+                .collect();
+            let (login_id, self_id) = match live.as_slice() {
+                [one] => match app.satori.lookup_connection(one) {
+                    Some(conn) => (one.clone(), conn.self_id.clone()),
+                    None => (one.clone(), String::new()),
+                },
+                _ => (String::new(), String::new()),
+            };
+            (login_id, platform, adapter, self_id)
+        }
+        (None, None) => {
+            if grant.login_id.is_empty() && grant.platform.is_empty() {
+                return Err(ProtoError::new("target_platform_required", "schedule requires explicit platform or login_id in background context"));
+            }
+            (grant.login_id.clone(), grant.platform.clone(), grant.adapter.clone(), grant.self_id.clone())
+        }
+    };
     let mut payload = params.get("payload").cloned().unwrap_or_else(|| json!({}));
     if let Some(obj) = payload.as_object_mut() {
         obj.insert("__group_id".into(), json!(group_id));
-        obj.insert("__platform".into(), json!(grant.platform));
-        obj.insert("__adapter".into(), json!(grant.adapter));
-        obj.insert("__self_id".into(), json!(grant.self_id));
+        obj.insert("__platform".into(), json!(task_platform));
+        obj.insert("__adapter".into(), json!(task_adapter));
+        obj.insert("__self_id".into(), json!(task_self));
     }
     let payload_text = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
     let full_id = format!("{}:{}", worker.feature, id);
     let next_run = crate::util::now_secs() + every as i64;
     let now = crate::util::now_secs();
-    let requested_login = params.get("login_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-    let task_login = match requested_login {
-        Some(login) if login != grant.login_id => {
-            if grant.topic != "init" && !worker.manifest.requires_permission("broadcast") {
-                return Err(ProtoError::new("cross_scope_denied", "schedule login outside grant"));
-            }
-            let exists = app.satori.connections.read().unwrap().contains_key(&login);
-            if !exists {
-                grant.login_id.clone()
-            } else {
-                login
-            }
-        }
-        _ => grant.login_id.clone(),
-    };
     app.db.execute(
-        "INSERT INTO tasks(id, plugin_id, feature, generation, login_id, channel_id, payload, every_seconds, next_run, active, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(id) DO UPDATE SET generation=excluded.generation, login_id=excluded.login_id, channel_id=excluded.channel_id, payload=excluded.payload, every_seconds=excluded.every_seconds, next_run=excluded.next_run, active=1, updated_at=excluded.updated_at",
-        &[SqlVal::Text(full_id.clone()), SqlVal::Text(worker.package_id.clone()), SqlVal::Text(worker.feature.clone()), SqlVal::Int(worker.generation as i64), SqlVal::Text(task_login), SqlVal::Text(channel), SqlVal::Text(payload_text), SqlVal::Int(every as i64), SqlVal::Int(next_run), SqlVal::Int(now), SqlVal::Int(now)],
+        "INSERT INTO tasks(id, plugin_id, feature, generation, login_id, platform, adapter, channel_id, payload, every_seconds, next_run, active, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(id) DO UPDATE SET generation=excluded.generation, login_id=excluded.login_id, platform=excluded.platform, adapter=excluded.adapter, channel_id=excluded.channel_id, payload=excluded.payload, every_seconds=excluded.every_seconds, next_run=excluded.next_run, active=1, updated_at=excluded.updated_at",
+        &[SqlVal::Text(full_id.clone()), SqlVal::Text(worker.package_id.clone()), SqlVal::Text(worker.feature.clone()), SqlVal::Int(worker.generation as i64), SqlVal::Text(task_login), SqlVal::Text(task_platform), SqlVal::Text(task_adapter), SqlVal::Text(channel), SqlVal::Text(payload_text), SqlVal::Int(every as i64), SqlVal::Int(next_run), SqlVal::Int(now), SqlVal::Int(now)],
     ).map_err(|e| ProtoError::new("db", e))?;
     Ok(json!({"id": id, "next_run": next_run}))
 }

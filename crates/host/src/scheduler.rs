@@ -16,7 +16,7 @@ pub async fn run_scheduler(app: Arc<App>) {
         }
         let now = crate::util::now_secs();
         let rows = match app.db.query(
-            "SELECT id, plugin_id, feature, generation, login_id, channel_id, payload, every_seconds, next_run FROM tasks WHERE active = 1 AND next_run <= ? ORDER BY next_run ASC LIMIT 20",
+            "SELECT id, plugin_id, feature, generation, login_id, platform, adapter, channel_id, payload, every_seconds, next_run FROM tasks WHERE active = 1 AND next_run <= ? ORDER BY next_run ASC LIMIT 20",
             &[SqlVal::Int(now)],
         ) {
             Ok(rows) => rows,
@@ -26,16 +26,18 @@ pub async fn run_scheduler(app: Arc<App>) {
             }
         };
         for row in rows {
-            if row.len() < 9 {
+            if row.len() < 11 {
                 continue;
             }
             let id = row[0].as_str().to_string();
             let feature = row[2].as_str().to_string();
             let login_id = row[4].as_str().to_string();
-            let channel_id = row[5].as_str().to_string();
-            let payload: Value = serde_json::from_str(row[6].as_str()).unwrap_or(Value::Null);
-            let every = row[7].as_i64().max(5);
-            let prev_run = row[8].as_i64();
+            let platform = row[5].as_str().to_string();
+            let adapter = row[6].as_str().to_string();
+            let channel_id = row[7].as_str().to_string();
+            let payload: Value = serde_json::from_str(row[8].as_str()).unwrap_or(Value::Null);
+            let every = row[9].as_i64().max(5);
+            let prev_run = row[10].as_i64();
             let mut next = prev_run + every;
             if next <= now {
                 next = now + every;
@@ -70,40 +72,44 @@ pub async fn run_scheduler(app: Arc<App>) {
                     running2.lock().unwrap().remove(&id2);
                     return;
                 }
-                let mut login_id = login_id;
-                if login_id.is_empty() {
-                    login_id = app2.satori.channel_routes.read().unwrap().get(&channel_id).cloned().unwrap_or_default();
-                }
-                let mut conn = app2.satori.connections.read().unwrap().get(&login_id).cloned();
-                if conn.is_none() {
-                    // 后台任务绑定的登录可能还没连上或任务在 init 时登记；微信目标优先落到微信在线连接。
-                    let looks_wechat = channel_id.starts_with("wxid_") || channel_id.ends_with("@chatroom");
-                    let fallback = {
-                        let connections = app2.satori.connections.read().unwrap();
-                        let prefer = || connections.values().filter(|c| c.platform == "wechat" && c.online.load(Ordering::Relaxed))
-                            .max_by_key(|c| c.adapter.contains("wx")).cloned();
-                        if looks_wechat {
-                            prefer().or_else(|| connections.values().find(|c| c.online.load(Ordering::Relaxed)).cloned())
-                        } else {
-                            connections.values().find(|c| c.online.load(Ordering::Relaxed)).cloned().or_else(prefer)
+                // 只按任务显式绑定的 login_id / platform 解析连接；禁止跨平台兜底或从最近会话猜测。
+                let resolved = if !login_id.is_empty() {
+                    match app2.satori.lookup_connection(&login_id) {
+                        Some(conn) => {
+                            if !platform.is_empty() && conn.platform != platform {
+                                Err(format!("login {login_id} belongs to platform {}, not {platform}", conn.platform))
+                            } else if conn.online.load(Ordering::Relaxed) || conn.events_live.load(Ordering::Relaxed) {
+                                Ok(conn)
+                            } else {
+                                Err(format!("login {login_id} is offline"))
+                            }
                         }
-                    };
-                    if let Some(c) = fallback {
-                        login_id = c.login_id.clone();
-                        conn = Some(c);
+                        None => Err(format!("login {login_id} is not connected")),
                     }
-                }
-                let platform = payload2.get("__platform").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
-                    .or_else(|| conn.as_ref().map(|c| c.platform.clone())).unwrap_or_else(|| "red".into());
-                let adapter = payload2.get("__adapter").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
-                    .or_else(|| conn.as_ref().map(|c| c.adapter.clone())).unwrap_or_else(|| "satori".into());
-                let self_id = payload2.get("__self_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
-                    .or_else(|| conn.as_ref().map(|c| c.self_id.clone())).unwrap_or_default();
-                let group_id = payload2.get("__group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+                } else if !platform.is_empty() {
+                    app2.satori.resolve_connection(&platform, &adapter, "")
+                        .map_err(|(_, message)| message)
+                } else {
+                    Err("task has no bound platform or login".to_string())
+                };
+                let conn = match resolved {
+                    Ok(conn) => conn,
+                    Err(reason) => {
+                        let finished = crate::util::now_secs();
+                        app2.log_line(&format!("schedule task {id2} for {feature} skipped: {reason}"));
+                        let _ = app2.db.execute(
+                            "UPDATE tasks SET last_run = ?, failures = failures + 1, last_error = ? WHERE id = ?",
+                            &[SqlVal::Int(finished), SqlVal::Text(reason), SqlVal::Text(id2.clone())],
+                        );
+                        running2.lock().unwrap().remove(&id2);
+                        return;
+                    }
+                };
                 let event = InboundEvent {
                     topic: "schedule.tick".into(),
                     event_id: format!("schedule:{id}:{prev_run}"),
-                    platform, adapter, login_id, self_id, channel_id, group_id,
+                    platform: conn.platform.clone(), adapter: conn.adapter.clone(), login_id: conn.login_id.clone(), self_id: conn.self_id.clone(),
+                    channel_id, group_id: payload2.get("__group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string),
                     user_id: "scheduler".into(), message_id: String::new(), text: String::new(),
                     reply_to: None, segments: Value::Null, raw: payload2, timestamp: now,
                     received_at: crate::util::now_ms(), is_self: false, actor: None,

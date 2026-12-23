@@ -1,0 +1,151 @@
+{
+  "version": "3.4.0",
+  "verified_at": 1798052652,
+  "host": {
+    "version": "3.4.0",
+    "pid": 32469,
+    "host_sha256": "b748d839e65ed1162e5607cc6827e9fa5b75b3adb185f524d21a0fb119efc742",
+    "path": "/data/data/com.termux/files/home/dev/acumen3",
+    "uptime_seconds": 43,
+    "binary_version": "acumen2 3.4.0"
+  },
+  "packages": {
+    "total": 28,
+    "versions": [
+      "3.4.0"
+    ],
+    "features_enabled": 20,
+    "config_errors": [],
+    "ai_news_config_effective": {
+      "aihot_enabled": false,
+      "enabled": true,
+      "feeds": [],
+      "groups": [
+        "175131947"
+      ],
+      "platform": "red",
+      "targets": []
+    }
+  },
+  "connections": [
+    {
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "platform": "wechat",
+      "adapter": "satori-wx",
+      "online": true,
+      "events_live": true
+    },
+    {
+      "login_id": "red:3373167460",
+      "platform": "red",
+      "adapter": "satori-qq",
+      "online": true,
+      "events_live": true
+    }
+  ],
+  "health": {
+    "doctor_rc": 0,
+    "doctor_ok": true,
+    "worker_errors": [],
+    "migrate_verify_rc": 0,
+    "migrate_verify_ok": true,
+    "migrate_warnings": [
+      "源实例目录已移除；目标数据完整性通过，但无法再从源实例回退（仍可从迁移前备份恢复）"
+    ],
+    "config_validate_rc": 0,
+    "config_validate": "ok：宿主设置与 28 个插件功能配置校验通过",
+    "logs_warn_error": 0,
+    "logs_warn_error_sample": [],
+    "power": {
+      "restart_configured": true,
+      "stop_configured": true
+    }
+  },
+  "tasks": [
+    {
+      "id": "ai_news:watch-101b10cd",
+      "feature": "ai_news",
+      "login_id": "red:3373167460",
+      "platform": "red",
+      "channel_id": "175131947",
+      "active": true,
+      "last_run": 1798052638,
+      "failures": 0,
+      "last_error": "",
+      "next_run": 1798052697
+    },
+    {
+      "id": "gles:watch",
+      "feature": "gles",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "platform": "wechat",
+      "channel_id": "wxid_ud8fwsjl4kf322",
+      "active": true,
+      "last_run": 1798052657,
+      "failures": 0,
+      "last_error": "",
+      "next_run": 1798052667
+    }
+  ],
+  "jobs": {
+    "counts": {
+      "done": 1986
+    },
+    "queued": 0,
+    "running": 0
+  },
+  "receipts": {
+    "by_status": {
+      "failed": 7,
+      "sent": 217
+    },
+    "unresolved": 0,
+    "ai_news_failed_history": 0,
+    "ai_news_wechat_receipts_last5s": 0
+  },
+  "papers": {
+    "root": "/storage/emulated/0/Download/知微纸单",
+    "files": 773,
+    "pdfs": 771,
+    "valid_pdfs": 771,
+    "gles_orders": 99
+  },
+  "ui_audit": {
+    "ok": true,
+    "count": 35,
+    "failed": {},
+    "evidence": "docs/v3/production-3.4.0-ui-audit.json"
+  },
+  "update_check": {
+    "timestamp_version": 8,
+    "targets_version": 8,
+    "snapshot_version": 8,
+    "packages": 237,
+    "android_latest": "3.4.0"
+  },
+  "deployment": {
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.4.0-20261224-030241",
+    "steps": [
+      "backup config/state/packages/resources/trust/runit-run/3.3.1 binary/acumen2.db",
+      "sv down acumen3 & confirm no live host",
+      "runit run adds ACUMEN_POWER_RESTART_CMD/STOP_CMD",
+      "install --batch 28 packages 3.4.0",
+      "assets install console 3.4.0",
+      "sv up acumen3 and verify live"
+    ]
+  },
+  "console": {
+    "installed_version": "3.4.0",
+    "asset_path": "/var/www/bot-updates/acumen-v3/console/3.4.0"
+  },
+  "pre_upgrade_evidence": {
+    "ai_news_mis_send_receipt_before_upgrade": {
+      "channel_id": "175131947",
+      "platform": "wechat",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "created_at": 1798052091,
+      "status": "sent",
+      "note": "升级前 7 分钟旧版本把 QQ 群 175131947 的资讯图发到微信登录；升级后同一任务绑定 red:3373167460 且微信登录不再收到"
+    }
+  }
+}

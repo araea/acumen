@@ -67,7 +67,7 @@ jobs:
           exe = pathlib.Path("target/release") / ("acumen2.exe" if sys.platform.startswith("win") else "acumen2")
           r = subprocess.run([str(exe), "version"], capture_output=True, text=True, encoding="utf-8", errors="replace")
           print(r.stdout)
-          assert r.returncode == 0 and "3.3.1" in r.stdout
+          assert r.returncode == 0 and "3.4.0" in r.stdout
       - name: Packaged host init + batch install all packages smoke
         shell: python
         run: |
@@ -126,7 +126,7 @@ jobs:
           PREFIX: ${{ runner.temp }}/prefix
         run: python3 tests/v3_jobs.py
       - name: Boundary assertions
-        run: bash scripts/v2/assert-boundaries.sh
+        run: bash scripts/v3/assert-boundaries.sh
       - name: OAI web tools end-to-end
         env:
           PREFIX: ${{ runner.temp }}/prefix

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GLES 3.2.2 验收：在隔离宿主 + mock 站点 + 双 mock-satori（微信主 / QQ 干扰）上
+"""GLES 3.x 验收：在隔离宿主 + mock 站点 + 双 mock-satori（微信主 / QQ 干扰）上
 逐项覆盖 1.x 全量业务、后台任务、打印 App 状态联动、面板与清理。
 
 运行：python3 tests/v3_gles.py
@@ -390,7 +390,7 @@ def main():
                     "--file", f"{ROOT / 'crates/plugins/gles/res/gles.html'}:res/gles.html",
                     "--out", str(apkg)], cwd=ROOT, check=True, capture_output=True)
     res = json.loads(subprocess.run([str(BIN / "acumen2"), "install", str(apkg), "--root", str(root)], cwd=ROOT, check=True, capture_output=True, text=True).stdout)
-    ok("install.gles_3_2_2", res.get("changed") and res.get("version") == "3.2.2", res)
+    ok("install.gles_version", res.get("changed") and res.get("version") == json.loads((ROOT / "crates/plugins/gles/manifest.json").read_text(encoding="utf-8"))["version"], res)
 
     # 2) 仿生产迁移：预置 1.x 格式的 wechat.json（旧 seen 数组）与 claims.json
     gdir = root / "data/plugins/gles"; gdir.mkdir(parents=True, exist_ok=True)

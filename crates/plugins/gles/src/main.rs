@@ -40,14 +40,17 @@ async fn schedule_watch(ctx: &PluginContext, cfg: &Config) -> Result<(), ProtoEr
     }
     let every = cfg.poll_seconds.clamp(5, 600) as u64;
     let login_id = wechat::resolve_wechat_login(ctx).await.ok().flatten();
-    let params = json!({
+    let mut params = json!({
         "id": "watch",
         "every_seconds": every,
         "channel_id": channel,
         "group_id": group,
-        "login_id": login_id,
+        "platform": "wechat",
         "payload": {"phase": "watch"},
     });
+    if let Some(login_id) = login_id {
+        params["login_id"] = json!(login_id);
+    }
     if let Err(error) = ctx.call_timeout("schedule_set", params, 8000).await {
         ctx.log("error", &format!("gles schedule watch failed: {}", error.message));
         return Err(error);

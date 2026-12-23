@@ -54,7 +54,7 @@
     "e2e.logs_filter": {
       "ok": true,
       "detail": {
-        "before": 27,
+        "before": 34,
         "after": 4
       }
     },
@@ -65,7 +65,7 @@
     "e2e.audit_filter": {
       "ok": true,
       "detail": {
-        "before": 9,
+        "before": 15,
         "after": 5
       }
     }

@@ -167,6 +167,30 @@ fn read_text(ctx: &PluginContext, name: &str, fallback: &str) -> String {
     std::fs::read_to_string(data_dir(ctx).join(name)).unwrap_or_else(|_| fallback.to_string())
 }
 
+fn ambient_file(name: &str) -> Option<(&'static str, &'static str)> {
+    match name.trim().trim_end_matches(".md") {
+        "persona" => Some(("persona.md", PERSONA)),
+        "self" => Some(("self.md", SELF_TEMPLATE)),
+        "rules" => Some(("rules.md", RULES_TEMPLATE)),
+        "voice" => Some(("voice.md", VOICE_TEMPLATE)),
+        _ => None,
+    }
+}
+
+fn write_persona_file(ctx: &PluginContext, file: &str, content: &str) -> Result<(), String> {
+    let dir = data_dir(ctx);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create data dir: {e}"))?;
+    let tmp = dir.join(format!("{file}.tmp-{}", std::process::id()));
+    std::fs::write(&tmp, content.as_bytes()).map_err(|e| format!("write {file}: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644));
+    }
+    std::fs::rename(&tmp, dir.join(file)).map_err(|e| format!("replace {file}: {e}"))?;
+    Ok(())
+}
+
 fn load_data(ctx: &PluginContext) -> Data {
     std::fs::read_to_string(data_dir(ctx).join("state.json")).ok()
         .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
@@ -487,6 +511,72 @@ impl Plugin for Ambient {
             Err(error) => ctx.log("warn", &format!("搭话发送失败：{error}")),
         }
         EventResult::default()
+    }
+
+    async fn on_panel_view(&self, ctx: &PluginContext, panel: &str, _params: Value) -> Result<Value, ProtoError> {
+        if panel != "ambient_console" { return Ok(json!({})); }
+        seed_files(ctx);
+        let files = ["persona", "self", "rules", "voice"].iter().filter_map(|name| {
+            let (file, fallback) = ambient_file(name)?;
+            Some(json!({"name": name, "file": file, "content": read_text(ctx, file, fallback), "template_chars": fallback.chars().count()}))
+        }).collect::<Vec<_>>();
+        let data = load_data(ctx);
+        let world = load_world(ctx);
+        let mut chats: Vec<Value> = data.chats.into_iter().map(|(key, chat)| {
+            let recent: Vec<Value> = chat.recent.iter().rev().take(30).map(|e| json!({
+                "role": e.role, "user": e.user, "text": e.text, "ts": e.ts,
+            })).collect();
+            json!({
+                "key": key, "last_spoke": chat.last_spoke, "last_gate": chat.last_gate,
+                "spoken_count": chat.spoken.len(), "notes": chat.notes, "recent": recent,
+            })
+        }).collect();
+        chats.sort_by(|a, b| {
+            let at = a.pointer("/recent/0/ts").and_then(Value::as_i64).unwrap_or(0);
+            let bt = b.pointer("/recent/0/ts").and_then(Value::as_i64).unwrap_or(0);
+            bt.cmp(&at)
+        });
+        chats.truncate(24);
+        let cfg = Cfg::from_value(&ctx.config());
+        Ok(json!({
+            "files": files, "world": world, "chats": chats,
+            "enabled": cfg.enabled, "groups": cfg.groups, "talk": cfg.talk,
+            "reply_model": cfg.reply_model, "gate_model": cfg.gate_model,
+            "data_dir": ctx.data_dir().to_string_lossy(),
+        }))
+    }
+
+    async fn on_panel_action(&self, ctx: &PluginContext, panel: &str, action: &str, params: Value) -> Result<Value, ProtoError> {
+        if panel != "ambient_console" { return Err(ProtoError::new("not_found", "unknown panel")); }
+        let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+        match action {
+            "refresh" => self.on_panel_view(ctx, panel, json!({})).await,
+            "save_file" => {
+                let Some((file, _)) = ambient_file(name) else {
+                    return Err(ProtoError::new("bad_params", "未知人格文件"));
+                };
+                let content = params.get("content").and_then(Value::as_str).unwrap_or("");
+                if content.trim().is_empty() {
+                    return Err(ProtoError::new("bad_params", "内容不能为空；要恢复模板请用恢复模板"));
+                }
+                if content.chars().count() > 30_000 {
+                    return Err(ProtoError::new("bad_params", "内容过长（最多 30000 字）"));
+                }
+                write_persona_file(ctx, file, content).map_err(|e| ProtoError::new("io", e))?;
+                let chars = content.chars().count();
+                ctx.log("info", &format!("ambient panel saved {file} ({chars} chars)"));
+                Ok(json!({"ok": true, "name": name, "file": file, "chars": chars}))
+            }
+            "reset_file" => {
+                let Some((file, template)) = ambient_file(name) else {
+                    return Err(ProtoError::new("bad_params", "未知人格文件"));
+                };
+                write_persona_file(ctx, file, template).map_err(|e| ProtoError::new("io", e))?;
+                ctx.log("info", &format!("ambient panel reset {file} to template"));
+                Ok(json!({"ok": true, "name": name, "file": file, "content": template}))
+            }
+            other => Err(ProtoError::new("unknown_action", format!("unknown action {other}"))),
+        }
     }
 
     async fn on_service(&self, _ctx: &PluginContext, service: &str, method: &str, _params: Value) -> Result<Value, ProtoError> {

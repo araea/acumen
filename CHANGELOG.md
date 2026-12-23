@@ -1,5 +1,18 @@
 # 更新记录
 
+## 3.4.0
+
+**AI 资讯与跨平台发送架构修复、GLES 黑色/杠P 可视区分、M3E 控制台业务面板与仓库清理：卡片整页截图不再裁掉底部引用行；发送目标改为显式平台/类型/会话/登录绑定，调度器与回执不再从最近会话或在线连接猜测；GLES 新单卡用斜纹漆点/底纹胶囊/高对比「杠P」字标/行底主色带区分黑色基础版与杠P；控制台新增 ambient 人格与记录页、OAI 供应商模型拉取与 Ping、SSE 实时日志与 Web 启停确认；删除 legacy、docs/v2 与旧 1.x/2.x 脚本，v2 回归改名 v3。**
+
+- AI 资讯卡片（crates/plugins/ai-news/src/card.rs、crates/sdk/src/host.rs）：卡片与文档图改用宿主 CDP 整页截图按内容实际高度出图（替代固定估算高度），标题/摘要用 -webkit-line-clamp 并保留底部 18px 内边距与换行脚注；8 条长文（显示 6 条 +「另有 2 条」）与长标题回归中页脚完整可见（docs/v3/ai-news-results.json 30/30）。
+- 发送目标架构（宿主 crates/host/src/{satori,receipts,services,scheduler,db,runtime}.rs、SDK crates/sdk/src/{types,host}.rs、ai_news/stats/gles/live_remind/lurker）：Target 统一为 platform:group|private:channel_id（末尾 |login_id 可绑定账号），兼容旧 group:/user:（按 platform 配置默认 red）与旧 groups/private_users/生产配置；宿主 send_message/send_file 只按显式 login_id 或 platform(+adapter) 解析唯一在线连接，缺失/多账号歧义/平台离线/登录冲突直接报错，不再读取 channel_routes 或回退其它平台；schedule_set 持久化 tasks.platform/adapter/login_id 并校验显式绑定，调度器 tick 仅按绑定解析（无绑定跳过并记录 last_error 脱敏告警）；config_update 改为使用 init 级授权令牌修复热更回调中 ctx 调用 stale_token 的问题；ai_news 目标不可解析时记录脱敏告警并跳过、不退回文字/其它平台；稳定 op_id 贯穿摘要/快报/定时档（失败复用回执重试、不明确回执对账不重复）。
+- 跨平台与回执验收（tests/v3_ai_news.py 30 项）：生产旧配置 groups 兼容绑定 red 且不受微信同号最近会话污染；QQ 群 + 微信私聊多目标分别走 red/wechat 登录与回执；未知平台脱敏告警并跳过；QQ 离线时不向微信兜底且无 wechat 回执；HTTP 400 失败复用同一 failed 回执重试成功；服务端已记录后 500 的不明确回执对账 sent 且重放不重复；日志脱敏不含完整会话 ID。
+- GLES 漆色与件别区分（crates/plugins/gles/src/card.rs）：黑色基础版保持圆形漆点 + 实线胶囊；杠P 同时叠加斜纹方形漆点、斜纹底纹与加粗描边胶囊、高对比主色「杠P」字标（11px 900 字重）、行底浅主色带与标题色，统计卡同步；架位速查格叠加主色描边/斜纹/主色 P 角标；单测 21 项（新增黑色基础版与黑色杠P 区分断言）；全部漆色矩阵样张与深浅截图 docs/v3/screenshots/gles-color-matrix-{light,dark}.png。
+- M3E 控制台（res/console-v2/、crates/host/src/{console,configapi}.rs、ambient/oai 插件）：新增「角色与记录」页编辑 ambient persona/self/rules/voice（保存即写文件热生效、留空拒绝、恢复模板需确认）并查看 world.json 世界状态与最近搭话记录；新增「AI 供应商」页列出供应商（api_base/密钥是否设置/模型列表），支持单项或全部拉取模型、Ping 连通性（延迟与错误，密钥永不回显）并持久化模型列表；日志页接入 /api/logs/stream SSE 实时推送（新增行即时追加，SSE 可用时停用 4s 轮询，断线自动重连）；系统设置新增服务启停确认流（POST /api/power 校验确认文本、审计、延迟 1s 调度 ACUMEN_POWER_RESTART_CMD/ACUMEN_POWER_STOP_CMD，未配置时明确提示用 acumen restart/stop）；导航抽屉新增业务面板分组。
+- 仓库卫生：删除 legacy/（1.x 源码/测试/文档）、docs/v2/、scripts/ 下 1.x 脚本（release/install/keeper/make-*/theme/mirror/owner-rhythm 等）与 scripts/v2 旧 bench/build/publish；将 v3 仍使用的 assert-boundaries 与 ui_audit/ui_console_e2e/ui_shots 移入 scripts/v3；tests/v2_{e2e,features,page_size,plugins,routing}.py 改名 tests/v3_*，routing 依赖内聚到 tests/v3_route_helpers.py；config.example.toml 改为 3.x 样例；清理根 .work 与临时残留，.gitignore 忽略 **/.work/。
+- 验收：cargo test --locked --workspace 全过；tests/v3_ai_news.py 30/30、v3_gles.py 122/122、v3_console.py 67/67（含 UI 审计 35/35、交互 e2e 11/11、深浅截图含 ambient/oai）、v3_features.py 57/57、v3_plugins.py 247/247、v3_routing.py 75/75、v3_e2e.py 58/58、v3_page_size.py 1/1；插件版本：全部 28 个插件 3.4.0（SDK 变更后统一重编重发），SDK 3.4.0，宿主 3.4.0。
+- 仍薄弱/未补齐（如实列出）：oai 终端/文件/群聊工具沙箱、卡片图、语音视觉、媒体生成与房间/收件箱面板；ambient 群管动作、复盘学习、定时扫群；song 登录与更多音源；autoreply 合并转发电商气泡；webshot 行盒缝隙避让；GLES 面板真机触屏、超大打印包与高并发；控制台配图图库/photoEditor；一键安装与 V1→V3 一键升级继续推迟；真实 16KiB 页设备、息屏低电与整机重启长稳未实测。
+
 ## 3.3.1
 
 **宿主修复：更新下载不再被 20 秒总超时误杀，慢网也能装上大包；CLI 参数顺序兼容（--root 可写在包/功能名前）。插件与 TUF 目标仍为 3.3.0，本版只换宿主二进制。**

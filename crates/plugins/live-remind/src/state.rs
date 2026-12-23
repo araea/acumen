@@ -87,7 +87,8 @@ pub async fn ensure_schedule(ctx: &PluginContext, cfg: &Config) {
         let g = t.group.trim();
         if g.is_empty() { None } else { Some(g.to_string()) }
     }).unwrap_or_else(|| "system".into());
-    match ctx.schedule_set_for("tick", TICK_SECONDS, &anchor, Some(&anchor), json!({"kind": "live_tick"})).await {
+    let target = crate::config::live_target(&anchor);
+    match ctx.schedule_set_target("tick", TICK_SECONDS, &target, json!({"kind": "live_tick"})).await {
         Ok(_) => ctx.log("info", &format!("live_remind schedule registered every {}s anchor {}", TICK_SECONDS, anchor)),
         Err(error) => ctx.log("warn", &format!("live_remind schedule failed: {error}")),
     }

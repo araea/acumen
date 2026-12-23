@@ -1,4 +1,5 @@
-use acumen_sdk::PluginContext;
+use acumen_proto::ProtoError;
+use acumen_sdk::{PluginContext, Target};
 use chrono::Timelike;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -34,8 +35,31 @@ fn accent(kind: &str) -> (&'static str, &'static str) {
     }
 }
 
-fn card_height(items: usize) -> u32 {
-    36 + 64 + 12 + (items as u32) * (178 + 14) + 34
+/// 用宿主 CDP 整页截图按内容实际高度取图，避免用估算高度裁掉底部引用行。
+async fn capture_html_page(ctx: &PluginContext, html: &str, width: u32, scale: f64, rel: &str, timeout_ms: u64) -> Result<(), String> {
+    let shot = ctx
+        .screenshot_html_full(html, width, 1, 20_000, scale, "png", 90, rel, timeout_ms)
+        .await
+        .map_err(|e| e.to_string())?;
+    if shot.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err("screenshot failed".into());
+    }
+    let raw = shot.get("raw_path").and_then(Value::as_str).unwrap_or("");
+    if raw.is_empty() {
+        return Err("screenshot returned no path".into());
+    }
+    let base = ctx.data_dir();
+    let bytes = std::fs::read(base.join(raw)).map_err(|e| format!("read screenshot: {e}"))?;
+    let _ = std::fs::remove_file(base.join(raw));
+    if bytes.len() < 100 {
+        return Err("screenshot file empty".into());
+    }
+    let dest = base.join(rel);
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create screenshot dir: {e}"))?;
+    }
+    std::fs::write(&dest, &bytes).map_err(|e| format!("write screenshot: {e}"))?;
+    Ok(())
 }
 
 fn build_html(theme: &str, kind_label: &str, accent_hex: &str, title: &str, items: &[Item], include_summary: bool, extra_count: usize) -> String {
@@ -48,7 +72,7 @@ fn build_html(theme: &str, kind_label: &str, accent_hex: &str, title: &str, item
     let mut html = String::new();
     html.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><style>");
     html.push_str(&format!(
-        "*{{box-sizing:border-box}}html,body{{margin:0;padding:0;background:{bg};color:{text};font-family:'Noto Sans CJK SC','Noto Sans SC','Droid Sans Fallback',sans-serif;-webkit-font-smoothing:antialiased}}body{{padding:22px 22px 16px}}.wrap{{width:564px}}.top{{height:64px;display:flex;align-items:center;justify-content:space-between}}.brand{{font-size:14px;font-weight:700;letter-spacing:.08em;color:{sub}}}.pill{{font-size:13px;font-weight:700;color:{bg};background:{accent_hex};padding:5px 12px;border-radius:999px}}.title{{font-size:26px;font-weight:800;line-height:1.25;margin:0 0 14px;letter-spacing:.01em}}.item{{height:178px;background:{surface};border:1px solid {outline};border-radius:20px;padding:14px 18px;margin-bottom:14px;overflow:hidden;position:relative}}.item:before{{content:'';position:absolute;left:0;top:18px;bottom:18px;width:4px;border-radius:0 4px 4px 0;background:{accent_hex}}}.meta{{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:{sub};margin-bottom:4px}}.num{{color:{accent_hex}}}.ititle{{font-size:19px;font-weight:800;line-height:1.35;height:52px;overflow:hidden;margin:0 0 6px}}.isum{{font-size:14px;line-height:1.55;height:65px;overflow:hidden;color:{sub};margin:0}}.foot{{font-size:12px;color:{sub};display:flex;justify-content:space-between;margin-top:4px}}",
+        "*{{box-sizing:border-box}}html,body{{margin:0;padding:0;background:{bg};color:{text};font-family:'Noto Sans CJK SC','Noto Sans SC','Droid Sans Fallback',sans-serif;-webkit-font-smoothing:antialiased}}body{{padding:22px 22px 18px}}.wrap{{width:564px}}.top{{height:64px;display:flex;align-items:center;justify-content:space-between}}.brand{{font-size:14px;font-weight:700;letter-spacing:.08em;color:{sub}}}.pill{{font-size:13px;font-weight:700;color:{bg};background:{accent_hex};padding:5px 12px;border-radius:999px}}.title{{font-size:26px;font-weight:800;line-height:1.25;margin:0 0 14px;letter-spacing:.01em}}.item{{min-height:178px;background:{surface};border:1px solid {outline};border-radius:20px;padding:14px 18px;margin-bottom:14px;position:relative}}.item:before{{content:'';position:absolute;left:0;top:18px;bottom:18px;width:4px;border-radius:0 4px 4px 0;background:{accent_hex}}}.meta{{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:{sub};margin-bottom:4px}}.num{{color:{accent_hex}}}.ititle{{font-size:19px;font-weight:800;line-height:1.35;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:0 0 6px}}.isum{{font-size:14px;line-height:1.55;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:{sub};margin:0}}.foot{{font-size:12px;line-height:1.55;color:{sub};display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin-top:8px;padding-top:4px}}",
         bg=bg, surface=surface, text=text, sub=sub, outline=outline, accent_hex=accent_hex
     ));
     html.push_str("</style></head><body><div class=\"wrap\">");
@@ -99,23 +123,13 @@ pub async fn send_doc_card(ctx: &PluginContext, cfg: &Value, kind: &str, title: 
     let (kind_label, accent_hex) = accent(kind);
     let theme = theme_class(cfg);
     let html = build_doc_html(theme, kind_label, accent_hex, title, body);
-    let lines = wrapped_lines(body, 36);
-    let height = (190 + lines as u32 * 23).clamp(320, 7600);
+    let _lines = wrapped_lines(body, 36);
     let scale = cfg.get("card_scale").and_then(Value::as_f64).unwrap_or(2.0).clamp(1.0, 3.0);
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let rel = format!("out/cards/doc-{}.png", stamp);
-    let shot = ctx.screenshot_html(&html, 608, height, scale, &rel, 20_000).await.map_err(|e| e.to_string())?;
-    if shot.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err("screenshot failed".into());
-    }
+    capture_html_page(ctx, &html, 608, scale, &rel, 20_000).await?;
     let receipt = ctx.send_image(&rel, "ai-news-doc.png", "image/png", None, quote).await.map_err(|e| e.to_string())?;
     Ok(receipt.message_ids)
-}
-
-fn parse_target(raw: &str) -> (String, Option<String>) {
-    if let Some(rest) = raw.strip_prefix("user:") { (rest.to_string(), None) }
-    else if let Some(rest) = raw.strip_prefix("group:") { (rest.to_string(), Some(rest.to_string())) }
-    else { (raw.to_string(), Some(raw.to_string())) }
 }
 
 fn now_secs() -> i64 {
@@ -142,8 +156,8 @@ async fn remember_card(ctx: &PluginContext, ids: &[String], title: &str, items: 
     let _ = ctx.kv_set("cards", json!(cards)).await;
 }
 
-pub async fn send_items_card(ctx: &PluginContext, cfg: &Value, kind: &str, title: &str, items: &[Item], target: &str) -> Result<Vec<String>, String> {
-    if items.is_empty() { return Err("no items".into()); }
+pub async fn send_items_card(ctx: &PluginContext, cfg: &Value, kind: &str, title: &str, items: &[Item], target: &Target, op_id: &str) -> Result<Vec<String>, ProtoError> {
+    if items.is_empty() { return Err(ProtoError::new("bad_params", "no items")); }
     let max = cfg.get("card_max_items").and_then(Value::as_u64).unwrap_or(6).clamp(1, 10) as usize;
     let shown: Vec<Item> = items.iter().take(max).cloned().collect();
     let extra = items.len().saturating_sub(shown.len());
@@ -151,18 +165,19 @@ pub async fn send_items_card(ctx: &PluginContext, cfg: &Value, kind: &str, title
     let theme = theme_class(cfg);
     let (kind_label, accent_hex) = accent(kind);
     let html = build_html(theme, kind_label, accent_hex, title, &shown, include_summary, extra);
-    let height = card_height(shown.len());
     let scale = cfg.get("card_scale").and_then(Value::as_f64).unwrap_or(2.0).clamp(1.0, 3.0);
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let rel = format!("out/cards/card-{}.png", stamp);
-    let shot = ctx.screenshot_html(&html, 608, height, scale, &rel, 20_000).await.map_err(|e| e.to_string())?;
-    if shot.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err("screenshot failed".into());
-    }
-    let (channel, group) = parse_target(target);
-    let mut params = json!({"path": rel, "name": "ai-news.png", "mime": "image/png", "image": true, "channel_id": channel});
-    if let Some(g) = group { params["group_id"] = json!(g); } else { params["user_id"] = json!(channel); }
-    let receipt = ctx.call_timeout("send_file", params, 30_000).await.map_err(|e| e.to_string())?;
+    capture_html_page(ctx, &html, 608, scale, &rel, 20_000).await.map_err(|e| ProtoError::new("screenshot_failed", e))?;
+    let params = json!({
+        "path": rel, "name": "ai-news.png", "mime": "image/png", "image": true,
+        "channel_id": target.channel_id, "target_type": target.kind, "platform": target.platform,
+        "group_id": if target.kind == "group" { Some(target.channel_id.as_str()) } else { None },
+        "user_id": if target.kind == "group" { None } else { Some(target.channel_id.as_str()) },
+        "login_id": if target.login_id.is_empty() { None } else { Some(target.login_id.as_str()) },
+        "op_id": op_id,
+    });
+    let receipt = ctx.call_timeout("send_file", params, 30_000).await?;
     let ids: Vec<String> = receipt.get("message_ids").and_then(Value::as_array)
         .map(|a| a.iter().filter_map(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string).collect()).unwrap_or_default();
     remember_card(ctx, &ids, title, &shown).await;

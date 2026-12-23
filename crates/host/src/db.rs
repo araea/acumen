@@ -296,6 +296,8 @@ impl Db {
             feature TEXT NOT NULL,
             generation INTEGER NOT NULL,
             login_id TEXT,
+            platform TEXT DEFAULT '',
+            adapter TEXT DEFAULT '',
             channel_id TEXT,
             payload TEXT,
             every_seconds INTEGER NOT NULL,
@@ -328,6 +330,7 @@ impl Db {
         }
         for (col, decl) in [
             ("last_run", "INTEGER DEFAULT 0"), ("failures", "INTEGER DEFAULT 0"), ("last_error", "TEXT DEFAULT ''"),
+            ("platform", "TEXT DEFAULT ''"), ("adapter", "TEXT DEFAULT ''"),
         ] {
             self.ensure_column("tasks", col, decl)?;
         }

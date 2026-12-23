@@ -17,7 +17,9 @@ impl Plugin for Lurker {
     async fn on_init(&self, ctx: &PluginContext) -> Result<(), ProtoError> {
         let cfg = core::effective_config(ctx).await;
         let anchor = cfg.auto.groups.first().cloned().unwrap_or_else(|| "system".into());
-        if let Err(error) = ctx.schedule_set_for("tick", 60, &anchor, Some(&anchor), json!({"kind": "lurker_tick"})).await {
+        let target = acumen_sdk::Target::parse(&anchor, "red", "group")
+            .unwrap_or_else(|_| acumen_sdk::Target { platform: "red".into(), login_id: String::new(), kind: "group".into(), channel_id: anchor.clone() });
+        if let Err(error) = ctx.schedule_set_target("tick", 60, &target, json!({"kind": "lurker_tick"})).await {
             ctx.log("warn", &format!("lurker schedule failed: {error}"));
         }
         Ok(())

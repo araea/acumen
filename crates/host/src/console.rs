@@ -3,7 +3,7 @@ use crate::config::HostConfig;
 use crate::instance::Instance;
 use crate::util::{atomic_write, now_secs, random_hex};
 use acumen_proto::canonical_json;
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -161,6 +161,8 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/update/settings", post(api_update_settings))
         .route("/api/help", get(api_help))
         .route("/api/logs", get(api_logs))
+        .route("/api/logs/stream", get(api_logs_stream))
+        .route("/api/power", post(api_power))
         .route("/api/doctor", get(api_doctor))
         .route("/{*path}", get(static_asset))
         .with_state(state);
@@ -346,6 +348,10 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
         "worker_errors": errors,
         "update": cfg.update,
         "doctor": cached_doctor(&st),
+        "power": {
+            "restart_configured": std::env::var("ACUMEN_POWER_RESTART_CMD").ok().is_some_and(|v| !v.trim().is_empty()),
+            "stop_configured": std::env::var("ACUMEN_POWER_STOP_CMD").ok().is_some_and(|v| !v.trim().is_empty()),
+        },
         "logs": logs,
     })))
 }
@@ -771,6 +777,110 @@ async fn api_logs(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query
         level: q.get("level").cloned().unwrap_or_default(),
     };
     Ok(Json(crate::configapi::read_logs(&st.app, &query)))
+}
+
+fn tail_new_logs(app: &App, offsets: &mut HashMap<String, u64>) -> Vec<Value> {
+    use std::io::{Read, Seek, SeekFrom};
+    let dir = app.instance.logs_dir();
+    let mut entries = Vec::new();
+    let Ok(read) = std::fs::read_dir(&dir) else { return entries; };
+    let mut files: Vec<(String, PathBuf)> = read.flatten().filter_map(|e| {
+        let path = e.path();
+        let name = path.file_name()?.to_str()?.to_string();
+        (name.ends_with(".log") && !name.contains('/') && !name.contains('\\')).then_some((name, path))
+    }).collect();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    for (name, path) in files {
+        let Ok(meta) = std::fs::metadata(&path) else { continue; };
+        let len = meta.len();
+        let off = offsets.entry(name.clone()).or_insert(0);
+        if len < *off { *off = 0; }
+        if len <= *off { continue; }
+        let Ok(mut file) = std::fs::File::open(&path) else { continue; };
+        if file.seek(SeekFrom::Start(*off)).is_err() { continue; }
+        let mut bytes = Vec::new();
+        let to_read = (len - *off).min(2 * 1024 * 1024) as usize;
+        bytes.resize(to_read, 0);
+        let Ok(n) = file.read(&mut bytes) else { continue; };
+        bytes.truncate(n);
+        let Some(last_nl) = bytes.iter().rposition(|b| *b == b'\n') else { continue; };
+        let consumed = last_nl + 1;
+        *off += consumed as u64;
+        let text = String::from_utf8_lossy(&bytes[..consumed]);
+        for line in text.lines() {
+            if line.trim().is_empty() { continue; }
+            let clean = redact_log_line(line);
+            let level = crate::configapi::line_level(&clean);
+            entries.push(json!({"file": name, "level": level, "text": clean}));
+            if entries.len() >= 500 { return entries; }
+        }
+    }
+    entries
+}
+
+async fn api_logs_stream(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    if !authorized(&st, &headers, &q) { return unauthorized().into_response(); }
+    let app = st.app.clone();
+    let mut offsets: HashMap<String, u64> = HashMap::new();
+    if let Ok(read) = std::fs::read_dir(app.instance.logs_dir()) {
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !name.ends_with(".log") { continue; }
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            offsets.insert(name, size);
+        }
+    }
+    let state = (app, offsets, true, 0u64);
+    let stream = futures_util::stream::unfold(state, |(app, mut offsets, first, tick)| async move {
+        if !first { tokio::time::sleep(std::time::Duration::from_millis(600)).await; }
+        if app.shutdown.load(std::sync::atomic::Ordering::Relaxed) { return None; }
+        let chunk = if first {
+            "retry: 2000\n\nevent: ready\ndata: {\"ok\":true}\n\n".to_string()
+        } else {
+            let entries = tail_new_logs(&app, &mut offsets);
+            if entries.is_empty() {
+                if tick % 15 == 14 { ": keepalive\n\n".to_string() } else { String::new() }
+            } else {
+                format!("data: {}\n\n", json!({"entries": entries}))
+            }
+        };
+        Some((Ok::<Bytes, std::io::Error>(Bytes::from(chunk)), (app, offsets, false, tick + 1)))
+    });
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("x-accel-buffering", "no")
+        .body(Body::from_stream(stream))
+        .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "stream failed").into_response())
+}
+
+async fn api_power(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let action = body.get("action").and_then(Value::as_str).unwrap_or("");
+    let confirm = body.get("confirm").and_then(Value::as_str).unwrap_or("");
+    let (env_key, expected, audit_action) = match action {
+        "restart" => ("ACUMEN_POWER_RESTART_CMD", "重启知微", "power.restart"),
+        "stop" => ("ACUMEN_POWER_STOP_CMD", "停止知微", "power.stop"),
+        _ => return Err((StatusCode::BAD_REQUEST, "action 必须是 restart 或 stop".into())),
+    };
+    if confirm.trim() != expected {
+        return Err((StatusCode::CONFLICT, format!("confirmation text required: {expected}")));
+    }
+    let command = std::env::var(env_key).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+        .ok_or_else(|| (StatusCode::CONFLICT, format!("未配置外部启停命令（{env_key}）；请使用 acumen restart / acumen stop，或在服务环境变量里设置后重启服务")))?;
+    let now = now_secs();
+    let _ = st.app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+        crate::db::SqlVal::Int(now),
+        crate::db::SqlVal::Text("console".into()),
+        crate::db::SqlVal::Text(audit_action.into()),
+        crate::db::SqlVal::Text(json!({"action": action}).to_string()),
+    ]);
+    let mut proc = std::process::Command::new("sh");
+    proc.arg("-c").arg(format!("sleep 1; {command}"));
+    proc.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    proc.spawn().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("spawn power command: {e}")))?;
+    Ok(Json(json!({"ok": true, "action": action, "scheduled": true})))
 }
 
 async fn api_doctor(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {

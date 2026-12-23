@@ -89,6 +89,25 @@ pub fn resolve_target(worker: &Arc<Worker>, grant: &Grant, params: &Value) -> Re
     let req_channel = params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     let req_group = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     let req_user = params.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let req_type = params.get("target_type").or_else(|| params.get("type"))
+        .and_then(Value::as_str).filter(|s| !s.is_empty()).map(|s| s.trim().to_ascii_lowercase());
+    if req_group.is_some() && req_user.is_some() {
+        return Err(ProtoError::new("bad_params", "group_id and user_id cannot be combined"));
+    }
+    if let Some(kind) = req_type.as_deref() {
+        match kind {
+            "group" | "private" | "user" => {}
+            other => return Err(ProtoError::new("bad_params", format!("unknown target_type {other}"))),
+        }
+        if kind == "group" && req_user.is_some() {
+            return Err(ProtoError::new("bad_params", "target_type=group conflicts with user_id"));
+        }
+        if kind != "group" && req_group.is_some() {
+            return Err(ProtoError::new("bad_params", "target_type=private conflicts with group_id"));
+        }
+    }
+    let req_group = req_group.or_else(|| if req_type.as_deref() == Some("group") { req_channel.clone() } else { None });
+    let req_user = req_user.or_else(|| if req_type.as_deref().is_some_and(|k| k != "group") { req_channel.clone() } else { None });
     let (channel, group_id, user_id) = if let Some(group) = req_group {
         let channel = req_channel.unwrap_or_else(|| group.clone());
         (channel, Some(group), None)
@@ -445,20 +464,29 @@ pub async fn reconcile_loop(app: Arc<App>) {
     }
 }
 
+/// 解析发送账号：只接受显式绑定（login_id 或 platform+adapter），或沿用当前事件上下文的登录。
+/// 后台授权没有上下文登录时必须显式给出平台/账号；解析不到或多账号歧义直接报错，绝不猜。
 pub fn effective_grant(app: &App, worker: &Arc<Worker>, grant: &Grant, params: &Value) -> Result<Grant, ProtoError> {
-    let Some(login_id) = params.get("login_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
-        return Ok(grant.clone());
-    };
-    if login_id == grant.login_id {
+    let req_login = params.get("login_id").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("");
+    let req_platform = params.get("platform").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("");
+    let req_adapter = params.get("adapter").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("");
+    if req_login.is_empty() && req_platform.is_empty() {
+        if grant.login_id.is_empty() {
+            return Err(ProtoError::new("target_platform_required", "background send requires explicit platform or login_id"));
+        }
         return Ok(grant.clone());
     }
-    if !worker.manifest.requires_permission("broadcast") {
-        return Err(ProtoError::new("permission_denied", "explicit login_id requires broadcast permission"));
+    if !req_login.is_empty() && req_login == grant.login_id && (req_platform.is_empty() || req_platform == grant.platform) {
+        if !grant.login_id.is_empty() {
+            return Ok(grant.clone());
+        }
     }
-    let conn = app.satori.connections.read().unwrap().get(login_id).cloned()
-        .ok_or_else(|| ProtoError::new("not_connected", format!("login {login_id} is not connected")))?;
-    if !conn.online.load(Ordering::Relaxed) && !conn.events_live.load(Ordering::Relaxed) {
-        return Err(ProtoError::new("not_connected", format!("login {login_id} is offline")));
+    let conn = app.satori.resolve_connection(req_platform, req_adapter, req_login)
+        .map_err(|(code, message)| ProtoError::new(code, message))?;
+    if !grant.login_id.is_empty() && conn.login_id != grant.login_id
+        && !worker.manifest.requires_permission("broadcast")
+    {
+        return Err(ProtoError::new("permission_denied", "explicit target login requires broadcast permission"));
     }
     let mut next = grant.clone();
     next.login_id = conn.login_id.clone();

@@ -7,14 +7,14 @@
 | 范围 | 验收条件 | 进度 | 证据 |
 | --- | --- | --- | --- |
 | 同群不阻塞与可恢复任务模型 | 慢模型 3s 期间同群 !echo 中位 <30ms；AI 最终正确回复；打断/追加/取消；强杀恢复；换代丢弃过期结果 | 完成 | tests/v3_jobs.py、docs/v3/slow-model-results.json |
-| 路由与观察队列 | 保留 75 项路由回归；observe 饱和/超时/顺序不变；flush 有界不再阻塞主链 | 完成（回归通过；flush 默认 1500ms 可配） | tests/v2_routing.py 75/75、dispatch.observe_flush_timeout_total |
+| 路由与观察队列 | 保留 75 项路由回归；observe 饱和/超时/顺序不变；flush 有界不再阻塞主链 | 完成（回归通过；flush 默认 1500ms 可配） | tests/v3_routing.py 75/75、dispatch.observe_flush_timeout_total |
 | 协议规范与跨语言 | 独立于 Rust 的协议文档/机器契约/样例；Go+Python 参考插件；异常输入与兼容保护 | 完成 | docs/v3/PROTOCOL.md、protocol.schema.json、protocol-samples/*、tests/v3_protocol.py、protocol-results.json |
 | Rust SDK 与开发体验 | scaffold 一条命令；独立项目构建；dev --dir 热更；SDK 可独立引用 | 完成 | docs/v3/SDK.md、tests/v3_sdk_dev.py；独立 hello 冷构建 9.4s（Termux） |
 | 控制台 M3E | 五页（安装/可获取/更新/任务/恢复）+ 弹层；加载/空态/断网/失败/大字/深色/减少动效；44px 触控 | 完成首轮+复检 | res/console-v2、ui_audit.mjs 22/22、docs/v3/screenshots |
 | 可观测与回放 | dispatch/jobs/trace；离线路由 replay + 升级 diff；日志/任务留存上限；不记密钥正文 | 完成 | /api/trace、acumen2 replay、tests/v3_replay.py、jobs 14 天/5000 条留存 |
 | 跨平台与 CI | Android Termux + Linux amd64/arm64 + Windows amd64 + macOS arm64 构建矩阵；平台声明/签名包 | 部分完成（Termux 实机验收；代码去 Unix 硬编码、多平台仓库/平台筛选、CI 矩阵已写，其他平台待 CI 结果） | .github/workflows/ci.yml、scripts/v3/build_matrix.py、tests/v3_update.py、release-meta.json |
-| 规模与性能 | 100/300/500 启用、1000 安装；固定命中 p95 增量 ≤max(10%,2ms)；无关零调用/唤醒 | 进行中（复用 bench_scale，新增 --probes 1000/installed；待跑正式数据） | docs/v2/PERFORMANCE.md、docs/v3/PERFORMANCE.md |
-| 功能补齐 | oai 搜索/工具/卡片/语音视觉/生成/面板；ambient 世界/群管/面板；video_parse/song/autoreply/gles 缺口 | 部分（oai 房间对话已改后台任务，支持打断/追加/取消/恢复；其余高级业务仍缺） | docs/v2/PROGRESS.md 缺口清单继续有效 |
+| 规模与性能 | 100/300/500 启用、1000 安装；固定命中 p95 增量 ≤max(10%,2ms)；无关零调用/唤醒 | 进行中（复用 bench_scale，新增 --probes 1000/installed；待跑正式数据） | docs/v3/PERFORMANCE.md、docs/v3/PERFORMANCE.md |
+| 功能补齐 | oai 搜索/工具/卡片/语音视觉/生成/面板；ambient 世界/群管/面板；video_parse/song/autoreply/gles 缺口 | 部分（oai 房间对话已改后台任务，支持打断/追加/取消/恢复；其余高级业务仍缺） | 早期 2.x 缺口清单（其中多数已在 3.1–3.3 补齐；仍缺项见本文件末尾） |
 | 2.x→3.0 迁移 | 预览/备份/幂等/校验/回退、源保护、写入后回退保护 | 完成（合成测试 + 生产副本演练 + 生产迁移 2.25s） | tests/v3_migrate.py、migrate-results.json、生产 state/migration2.json |
 | 发布与生产切换 | v3 Release、TUF v3 独立渠道、~/dev/acumen3 + runit acumen3、隔离演练后切换、保留回退 | 完成 | GitHub Release v3.0.0、阿里云 acumen-v3 TUF/console、runit acumen3 在线 |
 
@@ -55,7 +55,7 @@
 - tests/v3_migrate.py 15 项全部通过。
 
 ## 待完成 / 风险
-- 高级业务缺口仍按 docs/v2/PROGRESS.md 记录：oai 搜索/工具沙箱/卡片图/语音视觉/媒体生成/MJ/收件箱/面板；ambient 世界模拟/复盘/群管/语音图/高峰/扫群/面板；video_parse 原生 API 与出网闸；song 登录与音源；autoreply 合并转发气泡；gles 打印 App 状态联动。
+- 高级业务缺口（2026-12-23 记录，后续已按 3.1–3.3 逐项推进）：oai 搜索/工具沙箱/卡片图/语音视觉/媒体生成/MJ/收件箱/面板；ambient 世界模拟/复盘/群管/语音图/高峰/扫群/面板；video_parse 原生 API 与出网闸；song 登录与音源；autoreply 合并转发气泡；gles 打印 App 状态联动。
 - 跨平台：本机仅 Android Termux aarch64 实机；Linux amd64/arm64、Windows amd64、macOS arm64 依赖 GitHub Actions 构建，尚未取得本机以外运行验收证据。
 - 1000 安装与 100/300/500/1000 启用正式规模数据、release 宿主慢模型数据待跑；生产 v3 切换、TUF v3 渠道与 GitHub Release 待发布后更新。
 - 真实 16 KiB 页设备、息屏功耗、真实 QQ/微信高并发风控仍受环境限制。
@@ -84,21 +84,21 @@
 
 ## 九、3.2.0：GLES 按 1.x 全量恢复与宿主能力补齐（2026-12-23）
 
-- 目标：把 v1 `legacy/src/plugins/gles`（13.8k 行）全部业务迁移到 v3 插件模型；不保留降级/占位，宿主缺能力就补宿主（协议权限/服务/测试/文档）。
+- 目标：把 1.x 版 GLES（13.8k 行）全部业务迁移到 v3 插件模型；不保留降级/占位，宿主缺能力就补宿主（协议权限/服务/测试/文档）。
 - 业务：配置全量兼容（`period_report_enabled/period_times/report_gap_minutes/print_pack_delay/phone_notifications/push_format/report_format/summary_theme/summary_scale` 等全部生效）；订阅组/成员 `print_pack` 覆盖与筛选；新单与统计卡片图（真实 Chromium JPEG，失败回退文字不重复）；新单手机通知与待齐通知；交班/周期报告（北京时间有效槽、30 分钟补发、槽键幂等、间隔）；纸单下载校验原子写盘、品牌索引 v2、配送单 A4、失败退避与重启恢复；打印包自动/手动全链路（归拢防抖、速查、份数、复用、旧包回收、推送开关、单份直发、App 打印状态联动补打）；清理（仅已打印过期、pin/未打印/manual 保留、0 不清理）；认领码/找接收人/状态/帮助。
 - 后台任务化：`schedule.tick → tick job → drain job/command job`；所有发送带稳定 op_id；明确失败重试、不明确回执不重发；慢 PDF 下载期间同群指令 <1s（实测见 gles-results.json）。
 - 宿主 3.2.0：`satori_logins`、`directory_query`（`satori_read`）、显式 `login_id` 发送、`strict_http_failure`、失败回执行复用重试、调度绑定登录/微信回退、整页 JPEG/scale4/像素预算、`http_download` POST、全角/@ 命令解析、`on_config_changed`、资源面板 GET 数据。
 - 面板：`res/gles.html` M3E 资源页（设置/订阅/认领/找接收人/预览/试发/健康/轮询），配置写入走 console 通道并审计；深浅色截图 `docs/v3/screenshots/gles-panel-{light,dark}.png`。
-- 验收：`tests/v3_gles.py` 119/119（`docs/v3/gles-results.json`）、`cargo test -p acumen-gles` 49（含 2 ignored 手工出图）、全工作区测试、`v2_features` 57/57、`v2_plugins` 247/247；生产副本升级演练 28/28（`docs/v3/gles-rehearsal.json`：gles 3.0.0→3.2.0 后双连接 live、无 worker 错误、面板/资源页可用、空轮询成功、纸单目录 715 纸单+32 包与索引/打印状态 SHA-256 全部不变、状态文件一致）。
+- 验收：`tests/v3_gles.py` 119/119（`docs/v3/gles-results.json`）、`cargo test -p acumen-gles` 49（含 2 ignored 手工出图）、全工作区测试、`v3_features` 57/57、`v3_plugins` 247/247；生产副本升级演练 28/28（`docs/v3/gles-rehearsal.json`：gles 3.0.0→3.2.0 后双连接 live、无 worker 错误、面板/资源页可用、空轮询成功、纸单目录 715 纸单+32 包与索引/打印状态 SHA-256 全部不变、状态文件一致）。
 - 生产（`docs/v3/production-3.2.0.json`，最终核验 34/34）：备份于 `~/dev/backups/acumen3-pre-3.2.0-20261223-211717`；停服务安装 gles 3.2.0 + console 3.2.0 后重启，宿主/插件 3.2.0、doctor ok、worker_errors=[]、双连接 online+events_live、面板与资源页正常；真实轮询 12 job done、17 条 gles 回执 sent、0 条升级后失败、无插件 warn；真实新单落盘 715→724 纸单 / 747→756 文件，打印状态 SHA-256 不变；旧 3.0.0 的 7 条 failed 回执留在历史。发布：CI run 51341123522 attempt 2 5/5 全过；TUF v4 发布 148 targets（Android 32/Linux 58/macOS 29/Windows 29；5 个 gles-3.2.0 新目标 + 108 个非 Android 目标重编替换），console/3.2.0 上线，线上 metadata/新目标字节一致；GitHub Release v3.2.0 上传 5 宿主 gz、离线/仓库/SDK tar、notes.md、SHA256SUMS-3.2.0.txt（`docs/v3/release-3.2.0.json`）。在线 TUF 实测：演练副本回滚 gles 3.0.0 并清迁移遗留 v2 更新缓存后 update check 取到 v4、apply --accept-major 装回 3.2.0；生产旧 v2 缓存（version 7）移至备份目录 state-tuf-v2-cache，CLI/控制台 update check 返回 v4。
 
 ## 十、3.3.0：video_parse 全量恢复、统一配置/备份、M3E 控制台补全与 Termux 常驻（2026-12-24）
 
-- 视频解析：共享 `video-links`；B 站原生/PGC/分 P/durl+DASH/镜像/FFmpeg 合流/匿名指纹/Cookie/风控归因；抖音/快手原生；yt-dlp 出网闸与沙箱；卡片隐藏链接与 webshot claims 交接；后台 job；配置 v1 兼容（80MB/allow_fake_ip_dns）。验收 `tests/v3_video.py` 40/40、`v3_video_native.py` 6/6、`v2_plugins.py` 247/247、单测 17 项；说明 `docs/v3/VIDEO_PARSE.md`。
+- 视频解析：共享 `video-links`；B 站原生/PGC/分 P/durl+DASH/镜像/FFmpeg 合流/匿名指纹/Cookie/风控归因；抖音/快手原生；yt-dlp 出网闸与沙箱；卡片隐藏链接与 webshot claims 交接；后台 job；配置 v1 兼容（80MB/allow_fake_ip_dns）。验收 `tests/v3_video.py` 40/40、`v3_video_native.py` 6/6、`v3_plugins.py` 247/247、单测 17 项；说明 `docs/v3/VIDEO_PARSE.md`。
 - 配置与备份：proto 深度脱敏；插件配置递归占位保留/未知键/全键写回/备份/审计；`configapi` 历史备份/diff/恢复/设置热加载与 Satori 重连；CLI `acumen2 config`；日志/审计筛选与口令脱敏；迁移状态/核验/清缓存/手动备份 API。8 个插件 schema 补齐 1.x 全量键（151 项，高级折叠）。
 - 控制台（M3E）：导航抽屉 + 配置中心 + 设置四分区 + 实时日志 + 审计 + 迁移核验 + 配置备份（差异/恢复）+ 插件配置高级/未知键/撤销/默认/secret 清除。验收 `tests/v3_console.py` 52/52（含 CDP `ui_audit` 34/34、交互 e2e 11/11、深浅截图 8 张），说明 `docs/v3/CONSOLE.md`。
 - Termux：`$PREFIX/bin/acumen` + 12 别名；9 个快捷指令；root 守护 `/data/adb/service.d/acumen.sh`（runit/Termux 拉起、唤醒锁、省电白名单、down/强停尊重）；启动提示与无口令输出；`.bashrc` 更新。验收 `tests/v3_cli.py` 44/44（含 runit 强杀自愈）；root 守护实测在岗（runit/唤醒锁/白名单）。
-- 回归：cargo test --locked --workspace；v2_features 57、v2_plugins 247、v2_routing 75、v2_e2e 58、v3_gles 122（当前计数）、v3_jobs/protocol/tools/faults/ambient/migrate/replay/update/sdk_dev 全过。
+- 回归：cargo test --locked --workspace；v3_features 57、v3_plugins 247、v3_routing 75、v3_e2e 58、v3_gles 122（当前计数）、v3_jobs/protocol/tools/faults/ambient/migrate/replay/update/sdk_dev 全过。
 - 未完成/后续：OAI 模型拉取/ping 面板、ambient 文件编辑/记录副页、部分 v1 记录页、Web 启停（保持常驻用 CLI/守护）、SSE 日志、图库；一键安装与 V1→V3 一键迁移仍推迟；真实外部平台风控、真机重启/息屏/低电（reboot 待用户确认）与 16KiB 页证据未做；发布/生产上线记录见后续 release/production JSON。
 
 - 发布与上线（3.3.0）：CI run 51387565686 5/5 jobs 全过；TUF 仓库版本 v7，209 条目标（Android 45 / Linux 82 / macOS 41 / Windows 41），本次上传 125 文件 487.7 MB，含 123 个新目标（55 个 3.3.0 插件目标 + 68 个非 Android 旧版本因子宿主/协议重编替换）；console/3.3.0 独立原子发布并保留 3.0.0/3.1.0/3.2.0；线上 timestamp/targets/snapshot SHA-256 与本地一致。GitHub Release v3.3.0 已发布（5 宿主 gz、离线包、TUF 仓库 tar、SDK tar、notes 正文、assemble-report、SHA256SUMS）。生产备份 `~/dev/backups/acumen3-pre-3.3.0-20261224-005040` 与 `~/dev/backups/acumen3-pre-upgrade-3.3.0-20261224-012921`；停服务批量安装 11 个 3.3.0 包 + console 3.3.0 后上线：宿主 3.3.0、video_parse enabled 且 config_errors=[]（max_size_mb=80、allow_fake_ip_dns=true、cookie 显示 ********）、双 Satori online+events_live、doctor ok、migrate verify ok（源已清理仅 warning）、worker_errors=[]、UI 审计 35/35、纸单 766 个 PDF 全部合法、消息/任务/回执持续增长、无新增 warn/error 与口令泄漏。在线演练发现 3.3.0 宿主更新下载 12 MB 包被 20 秒总超时截断（详见 3.3.1）。
@@ -109,3 +109,14 @@
 - CLI：`remove/rollback/enable/disable/lock/unlock/dev` 的位置参数跳过 `--root`/`--dir` 的值，两种参数顺序等价；`rollback --root <实例> video_parse` 回归可用。
 - 测试：`cargo test --locked --workspace` 全过；`tests/v3_update.py` 9/9，新增慢速目标下载回归（22.3 秒目标体仍成功装 3.0.1）；隔离演练实例从线上 v7 源 `update apply` 将 video_parse 3.1.0 装回 3.3.0（28.2 秒，4 个非 Android 平台目标 skipped），旧 3.3.0 宿主同一路径稳定复现超时失败。
 - 生产：备份 3.3.0 宿主后重启为 3.3.1（宿主 3.3.1/插件 3.3.0），28 包、20 启用、video_parse 配置与运行状态不变，doctor ok、config validate ok、migrate verify ok、双连接 online+events_live、worker_errors=[]、UI 审计 35/35、启动后日志 0 warn/error、无口令/cookie 泄漏；任务 1479 done、回执 200 sent / 7 条 3.0.0 历史 failed（unresolved=0）、纸单目录 769 文件 / 767 PDF 全部合法、GLES orders 99；`acumen` CLI/9 个快捷指令/root 守护在岗。证据：`docs/v3/production-3.3.1.json`、`docs/v3/release-3.3.1.json`、`docs/v3/update-results.json`。
+
+
+## 十二、3.4.0：ai_news 显示与目标架构、GLES 漆色区分、控制台面板与仓库清理（2026-12-24）
+
+- ai_news 卡片：固定估算高度会让底部「引用本图回复序号提取链接」被裁掉；改为宿主 CDP 整页截图按内容实际高度出图（卡片与 doc 卡共用），标题/摘要 line-clamp 省略，底部留 18px 边距；8 条长文（显示 6 + 另有 2）+ 长标题截图像素级断言页脚完整可见（`tests/v3_ai_news.py` 30/30、`docs/v3/ai-news-results.json`）。
+- 目标与频道架构：宿主/SDK 新增显式 Target（platform + group|private + channel_id + 可选 login 绑定），发送与调度只接受显式绑定或当前事件授权；删除 channel_routes 猜测路径与在线连接兜底；tasks 表新增 platform/adapter 列；schedule_set 严格绑定，调度 tick 解析失败跳过并记录脱敏 last_error；修复 config_update 回调无授权令牌导致热更里 ctx 调用 stale_token；ai_news 支持 平台:类型:ID[|登录]、兼容旧 groups/private_users/targets 并默认 red，所有推送带稳定 op_id（失败复用 failed 回执重试、不明确回执对账不重复）；stats/gles/live_remind/lurker 调度同步显式平台绑定。验证：跨平台路由、微信同号污染、未知平台脱敏跳过、QQ 离线不向微信兜底、HTTP 400 重试、500 after-record 对账、日志脱敏。
+- GLES 颜色：黑色基础版保持实线圆点胶囊；杠P 叠加斜纹方形漆点、斜纹底纹加粗描边胶囊、高对比主色「杠P」字标、行底浅主色带与标题色，统计卡与架位速查格同步；新增单测与全色矩阵样张截图 `docs/v3/screenshots/gles-color-matrix-{light,dark}.png`，GLES 单测 52 项 + v3_gles 122/122；全 28 插件统一 3.4.0（SDK 3.4.0），TUF v8 237 目标（新增 28 个 Android 3.4.0 目标）。
+- 控制台与宿主：新增 ambient「角色与记录」页（persona/self/rules/voice 网页编辑保存/恢复模板 + world/最近搭话记录）、OAI「AI 供应商」页（模型拉取/Ping/持久化/密钥不回显）、SSE /api/logs/stream 实时日志（回退轮询）、/api/power 启停确认与审计并接入系统设置（外部命令环境变量），导航抽屉新增业务面板；v3_console 67/67（UI 审计 35/35、e2e 11/11、12 张深浅截图）。
+- 仓库清理：删除 legacy/（1.x 源码/测试/文档）、docs/v2/、1.x scripts（release/install/keeper/make-*/theme/mirror/owner-rhythm 等）与 scripts/v2 旧 bench/build/publish；保留并迁移 assert-boundaries 与三个 UI 验收脚本到 scripts/v3；tests/v2_* 改名 tests/v3_*，routing 辅助内聚到 tests/v3_route_helpers.py；config.example.toml 改为 3.x 样例；清理根临时产物并忽略 **/.work/。
+- 回归：cargo test --locked --workspace；v3_ai_news 30、v3_gles 122、v3_console 67、v3_features 57、v3_plugins 247、v3_routing 75、v3_e2e 58、v3_page_size 1。
+- 仍缺：oai 终端/文件/群聊工具沙箱、卡片图、语音视觉、媒体生成/面板；ambient 群管/复盘/扫群/表情库；song 登录与音源；autoreply 合并转发气泡；webshot 行盒避让；GLES 面板真机触屏/超大打印包/高并发；控制台配图图库；真实 16KiB/息屏低电/重启长稳未实测；一键安装与 V1→V3 一键升级继续推迟。

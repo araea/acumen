@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ambient",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "display_name": "群聊搭话",
   "summary": "让人格以群友身份长期待在群里：窗口记忆、判定打分后偶尔搭话，被点名或搭话指令直接回应；复用 oai 模型服务",
   "tagline": "群里那个偶尔接话的人格",
@@ -753,7 +753,37 @@
       "observe": true
     }
   ],
-  "panels": [],
+  "panels": [
+    {
+      "id": "ambient_console",
+      "title": "角色与记录",
+      "kind": "declarative",
+      "description": "在网页编辑人格 persona / 本体 self / 群规 rules / 语感 voice，查看世界状态与最近搭话记录",
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "刷新",
+          "method": "refresh",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "save_file",
+          "label": "保存文件",
+          "method": "save",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "reset_file",
+          "label": "恢复模板",
+          "method": "reset",
+          "confirm": "恢复模板",
+          "dangerous": true
+        }
+      ]
+    }
+  ],
   "resources": [],
   "entry": "bin/acumen-ambient",
   "config_version": 1,

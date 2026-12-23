@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "help",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "display_name": "帮助",
   "summary": "按分区列出已启用插件的说明、指令索引、详情与关键词搜索",
   "tagline": "插件说明与全部指令",
