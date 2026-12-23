@@ -24,6 +24,7 @@ members = [
     "crates/plugins/image-split",
     "crates/plugins/gif",
     "crates/plugins/lurker",
+    "crates/plugins/wordcloud",
     "crates/mock-satori",
 ]
 default-members = ["crates/host"]
@@ -57,6 +58,9 @@ url = "2.5"
 quick-xml = "0.42"
 regex = "1.13"
 rand = "0.10"
+jieba-rs = "0.11"
+araea-wordcloud = "0.1.14"
+fontdb = "0.24"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
 [profile.release]

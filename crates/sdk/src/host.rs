@@ -353,6 +353,10 @@ impl PluginContext {
         self.call("message_get", params).await
     }
 
+    pub async fn text_corpus(&self, params: Value) -> Result<Value, ProtoError> {
+        self.call_timeout("text_corpus", params, 25_000).await
+    }
+
     pub async fn activity_query(&self, params: Value) -> Result<Value, ProtoError> {
         self.call("activity_query", params).await
     }

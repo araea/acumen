@@ -21,6 +21,7 @@ PLUGINS = [
     ("image_split", "crates/plugins/image-split/manifest.json", "acumen-image-split", "image_split"),
     ("gif", "crates/plugins/gif/manifest.json", "acumen-gif", "gif"),
     ("lurker", "crates/plugins/lurker/manifest.json", "acumen-lurker", "lurker"),
+    ("wordcloud", "crates/plugins/wordcloud/manifest.json", "acumen-wordcloud", "wordcloud"),
 ]
 
 
@@ -493,6 +494,32 @@ def main():
         base.ok("lurk.auto_announce", bool(wait_outbox(mock_port, "g-lurk", lambda ts: any("自动移出 1 人" in t and rem2["id"] in t for t in ts))), base.outbox_texts(mock_port, "g-lurk")[-3:])
         history = db_rows("SELECT value FROM kv WHERE feature='lurker' AND key='history:g-lurk'")
         base.ok("lurk.history_has_auto", bool(history) and "auto_kick" in history[-1][0], bool(history))
+        # --- 词云 ---
+        cfg_plugin("wordcloud", {"enabled": True, "limit": 20, "vertical": False, "width": 320, "height": 240,
+                                 "font_path": "", "font_family": "", "max_msg": 5000})
+        for idx, (uid, text) in enumerate([("u1", "人工智能 机器学习 深度学习"), ("u2", "人工智能 大模型 机器学习"),
+                                            ("u1", "人工智能 大模型 智能体"), ("u2", "大模型 应用 人工智能")]):
+            base.send_event(mock_port, "g-wc", text, user=uid, message_id=f"wc-msg-{idx}")
+        time.sleep(0.4)
+        base.send_event(mock_port, "g-wc", "!词云 本群 今日", user="u1", message_id="wc-cmd-1")
+        ok = base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-wc") if "wordcloud.png" in m.get("content", "")]) >= 1, 20)
+        base.ok("wordcloud.group_today_image", bool(ok), base.outbox_items(mock_port, "g-wc")[-1:])
+        png_files = list((root / "data/plugins/wordcloud/out").glob("*/wordcloud.png"))
+        base.ok("wordcloud.png_valid", bool(png_files) and png_files[0].read_bytes()[:8] == bytes([137,80,78,71,13,10,26,10]) and png_files[0].stat().st_size > 500, [(f.stat().st_size if f.exists() else 0) for f in png_files])
+        before_wc = len(base.outbox_texts(mock_port, "g-wc"))
+        base.send_event(mock_port, "g-wc", "今日词云", user="u1", message_id="wc-legacy-1")
+        ok = base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-wc") if "wordcloud.png" in m.get("content", "")]) >= 2, 20)
+        base.ok("wordcloud.legacy_phrase_unprefixed", bool(ok))
+        base.send_event(mock_port, "g-wc", "我的近7天词云", user="u2", message_id="wc-mine-1")
+        ok = base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-wc") if "wordcloud.png" in m.get("content", "")]) >= 3, 20)
+        base.ok("wordcloud.mine_cross_group", bool(ok))
+        base.send_event(mock_port, "g-wc", "跨群总词云", user="u1", message_id="wc-all-1")
+        ok = base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-wc") if "wordcloud.png" in m.get("content", "")]) >= 4, 20)
+        base.ok("wordcloud.cross_group", bool(ok))
+        base.send_event(mock_port, "g-wc-empty", "!词云 本群 昨日", user="u1", message_id="wc-empty-1")
+        base.ok("wordcloud.empty_state", bool(wait_outbox(mock_port, "g-wc-empty", lambda ts: any("没有聊天记录" in t for t in ts))), base.outbox_texts(mock_port, "g-wc-empty"))
+        wc_log = (root / "logs/plugin-wordcloud.log").read_text(errors="replace") if (root / "logs/plugin-wordcloud.log").exists() else ""
+        base.ok("wordcloud.top_words_logged", "top 人工智能" in wc_log and "模型" in wc_log and "学习" in wc_log, wc_log[-300:])
     finally:
         base.cleanup_procs()
         if site_server is not None:

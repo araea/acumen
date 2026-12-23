@@ -1,0 +1,141 @@
+{
+  "manifest_version": 1,
+  "id": "wordcloud",
+  "version": "2.0.0",
+  "display_name": "词云",
+  "summary": "按本群、跨群或某个人与时间范围读聊天记录，中文分词后生成 M3E 配色词云图",
+  "tagline": "把群聊话题长成一张词云",
+  "section": "data",
+  "rank": 45,
+  "keywords": [
+    "词云",
+    "热词",
+    "分词",
+    "聊天记录"
+  ],
+  "commands": [
+    {
+      "name": "词云",
+      "aliases": [],
+      "args": "[本群|跨群|我的] [今日|昨日|本周|上周|近7天|近30天|本月|上月|今年|去年|总]",
+      "note": "生成指定范围词云图",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "发「今日词云」「本群本周词云」「我的近7天词云」「跨群总词云」等可直接出图；也可用「词云 我的 近7天」。默认本群，跨群与我的需要插件声明历史读取与广播权限。文本先清洗富文本占位，用 jieba 分词并按停用词与字数过滤，字体优先配置的 font_path，其次 font_family，再回退系统 CJK 字体。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "send_file",
+    "broadcast",
+    "history_read",
+    "log"
+  ],
+  "features": [
+    "wordcloud"
+  ],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "启用词云"
+    },
+    {
+      "key": "limit",
+      "label": "最多词数",
+      "kind": "int",
+      "default": 50,
+      "min": 1,
+      "max": 200,
+      "description": "按出现次数取前多少词"
+    },
+    {
+      "key": "vertical",
+      "label": "约三成竖排",
+      "kind": "bool",
+      "default": true,
+      "description": "关闭则全部横排"
+    },
+    {
+      "key": "width",
+      "label": "画布宽",
+      "kind": "int",
+      "default": 800,
+      "min": 64,
+      "max": 2048,
+      "description": "像素，64 到 2048，总面积不超过 400 万像素"
+    },
+    {
+      "key": "height",
+      "label": "画布高",
+      "kind": "int",
+      "default": 600,
+      "min": 64,
+      "max": 2048,
+      "description": "像素"
+    },
+    {
+      "key": "font_path",
+      "label": "字体文件路径",
+      "kind": "string",
+      "default": "",
+      "description": "为空则依次尝试 font_family 与系统 CJK 字体"
+    },
+    {
+      "key": "font_family",
+      "label": "字体族名",
+      "kind": "string",
+      "default": "",
+      "description": "交给 fontdb 查找"
+    },
+    {
+      "key": "max_msg",
+      "label": "最多读取条数",
+      "kind": "int",
+      "default": 50000,
+      "min": 1,
+      "max": 50000,
+      "description": "一次最多读多少条消息"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 45,
+      "filter": {}
+    }
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-wordcloud",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x 词云迁移：完整范围/时间解析、jieba 分词与停用词、M3E 配色与字体回退"
+}

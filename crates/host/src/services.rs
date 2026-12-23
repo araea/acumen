@@ -62,6 +62,7 @@ pub async fn handle_plugin_request(
         "member_get" => member_get(app, worker, params).await,
         "member_list" => member_list(app, worker, params).await,
         "activity_query" => activity_query(app, worker, params),
+        "text_corpus" => text_corpus(app, worker, params),
         "notify" => notify(app, worker, params).await,
         "resource_open" => resource_open(app, worker, params),
         "resource_read" => resource_read(app, worker, params),
@@ -662,6 +663,44 @@ fn resource_close(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result
         app.resource_handles.lock().unwrap().remove(handle);
     }
     Ok(json!({"ok": true}))
+}
+
+fn text_corpus(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "history_read")?;
+    let grant = require_grant(app, worker, &params)?;
+    let broadcast = worker.manifest.requires_permission("broadcast");
+    let since = params.get("since").and_then(Value::as_i64).unwrap_or(0);
+    let until = params.get("until").and_then(Value::as_i64).unwrap_or(crate::util::now_secs() + 1);
+    let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(20000).clamp(1, 50000) as i64;
+    let req_group = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let req_user = params.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let mut sql = String::from("SELECT text FROM messages WHERE timestamp >= ? AND timestamp < ? AND user_id != ? AND text != ''");
+    let mut args = vec![SqlVal::Int(since), SqlVal::Int(until), SqlVal::Text(grant.self_id.clone())];
+    if broadcast {
+        if let Some(group) = &req_group { sql.push_str(" AND group_id = ?"); args.push(SqlVal::Text(group.clone())); }
+    } else if let Some(group) = &grant.group_id {
+        if let Some(req) = &req_group {
+            if req != group { return Err(ProtoError::new("cross_scope_denied", "corpus query outside grant group")); }
+        }
+        sql.push_str(" AND group_id = ?"); args.push(SqlVal::Text(group.clone()));
+    } else {
+        if req_group.is_some() { return Err(ProtoError::new("cross_scope_denied", "corpus query outside grant channel")); }
+        sql.push_str(" AND channel_id = ?"); args.push(SqlVal::Text(grant.channel_id.clone()));
+    }
+    if let Some(user) = &req_user { sql.push_str(" AND user_id = ?"); args.push(SqlVal::Text(user.clone())); }
+    sql.push_str(" ORDER BY timestamp DESC LIMIT ?"); args.push(SqlVal::Int(limit));
+    let rows = app.db.query(&sql, &args).map_err(|e| ProtoError::new("db", e))?;
+    let mut texts: Vec<String> = Vec::new();
+    let mut bytes = 0usize;
+    let mut truncated = false;
+    for row in rows {
+        let text = row.first().map(|v| v.as_str().to_string()).unwrap_or_default();
+        if text.is_empty() { continue; }
+        if bytes + text.len() > 512 * 1024 { truncated = true; break; }
+        bytes += text.len();
+        texts.push(text);
+    }
+    Ok(serde_json::json!({"texts": texts, "count": texts.len(), "truncated": truncated}))
 }
 
 fn activity_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
