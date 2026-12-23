@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "song",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "display_name": "点歌",
   "summary": "B 站搜歌、挑一条最贴近的结果并由视频解析取片进群；引用视频消息可导出音频文件",
   "tagline": "群里一句话点歌",

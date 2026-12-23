@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "anti_recall",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "display_name": "防撤回",
   "summary": "有人撤回消息时把发送者与原文转发到指定群或私聊，支持排除用户、媒体提示、指令与面板管理",
   "tagline": "撤回消息原文转存",

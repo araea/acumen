@@ -36,7 +36,20 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 pub fn package_signing_payload(manifest: &Manifest) -> Vec<u8> {
-    let value = serde_json::to_value(manifest).unwrap_or(Value::Null);
+    // 包签名 v1 覆盖 2.0 清单结构：订阅的 observe 与 2.1 新增路由条件字段不参与 v1 规范化载荷，
+    // 这样 2.0.1 旧宿主按旧结构重算时仍能验签并升级；文件摘要、权限、入口等执行相关字段均已签名。
+    let mut value = serde_json::to_value(manifest).unwrap_or(Value::Null);
+    if let Some(subs) = value.get_mut("subscriptions").and_then(|v| v.as_array_mut()) {
+        for sub in subs {
+            let Some(obj) = sub.as_object_mut() else { continue; };
+            obj.remove("observe");
+            if let Some(filter) = obj.get_mut("filter").and_then(|v| v.as_object_mut()) {
+                for key in ["command_only", "reply_only", "mentions_self", "media_any", "keywords_any", "exclude_keywords", "platforms", "logins", "config_groups_key"] {
+                    filter.remove(key);
+                }
+            }
+        }
+    }
     format!("acumen2-package-v1\n{}", canonical_json(&value)).into_bytes()
 }
 

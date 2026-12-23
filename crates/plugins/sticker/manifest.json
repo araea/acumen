@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "sticker",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "display_name": "表情包",
   "summary": "引用图片或表情消息后提取原图并发送，支持 收/偷/存表情/表情转图片 指令与近期图片缓存",
   "tagline": "提取引用的表情图片",

@@ -26,5 +26,5 @@ for spec in "echo crates/plugins/echo/manifest.json acumen-echo" "repeater crate
 done
 ac2 repo init --dir "$OUT/repo" >/dev/null
 ac2 repo publish --dir "$OUT/repo" "$OUT/packages/echo.apkg" "$OUT/packages/repeater.apkg" "$OUT/packages/ai_news.apkg" "$OUT/packages/help.apkg" "$OUT/packages/gles.apkg" "$OUT/packages/welcome.apkg" "$OUT/packages/keyword_guard.apkg" "$OUT/packages/anti_recall.apkg" "$OUT/packages/stats.apkg" "$OUT/packages/channel_info.apkg" "$OUT/packages/group_title.apkg" "$OUT/packages/essence.apkg" "$OUT/packages/sticker.apkg" "$OUT/packages/recall.apkg" "$OUT/packages/autoreply.apkg" "$OUT/packages/live_remind.apkg" "$OUT/packages/media.apkg" "$OUT/packages/image_split.apkg" "$OUT/packages/gif.apkg" "$OUT/packages/lurker.apkg" "$OUT/packages/wordcloud.apkg" "$OUT/packages/qr_scan.apkg" "$OUT/packages/markdown.apkg" "$OUT/packages/webshot.apkg" "$OUT/packages/video_parse.apkg" "$OUT/packages/song.apkg" "$OUT/packages/oai.apkg" "$OUT/packages/ambient.apkg" > "$OUT/repo-report.json"
-ac2 assets pack --dir res/console-v2 --out "$OUT/console-assets" --version "2.1.0" > "$OUT/assets-report.json"
+ac2 assets pack --dir res/console-v2 --out "$OUT/console-assets" --version "2.1.1" > "$OUT/assets-report.json"
 echo "built $OUT/repo and $OUT/console-assets with $BIN"

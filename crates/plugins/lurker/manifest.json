@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "lurker",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "display_name": "潜水清理",
   "summary": "查群成员多久没说话，生成带序号名单；管理员确认后分批提醒与移出，支持豁免、自动化与持久化记录",
   "tagline": "按群规清理长期潜水成员",

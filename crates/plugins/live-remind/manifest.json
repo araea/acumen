@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "live_remind",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "display_name": "开播提醒",
   "summary": "按群盯抖音直播间，开播与下播各连续两轮确认后推送，并可同时发本机通知",
   "tagline": "盯主播开播，状态稳了才提醒",

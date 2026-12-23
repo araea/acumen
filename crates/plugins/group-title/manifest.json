@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "group_title",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "display_name": "群头衔",
   "summary": "在群内登记、查看与清除群头衔，支持指令与声明式面板；2.0 宿主未开放原生群头衔接口，当前以插件记录为准",
   "tagline": "群内登记与查看群头衔",

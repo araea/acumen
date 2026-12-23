@@ -50,7 +50,7 @@ await media([{ name: 'prefers-color-scheme', value: 'light' }]);
 await navigate(base, 3000);
 const light = await evaluate("(() => { const vis = Array.from(document.querySelectorAll('button, .tonal-btn, .mini-btn, .card.tappable')).filter(e => e.offsetParent !== null); const small = vis.map(e => ({t:e.textContent.trim().slice(0,12), h:e.getBoundingClientRect().height})).filter(x => x.h < 40); return { overflow: document.documentElement.scrollWidth - window.innerWidth, cards: document.querySelectorAll('.card').length, small, bg: getComputedStyle(document.body).backgroundColor, status: document.querySelector('#host-status').textContent, nav: document.querySelectorAll('.nav-item').length }; })()");
 check('narrow_no_overflow', light.overflow <= 1, light.overflow);
-check('narrow_cards_loaded', light.cards >= 1 && light.status.includes('v2.1.0'), light.status);
+check('narrow_cards_loaded', light.cards >= 1 && light.status.includes('v2.1.1'), light.status);
 check('touch_targets_44', light.small.length === 0, light.small);
 // dark theme + updates page
 await navigate(base + sep + 'theme=dark&tab=updates');
@@ -127,7 +127,7 @@ check('offline_shows_error', offline.includes('失败') || offline.includes('未
 await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, sid);
 await navigate(base);
 const recovered = await evaluate("document.querySelector('#host-status').textContent");
-check('online_recovers', recovered.includes('v2.1.0'), recovered);
+check('online_recovers', recovered.includes('v2.1.1'), recovered);
 fs.rmSync(profile, { recursive: true, force: true });
 chrome.kill();
 const failed = Object.entries(results).filter(([, v]) => !v.ok);
