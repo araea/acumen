@@ -45,3 +45,11 @@
 ## 4. 2.x 既有基线（保留）
 
 2.1.1 与 2.0.1 对照数据保留在 docs/v2/PERFORMANCE.md：固定命中 2 个、500 启用 p95 13.8–14.0ms、增量 0.409ms；500 启用单条相对 2.0.1 原版 11.3s → 13.8ms；路由 p95 0.045ms；热路径索引修复后 queue p95 1–2ms、端到端 p95 11–14ms。
+
+## 5. 3.1.0 批量安装（1000 包）
+
+- 3.0.0 逐包 CLI 安装 1000 个 2.4 MiB 探针包：**325.9 s**（每包重写 packages.json/config.toml，O(n²) 增长）。
+- 3.1.0：`acumen2 install --batch <目录>` 一次加载/一次落盘，状态改用紧凑 JSON，缓存 Android API 探测（此前每包 spawn 一次 getprop，约 15ms/包），包内文件写入延迟到批量末统一 sync，并改用 ring 硬件加速 SHA-256。
+- 3.1.0 实测：**5.645 s**（1000 包、2.3 GiB、2.42 ms/包，state 1.34 MiB、config 36 KiB），相对 3.0.0 记录基线约 **57.7×**；单包 CLI 兼容保留，`--batch` 支持目录与换行清单。
+- 原始结果：`docs/v3/install-results.json`；复现脚本：`python3 scripts/v3/bench_install.py`。
+- 失败语义：批量中遇到损坏包立即停止并落盘此前已成功的包，修好后重跑幂等补齐（`tests/v3_faults.py` 覆盖截断/摘要篡改/不可信签名/更新中断与恢复）。

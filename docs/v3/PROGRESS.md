@@ -69,3 +69,15 @@
 - 生产切换：sv down acumen2 + down 标记并确认无进程；migrate --from ~/dev/acumen2 --plan/--apply --root ~/dev/acumen3 耗时 2.25s，verify 全过；安装 28 个 3.0.0 包与 console 3.0.0 资源，更新源切到 https://120.26.241.127/bot-updates/acumen-v3；新建 runit 服务 acumen3（ACUMEN2_HOME=~/dev/acumen3，exec release acumen2 serve --root ~/dev/acumen3）。
 - 上线后实测：两条 Satori 连接 wechat:wxid_8zxjsghrk8vz41、red:3373167460 均 online=true/events_live=true；28 包版本全部 3.0.0、20 启用功能；worker_errors=[]；真实事件持续增长（27→30 /5s，期间消息库 2130 条、回执 56）；legacy 只读查询返回 3,006,997 条（red 2,992,591 / wx 14,406）；doctor ok；console 资源版本 3.0.0（6 文件）；旧 ~/dev/acumen2 目录与 1.6GB 数据未修改。
 - 回退：sv down acumen3 并确认无 acumen3 进程；rm -f /data/data/com.termux/files/usr/var/service/acumen2/down && sv up acumen2 即回到 2.1.1（数据保留原根）；旧 1.x 回退仍是 /data/data/com.termux/files/usr/bin/acumen start（先停 acumen3/acumen2）。v3 根内 acumen2 migrate --rollback [--force] --root ~/dev/acumen3 亦可用（写入新数据后需 --force，先暂存）。
+
+## 八、3.1.0：批量安装、联网工具、ambient 节律、B 站原生与跨平台产线（2026-12-23）
+
+- 宿主与性能：`install --batch <目录|清单>` 一次加载/一次落盘，紧凑 packages.json，缓存 Android API/页大小探测，ring SHA-256，批量延迟 sync；1000 包（2.3 GiB）**325.9s → 5.645s（57.7×）**，证据 `docs/v3/install-results.json`、`docs/v3/PERFORMANCE.md §5`。`tests/v3_faults.py` 14 项覆盖批量/幂等/损坏包/截断/错魔数/不可信签名/更新中断与恢复。
+- 迁移 verify 修复：允许迁移后 plugins 数据增长与新增安装包并报告 data_growth（legacy 严格一致），生产 verify 恢复 ok；`tests/v3_migrate.py` 19 项。
+- 宿主下载：`http_download` 最多 6 跳重定向，每跳重建 URL 校验（SSRF 防护保持）；上游 B 站 CDN 302 可下载。
+- oai：web/full 档接入 `web_search`/`web_fetch` 工具循环（6 步上限、轮内调用上限、分页缓存、工具失败回给模型、400/tool 网关自动退回无工具）；后端链 DeepSeek 官方 tools/search+fetch、Tavily、Serper、Brave、Searxng、Bing、DuckDuckGo；`tests/v3_tools.py` 9 项通过。
+- ambient：高峰时段（北京时间窗口/星期/节假日/跨零点）normal/swap/sleep/pause；swap 只换 deepseek 计费模型且可选 swap_reply；sleep 遵守 doze 间隔与小时发言上限、点名可唤醒；世界/心情持久化（精力/心情/天气/档案/发言数）注入提示并按搭话调心情；`tests/v3_ambient.py` 4 项 + 3 个单测通过。
+- video_parse：B 站 view/playurl DASH 原生取片（BV/AV、分 P、按质量/体积/时长选流、H.264 优先、宿主重定向下载、FFmpeg faststart 合流、失败回退 yt-dlp）；`tests/v3_video_native.py` 6 项 + 单测通过。真实 B 站接口在实测时返回 HTTP 412 风控，按预期回退 yt-dlp，未宣称真实外部成功。
+- 跨平台 CI：临时密钥嵌入信任根完成验证打包；release-only 矩阵构建/测试；上传内嵌生产信任根的宿主与全部插件二进制（供本地官方密钥重签，私钥不进 CI）；每平台对 28 包做 init + batch install + doctor + list 烟测；协议任务新增 tools/faults/ambient/migrate/video_native 并安装 ffmpeg；macOS 修正 statvfs 类型后四目标编译/测试结果见 CI 与 docs/v3/release-3.1.0.json。
+- 生产：3.1.0 宿主与 oai/ambient/video_parse 3.1.0 包、console 3.1.0 已部署到 ~/dev/acumen3（runit acumen3），先在生产副本演练 batch 安装/doctor/verify 全过；上线后 28 包、doctor ok、migrate verify ok、legacy 3,006,997 条、双 Satori online/events_live、worker_errors=[]、消息持续增长。回退：`sv down acumen3` 后改回 3.0.0 包/宿主或按既有 2.1.1/1.x 回退流程。
+- 仍缺：oai 终端/文件/群聊工具沙箱、M3E 卡片图、语音视觉、媒体生成/MJ/收件箱/提醒/面板；ambient 群管动作、复盘学习、定时扫群/面板、语音图片理解（回复仍在事件内同步调用模型）；video_parse 抖音/快手原生解析与真实风控登录；song 登录与更多音源；autoreply 合并转发电商气泡；gles 打印 App 本机状态联动；webshot 行盒缝隙逐行避让；真实 16KiB 页设备/息屏长时功耗/10 万级迁移/非 Android 实机运行仍未验证。

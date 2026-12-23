@@ -71,6 +71,8 @@ def main():
     ap.add_argument("--abi", default="")
     ap.add_argument("--version", default="")
     ap.add_argument("--no-build", action="store_true")
+    ap.add_argument("--bindir", default="", help="使用已有二进制目录（如 CI 下载的 ci-binaries）")
+    ap.add_argument("--only", default="", help="只打包指定功能，逗号分隔，如 oai,ambient,video_parse")
     args = ap.parse_args()
     host_os, host_arch, host_abi = detect_target(args)
     platform_label = f"{host_os}-{host_arch}"
@@ -79,7 +81,8 @@ def main():
     cargo_flags = [] if args.profile == "debug" else ["--release"]
     if not args.no_build:
         run(["cargo", "build", "--locked", *cargo_flags, "--workspace"])
-    bindir = ROOT / "target" / profile_dir
+    bindir = Path(args.bindir).resolve() if args.bindir else ROOT / "target" / profile_dir
+    only = {x.strip() for x in args.only.split(",") if x.strip()}
     version = args.version or json.loads((ROOT / "docs/v3/release-meta.json").read_text(encoding="utf-8"))["version"] if (ROOT / "docs/v3/release-meta.json").exists() else "3.0.0"
     host_bin = bindir / ("acumen2.exe" if host_os == "windows" else "acumen2")
     if not host_bin.exists():
@@ -93,6 +96,8 @@ def main():
     dyn_libs = ["libc.so", "libm.so", "libdl.so"] if host_os == "android" else []
     packages = []
     for feature, manifest_rel, binary_name in PLUGINS:
+        if only and feature not in only:
+            continue
         manifest = json.loads((ROOT / manifest_rel).read_text(encoding="utf-8"))
         manifest["platform"] = {"os": host_os, "arch": host_arch, "abi": host_abi, "min_api": min_api, "page_sizes": [4096, 16384], "dynamic_libs": dyn_libs}
         if host_os == "windows":

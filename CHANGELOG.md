@@ -1,5 +1,18 @@
 # 更新记录
 
+## 3.1.0
+
+**批量安装 57.7 倍提速与跨平台发布闭环：1000 个签名包一次安装 5.645s（3.0.0 逐包 325.9s）；oai 接入联网搜索/网页读取工具循环，ambient 接入高峰模型切换与确定性世界·心情状态，video_parse 新增 B 站原生 API 取片并在 CI 四目标上产出生产信任根二进制与验证包。**
+
+- 宿主性能与安装：`acumen2 install --batch <目录|清单>` 与多包参数一次加载/一次落盘，状态改为紧凑 JSON，批量写入延迟到末尾统一 sync；缓存 Android API/页大小探测（每包不再 spawn getprop）、改用 ring 加速 SHA-256；1000 包（2.3 GiB）由 325.9s 降到 5.645s（约 57.7×，见 docs/v3/install-results.json 与 PERFORMANCE.md §5），单包 CLI 输出兼容；批量中途失败先落盘已成功包并可修复续装。
+- 迁移与更新健壮性：`migrate --verify` 允许迁移后 plugins 数据增长与新增安装包并报告 data_growth（legacy 仍严格校验），修复生产升级后 verify 误报；宿主 `http_download` 支持最多 6 跳安全重定向（每跳复用 SSRF 校验）；修复 macOS statvfs 字段类型编译错误。
+- oai 联网工具：房间工具档位 web/full 时向模型挂载 web_search/web_fetch 工具并执行多步工具循环（最多 6 步、本轮调用上限、结果截断、工具失败回信息给模型、兼容不支持 tools 参数的网关自动退回无工具请求）；搜索后端链支持 DeepSeek 官方 /v1/tools/search（与 /v1/tools/fetch）、Tavily、Serper、Brave、Searxng、Bing、DuckDuckGo 与自动顺序、多密钥顺延；本地网页抓取跟随重定向、剔除 script/style、解 HTML 实体、6000 字符分页读取并做轮内缓存；密钥与配置沿用 [plugins.oai.search]，帮助与清单说明同步；tests/v3_tools.py 9 项通过。
+- ambient 节律：高峰时段判定（北京时间、weekdays/windows/holidays，支持跨零点）、normal/swap/sleep/pause 姿态；swap 只替换 billed_by_peak 的 deepseek 模型且默认只换判定、可 swap_reply；sleep 遵守 doze_gate_seconds 与 doze_reply_limit 且点名/指令可唤醒；世界/心情状态持久化到 data/plugins/ambient/world.json（精力/心情/当日发言/确定性天气与温度/档案）、注入系统提示并随搭话调心情，mood_enabled/life_enabled/world.enabled 可关；tests/v3_ambient.py 4 项通过。
+- video_parse B 站原生：view + playurl(DASH) 解析 BV/AV 与分 P、按偏好清晰度/体积选 H.264 视频与音频流、体积与时长上限、宿主安全重定向下载、FFmpeg 合流 faststart MP4、失败自动回退 yt-dlp；原生函数单测与本地伪 B 站端到端 6 项通过；真实 B 站接口实测返回 HTTP 412 风控时按预期回退 yt-dlp（未宣称真实外部成功）。
+- CI 与跨平台：每个 runner 用临时签名密钥并重嵌信任根做打包验证，Python 统一 UTF-8（修 Windows cp1252）；矩阵改为 release 构建+测试，保存生产信任根宿主与全部插件二进制供本地重签发布，并做 init + 批量安装 28 包 + doctor + list 烟测；Linux 协议任务新增 tools/faults/ambient/migrate/video_native 测试并安装 ffmpeg；macOS 使用 macos-15 修复 runner 配置；补全测试清单的平台改写与 v3_migrate 数据增长断言。
+- 测试与证据：tests/v3_tools.py 10、tests/v3_faults.py 14、tests/v3_ambient.py 4、tests/v3_video_native.py 6、tests/v3_migrate.py 19、现有 v3_jobs/v3_protocol/v3_sdk_dev/v3_replay/v3_update 与 v2 回归全通过；原始输出 docs/v3/{oai-tools,fault,ambient,video-native,install}-results.json。
+- 仍缺：oai 终端/文件/群聊工具沙箱、M3E 卡片图、语音视觉、媒体生成/MJ/收件箱/提醒/面板；ambient 群管动作、情绪复盘学习、定时扫群/面板、语音图片理解；video_parse 抖音/快手原生解析与真实风控登录；song 登录与更多音源；autoreply 合并转发电商气泡；gles 打印 App 本机状态联动；webshot 行盒缝隙逐行避让；真实 16KiB 页/息屏功耗/10 万级迁移/跨平台真实主机运行仍待实机证据。
+
 ## 3.0.0
 
 **同群不阻塞与可恢复任务模型：长模型/媒体/外部调用由宿主接收为持久任务并释放会话；慢模型 3 秒期间同群 !echo 中位 5.25ms（2.1.1 对照 2768ms，约 527 倍）；配套跨语言协议与 Go/Python 参考插件、Rust SDK 一条命令新建项目与热更、M3 Expressive 五页控制台（任务页/调度观测/离线恢复）、离线路由回放与脱敏追踪、2.x→3.0 迁移、v3 独立 TUF 渠道与平台筛选。**

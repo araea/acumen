@@ -39,7 +39,7 @@ acumen2 remove hello --root <实例>     # 保留配置与数据
 
 - `crates/proto`（`acumen-proto`）：帧编解码与上限、清单/配置模式/校验、语义版本、包规范化 JSON 与签名载荷。
 - `crates/sdk`（`acumen-sdk`）：`acumen_sdk::run(plugin)` 运行时：握手、并发请求/响应、取消、宿主服务调用（`PluginContext`）、后台任务。
-- 两个 crate 已改为独立版本（3.0.0）与显式依赖，可直接路径引用或作为独立仓库/包发布（`cargo package`）；不依赖宿主工作区其他成员。
+- 两个 crate 已改为独立版本（3.1.0）与显式依赖，可直接路径引用或作为独立仓库/包发布（`cargo package`）；不依赖宿主工作区其他成员。
 - 官方插件继续通过工作区按需构建：默认 `cargo build` 只建宿主，改一个插件只构建该插件；边界由 `scripts/v2/assert-boundaries.sh` 断言。
 
 ### Plugin trait 要点
