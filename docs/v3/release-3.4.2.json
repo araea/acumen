@@ -1,0 +1,97 @@
+{
+  "version": "3.4.2",
+  "kind": "host-and-console",
+  "verified_at": 1798056667,
+  "source_commit": "1cc2aa5",
+  "previous_tag": "v3.4.1",
+  "summary": "Web 控制台打开无失败提示与遗漏告警（Cookie 自动登录、未授权内联引导、历史失败回执可忽略并折叠）；空闲轮询零 DOM 重绘、切页才播入场、日志增量追加不抢滚动，消除闪烁/抖动/自行滚动；插件卸载入口置顶并改用应用内 M3E 确认框，宿主支持按功能 ID 卸载与控制台 128MiB 本地包上传。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test --locked --workspace; tests/v3_*; production ~/dev/acumen3 3.4.2; docs/v3/production-3.4.2.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.4.2"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.4.2"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.4.2"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.4.2"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "ok",
+    "v3_console": 88,
+    "ui_audit": 35,
+    "ui_e2e": 11,
+    "ui_stability": 20,
+    "ui_receipts": 5,
+    "ui_lifecycle": 10,
+    "v3_plugins": 247,
+    "v3_features": 57,
+    "v3_cli": 44,
+    "v3_update": 9,
+    "v3_ai_news": 33,
+    "v3_e2e": 58,
+    "v3_routing": 75
+  },
+  "console": {
+    "version": "3.4.2",
+    "files": 6,
+    "online_verified": true,
+    "local_remote_hashes_match": true,
+    "old_versions_preserved": [
+      "3.0.0",
+      "3.1.0",
+      "3.2.0",
+      "3.3.0",
+      "3.4.0"
+    ],
+    "url": "https://120.26.241.127/bot-updates/acumen-v3/console/3.4.2/"
+  },
+  "tuf": {
+    "targets_version": 9,
+    "snapshot_version": 9,
+    "timestamp_version": 9,
+    "targets_total": 238,
+    "changed_this_release": false,
+    "note": "宿主二进制与控制台资源不进入 TUF 目标；TUF 仓库与 3.4.1 的 v9（238 目标）一致，未上传元数据"
+  },
+  "github_release": {
+    "tag": "v3.4.2",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.4.2",
+    "assets": [
+      "acumen-sdk-3.4.0.tar.gz",
+      "acumen-v3-3.4.2-offline.tar.gz",
+      "acumen-v3-3.4.2-repo.tar.gz",
+      "acumen2-3.4.2-android-aarch64.gz",
+      "notes.md",
+      "SHA256SUMS-3.4.2.txt"
+    ],
+    "assets_sha256": {
+      "acumen-sdk-3.4.0.tar.gz": "2c39bb993d4e24abd1534dbdbc8545d408974d41ab3d6aa756194047638c9aec",
+      "acumen-v3-3.4.2-offline.tar.gz": "c947284ce89f3d0be4b60c0e19ba0f111f830ee870d68f46a21c2c1f27f01bfb",
+      "acumen-v3-3.4.2-repo.tar.gz": "4e80d7efff54d11b98f8b32c7ba558789c1d821e7f745599411fea9da4580c21",
+      "acumen2-3.4.2-android-aarch64.gz": "2f04fa1dcc76dcef0a8c0694847e70a61e128d88a2fb9092dd78117e86f250d0",
+      "notes.md": "35658a888b254a29f0373fe28e56fb0c616faae822e2541caf73a775c4b7bea1",
+      "SHA256SUMS-3.4.2.txt": "d74cb423004414c717d9ba84e607359142b9b3c85a79eac8856a775f76e1b121"
+    }
+  },
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.4.2",
+    "host_sha256": "e776bfc47a9f22ea33a71ce6054762184e098d4676f48ecc7f07693b981451ea",
+    "console_version": "3.4.2",
+    "packages": 28,
+    "enabled_features": 20,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.4.2-20261224-040124",
+    "verified": "docs/v3/production-3.4.2.json",
+    "ui_audit": "35/35",
+    "ui_stability": "20/20"
+  },
+  "known_gaps": "与 3.4.0 相同未在 3.4.2 处理：oai 终端/文件/群聊工具沙箱、卡片图、语音视觉、媒体生成/面板；ambient 群管/复盘/扫群/表情库；song 登录与音源；autoreply 合并转发电商气泡；webshot 行盒避让；GLES 真机触屏/超大打印包/高并发；控制台配图图库/photoEditor；一键安装与 V1→V3 一键升级继续推迟；真实 16KiB 页、息屏低电、整机重启长稳未实测；桌面平台未随本版重编。"
+}
