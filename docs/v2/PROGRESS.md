@@ -1,6 +1,6 @@
 # 知微 Acumen 2.0 迁移进度
 
-更新时间：2026-12-23。工作区 ~/dev/araea/acumen（已推送至 GitHub master），生产 ~/dev/acumen（1.167.0）未动；发布/灰度按末尾清单执行后更新本段。
+更新时间：2026-12-23。工作区 ~/dev/araea/acumen（已推送至 GitHub master），版本 2.0.1 已发布（TUF 隔离仓 + GitHub Release + 离线包；在线隔离实例验证通过），生产 ~/dev/acumen（1.167.0）仍未切换。
 
 ## 总体进度：业务迁移完成，验收通过
 
@@ -36,7 +36,7 @@
 - webshot：仍为单屏视口截图（高度夹在 600–3000），不支持整页滚动拼接、切片或体积降质；allow_private_hosts 不绕过宿主私网拦截。
 - GLES：已具备工作台待出库拉取、原单/速查合并包、上次重发与筛选；打印 App 本机目录出纸状态联动与新单自动附送/完整滚动长图速查未在 2.0 复刻，现以手动排序打印与工作台接口为准。
 - 故障与规模：真实 16 KiB 页设备装载运行、真实息屏长时功耗与唤醒次数、真实 QQ/微信线上高并发与限流、10 万级历史迁移耗时未测；外部平台（AIHOT/B 站/抖音/YouTube）仅本地模拟端验证，未在线验证真实限流与登录墙。
-- 发布状态：待按下方清单完成版本/CHANGELOG 更新、提交推送、GitHub Release、TUF 不可变包与阿里云隔离目录原子索引切换、SSH 灰度发布与在线验证，之后才切生产。生产 ~/dev/acumen 1.167.0 当前未动。
+- 发布与灰度：已完成 2.0.1 版本号/清单/CHANGELOG 更新，提交 74894a2 并推送 GitHub master；GitHub Release v2.0.1 已附签名离线包（acumen2-2.0.1-termux-aarch64.gz）、离线安装集合与 TUF 仓库同签名备源；TUF 不可变 targets 先上传、3.targets/3.snapshot 版本化元数据确认后最后原子切换 timestamp（服务器 timestamp version=3，targets 31 条：28 个 2.0.1 + 3 个历史 2.0.0 不可变备查），控制台资源 2.0.1 原子切换并保留 console/2.0.0 隔离；在线隔离实例通过 https://120.26.241.127/bot-updates/acumen-v2/ 执行 update check/catalog/apply 安装 echo、oai 2.0.1 成功，28 个离线包安装验证版本一致。生产 1.x 未切换，切换命令见下节。
 
 ## 风险与限制
 
@@ -52,3 +52,14 @@
 3. 发布 TUF 不可变包、版本化元数据后原子切 timestamp 到阿里云隔离目录 /var/www/bot-updates/acumen-v2/（scripts/v2/publish_repo.py bot），保留 GitHub 同签名备源与离线包；隔离旧 latest 与旧版离线包。
 4. 如需 GitHub Release，按版本创建并附工件。
 5. SSH 灰度部署到隔离实例并用在线验证（列表/状态/echo/回滚）确认；生产 ~/dev/acumen 1.167.0 仍最后切换。
+
+## 生产切换命令（未执行，需在确认窗口手动运行）
+
+    cd ~/dev/araea/acumen
+    ./target/release/acumen2 migrate --from ~/dev/acumen --plan
+    ./target/release/acumen2 migrate --apply <计划ID> --root ~/dev/acumen2 --stop-old
+    ./target/release/acumen2 update settings --root ~/dev/acumen2 --repo https://120.26.241.127/bot-updates/acumen-v2
+    ./target/release/acumen2 update apply --root ~/dev/acumen2
+    ./target/release/acumen2 serve --root ~/dev/acumen2
+
+恢复/回退：保留原 1.x 目录与迁移前备份；2.0 侧可 acumen2 migrate --rollback --root ~/dev/acumen2（需先停 2.0 宿主），或直接用备份 data/legacy/ 与 backups/pre-migration-<计划ID>/。
