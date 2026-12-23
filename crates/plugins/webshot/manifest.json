@@ -1,0 +1,186 @@
+{
+  "manifest_version": 1,
+  "id": "webshot",
+  "version": "2.0.0",
+  "display_name": "网页截图",
+  "summary": "群里贴出网页链接自动截一张图，或发指令手动截图；含域名忽略、手动名单与同链接去重",
+  "tagline": "链接自动变成网页截图",
+  "section": "media",
+  "rank": 58,
+  "keywords": [
+    "截图",
+    "网页",
+    "webshot",
+    "网页截图"
+  ],
+  "commands": [
+    {
+      "name": "截图",
+      "aliases": [
+        "webshot"
+      ],
+      "args": "[链接]",
+      "note": "手动截取链接网页（或引用含链接的消息）",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "发「截图 <链接>」手动截图；普通消息里的 http/https 链接会按配置自动截图。去重：同群友窗口内同链接不重复，其他群友 30 秒内转发同链接合并；ignore_domains 后缀忽略；manual_channels 群只允许手动指令。使用宿主截图服务，输出单屏视口截图（默认 1280×1800，上限 3000），不做整页滚动拼接/切片，失败时指令会提示原因。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "send_file",
+    "screenshot",
+    "message_read",
+    "kv",
+    "log",
+    "network"
+  ],
+  "features": [
+    "webshot"
+  ],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "启用自动与手动网页截图"
+    },
+    {
+      "key": "max_height",
+      "label": "整页高度上限",
+      "kind": "int",
+      "default": 30000,
+      "description": "兼容旧配置；2.0 单屏截图上限 3000"
+    },
+    {
+      "key": "slice_height",
+      "label": "单张高度",
+      "kind": "int",
+      "default": 1800,
+      "description": "视口高度 CSS 像素，实际夹在 600 到 3000"
+    },
+    {
+      "key": "max_image_kb",
+      "label": "单张体积预算 KB",
+      "kind": "int",
+      "default": 2500,
+      "description": "兼容旧配置（当前不重编码降质）"
+    },
+    {
+      "key": "fold_images",
+      "label": "多图折叠阈值",
+      "kind": "int",
+      "default": 3,
+      "description": "兼容旧配置"
+    },
+    {
+      "key": "timeout_seconds",
+      "label": "截图超时秒数",
+      "kind": "int",
+      "default": 30,
+      "description": "5 到 40 秒"
+    },
+    {
+      "key": "quality",
+      "label": "JPEG 画质",
+      "kind": "int",
+      "default": 80,
+      "description": "兼容旧配置（当前输出 PNG）"
+    },
+    {
+      "key": "viewport_width",
+      "label": "视口宽度",
+      "kind": "int",
+      "default": 1280,
+      "description": "CSS 像素，320 到 1920"
+    },
+    {
+      "key": "device_scale_factor",
+      "label": "出图倍率",
+      "kind": "float",
+      "default": 1.0,
+      "description": "1 到 3"
+    },
+    {
+      "key": "ignore_domains",
+      "label": "忽略域名",
+      "kind": "list",
+      "default": [],
+      "description": "按后缀忽略，不自动截图"
+    },
+    {
+      "key": "allow_private_hosts",
+      "label": "允许内网地址",
+      "kind": "bool",
+      "default": false,
+      "description": "宿主仍默认拦截私网；隔离测试用环境变量放行"
+    },
+    {
+      "key": "block_walled_sites",
+      "label": "跳过登录墙站点",
+      "kind": "bool",
+      "default": true,
+      "description": "登录墙/客户端专属站点不自动截图"
+    },
+    {
+      "key": "skip_official_bots",
+      "label": "跳过官方机器人",
+      "kind": "bool",
+      "default": true,
+      "description": "跳过公众号与服务通知消息"
+    },
+    {
+      "key": "manual_channels",
+      "label": "仅手动截图群",
+      "kind": "list",
+      "default": [],
+      "description": "这些群不自动截图，只响应指令"
+    },
+    {
+      "key": "dedup_window_seconds",
+      "label": "同链接去重秒数",
+      "kind": "int",
+      "default": 600,
+      "description": "0 关闭去重；最大 7 天"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 55,
+      "filter": {}
+    }
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-webshot",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x 网页截图迁移：自动链接、手动指令与引用、域名忽略、手动名单、链接去重与宿主截图服务"
+}

@@ -3,7 +3,7 @@
   "id": "gles",
   "version": "2.0.0",
   "display_name": "GLES 仓库",
-  "summary": "轮询远天排序台收件箱，按订阅路由推送新单与交班，提供排序统计、状态与绑定指令",
+  "summary": "轮询远天排序台收件箱，按订阅路由推送新单与交班，提供排序统计、状态、绑定与纸单打印包合并指令",
   "tagline": "远天排序单转微信推送",
   "section": "chat",
   "rank": 25,
@@ -53,7 +53,7 @@
         "排序打包"
       ],
       "args": "[新|未打印|全部|补打|上次|状态] [排序单|配送单]",
-      "note": "查看待出库投影与打印范围提示",
+      "note": "合并待出库纸单为打印包 PDF 并发送到当前会话，可附排序速查",
       "scope": "any",
       "prefix": true
     }
@@ -84,7 +84,8 @@
     "kv",
     "send_message",
     "broadcast",
-    "log"
+    "log",
+    "send_file"
   ],
   "features": [
     "gles"
@@ -168,6 +169,52 @@
       "kind": "bool",
       "default": false,
       "description": "2.0 当前以文字为准，保留键位兼容"
+    },
+    {
+      "key": "pdf_attachments",
+      "label": "附原版纸单 PDF",
+      "kind": "bool",
+      "default": true,
+      "description": "新单推送附带站点原版纸单 PDF"
+    },
+    {
+      "key": "print_pack",
+      "label": "自动合并打印包",
+      "kind": "bool",
+      "default": true,
+      "description": "新单汇总后合并打印包"
+    },
+    {
+      "key": "print_pack_push",
+      "label": "打印包推送到群",
+      "kind": "bool",
+      "default": true,
+      "description": "合并包生成后同时发到群"
+    },
+    {
+      "key": "print_sort_guides",
+      "label": "附排序速查",
+      "kind": "bool",
+      "default": true,
+      "description": "打印包末尾按排序单附加黑白速查"
+    },
+    {
+      "key": "print_copies",
+      "label": "排序单打印份数",
+      "kind": "int",
+      "default": 1,
+      "min": 1,
+      "max": 5,
+      "description": "1 到 5 份；配送单永远 1 份"
+    },
+    {
+      "key": "pdf_keep_days",
+      "label": "PDF 保留天数",
+      "kind": "int",
+      "default": 14,
+      "min": 0,
+      "max": 3650,
+      "description": "本地打印文件保留天数"
     }
   ],
   "subscriptions": [

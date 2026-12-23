@@ -809,9 +809,15 @@ fn safe_path_join(base: &std::path::Path, rel: &str) -> Result<std::path::PathBu
 async fn screenshot_html(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     require_perm(worker, "screenshot")?;
     let _grant = require_grant(app, worker, &params)?;
-    let html = params.get("html").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "html required"))?;
-    if html.trim().is_empty() || html.len() > 512 * 1024 {
-        return Err(ProtoError::new("bad_params", "html must be 1..=512 KiB"));
+    let html = params.get("html").and_then(Value::as_str);
+    let target_url = params.get("url").and_then(Value::as_str).filter(|s| !s.is_empty());
+    if html.is_none() && target_url.is_none() {
+        return Err(ProtoError::new("bad_params", "html or url required"));
+    }
+    if let Some(html) = html {
+        if html.trim().is_empty() || html.len() > 512 * 1024 {
+            return Err(ProtoError::new("bad_params", "html must be 1..=512 KiB"));
+        }
     }
     let width = params.get("width").and_then(Value::as_u64).unwrap_or(608).clamp(200, 2000);
     let height = params.get("height").and_then(Value::as_u64).unwrap_or(800).clamp(200, 8000);
@@ -824,10 +830,17 @@ async fn screenshot_html(app: &Arc<App>, worker: &Arc<Worker>, params: Value) ->
     let data_dir = app.instance.plugin_data_dir(&worker.feature);
     let dest = safe_path_join(&data_dir, rel)?;
     let stamp = crate::util::random_hex(8);
-    let tmp_dir = data_dir.join("cache");
-    std::fs::create_dir_all(&tmp_dir).map_err(|e| ProtoError::new("io", format!("create cache: {e}")))?;
-    let html_path = tmp_dir.join(format!("shot-{stamp}.html"));
-    std::fs::write(&html_path, html.as_bytes()).map_err(|e| ProtoError::new("io", format!("write html: {e}")))?;
+    let (target_arg, temp_html) = if let Some(url) = target_url {
+        let validated = validate_url(url).await?;
+        (validated.to_string(), None)
+    } else {
+        let html = html.unwrap_or("");
+        let tmp_dir = data_dir.join("cache");
+        std::fs::create_dir_all(&tmp_dir).map_err(|e| ProtoError::new("io", format!("create cache: {e}")))?;
+        let html_path = tmp_dir.join(format!("shot-{stamp}.html"));
+        std::fs::write(&html_path, html.as_bytes()).map_err(|e| ProtoError::new("io", format!("write html: {e}")))?;
+        (format!("file://{}", html_path.display()), Some(html_path))
+    };
     let _ = std::fs::remove_file(&dest);
     let bin = std::env::var("ACUMEN2_CHROMIUM_BIN").unwrap_or_else(|_| "chromium-browser".into());
     let mut command = tokio::process::Command::new(&bin);
@@ -837,20 +850,20 @@ async fn screenshot_html(app: &Arc<App>, worker: &Arc<Worker>, params: Value) ->
         .arg(format!("--force-device-scale-factor={scale}"))
         .args(["--virtual-time-budget=4000"])
         .arg(format!("--screenshot={}", dest.display()))
-        .arg(format!("file://{}", html_path.display()))
+        .arg(target_arg)
         .kill_on_drop(true);
     let output = match tokio::time::timeout(Duration::from_millis(timeout_ms), command.output()).await {
         Ok(Ok(output)) => output,
         Ok(Err(error)) => {
-            let _ = std::fs::remove_file(&html_path);
+            if let Some(path) = &temp_html { let _ = std::fs::remove_file(path); }
             return Err(ProtoError::new("screenshot_failed", format!("cannot run {bin}: {error}")));
         }
         Err(_) => {
-            let _ = std::fs::remove_file(&html_path);
+            if let Some(path) = &temp_html { let _ = std::fs::remove_file(path); }
             return Err(ProtoError::new("screenshot_timeout", "chromium screenshot timed out"));
         }
     };
-    let _ = std::fs::remove_file(&html_path);
+    if let Some(path) = &temp_html { let _ = std::fs::remove_file(path); }
     if !dest.is_file() {
         let _ = std::fs::remove_file(&dest);
         let stderr = String::from_utf8_lossy(&output.stderr);

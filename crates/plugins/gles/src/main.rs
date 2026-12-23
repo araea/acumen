@@ -1,3 +1,5 @@
+mod merge_pdf;
+
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
 use serde_json::{Map, Value, json};
@@ -988,21 +990,187 @@ async fn status_command_text(ctx: &PluginContext, cfg: &Value) -> String {
     }
 }
 
-async fn print_command_text(ctx: &PluginContext, cfg: &Value, args: &str) -> String {
-    let status_only = args
-        .split_whitespace()
-        .any(|token| matches!(token, "状态" | "status" | "概览" | "概况" | "清单"));
-    let stats = match workbench_stats(ctx, cfg).await {
-        Ok((orders, deliveries)) => stats_text(orders, deliveries),
-        Err(error) => format!("待出库统计读取失败（{error}）。"),
-    };
+async fn print_command_text(ctx: &PluginContext, cfg: &Value, args: &str, quote: &str) -> String {
+    let tokens: Vec<&str> = args.split_whitespace().collect();
+    let status_only = tokens.iter().any(|t| matches!(*t, "状态" | "status" | "概览" | "概况" | "清单"));
     if status_only {
-        stats
-    } else {
-        format!(
-            "当前 2.0 版 GLES 插件只提供待出库状态统计，未内置打印包合并、PDF 出纸或上次重发。\n{stats}\n用法：排序打印 状态"
-        )
+        return match workbench_stats(ctx, cfg).await {
+            Ok((orders, deliveries)) => stats_text(orders, deliveries),
+            Err(error) => format!("待出库统计读取失败（{error}）。"),
+        };
     }
+    let site = cfg_str(cfg, "site_url", "https://120.26.241.127/yuantian/");
+    let token = cfg_str(cfg, "access_token", "");
+    if site.trim().is_empty() || token.trim().is_empty() {
+        return "排序站点或只读令牌尚未配置。".into();
+    }
+    let scope = tokens.iter().find(|t| matches!(**t, "新" | "未打印" | "全部" | "补打" | "上次")).copied().unwrap_or("未打印");
+    let kind_filter = tokens.iter().find(|t| matches!(**t, "排序单" | "看板件" | "配送单" | "标签")).copied();
+    let quote_opt = if quote.is_empty() { None } else { Some(quote) };
+    if scope == "上次" {
+        let Some(last) = ctx.kv_get("gles:last_pack").await.ok().flatten() else {
+            return "还没有可重发的打印包。可发「排序打印」按当前未打印待出库单新合并一份。".into();
+        };
+        let rel = last.get("path").and_then(Value::as_str).unwrap_or("");
+        let name = last.get("name").and_then(Value::as_str).unwrap_or("打印包.pdf");
+        if rel.is_empty() || !ctx.data_dir().join(rel).is_file() {
+            return "上次打印包文件已不在，请重新发「排序打印」生成。".into();
+        }
+        let mut params = json!({"path": rel, "name": name, "mime": "application/pdf"});
+        if let Some(q) = quote_opt { params["reply_to"] = json!(q); }
+        return match ctx.call_timeout("send_file", params, 30_000).await {
+            Ok(_) => format!("已重发上次打印包：{name}（{} 页，{} 份原单）", last.get("pages").and_then(Value::as_u64).unwrap_or(0), last.get("count").and_then(Value::as_u64).unwrap_or(0)),
+            Err(error) => format!("上次打印包重发失败：{error}"),
+        };
+    }
+    let value = match site_request(ctx, cfg, "api/report", &[("format", "workbench"), ("wb", "2")], None, false).await {
+        Ok(site) => site.body.unwrap_or_else(|| json!({})),
+        Err(error) => return format!("待出库清单读取失败：{error}"),
+    };
+    let report = value.get("report").filter(|v| v.is_object()).unwrap_or(&value);
+    let mut sources: Vec<Value> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for (kind, list_key, shipped_check) in [("board", "orders", false), ("delivery", "deliveries", true)] {
+        if let Some(list) = report.get(list_key).and_then(Value::as_array) {
+            for entry in list {
+                let head = entry.get("head").cloned().unwrap_or(Value::Null);
+                let pending = if shipped_check {
+                    head.get("shipped").and_then(Value::as_bool) != Some(true)
+                } else {
+                    let status = head.get("status").and_then(Value::as_str).unwrap_or("");
+                    !(head.get("done").and_then(Value::as_bool) == Some(true)
+                        || head.get("success").and_then(Value::as_bool) == Some(true)
+                        || head.get("shipped").and_then(Value::as_bool) == Some(true)
+                        || matches!(status, "2" | "3" | "done" | "success" | "shipped" | "完成" | "已出库"))
+                };
+                if !pending { continue; }
+                let head_supplier = head.get("pdf_supplier").and_then(Value::as_str).unwrap_or("").to_string();
+                let first_supplier = head.get("suppliers").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str).unwrap_or("").to_string();
+                if let Some(pdfs) = entry.get("pdf_sources").and_then(Value::as_array) {
+                    for pdf_src in pdfs {
+                        let id = pdf_src.get("id").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                        if id.is_empty() || !seen.insert(id.clone()) { continue; }
+                        let supplier = pdf_src.get("supplier").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+                            .unwrap_or_else(|| if !head_supplier.is_empty() { head_supplier.clone() } else { first_supplier.clone() });
+                        let board = pdf_src.get("board").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+                            .unwrap_or_else(|| head.get("board").and_then(Value::as_str).unwrap_or("").to_string());
+                        let outbound = pdf_src.get("outbound").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+                            .unwrap_or_else(|| head.get("outbound").and_then(Value::as_str).unwrap_or("").to_string());
+                        let name = pdf_src.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+                        let created = head.get("created").and_then(Value::as_i64).unwrap_or(0);
+                        sources.push(json!({"kind": kind, "id": id, "name": name, "supplier": supplier, "board": board, "outbound": outbound, "created": created}));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(filter) = kind_filter {
+        if matches!(filter, "排序单" | "看板件") { sources.retain(|s| s.get("kind").and_then(Value::as_str) == Some("board")); }
+        else { sources.retain(|s| s.get("kind").and_then(Value::as_str) == Some("delivery")); }
+    }
+    let packed = match ctx.kv_get("gles:packed").await.ok().flatten() {
+        Some(Value::Object(map)) => map,
+        _ => serde_json::Map::new(),
+    };
+    sources.retain(|s| {
+        let id = s.get("id").and_then(Value::as_str).unwrap_or("");
+        match scope {
+            "全部" => true,
+            "补打" => packed.contains_key(id),
+            _ => !packed.contains_key(id),
+        }
+    });
+    if sources.is_empty() {
+        let what = match kind_filter { Some("配送单") | Some("标签") => "配送单", _ => "排序单" };
+        return format!("当前没有符合条件的待出库{what}。可发「排序打印 状态」看分布，或「排序打印 全部」。");
+    }
+    let copies = cfg_u64(cfg, "print_copies", 1).clamp(1, 5) as u32;
+    let data_dir = ctx.data_dir();
+    let _ = std::fs::create_dir_all(data_dir.join("cache/pdf"));
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let mut inputs: Vec<(Vec<u8>, u32)> = Vec::new();
+    let mut board_ids: Vec<String> = Vec::new();
+    let mut board_count = 0usize;
+    let mut delivery_count = 0usize;
+    let mut downloaded_paths: Vec<String> = Vec::new();
+    let mut failures: Vec<String> = Vec::new();
+    let headers = json!({"Authorization": format!("Bearer {}", token.trim()), "Accept": "application/pdf", "User-Agent": "acumen2-gles"});
+    for item in &sources {
+        let id = item.get("id").and_then(Value::as_str).unwrap_or("");
+        let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
+        let rel = format!("cache/pdf/item-{}-{}.pdf", stamp, id);
+        let url = format!("{}/api/pdf/{}", site.trim_end_matches('/'), id);
+        match ctx.http_download(&url, &rel, headers.clone(), 64 * 1024 * 1024).await {
+            Ok(v) if v.get("saved").and_then(Value::as_bool) == Some(true) => {
+                let bytes = std::fs::read(data_dir.join(&rel)).unwrap_or_default();
+                if !bytes.starts_with(b"%PDF-") {
+                    failures.push(format!("{id}: 不是 PDF"));
+                    let _ = std::fs::remove_file(data_dir.join(&rel));
+                    continue;
+                }
+                downloaded_paths.push(rel);
+                if kind == "board" { board_count += 1; board_ids.push(id.to_string()); }
+                else { delivery_count += 1; }
+                let item_copies = if kind == "board" { copies } else { 1 };
+                inputs.push((bytes, item_copies));
+            }
+            Ok(v) => failures.push(format!("{id}: HTTP {}", v.get("status").and_then(Value::as_u64).unwrap_or(0))),
+            Err(error) => failures.push(format!("{id}: {error}")),
+        }
+    }
+    let include_guides = cfg_bool(cfg, "print_sort_guides", true);
+    let mut guide_count = 0usize;
+    if include_guides && !board_ids.is_empty() {
+        let guide_rel = format!("cache/pdf/guide-{}.pdf", stamp);
+        let url = format!("{}/api/sort-guide/{}", site.trim_end_matches('/'), board_ids.join(","));
+        match ctx.http_download(&url, &guide_rel, headers.clone(), 32 * 1024 * 1024).await {
+            Ok(v) if v.get("saved").and_then(Value::as_bool) == Some(true) => {
+                let bytes = std::fs::read(data_dir.join(&guide_rel)).unwrap_or_default();
+                if bytes.starts_with(b"%PDF-") { inputs.push((bytes, 1)); guide_count = board_ids.len(); }
+                downloaded_paths.push(guide_rel);
+            }
+            Ok(v) => ctx.log("warn", &format!("gles sort guide unavailable: HTTP {}", v.get("status").and_then(Value::as_u64).unwrap_or(0))),
+            Err(error) => ctx.log("warn", &format!("gles sort guide failed: {error}")),
+        }
+    }
+    for rel in &downloaded_paths { let _ = std::fs::remove_file(data_dir.join(rel)); }
+    if inputs.is_empty() {
+        return format!("没有取到可合并的纸单：{}", if failures.is_empty() { "站点未返回 PDF".to_string() } else { failures.join("；") });
+    }
+    let merged = match tokio::task::spawn_blocking(move || merge_pdf::merge_with_copies(inputs)).await {
+        Ok(Ok(m)) => m,
+        Ok(Err(error)) => return format!("打印包合并失败：{error}"),
+        Err(error) => return format!("打印包合并任务中断：{error}"),
+    };
+    let out_dir = data_dir.join("out/print");
+    let _ = std::fs::create_dir_all(&out_dir);
+    if let Ok(entries) = std::fs::read_dir(&out_dir) {
+        let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries.flatten()
+            .filter_map(|e| e.metadata().ok().and_then(|m| m.modified().ok()).map(|t| (t, e.path()))).collect();
+        files.sort_by_key(|(t, _)| *t);
+        while files.len() >= 5 { let (_, p) = files.remove(0); let _ = std::fs::remove_file(p); }
+    }
+    let file = format!("print-pack-{}.pdf", stamp);
+    let rel = format!("out/print/{}", file);
+    if let Err(error) = std::fs::write(data_dir.join(&rel), &merged.bytes) {
+        return format!("打印包保存失败：{error}");
+    }
+    let name = format!("知微打印包-{}-{}份含速查.pdf", chrono::Local::now().format("%m%d-%H%M"), copies);
+    let mut params = json!({"path": rel, "name": name, "mime": "application/pdf"});
+    if let Some(q) = quote_opt { params["reply_to"] = json!(q); }
+    if let Err(error) = ctx.call_timeout("send_file", params, 30_000).await {
+        return format!("打印包已生成但发送失败：{error}（文件：{rel}）");
+    }
+    let mut packed_map = packed;
+    let now = now_secs();
+    for item in &sources {
+        if let Some(id) = item.get("id").and_then(Value::as_str) { packed_map.insert(id.to_string(), json!(now)); }
+    }
+    let _ = ctx.kv_set("gles:packed", Value::Object(packed_map)).await;
+    let _ = ctx.kv_set("gles:last_pack", json!({"path": rel, "name": name, "pages": merged.pages, "count": sources.len(), "at": now})).await;
+    let mut summary = format!("打印包已发送：{} 份原单（排序单 {}、配送单 {}），共 {} 页；速查 {} 张；排序单打印 {} 份", sources.len(), board_count, delivery_count, merged.pages, guide_count, copies);
+    if !failures.is_empty() { summary.push_str(&format!("；跳过失败 {} 项：{}", failures.len(), failures.join("；"))); }
+    summary
 }
 
 struct Gles;
@@ -1227,7 +1395,7 @@ async fn run_command(ctx: &PluginContext, event: &EventEnvelope, cfg: &Value) ->
         "排序绑定" | "排序认领" => bind_claim(ctx, event, args).await,
         "排序统计" | "排序汇总" => summary_command_text(ctx, cfg, args).await,
         "排序状态" | "排序自检" => status_command_text(ctx, cfg).await,
-        "排序打印" | "排序合并" | "排序打包" => print_command_text(ctx, cfg, args).await,
+        "排序打印" | "排序合并" | "排序打包" => print_command_text(ctx, cfg, args, &event.message_id).await,
         _ => return EventResult::default(),
     };
     let op_seed = if !event.message_id.is_empty() {

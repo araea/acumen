@@ -1,6 +1,6 @@
 # 性能与验收记录
 
-同机实测：Android 17 / API 37，aarch64 Termux，8 核，Rust 1.100.1，2026-12-23。原始数据在 docs/v2/perf-results.json 与 docs/v2/concurrency-results.json；268 项隔离端到端/故障注入（tests/v2_e2e.py 51、tests/v2_features.py 57、tests/v2_page_size.py 1、tests/v2_plugins.py 165）；19 项界面检查见 scripts/v2/ui_audit.mjs（恢复页新增对账失败分区后复测 19/19）。
+同机实测：Android 17 / API 37，aarch64 Termux，8 核，Rust 1.100.1，2026-12-23。原始数据在 docs/v2/perf-results.json 与 docs/v2/concurrency-results.json；268 项隔离端到端/故障注入（tests/v2_e2e.py 51、tests/v2_features.py 57、tests/v2_page_size.py 1、tests/v2_plugins.py 188）；19 项界面检查见 scripts/v2/ui_audit.mjs（恢复页新增对账失败分区后复测 19/19）。
 
 ## 构建与热改
 

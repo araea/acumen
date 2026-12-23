@@ -288,6 +288,14 @@
           "dangerous": false
         }
       ]
+    },
+    {
+      "id": "lurker_page",
+      "title": "潜水清理工作台",
+      "kind": "resource",
+      "resource": "res/lurker.html",
+      "description": "专页：名单浏览、提醒、两步确认移出与历史记录",
+      "actions": []
     }
   ],
   "resources": [],

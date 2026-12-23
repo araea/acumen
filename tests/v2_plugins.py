@@ -26,6 +26,8 @@ PLUGINS = [
     ("qr_scan", "crates/plugins/qr-scan/manifest.json", "acumen-qr-scan", "qr_scan"),
     ("ai_news", "crates/plugins/ai-news/manifest.json", "acumen-ai-news", "ai_news"),
     ("markdown", "crates/plugins/markdown/manifest.json", "acumen-markdown", "markdown"),
+    ("gles", "crates/plugins/gles/manifest.json", "acumen-gles", "gles"),
+    ("webshot", "crates/plugins/webshot/manifest.json", "acumen-webshot", "webshot"),
 ]
 
 
@@ -35,6 +37,40 @@ def make_png(width, height):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     return bytes([137, 80, 78, 71, 13, 10, 26, 10]) + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+
+
+def make_pdf(marker, pages=1):
+    objs = {}
+    page_ids = []
+    next_id = 4
+    for i in range(pages):
+        page_ids.append(next_id)
+        next_id += 2
+    objs[1] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    kids = " ".join(f"{pid} 0 R" for pid in page_ids)
+    objs[2] = ("<< /Type /Pages /Kids [" + kids + f"] /Count {pages} >>").encode()
+    objs[3] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    for i, pid in enumerate(page_ids):
+        cid = pid + 1
+        text = (marker + f"-P{i+1}").replace("(", "").replace(")", "")
+        stream = f"BT /F1 24 Tf 50 700 Td ({text}) Tj ET".encode()
+        objs[pid] = f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {cid} 0 R >>".encode()
+        objs[cid] = b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = {}
+    max_id = max(objs)
+    for oid in range(1, max_id + 1):
+        body = objs.get(oid, b"<< >>")
+        offsets[oid] = len(out)
+        out += f"{oid} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {max_id + 1}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for oid in range(1, max_id + 1):
+        out += f"{offsets[oid]:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {max_id + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
 
 
 SITE = {"port": 0, "live": False, "nickname": "主播A", "title": "测试直播", "png": make_png(16, 16), "gif": b""}
@@ -76,6 +112,28 @@ class SiteHandler(BaseHTTPRequestHandler):
             return
         if path == "/anim.gif":
             self._send(200, SITE["gif"], "image/gif")
+            return
+        if path == "/page":
+            html = "<!doctype html><html><head><meta charset=utf-8><style>body{margin:0;background:#e8eefc;font-family:sans-serif;padding:32px}h1{color:#24389c}p{font-size:20px}</style></head><body><h1>截图测试页面</h1><p>网页截图应当出现这段文字与浅蓝背景。</p></body></html>"
+            self._send(200, html, "text/html; charset=utf-8")
+            return
+        if path == "/api/report":
+            self._send(200, SITE.get("report", {"report": {"orders": [], "deliveries": []}}))
+            return
+        if path.startswith("/api/pdf/"):
+            pid = path[len("/api/pdf/"):]
+            data = SITE.get("pdfs", {}).get(pid)
+            if data is None:
+                self._send(404, {"error": "pdf not found"})
+            else:
+                self._send(200, data, "application/pdf")
+            return
+        if path.startswith("/api/sort-guide/"):
+            data = SITE.get("guide")
+            if data is None:
+                self._send(404, {"error": "guide not found"})
+            else:
+                self._send(200, data, "application/pdf")
             return
         if path == "/api/v1/items":
             now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -125,7 +183,8 @@ def main():
         pkgs = {}
         for folder, manifest_rel, binary, feature in PLUGINS:
             out = pkg_dir / f"{folder}.apkg"
-            base.ac2("pack", "--manifest", ROOT / manifest_rel, "--binary", BIN / binary, "--out", out)
+            extra = ["--file", "crates/plugins/lurker/res/lurker.html:res/lurker.html"] if folder == "lurker" else []
+            base.ac2("pack", "--manifest", ROOT / manifest_rel, "--binary", BIN / binary, "--out", out, *extra)
             pkgs[folder] = out
         for folder, _, _, feature in PLUGINS:
             res = json.loads(base.ac2("install", pkgs[folder], root=root).stdout)
@@ -711,6 +770,99 @@ def main():
         base.ok("markdown.pagination_capped", bool(ok) and len(pages) == 3 and any("已渲染前 3 页" in t for t in base.outbox_texts(mock_port, "g-md-long")), (len(pages), base.outbox_texts(mock_port, "g-md-long")[-2:]))
         base.send_event(mock_port, "g-md-empty", "!md", user="u1", message_id="md-empty-1")
         base.ok("markdown.empty_usage", bool(wait_outbox(mock_port, "g-md-empty", lambda ts: any("把 Markdown 渲染成图" in t for t in ts))), base.outbox_texts(mock_port, "g-md-empty"))
+        # --- GLES 打印包合并、速查与上次重发 ---
+        base.send_event(mock_port, "g-gles-pre", "!排序打印 状态", user="u1", message_id="gles-pre-1")
+        cfg_plugin("gles", {
+            "enabled": True, "site_url": site, "access_token": "gles-token", "target": "group:g-gles",
+            "subscriptions": [], "reminders_enabled": False, "shift_report_enabled": False,
+            "poll_seconds": 600, "command_scope": "any", "summary_image": False,
+            "pdf_attachments": True, "print_pack": True, "print_pack_push": True,
+            "print_sort_guides": True, "print_copies": 2, "pdf_keep_days": 14,
+        })
+        now_ts = int(time.time())
+        SITE["report"] = {"report": {
+            "orders": [
+                {"head": {"id": "o1", "board": "B1", "outbound": "OB1", "created": now_ts, "status": "1", "pdf_supplier": "供A", "suppliers": ["供A"]},
+                 "pdf_sources": [{"id": "p1", "name": "排序单1.pdf", "supplier": "供A", "board": "B1", "outbound": "OB1"}]},
+                {"head": {"id": "o2", "board": "B2", "outbound": "OB2", "created": now_ts, "status": "1", "pdf_supplier": "供A", "suppliers": ["供A"]},
+                 "pdf_sources": [{"id": "p2", "name": "排序单2.pdf", "supplier": "供A", "board": "B2", "outbound": "OB2"}]},
+            ],
+            "deliveries": [
+                {"head": {"id": "d1", "shipped": False, "pdf_supplier": "供A"},
+                 "pdf_sources": [{"id": "p3", "name": "配送单1.pdf", "supplier": "供A"}]},
+            ],
+        }}
+        SITE["pdfs"] = {"p1": make_pdf("ORDER-ONE", 1), "p2": make_pdf("ORDER-TWO", 2), "p3": make_pdf("DELIVERY", 1)}
+        SITE["guide"] = make_pdf("GUIDE", 1)
+        base.send_event(mock_port, "g-gles", "!排序打印 状态", user="u1", message_id="gles-status-1")
+        base.ok("gles.print_status", bool(wait_outbox(mock_port, "g-gles", lambda ts: any("待出库 3 份：排序单 2 · 配送单 1" in t for t in ts))), base.outbox_texts(mock_port, "g-gles"))
+        base.send_event(mock_port, "g-gles", "!排序打印", user="u1", message_id="gles-print-1")
+        ok = wait_outbox(mock_port, "g-gles", lambda ts: any("打印包已发送：3 份原单" in t for t in ts), 20)
+        pack_files = list((root / "data/plugins/gles/out/print").glob("print-pack-*.pdf")) if (root / "data/plugins/gles/out/print").exists() else []
+        base.ok("gles.print_pack_merged", bool(ok) and len(pack_files) >= 1 and pack_files[-1].stat().st_size > 1000, (ok, [f.stat().st_size for f in pack_files], base.outbox_texts(mock_port, "g-gles")[-2:]))
+        summary = [t for t in base.outbox_texts(mock_port, "g-gles") if "打印包已发送" in t][-1] if ok else ""
+        base.ok("gles.print_pack_summary", "排序单 2、配送单 1" in summary and "速查 2 张" in summary and "排序单打印 2 份" in summary, summary)
+        if pack_files:
+            info = subprocess.check_output(["pdfinfo", str(pack_files[-1])], text=True)
+            pages = next((int(line.split(":")[1]) for line in info.splitlines() if line.startswith("Pages:")), 0)
+            base.ok("gles.print_pack_pages", pages == 8, (pages, info[:200]))
+            raw = pack_files[-1].read_bytes()
+            base.ok("gles.print_pack_contains_sources", b"ORDER-ONE" in raw and b"ORDER-TWO" in raw and b"DELIVERY" in raw and b"GUIDE" in raw, len(raw))
+        pack_msgs = [m for m in base.outbox_items(mock_port, "g-gles") if "application/pdf" in str(m) or "知微打印包" in m.get("content", "")]
+        file_msgs = [m for m in base.outbox_items(mock_port, "g-gles") if "<file" in m.get("content", "")]
+        base.ok("gles.print_pack_sent_to_chat", len(file_msgs) >= 1, len(file_msgs))
+        count_before_resend = len(base.outbox_items(mock_port, "g-gles"))
+        base.send_event(mock_port, "g-gles", "!排序打印 上次", user="u1", message_id="gles-print-2")
+        base.ok("gles.print_resend_last", bool(wait_outbox(mock_port, "g-gles", lambda ts: any("已重发上次打印包" in t for t in ts))) and len(base.outbox_items(mock_port, "g-gles")) > count_before_resend, base.outbox_texts(mock_port, "g-gles")[-2:])
+        base.send_event(mock_port, "g-gles", "!排序打印 未打印", user="u1", message_id="gles-print-3")
+        base.ok("gles.print_unprinted_now_empty", bool(wait_outbox(mock_port, "g-gles", lambda ts: any("没有符合条件的待出库" in t for t in ts))), base.outbox_texts(mock_port, "g-gles")[-2:])
+        base.send_event(mock_port, "g-gles", "!排序打印 补打", user="u1", message_id="gles-print-4")
+        base.ok("gles.print_reprint_packed", bool(wait_outbox(mock_port, "g-gles", lambda ts: any("打印包已发送：3 份原单" in t for t in ts))), base.outbox_texts(mock_port, "g-gles")[-2:])
+        base.send_event(mock_port, "g-gles2", "!排序打印 全部 配送单", user="u1", message_id="gles-print-d1")
+        base.send_event(mock_port, "g-gles2", "!排序打印 全部 配送单", user="u1", message_id="gles-print-d2")
+        ok = base.wait_until(lambda: any("排序单 0、配送单 1" in t for t in base.outbox_texts(mock_port, "g-gles2")), 15)
+        base.ok("gles.print_filter_delivery", bool(ok), base.outbox_texts(mock_port, "g-gles2")[-2:])
+        guide_files = list((root / "data/plugins/gles/out/print").glob("print-pack-*.pdf"))
+        base.ok("gles.print_files_pruned", len(guide_files) <= 5, len(guide_files))
+        import urllib.request
+        req = urllib.request.Request(api + "/api/plugins/lurker/panel/lurker_page/page?t=" + token)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            page_html = resp.read().decode()
+            page_csp = resp.headers.get("Content-Security-Policy", "")
+        base.ok("lurker.resource_panel_served", "潜水清理工作台" in page_html and "confirm_kick" in page_html and "default-src 'none'" in page_csp and "connect-src 'self'" in page_csp, (len(page_html), page_csp[:80]))
+        # --- 网页截图 ---
+        cfg_plugin("webshot", {"enabled": True, "viewport_width": 480, "slice_height": 600, "max_height": 600,
+                               "device_scale_factor": 1.0, "timeout_seconds": 20, "ignore_domains": ["ignore.test"],
+                               "manual_channels": [], "dedup_window_seconds": 600, "block_walled_sites": True,
+                               "skip_official_bots": True, "allow_private_hosts": True})
+        base.send_event(mock_port, "g-web", f"!截图 {site}/page", user="u1", message_id="web-man-1")
+        ok = base.wait_until(lambda: any("shot.png" in m.get("content", "") for m in base.outbox_items(mock_port, "g-web")), 20)
+        web_files = list((root / "data/plugins/webshot/out/shot").glob("shot-*.png")) if (root / "data/plugins/webshot/out/shot").exists() else []
+        base.ok("webshot.manual_capture", bool(ok) and len(web_files) >= 1 and web_files[-1].stat().st_size > 2000, (bool(ok), [f.stat().st_size for f in web_files]))
+        if web_files:
+            raw = web_files[-1].read_bytes()
+            w, h = struct.unpack(">II", raw[16:24])
+            base.ok("webshot.manual_dimensions", w == 480 and h == 600, (w, h))
+        base.send_event(mock_port, "g-web-q", f"看看这个 {site}/page?q=1", user="u1", message_id="web-src-1")
+        base.send_event(mock_port, "g-web-q", "", content='<quote id="web-src-1"/>!截图', user="u1", message_id="web-q-1")
+        base.ok("webshot.manual_from_quote", bool(base.wait_until(lambda: any("shot.png" in m.get("content", "") for m in base.outbox_items(mock_port, "g-web-q")), 20)))
+        base.send_event(mock_port, "g-web-empty", "!截图", user="u1", message_id="web-empty-1")
+        base.ok("webshot.manual_usage", bool(wait_outbox(mock_port, "g-web-empty", lambda ts: any("用法：截图" in t for t in ts))), base.outbox_texts(mock_port, "g-web-empty"))
+        base.send_event(mock_port, "g-web-auto", f"分享链接 {site}/page?auto=1", user="u1", message_id="web-auto-1")
+        ok = base.wait_until(lambda: any("shot.png" in m.get("content", "") for m in base.outbox_items(mock_port, "g-web-auto")), 20)
+        base.ok("webshot.auto_capture", bool(ok), base.outbox_items(mock_port, "g-web-auto"))
+        base.send_event(mock_port, "g-web-auto", f"再发 {site}/page?auto=1", user="u1", message_id="web-auto-2")
+        time.sleep(0.5)
+        base.ok("webshot.dedupe_same_user", len([m for m in base.outbox_items(mock_port, "g-web-auto") if "shot.png" in m.get("content", "")]) == 1)
+        base.send_event(mock_port, "g-web-auto", f"别人转发 {site}/page?auto=1", user="u2", message_id="web-auto-3")
+        time.sleep(0.5)
+        base.ok("webshot.dedupe_other_user_merge", len([m for m in base.outbox_items(mock_port, "g-web-auto") if "shot.png" in m.get("content", "")]) == 1)
+        base.send_event(mock_port, "g-web-auto", f"新链接 {site}/page?auto=2", user="u1", message_id="web-auto-4")
+        ok = base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-web-auto") if "shot.png" in m.get("content", "")]) >= 2, 20)
+        base.ok("webshot.distinct_url_captures", bool(ok))
+        base.send_event(mock_port, "g-web-ignore", "http://ignore.test/page", user="u1", message_id="web-ignore-1")
+        time.sleep(0.5)
+        base.ok("webshot.ignored_domain_skipped", not base.outbox_items(mock_port, "g-web-ignore"), base.outbox_items(mock_port, "g-web-ignore"))
     finally:
         base.cleanup_procs()
         if site_server is not None:

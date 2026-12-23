@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>潜水清理工作台</title>
+<style>
+:root{color-scheme:light dark;--bg:#fbf8ff;--surface:#ffffff;--fg:#1a1b22;--sub:#5a5965;--border:#d9d6e2;--primary:#24389c;--on-primary:#fff;--err:#ba1a1a;--success:#006951;--chip:#efedf6;--radius:20px}
+@media (prefers-color-scheme:dark){:root{--bg:#131318;--surface:#1f1f25;--fg:#e7e3ec;--sub:#b9b4c2;--border:#3a3a44;--primary:#bac3ff;--on-primary:#1b2553;--err:#ffb4ab;--success:#7de0c0;--chip:#2a2a33}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Noto Sans CJK SC",sans-serif;font-size:15px;line-height:1.55}
+.wrap{max-width:720px;margin:0 auto;padding:14px 14px 28px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 4px 14px}
+header h1{font-size:20px;margin:0;letter-spacing:.01em}
+header .sub{font-size:12px;color:var(--sub)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+label{font-size:12px;color:var(--sub);display:block;margin-bottom:4px}
+input{flex:1;min-width:120px;height:44px;border-radius:12px;border:1px solid var(--border);background:var(--bg);color:var(--fg);padding:0 12px;font-size:15px}
+button{min-height:44px;border-radius:999px;border:0;padding:0 16px;font-size:14px;font-weight:700;cursor:pointer;background:var(--chip);color:var(--fg)}
+button.primary{background:var(--primary);color:var(--on-primary)}
+button.danger{background:var(--err);color:var(--bg)}
+button:disabled{opacity:.5;cursor:default}
+.summary{font-size:14px;color:var(--sub);margin:8px 0 0}
+.list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.item{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:16px;background:var(--bg)}
+.item .no{width:30px;height:30px;border-radius:10px;background:var(--chip);display:grid;place-items:center;font-weight:800;color:var(--primary);flex:none}
+.item .name{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .meta{font-size:12px;color:var(--sub);white-space:nowrap;margin-left:auto}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{font-size:12px;padding:2px 9px;border-radius:999px;background:var(--chip);color:var(--sub)}
+.chip.err{background:var(--err);color:var(--bg)}
+.status{font-size:13px;padding:10px 12px;border-radius:12px;background:var(--chip);margin-top:10px;white-space:pre-wrap}
+.status.err{background:var(--err);color:var(--bg)}
+.hidden{display:none}
+h2{font-size:15px;margin:0 0 6px}
+.hist{font-size:13px;color:var(--sub);white-space:pre-wrap}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>潜水清理工作台</h1>
+      <div class="sub">按群规找出长期不活跃成员 · 两步确认移出</div>
+    </div>
+    <button id="refresh" aria-label="刷新名单">刷新</button>
+  </header>
+  <section class="card">
+    <label for="group">群号</label>
+    <div class="row">
+      <input id="group" placeholder="填写群号，如 123456789" autocomplete="off">
+      <button id="scan" class="primary">查名单</button>
+      <button id="warn" disabled>提醒全部</button>
+    </div>
+    <div id="summary" class="summary">先填写群号并查一遍名单。</div>
+    <div id="chips" class="chips"></div>
+    <div id="status" class="status hidden" role="status" aria-live="polite"></div>
+  </section>
+  <section class="card">
+    <h2>潜水名单</h2>
+    <div id="list" class="list"><div class="summary">正在读取…</div></div>
+    <div class="actions">
+      <button id="plan" disabled>计划移出</button>
+      <input id="nums" placeholder="序号如 1-20 或 全部" style="max-width:190px" aria-label="要移出的序号">
+    </div>
+    <div id="planbox" class="card hidden" style="margin:10px 0 0;background:var(--bg)">
+      <div id="plantext" class="summary"></div>
+      <div class="actions">
+        <button id="confirm" class="danger">确认执行移出</button>
+        <button id="cancel">取消计划</button>
+      </div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>最近记录</h2>
+    <div id="history" class="hist">暂无记录</div>
+  </section>
+</div>
+<script>
+(function(){
+  const params = new URLSearchParams(location.search);
+  const token = params.get('t') || '';
+  const $ = (id) => document.getElementById(id);
+  const state = { group: '', plan: null, entries: [] };
+  async function api(path, body) {
+    const url = path + (path.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(token);
+    const res = await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
+    return data;
+  }
+  function setStatus(text, isErr) {
+    const el = $('status');
+    if (!text) { el.classList.add('hidden'); return; }
+    el.textContent = text;
+    el.classList.remove('hidden');
+    el.classList.toggle('err', !!isErr);
+  }
+  function render(view) {
+    if (view.group) { state.group = view.group; $('group').value = view.group; }
+    const scan = view.scan || null;
+    state.entries = scan ? (scan.entries || []) : [];
+    $('summary').textContent = view.summary || '';
+    $('chips').innerHTML = '';
+    if (scan) {
+      const add = (t, cls) => { const s = document.createElement('span'); s.className = 'chip' + (cls ? ' ' + cls : ''); s.textContent = t; $('chips').appendChild(s); };
+      add('共 ' + scan.total + ' 人');
+      (scan.protected || []).forEach(p => add(p[0] + ' ' + p[1]));
+      if (scan.newcomers) add('新人保护 ' + scan.newcomers);
+    }
+    const list = $('list');
+    list.innerHTML = '';
+    if (!state.entries.length) {
+      const d = document.createElement('div'); d.className = 'summary'; d.textContent = scan ? '没有符合条件的潜水成员' : '还没有名单'; list.appendChild(d);
+    } else {
+      for (const e of state.entries) {
+        const row = document.createElement('div'); row.className = 'item';
+        const no = document.createElement('div'); no.className = 'no'; no.textContent = e.no;
+        const body = document.createElement('div');
+        const name = document.createElement('div'); name.className = 'name'; name.textContent = e.name + '（' + e.id + '）';
+        const sub = document.createElement('div'); sub.className = 'meta';
+        sub.textContent = e.last ? ('最后发言 ' + new Date(e.last * 1000).toLocaleDateString()) : '未见发言';
+        body.appendChild(name); body.appendChild(sub);
+        row.appendChild(no); row.appendChild(body); list.appendChild(row);
+      }
+    }
+    $('warn').disabled = !state.group || !state.entries.length;
+    $('plan').disabled = !state.group || !state.entries.length;
+    if (view.plan && view.plan.targets && view.plan.targets.length) {
+      state.plan = view.plan;
+      const names = view.plan.targets.map(t => t.no + '. ' + t.name + '（' + t.id + '）').join('、');
+      $('plantext').textContent = '待确认计划（2 分钟内有效）：' + names;
+      $('planbox').classList.remove('hidden');
+    } else {
+      state.plan = null; $('planbox').classList.add('hidden');
+    }
+    const hist = view.history || [];
+    $('history').textContent = hist.length ? hist.slice(-10).reverse().map(h => new Date(h.ts * 1000).toLocaleString() + ' · ' + h.action + ' · ' + ((h.names || []).join('、') || '无')).join('\n') : '暂无记录';
+  }
+  async function load() {
+    const g = $('group').value.trim() || state.group;
+    try {
+      const q = g ? '?group=' + encodeURIComponent(g) : '';
+      const data = await api('/api/plugins/lurker/panel/lurker_console' + q);
+      render(data.data || {});
+    } catch (e) { setStatus('读取失败：' + e.message, true); }
+  }
+  async function runAction(name, params, bodyExtra) {
+    try {
+      const body = Object.assign({ params: Object.assign({ group: state.group }, params || {}) }, bodyExtra || {});
+      const data = await api('/api/plugins/lurker/panel/lurker_console/action/' + name, body);
+      const result = data.result || {};
+      if (result.message) setStatus(result.message, false);
+      await load();
+      return result;
+    } catch (e) { setStatus('操作失败：' + e.message, true); return null; }
+  }
+  $('scan').addEventListener('click', async () => {
+    const g = $('group').value.trim();
+    if (!g) { setStatus('请先填写群号', true); return; }
+    state.group = g;
+    await runAction('scan', {});
+  });
+  $('refresh').addEventListener('click', load);
+  $('warn').addEventListener('click', async () => { await runAction('warn', {}); });
+  $('plan').addEventListener('click', async () => {
+    const nums = $('nums').value.trim() || '全部';
+    const res = await runAction('plan_kick', { nums: nums });
+    if (res && res.plan) {
+      state.plan = res.plan;
+      $('plantext').textContent = res.message || ('待确认计划：' + res.plan.targets.map(t => t.no + '. ' + t.name).join('、'));
+      $('planbox').classList.remove('hidden');
+    }
+  });
+  $('confirm').addEventListener('click', async () => {
+    if (!state.plan) return;
+    $('confirm').disabled = true;
+    await runAction('confirm_kick', {}, { confirm: '确认移出' });
+    $('confirm').disabled = false;
+    state.plan = null; $('planbox').classList.add('hidden');
+  });
+  $('cancel').addEventListener('click', () => { state.plan = null; $('planbox').classList.add('hidden'); setStatus('已取消本次计划（未移出任何人）。', false); });
+  load();
+})();
+</script>
+</body>
+</html>
