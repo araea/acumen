@@ -286,6 +286,22 @@
       },
       "advanced": true,
       "description": "保留兼容"
+    },
+    {
+      "key": "model_filter",
+      "label": "模型过滤",
+      "kind": "table",
+      "default": {},
+      "description": "默认接口模型列表的保留/排除规则（表）",
+      "advanced": true
+    },
+    {
+      "key": "deepseek",
+      "label": "DeepSeek 官方扩展",
+      "kind": "table",
+      "default": {},
+      "description": "DeepSeek 官方联网/思考/语音/文件参数（表）",
+      "advanced": true
     }
   ],
   "subscriptions": [

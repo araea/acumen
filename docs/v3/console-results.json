@@ -1,0 +1,264 @@
+{
+  "results": [
+    {
+      "name": "settings.view",
+      "ok": true,
+      "detail": "知微"
+    },
+    {
+      "name": "settings.secret_not_exposed",
+      "ok": true,
+      "detail": "token hidden"
+    },
+    {
+      "name": "settings.bot_token_set_flag",
+      "ok": true,
+      "detail": "[{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url': 'http://127.0.0.1:53923'}]"
+    },
+    {
+      "name": "settings.paths_and_backups_present",
+      "ok": true,
+      "detail": "{'backups': '/data/data/com.termux/files/usr/tmp/ac3-console/root/backups', 'config': '/data/data/com.termux/files/usr/tmp/ac3-console/root/config.toml', 'data': '/data/data/com.termux/files/usr/tmp/ac3-console/root/data', 'logs': '/data/data/com.termux/files/usr/tmp/ac3-console/root/logs', 'root': '/data/data/com.termux/files/usr/tmp/ac3-console/root'}"
+    },
+    {
+      "name": "settings.bind_rejects_non_loopback",
+      "ok": true,
+      "detail": "(400, 'console.bind 只允许回环地址（127.0.0.1 / ::1）')"
+    },
+    {
+      "name": "settings.empty_prefix_rejected",
+      "ok": true,
+      "detail": "(400, 'command_prefix 至少保留一个前缀')"
+    },
+    {
+      "name": "settings.invalid_no_change_no_backup",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "settings.save_ok",
+      "ok": true,
+      "detail": "{'code': 200, 'changed': ['channels', 'command_prefix', 'global_filter', 'instance_name', 'update'], 'backup': '1798043028775-update.toml'}"
+    },
+    {
+      "name": "settings.saved_to_disk",
+      "ok": true,
+      "detail": "instance_name = \"知微测试\"\ncommand_prefix = [\n    \"!\",\n    \"/\",\n]\n\n[[bots]]\nid = \"mock\"\nenabled = true\nprotocol = \"satori\"\nurl = \"http://127.0.0.1:53923\"\ntoken = \"devtoken\"\nmodule = \"satori_qq\"\n\n[global_f"
+    },
+    {
+      "name": "settings.bot_token_preserved_on_empty",
+      "ok": true,
+      "detail": "token kept in config only"
+    },
+    {
+      "name": "settings.backup_created_before_save",
+      "ok": true,
+      "detail": "1798043028775-update.toml"
+    },
+    {
+      "name": "settings.live_prefix_reload",
+      "ok": true,
+      "detail": "['!', '/']"
+    },
+    {
+      "name": "settings.bots_reconnect_live",
+      "ok": true,
+      "detail": "[{'adapter': 'satori-qq', 'connected_at': 1798043028, 'endpoint': 'http://127.0.0.1:53923', 'epoch': 2, 'events_live': True, 'last_pong': 1798043028787, 'login_id': 'red:bot-1', 'online': True, 'platform': 'red', 'self_id': 'bot-1'}]"
+    },
+    {
+      "name": "audit.settings_recorded",
+      "ok": true,
+      "detail": "['settings:update']"
+    },
+    {
+      "name": "backup.detail_redacted",
+      "ok": true,
+      "detail": "{'created_at': 1798043028775, 'id': '1798043028775-update.toml', 'reason': 'update', 'size': 641}"
+    },
+    {
+      "name": "backup.diff_shows_changes",
+      "ok": true,
+      "detail": "65"
+    },
+    {
+      "name": "backup.diff_not_expose_secret",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "backup.path_traversal_rejected",
+      "ok": true,
+      "detail": "404"
+    },
+    {
+      "name": "backup.manual_create",
+      "ok": true,
+      "detail": "1798043028802-manual.toml"
+    },
+    {
+      "name": "backup.restore",
+      "ok": true,
+      "detail": "{'code': 200, 'res': {'ok': True, 'reason': 'pre-restore backup created', 'restored': '1798043028775-update.toml'}}"
+    },
+    {
+      "name": "backup.pre_restore_saved",
+      "ok": true,
+      "detail": "['1798043028805-pre-restore.toml', '1798043028802-manual.toml', '1798043028775-update.toml']"
+    },
+    {
+      "name": "backup.restore_hot_reconnect",
+      "ok": true,
+      "detail": "['!']"
+    },
+    {
+      "name": "audit.restore_recorded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "plugin_config.nested_secret_redacted",
+      "ok": true,
+      "detail": "{'custom_flag': True, 'enabled': True, 'extra_table': {'api_key': '********', 'marker': 'keep'}}"
+    },
+    {
+      "name": "plugin_config.raw_secret_not_in_state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "plugin_config.save_placeholders_preserved",
+      "ok": true,
+      "detail": "{'code': 200, 'ok': True}"
+    },
+    {
+      "name": "plugin_config.state_redacts_new",
+      "ok": true,
+      "detail": "{'custom_flag': True, 'enabled': True, 'extra_table': {'api_key': '********', 'marker': 'changed'}, 'new_flag': 'added'}"
+    },
+    {
+      "name": "plugin_config.backup_on_save",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "plugin_config.invalid_rejected",
+      "ok": true,
+      "detail": "{'code': 200, 'ok': False}"
+    },
+    {
+      "name": "audit.config_update_recorded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "logs.api_filtered_shape",
+      "ok": true,
+      "detail": "{'files': 1, 'entries': 14}"
+    },
+    {
+      "name": "logs.no_secret_leak",
+      "ok": true,
+      "detail": "token/secret absent"
+    },
+    {
+      "name": "logs.query_and_level_filter",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "name": "logs.file_filter",
+      "ok": true,
+      "detail": "14"
+    },
+    {
+      "name": "audit.filter_query",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "migrate.status_shape",
+      "ok": true,
+      "detail": "{'ok': True, 'plans_dir': '/data/data/com.termux/files/usr/tmp/ac3-console/root/migration/plans', 'rollback_requires_stop': True, 'v1': None, 'v1_present': False, 'v2': None, 'v2_present': False}"
+    },
+    {
+      "name": "migrate.verify_no_record",
+      "ok": true,
+      "detail": "{'error': '该实例没有迁移记录（全新安装）', 'ok': False}"
+    },
+    {
+      "name": "cache.clear",
+      "ok": true,
+      "detail": "{'cleared': ['doctor_cache'], 'message': '已清理诊断缓存', 'ok': True}"
+    },
+    {
+      "name": "settings.reconnect",
+      "ok": true,
+      "detail": "{'backups': [{'created_at': 1798043028832, 'id': '1798043028832-plugin-echo.toml', 'reason': 'plugin-echo', 'size': 641}, {'created_at': 1798043028805, 'id': '1798043028805-pre-restore.toml', 'reason': 'pre-restore', 'size': 884}, {'created_at': 1798043028802, 'id': '1798043028802-manual.toml', 'reason': 'manual', 'size': 884}, {'created_at': 1798043028775, 'id': '1798043028775-update.toml', 'reason': 'update', 'size': 641}], 'changed': [], 'ok': True, 'reconnected': True, 'settings': {'bots': [{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url"
+    },
+    {
+      "name": "settings.reconnect_online",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "settings.channels_remove",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ui.audit_all",
+      "ok": true,
+      "detail": "{'count': 34, 'failed': {}}"
+    },
+    {
+      "name": "ui.interactive_e2e",
+      "ok": true,
+      "detail": "{'count': 11, 'failed': [], 'out': 'nes\":2,\"secret\":false,\"token\":false}\\nPASS e2e.backup_restore_via_ui :: true\\nPASS e2e.logs_filter :: {\"before\":27,\"after\":4}\\nPASS e2e.migrate_verify_ui :: \"未通过(无迁移记录)\"\\nPASS e2e.audit_filter :: {\"before\":9,\"after\":5}\\n{\"ok\":true,\"count\":11,\"failed\":[]}\\n'}"
+    },
+    {
+      "name": "ui.screenshots_generated",
+      "ok": true,
+      "detail": "a/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-logs-dark.png 281209\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-backups-light.png 242591\n/data/data/com.termux/files/home/dev/araea/acumen/docs/v3/screenshots/console-backups-dark.png 244248\n"
+    },
+    {
+      "name": "ui.screenshot_config_light",
+      "ok": true,
+      "detail": "186094"
+    },
+    {
+      "name": "ui.screenshot_config_dark",
+      "ok": true,
+      "detail": "190439"
+    },
+    {
+      "name": "ui.screenshot_settings_light",
+      "ok": true,
+      "detail": "189181"
+    },
+    {
+      "name": "ui.screenshot_settings_dark",
+      "ok": true,
+      "detail": "191461"
+    },
+    {
+      "name": "ui.screenshot_logs_light",
+      "ok": true,
+      "detail": "283806"
+    },
+    {
+      "name": "ui.screenshot_logs_dark",
+      "ok": true,
+      "detail": "281209"
+    },
+    {
+      "name": "ui.screenshot_backups_light",
+      "ok": true,
+      "detail": "242591"
+    },
+    {
+      "name": "ui.screenshot_backups_dark",
+      "ok": true,
+      "detail": "244248"
+    }
+  ]
+}

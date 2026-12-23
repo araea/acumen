@@ -84,6 +84,62 @@
       "kind": "bool",
       "default": true,
       "description": "转发时保留图片、语音、视频、文件等媒体提示"
+    },
+    {
+      "key": "target",
+      "label": "目标会话",
+      "kind": "string",
+      "default": "",
+      "description": "限定生效的群号或私聊对象（留空全部）",
+      "advanced": true
+    },
+    {
+      "key": "private",
+      "label": "私聊防撤回",
+      "kind": "bool",
+      "default": true,
+      "description": "私聊消息也防撤回",
+      "advanced": true
+    },
+    {
+      "key": "operator_recalls",
+      "label": "管理员撤回",
+      "kind": "bool",
+      "default": true,
+      "description": "管理员撤回也记录",
+      "advanced": true
+    },
+    {
+      "key": "self_recalls",
+      "label": "本人撤回",
+      "kind": "bool",
+      "default": false,
+      "description": "本人撤回也记录",
+      "advanced": true
+    },
+    {
+      "key": "forward_records",
+      "label": "合并转发记录",
+      "kind": "bool",
+      "default": true,
+      "description": "防撤回记录以合并转发发送",
+      "advanced": true
+    },
+    {
+      "key": "ignore_users",
+      "label": "忽略用户",
+      "kind": "list",
+      "default": [],
+      "description": "不记录这些用户的消息",
+      "advanced": true
+    },
+    {
+      "key": "retention_minutes",
+      "label": "记录保留分钟",
+      "kind": "int",
+      "default": 120,
+      "description": "撤回记录缓存保留时长",
+      "advanced": true
     }
   ],
   "subscriptions": [

@@ -28,6 +28,7 @@
       </div>
     </div>
     <div class="top-actions">
+      <button id="btn-menu" class="icon-btn" aria-label="打开全部功能导航" title="全部功能" aria-controls="nav-drawer" aria-expanded="false">☰</button>
       <button id="btn-help" class="icon-btn" aria-label="帮助与指令" title="帮助与指令">?</button>
       <button id="btn-theme" class="icon-btn" aria-label="切换深浅色" title="切换深浅色">◐</button>
       <button id="btn-refresh" class="icon-btn" aria-label="刷新状态" title="刷新状态">↻</button>
@@ -68,6 +69,35 @@
   </nav>
 </div>
 
+<div id="drawer-scrim" class="scrim" hidden></div>
+<aside id="nav-drawer" class="nav-drawer" role="dialog" aria-modal="true" aria-label="全部功能导航" hidden>
+  <div class="drawer-head">
+    <div class="brand brand-small">
+      <span class="brand-glyph" aria-hidden="true"><svg viewBox="0 0 40 40" width="32" height="32"><circle cx="20" cy="20" r="15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-dasharray="74 20" stroke-linecap="round"/><circle cx="20" cy="20" r="5.2" fill="currentColor"/></svg></span>
+      <div class="brand-text"><h1>知微</h1><span class="status-line">全部功能</span></div>
+    </div>
+    <button id="drawer-close" class="icon-btn" aria-label="关闭导航">✕</button>
+  </div>
+  <nav class="drawer-nav" aria-label="页面">
+    <div class="drawer-group-label">插件与更新</div>
+    <button class="drawer-link" data-nav="installed"><span>◈</span>已安装</button>
+    <button class="drawer-link" data-nav="available"><span>✦</span>可获取</button>
+    <button class="drawer-link" data-nav="updates"><span>⇪</span>更新</button>
+    <button class="drawer-link" data-nav="config"><span>⚙</span>全部插件配置</button>
+    <div class="drawer-group-label">运行与恢复</div>
+    <button class="drawer-link" data-nav="jobs"><span>◷</span>后台任务</button>
+    <button class="drawer-link" data-nav="recovery"><span>✚</span>恢复与诊断</button>
+    <div class="drawer-group-label">系统</div>
+    <button class="drawer-link" data-nav="settings"><span>⚙</span>系统设置</button>
+    <button class="drawer-link" data-nav="logs"><span>▤</span>实时日志</button>
+    <button class="drawer-link" data-nav="audit"><span>⌕</span>审计记录</button>
+    <button class="drawer-link" data-nav="migrate"><span>⇄</span>迁移与核验</button>
+    <button class="drawer-link" data-nav="backups"><span>⟲</span>配置备份</button>
+    <div class="drawer-group-label">帮助</div>
+    <button class="drawer-link" data-nav="help"><span>?</span>帮助与指令</button>
+  </nav>
+  <div class="drawer-foot" id="drawer-foot"></div>
+</aside>
 <div id="scrim" class="scrim" hidden></div>
 <section id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
   <div class="sheet-handle" role="button" aria-label="下滑关闭" tabindex="0"></div>

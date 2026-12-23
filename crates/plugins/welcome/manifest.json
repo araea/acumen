@@ -100,6 +100,70 @@
       "min": 5,
       "max": 3600,
       "description": "等待答案的最长时间"
+    },
+    {
+      "key": "enabled",
+      "label": "enabled",
+      "kind": "bool",
+      "default": false,
+      "description": "开关",
+      "advanced": true
+    },
+    {
+      "key": "join",
+      "label": "入群欢迎",
+      "kind": "table",
+      "default": {},
+      "description": "入群欢迎文案、图片与撤回（表）",
+      "advanced": true
+    },
+    {
+      "key": "leave",
+      "label": "离群提示",
+      "kind": "table",
+      "default": {},
+      "description": "退群/被踢提示与撤回（表）",
+      "advanced": true
+    },
+    {
+      "key": "verify",
+      "label": "入群验证",
+      "kind": "table",
+      "default": {},
+      "description": "验证方式、题库、超时与处罚（表）",
+      "advanced": true
+    },
+    {
+      "key": "approve",
+      "label": "入群审批",
+      "kind": "table",
+      "default": {},
+      "description": "加群申请自动审批关键词与拒绝文案（表）",
+      "advanced": true
+    },
+    {
+      "key": "custom",
+      "label": "自定义规则",
+      "kind": "table",
+      "default": {},
+      "description": "自定义入群规则（表）",
+      "advanced": true
+    },
+    {
+      "key": "phrases",
+      "label": "文案语料",
+      "kind": "table",
+      "default": {},
+      "description": "验证题目、问候语与处罚提示（表）",
+      "advanced": true
+    },
+    {
+      "key": "groups",
+      "label": "生效群组",
+      "kind": "table",
+      "default": {},
+      "description": "入群流程生效群列表（表）",
+      "advanced": true
     }
   ],
   "subscriptions": [

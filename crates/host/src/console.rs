@@ -128,6 +128,13 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
     let router = Router::new()
         .route("/", get(root_asset))
         .route("/api/state", get(api_state))
+        .route("/api/settings", get(api_settings).post(api_settings_post))
+        .route("/api/config/backups", get(api_config_backups).post(api_config_backup_create))
+        .route("/api/config/backups/{id}", get(api_config_backup_detail))
+        .route("/api/config/backups/{id}/restore", post(api_config_backup_restore))
+        .route("/api/migrate", get(api_migrate))
+        .route("/api/migrate/verify", post(api_migrate_verify))
+        .route("/api/cache/clear", post(api_cache_clear))
         .route("/api/plugins/{id}/config", post(api_plugin_config))
         .route("/api/plugins/{id}/enable", post(api_plugin_enable))
         .route("/api/plugins/{id}/remove", post(api_plugin_remove))
@@ -343,11 +350,81 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
     })))
 }
 
+async fn api_settings(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    Ok(Json(crate::configapi::settings_view(&st.app)))
+}
+
+async fn api_settings_post(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let result = crate::configapi::apply_settings(&st.app, &body, "update").await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(result))
+}
+
+async fn api_config_backups(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    Ok(Json(json!({"ok": true, "backups": crate::configapi::list_backups(&st.app.instance)})))
+}
+
+async fn api_config_backup_create(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let reason = body.get("reason").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).unwrap_or("manual");
+    let name = crate::configapi::backup_config(&st.app.instance, reason)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let _ = st.app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+        crate::db::SqlVal::Int(now_secs()), crate::db::SqlVal::Text("console".into()),
+        crate::db::SqlVal::Text("config:backup".into()), crate::db::SqlVal::Text(json!({"id": name, "reason": reason}).to_string()),
+    ]);
+    Ok(Json(json!({"ok": true, "backup": name, "backups": crate::configapi::list_backups(&st.app.instance)})))
+}
+
+async fn api_config_backup_detail(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let detail = crate::configapi::backup_detail(&st.app.instance, &id)
+        .map_err(|e| (StatusCode::NOT_FOUND, e))?;
+    Ok(Json(detail))
+}
+
+async fn api_config_backup_restore(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let result = crate::configapi::restore_backup(&st.app, &id).await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(result))
+}
+
+async fn api_migrate(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    Ok(Json(crate::configapi::migration_status(&st.app.instance)))
+}
+
+async fn api_migrate_verify(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    Ok(Json(crate::configapi::migration_verify(&st.app.instance)))
+}
+
+async fn api_cache_clear(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    *st.doctor_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let _ = st.app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+        crate::db::SqlVal::Int(now_secs()), crate::db::SqlVal::Text("console".into()),
+        crate::db::SqlVal::Text("cache:clear".into()), crate::db::SqlVal::Text("diagnostic cache cleared".into()),
+    ]);
+    Ok(Json(json!({"ok": true, "cleared": ["doctor_cache"], "message": "已清理诊断缓存"})))
+}
+
 async fn api_plugin_config(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
     if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
     let config = body.get("config").cloned().unwrap_or(body);
     let mut report = st.app.update_plugin_config(&id, config).await.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     report.config = report.redacted.clone();
+    if report.ok {
+        let detail = json!({"feature": id, "changed": report.changed_fields}).to_string();
+        let _ = st.app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+            crate::db::SqlVal::Int(now_secs()), crate::db::SqlVal::Text("console".into()),
+            crate::db::SqlVal::Text("config:update".into()), crate::db::SqlVal::Text(detail),
+        ]);
+    }
     Ok(Json(json!({"ok": report.ok, "report": report})))
 }
 
@@ -615,12 +692,13 @@ async fn api_trace(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
 
 async fn api_audit(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
     if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
-    let limit = q.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(100).clamp(1, 500);
+    let limit = q.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(100).clamp(1, 1000);
+    let query = q.get("q").map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
     let rows = st.app.db.query("SELECT id, ts, actor, action, detail FROM audit ORDER BY id DESC LIMIT ?", &[crate::db::SqlVal::Int(limit)])
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let items: Vec<Value> = rows.iter().map(|r| json!({
         "id": r[0].as_i64(), "ts": r[1].as_i64(), "actor": r[2].as_str(), "action": r[3].as_str(), "detail": r[4].as_str()
-    })).collect();
+    })).filter(|item| query.is_empty() || item.to_string().to_ascii_lowercase().contains(&query)).collect();
     Ok(Json(json!({"ok": true, "items": items})))
 }
 
@@ -658,19 +736,9 @@ async fn api_update_apply(State(st): State<Arc<ConsoleState>>, headers: HeaderMa
 
 async fn api_update_settings(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
     if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
-    let _txn = st.app.txn.lock().await;
-    let _flock = st.app.instance.lock().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    let mut cfg = HostConfig::load(&st.app.instance.config_path()).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    if let Some(auto) = body.get("auto").and_then(Value::as_bool) { cfg.update.auto = auto; }
-    if let Some(channel) = body.get("channel").and_then(Value::as_str) { cfg.update.channel = channel.to_string(); }
-    if let Some(v) = body.get("window_start").and_then(Value::as_str) { cfg.update.window_start = v.to_string(); }
-    if let Some(v) = body.get("window_end").and_then(Value::as_str) { cfg.update.window_end = v.to_string(); }
-    if let Some(v) = body.get("repositories").and_then(Value::as_array) {
-        cfg.update.repositories = v.iter().filter_map(Value::as_str).map(str::to_string).collect();
-    }
-    cfg.save(&st.app.instance.config_path()).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    *st.app.config.write().unwrap() = cfg.clone();
-    Ok(Json(json!({"ok": true, "update": cfg.update})))
+    let result = crate::configapi::apply_settings(&st.app, &body, "update").await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(result))
 }
 
 async fn api_help(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
@@ -695,8 +763,14 @@ async fn api_help(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query
 
 async fn api_logs(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
     if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
-    let n = q.get("n").and_then(|v| v.parse::<usize>().ok()).unwrap_or(200).clamp(1, 2000);
-    Ok(Json(json!({"ok": true, "lines": tail_logs(&st.app, n)})))
+    let n = q.get("n").or_else(|| q.get("limit")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(300).clamp(1, 5000);
+    let query = crate::configapi::LogsQuery {
+        file: q.get("file").cloned(),
+        limit: n,
+        query: q.get("q").cloned().unwrap_or_default(),
+        level: q.get("level").cloned().unwrap_or_default(),
+    };
+    Ok(Json(crate::configapi::read_logs(&st.app, &query)))
 }
 
 async fn api_doctor(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
@@ -710,13 +784,28 @@ async fn api_doctor(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Que
     })))
 }
 
-fn redact_log_line(line: &str) -> String {
+pub(crate) fn redact_log_line(line: &str) -> String {
     let lower = line.to_lowercase();
-    if (lower.contains("api_key") || lower.contains("token") || lower.contains("password") || lower.contains("secret")) && line.contains('=') {
+    if lower.contains("console ready") && lower.contains("://") {
+        return "console ready at <redacted-url>".to_string();
+    }
+    if (lower.contains("api_key") || lower.contains("token") || lower.contains("password") || lower.contains("secret") || lower.contains("cookie")) && line.contains('=') {
         let (head, _) = line.split_once('=').unwrap_or((line, ""));
         return format!("{}= ***", head.trim_end());
     }
-    line.to_string()
+    // 脱敏 URL 查询参数里的 t= 口令（含 http://...?t=xxx&...）。
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(idx) = rest.find("?t=").or_else(|| rest.find("&t=")) {
+        let sep_len = 3;
+        out.push_str(&rest[..idx + sep_len]);
+        let tail = &rest[idx + sep_len..];
+        let end = tail.find(|c: char| c.is_whitespace() || c == '&' || c == '#' || c == '"' || c == '\'').unwrap_or(tail.len());
+        out.push_str("***");
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn tail_logs(app: &App, limit: usize) -> Vec<String> {

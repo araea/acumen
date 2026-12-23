@@ -242,6 +242,494 @@
       "default": {},
       "advanced": true,
       "description": "保留兼容；2.0 未实现"
+    },
+    {
+      "key": "management_auto",
+      "label": "自动管理",
+      "kind": "bool",
+      "default": true,
+      "description": "允许在管理动作群中自动执行群管动作",
+      "advanced": true
+    },
+    {
+      "key": "management_groups",
+      "label": "管理动作群",
+      "kind": "list",
+      "default": [],
+      "description": "允许群管理动作的群号列表（空为关闭）",
+      "advanced": true
+    },
+    {
+      "key": "management_excluded",
+      "label": "管理动作排除",
+      "kind": "list",
+      "default": [],
+      "description": "不做管理动作的群/人列表",
+      "advanced": true
+    },
+    {
+      "key": "management_daily",
+      "label": "每日管理额度",
+      "kind": "int",
+      "default": 20,
+      "description": "每日群管动作上限",
+      "advanced": true
+    },
+    {
+      "key": "gate_deep_margin",
+      "label": "gate_deep_margin",
+      "kind": "int",
+      "default": 4,
+      "description": "快判落在开口门槛上下这么多分以内时，再让旧判定带隐藏推理复核一次；0 关闭复核。 只在边界花钱：分数明显高或明显低时两边一样，不值得重复判。",
+      "advanced": true
+    },
+    {
+      "key": "daily_budget_cny",
+      "label": "每日预算（元）",
+      "kind": "float",
+      "default": 0.0,
+      "description": "每日模型调用费用预算，0 不限",
+      "advanced": true
+    },
+    {
+      "key": "help_thinking",
+      "label": "求助思考档",
+      "kind": "string",
+      "default": "high",
+      "description": "求助模型的思考档位",
+      "advanced": true
+    },
+    {
+      "key": "help_model",
+      "label": "求助模型",
+      "kind": "string",
+      "default": "",
+      "description": "遇到困难时使用的模型（供应商/模型）",
+      "advanced": true
+    },
+    {
+      "key": "breakthrough_per_hour",
+      "label": "breakthrough_per_hour",
+      "kind": "int",
+      "default": 3,
+      "description": "每群每小时最多紧急突破几次：判定认定「真要紧」（求救、被骗、设备要变砖、它自己 说错的话正在误导人）且分数够高时，冷却与每小时目标这些加价全部不算。0 关闭。",
+      "advanced": true
+    },
+    {
+      "key": "tools",
+      "label": "工具档位",
+      "kind": "string",
+      "default": "read,write",
+      "description": "可用工具集合，如 read,write",
+      "advanced": true
+    },
+    {
+      "key": "speech_penalty_per_turn",
+      "label": "speech_penalty_per_turn",
+      "kind": "int",
+      "default": 8,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "speech_penalty_cap",
+      "label": "speech_penalty_cap",
+      "kind": "int",
+      "default": 24,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "focus_relief",
+      "label": "focus_relief",
+      "kind": "int",
+      "default": 5,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "messages_budget",
+      "label": "messages_budget",
+      "kind": "int",
+      "default": 3,
+      "description": "每轮最多 3 条消息、6 个平台写动作（含消息、点赞、撤回和失败尝试）。",
+      "advanced": true
+    },
+    {
+      "key": "actions_budget",
+      "label": "actions_budget",
+      "kind": "int",
+      "default": 6,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "context_images",
+      "label": "上下文图片数",
+      "kind": "int",
+      "default": 2,
+      "description": "带入上下文的历史图片数量",
+      "advanced": true
+    },
+    {
+      "key": "split_chars",
+      "label": "split_chars",
+      "kind": "int",
+      "default": 60,
+      "description": "一条消息大约多少字就该换气：一段话长过约一条半时，在句末标点、汉字之间的空格或 句中逗号处切成几条依次发出（总数仍受 messages_budget 约束，带换行和标记的不切）。 给得宽是有意的：群里的长句多半像「语音输入一条说完」，短句才像手打；只有真成了 一坨才该拆。0 关闭自动分段。",
+      "advanced": true
+    },
+    {
+      "key": "long_text_chars",
+      "label": "long_text_chars",
+      "kind": "int",
+      "default": 240,
+      "description": "一条发言里的文字超过多少字就排成 Markdown 图再发（过长自动分页）；0 关闭。认真答疑时该讲的 照讲，只是不再把几百字直接贴进群。整批话都是字、又合起来够长时会并成一张图； 带图、文件、@ 的消息也按同一阈值把长文字段落排图，其余元素照原样发。渲染失败会退回原文。",
+      "advanced": true
+    },
+    {
+      "key": "draw_budget",
+      "label": "draw_budget",
+      "kind": "int",
+      "default": 2,
+      "description": "每轮最多生成几张图（走 [oai] 配置的图像模型）；0 关闭绘图。",
+      "advanced": true
+    },
+    {
+      "key": "music_budget",
+      "label": "music_budget",
+      "kind": "int",
+      "default": 1,
+      "description": "每轮最多生成几首歌（走 [oai] 配置的音乐供应商，一次出两个版本）；0 关闭写歌。服务可能收费。",
+      "advanced": true
+    },
+    {
+      "key": "video_budget",
+      "label": "video_budget",
+      "kind": "int",
+      "default": 1,
+      "description": "每轮最多生成几段视频（走 [oai] 配置的视频接口）；0 关闭视频生成。服务可能收费。",
+      "advanced": true
+    },
+    {
+      "key": "sticker_max",
+      "label": "表情包上限",
+      "kind": "int",
+      "default": 120,
+      "description": "已加载表情包数量上限",
+      "advanced": true
+    },
+    {
+      "key": "send_freshness_seconds",
+      "label": "send_freshness_seconds",
+      "kind": "int",
+      "default": 25,
+      "description": "消息时效窗口（秒）：请求交给 satori-qq 之后还要排队，这段时间里群里只要又有人 说话，这一句就整条不发——话说晚了不如不说。0 关闭这层条件。",
+      "advanced": true
+    },
+    {
+      "key": "qq_typing",
+      "label": "输入状态",
+      "kind": "bool",
+      "default": true,
+      "description": "QQ 端发送输入中提示",
+      "advanced": true
+    },
+    {
+      "key": "qq_mark_read",
+      "label": "标记已读",
+      "kind": "bool",
+      "default": true,
+      "description": "QQ 端自动标记已读",
+      "advanced": true
+    },
+    {
+      "key": "screenshot_on_suspicion",
+      "label": "screenshot_on_suspicion",
+      "kind": "bool",
+      "default": false,
+      "description": "被直接点名问「你是不是机器人」时，偶尔用 QQ 本群近期消息生成一张聊天记录图回应。 图并不证明真人身份，图片与文字会发回原群；默认关闭，只有确认群友接受后才打开。",
+      "advanced": true
+    },
+    {
+      "key": "screenshot_cooldown_seconds",
+      "label": "screenshot_cooldown_seconds",
+      "kind": "int",
+      "default": 21600,
+      "description": "同一群至少间隔六小时，配置再小也会限制为一小时一次。",
+      "advanced": true
+    },
+    {
+      "key": "memo_budget",
+      "label": "memo_budget",
+      "kind": "int",
+      "default": 3,
+      "description": "每轮最多写几条记忆；0 关闭 satori_memo。",
+      "advanced": true
+    },
+    {
+      "key": "mind_enabled",
+      "label": "mind_enabled",
+      "kind": "bool",
+      "default": true,
+      "description": "心思（data/ambient/mind.json）：每轮开口之前，它先给自己写一行内心状态——身在什么环境 （地点、天气、听见看见的）、身上的感觉、眼前是什么场面、在对着谁、这会在干什么、精神状态、 心情、心里最实的那句想法。先感知，再想，最后才说话。这行不会发进群里 （发送前剥掉），只落盘；下一轮摆在记录旁边，于是",
+      "advanced": true
+    },
+    {
+      "key": "reflect_enabled",
+      "label": "复盘学习",
+      "kind": "bool",
+      "default": true,
+      "description": "启用定时情绪复盘",
+      "advanced": true
+    },
+    {
+      "key": "reflect_interval_minutes",
+      "label": "复盘间隔分钟",
+      "kind": "int",
+      "default": 60,
+      "description": "情绪复盘的最小间隔（分钟）",
+      "advanced": true
+    },
+    {
+      "key": "reflect_min_fresh",
+      "label": "reflect_min_fresh",
+      "kind": "int",
+      "default": 40,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "quick_per_hour",
+      "label": "quick_per_hour",
+      "kind": "int",
+      "default": 2,
+      "description": "随口一句：判定分数落在 quick_floor 与开口门槛之间（想吭一声、可不吭）、现场够新、 两分钟没开过口、本人不在时，按 45% 几率使用判定顺带留下的短反应。 短反应与判定共用同一次模型调用，本地做长度、内容与复读检查，不再额外请求模型。 quick_per_hour 是每群每小时上限，0 关闭。",
+      "advanced": true
+    },
+    {
+      "key": "quick_floor",
+      "label": "quick_floor",
+      "kind": "int",
+      "default": 38,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "owner_quiet_seconds",
+      "label": "owner_quiet_seconds",
+      "kind": "int",
+      "default": 480,
+      "description": "号主本人在线时机器人让位（同一个号，不抢话）：他在这个群亲手打字之后 owner_quiet_seconds 秒内不主动接话；这期间有人点名，先等 owner_grace_seconds 秒让他 自己答，他开口了这条点名就归他。他停手后，群友顺着原话题的新回应仍可自然续聊， 但不会把本人已经答过的话再补答一遍。0 分别",
+      "advanced": true
+    },
+    {
+      "key": "owner_grace_seconds",
+      "label": "owner_grace_seconds",
+      "kind": "int",
+      "default": 75,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "silence_relief_per_10min",
+      "label": "silence_relief_per_10min",
+      "kind": "int",
+      "default": 0,
+      "description": "默认不因沉默而强行降低门槛。",
+      "advanced": true
+    },
+    {
+      "key": "silence_relief_cap",
+      "label": "silence_relief_cap",
+      "kind": "int",
+      "default": 0,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "cooldown_penalty",
+      "label": "cooldown_penalty",
+      "kind": "int",
+      "default": 18,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "budget_penalty",
+      "label": "budget_penalty",
+      "kind": "int",
+      "default": 12,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "focus_max_seconds",
+      "label": "focus_max_seconds",
+      "kind": "int",
+      "default": 180,
+      "description": "人格可选择短期跟进某位群友或话题，并在互动中续期。 关注意味着续聊判定为真、门槛打折（软钉子照旧），给太久会让一个不变的话题一直挂着。",
+      "advanced": true
+    },
+    {
+      "key": "debounce_seconds",
+      "label": "debounce_seconds",
+      "kind": "int",
+      "default": 6,
+      "description": "一阵消息静默 6 秒才算完（最多等 40 秒）；没人叫它时隔约 90 秒（0.6–1.5 倍随机） 扫一眼群，正聊着时缩到三分之一。@、引用、戳、喊名字和「救命」「在线等」这类不等。",
+      "advanced": true
+    },
+    {
+      "key": "max_pending_seconds",
+      "label": "max_pending_seconds",
+      "kind": "int",
+      "default": 40,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "gate_interval_seconds",
+      "label": "gate_interval_seconds",
+      "kind": "int",
+      "default": 90,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "adaptive_gate",
+      "label": "adaptive_gate",
+      "kind": "bool",
+      "default": true,
+      "description": "看群间隔跟着群里的热闹程度伸缩：一直有人说话就看勤一点，半天没人吭声就看稀一点。 只是「什么时候看一眼」，看不看都要等判定那一步，判定仍然按次计费。",
+      "advanced": true
+    },
+    {
+      "key": "busy_rate",
+      "label": "busy_rate",
+      "kind": "int",
+      "default": 6,
+      "description": "最近五分钟平均每分钟几条（不含自己）算「忙」；达到它就缩到 busy_factor 分之一。 busy_factor 默认 1：热闹时靠「攒够十几条提前看」跟话题，基础间隔不再砍半（砍半等于判定翻倍）。",
+      "advanced": true
+    },
+    {
+      "key": "busy_factor",
+      "label": "busy_factor",
+      "kind": "int",
+      "default": 1,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "quiet_factor",
+      "label": "quiet_factor",
+      "kind": "int",
+      "default": 3,
+      "description": "最近五分钟每分钟不到 0.25 条算「闲」，间隔拉长到 quiet_factor 倍。",
+      "advanced": true
+    },
+    {
+      "key": "gate_interval_max",
+      "label": "gate_interval_max",
+      "kind": "int",
+      "default": 900,
+      "description": "拉长之后最多隔这么久看一眼（秒，60–3600）。",
+      "advanced": true
+    },
+    {
+      "key": "burst_look",
+      "label": "burst_look",
+      "kind": "int",
+      "default": 15,
+      "description": "上一眼之后又攒了这么多条，就不等下一眼了（0 = 关闭）； 两次提前看之间至少隔 burst_min_gap_seconds，免得刷屏时反而更贵。",
+      "advanced": true
+    },
+    {
+      "key": "burst_min_gap_seconds",
+      "label": "burst_min_gap_seconds",
+      "kind": "int",
+      "default": 30,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "gate_timeout_seconds",
+      "label": "gate_timeout_seconds",
+      "kind": "int",
+      "default": 45,
+      "description": "判定一轮最多花多少秒；超时按「不说话」算。这是每群固定要付的等待成本， 调大只会让群里等得久，不会让它更聪明。",
+      "advanced": true
+    },
+    {
+      "key": "reply_timeout_seconds",
+      "label": "reply_timeout_seconds",
+      "kind": "int",
+      "default": 240,
+      "description": "一轮发言的总预算（秒），含模型思考与工具调用。",
+      "advanced": true
+    },
+    {
+      "key": "think_seconds",
+      "label": "think_seconds",
+      "kind": "float",
+      "default": 3.0,
+      "description": "判定完到真正开口之间大约想几秒（拟人停顿）。",
+      "advanced": true
+    },
+    {
+      "key": "typing_cpm",
+      "label": "typing_cpm",
+      "kind": "int",
+      "default": 150,
+      "description": "打字速度（字/分钟），调低更像在慢慢敲。",
+      "advanced": true
+    },
+    {
+      "key": "voice_cpm",
+      "label": "voice_cpm",
+      "kind": "int",
+      "default": 420,
+      "description": "语音条的播放速度（字/分钟），只影响发语音时的时长换算。",
+      "advanced": true
+    },
+    {
+      "key": "search_enabled",
+      "label": "search_enabled",
+      "kind": "bool",
+      "default": true,
+      "description": "联网搜索（走 [oai.search] 配的后端）与每轮预算；0 关闭。",
+      "advanced": true
+    },
+    {
+      "key": "search_budget",
+      "label": "search_budget",
+      "kind": "int",
+      "default": 3,
+      "description": "数值",
+      "advanced": true
+    },
+    {
+      "key": "reply_on_mention",
+      "label": "reply_on_mention",
+      "kind": "bool",
+      "default": true,
+      "description": "别人 @ 它时是否必答。关掉之后点名也要过判定。",
+      "advanced": true
+    },
+    {
+      "key": "assist",
+      "label": "群内协助",
+      "kind": "table",
+      "default": {},
+      "description": "新人/提问协助开关（表）",
+      "advanced": true
+    },
+    {
+      "key": "life_enabled",
+      "label": "life_enabled",
+      "kind": "bool",
+      "default": true,
+      "description": "开关",
+      "advanced": true
     }
   ],
   "subscriptions": [

@@ -260,6 +260,50 @@ impl App {
     }
 }
 
+fn merge_plugin_json(existing: &serde_json::Value, incoming: &serde_json::Value) -> serde_json::Value {
+    let Some(obj) = incoming.as_object() else { return existing.clone(); };
+    let mut out = existing.as_object().cloned().unwrap_or_default();
+    for (key, value) in obj {
+        let merged = merge_json_value(out.get(key), value, key);
+        if let Some(slot) = merged { out.insert(key.clone(), slot); }
+    }
+    serde_json::Value::Object(out)
+}
+
+fn merge_json_value(existing: Option<&serde_json::Value>, incoming: &serde_json::Value, key: &str) -> Option<serde_json::Value> {
+    if incoming.as_str() == Some("********") {
+        return Some(existing.cloned().unwrap_or_else(|| if acumen_proto::secret_like_key(key) { serde_json::json!("") } else { incoming.clone() }));
+    }
+    match incoming {
+        serde_json::Value::Object(map) => {
+            let mut out = existing.and_then(|v| v.as_object()).cloned().unwrap_or_default();
+            for (k, v) in map {
+                let merged = merge_json_value(out.get(k), v, k);
+                if let Some(slot) = merged { out.insert(k.clone(), slot); }
+            }
+            Some(serde_json::Value::Object(out))
+        }
+        serde_json::Value::Array(items) => {
+            let old_items = existing.and_then(|v| v.as_array());
+            let mut out = Vec::with_capacity(items.len());
+            for (idx, item) in items.iter().enumerate() {
+                let matched = old_items.and_then(|old| {
+                    let identity = item.as_object().and_then(|o| o.get("id").or_else(|| o.get("name")));
+                    if let Some(identity) = identity {
+                        old.iter().find(|ev| ev.get("id") == Some(identity) || ev.get("name") == Some(identity))
+                    } else {
+                        old.get(idx)
+                    }
+                });
+                out.push(merge_json_value(matched, item, "").unwrap_or(serde_json::Value::Null));
+            }
+            Some(serde_json::Value::Array(out))
+        }
+        serde_json::Value::Null => existing.cloned().or(Some(serde_json::Value::Null)),
+        other => Some(other.clone()),
+    }
+}
+
 fn json_to_toml_value(value: &serde_json::Value) -> Option<toml::Value> {
     Some(match value {
         serde_json::Value::Null => return None,
@@ -327,35 +371,25 @@ impl App {
         let _file_lock = self.instance.lock()?;
         let mut cfg = HostConfig::load(&self.instance.config_path())?;
         let existing_table = cfg.plugin_table(feature);
-        let mut merged = crate::index::toml_to_json(&toml::Value::Table(existing_table.clone()));
-        if !merged.is_object() {
-            merged = serde_json::json!({});
-        }
-        if let Some(incoming) = input.as_object() {
-            let mut clean = incoming.clone();
-            for field in entry.manifest.config.iter().filter(|f| f.is_secret()) {
-                if clean.get(&field.key).and_then(serde_json::Value::as_str) == Some("********") {
-                    clean.remove(&field.key);
-                }
-            }
-            if let Some(target) = merged.as_object_mut() {
-                for (k, v) in clean {
-                    target.insert(k, v);
-                }
-            }
-        }
+        let existing = crate::index::toml_to_json(&toml::Value::Table(existing_table.clone()));
+        let merged = merge_plugin_json(&existing, &input);
         let report = acumen_proto::validate_config(&entry.manifest.config, &merged);
         if !report.ok {
             return Ok(report);
         }
-        let mut table = existing_table;
-        if let Some(obj) = report.config.as_object() {
-            for field in &entry.manifest.config {
-                if let Some(value) = obj.get(&field.key) {
-                    if let Some(toml_value) = json_to_toml_value(value) {
-                        table.insert(field.key.clone(), toml_value);
-                    }
+        let _ = crate::configapi::backup_config(&self.instance, &format!("plugin-{feature}"));
+        let Some(toml_value) = json_to_toml_value(&report.config) else {
+            return Err("配置无法写入 TOML".into());
+        };
+        let mut table = toml::Table::new();
+        if let toml::Value::Table(map) = toml_value {
+            for (k, v) in existing_table {
+                if !map.contains_key(&k) && report.config.get(&k).is_none() {
+                    table.insert(k, v);
                 }
+            }
+            for (k, v) in map {
+                table.insert(k, v);
             }
         }
         cfg.set_plugin_config(feature, table);

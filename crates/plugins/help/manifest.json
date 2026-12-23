@@ -65,6 +65,30 @@
       "kind": "bool",
       "default": true,
       "description": "响应帮助指令"
+    },
+    {
+      "key": "private_only",
+      "label": "仅私聊",
+      "kind": "bool",
+      "default": false,
+      "description": "只在私聊响应帮助指令",
+      "advanced": true
+    },
+    {
+      "key": "image_enabled",
+      "label": "帮助卡片图",
+      "kind": "bool",
+      "default": true,
+      "description": "帮助输出卡片图片",
+      "advanced": true
+    },
+    {
+      "key": "image_scale",
+      "label": "卡片倍率",
+      "kind": "float",
+      "default": 3.0,
+      "description": "帮助卡片图缩放倍率",
+      "advanced": true
     }
   ],
   "subscriptions": [

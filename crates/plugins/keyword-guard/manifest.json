@@ -86,6 +86,78 @@
       "kind": "list",
       "default": [],
       "description": "拥有豁免权限的管理员账号"
+    },
+    {
+      "key": "default_action",
+      "label": "默认动作",
+      "kind": "string",
+      "default": "recall",
+      "description": "命中后的默认处理动作",
+      "advanced": true
+    },
+    {
+      "key": "mute_seconds",
+      "label": "禁言秒数",
+      "kind": "int",
+      "default": 600,
+      "description": "警告/禁言动作时长",
+      "advanced": true
+    },
+    {
+      "key": "notice",
+      "label": "提示文案",
+      "kind": "string",
+      "default": "{at} 本群禁止广告、引流等违规内容，{action}。",
+      "description": "命中后的提示文案，支持占位符",
+      "advanced": true
+    },
+    {
+      "key": "notice_seconds",
+      "label": "提示保留秒数",
+      "kind": "int",
+      "default": 60,
+      "description": "提示消息自动撤回秒数",
+      "advanced": true
+    },
+    {
+      "key": "exempt_staff",
+      "label": "豁免管理员",
+      "kind": "bool",
+      "default": true,
+      "description": "管理员不受规则限制",
+      "advanced": true
+    },
+    {
+      "key": "exempt",
+      "label": "豁免名单",
+      "kind": "list",
+      "default": [],
+      "description": "豁免用户列表",
+      "advanced": true
+    },
+    {
+      "key": "ignore_users",
+      "label": "忽略用户",
+      "kind": "list",
+      "default": [],
+      "description": "完全忽略的用户列表",
+      "advanced": true
+    },
+    {
+      "key": "repeat_seconds",
+      "label": "重复抑制秒数",
+      "kind": "int",
+      "default": 300,
+      "description": "同人短时重复命中的抑制窗口",
+      "advanced": true
+    },
+    {
+      "key": "managers",
+      "label": "管理员范围",
+      "kind": "string",
+      "default": "staff",
+      "description": "staff / owner / list 等管理口径",
+      "advanced": true
     }
   ],
   "subscriptions": [

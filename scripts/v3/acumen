@@ -1,0 +1,387 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# 知微 V3 日常控制命令（acumen）：状态、启停、重启、控制台、日志、诊断、更新、配置。
+# 只操作 ~/dev/acumen3 与 runit 服务 acumen3；不打印口令与令牌。
+set -uo pipefail
+
+PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+HOME=${HOME:-/data/data/com.termux/files/home}
+ROOT=${ACUMEN2_HOME:-$HOME/dev/acumen3}
+SERVICE=${ACUMEN2_SERVICE:-acumen3}
+SVC=$PREFIX/var/service/$SERVICE
+SV=$PREFIX/bin/sv
+CONSOLE_FILE=$ROOT/state/console-url.txt
+KEEPER_STATUS=/data/local/tmp/acumen3-keeper.status
+KEEPER_LOG=/data/local/tmp/acumen3-keeper.log
+PATH=$PREFIX/bin:$PATH
+export SVDIR=$PREFIX/var/service
+
+resolve_bin() {
+    local cand
+    for cand in "${ACUMEN2_BIN:-}" "$HOME/dev/araea/acumen/target/release/acumen2" "$HOME/dev/araea/acumen/target/debug/acumen2"; do
+        [[ -n $cand && -x $cand ]] && { printf '%s\n' "$cand"; return 0; }
+    done
+    return 1
+}
+BIN=$(resolve_bin || true)
+
+if [[ -t 1 ]]; then
+    B=$'\e[1m' D=$'\e[2m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' N=$'\e[0m'
+else
+    B='' D='' G='' Y='' R='' N=''
+fi
+say() { printf '%s\n' "$*"; }
+ok() { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
+warn() { printf '  %s!%s %s\n' "$Y" "$N" "$*"; }
+die() { printf '%s%s%s\n' "$R" "$*" "$N" >&2; exit 1; }
+
+require_env() {
+    [[ -n $BIN ]] || die "找不到宿主二进制 acumen2（可用 ACUMEN2_BIN 指定）"
+    [[ -d $ROOT ]] || die "实例根不存在：$ROOT（可用 ACUMEN2_HOME 指定）"
+    [[ -d $SVC ]] || die "runit 服务目录不存在：$SVC"
+}
+
+runsvdir_alive() {
+    local p
+    p=$(cat "$PREFIX/var/run/service-daemon.pid" 2>/dev/null) || return 1
+    grep -qa runsvdir "/proc/$p/cmdline" 2>/dev/null
+}
+
+ensure_runsvdir() {
+    runsvdir_alive || (command -v service-daemon >/dev/null 2>&1 && service-daemon start >/dev/null 2>&1) || true
+    local i
+    for ((i = 0; i < 30; i++)); do
+        [[ -e $SVC/supervise/ok ]] && return 0
+        sleep 0.3
+    done
+    return 1
+}
+
+host_ready() {
+    [[ -s $CONSOLE_FILE ]] && python3 - "$CONSOLE_FILE" <<'PY' >/dev/null 2>&1
+import sys, urllib.request, urllib.parse, json
+raw = open(sys.argv[1]).read().strip()
+if not raw: raise SystemExit(1)
+u = urllib.parse.urlsplit(raw)
+token = urllib.parse.parse_qs(u.query).get('t', [''])[0]
+url = f"{u.scheme}://{u.netloc}/api/state?t=" + urllib.parse.quote(token)
+with urllib.request.urlopen(url, timeout=2) as r:
+    d = json.loads(r.read().decode())
+raise SystemExit(0 if d.get('host', {}).get('pid') else 1)
+PY
+}
+
+wait_ready() {
+    local i
+    for ((i = 0; i < 60; i++)); do
+        host_ready && return 0
+        sleep 0.3
+    done
+    return 1
+}
+
+open_console() {
+    local url=""
+    [[ -s $CONSOLE_FILE ]] && url=$(head -n 1 "$CONSOLE_FILE")
+    if [[ -z $url ]]; then
+        warn "控制台地址尚未生成（先 acumen start）"
+        return 1
+    fi
+    local opener=${ACUMEN_CONSOLE_OPENER:-termux-open-url}
+    if command -v "$opener" >/dev/null 2>&1; then
+        if "$opener" "$url" >/dev/null 2>&1; then
+            ok "已在浏览器打开控制台（口令不回显，地址文件：$CONSOLE_FILE）"
+            return 0
+        fi
+    fi
+    warn "当前环境无法直接打开浏览器；控制台地址（含口令）保存在：$CONSOLE_FILE"
+    say "  可用 cat \"$CONSOLE_FILE\" 复制到浏览器打开"
+    return 0
+}
+
+# 状态摘要：从 /api/state 读取，永不输出控制台 URL / token。
+status_report() {
+    [[ -n $BIN ]] || { warn "找不到宿主二进制 acumen2"; return 1; }
+    [[ -d $ROOT ]] || { warn "实例根不存在：$ROOT"; return 1; }
+    local binver
+    binver=$("$BIN" version 2>/dev/null | awk '{print $NF}')
+    python3 - "$ROOT" "$SERVICE" "$CONSOLE_FILE" "$KEEPER_STATUS" "$PREFIX" "$SVC" "$binver" <<'PY'
+import json, os, re, subprocess, sys, time, urllib.request, urllib.parse
+root, service, console_file, keeper_status, prefix, svc, binver = sys.argv[1:8]
+def sh(cmd):
+    try: return subprocess.run(cmd, capture_output=True, text=True, timeout=6).stdout.strip()
+    except Exception: return ''
+sv_out = sh([prefix + '/bin/sv', 'status', service])
+state = None
+if os.path.exists(console_file):
+    try:
+        raw = open(console_file).read().strip()
+        u = urllib.parse.urlsplit(raw)
+        token = urllib.parse.parse_qs(u.query).get('t', [''])[0]
+        url = f"{u.scheme}://{u.netloc}/api/state?t=" + urllib.parse.quote(token)
+        with urllib.request.urlopen(url, timeout=3) as r:
+            state = json.loads(r.read().decode())
+    except Exception:
+        state = None
+version = state['host']['version'] if state else (binver or '?')
+running = state is not None
+print(f"知微 v{version} · 实例 {root}")
+if running:
+    h = state['host']
+    conns = state.get('satori', {}).get('connections', [])
+    online = sum(1 for c in conns if c.get('online') and c.get('events_live'))
+    plugins = state.get('plugins', [])
+    enabled_pkgs = sum(1 for p in plugins if any(f.get('enabled') for f in p.get('features', [])))
+    jobs = state.get('jobs', {}).get('counts', {})
+    active_jobs = int(jobs.get('queued', 0)) + int(jobs.get('running', 0))
+    unresolved = int((state.get('receipts_summary') or {}).get('unresolved', 0) or 0)
+    errs = state.get('worker_errors') or []
+    cfg_errs = [(p['id'], f['id'], e) for p in plugins for f in p.get('features', []) for e in (f.get('config_errors') or [])]
+    print(f"  运行中 · PID {h['pid']} · 已运行 {int(h.get('uptime_seconds', 0))} 秒 · Satori {online}/{len(conns)} 在线")
+    print(f"  插件 {len(plugins)} 个已安装 · {enabled_pkgs} 个启用 · 任务 {active_jobs} 进行中 · 未决回执 {unresolved}")
+    if conns:
+        for c in conns:
+            mark = '在线' if c.get('online') and c.get('events_live') else '离线'
+            print(f"  连接 {c.get('login_id')} · {c.get('platform')}/{c.get('adapter')} · {mark}")
+    if errs:
+        print("  健康：有 worker 故障：" + '、'.join(f"{e.get('feature')}×{e.get('failures')}" for e in errs))
+    elif cfg_errs:
+        print("  健康：有配置错误：" + '；'.join(f"{p}.{f}: {e}" for p, f, e in cfg_errs))
+    else:
+        print("  健康：worker 与配置检查正常")
+    if os.path.exists(console_file):
+        print(f"  控制台：已就绪（地址文件 {console_file}；acumen console 打开）")
+    else:
+        print("  控制台：地址文件尚未生成")
+    # 可用更新（来自最近一次目录检查）
+    def parts(v):
+        try: return tuple(int(x) for x in re.split(r'[.\-+]', str(v))[:3])
+        except Exception: return (0, 0, 0)
+    updates = []
+    installed = {p['id']: p for p in plugins}
+    for e in state.get('catalog') or []:
+        p = installed.get(e.get('id'))
+        if p and parts(e.get('version')) > parts(p.get('version')):
+            updates.append(e.get('id'))
+    if updates:
+        print(f"  更新：有 {len(updates)} 个可用更新（{', '.join(updates[:6])}{'…' if len(updates) > 6 else ''}）· acumen update")
+    # 外部工具缺失提示
+    missing = []
+    for tool in ['ffmpeg', 'ffprobe', 'yt-dlp', 'chromium-browser', 'python3', 'node', 'pdftotext']:
+        if not sh(['sh', '-c', f'command -v {tool}']).strip():
+            missing.append(tool)
+    if missing:
+        print("  依赖：缺少外部工具 " + '、'.join(missing) + "（acumen doctor 查看详情）")
+else:
+    if svc and os.path.exists(os.path.join(svc, 'down')):
+        print("  状态：已停止（down 标记在；acumen start 启动）")
+    else:
+        print(f"  状态：未在运行（{sv_out or 'sv 无输出'}）；可用 acumen logs 查看日志或 acumen restart 重启")
+# 守护状态
+if os.path.exists(keeper_status):
+    try:
+        kv = dict(line.split('=', 1) for line in open(keeper_status).read().splitlines() if '=' in line)
+        ts = int(kv.get('ts', '0')); age = int(time.time()) - ts
+        if age <= 300:
+            print(f"  root 守护：在岗（快照 {age} 秒前 · runit={'在' if kv.get('runit') == '1' else '异常'} · 唤醒锁={'有' if kv.get('wakelock') == '1' else '无'} · 省电白名单={'有' if kv.get('exempt') == '1' else '无'}）")
+        else:
+            print(f"  root 守护：快照已过期 {age} 秒（检查 /data/adb/service.d/acumen.sh 与 /data/local/tmp/acumen3-keeper.log）")
+    except Exception:
+        print("  root 守护：状态文件不可读")
+else:
+    print("  root 守护：未安装或未启动（/data/adb/service.d/acumen.sh）")
+PY
+}
+
+print_startup_hint() {
+    say ""
+    say "${B}常用操作${N}"
+    say "  查看状态并打开控制台  acumen open  （或桌面快捷方式「知微 状态并打开」）"
+    say "  打开控制台            acumen console"
+    say "  启动 / 停止 / 重启     acumen start | stop | restart"
+    say "  实时日志              acumen logs [功能名] [-f]"
+    say "  诊断 / 核验            acumen doctor | verify"
+    say "  更新                  acumen update [check|apply]"
+    say "  配置                  acumen config show|set|validate|backups|restore|diff"
+    say "  全部帮助              acumen help"
+}
+
+cmd_status() {
+    [[ -n $BIN ]] || die "找不到宿主二进制 acumen2"
+    [[ -d $ROOT ]] || die "实例根不存在：$ROOT"
+    status_report
+}
+
+cmd_start() {
+    require_env
+    rm -f "$SVC/down"
+    ensure_runsvdir || warn "runit 监督树未就绪，正在尝试 sv up"
+    "$SV" up "$SERVICE" >/dev/null 2>&1 || true
+    command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock >/dev/null 2>&1 || true
+    if wait_ready; then
+        ok "知微已启动"
+        cmd_status
+        print_startup_hint
+        return 0
+    fi
+    warn "启动超时；最近日志："
+    cmd_log host || true
+    return 1
+}
+
+cmd_stop() {
+    require_env
+    touch "$SVC/down" 2>/dev/null || true
+    "$SV" down "$SERVICE" >/dev/null 2>&1 || true
+    local i
+    for ((i = 0; i < 30; i++)); do
+        "$SV" status "$SERVICE" 2>/dev/null | grep -q '^down:' && break
+        sleep 0.2
+    done
+    command -v termux-wake-unlock >/dev/null 2>&1 && termux-wake-unlock >/dev/null 2>&1 || true
+    "$SV" status "$SERVICE" 2>&1 | sed -E 's/[[:space:]]+$//'
+    ok "知微已停止；root 守护看到 down 标记后不会自动拉起，直到 acumen start"
+}
+
+cmd_restart() {
+    require_env
+    if [[ -e $SVC/down ]]; then cmd_start; return $?; fi
+    rm -f "$SVC/down"
+    ensure_runsvdir || true
+    "$SV" restart "$SERVICE" >/dev/null 2>&1 || { "$SV" up "$SERVICE" >/dev/null 2>&1 || true; }
+    if wait_ready; then
+        ok "知微已重启"
+        cmd_status
+        print_startup_hint
+        return 0
+    fi
+    warn "重启后等待控制台超时；最近日志："
+    cmd_log host || true
+    return 1
+}
+
+cmd_wake() {
+    # root 守护经 Termux RunCommandService 调用：起监督树并持有唤醒锁；用户主动 stop 时尊重 down。
+    [[ -d $SVC ]] || exit 0
+    [[ -e $SVC/down ]] && exit 0
+    ensure_runsvdir || true
+    command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock >/dev/null 2>&1 || true
+    "$SV" up "$SERVICE" >/dev/null 2>&1 || true
+    return 0
+}
+
+cmd_console() {
+    if [[ "${1:-}" == "path" ]]; then
+        say "$CONSOLE_FILE"
+        return 0
+    fi
+    open_console
+}
+
+cmd_open() {
+    cmd_status
+    say ""
+    open_console
+}
+
+cmd_log() {
+    local name=host follow=0 arg
+    for arg in "$@"; do
+        case "$arg" in
+            -f|--follow) follow=1 ;;
+            *) name="$arg" ;;
+        esac
+    done
+    local file="$ROOT/logs/plugin-${name}.log"
+    [[ -f $file ]] || file="$ROOT/logs/$name"
+    [[ -f $file ]] || die "找不到日志：$name（$ROOT/logs 下应有 plugin-host.log 或 plugin-<功能>.log）"
+    local filter='s#(\?t=)[A-Za-z0-9_-]+#\1<redacted>#g; s#(console ready at )[^ ]+#\1<redacted-url>#g; s#((api_key|apikey|token|secret|password|cookie)[[:space:]]*=)[[:space:]]*[^[:space:]]+#\1 <redacted>#gI'
+    if ((follow)); then
+        say "${D}实时日志：$file（Ctrl+C 退出）${N}"
+        tail -n 60 -F "$file" 2>/dev/null | while IFS= read -r line; do printf '%s\n' "$line" | sed -E "$filter"; done
+    else
+        tail -n 80 "$file" 2>/dev/null | sed -E "$filter"
+    fi
+}
+
+cmd_doctor() {
+    require_env
+    "$BIN" doctor --root "$ROOT"
+}
+
+cmd_verify() {
+    require_env
+    "$BIN" migrate --verify --root "$ROOT"
+}
+
+cmd_update() {
+    require_env
+    local action="${1:-check}"
+    case "$action" in
+        check|refresh) shift || true; "$BIN" update check --root "$ROOT" "$@" ;;
+        apply) shift || true; "$BIN" update apply --root "$ROOT" "$@" ;;
+        *) die "用法：acumen update [check|apply]" ;;
+    esac
+}
+
+cmd_config() {
+    require_env
+    "$BIN" config --root "$ROOT" "$@"
+}
+
+cmd_help() {
+    cat <<EOF
+${B}知微 V3 控制命令（acumen）${N}
+
+  实例：$ROOT · runit 服务：$SERVICE
+
+  acumen open              查看状态并打开 Web 控制台（一条命令完成）
+  acumen console           打开 Web 控制台（口令仅从 $CONSOLE_FILE 读取，不回显）
+  acumen console path      只打印控制台地址文件路径
+  acumen start             启动服务并显示状态、入口与常用命令
+  acumen stop              停止服务（守护尊重 down 标记，不再自动拉起）
+  acumen restart           重启服务
+  acumen status            版本、运行状态、连接、插件、健康、更新与守护
+  acumen logs [功能] [-f]  查看宿主/插件日志（默认最近 80 行，-f 跟随；自动脱敏）
+  acumen doctor            环境与依赖诊断
+  acumen verify            迁移数据只读核验
+  acumen update [check|apply]  检查/应用兼容更新
+  acumen config ...        统一配置：show / get / set / unset / validate / backups / restore / diff
+
+桌面快捷指令（~/.shortcuts）：知微 启动、停止、重启、状态、状态并打开控制台、打开控制台、日志、检查更新、Doctor
+
+配置文件：$ROOT/config.toml · 控制台地址文件：$CONSOLE_FILE（含口令，勿分享）
+EOF
+}
+
+# 同目录别名（$PREFIX/bin/acumen-start 等）：按命令名映射到子命令
+case "${0##*/}" in
+    acumen-start) set -- start "$@" ;;
+    acumen-stop) set -- stop "$@" ;;
+    acumen-restart) set -- restart "$@" ;;
+    acumen-status) set -- status "$@" ;;
+    acumen-open) set -- open "$@" ;;
+    acumen-console | acumen-ui) set -- console "$@" ;;
+    acumen-logs) set -- logs "$@" ;;
+    acumen-doctor) set -- doctor "$@" ;;
+    acumen-update) set -- update "$@" ;;
+    acumen-verify) set -- verify "$@" ;;
+    acumen-config) set -- config "$@" ;;
+esac
+
+case "${1:-help}" in
+    start | up) shift || true; cmd_start "$@" ;;
+    stop | down) shift || true; cmd_stop "$@" ;;
+    restart) shift || true; cmd_restart "$@" ;;
+    status | s) shift || true; if [[ "${1:-}" == "--open" ]]; then cmd_open; else cmd_status "$@"; fi ;;
+    open) shift || true; cmd_open "$@" ;;
+    console | ui | web) shift || true; cmd_console "$@" ;;
+    logs | log) shift || true; cmd_log "$@" ;;
+    doctor) shift || true; cmd_doctor "$@" ;;
+    verify) shift || true; cmd_verify "$@" ;;
+    update | upgrade) shift || true; cmd_update "$@" ;;
+    config) shift || true; cmd_config "$@" ;;
+    wake) cmd_wake ;;
+    version | --version | -v) require_env; "$BIN" version; ;;
+    help | -h | --help) cmd_help ;;
+    *) printf '不认识「%s」。\n\n' "${1:-}" >&2; cmd_help; exit 2 ;;
+esac

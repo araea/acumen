@@ -111,6 +111,182 @@
       "min": 1,
       "max": 100,
       "description": "用户排行与查询条数上限"
+    },
+    {
+      "key": "width",
+      "label": "卡片宽度",
+      "kind": "int",
+      "default": 960,
+      "description": "统计卡片输出宽度（像素）",
+      "advanced": true
+    },
+    {
+      "key": "height",
+      "label": "卡片高度",
+      "kind": "int",
+      "default": 800,
+      "description": "统计卡片输出高度（像素）",
+      "advanced": true
+    },
+    {
+      "key": "font_family",
+      "label": "字体族",
+      "kind": "string",
+      "default": "Noto Sans CJK SC",
+      "description": "卡片字体族名",
+      "advanced": true
+    },
+    {
+      "key": "font_path",
+      "label": "字体路径",
+      "kind": "string",
+      "default": "",
+      "description": "可选字体文件路径",
+      "advanced": true
+    },
+    {
+      "key": "ranking_grid_over_bars",
+      "label": "榜单网格底",
+      "kind": "bool",
+      "default": true,
+      "description": "排行榜使用网格底",
+      "advanced": true
+    },
+    {
+      "key": "ranking_value_follows_bar",
+      "label": "数值跟随条",
+      "kind": "bool",
+      "default": true,
+      "description": "排行数值跟随条形长度",
+      "advanced": true
+    },
+    {
+      "key": "ranking_limit",
+      "label": "排行条数",
+      "kind": "int",
+      "default": 20,
+      "description": "排行榜默认条数",
+      "advanced": true
+    },
+    {
+      "key": "ranking_max_limit",
+      "label": "排行上限",
+      "kind": "int",
+      "default": 100,
+      "description": "排行榜最大条数",
+      "advanced": true
+    },
+    {
+      "key": "push_min_messages",
+      "label": "推送最少消息",
+      "kind": "int",
+      "default": 20,
+      "description": "活跃推送所需的最少消息数",
+      "advanced": true
+    },
+    {
+      "key": "push_text_enabled",
+      "label": "推送附带文字",
+      "kind": "bool",
+      "default": false,
+      "description": "活跃推送同时发文字摘要",
+      "advanced": true
+    },
+    {
+      "key": "push_group_gap_min_seconds",
+      "label": "群推送最小间隔",
+      "kind": "int",
+      "default": 20,
+      "description": "推送多个群之间的随机最小间隔",
+      "advanced": true
+    },
+    {
+      "key": "push_group_gap_max_seconds",
+      "label": "群推送最大间隔",
+      "kind": "int",
+      "default": 75,
+      "description": "多个群之间的随机最大间隔",
+      "advanced": true
+    },
+    {
+      "key": "morning_recap_enabled",
+      "label": "morning_recap_enabled",
+      "kind": "bool",
+      "default": false,
+      "description": "—— 排期（按北京时间）—— 早报、午报、日报、周报、月报各一个开关与时间点。 **默认全部关闭**：这几项会在到点后主动往【[channels.stats] 名单里的所有群】发图； 名单留空等于全部群。开着却忘了配名单，就是一次性给所有群刷一波排行榜。要开，先在 上面的 [channels.stats] 里配好群，再",
+      "advanced": true
+    },
+    {
+      "key": "morning_recap_time",
+      "label": "morning_recap_time",
+      "kind": "string",
+      "default": "09:00:00",
+      "description": "文本",
+      "advanced": true
+    },
+    {
+      "key": "noon_brief_enabled",
+      "label": "noon_brief_enabled",
+      "kind": "bool",
+      "default": false,
+      "description": "开关",
+      "advanced": true
+    },
+    {
+      "key": "noon_brief_time",
+      "label": "noon_brief_time",
+      "kind": "string",
+      "default": "12:30:00",
+      "description": "文本",
+      "advanced": true
+    },
+    {
+      "key": "daily_push_enabled",
+      "label": "daily_push_enabled",
+      "kind": "bool",
+      "default": false,
+      "description": "开关",
+      "advanced": true
+    },
+    {
+      "key": "daily_push_time",
+      "label": "daily_push_time",
+      "kind": "string",
+      "default": "23:30:00",
+      "description": "文本",
+      "advanced": true
+    },
+    {
+      "key": "weekly_recap_enabled",
+      "label": "weekly_recap_enabled",
+      "kind": "bool",
+      "default": false,
+      "description": "开关",
+      "advanced": true
+    },
+    {
+      "key": "weekly_recap_time",
+      "label": "weekly_recap_time",
+      "kind": "string",
+      "default": "10:00:00",
+      "description": "文本",
+      "advanced": true
+    },
+    {
+      "key": "monthly_recap_enabled",
+      "label": "monthly_recap_enabled",
+      "kind": "bool",
+      "default": false,
+      "description": "开关",
+      "advanced": true
+    },
+    {
+      "key": "monthly_recap_time",
+      "label": "monthly_recap_time",
+      "kind": "string",
+      "default": "10:20:00",
+      "description": "文本",
+      "advanced": true
     }
   ],
   "subscriptions": [

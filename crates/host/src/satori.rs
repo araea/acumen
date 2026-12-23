@@ -47,6 +47,7 @@ pub struct SatoriManager {
     pub total_events: AtomicU64,
     pub last_event_at: AtomicU64,
     started: AtomicBool,
+    bot_tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl SatoriManager {
@@ -61,6 +62,7 @@ impl SatoriManager {
             total_events: AtomicU64::new(0),
             last_event_at: AtomicU64::new(0),
             started: AtomicBool::new(false),
+            bot_tasks: Mutex::new(Vec::new()),
         }
     }
 
@@ -69,7 +71,12 @@ impl SatoriManager {
             return;
         }
         let _ = rustls::crypto::ring::default_provider().install_default();
+        self.spawn_bots(app);
+    }
+
+    fn spawn_bots(self: &Arc<Self>, app: &Arc<App>) {
         let bots = app.config.read().unwrap().bots.clone();
+        let mut tasks = self.bot_tasks.lock().unwrap_or_else(|e| e.into_inner());
         for bot in bots {
             if !bot.enabled || bot.protocol != "satori" || bot.url.trim().is_empty() {
                 if bot.enabled {
@@ -79,8 +86,21 @@ impl SatoriManager {
             }
             let manager = self.clone();
             let app2 = app.clone();
-            tokio::spawn(async move { run_bot(app2, manager, bot).await; });
+            let id = bot.id.clone();
+            let handle = tokio::spawn(async move { run_bot(app2, manager, bot).await; });
+            tasks.push(handle);
+            app.log_line(&format!("bot {} connection task started", id));
         }
+    }
+
+    /// 配置热加载后重启所有连接任务：旧任务立即中止，按新配置重新连接。
+    pub fn restart(self: &Arc<Self>, app: &Arc<App>) {
+        let tasks: Vec<_> = self.bot_tasks.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
+        for task in tasks { task.abort(); }
+        self.connections.write().unwrap_or_else(|e| e.into_inner()).clear();
+        self.channel_routes.write().unwrap_or_else(|e| e.into_inner()).clear();
+        app.log_line("satori connections restarting");
+        self.spawn_bots(app);
     }
 
     pub fn snapshot(&self) -> Value {

@@ -31,6 +31,40 @@ pub fn schema_defaults(fields: &[ConfigField]) -> Value {
     Value::Object(map)
 }
 
+pub fn secret_like_key(key: &str) -> bool {
+    let k = key.trim().to_ascii_lowercase();
+    if matches!(k.as_str(), "api_key" | "apikey" | "key" | "token" | "password" | "passwd" | "secret" | "cookie" | "authorization" | "access_token" | "refresh_token" | "private_key" | "app_secret" | "client_secret" | "x-api-key") {
+        return true;
+    }
+    k.ends_with("_api_key") || k.ends_with("-api-key") || k.ends_with("_secret")
+        || k.ends_with("-secret") || k.ends_with("_token") || k.ends_with("-token")
+        || k.ends_with("_password") || k.ends_with("-password") || k.ends_with("_cookie")
+        || (k.ends_with("_key") && !matches!(k.as_str(), "sort_key" | "map_key" | "primary_key" | "backup_key"))
+}
+
+fn redact_deep(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, slot) in map.iter_mut() {
+                if secret_like_key(key) {
+                    let present = match slot {
+                        Value::String(s) => !s.is_empty(),
+                        Value::Null => false,
+                        _ => true,
+                    };
+                    *slot = Value::String(if present { "********".into() } else { String::new() });
+                } else {
+                    redact_deep(slot);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items { redact_deep(item); }
+        }
+        _ => {}
+    }
+}
+
 pub fn redact_value(fields: &[ConfigField], config: &Value) -> Value {
     let mut out = config.clone();
     if let Some(obj) = out.as_object_mut() {
@@ -45,6 +79,7 @@ pub fn redact_value(fields: &[ConfigField], config: &Value) -> Value {
             }
         }
     }
+    redact_deep(&mut out);
     out
 }
 
@@ -121,6 +156,32 @@ mod tests {
             ConfigField { key: "token".into(), kind: "secret".into(), default: json!(""), ..Default::default() },
             ConfigField { key: "min_times".into(), kind: "int".into(), min: Some(2.0), max: Some(10.0), default: json!(2), ..Default::default() },
         ]
+    }
+
+
+    #[test]
+    fn nested_secrets_are_redacted_but_structure_is_kept() {
+        let fields = vec![
+            ConfigField { key: "providers".into(), kind: "table".into(), default: json!({}), ..Default::default() },
+            ConfigField { key: "cookie".into(), kind: "secret".into(), default: json!(""), ..Default::default() },
+        ];
+        let input = json!({
+            "cookie": "abc",
+            "providers": {
+                "deepseek": { "api_base": "https://api.example/v1", "api_key": "sk-live", "max_tokens": 4096 },
+                "openai": { "api_key": "", "headers": { "Authorization": "Bearer xyz" } }
+            },
+            "items": [{ "token": "t1", "name": "ok" }]
+        });
+        let red = redact_value(&fields, &input);
+        assert_eq!(red["cookie"], "********");
+        assert_eq!(red["providers"]["deepseek"]["api_base"], "https://api.example/v1");
+        assert_eq!(red["providers"]["deepseek"]["api_key"], "********");
+        assert_eq!(red["providers"]["deepseek"]["max_tokens"], 4096);
+        assert_eq!(red["providers"]["openai"]["api_key"], "");
+        assert_eq!(red["providers"]["openai"]["headers"]["Authorization"], "********");
+        assert_eq!(red["items"][0]["token"], "********");
+        assert_eq!(red["items"][0]["name"], "ok");
     }
 
     #[test]

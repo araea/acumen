@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""统一配置/设置/备份/日志/审计/迁移核验与 M3E 控制台增强的隔离端到端验收。"""
+import json, os, shutil, signal, socket, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PREFIX = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
+BIN = Path(os.environ.get("ACUMEN_BIN_DIR", str(ROOT / "target/debug")))
+WORK = PREFIX / "tmp" / "ac3-console"
+RESULTS = []
+PROCS = []
+
+
+def ok(name, cond, detail=""):
+    RESULTS.append({"name": name, "ok": bool(cond), "detail": str(detail)[:600]})
+    print(("PASS " if cond else "FAIL ") + name + ((" :: " + str(detail)[:240]) if detail else ""), flush=True)
+    if not cond:
+        raise AssertionError(name + " " + str(detail)[:800])
+
+
+def free_port():
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+
+
+def http(url, body=None, raw=False, timeout=20):
+    data = None
+    headers = {}
+    if body is not None:
+        data = body if raw else json.dumps(body, ensure_ascii=False).encode()
+        headers["content-type"] = "application/octet-stream" if raw else "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            text = r.read().decode("utf-8", errors="replace")
+            try:
+                return r.status, json.loads(text)
+            except Exception:
+                return r.status, text
+    except urllib.error.HTTPError as e:
+        text = e.read().decode("utf-8", errors="replace")
+        try:
+            return e.code, json.loads(text)
+        except Exception:
+            return e.code, text
+
+
+def wait_until(fn, timeout=15.0, interval=0.05):
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            v = fn()
+            if v:
+                return v
+        except Exception:
+            pass
+        time.sleep(interval)
+    return None
+
+
+class MockHandler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.send_response(200); self.send_header("content-type", "application/json"); self.send_header("content-length", "2"); self.end_headers(); self.wfile.write(b"{}")
+
+
+def main():
+    shutil.rmtree(WORK, ignore_errors=True); WORK.mkdir(parents=True)
+    for name in ["acumen2", "acumen-mock-satori", "acumen-echo", "acumen-help"]:
+        if not (BIN / name).exists():
+            raise SystemExit(f"missing {BIN / name}; build first")
+    server = ThreadingHTTPServer(("127.0.0.1", free_port()), MockHandler)
+    threading = __import__("threading")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    PROCS.append(("site", server, None))
+    mock_port, console_port = free_port(), free_port()
+    mock_out = open(WORK / "mock.log", "wb")
+    mock = subprocess.Popen([str(BIN / "acumen-mock-satori"), "--listen", f"127.0.0.1:{mock_port}", "--token", "devtoken", "--self-id", "bot-1"], cwd=ROOT, stdout=mock_out, stderr=subprocess.STDOUT)
+    PROCS.append(("mock", mock, mock_out))
+    assert wait_until(lambda: http(f"http://127.0.0.1:{mock_port}/health")[0] == 200, 10), "mock not ready"
+
+    root = WORK / "root"; root.mkdir()
+    subprocess.run([str(BIN / "acumen2"), "init", "--root", str(root)], cwd=ROOT, check=True, capture_output=True)
+    import platform as pf
+    termux = bool(os.environ.get("TERMUX_VERSION") or "com.termux" in os.environ.get("PREFIX", ""))
+    for folder, manifest_rel, binary in [("echo", "crates/plugins/echo/manifest.json", "acumen-echo"), ("help", "crates/plugins/help/manifest.json", "acumen-help")]:
+        m = json.loads((ROOT / manifest_rel).read_text(encoding="utf-8"))
+        if termux:
+            m["platform"] = {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]}
+        else:
+            m["platform"] = {"os": "linux", "arch": "x86_64" if pf.machine().lower() in ("x86_64", "amd64") else "aarch64", "abi": "native", "min_api": 0, "page_sizes": [4096], "dynamic_libs": []}
+        mf = WORK / f"{folder}.json"; mf.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
+        pkg = WORK / f"{folder}.apkg"
+        subprocess.run([str(BIN / "acumen2"), "pack", "--manifest", str(mf), "--binary", str(BIN / binary), "--out", str(pkg)], cwd=ROOT, check=True, capture_output=True)
+        subprocess.run([str(BIN / "acumen2"), "install", str(pkg), "--root", str(root)], cwd=ROOT, check=True, capture_output=True)
+
+    initial_cfg = f"""instance_name = "知微"
+command_prefix = ["!"]
+
+[[bots]]
+id = "mock"
+enabled = true
+protocol = "satori"
+url = "http://127.0.0.1:{mock_port}"
+token = "devtoken"
+module = "satori_qq"
+
+[console]
+enabled = true
+bind = "127.0.0.1"
+port = {console_port}
+dev_assets = "{ROOT / 'res/console-v2'}"
+
+[update]
+repositories = ["https://120.26.241.127/bot-updates/acumen-v3"]
+channel = "stable"
+auto = false
+window_start = "03:00"
+window_end = "05:00"
+
+[plugins.echo]
+enabled = true
+extra_table = {{ api_key = "secret123", marker = "keep" }}
+custom_flag = true
+
+[plugins.help]
+enabled = true
+image_enabled = true
+image_scale = 3.0
+"""
+    cfg_path = root / "config.toml"
+    cfg_path.write_text(initial_cfg, encoding="utf-8")
+    os.chmod(cfg_path, 0o600)
+    logf = open(WORK / "host.log", "wb")
+    host = subprocess.Popen([str(BIN / "acumen2"), "serve", "--root", str(root)], cwd=ROOT,
+                            env={**os.environ, "ACUMEN2_ALLOW_PRIVATE_HTTP": "1", "ACUMEN2_IDLE_TTL_MS": "120000"}, stdout=logf, stderr=subprocess.STDOUT)
+    PROCS.append(("host", host, logf))
+
+    def api(path, body=None, raw=False):
+        sep = "&" if "?" in path else "?"
+        return http(f"http://127.0.0.1:{console_port}{path}{sep}t={token}", body, raw=raw)
+
+    try:
+        assert wait_until(lambda: (root / "state/console-token").exists() and len((root / "state/console-token").read_text().strip()) > 8, 20), "console not ready"
+        token = (root / "state/console-token").read_text().strip()
+        state_url = f"http://127.0.0.1:{console_port}/api/state?t={token}"
+        assert wait_until(lambda: (lambda s: bool(s.get("satori", {}).get("connections")) and all(c.get("events_live") for c in s["satori"]["connections"]))(http(state_url)[1]), 20), "satori not live"
+
+        def state():
+            return api("/api/state")[1]
+
+        # 1. 设置视图脱敏
+        code, res = api("/api/settings")
+        ok("settings.view", code == 200 and res.get("ok") and res["settings"]["instance_name"] == "知微" and res["settings"]["command_prefix"] == ["!"], res.get("settings", {}).get("instance_name"))
+        ok("settings.secret_not_exposed", "devtoken" not in json.dumps(res), "token hidden")
+        ok("settings.bot_token_set_flag", res["settings"]["bots"][0]["token_set"] is True and "token" not in res["settings"]["bots"][0], res["settings"]["bots"])
+        ok("settings.paths_and_backups_present", res["settings"]["paths"]["config"] == str(cfg_path) and isinstance(res.get("backups"), list), res["settings"]["paths"])
+
+        # 2. 非法设置被拒绝且不产生备份
+        before_cfg = cfg_path.read_text(encoding="utf-8")
+        code, bad = api("/api/settings", {"console": {"bind": "0.0.0.0"}})
+        ok("settings.bind_rejects_non_loopback", code == 400 and "回环" in str(bad), (code, bad))
+        code, bad = api("/api/settings", {"command_prefix": []})
+        ok("settings.empty_prefix_rejected", code == 400, (code, bad))
+        ok("settings.invalid_no_change_no_backup", cfg_path.read_text(encoding="utf-8") == before_cfg and api("/api/config/backups")[1]["backups"] == [])
+
+        # 3. 合法设置保存：校验、自动备份、热加载、bot token 保持、通道范围
+        cur = res["settings"]
+        payload = {
+            "instance_name": "知微测试",
+            "command_prefix": ["!", "/"],
+            "global_filter": {"enable_blacklist": True, "enable_whitelist": False, "blacklist": ["999000"], "whitelist": []},
+            "update": {"repositories": cur["update"]["repositories"], "channel": "stable", "window_start": "03:00", "window_end": "06:00", "auto": False, "jitter_seconds": 900, "check_interval_minutes": 360},
+            "console": {"enabled": True, "bind": "127.0.0.1", "port": console_port, "dev_assets": str(ROOT / "res/console-v2")},
+            "channels": {"echo": {"white": [], "black": ["123456"]}},
+            "bots": [{"id": "mock", "enabled": True, "protocol": "satori", "url": f"http://127.0.0.1:{mock_port}", "module": "satori_qq", "token": ""}],
+        }
+        code, saved = api("/api/settings", payload)
+        after_cfg = cfg_path.read_text(encoding="utf-8")
+        ok("settings.save_ok", code == 200 and saved.get("ok") and "instance_name" in saved.get("changed", []) and saved.get("backup"), {"code": code, "changed": saved.get("changed"), "backup": saved.get("backup")})
+        ok("settings.saved_to_disk", 'instance_name = "知微测试"' in after_cfg and "/" in after_cfg and '123456' in after_cfg and 'window_end = "06:00"' in after_cfg, after_cfg[:200])
+        ok("settings.bot_token_preserved_on_empty", "devtoken" in after_cfg and "devtoken" not in json.dumps(saved), "token kept in config only")
+        ok("settings.backup_created_before_save", bool(saved.get("backup")) and any(b["id"] == saved["backup"] for b in api("/api/config/backups")[1]["backups"]), saved.get("backup"))
+        ok("settings.live_prefix_reload", wait_until(lambda: state()["host"]["prefixes"] == ["!", "/"], 5), state()["host"]["prefixes"])
+        ok("settings.bots_reconnect_live", wait_until(lambda: (lambda s: bool(s["satori"]["connections"]) and all(c.get("online") and c.get("events_live") for c in s["satori"]["connections"]))(state()), 15), state()["satori"]["connections"])
+        audit = api("/api/audit?limit=50")[1]["items"]
+        ok("audit.settings_recorded", any(x["action"] == "settings:update" for x in audit), [x["action"] for x in audit[:5]])
+
+        # 4. 备份详情脱敏 + diff
+        first_backup = saved["backup"]
+        code, detail = api(f"/api/config/backups/{first_backup}")
+        detail_text = json.dumps(detail, ensure_ascii=False)
+        diff_text = json.dumps(detail.get("diff", []), ensure_ascii=False)
+        ok("backup.detail_redacted", code == 200 and "devtoken" not in detail_text and "secret123" not in detail_text and "********" in detail_text, detail.get("meta"))
+        ok("backup.diff_shows_changes", any(op["op"] == "add" and "知微测试" in op["text"] for op in detail.get("diff", [])) and any(op["op"] == "del" and 'instance_name = "知微"' in op["text"] for op in detail.get("diff", [])), len(detail.get("diff", [])))
+        ok("backup.diff_not_expose_secret", "devtoken" not in diff_text and "secret123" not in diff_text)
+        code, _ = api("/api/config/backups/..%2Fconfig.toml")
+        ok("backup.path_traversal_rejected", code == 404, code)
+
+        # 5. 手动备份 + 恢复备份（先自动备份当前，再恢复并热重连）
+        code, created = api("/api/config/backups", {"reason": "manual"})
+        ok("backup.manual_create", code == 200 and created.get("backup") and len(created["backups"]) >= 2, created.get("backup"))
+        code, restored = api(f"/api/config/backups/{first_backup}/restore", {})
+        after_restore = cfg_path.read_text(encoding="utf-8")
+        ok("backup.restore", code == 200 and restored.get("restored") == first_backup and 'instance_name = "知微"' in after_restore and "devtoken" in after_restore and '123456' not in after_restore, {"code": code, "res": restored})
+        ok("backup.pre_restore_saved", any("-pre-restore" in b["id"] for b in api("/api/config/backups")[1]["backups"]), [b["id"] for b in api("/api/config/backups")[1]["backups"][:4]])
+        ok("backup.restore_hot_reconnect", wait_until(lambda: (lambda s: state()["host"]["prefixes"] == ["!"] and bool(s["satori"]["connections"]) and all(c.get("events_live") for c in s["satori"]["connections"]))(state()), 15), state()["host"]["prefixes"])
+        ok("audit.restore_recorded", any(x["action"] == "config:restore" for x in api("/api/audit?limit=80")[1]["items"]))
+
+        # 6. 插件配置：未知键/嵌套密钥脱敏、占位保留、全键保存、非法类型不落盘
+        echo = next(p for p in state()["plugins"] if p["id"] == "echo")
+        feat = echo["features"][0]
+        cfg_json = feat["config"]
+        ok("plugin_config.nested_secret_redacted", cfg_json.get("extra_table", {}).get("api_key") == "********" and cfg_json.get("extra_table", {}).get("marker") == "keep" and cfg_json.get("custom_flag") is True, cfg_json)
+        ok("plugin_config.raw_secret_not_in_state", "secret123" not in json.dumps(state(), ensure_ascii=False))
+        edit = json.loads(json.dumps(cfg_json))
+        edit["extra_table"]["marker"] = "changed"
+        edit["new_flag"] = "added"
+        backups_before = len(api("/api/config/backups")[1]["backups"])
+        code, upd = api("/api/plugins/echo/config", {"config": edit})
+        disk = cfg_path.read_text(encoding="utf-8")
+        state_echo = next(p for p in state()["plugins"] if p["id"] == "echo")["features"][0]["config"]
+        ok("plugin_config.save_placeholders_preserved", code == 200 and upd.get("ok") and "secret123" in disk and 'marker = "changed"' in disk and 'new_flag = "added"' in disk, {"code": code, "ok": upd.get("ok")})
+        ok("plugin_config.state_redacts_new", state_echo.get("extra_table", {}).get("marker") == "changed" and state_echo.get("new_flag") == "added" and state_echo.get("extra_table", {}).get("api_key") == "********", state_echo)
+        ok("plugin_config.backup_on_save", len(api("/api/config/backups")[1]["backups"]) == backups_before + 1)
+        bad_edit = json.loads(json.dumps(edit)); bad_edit["enabled"] = "yes"
+        disk_before_bad = cfg_path.read_text(encoding="utf-8")
+        code, bad_res = api("/api/plugins/echo/config", {"config": bad_edit})
+        ok("plugin_config.invalid_rejected", code == 200 and bad_res.get("ok") is False and cfg_path.read_text(encoding="utf-8") == disk_before_bad, {"code": code, "ok": bad_res.get("ok")})
+        ok("audit.config_update_recorded", any(x["action"] == "config:update" and "echo" in x["detail"] for x in api("/api/audit?limit=100")[1]["items"]))
+
+        # 7. 日志查看 API：来源/级别/关键词筛选、脱敏不回显凭证
+        code, logs = api("/api/logs?n=2000")
+        entries = logs.get("entries", [])
+        ok("logs.api_filtered_shape", code == 200 and logs.get("ok") and isinstance(logs.get("files"), list) and len(logs["files"]) >= 1 and len(entries) >= 1 and len(logs.get("lines", [])) == len(entries), {"files": len(logs.get("files", [])), "entries": len(entries)})
+        logs_blob = json.dumps(logs, ensure_ascii=False)
+        ok("logs.no_secret_leak", "devtoken" not in logs_blob and token not in logs_blob and "console ready at <redacted-url>" in logs_blob, "token/secret absent")
+        code, filtered = api("/api/logs?n=2000&q=config&level=info")
+        ok("logs.query_and_level_filter", code == 200 and all("config" in e["text"].lower() for e in filtered.get("entries", [])) and all(e["level"] == "info" for e in filtered.get("entries", [])), len(filtered.get("entries", [])))
+        code, only_host = api("/api/logs?n=2000&file=plugin-host.log")
+        ok("logs.file_filter", code == 200 and all(e["file"] == "plugin-host.log" for e in only_host.get("entries", [])), len(only_host.get("entries", [])))
+
+        # 8. 审计筛选
+        code, audit_q = api("/api/audit?limit=100&q=config:restore")
+        ok("audit.filter_query", code == 200 and audit_q.get("items") and all("config:restore" in (x["action"] + x["detail"]) for x in audit_q["items"]), len(audit_q.get("items", [])))
+
+        # 9. 迁移状态与核验（全新实例）
+        code, mig = api("/api/migrate")
+        ok("migrate.status_shape", code == 200 and mig.get("ok") and mig.get("v2_present") is False and mig.get("v1_present") is False, mig)
+        code, mv = api("/api/migrate/verify", {})
+        ok("migrate.verify_no_record", code == 200 and mv.get("ok") is False and "没有迁移记录" in str(mv.get("error", "")), mv)
+
+        # 10. 诊断缓存清理 + 重连接口
+        code, cleared = api("/api/cache/clear", {})
+        ok("cache.clear", code == 200 and cleared.get("ok") and "doctor_cache" in cleared.get("cleared", []), cleared)
+        code, rec = api("/api/settings", {"reconnect": True})
+        ok("settings.reconnect", code == 200 and rec.get("reconnected") is True, rec)
+        ok("settings.reconnect_online", wait_until(lambda: (lambda s: bool(s["satori"]["connections"]) and all(c.get("online") and c.get("events_live") for c in s["satori"]["connections"]))(state()), 15))
+        ok("settings.channels_remove", (lambda r: r.get("ok") and "echo" not in api("/api/settings")[1]["settings"]["channels"])(api("/api/settings", {"channels": {"echo": {"white": [], "black": [], "remove": True}}})[1]))
+
+        # 11. CDP UI 审计（M3E、抽屉、新页面、深浅色、大字、离线恢复、面板）
+        console_url = f"http://127.0.0.1:{console_port}/?t={token}"
+        audit_path = ROOT / "docs/v3/console-ui-audit.json"
+        node = shutil.which("node") or "node"
+        env = os.environ.copy()
+        proc = subprocess.run([node, str(ROOT / "scripts/v2/ui_audit.mjs"), console_url], capture_output=True, text=True, timeout=240, env=env)
+        out_text = (proc.stdout or "").strip()
+        try:
+            audit_json = json.loads(out_text)
+        except Exception:
+            raise AssertionError("ui_audit did not output JSON: " + out_text[-500:] + " err=" + (proc.stderr or "")[-500:])
+        audit_path.write_text(json.dumps(audit_json, ensure_ascii=False, indent=2), encoding="utf-8")
+        failed = {k: v for k, v in audit_json.get("results", {}).items() if not v.get("ok")}
+        ok("ui.audit_all", proc.returncode == 0 and audit_json.get("ok") and not failed, {"count": len(audit_json.get("results", {})), "failed": failed})
+
+        # 11b. CDP 交互验收：配置表单、设置保存、备份差异/恢复、日志筛选、核验、审计
+        e2e_out = ROOT / "docs/v3/console-ui-e2e.json"
+        e2e_proc = subprocess.run([node, str(ROOT / "scripts/v2/ui_console_e2e.mjs"), console_url, str(e2e_out)], capture_output=True, text=True, timeout=180, env=env)
+        try:
+            e2e_json = json.loads(e2e_out.read_text(encoding="utf-8")) if e2e_out.exists() else {"ok": False, "results": {}}
+        except Exception:
+            e2e_json = {"ok": False, "results": {}}
+        e2e_failed = [k for k, v in e2e_json.get("results", {}).items() if not v.get("ok")]
+        ok("ui.interactive_e2e", e2e_proc.returncode == 0 and e2e_json.get("ok") and not e2e_failed, {"count": len(e2e_json.get("results", {})), "failed": e2e_failed, "out": (e2e_proc.stdout or "")[-250:]})
+
+        # 12. 新页面截图（浅/深，CDP 等待加载与动画）
+        chrome = os.environ.get("CHROME") or shutil.which("chromium-browser") or shutil.which("chromium")
+        if chrome and "ACUMEN_SKIP_SHOTS" not in os.environ:
+            shots = ROOT / "docs/v3/screenshots"; shots.mkdir(parents=True, exist_ok=True)
+            env2 = os.environ.copy(); env2["CHROME"] = chrome
+            shot_proc = subprocess.run([node, str(ROOT / "scripts/v2/ui_shots.mjs"), console_url, str(shots), "config", "settings", "logs", "backups"], capture_output=True, text=True, timeout=180, env=env2)
+            ok("ui.screenshots_generated", shot_proc.returncode == 0, (shot_proc.stdout or "")[-300:] + (shot_proc.stderr or "")[-300:])
+            for page in ["config", "settings", "logs", "backups"]:
+                for theme in ["light", "dark"]:
+                    dest = shots / f"console-{page}-{theme}.png"
+                    ok(f"ui.screenshot_{page}_{theme}", dest.exists() and dest.stat().st_size > 5000, dest.stat().st_size if dest.exists() else 0)
+    finally:
+        out = ROOT / "docs/v3/console-results.json"
+        out.write_text(json.dumps({"results": RESULTS}, ensure_ascii=False, indent=2), encoding="utf-8")
+        for name, proc, fobj in PROCS:
+            try:
+                if hasattr(proc, "shutdown"):
+                    proc.shutdown()
+                elif proc.poll() is None:
+                    proc.send_signal(signal.SIGTERM)
+                    try:
+                        proc.wait(timeout=4)
+                    except Exception:
+                        proc.kill()
+                if fobj:
+                    fobj.close()
+            except Exception:
+                pass
+        print("WROTE", out, flush=True)
+
+
+if __name__ == "__main__":
+    main()

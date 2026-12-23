@@ -50,7 +50,8 @@ await media([{ name: 'prefers-color-scheme', value: 'light' }]);
 await navigate(base, 3000);
 const light = await evaluate("(() => { const vis = Array.from(document.querySelectorAll('button, .tonal-btn, .mini-btn, .card.tappable')).filter(e => e.offsetParent !== null); const small = vis.map(e => ({t:e.textContent.trim().slice(0,12), h:e.getBoundingClientRect().height})).filter(x => x.h < 40); return { overflow: document.documentElement.scrollWidth - window.innerWidth, cards: document.querySelectorAll('.card').length, small, bg: getComputedStyle(document.body).backgroundColor, status: document.querySelector('#host-status').textContent, nav: document.querySelectorAll('.nav-item').length }; })()");
 check('narrow_no_overflow', light.overflow <= 1, light.overflow);
-check('narrow_cards_loaded', light.cards >= 1 && light.status.includes('v3.0.0'), light.status);
+const stateVersion = await evaluate("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/state?t=' + encodeURIComponent(t)); return (await r.json()).host.version; })()");
+check('narrow_cards_loaded', light.cards >= 1 && light.status.includes('v' + stateVersion), light.status + ' expected v' + stateVersion);
 check('nav_five_tabs', light.nav >= 5, light.nav);
 check('touch_targets_44', light.small.length === 0, light.small);
 // dark theme + updates page
@@ -124,6 +125,50 @@ if (panelInfo) {
   }
   check('panel_sheet_opens', opened && ps.open && ps.title && (ps.data || ps.buttons > 0) && ps.overflow <= 1, ps);
 }
+// navigation drawer
+await navigate(base + sep + 'theme=light&tab=installed');
+await evaluate("document.querySelector('#btn-menu').click()");
+await sleep(250);
+const drawer = await evaluate("(() => { const d = document.querySelector('#nav-drawer'); return { open: !d.hidden, links: d.querySelectorAll('.drawer-link').length, inside: d.contains(document.activeElement), expanded: document.querySelector('#btn-menu').getAttribute('aria-expanded') }; })()");
+check('drawer_opens_with_all_pages', drawer.open && drawer.links >= 12 && drawer.inside && drawer.expanded === 'true', drawer);
+await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+await sleep(150);
+const drawerClosed = await evaluate("document.querySelector('#nav-drawer').hidden");
+check('drawer_escape_closes', drawerClosed, drawerClosed);
+// config center
+await navigate(base + sep + 'theme=light&tab=config', 1200);
+const configPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, edit: document.querySelectorAll('[data-action=\"open-plugin-config\"]').length }))()");
+check('config_page', configPage.text.includes('全部插件配置') && configPage.edit >= 1 && configPage.overflow <= 1, { edit: configPage.edit, overflow: configPage.overflow });
+// settings page and tabs
+await navigate(base + sep + 'theme=light&tab=settings', 1500);
+const settingsPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, tabs: document.querySelectorAll('.settings-tab').length, inputs: document.querySelectorAll('#content [data-sf], #content [data-sf-check]').length, save: document.querySelectorAll('[data-action=\"save-settings\"]').length }))()");
+check('settings_page', settingsPage.text.includes('系统设置') && settingsPage.tabs === 4 && settingsPage.inputs >= 4 && settingsPage.save >= 1 && settingsPage.overflow <= 1, settingsPage);
+for (const [stab, expect] of [['scopes', '功能生效范围'], ['connections', 'Satori 账号'], ['system', '外部工具']]) {
+  await evaluate("document.querySelector('[data-action=\"settings-tab\"][data-stab=\"" + stab + "\"]').click()");
+  await sleep(300);
+  const st = await evaluate("({ text: document.querySelector('#settings-body').innerText, overflow: document.documentElement.scrollWidth - window.innerWidth })");
+  check('settings_tab_' + stab, st.text.includes(expect) && st.overflow <= 1, st.text.slice(0, 80));
+}
+// logs / audit / migrate / backups pages
+await navigate(base + sep + 'theme=light&tab=logs', 1600);
+const logsPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, toolbar: document.querySelectorAll('.log-toolbar input, .log-toolbar select').length, lines: document.querySelectorAll('.log-line').length }))()");
+check('logs_page', logsPage.text.includes('实时日志') && logsPage.toolbar >= 3 && logsPage.overflow <= 1, { toolbar: logsPage.toolbar, lines: logsPage.lines });
+await navigate(base + sep + 'theme=light&tab=audit', 1200);
+const auditPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, items: document.querySelectorAll('.audit-item').length }))()");
+check('audit_page', auditPage.text.includes('审计记录') && auditPage.overflow <= 1, { items: auditPage.items });
+await navigate(base + sep + 'theme=light&tab=migrate', 1200);
+const migratePage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth }))()");
+check('migrate_page', migratePage.text.includes('迁移与核验') && migratePage.text.includes('运行核验') && migratePage.overflow <= 1, migratePage.text.slice(0, 80));
+await navigate(base + sep + 'theme=light&tab=backups', 1200);
+const backupsPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth }))()");
+check('backups_page', backupsPage.text.includes('配置备份') && backupsPage.text.includes('立即备份') && backupsPage.overflow <= 1, backupsPage.text.slice(0, 80));
+// plugin config advanced fields when present
+const advInfo = await evaluate("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/state?t=' + encodeURIComponent(t)); const d = await r.json(); const p = (d.plugins || []).find((x) => (x.config_schema || []).some((f) => f.advanced)); return p ? { id: p.id } : null; })()");
+if (advInfo) {
+  await navigate(base + sep + 'theme=light&plugin=' + encodeURIComponent(advInfo.id), 1500);
+  const advSheet = await evaluate("(() => ({ open: document.querySelector('#sheet').classList.contains('open'), adv: document.querySelectorAll('#sheet-body details.adv-fields').length, save: document.querySelectorAll('#sheet-body [data-action=\"save-config\"]').length, overflow: document.documentElement.scrollWidth - window.innerWidth }))()");
+  check('plugin_advanced_config_sheet', advSheet.open && advSheet.adv >= 1 && advSheet.save >= 1 && advSheet.overflow <= 1, advSheet);
+}
 // reduced motion
 await media([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
 await navigate(base + sep + 'theme=light');
@@ -139,7 +184,7 @@ check('offline_shows_error', offline.includes('失败') || offline.includes('未
 await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, sid);
 await navigate(base);
 const recovered = await evaluate("document.querySelector('#host-status').textContent");
-check('online_recovers', recovered.includes('v3.0.0'), recovered);
+check('online_recovers', recovered.includes('v' + stateVersion), recovered);
 fs.rmSync(profile, { recursive: true, force: true });
 chrome.kill();
 const failed = Object.entries(results).filter(([, v]) => !v.ok);

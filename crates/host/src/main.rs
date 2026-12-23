@@ -1,6 +1,8 @@
 mod app;
 mod cdp_shot;
 mod config;
+mod configapi;
+mod configcli;
 mod console;
 mod crypto;
 mod db;
@@ -100,6 +102,7 @@ async fn run(args: &[String]) -> Result<u32, String> {
             Ok(0)
         }
         "migrate" => cmd_migrate(rest),
+        "config" => configcli::cmd(rest),
         "repo" => cmd_repo(rest),
         "assets" => cmd_assets(rest),
         "update" => cmd_update(rest).await,
