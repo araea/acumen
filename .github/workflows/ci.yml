@@ -7,7 +7,7 @@ on:
 
 env:
   PYTHONUTF8: "1"
-  ACUMEN2_KEYS: ${{ runner.temp }}/acumen-ci-keys
+  ACUMEN2_KEYS: ${{ github.workspace }}/.ci-keys
 
 jobs:
   build-test:

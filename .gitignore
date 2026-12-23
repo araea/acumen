@@ -29,3 +29,4 @@ sorting-ledger*.csv
 /.work
 
 /legacy/dist/
+.ci-keys/
