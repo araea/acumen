@@ -1,28 +1,105 @@
 {
   "manifest_version": 1,
   "id": "media",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "display_name": "媒体转换",
   "summary": "把图片或视频消息里的链接提取出来，或把链接下载成图片、视频发回群里",
   "tagline": "链接与媒体互相转换",
   "section": "media",
   "rank": 50,
-  "keywords": ["转链接", "转图片", "转视频", "媒体", "链接"],
+  "keywords": [
+    "转链接",
+    "转图片",
+    "转视频",
+    "媒体",
+    "链接"
+  ],
   "commands": [
-    {"name": "转链接", "aliases": ["看链接", "提取地址", "url"], "args": "", "note": "从当前消息或引用消息提取图片或视频链接", "scope": "any", "prefix": true},
-    {"name": "转图片", "aliases": ["预览"], "args": "<链接>", "note": "把链接下载后作为图片发回", "scope": "any", "prefix": true},
-    {"name": "转视频", "aliases": [], "args": "<链接>", "note": "把链接下载后作为视频发回", "scope": "any", "prefix": true}
+    {
+      "name": "转链接",
+      "aliases": [
+        "看链接",
+        "提取地址",
+        "url"
+      ],
+      "args": "",
+      "note": "从当前消息或引用消息提取图片或视频链接",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "转图片",
+      "aliases": [
+        "预览"
+      ],
+      "args": "<链接>",
+      "note": "把链接下载后作为图片发回",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "转视频",
+      "aliases": [],
+      "args": "<链接>",
+      "note": "把链接下载后作为视频发回",
+      "scope": "any",
+      "prefix": true
+    }
   ],
   "help_text": "发「转链接」并附带或引用图片/视频消息可取出原始链接；发「转图片 <链接>」或「转视频 <链接>」会把链接内容下载到插件数据目录再上传发送，链接也可以放在引用消息里。",
-  "protocol": {"min": 1, "max": 1},
-  "platform": {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]},
-  "permissions": ["send_message", "send_file", "network", "message_read", "log"],
-  "features": ["media"],
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "send_file",
+    "network",
+    "message_read",
+    "log"
+  ],
+  "features": [
+    "media"
+  ],
   "provides": [],
   "uses": [],
   "requires": [],
-  "config": [{"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "启用媒体转换指令"}],
-  "subscriptions": [{"hook": "pipeline", "topics": ["message.created"], "priority": 50, "filter": {}}],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "启用媒体转换指令"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 50,
+      "filter": {
+        "command_only": true
+      }
+    }
+  ],
   "panels": [],
   "resources": [],
   "entry": "bin/acumen-media",

@@ -1,4 +1,5 @@
 use crate::app::App;
+use crate::dispatch::Metrics;
 use acumen_proto::{
     decode_frame, encode_frame, Frame, Manifest, ProtoError, MAX_FRAME_BYTES, MAX_QUEUE_BYTES, PROTOCOL_MIN,
 };
@@ -33,6 +34,9 @@ pub struct Worker {
     pub inflight: AtomicU64,
     pub revoked: AtomicBool,
     pub dir: PathBuf,
+    pub calls: AtomicU64,
+    pub start_reason: String,
+    pub started_ms: u64,
 }
 
 pub struct PendingHostCall {
@@ -61,6 +65,7 @@ impl Worker {
         if !self.alive.load(Ordering::Relaxed) {
             return Err(ProtoError::new("dead", "plugin process is not running"));
         }
+        self.calls.fetch_add(1, Ordering::Relaxed);
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -134,10 +139,15 @@ pub struct Supervisor {
     max_workers: usize,
     idle_ttl_ms: u64,
     pub log_dir: PathBuf,
+    metrics: Arc<Metrics>,
+    spawn_gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    capacity: std::sync::Mutex<()>,
+    starting: AtomicUsize,
+    retiring: Mutex<HashMap<u64, Arc<Worker>>>,
 }
 
 impl Supervisor {
-    pub fn new(log_dir: PathBuf, max_workers: usize, idle_ttl_ms: u64) -> Arc<Self> {
+    pub fn new(log_dir: PathBuf, max_workers: usize, idle_ttl_ms: u64, metrics: Arc<Metrics>) -> Arc<Self> {
         Arc::new(Self {
             workers: Mutex::new(HashMap::new()),
             next_worker_id: AtomicU64::new(1),
@@ -146,20 +156,69 @@ impl Supervisor {
             max_workers: max_workers.max(1),
             idle_ttl_ms,
             log_dir,
+            metrics,
+            spawn_gates: Mutex::new(HashMap::new()),
+            capacity: std::sync::Mutex::new(()),
+            starting: AtomicUsize::new(0),
+            retiring: Mutex::new(HashMap::new()),
         })
     }
 
+    pub fn max_workers(&self) -> usize {
+        self.max_workers
+    }
+
+    pub fn idle_ttl_ms(&self) -> u64 {
+        self.idle_ttl_ms
+    }
+
+    pub fn live_count(&self) -> usize {
+        self.workers.lock().unwrap().values()
+            .filter(|w| w.alive.load(Ordering::Relaxed) && !w.revoked.load(Ordering::Relaxed)).count()
+    }
+
+    fn live_worker(&self, feature: &str) -> Option<Arc<Worker>> {
+        let worker = self.workers.lock().unwrap().get(feature).cloned()?;
+        if worker.alive.load(Ordering::Relaxed) && !worker.revoked.load(Ordering::Relaxed) {
+            Some(worker)
+        } else {
+            None
+        }
+    }
+
+    fn gate_for(&self, feature: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.spawn_gates.lock().unwrap().entry(feature.to_string())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))).clone()
+    }
+
     pub fn is_active(&self, feature: &str, worker_id: u64) -> bool {
-        let map = self.workers.lock().unwrap();
-        map.get(feature).is_some_and(|w| w.worker_id == worker_id && w.alive.load(Ordering::Relaxed) && !w.revoked.load(Ordering::Relaxed))
+        {
+            let map = self.workers.lock().unwrap();
+            if let Some(w) = map.get(feature) {
+                if w.worker_id == worker_id {
+                    return w.alive.load(Ordering::Relaxed) && !w.revoked.load(Ordering::Relaxed);
+                }
+            }
+        }
+        // 已退出路由但仍存活排空的旧代：允许其在途 RPC 完成回执/发送等宿主调用。
+        let retiring = self.retiring.lock().unwrap();
+        retiring.get(&worker_id).is_some_and(|w| w.feature == feature && w.alive.load(Ordering::Relaxed) && !w.revoked.load(Ordering::Relaxed))
+    }
+
+    pub fn begin_drain(&self, worker: &Arc<Worker>) {
+        self.retiring.lock().unwrap().insert(worker.worker_id, worker.clone());
     }
 
     pub fn snapshot(&self) -> Vec<Value> {
+        let now = crate::util::now_ms();
         let map = self.workers.lock().unwrap();
         map.values().map(|w| json!({
             "feature": w.feature, "worker_id": w.worker_id, "pid": w.pid,
             "version": w.version, "generation": w.generation,
             "alive": w.alive.load(Ordering::Relaxed), "inflight": w.inflight.load(Ordering::Relaxed),
+            "calls": w.calls.load(Ordering::Relaxed), "start_reason": w.start_reason,
+            "started_ms": w.started_ms, "last_used_ms": w.last_used.load(Ordering::Relaxed),
+            "idle_ms": now.saturating_sub(w.last_used.load(Ordering::Relaxed)),
         })).collect()
     }
 
@@ -227,6 +286,27 @@ impl Supervisor {
         }
     }
 
+    /// 等待在途 RPC 完成再停进程（超时兜底），用于热替换/禁用/回滚，避免杀在途任务。
+    pub async fn drain_and_stop(self: &Self, worker: Arc<Worker>, reason: &str, timeout_ms: u64) {
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        let initial = worker.inflight.load(Ordering::Relaxed);
+        if initial > 0 {
+            append_log(&self.log_dir, &worker.feature, &format!("draining worker {} pid={} reason={} inflight={initial}", worker.worker_id, worker.pid, reason));
+        }
+        while worker.alive.load(Ordering::Relaxed) && worker.inflight.load(Ordering::Relaxed) > 0 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        let left = worker.inflight.load(Ordering::Relaxed);
+        if initial > 0 {
+            append_log(&self.log_dir, &worker.feature, &format!("drain finished worker {} reason={} remaining={left}", worker.worker_id, reason));
+        }
+        if left > 0 {
+            append_log(&self.log_dir, &worker.feature, &format!("drain timeout for worker {} reason={} inflight={left}", worker.worker_id, reason));
+        }
+        self.retiring.lock().unwrap().remove(&worker.worker_id);
+        self.stop_worker(&worker, true).await;
+    }
+
     pub fn start_reaper(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
         tokio::spawn(async move {
@@ -240,8 +320,10 @@ impl Supervisor {
                     .cloned().collect();
                 for worker in idle {
                     sup.workers.lock().unwrap().remove(&worker.feature);
-                    let line = format!("reaping idle worker {} pid={}", worker.worker_id, worker.pid);
+                    let idle_ms = now.saturating_sub(worker.last_used.load(Ordering::Relaxed));
+                    let line = format!("reaping idle worker {} pid={} reason=idle_ttl idle_ms={} ttl_ms={}", worker.worker_id, worker.pid, idle_ms, sup.idle_ttl_ms);
                     append_log(&sup.log_dir, &worker.feature, &line);
+                    sup.metrics.note_eviction(&worker.feature);
                     sup.stop_worker(&worker, true).await;
                 }
             }
@@ -250,7 +332,8 @@ impl Supervisor {
 }
 
 impl Supervisor {
-    pub async fn spawn(self: &Arc<Self>, app: &Arc<App>, feature: &str) -> Result<Arc<Worker>, ProtoError> {
+    async fn spawn_inner(self: &Arc<Self>, app: &Arc<App>, feature: &str, reason: &str) -> Result<Arc<Worker>, ProtoError> {
+        let spawn_started = Instant::now();
         let entry = app.index().features.get(feature).cloned()
             .ok_or_else(|| ProtoError::new("not_installed", format!("feature {feature} is not installed")))?;
         if !entry.enabled {
@@ -274,6 +357,9 @@ impl Supervisor {
             .env("ACUMEN2_INSTANCE", app.instance.root.clone())
             .env("ACUMEN2_FEATURE", feature)
             .env("ACUMEN2_GENERATION", generation.to_string())
+            .env("ACUMEN2_PACKAGE_DIR", entry.dir.clone())
+            .env("ACUMEN2_PACKAGE_ID", entry.package_id.clone())
+            .env("ACUMEN2_PACKAGE_VERSION", entry.version.clone())
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
             .kill_on_drop(false);
         unsafe {
@@ -324,6 +410,7 @@ impl Supervisor {
             pending: Mutex::new(HashMap::new()), next_id: AtomicU64::new(1), alive: alive.clone(),
             queued_bytes, last_used: AtomicU64::new(crate::util::now_ms()), started_at: crate::util::now_secs() as u64,
             child: Mutex::new(Some(child)), inflight: AtomicU64::new(0), revoked: AtomicBool::new(false), dir: entry.dir.clone(),
+            calls: AtomicU64::new(0), start_reason: reason.to_string(), started_ms: crate::util::now_ms(),
         });
         let hello = Frame::Hello {
             protocol: PROTOCOL_MIN, host_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -426,15 +513,24 @@ impl Supervisor {
             self.stop_worker(&worker, false).await;
             return Err(ProtoError::new("init", format!("plugin init failed: {error}")));
         }
-        append_log(&self.log_dir, feature, &format!("started worker {} pid={} version={} generation={}", worker.worker_id, worker.pid, worker.version, worker.generation));
+        self.metrics.note_wake(feature);
+        append_log(&self.log_dir, feature, &format!("started worker {} pid={} version={} generation={} reason={} in {} ms", worker.worker_id, worker.pid, worker.version, worker.generation, reason, spawn_started.elapsed().as_millis()));
         Ok(worker)
     }
 
     pub async fn ensure(self: &Arc<Self>, app: &Arc<App>, feature: &str) -> Result<Arc<Worker>, ProtoError> {
-        if let Some(worker) = self.workers.lock().unwrap().get(feature).cloned() {
-            if worker.alive.load(Ordering::Relaxed) && !worker.revoked.load(Ordering::Relaxed) {
-                return Ok(worker);
-            }
+        self.ensure_with_reason(app, feature, "demand", true).await
+    }
+
+    /// 单飞冷启动：同名功能的并发 ensure/预热/换代在同一把功能闸上合并，只拉起一个进程。
+    pub async fn ensure_with_reason(self: &Arc<Self>, app: &Arc<App>, feature: &str, reason: &str, allow_evict: bool) -> Result<Arc<Worker>, ProtoError> {
+        if let Some(worker) = self.live_worker(feature) {
+            return Ok(worker);
+        }
+        let gate = self.gate_for(feature);
+        let _guard = gate.lock().await;
+        if let Some(worker) = self.live_worker(feature) {
+            return Ok(worker);
         }
         let now = crate::util::now_ms();
         let backoff = {
@@ -454,18 +550,48 @@ impl Supervisor {
                 self.stop_worker(&stale, false).await;
             }
         }
-        let alive: Vec<Arc<Worker>> = self.workers.lock().unwrap().values()
-            .filter(|w| w.alive.load(Ordering::Relaxed)).cloned().collect();
-        if alive.len() >= self.max_workers {
-            let victim = alive.into_iter().filter(|w| w.inflight.load(Ordering::Relaxed) == 0)
-                .min_by_key(|w| w.last_used.load(Ordering::Relaxed));
-            let Some(victim) = victim else {
-                return Err(ProtoError::retryable("overloaded", "all plugin workers are busy"));
-            };
-            self.workers.lock().unwrap().remove(&victim.feature);
+        self.spawn_budgeted(app, feature, reason, allow_evict).await
+    }
+
+    async fn spawn_budgeted(self: &Arc<Self>, app: &Arc<App>, feature: &str, reason: &str, allow_evict: bool) -> Result<Arc<Worker>, ProtoError> {
+        let victim = {
+            let _cap = self.capacity.lock().unwrap_or_else(|e| e.into_inner());
+            let active = self.workers.lock().unwrap().values()
+                .filter(|w| w.alive.load(Ordering::Relaxed) && !w.revoked.load(Ordering::Relaxed)).count()
+                + self.starting.load(Ordering::SeqCst);
+            if active >= self.max_workers {
+                if !allow_evict {
+                    return Err(ProtoError::retryable("overloaded", "worker budget full"));
+                }
+                let now = crate::util::now_ms();
+                let victim = self.workers.lock().unwrap().values()
+                    .filter(|w| w.feature != feature && w.alive.load(Ordering::Relaxed) && !w.revoked.load(Ordering::Relaxed)
+                        && w.inflight.load(Ordering::Relaxed) == 0)
+                    .min_by_key(|w| {
+                        let age = now.saturating_sub(w.last_used.load(Ordering::Relaxed));
+                        let hot = age < 10_000;
+                        (hot, age)
+                    }).cloned();
+                let Some(victim) = victim else {
+                    return Err(ProtoError::retryable("overloaded", "all plugin workers are busy"));
+                };
+                self.workers.lock().unwrap().remove(&victim.feature);
+                self.starting.fetch_add(1, Ordering::SeqCst);
+                Some(victim)
+            } else {
+                self.starting.fetch_add(1, Ordering::SeqCst);
+                None
+            }
+        };
+        if let Some(victim) = victim {
+            let age = crate::util::now_ms().saturating_sub(victim.last_used.load(Ordering::Relaxed));
+            self.metrics.note_eviction(&victim.feature);
+            append_log(&self.log_dir, &victim.feature, &format!("evicting worker {} pid={} reason=capacity_budget max_workers={} idle_ms={}", victim.worker_id, victim.pid, self.max_workers, age));
             self.stop_worker(&victim, true).await;
         }
-        self.spawn(app, feature).await
+        let result = self.spawn_inner(app, feature, reason).await;
+        self.starting.fetch_sub(1, Ordering::SeqCst);
+        result
     }
 
     pub async fn invoke(self: &Arc<Self>, app: &Arc<App>, feature: &str, method: &str, params: Value, timeout_ms: u64) -> Result<Value, ProtoError> {
@@ -573,12 +699,18 @@ impl Supervisor {
         for (feature, worker) in existing {
             let Some(entry) = index.features.get(&feature).cloned() else {
                 self.workers.lock().unwrap().remove(&feature);
-                self.stop_worker(&worker, false).await;
+                self.begin_drain(&worker);
+                let sup = self.clone();
+                let old = worker.clone();
+                tokio::spawn(async move { sup.drain_and_stop(old, "removed", 10_000).await; });
                 continue;
             };
             if !entry.enabled {
                 self.workers.lock().unwrap().remove(&feature);
-                self.stop_worker(&worker, true).await;
+                self.begin_drain(&worker);
+                let sup = self.clone();
+                let old = worker.clone();
+                tokio::spawn(async move { sup.drain_and_stop(old, "disabled", 10_000).await; });
                 let _ = app.db.execute("UPDATE tasks SET active = 0 WHERE feature = ?", &[crate::db::SqlVal::Text(feature.clone())]);
                 continue;
             }
@@ -600,10 +732,14 @@ impl Supervisor {
                 }
                 continue;
             }
-            match self.spawn(app, &feature).await {
+            let gate = self.gate_for(&feature);
+            let _reload_guard = gate.lock().await;
+            match self.spawn_budgeted(app, &feature, "reload", true).await {
                 Ok(new_worker) => {
-                    worker.revoked.store(true, Ordering::Relaxed);
-                    self.stop_worker(&worker, true).await;
+                    self.begin_drain(&worker);
+                    let sup = self.clone();
+                    let old = worker.clone();
+                    tokio::spawn(async move { sup.drain_and_stop(old, "upgrade", 30_000).await; });
                     let _ = app.db.execute("UPDATE tasks SET active = 0 WHERE feature = ? AND generation != ?", &[crate::db::SqlVal::Text(feature.clone()), crate::db::SqlVal::Int(new_worker.generation as i64)]);
                     append_log(&self.log_dir, &feature, &format!("swapped {} -> {} (worker {})", worker.version, entry.version, new_worker.worker_id));
                 }
@@ -612,14 +748,18 @@ impl Supervisor {
                 }
             }
         }
-        let prewarm: Vec<String> = index.features.values()
-            .filter(|e| e.enabled && e.manifest.subscriptions.iter().any(|s| s.hook == "init"))
-            .filter(|e| !self.workers.lock().unwrap().contains_key(&e.feature))
-            .map(|e| e.feature.clone())
+        let prewarm: Vec<String> = index.init_features().iter()
+            .filter(|feature| self.live_worker(feature).is_none())
+            .cloned()
             .collect();
         for feature in prewarm {
-            if let Err(error) = self.spawn(app, &feature).await {
-                append_log(&self.log_dir, &feature, &format!("prewarm init failed: {error}"));
+            match self.ensure_with_reason(app, &feature, "init", false).await {
+                Ok(_) => {}
+                Err(error) if error.code == "overloaded" => {
+                    append_log(&self.log_dir, &feature, &format!("prewarm skipped: {error}"));
+                    break;
+                }
+                Err(error) => append_log(&self.log_dir, &feature, &format!("prewarm init failed: {error}")),
             }
         }
         Ok(())
@@ -632,8 +772,11 @@ impl Supervisor {
             let mut map = self.workers.lock().unwrap();
             map.drain().map(|(_, w)| w).collect()
         };
+        for worker in &workers {
+            self.begin_drain(worker);
+        }
         for worker in workers {
-            self.stop_worker(&worker, true).await;
+            self.drain_and_stop(worker, "shutdown", 2_000).await;
         }
     }
 }

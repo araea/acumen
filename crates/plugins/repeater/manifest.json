@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "repeater",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "display_name": "复读机",
   "summary": "同一句话在会话里接力达到阈值后按配置停顿、判定并跟读一次；支持图片指纹、时效与跨重启记忆",
   "tagline": "跟上群里的接力复读",
@@ -166,7 +166,8 @@
         "message.created"
       ],
       "priority": 10,
-      "filter": {}
+      "filter": {},
+      "observe": true
     }
   ],
   "panels": [],

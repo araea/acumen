@@ -168,6 +168,10 @@ fn history_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<
         sql.push_str(" AND channel_id = ?");
         args.push(SqlVal::Text(grant.channel_id.clone()));
     }
+    if !grant.login_id.is_empty() {
+        sql.push_str(" AND login_id = ?");
+        args.push(SqlVal::Text(grant.login_id.clone()));
+    }
     if let Some(user) = params.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
         sql.push_str(" AND user_id = ?");
         args.push(SqlVal::Text(user.to_string()));
@@ -292,7 +296,7 @@ fn schedule_once(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(delay_ms)).await;
         if app2.shutdown.load(Ordering::Relaxed) { return; }
-        if let Err(error) = app2.invoke_feature(&feature, "pipeline", &event, None).await {
+        if let Err(error) = app2.invoke_feature(&feature, "pipeline", &event, None, crate::pipeline::event_timeout_ms()).await {
             app2.log_line(&format!("timer {task_id} for {feature} failed: {error}"));
         }
     });
@@ -717,6 +721,10 @@ fn text_corpus(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Va
     let req_user = params.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     let mut sql = String::from("SELECT text FROM messages WHERE timestamp >= ? AND timestamp < ? AND user_id != ? AND text != ''");
     let mut args = vec![SqlVal::Int(since), SqlVal::Int(until), SqlVal::Text(grant.self_id.clone())];
+    if !grant.login_id.is_empty() {
+        sql.push_str(" AND login_id = ?");
+        args.push(SqlVal::Text(grant.login_id.clone()));
+    }
     if broadcast {
         if let Some(group) = &req_group { sql.push_str(" AND group_id = ?"); args.push(SqlVal::Text(group.clone())); }
     } else if let Some(group) = &grant.group_id {
@@ -758,10 +766,14 @@ fn activity_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result
     }
     let since = params.get("since").and_then(Value::as_i64).unwrap_or(0);
     let until = params.get("until").and_then(Value::as_i64).unwrap_or(crate::util::now_secs() + 1);
-    let rows = app.db.query(
-        "SELECT user_id, COUNT(*), MAX(timestamp) FROM messages WHERE group_id = ? AND timestamp >= ? AND timestamp < ? AND user_id != ? GROUP BY user_id",
-        &[SqlVal::Text(group_id.clone()), SqlVal::Int(since), SqlVal::Int(until), SqlVal::Text(grant.self_id.clone())],
-    ).map_err(|e| ProtoError::new("db", e))?;
+    let mut args = vec![SqlVal::Text(group_id.clone()), SqlVal::Int(since), SqlVal::Int(until), SqlVal::Text(grant.self_id.clone())];
+    let mut sql = String::from("SELECT user_id, COUNT(*), MAX(timestamp) FROM messages WHERE group_id = ? AND timestamp >= ? AND timestamp < ? AND user_id != ?");
+    if !grant.login_id.is_empty() {
+        sql.push_str(" AND login_id = ?");
+        args.push(SqlVal::Text(grant.login_id.clone()));
+    }
+    sql.push_str(" GROUP BY user_id");
+    let rows = app.db.query(&sql, &args).map_err(|e| ProtoError::new("db", e))?;
     let activity: Vec<Value> = rows.iter().map(|r| serde_json::json!({
         "user_id": r[0].as_str(), "count": r[1].as_i64(), "last": r[2].as_i64(),
     })).collect();
@@ -806,9 +818,57 @@ fn safe_path_join(base: &std::path::Path, rel: &str) -> Result<std::path::PathBu
     Ok(candidate)
 }
 
+/// 整页截图：CDP 量高后拉大视口整页截取，原始 PNG 写入插件数据目录 cache/full-*.png。
+/// 切片与压缩降质由 webshot 插件用 image crate 完成，宿主不依赖图像编解码重库。
+async fn screenshot_full_page(app: &Arc<App>, worker: &Arc<Worker>, params: &Value) -> Result<Value, ProtoError> {
+    let html = params.get("html").and_then(Value::as_str);
+    let target_url = params.get("url").and_then(Value::as_str).filter(|s| !s.is_empty());
+    if html.is_none() && target_url.is_none() {
+        return Err(ProtoError::new("bad_params", "html or url required"));
+    }
+    if let Some(html) = html {
+        if html.trim().is_empty() || html.len() > 512 * 1024 {
+            return Err(ProtoError::new("bad_params", "html must be 1..=512 KiB"));
+        }
+    }
+    let width = params.get("width").and_then(Value::as_u64).unwrap_or(608).clamp(200, 2000) as u32;
+    let scale = params.get("scale").and_then(Value::as_f64).unwrap_or(1.0).clamp(1.0, 3.0);
+    let min_height = params.get("min_height").and_then(Value::as_u64).or_else(|| params.get("height").and_then(Value::as_u64)).unwrap_or(800).clamp(200, 30_000) as u32;
+    let max_height = params.get("max_height").and_then(Value::as_u64).unwrap_or(30_000).clamp(600, 60_000) as u32;
+    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(25_000).clamp(1000, 45_000);
+    let rel = params.get("path").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "path required"))?;
+    if !acumen_proto::safe_relative_path(rel) {
+        return Err(ProtoError::new("bad_params", "unsafe screenshot path"));
+    }
+    let validated_url = match target_url {
+        Some(url) => Some(validate_url(url).await?.to_string()),
+        None => None,
+    };
+    let data_dir = app.instance.plugin_data_dir(&worker.feature);
+    let cache_dir = data_dir.join("cache");
+    std::fs::create_dir_all(&cache_dir).map_err(|e| ProtoError::new("io", format!("create cache: {e}")))?;
+    let shot = crate::cdp_shot::capture(
+        if validated_url.is_some() { None } else { html }, validated_url.as_deref(),
+        width, scale, min_height, max_height, Duration::from_millis(timeout_ms), &cache_dir,
+    ).await.map_err(|e| {
+        if e.contains("timed out") { ProtoError::new("screenshot_timeout", e) } else { ProtoError::new("screenshot_failed", e) }
+    })?;
+    let raw_rel = format!("cache/full-{}.png", crate::util::random_hex(8));
+    let raw_path = safe_path_join(&data_dir, &raw_rel)?;
+    std::fs::write(&raw_path, &shot.png).map_err(|e| ProtoError::new("io", format!("write screenshot: {e}")))?;
+    Ok(json!({
+        "ok": true, "full_page": true, "raw_path": raw_rel, "bytes": shot.png.len(),
+        "width": shot.width, "height": shot.height, "page_height": shot.page_height,
+        "truncated": shot.truncated, "scale": scale,
+    }))
+}
+
 async fn screenshot_html(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     require_perm(worker, "screenshot")?;
     let _grant = require_grant(app, worker, &params)?;
+    if params.get("full_page").and_then(Value::as_bool).unwrap_or(false) {
+        return screenshot_full_page(app, worker, &params).await;
+    }
     let html = params.get("html").and_then(Value::as_str);
     let target_url = params.get("url").and_then(Value::as_str).filter(|s| !s.is_empty());
     if html.is_none() && target_url.is_none() {
@@ -908,6 +968,10 @@ fn stats_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Va
     let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(20).clamp(1, 100) as i64;
     let mut where_sql = String::from("WHERE timestamp >= ? AND timestamp < ?");
     let mut args = vec![SqlVal::Int(since), SqlVal::Int(before)];
+    if !grant.login_id.is_empty() {
+        where_sql.push_str(" AND login_id = ?");
+        args.push(SqlVal::Text(grant.login_id.clone()));
+    }
     if let Some(group) = &grant.group_id {
         if let Some(req) = params.get("group_id").and_then(Value::as_str) {
             if req != group {

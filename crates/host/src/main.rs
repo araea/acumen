@@ -1,14 +1,17 @@
 mod app;
+mod cdp_shot;
 mod config;
 mod console;
 mod crypto;
 mod db;
 mod dev;
+mod dispatch;
 mod doctor;
 mod event;
 mod http;
 mod index;
 mod instance;
+mod legacy;
 mod matcher;
 mod migration;
 mod pipeline;
@@ -102,6 +105,7 @@ async fn run(args: &[String]) -> Result<u32, String> {
         "rollback" => cmd_rollback(rest),
         "init" => cmd_init(rest),
         "doctor" => cmd_doctor(rest),
+        "legacy" => cmd_legacy(rest),
         other => Err(format!("unknown command: {other}")),
     }
 }
@@ -239,6 +243,13 @@ fn cmd_doctor(rest: &[String]) -> Result<u32, String> {
     let report = doctor::report(&inst);
     println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
     Ok(if report["ok"].as_bool().unwrap_or(false) { 0 } else { 2 })
+}
+
+fn cmd_legacy(rest: &[String]) -> Result<u32, String> {
+    let inst = resolve_instance(rest)?;
+    let (code, text) = legacy::cli(&inst, rest)?;
+    println!("{text}");
+    Ok(code)
 }
 
 fn cmd_repo(rest: &[String]) -> Result<u32, String> {

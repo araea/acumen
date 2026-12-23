@@ -1,5 +1,21 @@
 # 更新记录
 
+## 2.1.0
+
+**精准路由、预算调度与规模验收：500 个启用插件下每条消息只命中 2 个时仍只调用 2 个插件；固定命中端到端 p95 与仅启用 2 个的对照相差 0.4 毫秒；补回 webshot 整页滚动切片/压缩降质与迁移后历史只读查询/幂等导入，并修复回执对账全表扫描造成的周期性消息停顿。**
+
+- 路由索引：订阅可声明 command_only、keywords_any、exclude_keywords、media_any、links_only、reply_only、mentions_self、platforms、logins、config_groups_key 等宿主廉价条件；按 hook/topic（精确/通配）建原子替换索引，前缀命令 HashMap + 非前缀最长匹配。纯命令消息只投归属功能与 direct 命中功能，无关插件不启动、不构造载荷、不发 RPC；同功能多订阅去重、同步优先观察、消费短路、改写文本后重解析命令并重算候选；sent 钩子走同一索引。
+- 观察队列：订阅 observe=true 把返回值无关的观察任务放入每功能有界 FIFO（ACUMEN2_OBSERVE_QUEUE 默认 256，单消费者保持功能内顺序），同功能同步调用前等待此前观察任务排空；满队列丢弃并计数/限频日志，单次超时 ACUMEN2_OBSERVE_TIMEOUT_MS 默认 30s 取消计数，不重试，默认 at-most-once。
+- 进程预算与调度：默认上限按 packages×2 夹 16–128 后再按 MemAvailable 收紧；ACUMEN2_MAX_WORKERS / ACUMEN2_IDLE_TTL_MS 可显式控制；同名功能 ensure/init 预热/换代共用单飞闸合并并发冷启动；容量满只淘汰空闲 LRU，在途功能不淘汰；换载/禁用/卸载/升级/退出登记 retiring 并排空在途 RPC（升级 30s、禁用/卸载 10s、退出 2s 兜底），排空期间旧代仍可完成回执/发送调用；init 预热计入同一预算；插件进程在宿主 stdin 关闭后快速退出，SIGKILL 宿主不再遗留孤儿进程。
+- 观测：/api/state 新增 dispatch（候选/调用/排队/处理/路由耗时 p50-p99、观察入队/完成/失败/超时/丢弃、events_dropped 计数、逐功能候选/调用/错误/唤醒/回收/观察计数、最近 64 条 flow）、routing（generation、路由数、init_features）与 budget（max_workers、idle_ttl、live_workers、observe_pending）；worker 快照记录 calls、start_reason、started_ms、idle_ms；启动日志打印 dispatch budget，唤醒/回收原因写插件日志。
+- 热路径修复：receipts 仅 op_id 索引导致每秒对账全表扫描并持有写锁，50k 回执时每秒停顿约 60–120ms；新增 receipts(status, created_at)/(status, next_reconcile) 与 messages(login_id, group_id, timestamp)/(login_id, channel_id, timestamp)。同条件 100 条/秒宿主 queue_ms p95 30–45ms → 1–2ms，端到端 p95 70–129ms → 11–14ms。
+- 历史快照与隔离：acumen2 legacy status/query/import/verify 支持只读查看 data/legacy/bot.db、按账号查询、SQLite ATTACH 分批幂等导入 messages 与逐账号 count/sum/max 校验；history_query / stats_query / activity_query / text_corpus 增加 login_id=grant.login_id 过滤，实现跨账号隔离。
+- webshot 整页：宿主 screenshot 新增 full_page=true，用 Chromium DevTools Protocol 量取 scrollHeight、按 min_height/max_height 与 24M 像素预算拉大视口整页截取；webshot 在插件侧切片（最多 8 片）、PNG 超 max_image_kb 自动转 JPEG 降质（最低 35）并继续等比缩小直到预算内；短页保持单图 shot.png 旧语义，CDP 失败回退单屏视口。
+- 调度与规模验收：新增通用探针包 crates/probe-plugin、tests/v2_routing.py（75 项：冷启动单飞、命令/关键词/媒体/引用路由、改写重匹配、消费短路、观察饱和/超时/不重试、预算淘汰与在途保护、init 预热、热更/禁用/回滚在途、legacy 导入/校验、跨账号隔离）与 scripts/v2/bench_scale.py / bench_paired.py / bench_fanout.py。
+- 实测：500 启用固定命中 2 个，配对暖态 p95 对照 13.613ms → 500 启用 14.022ms（增量 0.409ms ≤ 2ms）；每轮 1000 条调用/候选 2000/2000、缺失 0、重复 0、无关插件调用/唤醒/trace 0；对照 2.0.1 原版（b52ca56）同样 500 启用：单条完整处理 11.3–11.9s（调用全部 500 插件、128 常驻 worker、PSS 311MB）→ 13.8ms p95（2 worker、PSS 31.2MB），约 819 倍。分段 2/已装500仅启用2/100/300/500：p95 12.95/13.64/13.30/14.18/13.80ms；8 群 18.31 vs 18.10ms；零命中候选 0、路由 p95 0.045ms；宿主启动 404→608ms、多约 6.7MB PSS。高扇出：同步 N=64 p50 213ms，N=128/预算 128 触顶换载 14.7s；观察 N=200 预算 256 时主链路 p95 47ms、10000 观察完成无丢弃，预算 32 时进程抖动明显。
+- 验收：cargo test --locked --workspace、assert-boundaries.sh、v2_page_size 1/1、v2_features 57/57、v2_plugins 247/247（新增 webshot 整页 3 片与 JPEG 降质）、v2_e2e 58/58、v2_routing 75/75、ui_audit 19/19。
+- 仍未迁移/验证：oai 的联网搜索/工具执行沙箱/卡片图/语音视觉/生成与面板，ambient 的世界模拟/情绪复盘/群管/语音图片，video_parse 原生平台 API 与出网闸，song 登录与更多音源，autoreply 合并转发电商气泡，GLES 打印 App 本机状态联动；真实 16KiB 页设备、息屏功耗/唤醒、真实平台线上高并发与 10 万级历史迁移仍受环境限制未在线验证。详见 docs/v2/PROGRESS.md。
+
 ## 2.0.1
 
 **知微 2.0 全量迁移发布：28 个签名原生业务插件全部落地并通过隔离回归、故障与断电恢复演练；补齐 OAI 房间与搭话、点歌、视频解析、AI 资讯文档卡片，发布 TUF 不可变包与隔离灰度校验基准。**

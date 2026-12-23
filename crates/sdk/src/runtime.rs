@@ -174,8 +174,10 @@ async fn run_async<P: Plugin>(plugin: P) -> Result<(), String> {
     for (_, flag) in inflight.lock().unwrap().drain() {
         flag.store(true, Ordering::Relaxed);
     }
+    // 宿主关闭 stdin（正常停握或宿主进程被杀）后立即退出：不再等待可能仍被请求上下文持有的 stdout 写任务。
+    drop(base_ctx);
     drop(client);
-    let _ = writer_task.await;
+    let _ = tokio::time::timeout(std::time::Duration::from_millis(100), writer_task).await;
     Ok(())
 }
 

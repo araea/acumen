@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ambient",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "display_name": "群聊搭话",
   "summary": "让人格以群友身份长期待在群里：窗口记忆、判定打分后偶尔搭话，被点名或搭话指令直接回应；复用 oai 模型服务",
   "tagline": "群里那个偶尔接话的人格",
@@ -246,12 +246,23 @@
   ],
   "subscriptions": [
     {
+      "hook": "init",
+      "topics": [
+        "init"
+      ],
+      "priority": 50,
+      "filter": {}
+    },
+    {
       "hook": "pipeline",
       "topics": [
         "message.created"
       ],
       "priority": 20,
-      "filter": {}
+      "filter": {
+        "config_groups_key": "groups"
+      },
+      "observe": true
     }
   ],
   "panels": [],

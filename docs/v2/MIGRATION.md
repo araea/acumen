@@ -27,3 +27,18 @@
 - 当前迁移映射：28 个业务功能全部标为 migrated：echo、repeater、ai_news、help、gles、welcome、keyword_guard、anti_recall、stats、channel_info、group_title、essence、sticker、recall、autoreply、live_remind、media、image_split、gif、lurker、wordcloud、qr_scan、markdown、webshot、video_parse、song、oai、ambient；console、ctl、logger、recorder、meta_filter、restart 与 phone 通知能力（宿主 notify 覆盖）标为 builtin。不再有业务段落在 preserved_unmigrated；未识别的自定义段仍原样保留。
 - 数据兼容：oai 的旧 config.json 房间与历史直接读取并迁移默认版本（default_model、内置管家大人房间、旧默认提示词）；ambient 的 persona.md/self.md/rules.md/voice.md 读取或按模板补齐；video_parse 与 song 配置键保留；插件数据目录按功能 ID 复制到 data/plugins/<feature>，同时备份到 data/legacy/<插件>。
 - 已验证：迁移预览不写旧实例；执行时旧进程检测、备份 pre-migration-<计划ID>、SQLite Backup API 快照、配置与数据复制、幂等重复执行、verify 校验与 rollback 回退均在 tests/v2_e2e.py 中通过（含 oai/ambient 数据复制与迁移映射断言）。
+
+
+## 迁移后历史查询与导入（2.1）
+
+迁移只把旧库快照保存为 <新实例>/data/legacy/bot.db，不自动灌入 2.0 的 messages 表（旧库可达 3M+ 行、1.6 GB）。两种使用方式：
+
+    acumen2 legacy status --root <新实例>
+    acumen2 legacy query --root <新实例> --login red:3373167460 --group <群> --limit 50 --order desc
+    acumen2 legacy import --root <新实例> [--batch 50000]
+    acumen2 legacy verify --root <新实例>
+
+- 只读查询强制限定账号（--login 或 --platform 加 --self-id），支持 --group/--user/--since/--until/--keyword/--limit/--offset/--order，不改旧库。status 检查快照可读、表与逐账号条数、已导入数量与 import_meta。
+- 导入事件 ID 固定为 legacy:<platform>:<self_id>:<id>，登录 ID 为 platform:self_id，落库同时保留旧 payload 标记与 time*1000 的 received_at；重复导入靠唯一键忽略，meta 记录 legacy_import:* 计数与 cursor，可分批续跑。
+- 运行中的宿主对有 history_read 权限的插件查询（history_query / stats_query / activity_query / text_corpus）按调用令牌的 login_id 过滤，同群不同登录账号历史互不可见。
+- 回退：migrate --rollback 恢复迁移前 2.0 快照并暂存新写入；旧 1.x 目录始终保留不修改。

@@ -1,0 +1,194 @@
+//! 整页截图：通过 Chromium DevTools Protocol 量取文档高度、拉大视口并一次截取整页。
+//! 供 webshot 的整页截图/切片/压缩链路使用；普通卡片与短图仍走原有 CLI 截图路径。
+use base64::Engine;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::net::TcpStream;
+
+pub struct FullPageShot {
+    pub png: Vec<u8>,
+    pub page_height: u32,
+    pub height: u32,
+    pub width: u32,
+    pub truncated: bool,
+}
+
+struct Cdp {
+    ws: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
+    next_id: u64,
+}
+
+impl Cdp {
+    async fn connect(url: &str) -> Result<Self, String> {
+        let (ws, _) = tokio_tungstenite::connect_async(url).await.map_err(|e| format!("cdp websocket connect: {e}"))?;
+        Ok(Self { ws, next_id: 1 })
+    }
+
+    async fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let text = json!({"id": id, "method": method, "params": params}).to_string();
+        self.ws.send(tokio_tungstenite::tungstenite::Message::Text(text.into())).await.map_err(|e| format!("cdp send: {e}"))?;
+        loop {
+            let frame = self.ws.next().await.ok_or_else(|| "cdp closed".to_string())?.map_err(|e| format!("cdp read: {e}"))?;
+            match frame {
+                tokio_tungstenite::tungstenite::Message::Text(text) => {
+                    let value: Value = serde_json::from_str(text.as_str()).map_err(|e| format!("cdp bad json: {e}"))?;
+                    if value.get("id").and_then(Value::as_u64) != Some(id) {
+                        continue;
+                    }
+                    if let Some(error) = value.get("error") {
+                        return Err(format!("cdp {method}: {error}"));
+                    }
+                    return Ok(value.get("result").cloned().unwrap_or(Value::Null));
+                }
+                tokio_tungstenite::tungstenite::Message::Ping(payload) => {
+                    let _ = self.ws.send(tokio_tungstenite::tungstenite::Message::Pong(payload)).await;
+                }
+                tokio_tungstenite::tungstenite::Message::Close(_) => return Err("cdp connection closed".into()),
+                _ => {}
+            }
+        }
+    }
+
+    async fn evaluate(&mut self, expression: &str) -> Result<Value, String> {
+        let result = self.call("Runtime.evaluate", json!({
+            "expression": expression, "returnByValue": true, "awaitPromise": true
+        })).await?;
+        if let Some(exception) = result.get("exceptionDetails") {
+            return Err(format!("cdp evaluate: {exception}"));
+        }
+        Ok(result.pointer("/result/value").cloned().unwrap_or(Value::Null))
+    }
+}
+
+async fn http_get(port: u16, path: &str) -> Result<String, String> {
+    let client = crate::http::builder().no_proxy().timeout(Duration::from_millis(900)).build()
+        .map_err(|e| format!("debug http client: {e}"))?;
+    let response = client.get(format!("http://127.0.0.1:{port}{path}")).send().await
+        .map_err(|e| format!("debug endpoint request: {e}"))?;
+    if !response.status().is_success() {
+        return Err(format!("debug endpoint status {}", response.status()));
+    }
+    response.text().await.map_err(|e| format!("debug endpoint body: {e}"))
+}
+
+fn free_port() -> Result<u16, String> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("bind debug port: {e}"))?;
+    listener.local_addr().map(|a| a.port()).map_err(|e| format!("debug port addr: {e}"))
+}
+
+async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u32, max_height: u32) -> Result<FullPageShot, String> {
+    // 等调试端口就绪并取页面 websocket 地址
+    let mut ws_url: Option<String> = None;
+    for _ in 0..120 {
+        if let Ok(body) = http_get(port, "/json/list").await {
+            if let Ok(items) = serde_json::from_str::<Vec<Value>>(&body) {
+                let found = items.iter().find(|item| item.get("type").and_then(Value::as_str) == Some("page"))
+                    .or_else(|| items.first())
+                    .and_then(|item| item.get("webSocketDebuggerUrl").and_then(Value::as_str).map(str::to_string));
+                if let Some(url) = found {
+                    ws_url = Some(url);
+                    break;
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+    let ws_url = ws_url.ok_or_else(|| "chromium debug endpoint not ready".to_string())?;
+    let mut cdp = Cdp::connect(&ws_url).await?;
+    cdp.call("Emulation.setDeviceMetricsOverride", json!({
+        "width": width, "height": min_height.max(600), "deviceScaleFactor": scale, "mobile": false
+    })).await?;
+    let nav = cdp.call("Page.navigate", json!({"url": target})).await?;
+    if let Some(error) = nav.get("errorText").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        return Err(format!("navigate failed: {error}"));
+    }
+    // 等文档加载完成，再等布局/懒加载内容稳定
+    for _ in 0..160 {
+        if let Ok(value) = cdp.evaluate("document.readyState").await {
+            if value.as_str() == Some("complete") {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let height_expr = "Math.max(document.body ? document.body.scrollHeight : 0, document.documentElement ? document.documentElement.scrollHeight : 0, document.documentElement ? document.documentElement.offsetHeight : 0)";
+    let mut page_height = cdp.evaluate(height_expr).await.ok().and_then(|v| v.as_f64()).unwrap_or(600.0).max(1.0).ceil() as u32;
+    // 懒加载图片可能撑高页面：再量一次取较大值
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    if let Ok(v) = cdp.evaluate(height_expr).await {
+        if let Some(h) = v.as_f64() {
+            page_height = page_height.max(h.ceil().max(1.0) as u32);
+        }
+    }
+    // 像素预算：限制整页位图内存（约 24M 像素）
+    let pixel_cap = (24_000_000.0 / (f64::from(width) * scale * scale)).floor().max(600.0) as u32;
+    let capped = page_height.min(max_height).min(pixel_cap).max(min_height.min(max_height)).max(1);
+    let truncated = page_height > capped;
+    cdp.call("Emulation.setDeviceMetricsOverride", json!({
+        "width": width, "height": capped, "deviceScaleFactor": scale, "mobile": false
+    })).await?;
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let shot = cdp.call("Page.captureScreenshot", json!({
+        "format": "png", "fromSurface": true, "captureBeyondViewport": true
+    })).await?;
+    let data = shot.get("data").and_then(Value::as_str).ok_or_else(|| "captureScreenshot no data".to_string())?;
+    let png = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| format!("decode screenshot: {e}"))?;
+    Ok(FullPageShot { png, page_height, height: capped, width, truncated })
+}
+
+pub async fn capture(
+    html: Option<&str>, url: Option<&str>, width: u32, scale: f64,
+    min_height: u32, max_height: u32, timeout: Duration, cache_dir: &Path,
+) -> Result<FullPageShot, String> {
+    let small = width.clamp(200, 2000);
+    let scale = scale.clamp(1.0, 3.0);
+    let stamp = crate::util::random_hex(6);
+    let user_dir = cache_dir.join(format!("cdp-{stamp}"));
+    std::fs::create_dir_all(&user_dir).map_err(|e| format!("create cdp dir: {e}"))?;
+    let mut temp_html: Option<PathBuf> = None;
+    let target = if let Some(url) = url {
+        url.to_string()
+    } else {
+        let html = html.unwrap_or("");
+        let path = cache_dir.join(format!("cdp-shot-{stamp}.html"));
+        std::fs::write(&path, html.as_bytes()).map_err(|e| format!("write temp html: {e}"))?;
+        let target = url::Url::from_file_path(&path).map_err(|_| "bad html file url".to_string())?.to_string();
+        temp_html = Some(path);
+        target
+    };
+    let port = free_port()?;
+    let bin = std::env::var("ACUMEN2_CHROMIUM_BIN").unwrap_or_else(|_| "chromium-browser".into());
+    let mut command = tokio::process::Command::new(&bin);
+    command
+        .args(["--headless", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", "--disable-dev-shm-usage", "--mute-audio", "--remote-allow-origins=*"])
+        .arg(format!("--remote-debugging-port={port}"))
+        .arg(format!("--user-data-dir={}", user_dir.display()))
+        .arg("about:blank")
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .kill_on_drop(false);
+    #[cfg(unix)]
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        command.pre_exec(|| { libc::setsid(); Ok(()) });
+    }
+    let mut child = command.spawn().map_err(|e| format!("cannot run {bin}: {e}"))?;
+    let pid = child.id().unwrap_or(0) as i32;
+    let result = tokio::time::timeout(timeout, run_cdp(port, &target, small, scale, min_height, max_height)).await;
+    if pid > 0 {
+        unsafe { libc::kill(-pid, libc::SIGKILL); }
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+    let _ = std::fs::remove_dir_all(&user_dir);
+    if let Some(path) = temp_html { let _ = std::fs::remove_file(path); }
+    match result {
+        Ok(Ok(shot)) => Ok(shot),
+        Ok(Err(error)) => Err(error),
+        Err(_) => Err("cdp screenshot timed out".into()),
+    }
+}

@@ -1,31 +1,115 @@
 {
   "manifest_version": 1,
   "id": "sticker",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "display_name": "表情包",
   "summary": "引用图片或表情消息后提取原图并发送，支持 收/偷/存表情/表情转图片 指令与近期图片缓存",
   "tagline": "提取引用的表情图片",
   "section": "media",
   "rank": 30,
-  "keywords": ["表情包", "表情", "贴纸", "收", "偷", "存表情", "sticker"],
+  "keywords": [
+    "表情包",
+    "表情",
+    "贴纸",
+    "收",
+    "偷",
+    "存表情",
+    "sticker"
+  ],
   "commands": [
-    {"name": "收", "aliases": ["偷", "存表情"], "args": "", "note": "引用图片或表情消息后提取原图", "scope": "any", "prefix": true},
-    {"name": "表情转图片", "aliases": [], "args": "", "note": "引用图片或表情消息后提取原图", "scope": "any", "prefix": true}
+    {
+      "name": "收",
+      "aliases": [
+        "偷",
+        "存表情"
+      ],
+      "args": "",
+      "note": "引用图片或表情消息后提取原图",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "表情转图片",
+      "aliases": [],
+      "args": "",
+      "note": "引用图片或表情消息后提取原图",
+      "scope": "any",
+      "prefix": true
+    }
   ],
   "help_text": "引用一条带图片或表情的消息，再发 前缀+收（或 偷 / 存表情 / 表情转图片），机器人把原图提取发回当前会话。仅能读取机器人近期见过的图片消息。",
-  "protocol": {"min": 1, "max": 1},
-  "platform": {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]},
-  "permissions": ["send_message", "kv", "log"],
-  "features": ["sticker"],
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "kv",
+    "log"
+  ],
+  "features": [
+    "sticker"
+  ],
   "provides": [],
   "uses": [],
   "requires": [],
   "config": [
-    {"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "缓存图片并响应表情提取指令"},
-    {"key": "cache_limit", "label": "图片缓存条数", "kind": "int", "default": 100, "min": 10, "max": 200, "description": "持久化保留最近多少条带图片的消息"}
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "缓存图片并响应表情提取指令"
+    },
+    {
+      "key": "cache_limit",
+      "label": "图片缓存条数",
+      "kind": "int",
+      "default": 100,
+      "min": 10,
+      "max": 200,
+      "description": "持久化保留最近多少条带图片的消息"
+    }
   ],
   "subscriptions": [
-    {"hook": "pipeline", "topics": ["message.created"], "priority": 50}
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 50,
+      "filter": {
+        "command_only": true
+      }
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 50,
+      "filter": {
+        "media_any": [
+          "image"
+        ]
+      },
+      "observe": true
+    }
   ],
   "panels": [
     {
@@ -34,7 +118,13 @@
       "kind": "declarative",
       "description": "查看图片缓存与最近提取记录，可清空缓存",
       "actions": [
-        {"id": "clear_cache", "label": "清空图片缓存", "method": "clear_cache", "confirm": "", "dangerous": false}
+        {
+          "id": "clear_cache",
+          "label": "清空图片缓存",
+          "method": "clear_cache",
+          "confirm": "",
+          "dangerous": false
+        }
       ]
     }
   ],

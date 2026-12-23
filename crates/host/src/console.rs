@@ -290,6 +290,8 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
     };
     let satori = app.satori.snapshot();
     let workers = app.supervisor.snapshot();
+    let dispatch = app.metrics.snapshot();
+    let routing = app.index().summary();
     let errors = app.supervisor.errors();
     let logs = tail_logs(app, 60);
     let task_counts = app.db.query("SELECT COUNT(*), COALESCE(SUM(CASE WHEN active = 1 THEN 1 ELSE 0 END), 0) FROM tasks", &[])
@@ -320,6 +322,15 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
         "catalog": catalog,
         "satori": satori,
         "workers": workers,
+        "budget": {
+            "max_workers": app.max_workers,
+            "idle_ttl_ms": app.idle_ttl_ms,
+            "live_workers": app.supervisor.live_count(),
+            "observe_pending": app.observer.pending_total(),
+            "observe_timeout_ms": app.observer.timeout_ms,
+        },
+        "routing": routing,
+        "dispatch": dispatch,
         "worker_errors": errors,
         "update": cfg.update,
         "doctor": cached_doctor(&st),

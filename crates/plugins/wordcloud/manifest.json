@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "wordcloud",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "display_name": "词云",
   "summary": "按本群、跨群或某个人与时间范围读聊天记录，中文分词后生成 M3E 配色词云图",
   "tagline": "把群聊话题长成一张词云",
@@ -129,7 +129,21 @@
         "message.created"
       ],
       "priority": 45,
-      "filter": {}
+      "filter": {
+        "command_only": true
+      }
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 45,
+      "filter": {
+        "keywords_any": [
+          "词云"
+        ]
+      }
     }
   ],
   "panels": [],

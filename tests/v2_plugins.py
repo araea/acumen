@@ -121,6 +121,17 @@ class SiteHandler(BaseHTTPRequestHandler):
             html = "<!doctype html><html><head><meta charset=utf-8><style>body{margin:0;background:#e8eefc;font-family:sans-serif;padding:32px}h1{color:#24389c}p{font-size:20px}</style></head><body><h1>截图测试页面</h1><p>网页截图应当出现这段文字与浅蓝背景。</p></body></html>"
             self._send(200, html, "text/html; charset=utf-8")
             return
+        if path == "/page-tall":
+            blocks = "".join(f'<div style="box-sizing:border-box;height:80px;background:hsl({(i*37)%360},68%,58%);padding:8px;font-size:22px">区块 {i} 长页</div>' for i in range(44))
+            html = '<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0}</style></head><body>' + blocks + '</body></html>'
+            self._send(200, html, "text/html; charset=utf-8")
+            return
+        if path == "/page-noise":
+            stripes = "".join(f'<span style="display:inline-block;width:16px;height:16px;background:hsl({(i*47)%360},72%,{40+(i%5)*8}%)"></span>' for i in range(240))
+            text = "".join(f'<p style="margin:2px;font-size:15px;color:#{((i*131)%0xffffff):06x}">第 {i} 行：截图压缩降质测试 abcdefghijklmnopqrstuvwxyz 0123456789</p>' for i in range(48))
+            html = '<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0;background:#f4f1ea}</style></head><body>' + stripes * 4 + text + '</body></html>'
+            self._send(200, html, "text/html; charset=utf-8")
+            return
         if path == "/api/report":
             self._send(200, SITE.get("report", {"report": {"orders": [], "deliveries": []}}))
             return
@@ -260,7 +271,7 @@ def main():
             pkgs[folder] = out
         for folder, _, _, feature in PLUGINS:
             res = json.loads(base.ac2("install", pkgs[folder], root=root).stdout)
-            base.ok(f"install.{folder}", res.get("changed") and res.get("version") == "2.0.1", res)
+            base.ok(f"install.{folder}", res.get("changed") and res.get("version") == "2.1.0", res)
 
         cfg = 'command_prefix = ["!"]\n\n[[bots]]\nid = "mock1"\nenabled = true\nprotocol = "satori"\nurl = "http://127.0.0.1:%d"\ntoken = "devtoken"\n\n[console]\nenabled = true\nport = %d\ndev_assets = "%s"\n' % (
             mock_port, console_port, str(ROOT / "res/console-v2"))
@@ -959,6 +970,38 @@ def main():
         base.send_event(mock_port, "g-web-ignore", "http://ignore.test/page", user="u1", message_id="web-ignore-1")
         time.sleep(0.5)
         base.ok("webshot.ignored_domain_skipped", not base.outbox_items(mock_port, "g-web-ignore"), base.outbox_items(mock_port, "g-web-ignore"))
+        # 整页截图：CDP 量高 + 按 slice_height 切片，实际高度超出单屏
+        def png_size(path):
+            raw = Path(path).read_bytes()
+            if raw[:4] == bytes([137, 80, 78, 71]) and raw[12:16] == b"IHDR":
+                return struct.unpack(">II", raw[16:24])
+            return (0, 0)
+        shot_dir = root / "data/plugins/webshot/out/shot"
+        cfg_plugin("webshot", {"enabled": True, "full_page": True, "viewport_width": 480, "slice_height": 1200,
+                               "max_height": 30000, "max_image_kb": 2500, "quality": 80, "timeout_seconds": 30,
+                               "ignore_domains": ["ignore.test"], "manual_channels": [], "dedup_window_seconds": 600,
+                               "block_walled_sites": True, "skip_official_bots": True, "allow_private_hosts": True})
+        before_tall = set(shot_dir.glob("shot-*")) if shot_dir.exists() else set()
+        base.send_event(mock_port, "g-web-tall", f"!截图 {site}/page-tall", user="u1", message_id="web-tall-1")
+        ok_tall = base.wait_until(lambda: any("p03.png" in m.get("content", "") for m in base.outbox_items(mock_port, "g-web-tall")), 30)
+        new_tall = sorted(set(shot_dir.glob("shot-*")) - before_tall) if shot_dir.exists() else []
+        dims_tall = [png_size(f) for f in new_tall]
+        base.ok("webshot.fullpage_sliced", bool(ok_tall) and len(new_tall) == 3 and all(f.suffix == ".png" for f in new_tall), (bool(ok_tall), [f.name for f in new_tall]))
+        base.ok("webshot.fullpage_dimensions", len(dims_tall) == 3 and all(w == 480 for w, _ in dims_tall)
+                and sum(h for _, h in dims_tall) == 3520 and all(0 < h <= 1200 for _, h in dims_tall), dims_tall)
+        # 压缩降质：PNG 超预算时自动转 JPEG 压到 max_image_kb 内
+        cfg_plugin("webshot", {"enabled": True, "full_page": True, "viewport_width": 480, "slice_height": 1400,
+                               "max_height": 30000, "max_image_kb": 60, "quality": 80, "timeout_seconds": 30,
+                               "ignore_domains": ["ignore.test"], "manual_channels": [], "dedup_window_seconds": 600,
+                               "block_walled_sites": True, "skip_official_bots": True, "allow_private_hosts": True})
+        before_noise = set(shot_dir.glob("shot-*")) if shot_dir.exists() else set()
+        base.send_event(mock_port, "g-web-noise", f"!截图 {site}/page-noise", user="u1", message_id="web-noise-1")
+        ok_noise = base.wait_until(lambda: any(".jpg" in m.get("content", "") for m in base.outbox_items(mock_port, "g-web-noise")), 30)
+        new_noise = sorted(set(shot_dir.glob("shot-*")) - before_noise) if shot_dir.exists() else []
+        base.ok("webshot.fullpage_compress_jpeg", bool(ok_noise) and len(new_noise) >= 1 and all(f.suffix == ".jpg" for f in new_noise),
+                (bool(ok_noise), [(f.name, f.stat().st_size) for f in new_noise]))
+        base.ok("webshot.fullpage_compress_budget", bool(new_noise) and all(f.stat().st_size <= 60 * 1024 for f in new_noise),
+                [(f.name, f.stat().st_size) for f in new_noise])
         # --- video_parse / song / oai / ambient ---
         cfg_plugin("video_parse", {
             "enabled": True, "max_size_mb": 1, "prefer_quality": 64, "send": "bubble",

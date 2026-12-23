@@ -1,33 +1,120 @@
 {
   "manifest_version": 1,
   "id": "essence",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "display_name": "群精华",
   "summary": "引用一条消息后加精或取消加精，查看本群精华列表，并提供声明式管理面板",
   "tagline": "群消息设精与查看",
   "section": "group",
   "rank": 42,
-  "keywords": ["加精", "精华", "设精华", "取消加精", "撤精", "essence"],
+  "keywords": [
+    "加精",
+    "精华",
+    "设精华",
+    "取消加精",
+    "撤精",
+    "essence"
+  ],
   "commands": [
-    {"name": "加精", "aliases": ["设精华"], "args": "", "note": "引用一条消息设为群精华", "scope": "group", "prefix": true},
-    {"name": "取消加精", "aliases": ["撤精"], "args": "", "note": "引用一条已加精消息移出精华", "scope": "group", "prefix": true},
-    {"name": "精华", "aliases": ["精华列表", "查看精华"], "args": "", "note": "查看本群精华列表", "scope": "group", "prefix": true}
+    {
+      "name": "加精",
+      "aliases": [
+        "设精华"
+      ],
+      "args": "",
+      "note": "引用一条消息设为群精华",
+      "scope": "group",
+      "prefix": true
+    },
+    {
+      "name": "取消加精",
+      "aliases": [
+        "撤精"
+      ],
+      "args": "",
+      "note": "引用一条已加精消息移出精华",
+      "scope": "group",
+      "prefix": true
+    },
+    {
+      "name": "精华",
+      "aliases": [
+        "精华列表",
+        "查看精华"
+      ],
+      "args": "",
+      "note": "查看本群精华列表",
+      "scope": "group",
+      "prefix": true
+    }
   ],
   "help_text": "在群里引用一条消息再发 前缀+加精 收进精华，发 前缀+取消加精 移出精华，发 前缀+精华 查看本群列表。配置 admins 非空时只允许这些账号操作。",
-  "protocol": {"min": 1, "max": 1},
-  "platform": {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]},
-  "permissions": ["send_message", "kv", "log"],
-  "features": ["essence"],
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "kv",
+    "log"
+  ],
+  "features": [
+    "essence"
+  ],
   "provides": [],
   "uses": [],
   "requires": [],
   "config": [
-    {"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "响应加精与精华指令"},
-    {"key": "admins", "label": "管理员", "kind": "list", "default": [], "description": "允许加精/取消加精的账号 ID；为空时不限制操作人"},
-    {"key": "max_items_per_group", "label": "每群上限", "kind": "int", "default": 100, "min": 1, "max": 500, "description": "每个群保留的精华记录条数上限"}
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "响应加精与精华指令"
+    },
+    {
+      "key": "admins",
+      "label": "管理员",
+      "kind": "list",
+      "default": [],
+      "description": "允许加精/取消加精的账号 ID；为空时不限制操作人"
+    },
+    {
+      "key": "max_items_per_group",
+      "label": "每群上限",
+      "kind": "int",
+      "default": 100,
+      "min": 1,
+      "max": 500,
+      "description": "每个群保留的精华记录条数上限"
+    }
   ],
   "subscriptions": [
-    {"hook": "pipeline", "topics": ["message.created"], "priority": 50}
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 50,
+      "filter": {
+        "command_only": true
+      }
+    }
   ],
   "panels": [
     {
@@ -36,7 +123,13 @@
       "kind": "declarative",
       "description": "查看各群精华记录与操作人，可清空全部记录",
       "actions": [
-        {"id": "clear_all", "label": "清空全部精华记录", "method": "clear_all", "confirm": "清空", "dangerous": true}
+        {
+          "id": "clear_all",
+          "label": "清空全部精华记录",
+          "method": "clear_all",
+          "confirm": "清空",
+          "dangerous": true
+        }
       ]
     }
   ],

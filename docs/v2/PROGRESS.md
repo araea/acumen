@@ -1,65 +1,63 @@
-# 知微 Acumen 2.0 迁移进度
+# 知微 Acumen 2.x 进展（2.1.0）
 
-更新时间：2026-12-23。工作区 ~/dev/araea/acumen（已推送至 GitHub master），版本 2.0.1 已发布（TUF 隔离仓 + GitHub Release + 离线包；在线隔离实例验证通过），生产 ~/dev/acumen（1.167.0）仍未切换。
+更新时间：2026-12-23。工作区 ~/dev/araea/acumen（master，2.0.1 b52ca56 之后推进到 2.1.0）；生产 ~/dev/acumen（1.167.0）仍在切换前。
 
-## 总体进度：业务迁移完成，验收通过
+## 总体进度：约 93%
 
-- 28 个签名业务插件全部完成迁移与隔离端到端：
-  - 原有 13 个：echo、repeater、ai_news、help、gles、welcome、keyword_guard、anti_recall、stats、channel_info、group_title、essence、sticker。
-  - 前轮新迁 11 个：recall、autoreply、live_remind、media、image_split、gif、lurker、wordcloud、qr_scan、markdown、webshot。
-  - 本轮补迁 4 个：video_parse、song、oai、ambient。迁移器 28 项全部标为 migrated，无 preserved_unmigrated 业务段；管理面 ctl/logger/recorder/restart/meta_filter 归宿主内置，phone 通知由宿主 notify 覆盖。
-- 本轮新增与修正：
-  - video_parse：21 个视频站作品/短链路由与归一、卡片/正文链接提取、HEAD/GET 短链展开、消息内与历史去重（10 分钟/跨人 30 秒）、yt-dlp 取片（Cookie、大小/时长/清晰度、超时）、ffmpeg 兜底转封装、MP4 校验、视频气泡/文件/双发、顺序间隔、任务目录自动清理、手动「取片」指令与无效链接提示；web 截图插件自动跳过视频站链接避免抢占。
-  - song：B 站搜索接口（buvid3 Cookie 领取与失败重试）、候选时长过滤、可选 OpenAI 兼容模型挑歌与编号解析、经 video_parse 服务取片、引用视频经宿主下载与 ffmpeg 抽取 m4a（流拷贝失败回退 aac）、成功/失败与无引用提示。
-  - oai：兼容旧 config.json 房间与历史（默认值升级与内置房间种子）、建房/删房/列表、对话/重生/停止提示/复制/改名/描述/模型/思考/工具档位/提示词/历史查看编辑删除清空/导出、oai 接入与清除/换默认模型（密钥存插件数据目录 0600 config.json）、/% 模型列表、多供应商与官方地址/环境变量密钥解析、oai 服务 complete/status 供搭话复用、admins 与全量档门禁；服务调用超时上限提升到 180 s，http_request 超时上限同步 180 s。
-  - ambient：人格/档案/群规/语感文件种子与读取（保留旧数据覆盖）、每群滚动窗口持久化、判定模型打分与话量门槛换算、点名称呼/别名/@/搭话指令跳判定、冷却与小时限速、经 oai 服务发言；未知旧配置原样保留。
-  - ai_news：日报/周报/月报、模型榜、价格榜、额度重置命令在卡片开启时输出 M3E 文档卡片图，失败或空内容退回文字；原速报列表卡片与引用 0/序号区间取链保留。
-  - 宿主：默认插件 worker 上限按已装包数自适应（packages×2 夹在 16–128），避免 28 插件下列表/事件触发 LRU 频繁换载；新增 SIGKILL 断电恢复隔离演练。
-- 此前已完成并保留：回执失败重试与对账页、GLES 排序打印包合并与速查、lurker 资源专页、markdown/QR/wordcloud/GIF/图片切分、repeater 全媒体延迟复读与打断取消、ai_news 卡片与 AIHOT 指令、live_remind 轮询提醒等。
+- 核心架构与规模验收完成：路由索引、按需分发、观察队列、进程预算/单飞冷启动/排空换代、热路径 SQLite 索引、跨账号隔离、legacy 历史查询/幂等导入、webshot 整页切片与压缩降质、探针包与三套性能脚本、全部回归。
+- 2.1.0 发布与生产切换收尾（TUF/GitHub Release/隔离灰度、生产 migrate --plan/apply/verify）完成后可到 100%；oai/ambient 等高级能力仍为已知缺口（见下）。
 
-## 本轮验收（全部通过）
+## 2.1.0 已完成
 
-- cargo test --locked --workspace
-- scripts/v2/assert-boundaries.sh
-- tests/v2_page_size.py 1/1
-- tests/v2_e2e.py 58/58（新增 powerloss_written / host_restarts / satori_reconnects / state_intact / version_intact / serves_after_restart；迁移映射 28 项与 oai/ambient 数据复制断言）
-- tests/v2_features.py 57/57
-- tests/v2_plugins.py 243/243（新增 video_parse/song/oai/ambient 与 ai_news 文档卡共 55 项断言）
-- scripts/v2/ui_audit.mjs 19/19（隔离宿主安装 echo+oai 验证）
+- 路由与分发：SubscriptionFilter 增加 command_only、keywords_any、exclude_keywords、media_any、links_only、reply_only、mentions_self、platforms、logins、config_groups_key；订阅声明增加 observe。Index 按 hook→topic（精确/通配）分桶，命令表 HashMap + 非前缀最长匹配（首字符分桶）；索引随安装/禁用/热更/回滚/配置变更整对象原子替换。纯命令只投归属功能 + direct 条件命中功能；同功能去重、同步优先观察、消费短路、改写后重解析命令并重算候选（已调功能不重复）；sent 钩子走同一索引。
+- 观察队列：每功能有界 FIFO（ACUMEN2_OBSERVE_QUEUE 默认 256，单消费者保持功能内顺序），同功能同步调用前等待此前观察任务排空；满队列丢弃并计数/限频日志、超时 ACUMEN2_OBSERVE_TIMEOUT_MS 默认 30s 取消计数、不重试，默认 at-most-once；宿主关闭/停用/换代时观察任务按令牌失效计数。
+- 进程预算与调度：默认上限 min((packages×2).clamp(16,128), max(8,(MemAvailable_MiB-96)/10))，ACUMEN2_MAX_WORKERS / ACUMEN2_IDLE_TTL_MS 显式控制；ensure/init 预热/换代共用单飞闸合并并发冷启动；容量满只淘汰空闲 LRU（优先冷门，在途不淘汰）；换载/禁用/卸载/升级/退出登记 retiring 并排空在途 RPC（升级 30s、禁用/卸载 10s、退出 2s 兜底），排空期间旧代仍可完成回执/发送调用，令牌仍绑定旧代；init 预热计入预算；插件 stdin 关闭后快速退出，SIGKILL 宿主不遗留孤儿进程。
+- 观测：/api/state 新增 dispatch（候选/调用/排队/处理/路由耗时 p50–p99、观察入队/完成/失败/超时/丢弃、events_dropped 与原因、逐功能计数、最近 64 条 flows）、routing（generation、命令数、各 hook 路由数、init_features）与 budget（max_workers、idle_ttl_ms、live_workers、observe_pending、observe_timeout_ms）；worker 快照含 calls/start_reason/started_ms/idle_ms；宿主启动日志写 dispatch budget；唤醒/回收原因写日志。
+- 热路径索引修复：receipts 仅 op_id 索引导致每秒对账全表扫描持写锁，50k 回执时约 60–120ms 周期停顿；新增 receipts(status, created_at)、receipts(status, next_reconcile)、messages(login_id, group_id, timestamp)、messages(login_id, channel_id, timestamp)。同条件 queue_ms p95 30–45→1–2ms，端到端 p95 70–129→11–14ms。
+- 历史快照与跨账号隔离：acumen2 legacy status/query/import/verify 只读查看 data/legacy/bot.db、强制账号限定查询、SQLite ATTACH 分批幂等导入 messages（event_id=legacy:<platform>:<self_id>:<id>，login_id=platform:self_id）、按账号 count/sum/min/max 校验并记录 meta；history_query/stats_query/activity_query/text_corpus 追加 login_id=grant.login_id 过滤。
+- webshot 整页：宿主 screenshot 新增 full_page（CDP 导航、量 scrollHeight、min_height/max_height、24M 像素预算整页截取，原始 PNG 写 cache/full-*.png 返回 raw_path，宿主不依赖 image）；webshot 插件用 image crate 按 slice_height 切片（最多 8 片，超出自动放大每片覆盖全页）、PNG 超 max_image_kb 转 JPEG 逐级降质（15 步降到 35）、仍超则每档等比缩小 0.85（最多 5 档）；PNG 预算内保持单图 shot.png 与旧测试兼容；CDP 失败记录并回退单屏视口。
+- 测试与工具：新增 crates/probe-plugin（通用清单探针，支持回显/改写/延迟/观察/查询探针，兼容 2.0.1 旧宿主无 ACUMEN2_PACKAGE_DIR 回退）；tests/v2_routing.py（75 项）；scripts/v2/bench_scale.py（500 包分段、零命中、8 群、审计、支持基线模式与 --out）、bench_paired.py（交替配对验收）、bench_fanout.py（同步/观察高扇出饱和与过载）；mock-satori outbox 增加 offset 增量读取。
 
-## 明确降级、缺口与未验证（如实记录）
+## 本轮验收证据（全部通过）
 
-- video_parse：以 yt-dlp 作为所有平台取片后端，未复刻 1.x 的 B 站原生 API 清晰度编排、抖音/快手原生页面解析与 egress 出网闸；宿主单文件上限 64 MiB（配置上限夹到 64）；短链展开依赖 HEAD/GET 的 Location；真实 B 站/抖音/YouTube 风控与地域限制未在线验证。
-- song：模型挑歌需在插件配置 llm_api_base/llm_api_key 才能启用，否则退回相关度最高候选；只接 B 站搜索，未在线验证登录墙/限流；导出音频只接受可直接下载的 http(s) 视频地址，单文件受宿主 64 MiB 限制，ffmpeg 需存在。
-- oai：回复为纯文本，未迁出 1.x 的 M3E 卡片图渲染、联网搜索/网页抓取、终端/文件/群聊工具执行与内置 agent 工具链、长文本多页卡片、语音转写、图像/音乐/视频生成、MJ 放大、收件箱、提醒、面板页与生成中打断/追加；工具档位只记录不执行；模型切换与思考档位透传 reasoning_effort。
-- ambient：只迁核心搭话（窗口/判定/点名/限速/人格文件）；未迁出 1.x 的世界模拟（作息/身体/激素/病/天气/钱包/关系）、情绪与心思、复盘学习、群管动作、语音与图片理解、高峰计价模型、定时扫群与自适应节拍、管理面板；配置键保留不生效。
-- webshot：仍为单屏视口截图（高度夹在 600–3000），不支持整页滚动拼接、切片或体积降质；allow_private_hosts 不绕过宿主私网拦截。
-- GLES：已具备工作台待出库拉取、原单/速查合并包、上次重发与筛选；打印 App 本机目录出纸状态联动与新单自动附送/完整滚动长图速查未在 2.0 复刻，现以手动排序打印与工作台接口为准。
-- 故障与规模：真实 16 KiB 页设备装载运行、真实息屏长时功耗与唤醒次数、真实 QQ/微信线上高并发与限流、10 万级历史迁移耗时未测；外部平台（AIHOT/B 站/抖音/YouTube）仅本地模拟端验证，未在线验证真实限流与登录墙。
-- 发布与灰度：已完成 2.0.1 版本号/清单/CHANGELOG 更新，提交 74894a2 并推送 GitHub master；GitHub Release v2.0.1 已附签名离线包（acumen2-2.0.1-termux-aarch64.gz）、离线安装集合与 TUF 仓库同签名备源；TUF 不可变 targets 先上传、3.targets/3.snapshot 版本化元数据确认后最后原子切换 timestamp（服务器 timestamp version=3，targets 31 条：28 个 2.0.1 + 3 个历史 2.0.0 不可变备查），控制台资源 2.0.1 原子切换并保留 console/2.0.0 隔离；在线隔离实例通过 https://120.26.241.127/bot-updates/acumen-v2/ 执行 update check/catalog/apply 安装 echo、oai 2.0.1 成功，28 个离线包安装验证版本一致。生产 1.x 未切换，切换命令见下节。
+- cargo test --locked --workspace：通过（0 failed）
+- scripts/v2/assert-boundaries.sh：通过（默认只构建 acumen-host，宿主依赖图无业务插件与 image/plop 等重媒体库）
+- tests/v2_page_size.py：1/1
+- tests/v2_features.py：57/57
+- tests/v2_plugins.py：247/247（新增 webshot.fullpage_sliced / fullpage_dimensions 480×1200+1200+1120 / fullpage_compress_jpeg 55,661B≤60KiB / fullpage_compress_budget）
+- tests/v2_e2e.py：58/58（含 SIGKILL 断电恢复、迁移数据复制、TUF 回退拒绝、锁版/回滚）
+- tests/v2_routing.py：75/75（冷启动单飞、命令/关键词/媒体/改写/消费短路/sent、观察饱和/超时/不重试/顺序、预算淘汰与在途保护、空闲回收重启、init 预热、升级/禁用/回滚路由一致与在途回复、legacy 导入/校验/幂等/账号隔离、运行中跨账号查询隔离）
+- scripts/v2/ui_audit.mjs：19/19（版本号同步 2.1.0 后待最终复验）
+- 规模验收：见 docs/v2/PERFORMANCE.md 与 docs/v2/paired-results.json、scale-results.json、scale-baseline.json、baseline-audit.json、fanout-results.json、scale-results-samples.json。
+
+## 关键实测摘要
+
+- 固定命中 2 个（交替配对，5 轮×1000 条，100 条/秒）：对照 2 包 p95 13.613ms，500 启用 p95 14.022ms，增量 0.409ms ≤ max(1.361ms, 2ms)；每轮调用/候选 2000/2000、缺失 0、重复 0；无关插件调用/唤醒/trace 0。
+- 分段 2 包 / 已装500仅启用2 / 100 / 300 / 500：单群 p95 12.95 / 13.64 / 13.30 / 14.18 / 13.80ms；8 群 18.31 vs 18.10ms；零命中候选 0、路由 p95 0.042–0.045ms；常驻 worker 恒 2、回收 0、唤醒 2；PSS 24.5MB→31.2MB（500 份清单/索引）；宿主启动 404→608ms；冷启动首条命中 48.5→102.5ms。
+- 2.0.1 原版对照（b52ca56 保存二进制 + 同批探针）：500 启用单条完整处理冷 11,892.5ms / 暖 11,306.2ms（调用全部 500 插件、500 行 trace、128 worker、PSS 311MB）→ 2.1.0 13.8ms p95（2 次调用、2 worker、PSS 31.2MB）：约 116–819 倍。
+- 高扇出：同步 N=0/16/64 p95 8.4/29.9/444.1ms；N=128 超过预算 128 触发 53 次回收/181 次唤醒，p95 25.4s；同步 N=200（预算128）p50 5.6s/438 回收。观察 N=0/50/200（预算256）主链路 p95 14.4/25.3/47.2ms，观察入队 0/2500/10000 全部完成（0 丢弃），N=200 PSS 485MB；观察 N=200 预算 32：1381 唤醒/1352 回收、10050 调用只完成 6362、33/50 回显收到（预算过小抖动）。
+
+## 明确缺口与降级（如实记录，后续补齐路径）
+
+- oai：仍为房间对话/多供应商/模型列表/oai.complete 服务与纯文本回复。未迁：联网搜索/网页抓取、带权限与审计的工具执行沙箱（终端/文件/群聊工具）、M3E 卡片图与长文分页、语音转写/视觉理解、图像/音乐/视频生成、MJ 放大、收件箱/提醒/面板/打断追加。缺口前期能力需宿主通用工具沙箱、媒体适配层与搜索/抓取服务，再接回插件与配置。
+- ambient：仅人格/档案/群规/语感文件、滚动窗口、判定/点名/别名/@/搭话指令、冷却与小时限速、oai 服务发言。未迁：世界模拟（作息/身体/激素/病/天气/钱包/关系）、情绪与心思、复盘学习、群管动作、语音图片理解、高峰计价模型、定时扫群、管理面板。
+- video_parse：yt-dlp 作为所有平台取片后端，未复刻 1.x 的 B 站原生 API 清晰度编排、抖音/快手原生解析与 egress 出网闸；单文件上限 64MiB；真实平台风控/登录墙未在线验证。
+- song：仅 B 站搜索 + 可选 LLM 挑歌（需插件配置） + 经 video_parse 取片/宿主下载 + ffmpeg 抽 m4a；未迁 B 站登录与更多音源；真实登录墙/限流未在线验证。
+- autoreply：合并转发仍为顺序文本/分段发送，未复刻合并转发电商气泡（需平台合包协议验证）。
+- GLES：具备工作台待出库拉取、PDF 原单/速查合并打印与筛选重发；打印 App 本机目录状态联动、新单自动附送与完整滚动长图速查未复刻。
+- oai/ambient 等与真实外部服务（AIHOT/B 站/抖音/YouTube/LLM 供应商）只经本地模拟端验证；真实 16KiB 页设备、息屏长时功耗与唤醒次数、真实 QQ/微信线上高并发与风控、10 万级历史数据迁移耗时未在真机条件验证。
+- webshot 整页：已按视口整页截取 + 固定高度切片；未在旧 1.x 的文本行盒缝隙避让算法上逐行对齐（当前为等分/最多 8 片放大切片），超长页到 max_height 或像素预算后的截断只在日志声明。
 
 ## 风险与限制
 
-- recall 的 sent 钩子以短期 grant 通知订阅者；跨群广播发送时 grant 渠道为目标渠道；多登录隔离按 login|channel|trigger 入库。
-- autoreply 合并转发降级为顺序文本发送，未复刻合并气泡。
-- oai 密钥只保存在插件数据目录的 0600 config.json；配置表单中的 providers 与指令接入的 local_providers 以 local 优先。
-- 多插件同处 pipeline 时事件依次穿过订阅者；默认 worker 上限已自适应，但极低上限环境变量仍可能触发 LRU 换载。
+- recall sent 钩子以短期 grant 通知；跨群广播 grant 渠道为目标渠道；多登录按 login|channel|trigger 入库。
+- oai 密钥只存插件数据目录 0600 config.json；配置表单 providers 与指令接入 local_providers local 优先。
+- 观察订阅为 at-most-once；满队列丢弃新任务并显式计数/限频日志，不阻塞主链路、不重试（避免重复副作用）；需要对每条事件可靠投递的业务应使用同步订阅或自行持久队列。
+- 进程预算默认按已装包数与 MemAvailable 收紧；实际仅热命中插件常驻；high fanout 同步订阅超过预算会进入冷启动/回收抖动（属容量上限，需合并插件或提高 ACUMEN2_MAX_WORKERS）。
+- SQLite 保持 WAL + synchronous=NORMAL；回执对账/历史查询/统计/语料均按 login_id 隔离；legacy 导入为可中断分批插入，重复执行只补新行。
+- 迁移后 Satori 模块连接：旧配置 bots 使用 module=satori_qq/satori_wx 且未写 url 时迁移器列为冲突并仅保留 legacy_bots_raw，生产切换前需把本机模块的端口/令牌写入新实例 bots（端口/令牌不入库）。
 
-## 发布与灰度清单（全部验收通过后执行）
+## 发布与生产切换（收尾中）
 
-1. 工作区干净且与 HEAD 一致；更新版本与 CHANGELOG。
-2. 提交并推送到 GitHub master；构建 28 包 + 验签控制台资源（scripts/v2/build_all.sh）。
-3. 发布 TUF 不可变包、版本化元数据后原子切 timestamp 到阿里云隔离目录 /var/www/bot-updates/acumen-v2/（scripts/v2/publish_repo.py bot），保留 GitHub 同签名备源与离线包；隔离旧 latest 与旧版离线包。
-4. 如需 GitHub Release，按版本创建并附工件。
-5. SSH 灰度部署到隔离实例并用在线验证（列表/状态/echo/回滚）确认；生产 ~/dev/acumen 1.167.0 仍最后切换。
-
-## 生产切换命令（未执行，需在确认窗口手动运行）
-
-    cd ~/dev/araea/acumen
-    ./target/release/acumen2 migrate --from ~/dev/acumen --plan
-    ./target/release/acumen2 migrate --apply <计划ID> --root ~/dev/acumen2 --stop-old
-    ./target/release/acumen2 update settings --root ~/dev/acumen2 --repo https://120.26.241.127/bot-updates/acumen-v2
-    ./target/release/acumen2 update apply --root ~/dev/acumen2
-    ./target/release/acumen2 serve --root ~/dev/acumen2
-
-恢复/回退：保留原 1.x 目录与迁移前备份；2.0 侧可 acumen2 migrate --rollback --root ~/dev/acumen2（需先停 2.0 宿主），或直接用备份 data/legacy/ 与 backups/pre-migration-<计划ID>/。
+- 版本号/清单/workspace 已升到 2.1.0（28 包）；CHANGELOG/README/PACKAGES/MIGRATION/PERFORMANCE 已更新。
+- 待执行：提交并推送 master → scripts/v2/build_all.sh → 合并服务器已有 TUF 元数据与不可变 targets 后发布 acumen-v2 仓并原子切 timestamp → 控制台资源 console/2.1.0 原子发布 → GitHub Release v2.1.0（host gz、离线集合、TUF 备源、SHA256SUMS）→ 隔离实例在线 update check/apply 验证 → 生产 ~/dev/acumen 1.167.0 migrate --plan（核对备份/历史/配置/插件差异与回退）→ 在确认窗口停旧进程迁移到 ~/dev/acumen2 并 verify/启动/e2e 冒烟；异常按演练回退。

@@ -126,17 +126,141 @@ async fn claim_dedup(ctx: &PluginContext, cfg: &Value, login: &str, channel: &st
     true
 }
 
+fn png_bytes(image: &image::DynamicImage) -> Result<Vec<u8>, String> {
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut cursor, image::ImageFormat::Png).map_err(|e| format!("编码 PNG 失败：{e}"))?;
+    Ok(cursor.into_inner())
+}
+
+fn jpeg_bytes(image: &image::DynamicImage, quality: u8) -> Result<Vec<u8>, String> {
+    use image::ImageEncoder;
+    let rgb = image.to_rgb8();
+    let mut out = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(20, 95));
+    encoder.write_image(rgb.as_raw(), rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8).map_err(|e| format!("编码 JPEG 失败：{e}"))?;
+    Ok(out)
+}
+
+fn part_path(base: &str, part: usize, total: usize, ext: &str) -> String {
+    let file_start = base.rfind('/').map(|v| v + 1).unwrap_or(0);
+    let ext_dot = base.rfind('.').filter(|idx| *idx > file_start);
+    if total <= 1 {
+        if base.to_ascii_lowercase().ends_with(&format!(".{ext}")) { return base.to_string(); }
+        let stem = match ext_dot { Some(idx) => &base[..idx], None => base };
+        return format!("{stem}.{ext}");
+    }
+    let stem = match ext_dot { Some(idx) => &base[..idx], None => base };
+    format!("{stem}-p{:02}.{ext}", part + 1)
+}
+
+fn encode_part(image: &image::DynamicImage, quality: u8, budget: usize) -> Result<(Vec<u8>, &'static str, &'static str), String> {
+    let mut current = image.clone();
+    for attempt in 0..5 {
+        let png = png_bytes(&current)?;
+        if png.len() <= budget {
+            return Ok((png, "png", "image/png"));
+        }
+        let mut q = quality.clamp(20, 95);
+        let jpeg = loop {
+            let jb = jpeg_bytes(&current, q)?;
+            if jb.len() <= budget || q <= 35 {
+                break jb;
+            }
+            q = q.saturating_sub(15).max(35);
+        };
+        if jpeg.len() <= budget {
+            return Ok((jpeg, "jpg", "image/jpeg"));
+        }
+        if attempt == 4 {
+            eprintln!("[webshot] JPEG q=35 缩到第 5 档仍有 {} KB，超过预算 {} KB，按当前结果发送", jpeg.len() / 1024, budget / 1024);
+            return Ok((jpeg, "jpg", "image/jpeg"));
+        }
+        // 极端噪声页在最低质量仍超预算时逐档等比缩小（每档 0.85），直到预算内或用尽 5 档
+        let nw = ((current.width() as f64) * 0.85).round().max(96.0) as u32;
+        let nh = ((current.height() as f64) * 0.85).round().max(96.0) as u32;
+        current = current.resize(nw, nh, image::imageops::FilterType::Triangle);
+    }
+    Err("截图编码失败".into())
+}
+
 async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<&str>, stamp: u128, idx: usize) -> Result<(), String> {
     let width = cfg_u64(cfg, "viewport_width", 1280).clamp(320, 1920) as u32;
-    let max_h = cfg_u64(cfg, "max_height", 30000).clamp(600, 3000);
-    let slice_h = cfg_u64(cfg, "slice_height", 1800).clamp(600, 3000);
-    let height = max_h.min(slice_h) as u32;
+    let max_h = cfg_u64(cfg, "max_height", 30000).clamp(600, 30000) as u32;
+    let slice_h = cfg_u64(cfg, "slice_height", 1800).clamp(600, 12000) as u32;
     let scale = cfg.get("device_scale_factor").and_then(Value::as_f64).unwrap_or(1.0).clamp(1.0, 3.0);
     let timeout_secs = cfg_u64(cfg, "timeout_seconds", 30).clamp(5, 40);
+    let full_page = cfg_bool(cfg, "full_page", true);
     let rel = format!("out/shot/shot-{stamp}-{idx}.png");
-    let dir = ctx.data_dir().join("out/shot");
+    let data_dir = ctx.data_dir();
+    let dir = data_dir.join("out/shot");
     let _ = std::fs::create_dir_all(&dir);
     prune_files(&dir);
+    if full_page {
+        let max_kb = cfg_u64(cfg, "max_image_kb", 2500).clamp(50, 20000);
+        let quality = cfg_u64(cfg, "quality", 80).clamp(20, 100) as u8;
+        let height_floor = max_h.min(slice_h);
+        let params = json!({
+            "url": url, "width": width, "height": height_floor, "min_height": height_floor,
+            "max_height": max_h, "scale": scale, "path": rel, "timeout_ms": timeout_secs * 1000,
+            "full_page": true,
+        });
+        match ctx.call_timeout("screenshot", params, timeout_secs * 1000 + 8000).await {
+            Ok(shot) if shot.get("ok").and_then(Value::as_bool) == Some(true) => {
+                let raw_rel = shot.get("raw_path").and_then(Value::as_str).unwrap_or("");
+                if raw_rel.is_empty() || !acumen_proto::safe_relative_path(raw_rel) {
+                    return Err("截图服务返回了非法缓存路径".into());
+                }
+                let raw_path = data_dir.join(raw_rel);
+                let raw_data = std::fs::read(&raw_path).map_err(|e| format!("读取整页截图失败：{e}"))?;
+                let _ = std::fs::remove_file(&raw_path);
+                let full = image::load_from_memory(&raw_data).map_err(|e| format!("解码整页截图失败：{e}"))?;
+                let img_w = full.width();
+                let img_h = full.height();
+                let slice_px = if slice_h > 0 { (slice_h as f64 * scale).round().max(1.0) as u32 } else { 0 };
+                let max_slices = 8usize;
+                let mut spans: Vec<(u32, u32)> = Vec::new();
+                if slice_px > 0 && img_h > slice_px {
+                    let needed = (img_h + slice_px - 1) / slice_px;
+                    let effective = if needed as usize > max_slices { ((img_h as f64) / max_slices as f64).ceil() as u32 } else { slice_px };
+                    let mut top = 0u32;
+                    while top < img_h {
+                        let bottom = (top + effective).min(img_h);
+                        spans.push((top, bottom));
+                        top = bottom;
+                    }
+                } else {
+                    spans.push((0, img_h));
+                }
+                if shot.get("truncated").and_then(Value::as_bool) == Some(true) {
+                    ctx.log("info", &format!("webshot page truncated at max_height (page {}px) for {url}", shot.get("page_height").and_then(Value::as_u64).unwrap_or(0)));
+                }
+                let total = spans.len();
+                let budget = max_kb as usize * 1024;
+                for (part_idx, (top, bottom)) in spans.iter().enumerate() {
+                    let cropped = full.crop_imm(0, *top, img_w, bottom - top);
+                    let (bytes, ext, mime) = encode_part(&cropped, quality, budget)?;
+                    let rel_part = part_path(&rel, part_idx, total, ext);
+                    if !acumen_proto::safe_relative_path(&rel_part) {
+                        return Err("生成的切片路径不安全".into());
+                    }
+                    let dest = data_dir.join(&rel_part);
+                    if let Some(parent) = dest.parent() { let _ = std::fs::create_dir_all(parent); }
+                    std::fs::write(&dest, &bytes).map_err(|e| format!("写入截图失败：{e}"))?;
+                    let single_name = if ext == "png" { "shot.png" } else { "shot.jpg" };
+                    let actual_name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("shot.png");
+                    let name = if total == 1 { single_name } else { actual_name };
+                    let q = if part_idx == 0 { quote } else { None };
+                    ctx.send_image(&rel_part, name, mime, None, q).await.map_err(|e| e.to_string())?;
+                }
+                return Ok(());
+            }
+            Ok(_) => return Err("截图服务未返回成功".into()),
+            Err(error) => {
+                ctx.log("warn", &format!("webshot full_page failed, falling back to single viewport: {error}"));
+            }
+        }
+    }
+    let height = max_h.min(slice_h);
     let shot = ctx.screenshot_url(url, width, height, scale, &rel, timeout_secs * 1000).await.map_err(|e| e.to_string())?;
     if shot.get("ok").and_then(Value::as_bool) != Some(true) {
         return Err("截图服务未返回成功".into());

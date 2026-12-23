@@ -1,12 +1,84 @@
 use crate::app::{App, Grant};
 use crate::db::SqlVal;
+use crate::dispatch::{FlowRecord, Metrics};
 use crate::event::InboundEvent;
+use crate::index::{Candidate, CommandMatch, EventFacts, Index};
 use acumen_proto::ProtoError;
 use acumen_sdk::{Actor, EventAction, EventEnvelope, EventResult, ParsedCommand};
 use serde_json::{Value, json};
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 use tokio::sync::mpsc;
+
+pub fn event_timeout_ms() -> u64 {
+    static TIMEOUT: OnceLock<u64> = OnceLock::new();
+    *TIMEOUT.get_or_init(|| {
+        std::env::var("ACUMEN2_EVENT_TIMEOUT_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(20_000).clamp(100, 180_000)
+    })
+}
+
+struct FlowBuilder {
+    event_id: String,
+    topic: String,
+    hooks: Vec<String>,
+    candidates: usize,
+    sync_calls: usize,
+    observe_enqueued: usize,
+    features: Vec<String>,
+    observe_features: Vec<String>,
+    queue_ms: u64,
+    route_us: u64,
+    handler_ms: u64,
+    started_ms: u64,
+    outcome: String,
+}
+
+impl FlowBuilder {
+    fn new(event: &InboundEvent) -> Self {
+        let now = crate::util::now_ms();
+        Self {
+            event_id: event.event_id.clone(),
+            topic: event.topic.clone(),
+            hooks: Vec::new(),
+            candidates: 0,
+            sync_calls: 0,
+            observe_enqueued: 0,
+            features: Vec::new(),
+            observe_features: Vec::new(),
+            queue_ms: now.saturating_sub(event.received_at),
+            route_us: 0,
+            handler_ms: 0,
+            started_ms: now,
+            outcome: "continue".into(),
+        }
+    }
+
+    fn note_hook(&mut self, hook: &str) {
+        if !self.hooks.iter().any(|h| h == hook) {
+            self.hooks.push(hook.to_string());
+        }
+    }
+
+    fn finish(self, app: &App) {
+        let total_ms = crate::util::now_ms().saturating_sub(self.started_ms);
+        app.metrics.record_flow(FlowRecord {
+            event_id: self.event_id,
+            topic: self.topic,
+            hook: self.hooks.join("+"),
+            candidates: self.candidates,
+            sync_calls: self.sync_calls,
+            observe_enqueued: self.observe_enqueued,
+            features: self.features,
+            observe_features: self.observe_features,
+            queue_ms: self.queue_ms,
+            route_us: self.route_us,
+            handler_ms: self.handler_ms,
+            total_ms,
+            outcome: self.outcome,
+        });
+    }
+}
 
 impl App {
     pub fn start_pipeline(self: &Arc<App>) -> mpsc::Sender<InboundEvent> {
@@ -31,6 +103,7 @@ impl App {
                     if matches!(error, mpsc::error::TrySendError::Closed(_)) {
                         sessions.remove(&key);
                     } else {
+                        app.metrics.note_event_dropped("session_queue_full");
                         app.log_line("session event queue full; dropped event");
                     }
                 }
@@ -85,15 +158,31 @@ impl App {
     }
 
     pub async fn process_event(self: Arc<App>, mut event: InboundEvent) -> EventResult {
+        let mut flow = FlowBuilder::new(&event);
+        let result = self.clone().process_event_inner(&mut event, &mut flow).await;
+        match result.action {
+            EventAction::Consume => flow.outcome = "consume".into(),
+            EventAction::Stop => flow.outcome = "stop".into(),
+            EventAction::Continue => {}
+        }
+        flow.finish(&self);
+        result
+    }
+
+    async fn process_event_inner(self: &Arc<App>, event: &mut InboundEvent, flow: &mut FlowBuilder) -> EventResult {
         if event.topic == "message.created" {
             if let Some(group) = &event.group_id {
                 if !self.config.read().unwrap().global_filter.allows(group) {
+                    flow.outcome = "filtered".into();
                     return EventResult::default();
                 }
             }
-            match self.record_message(&event) {
+            match self.record_message(event) {
                 Ok(true) => {}
-                Ok(false) => return EventResult::default(),
+                Ok(false) => {
+                    flow.outcome = "duplicate".into();
+                    return EventResult::default();
+                }
                 Err(error) => self.log_line(&format!("record message failed: {error}")),
             }
             if event.is_self {
@@ -101,54 +190,144 @@ impl App {
             }
         }
         let index = self.index();
-        let mut command: Option<crate::index::CommandMatch> = if event.topic == "message.created" {
+        let mut command: Option<CommandMatch> = if event.topic == "message.created" {
             index.parse_command(&event.text)
         } else {
             None
         };
-        if event.topic == "message.created" && self.matcher.consume(&self, &event) {
-            for feature in index.candidates("receive", &event, command.as_ref()) {
-                self.supervisor.notify(&feature.feature, "event_consumed", json!({"event_id": event.event_id, "login_id": event.login_id, "channel_id": event.channel_id, "group_id": event.group_id}));
+        if event.topic == "message.created" && self.matcher.consume(self, event) {
+            flow.outcome = "matcher_consumed".into();
+            let routes = index.candidates("receive", event, command.as_ref());
+            for candidate in routes {
+                self.supervisor.notify(&candidate.feature, "event_consumed", json!({
+                    "event_id": event.event_id, "login_id": event.login_id,
+                    "channel_id": event.channel_id, "group_id": event.group_id
+                }));
             }
             return EventResult { action: EventAction::Consume, rewrite_text: None };
         }
-        for feature in index.candidates("receive", &event, command.as_ref()) {
-            match self.invoke_feature(&feature.feature, "receive", &event, command.as_ref()).await {
-                Ok(result) => {
-                    if let Some(text) = result.rewrite_text.clone() {
-                        event.text = text;
-                        command = index.parse_command(&event.text);
-                    }
-                    if !matches!(result.action, EventAction::Continue) {
-                        return result;
-                    }
-                }
-                Err(error) => self.log_line(&format!("receive hook {} failed: {error}", feature.feature)),
-            }
+        let result = self.run_hook(&index, "receive", event, &mut command, flow).await;
+        if !matches!(result.action, EventAction::Continue) {
+            return result;
         }
-        for feature in index.candidates("pipeline", &event, command.as_ref()) {
-            match self.invoke_feature(&feature.feature, "pipeline", &event, command.as_ref()).await {
+        self.run_hook(&index, "pipeline", event, &mut command, flow).await
+    }
+
+    async fn run_hook(
+        self: &Arc<App>, index: &Arc<Index>, hook: &str, event: &mut InboundEvent,
+        command: &mut Option<CommandMatch>, flow: &mut FlowBuilder,
+    ) -> EventResult {
+        let route_started = Instant::now();
+        let mut facts = EventFacts::from_event(event, index);
+        let mut list: Vec<Candidate> = index.candidates_with(hook, &facts, event, command.as_ref());
+        flow.route_us += route_started.elapsed().as_micros() as u64;
+        let mut invoked: HashSet<String> = HashSet::new();
+        let mut position = 0usize;
+        loop {
+            let mut picked: Option<Candidate> = None;
+            while position < list.len() {
+                let candidate = &list[position];
+                position += 1;
+                if invoked.contains(&candidate.feature) {
+                    continue;
+                }
+                picked = Some(candidate.clone());
+                break;
+            }
+            let Some(candidate) = picked else { break; };
+            let feature = candidate.feature;
+            invoked.insert(feature.clone());
+            flow.note_hook(hook);
+            flow.candidates += 1;
+            self.metrics.note_candidate(&feature);
+            if candidate.observe {
+                // 观察任务：无返回依赖，入有界异步队列；饱和显式丢弃计数，不阻塞主链路。
+                if self.observer.enqueue(self, &feature, hook, event, command.clone()) {
+                    flow.observe_enqueued += 1;
+                    flow.observe_features.push(feature);
+                }
+                continue;
+            }
+            // 同一功能此前排队的观察任务先完成，保持功能内事件顺序（跨功能仍并行）。
+            self.observer.flush(&feature).await;
+            flow.features.push(feature.clone());
+            flow.sync_calls += 1;
+            let started = Instant::now();
+            let outcome = self.invoke_feature(&feature, hook, event, command.as_ref(), event_timeout_ms()).await;
+            flow.handler_ms += started.elapsed().as_millis() as u64;
+            match outcome {
                 Ok(result) => {
                     if let Some(text) = result.rewrite_text.clone() {
                         event.text = text;
-                        command = index.parse_command(&event.text);
+                        *command = if event.topic == "message.created" { index.parse_command(&event.text) } else { None };
+                        let route_started = Instant::now();
+                        facts = EventFacts::from_event(event, index);
+                        list = index.candidates_with(hook, &facts, event, command.as_ref());
+                        flow.route_us += route_started.elapsed().as_micros() as u64;
+                        position = 0;
                     }
                     if !matches!(result.action, EventAction::Continue) {
                         return result;
                     }
                 }
-                Err(error) => self.log_line(&format!("pipeline {} failed: {error}", feature.feature)),
+                Err(error) => self.log_line(&format!("{hook} hook {feature} failed: {error}")),
             }
         }
         EventResult::default()
     }
 
-    pub async fn invoke_feature(self: &Arc<App>, feature: &str, hook: &str, event: &InboundEvent, command: Option<&crate::index::CommandMatch>) -> Result<EventResult, ProtoError> {
-        let index = self.index();
-        if !index.features.contains_key(feature) {
-            return Err(ProtoError::new("not_installed", format!("feature {feature} is not installed")));
+    fn build_envelope(
+        event: &InboundEvent, feature: &str, hook: &str, token: &str, worker: &crate::runtime::Worker,
+        command: Option<&CommandMatch>,
+    ) -> EventEnvelope {
+        let mut actor = event.actor.clone().unwrap_or_else(|| Actor {
+            user_id: event.user_id.clone(),
+            login_id: event.login_id.clone(),
+            platform: event.platform.clone(),
+            channel_id: event.channel_id.clone(),
+            group_id: event.group_id.clone(),
+            on_behalf_of: None,
+            call_chain: Vec::new(),
+        });
+        if actor.user_id.is_empty() {
+            actor.user_id = event.user_id.clone();
         }
-        let worker = self.supervisor.ensure(self, feature).await?;
+        if actor.call_chain.is_empty() {
+            actor.call_chain.push(format!("event:{}", event.event_id));
+        }
+        let parsed = command.filter(|c| c.feature == feature).map(|c| ParsedCommand {
+            name: c.name.clone(), args: c.args.clone(), used: c.used.clone(), prefix: c.prefix.clone(),
+        });
+        EventEnvelope {
+            event_id: event.event_id.clone(), token: token.to_string(), topic: event.topic.clone(),
+            plugin_id: worker.package_id.clone(), feature: feature.to_string(), hook: hook.to_string(),
+            generation: worker.generation, platform: event.platform.clone(), adapter: event.adapter.clone(),
+            self_id: event.self_id.clone(), login_id: event.login_id.clone(), channel_id: event.channel_id.clone(),
+            group_id: event.group_id.clone(), user_id: event.user_id.clone(), message_id: event.message_id.clone(),
+            text: event.text.clone(), reply_to: event.reply_to.clone(), segments: event.segments.clone(),
+            payload: event.raw.clone(), command: parsed, actor: Some(actor),
+            timestamp: event.timestamp, received_at: event.received_at,
+            invoked_at: crate::util::now_ms(),
+        }
+    }
+
+    pub async fn invoke_feature(
+        self: &Arc<App>, feature: &str, hook: &str, event: &InboundEvent,
+        command: Option<&CommandMatch>, timeout_ms: u64,
+    ) -> Result<EventResult, ProtoError> {
+        let index = self.index();
+        match index.features.get(feature) {
+            None => return Err(ProtoError::new("not_installed", format!("feature {feature} is not installed"))),
+            Some(entry) if !entry.enabled => return Err(ProtoError::new("disabled", format!("feature {feature} is disabled"))),
+            Some(_) => {}
+        }
+        let worker = match self.supervisor.ensure(self, feature).await {
+            Ok(worker) => worker,
+            Err(error) => {
+                self.metrics.note_call_error(feature, error.code == "timeout");
+                return Err(error);
+            }
+        };
         let mut actor = event.actor.clone().unwrap_or_else(|| Actor {
             user_id: event.user_id.clone(),
             login_id: event.login_id.clone(),
@@ -182,23 +361,27 @@ impl App {
             allowed_targets: Vec::new(),
             created_at: crate::util::now_secs() as u64,
         });
-        let parsed = command.filter(|c| c.feature == feature).map(|c| ParsedCommand {
-            name: c.name.clone(), args: c.args.clone(), used: c.used.clone(), prefix: c.prefix.clone(),
-        });
-        let envelope = EventEnvelope {
-            event_id: event.event_id.clone(), token: token.clone(), topic: event.topic.clone(),
-            plugin_id: worker.package_id.clone(), feature: feature.to_string(), hook: hook.to_string(),
-            generation: worker.generation, platform: event.platform.clone(), adapter: event.adapter.clone(),
-            self_id: event.self_id.clone(), login_id: event.login_id.clone(), channel_id: event.channel_id.clone(),
-            group_id: event.group_id.clone(), user_id: event.user_id.clone(), message_id: event.message_id.clone(),
-            text: event.text.clone(), reply_to: event.reply_to.clone(), segments: event.segments.clone(), payload: event.raw.clone(), command: parsed,
-            actor: Some(actor), timestamp: event.timestamp, received_at: event.received_at,
-            invoked_at: crate::util::now_ms(),
-        };
-        let result = worker.call("handle_event", json!({"token": token, "event": envelope}), 20_000).await;
+        let envelope = Self::build_envelope(event, feature, hook, &token, &worker, command);
+        self.metrics.note_call(feature);
+        let result = worker.call("handle_event", json!({"token": token, "event": envelope}), timeout_ms).await;
         self.revoke_grant(&token);
-        let value = result?;
-        let inner = value.get("result").cloned().unwrap_or(Value::Null);
-        Ok(serde_json::from_value::<EventResult>(inner).unwrap_or_default())
+        match result {
+            Ok(value) => {
+                let inner = value.get("result").cloned().unwrap_or(Value::Null);
+                Ok(serde_json::from_value::<EventResult>(inner).unwrap_or_default())
+            }
+            Err(error) => {
+                self.metrics.note_call_error(feature, error.code == "timeout");
+                Err(error)
+            }
+        }
+    }
+
+    pub async fn invoke_feature_observe(
+        self: &Arc<App>, feature: &str, hook: &str, event: &InboundEvent,
+        command: Option<&CommandMatch>,
+    ) -> Result<EventResult, ProtoError> {
+        let timeout = self.observer.timeout_ms;
+        self.invoke_feature(feature, hook, event, command, timeout).await
     }
 }

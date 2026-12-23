@@ -41,6 +41,7 @@ target/debug/acumen2 dev echo    # 隔离实例 + 模拟 Satori + 热替换
 | `acumen2 migrate --from <旧实例> --plan` | 1.x 迁移预览（不写旧数据） |
 | `acumen2 migrate --apply <计划ID> [--stop-old]` | 备份、导入、切换 |
 | `acumen2 migrate --verify` / `--rollback [--force]` | 校验与无损回退 |
+| `acumen2 legacy status/query/import/verify` | 迁移快照 data/legacy/bot.db 只读统计/按账号查询、幂等导入 messages 与逐账号校验 |
 
 ## 实例根
 
@@ -57,7 +58,7 @@ target/debug/acumen2 dev echo    # 隔离实例 + 模拟 Satori + 热替换
 
 `serve` 在回环地址启动本机控制台，口令在 `state/console-token`，完整地址写入 `state/console-url.txt`（运行中）。API 与 URL 都要求口令。界面是 `res/console-v2/`：已安装、可获取、更新、恢复四个页面，插件详情底部弹层含配置表单、开关、锁版、回退、卸载与权限/依赖展示；帮助弹层汇总全部指令。生产环境从已验签资源包加载，资源包被篡改会被拒绝并回退救援页；替换签名资源包后无需重启宿主即可生效。
 
-## 2.0 边界
+## 2.1 边界
 
 - 已迁移 28 个业务插件：echo、repeater（全媒体指纹/换载取消延迟复读）、ai_news（RSS/Atom + AIHOT/卡片图/日报周报月报/榜单与额度重置文档卡/引用提取）、help、gles（统计/状态/绑定/打印包合并+速查）、welcome、keyword_guard、anti_recall、stats、channel_info、group_title、essence、sticker、recall、autoreply、live_remind、media、image_split、gif、lurker（含签名资源专页）、wordcloud、qr_scan、markdown、webshot（自动跳过视频站链接）、video_parse（21 站链接路由与 yt-dlp 取片）、song（B 站搜索、可选模型挑歌、导出音频）、oai（房间对话/多供应商/模型列表/oai 服务）、ambient（人格窗口、判定与点名搭话）；迁移器把这些功能标为 migrated，并复制对应数据目录。
 - 管理面 ctl/logger/recorder/restart/meta_filter 由宿主与控制台接管，phone 通知由宿主 `notify` 覆盖；没有遗留的 preserved_unmigrated 业务段。

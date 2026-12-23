@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "channel_info",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "display_name": "频道信息",
   "summary": "查询当前会话的频道、群组、机器人账号与发送者 ID，引用消息时返回 reply_to，@ 时列出 at 段 ID",
   "tagline": "查看当前频道与会话 ID",
@@ -82,7 +82,10 @@
       "topics": [
         "message.created"
       ],
-      "priority": 50
+      "priority": 50,
+      "filter": {
+        "command_only": true
+      }
     }
   ],
   "panels": [

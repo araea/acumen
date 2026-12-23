@@ -1,27 +1,75 @@
 {
   "manifest_version": 1,
   "id": "echo",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "display_name": "消息回显",
   "summary": "收到 echo 指令后原样回显参数，验证插件安装、热替换与回执闭环",
   "tagline": "原样回显参数",
   "section": "system",
   "rank": 30,
-  "keywords": ["echo", "回显", "回声"],
+  "keywords": [
+    "echo",
+    "回显",
+    "回声"
+  ],
   "commands": [
-    {"name": "echo", "aliases": [], "args": "<内容>", "note": "原样回显参数", "scope": "any", "prefix": true}
+    {
+      "name": "echo",
+      "aliases": [],
+      "args": "<内容>",
+      "note": "原样回显参数",
+      "scope": "any",
+      "prefix": true
+    }
   ],
   "help_text": "发送 前缀+echo <内容>，机器人把参数原样发回当前会话。",
-  "protocol": {"min": 1, "max": 1},
-  "platform": {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]},
-  "permissions": ["send_message", "log"],
-  "features": ["echo"],
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "log"
+  ],
+  "features": [
+    "echo"
+  ],
   "requires": [],
   "config": [
-    {"key": "enabled", "label": "启用", "kind": "bool", "default": true, "description": "接受 echo 指令"}
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "接受 echo 指令"
+    }
   ],
   "subscriptions": [
-    {"hook": "pipeline", "topics": ["message.created"], "priority": 50}
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 50,
+      "filter": {
+        "command_only": true
+      }
+    }
   ],
   "panels": [],
   "resources": [],

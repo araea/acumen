@@ -54,6 +54,29 @@ pub struct App {
     pub event_tx: Mutex<Option<tokio::sync::mpsc::Sender<InboundEvent>>>,
     pub config_sig: Mutex<(u64, u64)>,
     pub resource_handles: Mutex<HashMap<String, Arc<Vec<u8>>>>,
+    pub metrics: Arc<crate::dispatch::Metrics>,
+    pub observer: Arc<crate::dispatch::ObserverPool>,
+    pub max_workers: usize,
+    pub idle_ttl_ms: u64,
+}
+
+/// 未显式设置 ACUMEN2_MAX_WORKERS 时的进程预算：按已装包数给 2 倍、夹在 16–128，
+/// 再按 /proc/meminfo 的 MemAvailable 收紧（每进程估 10 MiB，预留 96 MiB）。
+pub fn default_worker_budget(packages: usize) -> usize {
+    let base = (packages.saturating_mul(2)).clamp(16, 128);
+    let avail_kb = std::fs::read_to_string("/proc/meminfo").ok().and_then(|text| {
+        text.lines().find(|line| line.starts_with("MemAvailable:"))
+            .and_then(|line| line.split_whitespace().nth(1))
+            .and_then(|value| value.parse::<u64>().ok())
+    });
+    match avail_kb {
+        Some(kb) => {
+            let usable_mb = kb / 1024;
+            let mem_cap = ((usable_mb.saturating_sub(96)) / 10).max(8) as usize;
+            base.min(mem_cap)
+        }
+        None => base,
+    }
 }
 
 pub fn file_sig(path: &std::path::Path) -> (u64, u64) {
@@ -75,10 +98,12 @@ impl App {
         let db = Arc::new(Db::open(&instance.db_path())?);
         let trust = crate::trust::load_trust(&instance)?;
         let index = Arc::new(Index::build(&instance, &state, &config));
-        let default_workers = (state.packages.len().saturating_mul(2)).clamp(16, 128);
-        let max_workers = std::env::var("ACUMEN2_MAX_WORKERS").ok().and_then(|v| v.parse().ok()).unwrap_or(default_workers);
-        let idle_ttl = std::env::var("ACUMEN2_IDLE_TTL_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(120_000u64);
-        let supervisor = Supervisor::new(instance.logs_dir(), max_workers, idle_ttl);
+        let default_workers = default_worker_budget(state.packages.len());
+        let max_workers = std::env::var("ACUMEN2_MAX_WORKERS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|v| *v > 0).unwrap_or(default_workers);
+        let idle_ttl = std::env::var("ACUMEN2_IDLE_TTL_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(120_000u64);
+        let metrics = crate::dispatch::Metrics::new();
+        let observer = crate::dispatch::ObserverPool::from_env();
+        let supervisor = Supervisor::new(instance.logs_dir(), max_workers, idle_ttl, metrics.clone());
         let host_sha256 = std::env::current_exe().ok()
             .and_then(|p| std::fs::read(p).ok())
             .map(|b| sha256_hex(&b)).unwrap_or_default();
@@ -103,7 +128,12 @@ impl App {
             event_tx: Mutex::new(None),
             config_sig: Mutex::new((sig.0 ^ state_sig.0, sig.1 ^ state_sig.1)),
             resource_handles: Mutex::new(HashMap::new()),
+            metrics,
+            observer,
+            max_workers,
+            idle_ttl_ms: idle_ttl,
         });
+        app.log_line(&format!("dispatch budget: max_workers={} idle_ttl_ms={} packages={} observer_queue={} at {}", max_workers, idle_ttl, app.state.read().unwrap().packages.len(), std::env::var("ACUMEN2_OBSERVE_QUEUE").unwrap_or_else(|_| "256".into()), crate::util::now_secs()));
         app.supervisor.start_reaper();
         Ok(app)
     }

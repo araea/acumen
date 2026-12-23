@@ -475,20 +475,6 @@ fn dispatch_sent(
         return;
     }
     let index = app.index();
-    let mut targets = Vec::new();
-    for entry in index.features.values() {
-        if !entry.enabled {
-            continue;
-        }
-        let subscribed = entry.manifest.subscriptions.iter().any(|s| s.hook == "sent"
-            && s.topics.iter().any(|t| t == "message.sent" || t == "*" || t == "sent"));
-        if subscribed {
-            targets.push(entry.feature.clone());
-        }
-    }
-    if targets.is_empty() {
-        return;
-    }
     let data = json!({
         "receipt_id": receipt_id, "message_ids": ids, "trigger_message_id": grant.trigger_message_id,
         "channel_id": target.channel, "group_id": target.group_id, "login_id": grant.login_id,
@@ -503,6 +489,10 @@ fn dispatch_sent(
         text: text.to_string(), reply_to: reply_to.map(str::to_string), segments: Value::Null, raw: data.clone(),
         timestamp: now_secs(), received_at: now_ms(), is_self: false, actor: Some(grant.actor.clone()), call_chain: Vec::new(),
     };
+    let targets = index.hook_features("sent", "message.sent", &source);
+    if targets.is_empty() {
+        return;
+    }
     for feature in targets {
         let app2 = app.clone();
         let source2 = source.clone();

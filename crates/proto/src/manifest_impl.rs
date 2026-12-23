@@ -110,6 +110,32 @@ impl Manifest {
             if s.topics.is_empty() {
                 e.push("subscription topics required".into());
             }
+            let f = &s.filter;
+            for kind in &f.media_any {
+                if !matches!(kind.as_str(), "image" | "video" | "audio" | "file" | "forward") {
+                    e.push(format!("unknown media kind in subscription filter: {kind}"));
+                }
+            }
+            let check_list = |label: &str, items: &[String], max_items: usize, max_len: usize, e: &mut Vec<String>| {
+                if items.len() > max_items {
+                    e.push(format!("subscription {label} has too many entries (max {max_items})"));
+                }
+                for item in items {
+                    if item.is_empty() || item.chars().count() > max_len {
+                        e.push(format!("subscription {label} entry empty or longer than {max_len} chars"));
+                    }
+                }
+            };
+            check_list("media_any", &f.media_any, 5, 16, &mut e);
+            check_list("keywords_any", &f.keywords_any, 32, 64, &mut e);
+            check_list("exclude_keywords", &f.exclude_keywords, 32, 64, &mut e);
+            check_list("platforms", &f.platforms, 16, 64, &mut e);
+            check_list("logins", &f.logins, 16, 128, &mut e);
+            if let Some(key) = &f.config_groups_key {
+                if key.is_empty() || key.chars().count() > 64 {
+                    e.push("subscription config_groups_key empty or too long".into());
+                }
+            }
         }
         if check_files {
         let mut paths = BTreeMap::new();

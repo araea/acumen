@@ -3,7 +3,7 @@ use crate::event::InboundEvent;
 use crate::instance::Instance;
 use crate::pkg::InstalledState;
 use acumen_proto::{validate_config, Manifest, SubscriptionDecl};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,13 +27,6 @@ struct CommandRoute {
 }
 
 #[derive(Debug, Clone)]
-struct SubRoute {
-    feature: String,
-    decl: SubscriptionDecl,
-    rank: u8,
-}
-
-#[derive(Debug, Clone)]
 pub struct CommandMatch {
     pub name: String,
     pub used: String,
@@ -42,13 +35,178 @@ pub struct CommandMatch {
     pub feature: String,
 }
 
+/// 每条消息一次性计算的廉价事实，供路由条件复用，避免每个订阅重复扫描段与文本。
+#[derive(Debug, Clone)]
+pub struct EventFacts {
+    pub chars: usize,
+    pub has_link: bool,
+    pub reply: bool,
+    pub mentions_self: bool,
+    pub media_mask: u8,
+    lower_text: Option<String>,
+    scope_ids: Vec<String>,
+    is_group: bool,
+    platform: String,
+    login_id: String,
+    channel_id: String,
+    group_id: Option<String>,
+}
+
+pub fn media_bit(kind: &str) -> u8 {
+    match kind {
+        "image" => 1,
+        "video" => 2,
+        "audio" => 4,
+        "file" => 8,
+        "forward" => 16,
+        _ => 0,
+    }
+}
+
+impl EventFacts {
+    pub fn from_event(event: &InboundEvent, index: &Index) -> Self {
+        let chars = event.text.chars().count();
+        let mut has_link = event.text.contains("http://") || event.text.contains("https://");
+        let mut media_mask = 0u8;
+        let mut mentions_self = false;
+        if let Some(items) = event.segments.as_array() {
+            for seg in items {
+                let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
+                match kind {
+                    "link" => has_link = true,
+                    "image" => media_mask |= 1,
+                    "video" => media_mask |= 2,
+                    "audio" => media_mask |= 4,
+                    "file" => media_mask |= 8,
+                    "forward" => media_mask |= 16,
+                    "at" => {
+                        let id = seg.pointer("/data/id").and_then(Value::as_str).unwrap_or("");
+                        if !id.is_empty() && id == event.self_id {
+                            mentions_self = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let is_group = event.is_group();
+        let mut scope_ids = Vec::with_capacity(3);
+        if let Some(group) = &event.group_id {
+            scope_ids.push(group.clone());
+        }
+        if !event.channel_id.is_empty() && !scope_ids.contains(&event.channel_id) {
+            scope_ids.push(event.channel_id.clone());
+        }
+        if !is_group && !event.user_id.is_empty() {
+            scope_ids.push(event.user_id.clone());
+        }
+        let lower_text = if index.needs_keywords {
+            Some(event.text.to_lowercase())
+        } else {
+            None
+        };
+        Self {
+            chars,
+            has_link,
+            reply: event.reply_to.as_deref().is_some_and(|s| !s.is_empty()),
+            mentions_self,
+            media_mask,
+            lower_text,
+            scope_ids,
+            is_group,
+            platform: event.platform.clone(),
+            login_id: event.login_id.clone(),
+            channel_id: event.channel_id.clone(),
+            group_id: event.group_id.clone(),
+        }
+    }
+
+    fn scope_allows(&self, policy: &crate::config::ChannelPolicy) -> bool {
+        if self.is_group {
+            if policy.black.iter().any(|b| self.scope_ids.iter().any(|id| id == b)) {
+                return false;
+            }
+            policy.white.is_empty() || policy.white.iter().any(|w| self.scope_ids.iter().any(|id| id == w))
+        } else {
+            !self.scope_ids.iter().any(|id| policy.black.iter().any(|b| b == id))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct Conditions {
+    groups_only: bool,
+    direct_only: bool,
+    text_prefix_command: bool,
+    min_chars: Option<usize>,
+    links_only: bool,
+    reply_only: bool,
+    mentions_self: bool,
+    media_mask: u8,
+    keywords_any: Vec<String>,
+    exclude_keywords: Vec<String>,
+    platforms: Vec<String>,
+    logins: Vec<String>,
+    config_groups_key: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct CompiledRoute {
+    feature: String,
+    order: usize,
+    priority: i32,
+    rank: u8,
+    observe: bool,
+    command_only: bool,
+    cond: Conditions,
+}
+
+impl CompiledRoute {
+    fn sort_key(&self) -> (i32, u8, &str, usize) {
+        (self.priority, self.rank, self.feature.as_str(), self.order)
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct TopicIndex {
+    direct: Vec<Arc<CompiledRoute>>,
+    command_owner: HashMap<String, Vec<Arc<CompiledRoute>>>,
+}
+
+impl TopicIndex {
+    fn finish(&mut self) {
+        let key = |r: &Arc<CompiledRoute>| { let (p, k, f, o) = r.sort_key(); (p, k, f.to_string(), o) };
+        self.direct.sort_by_key(key);
+        for list in self.command_owner.values_mut() {
+            list.sort_by_key(key);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct HookIndex {
+    exact: HashMap<String, TopicIndex>,
+    /// (前缀, 索引)；"*" 存空前缀，后缀通配 *.x / x* 归一为前缀匹配。
+    wildcards: Vec<(String, TopicIndex)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Candidate {
+    pub feature: String,
+    /// true: 投递到该功能的有界异步观察队列，返回值忽略。
+    pub observe: bool,
+}
+
 pub struct Index {
     pub generation: u64,
     pub prefixes: Vec<String>,
     pub features: BTreeMap<String, FeatureEntry>,
     commands: HashMap<String, CommandRoute>,
     non_prefixed: Vec<(String, CommandRoute)>,
-    subs: Vec<SubRoute>,
+    non_prefixed_by_first: HashMap<char, Vec<(String, CommandRoute)>>,
+    hooks: HashMap<String, HookIndex>,
+    init_features: Vec<String>,
+    needs_keywords: bool,
     pub command_conflicts: Vec<String>,
     channels: HashMap<String, crate::config::ChannelPolicy>,
 }
@@ -65,13 +223,29 @@ pub fn toml_to_json(value: &toml::Value) -> Value {
     }
 }
 
+fn topic_prefix(pattern: &str) -> Option<String> {
+    if pattern == "*" {
+        return Some(String::new());
+    }
+    if let Some(prefix) = pattern.strip_suffix(".*") {
+        return Some(format!("{prefix}."));
+    }
+    if let Some(prefix) = pattern.strip_suffix('*') {
+        return Some(prefix.to_string());
+    }
+    None
+}
+
 impl Index {
     pub fn build(instance: &Instance, state: &InstalledState, config: &HostConfig) -> Self {
         let mut features = BTreeMap::new();
         let mut commands: HashMap<String, CommandRoute> = HashMap::new();
         let mut non_prefixed: Vec<(String, CommandRoute)> = Vec::new();
-        let mut subs: Vec<SubRoute> = Vec::new();
+        let mut hooks: HashMap<String, HookIndex> = HashMap::new();
+        let mut init_features: Vec<String> = Vec::new();
         let mut command_conflicts = Vec::new();
+        let mut needs_keywords = false;
+        let mut route_order = 0usize;
         for pkg in state.packages.values() {
             let dir = instance.packages_dir().join(&pkg.id).join(&pkg.version);
             let manifest = Arc::new(pkg.manifest.clone());
@@ -97,42 +271,89 @@ impl Index {
                 });
             }
             let owner = enabled_features.first().cloned().or_else(|| feature_ids.first().cloned());
-            if let Some(owner) = owner {
-                for decl in &manifest.commands {
-                    let route = CommandRoute { feature: owner.clone(), decl: decl.clone() };
-                    let mut names: Vec<String> = vec![decl.name.to_lowercase()];
-                    names.extend(decl.aliases.iter().map(|a| a.to_lowercase()));
-                    for key in names {
-                        if commands.contains_key(&key) {
-                            command_conflicts.push(format!("{}: {} already owned", owner, key));
-                        } else if decl.prefix {
-                            commands.insert(key, route.clone());
-                        } else {
-                            non_prefixed.push((key, route.clone()));
-                        }
+            let Some(owner) = owner else { continue; };
+            let owner_enabled = enabled_features.iter().any(|f| f == &owner);
+            for decl in &manifest.commands {
+                let route = CommandRoute { feature: owner.clone(), decl: decl.clone() };
+                let mut names: Vec<String> = vec![decl.name.to_lowercase()];
+                names.extend(decl.aliases.iter().map(|a| a.to_lowercase()));
+                for key in names {
+                    if commands.contains_key(&key) {
+                        command_conflicts.push(format!("{}: {} already owned", owner, key));
+                    } else if decl.prefix {
+                        commands.insert(key, route.clone());
+                    } else {
+                        non_prefixed.push((key, route.clone()));
                     }
                 }
-                for decl in &manifest.subscriptions {
-                    subs.push(SubRoute { feature: owner.clone(), decl: decl.clone(), rank: manifest.rank });
+            }
+            if !owner_enabled {
+                continue;
+            }
+            for decl in &manifest.subscriptions {
+                if decl.hook == "init" {
+                    if !init_features.contains(&owner) {
+                        init_features.push(owner.clone());
+                    }
+                }
+                let compiled = compile_route(&owner, manifest.rank, route_order, decl, &mut needs_keywords);
+                route_order += 1;
+                let compiled = Arc::new(compiled);
+                let hook = hooks.entry(decl.hook.clone()).or_default();
+                for pattern in &decl.topics {
+                    if let Some(prefix) = topic_prefix(pattern) {
+                        let slot = match hook.wildcards.iter_mut().find(|(p, _)| p == &prefix) {
+                            Some((_, idx)) => idx,
+                            None => {
+                                hook.wildcards.push((prefix, TopicIndex::default()));
+                                &mut hook.wildcards.last_mut().unwrap().1
+                            }
+                        };
+                        attach_route(slot, compiled.clone());
+                    } else {
+                        let slot = hook.exact.entry(pattern.clone()).or_default();
+                        attach_route(slot, compiled.clone());
+                    }
                 }
             }
         }
-        non_prefixed.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
-        subs.sort_by(|a, b| a.decl.priority.cmp(&b.decl.priority).then(a.rank.cmp(&b.rank)).then(a.feature.cmp(&b.feature)));
+        for hook in hooks.values_mut() {
+            for idx in hook.exact.values_mut() {
+                idx.finish();
+            }
+            for (_, idx) in hook.wildcards.iter_mut() {
+                idx.finish();
+            }
+        }
+        non_prefixed.sort_by(|a, b| {
+            b.0.chars().count().cmp(&a.0.chars().count()).then(b.0.len().cmp(&a.0.len())).then(a.0.cmp(&b.0))
+        });
+        let mut non_prefixed_by_first: HashMap<char, Vec<(String, CommandRoute)>> = HashMap::new();
+        for (key, route) in &non_prefixed {
+            if let Some(first) = key.chars().next() {
+                non_prefixed_by_first.entry(first).or_default().push((key.clone(), route.clone()));
+            }
+        }
+        init_features.sort();
         Self {
             generation: state.generation,
             prefixes: config.command_prefix.clone(),
             features,
             commands,
             non_prefixed,
-            subs,
+            non_prefixed_by_first,
+            hooks,
+            init_features,
+            needs_keywords,
             command_conflicts,
             channels: config.channels.clone(),
         }
     }
-}
 
-impl Index {
+    pub fn init_features(&self) -> &[String] {
+        &self.init_features
+    }
+
     pub fn parse_command(&self, text: &str) -> Option<CommandMatch> {
         let trimmed = text.trim_start();
         for prefix in &self.prefixes {
@@ -156,14 +377,21 @@ impl Index {
                 });
             }
         }
-        for (key, route) in &self.non_prefixed {
-            if trimmed.starts_with(key.as_str()) {
-                let rest = &trimmed[key.len()..];
+        if self.non_prefixed.is_empty() {
+            return None;
+        }
+        let lowered = trimmed.to_lowercase();
+        let Some(first) = lowered.chars().next() else { return None; };
+        let Some(bucket) = self.non_prefixed_by_first.get(&first) else { return None; };
+        for (key, route) in bucket {
+            if lowered.starts_with(key.as_str()) {
+                let rest = &lowered[key.len()..];
                 if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+                    let original_rest = trimmed.get(key.len()..).unwrap_or("");
                     return Some(CommandMatch {
                         name: route.decl.name.clone(),
                         used: key.clone(),
-                        args: rest.trim_start().to_string(),
+                        args: original_rest.trim_start().to_string(),
                         prefix: None,
                         feature: route.feature.clone(),
                     });
@@ -173,69 +401,248 @@ impl Index {
         None
     }
 
-    fn topic_matches(pattern: &str, topic: &str) -> bool {
-        pattern == "*"
-            || pattern == topic
-            || (pattern.ends_with(".*") && topic.starts_with(&pattern[..pattern.len() - 1]))
-            || (pattern.ends_with('*') && topic.starts_with(&pattern[..pattern.len() - 1]))
-    }
-
-    pub fn scope_allows(&self, feature: &str, event: &InboundEvent) -> bool {
-        let Some(policy) = self.channels.get(feature) else {
-            return true;
-        };
-        let ids = event.scope_ids();
-        if event.is_group() {
-            policy.allows_any(ids.iter().map(String::as_str))
-        } else {
-            !ids.iter().any(|id| policy.black.iter().any(|b| b == id))
+    fn route_matches(&self, route: &CompiledRoute, facts: &EventFacts, command: Option<&CommandMatch>, lane: Option<&Value>) -> bool {
+        let cond = &route.cond;
+        if cond.groups_only && !facts.is_group {
+            return false;
         }
-    }
-
-    pub fn candidates(&self, hook: &str, event: &InboundEvent, command: Option<&CommandMatch>) -> Vec<FeatureEntry> {
-        let mut out = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for sub in &self.subs {
-            if sub.decl.hook != hook {
-                continue;
+        if cond.direct_only && facts.is_group {
+            return false;
+        }
+        if cond.text_prefix_command && command.is_none() {
+            return false;
+        }
+        if let Some(min) = cond.min_chars {
+            if facts.chars < min {
+                return false;
             }
-            if !sub.decl.topics.iter().any(|t| Self::topic_matches(t, &event.topic)) {
-                continue;
-            }
-            let Some(entry) = self.features.get(&sub.feature) else {
-                continue;
-            };
-            if !entry.enabled || seen.contains(&sub.feature) {
-                continue;
-            }
-            if !self.scope_allows(&sub.feature, event) {
-                continue;
-            }
-            let filter = &sub.decl.filter;
-            if filter.groups_only && !event.is_group() {
-                continue;
-            }
-            if filter.direct_only && event.is_group() {
-                continue;
-            }
-            if let Some(min) = filter.min_chars {
-                if event.text.chars().count() < min {
-                    continue;
+        }
+        if cond.links_only && !facts.has_link {
+            return false;
+        }
+        if cond.reply_only && !facts.reply {
+            return false;
+        }
+        if cond.mentions_self && !facts.mentions_self {
+            return false;
+        }
+        if cond.media_mask != 0 && facts.media_mask & cond.media_mask == 0 {
+            return false;
+        }
+        if !cond.platforms.is_empty() && !cond.platforms.iter().any(|p| p == &facts.platform) {
+            return false;
+        }
+        if !cond.logins.is_empty() && !cond.logins.iter().any(|l| l == &facts.login_id) {
+            return false;
+        }
+        if let Some(key) = &cond.config_groups_key {
+            if facts.is_group {
+                let allowed = lane.and_then(|lane| lane.get(key)).and_then(Value::as_array).map(|items| {
+                    let group = facts.group_id.as_deref().unwrap_or("");
+                    items.iter().filter_map(Value::as_str).any(|entry| entry == "*" || entry == group || entry == facts.channel_id)
+                }).unwrap_or(false);
+                if !allowed {
+                    return false;
                 }
             }
-            if filter.links_only && !event.has_link() {
+        }
+        if !cond.keywords_any.is_empty() || !cond.exclude_keywords.is_empty() {
+            if let Some(lower) = &facts.lower_text {
+                if !cond.keywords_any.is_empty() && !cond.keywords_any.iter().any(|kw| lower.contains(kw.as_str())) {
+                    return false;
+                }
+                if cond.exclude_keywords.iter().any(|kw| lower.contains(kw.as_str())) {
+                    return false;
+                }
+            } else {
+                return false;
+            }
+        }
+        if let Some(policy) = self.channels.get(&route.feature) {
+            if !facts.scope_allows(policy) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn collect_topic<'a>(&'a self, hook: &str, topic: &str, command: Option<&CommandMatch>, out: &mut Vec<&'a Arc<CompiledRoute>>) -> bool {
+        let Some(hook_index) = self.hooks.get(hook) else { return false; };
+        let mut found = false;
+        if let Some(idx) = hook_index.exact.get(topic) {
+            found = true;
+            out.extend(idx.direct.iter());
+            if let Some(command) = command {
+                if topic == "message.created" {
+                    if let Some(list) = idx.command_owner.get(&command.feature) {
+                        out.extend(list.iter());
+                    }
+                }
+            }
+        }
+        for (prefix, idx) in &hook_index.wildcards {
+            if topic.starts_with(prefix.as_str()) {
+                found = true;
+                out.extend(idx.direct.iter());
+                if let Some(command) = command {
+                    if topic == "message.created" {
+                        if let Some(list) = idx.command_owner.get(&command.feature) {
+                            out.extend(list.iter());
+                        }
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    fn select(&self, hook: &str, facts: &EventFacts, command: Option<&CommandMatch>, event: &InboundEvent) -> Vec<Candidate> {
+        let mut routes: Vec<&Arc<CompiledRoute>> = Vec::new();
+        if !self.collect_topic(hook, &event.topic, command, &mut routes) {
+            return Vec::new();
+        }
+        let mut matched: HashMap<&str, ((i32, u8, usize), bool)> = HashMap::new();
+        let mut lane_cache: HashMap<&str, Option<&Value>> = HashMap::new();
+        for route in routes {
+            // command_only 路由只可能在 command_owner 桶里，collect_topic 已按归属挑选；
+            // direct 策略里不会出现 command_only（attach_route 已分流）。
+            let lane = if route.cond.config_groups_key.is_some() {
+                *lane_cache.entry(route.feature.as_str()).or_insert_with(|| {
+                    self.features.get(&route.feature).map(|entry| &entry.config)
+                })
+            } else {
+                None
+            };
+            if !self.route_matches(route, facts, command, lane) {
                 continue;
             }
-            if filter.text_prefix_command && command.is_none() {
-                continue;
+            let key = (route.priority, route.rank, route.order);
+            let sync = !route.observe;
+            match matched.get_mut(route.feature.as_str()) {
+                Some((best, best_sync)) => {
+                    if key < *best {
+                        *best = key;
+                    }
+                    *best_sync |= sync;
+                }
+                None => {
+                    matched.insert(route.feature.as_str(), (key, sync));
+                }
             }
-            seen.insert(sub.feature.clone());
-            out.push(entry.clone());
+        }
+        let mut ordered: Vec<(&str, (i32, u8, usize), bool)> = matched.into_iter()
+            .map(|(feature, (key, sync))| (feature, key, sync)).collect();
+        ordered.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(b.0)));
+        ordered.into_iter().map(|(feature, _, sync)| Candidate { feature: feature.to_string(), observe: !sync }).collect()
+    }
+
+    /// 路由：返回按优先级、rank、功能名排序的候选，同一功能去重；同步命中优先于观察命中。
+    pub fn candidates(&self, hook: &str, event: &InboundEvent, command: Option<&CommandMatch>) -> Vec<Candidate> {
+        let facts = EventFacts::from_event(event, self);
+        self.select(hook, &facts, command, event)
+    }
+
+    pub fn candidates_with(&self, hook: &str, facts: &EventFacts, event: &InboundEvent, command: Option<&CommandMatch>) -> Vec<Candidate> {
+        self.select(hook, facts, command, event)
+    }
+
+    /// 供 sent 等通知型钩子使用：返回命中的功能（去重，按优先级）。
+    pub fn hook_features(&self, hook: &str, topic: &str, event: &InboundEvent) -> Vec<String> {
+        let facts = EventFacts::from_event(event, self);
+        let mut routes: Vec<&Arc<CompiledRoute>> = Vec::new();
+        if !self.collect_topic(hook, topic, None, &mut routes) {
+            return Vec::new();
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        let mut matches: Vec<&Arc<CompiledRoute>> = Vec::new();
+        for route in routes {
+            let lane = if route.cond.config_groups_key.is_some() {
+                self.features.get(&route.feature).map(|e| &e.config)
+            } else {
+                None
+            };
+            if self.route_matches(route, &facts, None, lane) {
+                matches.push(route);
+            }
+        }
+        matches.sort_by_key(|r| r.sort_key());
+        for route in matches {
+            if seen.insert(route.feature.clone()) {
+                out.push(route.feature.clone());
+            }
         }
         out
     }
 
+    pub fn summary(&self) -> Value {
+        let hooks: serde_json::Map<String, Value> = self.hooks.iter().map(|(hook, idx)| {
+            let direct: usize = idx.exact.values().map(|t| t.direct.len()).sum::<usize>()
+                + idx.wildcards.iter().map(|(_, t)| t.direct.len()).sum::<usize>();
+            let command: usize = idx.exact.values().map(|t| t.command_owner.values().map(Vec::len).sum::<usize>()).sum::<usize>()
+                + idx.wildcards.iter().map(|(_, t)| t.command_owner.values().map(Vec::len).sum::<usize>()).sum::<usize>();
+            (hook.clone(), json!({
+                "topics": idx.exact.len(),
+                "wildcards": idx.wildcards.len(),
+                "direct_routes": direct,
+                "command_routes": command,
+            }))
+        }).collect();
+        json!({
+            "generation": self.generation,
+            "prefix_commands": self.commands.len(),
+            "non_prefixed_commands": self.non_prefixed.len(),
+            "hooks": hooks,
+            "init_features": self.init_features,
+            "needs_keywords": self.needs_keywords,
+        })
+    }
+
     pub fn enabled_features(&self) -> Vec<FeatureEntry> {
         self.features.values().filter(|f| f.enabled).cloned().collect()
+    }
+}
+
+fn attach_route(idx: &mut TopicIndex, route: Arc<CompiledRoute>) {
+    if route.command_only {
+        idx.command_owner.entry(route.feature.clone()).or_default().push(route);
+    } else {
+        idx.direct.push(route);
+    }
+}
+
+fn compile_route(feature: &str, rank: u8, order: usize, decl: &SubscriptionDecl, needs_keywords: &mut bool) -> CompiledRoute {
+    let f = &decl.filter;
+    let mut media_mask = 0u8;
+    for kind in &f.media_any {
+        media_mask |= media_bit(kind);
+    }
+    let keywords_any: Vec<String> = f.keywords_any.iter().map(|k| k.to_lowercase()).collect();
+    let exclude_keywords: Vec<String> = f.exclude_keywords.iter().map(|k| k.to_lowercase()).collect();
+    if !keywords_any.is_empty() || !exclude_keywords.is_empty() {
+        *needs_keywords = true;
+    }
+    CompiledRoute {
+        feature: feature.to_string(),
+        order,
+        priority: decl.priority,
+        rank,
+        observe: decl.observe,
+        command_only: f.command_only,
+        cond: Conditions {
+            groups_only: f.groups_only,
+            direct_only: f.direct_only,
+            text_prefix_command: f.text_prefix_command,
+            min_chars: f.min_chars,
+            links_only: f.links_only,
+            reply_only: f.reply_only,
+            mentions_self: f.mentions_self,
+            media_mask,
+            keywords_any,
+            exclude_keywords,
+            platforms: f.platforms.clone(),
+            logins: f.logins.clone(),
+            config_groups_key: f.config_groups_key.clone(),
+        },
     }
 }

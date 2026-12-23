@@ -25,6 +25,7 @@ target/debug/acumen2 dev echo                 # 隔离实例 + 模拟 Satori + �
 | `acumen2 update check/apply/catalog/settings` | 检查、确认更新、目录、自动更新与维护窗口 |
 | `acumen2 assets pack/install` | 签名控制台资源包与验签安装 |
 | `acumen2 migrate --from <旧实例> --plan` / `--apply <计划>` / `--verify` / `--rollback` | 1.x 迁移预览、备份切换、校验与无损回退 |
+| `acumen2 legacy status/query/import/verify` | 2.0 实例内对迁移快照 data/legacy/bot.db 的只读统计与按账号查询、幂等导入 messages、逐账号校验 |
 | `acumen2 keygen` / `pack` | 生成信任与发布密钥、打包签名 |
 | `acumen2 dev <功能>` | 开发闭环 |
 
@@ -34,7 +35,8 @@ target/debug/acumen2 dev echo                 # 隔离实例 + 模拟 Satori + �
 
 - 已完成并验收：工作区/协议/SDK、按需进程与代次热替换、发送权与回执（失败重试与对账页）、SQLite 历史、Satori 重连与游标、TUF 仓与更新器、一次性定时器、验签控制台资源与 M3E 界面（含签名资源页）、迁移预览/备份/切换/回退、隔离端到端/故障注入与界面检查。
 - 已迁移签名插件（28 个）：echo、repeater、ai_news、help、gles、welcome、keyword_guard、anti_recall、stats、channel_info、group_title、essence、sticker、recall、autoreply、live_remind、media、image_split、gif、lurker、wordcloud、qr_scan、markdown、webshot、video_parse、song、oai、ambient。
+- 路由与调度：订阅可声明宿主路由条件（command_only、keywords_any/exclude_keywords、media_any、links_only、reply_only、mentions_self、platforms/logins、config_groups_key），宿主按 hook/topic 建原子替换索引；纯命令只投归属插件，观察订阅（observe）进每功能有界 FIFO 队列，慢插件不阻塞主链路。进程预算按内存与已装包数自适应，保留 ACUMEN2_MAX_WORKERS、ACUMEN2_IDLE_TTL_MS、ACUMEN2_OBSERVE_QUEUE、ACUMEN2_OBSERVE_TIMEOUT_MS、ACUMEN2_EVENT_TIMEOUT_MS；同插件并发冷启动合并，换载/禁用/升级/卸载先排空在途 RPC。/api/state 暴露 dispatch/routing/budget 指标。
 - 1.x 业务已全部有 2.0 包；管理面 ctl/logger/recorder/restart/meta_filter 由宿主与控制台接管，phone 通知由宿主 `notify` 覆盖。oai/ambient/video_parse/song 的高级能力仍有明确降级，见 [docs/v2/PROGRESS.md](docs/v2/PROGRESS.md)。生产 1.x 实例切换与发布流程见该文件末尾。
 - 旧 1.x 安装与说明见 [legacy/README-1.x.md](legacy/README-1.x.md)。
 
-验收脚本：`tests/v2_e2e.py` 58、`tests/v2_features.py` 57、`tests/v2_page_size.py` 1、`tests/v2_plugins.py` 243、`scripts/v2/ui_audit.mjs` 19；性能对比见 `scripts/v2/bench.py` 与 `scripts/v2/bench_concurrency.py`。
+验收脚本：`tests/v2_e2e.py` 58、`tests/v2_features.py` 57、`tests/v2_page_size.py` 1、`tests/v2_plugins.py` 247、`tests/v2_routing.py` 75、`scripts/v2/ui_audit.mjs` 19；性能对比见 `scripts/v2/bench.py`、`bench_concurrency.py`、`bench_scale.py`、`bench_paired.py`、`bench_fanout.py`，数据见 docs/v2/PERFORMANCE.md。

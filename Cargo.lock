@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "acumen-ai-news"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -18,7 +18,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-ambient"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -31,7 +31,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-anti-recall"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-autoreply"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-channel-info"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -71,7 +71,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-echo"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -83,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-essence"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -96,7 +96,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-gif"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -109,7 +109,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-gles"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-group-title"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -136,7 +136,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-help"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -148,11 +148,12 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
  "axum",
+ "base64 0.22.1",
  "chrono",
  "futures-util",
  "hex",
@@ -173,7 +174,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-image-split"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -186,7 +187,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-keyword-guard"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -198,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-live-remind"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -210,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-lurker"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -223,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-markdown"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -236,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-media"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -248,7 +249,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-mock-satori"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -260,7 +261,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-oai"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -273,8 +274,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "acumen-probe"
+version = "2.1.0"
+dependencies = [
+ "acumen-proto",
+ "acumen-sdk",
+ "async-trait",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "acumen-proto"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "hex",
  "serde",
@@ -284,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-qr-scan"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -300,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-recall"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -312,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-repeater"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -324,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-sdk"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "async-trait",
@@ -335,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-song"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -349,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-stats"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -362,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-sticker"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -375,7 +387,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-video-parse"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -390,11 +402,12 @@ dependencies = [
 
 [[package]]
 name = "acumen-webshot"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
  "async-trait",
+ "image",
  "serde",
  "serde_json",
  "tokio",
@@ -402,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-welcome"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -414,7 +427,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-wordcloud"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",

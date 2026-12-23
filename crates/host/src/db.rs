@@ -325,6 +325,10 @@ impl Db {
             self.ensure_column("tasks", col, decl)?;
         }
         self.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_idem ON receipts(idem_key) WHERE idem_key IS NOT NULL AND idem_key != '';")?;
+        self.exec("CREATE INDEX IF NOT EXISTS idx_receipts_status_created ON receipts(status, created_at);")?;
+        self.exec("CREATE INDEX IF NOT EXISTS idx_receipts_status_next ON receipts(status, next_reconcile);")?;
+        self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_group_time ON messages(login_id, group_id, timestamp);")?;
+        self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_channel_time ON messages(login_id, channel_id, timestamp);")?;
         Ok(())
     }
 }

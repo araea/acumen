@@ -644,8 +644,9 @@ async fn run_session(app: &Arc<App>, manager: &Arc<SatoriManager>, conn: &Arc<Co
                                 manager.total_events.fetch_add(1, Ordering::Relaxed);
                                 manager.last_event_at.store(now_ms(), Ordering::Relaxed);
                                 if let Some(tx) = app.event_tx.lock().unwrap().clone() {
-                                    if tx.try_send(event).is_err() {
-                                        app.log_line("event queue full; dropped event");
+                                    if let Err(error) = tx.try_send(event) {
+                                        app.metrics.note_event_dropped("satori_queue_full");
+                                        app.log_line(&format!("event queue full; dropped event: {error}"));
                                     }
                                 }
                             }

@@ -309,10 +309,14 @@ async fn mock_fault(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -
 
 async fn mock_outbox(State(st): State<Arc<MockState>>, Query(q): Query<HashMap<String, String>>) -> impl IntoResponse {
     let channel = q.get("channel_id").map(String::as_str).unwrap_or("");
-    let items: Vec<Value> = st.outbox.lock().unwrap().iter()
+    let offset = q.get("offset").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+    let guard = st.outbox.lock().unwrap();
+    let matching: Vec<&Value> = guard.iter()
         .filter(|m| channel.is_empty() || m.get("channel_id").and_then(Value::as_str) == Some(channel))
-        .cloned().collect();
-    Json(json!({"outbox": items}))
+        .collect();
+    let total = matching.len();
+    let items: Vec<Value> = matching.into_iter().skip(offset).cloned().collect();
+    Json(json!({"outbox": items, "total": total}))
 }
 
 async fn mock_state(State(st): State<Arc<MockState>>) -> impl IntoResponse {

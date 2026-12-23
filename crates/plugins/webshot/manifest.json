@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "webshot",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "display_name": "网页截图",
   "summary": "群里贴出网页链接自动截一张图，或发指令手动截图；含域名忽略、手动名单与同链接去重",
   "tagline": "链接自动变成网页截图",
@@ -67,6 +67,13 @@
       "kind": "bool",
       "default": true,
       "description": "启用自动与手动网页截图"
+    },
+    {
+      "key": "full_page",
+      "label": "整页截图",
+      "kind": "bool",
+      "default": true,
+      "description": "通过 CDP 量取整页高度后切片截图，超预算自动降质为 JPEG"
     },
     {
       "key": "max_height",
@@ -174,7 +181,20 @@
         "message.created"
       ],
       "priority": 55,
-      "filter": {}
+      "filter": {
+        "command_only": true
+      }
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 55,
+      "filter": {
+        "links_only": true
+      },
+      "observe": true
     }
   ],
   "panels": [],

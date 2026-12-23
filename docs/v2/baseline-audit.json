@@ -1,0 +1,30 @@
+{
+  "control": {
+    "enabled": 2,
+    "expected_traces": 2,
+    "trace_lines": 2,
+    "elapsed_s": 0.104,
+    "elapsed_ms": 104.0,
+    "workers_count": 2,
+    "pss_kb": 20672,
+    "plugins_reported": 2
+  },
+  "500": {
+    "enabled": 500,
+    "expected_traces": 500,
+    "trace_lines": 500,
+    "elapsed_s": 11.892,
+    "elapsed_ms": 11892.5,
+    "workers_count": 128,
+    "pss_kb": 310896,
+    "plugins_reported": 500
+  },
+  "500_warm": {
+    "enabled": 500,
+    "warm_message_traces": 500,
+    "elapsed_ms": 11306.2,
+    "elapsed_s": 11.306,
+    "workers_count": 128,
+    "pss_kb": 311105
+  }
+}
