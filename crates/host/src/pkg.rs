@@ -41,7 +41,7 @@ impl InstalledState {
 
     pub fn save(&self, instance: &Instance) -> Result<(), String> {
         let path = instance.state_dir().join("packages.json");
-        let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        let text = serde_json::to_vec(self).map_err(|e| e.to_string())?;
         atomic_write(&path, &text, 0o600).map_err(|e| format!("write installed state: {e}"))
     }
 
@@ -217,6 +217,76 @@ pub fn install_bytes(
     source: &str,
     allow_downgrade: bool,
 ) -> Result<InstallOutcome, String> {
+    install_bytes_inner(instance, state, config, bytes, trust, source, allow_downgrade, true, false)
+}
+
+/// 批量安装：所有包共用一次 config/packages 持久化，避免逐包重写 O(n²)。
+/// 中途失败时先落盘已成功的包，再返回错误，保持单包安装的崩溃语义。
+pub fn install_batch(
+    instance: &Instance,
+    state: &mut InstalledState,
+    config: &mut HostConfig,
+    entries: &[(String, Vec<u8>)],
+    trust: &TrustEnvelope,
+    allow_downgrade: bool,
+) -> Result<Vec<InstallOutcome>, String> {
+    let mut outcomes = Vec::new();
+    let mut state_changed = false;
+    let mut config_changed = false;
+    for (source, bytes) in entries {
+        match install_bytes_inner(instance, state, config, bytes, trust, source, allow_downgrade, false, true) {
+            Ok(outcome) => {
+                if outcome.changed { state_changed = true; }
+                if !outcome.config_seeded.is_empty() { config_changed = true; }
+                outcomes.push(outcome);
+            }
+            Err(err) => {
+                if config_changed { config.save(&instance.config_path())?; }
+                if state_changed { state.save(instance)?; }
+                return Err(err);
+            }
+        }
+    }
+    if state_changed {
+        for outcome in outcomes.iter().filter(|o| o.changed) {
+            if let Some(pkg) = state.packages.get(&outcome.id) {
+                let dir = state.version_dir(instance, &outcome.id, &pkg.version);
+                sync_tree(&dir);
+                if let Some(parent) = dir.parent() { fsync_dir(parent); }
+            }
+        }
+        fsync_dir(&instance.packages_dir());
+    }
+    if config_changed { config.save(&instance.config_path())?; }
+    if state_changed { state.save(instance)?; }
+    Ok(outcomes)
+}
+
+fn sync_tree(dir: &std::path::Path) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                if let Ok(file) = std::fs::File::open(&path) { let _ = file.sync_all(); }
+            } else if path.is_dir() {
+                sync_tree(&path);
+            }
+        }
+    }
+    let _ = fsync_dir(dir);
+}
+
+pub(crate) fn install_bytes_inner(
+    instance: &Instance,
+    state: &mut InstalledState,
+    config: &mut HostConfig,
+    bytes: &[u8],
+    trust: &TrustEnvelope,
+    source: &str,
+    allow_downgrade: bool,
+    persist: bool,
+    deferred_sync: bool,
+) -> Result<InstallOutcome, String> {
     let verified = verify_package(bytes, trust)?;
     let manifest = verified.manifest.clone();
     let package_sha = sha256_hex(bytes);
@@ -285,27 +355,45 @@ pub fn install_bytes(
         let mut file = opts.open(&path).map_err(|e| format!("write {}: {e}", decl.path))?;
         use std::io::Write;
         file.write_all(data).map_err(|e| format!("write {}: {e}", decl.path))?;
-        if !fast_sync {
+        if !fast_sync && !deferred_sync {
             file.sync_all().map_err(|e| format!("sync {}: {e}", decl.path))?;
         }
     }
     let manifest_json = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-    atomic_write(&staging.join("manifest.json"), &manifest_json, 0o644).map_err(|e| e.to_string())?;
-    if !fast_sync { fsync_dir(&staging); }
+    if deferred_sync {
+        use std::io::Write;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        { use std::os::unix::fs::OpenOptionsExt; opts.mode(0o644); }
+        let mut mf = opts.open(staging.join("manifest.json")).map_err(|e| format!("write manifest: {e}"))?;
+        mf.write_all(&manifest_json).map_err(|e| format!("write manifest: {e}"))?;
+    } else {
+        atomic_write(&staging.join("manifest.json"), &manifest_json, 0o644).map_err(|e| e.to_string())?;
+        if !fast_sync { fsync_dir(&staging); }
+    }
     let pkg_parent = instance.packages_dir().join(&manifest.id);
     ensure_dir(&pkg_parent).map_err(|e| format!("create package dir: {e}"))?;
     let target = pkg_parent.join(&manifest.version);
     if target.exists() {
         let existing: Option<Manifest> = std::fs::read_to_string(target.join("manifest.json")).ok().and_then(|t| serde_json::from_str::<Manifest>(&t).ok());
         if existing.as_ref() == Some(&manifest) {
-            let _ = std::fs::remove_dir_all(&staging);
+            let files_ok = verified.files.iter().all(|(decl, _)| {
+                std::fs::metadata(target.join(&decl.path)).map(|m| m.len() == decl.size).unwrap_or(false)
+            });
+            if files_ok {
+                let _ = std::fs::remove_dir_all(&staging);
+            } else {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(format!("已存在的 {} {} 目录不完整，请先卸载或移除后重试", manifest.id, manifest.version));
+            }
         } else {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(format!("版本 {} 的目录已存在但内容不同，请提升版本号", manifest.version));
         }
     } else {
         std::fs::rename(&staging, &target).map_err(|e| format!("commit version dir: {e}"))?;
-        if !fast_sync { fsync_dir(&pkg_parent); }
+        if !fast_sync && !deferred_sync { fsync_dir(&pkg_parent); }
     }
     let defaults = schema_defaults(&manifest.config);
     let mut config_seeded = Vec::new();
@@ -330,7 +418,9 @@ pub fn install_bytes(
             config_seeded.push(feature.clone());
         }
     }
-    config.save(&instance.config_path())?;
+    if persist && !config_seeded.is_empty() {
+        config.save(&instance.config_path())?;
+    }
     let permissions_added: Vec<String> = manifest
         .permissions
         .iter()
@@ -360,7 +450,7 @@ pub fn install_bytes(
     let previous = old.as_ref().map(|o| o.version.clone());
     state.packages.insert(pkg_id.clone(), package);
     state.generation += 1;
-    state.save(instance)?;
+    if persist { state.save(instance)?; }
     Ok(InstallOutcome {
         id: pkg_id,
         version: pkg_version,

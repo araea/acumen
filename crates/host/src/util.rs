@@ -1,5 +1,4 @@
 use ring::rand::{SecureRandom, SystemRandom};
-use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -22,9 +21,9 @@ pub fn random_hex(bytes: usize) -> String {
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    let mut h = Sha256::new();
-    h.update(bytes);
-    hex::encode(h.finalize())
+    // ring 在 aarch64/x86_64 等平台使用硬件加速汇编，大包与批量安装显著快于纯 Rust 实现。
+    let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
+    hex::encode(digest.as_ref())
 }
 
 pub fn ensure_dir(path: &Path) -> std::io::Result<()> {

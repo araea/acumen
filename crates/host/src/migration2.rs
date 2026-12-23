@@ -223,7 +223,14 @@ fn verify_target(instance: &Instance, plan: &V2Plan, allow_growth: bool) -> Resu
     let config_changed = config_now_sha != plan.config_sha256;
     if config_changed && !allow_growth { errors.push("目标 config.toml 与源配置摘要不一致".into()); }
     let state = crate::pkg::InstalledState::load(instance)?;
-    if state.packages.len() != plan.packages_count { errors.push(format!("已装包数量不一致: 目标 {} vs 源 {}", state.packages.len(), plan.packages_count)); }
+    if (allow_growth && state.packages.len() < plan.packages_count) || (!allow_growth && state.packages.len() != plan.packages_count) {
+        errors.push(format!("已装包数量不一致: 目标 {} vs 源 {}", state.packages.len(), plan.packages_count));
+    }
+    for feature in &plan.features {
+        if !state.packages.contains_key(&feature.package) {
+            errors.push(format!("迁移时的包 {} 已缺失", feature.package));
+        }
+    }
     for pkg in state.packages.values() {
         let dir = instance.packages_dir().join(&pkg.id).join(&pkg.version);
         let entry = dir.join(&pkg.manifest.entry);
@@ -249,12 +256,20 @@ fn verify_target(instance: &Instance, plan: &V2Plan, allow_growth: bool) -> Resu
     let legacy = instance.data_dir().join("legacy/bot.db");
     let legacy_now = legacy_count(&legacy);
     if legacy_now != plan.legacy_records { errors.push(format!("legacy 历史条数不符：目标 {legacy_now} 源 {}", plan.legacy_records)); }
+    let mut data_growth: Vec<Value> = Vec::new();
     for summary in &plan.data_summary {
         let dst = instance.data_dir().join(&summary.name);
         if !dst.exists() { errors.push(format!("缺少数据目录 data/{}", summary.name)); continue; }
         let (files, bytes, _) = crate::migration::dir_digest(&dst, false)?;
-        if files != summary.files || bytes != summary.bytes {
-            errors.push(format!("数据目录 data/{} 不一致：目标 {files} 文件/{bytes} 字节，源 {} 文件/{} 字节", summary.name, summary.files, summary.bytes));
+        let strict = summary.name == "legacy" || !allow_growth;
+        if strict {
+            if files != summary.files || bytes != summary.bytes {
+                errors.push(format!("数据目录 data/{} 不一致：目标 {files} 文件/{bytes} 字节，源 {} 文件/{} 字节", summary.name, summary.files, summary.bytes));
+            }
+        } else if (files != summary.files || bytes != summary.bytes) && files == 0 && summary.files > 0 {
+            errors.push(format!("数据目录 data/{} 被清空（迁移时 {} 文件/{} 字节）", summary.name, summary.files, summary.bytes));
+        } else if files != summary.files || bytes != summary.bytes {
+            data_growth.push(json!({"name": summary.name, "files": files, "bytes": bytes, "baseline_files": summary.files, "baseline_bytes": summary.bytes}));
         }
     }
     let source_ok = {
@@ -270,7 +285,7 @@ fn verify_target(instance: &Instance, plan: &V2Plan, allow_growth: bool) -> Resu
         "config_prefixes": cfg.command_prefix, "config_changed": config_changed, "config_sha256": config_now_sha, "packages": state.packages.len(),
         "features_enabled": plan.features.iter().filter(|f| f.enabled).count(),
         "db_counts": counts, "legacy_records": legacy_now, "legacy_expected": plan.legacy_records,
-        "integrity": integrity, "source_intact": source_ok,
+        "integrity": integrity, "source_intact": source_ok, "data_growth": data_growth,
     }))
 }
 

@@ -46,21 +46,37 @@ def wait_until(fn, timeout=10.0, interval=0.01):
 
 
 def ac2(*args, expect=0, timeout=60):
-    p = subprocess.run([str(BIN / "acumen2"), *map(str, args)], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run([str(BIN / "acumen2"), *map(str, args)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     if expect is not None and p.returncode != expect:
         raise AssertionError(f"acumen2 {' '.join(map(str,args))} rc={p.returncode}\n{p.stdout[-600:]}\n{p.stderr[-800:]}")
     return p
 
 
+def host_platform():
+    import platform
+    if os.environ.get("TERMUX_VERSION") or "com.termux" in os.environ.get("PREFIX", ""):
+        return {"os": "android", "arch": "aarch64", "abi": "termux", "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": ["libc.so", "libm.so", "libdl.so"]}
+    sysname = platform.system().lower()
+    os_name = {"linux": "linux", "darwin": "macos", "windows": "windows"}.get(sysname, sysname)
+    arch = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(platform.machine().lower(), platform.machine().lower())
+    return {"os": os_name, "arch": arch, "abi": "native", "min_api": 0, "page_sizes": [4096], "dynamic_libs": []}
+
+
 def pack_install(root, manifest_path, binary_path, out_name, entry=None):
-    manifest = json.loads(Path(manifest_path).read_text())
+    manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    manifest["platform"] = host_platform()
+    if manifest["platform"]["os"] == "windows" and not manifest.get("entry", "").endswith(".exe"):
+        manifest["entry"] = manifest["entry"] + ".exe"
+    staged = WORK / "manifests" / (out_name.replace(".apkg", ".json"))
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    staged.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     out = WORK / "packages" / out_name
     out.parent.mkdir(parents=True, exist_ok=True)
     pack_bin = WORK / "packbin" / out_name.replace(".apkg", "")
     pack_bin.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(binary_path, pack_bin)
     os.chmod(pack_bin, 0o755)
-    args = ["pack", "--manifest", manifest["_manifest_path"] if "_manifest_path" in manifest else manifest_path, "--binary", pack_bin, "--entry", entry or manifest["entry"], "--out", out]
+    args = ["pack", "--manifest", staged, "--binary", pack_bin, "--entry", entry or manifest["entry"], "--out", out]
     ac2(*args)
     ac2("install", out, "--root", root)
     return out

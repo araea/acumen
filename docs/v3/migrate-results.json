@@ -61,6 +61,11 @@
       "detail": "[]"
     },
     {
+      "name": "migrate2.verify_allows_post_migration_data_growth",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
       "name": "migrate2.source_untouched_by_apply",
       "ok": true,
       "detail": ""
@@ -68,7 +73,7 @@
     {
       "name": "migrate2.rollback_ok",
       "ok": true,
-      "detail": "{'forced': False, 'grown': [], 'ok': True, 'plan_id': 'cd6fbb8b0b256763', 'rolled_back': True, 'stashed_to': '/data/data/com.termux/files/usr/tmp/ac3-migrate/acumen3/backups/post-rollback2-1798017422'}"
+      "detail": "{'forced': False, 'grown': [], 'ok': True, 'plan_id': 'ede42e83ef9fe9ea', 'rolled_back': True, 'stashed_to': '/data/data/com.termux/files/usr/tmp/ac3-migrate/acumen3/backups/post-rollback2-1798021964'}"
     },
     {
       "name": "migrate2.rollback_source_intact",

@@ -434,6 +434,9 @@ pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, Strin
     }
     if let Some(temp) = params.get("temperature").and_then(Value::as_f64) { body["temperature"] = json!(temp); }
     if let Some(max) = params.get("max_tokens").and_then(Value::as_u64) { body["max_tokens"] = json!(max); }
+    if let Some(tools) = params.get("tools").and_then(Value::as_array).filter(|a| !a.is_empty()) {
+        body["tools"] = json!(tools);
+    }
     let url = format!("{}/chat/completions", endpoint.base.trim_end_matches('/'));
     let headers = json!({
         "Content-Type": "application/json",
@@ -452,9 +455,16 @@ pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, Strin
     if let Some(err) = parsed.get("error") {
         return Err(format!("模型接口报错：{}", err.get("message").and_then(Value::as_str).unwrap_or(&err.to_string())));
     }
-    let answer = extract_text(&parsed).ok_or_else(|| "模型响应里没有可读文本".to_string())?;
+    let tool_calls = parsed.pointer("/choices/0/message/tool_calls").cloned().unwrap_or_else(|| json!([]));
+    let has_tools = tool_calls.as_array().is_some_and(|a| !a.is_empty());
+    let answer = match extract_text(&parsed) {
+        Some(text) => text,
+        None if has_tools => String::new(),
+        None => return Err("模型响应里没有可读文本".to_string()),
+    };
     Ok(json!({
         "text": answer,
+        "tool_calls": tool_calls,
         "model": match &endpoint.provider { Some(p) => format!("{p}/{}", endpoint.model), None => endpoint.model.clone() },
         "usage": parsed.get("usage").cloned().unwrap_or(Value::Null)
     }))

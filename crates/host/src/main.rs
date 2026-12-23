@@ -186,15 +186,56 @@ fn cmd_init(rest: &[String]) -> Result<u32, String> {
 }
 
 fn cmd_install(rest: &[String]) -> Result<u32, String> {
-    let file = rest.iter().find(|a| !a.starts_with("--")).ok_or("install 需要 <包文件>")?;
+    let mut paths: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < rest.len() {
+        let arg = &rest[i];
+        if arg == "--batch" {
+            let target = rest.get(i + 1).ok_or("install --batch 需要 <目录或清单文件>")?;
+            let path = std::path::Path::new(target);
+            if path.is_dir() {
+                let mut entries: Vec<_> = std::fs::read_dir(path).map_err(|e| format!("read batch dir {}: {e}", path.display()))?
+                    .filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().and_then(|s| s.to_str()) == Some("apkg")).collect();
+                entries.sort();
+                paths.extend(entries.into_iter().map(|p| p.to_string_lossy().to_string()));
+            } else {
+                let text = std::fs::read_to_string(path).map_err(|e| format!("read batch list {}: {e}", path.display()))?;
+                paths.extend(text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string));
+            }
+            i += 2;
+            continue;
+        }
+        if arg == "--allow-downgrade" || arg == "--root" {
+            i += if arg == "--root" { 2 } else { 1 };
+            continue;
+        }
+        if !arg.starts_with("--") { paths.push(arg.clone()); }
+        i += 1;
+    }
+    if paths.is_empty() {
+        return Err("install 需要 <包文件> 或 --batch <目录|清单>".into());
+    }
     let inst = resolve_instance(rest)?;
     let _lock = inst.lock()?;
     let mut cfg = config::HostConfig::load(&inst.config_path())?;
     let mut state = pkg::InstalledState::load(&inst)?;
     let trust = trust::load_trust(&inst)?;
-    let bytes = std::fs::read(file).map_err(|e| format!("read package {}: {e}", file))?;
-    let outcome = pkg::install_bytes(&inst, &mut state, &mut cfg, &bytes, &trust, "local", flag(rest, "--allow-downgrade"))?;
-    println!("{}", serde_json::to_string_pretty(&outcome).unwrap_or_default());
+    let allow_downgrade = flag(rest, "--allow-downgrade");
+    let mut entries = Vec::with_capacity(paths.len());
+    for path in &paths {
+        let bytes = std::fs::read(path).map_err(|e| format!("read package {}: {e}", path))?;
+        entries.push((path.clone(), bytes));
+    }
+    if entries.len() == 1 {
+        let outcome = pkg::install_bytes(&inst, &mut state, &mut cfg, &entries[0].1, &trust, &entries[0].0, allow_downgrade)?;
+        println!("{}", serde_json::to_string_pretty(&outcome).unwrap_or_default());
+    } else {
+        let outcomes = pkg::install_batch(&inst, &mut state, &mut cfg, &entries, &trust, allow_downgrade)?;
+        let changed = outcomes.iter().filter(|o| o.changed).count();
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+            "count": outcomes.len(), "changed": changed, "generation": state.generation, "outcomes": outcomes
+        })).unwrap_or_default());
+    }
     Ok(0)
 }
 

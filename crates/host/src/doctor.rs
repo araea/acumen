@@ -5,24 +5,31 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 pub fn android_api() -> Option<u32> {
-    if let Ok(raw) = std::env::var("ACUMEN2_API") {
-        if let Ok(v) = raw.trim().parse() { return Some(v); }
-    }
-    let out = std::process::Command::new("getprop").arg("ro.build.version.sdk").output().ok()?;
-    if !out.status.success() { return None; }
-    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+    static CACHE: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    *CACHE.get_or_init(|| {
+        if let Ok(raw) = std::env::var("ACUMEN2_API") {
+            if let Ok(v) = raw.trim().parse() { return Some(v); }
+        }
+        if !cfg!(target_os = "android") { return None; }
+        let out = std::process::Command::new("getprop").arg("ro.build.version.sdk").output().ok()?;
+        if !out.status.success() { return None; }
+        String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+    })
 }
 
 pub fn page_size() -> u32 {
-    if let Ok(raw) = std::env::var("ACUMEN2_PAGE_SIZE") {
-        if let Ok(v) = raw.trim().parse::<u32>() {
-            if v >= 4096 { return v; }
+    static CACHE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *CACHE.get_or_init(|| {
+        if let Ok(raw) = std::env::var("ACUMEN2_PAGE_SIZE") {
+            if let Ok(v) = raw.trim().parse::<u32>() {
+                if v >= 4096 { return v; }
+            }
         }
-    }
-    #[cfg(unix)]
-    { unsafe { libc::sysconf(libc::_SC_PAGESIZE) as u32 }.max(4096) }
-    #[cfg(not(unix))]
-    { 4096 }
+        #[cfg(unix)]
+        { unsafe { libc::sysconf(libc::_SC_PAGESIZE) as u32 }.max(4096) }
+        #[cfg(not(unix))]
+        { 4096 }
+    })
 }
 
 pub fn tools_report() -> Value {

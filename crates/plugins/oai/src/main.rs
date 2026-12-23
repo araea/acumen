@@ -5,6 +5,7 @@ use crate::parser::{Action, Global, RoomCmd};
 use crate::state::{Agent, ChatMessage, OaiCfg, StoredConfig};
 
 mod parser;
+mod search;
 mod state;
 
 async fn reply(ctx: &PluginContext, event: &EventEnvelope, text: &str) {
@@ -48,7 +49,7 @@ async fn handle_help(ctx: &PluginContext, event: &EventEnvelope) {
         "建房：##名称 (描述) [模型] [提示词]；删房：-#名称".into(),
         "接入：oai <地址> <密钥>（默认接口）；oai <供应商> <密钥>；oai <供应商> <地址> <密钥>；oai <供应商> 清除；oai 用 <模型>".into(),
         "清空：-* 清空公共历史；-*! 清空全部历史".into(),
-        "说明：2.0 当前房间回复为纯文本；联网搜索、终端/群管工具、图像/音乐/视频生成等 1.x 专有能力未迁移，详见 docs/v2/PROGRESS.md。".into(),
+        "说明：工具档位 off 无工具，web 可联网搜索与读取网页（模型自动调用），full 同含联网；终端/图像/语音等未迁能力见 docs/v3/PROGRESS.md。".into(),
     ];
     if !cfg.providers.is_empty() {
         let names: Vec<String> = cfg.providers.keys().cloned().collect();
@@ -357,7 +358,7 @@ async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
             Action::SetTools => {
                 let arg = cmd.args.trim().to_ascii_lowercase();
                 if arg.is_empty() {
-                    result_text = Some(format!("{} 当前工具档位：{}（2.0 只记录档位，不执行工具）", agent.name, agent.tools));
+                    result_text = Some(format!("{} 当前工具档位：{}（off 无工具 / web 联网搜索与网页读取 / full 全量）", agent.name, agent.tools));
                 } else {
                     let level = match arg.as_str() {
                         "off" | "无工具" | "无" | "关" | "关闭" | "聊天" | "0" => "off",
@@ -369,7 +370,7 @@ async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
                         result_text = Some("工具档位只认 off（无工具）/ web（联网）/ full（全量）。".into());
                     } else {
                         stored.agents[idx].tools = level.to_string();
-                        result_text = Some(format!("{} 的工具档位已设为：{level}（2.0 当前仅记录，不执行工具）", agent.name));
+                        result_text = Some(format!("{} 的工具档位已设为：{level}", agent.name));
                     }
                 }
             }
@@ -558,6 +559,7 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
         "group_id": event.group_id,
         "login_id": event.login_id,
         "event_text": event.text,
+        "tools": agent.tools,
     });
     let opts = json!({
         "deadline_ms": 600_000,
@@ -614,30 +616,113 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
     let current_user = job_str(payload, "current_user").to_string();
     let messages = payload.get("messages").cloned().unwrap_or_else(|| json!([]));
     let reply_to = payload.get("reply_to").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-    let mut params = json!({ "model": model, "messages": messages });
-    if let Some(thinking) = thinking { params["thinking"] = json!(thinking); }
-    if ctx.is_cancelled() { return Err(ProtoError::new("cancelled", "cancelled before model call")); }
-    let outcome = state::complete(ctx, params).await;
-    if ctx.is_cancelled() { return Err(ProtoError::new("cancelled", "cancelled during model call")); }
-    let text = match outcome {
-        Ok(value) => value.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string(),
-        Err(error) => {
-            let final_attempt = job.attempts >= job.max_attempts;
-            if !final_attempt {
-                return Err(ProtoError::retryable("oai_model", error));
+    let tools_level = job_str(payload, "tools").to_string();
+    let oai_config_value = ctx.config();
+    let search_cfg = search::SearchConfig::from_oai_config(&oai_config_value);
+    let use_tools = search_cfg.enabled && matches!(tools_level.as_str(), "web" | "full") && ctx.has_permission("network");
+    let mut conversation = messages.as_array().cloned().unwrap_or_default();
+    let mut tool_session = search::Session::new(&search_cfg);
+    let mut final_text: Option<String> = None;
+    let mut first_error: Option<String> = None;
+    let tool_defs = search::tool_definitions();
+    let max_steps = 6u32;
+    let mut step = 0u32;
+    loop {
+        step += 1;
+        let mut params = json!({ "model": model, "messages": conversation });
+        if let Some(thinking) = &thinking { params["thinking"] = json!(thinking); }
+        if use_tools { params["tools"] = tool_defs.clone(); }
+        if ctx.is_cancelled() { return Err(ProtoError::new("cancelled", "cancelled before model call")); }
+        let mut outcome = state::complete(ctx, params.clone()).await;
+        if let Err(error) = &outcome {
+            // 部分兼容网关不支持 tools 参数：首次请求带工具失败时退回无工具再试。
+            if use_tools && step == 1 && (error.contains("400") || error.to_lowercase().contains("tool")) {
+                if let Some(obj) = params.as_object_mut() { obj.remove("tools"); }
+                outcome = state::complete(ctx, params).await;
             }
-            let delivery = ctx.call_timeout("send_message", json!({
-                "text": format!("❌ {error}"),
-                "reply_to": reply_to,
-                "op_id": format!("job:{}:error", job.id),
-            }), 25_000).await;
-            if let Err(err) = delivery {
-                if err.code == "send_unknown" { return Ok(json!({"error": error, "delivery": "unknown"})); }
-                return Err(ProtoError::new("send_failed", err.to_string()));
-            }
-            return Ok(json!({"error": error}));
         }
-    };
+        if ctx.is_cancelled() { return Err(ProtoError::new("cancelled", "cancelled during model call")); }
+        let value = match outcome {
+            Ok(value) => value,
+            Err(error) => {
+                if first_error.is_none() { first_error = Some(error.clone()); }
+                if step > 1 {
+                    // 工具轮后模型失败：保留已收集的工具结果说明，交给下一次重试或错误提示。
+                    final_text = Some(format!("（联网工具已执行，但模型总结失败：{}）", error));
+                    break;
+                }
+                let final_attempt = job.attempts >= job.max_attempts;
+                if !final_attempt {
+                    return Err(ProtoError::retryable("oai_model", error));
+                }
+                let delivery = ctx.call_timeout("send_message", json!({
+                    "text": format!("❌ {error}"),
+                    "reply_to": reply_to,
+                    "op_id": format!("job:{}:error", job.id),
+                }), 25_000).await;
+                if let Err(err) = delivery {
+                    if err.code == "send_unknown" { return Ok(json!({"error": error, "delivery": "unknown"})); }
+                    return Err(ProtoError::new("send_failed", err.to_string()));
+                }
+                return Ok(json!({"error": error}));
+            }
+        };
+        let text = value.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let calls = value.get("tool_calls").and_then(Value::as_array).cloned().unwrap_or_default();
+        if !use_tools || calls.is_empty() || step >= max_steps {
+            if text.is_empty() && !calls.is_empty() {
+                final_text = Some("模型请求的工具调用步数已达上限，请补充问题或稍后再试。".into());
+            } else {
+                final_text = Some(text);
+            }
+            break;
+        }
+        conversation.push(json!({ "role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }, "tool_calls": calls }));
+        for call in &calls {
+            if ctx.is_cancelled() { return Err(ProtoError::new("cancelled", "cancelled during tool execution")); }
+            let id = call.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or("");
+            let args: Value = match call.pointer("/function/arguments") {
+                Some(Value::String(raw)) => serde_json::from_str(raw).unwrap_or_else(|_| json!({})),
+                Some(other) => other.clone(),
+                None => json!({}),
+            };
+            let result = match name {
+                "web_search" => {
+                    let query = args.get("query").and_then(Value::as_str).unwrap_or("");
+                    let site = args.get("site").and_then(Value::as_str);
+                    let count = args.get("count").and_then(Value::as_u64).map(|n| n as usize);
+                    search::web_search(ctx, &oai_config_value, &mut tool_session, query, site, count).await
+                }
+                "web_fetch" => {
+                    let url = args.get("url").and_then(Value::as_str).unwrap_or("");
+                    let offset = args.get("offset").and_then(Value::as_u64).map(|n| n as usize);
+                    search::web_fetch(ctx, &oai_config_value, &mut tool_session, url, offset).await
+                }
+                other => Err(format!("未知工具：{other}")),
+            };
+            let content = match result {
+                Ok(text) => text,
+                Err(error) => format!("工具执行失败：{error}"),
+            };
+            conversation.push(json!({
+                "role": "tool",
+                "tool_call_id": id,
+                "content": content.chars().take(12_000).collect::<String>(),
+            }));
+        }
+        if step >= max_steps {
+            final_text = Some(text);
+            break;
+        }
+    }
+    if let Some(error) = first_error {
+        let text_now = final_text.clone().unwrap_or_default();
+        if text_now.is_empty() {
+            final_text = Some(format!("❌ {error}"));
+        }
+    }
+    let text = final_text.unwrap_or_default();
     if text.is_empty() {
         let delivery = ctx.call_timeout("send_message", json!({
             "text": "❌ 模型没有返回内容。",

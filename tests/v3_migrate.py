@@ -100,6 +100,9 @@ def main():
     (dst / "config.toml").write_text((dst / "config.toml").read_text() + "\n# post-migration setting\n")
     ver2 = json.loads(ac2("migrate", "--verify", "--root", dst).stdout)
     ok("migrate2.verify_allows_post_migration_config", ver2.get("ok") is True and ver2.get("config_changed") is True, ver2.get("errors"))
+    (dst / "data/plugins/echo/state-2.txt").write_text("more-plugin-state\n")
+    ver3 = json.loads(ac2("migrate", "--verify", "--root", dst).stdout)
+    ok("migrate2.verify_allows_post_migration_data_growth", ver3.get("ok") is True and any(g.get("name") == "plugins" for g in ver3.get("data_growth", [])), ver3.get("errors"))
     # 源始终未变
     ok("migrate2.source_untouched_by_apply", (dir_stats(src / "data"), (src / "config.toml").read_text()) == src_before)
     # 回退（未写入）
