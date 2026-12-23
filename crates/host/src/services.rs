@@ -971,7 +971,7 @@ async fn screenshot_full_page(app: &Arc<App>, worker: &Arc<Worker>, params: &Val
     let scale = params.get("scale").and_then(Value::as_f64).unwrap_or(1.0).clamp(1.0, 4.0);
     let image_format = if params.get("format").and_then(Value::as_str) == Some("jpeg") { "jpeg" } else { "png" };
     let quality = params.get("quality").and_then(Value::as_u64).unwrap_or(90).clamp(30, 100) as u8;
-    let min_height = params.get("min_height").and_then(Value::as_u64).or_else(|| params.get("height").and_then(Value::as_u64)).unwrap_or(800).clamp(200, 30_000) as u32;
+    let min_height = params.get("min_height").and_then(Value::as_u64).or_else(|| params.get("height").and_then(Value::as_u64)).unwrap_or(800).clamp(1, 30_000) as u32;
     let max_height = params.get("max_height").and_then(Value::as_u64).unwrap_or(30_000).clamp(600, 60_000) as u32;
     let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(25_000).clamp(1000, 45_000);
     let rel = params.get("path").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "path required"))?;

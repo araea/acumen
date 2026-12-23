@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GLES 3.2.0 验收：在隔离宿主 + mock 站点 + 双 mock-satori（微信主 / QQ 干扰）上
+"""GLES 3.2.2 验收：在隔离宿主 + mock 站点 + 双 mock-satori（微信主 / QQ 干扰）上
 逐项覆盖 1.x 全量业务、后台任务、打印 App 状态联动、面板与清理。
 
 运行：python3 tests/v3_gles.py
@@ -377,7 +377,7 @@ def main():
     start_mock(qq_port, "red", "satori-qq", "bot-qq", "mock-qq.log")
 
     root = WORK / "root"
-    # 1) 打包安装 gles 3.2.1（含面板资源文件）
+    # 1) 打包安装 gles 3.2.2（含面板资源文件）
     mf = json.loads((ROOT / "crates/plugins/gles/manifest.json").read_text(encoding="utf-8"))
     mf["platform"] = host_platform()
     if mf["platform"]["os"] == "windows" and not mf.get("entry", "").endswith(".exe"):
@@ -390,7 +390,7 @@ def main():
                     "--file", f"{ROOT / 'crates/plugins/gles/res/gles.html'}:res/gles.html",
                     "--out", str(apkg)], cwd=ROOT, check=True, capture_output=True)
     res = json.loads(subprocess.run([str(BIN / "acumen2"), "install", str(apkg), "--root", str(root)], cwd=ROOT, check=True, capture_output=True, text=True).stdout)
-    ok("install.gles_3_2_1", res.get("changed") and res.get("version") == "3.2.1", res)
+    ok("install.gles_3_2_2", res.get("changed") and res.get("version") == "3.2.2", res)
 
     # 2) 仿生产迁移：预置 1.x 格式的 wechat.json（旧 seen 数组）与 claims.json
     gdir = root / "data/plugins/gles"; gdir.mkdir(parents=True, exist_ok=True)
@@ -602,6 +602,24 @@ enabled = true
         state = json.loads((gdir / "wechat.json").read_text(encoding="utf-8"))
         seen = state["routes"]["wxid_boss|||"]["seen"]
         ok("state.seen_persisted", seen.get("id:evt1", {}).get("digest") == "d3" and seen.get("id:evt1", {}).get("rev") == 3, seen)
+
+        # 配送单按单只提醒一次：后续摘要/状态变化不再重发
+        with SITE["lock"]:
+            SITE["inbox"]["pending"] = []
+            SITE["inbox"]["events"] = [{
+                "key": "delivery:dup1", "created": T0 + 1, "kind": "delivery", "ready": True,
+                "digest": "dd1", "rev": 2,
+                "sequences": ["看板件配送单｜物产 · 需发货\n配送编号 RLN9-001 · 看板 RLN9\n\n物料 C｜1 EA\n\n出单 12-23 07:05 · 待发货"],
+                "supplier": "物产", "suppliers": ["物产"], "part": "", "board": "RLN9",
+                "outbound": "PDO9", "delivery_no": "RLN9-001", "seq": None, "direction": "",
+            }]
+        h.poll()
+        ok("inbox.delivery_pushed_once", wait_until(lambda: len([m for m in h.outbox(wx_port, "wxid_boss") if "配送编号 RLN9-001" in m.get("content", "")]) == 1, 8), h.outbox_text(wx_port, "wxid_boss")[-2:])
+        with SITE["lock"]:
+            SITE["inbox"]["events"][0]["digest"] = "dd2"
+            SITE["inbox"]["events"][0]["sequences"] = ["看板件配送单｜物产 · 发货状态待补\n配送编号 RLN9-001 · 看板 RLN9\n\n物料 C｜1 EA\n\n出单 12-23 07:05 · 发货状态待补"]
+        h.poll(); time.sleep(0.4)
+        ok("inbox.delivery_digest_change_no_resend", len([m for m in h.outbox(wx_port, "wxid_boss") if "配送编号 RLN9-001" in m.get("content", "")]) == 1, h.outbox_text(wx_port, "wxid_boss")[-2:])
 
         # 路由筛选：物产单不进只收美辰的组
         with SITE["lock"]:

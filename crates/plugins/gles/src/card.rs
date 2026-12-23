@@ -718,7 +718,7 @@ pub async fn capture(ctx: &PluginContext, html: &str, scale: f64) -> Result<Vec<
         "html": html,
         "width": WIDTH,
         "scale": scale.clamp(1.0, 4.0),
-        "min_height": 600,
+        "min_height": 1,
         "max_height": 20_000,
         "full_page": true,
         "format": "jpeg",

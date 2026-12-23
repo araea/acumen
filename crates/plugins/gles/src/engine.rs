@@ -279,6 +279,11 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
                     touched = true;
                     continue;
                 }
+                // 配送单是「这张单到了」的一次提醒：同一张单的正文/状态后续
+                // 补全不再重推，避免过几分钟又收到一遍相同的看板件配送单。
+                if e.kind.eq_ignore_ascii_case("delivery") && prev.is_some() {
+                    continue;
+                }
                 if !should_push(prev.as_ref(), &e.digest, e.rev) {
                     continue;
                 }

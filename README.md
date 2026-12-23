@@ -2,6 +2,10 @@
 
 群聊机器人。单仓 Rust 虚拟工作区：宿主负责 Satori 协议接入、身份与权限、路由、记录与查询、任务、回执、帮助与管理；业务功能是独立编译、单独签名、按功能选装的跨平台原生可执行包（默认工作区只构建宿主）。3.0 新增宿主托管可恢复后台任务（同群慢模型不阻塞交互）、跨语言协议规范与 Go/Python 参考插件、M3E 控制台任务页、离线路由回放、2.x→3.0 迁移与独立 v3 更新渠道。
 
+## 维护范围
+
+2026-12-23 起，唯一必须维护与验收的发布目标是 **Android Termux**（`android/aarch64/termux`）：生产 `~/dev/acumen3`、GLES/宿主测试和 TUF 的 Android 目标都要保持可用并上线验证。Linux / macOS / Windows 桌面宿主与插件是附带能力：能构建、能随缘发布即可，不要求每版跟随；桌面 CI 失败、缺少桌面目标或桌面目标停留在旧版本，不阻塞 Android Termux 交付。新功能先保证 Android Termux 构建、`cargo test --locked --workspace`、`tests/v3_gles.py`、生产升级与 TUF Android 目标校验通过。
+
 ## 构建与开发
 
 ```sh

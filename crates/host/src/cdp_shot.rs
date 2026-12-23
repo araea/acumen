@@ -117,7 +117,9 @@ async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u3
         tokio::time::sleep(Duration::from_millis(80)).await;
     }
     tokio::time::sleep(Duration::from_millis(600)).await;
-    let height_expr = "Math.max(document.body ? document.body.scrollHeight : 0, document.documentElement ? document.documentElement.scrollHeight : 0, document.documentElement ? document.documentElement.offsetHeight : 0)";
+    // 整页高度按正文内容量，不计入浏览器视口留白；否则短卡片会被
+    // 初始视口 600px 撑高，图片底部出现一大排空白。
+    let height_expr = "(function(){var b=document.body;if(!b)return 600;var r=b.getBoundingClientRect();var h=Math.max(b.scrollHeight||0,b.offsetHeight||0,r?r.height:0);var s=document.querySelector('.shot');if(s){var sr=s.getBoundingClientRect();h=Math.max(h,sr.bottom+(window.scrollY||0));}return Math.ceil(h)||1;})()";
     let mut page_height = cdp.evaluate(height_expr).await.ok().and_then(|v| v.as_f64()).unwrap_or(600.0).max(1.0).ceil() as u32;
     // 懒加载图片可能撑高页面：再量一次取较大值
     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -206,5 +208,26 @@ pub async fn capture_formatted(
         Ok(Ok(shot)) => Ok(shot),
         Ok(Err(error)) => Err(error),
         Err(_) => Err("cdp screenshot timed out".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 手动验短卡片不会按 600px 视口留下底部空白：
+    /// cargo test -p acumen-host short_page_height -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn short_page_height_matches_content_not_viewport() {
+        let dir = std::env::temp_dir().join(format!("acumen-cdp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let html = "<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0}body{width:608px}.shot{padding:20px;background:#eee}.card{padding:20px;height:180px;background:#fff}</style></head><body><div class=.shot><div class=card>x</div></div></body></html>";
+        let shot = capture(Some(html), None, 608, 1.0, 1, 20_000, Duration::from_secs(20), &dir)
+            .await
+            .expect("short page captures");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(shot.height < 400, "expected content height, got {} (page {})", shot.height, shot.page_height);
+        assert!(shot.page_height < 400, "measured page height {}", shot.page_height);
     }
 }
