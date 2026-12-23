@@ -88,7 +88,7 @@ pub(crate) struct PackEntry {
     pub pages: u32,
     /// 合并时每份纸单排了几份；旧索引没有这一项时按 1 算。
     pub copies: u32,
-    /// 包尾速查对应多少张排序单，续页不重复计数。
+    /// 包首速查对应多少张排序单，续页不重复计数。
     pub guide_count: usize,
     pub items: Vec<PackItemEntry>,
     /// 这条清单写入时刻（Unix 秒）。

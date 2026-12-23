@@ -72,8 +72,38 @@ pub struct Card {
     pub deliveries: Option<Deliveries>,
     pub notes: Vec<String>,
     pub prefix: String,
+    /// 统计时段的排序速查：部位 → 供应商 → 自然日序号区间。
+    pub ranges: Vec<RangeRow>,
     pub groups: Vec<Group>,
     pub total_items: i64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RangeRow {
+    pub part: String,
+    pub docs: i64,
+    pub sequences: i64,
+    pub suppliers: Vec<RangeSupplier>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RangeSupplier {
+    pub name: String,
+    pub docs: i64,
+    pub sequences: i64,
+    pub spans: Vec<RangeSpan>,
+    pub omitted: i64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RangeSpan {
+    pub date: String,
+    pub day: String,
+    pub seqs: String,
+    pub count: i64,
 }
 
 impl Card {
@@ -158,6 +188,72 @@ pub struct OrderView {
     pub sequences: Vec<String>,
     /// 这一条随附几份纸单（共板可能不止一份）。
     pub pdf_count: usize,
+    /// 本单的彩色架位速查（站点 api/sort-guide?format=json）；缺省不画。
+    pub guides: Vec<GuideEntry>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct GuideBatch {
+    pub entries: Vec<GuideEntry>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct GuideEntry {
+    pub id: String,
+    pub group: String,
+    pub supplier: String,
+    pub part: String,
+    pub direction: String,
+    pub board: String,
+    pub outbound: String,
+    pub seq: Option<i64>,
+    pub simple: bool,
+    pub rack: Option<GuideRack>,
+    pub cells: Vec<Option<GuideCell>>,
+    pub separators: Vec<usize>,
+    pub reserved: Vec<usize>,
+    pub mapping: Vec<GuideMapping>,
+    pub mixed: bool,
+    pub mode: String,
+    pub overflow: i64,
+    pub conflicts: i64,
+    pub missing: i64,
+    pub used: i64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct GuideRack {
+    pub key: String,
+    pub label: String,
+    pub cols: usize,
+    pub rows: usize,
+    pub capacity: usize,
+    pub physical: usize,
+    pub split: usize,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct GuideCell {
+    pub slot: i64,
+    pub addr: String,
+    pub direction: String,
+    pub code: String,
+    pub tag: String,
+    pub paint: String,
+    pub variant: String,
+    pub own: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct GuideMapping {
+    pub own: bool,
+    pub label: String,
+    pub text: String,
 }
 
 /// 明暗主题。默认跟随北京时间：白天出浅色、夜间出深色，
@@ -689,6 +785,52 @@ body{width:608px}
 .kpi:first-child b,.kpi:first-child span{color:var(--md-sys-color-on-primary)}
 .kpi:first-child span{opacity:.82}
 
+/* —— 排序速查（统计结算图最前） ——
+   与远天排序台速查同口径：部位给单量/序量，下面按供应商列自然日序号区间；
+   夜班跨零点时昨日与今日各占一枚日期胶囊，一眼看清接续。 */
+.ranges{margin-top:var(--md-space-4);padding:12px 13px;border-radius:var(--md-shape-l);
+  background:var(--md-sys-color-surface-container-low);
+  border:1px solid var(--md-sys-color-outline-variant)}
+.ranges h3{margin:0 0 8px;display:flex;align-items:baseline;gap:8px;
+  font-size:var(--md-type-title-small-size);line-height:1.4;font-weight:800;
+  color:var(--md-sys-color-on-surface)}
+.rhint{margin-left:auto;font-size:var(--md-type-label-small-size);line-height:1.5;
+  font-weight:500;color:var(--md-sys-color-on-surface-variant)}
+.rrows{display:flex;flex-direction:column;gap:7px}
+.rrow{padding-top:7px;border-top:1px solid var(--md-sys-color-outline-variant)}
+.rrow:first-child{padding-top:0;border-top:0}
+.rhead{display:flex;align-items:baseline;gap:8px}
+.rpart{font-size:var(--md-type-title-small-size);line-height:1.4;font-weight:800;
+  color:var(--md-sys-color-on-surface)}
+.rtotal{margin-left:auto;font-size:var(--md-type-label-medium-size);line-height:1.5;
+  color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;
+  white-space:nowrap}
+.rtotal b{font-weight:800;color:var(--md-sys-color-on-surface)}
+.rsup{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin-top:3px}
+.rname{flex:none;padding:0 7px;border-radius:var(--md-shape-full);
+  background:var(--md-sys-color-primary-container);
+  color:var(--md-sys-color-on-primary-container);
+  font-size:var(--md-type-label-small-size);line-height:1.55;font-weight:700}
+.rstat{flex:none;font-size:var(--md-type-label-small-size);line-height:1.5;
+  color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;
+  font-weight:600}
+.rspans{display:inline-flex;flex-wrap:wrap;gap:4px 5px;min-width:0}
+.rspan{display:inline-flex;align-items:center;gap:3px;padding:1px 6px 1px 3px;
+  border-radius:var(--md-shape-xs);background:var(--md-sys-color-surface-container-lowest);
+  border:1px solid color-mix(in oklab,var(--md-sys-color-outline-variant) 80%,transparent);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.rday{font-style:normal;padding:0 5px;border-radius:var(--md-shape-full);
+  background:var(--md-sys-color-surface-container-high);
+  color:var(--md-sys-color-on-surface-variant);
+  font-size:10px;line-height:1.55;font-weight:700}
+.rday[data-day="今日"]{background:var(--md-sys-color-primary-container);
+  color:var(--md-sys-color-on-primary-container)}
+.rspan b{font-family:var(--md-font-mono);font-size:var(--md-type-label-medium-size);
+  line-height:1.4;font-weight:800;color:var(--md-sys-color-on-surface)}
+.runit{font-size:10px;line-height:1.4;color:var(--md-sys-color-on-surface-variant)}
+.rmore{font-size:var(--md-type-label-small-size);line-height:1.5;
+  color:var(--md-sys-color-on-surface-faint)}
+
 /* —— 事实清单 ——
    两列、标签左值右。每条一格浅底（M3E 的 tonal 分层）：格子不成双时也不会留下一条断线。 */
 .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
@@ -796,7 +938,7 @@ body{width:608px}
   color:color-mix(in oklab,var(--md-sys-color-on-surface) 88%,var(--paint));
   font-size:var(--md-type-label-small-size);line-height:1.45;font-weight:700;
   letter-spacing:0;white-space:nowrap}
-.paint::before{content:"";flex:none;width:.72em;height:.72em;border-radius:50%;
+.paint::before{content:"";position:relative;top:-.12em;flex:none;width:.72em;height:.72em;border-radius:50%;
   background:var(--paint);
   box-shadow:0 0 0 1px color-mix(in oklab,var(--paint) 48%,var(--md-sys-color-on-surface) 52%),
     inset 0 1px 0 color-mix(in srgb,white 30%,transparent)}
@@ -867,6 +1009,82 @@ body{width:608px}
 .foot .left{min-width:0;display:flex;flex-wrap:wrap;gap:0 4px}
 .foot .keep{white-space:nowrap}
 .foot .next{color:var(--md-sys-color-primary);font-weight:700;white-space:nowrap}
+
+/* —— 新单速递里的彩色架位速查 ——
+   网页图不必像纸面那样省粉，直接用各漆色浅底与色条标格，颜色是主识别；
+   本单格位加深描边，混放时其它方向降饱和，仍写清槽位、短码与漆色简称。 */
+.rk{margin-top:8px;padding:8px 6px 9px;border-radius:var(--md-shape-m);
+  background:var(--md-sys-color-surface-container-lowest);
+  border:1px solid var(--md-sys-color-outline-variant)}
+.rk+.rk{margin-top:6px}
+.rk-head{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;margin-bottom:6px}
+.rk-title{font-size:var(--md-type-label-large-size);line-height:1.4;font-weight:800;
+  color:var(--md-sys-color-on-surface)}
+.rk-dims{font-size:var(--md-type-label-small-size);line-height:1.5;
+  color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums}
+.rk-who{margin-left:auto;font-size:var(--md-type-label-small-size);line-height:1.5;
+  font-weight:700;color:var(--md-sys-color-primary);white-space:nowrap}
+.rk-map{display:flex;flex-direction:column;gap:2px;margin-bottom:6px;
+  padding:5px 8px;border-radius:var(--md-shape-s);
+  background:var(--md-sys-color-surface-container)}
+.rk-map-line{font-size:var(--md-type-label-small-size);line-height:1.5;
+  color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums}
+.rk-map-line.is-own{font-weight:800;color:var(--md-sys-color-on-surface)}
+.rk-grid{display:grid;gap:2px}
+.rk-grid[data-cols="13"],.rk-grid[data-cols="16"]{gap:1px}
+.rk-cell{position:relative;display:flex;flex-direction:column;justify-content:space-between;
+  min-width:0;min-height:34px;padding:2px 3px;border-radius:4px;
+  background:color-mix(in oklab,var(--rk-paint,var(--md-sys-color-outline)) 22%,var(--md-sys-color-surface-container-lowest));
+  border:1px solid color-mix(in oklab,var(--rk-paint,var(--md-sys-color-outline)) 46%,transparent);
+  color:var(--md-sys-color-on-surface);font-variant-numeric:tabular-nums;overflow:hidden}
+.rk-cell.is-own{background:color-mix(in oklab,var(--rk-paint,var(--md-sys-color-primary)) 38%,var(--md-sys-color-surface-container-lowest));
+  box-shadow:inset 0 0 0 1.4px color-mix(in oklab,var(--rk-paint,var(--md-sys-color-primary)) 72%,var(--md-sys-color-on-surface))}
+.rk-cell.is-other{opacity:.72}
+.rk-cell.is-empty{background:var(--md-sys-color-surface-container-lowest);
+  border:1px dashed color-mix(in oklab,var(--md-sys-color-outline-variant) 78%,transparent);
+  color:var(--md-sys-color-on-surface-faint);padding:2px 3px}
+.rk-cell.is-reserved{background:var(--md-sys-color-surface-container);
+  border:1px solid var(--md-sys-color-outline-variant);
+  color:var(--md-sys-color-on-surface-variant);align-items:center;justify-content:center;font-weight:700}
+.rk-cell.is-sep{background:color-mix(in oklab,var(--md-sys-color-surface-container-high) 66%,transparent);
+  border:1px dashed var(--md-sys-color-outline);align-items:center;justify-content:center;
+  color:var(--md-sys-color-on-surface-variant);font-weight:700}
+.rk-top{display:flex;align-items:center;gap:2px;min-width:0;line-height:1.1}
+.rk-num{flex:none;font-style:normal;font-size:7px;font-weight:700;
+  color:var(--md-sys-color-on-surface-variant)}
+.rk-tag{margin-left:auto;font-size:6.4px;line-height:1.15;font-weight:700;
+  color:color-mix(in oklab,var(--rk-paint,var(--md-sys-color-on-surface)) 72%,var(--md-sys-color-on-surface));
+  white-space:nowrap;overflow:hidden;text-overflow:clip;max-width:100%}
+.rk-code{display:block;font-family:var(--md-font-mono);font-size:7.4px;line-height:1.25;
+  font-weight:800;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;
+  text-overflow:clip;color:var(--md-sys-color-on-surface)}
+.rk-grid[data-cols="13"] .rk-cell,.rk-grid[data-cols="16"] .rk-cell{min-height:31px;padding:1.5px 1px}
+.rk-grid[data-cols="13"] .rk-code{font-size:7.8px}
+.rk-grid[data-cols="16"] .rk-code{font-size:6.2px;letter-spacing:-.03em}
+.rk-grid[data-cols="16"] .rk-top{gap:1px}
+.rk-grid[data-cols="16"] .rk-tag{font-size:5.2px}
+.rk-grid[data-cols="13"] .rk-tag{font-size:5.8px}
+.rk-digit{font-size:6.4px;line-height:1;font-weight:700}
+.rk-split{grid-column:auto;background:linear-gradient(90deg,transparent 45%,
+  var(--md-sys-color-outline) 45%,var(--md-sys-color-outline) 55%,transparent 55%)}
+.rk-warn{margin-top:5px;font-size:var(--md-type-label-small-size);line-height:1.5;
+  font-weight:700;color:var(--md-sys-color-warning)}
+.rk-note{margin-top:5px;font-size:10px;line-height:1.5;
+  color:var(--md-sys-color-on-surface-faint)}
+.rk-cell[data-paint="高亮黑"]{--rk-paint:var(--md-paint-highlight-black)}
+.rk-cell[data-paint="酒红"]{--rk-paint:var(--md-paint-wine)}
+.rk-cell[data-paint="铂金棕"]{--rk-paint:var(--md-paint-platinum-brown)}
+.rk-cell[data-paint="宫廷米"]{--rk-paint:var(--md-paint-palace-beige)}
+.rk-cell[data-paint="冰岛灰"]{--rk-paint:var(--md-paint-iceland-grey)}
+.rk-cell[data-paint="女王紫"]{--rk-paint:var(--md-paint-queen-purple)}
+.rk-cell[data-paint="科技灰"]{--rk-paint:var(--md-paint-tech-grey)}
+.rk-cell[data-paint="科技品红"]{--rk-paint:var(--md-paint-tech-magenta)}
+.rk-cell[data-paint="天青月白"]{--rk-paint:var(--md-paint-sky-white)}
+.rk-cell[data-paint="瓦当绿"]{--rk-paint:var(--md-paint-eave-green)}
+.rk-cell[data-paint="碧霄蓝"]{--rk-paint:var(--md-paint-azure-blue)}
+.rk-cell[data-paint="激情红"]{--rk-paint:var(--md-paint-passion-red)}
+.rk-cell[data-variant="p"] .rk-tag::after{content:" · P"}
+.rk-cell[data-variant="trial"] .rk-tag::after{content:" · 试"}
 
 /* ==================== 新单速递 ==================== */
 /* 每条新单是一张 tonal 卡：头部给身份与时间，摘要给总量与车号，
@@ -1151,6 +1369,55 @@ fn shifts_html(card: &Card) -> String {
     )
 }
 
+fn ranges_html(card: &Card) -> String {
+    if card.ranges.is_empty() {
+        return String::new();
+    }
+    let mut rows = String::new();
+    for row in &card.ranges {
+        let mut sups = String::new();
+        for sup in &row.suppliers {
+            let mut spans = String::new();
+            for span in &sup.spans {
+                let day = if span.day.is_empty() {
+                    span.date.get(5..).unwrap_or("").to_string()
+                } else {
+                    span.day.clone()
+                };
+                spans.push_str(&format!(
+                    r#"<span class="rspan"><i class="rday" data-day="{}">{}</i><b>{}</b><span class="runit">序</span></span>"#,
+                    esc(&day),
+                    esc(&day),
+                    esc(&span.seqs),
+                ));
+            }
+            if sup.omitted > 0 {
+                spans.push_str(&format!(
+                    r#"<span class="rmore">另 {} 天</span>"#,
+                    sup.omitted
+                ));
+            }
+            sups.push_str(&format!(
+                r#"<div class="rsup"><span class="rname">{}</span><span class="rstat">{} 单 · {} 序</span><span class="rspans">{}</span></div>"#,
+                esc(&sup.name),
+                sup.docs,
+                sup.sequences,
+                spans,
+            ));
+        }
+        rows.push_str(&format!(
+            r#"<div class="rrow"><div class="rhead"><span class="rpart">{}</span><span class="rtotal"><b>{}</b> 单 · <b>{}</b> 序</span></div>{}</div>"#,
+            esc(&row.part),
+            row.docs,
+            row.sequences,
+            sups,
+        ));
+    }
+    format!(
+        r#"<div class="ranges"><h3>排序速查<span class="rhint">按部位与自然日 · 序号区间</span></h3><div class="rrows">{rows}</div></div>"#
+    )
+}
+
 fn summary_facts(card: &Card) -> String {
     let mut facts = String::new();
     if !card.quantities.is_empty() {
@@ -1243,6 +1510,11 @@ pub fn html(card: &Card, theme: Theme) -> String {
     } else {
         summary_facts(card)
     };
+    let ranges = if delivery_only.is_some() {
+        String::new()
+    } else {
+        ranges_html(card)
+    };
 
     let mut chips = String::new();
     for supplier in &card.suppliers {
@@ -1314,6 +1586,7 @@ pub fn html(card: &Card, theme: Theme) -> String {
 <div class="sub">{sub}</div>
 <hr class="rule md-rule">
 <div class="kpis">{kpis}</div>
+{ranges}
 {facts}
 {chips}
 {panels}
@@ -1330,6 +1603,7 @@ pub fn html(card: &Card, theme: Theme) -> String {
         label = esc(&card.label),
         sub = esc(&sub),
         facts = facts,
+        ranges = ranges,
         chips = chips,
         panels = panels,
         notes = notes,
@@ -1801,7 +2075,7 @@ fn dedupe_delivery_board(line: &str) -> String {
     line.trim().to_string()
 }
 
-fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
+fn order_section_html(section: &ParsedSection, view: &OrderView, guide_html: &str) -> String {
     let delivery = view.kind.eq_ignore_ascii_case("delivery");
     // 配送单的 part 来自首行物料（物料号或名称），明细里已经列过，不在标题重复一遍。
     let part_dup = delivery
@@ -2031,7 +2305,7 @@ fn order_section_html(section: &ParsedSection, view: &OrderView) -> String {
         section.title.clone()
     };
     format!(
-        r#"<section class="{class}"><div class="ohead"><span class="seq">{seq}</span><span class="who2">{who}</span>{status}<span class="when">{when}</span></div>{board}{summary_row}{vin_block}{items}{facts}{raw_block}{foot}</section>"#,
+        r#"<section class="{class}"><div class="ohead"><span class="seq">{seq}</span><span class="who2">{who}</span>{status}<span class="when">{when}</span></div>{board}{summary_row}{vin_block}{items}{guide_html}{facts}{raw_block}{foot}</section>"#,
         class = class,
         seq = esc(&seq),
         who = esc(&who),
@@ -2080,14 +2354,160 @@ fn vin_label(view: &OrderView) -> Option<String> {
     ))
 }
 
+fn rack_guide_html(guide: &GuideEntry) -> String {
+    let Some(rack) = &guide.rack else {
+        return String::new();
+    };
+    if rack.cols == 0 || rack.rows == 0 || guide.cells.is_empty() {
+        return String::new();
+    }
+    let cols = rack.cols;
+    let rows = rack.rows;
+    let split = if rack.split > 0 && rack.split < cols { rack.split } else { 0 };
+    let template = if split > 0 {
+        format!(
+            "grid-template-columns:repeat({split},minmax(0,1fr)) 5px repeat({},minmax(0,1fr))",
+            cols - split
+        )
+    } else {
+        format!("grid-template-columns:repeat({cols},minmax(0,1fr))")
+    };
+    let mut cells = String::new();
+    for idx in 0..cols * rows {
+        let row = idx / cols;
+        let col = idx % cols;
+        let col_no = col + 1 + if split > 0 && col >= split { 1 } else { 0 };
+        let place = format!("grid-column:{col_no};grid-row:{}", row + 1);
+        let slot_label = (idx + 1).to_string();
+        let cell = guide.cells.get(idx).and_then(|c| c.as_ref());
+        if let Some(cell) = cell {
+            let paint = if cell.paint.is_empty() { "未知".to_string() } else { cell.paint.clone() };
+            let variant = match cell.variant.as_str() {
+                "杠P" => "p",
+                "试装" => "trial",
+                _ => "",
+            };
+            let own = cell.own;
+            let classes = if guide.mixed && !own {
+                "rk-cell is-other"
+            } else if own {
+                "rk-cell is-own"
+            } else {
+                "rk-cell"
+            };
+            let num = if guide.mixed && !cell.direction.is_empty() {
+                format!("{} {}", cell.slot, esc(&cell.direction))
+            } else {
+                cell.slot.to_string()
+            };
+            let tag = if cell.tag.is_empty() {
+                String::new()
+            } else {
+                format!(r#"<span class="rk-tag">{}</span>"#, esc(&cell.tag))
+            };
+            cells.push_str(&format!(
+                r#"<div class="{classes}" data-paint="{}"{variant} style="{place}"><span class="rk-top"><i class="rk-num">{num}</i>{tag}</span><b class="rk-code">{}</b></div>"#,
+                esc(&paint),
+                esc(&cell.code),
+                variant = if variant.is_empty() {
+                    String::new()
+                } else {
+                    format!(r#" data-variant="{variant}""#)
+                },
+            ));
+        } else if guide.separators.contains(&idx) {
+            cells.push_str(&format!(
+                r#"<div class="rk-cell is-sep" style="{place}"><span class="rk-digit">{slot_label}</span><span class="rk-digit">隔</span></div>"#
+            ));
+        } else if guide.reserved.contains(&idx) {
+            cells.push_str(&format!(
+                r#"<div class="rk-cell is-reserved" style="{place}"><span class="rk-num">{slot_label}</span><span class="rk-digit">备</span></div>"#
+            ));
+        } else {
+            cells.push_str(&format!(
+                r#"<div class="rk-cell is-empty" style="{place}"><span class="rk-num">{slot_label}</span></div>"#
+            ));
+        }
+    }
+    if split > 0 {
+        cells.push_str(&format!(
+            r#"<i class="rk-split" style="grid-column:{};grid-row:1 / span {rows}"></i>"#,
+            split + 1
+        ));
+    }
+    let dims = if split > 0 {
+        format!("{cols} × {rows} · 每排 {split}+{}", cols - split)
+    } else {
+        format!("{cols} × {rows}")
+    };
+    let who = {
+        let mut bits = Vec::new();
+        if !guide.supplier.is_empty() {
+            bits.push(guide.supplier.clone());
+        }
+        if let Some(seq) = guide.seq.filter(|s| *s > 0) {
+            bits.push(format!("第 {seq} 序"));
+        }
+        if bits.is_empty() {
+            String::new()
+        } else {
+            format!(r#"<span class="rk-who">{}</span>"#, esc(&bits.join(" · ")))
+        }
+    };
+    let mapping = if guide.mixed && !guide.mapping.is_empty() {
+        let mut lines = String::new();
+        for item in guide.mapping.iter().take(4) {
+            let class = if item.own { "rk-map-line is-own" } else { "rk-map-line" };
+            lines.push_str(&format!(
+                r#"<div class="{class}">{}：{}</div>"#,
+                esc(&item.label),
+                esc(&item.text),
+            ));
+        }
+        format!(r#"<div class="rk-map">{lines}</div>"#)
+    } else {
+        String::new()
+    };
+    let warnings = {
+        let mut bits = Vec::new();
+        if guide.overflow > 0 {
+            bits.push(format!("{} 条地址超出架位", guide.overflow));
+        }
+        if guide.conflicts > 0 {
+            bits.push(format!("{} 处同址多件", guide.conflicts));
+        }
+        if guide.missing > 0 {
+            bits.push(format!("{} 条地址待补", guide.missing));
+        }
+        if bits.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r#"<div class="rk-warn">{}</div>"#,
+                esc(&(bits.join("，") + "，请按明细核对"))
+            )
+        }
+    };
+    let note = if guide.mixed {
+        "颜色对应漆色，加粗框为本单格位；同架混放按原址 → 架位核对"
+    } else {
+        "颜色对应漆色，加粗框为本单格位；格内短码对应架位编号"
+    };
+    format!(
+        r#"<div class="rk"><div class="rk-head"><span class="rk-title">架位速查 · {}</span><span class="rk-dims">{dims}</span>{who}</div>{mapping}<div class="rk-grid" data-cols="{cols}" style="{template}">{cells}</div>{warnings}<div class="rk-note">{note}</div></div>"#,
+        esc(&rack.label),
+    )
+}
+
 fn orders_html(orders: &[OrderView], theme: Theme) -> String {
     let css = format!("{DESIGN_SYSTEM}{CSS}");
-    let all_sections: Vec<(&String, &OrderView)> = orders
+    let all_sections: Vec<(&String, &OrderView, usize)> = orders
         .iter()
         .flat_map(|view| {
             view.sequences
                 .iter()
-                .map(move |text| (text, view))
+                .enumerate()
+                .map(move |(index, text)| (text, view, index))
                 .collect::<Vec<_>>()
         })
         .collect();
@@ -2095,9 +2515,17 @@ fn orders_html(orders: &[OrderView], theme: Theme) -> String {
     let sections: Vec<String> = all_sections
         .into_iter()
         .take(MAX_ORDER_SECTIONS)
-        .map(|(text, view)| {
+        .map(|(text, view, index)| {
             let parsed = parse_sequence(text, view);
-            order_section_html(&parsed, view)
+            let guides = if index == 0 {
+                view.guides
+                    .iter()
+                    .map(rack_guide_html)
+                    .collect::<String>()
+            } else {
+                String::new()
+            };
+            order_section_html(&parsed, view, &guides)
         })
         .collect();
     let boards = orders
@@ -2733,6 +3161,45 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn render_sample_orders() {
+        let paints = [
+            "宫廷米", "冰岛灰", "女王紫", "科技品红", "高亮黑", "铂金棕", "瓦当绿", "碧霄蓝",
+        ];
+        let codes = [
+            "9493K34", "9494C49", "9494J16", "6216E62", "9493BD7", "9494K48", "9493I66",
+            "9494GC4",
+        ];
+        let mut cells: Vec<Option<super::GuideCell>> = (0..48).map(|_| None).collect();
+        for (i, code) in codes.iter().enumerate() {
+            let slot = i * 4 + 1;
+            cells[slot - 1] = Some(super::GuideCell {
+                slot: slot as i64,
+                addr: slot.to_string(),
+                code: (*code).into(),
+                tag: paints[i].into(),
+                paint: paints[i].into(),
+                variant: if i == 4 { "杠P".into() } else { String::new() },
+                own: true,
+                ..Default::default()
+            });
+        }
+        let guide = super::GuideEntry {
+            id: "guide-sample".into(),
+            group: "fog|guide-sample".into(),
+            supplier: "美辰".into(),
+            part: "雾灯".into(),
+            seq: Some(22),
+            rack: Some(super::GuideRack {
+                key: "fog".into(),
+                label: "雾灯排序架".into(),
+                cols: 16,
+                rows: 3,
+                capacity: 48,
+                physical: 48,
+                split: 0,
+            }),
+            cells,
+            ..Default::default()
+        };
         let view = OrderView {
             kind: "board".into(),
             supplier: "美辰".into(),
@@ -2740,6 +3207,7 @@ mod tests {
             board: "RLN261209646226".into(),
             created: 1_796_758_000,
             pdf_count: 1,
+            guides: vec![guide],
             sequences: vec![
                 "第 22 序｜美辰 · 雾灯\n看板 RLN261209646226 · 12-09 18:26 出单\n\n6 种零件 · 52 EA · 50 个地址 · 库位 1P06\n6608509493K34 右｜23 EA｜地址 1-47 奇数（不含 37）\n6608509494C49 左｜23 EA｜地址 2-48 偶数（不含 40）\n9494J16 左｜1 EA｜地址 39\n6216J16 左｜1 EA｜地址 40\n6608390094BD7 右｜2 EA｜地址 41、43、45\n9495J16 右｜1 EA｜地址 42".into(),
             ],
@@ -2772,6 +3240,79 @@ mod tests {
                 .await
                 .expect("写图");
         }
+    }
+
+    #[test]
+    fn summary_card_shows_sort_ranges_with_yesterday_today() {
+        let mut card = sample();
+        card.ranges = vec![super::RangeRow {
+            part: "雾灯".into(),
+            docs: 12,
+            sequences: 5,
+            suppliers: vec![super::RangeSupplier {
+                name: "美辰".into(),
+                docs: 12,
+                sequences: 5,
+                spans: vec![
+                    super::RangeSpan {
+                        date: "2026-12-18".into(),
+                        day: "昨日".into(),
+                        seqs: "20–24".into(),
+                        count: 5,
+                    },
+                    super::RangeSpan {
+                        date: "2026-12-19".into(),
+                        day: "今日".into(),
+                        seqs: "1–5".into(),
+                        count: 5,
+                    },
+                ],
+                omitted: 0,
+            }],
+        }];
+        let page = html(&card, Theme::Light);
+        assert!(page.contains("排序速查"));
+        assert!(page.find("排序速查").unwrap() < page.find(r#"class="facts""#).unwrap());
+        assert!(page.contains(r#"<i class="rday" data-day="昨日">昨日</i>"#));
+        assert!(page.contains(r#"<i class="rday" data-day="今日">今日</i>"#));
+        assert!(page.contains("<b>20–24</b>"));
+        assert!(page.contains("<b>12</b> 单 · <b>5</b> 序"));
+        assert!(page.contains("美辰"));
+    }
+
+    #[test]
+    fn new_order_card_draws_colored_rack_guide() {
+        let guide: super::GuideEntry = serde_json::from_str(
+            r#"{
+                "id":"1","group":"fog|1","supplier":"物产","part":"雾灯","seq":6,
+                "rack":{"key":"fog","label":"雾灯排序架","cols":16,"rows":3,
+                        "capacity":48,"physical":48,"split":0},
+                "cells":[{"slot":1,"addr":"1","direction":"","code":"9493K34",
+                          "tag":"宫廷米","paint":"宫廷米","variant":"","own":true}],
+                "separators":[],"reserved":[],"mapping":[],"mixed":false
+            }"#,
+        )
+        .expect("guide parses");
+        let view = OrderView {
+            kind: "board".into(),
+            supplier: "物产".into(),
+            part: "雾灯".into(),
+            board: "RLN000000000001".into(),
+            created: 1_797_421_868,
+            sequences: vec![
+                "第 6 序｜物产 · 雾灯\n看板 RLN000000000001\n\n9493K34 右｜1 EA｜料车地址 1".into(),
+            ],
+            guides: vec![guide],
+            ..Default::default()
+        };
+        let page = new_orders_html(&[view], Theme::Light);
+        assert!(page.contains("架位速查 · 雾灯排序架"));
+        assert!(page.contains(r#"data-cols="16""#));
+        assert!(page.contains(r#"class="rk-cell is-own" data-paint="宫廷米""#));
+        assert!(page.contains(r#"<b class="rk-code">9493K34</b>"#));
+        assert!(page.contains("物产 · 第 6 序"));
+        assert!(page.contains("16 × 3"));
+        assert!(page.contains("top:-.12em"));
     }
 
     /// 肉眼验收：`cargo test render_sample_card -- --ignored --nocapture`

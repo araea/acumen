@@ -136,11 +136,15 @@ pub async fn ensure_pack_file(
     if let Some(pages) = pages {
         eprintln!("[gles] debug: 复用现成打印包：{name}（{pages} 页）");
     } else {
-        let inputs: Vec<(Vec<u8>, u32)> = items
-            .iter()
-            .zip(blobs)
-            .map(|(item, bytes)| (bytes, item_copies(item, copies)))
-            .chain(guides.into_iter().map(|bytes| (bytes, 1)))
+        let inputs: Vec<(Vec<u8>, u32)> = guides
+            .into_iter()
+            .map(|bytes| (bytes, 1))
+            .chain(
+                items
+                    .iter()
+                    .zip(blobs)
+                    .map(|(item, bytes)| (bytes, item_copies(item, copies))),
+            )
             .collect();
         let merged = tokio::task::spawn_blocking(move || crate::merge_pdf::merge_with_copies(inputs))
             .await

@@ -375,7 +375,7 @@ fn pack_command_text(pack: &crate::pack::BuiltPack, copies: u32, scope_label: &s
     }
     let parts = counts.iter().map(|(part, count)| format!("{part} {count} 份")).collect::<Vec<_>>().join("、");
     let guide_note = if pack.guide_count > 0 {
-        format!("\n包尾附 {} 份黑白 A4 排序速查，每单一份。", pack.guide_count)
+        format!("\n包首附 {} 份黑白 A4 排序速查，每单一份。", pack.guide_count)
     } else {
         String::new()
     };

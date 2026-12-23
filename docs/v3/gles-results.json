@@ -1,8 +1,8 @@
 {
-  "started_at": 1798031583.5343711,
+  "started_at": 1798037519.1498404,
   "binary_dir": "/data/data/com.termux/files/home/dev/araea/acumen/target/debug",
-  "slow_pdf_command_ms": 4.9,
-  "finished_at": 1798031612.3716822,
+  "slow_pdf_command_ms": 8.2,
+  "finished_at": 1798037549.533176,
   "results": [
     {
       "name": "install.gles_3_2_0",
@@ -17,7 +17,7 @@
     {
       "name": "panel.overview_shape",
       "ok": true,
-      "detail": "http://127.0.0.1:37705/"
+      "detail": "http://127.0.0.1:34971/"
     },
     {
       "name": "panel.suggestions_seeded",
@@ -37,7 +37,7 @@
     {
       "name": "panel.resource_page",
       "ok": true,
-      "detail": "(200, 37995)"
+      "detail": "(200, 37997)"
     },
     {
       "name": "panel.save_rejects_bad_period",
@@ -52,12 +52,12 @@
     {
       "name": "panel.save_accepts_valid",
       "ok": true,
-      "detail": "{'ok': True, 'result': {'config': {'command_scope': 'any', 'enabled': True, 'period_times': ['07:06'], 'poll_seconds': 600, 'print_copies': 2, 'print_pack_delay': 0, 'report_gap_minutes': 3, 'site_url': 'http://127.0.0.1:37705/', 'subscriptions': [{'enabled': True, 'format': 'text', 'kinds': [], 'name': '白班通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': True, 'name': '王师傅', 'target': 'wxid_boss'}], 'reminders': True, 'shift': 'all', 'shift_report': True, 'suppliers': [], 'theme': ''}, {'enabled': True, 'format': 'text', 'kinds': [], 'name': '排序单通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': True, 'name': '排序单通知', 'target': '51821155070@chatroom'}], 'reminders': True, 'shift': 'all', 'shift_report': True, 'suppliers': [], 'theme': ''}], 'summary_scale': 2.0}, 'ok': True}}"
+      "detail": "{'ok': True, 'result': {'config': {'command_scope': 'any', 'enabled': True, 'period_times': ['07:06'], 'poll_seconds': 600, 'print_copies': 2, 'print_pack_delay': 0, 'report_gap_minutes': 3, 'site_url': 'http://127.0.0.1:34971/', 'subscriptions': [{'enabled': True, 'format': 'text', 'kinds': [], 'name': '白班通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': True, 'name': '王师傅', 'target': 'wxid_boss'}], 'reminders': True, 'shift': 'all', 'shift_report': True, 'suppliers': [], 'theme': ''}, {'enabled': True, 'format': 'text', 'kinds': [], 'name': '排序单通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': True, 'name': '排序单通知', 'target': '51821155070@chatroom'}], 'reminders': True, 'shift': 'all', 'shift_report': True, 'suppliers': [], 'theme': ''}], 'summary_scale': 2.0}, 'ok': True}}"
     },
     {
       "name": "panel.config_write_channel",
       "ok": true,
-      "detail": "{'ok': True, 'report': {'changed_fields': ['site_url', 'access_token', 'subscriptions', 'print_copies', 'print_pack_delay', 'phone_notifications', 'push_format', 'report_format', 'summary_image', 'summary_scale', 'poll_seconds'], 'config': {'access_token': '********', 'command_scope': 'any', 'enabled': True, 'pdf_attachments': True, 'pdf_keep_days': 14, 'period_report_enabled': True, 'period_times': ['07:06'], 'phone_notifications': True, 'poll_seconds': 600, 'print_copies': 2, 'print_pack': True, 'print_pack_delay': 0, 'print_pack_push': True, 'print_sort_guides': True, 'push_format': 'text', 'reminders_enabled': True, 'report_format': 'text', 'report_gap_minutes': 3, 'shift_report_enabled': True, 'site_url': 'http://127.0.0.1:37705/', 'subscriptions': [{'enabled': True, 'format': 'text', 'kinds': [], 'name': '白班通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': True, 'name': '王师傅', 'target': 'wxid_boss'}], 'reminders': True, 'shift': 'all', 'shift_report': True, 'suppliers': [], 'theme': ''}, {'enabled': True, 'format': 'text', 'kinds': [], 'name': '排序单通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': True"
+      "detail": "{'ok': True, 'report': {'changed_fields': ['site_url', 'access_token', 'subscriptions', 'print_copies', 'print_pack_delay', 'phone_notifications', 'push_format', 'report_format', 'summary_image', 'summary_scale', 'poll_seconds'], 'config': {'access_token': '********', 'command_scope': 'any', 'enabled': True, 'pdf_attachments': True, 'pdf_keep_days': 14, 'period_report_enabled': True, 'period_times': ['07:06'], 'phone_notifications': True, 'poll_seconds': 600, 'print_copies': 2, 'print_pack': True, 'print_pack_delay': 0, 'print_pack_push': True, 'print_sort_guides': True, 'push_format': 'text', 'reminders_enabled': True, 'report_format': 'text', 'report_gap_minutes': 3, 'shift_report_enabled': True, 'site_url': 'http://127.0.0.1:34971/', 'subscriptions': [{'enabled': True, 'format': 'text', 'kinds': [], 'name': '白班通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': True, 'name': '王师傅', 'target': 'wxid_boss'}], 'reminders': True, 'shift': 'all', 'shift_report': True, 'suppliers': [], 'theme': ''}, {'enabled': True, 'format': 'text', 'kinds': [], 'name': '排序单通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': True"
     },
     {
       "name": "config.secret_not_echoed",
@@ -72,7 +72,7 @@
     {
       "name": "schedule.bound_to_wechat_login",
       "ok": true,
-      "detail": "{'active': True, 'channel_id': 'wxid_boss', 'created_at': 1798031583, 'every_seconds': 600, 'failures': 0, 'feature': 'gles', 'generation': 1, 'id': 'gles:watch', 'last_error': '', 'last_run': 0, 'login_id': 'wechat:bot-wx', 'next_run': 1798032183, 'payload': {'__adapter': '', '__group_id': None, '__platform': '', '__self_id': '', 'phase': 'watch'}, 'plugin_id': 'gles', 'updated_at': 1798031583}"
+      "detail": "{'active': True, 'channel_id': 'wxid_boss', 'created_at': 1798037519, 'every_seconds': 600, 'failures': 0, 'feature': 'gles', 'generation': 1, 'id': 'gles:watch', 'last_error': '', 'last_run': 0, 'login_id': 'wechat:bot-wx', 'next_run': 1798038119, 'payload': {'__adapter': '', '__group_id': None, '__platform': '', '__self_id': '', 'phase': 'watch'}, 'plugin_id': 'gles', 'updated_at': 1798037519}"
     },
     {
       "name": "schedule.tick_submits_host_job",
@@ -157,7 +157,7 @@
     {
       "name": "config.filter_update",
       "ok": true,
-      "detail": "{'ok': True, 'report': {'changed_fields': ['site_url', 'access_token', 'subscriptions', 'print_copies', 'print_pack_delay', 'phone_notifications', 'push_format', 'report_format', 'summary_image', 'summary_scale', 'poll_seconds'], 'config': {'access_token': '********', 'command_scope': 'any', 'enabled': True, 'pdf_attachments': True, 'pdf_keep_days': 14, 'period_report_enabled': True, 'period_times': ['07:06'], 'phone_notifications': True, 'poll_seconds': 600, 'print_copies': 2, 'print_pack': True, 'print_pack_delay': 0, 'print_pack_push': True, 'print_sort_guides': True, 'push_format': 'text', 'reminders_enabled': True, 'report_format': 'text', 'report_gap_minutes': 3, 'shift_report_enabled': True, 'site_url': 'http://127.0.0.1:37705/', 'subscriptions': [{'enabled': True, 'format': 'text', 'kinds': [], 'name': '白班通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': True, 'name': '王师傅', 'target': 'wxid_boss'}], 'reminders': True, 'shift': 'all', 'shift_report': True, 'suppliers': ['美辰'], 'theme': ''}, {'enabled': True, 'format': 'text', 'kinds': [], 'name': '排序单通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': "
+      "detail": "{'ok': True, 'report': {'changed_fields': ['site_url', 'access_token', 'subscriptions', 'print_copies', 'print_pack_delay', 'phone_notifications', 'push_format', 'report_format', 'summary_image', 'summary_scale', 'poll_seconds'], 'config': {'access_token': '********', 'command_scope': 'any', 'enabled': True, 'pdf_attachments': True, 'pdf_keep_days': 14, 'period_report_enabled': True, 'period_times': ['07:06'], 'phone_notifications': True, 'poll_seconds': 600, 'print_copies': 2, 'print_pack': True, 'print_pack_delay': 0, 'print_pack_push': True, 'print_sort_guides': True, 'push_format': 'text', 'reminders_enabled': True, 'report_format': 'text', 'report_gap_minutes': 3, 'shift_report_enabled': True, 'site_url': 'http://127.0.0.1:34971/', 'subscriptions': [{'enabled': True, 'format': 'text', 'kinds': [], 'name': '白班通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': True, 'name': '王师傅', 'target': 'wxid_boss'}], 'reminders': True, 'shift': 'all', 'shift_report': True, 'suppliers': ['美辰'], 'theme': ''}, {'enabled': True, 'format': 'text', 'kinds': [], 'name': '排序单通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': "
     },
     {
       "name": "route.filter_supplier_routes_to_group",
@@ -222,7 +222,7 @@
     {
       "name": "jobs.command_uses_host_job",
       "ok": true,
-      "detail": "{'drain', 'command', 'tick'}"
+      "detail": "{'command', 'drain', 'tick'}"
     },
     {
       "name": "claims.redeem_chat",
@@ -242,7 +242,7 @@
     {
       "name": "claims.panel_create",
       "ok": true,
-      "detail": "{'ok': True, 'result': {'claim': {'claimed': False, 'code': 'QCTN52', 'created': 1797980700, 'expires': 1797981600, 'kind': 'user', 'name': '', 'target': '', 'ttl': 900, 'who': ''}, 'claims': {'items': [{'claimed': False, 'code': 'QCTN52', 'created': 1797980700, 'expires': 1797981600, 'kind': 'user', 'name': '', 'target': '', 'ttl': 900, 'who': ''}, {'claimed': True, 'code': 'ABC234', 'created': 1797980700, 'expires': 1797981600, 'kind': 'user', 'name': '', 'target': 'wxid_boss', 'ttl': 900, 'who': 'u1'}], 'ttl': 900}, 'code': 'QCTN52', 'ok': True, 'ttl': 900}}"
+      "detail": "{'ok': True, 'result': {'claim': {'claimed': False, 'code': 'LF7V6V', 'created': 1797980700, 'expires': 1797981600, 'kind': 'user', 'name': '', 'target': '', 'ttl': 900, 'who': ''}, 'claims': {'items': [{'claimed': False, 'code': 'LF7V6V', 'created': 1797980700, 'expires': 1797981600, 'kind': 'user', 'name': '', 'target': '', 'ttl': 900, 'who': ''}, {'claimed': True, 'code': 'ABC234', 'created': 1797980700, 'expires': 1797981600, 'kind': 'user', 'name': '', 'target': 'wxid_boss', 'ttl': 900, 'who': 'u1'}], 'ttl': 900}, 'code': 'LF7V6V', 'ok': True, 'ttl': 900}}"
     },
     {
       "name": "claims.expired_rejected",
@@ -322,7 +322,7 @@
     {
       "name": "pdf.index_facts",
       "ok": true,
-      "detail": "{'id': 'p1', 'path': '2026-12/美辰-雾灯-第7序-看板RLN1-出库单PDO1.pdf', 'kind': 'board', 'supplier': '美辰', 'suppliers': ['美辰'], 'part': '雾灯', 'seq': 7, 'board': 'RLN1', 'outbound': 'PDO1', 'direction': '', 'created': 1797981600, 'summary': '', 'digest': 'p1d', 'event': 'id:pdfevt1', 'mtime': 1798031592168, 'size': 3301, 'at': 1797981600}"
+      "detail": "{'id': 'p1', 'path': '2026-12/美辰-雾灯-第7序-看板RLN1-出库单PDO1.pdf', 'kind': 'board', 'supplier': '美辰', 'suppliers': ['美辰'], 'part': '雾灯', 'seq': 7, 'board': 'RLN1', 'outbound': 'PDO1', 'direction': '', 'created': 1797981600, 'summary': '', 'digest': 'p1d', 'event': 'id:pdfevt1', 'mtime': 1798037528392, 'size': 3301, 'at': 1797981600}"
     },
     {
       "name": "pdf.file_sent_once",
@@ -357,7 +357,7 @@
     {
       "name": "pack.auto_built_push",
       "ok": true,
-      "detail": "['<file src=\"internal://mock/up-3\" name=\"物产-看板件配送单-左翼子板盖板-看板RLN9.pdf\"/>', '第 10 序｜美辰 · 雾灯\\n打包触发', '<file src=\"internal://mock/up-5\" name=\"知微打印包-20261223-0720-3份×2-含速查-5017fae7.pdf\"/>']"
+      "detail": "['<file src=\"internal://mock/up-3\" name=\"物产-看板件配送单-左翼子板盖板-看板RLN9.pdf\"/>', '第 10 序｜美辰 · 雾灯\\n打包触发', '<file src=\"internal://mock/up-6\" name=\"知微打印包-20261223-0720-3份×2-含速查-5017fae7.pdf\"/>']"
     },
     {
       "name": "pack.guide_signature",
@@ -372,12 +372,12 @@
     {
       "name": "pack.contains_all_parts",
       "ok": true,
-      "detail": "(10909, 'DELIVERY-P1\\n\\n\\x0cORDER-ONE-P1\\n\\n\\x0cORDER-ONE-P1\\n\\n\\x0cORDER-TWO-P1\\n\\n\\x0cORDER-TWO-P2\\n\\n\\x0cORDER-TWO-P1\\n\\n\\x0cORDER-TWO-P2\\n\\n\\x0cGUIDE-P1\\n\\n\\x0c', 2, 1)"
+      "detail": "(10910, 'GUIDE-P1\\n\\n\\x0cDELIVERY-P1\\n\\n\\x0cORDER-ONE-P1\\n\\n\\x0cORDER-ONE-P1\\n\\n\\x0cORDER-TWO-P1\\n\\n\\x0cORDER-TWO-P2\\n\\n\\x0cORDER-TWO-P1\\n\\n\\x0cORDER-TWO-P2\\n\\n\\x0c', 2, 1)"
     },
     {
       "name": "pack.manifest_facts",
       "ok": true,
-      "detail": "{'path': '打印包/知微打印包-20261223-0720-3份×2-含速查-5017fae7.pdf', 'created': 1797981600, 'pages': 8, 'copies': 2, 'guide_count': 2, 'items': [{'id': 'p3', 'name': '物产-看板件配送单-左翼子板盖板-看板RLN9.pdf', 'path': '2026-12/物产-看板件配送单-左翼子板盖板-看板RLN9.pdf', 'kind': 'delivery', 'supplier': '物产', 'suppliers': ['物产'], 'part': '左翼子板盖板', 'seq': None, 'board': '', 'outbound': '', 'direction': '', 'summary': '', 'created': 1797981600, 'event': 'id:pdfevt2', 'digest': 'a1e833cbff07c6d6303ff162178cd437', 'mtime': 1798031592704, 'size': 3797}, {'id': 'p1', 'name': '美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf', 'path': '2026-12/美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf', 'kind': 'board', 'supplier': '美辰', 'suppliers': ['美辰'], 'part': '雾灯', 'seq': 1, 'board': 'RLN1', 'outbound': 'PDO1', 'direction': '右后', 'summary': '', 'created': 1797981600, 'event': 'board:B1', 'digest': '94c3f5e7ff6efe7cf3fd79e81772b4bb', 'mtime': 1798031592848, 'size': 3301}, {'id': 'p2', 'name': '美辰-雾灯-第2序-看板RLN2-出库单PDO2.pdf', 'path': '2026-12/美辰-雾灯-第2序-看板RLN2-出库单PDO2.pdf', 'kind': 'board', 'supplier': '美辰', 'suppliers': ['美辰'], 'part': '雾灯', 'seq': 2, 'board': 'RLN2', 'outbound': 'PDO2', 'direction': '', 'summary': '', 'created': 1797981600, 'event': 'board:B2', 'digest': "
+      "detail": "{'path': '打印包/知微打印包-20261223-0720-3份×2-含速查-5017fae7.pdf', 'created': 1797981600, 'pages': 8, 'copies': 2, 'guide_count': 2, 'items': [{'id': 'p3', 'name': '物产-看板件配送单-左翼子板盖板-看板RLN9.pdf', 'path': '2026-12/物产-看板件配送单-左翼子板盖板-看板RLN9.pdf', 'kind': 'delivery', 'supplier': '物产', 'suppliers': ['物产'], 'part': '左翼子板盖板', 'seq': None, 'board': '', 'outbound': '', 'direction': '', 'summary': '', 'created': 1797981600, 'event': 'id:pdfevt2', 'digest': 'a1e833cbff07c6d6303ff162178cd437', 'mtime': 1798037529004, 'size': 3797}, {'id': 'p1', 'name': '美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf', 'path': '2026-12/美辰-雾灯-第1序-看板RLN1-出库单PDO1.pdf', 'kind': 'board', 'supplier': '美辰', 'suppliers': ['美辰'], 'part': '雾灯', 'seq': 1, 'board': 'RLN1', 'outbound': 'PDO1', 'direction': '右后', 'summary': '', 'created': 1797981600, 'event': 'board:B1', 'digest': '94c3f5e7ff6efe7cf3fd79e81772b4bb', 'mtime': 1798037529092, 'size': 3301}, {'id': 'p2', 'name': '美辰-雾灯-第2序-看板RLN2-出库单PDO2.pdf', 'path': '2026-12/美辰-雾灯-第2序-看板RLN2-出库单PDO2.pdf', 'kind': 'board', 'supplier': '美辰', 'suppliers': ['美辰'], 'part': '雾灯', 'seq': 2, 'board': 'RLN2', 'outbound': 'PDO2', 'direction': '', 'summary': '', 'created': 1797981600, 'event': 'board:B2', 'digest': "
     },
     {
       "name": "pack.state_pending_sent",
@@ -402,7 +402,7 @@
     {
       "name": "print.status_command",
       "ok": true,
-      "detail": "['第 10 序｜美辰 · 雾灯\\n打包触发', '<file src=\"internal://mock/up-6\" name=\"知微打印包-20261223-0720-3份×2-含速查-5017fae7.pdf\"/>', '待出库 3 份：排序单 2 · 配送单 1\\n未打印 3（未合包 0 · 已合包 3）· 已打印待出库 0\\n最近打印包：知微打印包-20261223-0720-3份×2-含速查-5017fae7.pdf（3 份 · 8 页 · 10 KB）\\n范围：新（默认）· 未打印 · 全部 · 补打 · 上次 · 状态；可加 排序单 / 配送单']"
+      "detail": "['<file src=\"internal://mock/up-5\" name=\"知微打印包-20261223-0720-3份×2-含速查-5017fae7.pdf\"/>', '第 10 序｜美辰 · 雾灯\\n打包触发', '待出库 3 份：排序单 2 · 配送单 1\\n未打印 3（未合包 0 · 已合包 3）· 已打印待出库 0\\n最近打印包：知微打印包-20261223-0720-3份×2-含速查-5017fae7.pdf（3 份 · 8 页 · 10 KB）\\n范围：新（默认）· 未打印 · 全部 · 补打 · 上次 · 状态；可加 排序单 / 配送单']"
     },
     {
       "name": "print.new_empty_explains_packed",
@@ -432,12 +432,12 @@
     {
       "name": "print.manual_unprinted_boards",
       "ok": true,
-      "detail": "['<file src=\"internal://mock/up-8\" name=\"知微打印包-20261223-0720-2份×2-含速查-3c0b05d8.pdf\"/>', '已按「未打印」合并 2 份待出库纸单（7 页 · 每份 2 份 · 8 KB）。\\n包含：雾灯 2 份\\n包尾附 2 份黑白 A4 排序速查，每单一份。\\n已发到本会话，点开只按一次「开始打印」。']"
+      "detail": "['<file src=\"internal://mock/up-8\" name=\"知微打印包-20261223-0720-2份×2-含速查-3c0b05d8.pdf\"/>', '已按「未打印」合并 2 份待出库纸单（7 页 · 每份 2 份 · 8 KB）。\\n包含：雾灯 2 份\\n包首附 2 份黑白 A4 排序速查，每单一份。\\n已发到本会话，点开只按一次「开始打印」。']"
     },
     {
       "name": "print.manual_summary_wording",
       "ok": true,
-      "detail": "['当前没有「已打印但还没出库」的待出库纸单。', '<file src=\"internal://mock/up-8\" name=\"知微打印包-20261223-0720-2份×2-含速查-3c0b05d8.pdf\"/>', '已按「未打印」合并 2 份待出库纸单（7 页 · 每份 2 份 · 8 KB）。\\n包含：雾灯 2 份\\n包尾附 2 份黑白 A4 排序速查，每单一份。\\n已发到本会话，点开只按一次「开始打印」。']"
+      "detail": "['当前没有「已打印但还没出库」的待出库纸单。', '<file src=\"internal://mock/up-8\" name=\"知微打印包-20261223-0720-2份×2-含速查-3c0b05d8.pdf\"/>', '已按「未打印」合并 2 份待出库纸单（7 页 · 每份 2 份 · 8 KB）。\\n包含：雾灯 2 份\\n包首附 2 份黑白 A4 排序速查，每单一份。\\n已发到本会话，点开只按一次「开始打印」。']"
     },
     {
       "name": "print.guides_only_for_boards",
@@ -447,7 +447,7 @@
     {
       "name": "print.reprint_after_app_marked",
       "ok": true,
-      "detail": "['<file src=\"internal://mock/up-9\" name=\"知微打印包-20261223-0720-3份×2-含速查-5017fae7.pdf\"/>', '已按「补打」合并 3 份待出库纸单（8 页 · 排序单每份 2 份，配送单固定 1 份 · 10 KB）。\\n包含：左翼子板盖板 1 份、雾灯 2 份\\n包尾附 2 份黑白 A4 排序速查，每单一份。\\n已发到本会话，点开只按一次「开始打印」。']"
+      "detail": "['<file src=\"internal://mock/up-9\" name=\"知微打印包-20261223-0720-3份×2-含速查-5017fae7.pdf\"/>', '已按「补打」合并 3 份待出库纸单（8 页 · 排序单每份 2 份，配送单固定 1 份 · 10 KB）。\\n包含：左翼子板盖板 1 份、雾灯 2 份\\n包首附 2 份黑白 A4 排序速查，每单一份。\\n已发到本会话，点开只按一次「开始打印」。']"
     },
     {
       "name": "pack.superseded_removed",
@@ -462,7 +462,7 @@
     {
       "name": "pack.push_off_config",
       "ok": true,
-      "detail": "{'ok': True, 'report': {'changed_fields': ['site_url', 'access_token', 'subscriptions', 'print_pack_push', 'print_copies', 'print_pack_delay', 'phone_notifications', 'push_format', 'report_format', 'summary_image', 'summary_scale', 'poll_seconds'], 'config': {'access_token': '********', 'command_scope': 'any', 'enabled': True, 'pdf_attachments': True, 'pdf_keep_days': 14, 'period_report_enabled': True, 'period_times': ['07:06'], 'phone_notifications': True, 'poll_seconds': 600, 'print_copies': 2, 'print_pack': True, 'print_pack_delay': 0, 'print_pack_push': False, 'print_sort_guides': True, 'push_format': 'text', 'reminders_enabled': True, 'report_format': 'text', 'report_gap_minutes': 3, 'shift_report_enabled': True, 'site_url': 'http://127.0.0.1:37705/', 'subscriptions': [{'enabled': True, 'format': 'text', 'kinds': [], 'name': '白班通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': True, 'name': '王师傅', 'target': 'wxid_boss'}], 'reminders': True, 'shift': 'all', 'shift_report': True, 'suppliers': [], 'theme': ''}, {'enabled': True, 'format': 'text', 'kinds': [], 'name': '排序单通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients"
+      "detail": "{'ok': True, 'report': {'changed_fields': ['site_url', 'access_token', 'subscriptions', 'print_pack_push', 'print_copies', 'print_pack_delay', 'phone_notifications', 'push_format', 'report_format', 'summary_image', 'summary_scale', 'poll_seconds'], 'config': {'access_token': '********', 'command_scope': 'any', 'enabled': True, 'pdf_attachments': True, 'pdf_keep_days': 14, 'period_report_enabled': True, 'period_times': ['07:06'], 'phone_notifications': True, 'poll_seconds': 600, 'print_copies': 2, 'print_pack': True, 'print_pack_delay': 0, 'print_pack_push': False, 'print_sort_guides': True, 'push_format': 'text', 'reminders_enabled': True, 'report_format': 'text', 'report_gap_minutes': 3, 'shift_report_enabled': True, 'site_url': 'http://127.0.0.1:34971/', 'subscriptions': [{'enabled': True, 'format': 'text', 'kinds': [], 'name': '白班通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients': [{'enabled': True, 'name': '王师傅', 'target': 'wxid_boss'}], 'reminders': True, 'shift': 'all', 'shift_report': True, 'suppliers': [], 'theme': ''}, {'enabled': True, 'format': 'text', 'kinds': [], 'name': '排序单通知', 'parts': [], 'period_report': True, 'print_pack': True, 'recipients"
     },
     {
       "name": "pack.push_off_manual_still_summary",
@@ -482,7 +482,7 @@
     {
       "name": "jobs.command_latency_under_1s",
       "ok": true,
-      "detail": "4.9"
+      "detail": "8.2"
     },
     {
       "name": "jobs.slow_pdf_eventually_ready",
@@ -510,6 +510,11 @@
       "detail": "['<file src=\"internal://mock/up-14\" name=\"失败重试纸单.pdf\"/>', '<img src=\"internal://mock/up-16\" name=\"新单-1223-0723.jpg\"/>']"
     },
     {
+      "name": "card.new_order_guide_fetched",
+      "ok": true,
+      "detail": "{'method': 'GET', 'path': '/api/sort-guide/pcard', 'query': {'format': ['json']}, 'body': ''}"
+    },
+    {
       "name": "card.summary_image_sent",
       "ok": true,
       "detail": "['<img src=\"internal://mock/up-17\" name=\"新单-1223-0723.jpg\"/>', '<img src=\"internal://mock/up-18\" name=\"排序统计-12-23-白班.jpg\"/>']"
@@ -522,7 +527,7 @@
     {
       "name": "card.panel_preview_image",
       "ok": true,
-      "detail": "(243900, '/9j/4AAQSkZJRgAB')"
+      "detail": "(275172, '/9j/4AAQSkZJRgAB')"
     },
     {
       "name": "card.summary_text_when_disabled",

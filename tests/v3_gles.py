@@ -214,8 +214,12 @@ class SiteHandler(BaseHTTPRequestHandler):
             with SITE["lock"]:
                 SITE["guide_signature_ok"] = self.headers.get("X-Requested-With") == "XMLHttpRequest"
                 status, data = SITE["guide_status"], SITE["guide"]
+                guide_json = SITE.get("guide_json")
             if status != 200:
                 self._send(status, {"error": "guide unavailable"})
+                return
+            if (query.get("format") or [""])[0] == "json":
+                self._send(200, guide_json or {"entries": []}, "application/json")
                 return
             self._send(200, data, "application/pdf")
             return
@@ -373,7 +377,7 @@ def main():
     start_mock(qq_port, "red", "satori-qq", "bot-qq", "mock-qq.log")
 
     root = WORK / "root"
-    # 1) 打包安装 gles 3.2.0（含面板资源文件）
+    # 1) 打包安装 gles 3.2.1（含面板资源文件）
     mf = json.loads((ROOT / "crates/plugins/gles/manifest.json").read_text(encoding="utf-8"))
     mf["platform"] = host_platform()
     if mf["platform"]["os"] == "windows" and not mf.get("entry", "").endswith(".exe"):
@@ -386,7 +390,7 @@ def main():
                     "--file", f"{ROOT / 'crates/plugins/gles/res/gles.html'}:res/gles.html",
                     "--out", str(apkg)], cwd=ROOT, check=True, capture_output=True)
     res = json.loads(subprocess.run([str(BIN / "acumen2"), "install", str(apkg), "--root", str(root)], cwd=ROOT, check=True, capture_output=True, text=True).stdout)
-    ok("install.gles_3_2_0", res.get("changed") and res.get("version") == "3.2.0", res)
+    ok("install.gles_3_2_1", res.get("changed") and res.get("version") == "3.2.1", res)
 
     # 2) 仿生产迁移：预置 1.x 格式的 wechat.json（旧 seen 数组）与 claims.json
     gdir = root / "data/plugins/gles"; gdir.mkdir(parents=True, exist_ok=True)
@@ -846,7 +850,7 @@ enabled = true
         # 手动未打印 排序单：2 份排序单 ×2 份 + 速查 1 张 = 1*2 + 2*2 + 1 = 7 页
         h.send_wx(chat, "!排序打印 未打印 排序单")
         ok("print.manual_unprinted_boards", bool(h.wait_text(wx_port, chat, "已按「未打印」合并 2 份待出库纸单", 15)), h.outbox_text(wx_port, chat)[-2:])
-        ok("print.manual_summary_wording", any("每份 2 份" in m.get("content", "") and "包含：雾灯 2 份" in m.get("content", "") for m in h.outbox(wx_port, chat)) and any("包尾附 2 份黑白 A4 排序速查" in m.get("content", "") for m in h.outbox(wx_port, chat)), h.outbox_text(wx_port, chat)[-3:])
+        ok("print.manual_summary_wording", any("每份 2 份" in m.get("content", "") and "包含：雾灯 2 份" in m.get("content", "") for m in h.outbox(wx_port, chat)) and any("包首附 2 份黑白 A4 排序速查" in m.get("content", "") for m in h.outbox(wx_port, chat)), h.outbox_text(wx_port, chat)[-3:])
         ok("print.guides_only_for_boards", SITE.get("guide_signature_ok") is True)
 
         # 3.12 打印 App 状态联动：标记已打印 -> 补打 / 未打印
@@ -943,7 +947,8 @@ enabled = true
             SITE["inbox"] = {
                 "events": [{"key": "id:cardevt", "created": T_pdf + 200, "kind": "board", "ready": True, "digest": "c1", "rev": 2,
                             "sequences": ["第 6 序｜美辰 · 雾灯\n看板 RLN261209646226 · 12-09 18:26 出单\n\n1 种零件 · 23 EA · 1 个地址 · 库位 1P06\n6608509493K34 右｜23 EA｜地址 1-37 奇数"],
-                            "supplier": "美辰", "suppliers": ["美辰"], "part": "雾灯", "board": "RLN261209646226"}],
+                            "supplier": "美辰", "suppliers": ["美辰"], "part": "雾灯", "board": "RLN261209646226",
+                            "pdfs": [{"id": "pcard", "name": "美辰-雾灯-第6序-看板RLN261209646226-出库单PDO1.pdf"}]}],
                 "pending": [], "handoff": None,
             }
             SITE["summaries"]["本班"] = {
@@ -953,14 +958,28 @@ enabled = true
                          "headline": "3 单", "locations": ["1P06"], "material_count": 1, "board_count": 1, "sog": 1, "soo": 0, "mixed": 0,
                          "suppliers": [{"name": "美辰", "docs": 3}], "shifts": {"day": 2, "night": 1}, "deliveries": {"total": 1, "waiting": 1},
                          "notes": [], "prefix": "RLN2612",
+                         "ranges": [{"part": "雾灯", "docs": 3, "sequences": 1, "suppliers": [
+                             {"name": "美辰", "docs": 3, "sequences": 1, "omitted": 0,
+                              "spans": [{"date": "2026-12-23", "day": "今日", "seqs": "1", "count": 1}]}]}],
                          "groups": [{"name": "左前雾灯装饰罩总成", "count": 1, "docs": 3, "quantity_text": "23 EA", "items": [
                              {"key": "9493J16", "side": "右", "quantity_text": "23 EA", "docs": 3, "seq_text": "1", "boards": ["09921"], "location_text": "1P06", "notes": []}]}],
                          "total_items": 1},
             }
+        with SITE["lock"]:
+            SITE["guide_json"] = {"entries": [{
+                "id": "pcard", "group": "fog|pcard", "supplier": "美辰", "part": "雾灯",
+                "seq": 6, "rack": {"key": "fog", "label": "雾灯排序架", "cols": 16, "rows": 3,
+                                   "capacity": 48, "physical": 48, "split": 0},
+                "cells": [{"slot": 1, "addr": "1", "direction": "", "code": "9493K34",
+                           "tag": "宫廷米", "paint": "宫廷米", "variant": "", "own": True}],
+                "separators": [], "reserved": [], "mapping": [], "mixed": False,
+            }]}
         h.set_clock(T_pdf + 200)
         h.poll()
         img_msg = wait_until(lambda: next((m for m in h.outbox(wx_port, "wxid_boss") if "新单-" in m.get("content", "") and "<img" in m.get("content", "")), None), 25)
         ok("card.new_order_image", bool(img_msg), h.outbox_text(wx_port, "wxid_boss")[-2:])
+        guide_req = next((r for r in SITE["requests"] if r["path"] == "/api/sort-guide/pcard"), None)
+        ok("card.new_order_guide_fetched", bool(guide_req and guide_req["query"].get("format") == ["json"]), guide_req)
         # 统计指令出图且不补文字
         before_sum = len(h.outbox(wx_port, chat))
         h.send_wx(chat, "!排序统计")

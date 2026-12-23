@@ -432,6 +432,7 @@ fn order_view(e: &Event) -> crate::card::OrderView {
         created: e.created,
         sequences: e.sequences.clone(),
         pdf_count: e.pdfs.len(),
+        guides: Vec::new(),
     }
 }
 
@@ -468,7 +469,56 @@ async fn send_order_batch(
             {
                 return Ok(image.bytes.clone());
             }
-            let orders: Vec<_> = events.iter().map(order_view).collect();
+            // 架位速查是彩色图里的只读参考；站点暂时取不到时照常发新单卡。
+            let mut ids: Vec<String> = Vec::new();
+            for event in events {
+                if event.kind.eq_ignore_ascii_case("delivery") {
+                    continue;
+                }
+                for pdf in &event.pdfs {
+                    if !pdf.id.is_empty() && !ids.contains(&pdf.id) {
+                        ids.push(pdf.id.clone());
+                    }
+                }
+            }
+            let mut guide_map: std::collections::HashMap<String, crate::card::GuideEntry> =
+                std::collections::HashMap::new();
+            if !ids.is_empty() {
+                let path = format!("api/sort-guide/{}", ids.join(","));
+                match tokio::time::timeout(
+                    Duration::from_secs(10),
+                    crate::site::read_json(ctx, c, &path, &[("format", "json".to_string())]),
+                )
+                .await
+                {
+                    Ok(Ok(value)) => match serde_json::from_value::<crate::card::GuideBatch>(value) {
+                        Ok(batch) => {
+                            for entry in batch.entries {
+                                if !entry.id.is_empty() {
+                                    guide_map.insert(entry.id.clone(), entry);
+                                }
+                            }
+                        }
+                        Err(error) => eprintln!("[gles] warn: 架位速查格式不可用：{error}"),
+                    },
+                    Ok(Err(error)) => eprintln!("[gles] warn: 架位速查暂时不可用：{error}"),
+                    Err(_) => eprintln!("[gles] warn: 架位速查超时"),
+                }
+            }
+            let orders: Vec<_> = events
+                .iter()
+                .map(|event| {
+                    let mut view = order_view(event);
+                    for pdf in &event.pdfs {
+                        if let Some(entry) = guide_map.get(&pdf.id)
+                            && !view.guides.iter().any(|seen| seen.group == entry.group)
+                        {
+                            view.guides.push(entry.clone());
+                        }
+                    }
+                    view
+                })
+                .collect();
             let page = crate::card::new_orders_html(&orders, theme);
             let bytes = crate::card::capture(ctx, &page, c.summary_scale).await?;
             *cache = Some(BatchImage { events: keys, theme, bytes: bytes.clone() });
