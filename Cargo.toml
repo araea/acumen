@@ -25,6 +25,7 @@ members = [
     "crates/plugins/gif",
     "crates/plugins/lurker",
     "crates/plugins/wordcloud",
+    "crates/plugins/qr-scan",
     "crates/mock-satori",
 ]
 default-members = ["crates/host"]
@@ -57,10 +58,12 @@ async-trait = "0.1"
 url = "2.5"
 quick-xml = "0.42"
 regex = "1.13"
-rand = "0.10"
 jieba-rs = "0.11"
 araea-wordcloud = "0.1.14"
 fontdb = "0.24"
+rxing = { version = "0.9", default-features = false, features = ["qrcode", "decoders", "multi_barcode_readers", "encoding_rs"] }
+qrcode = { version = "0.14", default-features = false }
+encoding_rs = "0.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
 [profile.release]

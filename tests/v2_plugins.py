@@ -22,6 +22,8 @@ PLUGINS = [
     ("gif", "crates/plugins/gif/manifest.json", "acumen-gif", "gif"),
     ("lurker", "crates/plugins/lurker/manifest.json", "acumen-lurker", "lurker"),
     ("wordcloud", "crates/plugins/wordcloud/manifest.json", "acumen-wordcloud", "wordcloud"),
+    ("repeater", "crates/plugins/repeater/manifest.json", "acumen-repeater", "repeater"),
+    ("qr_scan", "crates/plugins/qr-scan/manifest.json", "acumen-qr-scan", "qr_scan"),
 ]
 
 
@@ -72,6 +74,10 @@ class SiteHandler(BaseHTTPRequestHandler):
             return
         if path == "/anim.gif":
             self._send(200, SITE["gif"], "image/gif")
+            return
+        if path in ("/qr.png", "/qrmulti.png"):
+            key = "qr" if path == "/qr.png" else "qrmulti"
+            self._send(200, SITE.get(key, b""), "image/png")
             return
         if path == "/clip.mp4":
             self._send(200, b"FAKEMP4DATA" * 8, "video/mp4")
@@ -130,7 +136,7 @@ def main():
                            "--token", "devtoken", "--self-id", "bot-1"], log=WORK / "mock.log")
         host = base.start([str(BIN / "acumen2"), "serve", "--root", str(root)], env={
             "ACUMEN2_ALLOW_PRIVATE_HTTP": "1", "ACUMEN2_IDLE_TTL_MS": "120000", "ACUMEN2_MAX_WORKERS": "16",
-            "ACUMEN2_NOTIFY_BIN": str(notify_bin), "ACUMEN2_NOTIFY_LOG": str(notify_log),
+            "ACUMEN2_NOTIFY_BIN": str(notify_bin), "ACUMEN2_NOTIFY_LOG": str(notify_log), "ACUMEN2_RECONCILE_GIVEUP_MS": "0",
         }, log=WORK / "host.log")
         base.ok("runtime.console_up", base.wait_until(lambda: (root / "state/console-url.txt").exists() and len((root / "state/console-token").read_text().strip()) > 8, 15))
         base.ok("runtime.mock_connected", base.wait_until(lambda: base.mock_state(mock_port).get("identified") == 1, 15))
@@ -520,6 +526,121 @@ def main():
         base.ok("wordcloud.empty_state", bool(wait_outbox(mock_port, "g-wc-empty", lambda ts: any("没有聊天记录" in t for t in ts))), base.outbox_texts(mock_port, "g-wc-empty"))
         wc_log = (root / "logs/plugin-wordcloud.log").read_text(errors="replace") if (root / "logs/plugin-wordcloud.log").exists() else ""
         base.ok("wordcloud.top_words_logged", "top 人工智能" in wc_log and "模型" in wc_log and "学习" in wc_log, wc_log[-300:])
+        # --- 回执对账失败、告警计数、失败页与重试恢复 ---
+        base.mock_fault(mock_port, "error_before_record", 1)
+        base.send_event(mock_port, "g-rcpt", "!echo failed-rcpt", user="u1", message_id="rcpt-fail-1")
+        def failed_receipt():
+            rows = db_rows("SELECT receipt_id, status FROM receipts WHERE text='failed-rcpt'")
+            return rows[0] if rows and rows[0][1] == "failed" else None
+        failed = base.wait_until(failed_receipt, 15, 0.2)
+        base.ok("receipts.failure_detected", bool(failed), db_rows("SELECT receipt_id,status,detail,reconcile_attempts FROM receipts WHERE text='failed-rcpt'"))
+        audit_failed = db_rows("SELECT COUNT(*) FROM audit WHERE action='receipt.failed' AND detail LIKE ?", (f"%{failed[0]}%",))[0][0] if failed else 0
+        base.ok("receipts.failed_audited", audit_failed >= 1, audit_failed)
+        state_now = cget("/api/state")
+        base.ok("receipts.failed_in_state", state_now.get("receipts_summary", {}).get("failed", 0) >= 1, state_now.get("receipts_summary"))
+        code, listing = base.http_json(api + "/api/receipts?status=failed&limit=20&t=" + token)
+        base.ok("receipts.failed_listed", code == 200 and any(r.get("receipt_id") == failed[0] for r in listing.get("receipts", [])), (code, listing))
+        base.send_event(mock_port, "g-rcpt", "failed-rcpt", user="bot-1", message_id="rcpt-self-1")
+        time.sleep(0.3)
+        code, retried = cpost(f"/api/receipts/{failed[0]}/retry", {})
+        base.ok("receipts.retry_recovers", code == 200 and retried.get("ok") and retried.get("receipt", {}).get("status") == "sent" and retried.get("receipt", {}).get("detail") == "reconciled", (code, retried))
+        audit_reconciled = db_rows("SELECT COUNT(*) FROM audit WHERE action='receipt.reconciled' AND detail LIKE ?", (f"%{failed[0]}%",))[0][0]
+        base.ok("receipts.retry_audited", audit_reconciled >= 1, audit_reconciled)
+        state_after = cget("/api/state")
+        base.ok("receipts.failed_count_drops", state_after.get("receipts_summary", {}).get("failed", 0) == 0, state_after.get("receipts_summary"))
+        base.ok("receipts.retry_no_duplicate_outbox", "failed-rcpt" not in base.outbox_texts(mock_port, "g-rcpt"), base.outbox_texts(mock_port, "g-rcpt"))
+        # --- 复读机：全媒体、同人闸、中断、延迟取消与延时发送 ---
+        def set_repeater(**extra):
+            cfg = {"enabled": True, "delay": {"mode": "off", "fixed_ms": 0, "min_ms": 0, "max_ms": 0},
+                   "min_times": 2, "probability": 1.0, "cooldown_seconds": 0, "max_delay_ms": 3000,
+                   "max_chars": 200, "allow_same_user": False, "ignore_commands": True, "allow_media": True,
+                   "interrupt_probability": 0.0, "interrupt_texts": ["打断复读", "打断施法"], "remember_hours": 24}
+            cfg.update(extra)
+            cfg_plugin("repeater", cfg)
+        set_repeater()
+        base.send_event(mock_port, "g-rep-face", "", content='<face id="14"/>', user="fa", message_id="rep-f1")
+        base.send_event(mock_port, "g-rep-face", "", content='<face id="14"/>', user="fb", message_id="rep-f2")
+        base.ok("repeater.face_echo", bool(base.wait_until(lambda: any('<face id="14"/>' in m.get("content", "") for m in base.outbox_items(mock_port, "g-rep-face")), 8)), base.outbox_items(mock_port, "g-rep-face"))
+        base.send_event(mock_port, "g-rep-mface", "", content='<mface emoji_id="e1" summary="[doge]"/>', user="ma", message_id="rep-m1")
+        base.send_event(mock_port, "g-rep-mface", "", content='<mface emoji_id="e1" summary="[doge]"/>', user="mb", message_id="rep-m2")
+        base.ok("repeater.mface_echo", bool(base.wait_until(lambda: any("<mface" in m.get("content", "") and 'emoji_id="e1"' in m.get("content", "") for m in base.outbox_items(mock_port, "g-rep-mface")), 8)), base.outbox_items(mock_port, "g-rep-mface"))
+        base.send_event(mock_port, "g-rep-img", "", content='<img src="https://x.test/a.png?token=1"/>', user="ia", message_id="rep-i1")
+        base.send_event(mock_port, "g-rep-img", "", content='<img src="https://x.test/a.png?token=2"/>', user="ib", message_id="rep-i2")
+        base.ok("repeater.image_fingerprint_ignores_query", bool(base.wait_until(lambda: any("<img" in m.get("content", "") and "token=2" in m.get("content", "") for m in base.outbox_items(mock_port, "g-rep-img")), 8)), base.outbox_items(mock_port, "g-rep-img"))
+        base.send_event(mock_port, "g-rep-same", "同人复读", user="sa", message_id="rep-s1")
+        base.send_event(mock_port, "g-rep-same", "同人复读", user="sa", message_id="rep-s2")
+        time.sleep(0.5)
+        base.ok("repeater.same_user_blocked", not base.outbox_texts(mock_port, "g-rep-same"), base.outbox_texts(mock_port, "g-rep-same"))
+        base.send_event(mock_port, "g-rep-same", "同人复读", user="sb", message_id="rep-s3")
+        base.ok("repeater.other_user_completes", bool(wait_outbox(mock_port, "g-rep-same", lambda ts: "同人复读" in ts)), base.outbox_texts(mock_port, "g-rep-same"))
+        set_repeater(probability=0.0, interrupt_probability=1.0)
+        base.send_event(mock_port, "g-rep-int", "打断测试句", user="xa", message_id="rep-x1")
+        base.send_event(mock_port, "g-rep-int", "打断测试句", user="xb", message_id="rep-x2")
+        base.ok("repeater.interrupt_independent", bool(wait_outbox(mock_port, "g-rep-int", lambda ts: any("打断" in t for t in ts))), base.outbox_texts(mock_port, "g-rep-int"))
+        set_repeater(delay={"mode": "fixed", "fixed_ms": 1200, "min_ms": 0, "max_ms": 0})
+        base.send_event(mock_port, "g-rep-delay", "延迟复读内容", user="da", message_id="rep-d1")
+        base.send_event(mock_port, "g-rep-delay", "延迟复读内容", user="db", message_id="rep-d2")
+        time.sleep(0.25)
+        base.send_event(mock_port, "g-rep-delay", "另一句话打断", user="dc", message_id="rep-d3")
+        time.sleep(1.6)
+        base.ok("repeater.delayed_repeat_canceled", not any("延迟复读内容" in t for t in base.outbox_texts(mock_port, "g-rep-delay")), base.outbox_texts(mock_port, "g-rep-delay"))
+        set_repeater(delay={"mode": "fixed", "fixed_ms": 500, "min_ms": 0, "max_ms": 0})
+        base.send_event(mock_port, "g-rep-ok", "延时成功", user="oa", message_id="rep-o1")
+        base.send_event(mock_port, "g-rep-ok", "延时成功", user="ob", message_id="rep-o2")
+        started = time.time()
+        ok = wait_outbox(mock_port, "g-rep-ok", lambda ts: "延时成功" in ts, 5)
+        elapsed = time.time() - started
+        base.ok("repeater.delayed_repeat_delivers", bool(ok) and elapsed >= 0.3, (ok, round(elapsed, 2)))
+        # --- 二维码 ---
+        def newest_qr_files():
+            files = list((root / "data/plugins/qr_scan/out").glob("*/qr.png"))
+            files.sort(key=lambda p: p.stat().st_mtime_ns)
+            return files
+        before_qr_imgs = len([m for m in base.outbox_items(mock_port, "g-qr-gen") if "qr.png" in m.get("content", "")])
+        base.send_event(mock_port, "g-qr-gen", "!生成二维码 https://example.test/path", user="u1", message_id="qr-gen-1")
+        ok = base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-qr-gen") if "qr.png" in m.get("content", "")]) > before_qr_imgs, 10)
+        qr_files = newest_qr_files()
+        base.ok("qr.generate_image", bool(ok) and len(qr_files) >= 1 and qr_files[-1].stat().st_size > 300, [(f.name, f.stat().st_size) for f in qr_files[-2:]])
+        SITE["qr"] = qr_files[-1].read_bytes()
+        qr_url = f"{site}/qr.png"
+        base.send_event(mock_port, "g-qr-scan", "", content=f'<img src="{qr_url}" name="qr.png"/>!扫码', user="u1", message_id="qr-scan-1")
+        base.ok("qr.scan_single", bool(wait_outbox(mock_port, "g-qr-scan", lambda ts: "https://example.test/path" in ts)), base.outbox_texts(mock_port, "g-qr-scan"))
+        base.send_event(mock_port, "g-qr-bare", "!生成二维码 github.com/araea", user="u1", message_id="qr-bare-1")
+        ok = base.wait_until(lambda: any("已补全协议头" in t and "https://github.com/araea" in t for t in base.outbox_texts(mock_port, "g-qr-bare")), 10)
+        base.ok("qr.generate_bare_domain", bool(ok), base.outbox_texts(mock_port, "g-qr-bare"))
+        base.send_event(mock_port, "g-qr-long", "!生成二维码 " + "中" * 2500, user="u1", message_id="qr-long-1")
+        base.ok("qr.generate_too_long", bool(wait_outbox(mock_port, "g-qr-long", lambda ts: any("内容太长" in t for t in ts))), base.outbox_texts(mock_port, "g-qr-long")[-1:])
+        base.send_event(mock_port, "g-qr-empty", "!生成二维码", user="u1", message_id="qr-empty-1")
+        base.ok("qr.generate_empty_hint", bool(wait_outbox(mock_port, "g-qr-empty", lambda ts: any("没有可以转成二维码的内容" in t for t in ts))))
+        base.send_event(mock_port, "g-qr-quote", "QUOTED-CONTENT", user="u1", message_id="qr-text-1")
+        before_q = len([m for m in base.outbox_items(mock_port, "g-qr-quote") if "qr.png" in m.get("content", "")])
+        base.send_event(mock_port, "g-qr-quote", "", content='<quote id="qr-text-1"/>!生成二维码', user="u1", message_id="qr-quote-1")
+        base.ok("qr.generate_from_quote", bool(base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-qr-quote") if "qr.png" in m.get("content", "")]) > before_q, 10)))
+        before_img = len(newest_qr_files())
+        base.send_event(mock_port, "g-qr-m1", "!生成二维码 ONE-CODE", user="u1", message_id="qr-m1")
+        base.wait_until(lambda: len(newest_qr_files()) > before_img, 10)
+        f1 = newest_qr_files()[-1].read_bytes()
+        time.sleep(0.02)
+        before_img = len(newest_qr_files())
+        base.send_event(mock_port, "g-qr-m2", "!生成二维码 TWO-CODE", user="u1", message_id="qr-m2")
+        base.wait_until(lambda: len(newest_qr_files()) > before_img, 10)
+        f2 = newest_qr_files()[-1].read_bytes()
+        p1 = WORK / "qr1.png"; p2 = WORK / "qr2.png"; pj = WORK / "qrmulti.png"
+        p1.write_bytes(f1); p2.write_bytes(f2)
+        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(p1), "-i", str(p2), "-filter_complex", "hstack=inputs=2", str(pj)], check=True)
+        SITE["qrmulti"] = pj.read_bytes()
+        base.send_event(mock_port, "g-qr-multi", "", content=f'<img src="{site}/qrmulti.png" name="multi.png"/>!扫码', user="u1", message_id="qr-multi-1")
+        ok = base.wait_until(lambda: any("识别到 2 个二维码" in t and "ONE-CODE" in t and "TWO-CODE" in t for t in base.outbox_texts(mock_port, "g-qr-multi")), 20)
+        base.ok("qr.scan_multiple", bool(ok), base.outbox_texts(mock_port, "g-qr-multi"))
+        base.wait_until(lambda: any("qr-mark-1.png" in m.get("content", "") for m in base.outbox_items(mock_port, "g-qr-multi")), 8)
+        marks = [m for m in base.outbox_items(mock_port, "g-qr-multi") if "qr-mark-1.png" in m.get("content", "")]
+        mark_files = list((root / "data/plugins/qr_scan/out").glob("*/qr-mark-1.png"))
+        base.ok("qr.annotate_multi", len(marks) == 1 and len(mark_files) >= 1 and mark_files[-1].stat().st_size > 1000, (len(marks), [f.stat().st_size for f in mark_files]))
+        base.send_event(mock_port, "g-qr-none", "", content=f'<img src="{site}/pic.png"/>!扫码', user="u1", message_id="qr-none-1")
+        base.ok("qr.scan_no_code", bool(wait_outbox(mock_port, "g-qr-none", lambda ts: any("没有识别到二维码" in t for t in ts))))
+        base.send_event(mock_port, "g-qr-qscan", "", content=f'<img src="{qr_url}" name="qr.png"/>', user="u1", message_id="qr-img-1")
+        base.send_event(mock_port, "g-qr-qscan", "", content='<quote id="qr-img-1"/>!二维码', user="u1", message_id="qr-qscan-1")
+        base.ok("qr.either_scans_quote", bool(wait_outbox(mock_port, "g-qr-qscan", lambda ts: any("https://example.test/path" in t for t in ts))), base.outbox_texts(mock_port, "g-qr-qscan"))
     finally:
         base.cleanup_procs()
         if site_server is not None:

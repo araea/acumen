@@ -47,6 +47,7 @@ pub async fn handle_plugin_request(
         "kv_del" => kv_del(app, worker, params),
         "schedule_set" => schedule_set(app, worker, params),
         "schedule_cancel" => schedule_cancel(app, worker, params),
+        "schedule_once" => schedule_once(app, worker, params),
         "http_get" => http_get(app, worker, params).await,
         "matcher_wait" => matcher_wait(app, worker, params).await,
         "matcher_submit" => matcher_submit(app, worker, params),
@@ -256,6 +257,45 @@ fn schedule_set(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<V
         &[SqlVal::Text(full_id.clone()), SqlVal::Text(worker.package_id.clone()), SqlVal::Text(worker.feature.clone()), SqlVal::Int(worker.generation as i64), SqlVal::Text(grant.login_id.clone()), SqlVal::Text(channel), SqlVal::Text(payload_text), SqlVal::Int(every as i64), SqlVal::Int(next_run), SqlVal::Int(now), SqlVal::Int(now)],
     ).map_err(|e| ProtoError::new("db", e))?;
     Ok(json!({"id": id, "next_run": next_run}))
+}
+
+fn schedule_once(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "schedule")?;
+    let grant = require_grant(app, worker, &params)?;
+    let id = params.get("id").and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= 80)
+        .ok_or_else(|| ProtoError::new("bad_params", "timer id required"))?.to_string();
+    let delay_ms = params.get("delay_ms").and_then(Value::as_u64)
+        .filter(|v| (1..=60_000).contains(v))
+        .ok_or_else(|| ProtoError::new("bad_params", "delay_ms must be 1..=60000"))?;
+    let payload = params.get("payload").cloned().unwrap_or_else(|| json!({}));
+    let requested_channel = params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let channel = requested_channel.clone().unwrap_or_else(|| grant.channel_id.clone());
+    if grant.topic != "init" && channel != grant.channel_id && !grant.allowed_targets.iter().any(|t| t == &channel) {
+        return Err(ProtoError::new("cross_channel_denied", "timer target outside grant"));
+    }
+    let group_id = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+        .or_else(|| if requested_channel.is_none() || requested_channel.as_deref() == Some(grant.channel_id.as_str()) { grant.group_id.clone() } else if grant.group_id.is_some() { Some(channel.clone()) } else { None });
+    let feature = worker.feature.clone();
+    let stamp = crate::util::now_ms() as i64;
+    let event_id = format!("timer:{feature}:{id}:{stamp}");
+    let event = crate::event::InboundEvent {
+        topic: "timer.fired".into(), event_id, platform: grant.platform.clone(), adapter: grant.adapter.clone(),
+        login_id: grant.login_id.clone(), self_id: grant.self_id.clone(), channel_id: channel,
+        group_id, user_id: grant.actor.user_id.clone(), message_id: format!("timer:{id}"),
+        text: String::new(), reply_to: None, segments: Value::Null, raw: payload,
+        timestamp: crate::util::now_secs(), received_at: crate::util::now_ms(), is_self: false,
+        actor: Some(grant.actor.clone()), call_chain: Vec::new(),
+    };
+    let app2 = app.clone();
+    let task_id = id.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        if app2.shutdown.load(Ordering::Relaxed) { return; }
+        if let Err(error) = app2.invoke_feature(&feature, "pipeline", &event, None).await {
+            app2.log_line(&format!("timer {task_id} for {feature} failed: {error}"));
+        }
+    });
+    Ok(json!({"ok": true, "id": id, "fire_at_ms": stamp + delay_ms as i64}))
 }
 
 fn schedule_cancel(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {

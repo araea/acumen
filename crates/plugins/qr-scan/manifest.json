@@ -1,0 +1,151 @@
+{
+  "manifest_version": 1,
+  "id": "qr_scan",
+  "version": "2.0.0",
+  "display_name": "二维码",
+  "summary": "识别图片或引用消息里的全部二维码并编号，或把文字与链接生成好扫的二维码图",
+  "tagline": "扫码与生成二维码",
+  "section": "media",
+  "rank": 60,
+  "keywords": [
+    "扫码",
+    "二维码",
+    "qr",
+    "qrcode"
+  ],
+  "commands": [
+    {
+      "name": "扫码",
+      "aliases": [
+        "识别二维码"
+      ],
+      "args": "",
+      "note": "识别图片里的全部二维码",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "二维码",
+      "aliases": [
+        "qr",
+        "qrcode"
+      ],
+      "args": "[内容]",
+      "note": "有图识别，没图有文字则生成二维码",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "生成二维码",
+      "aliases": [
+        "转二维码",
+        "做二维码",
+        "二维码生成",
+        "qrgen"
+      ],
+      "args": "<内容>",
+      "note": "把文字或链接生成二维码图",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "识别：发「扫码」并附图片，或引用一张含二维码的图片；多张图片与多个码按阅读顺序列出，可同时回原图标注序号。生成：发「生成二维码 内容」或引用一条文字消息再发指令；裸域名自动补 https://，一码装不下会说明字数上限。",
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "send_file",
+    "network",
+    "message_read",
+    "log"
+  ],
+  "features": [
+    "qr_scan"
+  ],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "启用二维码识别与生成"
+    },
+    {
+      "key": "max_images",
+      "label": "最多识别图片数",
+      "kind": "int",
+      "default": 4,
+      "min": 1,
+      "max": 8,
+      "description": "一次最多处理几张图"
+    },
+    {
+      "key": "max_codes",
+      "label": "最多二维码数",
+      "kind": "int",
+      "default": 12,
+      "min": 1,
+      "max": 50,
+      "description": "一条范围最多列几个码"
+    },
+    {
+      "key": "annotate",
+      "label": "多码时回标注图",
+      "kind": "bool",
+      "default": true,
+      "description": "不止一个码时回原图并框出序号"
+    },
+    {
+      "key": "timeout_seconds",
+      "label": "识别预算秒数",
+      "kind": "int",
+      "default": 30,
+      "min": 5,
+      "max": 120,
+      "description": "下载加识别总预算"
+    },
+    {
+      "key": "generate",
+      "label": "允许生成二维码",
+      "kind": "bool",
+      "default": true,
+      "description": "关闭后只保留识别"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 50,
+      "filter": {}
+    }
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-qr-scan",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "1.x 二维码插件迁移：生成避免 Kanji 乱码、裸域名补全、多尺度识别与反色兜底、多码标注与引用读取"
+}

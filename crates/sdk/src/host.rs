@@ -207,6 +207,10 @@ impl PluginContext {
         self.call("schedule_set", json!({ "id": id, "every_seconds": every_seconds, "channel_id": channel_id, "group_id": group_id, "payload": payload })).await
     }
 
+    pub async fn schedule_once(&self, id: &str, delay_ms: u64, payload: Value) -> Result<Value, ProtoError> {
+        self.call("schedule_once", json!({ "id": id, "delay_ms": delay_ms, "payload": payload })).await
+    }
+
     pub async fn schedule_cancel(&self, id: &str) -> Result<(), ProtoError> {
         self.call("schedule_cancel", json!({ "id": id })).await?;
         Ok(())

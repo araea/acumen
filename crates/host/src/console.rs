@@ -137,6 +137,7 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/plugins/{id}/panel/{panel}/page", get(api_panel_page))
         .route("/api/receipts", get(api_receipts))
         .route("/api/receipts/{id}/reconcile", post(api_receipt_reconcile))
+        .route("/api/receipts/{id}/retry", post(api_receipt_retry))
         .route("/api/reconcile", post(api_reconcile_all))
         .route("/api/tasks", get(api_tasks))
         .route("/api/tasks/{id}/run", post(api_task_run))
@@ -282,9 +283,10 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
     let task_total = task_counts.first().map(|v| v.as_i64()).unwrap_or(0);
     let task_active = task_counts.get(1).map(|v| v.as_i64()).unwrap_or(0);
     let unresolved = crate::receipts::unresolved(app, 200).len();
+    let failed = crate::receipts::list(app, Some("failed"), 200).len();
     let recent_receipts = crate::receipts::list(app, None, 20);
     Ok(Json(json!({
-        "receipts_summary": {"unresolved": unresolved, "recent": recent_receipts},
+        "receipts_summary": {"unresolved": unresolved, "failed": failed, "recent": recent_receipts},
         "tasks_summary": {"total": task_total, "active": task_active},
         "matcher_waiting": app.matcher.waiting_count(),
         "ok": true,
@@ -476,12 +478,19 @@ async fn api_receipts(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Q
     let status = q.get("status").map(String::as_str);
     let limit = q.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(100);
     let rows = crate::receipts::list(&st.app, status, limit);
-    Ok(Json(json!({"ok": true, "receipts": rows, "unresolved": crate::receipts::unresolved(&st.app, 200).len()})))
+    let failed = crate::receipts::list(&st.app, Some("failed"), 200).len();
+    Ok(Json(json!({"ok": true, "receipts": rows, "unresolved": crate::receipts::unresolved(&st.app, 200).len(), "failed": failed})))
 }
 
 async fn api_receipt_reconcile(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
     if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
     let receipt = crate::receipts::reconcile(&st.app, &id).await.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(json!({"ok": true, "receipt": receipt})))
+}
+
+async fn api_receipt_retry(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let receipt = crate::receipts::retry_failed(&st.app, &id).await.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(json!({"ok": true, "receipt": receipt})))
 }
 

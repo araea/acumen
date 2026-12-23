@@ -6,7 +6,7 @@
   const token = urlToken || localStorage.getItem('acumen_token') || '';
   const root = document.documentElement;
   const qTab = params.get('tab');
-  const store = { tab: ['installed','available','updates','recovery'].includes(qTab) ? qTab : 'installed', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0, doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', tasks: null, tasksError: '', panelSeq: 0, focusReturn: null };
+  const store = { tab: ['installed','available','updates','recovery'].includes(qTab) ? qTab : 'installed', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0, doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', failedReceipts: null, failedError: '', lastReconcile: '', tasks: null, tasksError: '', panelSeq: 0, focusReturn: null };
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const monogram = (name, id) => {
     const text = (name || id || '?').trim();
@@ -83,6 +83,14 @@
       bun.title = unresolved ? unresolved + ' 条未决回执' : '';
       bun.setAttribute('aria-label', unresolved ? '未决回执 ' + unresolved + ' 条' : '无未决回执');
       bun.hidden = unresolved === 0;
+    }
+    const failed = Number((d.receipts_summary && d.receipts_summary.failed) || 0);
+    const bf = $('#badge-failed');
+    if (bf) {
+      bf.textContent = failed ? '失败 ' + failed : '';
+      bf.title = failed ? failed + ' 条对账失败回执' : '';
+      bf.setAttribute('aria-label', failed ? '对账失败回执 ' + failed + ' 条' : '无对账失败回执');
+      bf.hidden = failed === 0;
     }
   }
   function updateEntries() {
@@ -182,33 +190,45 @@
   }
   async function loadRecoveryData() {
     try {
-      const [r, t] = await Promise.all([
+      const [r, f, t] = await Promise.all([
         api('/api/receipts?status=unknown&limit=50').catch((e) => ({ __error: e.message || String(e) })),
+        api('/api/receipts?status=failed&limit=30').catch((e) => ({ __error: e.message || String(e) })),
         api('/api/tasks').catch((e) => ({ __error: e.message || String(e) })),
       ]);
       if (r && r.__error) { store.receiptsError = r.__error; } else { store.receipts = (r && r.receipts) || []; store.receiptsError = ''; }
+      if (f && f.__error) { store.failedError = f.__error; } else { store.failedReceipts = (f && f.receipts) || []; store.failedError = ''; }
       if (t && t.__error) { store.tasksError = t.__error; } else { store.tasks = (t && t.tasks) || []; store.tasksError = ''; }
     } catch (e) {
       store.receiptsError = e.message || String(e);
+      store.failedError = e.message || String(e);
       store.tasksError = e.message || String(e);
     }
+  }
+  function receiptCard(r, failedMode) {
+    const id = r.receipt_id || '';
+    const status = r.status || (failedMode ? 'failed' : 'unknown');
+    const channel = [r.platform, r.login_id || r.channel_id || ''].filter(Boolean).join(' · ') || '—';
+    const detail = r.detail || '—';
+    const ids = (r.message_ids || []).join('、');
+    const btn = failedMode
+      ? '<button class="mini-btn primary" data-action="receipt-retry" data-id="' + esc(id) + '" aria-label="重试对账 ' + esc(id) + '">重试对账</button>'
+      : '<button class="mini-btn primary" data-action="receipt-reconcile" data-id="' + esc(id) + '" aria-label="对账回执 ' + esc(id) + '">对账</button>';
+    return '<article class="card"><div class="rec-head"><span class="chip ' + (failedMode ? 'err' : 'warn') + '">' + esc(status) + '</span><span class="rec-channel">' + esc(channel) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
+      '<p class="rec-detail">详情：' + esc(detail) + '</p>' +
+      '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span>' + (r.op_id ? '<span class="chip wrap">操作 ' + esc(r.op_id) + '</span>' : '') + (ids ? '<span class="chip">消息 ' + esc(ids) + '</span>' : '') + '<span class="chip">尝试 ' + esc(r.reconcile_attempts || 0) + ' 次</span></div>' +
+      '<div class="card-actions">' + btn + '</div></article>';
   }
   function renderReceipts() {
     if (store.receipts === null) return '<div class="empty compact">正在读取回执…</div>';
     if (store.receiptsError) return '<div class="empty compact"><strong>读取回执失败</strong>' + esc(store.receiptsError) + '</div>';
-    const rows = store.receipts;
-    if (!rows.length) return '<div class="empty compact">当前没有未决回执</div>';
-    return '<div class="grid">' + rows.map((r) => {
-      const id = r.receipt_id || '';
-      const status = r.status || 'unknown';
-      const channel = [r.platform, r.login_id || r.channel_id || ''].filter(Boolean).join(' · ') || '—';
-      const detail = r.detail || '—';
-      const ids = (r.message_ids || []).join('、');
-      return '<article class="card"><div class="rec-head"><span class="chip warn">' + esc(status) + '</span><span class="rec-channel">' + esc(channel) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
-        '<p class="rec-detail">详情：' + esc(detail) + '</p>' +
-        '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span>' + (r.op_id ? '<span class="chip wrap">操作 ' + esc(r.op_id) + '</span>' : '') + (ids ? '<span class="chip">消息 ' + esc(ids) + '</span>' : '') + '<span class="chip">尝试 ' + esc(r.reconcile_attempts || 0) + ' 次</span></div>' +
-        '<div class="card-actions"><button class="mini-btn primary" data-action="receipt-reconcile" data-id="' + esc(id) + '" aria-label="对账回执 ' + esc(id) + '">对账</button></div></article>';
-    }).join('') + '</div>';
+    if (!store.receipts.length) return '<div class="empty compact">当前没有未决回执</div>';
+    return '<div class="grid">' + store.receipts.map((r) => receiptCard(r, false)).join('') + '</div>';
+  }
+  function renderFailedReceipts() {
+    if (store.failedReceipts === null) return '<div class="empty compact">正在读取失败回执…</div>';
+    if (store.failedError) return '<div class="empty compact"><strong>读取失败回执出错</strong>' + esc(store.failedError) + '</div>';
+    if (!store.failedReceipts.length) return '<div class="empty compact">没有对账失败的回执</div>';
+    return '<div class="grid">' + store.failedReceipts.map((r) => receiptCard(r, true)).join('') + '</div>';
   }
   function renderTasks() {
     if (store.tasks === null) return '<div class="empty compact">正在读取定时任务…</div>';
@@ -240,7 +260,9 @@
       '<div class="section-head"><h2>外部连接</h2><span>' + conns.length + ' 条</span></div><ul class="list-plain">' + connHtml + '</ul>' +
       '<div class="section-head"><h2>插件进程</h2><span>' + workers.length + ' 个</span></div><ul class="list-plain">' + workerHtml + '</ul>' +
       '<div class="section-head"><h2>故障与退避</h2><span>' + errors.length + ' 项</span></div><ul class="list-plain">' + errHtml + '</ul>' +
+      (store.lastReconcile ? '<div class="hint" role="status" style="margin:6px 4px">最近一次对账：' + esc(store.lastReconcile) + '</div>' : '') +
       '<div class="section-head"><h2>回执对账</h2><div class="section-actions"><span>' + ((store.receipts && store.receipts.length) || 0) + ' 条</span><button class="mini-btn" data-action="reconcile-all" aria-label="全部对账：对账所有未决回执">全部对账</button></div></div>' + renderReceipts() +
+      '<div class="section-head"><h2>对账失败</h2><span>' + ((store.failedReceipts && store.failedReceipts.length) || 0) + ' 条</span></div>' + renderFailedReceipts() +
       '<div class="section-head"><h2>定时任务</h2><span>' + ((store.tasks && store.tasks.length) || 0) + ' 个</span></div>' + renderTasks() +
       '<div class="section-head"><h2>最近日志（已脱敏）</h2><button class="mini-btn" data-action="logs-copy" aria-label="复制最近日志">复制</button></div><div class="log-panel" id="log-panel">' + esc(logs || '暂无日志') + '</div>' +
       '<div class="section-head"><h2>从 1.x 迁移</h2></div><div class="card"><p class="card-sub">先用预览确认包、权限与缺失依赖，再停写备份切换；卸载与停用默认保留数据。</p><div class="log-panel" style="max-height:none">acumen2 migrate --from ~/dev/acumen --plan\nacumen2 migrate --apply &lt;计划ID&gt;\nacumen2 migrate --verify\nacumen2 migrate --rollback</div></div></div>';
@@ -677,13 +699,24 @@
         try {
           const res = await api('/api/receipts/' + encodeURIComponent(el.dataset.id) + '/reconcile', { method: 'POST', body: {} });
           const st = res.receipt && res.receipt.status;
+          store.lastReconcile = '回执 ' + el.dataset.id + ' 结果 ' + (st || '未知') + (res.receipt && res.receipt.detail ? '（' + res.receipt.detail + '）' : '');
           toast(st ? '对账完成：' + st : '对账已执行');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'receipt-retry') {
+        setBusy(1);
+        try {
+          const res = await api('/api/receipts/' + encodeURIComponent(el.dataset.id) + '/retry', { method: 'POST', body: {} });
+          const st = res.receipt && res.receipt.status;
+          store.lastReconcile = '重试回执 ' + el.dataset.id + ' 结果 ' + (st || '未知');
+          toast('重试对账：' + (st || '已执行'));
           await loadRecoveryData(); await refresh(true);
         } finally { setBusy(-1); }
       } else if (action === 'reconcile-all') {
         setBusy(1);
         try {
           const res = await api('/api/reconcile', { method: 'POST', body: {} });
+          store.lastReconcile = '全部对账 ' + ((res && res.checked) || 0) + ' 条';
           toast('已对账 ' + ((res && res.checked) || 0) + ' 条回执');
           await loadRecoveryData(); await refresh(true);
         } finally { setBusy(-1); }

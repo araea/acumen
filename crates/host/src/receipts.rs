@@ -243,6 +243,10 @@ fn touch_attempt(app: &App, receipt_id: &str, detail: &str) -> Result<Option<Val
                 "UPDATE receipts SET status='failed', detail=?, reconcile_attempts=?, updated_at=?, resolved_at=? WHERE receipt_id=?",
                 &[SqlVal::Text(detail.to_string()), SqlVal::Int(attempts), SqlVal::Int(now), SqlVal::Int(now_ms_value), SqlVal::Text(receipt_id.to_string())],
             ).map_err(|e| ProtoError::new("db", e))?;
+            let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+                SqlVal::Int(now), SqlVal::Text("host".into()), SqlVal::Text("receipt.failed".into()),
+                SqlVal::Text(format!("receipt_id={receipt_id} attempts={attempts} detail={detail}")),
+            ]);
             return Ok(by_id(app, receipt_id));
         }
         app.db.execute(
@@ -298,6 +302,24 @@ pub async fn reconcile(app: &Arc<App>, receipt_id: &str) -> Result<Value, String
             Ok(updated.unwrap_or(receipt))
         }
     }
+}
+
+pub async fn retry_failed(app: &Arc<App>, receipt_id: &str) -> Result<Value, String> {
+    let Some(receipt) = by_id(app, receipt_id) else { return Err(format!("receipt {receipt_id} not found")); };
+    let status = receipt.get("status").and_then(Value::as_str).unwrap_or("");
+    if status != "failed" {
+        return reconcile(app, receipt_id).await;
+    }
+    let now = now_secs();
+    app.db.execute(
+        "UPDATE receipts SET status='unknown', reconcile_attempts=0, next_reconcile=?, resolved_at=0, detail='manual retry requested', updated_at=? WHERE receipt_id=? AND status='failed'",
+        &[SqlVal::Int(now_ms() as i64 + 10), SqlVal::Int(now), SqlVal::Text(receipt_id.to_string())],
+    ).map_err(|e| e.to_string())?;
+    let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+        SqlVal::Int(now), SqlVal::Text("console".into()), SqlVal::Text("receipt.retry_requested".into()),
+        SqlVal::Text(format!("receipt_id={receipt_id}")),
+    ]);
+    reconcile(app, receipt_id).await
 }
 
 fn id_string(value: &Value) -> String {
