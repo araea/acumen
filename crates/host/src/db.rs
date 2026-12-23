@@ -183,19 +183,26 @@ impl Db {
             return Err("backup init failed".into());
         }
         let mut rc = ffi::SQLITE_OK;
-        for _ in 0..50 {
-            rc = unsafe { ffi::sqlite3_backup_step(backup, 256) };
+        // 大库（GB 级旧 bot.db）需要持续分块复制直至 DONE；只有遇到 BUSY/LOCKED 才短暂退避重试。
+        let mut busy_retries = 0u32;
+        loop {
+            rc = unsafe { ffi::sqlite3_backup_step(backup, 4096) };
             if rc == ffi::SQLITE_DONE {
                 break;
             }
-            if rc == ffi::SQLITE_BUSY || rc == ffi::SQLITE_LOCKED {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-                rc = ffi::SQLITE_OK;
+            if rc == ffi::SQLITE_OK {
+                busy_retries = 0;
                 continue;
             }
-            if rc != ffi::SQLITE_OK {
-                break;
+            if rc == ffi::SQLITE_BUSY || rc == ffi::SQLITE_LOCKED {
+                busy_retries += 1;
+                if busy_retries > 500 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                continue;
             }
+            break;
         }
         let finish = unsafe { ffi::sqlite3_backup_finish(backup) };
         unsafe { ffi::sqlite3_close(dst) };

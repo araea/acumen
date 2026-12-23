@@ -2,7 +2,7 @@
 
 更新时间：2026-12-23。工作区 ~/dev/araea/acumen（master，2.0.1 b52ca56 之后推进到 2.1.0）；生产 ~/dev/acumen（1.167.0）仍在切换前。
 
-## 总体进度：约 93%
+## 总体进度：约 96%（生产已切换到 2.1.1）
 
 - 核心架构与规模验收完成：路由索引、按需分发、观察队列、进程预算/单飞冷启动/排空换代、热路径 SQLite 索引、跨账号隔离、legacy 历史查询/幂等导入、webshot 整页切片与压缩降质、探针包与三套性能脚本、全部回归。
 - 2.1.1 发布与生产切换收尾（TUF/GitHub Release/隔离灰度、生产 migrate --plan/apply/verify）完成后可到 100%；oai/ambient 等高级能力仍为已知缺口（见下）。
@@ -57,7 +57,10 @@
 - SQLite 保持 WAL + synchronous=NORMAL；回执对账/历史查询/统计/语料均按 login_id 隔离；legacy 导入为可中断分批插入，重复执行只补新行。
 - 迁移后 Satori 模块连接：旧配置 bots 使用 module=satori_qq/satori_wx 且未写 url 时迁移器列为冲突并仅保留 legacy_bots_raw，生产切换前需把本机模块的端口/令牌写入新实例 bots（端口/令牌不入库）。
 
-## 发布与生产切换（收尾中）
+## 发布与生产切换（已完成，2026-12-23）
 
-- 版本号/清单/workspace 已升到 2.1.0（28 包）；CHANGELOG/README/PACKAGES/MIGRATION/PERFORMANCE 已更新。
-- 待执行：提交并推送 master → scripts/v2/build_all.sh → 合并服务器已有 TUF 元数据与不可变 targets 后发布 acumen-v2 仓并原子切 timestamp → 控制台资源 console/2.1.0 原子发布 → GitHub Release v2.1.0（host gz、离线集合、TUF 备源、SHA256SUMS）→ 隔离实例在线 update check/apply 验证 → 生产 ~/dev/acumen 1.167.0 migrate --plan（核对备份/历史/配置/插件差异与回退）→ 在确认窗口停旧进程迁移到 ~/dev/acumen2 并 verify/启动/e2e 冒烟；异常按演练回退。
+- 版本 2.1.1 已发布：GitHub Release https://github.com/araea/acumen/releases/tag/v2.1.1（host gz、离线集合、TUF 备源仓库 tar、SHA256SUMS；v2.1.0 旧发布已删除）。TUF 阿里云隔离仓 /var/www/bot-updates/acumen-v2 已合并旧 metadata/targets 并原子发布：timestamp version=7、87 个不可变 targets（2.0.0×3、2.0.1×28、2.1.0×28、2.1.1×28），控制台资源 console/2.1.1 原子上线并保留 2.0.0/2.0.1/2.1.0。在线隔离实例用 2.0.1 旧宿主 update check/apply 将 echo、oai 升到 2.1.1 成功；2.1.1 宿主安装 2.0.1 旧包、2.0.1 旧宿主安装 2.1.1 新包均通过。
+- 生产切换：旧 ~/dev/acumen（1.167.0，runit 服务 acumen 与管理面板 acumen-panel）已用 /usr/bin/acumen stop --all 停止（服务标记 down，旧目录/配置/数据原样保留）。使用 2.1.1 release 宿主执行 migrate --from ~/dev/acumen --plan → apply 到独立根 ~/dev/acumen2：verify 20/20 通过；legacy/bot.db 1.798GB 备份耗时 3.9s；数据目录与 28 个功能配置/启用意图复制完成；按本机 Satori 模块实际端口/令牌填入 bots（satori_qq 127.0.0.1:3001 空令牌，satori_wx 127.0.0.1:5601 模块令牌；令牌只写实例 config.toml 0600 不入库）；从 TUF 安装 28 个 2.1.1 包（4 个因公网下载响应中断改用离线本地同签名包安装，全部 28 个版本 2.1.1）。
+- 新宿主通过 runit 服务 /data/data/com.termux/files/usr/var/service/acumen2 运行（ACUMEN2_HOME=/data/data/com.termux/files/home/dev/acumen2）。上线后实测：28 插件加载、7 个 init/demand worker、两条 Satori 连接（wechat:wxid_8zxjsghrk8vz41、red:3373167460）online=true events_live=true，处理真实入站事件 44+、候选 20+、调用 21+、回执 sent 32+、messages 持续增长、doctor ok、host 日志 0 error/warn；legacy 快照可读并可查询（status counts.message_records=3,006,997；按 login red:3373167460 查询返回最近记录）。
+- 回退方法：先停新宿主（sv down acumen2 或 touch /data/data/com.termux/files/usr/var/service/acumen2/down && sv down acumen2），确认无 acumen2 进程后再启动旧实例（/data/data/com.termux/files/usr/bin/acumen start，必要时 acumen log/status 核对）；旧 ~/dev/acumen 未被修改、旧 bot.db 快照与配置仍在；~/dev/acumen2 保留在途数据可导出。
+- 发布后补齐的 2.1.1 修正：db.rs SQLite backup_to 去掉 50 步上限以支持 GB 级 bot.db（生产迁移实际用到）；tag v2.1.1 与发布附件随后更新为含此修正的宿主二进制，TUF 包内容不变。

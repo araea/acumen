@@ -6,6 +6,7 @@
 
 - 其余功能、修复与验收数据同 2.1.0（精准路由/观察队列/进程预算与排空换代/凭证与历史隔离/legacy 导入校验/webshot 整页切片与降质/回执索引热路径修复）。
 - 兼容验证：新宿主安装 2.0.1 旧包成功；2.0.1 旧宿主安装 2.1.1 新包成功；隔离实例经 TUF 在线 update check/apply 把 echo、oai 从 2.0.1 升到 2.1.1 成功。
+- 大库迁移备份：SQLite backup_to 原实现最多 50 次 ×256 页（约 12,800 页/50MB），生产 1.6GB 旧 bot.db 会以 backup rc=0 finish=0 失败；改为持续分块至 SQLITE_DONE（BUSY/LOCKED 退避上限 500 次），生产迁移实测 3.9s 完成 1.798GB legacy/bot.db 备份。
 
 ## 2.1.0
 
