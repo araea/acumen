@@ -72,7 +72,7 @@ fn repo_list(app: &App) -> Vec<String> {
     Vec::new()
 }
 
-async fn fetch_from(base: &str, rel: &str, max: usize) -> Result<Vec<u8>, String> {
+async fn fetch_from(base: &str, rel: &str, max: usize, timeout_secs: u64) -> Result<Vec<u8>, String> {
     let base = base.trim_end_matches('/');
     if let Some(root) = base.strip_prefix("file://") {
         let path = PathBuf::from(root).join(rel);
@@ -87,7 +87,7 @@ async fn fetch_from(base: &str, rel: &str, max: usize) -> Result<Vec<u8>, String
         return Ok(bytes);
     }
     let url = format!("{base}/{rel}");
-    let client = crate::http::builder().timeout(Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+    let client = crate::http::builder().timeout(Duration::from_secs(timeout_secs)).build().map_err(|e| e.to_string())?;
     let response = client.get(&url).send().await.map_err(|e| format!("GET {url}: {e}"))?;
     let status = response.status();
     if !status.is_success() {
@@ -107,7 +107,7 @@ async fn fetch_first(repos: &[String], rel: &str, max: usize) -> Result<(Vec<u8>
     }
     let mut last = String::new();
     for base in repos {
-        match fetch_from(base, rel, max).await {
+        match fetch_from(base, rel, max, 20).await {
             Ok(bytes) => return Ok((bytes, base.clone())),
             Err(error) => last = format!("{base}: {error}"),
         }
@@ -328,7 +328,7 @@ async fn download_target(repos: &[String], entry: &Value) -> Result<Vec<u8>, Str
     let rel = format!("targets/{sha}.{filename}");
     let mut last = String::new();
     for base in repos {
-        match fetch_from(base, &rel, max).await {
+        match fetch_from(base, &rel, max, 600).await {
             Ok(bytes) => {
                 if bytes.len() != size {
                     last = format!("{base}: size mismatch {} != {size}", bytes.len());

@@ -65,7 +65,7 @@ jobs:
           exe = pathlib.Path("target/release") / ("acumen2.exe" if sys.platform.startswith("win") else "acumen2")
           r = subprocess.run([str(exe), "version"], capture_output=True, text=True, encoding="utf-8", errors="replace")
           print(r.stdout)
-          assert r.returncode == 0 and "3.3.0" in r.stdout
+          assert r.returncode == 0 and "3.3.1" in r.stdout
       - name: Packaged host init + batch install all packages smoke
         shell: python
         run: |

@@ -1,5 +1,13 @@
 # 更新记录
 
+## 3.3.1
+
+**宿主修复：更新下载不再被 20 秒总超时误杀，慢网也能装上大包；CLI 参数顺序兼容（--root 可写在包/功能名前）。插件与 TUF 目标仍为 3.3.0，本版只换宿主二进制。**
+
+- 更新器（crates/host/src/update.rs）：元数据请求保留 20 秒总超时，目标包下载改为 600 秒总超时（连接仍 15 秒超时），并保留大小上限、长度与 SHA-256 校验；修复 12 MB 视频解析包在约 437 KB/s 链路上需 27.7 秒、被 20 秒超时截断导致 update apply 报 download_failed / error decoding response body 的问题。
+- CLI（crates/host/src/main.rs）：remove / rollback / enable / disable / lock / unlock / dev 的位置参数解析跳过 --root / --dir 的值，acumen2 rollback --root <实例> video_parse 与 acumen2 rollback video_parse --root <实例> 等价。
+- 验收：tests/v3_update.py 新增慢速目标下载回归（目标体 22 秒后结束仍成功安装 3.0.1 包）；全工作区测试与 CI 四平台构建；演练副本在线 update apply 从线上源装回 video_parse 3.3.0；生产升级宿主 3.3.1 后核验。
+
 ## 3.3.0
 
 **视频解析按 1.x 全量恢复：B 站原生（稿件/分 P/番剧、durl+DASH 选流、多分片镜像与 FFmpeg 合流、匿名指纹/Cookie/风控归因）、抖音/快手原生解析、yt-dlp 出网闸沙箱与回退、QQ 卡片/小程序隐藏链接与 webshot 交接；统一配置入口（Web/CLI/config.toml）带深度脱敏、自动备份、差异与回滚；M3E 控制台补齐配置中心/设置/日志/审计/迁移核验/备份页；恢复 acumen CLI、快捷指令与 root 常驻守护。**

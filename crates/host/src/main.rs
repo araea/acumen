@@ -54,6 +54,23 @@ fn flag(args: &[String], name: &str) -> bool {
     args.iter().any(|a| a == name)
 }
 
+fn positional(args: &[String]) -> Option<&String> {
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if matches!(a.as_str(), "--root" | "--dir") {
+            i += 2;
+            continue;
+        }
+        if a.starts_with("--") {
+            i += 1;
+            continue;
+        }
+        return Some(a);
+    }
+    None
+}
+
 fn root_arg(args: &[String]) -> Option<String> {
     flag_value(args, "--root")
 }
@@ -82,7 +99,7 @@ async fn run(args: &[String]) -> Result<u32, String> {
             Ok(0)
         }
         "dev" => {
-            let feature = rest.iter().find(|a| !a.starts_with("--")).ok_or("dev 需要 <功能ID>，例如 acumen2 dev echo")?;
+            let feature = positional(rest).ok_or("dev 需要 <功能ID>，例如 acumen2 dev echo")?;
             let root = flag_value(rest, "--root");
             let dir = flag_value(rest, "--dir");
             let port = flag_value(rest, "--port").and_then(|p| p.parse::<u16>().ok()).unwrap_or(5781);
@@ -264,7 +281,7 @@ fn cmd_list(rest: &[String]) -> Result<u32, String> {
 }
 
 fn cmd_remove(rest: &[String]) -> Result<u32, String> {
-    let id = rest.iter().find(|a| !a.starts_with("--")).ok_or("remove 需要 <包 ID>")?;
+    let id = positional(rest).ok_or("remove 需要 <包 ID>")?;
     let inst = resolve_instance(rest)?;
     let _lock = inst.lock()?;
     let mut cfg = config::HostConfig::load(&inst.config_path())?;
@@ -275,7 +292,7 @@ fn cmd_remove(rest: &[String]) -> Result<u32, String> {
 }
 
 fn cmd_rollback(rest: &[String]) -> Result<u32, String> {
-    let id = rest.iter().find(|a| !a.starts_with("--")).ok_or("rollback 需要 <包 ID>")?;
+    let id = positional(rest).ok_or("rollback 需要 <包 ID>")?;
     let inst = resolve_instance(rest)?;
     let _lock = inst.lock()?;
     let mut state = pkg::InstalledState::load(&inst)?;
@@ -430,7 +447,7 @@ fn cmd_search(rest: &[String]) -> Result<u32, String> {
 }
 
 fn cmd_toggle(rest: &[String], enabled: bool) -> Result<u32, String> {
-    let feature = rest.iter().find(|a| !a.starts_with("--")).ok_or("需要 <功能ID>")?;
+    let feature = positional(rest).ok_or("需要 <功能ID>")?;
     let inst = resolve_instance(rest)?;
     let _lock = inst.lock()?;
     let state = pkg::InstalledState::load(&inst)?;
@@ -445,7 +462,7 @@ fn cmd_toggle(rest: &[String], enabled: bool) -> Result<u32, String> {
 }
 
 fn cmd_lock(rest: &[String], pinned: bool) -> Result<u32, String> {
-    let id = rest.iter().find(|a| !a.starts_with("--")).ok_or("需要 <包ID>")?;
+    let id = positional(rest).ok_or("需要 <包ID>")?;
     let inst = resolve_instance(rest)?;
     let _lock = inst.lock()?;
     let mut state = pkg::InstalledState::load(&inst)?;

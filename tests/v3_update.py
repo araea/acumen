@@ -80,6 +80,37 @@ def main():
     ap = run(OLD / "acumen2", ["update", "apply", "--root", old_root, "--id", "echo", "--accept-major"], expect=None)
     old_list = json.loads(run(OLD / "acumen2", ["list", "--root", old_root]).stdout)
     ok("update.old_host_update_rejected_keeps_old", old_list["packages"][0]["version"] == "2.1.1", {"apply_rc": ap.returncode, "out": ap.stdout[-200:], "err": ap.stderr[-200:]})
+    # 慢速大包下载：目标体在 20 秒后才结束，旧实现 20s 总超时会误报 download_failed
+    import threading, functools, time
+    from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+    slow = dict(src_manifest); slow["version"] = "3.0.1"
+    slow_manifest = WORK / "echo-301-slow.json"; slow_manifest.write_text(json.dumps(slow, ensure_ascii=False))
+    slow_pkg = WORK / "echo-301-slow.apkg"; ac2("pack", "--manifest", slow_manifest, "--binary", BIN / "acumen-echo", "--out", slow_pkg)
+    repo_slow = WORK / "repo-slow"; ac2("repo", "init", "--dir", repo_slow)
+    ac2("repo", "publish", "--dir", repo_slow, slow_pkg)
+    class SlowHandler(SimpleHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            path = Path(self.directory) / self.path.lstrip("/").split("?")[0]
+            if "/targets/" in self.path and path.is_file():
+                data = path.read_bytes()
+                self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers()
+                self.wfile.write(data[:64]); self.wfile.flush()
+                time.sleep(22)
+                self.wfile.write(data[64:]); self.wfile.flush()
+                return
+            super().do_GET()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(SlowHandler, directory=str(repo_slow)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        ac2("update", "settings", "--root", root, "--repo", f"http://127.0.0.1:{srv.server_address[1]}")
+        ac2("update", "check", "--root", root)
+        t0 = time.time()
+        ap_slow = json.loads(ac2("update", "apply", "--root", root, "--id", "echo", "--accept-major").stdout)
+        rep_slow = ap_slow.get("report", ap_slow)
+        ok("update.slow_target_over_20s_downloads", len(rep_slow.get("applied", [])) == 1 and rep_slow["applied"][0]["version"] == "3.0.1" and time.time() - t0 >= 20, {"elapsed": round(time.time() - t0, 1), "report": rep_slow})
+    finally:
+        srv.shutdown(); srv.server_close()
     # min_host 过滤：把 3.0 包改为要求 9.0.0 宿主
     future = dict(src_manifest); future["version"] = "3.0.1"; future["protocol"] = {"min": 1, "max": 1}
     future_manifest = WORK / "echo-301.json"; future_manifest.write_text(json.dumps(future, ensure_ascii=False))
