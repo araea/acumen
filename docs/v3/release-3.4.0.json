@@ -1,0 +1,131 @@
+{
+  "version": "3.4.0",
+  "verified_at": 1798052845,
+  "source_commit": "17d8ec0",
+  "previous_tag": "v3.3.1",
+  "summary": "AI 资讯卡片整页截图与底部引用行修复；显式平台/类型/会话/登录绑定的发送与调度目标架构（禁止跨平台猜测与兜底）；GLES 黑色基础版与黑色杠P 纹样+高标区分；控制台 ambient 角色与记录页、OAI 模型拉取/Ping、SSE 实时日志、Web 启停确认；仓库清理 legacy/docs-v2/旧脚本并把 v2 回归改名 v3。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test --locked --workspace; tests/*; production ~/dev/acumen3 3.4.0; docs/v3/production-3.4.0.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.4.0"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.4.0"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.4.0"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.4.0"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "ok",
+    "v3_ai_news": 30,
+    "v3_gles": 122,
+    "v3_console": 67,
+    "v3_features": 57,
+    "v3_plugins": 247,
+    "v3_routing": 75,
+    "v3_e2e": 58,
+    "v3_page_size": 1,
+    "ui_audit": 35,
+    "ui_e2e": 11,
+    "gles_unit": 21
+  },
+  "github_release": {
+    "tag": "v3.4.0",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.4.0",
+    "assets": [
+      "acumen2-3.4.0-android-aarch64.gz",
+      "acumen-v3-3.4.0-offline.tar.gz",
+      "acumen-v3-3.4.0-repo.tar.gz",
+      "acumen-sdk-3.4.0.tar.gz",
+      "notes.md",
+      "SHA256SUMS-3.4.0.txt"
+    ],
+    "assets_sha256": {
+      "acumen2-3.4.0-android-aarch64.gz": "ba7ce1b269f7b8829c808785932d6b8861097419720fee8fcb1bf42c363243f9",
+      "acumen-v3-3.4.0-offline.tar.gz": "49b8c342f92a038143317be11d4b62b1a82e31bdc6ad320ae582764b6339523f",
+      "acumen-v3-3.4.0-repo.tar.gz": "d136a234f89788726c2eae28c3002e7f630a05252a0a2f19687cf6826524c9a0",
+      "acumen-sdk-3.4.0.tar.gz": "2c39bb993d4e24abd1534dbdbc8545d408974d41ab3d6aa756194047638c9aec",
+      "notes.md": "0bde078d0923c6d5c260e8d3d2d3b254e7ade34765efc31b0be44cb6d11a8625",
+      "SHA256SUMS-3.4.0.txt": "9678d0033040aa37f066fb8471ba928e2066c2e6349d085369ba97cbef647c43"
+    }
+  },
+  "tuf": {
+    "targets_version": 8,
+    "snapshot_version": 8,
+    "timestamp_version": 8,
+    "targets_total": 237,
+    "target_entries_by_os": {
+      "android": 73,
+      "linux": 82,
+      "macos": 41,
+      "windows": 41
+    },
+    "new_targets_this_release": 28,
+    "new_targets_platform": "android-aarch64-termux 3.4.0 (all 28 plugins)",
+    "uploaded_files": 31,
+    "base_skipped_identical": 397,
+    "console": {
+      "version": "3.4.0",
+      "files": 6,
+      "path": "/var/www/bot-updates/acumen-v3/console/3.4.0",
+      "retained": [
+        "3.0.0",
+        "3.1.0",
+        "3.2.0",
+        "3.3.0"
+      ]
+    },
+    "online_verified": {
+      "timestamp_sha256_matches_local": true,
+      "targets_sha256_matches_local": true,
+      "snapshot_sha256_matches_local": true
+    },
+    "local_metadata_sha256": {
+      "8.targets.json": "ac31c21db9470bbaeaafd43d682775ac1b26675ff3d4f670ed4c72d41bf85564",
+      "8.snapshot.json": "52e25055e5876b39f7e6045b09b0f1391fea313b65f3d1ea36c4946b4fa289fb",
+      "timestamp.json": "6d5f1a1ae20d7ab092efaa2e597266ccc2cc9f9993fdc3e5255487ef45118c32"
+    }
+  },
+  "packages": {
+    "plugin_version": "3.4.0",
+    "plugin_count": 28,
+    "note": "SDK 变更后全部 28 个插件统一重编 3.4.0"
+  },
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.4.0",
+    "packages": 28,
+    "features_enabled": 20,
+    "backup": "~/dev/backups/acumen3-pre-3.4.0-20261224-030241",
+    "verified": "docs/v3/production-3.4.0.json",
+    "connections": "2/2 online+events_live",
+    "doctor_ok": true,
+    "migrate_verify_ok": true,
+    "worker_errors": [],
+    "receipts": "sent 217 / historical failed 7 / unresolved 0",
+    "papers": "773 files / 771 PDFs valid / gles orders 99",
+    "power_configured": {
+      "restart": true,
+      "stop": true
+    }
+  },
+  "known_gaps": [
+    "oai 终端/文件/群聊工具沙箱、卡片图、语音视觉、媒体生成/面板",
+    "ambient 群管动作、复盘学习、定时扫群、表情库",
+    "song 登录与更多音源",
+    "autoreply 合并转发电商气泡",
+    "webshot 行盒缝隙避让",
+    "GLES 面板真机触屏、超大打印包与高并发",
+    "控制台配图图库/photoEditor",
+    "真实 16KiB 页设备、息屏低电与重启长稳未实测",
+    "一键安装与 V1→V3 一键升级继续推迟",
+    "桌面平台未随 3.4.0 重编发布"
+  ]
+}
