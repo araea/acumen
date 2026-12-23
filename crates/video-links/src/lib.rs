@@ -1,3 +1,6 @@
+//! 视频站链接准入表与作品号归一：纯解析、不发请求。
+//! video_parse 用它决定接不接，webshot 用它决定要不要让路——两边读同一份判据。
+
 use url::Url;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -8,8 +11,10 @@ pub enum Platform {
 }
 
 macro_rules! platforms {
-    ($($variant:ident, $id:literal, $extractors:literal $(, $alias:literal)*;)*) => {
+    ($($variant:ident, $id:literal, $label:literal, $extractors:literal $(, $alias:literal)*;)*) => {
         impl Platform {
+            pub const IDS: &'static [&'static str] = &[$($id),*];
+            pub const LABELS: &'static [(&'static str, &'static str)] = &[$(($id, $label)),*];
             pub fn from_config(value: &str) -> Option<Self> {
                 match value.trim().to_ascii_lowercase().as_str() {
                     $($id $(| $alias)* => Some(Self::$variant),)*
@@ -19,6 +24,9 @@ macro_rules! platforms {
             pub fn id(self) -> &'static str {
                 match self { $(Self::$variant => $id,)* }
             }
+            pub fn label(self) -> &'static str {
+                match self { $(Self::$variant => $label,)* }
+            }
             pub fn extractor(self) -> Option<&'static str> {
                 match self { $(Self::$variant => Some($extractors).filter(|s| !s.is_empty()),)* }
             }
@@ -27,32 +35,33 @@ macro_rules! platforms {
 }
 
 platforms! {
-    Bilibili, "bilibili", "Bilibili", "bili", "b站", "哔哩哔哩";
-    Douyin, "douyin", "Douyin", "抖音";
-    Kuaishou, "kuaishou", "", "快手";
-    Xiaohongshu, "xiaohongshu", "XiaoHongShu", "xhs", "小红书";
-    Weibo, "weibo", "Weibo,WeiboVideo", "微博";
-    Xigua, "xigua", "Ixigua", "ixigua", "西瓜视频";
-    Acfun, "acfun", "AcFunVideo", "a站";
-    Youtube, "youtube", "youtube", "yt";
-    Tiktok, "tiktok", "TikTok";
-    Instagram, "instagram", "Instagram", "ig";
-    Twitter, "twitter", "twitter,twitter:amplify", "x";
-    Facebook, "facebook", "facebook", "fb";
-    Vimeo, "vimeo", "vimeo";
-    Dailymotion, "dailymotion", "dailymotion", "dm";
-    Reddit, "reddit", "Reddit";
-    Bluesky, "bluesky", "Bluesky", "bsky";
-    Twitch, "twitch", "twitch:clips,twitch:vod";
-    Niconico, "niconico", "niconico", "nico";
-    Streamable, "streamable", "Streamable";
-    Loom, "loom", "loom";
-    Snapchat, "snapchat", "SnapchatSpotlight";
+    Bilibili, "bilibili", "哔哩哔哩", "Bilibili", "bili", "b站", "哔哩哔哩";
+    Douyin, "douyin", "抖音", "Douyin", "抖音";
+    Kuaishou, "kuaishou", "快手", "", "快手";
+    Xiaohongshu, "xiaohongshu", "小红书", "XiaoHongShu", "xhs", "小红书";
+    Weibo, "weibo", "微博", "Weibo,WeiboVideo", "微博";
+    Xigua, "xigua", "西瓜视频", "Ixigua", "ixigua", "西瓜视频";
+    Acfun, "acfun", "AcFun", "AcFunVideo", "a站";
+    Youtube, "youtube", "YouTube", "youtube", "yt";
+    Tiktok, "tiktok", "TikTok", "TikTok";
+    Instagram, "instagram", "Instagram", "Instagram,InstagramIOS", "ig";
+    Twitter, "twitter", "X / Twitter", "twitter,twitter:amplify", "x";
+    Facebook, "facebook", "Facebook", "facebook,facebook:reel", "fb";
+    Vimeo, "vimeo", "Vimeo", "vimeo";
+    Dailymotion, "dailymotion", "Dailymotion", "dailymotion", "dm";
+    Reddit, "reddit", "Reddit", "Reddit";
+    Bluesky, "bluesky", "Bluesky", "Bluesky", "bsky";
+    Twitch, "twitch", "Twitch", "twitch:clips,twitch:vod";
+    Niconico, "niconico", "Niconico", "niconico", "nico";
+    Streamable, "streamable", "Streamable", "Streamable";
+    Loom, "loom", "Loom", "loom";
+    Snapchat, "snapchat", "Snapchat Spotlight", "SnapchatSpotlight";
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Route {
     pub platform: Platform,
+    /// 同一作品多种链接的共同标识；分享短链没有，由取片端先展开。
     pub key: Option<String>,
 }
 
@@ -65,16 +74,23 @@ impl Route {
     }
 }
 
+/// 干净的 http(s) 地址且无显式端口（作品页/跳转用）。
 pub fn plain_http(url: &Url) -> bool {
+    http_url(url) && url.port().is_none()
+}
+
+/// 只要求是干净的 http(s) 地址，允许显式端口（CDN 分片可能用非标准端口）。
+pub fn http_url(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
         && url.username().is_empty()
         && url.password().is_none()
-        && url.port().is_none()
 }
 
 pub fn is_short_host(host: &str) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
-    ["b23.tv", "bili2233.cn"].iter().any(|rule| host == *rule || host.ends_with(&format!(".{rule}")))
+    ["b23.tv", "bili2233.cn"]
+        .iter()
+        .any(|rule| host == *rule || host.ends_with(&format!(".{rule}")))
 }
 
 fn valid_id(id: &str) -> bool {
@@ -134,6 +150,13 @@ pub struct VideoRef {
 }
 
 impl VideoRef {
+    pub fn query(&self) -> String {
+        match (&self.bvid, self.aid) {
+            (Some(bvid), _) => format!("bvid={bvid}"),
+            (None, Some(aid)) => format!("aid={aid}"),
+            _ => String::new(),
+        }
+    }
     pub fn route_key(&self) -> String {
         if let Some(ep) = self.ep { return format!("ep{ep}"); }
         if let Some(season) = self.season { return format!("ss{season}"); }
@@ -271,6 +294,7 @@ pub fn route(url: &Url) -> Option<Route> {
     }
 }
 
+/// 把消息里没有写协议的已知视频链接补成 HTTPS；不是视频站作品就返回 None。
 pub fn normalize_video_link(raw: &str) -> Option<String> {
     let raw = raw.trim();
     let candidate = if raw.starts_with("//") {
@@ -283,6 +307,12 @@ pub fn normalize_video_link(raw: &str) -> Option<String> {
     let url = Url::parse(&candidate).ok()?;
     route(&url)?;
     Some(url.to_string())
+}
+
+/// B 站稿件页/番剧页/短链：webshot 见到就让路给视频解析。
+pub fn is_bilibili_video(raw: &str) -> bool {
+    Url::parse(raw).ok().and_then(|url| route(&url))
+        .is_some_and(|route| route.platform == Platform::Bilibili)
 }
 
 pub fn normalize(platform: Platform, id: &str, url: &mut Url) -> bool {
@@ -326,4 +356,117 @@ pub fn normalize(platform: Platform, id: &str, url: &mut Url) -> bool {
     if url.set_host(Some(host)).is_err() { return false; }
     url.set_path(&path);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_and_long_bilibili_links_deduplicate_in_one_message() {
+        let config_platforms = ["bilibili"];
+        let links = [
+            "https://b23.tv/BV1GJ411x7h7",
+            "https://www.bilibili.com/video/BV1GJ411x7h7/",
+            "https://b23.tv/ep323085",
+            "https://www.bilibili.com/bangumi/play/ep323085",
+        ];
+        let mut seen = std::collections::HashSet::new();
+        let keys: Vec<_> = links.iter().filter_map(|raw| {
+            let url = Url::parse(raw).ok()?;
+            let route = route(&url)?;
+            if !config_platforms.contains(&route.platform.id()) { return None; }
+            if !seen.insert((route.platform, route.key.clone())) { return None; }
+            Some(route.key.unwrap_or_default())
+        }).collect();
+        assert_eq!(keys, vec!["BV1GJ411x7h7.1", "ep323085"]);
+    }
+
+    #[test]
+    fn reference_and_token_ref_cover_av_bv_page_bangumi_and_queries() {
+        let url = Url::parse("https://www.bilibili.com/video/BV1GJ411x7h7?p=2").unwrap();
+        let r = reference(&url).unwrap();
+        assert_eq!(r.bvid.as_deref(), Some("BV1GJ411x7h7"));
+        assert_eq!(r.page, 2);
+        let url = Url::parse("https://m.bilibili.com/video/av80433022").unwrap();
+        let r = reference(&url).unwrap();
+        assert_eq!(r.aid, Some(80433022));
+        assert_eq!(r.query(), "aid=80433022");
+        let url = Url::parse("https://www.bilibili.com/bangumi/play/ss33415").unwrap();
+        let r = reference(&url).unwrap();
+        assert_eq!(r.season, Some(33415));
+        assert_eq!(r.route_key(), "ss33415");
+        let url = Url::parse("https://www.bilibili.com/player.html?bvid=BV1GJ411x7h7&p=3").unwrap();
+        assert_eq!(reference(&url).unwrap().page, 3);
+        let url = Url::parse("https://www.bilibili.com/bangumi/play?ep_id=323085").unwrap();
+        assert_eq!(reference(&url).unwrap().ep, Some(323085));
+        let url = Url::parse("https://b23.tv/BV1GJ411x7h7").unwrap();
+        let route = route(&url).unwrap();
+        assert_eq!(route.platform, Platform::Bilibili);
+        assert_eq!(route.key.as_deref(), Some("BV1GJ411x7h7.1"));
+    }
+
+    #[test]
+    fn bilibili_normalises_short_tokens_to_canonical_pages() {
+        let mut url = Url::parse("https://b23.tv/BV1GJ411x7h7?p=2").unwrap();
+        assert!(normalize(Platform::Bilibili, "BV1GJ411x7h7.2", &mut url));
+        assert_eq!(url.as_str(), "https://www.bilibili.com/video/BV1GJ411x7h7?p=2");
+        let mut url = Url::parse("https://b23.tv/ep323085").unwrap();
+        assert!(normalize(Platform::Bilibili, "ep323085", &mut url));
+        assert_eq!(url.as_str(), "https://www.bilibili.com/bangumi/play/ep323085");
+    }
+
+    #[test]
+    fn routes_major_platforms_and_rejects_homepages() {
+        let cases = [
+            ("https://www.bilibili.com/video/BV1GJ411x7h7", Platform::Bilibili, Some("BV1GJ411x7h7.1")),
+            ("https://b23.tv/6VRU27s", Platform::Bilibili, None),
+            ("https://v.douyin.com/abc/", Platform::Douyin, None),
+            ("https://www.douyin.com/video/123456", Platform::Douyin, Some("123456")),
+            ("https://v.kuaishou.com/xyz", Platform::Kuaishou, None),
+            ("https://www.kuaishou.com/short-video/3xabc", Platform::Kuaishou, Some("3xabc")),
+            ("https://www.xiaohongshu.com/explore/64a1b2c3d4", Platform::Xiaohongshu, Some("64a1b2c3d4")),
+            ("https://m.weibo.cn/detail/123456", Platform::Weibo, Some("123456")),
+            ("https://www.ixigua.com/12345/", Platform::Xigua, Some("12345")),
+            ("https://www.acfun.cn/v/ac123_2", Platform::Acfun, Some("ac123_2")),
+            ("https://youtu.be/dQw4w9WgXcQ?t=1", Platform::Youtube, Some("dQw4w9WgXcQ")),
+            ("https://m.youtube.com/shorts/dQw4w9WgXcQ", Platform::Youtube, Some("dQw4w9WgXcQ")),
+            ("https://www.tiktok.com/@u/video/123", Platform::Tiktok, Some("123")),
+            ("https://www.instagram.com/reel/AbC123/", Platform::Instagram, Some("AbC123")),
+            ("https://x.com/abc/status/123", Platform::Twitter, Some("123")),
+            ("https://www.facebook.com/watch?v=123", Platform::Facebook, Some("123")),
+            ("https://vimeo.com/123", Platform::Vimeo, Some("123")),
+            ("https://www.dailymotion.com/video/x123_abc", Platform::Dailymotion, Some("x123")),
+            ("https://www.reddit.com/r/t/comments/abc/xyz", Platform::Reddit, Some("abc")),
+            ("https://bsky.app/profile/alice.bsky.social/post/3abc", Platform::Bluesky, Some("alice.bsky.social/3abc")),
+            ("https://www.twitch.tv/videos/123", Platform::Twitch, Some("123")),
+            ("https://www.nicovideo.jp/watch/sm123", Platform::Niconico, Some("sm123")),
+            ("https://streamable.com/abcd", Platform::Streamable, Some("abcd")),
+            ("https://www.loom.com/share/0123456789abcdef0123456789abcdef", Platform::Loom, Some("0123456789abcdef0123456789abcdef")),
+            ("https://www.snapchat.com/spotlight/abc", Platform::Snapchat, Some("abc")),
+        ];
+        for (raw, platform, key) in cases {
+            let url = Url::parse(raw).unwrap();
+            let route = route(&url).unwrap_or_else(|| panic!("route {raw}"));
+            assert_eq!(route.platform, platform, "{raw}");
+            assert_eq!(route.key.as_deref(), key, "{raw}");
+            assert!(normalize_video_link(raw).is_some(), "{raw}");
+        }
+        for raw in [
+            "https://www.bilibili.com/", "https://www.youtube.com/", "https://x.com/abc",
+            "https://space.bilibili.com/123", "https://example.org/", "http://127.0.0.1:80/x",
+        ] {
+            assert!(route(&Url::parse(raw).unwrap()).is_none(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn bare_video_links_and_bilibili_detection() {
+        assert!(normalize_video_link("b23.tv/BV1GJ411x7h7").is_some());
+        assert!(normalize_video_link("example.org/video/BV1GJ411x7h7").is_none());
+        assert!(is_bilibili_video("https://www.bilibili.com/video/BV1GJ411x7h7"));
+        assert!(is_bilibili_video("https://b23.tv/abc"));
+        assert!(!is_bilibili_video("https://www.bilibili.com/read/cv123"));
+        assert!(!is_bilibili_video("https://youtu.be/dQw4w9WgXcQ"));
+    }
 }

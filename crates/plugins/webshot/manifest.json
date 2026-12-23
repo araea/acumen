@@ -52,13 +52,20 @@
     "message_read",
     "kv",
     "log",
-    "network"
+    "network",
+    "service"
   ],
   "features": [
     "webshot"
   ],
   "provides": [],
-  "uses": [],
+  "uses": [
+    {
+      "name": "video_parse",
+      "optional": true,
+      "fallback": ""
+    }
+  ],
   "requires": [],
   "config": [
     {

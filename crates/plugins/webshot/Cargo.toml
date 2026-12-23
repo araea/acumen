@@ -16,3 +16,5 @@ serde_json.workspace = true
 tokio.workspace = true
 async-trait.workspace = true
 image.workspace = true
+acumen-video-links.workspace = true
+url.workspace = true

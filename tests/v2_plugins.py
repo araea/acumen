@@ -244,11 +244,13 @@ def main():
         nl = chr(10)
         fake_script = (
             '#!/data/data/com.termux/files/usr/bin/python3' + nl +
-            'import os, sys' + nl +
-            "open(os.environ['ACUMEN2_YTDLP_LOG'], 'a').write(' '.join(sys.argv[1:]) + chr(10))" + nl +
+            'import os, shutil, sys' + nl +
+            "open(%r, 'a').write(' '.join(sys.argv[1:]) + chr(10))" % str(ytdlp_log) + nl +
             'url = sys.argv[-1]' + nl +
-            "size = 2 * 1024 * 1024 if 'TOOBIG' in url else 4096" + nl +
-            "open('video.mp4', 'wb').write(bytes([0,0,0,24]) + b'ftypmp42' + b'0' * (size - 12))" + nl +
+            "if 'TOOBIG' in url:" + nl +
+            "    open('video.mp4', 'wb').write(bytes([0,0,0,24]) + b'ftypmp42' + b'0' * (2 * 1024 * 1024 - 12))" + nl +
+            'else:' + nl +
+            "    shutil.copyfile(%r, 'video.mp4')" % str(WORK / "song-video.mp4") + nl +
             'sys.stdout.write(chr(34) + "测试视频" + chr(34) + chr(10))' + nl
         )
         ytdlp_bin.write_text(fake_script)

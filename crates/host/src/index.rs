@@ -52,6 +52,22 @@ pub struct EventFacts {
     group_id: Option<String>,
 }
 
+
+/// QQ 小程序/分享卡把落地地址放在 JSON/XML 载荷里（可能带转义斜杠），
+/// links_only 路由要能识别这种消息，不能只看文本段的 http(s)。
+fn segment_card_has_link(seg: &Value) -> bool {
+    let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
+    if !matches!(kind, "json" | "lightapp" | "ark" | "xml" | "miniapp") { return false; }
+    let Some(data) = seg.get("data") else { return false; };
+    let text = match data {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    ["http://", "https://", "http:\\/\\/", "https:\\/\\/", "qqdocurl", "jumpUrl", "jump_url", "url_list", "webpageUrl"]
+        .iter()
+        .any(|needle| text.contains(needle))
+}
+
 pub fn media_bit(kind: &str) -> u8 {
     match kind {
         "image" => 1,
@@ -74,6 +90,9 @@ impl EventFacts {
                 let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
                 match kind {
                     "link" => has_link = true,
+                    "json" | "lightapp" | "ark" | "xml" => {
+                        if segment_card_has_link(seg) { has_link = true; }
+                    }
                     "image" => media_mask |= 1,
                     "video" => media_mask |= 2,
                     "audio" => media_mask |= 4,
@@ -674,5 +693,26 @@ fn compile_route(feature: &str, rank: u8, order: usize, decl: &SubscriptionDecl,
             logins: f.logins.clone(),
             config_groups_key: f.config_groups_key.clone(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card(seg_type: &str, payload: &str) -> Value {
+        json!({ "type": seg_type, "data": { "data": payload } })
+    }
+
+    #[test]
+    fn card_segments_with_hidden_urls_count_as_links() {
+        let mini = r#"{"app":"com.tencent.miniapp_01","meta":{"detail_1":{"qqdocurl":"https:\/\/b23.tv\/6VRU27s?share_source=qq"}}}"#;
+        assert!(segment_card_has_link(&card("json", mini)));
+        assert!(segment_card_has_link(&card("lightapp", r#"{"meta":{"detail":{"jumpUrl":"https://www.bilibili.com/video/BV1GJ411x7h7"}}}"#)));
+        assert!(segment_card_has_link(&json!({"type":"ark","data":{"content":"<msg url=\"https://b23.tv/abc\"/>"}})));
+        assert!(segment_card_has_link(&json!({"type":"xml","data":{"xml":"<msg><url>https://youtu.be/dQw4w9WgXcQ</url></msg>"}})));
+        assert!(!segment_card_has_link(&card("json", r#"{"meta":{"detail_1":{"title":"没有链接的卡片"}}}"#)));
+        assert!(!segment_card_has_link(&json!({"type":"text","data":{"text":"https://b23.tv/abc"}})));
+        assert!(!segment_card_has_link(&json!({"type":"at","data":{"id":"123"}})));
     }
 }

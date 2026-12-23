@@ -8,12 +8,12 @@
     {
       "name": "video_native.api_called",
       "ok": true,
-      "detail": "{'view': 1, 'play': 1, 'video': 1, 'audio': 1}"
+      "detail": "{'view': 1, 'play': 2, 'video': 1, 'audio': 2}"
     },
     {
       "name": "video_native.downloaded_with_redirect",
       "ok": true,
-      "detail": "{'view': 1, 'play': 1, 'video': 1, 'audio': 1}"
+      "detail": "{'view': 1, 'play': 2, 'video': 1, 'audio': 2}"
     },
     {
       "name": "video_native.no_ytdlp_fallback",
@@ -28,7 +28,7 @@
     {
       "name": "video_native.dedupe_recorded",
       "ok": true,
-      "detail": "{'takes': [{'target_id': 'g:g-vn', 'requester': 'u1', 'video': 'bilibili:BV1GJ411x7h7.1', 'created_ts': 1798023152}]}"
+      "detail": "{'takes': [{'target_id': 'g:g-vn', 'requester': 'u1', 'video': 'bilibili:BV1GJ411x7h7:123', 'created_ts': 1798041249}]}"
     }
   ]
 }

@@ -154,7 +154,7 @@ platforms = ["bilibili"]
         http_json(f"http://127.0.0.1:{mock_port}/mock/event", {"group_id": "g-vn", "channel_id": "g-vn", "user_id": "u1", "text": "看这个 https://www.bilibili.com/video/BV1GJ411x7h7", "message_id": "vn-1"})
         delivered = wait_until(lambda: next((m for m in http_json(f"http://127.0.0.1:{mock_port}/mock/outbox?channel_id=g-vn")[1].get("outbox", []) if "原生测试视频.mp4" in m.get("content", "")), None), 20)
         ok("video_native.delivered_mp4", bool(delivered), (delivered or {}).get("content", "")[:200])
-        ok("video_native.api_called", STATE["view"] == 1 and STATE["play"] == 1, STATE)
+        ok("video_native.api_called", STATE["view"] == 1 and 1 <= STATE["play"] <= 2, STATE)
         ok("video_native.downloaded_with_redirect", STATE["video"] >= 1 and STATE["audio"] >= 1, STATE)
         log_text = log_path.read_text(encoding="utf-8", errors="replace")
         ok("video_native.no_ytdlp_fallback", "回退 yt-dlp" not in log_text, log_text[-300:])

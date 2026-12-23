@@ -3,7 +3,7 @@
   "id": "video_parse",
   "version": "3.1.0",
   "display_name": "视频解析",
-  "summary": "自动识别群里公开视频作品链接，B 站优先走原生 API（view/playurl DASH + FFmpeg 合流），其余与回退走 yt-dlp 取回可播放 MP4 发到群；支持 21 个视频站链接归一去重、短链展开、体积与时长上限",
+  "summary": "自动识别群里公开视频作品链接：B 站原生 API（稿件/分 P/番剧、mp4 分片与 DASH 选流、FFmpeg 合流）、抖音/快手原生解析，其余与回退走 yt-dlp；公共地址出网闸、体积与时长上限、去重与静默发送",
   "tagline": "视频链接自动变成能看的片子",
   "section": "media",
   "rank": 60,
@@ -30,7 +30,7 @@
       "prefix": true
     }
   ],
-  "help_text": "普通消息里贴出视频作品页或分享短链会自动取片（按 platforms 配置与 max_videos_per_message 限制）；也可发「取片 <链接>」或引用含链接的消息手动取片。支持 B 站、抖音、快手、小红书、微博、西瓜、AcFun、YouTube、TikTok、Instagram、X、Facebook、Vimeo、Dailymotion、Reddit、Bluesky、Twitch、Niconico、Streamable、Loom、Snapchat。B 站视频优先走原生 API（DASH 选流、宿主安全重定向下载、FFmpeg 合流），失败回退 yt-dlp；其他站点由 yt-dlp（可用 ACUMEN2_YTDLP_BIN 指定路径）与 ffmpeg 完成；同一群同作品 10 分钟去重、他人转发 30 秒合并。2.0 体积上限受宿主上传口径限制为 64 MiB。",
+  "help_text": "普通消息、QQ 分享卡/小程序里的视频作品页或分享短链会自动取片（按 platforms 配置与 max_videos_per_message 限制）；也可发「取片 <链接>」或引用含链接的消息手动取片（不受 platforms 限制）。支持 B 站、抖音、快手、小红书、微博、西瓜、AcFun、YouTube、TikTok、Instagram、X、Facebook、Vimeo、Dailymotion、Reddit、Bluesky、Twitch、Niconico、Streamable、Loom、Snapchat。B 站优先走原生 API（分 P/番剧、mp4 分片或 DASH 选流与 FFmpeg 无转码合流，失败回退 yt-dlp），抖音/快手读公开落地页，其余由 yt-dlp（可用 ACUMEN2_YTDLP_BIN 指定路径）与 ffmpeg 完成且只经每单本地出网闸；同一群同作品 10 分钟去重、他人转发 30 秒合并。体积上限实际下发按宿主单文件上限 64 MiB 裁剪。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -79,8 +79,8 @@
       "kind": "int",
       "default": 80,
       "min": 1,
-      "max": 64,
-      "description": "单条成品大小上限；宿主单文件上限 64 MiB"
+      "max": 2048,
+      "description": "单条成品大小上限（MB，1–2048）；实际下发按宿主单文件上限 64 MiB 裁剪"
     },
     {
       "key": "prefer_quality",
@@ -149,11 +149,18 @@
       "description": "超过时长的作品不取；0 不限"
     },
     {
+      "key": "allow_fake_ip_dns",
+      "label": "允许 Fake-IP DNS",
+      "kind": "bool",
+      "default": false,
+      "description": "仅在信任的本机 VPN/TUN 用 198.18.0.0/15 作为 Fake-IP DNS 池时打开；仍禁内网与字面 Fake-IP"
+    },
+    {
       "key": "cookie",
       "label": "B 站 Cookie",
-      "kind": "string",
+      "kind": "secret",
       "default": "",
-      "description": "可选，传给 yt-dlp 的 Cookie 文件内容（高画质/会员内容）"
+      "description": "B 站登录 Cookie，留空即匿名（自动取匿名指纹 buvid3/buvid4）；控制台与日志不回显"
     },
     {
       "key": "platforms",
@@ -162,7 +169,7 @@
       "default": [
         "bilibili"
       ],
-      "description": "自动识别哪些平台的链接；取片指令不受此限制"
+      "description": "自动识别哪些平台的链接；手动取片与点歌服务不受此限制。平台代号：bilibili、douyin、kuaishou、xiaohongshu、weibo、xigua、acfun、youtube、tiktok、instagram、twitter、facebook、vimeo、dailymotion、reddit、bluesky、twitch、niconico、streamable、loom、snapchat"
     }
   ],
   "subscriptions": [

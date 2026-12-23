@@ -228,6 +228,7 @@ async fn request_song(ctx: &PluginContext, cfg: &Config, keyword: &str, event: &
         "channel_id": event.channel_id,
         "group_id": event.group_id,
         "user_id": event.user_id,
+        "skip_duration_limit": true,
     });
     let result = ctx.service_call_with_timeout("video_parse", "take", params, 175_000).await
         .map_err(|e| format!("取片失败：{e}"))?;

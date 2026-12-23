@@ -1,6 +1,8 @@
 use acumen_proto::Manifest;
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
 use serde_json::{Map, Value, json};
+use acumen_video_links as vlink;
+use url::Url;
 
 const WALLED: &[&str] = &["douyin.com", "iesdouyin.com", "kuaishou.com", "xiaohongshu.com", "xhslink.com", "tiktok.com", "instagram.com", "facebook.com", "x.com", "twitter.com", "linkedin.com", "weibo.com", "zhihu.com", "xueqiu.com", "nga.cn", "ngabbs.com", "coolapk.com", "anibase.net", "mp.weixin.qq.com", "weixin.qq.com"];
 
@@ -80,19 +82,22 @@ fn is_official(user: &str) -> bool {
 }
 
 fn is_video_url(url: &str) -> bool {
-    const VIDEO_HOSTS: &[&str] = &[
-        "b23.tv", "bili2233.cn", "youtu.be", "youtube.com", "youtube-nocookie.com",
-        "v.douyin.com", "jx.douyin.com", "iesdouyin.com", "douyin.com",
-        "v.kuaishou.com", "v.kuaishou.cn", "kuaishou.com", "chenzhongtech.com",
-        "xhslink.com", "xiaohongshu.com", "xhs.cn", "v.ixigua.com", "ixigua.com",
-        "acfun.cn", "vm.tiktok.com", "vt.tiktok.com", "tiktok.com",
-        "instagr.am", "instagram.com", "x.com", "twitter.com", "fb.watch", "facebook.com",
-        "vimeo.com", "dai.ly", "dailymotion.com", "redd.it", "reddit.com",
-        "bsky.app", "twitch.tv", "clips.twitch.tv", "nicovideo.jp", "nico.ms",
-        "streamable.com", "loom.com", "snapchat.com",
-    ];
-    let host = host_of(url);
-    VIDEO_HOSTS.iter().any(|d| domain_matches(&host, d))
+    Url::parse(url).ok().and_then(|u| vlink::route(&u)).is_some()
+}
+
+async fn video_claims(ctx: &PluginContext, urls: &[String]) -> Vec<bool> {
+    if urls.is_empty() { return Vec::new(); }
+    let payload: Vec<&String> = urls.iter().collect();
+    let result = ctx
+        .service_call("video_parse", "claims", json!({ "urls": payload }))
+        .await;
+    let claimed: Vec<bool> = match result {
+        Ok(v) => v.get("claims").and_then(Value::as_array)
+            .map(|a| a.iter().map(|x| x.as_bool().unwrap_or(false)).collect())
+            .unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    (0..urls.len()).map(|i| claimed.get(i).copied().unwrap_or(false)).collect()
 }
 
 fn prune_files(dir: &std::path::Path) {
@@ -307,6 +312,10 @@ impl Plugin for Webshot {
             let mut sent = 0usize;
             for (idx, url) in urls.iter().enumerate() {
                 let q = if idx == 0 { quote } else { None };
+                if vlink::is_bilibili_video(url) {
+                    reply(ctx, "截图失败：视频站链接由视频解析插件接", quote).await;
+                    continue;
+                }
                 match capture_one(ctx, &cfg, url, q, stamp, idx).await {
                     Ok(_) => sent += 1,
                     Err(error) => { reply(ctx, &format!("截图失败：{error}"), quote).await; }
@@ -320,13 +329,23 @@ impl Plugin for Webshot {
             if cfg_list(&cfg, "manual_channels").iter().any(|g| g.trim() == group) { return EventResult::default(); }
         }
         if cfg_bool(&cfg, "skip_official_bots", true) && is_official(&event.user_id) { return EventResult::default(); }
-        let candidates: Vec<String> = extract_urls(&event.text).into_iter().take(4).collect();
-        if candidates.is_empty() { return EventResult::default(); }
+        let raw_candidates = extract_urls(&event.text);
+        if raw_candidates.is_empty() { return EventResult::default(); }
         let channel = group.clone().unwrap_or_else(|| event.channel_id.clone());
+        let mut candidates: Vec<String> = Vec::new();
+        let mut skipped_bili = 0usize;
+        for url in raw_candidates {
+            if vlink::is_bilibili_video(&url) { skipped_bili += 1; continue; }
+            let host = host_of(&url);
+            if host.is_empty() || ignored(&host, &cfg) || walled(&host, &cfg) || is_video_url(&url) { continue; }
+            if !candidates.iter().any(|u| u == &url) { candidates.push(url); }
+            if candidates.len() >= 4 { break; }
+        }
+        let claims = video_claims(ctx, &candidates).await;
+        let _ = skipped_bili;
         let mut sent = 0usize;
         for (idx, url) in candidates.iter().enumerate() {
-            let host = host_of(url);
-            if host.is_empty() || ignored(&host, &cfg) || walled(&host, &cfg) || is_video_url(url) { continue; }
+            if claims.get(idx).copied().unwrap_or(false) { continue; }
             if !claim_dedup(ctx, &cfg, &event.login_id, &channel, &event.user_id, url).await { continue; }
             let q = if idx == 0 { quote } else { None };
             match capture_one(ctx, &cfg, url, q, stamp, idx).await {

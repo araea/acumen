@@ -391,14 +391,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "acumen-video-links"
+version = "3.2.2"
+dependencies = [
+ "url",
+]
+
+[[package]]
 name = "acumen-video-parse"
 version = "3.2.2"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
+ "acumen-video-links",
+ "anyhow",
  "async-trait",
+ "base64 0.22.1",
  "chrono",
+ "libc",
  "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "tokio",
@@ -411,11 +423,13 @@ version = "3.2.2"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
+ "acumen-video-links",
  "async-trait",
  "image",
  "serde",
  "serde_json",
  "tokio",
+ "url",
 ]
 
 [[package]]
