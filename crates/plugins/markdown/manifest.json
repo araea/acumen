@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "markdown",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "Markdown 转图",
   "summary": "把 Markdown 或引用消息渲染成 M3E 排版的长图，按页拆分并逐页发回",
   "tagline": "Markdown 排版成一页页长图",
@@ -28,8 +28,8 @@
   ],
   "help_text": "发「md」后直接写 Markdown（可多行），或引用一条文字消息再发「md」。支持标题、列表、表格、代码块、引用；按宽度与每页高度分页，最多 max_pages 页，超出部分说明。使用宿主截图服务输出 PNG，失败会明确报错。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

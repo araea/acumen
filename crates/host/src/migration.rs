@@ -45,7 +45,7 @@ pub struct MigratePlan {
     pub v2_packages_missing: Vec<String>,
 }
 
-fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, u64, u64)>) -> std::io::Result<()> {
+pub(crate) fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, u64, u64)>) -> std::io::Result<()> {
     let mut entries: Vec<_> = std::fs::read_dir(dir)?.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
@@ -62,7 +62,7 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, u64, u64)>) -> 
     Ok(())
 }
 
-fn dir_digest(dir: &Path, content: bool) -> Result<(u64, u64, String), String> {
+pub(crate) fn dir_digest(dir: &Path, content: bool) -> Result<(u64, u64, String), String> {
     if !dir.exists() {
         return Ok((0, 0, String::new()));
     }
@@ -83,23 +83,27 @@ fn dir_digest(dir: &Path, content: bool) -> Result<(u64, u64, String), String> {
     Ok((files.len() as u64, total, sha256_hex(&acc)))
 }
 
-fn dir_summary(dir: &Path, name: &str, content: bool) -> Result<DirSummary, String> {
+pub(crate) fn dir_summary(dir: &Path, name: &str, content: bool) -> Result<DirSummary, String> {
     let (files, bytes, digest) = dir_digest(dir, content)?;
     Ok(DirSummary { name: name.to_string(), files, bytes, digest })
 }
 
-fn free_bytes(path: &Path) -> u64 {
-    use std::ffi::CString;
-    let Ok(cpath) = CString::new(path.to_string_lossy().as_bytes()) else { return 0; };
-    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statvfs(cpath.as_ptr(), &mut stat) } == 0 {
-        stat.f_bavail.saturating_mul(stat.f_frsize as u64)
-    } else {
-        0
+pub(crate) fn free_bytes(path: &Path) -> u64 {
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        let Ok(cpath) = CString::new(path.to_string_lossy().as_bytes()) else { return 0; };
+        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(cpath.as_ptr(), &mut stat) } == 0 {
+            return stat.f_bavail.saturating_mul(stat.f_frsize as u64);
+        }
+        return 0;
     }
+    #[cfg(not(unix))]
+    { let _ = path; 0 }
 }
 
-fn processes_under(root: &Path) -> Vec<u32> {
+pub(crate) fn processes_under(root: &Path) -> Vec<u32> {
     let prefix = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let prefix = prefix.to_string_lossy().to_string();
     let mut pids = Vec::new();

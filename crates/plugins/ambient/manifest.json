@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ambient",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "群聊搭话",
   "summary": "让人格以群友身份长期待在群里：窗口记忆、判定打分后偶尔搭话，被点名或搭话指令直接回应；复用 oai 模型服务",
   "tagline": "群里那个偶尔接话的人格",
@@ -26,8 +26,8 @@
   ],
   "help_text": "在配置的 groups 群里监听消息，攒进每群滚动窗口；群里安静后按 gate_model 打分，超过 score_threshold 才用 reply_model 以人格口吻接一句；@ 机器人、叫 preferred_name/aliases、或发搭话指令会跳过判定直接回应。受 cooldown_seconds 与 max_per_hour 限速。人格、档案、群规与语感文件放在插件数据目录（首次启动写入默认模板）。2.0 当前只迁了核心搭话：不包含 1.x 的世界模拟、情绪/身体、复盘学习、群管动作、语音/图片理解与定时主动扫群。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

@@ -1,0 +1,16 @@
+{
+  "type": "response",
+  "id": 41,
+  "ok": true,
+  "result": {
+    "job_id": "job-0123456789abcdef",
+    "id": "job-0123456789abcdef",
+    "status": "queued",
+    "kind": "chat",
+    "op_key": "oai:room:demo:public",
+    "deadline_at": 1798000000000,
+    "max_attempts": 2,
+    "existing": false,
+    "replaced": []
+  }
+}

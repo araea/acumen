@@ -270,6 +270,33 @@ impl PluginContext {
         self.call("receipt_reconcile", json!({ "op_id": op_id, "receipt_id": receipt_id })).await
     }
 
+    /// 把长任务交给宿主持久化接收，立即返回 job_id；之后宿主以独立授权调用 on_job。
+    pub async fn submit_job(&self, kind: &str, payload: Value, opts: Value) -> Result<Value, ProtoError> {
+        let mut params = json!({ "kind": kind, "payload": payload });
+        if let Some(obj) = opts.as_object() {
+            for (k, v) in obj {
+                params[k] = v.clone();
+            }
+        }
+        self.call("job_submit", params).await
+    }
+
+    pub async fn cancel_job(&self, job_id: &str) -> Result<Value, ProtoError> {
+        self.call("job_cancel", json!({ "job_id": job_id })).await
+    }
+
+    pub async fn cancel_job_op(&self, op_key: &str, reason: &str) -> Result<Value, ProtoError> {
+        self.call("job_cancel_op", json!({ "op_key": op_key, "reason": reason })).await
+    }
+
+    pub async fn job_get(&self, job_id: &str) -> Result<Value, ProtoError> {
+        self.call("job_get", json!({ "job_id": job_id })).await
+    }
+
+    pub async fn job_update(&self, job_id: &str, progress: Value) -> Result<Value, ProtoError> {
+        self.call("job_update", json!({ "job_id": job_id, "progress": progress })).await
+    }
+
     pub async fn help_catalog(&self) -> Result<Value, ProtoError> {
         self.call("help_catalog", json!({})).await
     }

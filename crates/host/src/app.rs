@@ -33,6 +33,9 @@ pub struct Grant {
     pub trigger_message_id: String,
     pub allowed_targets: Vec<String>,
     pub created_at: u64,
+    /// 后台任务授权：绑定持久任务与截止时间；普通事件调用为 None/0。
+    pub job_id: Option<String>,
+    pub deadline_at_ms: u64,
 }
 
 pub struct App {
@@ -56,6 +59,7 @@ pub struct App {
     pub resource_handles: Mutex<HashMap<String, Arc<Vec<u8>>>>,
     pub metrics: Arc<crate::dispatch::Metrics>,
     pub observer: Arc<crate::dispatch::ObserverPool>,
+    pub jobs: Arc<crate::jobs::JobRuntime>,
     pub max_workers: usize,
     pub idle_ttl_ms: u64,
 }
@@ -103,6 +107,7 @@ impl App {
         let idle_ttl = std::env::var("ACUMEN2_IDLE_TTL_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(120_000u64);
         let metrics = crate::dispatch::Metrics::new();
         let observer = crate::dispatch::ObserverPool::from_env();
+        let jobs = crate::jobs::JobRuntime::from_env();
         let supervisor = Supervisor::new(instance.logs_dir(), max_workers, idle_ttl, metrics.clone());
         let host_sha256 = std::env::current_exe().ok()
             .and_then(|p| std::fs::read(p).ok())
@@ -130,6 +135,7 @@ impl App {
             resource_handles: Mutex::new(HashMap::new()),
             metrics,
             observer,
+            jobs,
             max_workers,
             idle_ttl_ms: idle_ttl,
         });

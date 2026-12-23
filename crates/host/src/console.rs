@@ -143,6 +143,10 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/tasks", get(api_tasks))
         .route("/api/tasks/{id}/run", post(api_task_run))
         .route("/api/tasks/{id}/cancel", post(api_task_cancel))
+        .route("/api/jobs", get(api_jobs))
+        .route("/api/jobs/{id}/cancel", post(api_job_cancel))
+        .route("/api/jobs/{id}/retry", post(api_job_retry))
+        .route("/api/trace", get(api_trace))
         .route("/api/audit", get(api_audit))
         .route("/api/install", post(api_install))
         .route("/api/update/check", post(api_update_check))
@@ -304,6 +308,7 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
     Ok(Json(json!({
         "receipts_summary": {"unresolved": unresolved, "failed": failed, "recent": recent_receipts},
         "tasks_summary": {"total": task_total, "active": task_active},
+        "jobs": crate::jobs::summary(app),
         "matcher_waiting": app.matcher.waiting_count(),
         "ok": true,
         "host": {
@@ -394,6 +399,8 @@ fn panel_call_grant(app: &Arc<App>, package_id: &str, feature: &str, worker: &cr
         trigger_message_id: String::new(),
         allowed_targets: Vec::new(),
         created_at: now_secs() as u64,
+        job_id: None,
+        deadline_at_ms: 0,
     })
 }
 
@@ -563,6 +570,43 @@ async fn api_task_cancel(State(st): State<Arc<ConsoleState>>, Path(id): Path<Str
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     if changes == 0 { return Err((StatusCode::NOT_FOUND, "task not found".into())); }
     Ok(Json(json!({"ok": true, "id": id, "active": false})))
+}
+
+async fn api_jobs(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let feature = q.get("feature").map(String::as_str);
+    let status = q.get("status").map(String::as_str);
+    let limit = q.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(100);
+    Ok(Json(json!({"ok": true, "jobs": crate::jobs::list_jobs(&st.app, feature, status, limit), "summary": crate::jobs::summary(&st.app)})))
+}
+
+async fn api_job_cancel(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let job = crate::jobs::cancel_job(&st.app, &id, "cancelled by console").map_err(|e| (StatusCode::NOT_FOUND, e.message))?;
+    st.app.log_line(&format!("console cancelled job {id}"));
+    Ok(Json(json!({"ok": true, "job": job})))
+}
+
+async fn api_job_retry(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let job = crate::jobs::retry_job(&st.app, &id, None).map_err(|e| (StatusCode::NOT_FOUND, e.message))?;
+    st.app.log_line(&format!("console retried job {id}"));
+    Ok(Json(json!({"ok": true, "job": job})))
+}
+
+async fn api_trace(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let event_id = q.get("event_id").map(String::as_str).filter(|s| !s.is_empty())
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "event_id required".to_string()))?;
+    let flow = st.app.metrics.flow_for(event_id);
+    let jobs = crate::jobs::list_by_event(&st.app, event_id, 20);
+    let like = format!("%{event_id}%");
+    let receipt_rows = st.app.db.query(
+        &format!("SELECT {} FROM receipts WHERE call_chain LIKE ? ORDER BY created_at DESC LIMIT 20", crate::receipts::RECEIPT_COLS),
+        &[crate::db::SqlVal::Text(like)],
+    ).unwrap_or_default();
+    let receipts: Vec<Value> = receipt_rows.iter().filter_map(|r| crate::receipts::row_to_json(r)).collect();
+    Ok(Json(json!({"ok": true, "event_id": event_id, "flow": flow, "jobs": jobs, "receipts": receipts})))
 }
 
 async fn api_audit(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {

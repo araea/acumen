@@ -1,0 +1,19 @@
+{
+  "type": "request",
+  "id": 41,
+  "method": "job_submit",
+  "params": {
+    "token": "grant-token",
+    "kind": "chat",
+    "payload": {
+      "prompt": "hi"
+    },
+    "deadline_ms": 600000,
+    "max_attempts": 2,
+    "priority": 5,
+    "op_key": "oai:room:demo:public",
+    "replace": true,
+    "dedupe_key": "evt-1:chat"
+  },
+  "deadline_ms": 30000
+}

@@ -1,6 +1,6 @@
-# 知微 Acumen 2.0
+# 知微 Acumen 3.0
 
-群聊机器人。单仓 Rust 虚拟工作区：宿主负责 Satori 协议接入、身份与权限、路由、记录与查询、任务、回执、帮助与管理；业务功能是独立编译、单独签名、按功能选装的 Termux arm64 原生可执行包。默认只构建宿主。
+群聊机器人。单仓 Rust 虚拟工作区：宿主负责 Satori 协议接入、身份与权限、路由、记录与查询、任务、回执、帮助与管理；业务功能是独立编译、单独签名、按功能选装的跨平台原生可执行包（默认工作区只构建宿主）。3.0 新增宿主托管可恢复后台任务（同群慢模型不阻塞交互）、跨语言协议规范与 Go/Python 参考插件、M3E 控制台任务页、离线路由回放、2.x→3.0 迁移与独立 v3 更新渠道。
 
 ## 构建与开发
 
@@ -24,12 +24,13 @@ target/debug/acumen2 dev echo                 # 隔离实例 + 模拟 Satori + �
 | `acumen2 repo init/publish --dir <目录>` | 发布 TUF 元数据与不可变目标 |
 | `acumen2 update check/apply/catalog/settings` | 检查、确认更新、目录、自动更新与维护窗口 |
 | `acumen2 assets pack/install` | 签名控制台资源包与验签安装 |
-| `acumen2 migrate --from <旧实例> --plan` / `--apply <计划>` / `--verify` / `--rollback` | 1.x 迁移预览、备份切换、校验与无损回退 |
+| `acumen2 migrate --from <旧实例> --plan` / `--apply <计划>` / `--verify` / `--rollback` | 1.x 与 2.x→3.0 迁移预览、备份切换、幂等校验与回退 |
 | `acumen2 legacy status/query/import/verify` | 2.0 实例内对迁移快照 data/legacy/bot.db 的只读统计与按账号查询、幂等导入 messages、逐账号校验 |
 | `acumen2 keygen` / `pack` | 生成信任与发布密钥、打包签名 |
-| `acumen2 dev <功能>` | 开发闭环 |
+| `acumen2 dev <功能> [--dir <项目>]` / `new-plugin <名> [--dir]` | 开发闭环与独立项目模板 |
+| `acumen2 replay --events <文件> [--compare <实例>]` | 离线脱敏路由回放与升级前后差异 |
 
-完整说明见 [docs/v2/README.md](docs/v2/README.md)、[包与仓库](docs/v2/PACKAGES.md)、[迁移](docs/v2/MIGRATION.md)、[性能与验收](docs/v2/PERFORMANCE.md)。
+3.0 说明见 [docs/v3/PROGRESS.md](docs/v3/PROGRESS.md)、[协议](docs/v3/PROTOCOL.md)、[SDK](docs/v3/SDK.md)、[性能](docs/v3/PERFORMANCE.md)；2.x 历史文档保留在 [docs/v2/README.md](docs/v2/README.md)。
 
 ## 现状边界
 
@@ -39,4 +40,4 @@ target/debug/acumen2 dev echo                 # 隔离实例 + 模拟 Satori + �
 - 1.x 业务已全部有 2.0 包；管理面 ctl/logger/recorder/restart/meta_filter 由宿主与控制台接管，phone 通知由宿主 `notify` 覆盖。oai/ambient/video_parse/song 的高级能力仍有明确降级，见 [docs/v2/PROGRESS.md](docs/v2/PROGRESS.md)。生产 1.x 实例切换与发布流程见该文件末尾。
 - 旧 1.x 安装与说明见 [legacy/README-1.x.md](legacy/README-1.x.md)。
 
-验收脚本：`tests/v2_e2e.py` 58、`tests/v2_features.py` 57、`tests/v2_page_size.py` 1、`tests/v2_plugins.py` 247、`tests/v2_routing.py` 75、`scripts/v2/ui_audit.mjs` 19；性能对比见 `scripts/v2/bench.py`、`bench_concurrency.py`、`bench_scale.py`、`bench_paired.py`、`bench_fanout.py`，数据见 docs/v2/PERFORMANCE.md。
+验收脚本：`tests/v3_jobs.py`、 `tests/v3_protocol.py`、 `tests/v3_sdk_dev.py`、 `tests/v3_replay.py`、 `tests/v3_migrate.py`、`tests/v2_e2e.py` 58、`tests/v2_features.py` 57、`tests/v2_page_size.py` 1、`tests/v2_plugins.py` 247、`tests/v2_routing.py` 75、`scripts/v2/ui_audit.mjs` 22；性能对比见 `scripts/v2/bench.py`、`bench_concurrency.py`、`bench_scale.py`、`bench_paired.py`、`bench_fanout.py`，数据见 docs/v2/PERFORMANCE.md。

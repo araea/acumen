@@ -17,7 +17,40 @@ pub(crate) fn require_grant(app: &Arc<App>, worker: &Arc<Worker>, params: &Value
     if worker.revoked.load(Ordering::Relaxed) || !app.supervisor.is_active(&worker.feature, worker.worker_id) {
         return Err(ProtoError::new("stale_token", "worker generation is no longer active"));
     }
+    if let Some(job_id) = &grant.job_id {
+        if crate::jobs::job_is_cancelled(app, job_id) {
+            return Err(ProtoError::new("job_cancelled", "background job was cancelled; stale result rejected"));
+        }
+        if grant.deadline_at_ms > 0 && crate::util::now_ms() > grant.deadline_at_ms {
+            return Err(ProtoError::new("job_expired", "background job deadline passed; stale result rejected"));
+        }
+        let live = crate::jobs::get_job(app, job_id)
+            .map(|job| job.get("status").and_then(Value::as_str) == Some("running")
+                && job.get("feature").and_then(Value::as_str) == Some(worker.feature.as_str()))
+            .unwrap_or(false);
+        if !live {
+            return Err(ProtoError::new("job_expired", "background job is no longer active"));
+        }
+    }
     Ok(grant)
+}
+
+/// 任务授权下的长外部调用可被打断：取消标志或截止时间到达即中止等待。
+async fn cancellable<F: std::future::Future>(app: &Arc<App>, grant: &Grant, fut: F) -> Result<F::Output, ProtoError> {
+    let Some(job_id) = grant.job_id.clone() else { return Ok(fut.await); };
+    tokio::pin!(fut);
+    loop {
+        if crate::jobs::job_is_cancelled(app, &job_id) {
+            return Err(ProtoError::new("cancelled", "job cancelled"));
+        }
+        if grant.deadline_at_ms > 0 && crate::util::now_ms() > grant.deadline_at_ms {
+            return Err(ProtoError::new("deadline", "job deadline exceeded"));
+        }
+        tokio::select! {
+            out = &mut fut => return Ok(out),
+            _ = tokio::time::sleep(Duration::from_millis(60)) => {}
+        }
+    }
 }
 
 pub(crate) fn require_perm(worker: &Arc<Worker>, perm: &str) -> Result<(), ProtoError> {
@@ -69,6 +102,11 @@ pub async fn handle_plugin_request(
         "resource_open" => resource_open(app, worker, params),
         "resource_read" => resource_read(app, worker, params),
         "resource_close" => resource_close(app, worker, params),
+        "job_submit" => job_submit(app, worker, params),
+        "job_get" => job_get(app, worker, params),
+        "job_cancel" => job_cancel(app, worker, params),
+        "job_cancel_op" => job_cancel_op(app, worker, params),
+        "job_update" => job_update(app, worker, params),
         "log" => log_service(app, worker, params),
         other => Err(ProtoError::new("unknown_method", format!("unknown service method {other}"))),
     };
@@ -424,7 +462,7 @@ fn apply_headers(mut req: reqwest::RequestBuilder, params: &Value) -> reqwest::R
 
 async fn http_request(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     require_perm(worker, "network")?;
-    let _grant = require_grant(app, worker, &params)?;
+    let grant = require_grant(app, worker, &params)?;
     let raw_url = params.get("url").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "url required"))?;
     let url = validate_url(raw_url).await?;
     let method = allowed_method(params.get("method").and_then(Value::as_str).unwrap_or("GET"))?;
@@ -440,7 +478,7 @@ async fn http_request(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
         }
         req = req.body(body.to_string());
     }
-    let response = req.send().await.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
+    let response = cancellable(app, &grant, req.send()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
     let status = response.status().as_u16();
     let headers = header_map(&response);
     if let Some(len) = response.content_length() {
@@ -448,7 +486,7 @@ async fn http_request(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
             return Err(ProtoError::new("too_large", format!("response is {len} bytes")));
         }
     }
-    let bytes = response.bytes().await.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
+    let bytes = cancellable(app, &grant, response.bytes()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
     let truncated = bytes.len() > max_bytes;
     let body = String::from_utf8_lossy(&bytes[..bytes.len().min(max_bytes)]).to_string();
     Ok(json!({"status": status, "headers": headers, "body": body, "truncated": truncated, "url": url.as_str()}))
@@ -471,7 +509,7 @@ async fn http_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result
 
 async fn http_download(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     require_perm(worker, "network")?;
-    let _grant = require_grant(app, worker, &params)?;
+    let grant = require_grant(app, worker, &params)?;
     let raw_url = params.get("url").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "url required"))?;
     let url = validate_url(raw_url).await?;
     let rel = params.get("path").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "path required"))?;
@@ -483,7 +521,7 @@ async fn http_download(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
     let client = crate::http::builder().timeout(Duration::from_millis(timeout_ms)).redirect(reqwest::redirect::Policy::none()).build()
         .map_err(|e| ProtoError::new("http", e.to_string()))?;
     let req = apply_headers(client.get(url.clone()), &params);
-    let response = req.send().await.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
+    let response = cancellable(app, &grant, req.send()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
     let status = response.status().as_u16();
     let headers = header_map(&response);
     if !(200..300).contains(&status) {
@@ -494,7 +532,7 @@ async fn http_download(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
             return Err(ProtoError::new("too_large", format!("download is {len} bytes, limit {max_bytes}")));
         }
     }
-    let bytes = response.bytes().await.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
+    let bytes = cancellable(app, &grant, response.bytes()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
     if bytes.len() > max_bytes {
         return Err(ProtoError::new("too_large", format!("download is {} bytes, limit {max_bytes}", bytes.len())));
     }
@@ -564,6 +602,8 @@ async fn service_call(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
         trigger_message_id: grant.trigger_message_id.clone(),
         allowed_targets: Vec::new(),
         created_at: crate::util::now_secs() as u64,
+        job_id: grant.job_id.clone(),
+        deadline_at_ms: grant.deadline_at_ms,
     });
     let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(15_000).clamp(100, 180_000);
     let result = provider_worker.call("service_call", json!({"token": token, "service": service, "method": method, "params": inner}), timeout_ms).await;
@@ -1053,6 +1093,50 @@ async fn member_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Resu
         Ok(value) => Ok(json!({"member": value})),
         Err(error) => Err(ProtoError::new(if error.ambiguous { "action_unknown" } else { "action_failed" }, error.message)),
     }
+}
+
+fn job_submit(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    let grant = require_grant(app, worker, &params)?;
+    crate::jobs::submit_job(app, worker, &grant, &params)
+}
+
+fn job_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    let _grant = require_grant(app, worker, &params)?;
+    let id = params.get("job_id").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "job_id required"))?;
+    let Some(job) = crate::jobs::get_job(app, id) else {
+        return Err(ProtoError::new("not_found", format!("job {id} not found")));
+    };
+    if job.get("feature").and_then(Value::as_str) != Some(worker.feature.as_str()) {
+        return Err(ProtoError::new("cross_scope_denied", "job belongs to another feature"));
+    }
+    Ok(job)
+}
+
+fn job_cancel(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    let _grant = require_grant(app, worker, &params)?;
+    let id = params.get("job_id").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "job_id required"))?;
+    let Some(job) = crate::jobs::get_job(app, id) else {
+        return Err(ProtoError::new("not_found", format!("job {id} not found")));
+    };
+    if job.get("feature").and_then(Value::as_str) != Some(worker.feature.as_str()) {
+        return Err(ProtoError::new("cross_scope_denied", "job belongs to another feature"));
+    }
+    let reason = params.get("reason").and_then(Value::as_str).unwrap_or("cancelled by plugin");
+    crate::jobs::cancel_job(app, id, reason)
+}
+
+fn job_cancel_op(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    let _grant = require_grant(app, worker, &params)?;
+    let op_key = params.get("op_key").and_then(Value::as_str).filter(|s| !s.is_empty())
+        .ok_or_else(|| ProtoError::new("bad_params", "op_key required"))?;
+    let reason = params.get("reason").and_then(Value::as_str).unwrap_or("cancelled by plugin");
+    let cancelled = crate::jobs::cancel_jobs_by_op(app, &worker.feature, op_key, reason);
+    Ok(json!({"ok": true, "cancelled": cancelled, "count": cancelled.len()}))
+}
+
+fn job_update(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    let grant = require_grant(app, worker, &params)?;
+    crate::jobs::update_job(app, worker, &grant, &params)
 }
 
 fn log_service(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {

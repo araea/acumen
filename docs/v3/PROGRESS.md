@@ -1,0 +1,61 @@
+# 知微 Acumen 3.0 进展
+
+更新时间：2026-12-23。基线：acumen 2.1.1（2ee2263）与生产 ~/dev/acumen2；本轮工作区 ~/dev/araea/acumen（master，向 3.0.0 推进）。
+
+## 总体进度：约 72%（核心架构/SDK/协议/迁移/界面已落地，发布与生产切换及部分高级业务在收尾）
+
+| 范围 | 验收条件 | 进度 | 证据 |
+| --- | --- | --- | --- |
+| 同群不阻塞与可恢复任务模型 | 慢模型 3s 期间同群 !echo 中位 <30ms；AI 最终正确回复；打断/追加/取消；强杀恢复；换代丢弃过期结果 | 完成 | tests/v3_jobs.py、docs/v3/slow-model-results.json |
+| 路由与观察队列 | 保留 75 项路由回归；observe 饱和/超时/顺序不变；flush 有界不再阻塞主链 | 完成（回归通过；flush 默认 1500ms 可配） | tests/v2_routing.py 75/75、dispatch.observe_flush_timeout_total |
+| 协议规范与跨语言 | 独立于 Rust 的协议文档/机器契约/样例；Go+Python 参考插件；异常输入与兼容保护 | 完成 | docs/v3/PROTOCOL.md、protocol.schema.json、protocol-samples/*、tests/v3_protocol.py、protocol-results.json |
+| Rust SDK 与开发体验 | scaffold 一条命令；独立项目构建；dev --dir 热更；SDK 可独立引用 | 完成 | docs/v3/SDK.md、tests/v3_sdk_dev.py；独立 hello 冷构建 9.4s（Termux） |
+| 控制台 M3E | 五页（安装/可获取/更新/任务/恢复）+ 弹层；加载/空态/断网/失败/大字/深色/减少动效；44px 触控 | 完成首轮+复检 | res/console-v2、ui_audit.mjs 22/22、docs/v3/screenshots |
+| 可观测与回放 | dispatch/jobs/trace；离线路由 replay + 升级 diff；日志/任务留存上限；不记密钥正文 | 完成 | /api/trace、acumen2 replay、tests/v3_replay.py、jobs 14 天/5000 条留存 |
+| 跨平台与 CI | Android Termux + Linux amd64/arm64 + Windows amd64 + macOS arm64 构建矩阵；平台声明/签名包 | 进行中（代码去 Unix 硬编码 + CI 矩阵已写；本机仅 Termux 实机验收） | .github/workflows/ci.yml、scripts/v3/build_matrix.py、release-meta.json |
+| 规模与性能 | 100/300/500 启用、1000 安装；固定命中 p95 增量 ≤max(10%,2ms)；无关零调用/唤醒 | 进行中（复用 bench_scale，新增 --probes 1000/installed；待跑正式数据） | docs/v2/PERFORMANCE.md、docs/v3/PERFORMANCE.md |
+| 功能补齐 | oai 搜索/工具/卡片/语音视觉/生成/面板；ambient 世界/群管/面板；video_parse/song/autoreply/gles 缺口 | 部分（oai 房间对话已改后台任务，支持打断/追加/取消/恢复；其余高级业务仍缺） | docs/v2/PROGRESS.md 缺口清单继续有效 |
+| 2.x→3.0 迁移 | 预览/备份/幂等/校验/回退、源保护、写入后回退保护 | 完成（合成测试 + 待生产副本演练） | tests/v3_migrate.py、migrate-results.json |
+| 发布与生产切换 | v3 Release、TUF v3 独立渠道、~/dev/acumen3 + runit acumen3、隔离灰度后切换、保留回退 | 进行中 | TBD |
+
+## 已完成细节
+
+### 一、可恢复任务模型（宿主持久化）
+- SQLite `jobs` 表：kind/payload/status/priority/attempts/max_attempts/deadline_at/next_run_at/lease_until + 操作者/账号/目标/调用链/授权范围/触发消息/包版本/去重键；索引 (status,next_run_at,priority)、(feature,status)、(feature,op_key,status) 与 (feature,dedupe_key) 唯一活动幂等键。
+- 插件 API：`job_submit`（立即返回；`op_key` 活动去重或 `replace` 取消旧任务；`dedupe_key` 跨重启幂等；每功能排队上限默认 256 超限返回可重试 overloaded）、`job_get/job_update/job_cancel/job_cancel_op`。
+- 调度器：全局并发默认 32、每功能默认 8；按 priority 降序、创建时间先来先服务原子 claim；租约恢复：宿主重启把 running 重新排队（attempts<max 且未过期），否则 failed；指数退避重试；取消即时生效（取消 DB 状态 + 任务令牌失效 + Cancel 帧 + 中止任务授权下 HTTP）。
+- 授权复核：每次宿主调用校验任务仍 running、未取消、未过期、worker 代次存活、目标在原始范围；插件换代/禁用/卸载立即过期本功能在途与排队任务（`expired/cancelled`，迟到结果拒绝）。
+- 副作用至多一次：发送按 `包|账号|目标|op_id` 幂等；未知回执进入既有 receipts 对账。
+- oai 房间对话改造：`on_event` 只做解析/历史快照并提交 chat job；`handle_job` 调用模型并以 `op_id=job:<id>` 发送；`<房间>!` 取消当前回复并回滚未答用户消息；新消息 replace 打断并把前一条未答消息追加进上下文；`<房间>~` 重生同样取消旧任务；模型错误按尝试次数决定重试或最终提示；历史以 job id 去重。
+- 观测：/api/state.dispatch 增加 jobs_submitted/done/failed/cancelled/expired/retried 与 job_ms；/api/jobs 列表/摘要；控制台新增「任务」页与取消/重试操作；/api/trace?event_id= 聚合 flow、关联 jobs 与回执。
+
+### 二、协议与跨语言
+- docs/v3/PROTOCOL.md（分帧/握手/capabilities/请求方法/宿主服务/取消超时错误/后台任务语义/包签名兼容/平台）+ protocol.schema.json + 12 份样本帧。
+- sdk/reference/python/pyref.py 与 sdk/reference/go/main.go：无 Rust 依赖，完整实现帧协议；支持 echo、slow 后台任务、双向 service_call（pyref↔goref）、权限拒绝、跨目标拒绝、幂等 dupjob、队列背压 flood、crash 崩溃恢复、热替换版本读取环境变量。
+- tests/v3_protocol.py 31 项：Go 编译、Python 语法、schema/samples、跨语言收发与任务、双向服务、拒绝、幂等、取消、崩溃、热替换、坏版本/超限帧/坏 JSON、清单协议越界、flood 背压与指标。
+- 兼容策略：维持 protocol 1；v3 仅新增可选 Ready.capabilities 与 job 方法，旧宿主忽略新字段，旧插件仍可运行；包签名 v1 投影不变；不兼容变更需新协议版本与新渠道。
+
+### 三、SDK 与开发闭环
+- crates/proto、crates/sdk 改为独立 3.0.0 + 显式依赖，可独立引用/发版。
+- acumen2 new-plugin <name> [--dir] 生成独立工程（manifest、Cargo.toml、src/main.rs、README），`acumen2 dev <名称> --dir <目录>` 支持任意外部项目。
+- 独立 hello 项目冷构建 9.41s（Termux aarch64 debug）；dev 保存热更实测见 tests/v3_sdk_dev.py 与 PERFORMANCE。
+
+### 四、控制台（M3 Expressive）
+- 全新 tokens.css/app.css：M3 Expressive baseline 色板、形状/动效/字阶变量、深浅色、对比度与减少动效；Stagger/spring 过渡、可打断底部弹层/桌面居中弹层。
+- 五页：已安装（运行概览 + 插件卡片）、可获取、更新（hero 卡）、任务（摘要/筛选/取消/重试/载荷摘要不展开正文）、恢复（调度指标 p95/丢弃/让路、故障退避、回执对账、定时任务、脱敏日志、迁移命令）。
+- 加载骨架、空态、断网/失败提示（在线恢复）、搜索过滤、44px 触控、焦点陷阱、Esc/下滑关闭、连接状态指示灯；CDP 审计 22/22；已截图目检 4 画面。
+- 修复：oai jobs 状态/结果展示；修复已安装徽标常规色。
+
+### 五、观测、回放与留存
+- acumen2 replay --events <JSON/JSONL> --root <实例> [--compare <另一实例>] [--out <文件>]：纯离线构建路由索引，输出候选/命令决策；--compare 输出升级前后差异；不输出消息正文/命令参数，禁用网络与副作用。
+- jobs 留存清理：终态任务 14 天（ACUMEN2_JOB_RETENTION_DAYS）与最多 5000 条；日志 2MB 轮转；flows 内存 64 条/指标 ring 2048。
+
+### 六、迁移（1.x 与 2.x → 3.0）
+- migrate 自动识别 2.x 源（存在 state/packages.json 或 data/acumen2.db）：plan 记录配置/包摘要、数据目录摘要、SQLite 各表条数、legacy message_records 条数、空间估算与运行进程冲突；apply 校验源未变化、拒绝运行中源（--stop-old 可 sv down acumen2）、备份目标现有内容、复制配置(0600)/packages/resources/trust/state(packages,catalog,tuf)/data（legacy/bot.db* 同文件系统硬链接直读快照，否则复制）、以 v3 schema 打开目标库、逐项校验配置/包入口摘要/各表条数/integrity_check/legacy 条数/数据目录文件数；state/migration2.json 幂等；verify 允许迁移后增长并验证源仍完整；rollback 拒绝覆盖迁移后新数据（--force 先暂存 post-rollback2-* 再恢复 pre-migration2-*）。
+- tests/v3_migrate.py 15 项全部通过。
+
+## 待完成 / 风险
+- 高级业务缺口仍按 docs/v2/PROGRESS.md 记录：oai 搜索/工具沙箱/卡片图/语音视觉/媒体生成/MJ/收件箱/面板；ambient 世界模拟/复盘/群管/语音图/高峰/扫群/面板；video_parse 原生 API 与出网闸；song 登录与音源；autoreply 合并转发气泡；gles 打印 App 状态联动。
+- 跨平台：本机仅 Android Termux aarch64 实机；Linux amd64/arm64、Windows amd64、macOS arm64 依赖 GitHub Actions 构建，尚未取得本机以外运行验收证据。
+- 1000 安装与 100/300/500/1000 启用正式规模数据、release 宿主慢模型数据待跑；生产 v3 切换、TUF v3 渠道与 GitHub Release 待发布后更新。
+- 真实 16 KiB 页设备、息屏功耗、真实 QQ/微信高并发风控仍受环境限制。

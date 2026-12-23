@@ -1,0 +1,94 @@
+{
+  "results": [
+    {
+      "name": "migrate2.plan_kind",
+      "ok": true,
+      "detail": "{'kind': 'v2', 'packages_count': 1, 'legacy_records': 5}"
+    },
+    {
+      "name": "migrate2.plan_counts",
+      "ok": true,
+      "detail": "{'audit': 1, 'kv': 1, 'messages': 1, 'meta': 1, 'receipts': 1, 'tasks': 1}"
+    },
+    {
+      "name": "migrate2.plan_no_conflicts",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "migrate2.plan_does_not_touch_source_or_target_data",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "migrate2.apply_ok",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "migrate2.config_exact_copy",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "migrate2.data_copied",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "migrate2.legacy_present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "migrate2.packages_and_trust",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "migrate2.idempotent",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "name": "migrate2.verify_ok",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "migrate2.verify_allows_post_migration_config",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "migrate2.source_untouched_by_apply",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "migrate2.rollback_ok",
+      "ok": true,
+      "detail": "{'forced': False, 'grown': [], 'ok': True, 'plan_id': 'cd6fbb8b0b256763', 'rolled_back': True, 'stashed_to': '/data/data/com.termux/files/usr/tmp/ac3-migrate/acumen3/backups/post-rollback2-1798017422'}"
+    },
+    {
+      "name": "migrate2.rollback_source_intact",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "migrate2.rollback_refuses_written_data",
+      "ok": true,
+      "detail": "acumen2: 迁移后已写入新数据（messages: 1 -> 2）；确认丢弃请加 --force 再执行回退（会先暂存到 backups/post-rollback2-*）\n"
+    },
+    {
+      "name": "migrate2.rollback_force_stashes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "migrate2.stale_plan_refused",
+      "ok": true,
+      "detail": "acumen2: 源实例配置或已装包在预览后发生变化，请重新执行 --plan\n"
+    }
+  ]
+}

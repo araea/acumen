@@ -1,0 +1,12 @@
+{
+  "type": "event",
+  "event": "message.sent",
+  "data": {
+    "receipt_id": "rc-1",
+    "message_ids": [
+      "out-1"
+    ],
+    "trigger_message_id": "msg-1",
+    "channel_id": "10001"
+  }
+}

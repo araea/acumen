@@ -1,12 +1,13 @@
 [package]
 name = "acumen-proto"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-description = "知微 Acumen 2.0 窄协议：有界帧、版本化清单、配置模式与包元数据"
+version = "3.0.0"
+edition = "2024"
+rust-version = "1.99"
+description = "知微 Acumen 协议：有界帧、版本化清单、配置模式与包元数据（可独立引用与发版）"
+license = "MIT"
 
 [dependencies]
-serde.workspace = true
-serde_json.workspace = true
-sha2.workspace = true
-hex.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+hex = "0.4"

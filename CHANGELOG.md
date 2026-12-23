@@ -1,5 +1,21 @@
 # 更新记录
 
+## 3.0.0
+
+**同群不阻塞与可恢复任务模型：长模型/媒体/外部调用由宿主接收为持久任务并释放会话；慢模型 3 秒期间同群 !echo 中位 5.25ms（2.1.1 对照 2768ms，约 527 倍）；配套跨语言协议与 Go/Python 参考插件、Rust SDK 一条命令新建项目与热更、M3 Expressive 五页控制台（任务页/调度观测/离线恢复）、离线路由回放与脱敏追踪、2.x→3.0 迁移、v3 独立 TUF 渠道与平台筛选。**
+
+- 可恢复任务模型：新增 SQLite jobs（kind/payload/操作者/账号/目标/调用链/授权范围/截止时间/包版本/幂等键/租约），job_submit 立即返回，宿主独立并发（默认 32、每功能 8、每功能队列 256 背压 overloaded）、priority/创建时间公平领取、重启租约恢复、retryable 指数退避、取消/换代/禁用/卸载立即过期并丢弃过期结果；每次宿主调用复核任务状态、截止时间、代次与目标范围，HTTP 长调用可被取消/截止中断；发送沿用 op_id 幂等与回执对账。
+- oai 房间对话改后台任务：on_event 立即返回；支持「房间!」停止（取消任务并回滚未答用户消息）、新消息打断并把未答内容追加进上下文、「房间~」重试、模型错误按尝试次数重试/提示、历史按 job id 去重。
+- 路由与观察：保留 2.1.1 索引与 75 项语义；同步调用前观察队列 flush 有界（ACUMEN2_OBSERVE_FLUSH_MS 默认 1500ms，超时放行并计入 observe_flush_timeout_total），慢观察者不再阻塞主链。
+- 协议 v3（兼容保护）：宿主支持协议 1/2，Hello 增加 host_protocol_max，Ready 增加 capabilities；v3 官方包声明 protocol 2..2 且 min_host 3.0.0，2.x 旧宿主验清单直接拒绝安装/升级，不误升不兼容包；3.0 宿主继续运行 2.x 协议 1 插件与旧包。规范 docs/v3/PROTOCOL.md、protocol.schema.json、12 帧样例；sdk/reference/{python,go} 标准库参考插件与 31 项一致性验收（双向服务调用、权限与跨目标拒绝、取消、崩溃恢复、热替换、异常帧、背压、幂等）。
+- Rust SDK 与开发：acumen-proto/acumen-sdk 独立 3.0.0 显式依赖；acumen2 new-plugin 生成独立工程；acumen2 dev 支持 --dir 外部项目（保存只构建/换载该插件，失败保留旧版，仅清单改动零编译，控制台资源热加载）；实测独立项目冷构建 25.2s、保存到正确新回复 1.42s（Termux）。
+- 控制台（M3 Expressive）：全新色板/形状/动效/字阶令牌；五页（已安装含运行概览、可获取、更新、任务、恢复）、任务页（摘要/筛选/取消/重试/载荷摘要不展开正文）、恢复页新增调度 p95/丢弃/让路指标；加载骨架、空态、断网/失败与在线恢复、搜索过滤、44px 触控、焦点陷阱、底部弹层手势、深浅色/对比度/减少动效；CDP 审计 22/22。
+- 观测与回放：/api/state 增加 jobs 摘要，dispatch 增加任务计数与 job_ms；/api/jobs 列表/取消/重试；/api/trace?event_id= 聚合 flow/job/回执；acumen2 replay 离线回放路由并用 --compare 输出升级前后决策差异（不回显正文与命令参数、零网络副作用）；jobs 14 天/5000 条留存与日志轮转。
+- 迁移：migrate 自动识别 1.x/2.x 源；2.x→3.0 支持 plan（配置/包/数据摘要、各表条数、legacy 条数、空间与冲突）、apply（源变化拒绝、运行中拒绝/可选停旧服务、备份目标、复制配置 0600/packages/resources/trust/state/plugins 数据、legacy 历史同盘硬链接只读快照、v3 schema 打开与逐项校验、幂等）、verify（允许迁移后增长校验）、rollback（写入保护、--force 先暂存再恢复）。
+- 跨平台：去除宿主 Unix 硬编码（文件锁/权限/进程存活/进程组/信号/页大小/磁盘空间 cfg 分平台），清单平台校验与仓库 targets 增加 platform/protocol/min_host 元数据，update apply 按 os/arch/abi/page size/min_api/协议/最低宿主版本筛选并拒绝错包；新增 scripts/v3/build_matrix.py 按目标平台改写清单并生成签名包/TUF 仓/控制台资源包与 .github/workflows/ci.yml（Linux amd64/arm64、Windows amd64、macOS arm64 构建测试 + 协议/任务回归）。
+- 验收：v3_jobs（release 宿主，22 项全过：空闲 !echo p50 3.61ms、慢模型 3s 期间同群 5.25ms/p95 7.73ms、另一群 4.34ms；AI 最终正确回复、停止/打断追加/强杀重启恢复/禁用丢弃）；v3_protocol 31 项；v3_sdk_dev；v3_replay；v3_migrate 15 项；v2_page_size 1/1、v2_features 57/57、v2_plugins 247/247、v2_routing 75/75、v2_e2e 58/58、ui_audit 22/22、cargo test --workspace。
+- 仍有限制：oai 联网搜索/工具沙箱/卡片图/语音视觉/媒体生成/MJ/收件箱/面板；ambient 世界模拟/复盘/群管/语音图/高峰/扫群/面板；video_parse 原生平台 API 与出网闸；song 登录与更多音源；autoreply 合并转发气泡；GLES 打印 App 状态联动详见 docs/v3/PROGRESS.md；Linux/Windows/macOS 依赖 CI 构建验收，本机实机验收为 Android Termux。
+
 ## 2.1.1
 
 **兼容 2.0.1 旧宿主的升级修复：包签名 v1 规范化载荷改为 2.0 清单投影（订阅 observe 与 2.1 新路由字段不计入 v1 载荷，文件摘要/权限/入口等执行字段仍全部签名），使 2.0.1 宿主可验签并在线升级到 2.1.1，同时 2.1.1 宿主继续验签 2.0.1/2.0.0 历史包。2.1.0 的 2.1 包为全量新字段签名，2.0.1 旧宿主无法升级到它，已由 2.1.1 取代（TUF 与 GitHub Release 不再以 2.1.0 为最新）。**

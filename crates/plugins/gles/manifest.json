@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "gles",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "GLES 仓库",
   "summary": "轮询远天排序台收件箱，按订阅路由推送新单与交班，提供排序统计、状态、绑定与纸单打印包合并指令",
   "tagline": "远天排序单转微信推送",
@@ -60,8 +60,8 @@
   ],
   "help_text": "配置站点地址与只读令牌；subscriptions 每条订阅一组接收人，可按供应商、部位、类型、班次筛选。新单明细齐后才推，同一事件按指纹去重。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

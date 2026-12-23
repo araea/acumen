@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "webshot",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "网页截图",
   "summary": "群里贴出网页链接自动截一张图，或发指令手动截图；含域名忽略、手动名单与同链接去重",
   "tagline": "链接自动变成网页截图",
@@ -27,8 +27,8 @@
   ],
   "help_text": "发「截图 <链接>」手动截图；普通消息里的 http/https 链接会按配置自动截图。去重：同群友窗口内同链接不重复，其他群友 30 秒内转发同链接合并；ignore_domains 后缀忽略；manual_channels 群只允许手动指令。使用宿主截图服务，输出单屏视口截图（默认 1280×1800，上限 3000），不做整页滚动拼接/切片，失败时指令会提示原因。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

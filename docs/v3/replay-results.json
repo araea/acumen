@@ -1,0 +1,34 @@
+{
+  "results": [
+    {
+      "name": "replay.basic_decision",
+      "ok": true,
+      "detail": "[{'channel_id': 'g1', 'command': {'feature': 'echo', 'name': 'echo'}, 'event_id': 'replay-evt-1', 'hooks': {'pipeline': [{'feature': 'echo', 'observe': False}], 'receive': []}, 'topic': 'message.created'}]"
+    },
+    {
+      "name": "replay.no_network_dry_run",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "replay.secret_and_text_not_echoed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "replay.pipeline_candidate",
+      "ok": true,
+      "detail": "{'pipeline': [{'feature': 'echo', 'observe': False}], 'receive': []}"
+    },
+    {
+      "name": "replay.upgrade_diff_detected",
+      "ok": true,
+      "detail": "[{'after': {'channel_id': 'g1', 'command': {'feature': 'echo', 'name': 'echo'}, 'event_id': 'replay-evt-1', 'hooks': {'pipeline': [{'feature': 'echo', 'observe': False}], 'receive': []}, 'topic': 'message.created'}, 'before': {'channel_id': 'g1', 'command': None, 'event_id': 'replay-evt-1', 'hooks': {'pipeline': [], 'receive': []}, 'topic': 'message.created'}, 'event_id': 'replay-evt-1'}]"
+    },
+    {
+      "name": "replay.out_file",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

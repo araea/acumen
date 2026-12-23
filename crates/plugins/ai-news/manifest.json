@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ai_news",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "AI 资讯",
   "summary": "定时抓取 RSS/Atom 与 AIHOT 精选资讯，支持卡片图推送、实时快报、日报周报月报、热点榜、模型榜、价格榜、额度重置提醒与引用卡片提取链接",
   "tagline": "定时抓取并推送 AI 资讯",
@@ -125,8 +125,8 @@
   ],
   "help_text": "RSS 模式填 feeds 与 targets；AIHOT 模式开启后支持 ai资讯/ai搜索/ai热点/ai日报/ai周报/ai月报/ai模型榜/ai价格榜/ai重置/ai推送/ai实时/ai分类/ai静默。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

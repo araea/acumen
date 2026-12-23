@@ -69,6 +69,38 @@ pub struct EventResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
+pub struct JobEnvelope {
+    pub id: String,
+    pub job_id: String,
+    pub plugin_id: String,
+    pub feature: String,
+    pub generation: u64,
+    pub kind: String,
+    pub payload: Value,
+    pub status: String,
+    pub attempts: u32,
+    pub max_attempts: u32,
+    pub priority: i64,
+    pub deadline_at: u64,
+    pub created_at: u64,
+    pub started_at: u64,
+    pub login_id: String,
+    pub platform: String,
+    pub adapter: String,
+    pub self_id: String,
+    pub channel_id: String,
+    pub group_id: Option<String>,
+    pub user_id: String,
+    pub actor: Option<Actor>,
+    pub call_chain: Vec<String>,
+    pub event_id: String,
+    pub topic: String,
+    pub trigger_message_id: String,
+    pub token: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct Receipt {
     pub receipt_id: String,
     pub op_id: String,

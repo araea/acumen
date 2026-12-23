@@ -11,11 +11,14 @@ mod event;
 mod http;
 mod index;
 mod instance;
+mod jobs;
 mod legacy;
 mod matcher;
 mod migration;
+mod migration2;
 mod pipeline;
 mod pkg;
+mod replay;
 mod repo_publish;
 mod receipts;
 mod runtime;
@@ -79,8 +82,16 @@ async fn run(args: &[String]) -> Result<u32, String> {
         "dev" => {
             let feature = rest.iter().find(|a| !a.starts_with("--")).ok_or("dev 需要 <功能ID>，例如 acumen2 dev echo")?;
             let root = flag_value(rest, "--root");
+            let dir = flag_value(rest, "--dir");
             let port = flag_value(rest, "--port").and_then(|p| p.parse::<u16>().ok()).unwrap_or(5781);
-            dev::run(feature, root.as_deref(), port).await?;
+            dev::run(feature, root.as_deref(), port, dir.as_deref()).await?;
+            Ok(0)
+        }
+        "new-plugin" | "scaffold" => {
+            let dir_val = flag_value(rest, "--dir");
+            let name = rest.iter().find(|a| !a.starts_with("--") && dir_val.as_deref() != Some(a.as_str()))
+                .ok_or("new-plugin 需要 <名字>，例如 acumen2 new-plugin hello --dir ~/dev/hello")?;
+            dev::new_plugin(name, dir_val.as_deref())?;
             Ok(0)
         }
         "serve" => {
@@ -106,6 +117,7 @@ async fn run(args: &[String]) -> Result<u32, String> {
         "init" => cmd_init(rest),
         "doctor" => cmd_doctor(rest),
         "legacy" => cmd_legacy(rest),
+        "replay" => replay::cmd(rest),
         other => Err(format!("unknown command: {other}")),
     }
 }
@@ -403,22 +415,29 @@ fn cmd_migrate(rest: &[String]) -> Result<u32, String> {
     let inst = resolve_instance(rest)?;
     if flag(rest, "--plan") {
         let from = flag_value(rest, "--from").ok_or("migrate --plan 需要 --from <旧实例目录>")?;
-        let plan = migration::plan(&inst, std::path::Path::new(&from))?;
+        let from_path = std::path::Path::new(&from);
+        let is_v2 = from_path.join("state/packages.json").exists() || from_path.join("data/acumen2.db").exists();
+        let plan = if is_v2 { migration2::plan(&inst, from_path)? } else { serde_json::to_value(migration::plan(&inst, from_path)?).unwrap_or_default() };
         println!("{}", serde_json::to_string_pretty(&plan).unwrap_or_default());
         return Ok(0);
     }
     if let Some(id) = flag_value(rest, "--apply") {
-        let report = migration::apply(&inst, &id, flag(rest, "--stop-old"))?;
+        let plan_path = inst.migration_dir().join("plans").join(format!("{id}.json"));
+        let is_v2 = std::fs::read_to_string(&plan_path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .map(|v| v.get("kind").and_then(serde_json::Value::as_str) == Some("v2")).unwrap_or(false);
+        let report = if is_v2 { migration2::apply(&inst, &id, flag(rest, "--stop-old"))? } else { migration::apply(&inst, &id, flag(rest, "--stop-old"))? };
         println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
         return Ok(0);
     }
     if flag(rest, "--verify") {
-        let report = migration::verify(&inst)?;
+        let use_v2 = inst.state_dir().join("migration2.json").exists();
+        let report = if use_v2 { migration2::verify(&inst)? } else { migration::verify(&inst)? };
         println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
         return Ok(if report["ok"].as_bool().unwrap_or(false) { 0 } else { 2 });
     }
     if flag(rest, "--rollback") {
-        let report = migration::rollback(&inst, flag(rest, "--force"))?;
+        let use_v2 = inst.state_dir().join("migration2.json").exists();
+        let report = if use_v2 { migration2::rollback(&inst, flag(rest, "--force"))? } else { migration::rollback(&inst, flag(rest, "--force"))? };
         println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
         return Ok(0);
     }
@@ -431,7 +450,7 @@ fn cmd_status(rest: &[String]) -> Result<u32, String> {
     let cfg = config::HostConfig::load(&inst.config_path())?;
     let pid_path = inst.run_dir().join("host.pid");
     let pid = std::fs::read_to_string(&pid_path).ok().and_then(|t| t.trim().parse::<u32>().ok());
-    let alive = pid.map(|p| std::path::Path::new(&format!("/proc/{p}")).exists()).unwrap_or(false);
+    let alive = pid.map(util::pid_alive).unwrap_or(false);
     let console = std::fs::read_to_string(inst.state_dir().join("console-url.txt")).unwrap_or_default();
     let migration = std::fs::read_to_string(inst.state_dir().join("migration.json")).ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());

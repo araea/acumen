@@ -41,15 +41,16 @@ async fn run_async<P: Plugin>(plugin: P) -> Result<(), String> {
     manifest.validate_declaration().map_err(|e| e.join("; "))?;
     let mut input = tokio::io::stdin();
     let hello = read_frame(&mut input).await?;
-    let (protocol, plugin_id, plugin_version, generation, permissions, config, instance) = match hello {
-        Frame::Hello { protocol, plugin_id, plugin_version, generation, permissions, config, instance, .. } => {
-            (protocol, plugin_id, plugin_version, generation, permissions, config, instance)
+    let (protocol, host_protocol_max, plugin_id, plugin_version, generation, permissions, config, instance) = match hello {
+        Frame::Hello { protocol, host_protocol_max, plugin_id, plugin_version, generation, permissions, config, instance, .. } => {
+            (protocol, if host_protocol_max == 0 { protocol } else { host_protocol_max }, plugin_id, plugin_version, generation, permissions, config, instance)
         }
         other => return Err(format!("expected hello, got {other:?}")),
     };
-    if protocol < PROTOCOL_MIN || protocol > PROTOCOL_MAX {
-        return Err(format!("unsupported protocol {protocol}"));
+    if protocol < PROTOCOL_MIN || protocol > PROTOCOL_MAX || host_protocol_max < manifest.protocol.min || manifest.protocol.max < PROTOCOL_MIN {
+        return Err(format!("unsupported protocol host={protocol} host_max={host_protocol_max} plugin={}..{}", manifest.protocol.min, manifest.protocol.max));
     }
+    let negotiated_protocol = manifest.protocol.max.min(host_protocol_max).max(protocol);
     if plugin_id != manifest.id {
         return Err(format!("hello plugin id {plugin_id} does not match manifest id {}", manifest.id));
     }
@@ -93,7 +94,7 @@ async fn run_async<P: Plugin>(plugin: P) -> Result<(), String> {
         .map(|s| format!("{}:{}", s.hook, s.topics.join(",")))
         .collect();
     let ready = Frame::Ready {
-        protocol: PROTOCOL_MIN,
+        protocol: negotiated_protocol,
         plugin_id: manifest.id.clone(),
         plugin_version: manifest.version.clone(),
         pid: std::process::id(),
@@ -101,6 +102,7 @@ async fn run_async<P: Plugin>(plugin: P) -> Result<(), String> {
         subscriptions,
         config_ok,
         config_error,
+        capabilities: vec!["events".into(), "jobs".into()],
     };
     client.send_frame(&ready).await.map_err(|e| e.to_string())?;
     let inflight: Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>> = Arc::new(Mutex::new(HashMap::new()));
@@ -206,6 +208,19 @@ async fn handle_request<P: Plugin>(
             .map_err(|_| ProtoError::retryable("timeout", "plugin handler timed out"))?;
             let result = serde_json::to_value(result).unwrap_or(Value::Null);
             Ok(json!({ "result": result }))
+        }
+        "handle_job" => {
+            let raw = params.get("job").cloned().unwrap_or(params);
+            let job: crate::types::JobEnvelope = serde_json::from_value(raw)
+                .map_err(|e| ProtoError::new("bad_params", e.to_string()))?;
+            let limit = if deadline_ms == 0 { 120_000 } else { deadline_ms };
+            let result = tokio::time::timeout(
+                std::time::Duration::from_millis(limit),
+                plugin.on_job(ctx, job),
+            )
+            .await
+            .map_err(|_| ProtoError::retryable("timeout", "job handler timed out"))??;
+            Ok(json!({ "ok": true, "result": result }))
         }
         "config_update" => {
             let config = params.get("config").cloned().unwrap_or_else(|| json!({}));

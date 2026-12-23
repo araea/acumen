@@ -19,7 +19,10 @@ pub fn page_size() -> u32 {
             if v >= 4096 { return v; }
         }
     }
-    unsafe { libc::sysconf(libc::_SC_PAGESIZE) as u32 }.max(4096)
+    #[cfg(unix)]
+    { unsafe { libc::sysconf(libc::_SC_PAGESIZE) as u32 }.max(4096) }
+    #[cfg(not(unix))]
+    { 4096 }
 }
 
 pub fn tools_report() -> Value {

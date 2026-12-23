@@ -37,6 +37,7 @@ pub struct Worker {
     pub calls: AtomicU64,
     pub start_reason: String,
     pub started_ms: u64,
+    pub capabilities: RwLock<Vec<String>>,
 }
 
 pub struct PendingHostCall {
@@ -62,11 +63,18 @@ impl Worker {
     }
 
     pub async fn call(&self, method: &str, params: Value, timeout_ms: u64) -> Result<Value, ProtoError> {
+        self.call_tracked(method, params, timeout_ms, None).await
+    }
+
+    pub async fn call_tracked(&self, method: &str, params: Value, timeout_ms: u64, rpc_slot: Option<Arc<AtomicU64>>) -> Result<Value, ProtoError> {
         if !self.alive.load(Ordering::Relaxed) {
             return Err(ProtoError::new("dead", "plugin process is not running"));
         }
         self.calls.fetch_add(1, Ordering::Relaxed);
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        if let Some(slot) = &rpc_slot {
+            slot.store(id, Ordering::SeqCst);
+        }
         let (tx, rx) = oneshot::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         self.pending.lock().unwrap().insert(id, PendingHostCall {
@@ -93,6 +101,23 @@ impl Worker {
                 let _ = self.write_frame(&Frame::Cancel { id, reason: Some("timeout".into()) }).await;
                 Err(ProtoError::retryable("timeout", "plugin call timed out"))
             }
+        }
+    }
+
+    /// 主动取消一个在途 RPC：立即移除等待并通知插件取消（任务取消/超时使用）。
+    pub fn cancel_rpc(&self, id: u64, reason: &str) {
+        if let Some(p) = self.pending.lock().unwrap().remove(&id) {
+            p.cancelled.store(true, Ordering::Relaxed);
+            let _ = p.tx.send(Err(ProtoError::new("cancelled", reason.to_string())));
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let frame = Frame::Cancel { id, reason: Some(reason.to_string()) };
+            let tx = self.tx.clone();
+            handle.spawn(async move {
+                if let Ok(bytes) = encode_frame(&frame) {
+                    let _ = tx.send(bytes).await;
+                }
+            });
         }
     }
 }
@@ -246,6 +271,18 @@ pub fn append_log(dir: &std::path::Path, feature: &str, line: &str) {
 }
 
 impl Supervisor {
+    /// 启动/握手/自检/init 失败也纳入 worker_errors 与退避，便于 doctor 与控制台诊断。
+    pub fn note_failure(&self, feature: &str, reason: &str) {
+        let now = crate::util::now_secs() as u64;
+        let mut crash = self.crash.lock().unwrap();
+        let state = crash.entry(feature.to_string()).or_default();
+        state.failures = state.failures.saturating_add(1);
+        state.last_error = reason.to_string();
+        state.last_exit = now;
+        state.backoff_until = crate::util::now_ms() + (500u64.saturating_mul(1u64 << state.failures.min(4))).min(15_000);
+        append_log(&self.log_dir, feature, &format!("worker start failed: {reason}"));
+    }
+
     pub fn note_exit(&self, feature: &str, worker_id: u64, started_at: u64, reason: &str) {
         let mut map = self.workers.lock().unwrap();
         if map.get(feature).is_some_and(|w| w.worker_id == worker_id) {
@@ -362,7 +399,9 @@ impl Supervisor {
             .env("ACUMEN2_PACKAGE_VERSION", entry.version.clone())
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
             .kill_on_drop(false);
+        #[cfg(unix)]
         unsafe {
+            use std::os::unix::process::CommandExt;
             cmd.pre_exec(|| { libc::setpgid(0, 0); Ok(()) });
         }
         let mut child = cmd.spawn().map_err(|e| ProtoError::new("spawn", format!("spawn {}: {e}", binary.display())))?;
@@ -411,6 +450,7 @@ impl Supervisor {
             queued_bytes, last_used: AtomicU64::new(crate::util::now_ms()), started_at: crate::util::now_secs() as u64,
             child: Mutex::new(Some(child)), inflight: AtomicU64::new(0), revoked: AtomicBool::new(false), dir: entry.dir.clone(),
             calls: AtomicU64::new(0), start_reason: reason.to_string(), started_ms: crate::util::now_ms(),
+            capabilities: RwLock::new(Vec::new()),
         });
         let hello = Frame::Hello {
             protocol: PROTOCOL_MIN, host_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -418,6 +458,7 @@ impl Supervisor {
             permissions: manifest.permissions.clone(), config: entry.config.clone(),
             instance: json!({"root": app.instance.root, "feature": feature, "data_dir": data_dir, "package_dir": entry.dir, "dev": app.instance.dev, "instance_id": app.instance.instance_id(), "prefixes": app.config.read().unwrap().command_prefix.clone()}),
             max_frame: MAX_FRAME_BYTES as u32,
+            host_protocol_max: acumen_proto::PROTOCOL_MAX,
         };
         if let Err(error) = worker.write_frame(&hello).await {
             self.stop_worker(&worker, false).await;
@@ -429,12 +470,13 @@ impl Supervisor {
             Err(_) => { self.stop_worker(&worker, false).await; return Err(ProtoError::new("handshake", "plugin ready timeout")); }
         };
         match ready {
-            Frame::Ready { protocol, plugin_id, plugin_version, config_ok, config_error, .. } => {
+            Frame::Ready { protocol, plugin_id, plugin_version, config_ok, config_error, capabilities, .. } => {
                 let version_ok = plugin_version == manifest.version || acumen_proto::Semver::parse(&plugin_version) == acumen_proto::Semver::parse(&manifest.version);
-                if protocol < PROTOCOL_MIN || protocol > 1 || plugin_id != manifest.id || !version_ok || !config_ok {
+                if protocol < PROTOCOL_MIN || protocol > acumen_proto::PROTOCOL_MAX || protocol < manifest.protocol.min || protocol > manifest.protocol.max || plugin_id != manifest.id || !version_ok || !config_ok {
                     self.stop_worker(&worker, false).await;
                     return Err(ProtoError::new("handshake", format!("bad ready: protocol={protocol} id={plugin_id} version={plugin_version} config_ok={config_ok} err={config_error:?}")));
                 }
+                *worker.capabilities.write().unwrap() = capabilities;
             }
             other => { self.stop_worker(&worker, false).await; return Err(ProtoError::new("handshake", format!("expected ready, got {other:?}"))); }
         }
@@ -555,7 +597,13 @@ impl Supervisor {
                 self.stop_worker(&stale, false).await;
             }
         }
-        self.spawn_budgeted(app, feature, reason, allow_evict).await
+        let result = self.spawn_budgeted(app, feature, reason, allow_evict).await;
+        if let Err(error) = &result {
+            if !matches!(error.code.as_str(), "overloaded" | "disabled" | "not_installed") {
+                self.note_failure(feature, &error.to_string());
+            }
+        }
+        result
     }
 
     async fn spawn_budgeted(self: &Arc<Self>, app: &Arc<App>, feature: &str, reason: &str, allow_evict: bool) -> Result<Arc<Worker>, ProtoError> {
@@ -644,7 +692,7 @@ impl Supervisor {
                 login_id: source.login_id.clone(), platform: source.platform.clone(), adapter: source.adapter.clone(),
                 self_id: source.self_id.clone(), channel_id: source.channel_id.clone(), group_id: source.group_id.clone(),
                 actor, event_id: source.event_id.clone(), topic: source.topic.clone(), trigger_message_id: source.message_id.clone(), allowed_targets: Vec::new(),
-                created_at: crate::util::now_secs() as u64,
+                created_at: crate::util::now_secs() as u64, job_id: None, deadline_at_ms: 0,
             });
             if let Some(obj) = data.as_object_mut() {
                 obj.insert("__acumen_token".into(), json!(token.clone()));
@@ -679,7 +727,7 @@ impl Supervisor {
             self_id: source.self_id.clone(), channel_id: source.channel_id.clone(), group_id: source.group_id.clone(),
             actor, event_id: source.event_id.clone(), topic: source.topic.clone(),
             trigger_message_id: source.message_id.clone(), allowed_targets: Vec::new(),
-            created_at: crate::util::now_secs() as u64,
+            created_at: crate::util::now_secs() as u64, job_id: None, deadline_at_ms: 0,
         });
         if let Some(obj) = data.as_object_mut() {
             obj.insert("__acumen_token".into(), json!(token.clone()));
@@ -705,6 +753,7 @@ impl Supervisor {
             let Some(entry) = index.features.get(&feature).cloned() else {
                 self.workers.lock().unwrap().remove(&feature);
                 self.begin_drain(&worker);
+                crate::jobs::expire_feature_jobs(app, &feature, "plugin_removed");
                 let sup = self.clone();
                 let old = worker.clone();
                 tokio::spawn(async move { sup.drain_and_stop(old, "removed", 10_000).await; });
@@ -713,6 +762,7 @@ impl Supervisor {
             if !entry.enabled {
                 self.workers.lock().unwrap().remove(&feature);
                 self.begin_drain(&worker);
+                crate::jobs::expire_feature_jobs(app, &feature, "plugin_disabled");
                 let sup = self.clone();
                 let old = worker.clone();
                 tokio::spawn(async move { sup.drain_and_stop(old, "disabled", 10_000).await; });
@@ -742,6 +792,7 @@ impl Supervisor {
             match self.spawn_budgeted(app, &feature, "reload", true).await {
                 Ok(new_worker) => {
                     self.begin_drain(&worker);
+                    crate::jobs::expire_feature_jobs(app, &feature, "plugin_generation_changed");
                     let sup = self.clone();
                     let old = worker.clone();
                     tokio::spawn(async move { sup.drain_and_stop(old, "upgrade", 30_000).await; });
@@ -792,7 +843,7 @@ async fn init_worker(app: &Arc<App>, worker: &Arc<Worker>) -> Result<(), ProtoEr
         generation: worker.generation, login_id: String::new(), platform: String::new(), adapter: String::new(),
         self_id: String::new(), channel_id: String::new(), group_id: None, actor: acumen_sdk::Actor::default(),
         event_id: "init".into(), topic: "init".into(), trigger_message_id: String::new(), allowed_targets: Vec::new(),
-        created_at: crate::util::now_secs() as u64,
+        created_at: crate::util::now_secs() as u64, job_id: None, deadline_at_ms: 0,
     });
     let result = worker.call("init", json!({"token": token}), 8000).await;
     app.revoke_grant(&token);

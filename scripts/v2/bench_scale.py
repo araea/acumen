@@ -758,7 +758,7 @@ def measure_variant(name, binary_dir, env_extra, tiers, scenarios, baseline=Fals
             root = WORK / "root_control"
             install_root(root, pkg_dir, [0, 1])
             enabled = 2
-        elif tier == "disabled500":
+        elif tier == "disabled500" or tier.startswith("installed"):
             root = WORK / "root_scale"
             enabled = 2
         else:
@@ -794,12 +794,12 @@ def measure_variant(name, binary_dir, env_extra, tiers, scenarios, baseline=Fals
                 for scenario in scenarios:
                     if scenario == "zero":
                         continue
-                    if scenario == "eight" and tier not in ("control", "500"):
+                    if scenario == "eight" and not (tier == "control" or (tier.isdigit() and int(tier) >= 500)):
                         continue
                     log(f"[{name}] tier={tier} scenario={scenario} rounds={r_use} per_round={n_use}")
                     res = run_fixed(session, root, scenario, rounds=r_use, per_round=n_use, base_label=f"{name}-{tier}-{scenario}-", timeout_extra=180.0 if baseline else 12.0)
                     tier_out["scenarios"][scenario] = res
-                if not baseline and "zero" in scenarios and tier in ("control", "500"):
+                if not baseline and "zero" in scenarios and (tier == "control" or (tier.isdigit() and int(tier) >= 500)):
                     log(f"[{name}] tier={tier} scenario=zero rounds=2 per_round={per_round}")
                     tier_out["zero_hit"] = run_zero(session, root, rounds=2, per_round=per_round)
                 st_after = session.state()
@@ -817,32 +817,35 @@ def measure_variant(name, binary_dir, env_extra, tiers, scenarios, baseline=Fals
 
 
 def evaluate_acceptance(results):
-    """固定命中 2：500 启用暖态 p95 增量 <= max(对照 p95*10%, 2ms)，且无关插件零调用/零唤醒。"""
+    """固定命中 2：500/1000 启用暖态 p95 增量 <= max(对照 p95*10%, 2ms)，且无关插件零调用/零唤醒。"""
     verdict = {}
     for variant in ("routed", "budgeted", "budgeted_low"):
         v = results.get(variant)
         if not v:
             continue
-        ctrl = v["tiers"].get("control", {}).get("scenarios", {}).get("single")
-        big = v["tiers"].get("500", {}).get("scenarios", {}).get("single")
-        if not ctrl or not big:
-            continue
-        cp95 = ctrl["round_p95_median_ms"]
-        bp95 = big["round_p95_median_ms"]
-        delta = round(bp95 - cp95, 3)
-        limit = max(cp95 * 0.10, 2.0)
-        zero = True
-        for r in big["rounds_detail"]:
-            touched = [f for f in r["dispatch_delta"]["features_touched"] if f not in ("probe_000", "probe_001")]
-            if touched:
-                zero = False
-            if r["missing"] or r["duplicates"]:
-                zero = False
-        verdict[variant] = {
-            "control_p95_ms": cp95, "enabled500_p95_ms": bp95, "delta_ms": delta,
-            "limit_ms": round(limit, 3), "p95_within_limit": delta <= limit,
-            "unrelated_zero_and_stable": zero,
-        }
+        for tier in [t for t in ("500", "1000") if t in v.get("tiers", {})] or ["500"]:
+            ctrl = v["tiers"].get("control", {}).get("scenarios", {}).get("single")
+            big = v["tiers"].get(tier, {}).get("scenarios", {}).get("single")
+            if not ctrl or not big:
+                continue
+            cp95 = ctrl["round_p95_median_ms"]
+            bp95 = big["round_p95_median_ms"]
+            delta = round(bp95 - cp95, 3)
+            limit = max(cp95 * 0.10, 2.0)
+            zero = True
+            for r in big["rounds_detail"]:
+                touched = [f for f in r["dispatch_delta"]["features_touched"] if f not in ("probe_000", "probe_001")]
+                if touched:
+                    zero = False
+                if r["missing"] or r["duplicates"]:
+                    zero = False
+            key = variant if tier == "500" else f"{variant}_{tier}"
+            verdict[key] = {
+                "tier": tier,
+                "control_p95_ms": cp95, f"enabled{tier}_p95_ms": bp95, "delta_ms": delta,
+                "limit_ms": round(limit, 3), "p95_within_limit": delta <= limit,
+                "unrelated_zero_and_stable": zero,
+            }
     return verdict
 
 
@@ -856,7 +859,10 @@ def main():
     ap.add_argument("--variants", default="routed,budgeted")
     ap.add_argument("--tiers", default="control,100,300,500")
     ap.add_argument("--scenarios", default="single,eight,zero")
+    ap.add_argument("--probes", type=int, default=500, help="探针安装规模（默认 500；v3 可跑 1000）")
     args = ap.parse_args()
+    global TOTAL_PROBES
+    TOTAL_PROBES = max(2, args.probes)
     for needed in [BIN / "acumen2", BIN / "acumen-mock-satori", PROBE_BIN]:
         if not needed.exists():
             raise SystemExit(f"missing binary: {needed}")
@@ -868,7 +874,7 @@ def main():
         root_scale = WORK / "root_scale"
         install_root(root_scale, pkg_dir, list(range(TOTAL_PROBES)))
         if args.audit_only:
-            audit = audit_zero_wake(root_scale, 500)
+            audit = audit_zero_wake(root_scale, TOTAL_PROBES)
             print(json.dumps(audit, ensure_ascii=False, indent=2))
             return 0
         global ROUNDS, PER_ROUND
@@ -885,8 +891,8 @@ def main():
             env = routed_env if variant == "routed" else low_env if variant == "budgeted_low" else budgeted_env
             results[variant] = measure_variant(variant, BIN, env, tiers, scenarios, rounds=ROUNDS, per_round=PER_ROUND)
         if not args.only_baseline:
-            audit = audit_zero_wake(root_scale, 500)
-            results["audit_500"] = audit
+            audit = audit_zero_wake(root_scale, TOTAL_PROBES)
+            results["audit_500" if TOTAL_PROBES == 500 else f"audit_{TOTAL_PROBES}"] = audit
         if args.baseline or args.only_baseline:
             if not (BASELINE_DIR / "acumen2").exists():
                 raise SystemExit(f"baseline binary missing: {BASELINE_DIR}")

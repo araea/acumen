@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "sticker",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "表情包",
   "summary": "引用图片或表情消息后提取原图并发送，支持 收/偷/存表情/表情转图片 指令与近期图片缓存",
   "tagline": "提取引用的表情图片",
@@ -39,8 +39,8 @@
   ],
   "help_text": "引用一条带图片或表情的消息，再发 前缀+收（或 偷 / 存表情 / 表情转图片），机器人把原图提取发回当前会话。仅能读取机器人近期见过的图片消息。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

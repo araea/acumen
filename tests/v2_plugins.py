@@ -271,7 +271,7 @@ def main():
             pkgs[folder] = out
         for folder, _, _, feature in PLUGINS:
             res = json.loads(base.ac2("install", pkgs[folder], root=root).stdout)
-            base.ok(f"install.{folder}", res.get("changed") and res.get("version") == "2.1.1", res)
+            base.ok(f"install.{folder}", res.get("changed") and res.get("version") == "3.0.0", res)
 
         cfg = 'command_prefix = ["!"]\n\n[[bots]]\nid = "mock1"\nenabled = true\nprotocol = "satori"\nurl = "http://127.0.0.1:%d"\ntoken = "devtoken"\n\n[console]\nenabled = true\nport = %d\ndev_assets = "%s"\n' % (
             mock_port, console_port, str(ROOT / "res/console-v2"))

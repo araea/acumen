@@ -1,0 +1,27 @@
+{
+  "type": "hello",
+  "protocol": 1,
+  "host_version": "3.0.0",
+  "plugin_id": "pyref",
+  "plugin_version": "3.0.0",
+  "generation": 1,
+  "permissions": [
+    "send_message",
+    "log",
+    "service"
+  ],
+  "config": {
+    "enabled": true
+  },
+  "instance": {
+    "root": "/home/user/acumen3",
+    "feature": "pyref",
+    "data_dir": "/home/user/acumen3/data/plugins/pyref",
+    "package_dir": "/home/user/acumen3/packages/pyref/3.0.0",
+    "prefixes": [
+      "!"
+    ]
+  },
+  "max_frame": 1048576,
+  "host_protocol_max": 2
+}

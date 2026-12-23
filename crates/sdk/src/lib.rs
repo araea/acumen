@@ -21,6 +21,11 @@ pub trait Plugin: Send + Sync + 'static {
 
     async fn on_notify(&self, _ctx: &PluginContext, _event: &str, _data: Value) {}
 
+    /// 后台任务（宿主已明确接收并持久化）；返回 { "ok": true, "result": ... } 或错误。
+    async fn on_job(&self, _ctx: &PluginContext, _job: JobEnvelope) -> Result<Value, ProtoError> {
+        Err(ProtoError::new("unsupported", "background jobs not supported"))
+    }
+
     async fn on_panel_action(
         &self,
         _ctx: &PluginContext,

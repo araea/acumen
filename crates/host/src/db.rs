@@ -336,6 +336,49 @@ impl Db {
         self.exec("CREATE INDEX IF NOT EXISTS idx_receipts_status_next ON receipts(status, next_reconcile);")?;
         self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_group_time ON messages(login_id, group_id, timestamp);")?;
         self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_channel_time ON messages(login_id, channel_id, timestamp);")?;
+        self.exec("CREATE TABLE IF NOT EXISTS jobs (
+            id TEXT PRIMARY KEY,
+            plugin_id TEXT NOT NULL,
+            feature TEXT NOT NULL,
+            package_version TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            op_key TEXT,
+            payload TEXT,
+            status TEXT NOT NULL,
+            priority INTEGER NOT NULL DEFAULT 0,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            max_attempts INTEGER NOT NULL DEFAULT 1,
+            deadline_at INTEGER NOT NULL DEFAULT 0,
+            next_run_at INTEGER NOT NULL DEFAULT 0,
+            lease_until INTEGER NOT NULL DEFAULT 0,
+            worker_id INTEGER NOT NULL DEFAULT 0,
+            generation INTEGER NOT NULL DEFAULT 0,
+            login_id TEXT,
+            platform TEXT,
+            adapter TEXT,
+            self_id TEXT,
+            channel_id TEXT,
+            group_id TEXT,
+            user_id TEXT,
+            actor TEXT,
+            call_chain TEXT,
+            allowed_targets TEXT,
+            event_id TEXT,
+            topic TEXT,
+            trigger_message_id TEXT,
+            result TEXT,
+            error TEXT,
+            progress TEXT,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            started_at INTEGER NOT NULL DEFAULT 0,
+            finished_at INTEGER NOT NULL DEFAULT 0,
+            dedupe_key TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_jobs_status_next ON jobs(status, next_run_at, priority);
+        CREATE INDEX IF NOT EXISTS idx_jobs_feature_status ON jobs(feature, status);
+        CREATE INDEX IF NOT EXISTS idx_jobs_op ON jobs(feature, op_key, status);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_dedupe ON jobs(feature, dedupe_key) WHERE dedupe_key IS NOT NULL AND dedupe_key != '';")?;
         Ok(())
     }
 }

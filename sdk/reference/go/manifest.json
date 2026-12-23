@@ -1,0 +1,89 @@
+{
+  "manifest_version": 1,
+  "id": "goref",
+  "version": "3.0.0",
+  "display_name": "Go 协议参考插件",
+  "summary": "Acumen 3.0 跨语言协议参考实现：收发、后台任务、双向服务调用与异常路径",
+  "tagline": "跨语言参考插件",
+  "section": "system",
+  "rank": 90,
+  "keywords": [
+    "goref",
+    "protocol",
+    "reference"
+  ],
+  "commands": [
+    {
+      "name": "goref",
+      "aliases": [],
+      "args": "echo|slow|pinghost|denied|crash|dupjob|flood",
+      "note": "协议参考插件命令",
+      "scope": "any",
+      "prefix": true
+    }
+  ],
+  "help_text": "参考插件命令：goref echo <文本> / slow <毫秒> <标签> / pinghost / denied / dupjob / flood <数量>。",
+  "protocol": {
+    "min": 2,
+    "max": 2
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "log",
+    "service"
+  ],
+  "features": [
+    "goref"
+  ],
+  "provides": [
+    "goref"
+  ],
+  "uses": [
+    {
+      "name": "pyref",
+      "optional": true,
+      "fallback": ""
+    }
+  ],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "启用参考插件"
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 50,
+      "filter": {
+        "command_only": true
+      }
+    }
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-goref",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "Acumen 3.0 跨语言协议参考插件"
+}

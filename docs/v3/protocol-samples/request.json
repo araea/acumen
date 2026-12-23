@@ -1,0 +1,22 @@
+{
+  "type": "request",
+  "id": 7,
+  "method": "handle_event",
+  "params": {
+    "token": "grant-token",
+    "event": {
+      "event_id": "red:1:message-created:0",
+      "topic": "message.created",
+      "feature": "pyref",
+      "hook": "pipeline",
+      "text": "!pyref echo hi",
+      "command": {
+        "name": "pyref",
+        "args": "echo hi",
+        "used": "pyref",
+        "prefix": "!"
+      }
+    }
+  },
+  "deadline_ms": 20000
+}

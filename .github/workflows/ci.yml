@@ -1,0 +1,95 @@
+name: ci
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    name: build-test (${{ matrix.os }} ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: x86_64
+            label: linux-x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+            label: linux-aarch64
+          - os: windows-latest
+            arch: x86_64
+            label: windows-x86_64
+          - os: macos-14
+            arch: aarch64
+            label: macos-aarch64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ matrix.arch }}-cargo-${{ hashFiles('Cargo.lock') }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+        if: matrix.os == 'ubuntu-latest'
+      - name: Build workspace
+        run: cargo build --locked --workspace
+      - name: Unit and integration tests
+        run: cargo test --locked --workspace
+      - name: Pack signed packages and TUF repo for target
+        run: python3 scripts/v3/build_matrix.py --profile debug --no-build --out dist/acumen-v3-${{ matrix.label }}
+      - name: Smoke check host version
+        shell: python
+        run: |
+          import subprocess, pathlib, sys
+          exe = pathlib.Path("target/debug") / ("acumen2.exe" if sys.platform.startswith("win") else "acumen2")
+          r = subprocess.run([str(exe), "version"], capture_output=True, text=True)
+          print(r.stdout)
+          assert r.returncode == 0 and "3.0.0" in r.stdout
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acumen-v3-${{ matrix.label }}-debug
+          path: dist/acumen-v3-${{ matrix.label }}
+
+  protocol-and-jobs:
+    name: protocol-jobs-linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-protocol-${{ hashFiles('Cargo.lock') }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Build debug binaries
+        run: cargo build --locked --workspace
+      - name: Protocol conformance (Go + Python)
+        env:
+          PREFIX: ${{ runner.temp }}/prefix
+        run: python3 tests/v3_protocol.py
+      - name: Slow model non-blocking jobs regression
+        env:
+          PREFIX: ${{ runner.temp }}/prefix
+        run: python3 tests/v3_jobs.py
+      - name: Boundary assertions
+        run: bash scripts/v2/assert-boundaries.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v3-results
+          path: |
+            docs/v3/slow-model-results.json
+            docs/v3/protocol-results.json
+

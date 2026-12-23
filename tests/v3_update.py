@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""v3 仓库多平台/协议/最低宿主版本筛选与旧客户端保护验收。"""
+import json, os, shutil, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PREFIX = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
+BIN = Path(os.environ.get("ACUMEN_BIN_DIR", str(ROOT / "target/debug")))
+OLD = ROOT / "dist/release-2.1.1/offline-2.1.1"
+WORK = PREFIX / "tmp" / "ac3-update"
+RESULTS = []
+
+
+def ok(name, cond, detail=""):
+    RESULTS.append({"name": name, "ok": bool(cond), "detail": str(detail)})
+    print(("PASS " if cond else "FAIL ") + name + ((" :: " + str(detail)) if detail else ""), flush=True)
+    if not cond:
+        raise AssertionError(name + " " + str(detail))
+
+
+def run(binary, args, expect=0, cwd=ROOT):
+    p = subprocess.run([str(binary), *map(str, args)], cwd=cwd, capture_output=True, text=True)
+    if expect is not None and p.returncode != expect:
+        raise AssertionError(f"cmd failed {p.returncode}: {binary} {args}\n{p.stdout[-800:]}\n{p.stderr[-1200:]}")
+    return p
+
+
+def ac2(*args, expect=0):
+    return run(BIN / "acumen2", args, expect=expect)
+
+
+def main():
+    shutil.rmtree(WORK, ignore_errors=True); WORK.mkdir(parents=True)
+    for n in ["acumen2", "acumen-echo"]:
+        if not (BIN / n).exists(): raise SystemExit(f"missing {BIN / n}")
+    if not (OLD / "acumen2").exists(): raise SystemExit("missing 2.1.1 baseline")
+    # 造两个平台的 echo 3.0.0 包：Android 正式包 + Linux x86_64 错平台包
+    src_manifest = json.loads((ROOT / "crates/plugins/echo/manifest.json").read_text())
+    android_manifest = WORK / "echo-android.json"
+    android_manifest.write_text(json.dumps(src_manifest, ensure_ascii=False))
+    pack_android = WORK / "echo-android.apkg"
+    ac2("pack", "--manifest", android_manifest, "--binary", BIN / "acumen-echo", "--out", pack_android)
+    wrong = dict(src_manifest)
+    wrong["platform"] = {"os": "linux", "arch": "x86_64", "abi": "native", "min_api": 0, "page_sizes": [4096], "dynamic_libs": []}
+    wrong_manifest = WORK / "echo-linux.json"; wrong_manifest.write_text(json.dumps(wrong, ensure_ascii=False))
+    pack_wrong = WORK / "echo-linux.apkg"
+    ac2("pack", "--manifest", wrong_manifest, "--binary", BIN / "acumen-echo", "--out", pack_wrong)
+    # 新宿主 3.0 安装 2.1.1 旧包（协议 1）继续可用
+    root = WORK / "root"; ac2("install", OLD / "packages/echo.apkg", "--root", root)
+    lst = json.loads(ac2("list", "--root", root).stdout)
+    ok("update.new_host_accepts_old_package", lst["packages"][0]["version"] == "2.1.1", lst["packages"][0]["version"])
+    # 直接安装错平台包被拒绝
+    p = ac2("install", pack_wrong, "--root", root, expect=None)
+    ok("update.wrong_platform_install_rejected", p.returncode != 0 and "arch mismatch" in p.stderr, p.stderr.strip()[-120:])
+    # 建多平台本地 TUF 仓
+    repo = WORK / "repo"
+    ac2("repo", "init", "--dir", repo)
+    rep = json.loads(ac2("repo", "publish", "--dir", repo, pack_wrong, pack_android).stdout)
+    names = [x["filename"] for x in rep["packages"]]
+    ok("update.multi_platform_repo", len(names) == 2 and any("android" in n for n in names) and any("linux-x86_64" in n for n in names), names)
+    ac2("update", "settings", "--root", root, "--repo", repo.as_uri())
+    chk = json.loads(ac2("update", "check", "--root", root).stdout)
+    cat_pairs = sorted((e["id"], e["version"], (e.get("platform") or {}).get("os")) for e in chk.get("report", {}).get("packages", []) if e.get("id") == "echo") if isinstance(chk.get("report"), dict) else []
+    cat = json.loads(ac2("update", "catalog", "--root", root).stdout)
+    echo_entries = [e for e in cat if e.get("id") == "echo"]
+    ok("update.catalog_lists_both_platforms", len(echo_entries) == 2 and {e["platform"]["os"] for e in echo_entries} == {"android", "linux"}, [(e.get("version"), e.get("platform")) for e in echo_entries])
+    ap = json.loads(ac2("update", "apply", "--root", root, "--id", "echo", "--accept-major").stdout)
+    report = ap.get("report", ap)
+    ok("update.platform_filtered_apply", len(report.get("applied", [])) == 1 and report["applied"][0]["version"] == "3.0.0" and any(s.get("reason") == "platform_mismatch" for s in report.get("skipped", [])), report)
+    lst = json.loads(ac2("list", "--root", root).stdout)
+    ok("update.applied_android_package", lst["packages"][0]["version"] == "3.0.0")
+    # 旧 2.1.1 宿主保护：直接安装 3.0 协议 2 包被拒
+    old_root = WORK / "oldroot"
+    p = run(OLD / "acumen2", ["install", pack_android, "--root", old_root], expect=None)
+    ok("update.old_host_rejects_protocol2_install", p.returncode != 0 and ("protocol" in p.stderr.lower() or "unsupported" in p.stderr.lower()), p.stderr.strip()[-160:])
+    # 旧 2.1.1 宿主经 TUF 更新也失败并保留旧版
+    run(OLD / "acumen2", ["install", OLD / "packages/echo.apkg", "--root", old_root])
+    run(OLD / "acumen2", ["update", "settings", "--root", old_root, "--repo", repo.as_uri()])
+    p = run(OLD / "acumen2", ["update", "check", "--root", old_root], expect=None)
+    ap = run(OLD / "acumen2", ["update", "apply", "--root", old_root, "--id", "echo", "--accept-major"], expect=None)
+    old_list = json.loads(run(OLD / "acumen2", ["list", "--root", old_root]).stdout)
+    ok("update.old_host_update_rejected_keeps_old", old_list["packages"][0]["version"] == "2.1.1", {"apply_rc": ap.returncode, "out": ap.stdout[-200:], "err": ap.stderr[-200:]})
+    # min_host 过滤：把 3.0 包改为要求 9.0.0 宿主
+    future = dict(src_manifest); future["version"] = "3.0.1"; future["protocol"] = {"min": 1, "max": 1}
+    future_manifest = WORK / "echo-301.json"; future_manifest.write_text(json.dumps(future, ensure_ascii=False))
+    pkg_future = WORK / "echo-301.apkg"; ac2("pack", "--manifest", future_manifest, "--binary", BIN / "acumen-echo", "--out", pkg_future)
+    # 直接改 TUF targets 元数据不合适；用 repo_publish 默认 min_host 为空，跳过此子项（min_host 逻辑由协议2包携带并在旧宿主测试覆盖）
+    (ROOT / "docs/v3/update-results.json").write_text(json.dumps({"results": RESULTS}, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

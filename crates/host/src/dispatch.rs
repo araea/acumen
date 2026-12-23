@@ -23,6 +23,13 @@ struct FeatureCounters {
     observe_dropped: u64,
     observe_wait_ms_max: u64,
     observe_run_ms_max: u64,
+    jobs_submitted: u64,
+    jobs_done: u64,
+    jobs_failed: u64,
+    jobs_cancelled: u64,
+    jobs_expired: u64,
+    jobs_retried: u64,
+    job_ms_max: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -52,6 +59,7 @@ pub struct Metrics {
     observe_failed_total: AtomicU64,
     observe_timeout_total: AtomicU64,
     observe_dropped_total: AtomicU64,
+    observe_flush_timeout_total: AtomicU64,
     events_dropped_total: AtomicU64,
     events_dropped_reasons: Mutex<HashMap<String, u64>>,
     route_us_total: AtomicU64,
@@ -67,6 +75,13 @@ pub struct Metrics {
     handler_ms_ring: Mutex<VecDeque<u64>>,
     queue_ms_ring: Mutex<VecDeque<u64>>,
     observe_wait_ms_ring: Mutex<VecDeque<u64>>,
+    job_ms_ring: Mutex<VecDeque<u64>>,
+    jobs_submitted_total: AtomicU64,
+    jobs_done_total: AtomicU64,
+    jobs_failed_total: AtomicU64,
+    jobs_cancelled_total: AtomicU64,
+    jobs_expired_total: AtomicU64,
+    jobs_retried_total: AtomicU64,
     drop_log_last_ms: AtomicU64,
 }
 
@@ -84,6 +99,7 @@ impl Metrics {
             observe_failed_total: AtomicU64::new(0),
             observe_timeout_total: AtomicU64::new(0),
             observe_dropped_total: AtomicU64::new(0),
+            observe_flush_timeout_total: AtomicU64::new(0),
             events_dropped_total: AtomicU64::new(0),
             events_dropped_reasons: Mutex::new(HashMap::new()),
             route_us_total: AtomicU64::new(0),
@@ -99,6 +115,13 @@ impl Metrics {
             handler_ms_ring: Mutex::new(VecDeque::new()),
             queue_ms_ring: Mutex::new(VecDeque::new()),
             observe_wait_ms_ring: Mutex::new(VecDeque::new()),
+            job_ms_ring: Mutex::new(VecDeque::new()),
+            jobs_submitted_total: AtomicU64::new(0),
+            jobs_done_total: AtomicU64::new(0),
+            jobs_failed_total: AtomicU64::new(0),
+            jobs_cancelled_total: AtomicU64::new(0),
+            jobs_expired_total: AtomicU64::new(0),
+            jobs_retried_total: AtomicU64::new(0),
             drop_log_last_ms: AtomicU64::new(0),
         })
     }
@@ -166,6 +189,42 @@ impl Metrics {
         self.with_feature(feature, |c| c.observe_dropped += 1);
     }
 
+    pub fn note_job_submitted(&self, feature: &str, _kind: &str) {
+        self.jobs_submitted_total.fetch_add(1, Ordering::Relaxed);
+        self.with_feature(feature, |c| c.jobs_submitted += 1);
+    }
+
+    pub fn note_job_done(&self, feature: &str, ms: u64) {
+        self.jobs_done_total.fetch_add(1, Ordering::Relaxed);
+        self.push_ms(&self.job_ms_ring, ms);
+        self.with_feature(feature, |c| { c.jobs_done += 1; c.job_ms_max = c.job_ms_max.max(ms); });
+    }
+
+    pub fn note_job_failed(&self, feature: &str) {
+        self.jobs_failed_total.fetch_add(1, Ordering::Relaxed);
+        self.with_feature(feature, |c| c.jobs_failed += 1);
+    }
+
+    pub fn note_job_cancelled(&self, feature: &str) {
+        self.jobs_cancelled_total.fetch_add(1, Ordering::Relaxed);
+        self.with_feature(feature, |c| c.jobs_cancelled += 1);
+    }
+
+    pub fn note_job_expired(&self, feature: &str) {
+        self.jobs_expired_total.fetch_add(1, Ordering::Relaxed);
+        self.with_feature(feature, |c| c.jobs_expired += 1);
+    }
+
+    pub fn note_job_retried(&self, feature: &str) {
+        self.jobs_retried_total.fetch_add(1, Ordering::Relaxed);
+        self.with_feature(feature, |c| c.jobs_retried += 1);
+    }
+
+    pub fn note_observe_flush_timeout(&self, feature: &str) {
+        self.observe_flush_timeout_total.fetch_add(1, Ordering::Relaxed);
+        self.with_feature(feature, |c| c.observe_wait_ms_max = c.observe_wait_ms_max.max(1));
+    }
+
     pub fn note_event_dropped(&self, reason: &str) {
         self.events_dropped_total.fetch_add(1, Ordering::Relaxed);
         *self.events_dropped_reasons.lock().unwrap_or_else(|e| e.into_inner()).entry(reason.to_string()).or_insert(0) += 1;
@@ -214,6 +273,25 @@ impl Metrics {
         flows.push_back(record);
     }
 
+    pub fn flow_for(&self, event_id: &str) -> Option<Value> {
+        let flows = self.flows.lock().unwrap_or_else(|e| e.into_inner());
+        flows.iter().rev().find(|f| f.event_id == event_id).map(|f| json!({
+            "event_id": f.event_id,
+            "topic": f.topic,
+            "hook": f.hook,
+            "candidates": f.candidates,
+            "sync_calls": f.sync_calls,
+            "observe_enqueued": f.observe_enqueued,
+            "features": f.features,
+            "observe_features": f.observe_features,
+            "queue_ms": f.queue_ms,
+            "route_ms": round3(f.route_us as f64 / 1000.0),
+            "handler_ms": f.handler_ms,
+            "total_ms": f.total_ms,
+            "outcome": f.outcome,
+        }))
+    }
+
     pub fn snapshot(&self) -> Value {
         let features: serde_json::Map<String, Value> = {
             let map = self.features.lock().unwrap_or_else(|e| e.into_inner());
@@ -233,6 +311,13 @@ impl Metrics {
                 "observe_dropped": c.observe_dropped,
                 "observe_wait_ms_max": c.observe_wait_ms_max,
                 "observe_run_ms_max": c.observe_run_ms_max,
+                "jobs_submitted": c.jobs_submitted,
+                "jobs_done": c.jobs_done,
+                "jobs_failed": c.jobs_failed,
+                "jobs_cancelled": c.jobs_cancelled,
+                "jobs_expired": c.jobs_expired,
+                "jobs_retried": c.jobs_retried,
+                "job_ms_max": c.job_ms_max,
             }))).collect()
         };
         let flows: Vec<Value> = {
@@ -262,12 +347,20 @@ impl Metrics {
             "observe_failed_total": self.observe_failed_total.load(Ordering::Relaxed),
             "observe_timeout_total": self.observe_timeout_total.load(Ordering::Relaxed),
             "observe_dropped_total": self.observe_dropped_total.load(Ordering::Relaxed),
+            "observe_flush_timeout_total": self.observe_flush_timeout_total.load(Ordering::Relaxed),
             "events_dropped_total": self.events_dropped_total.load(Ordering::Relaxed),
             "events_dropped_reasons": *self.events_dropped_reasons.lock().unwrap_or_else(|e| e.into_inner()),
             "route_ms": percentile_stats(&self.route_us_ring, 1000.0),
             "handler_ms": percentile_stats(&self.handler_ms_ring, 1.0),
             "queue_ms": percentile_stats(&self.queue_ms_ring, 1.0),
             "observe_wait_ms": percentile_stats(&self.observe_wait_ms_ring, 1.0),
+            "job_ms": percentile_stats(&self.job_ms_ring, 1.0),
+            "jobs_submitted_total": self.jobs_submitted_total.load(Ordering::Relaxed),
+            "jobs_done_total": self.jobs_done_total.load(Ordering::Relaxed),
+            "jobs_failed_total": self.jobs_failed_total.load(Ordering::Relaxed),
+            "jobs_cancelled_total": self.jobs_cancelled_total.load(Ordering::Relaxed),
+            "jobs_expired_total": self.jobs_expired_total.load(Ordering::Relaxed),
+            "jobs_retried_total": self.jobs_retried_total.load(Ordering::Relaxed),
             "route_us_samples": self.route_us_samples.load(Ordering::Relaxed),
             "features": features,
             "recent_flows": flows,
@@ -322,13 +415,15 @@ pub struct ObserverPool {
     queues: Mutex<HashMap<String, QueueEntry>>,
     capacity: usize,
     pub timeout_ms: u64,
+    pub flush_timeout_ms: u64,
 }
 
 impl ObserverPool {
     pub fn from_env() -> Arc<Self> {
         let capacity = std::env::var("ACUMEN2_OBSERVE_QUEUE").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(256).clamp(8, 4096);
         let timeout_ms = std::env::var("ACUMEN2_OBSERVE_TIMEOUT_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(30_000).clamp(500, 180_000);
-        Arc::new(Self { queues: Mutex::new(HashMap::new()), capacity, timeout_ms })
+        let flush_timeout_ms = std::env::var("ACUMEN2_OBSERVE_FLUSH_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(1_500).clamp(10, 120_000);
+        Arc::new(Self { queues: Mutex::new(HashMap::new()), capacity, timeout_ms, flush_timeout_ms })
     }
 
     pub fn enqueue(self: &Arc<Self>, app: &Arc<App>, feature: &str, hook: &str, event: &InboundEvent, command: Option<CommandMatch>) -> bool {
@@ -400,24 +495,25 @@ impl ObserverPool {
         }
     }
 
-    /// 同一功能出现同步调用前，等待该功能此前排队的观察任务完成，保持功能内顺序。
-    pub async fn flush(&self, feature: &str) {
+    /// 同一功能出现同步调用前，最多等待该功能此前排队的观察任务一小段时间保持顺序；
+    /// 超时即放行同步主链（返回 true 表示超时），避免慢观察者重新阻塞主链。
+    pub async fn flush(&self, feature: &str) -> bool {
         let mut rx = {
             let queues = self.queues.lock().unwrap_or_else(|e| e.into_inner());
             match queues.get(feature) {
                 Some(entry) if entry.pending.load(Ordering::SeqCst) > 0 => entry.count_tx.subscribe(),
-                _ => return,
+                _ => return false,
             }
         };
         if *rx.borrow() > 0 {
-            let _ = tokio::time::timeout(Duration::from_secs(120), async {
+            let timed_out = tokio::time::timeout(Duration::from_millis(self.flush_timeout_ms), async {
                 while *rx.borrow() > 0 {
-                    if rx.changed().await.is_err() {
-                        break;
-                    }
+                    if rx.changed().await.is_err() { break; }
                 }
-            }).await;
+            }).await.is_err();
+            return timed_out;
         }
+        false
     }
 
     pub fn pending_total(&self) -> usize {

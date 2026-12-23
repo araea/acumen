@@ -2,7 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 
 pub const PROTOCOL_MIN: u32 = 1;
-pub const PROTOCOL_MAX: u32 = 1;
+/// v3 host supports protocol 1 (old plugins/hosts) and 2 (plugins requiring jobs/host 3.0).
+/// v3 package manifests declare 2..2, so 2.x old hosts reject installation (PROTOCOL_MAX=1).
+pub const PROTOCOL_MAX: u32 = 2;
 pub const MAX_FRAME_BYTES: usize = 1 << 20;
 pub const MAX_QUEUE_BYTES: usize = 8 << 20;
 pub const MAX_RESULT_BYTES: usize = 512 * 1024;
@@ -43,6 +45,8 @@ pub enum Frame {
         config: serde_json::Value,
         instance: serde_json::Value,
         max_frame: u32,
+        #[serde(default)]
+        host_protocol_max: u32,
     },
     Ready {
         protocol: u32,
@@ -53,6 +57,9 @@ pub enum Frame {
         subscriptions: Vec<String>,
         config_ok: bool,
         config_error: Option<String>,
+        /// 可选能力协商（v3 起）：jobs / events / 未来能力。旧宿主忽略此字段。
+        #[serde(default)]
+        capabilities: Vec<String>,
     },
     Request {
         id: u64,

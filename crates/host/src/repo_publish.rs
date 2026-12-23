@@ -83,16 +83,22 @@ pub fn repo_publish(repo_dir: &Path, packages: &[PathBuf], channel: &str) -> Res
     let mut new_pkgs = Vec::new();
     for path in packages {
         let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-        let verified = pkg::verify_package(&bytes, &bundle)?;
+        let verified = pkg::verify_package_any_platform(&bytes, &bundle)?;
         let manifest = verified.manifest.clone();
         let sha = sha256_hex(&bytes);
-        let filename = format!("{}-{}-aarch64.apkg", manifest.id, manifest.version);
+        let arch_tag = if manifest.platform.arch.is_empty() { "unknown" } else { manifest.platform.arch.as_str() };
+        let os_tag = if manifest.platform.os.is_empty() { "unknown" } else { manifest.platform.os.as_str() };
+        let abi_tag = if manifest.platform.abi.is_empty() { "native" } else { manifest.platform.abi.as_str() };
+        let filename = format!("{}-{}-{}-{}-{}.apkg", manifest.id, manifest.version, os_tag, arch_tag, abi_tag);
+        let platform_value = serde_json::to_value(&manifest.platform).unwrap_or(Value::Null);
+        let protocol_value = json!({"min": manifest.protocol.min, "max": manifest.protocol.max});
         for (name, entry) in &target_map {
+            let same_platform = entry.pointer("/custom/platform").map(|p| p == &platform_value).unwrap_or(true);
             if entry.pointer("/custom/package_id").and_then(Value::as_str) == Some(&manifest.id)
                 && entry.pointer("/custom/version").and_then(Value::as_str) == Some(&manifest.version)
-                && name != &filename
+                && same_platform && name != &filename
             {
-                return Err(format!("{} {} already published with different content; bump version", manifest.id, manifest.version));
+                return Err(format!("{} {} for this platform already published with different content; bump version", manifest.id, manifest.version));
             }
         }
         let dist = target_dir.join(format!("{sha}.{filename}"));
@@ -120,6 +126,9 @@ pub fn repo_publish(repo_dir: &Path, packages: &[PathBuf], channel: &str) -> Res
                 "channel": channel,
                 "config_version": manifest.config_version,
                 "state_schema": manifest.state_schema,
+                "platform": platform_value,
+                "protocol": protocol_value,
+                "min_host": if manifest.protocol.min >= 2 { Value::String("3.0.0".into()) } else { Value::Null },
                 "filename": filename,
             }
         });

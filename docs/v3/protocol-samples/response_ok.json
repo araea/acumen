@@ -1,0 +1,11 @@
+{
+  "type": "response",
+  "id": 7,
+  "ok": true,
+  "result": {
+    "result": {
+      "action": "consume",
+      "rewrite_text": null
+    }
+  }
+}

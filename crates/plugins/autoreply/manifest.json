@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "autoreply",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "自动回复",
   "summary": "按触发词自动答常见问题；规则可在群里维护，也可在控制台面板编辑与试一句",
   "tagline": "常见问题自动答，防误触有冷却与范围",
@@ -35,8 +35,8 @@
   ],
   "help_text": "规则保存在 data/autoreply/rules.json，兼容 1.x 格式。支持精确、包含、开头、正则四种匹配；包含匹配忽略空格标点并有字数上限；同规则和同用户冷却与每群每分钟上限；可限定群、停用群、仅 @ 与私聊。群里管理员发「自动回复 加 触发词 => 回复」维护。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

@@ -50,7 +50,8 @@ await media([{ name: 'prefers-color-scheme', value: 'light' }]);
 await navigate(base, 3000);
 const light = await evaluate("(() => { const vis = Array.from(document.querySelectorAll('button, .tonal-btn, .mini-btn, .card.tappable')).filter(e => e.offsetParent !== null); const small = vis.map(e => ({t:e.textContent.trim().slice(0,12), h:e.getBoundingClientRect().height})).filter(x => x.h < 40); return { overflow: document.documentElement.scrollWidth - window.innerWidth, cards: document.querySelectorAll('.card').length, small, bg: getComputedStyle(document.body).backgroundColor, status: document.querySelector('#host-status').textContent, nav: document.querySelectorAll('.nav-item').length }; })()");
 check('narrow_no_overflow', light.overflow <= 1, light.overflow);
-check('narrow_cards_loaded', light.cards >= 1 && light.status.includes('v2.1.1'), light.status);
+check('narrow_cards_loaded', light.cards >= 1 && light.status.includes('v3.0.0'), light.status);
+check('nav_five_tabs', light.nav >= 5, light.nav);
 check('touch_targets_44', light.small.length === 0, light.small);
 // dark theme + updates page
 await navigate(base + sep + 'theme=dark&tab=updates');
@@ -62,6 +63,17 @@ check('dark_no_overflow', dark.overflow <= 1, dark.overflow);
 await navigate(base + sep + 'theme=light&tab=available');
 const avail = await evaluate("document.body.innerText");
 check('available_page', avail.includes('可获取'), avail.slice(0, 60));
+await navigate(base + sep + 'theme=light&tab=jobs', 1500);
+const jobsPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, filters: document.querySelectorAll('.segment-btn').length, tiles: document.querySelectorAll('.metric-tile').length, active: !!document.querySelector('.nav-item[data-tab=jobs].active') }))()");
+check('jobs_page', jobsPage.text.includes('后台任务') && jobsPage.filters >= 5 && jobsPage.tiles >= 6 && jobsPage.active, { filters: jobsPage.filters, tiles: jobsPage.tiles, active: jobsPage.active });
+check('jobs_no_overflow', jobsPage.overflow <= 1, jobsPage.overflow);
+// search filtering and clearing
+await navigate(base + sep + 'theme=light&tab=installed');
+await evaluate("(() => { const i = document.querySelector('#search'); i.value = 'echo'; i.dispatchEvent(new Event('input', { bubbles: true })); })()");
+await sleep(150);
+const searched = await evaluate("(() => ({ cards: document.querySelectorAll('.card.tappable').length, text: document.querySelector('#content').innerText }))()");
+check('search_filters', searched.cards >= 1 && searched.cards < light.nav * 20 && !searched.text.includes('没有匹配的功能'), searched.cards);
+await evaluate("(() => { const i = document.querySelector('#search'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()");
 await navigate(base + sep + 'theme=light&tab=recovery', 1500);
 const rec = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, reconcileAll: document.querySelectorAll('[data-action=\"reconcile-all\"]').length, headings: Array.from(document.querySelectorAll('.section-head h2')).map((e) => e.textContent), badge: !!document.querySelector('#badge-unresolved') }))()");
 check('recovery_page', rec.text.includes('故障与退避') && rec.text.includes('最近日志') && rec.headings.includes('回执对账') && rec.headings.includes('定时任务') && rec.reconcileAll >= 1, rec.headings);
@@ -127,7 +139,7 @@ check('offline_shows_error', offline.includes('失败') || offline.includes('未
 await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, sid);
 await navigate(base);
 const recovered = await evaluate("document.querySelector('#host-status').textContent");
-check('online_recovers', recovered.includes('v2.1.1'), recovered);
+check('online_recovers', recovered.includes('v3.0.0'), recovered);
 fs.rmSync(profile, { recursive: true, force: true });
 chrome.kill();
 const failed = Object.entries(results).filter(([, v]) => !v.ok);

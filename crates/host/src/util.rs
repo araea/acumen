@@ -1,9 +1,10 @@
 use ring::rand::{SecureRandom, SystemRandom};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
-use std::os::unix::io::AsRawFd;
+use std::io::Write;
 use std::path::Path;
+#[cfg(unix)]
+use std::os::unix::io::AsRawFd;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn now_secs() -> i64 {
@@ -31,9 +32,12 @@ pub fn ensure_dir(path: &Path) -> std::io::Result<()> {
 }
 
 pub fn fsync_dir(path: &Path) {
+    #[cfg(unix)]
     if let Ok(dir) = File::open(path) {
         let _ = dir.sync_all();
     }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 pub fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
@@ -42,10 +46,22 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()>
     }
     let tmp = path.with_extension(format!("tmp-{}-{}", std::process::id(), random_hex(4)));
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut file = OpenOptions::new().write(true).create_new(true).mode(mode).open(&tmp)?;
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(mode);
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
+        let mut file = opts.open(&tmp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
+    }
+    if path.exists() {
+        #[cfg(windows)]
+        { let _ = fs::remove_file(path); }
     }
     fs::rename(&tmp, path)?;
     if let Some(parent) = path.parent() {
@@ -90,14 +106,38 @@ impl FileLock {
     pub fn acquire(path: &Path) -> std::io::Result<Self> {
         if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
         let file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
-        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-        if rc != 0 { return Err(std::io::Error::last_os_error()); }
+        #[cfg(unix)]
+        {
+            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+            if rc != 0 { return Err(std::io::Error::last_os_error()); }
+        }
         Ok(Self(file))
     }
 }
 
 impl Drop for FileLock {
     fn drop(&mut self) {
+        #[cfg(unix)]
         let _ = unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
     }
+}
+
+/// 跨平台判断进程是否存活（Unix 用 /proc，Windows 用 tasklist，其余保守返回 false）。
+pub fn pid_alive(pid: u32) -> bool {
+    if pid == 0 { return false; }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        return Path::new(&format!("/proc/{pid}")).exists();
+    }
+    #[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
+    {
+        return unsafe { libc::kill(pid as i32, 0) == 0 };
+    }
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output();
+        return out.map(|o| String::from_utf8_lossy(&o.stdout).contains(&pid.to_string())).unwrap_or(false);
+    }
+    #[cfg(not(any(unix, windows)))]
+    { false }
 }

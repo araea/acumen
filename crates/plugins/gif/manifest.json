@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "gif",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "GIF 工具箱",
   "summary": "合成、拆分、缩放、旋转、翻转、变速、倒放、拼图与查看 GIF 信息，最多 256 帧与 3200 万像素",
   "tagline": "动图处理一整套",
@@ -101,8 +101,8 @@
   ],
   "help_text": "附带图片或引用图片消息后发对应 gif 指令。合成gif 把网格图变成动图；gif拆分 把帧逐张发出（最多 99 张），gif拼图 把帧拼成一张网格图，gif信息 查看尺寸、帧数与时长。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

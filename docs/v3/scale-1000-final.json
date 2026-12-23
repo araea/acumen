@@ -1,0 +1,3950 @@
+{
+  "budgeted": {
+    "variant": "budgeted",
+    "tiers": {
+      "control": {
+        "enabled": 2,
+        "installed": 2,
+        "host_startup_ms": 503.5,
+        "scenarios": {
+          "single": {
+            "scenario": "single",
+            "groups": [
+              "g1"
+            ],
+            "rate_per_s": 100.0,
+            "rounds": 5,
+            "per_round": 1000,
+            "latency_ms_all_samples": {
+              "n": 5000,
+              "p50": 8.301,
+              "p95": 11.955,
+              "p99": 19.408,
+              "min": 3.156,
+              "max": 41.403,
+              "mean": 8.584
+            },
+            "round_p95_ms": [
+              12.059,
+              12.376,
+              11.864,
+              12.096,
+              10.671
+            ],
+            "round_p95_median_ms": 12.059,
+            "rounds_detail": [
+              {
+                "round": 0,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.344,
+                  "p95": 12.059,
+                  "p99": 18.609,
+                  "min": 3.586,
+                  "max": 30.606,
+                  "mean": 8.574
+                },
+                "throughput_events_per_s": 100.01,
+                "send_window_s": 9.991,
+                "phase_elapsed_s": 9.999,
+                "cpu_ms_total": 7030.0,
+                "pss_before_kb": 26465,
+                "pss_after_kb": 26823,
+                "peak": {
+                  "peak_total_pss_kb": 26555,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.278,
+                  "mean": 0.039,
+                  "n": 1021,
+                  "p50": 0.038,
+                  "p95": 0.047,
+                  "p99": 0.093
+                },
+                "host_handler_ms": {
+                  "max": 71.0,
+                  "mean": 5.141,
+                  "n": 1021,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 10.0
+                },
+                "host_queue_ms": {
+                  "max": 25.0,
+                  "mean": 0.597,
+                  "n": 1021,
+                  "p50": 0.0,
+                  "p95": 2.0,
+                  "p99": 18.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 1,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.156,
+                  "p95": 12.376,
+                  "p99": 20.686,
+                  "min": 3.156,
+                  "max": 40.626,
+                  "mean": 8.642
+                },
+                "throughput_events_per_s": 100.04,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.996,
+                "cpu_ms_total": 7010.0,
+                "pss_before_kb": 26795,
+                "pss_after_kb": 26879,
+                "peak": {
+                  "peak_total_pss_kb": 26759,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.278,
+                  "mean": 0.039,
+                  "n": 2021,
+                  "p50": 0.038,
+                  "p95": 0.047,
+                  "p99": 0.093
+                },
+                "host_handler_ms": {
+                  "max": 71.0,
+                  "mean": 5.128,
+                  "n": 2021,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 10.0
+                },
+                "host_queue_ms": {
+                  "max": 25.0,
+                  "mean": 0.495,
+                  "n": 2021,
+                  "p50": 0.0,
+                  "p95": 2.0,
+                  "p99": 9.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 2,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.496,
+                  "p95": 11.864,
+                  "p99": 19.438,
+                  "min": 3.486,
+                  "max": 23.035,
+                  "mean": 8.713
+                },
+                "throughput_events_per_s": 100.0,
+                "send_window_s": 9.993,
+                "phase_elapsed_s": 10.0,
+                "cpu_ms_total": 7310.0,
+                "pss_before_kb": 26875,
+                "pss_after_kb": 26815,
+                "peak": {
+                  "peak_total_pss_kb": 26883,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.181,
+                  "mean": 0.039,
+                  "n": 2048,
+                  "p50": 0.039,
+                  "p95": 0.046,
+                  "p99": 0.083
+                },
+                "host_handler_ms": {
+                  "max": 19.0,
+                  "mean": 5.198,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 14.0
+                },
+                "host_queue_ms": {
+                  "max": 23.0,
+                  "mean": 0.327,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 3,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.268,
+                  "p95": 12.096,
+                  "p99": 19.593,
+                  "min": 3.759,
+                  "max": 41.403,
+                  "mean": 8.709
+                },
+                "throughput_events_per_s": 100.0,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 10.0,
+                "cpu_ms_total": 7150.0,
+                "pss_before_kb": 26819,
+                "pss_after_kb": 26991,
+                "peak": {
+                  "peak_total_pss_kb": 26779,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.507,
+                  "mean": 0.039,
+                  "n": 2048,
+                  "p50": 0.039,
+                  "p95": 0.047,
+                  "p99": 0.077
+                },
+                "host_handler_ms": {
+                  "max": 19.0,
+                  "mean": 5.238,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 13.0
+                },
+                "host_queue_ms": {
+                  "max": 24.0,
+                  "mean": 0.323,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 4,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.233,
+                  "p95": 10.671,
+                  "p99": 16.578,
+                  "min": 3.234,
+                  "max": 20.797,
+                  "mean": 8.283
+                },
+                "throughput_events_per_s": 100.01,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.999,
+                "cpu_ms_total": 6910.0,
+                "pss_before_kb": 26979,
+                "pss_after_kb": 26867,
+                "peak": {
+                  "peak_total_pss_kb": 26979,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.507,
+                  "mean": 0.039,
+                  "n": 2048,
+                  "p50": 0.038,
+                  "p95": 0.046,
+                  "p99": 0.077
+                },
+                "host_handler_ms": {
+                  "max": 18.0,
+                  "mean": 5.118,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 13.0
+                },
+                "host_queue_ms": {
+                  "max": 24.0,
+                  "mean": 0.298,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 5.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              }
+            ]
+          }
+        },
+        "cold_first_hit_ms": 81.735,
+        "warm_alive_workers": [
+          "probe_000",
+          "probe_001"
+        ],
+        "final_budget": {
+          "idle_ttl_ms": 60000,
+          "live_workers": 2,
+          "max_workers": 16,
+          "observe_pending": 0,
+          "observe_timeout_ms": 30000
+        },
+        "final_routing": {
+          "generation": 2,
+          "hooks": {
+            "pipeline": {
+              "command_routes": 1,
+              "direct_routes": 1,
+              "topics": 1,
+              "wildcards": 0
+            }
+          },
+          "init_features": [],
+          "needs_keywords": true,
+          "non_prefixed_commands": 0,
+          "prefix_commands": 2
+        },
+        "final_features": [
+          "probe_000",
+          "probe_001"
+        ],
+        "alive_plugins_final": [
+          "probe_000",
+          "probe_001"
+        ]
+      },
+      "installed1000": {
+        "enabled": 2,
+        "installed": 1000,
+        "host_startup_ms": 656.2,
+        "scenarios": {
+          "single": {
+            "scenario": "single",
+            "groups": [
+              "g1"
+            ],
+            "rate_per_s": 100.0,
+            "rounds": 5,
+            "per_round": 1000,
+            "latency_ms_all_samples": {
+              "n": 5000,
+              "p50": 8.322,
+              "p95": 12.268,
+              "p99": 19.945,
+              "min": 3.065,
+              "max": 45.731,
+              "mean": 8.625
+            },
+            "round_p95_ms": [
+              12.066,
+              13.73,
+              11.05,
+              12.794,
+              11.453
+            ],
+            "round_p95_median_ms": 12.066,
+            "rounds_detail": [
+              {
+                "round": 0,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.301,
+                  "p95": 12.066,
+                  "p99": 16.754,
+                  "min": 3.897,
+                  "max": 21.628,
+                  "mean": 8.581
+                },
+                "throughput_events_per_s": 100.01,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.999,
+                "cpu_ms_total": 7510.0,
+                "pss_before_kb": 41685,
+                "pss_after_kb": 42445,
+                "peak": {
+                  "peak_total_pss_kb": 41869,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.106,
+                  "mean": 0.038,
+                  "n": 1021,
+                  "p50": 0.038,
+                  "p95": 0.047,
+                  "p99": 0.079
+                },
+                "host_handler_ms": {
+                  "max": 94.0,
+                  "mean": 5.108,
+                  "n": 1021,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 14.0
+                },
+                "host_queue_ms": {
+                  "max": 7.0,
+                  "mean": 0.26,
+                  "n": 1021,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 4.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 1,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.397,
+                  "p95": 13.73,
+                  "p99": 21.602,
+                  "min": 3.099,
+                  "max": 44.813,
+                  "mean": 8.785
+                },
+                "throughput_events_per_s": 99.99,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 10.001,
+                "cpu_ms_total": 7730.0,
+                "pss_before_kb": 42449,
+                "pss_after_kb": 42305,
+                "peak": {
+                  "peak_total_pss_kb": 42445,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.117,
+                  "mean": 0.038,
+                  "n": 2021,
+                  "p50": 0.038,
+                  "p95": 0.047,
+                  "p99": 0.071
+                },
+                "host_handler_ms": {
+                  "max": 94.0,
+                  "mean": 5.079,
+                  "n": 2021,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 11.0
+                },
+                "host_queue_ms": {
+                  "max": 23.0,
+                  "mean": 0.341,
+                  "n": 2021,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 5.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 2,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.332,
+                  "p95": 11.05,
+                  "p99": 18.612,
+                  "min": 3.065,
+                  "max": 22.773,
+                  "mean": 8.473
+                },
+                "throughput_events_per_s": 100.01,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.999,
+                "cpu_ms_total": 7660.0,
+                "pss_before_kb": 42505,
+                "pss_after_kb": 42545,
+                "peak": {
+                  "peak_total_pss_kb": 42505,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.175,
+                  "mean": 0.039,
+                  "n": 2048,
+                  "p50": 0.039,
+                  "p95": 0.047,
+                  "p99": 0.091
+                },
+                "host_handler_ms": {
+                  "max": 18.0,
+                  "mean": 5.07,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 9.0
+                },
+                "host_queue_ms": {
+                  "max": 23.0,
+                  "mean": 0.357,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 3,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.318,
+                  "p95": 12.794,
+                  "p99": 21.38,
+                  "min": 3.86,
+                  "max": 40.536,
+                  "mean": 8.772
+                },
+                "throughput_events_per_s": 100.02,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.998,
+                "cpu_ms_total": 7790.0,
+                "pss_before_kb": 42661,
+                "pss_after_kb": 42476,
+                "peak": {
+                  "peak_total_pss_kb": 42621,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.175,
+                  "mean": 0.04,
+                  "n": 2048,
+                  "p50": 0.039,
+                  "p95": 0.05,
+                  "p99": 0.095
+                },
+                "host_handler_ms": {
+                  "max": 18.0,
+                  "mean": 5.106,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 9.0
+                },
+                "host_queue_ms": {
+                  "max": 21.0,
+                  "mean": 0.317,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 4,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.265,
+                  "p95": 11.453,
+                  "p99": 18.147,
+                  "min": 3.7,
+                  "max": 45.731,
+                  "mean": 8.514
+                },
+                "throughput_events_per_s": 99.99,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 10.001,
+                "cpu_ms_total": 7630.0,
+                "pss_before_kb": 42676,
+                "pss_after_kb": 42744,
+                "peak": {
+                  "peak_total_pss_kb": 42624,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.2,
+                  "mean": 0.04,
+                  "n": 2048,
+                  "p50": 0.039,
+                  "p95": 0.049,
+                  "p99": 0.08
+                },
+                "host_handler_ms": {
+                  "max": 18.0,
+                  "mean": 5.091,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 8.0
+                },
+                "host_queue_ms": {
+                  "max": 21.0,
+                  "mean": 0.298,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              }
+            ]
+          }
+        },
+        "cold_first_hit_ms": 100.606,
+        "warm_alive_workers": [
+          "probe_000",
+          "probe_001"
+        ],
+        "final_budget": {
+          "idle_ttl_ms": 60000,
+          "live_workers": 2,
+          "max_workers": 128,
+          "observe_pending": 0,
+          "observe_timeout_ms": 30000
+        },
+        "final_routing": {
+          "generation": 1000,
+          "hooks": {
+            "pipeline": {
+              "command_routes": 1,
+              "direct_routes": 1,
+              "topics": 1,
+              "wildcards": 0
+            }
+          },
+          "init_features": [],
+          "needs_keywords": true,
+          "non_prefixed_commands": 0,
+          "prefix_commands": 1000
+        },
+        "final_features": [
+          "probe_000",
+          "probe_001"
+        ],
+        "alive_plugins_final": [
+          "probe_000",
+          "probe_001"
+        ]
+      },
+      "100": {
+        "enabled": 100,
+        "installed": 1000,
+        "host_startup_ms": 655.1,
+        "scenarios": {
+          "single": {
+            "scenario": "single",
+            "groups": [
+              "g1"
+            ],
+            "rate_per_s": 100.0,
+            "rounds": 5,
+            "per_round": 1000,
+            "latency_ms_all_samples": {
+              "n": 5000,
+              "p50": 8.374,
+              "p95": 12.397,
+              "p99": 19.844,
+              "min": 3.25,
+              "max": 46.857,
+              "mean": 8.674
+            },
+            "round_p95_ms": [
+              11.381,
+              13.853,
+              12.155,
+              13.413,
+              11.923
+            ],
+            "round_p95_median_ms": 12.155,
+            "rounds_detail": [
+              {
+                "round": 0,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.337,
+                  "p95": 11.381,
+                  "p99": 18.126,
+                  "min": 3.662,
+                  "max": 20.118,
+                  "mean": 8.552
+                },
+                "throughput_events_per_s": 100.01,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.999,
+                "cpu_ms_total": 7360.0,
+                "pss_before_kb": 41685,
+                "pss_after_kb": 42081,
+                "peak": {
+                  "peak_total_pss_kb": 41789,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.262,
+                  "mean": 0.039,
+                  "n": 1021,
+                  "p50": 0.038,
+                  "p95": 0.047,
+                  "p99": 0.079
+                },
+                "host_handler_ms": {
+                  "max": 84.0,
+                  "mean": 4.954,
+                  "n": 1021,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 13.0
+                },
+                "host_queue_ms": {
+                  "max": 35.0,
+                  "mean": 0.536,
+                  "n": 1021,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 18.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 1,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.396,
+                  "p95": 13.853,
+                  "p99": 25.044,
+                  "min": 3.48,
+                  "max": 46.857,
+                  "mean": 8.864
+                },
+                "throughput_events_per_s": 99.99,
+                "send_window_s": 9.993,
+                "phase_elapsed_s": 10.001,
+                "cpu_ms_total": 7610.0,
+                "pss_before_kb": 42157,
+                "pss_after_kb": 41997,
+                "peak": {
+                  "peak_total_pss_kb": 42137,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.262,
+                  "mean": 0.039,
+                  "n": 2021,
+                  "p50": 0.038,
+                  "p95": 0.046,
+                  "p99": 0.078
+                },
+                "host_handler_ms": {
+                  "max": 84.0,
+                  "mean": 4.979,
+                  "n": 2021,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 11.0
+                },
+                "host_queue_ms": {
+                  "max": 35.0,
+                  "mean": 0.503,
+                  "n": 2021,
+                  "p50": 0.0,
+                  "p95": 2.0,
+                  "p99": 13.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 2,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.337,
+                  "p95": 12.155,
+                  "p99": 18.22,
+                  "min": 3.25,
+                  "max": 22.171,
+                  "mean": 8.59
+                },
+                "throughput_events_per_s": 100.01,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.999,
+                "cpu_ms_total": 7720.0,
+                "pss_before_kb": 42241,
+                "pss_after_kb": 42729,
+                "peak": {
+                  "peak_total_pss_kb": 42193,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.262,
+                  "mean": 0.038,
+                  "n": 2048,
+                  "p50": 0.038,
+                  "p95": 0.046,
+                  "p99": 0.074
+                },
+                "host_handler_ms": {
+                  "max": 19.0,
+                  "mean": 5.052,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 11.0
+                },
+                "host_queue_ms": {
+                  "max": 23.0,
+                  "mean": 0.34,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 3,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.434,
+                  "p95": 13.413,
+                  "p99": 20.781,
+                  "min": 3.74,
+                  "max": 35.426,
+                  "mean": 8.8
+                },
+                "throughput_events_per_s": 100.02,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.998,
+                "cpu_ms_total": 7720.0,
+                "pss_before_kb": 42905,
+                "pss_after_kb": 42853,
+                "peak": {
+                  "peak_total_pss_kb": 42881,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.511,
+                  "mean": 0.039,
+                  "n": 2048,
+                  "p50": 0.038,
+                  "p95": 0.047,
+                  "p99": 0.067
+                },
+                "host_handler_ms": {
+                  "max": 28.0,
+                  "mean": 5.154,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 13.0
+                },
+                "host_queue_ms": {
+                  "max": 17.0,
+                  "mean": 0.294,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 4,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.415,
+                  "p95": 11.923,
+                  "p99": 17.924,
+                  "min": 3.369,
+                  "max": 21.299,
+                  "mean": 8.563
+                },
+                "throughput_events_per_s": 100.04,
+                "send_window_s": 9.991,
+                "phase_elapsed_s": 9.996,
+                "cpu_ms_total": 7690.0,
+                "pss_before_kb": 42869,
+                "pss_after_kb": 42853,
+                "peak": {
+                  "peak_total_pss_kb": 42813,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.511,
+                  "mean": 0.039,
+                  "n": 2048,
+                  "p50": 0.038,
+                  "p95": 0.047,
+                  "p99": 0.067
+                },
+                "host_handler_ms": {
+                  "max": 28.0,
+                  "mean": 5.145,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 11.0
+                },
+                "host_queue_ms": {
+                  "max": 17.0,
+                  "mean": 0.316,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              }
+            ]
+          }
+        },
+        "cold_first_hit_ms": 88.408,
+        "warm_alive_workers": [
+          "probe_000",
+          "probe_001"
+        ],
+        "final_budget": {
+          "idle_ttl_ms": 60000,
+          "live_workers": 2,
+          "max_workers": 128,
+          "observe_pending": 0,
+          "observe_timeout_ms": 30000
+        },
+        "final_routing": {
+          "generation": 1000,
+          "hooks": {
+            "pipeline": {
+              "command_routes": 99,
+              "direct_routes": 1,
+              "topics": 1,
+              "wildcards": 0
+            }
+          },
+          "init_features": [],
+          "needs_keywords": true,
+          "non_prefixed_commands": 0,
+          "prefix_commands": 1000
+        },
+        "final_features": [
+          "probe_000",
+          "probe_001"
+        ],
+        "alive_plugins_final": [
+          "probe_000",
+          "probe_001"
+        ]
+      },
+      "300": {
+        "enabled": 300,
+        "installed": 1000,
+        "host_startup_ms": 704.9,
+        "scenarios": {
+          "single": {
+            "scenario": "single",
+            "groups": [
+              "g1"
+            ],
+            "rate_per_s": 100.0,
+            "rounds": 5,
+            "per_round": 1000,
+            "latency_ms_all_samples": {
+              "n": 5000,
+              "p50": 8.182,
+              "p95": 12.34,
+              "p99": 19.329,
+              "min": 2.931,
+              "max": 47.792,
+              "mean": 8.293
+            },
+            "round_p95_ms": [
+              12.271,
+              13.368,
+              11.45,
+              12.545,
+              13.001
+            ],
+            "round_p95_median_ms": 12.545,
+            "rounds_detail": [
+              {
+                "round": 0,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.444,
+                  "p95": 12.271,
+                  "p99": 17.754,
+                  "min": 3.381,
+                  "max": 19.586,
+                  "mean": 8.704
+                },
+                "throughput_events_per_s": 100.01,
+                "send_window_s": 9.991,
+                "phase_elapsed_s": 9.999,
+                "cpu_ms_total": 7460.0,
+                "pss_before_kb": 41205,
+                "pss_after_kb": 42185,
+                "peak": {
+                  "peak_total_pss_kb": 41501,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.225,
+                  "mean": 0.04,
+                  "n": 1021,
+                  "p50": 0.038,
+                  "p95": 0.05,
+                  "p99": 0.08
+                },
+                "host_handler_ms": {
+                  "max": 75.0,
+                  "mean": 4.997,
+                  "n": 1021,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 14.0
+                },
+                "host_queue_ms": {
+                  "max": 25.0,
+                  "mean": 0.52,
+                  "n": 1021,
+                  "p50": 0.0,
+                  "p95": 2.0,
+                  "p99": 10.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 1,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.262,
+                  "p95": 13.368,
+                  "p99": 21.047,
+                  "min": 3.531,
+                  "max": 45.381,
+                  "mean": 8.701
+                },
+                "throughput_events_per_s": 100.01,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.999,
+                "cpu_ms_total": 7520.0,
+                "pss_before_kb": 42405,
+                "pss_after_kb": 41973,
+                "peak": {
+                  "peak_total_pss_kb": 42301,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.254,
+                  "mean": 0.039,
+                  "n": 2021,
+                  "p50": 0.038,
+                  "p95": 0.048,
+                  "p99": 0.074
+                },
+                "host_handler_ms": {
+                  "max": 75.0,
+                  "mean": 4.98,
+                  "n": 2021,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 12.0
+                },
+                "host_queue_ms": {
+                  "max": 25.0,
+                  "mean": 0.424,
+                  "n": 2021,
+                  "p50": 0.0,
+                  "p95": 2.0,
+                  "p99": 8.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 2,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.072,
+                  "p95": 11.45,
+                  "p99": 18.101,
+                  "min": 2.931,
+                  "max": 22.403,
+                  "mean": 7.59
+                },
+                "throughput_events_per_s": 100.06,
+                "send_window_s": 9.991,
+                "phase_elapsed_s": 9.994,
+                "cpu_ms_total": 6850.0,
+                "pss_before_kb": 42493,
+                "pss_after_kb": 42577,
+                "peak": {
+                  "peak_total_pss_kb": 42553,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.254,
+                  "mean": 0.036,
+                  "n": 2048,
+                  "p50": 0.038,
+                  "p95": 0.046,
+                  "p99": 0.07
+                },
+                "host_handler_ms": {
+                  "max": 19.0,
+                  "mean": 4.62,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 9.0
+                },
+                "host_queue_ms": {
+                  "max": 22.0,
+                  "mean": 0.255,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 3,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.117,
+                  "p95": 12.545,
+                  "p99": 21.477,
+                  "min": 2.939,
+                  "max": 47.792,
+                  "mean": 8.446
+                },
+                "throughput_events_per_s": 100.02,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.998,
+                "cpu_ms_total": 7310.0,
+                "pss_before_kb": 42845,
+                "pss_after_kb": 42742,
+                "peak": {
+                  "peak_total_pss_kb": 42825,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.249,
+                  "mean": 0.036,
+                  "n": 2048,
+                  "p50": 0.037,
+                  "p95": 0.046,
+                  "p99": 0.084
+                },
+                "host_handler_ms": {
+                  "max": 19.0,
+                  "mean": 4.53,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 9.0
+                },
+                "host_queue_ms": {
+                  "max": 17.0,
+                  "mean": 0.289,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 4,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.031,
+                  "p95": 13.001,
+                  "p99": 18.918,
+                  "min": 3.28,
+                  "max": 26.667,
+                  "mean": 8.021
+                },
+                "throughput_events_per_s": 100.02,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.998,
+                "cpu_ms_total": 6950.0,
+                "pss_before_kb": 42686,
+                "pss_after_kb": 42376,
+                "peak": {
+                  "peak_total_pss_kb": 42686,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.669,
+                  "mean": 0.039,
+                  "n": 2048,
+                  "p50": 0.038,
+                  "p95": 0.053,
+                  "p99": 0.09
+                },
+                "host_handler_ms": {
+                  "max": 20.0,
+                  "mean": 4.665,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 7.0,
+                  "p99": 13.0
+                },
+                "host_queue_ms": {
+                  "max": 17.0,
+                  "mean": 0.333,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 7.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              }
+            ]
+          }
+        },
+        "cold_first_hit_ms": 81.588,
+        "warm_alive_workers": [
+          "probe_000",
+          "probe_001"
+        ],
+        "final_budget": {
+          "idle_ttl_ms": 60000,
+          "live_workers": 2,
+          "max_workers": 128,
+          "observe_pending": 0,
+          "observe_timeout_ms": 30000
+        },
+        "final_routing": {
+          "generation": 1000,
+          "hooks": {
+            "pipeline": {
+              "command_routes": 299,
+              "direct_routes": 1,
+              "topics": 1,
+              "wildcards": 0
+            }
+          },
+          "init_features": [],
+          "needs_keywords": true,
+          "non_prefixed_commands": 0,
+          "prefix_commands": 1000
+        },
+        "final_features": [
+          "probe_000",
+          "probe_001"
+        ],
+        "alive_plugins_final": [
+          "probe_000",
+          "probe_001"
+        ]
+      },
+      "500": {
+        "enabled": 500,
+        "installed": 1000,
+        "host_startup_ms": 656.2,
+        "scenarios": {
+          "single": {
+            "scenario": "single",
+            "groups": [
+              "g1"
+            ],
+            "rate_per_s": 100.0,
+            "rounds": 5,
+            "per_round": 1000,
+            "latency_ms_all_samples": {
+              "n": 5000,
+              "p50": 8.18,
+              "p95": 13.439,
+              "p99": 22.895,
+              "min": 2.618,
+              "max": 48.514,
+              "mean": 8.574
+            },
+            "round_p95_ms": [
+              10.848,
+              12.581,
+              14.465,
+              16.866,
+              11.657
+            ],
+            "round_p95_median_ms": 12.581,
+            "rounds_detail": [
+              {
+                "round": 0,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.326,
+                  "p95": 10.848,
+                  "p99": 17.398,
+                  "min": 3.77,
+                  "max": 34.717,
+                  "mean": 8.538
+                },
+                "throughput_events_per_s": 100.01,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.999,
+                "cpu_ms_total": 7450.0,
+                "pss_before_kb": 41267,
+                "pss_after_kb": 41803,
+                "peak": {
+                  "peak_total_pss_kb": 41423,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.201,
+                  "mean": 0.039,
+                  "n": 1021,
+                  "p50": 0.038,
+                  "p95": 0.049,
+                  "p99": 0.084
+                },
+                "host_handler_ms": {
+                  "max": 74.0,
+                  "mean": 5.007,
+                  "n": 1021,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 15.0
+                },
+                "host_queue_ms": {
+                  "max": 27.0,
+                  "mean": 0.453,
+                  "n": 1021,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 9.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 1,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.133,
+                  "p95": 12.581,
+                  "p99": 20.321,
+                  "min": 3.188,
+                  "max": 48.514,
+                  "mean": 8.563
+                },
+                "throughput_events_per_s": 100.02,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.998,
+                "cpu_ms_total": 7420.0,
+                "pss_before_kb": 41771,
+                "pss_after_kb": 41991,
+                "peak": {
+                  "peak_total_pss_kb": 41755,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.201,
+                  "mean": 0.039,
+                  "n": 2021,
+                  "p50": 0.038,
+                  "p95": 0.048,
+                  "p99": 0.084
+                },
+                "host_handler_ms": {
+                  "max": 74.0,
+                  "mean": 4.965,
+                  "n": 2021,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 14.0
+                },
+                "host_queue_ms": {
+                  "max": 27.0,
+                  "mean": 0.382,
+                  "n": 2021,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 2,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.19,
+                  "p95": 14.465,
+                  "p99": 32.441,
+                  "min": 2.872,
+                  "max": 38.949,
+                  "mean": 8.752
+                },
+                "throughput_events_per_s": 99.83,
+                "send_window_s": 10.013,
+                "phase_elapsed_s": 10.017,
+                "cpu_ms_total": 7080.0,
+                "pss_before_kb": 42551,
+                "pss_after_kb": 42647,
+                "peak": {
+                  "peak_total_pss_kb": 42535,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.237,
+                  "mean": 0.038,
+                  "n": 2048,
+                  "p50": 0.038,
+                  "p95": 0.047,
+                  "p99": 0.072
+                },
+                "host_handler_ms": {
+                  "max": 34.0,
+                  "mean": 4.936,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 14.0
+                },
+                "host_queue_ms": {
+                  "max": 28.0,
+                  "mean": 0.451,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 2.0,
+                  "p99": 9.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 3,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.126,
+                  "p95": 16.866,
+                  "p99": 30.379,
+                  "min": 2.618,
+                  "max": 41.489,
+                  "mean": 8.74
+                },
+                "throughput_events_per_s": 100.03,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.997,
+                "cpu_ms_total": 7120.0,
+                "pss_before_kb": 42735,
+                "pss_after_kb": 42495,
+                "peak": {
+                  "peak_total_pss_kb": 42731,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.237,
+                  "mean": 0.041,
+                  "n": 2048,
+                  "p50": 0.04,
+                  "p95": 0.059,
+                  "p99": 0.088
+                },
+                "host_handler_ms": {
+                  "max": 34.0,
+                  "mean": 4.878,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 7.0,
+                  "p99": 15.0
+                },
+                "host_queue_ms": {
+                  "max": 28.0,
+                  "mean": 0.637,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 3.0,
+                  "p99": 19.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 4,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.051,
+                  "p95": 11.657,
+                  "p99": 17.131,
+                  "min": 3.506,
+                  "max": 24.179,
+                  "mean": 8.277
+                },
+                "throughput_events_per_s": 99.94,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 10.006,
+                "cpu_ms_total": 7460.0,
+                "pss_before_kb": 42627,
+                "pss_after_kb": 42655,
+                "peak": {
+                  "peak_total_pss_kb": 42619,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.237,
+                  "mean": 0.042,
+                  "n": 2048,
+                  "p50": 0.04,
+                  "p95": 0.061,
+                  "p99": 0.092
+                },
+                "host_handler_ms": {
+                  "max": 22.0,
+                  "mean": 4.834,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 7.0,
+                  "p99": 14.0
+                },
+                "host_queue_ms": {
+                  "max": 25.0,
+                  "mean": 0.448,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 2.0,
+                  "p99": 9.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              }
+            ]
+          }
+        },
+        "cold_first_hit_ms": 80.062,
+        "warm_alive_workers": [
+          "probe_000",
+          "probe_001"
+        ],
+        "final_budget": {
+          "idle_ttl_ms": 60000,
+          "live_workers": 2,
+          "max_workers": 128,
+          "observe_pending": 0,
+          "observe_timeout_ms": 30000
+        },
+        "final_routing": {
+          "generation": 1000,
+          "hooks": {
+            "pipeline": {
+              "command_routes": 499,
+              "direct_routes": 1,
+              "topics": 1,
+              "wildcards": 0
+            }
+          },
+          "init_features": [],
+          "needs_keywords": true,
+          "non_prefixed_commands": 0,
+          "prefix_commands": 1000
+        },
+        "final_features": [
+          "probe_000",
+          "probe_001"
+        ],
+        "alive_plugins_final": [
+          "probe_000",
+          "probe_001"
+        ]
+      },
+      "1000": {
+        "enabled": 1000,
+        "installed": 1000,
+        "host_startup_ms": 654.8,
+        "scenarios": {
+          "single": {
+            "scenario": "single",
+            "groups": [
+              "g1"
+            ],
+            "rate_per_s": 100.0,
+            "rounds": 5,
+            "per_round": 1000,
+            "latency_ms_all_samples": {
+              "n": 5000,
+              "p50": 8.323,
+              "p95": 12.5,
+              "p99": 19.181,
+              "min": 3.053,
+              "max": 45.66,
+              "mean": 8.579
+            },
+            "round_p95_ms": [
+              11.655,
+              12.951,
+              12.581,
+              12.88,
+              11.809
+            ],
+            "round_p95_median_ms": 12.581,
+            "rounds_detail": [
+              {
+                "round": 0,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.391,
+                  "p95": 11.655,
+                  "p99": 17.646,
+                  "min": 3.674,
+                  "max": 21.904,
+                  "mean": 8.586
+                },
+                "throughput_events_per_s": 100.01,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.999,
+                "cpu_ms_total": 7480.0,
+                "pss_before_kb": 41544,
+                "pss_after_kb": 42052,
+                "peak": {
+                  "peak_total_pss_kb": 41912,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.252,
+                  "mean": 0.04,
+                  "n": 1021,
+                  "p50": 0.039,
+                  "p95": 0.049,
+                  "p99": 0.078
+                },
+                "host_handler_ms": {
+                  "max": 84.0,
+                  "mean": 5.004,
+                  "n": 1021,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 14.0
+                },
+                "host_queue_ms": {
+                  "max": 28.0,
+                  "mean": 0.489,
+                  "n": 1021,
+                  "p50": 0.0,
+                  "p95": 2.0,
+                  "p99": 19.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 1,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.316,
+                  "p95": 12.951,
+                  "p99": 21.334,
+                  "min": 3.576,
+                  "max": 45.66,
+                  "mean": 8.661
+                },
+                "throughput_events_per_s": 100.01,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.999,
+                "cpu_ms_total": 7550.0,
+                "pss_before_kb": 42156,
+                "pss_after_kb": 42399,
+                "peak": {
+                  "peak_total_pss_kb": 42188,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.252,
+                  "mean": 0.039,
+                  "n": 2021,
+                  "p50": 0.038,
+                  "p95": 0.048,
+                  "p99": 0.071
+                },
+                "host_handler_ms": {
+                  "max": 84.0,
+                  "mean": 4.957,
+                  "n": 2021,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 13.0
+                },
+                "host_queue_ms": {
+                  "max": 28.0,
+                  "mean": 0.441,
+                  "n": 2021,
+                  "p50": 0.0,
+                  "p95": 2.0,
+                  "p99": 9.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 2,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.316,
+                  "p95": 12.581,
+                  "p99": 19.364,
+                  "min": 3.147,
+                  "max": 22.877,
+                  "mean": 8.518
+                },
+                "throughput_events_per_s": 100.02,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.998,
+                "cpu_ms_total": 7590.0,
+                "pss_before_kb": 42423,
+                "pss_after_kb": 42639,
+                "peak": {
+                  "peak_total_pss_kb": 42419,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.138,
+                  "mean": 0.038,
+                  "n": 2048,
+                  "p50": 0.038,
+                  "p95": 0.047,
+                  "p99": 0.06
+                },
+                "host_handler_ms": {
+                  "max": 21.0,
+                  "mean": 4.951,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 9.0
+                },
+                "host_queue_ms": {
+                  "max": 22.0,
+                  "mean": 0.313,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 3,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.26,
+                  "p95": 12.88,
+                  "p99": 20.871,
+                  "min": 3.129,
+                  "max": 39.139,
+                  "mean": 8.704
+                },
+                "throughput_events_per_s": 100.02,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.998,
+                "cpu_ms_total": 7660.0,
+                "pss_before_kb": 42631,
+                "pss_after_kb": 42547,
+                "peak": {
+                  "peak_total_pss_kb": 42631,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.11,
+                  "mean": 0.039,
+                  "n": 2048,
+                  "p50": 0.039,
+                  "p95": 0.048,
+                  "p99": 0.068
+                },
+                "host_handler_ms": {
+                  "max": 21.0,
+                  "mean": 5.017,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 9.0
+                },
+                "host_queue_ms": {
+                  "max": 21.0,
+                  "mean": 0.284,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 6.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              },
+              {
+                "round": 4,
+                "sent": 1000,
+                "received": 1000,
+                "missing": 0,
+                "missing_sample": [],
+                "duplicates": 0,
+                "send_errors": 0,
+                "send_error_sample": [],
+                "mock_events_delta": 1000,
+                "e2e_ms": {
+                  "n": 1000,
+                  "p50": 8.31,
+                  "p95": 11.809,
+                  "p99": 16.958,
+                  "min": 3.053,
+                  "max": 22.217,
+                  "mean": 8.428
+                },
+                "throughput_events_per_s": 100.02,
+                "send_window_s": 9.992,
+                "phase_elapsed_s": 9.998,
+                "cpu_ms_total": 7570.0,
+                "pss_before_kb": 42427,
+                "pss_after_kb": 42596,
+                "peak": {
+                  "peak_total_pss_kb": 42455,
+                  "peak_plugin_pids": 2
+                },
+                "dispatch_delta": {
+                  "events_total": 1000,
+                  "candidates_total": 2000,
+                  "sync_calls_total": 2000,
+                  "observe_enqueued_total": 0,
+                  "observe_done_total": 0,
+                  "observe_failed_total": 0,
+                  "observe_timeout_total": 0,
+                  "observe_dropped_total": 0,
+                  "features_touched": {
+                    "probe_000": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    },
+                    "probe_001": {
+                      "calls": 1000,
+                      "candidates": 1000,
+                      "errors": 0,
+                      "evictions": 0,
+                      "job_ms_max": 0,
+                      "jobs_cancelled": 0,
+                      "jobs_done": 0,
+                      "jobs_expired": 0,
+                      "jobs_failed": 0,
+                      "jobs_retried": 0,
+                      "jobs_submitted": 0,
+                      "observe_done": 0,
+                      "observe_dropped": 0,
+                      "observe_enqueued": 0,
+                      "observe_failed": 0,
+                      "observe_run_ms_max": 0,
+                      "observe_timeout": 0,
+                      "observe_wait_ms_max": 0,
+                      "timeouts": 0,
+                      "wakes": 0
+                    }
+                  }
+                },
+                "host_route_ms": {
+                  "max": 0.09,
+                  "mean": 0.039,
+                  "n": 2048,
+                  "p50": 0.039,
+                  "p95": 0.049,
+                  "p99": 0.07
+                },
+                "host_handler_ms": {
+                  "max": 19.0,
+                  "mean": 5.008,
+                  "n": 2048,
+                  "p50": 5.0,
+                  "p95": 6.0,
+                  "p99": 9.0
+                },
+                "host_queue_ms": {
+                  "max": 21.0,
+                  "mean": 0.257,
+                  "n": 2048,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 5.0
+                },
+                "alive_plugins": [
+                  "probe_000",
+                  "probe_001"
+                ],
+                "worker_wakes_total": 2,
+                "worker_evictions_total": 0
+              }
+            ]
+          }
+        },
+        "cold_first_hit_ms": 92.77,
+        "warm_alive_workers": [
+          "probe_000",
+          "probe_001"
+        ],
+        "final_budget": {
+          "idle_ttl_ms": 60000,
+          "live_workers": 2,
+          "max_workers": 128,
+          "observe_pending": 0,
+          "observe_timeout_ms": 30000
+        },
+        "final_routing": {
+          "generation": 1000,
+          "hooks": {
+            "pipeline": {
+              "command_routes": 999,
+              "direct_routes": 1,
+              "topics": 1,
+              "wildcards": 0
+            }
+          },
+          "init_features": [],
+          "needs_keywords": true,
+          "non_prefixed_commands": 0,
+          "prefix_commands": 1000
+        },
+        "final_features": [
+          "probe_000",
+          "probe_001"
+        ],
+        "alive_plugins_final": [
+          "probe_000",
+          "probe_001"
+        ]
+      }
+    }
+  },
+  "audit_1000": {
+    "enabled_count": 1000,
+    "hit_replies": 5,
+    "traced_features": {
+      "probe_001": 5,
+      "probe_000": 5
+    },
+    "dispatch_features_nonzero": [
+      "probe_000",
+      "probe_001"
+    ],
+    "alive_workers": [
+      "probe_000",
+      "probe_001"
+    ],
+    "events_total": 15,
+    "sync_calls_total": 10,
+    "candidates_total": 10,
+    "unrelated_calls_zero": true,
+    "unrelated_trace_zero": true
+  },
+  "acceptance": {
+    "budgeted": {
+      "tier": "500",
+      "control_p95_ms": 12.059,
+      "enabled500_p95_ms": 12.581,
+      "delta_ms": 0.522,
+      "limit_ms": 2.0,
+      "p95_within_limit": true,
+      "unrelated_zero_and_stable": true
+    },
+    "budgeted_1000": {
+      "tier": "1000",
+      "control_p95_ms": 12.059,
+      "enabled1000_p95_ms": 12.581,
+      "delta_ms": 0.522,
+      "limit_ms": 2.0,
+      "p95_within_limit": true,
+      "unrelated_zero_and_stable": true
+    }
+  },
+  "generated_at": "2026-12-23T17:01:12+0800",
+  "elapsed_s": 364.3
+}

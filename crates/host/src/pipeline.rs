@@ -249,7 +249,10 @@ impl App {
                 continue;
             }
             // 同一功能此前排队的观察任务先完成，保持功能内事件顺序（跨功能仍并行）。
-            self.observer.flush(&feature).await;
+            if self.observer.flush(&feature).await {
+                self.metrics.note_observe_flush_timeout(&feature);
+                self.log_line(&format!("observe flush for {feature} exceeded {} ms; sync call proceeds without blocking", self.observer.flush_timeout_ms));
+            }
             flow.features.push(feature.clone());
             flow.sync_calls += 1;
             let started = Instant::now();
@@ -360,6 +363,8 @@ impl App {
             trigger_message_id: event.message_id.clone(),
             allowed_targets: Vec::new(),
             created_at: crate::util::now_secs() as u64,
+            job_id: None,
+            deadline_at_ms: 0,
         });
         let envelope = Self::build_envelope(event, feature, hook, &token, &worker, command);
         self.metrics.note_call(feature);

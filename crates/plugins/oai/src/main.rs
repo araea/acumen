@@ -241,9 +241,39 @@ fn sorted_agent_names(stored: &StoredConfig) -> Vec<String> {
     stored.agents.iter().map(|a| a.name.clone()).collect()
 }
 
+fn room_job_key(agent: &str, private: bool, user_id: &str) -> String {
+    if private {
+        format!("oai:room:{}:private:{}", agent.to_ascii_lowercase(), user_id)
+    } else {
+        format!("oai:room:{}:public", agent.to_ascii_lowercase())
+    }
+}
+
 async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
     let cfg = OaiCfg::from_value(&ctx.config());
     let user_id = event.user_id.clone();
+    if matches!(cmd.action, Action::Stop) {
+        let room_key = room_job_key(&cmd.agent, cmd.private_reply, &user_id);
+        let cancelled = ctx.cancel_job_op(&room_key, "user_stop").await.unwrap_or_else(|_| json!({"cancelled": []}));
+        let ids: Vec<String> = cancelled.get("cancelled").and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+        {
+            let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let mut stored = state::load(ctx);
+            if let Some(target) = stored.agents.iter_mut().find(|a| a.name.eq_ignore_ascii_case(&cmd.agent)) {
+                let hist = target.history_mut(cmd.private_reply, &user_id);
+                for id in &ids {
+                    if hist.last().is_some_and(|m| m.role == "user" && &m.note == id) {
+                        hist.pop();
+                    }
+                }
+                let _ = state::save(ctx, &stored);
+            }
+        }
+        let text = if ids.is_empty() { "当前没有可以停止的回复。" } else { "已停止当前回复。" };
+        reply(ctx, event, text).await;
+        return;
+    }
 
     // Sync actions first (lock; no await inside)
     enum Next { Done(String), Chat { agent: Agent, prompt: String, temp_mode: bool } }
@@ -265,7 +295,7 @@ async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
                     chat_prompt = Some(cmd.args.trim().to_string());
                 }
             }
-            Action::Stop => result_text = Some("当前没有可以停止的生成（2.0 是一次性回复）。".into()),
+            Action::Stop => result_text = Some("当前没有进行中的回复。".into()),
             Action::Copy => {
                 let new_name = cmd.args.trim();
                 if !parser::valid_agent_name(new_name) {
@@ -444,19 +474,33 @@ async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
                 reply(ctx, event, &text).await;
             }
         }
-        Next::Chat { mut agent, prompt, temp_mode } => {
-            let stored_now = { let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) };
-            do_chat(ctx, event, &cfg, &stored_now, &mut agent, private, &prompt, &user_id, temp_mode).await;
+        Next::Chat { agent, prompt, temp_mode } => {
+            submit_chat(ctx, event, &cfg, &agent, private, &prompt, &user_id, temp_mode).await;
         }
     }
 }
 
-async fn do_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, stored: &StoredConfig, agent: &mut Agent, private: bool, prompt: &str, user_id: &str, temp_mode: bool) {
+static CHAT_SUBMIT_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+
+fn chat_submit_lock() -> &'static tokio::sync::Mutex<()> {
+    CHAT_SUBMIT_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, agent_snapshot: &Agent, private: bool, prompt: &str, user_id: &str, temp_mode: bool) {
+    let _guard = chat_submit_lock().lock().await;
     let regenerate = prompt == "__REGENERATE__";
-    if cfg.agent_owner_only && agent.tools == "full" && !cfg.admins.iter().any(|a| a == user_id) {
+    if cfg.agent_owner_only && agent_snapshot.tools == "full" && !cfg.admins.iter().any(|a| a == user_id) {
         reply(ctx, event, "这间房是全量档，只对号主开放。").await;
         return;
     }
+    let (agent, stored_now) = {
+        let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let stored = state::load(ctx);
+        match stored.agents.iter().find(|a| a.name.eq_ignore_ascii_case(&agent_snapshot.name)) {
+            Some(a) => (a.clone(), stored),
+            None => { let stored = stored; (agent_snapshot.clone(), stored) }
+        }
+    };
     let mut effective_prompt = prompt.to_string();
     if !regenerate {
         if let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
@@ -468,7 +512,7 @@ async fn do_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, store
             }
         }
     }
-    let default_model = state::effective_default_model(cfg, stored);
+    let default_model = state::effective_default_model(cfg, &stored_now);
     let thinking = agent.effective_thinking(&default_model, &cfg.agent_default_thinking);
     let history = agent.history(private, user_id).to_vec();
     let current_user = if regenerate {
@@ -496,33 +540,134 @@ async fn do_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, store
         }
     }
     messages.push(json!({ "role": "user", "content": current_user }));
-    let params = json!({
-        "model": agent.model,
+    let room_key = room_job_key(&agent.name, private, user_id);
+    let payload = json!({
+        "agent": agent.name,
+        "private": private,
+        "user_id": user_id,
         "messages": messages,
+        "model": agent.model,
         "thinking": thinking,
+        "current_user": current_user,
+        "regenerate": regenerate,
+        "temp_mode": temp_mode,
+        "event_id": event.event_id,
+        "message_id": event.message_id,
+        "reply_to": if event.message_id.is_empty() { Value::Null } else { json!(event.message_id) },
+        "channel_id": event.channel_id,
+        "group_id": event.group_id,
+        "login_id": event.login_id,
+        "event_text": event.text,
     });
-    match state::complete(ctx, params).await {
+    let opts = json!({
+        "deadline_ms": 600_000,
+        "max_attempts": 2,
+        "priority": 5,
+        "op_key": room_key,
+        "replace": true,
+        "dedupe_key": format!("{}:{}", event.event_id, if regenerate { "regen" } else { "chat" }),
+    });
+    match ctx.submit_job("chat", payload, opts).await {
         Ok(value) => {
-            let text = value.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string();
-            if text.is_empty() {
-                reply(ctx, event, "❌ 模型没有返回内容。").await;
-                return;
-            }
-            reply(ctx, event, &text).await;
+            let job_id = value.get("job_id").and_then(Value::as_str).unwrap_or("").to_string();
+            if job_id.is_empty() { return; }
             if temp_mode { return; }
             let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
             let mut current = state::load(ctx);
             if let Some(target) = current.agents.iter_mut().find(|a| a.name.eq_ignore_ascii_case(&agent.name)) {
-                if regenerate {
+                if !regenerate {
                     let hist = target.history_mut(private, user_id);
-                    while hist.last().is_some_and(|m| m.role == "assistant") { hist.pop(); }
-                    hist.push(ChatMessage::new("assistant", &text, ""));
-                } else {
-                    let hist = target.history_mut(private, user_id);
-                    hist.push(ChatMessage::new("user", &current_user, user_id));
-                    hist.push(ChatMessage::new("assistant", &text, ""));
+                    let already = hist.iter().any(|m| m.role == "user" && m.note == job_id);
+                    if !already {
+                        let mut msg = ChatMessage::new("user", &current_user, user_id);
+                        msg.note = job_id.clone();
+                        msg.work = job_id;
+                        hist.push(msg);
+                        if hist.len() > 100 {
+                            let drain = hist.len() - 100;
+                            hist.drain(0..drain);
+                        }
+                    }
                 }
-                let hist = target.history_mut(private, user_id);
+                let _ = state::save(ctx, &current);
+            }
+        }
+        Err(error) => {
+            reply(ctx, event, &format!("❌ 任务提交失败：{error}")).await;
+        }
+    }
+}
+
+fn job_str<'a>(payload: &'a Value, key: &str) -> &'a str {
+    payload.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvelope) -> Result<Value, ProtoError> {
+    let payload = &job.payload;
+    let agent_name = job_str(payload, "agent").to_string();
+    let private = payload.get("private").and_then(Value::as_bool).unwrap_or(false);
+    let user_id = job_str(payload, "user_id").to_string();
+    let model = job_str(payload, "model").to_string();
+    let thinking = payload.get("thinking").and_then(Value::as_str).map(str::to_string);
+    let regenerate = payload.get("regenerate").and_then(Value::as_bool).unwrap_or(false);
+    let temp_mode = payload.get("temp_mode").and_then(Value::as_bool).unwrap_or(false);
+    let current_user = job_str(payload, "current_user").to_string();
+    let messages = payload.get("messages").cloned().unwrap_or_else(|| json!([]));
+    let reply_to = payload.get("reply_to").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let mut params = json!({ "model": model, "messages": messages });
+    if let Some(thinking) = thinking { params["thinking"] = json!(thinking); }
+    if ctx.is_cancelled() { return Err(ProtoError::new("cancelled", "cancelled before model call")); }
+    let outcome = state::complete(ctx, params).await;
+    if ctx.is_cancelled() { return Err(ProtoError::new("cancelled", "cancelled during model call")); }
+    let text = match outcome {
+        Ok(value) => value.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string(),
+        Err(error) => {
+            let final_attempt = job.attempts >= job.max_attempts;
+            if !final_attempt {
+                return Err(ProtoError::retryable("oai_model", error));
+            }
+            let delivery = ctx.call_timeout("send_message", json!({
+                "text": format!("❌ {error}"),
+                "reply_to": reply_to,
+                "op_id": format!("job:{}:error", job.id),
+            }), 25_000).await;
+            if let Err(err) = delivery {
+                if err.code == "send_unknown" { return Ok(json!({"error": error, "delivery": "unknown"})); }
+                return Err(ProtoError::new("send_failed", err.to_string()));
+            }
+            return Ok(json!({"error": error}));
+        }
+    };
+    if text.is_empty() {
+        let delivery = ctx.call_timeout("send_message", json!({
+            "text": "❌ 模型没有返回内容。",
+            "reply_to": reply_to,
+            "op_id": format!("job:{}:error", job.id),
+        }), 25_000).await;
+        if let Err(err) = delivery {
+            if err.code == "send_unknown" { return Ok(json!({"delivery": "unknown"})); }
+            return Err(ProtoError::new("send_failed", err.to_string()));
+        }
+        return Ok(json!({"empty": true}));
+    }
+    // 发送前保存历史（以 job id 去重，重试/恢复不重复写入）；紧接着用同一 op_id 发送，宿主保证至多一次副作用。
+    if !temp_mode {
+        let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut current = state::load(ctx);
+        if let Some(target) = current.agents.iter_mut().find(|a| a.name.eq_ignore_ascii_case(&agent_name)) {
+            let hist = target.history_mut(private, &user_id);
+            let already = hist.iter().any(|m| m.role == "assistant" && m.note == job.id);
+            if !already {
+                if regenerate {
+                    while hist.last().is_some_and(|m| m.role == "assistant") { hist.pop(); }
+                }
+                if !regenerate && !hist.iter().any(|m| m.role == "user" && m.note == job.id) {
+                    let _ = &current_user;
+                }
+                let mut msg = ChatMessage::new("assistant", &text, "");
+                msg.note = job.id.clone();
+                msg.work = job.id.clone();
+                hist.push(msg);
                 if hist.len() > 100 {
                     let drain = hist.len() - 100;
                     hist.drain(0..drain);
@@ -530,11 +675,20 @@ async fn do_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, store
                 let _ = state::save(ctx, &current);
             }
         }
-        Err(error) => {
-            reply(ctx, event, &format!("❌ {error}")).await;
-        }
     }
-    let _ = agent;
+    match ctx.call_timeout("send_message", json!({
+        "text": text,
+        "reply_to": reply_to,
+        "op_id": format!("job:{}", job.id),
+    }), 25_000).await {
+        Ok(_) => Ok(json!({"text_chars": text.chars().count()})),
+        Err(error) if error.code == "send_unknown" => Ok(json!({"delivery": "unknown"})),
+        Err(error) if error.code == "job_cancelled" || error.code == "job_expired" || error.code == "stale_token" => {
+            // 结果已过期，丢弃；宿主会按取消/过期结算。
+            Err(ProtoError::new("cancelled", error.to_string()))
+        }
+        Err(error) => Err(ProtoError::retryable("send_failed", error.to_string())),
+    }
 }
 
 struct Oai;
@@ -635,6 +789,13 @@ impl Plugin for Oai {
             return EventResult { action: EventAction::Consume, rewrite_text: None };
         }
         EventResult::default()
+    }
+
+    async fn on_job(&self, ctx: &PluginContext, job: acumen_sdk::JobEnvelope) -> Result<Value, ProtoError> {
+        if job.kind == "chat" {
+            return run_chat_job(ctx, &job).await;
+        }
+        Err(ProtoError::new("unsupported", format!("oai job kind {} not supported", job.kind)))
     }
 
     async fn on_service(&self, ctx: &PluginContext, service: &str, method: &str, params: Value) -> Result<Value, ProtoError> {

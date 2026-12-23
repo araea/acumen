@@ -180,9 +180,14 @@ pub async fn capture(
     let mut child = command.spawn().map_err(|e| format!("cannot run {bin}: {e}"))?;
     let pid = child.id().unwrap_or(0) as i32;
     let result = tokio::time::timeout(timeout, run_cdp(port, &target, small, scale, min_height, max_height)).await;
+    #[cfg(unix)]
     if pid > 0 {
         unsafe { libc::kill(-pid, libc::SIGKILL); }
     }
+    #[cfg(not(unix))]
+    let _ = child.kill();
+    #[cfg(not(unix))]
+    let _ = pid;
     let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
     let _ = std::fs::remove_dir_all(&user_dir);
     if let Some(path) = temp_html { let _ = std::fs::remove_file(path); }

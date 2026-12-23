@@ -1,0 +1,7 @@
+{
+  "version": "2.1.1",
+  "delay_ms": 3000,
+  "idle_echo_ms": 10.242,
+  "slow_same_group_echo_ms": 2768.337,
+  "slow_answer_ok": true
+}

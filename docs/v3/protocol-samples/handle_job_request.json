@@ -1,0 +1,43 @@
+{
+  "type": "request",
+  "id": 55,
+  "method": "handle_job",
+  "params": {
+    "token": "job-grant-token",
+    "job": {
+      "id": "job-0123456789abcdef",
+      "job_id": "job-0123456789abcdef",
+      "plugin_id": "pyref",
+      "feature": "pyref",
+      "generation": 2,
+      "kind": "delayed",
+      "payload": {
+        "ms": 100,
+        "tag": "demo"
+      },
+      "status": "running",
+      "attempts": 1,
+      "max_attempts": 2,
+      "priority": 0,
+      "deadline_at": 1798000000000,
+      "created_at": 1797999900000,
+      "login_id": "red:bot-1",
+      "platform": "red",
+      "adapter": "satori",
+      "self_id": "bot-1",
+      "channel_id": "10001",
+      "user_id": "u1",
+      "actor": {
+        "user_id": "u1",
+        "login_id": "red:bot-1",
+        "platform": "red",
+        "channel_id": "10001"
+      },
+      "call_chain": [
+        "event:red:1:message-created:0"
+      ],
+      "token": "job-grant-token"
+    }
+  },
+  "deadline_ms": 600000
+}

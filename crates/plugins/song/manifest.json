@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "song",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "点歌",
   "summary": "B 站搜歌、挑一条最贴近的结果并由视频解析取片进群；引用视频消息可导出音频文件",
   "tagline": "群里一句话点歌",
@@ -36,8 +36,8 @@
   ],
   "help_text": "发「点歌 <歌名>」：插件匿名搜索 B 站视频，按时长上限过滤候选；配置了 llm_api_base 时让模型挑最贴近的一条，否则取相关度最高的。成品通过 video_parse 服务取片入群，不发送过程提示。引用一条视频消息发「导出音频」或「提取音频」，用 ffmpeg 抽成 m4a 音频文件发送；失败会在群里回复原因。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

@@ -5,6 +5,7 @@ use crate::util::{atomic_write, ensure_dir, fsync_dir, now_secs, sha256_hex};
 use acumen_proto::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -120,6 +121,15 @@ pub struct VerifiedPackage<'a> {
 }
 
 pub fn verify_package<'a>(bytes: &'a [u8], trust: &TrustEnvelope) -> Result<VerifiedPackage<'a>, String> {
+    verify_package_with(bytes, trust, true)
+}
+
+/// 仓库发布时校验签名与文件摘要，但不要求目标平台与当前宿主一致（多平台包在同一仓库发布）。
+pub fn verify_package_any_platform<'a>(bytes: &'a [u8], trust: &TrustEnvelope) -> Result<VerifiedPackage<'a>, String> {
+    verify_package_with(bytes, trust, false)
+}
+
+fn verify_package_with<'a>(bytes: &'a [u8], trust: &TrustEnvelope, check_platform_now: bool) -> Result<VerifiedPackage<'a>, String> {
     trust.verify()?;
     let (header, offset) = parse_header(bytes)?;
     if header.format != PACKAGE_FORMAT {
@@ -135,7 +145,7 @@ pub fn verify_package<'a>(bytes: &'a [u8], trust: &TrustEnvelope) -> Result<Veri
     let payload = package_signing_payload(&header.manifest);
     crypto::verify_bytes(&publisher.public, &payload, &header.signature.signature)
         .map_err(|e| format!("package signature invalid: {e}"))?;
-    check_platform(&header.manifest)?;
+    if check_platform_now { check_platform(&header.manifest)?; }
     let mut cursor = offset;
     let mut files = Vec::new();
     for decl in &header.manifest.files {
@@ -157,7 +167,10 @@ pub fn verify_package<'a>(bytes: &'a [u8], trust: &TrustEnvelope) -> Result<Veri
 }
 
 pub fn check_platform(manifest: &Manifest) -> Result<(), String> {
-    let req = &manifest.platform;
+    check_platform_req(&manifest.platform)
+}
+
+pub fn check_platform_req(req: &acumen_proto::PlatformReq) -> Result<(), String> {
     let arch = std::env::consts::ARCH;
     if !req.arch.is_empty() && req.arch != arch {
         return Err(format!("arch mismatch: package {} host {}", req.arch, arch));
@@ -260,9 +273,16 @@ pub fn install_bytes(
             ensure_dir(parent).map_err(|e| format!("create dir: {e}"))?;
         }
         let mode = if decl.mode & 0o111 != 0 { 0o755 } else { 0o644 };
-        let mut file = std::fs::OpenOptions::new()
-            .write(true).create(true).truncate(true).mode(mode)
-            .open(&path).map_err(|e| format!("write {}: {e}", decl.path))?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(mode);
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
+        let mut file = opts.open(&path).map_err(|e| format!("write {}: {e}", decl.path))?;
         use std::io::Write;
         file.write_all(data).map_err(|e| format!("write {}: {e}", decl.path))?;
         if !fast_sync {

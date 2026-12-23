@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "echo",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "消息回显",
   "summary": "收到 echo 指令后原样回显参数，验证插件安装、热替换与回执闭环",
   "tagline": "原样回显参数",
@@ -24,8 +24,8 @@
   ],
   "help_text": "发送 前缀+echo <内容>，机器人把参数原样发回当前会话。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

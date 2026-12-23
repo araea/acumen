@@ -1,0 +1,10 @@
+{
+  "type": "response",
+  "id": 8,
+  "ok": false,
+  "error": {
+    "code": "permission_denied",
+    "message": "package did not declare permission network",
+    "retryable": false
+  }
+}

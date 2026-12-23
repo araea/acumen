@@ -6,7 +6,7 @@
   const token = urlToken || localStorage.getItem('acumen_token') || '';
   const root = document.documentElement;
   const qTab = params.get('tab');
-  const store = { tab: ['installed','available','updates','recovery'].includes(qTab) ? qTab : 'installed', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0, doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', failedReceipts: null, failedError: '', lastReconcile: '', tasks: null, tasksError: '', panelSeq: 0, focusReturn: null };
+  const store = { tab: ['installed','available','updates','jobs','recovery'].includes(qTab) ? qTab : 'installed', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0, doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', failedReceipts: null, failedError: '', lastReconcile: '', tasks: null, tasksError: '', jobs: null, jobsError: '', jobsFilter: 'all', jobsSummary: null, panelSeq: 0, focusReturn: null };
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const monogram = (name, id) => {
     const text = (name || id || '?').trim();
@@ -65,10 +65,16 @@
   function renderTopStatus() {
     const d = store.data;
     const el = $('#host-status');
-    if (!d) { el.textContent = token ? '宿主未连接' : '缺少访问口令（用控制台 URL 打开）'; return; }
+    const dot = $('#conn-dot');
+    if (!d) {
+      el.textContent = token ? '宿主未连接' : '缺少访问口令（用控制台 URL 打开）';
+      if (dot) dot.dataset.state = token ? 'error' : '';
+      return;
+    }
     const conns = (d.satori && d.satori.connections) || [];
     const online = conns.filter((c) => c.online && c.events_live).length;
-    el.textContent = 'v' + d.host.version + ' · PID ' + d.host.pid + ' · ' + (online ? online + ' 个连接在线' : '等待连接');
+    el.textContent = 'v' + d.host.version + ' · ' + d.host.pid + ' · ' + (online ? online + ' 在线' : '等待连接');
+    if (dot) dot.dataset.state = online ? 'online' : 'offline';
   }
   function updateBadges() {
     const d = store.data; if (!d) return;
@@ -83,6 +89,12 @@
       bun.title = unresolved ? unresolved + ' 条未决回执' : '';
       bun.setAttribute('aria-label', unresolved ? '未决回执 ' + unresolved + ' 条' : '无未决回执');
       bun.hidden = unresolved === 0;
+    }
+    const bj = $('#badge-jobs');
+    if (bj) {
+      const counts = (d.jobs && d.jobs.counts) || {};
+      const activeJobs = Number(counts.queued || 0) + Number(counts.running || 0);
+      bj.textContent = activeJobs; bj.classList.toggle('show', activeJobs > 0);
     }
     const failed = Number((d.receipts_summary && d.receipts_summary.failed) || 0);
     const bf = $('#badge-failed');
@@ -125,6 +137,16 @@
     if (!d.plugins.length) {
       return '<div class="page"><div class="empty"><strong>还没有安装功能</strong>去「可获取」安装第一个签名原生插件，或从本机导入 .apkg 离线包。</div></div>';
     }
+    const workers = (d.workers || []).filter((w) => w.alive).length;
+    const conns = (d.satori && d.satori.connections) || [];
+    const onlineConns = conns.filter((c) => c.online && c.events_live).length;
+    const jobCounts = (d.jobs && d.jobs.counts) || {};
+    const activeJobs = Number(jobCounts.queued || 0) + Number(jobCounts.running || 0);
+    const overview = '<div class="card"><div class="metric-grid" style="margin:0">' +
+      '<div class="metric-tile"><b>' + d.plugins.length + '</b><span>已安装插件</span></div>' +
+      '<div class="metric-tile"><b>' + workers + '</b><span>常驻进程</span></div>' +
+      '<div class="metric-tile"><b>' + activeJobs + '</b><span>进行中任务</span></div>' +
+      '<div class="metric-tile"><b>' + onlineConns + '/' + conns.length + '</b><span>连接在线</span></div></div></div>';
     const cards = list.map((p) => {
       const feats = (p.features || []).map(featureStatus).join('');
       return '<article class="card tappable" data-action="open-plugin" data-id="' + esc(p.id) + '" role="button" tabindex="0">' +
@@ -133,7 +155,7 @@
         '<p class="card-sub">' + esc(p.tagline || p.summary) + '</p>' +
         '<div class="card-meta">' + feats + '<span class="chip">' + esc(p.permissions.length) + ' 项权限</span></div></div></div></article>';
     }).join('');
-    return '<div class="page"><div class="section-head"><h2>已安装</h2><span>' + list.length + ' / ' + d.plugins.length + ' 项</span></div><div class="grid">' + (cards || '<div class="empty">没有匹配的功能</div>') + '</div></div>';
+    return '<div class="page">' + overview + '<div class="section-head"><h2>已安装</h2><span>' + list.length + ' / ' + d.plugins.length + ' 项</span></div><div class="grid">' + (cards || '<div class="empty">没有匹配的功能</div>') + '</div></div>';
   }
   function installedForEntry(entry) {
     const d = store.data;
@@ -246,6 +268,72 @@
         '<button class="mini-btn" data-action="task-cancel" data-id="' + esc(id) + '" aria-label="停用任务 ' + esc(id) + '" ' + (active ? '' : 'disabled') + '>停用</button></div></article>';
     }).join('') + '</div>';
   }
+  async function loadJobsData() {
+    try {
+      const res = await api('/api/jobs?limit=120');
+      store.jobs = (res && res.jobs) || [];
+      store.jobsSummary = (res && res.summary) || null;
+      store.jobsError = '';
+    } catch (e) {
+      store.jobsError = e.message || String(e);
+    }
+  }
+  function jobStatusClass(status) {
+    if (status === 'done') return 'ok';
+    if (status === 'failed') return 'err';
+    if (status === 'expired') return 'warn';
+    if (status === 'running' || status === 'queued') return 'on';
+    return 'outline';
+  }
+  function fmtJobTime(ms) {
+    const n = Number(ms || 0);
+    if (!n) return '—';
+    const d = new Date(n);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  }
+  function renderJobs() {
+    if (store.jobsError) return '<div class="page"><div class="empty"><strong>读取后台任务失败</strong>' + esc(store.jobsError) + '</div></div>';
+    if (store.jobs === null) return '<div class="page"><div class="skeleton"></div><div class="skeleton"></div></div>';
+    const counts = (store.jobsSummary && store.jobsSummary.counts) || {};
+    const active = Number(counts.queued || 0) + Number(counts.running || 0);
+    const filters = [['all', '全部'], ['active', '进行中'], ['done', '已完成'], ['failed', '失败'], ['cancelled', '已取消'], ['expired', '已过期']];
+    const filterRow = '<div class="filter-row" role="tablist" aria-label="任务筛选">' + filters.map(([key, label]) => '<button class="segment-btn' + (store.jobsFilter === key ? ' active' : '') + '" data-action="jobs-filter" data-filter="' + key + '" role="tab" aria-selected="' + (store.jobsFilter === key) + '">' + label + '</button>').join('') + '</div>';
+    const matched = store.jobs.filter((j) => {
+      if (store.jobsFilter === 'all') return true;
+      if (store.jobsFilter === 'active') return j.status === 'queued' || j.status === 'running';
+      return j.status === store.jobsFilter;
+    });
+    const cards = matched.map((j) => {
+      const id = j.id || '';
+      const status = j.status || 'unknown';
+      const started = Number(j.started_at || 0);
+      const finished = Number(j.finished_at || 0);
+      const duration = started && finished ? Math.max(0, finished - started) + ' ms' : '';
+      const payloadKeys = j.payload && typeof j.payload === 'object' && !Array.isArray(j.payload) ? Object.keys(j.payload) : [];
+      const payloadSize = j.payload === null || j.payload === undefined ? 0 : JSON.stringify(j.payload).length;
+      let actions = '';
+      if (status === 'queued' || status === 'running') actions += '<button class="mini-btn danger" data-action="job-cancel" data-id="' + esc(id) + '">取消任务</button>';
+      if (status === 'failed' || status === 'cancelled' || status === 'expired') actions += '<button class="mini-btn primary" data-action="job-retry" data-id="' + esc(id) + '">重新排队</button>';
+      let extra = '';
+      if (j.error) extra += '<div class="task-error">' + esc(j.error) + '</div>';
+      if (j.result !== null && j.result !== undefined && typeof j.result === 'object') {
+        const keys = Object.keys(j.result);
+        if (keys.length) extra += '<div class="card-meta">' + keys.slice(0, 6).map((k) => '<span class="chip outline">结果·' + esc(k) + '：' + esc(String(j.result[k]).slice(0, 40)) + '</span>').join('') + '</div>';
+      }
+      return '<article class="card"><div class="rec-head"><span class="chip ' + jobStatusClass(status) + '">' + esc(status) + '</span><b class="rec-channel">' + esc(j.feature || '—') + ' · ' + esc(j.kind || '—') + '</b><span class="rec-time">' + esc(fmtJobTime(j.created_at)) + '</span></div>' +
+        '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span><span class="chip">尝试 ' + esc(j.attempts || 0) + '/' + esc(j.max_attempts || 1) + '</span>' +
+        (j.op_key ? '<span class="chip wrap">键 ' + esc(j.op_key) + '</span>' : '') +
+        (duration ? '<span class="chip">耗时 ' + esc(duration) + '</span>' : '') +
+        (j.deadline_at ? '<span class="chip">截止 ' + esc(fmtJobTime(j.deadline_at)) + '</span>' : '') + '</div>' + extra +
+        (payloadKeys.length || payloadSize ? '<details class="job-payload"><summary>载荷摘要（' + payloadKeys.length + ' 个字段 · ' + payloadSize + ' 字节，正文不展开）</summary><pre>' + esc(payloadKeys.join(', ') || '(非对象载荷)') + '</pre></details>' : '') +
+        (actions ? '<div class="card-actions">' + actions + '</div>' : '') + '</article>';
+    }).join('');
+    const jobLabels = { queued: '排队', running: '运行中', done: '完成', failed: '失败', cancelled: '已取消', expired: '已过期' }; const metrics = ['queued', 'running', 'done', 'failed', 'cancelled', 'expired'].map((k) => '<div class="metric-tile"><b>' + Number(counts[k] || 0) + '</b><span>' + jobLabels[k] + '</span></div>').join('');
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">后台任务</div><div class="hint">宿主持久化接收 · 绑定操作者与授权范围 · 取消/换代丢弃过期结果 · 重启恢复</div></div><button class="mini-btn" data-action="jobs-refresh">刷新任务</button></div>' +
+      '<div class="metric-grid">' + metrics + '</div></div>' + filterRow + '<div class="section-head"><h2>最近任务</h2><span>' + matched.length + ' / ' + store.jobs.length + ' 条 · 进行中 ' + active + '</span></div>' +
+      '<div class="grid">' + (cards || '<div class="empty"><strong>暂无任务</strong>慢模型、媒体处理等长任务会在这里显示状态与恢复操作。</div>') + '</div></div>';
+  }
   function renderRecovery() {
     const d = store.data; const doc = store.doctor || d.doctor || {};
     const conns = (d.satori && d.satori.connections) || [];
@@ -259,6 +347,13 @@
       '<div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(d.host.instance_root) + '</span></div><div class="info-tile"><b>宿主摘要</b><span>' + esc((d.host.host_sha256 || '').slice(0, 16)) + '…</span></div><div class="info-tile"><b>平台</b><span>' + esc((doc.platform && (doc.platform.os + ' ' + doc.platform.arch + ' · 页 ' + doc.platform.page_size)) || '未知') + '</span></div><div class="info-tile"><b>健康检查</b><span>' + (doc.ok ? '通过' : '有告警，见下方') + '</span></div></div></div>' +
       '<div class="section-head"><h2>外部连接</h2><span>' + conns.length + ' 条</span></div><ul class="list-plain">' + connHtml + '</ul>' +
       '<div class="section-head"><h2>插件进程</h2><span>' + workers.length + ' 个</span></div><ul class="list-plain">' + workerHtml + '</ul>' +
+      (() => { const dp = d.dispatch || {}; const q = dp.queue_ms || {}; const h = dp.handler_ms || {}; const r = dp.route_ms || {}; return '<div class="section-head"><h2>调度与观测</h2><span>' + (dp.events_total || 0) + ' 条事件</span></div><div class="metric-grid">' +
+        '<div class="metric-tile"><b>' + (q.p95 ?? '—') + ' ms</b><span>排队 p95</span></div>' +
+        '<div class="metric-tile"><b>' + (r.p95 ?? '—') + ' ms</b><span>路由 p95</span></div>' +
+        '<div class="metric-tile"><b>' + (h.p95 ?? '—') + ' ms</b><span>处理 p95</span></div>' +
+        '<div class="metric-tile"><b>' + (dp.jobs_done_total || 0) + '</b><span>完成任务</span></div>' +
+        '<div class="metric-tile"><b>' + (dp.observe_dropped_total || 0) + '</b><span>观察丢弃</span></div>' +
+        '<div class="metric-tile"><b>' + (dp.observe_flush_timeout_total || 0) + '</b><span>观察让路</span></div></div>'; })() +
       '<div class="section-head"><h2>故障与退避</h2><span>' + errors.length + ' 项</span></div><ul class="list-plain">' + errHtml + '</ul>' +
       (store.lastReconcile ? '<div class="hint" role="status" style="margin:6px 4px">最近一次对账：' + esc(store.lastReconcile) + '</div>' : '') +
       '<div class="section-head"><h2>回执对账</h2><div class="section-actions"><span>' + ((store.receipts && store.receipts.length) || 0) + ' 条</span><button class="mini-btn" data-action="reconcile-all" aria-label="全部对账：对账所有未决回执">全部对账</button></div></div>' + renderReceipts() +
@@ -269,7 +364,7 @@
   }
   function render(quiet) {
     if (!store.data) { $('#content').innerHTML = '<div class="empty"><strong>无法读取宿主状态</strong>请用运行中的控制台 URL（带 ?t= 口令）打开，或检查宿主日志。</div>'; return; }
-    const html = store.tab === 'installed' ? renderInstalled() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : renderRecovery();
+    const html = store.tab === 'installed' ? renderInstalled() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : renderRecovery();
     $('#content').classList.toggle('quiet', !!quiet);
     $('#content').innerHTML = html;
     document.querySelectorAll('.nav-item').forEach((b) => {
@@ -557,6 +652,7 @@
       store.data = data;
       renderTopStatus(); updateBadges();
       if (!store.sheet && store.tab === 'recovery') await loadRecoveryData();
+      if (!store.sheet && store.tab === 'jobs') await loadJobsData();
       if (!store.sheet) render(quiet);
       else if (store.sheet.type === 'catalog') renderSheet();
       const deepPlugin = params.get('plugin');
@@ -566,7 +662,7 @@
       }
       return data;
     } catch (e) {
-      if (!quiet) { const reason = String(e.message || '').includes('Failed to fetch') ? '无法访问宿主（离线时保留上次内容）' : String(e.message).slice(0, 90); $('#host-status').textContent = '连接失败：' + reason; toast('连接宿主失败：' + reason, true); }
+      if (!quiet) { const reason = String(e.message || '').includes('Failed to fetch') ? '无法访问宿主（离线时保留上次内容）' : String(e.message).slice(0, 90); const st = $('#host-status'); if (st) st.textContent = '连接失败：' + reason; const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error'; toast('连接宿主失败：' + reason, true); }
       if (!quiet) throw e;
     }
   }
@@ -590,7 +686,11 @@
     const action = el.dataset.action;
     if (action === 'toggle-auto' || action === 'toggle-feature') return;
     try {
-      if (action === 'open-plugin') openPlugin(el.dataset.id);
+      if (action === 'jobs-filter') { store.jobsFilter = el.dataset.filter || 'all'; render(true); }
+      else if (action === 'jobs-refresh') { setBusy(1); await loadJobsData(); render(true); setBusy(-1); }
+      else if (action === 'job-cancel') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/cancel', { method: 'POST', body: {} }); toast('任务已取消，过期结果将被丢弃'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
+      else if (action === 'job-retry') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/retry', { method: 'POST', body: {} }); toast('任务已重新排队'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
+      else if (action === 'open-plugin') openPlugin(el.dataset.id);
       else if (action === 'open-panel') openPanel(el.dataset.id, el.dataset.panel);
       else if (action === 'panel-back') openPlugin(el.dataset.id);
       else if (action === 'panel-reload') {
@@ -810,6 +910,7 @@
       store.tab = tab;
       render();
       if (tab === 'recovery') loadRecoveryData().then(() => { if (store.tab === 'recovery' && !store.sheet) render(true); });
+      if (tab === 'jobs') loadJobsData().then(() => { if (store.tab === 'jobs' && !store.sheet) render(true); });
     });
   });
   $('#search').addEventListener('input', (e) => { store.query = e.target.value; render(true); });
@@ -870,6 +971,8 @@
     handle.addEventListener('pointercancel', end);
     handle.addEventListener('lostpointercapture', end);
   })();
+  window.addEventListener('offline', () => { const st = $('#host-status'); if (st) st.textContent = '网络已断开 · 显示上次内容'; const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error'; });
+  window.addEventListener('online', () => { refresh(true).catch(() => {}); });
   refresh(false).catch(() => {});
   setInterval(() => { if (document.visibilityState === 'visible') refresh(true); }, 4000);
 })();

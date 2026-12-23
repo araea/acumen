@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "help",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "帮助",
   "summary": "按分区列出已启用插件的说明、指令索引、详情与关键词搜索",
   "tagline": "插件说明与全部指令",
@@ -28,8 +28,8 @@
   ],
   "help_text": "发送 前缀+帮助 看全部功能；前缀+帮助 指令 看指令索引；前缀+帮助 <插件名或关键词> 看详情。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

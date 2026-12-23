@@ -164,6 +164,8 @@ fn targets_entries(targets_signed: &Value) -> Vec<Value> {
             "config_version": custom.get("config_version").cloned().unwrap_or(json!(1)),
             "state_schema": custom.get("state_schema").cloned().unwrap_or(json!(1)),
             "min_host": custom.get("min_host").cloned().unwrap_or(Value::Null),
+            "platform": custom.get("platform").cloned().unwrap_or(Value::Null),
+            "protocol": custom.get("protocol").cloned().unwrap_or(Value::Null),
             "size": entry.get("length").and_then(Value::as_u64).unwrap_or(0),
             "sha256": sha,
             "filename": custom.get("filename").and_then(Value::as_str).unwrap_or(name),
@@ -371,13 +373,38 @@ pub async fn apply(app: &Arc<App>, id_filter: Option<&str>, accept_major: bool) 
                 continue;
             }
         }
-        if !seen.insert(pkg_id.clone()) {
-            continue;
-        }
         let version = entry.get("version").and_then(Value::as_str).unwrap_or("0.0.0").to_string();
         let channel = entry.get("channel").and_then(Value::as_str).unwrap_or("stable");
         if channel != cfg.update.channel {
             skipped.push(json!({"id": pkg_id, "version": version, "reason": "channel_mismatch"}));
+            continue;
+        }
+        if let Some(platform) = entry.get("platform").filter(|v| !v.is_null()) {
+            if let Ok(req) = serde_json::from_value::<acumen_proto::PlatformReq>(platform.clone()) {
+                if let Err(detail) = crate::pkg::check_platform_req(&req) {
+                    skipped.push(json!({"id": pkg_id, "version": version, "reason": "platform_mismatch", "detail": detail}));
+                    continue;
+                }
+            }
+        }
+        if let Some(protocol) = entry.get("protocol").filter(|v| !v.is_null()) {
+            let pmin = protocol.get("min").and_then(Value::as_u64).unwrap_or(1) as u32;
+            let pmax = protocol.get("max").and_then(Value::as_u64).unwrap_or(1) as u32;
+            if pmax < acumen_proto::PROTOCOL_MIN || pmin > acumen_proto::PROTOCOL_MAX {
+                skipped.push(json!({"id": pkg_id, "version": version, "reason": "protocol_incompatible", "detail": format!("package protocol {pmin}..{pmax}")}));
+                continue;
+            }
+        }
+        if let Some(min_host) = entry.get("min_host").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            let host = Semver::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Semver { major: 3, minor: 0, patch: 0 });
+            if let Some(need) = Semver::parse(min_host) {
+                if host < need {
+                    skipped.push(json!({"id": pkg_id, "version": version, "reason": "host_too_old", "detail": format!("requires host >= {min_host}")}));
+                    continue;
+                }
+            }
+        }
+        if !seen.insert(pkg_id.clone()) {
             continue;
         }
         let installed = state.packages.get(&pkg_id).cloned().or_else(|| state.package_for_feature(&pkg_id).cloned());

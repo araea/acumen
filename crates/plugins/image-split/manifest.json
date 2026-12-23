@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "image_split",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "图片切分",
   "summary": "按行列把一张图片均匀切成多张 PNG，像素边界精确分余数，逐张发回",
   "tagline": "一张图切成九宫格",
@@ -28,8 +28,8 @@
   ],
   "help_text": "发「裁剪 3x3」并附带图片或引用图片消息；省略参数默认 3x3。行列上限来自配置，最多 100 块，边界按比例分配不丢边缘像素。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

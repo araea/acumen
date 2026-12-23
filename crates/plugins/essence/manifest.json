@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "essence",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "display_name": "群精华",
   "summary": "引用一条消息后加精或取消加精，查看本群精华列表，并提供声明式管理面板",
   "tagline": "群消息设精与查看",
@@ -50,8 +50,8 @@
   ],
   "help_text": "在群里引用一条消息再发 前缀+加精 收进精华，发 前缀+取消加精 移出精华，发 前缀+精华 查看本群列表。配置 admins 非空时只允许这些账号操作。",
   "protocol": {
-    "min": 1,
-    "max": 1
+    "min": 2,
+    "max": 2
   },
   "platform": {
     "os": "android",

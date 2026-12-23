@@ -1,0 +1,82 @@
+# 知微 Acumen 3.0 SDK 与插件开发
+
+官方原生插件与 SDK 统一使用 Rust；第三方插件可按 [PROTOCOL.md](PROTOCOL.md) 用任意语言实现
+（标准库 Python / Go 参考实现见 `sdk/reference/`）。
+
+## 一条命令从创建到热更
+
+```sh
+# 1. 生成独立插件项目（自带 manifest、src/main.rs、README，依赖本地 acumen-sdk/acumen-proto）
+acumen2 new-plugin hello --dir ~/dev/hello
+
+# 2. 在 acumen 仓库根目录启动隔离开发实例（模拟 Satori + 实时控制台 + 热替换）
+acumen2 dev hello --dir ~/dev/hello
+```
+
+`dev` 行为：
+- 首次构建该插件（`cargo build -p acumen-hello`），签名并安装到隔离实例 `$PREFIX/tmp/acumen2-dev-hello`，启动模拟 Satori 与控制台。
+- 监听 `src/`、`Cargo.toml`、`build.rs`、`manifest.json`：保存后只重建、签名、换载该插件包；宿主 PID、二进制、Satori 连接不变。
+- 只改 `manifest.json` 的帮助/配置说明不触发 Rust 编译；控制台资源（仓库 `res/console-v2`）改动零编译热加载。
+- 编译失败保留上一版继续服务；成功日志输出 build 与 swap 耗时。
+- 支持工作区内置插件（`acumen2 dev echo`）与任意外部目录（`--dir`）。`--root` 指定实例，`--port` 指定模拟端端口。
+
+生成的项目示例已包含 `on_event`（命令回显）与 `on_job`（宿主托管后台任务：`慢任务`、取消检查、`op_id` 幂等发送）。
+
+## 打包、安装、回滚
+
+```sh
+cargo build --release
+acumen2 pack --manifest manifest.json --binary target/release/acumen-hello --out hello.apkg
+acumen2 install hello.apkg --root <实例>
+acumen2 rollback hello --root <实例>
+acumen2 remove hello --root <实例>     # 保留配置与数据
+```
+
+- 包格式与签名兼容说明见 [PROTOCOL.md](PROTOCOL.md) 第 7 节；旧 2.0.1/2.1.1 宿主仍可验签 3.0 包（协议 1、新增能力用 `capabilities` 协商）。
+- 插件清单 `platform` 决定可安装平台；`scripts/v3/build_matrix.py` 按目标平台改写并生成签名包、TUF 仓库与控制台资源包。
+
+## Rust SDK 结构
+
+- `crates/proto`（`acumen-proto`）：帧编解码与上限、清单/配置模式/校验、语义版本、包规范化 JSON 与签名载荷。
+- `crates/sdk`（`acumen-sdk`）：`acumen_sdk::run(plugin)` 运行时：握手、并发请求/响应、取消、宿主服务调用（`PluginContext`）、后台任务。
+- 两个 crate 已改为独立版本（3.0.0）与显式依赖，可直接路径引用或作为独立仓库/包发布（`cargo package`）；不依赖宿主工作区其他成员。
+- 官方插件继续通过工作区按需构建：默认 `cargo build` 只建宿主，改一个插件只构建该插件；边界由 `scripts/v2/assert-boundaries.sh` 断言。
+
+### Plugin trait 要点
+
+| 方法 | 作用 |
+| --- | --- |
+| `manifest()` | 返回清单（官方插件用 `include_str!("../manifest.json")`） |
+| `on_init(ctx)` | 预热/订阅恢复；失败会拒绝该 worker |
+| `on_event(ctx, event)` | 快速决策阶段：权限、拦截、改写、Matcher、消费裁决；长任务应 `ctx.submit_job` 后立即返回 |
+| `on_job(ctx, job)` | 宿主独立授权执行后台任务；可用 `ctx.is_cancelled()`、稳定 `op_id`、返回 `ProtoError`（`retryable` 控制重试） |
+| `on_notify(ctx, event, data)` | 异步通知（`message.sent`、`matcher.matched` 等） |
+| `on_service(ctx, service, method, params)` | 向其他插件提供服务（清单 `provides` / `uses`） |
+| `on_panel_view/action` | 控制台资源/声明式面板数据与动作 |
+
+### 后台任务 SDK 用法
+
+```rust
+let job = ctx.submit_job("chat", payload, serde_json::json!({
+    "deadline_ms": 600_000, "max_attempts": 2, "priority": 5,
+    "op_key": "oai:room:demo:public", "replace": true, "dedupe_key": "event-id:chat"
+})).await?;
+let job_id = job["job_id"].as_str().unwrap_or("");
+
+// host 稍后调用 on_job(ctx, job)；返回值 { ok, result } 由 SDK 封装
+ctx.call_timeout("send_message", serde_json::json!({
+    "text": text, "op_id": format!("job:{job_id}")
+}), 25_000).await?;
+```
+
+- `submit_job` 立即返回：宿主 SQLite 持久化后释放事件会话；同键活动任务可 `replace` 取消旧任务（打断/追加）。
+- 每次 `handle_job` 的授权令牌绑定操作者、账号、目标、调用链、截止时间与 worker 代次；取消/过期/换代的发送会被宿主拒绝。
+- 重试与恢复时用同一 `op_id` 发送：宿主按 `包|账号|目标|op_id` 去重并对未知回执对账，避免重复副作用。
+
+## 测试与参考实现
+
+- `tests/v3_jobs.py`：慢模型 3 秒期间同群 !echo 延迟、最终回答、取消/打断追加/强杀恢复/禁用过期。
+- `tests/v3_protocol.py`：Go/Python 参考插件跨语言收发、双向服务调用、权限与跨目标拒绝、任务幂等、背压、崩溃恢复、热替换、异常帧与协议越界。
+- `tests/v3_sdk_dev.py`：`new-plugin` 独立项目构建 + `dev --dir` 保存热更到正确回复。
+- `tests/v3_replay.py`：离线路由回放与升级前后决策差异。
+- `tests/v3_migrate.py`：2.x → 3.0 预览/幂等/校验/回退。
