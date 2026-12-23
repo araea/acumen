@@ -1,0 +1,52 @@
+{
+  "checked_at": 1798023816,
+  "host_version": "acumen2 3.1.0",
+  "host_sha256": "c7c28becfd85bea924293d606ec3dca71c9e25f67abdedf847ebb3888b1076a3",
+  "packages": 28,
+  "changed_packages": [
+    [
+      "ambient",
+      "3.1.0"
+    ],
+    [
+      "oai",
+      "3.1.0"
+    ],
+    [
+      "video_parse",
+      "3.1.0"
+    ]
+  ],
+  "doctor_ok": true,
+  "migrate_verify_ok": true,
+  "migrate_verify_errors": [],
+  "legacy_records": 3006997,
+  "legacy_counts": {
+    "member_bans": 2181,
+    "message_mentions": 301624,
+    "message_records": 3006997,
+    "message_replies": 92082,
+    "message_stats_daily": 5667,
+    "message_user_stats_daily": 167987
+  },
+  "satori": [
+    {
+      "platform": "red",
+      "online": true,
+      "events_live": true
+    },
+    {
+      "platform": "wechat",
+      "online": true,
+      "events_live": true
+    }
+  ],
+  "worker_errors": [],
+  "enabled_plugin_features": 26,
+  "messages": 4661,
+  "receipts": 73,
+  "last_message_at_ms": 1798023813210,
+  "console_bundle_version": "3.1.0",
+  "console_files": 6,
+  "upgrade_mode": "batch install 3 packages + assets install + sv restart acumen3 after rehearsal on copy"
+}

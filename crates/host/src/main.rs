@@ -137,7 +137,8 @@ fn cmd_pack(rest: &[String]) -> Result<u32, String> {
     while i < rest.len() {
         if rest[i] == "--file" {
             let spec = rest.get(i + 1).ok_or("--file 需要 <源>:<包内路径>")?;
-            let (src, dest) = spec.split_once(':').ok_or("--file 需要 <源>:<包内路径>")?;
+            // Use rsplit_once so Windows drive prefixes like C:\path survive.
+            let (src, dest) = spec.rsplit_once(':').ok_or("--file 需要 <源>:<包内路径>")?;
             let bytes = std::fs::read(src).map_err(|e| format!("read {}: {e}", src))?;
             let mode = if flag(rest, "--exec-file") { 0o755 } else { 0o644 };
             files.push(pkg::PackFile { path: dest.to_string(), bytes, mode });

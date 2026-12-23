@@ -91,7 +91,10 @@ def main():
         shutil.rmtree(out)
     (out / "packages").mkdir(parents=True)
     (out / "manifests").mkdir(parents=True)
-    ac2 = str(host_bin)
+    local_host = bindir / host_bin.name if not args.bindir else (ROOT / "target" / profile_dir / ("acumen2.exe" if platform.system().lower() == "windows" else "acumen2"))
+    if not local_host.exists():
+        raise SystemExit(f"missing local host binary {local_host} for packing")
+    ac2 = str(local_host)
     min_api = 24 if host_os == "android" else 0
     dyn_libs = ["libc.so", "libm.so", "libdl.so"] if host_os == "android" else []
     packages = []

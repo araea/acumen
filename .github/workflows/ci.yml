@@ -48,6 +48,10 @@ jobs:
           cargo test --locked --release --workspace
       - name: Collect release binaries (production trust embedded)
         run: python3 scripts/v3/ci_collect.py --profile release --out ci-binaries
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acumen-v3-${{ matrix.label }}-binaries
+          path: ci-binaries
       - name: Prepare CI signing trust and embed it for packaging tests
         run: |
           python3 scripts/v3/ci_trust.py --profile release
@@ -81,10 +85,6 @@ jobs:
             listed = json.loads(r.stdout)
             assert len(listed.get("packages", [])) >= 28, len(listed.get("packages", []))
             print("installed packages:", len(listed["packages"]))
-      - uses: actions/upload-artifact@v4
-        with:
-          name: acumen-v3-${{ matrix.label }}-binaries
-          path: ci-binaries
       - uses: actions/upload-artifact@v4
         with:
           name: acumen-v3-${{ matrix.label }}-ci-signed
