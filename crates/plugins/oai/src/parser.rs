@@ -125,7 +125,7 @@ pub fn parse_create(raw: &str) -> Option<(String, String, String, String)> {
     let name_end = after.find(|c: char| c.is_whitespace() || c == '(' || c == '（').unwrap_or(after.len());
     let name = after[..name_end].trim();
     if !valid_agent_name(name) { return None; }
-    let rest = &after[name_end..];
+    let rest = after[name_end..].trim_start();
     let (desc, after_desc) = if rest.starts_with('(') || rest.starts_with('（') {
         if let Some(pos) = rest.find(')').or_else(|| rest.find('）')) {
             (rest[1..pos].to_string(), &rest[pos + 1..])

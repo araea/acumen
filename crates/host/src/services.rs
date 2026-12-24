@@ -516,7 +516,7 @@ async fn http_request(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
     let raw_url = params.get("url").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "url required"))?;
     let url = validate_url(raw_url).await?;
     let method = allowed_method(params.get("method").and_then(Value::as_str).unwrap_or("GET"))?;
-    let max_bytes = params.get("max_bytes").and_then(Value::as_u64).unwrap_or(512 * 1024).clamp(1, 2 * 1024 * 1024) as usize;
+    let max_bytes = params.get("max_bytes").and_then(Value::as_u64).unwrap_or(512 * 1024).clamp(1, 16 * 1024 * 1024) as usize;
     let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(20_000).clamp(500, 180_000);
     let client = crate::http::builder().timeout(Duration::from_millis(timeout_ms)).redirect(reqwest::redirect::Policy::none()).build()
         .map_err(|e| ProtoError::new("http", e.to_string()))?;
@@ -527,6 +527,17 @@ async fn http_request(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
             return Err(ProtoError::new("bad_params", "request body exceeds 2 MiB"));
         }
         req = req.body(body.to_string());
+    } else if let Some(body_b64) = params.get("body_base64").and_then(Value::as_str) {
+        use base64::Engine as _;
+        if body_b64.len() > 24 * 1024 * 1024 {
+            return Err(ProtoError::new("bad_params", "base64 request body exceeds 24 MiB"));
+        }
+        let raw = base64::engine::general_purpose::STANDARD.decode(body_b64)
+            .map_err(|e| ProtoError::new("bad_params", format!("invalid body_base64: {e}")))?;
+        if raw.len() > 16 * 1024 * 1024 {
+            return Err(ProtoError::new("bad_params", "request body exceeds 16 MiB"));
+        }
+        req = req.body(raw);
     }
     let response = cancellable(app, &grant, req.send()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
     let status = response.status().as_u16();
@@ -538,8 +549,14 @@ async fn http_request(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
     }
     let bytes = cancellable(app, &grant, response.bytes()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
     let truncated = bytes.len() > max_bytes;
-    let body = String::from_utf8_lossy(&bytes[..bytes.len().min(max_bytes)]).to_string();
-    Ok(json!({"status": status, "headers": headers, "body": body, "truncated": truncated, "url": url.as_str()}))
+    let slice = &bytes[..bytes.len().min(max_bytes)];
+    let body = String::from_utf8_lossy(slice).to_string();
+    let mut result = json!({"status": status, "headers": headers, "body": body, "truncated": truncated, "url": url.as_str()});
+    if params.get("response_base64").and_then(Value::as_bool).unwrap_or(false) {
+        use base64::Engine as _;
+        result["body_base64"] = json!(base64::engine::general_purpose::STANDARD.encode(slice));
+    }
+    Ok(result)
 }
 
 async fn http_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
@@ -1018,9 +1035,10 @@ async fn screenshot_full_page(app: &Arc<App>, worker: &Arc<Worker>, params: &Val
     let data_dir = app.instance.plugin_data_dir(&worker.feature);
     let cache_dir = data_dir.join("cache");
     std::fs::create_dir_all(&cache_dir).map_err(|e| ProtoError::new("io", format!("create cache: {e}")))?;
+    let measure_gaps = params.get("gaps").and_then(Value::as_bool).unwrap_or(false);
     let shot = crate::cdp_shot::capture_formatted(
         if validated_url.is_some() { None } else { html }, validated_url.as_deref(),
-        width, scale, min_height, max_height, image_format, quality, Duration::from_millis(timeout_ms), &cache_dir,
+        width, scale, min_height, max_height, image_format, quality, measure_gaps, Duration::from_millis(timeout_ms), &cache_dir,
     ).await.map_err(|e| {
         if e.contains("timed out") { ProtoError::new("screenshot_timeout", e) } else { ProtoError::new("screenshot_failed", e) }
     })?;
@@ -1033,6 +1051,7 @@ async fn screenshot_full_page(app: &Arc<App>, worker: &Arc<Worker>, params: &Val
         "width": shot.width, "height": shot.height, "page_height": shot.page_height,
         "truncated": shot.truncated, "scale": scale, "format": image_format,
         "mime": if image_format == "jpeg" { "image/jpeg" } else { "image/png" },
+        "gaps": shot.gaps.iter().map(|(top, bottom)| json!([top, bottom])).collect::<Vec<_>>(),
     }))
 }
 

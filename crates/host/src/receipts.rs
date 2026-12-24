@@ -666,9 +666,16 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
     if !canonical.starts_with(&base_canon) {
         return Err(ProtoError::new("bad_params", "file path escapes plugin data directory"));
     }
+    let max_bytes = std::env::var("ACUMEN2_SEND_FILE_MAX_MB").ok().and_then(|v| v.parse::<u64>().ok())
+        .map(|mb| mb.clamp(64, 1024) as usize * 1024 * 1024)
+        .unwrap_or(512 * 1024 * 1024);
+    let meta_len = std::fs::metadata(&canonical).map(|m| m.len()).unwrap_or(0) as usize;
+    if meta_len > max_bytes {
+        return Err(ProtoError::new("too_large", format!("file exceeds {} MiB", max_bytes / (1024 * 1024))));
+    }
     let bytes = std::fs::read(&canonical).map_err(|e| ProtoError::new("io", format!("read file: {e}")))?;
-    if bytes.len() > 64 * 1024 * 1024 {
-        return Err(ProtoError::new("too_large", "file exceeds 64 MiB"));
+    if bytes.len() > max_bytes {
+        return Err(ProtoError::new("too_large", format!("file exceeds {} MiB", max_bytes / (1024 * 1024))));
     }
     let name = params.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
         .or_else(|| canonical.file_name().map(|n| n.to_string_lossy().to_string()))
@@ -682,6 +689,7 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
     let idem = idem_key(worker, &grant, &target, &op_id);
     let as_image = params.get("image").and_then(Value::as_bool).unwrap_or(false);
     let as_video = params.get("video").and_then(Value::as_bool).unwrap_or(false);
+    let as_audio = params.get("audio").and_then(Value::as_bool).unwrap_or(false);
     let marker = format!("__file__:{name}");
     let (receipt_id_tmp, existing) = begin_receipt(app, worker, &grant, &target, &marker, reply_to.as_deref(), &op_id, &idem)?;
     if let Some(existing) = existing {
@@ -706,6 +714,8 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
         format!("<img src=\"{}\" name=\"{}\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name))
     } else if as_video {
         format!("<video src=\"{}\" name=\"{}\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name))
+    } else if as_audio {
+        format!("<audio src=\"{}\" name=\"{}\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name))
     } else {
         format!("<file src=\"{}\" name=\"{}\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name))
     };

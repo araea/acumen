@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "display_name": "AI 房间与模型接入",
   "summary": "多房间 AI 对话：可配置供应商接入、房间历史与模型/思考/提示词管理；向搭话插件提供统一模型调用服务",
   "tagline": "给群聊开几间 AI 房间",
@@ -27,7 +27,7 @@
       "prefix": false
     }
   ],
-  "help_text": "发 oai 看帮助与接入状态；/# 列房间，/% 拉模型列表。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词，/*、/N、_* 看/导出历史，-* 清空公共历史，-*! 清空全部。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；工具档位 web/full 可自动联网搜索与读取网页（web_search/web_fetch，后端与次数按 [plugins.oai.search]），终端/图像/音乐/视频与语音视觉仍见 docs/v3/PROGRESS.md。",
+  "help_text": "发 oai 看帮助与接入状态；/# 列房间，/% 拉模型列表。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词，/*、/N、_* 看/导出历史，-* 清空公共历史，-*! 清空全部。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；web/full 可自动联网搜索与读取网页；full+admins 可在 data/oai/workspace 读写文件并在 proot 沙箱运行终端（只读系统 + 私有 /work 与 /tmp）；群消息图片/语音/文件取回 data/oai/inbox 并支持图片视觉与 DeepSeek 官方语音转写/朗读；gpt-image/flux/suno/veo 等模型房间直接出图/写歌/拍片；长回复按 plain_text_max_chars 渲染卡片图。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -53,7 +53,8 @@
     "message_read",
     "network",
     "recall_message",
-    "log"
+    "log",
+    "screenshot"
   ],
   "features": [
     "oai"
@@ -117,14 +118,14 @@
       "default": 120,
       "min": 0,
       "max": 4000,
-      "description": "保留兼容；2.0 始终回复纯文本"
+      "description": "短回复字数上限（0 始终出卡片图）"
     },
     {
       "key": "image_enabled",
       "label": "渲染回复卡片图",
       "kind": "bool",
       "default": true,
-      "description": "保留兼容；2.0 暂不渲染卡片图"
+      "description": "长回复渲染为卡片图（失败回退文字）"
     },
     {
       "key": "image_scale",
@@ -133,14 +134,14 @@
       "default": 2,
       "min": 1,
       "max": 4,
-      "description": "保留兼容"
+      "description": "卡片出图倍率"
     },
     {
       "key": "show_trace_footer",
       "label": "显示调用轨迹页脚",
       "kind": "bool",
       "default": true,
-      "description": "保留兼容"
+      "description": "卡片页脚显示模型与耗时"
     },
     {
       "key": "admins",
@@ -171,7 +172,7 @@
         "qwen-image"
       ],
       "advanced": true,
-      "description": "保留兼容；2.0 图像生成未迁移"
+      "description": "走图像生成接口的模型关键字（不区分大小写子串匹配）"
     },
     {
       "key": "music_models",
@@ -183,15 +184,15 @@
         "musicgen"
       ],
       "advanced": true,
-      "description": "保留兼容；2.0 音乐生成未迁移"
+      "description": "走 Suno 写歌接口的模型关键字"
     },
     {
       "key": "music_version",
       "label": "音乐版本",
       "kind": "string",
-      "default": "chirp-v4",
+      "default": "chirp-v5",
       "advanced": true,
-      "description": "保留兼容"
+      "description": "Suno 版本（如 chirp-v5）"
     },
     {
       "key": "music_send",
@@ -204,7 +205,7 @@
         "both"
       ],
       "advanced": true,
-      "description": "保留兼容"
+      "description": "音乐发送方式：voice 语音气泡 / file 群文件 / both"
     },
     {
       "key": "video_models",
@@ -218,7 +219,7 @@
         "seedance"
       ],
       "advanced": true,
-      "description": "保留兼容；2.0 视频生成未迁移"
+      "description": "走视频生成接口的模型关键字"
     },
     {
       "key": "video_seconds",
@@ -228,7 +229,7 @@
       "min": 1,
       "max": 30,
       "advanced": true,
-      "description": "保留兼容"
+      "description": "视频默认时长（秒）"
     },
     {
       "key": "video_send",
@@ -241,7 +242,7 @@
         "both"
       ],
       "advanced": true,
-      "description": "保留兼容"
+      "description": "视频发送方式：video 视频气泡 / file 群文件 / both"
     },
     {
       "key": "media_timeout_seconds",
@@ -251,7 +252,7 @@
       "min": 60,
       "max": 3600,
       "advanced": true,
-      "description": "保留兼容"
+      "description": "音乐/视频异步任务最长等待（秒）"
     },
     {
       "key": "media",
@@ -300,8 +301,33 @@
       "label": "DeepSeek 官方扩展",
       "kind": "table",
       "default": {},
-      "description": "DeepSeek 官方联网/思考/语音/文件参数（表）",
+      "description": "DeepSeek 官方扩展：enabled/asr/tts(off|keyword|always)/voice_id/official_base",
       "advanced": true
+    },
+    {
+      "key": "terminal_enabled",
+      "label": "终端沙箱",
+      "kind": "bool",
+      "default": true,
+      "description": "full 档且 admins 内的号主可用 proot 沙箱终端（只读系统 + 私有 /work 与 /tmp）",
+      "advanced": true
+    },
+    {
+      "key": "terminal_timeout_seconds",
+      "label": "终端超时（秒）",
+      "kind": "int",
+      "default": 10,
+      "description": "单次终端命令最长时间 3-60 秒",
+      "min": 3,
+      "max": 60,
+      "advanced": true
+    },
+    {
+      "key": "attachment_inbox",
+      "label": "会话附件取回归档",
+      "kind": "bool",
+      "default": true,
+      "description": "把群消息里的图片/语音/文件下载到 data/oai/inbox（16MB 上限，7 天/200 个自动清理）"
     }
   ],
   "subscriptions": [
@@ -377,6 +403,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 模型接入与房间迁移：兼容旧 config.json 房间与历史、多供应商解析、oai 接入/切换指令、对话/重生/复制/改名/提示词/思考/历史管理，oai 服务供搭话插件复用；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）",
+  "release_notes": "1.2.0：会话附件取回收件箱、DeepSeek 官方语音转写与朗读、图片视觉、长回复卡片图、图像/音乐/视频模型房间直接出成品、full 档管理员 proot 沙箱终端。",
   "version_epoch": 1
 }

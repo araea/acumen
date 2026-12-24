@@ -1,5 +1,21 @@
 # 更新记录
 
+## 3.5.2
+
+**OAI 1.2.0 实战能力补齐：会话附件收件箱、视觉/语音（DeepSeek ASR/TTS）、长回复卡片图、图像/音乐/视频生成、proot 沙箱终端；整页截图按页面行盒空隙避让；超大文件上传/发送放宽。**
+
+- OAI 1.2.0（crates/plugins/oai，新增 attachments/card/media/speech 模块）：
+  - 附件收件箱：进房间的图片与文件自动取回到 `data/plugins/oai/inbox`（16 MB 上限、安全文件名与去重、200 个/7 天清理），面板可列出并按确认文本清理；纯附件消息可触发回答。
+  - 语音：配置 DeepSeek 后语音先走 `/v1/tools/asr` 转写；需要朗读的回复走 `/v1/tools/tts`，WAV 经 FFmpeg 转 MP3 语音气泡发送。
+  - 视觉与卡片图：图片附件规范化为 PNG data URL，以多模态 `image_url` 块送模型；长回复用宿主 CDP 整页截图渲染 520px 石墨 M3E 卡片图，失败回退文字且不重复。
+  - 媒体生成：房间绑定图像/Suno 音乐/视频模型时直接生成；图像出图、音乐出语音与音频文件及歌词摘要、视频出视频气泡与群文件及摘要。
+  - proot 沙箱终端：full 档且 admins 内的号主可用 `run_terminal`；私有 `/work` 与 `/tmp`、只读系统、清空环境变量、隐藏宿主家目录与凭据，默认 10 秒可配 3-60 秒，输出截断 24K。
+  - 修复房间创建解析：描述后残留前导空格导致供应商/模型被当成后续提示词。
+  - 新增 `tests/v3_oai_ext.py` 12 项端到端（收件箱、面板可见、视觉块、ASR、TTS、卡片图、沙箱执行与隐藏宿主、非管理员无终端、图像/音乐/视频生成）；`tests/v3_tools.py` 13/13、`tests/v3_plugins.py` 238/238。
+- webshot 1.0.1：整页截图为切片向宿主请求页面文本行盒与媒体外框空隙，切点优先落在空隙中避免拦腰截断文字/图片；无空隙数据时回退原等分切片。新增 3 个单元测试。
+- 宿主 3.5.2：`http_request` 响应上限 16 MiB 且支持 `body_base64` 请求与 `response_base64` 二进制响应；`send_file` 新增 `audio: true` 语音气泡并支持 `ACUMEN2_SEND_FILE_MAX_MB`（默认 512 MiB，64-1024）；Satori 上传超时可配 `ACUMEN2_UPLOAD_TIMEOUT_SECS`（默认 300 秒，30-1200）；截图服务返回页面行盒空隙供 webshot 避让。
+- 验收：cargo test --locked --workspace 全过；run_suite 21/21；v3_oai_ext 12/12；v3_tools 13/13；v3_plugins 238/238；v3_gles 123/123；v3_console 108/108；v3_update 13/13。
+
 ## 3.5.1
 
 **控制台石墨原色与顺手度升级、PWA 图标集补齐、可更新数误报根治；GLES 排序速查标注待出库；README 瘦身对齐 V3 命令。**

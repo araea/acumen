@@ -14,7 +14,41 @@ pub struct FullPageShot {
     pub height: u32,
     pub width: u32,
     pub truncated: bool,
+    /// 页面里没有文字行盒/媒体外框覆盖的纵向空隙 [[top, bottom], ...]（CSS px）。
+    pub gaps: Vec<(f64, f64)>,
 }
+
+const PAGE_GAPS_JS: &str = r#"(() => {
+  const rects = [];
+  const floating = (el) => {
+    const cs = getComputedStyle(el);
+    return cs.display === 'none' || cs.visibility === 'hidden'
+      || cs.position === 'fixed' || cs.position === 'sticky';
+  };
+  const push = (r) => {
+    if (r.width > 0 && r.height > 0) rects.push([r.top + window.scrollY, r.bottom + window.scrollY]);
+  };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let n = walker.nextNode(); n && rects.length < 60000; n = walker.nextNode()) {
+    if (!n.nodeValue || !n.nodeValue.trim()) continue;
+    if (n.parentElement && floating(n.parentElement)) continue;
+    range.selectNodeContents(n);
+    for (const r of range.getClientRects()) push(r);
+  }
+  const boxes = 'img,video,canvas,svg,iframe,picture,input,textarea,select,button,hr';
+  for (const el of document.querySelectorAll(boxes)) {
+    if (!floating(el)) push(el.getBoundingClientRect());
+  }
+  rects.sort((a, b) => a[0] - b[0]);
+  const gaps = [];
+  let end = 0;
+  for (const [top, bottom] of rects) {
+    if (top > end + 1) gaps.push([end, top]);
+    if (bottom > end) end = bottom;
+  }
+  return gaps.slice(0, 20000);
+})()"#;
 
 struct Cdp {
     ws: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
@@ -81,7 +115,7 @@ fn free_port() -> Result<u16, String> {
     listener.local_addr().map(|a| a.port()).map_err(|e| format!("debug port addr: {e}"))
 }
 
-async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u32, max_height: u32, format: &str, quality: u8) -> Result<FullPageShot, String> {
+async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u32, max_height: u32, format: &str, quality: u8, measure_gaps: bool) -> Result<FullPageShot, String> {
     // 等调试端口就绪并取页面 websocket 地址
     let mut ws_url: Option<String> = None;
     for _ in 0..120 {
@@ -137,6 +171,14 @@ async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u3
         "width": width, "height": capped, "deviceScaleFactor": scale, "mobile": false
     })).await?;
     tokio::time::sleep(Duration::from_millis(350)).await;
+    let gaps = if measure_gaps {
+        match cdp.evaluate(PAGE_GAPS_JS).await {
+            Ok(value) => value.as_array().map(|rows| rows.iter().filter_map(|row| {
+                Some((row.get(0)?.as_f64()?, row.get(1)?.as_f64()?))
+            }).collect()).unwrap_or_default(),
+            Err(_) => Vec::new(),
+        }
+    } else { Vec::new() };
     let shot_params = if format == "jpeg" {
         json!({"format": "jpeg", "quality": quality.clamp(30, 100), "fromSurface": true, "captureBeyondViewport": true})
     } else {
@@ -145,19 +187,19 @@ async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u3
     let shot = cdp.call("Page.captureScreenshot", shot_params).await?;
     let data = shot.get("data").and_then(Value::as_str).ok_or_else(|| "captureScreenshot no data".to_string())?;
     let png = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| format!("decode screenshot: {e}"))?;
-    Ok(FullPageShot { png, page_height, height: capped, width, truncated })
+    Ok(FullPageShot { png, page_height, height: capped, width, truncated, gaps })
 }
 
 pub async fn capture(
     html: Option<&str>, url: Option<&str>, width: u32, scale: f64,
     min_height: u32, max_height: u32, timeout: Duration, cache_dir: &Path,
 ) -> Result<FullPageShot, String> {
-    capture_formatted(html, url, width, scale, min_height, max_height, "png", 90, timeout, cache_dir).await
+    capture_formatted(html, url, width, scale, min_height, max_height, "png", 90, false, timeout, cache_dir).await
 }
 
 pub async fn capture_formatted(
     html: Option<&str>, url: Option<&str>, width: u32, scale: f64,
-    min_height: u32, max_height: u32, format: &str, quality: u8, timeout: Duration, cache_dir: &Path,
+    min_height: u32, max_height: u32, format: &str, quality: u8, measure_gaps: bool, timeout: Duration, cache_dir: &Path,
 ) -> Result<FullPageShot, String> {
     let small = width.clamp(200, 2000);
     let scale = scale.clamp(1.0, 4.0);
@@ -192,7 +234,7 @@ pub async fn capture_formatted(
     }
     let mut child = command.spawn().map_err(|e| format!("cannot run {bin}: {e}"))?;
     let pid = child.id().unwrap_or(0) as i32;
-    let result = tokio::time::timeout(timeout, run_cdp(port, &target, small, scale, min_height, max_height, format, quality)).await;
+    let result = tokio::time::timeout(timeout, run_cdp(port, &target, small, scale, min_height, max_height, format, quality, measure_gaps)).await;
     #[cfg(unix)]
     if pid > 0 {
         unsafe { libc::kill(-pid, libc::SIGKILL); }

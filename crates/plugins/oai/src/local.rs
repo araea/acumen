@@ -2,13 +2,14 @@
 use acumen_sdk::PluginContext;
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_WRITE_BYTES: usize = 256 * 1024;
 const MAX_OUTPUT_CHARS: usize = 24_000;
 
-pub fn definitions() -> Value {
-    json!([
+pub fn definitions(terminal: bool) -> Value {
+    let mut defs = json!([
         {"type": "function", "function": {
             "name": "list_dir",
             "description": "列出房间工作区目录里的文件与子目录。路径留空表示工作区根目录。",
@@ -24,7 +25,17 @@ pub fn definitions() -> Value {
             "description": "在工作区里创建或覆盖一个文本文件（最多 256 KB）；目录会自动创建。",
             "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}
         }}
-    ])
+    ]);
+    if terminal {
+        if let Some(arr) = defs.as_array_mut() {
+            arr.push(json!({"type": "function", "function": {
+                "name": "run_terminal",
+                "description": "在隔离沙箱里运行一条 shell 命令：只读系统工具（sh/toybox），可读写工作区 /work 与私有 /tmp，看不到宿主家目录、配置与令牌。适合脚本计算、格式转换、列目录与运行工作区程序；单次最多 10 秒。",
+                "parameters": {"type": "object", "properties": {"command": {"type": "string", "description": "要执行的 shell 命令（≤4000 字）"}}, "required": ["command"]}
+            }}));
+        }
+    }
+    defs
 }
 
 fn workspace_root(ctx: &PluginContext) -> Result<PathBuf, String> {
@@ -148,12 +159,137 @@ fn write(root: &Path, args: &Value) -> Result<String, String> {
     Ok(format!("已写入 {}（{} 字节）", raw, content.len()))
 }
 
-pub fn execute(ctx: &PluginContext, name: &str, args: &Value) -> Result<String, String> {
+const TERMINAL_APPLETS: &[&str] = &[
+    "ls","cat","head","tail","grep","egrep","fgrep","find","wc","sort","uniq","cut","tr","sed",
+    "mkdir","rmdir","rm","cp","mv","touch","chmod","ln","readlink","realpath","pwd","env","date",
+    "sleep","seq","stat","du","diff","cmp","sha256sum","md5sum","base64","tar","gzip","gunzip",
+    "tee","xargs","printf","whoami","id","uname","truncate","mktemp","expr","basename","dirname",
+    "fold","nl","rev","od","hexdump","cksum","comm","join","paste","split","tac","timeout","yes","true","false",
+];
+
+fn find_proot() -> Option<PathBuf> {
+    if let Ok(raw) = std::env::var("ACUMEN2_PROOT_BIN") {
+        let p = PathBuf::from(raw);
+        if p.is_file() { return Some(p); }
+    }
+    if let Ok(prefix) = std::env::var("PREFIX") {
+        let p = PathBuf::from(prefix).join("bin/proot");
+        if p.is_file() { return Some(p); }
+    }
+    let fallback = PathBuf::from("/data/data/com.termux/files/usr/bin/proot");
+    if fallback.is_file() { return Some(fallback); }
+    None
+}
+
+fn ensure_sandbox(ctx: &PluginContext) -> Result<(PathBuf, PathBuf), String> {
+    let root = ctx.data_dir().join("sandbox/root");
+    for dir in ["bin", "work", "tmp", "dev"] {
+        std::fs::create_dir_all(root.join(dir)).map_err(|e| format!("建沙箱目录失败：{e}"))?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let toybox = root.join("bin/toybox");
+        let need_copy = toybox.metadata().map(|m| m.len() < 100_000).unwrap_or(true);
+        if need_copy {
+            let system = PathBuf::from("/system/bin/toybox");
+            let bytes = std::fs::read(&system).map_err(|e| format!("读取 /system/bin/toybox 失败：{e}"))?;
+            std::fs::write(&toybox, bytes).map_err(|e| format!("复制 toybox 失败：{e}"))?;
+            let _ = std::fs::set_permissions(&toybox, std::fs::Permissions::from_mode(0o755));
+        }
+        for applet in TERMINAL_APPLETS {
+            let path = root.join("bin").join(applet);
+            if path.exists() { continue; }
+            let body = format!("#!/system/bin/sh\nexec /bin/toybox {} \"$@\"\n", applet);
+            std::fs::write(&path, body).map_err(|e| format!("创建沙箱命令 {applet} 失败：{e}"))?;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+        }
+        let sh = root.join("bin/sh");
+        if !sh.exists() {
+            let _ = std::fs::write(&sh, "#!/system/bin/sh\nexec /system/bin/sh \"$@\"\n");
+            let _ = std::fs::set_permissions(&sh, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+    let workspace = workspace_root(ctx)?;
+    Ok((root, workspace))
+}
+
+fn clean_tmp(root: &Path) {
+    let tmp = root.join("tmp");
+    if let Ok(entries) = std::fs::read_dir(&tmp) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() { let _ = std::fs::remove_dir_all(path); }
+            else { let _ = std::fs::remove_file(path); }
+        }
+    }
+}
+
+async fn run_terminal(ctx: &PluginContext, args: &Value) -> Result<String, String> {
+    let raw_cfg = ctx.config();
+    if raw_cfg.get("terminal_enabled").and_then(Value::as_bool) == Some(false) {
+        return Err("终端沙箱已关闭（配置 terminal_enabled）".into());
+    }
+    let timeout_secs = raw_cfg.get("terminal_timeout_seconds").and_then(Value::as_u64).unwrap_or(10).clamp(3, 60);
+    let command = args.get("command").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    if command.is_empty() { return Err("command 不能为空".into()); }
+    if command.chars().count() > 4000 { return Err("command 超过 4000 字".into()); }
+    let proot = find_proot().ok_or("宿主机缺少 proot，终端沙箱不可用（拒绝无沙箱执行）")?;
+    let (root, workspace) = ensure_sandbox(ctx)?;
+    clean_tmp(&root);
+    let mut cmd = tokio::process::Command::new(&proot);
+    cmd.arg("-r").arg(&root)
+        .arg("-b").arg("/system:/system")
+        .arg("-b").arg("/apex:/apex")
+        .arg("-b").arg(format!("{}:/work", workspace.display()))
+        .arg("-b").arg(format!("{}:/tmp", root.join("tmp").display()))
+        .arg("-b").arg("/dev/null:/dev/null")
+        .arg("-b").arg("/dev/zero:/dev/zero")
+        .arg("-b").arg("/dev/urandom:/dev/urandom")
+        .arg("-w").arg("/work")
+        .arg("/system/bin/sh").arg("-c").arg(&command)
+        .env_clear()
+        .env("PATH", "/bin")
+        .env("HOME", "/work")
+        .env("TMPDIR", "/tmp")
+        .env("LANG", "C")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let result = tokio::time::timeout(Duration::from_secs(timeout_secs), cmd.output()).await;
+    let output = match result {
+        Ok(Ok(out)) => out,
+        Ok(Err(error)) => return Err(format!("启动终端沙箱失败：{error}")),
+        Err(_) => return Err(format!("终端命令超过 {timeout_secs} 秒，已终止")),
+    };
+    let clean = |bytes: &[u8]| -> String {
+        String::from_utf8_lossy(bytes).lines()
+            .filter(|line| !line.contains("/linkerconfig/ld.config.txt") && !line.starts_with("WARNING: linker:") && !line.starts_with("linker: Warning:"))
+            .collect::<Vec<_>>().join("\n")
+    };
+    let mut text = clean(&output.stdout);
+    let err = clean(&output.stderr);
+    if !err.trim().is_empty() {
+        if !text.is_empty() { text.push('\n'); }
+        text.push_str("[stderr]\n");
+        text.push_str(&err);
+    }
+    let code = output.status.code().unwrap_or(-1);
+    let mut report = format!("退出码 {code}\n{}", text.trim_end());
+    if report.chars().count() > 24_000 {
+        report = report.chars().take(24_000).collect::<String>() + "\n...（输出过长，已截断）";
+    }
+    Ok(report)
+}
+
+pub async fn execute(ctx: &PluginContext, name: &str, args: &Value) -> Result<String, String> {
     let root = workspace_root(ctx)?;
     match name {
         "list_dir" => list(&root, args),
         "read_file" => read(&root, args),
         "write_file" => write(&root, args),
+        "run_terminal" => run_terminal(ctx, args).await,
         other => Err(format!("未知文件工具：{other}")),
     }
 }

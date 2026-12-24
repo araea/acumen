@@ -253,7 +253,8 @@ impl SatoriManager {
         let part = reqwest::multipart::Part::bytes(bytes).file_name(name.to_string()).mime_str(mime)
             .map_err(|e| SatoriError { message: format!("bad mime: {e}"), ambiguous: false })?;
         let form = reqwest::multipart::Form::new().part("file", part);
-        let response = tokio::time::timeout(Duration::from_secs(60), self.post_request(&conn, "upload.create").multipart(form).send()).await;
+        let upload_secs = std::env::var("ACUMEN2_UPLOAD_TIMEOUT_SECS").ok().and_then(|v| v.parse::<u64>().ok()).map(|v| v.clamp(30, 1200)).unwrap_or(300);
+        let response = tokio::time::timeout(Duration::from_secs(upload_secs), self.post_request(&conn, "upload.create").multipart(form).send()).await;
         let response = match response {
             Ok(Ok(r)) => r,
             Ok(Err(e)) => return Err(SatoriError { message: format!("upload.create failed: {e}"), ambiguous: !e.is_connect() }),

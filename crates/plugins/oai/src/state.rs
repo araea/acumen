@@ -24,6 +24,7 @@ pub struct ChatMessage {
     pub role: String,
     pub content: String,
     pub images: Vec<String>,
+    pub files: Vec<String>,
     pub timestamp: i64,
     pub work: String,
     pub from: String,
@@ -36,6 +37,7 @@ impl ChatMessage {
             role: role.to_string(),
             content: content.to_string(),
             images: Vec::new(),
+            files: Vec::new(),
             timestamp: chrono::Utc::now().timestamp(),
             work: String::new(),
             from: from.to_string(),
@@ -149,6 +151,29 @@ pub struct Provider {
 }
 
 #[derive(Debug, Clone)]
+pub struct DeepSeekCfg {
+    pub enabled: bool,
+    pub asr: bool,
+    pub tts: String,
+    pub voice_id: String,
+    pub tts_stream: bool,
+    pub official_base: String,
+}
+
+impl Default for DeepSeekCfg {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            asr: true,
+            tts: "keyword".into(),
+            voice_id: "stella".into(),
+            tts_stream: false,
+            official_base: "https://api.deepseek.com".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct OaiCfg {
     pub enabled: bool,
     pub agent_default_model: String,
@@ -166,6 +191,18 @@ pub struct OaiCfg {
     pub chat_max_messages: u32,
     pub chat_max_searches: u32,
     pub chat_max_images: u32,
+    pub image_models: Vec<String>,
+    pub music_models: Vec<String>,
+    pub music_version: String,
+    pub music_send: String,
+    pub video_models: Vec<String>,
+    pub video_seconds: u32,
+    pub video_send: String,
+    pub media_timeout_seconds: u64,
+    pub deepseek: DeepSeekCfg,
+    pub terminal_enabled: bool,
+    pub terminal_timeout_seconds: u64,
+    pub attachment_inbox: bool,
 }
 
 impl Default for OaiCfg {
@@ -187,6 +224,18 @@ impl Default for OaiCfg {
             chat_max_messages: 6,
             chat_max_searches: 3,
             chat_max_images: 2,
+            image_models: vec!["gpt-image", "dall-e", "flux", "seedream", "imagen", "gemini-2.5-flash-image", "qwen-image"].into_iter().map(str::to_string).collect(),
+            music_models: vec!["suno", "chirp", "musicgen"].into_iter().map(str::to_string).collect(),
+            music_version: "chirp-v5".into(),
+            music_send: "both".into(),
+            video_models: vec!["sora", "veo", "kling", "hailuo", "seedance"].into_iter().map(str::to_string).collect(),
+            video_seconds: 5,
+            video_send: "both".into(),
+            media_timeout_seconds: 900,
+            deepseek: DeepSeekCfg::default(),
+            terminal_enabled: true,
+            terminal_timeout_seconds: 10,
+            attachment_inbox: true,
         }
     }
 }
@@ -223,6 +272,28 @@ impl OaiCfg {
             if let Some(n) = chat.get("max_messages").and_then(Value::as_u64) { cfg.chat_max_messages = n as u32; }
             if let Some(n) = chat.get("max_searches").and_then(Value::as_u64) { cfg.chat_max_searches = n as u32; }
             if let Some(n) = chat.get("max_images").and_then(Value::as_u64) { cfg.chat_max_images = n as u32; }
+        }
+        let list = |key: &str| -> Option<Vec<String>> {
+            v.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string).collect())
+        };
+        if let Some(items) = list("image_models") { if !items.is_empty() { cfg.image_models = items; } }
+        if let Some(items) = list("music_models") { if !items.is_empty() { cfg.music_models = items; } }
+        if let Some(items) = list("video_models") { if !items.is_empty() { cfg.video_models = items; } }
+        if let Some(s) = v.get("music_version").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { cfg.music_version = s.trim().to_string(); }
+        if let Some(s) = v.get("music_send").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { cfg.music_send = s.trim().to_string(); }
+        if let Some(s) = v.get("video_send").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { cfg.video_send = s.trim().to_string(); }
+        if let Some(n) = v.get("video_seconds").and_then(Value::as_u64) { cfg.video_seconds = n.clamp(1, 30) as u32; }
+        if let Some(n) = v.get("media_timeout_seconds").and_then(Value::as_u64) { cfg.media_timeout_seconds = n.clamp(60, 3600); }
+        if let Some(b) = v.get("terminal_enabled").and_then(Value::as_bool) { cfg.terminal_enabled = b; }
+        if let Some(n) = v.get("terminal_timeout_seconds").and_then(Value::as_u64) { cfg.terminal_timeout_seconds = n.clamp(3, 60); }
+        if let Some(b) = v.get("attachment_inbox").and_then(Value::as_bool) { cfg.attachment_inbox = b; }
+        if let Some(deep) = v.get("deepseek").and_then(Value::as_object) {
+            if let Some(b) = deep.get("enabled").and_then(Value::as_bool) { cfg.deepseek.enabled = b; }
+            if let Some(b) = deep.get("asr").and_then(Value::as_bool) { cfg.deepseek.asr = b; }
+            if let Some(s) = deep.get("tts").and_then(Value::as_str) { cfg.deepseek.tts = s.to_string(); }
+            if let Some(s) = deep.get("voice_id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { cfg.deepseek.voice_id = s.trim().to_string(); }
+            if let Some(b) = deep.get("tts_stream").and_then(Value::as_bool) { cfg.deepseek.tts_stream = b; }
+            if let Some(s) = deep.get("official_base").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { cfg.deepseek.official_base = s.trim().trim_end_matches('/').to_string(); }
         }
         cfg
     }

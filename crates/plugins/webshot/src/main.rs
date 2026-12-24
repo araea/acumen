@@ -207,7 +207,7 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<
         let params = json!({
             "url": url, "width": width, "height": height_floor, "min_height": height_floor,
             "max_height": max_h, "scale": scale, "path": rel, "timeout_ms": timeout_secs * 1000,
-            "full_page": true,
+            "full_page": true, "gaps": true,
         });
         match ctx.call_timeout("screenshot", params, timeout_secs * 1000 + 8000).await {
             Ok(shot) if shot.get("ok").and_then(Value::as_bool) == Some(true) => {
@@ -221,18 +221,26 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<
                 let full = image::load_from_memory(&raw_data).map_err(|e| format!("解码整页截图失败：{e}"))?;
                 let img_w = full.width();
                 let img_h = full.height();
-                let slice_px = if slice_h > 0 { (slice_h as f64 * scale).round().max(1.0) as u32 } else { 0 };
+                let gaps: Vec<(f64, f64)> = shot.get("gaps").and_then(Value::as_array).map(|rows| rows.iter().filter_map(|row| {
+                    let a = row.get(0)?.as_f64()?;
+                    let b = row.get(1)?.as_f64()?;
+                    Some((a, b))
+                }).collect()).unwrap_or_default();
+                let scale_f = scale.max(1.0);
+                let total_css = f64::from(img_h) / scale_f;
+                let target_css = f64::from(slice_h);
                 let max_slices = 8usize;
+                let snippet_height = slice_h.saturating_mul(scale_f.round().max(1.0) as u32);
                 let mut spans: Vec<(u32, u32)> = Vec::new();
-                if slice_px > 0 && img_h > slice_px {
-                    let needed = (img_h + slice_px - 1) / slice_px;
-                    let effective = if needed as usize > max_slices { ((img_h as f64) / max_slices as f64).ceil() as u32 } else { slice_px };
-                    let mut top = 0u32;
-                    while top < img_h {
-                        let bottom = (top + effective).min(img_h);
-                        spans.push((top, bottom));
-                        top = bottom;
+                if slice_h > 0 && img_h > snippet_height {
+                    let needed = (total_css / target_css).ceil() as usize;
+                    let adjusted = if needed > max_slices { (total_css / max_slices as f64).ceil().max(1.0) } else { target_css };
+                    for (top_css, bottom_css) in plan_slices(total_css, adjusted, &gaps) {
+                        let top = (top_css * scale_f).round().clamp(0.0, f64::from(img_h)) as u32;
+                        let bottom = (bottom_css * scale_f).round().clamp(0.0, f64::from(img_h)) as u32;
+                        if bottom > top { spans.push((top, bottom)); }
                     }
+                    if spans.is_empty() { spans.push((0, img_h)); }
                 } else {
                     spans.push((0, img_h));
                 }
@@ -272,6 +280,46 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<
     }
     ctx.send_image(&rel, "shot.png", "image/png", None, quote).await.map_err(|e| e.to_string())?;
     Ok(())
+}
+
+
+/// 把整页按目标高度切段；切点优先落在页面行盒缝隙里，避免把一行字拦腰截断。
+fn plan_slices(total: f64, target: f64, gaps: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let target = target.max(1.0);
+    if total <= target { return vec![(0.0, total)]; }
+    let parts = (total / target).ceil().max(1.0);
+    let ideal = total / parts;
+    let min_slice = (ideal * 0.6).floor();
+    let max_slice = target.ceil();
+    let mut cuts = vec![0.0_f64];
+    for i in 1..parts as usize {
+        let prev = *cuts.last().unwrap();
+        let left = (parts as usize - i) as f64;
+        let lower = (prev + min_slice).max(total - left * max_slice);
+        let upper = (prev + max_slice).min(total - left * min_slice);
+        let goal = ideal * i as f64;
+        let cut = if lower <= upper {
+            best_cut(gaps, lower, upper, goal.clamp(lower, upper))
+        } else { goal };
+        cuts.push(cut.round().clamp(prev + 1.0, total));
+    }
+    cuts.push(total);
+    cuts.windows(2).map(|pair| (pair[0], pair[1])).filter(|(a, b)| b > a).collect()
+}
+
+/// 在 [lower, upper] 里挑切点：优先缝隙，离目标越近越好，宽缝优于行距（最多抵 60px）。
+fn best_cut(gaps: &[(f64, f64)], lower: f64, upper: f64, target: f64) -> f64 {
+    let mut best: Option<(f64, f64)> = None;
+    for &(top, bottom) in gaps {
+        let (from, to) = (top.max(lower), bottom.min(upper));
+        if from > to { continue; }
+        let point = target.clamp(from, to);
+        let score = (point - target).abs() - (bottom - top).min(60.0);
+        if best.is_none_or(|(current, _)| score < current) {
+            best = Some((score, point));
+        }
+    }
+    best.map_or(target, |(_, point)| point)
 }
 
 async fn reply(ctx: &PluginContext, text: &str, quote: Option<&str>) {
@@ -361,3 +409,29 @@ impl Plugin for Webshot {
 fn main() {
     acumen_sdk::run(Webshot);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn slices_prefer_text_gaps() {
+        let gaps = vec![(1420.0, 1530.0), (2810.0, 2900.0)];
+        let spans = plan_slices(3000.0, 1700.0, &gaps);
+        assert_eq!(spans.len(), 2);
+        assert!(spans[0].1 >= 1420.0 && spans[0].1 <= 1530.0, "cut should land in first gap: {:?}", spans);
+        assert_eq!(spans[0].0, 0.0);
+        assert_eq!(spans[1].1, 3000.0);
+    }
+    #[test]
+    fn slices_fall_back_without_gaps() {
+        let spans = plan_slices(3200.0, 1800.0, &[]);
+        assert_eq!(spans.len(), 2);
+        assert!((spans[0].1 - 1600.0).abs() <= 1.0, "{:?}", spans);
+    }
+    #[test]
+    fn short_page_single_slice() {
+        let spans = plan_slices(900.0, 1800.0, &[]);
+        assert_eq!(spans, vec![(0.0, 900.0)]);
+    }
+}
+

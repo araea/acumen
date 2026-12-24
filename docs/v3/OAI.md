@@ -1,6 +1,6 @@
-# OAI 房间、收件箱与工作区文件工具
+# OAI 房间、收件箱与 AI 能力
 
-更新：2026-12-24（宿主 3.5.0 / oai 1.1.0）。实现：crates/plugins/oai、crates/host/src/console.rs、res/console-v2/app.js。
+更新：2026-12-24（宿主 3.5.2 / oai 1.2.0）。实现：crates/plugins/oai、crates/host/src/console.rs、res/console-v2/app.js。
 
 ## 控制台页面
 
@@ -26,9 +26,42 @@
 
 - 工作区固定 `<实例>/data/plugins/oai/workspace/`，参数只能是工作区相对路径；拒绝绝对路径、任何 `..`/非普通组件、已有符号链接，并对已存在父目录做 canonical 包含校验。
 - read_file 限 2 MB、拒绝含 NUL 的二进制、offset/limit 按行（最多 400 行），输出截断到 24000 字；write_file 内容≤256 KB、自动建目录、写后权限 0600；list_dir 隐藏点文件与链接、最多 200 项。
-- 文件内容是用户/模型数据；工具输出统一回模型继续推理。终端执行（shell）未提供，避免同用户权限下无法真正隔离；见 docs/v3/PROGRESS.md 缺口。
+- 文件内容是用户/模型数据；工具输出统一回模型继续推理。
+
+## 会话附件收件箱
+
+- 每条进入 OAI 房间的群/私聊消息先取回附件（16 MB/文件上限），落到 `data/plugins/oai/inbox/`，安全文件名（去路径/控制字符、重名加后缀）；最多 200 个、7 天自动清理。
+- 支持图片/mface、语音/record、文件/视频；文件名、大小与类型写入本轮提示，图片交给视觉模型直接查看，语音交给 ASR 转写，纯附件消息也可触发房间回答。
+- 收件箱仅保留本插件生成的文件，路径解析拒绝越界；控制台可查看清单并按确认文本清理。
+
+## 语音（DeepSeek 官方 ASR / TTS）
+
+- 配置 `[plugins.oai.deepseek]`（密钥只存 0600 config.json）：语音消息先调用 `/v1/tools/asr`（multipart）转写后拼入提示。
+- 回复需要朗读时调用 `/v1/tools/tts`（二进制 WAV 响应），经 FFmpeg 转 MP3，以语音气泡（`<audio>`）发送；失败回退文字并记日志。
+
+## 图片视觉、卡片图与媒体生成
+
+- 图片附件规范化为 PNG data URL，按 OpenAI 多模态 `image_url` 块发给模型（最多 4 张）。
+- 长回复超过 `plain_text_max_chars` 且开启卡片图时，用宿主 CDP 整页截图渲染 520px 石墨 M3E HTML（亮暗跟随北京时间）为 JPEG 发送；截图失败回退纯文本，不重复发送。
+- 房间绑定图像/音乐/视频模型时直接生成成品：
+  - 图像：`/images/generations`，URL 或 base64 结果落 `data/oai/out/media` 并作为图片发送。
+  - 音乐：Suno 提交 + 轮询，下载歌曲/封面，发送语音与音频文件，附曲目摘要（时长/版本/费用/歌词）。
+  - 视频：视频任务提交 + 轮询，下载后以视频气泡与群文件发送，附摘要。
+- 配置项：`image_models / image_enabled / image_scale`、`music_models / music_version / music_send`、`video_models / video_seconds / video_send`、`media_timeout_seconds`。
+
+## proot 沙箱终端
+
+- `run_terminal` 仅 full 档且发送者在 admins 中可用；`terminal_enabled` 默认开启，`terminal_timeout_seconds` 3-60 秒。
+- 沙箱根 `data/oai/sandbox/root`：自动放置 toybox 与 50+ applet 包装脚本，绑定只读 `/system`、`/apex`，私有 `/work` 与 `/tmp`，`/dev/null` 等设备；清空环境变量（`HOME=/work`、`TMPDIR=/tmp`），不暴露宿主家目录、配置、令牌与实例数据；输出截断 24K 字符、过滤 linker 警告。
+- 非管理员或未配置 admins 时上述工具完全不提供（模型看不到定义，直接调用返回未知工具）。
+
+## 宿主配套能力
+
+- `http_request` 单次响应上限提高到 16 MiB，支持 `body_base64` 上传与 `response_base64` 返回二进制，供 ASR/TTS/媒体下载使用。
+- `send_file` 支持 `audio: true` 生成语音气泡；单文件上限可配 `ACUMEN2_SEND_FILE_MAX_MB`（默认 512 MiB，范围 64-1024），Satori 上传超时 `ACUMEN2_UPLOAD_TIMEOUT_SECS`（默认 300 秒，30-1200）。
 
 ## 验收
 
-- tests/v3_console.py：gallery API 11 项、OAI 房间/收件箱 API 18 项、ui_oai_e2e 6 项（分区、新建、历史、收件箱、删除）。
-- tests/v3_tools.py：local_write_end_to_end / local_read_end_to_end / local_path_escape_rejected / local_tools_admin_only。
+- tests/v3_oai_ext.py（12 项）：附件收件箱落盘与面板可见、图片视觉块、语音 ASR 转写、TTS 语音气泡、长回复卡片图、proot 沙箱执行与隐藏宿主文件、非管理员无终端、图像生成、Suno 音乐生成、视频生成。
+- tests/v3_tools.py（13 项）：工作区文件工具端到端、路径逃逸拒绝、非管理员不可用、搜索/网页工具与限额。
+- tests/v3_plugins.py（238 项）：房间命令、历史、配置、供应商与既有插件全量回归。

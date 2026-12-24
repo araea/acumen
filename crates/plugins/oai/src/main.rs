@@ -4,9 +4,13 @@ use serde_json::{json, Value};
 use crate::parser::{Action, Global, RoomCmd};
 use crate::state::{Agent, ChatMessage, OaiCfg, StoredConfig};
 
+mod attachments;
+mod card;
 mod local;
+mod media;
 mod parser;
 mod search;
+mod speech;
 mod state;
 
 async fn reply(ctx: &PluginContext, event: &EventEnvelope, text: &str) {
@@ -50,7 +54,7 @@ async fn handle_help(ctx: &PluginContext, event: &EventEnvelope) {
         "建房：##名称 (描述) [模型] [提示词]；删房：-#名称".into(),
         "接入：oai <地址> <密钥>（默认接口）；oai <供应商> <密钥>；oai <供应商> <地址> <密钥>；oai <供应商> 清除；oai 用 <模型>".into(),
         "清空：-* 清空公共历史；-*! 清空全部历史".into(),
-        "说明：工具档位 off 无工具，web 可联网搜索与读取网页（模型自动调用），full 同含联网，配置了 admins 的号主还能让模型读写房间工作区文件（list_dir/read_file/write_file，data/oai/workspace）；终端/图像/语音等未迁能力见 docs/v3/PROGRESS.md。".into(),
+        "说明：工具档位 off 无工具，web 可联网搜索与读取网页（模型自动调用），full 同含联网，配置了 admins 的号主还能让模型读写房间工作区文件（list_dir/read_file/write_file，data/oai/workspace）并在 proot 沙箱执行终端命令（run_terminal）；图片会被视觉模型直接查看，发语音自动转写，长回复与图片/音乐/视频生成按配置出成品。".into(),
     ];
     if !cfg.providers.is_empty() {
         let names: Vec<String> = cfg.providers.keys().cloned().collect();
@@ -251,6 +255,12 @@ fn room_job_key(agent: &str, private: bool, user_id: &str) -> String {
     }
 }
 
+fn has_attachment_segments(event: &EventEnvelope) -> bool {
+    event.segments.as_array().is_some_and(|items| items.iter().any(|seg| {
+        matches!(seg.get("type").and_then(Value::as_str), Some("image" | "mface" | "record" | "audio" | "file" | "video"))
+    }))
+}
+
 async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
     let cfg = OaiCfg::from_value(&ctx.config());
     let user_id = event.user_id.clone();
@@ -291,7 +301,7 @@ async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
         let mut chat_prompt: Option<String> = None;
         match &cmd.action {
             Action::Chat => {
-                if cmd.args.trim().is_empty() {
+                if cmd.args.trim().is_empty() && !has_attachment_segments(event) {
                     result_text = Some(format!("用法：{} <内容>（当前模型：{}）", agent.name, if agent.model.is_empty() { "默认".to_string() } else { agent.model.clone() }));
                 } else {
                     chat_prompt = Some(cmd.args.trim().to_string());
@@ -489,8 +499,9 @@ fn chat_submit_lock() -> &'static tokio::sync::Mutex<()> {
 }
 
 async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, agent_snapshot: &Agent, private: bool, prompt: &str, user_id: &str, temp_mode: bool) {
-    let _guard = chat_submit_lock().lock().await;
     let regenerate = prompt == "__REGENERATE__";
+    let captured = if regenerate { attachments::Captured::default() } else { attachments::capture(ctx, event, cfg.attachment_inbox).await };
+    let _guard = chat_submit_lock().lock().await;
     if cfg.agent_owner_only && agent_snapshot.tools == "full" && !cfg.admins.iter().any(|a| a == user_id) {
         reply(ctx, event, "这间房是全量档，只对号主开放。").await;
         return;
@@ -515,6 +526,23 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
         }
     }
     let default_model = state::effective_default_model(cfg, &stored_now);
+    if !captured.is_empty() {
+        let mut extra = captured.describe();
+        for name in &captured.records {
+            match speech::transcribe_file(ctx, cfg, &stored_now, name).await {
+                Ok(text) => extra.push_str(&format!("\n[语音转写：{text}]")),
+                Err(error) => ctx.log("info", &format!("oai asr skipped {name}: {error}")),
+            }
+        }
+        if !extra.trim().is_empty() {
+            if effective_prompt.trim().is_empty() {
+                effective_prompt = extra.trim_start_matches('\n').to_string();
+            } else {
+                effective_prompt.push_str(&extra);
+            }
+        }
+    }
+    let effective_model = if agent.model.trim().is_empty() { default_model.clone() } else { agent.model.clone() };
     let thinking = agent.effective_thinking(&default_model, &cfg.agent_default_thinking);
     let history = agent.history(private, user_id).to_vec();
     let current_user = if regenerate {
@@ -549,9 +577,12 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
         "private": private,
         "user_id": user_id,
         "messages": messages,
-        "model": agent.model,
+        "model": effective_model,
         "thinking": thinking,
         "current_user": current_user,
+        "images": captured.images.clone(),
+        "attachment_files": captured.files.clone(),
+        "attachment_records": captured.records.clone(),
         "regenerate": regenerate,
         "temp_mode": temp_mode,
         "event_id": event.event_id,
@@ -587,6 +618,8 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
                         let mut msg = ChatMessage::new("user", &current_user, user_id);
                         msg.note = job_id.clone();
                         msg.work = job_id;
+                        msg.images = captured.images.clone();
+                        msg.files = captured.files.iter().chain(captured.records.iter()).cloned().collect();
                         hist.push(msg);
                         if hist.len() > 100 {
                             let drain = hist.len() - 100;
@@ -607,12 +640,57 @@ fn job_str<'a>(payload: &'a Value, key: &str) -> &'a str {
     payload.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
+fn save_assistant_history(ctx: &PluginContext, agent_name: &str, private: bool, user_id: &str, job_id: &str, regenerate: bool, text: &str) {
+    let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let mut current = state::load(ctx);
+    if let Some(target) = current.agents.iter_mut().find(|a| a.name.eq_ignore_ascii_case(agent_name)) {
+        let hist = target.history_mut(private, user_id);
+        if regenerate {
+            while hist.last().is_some_and(|m| m.role == "assistant") { hist.pop(); }
+        }
+        if !hist.iter().any(|m| m.role == "assistant" && m.note == job_id) {
+            let mut msg = ChatMessage::new("assistant", text, "");
+            msg.note = job_id.to_string();
+            msg.work = job_id.to_string();
+            hist.push(msg);
+            if hist.len() > 100 { let drain = hist.len() - 100; hist.drain(0..drain); }
+        }
+        let _ = state::save(ctx, &current);
+    }
+}
+
+async fn deliver_job_error(ctx: &PluginContext, job: &acumen_sdk::JobEnvelope, reply_to: Option<&str>, error: String) -> Result<Value, ProtoError> {
+    let delivery = ctx.call_timeout("send_message", json!({
+        "text": format!("❌ {error}"),
+        "reply_to": reply_to,
+        "op_id": format!("job:{}:error", job.id),
+    }), 25_000).await;
+    match delivery {
+        Ok(_) => Ok(json!({"error": error})),
+        Err(err) if err.code == "send_unknown" => Ok(json!({"error": error, "delivery": "unknown"})),
+        Err(err) if err.code == "job_cancelled" || err.code == "job_expired" || err.code == "stale_token" => {
+            Err(ProtoError::new("cancelled", err.to_string()))
+        }
+        Err(err) => Err(ProtoError::retryable("send_failed", err.to_string())),
+    }
+}
+
 pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvelope) -> Result<Value, ProtoError> {
     let payload = &job.payload;
     let agent_name = job_str(payload, "agent").to_string();
     let private = payload.get("private").and_then(Value::as_bool).unwrap_or(false);
     let user_id = job_str(payload, "user_id").to_string();
-    let model = job_str(payload, "model").to_string();
+    let oai_config_value = ctx.config();
+    let cfg = OaiCfg::from_value(&oai_config_value);
+    let stored = { let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) };
+    let model = {
+        let raw = job_str(payload, "model").trim().to_string();
+        if raw.is_empty() {
+            let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let latest = state::load(ctx);
+            state::effective_default_model(&cfg, &latest)
+        } else { raw }
+    };
     let thinking = payload.get("thinking").and_then(Value::as_str).map(str::to_string);
     let regenerate = payload.get("regenerate").and_then(Value::as_bool).unwrap_or(false);
     let temp_mode = payload.get("temp_mode").and_then(Value::as_bool).unwrap_or(false);
@@ -620,12 +698,55 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
     let messages = payload.get("messages").cloned().unwrap_or_else(|| json!([]));
     let reply_to = payload.get("reply_to").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     let tools_level = job_str(payload, "tools").to_string();
-    let oai_config_value = ctx.config();
+    let trigger_text = payload.get("event_text").and_then(Value::as_str).unwrap_or(&current_user).to_string();
+    let is_image = media::is_image_model(&model, &cfg);
+    let is_music = !is_image && media::is_music_model(&model, &cfg);
+    let is_video = !is_image && !is_music && media::is_video_model(&model, &cfg);
+    if is_image || is_music || is_video {
+        let system_prompt = messages.as_array().and_then(|arr| arr.iter().find(|m| m.get("role").and_then(Value::as_str) == Some("system")))
+            .and_then(|m| m.get("content")).and_then(Value::as_str).unwrap_or("").to_string();
+        let mut full_prompt = String::new();
+        if !system_prompt.trim().is_empty() { full_prompt.push_str(system_prompt.trim()); full_prompt.push_str("\n"); }
+        full_prompt.push_str(&current_user);
+        let result = if is_image {
+            media::generate_image(ctx, &cfg, &stored, &model, &full_prompt, reply_to.as_deref(), &job.id).await
+        } else if is_music {
+            media::generate_music(ctx, &cfg, &stored, &model, &full_prompt, reply_to.as_deref(), &job.id).await
+        } else {
+            media::generate_video(ctx, &cfg, &stored, &model, &full_prompt, reply_to.as_deref(), &job.id).await
+        };
+        return match result {
+            Ok(history_text) => {
+                if !temp_mode { save_assistant_history(ctx, &agent_name, private, &user_id, &job.id, regenerate, &history_text); }
+                Ok(json!({"media": if is_image { "image" } else if is_music { "music" } else { "video" }, "text_chars": history_text.chars().count()}))
+            }
+            Err(error) => {
+                if ctx.is_cancelled() { return Err(ProtoError::new("cancelled", "cancelled during media generation")); }
+                deliver_job_error(ctx, job, reply_to.as_deref(), error).await
+            }
+        };
+    }
     let search_cfg = search::SearchConfig::from_oai_config(&oai_config_value);
     let use_web = search_cfg.enabled && matches!(tools_level.as_str(), "web" | "full") && ctx.has_permission("network");
     let local_tools = payload.get("local_tools").and_then(Value::as_bool).unwrap_or(false) && tools_level == "full";
     let use_tools = use_web || local_tools;
     let mut conversation = messages.as_array().cloned().unwrap_or_default();
+    let image_names: Vec<String> = payload.get("images").and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    if !image_names.is_empty() {
+        let mut parts: Vec<Value> = vec![json!({"type": "text", "text": current_user.clone()})];
+        for name in image_names.iter().take(4) {
+            match speech::normalize_image_to_data_url(ctx, name) {
+                Ok(data_url) => parts.push(json!({"type": "image_url", "image_url": {"url": data_url}})),
+                Err(error) => ctx.log("info", &format!("oai image not decodable: {name}: {error}")),
+            }
+        }
+        if parts.len() > 1 {
+            if let Some(last) = conversation.iter_mut().rev().find(|m| m.get("role").and_then(Value::as_str) == Some("user")) {
+                last["content"] = json!(parts);
+            }
+        }
+    }
     let mut tool_session = search::Session::new(&search_cfg);
     let mut final_text: Option<String> = None;
     let mut first_error: Option<String> = None;
@@ -635,7 +756,7 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
             if let Some(arr) = search::tool_definitions().as_array() { out.extend(arr.iter().cloned()); }
         }
         if local_tools {
-            if let Some(arr) = local::definitions().as_array() { out.extend(arr.iter().cloned()); }
+            if let Some(arr) = local::definitions(cfg.terminal_enabled).as_array() { out.extend(arr.iter().cloned()); }
         }
     }
     let max_steps = 6u32;
@@ -712,7 +833,7 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
                     let offset = args.get("offset").and_then(Value::as_u64).map(|n| n as usize);
                     search::web_fetch(ctx, &oai_config_value, &mut tool_session, url, offset).await
                 }
-                "list_dir" | "read_file" | "write_file" if local_tools => local::execute(ctx, name, &args),
+                "list_dir" | "read_file" | "write_file" | "run_terminal" if local_tools => local::execute(ctx, name, &args).await,
                 other => Err(format!("未知工具：{other}")),
             };
             let content = match result {
@@ -750,44 +871,84 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
         return Ok(json!({"empty": true}));
     }
     // 发送前保存历史（以 job id 去重，重试/恢复不重复写入）；紧接着用同一 op_id 发送，宿主保证至多一次副作用。
-    if !temp_mode {
-        let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
-        let mut current = state::load(ctx);
-        if let Some(target) = current.agents.iter_mut().find(|a| a.name.eq_ignore_ascii_case(&agent_name)) {
-            let hist = target.history_mut(private, &user_id);
-            let already = hist.iter().any(|m| m.role == "assistant" && m.note == job.id);
-            if !already {
-                if regenerate {
-                    while hist.last().is_some_and(|m| m.role == "assistant") { hist.pop(); }
+    if !temp_mode { save_assistant_history(ctx, &agent_name, private, &user_id, &job.id, regenerate, &text); }
+    // 长回复按配置渲染成卡片图；出图成功只发图不补等价文本，失败回退文字。
+    let mut card_sent = false;
+    if card::should_render(cfg.image_enabled, &text, cfg.plain_text_max_chars) && ctx.has_permission("screenshot") {
+        let footer = if cfg.show_trace_footer {
+            let elapsed = (chrono::Utc::now().timestamp_millis() - job.created_at as i64).max(0);
+            format!("模型 {} · {} ms", model, elapsed)
+        } else { String::new() };
+        match card::render(ctx, &agent_name, &text, &footer, cfg.image_scale, &job.id).await {
+            Ok(rel) => {
+                let cleanup_rel = rel.clone();
+                let send = ctx.call_timeout("send_file", json!({
+                    "path": rel,
+                    "name": format!("{}.jpg", agent_name.chars().take(20).collect::<String>()),
+                    "mime": "image/jpeg",
+                    "image": true,
+                    "reply_to": reply_to,
+                    "op_id": format!("job:{}:card", job.id),
+                }), 30_000).await;
+                let _ = std::fs::remove_file(ctx.data_dir().join(&cleanup_rel));
+                match send {
+                    Ok(_) => { card_sent = true; }
+                    Err(error) if error.code == "send_unknown" => return Ok(json!({"delivery": "unknown"})),
+                    Err(error) if error.code == "job_cancelled" || error.code == "job_expired" || error.code == "stale_token" => {
+                        return Err(ProtoError::new("cancelled", error.to_string()));
+                    }
+                    Err(error) => ctx.log("warn", &format!("oai card send failed: {}", error.message)),
                 }
-                if !regenerate && !hist.iter().any(|m| m.role == "user" && m.note == job.id) {
-                    let _ = &current_user;
-                }
-                let mut msg = ChatMessage::new("assistant", &text, "");
-                msg.note = job.id.clone();
-                msg.work = job.id.clone();
-                hist.push(msg);
-                if hist.len() > 100 {
-                    let drain = hist.len() - 100;
-                    hist.drain(0..drain);
-                }
-                let _ = state::save(ctx, &current);
             }
+            Err(error) => ctx.log("warn", &format!("oai card render failed, fallback text: {error}")),
         }
     }
-    match ctx.call_timeout("send_message", json!({
-        "text": text,
-        "reply_to": reply_to,
-        "op_id": format!("job:{}", job.id),
-    }), 25_000).await {
-        Ok(_) => Ok(json!({"text_chars": text.chars().count()})),
-        Err(error) if error.code == "send_unknown" => Ok(json!({"delivery": "unknown"})),
-        Err(error) if error.code == "job_cancelled" || error.code == "job_expired" || error.code == "stale_token" => {
-            // 结果已过期，丢弃；宿主会按取消/过期结算。
-            Err(ProtoError::new("cancelled", error.to_string()))
+    if !card_sent {
+        match ctx.call_timeout("send_message", json!({
+            "text": text,
+            "reply_to": reply_to,
+            "op_id": format!("job:{}", job.id),
+        }), 25_000).await {
+            Ok(_) => {}
+            Err(error) if error.code == "send_unknown" => return Ok(json!({"delivery": "unknown"})),
+            Err(error) if error.code == "job_cancelled" || error.code == "job_expired" || error.code == "stale_token" => {
+                return Err(ProtoError::new("cancelled", error.to_string()));
+            }
+            Err(error) => return Err(ProtoError::retryable("send_failed", error.to_string())),
         }
-        Err(error) => Err(ProtoError::retryable("send_failed", error.to_string())),
     }
+    // 语音回复（keyword/always）：合成 WAV → 转 MP3 → 以语音气泡单独发一条。
+    if speech::wants_tts(&cfg.deepseek, &trigger_text) {
+        match speech::synthesize_wav(ctx, &cfg, &stored, &text).await {
+            Ok(wav) => match speech::wav_to_mp3(ctx, &wav, &job.id).await {
+                Ok((rel, bytes)) => {
+                    let dest = ctx.data_dir().join(&rel);
+                    if let Some(parent) = dest.parent() { let _ = std::fs::create_dir_all(parent); }
+                    match std::fs::write(&dest, &bytes) {
+                        Ok(()) => {
+                            let send = ctx.call_timeout("send_file", json!({
+                                "path": rel, "name": "voice.mp3", "mime": "audio/mpeg", "audio": true,
+                                "op_id": format!("job:{}:tts", job.id),
+                            }), 30_000).await;
+                            let _ = std::fs::remove_file(&dest);
+                            match send {
+                                Ok(_) => {}
+                                Err(error) if error.code == "send_unknown" => return Ok(json!({"delivery": "unknown"})),
+                                Err(error) if error.code == "job_cancelled" || error.code == "job_expired" || error.code == "stale_token" => {
+                                    return Err(ProtoError::new("cancelled", error.to_string()));
+                                }
+                                Err(error) => ctx.log("warn", &format!("oai tts send failed: {}", error.message)),
+                            }
+                        }
+                        Err(error) => ctx.log("warn", &format!("oai tts write failed: {error}")),
+                    }
+                }
+                Err(error) => ctx.log("warn", &format!("oai tts convert failed: {error}")),
+            },
+            Err(error) => ctx.log("info", &format!("oai tts skipped: {error}")),
+        }
+    }
+    Ok(json!({"text_chars": text.chars().count(), "card": card_sent}))
 }
 
 fn room_summary(a: &Agent, default_model: &str) -> Value {
@@ -833,7 +994,7 @@ fn inbox_files(ctx: &PluginContext) -> Vec<Value> {
 
 fn message_value(m: &ChatMessage) -> Value {
     json!({
-        "role": m.role, "content": m.content, "images": m.images,
+        "role": m.role, "content": m.content, "images": m.images, "files": m.files,
         "timestamp": m.timestamp, "from": m.from, "note": m.note, "work": m.work,
     })
 }

@@ -1,0 +1,457 @@
+//! 媒体生成房间：图像（/images/generations）、音乐（/suno/*）、视频（/video/generations）。
+//! 产物下载到 data/oai/out/media/ 后按配置以图片/语音/视频气泡或群文件发出；发送带稳定
+//! op_id，重试不重复副作用；所有外部请求限时、错误回一句原因。
+use crate::state::{self, OaiCfg, StoredConfig};
+use acumen_sdk::PluginContext;
+use base64::Engine as _;
+use serde_json::{Value, json};
+use std::time::Duration;
+
+fn slug(raw: &str, fallback: &str) -> String {
+    let mut out: String = raw.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\n' | '\r' | '\t') { '_' } else { c })
+        .filter(|c| !c.is_control()).take(40).collect();
+    out = out.trim().trim_matches('.').trim_matches('_').to_string();
+    if out.is_empty() { fallback.to_string() } else { out }
+}
+
+fn keyword_match(model: &str, keywords: &[String]) -> bool {
+    let lower = model.trim().to_ascii_lowercase();
+    keywords.iter().any(|k| {
+        let k = k.trim().to_ascii_lowercase();
+        !k.is_empty() && lower.contains(&k)
+    })
+}
+
+pub fn is_image_model(model: &str, cfg: &OaiCfg) -> bool { keyword_match(model, &cfg.image_models) }
+pub fn is_music_model(model: &str, cfg: &OaiCfg) -> bool { keyword_match(model, &cfg.music_models) }
+pub fn is_video_model(model: &str, cfg: &OaiCfg) -> bool { keyword_match(model, &cfg.video_models) }
+
+fn poll_ms() -> u64 {
+    std::env::var("ACUMEN2_OAI_MEDIA_POLL_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|v| *v >= 50).unwrap_or(5000)
+}
+
+fn api_base(endpoint_base: &str) -> String {
+    let b = endpoint_base.trim().trim_end_matches('/');
+    b.strip_suffix("/v1").unwrap_or(b).trim_end_matches('/').to_string()
+}
+
+async fn http_json(ctx: &PluginContext, method: &str, url: &str, key: &str, body: Option<&Value>, timeout_ms: u64, max_bytes: usize) -> Result<(u64, Value, String), String> {
+    let headers = json!({
+        "Content-Type": "application/json",
+        "Authorization": format!("Bearer {key}"),
+    });
+    let body_text = body.map(|b| b.to_string());
+    let resp = ctx.http_request_with_timeout(method, url, headers, body_text.as_deref(), max_bytes, timeout_ms).await
+        .map_err(|e| format!("请求 {url} 失败：{}", e.message))?;
+    let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
+    let text = resp.get("body").and_then(Value::as_str).unwrap_or("").to_string();
+    let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Ok((status, value, text))
+}
+
+fn api_error(value: &Value, raw: &str) -> String {
+    let msg = value.get("message").and_then(Value::as_str)
+        .or_else(|| value.pointer("/error/message").and_then(Value::as_str))
+        .unwrap_or("").trim();
+    if !msg.is_empty() { msg.to_string() } else { raw.chars().take(240).collect() }
+}
+
+fn parse_image_options(input: &str) -> (String, Option<String>, Option<String>) {
+    let mut words = Vec::new();
+    let mut size = None;
+    let mut quality = None;
+    let mut it = input.split_whitespace().peekable();
+    while let Some(tok) = it.next() {
+        match tok {
+            "--size" | "-s" | "尺寸" => {
+                if let Some(v) = it.peek().copied().filter(|v| {
+                    let v = v.to_ascii_lowercase();
+                    v == "auto" || v.split_once('x').is_some_and(|(a, b)| a.chars().all(|c| c.is_ascii_digit()) && b.chars().all(|c| c.is_ascii_digit()) && !a.is_empty() && !b.is_empty())
+                }) { size = Some(v.to_ascii_lowercase()); it.next(); } else { words.push(tok); }
+            }
+            "--quality" | "-q" | "画质" => {
+                if let Some(v) = it.peek().copied().filter(|v| matches!(v.to_ascii_lowercase().as_str(), "auto" | "low" | "medium" | "high")) { quality = Some(v.to_ascii_lowercase()); it.next(); } else { words.push(tok); }
+            }
+            _ => words.push(tok),
+        }
+    }
+    (words.join(" "), size, quality)
+}
+
+fn detect_mime(bytes: &[u8]) -> (&'static str, &'static str) {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { return ("png", "image/png"); }
+    if bytes.starts_with(&[0xff, 0xd8]) { return ("jpg", "image/jpeg"); }
+    if bytes.starts_with(b"GIF8") { return ("gif", "image/gif"); }
+    if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" { return ("webp", "image/webp"); }
+    ("jpg", "image/jpeg")
+}
+
+pub async fn generate_image(
+    ctx: &PluginContext, cfg: &OaiCfg, stored: &StoredConfig, model_spec: &str,
+    full_prompt: &str, reply_to: Option<&str>, job_id: &str,
+) -> Result<String, String> {
+    let endpoint = state::resolve_endpoint(ctx, cfg, stored, model_spec)?;
+    let (prompt, size, quality) = parse_image_options(full_prompt);
+    if prompt.trim().is_empty() { return Err("没说画什么，例如：画图 窗台晒太阳的橘猫".into()); }
+    let url = format!("{}/images/generations", endpoint.base.trim_end_matches('/'));
+    let mut body = json!({
+        "model": endpoint.model,
+        "prompt": prompt.trim(),
+        "n": 1,
+        "response_format": "url",
+    });
+    if let Some(size) = size { body["size"] = json!(size); }
+    if let Some(quality) = quality { body["quality"] = json!(quality); }
+    let timeout_ms = cfg.request_timeout_ms().clamp(30_000, 240_000);
+    let (status, value, raw) = http_json(ctx, "POST", &url, &endpoint.key, Some(&body), timeout_ms, 2 * 1024 * 1024).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("图像接口 HTTP {status}：{}", api_error(&value, &raw)));
+    }
+    let items = value.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+    let out_dir = ctx.data_dir().join("out/media");
+    std::fs::create_dir_all(&out_dir).map_err(|e| format!("建输出目录失败：{e}"))?;
+    let stamp = chrono::Utc::now().timestamp_millis();
+    let mut sent = 0usize;
+    for (i, item) in items.iter().take(4).enumerate() {
+        let img_url = item.get("url").and_then(Value::as_str).map(str::to_string);
+        let b64 = item.get("b64_json").and_then(Value::as_str).map(str::to_string);
+        let bytes = if let Some(b64) = b64 {
+            base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()
+        } else if let Some(img_url) = img_url {
+            if let Some(rest) = img_url.strip_prefix("data:image/") {
+                rest.split_once(',').and_then(|(_, data)| base64::engine::general_purpose::STANDARD.decode(data.trim()).ok())
+            } else {
+                let rel = format!("out/media/download-{job_id}-{i}.bin");
+                let headers = json!({ "User-Agent": "Mozilla/5.0" });
+                match ctx.http_download(&img_url, &rel, headers, 32 * 1024 * 1024).await {
+                    Ok(v) if v.get("saved").and_then(Value::as_bool) == Some(true) => {
+                        let data = std::fs::read(ctx.data_dir().join(&rel)).ok();
+                        let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+                        data
+                    }
+                    Ok(v) => { ctx.log("warn", &format!("image download failed status={}", v.get("status").and_then(Value::as_u64).unwrap_or(0))); None }
+                    Err(e) => { ctx.log("warn", &format!("image download error: {}", e.message)); None }
+                }
+            }
+        } else { None };
+        let Some(bytes) = bytes.filter(|b| b.len() >= 32 && b.len() <= 32 * 1024 * 1024) else { continue; };
+        let (ext, mime) = detect_mime(&bytes);
+        let filename = format!("img-{job_id}-{stamp}-{i}.{ext}");
+        let rel = format!("out/media/{filename}");
+        std::fs::write(ctx.data_dir().join(&rel), &bytes).map_err(|e| format!("写图片失败：{e}"))?;
+        let op_id = format!("job:{job_id}:img:{i}");
+        let params = json!({
+            "path": rel, "name": format!("画图-{stamp}-{i}.{ext}"), "mime": mime, "image": true,
+            "reply_to": if i == 0 { reply_to } else { None }, "op_id": op_id,
+        });
+        match ctx.call_timeout("send_file", params, 30_000).await {
+            Ok(_) => { sent += 1; let _ = std::fs::remove_file(ctx.data_dir().join(&rel)); }
+            Err(error) if error.code == "send_unknown" => return Ok(format!("[画图] {}", prompt.trim())),
+            Err(error) => ctx.log("warn", &format!("send image failed: {}", error.message)),
+        }
+    }
+    if sent == 0 { return Err("图像接口没有返回可用图片".into()); }
+    Ok(format!("[画图] {}", prompt.trim()))
+}
+
+#[derive(Debug, Default, Clone)]
+struct MusicOptions {
+    prompt: String, title: String, tags: String, version: String, instrumental: bool, send: Option<String>,
+}
+
+fn parse_music_options(input: &str) -> MusicOptions {
+    let mut opts = MusicOptions::default();
+    let mut words = Vec::new();
+    let mut it = input.split_whitespace().peekable();
+    while let Some(tok) = it.next() {
+        match tok.to_ascii_lowercase().as_str() {
+            "--标题" | "--title" | "--歌名" => {
+                if let Some(v) = it.next() { opts.title = v.to_string(); } else { words.push(tok); }
+            }
+            "--风格" | "--tags" | "--tag" => {
+                if let Some(v) = it.next() { opts.tags = v.to_string(); } else { words.push(tok); }
+            }
+            "--版本" | "--mv" => {
+                if let Some(v) = it.next() { opts.version = v.to_string(); } else { words.push(tok); }
+            }
+            "--纯音乐" | "--instrumental" | "--instrument" => opts.instrumental = true,
+            "--语音" | "--voice" => opts.send = Some("voice".into()),
+            "--文件" | "--群文件" | "--file" => opts.send = Some("file".into()),
+            "--都发" | "--both" => opts.send = Some("both".into()),
+            _ => words.push(tok),
+        }
+    }
+    opts.prompt = words.join(" ");
+    opts
+}
+
+fn looks_like_lyrics(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    ["[verse", "[chorus", "[bridge", "[intro", "[outro", "[pre-chorus", "[hook", "[主歌", "[副歌", "[间奏", "[尾声"]
+        .iter().any(|m| lower.contains(m))
+}
+
+fn mmss(seconds: f64) -> String { let t = seconds.max(0.0).round() as u64; format!("{}:{:02}", t / 60, t % 60) }
+
+pub async fn generate_music(
+    ctx: &PluginContext, cfg: &OaiCfg, stored: &StoredConfig, model_spec: &str,
+    full_prompt: &str, reply_to: Option<&str>, job_id: &str,
+) -> Result<String, String> {
+    let endpoint = state::resolve_endpoint(ctx, cfg, stored, model_spec)?;
+    let base = api_base(&endpoint.base);
+    let mut opts = parse_music_options(full_prompt);
+    if opts.prompt.trim().is_empty() { return Err("没说想写什么歌，例如：写歌 一首关于秋天的民谣".into()); }
+    let version = if opts.version.trim().is_empty() { cfg.music_version.trim().to_string() } else { opts.version.trim().to_string() };
+    let custom = looks_like_lyrics(&opts.prompt);
+    let submit_body = json!({
+        "prompt": if custom { opts.prompt.trim() } else { "" },
+        "tags": opts.tags.trim(),
+        "title": opts.title.trim(),
+        "mv": if version.is_empty() { "chirp-v5" } else { &version },
+        "make_instrumental": opts.instrumental,
+        "gpt_description_prompt": if custom { "" } else { opts.prompt.trim() },
+        "task_id": "", "continue_at": 0, "continue_clip_id": "", "notify_hook": "",
+    });
+    let submit_url = format!("{base}/suno/submit/music");
+    let (status, value, raw) = http_json(ctx, "POST", &submit_url, &endpoint.key, Some(&submit_body), 45_000, 512 * 1024).await?;
+    let code = value.get("code").and_then(Value::as_str).unwrap_or("");
+    if !(200..300).contains(&status) || !code.eq_ignore_ascii_case("success") {
+        return Err(format!("Suno 提交失败（HTTP {status}）：{}", api_error(&value, &raw)));
+    }
+    let data_str = |v: &Value| -> Option<String> {
+        match v {
+            Value::String(s) => Some(s.clone()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        }
+    };
+    let task_id = value.get("data").and_then(data_str).ok_or("Suno 提交成功但没返回任务 ID")?;
+    let deadline = (cfg.media_timeout_seconds.clamp(60, 3600)) as u64 * 1000;
+    let started = std::time::Instant::now();
+    let poll_url = format!("{base}/suno/fetch/{task_id}");
+    let mut clips: Vec<Value> = Vec::new();
+    let mut cost = 0.0f64;
+    loop {
+        if ctx.is_cancelled() { return Err("cancelled".into()); }
+        let (st, v, raw) = http_json(ctx, "GET", &poll_url, &endpoint.key, None, 45_000, 1024 * 1024).await?;
+        let code = v.get("code").and_then(Value::as_str).unwrap_or("");
+        if !(200..300).contains(&st) || !code.eq_ignore_ascii_case("success") {
+            return Err(format!("查询 Suno 任务失败（HTTP {st}）：{}", api_error(&v, &raw)));
+        }
+        let task = v.get("data").cloned().unwrap_or(Value::Null);
+        let status = task.get("status").and_then(Value::as_str).unwrap_or("").to_ascii_uppercase();
+        let progress = task.get("progress").and_then(Value::as_str).unwrap_or("");
+        cost = task.get("cost").and_then(Value::as_f64).unwrap_or(0.0);
+        let data_clips: Vec<Value> = task.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+        if status == "SUCCESS" || (progress.trim() == "100%" && !data_clips.is_empty()) {
+            clips = data_clips;
+            break;
+        }
+        if status == "FAILURE" {
+            let reason = task.get("fail_reason").and_then(Value::as_str).unwrap_or("Suno 任务执行失败");
+            return Err(reason.to_string());
+        }
+        if started.elapsed().as_millis() as u64 >= deadline { return Err(format!("等了太久还没出歌（任务 {task_id}）")); }
+        tokio::time::sleep(Duration::from_millis(poll_ms())).await;
+    }
+    if clips.is_empty() { return Err("Suno 任务完成但没有返回音频".into()); }
+    clips.truncate(2);
+    let title = clips.iter().find_map(|c| c.get("title").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()))
+        .unwrap_or("生成完成").to_string();
+    let base_name = slug(&title, "music");
+    let send_mode = opts.send.clone().unwrap_or_else(|| cfg.music_send.clone()).to_ascii_lowercase();
+    let want_voice = send_mode != "file" && send_mode != "文件" && send_mode != "群文件";
+    let want_file = send_mode != "voice" && send_mode != "语音";
+    let stamp = chrono::Utc::now().timestamp_millis();
+    let out_dir = ctx.data_dir().join("out/media");
+    std::fs::create_dir_all(&out_dir).map_err(|e| format!("建输出目录失败：{e}"))?;
+    let mut durations = Vec::new();
+    let mut first_lyrics = String::new();
+    let mut first_tags = String::new();
+    let mut first_version = version.clone();
+    let mut sent_any = false;
+    let mut cover_sent = false;
+    let headers = json!({ "User-Agent": "Mozilla/5.0" });
+    for (i, clip) in clips.iter().enumerate() {
+        let audio_url = clip.get("audio_url").and_then(Value::as_str).unwrap_or("").trim();
+        if audio_url.is_empty() { continue; }
+        let duration = clip.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
+        durations.push(mmss(duration));
+        if i == 0 {
+            first_lyrics = clip.get("prompt").and_then(Value::as_str).unwrap_or("").to_string();
+            first_tags = clip.get("tags").and_then(Value::as_str).unwrap_or("").to_string();
+            if let Some(v) = clip.get("major_model_version").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).or_else(|| clip.get("model_name").and_then(Value::as_str)) {
+                first_version = v.to_string();
+            }
+        }
+        let rel = format!("out/media/music-{job_id}-{stamp}-{i}.mp3");
+        match ctx.http_download(audio_url, &rel, headers.clone(), 64 * 1024 * 1024).await {
+            Ok(v) if v.get("saved").and_then(Value::as_bool) == Some(true) => {}
+            Ok(v) => { ctx.log("warn", &format!("music download failed status={}", v.get("status").and_then(Value::as_u64).unwrap_or(0))); continue; }
+            Err(e) => { ctx.log("warn", &format!("music download error: {}", e.message)); continue; }
+        }
+        let file_name = if clips.len() > 1 { format!("{base_name} {}.mp3", i + 1) } else { format!("{base_name}.mp3") };
+        if i == 0 && !cover_sent {
+            if let Some(img_url) = clip.get("image_url").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                let cover_rel = format!("out/media/music-cover-{job_id}-{stamp}.jpg");
+                if let Ok(v) = ctx.http_download(img_url, &cover_rel, headers.clone(), 16 * 1024 * 1024).await {
+                    if v.get("saved").and_then(Value::as_bool) == Some(true) {
+                        let _ = ctx.call_timeout("send_file", json!({
+                            "path": cover_rel, "name": format!("{base_name}-封面.jpg"), "mime": "image/jpeg", "image": true,
+                            "op_id": format!("job:{job_id}:music:cover"),
+                        }), 30_000).await;
+                        cover_sent = true;
+                        let _ = std::fs::remove_file(ctx.data_dir().join(&cover_rel));
+                    }
+                }
+            }
+        }
+        if want_voice {
+            let ok = ctx.call_timeout("send_file", json!({
+                "path": rel, "name": file_name, "mime": "audio/mpeg", "audio": true,
+                "op_id": format!("job:{job_id}:music:audio:{i}"),
+            }), 30_000).await.is_ok();
+            sent_any |= ok;
+        }
+        if want_file {
+            let ok = ctx.call_timeout("send_file", json!({
+                "path": rel, "name": file_name, "mime": "audio/mpeg", "audio": false,
+                "reply_to": if i == 0 { reply_to } else { None },
+                "op_id": format!("job:{job_id}:music:file:{i}"),
+            }), 30_000).await.is_ok();
+            sent_any |= ok;
+        }
+        let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+    }
+    if !sent_any { return Err("歌曲下载或发送失败".into()); }
+    let mut summary = title.clone();
+    let mut meta = if durations.len() > 1 { format!("两个版本：{}", durations.join(" / ")) } else { durations.join(" / ") };
+    if !first_version.trim().is_empty() { meta.push_str(&format!(" · Suno {}", first_version.trim())); }
+    if cost > 0.0 { meta.push_str(&format!(" · ${cost:.2}")); }
+    summary.push('\n');
+    summary.push_str(&meta);
+    let tags = first_tags.trim();
+    if !tags.is_empty() {
+        let style: String = tags.chars().take(60).collect();
+        summary.push_str("\n风格：");
+        summary.push_str(style.trim_end_matches(['，', ',', '；', ';']));
+    }
+    let lyrics: Vec<&str> = first_lyrics.lines().map(str::trim).filter(|l| !l.is_empty() && !(l.starts_with('[') && l.ends_with(']'))).take(4).collect();
+    if !lyrics.is_empty() { summary.push_str("\n\n歌词\n"); summary.push_str(&lyrics.join("\n")); }
+    let _ = ctx.call_timeout("send_message", json!({
+        "text": summary, "reply_to": reply_to, "op_id": format!("job:{job_id}:music:text"),
+    }), 25_000).await;
+    Ok(format!("[写歌] {}", summary))
+}
+
+#[derive(Debug, Default)]
+struct VideoOptions { prompt: String, seconds: Option<String>, size: Option<String>, send: Option<String> }
+
+fn parse_video_options(input: &str, default_seconds: u32) -> VideoOptions {
+    let mut opts = VideoOptions::default();
+    let mut words = Vec::new();
+    let mut it = input.split_whitespace().peekable();
+    while let Some(tok) = it.next() {
+        match tok.to_ascii_lowercase().as_str() {
+            "--秒数" | "--时长" | "--seconds" | "--duration" | "-t" => {
+                if let Some(v) = it.peek().copied().filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit())) { opts.seconds = Some(v.to_string()); it.next(); } else { words.push(tok); }
+            }
+            "--尺寸" | "--分辨率" | "--size" | "-s" => {
+                if let Some(v) = it.next() { opts.size = Some(v.to_string()); } else { words.push(tok); }
+            }
+            "--竖屏" | "--portrait" | "--vertical" => opts.size = Some("720x1280".into()),
+            "--横屏" | "--landscape" | "--horizontal" => opts.size = Some("1280x720".into()),
+            "--视频" | "--video" => opts.send = Some("video".into()),
+            "--文件" | "--群文件" | "--file" => opts.send = Some("file".into()),
+            "--都发" | "--both" => opts.send = Some("both".into()),
+            _ => words.push(tok),
+        }
+    }
+    opts.prompt = words.join(" ");
+    if opts.seconds.is_none() { opts.seconds = Some(default_seconds.to_string()); }
+    opts
+}
+
+pub async fn generate_video(
+    ctx: &PluginContext, cfg: &OaiCfg, stored: &StoredConfig, model_spec: &str,
+    full_prompt: &str, reply_to: Option<&str>, job_id: &str,
+) -> Result<String, String> {
+    let endpoint = state::resolve_endpoint(ctx, cfg, stored, model_spec)?;
+    let base = api_base(&endpoint.base);
+    let opts = parse_video_options(full_prompt, cfg.video_seconds);
+    if opts.prompt.trim().is_empty() { return Err("没说拍什么，例如：视频 雪山日出延时".into()); }
+    let seconds = opts.seconds.clone().unwrap_or_else(|| cfg.video_seconds.to_string());
+    let size = opts.size.clone().unwrap_or_else(|| "1280x720".into());
+    let submit_body = json!({ "model": endpoint.model, "prompt": opts.prompt.trim(), "seconds": seconds, "size": size });
+    let submit_url = format!("{base}/video/generations");
+    let (status, value, raw) = http_json(ctx, "POST", &submit_url, &endpoint.key, Some(&submit_body), 60_000, 512 * 1024).await?;
+    let task_id = value.get("task_id").and_then(Value::as_str).or_else(|| value.get("id").and_then(Value::as_str))
+        .filter(|s| !s.is_empty()).map(str::to_string)
+        .ok_or_else(|| format!("提交视频任务失败（HTTP {status}）：{}", api_error(&value, &raw)))?;
+    let submit_seconds = value.get("seconds").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);
+    let deadline = cfg.media_timeout_seconds.clamp(60, 3600) as u64 * 1000;
+    let started = std::time::Instant::now();
+    let poll_url = format!("{base}/video/generations/{task_id}");
+    let mut video_url = String::new();
+    let mut shown_seconds = submit_seconds.unwrap_or_else(|| seconds.clone());
+    let mut cost = 0.0f64;
+    loop {
+        if ctx.is_cancelled() { return Err("cancelled".into()); }
+        let (st, v, raw) = http_json(ctx, "GET", &poll_url, &endpoint.key, None, 60_000, 1024 * 1024).await?;
+        if !(200..300).contains(&st) { return Err(format!("查询视频任务失败（HTTP {st}）：{}", api_error(&v, &raw))); }
+        let task = v.get("data").cloned().unwrap_or(Value::Null);
+        let task_status = task.get("status").and_then(Value::as_str).unwrap_or("").to_ascii_uppercase();
+        let progress = task.get("progress").and_then(Value::as_str).unwrap_or("");
+        cost = task.get("cost").and_then(Value::as_f64).unwrap_or(0.0);
+        let inner = task.get("data").cloned().unwrap_or(Value::Null);
+        let candidate = inner.get("video_url").or_else(|| inner.get("url")).and_then(Value::as_str).filter(|s| !s.trim().is_empty());
+        if task_status == "SUCCESS" || (progress.trim() == "100%" && candidate.is_some()) {
+            video_url = candidate.ok_or("视频任务完成但没给下载地址")?.trim().to_string();
+            if let Some(s) = inner.get("seconds").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { shown_seconds = s.to_string(); }
+            break;
+        }
+        if task_status == "FAILURE" {
+            let reason = task.get("fail_reason").and_then(Value::as_str).unwrap_or("视频生成失败");
+            return Err(reason.to_string());
+        }
+        if started.elapsed().as_millis() as u64 >= deadline { return Err(format!("等了太久还没出片（任务 {task_id}）")); }
+        tokio::time::sleep(Duration::from_millis(poll_ms())).await;
+    }
+    let out_dir = ctx.data_dir().join("out/media");
+    std::fs::create_dir_all(&out_dir).map_err(|e| format!("建输出目录失败：{e}"))?;
+    let stamp = chrono::Utc::now().timestamp_millis();
+    let rel = format!("out/media/video-{job_id}-{stamp}.mp4");
+    let headers = json!({ "User-Agent": "Mozilla/5.0" });
+    match ctx.http_download(&video_url, &rel, headers, 64 * 1024 * 1024).await {
+        Ok(v) if v.get("saved").and_then(Value::as_bool) == Some(true) => {}
+        Ok(v) => return Err(format!("视频下载失败（HTTP {}）", v.get("status").and_then(Value::as_u64).unwrap_or(0))),
+        Err(e) => return Err(format!("视频下载失败：{}", e.message)),
+    }
+    let caption = slug(&opts.prompt, "video");
+    let file_name = format!("{caption}.mp4");
+    let mode = opts.send.clone().unwrap_or_else(|| cfg.video_send.clone()).to_ascii_lowercase();
+    let want_video = mode != "file" && mode != "文件" && mode != "群文件";
+    let want_file = mode != "video" && mode != "视频";
+    let mut sent = false;
+    if want_video {
+        sent |= ctx.call_timeout("send_file", json!({
+            "path": rel, "name": file_name, "mime": "video/mp4", "video": true,
+            "op_id": format!("job:{job_id}:video:bubble"),
+        }), 30_000).await.is_ok();
+    }
+    if want_file {
+        sent |= ctx.call_timeout("send_file", json!({
+            "path": rel, "name": file_name, "mime": "video/mp4",
+            "reply_to": reply_to, "op_id": format!("job:{job_id}:video:file"),
+        }), 30_000).await.is_ok();
+    }
+    let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+    if !sent { return Err("视频发送失败".into()); }
+    let mut summary = format!("{} 秒 · {}", shown_seconds.trim(), endpoint.model);
+    if cost > 0.0 { summary.push_str(&format!(" · ${cost:.2}")); }
+    let text = format!("{}\n{}", opts.prompt.trim().chars().take(80).collect::<String>(), summary);
+    let _ = ctx.call_timeout("send_message", json!({
+        "text": text, "reply_to": reply_to, "op_id": format!("job:{job_id}:video:text"),
+    }), 25_000).await;
+    Ok(format!("[视频] {text}"))
+}
