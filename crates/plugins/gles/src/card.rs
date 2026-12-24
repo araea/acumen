@@ -762,64 +762,61 @@ body{width:608px}
 .card{padding:var(--md-space-6)}
 .card .md-eyebrow{margin-bottom:var(--md-space-3)}
 
-/* —— 标题区：口径与日期同一条基线 ——
-   「排序统计」是这张图的名字，班次是读数的口径；两者同一行，读者不会把白班的数字当周期。 */
+/* —— 标题区 —— */
 .head{display:flex;align-items:center;gap:var(--md-space-3);flex-wrap:wrap}
 .head h1{margin:0;font-size:var(--md-type-headline-large-size);line-height:1.12;
   font-weight:800;letter-spacing:-.015em;color:var(--md-sys-color-on-surface)}
-.pill{display:inline-flex;align-items:center;padding:3px 12px;border-radius:var(--md-shape-full);
+.pill{display:inline-flex;align-items:center;padding:2px 12px;border-radius:var(--md-shape-full);
   background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);
-  font-size:var(--md-type-label-large-size);line-height:1.5;font-weight:800;letter-spacing:.04em;
-  white-space:nowrap}
+  font-size:var(--md-type-label-large-size);line-height:1.5;font-weight:800;letter-spacing:.02em;
+  white-space:nowrap;font-variant-numeric:tabular-nums}
 .sub{margin-top:7px;font-size:var(--md-type-title-small-size);line-height:1.55;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums}
 .sub b{font-weight:700;color:var(--md-sys-color-on-surface)}
-.rule{margin:var(--md-space-4) 0 0}
+.rule{margin:var(--md-space-4) 0 0;height:1px;border:0;
+  background:var(--md-sys-color-outline-variant)}
 
-/* —— 四个读数格 ——
-   单、序、看板、物料是这张统计的四个坐标；需求量放事实清单，避免一个格子塞两个单位。 */
+/* —— 四个读数格 —— */
 .kpis{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
-  gap:7px;margin-top:var(--md-space-4)}
-.kpi{padding:9px 11px 10px;border-radius:var(--md-shape-l);
-  background:var(--md-sys-color-surface-container-low);
-  border:1px solid var(--md-sys-color-outline-variant);min-width:0}
+  gap:8px;margin-top:var(--md-space-4)}
+.kpi{padding:10px 12px 11px;border-radius:var(--md-shape-l);
+  background:var(--md-sys-color-surface-container-low);min-width:0}
 .kpi b{display:block;font-size:29px;line-height:1.05;font-weight:800;letter-spacing:-.02em;
   color:var(--md-sys-color-primary);font-variant-numeric:tabular-nums;white-space:nowrap}
 .kpi span{display:block;margin-top:2px;font-size:var(--md-type-label-medium-size);
   line-height:1.35;color:var(--md-sys-color-on-surface-variant);white-space:nowrap}
-.kpi:first-child{background:var(--md-sys-color-primary);border-color:transparent}
+.kpi:first-child{background:var(--md-sys-color-primary)}
 .kpi:first-child b,.kpi:first-child span{color:var(--md-sys-color-on-primary)}
-.kpi:first-child span{opacity:.82}
+.kpi:first-child span{opacity:.84}
 
-/* —— 排序速查（统计结算图最前） ——
-   与远天排序台速查同口径：部位给单量/序量，下面按供应商列自然日序号区间；
-   夜班跨零点时昨日与今日各占一枚日期胶囊，一眼看清接续。 */
-.ranges{margin-top:var(--md-space-4);padding:12px 13px;border-radius:var(--md-shape-l);
+/* —— 排序速查（统计结算图最前） —— */
+.ranges{margin-top:var(--md-space-4);padding:12px 13px 13px;border-radius:var(--md-shape-l);
   background:var(--md-sys-color-surface-container-low);
-  border:1px solid var(--md-sys-color-outline-variant)}
-.ranges h3{margin:0 0 8px;display:flex;align-items:baseline;gap:8px;
+  border:1px solid color-mix(in oklab,var(--md-sys-color-outline-variant) 54%,transparent)}
+.ranges h3{margin:0 0 9px;display:flex;align-items:baseline;gap:8px;
   font-size:var(--md-type-title-small-size);line-height:1.4;font-weight:800;
   color:var(--md-sys-color-on-surface)}
 .rhint{margin-left:auto;font-size:var(--md-type-label-small-size);line-height:1.5;
   font-weight:500;color:var(--md-sys-color-on-surface-variant)}
-.rrows{display:flex;flex-direction:column;gap:7px}
-.rrow{padding-top:7px;border-top:1px solid var(--md-sys-color-outline-variant)}
+.rrows{display:flex;flex-direction:column;gap:8px}
+.rrow{padding-top:8px;border-top:1px solid color-mix(in oklab,var(--md-sys-color-outline-variant) 68%,transparent)}
 .rrow:first-child{padding-top:0;border-top:0}
 .rhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.ranges.has-pending{border-left:4px solid var(--md-sys-color-warning);padding-left:10px}
-.rpending{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 9px;padding:7px 10px;
+.ranges.has-pending{border-color:color-mix(in oklab,var(--md-sys-color-warning) 42%,var(--md-sys-color-outline-variant))}
+.rpending{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 9px;padding:6px 10px;
   border-radius:var(--md-shape-m);background:var(--md-sys-color-warning-container);
   color:var(--md-sys-color-on-warning-container);font-size:var(--md-type-label-medium-size);
-  line-height:1.45;font-weight:750}
-.rpending-ico{display:block;width:16px;height:16px;flex:none}
+  line-height:1.45;font-weight:700}
+.rpending-ico{display:block;width:15px;height:15px;flex:none}
 .rpending-ico svg{width:100%;height:100%}
 .rpending b{font-size:var(--md-type-title-small-size);font-weight:800;font-variant-numeric:tabular-nums}
 .rchip{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:var(--md-shape-full);
   background:var(--md-sys-color-warning-container);color:var(--md-sys-color-on-warning-container);
-  font-size:var(--md-type-label-small-size);line-height:1.5;font-weight:750;white-space:nowrap;
+  font-size:var(--md-type-label-small-size);line-height:1.5;font-weight:700;white-space:nowrap;
   font-variant-numeric:tabular-nums}
 .rchip-ico{width:12px;height:12px;flex:none}
-.rchip-soft{background:color-mix(in oklab,var(--md-sys-color-warning-container) 72%,var(--md-sys-color-surface-container-low));font-weight:700}
+.rchip-soft{background:color-mix(in oklab,var(--md-sys-color-warning-container) 66%,var(--md-sys-color-surface-container-low));
+  font-weight:700}
 .ranges-empty{padding:4px 2px;font-size:var(--md-type-label-medium-size);line-height:1.5;
   color:var(--md-sys-color-on-surface-variant)}
 .rpart{font-size:var(--md-type-title-small-size);line-height:1.4;font-weight:800;
@@ -828,18 +825,18 @@ body{width:608px}
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;
   white-space:nowrap}
 .rtotal b{font-weight:800;color:var(--md-sys-color-on-surface)}
-.rsup{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin-top:3px}
-.rname{flex:none;padding:0 7px;border-radius:var(--md-shape-full);
+.rsup{display:flex;align-items:center;gap:4px 7px;flex-wrap:wrap;margin-top:4px}
+.rname{flex:none;min-width:50px;justify-content:center;padding:1px 8px;border-radius:var(--md-shape-full);
   background:var(--md-sys-color-primary-container);
   color:var(--md-sys-color-on-primary-container);
-  font-size:var(--md-type-label-small-size);line-height:1.55;font-weight:700}
-.rstat{flex:none;font-size:var(--md-type-label-small-size);line-height:1.5;
+  font-size:var(--md-type-label-small-size);line-height:1.5;font-weight:700;text-align:center}
+.rstat{flex:none;min-width:86px;font-size:var(--md-type-label-small-size);line-height:1.5;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;
   font-weight:600}
-.rspans{display:inline-flex;flex-wrap:wrap;gap:4px 5px;min-width:0}
+.rspans{display:flex;flex-wrap:wrap;gap:4px 5px;flex:1 1 50%;min-width:0}
 .rspan{display:inline-flex;align-items:center;gap:3px;padding:1px 6px 1px 3px;
   border-radius:var(--md-shape-xs);background:var(--md-sys-color-surface-container-lowest);
-  border:1px solid color-mix(in oklab,var(--md-sys-color-outline-variant) 80%,transparent);
+  border:1px solid color-mix(in oklab,var(--md-sys-color-outline-variant) 72%,transparent);
   font-variant-numeric:tabular-nums;white-space:nowrap}
 .rday{font-style:normal;padding:0 5px;border-radius:var(--md-shape-full);
   background:var(--md-sys-color-surface-container-high);
@@ -853,44 +850,35 @@ body{width:608px}
 .rmore{font-size:var(--md-type-label-small-size);line-height:1.5;
   color:var(--md-sys-color-on-surface-faint)}
 
-/* —— 事实清单 ——
-   两列、标签左值右。每条一格浅底（M3E 的 tonal 分层）：格子不成双时也不会留下一条断线。 */
-.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:6px;margin-top:var(--md-space-3)}
+/* —— 事实清单：一张浅底面板，两列用细线分隔，不再堆一排小卡片 —— */
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px;
+  margin-top:var(--md-space-3);padding:3px 13px;border-radius:var(--md-shape-l);
+  background:var(--md-sys-color-surface-container-low)}
 .fact{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;
-  gap:var(--md-space-3);min-width:0;padding:6px 11px;border-radius:var(--md-shape-s);
-  background:var(--md-sys-color-surface-container)}
-.fact span{flex:none;font-size:var(--md-type-label-medium-size);line-height:1.4;
-  letter-spacing:.05em;color:var(--md-sys-color-on-surface-variant);white-space:nowrap}
+  gap:10px;min-width:0;padding:7px 0;
+  border-bottom:1px solid color-mix(in oklab,var(--md-sys-color-outline-variant) 56%,transparent)}
+.fact:last-child,.fact:nth-last-child(2):nth-child(odd){border-bottom:0}
+.fact span{flex:none;font-size:var(--md-type-label-small-size);line-height:1.4;
+  letter-spacing:.02em;color:var(--md-sys-color-on-surface-variant);white-space:nowrap}
 .fact b{min-width:0;font-size:var(--md-type-body-medium-size);line-height:1.4;font-weight:700;
   color:var(--md-sys-color-on-surface);text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 
-/* —— 供应商 —— */
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:var(--md-space-3)}
-.chip{padding:2px 10px;border-radius:var(--md-shape-full);
-  background:var(--md-sys-color-secondary-container);
-  color:var(--md-sys-color-on-secondary-container);
-  font-size:var(--md-type-label-medium-size);line-height:1.55;font-weight:600;
-  white-space:nowrap;font-variant-numeric:tabular-nums}
-
-/* —— 构成条：供应商占比与白夜班，一眼看结构 ——
-   条上不写字，字数在下面的图例里；色块只帮读者看出「大概谁多」，精确数字仍要读得出来。 */
+/* —— 构成面板 —— */
 .panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
   gap:10px;margin-top:var(--md-space-3)}
-.panel{padding:9px 11px 10px;border-radius:var(--md-shape-l);
-  background:var(--md-sys-color-surface-container-low);
-  border:1px solid var(--md-sys-color-outline-variant);min-width:0}
+.panel{padding:10px 12px 11px;border-radius:var(--md-shape-l);
+  background:var(--md-sys-color-surface-container-low);min-width:0}
 .panel h3{margin:0;font-size:var(--md-type-label-medium-size);line-height:1.4;font-weight:700;
-  letter-spacing:.05em;color:var(--md-sys-color-on-surface-variant)}
+  letter-spacing:.02em;color:var(--md-sys-color-on-surface-variant)}
 .mixbar,.splitbar{display:flex;height:8px;margin-top:8px;border-radius:var(--md-shape-full);
   overflow:hidden;background:var(--md-sys-color-surface-container-high);gap:2px}
 .mixbar i,.splitbar i{display:block;height:100%;min-width:2px;border-radius:var(--md-shape-full)}
 .mixbar i{flex:1 1 0}
 .s1{--c:var(--md-sys-color-primary)}
-.s2{--c:var(--md-sys-color-tertiary)}
+.s2{--c:var(--md-sys-color-success)}
 .s3{--c:var(--md-sys-color-secondary)}
-.s4{--c:var(--md-sys-color-warning)}
-.s5{--c:var(--md-sys-color-success)}
+.s4{--c:var(--md-sys-color-tertiary)}
+.s5{--c:var(--md-sys-color-outline)}
 .mixbar i{background:var(--c)}
 .mixleg,.shiftleg{display:flex;flex-wrap:wrap;gap:3px 10px;margin-top:7px;
   font-size:var(--md-type-label-small-size);line-height:1.5;color:var(--md-sys-color-on-surface-variant)}
@@ -898,326 +886,304 @@ body{width:608px}
 .mixleg span::before,.shiftleg span::before{content:"";width:6px;height:6px;border-radius:50%;
   background:var(--c);flex:none;transform:translateY(-1px)}
 .mixleg b,.shiftleg b{font-weight:800;color:var(--md-sys-color-on-surface);font-variant-numeric:tabular-nums}
+.pct{font-style:normal;font-size:10px;color:var(--md-sys-color-on-surface-faint);font-variant-numeric:tabular-nums}
 .splitday{--c:var(--md-sys-color-primary)}
-.splitnight{--c:var(--md-sys-color-tertiary)}
+.splitnight{--c:var(--md-sys-color-outline)}
 .splitbar i{background:var(--c)}
 
-/* —— 待核提示 ——
-   唯一允许用警示色的地方：这是「要不要现在去核对」的开关，不是装饰。 */
-.notes{margin-top:var(--md-space-3);padding:8px 13px;border-radius:var(--md-shape-s);
-  background:color-mix(in srgb, var(--md-sys-color-warning) 13%, transparent);
-  border-left:3px solid var(--md-sys-color-warning);
+/* —— 待核提示 —— */
+.notes{margin-top:var(--md-space-3);padding:7px 11px;border-radius:var(--md-shape-m);
+  background:color-mix(in oklab,var(--md-sys-color-warning) 13%,var(--md-sys-color-surface-container-low));
   color:var(--md-sys-color-warning);
-  font-size:var(--md-type-label-large-size);line-height:1.55;font-weight:700}
+  font-size:var(--md-type-label-medium-size);line-height:1.55;font-weight:700}
 
-/* —— 分组 ——
-   一组一段：组头一行（部位 + 汇总），下面是该部位的几种物料。
-   组与组之间一条细线，不加留白块——一眼能看到下一组从哪儿开始。 */
+/* —— 分组 —— */
 .groups{margin-top:var(--md-space-4)}
 .group{padding-top:var(--md-space-3)}
-.group+.group{margin-top:var(--md-space-1);
-  border-top:1px solid var(--md-sys-color-outline-variant)}
-.ghead{display:flex;align-items:baseline;gap:var(--md-space-2);flex-wrap:wrap;
-  padding-bottom:2px}
+.group+.group{margin-top:2px;
+  border-top:1px solid color-mix(in oklab,var(--md-sys-color-outline-variant) 62%,transparent)}
+.ghead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:3px}
 .gname{display:flex;align-items:center;gap:8px;font-size:var(--md-type-title-small-size);
   line-height:1.45;font-weight:800;color:var(--md-sys-color-on-surface);overflow-wrap:anywhere}
-.gname::before{content:"";flex:none;width:4px;height:15px;border-radius:2px;
+.gname::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;
   background:var(--md-sys-color-primary)}
-.gmeta{margin-left:auto;font-size:var(--md-type-label-medium-size);line-height:1.5;
-  color:var(--md-sys-color-on-surface-variant);white-space:nowrap;
+.gmeta{margin-left:auto;font-size:var(--md-type-label-small-size);line-height:1.5;
+  color:var(--md-sys-color-on-surface-variant);white-space:nowrap;font-weight:600;
   font-variant-numeric:tabular-nums}
 .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px var(--md-space-4);
-  padding:7px 0 8px;border-bottom:1px solid var(--md-sys-color-outline-variant)}
-.row:last-child{border-bottom:0}
+  align-items:baseline;padding:7px 0;border-bottom:1px solid
+  color-mix(in oklab,var(--md-sys-color-outline-variant) 56%,transparent)}
+.row:last-child{border-bottom:0;padding-bottom:2px}
 .who{display:flex;align-items:baseline;gap:7px;min-width:0;flex-wrap:wrap}
 .code{font-family:var(--md-font-mono);font-size:var(--md-type-title-small-size);
   line-height:1.45;font-weight:700;letter-spacing:.01em;
   color:var(--md-sys-color-on-surface);font-variant-numeric:tabular-nums}
-.side{flex:none;padding:0 5px;border-radius:var(--md-shape-xs);
-  background:var(--md-sys-color-primary-container);
-  color:var(--md-sys-color-on-primary-container);
-  font-size:var(--md-type-label-small-size);line-height:1.7;font-weight:700}
-.qty{font-size:var(--md-type-title-small-size);line-height:1.45;font-weight:800;
+.side{flex:none;padding:0 5px;border-radius:4px;
+  background:var(--md-sys-color-surface-container-high);
+  color:var(--md-sys-color-on-surface-variant);
+  font-size:12px;line-height:1.55;font-weight:700}
+.qty{font-size:var(--md-type-label-large-size);line-height:1.45;font-weight:700;
   color:var(--md-sys-color-on-surface);white-space:nowrap;
   font-variant-numeric:tabular-nums}
-.meta{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 9px;
-  margin-top:2px;font-size:var(--md-type-label-small-size);line-height:1.55;
+.meta{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;
+  margin-top:3px;font-size:var(--md-type-label-small-size);line-height:1.55;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums}
 .meta>span{min-width:0;overflow-wrap:anywhere}
-.meta>span+span::before{content:"·";margin-right:9px;color:var(--md-sys-color-outline)}
-.meta em{font-style:normal;font-weight:800;color:var(--md-sys-color-warning)}
-.meta b{font-weight:700;color:var(--md-sys-color-on-surface-variant)}
+.meta>span+span::before{content:"·";margin-right:8px;color:var(--md-sys-color-outline)}
+.meta em{font-style:normal;font-weight:700;color:var(--md-sys-color-warning)}
+.meta b{font-weight:600;color:var(--md-sys-color-on-surface-variant)}
 
 /* —— 漆色胶囊与件别 ——
-   色名文字是主识别，色点与同系浅底/描边辅助分辨。黑色基础版与黑色杠P
-   不能只靠相近色值：基础版是圆形漆点 + 实线胶囊；杠P 同时叠加
-   ① 斜纹漆点（方形）+ ② 斜纹底纹胶囊 + ③ 高对比主色「杠P」字标 + ④ 行底浅主色带。
-   试装：菱形漆点 + 虚线胶囊 + 虚线「试装」标记。 */
+   色名文字是主识别，色点与同系浅底/描边辅助分辨；杠P/试装徽标与汇总处统一形状。 */
 .paint{display:inline-flex;align-items:center;gap:4px;flex:none;max-width:100%;
-  padding:1px 7px 1px 6px;border:1px solid;border-radius:var(--md-shape-full);
-  --paint:var(--md-sys-color-primary);
-  background:color-mix(in oklab,var(--paint) 24%,var(--md-sys-color-surface-container-lowest));
-  border-color:color-mix(in oklab,var(--paint) 56%,var(--md-sys-color-outline-variant));
-  color:color-mix(in oklab,var(--md-sys-color-on-surface) 88%,var(--paint));
+  padding:1px 7px 1px 6px;border:1px solid color-mix(in oklab,var(--paint) 70%,var(--md-sys-color-on-surface));
+  border-radius:var(--md-shape-full);
+  --paint:var(--md-sys-color-primary);--paint-ink:#fff;
+  background:var(--paint);color:var(--paint-ink);
   font-size:var(--md-type-label-small-size);line-height:1.45;font-weight:700;
   letter-spacing:0;white-space:nowrap}
-.paint::before{content:"";position:relative;top:-.12em;flex:none;width:.72em;height:.72em;border-radius:50%;
-  background:var(--paint);
-  box-shadow:0 0 0 1px color-mix(in oklab,var(--paint) 48%,var(--md-sys-color-on-surface) 52%),
-    inset 0 1px 0 color-mix(in srgb,white 30%,transparent)}
+.paint::before{content:"";position:relative;top:-.12em;flex:none;width:.78em;height:.78em;border-radius:50%;
+  background:var(--paint-ink);opacity:.86;box-shadow:none}
 .paint[data-swatch="高亮黑"]{--paint:var(--md-paint-highlight-black)}
 .paint[data-swatch="酒红"]{--paint:var(--md-paint-wine)}
 .paint[data-swatch="铂金棕"]{--paint:var(--md-paint-platinum-brown)}
-.paint[data-swatch="宫廷米"]{--paint:var(--md-paint-palace-beige)}
-.paint[data-swatch="冰岛灰"]{--paint:var(--md-paint-iceland-grey)}
+.paint[data-swatch="宫廷米"]{--paint:var(--md-paint-palace-beige);--paint-ink:#101416}
+.paint[data-swatch="冰岛灰"]{--paint:var(--md-paint-iceland-grey);--paint-ink:#101416}
 .paint[data-swatch="女王紫"]{--paint:var(--md-paint-queen-purple)}
 .paint[data-swatch="科技灰"]{--paint:var(--md-paint-tech-grey)}
 .paint[data-swatch="科技品红"]{--paint:var(--md-paint-tech-magenta)}
-.paint[data-swatch="天青月白"]{--paint:var(--md-paint-sky-white)}
+.paint[data-swatch="天青月白"]{--paint:var(--md-paint-sky-white);--paint-ink:#101416}
 .paint[data-swatch="瓦当绿"]{--paint:var(--md-paint-eave-green)}
 .paint[data-swatch="碧霄蓝"]{--paint:var(--md-paint-azure-blue)}
 .paint[data-swatch="激情红"]{--paint:var(--md-paint-passion-red)}
-.paint[data-variant="p"]{border-width:1.5px;
-  border-color:color-mix(in oklab,var(--paint) 64%,var(--md-sys-color-primary) 36%);
+.paint[data-variant="p"]{border-width:1.5px;border-color:var(--md-sys-color-primary);
+  box-shadow:inset 0 0 0 .7px color-mix(in oklab,var(--paint-ink) 40%,transparent)}
+.paint[data-variant="p"]::before{border-radius:2px;width:.78em;height:.78em;opacity:1;
   background:
-    repeating-linear-gradient(135deg, transparent 0 3px,
-      color-mix(in oklab,var(--paint) 22%,transparent) 3px 5px),
-    color-mix(in oklab,var(--paint) 18%,var(--md-sys-color-surface-container-lowest));
-  box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--md-sys-color-primary) 34%,transparent)}
-.paint[data-variant="p"]::before{border-radius:2px;width:.76em;height:.76em;
-  background:
-    repeating-linear-gradient(135deg, color-mix(in oklab,white 78%,transparent) 0 1.5px,
-      transparent 1.5px 4px),
+    repeating-linear-gradient(135deg, var(--paint-ink) 0 1.5px, transparent 1.5px 4px),
     var(--paint);
-  box-shadow:0 0 0 1px var(--md-sys-color-on-surface),
-    inset 0 0 0 1px color-mix(in oklab,var(--paint) 70%,var(--md-sys-color-on-surface))}
+  border:1px solid var(--paint-ink);box-shadow:none}
 .paint[data-variant="trial"]{border-style:dashed;
-  border-color:color-mix(in oklab,var(--md-sys-color-tertiary) 52%,var(--md-sys-color-outline-variant))}
-.paint[data-variant="trial"]::before{width:.64em;height:.64em;border-radius:2px;transform:rotate(45deg)}
+  border-color:color-mix(in oklab,var(--md-sys-color-tertiary) 58%,var(--md-sys-color-on-surface))}
+.paint[data-variant="trial"]::before{width:.68em;height:.68em;border-radius:1px;transform:rotate(45deg);
+  background:var(--paint);border:1px solid var(--paint-ink);opacity:1;box-sizing:border-box}
 .vmark{display:inline-flex;align-items:center;justify-content:center;flex:none;
-  min-height:16px;padding:0 5px;
-  border:1px solid color-mix(in oklab,var(--md-sys-color-outline) 40%,transparent);
-  border-radius:4px;
-  background:color-mix(in oklab,var(--md-sys-color-surface-container-high) 72%,transparent);
+  min-height:17px;padding:0 5px;border-radius:4px;
+  border:1px solid color-mix(in oklab,var(--md-sys-color-outline) 36%,transparent);
+  background:var(--md-sys-color-surface-container-low);
   color:var(--md-sys-color-on-surface-variant);font-family:var(--md-font-mono);
   font-size:10px;font-weight:800;line-height:1.25;white-space:nowrap}
-.vmark[data-variant="p"]{min-height:17px;padding:0 6px;border-radius:5px;
-  border:1px solid var(--md-sys-color-primary);
-  background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);
-  font-family:var(--md-font-sans);font-size:10.5px;font-weight:900;letter-spacing:.03em;
-  box-shadow:0 0 0 1px color-mix(in oklab,var(--md-sys-color-surface-container-lowest) 88%,transparent)}
-.vmark[data-variant="trial"]{border-style:dashed;border-radius:var(--md-shape-full);
-  border-color:color-mix(in oklab,var(--md-sys-color-tertiary) 46%,var(--md-sys-color-outline-variant));
-  background:color-mix(in oklab,var(--md-sys-color-tertiary-container) 58%,var(--md-sys-color-surface-container-lowest));
+.vmark[data-variant="p"]{min-height:17px;padding:0 6px;border:1px solid var(--md-sys-color-primary);
+  border-radius:4px;background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);
+  font-family:var(--md-font-plain);font-size:10.5px;font-weight:800;letter-spacing:.03em;
+  box-shadow:none}
+.vmark[data-variant="trial"]{border:1px dashed color-mix(in oklab,var(--md-sys-color-tertiary) 58%,var(--md-sys-color-outline-variant));
+  border-radius:4px;
+  background:color-mix(in oklab,var(--md-sys-color-tertiary-container) 62%,var(--md-sys-color-surface-container-lowest));
   color:var(--md-sys-color-on-tertiary-container)}
 .vcounts{display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px}
 .vcount{display:inline-flex;align-items:center;padding:1px 7px;
-  border:1px solid color-mix(in oklab,var(--md-sys-color-outline) 36%,transparent);
-  border-radius:5px;
-  background:color-mix(in oklab,var(--md-sys-color-surface-container-high) 76%,transparent);
+  border:1px solid color-mix(in oklab,var(--md-sys-color-outline) 34%,transparent);
+  border-radius:4px;background:var(--md-sys-color-surface-container-low);
   color:var(--md-sys-color-on-surface-variant);font-size:11px;line-height:1.4;
   font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
-.vcount[data-variant="p"]{gap:4px;font-weight:800;
-  border-color:color-mix(in oklab,var(--md-sys-color-primary) 56%,var(--md-sys-color-outline-variant));
-  background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container)}
-.vcount[data-variant="p"]::before{content:"";flex:none;width:8px;height:8px;border-radius:2px;
-  background:repeating-linear-gradient(135deg,
-    color-mix(in oklab,var(--md-sys-color-on-primary-container) 82%,transparent) 0 1.4px,
-    transparent 1.4px 3.6px),
-    color-mix(in oklab,var(--md-paint-highlight-black) 88%,var(--md-sys-color-on-surface));
-  border:1px solid var(--md-sys-color-primary)}
-.vcount[data-variant="trial"]{border-style:dashed;border-radius:var(--md-shape-full);
-  border-color:color-mix(in oklab,var(--md-sys-color-tertiary) 46%,var(--md-sys-color-outline-variant));
-  background:color-mix(in oklab,var(--md-sys-color-tertiary-container) 58%,var(--md-sys-color-surface-container-lowest));
+.vcount[data-variant="p"]{font-weight:800;
+  border-color:var(--md-sys-color-primary);
+  background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary)}
+.vcount[data-variant="trial"]{border:1px dashed color-mix(in oklab,var(--md-sys-color-tertiary) 58%,var(--md-sys-color-outline-variant));
+  border-radius:4px;
+  background:color-mix(in oklab,var(--md-sys-color-tertiary-container) 62%,var(--md-sys-color-surface-container-lowest));
   color:var(--md-sys-color-on-tertiary-container)}
-.vsummary{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:var(--md-space-3);
-  padding:6px 11px;border-radius:var(--md-shape-s);
-  background:var(--md-sys-color-surface-container);
+.vsummary{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:var(--md-space-3);
+  max-width:100%;vertical-align:middle;padding:5px 10px;border-radius:var(--md-shape-m);
+  background:var(--md-sys-color-surface-container-low);
   font-size:var(--md-type-label-small-size);line-height:1.5;
   color:var(--md-sys-color-on-surface-variant)}
-.vsummary-label{font-weight:700;letter-spacing:.04em;white-space:nowrap}
+.vsummary-label{font-weight:700;letter-spacing:.02em;white-space:nowrap}
+.vsummary+.groups{margin-top:10px}
 .ghead .vcounts{margin-left:2px}
 .ovariants{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:5px}
 .ovariants-label{font-size:var(--md-type-label-small-size);line-height:1.5;
-  color:var(--md-sys-color-on-surface-variant);font-weight:700;letter-spacing:.04em}
+  color:var(--md-sys-color-on-surface-variant);font-weight:700;letter-spacing:.02em}
 @media (max-width:420px){.vmark{display:none}}
+.dark .pill,.dark .seq{background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container)}
+.dark .delivery .seq{background:var(--md-sys-color-warning-container);color:var(--md-sys-color-on-warning-container)}
+.dark .kpi:first-child{background:var(--md-sys-color-primary-container)}
+.dark .kpi:first-child b,.dark .kpi:first-child span{color:var(--md-sys-color-on-primary-container)}
 
 /* —— 收尾 —— */
 .more{margin-top:var(--md-space-4);padding:8px 12px;border-radius:var(--md-shape-m);
-  border:1px dashed var(--md-sys-color-outline-variant);
+  background:var(--md-sys-color-surface-container-low);
   font-size:var(--md-type-label-medium-size);line-height:1.6;
   color:var(--md-sys-color-on-surface-variant)}
-.foot{margin-top:var(--md-space-5);padding-top:var(--md-space-4);
-  border-top:1px solid var(--md-sys-color-outline-variant);
-  display:flex;align-items:flex-end;justify-content:space-between;gap:var(--md-space-4);
-  font-size:var(--md-type-label-medium-size);line-height:1.55;
+.foot{margin-top:var(--md-space-5);padding-top:var(--md-space-3);
+  border-top:1px solid color-mix(in oklab,var(--md-sys-color-outline-variant) 72%,transparent);
+  display:flex;align-items:center;justify-content:space-between;gap:var(--md-space-4);
+  font-size:var(--md-type-label-small-size);line-height:1.5;
   color:var(--md-sys-color-on-surface-faint)}
-.foot .left{min-width:0;display:flex;flex-wrap:wrap;gap:0 4px}
+.foot .left{min-width:0;display:flex;flex-wrap:wrap;gap:0 10px}
 .foot .keep{white-space:nowrap}
-.foot .next{color:var(--md-sys-color-primary);font-weight:700;white-space:nowrap}
+.foot .next{color:var(--md-sys-color-on-primary-container);font-weight:700;white-space:nowrap;
+  padding:2px 9px;border-radius:var(--md-shape-full);
+  background:var(--md-sys-color-primary-container)}
+.foot .hint{color:var(--md-sys-color-on-surface-variant);font-weight:600;white-space:nowrap}
 
 /* —— 新单速递里的彩色架位速查 ——
-   网页图不必像纸面那样省粉，直接用各漆色浅底与色条标格，颜色是主识别；
-   本单格位加深描边，混放时其它方向降饱和，仍写清槽位、短码与漆色简称。 */
-.rk{margin-top:8px;padding:8px 6px 9px;border-radius:var(--md-shape-m);
+   格底回归中性纸面，漆色名做成实色色块：色名与色块始终在一起；
+   色块用可读的深/浅字并与格子背景拉开明度，密集架与深浅主题都不会把色看飘。 */
+.rk{margin:8px -10px 0;padding:9px 7px 10px;border-radius:var(--md-shape-m);
   background:var(--md-sys-color-surface-container-lowest);
-  border:1px solid var(--md-sys-color-outline-variant)}
+  border:1px solid color-mix(in oklab,var(--md-sys-color-outline-variant) 46%,transparent)}
 .rk+.rk{margin-top:6px}
-.rk-head{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;margin-bottom:6px}
+.rk-head{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;margin-bottom:7px;padding:0 1px}
 .rk-title{font-size:var(--md-type-label-large-size);line-height:1.4;font-weight:800;
   color:var(--md-sys-color-on-surface)}
 .rk-dims{font-size:var(--md-type-label-small-size);line-height:1.5;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums}
-.rk-who{margin-left:auto;font-size:var(--md-type-label-small-size);line-height:1.5;
-  font-weight:700;color:var(--md-sys-color-primary);white-space:nowrap}
-.rk-map{display:flex;flex-direction:column;gap:2px;margin-bottom:6px;
-  padding:5px 8px;border-radius:var(--md-shape-s);
-  background:var(--md-sys-color-surface-container)}
+.rk-map{display:flex;flex-direction:column;gap:2px;margin-bottom:7px;
+  padding:6px 8px;border-radius:var(--md-shape-s);
+  background:var(--md-sys-color-surface-container-low)}
 .rk-map-line{font-size:var(--md-type-label-small-size);line-height:1.5;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums}
-.rk-map-line.is-own{font-weight:800;color:var(--md-sys-color-on-surface)}
+.rk-map-line.is-own{font-weight:800;color:var(--md-sys-color-on-surface);
+  border-left:2px solid var(--md-sys-color-primary);padding-left:6px;margin-left:-6px}
 .rk-grid{display:grid;gap:2px}
 .rk-grid[data-cols="13"],.rk-grid[data-cols="16"]{gap:1px}
-.rk-cell{position:relative;display:flex;flex-direction:column;justify-content:space-between;
-  min-width:0;min-height:38px;padding:2px 3px;border-radius:4px;
-  background:color-mix(in oklab,var(--rk-paint,var(--md-sys-color-outline)) 22%,var(--md-sys-color-surface-container-lowest));
-  border:1px solid color-mix(in oklab,var(--rk-paint,var(--md-sys-color-outline)) 46%,transparent);
+.rk-cell{box-sizing:border-box;position:relative;display:flex;flex-direction:column;justify-content:space-between;
+  min-width:0;min-height:38px;padding:2px 3px;border-radius:4px;border:0;
+  background:var(--md-sys-color-surface-container-lowest);
+  box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--md-sys-color-outline-variant) 68%,transparent);
   color:var(--md-sys-color-on-surface);font-variant-numeric:tabular-nums;overflow:hidden}
-.rk-cell.is-own{background:color-mix(in oklab,var(--rk-paint,var(--md-sys-color-primary)) 38%,var(--md-sys-color-surface-container-lowest));
-  box-shadow:inset 0 0 0 1.4px color-mix(in oklab,var(--rk-paint,var(--md-sys-color-primary)) 72%,var(--md-sys-color-on-surface))}
-.rk-cell.is-other{opacity:.72}
-.rk-cell.is-empty{background:var(--md-sys-color-surface-container-lowest);
-  border:1px dashed color-mix(in oklab,var(--md-sys-color-outline-variant) 78%,transparent);
-  color:var(--md-sys-color-on-surface-faint);padding:2px 3px}
-.rk-cell.is-reserved{background:var(--md-sys-color-surface-container);
-  border:1px solid var(--md-sys-color-outline-variant);
+.rk-cell.is-own{background:color-mix(in oklab,var(--md-sys-color-primary) 9%,var(--md-sys-color-surface-container-lowest));
+  box-shadow:inset 0 0 0 1.8px var(--md-sys-color-primary)}
+.rk-cell.is-other{opacity:1}
+.rk-cell.is-empty{background:color-mix(in oklab,var(--md-sys-color-surface-container-low) 42%,transparent);
+  box-shadow:none;color:var(--md-sys-color-on-surface-faint);padding:2px 3px}
+.rk-cell.is-empty .rk-num{opacity:.55}
+.rk-cell.is-reserved{background:var(--md-sys-color-surface-container);box-shadow:none;
   color:var(--md-sys-color-on-surface-variant);align-items:center;justify-content:center;font-weight:700}
 .rk-cell.is-sep{background:color-mix(in oklab,var(--md-sys-color-surface-container-high) 66%,transparent);
-  border:1px dashed var(--md-sys-color-outline);align-items:center;justify-content:center;
+  box-shadow:none;align-items:center;justify-content:center;
   color:var(--md-sys-color-on-surface-variant);font-weight:700}
-.rk-top{display:flex;align-items:center;gap:2px;min-width:0;line-height:1.35}
-.rk-num{flex:none;font-style:normal;font-size:7px;line-height:1.35;font-weight:700;
-  white-space:nowrap;color:var(--md-sys-color-on-surface-variant)}
-.rk-tag{margin-left:auto;font-size:6.4px;line-height:1.35;font-weight:700;
-  color:color-mix(in oklab,var(--rk-paint,var(--md-sys-color-on-surface)) 72%,var(--md-sys-color-on-surface));
-  white-space:normal;overflow:visible;overflow-wrap:anywhere;word-break:break-word;max-width:100%}
-.rk-code{display:block;font-family:var(--md-font-mono);font-size:7.4px;line-height:1.35;
-  font-weight:800;letter-spacing:-.02em;white-space:nowrap;overflow:visible;
-  text-overflow:clip;color:var(--md-sys-color-on-surface)}
-/* 雾灯 16 列与 13 列密架：每格三行（槽位 / 色名 / 短码），行高留足字形上下沿，
-   色名允许换行而不是裁切；杠P/试装用右上角小徽标，避免挤掉长色名。 */
-.rk-grid[data-cols="13"] .rk-cell,.rk-grid[data-cols="16"] .rk-cell{min-height:44px;padding:2px 2px;row-gap:1px}
-.rk-grid[data-cols="13"] .rk-top,.rk-grid[data-cols="16"] .rk-top{display:grid;grid-template-columns:minmax(0,1fr);
-  align-content:start;gap:0;line-height:1.35;width:100%}
-.rk-grid[data-cols="13"] .rk-num,.rk-grid[data-cols="16"] .rk-num{font-size:6.8px;line-height:1.35;font-weight:750}
-.rk-grid[data-cols="13"] .rk-tag,.rk-grid[data-cols="16"] .rk-tag{margin-left:0;text-align:left;max-width:100%;
-  font-weight:750;line-height:1.35;white-space:normal;overflow:visible;text-overflow:clip;
-  overflow-wrap:anywhere;word-break:break-word}
+.rk-top{display:flex;align-items:center;gap:3px;min-width:0;line-height:1.25}
+.rk-num{flex:none;font-style:normal;font-size:7px;line-height:1.25;font-weight:700;
+  white-space:nowrap;color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums}
+.rk-dir{flex:none;padding:0 2px;border-radius:2px;font-size:6px;line-height:1.25;font-weight:700;
+  background:var(--md-sys-color-surface-container-high);color:var(--md-sys-color-on-surface-variant)}
+.rk-flag{flex:none;margin-left:auto;font-style:normal;font-family:var(--md-font-plain);
+  min-width:8px;font-size:6px;line-height:1.3;font-weight:900;padding:0 2px;border-radius:2px;
+  text-align:center;letter-spacing:0;box-sizing:border-box}
+.rk-flag[data-variant="p"]{background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container);
+  border:1px solid color-mix(in oklab,var(--md-sys-color-primary) 58%,transparent);
+  font-family:var(--md-font-mono);font-weight:900}
+.rk-flag[data-variant="trial"]{background:var(--md-sys-color-tertiary-container);
+  color:var(--md-sys-color-on-tertiary-container);
+  border:1px solid color-mix(in oklab,var(--md-sys-color-tertiary) 45%,transparent)}
+.rk-tag{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;max-width:100%;
+  padding:0 3px;border-radius:3px;background:var(--rk-paint,var(--md-sys-color-outline));
+  color:var(--rk-ink,#fff);font-size:7px;line-height:1.5;font-weight:800;letter-spacing:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  box-shadow:0 0 0 .75px color-mix(in oklab,var(--rk-paint,var(--md-sys-color-outline)) 55%,var(--md-sys-color-on-surface))}
+.rk-code{box-sizing:border-box;display:block;max-width:100%;font-family:var(--md-font-mono);font-size:7.4px;line-height:1.3;
+  font-weight:800;letter-spacing:-.025em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  color:var(--md-sys-color-on-surface);font-variant-numeric:tabular-nums}
+.rk-grid[data-cols="13"] .rk-cell,.rk-grid[data-cols="16"] .rk-cell{min-height:38px;padding:3px 1px;row-gap:1px}
+.rk-grid[data-cols="13"] .rk-top,.rk-grid[data-cols="16"] .rk-top{align-items:center;gap:2px;padding:0 1px}
+.rk-grid[data-cols="13"] .rk-num,.rk-grid[data-cols="16"] .rk-num{font-size:6.8px}
+.rk-grid[data-cols="13"] .rk-dir,.rk-grid[data-cols="16"] .rk-dir{font-size:5.6px;padding:0 .5px}
+.rk-grid[data-cols="13"] .rk-flag,.rk-grid[data-cols="16"] .rk-flag{min-width:6px;font-size:5.8px;padding:0 1px;border:0}
+.rk-grid[data-cols="13"] .rk-tag,.rk-grid[data-cols="16"] .rk-tag{align-self:center;width:auto;max-width:100%;
+  padding:0 1px;font-weight:800}
 .rk-grid[data-cols="16"] .rk-tag{font-size:6.1px}
-.rk-grid[data-cols="13"] .rk-tag{font-size:6.8px}
-.rk-grid[data-cols="16"] .rk-code{font-size:6.3px;line-height:1.35;letter-spacing:-.02em;white-space:nowrap;overflow:visible}
-.rk-grid[data-cols="13"] .rk-code{font-size:6.9px;line-height:1.35;letter-spacing:-.02em;white-space:nowrap;overflow:visible}
+.rk-grid[data-cols="13"] .rk-tag{font-size:6.9px}
+.rk-grid[data-cols="16"] .rk-code{font-size:6.5px;line-height:1.3;text-align:center}
+.rk-grid[data-cols="13"] .rk-code{font-size:7.4px;line-height:1.3;text-align:center}
 .rk-grid[data-cols="13"] .rk-digit,.rk-grid[data-cols="16"] .rk-digit{font-size:6.6px;line-height:1.35}
-.rk-grid[data-cols="13"] .rk-cell[data-variant] .rk-num,.rk-grid[data-cols="16"] .rk-cell[data-variant] .rk-num{padding-right:8px}
-.rk-grid[data-cols="13"] .rk-cell[data-variant="p"] .rk-tag,.rk-grid[data-cols="16"] .rk-cell[data-variant="p"] .rk-tag{padding:0 1px}
-.rk-grid[data-cols="13"] .rk-cell[data-variant] .rk-tag::after,
-.rk-grid[data-cols="16"] .rk-cell[data-variant] .rk-tag::after{content:none}
-.rk-grid[data-cols="13"] .rk-cell[data-variant="p"]::after,
-.rk-grid[data-cols="16"] .rk-cell[data-variant="p"]::after{content:"P";position:absolute;top:2px;right:2px;
-  padding:0 2px;border-radius:2px;background:var(--md-sys-color-primary);
-  color:var(--md-sys-color-on-primary);font-size:5.4px;line-height:1.5;font-weight:900;letter-spacing:0}
-.rk-grid[data-cols="13"] .rk-cell[data-variant="trial"]::after,
-.rk-grid[data-cols="16"] .rk-cell[data-variant="trial"]::after{content:"试";position:absolute;top:2px;right:2px;
-  padding:0 2px;border-radius:2px;background:var(--md-sys-color-secondary-container);
-  color:var(--md-sys-color-on-secondary-container);font-size:5.4px;line-height:1.5;font-weight:900}
 .rk-digit{font-size:6.4px;line-height:1.35;font-weight:700}
 .rk-split{grid-column:auto;background:linear-gradient(90deg,transparent 45%,
-  var(--md-sys-color-outline) 45%,var(--md-sys-color-outline) 55%,transparent 55%)}
-.rk-warn{margin-top:5px;font-size:var(--md-type-label-small-size);line-height:1.5;
+  var(--md-sys-color-outline) 45%,var(--md-sys-color-outline) 55%,transparent 55%);opacity:.6}
+.rk-warn{display:flex;align-items:flex-start;gap:5px;margin-top:6px;padding:5px 8px;
+  border-radius:var(--md-shape-s);
+  background:color-mix(in oklab,var(--md-sys-color-warning) 13%,transparent);
+  font-size:var(--md-type-label-small-size);line-height:1.5;
   font-weight:700;color:var(--md-sys-color-warning)}
-.rk-note{margin-top:5px;font-size:10px;line-height:1.5;
+.rk-warn-ico{width:13px;height:13px;flex:none;margin-top:1px}
+.rk-note{margin-top:6px;font-size:10px;line-height:1.55;text-wrap:balance;
   color:var(--md-sys-color-on-surface-faint)}
-.rk-cell[data-paint="高亮黑"]{--rk-paint:var(--md-paint-highlight-black)}
-.rk-cell[data-paint="酒红"]{--rk-paint:var(--md-paint-wine)}
-.rk-cell[data-paint="铂金棕"]{--rk-paint:var(--md-paint-platinum-brown)}
-.rk-cell[data-paint="宫廷米"]{--rk-paint:var(--md-paint-palace-beige)}
-.rk-cell[data-paint="冰岛灰"]{--rk-paint:var(--md-paint-iceland-grey)}
-.rk-cell[data-paint="女王紫"]{--rk-paint:var(--md-paint-queen-purple)}
-.rk-cell[data-paint="科技灰"]{--rk-paint:var(--md-paint-tech-grey)}
-.rk-cell[data-paint="科技品红"]{--rk-paint:var(--md-paint-tech-magenta)}
-.rk-cell[data-paint="天青月白"]{--rk-paint:var(--md-paint-sky-white)}
-.rk-cell[data-paint="瓦当绿"]{--rk-paint:var(--md-paint-eave-green)}
-.rk-cell[data-paint="碧霄蓝"]{--rk-paint:var(--md-paint-azure-blue)}
-.rk-cell[data-paint="激情红"]{--rk-paint:var(--md-paint-passion-red)}
-.rk-cell[data-variant="p"]{box-shadow:inset 0 0 0 1.5px var(--md-sys-color-primary);
-  background:
-    repeating-linear-gradient(135deg, transparent 0 3px,
-      color-mix(in oklab,var(--md-sys-color-primary) 16%,transparent) 3px 5px),
-    color-mix(in oklab,var(--rk-paint,var(--md-sys-color-outline)) 24%,var(--md-sys-color-surface-container-lowest))}
-.rk-cell[data-variant="p"] .rk-tag{padding:0 2px;border-radius:2px;font-weight:900;
-  background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary)}
-.rk-cell[data-variant="p"] .rk-tag::after{content:" P";font-weight:900}
-.rk-cell[data-variant="trial"] .rk-tag::after{content:" · 试"}
+.rk-tail{margin-top:6px;padding:0 1px;font-size:10px;line-height:1.5;
+  color:var(--md-sys-color-on-surface-faint)}
+.rk-cell{--rk-paint:var(--md-sys-color-outline);--rk-ink:#fff}
+.rk-cell[data-paint="高亮黑"]{--rk-paint:var(--md-paint-highlight-black);--rk-ink:#fff}
+.rk-cell[data-paint="酒红"]{--rk-paint:var(--md-paint-wine);--rk-ink:#fff}
+.rk-cell[data-paint="铂金棕"]{--rk-paint:var(--md-paint-platinum-brown);--rk-ink:#fff}
+.rk-cell[data-paint="宫廷米"]{--rk-paint:var(--md-paint-palace-beige);--rk-ink:#101416}
+.rk-cell[data-paint="冰岛灰"]{--rk-paint:var(--md-paint-iceland-grey);--rk-ink:#101416}
+.rk-cell[data-paint="女王紫"]{--rk-paint:var(--md-paint-queen-purple);--rk-ink:#fff}
+.rk-cell[data-paint="科技灰"]{--rk-paint:var(--md-paint-tech-grey);--rk-ink:#fff}
+.rk-cell[data-paint="科技品红"]{--rk-paint:var(--md-paint-tech-magenta);--rk-ink:#fff}
+.rk-cell[data-paint="天青月白"]{--rk-paint:var(--md-paint-sky-white);--rk-ink:#101416}
+.rk-cell[data-paint="瓦当绿"]{--rk-paint:var(--md-paint-eave-green);--rk-ink:#fff}
+.rk-cell[data-paint="碧霄蓝"]{--rk-paint:var(--md-paint-azure-blue);--rk-ink:#fff}
+.rk-cell[data-paint="激情红"]{--rk-paint:var(--md-paint-passion-red);--rk-ink:#fff}
+.rk-cell[data-paint="未知"]{--rk-paint:var(--md-sys-color-outline-variant);--rk-ink:var(--md-sys-color-on-surface)}
 
 /* ==================== 新单速递 ==================== */
-/* 每条新单是一张 tonal 卡：头部给身份与时间，摘要给总量与车号，
-   明细是一张三列表——零件号与 EA 紧靠左侧，料车地址占满余下宽度。
-   料号列按「短码 + 左右 + 漆色/件别」最宽的一行定宽，EA 紧跟其后成列，
-   省下的空档全部留给料车地址；地址数字放大并托主色浅底，
-   每个「范围 + 奇偶」不可拆，扫一眼先看到「几号到几号」，长地址也少折行。 */
-.orders{display:flex;flex-direction:column;gap:10px;margin-top:var(--md-space-4)}
-.order{padding:10px 12px 9px;border-radius:var(--md-shape-l);
+.orders{display:flex;flex-direction:column;gap:12px;margin-top:var(--md-space-4)}
+.order{padding:12px 14px 11px;border-radius:var(--md-shape-l);
   background:var(--md-sys-color-surface-container-low);
-  border:1px solid var(--md-sys-color-outline-variant)}
-.order.delivery{background:color-mix(in srgb, var(--md-sys-color-warning) 7%, var(--md-sys-color-surface-container-low));
-  border-color:color-mix(in srgb, var(--md-sys-color-warning) 30%, var(--md-sys-color-outline-variant))}
-.ohead{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.seq{flex:none;padding:2px 9px;border-radius:var(--md-shape-full);
+  border:1px solid color-mix(in oklab,var(--md-sys-color-outline-variant) 58%,transparent)}
+.order.delivery{background:color-mix(in srgb, var(--md-sys-color-warning) 6%, var(--md-sys-color-surface-container-low));
+  border-color:color-mix(in srgb, var(--md-sys-color-warning) 28%, var(--md-sys-color-outline-variant))}
+.ohead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.seq{flex:none;padding:1px 9px;border-radius:var(--md-shape-full);
   background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);
   font-size:var(--md-type-label-medium-size);line-height:1.55;font-weight:800;
-  font-variant-numeric:tabular-nums;white-space:nowrap}
+  font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:.02em}
 .delivery .seq{background:var(--md-sys-color-warning);color:var(--md-sys-color-on-warning)}
 .who2{font-size:var(--md-type-title-small-size);line-height:1.4;font-weight:800;
   color:var(--md-sys-color-on-surface);overflow-wrap:anywhere}
-.ohead .chip{font-size:10px;line-height:1.5;padding:1px 7px}
+.ohead .chip{font-size:11px;line-height:1.55;padding:1px 8px;
+  background:var(--md-sys-color-surface-container-high);
+  color:var(--md-sys-color-on-surface-variant)}
 .ohead .when{margin-left:auto;font-size:var(--md-type-label-small-size);line-height:1.5;
   color:var(--md-sys-color-on-surface-faint);white-space:nowrap;font-variant-numeric:tabular-nums}
-.oboard{margin-top:4px;font-size:var(--md-type-label-medium-size);line-height:1.5;
+.oboard{margin-top:6px;font-size:var(--md-type-label-medium-size);line-height:1.5;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .oboard b{font-family:var(--md-font-mono);font-weight:700;color:var(--md-sys-color-on-surface)}
 .osum{margin-top:3px;font-size:var(--md-type-label-small-size);line-height:1.55;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums}
 .osum .anum{font-weight:800;color:var(--md-sys-color-on-surface)}
-.ovin{display:inline-flex;align-items:center;gap:5px;margin-top:5px;padding:2px 9px 2px 7px;
-  border-radius:var(--md-shape-full);
-  background:var(--md-sys-color-secondary-container);
-  color:var(--md-sys-color-on-secondary-container);
-  font-size:var(--md-type-label-small-size);line-height:1.55;
+.ovin{display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:3px 9px 3px 8px;
+  border-radius:var(--md-shape-s);
+  background:var(--md-sys-color-surface-container);
+  color:var(--md-sys-color-on-surface);
+  font-size:var(--md-type-label-small-size);line-height:1.5;
   font-variant-numeric:tabular-nums;max-width:100%}
-.ovin-label{flex:none;font-weight:700;letter-spacing:.04em;opacity:.72}
+.ovin-label{flex:none;font-weight:700;letter-spacing:.03em;color:var(--md-sys-color-on-surface-variant)}
 .ovin-value{min-width:0;font-weight:700;overflow-wrap:anywhere}
 .ovin-value .anum{font-family:var(--md-font-mono);font-weight:800;color:inherit}
 
-.otable{margin-top:7px;--ocol:196px 46px minmax(0,1fr)}
-.osumrow{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;margin-top:3px}
+.otable{margin-top:9px;--ocol:212px 44px minmax(0,1fr)}
+.osumrow{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;margin-top:4px}
 .osumrow .osum{margin-top:0}
 .osumrow .ovariants{margin-top:0;margin-left:auto}
 .oheadrow{display:grid;grid-template-columns:var(--ocol);
-  align-items:center;column-gap:8px;padding:2px 0 4px;
+  align-items:center;column-gap:8px;padding:3px 0 5px;
   border-bottom:1px solid var(--md-sys-color-outline-variant);
   font-size:10px;line-height:1.4;font-weight:700;letter-spacing:.06em;
   color:var(--md-sys-color-on-surface-variant)}
-.oheadrow span:nth-child(2){text-align:center;color:var(--md-sys-color-primary)}
+.oheadrow span:nth-child(2){text-align:center}
 .oheadrow.sn2{grid-template-columns:minmax(0,1fr) 84px}
 .oitems{list-style:none;margin:0;padding:0}
-.oitem{padding:6px 0;border-bottom:1px solid
-  color-mix(in srgb, var(--md-sys-color-outline-variant) 72%, transparent)}
+.oitem{padding:7px 0;border-bottom:1px solid
+  color-mix(in oklab,var(--md-sys-color-outline-variant) 56%, transparent)}
 .oitem:last-child{border-bottom:0}
 .oline{display:grid;grid-template-columns:var(--ocol);
-  align-items:center;column-gap:8px;min-width:0}
-.oline.dline{grid-template-columns:minmax(0,1fr) 84px}
+  align-items:baseline;column-gap:8px;min-width:0}
+.oline.dline{grid-template-columns:minmax(0,1fr) 84px;align-items:center}
+.oline:not(.dline) .opart{min-height:38px}
 .opart{display:flex;flex-direction:column;align-items:flex-start;gap:0;min-width:0}
-.opart-main{display:flex;align-items:center;gap:3px;min-width:0;flex-wrap:wrap}
+.opart-main{display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:wrap}
 .opart .code{font-size:var(--md-type-title-small-size);line-height:1.3;letter-spacing:0}
 .opart .oname{margin-left:1px;font-size:var(--md-type-label-large-size);line-height:1.35;
   font-weight:600;color:var(--md-sys-color-on-surface-variant);overflow-wrap:anywhere}
@@ -1225,24 +1191,23 @@ body{width:608px}
   letter-spacing:.01em;color:var(--md-sys-color-on-surface-variant);opacity:.82;
   white-space:nowrap}
 .opart .side{line-height:1.5}
-.opart .paint{font-size:0.6rem;gap:2px;padding:1px 4px 1px 3px}
-.opart .paint[data-variant="p"]{padding-right:5px;border-width:1px}
-.opart .vmark{padding:0 3px}
-.opart .vmark[data-variant="p"]{font-size:10px;line-height:1.25;padding:0 4px;min-height:15px;border-radius:4px}
+.opart .paint{font-size:0.6rem;gap:2px;padding:1px 5px 1px 4px}
+.opart .paint[data-variant="p"]{padding-right:6px;border-width:1px}
+.opart .vmark{padding:0 4px}
+.opart .vmark[data-variant="p"]{font-size:10px;line-height:1.25;padding:0 5px;min-height:16px;border-radius:4px}
 .oitem.is-p,.row.is-p{background:linear-gradient(90deg,
-  color-mix(in oklab,var(--md-sys-color-primary) 11%,transparent), transparent 78%);
-  border-radius:6px}
+  color-mix(in oklab,var(--md-sys-color-primary) 7%,transparent), transparent 72%)}
 .oitem.is-p .opart .code,.row.is-p .code{color:var(--md-sys-color-on-primary-container)}
 .oitem.is-trial .opart .code,.row.is-trial .code{color:var(--md-sys-color-on-tertiary-container)}
 .oqty{display:flex;align-items:baseline;justify-content:center;justify-self:center;gap:2px;
-  min-width:32px;padding:0 5px;border-radius:var(--md-shape-s);
-  background:color-mix(in srgb, var(--md-sys-color-primary-container) 58%, transparent);
-  color:var(--md-sys-color-on-primary-container);
+  min-width:32px;padding:0;border-radius:0;
+  background:none;color:var(--md-sys-color-on-surface);
   line-height:1.35;white-space:nowrap;font-variant-numeric:tabular-nums}
 .qnum{font-size:var(--md-type-title-small-size);font-weight:800;letter-spacing:-.01em}
-.qunit{font-size:9.5px;line-height:1;font-weight:700;letter-spacing:.02em;opacity:.78}
-.oaddr{min-width:0;font-size:0.8125rem;line-height:1.5;
-  color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;
+.qunit{font-size:10px;line-height:1;font-weight:700;letter-spacing:.02em;
+  color:var(--md-sys-color-on-surface-variant);opacity:1}
+.oaddr{min-width:0;font-size:0.8125rem;line-height:1.55;
+  color:var(--md-sys-color-on-surface);font-variant-numeric:tabular-nums;
   overflow-wrap:anywhere}
 .oaddr .au{display:inline-flex;align-items:baseline;gap:.22em;white-space:nowrap;max-width:100%}
 .oaddr .anum{display:inline-block;padding:1px 5px;border-radius:4px;
@@ -1250,7 +1215,7 @@ body{width:608px}
   color:var(--md-sys-color-on-primary-container);
   font-family:var(--md-font-mono);font-size:0.8125rem;
   font-weight:800;line-height:1.32;letter-spacing:-.01em;white-space:nowrap}
-.oaddr .aparity{font-size:0.625rem;color:var(--md-sys-color-on-surface-variant);opacity:.82}
+.oaddr .aparity{font-size:0.625rem;color:var(--md-sys-color-on-surface-variant);opacity:.86}
 .oaddr .asep{font-style:normal;color:var(--md-sys-color-outline);margin:0 1px 0 -.22em}
 .oaddr .aexcl{display:inline-flex;align-items:baseline;gap:.18em;margin-left:.1em;
   padding:1px 4px;border-radius:4px;white-space:nowrap;
@@ -1261,16 +1226,18 @@ body{width:608px}
   color:var(--md-sys-color-on-surface);font-size:0.6875rem;line-height:1.3}
 .oaddr .aexcl .asep{font-style:normal;color:inherit;margin:0;opacity:.78}
 
-.ofact{margin-top:5px;font-size:var(--md-type-label-small-size);line-height:1.55;
+.ofacts{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 12px;margin-top:8px}
+.ofact{font-size:var(--md-type-label-small-size);line-height:1.55;
   color:var(--md-sys-color-on-surface-variant);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .ofact .anum{font-family:var(--md-font-mono);font-weight:700;color:var(--md-sys-color-on-surface)}
-.ofoot{margin-top:6px;padding-top:5px;border-top:1px dashed var(--md-sys-color-outline-variant);
+.ofoot{margin-top:6px;padding-top:5px;border-top:1px solid color-mix(in oklab,var(--md-sys-color-outline-variant) 56%, transparent);
   display:flex;align-items:baseline;gap:var(--md-space-3);
   font-size:var(--md-type-label-small-size);line-height:1.5;color:var(--md-sys-color-on-surface-faint)}
 .raw{margin:7px 0 0;padding:8px 10px;border-radius:var(--md-shape-s);
   background:var(--md-sys-color-surface-container);font-family:var(--md-font-mono);
   font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;
   color:var(--md-sys-color-on-surface-variant)}
+
 "#;
 
 fn fact(label: &str, value: &str) -> String {
@@ -1348,10 +1315,6 @@ fn groups_html(card: &Card) -> (String, usize) {
         let group = &card.groups[index];
         let mut body = String::new();
         let mut in_group = 0usize;
-        let mut group_counts = VariantCounts::default();
-        for item in &group.items {
-            group_counts.add(item_variant(item));
-        }
         for item in &group.items {
             if rows >= MAX_ROWS || in_group >= MAX_ITEMS {
                 break;
@@ -1390,10 +1353,9 @@ fn groups_html(card: &Card) -> (String, usize) {
             meta.push(format!("另有 {} 种", group.items.len() - in_group));
         }
         out.push_str(&format!(
-            r#"<div class="group"><div class="ghead"><span class="gname">{}</span>{counts}<span class="gmeta">{}</span></div>{body}</div>"#,
+            r#"<div class="group"><div class="ghead"><span class="gname">{}</span><span class="gmeta">{}</span></div>{body}</div>"#,
             esc(&group.name),
             esc(&meta.join(" · ")),
-            counts = group_counts.html(),
         ));
     }
     out.push_str("</div>");
@@ -1414,8 +1376,9 @@ fn mix_html(card: &Card) -> String {
             r#"<i class="{class}" style="flex-grow:{}"></i>"#,
             supplier.docs.max(0)
         ));
+        let pct = supplier.docs.max(0) as f64 / total as f64 * 100.0;
         legend.push_str(&format!(
-            r#"<span class="{class}"><b>{}</b> {} 单</span>"#,
+            r#"<span class="{class}"><b>{}</b> {} 单 <i class="pct">{pct:.0}%</i></span>"#,
             esc(&supplier.name),
             supplier.docs
         ));
@@ -1445,8 +1408,10 @@ fn shifts_html(card: &Card) -> String {
         0.0
     });
     format!(
-        r#"<div class="panel"><h3>班次构成 · {} 单</h3><div class="splitbar"><i class="splitday" style="width:{day:.2}%"></i><i class="splitnight" style="width:{night:.2}%"></i></div><div class="shiftleg"><span class="splitday"><b>白班</b> {} 单</span><span class="splitnight"><b>夜班</b> {} 单</span></div></div>"#,
-        total, shifts.day, shifts.night
+        r#"<div class="panel"><h3>班次构成 · {} 单</h3><div class="splitbar"><i class="splitday" style="width:{day:.2}%"></i><i class="splitnight" style="width:{night:.2}%"></i></div><div class="shiftleg"><span class="splitday"><b>白班</b> {} 单 <i class="pct">{day_pct:.0}%</i></span><span class="splitnight"><b>夜班</b> {} 单 <i class="pct">{night_pct:.0}%</i></span></div></div>"#,
+        total, shifts.day, shifts.night,
+        day_pct = shifts.day.max(0) as f64 / total as f64 * 100.0,
+        night_pct = shifts.night.max(0) as f64 / total as f64 * 100.0,
     )
 }
 
@@ -1463,15 +1428,6 @@ fn ranges_html(card: &Card) -> String {
     }
     let mut rows = String::new();
     for row in &card.ranges {
-        let row_chip = if row.pending > 0 {
-            format!(
-                r#"<span class="rchip">{}待出库 {}</span>"#,
-                warn_icon("rchip-ico"),
-                row.pending
-            )
-        } else {
-            String::new()
-        };
         let mut sups = String::new();
         for sup in &row.suppliers {
             let sup_chip = if sup.pending > 0 {
@@ -1509,9 +1465,8 @@ fn ranges_html(card: &Card) -> String {
             ));
         }
         rows.push_str(&format!(
-            r#"<div class="rrow"><div class="rhead"><span class="rpart">{}</span>{}<span class="rtotal"><b>{}</b> 单 · <b>{}</b> 序</span></div>{}</div>"#,
+            r#"<div class="rrow"><div class="rhead"><span class="rpart">{}</span><span class="rtotal"><b>{}</b> 单 · <b>{}</b> 序</span></div>{}</div>"#,
             esc(&row.part),
-            row_chip,
             row.docs,
             row.sequences,
             sups,
@@ -1637,20 +1592,6 @@ pub fn html(card: &Card, theme: Theme) -> String {
         ranges_html(card)
     };
 
-    let mut chips = String::new();
-    for supplier in &card.suppliers {
-        chips.push_str(&format!(
-            r#"<span class="chip">{} {} 单</span>"#,
-            esc(&supplier.name),
-            supplier.docs
-        ));
-    }
-    let chips = if chips.is_empty() {
-        String::new()
-    } else {
-        format!(r#"<div class="chips">{chips}</div>"#)
-    };
-
     let mix = mix_html(card);
     let shifts = shifts_html(card);
     let panels = if mix.is_empty() && shifts.is_empty() {
@@ -1691,7 +1632,7 @@ pub fn html(card: &Card, theme: Theme) -> String {
         clock(card.through, "%m-%d %H:%M")
     )];
     if !card.prefix.is_empty() {
-        foot_parts.push(format!("· 看板号省略前缀 {}", card.prefix));
+        foot_parts.push(format!("看板号省略前缀 {}", card.prefix));
     }
     let foot_left = foot_parts
         .iter()
@@ -1709,7 +1650,6 @@ pub fn html(card: &Card, theme: Theme) -> String {
 <div class="kpis">{kpis}</div>
 {ranges}
 {facts}
-{chips}
 {panels}
 {notes}
 {variants}
@@ -1725,7 +1665,6 @@ pub fn html(card: &Card, theme: Theme) -> String {
         sub = esc(&sub),
         facts = facts,
         ranges = ranges,
-        chips = chips,
         panels = panels,
         notes = notes,
         variants = variants,
@@ -2402,6 +2341,11 @@ fn order_section_html(section: &ParsedSection, view: &OrderView, guide_html: &st
             rich_text_html(&text, false)
         ));
     }
+    let facts_block = if facts.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<div class="ofacts">{facts}</div>"#)
+    };
     let raw_block = if !section.raw.is_empty() && !rows.is_empty() {
         format!(r#"<pre class="raw">{}</pre>"#, esc(&section.raw.join("\n")))
     } else {
@@ -2427,7 +2371,7 @@ fn order_section_html(section: &ParsedSection, view: &OrderView, guide_html: &st
         section.title.clone()
     };
     format!(
-        r#"<section class="{class}"><div class="ohead"><span class="seq">{seq}</span><span class="who2">{who}</span>{status}<span class="when">{when}</span></div>{board}{summary_row}{vin_block}{items}{guide_html}{facts}{raw_block}{foot}</section>"#,
+        r#"<section class="{class}"><div class="ohead"><span class="seq">{seq}</span><span class="who2">{who}</span>{status}<span class="when">{when}</span></div>{board}{summary_row}{vin_block}{items}{facts_block}{guide_html}{raw_block}{foot}</section>"#,
         class = class,
         seq = esc(&seq),
         who = esc(&who),
@@ -2494,8 +2438,21 @@ fn rack_guide_html(guide: &GuideEntry) -> String {
     } else {
         format!("grid-template-columns:repeat({cols},minmax(0,1fr))")
     };
+    // 末尾整排都没放东西时不再画空框：保留原行列口径，用一行字说明其余空位。
+    let last_used = (0..cols * rows).rev().find(|idx| {
+        guide.cells.get(*idx).and_then(|c| c.as_ref()).is_some()
+            || guide.separators.contains(idx)
+            || guide.reserved.contains(idx)
+    });
+    let visible_rows = match last_used {
+        Some(last) => (last / cols + 1).min(rows),
+        None => rows,
+    };
+    let tail_cells = (rows - visible_rows) * cols;
     let mut cells = String::new();
-    for idx in 0..cols * rows {
+    let mut shortened = false;
+    let mut has_variant = false;
+    for idx in 0..cols * visible_rows {
         let row = idx / cols;
         let col = idx % cols;
         let col_no = col + 1 + if split > 0 && col >= split { 1 } else { 0 };
@@ -2503,10 +2460,17 @@ fn rack_guide_html(guide: &GuideEntry) -> String {
         let slot_label = (idx + 1).to_string();
         let cell = guide.cells.get(idx).and_then(|c| c.as_ref());
         if let Some(cell) = cell {
-            let paint = if cell.paint.is_empty() { "未知".to_string() } else { cell.paint.clone() };
-            let variant = match cell.variant.as_str() {
-                "杠P" => "p",
-                "试装" => "trial",
+            let paint = if cell.paint.trim().is_empty() { "未知" } else { cell.paint.trim() };
+            let label = if !cell.tag.trim().is_empty() {
+                cell.tag.trim()
+            } else if !cell.paint.trim().is_empty() {
+                cell.paint.trim()
+            } else {
+                "未知"
+            };
+            let variant = match cell.variant.trim() {
+                "杠P" | "p" | "P" => "p",
+                "试装" | "试" | "trial" => "trial",
                 _ => "",
             };
             let own = cell.own;
@@ -2517,25 +2481,40 @@ fn rack_guide_html(guide: &GuideEntry) -> String {
             } else {
                 "rk-cell"
             };
-            let num = if guide.mixed && !cell.direction.is_empty() {
-                format!("{} {}", cell.slot, esc(&cell.direction))
+            let dir = if guide.mixed && !cell.direction.trim().is_empty() {
+                format!(r#"<span class="rk-dir">{}</span>"#, esc(cell.direction.trim()))
             } else {
-                cell.slot.to_string()
+                String::new()
             };
-            let tag = if cell.tag.is_empty() {
+            let flag = match variant {
+                "p" => r#"<span class="rk-flag" data-variant="p">P</span>"#,
+                "trial" => r#"<span class="rk-flag" data-variant="trial">试</span>"#,
+                _ => "",
+            };
+            if !variant.is_empty() {
+                has_variant = true;
+            }
+            // 架位格空间有限：长料号按远天短码规则取末七位，完整料号留在
+            // 明细与 title/悬停提示里；非 ASCII 或超长短码用省略号兜底，绝不越格。
+            let full = cell.code.trim();
+            let short = short_code(full);
+            let title = if short != full || short.chars().count() > 7 {
+                shortened = true;
+                format!(r#" title="{}""#, esc(full))
+            } else {
+                String::new()
+            };
+            let variant_attr = if variant.is_empty() {
                 String::new()
             } else {
-                format!(r#"<span class="rk-tag">{}</span>"#, esc(&cell.tag))
+                format!(r#" data-variant="{variant}""#)
             };
             cells.push_str(&format!(
-                r#"<div class="{classes}" data-paint="{}"{variant} style="{place}"><span class="rk-top"><i class="rk-num">{num}</i>{tag}</span><b class="rk-code">{}</b></div>"#,
-                esc(&paint),
-                esc(&cell.code),
-                variant = if variant.is_empty() {
-                    String::new()
-                } else {
-                    format!(r#" data-variant="{variant}""#)
-                },
+                r#"<div class="{classes}" data-paint="{}"{variant_attr} style="{place}"><span class="rk-top"><i class="rk-num">{}</i>{dir}{flag}</span><span class="rk-tag">{}</span><b class="rk-code"{title}>{}</b></div>"#,
+                esc(paint),
+                cell.slot,
+                esc(label),
+                esc(short),
             ));
         } else if guide.separators.contains(&idx) {
             cells.push_str(&format!(
@@ -2553,7 +2532,7 @@ fn rack_guide_html(guide: &GuideEntry) -> String {
     }
     if split > 0 {
         cells.push_str(&format!(
-            r#"<i class="rk-split" style="grid-column:{};grid-row:1 / span {rows}"></i>"#,
+            r#"<i class="rk-split" style="grid-column:{};grid-row:1 / span {visible_rows}"></i>"#,
             split + 1
         ));
     }
@@ -2561,20 +2540,6 @@ fn rack_guide_html(guide: &GuideEntry) -> String {
         format!("{cols} × {rows} · 每排 {split}+{}", cols - split)
     } else {
         format!("{cols} × {rows}")
-    };
-    let who = {
-        let mut bits = Vec::new();
-        if !guide.supplier.is_empty() {
-            bits.push(guide.supplier.clone());
-        }
-        if let Some(seq) = guide.seq.filter(|s| *s > 0) {
-            bits.push(format!("第 {seq} 序"));
-        }
-        if bits.is_empty() {
-            String::new()
-        } else {
-            format!(r#"<span class="rk-who">{}</span>"#, esc(&bits.join(" · ")))
-        }
     };
     let mapping = if guide.mixed && !guide.mapping.is_empty() {
         let mut lines = String::new();
@@ -2605,21 +2570,38 @@ fn rack_guide_html(guide: &GuideEntry) -> String {
             String::new()
         } else {
             format!(
-                r#"<div class="rk-warn">{}</div>"#,
+                r#"<div class="rk-warn">{}<span>{}</span></div>"#,
+                warn_icon("rk-warn-ico"),
                 esc(&(bits.join("，") + "，请按明细核对"))
             )
         }
     };
-    let note = if guide.mixed {
-        "颜色对应漆色，加粗框为本单格位；同架混放按原址 → 架位核对"
+    let tail = if visible_rows < rows {
+        format!(
+            r#"<div class="rk-tail">其余 {} 排 · {} 格空位未画</div>"#,
+            rows - visible_rows,
+            tail_cells
+        )
     } else {
-        "颜色对应漆色，加粗框为本单格位；格内短码对应架位编号"
+        String::new()
     };
+    let mut note = if guide.mixed {
+        "色块即漆色，色名随色块；主色描边为本单格位；混放按原址核对".to_string()
+    } else {
+        "色块即漆色，色名随色块；主色描边为本单格位；格内短码对应架位".to_string()
+    };
+    if has_variant {
+        note.push_str(" · P=杠P，试=试装");
+    }
+    if shortened {
+        note.push_str(" · 长料号取末七位，全码见明细");
+    }
     format!(
-        r#"<div class="rk"><div class="rk-head"><span class="rk-title">架位速查 · {}</span><span class="rk-dims">{dims}</span>{who}</div>{mapping}<div class="rk-grid" data-cols="{cols}" style="{template}">{cells}</div>{warnings}<div class="rk-note">{note}</div></div>"#,
+        r#"<div class="rk"><div class="rk-head"><span class="rk-title">架位速查 · {}</span><span class="rk-dims">{dims}</span></div>{mapping}<div class="rk-grid" data-cols="{cols}" style="{template}">{cells}</div>{tail}{warnings}<div class="rk-note">{note}</div></div>"#,
         esc(&rack.label),
     )
 }
+
 
 fn orders_html(orders: &[OrderView], theme: Theme) -> String {
     let css = format!("{DESIGN_SYSTEM}{CSS}");
@@ -2711,7 +2693,7 @@ fn orders_html(orders: &[OrderView], theme: Theme) -> String {
 <div class="sub">{range}</div>
 <hr class="rule md-rule">
 {body}
-<div class="foot"><span class="left">远天排序台 · 数据来自收件箱</span><span class="next">{foot_note}</span></div>
+<div class="foot"><span class="left">远天排序台 · 数据来自收件箱</span><span class="hint">{foot_note}</span></div>
 </div></div></body></html>"#,
         css = css,
         theme = theme.class(),
@@ -3440,7 +3422,6 @@ mod tests {
             assert!(page.contains(r#"class="rpending""#));
             assert!(page.contains("待出库</span><b>4</b>"));
             assert!(page.contains("板 · 尚未排完"));
-            assert!(page.contains("待出库 4"));
             assert!(page.contains("待出库 3"));
             assert!(page.contains("var(--md-sys-color-warning-container)"));
             assert!(page.contains("var(--md-sys-color-on-warning-container)"));
@@ -3483,8 +3464,9 @@ mod tests {
         assert!(page.contains("架位速查 · 雾灯排序架"));
         assert!(page.contains(r#"data-cols="16""#));
         assert!(page.contains(r#"class="rk-cell is-own" data-paint="宫廷米""#));
+        assert!(page.contains(r#"<span class="rk-tag">宫廷米</span>"#));
         assert!(page.contains(r#"<b class="rk-code">9493K34</b>"#));
-        assert!(page.contains("物产 · 第 6 序"));
+        assert!(!page.contains("rk-who"), "架位表头不再重复上方供应商与序号");
         assert!(page.contains("16 × 3"));
         assert!(page.contains("top:-.12em"));
     }
@@ -3618,12 +3600,51 @@ mod tests {
                 assert!(page.contains(&format!(r#"<span class="rk-tag">{paint}</span>"#)), "missing {paint}");
             }
             assert!(page.contains(&format!(".rk-grid[data-cols=\"{cols}\"] .rk-tag{{font-size:")));
-            assert!(page.contains("line-height:1.35"));
-            assert!(page.contains("white-space:normal;overflow:visible;text-overflow:clip"));
-            assert!(page.contains(r#".rk-grid[data-cols="16"] .rk-cell[data-variant="p"]::after{content:"P""#));
-            assert!(page.contains(r#".rk-grid[data-cols="16"] .rk-cell[data-variant="trial"]::after{content:"试""#));
-            assert!(!page.contains(r#".rk-grid[data-cols="16"] .rk-tag{font-size:5.2px}"#));
+            assert!(page.contains(".rk-grid[data-cols=\"16\"] .rk-tag{font-size:6.1px}"));
+            assert!(page.contains(".rk-grid[data-cols=\"13\"] .rk-tag{font-size:6.9px}"));
+            assert!(page.contains("white-space:nowrap;overflow:hidden;text-overflow:ellipsis"));
+            assert!(page.contains(r#"<span class="rk-flag" data-variant="p">P</span>"#));
+            assert!(page.contains(r#"<span class="rk-flag" data-variant="trial">试</span>"#));
+            assert!(!page.contains("::after{content:\"P\""));
+            assert!(page.contains(".rk-cell.is-other{opacity:1}"));
+            // 漆色块实色填充 + 高对比墨色，不靠整格浅底表达漆色。
+            assert!(page.contains(".rk-cell[data-paint=\"冰岛灰\"]{--rk-paint:var(--md-paint-iceland-grey);--rk-ink:#101416}"));
+            assert!(page.contains(".rk-cell[data-paint=\"瓦当绿\"]{--rk-paint:var(--md-paint-eave-green);--rk-ink:#fff}"));
+            assert!(page.contains("--md-paint-iceland-grey: #93a1ad;"));
+            assert!(page.contains("--md-paint-eave-green: #2f7358;"));
         }
+    }
+
+    #[test]
+    fn long_rack_codes_keep_short_tail_and_full_code_without_overflowing() {
+        let mut view = dense_rack_guide(16);
+        let cells = &mut view.guides[0].cells;
+        cells[0] = Some(super::GuideCell {
+            slot: 1,
+            addr: "1".into(),
+            direction: "右".into(),
+            code: "6608509493K34".into(),
+            tag: "宫廷米".into(),
+            paint: "宫廷米".into(),
+            variant: "杠P".into(),
+            own: true,
+        });
+        cells[1] = Some(super::GuideCell {
+            slot: 2,
+            addr: "2".into(),
+            direction: "左".into(),
+            code: "超长中文料号测试".into(),
+            tag: String::new(),
+            paint: "冰岛灰".into(),
+            variant: "试装".into(),
+            own: false,
+        });
+        let page = new_orders_html(&[view], Theme::Light);
+        assert!(page.contains(r#"<b class="rk-code" title="6608509493K34">9493K34</b>"#));
+        assert!(!page.contains(r#"<b class="rk-code">6608509493K34</b>"#));
+        assert!(page.contains(r#"<b class="rk-code" title="超长中文料号测试">超长中文料号测试</b>"#));
+        assert!(page.contains(r#"<span class="rk-tag">冰岛灰</span>"#), "缺 tag 时退回漆色名");
+        assert!(page.contains("长料号取末七位，全码见明细"));
     }
 
     /// 肉眼与 DOM 验收：把 16/13 列全漆色样张写到 .work/，再用浏览器测量是否裁切。
@@ -3638,6 +3659,125 @@ mod tests {
                 tokio::fs::write(dir.join(format!("rack-{cols}{suffix}.html")), page).await.expect("写 HTML");
             }
         }
+        for (theme, suffix) in [(Theme::Light, ""), (Theme::Dark, "-dark")] {
+            let page = new_orders_html(&[long_mixed_rack_guide()], theme);
+            tokio::fs::write(dir.join(format!("rack-mixed-long{suffix}.html")), page).await.expect("写 HTML");
+            let ranges = ranges_sample();
+            let summary = html(&ranges, theme);
+            tokio::fs::write(dir.join(format!("summary-ranges{suffix}.html")), summary).await.expect("写 HTML");
+        }
+    }
+
+    fn long_mixed_rack_guide() -> OrderView {
+        let paints = ["冰岛灰", "冰岛灰", "冰岛灰", "瓦当绿", "冰岛灰", "科技灰", "冰岛灰", "冰岛灰",
+                      "天青月白", "冰岛灰", "碧霄蓝", "冰岛灰", "群岛灰", "冰岛灰", "宫廷米", "冰岛灰"];
+        let mut cells = Vec::new();
+        for idx in 0..48usize {
+            if idx % 9 == 8 {
+                cells.push(None);
+                continue;
+            }
+            let paint = paints[idx % paints.len()];
+            let (code, variant) = match idx % 6 {
+                0 => ("6608509493K34".to_string(), "杠P"),
+                1 => ("6608181454BD7".to_string(), "试装"),
+                2 => ("9493C49".to_string(), ""),
+                3 => ("超长中文料号测试".to_string(), ""),
+                4 => ("9493E62".to_string(), ""),
+                _ => (format!("9494{}", ["J16", "C34", "E62"][idx % 3]), ""),
+            };
+            cells.push(Some(super::GuideCell {
+                slot: (idx + 1) as i64,
+                addr: (idx + 1).to_string(),
+                direction: if idx % 2 == 0 { "右".into() } else { "左".into() },
+                code,
+                tag: if paint == "群岛灰" { String::new() } else { paint.to_string() },
+                paint: if paint == "群岛灰" { "冰岛灰".into() } else { paint.to_string() },
+                variant: variant.to_string(),
+                own: idx % 7 == 0 || idx == 3,
+            }));
+        }
+        let guide = super::GuideEntry {
+            id: "rack".into(),
+            group: "fog|rack".into(),
+            supplier: "美辰".into(),
+            part: "雾灯".into(),
+            seq: Some(6),
+            rack: Some(super::GuideRack {
+                key: "fog".into(),
+                label: "雾灯排序架".into(),
+                cols: 16,
+                rows: 3,
+                capacity: 48,
+                physical: 48,
+                split: 0,
+            }),
+            cells,
+            mixed: true,
+            mapping: vec![
+                super::GuideMapping { own: true, label: "本单原址".into(), text: "第 6 序 · 雾灯".into() },
+                super::GuideMapping { own: false, label: "同架混放".into(), text: "同架其它单按原址核对".into() },
+            ],
+            overflow: 1,
+            conflicts: 1,
+            missing: 2,
+            ..Default::default()
+        };
+        OrderView {
+            kind: "board".into(),
+            supplier: "美辰".into(),
+            part: "雾灯".into(),
+            board: "RLN261224000016".into(),
+            created: 1_797_421_868,
+            sequences: vec!["第 6 序｜美辰 · 雾灯\n看板 RLN261224000016 · 12-24 18:26 出单\n\n2 种零件 · 23 EA\n6608509493K34 右｜23 EA｜地址 1-37 奇数\n6608181454BD7 左｜2 EA｜地址 1-3".into()],
+            guides: vec![guide],
+            ..Default::default()
+        }
+    }
+
+    fn ranges_sample() -> Card {
+        let mut card = sample();
+        card.pending = 3;
+        card.ranges = vec![super::RangeRow {
+            part: "雾灯".into(),
+            docs: 12,
+            sequences: 5,
+            pending: 3,
+            suppliers: vec![
+                super::RangeSupplier {
+                    name: "美辰".into(),
+                    docs: 9,
+                    sequences: 3,
+                    pending: 2,
+                    spans: vec![
+                        super::RangeSpan { date: "2026-12-23".into(), day: "昨日".into(), seqs: "20–24".into(), count: 5 },
+                        super::RangeSpan { date: "2026-12-24".into(), day: "今日".into(), seqs: "1–5".into(), count: 5 },
+                    ],
+                    omitted: 0,
+                },
+                super::RangeSupplier {
+                    name: "物产".into(),
+                    docs: 3,
+                    sequences: 2,
+                    pending: 1,
+                    spans: vec![
+                        super::RangeSpan { date: "2026-12-24".into(), day: "今日".into(), seqs: "6–7".into(), count: 2 },
+                    ],
+                    omitted: 0,
+                },
+            ],
+        }];
+        card
+    }
+
+    /// 一次生成全部 GLES 卡片视觉回归样张（架位/混放长码/统计速查/订单/全色矩阵）。
+    #[test]
+    #[ignore]
+    fn render_gles_card_samples() {
+        render_rack_guide_samples();
+        render_sample_card();
+        render_sample_orders();
+        render_color_matrix_orders();
     }
 
     /// 全部漆色 × 件别组合的一页样张（物产/乔路铭 普通色 + 杠P，美辰 雾灯多色 + 试装）。

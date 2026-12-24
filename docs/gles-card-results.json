@@ -1,0 +1,693 @@
+{
+  "ok": true,
+  "pages": 14,
+  "failed": 0,
+  "results": [
+    {
+      "file": "rack-16.html",
+      "kind": "rack",
+      "ok": true,
+      "errors": [],
+      "height": 573,
+      "docWidth": 608,
+      "cells": 48,
+      "cellWidth": 30.81,
+      "tags": 41,
+      "minTagContrast": 4.76,
+      "minTagMargin": 2.22,
+      "paintCount": 0,
+      "flags": 16,
+      "dirs": 0,
+      "codeLong": 0,
+      "tail": [],
+      "orderRows": [],
+      "shot": "gles-rack-16-light.png"
+    },
+    {
+      "file": "rack-16-dark.html",
+      "kind": "rack",
+      "ok": true,
+      "errors": [],
+      "height": 573,
+      "docWidth": 608,
+      "cells": 48,
+      "cellWidth": 30.81,
+      "tags": 41,
+      "minTagContrast": 4.76,
+      "minTagMargin": 2.22,
+      "paintCount": 0,
+      "flags": 16,
+      "dirs": 0,
+      "codeLong": 0,
+      "tail": [],
+      "orderRows": [],
+      "shot": "gles-rack-16-dark.png"
+    },
+    {
+      "file": "rack-13.html",
+      "kind": "rack",
+      "ok": true,
+      "errors": [],
+      "height": 573,
+      "docWidth": 608,
+      "cells": 39,
+      "cellWidth": 38.14,
+      "tags": 33,
+      "minTagContrast": 4.76,
+      "minTagMargin": 4.28,
+      "paintCount": 0,
+      "flags": 13,
+      "dirs": 0,
+      "codeLong": 0,
+      "tail": [],
+      "orderRows": [],
+      "shot": "gles-rack-13-light.png"
+    },
+    {
+      "file": "rack-13-dark.html",
+      "kind": "rack",
+      "ok": true,
+      "errors": [],
+      "height": 573,
+      "docWidth": 608,
+      "cells": 39,
+      "cellWidth": 38.14,
+      "tags": 33,
+      "minTagContrast": 4.76,
+      "minTagMargin": 4.28,
+      "paintCount": 0,
+      "flags": 13,
+      "dirs": 0,
+      "codeLong": 0,
+      "tail": [],
+      "orderRows": [],
+      "shot": "gles-rack-13-dark.png"
+    },
+    {
+      "file": "rack-mixed-long.html",
+      "kind": "mixed",
+      "ok": true,
+      "errors": [],
+      "height": 828,
+      "docWidth": 608,
+      "cells": 48,
+      "cellWidth": 30.81,
+      "tags": 43,
+      "minTagContrast": 4.76,
+      "minTagMargin": 2.22,
+      "minPaintContrast": 10.5,
+      "paintCount": 1,
+      "flags": 16,
+      "dirs": 43,
+      "codeLong": 24,
+      "tail": [],
+      "orderRows": [
+        {
+          "code": "9493K34",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "1454BD7",
+          "h": 54,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        }
+      ],
+      "shot": "gles-rack-mixed-long-light.png"
+    },
+    {
+      "file": "rack-mixed-long-dark.html",
+      "kind": "mixed",
+      "ok": true,
+      "errors": [],
+      "height": 828,
+      "docWidth": 608,
+      "cells": 48,
+      "cellWidth": 30.81,
+      "tags": 43,
+      "minTagContrast": 4.76,
+      "minTagMargin": 2.22,
+      "minPaintContrast": 10.5,
+      "paintCount": 1,
+      "flags": 16,
+      "dirs": 43,
+      "codeLong": 24,
+      "tail": [],
+      "orderRows": [
+        {
+          "code": "9493K34",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "1454BD7",
+          "h": 54,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        }
+      ],
+      "shot": "gles-rack-mixed-long-dark.png"
+    },
+    {
+      "file": "summary-ranges.html",
+      "kind": "summary",
+      "ok": true,
+      "errors": [],
+      "height": 1317,
+      "docWidth": 608,
+      "cells": 0,
+      "cellWidth": null,
+      "tags": 0,
+      "minTagMargin": 99,
+      "minPaintContrast": 6.04,
+      "paintCount": 4,
+      "flags": 0,
+      "dirs": 0,
+      "codeLong": 0,
+      "tail": [],
+      "orderRows": [],
+      "shot": "gles-summary-ranges-light.png"
+    },
+    {
+      "file": "summary-ranges-dark.html",
+      "kind": "summary",
+      "ok": true,
+      "errors": [],
+      "height": 1317,
+      "docWidth": 608,
+      "cells": 0,
+      "cellWidth": null,
+      "tags": 0,
+      "minTagMargin": 99,
+      "minPaintContrast": 6.04,
+      "paintCount": 4,
+      "flags": 0,
+      "dirs": 0,
+      "codeLong": 0,
+      "tail": [],
+      "orderRows": [],
+      "shot": "gles-summary-ranges-dark.png"
+    },
+    {
+      "file": "card.html",
+      "kind": "summary",
+      "ok": true,
+      "errors": [],
+      "height": 1112,
+      "docWidth": 608,
+      "cells": 0,
+      "cellWidth": null,
+      "tags": 0,
+      "minTagMargin": 99,
+      "minPaintContrast": 6.04,
+      "paintCount": 4,
+      "flags": 0,
+      "dirs": 0,
+      "codeLong": 0,
+      "tail": [],
+      "orderRows": [],
+      "shot": "gles-card-light.png"
+    },
+    {
+      "file": "card-dark.html",
+      "kind": "summary",
+      "ok": true,
+      "errors": [],
+      "height": 1112,
+      "docWidth": 608,
+      "cells": 0,
+      "cellWidth": null,
+      "tags": 0,
+      "minTagMargin": 99,
+      "minPaintContrast": 6.04,
+      "paintCount": 4,
+      "flags": 0,
+      "dirs": 0,
+      "codeLong": 0,
+      "tail": [],
+      "orderRows": [],
+      "shot": "gles-card-dark.png"
+    },
+    {
+      "file": "orders.html",
+      "kind": "orders",
+      "ok": true,
+      "errors": [],
+      "height": 1172,
+      "docWidth": 608,
+      "cells": 32,
+      "cellWidth": 30.81,
+      "tags": 8,
+      "minTagContrast": 4.76,
+      "minTagMargin": 2.22,
+      "minPaintContrast": 6.04,
+      "paintCount": 6,
+      "flags": 1,
+      "dirs": 0,
+      "codeLong": 0,
+      "tail": [
+        "其余 1 排 · 16 格空位未画"
+      ],
+      "orderRows": [
+        {
+          "code": "9493K34",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9494C49",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9494J16",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "6216J16",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "0094BD7",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9495J16",
+          "h": 54,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        }
+      ],
+      "shot": "gles-orders-light.png"
+    },
+    {
+      "file": "orders-dark.html",
+      "kind": "orders",
+      "ok": true,
+      "errors": [],
+      "height": 1172,
+      "docWidth": 608,
+      "cells": 32,
+      "cellWidth": 30.81,
+      "tags": 8,
+      "minTagContrast": 4.76,
+      "minTagMargin": 2.22,
+      "minPaintContrast": 6.04,
+      "paintCount": 6,
+      "flags": 1,
+      "dirs": 0,
+      "codeLong": 0,
+      "tail": [
+        "其余 1 排 · 16 格空位未画"
+      ],
+      "orderRows": [
+        {
+          "code": "9493K34",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9494C49",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9494J16",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "6216J16",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "0094BD7",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9495J16",
+          "h": 54,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        }
+      ],
+      "shot": "gles-orders-dark.png"
+    },
+    {
+      "file": "colors.html",
+      "kind": "orders",
+      "ok": true,
+      "errors": [],
+      "height": 1801,
+      "docWidth": 608,
+      "cells": 0,
+      "cellWidth": null,
+      "tags": 0,
+      "minTagMargin": 99,
+      "minPaintContrast": 4.76,
+      "paintCount": 20,
+      "flags": 0,
+      "dirs": 0,
+      "codeLong": 0,
+      "tail": [],
+      "orderRows": [
+        {
+          "code": "3004BD7",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "3004E69",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "3004K48",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "3873BD7",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "3874BD7",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "3873E69",
+          "h": 54,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "2823BD7",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "2823K48",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "2824E69",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "3882BD7",
+          "h": 54,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9493K34",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9494C49",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9493J16",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9494C34",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9493E62",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9494G79",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9493I66",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9494GC4",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "6216K34",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "6215C49",
+          "h": 54,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        }
+      ],
+      "shot": "gles-color-matrix-light.png"
+    },
+    {
+      "file": "colors-dark.html",
+      "kind": "orders",
+      "ok": true,
+      "errors": [],
+      "height": 1801,
+      "docWidth": 608,
+      "cells": 0,
+      "cellWidth": null,
+      "tags": 0,
+      "minTagMargin": 99,
+      "minPaintContrast": 4.76,
+      "paintCount": 20,
+      "flags": 0,
+      "dirs": 0,
+      "codeLong": 0,
+      "tail": [],
+      "orderRows": [
+        {
+          "code": "3004BD7",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "3004E69",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "3004K48",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "3873BD7",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "3874BD7",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "3873E69",
+          "h": 54,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "2823BD7",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "2823K48",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "2824E69",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "3882BD7",
+          "h": 54,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9493K34",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9494C49",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9493J16",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9494C34",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9493E62",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9494G79",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9493I66",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "9494GC4",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "6216K34",
+          "h": 55,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        },
+        {
+          "code": "6215C49",
+          "h": 54,
+          "codeY": 9,
+          "qtyY": 7,
+          "mainH": 22.8
+        }
+      ],
+      "shot": "gles-color-matrix-dark.png"
+    }
+  ]
+}

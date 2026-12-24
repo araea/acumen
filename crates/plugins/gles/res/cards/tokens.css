@@ -672,18 +672,18 @@ body.dark {
    漆色只做辅助识别，色名文字始终与色点一起出现；映射按编号段校验，
    具体规则在 GLES 卡片解析里，避免无关料号被误标。 */
 :root {
-  --md-paint-highlight-black: #303438;
-  --md-paint-wine: #803747;
-  --md-paint-platinum-brown: #947456;
+  --md-paint-highlight-black: #2f3438;
+  --md-paint-wine: #7a2f40;
+  --md-paint-platinum-brown: #8a6848;
   --md-paint-palace-beige: #d3c19f;
-  --md-paint-iceland-grey: #92999c;
-  --md-paint-queen-purple: #7b5ea8;
-  --md-paint-tech-grey: #66727a;
-  --md-paint-tech-magenta: #c23b78;
-  --md-paint-sky-white: #b4d3dc;
-  --md-paint-eave-green: #557c67;
-  --md-paint-azure-blue: #5b8fc4;
-  --md-paint-passion-red: #c9303c;
+  --md-paint-iceland-grey: #93a1ad;
+  --md-paint-queen-purple: #7154a0;
+  --md-paint-tech-grey: #4c5f6e;
+  --md-paint-tech-magenta: #b83270;
+  --md-paint-sky-white: #9fc6d4;
+  --md-paint-eave-green: #2f7358;
+  --md-paint-azure-blue: #3f76ae;
+  --md-paint-passion-red: #bf2f3a;
 }
 
 /* —— 资讯卡的内容种子 ——
