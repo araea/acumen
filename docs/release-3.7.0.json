@@ -1,0 +1,39 @@
+{
+  "version": "3.7.0",
+  "tag": "v3.7.0",
+  "commit": "d5f4efc",
+  "url": "https://github.com/araea/acumen/releases/tag/v3.7.0",
+  "recorded_at": "2026-12-24T11:27:47.535037+00:00",
+  "assets": [
+    {
+      "name": "acumen-3.7.0-android-aarch64.gz",
+      "sha256": "cbff0add5eb3aea417d90b420db740b40185d466619f1c09b83e7f9f0874f944"
+    },
+    {
+      "name": "acumen-v3-3.7.0-offline.tar.gz",
+      "sha256": "543b7516ad7a0be530a113121bc0ed6d90c8992d1d8571ce1d3f40faf59173d8"
+    },
+    {
+      "name": "acumen-v3-3.7.0-repo.tar.gz",
+      "sha256": "f47f699c311fb641cd4e8d1a2f2be706dcdcf2691a80b8356425661352058e58"
+    },
+    {
+      "name": "acumen-sdk-3.6.0.tar.gz",
+      "sha256": "ec92f28d76638f70284385bb9c4e910fa2931c1be751dbbbb34f56ba6a88719e"
+    },
+    {
+      "name": "SHA256SUMS",
+      "sha256": null
+    },
+    {
+      "name": "install.sh",
+      "sha256": "0b6c6725c7cbe4030e67125c9f266106a6915dc634c4af956de5f602e6602a54"
+    }
+  ],
+  "tuf": {
+    "targets_version": 19,
+    "snapshot_version": 19,
+    "timestamp_version": 19
+  },
+  "console": "3.7.0"
+}
