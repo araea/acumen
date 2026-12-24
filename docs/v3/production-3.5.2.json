@@ -1,0 +1,68 @@
+{
+  "version": "3.5.2",
+  "kind": "host-plugin",
+  "verified_at": 1798074263,
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.5.2",
+    "host_sha256": "5aa3b5ed903ce455f3a8c2d0ace1f3cf6c83f539bd3e99514305a2310b8745da",
+    "pid": 3196,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.5.2-20261224-090152",
+    "packages": 28,
+    "plugin_versions": {
+      "oai": "1.2.0",
+      "webshot": "1.0.1",
+      "gles": "1.0.2",
+      "ai_news": "1.1.0",
+      "other_24": "1.0.0",
+      "version_epoch": 1
+    },
+    "console_version": "3.5.2",
+    "console_assets_install": {
+      "installed": true,
+      "files": 11,
+      "version": "3.5.2"
+    },
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "migrate_verify_ok": true,
+    "migrate_verify_note": "目标数据完整性通过；源目录已移除，仅提示无法再从源回退（可从未迁移前备份恢复）。",
+    "worker_errors": [],
+    "connections": [
+      {
+        "platform": "red",
+        "adapter": "satori-qq",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "platform": "wechat",
+        "adapter": "satori-wx",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "receipts": {
+      "failed": 0,
+      "failed_dismissed": 7,
+      "unresolved": 0
+    },
+    "recent_warn_error_count": 0,
+    "oai_config_seeded": {
+      "terminal_enabled": true,
+      "terminal_timeout_seconds": 10,
+      "attachment_inbox": true,
+      "media_timeout_seconds": 900
+    },
+    "update_check": {
+      "timestamp_version": 14,
+      "snapshot_version": 14,
+      "targets_version": 14,
+      "catalog_visible": 28,
+      "catalog_history": 271,
+      "reported_updates": 0,
+      "note": "目录按平台/协议/渠道/min_host 收敛后 28 个包与已装一致，无更新误报；历史 271 条完整保留。"
+    }
+  },
+  "rollback": "sv down acumen3；恢复 backup 中 config/state/packages/resources/trust 与旧宿主二进制 3.5.1；控制台旧版本 3.5.1 目录与 TUF v13 元数据/目标保留；插件可用 acumen2 rollback oai/webshot 热换回 1.1.0/1.0.0。"
+}

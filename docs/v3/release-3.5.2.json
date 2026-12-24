@@ -1,0 +1,104 @@
+{
+  "version": "3.5.2",
+  "kind": "host-plugin",
+  "verified_at": 1798074263,
+  "source_commit": "42be21e",
+  "previous_tag": "v3.5.1",
+  "summary": "OAI 1.2.0 补齐附件收件箱、DeepSeek 语音转写/朗读、图片视觉、长回复卡片图、图像/音乐/视频生成与 proot 沙箱终端；webshot 行盒空隙避让；宿主大文件发送/上传放宽。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test --locked --workspace; run_suite 22/22; v3_oai_ext 12/12; v3_tools 13/13; v3_plugins 238/238; production ~/dev/acumen3 host 3.5.2/oai 1.2.0/webshot 1.0.1/console 3.5.2; docs/v3/production-3.5.2.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.5.2"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.5.2"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.5.2"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.5.2"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "ok",
+    "run_suite": "22/22",
+    "v3_oai_ext": 12,
+    "v3_tools": 13,
+    "v3_plugins": 238,
+    "v3_console": 108,
+    "v3_update": 13,
+    "v3_gles": 123,
+    "webshot_unit": 3,
+    "host_unit": 6
+  },
+  "packages": {
+    "host": "3.5.2",
+    "oai": "1.2.0",
+    "webshot": "1.0.1",
+    "gles": "1.0.2",
+    "ai_news": "1.1.0",
+    "other_24": "1.0.0",
+    "version_epoch": 1,
+    "plugin_count": 28,
+    "console_version": "3.5.2"
+  },
+  "github_release": {
+    "tag": "v3.5.2",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.5.2",
+    "assets": [
+      "acumen2-3.5.2-android-aarch64.gz",
+      "oai-1.2.0-e1-android-aarch64-termux.apkg",
+      "webshot-1.0.1-e1-android-aarch64-termux.apkg",
+      "acumen-v3-3.5.2-offline.tar.gz",
+      "acumen-v3-3.5.2-repo.tar.gz",
+      "acumen-sdk-3.5.0.tar.gz",
+      "notes.md",
+      "SHA256SUMS-3.5.2.txt"
+    ],
+    "assets_sha256": {
+      "acumen-sdk-3.5.0.tar.gz": "498b94e2d40c26b0053602fad5dc5869047108d5fc3e8b6a8e6285a55b9702b5",
+      "acumen-v3-3.5.2-offline.tar.gz": "1bc3b5edb7b9b726324686a4901035e909c96dbc849c54ad37020c3c69254b4a",
+      "acumen-v3-3.5.2-repo.tar.gz": "0969464ed80ec94007622f727527fd60b78bfb1c6ebf753491e0179baa366f49",
+      "acumen2-3.5.2-android-aarch64.gz": "e2ee4ff3167b3c4dfc28357524cef0be196b98440d4ac0086277f4d7706d83e8",
+      "oai-1.2.0-e1-android-aarch64-termux.apkg": "0c92a7e68d8dfcef6d86b96d1185972950b24ac88b0c6c522208f6c46e734cbb",
+      "webshot-1.0.1-e1-android-aarch64-termux.apkg": "f2db6def66c64ec02257d6204836a5139cb416267be8bdc4d236c36925990685",
+      "notes.md": "696f0c447e8ca6398bd0ea1582afb25d55f4f5f375bc7370b22e728a6b69bea5"
+    }
+  },
+  "tuf": {
+    "base_version": 13,
+    "targets_version": 14,
+    "snapshot_version": 14,
+    "timestamp_version": 14,
+    "targets_total": 271,
+    "target_entries_by_os": {
+      "android": 107,
+      "linux": 82,
+      "macos": 41,
+      "windows": 41
+    },
+    "new_target_this_release": [
+      "oai-1.2.0-e1-android-aarch64-termux.apkg",
+      "webshot-1.0.1-e1-android-aarch64-termux.apkg"
+    ],
+    "uploaded_files": 5,
+    "base_skipped_identical": 297,
+    "local_metadata_sha256": {
+      "metadata/14.snapshot.json": "0115103ccad3194edd246d546b439d95ad1715711a75d3c261282d58739ff5fe",
+      "metadata/14.targets.json": "ed6344acfe4ff1582187e69803c769d12d1a6e824283fca21ba39e8e8bb4f2c3",
+      "metadata/timestamp.json": "38756018f332c2a82600c233ea58ba44d6afe3e5ea9e1e39e44b7cbea69507ca"
+    },
+    "online_metadata_sha256_match": true
+  },
+  "console_assets": {
+    "version": "3.5.2",
+    "files": 11,
+    "uploaded_to": "/var/www/bot-updates/acumen-v3/console/3.5.2/",
+    "installed_to_production": true,
+    "note": "控制台界面未改，仅随发布版本重新打包安装。"
+  }
+}
