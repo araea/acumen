@@ -1,4 +1,4 @@
-# 测试与验收（3.7.0）
+# 测试与验收（3.7.1）
 
 回归由 `scripts/run_suite.py` 并行调度：每个脚本独立临时目录与随机端口；改 Rust 后先 `cargo build --locked --workspace`。默认 `ACUMEN_SKIP_SHOTS=1`（不重拍截图），`ACUMEN_UI_SHOTS=1` 时重出控制台深浅截图。
 

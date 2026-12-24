@@ -1,0 +1,105 @@
+{
+  "version": "3.7.1",
+  "kind": "plugin-only",
+  "verified_at": 1798120711,
+  "source_commit": "1ad4d98",
+  "previous_tag": "v3.7.0",
+  "summary": "GLES 1.0.6 推送卡片视觉与可读性升级：长料号短码+空排折叠、实色漆色块与高对比墨字、深浅主题稳定与全局胶囊统一、订单行对齐与统计层级收敛；独立插件热更新，宿主/控制台与其余插件不变。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test --locked --workspace; cargo test -p acumen-gles --locked 56 passed/5 ignored; tests/gles_cards.py 14/14 real Chromium; scripts/run_suite.py --jobs 3 30/30; production ~/dev/acumen3 hot install gles 1.0.6; docs/production-3.7.1.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.7.1"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.7.1"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.7.1"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.7.1"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "passed",
+    "cargo_acumen_gles": {
+      "passed": 56,
+      "ignored_samples": 5,
+      "failed": 0
+    },
+    "gles_cards_chromium": {
+      "passed": 14,
+      "total": 14,
+      "evidence": "docs/gles-card-results.json",
+      "screenshots": "docs/screenshots/gles-*.png"
+    },
+    "gles_script": {
+      "passed": 127,
+      "total": 127,
+      "evidence": "docs/gles-results.json"
+    },
+    "suite": {
+      "passed": 30,
+      "total": 30,
+      "wall_seconds": 331.75,
+      "evidence": "docs/test-suite-results.json"
+    },
+    "console_pro": {
+      "passed": 69,
+      "total": 69
+    }
+  },
+  "packages": {
+    "gles": "1.0.6",
+    "host": "3.7.0",
+    "console": "3.7.0",
+    "other_27_plugins": "unchanged",
+    "version_epoch": 1,
+    "plugin_count": 28
+  },
+  "github_release": {
+    "tag": "v3.7.1",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.7.1",
+    "assets": [
+      "gles-1.0.6-e1-android-aarch64-termux.apkg",
+      "SHA256SUMS-3.7.1.txt",
+      "notes.md"
+    ],
+    "assets_sha256": {
+      "gles-1.0.6-e1-android-aarch64-termux.apkg": "47e7a19ef0d944ead7f8bc39e4cba0434c2affba32dccd5e9becf6df92341ca1",
+      "SHA256SUMS-3.7.1.txt": "a6296c1f5853401e2e3285993f2c707157bb40723c520061d958487b4ae43132",
+      "notes.md": "c022ad503b073a66652e56379f8af35f97d94c8f1fbd53a7a9bb1e30e49651c6"
+    }
+  },
+  "tuf": {
+    "base_version": 19,
+    "targets_version": 20,
+    "snapshot_version": 20,
+    "timestamp_version": 20,
+    "targets_total": 310,
+    "new_target_this_release": "gles-1.0.6-e1-android-aarch64-termux.apkg",
+    "uploaded_files": 4,
+    "base_skipped_identical": 40,
+    "local_metadata_sha256": {
+      "20.targets.json": "68100bd1250111f38d61d7e5b22bb224ea42f68de84f584024b51edc1105c6ab",
+      "20.snapshot.json": "09d2f9810b03cfa4de77f71e47faaef2d59ac791df495748e140e52ef090b663",
+      "timestamp.json": "dedd91a3efe212bccd15fc8903751aff8ec2db13d9aa4fd2230c036eae66eb30"
+    },
+    "target_sha256": "47e7a19ef0d944ead7f8bc39e4cba0434c2affba32dccd5e9becf6df92341ca1",
+    "online_verified": true,
+    "online_hashes_match_local": true
+  },
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.7.0",
+    "gles_version": "1.0.6",
+    "packages": 28,
+    "enabled_features": 20,
+    "backup": "~/dev/backups/acumen3-pre-gles-1.0.6-20261224-215319",
+    "verified": "docs/production-3.7.1.json"
+  },
+  "known_gaps": "仅 Android Termux 必保，桌面未随本版重编；用户豁免的 16KiB 真机/唤醒/重启/打印 App 物理触控/音乐与视频付费复测未做；GLES 卡片真实第三方站点长料号与混排已用构造样张与 Chromium 边界/对比度回归覆盖，生产未触发真实推送刷屏。"
+}

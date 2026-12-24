@@ -1,0 +1,83 @@
+{
+  "version": "3.7.1",
+  "kind": "plugin-only-gles-card-visual",
+  "verified_at": 1798120711,
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.7.0",
+    "host_sha256": "750629e178ad24bf6b25b45532161504ac9f2c1c40591a651a331f6f0656c166",
+    "pid": 17128,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-gles-1.0.6-20261224-215319",
+    "packages": 28,
+    "enabled_installed": 20,
+    "plugin_versions": {
+      "gles": "1.0.6",
+      "other_27_plugins": "unchanged from 3.7.0",
+      "version_epoch": 1
+    },
+    "hot_swap": {
+      "method": "acumen install --root ~/dev/acumen3 dist/release-gles-1.0.6/packages/gles.apkg",
+      "host_pid_unchanged": true,
+      "host_pid": 17128,
+      "gles_worker": {
+        "from": "1.0.5",
+        "to": "1.0.6",
+        "pid": 8808,
+        "generation": 70,
+        "start_reason": "reload",
+        "started_ms": 1798120403984
+      },
+      "other_workers_unchanged": true,
+      "gles_binary_sha256": "e361be5103da9b73e4b737cf64bd3d5f9ffec96bcbbbd42f02ac0c7d178752bc",
+      "release_binary_sha256": "e361be5103da9b73e4b737cf64bd3d5f9ffec96bcbbbd42f02ac0c7d178752bc",
+      "package_sha256": "47e7a19ef0d944ead7f8bc39e4cba0434c2affba32dccd5e9becf6df92341ca1",
+      "package_size": 5959433
+    },
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "worker_errors": [],
+    "connections": [
+      {
+        "platform": "wechat",
+        "adapter": "satori-wx",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "platform": "red",
+        "adapter": "satori-qq",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "receipts": {
+      "failed": 1,
+      "failed_dismissed": 9,
+      "unresolved": 0,
+      "recent_sample_count": 100,
+      "recent_sample_sent": 100
+    },
+    "post_install_warn_error": {
+      "state_logs": 0,
+      "plugin_host_log": 0,
+      "plugin_gles_log": 0
+    },
+    "papers": {
+      "files": 827,
+      "pdfs": 825,
+      "print_packs_pdf": 41,
+      "invalid": 0
+    },
+    "update_check": {
+      "timestamp_version": 20,
+      "snapshot_version": 20,
+      "targets_version": 20,
+      "root_version": 1,
+      "catalog_packages": 28,
+      "history_count": 310,
+      "updated": true,
+      "gles_entry_version": "1.0.6"
+    }
+  },
+  "rollback": "acumen rollback gles --root ~/dev/acumen3 or restore /data/data/com.termux/files/home/dev/backups/acumen3-pre-gles-1.0.6-20261224-215319; host unchanged"
+}
