@@ -4,6 +4,11 @@ use serde_json::{json, Value};
 use crate::parser::{Action, Global, RoomCmd};
 use crate::state::{Agent, ChatMessage, OaiCfg, StoredConfig};
 
+fn social_sweep_marks() -> &'static std::sync::Mutex<std::collections::HashMap<String, i64>> {
+    static MARKS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, i64>>> = std::sync::OnceLock::new();
+    MARKS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
 mod agent;
 mod attachments;
 mod card;
@@ -871,8 +876,8 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
     let self_avatar_url = payload.get("self_avatar_url").and_then(Value::as_str).map(str::trim).unwrap_or("");
     let self_avatar_key = payload.get("self_avatar_key").and_then(Value::as_str).map(str::trim).unwrap_or("");
     if !self_avatar_url.is_empty() && !self_avatar_key.is_empty() {
-        let avatar_model = state::effective_default_model(&cfg, &stored);
-        match crate::social::avatar_note(ctx, self_avatar_key, self_avatar_url, &avatar_model).await {
+        let avatar_model = crate::social::resolve_vision_model(ctx, &cfg, "");
+        match crate::social::avatar_note(ctx, &cfg, self_avatar_key, self_avatar_url, &avatar_model).await {
             Ok(note) => {
                 if let Some(warning) = note.warning.filter(|w| !w.contains("稍后重试")) { ctx.log("debug", &format!("头像描述沿用旧记录：{warning}")); }
                 let note_text = note.note.trim().trim_end_matches(['。', '.']);
@@ -1372,6 +1377,15 @@ impl Plugin for Oai {
                     Ok(v) => { if v.get("fired").and_then(Value::as_u64).unwrap_or(0) > 0 { ctx.log("info", &format!("oai reminders tick: {v}")); } }
                     Err(error) => ctx.log("warn", &format!("oai reminders tick failed: {error}")),
                 }
+            } else if event.payload.get("kind").and_then(Value::as_str) == Some("social_sweep") {
+                let cfg = OaiCfg::from_value(&ctx.config());
+                if cfg.enabled && cfg.vision_enabled {
+                    // 同一时刻多个群的扫表情 tick 合并成一个运行中的任务，避免并发重复调用视觉模型。
+                    let opts = json!({ "deadline_ms": 180_000, "max_attempts": 1, "op_key": "oai_social_sweep" });
+                    if let Err(error) = ctx.submit_job("social_enrich", json!({ "limit": 3 }), opts).await {
+                        ctx.log("debug", &format!("提交表情补标签任务失败：{error}"));
+                    }
+                }
             }
             return EventResult::default();
         }
@@ -1379,6 +1393,27 @@ impl Plugin for Oai {
         if !event.self_id.is_empty() && event.user_id == event.self_id { return EventResult::default(); }
         let cfg = OaiCfg::from_value(&ctx.config());
         if !cfg.enabled { return EventResult::default(); }
+        // 有了群消息就确保有一条低频扫表情的定时任务（用于补全控制台上传或旧库里的自动标签）。
+        if cfg.vision_enabled && !event.channel_id.is_empty() {
+            let key = format!("{}:{}:{}", event.platform, event.login_id, event.channel_id);
+            let now = chrono::Utc::now().timestamp();
+            let due = {
+                let mut marks = social_sweep_marks().lock().unwrap_or_else(|e| e.into_inner());
+                if marks.get(&key).is_some_and(|last| now - *last < 600) {
+                    false
+                } else {
+                    marks.insert(key.clone(), now);
+                    if marks.len() > 64 { marks.retain(|_, at| now - *at < 3600); }
+                    true
+                }
+            };
+            if due {
+                let id = format!("oai_social_sweep_{}", reminders::key_hash(&key));
+                if let Err(error) = ctx.schedule_set_for(&id, 300, &event.channel_id, event.group_id.as_deref(), json!({"kind": "social_sweep"})).await {
+                    ctx.log("debug", &format!("登记表情自动补标签任务失败：{error}"));
+                }
+            }
+        }
         let raw = event.text.trim().to_string();
         if raw.is_empty() { return EventResult::default(); }
         if let Some(global) = parser::parse_global(&raw) {
@@ -1466,6 +1501,9 @@ impl Plugin for Oai {
         }
         if job.kind == "reminder_task" {
             return run_reminder_task(ctx, &job).await;
+        }
+        if job.kind == "social_enrich" {
+            return crate::social::run_social_enrich_job(ctx, &job).await;
         }
         Err(ProtoError::new("unsupported", format!("oai job kind {} not supported", job.kind)))
     }
@@ -1588,6 +1626,7 @@ impl Plugin for Oai {
         match method {
             "complete" => state::complete(ctx, params).await.map_err(|e| ProtoError::new("llm_failed", e)),
             "social_avatar" => crate::social::service_avatar(ctx, &OaiCfg::from_value(&ctx.config()), params).await,
+            "social_vision" => crate::social::service_vision(ctx, &OaiCfg::from_value(&ctx.config()), params).await,
             "status" => {
                 let cfg = OaiCfg::from_value(&ctx.config());
                 let stored = { let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) };

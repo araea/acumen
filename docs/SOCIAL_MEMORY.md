@@ -32,4 +32,13 @@
 
 - Rust 单测：acumen-host social:: 4 项（去重/泛化标签升级/裁剪与文件清理/缩略图/导出计数/路径逃逸）。
 - tests/social_memory.py：宿主 API 鉴权/上传/去重/GIF/缩略图/改名/删除、旧库迁移、ambient 收藏与编号/关键词贴图、头像描述注入与只在首次调用视觉模型（ambient 与 oai 共用缓存）、oai sticker list/send/save/note 与 satori_action 表情部件、面板与删除；并调用 scripts/ui_social_e2e.mjs 用真实 Chromium 验收表情墙渲染、搜索、详情改名、上传、确认删除、桌面密度与深浅色截图（docs/screenshots/social-*.png）。
-- 仍保留的边界：OAI 偷图需要图片元素带 http(s) 地址（商城表情没有图片地址时仍取不到）；头像描述只覆盖机器人自己的头像；文字生成的图片标签依赖群消息或模型 note，不自动为每张收藏图调用视觉模型。
+- 仍保留的边界：OAI 偷图需要图片元素带 http(s) 地址（商城表情没有图片地址时仍取不到）；历史极端情况（大改版前人工改过但没有 label_auto 标记的旧索引）按自动标签处理。
+
+## 3.10.0：自动视觉标签、群友头像与视觉额度
+
+- 宿主：Sticker 新增 content SHA-256 digest、label_auto 与 vision_at（旧索引启动补算 digest）；人工改名（控制台 PATCH / oai note / 带 note 的 save）锁定标签不再被自动覆盖；新增 `sticker_stage`（取原图不改使用次数）与 `sticker_auto_label`（按摘要条件更新）服务；群聊顺手带的文本标签视为可自动补全，控制台/显式 note 视为人工锁定。
+- OAI 1.7.0：视觉结果按内容摘要缓存 `data/oai/social/vision.json`（默认 168 小时，`vision_ttl_hours`），每日调用台账 `data/oai/social/usage.json` 按北京时间零点翻篇（`vision_daily_limit` 默认 40，0 不限）；`vision_enabled` 总开关、`vision_model` 可指定多模态模型，留空沿用默认模型。跨 worker 进程用 `data/oai/social/locks/vision.lock` 单飞串行：同一张图并发只调用一次模型、预算不会丢更新、缓存文件不会互相覆盖。
+- OAI 触发路径：`sticker save` 不带 note 时自动同步补标签；收到群消息后登记 300 秒 `oai_social_sweep_<hash>` 定时任务，触发 `social_enrich` 后台任务补控制台上传/旧库遗漏（host op_key 合并并发 tick）；服务 `social_vision` 支持单张与 `pending` 批量（控制台按钮）。
+- Ambient 1.5.0：收藏/迁移表情后立即请求视觉补标签；群友头像在首次发言立即后台描述、之后按 `member_refresh_hours`（默认 12 小时）复核，`members_enabled` 开关与 `member_limit`（默认 4）控制注入，状态存在 ChatState.members，提示词新增「群友头像」段，控制台面板同步展示。图片下载与转码按 URL 内存缓存 1 小时，并只参考最近 10 分钟内的图片，降低重复下载/转码与无效图片上下文。
+- 成本护栏修复：ambient 工具循环中只要真正调用过工具，就把当日 tool_actions 预算落盘（即便该轮没开口、模型报错或被取消）；额度耗尽的工具结果提示后下一轮直接关闭 tools 让模型收尾，不再反复请求。
+- 控制台：表情墙新增「自动补标签」按钮（真实点击调用面板动作并 toast 结果），表情详情新增「视觉自动标签/待自动标签/手动标签」状态 chip；ambient 记录详情显示群友头像描述。

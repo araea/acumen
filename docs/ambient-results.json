@@ -8,17 +8,42 @@
     {
       "name": "ambient.peak_swap_gate_model",
       "ok": true,
-      "detail": "['fast', 'reply']"
+      "detail": "['fast', 'gate', 'reply']"
+    },
+    {
+      "name": "ambient.avatar_note_injected",
+      "ok": true,
+      "detail": "['这是某个 QQ 用户的头像。用一句不超过 30 字的话描述它长什么样，让没见过的人能想象出来：画的是什么、什么风格、主色调。只描述看得见的东西，看不清就说看不清，不要猜它象征什么，不要加任何前缀或标点之外的修饰。', '\":\"recall\",\"message_id\":\"消息号\"}；一次最多一个动作，没有就不要输出这行，也不要在正文里提这条指令。\\n\\n\\n## 此刻的状态（自然融入，不要逐条复述）\\n- 时间：周一 10:00（上午）\\n- 档案：在宁波，26 岁，上班，月薪 8000 房租 2000\\n- 精力 72/100，心情 62/100（平静）；多云 16°C\\n\\n\\n[系统] 有群友在提问，如果你知道可以简洁回答（不知道就别硬编）。\\n\\n[系统] 群友刚才说的是：今天中午吃什么\\n请以你的身份自然地在群里接一句，只输出要发送的群消息正文。']"
     },
     {
       "name": "ambient.peak_keeps_reply_without_swap_reply",
       "ok": true,
-      "detail": "['fast', 'reply']"
+      "detail": "['fast', 'gate', 'reply']"
     },
     {
       "name": "ambient.world_state_persisted",
       "ok": true,
       "detail": "{'world': {'energy': 72.0, 'mood': 66.0, 'last_tick': 1790560800, 'day': '2026-09-28', 'weather': '多云', 'temp_c': 16, 'spoke_today': 1, 'initialized': True}, 'has_world_prompt': True}"
+    },
+    {
+      "name": "ambient.member_avatar_saved",
+      "ok": true,
+      "detail": "{'u1': {'user': 'u1', 'name': 'u1', 'avatar': 'http://127.0.0.1:39345/cat.png', 'note': '一只橘猫趴在键盘上', 'checked_at': 1798133274, 'seen_at': 1798133274}}"
+    },
+    {
+      "name": "ambient.member_avatar_injected",
+      "ok": true,
+      "detail": "['ute\",\"user_id\":\"对方账号\",\"minutes\":10,\"reason\":\"刷屏\"} 或 {\"action\":\"recall\",\"message_id\":\"消息号\"}；一次最多一个动作，没有就不要输出这行，也不要在正文里提这条指令。\\n\\n\\n## 此刻的状态（自然融入，不要逐条复述）\\n- 时间：周一 10:00（上午）\\n- 档案：在宁波，26 岁，上班，月薪 8000 房租 2000\\n- 精力 72/100，心情 62/100（平静）；多云 16°C\\n\\n\\n[系统] 有群友在提问，如果你知道可以简洁回答（不知道就别硬编）。\\n\\n[系统] 群友刚才说的是：今天中午吃什么\\n请以你的身份自然地在群里接一句，只输出要发送的群消息正文。', '回复最后单独一行输出 JSON，例如 {\"action\":\"mute\",\"user_id\":\"对方账号\",\"minutes\":10,\"reason\":\"刷屏\"} 或 {\"action\":\"recall\",\"message_id\":\"消息号\"}；一次最多一个动作，没有就不要输出这行，也不要在正文里提这条指令。\\n\\n\\n## 此刻的状态（自然融入，不要逐条复述）\\n- 时间：周一 10:00（上午）\\n- 档案：在宁波，26 岁，上班，月薪 8000 房租 2000\\n- 精力 72/100，心情 66/100（不错）；多云 16°C\\n\\n\\n[系统] 有人叫了你（/搭话 你知道我们头像吗）。请以你的身份自然地在群里回一句，只输出要发送的群消息正文。']"
+    },
+    {
+      "name": "ambient.member_avatar_cached",
+      "ok": true,
+      "detail": "{'before': 1, 'after': 1}"
+    },
+    {
+      "name": "ambient.member_avatar_cache_key",
+      "ok": true,
+      "detail": "['red:bot-1', 'member:red:u1']"
     },
     {
       "name": "ambient.reflect_memory_saved",
@@ -33,7 +58,7 @@
     {
       "name": "ambient.learning_profile_saved",
       "ok": true,
-      "detail": "{'style': ['句子短'], 'expressions': ['好家伙'], 'replies': ['顺着吐槽'], 'updated_at': 1798111166}"
+      "detail": "{'style': ['句子短'], 'expressions': ['好家伙'], 'replies': ['顺着吐槽'], 'updated_at': 1798133274}"
     },
     {
       "name": "ambient.learning_injected_into_prompt",
@@ -41,14 +66,24 @@
       "detail": ""
     },
     {
-      "name": "ambient.sticker_saved",
+      "name": "ambient.sticker_saved_shared",
       "ok": true,
-      "detail": "['e433e23b894e9ee2.png']"
+      "detail": "['431ced6916a2a21a.png', 'index.json', 'thumbs']"
+    },
+    {
+      "name": "ambient.sticker_auto_vision_label",
+      "ok": true,
+      "detail": "[{'id': 1, 'file': '431ced6916a2a21a.png', 'mime': 'image/png', 'ext': 'png', 'label': '猫猫歪头', 'source': 'ambient', 'group': 'g-amb', 'from_user': 'u1', 'added_at': 1798133275, 'uses': 0, 'last_used': 0, 'bytes': 68, 'width': 1, 'height': 1, 'digest': '431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460', 'label_auto': True, 'vision_at': 1798133275}]"
     },
     {
       "name": "ambient.sticker_sent_with_reply",
       "ok": true,
-      "detail": "['回答：好', '好嘞', '<img src=\"internal:red/bot-1/_tmp/up-1\" name=\"cat.png\"/>']"
+      "detail": "['好嘞', '<img src=\"internal:red/bot-1/_tmp/up-1\" name=\"猫猫歪头.png\" sub-type=\"1\"/>']"
+    },
+    {
+      "name": "ambient.sticker_use_counted",
+      "ok": true,
+      "detail": "[{'id': 1, 'file': '431ced6916a2a21a.png', 'mime': 'image/png', 'ext': 'png', 'label': '猫猫歪头', 'source': 'ambient', 'group': 'g-amb', 'from_user': 'u1', 'added_at': 1798133275, 'uses': 1, 'last_used': 1798133275, 'bytes': 68, 'width': 1, 'height': 1, 'digest': '431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460', 'label_auto': True, 'vision_at': 1798133275}]"
     },
     {
       "name": "ambient.management_recall",
@@ -68,12 +103,22 @@
     {
       "name": "ambient.scan_tick_scheduled",
       "ok": true,
-      "detail": "1798111171"
+      "detail": "1798133280"
     },
     {
       "name": "ambient.scan_job_ran_and_replied",
       "ok": true,
-      "detail": "['<img src=\"internal:red/bot-1/_tmp/up-1\" name=\"cat.png\"/>', '别刷了', '冷静一下', '冷静一下']"
+      "detail": "['<img src=\"internal:red/bot-1/_tmp/up-1\" name=\"猫猫歪头.png\" sub-type=\"1\"/>', '别刷了', '冷静一下', '冷静一下']"
+    },
+    {
+      "name": "ambient.tool_budget_persisted_without_reply",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "ambient.tool_budget_blocks_after_persist",
+      "ok": true,
+      "detail": "['QUOTA-STOP']"
     },
     {
       "name": "ambient.panel_exposes_memory_stickers_learning",

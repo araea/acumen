@@ -90,6 +90,8 @@ try {
   check('social_ui_gallery_tiles_loaded', tilesReady && lightInfo.tiles >= 6 && lightInfo.loaded >= 4, lightInfo);
   check('social_ui_no_overflow_and_touch', lightInfo.overflow <= 1 && lightInfo.btnH >= 44 && lightInfo.tileH >= 44, lightInfo);
   check('social_ui_search_present', lightInfo.search, lightInfo);
+  const autoBtn = await evaluate("(() => { const b = document.querySelector('[data-action=\"sticker-autotag\"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { h: r.height, w: r.width, text: b.textContent.trim(), disabled: b.disabled }; })()");
+  check('social_ui_autotag_button', !!autoBtn && autoBtn.h >= 44 && autoBtn.text === '自动补标签' && !autoBtn.disabled, autoBtn);
   await evaluate("document.querySelector('.sticker-card').scrollIntoView({ block: 'start' }); window.scrollBy(0, -70);");
   await sleep(400);
   await shot('social-gallery-light.png');
@@ -149,6 +151,11 @@ try {
   await shot('social-gallery-desktop.png');
   const desktopInfo = await evaluate("(() => { const grid = document.querySelector('.sticker-grid'); const r = grid.getBoundingClientRect(); return { cols: getComputedStyle(grid).gridTemplateColumns.split(' ').length, width: Math.round(r.width), overflow: document.documentElement.scrollWidth - window.innerWidth }; })()");
   check('social_ui_desktop_density', desktopInfo.cols >= 6 && desktopInfo.overflow <= 1, desktopInfo);
+  // 自动补标签按钮：真实点击触发面板动作并给出结果提示
+  await evaluate("(() => { const b = document.querySelector('[data-action=\"sticker-autotag\"]'); if (b) b.click(); })()");
+  const autoToast = await waitFor("/最新|补全|生成|额度/.test((document.querySelector('#toast') || {}).textContent || '') && (document.querySelector('#toast') || {}).classList.contains('show')", 9000);
+  const autoAfter = await evaluate("(() => { const b = document.querySelector('[data-action=\"sticker-autotag\"]'); const t = document.querySelector('#toast'); return { toast: t ? t.textContent : '', btn: !!b, disabled: b ? b.disabled : null }; })()");
+  check('social_ui_autotag_feedback', autoToast && !!autoAfter.btn && autoAfter.disabled === false, autoAfter);
 } catch (e) {
   failed = true;
   console.error('ERROR', e && e.stack || e);

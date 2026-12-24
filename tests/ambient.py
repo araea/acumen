@@ -67,13 +67,27 @@ class ModelHandler(BaseHTTPRequestHandler):
         messages = body.get("messages") or []
         sys_text = " ".join(str(m.get("content", "")) for m in messages if m.get("role") == "system")
         last_user = ""
+        last_role = messages[-1].get("role") if messages else ""
+        last_text = str(messages[-1].get("content", "")) if messages else ""
         for m in reversed(messages):
             if m.get("role") == "user":
                 last_user = str(m.get("content", ""))
                 break
         with STATE["lock"]:
-            STATE["requests"].append({"model": body.get("model"), "system": sys_text, "user": last_user})
-        if "这是某个 QQ 用户的头像" in sys_text or "这张头像长什么样" in last_user:
+            STATE["requests"].append({"model": body.get("model"), "system": sys_text, "user": last_user, "tools": bool(body.get("tools"))})
+        if last_role == "tool" and "额度已用完" in last_text:
+            content = "QUOTA-STOP"
+        elif last_role == "tool":
+            content = ""
+        elif "测试工具预算" in last_user:
+            out = json.dumps({"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "call-budget-1", "type": "function", "function": {"name": "satori_context", "arguments": "{}"}}
+            ]}}]}).encode()
+            self.send_response(200); self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(out))); self.end_headers(); self.wfile.write(out); return
+        elif "群聊里的一张表情包或图片" in sys_text or "这张表情适合用什么短标签" in last_text:
+            content = "猫猫歪头"
+        elif "这是某个 QQ 用户的头像" in sys_text or "这张头像长什么样" in last_user:
             content = "一只橘猫趴在键盘上"
         elif "群聊记忆整理助手" in sys_text:
             content = "[事] 中午吃了牛肉面\n[梗] 买板送车\n[我] 明天休假\n[人] u1 爱吃面"
@@ -172,6 +186,12 @@ max_per_hour = 100
 life_enabled = true
 mood_enabled = true
 sticker_max = 8
+tools_enabled = true
+tool_steps = 2
+tool_action_budget = 1
+members_enabled = true
+member_limit = 4
+member_refresh_hours = 12
 scan_enabled = true
 scan_interval_seconds = 5
 reflect_enabled = true
@@ -241,6 +261,22 @@ longitude = 121.54
             chats = json.loads(state_path.read_text(encoding="utf-8")).get("chats") or {}
             return chats.get("g:g-amb") or chats.get("g:g:g-amb") or next(iter(chats.values()), {})
 
+        # 群友头像：发言者的头像也走 oai 视觉描述，缓存进 ambient 状态并注入后续发言提示
+        member_saved = wait_until(lambda: any(
+            m.get("user") == "u1" and m.get("note") == "一只橘猫趴在键盘上"
+            for m in (ambient_chat().get("members") or {}).values()
+        ), 15)
+        ok("ambient.member_avatar_saved", bool(member_saved), ambient_chat().get("members"))
+        avatar_before = sum(1 for x in STATE["requests"] if "这是某个 QQ 用户的头像" in x.get("system", ""))
+        mock_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u1", "text": "/搭话 你知道我们头像吗"})
+        member_prompt = wait_until(lambda: any("群友头像" in x.get("system", "") and "u1" in x.get("system", "") and "一只橘猫趴在键盘上" in x.get("system", "") for x in STATE["requests"]), 12)
+        ok("ambient.member_avatar_injected", bool(member_prompt), [x.get("system", "")[-320:] for x in STATE["requests"][-2:]])
+        avatar_after = sum(1 for x in STATE["requests"] if "这是某个 QQ 用户的头像" in x.get("system", ""))
+        ok("ambient.member_avatar_cached", avatar_after == avatar_before, {"before": avatar_before, "after": avatar_after})
+        oai_avatars = root / "data/plugins/oai/social/avatars.json"
+        av = json.loads(oai_avatars.read_text(encoding="utf-8")).get("entries", {}) if oai_avatars.exists() else {}
+        ok("ambient.member_avatar_cache_key", any(k.startswith("member:") and k.endswith(":u1") for k in av), list(av.keys()))
+
         for i in range(8):
             mock_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u1", "text": f"牛肉面真香 {i}"})
         reflected = wait_until(lambda: "中午吃了牛肉面" in ambient_chat().get("threads", []), 15)
@@ -268,7 +304,8 @@ longitude = 121.54
             return json.loads(p.read_text(encoding="utf-8")).get("entries") or []
         sticker_entries = wait_until(lambda: read_sticker_entries() if len(read_sticker_entries()) == 1 else None, 12) or []
         ok("ambient.sticker_saved_shared", bool(sticker_entries) and any(p.suffix == ".png" for p in sticker_dir.glob("*")), sorted(p.name for p in sticker_dir.glob("*")) if sticker_dir.exists() else [])
-        ok("ambient.sticker_label_from_chat", len(sticker_entries) == 1 and sticker_entries[0].get("label") == "猫猫" and sticker_entries[0].get("source") == "ambient", sticker_entries)
+        sticker_entries = wait_until(lambda: (lambda es: es if len(es) == 1 and es[0].get("label") == "猫猫歪头" and es[0].get("vision_at", 0) > 0 else None)(read_sticker_entries()), 15) or []
+        ok("ambient.sticker_auto_vision_label", len(sticker_entries) == 1 and sticker_entries[0].get("label") == "猫猫歪头" and sticker_entries[0].get("label_auto") is True and sticker_entries[0].get("source") == "ambient", sticker_entries)
         sticker_id = sticker_entries[0].get("id") if sticker_entries else 0
         before_out = len(outbox_texts())
         mock_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u1", "text": f"/搭话 贴个图 #{sticker_id}"})
@@ -296,6 +333,17 @@ longitude = 121.54
         log_text = (root / "logs/plugin-ambient.log").read_text(encoding="utf-8", errors="replace") if (root / "logs/plugin-ambient.log").exists() else ""
         ok("ambient.scan_job_ran_and_replied", bool(scan_sent) and "扫群判定分数" in log_text, outbox_texts()[-4:])
 
+        # 工具动作预算：工具调用后即使这一轮没开口也要落盘，额度用完后第二次不再执行只回退文字
+        budget_before = int(ambient_chat().get("tool_actions_count") or 0)
+        mock_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u1", "text": "/搭话 测试工具预算"})
+        budget_persisted = wait_until(lambda: int(ambient_chat().get("tool_actions_count") or 0) >= 1, 15)
+        ok("ambient.tool_budget_persisted_without_reply", bool(budget_persisted) and int(ambient_chat().get("tool_actions_count") or 0) == budget_before + 1, ambient_chat().get("tool_actions_count"))
+        budget_day = ambient_chat().get("tool_actions_day", "")
+        before_out = len(outbox_texts())
+        mock_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u1", "text": "/搭话 再次测试工具预算"})
+        quota_reply = wait_until(lambda: any("QUOTA-STOP" in t for t in outbox_texts()[before_out:]), 15)
+        ok("ambient.tool_budget_blocks_after_persist", bool(quota_reply) and int(ambient_chat().get("tool_actions_count") or 0) == budget_before + 1 and ambient_chat().get("tool_actions_day") == budget_day, outbox_texts()[before_out:])
+
         # 面板：返回表情库 / 复盘记忆 / 学习画像 / 管理记录
         token = (root / "state/console-token").read_text().strip()
         try:
@@ -306,7 +354,8 @@ longitude = 121.54
             ok("ambient.panel_exposes_memory_stickers_learning",
                len(panel_data.get("stickers", [])) >= 1
                and any(c.get("threads") for c in panel_data.get("chats", []))
-               and any((c.get("learn_profile") or {}).get("expressions") for c in panel_data.get("chats", [])),
+               and any((c.get("learn_profile") or {}).get("expressions") for c in panel_data.get("chats", []))
+               and any(any(m.get("user") == "u1" and m.get("note") == "一只橘猫趴在键盘上" for m in (c.get("members") or [])) for c in panel_data.get("chats", [])),
                {"stickers": len(panel_data.get("stickers", [])), "chats": len(panel_data.get("chats", []))})
         except Exception as err:
             ok("ambient.panel_exposes_memory_stickers_learning", False, repr(err)[:200])

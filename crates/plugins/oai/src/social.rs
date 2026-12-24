@@ -21,8 +21,11 @@ const AVATAR_TTL_SECONDS: i64 = 6 * 3600;
 const AVATAR_CHARS: usize = 60;
 const AVATAR_MAX_BYTES: usize = 5 * 1024 * 1024;
 const AVATAR_EDGE: u32 = 512;
+const STICKER_EDGE: u32 = 768;
+const STICKER_LABEL_CHARS: usize = 24;
 const STICKER_MAX_DOWNLOAD: usize = 5 * 1024 * 1024;
 const AVATAR_RUBRIC: &str = "这是某个 QQ 用户的头像。用一句不超过 30 字的话描述它长什么样，让没见过的人能想象出来：画的是什么、什么风格、主色调。只描述看得见的东西，看不清就说看不清，不要猜它象征什么，不要加任何前缀或标点之外的修饰。";
+const STICKER_RUBRIC: &str = "这是群聊里的一张表情包或图片。用一句不超过 20 个字的中文描述画面主体、表情或情绪，适合当作收藏标签，方便以后按内容挑图（例如「猫猫捂嘴笑」「无语凝噎」）。只输出这一句，不要引号、序号或解释。";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,19 +50,208 @@ pub struct AvatarNote {
     pub warning: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct VisionEntry {
+    note: String,
+    checked_at: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct VisionCache {
+    entries: HashMap<String, VisionEntry>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct VisionUsage {
+    day: String,
+    calls: u32,
+    stickers: u32,
+    avatars: u32,
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     hex::encode(hasher.finalize())
 }
 
-fn avatar_lock() -> &'static Mutex<()> {
+/// 跨 worker 进程的视觉单飞锁（文件锁）：避免并发重复调用视觉模型、预算丢更新，也保护缓存文件。
+struct VisionFileLock {
+    path: PathBuf,
+}
+
+impl Drop for VisionFileLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+async fn acquire_vision_lock(ctx: &PluginContext) -> Result<VisionFileLock, String> {
+    let dir = ctx.data_dir().join("social").join("locks");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建视觉锁目录失败：{e}"))?;
+    let path = dir.join("vision.lock");
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        if let Ok(meta) = std::fs::metadata(&path) {
+            if meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > std::time::Duration::from_secs(120)) {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                use std::io::Write as _;
+                let _ = write!(file, "{} {}", std::process::id(), chrono::Utc::now().timestamp());
+                return Ok(VisionFileLock { path });
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err("视觉任务排队中，稍后重试".into());
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+            }
+            Err(error) => return Err(format!("创建视觉锁失败：{error}")),
+        }
+    }
+}
+
+fn social_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
 }
 
 fn cache_path(ctx: &PluginContext) -> PathBuf {
     ctx.data_dir().join("social").join("avatars.json")
+}
+
+fn vision_cache_path(ctx: &PluginContext) -> PathBuf {
+    ctx.data_dir().join("social").join("vision.json")
+}
+
+fn usage_path(ctx: &PluginContext) -> PathBuf {
+    ctx.data_dir().join("social").join("usage.json")
+}
+
+fn bj_today() -> String {
+    chrono::Utc::now()
+        .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+fn load_vision_cache(ctx: &PluginContext) -> VisionCache {
+    std::fs::read_to_string(vision_cache_path(ctx))
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn write_private_json<T: Serialize>(path: &PathBuf, value: &T, what: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create {what} dir: {e}"))?;
+    }
+    let body = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    std::fs::write(&tmp, &body).map_err(|e| format!("write {what}: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, path).map_err(|e| format!("rename {what}: {e}"))
+}
+
+fn load_usage(ctx: &PluginContext) -> VisionUsage {
+    std::fs::read_to_string(usage_path(ctx))
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+/// 视觉模型调用预算：表情打标与头像描述共用一份每日额度，按北京时间零点翻篇，缓存命中不扣。
+fn consume_vision_budget(ctx: &PluginContext, cfg: &OaiCfg, kind: &str) -> Result<(), String> {
+    if !cfg.vision_enabled {
+        return Err("视觉描述已关闭".into());
+    }
+    let _guard = social_lock().lock().map_err(|_| "视觉缓存锁异常")?;
+    let mut usage = load_usage(ctx);
+    let today = bj_today();
+    if usage.day != today {
+        usage.day = today;
+        usage.calls = 0;
+        usage.stickers = 0;
+        usage.avatars = 0;
+    }
+    if cfg.vision_daily_limit > 0 && usage.calls >= cfg.vision_daily_limit {
+        return Err(format!("今日视觉额度已用完（{} 次）", cfg.vision_daily_limit));
+    }
+    usage.calls = usage.calls.saturating_add(1);
+    if kind == "avatar" { usage.avatars = usage.avatars.saturating_add(1); } else { usage.stickers = usage.stickers.saturating_add(1); }
+    write_private_json(&usage_path(ctx), &usage, "vision usage")?;
+    Ok(())
+}
+
+/// 读取内容摘要对应的视觉缓存（同一张图/头像在 TTL 内不重复调用模型）。
+fn vision_cache_get(ctx: &PluginContext, key: &str, ttl_seconds: i64) -> Option<String> {
+    let _guard = social_lock().lock().ok()?;
+    let cache = load_vision_cache(ctx);
+    let entry = cache.entries.get(key)?;
+    if entry.note.trim().is_empty() {
+        return None;
+    }
+    if chrono::Utc::now().timestamp() - entry.checked_at > ttl_seconds {
+        return None;
+    }
+    Some(entry.note.clone())
+}
+
+fn vision_cache_put(ctx: &PluginContext, key: &str, note: &str) {
+    let Ok(_guard) = social_lock().lock() else { return };
+    let mut cache = load_vision_cache(ctx);
+    cache.entries.insert(key.to_string(), VisionEntry { note: note.to_string(), checked_at: chrono::Utc::now().timestamp() });
+    if cache.entries.len() > 800 {
+        let now = chrono::Utc::now().timestamp();
+        cache.entries.retain(|_, e| now - e.checked_at < 30 * 86400);
+        if cache.entries.len() > 800 {
+            let mut older: Vec<(String, i64)> = cache.entries.iter().map(|(k, v)| (k.clone(), v.checked_at)).collect();
+            older.sort_by_key(|(_, t)| *t);
+            for (k, _) in older.into_iter().take(cache.entries.len() - 600) { cache.entries.remove(&k); }
+        }
+    }
+    if let Err(error) = write_private_json(&vision_cache_path(ctx), &cache, "vision cache") {
+        eprintln!("oai vision cache save failed: {error}");
+    }
+}
+
+fn vision_failures() -> &'static Mutex<HashMap<String, (i64, String)>> {
+    static FAILS: OnceLock<Mutex<HashMap<String, (i64, String)>>> = OnceLock::new();
+    FAILS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn recent_vision_failure(key: &str) -> Option<String> {
+    let map = vision_failures().lock().ok()?;
+    let (at, message) = map.get(key)?;
+    if chrono::Utc::now().timestamp() - *at < 600 {
+        Some(message.clone())
+    } else {
+        None
+    }
+}
+
+fn note_vision_failure(key: &str, message: &str) {
+    if let Ok(mut map) = vision_failures().lock() {
+        let now = chrono::Utc::now().timestamp();
+        map.insert(key.to_string(), (now, message.to_string()));
+        if map.len() > 200 { map.retain(|_, (at, _)| now - *at < 3600); }
+    }
+}
+
+fn clear_vision_failure(key: &str) {
+    if let Ok(mut map) = vision_failures().lock() {
+        map.remove(key);
+    }
 }
 
 fn load_cache(ctx: &PluginContext) -> AvatarCache {
@@ -97,10 +289,10 @@ pub fn trim_note(raw: &str) -> String {
     line.chars().take(AVATAR_CHARS).collect()
 }
 
-fn avatar_data_url(bytes: &[u8]) -> Result<String, String> {
-    let mut img = image::load_from_memory(bytes).map_err(|e| format!("头像图片无法解码：{e}"))?;
-    if img.width() > AVATAR_EDGE || img.height() > AVATAR_EDGE {
-        img = img.thumbnail(AVATAR_EDGE, AVATAR_EDGE);
+fn image_data_url(bytes: &[u8], edge: u32, what: &str) -> Result<String, String> {
+    let mut img = image::load_from_memory(bytes).map_err(|e| format!("{what}图片无法解码：{e}"))?;
+    if img.width() > edge || img.height() > edge {
+        img = img.thumbnail(edge, edge);
     }
     let rgb = img.to_rgb8();
     let mut png = Cursor::new(Vec::new());
@@ -108,9 +300,21 @@ fn avatar_data_url(bytes: &[u8]) -> Result<String, String> {
         use image::ImageEncoder as _;
         image::codecs::png::PngEncoder::new(&mut png)
             .write_image(rgb.as_raw(), rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8)
-            .map_err(|e| format!("头像转码失败：{e}"))?;
+            .map_err(|e| format!("{what}转码失败：{e}"))?;
     }
     Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.into_inner())))
+}
+
+/// 视觉描述选模型：显式配置的 vision_model 优先，其次调用方指定，最后沿用全局默认模型。
+pub fn resolve_vision_model(ctx: &PluginContext, cfg: &OaiCfg, requested: &str) -> String {
+    if !cfg.vision_model.trim().is_empty() {
+        return cfg.vision_model.trim().to_string();
+    }
+    if !requested.trim().is_empty() {
+        return requested.trim().to_string();
+    }
+    let stored = { let _guard = crate::state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); crate::state::load(ctx) };
+    crate::state::effective_default_model(cfg, &stored)
 }
 
 fn fallback(old_note: &str, warning: String) -> Result<AvatarNote, String> {
@@ -141,7 +345,7 @@ fn failed(key: &str, old_note: &str, now: i64, warning: String) -> Result<Avatar
 }
 
 /// 取（必要时生成）某个账号的头像描述。缓存按 key（platform:self_id）存，内容摘要不变不重复看。
-pub async fn avatar_note(ctx: &PluginContext, key: &str, url: &str, model: &str) -> Result<AvatarNote, String> {
+pub async fn avatar_note(ctx: &PluginContext, cfg: &OaiCfg, key: &str, url: &str, model: &str) -> Result<AvatarNote, String> {
     let key = key.trim();
     if key.is_empty() {
         return Err("头像缓存键不能为空".into());
@@ -153,7 +357,7 @@ pub async fn avatar_note(ctx: &PluginContext, key: &str, url: &str, model: &str)
     let now = chrono::Utc::now().timestamp();
     let mut old_note = String::new();
     {
-        let _guard = avatar_lock().lock().map_err(|_| "头像缓存锁异常")?;
+        let _guard = social_lock().lock().map_err(|_| "头像缓存锁异常")?;
         let cache = load_cache(ctx);
         if let Some(entry) = cache.entries.get(key) {
             old_note = entry.note.clone();
@@ -190,8 +394,14 @@ pub async fn avatar_note(ctx: &PluginContext, key: &str, url: &str, model: &str)
         _ => return failed(key, &old_note, now, "头像图片为空或过大".into()),
     };
     let digest = sha256_hex(&bytes);
+    let vision_key = format!("avatar:{digest}");
+    let ttl = cfg.vision_ttl_hours as i64 * 3600;
+    let _vision_guard = match acquire_vision_lock(ctx).await {
+        Ok(guard) => guard,
+        Err(error) => return failed(key, &old_note, now, error),
+    };
     {
-        let _guard = avatar_lock().lock().map_err(|_| "头像缓存锁异常")?;
+        let _guard = social_lock().lock().map_err(|_| "头像缓存锁异常")?;
         let mut cache = load_cache(ctx);
         if let Some(entry) = cache.entries.get(key) {
             if entry.digest == digest && !entry.note.is_empty() {
@@ -206,15 +416,26 @@ pub async fn avatar_note(ctx: &PluginContext, key: &str, url: &str, model: &str)
             }
         }
     }
-    let data_url = match tokio::task::spawn_blocking(move || avatar_data_url(&bytes)).await {
+    if let Some(note) = vision_cache_get(ctx, &vision_key, ttl) {
+        let _guard = social_lock().lock().map_err(|_| "头像缓存锁异常")?;
+        let mut cache = load_cache(ctx);
+        cache.entries.insert(key.to_string(), AvatarEntry { url: url.to_string(), digest: digest.clone(), note: note.clone(), checked_at: now });
+        let _ = save_cache(ctx, &cache);
+        clear_failure(key);
+        return Ok(AvatarNote { note, cached: true, digest, warning: None });
+    }
+    let model = resolve_vision_model(ctx, cfg, model);
+    if model.is_empty() {
+        return failed(key, &old_note, now, "未配置头像描述模型".into());
+    }
+    if let Err(error) = consume_vision_budget(ctx, cfg, "avatar") {
+        return failed(key, &old_note, now, error);
+    }
+    let data_url = match tokio::task::spawn_blocking(move || image_data_url(&bytes, AVATAR_EDGE, "头像")).await {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => return failed(key, &old_note, now, e),
         Err(e) => return failed(key, &old_note, now, format!("头像转码失败：{e}")),
     };
-    let model = model.trim();
-    if model.is_empty() {
-        return failed(key, &old_note, now, "未配置头像描述模型".into());
-    }
     let messages = json!([
         {"role": "system", "content": AVATAR_RUBRIC},
         {"role": "user", "content": [
@@ -233,7 +454,7 @@ pub async fn avatar_note(ctx: &PluginContext, key: &str, url: &str, model: &str)
         return failed(key, &old_note, now, "模型没有给出头像描述".into());
     }
     {
-        let _guard = avatar_lock().lock().map_err(|_| "头像缓存锁异常")?;
+        let _guard = social_lock().lock().map_err(|_| "头像缓存锁异常")?;
         let mut cache = load_cache(ctx);
         cache.entries.insert(key.to_string(), AvatarEntry {
             url: url.to_string(), digest: digest.clone(), note: note.clone(), checked_at: now,
@@ -242,6 +463,7 @@ pub async fn avatar_note(ctx: &PluginContext, key: &str, url: &str, model: &str)
             ctx.log("warn", &format!("保存头像描述失败：{error}"));
         }
     }
+    vision_cache_put(ctx, &vision_key, &note);
     clear_failure(key);
     Ok(AvatarNote { note, cached: false, digest, warning: None })
 }
@@ -255,14 +477,9 @@ pub async fn service_avatar(ctx: &PluginContext, cfg: &OaiCfg, params: Value) ->
     let key = params.get("key").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| format!("url:{url}"));
-    let model = match params.get("model").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
-        Some(model) => model.to_string(),
-        None => {
-            let stored = { let _guard = crate::state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); crate::state::load(ctx) };
-            crate::state::effective_default_model(cfg, &stored)
-        }
-    };
-    match avatar_note(ctx, &key, url, &model).await {
+    let requested = params.get("model").and_then(Value::as_str).unwrap_or("");
+    let model = resolve_vision_model(ctx, cfg, requested);
+    match avatar_note(ctx, cfg, &key, url, &model).await {
         Ok(note) => Ok(json!({
             "ok": true, "note": note.note, "cached": note.cached, "digest": note.digest, "warning": note.warning,
         })),
@@ -270,6 +487,243 @@ pub async fn service_avatar(ctx: &PluginContext, cfg: &OaiCfg, params: Value) ->
         Err(error) => {
             ctx.log("debug", &format!("头像描述暂不可用：{error}"));
             Ok(json!({"ok": false, "note": "", "cached": false, "digest": "", "warning": error}))
+        }
+    }
+}
+
+
+fn clean_vision_label(raw: &str) -> String {
+    let line = raw
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
+        .trim_matches(|c| matches!(c, '"' | '\'' | '「' | '」' | '“' | '”' | '`' | '*' | '-'));
+    line.trim().chars().take(STICKER_LABEL_CHARS).collect()
+}
+
+async fn host_auto_label(
+    ctx: &PluginContext,
+    id: u32,
+    digest: &str,
+    label: &str,
+    force: bool,
+) -> Result<(String, bool), String> {
+    let value = ctx.call_timeout("sticker_auto_label", json!({
+        "id": id, "digest": digest, "label": label, "force": force,
+    }), 8_000).await.map_err(|e| format!("写入表情标签失败：{}", e.message))?;
+    let updated = value.get("sticker").cloned().unwrap_or(json!({}));
+    let changed = value.get("changed").and_then(Value::as_bool).unwrap_or(false);
+    let final_label = updated.get("label").and_then(Value::as_str).unwrap_or(label).to_string();
+    Ok((final_label, changed))
+}
+
+/// 给一张共享表情自动写视觉标签：按内容摘要缓存，预算按天限额，人工改过的名字不动。
+pub async fn vision_sticker(
+    ctx: &PluginContext,
+    cfg: &OaiCfg,
+    id: u32,
+    force: bool,
+    model: &str,
+) -> Result<Value, String> {
+    let _vision_guard = acquire_vision_lock(ctx).await?;
+    let entries = sticker_entries(ctx).await?;
+    let entry = entries.iter()
+        .find(|e| e.get("id").and_then(Value::as_u64) == Some(id as u64))
+        .cloned()
+        .ok_or_else(|| format!("表情 #{id} 不存在"))?;
+    let digest = entry.get("digest").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let label_auto = entry.get("label_auto").and_then(Value::as_bool).unwrap_or(true);
+    let current_label = entry.get("label").and_then(Value::as_str).unwrap_or("").to_string();
+    let vision_at = entry.get("vision_at").and_then(Value::as_i64).unwrap_or(0);
+    if !label_auto && !force {
+        return Ok(json!({"ok": true, "id": id, "skipped": "manual", "label": current_label, "cached": false}));
+    }
+    let now = chrono::Utc::now().timestamp();
+    let ttl = cfg.vision_ttl_hours as i64 * 3600;
+    if !force && vision_at > 0 && now - vision_at < ttl {
+        return Ok(json!({"ok": true, "id": id, "skipped": "fresh", "label": current_label, "cached": true}));
+    }
+    let cache_key = if digest.is_empty() {
+        format!("sticker-file:{}", entry.get("file").and_then(Value::as_str).unwrap_or(""))
+    } else {
+        format!("sticker:{digest}")
+    };
+    if let Some(note) = vision_cache_get(ctx, &cache_key, ttl) {
+        let (final_label, changed) = host_auto_label(ctx, id, &digest, &note, force).await?;
+        clear_vision_failure(&cache_key);
+        return Ok(json!({"ok": true, "id": id, "cached": true, "label": final_label, "changed": changed}));
+    }
+    if let Some(recent) = recent_vision_failure(&cache_key) {
+        return Err(format!("{recent}（稍后重试）"));
+    }
+    if !cfg.vision_enabled {
+        return Err("视觉描述已关闭".into());
+    }
+    if let Err(error) = consume_vision_budget(ctx, cfg, "sticker") {
+        return Err(error);
+    }
+    let staged = match ctx.call_timeout("sticker_stage", json!({ "id": id }), 15_000).await {
+        Ok(v) => v,
+        Err(error) => {
+            let message = format!("取表情原图失败：{}", error.message);
+            note_vision_failure(&cache_key, &message);
+            return Err(message);
+        }
+    };
+    let rel = staged.get("path").and_then(Value::as_str).unwrap_or("").to_string();
+    if rel.is_empty() || !acumen_proto::safe_relative_path(&rel) {
+        let message = "取表情原图失败：没有返回有效路径".to_string();
+        note_vision_failure(&cache_key, &message);
+        return Err(message);
+    }
+    let local = ctx.data_dir().join(&rel);
+    let bytes = match std::fs::read(&local) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let message = format!("读取表情原图失败：{error}");
+            note_vision_failure(&cache_key, &message);
+            return Err(message);
+        }
+    };
+    let _ = std::fs::remove_file(&local);
+    let data_url = match tokio::task::spawn_blocking(move || image_data_url(&bytes, STICKER_EDGE, "表情")).await {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => { note_vision_failure(&cache_key, &error); return Err(error); }
+        Err(error) => {
+            let message = format!("表情转码失败：{error}");
+            note_vision_failure(&cache_key, &message);
+            return Err(message);
+        }
+    };
+    let model = resolve_vision_model(ctx, cfg, model);
+    if model.is_empty() {
+        let message = "未配置表情视觉模型".to_string();
+        note_vision_failure(&cache_key, &message);
+        return Err(message);
+    }
+    let messages = json!([
+        {"role": "system", "content": STICKER_RUBRIC},
+        {"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": data_url}},
+            {"type": "text", "text": "这张表情适合用什么短标签？"}
+        ]}
+    ]);
+    let params = json!({"model": model, "messages": messages, "thinking": "off", "max_tokens": 48});
+    let raw = match tokio::time::timeout(std::time::Duration::from_secs(25), crate::state::complete(ctx, params)).await {
+        Ok(Ok(value)) => value.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
+        Ok(Err(error)) => {
+            let message = format!("看表情失败：{error}");
+            note_vision_failure(&cache_key, &message);
+            return Err(message);
+        }
+        Err(_) => {
+            let message = "看表情超时".to_string();
+            note_vision_failure(&cache_key, &message);
+            return Err(message);
+        }
+    };
+    let note = clean_vision_label(&raw);
+    if note.is_empty() {
+        let message = "模型没有给出表情标签".to_string();
+        note_vision_failure(&cache_key, &message);
+        return Err(message);
+    }
+    vision_cache_put(ctx, &cache_key, &note);
+    let (final_label, changed) = host_auto_label(ctx, id, &digest, &note, force).await?;
+    clear_vision_failure(&cache_key);
+    ctx.log("info", &format!("共享表情 #{id} 视觉标签：{final_label}"));
+    Ok(json!({"ok": true, "id": id, "cached": false, "label": final_label, "changed": changed}))
+}
+
+/// 批量补全还没看过或没有标签的自动表情（控制台按钮与后台定时扫描共用）。
+pub async fn vision_pending(
+    ctx: &PluginContext,
+    cfg: &OaiCfg,
+    limit: usize,
+    model: &str,
+    force: bool,
+) -> Result<Value, String> {
+    if !cfg.vision_enabled {
+        return Ok(json!({"ok": true, "tagged": 0, "pending": 0, "skipped": "disabled", "results": []}));
+    }
+    let entries = sticker_entries(ctx).await?;
+    let mut ids: Vec<u32> = entries.iter().filter_map(|entry| {
+        let auto = entry.get("label_auto").and_then(Value::as_bool).unwrap_or(true);
+        let watched = entry.get("vision_at").and_then(Value::as_i64).unwrap_or(0);
+        if (auto || force) && (watched == 0 || force) {
+            entry.get("id").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())
+        } else {
+            None
+        }
+    }).collect();
+    ids.sort_unstable();
+    let total = ids.len();
+    ids.truncate(limit.max(1).min(4));
+    let mut results = Vec::new();
+    let mut tagged = 0u32;
+    let mut changed = 0u32;
+    for id in ids {
+        match vision_sticker(ctx, cfg, id, force, model).await {
+            Ok(value) => {
+                if value.get("ok").and_then(Value::as_bool) == Some(true) && value.get("skipped").is_none() {
+                    tagged += 1;
+                }
+                if value.get("changed").and_then(Value::as_bool) == Some(true) {
+                    changed += 1;
+                }
+                let stop = value.get("ok").and_then(Value::as_bool) == Some(false);
+                results.push(value);
+                if stop { break; }
+            }
+            Err(error) => {
+                let quota = error.contains("额度") || error.contains("已关闭");
+                results.push(json!({"ok": false, "id": id, "warning": error}));
+                if quota { break; }
+            }
+        }
+    }
+    Ok(json!({"ok": true, "pending": total, "tagged": tagged, "changed": changed, "results": results}))
+}
+
+pub async fn run_social_enrich_job(ctx: &PluginContext, job: &JobEnvelope) -> Result<Value, ProtoError> {
+    let cfg = OaiCfg::from_value(&ctx.config());
+    let limit = job.payload.get("limit").and_then(Value::as_u64).unwrap_or(3).clamp(1, 4) as usize;
+    match vision_pending(ctx, &cfg, limit, "", false).await {
+        Ok(value) => {
+            if value.get("tagged").and_then(Value::as_u64).unwrap_or(0) > 0 {
+                ctx.log("info", &format!("后台补全表情标签：{}", value));
+            }
+            Ok(value)
+        }
+        Err(error) => Err(ProtoError::new("vision_failed", error)),
+    }
+}
+
+/// oai 服务方法：给共享表情补视觉标签（单张或 pending 批量）。
+pub async fn service_vision(ctx: &PluginContext, cfg: &OaiCfg, params: Value) -> Result<Value, ProtoError> {
+    let pending_raw = params.get("pending");
+    let pending = match pending_raw {
+        Some(Value::Bool(true)) => 1usize,
+        Some(Value::Number(n)) => n.as_u64().unwrap_or(1).max(1) as usize,
+        _ => 0,
+    };
+    let model = params.get("model").and_then(Value::as_str).unwrap_or("");
+    let force = params.get("force").and_then(Value::as_bool).unwrap_or(false);
+    if pending > 0 {
+        return vision_pending(ctx, cfg, pending, model, force).await
+            .map_err(|e| ProtoError::new("vision_failed", e));
+    }
+    let raw_id = params.get("sticker_id").or_else(|| params.get("id"));
+    let id = raw_id.and_then(|v| {
+        v.as_u64().and_then(|n| u32::try_from(n).ok())
+            .or_else(|| v.as_str().and_then(|s| s.trim().trim_start_matches('#').parse::<u32>().ok()))
+    }).ok_or_else(|| ProtoError::new("bad_params", "sticker id required"))?;
+    match vision_sticker(ctx, cfg, id, force, model).await {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            ctx.log("debug", &format!("表情视觉标签暂不可用：{error}"));
+            Ok(json!({"ok": false, "id": id, "warning": error}))
         }
     }
 }
@@ -294,7 +748,7 @@ pub async fn sticker_brief(ctx: &PluginContext, limit: usize) -> String {
             let uses = entry.get("uses").and_then(Value::as_u64).unwrap_or(0);
             out.push_str(&format!("- #{id} {label}（用过 {uses} 次）\n"));
         }
-        out.push_str("想贴图时用 sticker 工具 send（id 或 keyword），或在 satori_action 的 send parts 里写 {\"type\":\"sticker\",\"id\":编号}；看到群里的图想收藏用 sticker save（message_id，index 从 0 数）并在 note 写一句它长什么样、什么场合发；可用 note 给旧表情改名。贴图本身就是一句回复，不必再配文字；一轮最多贴一张。\n");
+        out.push_str("想贴图时用 sticker 工具 send（id 或 keyword），或在 satori_action 的 send parts 里写 {\"type\":\"sticker\",\"id\":编号}；看到群里的图想收藏用 sticker save（message_id，index 从 0 数），不写 note 时系统会自动让视觉模型补全标签，写了 note 则以你写的为准；可用 note 给旧表情改名。贴图本身就是一句回复，不必再配文字；一轮最多贴一张。\n");
     }
     out
 }
@@ -478,10 +932,27 @@ pub async fn sticker_tool(ctx: &PluginContext, job: &JobEnvelope, args: &Value, 
             let _ = std::fs::remove_file(ctx.data_dir().join(&tmp_rel));
             let imported = imported.map_err(|e| format!("收藏表情失败：{}", e.message))?;
             let sticker = imported.get("sticker").cloned().unwrap_or(json!({}));
+            let sticker_id = sticker.get("id").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
+            let mut final_label = sticker.get("label").cloned().unwrap_or(json!("表情"));
+            let mut vision_value = Value::Null;
+            if note.trim().is_empty() {
+                if let Some(sid) = sticker_id {
+                    let oai_cfg = OaiCfg::from_value(&ctx.config());
+                    match vision_sticker(ctx, &oai_cfg, sid, false, "").await {
+                        Ok(value) => {
+                            if let Some(label) = value.get("label").and_then(Value::as_str) {
+                                final_label = json!(label);
+                            }
+                            vision_value = value;
+                        }
+                        Err(error) => ctx.log("debug", &format!("收藏表情后自动视觉标签暂不可用：{error}")),
+                    }
+                }
+            }
             Ok(json!({
                 "ok": true, "action": "save", "id": sticker.get("id"),
-                "label": sticker.get("label"), "duplicate": imported.get("duplicate"),
-                "message_id": message_id,
+                "label": final_label, "duplicate": imported.get("duplicate"),
+                "message_id": message_id, "vision": vision_value,
             }).to_string())
         }
         "note" => {

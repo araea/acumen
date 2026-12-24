@@ -95,3 +95,11 @@
 - satori_action 的 send parts 支持 {"type":"sticker","id":编号} 从共享库贴图；带 source/url 的 sticker 部件同样按 sub-type=1 发出。
 - 服务 social_avatar：给 ambient 或内部任务提供头像视觉描述；按内容摘要缓存 6 小时（data/oai/social/avatars.json），下载/解码/模型失败后退避 10 分钟并保留旧描述。
 - 房间群聊在后台任务中确保头像描述并追加「你的头像」到系统提示，与群名/名片/头衔、熟人记忆并列；共享表情库由宿主托管，oai 与 ambient 看到同一份。
+
+## 1.7.0：自动表情视觉标签、群友头像描述与视觉额度（3.10.0）
+
+- 新增配置 `vision_enabled`（默认开）、`vision_daily_limit`（默认 40，0 不限）、`vision_ttl_hours`（默认 168）、`vision_model`（留空沿用默认模型，优先级高于调用方/默认模型）。
+- 视觉缓存与额度：`data/oai/social/vision.json` 按 `sticker:<digest>` / `avatar:<digest>` 缓存描述，TTL 内不重复调用；`data/oai/social/usage.json` 按北京时间日累计调用（缓存命中不扣、失败尝试计数），`data/oai/social/locks/vision.lock` 跨 worker 进程单飞串行视觉调用与预算更新，失败退避 10 分钟（内存）。
+- `social_vision` 服务：`sticker_id`（单张，可 force/model）或 `pending: N`（按编号升序补 label_auto 且未看过的表情，单次最多 4 张）；写标签走宿主 `sticker_stage`（不改使用次数）与 `sticker_auto_label`（人工标签不覆盖，摘要不符拒绝）。
+- `sticker save` 不带 note 时立即调用视觉补标签，带 note 仍视为人工标签；后台定时 `oai_social_sweep_<hash>`（300 秒，绑定到触发消息所在群/登录）触发 `social_enrich` job（op_key 合并并发 tick），覆盖控制台上传与旧库表情。
+- `avatar_note` 接入统一预算与摘要缓存（同图不同账号只调用一次模型）；群友头像由 ambient 传 key `member:<platform>:<user>` 复用同一服务。

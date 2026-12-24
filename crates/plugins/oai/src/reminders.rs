@@ -129,7 +129,7 @@ fn resolve_target(rem: &Value) -> Option<Target> {
     Some(target)
 }
 
-fn key_hash(text: &str) -> String {
+pub(crate) fn key_hash(text: &str) -> String {
     let mut h: u64 = 1469598103934665603;
     for b in text.as_bytes() { h ^= *b as u64; h = h.wrapping_mul(1099511628211); }
     format!("{h:016x}")

@@ -1051,9 +1051,10 @@
     const list = q ? all.filter((s) => (String(s.label || '') + ' ' + stickerSourceName(s.source) + ' ' + String(s.group || '')).toLowerCase().includes(q)) : all;
     const busy = store.stickerBusy;
     const head = '<div class="sticker-head"><div class="sticker-title-row"><h2>共享表情库</h2>' +
-      '<div class="sticker-tools"><button class="tonal-btn primary" type="button" data-action="sticker-upload"' + (busy === 'upload' ? ' disabled' : '') + '>' + (busy === 'upload' ? '添加中…' : '添加表情') + '</button>' +
+      '<div class="sticker-tools"><button class="tonal-btn" type="button" data-action="sticker-autotag"' + (busy === 'autotag' ? ' disabled' : '') + '>' + (busy === 'autotag' ? '标注中…' : '自动补标签') + '</button>' +
+      '<button class="tonal-btn primary" type="button" data-action="sticker-upload"' + (busy === 'upload' ? ' disabled' : '') + '>' + (busy === 'upload' ? '添加中…' : '添加表情') + '</button>' +
       '<input class="sticker-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-hidden="true" tabindex="-1"></div></div>' +
-      '<p class="sticker-sub">oai 与 ambient 共用：群里出现图片会自动收进来，回复时按标签挑图。点一张可预览、改标签或删除。</p></div>';
+      '<p class="sticker-sub">oai 与 ambient 共用：群里出现图片会自动收进来并让视觉模型补标签；点一张可预览、改标签或删除，改过的名字不会被自动覆盖。</p></div>';
     if (!all.length) {
       return '<div class="card sticker-card" aria-label="共享表情库">' + head +
         '<div class="sticker-empty"><span class="sticker-empty-glyph" aria-hidden="true">表</span><div><b>表情库还空着</b><span>群里有人发图会自动收进来；也可以从相册添加自己的表情，模型贴图时会按这里的标签挑。</span></div></div></div>';
@@ -1079,6 +1080,7 @@
       '<div class="sticker-stage"><img class="sticker-large" src="' + esc(stickerSrc(id, 0)) + '" alt="' + esc((s && s.label) || '表情') + '"></div>' +
       '<div class="sticker-facts"><span class="chip on">#' + esc(String(id || '')) + '</span><span class="chip">' + esc(stickerSourceName(s && s.source)) + '</span>' +
       (uses ? '<span class="chip ok">用过 ' + uses + ' 次</span>' : '<span class="chip">还没用过</span>') +
+      (s && s.label_auto ? (s.vision_at ? '<span class="chip ok">视觉自动标签</span>' : '<span class="chip">待自动标签</span>') : '<span class="chip">手动标签</span>') +
       (size ? '<span class="chip">' + esc(size) + '</span>' : '') + '<span class="chip">' + esc(added) + ' 收藏</span></div>' +
       '<div class="form-row"><label for="sticker-label-edit">标签</label><input class="input" id="sticker-label-edit" maxlength="24" autocomplete="off" placeholder="一句话说明它长什么样、什么场合发" value="' + esc((s && s.label) || '') + '"><div class="hint">模型靠这个标签挑图：写清画面与情绪（如「猫猫捂嘴笑」「无语凝噎」），最多 24 字。</div></div>' +
       '<div class="sticker-detail-actions"><button class="tonal-btn primary" type="button" data-action="sticker-save-label" data-id="' + esc(String(id || '')) + '"' + (busy ? ' disabled' : '') + '>' + (busy ? '保存中…' : '保存标签') + '</button>' +
@@ -1151,7 +1153,8 @@
           const identityRows = [
             (c.group_name ? '<div class="kv-row"><div class="kv-key">群名</div><div class="kv-val">' + esc(c.group_name) + '</div></div>' : ''),
             ((c.bot_name || c.bot_title) ? '<div class="kv-row"><div class="kv-key">群内身份</div><div class="kv-val">' + esc(c.bot_name || '（未知）') + (c.bot_title ? ' · 头衔「' + esc(c.bot_title) + '」' : '') + '</div></div>' : ''),
-            (c.avatar_note ? '<div class="kv-row"><div class="kv-key">你的头像</div><div class="kv-val">' + esc(c.avatar_note) + '</div></div>' : '')
+            (c.avatar_note ? '<div class="kv-row"><div class="kv-key">你的头像</div><div class="kv-val">' + esc(c.avatar_note) + '</div></div>' : ''),
+            ((c.members || []).filter((m) => m.note).length ? '<div class="kv-row"><div class="kv-key">群友头像</div><div class="kv-val">' + (c.members || []).filter((m) => m.note).slice(0, 4).map((m) => esc((m.name || m.user) + '：' + m.note)).join('；') + '</div></div>' : '')
           ].join('');
           const memoryRows = identityRows + [
             ((c.threads || []).length ? '<div class="kv-row"><div class="kv-key">最近在聊</div><div class="kv-val">' + (c.threads || []).map((x) => esc(x)).join('；') + '</div></div>' : ''),
@@ -2346,6 +2349,20 @@
         if (!sticker) { toast('这张表情已经不在库里了', true); return; }
         store.sheet = { type: 'sticker', id, sticker };
         renderSheet(); showSheet();
+      } else if (action === 'sticker-autotag') {
+        if (store.stickerBusy) return;
+        store.stickerBusy = 'autotag';
+        render(true);
+        try {
+          const res = await api('/api/plugins/ambient/panel/ambient_console/action/sticker_autotag', { method: 'POST', body: { params: { pending: 2 } } });
+          const br = (res && res.result) || res || {};
+          const tagged = Number(br.tagged || 0); const pending = Number(br.pending || 0);
+          store.stickerBusy = '';
+          await loadAmbient(true); render(true);
+          if (tagged > 0) toast('已用视觉补全 ' + tagged + ' 张表情标签' + (pending > tagged ? '，还有 ' + (pending - tagged) + ' 张待补' : ''));
+          else if (pending === 0) toast('表情标签都是最新的');
+          else toast('这次没有生成新标签，可能今日视觉额度已用完或模型暂不可用', true);
+        } catch (err) { store.stickerBusy = ''; render(true); toast(err.message || String(err), true); }
       } else if (action === 'sticker-upload') {
         const input = document.querySelector('.sticker-file'); if (input) input.click();
       } else if (action === 'sticker-save-label') {

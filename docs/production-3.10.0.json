@@ -1,0 +1,110 @@
+{
+  "version": "3.10.0",
+  "verified_at": 1798134053,
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.10.0-20261225-013809",
+  "host_sha256": "71dea968c8fba032236a84ac9d6e1f9ee0c7e0c5d5a8a1e8cb64f1084a165cac",
+  "host_version_line": "1798133906 acumen 3.10.0 started (pid 26359)",
+  "doctor_ok": true,
+  "config_validate_ok": true,
+  "config_added_default_keys": [
+    "member_limit",
+    "member_refresh_hours",
+    "members_enabled",
+    "vision_daily_limit",
+    "vision_enabled",
+    "vision_model",
+    "vision_ttl_hours"
+  ],
+  "packages_count": 28,
+  "oai_version": "1.7.0",
+  "ambient_version": "1.5.0",
+  "console_bundle_version": "3.10.0",
+  "console_bundle_files": 12,
+  "updated_packages": [
+    [
+      "ambient",
+      "1.5.0"
+    ],
+    [
+      "oai",
+      "1.7.0"
+    ]
+  ],
+  "worker_errors": [],
+  "connections": [
+    {
+      "adapter": "satori-qq",
+      "connected_at": 1798133906,
+      "endpoint": "http://127.0.0.1:3001",
+      "epoch": 1,
+      "events_live": true,
+      "last_pong": 1798134046606,
+      "login_id": "red:3373167460",
+      "online": true,
+      "platform": "red",
+      "self_id": "3373167460"
+    },
+    {
+      "adapter": "satori-wx",
+      "connected_at": 1798133906,
+      "endpoint": "http://127.0.0.1:5601",
+      "epoch": 2,
+      "events_live": true,
+      "last_pong": 1798134046606,
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "platform": "wechat",
+      "self_id": "wxid_8zxjsghrk8vz41"
+    }
+  ],
+  "receipts": {
+    "failed": 16,
+    "failed_dismissed": 9,
+    "unresolved": 0,
+    "failed_after_upgrade": 0
+  },
+  "update_check": {
+    "packages": 28,
+    "history_count": 321,
+    "updated": [],
+    "targets_version": 23,
+    "timestamp_version": 23,
+    "snapshot_version": 23
+  },
+  "social_api_status": 200,
+  "social_api_unauth_status": 401,
+  "ambient_panel_status": 200,
+  "ambient_panel_summary": {
+    "stickers": 0,
+    "chats": 1,
+    "members_enabled": true,
+    "member_limit": 4
+  },
+  "oai_panel_status": 200,
+  "warn_error_since_start": [
+    "plugin-anti_recall.log: 1798133919 service message_get failed: action_failed: message.get HTTP 404: {\"code\":\"not_found\",\"message\":\"message not found: 577088\"}"
+  ],
+  "shortcuts_count": 10,
+  "shortcuts_point_to_production": true,
+  "boot_files": [
+    "acumen-acumen3"
+  ],
+  "root_keeper_present": false,
+  "state_host": {
+    "console_port": 7802,
+    "dev": false,
+    "host_sha256": "71dea968c8fba032236a84ac9d6e1f9ee0c7e0c5d5a8a1e8cb64f1084a165cac",
+    "instance_id": "2a2506eb8a9d4dbd9fcfc436bae146ca",
+    "instance_root": "/data/data/com.termux/files/home/dev/acumen3",
+    "pid": 26359,
+    "prefixes": [
+      "!"
+    ],
+    "started_at": 1798133906,
+    "uptime_seconds": 146,
+    "version": "3.10.0"
+  },
+  "features_enabled": null,
+  "config_unchanged_vs_backup": false,
+  "config_diff_only_added_default_keys": false
+}

@@ -81,6 +81,19 @@ pub struct Sticker {
     pub bytes: u64,
     pub width: u32,
     pub height: u32,
+    /// 原图内容 SHA-256；视觉描述缓存与自动打标都以它为准，同一张图只识一次。
+    #[serde(default)]
+    pub digest: String,
+    /// 标签是否仍可由视觉模型自动补全：群聊文本/空标签自动收藏为 true，手动改名与模型 note 为 false。
+    #[serde(default = "default_true")]
+    pub label_auto: bool,
+    /// 最近一次视觉描述写入时间；0 表示还没看过。
+    #[serde(default)]
+    pub vision_at: i64,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Sticker {
@@ -99,6 +112,9 @@ impl Sticker {
             "bytes": self.bytes,
             "width": self.width,
             "height": self.height,
+            "digest": self.digest,
+            "label_auto": self.label_auto,
+            "vision_at": self.vision_at,
         })
     }
 }
@@ -127,6 +143,14 @@ fn load_library(root: &Path) -> Library {
     let max_id = lib.entries.iter().map(|e| e.id).max().unwrap_or(0);
     if lib.next_id < max_id {
         lib.next_id = max_id;
+    }
+    // 旧索引没有内容摘要：按原图补算一次，之后就能直接复用视觉缓存。
+    for entry in &mut lib.entries {
+        if entry.digest.is_empty() && safe_file(&entry.file) {
+            if let Ok(bytes) = std::fs::read(root.join(&entry.file)) {
+                entry.digest = sha256_hex(&bytes);
+            }
+        }
     }
     lib
 }
@@ -278,19 +302,31 @@ pub async fn import_bytes(
     let short: String = sha.chars().take(16).collect();
     let file = format!("{short}.{}", prepared.ext);
     let label = clean_label(&meta.label);
+    // 只有群聊顺手带的文本/空标签交给视觉模型补全；模型写的 note 与控制台/接口明确给的标签视为人工锁定。
+    let label_auto = label.is_empty() || is_generic(&label)
+        || !(meta.replace_label || meta.source.eq_ignore_ascii_case("console"));
     let (root, store) = lock_store(inst);
     let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(index) = guard.entries.iter().position(|e| e.file == file) {
         let existing_label = guard.entries[index].label.clone();
         let mut changed = false;
-        if !label.is_empty() && !is_generic(&label) && label != existing_label
-            && (existing_label.is_empty() || is_generic(&existing_label) || meta.replace_label)
-        {
-            guard.entries[index].label = label;
+        if !label.is_empty() && !is_generic(&label) && label != existing_label {
+            if meta.replace_label {
+                guard.entries[index].label = label;
+                guard.entries[index].label_auto = false;
+                changed = true;
+            } else if existing_label.is_empty() || is_generic(&existing_label) {
+                guard.entries[index].label = label;
+                guard.entries[index].label_auto = label_auto;
+                changed = true;
+            }
+        }
+        if guard.entries[index].digest.is_empty() {
+            guard.entries[index].digest = sha;
             changed = true;
         }
-        let entry = guard.entries[index].clone();
         if changed { persist(&root, &guard)?; }
+        let entry = guard.entries[index].clone();
         return Ok((entry, true));
     }
     let final_label = if label.is_empty() { FALLBACK_LABEL.to_string() } else { label };
@@ -315,6 +351,9 @@ pub async fn import_bytes(
         bytes: prepared.bytes.len() as u64,
         width: prepared.width,
         height: prepared.height,
+        digest: sha,
+        label_auto,
+        vision_at: 0,
     };
     guard.entries.push(entry.clone());
     let removed = trim_library(&mut guard, clamp_max(max));
@@ -398,6 +437,30 @@ pub fn export_to_plugin(inst: &Instance, id: u32, plugin_data: &Path) -> Result<
     }))
 }
 
+/// 视觉识别取原图：复制到调用插件的数据目录，但不增加使用次数（看图和贴图不是一回事）。
+pub fn stage_for_plugin(inst: &Instance, id: u32, plugin_data: &Path) -> Result<Value, SocialError> {
+    let root = root_dir(inst);
+    let entry = by_id(inst, id).ok_or_else(|| SocialError::NotFound(format!("表情 #{id} 不存在")))?;
+    if !safe_file(&entry.file) {
+        return Err(SocialError::Internal("表情索引里的文件名不规范".into()));
+    }
+    let bytes = std::fs::read(root.join(&entry.file))
+        .map_err(|_| SocialError::NotFound(format!("表情 #{id} 的图片文件已丢失")))?;
+    let rel = format!("social-stage/{}", entry.file);
+    atomic_write(&plugin_data.join(&rel), &bytes, 0o600)
+        .map_err(|e| SocialError::Internal(format!("write staged sticker: {e}")))?;
+    Ok(json!({
+        "ok": true,
+        "id": entry.id,
+        "path": rel,
+        "mime": entry.mime,
+        "label": entry.label,
+        "digest": entry.digest,
+        "label_auto": entry.label_auto,
+        "vision_at": entry.vision_at,
+    }))
+}
+
 pub fn list_entries(inst: &Instance) -> Vec<Sticker> {
     let (_, store) = lock_store(inst);
     let guard = store.lock().unwrap_or_else(|e| e.into_inner());
@@ -433,9 +496,44 @@ pub fn update_label(inst: &Instance, id: u32, label: &str) -> Result<Sticker, So
     let index = guard.entries.iter().position(|e| e.id == id)
         .ok_or_else(|| SocialError::NotFound(format!("表情 #{id} 不存在")))?;
     guard.entries[index].label = cleaned;
+    guard.entries[index].label_auto = false;
     let updated = guard.entries[index].clone();
     persist(&root, &guard)?;
     Ok(updated)
+}
+
+/// 视觉模型给表情写标签：只改自动标签（或 force），不改人工改过的名字；同时记下看过的时间。
+pub fn apply_auto_label(
+    inst: &Instance,
+    id: u32,
+    expected_digest: &str,
+    label: &str,
+    force: bool,
+) -> Result<(Sticker, bool), SocialError> {
+    let cleaned = clean_label(label);
+    if cleaned.is_empty() {
+        return Err(SocialError::Bad("标签不能为空".into()));
+    }
+    let (root, store) = lock_store(inst);
+    let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
+    let index = guard.entries.iter().position(|e| e.id == id)
+        .ok_or_else(|| SocialError::NotFound(format!("表情 #{id} 不存在")))?;
+    let now = now_secs();
+    let entry = &mut guard.entries[index];
+    let digest_ok = expected_digest.trim().is_empty()
+        || entry.digest.is_empty()
+        || entry.digest == expected_digest.trim();
+    if !digest_ok || (!entry.label_auto && !force) {
+        return Ok((entry.clone(), false));
+    }
+    let changed = entry.label != cleaned;
+    if changed {
+        entry.label = cleaned;
+    }
+    entry.vision_at = now;
+    let updated = entry.clone();
+    persist(&root, &guard)?;
+    Ok((updated, changed))
 }
 
 pub fn delete(inst: &Instance, id: u32) -> Result<Value, SocialError> {
@@ -577,6 +675,63 @@ mod tests {
         f.write_all(&png_bytes([1, 2, 3])).unwrap();
         let (entry, _) = import_from_plugin_path(&inst, &plugin_data, "tmp.png", ImportMeta { label: "来自插件".into(), ..Default::default() }, 10).await.unwrap();
         assert_eq!(entry.label, "来自插件");
+        let _ = std::fs::remove_dir_all(&inst.root);
+    }
+
+    #[tokio::test]
+    async fn auto_label_respects_manual_names_and_stage_does_not_count_use() {
+        let inst = temp_inst("autolabel");
+        let plugin_data = inst.plugin_data_dir("demo");
+        std::fs::create_dir_all(&plugin_data).unwrap();
+        let (entry, _) = import_bytes(&inst, png_bytes([90, 120, 150]), ImportMeta {
+            label: "群里说的".into(), source: "ambient".into(), ..Default::default()
+        }, 10).await.unwrap();
+        assert!(entry.label_auto);
+        assert_eq!(entry.digest.len(), 64);
+        assert_eq!(entry.vision_at, 0);
+        let staged = stage_for_plugin(&inst, entry.id, &plugin_data).unwrap();
+        let rel = staged["path"].as_str().unwrap();
+        assert!(plugin_data.join(rel).is_file());
+        assert_eq!(by_id(&inst, entry.id).unwrap().uses, 0);
+        let (updated, changed) = apply_auto_label(&inst, entry.id, &entry.digest, "橘猫点头", false).unwrap();
+        assert!(changed);
+        assert_eq!(updated.label, "橘猫点头");
+        assert!(updated.label_auto);
+        assert!(updated.vision_at > 0);
+        // 人工改名后视觉自动标签不再覆盖，force 才允许
+        let manual = update_label(&inst, entry.id, "我自己起的名").unwrap();
+        assert!(!manual.label_auto);
+        let (same, changed) = apply_auto_label(&inst, entry.id, &entry.digest, "模型又想改名", false).unwrap();
+        assert!(!changed);
+        assert_eq!(same.label, "我自己起的名");
+        let (forced, changed) = apply_auto_label(&inst, entry.id, "wrong-digest", "摘要不符", true).unwrap();
+        assert!(!changed);
+        assert_eq!(forced.label, "我自己起的名");
+        let (forced, changed) = apply_auto_label(&inst, entry.id, &entry.digest, "强制改名", true).unwrap();
+        assert!(changed);
+        assert_eq!(forced.label, "强制改名");
+        // 带 note 的重复导入（replace_label）视为人工改名
+        let (again, dup) = import_bytes(&inst, png_bytes([90, 120, 150]), ImportMeta {
+            label: "带 note 的名字".into(), source: "oai".into(), replace_label: true, ..Default::default()
+        }, 10).await.unwrap();
+        assert!(dup);
+        assert_eq!(again.id, entry.id);
+        assert!(!again.label_auto);
+        assert_eq!(again.label, "带 note 的名字");
+        let _ = std::fs::remove_dir_all(&inst.root);
+    }
+
+    #[tokio::test]
+    async fn console_label_is_locked_but_generic_label_stays_auto() {
+        let inst = temp_inst("console-lock");
+        let (a, _) = import_bytes(&inst, png_bytes([1, 2, 3]), ImportMeta {
+            label: "潮牌猫".into(), source: "console".into(), ..Default::default()
+        }, 10).await.unwrap();
+        assert!(!a.label_auto);
+        let (b, _) = import_bytes(&inst, png_bytes([4, 5, 6]), ImportMeta {
+            label: "表情".into(), source: "console".into(), ..Default::default()
+        }, 10).await.unwrap();
+        assert!(b.label_auto);
         let _ = std::fs::remove_dir_all(&inst.root);
     }
 }

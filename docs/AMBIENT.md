@@ -44,3 +44,11 @@ sticker_max>0 时，群消息中的第一张 http(s) 图片由后台 sticker 任
 - 表情收藏改走宿主共享表情库（data/social/stickers/，与 oai/控制台共用）：后台 sticker 任务下载 ≤5 MB 后通过 sticker_import 收藏（标签取消息文本前 24 字），去重、裁剪、缩略图由宿主统一处理；旧的 data/plugins/ambient/stickers 由后台 migrate_stickers 任务迁入并清理，不阻塞 on_init。
 - 发言提示改为按话题排序的 12 张候选（#编号 标签；贴题度 + 未用过加分 - 8 分钟内用过减分）；回复中的 [贴图:#编号]、[贴图:关键词] 或 [贴图] 经 sticker_export 取出并带 sub-type=1 发出，使用次数与时间由共享库记录。sticker_max 仍控制本插件收藏时的库存上限与 0 关闭。
 - 身份刷新时取机器人头像地址，调用 oai social_avatar（服务/模型缓存）得到「你的头像：…」并注入本群信息；头像/描述/检查时间随群状态落盘。控制台「角色与记录」改为共享表情墙（搜索/上传/详情改标签/删除，应用内确认），最近搭话记录同时展示群名、群内身份与头像描述。
+
+## 1.5.0：群友头像、表情自动视觉标签与预算护栏（3.10.0）
+
+- 表情自动标签：`sticker` 后台任务收藏（含去重命中）后，若条目 `label_auto` 为真则调用 oai `social_vision`，让视觉模型补 24 字内标签；缓存/额度/人工锁定由 oai 统一处理，失败只记 info 不影响收藏。旧本地表情迁移完成后也触发一次 `pending` 补标签。
+- 群友头像：新配置 `members_enabled`（默认开）、`member_limit`（默认 4，0 不注入）、`member_refresh_hours`（默认 12h）。群友发言时立即在后台任务 `member_avatar` 读取 `member_get` 头像/名片并调用 oai `social_avatar`（key `member:<platform>:<user>`），之后定时 tick 复核最近 30 分钟活跃用户（每次最多 2 人）；结果存入 ChatState.members，发言提示新增「## 群友头像」段，面板记录页返回 members 列表。失败/额度不足时保留旧描述并在 1 小时后重试。
+- 图片成本：`image_data_url` 增加按 URL 的内存缓存（1 小时、最多 24 条），`recent_image_parts` 只附最近 10 分钟内的图片，减少重复下载转码与过期图片送入模型。
+- 工具预算：修复未开口/被取消/模型报错时 tool_actions 计数不落盘的漏洞——真正调用过工具后就立即持久化当日额度；额度用尽后该轮后续请求关闭 tools 让模型直接收尾，仍允许特别高分突破每日发言预算的逻辑不变。
+- 定时任务登记条件加入 members_enabled；旧 `sticker_max=0` 关闭收藏/贴图的语义不变。

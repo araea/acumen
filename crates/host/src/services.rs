@@ -102,7 +102,9 @@ pub async fn handle_plugin_request(
         "sticker_list" => sticker_list(app, worker, params),
         "sticker_import" => sticker_import(app, worker, params).await,
         "sticker_export" => sticker_export(app, worker, params).await,
+        "sticker_stage" => sticker_stage(app, worker, params),
         "sticker_update" => sticker_update(app, worker, params),
+        "sticker_auto_label" => sticker_auto_label(app, worker, params),
         "sticker_delete" => sticker_delete(app, worker, params),
         "member_list" => member_list(app, worker, params).await,
         "satori_logins" => satori_logins(app, worker, params),
@@ -173,6 +175,25 @@ async fn sticker_export(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> 
     let _ = std::fs::create_dir_all(&plugin_data);
     crate::social::export_to_plugin(&app.instance, id, &plugin_data)
         .map_err(|e| ProtoError::new(match e { crate::social::SocialError::Bad(_) => "bad_params", crate::social::SocialError::NotFound(_) => "not_found", crate::social::SocialError::Internal(_) => "io" }, e.to_string()))
+}
+
+fn sticker_stage(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    sticker_gate(app, worker, &params)?;
+    let id = sticker_id(&params)?;
+    let plugin_data = app.instance.plugin_data_dir(&worker.feature);
+    crate::social::stage_for_plugin(&app.instance, id, &plugin_data)
+        .map_err(|e| ProtoError::new(match e { crate::social::SocialError::Bad(_) => "bad_params", crate::social::SocialError::NotFound(_) => "not_found", crate::social::SocialError::Internal(_) => "io" }, e.to_string()))
+}
+
+fn sticker_auto_label(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    sticker_gate(app, worker, &params)?;
+    let id = sticker_id(&params)?;
+    let label = params.get("label").and_then(Value::as_str).unwrap_or("");
+    let digest = params.get("digest").and_then(Value::as_str).unwrap_or("");
+    let force = params.get("force").and_then(Value::as_bool).unwrap_or(false);
+    let (entry, changed) = crate::social::apply_auto_label(&app.instance, id, digest, label, force)
+        .map_err(|e| ProtoError::new(match e { crate::social::SocialError::Bad(_) => "bad_params", crate::social::SocialError::NotFound(_) => "not_found", crate::social::SocialError::Internal(_) => "io" }, e.to_string()))?;
+    Ok(json!({ "ok": true, "changed": changed, "sticker": entry.public() }))
 }
 
 fn sticker_update(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {

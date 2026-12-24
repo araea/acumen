@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """共享群聊记忆验收：宿主共享表情库（控制台 API / ambient 收藏与贴图 / OAI sticker 工具）、头像视觉描述与缓存、旧表情迁移。"""
-import base64, json, os, platform as pf, shutil, signal, socket, struct, subprocess, threading, time, urllib.error, urllib.parse, urllib.request, zlib
+import base64, datetime, json, os, platform as pf, shutil, signal, socket, sqlite3, struct, subprocess, threading, time, urllib.error, urllib.parse, urllib.request, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -108,8 +108,8 @@ class ModelHandler(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
 
     def do_GET(self):
-        if self.path.startswith("/cat.png") or self.path.startswith("/avatar.png"):
-            data = PNG_AVATAR if self.path.startswith("/avatar.png") else PNG_CAT
+        if self.path.startswith("/cat.png") or self.path.startswith("/avatar.png") or self.path.startswith("/dog.png"):
+            data = PNG_CAT if self.path.startswith("/cat.png") else PNG_AVATAR
             self.send_response(200); self.send_header("content-type", "image/png"); self.send_header("content-length", str(len(data))); self.end_headers(); self.wfile.write(data)
         else:
             self.send_response(404); self.end_headers()
@@ -137,6 +137,8 @@ class ModelHandler(BaseHTTPRequestHandler):
             out = json.dumps({"choices": [{"message": msg}]}).encode()
             self.send_response(200); self.send_header("content-type", "application/json"); self.send_header("content-length", str(len(out))); self.end_headers(); self.wfile.write(out)
 
+        if "群聊里的一张表情包或图片" in sys_text or "这张表情适合用什么短标签" in last_text:
+            plain("猫猫歪头"); return
         if "这是某个 QQ 用户的头像" in sys_text or "这张头像长什么样" in last_text:
             plain("一只橘猫趴在键盘上"); return
         if "群聊记忆整理助手" in sys_text:
@@ -158,7 +160,7 @@ class ModelHandler(BaseHTTPRequestHandler):
             return
         if last_role == "tool":
             if "stickers" in last_text and "label" in last_text: plain("LIST-OK")
-            elif '"action":"save"' in last_text or '"action": "save"' in last_text or "duplicate" in last_text: plain("SAVE-OK")
+            elif '"action":"save"' in last_text or '"action": "save"' in last_text or "duplicate" in last_text or '"vision"' in last_text: plain("SAVE-OK")
             elif '"action":"send"' in last_text or '"action": "send"' in last_text or '"ids"' in last_text: plain("SEND-OK")
             elif "note" in last_text or "新标签" in last_text: plain("NOTE-OK")
             elif '"action":"send"' in last_text: plain("ACT-OK")
@@ -170,6 +172,7 @@ class ModelHandler(BaseHTTPRequestHandler):
         elif "贴个橘猫" in u: tool_call("sticker", {"action": "send", "keyword": "橘猫"})
         elif "贴关键字" in u: tool_call("sticker", {"action": "send", "keyword": "橘猫"})
         elif "偷表情" in u: tool_call("sticker", {"action": "save", "message_id": "m-img-oai", "index": 0, "note": "猫猫捂脸"})
+        elif "偷新图" in u: tool_call("sticker", {"action": "save", "message_id": "m-img-dog", "index": 0})
         elif "改名实验" in u: tool_call("sticker", {"action": "note", "id": STATE["rename_id"], "label": "改名后的猫"})
         elif "贴指定" in u: tool_call("satori_action", {"request": {"action": "send", "parts": [{"type": "sticker", "id": STATE["pick_id"]}]}})
         else: plain("PLAIN-OK")
@@ -238,6 +241,7 @@ cooldown_seconds = 0
 max_per_hour = 100
 sticker_max = 12
 identity_enabled = true
+members_enabled = false
 images_enabled = true
 image_limit = 2
 reflect_enabled = false
@@ -270,8 +274,8 @@ management_auto = false
             _, data = http_json(f"http://127.0.0.1:{mock_port}/mock/outbox?channel_id={channel}")
             return [m.get("content", "") for m in data.get("outbox", [])]
 
-        # ---- 1. 旧表情后台迁移进共享库 ----
-        migrated = wait_until(lambda: any(s.get("label") == "旧表情" and s.get("source") == "ambient" for s in stickers().get("stickers", [])), 15)
+        # ---- 1. 旧表情后台迁移进共享库并自动补视觉标签 ----
+        migrated = wait_until(lambda: next((s for s in stickers().get("stickers", []) if s.get("source") == "ambient" and s.get("label") == "猫猫歪头" and s.get("vision_at", 0) > 0), None), 25)
         ok("social.legacy_migrated", bool(migrated), stickers())
         ok("social.legacy_file_cleaned", not (legacy_dir / "legacy.png").exists())
 
@@ -298,11 +302,21 @@ management_auto = false
         gif_up = json.loads(body.decode()) if code == 200 else {}
         ok("social.gif_kept", code == 200 and gif_up.get("sticker", {}).get("mime") == "image/gif" and gif_up.get("sticker", {}).get("ext") == "gif", gif_up)
 
-        # ---- 3. Ambient：收藏进共享库、头像视觉描述与缓存、按编号/关键词贴图 ----
+        def vision_calls():
+            with STATE["lock"]:
+                return sum(1 for x in STATE["requests"] if "群聊里的一张表情包或图片" in x["sys"])
+
+        # ---- 3. Ambient：收藏进共享库并自动视觉打标、头像视觉描述与缓存、按编号/关键词贴图 ----
+        vision_before_cat = vision_calls()
         send_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u1", "message_id": "amb-img-1", "content": f'<img src="http://127.0.0.1:{model_port}/cat.png"/> 猫猫点头'})
-        cat_entry = wait_until(lambda: next((s for s in stickers().get("stickers", []) if s.get("label") == "猫猫点头"), None), 15)
-        ok("social.ambient_steals_to_shared", bool(cat_entry) and cat_entry.get("source") == "ambient" and cat_entry.get("group") == "g-amb", cat_entry or stickers())
+        cat_entry = wait_until(lambda: next((s for s in stickers().get("stickers", []) if s.get("group") == "g-amb" and s.get("label") == "猫猫歪头" and s.get("vision_at", 0) > 0), None), 20)
+        ok("social.ambient_steals_to_shared", bool(cat_entry) and cat_entry.get("source") == "ambient" and cat_entry.get("group") == "g-amb" and cat_entry.get("label_auto") is True, cat_entry or stickers())
+        ok("social.ambient_sticker_auto_vision_label", vision_calls() == vision_before_cat + 1 and cat_entry.get("label") == "猫猫歪头", {"calls": vision_calls(), "before": vision_before_cat, "entry": cat_entry})
         cat_id = cat_entry.get("id")
+        # 同一张图再次出现：共享库去重且视觉结果按内容缓存，不再调用模型
+        send_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u1", "message_id": "amb-img-2", "content": f'<img src="http://127.0.0.1:{model_port}/cat.png"/> 又一张重复猫图'})
+        time.sleep(1.2)
+        ok("social.sticker_vision_dedup_cache", vision_calls() == vision_before_cat + 1 and sum(1 for s in stickers().get("stickers", []) if s.get("id") == cat_id) == 1, {"calls": vision_calls(), "count": len(stickers().get("stickers", []))})
         before_out = len(outbox("g-amb"))
         STATE["pick_id"] = orange_id
         send_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u1", "text": "/搭话 贴图给我看"})
@@ -321,7 +335,7 @@ management_auto = false
         before_n = len(reqs)
         before_out = len(outbox("g-amb"))
         send_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u1", "text": "/搭话 用关键词贴一张"})
-        got_kw = wait_until(lambda: any('sub-type="1"' in t and 'name="猫猫点头.png"' in t for t in outbox("g-amb")[before_out:]), 15)
+        got_kw = wait_until(lambda: any('sub-type="1"' in t and 'name="猫猫歪头.png"' in t for t in outbox("g-amb")[before_out:]), 15)
         ok("social.ambient_keyword_pick", bool(got_kw), outbox("g-amb")[before_out:])
         with STATE["lock"]:
             new_reqs = STATE["requests"][before_n:]
@@ -348,8 +362,29 @@ management_auto = false
         send_event({"group_id": "g-oai", "channel_id": "g-oai", "user_id": "u-admin", "text": "助手 偷表情"})
         saved_entry = wait_until(lambda: next((s for s in stickers().get("stickers", []) if s.get("label") == "猫猫捂脸"), None), 18)
         save_reply = wait_until(lambda: any(t == "SAVE-OK" for t in outbox("g-oai")), 10) if saved_entry else False
-        ok("social.oai_sticker_save_tool", bool(saved_entry) and bool(save_reply), (saved_entry, outbox("g-oai")[-4:]))
+        ok("social.oai_sticker_save_tool", bool(saved_entry) and bool(save_reply) and saved_entry.get("label_auto") is False, (saved_entry, outbox("g-oai")[-4:]))
         saved_id = saved_entry.get("id") if saved_entry else 0
+        # OAI 偷一张新图且不写 note：自动让视觉模型补标签（新内容摘要 → 多一次视觉调用）
+        vision_before_dog = vision_calls()
+        send_event({"group_id": "g-oai", "channel_id": "g-oai", "user_id": "u2", "message_id": "m-img-dog", "content": f'<img src="http://127.0.0.1:{model_port}/dog.png"/> 新狗图'})
+        before_out = len(outbox("g-oai"))
+        send_event({"group_id": "g-oai", "channel_id": "g-oai", "user_id": "u-admin", "text": "助手 偷新图"})
+        dog_entry = wait_until(lambda: next((s for s in stickers().get("stickers", []) if s.get("source") == "oai" and s.get("group") == "g-oai" and s.get("id") != saved_id and s.get("label") == "猫猫歪头" and s.get("vision_at", 0) > 0), None), 20)
+        dog_reply = wait_until(lambda: any(t == "SAVE-OK" for t in outbox("g-oai")[before_out:]), 12) if dog_entry else False
+        ok("social.oai_sticker_save_auto_vision", bool(dog_entry) and bool(dog_reply) and dog_entry.get("label_auto") is True and vision_calls() == vision_before_dog + 1, (dog_entry, vision_calls(), outbox("g-oai")[-4:]))
+        # OAI 收到群消息后会登记低频表情补标签定时任务（控制台上传等入口靠它兜底自动打标）
+        db_path = root / "data/acumen.db"
+        sweep_tasks = []
+        for _ in range(30):
+            try:
+                con = sqlite3.connect(db_path)
+                sweep_tasks = con.execute("select id, feature, active from tasks where id like '%oai_social_sweep_%'").fetchall()
+                con.close()
+            except Exception:
+                sweep_tasks = []
+            if sweep_tasks: break
+            time.sleep(0.1)
+        ok("social.oai_sweep_scheduled", any(t[1] == "oai" and t[2] == 1 for t in sweep_tasks), sweep_tasks)
         STATE["rename_id"] = saved_id
         send_event({"group_id": "g-oai", "channel_id": "g-oai", "user_id": "u-admin", "text": "助手 改名实验"})
         ok("social.oai_sticker_note_tool", bool(wait_until(lambda: any(s.get("id") == saved_id and s.get("label") == "改名后的猫" for s in stickers().get("stickers", [])), 15)), stickers())
@@ -360,6 +395,63 @@ management_auto = false
         with STATE["lock"]:
             total_avatar_calls = sum(1 for r in STATE["requests"] if "这是某个 QQ 用户的头像" in r["sys"])
         ok("social.oai_shares_avatar_cache", total_avatar_calls == 1, total_avatar_calls)
+
+        # ---- 4a. 控制台批量补标签、人工改名保护与每日视觉预算 ----
+        unique_bg_png = make_png(12, 34, 56)
+        code, body, _ = http_raw(api("/api/social/stickers?name=auto.png&label=" + urllib.parse.quote("表情")), data=unique_bg_png, method="POST", headers={"content-type": "image/png"})
+        auto_up = json.loads(body.decode()) if code == 200 else {}
+        auto_id = auto_up.get("sticker", {}).get("id")
+        ok("social.console_generic_upload_auto", code == 200 and auto_up.get("sticker", {}).get("label_auto") is True and auto_up.get("sticker", {}).get("vision_at", 0) == 0, auto_up)
+        calls_before = vision_calls()
+        code, act = http_json(api("/api/plugins/ambient/panel/ambient_console/action/sticker_autotag"), {"params": {"pending": 2}})
+        act_res = (act or {}).get("result", {}) if isinstance(act, dict) else {}
+        tagged_entry = wait_until(lambda: next((s for s in stickers().get("stickers", []) if s.get("id") == auto_id and s.get("label") == "猫猫歪头" and s.get("vision_at", 0) > 0), None), 15) if code == 200 else None
+        ok("social.panel_autotag_pending", code == 200 and act_res.get("tagged") == 1 and bool(tagged_entry) and vision_calls() == calls_before + 1, {"code": code, "act": act_res, "entry": tagged_entry})
+        code, act2 = http_json(api("/api/plugins/ambient/panel/ambient_console/action/sticker_autotag"), {"params": {"pending": 2}})
+        act2_res = (act2 or {}).get("result", {}) if isinstance(act2, dict) else {}
+        ok("social.panel_autotag_no_repeat", code == 200 and act2_res.get("tagged") == 0 and act2_res.get("pending") == 0 and vision_calls() == calls_before + 1, {"code": code, "act": act2_res})
+        # 控制台上传后人工改名：自动补标签不再覆盖
+        code, body, _ = http_raw(api("/api/social/stickers?name=manual.png&label=" + urllib.parse.quote("表情")), data=make_png(77, 66, 55), method="POST", headers={"content-type": "image/png"})
+        manual_up = json.loads(body.decode()) if code == 200 else {}
+        manual_id = manual_up.get("sticker", {}).get("id")
+        code, body, _ = http_raw(api(f"/api/social/stickers/{manual_id}"), data=json.dumps({"label": "自己起的名"}).encode(), method="PATCH", headers={"content-type": "application/json"})
+        manual_patch = json.loads(body.decode()) if code == 200 else {}
+        before_calls = vision_calls()
+        code, act3 = http_json(api("/api/plugins/ambient/panel/ambient_console/action/sticker_autotag"), {"params": {"pending": 2}})
+        act3_res = (act3 or {}).get("result", {}) if isinstance(act3, dict) else {}
+        manual_after = next((s for s in stickers().get("stickers", []) if s.get("id") == manual_id), {})
+        ok("social.manual_label_protected", code == 200 and manual_patch.get("sticker", {}).get("label_auto") is False and act3_res.get("tagged") == 0 and manual_after.get("label") == "自己起的名" and vision_calls() == before_calls, {"patch": manual_patch, "act": act3_res, "entry": manual_after})
+        # 后台定时兜底：把已登记的扫表情任务拨到到期，宿主调度器触发 oai schedule.tick → social_enrich job → 自动补标签
+        code, body, _ = http_raw(api("/api/social/stickers?name=sweep.png&label=" + urllib.parse.quote("表情")), data=make_png(123, 45, 67), method="POST", headers={"content-type": "image/png"})
+        sweep_up = json.loads(body.decode()) if code == 200 else {}
+        sweep_id = sweep_up.get("sticker", {}).get("id")
+        calls_before_sweep = vision_calls()
+        con = sqlite3.connect(db_path)
+        con.execute("update tasks set next_run = 0 where id like '%oai_social_sweep_%' and active = 1")
+        con.commit(); con.close()
+        sweep_entry = wait_until(lambda: next((s for s in stickers().get("stickers", []) if s.get("id") == sweep_id and s.get("label") == "猫猫歪头" and s.get("vision_at", 0) > 0), None), 20) if sweep_id else None
+        def enrich_done_count():
+            con = sqlite3.connect(db_path)
+            try:
+                return con.execute("select count(*) from jobs where feature = 'oai' and kind = 'social_enrich' and status = 'done'").fetchone()[0]
+            finally:
+                con.close()
+        enrich_done = wait_until(lambda: (lambda n: n if n >= 1 else None)(enrich_done_count()), 8) or 0
+        ok("social.scheduled_sweep_job_tags_pending", bool(sweep_entry) and enrich_done >= 1 and vision_calls() == calls_before_sweep + 1, {"entry": sweep_entry, "jobs": enrich_done, "calls": vision_calls()})
+        # 每日视觉额度用完后：不再调用模型、保留旧标签并安静返回额度错误
+        usage_path = root / "data/plugins/oai/social/usage.json"
+        usage_path.parent.mkdir(parents=True, exist_ok=True)
+        day_bj = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).strftime("%Y-%m-%d")
+        usage_path.write_text(json.dumps({"day": day_bj, "calls": 40, "stickers": 40, "avatars": 0}), encoding="utf-8")
+        code, body, _ = http_raw(api("/api/social/stickers?name=budget.png&label=" + urllib.parse.quote("表情")), data=make_png(11, 22, 33), method="POST", headers={"content-type": "image/png"})
+        budget_up = json.loads(body.decode()) if code == 200 else {}
+        budget_id = budget_up.get("sticker", {}).get("id")
+        before_calls = vision_calls()
+        code, act4 = http_json(api("/api/plugins/ambient/panel/ambient_console/action/sticker_autotag"), {"params": {"pending": 1}})
+        act4_res = (act4 or {}).get("result", {}) if isinstance(act4, dict) else {}
+        inner_results = act4_res.get("result", {}).get("results", []) if isinstance(act4_res.get("result"), dict) else []
+        budget_after = next((s for s in stickers().get("stickers", []) if s.get("id") == budget_id), {})
+        ok("social.vision_daily_budget", code == 200 and act4_res.get("tagged") == 0 and vision_calls() == before_calls and budget_after.get("label") == "表情" and any("额度" in str(x.get("warning", "")) for x in inner_results), {"act": act4_res, "entry": budget_after})
 
         # ---- 4b. 控制台界面真实浏览器验收（表情墙/详情/搜索/上传/删除） ----
         seed_icons = [("猫猫笑", (255, 160, 60)), ("无语凝噎", (120, 130, 150)), ("点赞", (60, 150, 220)), ("痛哭", (80, 180, 200)), ("摸鱼", (90, 170, 120)), ("震惊", (230, 200, 70)), ("晚安", (90, 100, 180)), ("打Call", (230, 110, 140))]

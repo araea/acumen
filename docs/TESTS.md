@@ -1,13 +1,22 @@
-# 测试与验收（3.9.0）
+# 测试与验收（3.10.0）
 
 回归由 `scripts/run_suite.py` 并行调度：每个脚本独立临时目录与随机端口；改 Rust 后先 `cargo build --locked --workspace`。默认 `ACUMEN_SKIP_SHOTS=1`（不重拍截图），`ACUMEN_UI_SHOTS=1` 时重出控制台深浅截图。
 
 ```sh
 cargo build --locked --workspace
-cargo test --locked --workspace       # 152 项 Rust 单测/集成全过
-python3 scripts/run_suite.py --jobs 3 # 全部 tests/*.py 回归
+cargo test --locked --workspace       # 37 个测试目标，121 passed / 9 ignored
+python3 scripts/run_suite.py --jobs 3 # 32/32 全量回归
 python3 tests/console_pro.py          # WebUI Pro 真实 Chromium 行为验收（69 项）
 ```
+
+## 3.10.0（自动表情视觉标签、群友头像与视觉预算）
+
+- **tests/social_memory.py（57 项，含真实 Chromium 14 项）**：在 3.9.0 基础上新增旧库迁移自动视觉标签、ambient 收藏自动打标与同图摘要缓存（重复图不重复调用）、OAI 不写 note 自动标签、control 上传 generic label 待标 + 面板手动补标签、重复补标签为 0、人工改名保护（label_auto=false 不再覆盖）、视觉每日额度耗尽保留旧标签且不调用模型、OAI 定时扫表情任务登记与到期触发 `social_enrich` 后台 job 打标；新增 2 条宿主 Rust 单测（label_auto/人工锁定/摘要 force/stage 不计使用次数）。
+- **scripts/ui_social_e2e.mjs（14 项）**：新增「自动补标签」按钮 44px 存在性与真实点击反馈检查、表情详情标签来源 chip（手势/视觉自动/待自动/手动）；样张 docs/screenshots/social-*.png（深浅/桌面）。
+- **tests/ambient.py（新增 7 项）**：群友头像（member_get → oai social_avatar → ChatState.members → 发言提示「群友头像」注入、缓存二次不重调、缓存键 member:platform:uid、面板 members 返回）；ambient 收藏自动视觉标签；工具动作预算在「调了工具但本轮未开口/模型报错」时仍落盘，额度用尽后下一次只回退文字不执行工具；mock 模型夹具加入表情视觉 rubric 与工具调用。
+- **tests/config_truth.py（17 项）**：版本断言更新为 oai 1.7.0 / ambient 1.5.0；oai 校验 vision_enabled/vision_daily_limit/vision_ttl_hours/vision_model 存在；ambient 配置键 55→58（members_enabled/member_limit/member_refresh_hours）且全部接线。
+- **并发与跨进程修复**：OAI 同一时刻多个群 sweep tick 会撞出两个 `social_enrich` 任务；宿主 submit_job 的 op_key 检查非事务，光靠 op_key 仍会并发。因此 oai 视觉调用（表情标签 + 头像描述 + 预算/缓存读写）统一加跨进程文件锁 `data/oai/social/locks/vision.lock`（15 秒排队、120 秒陈旧清理），二次进入先重读共享库/摘要缓存再决定是否调模型；`social_enrich` 同时用 op_key 去重减少重复任务，并在测试中连续 3 次复跑 social_memory 验证稳定。
+- **结果**：cargo test --locked --workspace 37 目标 121 passed / 9 ignored / 0 失败；scripts/run_suite.py --jobs 3 32/32（339.15s，CPU 982.1s）；证据 docs/social-memory-results.json（57 项）、docs/test-suite-results.json、docs/ambient-results.json、docs/screenshots/social-*.png。
 
 ## 测试组合（3.7.0）
 

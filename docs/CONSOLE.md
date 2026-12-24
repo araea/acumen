@@ -1,4 +1,4 @@
-# 知微 Web 控制台（3.7.0）
+# 知微 Web 控制台（3.10.0）
 
 实现：`res/console/`（`index.html`、`tokens.css`、`app.css`、`pro.css`、`app.js`）与宿主 `crates/host/src/{console.rs,configapi.rs,app.rs,configcli.rs,ctl.rs}`。控制台只监听本机回环；带 `?t=` 首次访问由宿主下发 HttpOnly SameSite=Strict Cookie 并立刻从地址栏抹掉口令，不打印、不入日志。验收：`scripts/ui_audit.mjs`（42 项）、`scripts/ui_console_e2e.mjs`（11 项）、`scripts/ui_stability.mjs`（13 项）、`ui_receipts_e2e`、`ui_gallery_e2e`、`ui_oai_rooms_e2e`、`ui_plugin_lifecycle`，以及新增 `tests/console_pro.py`（69 项真实 Chromium 行为验收）。
 
@@ -35,7 +35,7 @@
 | 后台任务 | 状态摘要、筛选、取消、重试、载荷折叠 |
 | 恢复与诊断 | 宿主/平台/健康、外部连接、worker、调度 p95、故障退避、回执对账（未决/失败，可忽略并折叠历史）、定时任务、最近日志 |
 | 全部插件配置 | 所有插件配置入口与筛选；配置弹层支持单字段重置、对比、保存撤销、未保存拦截 |
-| 角色与记录 | ambient persona/self/rules/voice 网页编辑保存与恢复模板、world 状态与搭话记录、表情库 |
+| 角色与记录 | ambient persona/self/rules/voice 网页编辑保存与恢复模板、world 状态与搭话记录、共享表情墙（视觉自动补标签按钮/标签状态 chip/来源使用次数）与群友头像描述、机器人头像 |
 | AI 供应商 | 供应商密钥状态、拉取模型、Ping 延迟、房间/私聊历史/收件箱管理 |
 | 系统设置 | 全局（实例名、前缀、更新源与窗口、控制台、主题/字号）、范围（功能与全局黑白名单）、连接（Satori 账号增删改/重连）、系统（路径、诊断缓存、服务启停确认） |
 | 实时日志 | 合并日志、关键词/级别/文件筛选、SSE 实时推送（3 秒合批渲染，低 DOM 抖动，断线重连回退轮询）、脱敏、复制、导出 |

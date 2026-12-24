@@ -90,6 +90,18 @@ struct ChatState {
     #[serde(default)] bot_avatar: String,
     #[serde(default)] avatar_note: String,
     #[serde(default)] avatar_at: i64,
+    #[serde(default)] members: HashMap<String, MemberNote>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+struct MemberNote {
+    user: String,
+    name: String,
+    avatar: String,
+    note: String,
+    checked_at: i64,
+    seen_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -161,6 +173,9 @@ struct Cfg {
     identity_enabled: bool,
     voice_samples: usize,
     observations_limit: usize,
+    members_enabled: bool,
+    member_limit: usize,
+    member_refresh_hours: u64,
 }
 
 impl Default for Cfg {
@@ -225,6 +240,9 @@ impl Default for Cfg {
             identity_enabled: true,
             voice_samples: 12,
             observations_limit: 8,
+            members_enabled: true,
+            member_limit: 4,
+            member_refresh_hours: 12,
         }
     }
 }
@@ -304,6 +322,9 @@ impl Cfg {
         if let Some(b) = v.get("identity_enabled").and_then(Value::as_bool) { cfg.identity_enabled = b; }
         if let Some(n) = v.get("voice_samples").and_then(Value::as_u64) { cfg.voice_samples = n.clamp(0, 30) as usize; }
         if let Some(n) = v.get("observations_limit").and_then(Value::as_u64) { cfg.observations_limit = n.clamp(0, 20) as usize; }
+        if let Some(b) = v.get("members_enabled").and_then(Value::as_bool) { cfg.members_enabled = b; }
+        if let Some(n) = v.get("member_limit").and_then(Value::as_u64) { cfg.member_limit = n.clamp(0, 12) as usize; }
+        if let Some(n) = v.get("member_refresh_hours").and_then(Value::as_u64) { cfg.member_refresh_hours = n.clamp(1, 168); }
         cfg
     }
     fn threshold(&self) -> i64 {
@@ -463,8 +484,26 @@ fn random_roll(seed_text: &str, modu: u64) -> u64 {
     if modu == 0 { 0 } else { h % modu }
 }
 
-/// 下载并把图片统一转成 PNG data URL（取首帧、最长边 1024），避免模型拒收 GIF/超大图。
+const IMAGE_MAX_AGE_SECONDS: i64 = 600;
+const IMAGE_CACHE_TTL_SECONDS: i64 = 3600;
+
+fn image_data_cache() -> &'static Mutex<HashMap<String, (i64, String)>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, (i64, String)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 下载并把图片统一转成 PNG data URL（取首帧、最长边 1024），避免模型拒收 GIF/超大图；同一 URL 内存缓存 1 小时。
 async fn image_data_url(ctx: &PluginContext, url: &str) -> Option<String> {
+    let now = now_secs();
+    {
+        let mut cache = image_data_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, data)) = cache.get(url) {
+            if now - *at < IMAGE_CACHE_TTL_SECONDS {
+                return Some(data.clone());
+            }
+            cache.remove(url);
+        }
+    }
     let resp = ctx.call_timeout("http_request", json!({
         "method": "GET", "url": url, "headers": {}, "max_bytes": 6_000_000, "response_base64": true,
     }), 8_000).await.ok()?;
@@ -477,12 +516,24 @@ async fn image_data_url(ctx: &PluginContext, url: &str) -> Option<String> {
     let rgb = img.to_rgb8();
     let enc = image::codecs::png::PngEncoder::new(&mut png);
     enc.write_image(rgb.as_raw(), rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8).ok()?;
-    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.into_inner())))
+    let data = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.into_inner()));
+    {
+        let mut cache = image_data_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if cache.len() > 24 { cache.retain(|_, (at, _)| now - *at < IMAGE_CACHE_TTL_SECONDS); }
+        if cache.len() > 24 {
+            if let Some(oldest) = cache.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone()) { cache.remove(&oldest); }
+        }
+        cache.insert(url.to_string(), (now, data.clone()));
+    }
+    Some(data)
 }
 
 async fn recent_image_parts(ctx: &PluginContext, recent: &[Entry], limit: usize) -> Vec<Value> {
     if limit == 0 { return Vec::new(); }
-    let urls: Vec<String> = recent.iter().rev().filter(|e| !e.image.is_empty()).take(limit).map(|e| e.image.clone()).collect();
+    let now = now_secs();
+    let urls: Vec<String> = recent.iter().rev()
+        .filter(|e| !e.image.is_empty() && now - e.ts <= IMAGE_MAX_AGE_SECONDS)
+        .take(limit).map(|e| e.image.clone()).collect();
     let mut parts = Vec::new();
     for url in urls.into_iter().rev() {
         if let Some(data) = image_data_url(ctx, &url).await {
@@ -770,6 +821,24 @@ async fn send_sticker(ctx: &PluginContext, keyword: &str) -> bool {
     }
 }
 
+fn member_prompt(chat: &ChatState, cfg: &Cfg, now: i64) -> String {
+    if !cfg.members_enabled || cfg.member_limit == 0 {
+        return String::new();
+    }
+    let mut list: Vec<&MemberNote> = chat.members.values()
+        .filter(|m| !m.note.trim().is_empty() && now - m.seen_at <= 86400)
+        .collect();
+    list.sort_by(|a, b| b.seen_at.cmp(&a.seen_at));
+    list.truncate(cfg.member_limit);
+    if list.is_empty() { return String::new(); }
+    let mut out = String::from("## 群友头像（最近说过话的群友长什么样）\n");
+    for m in list {
+        let name = if m.name.trim().is_empty() { m.user.trim() } else { m.name.trim() };
+        out.push_str(&format!("- {}：{}\n", name, m.note.trim().trim_end_matches(['。', '.'])));
+    }
+    out
+}
+
 async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, key: &str, group: Option<&str>, trigger_text: &str, explicit: bool, extra_note: &str) -> bool {
     let mut chat = {
         let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
@@ -851,6 +920,11 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, ke
             }
         }
     }
+    let mp = member_prompt(&chat, cfg, now);
+    if !mp.is_empty() {
+        system.push_str("\n\n");
+        system.push_str(&mp);
+    }
     // 群友说话样本 / 自己最近说的话 / 见闻（口吻、引用与防复读）
     if cfg.voice_samples > 0 && !chat.samples.is_empty() {
         let picked: Vec<String> = chat.samples.iter().rev().take(cfg.voice_samples).rev().map(|s| format!("· {}", s.chars().take(60).collect::<String>())).collect();
@@ -921,9 +995,11 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, ke
     let mut raw = String::new();
     let mut model_error: Option<String> = None;
     let today = today_bj();
-    let mut budget_day = if chat.tool_actions_day == today { chat.tool_actions_day.clone() } else { today.clone() };
+    let budget_day = if chat.tool_actions_day == today { chat.tool_actions_day.clone() } else { today.clone() };
     let mut budget_used = if chat.tool_actions_day == today { chat.tool_actions_count } else { 0 };
     let mut tools_called = 0u32;
+    let mut quota_exhausted = false;
+    let mut cancelled = false;
     if tools.is_empty() || !cfg.tools_enabled {
         let mut params = json!({ "model": reply_model, "messages": conversation, "thinking": cfg.thinking, "max_tokens": 600 });
         if let Some(temp) = cfg.temperature { params["temperature"] = json!(temp); }
@@ -935,7 +1011,7 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, ke
         for step in 0..=max_steps {
             let mut params = json!({ "model": reply_model, "messages": conversation, "thinking": cfg.thinking, "max_tokens": 600 });
             if let Some(temp) = cfg.temperature { params["temperature"] = json!(temp); }
-            if step < max_steps { params["tools"] = json!(tools); }
+            if step < max_steps && !quota_exhausted { params["tools"] = json!(tools); }
             let value = match call_oai(ctx, params).await {
                 Ok(v) => v,
                 Err(error) => { model_error = Some(error); break; }
@@ -947,6 +1023,7 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, ke
                 break;
             }
             conversation.push(json!({"role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }, "tool_calls": calls}));
+            let mut hit_quota = false;
             for call in calls.iter().take(4) {
                 let id = call.get("id").and_then(Value::as_str).unwrap_or("").to_string();
                 let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or("");
@@ -956,6 +1033,7 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, ke
                 };
                 if cfg.tool_action_budget > 0 && budget_used >= cfg.tool_action_budget {
                     conversation.push(json!({"role": "tool", "tool_call_id": id, "content": "今日群聊工具动作额度已用完，请直接用已有信息回答或保持沉默。"}));
+                    hit_quota = true;
                     continue;
                 }
                 budget_used += 1; tools_called += 1;
@@ -981,10 +1059,22 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, ke
                     for url in images.into_iter().take(3) { parts.push(json!({"type": "image_url", "image_url": {"url": url}})); }
                     conversation.push(json!({"role": "user", "content": parts}));
                 }
-                if ctx.is_cancelled() { return false; }
+                if ctx.is_cancelled() { cancelled = true; break; }
             }
+            if cancelled { break; }
+            if hit_quota { quota_exhausted = true; }
         }
     }
+    // 只要真的调用过工具就把当日预算落盘：哪怕这一轮最终没开口或被打断，也不能让额度清零重算。
+    if tools_called > 0 {
+        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut data = load_data(ctx);
+        let chat2 = data.chats.entry(key.to_string()).or_default();
+        chat2.tool_actions_day = budget_day.clone();
+        chat2.tool_actions_count = budget_used;
+        save_data(ctx, &data);
+    }
+    if cancelled { return false; }
     if let Some(error) = model_error {
         if raw.trim().is_empty() { ctx.log("warn", &format!("搭话发言失败：{error}")); return false; }
     }
@@ -1036,10 +1126,6 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, ke
         chat2.gate_streak = 0;
         if chat2.spoke_day != today { chat2.spoke_day = today.clone(); chat2.spoke_day_count = 0; }
         chat2.spoke_day_count = chat2.spoke_day_count.saturating_add(1);
-        if tools_called > 0 {
-            chat2.tool_actions_day = budget_day.clone();
-            chat2.tool_actions_count = budget_used;
-        }
         if cfg.assist_newcomers { chat2.newcomers.clear(); }
         save_data(ctx, &data);
     }
@@ -1153,9 +1239,34 @@ async fn gate_and_speak(ctx: &PluginContext, cfg: &Cfg, event: &EventEnvelope, k
     speak(ctx, cfg, Some(event), key, group, trigger_text, explicit, &extra_note).await
 }
 
+fn member_stale(cfg: &Cfg, entry: Option<&MemberNote>, now: i64) -> bool {
+    match entry {
+        None => true,
+        Some(m) => {
+            if m.note.trim().is_empty() {
+                m.checked_at == 0 || now - m.checked_at > 3600
+            } else {
+                now - m.checked_at > cfg.member_refresh_hours as i64 * 3600
+            }
+        }
+    }
+}
+
+fn member_vision_model(cfg: &Cfg) -> String {
+    if cfg.gate_model.trim().is_empty() { cfg.reply_model.clone() } else { cfg.gate_model.clone() }
+}
+
+async fn submit_member_job(ctx: &PluginContext, cfg: &Cfg, key: &str, group: &str, platform: &str, users: Vec<String>) -> Result<(), String> {
+    if users.is_empty() { return Ok(()); }
+    let payload = json!({
+        "key": key, "group": group, "platform": platform, "model": member_vision_model(cfg), "users": users,
+    });
+    submit_job(ctx, "member_avatar", payload, 90_000).await
+}
+
 async fn maybe_schedule_tick(ctx: &PluginContext, cfg: &Cfg, event: &EventEnvelope, key: &str) {
     let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else { return; };
-    if !(cfg.scan_enabled || cfg.learning_enabled) { return; }
+    if !(cfg.scan_enabled || cfg.learning_enabled || cfg.members_enabled) { return; }
     let every = if cfg.scan_enabled { cfg.scan_interval_seconds.clamp(5, 60) } else { 15 };
     let channel = if event.channel_id.is_empty() { group } else { event.channel_id.as_str() };
     let id = format!("ambient_tick_{group}");
@@ -1235,11 +1346,12 @@ async fn handle_tick(ctx: &PluginContext, cfg: &Cfg, event: &EventEnvelope) {
     let key = payload.get("chat_key").and_then(Value::as_str).filter(|s| !s.is_empty())
         .map(str::to_string).unwrap_or_else(|| format!("g:{group}"));
     let now = now_secs();
-    let (scan_payload, learn_payload) = {
+    let (scan_payload, learn_payload, member_users) = {
         let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
         let mut data = load_data(ctx);
         let mut scan = None;
         let mut learn = None;
+        let mut member_users: Vec<String> = Vec::new();
         if let Some(chat) = data.chats.get_mut(&key) {
             if cfg.scan_enabled && !chat.scan_pending && now - chat.last_scan >= cfg.scan_interval_seconds as i64 && !chat.recent.is_empty() {
                 let latest = chat.recent.last().map(|e| e.ts).unwrap_or(0);
@@ -1260,9 +1372,25 @@ async fn handle_tick(ctx: &PluginContext, cfg: &Cfg, event: &EventEnvelope) {
                 chat.learn_pending = true;
                 learn = Some(json!({ "key": key, "samples": samples, "model": cfg.learn_model() }));
             }
-            if scan.is_some() || learn.is_some() { save_data(ctx, &data); }
+            if cfg.members_enabled && cfg.member_limit > 0 {
+                let mut seen = std::collections::HashSet::new();
+                for e in chat.recent.iter().rev() {
+                    if e.role != "user" || e.user.trim().is_empty() || now - e.ts > 1800 { continue; }
+                    if !seen.insert(e.user.clone()) { continue; }
+                    if member_stale(cfg, chat.members.get(&e.user), now) {
+                        let entry = chat.members.entry(e.user.clone()).or_default();
+                        entry.user = e.user.clone();
+                        if entry.seen_at == 0 { entry.seen_at = e.ts; }
+                        entry.checked_at = now;
+                        member_users.push(e.user.clone());
+                        if member_users.len() >= 2 { break; }
+                    }
+                }
+                chat.members.retain(|_, m| now - m.seen_at <= 7 * 86400);
+            }
+            if scan.is_some() || learn.is_some() || !member_users.is_empty() { save_data(ctx, &data); }
         }
-        (scan, learn)
+        (scan, learn, member_users)
     };
     if let Some(payload) = scan_payload {
         if let Err(error) = submit_job(ctx, "scan", payload, 180_000).await {
@@ -1278,6 +1406,19 @@ async fn handle_tick(ctx: &PluginContext, cfg: &Cfg, event: &EventEnvelope) {
             let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
             let mut data = load_data(ctx);
             if let Some(chat) = data.chats.get_mut(&key) { chat.learn_pending = false; save_data(ctx, &data); }
+        }
+    }
+    if !member_users.is_empty() {
+        let platform = if event.platform.is_empty() { "unknown" } else { event.platform.as_str() };
+        let users = member_users.clone();
+        if let Err(error) = submit_member_job(ctx, cfg, &key, group, platform, member_users).await {
+            ctx.log("warn", &format!("提交群友头像任务失败：{error}"));
+            let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let mut data = load_data(ctx);
+            if let Some(chat) = data.chats.get_mut(&key) {
+                for user in users { if let Some(m) = chat.members.get_mut(&user) { m.checked_at = 0; } }
+                save_data(ctx, &data);
+            }
         }
     }
 }
@@ -1482,7 +1623,102 @@ async fn run_sticker_job(ctx: &PluginContext, cfg: &Cfg, job: &acumen_sdk::JobEn
         ctx.log("info", &format!("共享表情库已收藏 #{} {}", sticker.get("id").and_then(Value::as_u64).unwrap_or(0),
             sticker.get("label").and_then(Value::as_str).unwrap_or("表情")));
     }
-    Ok(json!({ "ok": true, "duplicate": duplicate, "sticker": sticker }))
+    // 自动收藏后让视觉模型补一句标签（缓存按内容摘要，人工标签不动，额度用完会安静跳过）。
+    let mut vision = Value::Null;
+    let label_auto = sticker.get("label_auto").and_then(Value::as_bool).unwrap_or(true);
+    if label_auto {
+        if let Some(sid) = sticker_id(&sticker) {
+            let model = member_vision_model(cfg);
+            match ctx.service_call_with_timeout("oai", "social_vision", json!({
+                "sticker_id": sid, "model": model,
+            }), 25_000).await {
+                Ok(value) => {
+                    if let Some(warning) = value.get("warning").and_then(Value::as_str).filter(|w| !w.is_empty()) {
+                        ctx.log("info", &format!("表情视觉标签暂不可用：{warning}"));
+                    }
+                    vision = value;
+                }
+                Err(error) => ctx.log("info", &format!("表情视觉标签暂不可用：{}", error.message)),
+            }
+        }
+    }
+    Ok(json!({ "ok": true, "duplicate": duplicate, "sticker": sticker, "vision": vision }))
+}
+
+async fn run_member_avatar_job(ctx: &PluginContext, cfg: &Cfg, job: &acumen_sdk::JobEnvelope) -> Result<Value, ProtoError> {
+    let key = job.payload.get("key").and_then(Value::as_str).unwrap_or("").to_string();
+    let group = job.payload.get("group").and_then(Value::as_str).unwrap_or("").to_string();
+    let platform = job.payload.get("platform").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let model = job.payload.get("model").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+        .map(str::to_string).unwrap_or_else(|| member_vision_model(cfg));
+    let users: Vec<String> = job.payload.get("users").and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect())
+        .unwrap_or_default();
+    if key.is_empty() || group.is_empty() || users.is_empty() {
+        return Ok(json!({ "ok": false, "reason": "bad_payload" }));
+    }
+    if !cfg.members_enabled {
+        return Ok(json!({ "ok": true, "skipped": "disabled", "updated": 0 }));
+    }
+    let now = now_secs();
+    let mut updated = 0usize;
+    let mut resolved = Vec::new();
+    for user in users.into_iter().take(2) {
+        let mut entry = {
+            let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let data = load_data(ctx);
+            data.chats.get(&key).and_then(|c| c.members.get(&user)).cloned().unwrap_or_default()
+        };
+        entry.user = user.clone();
+        entry.checked_at = now;
+        let mut name = String::new();
+        let mut avatar = String::new();
+        match ctx.member_get(&group, &user).await {
+            Ok(m) => {
+                let mem = m.get("member").unwrap_or(&m);
+                name = mem.get("nick").or_else(|| mem.get("card")).or_else(|| mem.get("name"))
+                    .or_else(|| mem.pointer("/user/name")).and_then(Value::as_str).unwrap_or("").trim().to_string();
+                if let Some(av) = mem.pointer("/user/avatar").or_else(|| mem.get("avatar")).and_then(Value::as_str) {
+                    let av = av.trim();
+                    if av.starts_with("http://") || av.starts_with("https://") { avatar = av.to_string(); }
+                }
+            }
+            Err(error) => ctx.log("debug", &format!("读取群友 {user} 资料失败：{}", error.message)),
+        }
+        if !name.is_empty() { entry.name = name; }
+        if !avatar.is_empty() {
+            let plat = if platform.is_empty() { "unknown" } else { platform.as_str() };
+            let av_key = format!("member:{plat}:{user}");
+            entry.avatar = avatar.clone();
+            match ctx.service_call_with_timeout("oai", "social_avatar", json!({
+                "url": avatar, "key": av_key, "model": model,
+            }), 25_000).await {
+                Ok(v) => {
+                    if let Some(note) = v.get("note").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                        if entry.note != note { updated += 1; }
+                        entry.note = note.to_string();
+                    }
+                    if let Some(warning) = v.get("warning").and_then(Value::as_str).filter(|w| !w.is_empty()) {
+                        ctx.log("debug", &format!("群友头像描述暂不可用：{warning}"));
+                    }
+                }
+                Err(error) => ctx.log("debug", &format!("群友头像描述暂不可用：{}", error.message)),
+            }
+        }
+        resolved.push((user, entry));
+    }
+    {
+        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut data = load_data(ctx);
+        let chat = data.chats.entry(key.clone()).or_default();
+        for (user, entry) in resolved {
+            chat.members.insert(user, entry);
+        }
+        chat.members.retain(|_, m| now - m.seen_at <= 7 * 86400);
+        save_data(ctx, &data);
+    }
+    if updated > 0 { ctx.log("info", &format!("群友头像描述更新 {updated} 位")); }
+    Ok(json!({ "ok": true, "updated": updated }))
 }
 
 /// 把旧版本存在插件目录里的表情搬进宿主共享表情库（同一张图由共享库去重）。
@@ -1513,7 +1749,15 @@ async fn run_migrate_stickers_job(ctx: &PluginContext, cfg: &Cfg) -> Result<Valu
         save_data(ctx, &fresh);
     }
     if imported > 0 { ctx.log("info", &format!("已把 {imported} 张本地表情迁入共享表情库")); }
-    Ok(json!({ "ok": true, "imported": imported }))
+    let mut vision = Value::Null;
+    if imported > 0 && cfg.sticker_max > 0 {
+        let model = member_vision_model(cfg);
+        match ctx.service_call_with_timeout("oai", "social_vision", json!({ "pending": 2, "model": model }), 55_000).await {
+            Ok(value) => vision = value,
+            Err(error) => ctx.log("info", &format!("迁移表情后视觉标签暂不可用：{}", error.message)),
+        }
+    }
+    Ok(json!({ "ok": true, "imported": imported, "vision": vision }))
 }
 
 struct Ambient;
@@ -1614,18 +1858,37 @@ impl Plugin for Ambient {
             if let Some(url) = extract_image_url(&event.segments) {
                 let hint: String = text.chars().take(24).collect();
                 let job_payload = json!({ "url": url, "hint": hint, "key": key, "group": event.group_id.clone().unwrap_or_default(), "user_id": event.user_id.clone() });
-                if let Err(error) = submit_job(ctx, "sticker", job_payload, 60_000).await {
+                if let Err(error) = submit_job(ctx, "sticker", job_payload, 120_000).await {
                     ctx.log("info", &format!("表情收藏任务未提交：{error}"));
                 }
             }
         }
         let user_name = event.user_id.clone();
         let prev_last_ts;
+        let mut member_due: Option<String> = None;
         {
             let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
             let mut data = load_data(ctx);
             let chat = data.chats.entry(key.clone()).or_default();
             prev_last_ts = chat.recent.last().map(|e| e.ts).unwrap_or(0);
+            if cfg.members_enabled && cfg.member_limit > 0
+                && event.group_id.as_deref().is_some_and(|g| !g.is_empty())
+                && !event.user_id.trim().is_empty()
+            {
+                let entry = chat.members.entry(event.user_id.clone()).or_default();
+                entry.user = event.user_id.clone();
+                entry.seen_at = now;
+                if member_stale(&cfg, Some(&entry), now) {
+                    entry.checked_at = now;
+                    member_due = Some(event.user_id.clone());
+                }
+                chat.members.retain(|_, m| now - m.seen_at <= 7 * 86400);
+                if chat.members.len() > 24 {
+                    let mut order: Vec<(String, i64)> = chat.members.iter().map(|(k, m)| (k.clone(), m.seen_at)).collect();
+                    order.sort_by_key(|(_, seen)| *seen);
+                    for (user, _) in order.into_iter().take(chat.members.len() - 24) { chat.members.remove(&user); }
+                }
+            }
             if !text.is_empty() {
                 let image = extract_image_url(&event.segments).unwrap_or_default();
                 chat.recent.push(Entry {
@@ -1653,6 +1916,20 @@ impl Plugin for Ambient {
             save_data(ctx, &data);
         }
         maybe_schedule_tick(ctx, &cfg, &event, &key).await;
+        if let Some(uid) = member_due {
+            let group_id = event.group_id.clone().unwrap_or_default();
+            let platform = if event.platform.is_empty() { "unknown" } else { event.platform.as_str() };
+            let users = vec![uid.clone()];
+            if let Err(error) = submit_member_job(ctx, &cfg, &key, &group_id, platform, users).await {
+                ctx.log("info", &format!("群友头像任务未提交：{error}"));
+                let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+                let mut data = load_data(ctx);
+                if let Some(chat) = data.chats.get_mut(&key) {
+                    if let Some(m) = chat.members.get_mut(&uid) { m.checked_at = 0; }
+                    save_data(ctx, &data);
+                }
+            }
+        }
         maybe_trigger_reflect(ctx, &cfg, &key).await;
         let idle_enough = if prev_last_ts == 0 { cfg.learning_idle_seconds <= 1 } else { now - prev_last_ts >= cfg.learning_idle_seconds as i64 };
         maybe_trigger_learn(ctx, &cfg, &key, idle_enough).await;
@@ -1687,6 +1964,7 @@ impl Plugin for Ambient {
             "scan" => run_scan_job(ctx, &cfg, &job).await,
             "sticker" => run_sticker_job(ctx, &cfg, &job).await,
             "migrate_stickers" => run_migrate_stickers_job(ctx, &cfg).await,
+            "member_avatar" => run_member_avatar_job(ctx, &cfg, &job).await,
             other => Err(ProtoError::new("unsupported", format!("unknown ambient job kind {other}"))),
         }
     }
@@ -1704,12 +1982,20 @@ impl Plugin for Ambient {
             let recent: Vec<Value> = chat.recent.iter().rev().take(30).map(|e| json!({
                 "role": e.role, "user": e.user, "text": e.text, "ts": e.ts,
             })).collect();
+            let mut members: Vec<&MemberNote> = chat.members.values()
+                .filter(|m| !m.note.trim().is_empty() || !m.name.trim().is_empty() || !m.avatar.is_empty())
+                .collect();
+            members.sort_by(|a, b| b.seen_at.cmp(&a.seen_at));
+            let members: Vec<Value> = members.into_iter().take(12).map(|m| json!({
+                "user": m.user, "name": m.name, "note": m.note, "avatar": m.avatar,
+                "checked_at": m.checked_at, "seen_at": m.seen_at,
+            })).collect();
             json!({
                 "key": key, "last_spoke": chat.last_spoke, "last_gate": chat.last_gate,
                 "spoken_count": chat.spoken.len(), "notes": chat.notes,
                 "threads": chat.threads, "lore": chat.lore, "claims": chat.claims,
                 "learn_profile": chat.learn_profile, "actions_count": chat.actions_count,
-                "action_log": chat.action_log, "recent": recent,
+                "action_log": chat.action_log, "recent": recent, "members": members,
                 "group_name": chat.group_name, "bot_name": chat.bot_name, "bot_title": chat.bot_title,
                 "bot_avatar": chat.bot_avatar, "avatar_note": chat.avatar_note,
             })
@@ -1724,6 +2010,7 @@ impl Plugin for Ambient {
         let cfg = Cfg::from_value(&ctx.config());
         Ok(json!({
             "files": files, "world": world, "chats": chats, "stickers": stickers,
+            "members_enabled": cfg.members_enabled, "member_limit": cfg.member_limit,
             "enabled": cfg.enabled, "groups": cfg.groups, "talk": cfg.talk,
             "reply_model": cfg.reply_model, "gate_model": cfg.gate_model,
             "scan_enabled": cfg.scan_enabled, "reflect_enabled": cfg.reflect_enabled,
@@ -1772,6 +2059,23 @@ impl Plugin for Ambient {
                 }
                 ctx.log("info", &format!("ambient panel deleted sticker #{id}"));
                 Ok(json!({"ok": true, "id": id}))
+            }
+            "sticker_autotag" => {
+                let cfg = Cfg::from_value(&ctx.config());
+                let pending = params.get("pending").and_then(Value::as_u64).unwrap_or(2).clamp(1, 4);
+                let model = member_vision_model(&cfg);
+                let value = ctx.service_call_with_timeout("oai", "social_vision", json!({
+                    "pending": pending, "model": model,
+                }), 55_000).await.map_err(|e| ProtoError::new("vision_failed", format!("{}", e)))?;
+                ctx.log("info", &format!("ambient panel sticker_autotag tagged={} pending={}",
+                    value.get("tagged").and_then(Value::as_u64).unwrap_or(0),
+                    value.get("pending").and_then(Value::as_u64).unwrap_or(0)));
+                Ok(json!({
+                    "ok": true,
+                    "tagged": value.get("tagged").cloned().unwrap_or(json!(0)),
+                    "pending": value.get("pending").cloned().unwrap_or(json!(0)),
+                    "result": value,
+                }))
             }
             other => Err(ProtoError::new("unknown_action", format!("unknown action {other}"))),
         }

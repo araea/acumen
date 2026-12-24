@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "display_name": "AI 房间与模型接入",
-  "summary": "多房间 AI 对话：可配置供应商、房间历史与模型/思考/提示词；全量档智能体工具链含本地文件/沙箱终端、satori_* 群聊查询与动作、acumen_command 指令代办、schedule 定时提醒与任务、note 号主手记、熟人群记忆、delegate 子助手、view_image、sticker 共享表情库（偷图/贴图/改标签）、acumen_plugins 插件管理；支持视觉/语音/文件/媒体生成/Midjourney、头像视觉描述与统一模型调用服务",
+  "summary": "多房间 AI 对话：可配置供应商、房间历史与模型/思考/提示词；全量档智能体工具链含本地文件/沙箱终端、satori_* 群聊查询与动作、acumen_command 指令代办、schedule 定时提醒与任务、note 号主手记、熟人群记忆、delegate 子助手、view_image、sticker 共享表情库（偷图/贴图/改标签）、acumen_plugins 插件管理；支持视觉/语音/文件/媒体生成/Midjourney、头像/群友头像视觉描述、自动表情视觉标签、每日视觉额度与统一模型调用服务",
   "tagline": "给群聊开几间 AI 房间",
   "section": "ai",
   "rank": 10,
@@ -453,6 +453,45 @@
       "default": true,
       "description": "把群消息中的图片、语音与文件下载保存到 data/oai/inbox 供视觉识别与工具读取（单文件 16MB 上限，最多保留 200 个、7 天自动清理）。",
       "section": "语音与工具"
+    },
+    {
+      "key": "vision_enabled",
+      "label": "启用共享视觉描述",
+      "kind": "bool",
+      "default": true,
+      "description": "开启后，收藏的表情会自动让视觉模型看一眼并补全内容标签，群聊里机器人自己的头像与最近活跃群友的头像也会按内容缓存成一句话描述；人工改过的标签不会被覆盖。",
+      "section": "群聊记忆与视觉"
+    },
+    {
+      "key": "vision_daily_limit",
+      "label": "每日视觉调用上限",
+      "kind": "int",
+      "default": 40,
+      "description": "每天最多调用视觉模型多少次（表情自动标签与头像描述共用，按北京时间零点重置；缓存命中不计；0 表示不限制）。",
+      "section": "群聊记忆与视觉",
+      "min": 0,
+      "max": 500,
+      "unit": "次"
+    },
+    {
+      "key": "vision_ttl_hours",
+      "label": "视觉结果缓存时长",
+      "kind": "int",
+      "default": 168,
+      "description": "同一张图片（按内容摘要）的视觉描述缓存多少小时内不重复调用模型。",
+      "section": "群聊记忆与视觉",
+      "min": 1,
+      "max": 720,
+      "unit": "小时"
+    },
+    {
+      "key": "vision_model",
+      "label": "视觉描述模型",
+      "kind": "string",
+      "default": "",
+      "description": "给表情打标签与描述头像用的多模态模型（写供应商/模型）；留空沿用默认模型。",
+      "section": "群聊记忆与视觉",
+      "placeholder": "例如 deepseek/deepseek-flash"
     }
   ],
   "subscriptions": [
@@ -535,6 +574,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "恢复 V1 智能体工具链：bash/read/write/edit/glob/grep、view_image、satori_context/read/history/group/api/action/memo、acumen_command 指令代办、schedule 定时提醒与任务（持久化+按目标 tick+重启续跑）、note 号主手记（每轮注入）、delegate 子助手、acumen_plugins 插件管理；群聊熟人记忆注入房间提示词。",
+  "release_notes": "共享搜图记忆：表情收藏不写 note 时自动用视觉模型补全内容标签（按内容摘要缓存 168 小时、人工改名不覆盖），satori 房间与控制台可触发批量补标签；机器人自身与群友头像视觉描述共用每日额度、失败退避与内容缓存；新增 vision_enabled / vision_daily_limit / vision_ttl_hours / vision_model 配置与后台定时补标签任务。",
   "version_epoch": 1
 }

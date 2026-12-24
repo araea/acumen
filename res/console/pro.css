@@ -398,6 +398,7 @@ summary::marker { content: ''; }
 .sticker-title-row h2 { margin: 0; font-size: 1.0625rem; font-weight: 800; letter-spacing: .01em; color: var(--md-on-surface); }
 .sticker-sub { margin: 0; font-size: .7812rem; line-height: 1.5; color: var(--md-on-surface-variant); max-width: 64ch; overflow-wrap: anywhere; }
 .sticker-tools { display: flex; align-items: center; gap: 8px; flex: none; }
+.sticker-tools .tonal-btn { min-height: 44px; padding: 0 14px; }
 .sticker-tools .tonal-btn.primary { min-height: 44px; padding: 0 20px; }
 .sticker-search { display: block; margin: 0 0 10px; }
 .sticker-search .input { width: 100%; min-height: 44px; border-radius: var(--m3-shape-full); padding: 0 16px; }

@@ -287,6 +287,10 @@ pub struct OaiCfg {
     pub terminal_enabled: bool,
     pub terminal_timeout_seconds: u64,
     pub attachment_inbox: bool,
+    pub vision_enabled: bool,
+    pub vision_daily_limit: u32,
+    pub vision_ttl_hours: u32,
+    pub vision_model: String,
 }
 
 impl Default for OaiCfg {
@@ -323,6 +327,10 @@ impl Default for OaiCfg {
             terminal_enabled: true,
             terminal_timeout_seconds: 10,
             attachment_inbox: true,
+            vision_enabled: true,
+            vision_daily_limit: 40,
+            vision_ttl_hours: 168,
+            vision_model: String::new(),
         }
     }
 }
@@ -396,6 +404,10 @@ impl OaiCfg {
         if let Some(b) = v.get("terminal_enabled").and_then(Value::as_bool) { cfg.terminal_enabled = b; }
         if let Some(n) = v.get("terminal_timeout_seconds").and_then(Value::as_u64) { cfg.terminal_timeout_seconds = n.clamp(3, 60); }
         if let Some(b) = v.get("attachment_inbox").and_then(Value::as_bool) { cfg.attachment_inbox = b; }
+        if let Some(b) = v.get("vision_enabled").and_then(Value::as_bool) { cfg.vision_enabled = b; }
+        if let Some(n) = v.get("vision_daily_limit").and_then(Value::as_u64) { cfg.vision_daily_limit = n.min(500) as u32; }
+        if let Some(n) = v.get("vision_ttl_hours").and_then(Value::as_u64) { cfg.vision_ttl_hours = n.clamp(1, 720) as u32; }
+        if let Some(s) = v.get("vision_model").and_then(Value::as_str) { cfg.vision_model = s.trim().to_string(); }
         if let Some(deep) = v.get("deepseek").and_then(Value::as_object) {
             if let Some(b) = deep.get("enabled").and_then(Value::as_bool) { cfg.deepseek.enabled = b; }
             if let Some(b) = deep.get("asr").and_then(Value::as_bool) { cfg.deepseek.asr = b; }
