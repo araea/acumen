@@ -1,13 +1,18 @@
-# 测试与验收（3.11.0）
+# 测试与验收（3.11.1）
 
 回归由 `scripts/run_suite.py` 并行调度：每个脚本独立临时目录与随机端口；改 Rust 后先 `cargo build --locked --workspace`。默认 `ACUMEN_SKIP_SHOTS=1`（不重拍截图），`ACUMEN_UI_SHOTS=1` 时重出控制台深浅截图。
 
 ```sh
 cargo build --locked --workspace
 cargo test --locked --workspace       # 37 个测试目标，121 passed / 9 ignored
-python3 scripts/run_suite.py --jobs 3 # 34/34 全量回归（约 6 分钟）
+python3 scripts/run_suite.py --jobs 3 # 34/34 全量回归（3.11.1 实测 347.83s，CPU 1008.77s）
 python3 tests/console_pro.py          # WebUI Pro 真实 Chromium 行为验收（69 项）
 ```
+
+## 3.11.1（FTS schema v2 高频词性能修复）
+
+- 宿主索引改为 `msg_fts` 仅存 tokens + `docs` 表回表/筛选/延迟建索引/窄筛选 LIKE 回退；`tests/memory_search.py` 断言 `schema == "2"`，其余 37 项与 `tests/memory_recall.py` 7 项全过；`tests/console.py` 的 ui_audit 43/43 维护 `available_compact_layout` 断言。
+- 结果：cargo test --locked --workspace 37 目标 121 passed / 9 ignored；`scripts/run_suite.py --jobs 3` **34/34**（347.83s，CPU 1008.77s）；生产实测见 `docs/memory-bench.json`（中位 12.56 ms vs LIKE 3,762.2 ms，299.5×）与 `docs/production-3.11.1.json`；真实 Chromium 生产只读巡检 `scripts/ui_prod_check.mjs` 6/6（`docs/prod-ui-results.json`）。
 
 ## 3.11.0（长期记忆检索、失败回执可解释、可获取清单重排）
 

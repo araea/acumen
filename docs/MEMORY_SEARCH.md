@@ -4,9 +4,9 @@
 
 ## 组成
 
-- **宿主索引（`crates/host/src/search.rs`）**：独立库 `data/search.db`（WAL）。FTS5 表 `msg_fts` 以 `messages.id` 为 rowid，保存 jieba `cut_for_search` 分词后的 `tokens`、原文 `plain`、发送者与会话名、平台/账号/会话/群/成员、时间、消息类型位（图片/动图/语音/视频/表情/回复/@）等；普通表 `groups` / `users` 维护会话与成员计数用于筛选下拉。
-- **增量同步**：后台任务 `search::index_loop` 在启动约 0.35s 后开始按 id 高水位每批 1000 条追平（事务提交，批间让出 CPU），空闲时等通知或 2.5s 轮询；新消息入库提交后立即唤醒。旧的导入消息在首次启动时自动补齐；索引写连接与读连接分离，搜索/状态不会读到未提交批次。
-- **查询**：jieba 切词 + 末词前缀（边打边搜）；去掉单字虚词避免 AND 被常见字拖垮；多词先 AND，零结果且是 2–3 个两字以上实词时自动放宽为 OR 并在结果里标注 `relaxed`；也支持显式 `mode=any`（长期回忆使用）。BM25 取候选池后在 Rust 侧按原文精确包含整句加权并做片段高亮（返回结构化 pieces，不返回 HTML）。
+- **宿主索引（`crates/host/src/search.rs`）**：独立库 `data/search.db`（WAL）。FTS5 表 `msg_fts` 以 `messages.id` 为 rowid、**只存 jieba `cut_for_search` 分词后的 `tokens`**；原文 `plain`、发送者与会话名、平台/账号/会话/群/成员、时间、消息类型位（图片/动图/语音/视频/表情/回复/@）放在普通表 `docs`（主键回表，会话/成员/时间与各类型部分索引）；普通表 `groups` / `users` 维护会话与成员计数用于筛选下拉。
+- **增量同步**：后台任务 `search::index_loop` 在启动约 0.35s 后开始按 id 高水位每批 1000 条追平（事务提交，批间让出 CPU），空闲时等通知或 2.5s 轮询；新消息入库提交后立即唤醒。旧的导入消息在首次启动时自动补齐；索引写连接与读连接分离，搜索/状态不会读到未提交批次。首建 300 万行期间只在 `docs` 主键与 FTS 上写入，追平后再一次性建立二级索引（避免逐行维护 B 树拖慢首建）。
+- **查询**：jieba 切词 + 末词前缀（边打边搜）；去掉单字虚词避免 AND 被常见字拖垮；多词先 AND，零结果且是 2–3 个两字以上实词时自动放宽为 OR 并在结果里标注 `relaxed`；也支持显式 `mode=any`（长期回忆使用）。FTS 只取 rowid + BM25 排名（不在 FTS 表里连带物化原文），再按主键回表 `docs` 并应用筛选；带筛选候选不足一页时逐级放宽候选数，仍不足则回退到限定范围的 `plain LIKE`（走筛选索引与类型部分索引，结果完整），从而避免「高频词+窄筛选」缺结果。候选在 Rust 侧按原文精确包含整句加权并做片段高亮（返回结构化 pieces，不返回 HTML）。
 - **健壮性**：schema 版本不匹配自动重建；`search.db` 损坏不会阻止宿主启动（移走隔离后重建一次）；源消息库重置/截断时自动清空索引重来；离线可 `acumen history index --rebuild`。
 - **零外部调用**：分词、索引、搜索全在本机，不调用任何模型或网络，不产生额外 API 费用。
 
@@ -21,7 +21,7 @@
 底栏新增「记忆」（第六项），抽屉新增「记忆与搜索」。页面由 `renderMemory` 等函数实现，M3E 石墨风格：
 
 - 顶部大搜索框（16px 输入、44px 清空按钮、自动防抖）；`/` 聚焦，`↑/↓` 在结果间选择，`Enter` 展开上下文，`Esc` 收起或清空。
-- 四个筛选：会话（按消息量排序，私人会话显示为「私聊 ID」）、成员（先选会话后可筛，显示计数）、类型（纯文字/带图片/带语音/带视频/带回复/带 @）、时间（不限/近 7 天/近 30 天/近一年/自定义日期，日期按北京时间整天计算）；有筛选时显示摘要与「清除筛选」。
+- 四个筛选：会话（最多前 500 个按消息量排序，私人会话显示为「私聊 ID」）、成员（先选会话后可筛，显示计数）、类型（纯文字/带图片/带语音/带视频/带回复/带 @）、时间（不限/近 7 天/近 30 天/近一年/自定义日期，日期按北京时间整天计算）；有筛选时显示摘要与「清除筛选」。
 - 结果：紧凑卡片（发送者首字头像、发送者、会话名、北京时间、命中高亮片段、平台与类型小标签）；`加载更多` 分页；无结果/虚词/出错都有明确说明与重试；正在整理索引时显示进度条与已索引条数并自动轮询，整理完成后自动刷新当前结果。
 - 点开任意结果就在原地展开前后各 12 条上下文（直达主消息库，包含无文字的图片/语音消息占位），命中消息高亮并带左侧主色标记；再点或点「收起」折叠。
 - 深色/浅色、390px 手机到 1280px 桌面、大字号均验证无横向溢出；真实 Chromium 回归 `scripts/ui_memory_e2e.mjs`（20 项）与样张 `docs/screenshots/memory-*.png`。
@@ -32,7 +32,7 @@
 | --- | --- | --- |
 | GET | `/api/search?q=&channel=&user=&kind=&since=&until=&limit=&offset=&platform=` | 全文搜索；`since`/`until` 为 Unix 秒（until 不含）；返回 `results`、`has_more`、`relaxed`、`elapsed_ms`、`index` |
 | GET | `/api/search/status` | 索引状态：`indexed_rows`、`high_water`、`source_max_id`、`pending_estimate`、`building`、`ready`、`size_bytes`、`updated_at` |
-| GET | `/api/search/facets?channel_id=` | 会话列表（最多 300，按条数降序）；给 `channel_id` 时返回该会话成员（最多 120） |
+| GET | `/api/search/facets?channel_id=` | 会话列表（最多 500，按条数降序）；给 `channel_id` 时返回该会话成员（最多 120） |
 | GET | `/api/search/context?id=&before=12&after=12` | 命中消息前后的上下文（`before`/`after` 上限 30） |
 | POST | `/api/search/sync` | 唤醒后台索引任务（非阻塞） |
 
@@ -58,12 +58,13 @@ acumen history index [--rebuild] [--root <实例>]
 - `tests/memory_recall.py`：7 项——ambient 发言自动回忆注入、本群/私聊不泄漏、oai `history_search` 工具经 ambient 工具循环返回本群结果、显式跨群被宿主拒绝且不泄漏。
 - 证据：`docs/memory-search-results.json`、`docs/memory-recall-results.json`、`docs/memory-ui-results.json`、`docs/screenshots/memory-*.png`、`docs/memory-bench.json`、`docs/production-3.11.0.json`。
 
-## 基准（100k 真实消息切片，同机 Android Termux）
+## 基准（生产 3,057,262 条消息，同机 Android Termux，`docs/memory-bench.json`）
 
-基线（`sqlite3` 直接 `LIKE '%词%'` 于 3,056,350 条生产消息）：计数 3.13 s、取最新 20 条 3.28 s。
-- 100,000 条真实消息入库 7.0 s（91,536 条非空文本），索引 31 MB；估算全量 300 万条约 3–4 分钟、约 0.9 GB（后台完成，不阻塞聊天）。
-- 进程内热查询（除首次冷启动 0.4 s 加载磁盘页）：常见词 2–35 ms、多词 AND/OR 2–16 ms；空结果 <1 ms。
-- 全量生产实测与优化后数据见 `docs/memory-bench.json` / `docs/production-3.11.0.json`（本文件在 3.11.0 上线后以生产实测为准）。
+- 索引规模：3.11.1 schema v2 全量首建约 4 分 40 秒（后台完成，期间双 Satori 正常收发，不影响聊天）；索引 3,017,594 条有文字消息、`data/search.db` 约 1.17 GiB；重启复用无需重建。
+- 基线（`sqlite3` 直接 `LIKE '%词%'` 于全部消息）：计数 3.69–3.91 s、取最新 20 条 3.58–3.84 s（`今天` 14161 命中 / `群聊` 5309 / `服务器` 3974）。
+- 3.11.1 生产实测（每词 5 轮，经本地控制台 API，键盘前已预热）：中位 **12.56 ms**（`今天` 26.7 ms、`群聊` 10.8 ms、`表情` 94.9 ms/最慢 259 ms、`服务器` 15.0 ms、`猫猫` 12.6 ms、空结果 1.1 ms、`服务器 迁移` 2.8 ms、`今天 天气` 4.4 ms）；相对 LIKE 取最新 20 条中位 **3,762.2 ms → 299.5×**。
+- 筛选：会话「1097295981」+`猫猫` 161 ms 返回完整 6 条（与 SQLite 计数一致）、会话+`表情` 162 ms、类型图片+`表情` 137 ms、近 7 天+`表情` 46 ms。首查冷页缓存（刚重启）约 0.2–0.5 s，随后稳定在毫秒级。
+- 3.11.0 曾用 FTS 单表存原文导致高频词 3.7 s 的退化，3.11.1 已按上节拆分并复测；证据 `docs/memory-bench.json`、`docs/production-3.11.1.json`、`docs/prod-ui-results.json`。
 
 ## 边界与下一步
 

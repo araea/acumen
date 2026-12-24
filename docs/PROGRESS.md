@@ -1,5 +1,20 @@
 
+
 # 知微 Acumen 进展
+
+## 3.11.1（2026-12-25）长期记忆检索生产性能修复（宿主/控制台 3.11.1）
+
+- 问题：3.11.0 上线后生产 305 万条实测发现 FTS5 表同时存放原文/元数据列时，高频词（`表情` 84,274 条命中）在 BM25 排序下连带物化全部内容，单查 3.7 秒；窄筛选也可能因只看全局候选而漏结果。
+- 修复：index schema v2（启动自动重建）——`msg_fts` 只存 jieba 分词 tokens，原文与元数据移到普通 `docs` 表（主键回表 + 会话/成员/时间与图片/回复/语音/视频/@ 部分索引）；首建追平后再一次性建立二级索引；查询「FTS 候选 → docs 回表筛选」，筛选候选不足时逐级放宽到 2500，仍不足回退到限定范围 `plain LIKE`（结果与 SQLite 全量计数一致）；会话下拉上限从 300 提升到 500（生产 388 个会话全部可选）。
+- 验收：cargo test --locked --workspace 37 目标 121 passed / 9 ignored；tests/memory_search.py 37/37（schema 2）、memory_recall.py 7/7；3.11.1 全量 run_suite 见下；隔离离线安装 3.11.1/28 包/doctor/config validate/console 3.11.1 通过且真实 shortcuts 未变；生产 3.11.1 重启复用索引无重建、doctor/config ok、双 Satori online+events_live、worker_errors=[]、启动后 0 warn/error、回执旧 failed 16/dismissed 9/unresolved 0/新增 failed 0、update check v24（323 目标/0 更新）、388 会话分面；生产 UI 只读巡检 6/6。
+- 性能：生产 3,057,262 条消息、索引 3,017,594 条有文字记录（1.17 GiB）；全量首建约 4 分 40 秒后台完成；热查询中位 12.56 ms vs LIKE 取最新 20 条中位 3,762.2 ms → **299.5×**；`表情` 94.9 ms（最慢 259 ms）、`今天` 26.7 ms、`服务器 迁移` 2.8 ms、空结果 1.1 ms；筛选 `会话 1097295981 + 猫猫` 161 ms 返回完整 6 条。证据 docs/memory-bench.json、docs/production-3.11.1.json、docs/prod-ui-results.json、docs/screenshots/prod-*.png。
+- 发布：GitHub Release v3.11.1 + console/3.11.1；TUF 保持 v24（无插件变更）；3.11.0 的 TUF v24 / Release v3.11.0 作为插件基线保留。
+
+## 3.11.0（2026-12-25）长期记忆检索 + 控制台失败回执与可获取清单重排
+
+- 交付：宿主 `crates/host/src/search.rs`（独立 data/search.db FTS5 + jieba 后台增量索引、分面、作用域服务 history_search、CLI history search/index、控制台搜索 API）；控制台底栏第六项「记忆」M3E 搜索页（会话/成员/类型/时间筛选、自定义日期、加载更多、命中高亮、原地上下文、键盘 `/ ↑ ↓ Enter Esc`、索引进度自动刷新、360–1280px 无溢出、真实 Chromium 20 项）；oai 1.8.0 `history_search` 工具；ambient 1.6.0 `recall_enabled/recall_max/recall_older_minutes` 长期回忆注入（排除最近窗口与自己，失败静默，无外部调用）；控制台失败回执可解释可直达（顶栏「未送达 N」按钮、恢复页顶部说明卡、按原因筛选/建议/未送达原文/技术详情/重新对账不重发/忽略确认）与「可获取」分类紧凑清单（28 项 7 组、行高 122–128px、已安装只留详情）。
+- 验收：cargo 121 passed/9 ignored；新增 memory_search.py 37/37、memory_recall.py 7/7；console.py ui_audit 43/43、receipts 12/12、e2e 11/11、stability 13/13；social_memory 57/57、v1_restore 65/65、console_pro 69/69；全量 run_suite 34/34（351.23s，CPU 1035.34s）；隔离离线安装 3.11.0/28 包通过；生产 3.11.0 UI 只读巡检 6/6（`docs/prod-ui-results.json`）。
+- 发布：GitHub Release v3.11.0（8 资产）；TUF 在 v23 上增量 v24（323 目标，上传 5 文件跳过 48 基线，线上哈希一致）；console/3.11.0 原子发布；生产升级备份 `~/dev/backups/acumen3-pre-3.11.0-20261225-023804`；3.11.0 首次索引 156 秒完成但高频词慢（见 3.11.1 修复）。
 
 ## 3.10.0（2026-12-25）共享群聊记忆 2.0：自动视觉标签、群友头像与视觉预算
 

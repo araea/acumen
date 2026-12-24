@@ -1,6 +1,6 @@
 # 知微 Acumen
 
-知微是常驻 Android Termux 的群聊机器人：通过 Satori 接入 QQ / 微信，把插件、AI 房间、订阅推送、后台任务与本机 Web 控制台装进一个可恢复、可热更新的单实例。日常用一个 `acumen` 命令管理。当前版本 3.11.0（宿主 / 控制台 3.11.0 / 28 个独立签名插件，epoch 1，protocol 2）。
+知微是常驻 Android Termux 的群聊机器人：通过 Satori 接入 QQ / 微信，把插件、AI 房间、订阅推送、后台任务与本机 Web 控制台装进一个可恢复、可热更新的单实例。日常用一个 `acumen` 命令管理。当前版本 3.11.1（宿主 / 控制台 3.11.1 / 28 个独立签名插件，epoch 1，protocol 2）。
 
 ## 一键安装与一键迁移
 
@@ -8,9 +8,9 @@
 # 全新安装（Termux，自动装依赖、验签离线整包、TUF 信任根、runit 常驻、开机守护与快捷方式）
 curl -fsSL https://github.com/araea/acumen/releases/latest/download/install.sh | bash
 
-# 指定版本或离线整包（先下载 acumen-v3-3.11.0-offline.tar.gz）
-bash install.sh --version 3.11.0 --yes
-bash install.sh --offline-tar /path/acumen-v3-3.11.0-offline.tar.gz --yes
+# 指定版本或离线整包（先下载 acumen-v3-3.11.1-offline.tar.gz）
+bash install.sh --version 3.11.1 --yes
+bash install.sh --offline-tar /path/acumen-v3-3.11.1-offline.tar.gz --yes
 
 # 旧实例（单体旧版或上一代插件版）一条命令迁移并自动核验，失败自动回滚
 acumen migrate --from ~/dev/acumen2 --auto

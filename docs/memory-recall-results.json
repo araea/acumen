@@ -3,7 +3,7 @@
     {
       "name": "recall.old_history_indexed",
       "ok": true,
-      "detail": "{'index': {'building': False, 'high_water': 3, 'indexed_rows': 3, 'pending_estimate': 0, 'ready': True, 'schema': '1', 'size_bytes': 4096, 'source_max_id': 3, 'updated_at': 1798136844}, 'ok': True}"
+      "detail": "{'index': {'building': False, 'high_water': 3, 'indexed_rows': 3, 'pending_estimate': 0, 'ready': True, 'schema': '2', 'size_bytes': 4096, 'source_max_id': 3, 'updated_at': 1798139230}, 'ok': True}"
     },
     {
       "name": "recall.ambient_reply",
@@ -13,7 +13,7 @@
     {
       "name": "recall.ambient_injected",
       "ok": true,
-      "detail": "['\\n- 嗯\\n- 哦\\n- 行\\n- 随你\\n- 再说吧\\n- 算了\\n- 不知道\\n- 没看懂\\n- 改天\\n- 先这样\\n- 不聊了\\n- 无所谓\\n- 懒得动\\n- 就这样\\n- 没劲\\n- 懂\\n- 收到\\n- 摆了\\n\\n## 正经答事的时候（通用）\\n\\n- 报错发一下\\n- 什么型号\\n- 哪个版本\\n- 先备份\\n- 一步一步来\\n- 这个我没弄过\\n- 我查一下\\n- 官网有写\\n- 别急着重装\\n- 大概率是驱动\\n- 能复现吗\\n- 试过重启没\\n- 截图看看\\n- 先看日志\\n- 先说结论\\n- 大概率是设置问题\\n- 你试试这个\\n\\n\\n## 更早以前的群聊回忆（按当前话题从历史记录里翻出来的，可能只是巧合）\\n自然参考即可，别硬说「我记得」；与当下无关就当没看见。\\n· 12-25 00:27 老群友：以前在群里聊过稀有旧事的服务器迁移方案\\n\\n[系统] 有人叫了你（/搭话 记得旧事吗）。请以你的身份自然地在群里回一句，只输出要发送的群消息正文。']"
+      "detail": "['\\n- 嗯\\n- 哦\\n- 行\\n- 随你\\n- 再说吧\\n- 算了\\n- 不知道\\n- 没看懂\\n- 改天\\n- 先这样\\n- 不聊了\\n- 无所谓\\n- 懒得动\\n- 就这样\\n- 没劲\\n- 懂\\n- 收到\\n- 摆了\\n\\n## 正经答事的时候（通用）\\n\\n- 报错发一下\\n- 什么型号\\n- 哪个版本\\n- 先备份\\n- 一步一步来\\n- 这个我没弄过\\n- 我查一下\\n- 官网有写\\n- 别急着重装\\n- 大概率是驱动\\n- 能复现吗\\n- 试过重启没\\n- 截图看看\\n- 先看日志\\n- 先说结论\\n- 大概率是设置问题\\n- 你试试这个\\n\\n\\n## 更早以前的群聊回忆（按当前话题从历史记录里翻出来的，可能只是巧合）\\n自然参考即可，别硬说「我记得」；与当下无关就当没看见。\\n· 12-25 01:07 老群友：以前在群里聊过稀有旧事的服务器迁移方案\\n\\n[系统] 有人叫了你（/搭话 记得旧事吗）。请以你的身份自然地在群里回一句，只输出要发送的群消息正文。']"
     },
     {
       "name": "recall.ambient_scoped_no_leak",
@@ -28,12 +28,12 @@
     {
       "name": "tool.history_search_scoped_result",
       "ok": true,
-      "detail": "['{\"count\":1,\"query\":\"稀有旧事\",\"relaxed\":false,\"results\":[{\"id\":1,\"message_id\":\"mid-old-0\",\"sender\":\"老群友\",\"snippet\":\"以前在群里聊过稀有旧事的服务器迁移方案\",\"source\":\"本群\",\"text\":\"以前在群里聊过稀有旧事的服务器迁移方案\",\"ts\":1798129644,\"user_id']"
+      "detail": "['{\"count\":1,\"query\":\"稀有旧事\",\"relaxed\":false,\"results\":[{\"id\":1,\"message_id\":\"mid-old-0\",\"sender\":\"老群友\",\"snippet\":\"以前在群里聊过稀有旧事的服务器迁移方案\",\"source\":\"本群\",\"text\":\"以前在群里聊过稀有旧事的服务器迁移方案\",\"ts\":1798132029,\"user_id']"
     },
     {
       "name": "tool.history_search_cross_scope_denied",
       "ok": true,
-      "detail": "['{\"count\":1,\"query\":\"稀有旧事\",\"relaxed\":false,\"results\":[{\"id\":1,\"message_id\":\"mid-old-0\",\"sender\":\"老群友\",\"snippet\":\"以前在群里聊过稀有旧事的服务器迁移方案\",\"source\":\"本群\",\"text\":\"以前在群里聊过稀有旧事的服务器迁移方案\",\"ts\":1798129644,\"user_id', '工具执行失败：检索历史失败：history search outside grant group']"
+      "detail": "['{\"count\":1,\"query\":\"稀有旧事\",\"relaxed\":false,\"results\":[{\"id\":1,\"message_id\":\"mid-old-0\",\"sender\":\"老群友\",\"snippet\":\"以前在群里聊过稀有旧事的服务器迁移方案\",\"source\":\"本群\",\"text\":\"以前在群里聊过稀有旧事的服务器迁移方案\",\"ts\":1798132029,\"user_id', '工具执行失败：检索历史失败：history search outside grant group']"
     }
   ],
   "count": 7,

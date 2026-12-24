@@ -54,6 +54,15 @@
 - 原始结果：`docs/install-results.json`；复现脚本：`python3 scripts/bench_install.py`。
 - 失败语义：批量中遇到损坏包立即停止并落盘此前已成功的包，修好后重跑幂等补齐（`tests/faults.py` 覆盖截断/摘要篡改/不可信签名/更新中断与恢复）。
 
+## 7. 3.11.x 长期记忆全文检索（生产 305 万条实测）
+
+- 背景：3.11.0 首次上线时发现 FTS5 表同时存原文/元数据会让高频词（如「表情」）在 BM25 排序时物化全部命中内容，单查 3.7 秒；3.11.1 改为「FTS5 只存 tokens + 普通 docs 表主键回表 + 延迟建二级索引 + 窄筛选回退 LIKE」，重新全量索引后复测。
+- 索引：3,017,594 条有文字消息（源库 3,057,262 条），索引库 1.17 GiB；全量首建约 4 分 40 秒（后台，期间双 Satori 正常收发）；重启复用零重建；增量新消息入库即唤醒，秒级追平。
+- 查询（每词 5 轮经控制台 API，预热后）：中位 **12.56 ms**；`今天` 26.7 ms、`群聊` 10.8 ms、`表情` 94.9 ms（p95 263 ms）、`服务器` 15.0 ms、`猫猫` 12.6 ms、空结果 1.1 ms、`服务器 迁移` 2.8 ms、`今天 天气` 4.4 ms。
+- 基线：同一 `messages` 表 `LIKE '%词%'` 取最新 20 条中位 **3,762.2 ms**（计数 3.69–3.91 s）；中位提速 **299.5×**；单查最慢 259 ms 仍比 LIKE 快约 14×。
+- 筛选：会话 + 常用词走候选放宽/回退后 137–162 ms 且结果数与 SQLite 计数一致（`1097295981` + `猫猫` = 6 条）；近 7 天 + `表情` 46 ms。
+- 复现：`python3 scripts/bench_search.py --root ~/dev/acumen3 --out docs/memory-bench.json`；证据 `docs/memory-bench.json`、`docs/production-3.11.1.json`、`docs/prod-ui-results.json`。
+
 ## 6. 3.7.0 历史消息检索与 300 万行承接（实测）
 
 - `messages` 新增索引 `idx_messages_login_msgid(login_id, message_id, timestamp)`；`history_query` 支持按 `message_id` 精确查询。10 万行库实测旧法（拉最旧 200 条窗口再 JSON+字符串扫描）中位 **15.971 ms**、30 次抽查命中 0 次；新索引查询中位 **0.0081 ms**（**约 1966×**），30/30 命中。

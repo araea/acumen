@@ -1,4 +1,18 @@
-# 发布与 TUF 分发（3.10.0）
+# 发布与 TUF 分发（3.11.1）
+
+唯一必保平台 **Android Termux**（`android/aarch64/termux`），桌面按需本机编译，不设云端 CI。
+
+## 3.11.x 产物与版本关系
+
+- 3.11.0：宿主/控制台 3.11.0、sdk 3.8.0（proto 3.7.0）、oai 1.8.0、ambient 1.6.0；其余 26 个插件复用已验证包；TUF 在线上 v23 基线上增量发布 **v24**（323 目标，上传 5 文件 = oai 1.8.0 / ambient 1.6.0 + 24.targets/24.snapshot/timestamp，跳过 48 相同基线；后续 3.11.1 插件不变，TUF 保持 v24 不动）。
+- 3.11.1：仅宿主/控制台补丁（FTS schema v2 高频词性能修复 + 会话分面上限 500）；oai/ambient 与其余插件包不变，SDK 仍 3.8.0；已发布 GitHub Release v3.11.1（8 资产：`acumen-3.11.1-android-aarch64.gz`、`acumen-v3-3.11.1-offline.tar.gz`、`acumen-v3-3.11.1-repo.tar.gz`、`acumen-sdk-3.8.0.tar.gz`、`notes.md`、`SHA256SUMS-3.11.1.txt`、`SHA256SUMS`、`install.sh`）与 console/3.11.1。
+- 离线整包/repo 快照 = 28 个包（3.11.0 已验证的 oai 1.8.0、ambient 1.6.0 + 其余 26 个原包）+ 3.11.1 宿主/控制台资源；同版本包不重签不覆盖 TUF 目标。
+- 3.11.1 发布步骤：`cargo build --locked --release -p acumen-host`；`target/release/acumen assets pack --dir res/console --out dist/build-3.11.1/console-assets --version 3.11.1`；复制 `dist/acumen-v3-android-arm64-3.11.0` → `-3.11.1` 并替换宿主/console-assets；`pack_release.py --matrix-dir ... --out dist/release-3.11.1 --version 3.11.1`；控制台资源 tar 原子发布到 `/var/www/bot-updates/acumen-v3/console/3.11.1/`（保留旧版本）。TUF 无插件变更不重发。
+- 生产升级（`~/dev/acumen3`）：停服并整目录备份 → 复制 `bin/acumen` 3.11.1 → `assets install --src dist/build-3.11.1/console-assets --root ~/dev/acumen3` → 启动；3.11.1 首启发现 schema 1/旧表自动清空 `data/search.db` 并在后台重建 schema v2（约 4 分 40 秒，期间双 Satori 正常收发），重启复用现有索引。回退到 3.11.0 可用 `~/dev/backups/acumen3-pre-3.11.1-20261225-024856` 或更早的 `acumen3-pre-3.11.0-20261225-023804`（含完整 data/search.db）。
+- 隔离离线安装验收：`ACUMEN_SANDBOX_BASE` 下 `install.sh --offline-tar dist/release-3.11.1/acumen-v3-3.11.1-offline.tar.gz --root <沙箱>/root --yes --no-root --no-service --no-start --no-bots` → 3.11.1 / 28 包 / doctor ok / config validate ok / console bundle 3.11.1 / 真实 `~/.shortcuts` 哈希不变。
+- 生产只读验收：doctor/config validate ok、双 Satori online+events_live、worker_errors=[]、启动后 warn/error 0、回执 failed 16/dismissed 9/unresolved 0/升级后新增失败 0、update check v24（323 目标/更新 0）、索引 schema 2 就绪 3,017,649+ 条（pending 0，约 1.17 GiB，重建后重启复用零重建）；生产 UI 只读巡检 6/6（`docs/prod-ui-results.json`、`docs/screenshots/prod-*.png`）；性能基准 `docs/memory-bench.json`；证据 `docs/production-3.11.1.json`、`docs/release-3.11.1.json`。
+
+# 历史：3.10.0 发布与 TUF 分发
 
 唯一必保平台 **Android Termux**（`android/aarch64/termux`），桌面按需本机编译，不设云端 CI。
 

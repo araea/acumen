@@ -1,0 +1,106 @@
+{
+  "version": "3.11.1",
+  "verified_at": 1798138989,
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.11.1-20261225-024856",
+  "previous_backup_note": "full backup before 3.11.0 upgrade at ~/dev/backups/acumen3-pre-3.11.0-20261225-023804",
+  "host_version_line": "acumen 3.11.1 started (pid 9817)",
+  "host_sha256": "8ab37df6c8d3e0473cb0b7d1a25d40d14347757bc4bb39ddea2d3151345679ec",
+  "doctor_ok": true,
+  "config_validate_rc": 0,
+  "config_diff_vs_backup": "none since pre-3.11.1 backup; recall_enabled/recall_max/recall_older_minutes were auto-added with defaults during 3.11.0 upgrade and verified unchanged",
+  "packages_count": 28,
+  "enabled_features": 20,
+  "oai_version": "1.8.0",
+  "ambient_version": "1.6.0",
+  "console_bundle_version": "3.11.1",
+  "console_bundle_files": 12,
+  "worker_errors": [],
+  "connections": [
+    {
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true
+    },
+    {
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true
+    }
+  ],
+  "receipts": {
+    "summary": 9,
+    "failed_active": 16,
+    "failed_dismissed": 9,
+    "unresolved": 0,
+    "new_failed_after_upgrade": 0,
+    "reasons": {
+      "连接短暂不稳定": 10,
+      "尚未确认送达": 2,
+      "媒体文件未上传": 2,
+      "账号当时不在线": 1,
+      "平台资源已失效": 1
+    }
+  },
+  "update_check": {
+    "timestamp_version": 24,
+    "targets_version": 24,
+    "snapshot_version": 24,
+    "history_count": 323,
+    "updated_count": 0
+  },
+  "messages_total": 3057336,
+  "messages_with_text": 3047291,
+  "search_index": {
+    "building": false,
+    "high_water": 3057336,
+    "indexed_rows": 3017649,
+    "pending_estimate": 0,
+    "ready": true,
+    "schema": "2",
+    "size_bytes": 1255428096,
+    "source_max_id": 3057336,
+    "updated_at": 1798138982
+  },
+  "search_probes": {
+    "今天": {
+      "count": 20,
+      "has_more": true,
+      "elapsed_ms": 518,
+      "http_ms": 520.4,
+      "relaxed": false
+    },
+    "表情": {
+      "count": 20,
+      "has_more": true,
+      "elapsed_ms": 268,
+      "http_ms": 271.8,
+      "relaxed": false
+    },
+    "服务器 迁移": {
+      "count": 14,
+      "has_more": false,
+      "elapsed_ms": 7,
+      "http_ms": 9.3,
+      "relaxed": false
+    },
+    "猫猫": {
+      "count": 20,
+      "has_more": true,
+      "elapsed_ms": 17,
+      "http_ms": 19.2,
+      "relaxed": false
+    }
+  },
+  "ui_prod_results": "docs/prod-ui-results.json",
+  "benchmark": "docs/memory-bench.json",
+  "warn_error_lines_since_start": [],
+  "host_started_ts": 1798138922,
+  "root_keeper_present": true,
+  "shortcuts_count": 10,
+  "root_keeper_status": "root 守护：在岗（24 秒前巡检）",
+  "pre_3110_config_diff_verified_at_upgrade": [
+    "added:plugins.ambient.recall_enabled=True",
+    "added:plugins.ambient.recall_max=3",
+    "added:plugins.ambient.recall_older_minutes=60"
+  ]
+}

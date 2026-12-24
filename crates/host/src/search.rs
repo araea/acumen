@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
-const SCHEMA_VERSION: &str = "1";
+const SCHEMA_VERSION: &str = "2";
 const MAX_QUERY_CHARS: usize = 120;
 const MAX_TERMS: usize = 12;
 const DEFAULT_LIMIT: usize = 20;
@@ -114,29 +114,36 @@ fn create_schema(db: &Db) -> Result<(), String> {
         CREATE TABLE IF NOT EXISTS groups(channel_id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL DEFAULT 0, last_ts INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS users(channel_id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL DEFAULT 0, last_ts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(channel_id, user_id));
         CREATE INDEX IF NOT EXISTS idx_users_channel_count ON users(channel_id, count);")?;
-    db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS msg_fts USING fts5(
-        tokens,
-        plain UNINDEXED,
-        sender UNINDEXED,
-        channel_name UNINDEXED,
-        group_name UNINDEXED,
-        platform UNINDEXED,
-        login_id UNINDEXED,
-        channel_id UNINDEXED,
-        group_id UNINDEXED,
-        user_id UNINDEXED,
-        ts UNINDEXED,
-        flags UNINDEXED,
-        message_id UNINDEXED,
-        reply_user UNINDEXED,
-        image_count UNINDEXED,
-        tokenize = 'unicode61 remove_diacritics 0'
-    )")?;
+    // 分词只放 FTS5；原文与元数据放普通 docs 表。避免 FTS5 命中排序时连带物化整行内容导致高频词查询秒级。
+    // docs 的二级索引在首次追平后一次性建立（见 ensure_docs_indexes），避免首建 300 万行时逐行维护 8 棵 B 树。
+    db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS msg_fts USING fts5(tokens, tokenize = 'unicode61 remove_diacritics 0');
+        CREATE TABLE IF NOT EXISTS docs(
+            id INTEGER PRIMARY KEY, plain TEXT NOT NULL, sender TEXT NOT NULL DEFAULT '',
+            channel_name TEXT NOT NULL DEFAULT '', group_name TEXT NOT NULL DEFAULT '',
+            platform TEXT NOT NULL DEFAULT '', login_id TEXT NOT NULL DEFAULT '',
+            channel_id TEXT NOT NULL DEFAULT '', group_id TEXT NOT NULL DEFAULT '',
+            user_id TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL DEFAULT 0,
+            flags INTEGER NOT NULL DEFAULT 0, message_id TEXT NOT NULL DEFAULT '',
+            reply_user TEXT NOT NULL DEFAULT '', image_count INTEGER NOT NULL DEFAULT 0
+        );")?;
+    Ok(())
+}
+
+fn ensure_docs_indexes(db: &Db) -> Result<(), String> {
+    db.exec("CREATE INDEX IF NOT EXISTS idx_docs_ts ON docs(ts);
+        CREATE INDEX IF NOT EXISTS idx_docs_channel_ts ON docs(channel_id, ts);
+        CREATE INDEX IF NOT EXISTS idx_docs_user_ts ON docs(user_id, ts);
+        CREATE INDEX IF NOT EXISTS idx_docs_image_ts ON docs(ts) WHERE (flags & 1) != 0;
+        CREATE INDEX IF NOT EXISTS idx_docs_reply_ts ON docs(ts) WHERE (flags & 2) != 0;
+        CREATE INDEX IF NOT EXISTS idx_docs_voice_ts ON docs(ts) WHERE (flags & 4) != 0;
+        CREATE INDEX IF NOT EXISTS idx_docs_video_ts ON docs(ts) WHERE (flags & 8) != 0;
+        CREATE INDEX IF NOT EXISTS idx_docs_mention_ts ON docs(ts) WHERE (flags & 64) != 0;")?;
+    meta_set(db, "docs_indexes", "ready")?;
     Ok(())
 }
 
 fn drop_schema(db: &Db) -> Result<(), String> {
-    db.exec("DROP TABLE IF EXISTS msg_fts; DROP TABLE IF EXISTS groups; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS meta;")?;
+    db.exec("DROP TABLE IF EXISTS msg_fts; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS groups; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS meta;")?;
     Ok(())
 }
 
@@ -333,11 +340,12 @@ impl SearchIndex {
             if face_count > 0 { flags |= FLAG_FACE; }
             if mention_count > 0 { flags |= FLAG_MENTION; }
             if !reply_user.is_empty() { flags |= FLAG_REPLY; }
+            self.db.execute("INSERT OR REPLACE INTO msg_fts(rowid, tokens) VALUES(?,?)", &[SqlVal::Int(id), SqlVal::Text(tokens)])?;
             self.db.execute(
-                "INSERT OR REPLACE INTO msg_fts(rowid, tokens, plain, sender, channel_name, group_name, platform, login_id, channel_id, group_id, user_id, ts, flags, message_id, reply_user, image_count)
-                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO docs(id, plain, sender, channel_name, group_name, platform, login_id, channel_id, group_id, user_id, ts, flags, message_id, reply_user, image_count)
+                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 &[
-                    SqlVal::Int(id), SqlVal::Text(tokens), SqlVal::Text(text), SqlVal::Text(sender.clone()),
+                    SqlVal::Int(id), SqlVal::Text(text), SqlVal::Text(sender.clone()),
                     SqlVal::Text(channel_name.clone()), SqlVal::Text(group_name.clone()), SqlVal::Text(platform),
                     SqlVal::Text(login_id), SqlVal::Text(channel_id.clone()), SqlVal::Text(group_id.clone()),
                     SqlVal::Text(user_id.clone()), SqlVal::Int(ts), SqlVal::Int(flags), SqlVal::Text(message_id),
@@ -383,6 +391,7 @@ impl SearchIndex {
         let mut batches = 0usize;
         let mut last_id = self.high_water();
         let mut indexed_rows = self.indexed_rows();
+        let mut caught_up = false;
         let started = Instant::now();
         loop {
             if max_batches > 0 && batches >= max_batches { break; }
@@ -393,7 +402,13 @@ impl SearchIndex {
             last_id = r.last_id;
             indexed_rows = r.indexed_rows;
             batches += 1;
-            if r.scanned < batch_size { break; }
+            if r.scanned < batch_size { caught_up = true; break; }
+        }
+        if caught_up && meta_get(&self.db, "docs_indexes").as_deref() != Some("ready") {
+            let _g = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+            if meta_get(&self.db, "docs_indexes").as_deref() != Some("ready") {
+                ensure_docs_indexes(&self.db)?;
+            }
         }
         Ok(SyncReport { scanned: total_scanned, indexed: total_indexed, last_id, indexed_rows, high_water: last_id, seconds: started.elapsed().as_secs_f64() })
     }
@@ -406,9 +421,7 @@ impl SearchIndex {
         }
         let limit = params.limit.clamp(1, MAX_LIMIT);
         let offset = params.offset.min(MAX_OFFSET);
-        if let Some(kind) = params.kind.as_deref().filter(|k| !k.is_empty() && *k != "all") {
-            if kind_clause(kind).is_none() { return Err(format!("未知的类型筛选：{kind}")); }
-        }
+        let filter = DocFilter::from_params(params)?;
         let jieba = self.jieba();
         let terms = query_terms(jieba, raw_query);
         if terms.is_empty() {
@@ -418,20 +431,22 @@ impl SearchIndex {
                 "elapsed_ms": elapsed_ms(started), "index": self.status(),
             }));
         }
-        let pool = (offset + limit + 1 + 30).min(MAX_OFFSET + MAX_LIMIT + 40);
-        let (rows, relaxed) = self.run_match(params, &terms, false, pool)?;
+        let needed = (offset + limit + 1).min(MAX_OFFSET + MAX_LIMIT + 1);
         let can_relax = !params.any_terms && terms.len() >= 2 && terms.len() <= 3 && terms.iter().all(|t| t.chars().count() >= 2);
-        let (mut rows, relaxed) = if params.any_terms {
-            self.run_match(params, &terms, true, pool)?
-        } else if rows.is_empty() && can_relax {
-            let (fallback, _) = self.run_match(params, &terms, true, pool)?;
-            (fallback, true)
-        } else { (rows, relaxed) };
+        let (mut hits, relaxed) = if params.any_terms {
+            (self.query_phase(&terms, true, &filter, needed)?, false)
+        } else {
+            let primary = self.query_phase(&terms, false, &filter, needed)?;
+            if primary.is_empty() && can_relax {
+                let fallback = self.query_phase(&terms, true, &filter, needed)?;
+                (fallback, true)
+            } else { (primary, false) }
+        };
         let plain_query = raw_query.split_whitespace().collect::<Vec<_>>().join("").to_lowercase();
-        rerank(&mut rows, &plain_query);
-        let start = offset.min(rows.len());
-        let has_more = rows.len() > start + limit;
-        let rows: Vec<Vec<SqlVal>> = rows.into_iter().skip(start).take(limit).collect();
+        rerank_hits(&mut hits, &plain_query);
+        let start = offset.min(hits.len());
+        let has_more = hits.len() > start + limit;
+        let rows: Vec<Vec<SqlVal>> = hits.into_iter().skip(start).take(limit).map(|h| h.row).collect();
         let needles: Vec<Vec<char>> = terms.iter().map(|t| t.chars().collect()).collect();
         let results: Vec<Value> = rows.iter().map(|r| result_json(r, &needles, &plain_query)).collect();
         Ok(json!({
@@ -441,53 +456,88 @@ impl SearchIndex {
         }))
     }
 
-    fn run_match(&self, params: &SearchParams, terms: &[String], any: bool, limit: usize) -> Result<(Vec<Vec<SqlVal>>, bool), String> {
-        let expr = fts_expr(terms, any, !any);
-        let mut sql = String::from("SELECT rowid, plain, sender, channel_name, group_name, platform, login_id, channel_id, group_id, user_id, ts, flags, message_id, reply_user, image_count, bm25(msg_fts) FROM msg_fts WHERE msg_fts MATCH ?");
-        let mut args: Vec<SqlVal> = vec![SqlVal::Text(expr)];
-        if !params.channel_ids.is_empty() {
-            let marks = vec!["?"; params.channel_ids.len()].join(",");
-            sql.push_str(&format!(" AND channel_id IN ({marks})"));
-            for ch in &params.channel_ids { args.push(SqlVal::Text(ch.clone())); }
-        } else if let Some(ch) = params.channel_id.as_deref().filter(|s| !s.is_empty()) {
-            sql.push_str(" AND channel_id = ?");
-            args.push(SqlVal::Text(ch.to_string()));
+    fn fts_ranked(&self, expr: &str, limit: usize) -> Result<Vec<(i64, f64)>, String> {
+        let rows = self.ro.query(
+            "SELECT rowid, bm25(msg_fts) FROM msg_fts WHERE msg_fts MATCH ? ORDER BY bm25(msg_fts) ASC LIMIT ?",
+            &[SqlVal::Text(expr.to_string()), SqlVal::Int(limit as i64)],
+        )?;
+        Ok(rows.iter().map(|r| {
+            let rank = r.get(1).map(|v| v.as_str().trim().parse::<f64>().unwrap_or(0.0)).unwrap_or(0.0);
+            (r[0].as_i64(), rank)
+        }).collect())
+    }
+
+    fn fetch_docs(&self, ids: &[i64], filter: &DocFilter) -> Result<HashMap<i64, Vec<SqlVal>>, String> {
+        if ids.is_empty() { return Ok(HashMap::new()); }
+        let marks = vec!["?"; ids.len()].join(",");
+        let mut sql = format!("SELECT {DOC_SELECT_COLS} FROM docs d WHERE d.id IN ({marks})");
+        let mut args: Vec<SqlVal> = ids.iter().map(|id| SqlVal::Int(*id)).collect();
+        let (where_sql, filter_args) = filter.where_sql();
+        if !where_sql.is_empty() {
+            sql.push_str(" AND ");
+            sql.push_str(&where_sql);
+            args.extend(filter_args);
         }
-        if let Some(g) = params.group_id.as_deref().filter(|s| !s.is_empty()) {
-            sql.push_str(" AND group_id = ?");
-            args.push(SqlVal::Text(g.to_string()));
-        }
-        if let Some(u) = params.user_id.as_deref().filter(|s| !s.is_empty()) {
-            sql.push_str(" AND user_id = ?");
-            args.push(SqlVal::Text(u.to_string()));
-        }
-        if let Some(p) = params.platform.as_deref().filter(|s| !s.is_empty()) {
-            sql.push_str(" AND platform = ?");
-            args.push(SqlVal::Text(p.to_string()));
-        }
-        if let Some(l) = params.login_id.as_deref().filter(|s| !s.is_empty()) {
-            sql.push_str(" AND login_id = ?");
-            args.push(SqlVal::Text(l.to_string()));
-        }
-        if let Some(since) = params.since {
-            sql.push_str(" AND ts >= ?");
-            args.push(SqlVal::Int(since));
-        }
-        if let Some(until) = params.until {
-            sql.push_str(" AND ts < ?");
-            args.push(SqlVal::Int(until));
-        }
-        if let Some(kind) = params.kind.as_deref().filter(|k| !k.is_empty() && *k != "all") {
-            if let Some(clause) = kind_clause(kind) { sql.push_str(&format!(" AND {clause}")); }
-        }
-        sql.push_str(" ORDER BY bm25(msg_fts) ASC, ts DESC, rowid DESC LIMIT ?");
-        args.push(SqlVal::Int(limit as i64));
         let rows = self.ro.query(&sql, &args)?;
-        Ok((rows, any))
+        let mut map = HashMap::with_capacity(rows.len());
+        for row in rows { map.insert(row[0].as_i64(), row); }
+        Ok(map)
+    }
+
+    /// 先只按 FTS rowid + BM25 取候选，再按主键回表 docs 并应用筛选；筛选后不足一页时逐步放宽候选数并最终回退到限定范围的 LIKE 扫描。
+    fn query_phase(&self, terms: &[String], any: bool, filter: &DocFilter, needed: usize) -> Result<Vec<Hit>, String> {
+        let expr = fts_expr(terms, any, !any);
+        let needed = needed.max(1);
+        let has_filters = !filter.is_empty();
+        let max_candidates = 2500usize;
+        let mut cand_limit = if has_filters {
+            needed.saturating_add(10).saturating_mul(4).clamp(300, 1200)
+        } else {
+            (needed + 30).min(MAX_OFFSET + MAX_LIMIT + 60)
+        };
+        let mut hits: Vec<Hit> = Vec::new();
+        loop {
+            let cand = self.fts_ranked(&expr, cand_limit)?;
+            let total = cand.len();
+            if cand.is_empty() { break; }
+            let ids: Vec<i64> = cand.iter().map(|(id, _)| *id).collect();
+            let mut docs = self.fetch_docs(&ids, filter)?;
+            let mut fetched = Vec::with_capacity(cand.len());
+            for (id, bm) in cand {
+                if let Some(row) = docs.remove(&id) { fetched.push(Hit { row, score: -bm }); }
+            }
+            hits = fetched;
+            if !has_filters || hits.len() >= needed || total < cand_limit || cand_limit >= max_candidates { break; }
+            let next = cand_limit.saturating_mul(3).min(max_candidates);
+            if next == cand_limit { break; }
+            cand_limit = next;
+        }
+        if has_filters && hits.len() < needed {
+            let fallback = self.fallback_like(terms, any, filter, needed)?;
+            if !fallback.is_empty() {
+                hits = fallback.into_iter().map(|row| Hit { row, score: 0.0 }).collect();
+            }
+        }
+        Ok(hits)
+    }
+
+    fn fallback_like(&self, terms: &[String], any: bool, filter: &DocFilter, limit: usize) -> Result<Vec<Vec<SqlVal>>, String> {
+        if terms.is_empty() { return Ok(Vec::new()); }
+        let (where_sql, mut args) = filter.where_sql();
+        let mut sql = format!("SELECT {DOC_SELECT_COLS} FROM docs d WHERE {}", if where_sql.is_empty() { "1=1".to_string() } else { where_sql });
+        let mut likes = Vec::new();
+        for term in terms {
+            likes.push("d.plain LIKE ? ESCAPE '\\'");
+            args.push(SqlVal::Text(format!("%{}%", escape_like(term))));
+        }
+        sql.push_str(&format!(" AND ({})", likes.join(if any { " OR " } else { " AND " })));
+        sql.push_str(" ORDER BY d.ts DESC, d.id DESC LIMIT ?");
+        args.push(SqlVal::Int(limit as i64));
+        self.ro.query(&sql, &args)
     }
 
     pub fn facets(&self, channel_id: Option<&str>) -> Result<Value, String> {
-        let group_rows = self.ro.query("SELECT channel_id, name, count FROM groups ORDER BY count DESC, channel_id ASC LIMIT 300", &[])?;
+        let group_rows = self.ro.query("SELECT channel_id, name, count FROM groups ORDER BY count DESC, channel_id ASC LIMIT 500", &[])?;
         let groups: Vec<Value> = group_rows.iter().map(|r| json!({
             "channel_id": r[0].as_str(), "name": r[1].as_str(), "count": r[2].as_i64(),
         })).collect();
@@ -504,19 +554,91 @@ impl SearchIndex {
 
 fn elapsed_ms(started: Instant) -> u64 { started.elapsed().as_millis() as u64 }
 
-/// 对 BM25 候选做轻量重排：原文精确包含整句 +3 分，再按时间与 rowid 打破平局。
-/// 不在 SQL 中对每一条命中计算 lower/plain（高频词会强制物化全部命中导致百毫秒级），只处理候选池。
-fn rerank(rows: &mut Vec<Vec<SqlVal>>, plain_query: &str) {
-    let score = |row: &Vec<SqlVal>| -> f64 {
-        let bm = row.get(15).map(|v| v.as_str().trim().parse::<f64>().unwrap_or(0.0)).unwrap_or(0.0);
-        let plain = row.get(1).map(|v| v.as_str()).unwrap_or("");
-        let bonus = if !plain_query.is_empty() && plain.to_lowercase().contains(plain_query) { 3.0 } else { 0.0 };
-        -bm + bonus
-    };
-    rows.sort_by(|a, b| {
-        score(b).partial_cmp(&score(a)).unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| b.get(10).map(|v| v.as_i64()).unwrap_or(0).cmp(&a.get(10).map(|v| v.as_i64()).unwrap_or(0)))
-            .then_with(|| b.get(0).map(|v| v.as_i64()).unwrap_or(0).cmp(&a.get(0).map(|v| v.as_i64()).unwrap_or(0)))
+const DOC_SELECT_COLS: &str = "d.id, d.plain, d.sender, d.channel_name, d.group_name, d.platform, d.login_id, d.channel_id, d.group_id, d.user_id, d.ts, d.flags, d.message_id, d.reply_user, d.image_count";
+
+struct Hit { row: Vec<SqlVal>, score: f64 }
+
+#[derive(Debug, Clone, Default)]
+struct DocFilter {
+    channel_ids: Vec<String>,
+    channel_id: Option<String>,
+    group_id: Option<String>,
+    user_id: Option<String>,
+    platform: Option<String>,
+    login_id: Option<String>,
+    since: Option<i64>,
+    until: Option<i64>,
+    kind: Option<String>,
+}
+
+impl DocFilter {
+    fn from_params(p: &SearchParams) -> Result<Self, String> {
+        let clean = |v: &Option<String>| v.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+        let kind = clean(&p.kind).filter(|k| k != "all");
+        if let Some(k) = kind.as_deref() {
+            if kind_condition(k, "flags").is_none() { return Err(format!("未知的类型筛选：{k}")); }
+        }
+        Ok(Self {
+            channel_ids: p.channel_ids.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+            channel_id: clean(&p.channel_id),
+            group_id: clean(&p.group_id),
+            user_id: clean(&p.user_id),
+            platform: clean(&p.platform),
+            login_id: clean(&p.login_id),
+            since: p.since,
+            until: p.until,
+            kind,
+        })
+    }
+    fn is_empty(&self) -> bool {
+        self.channel_ids.is_empty() && self.channel_id.is_none() && self.group_id.is_none() && self.user_id.is_none()
+            && self.platform.is_none() && self.login_id.is_none() && self.since.is_none() && self.until.is_none() && self.kind.is_none()
+    }
+    fn where_sql(&self) -> (String, Vec<SqlVal>) {
+        let mut parts: Vec<String> = Vec::new();
+        let mut args: Vec<SqlVal> = Vec::new();
+        let mut channel_bound = false;
+        if !self.channel_ids.is_empty() {
+            let marks = vec!["?"; self.channel_ids.len()].join(",");
+            parts.push(format!("d.channel_id IN ({marks})"));
+            for ch in &self.channel_ids { args.push(SqlVal::Text(ch.clone())); }
+            channel_bound = true;
+        } else if let Some(ch) = &self.channel_id {
+            parts.push("d.channel_id = ?".into());
+            args.push(SqlVal::Text(ch.clone()));
+            channel_bound = true;
+        }
+        if let Some(g) = &self.group_id {
+            if !channel_bound { parts.push("d.channel_id = ?".into()); }
+            else { parts.push("d.group_id = ?".into()); }
+            args.push(SqlVal::Text(g.clone()));
+        }
+        if let Some(u) = &self.user_id { parts.push("d.user_id = ?".into()); args.push(SqlVal::Text(u.clone())); }
+        if let Some(p) = &self.platform { parts.push("d.platform = ?".into()); args.push(SqlVal::Text(p.clone())); }
+        if let Some(l) = &self.login_id { parts.push("d.login_id = ?".into()); args.push(SqlVal::Text(l.clone())); }
+        if let Some(since) = self.since { parts.push("d.ts >= ?".into()); args.push(SqlVal::Int(since)); }
+        if let Some(until) = self.until { parts.push("d.ts < ?".into()); args.push(SqlVal::Int(until)); }
+        if let Some(kind) = self.kind.as_deref() {
+            if let Some(cond) = kind_condition(kind, "d.flags") { parts.push(cond); }
+        }
+        (parts.join(" AND "), args)
+    }
+}
+
+fn escape_like(input: &str) -> String {
+    input.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}
+
+/// 对候选做轻量重排：原文精确包含整句 +3 分，再按时间与 rowid 打破平局。
+fn rerank_hits(hits: &mut Vec<Hit>, plain_query: &str) {
+    for h in hits.iter_mut() {
+        let plain = h.row.get(1).map(|v| v.as_str()).unwrap_or("");
+        if !plain_query.is_empty() && plain.to_lowercase().contains(plain_query) { h.score += 3.0; }
+    }
+    hits.sort_by(|a, b| {
+        b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| b.row.get(10).map(|v| v.as_i64()).unwrap_or(0).cmp(&a.row.get(10).map(|v| v.as_i64()).unwrap_or(0)))
+            .then_with(|| b.row.get(0).map(|v| v.as_i64()).unwrap_or(0).cmp(&a.row.get(0).map(|v| v.as_i64()).unwrap_or(0)))
     });
 }
 
@@ -559,18 +681,19 @@ fn fts_expr(terms: &[String], any: bool, prefix_last: bool) -> String {
     }).collect::<Vec<_>>().join(sep)
 }
 
-fn kind_clause(kind: &str) -> Option<&'static str> {
-    match kind {
-        "image" | "img" | "picture" => Some("(flags & 1) != 0"),
-        "reply" => Some("(flags & 2) != 0"),
-        "voice" | "audio" => Some("(flags & 4) != 0"),
-        "video" => Some("(flags & 8) != 0"),
-        "anim" | "gif" => Some("(flags & 16) != 0"),
-        "face" => Some("(flags & 32) != 0"),
-        "mention" | "at" => Some("(flags & 64) != 0"),
-        "text" => Some("(flags & (1 | 4 | 8)) = 0"),
-        _ => None,
-    }
+fn kind_condition(kind: &str, col: &str) -> Option<String> {
+    let text = match kind {
+        "image" | "img" | "picture" => format!("({col} & 1) != 0"),
+        "reply" => format!("({col} & 2) != 0"),
+        "voice" | "audio" => format!("({col} & 4) != 0"),
+        "video" => format!("({col} & 8) != 0"),
+        "anim" | "gif" => format!("({col} & 16) != 0"),
+        "face" => format!("({col} & 32) != 0"),
+        "mention" | "at" => format!("({col} & 64) != 0"),
+        "text" => format!("({col} & (1 | 4 | 8)) = 0"),
+        _ => return None,
+    };
+    Some(text)
 }
 
 struct HitRange { start: usize, end: usize }

@@ -152,7 +152,7 @@ def main():
         ok("index.background_ready", wait_until(status_ready, 20), api("/api/search/status")[1])
         code, st = api("/api/search/status")
         idx = st["index"]
-        ok("index.status_fields", code == 200 and idx["source_max_id"] == max_id and idx["schema"] == "1" and idx["size_bytes"] > 0, {k: idx.get(k) for k in ("indexed_rows", "high_water", "source_max_id", "pending_estimate", "building", "ready", "size_bytes")})
+        ok("index.status_fields", code == 200 and idx["source_max_id"] == max_id and idx["schema"] == "2" and idx["size_bytes"] > 0, {k: idx.get(k) for k in ("indexed_rows", "high_water", "source_max_id", "pending_estimate", "building", "ready", "size_bytes")})
 
         # 搜索与片段
         q = lambda **kw: api("/api/search?" + urllib.parse.urlencode(kw))

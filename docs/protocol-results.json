@@ -33,22 +33,22 @@
     {
       "name": "protocol.python_job_accepted",
       "ok": true,
-      "detail": "ACCEPTED:PYTAG:job-80fc50ac177a7026"
+      "detail": "ACCEPTED:PYTAG:job-4919009fb646307d"
     },
     {
       "name": "protocol.python_job_reply",
       "ok": true,
-      "detail": "JOB:PYTAG:job-80fc50ac177a7026"
+      "detail": "JOB:PYTAG:job-4919009fb646307d"
     },
     {
       "name": "protocol.go_job_accepted",
       "ok": true,
-      "detail": "ACCEPTED:GOTAG:job-1a6e3bc538b7fb48"
+      "detail": "ACCEPTED:GOTAG:job-4d09adf409a43e40"
     },
     {
       "name": "protocol.go_job_reply",
       "ok": true,
-      "detail": "JOB:GOTAG:job-1a6e3bc538b7fb48"
+      "detail": "JOB:GOTAG:job-4d09adf409a43e40"
     },
     {
       "name": "protocol.python_to_go_service",
@@ -83,7 +83,7 @@
     {
       "name": "protocol.job_dedupe_same_id",
       "ok": true,
-      "detail": "DUP:job-2109d364fb7bdb56:job-2109d364fb7bdb56"
+      "detail": "DUP:job-76ec7d2e1551dac2:job-76ec7d2e1551dac2"
     },
     {
       "name": "protocol.cancel_job_id",
@@ -108,7 +108,7 @@
     {
       "name": "protocol.python_crash_new_worker_pid",
       "ok": true,
-      "detail": "(28920, 29476)"
+      "detail": "(17388, 17946)"
     },
     {
       "name": "protocol.hot_swap_version",
@@ -128,7 +128,7 @@
     {
       "name": "protocol.hot_swap_new_process_pid",
       "ok": true,
-      "detail": "(29476, 29516)"
+      "detail": "(17946, 17985)"
     },
     {
       "name": "protocol.bad_plugins_rejected",

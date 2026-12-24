@@ -8,7 +8,7 @@
         "toast": "toast",
         "toastText": "",
         "warns": 0,
-        "status": "v3.11.0 · 1 在线",
+        "status": "v3.11.1 · 1 在线",
         "search": "",
         "title": "知微 · 控制台",
         "cards": 6,
@@ -26,14 +26,14 @@
     },
     "open_cards": {
       "ok": true,
-      "detail": "v3.11.0 · 1 在线"
+      "detail": "v3.11.1 · 1 在线"
     },
     "cookie_reauth_bare_origin": {
       "ok": true,
       "detail": {
         "toast": "toast",
         "cards": 6,
-        "status": "v3.11.0 · 1 在线",
+        "status": "v3.11.1 · 1 在线",
         "issue": false
       }
     },
@@ -60,7 +60,7 @@
         "y1": 500,
         "toast": "toast",
         "overflow": 0,
-        "text": "宿主 3.11.0 PID 31987 · 已运行 1 分钟 · 生产实例 刷新"
+        "text": "宿主 3.11.1 PID 18867 · 已运行 1 分钟 · 生产实例 刷新"
       }
     },
     "tab_logs_stable": {
