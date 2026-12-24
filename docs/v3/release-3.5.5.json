@@ -1,0 +1,94 @@
+{
+  "version": "3.5.5",
+  "kind": "plugin-oai",
+  "verified_at": 1798090207,
+  "source_commit": "d17a432",
+  "previous_tag": "v3.5.4",
+  "summary": "OAI 1.3.0 加入 Midjourney 绘画（默认最新可用 V8.2、relax 省钱模式、中文提示词自动翻译）；真实端到端出图并发送成功。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test --locked --workspace; tests/v3_oai_ext.py 13/13; production ~/dev/acumen3 oai 1.3.0; docs/v3/midjourney-real-results.json; docs/v3/production-3.5.5.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.5.5"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.5.5"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.5.5"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.5.5"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "ok",
+    "v3_oai_ext": 13,
+    "midjourney_real": {
+      "v7_default_success": true,
+      "v82_direct_success": true,
+      "v82_plugin_chinese_auto_translate_e2e_success": true,
+      "v9_rejected_no_charge": true,
+      "usage_delta_cents_for_two_v82_successes": 16.0
+    }
+  },
+  "packages": {
+    "host": "3.5.3",
+    "console": "3.5.3",
+    "oai": "1.3.0",
+    "ambient": "1.1.0",
+    "song": "1.1.0",
+    "autoreply": "1.1.0",
+    "gles": "1.0.3",
+    "webshot": "1.0.1",
+    "ai_news": "1.1.0",
+    "other_20": "1.0.0",
+    "version_epoch": 1,
+    "plugin_count": 28
+  },
+  "changes": [
+    "crates/plugins/oai/src/media.rs: Midjourney submit/poll via /mj-{mode}/mj/*; downloads PNG, sends image with summary; Chinese/non-ASCII prompts auto-translated to English via default text model preserving flags",
+    "crates/plugins/oai/src/state.rs + manifest.json: mj_mode default relax, mj_version default 8.2 (apilio rejects V9, defaults to old V7); image_models defaults refreshed; help/release notes",
+    "crates/plugins/oai/src/main.rs: is_mj_model branch in media dispatch",
+    "crates/mock-satori/src/main.rs: 128MB body limit and optional ACUMEN_MOCK_UPLOAD_DIR capture for real large image sends",
+    "tests/v3_oai_ext.py: 13 tests including Chinese translation mock, --v 8.2 assertion, polling and image delivery"
+  ],
+  "github_release": {
+    "tag": "v3.5.5",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.5.5",
+    "assets": [
+      "oai-1.3.0-e1-android-aarch64-termux.apkg",
+      "notes.md",
+      "SHA256SUMS-3.5.5.txt"
+    ],
+    "assets_sha256": {
+      "oai-1.3.0-e1-android-aarch64-termux.apkg": "6f9c545abd4dcfd8b91a2e11dbf248757289e55d735a19d09f647d81a949db84",
+      "notes.md": "8f199471c20bdd0a515bbcbba0d7757186b13094b4c9a9bcee9402f565571fb8",
+      "SHA256SUMS-3.5.5.txt": "a672c4a317fe638719a5591bf536ace39e9ce8a98678ee75409d5e8044588924"
+    }
+  },
+  "tuf": {
+    "base_version": 16,
+    "targets_version": 17,
+    "snapshot_version": 17,
+    "timestamp_version": 17,
+    "targets_total": 277,
+    "new_target_this_release": [
+      "oai-1.3.0-e1-android-aarch64-termux.apkg"
+    ],
+    "uploaded_files": 4,
+    "base_skipped_identical": 310,
+    "local_metadata_sha256": {
+      "metadata/17.snapshot.json": "3fc33a071e9052e425bb52594c46d0d0191fca86c538cee4c4fa7281b7990ee6",
+      "metadata/17.targets.json": "b4db2086aedcd14b7408d83699d46a3c17fc478039d13b3e628e23d6669e964b",
+      "metadata/timestamp.json": "2ee1cfa1da51613ece44d756af74d37e0b42be3d1530f212fdb51c08a751bb26"
+    },
+    "online_metadata_sha256_match": true
+  },
+  "console_assets": {
+    "version": "3.5.3",
+    "changed": false
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "version": "3.5.5",
+  "kind": "plugin-oai",
+  "verified_at": 1798090207,
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.5.3",
+    "pid": 14054,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-oai-1.3.0-20261224-132751",
+    "packages": 28,
+    "plugin_versions": {
+      "oai": "1.3.0",
+      "ambient": "1.1.0",
+      "song": "1.1.0",
+      "autoreply": "1.1.0",
+      "gles": "1.0.3",
+      "webshot": "1.0.1",
+      "ai_news": "1.1.0",
+      "other_20": "1.0.0",
+      "version_epoch": 1
+    },
+    "console_version": "3.5.3",
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "worker_errors": [],
+    "connections": [
+      {
+        "platform": "wechat",
+        "adapter": "satori-wx",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "platform": "red",
+        "adapter": "satori-qq",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "recent_warn_error_count": 0,
+    "update_check": {
+      "timestamp_version": 17,
+      "snapshot_version": 17,
+      "targets_version": 17,
+      "catalog_visible": 28,
+      "catalog_history": 277
+    },
+    "config_changes": {
+      "plugins.oai.mj_mode": "relax",
+      "plugins.oai.mj_version": "8.2"
+    },
+    "real_verification": {
+      "midjourney": {
+        "ok": true,
+        "evidence": "docs/v3/midjourney-real-results.json",
+        "detail": "V8.2 direct task and plugin Chinese-prompt e2e both SUCCESS, 2048x2048 PNG, image sent through mock-satori upload; 2 successes cost 16 cents",
+        "previews": [
+          "docs/v3/screenshots/midjourney-real-test.jpg",
+          "docs/v3/screenshots/midjourney-v82-real.jpg",
+          "docs/v3/screenshots/midjourney-e2e-real.jpg"
+        ]
+      },
+      "deepseek_asr_tts": {
+        "ok": true,
+        "evidence": "docs/v3/oai-real-results.json",
+        "note": "verified earlier in 3.5.4; not rerun in 3.5.5"
+      },
+      "media_image_music_video_post_recharge": {
+        "ok": false,
+        "status": "deferred",
+        "reason": "user asked to focus on Midjourney; music/video less urgent; budget conservation"
+      },
+      "ambient_real_group": {
+        "ok": true,
+        "evidence": "docs/v3/production-3.5.3-ambient-real.json",
+        "note": "learning/reflection triggered by real traffic in 3.5.4; sticker/scan/management real triggers still not exercised"
+      }
+    },
+    "scope_removed_by_user": [
+      "16KiB device test",
+      "wake tests",
+      "reboot tests"
+    ]
+  }
+}
