@@ -1,0 +1,137 @@
+{
+  "version": "3.6.0",
+  "kind": "host+console+plugins",
+  "verified_at": 1798096988,
+  "source_commit": "240ddd51db8a006621f3616583e0f8944f17e503",
+  "previous_tag": "v3.5.5",
+  "summary": "视频解析 QQ 小程序/分享卡与合并转发全场景、统一链接判据；整页截图底部空白根治与微信公众号移动长截图恢复；GLES 排序速查雾灯架裁切修复；帮助卡片图与石墨 M3E 设计整体升级。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test --locked --workspace；run_suite 22/22；docs/v3/{video,gles,console,test-suite}-results.json 与 production-3.6.0.json；wechat-shot-real.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.6.0"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.6.0"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.6.0"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.6.0"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "ok",
+    "full_suite_passed": 22,
+    "full_suite_total": 22,
+    "full_suite_wall_seconds": 159.95,
+    "v3_video": 48,
+    "v3_plugins": 251,
+    "v3_features": 61,
+    "v3_gles": 127,
+    "v3_console": 108,
+    "ui_audit": 42,
+    "video_links_unit": 7,
+    "video_parse_unit": 14,
+    "help_unit": 3,
+    "webshot_unit": 5,
+    "wechat_real_capture": true,
+    "wechat_verification_page_detected": true,
+    "online_targets_sha256_verified": 4
+  },
+  "packages": {
+    "host": "3.6.0",
+    "console": "3.6.0",
+    "help": "1.1.0",
+    "video_parse": "1.1.0",
+    "webshot": "1.1.0",
+    "gles": "1.0.4",
+    "oai": "1.3.0",
+    "ambient": "1.1.0",
+    "song": "1.1.0",
+    "autoreply": "1.1.0",
+    "ai_news": "1.1.0",
+    "other_19": "1.0.0",
+    "version_epoch": 1,
+    "plugin_count": 28
+  },
+  "changes": [
+    "crates/video-links: unified XML unescape, text/bare/card/segment URL extraction, mqqapi oldlink, LinkKind classify, tracking-stripped canonical_url_key",
+    "crates/host satori/index/services/event: XML attr unescape, bare boolean normalization, forward segment recognition, shared has_link, forward_read service (native then resId)",
+    "crates/plugins/video-parse 1.1.0: shared extraction, bare links, multi-link, quote, forward expansion job with depth/node budgets",
+    "crates/host cdp_shot.rs + plugins/webshot 1.1.0: fixed 800 layout viewport + scroll lazy-load + explicit clip; WeChat mobile UA/480/rehydrate/captcha skip; card links, forward skip, shared claims and dedup",
+    "crates/plugins/gles 1.0.4: dense 13/16-col rack cells three rows, line-height 1.35, 44px height, color wrap, top-right P/trial badges",
+    "crates/plugins/help 1.1.0: graphite M3E card images (overview/detail/commands/search highlight), light/dark, image_scale, private_only, chunked text fallback",
+    "res/console-v2 + ui_audit.mjs: inline SVG sprite icons, PWA-matched brand glyph with glimmer, no overshoot motion, 16px inputs, >=44px controls, compact cards; audit 42 checks"
+  ],
+  "tuf": {
+    "base_version": 17,
+    "targets_version": 18,
+    "snapshot_version": 18,
+    "timestamp_version": 18,
+    "targets_total": 281,
+    "new_target_this_release": [
+      "help-1.1.0-e1-android-aarch64-termux.apkg",
+      "video_parse-1.1.0-e1-android-aarch64-termux.apkg",
+      "webshot-1.1.0-e1-android-aarch64-termux.apkg",
+      "gles-1.0.4-e1-android-aarch64-termux.apkg"
+    ],
+    "uploaded_files": 7,
+    "base_skipped_identical": 313,
+    "local_metadata_sha256": {
+      "metadata/18.snapshot.json": "8fcf7cfcb8ab9976c53cd07571b6192698e9fbfe7405291fadc5442c6efe6965",
+      "metadata/18.targets.json": "a0efc14d75f6b966d3ae0f108d908a2a9086988b1a0f502f8bd13b262de25933",
+      "metadata/timestamp.json": "581a96b636a35f72e5a829559cc67e99581cf91a8bcc50a6c479457bcefeaf26"
+    },
+    "online_metadata_sha256_match": true,
+    "online_targets_download_sha256_match": true
+  },
+  "console_assets": {
+    "version": "3.6.0",
+    "files": 11,
+    "uploaded_to": "/var/www/bot-updates/acumen-v3/console/3.6.0/",
+    "installed_to_production": true,
+    "online_files_sha256_match": true,
+    "production_ui_audit_42_of_42": true
+  },
+  "github_release": {
+    "tag": "v3.6.0",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.6.0",
+    "assets": [
+      "acumen2-3.6.0-android-aarch64.gz",
+      "help-1.1.0-e1-android-aarch64-termux.apkg",
+      "video_parse-1.1.0-e1-android-aarch64-termux.apkg",
+      "webshot-1.1.0-e1-android-aarch64-termux.apkg",
+      "gles-1.0.4-e1-android-aarch64-termux.apkg",
+      "acumen-v3-3.6.0-offline.tar.gz",
+      "acumen-v3-3.6.0-repo.tar.gz",
+      "acumen-sdk-3.6.0.tar.gz",
+      "notes.md",
+      "SHA256SUMS-3.6.0.txt"
+    ],
+    "assets_sha256": {
+      "acumen2-3.6.0-android-aarch64.gz": "2ad324bb3a34cc60ddd937459c8916b531a9051e35ec5a38ac9573613bca06d4",
+      "help-1.1.0-e1-android-aarch64-termux.apkg": "53226c4c4d0f9157e5e5faec52ffe4384e13e3a8d483366b74f22d1778df1a99",
+      "video_parse-1.1.0-e1-android-aarch64-termux.apkg": "aa190cacd82d7d37edecbff97d2ca9c0602580766165e7833880eb6f81d5b454",
+      "webshot-1.1.0-e1-android-aarch64-termux.apkg": "f34f2a4b7e1ebee33192335cc6dfcd019a91cdaf16ec8d055efab419b027ce52",
+      "gles-1.0.4-e1-android-aarch64-termux.apkg": "e53bfe99dcb42328c0a2459e97f00b4477a36be6ecffded0f5a075b4fffce389",
+      "acumen-v3-3.6.0-offline.tar.gz": "a5cae5a7cf6f93457507732cdd5a7f6e505946409cbec1925927cc268b2bf686",
+      "acumen-v3-3.6.0-repo.tar.gz": "53f98726e392275bd156a1d735edd5d7a21e64eb07e89ccb1b6aa9f96502642d",
+      "acumen-sdk-3.6.0.tar.gz": "a711641783fa5846663ec5caa618817c366a49863f832a2dafed56251473f5a9",
+      "notes.md": "470fa80e400d901b8d379210a110e013003a783a72c6d7f1334622ff833c7d6f",
+      "SHA256SUMS-3.6.0.txt": "54b4cf0a8fba9bf709a8b36f9ae4161ff1f56bb4d280206ad930ce2875f60618"
+    },
+    "assets_count_verified": 10,
+    "asset_sizes_verified": true
+  },
+  "production": {
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.6.0-20261224-145140",
+    "host_version": "3.6.0",
+    "console_version": "3.6.0",
+    "evidence": "docs/v3/production-3.6.0.json",
+    "ui_audit": "docs/v3/production-3.6.0-ui-audit.json"
+  }
+}
