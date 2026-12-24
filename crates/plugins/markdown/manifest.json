@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "markdown",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "display_name": "Markdown 转图",
-  "summary": "把 Markdown 或引用消息渲染成 M3E 排版的长图，按页拆分并逐页发回",
+  "summary": "Markdown 文本渲染成高清图片，支持代码块与表格",
   "tagline": "Markdown 排版成一页页长图",
   "section": "media",
   "rank": 55,

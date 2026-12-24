@@ -1,10 +1,10 @@
 {
   "manifest_version": 1,
   "id": "ai_news",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "display_name": "AI 资讯",
-  "summary": "定时抓取 RSS/Atom 与 AIHOT 精选资讯，支持卡片图推送、实时快报、日报周报月报、热点榜、模型榜、价格榜、额度重置提醒与引用卡片提取链接",
-  "tagline": "定时抓取并推送 AI 资讯",
+  "summary": "AIHOT 与 RSS 智能资讯推送：全场景 M3E 卡片图、实时精选速报、日报周报月报、热点榜、模型/价格榜、额度重置提醒与引用提取链接",
+  "tagline": "卡片化 AI 资讯与定时推送",
   "section": "feed",
   "rank": 20,
   "keywords": [
@@ -12,8 +12,8 @@
     "新闻",
     "RSS",
     "Atom",
-    "定时推送",
-    "ai_news"
+    "AIHOT",
+    "定时推送"
   ],
   "commands": [
     {
@@ -22,7 +22,13 @@
         "ai新闻"
       ],
       "args": "[分类] [24h|7d]",
-      "note": "查看 AIHOT 最新精选",
+      "note": "查看 AIHOT 最新精选资讯卡片",
+      "examples": [
+        "!ai资讯",
+        "!ai资讯 模型",
+        "!ai资讯 论文 7d"
+      ],
+      "detail": "分类可选模型、产品、行业、论文、教程、观点；时间窗 24h（默认）或 7d。优先出卡片图，多页连续编号；引用图片回复序号取该条链接、回复 0 取全部链接。",
       "scope": "any",
       "prefix": true
     },
@@ -30,7 +36,13 @@
       "name": "ai搜索",
       "aliases": [],
       "args": "<关键词>",
-      "note": "按关键词检索资讯",
+      "note": "按关键词检索 AIHOT 资讯",
+      "examples": [
+        "!ai搜索 推理模型",
+        "!ai搜索 GLM",
+        "!ai搜索 Sora 视频"
+      ],
+      "detail": "按关键词检索 AIHOT 公开动态，时间窗取配置「默认时间窗」。结果出卡片图（关闭卡片或出图失败时自动分段/合并转发）。",
       "scope": "any",
       "prefix": true
     },
@@ -38,7 +50,13 @@
       "name": "ai热点",
       "aliases": [],
       "args": "[名次]",
-      "note": "当前热点榜；带名次展开事件详情",
+      "note": "热点榜卡片；带名次看事件详情",
+      "examples": [
+        "!ai热点",
+        "!ai热点 1",
+        "!ai热点 3"
+      ],
+      "detail": "不带参数出当前热点榜卡片（名次徽章与信源/讨论热度）；带名次（1-10）出该热点事件的 AI 综述与最新进展详情卡。",
       "scope": "any",
       "prefix": true
     },
@@ -47,6 +65,11 @@
       "aliases": [],
       "args": "[日期]",
       "note": "最新或指定日期 AI 日报",
+      "examples": [
+        "!ai日报",
+        "!ai日报 2026-12-23"
+      ],
+      "detail": "解析 AIHOT 日报结构化栏目与导语出卡片；日期格式 YYYY-MM-DD。条数预算见配置「日报条数上限」。",
       "scope": "any",
       "prefix": true
     },
@@ -55,6 +78,11 @@
       "aliases": [],
       "args": "[期号]",
       "note": "最新或指定周次 AI 周报",
+      "examples": [
+        "!ai周报",
+        "!ai周报 2026-W51"
+      ],
+      "detail": "期号格式 YYYY-Www（如 2026-W51），留空取最新一期。各栏目轮流均衡选取，引用回复序号取链接、0 取整组链接。",
       "scope": "any",
       "prefix": true
     },
@@ -63,6 +91,12 @@
       "aliases": [],
       "args": "[月份]",
       "note": "最新或指定月份 AI 月报",
+      "examples": [
+        "!ai月报",
+        "!ai月报 2026-11",
+        "!ai月报 2026-9"
+      ],
+      "detail": "月份格式 YYYY-MM（兼容 2026-9 写法），留空取最新一期；结构化栏目卡片展示。",
       "scope": "any",
       "prefix": true
     },
@@ -70,7 +104,13 @@
       "name": "ai模型榜",
       "aliases": [],
       "args": "[编程|科研|专业办公|知识问答]",
-      "note": "AIHOT 模型榜",
+      "note": "AIHOT 模型排行表格卡",
+      "examples": [
+        "!ai模型榜",
+        "!ai模型榜 编程",
+        "!ai模型榜 科研"
+      ],
+      "detail": "出 M3E 表格卡片（前三名高亮胶囊、评分与价格/上线列）；领域可选编程、科研、专业办公、知识问答，留空为综合榜。条数受「榜单展示条数」控制。",
       "scope": "any",
       "prefix": true
     },
@@ -78,7 +118,12 @@
       "name": "ai价格榜",
       "aliases": [],
       "args": "[编程|科研|专业办公|知识问答]",
-      "note": "AIHOT API 价格榜",
+      "note": "API 价格对比表格卡",
+      "examples": [
+        "!ai价格榜",
+        "!ai价格榜 编程"
+      ],
+      "detail": "出 API 输入/输出/折算人民币价格对比表格卡；领域可选编程、科研、专业办公、知识问答，留空为综合价格榜。",
       "scope": "any",
       "prefix": true
     },
@@ -86,23 +131,43 @@
       "name": "ai重置",
       "aliases": [],
       "args": "[Codex|Claude|Antigravity|Grok Bot|MiniMax]",
-      "note": "额度重置事件",
+      "note": "额度重置事件卡片",
+      "examples": [
+        "!ai重置",
+        "!ai重置 Codex",
+        "!ai重置 Claude"
+      ],
+      "detail": "查询最近 7 天额度重置事件卡片（状态胶囊、时间窗口与信源摘要）；留空查看全部五家，手动查询不受自动提醒开关影响。",
       "scope": "any",
       "prefix": true
     },
     {
       "name": "ai推送",
       "aliases": [],
-      "args": "添加|删除|开启|关闭|列表|状态|重置 [参数]",
-      "note": "管理推送目标",
+      "args": "[添加|删除|开启|关闭|状态|重置] [目标]",
+      "note": "管理自动推送目标与启停",
+      "examples": [
+        "!ai推送",
+        "!ai推送 添加 群 123456",
+        "!ai推送 添加 私聊 wxid_xxx",
+        "!ai推送 删除 123456"
+      ],
+      "detail": "添加/删除直接改写配置 targets（网页配置同步生效）；开启/关闭仅切换目标级启停。目标可写群号、user:ID、平台:类型:ID（末尾 |登录ID 绑定账号），微信 ID 自动走微信。",
       "scope": "any",
       "prefix": true
     },
     {
       "name": "ai实时",
       "aliases": [],
-      "args": "开启|关闭 [目标] | 模式 精选|全部",
-      "note": "管理实时快报",
+      "args": "开启|关闭|模式|状态 [参数] [目标]",
+      "note": "设置目标实时快报开关与池",
+      "examples": [
+        "!ai实时 关闭",
+        "!ai实时 开启",
+        "!ai实时 模式 全部",
+        "!ai实时 状态"
+      ],
+      "detail": "设置指定目标（默认当前会话）的实时快报开关或内容池（精选/全部）。批量免打扰也可在配置「实时免打扰群/私聊」中填写。",
       "scope": "any",
       "prefix": true
     },
@@ -110,7 +175,13 @@
       "name": "ai分类",
       "aliases": [],
       "args": "[分类] [目标]",
-      "note": "设置目标分类",
+      "note": "设置目标实时分类过滤",
+      "examples": [
+        "!ai分类 模型",
+        "!ai分类 全部",
+        "!ai分类 默认"
+      ],
+      "detail": "分类可选模型、产品、行业、论文、教程、观点、全部、默认；不带参数时查看当前目标分类。",
       "scope": "any",
       "prefix": true
     },
@@ -118,12 +189,18 @@
       "name": "ai静默",
       "aliases": [],
       "args": "HH:MM-HH:MM|关闭|默认 [目标]",
-      "note": "设置静默时段",
+      "note": "设置目标实时静默时段",
+      "examples": [
+        "!ai静默 23:00-07:30",
+        "!ai静默 关闭",
+        "!ai静默 22:30-08:00"
+      ],
+      "detail": "按北京时间设置目标静默时段（支持跨夜），实时快报在静默期暂停，未过保鲜期的条目在结束后补推。",
       "scope": "any",
       "prefix": true
     }
   ],
-  "help_text": "RSS 模式填 feeds 与 targets；AIHOT 模式开启后支持 ai资讯/ai搜索/ai热点/ai日报/ai周报/ai月报/ai模型榜/ai价格榜/ai重置/ai推送/ai实时/ai分类/ai静默。",
+  "help_text": "发送 !ai资讯 看精选卡片，!ai日报/!ai周报/!ai月报 看报告，!ai热点/!ai模型榜/!ai价格榜/!ai重置 看榜单与额度动态；在面板或配置里设置推送目标后自动定时推送，引用资讯卡片回复序号提取链接。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -161,531 +238,647 @@
   "config": [
     {
       "key": "enabled",
-      "label": "启用",
+      "label": "启用资讯插件",
       "kind": "bool",
       "default": true,
-      "description": "是否启用资讯"
-    },
-    {
-      "key": "interval_seconds",
-      "label": "RSS 抓取间隔（秒）",
-      "kind": "int",
-      "default": 3600,
-      "min": 30,
-      "max": 604800,
-      "description": "RSS/Atom 定时摘要间隔"
+      "description": "插件总开关；关闭后停止实时轮询、RSS 抓取与全部定时推送。",
+      "section": "推送目标"
     },
     {
       "key": "platform",
-      "label": "旧目标所属平台",
+      "label": "旧目标默认平台",
       "kind": "enum",
       "default": "red",
+      "description": "仅用于 targets 里未写平台前缀的兼容目标、groups 与 private_users。微信 wxid_/gh_/@chatroom 开头或结尾的 ID 始终自动走微信，不受此项影响。",
       "choices": [
         "red",
         "wechat"
       ],
-      "description": "仅用于 targets 未写平台以及旧 groups/private_users 的所属平台；推荐在 targets 里写 平台:类型:ID"
+      "section": "推送目标",
+      "choice_labels": {
+        "red": "QQ（red）",
+        "wechat": "微信（wechat）"
+      }
     },
     {
       "key": "targets",
-      "label": "推送目标",
+      "label": "推送目标列表",
       "kind": "list",
       "default": [],
-      "description": "显式目标列表：平台:类型:ID（如 red:group:175131947、wechat:private:wxid_xxx），末尾 |登录ID 可绑定账号；兼容 group:xxx / user:xxx（用 platform 配置项）"
+      "description": "接收自动推送的目标。推荐写「平台:类型:ID」（如 red:group:123456、wechat:private:wxid_xxx）；也兼容裸群号、user:私聊ID（裸数字默认群），末尾加 |登录ID 可指定机器人账号。可用 !ai推送 添加/删除 快捷维护。",
+      "widget": "targets",
+      "section": "推送目标",
+      "placeholder": "red:group:123456"
     },
     {
-      "key": "feeds",
-      "label": "RSS 源",
+      "key": "groups",
+      "label": "兼容群组列表（旧配置）",
       "kind": "list",
       "default": [],
-      "description": "RSS / Atom 地址列表"
+      "description": "额外群号推送名单，仍会与「推送目标列表」合并生效（平台默认取上方「旧目标默认平台」）。新配置建议直接用「推送目标列表」。",
+      "advanced": true,
+      "widget": "groups",
+      "section": "推送目标"
     },
     {
-      "key": "max_items",
-      "label": "每次最多推送",
-      "kind": "int",
-      "default": 5,
-      "min": 1,
-      "max": 20,
-      "description": "单次推送上限"
-    },
-    {
-      "key": "title",
-      "label": "摘要标题",
-      "kind": "string",
-      "default": "AI 资讯",
-      "description": "推文首行标题"
-    },
-    {
-      "key": "include_summary",
-      "label": "附带摘要",
-      "kind": "bool",
-      "default": true,
-      "description": "条目下附纯文本摘要"
+      "key": "private_users",
+      "label": "兼容私聊列表（旧配置）",
+      "kind": "list",
+      "default": [],
+      "description": "额外私聊推送名单，仍会与「推送目标列表」合并生效；wxid_ 等微信 ID 自动路由到微信。新配置建议直接用「推送目标列表」。",
+      "advanced": true,
+      "widget": "users",
+      "section": "推送目标"
     },
     {
       "key": "aihot_enabled",
-      "label": "启用 AIHOT",
+      "label": "启用 AIHOT 资讯源",
       "kind": "bool",
-      "default": false,
-      "description": "启用 AIHOT 接口与指令"
+      "description": "开启后启用 AIHOT 实时精选、定时资讯档、榜单与 AIHOT 指令；显式关闭时即使配置了 groups 也不会拉取或推送 AIHOT（RSS 订阅不受影响）。未设置此项时未设置时沿用非空群组列表配置。",
+      "section": "实时精选速报"
     },
     {
-      "key": "aihot_base",
-      "label": "AIHOT 地址",
-      "kind": "string",
-      "default": "https://aihot.news",
-      "description": "可改为镜像地址"
+      "key": "realtime_enabled",
+      "label": "实时快报开关",
+      "kind": "bool",
+      "default": true,
+      "description": "开启后按轮询间隔自动检查新精选并推送卡片；关闭不影响日报、热点榜等定时档。",
+      "section": "实时精选速报"
+    },
+    {
+      "key": "poll_seconds",
+      "label": "实时轮询间隔",
+      "kind": "int",
+      "default": 60,
+      "description": "AIHOT 实时检查间隔（秒），最小 30 秒；建议 60 秒或以上（与站点缓存周期一致）。未单独设置时沿用 realtime_interval_seconds。",
+      "min": 30,
+      "max": 3600,
+      "section": "实时精选速报",
+      "unit": "秒"
     },
     {
       "key": "mode",
-      "label": "实时池",
+      "label": "实时内容池",
       "kind": "enum",
       "default": "selected",
+      "description": "实时快报默认读取「精选」（selected）还是「全部动态」（all）。未单独设置时沿用 realtime_mode。",
       "choices": [
         "selected",
         "all"
       ],
-      "description": "精选或全部动态"
+      "section": "实时精选速报",
+      "depends": {
+        "key": "realtime_enabled",
+        "equals": true
+      },
+      "choice_labels": {
+        "selected": "精选",
+        "all": "全部"
+      }
+    },
+    {
+      "key": "category",
+      "label": "默认分类过滤",
+      "kind": "string",
+      "default": "",
+      "description": "默认只推某一类资讯，留空或填 all 为全部；可填中文（模型/产品/行业/论文/教程/观点）或英文标识（ai-models 等）。单个目标可用 !ai分类 覆盖。",
+      "section": "实时精选速报",
+      "placeholder": "全部（留空）"
     },
     {
       "key": "window",
-      "label": "时间窗",
+      "label": "默认时间窗",
       "kind": "enum",
       "default": "24h",
+      "description": "手动 !ai资讯 与定时精选速递默认拉取的时间范围（实时快报固定拉最近 24h 并受保鲜期约束）。",
       "choices": [
         "24h",
         "7d"
       ],
-      "description": "手动查询默认时间窗"
+      "section": "实时精选速报",
+      "choice_labels": {
+        "24h": "24小时",
+        "7d": "7天"
+      }
     },
     {
-      "key": "category",
-      "label": "默认分类",
-      "kind": "string",
-      "default": "",
-      "description": "留空为全部分类"
-    },
-    {
-      "key": "limit",
-      "label": "单次条数",
+      "key": "min_items",
+      "label": "实时最少新条数",
       "kind": "int",
-      "default": 10,
+      "default": 1,
+      "description": "实时快报去重与保鲜过滤后，新条目少于此数时本轮不推（留到下一轮凑够再推，避免一条也刷屏）；手动 !ai资讯 不受此限。",
       "min": 1,
       "max": 50,
-      "description": "手动查询与实时推送上限"
+      "section": "实时精选速报",
+      "depends": {
+        "key": "realtime_enabled",
+        "equals": true
+      },
+      "unit": "条"
     },
     {
-      "key": "dedupe_days",
-      "label": "去重天数",
+      "key": "realtime_max_items",
+      "label": "单次实时条数上限",
       "kind": "int",
-      "default": 14,
+      "default": 30,
+      "description": "单目标单轮实时快报最多推送的条数，多出的留到下一轮；超出一页时按卡片每页条数自动分页展示，不丢弃。",
       "min": 1,
-      "max": 90,
-      "description": "已推送条目记忆天数"
+      "max": 200,
+      "section": "实时精选速报",
+      "depends": {
+        "key": "realtime_enabled",
+        "equals": true
+      },
+      "unit": "条"
     },
     {
-      "key": "fold_same_event",
-      "label": "同事件归并",
-      "kind": "bool",
-      "default": true,
-      "description": "标题词元重合的报道折成一条"
+      "key": "realtime_max_age_minutes",
+      "label": "实时保鲜期",
+      "kind": "int",
+      "default": 1440,
+      "description": "只推发布时间距今不超过此分钟数的条目，防止机器人离线一天后上线把旧闻当新闻补发；未带发布时间的条目不会被误杀。默认 1440（24 小时）。",
+      "min": 1,
+      "max": 10080,
+      "section": "实时精选速报",
+      "depends": {
+        "key": "realtime_enabled",
+        "equals": true
+      },
+      "unit": "分钟"
     },
     {
-      "key": "realtime_enabled",
-      "label": "实时快报",
-      "kind": "bool",
-      "default": true,
-      "description": "定时轮询新条目并推送"
-    },
-    {
-      "key": "poll_seconds",
-      "label": "轮询秒数",
+      "key": "realtime_max_per_hour",
+      "label": "每小时实时条数上限",
       "kind": "int",
       "default": 60,
-      "min": 30,
-      "max": 3600,
-      "description": "AIHOT 实时轮询间隔"
+      "description": "每目标每小时实时快报条数上限（用户自配的防刷屏上限，默认 60 条/小时），按小时桶计数，超出的留到下一小时。",
+      "min": 1,
+      "max": 1000,
+      "section": "实时精选速报",
+      "depends": {
+        "key": "realtime_enabled",
+        "equals": true
+      },
+      "unit": "条"
     },
     {
       "key": "quiet_start",
-      "label": "静默开始",
+      "label": "静默开始时间",
       "kind": "string",
       "default": "",
-      "description": "HH:MM，空为不静默"
+      "description": "北京时间 HH:MM（可带 :SS），留空表示不开启全局静默。静默期内暂停实时、定时档与重置提醒；实时条目未过保鲜期会在结束后补推，重置提醒顺延补发。未单独设置时沿用 realtime_quiet_start。",
+      "section": "实时精选速报",
+      "placeholder": "23:00"
     },
     {
       "key": "quiet_end",
-      "label": "静默结束",
+      "label": "静默结束时间",
       "kind": "string",
       "default": "",
-      "description": "HH:MM"
+      "description": "北京时间 HH:MM，与静默开始时间配对使用（支持跨夜，如 23:00 到 07:30）。未单独设置时沿用 realtime_quiet_end。",
+      "section": "实时精选速报",
+      "placeholder": "07:30"
     },
     {
-      "key": "resets_enabled",
-      "label": "额度重置提醒",
-      "kind": "bool",
-      "default": true,
-      "description": "跟踪供应商额度重置事件"
+      "key": "realtime_muted_groups",
+      "label": "实时免打扰群",
+      "kind": "list",
+      "default": [],
+      "description": "这些群只收定时档（日报、速递、热点榜等），不接收实时快报；可填群号或完整目标键，仍可用 !ai实时 关闭/开启 做目标级设置。",
+      "widget": "groups",
+      "section": "实时精选速报"
+    },
+    {
+      "key": "realtime_muted_private_users",
+      "label": "实时免打扰私聊",
+      "kind": "list",
+      "default": [],
+      "description": "这些私聊对象只收定时档、不收实时快报；可填私聊 ID（含 wxid_）或完整目标键。",
+      "widget": "users",
+      "section": "实时精选速报"
     },
     {
       "key": "schedule_enabled",
-      "label": "定时档",
+      "label": "定时推送总开关",
       "kind": "bool",
       "default": true,
-      "description": "日报、速递、热点榜等定时推送"
+      "description": "控制 AIHOT 日报、周报、月报、精选速递、热点榜等定时推送（按下方各时间点的北京时间触发，不受实时轮询间隔影响）。",
+      "section": "定时推送"
+    },
+    {
+      "key": "daily_enabled",
+      "label": "启用每日 AI 日报",
+      "kind": "bool",
+      "default": true,
+      "description": "每天到「日报时间」后自动推送最新一期 AI 日报卡片（当天只推一次，按出刊期号去重）。",
+      "section": "定时推送"
+    },
+    {
+      "key": "daily_time",
+      "label": "日报时间（HH:MM）",
+      "kind": "string",
+      "default": "08:20:00",
+      "description": "北京时间 HH:MM 或 HH:MM:SS；到点后 2 分钟内且当天未推过时触发。",
+      "widget": "time",
+      "section": "定时推送",
+      "depends": {
+        "key": "schedule_enabled",
+        "equals": true
+      },
+      "placeholder": "08:20"
+    },
+    {
+      "key": "weekly_enabled",
+      "label": "启用 AI 周报",
+      "kind": "bool",
+      "default": true,
+      "description": "官方周一出刊。每天到「周报时间」检查一次，发现出刊 3 天内的本周新刊且未推过该期就推送，同一期只推一次。",
+      "section": "定时推送"
+    },
+    {
+      "key": "weekly_time",
+      "label": "周报时间（HH:MM）",
+      "kind": "string",
+      "default": "10:40:00",
+      "description": "每天检查周报是否出新刊的时间（HH:MM 或 HH:MM:SS），按出刊新鲜度与期号去重，不漏刊也不重刊。",
+      "widget": "time",
+      "section": "定时推送",
+      "depends": {
+        "key": "schedule_enabled",
+        "equals": true
+      },
+      "placeholder": "10:40"
+    },
+    {
+      "key": "monthly_enabled",
+      "label": "启用 AI 月报",
+      "kind": "bool",
+      "default": true,
+      "description": "官方每月 1 日出刊。每天到「月报时间」检查一次，出刊 3 天内的本月新刊且未推过该期时推送，同一期只推一次。",
+      "section": "定时推送"
+    },
+    {
+      "key": "monthly_time",
+      "label": "月报时间（HH:MM）",
+      "kind": "string",
+      "default": "10:50:00",
+      "description": "每天检查月报是否出新刊的时间（HH:MM 或 HH:MM:SS）。",
+      "widget": "time",
+      "section": "定时推送",
+      "depends": {
+        "key": "schedule_enabled",
+        "equals": true
+      },
+      "placeholder": "10:50"
+    },
+    {
+      "key": "hot_topics_enabled",
+      "label": "启用每日热点榜",
+      "kind": "bool",
+      "default": true,
+      "description": "每天到「热点榜时间」自动推送 Top 热点榜卡片。",
+      "section": "定时推送"
+    },
+    {
+      "key": "hot_topics_time",
+      "label": "热点榜时间（HH:MM）",
+      "kind": "string",
+      "default": "21:40:00",
+      "description": "北京时间 HH:MM 或 HH:MM:SS，到点后 2 分钟内且当天未推过时推送。",
+      "widget": "time",
+      "section": "定时推送",
+      "depends": {
+        "key": "schedule_enabled",
+        "equals": true
+      },
+      "placeholder": "21:40"
+    },
+    {
+      "key": "brief_enabled",
+      "label": "启用精选速递",
+      "kind": "bool",
+      "default": true,
+      "description": "按下方多个时间点推送精选资讯速递；与实时快报跨线去重（实时已推过的条目不会在速递里重复），关闭实时快报的目标可由速递兜底精选。",
+      "section": "定时推送"
+    },
+    {
+      "key": "brief_times",
+      "label": "精选速递时间点",
+      "kind": "list",
+      "default": [
+        "12:50:00",
+        "20:10:00"
+      ],
+      "description": "每天推送精选速递的时间点列表，格式 HH:MM 或 HH:MM:SS（例如 12:50、20:10）。每个时间点当天独立触发一次。",
+      "widget": "times",
+      "section": "定时推送",
+      "depends": {
+        "key": "schedule_enabled",
+        "equals": true
+      },
+      "placeholder": "12:50"
+    },
+    {
+      "key": "feeds",
+      "label": "RSS 订阅地址",
+      "kind": "list",
+      "default": [],
+      "description": "RSS 2.0 / Atom 订阅链接列表；按「RSS 抓取间隔」定时拉取，去重后推送资讯卡片，与 AIHOT 是否开启相互独立。",
+      "widget": "urls",
+      "section": "RSS 订阅",
+      "placeholder": "https://example.com/feed.xml"
+    },
+    {
+      "key": "interval_seconds",
+      "label": "RSS 抓取间隔",
+      "kind": "int",
+      "default": 3600,
+      "description": "RSS/Atom 定时摘要的抓取间隔（秒），最小 30 秒。",
+      "min": 30,
+      "max": 604800,
+      "section": "RSS 订阅",
+      "unit": "秒"
+    },
+    {
+      "key": "max_items",
+      "label": "RSS/速递单次条数",
+      "kind": "int",
+      "default": 5,
+      "description": "每次 RSS 摘要、定时速递或手动发送摘要最多选取的新条目数（超出按卡片每页条数自然分页，不丢弃）。",
+      "min": 1,
+      "max": 50,
+      "section": "RSS 订阅",
+      "unit": "条"
+    },
+    {
+      "key": "title",
+      "label": "默认资讯卡片标题",
+      "kind": "string",
+      "default": "AI 资讯",
+      "description": "RSS 摘要、手动 !ai资讯 与默认资讯卡片的标题名称。",
+      "section": "RSS 订阅",
+      "placeholder": "AI 资讯"
     },
     {
       "key": "card_enabled",
       "label": "卡片图推送",
       "kind": "bool",
       "default": true,
-      "description": "开启时速报优先发卡片图，失败自动退回文字"
+      "description": "开启时资讯、日报周报月报、热点榜、模型榜、价格榜与额度重置优先发 M3E 卡片图，出图成功不再补发长文；关闭或出图失败时退回要点分段或合并转发。未单独设置时沿用 image_enabled。",
+      "section": "卡片与版式"
     },
     {
       "key": "card_max_items",
-      "label": "卡片最多条数",
+      "label": "卡片每页条数",
       "kind": "int",
       "default": 6,
+      "description": "每张资讯/速递卡片及报告分页卡最多展示的条目数（1-20）。更多条目自动分成多页连续编号展示，不丢弃。未单独设置时沿用 image_max_items。",
       "min": 1,
-      "max": 10,
-      "description": "卡片图最多展示几条，其余引用卡片回复 0 提取"
+      "max": 20,
+      "section": "卡片与版式",
+      "unit": "条/页"
     },
     {
       "key": "card_theme",
-      "label": "卡片主题",
+      "label": "卡片配色主题",
       "kind": "enum",
       "default": "auto",
+      "description": "auto 按北京时间自动切换（07:00-18:59 浅色，其余深色）；也可固定浅色或深色。",
       "choices": [
         "auto",
         "light",
         "dark"
       ],
-      "description": "auto 按北京时间白天/夜晚切换"
+      "section": "卡片与版式",
+      "depends": {
+        "key": "card_enabled",
+        "equals": true
+      },
+      "choice_labels": {
+        "auto": "跟随时间自动",
+        "light": "浅色",
+        "dark": "深色"
+      }
     },
     {
       "key": "card_scale",
-      "label": "卡片渲染倍率",
+      "label": "卡片清晰度倍率",
       "kind": "float",
       "default": 3.0,
+      "description": "卡片截图渲染倍率（1.0-3.0），倍率越高越清晰、图片文件也越大。未单独设置时可沿用 image_scale。",
       "min": 1.0,
       "max": 3.0,
-      "description": "1.0 到 3.0"
+      "section": "卡片与版式",
+      "depends": {
+        "key": "card_enabled",
+        "equals": true
+      },
+      "unit": "倍"
     },
     {
-      "key": "groups",
-      "label": "推送群组",
-      "kind": "list",
-      "default": [],
-      "description": "自动推送启用的群号列表（旧配置；所属平台取 platform 项，建议改用 targets 显式写法）",
-      "advanced": true
-    },
-    {
-      "key": "private_users",
-      "label": "私聊推送对象",
-      "kind": "list",
-      "default": [],
-      "description": "接收推送的私聊用户列表（旧配置；所属平台取 platform 项，建议改用 targets 显式写法）",
-      "advanced": true
-    },
-    {
-      "key": "min_items",
-      "label": "min_items",
-      "kind": "int",
-      "default": 1,
-      "description": "去重后新事件少于这个数就本轮不推，避免只有一条也刷屏。",
-      "advanced": true
-    },
-    {
-      "key": "request_timeout_seconds",
-      "label": "request_timeout_seconds",
-      "kind": "int",
-      "default": 15,
-      "description": "单次请求超时（秒）。",
-      "advanced": true
+      "key": "include_summary",
+      "label": "卡片附带摘要",
+      "kind": "bool",
+      "default": true,
+      "description": "在资讯条目卡片和文本兜底中展示摘要；关闭时只显示标题与信源等简要信息。",
+      "section": "卡片与版式"
     },
     {
       "key": "summary_max_chars",
-      "label": "summary_max_chars",
+      "label": "摘要截断字数",
       "kind": "int",
       "default": 90,
-      "description": "—— 展示 —— 摘要截断长度（按字符计）。",
-      "advanced": true
+      "description": "卡片与文本里每条摘要最多显示的字符数，超出智能截断省略（20-300）。",
+      "min": 20,
+      "max": 300,
+      "section": "卡片与版式",
+      "unit": "字"
     },
     {
       "key": "show_reason",
-      "label": "show_reason",
+      "label": "显示推荐理由",
       "kind": "bool",
       "default": false,
-      "description": "是否展示 AIHOT 的「推荐理由」。它与摘要大多是同一件事换个说法再讲一遍，默认不展示。",
-      "advanced": true
+      "description": "开启后在摘要之外展示 AIHOT「推荐理由」（仅当与摘要内容不同时展示，避免重复）。",
+      "section": "卡片与版式"
     },
     {
       "key": "show_original_link",
-      "label": "show_original_link",
+      "label": "附第三方原文链接",
       "kind": "bool",
       "default": true,
-      "description": "是否附带第三方原文链接（AIHOT 站内阅读页始终保留）。",
-      "advanced": true
-    },
-    {
-      "key": "daily_max_blocks",
-      "label": "daily_max_blocks",
-      "kind": "int",
-      "default": 12,
-      "description": "日报卡片最多展示几条。",
-      "advanced": true
-    },
-    {
-      "key": "period_max_items",
-      "label": "period_max_items",
-      "kind": "int",
-      "default": 18,
-      "description": "周报、月报卡片最多展示几条。各栏目轮流取，不会被头两栏占满。",
-      "advanced": true
-    },
-    {
-      "key": "image_enabled",
-      "label": "image_enabled",
-      "kind": "bool",
-      "default": true,
-      "description": "是否把资讯排版成卡片图。开启时一级推送只发图片，链接由引用卡片后回序号提取； 关掉则发纯文本与可点链接。",
-      "advanced": true
-    },
-    {
-      "key": "image_max_items",
-      "label": "image_max_items",
-      "kind": "int",
-      "default": 10,
-      "description": "卡片图最多展示几条；其余条目可以通过「引用卡片回复 0」一次取全部。",
-      "advanced": true
-    },
-    {
-      "key": "forward_threshold_chars",
-      "label": "forward_threshold_chars",
-      "kind": "int",
-      "default": 500,
-      "description": "提取结果或纯文本兜底超过多少字符时改用合并转发；0 表示永远发纯文本。",
-      "advanced": true
-    },
-    {
-      "key": "forward_node_chars",
-      "label": "forward_node_chars",
-      "kind": "int",
-      "default": 300,
-      "description": "用合并转发时，单个节点的字符软上限。",
-      "advanced": true
-    },
-    {
-      "key": "image_scale",
-      "label": "image_scale",
-      "kind": "float",
-      "default": 3.0,
-      "description": "卡片图渲染倍率（1—4）。",
-      "advanced": true
-    },
-    {
-      "key": "send_interval_seconds",
-      "label": "send_interval_seconds",
-      "kind": "int",
-      "default": 8,
-      "description": "多个群之间的最小与最大发送间隔（秒）。实际间隔在两者之间随机， 避免所有群在同一秒收到推送，也避开 QQ 的风控节奏。",
-      "advanced": true
-    },
-    {
-      "key": "send_interval_max_seconds",
-      "label": "send_interval_max_seconds",
-      "kind": "int",
-      "default": 35,
-      "description": "数值",
-      "advanced": true
+      "description": "在引用卡片提取链接与纯文本兜底中附带第三方原文链接（AIHOT 阅读页链接始终保留）。",
+      "section": "卡片与版式"
     },
     {
       "key": "leaderboard_max_items",
-      "label": "leaderboard_max_items",
+      "label": "榜单展示条数",
       "kind": "int",
       "default": 12,
-      "description": "—— 模型榜 —— /ai模型榜 与 /ai价格榜 单次展示的条数（1—30）。",
-      "advanced": true
+      "description": "!ai模型榜 与 !ai价格榜 单次表格卡片展示的模型条数（1-30）。",
+      "min": 1,
+      "max": 30,
+      "section": "榜单设置",
+      "unit": "条"
     },
     {
       "key": "leaderboard_cache_minutes",
-      "label": "leaderboard_cache_minutes",
+      "label": "榜单缓存时长",
       "kind": "int",
       "default": 30,
-      "description": "模型榜数据的本地缓存时长（分钟）；榜单每天只更新几次，不必每次指令都抓一遍。",
-      "advanced": true
+      "description": "模型榜与价格榜数据的本地缓存分钟数，未过期不重复抓取（榜单每天只更新几次）；填 0 表示每次重新抓取。",
+      "min": 0,
+      "max": 1440,
+      "section": "榜单设置",
+      "unit": "分钟"
     },
     {
-      "key": "realtime_mode",
-      "label": "实时模式",
-      "kind": "string",
-      "default": "selected",
-      "description": "selected 按选定群/人，all 全部",
-      "advanced": true
-    },
-    {
-      "key": "realtime_interval_seconds",
-      "label": "realtime_interval_seconds",
-      "kind": "int",
-      "default": 60,
-      "description": "轮询间隔（秒）。低于 60 秒无意义：AIHOT 的 CDN 缓存就是 60 秒，更密只会拿到同一份副本。 首页使用 ETag；有变化且一页覆盖不完时自动按官方 nextCursor 翻页，再交给持久队列分批推送。",
-      "advanced": true
-    },
-    {
-      "key": "realtime_max_age_minutes",
-      "label": "realtime_max_age_minutes",
-      "kind": "int",
-      "default": 1440,
-      "description": "保鲜期（分钟）：只推官网时间轴上落在此之内的条目。Bot 离线一天再上线时， 不会把这一天的旧闻当成「刚刚发生」补发一遍。",
-      "advanced": true
-    },
-    {
-      "key": "realtime_max_items",
-      "label": "realtime_max_items",
-      "kind": "int",
-      "default": 30,
-      "description": "单次实时推送最多几条，多出来的留到下一轮。",
-      "advanced": true
-    },
-    {
-      "key": "realtime_max_per_hour",
-      "label": "realtime_max_per_hour",
-      "kind": "int",
-      "default": 60,
-      "description": "每个群每小时最多实时推送几次，防止爆发日刷屏。",
-      "advanced": true
-    },
-    {
-      "key": "realtime_quiet_start",
-      "label": "实时静默开始",
-      "kind": "string",
-      "default": "",
-      "description": "静默时段开始时间（留空关闭）",
-      "advanced": true
-    },
-    {
-      "key": "realtime_quiet_end",
-      "label": "实时静默结束",
-      "kind": "string",
-      "default": "",
-      "description": "静默时段结束时间",
-      "advanced": true
-    },
-    {
-      "key": "realtime_muted_groups",
-      "label": "realtime_muted_groups",
-      "kind": "list",
-      "default": [],
-      "description": "只收定时档、不收实时快报的目标。用指令更省事：/ai实时关闭 · /ai实时开启。",
-      "advanced": true
-    },
-    {
-      "key": "realtime_muted_private_users",
-      "label": "realtime_muted_private_users",
-      "kind": "list",
-      "default": [],
-      "description": "列表（JSON 数组）",
-      "advanced": true
+      "key": "resets_enabled",
+      "label": "额度重置自动提醒",
+      "kind": "bool",
+      "default": true,
+      "description": "开启且 AIHOT 已启用时，按设定间隔带 ETag 跟踪 Codex、Claude、Antigravity、Grok Bot、MiniMax 的额度重置事件，有新预告或确认落地时给启用的推送目标发提醒卡片（首次运行只建立基线，不补发历史事件）。",
+      "section": "额度重置提醒"
     },
     {
       "key": "reset_check_minutes",
-      "label": "reset_check_minutes",
+      "label": "重置检查间隔",
       "kind": "int",
       "default": 10,
-      "description": "轮询间隔（分钟）。官方建议每 10 分钟带 ETag 条件请求一次；低于 10 分钟没有新内容。",
-      "advanced": true
+      "description": "每多少分钟检查一次额度重置事件（下限 5 分钟；官方建议 10 分钟，接口带 10 分钟 ETag 缓存）。",
+      "min": 5,
+      "max": 360,
+      "section": "额度重置提醒",
+      "depends": {
+        "key": "resets_enabled",
+        "equals": true
+      },
+      "unit": "分钟"
     },
     {
-      "key": "brief_enabled",
-      "label": "brief_enabled",
-      "kind": "bool",
-      "default": true,
-      "description": "—— 排期（按北京时间）—— 精选速递：一天推几档，时间点可配置多个（HH:MM:SS）。 与实时线跨线去重：实时快报已经送达的事件不再在速递里重复； 关闭实时快报的目标由它承担整点精选补发。",
-      "advanced": true
+      "key": "request_timeout_seconds",
+      "label": "请求超时时间",
+      "kind": "int",
+      "default": 15,
+      "description": "单次 AIHOT 或 RSS HTTP 请求的超时秒数（1-180），超时自动放弃本次请求。兼容旧版默认 15 秒。",
+      "min": 1,
+      "max": 180,
+      "section": "高级设置",
+      "unit": "秒"
     },
     {
-      "key": "brief_times",
-      "label": "快讯时间",
-      "kind": "list",
-      "default": [
-        "12:50:00",
-        "20:10:00"
-      ],
-      "description": "每日快讯触发时间列表（HH:MM:SS）",
-      "advanced": true
-    },
-    {
-      "key": "daily_enabled",
-      "label": "daily_enabled",
-      "kind": "bool",
-      "default": true,
-      "description": "日报：每天一条汇总。",
-      "advanced": true
-    },
-    {
-      "key": "daily_time",
-      "label": "日报时间",
+      "key": "aihot_base",
+      "label": "AIHOT 接口地址",
       "kind": "string",
-      "default": "08:20:00",
-      "description": "日报推送时间",
-      "advanced": true
+      "default": "https://aihot.news",
+      "description": "AIHOT API 与榜单 Markdown 的基础地址，一般保持默认即可。",
+      "section": "高级设置",
+      "placeholder": "https://aihot.news"
     },
     {
-      "key": "weekly_enabled",
-      "label": "weekly_enabled",
+      "key": "dedupe_days",
+      "label": "已推去重天数",
+      "kind": "int",
+      "default": 14,
+      "description": "已推送过的资讯条目记忆天数，防止同一新闻重复推送（1-90 天）。",
+      "min": 1,
+      "max": 90,
+      "section": "高级设置",
+      "unit": "天"
+    },
+    {
+      "key": "fold_same_event",
+      "label": "同事件合并展示",
       "kind": "bool",
       "default": true,
-      "description": "周报：官方每周一 10:00 出刊；任务每天都来看一眼，只有出刊三天内的新刊才推， 同一期只推一次。所以这里是「几点来看」，不是「周几推」。",
-      "advanced": true
+      "description": "把标题高度相似的多篇报道折成一条展示，并标注「另有 N 家信源报道」。",
+      "section": "高级设置"
     },
     {
-      "key": "weekly_time",
-      "label": "周报时间",
-      "kind": "string",
-      "default": "10:40:00",
-      "description": "周报推送时间",
-      "advanced": true
+      "key": "limit",
+      "label": "接口单次拉取条数",
+      "kind": "int",
+      "default": 10,
+      "description": "调用 AIHOT /items 接口时单次拉取的候选条数（1-50），供实时筛选与手动查询使用。",
+      "min": 1,
+      "max": 50,
+      "section": "高级设置",
+      "unit": "条"
     },
     {
-      "key": "monthly_enabled",
-      "label": "monthly_enabled",
-      "kind": "bool",
-      "default": true,
-      "description": "月报：官方每月 1 日 10:30 出刊，规则同周报。",
-      "advanced": true
+      "key": "daily_max_blocks",
+      "label": "日报条数上限",
+      "kind": "int",
+      "default": 12,
+      "description": "日报卡片展示的条目总预算（各栏目轮流均衡选取，超出预算的条目不进卡片，可在页脚提示下引用取链接）。",
+      "min": 1,
+      "max": 60,
+      "section": "高级设置",
+      "unit": "条"
     },
     {
-      "key": "monthly_time",
-      "label": "月报时间",
-      "kind": "string",
-      "default": "10:50:00",
-      "description": "月报推送时间",
-      "advanced": true
+      "key": "period_max_items",
+      "label": "周报/月报条数上限",
+      "kind": "int",
+      "default": 18,
+      "description": "周报与月报卡片的条目预算：各栏目轮流各取一条，一圈一圈取，避免名额被头两个栏目占满。",
+      "min": 1,
+      "max": 80,
+      "section": "高级设置",
+      "unit": "条"
     },
     {
-      "key": "hot_topics_enabled",
-      "label": "hot_topics_enabled",
-      "kind": "bool",
-      "default": true,
-      "description": "热点榜：每天一条 Top 10。",
-      "advanced": true
+      "key": "forward_threshold_chars",
+      "label": "合并转发字数阈值",
+      "kind": "int",
+      "default": 500,
+      "description": "纯文本兜底总字数超过此值时改用合并转发（QQ/微信折叠长文，防刷屏）；填 0 表示始终用分段文本发送。",
+      "min": 0,
+      "max": 20000,
+      "section": "高级设置",
+      "unit": "字"
     },
     {
-      "key": "hot_topics_time",
-      "label": "热点时间",
-      "kind": "string",
-      "default": "21:40:00",
-      "description": "热点话题推送时间",
-      "advanced": true
+      "key": "forward_node_chars",
+      "label": "合并转发单条字数",
+      "kind": "int",
+      "default": 300,
+      "description": "使用合并转发时，每个节点的字符软上限，按条目边界切分到下一个节点。",
+      "min": 80,
+      "max": 2000,
+      "section": "高级设置",
+      "unit": "字"
+    },
+    {
+      "key": "send_interval_seconds",
+      "label": "群发最小间隔",
+      "kind": "int",
+      "default": 8,
+      "description": "多目标依次群发时相邻两次发送之间的随机最小秒数，避免所有群同一秒收到消息触发风控。",
+      "min": 0,
+      "max": 300,
+      "section": "高级设置",
+      "unit": "秒"
+    },
+    {
+      "key": "send_interval_max_seconds",
+      "label": "群发最大间隔",
+      "kind": "int",
+      "default": 35,
+      "description": "多目标依次群发时随机间隔的最大秒数（实际间隔在最小与最大秒数之间随机取值，任务内总等待有上限保护）。",
+      "min": 0,
+      "max": 600,
+      "section": "高级设置",
+      "unit": "秒"
     },
     {
       "key": "group_preferences",
-      "label": "群偏好",
+      "label": "目标默认偏好（表）",
       "kind": "table",
       "default": {},
-      "description": "按群配置的偏好与筛选（表）",
-      "advanced": true
+      "description": "按目标配置的默认偏好表，键为完整目标键（如 red:group:123456）或群号/私聊 ID，每项可含 mode（selected/all）、category、realtime（true/false）、quiet_start、quiet_end。优先级：聊天指令设置的偏好 > 此处 > 全局配置。",
+      "widget": "kv",
+      "section": "高级设置"
     }
   ],
   "subscriptions": [
@@ -729,20 +922,27 @@
       "id": "news_console",
       "title": "资讯工作台",
       "kind": "declarative",
-      "description": "查看推送目标、去重规模与轮询状态，立即抓取或发送摘要",
+      "description": "查看推送目标、去重规模与轮询状态，立即拉取实时资讯或发送摘要",
       "actions": [
         {
           "id": "poll_now",
-          "label": "立即轮询",
+          "label": "立即轮询实时",
           "method": "poll",
-          "confirm": "",
+          "confirm": "确认立即拉取并推送实时资讯到已启用的推送目标？",
           "dangerous": false
         },
         {
           "id": "digest_now",
           "label": "立即发送摘要",
           "method": "digest",
-          "confirm": "",
+          "confirm": "确认立即发送一期资讯摘要到已启用的推送目标？",
+          "dangerous": false
+        },
+        {
+          "id": "run_slot_now",
+          "label": "立即发送定时档",
+          "method": "run_slot_now",
+          "confirm": "确认立即生成并发送所选定时档卡片到推送目标？",
           "dangerous": false
         },
         {
@@ -759,7 +959,7 @@
   "entry": "bin/acumen-ai-news",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "卡片图视觉重构：恢复并升级 V1 M3E 排版（608px 版心、可读字阶、纸张卡面、结构化文档卡）；引用误报修复；独立语义版本 1.1.0",
+  "release_notes": "全场景 M3E 结构化卡片与连续分页（日报/周报/月报栏目卡、热点榜、模型与价格表格卡、重置状态卡）；定时排期、实时过滤与版式配置全部接通；微信目标智能识别与推送目标配置单源管理。",
   "provides": [
     "news.items"
   ],

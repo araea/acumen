@@ -473,7 +473,7 @@ pub fn valid_target(target: &str) -> bool {
 
 pub fn base_url(raw: &str) -> anyhow::Result<String> {
     let trimmed = raw.trim().trim_end_matches('/');
-    let allow_http = std::env::var("ACUMEN2_ALLOW_PRIVATE_HTTP").ok().as_deref() == Some("1");
+    let allow_http = std::env::var("ACUMEN_ALLOW_PRIVATE_HTTP").or_else(|_| std::env::var("ACUMEN2_ALLOW_PRIVATE_HTTP")).ok().as_deref() == Some("1");
     let scheme = if trimmed.starts_with("https://") {
         "https://"
     } else if allow_http && trimmed.starts_with("http://") {

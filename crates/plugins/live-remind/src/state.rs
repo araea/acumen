@@ -8,6 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const TICK_SECONDS: u64 = 15;
 pub const MIN_POLL_SECONDS: u64 = 30;
 
+pub fn now_millis() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
 pub fn now_secs() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
@@ -57,19 +61,6 @@ pub async fn save_state(ctx: &PluginContext, state: &State) {
     }
 }
 
-pub async fn effective_config(ctx: &PluginContext) -> Config {
-    let mut base = ctx.config();
-    if let Ok(Some(Value::Object(settings))) = ctx.kv_get("settings").await {
-        if let Some(obj) = base.as_object_mut() {
-            for key in ["enabled", "poll_seconds", "phone_notifications", "targets", "start_text", "end_text", "api_base"] {
-                if let Some(value) = settings.get(key) {
-                    obj.insert(key.to_string(), value.clone());
-                }
-            }
-        }
-    }
-    Config::from_value(&base)
-}
 
 pub fn unique_rids(cfg: &Config) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();

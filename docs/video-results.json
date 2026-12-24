@@ -1,0 +1,267 @@
+{
+  "results": [
+    {
+      "name": "config.production_schema_valid",
+      "ok": true,
+      "detail": "{'errors': [], 'enabled': True, 'max_size_mb': 80}"
+    },
+    {
+      "name": "config.secret_redacted",
+      "ok": true,
+      "detail": "********"
+    },
+    {
+      "name": "config.v1_keys_present",
+      "ok": true,
+      "detail": "['allow_fake_ip_dns', 'cookie', 'enabled', 'interval_max_seconds', 'interval_min_seconds', 'max_duration_seconds', 'max_size_mb', 'max_videos_per_message', 'platforms', 'prefer_quality', 'send', 'timeout_seconds']"
+    },
+    {
+      "name": "config.max_size_schema_accepts_v1",
+      "ok": true,
+      "detail": "{'advanced': False, 'choices': [], 'default': 80, 'description': '单条成品大小上限（MB，1–2048）；实际下发按宿主单文件上限 64 MiB 裁剪', 'key': 'max_size_mb', 'kind': 'int', 'label': '体积上限 (MB)', 'max': 2048.0, 'min': 1.0, 'required': False, 'scope': ''}"
+    },
+    {
+      "name": "bili.dash_delivers",
+      "ok": true,
+      "detail": "{'channel': {'id': 'g-dash', 'type': 0}, 'channel_id': 'g-dash', 'content': '<video src=\"internal:red/bot-1/_tmp/up-1\" name=\"DASH测试.mp4\"/>', 'created_at': 1798111466195, 'group_id': 'g-dash', 'guild': {'id': 'g-dash'}, 'id': 'out-1', 'message_type': 'group', 'params': {'channel_id': 'g-dash', 'content': '<video src=\"internal:red/bot-1/_tmp/up-1\" name=\"DASH测试.mp4\"/>', 'group_id': 'g-dash', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 'timesta"
+    },
+    {
+      "name": "bili.dash_picks_fitting_stream",
+      "ok": true,
+      "detail": "{'/bili32.m4s': 1, '/bili-audio.m4s': 1}"
+    },
+    {
+      "name": "bili.cookie_sent_to_api",
+      "ok": true,
+      "detail": "['SESSDATA=testsecretcookie; buvid3=bvtest']"
+    },
+    {
+      "name": "bili.dash_jobs_done",
+      "ok": true,
+      "detail": "{'jobs': [{'actor': {'call_chain': ['event:red:bot-1:1:message-created:dash-1:mock-11063-1798111463538'], 'channel_id': 'g-dash', 'group_id': 'g-dash', 'login_id': 'red:bot-1', 'on_behalf_of': None, 'platform': 'red', 'user_id': 'u1'}, 'adapter': 'satori-qq', 'allowed_targets': [], 'attempts': 1, 'call_chain': ['event:red:bot-1:1:message-created:dash-1:mock-11063-1798111463538'], 'channel_id': 'g-dash', 'created_at': 1798111466012, 'deadline_at': 1798111706012, 'dedupe_key': 'video_parse|evt:red"
+    },
+    {
+      "name": "bili.direct_segments_deliver",
+      "ok": true,
+      "detail": "{'channel': {'id': 'g-direct', 'type': 0}, 'channel_id': 'g-direct', 'content': '<video src=\"internal:red/bot-1/_tmp/up-2\" name=\"直链测试.mp4\"/>', 'created_at': 1798111466334, 'group_id': 'g-direct', 'guild': {'id': 'g-direct'}, 'id': 'out-2', 'message_type': 'group', 'params': {'channel_id': 'g-direct', 'content': '<video src=\"internal:red/bot-1/_tmp/up-2\" name=\"直链测试.mp4\"/>', 'group_id': 'g-direct', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', "
+    },
+    {
+      "name": "bili.direct_mirror_fallback",
+      "ok": true,
+      "detail": "{'/x/web-interface/view': 2, '/x/player/playurl': 3, '/bili32.m4s': 1, '/bili-audio.m4s': 1, '/seg1-fail.bin': 1, '/seg1.bin': 1, '/seg2.bin': 1}"
+    },
+    {
+      "name": "bili.page2_uses_second_cid",
+      "ok": true,
+      "detail": "{\n  \"takes\": [\n    {\n      \"target_id\": \"g:g-dash\",\n      \"requester\": \"u1\",\n      \"video\": \"bilibili:BV1DASH00001:101\",\n      \"created_ts\": 1798111466\n    },\n    {\n      \"target_id\": \"g:g-direct\",\n      \"requester\": \"u2\",\n      \"video\": \"bilibili:BV1DIRECT001:202\",\n      \"created_ts\": 1798111466\n    }\n  ]\n}"
+    },
+    {
+      "name": "bili.bangumi_ep_delivers",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-ep', 'type': 0}, 'channel_id': 'g-ep', 'content': '<video src=\"internal:red/bot-1/_tmp/up-3\" name=\"测试番剧 第1话 第一集.mp4\"/>', 'created_at': 1798111466477, 'group_id': 'g-ep', 'guild': {'id': 'g-ep'}, 'id': 'out-3', 'message_type': 'group', 'params': {'channel_id': 'g-ep', 'content': '<video src=\"internal:red/bot-1/_tmp/up-3\" name=\"测试番剧 第1话 第一集.mp4\"/>', 'group_id': 'g-ep', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 'timest"
+    },
+    {
+      "name": "bili.bangumi_season_delivers",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-ss', 'type': 0}, 'channel_id': 'g-ss', 'content': '<video src=\"internal:red/bot-1/_tmp/up-4\" name=\"测试番剧 第1话 第一集.mp4\"/>', 'created_at': 1798111466613, 'group_id': 'g-ss', 'guild': {'id': 'g-ss'}, 'id': 'out-4', 'message_type': 'group', 'params': {'channel_id': 'g-ss', 'content': '<video src=\"internal:red/bot-1/_tmp/up-4\" name=\"测试番剧 第1话 第一集.mp4\"/>', 'group_id': 'g-ss', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 'timest"
+    },
+    {
+      "name": "bili.paid_and_huge_rejected_without_ytdlp",
+      "ok": true,
+      "detail": "{'paid': [], 'huge': [], 'yt': (0, 0)}"
+    },
+    {
+      "name": "bili.412_falls_back_to_ytdlp",
+      "ok": true,
+      "detail": "[{'argv': ['--ignore-config', '--no-plugin-dirs', '--no-cache-dir', '--no-update', '--no-playlist', '--playlist-items', '1', '--no-progress', '--no-warnings', '--no-continue', '--use-extractors', 'Bilibili', '--proxy', 'http://video:9a04af733b0f4d8ffbbace888a5c3428@127.0.0.1:43731', '--downloader', 'native', '--hls-prefer-native', '--downloader-args', 'ffmpeg_i:-protocol_whitelist file,pipe', '--abort-on-unavailable-fragments', '--socket-timeout', '12', '--retries', '1', '--fragment-retries', '1"
+    },
+    {
+      "name": "ytdlp.local_proxy_and_extractor",
+      "ok": true,
+      "detail": "['--ignore-config', '--no-plugin-dirs', '--no-cache-dir', '--no-update', '--no-playlist', '--playlist-items', '1', '--no-progress', '--no-warnings', '--no-continue', '--use-extractors', 'Bilibili']"
+    },
+    {
+      "name": "ytdlp.no_cookie_or_env_leak",
+      "ok": true,
+      "detail": "{'argv': ['--ignore-config', '--no-plugin-dirs', '--no-cache-dir', '--no-update', '--no-playlist', '--playlist-items', '1', '--no-progress', '--no-warnings', '--no-continue', '--use-extractors', 'Bilibili', '--proxy', 'http://video:9a04af733b0f4d8ffbbace888a5c3428@127.0.0.1:43731', '--downloader', 'native', '--hls-prefer-native', '--downloader-args', 'ffmpeg_i:-protocol_whitelist file,pipe', '--abort-on-unavailable-fragments', '--socket-timeout', '12', '--retries', '1', '--fragment-retries', '1'"
+    },
+    {
+      "name": "douyin.short_native_delivers",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-dy', 'type': 0}, 'channel_id': 'g-dy', 'content': '<video src=\"internal:red/bot-1/_tmp/up-6\" name=\"抖音短视频.mp4\"/>', 'created_at': 1798111467580, 'group_id': 'g-dy', 'guild': {'id': 'g-dy'}, 'id': 'out-6', 'message_type': 'group', 'params': {'channel_id': 'g-dy', 'content': '<video src=\"internal:red/bot-1/_tmp/up-6\" name=\"抖音短视频.mp4\"/>', 'group_id': 'g-dy', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 'timestamp': 17981114"
+    },
+    {
+      "name": "douyin.fallback_ytdlp",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-dy2', 'type': 0}, 'channel_id': 'g-dy2', 'content': '<video src=\"internal:red/bot-1/_tmp/up-7\" name=\"测试视频.mp4\"/>', 'created_at': 1798111467718, 'group_id': 'g-dy2', 'guild': {'id': 'g-dy2'}, 'id': 'out-7', 'message_type': 'group', 'params': {'channel_id': 'g-dy2', 'content': '<video src=\"internal:red/bot-1/_tmp/up-7\" name=\"测试视频.mp4\"/>', 'group_id': 'g-dy2', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 'timestamp': 1798"
+    },
+    {
+      "name": "kuaishou.native_delivers",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-ks', 'type': 0}, 'channel_id': 'g-ks', 'content': '<video src=\"internal:red/bot-1/_tmp/up-8\" name=\"快手视频.mp4\"/>', 'created_at': 1798111467804, 'group_id': 'g-ks', 'guild': {'id': 'g-ks'}, 'id': 'out-8', 'message_type': 'group', 'params': {'channel_id': 'g-ks', 'content': '<video src=\"internal:red/bot-1/_tmp/up-8\" name=\"快手视频.mp4\"/>', 'group_id': 'g-ks', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 'timestamp': 1798111467"
+    },
+    {
+      "name": "ytdlp.youtube_delivers",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-yt', 'type': 0}, 'channel_id': 'g-yt', 'content': '<video src=\"internal:red/bot-1/_tmp/up-9\" name=\"测试视频.mp4\"/>', 'created_at': 1798111467887, 'group_id': 'g-yt', 'guild': {'id': 'g-yt'}, 'id': 'out-9', 'message_type': 'group', 'params': {'channel_id': 'g-yt', 'content': '<video src=\"internal:red/bot-1/_tmp/up-9\" name=\"测试视频.mp4\"/>', 'group_id': 'g-yt', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 'timestamp': 1798111467"
+    },
+    {
+      "name": "card.hidden_video_link_delivers",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-card', 'type': 0}, 'channel_id': 'g-card', 'content': '<video src=\"internal:red/bot-1/_tmp/up-10\" name=\"卡片测试.mp4\"/>', 'created_at': 1798111468020, 'group_id': 'g-card', 'guild': {'id': 'g-card'}, 'id': 'out-10', 'message_type': 'group', 'params': {'channel_id': 'g-card', 'content': '<video src=\"internal:red/bot-1/_tmp/up-10\" name=\"卡片测试.mp4\"/>', 'group_id': 'g-card', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 'timesta"
+    },
+    {
+      "name": "card.miniapp_xml_escaped_delivers",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-card-mini', 'type': 0}, 'channel_id': 'g-card-mini', 'content': '<video src=\"internal:red/bot-1/_tmp/up-11\" name=\"小程序卡片测试.mp4\"/>', 'created_at': 1798111468163, 'group_id': 'g-card-mini', 'guild': {'id': 'g-card-mini'}, 'id': 'out-11', 'message_type': 'group', 'params': {'channel_id': 'g-card-mini', 'content': '<video src=\"internal:red/bot-1/_tmp/up-11\" name=\"小程序卡片测试.mp4\"/>', 'group_id': 'g-card-mini', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform':"
+    },
+    {
+      "name": "card.miniapp_not_screenshotted",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "card.news_jump_url_delivers",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-card-news', 'type': 0}, 'channel_id': 'g-card-news', 'content': '<video src=\"internal:red/bot-1/_tmp/up-12\" name=\"分享卡新闻测试.mp4\"/>', 'created_at': 1798111468884, 'group_id': 'g-card-news', 'guild': {'id': 'g-card-news'}, 'id': 'out-12', 'message_type': 'group', 'params': {'channel_id': 'g-card-news', 'content': '<video src=\"internal:red/bot-1/_tmp/up-12\" name=\"分享卡新闻测试.mp4\"/>', 'group_id': 'g-card-news', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform':"
+    },
+    {
+      "name": "links.bare_short_link_delivers",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-bare', 'type': 0}, 'channel_id': 'g-bare', 'content': '<video src=\"internal:red/bot-1/_tmp/up-13\" name=\"裸域名短链测试.mp4\"/>', 'created_at': 1798111468997, 'group_id': 'g-bare', 'guild': {'id': 'g-bare'}, 'id': 'out-13', 'message_type': 'group', 'params': {'channel_id': 'g-bare', 'content': '<video src=\"internal:red/bot-1/_tmp/up-13\" name=\"裸域名短链测试.mp4\"/>', 'group_id': 'g-bare', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 't"
+    },
+    {
+      "name": "links.multiple_in_one_message",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-multi', 'type': 0}, 'channel_id': 'g-multi', 'content': '<video src=\"internal:red/bot-1/_tmp/up-14\" name=\"多链接一.mp4\"/>', 'created_at': 1798111469145, 'group_id': 'g-multi', 'guild': {'id': 'g-multi'}, 'id': 'out-14', 'message_type': 'group', 'params': {'channel_id': 'g-multi', 'content': '<video src=\"internal:red/bot-1/_tmp/up-14\" name=\"多链接一.mp4\"/>', 'group_id': 'g-multi', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 't"
+    },
+    {
+      "name": "links.quoted_message_delivers",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-quote', 'type': 0}, 'channel_id': 'g-quote', 'content': '<video src=\"internal:red/bot-1/_tmp/up-17\" name=\"引用卡片测试.mp4\"/>', 'created_at': 1798111469542, 'group_id': 'g-quote', 'guild': {'id': 'g-quote'}, 'id': 'out-17', 'message_type': 'group', 'params': {'channel_id': 'g-quote', 'content': '<video src=\"internal:red/bot-1/_tmp/up-17\" name=\"引用卡片测试.mp4\"/>', 'group_id': 'g-quote', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1'"
+    },
+    {
+      "name": "forward.native_delivers",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-forward', 'type': 0}, 'channel_id': 'g-forward', 'content': '<video src=\"internal:red/bot-1/_tmp/up-18\" name=\"转发内核测试.mp4\"/>', 'created_at': 1798111469684, 'group_id': 'g-forward', 'guild': {'id': 'g-forward'}, 'id': 'out-18', 'message_type': 'group', 'params': {'channel_id': 'g-forward', 'content': '<video src=\"internal:red/bot-1/_tmp/up-18\" name=\"转发内核测试.mp4\"/>', 'group_id': 'g-forward', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_"
+    },
+    {
+      "name": "forward.resid_fallback_delivers",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-forward2', 'type': 0}, 'channel_id': 'g-forward2', 'content': '<video src=\"internal:red/bot-1/_tmp/up-19\" name=\"转发兜底测试.mp4\"/>', 'created_at': 1798111469829, 'group_id': 'g-forward2', 'guild': {'id': 'g-forward2'}, 'id': 'out-19', 'message_type': 'group', 'params': {'channel_id': 'g-forward2', 'content': '<video src=\"internal:red/bot-1/_tmp/up-19\" name=\"转发兜底测试.mp4\"/>', 'group_id': 'g-forward2', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', "
+    },
+    {
+      "name": "webshot.bilibili_link_not_screenshotted",
+      "ok": true,
+      "detail": "{'outbox': [{'channel': {'id': 'g-bili-web', 'type': 0}, 'channel_id': 'g-bili-web', 'content': '<video src=\"internal:red/bot-1/_tmp/up-20\" name=\"发送一.mp4\"/>', 'created_at': 1798111469963, 'group_id': 'g-bili-web', 'guild': {'id': 'g-bili-web'}, 'id': 'out-20', 'message_type': 'group', 'params': {'channel_id': 'g-bili-web', 'content': '<video src=\"internal:red/bot-1/_tmp/up-20\" name=\"发送一.mp4\"/>', 'group_id': 'g-bili-web', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'r"
+    },
+    {
+      "name": "webshot.manual_bilibili_hands_off",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-web-man', 'type': 0}, 'channel_id': 'g-web-man', 'content': '截图失败：视频站链接由视频解析插件接', 'created_at': 1798111471023, 'group_id': 'g-web-man', 'guild': {'id': 'g-web-man'}, 'id': 'out-21', 'message_type': 'group', 'params': {'channel_id': 'g-web-man', 'content': '截图失败：视频站链接由视频解析插件接', 'group_id': 'g-web-man', 'message': [{'data': {'text': '截图失败：视频站链接由视频解析插件接'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': 'web-man-1', 'user_id': None}, 'platform': 'red', 'self_id': 'bot-"
+    },
+    {
+      "name": "bili.short_cache_both_deliver",
+      "ok": true,
+      "detail": "{'c1': [{'channel': {'id': 'g-cache1', 'type': 0}, 'channel_id': 'g-cache1', 'content': '<video src=\"internal:red/bot-1/_tmp/up-21\" name=\"短链缓存.mp4\"/>', 'created_at': 1798111471142, 'group_id': 'g-cache1', 'guild': {'id': 'g-cache1'}, 'id': 'out-22', 'message_type': 'group', 'params': {'channel_id': 'g-cache1', 'content': '<video src=\"internal:red/bot-1/_tmp/up-21\" name=\"短链缓存.mp4\"/>', 'group_id': 'g-cache1', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id'"
+    },
+    {
+      "name": "bili.short_cache_follow_once",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "bili.av_bv_alias_deduped",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-alias', 'type': 0}, 'channel_id': 'g-alias', 'content': '<video src=\"internal:red/bot-1/_tmp/up-23\" name=\"别名归一.mp4\"/>', 'created_at': 1798111471353, 'group_id': 'g-alias', 'guild': {'id': 'g-alias'}, 'id': 'out-24', 'message_type': 'group', 'params': {'channel_id': 'g-alias', 'content': '<video src=\"internal:red/bot-1/_tmp/up-23\" name=\"别名归一.mp4\"/>', 'group_id': 'g-alias', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 't"
+    },
+    {
+      "name": "bili.av_bv_alias_key_uses_bvid_cid",
+      "ok": true,
+      "detail": "{\n  \"takes\": [\n    {\n      \"target_id\": \"g:g-dash\",\n      \"requester\": \"u1\",\n      \"video\": \"bilibili:BV1DASH00001:101\",\n      \"created_ts\": 1798111466\n    },\n    {\n      \"target_id\": \"g:g-direct\",\n      \"requester\": \"u2\",\n      \"video\": \"bilibili:BV1DIRECT001:202\",\n      \"created_ts\": 1798111466\n    },\n    {\n      \"target_id\": \"g:g-ep\",\n      \"requester\": \"u3\",\n      \"video\": \"bilibili:ep323085:303\",\n      \"created_ts\": 1798111466\n    },\n    {\n      \"target_id\": \"g:g-ss\",\n      \"requester\": \"u4"
+    },
+    {
+      "name": "send.file_mode",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-file', 'type': 0}, 'channel_id': 'g-file', 'content': '<file src=\"internal:red/bot-1/_tmp/up-24\" name=\"发送二.mp4\"/>', 'created_at': 1798111472782, 'group_id': 'g-file', 'guild': {'id': 'g-file'}, 'id': 'out-25', 'message_type': 'group', 'params': {'channel_id': 'g-file', 'content': '<file src=\"internal:red/bot-1/_tmp/up-24\" name=\"发送二.mp4\"/>', 'group_id': 'g-file', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 'timestamp':"
+    },
+    {
+      "name": "send.both_mode_two_legs",
+      "ok": true,
+      "detail": "['<video src=\"internal:red/bot-1/_tmp/up-25\" name=\"发送三.mp4\"/>', '<file src=\"internal:red/bot-1/_tmp/up-26\" name=\"发送三.mp4\"/>']"
+    },
+    {
+      "name": "config.max_duration_rejects",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "bili.anon_fingerprint_used",
+      "ok": true,
+      "detail": "{'hits': 1, 'cookies': ['buvid3=anon3; buvid4=anon4'], 'outbox': [{'channel': {'id': 'g-anon', 'type': 0}, 'channel_id': 'g-anon', 'content': '<video src=\"internal:red/bot-1/_tmp/up-27\" name=\"匿名指纹.mp4\"/>', 'created_at': 1798111474661, 'group_id': 'g-anon', 'guild': {'id': 'g-anon'}, 'id': 'out-28', 'message_type': 'group', 'params': {'channel_id': 'g-anon', 'content': '<video src=\"internal:red/bot-1/_tmp/up-27\" name=\"匿名指纹.mp4\"/>', 'group_id': 'g-anon', 'message_type': 'group', 'reply_to': None, "
+    },
+    {
+      "name": "ytdlp.oversized_rejected",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "manual.command_bypasses_platforms",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-manual', 'type': 0}, 'channel_id': 'g-manual', 'content': '<video src=\"internal:red/bot-1/_tmp/up-28\" name=\"测试视频.mp4\"/>', 'created_at': 1798111476241, 'group_id': 'g-manual', 'guild': {'id': 'g-manual'}, 'id': 'out-29', 'message_type': 'group', 'params': {'channel_id': 'g-manual', 'content': '<video src=\"internal:red/bot-1/_tmp/up-28\" name=\"测试视频.mp4\"/>', 'group_id': 'g-manual', 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-"
+    },
+    {
+      "name": "manual.invalid_route_hint",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-manual-bad', 'type': 0}, 'channel_id': 'g-manual-bad', 'content': '用法：取片 <视频作品链接>\\n也可以引用一条包含视频链接的消息；当前链接不在支持的作品页/分享短链范围。', 'created_at': 1798111476274, 'group_id': 'g-manual-bad', 'guild': {'id': 'g-manual-bad'}, 'id': 'out-30', 'message_type': 'group', 'params': {'channel_id': 'g-manual-bad', 'content': '用法：取片 <视频作品链接>\\n也可以引用一条包含视频链接的消息；当前链接不在支持的作品页/分享短链范围。', 'group_id': 'g-manual-bad', 'message': [{'data': {'text': '用法：取片 <视频作品链接>\\n也可以引用一条包含视频链接的消息；当前链接不在支持的作品页/分享短链范围。'}"
+    },
+    {
+      "name": "jobs.all_idle",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "name": "jobs.scratch_cleaned",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "privacy.no_cookie_in_logs",
+      "ok": true,
+      "detail": "式限制的视频\n1798111475 job job-3288a467ab30364b done in 73 ms\n1798111475 config updated in place\n1798111476 info: 已取片：youtube:abcdefghijk（64×64 · 0.0 MiB）\n1798111476 job job-047aca2257786f3d done in 78 ms\n"
+    },
+    {
+      "name": "logs.silent_no_cdn_or_file_urls",
+      "ok": true,
+      "detail": "62101b60b86 done in 130 ms\n1798111474 config updated in place\n1798111475 warn: youtube 取片失败：没有符合体积与格式限制的视频\n1798111475 job job-3288a467ab30364b done in 73 ms\n1798111475 config updated in place\n1798111476 info: 已取片：youtube:abcdefghijk（64×64 · 0.0 MiB）\n1798111476 job job-047aca2257786f3d done in 78 ms\n"
+    },
+    {
+      "name": "state.records_takes",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "hits": {
+    "/x/web-interface/view": 23,
+    "/x/player/playurl": 22,
+    "/bili32.m4s": 1,
+    "/bili-audio.m4s": 1,
+    "/seg1-fail.bin": 1,
+    "/seg1.bin": 1,
+    "/seg2.bin": 1,
+    "/pgc/view/web/season": 2,
+    "/pgc/player/web/playurl": 2,
+    "/real.mp4": 19,
+    "/abc/": 1,
+    "/video/123456789": 1,
+    "/dy.mp4": 1,
+    "/video/987654321": 1,
+    "/short-video/3xabc": 1,
+    "/ks.mp4": 1,
+    "/bare1": 1,
+    "/video/BV1BARE00001": 1,
+    "/6VRU27s": 1,
+    "/video/BV1CACHE0001": 1,
+    "/x/frontend/finger/spi": 1
+  }
+}

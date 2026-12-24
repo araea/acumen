@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "wordcloud",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "display_name": "词云",
-  "summary": "按本群、跨群或某个人与时间范围读聊天记录，中文分词后生成 M3E 配色词云图",
+  "summary": "按群、时间和关键词范围生成词云图",
   "tagline": "把群聊话题长成一张词云",
   "section": "data",
   "rank": 45,

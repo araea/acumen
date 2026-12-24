@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "welcome",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "display_name": "入群欢迎",
-  "summary": "新成员入群自动发送欢迎语并可选择入群验证，退群发送送别语，支持指令修改文案与验证设置",
+  "summary": "新成员入群自动发送欢迎语（支持候选文案、图库配图与按群自定义）和入群验证，退群发送送别语，支持指令修改文案与验证设置",
   "tagline": "进群欢迎与入群验证",
   "section": "chat",
   "rank": 40,
@@ -21,10 +21,16 @@
       "args": "[预览|设置欢迎语 <内容>|设置验证 <问题>|<答案>|关闭验证]",
       "note": "查看或修改入群欢迎与验证设置",
       "scope": "any",
-      "prefix": true
+      "prefix": true,
+      "examples": [
+        "!欢迎 预览",
+        "!欢迎 设置欢迎语 欢迎 {name} 进群～",
+        "!欢迎 设置验证 本群密码|知微"
+      ],
+      "detail": "修改类指令会直接写入插件配置并立即生效；查看与预览可直接使用。"
     }
   ],
-  "help_text": "配置欢迎语、送别语与入群验证；发「欢迎 预览」预览欢迎语，发「欢迎 设置欢迎语 ...」修改欢迎语，发「欢迎 设置验证 问题|答案」开启入群验证，发「欢迎 关闭验证」关闭验证。",
+  "help_text": "配置欢迎语、送别语与入群验证，可在上方「入群欢迎配图」上传并点选欢迎图片，保存后生效；进群自动发欢迎语和配图，退群发送送别语。发「欢迎 预览」预览欢迎语，「欢迎 设置欢迎语 ...」改默认欢迎语，「欢迎 设置验证 问题|答案」开启验证，「欢迎 关闭验证」关闭验证。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -46,6 +52,8 @@
   },
   "permissions": [
     "send_message",
+    "send_file",
+    "network",
     "kv",
     "matcher",
     "log"
@@ -58,115 +66,116 @@
   "requires": [],
   "config": [
     {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "section": "基本",
+      "description": "开启入群欢迎、退群送别与入群验证"
+    },
+    {
       "key": "welcome_text",
-      "label": "欢迎语",
+      "label": "默认欢迎语",
       "kind": "string",
       "default": "欢迎 {name} 加入本群！",
-      "description": "新成员入群时发送的文字，可用 {name}、{user_id}、{group_id}"
+      "section": "入群欢迎",
+      "description": "新成员入群时的默认欢迎文字（上方 phrases 非空或当前群自定义 text 时优先用那些）；支持 {name}、{at}、{user_id}、{group} 占位符，留空不发文字"
+    },
+    {
+      "key": "phrases",
+      "label": "欢迎语候选",
+      "kind": "list",
+      "default": [],
+      "section": "入群欢迎",
+      "placeholder": "[\"欢迎 {name} 进群～\", \"新来的 {name} 打个招呼吧\"]",
+      "description": "欢迎语候选列表（字符串数组）：非空时每次入群随机选一条作为欢迎语，替代默认欢迎语；留空则用默认欢迎语"
+    },
+    {
+      "key": "join",
+      "label": "入群配图（图库）",
+      "kind": "table",
+      "default": {
+        "images": [],
+        "image_enabled": true
+      },
+      "section": "入群欢迎",
+      "description": "入群配图设置：images 为已选配图列表（推荐直接用上方「入群欢迎配图」上传或点选，会自动写入这里，不要手改格式），image_enabled 控制是否发配图；入群时随机挑一张发到该群"
     },
     {
       "key": "farewell_text",
       "label": "送别语",
       "kind": "string",
       "default": "{name} 已退出本群。",
-      "description": "成员退群时发送的文字，留空则不发送"
+      "section": "退群送别",
+      "description": "成员退群或被移出时发送的送别文字，支持 {name}、{user_id}、{group}；留空则不发送"
     },
     {
       "key": "verify_enabled",
       "label": "启用入群验证",
       "kind": "bool",
       "default": false,
-      "description": "新成员入群后要求回答验证问题"
+      "section": "入群验证",
+      "description": "新成员入群后发送验证问题，并要求限时回答正确答案"
     },
     {
       "key": "verify_question",
       "label": "验证问题",
       "kind": "string",
       "default": "请回答验证问题",
-      "description": "入群验证时发送的问题"
+      "section": "入群验证",
+      "depends": {
+        "key": "verify_enabled",
+        "equals": true
+      },
+      "description": "入群验证时发送的问题文本"
     },
     {
       "key": "verify_answer",
       "label": "验证答案",
       "kind": "string",
       "default": "",
-      "description": "新成员必须回答正确的答案"
+      "section": "入群验证",
+      "depends": {
+        "key": "verify_enabled",
+        "equals": true
+      },
+      "description": "新成员必须答出的正确答案（忽略大小写、需完全一致）；留空则不发起验证"
     },
     {
       "key": "verify_timeout_seconds",
-      "label": "验证超时（秒）",
+      "label": "验证超时时间",
       "kind": "int",
       "default": 60,
       "min": 5,
-      "max": 3600,
-      "description": "等待答案的最长时间"
-    },
-    {
-      "key": "enabled",
-      "label": "enabled",
-      "kind": "bool",
-      "default": true,
-      "description": "开关",
-      "advanced": true
-    },
-    {
-      "key": "join",
-      "label": "入群欢迎",
-      "kind": "table",
-      "default": {},
-      "description": "入群欢迎文案、图片与撤回（表）",
-      "advanced": true
-    },
-    {
-      "key": "leave",
-      "label": "离群提示",
-      "kind": "table",
-      "default": {},
-      "description": "退群/被踢提示与撤回（表）",
-      "advanced": true
-    },
-    {
-      "key": "verify",
-      "label": "入群验证",
-      "kind": "table",
-      "default": {},
-      "description": "验证方式、题库、超时与处罚（表）",
-      "advanced": true
-    },
-    {
-      "key": "approve",
-      "label": "入群审批",
-      "kind": "table",
-      "default": {},
-      "description": "加群申请自动审批关键词与拒绝文案（表）",
-      "advanced": true
-    },
-    {
-      "key": "custom",
-      "label": "自定义规则",
-      "kind": "table",
-      "default": {},
-      "description": "自定义入群规则（表）",
-      "advanced": true
-    },
-    {
-      "key": "phrases",
-      "label": "文案语料",
-      "kind": "table",
-      "default": {},
-      "description": "验证题目、问候语与处罚提示（表）",
-      "advanced": true
+      "max": 300,
+      "unit": "秒",
+      "section": "入群验证",
+      "depends": {
+        "key": "verify_enabled",
+        "equals": true
+      },
+      "description": "等待答案的最长时间（5–300 秒），超时提示联系管理员"
     },
     {
       "key": "groups",
-      "label": "生效群组",
+      "label": "按群自定义",
       "kind": "table",
+      "widget": "kv",
       "default": {},
-      "description": "入群流程生效群列表（表）",
-      "advanced": true
+      "section": "按群覆盖",
+      "placeholder": "{\"123456\": {\"text\": \"欢迎 {name}～\", \"image\": true}}",
+      "description": "按群号覆盖入群设置，例如 {\"123456\": {\"text\": \"欢迎 {name}～\", \"image\": true}, \"654321\": {\"enabled\": false}}；text 覆盖该群欢迎语（空串表示该群不发文字），image 覆盖该群是否发配图，enabled=false 关闭该群欢迎与送别；未写的子键沿用全局"
     }
   ],
   "subscriptions": [
+    {
+      "hook": "init",
+      "topics": [
+        "init"
+      ],
+      "priority": 50,
+      "filter": {}
+    },
     {
       "hook": "pipeline",
       "topics": [
@@ -191,7 +200,7 @@
       "id": "welcome_console",
       "title": "入群欢迎",
       "kind": "declarative",
-      "description": "查看欢迎语、送别语与入群验证设置，预览欢迎文案",
+      "description": "查看当前欢迎语、送别语、配图与入群验证状态，预览默认欢迎文案",
       "actions": [
         {
           "id": "preview",
@@ -207,6 +216,6 @@
   "entry": "bin/acumen-welcome",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 入群欢迎与入群验证迁移包；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）",
+  "release_notes": "配置统一以 config.toml 为准，移除 KV settings 覆盖，指令修改经宿主配置接口持久化并热生效；接通图库配图（读取入群配图 images 并通过 send_file 真实发出图片）、phrases 候选欢迎语与 groups 按群覆盖；清理未实现的审批/自定义等死表并修正验证超时上限。",
   "version_epoch": 1
 }

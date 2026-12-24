@@ -17,7 +17,7 @@ pub struct WorldState {
 }
 
 pub fn now() -> chrono::DateTime<FixedOffset> {
-    if let Ok(raw) = std::env::var("ACUMEN2_AMBIENT_NOW") {
+    if let Ok(raw) = std::env::var("ACUMEN_AMBIENT_NOW").or_else(|_| std::env::var("ACUMEN2_AMBIENT_NOW")) {
         if let Ok(ts) = raw.trim().parse::<i64>() {
             if let Some(dt) = chrono::DateTime::from_timestamp(ts, 0) {
                 return dt.with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap());

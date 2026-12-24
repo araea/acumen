@@ -337,7 +337,7 @@ pub(crate) fn install_bytes_inner(
             ));
         }
     }
-    let fast_sync = std::env::var("ACUMEN2_FAST_INSTALL").ok().as_deref() == Some("1");
+    let fast_sync = crate::util::env_var("ACUMEN_FAST_INSTALL").ok().as_deref() == Some("1");
     let staging = instance.packages_dir().join(format!(".staging-{}-{}", manifest.id, crate::util::random_hex(4)));
     let _ = std::fs::remove_dir_all(&staging);
     ensure_dir(&staging).map_err(|e| format!("create staging: {e}"))?;

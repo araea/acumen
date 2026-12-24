@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "lurker",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "display_name": "潜水清理",
   "summary": "查群成员多久没说话，生成带序号名单；管理员确认后分批提醒与移出，支持豁免、自动化与持久化记录",
   "tagline": "按群规清理长期潜水成员",
@@ -23,7 +23,14 @@
       "args": "[名单|[天数]|踢 <序号>|提醒 <序号>|确认|取消|豁免 <账号>|取消豁免 <账号>|天数 <N|默认>|记录|进度|帮助]",
       "note": "查看或处理本群潜水成员",
       "scope": "group",
-      "prefix": true
+      "prefix": true,
+      "examples": [
+        "!潜水",
+        "!潜水 踢 1-10",
+        "!潜水 提醒 1-10",
+        "!潜水 确认"
+      ],
+      "detail": "查名单人人可用；移出、提醒、豁免与改口径需群主/群管理员或 admins。移出先出计划，2 分钟内发「潜水 确认」才执行。"
     }
   ],
   "help_text": "查名单谁都能用；移出、提醒与改设置需群主、群管理员或 admins 名单。移出必须两步：先「潜水 踢 1-20」看计划，2 分钟内回「潜水 确认」才执行；执行前复核是否刚冒泡。配置与豁免按群可覆盖，扫描结果、计划与移出记录落入 kv，跨重启可续。",
@@ -68,7 +75,8 @@
       "label": "启用",
       "kind": "bool",
       "default": true,
-      "description": "启用潜水清理"
+      "description": "启用潜水清理",
+      "section": "基本口径"
     },
     {
       "key": "days",
@@ -77,7 +85,8 @@
       "default": 30,
       "min": 1,
       "max": 3650,
-      "description": "多少天没在群里说话算潜水"
+      "description": "多少天没在群里说话算潜水",
+      "section": "基本口径"
     },
     {
       "key": "min_messages",
@@ -86,7 +95,8 @@
       "default": 1,
       "min": 1,
       "max": 1000,
-      "description": "统计窗口内至少说几句才算活跃；1 表示说过话就行"
+      "description": "统计窗口内至少说几句才算活跃；1 表示说过话就行",
+      "section": "基本口径"
     },
     {
       "key": "newcomer_days",
@@ -95,14 +105,16 @@
       "default": 0,
       "min": 0,
       "max": 3650,
-      "description": "进群不满这么多天不进名单；0 关闭"
+      "description": "进群不满这么多天不进名单；0 关闭",
+      "section": "基本口径"
     },
     {
       "key": "protect_titled",
       "label": "保护有头衔成员",
       "kind": "bool",
       "default": false,
-      "description": "有群头衔的人不进名单"
+      "description": "有群头衔的人不进名单",
+      "section": "保护与豁免"
     },
     {
       "key": "protect_level",
@@ -111,14 +123,17 @@
       "default": 0,
       "min": 0,
       "max": 1000,
-      "description": "群等级不低于该值不进名单；0 关闭"
+      "description": "群等级不低于该值不进名单；0 关闭",
+      "section": "保护与豁免"
     },
     {
       "key": "exempt",
       "label": "豁免账号",
       "kind": "list",
       "default": [],
-      "description": "永远不进名单"
+      "description": "这些账号永远不会进入潜水名单",
+      "section": "保护与豁免",
+      "widget": "users"
     },
     {
       "key": "managers",
@@ -129,32 +144,39 @@
         "staff",
         "admin"
       ],
-      "description": "staff 含群主和群管理员；admin 仅 admins"
+      "description": "staff 含群主和群管理员；admin 仅 admins",
+      "section": "管理权限",
+      "choice_labels": {
+        "staff": "群主与群管理员",
+        "admin": "仅管理员名单"
+      }
     },
     {
       "key": "admins",
       "label": "机器人管理员",
       "kind": "list",
       "default": [],
-      "description": "始终允许操作的账号"
+      "description": "始终拥有潜水管理权限的账号",
+      "section": "管理权限",
+      "widget": "users"
     },
     {
       "key": "permanent",
       "label": "移出后禁止再次加群",
       "kind": "bool",
       "default": false,
-      "description": "踢出时永久拒绝"
+      "description": "踢出时永久拒绝",
+      "section": "移出与节奏"
     },
     {
       "key": "list",
-      "label": "名单显示",
+      "label": "名单分页",
       "kind": "table",
       "default": {
-        "image": false,
-        "rows_per_image": 50,
-        "avatars": false
+        "rows_per_image": 50
       },
-      "description": "2.0 文字名单为准，image/avatars 保留兼容"
+      "description": "名单分页显示设置：rows_per_image 为每条名单消息最多列出的成员行数（建议 10–80），超出自动分页发送，避免一条消息太长",
+      "section": "名单与提醒"
     },
     {
       "key": "pace",
@@ -166,11 +188,12 @@
         "rest_seconds": 40,
         "max_per_run": 100
       },
-      "description": "两次移出间隔、每批人数与休息时间、单次上限"
+      "description": "移出节奏参数：interval_seconds 每两次移出之间间隔秒数；burst 每连续移出多少人算一小批（0 不按批长休）；rest_seconds 完成一小批后额外休息秒数；max_per_run 单次计划最多移出人数",
+      "section": "移出与节奏"
     },
     {
       "key": "warn",
-      "label": "提醒",
+      "label": "提醒与到期升级",
       "kind": "table",
       "default": {
         "grace_days": 3,
@@ -188,7 +211,8 @@
         ],
         "escalate": false
       },
-      "description": "提醒模式、批量、宽限期与文案"
+      "description": "提醒参数：grace_days 宽限天数；mode 提醒方式（mention / mention_private / digest / digest_private / private）；batch 每条@人数；pause_seconds 批间隔秒数；text/digest_text/private_text 提醒文案（支持 {at}/{names}/{name}/{days}/{deadline}/{group}）；escalate 开启后宽限期满仍未冒泡的被提醒人会自动移出",
+      "section": "名单与提醒"
     },
     {
       "key": "auto",
@@ -209,14 +233,17 @@
           "按群规，{count} 位 {days} 天以上没说话的成员已移出群聊：{names}。"
         ]
       },
-      "description": "按周/时间自动扫指定群"
+      "description": "按周/时间自动扫指定群",
+      "section": "自动与每群覆盖"
     },
     {
       "key": "groups",
-      "label": "每群口径",
+      "label": "每群口径覆盖",
       "kind": "table",
       "default": {},
-      "description": "按群覆盖 days/min_messages/newcomer_days/exempt"
+      "description": "按群号覆盖默认口径，例如 {\"123456\": {\"days\": 60, \"newcomer_days\": 7, \"exempt\": [\"12345\"]}}；支持的子键为 days、min_messages、newcomer_days、exempt",
+      "section": "自动与每群覆盖",
+      "widget": "kv"
     }
   ],
   "subscriptions": [
@@ -252,7 +279,7 @@
       "id": "lurker_console",
       "title": "潜水清理",
       "kind": "declarative",
-      "description": "查看名单、计划与记录，扫描、提醒、确认移出与立即执行自动规则",
+      "description": "查看与扫描名单、计划并两步确认移出、提醒成员与立即执行自动规则（也可打开「潜水清理工作台」专页）",
       "actions": [
         {
           "id": "scan",
@@ -264,14 +291,14 @@
         {
           "id": "plan_kick",
           "label": "计划移出",
-          "method": "plan",
+          "method": "plan_kick",
           "confirm": "",
           "dangerous": false
         },
         {
           "id": "confirm_kick",
           "label": "确认移出",
-          "method": "confirm",
+          "method": "confirm_kick",
           "confirm": "确认移出",
           "dangerous": true
         },
@@ -285,7 +312,7 @@
         {
           "id": "auto_run",
           "label": "立即执行自动规则",
-          "method": "auto",
+          "method": "auto_run",
           "confirm": "",
           "dangerous": false
         }
@@ -304,6 +331,6 @@
   "entry": "bin/acumen-lurker",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 潜水清理迁移：名单/提醒/两步移出/豁免/自动规则/面板与持久化",
+  "release_notes": "接通 list.rows_per_image 名单分页显示、pace.burst 与 pace.rest_seconds 分批长休节奏、warn.escalate 宽限到期自动移出（重新扫描只踢未冒泡的被提醒者，超 7 天作废）；清理无用的出图与头像子键。",
   "version_epoch": 1
 }

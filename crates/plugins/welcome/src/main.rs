@@ -1,21 +1,19 @@
 use acumen_proto::{Manifest, ProtoError};
-use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
+use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext, Target};
 use serde_json::{json, Map, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
-
-const SETTING_KEYS: [&str; 6] = [
-    "welcome_text",
-    "farewell_text",
-    "verify_enabled",
-    "verify_question",
-    "verify_answer",
-    "verify_timeout_seconds",
-];
 
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn nanos() -> usize {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as usize)
         .unwrap_or(0)
 }
 
@@ -76,32 +74,166 @@ fn render(template: &str, user_id: &str, name: &str, group_id: &str) -> String {
         .replace("{group}", group_id)
         .replace("{at}", &at)
 }
-async fn effective_config(ctx: &PluginContext) -> Value {
-    let mut cfg = ctx.config();
-    if !cfg.is_object() {
-        cfg = json!({});
+
+fn group_override<'a>(cfg: &'a Value, group_id: &str) -> Option<&'a Map<String, Value>> {
+    if group_id.is_empty() {
+        return None;
     }
-    if let Ok(Some(Value::Object(settings))) = ctx.kv_get("settings").await {
-        if let Some(obj) = cfg.as_object_mut() {
-            for key in SETTING_KEYS {
-                if let Some(value) = settings.get(key) {
-                    obj.insert(key.to_string(), value.clone());
-                }
-            }
-        }
-    }
-    cfg
+    cfg.get("groups")
+        .and_then(Value::as_object)
+        .and_then(|m| m.get(group_id))
+        .and_then(Value::as_object)
 }
 
-async fn update_settings(ctx: &PluginContext, updates: &[(&str, Value)]) -> Result<(), ProtoError> {
-    let mut obj = match ctx.kv_get("settings").await {
-        Ok(Some(Value::Object(map))) => map,
-        _ => Map::new(),
-    };
-    for (key, value) in updates {
-        obj.insert((*key).to_string(), value.clone());
+/// 选取欢迎语模板：群自定义 text > phrases 候选随机一条 > 默认 welcome_text。
+fn pick_welcome_template(cfg: &Value, group_id: &str) -> String {
+    if let Some(rule) = group_override(cfg, group_id) {
+        if let Some(text) = rule.get("text").and_then(Value::as_str) {
+            return text.to_string();
+        }
     }
-    ctx.kv_set("settings", Value::Object(obj)).await
+    let phrases: Vec<&str> = cfg
+        .get("phrases")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if !phrases.is_empty() {
+        return phrases[nanos() % phrases.len()].to_string();
+    }
+    cfg_str(cfg, "welcome_text", "")
+}
+
+fn image_options(cfg: &Value, group_id: &str) -> (bool, Vec<String>) {
+    let join = cfg.get("join").filter(|v| v.is_object());
+    let mut enabled = join
+        .and_then(|j| j.get("image_enabled").or_else(|| j.get("image")))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    if let Some(rule) = group_override(cfg, group_id) {
+        if let Some(b) = rule.get("image").or_else(|| rule.get("image_enabled")).and_then(Value::as_bool) {
+            enabled = b;
+        }
+    }
+    let images = join
+        .and_then(|j| j.get("images"))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    (enabled, images)
+}
+
+fn image_mime(name: &str) -> Option<&'static str> {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        _ => None,
+    }
+}
+
+fn plain_gallery_name(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 160
+        && !raw.starts_with('.')
+        && !raw.contains(['/', '\\', '\0'])
+        && raw != ".."
+}
+
+fn group_target(platform: &str, group_id: &str) -> Option<Target> {
+    if group_id.trim().is_empty() {
+        return None;
+    }
+    let plat = if platform.trim().is_empty() { "red" } else { platform.trim() };
+    Target::group(plat, group_id).ok()
+}
+
+async fn send_text_target(ctx: &PluginContext, target: Option<&Target>, text: &str, op_id: &str) {
+    if text.trim().is_empty() {
+        return;
+    }
+    let result = match target {
+        Some(t) => ctx.send_to_explicit(t, text, None, op_id).await.map(|_| ()),
+        None => ctx.send_text(text).await.map(|_| ()),
+    };
+    if let Err(error) = result {
+        ctx.log("warn", &format!("welcome text send failed: {error}"));
+    }
+}
+
+async fn send_gallery_image(ctx: &PluginContext, target: Option<&Target>, image: &str, stamp: u128) {
+    let (rel, name, mime) = if image.starts_with("http://") || image.starts_with("https://") {
+        let ext = image
+            .rsplit_once('.')
+            .map(|(_, e)| e.trim().to_ascii_lowercase())
+            .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif"))
+            .unwrap_or_else(|| "jpg".to_string());
+        let rel_tmp = format!("cache/join-{stamp}.{ext}");
+        let fetched = ctx
+            .call_timeout(
+                "fetch_media",
+                json!({"url": image, "path": rel_tmp, "max_bytes": 16 * 1024 * 1024}),
+                30_000,
+            )
+            .await;
+        if let Err(error) = fetched {
+            ctx.log("warn", &format!("welcome fetch image url failed: {error}"));
+            return;
+        }
+        let fname = format!("welcome.{ext}");
+        let mime = image_mime(&fname).unwrap_or("image/jpeg");
+        (rel_tmp, fname, mime)
+    } else {
+        if !plain_gallery_name(image) {
+            ctx.log("warn", "welcome image entry is not a plain gallery filename");
+            return;
+        }
+        let Some(mime) = image_mime(image) else {
+            ctx.log("warn", "welcome image file extension is not a supported image type");
+            return;
+        };
+        let full = ctx.data_dir().join(image);
+        if !full.is_file() {
+            ctx.log("warn", &format!("welcome gallery image not found on disk: {image}"));
+            return;
+        }
+        (image.to_string(), image.to_string(), mime)
+    };
+
+    let send_res = match target {
+        Some(t) => {
+            ctx.send_file_explicit(t, &rel, &name, mime, true, None, &format!("welcome-img-{stamp}"))
+                .await
+                .map(|_| ())
+        }
+        None => ctx.send_image(&rel, &name, mime, None, None).await.map(|_| ()),
+    };
+    if rel.starts_with("cache/join-") {
+        let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+    }
+    if let Err(error) = send_res {
+        ctx.log("warn", &format!("welcome send image failed: {error}"));
+    }
+}
+
+async fn save_config_patch(ctx: &PluginContext, patch: Value) -> Result<(), ProtoError> {
+    ctx.call_timeout("self_config_update", json!({"config": patch}), 30_000).await?;
+    Ok(())
 }
 
 async fn load_waiters(ctx: &PluginContext) -> Map<String, Value> {
@@ -148,22 +280,32 @@ fn group_id_of(event: &EventEnvelope) -> String {
     }
     String::new()
 }
+
 async fn handle_join(ctx: &PluginContext, event: &EventEnvelope) {
-    let cfg = effective_config(ctx).await;
+    let cfg = ctx.config();
     let user_id = user_id_of(event);
     let name = user_name_of(event);
     let group_id = group_id_of(event);
-    let welcome = render(
-        &cfg_str(&cfg, "welcome_text", ""),
-        &user_id,
-        &name,
-        &group_id,
-    );
-    if !welcome.trim().is_empty() {
-        if let Err(error) = ctx.send_text(&welcome).await {
-            ctx.log("error", &format!("welcome send failed: {error}"));
+    let target = group_target(&event.platform, &group_id);
+    let enabled_here = group_override(&cfg, &group_id)
+        .and_then(|r| r.get("enabled"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let op_seed: String = event.event_id.chars().take(60).collect();
+
+    if enabled_here {
+        let tpl = pick_welcome_template(&cfg, &group_id);
+        let welcome = render(&tpl, &user_id, &name, &group_id);
+        send_text_target(ctx, target.as_ref(), &welcome, &format!("welcome-{op_seed}")).await;
+
+        let (image_enabled, images) = image_options(&cfg, &group_id);
+        if image_enabled && !images.is_empty() {
+            let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+            let chosen = images[nanos() % images.len()].clone();
+            send_gallery_image(ctx, target.as_ref(), &chosen, stamp).await;
         }
     }
+
     let verify_enabled = cfg_bool(&cfg, "verify_enabled", false);
     let answer = cfg_str(&cfg, "verify_answer", "");
     let question = cfg_str(&cfg, "verify_question", "");
@@ -172,9 +314,7 @@ async fn handle_join(ctx: &PluginContext, event: &EventEnvelope) {
     }
     if !question.trim().is_empty() {
         let text = render(&question, &user_id, &name, &group_id);
-        if let Err(error) = ctx.send_text(&text).await {
-            ctx.log("error", &format!("verify question send failed: {error}"));
-        }
+        send_text_target(ctx, target.as_ref(), &text, &format!("welcome-q-{op_seed}")).await;
     }
     let timeout_seconds = cfg_u64(&cfg, "verify_timeout_seconds", 60).clamp(5, 300);
     let params = json!({
@@ -211,31 +351,38 @@ async fn handle_join(ctx: &PluginContext, event: &EventEnvelope) {
 }
 
 async fn handle_leave(ctx: &PluginContext, event: &EventEnvelope) {
-    let cfg = effective_config(ctx).await;
+    let cfg = ctx.config();
     let user_id = user_id_of(event);
     let name = user_name_of(event);
     let group_id = group_id_of(event);
+    let enabled_here = group_override(&cfg, &group_id)
+        .and_then(|r| r.get("enabled"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    if !enabled_here {
+        return;
+    }
     let farewell = render(
         &cfg_str(&cfg, "farewell_text", ""),
         &user_id,
         &name,
         &group_id,
     );
-    if !farewell.trim().is_empty() {
-        if let Err(error) = ctx.send_text(&farewell).await {
-            ctx.log("error", &format!("farewell send failed: {error}"));
-        }
-    }
+    let target = group_target(&event.platform, &group_id);
+    let op_seed: String = event.event_id.chars().take(50).collect();
+    send_text_target(ctx, target.as_ref(), &farewell, &format!("farewell-{op_seed}")).await;
 }
+
 async fn summary_text(ctx: &PluginContext) -> String {
-    let cfg = effective_config(ctx).await;
+    let cfg = ctx.config();
     let enabled = cfg_bool(&cfg, "verify_enabled", false);
+    let timeout = cfg_u64(&cfg, "verify_timeout_seconds", 60).clamp(5, 300);
     let verify = if enabled {
         format!(
             "开启（问题：{}；答案：{}；超时 {} 秒）",
             cfg_str(&cfg, "verify_question", ""),
             cfg_str(&cfg, "verify_answer", ""),
-            cfg_u64(&cfg, "verify_timeout_seconds", 60)
+            timeout
         )
     } else {
         "关闭".to_string()
@@ -249,16 +396,12 @@ async fn summary_text(ctx: &PluginContext) -> String {
 }
 
 async fn preview_text(ctx: &PluginContext, event: &EventEnvelope) -> String {
-    let cfg = effective_config(ctx).await;
+    let cfg = ctx.config();
     let user_id = user_id_of(event);
     let name = user_name_of(event);
     let group_id = group_id_of(event);
-    let text = render(
-        &cfg_str(&cfg, "welcome_text", ""),
-        &user_id,
-        &name,
-        &group_id,
-    );
+    let tpl = pick_welcome_template(&cfg, &group_id);
+    let text = render(&tpl, &user_id, &name, &group_id);
     if text.trim().is_empty() {
         "尚未设置欢迎语".to_string()
     } else {
@@ -278,13 +421,13 @@ async fn run_command(ctx: &PluginContext, event: &EventEnvelope, args: &str) -> 
         if text.is_empty() {
             return "用法：欢迎 设置欢迎语 <内容>".to_string();
         }
-        return match update_settings(ctx, &[("welcome_text", json!(text))]).await {
+        return match save_config_patch(ctx, json!({"welcome_text": text})).await {
             Ok(()) => "已更新欢迎语".to_string(),
             Err(error) => format!("保存失败：{error}"),
         };
     }
     if args == "关闭验证" {
-        return match update_settings(ctx, &[("verify_enabled", json!(false))]).await {
+        return match save_config_patch(ctx, json!({"verify_enabled": false})).await {
             Ok(()) => "已关闭入群验证".to_string(),
             Err(error) => format!("保存失败：{error}"),
         };
@@ -302,13 +445,13 @@ async fn run_command(ctx: &PluginContext, event: &EventEnvelope, args: &str) -> 
         if question.is_empty() || answer.is_empty() {
             return "用法：欢迎 设置验证 <问题>|<答案>".to_string();
         }
-        return match update_settings(
+        return match save_config_patch(
             ctx,
-            &[
-                ("verify_question", json!(question)),
-                ("verify_answer", json!(answer)),
-                ("verify_enabled", json!(true)),
-            ],
+            json!({
+                "verify_question": question,
+                "verify_answer": answer,
+                "verify_enabled": true,
+            }),
         )
         .await
         {
@@ -358,30 +501,19 @@ async fn handle_matched(ctx: &PluginContext, data: Value) {
         .trim()
         .to_string();
     let passed = !answer.is_empty() && text.to_lowercase() == answer.to_lowercase();
-    let channel = entry
-        .get("channel_id")
+    let group_id = entry
+        .get("group_id")
         .and_then(Value::as_str)
-        .map(str::to_string)
-        .or_else(|| {
-            event
-                .get("channel_id")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
-        .unwrap_or_default();
+        .unwrap_or("")
+        .to_string();
+    let target = group_target("", &group_id);
     let message = if passed {
         "验证通过，欢迎加入本群！"
     } else {
         "验证答案不正确。"
     };
-    let result = if channel.is_empty() {
-        ctx.send_text(message).await
-    } else {
-        ctx.send_to(&channel, message, None).await
-    };
-    if let Err(error) = result {
-        ctx.log("warn", &format!("verify result send failed: {error}"));
-    }
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    send_text_target(ctx, target.as_ref(), message, &format!("verify-res-{stamp}")).await;
     ctx.log(
         "info",
         &format!("verify {wait_id} user={} passed={passed}", entry.get("user_id").and_then(Value::as_str).unwrap_or("")),
@@ -400,20 +532,15 @@ async fn handle_expired(ctx: &PluginContext, data: Value) {
         return;
     };
     let _ = ctx.kv_set("verify_waiters", Value::Object(waiters)).await;
-    let channel = entry
-        .get("channel_id")
+    let group_id = entry
+        .get("group_id")
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let target = group_target("", &group_id);
     let message = "入群验证超时，请联系管理员。";
-    let result = if channel.is_empty() {
-        ctx.send_text(message).await
-    } else {
-        ctx.send_to(&channel, message, None).await
-    };
-    if let Err(error) = result {
-        ctx.log("warn", &format!("verify timeout send failed: {error}"));
-    }
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    send_text_target(ctx, target.as_ref(), message, &format!("verify-exp-{stamp}")).await;
 }
 struct Welcome;
 
@@ -423,14 +550,26 @@ impl Plugin for Welcome {
         serde_json::from_str(include_str!("../manifest.json")).expect("welcome manifest")
     }
 
+    async fn on_init(&self, ctx: &PluginContext) -> Result<(), ProtoError> {
+        // 清理旧版本遗留的 KV settings：配置唯一来源是 config.toml（ctx.config()）。
+        let _ = ctx.kv_del("settings").await;
+        Ok(())
+    }
+
     async fn on_event(&self, ctx: &PluginContext, event: EventEnvelope) -> EventResult {
+        let cfg = ctx.config();
+        let enabled = cfg_bool(&cfg, "enabled", true);
         match event.topic.as_str() {
             "notice.group_increase" => {
-                handle_join(ctx, &event).await;
+                if enabled {
+                    handle_join(ctx, &event).await;
+                }
                 EventResult { action: EventAction::Consume, rewrite_text: None }
             }
             "notice.group_decrease" => {
-                handle_leave(ctx, &event).await;
+                if enabled {
+                    handle_leave(ctx, &event).await;
+                }
                 EventResult { action: EventAction::Consume, rewrite_text: None }
             }
             "message.created" => {
@@ -470,14 +609,15 @@ impl Plugin for Welcome {
         if panel != "welcome_console" {
             return Ok(json!({}));
         }
-        let cfg = effective_config(ctx).await;
+        let cfg = ctx.config();
         let waiters = load_waiters(ctx).await.len();
         let verify_enabled = cfg_bool(&cfg, "verify_enabled", false);
         let welcome_text = cfg_str(&cfg, "welcome_text", "");
         let farewell_text = cfg_str(&cfg, "farewell_text", "");
         let verify_question = cfg_str(&cfg, "verify_question", "");
         let verify_answer = cfg_str(&cfg, "verify_answer", "");
-        let verify_timeout_seconds = cfg_u64(&cfg, "verify_timeout_seconds", 60);
+        let verify_timeout_seconds = cfg_u64(&cfg, "verify_timeout_seconds", 60).clamp(5, 300);
+        let (image_enabled, images) = image_options(&cfg, "");
         let summary = format!(
             "欢迎语：{}；送别语：{}；入群验证：{}；待验证：{}",
             welcome_text,
@@ -487,13 +627,15 @@ impl Plugin for Welcome {
         );
         Ok(json!({
             "panel": "welcome_console",
-            "enabled": true,
+            "enabled": cfg_bool(&cfg, "enabled", true),
             "welcome_text": welcome_text,
             "farewell_text": farewell_text,
             "verify_enabled": verify_enabled,
             "verify_question": verify_question,
             "verify_answer": verify_answer,
             "verify_timeout_seconds": verify_timeout_seconds,
+            "image_enabled": image_enabled,
+            "images": images,
             "pending_verify": waiters,
             "waiters": waiters,
             "summary": summary,
@@ -513,8 +655,9 @@ impl Plugin for Welcome {
         }
         match action {
             "preview" => {
-                let cfg = effective_config(ctx).await;
-                let welcome = render(&cfg_str(&cfg, "welcome_text", ""), "新成员", "新成员", "");
+                let cfg = ctx.config();
+                let tpl = pick_welcome_template(&cfg, "");
+                let welcome = render(&tpl, "新成员", "新成员", "");
                 let farewell = render(&cfg_str(&cfg, "farewell_text", ""), "新成员", "新成员", "");
                 let text = if welcome.trim().is_empty() { farewell.clone() } else { welcome.clone() };
                 Ok(json!({

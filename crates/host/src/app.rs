@@ -64,7 +64,7 @@ pub struct App {
     pub idle_ttl_ms: u64,
 }
 
-/// 未显式设置 ACUMEN2_MAX_WORKERS 时的进程预算：按已装包数给 2 倍、夹在 16–128，
+/// 未显式设置 ACUMEN_MAX_WORKERS 时的进程预算：按已装包数给 2 倍、夹在 16–128，
 /// 再按 /proc/meminfo 的 MemAvailable 收紧（每进程估 10 MiB，预留 96 MiB）。
 pub fn default_worker_budget(packages: usize) -> usize {
     let base = (packages.saturating_mul(2)).clamp(16, 128);
@@ -103,8 +103,8 @@ impl App {
         let trust = crate::trust::load_trust(&instance)?;
         let index = Arc::new(Index::build(&instance, &state, &config));
         let default_workers = default_worker_budget(state.packages.len());
-        let max_workers = std::env::var("ACUMEN2_MAX_WORKERS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|v| *v > 0).unwrap_or(default_workers);
-        let idle_ttl = std::env::var("ACUMEN2_IDLE_TTL_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(120_000u64);
+        let max_workers = crate::util::env_var("ACUMEN_MAX_WORKERS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|v| *v > 0).unwrap_or(default_workers);
+        let idle_ttl = crate::util::env_var("ACUMEN_IDLE_TTL_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(120_000u64);
         let metrics = crate::dispatch::Metrics::new();
         let observer = crate::dispatch::ObserverPool::from_env();
         let jobs = crate::jobs::JobRuntime::from_env();
@@ -139,7 +139,7 @@ impl App {
             max_workers,
             idle_ttl_ms: idle_ttl,
         });
-        app.log_line(&format!("dispatch budget: max_workers={} idle_ttl_ms={} packages={} observer_queue={} at {}", max_workers, idle_ttl, app.state.read().unwrap().packages.len(), std::env::var("ACUMEN2_OBSERVE_QUEUE").unwrap_or_else(|_| "256".into()), crate::util::now_secs()));
+        app.log_line(&format!("dispatch budget: max_workers={} idle_ttl_ms={} packages={} observer_queue={} at {}", max_workers, idle_ttl, app.state.read().unwrap().packages.len(), crate::util::env_var("ACUMEN_OBSERVE_QUEUE").unwrap_or_else(|_| "256".into()), crate::util::now_secs()));
         app.supervisor.start_reaper();
         Ok(app)
     }
@@ -283,6 +283,11 @@ fn merge_json_value(existing: Option<&serde_json::Value>, incoming: &serde_json:
             }
             Some(serde_json::Value::Object(out))
         }
+        serde_json::Value::Array(items) if items.iter().all(|it| !it.is_object()) => {
+            // 基本类型数组（字符串/数字/布尔列表）直接整体替换：避免按索引合并导致删中间项错位或改错元素。
+            let _ = items;
+            Some(incoming.clone())
+        }
         serde_json::Value::Array(items) => {
             let old_items = existing.and_then(|v| v.as_array());
             let mut out = Vec::with_capacity(items.len());
@@ -301,6 +306,25 @@ fn merge_json_value(existing: Option<&serde_json::Value>, incoming: &serde_json:
         }
         serde_json::Value::Null => existing.cloned().or(Some(serde_json::Value::Null)),
         other => Some(other.clone()),
+    }
+}
+
+/// 对象整体替换但保留 secret 占位解析：deleted subkeys 从结果中消失，"********" 仍取回原 secret。
+fn merge_json_replace(existing: Option<&serde_json::Value>, incoming: &serde_json::Value, key: &str) -> Option<serde_json::Value> {
+    if incoming.as_str() == Some("********") {
+        return merge_json_value(existing, incoming, key);
+    }
+    match incoming {
+        serde_json::Value::Object(map) => {
+            let mut out = serde_json::Map::new();
+            for (k, v) in map {
+                if let Some(slot) = merge_json_replace(existing.and_then(|e| e.get(k)), v, k) {
+                    out.insert(k.clone(), slot);
+                }
+            }
+            Some(serde_json::Value::Object(out))
+        }
+        _ => merge_json_value(existing, incoming, key),
     }
 }
 
@@ -366,13 +390,34 @@ impl App {
     }
 
     pub async fn update_plugin_config(self: &Arc<Self>, feature: &str, input: serde_json::Value) -> Result<acumen_proto::ConfigReport, String> {
+        self.update_plugin_config_mode(feature, input, &[], &[]).await
+    }
+
+    /// 支持整体替换指定顶层键（mapEditor 删除子键不残留）与删除指定键（恢复 schema 默认值）。
+    pub async fn update_plugin_config_mode(
+        self: &Arc<Self>,
+        feature: &str,
+        input: serde_json::Value,
+        replace_keys: &[String],
+        remove_keys: &[String],
+    ) -> Result<acumen_proto::ConfigReport, String> {
         let entry = self.index().features.get(feature).cloned().ok_or_else(|| format!("feature {feature} is not installed"))?;
         let _txn = self.txn.lock().await;
         let _file_lock = self.instance.lock()?;
         let mut cfg = HostConfig::load(&self.instance.config_path())?;
         let existing_table = cfg.plugin_table(feature);
         let existing = crate::index::toml_to_json(&toml::Value::Table(existing_table.clone()));
-        let merged = merge_plugin_json(&existing, &input);
+        let mut merged = merge_plugin_json(&existing, &input);
+        if let Some(m) = merged.as_object_mut() {
+            for k in replace_keys {
+                if let Some(v) = input.get(k) {
+                    if let Some(slot) = merge_json_replace(existing.get(k), v, k) { m.insert(k.clone(), slot); }
+                }
+            }
+            for k in remove_keys {
+                m.remove(k);
+            }
+        }
         let report = acumen_proto::validate_config(&entry.manifest.config, &merged);
         if !report.ok {
             return Ok(report);

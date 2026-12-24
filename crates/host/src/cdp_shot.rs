@@ -261,7 +261,7 @@ async fn run_cdp(
         }
     }
     // 像素预算：限制整页位图内存（默认约 32M 像素，可由环境覆盖）
-    let budget = std::env::var("ACUMEN2_SCREENSHOT_PIXELS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| (1_000_000.0..=120_000_000.0).contains(v)).unwrap_or(32_000_000.0);
+    let budget = crate::util::env_var("ACUMEN_SCREENSHOT_PIXELS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| (1_000_000.0..=120_000_000.0).contains(v)).unwrap_or(32_000_000.0);
     let pixel_cap = (budget / (f64::from(width) * scale * scale)).floor().max(600.0) as u32;
     let capped = page_height.min(max_height).min(pixel_cap).max(min_height.min(max_height)).max(1);
     let truncated = page_height > capped;
@@ -327,7 +327,7 @@ pub async fn capture_formatted(
         target
     };
     let port = free_port()?;
-    let bin = std::env::var("ACUMEN2_CHROMIUM_BIN").unwrap_or_else(|_| "chromium-browser".into());
+    let bin = crate::util::env_var("ACUMEN_CHROMIUM_BIN").unwrap_or_else(|_| "chromium-browser".into());
     let mut command = tokio::process::Command::new(&bin);
     command
         .args(["--headless", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", "--disable-dev-shm-usage", "--mute-audio", "--remote-allow-origins=*"])

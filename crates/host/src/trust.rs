@@ -45,11 +45,13 @@ pub fn verify_signed_metadata(meta: &Value, allowed_key_ids: Option<&[String]>) 
 }
 
 pub fn key_dir() -> std::path::PathBuf {
-    if let Ok(dir) = std::env::var("ACUMEN2_KEYS") {
+    if let Ok(dir) = crate::util::env_var("ACUMEN_KEYS") {
         return dir.into();
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    Path::new(&home).join(".config/acumen2/keys")
+    let clean = std::path::PathBuf::from(&home).join(".config/acumen/keys");
+    let legacy = std::path::PathBuf::from(&home).join(".config/acumen2/keys");
+    if clean.exists() || !legacy.exists() { clean } else { legacy }
 }
 
 pub fn load_seed(role: &str) -> Result<String, String> {

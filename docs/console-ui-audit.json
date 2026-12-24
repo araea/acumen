@@ -1,0 +1,268 @@
+{
+  "ok": true,
+  "results": {
+    "narrow_no_overflow": {
+      "ok": true,
+      "detail": 0
+    },
+    "narrow_cards_loaded": {
+      "ok": true,
+      "detail": "v3.7.0 · 1 在线 expected v3.7.0"
+    },
+    "nav_five_tabs": {
+      "ok": true,
+      "detail": 5
+    },
+    "touch_targets_44": {
+      "ok": true,
+      "detail": []
+    },
+    "svg_icons_unified": {
+      "ok": true,
+      "detail": {
+        "sprite": true,
+        "svgNav": 5,
+        "nav": 5,
+        "topIcons": 4
+      }
+    },
+    "search_input_16px": {
+      "ok": true,
+      "detail": 16
+    },
+    "theme_graphite_flat_surface": {
+      "ok": true,
+      "detail": {
+        "bg": "rgb(247, 248, 249)",
+        "bgImage": "none",
+        "primary": "#3D5A6C"
+      }
+    },
+    "installed_filters_present": {
+      "ok": true,
+      "detail": {
+        "filterChips": 4,
+        "quickChips": 5,
+        "sortSelect": true,
+        "pluginCards": 5
+      }
+    },
+    "dark_theme_applied": {
+      "ok": true,
+      "detail": "rgb(16, 20, 22)"
+    },
+    "theme_icon_switches_sun": {
+      "ok": true,
+      "detail": "#i-sun"
+    },
+    "updates_page": {
+      "ok": true,
+      "detail": "知微\nv3.7.0 · 1 在线\n本地包\n更新与版本\n\n先发不可变包再切索引；离线与坏更新不影响已装版本\n\n当前 v3."
+    },
+    "updates_hero_is_quiet_graphite": {
+      "ok": true,
+      "detail": {
+        "heroBg": "none",
+        "heroColor": "rgb(225, 230, 234)"
+      }
+    },
+    "dark_no_overflow": {
+      "ok": true,
+      "detail": 0
+    },
+    "available_page": {
+      "ok": true,
+      "detail": {
+        "filterChips": 0,
+        "quickChips": 0,
+        "overflow": 0
+      }
+    },
+    "jobs_page": {
+      "ok": true,
+      "detail": {
+        "filters": 6,
+        "tiles": 6,
+        "active": true
+      }
+    },
+    "jobs_no_overflow": {
+      "ok": true,
+      "detail": 0
+    },
+    "search_filters": {
+      "ok": true,
+      "detail": 1
+    },
+    "installed_filter_flow": {
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "all": 5,
+        "sectionCards": 2,
+        "label": "AI",
+        "sectionLabels": [
+          "AI",
+          "AI"
+        ],
+        "restored": 5,
+        "panelCards": 3
+      }
+    },
+    "recovery_page": {
+      "ok": true,
+      "detail": [
+        "外部连接",
+        "插件进程",
+        "调度与观测",
+        "故障与退避",
+        "回执对账",
+        "对账失败",
+        "定时任务",
+        "最近日志（已脱敏）",
+        "从 1.x 迁移"
+      ]
+    },
+    "recovery_no_overflow": {
+      "ok": true,
+      "detail": 0
+    },
+    "unresolved_badge_present": {
+      "ok": true,
+      "detail": true
+    },
+    "large_text_reflows": {
+      "ok": true,
+      "detail": {
+        "overflow": 0,
+        "title": 26.4,
+        "cards": 6
+      }
+    },
+    "plugin_sheet_opens": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "title": "消息回显",
+        "fields": 1,
+        "bodyOverflow": 0
+      }
+    },
+    "plugin_sheet_no_overflow": {
+      "ok": true,
+      "detail": 0
+    },
+    "help_sheet_opens": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "title": "帮助与指令",
+        "cmds": 13
+      }
+    },
+    "sheet_focus_trap": {
+      "ok": true,
+      "detail": true
+    },
+    "panel_sheet_opens": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "title": "入群欢迎",
+        "loading": false,
+        "data": true,
+        "buttons": 1,
+        "overflow": 0
+      }
+    },
+    "drawer_opens_with_all_pages": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "links": 14,
+        "inside": true,
+        "expanded": "true"
+      }
+    },
+    "drawer_escape_closes": {
+      "ok": true,
+      "detail": true
+    },
+    "config_page": {
+      "ok": true,
+      "detail": {
+        "edit": 5,
+        "overflow": 0,
+        "filterChips": 4,
+        "quickChips": 5
+      }
+    },
+    "settings_page": {
+      "ok": true,
+      "detail": {
+        "text": "知微\nv3.7.0 · 1 在线\n系统设置\n统一编辑 config.toml；校验通过才落盘，每次保存自动生成备份，可对比与恢复\n重新读取\n全局\n范围\n连接\n系统\n实例与指令\n实例名称\n指令前缀\n空格或逗号分隔，最多 8 个；改后指令解析立即热更新\n更新与镜像\nTUF 更新源\n每行一个仓库地址；空列表时「可获取」与自动更新没有来源\n更新通道\n维护窗口开始\n维护窗口结束\n检查抖动（秒）\n检查间隔（分钟）\n自动更新\n只在维护窗口内安装兼容更新；增权与跨主版本仍停在列表等待确认\n控制台\n绑定地址\n端口\n开发资源目录（可选）\n启用控制台\n访问口令 已设置（不回显）。绑定地址、端口与开关改动需重启宿主后生效；配置保存后其余项立即热加载\n外观与阅读\n主题\n跟随系统\n浅色\n深色\n字号\n标准\n大\n特大\n外观设置保存在本机浏览器，不改变其他设备\n保存设置并热加载\n还原为已保存值\n已安装\n5\n可获取\n更新\n任务\n恢复",
+        "overflow": 0,
+        "tabs": 4,
+        "inputs": 13,
+        "save": 1
+      }
+    },
+    "settings_tab_scopes": {
+      "ok": true,
+      "detail": "全局消息过滤\n每行一个群号 / 会话 ID\n启用黑名单\n名单内的群不处理任何消息\n启用白名单\n只处理白名单内的群\n黑名单\n白名单\n黑名单与白名单不能同时启用；私"
+    },
+    "settings_tab_connections": {
+      "ok": true,
+      "detail": "实时连接\nSatori 适配器连接状态；保存连接配置会自动热重启全部连接\n立即重连\nred:bot-1 · red/satori-qq · 在线 · pid b"
+    },
+    "settings_tab_system": {
+      "ok": true,
+      "detail": "宿主与路径\n版本 v3.7.0 · PID 28896\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-con"
+    },
+    "logs_page": {
+      "ok": true,
+      "detail": {
+        "toolbar": 3,
+        "lines": 32
+      }
+    },
+    "audit_page": {
+      "ok": true,
+      "detail": {
+        "items": 24
+      }
+    },
+    "migrate_page": {
+      "ok": true,
+      "detail": "知微\nv3.7.0 · 1 在线\n迁移与核验\n一键迁移旧实例到当前版本；也可查看历史迁移记录并运行只读核验\n读取状态\n运行核验\n一键迁移向导（自动识别旧实例）\n"
+    },
+    "backups_page": {
+      "ok": true,
+      "detail": "知微\nv3.7.0 · 1 在线\n配置备份\n每次保存配置、设置与恢复前自动备份原 config.toml（保留最近 40 份）；可查看脱敏差异并一键恢复\n立即备"
+    },
+    "plugin_advanced_config_sheet": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "adv": 1,
+        "save": 1,
+        "overflow": 0
+      }
+    },
+    "reduced_motion_respected": {
+      "ok": true,
+      "detail": {
+        "animation": "none",
+        "dur": "1ms"
+      }
+    },
+    "offline_shows_error": {
+      "ok": true,
+      "detail": "连接失败：无法访问宿主（离线时保留上次内容）"
+    },
+    "online_recovers": {
+      "ok": true,
+      "detail": "v3.7.0 · 1 在线"
+    }
+  }
+}

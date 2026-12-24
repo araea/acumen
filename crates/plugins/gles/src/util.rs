@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// 可控时钟：设置 ACUMEN2_GLES_CLOCK_FILE 指向一个写有 Unix 秒的文件时，
 /// 每次取时都读它（测试与回放用；生产不设这个环境变量）。
 fn clock_override() -> Option<i64> {
-    let path = std::env::var("ACUMEN2_GLES_CLOCK_FILE").ok()?;
+    let path = std::env::var("ACUMEN_GLES_CLOCK_FILE").or_else(|_| std::env::var("ACUMEN2_GLES_CLOCK_FILE")).ok()?;
     let text = std::fs::read_to_string(path).ok()?;
     text.trim().parse::<i64>().ok()
 }

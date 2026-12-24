@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "repeater",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "display_name": "复读机",
-  "summary": "同一句话在会话里接力达到阈值后按配置停顿、判定并跟读一次；支持图片指纹、时效与跨重启记忆",
+  "summary": "群聊跟读复读与打断控制，支持概率和间隔设置",
   "tagline": "跟上群里的接力复读",
   "section": "chat",
   "rank": 30,
@@ -175,7 +175,7 @@
   "entry": "bin/acumen-repeater",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 复读机迁移包",
+  "release_notes": "群聊复读机：跟随队形与概率打断",
   "provides": [],
   "uses": [],
   "version_epoch": 1

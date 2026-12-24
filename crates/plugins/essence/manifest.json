@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "essence",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "display_name": "群精华",
-  "summary": "引用一条消息后加精或取消加精，查看本群精华列表，并提供声明式管理面板",
+  "summary": "群精华管理：加精、取消加精与精华列表查看",
   "tagline": "群消息设精与查看",
   "section": "group",
   "rank": 42,

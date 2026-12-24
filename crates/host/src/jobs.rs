@@ -30,9 +30,9 @@ pub struct JobRuntime {
 
 impl JobRuntime {
     pub fn from_env() -> Arc<Self> {
-        let concurrency = std::env::var("ACUMEN2_JOB_CONCURRENCY").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(32).clamp(1, 1024);
-        let per_feature = std::env::var("ACUMEN2_JOB_PER_FEATURE").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(8).clamp(1, 256);
-        let max_queue_per_feature = std::env::var("ACUMEN2_JOB_QUEUE").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(256).clamp(8, 8192);
+        let concurrency = crate::util::env_var("ACUMEN_JOB_CONCURRENCY").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(32).clamp(1, 1024);
+        let per_feature = crate::util::env_var("ACUMEN_JOB_PER_FEATURE").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(8).clamp(1, 256);
+        let max_queue_per_feature = crate::util::env_var("ACUMEN_JOB_QUEUE").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(256).clamp(8, 8192);
         Arc::new(Self {
             active: Mutex::new(HashMap::new()),
             cancel_flags: Mutex::new(HashMap::new()),
@@ -132,7 +132,7 @@ pub fn list_by_event(app: &App, event_id: &str, limit: usize) -> Vec<Value> {
 }
 
 pub fn cleanup_old_jobs(app: &Arc<App>) {
-    let days = std::env::var("ACUMEN2_JOB_RETENTION_DAYS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(14).max(1);
+    let days = crate::util::env_var("ACUMEN_JOB_RETENTION_DAYS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(14).max(1);
     let cutoff = crate::util::now_ms().saturating_sub(days.saturating_mul(86_400_000)) as i64;
     let _ = app.db.execute(
         "DELETE FROM jobs WHERE status IN ('done','failed','cancelled','expired') AND finished_at > 0 AND finished_at < ?",

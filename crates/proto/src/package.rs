@@ -50,6 +50,7 @@ pub fn package_signing_payload(manifest: &Manifest) -> Vec<u8> {
             }
         }
     }
+    // 冻结签名域分隔前缀 acumen2-package-v1：修改会使全部存量包验签失败，不是品牌文案。
     format!("acumen2-package-v1\n{}", canonical_json(&value)).into_bytes()
 }
 
@@ -67,7 +68,7 @@ pub fn encode_header(header: &PackageHeader) -> Result<Vec<u8>, String> {
 
 pub fn parse_header(bytes: &[u8]) -> Result<(PackageHeader, usize), String> {
     if bytes.len() < 12 || &bytes[..8] != PACKAGE_MAGIC {
-        return Err("not an acumen2 package (bad magic)".into());
+        return Err("not an Acumen package (bad magic)".into());
     }
     let len = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
     if len == 0 || len > MAX_FRAME_BYTES || bytes.len() < 12 + len {

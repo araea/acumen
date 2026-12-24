@@ -4,7 +4,7 @@ use crate::state::{self, Notice, RoomState, State, MIN_POLL_SECONDS};
 use acumen_sdk::PluginContext;
 use serde_json::{json, Value};
 
-pub async fn deliver_notices(ctx: &PluginContext, cfg: &Config, state: &mut State) -> Vec<String> {
+pub async fn deliver_notices(ctx: &PluginContext, _cfg: &Config, state: &mut State) -> Vec<String> {
     let mut notes: Vec<String> = Vec::new();
     let mut kept: Vec<Notice> = Vec::new();
     for mut notice in state.notices.drain(..) {
@@ -19,7 +19,7 @@ pub async fn deliver_notices(ctx: &PluginContext, cfg: &Config, state: &mut Stat
         for group in notice.groups.clone() {
             if notice.sent_groups.iter().any(|g| g == &group) { continue; }
             let op_id = format!("live:{}:{}", notice.id, group);
-            match ctx.send_to_target(&group, Some(&group), None, &notice.text, None, &op_id).await {
+            match ctx.send_to_explicit(&crate::config::live_target(&group), &notice.text, None, &op_id).await {
                 Ok(_) => {
                     notice.sent_groups.push(group.clone());
                     notes.push(format!("group:{}:{}", group, notice.rid));

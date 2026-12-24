@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "live_remind",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "display_name": "开播提醒",
   "summary": "按群盯抖音直播间，开播与下播各连续两轮确认后推送，并可同时发本机通知",
   "tagline": "盯主播开播，状态稳了才提醒",
@@ -15,7 +15,7 @@
     "live"
   ],
   "commands": [],
-  "help_text": "后台按配置轮询抖音公开房间状态；首次只记基线不推送，状态变化需连续两轮一致才确认。状态落 kv，跨重启不重复提醒；推送与手机通知均按 op_id 幂等。",
+  "help_text": "后台按配置轮询抖音公开房间状态（状态保存在本地，跨重启不重复提醒）。首次只记基线不推送，状态变化需连续两轮一致才确认，按配置推送到目标群并可同时发本机通知。所有设置统一在 config.toml 的 plugins.live_remind 表中维护，WebUI 修改立即生效。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -53,54 +53,67 @@
   "config": [
     {
       "key": "enabled",
-      "label": "启用",
+      "label": "启用开播提醒",
       "kind": "bool",
       "default": false,
-      "description": "启用开播轮询与推送"
+      "description": "开启后按轮询间隔检查 targets 中的直播间，状态变化时推送消息",
+      "section": "基本"
     },
     {
       "key": "poll_seconds",
-      "label": "轮询秒数",
+      "label": "轮询间隔",
       "kind": "int",
       "default": 60,
       "min": 30,
       "max": 3600,
-      "description": "最小 30 秒"
+      "description": "距上次轮询满多少秒后重新拉取直播状态（最小 30 秒；后台每 15 秒检查一次到期）",
+      "unit": "秒",
+      "section": "基本"
     },
     {
       "key": "phone_notifications",
-      "label": "手机通知",
+      "label": "同时发手机通知",
       "kind": "bool",
       "default": false,
-      "description": "状态变化时同时发本机通知"
+      "description": "开播/下播状态变化时，除推送群消息外同时发一条本机通知",
+      "section": "推送与文案"
     },
     {
       "key": "targets",
-      "label": "推送目标",
+      "label": "推送群与主播",
       "kind": "list",
       "default": [],
-      "description": "每项 group 与 streamers（name、rid）"
+      "description": "对象数组：每项 {\"group\": \"推送群号\", \"streamers\": [{\"rid\": \"直播间号\", \"name\": \"主播昵称\"}]}；注意 streamers 必须至少填一个主播——streamers 为空或只写字符串群号时该目标不监控任何直播间、不会推送；多个群可各写一份订阅同一主播",
+      "section": "推送与文案",
+      "placeholder": "[{\"group\":\"123456789\",\"streamers\":[{\"rid\":\"12345\",\"name\":\"主播A\"}]}]"
     },
     {
       "key": "start_text",
       "label": "开播文案",
       "kind": "string",
       "default": "开播了 {name}",
-      "description": "可用 {name}"
+      "description": "确认开播后发送的文字，用 {name} 代表主播昵称",
+      "section": "推送与文案",
+      "placeholder": "{name} 开播啦"
     },
     {
       "key": "end_text",
       "label": "下播文案",
       "kind": "string",
       "default": "下播了 {name}",
-      "description": "可用 {name}"
+      "description": "确认下播后发送的文字，用 {name} 代表主播昵称",
+      "section": "推送与文案",
+      "placeholder": "{name} 下播了"
     },
     {
       "key": "api_base",
       "label": "接口根地址",
       "kind": "string",
       "default": "https://live.douyin.com",
-      "description": "默认抖音网页端，隔离演练可指向模拟站"
+      "description": "直播状态查询的站点根地址，默认抖音网页端，一般无需修改",
+      "section": "高级",
+      "advanced": true,
+      "placeholder": "https://live.douyin.com"
     }
   ],
   "subscriptions": [
@@ -126,12 +139,12 @@
       "id": "live_remind_console",
       "title": "开播提醒",
       "kind": "declarative",
-      "description": "查看各直播间状态，立即轮询、探测房间、试发与保存覆盖设置",
+      "description": "查看各直播间状态，立即轮询、探测房间、试发与保存设置（保存直接写入配置文件）",
       "actions": [
         {
           "id": "poll_now",
           "label": "立即轮询",
-          "method": "poll",
+          "method": "poll_now",
           "confirm": "",
           "dangerous": false
         },
@@ -145,21 +158,21 @@
         {
           "id": "save_settings",
           "label": "保存设置",
-          "method": "save",
+          "method": "save_settings",
           "confirm": "",
           "dangerous": false
         },
         {
           "id": "test_send",
           "label": "试发提醒",
-          "method": "test",
+          "method": "test_send",
           "confirm": "",
           "dangerous": false
         },
         {
           "id": "test_phone",
           "label": "测试手机通知",
-          "method": "phone",
+          "method": "test_phone",
           "confirm": "",
           "dangerous": false
         }
@@ -170,6 +183,6 @@
   "entry": "bin/acumen-live-remind",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 开播提醒迁移：两轮确认、持久化状态与通知队列、面板动作",
+  "release_notes": "配置统一以 config.toml 为准：移除 KV settings 覆盖逻辑，面板保存改用宿主配置更新并立即热生效；逐字段容错解析避免单个配置项异常导致整份配置回退；发送统一走显式 Target。",
   "version_epoch": 1
 }

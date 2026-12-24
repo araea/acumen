@@ -1,3 +1,0 @@
-#!/data/data/com.termux/files/usr/bin/sh
-# 知微 V3 快捷指令：acumen-检查更新
-exec /data/data/com.termux/files/usr/bin/acumen update check

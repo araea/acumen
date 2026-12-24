@@ -32,6 +32,12 @@ impl Plugin for Lurker {
             if !messages.is_empty() {
                 ctx.log("info", &format!("lurker auto: {}", messages.join("; ")));
             }
+            if cfg.warn.escalate {
+                let escalated = cmd::escalate_due(ctx, &cfg).await;
+                if !escalated.is_empty() {
+                    ctx.log("info", &format!("lurker escalate: {}", escalated.join("; ")));
+                }
+            }
             return EventResult { action: EventAction::Consume, rewrite_text: None };
         }
         if event.topic != "message.created" { return EventResult::default(); }
@@ -42,10 +48,13 @@ impl Plugin for Lurker {
         let prefix = command.prefix.clone().or_else(|| {
             ctx.instance_info().get("prefixes").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str).map(str::to_string)
         }).unwrap_or_else(|| "!".into());
-        let reply = cmd::run(ctx, &event, &cfg, &command.args, &prefix).await;
-        if !reply.trim().is_empty() {
-            if let Err(error) = ctx.send_text(&reply).await {
-                ctx.log("error", &format!("lurker reply failed: {error}"));
+        let replies = cmd::run(ctx, &event, &cfg, &command.args, &prefix).await;
+        for reply in replies {
+            if !reply.trim().is_empty() {
+                if let Err(error) = ctx.send_text(&reply).await {
+                    ctx.log("error", &format!("lurker reply failed: {error}"));
+                    break;
+                }
             }
         }
         EventResult { action: EventAction::Consume, rewrite_text: None }

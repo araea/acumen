@@ -229,7 +229,7 @@ pub async fn generate_mj(
 }
 
 fn poll_ms() -> u64 {
-    std::env::var("ACUMEN2_OAI_MEDIA_POLL_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|v| *v >= 50).unwrap_or(5000)
+    std::env::var("ACUMEN_OAI_MEDIA_POLL_MS").or_else(|_| std::env::var("ACUMEN2_OAI_MEDIA_POLL_MS")).ok().and_then(|v| v.parse::<u64>().ok()).filter(|v| *v >= 50).unwrap_or(5000)
 }
 
 fn api_base(endpoint_base: &str) -> String {

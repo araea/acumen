@@ -340,7 +340,9 @@ impl Db {
         self.exec("CREATE INDEX IF NOT EXISTS idx_receipts_status_created ON receipts(status, created_at);")?;
         self.exec("CREATE INDEX IF NOT EXISTS idx_receipts_status_next ON receipts(status, next_reconcile);")?;
         self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_group_time ON messages(login_id, group_id, timestamp);")?;
-        self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_channel_time ON messages(login_id, channel_id, timestamp);")?;
+        self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_channel_time ON messages(login_id, channel_id, timestamp);
+        CREATE INDEX IF NOT EXISTS idx_messages_login_msgid ON messages(login_id, message_id, timestamp);
+        CREATE INDEX IF NOT EXISTS idx_messages_msgid ON messages(message_id, timestamp);")?;
         self.exec("CREATE TABLE IF NOT EXISTS jobs (
             id TEXT PRIMARY KEY,
             plugin_id TEXT NOT NULL,

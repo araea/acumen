@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "recall",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "display_name": "撤回跟随",
-  "summary": "回复被撤回时跟着撤回机器人发过的应答；引用任意消息发撤回指令可撤回它",
+  "summary": "撤回指定消息与指令撤回记录，状态落库可查",
   "tagline": "跟着撤回自己的话，也能帮撤回引用消息",
   "section": "chat",
   "rank": 40,

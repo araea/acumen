@@ -1,0 +1,118 @@
+{
+  "version": "3.7.0",
+  "recorded_at": "2026-12-24T10:55:34.885Z",
+  "root": "/data/data/com.termux/files/home/dev/acumen3",
+  "backup_dir": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.7.0-20261224-184401",
+  "install": {
+    "method": "bash install.sh --offline-tar dist/release-3.7.0/acumen-v3-3.7.0-offline.tar.gz --root ~/dev/acumen3 --service acumen3 --yes --skip-deps",
+    "offline_tar_sha256": "543b7516ad7a0be530a113121bc0ed6d90c8992d1d8571ce1d3f40faf59173d8",
+    "fixes_found_during_upgrade": [
+      "help 1.1.0 同版本重建导致目录内容不同冲突 → help 升为 1.1.1 并更新 Cargo.lock/文档",
+      "旧配置 plugins.welcome.phrases 为对象（旧版界面占位池）且 welcome 已停用 → 归一为空列表 []，原旧配置保留在备份"
+    ],
+    "rollback_verified": true
+  },
+  "host": {
+    "version": "3.7.0",
+    "pid": 17128,
+    "satori_online_events_live": 2,
+    "connections": 2,
+    "plugins_installed": 28,
+    "plugins_enabled": 20,
+    "worker_errors": 0,
+    "config_errors": 0,
+    "config_validate_ok": true,
+    "doctor_ok": true,
+    "receipts": {
+      "failed": 1,
+      "unresolved": 0,
+      "failed_dismissed": 9
+    },
+    "ui_audit": {
+      "ok": true,
+      "checks": 42,
+      "failures": []
+    },
+    "console_app_js_sha256": "ad4f920467978550188d636843f0766df8e4d2e5f0d663af817ebde1e7b1cf49"
+  },
+  "anti_recall": {
+    "version": "1.1.0",
+    "enabled": true,
+    "running": true,
+    "include_media": true,
+    "operator_recalls": true,
+    "self_recalls": false,
+    "targets": [
+      "red:private:3373167460"
+    ]
+  },
+  "history_import": {
+    "source_rows": 3006997,
+    "imported_rows": 3006997,
+    "inserted": 3006997,
+    "archived": true,
+    "archive_path": "/data/data/com.termux/files/home/dev/acumen3/backups/history-archive/bot.db",
+    "verify_ok": true,
+    "private_group_mismatches": 0,
+    "account_checks": [
+      {
+        "login_id": "red:3373167460",
+        "source": 2992591,
+        "imported": 2992591,
+        "ok": true,
+        "overlap_with_native": 0
+      },
+      {
+        "login_id": "wechat:wxid_8zxjsghrk8vz41",
+        "source": 14406,
+        "imported": 14406,
+        "ok": true,
+        "overlap_with_native": 0
+      }
+    ],
+    "daily_stats_rows": 169843,
+    "daily_stats_sum": 3032589,
+    "db_size_mb": 2105,
+    "quick_check": "ok"
+  },
+  "tuf": {
+    "root_version": 1,
+    "targets_version": 19,
+    "snapshot_version": 19,
+    "timestamp_version": 19,
+    "uploaded_files": 31,
+    "unchanged_base_files_skipped": 38,
+    "remote_metadata_hashes_match_local": true,
+    "remote_targets_count": 481,
+    "console_version": "3.7.0",
+    "console_files": 12,
+    "production_update_check": {
+      "rc": 0,
+      "updated": true,
+      "catalog_packages": 28,
+      "history_count": 309
+    }
+  },
+  "artifacts": {
+    "acumen-3.7.0-android-aarch64.gz": "cbff0add5eb3aea417d90b420db740b40185d466619f1c09b83e7f9f0874f944",
+    "acumen-v3-3.7.0-offline.tar.gz": "543b7516ad7a0be530a113121bc0ed6d90c8992d1d8571ce1d3f40faf59173d8",
+    "acumen-v3-3.7.0-repo.tar.gz": "f47f699c311fb641cd4e8d1a2f2be706dcdcf2691a80b8356425661352058e58",
+    "acumen-sdk-3.6.0.tar.gz": "ec92f28d76638f70284385bb9c4e910fa2931c1be751dbbbb34f56ba6a88719e"
+  },
+  "exempt_checks": [
+    "16KiB 设备页与真机唤醒/重启",
+    "ambient 真实群触发与打印 App 物理触控",
+    "音乐/视频付费复测（按用户指示不迫切）"
+  ],
+  "tests": {
+    "suite_modules_passed": 29,
+    "suite_modules_total": 29,
+    "suite_wall_seconds": 319.48,
+    "suite_failed": [],
+    "console_pro": {
+      "passed": 69,
+      "total": 69
+    },
+    "cargo_test_locked_workspace": "rc0"
+  }
+}

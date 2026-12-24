@@ -55,7 +55,7 @@ pub fn builder() -> ClientBuilder {
                 }
             }
         }
-        eprintln!("acumen2: warning: no system CA bundle found; HTTPS may fail");
+        eprintln!("acumen: warning: no system CA bundle found; HTTPS may fail");
     }
     builder.connect_timeout(Duration::from_secs(15))
 }

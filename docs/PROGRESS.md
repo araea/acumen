@@ -1,0 +1,170 @@
+
+# 知微 Acumen 进展
+
+当前基线（2026-12-24）：线上 3.7.0 —— 宿主 3.7.0、签名控制台资源 3.7.0、proto/sdk 3.6.0，28 个插件（全部 epoch 1 / protocol 2..2）：ai_news 1.2.0、ambient 1.2.0、anti_recall 1.1.0、autoreply 1.1.1、gles 1.0.5、help 1.1.1、keyword_guard 1.0.1、live_remind 1.0.1、lurker 1.0.1、oai 1.4.0、song 1.1.1、stats 1.1.0、video_parse 1.1.1、webshot 1.1.2、welcome 1.1.0，以及仅文案清理而补丁升版的 channel_info/echo/essence/gif/group_title/image_split/markdown/media/qr_scan/recall/repeater/sticker/wordcloud 1.0.1；TUF targets/snapshot/timestamp v19（增量上传 31 个文件：28 个签名包 + 19.targets/19.snapshot/timestamp；旧 targets 与元数据全部保留），控制台发布 `/console/3.7.0/`。生产 `~/dev/acumen3`：28 个插件 20 个启用，双 Satori online+events_live，`config validate` 与 `doctor` 通过，`worker_errors=[]`，回执 failed=1/unresolved=0，生产只读 UI audit 42/42 全过；防撤回 1.1.0 启用，去处已规范为 `red:private:3373167460`。历史承接：`data/legacy/bot.db`（3,006,997 行、1.6GB）经 `history import --archive-after` 全量导入并归档到 `backups/history-archive/bot.db`；`history verify` 两账号行数一致、overlap 0、`private_group_mismatches=0`，`daily_stats` 169,843 行合计 3,032,589。3.7.0 完成：① P0 私聊投递与回执契约（QQ `private:<uin>` 与微信裸 `wxid_`/`gh_`、`@chatroom`，统一 Host Target/线网/回执校验，mock 拒绝私聊落群）与防撤回 1.1.0 全量恢复（媒体/合并转发/引用/保留期/本人与管理员撤回/多目标/2 秒聚批/管理员默认号主私聊）；② ai_news 1.2.0 全场景石墨 M3E 卡片图（定时/手动/日报周报月报/热点榜/模型价格榜/额度重置）、出图成功不补长文、失败要点回退与配置全接线；③ 控制台 WebUI Pro 重写并两轮盲审精修（帮助速读中心/全中文专属配置控件/目标选择器跨 tab 多选/未保存三选拦截含保存并关闭/单字段重置与撤销/吸底保存栏/迁移向导/专用工作台不进通用表单/石墨素雅主题与单层焦点），`tests/console_pro.py` 69/69，Chromium `ui.audit_all` 42/42，全量回归 `scripts/run_suite.py --jobs 3` 29/29（319s）；④ 干净 V3 清理（移除 v2 资源/旧迁移脚本副本/`acumen2` 命名与旧二进制，`migration*` 重命名，冻结密码学域常量与历史发布证据 JSON 原样保留）；⑤ 一键全新安装/升级 `install.sh`（验签、镜像回退、失败自动回滚、runit/root 守护/桌面快捷方式、只读 Satori 配对）与 `acumen migrate --auto` + Web 迁移向导闭环；⑥ 真实生产通过 `install.sh --offline-tar` 完成 3.6.0→3.7.0 平滑升级（过程中发现并修正 `help` 同版本重建冲突升为 1.1.1、旧配置遗留 `welcome.phrases` 对象归一为 `[]`），备份保留在 `~/dev/backups/acumen3-pre-3.7.0-*`。
+
+仍缺/未完成（如实记录）：用户 2026-12-24 明确将 16KiB 设备、唤醒与重启测试移出范围，不再执行；apilio 已充值 5 港币，剩余预算优先保住 Midjourney 验证，音乐/视频按用户指示不迫切、暂未重新验证成品（Suno 提交扣 0.50 后轮询 401、便宜视频模型路径不支持；gpt-image-2 真实出图成功）；ambient 表情库/扫群/群管未在真实群触发；GLES 独立打印 App 人工物理触控未做；盲审指出的 ai_news 608 宽小字与六类种子配色、迁移预检细节等作为后续视觉优化项记录，未改动既有 114 项卡片测试契约。
+
+---
+
+以下为 3.0 阶段进展记录（历史基线）：
+---
+
+以下为 3.0 阶段进展记录（历史基线）：
+
+更新时间：2026-12-23。基线：acumen 2.1.1（2ee2263）与生产 ~/dev/acumen2；本轮工作区 ~/dev/araea/acumen（master，向 3.0.0 推进）。
+
+## 总体进度：约 84%（核心架构/SDK/协议/界面/迁移/发布与生产切换已完成；剩余主要是 1.x 遗留高级业务能力补齐与桌面按需编译）
+
+| 范围 | 验收条件 | 进度 | 证据 |
+| --- | --- | --- | --- |
+| 同群不阻塞与可恢复任务模型 | 慢模型 3s 期间同群 !echo 中位 <30ms；AI 最终正确回复；打断/追加/取消；强杀恢复；换代丢弃过期结果 | 完成 | tests/jobs.py、docs/slow-model-results.json |
+| 路由与观察队列 | 保留 75 项路由回归；observe 饱和/超时/顺序不变；flush 有界不再阻塞主链 | 完成（回归通过；flush 默认 1500ms 可配） | tests/routing.py 75/75、dispatch.observe_flush_timeout_total |
+| 协议规范与跨语言 | 独立于 Rust 的协议文档/机器契约/样例；Go+Python 参考插件；异常输入与兼容保护 | 完成 | docs/PROTOCOL.md、protocol.schema.json、protocol-samples/*、tests/protocol.py、protocol-results.json |
+| Rust SDK 与开发体验 | scaffold 一条命令；独立项目构建；dev --dir 热更；SDK 可独立引用 | 完成 | docs/SDK.md、tests/sdk_dev.py；独立 hello 冷构建 9.4s（Termux） |
+| 控制台 M3E | 五页（安装/可获取/更新/任务/恢复）+ 弹层；加载/空态/断网/失败/大字/深色/减少动效；44px 触控 | 完成首轮+复检 | res/console、ui_audit.mjs 22/22、docs/screenshots |
+| 可观测与回放 | dispatch/jobs/trace；离线路由 replay + 升级 diff；日志/任务留存上限；不记密钥正文 | 完成 | /api/trace、acumen replay、tests/replay.py、jobs 14 天/5000 条留存 |
+| 跨平台与发布 | Android Termux 必保；桌面平台按需本机编译；平台声明/签名包/TUF 平台筛选 | 完成（Termux 实机验收；GitHub Actions CI 已移除，桌面不随版保证） | scripts/build_matrix.py、tests/update.py、release-meta.json、docs/PROGRESS.md |
+| 规模与性能 | 100/300/500 启用、1000 安装；固定命中 p95 增量 ≤max(10%,2ms)；无关零调用/唤醒 | 进行中（复用 bench_scale，新增 --probes 1000/installed；待跑正式数据） | docs/PERFORMANCE.md、docs/PERFORMANCE.md |
+| 功能补齐 | oai 搜索/工具/卡片/语音视觉/生成/面板；ambient 世界/群管/面板；video_parse/song/autoreply/gles 缺口 | 部分（oai 房间对话已改后台任务，支持打断/追加/取消/恢复；其余高级业务仍缺） | 早期 2.x 缺口清单（其中多数已在 3.1–3.3 补齐；仍缺项见本文件末尾） |
+| 2.x→3.0 迁移 | 预览/备份/幂等/校验/回退、源保护、写入后回退保护 | 完成（合成测试 + 生产副本演练 + 生产迁移 2.25s） | tests/migrate.py、migrate-results.json、生产 state/migration2.json |
+| 发布与生产切换 | v3 Release、TUF v3 独立渠道、~/dev/acumen3 + runit acumen3、隔离演练后切换、保留回退 | 完成 | GitHub Release v3.0.0、阿里云 acumen-v3 TUF/console、runit acumen3 在线 |
+
+## 已完成细节
+
+### 一、可恢复任务模型（宿主持久化）
+- SQLite `jobs` 表：kind/payload/status/priority/attempts/max_attempts/deadline_at/next_run_at/lease_until + 操作者/账号/目标/调用链/授权范围/触发消息/包版本/去重键；索引 (status,next_run_at,priority)、(feature,status)、(feature,op_key,status) 与 (feature,dedupe_key) 唯一活动幂等键。
+- 插件 API：`job_submit`（立即返回；`op_key` 活动去重或 `replace` 取消旧任务；`dedupe_key` 跨重启幂等；每功能排队上限默认 256 超限返回可重试 overloaded）、`job_get/job_update/job_cancel/job_cancel_op`。
+- 调度器：全局并发默认 32、每功能默认 8；按 priority 降序、创建时间先来先服务原子 claim；租约恢复：宿主重启把 running 重新排队（attempts<max 且未过期），否则 failed；指数退避重试；取消即时生效（取消 DB 状态 + 任务令牌失效 + Cancel 帧 + 中止任务授权下 HTTP）。
+- 授权复核：每次宿主调用校验任务仍 running、未取消、未过期、worker 代次存活、目标在原始范围；插件换代/禁用/卸载立即过期本功能在途与排队任务（`expired/cancelled`，迟到结果拒绝）。
+- 副作用至多一次：发送按 `包|账号|目标|op_id` 幂等；未知回执进入既有 receipts 对账。
+- oai 房间对话改造：`on_event` 只做解析/历史快照并提交 chat job；`handle_job` 调用模型并以 `op_id=job:<id>` 发送；`<房间>!` 取消当前回复并回滚未答用户消息；新消息 replace 打断并把前一条未答消息追加进上下文；`<房间>~` 重生同样取消旧任务；模型错误按尝试次数决定重试或最终提示；历史以 job id 去重。
+- 观测：/api/state.dispatch 增加 jobs_submitted/done/failed/cancelled/expired/retried 与 job_ms；/api/jobs 列表/摘要；控制台新增「任务」页与取消/重试操作；/api/trace?event_id= 聚合 flow、关联 jobs 与回执。
+
+### 二、协议与跨语言
+- docs/PROTOCOL.md（分帧/握手/capabilities/请求方法/宿主服务/取消超时错误/后台任务语义/包签名兼容/平台）+ protocol.schema.json + 12 份样本帧。
+- sdk/reference/python/pyref.py 与 sdk/reference/go/main.go：无 Rust 依赖，完整实现帧协议；支持 echo、slow 后台任务、双向 service_call（pyref↔goref）、权限拒绝、跨目标拒绝、幂等 dupjob、队列背压 flood、crash 崩溃恢复、热替换版本读取环境变量。
+- tests/protocol.py 31 项：Go 编译、Python 语法、schema/samples、跨语言收发与任务、双向服务、拒绝、幂等、取消、崩溃、热替换、坏版本/超限帧/坏 JSON、清单协议越界、flood 背压与指标。
+- 兼容策略：维持 protocol 1；v3 仅新增可选 Ready.capabilities 与 job 方法，旧宿主忽略新字段，旧插件仍可运行；包签名 v1 投影不变；不兼容变更需新协议版本与新渠道。
+
+### 三、SDK 与开发闭环
+- crates/proto、crates/sdk 改为独立 3.0.0 + 显式依赖，可独立引用/发版。
+- acumen new-plugin <name> [--dir] 生成独立工程（manifest、Cargo.toml、src/main.rs、README），`acumen dev <名称> --dir <目录>` 支持任意外部项目。
+- 独立 hello 项目冷构建 9.41s（Termux aarch64 debug）；dev 保存热更实测见 tests/sdk_dev.py 与 PERFORMANCE。
+
+### 四、控制台（M3 Expressive）
+- 全新 tokens.css/app.css：M3 Expressive baseline 色板、形状/动效/字阶变量、深浅色、对比度与减少动效；Stagger/spring 过渡、可打断底部弹层/桌面居中弹层。
+- 五页：已安装（运行概览 + 插件卡片）、可获取、更新（hero 卡）、任务（摘要/筛选/取消/重试/载荷摘要不展开正文）、恢复（调度指标 p95/丢弃/让路、故障退避、回执对账、定时任务、脱敏日志、迁移命令）。
+- 加载骨架、空态、断网/失败提示（在线恢复）、搜索过滤、44px 触控、焦点陷阱、Esc/下滑关闭、连接状态指示灯；CDP 审计 22/22；已截图目检 4 画面。
+- 修复：oai jobs 状态/结果展示；修复已安装徽标常规色。
+
+### 五、观测、回放与留存
+- acumen replay --events <JSON/JSONL> --root <实例> [--compare <另一实例>] [--out <文件>]：纯离线构建路由索引，输出候选/命令决策；--compare 输出升级前后差异；不输出消息正文/命令参数，禁用网络与副作用。
+- jobs 留存清理：终态任务 14 天（ACUMEN2_JOB_RETENTION_DAYS）与最多 5000 条；日志 2MB 轮转；flows 内存 64 条/指标 ring 2048。
+
+### 六、迁移（1.x 与 2.x → 3.0）
+- migrate 自动识别 2.x 源（存在 state/packages.json 或 data/acumen2.db）：plan 记录配置/包摘要、数据目录摘要、SQLite 各表条数、legacy message_records 条数、空间估算与运行进程冲突；apply 校验源未变化、拒绝运行中源（--stop-old 可 sv down acumen2）、备份目标现有内容、复制配置(0600)/packages/resources/trust/state(packages,catalog,tuf)/data（legacy/bot.db* 同文件系统硬链接直读快照，否则复制）、以 v3 schema 打开目标库、逐项校验配置/包入口摘要/各表条数/integrity_check/legacy 条数/数据目录文件数；state/migration2.json 幂等；verify 允许迁移后增长并验证源仍完整；rollback 拒绝覆盖迁移后新数据（--force 先暂存 post-rollback2-* 再恢复 pre-migration2-*）。
+- tests/migrate.py 15 项全部通过。
+
+## 待完成 / 风险
+- 高级业务缺口（2026-12-23 记录，后续已按 3.1–3.3 逐项推进）：oai 搜索/工具沙箱/卡片图/语音视觉/媒体生成/MJ/收件箱/面板；ambient 世界模拟/复盘/群管/语音图/高峰/扫群/面板；video_parse 原生 API 与出网闸；song 登录与音源；autoreply 合并转发气泡；gles 打印 App 状态联动。
+- 跨平台：本机仅 Android Termux aarch64 实机；Linux amd64/arm64、Windows amd64、macOS arm64 依赖 GitHub Actions 构建，尚未取得本机以外运行验收证据。
+- 1000 安装与 100/300/500/1000 启用正式规模数据、release 宿主慢模型数据待跑；生产 v3 切换、TUF v3 渠道与 GitHub Release 待发布后更新。
+- 真实 16 KiB 页设备、息屏功耗、真实 QQ/微信高并发风控仍受环境限制。
+
+
+## 七、v3.0.0 发布、生产切换与回退（2026-12-23 完成）
+
+- GitHub：master e95e277 已推送；Release https://github.com/araea/acumen/releases/tag/v3.0.0 资产：acumen2-3.0.0-termux-aarch64.gz、acumen-v3-3.0.0-offline.tar.gz（宿主+28 包+控制台资源+文档+CHANGELOG+SHA256SUMS）、acumen-v3-3.0.0-repo.tar.gz（28 不可变 targets + TUF 元数据）、acumen-sdk-3.0.0.tar.gz（独立协议/SDK/参考插件源码+文档）、notes.md、SHA256SUMS-3.0.0.txt。
+- TUF v3 独立渠道：阿里云 /var/www/bot-updates/acumen-v3（Caddy 新增隔离静态路由 @acumenV3，未改 acumen-v1/acumen-v2；旧渠道与根目录保持原样）；timestamp version=2、2.targets.json 28 个不可变 *-3.0.0-android-aarch64-termux.apkg；console/3.0.0 已上线；线上隔离实例 update check/apply 已验证新装 echo 3.0.0 成功；2.1.1 旧宿主尝试 3.0 包被清单协议 2..2 拒绝并保留旧版（tests/update.py 同时覆盖同仓多平台包过滤与错平台拒绝）。
+- 生产副本演练：从运行中的 ~/dev/acumen2 生成 SQLite 备份一致的副本与 ~/dev/acumen3-rehearsal，执行 plan/apply/verify（28 包、legacy 2,992,591+14,406=3,006,997、integrity ok、28→28 安装 3.0.0、20 启用功能）；用 mock Satori 启动 v3 宿主验证连接/命令回显/legacy 查询/无 worker 错误后清理。
+- 生产切换：sv down acumen2 + down 标记并确认无进程；migrate --from ~/dev/acumen2 --plan/--apply --root ~/dev/acumen3 耗时 2.25s，verify 全过；安装 28 个 3.0.0 包与 console 3.0.0 资源，更新源切到 https://120.26.241.127/bot-updates/acumen-v3；新建 runit 服务 acumen3（ACUMEN_HOME=~/dev/acumen3，exec release acumen serve --root ~/dev/acumen3）。
+- 上线后实测：两条 Satori 连接 wechat:wxid_8zxjsghrk8vz41、red:3373167460 均 online=true/events_live=true；28 包版本全部 3.0.0、20 启用功能；worker_errors=[]；真实事件持续增长（27→30 /5s，期间消息库 2130 条、回执 56）；legacy 只读查询返回 3,006,997 条（red 2,992,591 / wx 14,406）；doctor ok；console 资源版本 3.0.0（6 文件）；旧 ~/dev/acumen2 目录与 1.6GB 数据未修改。
+- 回退：sv down acumen3 并确认无 acumen3 进程；rm -f /data/data/com.termux/files/usr/var/service/acumen2/down && sv up acumen2 即回到 2.1.1（数据保留原根）；旧 1.x 回退仍是 /data/data/com.termux/files/usr/bin/acumen start（先停 acumen3/acumen2）。v3 根内 acumen migrate --rollback [--force] --root ~/dev/acumen3 亦可用（写入新数据后需 --force，先暂存）。
+
+## 八、3.1.0：批量安装、联网工具、ambient 节律、B 站原生与跨平台产线（2026-12-23）
+
+- 宿主与性能：`install --batch <目录|清单>` 一次加载/一次落盘，紧凑 packages.json，缓存 Android API/页大小探测，ring SHA-256，批量延迟 sync；1000 包（2.3 GiB）**325.9s → 5.645s（57.7×）**，证据 `docs/install-results.json`、`docs/PERFORMANCE.md §5`。`tests/faults.py` 14 项覆盖批量/幂等/损坏包/截断/错魔数/不可信签名/更新中断与恢复。
+- 迁移 verify 修复：允许迁移后 plugins 数据增长与新增安装包并报告 data_growth（legacy 严格一致），生产 verify 恢复 ok；`tests/migrate.py` 19 项。
+- 宿主下载：`http_download` 最多 6 跳重定向，每跳重建 URL 校验（SSRF 防护保持）；上游 B 站 CDN 302 可下载。
+- oai：web/full 档接入 `web_search`/`web_fetch` 工具循环（6 步上限、轮内调用上限、分页缓存、工具失败回给模型、400/tool 网关自动退回无工具）；后端链 DeepSeek 官方 tools/search+fetch、Tavily、Serper、Brave、Searxng、Bing、DuckDuckGo；`tests/tools.py` 9 项通过。
+- ambient：高峰时段（北京时间窗口/星期/节假日/跨零点）normal/swap/sleep/pause；swap 只换 deepseek 计费模型且可选 swap_reply；sleep 遵守 doze 间隔与小时发言上限、点名可唤醒；世界/心情持久化（精力/心情/天气/档案/发言数）注入提示并按搭话调心情；`tests/ambient.py` 4 项 + 3 个单测通过。
+- video_parse：B 站 view/playurl DASH 原生取片（BV/AV、分 P、按质量/体积/时长选流、H.264 优先、宿主重定向下载、FFmpeg faststart 合流、失败回退 yt-dlp）；`tests/video_native.py` 6 项 + 单测通过。真实 B 站接口在实测时返回 HTTP 412 风控，按预期回退 yt-dlp，未宣称真实外部成功。
+- 跨平台 CI：临时密钥嵌入信任根完成验证打包；release-only 矩阵构建/测试；上传内嵌生产信任根的宿主与全部插件二进制（供本地官方密钥重签，私钥不进 CI）；每平台对 28 包做 init + batch install + doctor + list 烟测；协议任务新增 tools/faults/ambient/migrate/video_native 并安装 ffmpeg；macOS 修正 statvfs 类型后四目标编译/测试全部通过（GitHub Actions run 51319590164 attempt 2，5/5 jobs），平台明细与产物哈希见 docs/release-3.1.0.json。
+- 生产与分发：3.1.0 宿主（最终二进制含 Windows --file 修复）与 oai/ambient/video_parse 3.1.0 包、console 3.1.0 已部署到 ~/dev/acumen3（runit acumen3）；线上 acumen-v3 TUF 已合并 4 平台 143 targets（timestamp/targets v3），console/3.1.0 已发布；在线隔离实例 update check/apply --id oai 成功装到 3.1.0 并按平台跳过其余 4 个平台包，先在生产副本演练 batch 安装/doctor/verify 全过；上线后 28 包、doctor ok、migrate verify ok、legacy 3,006,997 条、双 Satori online/events_live、worker_errors=[]、消息持续增长。回退：`sv down acumen3` 后改回 3.0.0 包/宿主或按既有 2.1.1/1.x 回退流程。
+- 仍缺：oai 终端/文件/群聊工具沙箱、M3E 卡片图、语音视觉、媒体生成/MJ/收件箱/提醒/面板；ambient 群管动作、复盘学习、定时扫群/面板、语音图片理解（回复仍在事件内同步调用模型）；video_parse 抖音/快手原生解析与真实风控登录；song 登录与更多音源；autoreply 合并转发电商气泡；gles 打印 App 本机状态联动；webshot 行盒缝隙逐行避让；真实 16KiB 页设备/息屏长时功耗/10 万级迁移/非 Android 实机运行仍未验证。
+
+## 九、3.2.0：GLES 按 1.x 全量恢复与宿主能力补齐（2026-12-23）
+
+- 目标：把 1.x 版 GLES（13.8k 行）全部业务迁移到 v3 插件模型；不保留降级/占位，宿主缺能力就补宿主（协议权限/服务/测试/文档）。
+- 业务：配置全量兼容（`period_report_enabled/period_times/report_gap_minutes/print_pack_delay/phone_notifications/push_format/report_format/summary_theme/summary_scale` 等全部生效）；订阅组/成员 `print_pack` 覆盖与筛选；新单与统计卡片图（真实 Chromium JPEG，失败回退文字不重复）；新单手机通知与待齐通知；交班/周期报告（北京时间有效槽、30 分钟补发、槽键幂等、间隔）；纸单下载校验原子写盘、品牌索引 v2、配送单 A4、失败退避与重启恢复；打印包自动/手动全链路（归拢防抖、速查、份数、复用、旧包回收、推送开关、单份直发、App 打印状态联动补打）；清理（仅已打印过期、pin/未打印/manual 保留、0 不清理）；认领码/找接收人/状态/帮助。
+- 后台任务化：`schedule.tick → tick job → drain job/command job`；所有发送带稳定 op_id；明确失败重试、不明确回执不重发；慢 PDF 下载期间同群指令 <1s（实测见 gles-results.json）。
+- 宿主 3.2.0：`satori_logins`、`directory_query`（`satori_read`）、显式 `login_id` 发送、`strict_http_failure`、失败回执行复用重试、调度绑定登录/微信回退、整页 JPEG/scale4/像素预算、`http_download` POST、全角/@ 命令解析、`on_config_changed`、资源面板 GET 数据。
+- 面板：`res/gles.html` M3E 资源页（设置/订阅/认领/找接收人/预览/试发/健康/轮询），配置写入走 console 通道并审计；深浅色截图 `docs/screenshots/gles-panel-{light,dark}.png`。
+- 验收：`tests/gles.py` 119/119（`docs/gles-results.json`）、`cargo test -p acumen-gles` 49（含 2 ignored 手工出图）、全工作区测试、`v3_features` 57/57、`v3_plugins` 247/247；生产副本升级演练 28/28（`docs/gles-rehearsal.json`：gles 3.0.0→3.2.0 后双连接 live、无 worker 错误、面板/资源页可用、空轮询成功、纸单目录 715 纸单+32 包与索引/打印状态 SHA-256 全部不变、状态文件一致）。
+- 生产（`docs/production-3.2.0.json`，最终核验 34/34）：备份于 `~/dev/backups/acumen3-pre-3.2.0-20261223-211717`；停服务安装 gles 3.2.0 + console 3.2.0 后重启，宿主/插件 3.2.0、doctor ok、worker_errors=[]、双连接 online+events_live、面板与资源页正常；真实轮询 12 job done、17 条 gles 回执 sent、0 条升级后失败、无插件 warn；真实新单落盘 715→724 纸单 / 747→756 文件，打印状态 SHA-256 不变；旧 3.0.0 的 7 条 failed 回执留在历史。发布：CI run 51341123522 attempt 2 5/5 全过；TUF v4 发布 148 targets（Android 32/Linux 58/macOS 29/Windows 29；5 个 gles-3.2.0 新目标 + 108 个非 Android 目标重编替换），console/3.2.0 上线，线上 metadata/新目标字节一致；GitHub Release v3.2.0 上传 5 宿主 gz、离线/仓库/SDK tar、notes.md、SHA256SUMS-3.2.0.txt（`docs/release-3.2.0.json`）。在线 TUF 实测：演练副本回滚 gles 3.0.0 并清迁移遗留 v2 更新缓存后 update check 取到 v4、apply --accept-major 装回 3.2.0；生产旧 v2 缓存（version 7）移至备份目录 state-tuf-v2-cache，CLI/控制台 update check 返回 v4。
+
+## 十、3.3.0：video_parse 全量恢复、统一配置/备份、M3E 控制台补全与 Termux 常驻（2026-12-24）
+
+- 视频解析：共享 `video-links`；B 站原生/PGC/分 P/durl+DASH/镜像/FFmpeg 合流/匿名指纹/Cookie/风控归因；抖音/快手原生；yt-dlp 出网闸与沙箱；卡片隐藏链接与 webshot claims 交接；后台 job；配置 v1 兼容（80MB/allow_fake_ip_dns）。验收 `tests/video.py` 40/40、`video_native.py` 6/6、`plugins.py` 247/247、单测 17 项；说明 `docs/VIDEO_PARSE.md`。
+- 配置与备份：proto 深度脱敏；插件配置递归占位保留/未知键/全键写回/备份/审计；`configapi` 历史备份/diff/恢复/设置热加载与 Satori 重连；CLI `acumen config`；日志/审计筛选与口令脱敏；迁移状态/核验/清缓存/手动备份 API。8 个插件 schema 补齐 1.x 全量键（151 项，高级折叠）。
+- 控制台（M3E）：导航抽屉 + 配置中心 + 设置四分区 + 实时日志 + 审计 + 迁移核验 + 配置备份（差异/恢复）+ 插件配置高级/未知键/撤销/默认/secret 清除。验收 `tests/console.py` 52/52（含 CDP `ui_audit` 34/34、交互 e2e 11/11、深浅截图 8 张），说明 `docs/CONSOLE.md`。
+- Termux：`$PREFIX/bin/acumen` + 12 别名；9 个快捷指令；root 守护 `/data/adb/service.d/acumen.sh`（runit/Termux 拉起、唤醒锁、省电白名单、down/强停尊重）；启动提示与无口令输出；`.bashrc` 更新。验收 `tests/cli.py` 44/44（含 runit 强杀自愈）；root 守护实测在岗（runit/唤醒锁/白名单）。
+- 回归：cargo test --locked --workspace；v3_features 57、v3_plugins 247、v3_routing 75、v3_e2e 58、v3_gles 122（当前计数）、v3_jobs/protocol/tools/faults/ambient/migrate/replay/update/sdk_dev 全过。
+- 未完成/后续：OAI 模型拉取/ping 面板、ambient 文件编辑/记录副页、部分 v1 记录页、Web 启停（保持常驻用 CLI/守护）、SSE 日志、图库；一键安装与 V1→V3 一键迁移仍推迟；真实外部平台风控、真机重启/息屏/低电（reboot 待用户确认）与 16KiB 页证据未做；发布/生产上线记录见后续 release/production JSON。
+
+- 发布与上线（3.3.0）：CI run 51387565686 5/5 jobs 全过；TUF 仓库版本 v7，209 条目标（Android 45 / Linux 82 / macOS 41 / Windows 41），本次上传 125 文件 487.7 MB，含 123 个新目标（55 个 3.3.0 插件目标 + 68 个非 Android 旧版本因子宿主/协议重编替换）；console/3.3.0 独立原子发布并保留 3.0.0/3.1.0/3.2.0；线上 timestamp/targets/snapshot SHA-256 与本地一致。GitHub Release v3.3.0 已发布（5 宿主 gz、离线包、TUF 仓库 tar、SDK tar、notes 正文、assemble-report、SHA256SUMS）。生产备份 `~/dev/backups/acumen3-pre-3.3.0-20261224-005040` 与 `~/dev/backups/acumen3-pre-upgrade-3.3.0-20261224-012921`；停服务批量安装 11 个 3.3.0 包 + console 3.3.0 后上线：宿主 3.3.0、video_parse enabled 且 config_errors=[]（max_size_mb=80、allow_fake_ip_dns=true、cookie 显示 ********）、双 Satori online+events_live、doctor ok、migrate verify ok（源已清理仅 warning）、worker_errors=[]、UI 审计 35/35、纸单 766 个 PDF 全部合法、消息/任务/回执持续增长、无新增 warn/error 与口令泄漏。在线演练发现 3.3.0 宿主更新下载 12 MB 包被 20 秒总超时截断（详见 3.3.1）。
+
+## 十一、3.3.1：宿主更新下载超时与 CLI 参数顺序修复（2026-12-24）
+
+- 根因：`update.rs::fetch_from` 对元数据与目标包共用 20 秒总超时；线上目标实测约 437 KB/s，12.1 MB 的 video_parse 包需 27.7 秒，导致 `update apply` 报 `download_failed` / `error decoding response body`。修复：元数据保留 20 秒总超时，目标下载 600 秒（连接超时仍 15 秒），大小上限/长度/SHA-256 校验不变。
+- CLI：`remove/rollback/enable/disable/lock/unlock/dev` 的位置参数跳过 `--root`/`--dir` 的值，两种参数顺序等价；`rollback --root <实例> video_parse` 回归可用。
+- 测试：`cargo test --locked --workspace` 全过；`tests/update.py` 9/9，新增慢速目标下载回归（22.3 秒目标体仍成功装 3.0.1）；隔离演练实例从线上 v7 源 `update apply` 将 video_parse 3.1.0 装回 3.3.0（28.2 秒，4 个非 Android 平台目标 skipped），旧 3.3.0 宿主同一路径稳定复现超时失败。
+- 生产：备份 3.3.0 宿主后重启为 3.3.1（宿主 3.3.1/插件 3.3.0），28 包、20 启用、video_parse 配置与运行状态不变，doctor ok、config validate ok、migrate verify ok、双连接 online+events_live、worker_errors=[]、UI 审计 35/35、启动后日志 0 warn/error、无口令/cookie 泄漏；任务 1479 done、回执 200 sent / 7 条 3.0.0 历史 failed（unresolved=0）、纸单目录 769 文件 / 767 PDF 全部合法、GLES orders 99；`acumen` CLI/9 个快捷指令/root 守护在岗。证据：`docs/production-3.3.1.json`、`docs/release-3.3.1.json`、`docs/update-results.json`。
+
+
+## 十二、3.4.0：ai_news 显示与目标架构、GLES 漆色区分、控制台面板与仓库清理（2026-12-24）
+
+- ai_news 卡片：固定估算高度会让底部「引用本图回复序号提取链接」被裁掉；改为宿主 CDP 整页截图按内容实际高度出图（卡片与 doc 卡共用），标题/摘要 line-clamp 省略，底部留 18px 边距；8 条长文（显示 6 + 另有 2）+ 长标题截图像素级断言页脚完整可见（`tests/ai_news.py` 30/30、`docs/ai-news-results.json`）。
+- 目标与频道架构：宿主/SDK 新增显式 Target（platform + group|private + channel_id + 可选 login 绑定），发送与调度只接受显式绑定或当前事件授权；删除 channel_routes 猜测路径与在线连接兜底；tasks 表新增 platform/adapter 列；schedule_set 严格绑定，调度 tick 解析失败跳过并记录脱敏 last_error；修复 config_update 回调无授权令牌导致热更里 ctx 调用 stale_token；ai_news 支持 平台:类型:ID[|登录]、兼容旧 groups/private_users/targets 并默认 red，所有推送带稳定 op_id（失败复用 failed 回执重试、不明确回执对账不重复）；stats/gles/live_remind/lurker 调度同步显式平台绑定。验证：跨平台路由、微信同号污染、未知平台脱敏跳过、QQ 离线不向微信兜底、HTTP 400 重试、500 after-record 对账、日志脱敏。
+- GLES 颜色：黑色基础版保持实线圆点胶囊；杠P 叠加斜纹方形漆点、斜纹底纹加粗描边胶囊、高对比主色「杠P」字标、行底浅主色带与标题色，统计卡与架位速查格同步；新增单测与全色矩阵样张截图 `docs/screenshots/gles-color-matrix-{light,dark}.png`，GLES 单测 52 项 + v3_gles 122/122；全 28 插件统一 3.4.0（SDK 3.4.0），TUF v8 237 目标（新增 28 个 Android 3.4.0 目标）。
+- 控制台与宿主：新增 ambient「角色与记录」页（persona/self/rules/voice 网页编辑保存/恢复模板 + world/最近搭话记录）、OAI「AI 供应商」页（模型拉取/Ping/持久化/密钥不回显）、SSE /api/logs/stream 实时日志（回退轮询）、/api/power 启停确认与审计并接入系统设置（外部命令环境变量），导航抽屉新增业务面板；v3_console 67/67（UI 审计 35/35、e2e 11/11、12 张深浅截图）。
+- 仓库清理：删除 legacy/（1.x 源码/测试/文档）、docs/v2/、1.x scripts（release/install/keeper/make-*/theme/mirror/owner-rhythm 等）与 scripts/v2 旧 bench/build/publish；保留并迁移 assert-boundaries 与三个 UI 验收脚本到 scripts；tests/v2_* 改名 tests/v3_*，routing 辅助内聚到 tests/route_helpers.py；config.example.toml 改为 3.x 样例；清理根临时产物并忽略 **/.work/。
+- 回归：cargo test --locked --workspace；v3_ai_news 30、v3_gles 122、v3_console 67、v3_features 57、v3_plugins 247、v3_routing 75、v3_e2e 58、v3_page_size 1。
+- 仍缺：oai 终端/文件/群聊工具沙箱、卡片图、语音视觉、媒体生成/面板；ambient 群管/复盘/扫群/表情库；song 登录与音源；autoreply 合并转发气泡；webshot 行盒避让；GLES 面板真机触屏/超大打印包/高并发；控制台配图图库；真实 16KiB/息屏低电/重启长稳未实测；一键安装与 V1→V3 一键升级继续推迟。
+
+- 发布与上线（3.4.0）：全部 28 插件 3.4.0 + 宿主 3.4.0 + SDK 3.4.0 + console 3.4.0；TUF 仓库 v8（237 目标，Android 73/Linux 82/macOS 41/Windows 41；新增 28 个 Android 3.4.0 目标，上传 31 文件，跳过基线 397 相同文件），线上 metadata 与本地 SHA-256 一致；console/3.4.0 原子发布并保留 3.0.0–3.3.0；GitHub Release v3.4.0 已发布（Android 宿主 gz、离线包、TUF 仓库 tar、SDK tar、notes、SHA256SUMS）；生产 `~/dev/acumen3` 备份后停服批量安装 28 包 + console 并启动，runit run 加入 `ACUMEN_POWER_RESTART_CMD/STOP_CMD`；线上核验 host 3.4.0 / 28 包 / 20 启用 / 双 Satori online+events_live / doctor ok / migrate verify ok / config validate ok / worker_errors=[] / 日志 warn-error 0 / 回执 sent 217 failed 7 unresolved 0 / 纸单 773 文件 771 PDF 全合法 / GLES orders 99 / UI 审计 35/35 / tasks 显式绑定（ai_news red:3373167460→175131947，gles wechat:...）；证据 `docs/production-3.4.0.json`、`release-3.4.0.json`、`production-3.4.0-ui-audit.json`。升级前 7 分钟旧版本 ai_news 仍把 175131947 发到微信登录并成功，升级后任务平台已显式绑定 red。
+
+## 十三、3.4.1：AI 资讯引用误报修复（2026-12-24）
+
+- 根因：crates/plugins/ai-news/src/card.rs::extract_reply 在存在引用且文本被解析为纯数字时，如果被引用消息不在本插件卡片记录里就返回「❌ 没有找到这张卡片对应的资讯…」。因此群里引用任意普通消息回「6」等数字也会触发机器人报错。修复为卡片记录缺失时返回 None 静默忽略；引用本插件卡片时仍提取序号对应标题/AIHOT/原文/摘要，0=全部与越界提示不变。
+- 测试：tests/ai_news.py 新增非卡片引用数字静默、卡片引用数字提取链接、卡片正常发送 3 项，33/33 通过；cargo test --locked --workspace 全过。
+- 发布与生产：仅 ai_news 升 3.4.1（宿主/其余 27 包保持 3.4.0）。备份 ~/dev/backups/acumen3-pre-ai-news-3.4.1-20261224-033350；停服 acumen install ai_news.apkg --root ~/dev/acumen3 并启动；doctor 显示 ai_news 3.4.1，28 包，宿主 3.4.0，双 Satori online+events_live，worker_errors=[]，启动后日志 0 warn/error，ai_news worker 3.4.1 ready，回执历史 failed 7 均为旧版本，unresolved=0。TUF 增量 v9（238 目标，上传 4 文件），线上 metadata/target 哈希与本地一致；生产 update check 读 v9。证据：docs/release-3.4.1.json、docs/production-3.4.1.json。
+
+## 十四、3.4.2：控制台无告警/零抖动、卸载闭环与大包上传（2026-12-24）
+
+- 控制台稳定性：轮询按内容签名门控，13 页空闲 4.6s DOM 变更 0 / 滚动位移 0 / 动画 none / 无 toast（`ui_stability.mjs` 20/20，含 Cookie 免口令、裸域重载、未授权内联引导、控制台 0 error/无 404）；`.page` 入场仅在切页播放一次；恢复页运行时长与 p95 原地更新；日志增量追加并保持用户滚动位置（上滚保持 0、底部跟随、首行节点保留）；配置定位只滚弹层内部。
+- 打开无失败提示/告警：首次带 `t` 下发 `HttpOnly; SameSite=Strict` 的 `acumen_token` Cookie，之后裸域或 PWA 启动自动登录，地址栏移除 `t`；未授权只显示内联引导卡（无红色 toast）；标题 3.4 + `favicon.ico`。失败回执新增 `dismissed_at` 与 `POST /api/receipts/{id}/dismiss`、`/api/receipts/dismiss-failed`（审计），恢复页可单条/全部忽略并折叠历史；生产 7 条 3.0.0 历史失败已忽略，徽标归零。
+- 插件卸载闭环：卸载按钮置顶；全部原生 `confirm()` 换为应用内 M3E alertdialog（焦点陷阱/Esc/遮罩/危险默认取消）并补 `try/finally`；宿主卸载解析包 ID 或功能 ID；控制台 `/api/install` 放宽到 128MiB。UI 卸载→状态/配置/数据保留→API 重装闭环 10/10（`ui_plugin_lifecycle.mjs`）。
+- 测试与发布：v3_console 扩展、`ui_receipts_e2e.mjs` 5/5；修复 3.4.1 后的 v3_e2e 标题/v3_ai_news 版本/v3_update 夹具/v3_plugins 非卡片引用旧预期。宿主 3.4.2（Android Termux 上线），console 3.4.2 原子发布并安装到生产；插件保持 ai_news 3.4.1 + 27×3.4.0，TUF v9 未变。证据 `docs/{production-3.4.2,release-3.4.2,console-ui-stability,console-ui-receipts,console-ui-lifecycle}.json`。
+
+## 十五、3.4.3：插件独立版本/热更新、AI 资讯卡片 V1 视觉与测试精简（2026-12-24）
+
+- 插件独立语义版本：清单 version 与宿主解耦，28 个官方插件统一重基为 version_epoch=1（ai_news 1.1.0，其余 27 个 1.0.0），Cargo.toml 改显式版本；宿主/SDK/proto 3.4.3/3.5.0。Manifest 新增 version_epoch（0 不进签名规范化载荷，旧 2.1.1 包验签保持通过）；packages.json 与 TUF custom 记录 epoch，epoch>0 目标名带 -e1；update apply/install 按 (epoch, semver) 比较，3.4.x(e0) 到 1.0.0(e1) 自动视为升级。运行中宿主 watcher 热替换受影响的单个插件 worker，宿主 PID/连接/无关插件不变；rollback 同样热换。验收 tests/versions.py 14/14（docs/versions-results.json）。
+- AI 资讯卡片：迁入 V1 M3E tokens/m3e.css，608px 版心/20px 根字号/27.5px 标题/17.5px 正文，相纸+圆角卡面+主色眉标与规则线；条目序号牌/中文分类/信源/时间/评分/句末截断 128 字/细线分隔；六类 seed 浅深主题；文档卡解析【导语】/▍栏目/序号条目/缩进信息/·快讯；card_scale 默认 3.0；生产同步 3.0；标题去 ⚡。tests/ai_news.py 36/36（新增夜间主题像素与日报文档卡），样张 docs/screenshots/ai-news-*.png，说明 docs/AI_NEWS.md。
+- 测试精简提效：新增 scripts/run_suite.py 并行调度；21 个回归串行 507s 到 3 并发 138.9s（3.65×），CPU 405s；v3_console 195 到 108s（截图默认移出、稳定性 6 代表页），v3_update 22 到 6.5s（env target 超时 + Rust 单测默认 600s），删除 v3_plugins 9 项与 v3_video 重复的 video_parse 检查，修复 migrate 版本夹具。说明 docs/TESTS.md，数据 docs/test-suite-results.json。
+- 验收与生产：cargo test --locked --workspace 全过；run_suite 21/21；生产 ~/dev/acumen3 备份 acumen3-pre-3.4.3-20261224-054529 后停服装宿主 3.4.3 + 28 包 epoch1，ai_news card_scale=3.0，上线后双 Satori online+events_live、doctor/validate/verify ok、worker_errors=[]、启动后 warn/error 0、回执 failed 0/dismissed 7/unresolved 0、纸单 785 文件 783 PDF 全合法、UI 审计 35/35、update check v10。TUF v10（266 目标，上传 31 文件，线上哈希一致）；GitHub Release v3.4.3。证据 docs/{production-3.4.3,release-3.4.3,production-3.4.3-ui-audit,versions-results,ai-news-results,test-suite-results}.json。
+
+## 十六、3.4.4：GLES 配送单 PDF 去重（2026-12-24，仅 gles 1.0.1）
+
+- 现象与根因：线上同一张看板件配送单 delivery:18891773 在 05:27:08 与 05:52:06 各发一份同名 PDF（消息 39006/39007）。站点补充状态后 digest 变化（rev 仍 3），GLES paper.rs::watch_pdfs 的 current 要求 digest 相等，已送达记录失效并重新入队发送；引擎层 delivery 只首次提醒的规则只拦卡片不拦 PDF。
+- 修复：配送单（kind=delivery）一旦进入 pdf_done 或已有 sent_at>0 文件记录即跳过，不再补推；board/id 订单维持 digest 更新重发语义。新增回归 v3_gles.pdf.delivery_digest_change_no_resend，v3_gles 123/123、acumen-gles 单测 52 通过。
+- 发布：gles 1.0.1（epoch 1，包 5.9 MB，sha256 8ca07b0f…）；TUF v11（267 目标，上传 4 文件，跳过 288 相同基线文件），线上 metadata/target 哈希一致；生产备份 acumen3-pre-gles-1.0.1-20261224-060241 后热安装，宿主 PID/其它 worker 不变，gles worker 1.0.0→1.0.1，doctor ok、双连接 online+events_live、worker_errors=[]、update check v11。单插件增量发布流程写入 docs/RELEASE.md。证据 docs/release-3.4.4.json、docs/production-3.4.4.json。
+
+## 十七、3.5.0：欢迎图库/photoEditor、OAI 房间与收件箱面板、OAI 文件工具沙箱（2026-12-24）
+
+- 欢迎图库/photoEditor：宿主新增 `crates/host/src/gallery.rs`（登记插件 welcome；16 MB、2560 像素/3 MB 采样、内容 sha256 去重、`data/welcome/<词干>-<hash8>.<ext>`、`.thumbs` 缩略图、路径穿越/未登记插件拒绝）；控制台配置弹层加入欢迎配图编辑器（上传/预览灯箱/移除/直链/图库选回）。
+- OAI 房间与收件箱：oai 面板新增 room_detail/room_save/room_delete/room_clear/inbox_clear 与 manifest 动作；控制台「AI 房间与供应商」页三区，房间列表/新建编辑/历史查看（公共与各私聊用户最近 200 条）/清空/删除/收件箱清理；修复 OAI 面板前端未解包 data 的数据显示 bug。
+- OAI 文件工具沙箱：`crates/plugins/oai/src/local.rs` 提供 list_dir/read_file/write_file；仅 full 档且 user_id 在 admins 列表中启用；工作区限定 `data/oai/workspace`，拒绝绝对路径/.. /符号链接/canonical 越界，读限 2 MB 文本、写限 256 KB、权限 0600。终端执行未提供（同用户权限无法真正沙箱），如实列为缺口。
+- 验收：`cargo test --locked --workspace` 全过；`scripts/run_suite.py` 21/21（142.3s，CPU 423.6s）；v3_console 104/104、v3_tools 13/13、v3_gles 123/123；同步修复 v3_features 真实时段触发 07:06 周期报告导致的不稳定（测试关闭 period_report_enabled）与 probe-plugin 并发写 notify.log 行交错（单缓冲 write_all）。
+- 发布与生产：宿主 3.5.0（sha256 f7e7d92f…）、oai 1.1.0（epoch 1，TUF v12 268 目标，增量上传 4 文件、跳过 291 相同文件）、控制台资源 3.5.0（console/3.5.0 已发布并保留旧版）；备份 `~/dev/backups/acumen3-pre-3.5.0-20261224-070512` 后停服安装 oai/控制台并重启，再核验 host 3.5.0/oai 1.1.0/28 包/doctor ok/config validate ok/migrate verify ok/双连接 online+events_live/worker_errors=[]/回执 failed 0 dismissed 7 unresolved 0/启动后 warn-error 0/纸单 793 文件 791 PDF 全合法/update check v12/gallery 生产探针上传-列表-缩略图-删除全 200 且配置未改。证据 `docs/{release-3.5.0,production-3.5.0}.json`、`OAI.md`、`CONSOLE.md`、`PROGRESS.md`、`test-suite-results.json`。

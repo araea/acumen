@@ -34,7 +34,7 @@ fn deepseek_endpoint(cfg: &OaiCfg, stored: &StoredConfig, ctx: &PluginContext) -
 }
 
 fn ffmpeg_program() -> String {
-    if let Ok(bin) = std::env::var("ACUMEN2_FFMPEG_BIN") {
+    if let Ok(bin) = std::env::var("ACUMEN_FFMPEG_BIN").or_else(|_| std::env::var("ACUMEN2_FFMPEG_BIN")) {
         if !bin.trim().is_empty() { return bin; }
     }
     if let Ok(prefix) = std::env::var("PREFIX") {

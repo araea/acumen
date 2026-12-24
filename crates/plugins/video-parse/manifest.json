@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "video_parse",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "display_name": "视频解析",
   "summary": "自动识别群里公开视频作品链接：B 站原生 API（稿件/分 P/番剧、mp4 分片与 DASH 选流、FFmpeg 合流）、抖音/快手原生解析，其余与回退走 yt-dlp；公共地址出网闸、体积与时长上限、去重与静默发送",
   "tagline": "视频链接自动变成能看的片子",

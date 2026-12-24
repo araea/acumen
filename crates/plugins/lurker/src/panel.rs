@@ -46,6 +46,7 @@ pub async fn view(ctx: &PluginContext, panel: &str, params: Value) -> Result<Val
         "plan": plan,
         "history": history,
         "rule": rule,
+        "list": cfg.list,
         "pace": cfg.pace,
         "warn": cfg.warn,
         "auto": cfg.auto,
@@ -60,7 +61,7 @@ pub async fn action(ctx: &PluginContext, _panel: &str, action: &str, params: Val
     match action {
         "scan" => {
             let (scan, _targets) = scan_targets(ctx, &cfg, &group).await.map_err(|e| ProtoError::new("scan_failed", e))?;
-            let text = core::load_scan(ctx, &group).await.map(|s| core::format_scan(&s)).unwrap_or_default();
+            let text = core::load_scan(ctx, &group).await.map(|s| core::format_scan_pages(&s, cfg.list.rows_per_image).join("\n\n")).unwrap_or_default();
             Ok(json!({"ok": true, "scan": scan, "message": text}))
         }
         "plan_kick" => {

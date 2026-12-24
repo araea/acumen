@@ -88,7 +88,7 @@ mod tests {
 }
 
 fn page_url(url: &Url) -> Url {
-    if let Ok(base) = std::env::var("ACUMEN2_KUAISHOU_BASE") {
+    if let Ok(base) = std::env::var("ACUMEN_KUAISHOU_BASE").or_else(|_| std::env::var("ACUMEN2_KUAISHOU_BASE")) {
         if let Ok(mut out) = Url::parse(base.trim()) {
             out.set_path(url.path());
             out.set_query(url.query());

@@ -1,0 +1,13 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# 知微 V3 快捷指令：acumen-检查更新
+PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+export PATH="$PREFIX/bin:$PATH"
+ROOT="${ACUMEN_HOME:-$HOME/acumen}"
+export ACUMEN_HOME="$ROOT"
+if [ -n "${ACUMEN_SERVICE:-}" ]; then export ACUMEN_SERVICE; fi
+if [ -n "${ACUMEN_SVDIR:-${SVDIR:-}}" ]; then SVDIR="${ACUMEN_SVDIR:-$SVDIR}"; export SVDIR; fi
+if [ -x "$ROOT/bin/acumen-ctl" ]; then
+    exec "$ROOT/bin/acumen-ctl" update "$@"
+fi
+echo "知微还没安装在目录 $ROOT。请先运行一键安装脚本 install.sh，或用 ACUMEN_HOME 指定已安装的实例目录。" >&2
+exit 1

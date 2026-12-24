@@ -23,9 +23,6 @@ fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-fn cfg_str(cfg: &Value, key: &str, default: &str) -> String {
-    cfg.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(default).to_string()
-}
 fn cfg_u64(cfg: &Value, key: &str, default: u64) -> u64 {
     cfg.get(key).and_then(Value::as_u64).unwrap_or(default)
 }
@@ -212,10 +209,86 @@ fn encode_part(image: &image::DynamicImage, quality: u8, budget: usize) -> Resul
     Err("截图编码失败".into())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+struct ShotPart {
+    rel: String,
+    name: String,
+    mime: String,
+}
+
+#[derive(Debug)]
 enum CaptureOutcome {
-    Sent,
+    Sent(Vec<ShotPart>),
     SkippedVerification,
+}
+
+fn should_fold(count: usize, fold_images: u64) -> bool {
+    count > fold_images.max(1) as usize
+}
+
+fn xml_attr(raw: &str) -> String {
+    raw.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+async fn send_plain_parts(ctx: &PluginContext, parts: &[ShotPart], quote: Option<&str>) -> bool {
+    let mut ok_count = 0usize;
+    for (i, part) in parts.iter().enumerate() {
+        let q = if i == 0 { quote } else { None };
+        match ctx.send_image(&part.rel, &part.name, &part.mime, None, q).await {
+            Ok(_) => ok_count += 1,
+            Err(error) => ctx.log("warn", &format!("webshot send image failed: {error}")),
+        }
+    }
+    ok_count > 0
+}
+
+/// 按 fold_images 阈值交付：不超过阈值逐张发图，超过则合成一张合并转发卡片；
+/// 合并转发确定未发出时退回逐张发图，结果不明（send_unknown）绝不重发。
+async fn deliver_parts(ctx: &PluginContext, event: &EventEnvelope, parts: &[ShotPart], quote: Option<&str>, fold_images: u64) -> bool {
+    if parts.is_empty() {
+        return false;
+    }
+    if should_fold(parts.len(), fold_images) {
+        let author_id = if event.self_id.is_empty() { "0" } else { event.self_id.as_str() };
+        let mut xml = String::from("<message forward=\"true\">");
+        let mut uploaded_all = true;
+        for part in parts {
+            match ctx.call("upload_media", json!({"path": part.rel, "name": part.name, "mime": part.mime})).await {
+                Ok(res) => {
+                    let url = res.get("url").and_then(Value::as_str).unwrap_or("");
+                    if url.is_empty() {
+                        uploaded_all = false;
+                        break;
+                    }
+                    xml.push_str(&format!(
+                        "<message><author id=\"{}\" name=\"网页截图\"/><img src=\"{}\" name=\"{}\"/></message>",
+                        xml_attr(author_id),
+                        xml_attr(url),
+                        xml_attr(&part.name),
+                    ));
+                }
+                Err(error) => {
+                    ctx.log("warn", &format!("webshot upload_media for fold failed: {error}"));
+                    uploaded_all = false;
+                    break;
+                }
+            }
+        }
+        xml.push_str("</message>");
+        if uploaded_all && xml.chars().count() <= 20_000 {
+            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+            let params = json!({"text": "", "content": xml, "reply_to": quote, "op_id": format!("webshot-fwd-{nanos}")});
+            match ctx.call_timeout("send_message", params, 25_000).await {
+                Ok(_) => return true,
+                Err(error) if error.code == "send_unknown" => {
+                    ctx.log("warn", &format!("webshot forward outcome unknown, not resending: {error}"));
+                    return false;
+                }
+                Err(error) => ctx.log("warn", &format!("webshot fold forward failed, falling back to plain images: {error}")),
+            }
+        }
+    }
+    send_plain_parts(ctx, parts, quote).await
 }
 
 fn is_wechat_article_url(url: &str) -> bool {
@@ -226,7 +299,7 @@ fn is_verification_error(error: &str) -> bool {
     error.contains("verification_page") || error.contains(WECHAT_CAPTCHA_PATH)
 }
 
-async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<&str>, stamp: u128, idx: usize) -> Result<CaptureOutcome, String> {
+async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, idx: usize) -> Result<CaptureOutcome, String> {
     let wechat = is_wechat_article_url(url);
     let width = if wechat { WECHAT_VIEWPORT_WIDTH } else { cfg_u64(cfg, "viewport_width", 1280).clamp(320, 1920) as u32 };
     let max_h = cfg_u64(cfg, "max_height", 30000).clamp(600, 30000) as u32;
@@ -294,6 +367,7 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<
                 }
                 let total = spans.len();
                 let budget = max_kb as usize * 1024;
+                let mut parts = Vec::with_capacity(total);
                 for (part_idx, (top, bottom)) in spans.iter().enumerate() {
                     let cropped = full.crop_imm(0, *top, img_w, bottom - top);
                     let (bytes, ext, mime) = encode_part(&cropped, quality, budget)?;
@@ -307,10 +381,9 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<
                     let single_name = if ext == "png" { "shot.png" } else { "shot.jpg" };
                     let actual_name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("shot.png");
                     let name = if total == 1 { single_name } else { actual_name };
-                    let q = if part_idx == 0 { quote } else { None };
-                    ctx.send_image(&rel_part, name, mime, None, q).await.map_err(|e| e.to_string())?;
+                    parts.push(ShotPart { rel: rel_part, name: name.to_string(), mime: mime.to_string() });
                 }
-                return Ok(CaptureOutcome::Sent);
+                return Ok(CaptureOutcome::Sent(parts));
             }
             Ok(_) => {
                 if wechat {
@@ -335,8 +408,7 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<
     if shot.get("ok").and_then(Value::as_bool) != Some(true) {
         return Err("截图服务未返回成功".into());
     }
-    ctx.send_image(&rel, "shot.png", "image/png", None, quote).await.map_err(|e| e.to_string())?;
-    Ok(CaptureOutcome::Sent)
+    Ok(CaptureOutcome::Sent(vec![ShotPart { rel, name: "shot.png".into(), mime: "image/png".into() }]))
 }
 
 
@@ -418,19 +490,22 @@ impl Plugin for Webshot {
             urls.truncate(4);
             let claims = video_claims(ctx, &urls).await;
             let mut sent = 0usize;
+            let mut parts_all: Vec<ShotPart> = Vec::new();
             for (idx, url) in urls.iter().enumerate() {
-                let q = if idx == 0 { quote } else { None };
                 if claimed_by_video(idx, url, &claims) {
                     reply(ctx, "截图失败：视频站链接由视频解析插件接", quote).await;
                     continue;
                 }
-                match capture_one(ctx, &cfg, url, q, stamp, idx).await {
-                    Ok(CaptureOutcome::Sent) => sent += 1,
+                match capture_one(ctx, &cfg, url, stamp, idx).await {
+                    Ok(CaptureOutcome::Sent(mut parts)) => { sent += 1; parts_all.append(&mut parts); }
                     Ok(CaptureOutcome::SkippedVerification) => {
                         reply(ctx, "截图跳过：微信要求验证，未取得正文", quote).await;
                     }
                     Err(error) => { reply(ctx, &format!("截图失败：{error}"), quote).await; }
                 }
+            }
+            if !parts_all.is_empty() {
+                deliver_parts(ctx, &event, &parts_all, quote, cfg_u64(&cfg, "fold_images", 3)).await;
             }
             if sent > 0 { ctx.log("info", &format!("webshot manual sent {} for {:?}", sent, urls)); }
             return EventResult { action: EventAction::Consume, rewrite_text: None };
@@ -459,15 +534,18 @@ impl Plugin for Webshot {
         if candidates.is_empty() { return EventResult::default(); }
         let claims = video_claims(ctx, &candidates).await;
         let mut sent = 0usize;
+        let mut parts_all: Vec<ShotPart> = Vec::new();
         for (idx, url) in candidates.iter().enumerate() {
             if claimed_by_video(idx, url, &claims) { continue; }
             if !claim_dedup(ctx, &cfg, &event.login_id, &channel, &event.user_id, url).await { continue; }
-            let q = if idx == 0 { quote } else { None };
-            match capture_one(ctx, &cfg, url, q, stamp, idx).await {
-                Ok(CaptureOutcome::Sent) => sent += 1,
+            match capture_one(ctx, &cfg, url, stamp, idx).await {
+                Ok(CaptureOutcome::Sent(mut parts)) => { sent += 1; parts_all.append(&mut parts); }
                 Ok(CaptureOutcome::SkippedVerification) => {}
                 Err(error) => ctx.log("warn", &format!("webshot auto failed {url}: {error}")),
             }
+        }
+        if !parts_all.is_empty() {
+            deliver_parts(ctx, &event, &parts_all, quote, cfg_u64(&cfg, "fold_images", 3)).await;
         }
         if sent > 0 { ctx.log("info", &format!("webshot auto sent {} for {channel}", sent)); }
         EventResult::default()
@@ -496,6 +574,15 @@ mod tests {
         assert_eq!(spans.len(), 2);
         assert!((spans[0].1 - 1600.0).abs() <= 1.0, "{:?}", spans);
     }
+    #[test]
+    fn fold_threshold_matches_v1() {
+        assert!(!should_fold(1, 3));
+        assert!(!should_fold(3, 3));
+        assert!(should_fold(4, 3));
+        assert!(!should_fold(1, 0));
+        assert!(should_fold(2, 0));
+    }
+
     #[test]
     fn short_page_single_slice() {
         let spans = plan_slices(900.0, 1800.0, &[]);

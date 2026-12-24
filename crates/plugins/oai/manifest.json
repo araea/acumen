@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "display_name": "AI 房间与模型接入",
   "summary": "多房间 AI 对话：可配置供应商接入、房间历史与模型/思考/提示词管理；支持视觉/语音/文件沙箱、Midjourney 与图像/音乐/视频生成；向搭话插件提供统一模型调用服务",
   "tagline": "给群聊开几间 AI 房间",
@@ -22,9 +22,14 @@
       "name": "oai",
       "aliases": [],
       "args": "[供应商 密钥|供应商 地址 密钥|供应商 清除|用 <模型>]",
-      "note": "查看 AI 房间帮助与接入状态，或接入模型供应商",
+      "note": "查看 AI 房间帮助与接入状态，接入模型供应商或切换默认模型",
       "scope": "any",
-      "prefix": false
+      "prefix": false,
+      "examples": [
+        "!oai",
+        "oai 用 deepseek/deepseek-flash"
+      ],
+      "detail": "不带参数发送 oai 或 !oai 查看帮助。推荐在「AI 供应商」面板填写密钥，不用在群里发；也可发 oai <供应商> <密钥>（或加地址）接入并拉取模型列表，发过带密钥的消息会尝试自动撤回；oai <供应商> 清除指令保存的密钥，oai 用 <模型> 切换全局默认模型。密钥只写入插件数据目录 0600 权限的 config.json。房间操作：/# 或 !/# 看房间，/% 或 !/% 拉模型列表，##名称 (描述) [模型] [提示词] 建房，<房间名> <内容> 对话。"
     }
   ],
   "help_text": "发 oai 看帮助与接入状态；/# 列房间，/% 拉模型列表。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词，/*、/N、_* 看/导出历史，-* 清空公共历史，-*! 清空全部。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；web/full 可自动联网搜索与读取网页；full+admins 可在 data/oai/workspace 读写文件并在 proot 沙箱运行终端（只读系统 + 私有 /work 与 /tmp）；群消息图片/语音/文件取回 data/oai/inbox 并支持图片视觉与 DeepSeek 官方语音转写/朗读；gpt-image/flux/suno/veo 等模型房间直接出图/写歌/拍片；房间模型以 mj / mj_relax_imagine / mj_fast_imagine / midjourney 命名时走 Midjourney 绘画（默认 relax 省钱、默认补 --v 8.2 避开供应商旧默认 V7；可 mj_mode/mj_version 调；中文提示词会先自动翻译成英文，作品图直接发群）；长回复按 plain_text_max_chars 渲染卡片图。",
@@ -67,96 +72,182 @@
   "config": [
     {
       "key": "enabled",
-      "label": "启用",
+      "label": "启用 AI 房间",
       "kind": "bool",
       "default": true,
-      "description": "启用 AI 房间与模型服务"
-    },
-    {
-      "key": "agent_default_model",
-      "label": "默认模型",
-      "kind": "string",
-      "default": "deepseek/deepseek-flash",
-      "description": "房间未指定模型时使用，写 供应商/模型 或裸模型 ID"
-    },
-    {
-      "key": "agent_default_thinking",
-      "label": "默认思考强度",
-      "kind": "string",
-      "default": "max",
-      "description": "deepseek-flash 房间的默认档位"
-    },
-    {
-      "key": "agent_owner_only",
-      "label": "全量档仅号主",
-      "kind": "bool",
-      "default": false,
-      "description": "开启后工具档位为 full 的房间只允许 admins 名单使用"
-    },
-    {
-      "key": "request_timeout_seconds",
-      "label": "请求超时 (秒)",
-      "kind": "int",
-      "default": 180,
-      "min": 30,
-      "max": 1800,
-      "description": "单次模型请求总超时"
-    },
-    {
-      "key": "request_stall_seconds",
-      "label": "静默超时 (秒)",
-      "kind": "int",
-      "default": 240,
-      "min": 0,
-      "max": 3600,
-      "description": "保留兼容；2.0 由总超时约束"
-    },
-    {
-      "key": "plain_text_max_chars",
-      "label": "纯文本字数上限",
-      "kind": "int",
-      "default": 120,
-      "min": 0,
-      "max": 4000,
-      "description": "短回复字数上限（0 始终出卡片图）"
-    },
-    {
-      "key": "image_enabled",
-      "label": "渲染回复卡片图",
-      "kind": "bool",
-      "default": true,
-      "description": "长回复渲染为卡片图（失败回退文字）"
-    },
-    {
-      "key": "image_scale",
-      "label": "出图倍率",
-      "kind": "float",
-      "default": 2,
-      "min": 1,
-      "max": 4,
-      "description": "卡片出图倍率"
-    },
-    {
-      "key": "show_trace_footer",
-      "label": "显示调用轨迹页脚",
-      "kind": "bool",
-      "default": true,
-      "description": "卡片页脚显示模型与耗时"
+      "description": "总开关：开启后提供房间对话与 oai 模型调用服务；也可在控制台插件页用启停开关控制 worker。",
+      "section": "基本"
     },
     {
       "key": "admins",
       "label": "管理员账号",
       "kind": "list",
       "default": [],
-      "description": "允许修改接口与全量房间的账号；留空则不限制"
+      "description": "允许接入模型接口与使用全量工具沙箱（文件读写、终端命令）的账号 ID 列表；沙箱文件与终端工具要求房间为 full 档且发送者在本名单内。",
+      "section": "基本",
+      "widget": "chips",
+      "placeholder": "账号 ID，如 QQ 号或 wxid"
+    },
+    {
+      "key": "agent_owner_only",
+      "label": "全量工具档仅管理员可用",
+      "kind": "bool",
+      "default": false,
+      "description": "开启后，工具档位为 full 的房间只有「管理员账号」名单内的账号可以发起对话。",
+      "section": "基本"
+    },
+    {
+      "key": "agent_default_model",
+      "label": "默认模型",
+      "kind": "string",
+      "default": "deepseek/deepseek-flash",
+      "description": "房间未单独指定模型时使用的模型，写 供应商/模型 或裸模型 ID。可在房间对话中用 房间名%供应商/模型 单独指定。",
+      "section": "模型与接口",
+      "placeholder": "deepseek/deepseek-flash"
+    },
+    {
+      "key": "agent_default_thinking",
+      "label": "默认思考强度",
+      "kind": "enum",
+      "default": "max",
+      "description": "DeepSeek Flash 模型房间未单独设置思考档位时使用的默认思考强度。",
+      "section": "模型与接口",
+      "choices": [
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "choice_labels": {
+        "off": "关闭思考",
+        "minimal": "最低",
+        "low": "低",
+        "medium": "中等",
+        "high": "高",
+        "xhigh": "超高",
+        "max": "最高（拉满）"
+      }
     },
     {
       "key": "providers",
       "label": "模型供应商",
       "kind": "table",
       "default": {},
+      "description": "自定义模型接口表：每个子键为供应商标识（小写，如 deepseek、apilio），值包含 api_base（接口地址，裸域名自动补 /v1）、api_key（密钥，自动脱敏不回显）、models（可选模型列表）。房间用「供应商/模型」格式调用。",
+      "section": "模型与接口",
       "advanced": true,
-      "description": "每项含 api_base、api_key、models，键名供 供应商/模型 前缀使用"
+      "placeholder": "{\"deepseek\": {\"api_base\": \"https://api.deepseek.com\", \"api_key\": \"...\"}}"
+    },
+    {
+      "key": "model_filter",
+      "label": "拉取模型列表过滤",
+      "kind": "table",
+      "default": {
+        "keep": [],
+        "drop": []
+      },
+      "description": "只过滤拉取模型列表（/%、控制台「拉取模型」与供应商模型预览）的展示与保存，不影响房间显式指定模型的调用。子键 keep 为保留规则列表（留空表示全部保留），drop 为排除规则列表（优先于 keep）。每条规则不区分大小写：不含 * 按子串匹配（如 deepseek），含 * 按通配符匹配完整模型名或「供应商/模型」（如 deepseek/*、*flash*）。keep 与 drop 都为空时不过滤。",
+      "section": "模型与接口"
+    },
+    {
+      "key": "request_timeout_seconds",
+      "label": "模型请求总超时",
+      "kind": "int",
+      "default": 180,
+      "description": "单次非流式模型补全请求的总等待上限（30-600 秒）。与「模型请求静默超时」同时设置时取两者较小值。",
+      "section": "请求与对话",
+      "min": 30,
+      "max": 600,
+      "unit": "秒"
+    },
+    {
+      "key": "request_stall_seconds",
+      "label": "模型请求静默超时",
+      "kind": "int",
+      "default": 240,
+      "description": "单次非流式模型补全请求（/chat/completions，含房间对话、提示词翻译与 oai.complete 服务调用）最长等待秒数，超过即中止并提示超时。与「模型请求总超时」取较小值生效；默认 240 秒不短于默认总超时 180 秒，不会误杀长推理；设为 0 表示不额外限制（只看总超时）。",
+      "section": "请求与对话",
+      "min": 0,
+      "max": 600,
+      "unit": "秒"
+    },
+    {
+      "key": "chat",
+      "label": "对话上下文与工具限制",
+      "kind": "table",
+      "default": {
+        "max_messages": 40,
+        "max_searches": 6,
+        "max_images": 4
+      },
+      "description": "子键 max_messages：每次对话带入模型的最近历史消息条数（默认 40，范围 0-100，0 表示不带历史）；max_searches：单轮搜索与工具循环的最大步数（默认 6，范围 1-100，调大允许更多轮工具调用）；max_images：单轮最多带入模型的图片张数（默认 4，范围 0-4（单轮附件最多归档 4 张图），0 表示不带图片）。联网搜索与网页读取的次数上限另由 search.max_uses 控制。",
+      "section": "请求与对话"
+    },
+    {
+      "key": "search",
+      "label": "联网搜索配置",
+      "kind": "table",
+      "default": {
+        "enabled": true,
+        "providers": [
+          "auto"
+        ],
+        "max_uses": 4,
+        "timeout_seconds": 20,
+        "results": 8
+      },
+      "description": "联网工具配置（房间工具档位需为 web 或 full 才会挂载搜索工具）。子键：enabled 是否启用；providers 后端顺序（auto 自动挑选，或 deepseek/tavily/brave/serper/exa/bocha/searxng/bing/duckduckgo）；max_uses 单轮联网搜索与网页读取次数上限（默认 4）；results 单次返回条数（默认 8）；timeout_seconds 单次请求超时（默认 20 秒）；backends 各后端密钥表（如 {\"tavily\": {\"api_key\": \"...\"}}，自动脱敏；DeepSeek 官方密钥也可自动复用）。",
+      "section": "请求与对话",
+      "advanced": true
+    },
+    {
+      "key": "plain_text_max_chars",
+      "label": "纯文本字数上限",
+      "kind": "int",
+      "default": 120,
+      "description": "短于该字数（含）的回复直接以纯文本发送；超过才尝试渲染卡片图，0 表示始终出卡片图。",
+      "section": "回复卡片",
+      "min": 0,
+      "max": 4000,
+      "unit": "字"
+    },
+    {
+      "key": "image_enabled",
+      "label": "长回复渲染卡片图",
+      "kind": "bool",
+      "default": true,
+      "description": "长回复自动渲染为排版卡片图发送（出图或发送失败时自动回退纯文本）。",
+      "section": "回复卡片"
+    },
+    {
+      "key": "image_scale",
+      "label": "卡片出图清晰度倍率",
+      "kind": "float",
+      "default": 2,
+      "description": "卡片图渲染缩放倍率（1-4 倍），越高越清晰、图片文件也越大。",
+      "section": "回复卡片",
+      "min": 1,
+      "max": 4,
+      "depends": {
+        "key": "image_enabled",
+        "equals": true
+      },
+      "unit": "倍"
+    },
+    {
+      "key": "show_trace_footer",
+      "label": "卡片显示模型与耗时页脚",
+      "kind": "bool",
+      "default": true,
+      "description": "在卡片页脚展示本次调用的模型名称与耗时毫秒数。",
+      "section": "回复卡片",
+      "depends": {
+        "key": "image_enabled",
+        "equals": true
+      }
     },
     {
       "key": "image_models",
@@ -170,29 +261,39 @@
         "gemini-3.1-flash-image",
         "qwen-image-3.0"
       ],
+      "description": "房间模型名命中任一关键字（不区分大小写子串匹配）时走 OpenAI 兼容 /images/generations 出图；mj/midjourney/niji 等绘画模型名自动走 Midjourney 通道，无需写进此列表。",
+      "section": "绘画与媒体",
       "advanced": true,
-      "description": "走 OpenAI 兼容 /images/generations 的模型关键字（不区分大小写子串匹配；Midjourney 房间按 mj/midjourney/niji 模型名前缀自动识别）"
+      "widget": "chips"
     },
     {
       "key": "mj_mode",
-      "label": "Midjourney 模式",
+      "label": "Midjourney 默认模式",
       "kind": "enum",
       "default": "relax",
+      "description": "房间模型名未写明 fast/turbo/relax 时使用的默认速度模式；relax 费用最省，fast 与 turbo 出图更快但单价更高。",
+      "section": "绘画与媒体",
       "choices": [
         "relax",
         "fast",
         "turbo"
       ],
       "advanced": true,
-      "description": "未在模型名中写 fast/turbo 时的 Midjourney 速度模式；relax 最省（约 0.08/次），fast 0.2，turbo 更贵"
+      "choice_labels": {
+        "relax": "轻松模式（最省）",
+        "fast": "快速模式",
+        "turbo": "极速模式"
+      }
     },
     {
       "key": "mj_version",
-      "label": "Midjourney 版本",
+      "label": "Midjourney 默认版本",
       "kind": "string",
       "default": "8.2",
+      "description": "提示词未写 --v 参数时自动附加的 Midjourney 版本号（如 8.2），请填写供应商实际支持的版本；留空则使用供应商默认版本。",
+      "section": "绘画与媒体",
       "advanced": true,
-      "description": "提示词未写 --v 时自动附加的版本。2026-12-24 实测 apilio 暂不支持 V9（参数值无效）、V8.2 可用，故默认 8.2；留空用供应商默认（实测默认是旧的 --v 7）"
+      "placeholder": "8.2"
     },
     {
       "key": "music_models",
@@ -203,29 +304,39 @@
         "chirp",
         "musicgen"
       ],
+      "description": "房间模型名命中任一关键字（不区分大小写子串匹配）时走 Suno 写歌接口生成音乐。",
+      "section": "绘画与媒体",
       "advanced": true,
-      "description": "走 Suno 写歌接口的模型关键字"
+      "widget": "chips"
     },
     {
       "key": "music_version",
-      "label": "音乐版本",
+      "label": "音乐生成模型版本",
       "kind": "string",
       "default": "chirp-v5",
+      "description": "提交 Suno 写歌任务时使用的模型版本标识（如 chirp-v5）。",
+      "section": "绘画与媒体",
       "advanced": true,
-      "description": "Suno 版本（如 chirp-v5）"
+      "placeholder": "chirp-v5"
     },
     {
       "key": "music_send",
       "label": "音乐发送方式",
       "kind": "enum",
       "default": "both",
+      "description": "音乐生成完成后的发送形式（房间提示词里也可临时指定发送方式）。",
+      "section": "绘画与媒体",
       "choices": [
         "file",
         "voice",
         "both"
       ],
       "advanced": true,
-      "description": "音乐发送方式：voice 语音气泡 / file 群文件 / both"
+      "choice_labels": {
+        "file": "群文件",
+        "voice": "语音气泡",
+        "both": "语音气泡与群文件"
+      }
     },
     {
       "key": "video_models",
@@ -238,90 +349,68 @@
         "hailuo",
         "seedance"
       ],
+      "description": "房间模型名命中任一关键字（不区分大小写子串匹配）时走视频生成接口生成视频。",
+      "section": "绘画与媒体",
       "advanced": true,
-      "description": "走视频生成接口的模型关键字"
+      "widget": "chips"
     },
     {
       "key": "video_seconds",
       "label": "视频默认时长",
       "kind": "int",
       "default": 5,
+      "description": "未在提示词里指定时长时使用的默认视频长度（1-30 秒，实际以模型支持档位为准）。",
+      "section": "绘画与媒体",
       "min": 1,
       "max": 30,
       "advanced": true,
-      "description": "视频默认时长（秒）"
+      "unit": "秒"
     },
     {
       "key": "video_send",
       "label": "视频发送方式",
       "kind": "enum",
       "default": "both",
+      "description": "视频生成完成后的发送形式。",
+      "section": "绘画与媒体",
       "choices": [
         "file",
         "video",
         "both"
       ],
       "advanced": true,
-      "description": "视频发送方式：video 视频气泡 / file 群文件 / both"
+      "choice_labels": {
+        "file": "群文件",
+        "video": "视频消息",
+        "both": "视频消息与群文件"
+      }
     },
     {
       "key": "media_timeout_seconds",
-      "label": "媒体生成等待 (秒)",
+      "label": "媒体生成最长等待",
       "kind": "int",
       "default": 900,
+      "description": "音乐与视频异步任务轮询等待的最长时间（60-3600 秒），超时按失败提示。",
+      "section": "绘画与媒体",
       "min": 60,
       "max": 3600,
       "advanced": true,
-      "description": "音乐/视频异步任务最长等待（秒）"
-    },
-    {
-      "key": "media",
-      "label": "媒体模型路由",
-      "kind": "table",
-      "default": {
-        "image": "",
-        "music": "",
-        "video": ""
-      },
-      "advanced": true,
-      "description": "保留兼容"
-    },
-    {
-      "key": "search",
-      "label": "联网搜索配置",
-      "kind": "table",
-      "default": {
-        "enabled": true
-      },
-      "advanced": true,
-      "description": "保留兼容；2.0 联网搜索未迁移"
-    },
-    {
-      "key": "chat",
-      "label": "聊天限制",
-      "kind": "table",
-      "default": {
-        "max_messages": 6,
-        "max_searches": 3,
-        "max_images": 2
-      },
-      "advanced": true,
-      "description": "保留兼容"
-    },
-    {
-      "key": "model_filter",
-      "label": "模型过滤",
-      "kind": "table",
-      "default": {},
-      "description": "默认接口模型列表的保留/排除规则（表）",
-      "advanced": true
+      "unit": "秒"
     },
     {
       "key": "deepseek",
-      "label": "DeepSeek 官方扩展",
+      "label": "DeepSeek 语音与官方接口",
       "kind": "table",
-      "default": {},
-      "description": "DeepSeek 官方扩展：enabled/asr/tts(off|keyword|always)/voice_id/official_base",
+      "default": {
+        "enabled": true,
+        "asr": true,
+        "tts": "keyword",
+        "voice_id": "stella",
+        "tts_stream": false,
+        "official_base": "https://api.deepseek.com"
+      },
+      "description": "DeepSeek 官方语音扩展：enabled 总开关；asr 是否自动把收到的语音转写成文字；tts 语音朗读策略（off 关闭 / keyword 消息含朗读关键词时朗读 / always 每次回复都朗读）；voice_id 音色（stella 女声 / tide 男声）；official_base 官方接口根地址（默认 https://api.deepseek.com，密钥取 deepseek 供应商密钥）。",
+      "section": "语音与工具",
       "advanced": true
     },
     {
@@ -329,25 +418,33 @@
       "label": "终端沙箱",
       "kind": "bool",
       "default": true,
-      "description": "full 档且 admins 内的号主可用 proot 沙箱终端（只读系统 + 私有 /work 与 /tmp）",
+      "description": "允许工具档位为 full 且发送者在「管理员账号」内时调用 proot 沙箱终端（只读系统、私有工作目录与临时目录，不暴露宿主凭据）。",
+      "section": "语音与工具",
       "advanced": true
     },
     {
       "key": "terminal_timeout_seconds",
-      "label": "终端超时（秒）",
+      "label": "终端命令超时",
       "kind": "int",
       "default": 10,
-      "description": "单次终端命令最长时间 3-60 秒",
+      "description": "单条终端沙箱命令的最长执行时间（3-60 秒），超时自动终止。",
+      "section": "语音与工具",
       "min": 3,
       "max": 60,
-      "advanced": true
+      "advanced": true,
+      "depends": {
+        "key": "terminal_enabled",
+        "equals": true
+      },
+      "unit": "秒"
     },
     {
       "key": "attachment_inbox",
-      "label": "会话附件取回归档",
+      "label": "会话附件归档收件箱",
       "kind": "bool",
       "default": true,
-      "description": "把群消息里的图片/语音/文件下载到 data/oai/inbox（16MB 上限，7 天/200 个自动清理）"
+      "description": "把群消息中的图片、语音与文件下载保存到 data/oai/inbox 供视觉识别与工具读取（单文件 16MB 上限，最多保留 200 个、7 天自动清理）。",
+      "section": "语音与工具"
     }
   ],
   "subscriptions": [
@@ -376,42 +473,42 @@
         },
         {
           "id": "ping",
-          "label": "Ping 连通性",
+          "label": "测试连通性",
           "method": "ping",
           "confirm": "",
           "dangerous": false
         },
         {
           "id": "room_detail",
-          "label": "",
+          "label": "查看房间详情",
           "method": "room_detail",
           "confirm": "",
           "dangerous": false
         },
         {
           "id": "room_save",
-          "label": "",
+          "label": "保存房间",
           "method": "room_save",
           "confirm": "",
           "dangerous": false
         },
         {
           "id": "room_delete",
-          "label": "",
+          "label": "删除房间",
           "method": "room_delete",
           "confirm": "删除房间",
           "dangerous": true
         },
         {
           "id": "room_clear",
-          "label": "",
+          "label": "清空房间历史",
           "method": "room_clear",
           "confirm": "清空历史",
           "dangerous": true
         },
         {
           "id": "inbox_clear",
-          "label": "",
+          "label": "清理附件收件箱",
           "method": "inbox_clear",
           "confirm": "清理收件箱",
           "dangerous": true
@@ -423,6 +520,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.3.0：新增 Midjourney 绘画房间（mj/mj_relax_imagine/mj_fast_imagine/midjourney 模型识别，/mj-{mode}/mj/submit/imagine 提交与 /mj/task/{id}/fetch 轮询、图片下载发群，mj_mode 默认 relax 省钱；提交/失败/配额错误原样回群）；默认图像模型关键字更新为当前 gpt-image-2.6 / gpt-image-2 / flux-2 / seedream-v5 / gemini-3.1-flash-image / qwen-image-3.0。",
+  "release_notes": "1.4.0：接通对话上下文条数、工具与搜索循环步数、单轮图片张数配置（chat），拉取模型列表支持 model_filter 保留与排除规则（仅过滤列表展示，不限制房间指定模型），模型请求静默超时与总超时准确生效；精简未生效的旧兼容表并完善中文分组与选项说明。",
   "version_epoch": 1
 }

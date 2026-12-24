@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "webshot",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "display_name": "网页截图",
   "summary": "群里贴出网页链接自动截一张图，或发指令手动截图；含域名忽略、手动名单与同链接去重",
   "tagline": "链接自动变成网页截图",
@@ -22,10 +22,15 @@
       "args": "[链接]",
       "note": "手动截取链接网页（或引用含链接的消息）",
       "scope": "any",
-      "prefix": true
+      "prefix": true,
+      "examples": [
+        "!截图 https://example.com/post/1",
+        "!截图 https://example.com/a https://example.com/b"
+      ],
+      "detail": "可直接带 http/https 链接，也可引用一条含链接的消息后发「!截图」；一次最多处理 4 个链接。"
     }
   ],
-  "help_text": "发「截图 <链接>」手动截图；普通消息与分享卡里的 http/https 链接会按配置自动截图（视频站链接让给视频解析）。整页截图按正文实际高度切片，默认在文字行盒空隙处下刀，超预算自动压缩；微信文章走移动 UA 480 宽长截图并补回懒加载图片，验证页自动跳过。去重：同群友窗口内同链接不重复，其他群友 30 秒内转发同链接合并；ignore_domains 后缀忽略；manual_channels 群只允许手动指令；合并转发与公众号/官方机器人消息跳过。",
+  "help_text": "发「截图 <链接>」手动截图，也可引用含链接的消息发「截图」。普通消息与分享卡里的 http/https 链接会按配置自动截图（视频站链接让给视频解析）。整页截图按正文实际高度切片并在行盒空隙下刀，超预算自动压缩；总张数超过 fold_images 时自动合并成一张合并转发卡片。微信文章走移动 UA 480 宽长截图并补回懒加载图片，验证页自动跳过。去重：同群友窗口内同链接不重复，其他群友 30 秒内转发同链接合并；ignore_domains 后缀忽略；manual_channels 群只允许手动指令；合并转发与官方机器人消息跳过。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -73,112 +78,148 @@
       "label": "启用",
       "kind": "bool",
       "default": true,
-      "description": "启用自动与手动网页截图"
+      "description": "启用自动与手动网页截图",
+      "section": "基本"
     },
     {
       "key": "full_page",
       "label": "整页截图",
       "kind": "bool",
       "default": true,
-      "description": "通过 CDP 量取整页高度后切片截图，超预算自动降质为 JPEG"
+      "description": "开启后通过 CDP 量取整页正文高度并切片截图，超预算自动降质为 JPEG",
+      "section": "截图与切片"
     },
     {
       "key": "max_height",
       "label": "整页高度上限",
       "kind": "int",
       "default": 30000,
-      "description": "整页内容高度上限（CSS 像素）"
+      "description": "整页内容高度上限（CSS 像素），600 到 30000",
+      "section": "截图与切片",
+      "min": 600,
+      "max": 30000,
+      "unit": "像素"
     },
     {
       "key": "slice_height",
       "label": "单张高度",
       "kind": "int",
       "default": 1800,
-      "description": "视口高度 CSS 像素，实际夹在 600 到 3000"
+      "description": "每张切片的目标高度（CSS 像素），600 到 12000，切点自动对齐文字行盒空隙",
+      "section": "截图与切片",
+      "min": 600,
+      "max": 12000,
+      "unit": "像素"
     },
     {
       "key": "max_image_kb",
-      "label": "单张体积预算 KB",
+      "label": "单张体积预算",
       "kind": "int",
       "default": 2500,
-      "description": "单张体积预算 KB，超出时 JPEG 降质或等比缩小"
+      "description": "每张图片的体积预算；优先 PNG，超预算时自动转 JPEG 降质或等比缩小",
+      "section": "截图与切片",
+      "min": 50,
+      "max": 20000,
+      "unit": "KB"
     },
     {
       "key": "fold_images",
       "label": "多图折叠阈值",
       "kind": "int",
       "default": 3,
-      "description": "兼容旧配置"
+      "description": "一次截图总张数超过该值时合并成一张合并转发卡片发送（群里只多一张卡片）；不超过则直接逐张发图",
+      "section": "截图与切片",
+      "min": 1,
+      "max": 50,
+      "unit": "张"
     },
     {
       "key": "timeout_seconds",
       "label": "截图超时秒数",
       "kind": "int",
       "default": 30,
-      "description": "5 到 40 秒"
+      "description": "单次截图超时时间，5 到 40 秒",
+      "section": "截图与切片",
+      "min": 5,
+      "max": 40,
+      "unit": "秒"
     },
     {
       "key": "quality",
       "label": "JPEG 画质",
       "kind": "int",
       "default": 80,
-      "description": "JPEG 压缩画质（预算内优先 PNG）"
+      "description": "JPEG 压缩画质（20–100），预算内优先发无损 PNG",
+      "section": "截图与切片",
+      "min": 20,
+      "max": 100,
+      "unit": "档"
     },
     {
       "key": "viewport_width",
       "label": "视口宽度",
       "kind": "int",
       "default": 1280,
-      "description": "CSS 像素，320 到 1920"
+      "description": "桌面网页截图视口宽度（CSS 像素，320–1920）；公众号文章固定 480",
+      "section": "截图与切片",
+      "min": 320,
+      "max": 1920,
+      "unit": "像素"
     },
     {
       "key": "device_scale_factor",
       "label": "出图倍率",
       "kind": "float",
       "default": 1.0,
-      "description": "1 到 3"
+      "description": "截图缩放倍率（1–3，越高越清晰、体积越大）",
+      "section": "截图与切片",
+      "min": 1,
+      "max": 3
     },
     {
       "key": "ignore_domains",
       "label": "忽略域名",
       "kind": "list",
       "default": [],
-      "description": "按后缀忽略，不自动截图"
-    },
-    {
-      "key": "allow_private_hosts",
-      "label": "允许内网地址",
-      "kind": "bool",
-      "default": false,
-      "description": "宿主仍默认拦截私网；隔离测试用环境变量放行"
+      "description": "按后缀忽略，不自动截图",
+      "section": "触发与过滤",
+      "widget": "chips"
     },
     {
       "key": "block_walled_sites",
       "label": "跳过登录墙站点",
       "kind": "bool",
       "default": true,
-      "description": "登录墙/客户端专属站点不自动截图"
+      "description": "登录墙/客户端专属站点不自动截图",
+      "section": "触发与过滤"
     },
     {
       "key": "skip_official_bots",
       "label": "跳过官方机器人",
       "kind": "bool",
       "default": true,
-      "description": "跳过公众号与服务通知消息"
+      "description": "跳过公众号与服务通知消息",
+      "section": "触发与过滤"
     },
     {
       "key": "manual_channels",
       "label": "仅手动截图群",
       "kind": "list",
       "default": [],
-      "description": "这些群不自动截图，只响应指令"
+      "description": "这些群不自动截图，只响应指令",
+      "section": "触发与过滤",
+      "widget": "groups"
     },
     {
       "key": "dedup_window_seconds",
-      "label": "同链接去重秒数",
+      "label": "同链接去重窗口",
       "kind": "int",
       "default": 600,
-      "description": "0 关闭去重；最大 7 天"
+      "description": "同一群友在窗口期内重复发同一链接只截一次；0 关闭去重，最大 7 天",
+      "section": "触发与过滤",
+      "min": 0,
+      "max": 604800,
+      "unit": "秒"
     }
   ],
   "subscriptions": [
@@ -209,6 +250,6 @@
   "entry": "bin/acumen-webshot",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "整页截图改为固定布局视口 + 显式 clip：短页按正文高度不再留底部空白，100vh/百分比布局不再被放大视口撑高；恢复微信公众号移动长截图（MicroMessenger UA、480 宽、data-src/data-lazy-bgimg 补回、验证页跳过）；卡片链接识别、壳页与合并转发跳过、共享跟踪参数去重。",
+  "release_notes": "接通多图折叠阈值 fold_images：超过阈值的切片合并成一张合并转发卡片（确定未发出时自动回退逐张发图，结果不明不重发）；移除不生效的内网地址开关（内网准入由宿主统一安全策略控制）；补全配置分组、范围与指令示例。",
   "version_epoch": 1
 }

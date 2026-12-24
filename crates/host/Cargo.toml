@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "acumen2"
+name = "acumen"
 path = "src/main.rs"
 
 [dependencies]

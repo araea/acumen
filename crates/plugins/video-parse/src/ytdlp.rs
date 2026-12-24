@@ -11,7 +11,7 @@ use tokio::process::Command;
 use url::Url;
 
 fn program(env_key: &str, name: &str) -> String {
-    if let Ok(bin) = std::env::var(env_key) {
+    if let Some(bin) = env_fallback(env_key) {
         if !bin.trim().is_empty() { return bin; }
     }
     if let Ok(prefix) = std::env::var("PREFIX") {
@@ -21,9 +21,12 @@ fn program(env_key: &str, name: &str) -> String {
     name.to_string()
 }
 
-pub(crate) fn ytdlp_program() -> String { program("ACUMEN2_YTDLP_BIN", "yt-dlp") }
-pub(crate) fn ffmpeg_program() -> String { program("ACUMEN2_FFMPEG_BIN", "ffmpeg") }
-pub(crate) fn ffprobe_program() -> String { program("ACUMEN2_FFPROBE_BIN", "ffprobe") }
+fn env_fallback(key: &str) -> Option<String> {
+    std::env::var(key).ok().or_else(|| key.strip_prefix("ACUMEN_").and_then(|s| std::env::var(format!("ACUMEN2_{s}")).ok()))
+}
+pub(crate) fn ytdlp_program() -> String { program("ACUMEN_YTDLP_BIN", "yt-dlp") }
+pub(crate) fn ffmpeg_program() -> String { program("ACUMEN_FFMPEG_BIN", "ffmpeg") }
+pub(crate) fn ffprobe_program() -> String { program("ACUMEN_FFPROBE_BIN", "ffprobe") }
 
 pub(super) async fn fetch(
     network: egress::Network,

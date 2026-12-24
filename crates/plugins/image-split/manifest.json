@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "image_split",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "display_name": "图片切分",
-  "summary": "按行列把一张图片均匀切成多张 PNG，像素边界精确分余数，逐张发回",
+  "summary": "长图与多图精确切分，支持引用消息和行列设置",
   "tagline": "一张图切成九宫格",
   "section": "media",
   "rank": 60,

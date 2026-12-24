@@ -168,7 +168,7 @@ const TERMINAL_APPLETS: &[&str] = &[
 ];
 
 fn find_proot() -> Option<PathBuf> {
-    if let Ok(raw) = std::env::var("ACUMEN2_PROOT_BIN") {
+    if let Ok(raw) = std::env::var("ACUMEN_PROOT_BIN").or_else(|_| std::env::var("ACUMEN2_PROOT_BIN")) {
         let p = PathBuf::from(raw);
         if p.is_file() { return Some(p); }
     }

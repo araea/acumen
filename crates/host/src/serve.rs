@@ -27,7 +27,7 @@ pub async fn run(instance: Instance) -> Result<(), String> {
         crate::update::auto_loop(auto_app).await;
     });
     let console = crate::console::start(app.clone()).await?;
-    app.log_line(&format!("acumen2 {} started (pid {})", env!("CARGO_PKG_VERSION"), std::process::id()));
+    app.log_line(&format!("acumen {} started (pid {})", env!("CARGO_PKG_VERSION"), std::process::id()));
 
     #[cfg(unix)]
     {

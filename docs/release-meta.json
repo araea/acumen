@@ -1,0 +1,44 @@
+{
+  "version": "3.7.0",
+  "channel": "v3",
+  "protocol": {
+    "min": 2,
+    "max": 2,
+    "capabilities": [
+      "events",
+      "jobs"
+    ]
+  },
+  "platforms": [
+    {
+      "os": "android",
+      "arch": "aarch64",
+      "abi": "termux",
+      "status": "accepted"
+    },
+    {
+      "os": "linux",
+      "arch": "x86_64",
+      "abi": "native",
+      "status": "optional-local-build"
+    },
+    {
+      "os": "linux",
+      "arch": "aarch64",
+      "abi": "native",
+      "status": "optional-local-build"
+    },
+    {
+      "os": "windows",
+      "arch": "x86_64",
+      "abi": "native",
+      "status": "optional-local-build"
+    },
+    {
+      "os": "macos",
+      "arch": "aarch64",
+      "abi": "native",
+      "status": "optional-local-build"
+    }
+  ]
+}

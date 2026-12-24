@@ -29,6 +29,12 @@ fn command_prefix(ctx: &PluginContext, text: &str) -> Option<String> {
 
 pub async fn answer(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config) -> bool {
     if !cfg.enabled { return false; }
+    // 与 V1 一致：机器人代发回声不回；号主亲手发的（manual_self 或 qq-client 前缀）按 owner_triggers 决定。
+    if !event.self_id.is_empty() && event.user_id == event.self_id {
+        let manual_self = event.payload.pointer("/satori_qq/manual_self").and_then(Value::as_bool).unwrap_or(false)
+            || event.payload.pointer("/user/id").and_then(Value::as_str).is_some_and(|s| s.starts_with("qq-client:"));
+        if !manual_self || !cfg.owner_triggers { return false; }
+    }
     let text = event.text.as_str();
     if text.trim().is_empty() || event.user_id.is_empty() { return false; }
     if cfg.ignore_users.iter().any(|u| u == &event.user_id) { return false; }

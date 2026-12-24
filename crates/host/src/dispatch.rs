@@ -420,9 +420,9 @@ pub struct ObserverPool {
 
 impl ObserverPool {
     pub fn from_env() -> Arc<Self> {
-        let capacity = std::env::var("ACUMEN2_OBSERVE_QUEUE").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(256).clamp(8, 4096);
-        let timeout_ms = std::env::var("ACUMEN2_OBSERVE_TIMEOUT_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(30_000).clamp(500, 180_000);
-        let flush_timeout_ms = std::env::var("ACUMEN2_OBSERVE_FLUSH_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(1_500).clamp(10, 120_000);
+        let capacity = crate::util::env_var("ACUMEN_OBSERVE_QUEUE").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(256).clamp(8, 4096);
+        let timeout_ms = crate::util::env_var("ACUMEN_OBSERVE_TIMEOUT_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(30_000).clamp(500, 180_000);
+        let flush_timeout_ms = crate::util::env_var("ACUMEN_OBSERVE_FLUSH_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(1_500).clamp(10, 120_000);
         Arc::new(Self { queues: Mutex::new(HashMap::new()), capacity, timeout_ms, flush_timeout_ms })
     }
 

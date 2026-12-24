@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "autoreply",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "display_name": "自动回复",
   "summary": "按触发词自动答常见问题；支持文字/图片/表情、合并转发卡片与 M3E 电商商品气泡；规则可在群里维护，也可在控制台面板编辑与试一句",
   "tagline": "常见问题自动答，防误触有冷却与范围",
@@ -22,7 +22,13 @@
       "args": "[列表|加 <触发词> => <回复>|删 <序号>|开关 <序号>|试 <一句话>|恢复|帮助]",
       "note": "查看或维护自动回复规则",
       "scope": "any",
-      "prefix": true
+      "prefix": true,
+      "examples": [
+        "!自动回复 列表",
+        "!自动回复 加 客服 => 有事请留言",
+        "!自动回复 试 客服在吗"
+      ],
+      "detail": "查看列表人人可用；增删、开关、恢复规则需群主/群管理员（或 admins 名单，managers=admin 时仅 admins）。"
     },
     {
       "name": "问答",
@@ -30,10 +36,14 @@
       "args": "",
       "note": "列出本群能问的触发词",
       "scope": "any",
-      "prefix": true
+      "prefix": true,
+      "examples": [
+        "!问答"
+      ],
+      "detail": "列出当前群生效规则的触发词；menu=false 时不响应空参数菜单。"
     }
   ],
-  "help_text": "规则保存在 data/autoreply/rules.json，兼容 1.x 格式。支持精确、包含、开头、正则四种匹配；包含匹配忽略空格标点并有字数上限；同规则和同用户冷却与每群每分钟上限；可限定群、停用群、仅 @ 与私聊。回复支持文字（含 {at}/{name}/{keyword} 等占位符、{face:ID}、{image:URL} 与 {甲|乙}）、合并转发卡片（规则 forward=true 把分隔的长文折成一张卡片，或 replies 里写 forward 节点数组），以及电商气泡（replies 里写 bubble 对象：title/desc/price/shop/image/link，宿主截图渲染成石墨 M3E 商品卡，失败回退文字版）。群里管理员发「自动回复 加 触发词 => 回复」维护。",
+  "help_text": "规则保存在插件数据目录 rules.json。支持精确、包含、开头、正则四种匹配；包含匹配忽略空格标点并有字数上限；同规则和同用户冷却与每群每分钟上限；可限定群、停用群、仅 @ 与私聊。回复支持文字（含 {at}/{name}/{keyword} 占位符、{face:ID}、{image:URL} 与 {甲|乙}）、合并转发卡片（规则 forward=true 把分隔的长文折成一张卡片，或 replies 里写 forward 节点数组）与电商气泡（bubble 对象渲染商品卡）。群里管理员发「自动回复 加 触发词 => 回复」维护。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -74,28 +84,32 @@
       "label": "启用",
       "kind": "bool",
       "default": true,
-      "description": "启用自动回复"
+      "description": "启用自动回复",
+      "section": "基本"
     },
     {
       "key": "quote",
       "label": "引用提问消息",
       "kind": "bool",
       "default": true,
-      "description": "回复时引用提问的那条消息"
+      "description": "回复时引用提问的那条消息",
+      "section": "回复样式"
     },
     {
       "key": "owner_triggers",
       "label": "号主自己说也回",
       "kind": "bool",
       "default": true,
-      "description": "机器人登录账号亲手发的话也触发"
+      "description": "开启时号主用机器人登录的号亲手发的消息也触发回复；关闭时不触发（机器人自己发出的回声始终不回）",
+      "section": "基本"
     },
     {
       "key": "menu",
       "label": "问答列触发词",
       "kind": "bool",
       "default": true,
-      "description": "群里发问答列出本群可问的触发词"
+      "description": "群里发问答列出本群可问的触发词",
+      "section": "回复样式"
     },
     {
       "key": "managers",
@@ -106,21 +120,30 @@
         "staff",
         "admin"
       ],
-      "description": "staff 为群主和群管理员，admin 为 admins 名单"
+      "description": "staff 允许群主和群管理员维护规则；admin 仅允许下方 admins 名单中的账号",
+      "section": "权限与豁免",
+      "choice_labels": {
+        "staff": "群主与群管理员",
+        "admin": "仅管理员名单"
+      }
     },
     {
       "key": "admins",
-      "label": "机器人管理员",
+      "label": "管理员名单",
       "kind": "list",
       "default": [],
-      "description": "允许管理规则的账号"
+      "description": "允许管理规则的账号",
+      "section": "权限与豁免",
+      "widget": "users"
     },
     {
       "key": "ignore_users",
-      "label": "不回这些账号",
+      "label": "不回复的账号",
       "kind": "list",
       "default": [],
-      "description": "这些账号发言不触发"
+      "description": "这些账号发言不触发",
+      "section": "权限与豁免",
+      "widget": "users"
     },
     {
       "key": "limits",
@@ -132,7 +155,8 @@
         "user_cooldown_seconds": 120,
         "per_minute": 6
       },
-      "description": "包含字数上限、规则冷却、个人冷却与每群每分钟上限"
+      "description": "防刷屏参数：contains_max_chars 包含匹配最大字数；cooldown_seconds 同规则冷却秒数；user_cooldown_seconds 同一人冷却秒数；per_minute 每分钟最多回复次数（0 为不限）",
+      "section": "防刷屏"
     }
   ],
   "subscriptions": [
@@ -194,6 +218,6 @@
   "entry": "bin/acumen-autoreply",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.1.0：合并转发改为真正的一张卡片（<message forward> 节点，失败回退逐条发送）；新增电商气泡 reply（bubble 字段经宿主截图渲染 520px 石墨 M3E 商品卡发送，失败回退文字版）",
+  "release_notes": "接通「号主自己说也回」（owner_triggers）：关闭时号主亲手发的消息不触发自动回复，机器人回声始终不回；完善配置分节、中文选项与指令示例。",
   "version_epoch": 1
 }

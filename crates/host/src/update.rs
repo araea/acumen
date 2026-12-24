@@ -64,7 +64,7 @@ fn repo_list(app: &App) -> Vec<String> {
     if !repos.is_empty() {
         return repos;
     }
-    if let Ok(env_repo) = std::env::var("ACUMEN2_REPO") {
+    if let Ok(env_repo) = crate::util::env_var("ACUMEN_REPO") {
         if !env_repo.trim().is_empty() {
             return vec![env_repo.trim().to_string()];
         }
@@ -200,7 +200,7 @@ fn check_meta_bytes(bytes: &[u8], meta: &Value, what: &str) -> Result<(), String
 pub async fn refresh(app: &App) -> Result<Value, String> {
     let repos = repo_list(app);
     if repos.is_empty() {
-        return Err("没有配置更新源（update.repositories 或 ACUMEN2_REPO）".into());
+        return Err("没有配置更新源（update.repositories 或 ACUMEN_REPO）".into());
     }
     let mut root_meta = trusted_root_meta(app);
     let mut root_signed = root_meta.get("signed").cloned().ok_or("trusted root has no signed body")?;
@@ -409,7 +409,7 @@ fn parse_target_timeout(raw: Option<String>) -> u64 {
 }
 
 fn target_timeout_secs() -> u64 {
-    parse_target_timeout(std::env::var("ACUMEN2_UPDATE_TARGET_TIMEOUT_SECS").ok())
+    parse_target_timeout(crate::util::env_var("ACUMEN_UPDATE_TARGET_TIMEOUT_SECS").ok())
 }
 
 async fn download_target(repos: &[String], entry: &Value) -> Result<Vec<u8>, String> {

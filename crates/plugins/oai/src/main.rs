@@ -113,6 +113,7 @@ async fn handle_models(ctx: &PluginContext, event: &EventEnvelope) {
     for (name, base, key) in targets {
         match state::list_models_for(ctx, &base, &key).await {
             Ok(models) => {
+                let models = cfg.model_filter.filter(models);
                 lines.push(format!("{name}（{} 个）：{}", models.len(), if models.is_empty() { "(无)".into() } else { models.iter().take(40).cloned().collect::<Vec<_>>().join("、") }));
                 fetched.push((name, models));
             }
@@ -209,7 +210,7 @@ async fn handle_connect(ctx: &PluginContext, event: &EventEnvelope, name: Option
             (name, state::openai_api_base(&chosen), false)
         }
     };
-    let listed = state::list_models_for(ctx, &base, &key).await;
+    let listed = state::list_models_for(ctx, &base, &key).await.map(|m| cfg.model_filter.filter(m));
     if let Err(error) = &listed {
         if error.starts_with("密钥无效") {
             reply(ctx, event, &format!("❌ {error}，没有保存。")).await;
@@ -563,7 +564,7 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
     if !agent.system_prompt.trim().is_empty() {
         messages.push(json!({ "role": "system", "content": agent.system_prompt }));
     }
-    let start = context.len().saturating_sub(40);
+    let start = context.len().saturating_sub(cfg.chat_max_messages as usize);
     for m in &context[start..] {
         if m.role == "assistant" || m.role == "user" {
             messages.push(json!({ "role": m.role, "content": m.content }));
@@ -738,7 +739,7 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
         .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
     if !image_names.is_empty() {
         let mut parts: Vec<Value> = vec![json!({"type": "text", "text": current_user.clone()})];
-        for name in image_names.iter().take(4) {
+        for name in image_names.iter().take(cfg.chat_max_images as usize) {
             match speech::normalize_image_to_data_url(ctx, name) {
                 Ok(data_url) => parts.push(json!({"type": "image_url", "image_url": {"url": data_url}})),
                 Err(error) => ctx.log("info", &format!("oai image not decodable: {name}: {error}")),
@@ -762,7 +763,7 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
             if let Some(arr) = local::definitions(cfg.terminal_enabled).as_array() { out.extend(arr.iter().cloned()); }
         }
     }
-    let max_steps = 6u32;
+    let max_steps = cfg.chat_max_searches.max(1);
     let mut step = 0u32;
     loop {
         step += 1;
@@ -1286,6 +1287,7 @@ impl Plugin for Oai {
                 .or_else(|| stored.local_providers.get(&name).map(|l| l.models.clone()))
                 .or_else(|| cfg.providers.get(&name).map(|p| p.models.clone()))
                 .unwrap_or_default();
+            let models = cfg.model_filter.filter(models);
             providers.push(json!({
                 "name": name, "source": source, "api_base": base, "key_set": key_set,
                 "models_count": models.len(), "models": models.iter().take(40).cloned().collect::<Vec<_>>(),
@@ -1339,6 +1341,7 @@ impl Plugin for Oai {
             let started = std::time::Instant::now();
             match state::list_models_for(ctx, &base, &key).await {
                 Ok(models) => {
+                    let models = if action == "refresh_models" { cfg.model_filter.filter(models) } else { models };
                     let latency = started.elapsed().as_millis() as u64;
                     results.push(json!({
                         "name": name, "ok": true, "latency_ms": latency, "count": models.len(),

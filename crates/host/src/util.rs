@@ -140,3 +140,12 @@ pub fn pid_alive(pid: u32) -> bool {
     #[cfg(not(any(unix, windows)))]
     { false }
 }
+
+/// 读取环境变量：优先新名 ACUMEN_*（调用方传带 ACUMEN_ 前缀的名），自动回退兼容旧 ACUMEN2_*。
+pub fn env_var(name: &str) -> Result<String, std::env::VarError> {
+    if let Ok(v) = std::env::var(name) { return Ok(v); }
+    if let Some(rest) = name.strip_prefix("ACUMEN_") {
+        return std::env::var(format!("ACUMEN2_{rest}"));
+    }
+    Err(std::env::VarError::NotPresent)
+}

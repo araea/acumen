@@ -54,7 +54,7 @@ fn workspace_root() -> Result<PathBuf, String> {
             return Ok(dir);
         }
         if !dir.pop() {
-            return Err("run acumen2 dev from the acumen workspace".into());
+            return Err("run acumen dev from the acumen workspace".into());
         }
     }
 }
@@ -139,7 +139,7 @@ fn log_contains(instance: &Instance, feature: &str, needle: &str) -> bool {
 }
 
 pub async fn run(feature: &str, root_arg: Option<&str>, port: u16, dir_arg: Option<&str>) -> Result<(), String> {
-    unsafe { std::env::set_var("ACUMEN2_FAST_INSTALL", "1"); }
+    unsafe { std::env::set_var("ACUMEN_FAST_INSTALL", "1"); }
     let workspace = workspace_root().ok();
     let spec = match dir_arg {
         Some(dir) => {
@@ -153,8 +153,8 @@ pub async fn run(feature: &str, root_arg: Option<&str>, port: u16, dir_arg: Opti
     };
     let root = workspace.clone().unwrap_or_else(|| spec.build_dir.clone());
     let prefix = std::env::var("PREFIX").unwrap_or_else(|_| "/data/data/com.termux/files/usr".into());
-    let root_dir = root_arg.map(PathBuf::from).or_else(|| std::env::var("ACUMEN2_DEV_ROOT").ok().map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from(&prefix).join("tmp").join(format!("acumen2-dev-{feature}")));
+    let root_dir = root_arg.map(PathBuf::from).or_else(|| crate::util::env_var("ACUMEN_DEV_ROOT").ok().map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from(&prefix).join("tmp").join(format!("acumen-dev-{feature}")));
     if root_dir.exists() {
         let _ = std::fs::remove_dir_all(&root_dir);
     }
@@ -169,7 +169,7 @@ pub async fn run(feature: &str, root_arg: Option<&str>, port: u16, dir_arg: Opti
     }];
     cfg.console.enabled = true;
     cfg.console.port = 0;
-    let workspace_assets = workspace.as_ref().map(|ws| ws.join("res/console-v2")).filter(|p| p.is_dir());
+    let workspace_assets = workspace.as_ref().map(|ws| ws.join("res/console")).filter(|p| p.is_dir());
     if let Some(assets) = &workspace_assets {
         cfg.console.dev_assets = Some(assets.to_string_lossy().to_string());
     }
@@ -200,6 +200,9 @@ pub async fn run(feature: &str, root_arg: Option<&str>, port: u16, dir_arg: Opti
     let host_err = host_out.try_clone().map_err(|e| e.to_string())?;
     let mut host = Command::new(&exe)
         .args(["serve", "--root", root_dir.to_str().unwrap_or("")])
+        .env("ACUMEN_DEV", "1")
+        .env("ACUMEN_ALLOW_PRIVATE_HTTP", "1")
+        .env("ACUMEN_IDLE_TTL_MS", "60000")
         .env("ACUMEN2_DEV", "1")
         .env("ACUMEN2_ALLOW_PRIVATE_HTTP", "1")
         .env("ACUMEN2_IDLE_TTL_MS", "60000")
@@ -374,7 +377,7 @@ async-trait = "0.1"
         "entry": format!("bin/{entry_name}"),
         "config_version": 1,
         "state_schema": 1,
-        "release_notes": "由 acumen2 new-plugin 生成"
+        "release_notes": "由 acumen new-plugin 生成"
     });
     let main_rs = format!(r#"use acumen_proto::{{Manifest, ProtoError}};
 use acumen_sdk::{{EventAction, EventEnvelope, EventResult, JobEnvelope, Plugin, PluginContext}};
@@ -434,18 +437,18 @@ fn main() {{
 "#);
     let readme = format!(r#"# {name} 插件
 
-由 acumen2 new-plugin {name} 生成，使用官方 Rust SDK（acumen-sdk / acumen-proto）。
+由 acumen new-plugin {name} 生成，使用官方 Rust SDK（acumen-sdk / acumen-proto）。
 
 ## 开发闭环
 
 1. 首次构建：cargo build
 2. 在 acumen 仓库内启动隔离开发实例并热替换：
-   acumen2 dev {name} --dir {dir}
+   acumen dev {name} --dir {dir}
    保存 src/ 或 manifest.json 后只重建本插件包，宿主 PID 与连接不变；失败保留上一版。
 3. 只改 manifest.json 的帮助/配置说明不触发编译，控制台资源改动零编译热加载。
 4. 打包发布（独立签名包）：
-   acumen2 pack --manifest manifest.json --binary target/debug/{entry_name} --out {name}.apkg
-5. 安装/回滚：acumen2 install {name}.apkg --root <实例>；acumen2 rollback {name} --root <实例>。
+   acumen pack --manifest manifest.json --binary target/debug/{entry_name} --out {name}.apkg
+5. 安装/回滚：acumen install {name}.apkg --root <实例>；acumen rollback {name} --root <实例>。
 
 ## 后台任务
 
@@ -453,7 +456,7 @@ fn main() {{
 
 ## 协议与测试
 
-跨语言协议规范与样例见仓库 docs/v3/PROTOCOL.md；可用 acumen2 dev 配合模拟端到端验证。
+跨语言协议规范与样例见仓库 docs/PROTOCOL.md；可用 acumen dev 配合模拟端到端验证。
 "#, dir = target.display(), entry_name = entry_name);
     std::fs::write(target.join("Cargo.toml"), cargo).map_err(|e| e.to_string())?;
     std::fs::write(target.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap()).map_err(|e| e.to_string())?;
@@ -461,7 +464,7 @@ fn main() {{
     std::fs::write(target.join("README.md"), readme).map_err(|e| e.to_string())?;
     println!("已生成 {} 插件项目：{}", name, target.display());
     println!("下一步：cd {} && cargo build", target.display());
-    println!("然后：acumen2 dev {} --dir {}", name, target.display());
+    println!("然后：acumen dev {} --dir {}", name, target.display());
     Ok(())
 }
 

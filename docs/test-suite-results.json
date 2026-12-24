@@ -1,0 +1,182 @@
+{
+  "jobs": 3,
+  "wall_seconds": 319.48,
+  "cpu_seconds": 948.89,
+  "failed": [],
+  "results": [
+    {
+      "test": "ai_news.py",
+      "rc": 0,
+      "seconds": 25.61,
+      "tail": "PASS offline.no_wechat_receipt | PASS offline.log_redacted | OK 37/37 -> /data/data/com.termux/files/usr/tmp/ai-news-results.json"
+    },
+    {
+      "test": "ai_news_cards.py",
+      "rc": 0,
+      "seconds": 108.99,
+      "tail": "PASS d.no_long_plain_text_anywhere | PASS g.card_png_files_capped_at_20 | OK 77/77 -> /data/data/com.termux/files/usr/tmp/ai-news-cards-results.json"
+    },
+    {
+      "test": "ambient.py",
+      "rc": 0,
+      "seconds": 7.98,
+      "tail": "PASS ambient.scan_job_ran_and_replied :: ['<img src=\"internal:red/bot-1/_tmp/up-1\" name=\"cat.png\"/>', '别刷了', '冷静一下', '冷静一下'] | PASS ambient.panel_exposes_memory_stickers_learning :: {'stickers': 1, 'chats': 1} | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/ambient-results.json"
+    },
+    {
+      "test": "cli.py",
+      "rc": 0,
+      "seconds": 14.82,
+      "tail": "   | PASS shortcut.doctor :: (0, '{\\n  \"generation\": 0,\\n  \"ok\": true,\\n  \"packages\": [],\\n  \"platform\": {\\n    \"abi\": ') | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/cli-results.json"
+    },
+    {
+      "test": "config_truth.py",
+      "rc": 0,
+      "seconds": 15.08,
+      "tail": "PASS ambient.typical_config_valid_and_persisted :: ([], []) | PASS ambient.retained_switches_control_behavior :: {'first_reply': True, 'gate_calls_on_high_threshold': (1, 2), 'outbox_at_high_threshold': [], 'gate_calls_outside_groups': (2, 2), 'final_reply': True} | SUMMARY: 17/17 passed"
+    },
+    {
+      "test": "console.py",
+      "rc": 0,
+      "seconds": 119.66,
+      "tail": "PASS ui.plugin_uninstall_reinstall :: {'count': 10, 'failed': [], 'out': 'ed\":[],\"features\":[\"echo\"],\"generation\":7,\"id\":\"echo\",\"permissions_added\":[\"send_message\",\"log\"],\"previous\":null,\"version\":\"1.0.1\",\"version_epoch\":1,\"warnings\":[]}}},\"reinstall_state\":{\"ok\":true,\"detail\": | PASS lifecycle.reinstalled_state :: ['ambient', 'echo', 'help', 'oai', 'welcome'] | WROTE /data/data/com.termux/files/h"
+    },
+    {
+      "test": "console_pro.py",
+      "rc": 0,
+      "seconds": 94.76,
+      "tail": "PASS migrate.legacy_verify_block_still_works | PASS page.zero_uncaught_exceptions | SUMMARY 69/69 passed, failed=[], elapsed=94.5s -> /data/data/com.termux/files/usr/tmp/console-pro-results.json"
+    },
+    {
+      "test": "delivery_and_recall.py",
+      "rc": 0,
+      "seconds": 77.2,
+      "tail": "PASS perf.lookup_speedup_over_100x :: old median 11.258ms (仅SQL+200条扫描，不含IPC) vs new 0.0055ms -> 2039x |  | SUMMARY: 41/41 passed; perf speedup=2039x"
+    },
+    {
+      "test": "e2e.py",
+      "rc": 0,
+      "seconds": 15.8,
+      "tail": "PASS runtime.powerloss_serves_after_restart |  | SUMMARY 58/58 passed"
+    },
+    {
+      "test": "faults.py",
+      "rc": 0,
+      "seconds": 3.02,
+      "tail": "PASS update.interrupted_keeps_old :: {'display_name': 'echo', 'enabled': {'echo': True}, 'features': ['echo'], 'id': 'echo', 'previous_versions': [], 'source': '/data/data/com.termux/files/usr/tmp/ac3-faults/repo-src/echo.apkg', 'version': '3.0.0', 'version_epoch': 1} | PASS update.recovered_after_restore :: ({'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0"
+    },
+    {
+      "test": "features.py",
+      "rc": 0,
+      "seconds": 18.98,
+      "tail": "PASS dual.receipts_login_distinct :: [('red:bot-1', 'sent'), ('wechat:bot-2', 'failed')] |  | SUMMARY 61/61 passed"
+    },
+    {
+      "test": "gles.py",
+      "rc": 0,
+      "seconds": 41.46,
+      "tail": "PASS cleanup.keep_days_zero_keeps | ALL 127 GLES CHECKS PASSED; wrote docs/gles-results.json | [host log tail]"
+    },
+    {
+      "test": "host_apis.py",
+      "rc": 0,
+      "seconds": 2.71,
+      "tail": "PASS migrate.web_apply_requires_confirm_text :: 409 |  | SUMMARY: 24/24 passed"
+    },
+    {
+      "test": "install.py",
+      "rc": 0,
+      "seconds": 149.49,
+      "tail": "PASS t8.sandbox_guard_blocks_prod_root | CASE PASS t8_static_hygiene_and_sources_sync (0.2s) | SUMMARY checks 105/105, cases 8/8, wall=149.28s, durations={'fresh_offline_install': 5.62, 'online_mirror_fallback_install': 7.32, 'low_speed_fallback_upgrade': 10.36} -> /data/data/com.termux/files/usr/tmp/install-py-results.json"
+    },
+    {
+      "test": "jobs.py",
+      "rc": 0,
+      "seconds": 19.37,
+      "tail": "PASS jobs.disabled_no_late_answer | PASS jobs.metrics_exposed :: {'done': 1, 'jobs': {'cancelled': 3, 'done': 4}} | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/slow-model-results.json"
+    },
+    {
+      "test": "migrate.py",
+      "rc": 0,
+      "seconds": 2.12,
+      "tail": "PASS v1m.anti_recall_array_target_converted :: ['red:private:111', 'red:group:222', 'wechat:private:wxid_arr'] |  | SUMMARY 63/63 passed"
+    },
+    {
+      "test": "oai_ext.py",
+      "rc": 0,
+      "seconds": 6.72,
+      "tail": "PASS oai_ext.video_generation_sent :: ['<video src=\"internal:red/bot-1/_tmp/up-6\" name=\"拍一段雪山日出.mp4\"/>', '<file src=\"internal:red/bot-1/_tmp/up-7\" name=\"拍一段雪山日出.mp4\"/>', '拍一段雪山日出\\n5 秒 · veo3.1-fast · $0.30'] | PASS oai_ext.midjourney_generation_sent :: ('<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798111362273.png\"/>', [{'path': '/mj-relax/mj/submit/imagine', 'body': {'base64Array': "
+    },
+    {
+      "test": "page_size.py",
+      "rc": 0,
+      "seconds": 1.11,
+      "tail": "PASS page_size.16k_supported_and_4k_only_rejected"
+    },
+    {
+      "test": "plugins.py",
+      "rc": 0,
+      "seconds": 112.43,
+      "tail": "PASS welcome.farewell_on_leave :: ['图文欢迎 u-join1', '<img src=\"internal:red/bot-1/_tmp/up-73\" name=\"hello-2600d6fb.png\"/>', '送别 u-leave1'] |  | SUMMARY 293/293 passed"
+    },
+    {
+      "test": "protocol.py",
+      "rc": 0,
+      "seconds": 8.59,
+      "tail": "PASS protocol.flood_accepted_jobs_run :: 8 | PASS protocol.metrics_jobs :: {'done': 11, 'submitted': 12} | RESULTS_PLACEHOLDER 32"
+    },
+    {
+      "test": "replay.py",
+      "rc": 0,
+      "seconds": 0.4,
+      "tail": "PASS replay.pipeline_candidate :: {'pipeline': [{'feature': 'echo', 'observe': False}], 'receive': []} | PASS replay.upgrade_diff_detected :: [{'after': {'channel_id': 'g1', 'command': {'feature': 'echo', 'name': 'echo'}, 'event_id': 'replay-evt-1', 'hooks': {'pipeline': [{'feature': 'echo', 'observe': False}], 'receive': []}, 'topic': 'message.created'}, 'before': {'channel_id': 'g1', 'command': "
+    },
+    {
+      "test": "routing.py",
+      "rc": 0,
+      "seconds": 33.41,
+      "tail": "PASS isolation.corpus_scoped :: ['!hq queries', 'acct-one-secret'] |  | SUMMARY 77/77 passed"
+    },
+    {
+      "test": "sdk_dev.py",
+      "rc": 0,
+      "seconds": 16.34,
+      "tail": " | PASS sdk.dev_manifest_change_reply :: ['FIRST', 'V2:SAVE2', 'V2:STILL', 'V2:AFTERMF'] | WROTE docs/sdk-dev-results.json"
+    },
+    {
+      "test": "stats_history.py",
+      "rc": 0,
+      "seconds": 9.54,
+      "tail": "PASS live.targets_explicit_formats_dedup :: ['red:group:123456', 'wechat:private:wxid_auto1', 'red:group:777'] |  | SUMMARY 33/33 passed"
+    },
+    {
+      "test": "tools.py",
+      "rc": 0,
+      "seconds": 2.89,
+      "tail": "PASS oai.tool_off_plain_chat :: ['TOOL-UNEXPECTED: 工具执行失败：未知工具：read_file', '已创建房间 聊房（模型：local/tool-model）', 'PLAIN-OK'] | PASS oai.tool_off_no_tools_param :: [{'tools': False, 'last_role': 'user', 'last_content': 'NO-TOOL', 'user': 'NO-TOOL'}] | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/oai-tools-results.json"
+    },
+    {
+      "test": "update.py",
+      "rc": 0,
+      "seconds": 7.4,
+      "tail": "PASS update.catalog_epoch_aware_latest_per_id :: [('ai_news', '1.1.0', 1), ('echo', '1.0.2', 1), ('gles', '1.0.1', 1), ('oai', '1.1.0', 1)] | PASS update.catalog_filters_platform_channel_protocol_min_host :: [('ai_news', '1.1.0', 1), ('echo', '1.0.2', 1), ('gles', '1.0.1', 1), ('oai', '1.1.0', 1)] | PASS update.catalog_history_keeps_everything :: 13"
+    },
+    {
+      "test": "versions.py",
+      "rc": 0,
+      "seconds": 15.0,
+      "tail": "PASS versions.rollback_reply_live | PASS versions.final_host_still_running | OK 14/14"
+    },
+    {
+      "test": "video.py",
+      "rc": 0,
+      "seconds": 15.58,
+      "tail": " | PASS state.records_takes | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/video-results.json"
+    },
+    {
+      "test": "video_native.py",
+      "rc": 0,
+      "seconds": 2.43,
+      "tail": "PASS video_native.job_cleaned | PASS video_native.dedupe_recorded :: {'takes': [{'target_id': 'g:g-vn', 'requester': 'u1', 'video': 'bilibili:BV1GJ411x7h7:123', 'created_ts': 1798111478}]} | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/video-native-results.json"
+    }
+  ]
+}

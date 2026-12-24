@@ -7,7 +7,7 @@ use acumen_sdk::PluginContext;
 use serde_json::{json, Map, Value};
 
 pub async fn view(ctx: &PluginContext, panel: &str, _params: Value) -> Result<Value, ProtoError> {
-    let cfg = state::effective_config(ctx).await;
+    let cfg = Config::from_value(&ctx.config());
     let st = state::load_state(ctx).await;
     let states: Map<String, Value> = st.rooms.iter().map(|(rid, room)| {
         (rid.clone(), json!({
@@ -50,7 +50,7 @@ pub async fn view(ctx: &PluginContext, panel: &str, _params: Value) -> Result<Va
 }
 
 pub async fn action(ctx: &PluginContext, _panel: &str, action: &str, params: Value) -> Result<Value, ProtoError> {
-    let cfg = state::effective_config(ctx).await;
+    let cfg = Config::from_value(&ctx.config());
     match action {
         "poll_now" => {
             let result = tick::run_tick(ctx, &cfg, true).await;
@@ -78,17 +78,17 @@ pub async fn action(ctx: &PluginContext, _panel: &str, action: &str, params: Val
 async fn save_settings(ctx: &PluginContext, params: Value) -> Result<Value, ProtoError> {
     let incoming = params.get("settings").cloned().unwrap_or(params);
     let obj = incoming.as_object().ok_or_else(|| ProtoError::new("bad_params", "settings object required"))?;
-    let mut settings = match ctx.kv_get("settings").await {
-        Ok(Some(Value::Object(map))) => map,
-        _ => Map::new(),
-    };
+    let mut patch = Map::new();
     for key in ["enabled", "poll_seconds", "phone_notifications", "targets", "start_text", "end_text", "api_base"] {
-        if let Some(value) = obj.get(key) { settings.insert(key.to_string(), value.clone()); }
+        if let Some(value) = obj.get(key) { patch.insert(key.to_string(), value.clone()); }
     }
-    ctx.kv_set("settings", Value::Object(settings.clone())).await.map_err(|e| ProtoError::new("io", e.to_string()))?;
-    let cfg = state::effective_config(ctx).await;
+    let res = ctx.call_timeout("self_config_update", json!({"config": Value::Object(patch)}), 30_000).await?;
+    let cfg = match res.get("config") {
+        Some(v) => Config::from_value(v),
+        None => Config::from_value(&ctx.config()),
+    };
     state::ensure_schedule(ctx, &cfg).await;
-    Ok(json!({"ok": true, "settings": settings, "message": "设置已保存并重新登记轮询"}))
+    Ok(json!({"ok": true, "settings": res.get("config").cloned().unwrap_or(Value::Null), "message": "设置已写入配置并立即生效"}))
 }
 
 async fn test_send(ctx: &PluginContext, cfg: &Config, params: Value) -> Result<Value, ProtoError> {
@@ -100,8 +100,8 @@ async fn test_send(ctx: &PluginContext, cfg: &Config, params: Value) -> Result<V
         .ok_or_else(|| ProtoError::new("bad_params", "no target group configured"))?;
     let text = params.get("text").and_then(Value::as_str).map(str::to_string)
         .unwrap_or_else(|| cfg.rendered(&cfg.start_text, "测试主播", "0"));
-    let op_id = format!("live-test:{}", state::now_secs());
-    ctx.send_to_target(&group, Some(&group), None, &text, None, &op_id).await
+    let op_id = format!("live-test:{}", state::now_millis());
+    ctx.send_to_explicit(&crate::config::live_target(&group), &text, None, &op_id).await
         .map_err(|e| ProtoError::new("send_failed", e.to_string()))?;
     Ok(json!({"ok": true, "group": group, "text": text, "message": format!("已试发到 {group}")}))
 }

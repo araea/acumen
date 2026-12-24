@@ -134,16 +134,120 @@ pub fn unresolved(app: &App, limit: usize) -> Vec<Value> {
 }
 
 pub struct Target {
+    /// 线网会话 ID：QQ/默认 Satori 私聊为 private:<uin>，微信私聊为裸 talker（wxid_/gh_），群为群号或 @chatroom ID。
     pub channel: String,
     pub group_id: Option<String>,
     pub user_id: Option<String>,
     pub cross: bool,
 }
 
+pub fn is_wechat_platform(platform: &str, adapter: &str) -> bool {
+    let p = platform.trim().to_ascii_lowercase();
+    let a = adapter.trim().to_ascii_lowercase();
+    p == "wechat" || p == "wx" || a == "satori-wx" || a.contains("wechat") || (a.contains("wx") && !a.contains("qq"))
+}
+
+pub fn strip_private_prefix(id: &str) -> &str {
+    let mut s = id.trim();
+    while let Some(rest) = s.strip_prefix("private:") { s = rest.trim(); }
+    s
+}
+
+fn strip_group_prefix(id: &str) -> &str {
+    let mut s = id.trim();
+    while let Some(rest) = s.strip_prefix("group:") { s = rest.trim(); }
+    s
+}
+
+fn looks_like_wechat_id(id: &str) -> bool {
+    let bare = strip_private_prefix(id);
+    bare.starts_with("wxid_") || bare.starts_with("gh_") || bare.ends_with("@chatroom")
+}
+
+/// 统一的会话身份键：kind 明确（group/private）+ 去前缀 peer，用于 cross 与 allowed_targets 比对。
+pub fn conversation_identity(kind_group: bool, platform: &str, peer: &str) -> String {
+    let plat_s = platform.trim().to_ascii_lowercase();
+    let plat = if plat_s.is_empty() { "default" } else { plat_s.as_str() };
+    if kind_group {
+        format!("{plat}:group:{}", strip_group_prefix(peer))
+    } else {
+        format!("{plat}:private:{}", strip_private_prefix(peer))
+    }
+}
+
+/// 解析 allowed_targets 中的条目为规范身份键（兼容 group:/user:/private:/平台:类型: 与裸 ID）。
+pub fn allowed_identity(raw: &str, default_platform: &str, default_group: bool) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() { return None; }
+    let parts: Vec<&str> = s.splitn(3, ':').collect();
+    if let [p, k, ch] = parts.as_slice() {
+        if matches!(k.to_ascii_lowercase().as_str(), "group" | "user" | "private") {
+            let kg = k.eq_ignore_ascii_case("group");
+            let peer = if kg { strip_group_prefix(ch) } else { strip_private_prefix(ch) };
+            return Some(conversation_identity(kg, p, peer));
+        }
+    }
+    if let [p, ch] = parts.as_slice() {
+        if !matches!(*p, "group" | "user" | "private") {
+            let is_chatroom = ch.ends_with("@chatroom");
+            let is_priv = !is_chatroom && (ch.starts_with("private:") || default_group == false && !p.chars().all(|c| c.is_ascii_digit()));
+            return Some(conversation_identity(!is_priv, p, if is_priv { strip_private_prefix(ch) } else { ch }));
+        }
+    }
+    if let Some(r) = s.strip_prefix("group:") {
+        return Some(conversation_identity(true, default_platform, r));
+    }
+    if let Some(r) = s.strip_prefix("user:") {
+        return Some(conversation_identity(false, default_platform, r));
+    }
+    if s.starts_with("private:") {
+        return Some(conversation_identity(false, default_platform, strip_private_prefix(s)));
+    }
+    if s.ends_with("@chatroom") {
+        return Some(conversation_identity(true, default_platform, s));
+    }
+    if looks_like_wechat_id(s) {
+        return Some(conversation_identity(false, default_platform, s));
+    }
+    Some(conversation_identity(default_group, default_platform, s))
+}
+
+fn target_allowed(grant: &Grant, target_kind_group: bool, bare_peer: &str, wire_channel: &str, platform: &str) -> bool {
+    let want = conversation_identity(target_kind_group, platform, bare_peer);
+    let peer_alt = if target_kind_group { format!("group:{bare_peer}") } else { format!("user:{bare_peer}") };
+    grant.allowed_targets.iter().any(|t| {
+        t == wire_channel || t == bare_peer || t == &peer_alt
+            || allowed_identity(t, &grant.platform, target_kind_group).as_deref() == Some(want.as_str())
+            || allowed_identity(t, platform, target_kind_group).as_deref() == Some(want.as_str())
+    })
+}
+
 pub fn resolve_target(worker: &Arc<Worker>, grant: &Grant, params: &Value) -> Result<Target, ProtoError> {
-    let req_channel = params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-    let req_group = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-    let req_user = params.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    // 支持显式 target 字段（字符串或 {platform, kind/type, channel_id/group_id/user_id} 对象）展开
+    let mut flat = params.clone();
+    if let Some(tv) = params.get("target").filter(|v| !v.is_null()) {
+        if let Some(map) = flat.as_object_mut() {
+            if let Some(ts) = tv.as_str() {
+                map.entry("channel_id".to_string()).or_insert_with(|| json!(ts));
+            } else if let Some(tobj) = tv.as_object() {
+                for (k, v) in tobj {
+                    if v.is_null() { continue; }
+                    let key = match k.as_str() {
+                        "kind" => "target_type",
+                        other => other,
+                    };
+                    map.entry(key.to_string()).or_insert_with(|| v.clone());
+                }
+                if let Some(k) = tobj.get("kind").and_then(Value::as_str) {
+                    if !map.contains_key("target_type") { map.insert("target_type".into(), json!(k)); }
+                }
+            }
+        }
+    }
+    let params = &flat;
+    let req_channel = params.get("channel_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let req_group = params.get("group_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let req_user = params.get("user_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let req_type = params.get("target_type").or_else(|| params.get("type"))
         .and_then(Value::as_str).filter(|s| !s.is_empty()).map(|s| s.trim().to_ascii_lowercase());
     if req_group.is_some() && req_user.is_some() {
@@ -160,40 +264,75 @@ pub fn resolve_target(worker: &Arc<Worker>, grant: &Grant, params: &Value) -> Re
         if kind != "group" && req_group.is_some() {
             return Err(ProtoError::new("bad_params", "target_type=private conflicts with group_id"));
         }
+        if kind == "group" && req_channel.as_deref().is_some_and(|c| c.starts_with("private:")) {
+            return Err(ProtoError::new("bad_params", "target_type=group conflicts with private: channel_id"));
+        }
     }
-    let req_group = req_group.or_else(|| if req_type.as_deref() == Some("group") { req_channel.clone() } else { None });
-    let req_user = req_user.or_else(|| if req_type.as_deref().is_some_and(|k| k != "group") { req_channel.clone() } else { None });
-    let (channel, group_id, user_id) = if let Some(group) = req_group {
-        let channel = req_channel.unwrap_or_else(|| group.clone());
-        (channel, Some(group), None)
-    } else if let Some(user) = req_user {
-        let channel = req_channel.unwrap_or_else(|| user.clone());
-        (channel, None, Some(user))
+
+    // 决定目标类型与裸 peer
+    let is_group: bool = if req_group.is_some() { true }
+        else if req_user.is_some() { false }
+        else if let Some(k) = req_type.as_deref() { k == "group" }
+        else if let Some(ch) = req_channel.as_deref() {
+            if ch.starts_with("private:") { false }
+            else if ch.ends_with("@chatroom") { true }
+            else if ch == grant.channel_id || grant.group_id.as_deref() == Some(ch) {
+                // 与当前会话一致时沿用当前会话类型（private: 前缀已在上面处理）
+                grant.group_id.as_deref().is_some_and(|g| !g.is_empty())
+            } else {
+                // 其余未显式标注 group_id/user_id 的 channel_id 默认按群会话处理（兼容旧 send_to）
+                true
+            }
+        } else {
+            grant.group_id.as_deref().is_some_and(|g| !g.is_empty())
+        };
+
+    let bare_peer = if is_group {
+        let raw = req_group.clone().or_else(|| req_channel.clone()).unwrap_or_else(|| grant.group_id.clone().unwrap_or_default());
+        strip_group_prefix(&raw).to_string()
     } else {
-        let channel = req_channel.unwrap_or_else(|| grant.channel_id.clone());
-        let same = channel == grant.channel_id || grant.group_id.as_deref() == Some(channel.as_str());
-        let group = if same {
-            grant.group_id.clone()
-        } else if grant.group_id.is_some() {
-            Some(channel.clone())
-        } else {
-            None
-        };
-        let user = if group.is_some() {
-            None
-        } else if same {
-            Some(grant.actor.user_id.clone())
-        } else {
-            Some(channel.clone())
-        };
-        (channel, group, user)
+        let raw = req_user.clone()
+            .or_else(|| req_channel.clone().filter(|c| !c.ends_with("@chatroom")))
+            .or_else(|| if grant.channel_id.starts_with("private:") { Some(grant.channel_id.clone()) } else { None })
+            .unwrap_or_default();
+        strip_private_prefix(&raw).to_string()
     };
-    if channel.trim().is_empty() {
+    if bare_peer.trim().is_empty() {
         return Err(ProtoError::new("bad_params", "target channel is empty"));
     }
-    let cross = channel != grant.channel_id && grant.group_id.as_deref() != Some(channel.as_str());
+
+    let wechat = is_wechat_platform(&grant.platform, &grant.adapter);
+    if looks_like_wechat_id(&bare_peer) && !wechat {
+        return Err(ProtoError::new("platform_mismatch", format!("会话 ID {bare_peer} 属于微信平台，不能用平台 {} 的连接发送；请指定 wechat:private:... 或微信 login_id", grant.platform)));
+    }
+    if !wechat && !is_group && bare_peer.is_empty() {
+        return Err(ProtoError::new("bad_params", "私聊缺少接收方 ID"));
+    }
+
+    // 线网 channel_id：QQ/默认私聊带 private: 前缀，微信裸 talker，群裸群号
+    let channel = if is_group {
+        strip_group_prefix(&bare_peer).to_string()
+    } else if wechat {
+        strip_private_prefix(&bare_peer).to_string()
+    } else {
+        format!("private:{}", strip_private_prefix(&bare_peer))
+    };
+    let group_id = if is_group { Some(bare_peer.clone()) } else { None };
+    let user_id = if !is_group { Some(bare_peer.clone()) } else { None };
+
+    // cross 判定：同一登录下按规范身份比较，避免 private:123 与 123 被误判为跨频道
+    let grant_peer_group = grant.group_id.as_deref().filter(|s| !s.is_empty()).map(strip_group_prefix);
+    let grant_is_group = grant_peer_group.is_some()
+        || (grant.channel_id.ends_with("@chatroom") && grant.topic != "init");
+    let grant_peer = grant_peer_group
+        .or_else(|| if !grant.channel_id.is_empty() && grant.topic != "init" { Some(strip_private_prefix(&grant.channel_id)) } else { None });
+    let cross = match grant_peer {
+        Some(gp) => !(grant_is_group == is_group && gp == bare_peer.as_str()
+            || (channel == grant.channel_id && is_group == grant_is_group)),
+        None => channel != grant.channel_id,
+    };
     if cross {
-        let allowed = grant.allowed_targets.iter().any(|t| t == &channel)
+        let allowed = target_allowed(grant, is_group, &bare_peer, &channel, &grant.platform)
             || worker.manifest.requires_permission("broadcast");
         if !allowed {
             return Err(ProtoError::new("cross_channel_denied", "target channel is outside this invocation grant"));
@@ -340,7 +479,7 @@ fn touch_attempt(app: &App, receipt_id: &str, detail: &str) -> Result<Option<Val
             5 => 45,
             _ => 90,
         };
-        let giveup = std::env::var("ACUMEN2_RECONCILE_GIVEUP_MS").ok().and_then(|v| v.parse::<i64>().ok()).unwrap_or(900_000);
+        let giveup = crate::util::env_var("ACUMEN_RECONCILE_GIVEUP_MS").ok().and_then(|v| v.parse::<i64>().ok()).unwrap_or(900_000);
         let created_ms = by_id(app, receipt_id).and_then(|v| v.get("created_at").and_then(Value::as_i64)).unwrap_or(now) * 1000;
         if now_ms_value.saturating_sub(created_ms) > giveup && attempts >= 3 {
             app.db.execute(
@@ -449,44 +588,84 @@ fn strip_xml(content: &str) -> String {
     out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
 }
 
+fn msg_channel_id(msg: &Value) -> String {
+    msg.pointer("/channel/id").map(id_string).filter(|s| !s.is_empty())
+        .or_else(|| msg.get("channel_id").map(id_string).filter(|s| !s.is_empty()))
+        .unwrap_or_default()
+}
+
+fn msg_channel_type(msg: &Value) -> Option<i64> {
+    msg.pointer("/channel/type").and_then(Value::as_i64)
+}
+
+fn same_wire_channel(a: &str, b: &str, is_group: bool) -> bool {
+    if a.is_empty() || b.is_empty() { return false; }
+    if a == b { return true; }
+    if is_group {
+        strip_group_prefix(a) == strip_group_prefix(b)
+    } else {
+        strip_private_prefix(a) == strip_private_prefix(b) && (a.starts_with("private:")) == (b.starts_with("private:"))
+    }
+}
+
 fn message_matches(msg: &Value, receipt: &Value, self_id: &str, text: &str, sent_after_ms: i64) -> bool {
     let id = msg.get("id").map(id_string).unwrap_or_default();
     if id.is_empty() {
         return false;
     }
+    let channel_id = receipt.get("channel_id").and_then(Value::as_str).unwrap_or("");
+    let group_id = receipt.get("group_id").and_then(Value::as_str).unwrap_or("");
+    let is_group = !group_id.is_empty() || (channel_id.ends_with("@chatroom") && !channel_id.starts_with("private:"));
+
+    // 1) 落点校验：channel.type 与 channel.id 必须和回执目标一致（严禁私聊对账匹配到群 type=0）
+    if let Some(ct) = msg_channel_type(msg) {
+        let want_type = if is_group { 0 } else { 1 };
+        if ct != want_type {
+            return false;
+        }
+    }
+    let mc = msg_channel_id(msg);
+    if !mc.is_empty() && !same_wire_channel(&mc, channel_id, is_group) {
+        return false;
+    }
+
+    // 2) 发送者必须是机器人自己（self_id 已知时拒绝匿名或他人消息）
     let sender = [
         msg.pointer("/user/id").map(id_string),
         msg.get("self_id").map(id_string),
         msg.get("user_id").map(id_string),
     ].into_iter().flatten().find(|s| !s.is_empty()).unwrap_or_default();
-    if !self_id.is_empty() && !sender.is_empty() && sender != self_id {
+    if !self_id.is_empty() && sender != self_id {
         return false;
     }
-    let ts = msg.get("timestamp").and_then(Value::as_i64).unwrap_or(0);
+
+    // 3) 时间必须存在且不早于发送起点（QQ/微信返回 created_at 毫秒，部分实现返回 timestamp）
+    let ts = msg.get("timestamp").and_then(Value::as_i64)
+        .or_else(|| msg.get("created_at").and_then(Value::as_i64))
+        .or_else(|| msg.get("time").and_then(Value::as_i64))
+        .unwrap_or(0);
+    if ts <= 0 {
+        return false;
+    }
     let ts_ms = if ts > 1_000_000_000_000 { ts } else { ts * 1000 };
-    if sent_after_ms > 0 && ts_ms > 0 && ts_ms + 5000 < sent_after_ms {
+    if sent_after_ms > 0 && ts_ms + 5000 < sent_after_ms {
         return false;
     }
+
+    // 4) 文本精确匹配（不做宽泛子串包含，避免撞上相似或拼接文本）
     let content = msg.get("content").and_then(Value::as_str).unwrap_or("");
     if let Some(name) = text.strip_prefix("__file__:") {
-        if (content.contains("<file") || content.contains("<img") || content.contains("<video")) && (name.is_empty() || content.contains(name)) {
-            return true;
-        }
-        if !name.is_empty() && content.contains(name) {
+        if (content.contains("<file") || content.contains("<img") || content.contains("<video") || content.contains("<audio"))
+            && (name.is_empty() || content.contains(name)) {
             return true;
         }
         return false;
     }
     let plain = strip_xml(content);
-    let _ = receipt;
-    if content == text || plain.trim() == text.trim() {
-        return true;
-    }
-    if !text.is_empty() && (plain.contains(text) || content.contains(text)) {
-        return true;
-    }
-    false
+    let trimmed_text = text.trim();
+    !trimmed_text.is_empty() && (content.trim() == text || content.trim() == trimmed_text || plain.trim() == trimmed_text)
 }
+
 
 pub async fn reconcile_loop(app: Arc<App>) {
     loop {
@@ -666,7 +845,7 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
     if !canonical.starts_with(&base_canon) {
         return Err(ProtoError::new("bad_params", "file path escapes plugin data directory"));
     }
-    let max_bytes = std::env::var("ACUMEN2_SEND_FILE_MAX_MB").ok().and_then(|v| v.parse::<u64>().ok())
+    let max_bytes = crate::util::env_var("ACUMEN_SEND_FILE_MAX_MB").ok().and_then(|v| v.parse::<u64>().ok())
         .map(|mb| mb.clamp(64, 1024) as usize * 1024 * 1024)
         .unwrap_or(512 * 1024 * 1024);
     let meta_len = std::fs::metadata(&canonical).map(|m| m.len()).unwrap_or(0) as usize;

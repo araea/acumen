@@ -26,7 +26,7 @@ pub(crate) const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebK
 pub(crate) const REFERER: &str = "https://www.bilibili.com";
 
 fn api_base() -> String {
-    std::env::var("ACUMEN2_BILI_API_BASE").ok().filter(|s| !s.trim().is_empty())
+    std::env::var("ACUMEN_BILI_API_BASE").or_else(|_| std::env::var("ACUMEN2_BILI_API_BASE")).ok().filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "https://api.bilibili.com".to_string()).trim_end_matches('/').to_string()
 }
 

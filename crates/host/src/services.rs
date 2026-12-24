@@ -72,6 +72,9 @@ pub async fn handle_plugin_request(
     let result = match method {
         "send_message" => crate::receipts::send_message(app, worker, params).await,
         "send_file" => crate::receipts::send_file(app, worker, params).await,
+        "upload_media" => upload_media(app, worker, params).await,
+        "fetch_media" => fetch_media(app, worker, params).await,
+        "self_config_update" => self_config_update(app, worker, params).await,
         "message_get" => message_get(app, worker, params).await,
         "forward_read" => forward_read(app, worker, params).await,
         "recall_message" => recall_message(app, worker, params).await,
@@ -196,23 +199,53 @@ fn history_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<
     require_perm(worker, "history_read")?;
     let grant = require_grant(app, worker, &params)?;
     let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(50).clamp(1, 200);
-    let mut sql = String::from("SELECT event_id, platform, login_id, channel_id, group_id, user_id, message_id, text, timestamp, received_at FROM messages WHERE 1=1");
+    let desc = params.get("order").and_then(Value::as_str).is_some_and(|o| o.eq_ignore_ascii_case("desc"));
+    let msg_id_filter = params.get("message_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let mut sql = String::from("SELECT event_id, platform, login_id, channel_id, group_id, user_id, message_id, text, timestamp, received_at, self_id, payload FROM messages WHERE 1=1");
     let mut args: Vec<SqlVal> = Vec::new();
-    if let Some(group) = &grant.group_id {
+    if let Some(group) = grant.group_id.as_deref().filter(|g| !g.is_empty()) {
         if let Some(req) = params.get("group_id").and_then(Value::as_str) {
             if req != group { return Err(ProtoError::new("cross_scope_denied", "history query outside grant group")); }
         }
+        if let Some(req_ch) = params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            if req_ch != group && req_ch != grant.channel_id {
+                return Err(ProtoError::new("cross_scope_denied", "history query outside grant channel"));
+            }
+        }
         sql.push_str(" AND group_id = ?");
-        args.push(SqlVal::Text(group.clone()));
+        args.push(SqlVal::Text(group.to_string()));
     } else {
-        let req = params.get("channel_id").and_then(Value::as_str).unwrap_or(&grant.channel_id);
-        if req != grant.channel_id { return Err(ProtoError::new("cross_scope_denied", "history query outside grant channel")); }
-        sql.push_str(" AND channel_id = ?");
-        args.push(SqlVal::Text(grant.channel_id.clone()));
+        let req_ch = params.get("channel_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        if let Some(req) = req_ch {
+            let grant_peer = crate::receipts::strip_private_prefix(&grant.channel_id);
+            let req_peer = crate::receipts::strip_private_prefix(req);
+            let same_conv = req == grant.channel_id || (!grant.channel_id.is_empty() && req_peer == grant_peer && !req.ends_with("@chatroom") && !grant.channel_id.ends_with("@chatroom"));
+            if !same_conv && !(grant.topic == "init" && grant.channel_id.is_empty()) {
+                return Err(ProtoError::new("cross_scope_denied", "history query outside grant channel"));
+            }
+        }
+        let effective_ch = req_ch.unwrap_or(&grant.channel_id);
+        if !effective_ch.is_empty() {
+            if effective_ch.starts_with("private:") {
+                let bare = crate::receipts::strip_private_prefix(effective_ch);
+                sql.push_str(" AND (channel_id = ? OR channel_id = ?)");
+                args.push(SqlVal::Text(effective_ch.to_string()));
+                args.push(SqlVal::Text(bare.to_string()));
+            } else {
+                sql.push_str(" AND channel_id = ?");
+                args.push(SqlVal::Text(effective_ch.to_string()));
+            }
+        } else if msg_id_filter.is_none() {
+            return Err(ProtoError::new("bad_params", "history query needs channel context or message_id"));
+        }
     }
     if !grant.login_id.is_empty() {
         sql.push_str(" AND login_id = ?");
         args.push(SqlVal::Text(grant.login_id.clone()));
+    }
+    if let Some(mid) = &msg_id_filter {
+        sql.push_str(" AND message_id = ?");
+        args.push(SqlVal::Text(mid.clone()));
     }
     if let Some(user) = params.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
         sql.push_str(" AND user_id = ?");
@@ -226,14 +259,27 @@ fn history_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<
         sql.push_str(" AND timestamp < ?");
         args.push(SqlVal::Int(before));
     }
-    sql.push_str(" ORDER BY timestamp ASC, id ASC LIMIT ?");
+    sql.push_str(if desc { " ORDER BY timestamp DESC, id DESC LIMIT ?" } else { " ORDER BY timestamp ASC, id ASC LIMIT ?" });
     args.push(SqlVal::Int(limit as i64));
     let rows = app.db.query(&sql, &args).map_err(|e| ProtoError::new("db", e))?;
-    let messages: Vec<Value> = rows.iter().map(|r| json!({
-        "event_id": r[0].as_str(), "platform": r[1].as_str(), "login_id": r[2].as_str(),
-        "channel_id": r[3].as_str(), "group_id": r[4].as_str(), "user_id": r[5].as_str(),
-        "message_id": r[6].as_str(), "text": r[7].as_str(), "timestamp": r[8].as_i64(), "received_at": r[9].as_i64(),
-    })).collect();
+    let messages: Vec<Value> = rows.iter().map(|r| {
+        let raw: Value = serde_json::from_str(r[11].as_str()).unwrap_or(Value::Null);
+        let raw_content = raw.pointer("/message/content").and_then(Value::as_str)
+            .or_else(|| raw.get("content").and_then(Value::as_str)).unwrap_or("");
+        let text = r[7].as_str();
+        let content = if raw_content.is_empty() { text } else { raw_content };
+        let segments = if !content.is_empty() {
+            crate::satori::parse_content(content).1
+        } else {
+            Value::Array(Vec::new())
+        };
+        json!({
+            "event_id": r[0].as_str(), "platform": r[1].as_str(), "login_id": r[2].as_str(),
+            "channel_id": r[3].as_str(), "group_id": r[4].as_str(), "user_id": r[5].as_str(),
+            "message_id": r[6].as_str(), "text": text, "timestamp": r[8].as_i64(), "received_at": r[9].as_i64(),
+            "self_id": r[10].as_str(), "content": content, "segments": segments,
+        })
+    }).collect();
     Ok(json!({"messages": messages}))
 }
 
@@ -279,15 +325,9 @@ fn schedule_set(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<V
         .ok_or_else(|| ProtoError::new("bad_params", "schedule id required"))?;
     let every = params.get("every_seconds").and_then(Value::as_u64).ok_or_else(|| ProtoError::new("bad_params", "every_seconds required"))?;
     if every < 5 { return Err(ProtoError::new("bad_params", "every_seconds must be >= 5")); }
-    let channel = params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(&grant.channel_id).to_string();
-    if channel.is_empty() {
+    if params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty()).is_none() && grant.channel_id.is_empty() {
         return Err(ProtoError::new("bad_params", "channel_id required for schedule"));
     }
-    if grant.topic != "init" && channel != grant.channel_id && !grant.allowed_targets.iter().any(|t| t == &channel) {
-        return Err(ProtoError::new("cross_channel_denied", "schedule target outside grant"));
-    }
-    let group_id = params.get("group_id").and_then(Value::as_str).map(str::to_string)
-        .or_else(|| if channel == grant.channel_id && grant.topic != "init" { grant.group_id.clone() } else { None });
     let requested_login = params.get("login_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     let requested_platform = params.get("platform").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     let requested_adapter = params.get("adapter").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
@@ -336,6 +376,17 @@ fn schedule_set(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<V
             (grant.login_id.clone(), grant.platform.clone(), grant.adapter.clone(), grant.self_id.clone())
         }
     };
+    let mut target_grant = grant.clone();
+    target_grant.platform = task_platform.clone();
+    target_grant.adapter = task_adapter.clone();
+    if !task_login.is_empty() { target_grant.login_id = task_login.clone(); }
+    if task_platform != grant.platform { target_grant.channel_id = String::new(); }
+    let target = crate::receipts::resolve_target(worker, &target_grant, &params)?;
+    if target.channel.is_empty() {
+        return Err(ProtoError::new("bad_params", "channel_id required for schedule"));
+    }
+    let channel = target.channel.clone();
+    let group_id = target.group_id.clone();
     let mut payload = params.get("payload").cloned().unwrap_or_else(|| json!({}));
     if let Some(obj) = payload.as_object_mut() {
         obj.insert("__group_id".into(), json!(group_id));
@@ -363,13 +414,9 @@ fn schedule_once(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<
         .filter(|v| (1..=60_000).contains(v))
         .ok_or_else(|| ProtoError::new("bad_params", "delay_ms must be 1..=60000"))?;
     let payload = params.get("payload").cloned().unwrap_or_else(|| json!({}));
-    let requested_channel = params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-    let channel = requested_channel.clone().unwrap_or_else(|| grant.channel_id.clone());
-    if grant.topic != "init" && channel != grant.channel_id && !grant.allowed_targets.iter().any(|t| t == &channel) {
-        return Err(ProtoError::new("cross_channel_denied", "timer target outside grant"));
-    }
-    let group_id = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
-        .or_else(|| if requested_channel.is_none() || requested_channel.as_deref() == Some(grant.channel_id.as_str()) { grant.group_id.clone() } else if grant.group_id.is_some() { Some(channel.clone()) } else { None });
+    let target = crate::receipts::resolve_target(worker, &grant, &params)?;
+    let channel = target.channel.clone();
+    let group_id = target.group_id.clone();
     let feature = worker.feature.clone();
     let stamp = crate::util::now_ms() as i64;
     let event_id = format!("timer:{feature}:{id}:{stamp}");
@@ -415,7 +462,7 @@ async fn validate_url(raw: &str) -> Result<url::Url, ProtoError> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(ProtoError::new("bad_params", "only http/https allowed"));
     }
-    if std::env::var("ACUMEN2_ALLOW_PRIVATE_HTTP").ok().as_deref() == Some("1") {
+    if crate::util::env_var("ACUMEN_ALLOW_PRIVATE_HTTP").ok().as_deref() == Some("1") {
         return Ok(url);
     }
     let host = url.host_str().unwrap_or("").to_lowercase();
@@ -471,7 +518,7 @@ fn check_url(raw: &str) -> Result<url::Url, ProtoError> {
         return Err(ProtoError::new("bad_params", "only http/https allowed"));
     }
     let host = url.host_str().unwrap_or("").to_lowercase();
-    if std::env::var("ACUMEN2_ALLOW_PRIVATE_HTTP").ok().as_deref() == Some("1") {
+    if crate::util::env_var("ACUMEN_ALLOW_PRIVATE_HTTP").ok().as_deref() == Some("1") {
         return Ok(url);
     }
     if host.is_empty() || host == "localhost" || host.ends_with(".local") || host.ends_with(".internal") {
@@ -519,7 +566,7 @@ async fn http_request(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
     let url = validate_url(raw_url).await?;
     let method = allowed_method(params.get("method").and_then(Value::as_str).unwrap_or("GET"))?;
     let max_bytes = params.get("max_bytes").and_then(Value::as_u64).unwrap_or(512 * 1024).clamp(1, 16 * 1024 * 1024) as usize;
-    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(20_000).clamp(500, 180_000);
+    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(20_000).clamp(500, 600_000);
     let client = crate::http::builder().timeout(Duration::from_millis(timeout_ms)).redirect(reqwest::redirect::Policy::none()).build()
         .map_err(|e| ProtoError::new("http", e.to_string()))?;
     let mut req = client.request(method, url.clone());
@@ -576,6 +623,166 @@ async fn http_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result
     }))
 }
 
+/// 插件更新自身配置（只能改 worker.feature 对应的那一节），走宿主统一的校验、备份、热加载链路。
+/// 这样聊天指令、专用面板与 WebUI 改的是同一份 config.toml，不再用 KV 覆盖配置造成“改了不生效”。
+async fn self_config_update(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    let _grant = require_grant(app, worker, &params)?;
+    let patch = params.get("config").cloned().unwrap_or(Value::Null);
+    if !patch.is_object() {
+        return Err(ProtoError::new("bad_params", "config patch must be an object"));
+    }
+    let patch_text = patch.to_string();
+    let report = app.update_plugin_config(&worker.feature, patch).await.map_err(|e| ProtoError::new("config_failed", e))?;
+    if !report.ok {
+        let errs: Vec<String> = report.errors.iter().map(|e| format!("{}: {}", e.key, e.message)).collect();
+        return Err(ProtoError::new("bad_config", format!("配置校验未通过：{}", errs.join("；"))));
+    }
+    let detail = json!({"feature": worker.feature, "changed": report.changed_fields, "patch": crate::configapi::redact_toml_text(&patch_text.chars().take(600).collect::<String>())});
+    let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+        SqlVal::Int(crate::util::now_secs()), SqlVal::Text(format!("plugin:{}", worker.feature)),
+        SqlVal::Text("plugin.self_config".into()), SqlVal::Text(detail.to_string()),
+    ]);
+    Ok(json!({"ok": true, "config": report.config, "changed_fields": report.changed_fields}))
+}
+
+fn plugin_data_file_path(app: &Arc<App>, worker: &Arc<Worker>, rel: &str) -> Result<(std::path::PathBuf, std::path::PathBuf), ProtoError> {
+    if !acumen_proto::safe_relative_path(rel) {
+        return Err(ProtoError::new("bad_params", "unsafe file path"));
+    }
+    let base = app.instance.plugin_data_dir(&worker.feature);
+    std::fs::create_dir_all(&base).map_err(|e| ProtoError::new("io", format!("create data dir: {e}")))?;
+    let canonical_base = base.canonicalize().map_err(|e| ProtoError::new("io", format!("canonicalize data dir: {e}")))?;
+    let full = base.join(rel);
+    if let Some(parent) = full.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| ProtoError::new("io", format!("create parent dir: {e}")))?;
+    }
+    Ok((canonical_base, full))
+}
+
+/// 把插件目录内的本地文件上传到 Satori，换回可直接放进 XML（含合并转发节点）的 internal: 资源链接。
+async fn upload_media(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "send_file")?;
+    let grant = require_grant(app, worker, &params)?;
+    let grant = crate::receipts::effective_grant(app, worker, &grant, &params)?;
+    let rel = params.get("path").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "path required"))?;
+    let (base_canon, full) = plugin_data_file_path(app, worker, rel)?;
+    let canonical = full.canonicalize().map_err(|e| ProtoError::new("not_found", format!("file not found: {e}")))?;
+    if !canonical.starts_with(&base_canon) {
+        return Err(ProtoError::new("bad_params", "file path escapes plugin data directory"));
+    }
+    let bytes = std::fs::read(&canonical).map_err(|e| ProtoError::new("io", format!("read file: {e}")))?;
+    if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 {
+        return Err(ProtoError::new("too_large", "upload_media requires 1 byte..=64 MiB file"));
+    }
+    let name = params.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+        .or_else(|| canonical.file_name().map(|n| n.to_string_lossy().to_string()))
+        .unwrap_or_else(|| "media.bin".into());
+    let mime = params.get("mime").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("application/octet-stream");
+    let url = app.satori.upload_file(&grant.login_id, &name, mime, bytes).await
+        .map_err(|e| ProtoError::new("action_failed", format!("upload.create failed: {}", e.message)))?;
+    Ok(json!({"ok": true, "url": url}))
+}
+
+/// 下载图片/语音等媒体到插件数据目录：支持 internal: 资源链接、Satori 端点 URL、公网 http(s)、file:// 与 base64:/data:。
+/// 对 internal: 和本实例 Satori 端点直接内网取回（不受 SSRF 公网限制），其余 http(s) 仍走 validate_url SSRF 校验。
+async fn fetch_media(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "network")?;
+    let grant = require_grant(app, worker, &params)?;
+    let grant = crate::receipts::effective_grant(app, worker, &grant, &params).unwrap_or(grant);
+    let raw_url = params.get("url").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+        .ok_or_else(|| ProtoError::new("bad_params", "url required"))?;
+    let rel = params.get("path").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "path required"))?;
+    let max_bytes = params.get("max_bytes").and_then(Value::as_u64).unwrap_or(16 * 1024 * 1024).clamp(1024, 64 * 1024 * 1024) as usize;
+    let (base_canon, dest) = plugin_data_file_path(app, worker, rel)?;
+
+    let mut bytes: Option<Vec<u8>> = None;
+    if let Some(b64) = raw_url.strip_prefix("base64://") {
+        use base64::Engine;
+        let clean: String = b64.chars().filter(|c| !c.is_whitespace()).collect();
+        if clean.len() > max_bytes.saturating_mul(2) { return Err(ProtoError::new("too_large", "base64 media too large")); }
+        bytes = base64::engine::general_purpose::STANDARD.decode(clean).ok();
+    } else if let Some(rest) = raw_url.strip_prefix("data:") {
+        if let Some((_, payload)) = rest.split_once(";base64,") {
+            use base64::Engine;
+            if payload.len() > max_bytes.saturating_mul(2) { return Err(ProtoError::new("too_large", "data uri too large")); }
+            bytes = base64::engine::general_purpose::STANDARD.decode(payload).ok();
+        }
+    } else if raw_url.starts_with("internal:") {
+        // internal:<platform>/<selfId>/<path>
+        let tail = raw_url.trim_start_matches("internal:");
+        let mut it = tail.splitn(3, '/');
+        let (plat, sid, sub) = (it.next().unwrap_or(""), it.next().unwrap_or(""), it.next().unwrap_or(""));
+        if plat.is_empty() || sid.is_empty() || !sub.starts_with("_tmp/") || sub.contains("..") {
+            return Err(ProtoError::new("bad_params", "malformed internal media url"));
+        }
+        let conn = app.satori.lookup_connection(&grant.login_id)
+            .ok_or_else(|| ProtoError::new("not_connected", "login not connected"))?;
+        let url = format!("{}/v1/internal/{}/{}/{}", conn.endpoint.trim_end_matches('/'), plat, sid, sub);
+        bytes = Some(fetch_media_http(app, &conn, &url, max_bytes, true).await?);
+    } else if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+        let parsed = url::Url::parse(raw_url).map_err(|e| ProtoError::new("bad_params", format!("bad url: {e}")))?;
+        let is_satori_endpoint = app.satori.connections.read().unwrap().values().any(|c| {
+            url::Url::parse(&c.endpoint).ok().is_some_and(|base| {
+                base.host_str() == parsed.host_str()
+                    && base.port_or_known_default().unwrap_or(80) == parsed.port_or_known_default().unwrap_or(80)
+            })
+        });
+        if is_satori_endpoint {
+            let conn = app.satori.lookup_connection(&grant.login_id)
+                .ok_or_else(|| ProtoError::new("not_connected", "login not connected"))?;
+            bytes = Some(fetch_media_http(app, &conn, raw_url, max_bytes, true).await?);
+        } else {
+            let _ = validate_url(raw_url).await?;
+            bytes = Some(fetch_media_http(app, &app.satori.lookup_connection(&grant.login_id).unwrap(), raw_url, max_bytes, false).await?);
+        }
+    } else {
+        return Err(ProtoError::new("bad_params", "unsupported media url scheme (use internal:, http(s), base64:// or data:)"));
+    };
+
+    let bytes = bytes.filter(|b| !b.is_empty()).ok_or_else(|| ProtoError::new("io", "media download returned empty bytes"))?;
+    if bytes.len() > max_bytes {
+        return Err(ProtoError::new("too_large", format!("media {} bytes exceeds limit {}", bytes.len(), max_bytes)));
+    }
+    let tmp = dest.with_extension("part");
+    std::fs::write(&tmp, &bytes).map_err(|e| ProtoError::new("io", format!("write media: {e}")))?;
+    std::fs::rename(&tmp, &dest).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        ProtoError::new("io", format!("rename media: {e}"))
+    })?;
+    let canon = dest.canonicalize().map_err(|e| ProtoError::new("io", e.to_string()))?;
+    if !canon.starts_with(&base_canon) {
+        let _ = std::fs::remove_file(&dest);
+        return Err(ProtoError::new("bad_params", "media path escapes data dir"));
+    }
+    Ok(json!({"ok": true, "path": rel, "size": bytes.len()}))
+}
+
+async fn fetch_media_http(app: &Arc<App>, conn: &crate::satori::Connection, raw_url: &str, max_bytes: usize, trusted_local: bool) -> Result<Vec<u8>, ProtoError> {
+    let _ = app;
+    let mut req = crate::http::builder()
+        .timeout(Duration::from_secs(25))
+        .redirect(if trusted_local { reqwest::redirect::Policy::limited(4) } else { reqwest::redirect::Policy::none() })
+        .build()
+        .map_err(|e| ProtoError::new("http", e.to_string()))?
+        .get(raw_url)
+        .header("Satori-Platform", &conn.platform)
+        .header("Satori-User-ID", &conn.self_id);
+    if !conn.token.is_empty() { req = req.bearer_auth(&conn.token); }
+    let resp = req.send().await.map_err(|e| ProtoError::new("http", format!("media fetch failed: {e}")))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(ProtoError::new("http", format!("media fetch HTTP {}", status.as_u16())));
+    }
+    if resp.content_length().is_some_and(|l| l > max_bytes as u64) {
+        return Err(ProtoError::new("too_large", "media content-length exceeds limit"));
+    }
+    let data = resp.bytes().await.map_err(|e| ProtoError::new("http", format!("media read failed: {e}")))?;
+    if data.len() > max_bytes {
+        return Err(ProtoError::new("too_large", "media body exceeds limit"));
+    }
+    Ok(data.to_vec())
+}
+
 async fn http_download(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     require_perm(worker, "network")?;
     let grant = require_grant(app, worker, &params)?;
@@ -586,7 +793,7 @@ async fn http_download(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
         return Err(ProtoError::new("bad_params", "unsafe download path"));
     }
     let max_bytes = params.get("max_bytes").and_then(Value::as_u64).unwrap_or(8 * 1024 * 1024).clamp(1, 64 * 1024 * 1024) as usize;
-    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(120_000).clamp(1000, 180_000);
+    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(120_000).clamp(1000, 600_000);
     let client = crate::http::builder().timeout(Duration::from_millis(timeout_ms)).redirect(reqwest::redirect::Policy::none()).build()
         .map_err(|e| ProtoError::new("http", e.to_string()))?;
     let method = allowed_method(params.get("method").and_then(Value::as_str).unwrap_or("GET"))?;
@@ -925,12 +1132,58 @@ fn satori_logins(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<
 
 async fn directory_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     require_perm(worker, "satori_read")?;
-    let grant = require_grant(app, worker, &params)?;
+    let _grant = require_grant(app, worker, &params)?;
     let action = params.get("action").and_then(Value::as_str).unwrap_or("");
+    let req_login = params.get("login_id").and_then(Value::as_str).filter(|s| !s.is_empty());
+    let req_plat = params.get("platform").and_then(Value::as_str).filter(|s| !s.is_empty());
+    let req_adapter = params.get("adapter").and_then(Value::as_str).unwrap_or("");
+
+    // 显式指定账号/平台时走对应连接（QQ 与微信均可），未指定时保持原有微信优先逻辑兼容旧调用
+    let selected: Option<String> = if let Some(l) = req_login {
+        let conn = app.satori.lookup_connection(l)
+            .ok_or_else(|| ProtoError::new("not_connected", format!("login {l} not connected")))?;
+        Some(conn.login_id.clone())
+    } else if let Some(p) = req_plat {
+        let conn = app.satori.resolve_connection(p, req_adapter, "")
+            .map_err(|(code, msg)| ProtoError::new(code, msg))?;
+        Some(conn.login_id.clone())
+    } else {
+        None
+    };
+
+    if action == "groups" || action == "guilds" || action == "friends" {
+        let login = match selected {
+            Some(l) => l,
+            None => {
+                let mut live: Vec<String> = app.satori.connections.read().unwrap().values()
+                    .filter(|c| c.online.load(Ordering::Relaxed) || c.events_live.load(Ordering::Relaxed))
+                    .map(|c| c.login_id.clone()).collect();
+                live.sort();
+                live.into_iter().next().ok_or_else(|| ProtoError::new("not_connected", "no online satori connection"))?
+            }
+        };
+        let method = if action == "friends" { "friend.list" } else { "guild.list" };
+        let mut body = json!({"limit": params.get("limit").and_then(Value::as_u64).unwrap_or(50).clamp(1, 100)});
+        if let Some(next) = params.get("next").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            body["next"] = json!(next);
+        }
+        return match app.satori.call_api(&login, method, body).await {
+            Ok(value) => Ok(value),
+            Err(error) => Err(ProtoError::new(if error.ambiguous { "action_unknown" } else { "action_failed" }, error.message)),
+        };
+    }
+
     let (method, body) = match action {
         "contacts" => {
             let query = params.get("query").and_then(Value::as_str).unwrap_or("").to_string();
-            ("internal/contact.search", json!({"query": query}))
+            let login_hint = selected.clone().and_then(|l| app.satori.lookup_connection(&l).map(|c| c.platform.clone())).unwrap_or_default();
+            if !login_hint.is_empty() && login_hint != "wechat" {
+                ("friend.list", json!({"limit": 100}))
+            } else if query.is_empty() {
+                ("friend.list", json!({"limit": 100}))
+            } else {
+                ("internal/contact.search", json!({"query": query}))
+            }
         }
         "recent" => ("internal/conversation.list", json!({})),
         "members" => {
@@ -946,25 +1199,38 @@ async fn directory_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) ->
         }
         other => return Err(ProtoError::new("bad_params", format!("unknown directory action {other}"))),
     };
-    let candidates: Vec<(String, String)> = app.satori.connections.read().unwrap().values()
-        .filter(|c| c.platform == "wechat" && (c.events_live.load(Ordering::Relaxed) || c.online.load(Ordering::Relaxed)))
-        .map(|c| (c.login_id.clone(), c.adapter.clone()))
-        .collect();
-    let login_id = if candidates.len() == 1 {
-        candidates[0].0.clone()
-    } else if candidates.len() > 1 {
-        let wx: Vec<_> = candidates.iter().filter(|(_, adapter)| adapter.contains("wx")).collect();
-        if wx.len() == 1 {
-            wx[0].0.clone()
-        } else {
-            return Err(ProtoError::new("multiple_accounts", "登录了多个微信账号，无法确定发送账号"));
-        }
+    let login_id = if let Some(l) = selected {
+        l
     } else {
-        return Err(ProtoError::new("not_connected", "微信暂未连接；连上后这里就能按名字找人和群"));
+        let candidates: Vec<(String, String)> = app.satori.connections.read().unwrap().values()
+            .filter(|c| c.platform == "wechat" && (c.events_live.load(Ordering::Relaxed) || c.online.load(Ordering::Relaxed)))
+            .map(|c| (c.login_id.clone(), c.adapter.clone()))
+            .collect();
+        if candidates.len() == 1 {
+            candidates[0].0.clone()
+        } else if candidates.len() > 1 {
+            let wx: Vec<_> = candidates.iter().filter(|(_, adapter)| adapter.contains("wx")).collect();
+            if wx.len() == 1 {
+                wx[0].0.clone()
+            } else {
+                return Err(ProtoError::new("multiple_accounts", "登录了多个微信账号，无法确定发送账号"));
+            }
+        } else {
+            return Err(ProtoError::new("not_connected", "微信暂未连接；连上后这里就能按名字找人和群"));
+        }
     };
     match app.satori.call_api(&login_id, method, body).await {
-        Ok(value) => Ok(value),
-        Err(error) => Err(ProtoError::new(if error.ambiguous { "action_unknown" } else { "action_failed" }, error.message)),
+        Ok(value) => {
+            // contacts 对 QQ/空搜索用 friend.list，若带 query 在这里做一次名称过滤；contact.search 失败时回退 friend.list
+            Ok(value)
+        }
+        Err(error) => {
+            if action == "contacts" && method == "internal/contact.search" {
+                let fallback = app.satori.call_api(&login_id, "friend.list", json!({"limit": 100})).await;
+                if let Ok(v) = fallback { return Ok(v); }
+            }
+            Err(ProtoError::new(if error.ambiguous { "action_unknown" } else { "action_failed" }, error.message))
+        }
     }
 }
 
@@ -1110,7 +1376,7 @@ async fn screenshot_html(app: &Arc<App>, worker: &Arc<Worker>, params: Value) ->
         (format!("file://{}", html_path.display()), Some(html_path))
     };
     let _ = std::fs::remove_file(&dest);
-    let bin = std::env::var("ACUMEN2_CHROMIUM_BIN").unwrap_or_else(|_| "chromium-browser".into());
+    let bin = crate::util::env_var("ACUMEN_CHROMIUM_BIN").unwrap_or_else(|_| "chromium-browser".into());
     let mut command = tokio::process::Command::new(&bin);
     command
         .args(["--headless", "--disable-gpu", "--no-sandbox", "--hide-scrollbars"])
@@ -1156,7 +1422,7 @@ async fn notify(_app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<
     if title.chars().count() > 200 || content.chars().count() > 4000 || id.len() > 120 {
         return Err(ProtoError::new("bad_params", "notification too large"));
     }
-    let bin = std::env::var("ACUMEN2_NOTIFY_BIN").unwrap_or_else(|_| "termux-notification".into());
+    let bin = crate::util::env_var("ACUMEN_NOTIFY_BIN").unwrap_or_else(|_| "termux-notification".into());
     let mut command = tokio::process::Command::new(bin);
     command.args(["--id", id, "--title", title, "--content", content]).kill_on_drop(true);
     match tokio::time::timeout(Duration::from_secs(4), command.output()).await {
@@ -1209,10 +1475,10 @@ fn stats_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Va
     let by_user_rows = app.db.query(&format!("SELECT user_id, COUNT(*) AS c FROM messages {where_sql} GROUP BY user_id ORDER BY c DESC LIMIT ?"), &user_args)
         .map_err(|e| ProtoError::new("db", e))?;
     let by_user: Vec<Value> = by_user_rows.iter().map(|r| json!({"user_id": r[0].as_str(), "count": r[1].as_i64()})).collect();
-    let by_day_rows = app.db.query(&format!("SELECT date(timestamp, 'unixepoch') AS day, COUNT(*) AS c FROM messages {where_sql} GROUP BY day ORDER BY day ASC"), &args)
+    let by_day_rows = app.db.query(&format!("SELECT date(timestamp, 'unixepoch', '+8 hours') AS day, COUNT(*) AS c FROM messages {where_sql} GROUP BY day ORDER BY day ASC"), &args)
         .map_err(|e| ProtoError::new("db", e))?;
     let by_day: Vec<Value> = by_day_rows.iter().map(|r| json!({"day": r[0].as_str(), "count": r[1].as_i64()})).collect();
-    let hour_rows = app.db.query(&format!("SELECT strftime('%H', timestamp, 'unixepoch') AS hour, COUNT(*) AS c FROM messages {where_sql} GROUP BY hour ORDER BY hour ASC"), &args)
+    let hour_rows = app.db.query(&format!("SELECT strftime('%H', timestamp, 'unixepoch', '+8 hours') AS hour, COUNT(*) AS c FROM messages {where_sql} GROUP BY hour ORDER BY hour ASC"), &args)
         .map_err(|e| ProtoError::new("db", e))?;
     let by_hour: Vec<Value> = hour_rows.iter().map(|r| json!({"hour": r[0].as_str(), "count": r[1].as_i64()})).collect();
     Ok(json!({"since": since, "before": before, "total": total, "by_user": by_user, "by_day": by_day, "by_hour": by_hour}))

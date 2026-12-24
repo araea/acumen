@@ -17,14 +17,16 @@ impl Plugin for LiveRemind {
     }
 
     async fn on_init(&self, ctx: &PluginContext) -> Result<(), ProtoError> {
-        let cfg = state::effective_config(ctx).await;
+        // 清理旧版本遗留的 KV settings，配置唯一来源为 config.toml（ctx.config()）。
+        let _ = ctx.kv_del("settings").await;
+        let cfg = config::Config::from_value(&ctx.config());
         state::ensure_schedule(ctx, &cfg).await;
         Ok(())
     }
 
     async fn on_event(&self, ctx: &PluginContext, event: EventEnvelope) -> EventResult {
         if event.topic == "schedule.tick" {
-            let cfg = state::effective_config(ctx).await;
+            let cfg = config::Config::from_value(&ctx.config());
             let result = tick::run_tick(ctx, &cfg, false).await;
             ctx.log("info", &format!("live_remind tick: {result}"));
             return EventResult { action: EventAction::Consume, rewrite_text: None };

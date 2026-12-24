@@ -461,6 +461,8 @@ pub async fn apply_settings(app: &Arc<App>, body: &Value, audit_action: &str) ->
         }
         let mut view = settings_view(app);
         view["changed"] = json!([]);
+        view["satori_restarted"] = json!(reconnect_only);
+        view["restart_required"] = json!(false);
         if reconnect_only { view["reconnected"] = json!(true); }
         return Ok(view);
     }
@@ -472,7 +474,12 @@ pub async fn apply_settings(app: &Arc<App>, body: &Value, audit_action: &str) ->
     atomic_write(&app.instance.config_path(), text.as_bytes(), 0o600).map_err(|e| format!("write config: {e}"))?;
     let state = crate::pkg::InstalledState::load(&app.instance)?;
     app.rebuild_and_reconcile(cfg.clone(), state).await?;
-    app.satori.restart(app);
+    // 只有连接配置（bots）变化才重启 Satori 连接：改前缀、黑白名单、主题、更新源不应导致 QQ/微信掉线重连。
+    let satori_changed = changed.contains(&"bots");
+    if satori_changed {
+        app.satori.restart(app);
+    }
+    let restart_required = changed.contains(&"console");
     app.log_line(&format!("settings updated: {}", changed.join(",")));
     let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
         crate::db::SqlVal::Int(now_secs()), crate::db::SqlVal::Text("console".into()),
@@ -481,6 +488,8 @@ pub async fn apply_settings(app: &Arc<App>, body: &Value, audit_action: &str) ->
     ]);
     let mut view = settings_view(app);
     view["changed"] = json!(changed);
+    view["satori_restarted"] = json!(satori_changed);
+    view["restart_required"] = json!(restart_required);
     view["backup"] = json!(backup);
     Ok(view)
 }
@@ -502,12 +511,12 @@ pub fn migration_status(instance: &Instance) -> Value {
 
 pub fn migration_verify(instance: &Instance) -> Value {
     if instance.state_dir().join("migration2.json").exists() {
-        match crate::migration2::verify(instance) {
+        match crate::migrate_packages::verify(instance) {
             Ok(v) => v,
             Err(e) => json!({"ok": false, "kind": "v2", "error": e}),
         }
     } else if instance.state_dir().join("migration.json").exists() {
-        match crate::migration::verify(instance) {
+        match crate::migrate_monolith::verify(instance) {
             Ok(v) => v,
             Err(e) => json!({"ok": false, "kind": "v1", "error": e}),
         }

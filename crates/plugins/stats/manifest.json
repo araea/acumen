@@ -1,37 +1,52 @@
 {
   "manifest_version": 1,
   "id": "stats",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "display_name": "统计",
-  "summary": "统计群聊消息总量、用户排行与按日趋势，支持定时昨日日报、可选新闻头条与面板立即发送",
-  "tagline": "群聊消息统计与日报",
+  "summary": "按北京时间统计群聊与私聊消息量、用户发言排行与日趋势，支持手动指令、每日日报与五组定时回顾推送，完整承接已导入历史记录",
+  "tagline": "群聊统计、排行与定时回顾",
   "section": "chat",
   "rank": 40,
   "keywords": [
     "统计",
     "排行",
     "日报",
+    "周报",
+    "月报",
+    "发言榜",
     "stats"
   ],
   "commands": [
     {
       "name": "统计",
       "aliases": [],
-      "args": "[天数]",
-      "note": "查看总条数、用户排行与按日趋势",
+      "args": "[天数] [人数]",
+      "note": "查看指定天数内的消息总量、发言排行、按日趋势与可选要闻",
       "scope": "any",
-      "prefix": true
+      "prefix": true,
+      "examples": [
+        "统计",
+        "统计 1",
+        "统计 7 20"
+      ],
+      "detail": "第一个数字为最近多少个北京自然日（含今天，默认 7），第二个数字为可选的排行人数（不超过指令排行人数上限）。已导入的历史消息同样计入。"
     },
     {
       "name": "排行",
       "aliases": [],
-      "args": "[天数]",
-      "note": "查看用户发言排行",
+      "args": "[天数] [人数]",
+      "note": "只看发言用户排行榜",
       "scope": "any",
-      "prefix": true
+      "prefix": true,
+      "examples": [
+        "排行",
+        "排行 1",
+        "排行 7 30"
+      ],
+      "detail": "默认显示指令默认排行人数（top_n），可用第二个数字临时指定人数。"
     }
   ],
-  "help_text": "配置 targets 与 daily_report、report_hour、top_n；发「统计 [天数]」看总条数、用户排行与按日趋势，发「排行 [天数]」只看用户榜。日报在报告小时的前半小时内每日发送一次昨日统计，并附带可选新闻头条。",
+  "help_text": "在「统计」「排行」指令后可跟天数与可选排行人数，如「统计 7 20」。定时推送目标填在 targets（支持 平台:group:ID、平台:private:ID、group:ID、user:ID，裸数字按群号、wxid 自动识别微信私聊）。每日日报在设定小时整点后半小时内发昨日汇总；早安/午间/当日/上周/上月五组回顾默认关闭，按需开启并设置北京时间。推送可设最少消息数过滤冷群、多目标随机间隔分散发送、纯文本或卡片图（出图失败自动回退文字）。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -53,11 +68,13 @@
   },
   "permissions": [
     "send_message",
+    "send_file",
     "schedule",
     "kv",
     "broadcast",
     "history_read",
     "service",
+    "screenshot",
     "log"
   ],
   "features": [
@@ -78,215 +95,220 @@
       "label": "启用",
       "kind": "bool",
       "default": true,
-      "description": "响应统计指令与定时日报"
+      "section": "基础设置",
+      "description": "响应统计指令与定时报告推送"
     },
     {
       "key": "targets",
-      "label": "推送目标",
+      "label": "定时推送目标",
       "kind": "list",
       "default": [],
-      "description": "接收日报的会话：group:<id>、user:<id> 或 @chatroom"
+      "section": "推送目标",
+      "widget": "targets",
+      "placeholder": "如 123456、group:123456 或 wechat:private:wxid_xxx",
+      "description": "接收定时报告的会话列表：支持 平台:group:ID、平台:private:ID、group:ID、user:ID；裸数字默认按群号，wxid 自动识别为微信私聊。留空则不主动推送"
     },
     {
       "key": "daily_report",
       "label": "每日日报",
       "kind": "bool",
       "default": true,
-      "description": "在 report_hour 前后窗口发送昨日日报"
+      "section": "每日日报",
+      "description": "每天汇总昨日消息与可选要闻并发送到推送目标"
     },
     {
       "key": "report_hour",
-      "label": "报告小时",
+      "label": "日报小时",
       "kind": "int",
       "default": 9,
       "min": 0,
       "max": 23,
-      "description": "北京时间报告小时"
+      "unit": "时",
+      "section": "每日日报",
+      "depends": {
+        "key": "daily_report",
+        "equals": true
+      },
+      "description": "北京时间每天几点的日报，在整点后 30 分钟内发送一次"
     },
     {
       "key": "top_n",
-      "label": "排行人数",
+      "label": "指令默认排行人数",
       "kind": "int",
       "default": 10,
       "min": 1,
       "max": 100,
-      "description": "用户排行与查询条数上限"
-    },
-    {
-      "key": "width",
-      "label": "卡片宽度",
-      "kind": "int",
-      "default": 960,
-      "description": "统计卡片输出宽度（像素）",
-      "advanced": true
-    },
-    {
-      "key": "height",
-      "label": "卡片高度",
-      "kind": "int",
-      "default": 800,
-      "description": "统计卡片输出高度（像素）",
-      "advanced": true
-    },
-    {
-      "key": "font_family",
-      "label": "字体族",
-      "kind": "string",
-      "default": "Noto Sans CJK SC",
-      "description": "卡片字体族名",
-      "advanced": true
-    },
-    {
-      "key": "font_path",
-      "label": "字体路径",
-      "kind": "string",
-      "default": "",
-      "description": "可选字体文件路径",
-      "advanced": true
-    },
-    {
-      "key": "ranking_grid_over_bars",
-      "label": "榜单网格底",
-      "kind": "bool",
-      "default": true,
-      "description": "排行榜使用网格底",
-      "advanced": true
-    },
-    {
-      "key": "ranking_value_follows_bar",
-      "label": "数值跟随条",
-      "kind": "bool",
-      "default": true,
-      "description": "排行数值跟随条形长度",
-      "advanced": true
+      "unit": "人",
+      "section": "排行与推送规则",
+      "description": "「统计」「排行」未指定人数时默认显示的榜单位数"
     },
     {
       "key": "ranking_limit",
-      "label": "排行条数",
+      "label": "推送排行条数",
       "kind": "int",
       "default": 20,
-      "description": "排行榜默认条数",
-      "advanced": true
+      "min": 1,
+      "max": 100,
+      "unit": "人",
+      "section": "排行与推送规则",
+      "description": "定时推送报告里展示的排行榜人数"
     },
     {
       "key": "ranking_max_limit",
-      "label": "排行上限",
+      "label": "指令排行人数上限",
       "kind": "int",
       "default": 100,
-      "description": "排行榜最大条数",
-      "advanced": true
+      "min": 1,
+      "max": 100,
+      "unit": "人",
+      "section": "排行与推送规则",
+      "description": "在指令里手动指定排行人数时的最大上限（宿主单次查询最多 100 人）"
     },
     {
       "key": "push_min_messages",
-      "label": "推送最少消息",
+      "label": "推送最少消息数",
       "kind": "int",
-      "default": 20,
-      "description": "活跃推送所需的最少消息数",
-      "advanced": true
+      "default": 0,
+      "min": 0,
+      "max": 1000000,
+      "unit": "条",
+      "section": "排行与推送规则",
+      "description": "统计区间内消息数低于该值时跳过本次推送，避免冷群打扰；0 表示不限制"
     },
     {
       "key": "push_text_enabled",
-      "label": "推送附带文字",
+      "label": "推送使用纯文本",
       "kind": "bool",
       "default": false,
-      "description": "活跃推送同时发文字摘要",
-      "advanced": true
+      "section": "排行与推送规则",
+      "description": "开启后定时推送直接发纯文本报告；关闭时优先发卡片图，出图失败自动回退纯文本"
     },
     {
       "key": "push_group_gap_min_seconds",
       "label": "群推送最小间隔",
       "kind": "int",
       "default": 20,
-      "description": "推送多个群之间的随机最小间隔",
-      "advanced": true
+      "min": 0,
+      "max": 600,
+      "unit": "秒",
+      "section": "排行与推送规则",
+      "description": "多目标定时推送之间随机等待的最小秒数"
     },
     {
       "key": "push_group_gap_max_seconds",
       "label": "群推送最大间隔",
       "kind": "int",
       "default": 75,
-      "description": "多个群之间的随机最大间隔",
-      "advanced": true
+      "min": 0,
+      "max": 900,
+      "unit": "秒",
+      "section": "排行与推送规则",
+      "description": "多目标定时推送之间随机等待的最大秒数（自动不小于最小间隔）"
     },
     {
       "key": "morning_recap_enabled",
-      "label": "morning_recap_enabled",
+      "label": "早安回顾（昨日）",
       "kind": "bool",
       "default": false,
-      "description": "—— 排期（按北京时间）—— 早报、午报、日报、周报、月报各一个开关与时间点。 **默认全部关闭**：这几项会在到点后主动往【[channels.stats] 名单里的所有群】发图； 名单留空等于全部群。开着却忘了配名单，就是一次性给所有群刷一波排行榜。要开，先在 上面的 [channels.stats] 里配好群，再",
-      "advanced": true
+      "section": "定时回顾",
+      "description": "每天推送昨日全天消息汇总与发言排行"
     },
     {
       "key": "morning_recap_time",
-      "label": "morning_recap_time",
+      "label": "早安回顾时间",
       "kind": "string",
-      "default": "09:00:00",
-      "description": "文本",
-      "advanced": true
+      "default": "09:00",
+      "widget": "time",
+      "section": "定时回顾",
+      "depends": {
+        "key": "morning_recap_enabled",
+        "equals": true
+      },
+      "description": "北京时间的触发时刻（HH:MM）"
     },
     {
       "key": "noon_brief_enabled",
-      "label": "noon_brief_enabled",
+      "label": "午间速览（今日上午）",
       "kind": "bool",
       "default": false,
-      "description": "开关",
-      "advanced": true
+      "section": "定时回顾",
+      "description": "每天推送今日 0 点至推送时刻的速览"
     },
     {
       "key": "noon_brief_time",
-      "label": "noon_brief_time",
+      "label": "午间速览时间",
       "kind": "string",
-      "default": "12:30:00",
-      "description": "文本",
-      "advanced": true
+      "default": "12:30",
+      "widget": "time",
+      "section": "定时回顾",
+      "depends": {
+        "key": "noon_brief_enabled",
+        "equals": true
+      },
+      "description": "北京时间的触发时刻（HH:MM）"
     },
     {
       "key": "daily_push_enabled",
-      "label": "daily_push_enabled",
+      "label": "当日总结（今日）",
       "kind": "bool",
       "default": false,
-      "description": "开关",
-      "advanced": true
+      "section": "定时回顾",
+      "description": "每天晚间推送今日截至推送时刻的总结"
     },
     {
       "key": "daily_push_time",
-      "label": "daily_push_time",
+      "label": "当日总结时间",
       "kind": "string",
-      "default": "23:30:00",
-      "description": "文本",
-      "advanced": true
+      "default": "23:30",
+      "widget": "time",
+      "section": "定时回顾",
+      "depends": {
+        "key": "daily_push_enabled",
+        "equals": true
+      },
+      "description": "北京时间的触发时刻（HH:MM）"
     },
     {
       "key": "weekly_recap_enabled",
-      "label": "weekly_recap_enabled",
+      "label": "上周回顾（每周一）",
       "kind": "bool",
       "default": false,
-      "description": "开关",
-      "advanced": true
+      "section": "定时回顾",
+      "description": "每周一推送上周一至上周日的完整周汇总"
     },
     {
       "key": "weekly_recap_time",
-      "label": "weekly_recap_time",
+      "label": "上周回顾时间",
       "kind": "string",
-      "default": "10:00:00",
-      "description": "文本",
-      "advanced": true
+      "default": "10:00",
+      "widget": "time",
+      "section": "定时回顾",
+      "depends": {
+        "key": "weekly_recap_enabled",
+        "equals": true
+      },
+      "description": "北京时间的触发时刻（HH:MM）"
     },
     {
       "key": "monthly_recap_enabled",
-      "label": "monthly_recap_enabled",
+      "label": "上月回顾（每月1日）",
       "kind": "bool",
       "default": false,
-      "description": "开关",
-      "advanced": true
+      "section": "定时回顾",
+      "description": "每月 1 日推送上一自然月的完整月汇总"
     },
     {
       "key": "monthly_recap_time",
-      "label": "monthly_recap_time",
+      "label": "上月回顾时间",
       "kind": "string",
-      "default": "10:20:00",
-      "description": "文本",
-      "advanced": true
+      "default": "10:20",
+      "widget": "time",
+      "section": "定时回顾",
+      "depends": {
+        "key": "monthly_recap_enabled",
+        "equals": true
+      },
+      "description": "北京时间的触发时刻（HH:MM）"
     }
   ],
   "subscriptions": [
@@ -336,6 +358,6 @@
   "entry": "bin/acumen-stats",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 统计迁移包：指令统计/排行、定时昨日日报、可选新闻头条与控制台；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）",
+  "release_notes": "v1.1.0：统一北京时间日界统计并承接已导入历史记录；推送目标支持显式平台会话格式并自动识别微信 wxid；全新接入早安、午间、当日、周报、月报五组定时回顾与随机间隔、最少消息过滤、纯文本/卡片图切换、推送条数与指令上限；清理无效的版式参数，全部配置中文分组说明。",
   "version_epoch": 1
 }

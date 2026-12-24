@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "group_title",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "display_name": "群头衔",
-  "summary": "在群内登记、查看与清除群头衔，支持指令与声明式面板；2.0 宿主未开放原生群头衔接口，当前以插件记录为准",
+  "summary": "在群内登记、查看与清除群头衔，支持指令与声明式面板；宿主未提供原生群头衔写入接口，当前以插件记录为准",
   "tagline": "群内登记与查看群头衔",
   "section": "group",
   "rank": 40,
@@ -106,6 +106,6 @@
   "entry": "bin/acumen-group-title",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 群头衔迁移包：群头衔/我要头衔指令、按群登记与面板管理",
+  "release_notes": "群头衔/我要头衔指令、按群登记与面板管理",
   "version_epoch": 1
 }

@@ -1,5 +1,4 @@
 use crate::app::App;
-use crate::config::HostConfig;
 use crate::instance::Instance;
 use crate::util::{atomic_write, now_secs, random_hex};
 use acumen_proto::canonical_json;
@@ -14,7 +13,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
-const FALLBACK_HTML: &str = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>知微 2.0</title><style>body{font-family:system-ui;background:#f7f2fa;color:#1d1b20;padding:24px}code{background:#e8def8;padding:2px 6px;border-radius:6px}</style><h1>知微 2.0 救援页</h1><p>控制台资源未安装或验签失败，核心宿主仍在运行。</p><p>把已验签的 console 资源包放进实例 resources/console，或用 <code>--dev-assets</code> 预览。</p>";
+const FALLBACK_HTML: &str = "<!doctype html><html lang='zh-CN'><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>知微控制台</title><style>body{font-family:system-ui,sans-serif;background:#F7F8F9;color:#101416;padding:28px;line-height:1.6}code{background:#E7ECEF;padding:2px 6px;border-radius:6px;color:#3D5A6C}</style><h1 style='color:#3D5A6C'>知微控制台</h1><p>控制台界面资源尚未安装或校验未通过，机器人核心仍在正常运行。</p><p>可通过命令行更新或安装已签名的 console 资源包，或检查网络后重试更新。</p></html>";
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AssetEntry {
@@ -95,6 +94,7 @@ pub struct ConsoleState {
     pub token: String,
     pub assets: Assets,
     pub doctor_cache: std::sync::Mutex<Option<(u64, i64, Value)>>,
+    directory_cache: std::sync::Mutex<HashMap<String, (i64, Value)>>,
 }
 
 pub struct ConsoleHandle {
@@ -124,7 +124,7 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         t
     };
     let assets = Assets::load(&app.instance, &cfg);
-    let state = Arc::new(ConsoleState { app: app.clone(), token: token.clone(), assets, doctor_cache: std::sync::Mutex::new(None) });
+    let state = Arc::new(ConsoleState { app: app.clone(), token: token.clone(), assets, doctor_cache: std::sync::Mutex::new(None), directory_cache: std::sync::Mutex::new(HashMap::new()) });
     let router = Router::new()
         .route("/", get(root_asset))
         .route("/api/state", get(api_state))
@@ -134,8 +134,15 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/config/backups/{id}/restore", post(api_config_backup_restore))
         .route("/api/migrate", get(api_migrate))
         .route("/api/migrate/verify", post(api_migrate_verify))
+        .route("/api/migrate/scan", post(api_migrate_scan))
+        .route("/api/migrate/plan", post(api_migrate_plan))
+        .route("/api/migrate/apply", post(api_migrate_apply))
+        .route("/api/migrate/rollback", post(api_migrate_rollback))
         .route("/api/cache/clear", post(api_cache_clear))
         .route("/api/plugins/{id}/config", post(api_plugin_config))
+        .route("/api/plugins/{id}/config/reset", post(api_plugin_config_reset))
+        .route("/api/directory", get(api_directory))
+        .route("/api/targets/validate", post(api_targets_validate))
         .route("/api/plugins/{id}/gallery", get(api_gallery_list))
         .route("/api/plugins/{id}/asset", post(api_gallery_upload))
         .route("/api/plugins/{id}/asset/{name}", get(api_gallery_asset).delete(api_gallery_delete))
@@ -143,9 +150,9 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/plugins/{id}/remove", post(api_plugin_remove))
         .route("/api/plugins/{id}/rollback", post(api_plugin_rollback))
         .route("/api/plugins/{id}/lock", post(api_plugin_lock))
-        .route("/api/plugins/{id}/panel/{panel}", get(api_panel_get))
-        .route("/api/plugins/{id}/panel/{panel}/action/{action}", post(api_panel_action))
-        .route("/api/plugins/{id}/panel/{panel}/page", get(api_panel_page))
+        .route("/api/plugins/{id}/panel/{panel}", get(api_panel_get).options(panel_cors_options))
+        .route("/api/plugins/{id}/panel/{panel}/action/{action}", post(api_panel_action).options(panel_cors_options))
+        .route("/api/plugins/{id}/panel/{panel}/page", get(api_panel_page).options(panel_cors_options))
         .route("/api/receipts", get(api_receipts))
         .route("/api/receipts/{id}/reconcile", post(api_receipt_reconcile))
         .route("/api/receipts/{id}/retry", post(api_receipt_retry))
@@ -450,8 +457,10 @@ async fn api_cache_clear(State(st): State<Arc<ConsoleState>>, headers: HeaderMap
 
 async fn api_plugin_config(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
     if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
-    let config = body.get("config").cloned().unwrap_or(body);
-    let mut report = st.app.update_plugin_config(&id, config).await.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let config = body.get("config").cloned().unwrap_or(body.clone());
+    let replace_keys: Vec<String> = body.get("replace_keys").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    let remove_keys: Vec<String> = body.get("remove_keys").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    let mut report = st.app.update_plugin_config_mode(&id, config, &replace_keys, &remove_keys).await.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     report.config = report.redacted.clone();
     if report.ok {
         let detail = json!({"feature": id, "changed": report.changed_fields}).to_string();
@@ -574,10 +583,37 @@ fn panel_call_grant(app: &Arc<App>, package_id: &str, feature: &str, worker: &cr
     })
 }
 
-async fn api_panel_get(State(st): State<Arc<ConsoleState>>, Path((id, panel)): Path<(String, String)>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
-    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+async fn panel_cors_options() -> Response {
+    let mut r = StatusCode::NO_CONTENT.into_response();
+    add_panel_cors(&mut r);
+    r
+}
+
+fn add_panel_cors(r: &mut Response) {
+    let h = r.headers_mut();
+    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("GET, POST, OPTIONS"));
+    h.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("authorization, content-type"));
+    h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
+}
+
+fn with_panel_cors<T: IntoResponse>(res: Result<T, (StatusCode, String)>) -> Response {
+    let mut r = match res {
+        Ok(v) => v.into_response(),
+        Err(e) => e.into_response(),
+    };
+    add_panel_cors(&mut r);
+    r
+}
+
+async fn api_panel_get(State(st): State<Arc<ConsoleState>>, Path((id, panel)): Path<(String, String)>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    with_panel_cors(panel_get_inner(&st, &id, &panel, &headers, &q).await)
+}
+
+async fn panel_get_inner(st: &Arc<ConsoleState>, id: &str, panel: &str, headers: &HeaderMap, q: &HashMap<String, String>) -> Result<Json<Value>, (StatusCode, String)> {
+    if !authorized(st, headers, q) { return Err(unauthorized()); }
     let state = st.app.state.read().unwrap().clone();
-    let pkg = state.packages.get(&id).cloned().or_else(|| state.package_for_feature(&id).cloned())
+    let pkg = state.packages.get(id).cloned().or_else(|| state.package_for_feature(id).cloned())
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("package {id} is not installed")))?;
     let decl = pkg.manifest.panels.iter().find(|p| p.id == panel).cloned()
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("panel {panel} is not declared")))?;
@@ -593,9 +629,9 @@ async fn api_panel_get(State(st): State<Arc<ConsoleState>>, Path((id, panel)): P
     let token = panel_call_grant(&st.app, &pkg.id, &feature, &worker, "panel.view");
     let mut params = serde_json::Map::new();
     for (k, v) in q {
-        if k != "t" { params.insert(k, json!(v)); }
+        if k != "t" { params.insert(k.clone(), json!(v)); }
     }
-    let result = worker.call("panel_get", json!({"token": token, "panel": panel, "params": Value::Object(params)}), 10_000).await;
+    let result = worker.call("panel_get", json!({"token": token, "panel": panel, "params": Value::Object(params)}), 20_000).await;
     st.app.revoke_grant(&token);
     if decl.kind == "resource" {
         let data = result.unwrap_or_else(|_| json!({}));
@@ -607,10 +643,14 @@ async fn api_panel_get(State(st): State<Arc<ConsoleState>>, Path((id, panel)): P
     }
 }
 
-async fn api_panel_action(State(st): State<Arc<ConsoleState>>, Path((id, panel, action)): Path<(String, String, String)>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
-    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+async fn api_panel_action(State(st): State<Arc<ConsoleState>>, Path((id, panel, action)): Path<(String, String, String)>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> Response {
+    with_panel_cors(panel_action_inner(&st, &id, &panel, &action, &headers, &q, body).await)
+}
+
+async fn panel_action_inner(st: &Arc<ConsoleState>, id: &str, panel: &str, action: &str, headers: &HeaderMap, q: &HashMap<String, String>, body: Value) -> Result<Json<Value>, (StatusCode, String)> {
+    if !authorized(st, headers, q) { return Err(unauthorized()); }
     let state = st.app.state.read().unwrap().clone();
-    let pkg = state.packages.get(&id).cloned().or_else(|| state.package_for_feature(&id).cloned())
+    let pkg = state.packages.get(id).cloned().or_else(|| state.package_for_feature(id).cloned())
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("package {id} is not installed")))?;
     let decl = pkg.manifest.panels.iter().find(|p| p.id == panel).cloned()
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("panel {panel} is not declared")))?;
@@ -628,7 +668,7 @@ async fn api_panel_action(State(st): State<Arc<ConsoleState>>, Path((id, panel, 
     let worker = st.app.supervisor.ensure(&st.app, &feature).await.map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
     let token = panel_call_grant(&st.app, &pkg.id, &feature, &worker, &format!("panel.action:{panel}:{action}"));
     let inner = body.get("params").cloned().unwrap_or_else(|| json!({}));
-    let result = worker.call("panel_action", json!({"token": token, "panel": panel, "action": action, "params": inner}), 25_000).await;
+    let result = worker.call("panel_action", json!({"token": token, "panel": panel, "action": action, "params": inner}), 90_000).await;
     st.app.revoke_grant(&token);
     match result {
         Ok(value) => {
@@ -639,16 +679,23 @@ async fn api_panel_action(State(st): State<Arc<ConsoleState>>, Path((id, panel, 
                 crate::db::SqlVal::Text(format!("panel:{panel}:{action}")),
                 crate::db::SqlVal::Text(detail),
             ]);
-            Ok(Json(json!({"ok": true, "result": value})))
+            let action_ok = value.get("ok").and_then(Value::as_bool).unwrap_or(true);
+            Ok(Json(json!({"ok": true, "action_ok": action_ok, "result": value})))
         }
         Err(error) => Err((StatusCode::BAD_REQUEST, error.to_string())),
     }
 }
 
 async fn api_panel_page(State(st): State<Arc<ConsoleState>>, Path((id, panel)): Path<(String, String)>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
-    if !authorized(&st, &headers, &q) { return unauthorized().into_response(); }
+    let mut resp = panel_page_inner(&st, &id, &panel, &headers, &q);
+    add_panel_cors(&mut resp);
+    resp
+}
+
+fn panel_page_inner(st: &Arc<ConsoleState>, id: &str, panel: &str, headers: &HeaderMap, q: &HashMap<String, String>) -> Response {
+    if !authorized(st, headers, q) { return unauthorized().into_response(); }
     let state = st.app.state.read().unwrap().clone();
-    let Some(pkg) = state.packages.get(&id).cloned().or_else(|| state.package_for_feature(&id).cloned()) else {
+    let Some(pkg) = state.packages.get(id).cloned().or_else(|| state.package_for_feature(id).cloned()) else {
         return (StatusCode::NOT_FOUND, "package not installed").into_response();
     };
     let Some(decl) = pkg.manifest.panels.iter().find(|p| p.id == panel).cloned() else {
@@ -667,15 +714,37 @@ async fn api_panel_page(State(st): State<Arc<ConsoleState>>, Path((id, panel)): 
     if bytes.len() as u64 != decl_file.size || crate::util::sha256_hex(&bytes) != decl_file.sha256 {
         return (StatusCode::INTERNAL_SERVER_ERROR, "panel resource digest mismatch").into_response();
     }
-    let mime = mime_for(&resource);
+    // 沙箱 iframe 是 opaque origin（Origin: null，connect-src 'self' 不匹配），需要明确放开控制台本机源并注入带 token 的 fetch 封装
+    let host_hdr = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("127.0.0.1");
+    let host_esc = host_hdr.replace('"', "").replace('<', "");
+    let tok_esc = st.token.replace('\\', "\\\\").replace('"', "\\\"");
+    let bridge = format!(
+        "<script>(function(){{var T=\"{tok_esc}\";var B=\"http://{host_esc}\";var of=window.fetch;window.fetch=function(u,o){{try{{var s=String(u);if(s.charAt(0)==='/'){{s=B+s;}}if(s.indexOf(B)===0){{o=Object.assign({{}},o||{{}});var hh=new Headers(o.headers||{{}});if(!hh.has('Authorization'))hh.set('Authorization','Bearer '+T);o.headers=hh;if(s.indexOf('/api/')>=0){{s+=(s.indexOf('?')>=0?'&':'?')+'t='+encodeURIComponent(T);}}}}return of(s,o);}}catch(e){{return of(u,o);}}}};}})();</script>"
+    );
+    let raw_html = String::from_utf8_lossy(&bytes).to_string();
+    let lower = raw_html.to_ascii_lowercase();
+    let html = if let Some(hp) = lower.find("<head>") {
+        let at = hp + 6;
+        format!("{}{}{}", &raw_html[..at], bridge, &raw_html[at..])
+    } else if let Some(hp) = lower.find("<html") {
+        if let Some(gt) = lower[hp..].find('>') {
+            let at = hp + gt + 1;
+            format!("{}{}{}", &raw_html[..at], bridge, &raw_html[at..])
+        } else {
+            format!("{bridge}{raw_html}")
+        }
+    } else {
+        format!("{bridge}{raw_html}")
+    };
+    let csp = format!("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: https: http://{host_esc}; connect-src 'self' http://{host_esc}; base-uri 'none'; form-action 'none'");
     (
         [
-            (header::CONTENT_TYPE, mime.to_string()),
+            (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
             (header::CACHE_CONTROL, "no-store".to_string()),
-            (header::CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: https:; connect-src 'self'; base-uri 'none'; form-action 'none'".to_string()),
+            (header::CONTENT_SECURITY_POLICY, csp),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
         ],
-        bytes,
+        html,
     ).into_response()
 }
 
@@ -849,22 +918,38 @@ async fn api_update_settings(State(st): State<Arc<ConsoleState>>, headers: Heade
 
 async fn api_help(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
     if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let include_disabled = q.get("all").is_some_and(|v| v == "1" || v == "true");
     let index = st.app.index();
     let cfg = st.app.config.read().unwrap().clone();
     let mut sections = Vec::new();
-    for feature in index.features.values().filter(|f| f.enabled) {
+    let mut command_count = 0usize;
+    for (fid, feature) in &index.features {
+        let enabled = feature.enabled;
+        if !enabled && !include_disabled { continue; }
+        let cmds = &feature.manifest.commands;
+        if cmds.is_empty() && feature.manifest.help_text.trim().is_empty() { continue; }
+        command_count += cmds.len();
         sections.push(json!({
-            "id": feature.feature,
+            "id": fid,
             "display_name": feature.manifest.display_name,
+            "summary": feature.manifest.summary,
             "section": feature.manifest.section,
             "tagline": feature.manifest.tagline,
+            "rank": feature.manifest.rank,
+            "enabled": enabled,
             "help_text": feature.manifest.help_text,
-            "commands": feature.manifest.commands,
+            "commands": cmds,
             "keywords": feature.manifest.keywords,
         }));
     }
-    sections.sort_by_key(|v| (v["section"].as_str().unwrap_or("").to_string(), v["display_name"].as_str().unwrap_or("").to_string()));
-    Ok(Json(json!({"ok": true, "prefixes": cfg.command_prefix, "titles": cfg.command_prefix, "features": sections})))
+    sections.sort_by(|a, b| {
+        let sa = a["section"].as_str().unwrap_or("");
+        let sb = b["section"].as_str().unwrap_or("");
+        let ra = a["rank"].as_i64().unwrap_or(999);
+        let rb = b["rank"].as_i64().unwrap_or(999);
+        sa.cmp(sb).then(ra.cmp(&rb)).then(a["display_name"].as_str().unwrap_or("").cmp(b["display_name"].as_str().unwrap_or("")))
+    });
+    Ok(Json(json!({"ok": true, "prefixes": cfg.command_prefix, "titles": cfg.command_prefix, "features": sections, "command_count": command_count})))
 }
 
 async fn api_logs(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
@@ -1033,4 +1118,432 @@ fn tail_logs(app: &App, limit: usize) -> Vec<String> {
     }
     let skip = lines.len().saturating_sub(limit);
     lines.into_iter().skip(skip).map(|(_, l)| l).collect()
+}
+
+async fn api_plugin_config_reset(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let keys: Vec<String> = body.get("keys").and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string).collect())
+        .unwrap_or_default();
+    if keys.is_empty() || keys.len() > 64 {
+        return Err((StatusCode::BAD_REQUEST, "keys 需为 1..=64 个字段名".into()));
+    }
+    let mut report = st.app.update_plugin_config_mode(&id, json!({}), &[], &keys).await.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    report.config = report.redacted.clone();
+    if report.ok {
+        let detail = json!({"feature": id, "reset_keys": keys}).to_string();
+        let _ = st.app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+            crate::db::SqlVal::Int(now_secs()), crate::db::SqlVal::Text("console".into()),
+            crate::db::SqlVal::Text("config:reset".into()), crate::db::SqlVal::Text(detail),
+        ]);
+    }
+    Ok(Json(json!({"ok": report.ok, "report": report})))
+}
+
+fn norm_search_text(s: &str) -> String {
+    s.chars().map(|c| match c {
+        '０'..='９' => char::from_u32(c as u32 - '０' as u32 + '0' as u32).unwrap_or(c),
+        'Ａ'..='Ｚ' => char::from_u32(c as u32 - 'Ａ' as u32 + 'a' as u32).unwrap_or(c),
+        'ａ'..='ｚ' => char::from_u32(c as u32 - 'ａ' as u32 + 'a' as u32).unwrap_or(c),
+        _ => c.to_ascii_lowercase(),
+    }).collect::<String>().trim().to_string()
+}
+
+fn dir_item_from_raw(conn_platform: &str, login_id: &str, kind_hint: &str, raw: &Value) -> Option<Value> {
+    let plat = if conn_platform == "wx" { "wechat" } else { conn_platform };
+    let obj = raw.get("user").unwrap_or(raw);
+    let id = obj.get("id").or_else(|| raw.get("id")).map(|v| match v {
+        Value::String(s) => s.clone(), Value::Number(n) => n.to_string(), _ => String::new(),
+    }).unwrap_or_default();
+    if id.is_empty() { return None; }
+    let name = obj.get("name").and_then(Value::as_str).filter(|s| !s.is_empty())
+        .or_else(|| raw.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()))
+        .or_else(|| obj.get("nick").and_then(Value::as_str).filter(|s| !s.is_empty()))
+        .unwrap_or(&id).to_string();
+    let nick = raw.get("nick").and_then(Value::as_str).filter(|s| !s.is_empty())
+        .or_else(|| obj.get("nick").and_then(Value::as_str).filter(|s| !s.is_empty()))
+        .unwrap_or("").to_string();
+    let kind = if kind_hint == "group" { "group" } else if kind_hint == "private" { "private" }
+        else if raw.get("type").and_then(Value::as_i64) == Some(0) || id.ends_with("@chatroom") { "group" } else { "private" };
+    let target = format!("{plat}:{kind}:{id}");
+    Some(json!({
+        "id": id, "name": name, "nick": nick, "platform": plat, "kind": kind,
+        "channel_id": id, "login_id": login_id, "target": target,
+        "avatar": obj.get("avatar").or_else(|| raw.get("avatar")).cloned().unwrap_or(Value::Null),
+        "member_count": raw.get("member_count").cloned().unwrap_or(Value::Null),
+    }))
+}
+
+async fn fetch_platform_directory(app: &Arc<App>, login_id: &str, action: &str) -> (Vec<Value>, Option<String>) {
+    let plat = app.satori.lookup_connection(login_id).map(|c| c.platform.clone()).unwrap_or_else(|| "red".into());
+    let is_wx = plat == "wechat";
+    let method = match action {
+        "groups" => "guild.list",
+        "friends" => "friend.list",
+        "recent" => if is_wx { "internal/conversation.list" } else { "friend.list" },
+        _ => "friend.list",
+    };
+    let kind_hint = match action {
+        "groups" => "group",
+        "friends" => "private",
+        _ => "",
+    };
+    let mut collected: Vec<Value> = Vec::new();
+    let mut next = String::new();
+    let mut last_err: Option<String> = None;
+    for _page in 0..5 {
+        let mut body = json!({"limit": 100});
+        if !next.is_empty() { body["next"] = json!(next); }
+        match app.satori.call_api(login_id, method, body).await {
+            Ok(v) => {
+                let arr = v.get("data").and_then(Value::as_array).cloned()
+                    .or_else(|| v.as_array().cloned()).unwrap_or_default();
+                for item in &arr {
+                    if let Some(n) = dir_item_from_raw(&plat, login_id, kind_hint, item) {
+                        if !collected.iter().any(|x| x.get("target") == n.get("target")) { collected.push(n); }
+                    }
+                }
+                next = v.get("next").and_then(Value::as_str).unwrap_or("").to_string();
+                if next.is_empty() || arr.is_empty() { break; }
+            }
+            Err(e) => { last_err = Some(e.message); break; }
+        }
+    }
+    if collected.is_empty() {
+        // 回退：本机消息库最近出现过的会话，保证断流/接口不支持时也能挑到最近群/会话
+        let rows = app.db.query(
+            "SELECT channel_id, group_id, MAX(timestamp) AS last FROM messages WHERE login_id = ? AND channel_id != '' GROUP BY channel_id ORDER BY last DESC LIMIT 300",
+            &[crate::db::SqlVal::Text(login_id.to_string())],
+        ).unwrap_or_default();
+        for r in rows {
+            let ch = r[0].as_str();
+            let g = r[1].as_str();
+            if action == "groups" && g.is_empty() { continue; }
+            if action != "groups" && !g.is_empty() { continue; }
+            let kind = if !g.is_empty() { "group" } else { "private" };
+            let target = format!("{plat}:{kind}:{ch}");
+            if !collected.iter().any(|x| x.get("target") == Some(&json!(target))) {
+                collected.push(json!({
+                    "id": ch, "name": ch, "nick": "", "platform": plat, "kind": kind,
+                    "channel_id": ch, "login_id": login_id, "target": target, "source": "history",
+                }));
+            }
+        }
+    }
+    (collected, last_err)
+}
+
+async fn api_directory(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let action_raw = q.get("action").map(String::as_str).unwrap_or("groups");
+    let action = match action_raw {
+        "groups" | "guilds" => "groups",
+        "friends" | "contacts" => "friends",
+        "recent" => "recent",
+        _ => return Err((StatusCode::BAD_REQUEST, format!("unknown action {action_raw}（支持 groups / friends / recent）"))),
+    };
+    let req_login = q.get("login_id").map(String::as_str).filter(|s| !s.is_empty()).unwrap_or("");
+    let req_plat = q.get("platform").map(String::as_str).filter(|s| !s.is_empty() && *s != "all").unwrap_or("");
+    let query = q.get("query").map(|s| norm_search_text(s)).unwrap_or_default();
+    let limit = q.get("limit").and_then(|s| s.parse::<usize>().ok()).unwrap_or(80).clamp(1, 200);
+
+    let mut conns: Vec<(String, String)> = {
+        let map = st.app.satori.connections.read().unwrap();
+        map.values().filter(|c| (c.online.load(std::sync::atomic::Ordering::Relaxed) || c.events_live.load(std::sync::atomic::Ordering::Relaxed))
+            && (req_login.is_empty() || c.login_id == req_login)
+            && (req_plat.is_empty() || c.platform == req_plat))
+            .map(|c| (c.login_id.clone(), c.platform.clone())).collect()
+    };
+    conns.sort();
+
+    if conns.is_empty() {
+        return Ok(Json(json!({"ok": true, "items": [], "count": 0, "total_matched": 0, "failed": [], "note": "对应平台暂无在线账号，连上后即可按名字搜索"})));
+    }
+
+    let now = now_secs();
+    let mut all_items: Vec<Value> = Vec::new();
+    let mut failed: Vec<String> = Vec::new();
+    for (login_id, _plat) in &conns {
+        let ck = format!("{login_id}|{action}");
+        let cached: Option<Value> = {
+            let cache = st.directory_cache.lock().unwrap();
+            cache.get(&ck).and_then(|(ts, val)| if now - ts < 60 { Some(val.clone()) } else { None })
+        };
+        let items: Vec<Value> = if let Some(val) = cached {
+            val.get("items").and_then(Value::as_array).cloned().unwrap_or_default()
+        } else {
+            let (fetched, err) = fetch_platform_directory(&st.app, login_id, action).await;
+            if let Some(e) = err {
+                failed.push(format!("{login_id}: {}", crate::configapi::redact_toml_text(&e.chars().take(80).collect::<String>())));
+            }
+            st.directory_cache.lock().unwrap().insert(ck, (now, json!({"items": fetched})));
+            fetched
+        };
+        all_items.extend(items);
+    }
+    let _ = now;
+
+    if !query.is_empty() {
+        all_items.retain(|it| {
+            let s = format!("{} {} {} {}", it.get("id").and_then(Value::as_str).unwrap_or(""), it.get("name").and_then(Value::as_str).unwrap_or(""),
+                it.get("nick").and_then(Value::as_str).unwrap_or(""), it.get("platform").and_then(Value::as_str).unwrap_or(""));
+            let hay = norm_search_text(&s);
+            query.split_whitespace().all(|tok| hay.contains(tok))
+        });
+    }
+    all_items.sort_by(|a, b| {
+        let rank = |it: &Value| -> (u8, String) {
+            let id = it.get("id").and_then(Value::as_str).unwrap_or("");
+            let name = norm_search_text(it.get("name").and_then(Value::as_str).unwrap_or(""));
+            if id == query { (0, name) } else if name.starts_with(&query) { (1, name) } else { (2, name) }
+        };
+        rank(a).cmp(&rank(b))
+    });
+    let total_matched = all_items.len();
+    all_items.truncate(limit);
+    Ok(Json(json!({"ok": true, "items": all_items, "count": all_items.len(), "total_matched": total_matched, "failed": failed})))
+}
+
+fn target_str_of(v: &Value) -> Option<String> {
+    if let Some(s) = v.as_str() { return Some(s.trim().to_string()); }
+    v.get("target").and_then(Value::as_str).map(str::to_string)
+}
+
+async fn validate_one_target(app: &Arc<App>, input: &Value) -> Value {
+    let raw_label = target_str_of(input).unwrap_or_else(|| input.to_string());
+    let default_plat = input.get("platform").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("red");
+    let parsed = if let Some(s) = input.as_str() {
+        let s = s.trim();
+        if s.starts_with("wxid_") || s.starts_with("gh_") { acumen_sdk::Target::new("wechat", "private", s) }
+        else if s.ends_with("@chatroom") { acumen_sdk::Target::new("wechat", "group", s) }
+        else { acumen_sdk::Target::parse(s, default_plat, "group") }
+    } else {
+        acumen_sdk::Target::from_value(input, default_plat, "group")
+    };
+    let Ok(target) = parsed else {
+        return json!({"input": raw_label, "ok": false, "reachable": false, "code": "bad_target", "reason": "目标格式不对：支持群号、private:QQ号、平台:group:群号 或 平台:private:ID"});
+    };
+    // 查找连接
+    let conn = if !target.login_id.is_empty() {
+        app.satori.lookup_connection(&target.login_id)
+    } else {
+        app.satori.resolve_connection(&target.platform, "", "").ok()
+    };
+    let Some(conn) = conn else {
+        return json!({"input": raw_label, "key": target.key(), "ok": false, "reachable": false, "code": "not_connected", "reason": format!("平台 {} 当前没有在线连接", target.platform)});
+    };
+    let is_wx = crate::receipts::is_wechat_platform(&conn.platform, &conn.adapter);
+    let bare_peer = if target.kind == "group" { target.channel_id.clone() } else { crate::receipts::strip_private_prefix(&target.channel_id).to_string() };
+    let peer_is_wx = bare_peer.starts_with("wxid_") || bare_peer.starts_with("gh_") || bare_peer.ends_with("@chatroom");
+    if peer_is_wx && !is_wx {
+        return json!({"input": raw_label, "key": target.key(), "ok": false, "reachable": false, "code": "platform_mismatch", "reason": "这是微信会话 ID，不能通过 QQ 连接发送；请选微信联系人或绑定微信账号"});
+    }
+    if !conn.online.load(std::sync::atomic::Ordering::Relaxed) && !conn.events_live.load(std::sync::atomic::Ordering::Relaxed) {
+        return json!({"input": raw_label, "key": target.key(), "ok": false, "reachable": false, "code": "not_connected", "reason": "该账号当前离线"});
+    }
+
+    if target.kind == "group" {
+        let gid = bare_peer.trim_start_matches("group:").to_string();
+        let g1 = app.satori.call_api(&conn.login_id, "guild.get", json!({"guild_id": gid})).await;
+        if let Ok(g) = g1 {
+            if g.get("id").is_some() || g.pointer("/data/id").is_some() {
+                let obj = if g.get("id").is_some() { g } else { g.get("data").cloned().unwrap_or(Value::Null) };
+                let name = obj.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+                return json!({"input": raw_label, "key": target.key(), "target": format!("{}:group:{}", conn.platform, gid), "ok": true, "reachable": true, "platform": conn.platform, "kind": "group", "channel_id": gid, "login_id": conn.login_id, "name": name, "label": if name.is_empty() { format!("群 {gid}") } else { format!("{name}（群 {gid}）") }});
+            }
+        }
+        return json!({"input": raw_label, "key": target.key(), "ok": false, "reachable": false, "code": "group_not_found", "reason": format!("机器人不在群 {gid} 或该群不存在（未发送任何消息）")});
+    }
+
+    let peer = bare_peer.strip_prefix("user:").unwrap_or(&bare_peer).to_string();
+    if peer.is_empty() {
+        return json!({"input": raw_label, "key": target.key(), "ok": false, "reachable": false, "code": "bad_target", "reason": "私聊缺少对方 ID"});
+    }
+    let ures = app.satori.call_api(&conn.login_id, "user.get", json!({"user_id": peer})).await;
+    if let Ok(u) = ures {
+        let uo = if u.get("id").is_some() { u.clone() } else { u.get("data").cloned().unwrap_or(Value::Null) };
+        if uo.get("id").is_some() {
+            let name = uo.get("name").and_then(Value::as_str).or_else(|| uo.get("nick").and_then(Value::as_str)).unwrap_or("").to_string();
+            let is_self = peer == conn.self_id;
+            let label = if is_self {
+                if is_wx { format!("{name}（你自己的微信）") } else { format!("{name}（你自己的 QQ 会话 {peer}）") }
+            } else if name.is_empty() { format!("私聊 {peer}") } else { format!("{name}（私聊 {peer}）") };
+            return json!({"input": raw_label, "key": target.key(), "target": format!("{}:private:{}", conn.platform, peer), "ok": true, "reachable": true, "platform": conn.platform, "kind": "private", "channel_id": peer, "login_id": conn.login_id, "name": name, "is_self": is_self, "label": label});
+        }
+    }
+    // QQ 私聊兜底只读 channel.get private:<uin>
+    if !is_wx {
+        if let Ok(ch) = app.satori.call_api(&conn.login_id, "channel.get", json!({"channel_id": format!("private:{peer}")})).await {
+            let ch = ch.get("data").cloned().filter(|v| v.is_object()).unwrap_or(ch);
+            if ch.get("type").and_then(Value::as_i64) == Some(1) {
+                let is_self = peer == conn.self_id;
+                return json!({"input": raw_label, "key": target.key(), "target": format!("{}:private:{}", conn.platform, peer), "ok": true, "reachable": true, "platform": conn.platform, "kind": "private", "channel_id": peer, "login_id": conn.login_id, "is_self": is_self, "label": format!("QQ 私聊 {peer}")});
+            }
+        }
+    }
+    json!({"input": raw_label, "key": target.key(), "ok": false, "reachable": false, "code": "user_not_found", "reason": format!("未找到可达私聊对象 {peer}（请确认是好友/会话存在；未发送任何消息）")})
+}
+
+async fn api_targets_validate(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let list: Vec<Value> = if let Some(arr) = body.get("targets").and_then(Value::as_array) {
+        arr.clone()
+    } else if let Some(t) = body.get("target") {
+        vec![t.clone()]
+    } else {
+        return Err((StatusCode::BAD_REQUEST, "需要 target 或 targets".into()));
+    };
+    if list.is_empty() || list.len() > 20 {
+        return Err((StatusCode::BAD_REQUEST, "targets 数量需为 1..=20".into()));
+    }
+    let mut results = Vec::new();
+    for item in &list {
+        results.push(validate_one_target(&st.app, item).await);
+    }
+    let ok_count = results.iter().filter(|r| r.get("ok").and_then(Value::as_bool) == Some(true)).count();
+    Ok(Json(json!({"ok": true, "all_ok": ok_count == results.len(), "ok_count": ok_count, "results": results})))
+}
+
+fn detect_instance_kind(p: &std::path::Path) -> Option<&'static str> {
+    if !p.is_dir() { return None; }
+    if p.join("state/packages.json").exists() || p.join("data/acumen.db").exists() || p.join("data/acumen2.db").exists() {
+        return Some("v2_or_v3");
+    }
+    if p.join("data/bot.db").exists() {
+        return Some("v1");
+    }
+    None
+}
+
+async fn api_migrate_scan(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+    let mut paths: Vec<PathBuf> = vec![
+        PathBuf::from(&home).join("dev/acumen"),
+        PathBuf::from(&home).join("dev/acumen2"),
+        PathBuf::from(&home).join("acumen-old"),
+        PathBuf::from(&home).join("acumen2"),
+        PathBuf::from(&home).join(".local/share/acumen2"),
+    ];
+    if let Some(extra) = body.get("paths").and_then(Value::as_array) {
+        for e in extra.iter().filter_map(Value::as_str).take(20) {
+            paths.push(PathBuf::from(e));
+        }
+    }
+    paths.sort(); paths.dedup();
+    let cur_root = st.app.instance.root.clone();
+    let mut found = Vec::new();
+    for p in paths {
+        let canon = p.canonicalize().unwrap_or(p.clone());
+        let Some(kind) = detect_instance_kind(&canon) else { continue; };
+        if canon == cur_root {
+            // 当前运行实例本身也列出但标明，不作为源推荐
+        }
+        let is_current = canon == cur_root;
+        let pids = crate::migrate_monolith::processes_under(&canon);
+        let db = if canon.join("data/bot.db").exists() { canon.join("data/bot.db") } else if canon.join("data/acumen2.db").exists() { canon.join("data/acumen2.db") } else { canon.join("data/acumen.db") };
+        let db_mb = std::fs::metadata(&db).map(|m| m.len() / 1048576).unwrap_or(0);
+        let label = match kind {
+            "v1" => "早期旧版实例（单体 bot.db 与 config.toml）",
+            _ => "上一代插件包实例（packages.json）",
+        };
+        found.push(json!({
+            "path": canon.to_string_lossy(), "kind": kind, "label": label,
+            "is_current": is_current, "running": !pids.is_empty(), "pids_count": pids.len(),
+            "db_size_mb": db_mb, "has_config": canon.join("config.toml").exists(),
+        }));
+    }
+    Ok(Json(json!({"ok": true, "candidates": found})))
+}
+
+fn plan_kind_of_dir(from: &std::path::Path) -> bool {
+    from.join("state/packages.json").exists() || from.join("data/acumen.db").exists() || from.join("data/acumen2.db").exists()
+}
+
+async fn api_migrate_plan(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let from = body.get("from").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "需要 from 旧实例目录".into()))?;
+    let from_p = std::path::PathBuf::from(from).canonicalize().map_err(|e| (StatusCode::BAD_REQUEST, format!("找不到目录 {from}: {e}")))?;
+    let target_root = body.get("target_root").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+        .map(PathBuf::from).unwrap_or_else(|| {
+            let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+            PathBuf::from(home).join("acumen-v3-new")
+        });
+    if target_root.canonicalize().unwrap_or(target_root.clone()) == from_p {
+        return Err((StatusCode::BAD_REQUEST, "目标目录不能与旧实例目录相同".into()));
+    }
+    let inst = Instance::resolve(Some(&target_root.to_string_lossy())).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    inst.init().map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let is_v2 = plan_kind_of_dir(&from_p);
+    let kind_str = if is_v2 { "v2" } else { "v1" };
+    let plan = if is_v2 {
+        crate::migrate_packages::plan(&inst, &from_p).map_err(|e| (StatusCode::BAD_REQUEST, e))?
+    } else {
+        serde_json::to_value(crate::migrate_monolith::plan(&inst, &from_p).map_err(|e| (StatusCode::BAD_REQUEST, e))?).unwrap_or_default()
+    };
+    let plan_id = plan.get("plan_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let conflicts = plan.get("conflicts").and_then(Value::as_array).cloned().unwrap_or_default();
+    Ok(Json(json!({
+        "ok": true, "kind": kind_str, "is_v2": is_v2, "plan_id": plan_id,
+        "from": from_p.to_string_lossy(), "target_root": inst.root.to_string_lossy(),
+        "plan": plan, "conflicts": conflicts,
+    })))
+}
+
+async fn api_migrate_apply(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    if body.get("confirm").and_then(Value::as_str) != Some("开始迁移") {
+        return Err((StatusCode::CONFLICT, "confirmation text required: 开始迁移".into()));
+    }
+    let target_root = body.get("target_root").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "需要 target_root 目标实例目录".into()))?;
+    let plan_id = body.get("plan_id").and_then(Value::as_str).filter(|s| s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric()))
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "需要有效 plan_id".into()))?;
+    let inst = Instance::resolve(Some(target_root)).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let canon_target = inst.root.canonicalize().unwrap_or(inst.root.clone());
+    let canon_cur = st.app.instance.root.canonicalize().unwrap_or(st.app.instance.root.clone());
+    if canon_target == canon_cur {
+        return Err((StatusCode::BAD_REQUEST, "为保护正在运行的机器人，网页向导不会原地覆盖当前实例。请把数据迁移到一个新目录（预检与验证通过后，按指引一条命令切换服务），或使用命令行 acumen migrate。".into()));
+    }
+    let stop_old = body.get("stop_old").and_then(Value::as_bool).unwrap_or(false);
+    let inst_run = inst.clone();
+    let pid = plan_id.to_string();
+    let result = tokio::task::spawn_blocking(move || -> Result<(Value, Value, bool), String> {
+        let plan_path = inst_run.migration_dir().join("plans").join(format!("{pid}.json"));
+        let is_v2 = std::fs::read_to_string(&plan_path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.get("kind").and_then(Value::as_str).map(|s| s == "v2")).unwrap_or(false);
+        let rep = if is_v2 { crate::migrate_packages::apply(&inst_run, &pid, stop_old) } else { crate::migrate_monolith::apply(&inst_run, &pid, stop_old) }?;
+        let ver = if is_v2 { crate::migrate_packages::verify(&inst_run) } else { crate::migrate_monolith::verify(&inst_run) }?;
+        Ok((rep, ver, is_v2))
+    }).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("迁移任务异常: {e}")))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let _ = st.app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+        crate::db::SqlVal::Int(now_secs()), crate::db::SqlVal::Text("console".into()),
+        crate::db::SqlVal::Text("migrate.apply".into()),
+        crate::db::SqlVal::Text(json!({"target_root": canon_target.to_string_lossy(), "plan_id": plan_id}).to_string()),
+    ]);
+    Ok(Json(json!({"ok": result.1.get("ok").and_then(Value::as_bool).unwrap_or(false), "kind": if result.2 { "v2" } else { "v1" }, "apply": result.0, "verify": result.1})))
+}
+
+async fn api_migrate_rollback(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    if body.get("confirm").and_then(Value::as_str) != Some("确认回滚") {
+        return Err((StatusCode::CONFLICT, "confirmation text required: 确认回滚".into()));
+    }
+    let target_root = body.get("target_root").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "需要 target_root 目标实例目录".into()))?;
+    let inst = Instance::resolve(Some(target_root)).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let canon_target = inst.root.canonicalize().unwrap_or(inst.root.clone());
+    let canon_cur = st.app.instance.root.canonicalize().unwrap_or(st.app.instance.root.clone());
+    if canon_target == canon_cur {
+        return Err((StatusCode::BAD_REQUEST, "为保护运行中的实例，不能在线回滚当前实例自身；请在停服状态下用命令行 acumen migrate --rollback。".into()));
+    }
+    let force = body.get("force").and_then(Value::as_bool).unwrap_or(false);
+    let res = tokio::task::spawn_blocking(move || {
+        let is_v2 = inst.state_dir().join("migration2.json").exists();
+        if is_v2 { crate::migrate_packages::rollback(&inst, force) } else { crate::migrate_monolith::rollback(&inst, force) }
+    }).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(json!({"ok": true, "rollback": res})))
 }

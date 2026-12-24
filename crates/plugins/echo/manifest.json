@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "echo",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "display_name": "消息回显",
-  "summary": "收到 echo 指令后原样回显参数，验证插件安装、热替换与回执闭环",
+  "summary": "回显消息与配置，用来验证插件和收发链路是否正常",
   "tagline": "原样回显参数",
   "section": "system",
   "rank": 30,

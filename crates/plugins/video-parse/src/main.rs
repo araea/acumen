@@ -272,7 +272,7 @@ fn remember_landing(input: &Url, landing: &Url) {
 }
 
 fn env_base(key: &str) -> Option<String> {
-    std::env::var(key).ok().filter(|s| !s.trim().is_empty())
+    std::env::var(key).ok().or_else(|| key.strip_prefix("ACUMEN_").and_then(|s| std::env::var(format!("ACUMEN2_{s}")).ok())).filter(|s| !s.trim().is_empty())
 }
 
 fn override_origin(url: &Url, base: &str) -> Option<Url> {
@@ -310,9 +310,9 @@ async fn resolve(network: egress::Network, candidate: Candidate) -> AnyResult<Re
         };
         let original = url.clone();
         let base = match platform {
-            Platform::Bilibili => env_base("ACUMEN2_BILI_SHORT_BASE"),
-            Platform::Douyin => env_base("ACUMEN2_DOUYIN_BASE"),
-            Platform::Kuaishou => env_base("ACUMEN2_KUAISHOU_BASE"),
+            Platform::Bilibili => env_base("ACUMEN_BILI_SHORT_BASE"),
+            Platform::Douyin => env_base("ACUMEN_DOUYIN_BASE"),
+            Platform::Kuaishou => env_base("ACUMEN_KUAISHOU_BASE"),
             _ => None,
         };
         let fetch_url = base.as_deref().and_then(|b| override_origin(&original, b)).unwrap_or_else(|| original.clone());

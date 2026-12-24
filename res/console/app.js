@@ -1,0 +1,6253 @@
+(() => {
+  const $ = (sel) => document.querySelector(sel);
+  const params = new URLSearchParams(location.search);
+  const readCookie = (name) => { try { return document.cookie.split(';').map((x) => x.trim()).find((x) => x.startsWith(name + '='))?.slice(name.length + 1) || ''; } catch { return ''; } };
+  const urlToken = (params.get('t') || '').trim();
+  if (urlToken) localStorage.setItem('acumen_token', urlToken);
+  let token = urlToken || localStorage.getItem('acumen_token') || readCookie('acumen_token') || '';
+  if (urlToken) {
+    try {
+      const clean = new URLSearchParams(location.search);
+      clean.delete('t');
+      const qs = clean.toString();
+      history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+    } catch {}
+  }
+  const root = document.documentElement;
+  const qTab = params.get('tab');
+  const TAB_IDS = ['installed','available','updates','jobs','recovery','config','settings','logs','audit','migrate','backups','ambient','oai'];
+  const store = {
+    tab: TAB_IDS.includes(qTab) ? qTab : 'installed', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0,
+    doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', failedReceipts: null, failedError: '',
+    lastReconcile: '', tasks: null, tasksError: '', jobs: null, jobsError: '', jobsFilter: 'all', jobsSummary: null, panelSeq: 0,
+    focusReturn: null, drawerOpen: false,
+    settingsTab: 'general', settings: null, settingsForm: null, settingsInitial: '', settingsError: '', settingsBackup: null,
+    backups: null, backupsError: '', backupDetail: null, backupDetailError: '', backupsBusy: false,
+    logsData: null, logsError: '', logQuery: '', logLevel: '', logFile: '', logFollow: true, logsBusy: false,
+    auditData: null, auditError: '', auditQuery: '', auditBusy: false,
+    migrateData: null, migrateVerify: null, migrateError: '', migrateBusy: false,
+    sectionFilter: 'all', quickFilter: 'all', sorts: { installed: 'default', available: 'default', config: 'default' }, fieldErrors: {},
+    logStream: null, logStreamOn: false, powerConfirm: '', powerBusy: false,
+    ambientData: null, ambientError: '', ambientBusy: false, ambientTab: 'files',
+    oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false, oaiTab: 'providers', oaiRoom: null, oaiRoomLoading: false, oaiRoomError: '', oaiRoomEdit: null, oaiRoomOriginal: '', gallery: {}, galleryBusy: '', galleryProgress: '', photoReturn: null,
+    lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, chromeCache: {},
+    failedDismissed: [], confirmResolver: null, logStick: true, logFilterSig: '',
+  };
+  const FORM_TABS = ['config','settings','logs','audit','migrate','backups','ambient','oai'];
+  const cnTime = (value, ms = false) => { const n = Number(value || 0); if (!n) return '—'; const d = new Date(ms ? n : n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const monogram = (name, id) => {
+    const text = (name || id || '?').trim();
+    const first = Array.from(text)[0] || '?';
+    let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return '<div class="monogram c' + (h % 4) + '" aria-hidden="true">' + esc(first.toUpperCase()) + '</div>';
+  };
+  const verParts = (v) => String(v || '0').split('-')[0].split('.').map((x) => parseInt(x, 10) || 0);
+  const verCmp = (a, b) => { const x = verParts(a), y = verParts(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
+  const newer = (a, b) => verCmp(a, b) > 0;
+  const epochOf = (x) => Number((x && x.version_epoch) || 0);
+  const newerEntry = (entry, pkg) => {
+    const ea = epochOf(entry), eb = epochOf(pkg);
+    if (ea !== eb) return ea > eb;
+    return verCmp(entry && entry.version, pkg && pkg.version) > 0;
+  };
+  const SECTION_ORDER = ['ai', 'chat', 'media', 'group', 'feed', 'system', 'data'];
+  const SECTION_LABEL = { ai: 'AI', chat: '消息', media: '媒体', group: '群管', feed: '订阅', system: '系统', data: '数据' };
+  const SECTION_BY_ID = {
+    ai_news: 'feed', ambient: 'ai', anti_recall: 'chat', autoreply: 'chat', channel_info: 'system', echo: 'system',
+    essence: 'group', gif: 'media', gles: 'chat', group_title: 'group', help: 'system', image_split: 'media',
+    keyword_guard: 'chat', live_remind: 'feed', lurker: 'group', markdown: 'media', media: 'media', oai: 'ai',
+    qr_scan: 'media', recall: 'chat', repeater: 'chat', song: 'media', stats: 'chat', sticker: 'media',
+    video_parse: 'media', webshot: 'media', welcome: 'chat', wordcloud: 'data',
+  };
+  const PANEL_PLUGIN_IDS = new Set(['ai_news','ambient','anti_recall','autoreply','channel_info','essence','gles','group_title','keyword_guard','live_remind','lurker','oai','stats','sticker','welcome']);
+  const pluginSection = (p) => (p && p.section) || SECTION_BY_ID[p && p.id] || 'system';
+  const sectionLabel = (key) => SECTION_LABEL[key] || '其他';
+  const pluginHasPanels = (p) => ((p.panels || []).length > 0) || (p.panels === undefined && PANEL_PLUGIN_IDS.has(p.id));
+  const pluginHasErrors = (p) => (p.features || []).some((f) => (f.config_errors || []).length);
+  const pluginAllDisabled = (p) => (p.features || []).length > 0 && !(p.features || []).some((f) => f.enabled);
+  const pluginUpdatable = (p) => !!(store.data && updateEntries().some(({ pkg }) => pkg.id === p.id));
+  function catalogSection(e) { return (e && e.section) || SECTION_BY_ID[e && e.id] || 'system'; }
+  function catalogPanelsCount(e) { return e && typeof e.panel_count === 'number' ? e.panel_count : (PANEL_PLUGIN_IDS.has(e && e.id) ? 1 : 0); }
+  const fmtSize = (n) => { n = Number(n || 0); if (n > 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n > 1024) return (n / 1024).toFixed(0) + ' KB'; return n + ' B'; };
+  const fmtUptime = (s) => { s = Number(s || 0); if (s < 60) return s + ' 秒'; if (s < 3600) return Math.floor(s / 60) + ' 分钟'; if (s < 86400) return Math.floor(s / 3600) + ' 小时 ' + Math.floor((s % 3600) / 60) + ' 分'; return Math.floor(s / 86400) + ' 天 ' + Math.floor((s % 86400) / 3600) + ' 小时'; };
+  const fmtWhen = (sec) => { const n = Number(sec || 0); if (!n) return '—'; if (n <= 1) return '即将运行'; const d = new Date(n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }); };
+  const fmtEvery = (sec) => { let s = Number(sec || 0); if (!s) return '—'; if (s < 60) return '每 ' + s + ' 秒'; if (s < 3600) return '每 ' + (Math.round(s / 60 * 10) / 10) + ' 分钟'; if (s < 86400) return '每 ' + (Math.round(s / 3600 * 10) / 10) + ' 小时'; return '每 ' + (Math.round(s / 86400 * 10) / 10) + ' 天'; };
+
+  function themePreference() { return localStorage.getItem('acumen_theme') || 'system'; }
+  function applyFontScale(scale) {
+    const value = scale || localStorage.getItem('acumen_font') || 'standard';
+    localStorage.setItem('acumen_font', value);
+    const map = { standard: '', large: '17.5px', xlarge: '19px' };
+    document.documentElement.style.fontSize = map[value] || '';
+  }
+  function setThemeButton(dark) {
+    const btn = $('#btn-theme');
+    const use = $('#theme-use');
+    if (use) use.setAttribute('href', dark ? '#i-sun' : '#i-moon');
+    if (btn) {
+      btn.setAttribute('aria-label', dark ? '切换到浅色' : '切换到深色');
+      btn.title = dark ? '切换到浅色' : '切换到深色';
+    }
+  }
+  function applyTheme() {
+    const qTheme = params.get('theme');
+    if (qTheme === 'dark' || qTheme === 'light') localStorage.setItem('acumen_theme', qTheme);
+    const pref = themePreference();
+    const dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+    root.dataset.theme = dark ? 'dark' : 'light';
+    setThemeButton(dark);
+    applyFontScale();
+  }
+  applyTheme();
+
+  const splitList = (text) => String(text || '').split(/[\n,，;；]+/).map((x) => x.trim()).filter(Boolean);
+  const uniq = (list) => { const out = []; for (const x of list) if (x && !out.includes(x)) out.push(x); return out; };
+  const pretty = (v) => { try { return JSON.stringify(v, null, 2); } catch { return String(v ?? ''); } };
+  const lines = (list) => (list || []).join('\n');
+  const setText = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
+  const setHidden = (el, hidden) => { if (el && el.hidden !== hidden) el.hidden = hidden; };
+  const setCls = (el, name, on) => { if (el && el.classList.contains(name) !== on) el.classList.toggle(name, on); };
+  function renderDrawerFoot() {
+    const foot = $('#drawer-foot');
+    if (!foot) return;
+    const d = store.data;
+    if (!d) { if (store.chromeCache.drawer !== 'offline') { store.chromeCache.drawer = 'offline'; foot.innerHTML = '尚未连接宿主'; } return; }
+    const conns = (d.satori && d.satori.connections) || [];
+    const online = conns.filter((c) => c.online && c.events_live).length;
+       const html = '<b>知微 v' + esc(d.host.version) + '</b><span>' + (online || 0) + '/' + conns.length + ' 个 Satori 连接在线 · ' + esc(d.plugins.length) + ' 个插件</span><span>' + esc(d.host.instance_root || '') + '</span>';
+    if (store.chromeCache.drawer === html) return;
+    store.chromeCache.drawer = html; foot.innerHTML = html;
+  }
+  function updateDrawerActive() {
+    document.querySelectorAll('.drawer-link').forEach((b) => b.classList.toggle('active', b.dataset.nav === store.tab));
+    const menu = $('#btn-menu'); if (menu) menu.setAttribute('aria-expanded', store.drawerOpen ? 'true' : 'false');
+  }
+  function openDrawer() {
+    const drawer = $('#nav-drawer'), scrim = $('#drawer-scrim');
+    if (!drawer || !drawer.hidden) return;
+    drawer.hidden = false; scrim.hidden = false; store.drawerOpen = true; updateDrawerActive(); renderDrawerFoot();
+    const active = drawer.querySelector('.drawer-link.active') || drawer.querySelector('.drawer-link');
+    if (active) { try { active.focus({ preventScroll: true }); } catch {} }
+  }
+  function closeDrawer(restoreFocus = true) {
+    const drawer = $('#nav-drawer'), scrim = $('#drawer-scrim');
+    if (!drawer || drawer.hidden) return;
+    drawer.hidden = true; scrim.hidden = true; store.drawerOpen = false; updateDrawerActive();
+    if (restoreFocus) { const menu = $('#btn-menu'); if (menu) { try { menu.focus({ preventScroll: true }); } catch {} } }
+  }
+  function toast(message, isError = false) {
+    const el = $('#toast');
+    if (el.textContent !== message) el.textContent = message;
+    el.className = 'toast show' + (isError ? ' err' : '');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => { el.className = 'toast' + (isError ? ' err' : ''); }, isError ? 5200 : 2600);
+  }
+  function confirmDialog({ title, body, confirmLabel = '确认', cancelLabel = '取消', danger = false } = {}) {
+    return new Promise((resolve) => {
+      const dialog = $('#confirm-dialog'), scrim = $('#confirm-scrim');
+      if (!dialog || !scrim) { resolve(true); return; }
+      if (store.confirmResolver) { const prev = store.confirmResolver; store.confirmResolver = null; prev(false); }
+      store.confirmResolver = resolve;
+      $('#confirm-title').textContent = title || '确认操作';
+      $('#confirm-body').textContent = body || '';
+      const ok = $('#confirm-ok'), cancel = $('#confirm-cancel');
+      ok.textContent = confirmLabel;
+      cancel.textContent = cancelLabel;
+      ok.className = 'tonal-btn ' + (danger ? 'danger' : 'primary');
+      scrim.hidden = false; dialog.hidden = false;
+      void dialog.offsetHeight;
+      scrim.classList.add('show'); dialog.classList.add('open');
+      setTimeout(() => { try { (danger ? cancel : ok).focus({ preventScroll: true }); } catch {} }, 40);
+    });
+  }
+  function settleConfirm(value) {
+    const dialog = $('#confirm-dialog'), scrim = $('#confirm-scrim');
+    if (!store.confirmResolver) return;
+    const resolve = store.confirmResolver; store.confirmResolver = null;
+    if (dialog) dialog.classList.remove('open');
+    if (scrim) scrim.classList.remove('show');
+    setTimeout(() => { if (!store.confirmResolver) { if (dialog) dialog.hidden = true; if (scrim) scrim.hidden = true; } }, 240);
+    resolve(value);
+  }
+  $('#confirm-ok').addEventListener('click', () => settleConfirm(true));
+  $('#confirm-cancel').addEventListener('click', () => settleConfirm(false));
+  $('#confirm-scrim').addEventListener('click', () => settleConfirm(false));
+  function setBusy(delta) {
+    store.busy = Math.max(0, store.busy + delta);
+    $('#busy').hidden = store.busy === 0;
+  }
+  async function api(path, options = {}) {
+    const sep = path.includes('?') ? '&' : '?';
+    const url = token ? (path + sep + 't=' + encodeURIComponent(token)) : path;
+    const init = { method: options.method || 'GET', headers: {} };
+    if (options.body !== undefined) {
+      if (typeof options.body === 'string' || options.raw) {
+        init.body = options.body;
+        init.headers['content-type'] = options.contentType || 'application/json';
+      } else {
+        init.body = JSON.stringify(options.body);
+        init.headers['content-type'] = 'application/json';
+      }
+    }
+    if (options.method && options.method !== 'GET') init.headers['x-acumen-token'] = token;
+    const res = await fetch(url, init);
+    const text = await res.text();
+    if (!res.ok) throw new Error(text || ('HTTP ' + res.status));
+    try { return JSON.parse(text); } catch { return { ok: true, raw: text }; }
+  }
+  function renderTopStatus() {
+    const d = store.data;
+    const el = $('#host-status');
+    const dot = $('#conn-dot');
+    if (!d) {
+      el.textContent = token ? '宿主未连接' : '缺少访问口令（用控制台 URL 打开）';
+      if (dot) dot.dataset.state = token ? 'error' : '';
+      return;
+    }
+    const conns = (d.satori && d.satori.connections) || [];
+    const online = conns.filter((c) => c.online && c.events_live).length;
+    const statusText = 'v' + d.host.version + ' · ' + (online ? online + ' 在线' : '等待连接');
+    if (el.textContent !== statusText) el.textContent = statusText;
+    const titleText = '实例目录：' + (d.host.instance_root || '');
+    if (el.title !== titleText) el.title = titleText;
+    if (dot && dot.dataset.state !== (online ? 'online' : 'offline')) dot.dataset.state = online ? 'online' : 'offline';
+  }
+  function updateBadges() {
+    const d = store.data; if (!d) return;
+    const installed = d.plugins.length;
+    const bi = $('#badge-installed'); setText(bi, String(installed)); setCls(bi, 'show', installed > 0);
+    const updates = updateEntries().length;
+    const bu = $('#badge-updates'); setText(bu, String(updates)); setCls(bu, 'show', updates > 0);
+    const unresolved = Number((d.receipts_summary && d.receipts_summary.unresolved) || 0);
+    const bun = $('#badge-unresolved');
+    if (bun) {
+      setText(bun, unresolved ? '未决 ' + unresolved : '');
+      bun.title = unresolved ? unresolved + ' 条未决回执' : '';
+      bun.setAttribute('aria-label', unresolved ? '未决回执 ' + unresolved + ' 条' : '无未决回执');
+      setHidden(bun, unresolved === 0);
+    }
+    const bj = $('#badge-jobs');
+    if (bj) {
+      const counts = (d.jobs && d.jobs.counts) || {};
+      const activeJobs = Number(counts.queued || 0) + Number(counts.running || 0);
+      setText(bj, String(activeJobs)); setCls(bj, 'show', activeJobs > 0);
+    }
+    const failed = Number((d.receipts_summary && d.receipts_summary.failed) || 0);
+    const bf = $('#badge-failed');
+    if (bf) {
+      setText(bf, failed ? '失败 ' + failed : '');
+      bf.title = failed ? failed + ' 条对账失败回执（可在恢复页忽略历史失败）' : '';
+      bf.setAttribute('aria-label', failed ? '对账失败回执 ' + failed + ' 条' : '无对账失败回执');
+      setCls(bf, 'err-badge', failed > 0);
+      setHidden(bf, failed === 0);
+    }
+  }
+  function updateEntries() {
+    const d = store.data; if (!d) return [];
+    const result = [];
+    for (const entry of d.catalog || []) {
+      const pkg = d.plugins.find((p) => p.id === entry.id || (p.features || []).some((f) => f.id === entry.id));
+      if (pkg && newerEntry(entry, pkg)) result.push({ entry, pkg });
+    }
+    return result;
+  }
+  function featureStatus(f) {
+    const bits = [];
+    bits.push('<span class="chip ' + (f.enabled ? 'on' : 'outline') + '">' + (f.enabled ? '已启用' : '已停用') + '</span>');
+    bits.push('<span class="chip ' + (f.running ? 'ok' : 'outline') + '"><span class="dot"></span>' + (f.running ? '运行中' : '休眠待命') + '</span>');
+    if ((f.config_errors || []).length) bits.push('<span class="chip err">配置有误</span>');
+    return bits.join('');
+  }
+  function matchesText(hay, query) {
+    if (!query) return true;
+    const q = query.toLowerCase().trim();
+    if (!q) return true;
+    return String(hay || '').toLowerCase().includes(q);
+  }
+  function pluginSearchText(p) {
+    return [p.id, p.display_name, p.summary, p.tagline, (p.keywords || []).join(' '), p.help_text, (p.commands || []).map((c) => c.name + ' ' + (c.aliases || []).join(' ')).join(' ')].join(' ');
+  }
+  function pluginListSort(tab, items) {
+    const sort = (store.sorts && store.sorts[tab]) || 'default';
+    const rankCmp = (a, b) => ((a.rank ?? 50) - (b.rank ?? 50)) || String(a.display_name || a.id).localeCompare(String(b.display_name || b.id), 'zh');
+    const byName = (a, b) => String(a.display_name || a.id).localeCompare(String(b.display_name || b.id), 'zh');
+    const tables = {
+      installed: {
+        default: rankCmp,
+        name: byName,
+        status: (a, b) => (Number(pluginHasErrors(a)) - Number(pluginHasErrors(b))) || (Number(pluginAllDisabled(a)) - Number(pluginAllDisabled(b))) || rankCmp(a, b),
+        recent: (a, b) => (Number(b.installed_at || 0) - Number(a.installed_at || 0)) || rankCmp(a, b),
+      },
+      available: {
+        default: rankCmp,
+        name: byName,
+        size: (a, b) => Number(b.size || 0) - Number(a.size || 0),
+      },
+      config: {
+        default: rankCmp,
+        name: byName,
+        fields: (a, b) => ((b.config_schema || []).length - (a.config_schema || []).length) || rankCmp(a, b),
+      },
+    };
+    const cmp = tables[tab] || { default: rankCmp };
+    return items.slice().sort(cmp[sort] || cmp.default || rankCmp);
+  }
+  function pluginFilterState(tab) {
+    const allowedSections = ['all', ...SECTION_ORDER];
+    const section = allowedSections.includes(store.sectionFilter) ? store.sectionFilter : 'all';
+    if (store.sectionFilter !== section) store.sectionFilter = section;
+    return { section, quick: store.quickFilter || 'all' };
+  }
+  function filterBarHtml(tab, total, sectionCounts, quickDefs, shown, sortOptions) {
+    const { section } = pluginFilterState(tab);
+    if (!quickDefs.some((d) => d.key === store.quickFilter)) store.quickFilter = 'all';
+    const quick = store.quickFilter;
+    const sort = (store.sorts && store.sorts[tab]) || 'default';
+    const sectionBtns = [['all', '全部', total], ...SECTION_ORDER.filter((k) => sectionCounts[k]).map((k) => [k, sectionLabel(k), sectionCounts[k]])].map(([key, label, count]) =>
+      '<button class="filter-chip' + (section === key ? ' active' : '') + '" type="button" role="tab" aria-selected="' + (section === key) + '" data-action="section-filter" data-section="' + key + '">' + esc(label) + '<span class="filter-count">' + count + '</span></button>').join('');
+    const quickBtns = quickDefs.map((d) =>
+      '<button class="quick-chip' + (d.tone && d.count > 0 ? ' tone-' + d.tone : '') + (quick === d.key ? ' active' : '') + '" type="button" aria-pressed="' + (quick === d.key) + '" data-action="quick-filter" data-quick="' + d.key + '">' + esc(d.label) + '<span class="filter-count">' + d.count + '</span></button>').join('');
+    const sortOpts = sortOptions.map(([value, label]) => '<option value="' + value + '"' + (sort === value ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
+    const active = section !== 'all' || quick !== 'all' || !!String(store.query || '').trim();
+    return '<div class="filter-panel">' +
+      '<div class="filter-scroll" role="tablist" aria-label="按分类筛选">' + sectionBtns + '</div>' +
+      '<div class="filter-quick-row"><div class="filter-quick" role="group" aria-label="快捷筛选">' + quickBtns + '</div>' +
+      '<label class="sort-control"><span>排序</span><select class="sort-select" id="plugin-sort" data-sort-tab="' + tab + '" aria-label="排序方式">' + sortOpts + '</select></label></div>' +
+      (active ? '<div class="filter-meta"><span>显示 ' + shown + ' 项</span><button class="filter-clear" type="button" data-action="clear-filters">清除筛选</button></div>' : '') + '</div>';
+  }
+  function sectionCountsFor(items, sectionOf) {
+    const counts = {};
+    for (const item of items) { const s = sectionOf(item); counts[s] = (counts[s] || 0) + 1; }
+    return counts;
+  }
+  function renderInstalled() {
+    const d = store.data;
+    const all = d.plugins || [];
+    if (!all.length) {
+      return '<div class="page"><div class="empty"><strong>还没有安装功能</strong>去「可获取」安装第一个签名原生插件，或从本机导入 .apkg 离线包。</div></div>';
+    }
+    const updateIds = new Set(updateEntries().map(({ pkg }) => pkg.id));
+    const quickTests = {
+      all: () => true,
+      errors: pluginHasErrors,
+      disabled: pluginAllDisabled,
+      panels: pluginHasPanels,
+      updates: (p) => updateIds.has(p.id),
+    };
+    const quickDefs = [
+      { key: 'all', label: '全部', count: all.length },
+      { key: 'errors', label: '配置错误', tone: 'err', count: all.filter(pluginHasErrors).length },
+      { key: 'disabled', label: '已停用', tone: 'warn', count: all.filter(pluginAllDisabled).length },
+      { key: 'panels', label: '有面板', count: all.filter(pluginHasPanels).length },
+      { key: 'updates', label: '可更新', tone: 'on', count: updateIds.size },
+    ];
+    const { section, quick } = pluginFilterState('installed');
+    const activeQuick = quickTests[quick] ? quick : 'all';
+    const filtered = all.filter((p) => {
+      if (section !== 'all' && pluginSection(p) !== section) return false;
+      if (!quickTests[activeQuick](p)) return false;
+      return matchesText(pluginSearchText(p) + ' ' + sectionLabel(pluginSection(p)), store.query);
+    });
+    const list = pluginListSort('installed', filtered);
+    const workers = (d.workers || []).filter((w) => w.alive).length;
+    const conns = (d.satori && d.satori.connections) || [];
+    const onlineConns = conns.filter((c) => c.online && c.events_live).length;
+    const jobCounts = (d.jobs && d.jobs.counts) || {};
+    const activeJobs = Number(jobCounts.queued || 0) + Number(jobCounts.running || 0);
+    const overview = '<div class="card overview-card"><div class="metric-grid" style="margin:0">' +
+      '<div class="metric-tile"><b>' + all.length + '</b><span>已安装插件</span></div>' +
+      '<div class="metric-tile"><b>' + workers + '</b><span>常驻进程</span></div>' +
+      '<div class="metric-tile"><b>' + activeJobs + '</b><span>进行中任务</span></div>' +
+      '<div class="metric-tile"><b>' + onlineConns + '/' + conns.length + '</b><span>连接在线</span></div></div></div>';
+    const cards = list.map((p) => {
+      const feats = (p.features || []).map(featureStatus).join('');
+      const hasConfig = (p.config_schema || []).length > 0;
+      const panels = p.panels || [];
+      const up = updateIds.has(p.id);
+      const quickActions = (hasConfig ? '<button class="mini-btn" data-action="open-plugin-config" data-id="' + esc(p.id) + '" aria-label="配置 ' + esc(p.display_name) + '">配置</button>' : '') + (p.id === 'ambient' ? '<button class="mini-btn" data-action="go-ambient">角色与记录</button>' : p.id === 'oai' ? '<button class="mini-btn" data-action="go-oai">AI 供应商</button>' : (panels.length === 1 ? '<button class="mini-btn" data-action="open-panel" data-id="' + esc(p.id) + '" data-panel="' + esc(panels[0].id) + '" aria-label="打开 ' + esc(panels[0].title || p.display_name) + ' 面板">面板</button>' : (panels.length > 1 ? '<button class="mini-btn" data-action="open-plugin" data-id="' + esc(p.id) + '" aria-label="查看 ' + esc(p.display_name) + ' 的 ' + panels.length + ' 个面板">面板</button>' : '')));
+      return '<article class="card tappable plugin-card" data-action="open-plugin" data-id="' + esc(p.id) + '" role="button" tabindex="0">' +
+        '<div class="card-row">' + monogram(p.display_name, p.id) +
+        '<div class="card-main"><h3 class="card-title">' + esc(p.display_name) + '<span class="chip outline">v' + esc(p.version) + '</span><span class="chip section-chip">' + esc(sectionLabel(pluginSection(p))) + '</span>' +
+        (p.pinned ? '<span class="chip warn">已锁版</span>' : '') + (up ? '<span class="chip warn">可更新</span>' : '') + '</h3>' +
+        '<p class="card-sub">' + esc(p.tagline || p.summary) + '</p>' +
+        '<div class="card-meta">' + feats + '</div>' +
+        (quickActions ? '<div class="card-actions">' + quickActions + '</div>' : '') +
+        '</div></div></article>';
+    }).join('');
+    const empty = (list.length ? cards : '<div class="empty"><strong>没有匹配的插件</strong>调整筛选条件，或清除筛选查看全部 ' + all.length + ' 个插件。</div>');
+    return '<div class="page">' + overview +
+      '<div class="section-head"><h2>已安装</h2></div>' +
+      filterBarHtml('installed', all.length, sectionCountsFor(all, pluginSection), quickDefs, list.length,
+        [['default', '默认排序'], ['name', '按名称'], ['status', '问题优先'], ['recent', '最近安装']]) +
+      '<div class="grid">' + empty + '</div></div>';
+  }
+  function installedForEntry(entry) {
+    const d = store.data;
+    return d.plugins.find((p) => p.id === entry.id || (p.features || []).some((f) => f.id === entry.id));
+  }
+  function renderAvailable() {
+    const d = store.data;
+    const all = d.catalog || [];
+    const rowsData = all.map((e) => {
+      const pkg = installedForEntry(e);
+      const installed = !!pkg;
+      const canUpdate = installed && newerEntry(e, pkg);
+      return { e, pkg, installed, canUpdate };
+    });
+    const quickTests = {
+      all: () => true,
+      not_installed: (r) => !r.installed,
+      updates: (r) => r.installed && r.canUpdate,
+      panels: (r) => catalogPanelsCount(r.e) > 0,
+    };
+    const quickDefs = [
+      { key: 'all', label: '全部', count: rowsData.length },
+      { key: 'not_installed', label: '未安装', count: rowsData.filter(quickTests.not_installed).length },
+      { key: 'updates', label: '可更新', tone: 'on', count: rowsData.filter(quickTests.updates).length },
+      { key: 'panels', label: '有面板', count: rowsData.filter(quickTests.panels).length },
+    ];
+    const { section, quick } = pluginFilterState('available');
+    const activeQuick = quickTests[quick] ? quick : 'all';
+    const filtered = rowsData.filter((r) => {
+      const e = r.e;
+      if (section !== 'all' && catalogSection(e) !== section) return false;
+      if (!quickTests[activeQuick](r)) return false;
+      return matchesText([e.id, e.display_name, e.summary, e.tagline, (e.features || []).join(' '), sectionLabel(catalogSection(e))].join(' '), store.query);
+    });
+    const sorted = pluginListSort('available', filtered.map((r) => Object.assign({}, r.e, { _row: r }))).map((x) => x._row);
+    const rows = sorted.map(({ e, pkg, installed, canUpdate }) => {
+      const actionLabel = installed ? (canUpdate ? '可更新' : '已安装') : '查看并安装';
+      const badge = installed
+        ? '<span class="chip ' + (canUpdate ? 'warn' : 'ok') + '">' + (canUpdate ? '有新版本 v' + esc(e.version) : '已安装 v' + esc(pkg.version)) + '</span>'
+        : '<span class="chip on">可获取 v' + esc(e.version) + '</span>';
+      return '<article class="card"><div class="card-row">' + monogram(e.display_name, e.id) +
+        '<div class="card-main"><h3 class="card-title">' + esc(e.display_name || e.id) + badge + '<span class="chip section-chip">' + esc(sectionLabel(catalogSection(e))) + '</span></h3>' +
+        '<p class="card-sub">' + esc(e.summary || e.tagline || '') + '</p>' +
+        '<div class="card-meta"><span class="chip">' + fmtSize(e.size) + '</span>' + (catalogPanelsCount(e) ? '<span class="chip">有面板</span>' : '') + ((e.features || []).length > 1 ? '<span class="chip">共包 ' + esc(e.features.length) + ' 项功能</span>' : '') + '</div>' +
+        '<div class="card-actions"><button class="mini-btn ' + (installed && !canUpdate ? '' : 'primary') + '" data-action="install-from-repo" data-id="' + esc(e.id) + '" ' + (installed && !canUpdate ? 'disabled' : '') + '>' + actionLabel + '</button>' +
+        '<button class="mini-btn" data-action="show-catalog-detail" data-id="' + esc(e.id) + '">详情</button></div>' +
+        '</div></div></article>';
+    }).join('');
+    const note = all.length ? '' : '<div class="empty"><strong>更新目录为空</strong>在「更新」页配置 TUF 仓库并点检查更新，随后可获取的功能会出现在这里。</div>';
+    return '<div class="page"><div class="section-head"><h2>可获取</h2></div>' +
+      (all.length ? filterBarHtml('available', all.length, sectionCountsFor(all, catalogSection), quickDefs, sorted.length, [['default', '默认排序'], ['name', '按名称'], ['size', '按体积']]) : '') +
+      note + '<div class="grid">' + (rows || (all.length ? '<div class="empty"><strong>没有匹配的插件</strong>调整筛选条件，或清除筛选查看全部 ' + all.length + ' 项。</div>' : '')) + '</div></div>';
+  }
+  function renderUpdates() {
+    const d = store.data;
+    const u = d.update || {};
+    const entries = updateEntries().filter(({ entry, pkg }) => matchesText(pluginSearchText(pkg) + entry.summary, store.query));
+    const repoText = (u.repositories && u.repositories.length) ? u.repositories.join(' · ') : '未配置（可在 CLI 用 update settings --repo 或 console 设置）';
+    const list = entries.map(({ entry, pkg }) => {
+      const epochJump = epochOf(entry) !== epochOf(pkg);
+      const major = !epochJump && verParts(entry.version)[0] !== verParts(pkg.version)[0];
+      const oldPerms = pkg.permissions || [];
+      const added = (entry.permissions || []).filter((p) => !oldPerms.includes(p));
+      return '<article class="card"><div class="card-row">' + monogram(pkg.display_name, pkg.id) +
+        '<div class="card-main"><h3 class="card-title">' + esc(pkg.display_name) + '<span class="chip ok">v' + esc(pkg.version) + '</span><span class="chip warn">→ v' + esc(entry.version) + '</span>' + (epochJump ? '<span class="chip on">代次 e' + esc(epochOf(entry)) + '</span>' : '') + (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') + '</h3>' +
+        '<p class="card-sub">' + esc(entry.summary || pkg.summary) + '</p>' +
+        '<div class="card-meta">' + (epochJump ? '<span class="chip on">版本代次提升</span>' : major ? '<span class="chip err">跨主版本</span>' : '<span class="chip">兼容主版本</span>') +
+        (added.length ? '<span class="chip warn">新增权限：' + esc(added.join('、')) + '</span>' : '<span class="chip">权限不变</span>') +
+        '<span class="chip">' + fmtSize(entry.size) + '</span></div>' +
+        '<div class="card-actions"><button class="mini-btn primary" data-action="update-one" data-id="' + esc(pkg.id) + '" ' + (pkg.pinned ? 'disabled' : '') + '>更新到此版本</button>' +
+        '<button class="mini-btn" data-action="toggle-lock" data-id="' + esc(pkg.id) + '" data-pinned="' + (pkg.pinned ? '0' : '1') + '">' + (pkg.pinned ? '解除锁版' : '锁住当前版') + '</button></div>' +
+        '</div></div></article>';
+    }).join('');
+    const autoToggle = '<label class="switch"><input type="checkbox" data-action="toggle-auto" ' + (u.auto ? 'checked' : '') + ' aria-label="自动更新"><span class="track"></span><span class="thumb"></span></label>';
+    return '<div class="page"><div class="hero-card update-hero"><div class="hero-head"><div><h2>更新与版本</h2><p class="card-sub">先发不可变包再切索引；离线与坏更新不影响已装版本</p></div><span class="chip outline">当前 v' + esc(d.host.version) + '</span></div>' +
+      '<div class="meta"><div><span>通道</span><b>' + esc(u.channel || 'stable') + '</b></div><div><span>维护窗口</span><b>' + esc((u.window_start || '') + ' – ' + (u.window_end || '')) + '</b></div><div class="meta-wide"><span>更新源</span><b>' + esc(repoText) + '</b></div></div>' +
+      '<div class="detail-actions" style="margin-bottom:0"><button class="tonal-btn primary" data-action="update-check">检查更新</button><button class="tonal-btn outline" data-action="update-all">应用兼容更新</button></div></div>' +
+      '<div class="card"><div class="switch-row"><div><div class="label">自动更新</div><div class="hint">仅在维护窗口内更新兼容版本；增权与跨主版本会停在列表等你确认</div></div>' + autoToggle + '</div></div>' +
+      '<div class="section-head"><h2>可用更新</h2><span>' + entries.length + ' 项</span></div>' +
+      (list || '<div class="empty"><strong>暂无可用更新</strong>点击「检查更新」拉取最新签名元数据。</div>') + '</div>';
+  }
+  async function loadRecoveryData() {
+    try {
+      const [r, f, t] = await Promise.all([
+        api('/api/receipts?status=unknown&limit=50').catch((e) => ({ __error: e.message || String(e) })),
+        api('/api/receipts?status=failed&limit=30&include_dismissed=1').catch((e) => ({ __error: e.message || String(e) })),
+        api('/api/tasks').catch((e) => ({ __error: e.message || String(e) })),
+      ]);
+      if (r && r.__error) { store.receiptsError = r.__error; } else { store.receipts = (r && r.receipts) || []; store.receiptsError = ''; }
+      if (f && f.__error) { store.failedError = f.__error; } else { const all = (f && f.receipts) || []; store.failedReceipts = all.filter((r) => !(Number(r.dismissed_at || 0) > 0)); store.failedDismissed = all.filter((r) => Number(r.dismissed_at || 0) > 0); store.failedError = ''; }
+      if (t && t.__error) { store.tasksError = t.__error; } else { store.tasks = (t && t.tasks) || []; store.tasksError = ''; }
+    } catch (e) {
+      store.receiptsError = e.message || String(e);
+      store.failedError = e.message || String(e);
+      store.tasksError = e.message || String(e);
+    }
+  }
+  function receiptCard(r, failedMode, dismissedMode = false) {
+    const id = r.receipt_id || '';
+    const status = dismissedMode ? '已忽略' : (r.status || (failedMode ? 'failed' : 'unknown'));
+    const channel = [r.platform, r.login_id || r.channel_id || ''].filter(Boolean).join(' · ') || '—';
+    const detail = r.detail || '—';
+    const ids = (r.message_ids || []).join('、');
+    const btn = dismissedMode ? '' : failedMode
+      ? '<button class="mini-btn primary" data-action="receipt-retry" data-id="' + esc(id) + '" aria-label="重试对账 ' + esc(id) + '">重试对账</button><button class="mini-btn" data-action="receipt-dismiss" data-id="' + esc(id) + '" aria-label="忽略失败回执 ' + esc(id) + '">忽略</button>'
+      : '<button class="mini-btn primary" data-action="receipt-reconcile" data-id="' + esc(id) + '" aria-label="对账回执 ' + esc(id) + '">对账</button>';
+    return '<article class="card"><div class="rec-head"><span class="chip ' + (dismissedMode ? 'outline' : failedMode ? 'err' : 'warn') + '">' + esc(status) + '</span><span class="rec-channel">' + esc(channel) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
+      '<p class="rec-detail">详情：' + esc(detail) + '</p>' +
+      '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span>' + (r.op_id ? '<span class="chip wrap">操作 ' + esc(r.op_id) + '</span>' : '') + (ids ? '<span class="chip">消息 ' + esc(ids) + '</span>' : '') + '<span class="chip">尝试 ' + esc(r.reconcile_attempts || 0) + ' 次</span></div>' +
+      (btn ? '<div class="card-actions">' + btn + '</div>' : '') + '</article>';
+  }
+  function renderReceipts() {
+    if (store.receipts === null) return '<div class="empty compact">正在读取回执…</div>';
+    if (store.receiptsError) return '<div class="empty compact"><strong>读取回执失败</strong>' + esc(store.receiptsError) + '</div>';
+    if (!store.receipts.length) return '<div class="empty compact">当前没有未决回执</div>';
+    return '<div class="grid">' + store.receipts.map((r) => receiptCard(r, false)).join('') + '</div>';
+  }
+  function renderFailedReceipts() {
+    if (store.failedReceipts === null) return '<div class="empty compact">正在读取失败回执…</div>';
+    if (store.failedError) return '<div class="empty compact"><strong>读取失败回执出错</strong>' + esc(store.failedError) + '</div>';
+    const active = store.failedReceipts.length
+      ? '<div class="grid">' + store.failedReceipts.map((r) => receiptCard(r, true)).join('') + '</div>'
+      : '<div class="empty compact">没有待处理的对账失败回执</div>';
+    const dismissed = (store.failedDismissed || []).length
+      ? '<details class="dismissed-history"><summary>已忽略的历史失败 ' + store.failedDismissed.length + ' 条</summary><div class="grid" style="margin-top:8px">' + store.failedDismissed.map((r) => receiptCard(r, true, true)).join('') + '</div></details>'
+      : '';
+    return active + dismissed;
+  }
+  function renderTasks() {
+    if (store.tasks === null) return '<div class="empty compact">正在读取定时任务…</div>';
+    if (store.tasksError) return '<div class="empty compact"><strong>读取定时任务失败</strong>' + esc(store.tasksError) + '</div>';
+    const rows = store.tasks;
+    if (!rows.length) return '<div class="empty compact">暂无定时任务</div>';
+    return '<div class="grid">' + rows.map((t) => {
+      const id = t.id || '';
+      const active = !!t.active;
+      const failures = Number(t.failures || 0);
+      return '<article class="card"><div class="rec-head"><span class="chip ' + (active ? 'ok' : 'outline') + '">' + (active ? '已启用' : '已停用') + '</span><b class="rec-channel">' + esc(t.feature || '—') + '</b></div>' +
+        '<div class="card-meta"><span class="chip outline wrap" title="任务 ID">' + esc(id) + '</span><span class="chip">间隔 ' + esc(fmtEvery(t.every_seconds)) + '</span><span class="chip">下次 ' + esc(fmtWhen(t.next_run)) + '</span><span class="chip ' + (failures ? 'err' : '') + '">失败 ' + esc(failures) + ' 次</span></div>' +
+        ((t.last_error || '') ? '<div class="task-error">最近错误：' + esc(t.last_error) + '</div>' : '') +
+        '<div class="card-actions"><button class="mini-btn primary" data-action="task-run" data-id="' + esc(id) + '" aria-label="立即运行任务 ' + esc(id) + '">立即运行</button>' +
+        '<button class="mini-btn" data-action="task-cancel" data-id="' + esc(id) + '" aria-label="停用任务 ' + esc(id) + '" ' + (active ? '' : 'disabled') + '>停用</button></div></article>';
+    }).join('') + '</div>';
+  }
+  async function loadJobsData() {
+    try {
+      const res = await api('/api/jobs?limit=120');
+      store.jobs = (res && res.jobs) || [];
+      store.jobsSummary = (res && res.summary) || null;
+      store.jobsError = '';
+    } catch (e) {
+      store.jobsError = e.message || String(e);
+    }
+  }
+  function jobStatusClass(status) {
+    if (status === 'done') return 'ok';
+    if (status === 'failed') return 'err';
+    if (status === 'expired') return 'warn';
+    if (status === 'running' || status === 'queued') return 'on';
+    return 'outline';
+  }
+  function fmtJobTime(ms) {
+    const n = Number(ms || 0);
+    if (!n) return '—';
+    const d = new Date(n);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  }
+  function renderJobs() {
+    if (store.jobsError) return '<div class="page"><div class="empty"><strong>读取后台任务失败</strong>' + esc(store.jobsError) + '</div></div>';
+    if (store.jobs === null) return '<div class="page"><div class="skeleton"></div><div class="skeleton"></div></div>';
+    const counts = (store.jobsSummary && store.jobsSummary.counts) || {};
+    const active = Number(counts.queued || 0) + Number(counts.running || 0);
+    const filters = [['all', '全部'], ['active', '进行中'], ['done', '已完成'], ['failed', '失败'], ['cancelled', '已取消'], ['expired', '已过期']];
+    const filterRow = '<div class="filter-row" role="tablist" aria-label="任务筛选">' + filters.map(([key, label]) => '<button class="segment-btn' + (store.jobsFilter === key ? ' active' : '') + '" data-action="jobs-filter" data-filter="' + key + '" role="tab" aria-selected="' + (store.jobsFilter === key) + '">' + label + '</button>').join('') + '</div>';
+    const matched = store.jobs.filter((j) => {
+      if (store.jobsFilter === 'all') return true;
+      if (store.jobsFilter === 'active') return j.status === 'queued' || j.status === 'running';
+      return j.status === store.jobsFilter;
+    });
+    const cards = matched.map((j) => {
+      const id = j.id || '';
+      const status = j.status || 'unknown';
+      const started = Number(j.started_at || 0);
+      const finished = Number(j.finished_at || 0);
+      const duration = started && finished ? Math.max(0, finished - started) + ' ms' : '';
+      const payloadKeys = j.payload && typeof j.payload === 'object' && !Array.isArray(j.payload) ? Object.keys(j.payload) : [];
+      const payloadSize = j.payload === null || j.payload === undefined ? 0 : JSON.stringify(j.payload).length;
+      let actions = '';
+      if (status === 'queued' || status === 'running') actions += '<button class="mini-btn danger" data-action="job-cancel" data-id="' + esc(id) + '">取消任务</button>';
+      if (status === 'failed' || status === 'cancelled' || status === 'expired') actions += '<button class="mini-btn primary" data-action="job-retry" data-id="' + esc(id) + '">重新排队</button>';
+      let extra = '';
+      if (j.error) extra += '<div class="task-error">' + esc(j.error) + '</div>';
+      if (j.result !== null && j.result !== undefined && typeof j.result === 'object') {
+        const keys = Object.keys(j.result);
+        if (keys.length) extra += '<div class="card-meta">' + keys.slice(0, 6).map((k) => '<span class="chip outline">结果·' + esc(k) + '：' + esc(String(j.result[k]).slice(0, 40)) + '</span>').join('') + '</div>';
+      }
+      return '<article class="card"><div class="rec-head"><span class="chip ' + jobStatusClass(status) + '">' + esc(status) + '</span><b class="rec-channel">' + esc(j.feature || '—') + ' · ' + esc(j.kind || '—') + '</b><span class="rec-time">' + esc(fmtJobTime(j.created_at)) + '</span></div>' +
+        '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span><span class="chip">尝试 ' + esc(j.attempts || 0) + '/' + esc(j.max_attempts || 1) + '</span>' +
+        (j.op_key ? '<span class="chip wrap">键 ' + esc(j.op_key) + '</span>' : '') +
+        (duration ? '<span class="chip">耗时 ' + esc(duration) + '</span>' : '') +
+        (j.deadline_at ? '<span class="chip">截止 ' + esc(fmtJobTime(j.deadline_at)) + '</span>' : '') + '</div>' + extra +
+        (payloadKeys.length || payloadSize ? '<details class="job-payload"><summary>载荷摘要（' + payloadKeys.length + ' 个字段 · ' + payloadSize + ' 字节，正文不展开）</summary><pre>' + esc(payloadKeys.join(', ') || '(非对象载荷)') + '</pre></details>' : '') +
+        (actions ? '<div class="card-actions">' + actions + '</div>' : '') + '</article>';
+    }).join('');
+    const jobLabels = { queued: '排队', running: '运行中', done: '完成', failed: '失败', cancelled: '已取消', expired: '已过期' }; const metrics = ['queued', 'running', 'done', 'failed', 'cancelled', 'expired'].map((k) => '<div class="metric-tile"><b>' + Number(counts[k] || 0) + '</b><span>' + jobLabels[k] + '</span></div>').join('');
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">后台任务</div><div class="hint">宿主持久化接收 · 绑定操作者与授权范围 · 取消/换代丢弃过期结果 · 重启恢复</div></div><button class="mini-btn" data-action="jobs-refresh">刷新任务</button></div>' +
+      '<div class="metric-grid">' + metrics + '</div></div>' + filterRow + '<div class="section-head"><h2>最近任务</h2><span>' + matched.length + ' / ' + store.jobs.length + ' 条 · 进行中 ' + active + '</span></div>' +
+      '<div class="grid">' + (cards || '<div class="empty"><strong>暂无任务</strong>慢模型、媒体处理等长任务会在这里显示状态与恢复操作。</div>') + '</div></div>';
+  }
+  function renderRecovery() {
+    const d = store.data; const doc = store.doctor || d.doctor || {};
+    const conns = (d.satori && d.satori.connections) || [];
+    const workers = d.workers || [];
+    const errors = d.worker_errors || [];
+    const connHtml = conns.length ? conns.map((c) => '<li><b>' + esc(c.login_id) + '</b> · ' + esc(c.platform) + '/' + esc(c.adapter) + ' · ' + (c.online && c.events_live ? '在线' : '离线') + ' · epoch ' + esc(c.epoch) + '</li>').join('') : '<li>暂无连接</li>';
+    const workerHtml = workers.length ? workers.map((w) => '<li><b>' + esc(w.feature) + '</b> v' + esc(w.version) + ' · pid ' + esc(w.pid) + ' · ' + (w.alive ? '运行中' : '已退出') + ' · inflight ' + esc(w.inflight) + '</li>').join('') : '<li>当前没有常驻插件进程（按需启动）</li>';
+    const errHtml = errors.length ? errors.map((e) => '<li><b>' + esc(e.feature) + '</b> 连续失败 ' + esc(e.failures) + ' 次：' + esc(e.last_error) + '</li>').join('') : '<li>无故障记录</li>';
+    const logs = (d.logs || []).slice(-80).join('\n');
+    return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">宿主 ' + esc(d.host.version) + '</div><div class="hint" id="rec-host-hint">PID ' + esc(d.host.pid) + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + esc(d.host.dev ? '开发实例' : '生产实例') + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新诊断</button></div>' +
+      '<div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(d.host.instance_root) + '</span></div><div class="info-tile"><b>宿主摘要</b><span>' + esc((d.host.host_sha256 || '').slice(0, 16)) + '…</span></div><div class="info-tile"><b>平台</b><span>' + esc((doc.platform && (doc.platform.os + ' ' + doc.platform.arch + ' · 页 ' + doc.platform.page_size)) || '未知') + '</span></div><div class="info-tile"><b>健康检查</b><span>' + (doc.ok ? '通过' : '有告警，见下方') + '</span></div></div></div>' +
+      '<div class="section-head"><h2>外部连接</h2><span>' + conns.length + ' 条</span></div><ul class="list-plain">' + connHtml + '</ul>' +
+      '<div class="section-head"><h2>插件进程</h2><span>' + workers.length + ' 个</span></div><ul class="list-plain">' + workerHtml + '</ul>' +
+      (() => { const dp = d.dispatch || {}; const q = dp.queue_ms || {}; const h = dp.handler_ms || {}; const r = dp.route_ms || {}; return '<div class="section-head"><h2>调度与观测</h2><span>' + (dp.events_total || 0) + ' 条事件</span></div><div class="metric-grid">' +
+        '<div class="metric-tile"><b id="rec-q">' + (q.p95 ?? '—') + ' ms</b><span>排队 p95</span></div>' +
+        '<div class="metric-tile"><b id="rec-r">' + (r.p95 ?? '—') + ' ms</b><span>路由 p95</span></div>' +
+        '<div class="metric-tile"><b id="rec-h">' + (h.p95 ?? '—') + ' ms</b><span>处理 p95</span></div>' +
+        '<div class="metric-tile"><b id="rec-jobs">' + (dp.jobs_done_total || 0) + '</b><span>完成任务</span></div>' +
+        '<div class="metric-tile"><b id="rec-od">' + (dp.observe_dropped_total || 0) + '</b><span>观察丢弃</span></div>' +
+        '<div class="metric-tile"><b id="rec-of">' + (dp.observe_flush_timeout_total || 0) + '</b><span>观察让路</span></div></div>'; })() +
+      '<div class="section-head"><h2>故障与退避</h2><span>' + errors.length + ' 项</span></div><ul class="list-plain">' + errHtml + '</ul>' +
+      (store.lastReconcile ? '<div class="hint" role="status" style="margin:6px 4px">最近一次对账：' + esc(store.lastReconcile) + '</div>' : '') +
+      '<div class="section-head"><h2>回执对账</h2><div class="section-actions"><span>' + ((store.receipts && store.receipts.length) || 0) + ' 条</span><button class="mini-btn" data-action="reconcile-all" aria-label="全部对账：对账所有未决回执">全部对账</button></div></div>' + renderReceipts() +
+      '<div class="section-head"><h2>对账失败</h2><div class="section-actions"><span>' + ((store.failedReceipts && store.failedReceipts.length) || 0) + ' 条</span>' + ((store.failedReceipts && store.failedReceipts.length) ? '<button class="mini-btn" data-action="dismiss-all-failed" aria-label="忽略全部历史失败回执">忽略全部</button>' : '') + '</div></div>' + renderFailedReceipts() +
+      '<div class="section-head"><h2>定时任务</h2><span>' + ((store.tasks && store.tasks.length) || 0) + ' 个</span></div>' + renderTasks() +
+      '<div class="section-head"><h2>最近日志（已脱敏）</h2><button class="mini-btn" data-action="logs-copy" aria-label="复制最近日志">复制</button></div><div class="log-panel" id="log-panel">' + esc(logs || '暂无日志') + '</div>' +
+      '<div class="section-head"><h2>从 1.x 迁移</h2></div><div class="card"><p class="card-sub">先用预览确认包、权限与缺失依赖，再停写备份切换；卸载与停用默认保留数据。</p><div class="log-panel" style="max-height:none">acumen2 migrate --from ~/dev/acumen --plan\nacumen2 migrate --apply &lt;计划ID&gt;\nacumen2 migrate --verify\nacumen2 migrate --rollback</div></div></div>';
+  }
+  /* ==================== 统一设置 / 配置中心 / 日志 / 审计 / 迁移 / 备份 ==================== */
+  function settingsDirty() { return !!store.settingsForm && JSON.stringify(store.settingsForm) !== store.settingsInitial; }
+  function buildSettingsForm() {
+    if (!store.settings) return;
+    const s = store.settings.settings || {};
+    const featureSet = new Set(Object.keys(s.channels || {}));
+    for (const pkg of (store.data && store.data.plugins) || []) for (const f of pkg.features || []) featureSet.add(f.id);
+    const channels = {};
+    for (const feat of Array.from(featureSet).sort()) {
+      const cur = (s.channels || {})[feat];
+      channels[feat] = { white: lines(cur && cur.white), black: lines(cur && cur.black), existing: !!cur };
+    }
+    const form = {
+      instance_name: s.instance_name || '',
+      prefixes: (s.command_prefix || []).join(' '),
+      gf: {
+        enable_blacklist: !!(s.global_filter && s.global_filter.enable_blacklist),
+        enable_whitelist: !!(s.global_filter && s.global_filter.enable_whitelist),
+        blacklist: lines(s.global_filter && s.global_filter.blacklist),
+        whitelist: lines(s.global_filter && s.global_filter.whitelist),
+      },
+      update: {
+        repositories: lines(s.update && s.update.repositories),
+        channel: (s.update && s.update.channel) || 'stable',
+        window_start: (s.update && s.update.window_start) || '03:00',
+        window_end: (s.update && s.update.window_end) || '05:00',
+        auto: !!(s.update && s.update.auto),
+        jitter_seconds: String((s.update && s.update.jitter_seconds) ?? 900),
+        check_interval_minutes: String((s.update && s.update.check_interval_minutes) ?? 360),
+      },
+      console: {
+        enabled: !(s.console && s.console.enabled === false),
+        bind: (s.console && s.console.bind) || '127.0.0.1',
+        port: String((s.console && s.console.port) || 7802),
+        dev_assets: (s.console && s.console.dev_assets) || '',
+      },
+      channels,
+      bots: (s.bots || []).map((b) => ({ id: b.id, enabled: !!b.enabled, protocol: b.protocol || 'satori', url: b.url || '', module: b.module || '', token: '', token_set: !!b.token_set, _new: false })),
+    };
+    store.settingsForm = form;
+    store.settingsInitial = JSON.stringify(form);
+  }
+  function settingsField(path, value) {
+    if (!store.settingsForm || !path) return;
+    const parts = path.split('.');
+    let obj = store.settingsForm;
+    for (let i = 0; i < parts.length - 1; i++) { obj = obj[parts[i]]; if (!obj) return; }
+    obj[parts[parts.length - 1]] = value;
+    const badge = $('#settings-dirty'); if (badge) badge.hidden = !settingsDirty();
+  }
+  async function loadSettings(silent = false) {
+    if (!silent) setBusy(1);
+    try {
+      const res = await api('/api/settings');
+      store.settings = res;
+      if (!silent || !store.settingsForm) buildSettingsForm();
+      store.settingsError = '';
+      if (store.tab === 'settings') render(true);
+    } catch (e) {
+      store.settingsError = e.message || String(e);
+      if (store.tab === 'settings') render(true);
+    } finally { if (!silent) setBusy(-1); }
+  }
+  function settingsPayload() {
+    const f = store.settingsForm;
+    const channels = {};
+    for (const [feat, val] of Object.entries(f.channels || {})) {
+      const white = splitList(val.white), black = splitList(val.black);
+      if (!white.length && !black.length) { if (val.existing) channels[feat] = { white: [], black: [], remove: true }; }
+      else channels[feat] = { white, black };
+    }
+    return {
+      instance_name: f.instance_name,
+      command_prefix: uniq(splitList(f.prefixes)),
+      global_filter: { enable_blacklist: !!f.gf.enable_blacklist, enable_whitelist: !!f.gf.enable_whitelist, blacklist: uniq(splitList(f.gf.blacklist)), whitelist: uniq(splitList(f.gf.whitelist)) },
+      update: { repositories: uniq(splitList(f.update.repositories)), channel: f.update.channel, window_start: f.update.window_start, window_end: f.update.window_end, auto: !!f.update.auto, jitter_seconds: parseInt(f.update.jitter_seconds, 10) || 0, check_interval_minutes: parseInt(f.update.check_interval_minutes, 10) || 360 },
+      console: { enabled: !!f.console.enabled, bind: f.console.bind, port: parseInt(f.console.port, 10) || 0, dev_assets: f.console.dev_assets && f.console.dev_assets.trim() ? f.console.dev_assets.trim() : null },
+      channels,
+      bots: (f.bots || []).map((b) => ({ id: b.id, enabled: !!b.enabled, protocol: b.protocol, url: b.url, module: b.module || '', token: b.token || '' })),
+    };
+  }
+  function renderSettings() {
+    if (!store.settings || !store.settingsForm) {
+      return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">系统设置</div><div class="hint">' + (store.settingsError ? esc(store.settingsError) : '正在读取宿主设置…') + '</div></div><button class="mini-btn" data-action="settings-refresh">重试</button></div></div></div>';
+    }
+    const f = store.settingsForm, s = store.settings.settings || {};
+    const tab = store.settingsTab || 'general';
+    const dirty = settingsDirty();
+    const tabs = [['general', '全局'], ['scopes', '范围'], ['connections', '连接'], ['system', '系统']];
+    let body = '';
+    if (tab === 'general') {
+      const theme = themePreference();
+      const font = localStorage.getItem('acumen_font') || 'standard';
+      body = '<div class="card settings-card">' +
+        '<div class="section-head" style="margin:0"><h2>实例与指令</h2></div>' +
+        '<div class="form-grid"><div class="form-row"><label for="sf-name">实例名称</label><input class="input" id="sf-name" data-sf="instance_name" value="' + esc(f.instance_name) + '" autocomplete="off"></div>' +
+        '<div class="form-row"><label for="sf-prefix">指令前缀</label><input class="input" id="sf-prefix" data-sf="prefixes" value="' + esc(f.prefixes) + '" placeholder="! /"><div class="hint-inline">空格或逗号分隔，最多 8 个；改后指令解析立即热更新</div></div></div>' +
+        '<div class="section-head" style="margin:8px 0 0"><h2>更新与镜像</h2></div>' +
+        '<div class="form-row"><label for="sf-repos">TUF 更新源</label><textarea class="input" id="sf-repos" rows="3" data-sf="update.repositories" placeholder="每行一个 https:// 地址">' + esc(f.update.repositories) + '</textarea><div class="hint-inline">每行一个仓库地址；空列表时「可获取」与自动更新没有来源</div></div>' +
+        '<div class="form-grid"><div class="form-row"><label for="sf-chan">更新通道</label><input class="input" id="sf-chan" data-sf="update.channel" value="' + esc(f.update.channel) + '" placeholder="stable"></div>' +
+        '<div class="form-row"><label for="sf-ws">维护窗口开始</label><input class="input" id="sf-ws" data-sf="update.window_start" value="' + esc(f.update.window_start) + '" placeholder="03:00"></div>' +
+        '<div class="form-row"><label for="sf-we">维护窗口结束</label><input class="input" id="sf-we" data-sf="update.window_end" value="' + esc(f.update.window_end) + '" placeholder="05:00"></div>' +
+        '<div class="form-row"><label for="sf-jitter">检查抖动（秒）</label><input class="input" id="sf-jitter" type="number" min="0" max="86400" data-sf="update.jitter_seconds" value="' + esc(f.update.jitter_seconds) + '"></div>' +
+        '<div class="form-row"><label for="sf-interval">检查间隔（分钟）</label><input class="input" id="sf-interval" type="number" min="5" max="10080" data-sf="update.check_interval_minutes" value="' + esc(f.update.check_interval_minutes) + '"></div></div>' +
+        '<div class="switch-row"><div><div class="label">自动更新</div><div class="hint">只在维护窗口内安装兼容更新；增权与跨主版本仍停在列表等待确认</div></div><label class="switch"><input type="checkbox" data-sf-check="update.auto" ' + (f.update.auto ? 'checked' : '') + ' aria-label="自动更新"><span class="track"></span><span class="thumb"></span></label></div>' +
+        '<div class="section-head" style="margin:8px 0 0"><h2>控制台</h2></div>' +
+        '<div class="form-grid"><div class="form-row"><label for="sf-cbind">绑定地址</label><input class="input" id="sf-cbind" data-sf="console.bind" value="' + esc(f.console.bind) + '" placeholder="127.0.0.1"></div>' +
+        '<div class="form-row"><label for="sf-cport">端口</label><input class="input" id="sf-cport" type="number" min="1" max="65535" data-sf="console.port" value="' + esc(f.console.port) + '"></div>' +
+        '<div class="form-row"><label for="sf-cdev">开发资源目录（可选）</label><input class="input" id="sf-cdev" data-sf="console.dev_assets" value="' + esc(f.console.dev_assets) + '" placeholder="留空使用已验签 console 资源"></div></div>' +
+        '<div class="switch-row"><div><div class="label">启用控制台</div><div class="hint">访问口令 ' + (s.console && s.console.token_set ? '已设置（不回显）' : '未设置') + '。绑定地址、端口与开关改动需重启宿主后生效；配置保存后其余项立即热加载</div></div><label class="switch"><input type="checkbox" data-sf-check="console.enabled" ' + (f.console.enabled ? 'checked' : '') + ' aria-label="启用控制台"><span class="track"></span><span class="thumb"></span></label></div>' +
+        '<div class="section-head" style="margin:8px 0 0"><h2>外观与阅读</h2></div>' +
+        '<div class="form-row"><label>主题</label><div class="filter-row" style="margin:0">' + [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([v, l]) => '<button class="segment-btn' + (theme === v ? ' active' : '') + '" data-action="theme-set" data-theme="' + v + '" aria-pressed="' + (theme === v) + '">' + l + '</button>').join('') + '</div></div>' +
+        '<div class="form-row"><label>字号</label><div class="filter-row" style="margin:0">' + [['standard', '标准'], ['large', '大'], ['xlarge', '特大']].map(([v, l]) => '<button class="segment-btn' + (font === v ? ' active' : '') + '" data-action="font-scale" data-scale="' + v + '" aria-pressed="' + (font === v) + '">' + l + '</button>').join('') + '</div><div class="hint-inline">外观设置保存在本机浏览器，不改变其他设备</div></div>';
+    } else if (tab === 'scopes') {
+      body = '<div class="card settings-card"><div class="section-head" style="margin:0"><h2>全局消息过滤</h2><span>每行一个群号 / 会话 ID</span></div>' +
+        '<div class="form-grid"><div class="switch-row"><div><div class="label">启用黑名单</div><div class="hint">名单内的群不处理任何消息</div></div><label class="switch"><input type="checkbox" data-sf-check="gf.enable_blacklist" ' + (f.gf.enable_blacklist ? 'checked' : '') + ' aria-label="启用黑名单"><span class="track"></span><span class="thumb"></span></label></div>' +
+        '<div class="switch-row"><div><div class="label">启用白名单</div><div class="hint">只处理白名单内的群</div></div><label class="switch"><input type="checkbox" data-sf-check="gf.enable_whitelist" ' + (f.gf.enable_whitelist ? 'checked' : '') + ' aria-label="启用白名单"><span class="track"></span><span class="thumb"></span></label></div></div>' +
+        '<div class="form-grid"><div class="form-row"><label for="sf-bl">黑名单</label><textarea class="input" id="sf-bl" rows="4" data-sf="gf.blacklist" placeholder="每行一个会话 ID">' + esc(f.gf.blacklist) + '</textarea></div>' +
+        '<div class="form-row"><label for="sf-wl">白名单</label><textarea class="input" id="sf-wl" rows="4" data-sf="gf.whitelist" placeholder="每行一个会话 ID">' + esc(f.gf.whitelist) + '</textarea></div></div>' +
+        '<div class="hint-inline">黑名单与白名单不能同时启用；私聊不受白名单限制，可被黑名单点名阻止。</div></div>' +
+        '<div class="section-head"><h2>功能生效范围</h2><span>' + Object.keys(f.channels || {}).length + ' 项</span></div>' +
+        '<div class="notice">对应 1.x 的 [channels.功能] 黑白名单：白名单留空表示所有会话，黑名单优先。清空并保存已有范围会移除该功能的单独范围。</div>' +
+        '<div class="grid" style="margin-top:10px">' + Object.keys(f.channels || {}).sort().map((feat) => {
+          const pkg = pluginForFeature(feat);
+          const v = f.channels[feat];
+          const disabled = !(v.white.trim() || v.black.trim());
+          return '<div class="channel-row"><div class="channel-row-head"><b>' + esc((pkg && pkg.display_name) || feat) + ' <span class="chip outline">' + esc(feat) + '</span></b>' + ((v.white.trim() || v.black.trim()) ? '<button class="mini-btn" data-action="clear-channel" data-feature="' + esc(feat) + '">清空范围</button>' : '<span class="chip outline">' + (v.existing ? '未单独限制 · 保存将移除范围' : '未单独限制') + '</span>') + '</div>' +
+            '<div class="channel-cols"><div class="form-row"><label for="ch-w-' + esc(feat) + '">白名单</label><textarea class="input" id="ch-w-' + esc(feat) + '" rows="3" data-sf="channels.' + esc(feat) + '.white">' + esc(v.white) + '</textarea></div>' +
+            '<div class="form-row"><label for="ch-b-' + esc(feat) + '">黑名单</label><textarea class="input" id="ch-b-' + esc(feat) + '" rows="3" data-sf="channels.' + esc(feat) + '.black">' + esc(v.black) + '</textarea></div></div></div>';
+        }).join('') + '</div>';
+    } else if (tab === 'connections') {
+      const conns = (store.data && store.data.satori && store.data.satori.connections) || [];
+      body = '<div class="card"><div class="switch-row"><div><div class="label">实时连接</div><div class="hint">Satori 适配器连接状态；保存连接配置会自动热重启全部连接</div></div><button class="mini-btn" data-action="reconnect-bots">立即重连</button></div>' +
+        (conns.length ? '<ul class="list-plain">' + conns.map((c) => '<li><b>' + esc(c.login_id) + '</b> · ' + esc(c.platform + '/' + c.adapter) + ' · ' + (c.online && c.events_live ? '<span class="chip ok">在线</span>' : '<span class="chip err">离线</span>') + ' · pid ' + esc(c.self_id) + ' · ' + esc(c.endpoint || '') + '</li>').join('') + '</ul>' : '<div class="empty-inline">暂无连接记录</div>') + '</div>' +
+        '<div class="section-head"><h2>Satori 账号</h2><div class="section-actions"><button class="mini-btn" data-action="add-bot">添加账号</button></div></div>' +
+        '<div class="grid">' + (f.bots || []).map((b, idx) => '<div class="bot-row"><div class="bot-row-head"><span class="bot-id">' + esc(b.id || '新账号') + (b.token_set ? ' · <span class="chip ok">令牌已设置</span>' : ' · <span class="chip outline">未设令牌</span>') + '</span><div class="card-actions" style="margin:0"><button class="mini-btn danger" data-action="remove-bot" data-idx="' + idx + '">移除</button></div></div>' +
+          '<div class="form-grid"><div class="form-row"><label for="bot-id-' + idx + '">账号 ID</label><input class="input" id="bot-id-' + idx + '" data-sf="bots.' + idx + '.id" value="' + esc(b.id) + '" ' + (b._new ? '' : 'readonly') + '></div>' +
+          '<div class="form-row"><label for="bot-proto-' + idx + '">协议</label><select class="input" id="bot-proto-' + idx + '" data-sf="bots.' + idx + '.protocol">' + ['satori', 'console'].map((p) => '<option value="' + p + '" ' + (b.protocol === p ? 'selected' : '') + '>' + p + '</option>').join('') + '</select></div>' +
+          '<div class="form-row"><label for="bot-url-' + idx + '">连接地址</label><input class="input" id="bot-url-' + idx + '" data-sf="bots.' + idx + '.url" value="' + esc(b.url) + '" placeholder="http://127.0.0.1:3001"></div>' +
+          '<div class="form-row"><label for="bot-mod-' + idx + '">适配器模块</label><input class="input" id="bot-mod-' + idx + '" data-sf="bots.' + idx + '.module" value="' + esc(b.module) + '" placeholder="satori_qq"></div>' +
+          '<div class="form-row"><label for="bot-token-' + idx + '">访问令牌</label><input class="input" id="bot-token-' + idx + '" type="password" autocomplete="new-password" data-sf="bots.' + idx + '.token" value="" placeholder="' + (b.token_set ? '••••••••（留空保持不变）' : '未设置') + '"></div></div>' +
+          '<div class="switch-row"><div><div class="label">启用此连接</div><div class="hint">关闭后保存立即断开并停止处理该账号消息</div></div><label class="switch"><input type="checkbox" data-sf-check="bots.' + idx + '.enabled" ' + (b.enabled ? 'checked' : '') + ' aria-label="启用账号"><span class="track"></span><span class="thumb"></span></label></div></div>').join('') + '</div>' +
+        '<div class="hint-inline" style="margin-top:8px">令牌不会回显；留空保持原值。新增账号填写令牌后保存即可连接。</div>';
+    } else {
+      const doc = store.doctor || {};
+      const report = (doc.report || (store.data && store.data.doctor) || {});
+      const paths = s.paths || {};
+      const tools = report.tools || {};
+      const errs = (store.data && store.data.worker_errors) || [];
+      body = '<div class="card"><div class="switch-row"><div><div class="label">宿主与路径</div><div class="hint">版本 v' + esc((store.data && store.data.host.version) || '?') + ' · PID ' + esc((store.data && store.data.host.pid) || '?') + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新诊断</button></div>' +
+        '<div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(paths.root || '') + '</span></div><div class="info-tile"><b>配置文件</b><span>' + esc(paths.config || '') + '</span></div><div class="info-tile"><b>数据目录</b><span>' + esc(paths.data || '') + '</span></div><div class="info-tile"><b>日志目录</b><span>' + esc(paths.logs || '') + '</span></div><div class="info-tile"><b>备份目录</b><span>' + esc(paths.backups || '') + '</span></div><div class="info-tile"><b>平台</b><span>' + esc((report.platform && (report.platform.os + ' ' + report.platform.arch + ' · 页 ' + report.platform.page_size)) || '见诊断') + '</span></div></div></div>' +
+        '<div class="section-head"><h2>外部工具</h2><span>' + Object.keys(tools).length + ' 项</span></div><div class="card"><div class="card-meta">' + (Object.keys(tools).length ? Object.entries(tools).map(([name, t]) => '<span class="chip ' + (t && t.present ? 'ok' : 'warn') + '">' + esc(name) + (t && t.version ? ' ' + esc(String(t.version).split(' ')[0]) : (t && t.present ? '' : ' 缺失')) + '</span>').join('') : '<span class="chip outline">点击「刷新诊断」读取 ffmpeg / chromium / yt-dlp 等工具</span>') + '</div></div>' +
+        (errs.length ? '<div class="notice err" style="margin-top:10px">存在 ' + errs.length + ' 项 worker 故障：' + esc(errs.map((e) => e.feature + '×' + e.failures).join('、')) + '</div>' : '') +
+        '<div class="section-head"><h2>维护操作</h2></div><div class="card"><div class="card-actions">' +
+          '<button class="mini-btn" data-action="cache-clear">清理诊断缓存</button>' +
+          '<button class="mini-btn" data-action="go-backups">配置备份</button>' +
+          '<button class="mini-btn" data-action="go-migrate">迁移与核验</button>' +
+          '<button class="mini-btn" data-action="go-logs">实时日志</button></div>' +
+          '<p class="hint-inline" style="margin:10px 0 0">常驻由 runit 与系统看守负责。配置外部启停命令后可在下方直接重启或停止；未配置时请使用 acumen restart / acumen stop。</p></div>' +
+        '<div class="section-head"><h2>服务启停</h2><span>' + (((store.data && store.data.power && (store.data.power.restart_configured || store.data.power.stop_configured))) ? '已配置' : '仅命令行') + '</span></div>' +
+        '<div class="card"><div class="hint-inline">执行前需输入确认文本；重启由外部服务拉起，停止后需在 Termux 执行 acumen start。</div>' +
+        ((store.data && store.data.power && (store.data.power.restart_configured || store.data.power.stop_configured)) ? '<div class="card-actions" style="margin-top:10px">' + (store.data.power.restart_configured ? '<button class="mini-btn" data-action="power-ask" data-power="restart">重启服务</button>' : '') + (store.data.power.stop_configured ? '<button class="mini-btn danger" data-action="power-ask" data-power="stop">停止服务</button>' : '') + '</div>' : '<div class="notice">未配置 ACUMEN_POWER_RESTART_CMD / ACUMEN_POWER_STOP_CMD；请使用命令行 acumen restart / acumen stop。</div>') +
+        (store.powerConfirm ? '<div class="confirm-box"><div class="label">确认' + (store.powerConfirm === 'stop' ? '停止' : '重启') + '知微</div><p class="card-sub">请输入确认文本「<code>' + (store.powerConfirm === 'stop' ? '停止知微' : '重启知微') + '</code>」后继续。</p><input class="input" id="power-confirm" autocomplete="off" placeholder="' + (store.powerConfirm === 'stop' ? '停止知微' : '重启知微') + '"><div class="card-actions"><button class="tonal-btn danger" data-action="power-confirm" data-power="' + store.powerConfirm + '">确认执行</button><button class="tonal-btn outline" data-action="power-cancel">取消</button></div></div>' : '') + '</div>';
+    }
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">系统设置</div><div class="hint">统一编辑 config.toml；校验通过才落盘，每次保存自动生成备份，可对比与恢复</div></div><button class="mini-btn" data-action="settings-refresh">重新读取</button></div>' +
+      (store.settingsError ? '<div class="notice err">' + esc(store.settingsError) + '</div>' : '') +
+      '<nav class="settings-tabs" role="tablist" aria-label="设置分区">' + tabs.map(([id, label]) => '<button class="settings-tab" role="tab" aria-selected="' + (tab === id) + '" data-action="settings-tab" data-stab="' + id + '">' + label + '</button>').join('') + '</nav>' +
+      (s.console && s.console.token_set ? '' : '') + '</div>' +
+      '<div id="settings-body">' + body + '</div>' +
+      '<div class="card" style="margin-top:12px;position:sticky;bottom:calc(var(--zw-nav-h) + 18px + env(safe-area-inset-bottom));z-index:15"><div class="form-actions"><button class="tonal-btn primary" data-action="save-settings">保存设置并热加载</button><button class="tonal-btn outline" data-action="reset-settings-form">还原为已保存值</button><span id="settings-dirty" class="chip warn"' + (dirty ? '' : ' hidden') + '>有未保存修改</span>' +
+      (store.settingsBackup ? '<span class="hint-inline">上次保存备份：' + esc(store.settingsBackup) + '</span>' : '') + '</div></div></div>';
+  }
+  function renderConfig() {
+    const d = store.data;
+    const all = d.plugins || [];
+    const quickTests = {
+      all: () => true,
+      errors: pluginHasErrors,
+      disabled: pluginAllDisabled,
+      panels: pluginHasPanels,
+      configurable: (p) => (p.config_schema || []).length > 0,
+    };
+    const quickDefs = [
+      { key: 'all', label: '全部', count: all.length },
+      { key: 'errors', label: '配置错误', tone: 'err', count: all.filter(quickTests.errors).length },
+      { key: 'configurable', label: '可配置', count: all.filter(quickTests.configurable).length },
+      { key: 'disabled', label: '已停用', tone: 'warn', count: all.filter(quickTests.disabled).length },
+      { key: 'panels', label: '有面板', count: all.filter(quickTests.panels).length },
+    ];
+    const { section, quick } = pluginFilterState('config');
+    const activeQuick = quickTests[quick] ? quick : 'all';
+    const list = pluginListSort('config', all.filter((p) => {
+      if (section !== 'all' && pluginSection(p) !== section) return false;
+      if (!quickTests[activeQuick](p)) return false;
+      const hay = pluginSearchText(p) + ' ' + sectionLabel(pluginSection(p)) + ' ' + (p.config_schema || []).map((c) => c.key + ' ' + (c.label || '') + ' ' + (c.description || '')).join(' ');
+      return matchesText(hay, store.query);
+    }));
+    const totalFields = all.reduce((n, p) => n + (p.config_schema || []).length, 0);
+    const cards = list.map((p) => {
+      const feats = (p.features || []).map((f) => '<span class="chip ' + (f.enabled ? 'on' : 'outline') + '">' + esc(f.id) + (f.enabled ? '' : ' 已停用') + '</span>' + ((f.config_errors || []).length ? '<span class="chip err">配置错误 ' + f.config_errors.length + '</span>' : '')).join('');
+      return '<article class="card"><div class="card-row">' + monogram(p.display_name, p.id) +
+        '<div class="card-main"><h3 class="card-title">' + esc(p.display_name) + '<span class="chip outline">v' + esc(p.version) + '</span><span class="chip section-chip">' + esc(sectionLabel(pluginSection(p))) + '</span>' + ((p.config_schema || []).length ? '<span class="chip">' + p.config_schema.length + ' 项配置</span>' : '<span class="chip outline">无配置项</span>') + '</h3>' +
+        '<div class="card-meta">' + feats + '</div>' +
+        (pluginHasErrors(p) ? '<p class="task-error">' + esc((p.features || []).flatMap((f) => f.config_errors || []).join('; ')) + '</p>' : '') +
+        '<div class="card-actions"><button class="mini-btn primary" data-action="open-plugin-config" data-id="' + esc(p.id) + '">编辑配置</button>' +
+        ((p.panels || []).length ? '<button class="mini-btn" data-action="open-plugin" data-id="' + esc(p.id) + '">详情与面板</button>' : '') + '</div></div></div></article>';
+    }).join('');
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">全部插件配置</div><div class="hint">' + all.length + ' 个插件 · ' + totalFields + ' 个可编辑字段 · 含高级折叠与未建模键保留；保存自动备份并热加载</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="go-backups">配置备份</button><button class="mini-btn" data-action="go-settings">系统设置</button></div></div>' +
+      filterBarHtml('config', all.length, sectionCountsFor(all, pluginSection), quickDefs, list.length,
+        [['default', '默认排序'], ['name', '按名称'], ['fields', '配置项多优先']]) + '</div>' +
+      '<div class="grid">' + (cards || '<div class="empty"><strong>没有匹配的插件</strong>调整分类或快捷筛选，或清除筛选查看全部 ' + all.length + ' 个插件。</div>') + '</div></div>';
+  }
+  function filteredLogs() {
+    const list = (store.logsData && store.logsData.entries) || [];
+    const q = store.logQuery.trim().toLowerCase();
+    return list.filter((e) => (!store.logLevel || e.level === store.logLevel) && (!store.logFile || e.file === store.logFile) && (!q || ((e.text || '') + ' ' + (e.file || '')).toLowerCase().includes(q)));
+  }
+  function logRowHtml(e) {
+    return '<div class="log-line lv-' + esc(e.level || 'info') + '"><span class="log-file">' + esc((e.file || '').replace(/^plugin-/, '').replace(/\.log$/, '')) + '</span><span>' + esc(e.text || '') + '</span></div>';
+  }
+  function logEntriesHtml() {
+    const rows = filteredLogs();
+    if (!rows.length) return '<div class="log-empty">没有匹配的日志</div>';
+    return rows.slice(-800).map(logRowHtml).join('');
+  }
+  function logFilterKey() {
+    return [store.logQuery, store.logLevel, store.logFile, ((store.logsData && store.logsData.files) || []).map((f) => f.name).join(',')].join('\u0001');
+  }
+  function updateLogView(opts = {}) {
+    const box = $('#log-entries'); if (!box) return;
+    const meta = $('#log-count');
+    const rows = filteredLogs();
+    const slice = rows.slice(-800);
+    const total = rows.length;
+    const fkey = logFilterKey();
+    const prevTotal = Number(box.dataset.total || 0);
+    const prevCount = Number(box.dataset.count || 0);
+    const sameFilter = !opts.reset && box.dataset.filterKey === fkey;
+    const added = total - prevTotal;
+    const drop = prevCount + added - slice.length;
+    const canPatch = sameFilter && added >= 0 && added <= 500 && prevCount > 0 && drop >= 0 && drop <= prevCount && !!box.querySelector('.log-line');
+    const wasStick = store.logFollow && (box.scrollHeight - box.scrollTop - box.clientHeight < 48);
+    if (canPatch) {
+      const oldTop = box.scrollTop;
+      if (drop > 0) {
+        let removed = 0;
+        for (let i = 0; i < drop && box.firstElementChild; i++) { removed += box.firstElementChild.offsetHeight || 0; box.removeChild(box.firstElementChild); }
+        box.scrollTop = Math.max(0, oldTop - removed);
+      }
+      if (added > 0) box.insertAdjacentHTML('beforeend', slice.slice(slice.length - added).map(logRowHtml).join(''));
+    } else {
+      const oldTop = box.scrollTop;
+      box.innerHTML = logEntriesHtml();
+      if (!wasStick) box.scrollTop = oldTop;
+    }
+    box.dataset.filterKey = fkey;
+    box.dataset.total = String(total);
+    box.dataset.count = String(slice.length);
+    if (wasStick || opts.forceBottom) box.scrollTop = box.scrollHeight;
+    if (meta) setText(meta, rows.length + ' / ' + (((store.logsData && store.logsData.entries) || []).length) + ' 条');
+  }
+  function logTailKey(list) {
+    const n = (list || []).length;
+    if (!n) return '0';
+    const e = list[n - 1];
+    return n + '|' + (e.file || '') + '|' + (e.level || '') + '|' + (e.text || '');
+  }
+  async function loadLogs(silent = false) {
+    if (store.logsBusy) return;
+    store.logsBusy = true;
+    if (!silent) setBusy(1);
+    try {
+      const data = await api('/api/logs?n=2000');
+      const prevTail = logTailKey(store.logsData && store.logsData.entries);
+      const nextTail = logTailKey(data.entries);
+      const changed = !store.logsData || prevTail !== nextTail || store.logsError;
+      store.logsData = data; store.logsError = '';
+      if (store.tab === 'logs') {
+        if (silent && $('#log-entries')) { if (changed) updateLogView({ reset: true }); }
+        else render(true);
+      }
+    } catch (e) {
+      store.logsError = e.message || String(e);
+      if (store.tab === 'logs') render(true);
+    } finally { store.logsBusy = false; if (!silent) setBusy(-1); }
+  }
+  function renderLogs() {
+    if (!store.logsData) return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">实时日志</div><div class="hint">' + (store.logsError ? esc(store.logsError) : '正在读取日志…') + '</div></div><button class="mini-btn" data-action="logs-refresh">读取日志</button></div></div></div>';
+    const files = store.logsData.files || [];
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">实时日志</div><div class="hint">按时间合并所有插件与宿主日志，已脱敏；可搜索、筛选级别与来源，支持复制和导出</div></div><label class="switch"><input type="checkbox" id="log-follow" data-log="follow" ' + (store.logFollow ? 'checked' : '') + ' aria-label="跟随最新日志"><span class="track"></span><span class="thumb"></span></label></div>' +
+      '<div class="log-toolbar"><input class="input" id="log-query" data-log="query" type="search" placeholder="搜索日志内容或来源" aria-label="搜索日志" value="' + esc(store.logQuery) + '" autocomplete="off">' +
+      '<select class="input" id="log-level" data-log="level" aria-label="日志级别">' + [['', '全部级别'], ['info', 'info'], ['warn', 'warn'], ['error', 'error'], ['debug', 'debug']].map(([v, l]) => '<option value="' + v + '" ' + (store.logLevel === v ? 'selected' : '') + '>' + l + '</option>').join('') + '</select>' +
+      '<select class="input" id="log-file" data-log="file" aria-label="日志来源"><option value="">全部来源</option>' + files.map((f) => '<option value="' + esc(f.name) + '" ' + (store.logFile === f.name ? 'selected' : '') + '>' + esc(f.name.replace(/^plugin-/, '').replace(/\\.log$/, '')) + '</option>').join('') + '</select>' +
+      '<button class="mini-btn" data-action="logs-refresh">刷新</button><button class="mini-btn" data-action="logs-copy">复制</button><button class="mini-btn" data-action="logs-export">导出</button></div>' +
+      (store.logsError ? '<div class="notice err">' + esc(store.logsError) + '</div>' : '') +
+      '<div class="log-meta"><span id="log-count">' + filteredLogs().length + ' / ' + ((store.logsData.entries || []).length) + ' 条</span><span>共 ' + files.length + ' 个日志文件 · 最近 ' + (store.logsData.returned || 0) + ' 行 · <span id="log-stream-state">' + (store.logStreamOn ? 'SSE 实时推送中' : '轮询回退') + '</span></span></div>' +
+      '<div class="log-view" id="log-entries" tabindex="0" aria-label="运行日志列表">' + logEntriesHtml() + '</div></div></div>';
+  }
+  function auditItemsHtml() {
+    const items = (store.auditData && store.auditData.items) || [];
+    const q = store.auditQuery.trim().toLowerCase();
+    const rows = items.filter((x) => !q || ((x.actor || '') + ' ' + (x.action || '') + ' ' + (x.detail || '')).toLowerCase().includes(q));
+    if (!rows.length) return '<div class="empty-inline">没有匹配的审计记录</div>';
+    return rows.map((x) => '<div class="audit-item"><div class="audit-head"><b>#' + esc(x.id) + '</b><span class="chip outline">' + esc(x.actor || '') + '</span><span class="chip on">' + esc(x.action || '') + '</span><span class="rec-time">' + esc(cnTime(x.ts)) + '</span></div><div class="audit-detail">' + esc(x.detail || '') + '</div></div>').join('');
+  }
+  function updateAuditList() { const box = $('#audit-list'); if (box) box.innerHTML = auditItemsHtml(); }
+  async function loadAudit(silent = false) {
+    if (store.auditBusy) return;
+    store.auditBusy = true; if (!silent) setBusy(1);
+    try { store.auditData = await api('/api/audit?limit=300'); store.auditError = ''; if (store.tab === 'audit') render(true); }
+    catch (e) { store.auditError = e.message || String(e); if (store.tab === 'audit') render(true); }
+    finally { store.auditBusy = false; if (!silent) setBusy(-1); }
+  }
+  function renderAudit() {
+    const items = (store.auditData && store.auditData.items) || [];
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">审计记录</div><div class="hint">控制面板动作、配置修改、备份恢复与管理操作留痕（最近 300 条）</div></div><button class="mini-btn" data-action="audit-refresh">刷新</button></div>' +
+      (store.auditError ? '<div class="notice err">' + esc(store.auditError) + '</div>' : '') +
+      '<div class="form-row"><label for="audit-query">筛选</label><input class="input" id="audit-query" type="search" data-audit="query" value="' + esc(store.auditQuery) + '" placeholder="搜索操作者、动作或详情" autocomplete="off"></div>' +
+      '<div class="hint-inline" id="audit-count">' + items.length + ' 条记录</div></div>' +
+      '<div class="card" style="margin-top:12px"><div id="audit-list" class="kv-list">' + (store.auditData ? auditItemsHtml() : '<div class="empty-inline">' + (store.auditError ? '读取失败' : '正在读取审计记录…') + '</div>') + '</div></div></div>';
+  }
+  async function loadMigrate(verify = false) {
+    if (store.migrateBusy) return;
+    store.migrateBusy = true; setBusy(1);
+    try {
+      store.migrateData = await api('/api/migrate');
+      if (verify) store.migrateVerify = await api('/api/migrate/verify', { method: 'POST', body: {} });
+      store.migrateError = '';
+    } catch (e) { store.migrateError = e.message || String(e); }
+    finally { store.migrateBusy = false; setBusy(-1); if (store.tab === 'migrate') render(true); }
+  }
+  function renderMigrate() {
+    const m = store.migrateData || {};
+    const v = store.migrateVerify;
+    const recordCard = (label, present, rec) => '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">' + label + '</div><div class="hint">' + (present ? '已找到迁移记录' : '未找到迁移记录') + '</div></div><span class="chip ' + (present ? 'ok' : 'outline') + '">' + (present ? esc(rec && rec.status || 'applied') : '无') + '</span></div>' +
+      (present && rec ? '<div class="info-grid"><div class="info-tile"><b>计划</b><span>' + esc(rec.plan_id || '—') + '</span></div><div class="info-tile"><b>来源</b><span>' + esc(rec.from || '—') + '</span></div><div class="info-tile"><b>应用时间</b><span>' + esc(cnTime(rec.applied_at)) + '</span></div><div class="info-tile"><b>迁移前备份</b><span>' + esc(rec.pre_migration_dir || '—') + '</span></div></div>' : '') + '</div>';
+    let verifyHtml = '<div class="empty-inline">点击「运行核验」检查 legacy 记录、数据文件与数据库完整性</div>';
+    if (v) {
+      const checks = v.checks || [];
+      verifyHtml = '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">核验结果</div><div class="hint">' + esc(v.kind || '') + ' · ' + esc(v.plan_id || '') + '</div></div><span class="chip ' + (v.ok ? 'ok' : 'err') + '">' + (v.ok ? '通过' : '未通过') + '</span></div>' +
+        (v.error ? '<div class="notice err">' + esc(v.error) + '</div>' : '') +
+        (checks.length ? '<div class="check-list">' + checks.map((c) => '<div class="check-item"><span class="' + (c.ok ? 'ok' : 'bad') + '">' + (c.ok ? '✓' : '✗') + '</span><b>' + esc(c.name) + '</b><span>' + esc(c.detail || '') + '</span></div>').join('') + '</div>' : '') + '</div>';
+    }
+    const cmd = 'acumen2 migrate --from ~/dev/acumen --plan\\nacumen2 migrate --apply <计划ID>\\nacumen2 migrate --verify\\nacumen2 migrate --rollback [--force]';
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">迁移与核验</div><div class="hint">1.x / 2.x → 3.x 迁移状态与只读核验；回退会先停止服务并自动暂存迁移后新数据</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="migrate-refresh">读取状态</button><button class="mini-btn primary" data-action="migrate-verify">运行核验</button></div></div>' +
+      (store.migrateError ? '<div class="notice err">' + esc(store.migrateError) + '</div>' : '') +
+      '<p class="hint-inline">当前状态：' + (store.migrateData ? ('2.x 记录 ' + (m.v2_present ? '有' : '无') + ' · 1.x 记录 ' + (m.v1_present ? '有' : '无')) : '正在读取…') + '</p></div>' +
+      '<div class="grid" style="margin-top:12px">' + recordCard('2.x → 3.x 迁移', m.v2_present, m.v2) + recordCard('1.x → 3.x 迁移', m.v1_present, m.v1) + '</div>' +
+      '<div class="section-head"><h2>核验</h2></div>' + verifyHtml +
+      '<div class="section-head"><h2>命令行操作</h2><div class="section-actions"><button class="mini-btn" data-action="copy-id" data-copy-id="migrate-cmd">复制命令</button></div></div><div class="card"><pre class="code-block" id="migrate-cmd">' + esc(cmd) + '</pre><p class="hint-inline" style="margin:10px 0 0">迁移 / 回退需要实例停止（回退会检查目标实例进程），Web 控制台只做只读状态与核验；执行前会自动备份，回退默认拒绝覆盖迁移后新数据（确认丢弃需 --force，先暂存再恢复）。</p><div class="card-actions"><button class="mini-btn" data-action="go-backups">查看配置备份</button></div></div></div>';
+  }
+  async function loadBackups(silent = false) {
+    if (!silent) setBusy(1);
+    try { store.backups = await api('/api/config/backups'); store.backupsError = ''; if (store.tab === 'backups') render(true); }
+    catch (e) { store.backupsError = e.message || String(e); if (store.tab === 'backups') render(true); }
+    finally { if (!silent) setBusy(-1); }
+  }
+  function renderBackups() {
+    const list = (store.backups && store.backups.backups) || [];
+    const detail = store.backupDetail;
+    let detailHtml = '';
+    if (store.backupDetailError) detailHtml = '<div class="notice err" style="margin-top:10px">' + esc(store.backupDetailError) + '</div>';
+    else if (detail) {
+      const ops = detail.diff || [];
+      const adds = ops.filter((o) => o.op === 'add').length, dels = ops.filter((o) => o.op === 'del').length;
+      const shown = ops.filter((o) => o.op !== 'same').slice(0, 600);
+      const hasSameCtx = ops.some((o) => o.op === 'same');
+      detailHtml = '<div class="card" style="margin-top:12px"><div class="switch-row" style="padding-top:0"><div><div class="label">差异：' + esc(detail.id) + '</div><div class="hint">与当前配置比较（已脱敏）：+' + adds + ' / −' + dels + (hasSameCtx ? ' · 仅显示变更行' : '') + '</div></div><button class="mini-btn" data-action="close-backup-detail">关闭</button></div>' +
+        (shown.length ? '<div class="diff-view">' + shown.map((o) => '<div class="diff-line ' + esc(o.op) + '"><span class="mark">' + (o.op === 'add' ? '+' : o.op === 'del' ? '−' : ' ') + '</span><span>' + esc(o.text) + '</span></div>').join('') + '</div>' : '<div class="empty-inline">与当前配置没有差异</div>') +
+        (ops.filter((o) => o.op !== 'same').length > shown.length ? '<div class="hint-inline" style="margin-top:6px">差异较多，仅显示前 600 行变更</div>' : '') + '</div>';
+    }
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">配置备份</div><div class="hint">每次保存配置、设置与恢复前自动备份原 config.toml（保留最近 40 份）；可查看脱敏差异并一键恢复</div></div><div class="card-actions" style="margin:0"><button class="mini-btn primary" data-action="backup-create">立即备份</button><button class="mini-btn" data-action="backups-refresh">刷新</button></div></div>' +
+      (store.backupsError ? '<div class="notice err">' + esc(store.backupsError) + '</div>' : '') +
+      (store.backups === null ? '<div class="empty-inline">正在读取备份…</div>' : (list.length ? '<div class="kv-list">' + list.map((b) => '<div class="backup-item"><div class="backup-meta"><b>' + esc(b.id) + '</b><span>' + esc(cnTime(b.created_at, true)) + ' · ' + esc(b.reason || '') + ' · ' + fmtSize(b.size) + '</span></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="backup-diff" data-id="' + esc(b.id) + '">查看差异</button><button class="mini-btn" data-action="backup-restore" data-id="' + esc(b.id) + '">恢复此备份</button></div></div>').join('') + '</div>' : '<div class="empty-inline">还没有配置备份；首次保存设置或手动备份后会出现在这里</div>')) + '</div>' + detailHtml + '</div>';
+  }
+
+  function closeLogStream() {
+    if (store.logStream) { try { store.logStream.close(); } catch {} store.logStream = null; }
+    const was = store.logStreamOn; store.logStreamOn = false;
+    if (was) { const el = $('#log-stream-state'); if (el) el.textContent = '轮询回退'; }
+  }
+  function openLogStream() {
+    if (!store.logFollow || typeof EventSource === 'undefined') return;
+    if (store.logStream) return;
+    const es = new EventSource('/api/logs/stream' + (token ? '?t=' + encodeURIComponent(token) : ''));
+    store.logStream = es;
+    es.addEventListener('ready', () => {
+      store.logStreamOn = true;
+      const el = $('#log-stream-state'); if (el) el.textContent = 'SSE 实时推送中';
+    });
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data || '{}');
+        const entries = msg.entries || [];
+        if (!entries.length || !store.logsData) return;
+        store.logsData.entries = (store.logsData.entries || []).concat(entries).slice(-4000);
+        store.logsData.returned = store.logsData.entries.length;
+        if (store.tab === 'logs' && $('#log-entries')) updateLogView();
+      } catch {}
+    };
+    es.onerror = () => {
+      store.logStreamOn = false;
+      const el = $('#log-stream-state'); if (el) el.textContent = '连接中断，重连中';
+    };
+  }
+  async function loadAmbient(silent = false) {
+    if (!silent) setBusy(1);
+    try {
+      store.ambientData = await api('/api/plugins/ambient/panel/ambient_console');
+      store.ambientError = '';
+      if (store.tab === 'ambient') render(true);
+    } catch (e) {
+      store.ambientError = e.message || String(e);
+      if (store.tab === 'ambient') render(true);
+    } finally { if (!silent) setBusy(-1); }
+  }
+  function renderAmbient() {
+    const d = store.ambientData;
+    if (!d) return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">角色与记录</div><div class="hint">' + (store.ambientError ? esc(store.ambientError) : '正在读取 ambient 面板…') + '</div></div><button class="mini-btn" data-action="ambient-refresh">重试</button></div></div></div>';
+    const tab = store.ambientTab || 'files';
+    let body = '';
+    if (tab === 'files') {
+      const labels = { persona: '人格 persona.md', self: '本体档案 self.md', rules: '群规 rules.md', voice: '语感 voice.md' };
+      body = '<div class="grid">' + (d.files || []).map((f) => {
+        const id = 'amb-text-' + f.name;
+        return '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">' + esc(labels[f.name] || f.file) + '</div><div class="hint">' + esc(f.file) + ' · 保存后下一条消息立即生效 · 模板 ' + esc(f.template_chars) + ' 字</div></div>' +
+          '<div class="card-actions" style="margin:0"><button class="mini-btn primary" data-action="ambient-save" data-name="' + esc(f.name) + '">保存</button><button class="mini-btn" data-action="ambient-reset" data-name="' + esc(f.name) + '">恢复模板</button></div></div>' +
+          '<textarea class="input mono" id="' + id + '" rows="' + (f.name === 'persona' ? '12' : '7') + '" data-ambient-file="' + esc(f.name) + '" aria-label="' + esc(labels[f.name] || f.file) + '">' + esc(f.content || '') + '</textarea>' +
+          '<div class="hint-inline"><span id="amb-char-' + esc(f.name) + '">' + (f.content || '').length + ' 字</span> · 留空会被拒绝；需要默认内容用「恢复模板」</div></div>';
+      }).join('') + '</div>';
+    } else {
+      const w = d.world || {};
+      const chats = d.chats || [];
+      const stickers = d.stickers || [];
+      const mgmt = d.management_groups || [];
+      const modeChips = '<div class="card-meta" style="margin:0 0 10px">' +
+        '<span class="chip ' + (d.scan_enabled ? 'ok' : '') + '">定时扫群 ' + (d.scan_enabled ? '开' : '关') + '</span>' +
+        '<span class="chip ' + (d.reflect_enabled ? 'ok' : '') + '">复盘 ' + (d.reflect_enabled ? '开' : '关') + '</span>' +
+        '<span class="chip ' + (d.learning_enabled ? 'ok' : '') + '">风格学习 ' + (d.learning_enabled ? '开' : '关') + '</span>' +
+        '<span class="chip ' + (mgmt.length ? 'warn' : '') + '">群管白名单 ' + (mgmt.length ? esc(mgmt.join('、')) : '未开启') + '</span></div>';
+      body = modeChips + '<div class="card"><div class="section-head" style="margin:0"><h2>世界与身体状态</h2><span>world.json</span></div><div class="info-grid">' +
+        '<div class="info-tile"><b>精力</b><span>' + esc(Number(w.energy || 0).toFixed(2)) + '</span></div>' +
+        '<div class="info-tile"><b>心情</b><span>' + esc(Number(w.mood || 0).toFixed(2)) + '</span></div>' +
+        '<div class="info-tile"><b>天气</b><span>' + esc((w.weather || '—') + (w.temp_c !== undefined ? ' ' + w.temp_c + '°C' : '')) + '</span></div>' +
+        '<div class="info-tile"><b>日期</b><span>' + esc(w.day || '—') + '</span></div>' +
+        '<div class="info-tile"><b>今日发言</b><span>' + esc(w.spoke_today ?? 0) + ' 次</span></div>' +
+        '<div class="info-tile"><b>最近更新</b><span>' + esc(cnTime(w.last_tick)) + '</span></div></div></div>' +
+        '<div class="section-head"><h2>最近搭话记录</h2><span>' + chats.length + ' 个会话</span></div>' +
+        (chats.length ? chats.map((c) => {
+          const lp = c.learn_profile || {};
+          const memoryRows = [
+            ((c.threads || []).length ? '<div class="kv-row"><div class="kv-key">最近在聊</div><div class="kv-val">' + (c.threads || []).map((x) => esc(x)).join('；') + '</div></div>' : ''),
+            ((c.lore || []).length ? '<div class="kv-row"><div class="kv-key">梗与约定</div><div class="kv-val">' + (c.lore || []).map((x) => esc(x)).join('；') + '</div></div>' : ''),
+            ((c.claims || []).length ? '<div class="kv-row"><div class="kv-key">自己说过</div><div class="kv-val">' + (c.claims || []).map((x) => esc(x)).join('；') + '</div></div>' : ''),
+            ((lp.style || []).length ? '<div class="kv-row"><div class="kv-key">说话风格</div><div class="kv-val">' + (lp.style || []).map((x) => esc(x)).join('；') + '</div></div>' : ''),
+            ((lp.expressions || []).length ? '<div class="kv-row"><div class="kv-key">口癖</div><div class="kv-val">' + (lp.expressions || []).map((x) => esc(x)).join('、') + '</div></div>' : ''),
+            ((c.action_log || []).length ? '<div class="kv-row"><div class="kv-key">群管记录</div><div class="kv-val">' + (c.action_log || []).slice(-6).map((x) => esc(x)).join('；') + '</div></div>' : '')
+          ].join('');
+          return '<details class="card" style="margin-bottom:8px"><summary style="cursor:pointer"><b>' + esc(c.key) + '</b> <span class="hint-inline">最近发言 ' + esc(cnTime(c.last_spoke)) + ' · 记录 ' + ((c.recent || []).length) + ' 条 · 群管 ' + esc(c.actions_count || 0) + ' 次</span></summary>' +
+          (memoryRows ? '<div class="kv-list" style="margin-top:8px">' + memoryRows + '</div>' : '') +
+          ((c.notes || []).length ? '<div class="card-meta" style="margin-top:8px">' + (c.notes || []).map((n) => '<span class="chip">' + esc(n) + '</span>').join('') + '</div>' : '') +
+          '<div class="kv-list" style="margin-top:8px">' + ((c.recent || []).length ? (c.recent || []).map((m) => '<div class="kv-row"><div class="kv-key">' + esc(m.role === 'assistant' ? '知微' : (m.user || '群友')) + ' · ' + esc(cnTime(m.ts)) + '</div><div class="kv-val">' + esc(m.text || '') + '</div></div>').join('') : '<div class="empty-inline">暂无记录</div>') + '</div></details>';
+        }).join('') : '<div class="card"><div class="empty-inline">还没有搭话记录</div></div>') +
+        '<div class="card" style="margin-top:8px"><div class="section-head" style="margin:0 0 8px"><h2>表情库</h2><span>' + stickers.length + ' 张</span></div>' +
+        (stickers.length ? '<div class="card-meta">' + stickers.map((s) => '<span class="chip" title="' + esc(s.file || '') + '">' + esc(s.hint || s.name || '表情') + ' <span class="hint-inline">' + esc(s.name || '') + '</span></span>').join('') + '</div>' : '<div class="empty-inline">群里出现图片后会自动收进表情库</div>') + '</div>';
+    }
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">角色与记录</div><div class="hint">人设、本体、群规、语感四个文件可直接编辑并热生效；另可查看世界状态与近期搭话记录</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="ambient-refresh">刷新</button><button class="mini-btn" data-action="open-plugin-config" data-id="ambient">编辑 ambient 配置</button></div></div>' +
+      (store.ambientError ? '<div class="notice err">' + esc(store.ambientError) + '</div>' : '') +
+      '<nav class="settings-tabs" role="tablist" aria-label="ambient 分区"><button class="settings-tab" role="tab" aria-selected="' + (tab === 'files') + '" data-action="ambient-tab" data-atab="files">人设与规则</button><button class="settings-tab" role="tab" aria-selected="' + (tab === 'records') + '" data-action="ambient-tab" data-atab="records">世界与记录</button></nav></div>' +
+      '<div style="margin-top:12px">' + body + '</div></div>';
+  }
+  async function loadOai(silent = false) {
+    if (!silent) setBusy(1);
+    try {
+      const oaiRes = await api('/api/plugins/oai/panel/oai_console');
+      store.oaiData = (oaiRes && oaiRes.data) ? oaiRes.data : oaiRes;
+      store.oaiError = '';
+      if (store.tab === 'oai') render(true);
+    } catch (e) {
+      store.oaiError = e.message || String(e);
+      if (store.tab === 'oai') render(true);
+    } finally { if (!silent) setBusy(-1); }
+  }
+  function renderOaiProvidersTab(d) {
+    const providers = d.providers || [];
+    const cards = providers.map((p) => '<article class="card"><div class="card-row">' + monogram(p.name, p.name) + '<div class="card-main"><h3 class="card-title">' + esc(p.name) + '<span class="chip outline">' + esc(p.source || '') + '</span><span class="chip ' + (p.key_set ? 'ok' : 'err') + '">' + (p.key_set ? '密钥已设置' : '缺少密钥') + '</span></h3>' +
+      '<div class="card-meta"><span class="mono">' + esc(p.api_base || '未设置地址') + '</span><span class="chip">' + esc(p.models_count || 0) + ' 个模型</span></div>' +
+      ((p.models || []).length ? '<p class="card-sub">' + esc((p.models || []).join('、')) + '</p>' : '<p class="card-sub">还没有模型列表，点「拉取模型」或去配置中心补全地址与密钥。</p>') +
+      '<div class="card-actions"><button class="mini-btn" data-action="oai-run" data-op="refresh_models" data-name="' + esc(p.name) + '">拉取模型</button><button class="mini-btn" data-action="oai-run" data-op="ping" data-name="' + esc(p.name) + '">Ping</button></div></div></div></article>').join('');
+    const r = store.oaiResult;
+    let resultHtml = '';
+    if (r) {
+      const rs = r.providers || [];
+      resultHtml = '<div class="section-head"><h2>检测结果</h2><span>' + (r.ok ? '全部通过' : '有失败') + ' · ' + esc(cnTime(r.checked_at)) + '</span></div>' +
+        (rs.length ? rs.map((x) => '<div class="card" style="margin-bottom:8px"><div class="switch-row" style="padding-top:0"><div><div class="label">' + esc(x.name) + '</div><div class="hint">' + (x.ok ? ('模型 ' + x.count + ' 个 · ' + x.latency_ms + ' ms') : esc(x.error || '失败')) + '</div></div><span class="chip ' + (x.ok ? 'ok' : 'err') + '">' + (x.ok ? '正常' : '失败') + '</span></div>' +
+          (x.ok && x.preview ? '<p class="card-sub">' + esc(x.preview) + '</p>' : '') + '</div>').join('') : '<div class="card"><div class="empty-inline">' + esc(r.error || '没有结果') + '</div></div>');
+    }
+    return '<div class="card-actions" style="margin-top:12px"><button class="mini-btn primary" data-action="oai-run" data-op="refresh_models">拉取全部模型</button><button class="mini-btn" data-action="oai-run" data-op="ping">Ping 全部</button><button class="mini-btn" data-action="open-plugin-config" data-id="oai">编辑 OAI 配置</button></div>' +
+      '<div class="grid" style="margin-top:12px">' + (cards || '<div class="empty">还没有配置供应商；点「编辑 OAI 配置」在 providers 里填写 api_base / api_key / models，或使用群里的 oai 指令接入。</div>') + '</div>' + resultHtml;
+  }
+  function oaiToolLabel(t) { return ({ off: '无工具', web: '联网', full: '全量' })[t] || t || '无工具'; }
+  function oaiRoomScopeName(room, detail) {
+    if (detail.scope === 'private') {
+      const hit = ((room && room.private_users) || []).find((x) => x.user_id === detail.user_id);
+      return '私聊 ' + (detail.user_id || '') + (hit ? '（' + hit.count + ' 条）' : '');
+    }
+    return '公共历史';
+  }
+  function renderOaiRoomDetail(detail) {
+    const room = detail.room || {};
+    const users = room.private_users || [];
+    const msgRows = (detail.messages || []).map((m) => '<div class="oai-msg ' + (m.role === 'user' ? 'user' : 'assistant') + '"><div class="oai-msg-head"><b>' + (m.role === 'user' ? '用户' : '知微') + '</b><span>' + esc(cnTime(m.timestamp)) + (m.from ? ' · ' + esc(m.from) : '') + '</span>' + ((m.images || []).length ? '<span class="chip">图 ' + m.images.length + '</span>' : '') + '</div><div class="oai-msg-body">' + esc(m.content || '') + '</div></div>').join('');
+    let scopeChips = '<button class="chip ' + (detail.scope !== 'private' ? 'ok' : 'outline') + '" type="button" data-action="oai-room-scope" data-name="' + esc(room.name || '') + '" data-scope="public">公共历史 ' + (room.public_count || 0) + ' 条</button>';
+    for (const u of users.slice(0, 20)) {
+      const active = detail.scope === 'private' && detail.user_id === u.user_id;
+      scopeChips += '<button class="chip ' + (active ? 'ok' : 'outline') + '" type="button" data-action="oai-room-scope" data-name="' + esc(room.name || '') + '" data-scope="private" data-uid="' + esc(u.user_id) + '">' + esc(u.user_id) + ' · ' + u.count + ' 条</button>';
+    }
+    if (users.length > 20) scopeChips += '<span class="hint">另有 ' + (users.length - 20) + ' 位私聊用户未列出</span>';
+    if (!users.length) scopeChips += '<span class="hint">暂无私聊历史</span>';
+    const clearScope = detail.scope === 'private' ? 'private' : 'public';
+    return '<div class="section-head"><h2>' + esc(room.name || '房间') + '</h2><span>' + esc(oaiRoomScopeName(room, detail)) + '</span></div>' +
+      '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">' + esc(room.name || '') + '</div><div class="hint">' + esc(room.description || '无描述') + ' · 模型 ' + esc(room.model || '—') + ' · 工具 ' + esc(oaiToolLabel(room.tools)) + ' · 思考 ' + esc(room.thinking || '跟随默认') + '</div></div>' +
+      '<div class="card-actions" style="margin:0"><button class="mini-btn" data-action="oai-room-back">返回房间列表</button><button class="mini-btn" data-action="oai-room-edit" data-name="' + esc(room.name || '') + '">编辑</button><button class="mini-btn" data-action="oai-room-refresh" data-name="' + esc(room.name || '') + '">刷新</button></div></div>' +
+      '<div class="section-head" style="margin-top:10px"><h2>历史范围</h2><span>' + (detail.total || 0) + ' 条</span></div><div class="chip-row">' + scopeChips + '</div>' +
+      (detail.truncated ? '<p class="hint-inline">仅显示最近 200 条，共 ' + (detail.total || 0) + ' 条。</p>' : '') +
+      '<div class="oai-msg-list">' + (msgRows || '<div class="empty-inline">这个范围还没有对话记录</div>') + '</div>' +
+      '<div class="card-actions"><button class="mini-btn danger" data-action="oai-room-clear" data-name="' + esc(room.name || '') + '" data-scope="' + clearScope + '" data-uid="' + esc(detail.user_id || '') + '">清空当前历史</button><button class="mini-btn danger" data-action="oai-room-clear" data-name="' + esc(room.name || '') + '" data-scope="all" data-uid="">清空全部历史</button><button class="mini-btn danger" data-action="oai-room-delete" data-name="' + esc(room.name || '') + '">删除房间</button></div></div>';
+  }
+  function renderOaiRoomEditor(d) {
+    const f = store.oaiRoomEdit || {};
+    const thinking = f.thinking || '';
+    const tools = f.tools || 'off';
+    const thinkingChoices = [['', '跟随默认'], ['off', 'off'], ['minimal', 'minimal'], ['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh'], ['max', 'max']];
+    const toolChoices = [['off', 'off · 无工具'], ['web', 'web · 联网搜索与读取'], ['full', 'full · 全量']];
+    const title = store.oaiRoomOriginal ? ('编辑房间 · ' + store.oaiRoomOriginal) : '新建房间';
+    return '<div class="section-head"><h2>' + esc(title) + '</h2><span>名称 1-7 字，保存后立即生效</span></div>' +
+      '<div class="card">' +
+      '<div class="form-row"><label for="oai-field-name">房间名</label><input class="input" id="oai-field-name" maxlength="7" autocomplete="off" value="' + esc(f.name || '') + '" placeholder="例如 管家大人"></div>' +
+      '<div class="form-row"><label for="oai-field-desc">描述</label><input class="input" id="oai-field-desc" maxlength="160" autocomplete="off" value="' + esc(f.description || '') + '" placeholder="显示在房间列表里的一句话"></div>' +
+      '<div class="form-row"><label for="oai-field-model">模型</label><input class="input" id="oai-field-model" maxlength="120" autocomplete="off" value="' + esc(f.model || '') + '" placeholder="留空跟随默认：' + esc(d.effective_default_model || d.default_model || '') + '；可写 供应商/模型"></div>' +
+      '<div class="form-grid"><div class="form-row"><label for="oai-field-thinking">思考强度</label><select class="input" id="oai-field-thinking">' + thinkingChoices.map(([v, l]) => '<option value="' + esc(v) + '"' + (thinking === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></div>' +
+      '<div class="form-row"><label for="oai-field-tools">工具档位</label><select class="input" id="oai-field-tools">' + toolChoices.map(([v, l]) => '<option value="' + esc(v) + '"' + (tools === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></div></div>' +
+      '<div class="form-row"><label for="oai-field-prompt">系统提示词</label><textarea class="input" id="oai-field-prompt" rows="7" placeholder="这间房的人格与做事方式">' + esc(f.system_prompt || '') + '</textarea></div>' +
+      '<div class="card-actions"><button class="mini-btn primary" data-action="oai-room-save">保存房间</button><button class="mini-btn" data-action="oai-room-cancel">取消</button></div></div>';
+  }
+  function renderOaiRoomsTab(d) {
+    if (store.oaiRoomEdit) return renderOaiRoomEditor(d);
+    if (store.oaiRoomLoading) return '<div class="card"><div class="empty-inline">正在读取房间历史…</div></div>';
+    if (store.oaiRoomError) return '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">读取失败</div><div class="hint">' + esc(store.oaiRoomError) + '</div></div><button class="mini-btn" data-action="oai-room-back">返回</button></div></div>';
+    if (store.oaiRoom) return renderOaiRoomDetail(store.oaiRoom);
+    const rooms = d.room_list || [];
+    const card = (r) => '<article class="card"><div class="card-row">' + monogram(r.name, r.name) + '<div class="card-main"><h3 class="card-title">' + esc(r.name) + '<span class="chip outline">' + (r.model_custom ? esc(r.model) : '默认模型') + '</span><span class="chip">工具 ' + esc(oaiToolLabel(r.tools)) + '</span>' + (r.thinking ? '<span class="chip">思考 ' + esc(r.thinking) + '</span>' : '') + '</h3>' +
+      (r.description ? '<p class="card-sub">' + esc(r.description) + '</p>' : '') +
+      '<div class="card-meta"><span class="chip">公共 ' + (r.public_count || 0) + ' 条</span><span class="chip">私聊 ' + ((r.private_users || []).length) + ' 人 · ' + (r.private_total || 0) + ' 条</span><span>最近 ' + esc(cnTime(r.public_last_at || 0)) + '</span></div>' +
+      '<div class="card-actions"><button class="mini-btn primary" data-action="oai-room-open" data-name="' + esc(r.name) + '">查看历史</button><button class="mini-btn" data-action="oai-room-edit" data-name="' + esc(r.name) + '">编辑</button></div></div></div></article>';
+    const cards = rooms.map(card).join('');
+    const empty = '还没有房间；点「新建房间」或在群里发 ##名称 创建。';
+    return '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">AI 房间</div><div class="hint">共 ' + rooms.length + ' 间；房间里发「房间名 内容」对话，公共历史与每个私聊用户独立保存</div></div><div class="card-actions" style="margin:0"><button class="mini-btn primary" data-action="oai-room-new">新建房间</button><button class="mini-btn" data-action="oai-refresh">刷新</button></div></div></div>' +
+      '<div class="grid" style="margin-top:12px">' + (cards || '<div class="empty">' + empty + '</div>') + '</div>';
+  }
+  function renderOaiInboxTab(d) {
+    const files = d.inbox || [];
+    const rows = files.map((f) => '<li class="kv-row"><div class="kv-key">' + esc(f.name) + '</div><div class="kv-val">' + fmtSize(f.size) + ' · ' + esc(cnTime(f.mtime)) + '</div></li>').join('');
+    const hint = '房间收到的文件保存在 data/oai/inbox/；共 ' + files.length + ' 个文件';
+    const empty = '<div class="empty-inline">收件箱是空的</div>';
+    return '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">收件箱</div><div class="hint">' + hint + '</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="oai-refresh">刷新</button><button class="mini-btn danger" data-action="oai-inbox-clear">清理收件箱</button></div></div>' +
+      (files.length ? '<ul class="list-plain" style="margin-top:10px">' + rows + '</ul>' : empty) + '</div>';
+  }  function renderOai() {
+    const d = store.oaiData;
+    if (!d) return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">AI 房间与供应商</div><div class="hint">' + (store.oaiError ? esc(store.oaiError) : '正在读取 OAI 面板…') + '</div></div><button class="mini-btn" data-action="oai-refresh">重试</button></div></div></div>';
+    const tab = store.oaiTab || 'providers';
+    const rooms = (d.room_list || []).length;
+    const inbox = (d.inbox || []).length;
+    const tabs = [['providers', '供应商'], ['rooms', '房间 ' + rooms], ['inbox', '收件箱 ' + inbox]];
+    const body = tab === 'rooms' ? renderOaiRoomsTab(d) : tab === 'inbox' ? renderOaiInboxTab(d) : renderOaiProvidersTab(d);
+    const hint = '默认模型 ' + esc(d.effective_default_model || d.default_model || '—') + ' · ' + rooms + ' 间房 · 收件箱 ' + inbox + ' 个文件；密钥只显示是否已设置、不回显';
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">AI 房间与供应商</div><div class="hint">' + hint + '</div></div></div>' +
+      (store.oaiError ? '<div class="notice err">' + esc(store.oaiError) + '</div>' : '') +
+      '<nav class="settings-tabs" role="tablist" aria-label="OAI 分区">' + tabs.map(([id, label]) => '<button class="settings-tab" role="tab" aria-selected="' + (tab === id) + '" data-action="oai-tab" data-otab="' + id + '">' + esc(label) + '</button>').join('') + '</nav></div>' +
+      '<div style="margin-top:12px">' + body + '</div></div>';
+  }
+  async function oaiPanelAction(action, params, confirm) {
+    const body = { params: params || {} };
+    if (confirm) body.confirm = confirm;
+    return api('/api/plugins/oai/panel/oai_console/action/' + action, { method: 'POST', body });
+  }
+  async function loadOaiRoom(name, scope, user_id) {
+    store.oaiRoomEdit = null; store.oaiRoomOriginal = '';
+    store.oaiRoomLoading = true; store.oaiRoomError = '';
+    if (store.tab === 'oai') render(true);
+    try {
+      const res = await oaiPanelAction('room_detail', { name, scope: scope || 'public', user_id: user_id || '' });
+      store.oaiRoom = res.result || null;
+    } catch (e) {
+      store.oaiRoom = null; store.oaiRoomError = e.message || String(e);
+    }
+    store.oaiRoomLoading = false;
+    if (store.tab === 'oai') render(true);
+  }
+  async function editOaiRoom(name) {
+    setBusy(1);
+    try {
+      const res = await oaiPanelAction('room_detail', { name, scope: 'public', user_id: '' });
+      const room = (res.result && res.result.room) || {};
+      store.oaiRoomEdit = { name: room.name || name, description: room.description || '', model: room.model_custom ? (room.model || '') : '', thinking: room.thinking || '', tools: room.tools || 'off', system_prompt: room.system_prompt || '' };
+      store.oaiRoomOriginal = room.name || name;
+      store.oaiRoom = null; store.oaiRoomLoading = false; store.oaiRoomError = '';
+      if (store.tab === 'oai') render(true);
+    } catch (e) { toast('读取房间失败：' + (e.message || String(e)), true); }
+    finally { setBusy(-1); }
+  }
+  async function saveOaiRoom() {
+    const val = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+    const params = { original_name: store.oaiRoomOriginal || '', name: val('oai-field-name').trim(), description: val('oai-field-desc').trim(), model: val('oai-field-model').trim(), thinking: val('oai-field-thinking'), tools: val('oai-field-tools'), system_prompt: val('oai-field-prompt') };
+    if (!params.name) { toast('请填写房间名', true); const el = document.getElementById('oai-field-name'); if (el) el.focus(); return; }
+    setBusy(1);
+    try {
+      const res = await oaiPanelAction('room_save', params);
+      store.oaiRoomEdit = null; store.oaiRoomOriginal = ''; store.oaiRoom = null;
+      await loadOai(true);
+      if (store.tab === 'oai') render(true);
+      toast((res.result && res.result.created) ? '已创建房间 ' + params.name : '已保存房间 ' + params.name);
+    } catch (e) { toast('保存失败：' + (e.message || String(e)), true); }
+    finally { setBusy(-1); }
+  }
+  function contentSignature() {
+    const d = store.data;
+    if (!d) return 'none:' + (store.connError || '');
+    const tab = store.tab;
+    if (tab === 'installed') {
+      const workers = (d.workers || []).filter((w) => w.alive).length;
+      const conns = (d.satori && d.satori.connections) || [];
+      const online = conns.filter((c) => c.online && c.events_live).length;
+      const jc = (d.jobs && d.jobs.counts) || {};
+      const plugins = (d.plugins || []).map((p) => [p.id, p.version, p.version_epoch, p.display_name, p.tagline, p.rank, p.section, p.pinned, (p.panels || []).length, (p.config_schema || []).length, p.installed_at, (p.permissions || []).length, (p.features || []).map((f) => [f.id, f.enabled, f.running, f.pid, (f.config_errors || []).join('|')])]);
+      return JSON.stringify(['installed', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.installed, d.host.version, workers, online, conns.length, Number(jc.queued || 0) + Number(jc.running || 0), plugins]);
+    }
+    if (tab === 'available') {
+      const cat = (d.catalog || []).map((e) => [e.id, e.version, e.version_epoch, e.display_name, e.summary, e.tagline, e.size, e.section, e.rank, e.panel_count, (e.permissions || []).length, (e.features || []).length]);
+      return JSON.stringify(['available', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.available, cat, (d.plugins || []).map((p) => [p.id, p.version, p.version_epoch])]);
+    }
+    if (tab === 'updates') {
+      const updates = updateEntries().filter(({ entry, pkg }) => matchesText(pluginSearchText(pkg) + (entry.summary || ''), store.query)).map(({ entry, pkg }) => [pkg.id, pkg.version, pkg.pinned, entry.version, entry.summary, entry.size, (entry.permissions || []).length]);
+      return JSON.stringify(['updates', store.query, d.update || {}, updates, (d.catalog || []).length]);
+    }
+    if (tab === 'jobs') {
+      const jobs = (store.jobs || []).map((j) => [j.id, j.status, j.feature, j.kind, j.created_at, j.started_at, j.finished_at, j.attempts, j.max_attempts, j.error || '', j.op_key || '']);
+      return JSON.stringify(['jobs', store.jobsFilter, store.jobsError, store.jobsSummary && store.jobsSummary.counts, jobs]);
+    }
+    if (tab === 'recovery') {
+      const doc = store.doctor || d.doctor || {};
+      const sig = ['recovery', d.host.version, doc.ok, doc.platform || {}, (d.satori && d.satori.connections) || [], (d.workers || []).map((w) => [w.feature, w.version, w.pid, w.alive, w.inflight]), d.worker_errors || [], store.receipts, store.failedReceipts, store.failedDismissed, store.receiptsError, store.failedError, store.tasksError, store.tasks, store.lastReconcile, d.receipts_summary];
+      return JSON.stringify(sig);
+    }
+    if (tab === 'config') {
+      const ps = (d.plugins || []).map((p) => [p.id, p.version, p.display_name, p.rank, p.section, (p.features || []).map((f) => [f.id, f.enabled, f.config_errors || []]), (p.panels || []).length, (p.config_schema || []).length]);
+      return JSON.stringify(['config', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.config, ps]);
+    }
+    if (tab === 'logs') return JSON.stringify(['logs', store.logsError, (store.logsData && store.logsData.files) || []]);
+    return JSON.stringify([tab]);
+  }
+  function renderConnectionIssue() {
+    const unauthorized = !!store.connUnauthorized || /unauthorized/i.test(store.connError || '');
+    const title = unauthorized ? '需要控制台访问口令' : '暂时无法连接宿主';
+    const body = unauthorized
+      ? '控制台只监听本机回环地址。请在 Termux 执行 acumen console（或打开 state/console-url.txt 里的完整地址）；首次打开后会自动记住登录。'
+      : '无法读取宿主状态。宿主可能正在重启或暂时繁忙，页面会自动重试，也可以点下方按钮立即重试。';
+    const html = '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">' + title + '</div><div class="hint">' + body + '</div>' + (store.connError && !unauthorized ? '<div class="hint">最近错误：' + esc(store.connError) + '</div>' : '') + '</div></div><div class="card-actions"><button class="tonal-btn primary" data-action="retry-connection">重新连接</button></div></div></div>';
+    const content = $('#content');
+    const key = 'issue:' + (store.connError || '');
+    if (content && store.lastSig !== key) { store.lastSig = key; content.innerHTML = html; }
+    const row = document.querySelector('.search-row'); if (row) row.hidden = true;
+  }
+  function updateNavActive() {
+    document.querySelectorAll('.nav-item').forEach((b) => {
+      const active = b.dataset.tab === store.tab;
+      setCls(b, 'active', active);
+      if (active) { if (b.getAttribute('aria-current') !== 'page') b.setAttribute('aria-current', 'page'); } else if (b.hasAttribute('aria-current')) b.removeAttribute('aria-current');
+    });
+    updateDrawerActive();
+  }
+  function updateVolatile() {
+    const d = store.data; if (!d) return;
+    if (store.tab !== 'recovery') return;
+    const hint = $('#rec-host-hint');
+    if (hint) setText(hint, 'PID ' + d.host.pid + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + (d.host.dev ? '开发实例' : '生产实例'));
+    const dp = d.dispatch || {}; const q = dp.queue_ms || {}; const h = dp.handler_ms || {}; const r = dp.route_ms || {};
+    setText($('#rec-q'), (q.p95 ?? '—') + ' ms');
+    setText($('#rec-r'), (r.p95 ?? '—') + ' ms');
+    setText($('#rec-h'), (h.p95 ?? '—') + ' ms');
+    setText($('#rec-jobs'), String(dp.jobs_done_total || 0));
+    setText($('#rec-od'), String(dp.observe_dropped_total || 0));
+    setText($('#rec-of'), String(dp.observe_flush_timeout_total || 0));
+    const panel = $('#log-panel');
+    if (panel) {
+      const text = (d.logs || []).slice(-80).join(String.fromCharCode(10)) || '暂无日志';
+      if (panel.textContent !== text) {
+        const atBottom = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 24;
+        const top = panel.scrollTop;
+        panel.textContent = text;
+        panel.scrollTop = atBottom ? panel.scrollHeight : top;
+      }
+    }
+  }
+  async function enterTab(tab) {
+    if (!TAB_IDS.includes(tab)) return;
+    store.tab = tab;
+    closeDrawer(false);
+    if (tab !== 'logs') closeLogStream();
+    updateDrawerActive();
+    render(true);
+    try {
+      if (tab === 'recovery') { await loadRecoveryData(); if (store.tab === tab) render(true); }
+      else if (tab === 'jobs') { await loadJobsData(); if (store.tab === tab) render(true); }
+      else if (tab === 'settings') await loadSettings();
+      else if (tab === 'logs') { await loadLogs(); if (store.logFollow) openLogStream(); }
+      else if (tab === 'audit') await loadAudit();
+      else if (tab === 'migrate') await loadMigrate(false);
+      else if (tab === 'backups') await loadBackups();
+      else if (tab === 'ambient') await loadAmbient(false);
+      else if (tab === 'oai') await loadOai(false);
+    } catch (e) { toast(e.message || String(e), true); }
+  }
+
+  function render(force = false, opts = {}) {
+    const content = $('#content');
+    if (!store.data) { renderConnectionIssue(); return false; }
+    const sig = contentSignature();
+    if (!force && sig === store.lastSig && store.lastTab === store.tab) { updateVolatile(); return false; }
+    const tabChanged = store.lastTab !== store.tab;
+    const sameTab = !tabChanged && !!store.lastSig && !store.lastSig.startsWith('issue:') && !store.lastSig.startsWith('none:');
+    const scrollY = sameTab ? window.scrollY : 0;
+    const active = document.activeElement;
+    let focusSel = null;
+    if (sameTab && active && content.contains(active)) {
+      if (active.id) focusSel = '#' + CSS.escape(active.id);
+      else if (active.dataset && active.dataset.action && active.dataset.id) focusSel = '[data-action="' + active.dataset.action + '"][data-id="' + CSS.escape(active.dataset.id) + '"]';
+    }
+    const html = store.tab === 'installed' ? renderInstalled() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
+    content.classList.remove('quiet');
+    content.innerHTML = html;
+    const pageEl = content.querySelector('.page');
+    const animate = (tabChanged || opts.enter) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (pageEl && animate) { pageEl.classList.remove('enter'); void pageEl.offsetWidth; pageEl.classList.add('enter'); const marked = pageEl; setTimeout(() => { if (marked.isConnected) marked.classList.remove('enter'); }, 520); }
+    if (store.tab === 'logs') { const box = $('#log-entries'); if (box) { box.dataset.filterKey = logFilterKey(); box.dataset.total = String(filteredLogs().length); box.dataset.count = String(Math.min(800, filteredLogs().length)); if (store.logFollow) box.scrollTop = box.scrollHeight; } }
+    store.lastSig = sig; store.lastTab = store.tab; store.renderCount += 1;
+    updateNavActive();
+    renderDrawerFoot();
+    if (store.tab === 'recovery') updateVolatile();
+    const searchRow = document.querySelector('.search-row');
+    if (searchRow) searchRow.hidden = ['settings', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai'].includes(store.tab);
+    const searchInput = $('#search');
+    if (searchInput) {
+      const ph = store.tab === 'config' ? '搜索插件、配置键或说明' : '搜索功能、指令、关键词';
+      if (searchInput.placeholder !== ph) searchInput.placeholder = ph;
+    }
+    if (sameTab && scrollY && Math.abs(window.scrollY - scrollY) > 1) window.scrollTo(0, scrollY);
+    if (focusSel) { const el = content.querySelector(focusSel); if (el) { try { el.focus({ preventScroll: true }); } catch {} } }
+    return true;
+  }
+  function renderIfChanged() {
+    if (['settings', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai'].includes(store.tab)) return false;
+    return render(false);
+  }
+
+  const GALLERY_PLUGINS = { welcome: 'welcome' };
+  const gallerySupported = (id) => Object.prototype.hasOwnProperty.call(GALLERY_PLUGINS, id);
+  function galleryDraft() {
+    const s = store.sheet;
+    if (!s || s.type !== 'plugin') return null;
+    const draft = store.drafts[s.id] && store.drafts[s.id][s.id];
+    return draft || null;
+  }
+  function galleryImages(draft) {
+    const join = draft && draft.join && typeof draft.join === 'object' && !Array.isArray(draft.join) ? draft.join : {};
+    return Array.isArray(join.images) ? join.images.map((x) => String(x)) : [];
+  }
+  function setGalleryImages(draft, images) {
+    if (!draft.join || typeof draft.join !== 'object' || Array.isArray(draft.join)) draft.join = {};
+    draft.join.images = images;
+    if (store.sheet) {
+      const key = store.sheet.id + ':' + store.sheet.id + ':join';
+      if (store.fieldErrors && store.fieldErrors[key]) delete store.fieldErrors[key];
+    }
+  }
+  function gallerySrc(plugin, item, width) {
+    const text = String(item || '').trim();
+    if (/^https?:\/\//i.test(text) || /^data:image\//i.test(text)) return text;
+    if (!text || text.startsWith('/') || text.startsWith('~') || text.includes('\\')) return '';
+    const q = [];
+    if (token) q.push('t=' + encodeURIComponent(token));
+    if (width) q.push('w=' + width);
+    return '/api/plugins/' + encodeURIComponent(plugin) + '/asset/' + encodeURIComponent(text) + (q.length ? '?' + q.join('&') : '');
+  }
+  function galleryName(item) {
+    const text = String(item || '').trim();
+    if (/^https?:\/\//i.test(text)) {
+      try { const u = new URL(text); const last = u.pathname.split('/').filter(Boolean).pop(); return u.hostname + (last ? ' · ' + last : ''); } catch { return text; }
+    }
+    return text.split(/[\\/]/).pop() || text;
+  }
+  function galleryTile(plugin, item, index, total, mode) {
+    const src = gallerySrc(plugin, item, 480);
+    const name = galleryName(item);
+    const label = mode === 'library' ? ('加入图库图片 ' + name) : ('查看第 ' + (index + 1) + ' 张配图');
+    return '<li class="photo-tile">' +
+      '<button class="photo-open" type="button" data-action="' + (mode === 'library' ? 'gallery-pick' : 'photo-open') + '" data-plugin="' + esc(plugin) + '" data-index="' + index + '"' + (mode === 'library' ? ' data-name="' + esc(String(item)) + '"' : '') + ' aria-label="' + esc(label) + '">' +
+      (src ? '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '<span class="photo-void" aria-hidden="true">图</span>') +
+      (mode === 'library' ? '<span class="photo-add" aria-hidden="true">＋</span>' : '') +
+      '</button>' +
+      (mode === 'library' ? '' : '<button class="photo-remove" type="button" data-action="photo-remove" data-plugin="' + esc(plugin) + '" data-index="' + index + '" aria-label="移除第 ' + (index + 1) + ' 张配图"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-close"/></svg></button>') +
+      '<span class="photo-name" title="' + esc(name) + '">' + esc(name) + '</span></li>';
+  }
+  function renderWelcomeGallery(pkgId, feature, draft) {
+    const images = galleryImages(draft);
+    const g = store.gallery[pkgId] || { loading: true, assets: [], error: '' };
+    const assets = Array.isArray(g.assets) ? g.assets : [];
+    const others = assets.filter((a) => !images.includes(a.name));
+    const busy = store.galleryBusy === pkgId;
+    const progress = busy && store.galleryProgress ? store.galleryProgress : '';
+    let html = '<section class="gallery-field" data-gallery="' + esc(pkgId) + '" data-feature="' + esc(feature) + '" aria-label="入群欢迎配图">';
+    html += '<div class="gallery-top"><div><div class="gallery-title">入群欢迎配图 <span class="picker-count">' + (images.length ? images.length + ' 张' : '未设置') + '</span></div>';
+    html += '<div class="hint">图片存在 data/' + esc(GALLERY_PLUGINS[pkgId] || pkgId) + '/，配置里只写文件名；上传会自动缩小并去重，也支持图片直链。</div></div>';
+    html += '<div class="gallery-actions"><button class="tonal-btn" type="button" data-action="gallery-upload" data-plugin="' + esc(pkgId) + '"' + (busy ? ' disabled' : '') + '>' + (busy ? '处理中…' : '从相册选择') + '</button>';
+    html += '<button class="tonal-btn outline" type="button" data-action="gallery-link" data-plugin="' + esc(pkgId) + '">粘贴链接</button>';
+    html += '<input class="gallery-file" type="file" data-plugin="' + esc(pkgId) + '" accept="image/*" multiple hidden aria-hidden="true" tabindex="-1"></div></div>';
+    html += '<div class="gallery-link-row" hidden><input class="input mono" data-gallery-link-input type="url" inputmode="url" autocomplete="off" placeholder="https://… 图片直链" aria-label="图片直链"><button class="tonal-btn" type="button" data-action="gallery-link-add" data-plugin="' + esc(pkgId) + '">添加</button></div>';
+    if (progress) html += '<div class="gallery-progress" role="status" aria-live="polite">' + esc(progress) + '</div>';
+    if (images.length) html += '<ul class="photo-grid" aria-label="已配置的欢迎配图">' + images.map((item, i) => galleryTile(pkgId, item, i, images.length, 'selected')).join('') + '</ul>';
+    else html += '<div class="photos-empty"><span class="photos-empty-glyph" aria-hidden="true">图</span><span>还没有配图。</span><span class="field-hint">从相册选一张，或粘贴图片直链；不发图时欢迎语照常生效。</span></div>';
+    if (others.length) html += '<details class="gallery-library"><summary>本机图库还有 ' + others.length + ' 张可选</summary><ul class="photo-grid">' + others.map((a) => galleryTile(pkgId, a.name, 0, others.length, 'library')).join('') + '</ul></details>';
+    else if (g.loading) html += '<div class="gallery-library-note">正在读取本机图库…</div>';
+    else if (g.error) html += '<div class="gallery-library-note err">读取本机图库失败：' + esc(g.error) + '</div>';
+    html += '</section>';
+    return html;
+  }
+  async function loadGallery(plugin) {
+    if (!gallerySupported(plugin)) return;
+    const prev = store.gallery[plugin];
+    store.gallery[plugin] = { loading: true, assets: prev && prev.assets ? prev.assets : [], error: '' };
+    try {
+      const res = await api('/api/plugins/' + encodeURIComponent(plugin) + '/gallery');
+      store.gallery[plugin] = { loading: false, assets: Array.isArray(res.assets) ? res.assets : [], error: '' };
+    } catch (e) {
+      store.gallery[plugin] = { loading: false, assets: prev && prev.assets ? prev.assets : [], error: e.message || String(e) };
+    }
+    const s = store.sheet;
+    if (s && s.type === 'plugin' && s.id === plugin) {
+      const active = document.activeElement;
+      const body = $('#sheet-body');
+      if (active && body && body.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return;
+      renderSheetPreserve();
+    }
+  }
+  function renderSheetPreserve() {
+    const body = $('#sheet-body');
+    const top = body ? body.scrollTop : 0;
+    renderSheet();
+    const next = $('#sheet-body');
+    if (next) next.scrollTop = top;
+  }
+  function galleryAdd(plugin, names) {
+    const draft = galleryDraft();
+    if (!draft) return [];
+    const images = galleryImages(draft);
+    const added = [];
+    for (const raw of names) {
+      const name = String(raw || '').trim();
+      if (name && !images.includes(name)) { images.push(name); added.push(name); }
+    }
+    if (added.length) setGalleryImages(draft, images);
+    return added;
+  }
+  async function uploadGalleryFiles(plugin, files) {
+    if (!files || !files.length || store.galleryBusy) return;
+    const list = Array.from(files).filter((f) => !f.type || f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name || ''));
+    if (!list.length) { toast('只认得图片文件', true); return; }
+    store.galleryBusy = plugin; store.galleryProgress = '';
+    renderSheetPreserve();
+    const added = []; const fails = []; let dup = 0;
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const file = list[i];
+        store.galleryProgress = list.length > 1 ? ('正在上传 ' + (i + 1) + ' / ' + list.length + '：' + (file.name || '图片')) : ('正在上传：' + (file.name || '图片'));
+        renderSheetPreserve();
+        try {
+          const res = await api('/api/plugins/' + encodeURIComponent(plugin) + '/asset?name=' + encodeURIComponent(file.name || 'image'), { method: 'POST', raw: true, body: file, contentType: file.type || 'application/octet-stream' });
+          if (res && res.name) { const fresh = galleryAdd(plugin, [res.name]); if (fresh.length) added.push(res.name); else dup += 1; renderSheetPreserve(); }
+        } catch (e) { fails.push((file.name || '图片') + '：' + (e.message || String(e)).slice(0, 80)); }
+      }
+    } finally {
+      store.galleryBusy = ''; store.galleryProgress = '';
+    }
+    await loadGallery(plugin);
+    if (fails.length) toast('有 ' + fails.length + ' 张没传上去：' + fails[0], true);
+    else if (added.length) toast('已加入 ' + added.length + ' 张欢迎配图' + (dup ? '（' + dup + ' 张已在列表里）' : '') + '，保存后生效');
+    else toast('这几张已经在列表里了');
+  }
+  function addGalleryLink(plugin) {
+    const root = document.querySelector('.gallery-field[data-gallery="' + plugin + '"]');
+    const input = root && root.querySelector('[data-gallery-link-input]');
+    const text = input ? input.value.trim() : '';
+    if (!/^https?:\/\/\S+$/i.test(text)) { toast('请填写 http(s) 开头的图片直链', true); if (input) input.focus(); return; }
+    const added = galleryAdd(plugin, [text]);
+    renderSheetPreserve();
+    if (!added.length) toast('这张图片已经在列表里了');
+    else toast('已添加图片链接，保存后生效');
+  }
+  function galleryDraftAction(el) {
+    const plugin = el.dataset.plugin;
+    const draft = galleryDraft();
+    if (!draft || !plugin) return null;
+    return { plugin, draft, images: galleryImages(draft) };
+  }
+  function pickGalleryAsset(el) {
+    const info = galleryDraftAction(el);
+    if (!info) return;
+    const added = galleryAdd(info.plugin, [el.dataset.name || '']);
+    renderSheetPreserve();
+    toast(added.length ? '已加入图库图片，保存后生效' : '这张已经在列表里了');
+  }
+  function removeGalleryImage(el) {
+    const info = galleryDraftAction(el);
+    if (!info) return;
+    const index = Number(el.dataset.index);
+    if (!Number.isInteger(index) || index < 0 || index >= info.images.length) return;
+    info.images.splice(index, 1);
+    setGalleryImages(info.draft, info.images);
+    renderSheetPreserve();
+    toast('已移除，保存后生效');
+  }
+  function openGalleryPhoto(el) {
+    const plugin = el.dataset.plugin;
+    const index = Number(el.dataset.index);
+    const draft = galleryDraft();
+    const images = galleryImages(draft);
+    const item = images[index];
+    if (!item) return;
+    const box = $('#photo-lightbox'), img = $('#photo-lightbox-img'), cap = $('#photo-lightbox-caption');
+    if (!box || !img) return;
+    const src = gallerySrc(plugin, item, 0);
+    img.alt = '配图 ' + (index + 1) + ' / ' + images.length;
+    if (src) { img.src = src; img.hidden = false; } else { img.removeAttribute('src'); img.hidden = true; }
+    if (cap) cap.textContent = '配图 ' + (index + 1) + ' / ' + images.length + (galleryName(item) ? ' · ' + galleryName(item) : '');
+    box.hidden = false;
+    store.photoReturn = el;
+    const closeBtn = $('#photo-lightbox-close'); if (closeBtn) { try { closeBtn.focus({ preventScroll: true }); } catch {} }
+  }
+  function closePhotoLightbox() {
+    const box = $('#photo-lightbox'); if (!box || box.hidden) return;
+    box.hidden = true; const img = $('#photo-lightbox-img'); if (img) img.removeAttribute('src');
+    const back = store.photoReturn; store.photoReturn = null;
+    if (back && typeof back.focus === 'function' && document.contains(back)) { try { back.focus({ preventScroll: true }); } catch {} }
+  }
+
+  function fieldError(pkgId, feature, key) { return (store.fieldErrors && store.fieldErrors[pkgId + ':' + feature + ':' + key]) || ''; }
+  function renderField(pkgId, feature, field, value, origValue) {
+    const err = fieldError(pkgId, feature, field.key);
+    const id = 'f-' + feature + '-' + field.key;
+    const v = value === undefined ? field.default : value;
+    const orig = origValue === undefined ? field.default : origValue;
+    const dirty = JSON.stringify(v) !== JSON.stringify(orig);
+    let control = '';
+    if (field.kind === 'bool') {
+      control = '<label class="switch"><input type="checkbox" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="bool" ' + (v ? 'checked' : '') + ' aria-label="' + esc(field.label || field.key) + '"><span class="track"></span><span class="thumb"></span></label>';
+    } else if (field.kind === 'int' || field.kind === 'float') {
+      const range = 'placeholder="' + (field.min !== undefined && field.min !== null ? field.min : '') + (field.max !== undefined && field.max !== null ? ' – ' + field.max : '') + '"';
+      control = '<input class="input' + (err ? ' error' : '') + '" id="' + esc(id) + '" type="number" step="' + (field.kind === 'float' ? 'any' : '1') + '" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="' + esc(field.kind) + '" value="' + esc(v ?? '') + '" ' + range + '>';
+    } else if (field.kind === 'secret') {
+      const isEmpty = v === '' || v === undefined || v === null;
+      const isSet = v === '********' || (orig !== undefined && orig === '********');
+      const newValue = !isEmpty && v !== '********';
+      const placeholder = newValue ? '已输入新值（保存后生效）' : (isEmpty && isSet ? '将清空（保存后生效）' : (isSet ? '••••••••（已设置，留空保持不变）' : '未设置'));
+      control = '<input class="input' + (err ? ' error' : '') + '" id="' + esc(id) + '" type="password" autocomplete="new-password" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="secret" value="" placeholder="' + placeholder + '">' +
+        (isSet ? '<button class="mini-btn" type="button" data-action="clear-secret" data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '">清除' + (isEmpty ? '（已标记）' : '已保存值') + '</button>' : '');
+    } else if (field.kind === 'enum') {
+      const choices = field.choices || [];
+      control = '<select class="input' + (err ? ' error' : '') + '" id="' + esc(id) + '" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="enum">' + choices.map((c) => '<option value="' + esc(c) + '" ' + (String(v) === String(c) ? 'selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>';
+    } else if (field.kind === 'list' || field.kind === 'table') {
+      const text = typeof v === 'string' ? v : JSON.stringify(v ?? (field.kind === 'list' ? [] : {}), null, 2);
+      control = '<textarea class="input mono' + (err ? ' error' : '') + '" id="' + esc(id) + '" rows="' + (field.kind === 'table' ? '4' : '3') + '" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="' + esc(field.kind) + '">' + esc(text) + '</textarea><div class="list-hint">' + (field.kind === 'list' ? 'JSON 数组，例如 ["值1", "值2"]' : 'JSON 对象/表，例如 {"键": "值"}') + '</div>';
+    } else if (field.kind === 'text') {
+      control = '<textarea class="input' + (err ? ' error' : '') + '" id="' + esc(id) + '" rows="3" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="text">' + esc(v ?? '') + '</textarea>';
+    } else {
+      control = '<input class="input' + (err ? ' error' : '') + '" id="' + esc(id) + '" type="text" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="string" value="' + esc(v ?? '') + '">';
+    }
+    const dirtyMark = dirty ? '<span class="field-dirty-mark">已修改</span>' : '';
+    const desc = (field.description ? '<div class="desc">' + esc(field.description) + '</div>' : '') + (err ? '<div class="field-error" role="alert">' + esc(err) + '</div>' : '');
+    const label = '<label for="' + esc(id) + '">' + esc(field.label || field.key) + (field.required ? ' *' : '') + dirtyMark + '</label>';
+    if (field.kind === 'bool') {
+      return '<div class="switch-row"><div><div class="label">' + esc(field.label || field.key) + (field.required ? ' *' : '') + dirtyMark + '</div>' + (field.description ? '<div class="hint">' + esc(field.description) + '</div>' : '') + (err ? '<div class="field-error">' + esc(err) + '</div>' : '') + '</div>' + control + '</div>';
+    }
+    return '<div class="field">' + label + control + desc + '</div>';
+  }
+  function renderPluginSheet(pkg) {
+    const drafts = store.drafts[pkg.id] || {};
+    const entries = (store.data.catalog || []).filter((e) => e.id === pkg.id);
+    const update = entries.length && newerEntry(entries[0], pkg) ? entries[0] : null;
+    let html = '<div class="detail-actions">';
+    for (const f of pkg.features || []) {
+      html += '<label class="tonal-btn outline" style="gap:8px"><span>' + (f.enabled ? '已启用' : '已停用') + '</span><span class="switch"><input type="checkbox" data-action="toggle-feature" data-feature="' + esc(f.id) + '" ' + (f.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(f.id) + '"><span class="track"></span><span class="thumb"></span></span></label>';
+    }
+    html += '<button class="tonal-btn" data-action="lock-plugin" data-id="' + esc(pkg.id) + '" data-pinned="' + (pkg.pinned ? '0' : '1') + '">' + (pkg.pinned ? '解除锁版' : '锁定版本') + '</button>';
+    if (update) html += '<button class="tonal-btn primary" data-action="update-one" data-id="' + esc(pkg.id) + '">更新到 v' + esc(update.version) + '</button>';
+    if ((pkg.previous_versions || []).length) html += '<button class="tonal-btn" data-action="rollback-plugin" data-id="' + esc(pkg.id) + '">回退到 v' + esc(pkg.previous_versions[pkg.previous_versions.length - 1]) + '</button>';
+    html += '<button class="tonal-btn danger" data-action="remove-plugin" data-id="' + esc(pkg.id) + '">卸载</button>';
+    html += '</div>';
+    const schema = pkg.config_schema || [];
+    for (const f of pkg.features || []) {
+      const draft = drafts[f.id] || {};
+      const orig = f.config || {};
+      const dirty = JSON.stringify(draft) !== JSON.stringify(orig);
+      const normal = schema.filter((field) => !field.advanced);
+      const advanced = schema.filter((field) => field.advanced);
+      const known = new Set(schema.map((field) => field.key));
+      const extraKeys = Object.keys(draft).filter((k) => !known.has(k));
+      html += '<div id="feature-' + esc(f.id) + '" class="switch-row"><div><div class="label">' + esc(pkg.display_name) + (pkg.features.length > 1 ? ' · ' + esc(f.id) : '') + (dirty ? '<span class="field-dirty-mark">有未保存修改</span>' : '') + '</div><div class="hint">' + (f.running ? '运行中 pid ' + esc(f.pid) : '按需待命（收到工作后启动，空闲自动回收）') + (f.config_errors && f.config_errors.length ? ' · 配置错误：' + esc(f.config_errors.join('; ')) : '') + '</div></div></div>';
+      if ((f.config_errors || []).length) html += '<div class="notice err">' + esc(f.config_errors.join('; ')) + '</div>';
+      if (pkg.id === 'welcome') html += renderWelcomeGallery(pkg.id, f.id, draft);
+      if (schema.length) {
+        html += '<div id="plugin-config-' + esc(f.id) + '">';
+        html += '<div class="sheet-section-title"><span>配置字段</span><span>' + schema.length + ' 项' + (advanced.length ? ' · 高级 ' + advanced.length : '') + ' · 留空密钥保持不变</span></div>';
+        html += '<div data-feature-form="' + esc(f.id) + '">' + normal.map((field) => renderField(pkg.id, f.id, field, draft[field.key], orig[field.key])).join('') + '</div>';
+        if (advanced.length) {
+          html += '<details class="adv-fields"><summary>高级设置 · ' + advanced.length + ' 项（来自 1.x 全量配置与兼容键）</summary><div data-feature-form-advanced="' + esc(f.id) + '">' + advanced.map((field) => renderField(pkg.id, f.id, field, draft[field.key], orig[field.key])).join('') + '</div></details>';
+        }
+        if (extraKeys.length) {
+          html += '<details class="extra-fields"><summary>未建模配置键（保留） · ' + extraKeys.length + ' 项</summary><p class="hint-inline">这些键不在当前表单模型内，按原样保留；以 JSON 值编辑，保存时一起写回。</p>' +
+            extraKeys.map((key) => '<div class="form-row"><label for="extra-' + esc(f.id) + '-' + esc(key) + '">' + esc(key) + ' <span class="list-hint">JSON 值</span></label><textarea class="input mono' + (fieldError(pkg.id, f.id, key) ? ' error' : '') + '" id="extra-' + esc(f.id) + '-' + esc(key) + '" rows="2" data-extra data-feature="' + esc(f.id) + '" data-extra-key="' + esc(key) + '">' + esc(pretty(draft[key])) + '</textarea>' + (fieldError(pkg.id, f.id, key) ? '<div class="field-error">' + esc(fieldError(pkg.id, f.id, key)) + '</div>' : '') + '</div>').join('') + '</details>';
+        }
+        html += '</div>';
+        html += '<div class="form-actions"><button class="tonal-btn primary" data-action="save-config" data-feature="' + esc(f.id) + '">保存 ' + esc(schema.length) + ' 项配置</button><button class="tonal-btn outline" data-action="reload-config" data-feature="' + esc(f.id) + '">撤销修改</button><button class="tonal-btn outline" data-action="reset-config" data-feature="' + esc(f.id) + '">恢复默认字段</button><button class="tonal-btn outline" data-action="go-backups">配置备份</button></div>';
+      }
+      html += '<div class="divider"></div>';
+    }
+    html += '<div class="card-meta">' + (pkg.permissions || []).map((p) => '<span class="chip">' + esc(p) + '</span>').join('') + '<span class="chip outline">' + esc(pkg.source || '') + ' · ' + fmtSize(pkg.size) + '</span></div>';
+    if ((pkg.requires || []).length) {
+      html += '<details class="sheet-more"><summary>依赖 · ' + pkg.requires.length + ' 项</summary><ul class="list-plain">' + pkg.requires.map((r) => '<li><b>' + esc(r.id) + '</b> ' + esc(r.version || '*') + (r.optional ? ' · 可选，缺失时：' + esc(r.fallback || '降级') : ' · 必需') + '</li>').join('') + '</ul></details>';
+    }
+    if ((pkg.commands || []).length) {
+      html += '<details class="sheet-more"><summary>指令 · ' + pkg.commands.length + ' 项</summary><ul class="list-plain">' + pkg.commands.map((c) => '<li class="cmd"><code>' + esc(((store.data.host.prefixes || ['/'])[0] || '') + c.name) + (c.args ? ' ' + esc(c.args) : '') + '</code><span>' + esc(c.note || '') + '</span></li>').join('') + '</ul></details>';
+    }
+    if (pkg.help_text) html += '<details class="sheet-more"><summary>说明</summary><p class="card-sub" style="white-space:pre-wrap">' + esc(pkg.help_text) + '</p></details>';
+    if ((pkg.panels || []).length) {
+      html += '<div class="section-head"><h2>业务专页</h2><span>' + pkg.panels.length + ' 个</span></div><div class="grid">' + pkg.panels.map((panel) =>
+        '<article class="card"><div class="card-row"><div class="card-main"><h3 class="card-title">' + esc(panel.title || panel.id) + '<span class="chip outline">' + esc(panel.kind || 'declarative') + '</span></h3>' +
+        (panel.description ? '<p class="card-sub">' + esc(panel.description) + '</p>' : '') +
+        '<div class="card-actions"><button class="mini-btn primary" data-action="open-panel" data-id="' + esc(pkg.id) + '" data-panel="' + esc(panel.id) + '" aria-label="打开面板 ' + esc(panel.title || panel.id) + '">打开面板</button></div></div></div></article>').join('') + '</div>';
+    }
+    html += '<div class="divider"></div><p class="hint-inline">卸载会移除插件代码并停用功能；配置与数据默认保留，可随时从「可获取」重新安装。</p>';
+    return html;
+  }
+
+  function renderHelpBody() {
+    const h = store.help;
+    if (!h) return '<div class="empty">正在读取帮助…</div>';
+    const q = store.helpQuery || '';
+    const sections = (h.features || []).filter((s) => matchesText(s.display_name + ' ' + s.tagline + ' ' + s.help_text + ' ' + (s.commands || []).map((c) => c.name + ' ' + c.args + ' ' + c.note).join(' '), q));
+    return '<div class="field"><input class="input" data-help-search placeholder="搜索指令或功能" value="' + esc(q) + '"></div>' +
+      (sections.length ? sections.map((s) => '<div class="section-head"><h2>' + esc(s.display_name) + '</h2><span>' + esc(s.tagline || '') + '</span></div>' +
+        ((s.commands || []).length ? '<ul class="list-plain">' + s.commands.map((c) => '<li class="cmd"><code>' + esc(((h.prefixes || ['/'])[0] || '') + c.name) + (c.args ? ' ' + esc(c.args) : '') + '</code><span>' + esc(c.note || '') + '</span></li>').join('') + '</ul>' : '') +
+        (s.help_text ? '<p class="card-sub" style="margin:8px 4px 14px;white-space:pre-wrap">' + esc(s.help_text) + '</p>' : '')).join('') : '<div class="empty">没有匹配的指令</div>');
+  }
+  function renderDataValue(v) {
+    if (v && typeof v === 'object') {
+      const preview = Array.isArray(v) ? '[' + v.length + ' 项]' : '{' + Object.keys(v).length + ' 个键}';
+      return '<details class="json-fold"><summary>' + esc(preview) + '</summary><pre class="json-pre">' + esc(JSON.stringify(v, null, 2)) + '</pre></details>';
+    }
+    if (v === null || v === undefined) return '<span class="panel-muted">—</span>';
+    if (typeof v === 'boolean') return '<span class="chip ' + (v ? 'ok' : 'outline') + '">' + (v ? '是' : '否') + '</span>';
+    return '<span class="panel-val">' + esc(String(v)) + '</span>';
+  }
+  function renderPanelData(data) {
+    if (data === null || data === undefined) return '<div class="empty compact">暂无返回数据</div>';
+    if (typeof data === 'object' && !Array.isArray(data)) {
+      const entries = Object.entries(data);
+      if (!entries.length) return '<div class="empty compact">暂无返回数据</div>';
+      return '<div class="kv-list">' + entries.map(([k, v]) => '<div class="kv-row"><div class="kv-key">' + esc(k) + '</div><div class="kv-val">' + renderDataValue(v) + '</div></div>').join('') + '</div>';
+    }
+    return '<div class="kv-list"><div class="kv-row"><div class="kv-key">data</div><div class="kv-val">' + renderDataValue(data) + '</div></div></div>';
+  }
+  function renderActionResult(r) {
+    if (!r) return '';
+    let inner = '';
+    if (r.ok) {
+      const value = r.value === undefined ? {} : r.value;
+      if (value && typeof value === 'object' && !Array.isArray(value) && !Object.keys(value).length) inner = '<span class="panel-muted">无返回内容</span>';
+      else inner = renderPanelData(value);
+    } else inner = esc(r.message || '未知错误');
+    return '<div class="action-result ' + (r.ok ? 'ok' : 'err') + '" role="status" aria-live="polite"><div class="result-head">' + (r.ok ? '动作成功' : '动作失败') + (r.label ? '：' + esc(r.label) : '') + '</div>' + inner + '</div>';
+  }
+  function renderPanelSheet(s, decl) {
+    let html = '<div class="detail-actions"><button class="mini-btn" data-action="panel-back" data-id="' + esc(s.pkgId) + '" aria-label="返回插件详情">‹ 返回插件</button>';
+    if (decl && decl.kind !== 'resource') html += '<button class="mini-btn" data-action="panel-reload" aria-label="刷新面板数据">刷新</button>';
+    html += '</div>';
+    if (decl && decl.description) html += '<p class="card-sub">' + esc(decl.description) + '</p>';
+    if (s.actionResult) html += renderActionResult(s.actionResult);
+    if (decl && decl.kind === 'resource') {
+      const src = '/api/plugins/' + encodeURIComponent(s.pkgId) + '/panel/' + encodeURIComponent(s.panelId) + '/page?t=' + encodeURIComponent(token);
+      html += '<iframe class="panel-frame" src="' + esc(src) + '" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" loading="lazy" title="' + esc((decl.title || s.panelId) + ' 资源面板') + '"></iframe>';
+      html += '<p class="card-sub">资源页在沙盒 iframe 中隔离运行。</p>';
+    } else if (s.loading && s.data === null) html += '<div class="empty compact">正在读取面板数据…</div>';
+    else if (s.error) html += '<div class="empty compact"><strong>读取面板失败</strong>' + esc(s.error) + '</div>';
+    else {
+      html += '<div class="section-head"><h2>面板数据</h2><span>' + (s.data && typeof s.data === 'object' ? Object.keys(s.data).length + ' 项' : '') + '</span></div>' + renderPanelData(s.data);
+      if (s.data !== null && s.data !== undefined) html += '<details class="json-fold" style="margin-top:8px"><summary>原始 JSON</summary><pre class="json-pre">' + esc(JSON.stringify(s.data, null, 2)) + '</pre></details>';
+    }
+    const actions = ((decl && decl.actions) || []).filter((a) => String(a.label || '').trim());
+    if (actions.length) {
+      html += '<div class="section-head"><h2>操作</h2><span>' + actions.length + ' 项</span></div><div class="detail-actions">';
+      for (const act of actions) {
+        const label = act.label || act.id;
+        const cls = act.dangerous ? 'tonal-btn danger' : 'tonal-btn';
+        const aria = label + (act.dangerous ? '（危险操作）' : '');
+        const mark = act.dangerous ? ' · 危险' : '';
+        html += '<button class="' + cls + '" data-action="panel-run" data-panel-action="' + esc(act.id) + '" aria-label="' + esc(aria) + '">' + esc(label) + mark + '</button>';
+      }
+      html += '</div>';
+      const pending = s.pendingAction ? actions.find((a) => a.id === s.pendingAction) : null;
+      if (pending) {
+        const need = String(pending.confirm || '').trim();
+        html += '<div class="confirm-box" role="group" aria-label="确认操作"><div class="label">确认执行：' + esc(pending.label || pending.id) + '</div>';
+        if (need) html += '<p class="card-sub">请输入确认文本「<code>' + esc(need) + '</code>」后继续。</p><input class="input" data-panel-confirm-input value="' + esc(s.confirmText || '') + '" aria-label="确认文本" autocomplete="off" placeholder="' + esc(need) + '">';
+        else html += '<p class="card-sub">这是危险操作，确认后立即执行。</p>';
+        html += '<div class="card-actions"><button class="tonal-btn danger" data-action="panel-confirm" data-panel-action="' + esc(pending.id) + '" aria-label="确认执行 ' + esc(pending.label || pending.id) + '">确认执行</button>';
+        html += '<button class="tonal-btn outline" data-action="panel-cancel-confirm" aria-label="取消执行">取消</button></div></div>';
+      }
+    }
+    return html;
+  }
+  function renderSheet() {
+    if (!store.sheet) return;
+    const { type } = store.sheet;
+    if (type === 'plugin') {
+      const pkg = store.data.plugins.find((p) => p.id === store.sheet.id);
+      if (!pkg) { hideSheet(); return; }
+      $('#sheet-title').textContent = pkg.display_name;
+      $('#sheet-sub').textContent = pkg.id + ' · v' + pkg.version + (pkg.pinned ? ' · 已锁版' : '');
+      $('#sheet-body').innerHTML = renderPluginSheet(pkg);
+    } else if (type === 'panel') {
+      const s = store.sheet;
+      const pkg = store.data ? store.data.plugins.find((x) => x.id === s.pkgId) : null;
+      const decl = s.decl || (pkg && (pkg.panels || []).find((x) => x.id === s.panelId)) || null;
+      $('#sheet-title').textContent = (decl && decl.title) || s.panelId;
+      $('#sheet-sub').textContent = ((pkg && pkg.display_name) || s.pkgId) + ' · 面板';
+      $('#sheet-body').innerHTML = renderPanelSheet(s, decl);
+    } else if (type === 'help') {
+      $('#sheet-title').textContent = '帮助与指令';
+      $('#sheet-sub').textContent = '前缀 ' + ((store.help && store.help.prefixes) || ['/']).join(' ');
+      $('#sheet-body').innerHTML = renderHelpBody();
+    } else if (type === 'catalog') {
+      const entry = (store.data.catalog || []).find((e) => e.id === store.sheet.id);
+      if (!entry) { hideSheet(); return; }
+      $('#sheet-title').textContent = entry.display_name || entry.id;
+      $('#sheet-sub').textContent = '仓库 v' + entry.version + ' · ' + fmtSize(entry.size);
+      $('#sheet-body').innerHTML = '<p class="card-sub">' + esc(entry.summary || '') + '</p>' +
+        '<div class="card-meta">' + (entry.permissions || []).map((p) => '<span class="chip">' + esc(p) + '</span>').join('') + '</div>' +
+        ((entry.features || []).length > 1 ? '<p class="card-sub">包含功能：' + esc(entry.features.join('、')) + '（共享同一进程与故障域）</p>' : '') +
+        ((entry.requires || []).length ? '<div class="section-head"><h2>依赖</h2></div><ul class="list-plain">' + entry.requires.map((r) => '<li><b>' + esc(r.id) + '</b> ' + esc(r.version || '*') + (r.optional ? ' · 可选：' + esc(r.fallback || '') : '') + '</li>').join('') + '</ul>' : '') +
+        '<div class="detail-actions"><button class="tonal-btn primary" data-action="install-from-repo" data-id="' + esc(entry.id) + '">确认安装</button></div>';
+    }
+  }
+  function showSheet() {
+    const sheet = $('#sheet'), scrim = $('#scrim');
+    const wasOpen = sheet.classList.contains('open');
+    if (!wasOpen) store.focusReturn = document.activeElement;
+    sheet.hidden = false; scrim.hidden = false;
+    sheet.style.transform = '';
+    void sheet.offsetHeight;
+    sheet.classList.add('open'); scrim.classList.add('show');
+    if (!wasOpen) setTimeout(() => {
+      if (!sheet.classList.contains('open')) return;
+      const first = sheet.querySelector('#sheet-close');
+      if (first && !sheet.contains(document.activeElement)) first.focus({ preventScroll: true });
+    }, 60);
+  }
+  function hideSheet() {
+    const sheet = $('#sheet'), scrim = $('#scrim');
+    sheet.classList.remove('open'); scrim.classList.remove('show');
+    store.sheet = null;
+    const back = store.focusReturn; store.focusReturn = null;
+    setTimeout(() => { if (!sheet.classList.contains('open')) { sheet.hidden = true; scrim.hidden = true; } }, 320);
+    if (back && typeof back.focus === 'function' && document.contains(back)) setTimeout(() => { try { back.focus({ preventScroll: true }); scrollTo(0, window.scrollY); } catch {} }, 0);
+  }
+  function openPlugin(id, focusConfig) {
+    const pkg = store.data.plugins.find((p) => p.id === id);
+    if (!pkg) return;
+    const drafts = {};
+    for (const f of pkg.features || []) drafts[f.id] = JSON.parse(JSON.stringify(f.config || {}));
+    store.drafts[id] = drafts;
+    store.fieldErrors = {};
+    store.sheet = { type: 'plugin', id, focusConfig: !!focusConfig };
+    renderSheet(); showSheet();
+    if (gallerySupported(id)) loadGallery(id);
+    if (focusConfig) {
+      const first = pkg.features && pkg.features[0] && $('#plugin-config-' + pkg.features[0].id);
+      if (first) setTimeout(() => {
+        const body = $('#sheet-body'); if (!body) return;
+        const top = first.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 8;
+        body.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      }, 120);
+    }
+  }
+  function openCatalogDetail(id) {
+    store.sheet = { type: 'catalog', id };
+    renderSheet(); showSheet();
+  }
+  function openPanel(pkgId, panelId) {
+    const pkg = store.data && store.data.plugins.find((x) => x.id === pkgId);
+    if (!pkg) return;
+    const decl = (pkg.panels || []).find((x) => x.id === panelId) || null;
+    const sheet = { type: 'panel', pkgId, panelId, decl, data: null, loading: true, error: '', resource: (decl && decl.resource) || null, pendingAction: null, confirmText: '', actionResult: null };
+    store.sheet = sheet;
+    store.panelSeq += 1;
+    renderSheet(); showSheet();
+    loadPanelData(sheet);
+  }
+  async function loadPanelData(sheet) {
+    const seq = ++store.panelSeq;
+    sheet.loading = true; sheet.error = '';
+    if (store.sheet === sheet) renderSheet();
+    try {
+      const res = await api('/api/plugins/' + encodeURIComponent(sheet.pkgId) + '/panel/' + encodeURIComponent(sheet.panelId));
+      if (store.sheet !== sheet || seq !== store.panelSeq) return;
+      if (res.panel) sheet.decl = res.panel;
+      sheet.data = res.data === undefined ? {} : res.data;
+      sheet.resource = res.resource || (sheet.decl && sheet.decl.resource) || null;
+    } catch (e) {
+      if (store.sheet !== sheet || seq !== store.panelSeq) return;
+      sheet.error = e.message || String(e);
+    }
+    sheet.loading = false;
+    if (store.sheet === sheet) renderSheet();
+  }
+  async function runPanelAction(actionId, confirmText) {
+    const s = store.sheet;
+    if (!s || s.type !== 'panel') return;
+    const act = ((s.decl && s.decl.actions) || []).find((a) => a.id === actionId);
+    const label = (act && (act.label || act.id)) || actionId;
+    setBusy(1);
+    s.actionResult = null; s.pendingAction = null; s.confirmText = '';
+    renderSheet();
+    try {
+      const res = await api('/api/plugins/' + encodeURIComponent(s.pkgId) + '/panel/' + encodeURIComponent(s.panelId) + '/action/' + encodeURIComponent(actionId), { method: 'POST', body: { confirm: confirmText || '', params: {} } });
+      if (store.sheet !== s) { setBusy(-1); return; }
+      s.actionResult = { ok: true, label, value: res.result !== undefined ? res.result : res };
+      toast('已执行：' + label);
+      await loadPanelData(s);
+    } catch (e) {
+      if (store.sheet === s) {
+        s.actionResult = { ok: false, label, message: e.message || String(e) };
+        renderSheet();
+      }
+      toast('动作失败：' + label, true);
+    } finally { setBusy(-1); }
+  }
+  async function openHelp() {
+    try {
+      setBusy(1);
+      store.help = await api('/api/help');
+      store.helpQuery = '';
+      store.sheet = { type: 'help' };
+      renderSheet(); showSheet();
+    } catch (e) { toast('读取帮助失败：' + e.message, true); }
+    finally { setBusy(-1); }
+  }
+  async function refresh(quiet = false, initial = false) {
+    let data;
+    try {
+      data = await api('/api/state');
+    } catch (e) {
+      const raw = String((e && e.message) || String(e));
+      const unauth = /unauthorized/i.test(raw) || /HTTP 401/.test(raw);
+      const reason = raw.includes('Failed to fetch') ? '无法访问宿主（离线时保留上次内容）' : (unauth ? '口令缺失或已过期' : raw.slice(0, 90));
+      store.connError = reason; store.connUnauthorized = unauth;
+      const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error';
+      if (quiet) {
+        const st = $('#host-status'); if (st) setText(st, '连接中断 · 自动重试中');
+        return;
+      }
+      const st = $('#host-status'); if (st) setText(st, unauth ? '需要访问口令' : '连接失败：' + reason);
+      if (!store.data) renderConnectionIssue();
+      if (!initial) toast('连接宿主失败：' + reason, true);
+      if (!initial) throw e;
+      return;
+    }
+    // NETWORK_RENDER_SPLIT
+    store.data = data; store.connError = ''; store.connUnauthorized = false; store.booted = true;
+    try {
+      renderTopStatus(); updateBadges(); renderDrawerFoot();
+      if (!store.sheet && store.tab === 'recovery') await loadRecoveryData();
+      if (!store.sheet && store.tab === 'jobs') await loadJobsData();
+      if (!store.sheet) { renderIfChanged(); updateVolatile(); }
+      else if (store.sheet.type === 'catalog') renderSheet();
+      const deepPlugin = params.get('plugin');
+      if (!store.deepOpened && deepPlugin && data.plugins.some((p) => p.id === deepPlugin)) {
+        store.deepOpened = true;
+        openPlugin(deepPlugin);
+      }
+    } catch (err) {
+      console.error('console render error', err);
+      toast('界面渲染出错：' + String((err && err.message) || err).slice(0, 70), true);
+    }
+    return data;
+  }
+
+  async function applyFromRepo(id, acceptMajor, label) {
+    setBusy(1);
+    try {
+      const res = await api('/api/update/apply', { method: 'POST', body: { id, accept_major: acceptMajor } });
+      const ok = (res.report && res.report.applied || []).length;
+      const skipped = res.report && res.report.skipped || [];
+      if (ok) toast(label + '完成');
+      else if (skipped.length) toast('未执行：' + (skipped[0].reason || '') + (skipped[0].detail ? ' · ' + skipped[0].detail : ''), true);
+      await refresh(true);
+      if (store.sheet) renderSheet();
+    } catch (e) { toast(label + '失败：' + e.message, true); }
+    finally { setBusy(-1); }
+  }
+  function pluginForFeature(feature) { return store.data.plugins.find((p) => p.id === feature || (p.features || []).some((f) => f.id === feature)); }
+  document.addEventListener('click', async (e) => {
+    const el = e.target.closest('[data-action]');
+    if (!el) return;
+    const action = el.dataset.action;
+    if (action === 'toggle-auto' || action === 'toggle-feature') return;
+    try {
+      if (action === 'settings-tab') { store.settingsTab = el.dataset.stab || 'general'; render(true); }
+      else if (action === 'settings-refresh') { await loadSettings(); }
+      else if (action === 'reset-settings-form') { buildSettingsForm(); store.settingsBackup = null; render(true); toast('已还原为上次读取的配置'); }
+      else if (action === 'save-settings') {
+        setBusy(1);
+        try {
+          const res = await api('/api/settings', { method: 'POST', body: settingsPayload() });
+          store.settings = res; store.settingsBackup = res.backup || null; buildSettingsForm();
+          const changed = res.changed || [];
+          toast(changed.length ? '已保存并热加载：' + changed.join('、') + ((changed.includes('console')) ? '（控制台监听改动重启后生效）' : '') : '没有需要保存的修改');
+          await refresh(true); render(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'theme-set') {
+        localStorage.setItem('acumen_theme', el.dataset.theme || 'system'); applyTheme(); if (store.tab === 'settings') render(true);
+      } else if (action === 'font-scale') {
+        applyFontScale(el.dataset.scale || 'standard'); if (store.tab === 'settings') render(true); toast('字号已切换');
+      } else if (action === 'clear-channel') {
+        const feat = el.dataset.feature; if (store.settingsForm && store.settingsForm.channels[feat]) { store.settingsForm.channels[feat].white = ''; store.settingsForm.channels[feat].black = ''; render(true); }
+      } else if (action === 'reconnect-bots') {
+        setBusy(1); try { await api('/api/settings', { method: 'POST', body: { reconnect: true } }); toast('已请求重连全部连接'); await refresh(true); } finally { setBusy(-1); }
+      } else if (action === 'add-bot') {
+        if (!store.settingsForm) return;
+        let n = (store.settingsForm.bots || []).length + 1; let id = 'bot' + n;
+        while ((store.settingsForm.bots || []).some((b) => b.id === id)) { n += 1; id = 'bot' + n; }
+        store.settingsForm.bots.push({ id, enabled: true, protocol: 'satori', url: '', module: '', token: '', token_set: false, _new: true });
+        render(true); toast('已添加新账号，填写后保存');
+      } else if (action === 'remove-bot') {
+        const idx = Number(el.dataset.idx); if (!store.settingsForm || !store.settingsForm.bots[idx]) return;
+        if (!(await confirmDialog({ title: '移除账号？', body: '将移除账号 ' + store.settingsForm.bots[idx].id + '，保存设置后该连接会断开。', confirmLabel: '移除', danger: true }))) return;
+        store.settingsForm.bots.splice(idx, 1); render(true);
+      } else if (action === 'go-backups') { await enterTab('backups'); }
+      else if (action === 'go-migrate') { await enterTab('migrate'); }
+      else if (action === 'go-logs') { await enterTab('logs'); }
+      else if (action === 'go-settings') { await enterTab('settings'); }
+      else if (action === 'section-filter') { store.sectionFilter = el.dataset.section || 'all'; render(true); }
+      else if (action === 'quick-filter') { store.quickFilter = el.dataset.quick || 'all'; render(true); }
+      else if (action === 'clear-filters') { store.sectionFilter = 'all'; store.quickFilter = 'all'; store.query = ''; const si = $('#search'); if (si) si.value = ''; render(true); }
+      else if (action === 'open-plugin-config') { openPlugin(el.dataset.id, true); }
+      else if (action === 'logs-refresh') { await loadLogs(false); }
+      else if (action === 'logs-copy') {
+        const text = filteredLogs().map((e) => '[' + (e.level || 'info') + '] [' + (e.file || '') + '] ' + (e.text || '')).join('\n');
+        if (navigator.clipboard) { await navigator.clipboard.writeText(text); toast('已复制 ' + filteredLogs().length + ' 行日志'); } else toast('当前环境不支持剪贴板', true);
+      } else if (action === 'logs-export') {
+        const text = filteredLogs().map((e) => '[' + (e.level || 'info') + '] [' + (e.file || '') + '] ' + (e.text || '')).join('\n');
+        const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }));
+        const a = document.createElement('a'); a.href = url; a.download = 'acumen-logs-' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt'; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000); toast('已导出 ' + filteredLogs().length + ' 行日志');
+      } else if (action === 'audit-refresh') { await loadAudit(false); }
+      else if (action === 'migrate-refresh') { await loadMigrate(false); }
+      else if (action === 'migrate-verify') { await loadMigrate(true); }
+      else if (action === 'backups-refresh') { await loadBackups(false); }
+      else if (action === 'backup-create') {
+        setBusy(1); try { const res = await api('/api/config/backups', { method: 'POST', body: { reason: 'manual' } }); toast('已创建备份 ' + (res.backup || '')); await loadBackups(true); render(true); } finally { setBusy(-1); }
+      } else if (action === 'backup-diff') {
+        setBusy(1); try { const detail = await api('/api/config/backups/' + encodeURIComponent(el.dataset.id)); store.backupDetail = detail; store.backupDetailError = ''; render(true); }
+        catch (err) { store.backupDetailError = err.message || String(err); render(true); } finally { setBusy(-1); }
+      } else if (action === 'close-backup-detail') { store.backupDetail = null; store.backupDetailError = ''; render(true); }
+      else if (action === 'backup-restore') {
+        if (!(await confirmDialog({ title: '恢复备份？', body: '恢复备份 ' + el.dataset.id + '？当前配置会先自动备份，随后热重载配置并重连账号。', confirmLabel: '恢复', danger: true }))) return;
+        setBusy(1); try {
+          const res = await api('/api/config/backups/' + encodeURIComponent(el.dataset.id) + '/restore', { method: 'POST', body: {} });
+          store.backupDetail = null; store.backupDetailError = ''; store.settings = null; store.settingsForm = null;
+          toast('已恢复备份 ' + (res.restored || '') + '，当前配置已自动备份');
+          await loadBackups(true); await refresh(true); render(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'cache-clear') {
+        setBusy(1); try { const res = await api('/api/cache/clear', { method: 'POST', body: {} }); toast(res.message || '已清理诊断缓存'); } finally { setBusy(-1); }
+      } else if (action === 'copy-id') {
+        const src = document.getElementById(el.dataset.copyId || ''); const text = src ? src.textContent : '';
+        if (navigator.clipboard) { await navigator.clipboard.writeText(text); toast('已复制到剪贴板'); } else toast('当前环境不支持剪贴板', true);
+      } else if (action === 'jobs-filter') { store.jobsFilter = el.dataset.filter || 'all'; render(true); }
+      else if (action === 'jobs-refresh') { setBusy(1); await loadJobsData(); render(true); setBusy(-1); }
+      else if (action === 'job-cancel') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/cancel', { method: 'POST', body: {} }); toast('任务已取消，过期结果将被丢弃'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
+      else if (action === 'job-retry') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/retry', { method: 'POST', body: {} }); toast('任务已重新排队'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
+      else if (action === 'open-plugin') openPlugin(el.dataset.id);
+      else if (action === 'open-panel') openPanel(el.dataset.id, el.dataset.panel);
+      else if (action === 'gallery-upload') { const root = el.closest('.gallery-field'); const input = root && root.querySelector('.gallery-file'); if (input) input.click(); }
+      else if (action === 'gallery-link') { const field = el.closest('.gallery-field'); const row = field && field.querySelector('.gallery-link-row'); if (row) { row.hidden = !row.hidden; const input = row.querySelector('input'); if (!row.hidden && input) input.focus({ preventScroll: true }); } }
+      else if (action === 'gallery-link-add') addGalleryLink(el.dataset.plugin);
+      else if (action === 'gallery-pick') pickGalleryAsset(el);
+      else if (action === 'photo-remove') removeGalleryImage(el);
+      else if (action === 'photo-open') openGalleryPhoto(el);
+      else if (action === 'panel-back') openPlugin(el.dataset.id);
+      else if (action === 'panel-reload') {
+        const s = store.sheet;
+        if (s && s.type === 'panel') { s.actionResult = null; s.pendingAction = null; s.confirmText = ''; loadPanelData(s); }
+      } else if (action === 'panel-run') {
+        const s = store.sheet;
+        const act = s && s.decl && (s.decl.actions || []).find((a) => a.id === el.dataset.panelAction);
+        if (!s || !act) return;
+        const needsConfirm = !!act.dangerous || String(act.confirm || '').trim() !== '';
+        if (needsConfirm) {
+          s.pendingAction = act.id; s.confirmText = ''; s.actionResult = null; renderSheet();
+          const inp = $('#sheet-body [data-panel-confirm-input]'); if (inp) inp.focus({ preventScroll: true });
+        } else await runPanelAction(act.id, '');
+      } else if (action === 'panel-cancel-confirm') {
+        const s = store.sheet;
+        if (s && s.type === 'panel') { s.pendingAction = null; s.confirmText = ''; renderSheet(); }
+      } else if (action === 'panel-confirm') {
+        const s = store.sheet;
+        const act = s && s.decl && (s.decl.actions || []).find((a) => a.id === el.dataset.panelAction);
+        if (!s || !act) return;
+        const need = String(act.confirm || '').trim();
+        const inp = $('#sheet-body [data-panel-confirm-input]');
+        const typed = inp ? inp.value : (s.confirmText || '');
+        await runPanelAction(act.id, need ? typed : '');
+      } else if (action === 'show-catalog-detail') openCatalogDetail(el.dataset.id);
+      else if (action === 'install-from-repo' || action === 'update-one') {
+        const entry = (store.data.catalog || []).find((x) => x.id === el.dataset.id);
+        const pkg = installedForEntry({ id: el.dataset.id });
+        const label = action === 'install-from-repo' && !pkg ? '安装' : '更新';
+        const perms = (entry && entry.permissions || []).join('、') || '无';
+        const majorNote = pkg && entry && verParts(entry.version)[0] !== verParts(pkg.version)[0] ? '\n注意：跨主版本，数据迁移可能不可逆。' : '';
+        const extra = entry && entry.features && entry.features.length > 1 ? '\n联动功能：' + entry.features.join('、') + '（共包同进程）' : '';
+        const msg = (pkg ? '把 ' + (pkg.display_name || el.dataset.id) + ' 从 v' + pkg.version + ' 更新到 v' + entry.version : '安装 ' + ((entry && entry.display_name) || el.dataset.id) + ' v' + ((entry && entry.version) || '')) + '？\n权限：' + perms + '\n大小：' + fmtSize(entry && entry.size) + extra + majorNote;
+        if (!(await confirmDialog({ title: '确认安装或更新？', body: msg, confirmLabel: label, danger: /跨主版本/.test(msg) }))) return;
+        await applyFromRepo(el.dataset.id, true, label);
+      } else if (action === 'update-check') {
+        setBusy(1);
+        const res = await api('/api/update/check', { method: 'POST', body: {} });
+        toast('目录已更新：' + ((res.report && res.report.packages) || []).length + ' 个包');
+        await refresh(true);
+        setBusy(-1);
+      } else if (action === 'update-all') {
+        setBusy(1);
+        const res = await api('/api/update/apply', { method: 'POST', body: { accept_major: false } });
+        const applied = (res.report && res.report.applied || []).length;
+        const skipped = (res.report && res.report.skipped || []).length;
+        toast('已更新 ' + applied + ' 项' + (skipped ? '，跳过 ' + skipped + ' 项（需确认或已是最新）' : ''));
+        await refresh(true);
+        setBusy(-1);
+      } else if (action === 'toggle-lock' || action === 'lock-plugin') {
+        const pinned = el.dataset.pinned === '1';
+        await api('/api/plugins/' + encodeURIComponent(el.dataset.id) + '/lock', { method: 'POST', body: { pinned } });
+        toast(pinned ? '已锁版，自动更新会跳过此包' : '已解除锁版');
+        await refresh(true);
+        if (store.sheet) renderSheet();
+      } else if (action === 'rollback-plugin') {
+        if (!(await confirmDialog({ title: '回退版本？', body: '回退到上一个版本？仅在数据模式兼容时允许；回退后插件会立即热加载。', confirmLabel: '回退', danger: true }))) return;
+        setBusy(1);
+        const res = await api('/api/plugins/' + encodeURIComponent(el.dataset.id) + '/rollback', { method: 'POST', body: {} });
+        toast('已回退到 v' + res.outcome.version);
+        await refresh(true);
+        if (store.sheet) renderSheet();
+        setBusy(-1);
+      } else if (action === 'remove-plugin') {
+        if (!(await confirmDialog({ title: '卸载插件？', body: '将移除插件代码并停用其全部功能；配置与数据默认保留，之后可从「可获取」重新安装。', confirmLabel: '卸载', danger: true }))) return;
+        setBusy(1);
+        try {
+          await api('/api/plugins/' + encodeURIComponent(el.dataset.id) + '/remove', { method: 'POST', body: {} });
+          hideSheet();
+          toast('已卸载，数据与配置已保留');
+          await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'clear-secret') {
+        const s = store.sheet; if (!s || s.type !== 'plugin') return;
+        const feature = el.dataset.feature, key = el.dataset.key;
+        const draft = store.drafts[s.id] && store.drafts[s.id][feature];
+        if (!draft) return;
+        draft[key] = ''; if (store.fieldErrors) delete store.fieldErrors[s.id + ':' + feature + ':' + key];
+        renderSheet(); toast('已标记清除，保存后生效');
+      } else if (action === 'reload-config') {
+        const s = store.sheet, pkg = s && store.data.plugins.find((p) => p.id === s.id);
+        const feature = el.dataset.feature;
+        if (!pkg) return;
+        const fresh = (pkg.features || []).find((f) => f.id === feature);
+        store.drafts[pkg.id][feature] = JSON.parse(JSON.stringify((fresh && fresh.config) || {}));
+        const prefix = pkg.id + ':' + feature + ':';
+        for (const k of Object.keys(store.fieldErrors || {})) if (k.startsWith(prefix)) delete store.fieldErrors[k];
+        renderSheet(); toast('已撤销未保存修改');
+      } else if (action === 'reset-config') {
+        const s = store.sheet, pkg = s && store.data.plugins.find((p) => p.id === s.id);
+        const feature = el.dataset.feature;
+        if (!pkg || !feature) return;
+        if (!(await confirmDialog({ title: '恢复默认字段？', body: '未建模键会保留；密钥默认清空后需保存才生效。', confirmLabel: '恢复默认' }))) return;
+        const schema = pkg.config_schema || [];
+        const known = new Set(schema.map((f) => f.key));
+        const prev = store.drafts[pkg.id][feature] || {};
+        const next = {};
+        for (const k of Object.keys(prev)) if (!known.has(k)) next[k] = JSON.parse(JSON.stringify(prev[k]));
+        for (const field of schema) {
+          let def = field.default;
+          if (def === undefined || def === null) def = field.kind === 'bool' ? false : field.kind === 'int' || field.kind === 'float' ? 0 : field.kind === 'list' ? [] : field.kind === 'table' ? {} : '';
+          next[field.key] = JSON.parse(JSON.stringify(def));
+        }
+        store.drafts[pkg.id][feature] = next;
+        const prefix = pkg.id + ':' + feature + ':';
+        for (const k of Object.keys(store.fieldErrors || {})) if (k.startsWith(prefix)) delete store.fieldErrors[k];
+        renderSheet(); toast('已载入默认字段，保存后生效');
+      } else if (action === 'save-config') {
+        const pkgId = store.sheet && store.sheet.id;
+        const feature = el.dataset.feature;
+        const pkg = store.data.plugins.find((p) => p.id === pkgId);
+        const draft = store.drafts[pkgId] && store.drafts[pkgId][feature];
+        if (!pkg || !draft) return;
+        let bad = false;
+        if (!store.fieldErrors) store.fieldErrors = {};
+        for (const field of pkg.config_schema || []) {
+          const key = field.key, val = draft[key], errKey = pkgId + ':' + feature + ':' + key;
+          if (field.required && (val === undefined || val === null || val === '')) { store.fieldErrors[errKey] = '必填'; bad = true; continue; }
+          if (field.kind === 'list' || field.kind === 'table') {
+            if (typeof val === 'string') {
+              try { draft[key] = JSON.parse(val); delete store.fieldErrors[errKey]; }
+              catch { store.fieldErrors[errKey] = '不是合法 JSON'; bad = true; }
+            } else if (field.kind === 'list' && !Array.isArray(val)) { store.fieldErrors[errKey] = '需要 JSON 数组'; bad = true; }
+            else if (field.kind === 'table' && (typeof val !== 'object' || val === null || Array.isArray(val))) { store.fieldErrors[errKey] = '需要 JSON 对象'; bad = true; }
+          } else if (field.kind === 'int' || field.kind === 'float') {
+            const n = Number(val);
+            if (!Number.isFinite(n)) { store.fieldErrors[errKey] = '需要数字'; bad = true; }
+            else if (field.min !== undefined && field.min !== null && n < field.min) { store.fieldErrors[errKey] = '不能小于 ' + field.min; bad = true; }
+            else if (field.max !== undefined && field.max !== null && n > field.max) { store.fieldErrors[errKey] = '不能大于 ' + field.max; bad = true; }
+            else delete store.fieldErrors[errKey];
+          }
+        }
+        const prefix = pkgId + ':' + feature + ':';
+        if (Object.keys(store.fieldErrors).some((k) => k.startsWith(prefix))) bad = true;
+        if (bad) { renderSheet(); toast('请先修正标出的字段', true); return; }
+        setBusy(1);
+        try {
+          const res = await api('/api/plugins/' + encodeURIComponent(feature) + '/config', { method: 'POST', body: { config: draft } });
+          if (!res.ok) {
+            for (const err of (res.report && res.report.errors) || []) store.fieldErrors[pkgId + ':' + feature + ':' + err.key] = err.message;
+            renderSheet(); toast('配置校验失败，未保存', true);
+          } else {
+            toast('配置已保存并热加载');
+            const data = await refresh(true);
+            const fresh = data && data.plugins.find((p) => p.id === pkgId);
+            if (fresh) {
+              for (const f of fresh.features || []) store.drafts[pkgId][f.id] = JSON.parse(JSON.stringify(f.config || {}));
+            }
+            if (store.sheet) renderSheet();
+          }
+        } finally { setBusy(-1); }
+      } else if (action === 'receipt-reconcile') {
+        setBusy(1);
+        try {
+          const res = await api('/api/receipts/' + encodeURIComponent(el.dataset.id) + '/reconcile', { method: 'POST', body: {} });
+          const st = res.receipt && res.receipt.status;
+          store.lastReconcile = '回执 ' + el.dataset.id + ' 结果 ' + (st || '未知') + (res.receipt && res.receipt.detail ? '（' + res.receipt.detail + '）' : '');
+          toast(st ? '对账完成：' + st : '对账已执行');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'receipt-retry') {
+        setBusy(1);
+        try {
+          const res = await api('/api/receipts/' + encodeURIComponent(el.dataset.id) + '/retry', { method: 'POST', body: {} });
+          const st = res.receipt && res.receipt.status;
+          store.lastReconcile = '重试回执 ' + el.dataset.id + ' 结果 ' + (st || '未知');
+          toast('重试对账：' + (st || '已执行'));
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'receipt-dismiss') {
+        setBusy(1);
+        try {
+          await api('/api/receipts/' + encodeURIComponent(el.dataset.id) + '/dismiss', { method: 'POST', body: {} });
+          toast('已忽略这条历史失败回执');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'dismiss-all-failed') {
+        const ok = await confirmDialog({ title: '忽略全部失败回执？', body: '这些回执仍保留在「已忽略的历史失败」中可供查看，只是不再计入顶部告警；之后的新失败仍会照常提醒。', confirmLabel: '全部忽略' });
+        if (!ok) return;
+        setBusy(1);
+        try {
+          const res = await api('/api/receipts/dismiss-failed', { method: 'POST', body: {} });
+          toast('已忽略 ' + (res.dismissed || 0) + ' 条历史失败回执');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'retry-connection') {
+        setBusy(1);
+        try { await refresh(false, true); toast('已重新连接宿主'); } finally { setBusy(-1); }
+      } else if (action === 'reconcile-all') {
+        setBusy(1);
+        try {
+          const res = await api('/api/reconcile', { method: 'POST', body: {} });
+          store.lastReconcile = '全部对账 ' + ((res && res.checked) || 0) + ' 条';
+          toast('已对账 ' + ((res && res.checked) || 0) + ' 条回执');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'task-run') {
+        setBusy(1);
+        try {
+          await api('/api/tasks/' + encodeURIComponent(el.dataset.id) + '/run', { method: 'POST', body: {} });
+          toast('任务已排队立即运行');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'task-cancel') {
+        setBusy(1);
+        try {
+          await api('/api/tasks/' + encodeURIComponent(el.dataset.id) + '/cancel', { method: 'POST', body: {} });
+          toast('任务已停用');
+          await loadRecoveryData(); await refresh(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'ambient-refresh') { await loadAmbient(false);
+      } else if (action === 'ambient-tab') { store.ambientTab = el.dataset.atab || 'files'; render(true);
+      } else if (action === 'ambient-save') {
+        const name = el.dataset.name; const ta = document.getElementById('amb-text-' + name);
+        if (!ta) return;
+        setBusy(1);
+        try {
+          await api('/api/plugins/ambient/panel/ambient_console/action/save_file', { method: 'POST', body: { params: { name, content: ta.value } } });
+          toast(name + '.md 已保存，下一条消息生效');
+          await loadAmbient(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'ambient-reset') {
+        const name = el.dataset.name;
+        if (!(await confirmDialog({ title: '恢复默认模板？', body: '确认把 ' + name + '.md 恢复为内建默认模板？当前自定义内容会被覆盖。', confirmLabel: '恢复模板', danger: true }))) return;
+        setBusy(1);
+        try {
+          await api('/api/plugins/ambient/panel/ambient_console/action/reset_file', { method: 'POST', body: { params: { name }, confirm: '恢复模板' } });
+          toast(name + '.md 已恢复模板');
+          await loadAmbient(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'oai-refresh') { await loadOai(false);
+      } else if (action === 'oai-run') {
+        const op = el.dataset.op || 'refresh_models'; const name = el.dataset.name || '';
+        setBusy(1);
+        try {
+          const res = await api('/api/plugins/oai/panel/oai_console/action/' + op, { method: 'POST', body: { params: name ? { name } : {} } });
+          store.oaiResult = res.result || null;
+          await loadOai(true);
+          const okAll = !!(store.oaiResult && store.oaiResult.ok);
+          toast((op === 'ping' ? 'Ping ' : '模型拉取') + (okAll ? '完成' : '有失败'), !okAll);
+        } finally { setBusy(-1); }
+      } else if (action === 'oai-tab') {
+        store.oaiTab = el.dataset.otab || 'providers';
+        store.oaiRoom = null; store.oaiRoomEdit = null; store.oaiRoomOriginal = ''; store.oaiRoomError = ''; store.oaiRoomLoading = false;
+        render(true);
+      } else if (action === 'oai-room-new') {
+        store.oaiRoomEdit = { name: '', description: '', model: '', thinking: '', tools: 'off', system_prompt: '' };
+        store.oaiRoomOriginal = ''; store.oaiRoom = null; store.oaiRoomError = '';
+        render(true);
+        const first = document.getElementById('oai-field-name'); if (first) { try { first.focus({ preventScroll: true }); } catch {} }
+      } else if (action === 'oai-room-back' || action === 'oai-room-cancel') {
+        store.oaiRoom = null; store.oaiRoomEdit = null; store.oaiRoomOriginal = ''; store.oaiRoomError = ''; store.oaiRoomLoading = false;
+        render(true);
+      } else if (action === 'oai-room-open') {
+        loadOaiRoom(el.dataset.name || '', 'public', '');
+      } else if (action === 'oai-room-scope') {
+        loadOaiRoom(el.dataset.name || '', el.dataset.scope || 'public', el.dataset.uid || '');
+      } else if (action === 'oai-room-refresh') {
+        const detail = store.oaiRoom && store.oaiRoom.room && store.oaiRoom.room.name;
+        const name = el.dataset.name || detail || '';
+        if (store.oaiRoom) loadOaiRoom(name, store.oaiRoom.scope || 'public', store.oaiRoom.user_id || '');
+        else loadOaiRoom(name, 'public', '');
+      } else if (action === 'oai-room-edit') {
+        editOaiRoom(el.dataset.name || '');
+      } else if (action === 'oai-room-save') {
+        saveOaiRoom();
+      } else if (action === 'oai-room-clear') {
+        const name = el.dataset.name || ''; const scope = el.dataset.scope || 'public'; const uid = el.dataset.uid || '';
+        const label = scope === 'public' ? '公共历史' : scope === 'private' ? ('私聊 ' + uid + ' 的历史') : '全部历史';
+        if (!(await confirmDialog({ title: '清空历史？', body: '将清空房间 ' + name + ' 的' + label + '，不可恢复。', confirmLabel: '清空', danger: true }))) return;
+        setBusy(1);
+        try {
+          await oaiPanelAction('room_clear', { name, scope, user_id: uid }, '清空历史');
+          toast('已清空' + label);
+          await loadOai(true);
+          if (scope === 'all') { store.oaiRoom = null; if (store.tab === 'oai') render(true); }
+          else loadOaiRoom(name, scope, uid);
+        } finally { setBusy(-1); }
+      } else if (action === 'oai-room-delete') {
+        const name = el.dataset.name || '';
+        if (!(await confirmDialog({ title: '删除房间？', body: '将删除房间 ' + name + ' 以及它的全部公共与私聊历史，不可恢复。', confirmLabel: '删除', danger: true }))) return;
+        setBusy(1);
+        try {
+          await oaiPanelAction('room_delete', { name }, '删除房间');
+          store.oaiRoom = null; store.oaiRoomEdit = null;
+          await loadOai(true);
+          if (store.tab === 'oai') render(true);
+          toast('已删除房间 ' + name);
+        } finally { setBusy(-1); }
+      } else if (action === 'oai-inbox-clear') {
+        if (!(await confirmDialog({ title: '清理收件箱？', body: '将删除 data/oai/inbox/ 里收件箱的文件，不可恢复。', confirmLabel: '清理', danger: true }))) return;
+        setBusy(1);
+        try {
+          const res = await oaiPanelAction('inbox_clear', {}, '清理收件箱');
+          await loadOai(true);
+          if (store.tab === 'oai') render(true);
+          toast('已清理 ' + ((res.result && res.result.removed) || 0) + ' 个文件');
+        } finally { setBusy(-1); }
+      } else if (action === 'power-ask') { store.powerConfirm = el.dataset.power || ''; render(true);
+      } else if (action === 'power-cancel') { store.powerConfirm = ''; render(true);
+      } else if (action === 'power-confirm') {
+        const actionName = el.dataset.power || ''; const inp = document.getElementById('power-confirm'); const text = ((inp && inp.value) || '').trim();
+        setBusy(1);
+        try {
+          const res = await api('/api/power', { method: 'POST', body: { action: actionName, confirm: text } });
+          toast(res.ok ? ('已安排' + (actionName === 'stop' ? '停止' : '重启')) : '未执行', !res.ok);
+          store.powerConfirm = ''; render(true);
+        } finally { setBusy(-1); }
+      } else if (action === 'doctor-refresh') {
+        setBusy(1);
+        store.doctor = await api('/api/doctor');
+        render(true); toast('诊断已刷新');
+        setBusy(-1);
+      } else if (action === 'logs-copy') {
+        const text = $('#log-panel') ? $('#log-panel').textContent : '';
+        if (navigator.clipboard) { await navigator.clipboard.writeText(text); toast('日志已复制'); } else toast('当前环境不支持剪贴板', true);
+      }
+    } catch (err) { toast(err.message || String(err), true); }
+  });
+  document.addEventListener('change', async (e) => {
+    const gf = e.target.closest && e.target.closest('.gallery-file');
+    if (gf) { const plugin = gf.dataset.plugin; const files = gf.files ? Array.from(gf.files) : []; gf.value = ''; uploadGalleryFiles(plugin, files).catch((err) => toast(err.message || String(err), true)); return; }
+    const sfc = e.target.closest('[data-sf-check]');
+    if (sfc) { settingsField(sfc.dataset.sfCheck, sfc.checked); return; }
+    const sf = e.target.closest('[data-sf]');
+    if (sf) { settingsField(sf.dataset.sf, sf.value); return; }
+    if (e.target.id === 'plugin-sort') {
+      const tab = e.target.dataset.sortTab || store.tab;
+      if (store.sorts) store.sorts[tab] = e.target.value;
+      render(true);
+      const next = document.getElementById('plugin-sort');
+      if (next) { try { next.focus({ preventScroll: true }); } catch {} }
+      return;
+    }
+    if (e.target.id === 'log-follow') { store.logFollow = e.target.checked; if (store.logFollow) { loadLogs(true).catch(() => {}); openLogStream(); } else closeLogStream(); return; }
+    if (e.target.id === 'log-level') { store.logLevel = e.target.value; updateLogView(); return; }
+    if (e.target.id === 'log-file') { store.logFile = e.target.value; updateLogView(); return; }
+    const extraChange = e.target.closest('[data-extra]');
+    if (extraChange) { updateExtraDraft(extraChange); return; }
+    const actionEl = e.target.closest('[data-action]');
+    if (actionEl) {
+      const action = actionEl.dataset.action;
+      if (action === 'toggle-auto') {
+        try {
+          await api('/api/update/settings', { method: 'POST', body: { auto: actionEl.checked } });
+          toast(actionEl.checked ? '自动更新已开启（维护窗口内兼容更新）' : '自动更新已关闭');
+          await refresh(true);
+        } catch (err) { toast(err.message, true); }
+      } else if (action === 'toggle-feature') {
+        const feature = actionEl.dataset.feature;
+        try {
+          await api('/api/plugins/' + encodeURIComponent(feature) + '/enable', { method: 'POST', body: { enabled: actionEl.checked } });
+          toast(feature + (actionEl.checked ? ' 已启用' : ' 已停用'));
+          await refresh(true);
+          if (store.sheet) renderSheet();
+        } catch (err) { toast(err.message, true); actionEl.checked = !actionEl.checked; }
+      }
+      return;
+    }
+    const cfg = e.target.closest('[data-config]');
+    if (cfg) updateDraft(cfg);
+  });
+  document.addEventListener('input', (e) => {
+    const sf = e.target.closest('[data-sf]');
+    if (sf) { settingsField(sf.dataset.sf, sf.type === 'checkbox' ? sf.checked : sf.value); return; }
+    if (e.target.id === 'log-query') { store.logQuery = e.target.value; updateLogView(); return; }
+    if (e.target.id === 'audit-query') { store.auditQuery = e.target.value; updateAuditList(); const c = $('#audit-count'); if (c) { const items = (store.auditData && store.auditData.items) || []; const q = store.auditQuery.trim().toLowerCase(); c.textContent = q ? '筛选匹配 ' + items.filter((x) => ((x.actor || '') + ' ' + (x.action || '') + ' ' + (x.detail || '')).toLowerCase().includes(q)).length + ' 条' : items.length + ' 条记录'; } return; }
+    const extraInput = e.target.closest('[data-extra]');
+    if (extraInput) { updateExtraDraft(extraInput); return; }
+    const cfg = e.target.closest('[data-config]');
+    if (cfg) { updateDraft(cfg); return; }
+    const pc = e.target.closest('[data-panel-confirm-input]');
+    if (pc) { if (store.sheet && store.sheet.type === 'panel') store.sheet.confirmText = pc.value; return; }
+    const helpSearch = e.target.closest('[data-help-search]');
+    if (helpSearch) {
+      store.helpQuery = helpSearch.value;
+      const pos = helpSearch.selectionStart || helpSearch.value.length;
+      renderSheet();
+      const again = $('#sheet-body [data-help-search]');
+      if (again) { try { again.focus({ preventScroll: true }); again.setSelectionRange(pos, pos); } catch {} }
+    }
+  });
+  document.addEventListener('input', (e) => {
+    const ta = e.target.closest && e.target.closest('[data-ambient-file]');
+    if (ta) { const el = document.getElementById('amb-char-' + ta.dataset.ambientFile); if (el) el.textContent = ta.value.length + ' 字'; }
+  });
+  function updateDraft(el) {
+    if (!store.sheet || store.sheet.type !== 'plugin') return;
+    const pkgId = store.sheet.id;
+    const feature = el.dataset.feature, key = el.dataset.key, kind = el.dataset.kind;
+    const draft = store.drafts[pkgId] && store.drafts[pkgId][feature];
+    if (!draft) return;
+    const errKey = pkgId + ':' + feature + ':' + key;
+    if (!store.fieldErrors) store.fieldErrors = {};
+    let value;
+    if (kind === 'bool') value = el.checked;
+    else if (kind === 'int') {
+      const n = parseInt(el.value, 10);
+      if (!Number.isFinite(n)) { el.classList.add('error'); store.fieldErrors[errKey] = '需要整数'; return; }
+      value = n;
+    } else if (kind === 'float') {
+      const n = parseFloat(el.value);
+      if (!Number.isFinite(n)) { el.classList.add('error'); store.fieldErrors[errKey] = '需要数字'; return; }
+      value = n;
+    } else if (kind === 'list' || kind === 'table') {
+      try { value = JSON.parse(el.value); el.classList.remove('error'); }
+      catch { el.classList.add('error'); store.fieldErrors[errKey] = '不是合法 JSON'; return; }
+    } else if (kind === 'secret') {
+      if (el.value === '') return;
+      value = el.value;
+    } else value = el.value;
+    draft[key] = value;
+    delete store.fieldErrors[errKey];
+  }
+  function updateExtraDraft(el) {
+    if (!store.sheet || store.sheet.type !== 'plugin') return;
+    const pkgId = store.sheet.id;
+    const feature = el.dataset.feature, key = el.dataset.extraKey;
+    const draft = store.drafts[pkgId] && store.drafts[pkgId][feature];
+    if (!draft) return;
+    if (!store.fieldErrors) store.fieldErrors = {};
+    const errKey = pkgId + ':' + feature + ':' + key;
+    try {
+      draft[key] = JSON.parse(el.value); el.classList.remove('error'); delete store.fieldErrors[errKey];
+    } catch {
+      el.classList.add('error'); store.fieldErrors[errKey] = '不是合法 JSON';
+    }
+  }
+  // 导航
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.tab;
+      if (store.tab === tab) { window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; }
+      enterTab(tab);
+      window.scrollTo({ top: 0 });
+    });
+  });
+  document.querySelectorAll('.drawer-link').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.nav;
+      if (tab === 'help') { closeDrawer(); openHelp(); return; }
+      enterTab(tab);
+      window.scrollTo({ top: 0 });
+    });
+  });
+  $('#search').addEventListener('input', (e) => { store.query = e.target.value; render(true); });
+  $('#btn-theme').addEventListener('click', () => {
+    const dark = root.dataset.theme !== 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    localStorage.setItem('acumen_theme', dark ? 'dark' : 'light');
+    setThemeButton(dark);
+    if (store.tab === 'settings' && !store.sheet) render(true);
+  });
+  const menuBtn = $('#btn-menu');
+  if (menuBtn) menuBtn.addEventListener('click', openDrawer);
+  const drawerClose = $('#drawer-close'); if (drawerClose) drawerClose.addEventListener('click', () => closeDrawer());
+  const drawerScrim = $('#drawer-scrim'); if (drawerScrim) drawerScrim.addEventListener('click', () => closeDrawer());
+  document.querySelectorAll('.drawer-link').forEach((btn) => btn.dataset.nav && updateDrawerActive());
+  $('#btn-refresh').addEventListener('click', async () => { try { await refresh(false); toast('已刷新'); } catch {} });
+  $('#btn-help').addEventListener('click', openHelp);
+  $('#sheet-close').addEventListener('click', hideSheet);
+  $('#scrim').addEventListener('click', hideSheet);
+  const lbBox = $('#photo-lightbox');
+  if (lbBox) {
+    lbBox.addEventListener('click', (e) => { if (e.target === lbBox) closePhotoLightbox(); });
+    const lbClose = $('#photo-lightbox-close'); if (lbClose) lbClose.addEventListener('click', closePhotoLightbox);
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('#photo-lightbox').hidden) { closePhotoLightbox(); return; }
+    if (store.confirmResolver) {
+      if (e.key === 'Escape') { e.preventDefault(); settleConfirm(false); return; }
+      if (e.key === 'Tab') {
+        const a = $('#confirm-cancel'), b = $('#confirm-ok'), dlg = $('#confirm-dialog');
+        const inside = dlg.contains(document.activeElement);
+        if (e.shiftKey && (!inside || document.activeElement === a)) { e.preventDefault(); b.focus(); }
+        else if (!e.shiftKey && (!inside || document.activeElement === b)) { e.preventDefault(); a.focus(); }
+        return;
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (store.drawerOpen) { closeDrawer(); return; }
+      if (store.sheet) { hideSheet(); return; }
+    }
+    if (e.key === 'Tab' && store.drawerOpen) {
+      const drawer = $('#nav-drawer');
+      const focusables = Array.from(drawer.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')).filter((x) => !x.disabled && x.offsetParent !== null);
+      if (!focusables.length) return;
+      const first = focusables[0], last = focusables[focusables.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !drawer.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !drawer.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+      return;
+    }
+    if (e.key === 'Tab' && store.sheet) {
+      const sheet = $('#sheet');
+      const focusables = Array.from(sheet.querySelectorAll('button, [href], input:not([type="hidden"]), select, textarea, iframe, [tabindex]:not([tabindex="-1"])')).filter((x) => !x.disabled && x.offsetParent !== null);
+      if (!focusables.length) return;
+      const first = focusables[0], last = focusables[focusables.length - 1];
+      const inside = sheet.contains(document.activeElement);
+      if (e.shiftKey && (!inside || document.activeElement === first)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (!inside || document.activeElement === last)) { e.preventDefault(); first.focus(); }
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card.tappable')) { e.preventDefault(); e.target.click(); }
+  });
+  $('#file-install').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    setBusy(1);
+    try {
+      const buf = await file.arrayBuffer();
+      await api('/api/install', { method: 'POST', body: buf, raw: true, contentType: 'application/octet-stream' });
+      toast('已安装 ' + file.name);
+      await refresh(true);
+    } catch (err) { toast('安装失败：' + err.message, true); }
+    finally { setBusy(-1); e.target.value = ''; }
+  });
+  // 底部弹层下滑关闭
+  (() => {
+    const sheet = $('#sheet'), handle = sheet.querySelector('.sheet-handle');
+    let startY = null, dy = 0;
+    handle.addEventListener('pointerdown', (e) => { startY = e.clientY; dy = 0; handle.setPointerCapture(e.pointerId); sheet.style.transition = 'none'; });
+    handle.addEventListener('pointermove', (e) => {
+      if (startY === null) return;
+      dy = Math.max(0, e.clientY - startY);
+      sheet.style.transform = 'translate(-50%, ' + dy + 'px)';
+    });
+    const end = (e) => {
+      if (startY === null) return;
+      startY = null; sheet.style.transition = '';
+      const lost = e.type === 'lostpointercapture' && e.target !== handle;
+      if (!lost && dy > 90) { sheet.style.transform = ''; hideSheet(); }
+      else { sheet.style.transform = ''; }
+    };
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+    handle.addEventListener('lostpointercapture', end);
+  })();
+  window.addEventListener('offline', () => { const st = $('#host-status'); if (st) st.textContent = '网络已断开 · 显示上次内容'; const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error'; });
+  window.addEventListener('online', () => { refresh(true).catch(() => {}); });
+  refresh(false, true).then(() => { if (FORM_TABS.includes(store.tab)) enterTab(store.tab); else if (store.tab === 'recovery' || store.tab === 'jobs') enterTab(store.tab); }).catch(() => {});
+  setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    refresh(true).catch(() => {});
+    if (store.tab === 'logs' && store.logFollow && !store.logStreamOn && !store.sheet) loadLogs(true).catch(() => {});
+  }, 4000);
+
+
+  /* ==================== UI Pro：帮助速读中心与通用工具 ==================== */
+  const PRO = {
+    toastTimer: null, toastRemain: 0, toastEndAt: 0, toastPaused: false, toastAction: null,
+    tLabels: new Map(), tStatus: new Map(), tInflight: false,
+    picker: null, helpOpenIds: {}, cmdFilterCache: {},
+    suppressPop: false, fromPop: false,
+    migWiz: null, recallSaving: false, draftSaving: false,
+  };
+  function proClone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+  function proStable(v) {
+    if (v === undefined) return '"__undef__"';
+    if (v === null || typeof v !== 'object') return JSON.stringify(v);
+    if (Array.isArray(v)) return '[' + v.map(proStable).join(',') + ']';
+    return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + proStable(v[k])).join(',') + '}';
+  }
+  function proNfkc(s) {
+    let t = String(s == null ? '' : s);
+    try { t = t.normalize('NFKC'); } catch {}
+    return t.replace(/　/g, ' ').toLowerCase();
+  }
+  function proTerms(q) { return proNfkc(q).split(/\s+/).map((x) => x.trim()).filter(Boolean); }
+  function proMatchTerms(hay, q) {
+    const terms = Array.isArray(q) ? q : proTerms(q);
+    if (!terms.length) return true;
+    const h = proNfkc(hay);
+    return terms.every((t) => h.includes(t));
+  }
+  function proEscRe(s) { return String(s).replace(/[.*+?^$()|[\]\\{}]/g, '\\$&'); }
+  function proHi(text, terms) {
+    const raw = String(text == null ? '' : text);
+    const list = (terms || []).filter(Boolean).slice().sort((a, b) => b.length - a.length);
+    if (!list.length) return esc(raw);
+    const re = new RegExp('(' + list.map(proEscRe).join('|') + ')', 'gi');
+    let out = '', last = 0, m;
+    while ((m = re.exec(raw)) !== null) {
+      out += esc(raw.slice(last, m.index)) + '<mark>' + esc(m[0]) + '</mark>';
+      last = m.index + m[0].length;
+      if (m[0].length === 0) { re.lastIndex += 1; last = re.lastIndex; }
+    }
+    out += esc(raw.slice(last));
+    return out;
+  }
+  function proSecLabel(sec) {
+    if (!sec) return '其他';
+    if (SECTION_LABEL[sec]) return SECTION_LABEL[sec];
+    return sec;
+  }
+  function proPrefixes() {
+    if (store.help && Array.isArray(store.help.prefixes) && store.help.prefixes.length) return store.help.prefixes;
+    if (store.data && store.data.host && Array.isArray(store.data.host.prefixes) && store.data.host.prefixes.length) return store.data.host.prefixes;
+    return ['/'];
+  }
+  function proScopeLabel(scope) {
+    const s = String(scope || '').toLowerCase();
+    if (!s || s === 'any' || s === 'all') return '';
+    if (s === 'group' || s === 'group_only') return '仅群聊';
+    if (s === 'private' || s === 'user' || s === 'private_only') return '仅私聊';
+    if (s === 'admin' || s === 'staff') return '管理员可用';
+    if (s === 'owner') return '仅号主';
+    return '';
+  }
+  function proCmdFull(c, prefixes, overridePrefix) {
+    const args = String(c.args || '').trim();
+    let head = c.name || '';
+    if (c.prefix !== false) {
+      const p = overridePrefix !== undefined ? overridePrefix : ((prefixes && prefixes[0]) || '/');
+      head = p + head;
+    }
+    return head + (args ? ' ' + args : '');
+  }
+  function proCopyText(text, btn) {
+    const done = () => {
+      if (btn && btn.isConnected) {
+        const old = btn.textContent;
+        btn.textContent = '已复制';
+        setTimeout(() => { if (btn.isConnected) { btn.textContent = old; } }, 1500);
+      }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => { done(); toast('已复制：' + (text.length > 36 ? text.slice(0, 36) + '…' : text)); }).catch(() => proCopyFallback(text, done));
+    } else proCopyFallback(text, done);
+  }
+  function proCopyFallback(text, done) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      if (ok) { done(); toast('已复制'); } else toast('复制失败，请长按指令手动复制', true);
+    } catch { toast('当前环境不支持自动复制，请长按复制', true); }
+  }
+  function proExtractPoints(helpText, cmds) {
+    const raw = String(helpText || '').trim();
+    if (!raw) return [];
+    const noteHay = (cmds || []).map((c) => (c.note || '') + (c.detail || '')).join(' ');
+    const parts = raw.split(/[；;。\n]+/).map((s) => s.replace(/^[-•*、\d.)\s]+/, '').trim()).filter((s) => s.length >= 6 && s.length <= 68);
+    const out = [];
+    for (const p of parts) {
+      const key = p.slice(0, 10);
+      if (key && noteHay.includes(key)) continue;
+      if (out.some((x) => x.includes(key) || key.includes(x.slice(0, 10)))) continue;
+      out.push(p);
+      if (out.length >= 4) break;
+    }
+    return out;
+  }
+  function proRenderCmdItem(c, prefixes, terms, isHelp) {
+    const full = proCmdFull(c, prefixes);
+    const minCmd = c.prefix === false ? c.name : (((prefixes && prefixes[0]) || '/') + c.name);
+    const allPrefixes = (prefixes || ['/']).filter((p) => p && p !== (prefixes[0] || '/'));
+    const notes = proHi(c.note || '（暂无说明）', terms);
+    const aliases = (c.aliases || []).filter(Boolean);
+    const examples = (c.examples || []).filter(Boolean).slice(0, 3);
+    const scopeChip = proScopeLabel(c.scope);
+    const noPrefixChip = c.prefix === false ? '<span class="mini-tag">免前缀发送</span>' : '';
+    const otherPrefixes = (c.prefix === false || !allPrefixes.length) ? '' : allPrefixes.slice(0, 2).map((p) => '<button type="button" class="cmd-alias-btn" data-action="pro-copy" data-copy="' + esc(p + c.name) + '" title="复制另一种前缀写法">' + esc(p + c.name) + '</button>').join('');
+    const aliasHtml = aliases.length ? '<div class="cmd-meta"><span class="mini-tag">别名</span>' + aliases.map((a) => {
+      const txt = c.prefix === false ? a : ((prefixes[0] || '/') + a);
+      return '<button type="button" class="cmd-alias-btn" data-action="pro-copy" data-copy="' + esc(txt) + '" title="点击复制">' + proHi(a, terms) + '</button>';
+    }).join('') + '</div>' : '';
+    const exHtml = examples.length ? '<div class="cmd-ex"><span class="cmd-ex-label">示例</span>' + examples.map((ex) => {
+      return '<button type="button" class="cmd-ex-btn" data-action="pro-copy" data-copy="' + esc(ex) + '" title="复制示例"><code>' + esc(ex) + '</code></button>';
+    }).join('') + '</div>' : '';
+    const detailHtml = c.detail ? '<details class="help-detail"><summary>参数与用法细节</summary><p class="p-desc" style="white-space:pre-wrap">' + esc(c.detail) + '</p></details>' : '';
+    return '<div class="' + (isHelp ? 'help-cmd ' : '') + 'cmd-item" tabindex="-1" data-cmd-copy="' + esc(minCmd) + '">' +
+      '<div class="cmd-top" title="点击指令复制可直接执行的短命令"><code class="help-code">' + proHi(full, terms) + '</code>' +
+      '<button type="button" class="cmd-copy" data-action="pro-copy" data-copy="' + esc(minCmd) + '" aria-label="复制指令 ' + esc(minCmd) + '">复制</button></div>' +
+      '<div class="cmd-note">' + notes + '</div>' +
+      (scopeChip || noPrefixChip || otherPrefixes ? '<div class="cmd-meta">' + (scopeChip ? '<span class="mini-tag">' + esc(scopeChip) + '</span>' : '') + noPrefixChip + otherPrefixes + '</div>' : '') +
+      (aliases.length ? '<div class="cmd-meta"><span class="mini-tag">别名</span>' + aliases.map((a) => { const txt = c.prefix === false ? a : ((prefixes[0] || '/') + a); return '<button type="button" class="cmd-alias-btn" data-action="pro-copy" data-copy="' + esc(txt) + '" title="点击复制">' + proHi(a, terms) + '</button>'; }).join('') + '</div>' : '') + exHtml + detailHtml + '</div>';
+  }
+
+  function openHelp(opts = {}) {
+    if (!opts || typeof opts !== 'object' || typeof opts.type === 'string') opts = {};
+    setBusy(1);
+    const url = '/api/help' + (store.helpAll ? '?all=1' : '');
+    return api(url).then((h) => {
+      store.help = h;
+      if (!opts.keepQuery) { store.helpQuery = ''; store.helpCat = 'all'; store.helpPlugin = 'all'; store.helpOpenIds = {}; }
+      store.sheet = { type: 'help' };
+      store._sheetFresh = true;
+      renderSheet(); showSheet();
+      if (!opts.fromPop) proSyncUrl({}, true);
+    }).catch((e) => toast('读取帮助失败：' + (e.message || e), true)).finally(() => setBusy(-1));
+  }
+  function renderHelpBody() {
+    const h = store.help;
+    if (!h) return '<div class="empty">正在读取帮助…</div>';
+    const q = store.helpQuery || '';
+    const feats = h.features || [];
+    const cats = new Map();
+    for (const f of feats) {
+      const key = f.section || 'system';
+      cats.set(key, (cats.get(key) || 0) + (f.commands || []).length);
+    }
+    for (const [k, cnt] of Array.from(cats.entries())) if (!cnt) cats.delete(k);
+    const catChip = (key, label, cnt) => '<button type="button" class="help-cat' + ((store.helpCat || 'all') === key ? ' active' : '') + '" data-action="help-cat" data-cat="' + esc(key) + '" data-base="' + esc(label) + '" data-count="' + (cnt || 0) + '" aria-pressed="' + ((store.helpCat || 'all') === key) + '">' + esc(label) + ((cnt || 0) ? ' ' + cnt : '') + '</button>';
+    const catsHtml = '<div class="help-cats" role="group" aria-label="按功能分类筛选">' + catChip('all', '全部', (h.command_count || feats.reduce((n, f) => n + (f.commands || []).length, 0))) +
+      Array.from(cats.entries()).map(([k, cnt]) => catChip(k, proSecLabel(k), cnt)).join('') + '</div>';
+    const jumpOpts = '<option value="all"' + ((store.helpPlugin || 'all') === 'all' ? ' selected' : '') + '>全部插件（共 ' + feats.length + ' 个）</option>' +
+      feats.slice().sort((a, b) => (a.rank || 50) - (b.rank || 50)).map((f) => '<option value="' + esc(f.id) + '"' + (store.helpPlugin === f.id ? ' selected' : '') + '>' + esc(f.display_name) + '（' + (f.commands || []).length + ' 条）</option>').join('');
+    return '<div class="help-sticky">' +
+      '<div class="help-search-wrap"><input class="input" id="help-search-input" type="search" data-help-search placeholder="搜索指令、别名或说明（空格分隔多词）" autocomplete="off" value="' + esc(q) + '" aria-label="搜索指令">' +
+      '<button type="button" class="help-clear" id="help-clear-btn" data-action="help-clear-q" aria-label="清空搜索"' + (q ? '' : ' hidden') + '>×</button></div>' +
+      catsHtml +
+      '<div class="help-meta-row"><span id="help-count-text">正在统计…</span>' +
+      '<button type="button" class="cmd-copy help-toggle" data-action="help-toggle-all">' + (store.helpAll ? '收起已停用插件' : '显示已停用插件') + '</button></div>' +
+      '<select class="input help-jump" data-help-jump aria-label="选择插件速查">' + jumpOpts + '</select>' +
+      '</div><div class="help-layout"><div class="help-side" id="help-side" aria-label="插件目录"></div><div id="help-results" style="min-width:0"></div></div>';
+  }
+  function proHelpFilterData() {
+    const h = store.help || { features: [], prefixes: ['/'] };
+    const prefixes = h.prefixes || ['/'];
+    const q = (store.helpQuery || '').trim();
+    const terms = proTerms(q);
+    const cat = store.helpCat || 'all';
+    const pid = store.helpPlugin || 'all';
+    const searching = q.length > 0;
+    const sideItems = [];
+    const cards = [];
+    let shownCmds = 0, shownPlugins = 0, totalCmds = 0, notesOnlyPlugins = 0, cmdPluginCount = 0;
+    const catCounts = {};
+    const sorted = (h.features || []).slice().sort((a, b) => ((a.rank || 50) - (b.rank || 50)));
+    for (const f of sorted) totalCmds += (f.commands || []).length;
+    for (const f of sorted) {
+      const inSideScope = cat === 'all' || (f.section || 'system') === cat;
+      if (inSideScope) {
+        const active = pid === f.id ? ' active' : '';
+        sideItems.push('<button type="button" class="help-side-item' + active + '" data-action="help-pick-plugin" data-pid="' + esc(f.id) + '" title="' + esc(f.display_name) + '"><span>' + esc(f.display_name) + '</span><small>' + ((f.commands || []).length ? (f.commands.length) : '说明') + '</small></button>');
+      }
+      if (cat !== 'all' && (f.section || 'system') !== cat) continue;
+      if (!searching && pid !== 'all' && f.id !== pid) continue;
+      const cmds = f.commands || [];
+      const pluginSelfMatch = searching && proMatchTerms([f.display_name, f.id, f.tagline, f.summary, (f.keywords || []).join(' ')].join(' '), terms);
+      const matched = searching ? cmds.filter((c) => pluginSelfMatch || proMatchTerms([c.name, (c.aliases || []).join(' '), c.note, c.args, c.detail || '', (c.examples || []).join(' ')].join(' '), terms)) : cmds;
+      const points = proExtractPoints(f.help_text, cmds);
+      const notesMatch = searching && matched.length === 0 && !pluginSelfMatch && proMatchTerms(f.help_text || '', terms);
+      if (!matched.length && !notesMatch) continue;
+      shownPlugins += 1; shownCmds += matched.length;
+      { const ck = f.section || 'system'; catCounts[ck] = (catCounts[ck] || 0) + (matched.length || (notesMatch ? 1 : 0)); }
+      if (matched.length) cmdPluginCount += 1; else notesOnlyPlugins += 1;
+      const isOpen = searching ? true : (pid !== 'all' ? true : (store.helpOpenIds[f.id] !== undefined ? store.helpOpenIds[f.id] : shownPlugins <= 3));
+      const tagline = f.tagline || f.summary || '';
+      const cmdsHtml = matched.map((c) => proRenderCmdItem(c, prefixes, searching ? terms : [], true)).join('');
+      const notesHtml = points.length ? '<details class="help-notes"><summary>使用要点速记（' + points.length + ' 条）</summary><ul>' + points.map((p) => '<li>' + proHi(p, searching ? terms : []) + '</li>').join('') + '</ul></details>' : '';
+      cards.push('<details class="help-plugin" data-hp-id="' + esc(f.id) + '"' + (isOpen ? ' open' : '') + '>' +
+        '<summary><div class="hp-title"><b>' + proHi(f.display_name, terms) + '</b>' + (tagline ? '<span>' + esc(tagline) + '</span>' : '') + '</div>' +
+        (f.enabled === false ? '<span class="chip outline">已停用</span>' : '') +
+        '<span class="hp-count">' + (matched.length ? (matched.length + ' 条') : '说明') + '</span></summary>' +
+        '<div class="help-plugin-body">' + (cmdsHtml || '<div class="p-empty-inline">指令说明见下方要点</div>') + notesHtml + '</div></details>');
+    }
+    sideItems.unshift('<button type="button" class="help-side-item' + (pid === 'all' ? ' active' : '') + '" data-action="help-pick-plugin" data-pid="all"><span>全部插件</span><small>' + (h.features || []).length + '</small></button>');
+    const summaryText = q
+      ? ((shownCmds ? ('找到 ' + shownCmds + ' 条指令' + (cmdPluginCount ? ('（来自 ' + cmdPluginCount + ' 个插件）') : '')) : '') + (notesOnlyPlugins ? ((shownCmds ? '；' : '') + '另有 ' + notesOnlyPlugins + ' 个插件的使用说明提到关键词') : (!shownCmds ? '没有匹配' : '')))
+      : ('显示 ' + shownPlugins + ' 个插件 · ' + shownCmds + ' 条指令');
+    const bodyHtml = cards.length ? cards.join('') : '<div class="help-empty"><strong>没有找到匹配的指令</strong><p>试试缩短关键词，或清空筛选查看全部指令。</p><button type="button" class="tonal-btn outline" data-action="help-reset-filters" style="min-height:44px">清空搜索与筛选</button></div>';
+    return { sideHtml: sideItems.join(''), bodyHtml, summaryText, catCounts, searching, shownCmds };
+  }
+  function proRenderHelpResultsDom() {
+    if (!store.sheet || store.sheet.type !== 'help' || !store.help) return;
+    const data = proHelpFilterData();
+    const side = $('#help-side'), res = $('#help-results'), cnt = $('#help-count-text'), clr = $('#help-clear-btn');
+    if (res) res.innerHTML = data.bodyHtml;
+    if (side) {
+      const expectedCount = (store.help.features || []).filter((f) => (store.helpCat || 'all') === 'all' || (f.section || 'system') === store.helpCat).length + 1;
+      if (side.children.length !== expectedCount) side.innerHTML = data.sideHtml;
+      side.querySelectorAll('.help-side-item').forEach((b) => b.classList.toggle('active', (b.dataset.pid || 'all') === (store.helpPlugin || 'all')));
+    }
+    if (cnt) cnt.textContent = data.summaryText;
+    if (clr) clr.hidden = !(store.helpQuery || '').length;
+    document.querySelectorAll('.help-sticky .help-cat').forEach((b) => {
+      const key = b.dataset.cat || 'all';
+      const base = b.dataset.base || '全部';
+      const shown = data.searching ? (key === 'all' ? data.shownCmds : (data.catCounts[key] || 0)) : Number(b.dataset.count || 0);
+      b.hidden = !!(data.searching && key !== 'all' && !shown);
+      const txt = base + (shown ? ' ' + shown : '');
+      if (b.textContent !== txt) b.textContent = txt;
+      const on = key === (store.helpCat || 'all');
+      b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+
+  /* ==================== UI Pro：全中文专属配置控件 ==================== */
+  function proGetPath(obj, path) {
+    let cur = obj;
+    for (const k of path) {
+      if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;
+      cur = cur[k];
+    }
+    return cur;
+  }
+  function proSetPath(obj, path, val) {
+    let cur = obj;
+    for (let i = 0; i < path.length - 1; i++) {
+      const k = path[i];
+      const nextIsIdx = typeof path[i + 1] === 'number';
+      if (cur[k] === null || typeof cur[k] !== 'object') cur[k] = nextIsIdx ? [] : {};
+      cur = cur[k];
+    }
+    cur[path[path.length - 1]] = val;
+  }
+  function proDelPath(obj, path) {
+    let cur = obj;
+    for (let i = 0; i < path.length - 1; i++) {
+      if (cur === null || typeof cur !== 'object') return;
+      cur = cur[path[i]];
+    }
+    if (cur && typeof cur === 'object') {
+      const last = path[path.length - 1];
+      if (Array.isArray(cur) && typeof last === 'number') cur.splice(last, 1);
+      else delete cur[last];
+    }
+  }
+  function proFieldByKey(feature, key) {
+    const pkg = store.data && (store.data.plugins || []).find((p) => p.id === feature);
+    return (pkg && (pkg.config_schema || []).find((f) => f.key === key)) || null;
+  }
+  function proHumanizeKey(key) {
+    const map = {
+      show_reason: '显示推荐理由', show_original_link: '显示原文链接', image_enabled: '启用图片生成',
+      daily_max_blocks: '日报最多板块数', period_max_items: '周期报告最多条目数', daily_time: '日报发送时间',
+      weekly_time: '周报发送时间', monthly_time: '月报发送时间', hot_topics_time: '热点榜发送时间', brief_times: '快讯时间点',
+      resets_enabled: '额度重置提醒', reset_check_minutes: '额度重置检查间隔', min_items: '最少条数才推送',
+      request_timeout_seconds: '请求超时时间', summary_max_chars: '摘要最大字数', image_max_items: '配图最多条数',
+      forward_threshold_chars: '超过多少字转合并转发', forward_node_chars: '合并转发每段字数', send_interval_seconds: '发送间隔',
+      send_interval_max_seconds: '发送最大间隔', leaderboard_max_items: '榜单最多条数', leaderboard_cache_minutes: '榜单缓存时间',
+      realtime_interval_seconds: '实时轮询间隔', realtime_max_age_minutes: '实时资讯时效', realtime_max_items: '实时单次最多条数',
+      realtime_max_per_hour: '实时每小时上限', card_scale: '卡片清晰度倍率', image_scale: '出图清晰度倍率',
+      brief_enabled: '启用快讯精选', daily_enabled: '启用日报', weekly_enabled: '启用周报', monthly_enabled: '启用月报', hot_topics_enabled: '启用热点榜',
+      default_action: '默认处理动作', mute_seconds: '默认禁言时长', exempt_users: '豁免用户', ignore_users: '忽略用户',
+      rows_per_image: '每页名单行数', interval_seconds: '间隔秒数', burst: '单批最多人数', rest_seconds: '批次间休息秒数',
+      max_per_run: '单次最多处理人数', grace_days: '宽限天数', batch: '单批处理人数', pause_seconds: '暂停秒数',
+      mode: '模式', enabled: '开启', days: '天数', exempt: '豁免名单', text: '文案',
+    };
+    return map[key] || key;
+  }
+  function proFieldLabel(field) {
+    const l = String(field.label || '').trim();
+    if (!l || l === field.key || /^[a-z0-9_]+$/.test(l)) return proHumanizeKey(field.key);
+    return l;
+  }
+  function proChoiceLabel(field, c) {
+    const map = field.choice_labels;
+    if (map && typeof map === 'object' && map[c] !== undefined && map[c] !== null) return String(map[c]);
+    const dict = {
+      auto: '自动', selected: '精选', all: '全部', normal: '适中', low: '低', high: '高', max: '最高', medium: '中',
+      off: '关闭', light: '浅色', dark: '深色', staff: '管理员与号主', admin: '仅管理员', owner: '仅号主', any: '所有人',
+      remind: '仅提醒', recall: '撤回消息', mute: '禁言', recall_mute: '撤回并禁言',
+      relax: 'Relax 慢速（省钱）', fast: 'Fast 快速', turbo: 'Turbo 极速',
+      file: '文件发送', voice: '语音条发送', video: '视频发送', both: '两种都发',
+      bubble: '聊天气泡', forward: '合并转发', card: '卡片图片', text: '纯文本', image: '图片卡片',
+      random: '随机', fixed: '固定', mention: '群里 @ 提醒', private: '私聊提醒',
+    };
+    return dict[c] !== undefined ? dict[c] : String(c);
+  }
+  function proUnitFor(field) {
+    if (field.unit) return field.unit;
+    const k = field.key || '';
+    if (/_milliseconds$|_ms$/.test(k)) return '毫秒';
+    if (/_seconds$|interval_seconds|cooldown_seconds/.test(k) || /秒/.test(field.label || '')) return '秒';
+    if (/_minutes$/.test(k) || /分钟/.test(field.label || '')) return '分钟';
+    if (/_hours$/.test(k) || /小时/.test(field.label || '')) return '小时';
+    if (/_days$/.test(k) || /天数/.test(field.label || '')) return '天';
+    if (/_chars$|max_chars/.test(k)) return '字';
+    return '';
+  }
+  function proHumanDuration(field, val) {
+    if (field.kind !== 'int' && field.kind !== 'float') return '';
+    const n = Number(val);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    const u = proUnitFor(field);
+    let sec = null;
+    if (u === '秒' || /_seconds$/.test(field.key)) sec = n;
+    else if (u === '分钟' || /_minutes$/.test(field.key)) sec = n * 60;
+    else if (u === '小时' || /_hours$/.test(field.key)) sec = n * 3600;
+    else if (u === '天' || /_days$/.test(field.key)) sec = n * 86400;
+    if (sec === null || sec < 60) return '';
+    const fmt = (s) => {
+      const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+      const parts = [];
+      if (d) parts.push(d + ' 天');
+      if (h) parts.push(h + ' 小时');
+      if (m) parts.push(m + ' 分钟');
+      if (r && !d && !h) parts.push(r + ' 秒');
+      return parts.slice(0, 3).join(' ');
+    };
+    return '约合 ' + fmt(sec);
+  }
+  function proIsTimeStr(s) { return typeof s === 'string' && /^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(s.trim()); }
+  function proNormTimeInput(v, keepSec) {
+    const s = String(v || '').trim();
+    if (!proIsTimeStr(s)) return null;
+    const p = s.split(':');
+    const hh = p[0].padStart(2, '0'), mm = p[1], ss = p[2] || '00';
+    if (keepSec || p[2] !== undefined) return hh + ':' + mm + ':' + ss;
+    return hh + ':' + mm;
+  }
+  function proWidgetType(field, val, feature) {
+    const k = field.kind || 'string', w = field.widget || '', key = field.key || '';
+    if (w === 'times') return 'time-list';
+    if (feature === 'live_remind' && key === 'targets') return 'live-targets';
+    if (k === 'tri') return 'tri';
+    if (k === 'text-tri') return 'text-tri';
+    if (k === 'bool') return 'bool';
+    if (k === 'int' || k === 'float') return 'number';
+    if (k === 'enum') return 'enum';
+    if (k === 'secret') return 'secret';
+    if (k === 'text') return 'text';
+    if (w === 'time') return 'time';
+    if (k === 'string') {
+      if (/(_time|_start|_end)$/.test(key) && (proIsTimeStr(val || '') || /^(quiet_|daily_|weekly_|monthly_|hot_topics_)/.test(key))) return 'time';
+      return 'string';
+    }
+    if (k === 'list') {
+      const arr = Array.isArray(val) ? val : [];
+      if (w === 'targets') return 'targets';
+      if (w === 'groups') return 'groups';
+      if (w === 'users') return 'users';
+      if (w === 'chips') return 'chips';
+      if (field.choices && field.choices.length) return 'choice-chips';
+      if (key === 'rules') return 'rules';
+      if (key === 'targets') return 'targets';
+      if (/^(brief_times|period_times)$/.test(key) || /_times$/.test(key) || (arr.length && arr.every(proIsTimeStr))) return 'time-list';
+      if (w === 'urls' || key === 'feeds') return 'urls';
+      if (arr.some((x) => x && typeof x === 'object')) return 'obj-list';
+      return 'chips';
+    }
+    if (k === 'table') {
+      if (w === 'kv') return 'kv-override';
+      return 'sub-object';
+    }
+    return 'string';
+  }
+  function proSubSchema(tablePath, subKey, val, topField) {
+    const topKey = tablePath[0];
+    const sc = { key: subKey, label: proHumanizeKey(subKey), kind: 'string', default: val === undefined ? '' : val, description: '', choices: [], widget: '', depends: null };
+    if (typeof val === 'boolean') { sc.kind = 'bool'; sc.default = val; }
+    else if (typeof val === 'number') { sc.kind = Number.isInteger(val) ? 'int' : 'float'; sc.default = val; }
+    else if (Array.isArray(val)) { sc.kind = 'list'; sc.default = val.slice(); }
+    else if (val && typeof val === 'object') { sc.kind = 'table'; sc.default = proClone(val); }
+    if (topKey === 'providers') {
+      if (subKey === 'api_base') { sc.kind = 'string'; sc.label = '接口地址'; sc.placeholder = 'https://...'; }
+      if (subKey === 'api_key') { sc.kind = 'secret'; sc.label = '接口密钥'; sc.placeholder = 'sk-...'; }
+      if (subKey === 'models') { sc.kind = 'list'; sc.widget = 'chips'; sc.label = '固定模型列表（可选）'; }
+    }
+    if (topKey === 'groups' && (tablePath[1] !== undefined)) {
+      // lurker.groups / welcome.groups 的子键覆盖（全部可选，空则沿用全局）
+      sc.omitIfEmpty = true;
+      if (subKey === 'days') { sc.kind = 'int'; sc.label = '潜水判定天数'; sc.unit = '天'; }
+      if (subKey === 'min_messages') { sc.kind = 'int'; sc.label = '最少发言条数'; sc.unit = '条'; }
+      if (subKey === 'newcomer_days') { sc.kind = 'int'; sc.label = '新人保护天数'; sc.unit = '天'; }
+      if (subKey === 'exempt') { sc.kind = 'list'; sc.widget = 'users'; sc.label = '本群额外豁免账号'; }
+      if (subKey === 'enabled' || subKey === 'image') {
+        sc.kind = 'tri'; sc.label = subKey === 'enabled' ? '本群功能开关' : '配图开关';
+      }
+      if (subKey === 'text') { sc.kind = 'text-tri'; sc.label = '本群欢迎文案'; }
+    }
+    if (subKey === 'windows' && Array.isArray(val)) { sc.label = '时间段列表'; sc.placeholder = '09:00-12:00'; }
+    if (subKey === 'weekdays' && Array.isArray(val)) { sc.label = '生效星期（1=周一 … 7=周日）'; sc.placeholder = '如 1,2,3,4,5'; }
+    if (subKey === 'keep' && Array.isArray(val)) { sc.label = '只保留包含这些关键字的模型'; }
+    if (subKey === 'drop' && Array.isArray(val)) { sc.label = '排除包含这些关键字的模型'; }
+    if (subKey === 'providers' && Array.isArray(val)) { sc.label = '供应商顺序'; sc.widget = 'chips'; }
+    if (subKey === 'mode' && (subKey in (topField && topField.default || {}))) {
+      sc.kind = 'string';
+    }
+    return sc;
+  }
+  function proEffectTag(field) {
+    const k = field.key || '';
+    const restart = /(^|_)(port|bind_addr|listen|work_dir|data_dir)$/.test(k);
+    if (restart) return '<span class="p-effect restart" title="修改后重启插件进程生效">重启后生效</span>';
+    return '<span class="p-effect" title="保存后自动热加载生效">保存即生效</span>';
+  }
+  function proDescHtml(field) {
+    let d = String(field.description || '').trim();
+    if (!d) return '';
+    const jIdx = d.indexOf('{"');
+    if (jIdx > 12) {
+      let headPart = d.slice(0, jIdx).replace(/[：:，,；;\s]+$/, '');
+      if (headPart.length >= 6) d = headPart + '。';
+    }
+    const fmt = (s) => esc(s).replace(/(\{[a-z_]+\})/g, '<code>$1</code>');
+    if (d.length > 72 || d.includes('\n')) {
+      let head = d.split(/[；;\n。]/)[0].trim();
+      if (head.length > 52) head = head.slice(0, 52) + '…';
+      return '<div class="p-desc">' + fmt(head) + '</div><details class="desc-more"><summary>查看完整说明</summary><p>' + fmt(d) + '</p></details>';
+    }
+    return '<div class="p-desc">' + fmt(d) + '</div>';
+  }
+  function proIsDirtyVal(cur, orig) { return proStable(cur === undefined ? null : cur) !== proStable(orig === undefined ? null : orig); }
+
+  function proRenderField(pkgId, feature, field, val, origVal, path, extraClass) {
+    const draft = (store.drafts[pkgId] || {})[feature] || {};
+    const cur = val !== undefined ? val : proGetPath(draft, path);
+    const orig = origVal !== undefined ? origVal : proGetPath(((store.data.plugins.find((p) => p.id === pkgId) || { features: [] }).features.find((f) => f.id === feature) || {}).config || {}, path);
+    const wt = proWidgetType(field, cur, feature);
+    const defVal = field.default !== undefined && field.default !== null ? field.default : (wt === 'list' || wt === 'chips' || wt === 'targets' || wt === 'groups' || wt === 'users' ? [] : (field.kind === 'table' ? {} : ''));
+    const dirty = proIsDirtyVal(cur, orig);
+    const err = fieldError(pkgId, feature, field.key);
+    const pathStr = JSON.stringify(path);
+    const label = proFieldLabel(field);
+    const descOverride = (feature === 'live_remind' && field.key === 'targets') ? '每个推送群都要至少填 1 个主播（直播间号或抖音号），留空主播不会监控任何直播间。可点下方「挑群」或手动输入群号。' : '';
+    const topKey = field.key;
+    const isTop = path.length === 1;
+    const keyTag = (!isTop || field.advanced) ? '<span class="p-key-tag">' + esc(isTop ? topKey : path[path.length - 1]) + '</span>' : '';
+    const resetBtn = '<button type="button" class="p-reset" data-action="pro-field-reset" data-feature="' + esc(feature) + '" data-key="' + esc(topKey) + '" data-field-key="' + esc(topKey) + '" title="恢复此项为默认值"' + (cur !== undefined && proIsDirtyVal(cur, defVal) ? '' : ' style="visibility:hidden"') + '>重置</button>';
+    let inner = '';
+    if (wt === 'bool') {
+      const attrs = (isTop ? ' data-config data-kind="bool"' : ' data-pp="' + esc(pathStr) + '" data-pkind="bool"') + ' data-feature="' + esc(feature) + '" data-key="' + esc(topKey) + '"';
+      return '<div class="p-field p-bool-row switch-row' + (extraClass ? ' ' + extraClass : '') + '" data-path="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-field-key="' + esc(topKey) + '" data-master="' + (topKey === 'enabled') + '">' +
+        '<div style="min-width:0;flex:1"><div class="label">' + esc(label) + (field.required ? ' *' : '') + (dirty ? '<span class="p-dirty">已改</span>' : '') + '</div>' +
+        proDescHtml(field) + '<div data-moot-slot="' + esc(pathStr) + '"></div></div>' +
+        '<div style="display:flex;align-items:center;gap:4px;flex:none"><button type="button" class="p-reset" data-action="pro-field-reset" data-feature="' + esc(feature) + '" data-key="' + esc(topKey) + '" data-field-key="' + esc(topKey) + '" title="恢复此项默认值" style="visibility:' + (dirty && proIsDirtyVal(cur, field.default) ? 'visible' : 'hidden') + '">重置</button>' +
+        '<label class="switch"><input type="checkbox"' + attrs + (cur ? ' checked' : '') + ' aria-label="' + esc(label) + '"><span class="track"></span><span class="thumb"></span></label></div></div>';
+    }
+    inner = proControlInner(pkgId, feature, field, cur, path, wt);
+    const tag = wt === 'enum' && (field.choices || []).length <= 6 ? 'div' : 'div';
+    return '<' + tag + ' class="p-field' + (extraClass ? ' ' + extraClass : '') + '" data-path="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-field-key="' + esc(topKey) + '">' +
+      '<div class="p-label-row"><div class="p-label-left"><label for="' + esc('pf-' + feature + '-' + path.map(String).join('-').replace(/[^a-zA-Z0-9_-]/g, '_')) + '">' + esc(label) + (field.required ? ' *' : '') + '</label>' + keyTag + (dirty ? '<span class="p-dirty">已改</span>' : '') + '</div>' +
+      '<div class="p-label-right">' + proEffectTag(field) + resetBtn + '</div></div>' +
+      '<div class="p-inputs" data-inputs-slot="' + esc(pathStr) + '">' + inner + '</div>' +
+      (descOverride ? '<div class="p-desc">' + esc(descOverride) + '</div>' : proDescHtml(field)) +
+      '<div class="field-error-slot">' + (err ? '<div class="field-error" role="alert">' + esc(err) + '</div>' : '') + '</div>' +
+      '<div data-moot-slot="' + esc(pathStr) + '"></div></div>';
+  }
+
+  function proControlInner(pkgId, feature, field, v, path, wt) {
+    const cur = v === undefined ? field.default : v;
+    const pathStr = JSON.stringify(path);
+    const fid = 'pf-' + feature + '-' + path.map(String).join('-').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const common = (isTopLevelPath(path) ? ' data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '"' : ' data-pp="' + esc(pathStr) + '" data-feature="' + esc(feature) + '"');
+    if (wt === 'number') {
+      const kind = field.kind === 'float' ? 'float' : 'int';
+      const unit = proUnitFor(field);
+      const human = proHumanDuration(field, cur);
+      const minA = field.min !== undefined && field.min !== null ? ' min="' + esc(field.min) + '"' : '';
+      const maxA = field.max !== undefined && field.max !== null ? ' max="' + esc(field.max) + '"' : '';
+      return '<div class="p-affix-wrap"><input class="input" id="' + esc(fid) + '" type="number" inputmode="' + (kind === 'int' ? 'numeric' : 'decimal') + '" step="' + (kind === 'float' ? 'any' : '1') + '"' + minA + maxA +
+        common + (isTopLevelPath(path) ? ' data-kind="' + kind + '"' : ' data-pkind="' + kind + '"') + ' value="' + esc(cur === undefined || cur === null ? '' : cur) + '"' +
+        (field.placeholder ? ' placeholder="' + esc(field.placeholder) + '"' : '') + ' aria-label="' + esc(proFieldLabel(field)) + '">' +
+        (unit ? '<span class="p-unit">' + esc(unit) + '</span>' : '') + '</div>' +
+        '<div class="p-human" data-human-for="' + esc(pathStr) + '"' + (human ? '' : ' hidden') + '>' + esc(human) + '</div>';
+    }
+    if (wt === 'enum') {
+      const choices = field.choices || [];
+      if (choices.length > 0 && choices.length <= 6) {
+        return '<div class="p-seg" role="radiogroup" aria-label="' + esc(proFieldLabel(field)) + '">' + choices.map((c) => {
+          const on = String(cur) === String(c);
+          return '<button type="button" class="p-seg-btn' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-action="pro-enum-pick" data-feature="' + esc(feature) + '" data-val="' + esc(c) + '" data-path-attr="' + esc(pathStr) + '">' + esc(proChoiceLabel(field, c)) + '</button>';
+        }).join('') + '</div>';
+      }
+      return '<select class="input" id="' + esc(fid) + '"' + common + ' data-kind="enum" data-pkind="enum" aria-label="' + esc(proFieldLabel(field)) + '">' +
+        choices.map((c) => '<option value="' + esc(c) + '"' + (String(cur) === String(c) ? ' selected' : '') + '>' + esc(proChoiceLabel(field, c)) + '</option>').join('') + '</select>';
+    }
+    if (wt === 'secret') {
+      const isSet = cur === '********' || cur === undefined || cur === null || cur === '';
+      const placeholder = cur === '********' ? '已保存（••••••••），输入新值可覆盖，留空保持不变' : (cur ? '已输入内容，可修改' : (field.placeholder || '输入密钥'));
+      const valAttr = (cur === '********' || cur === undefined || cur === null) ? '' : ' value="' + esc(cur) + '"';
+      const innerIn = '<input class="input" id="' + esc(fid) + '" type="password" autocomplete="new-password"' + common +
+        (isTopLevelPath(path) ? ' data-kind="secret"' : ' data-pkind="secret"') + valAttr + ' placeholder="' + esc(placeholder) + '" aria-label="' + esc(proFieldLabel(field)) + '">' +
+        '<button type="button" class="p-eye" data-action="pro-eye" aria-label="显示或隐藏已输入内容">看</button>';
+      const clearBtn = (isTopLevelPath(path) && (cur === '********' || cur === '')) ? '' : '';
+      return '<div class="p-secret-row">' + innerIn + (cur === '********' ? '<button type="button" class="tonal-btn outline" data-action="clear-secret" data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" style="min-height:44px">清除已存密钥</button>' : '') + '</div>';
+    }
+    if (wt === 'tri') {
+      const sv = (cur === true || cur === 'true') ? 'true' : (cur === false || cur === 'false' ? 'false' : '');
+      return '<select class="input"' + common + ' data-pkind="tri" aria-label="' + esc(proFieldLabel(field)) + '">' +
+        '<option value=""' + (sv === '' ? ' selected' : '') + '>跟随全局（不单独设置）</option>' +
+        '<option value="true"' + (sv === 'true' ? ' selected' : '') + '>开启</option>' +
+        '<option value="false"' + (sv === 'false' ? ' selected' : '') + '>关闭</option></select>';
+    }
+    if (wt === 'text-tri') {
+      const mode = (v === undefined || v === null) ? 'follow' : (String(v) === '' ? 'none' : 'custom');
+      const basePath = path.slice(0, -1);
+      return '<select class="input"' + common + ' data-pkind="text-tri" data-welcome-text-mode="' + esc(JSON.stringify(path)) + '" aria-label="' + esc(proFieldLabel(field)) + '">' +
+        '<option value="follow"' + (mode === 'follow' ? ' selected' : '') + '>跟随全局欢迎语</option>' +
+        '<option value="custom"' + (mode === 'custom' ? ' selected' : '') + '>本群用专属文案</option>' +
+        '<option value="none"' + (mode === 'none' ? ' selected' : '') + '>本群不发欢迎文字（只发图或不发）</option></select>' +
+        '<div data-welcome-text-editor="' + esc(JSON.stringify(path)) + '"' + (mode === 'custom' ? '' : ' hidden') + ' style="margin-top:6px">' +
+        '<input class="input" type="text" data-p-objpath="' + esc(JSON.stringify(path)) + '" data-pkind="string" value="' + esc(mode === 'custom' ? v : '') + '" placeholder="例如：欢迎 {name} 来到本群～" aria-label="本群专属欢迎文案">' + proTemplateExtras(field, mode === 'custom' ? String(v) : '欢迎 {name} 来到本群～', path, feature) + '</div>';
+    }
+    if (wt === 'time') {
+      const s = proIsTimeStr(cur || '') ? cur : (cur || '');
+      const hasSec = String(s).split(':').length === 3;
+      return '<input class="input" id="' + esc(fid) + '" type="time" step="' + (hasSec ? '1' : '60') + '"' + common + ' data-pkind="time" data-kind="string" data-time-sec="' + (hasSec ? '1' : '0') + '" value="' + esc(String(s).slice(0, hasSec ? 8 : 5)) + '" aria-label="' + esc(proFieldLabel(field)) + '">';
+    }
+    if (wt === 'string' || wt === 'text') {
+      const str = cur === undefined || cur === null ? '' : String(cur);
+      const isUrl = field.widget === 'urls' || /url$|_url|_base$|api_base|site_url/.test(field.key) || /^https?:\/\//.test(str);
+      const useArea = wt === 'text' || str.length > 90;
+      const inputHtml = useArea
+        ? '<textarea class="input" id="' + esc(fid) + '" rows="' + (str.length > 200 ? '4' : '3') + '"' + common + ' data-kind="' + (wt === 'text' ? 'text' : 'string') + '" data-pkind="string" placeholder="' + esc(field.placeholder || '') + '" aria-label="' + esc(proFieldLabel(field)) + '">' + esc(str) + '</textarea>'
+        : '<input class="input" id="' + esc(fid) + '" type="' + (isUrl ? 'url' : 'text') + '"' + (isUrl ? ' inputmode="url"' : '') + common + ' data-kind="' + (wt === 'text' ? 'text' : 'string') + '" data-pkind="string" value="' + esc(str) + '" placeholder="' + esc(field.placeholder || '') + '" aria-label="' + esc(proFieldLabel(field)) + '">';
+      return inputHtml + proTemplateExtras(field, str, path, feature);
+    }
+    if (wt === 'chips' || wt === 'urls' || wt === 'choice-chips' || wt === 'groups' || wt === 'users') return proTagsWidgetInner(pkgId, feature, field, cur, path, wt);
+    if (wt === 'time-list') return proTimeListInner(pkgId, feature, field, cur, path);
+    if (wt === 'live-targets') return proLiveTargetsInner(pkgId, feature, field, cur, path);
+    if (wt === 'targets') return proTargetsWidgetInner(pkgId, feature, field, cur, path);
+    if (wt === 'rules') return proRulesWidgetInner(pkgId, feature, field, cur, path);
+    if (wt === 'obj-list') return proObjListInner(pkgId, feature, field, cur, path);
+    if (wt === 'kv-override') return proKvOverrideInner(pkgId, feature, field, cur, path);
+    if (wt === 'sub-object') return proSubObjectInner(pkgId, feature, field, cur, path);
+    return '<input class="input" value="' + esc(cur == null ? '' : cur) + '" readonly>';
+  }
+  function isTopLevelPath(path) { return Array.isArray(path) && path.length === 1; }
+
+  function proListPushUniq(arr, vals) {
+    let added = 0;
+    for (const raw of vals) {
+      const v = String(raw == null ? '' : raw).trim();
+      if (v && !arr.includes(v)) { arr.push(v); added += 1; }
+    }
+    return added;
+  }
+  function proChoiceChipsInner(field, arr, path) {
+    const choices = field.choices || [];
+    return '<div class="p-seg" role="group" aria-label="' + esc(proFieldLabel(field)) + '">' + choices.map((c) => {
+      const on = arr.map(String).includes(String(c));
+      return '<button type="button" class="p-seg-btn' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-action="pro-toggle-choice" data-val="' + esc(c) + '">' + esc(proChoiceLabel(field, c)) + '</button>';
+    }).join('') + '</div>';
+  }
+  function proTagLabelFor(item, wt) {
+    if (wt === 'groups') {
+      const lbl = PRO.tLabels.get('g:' + item);
+      return lbl ? (lbl + '（' + item + '）') : ('群 ' + item);
+    }
+    if (wt === 'users') {
+      const lbl = PRO.tLabels.get('u:' + item);
+      return lbl ? (lbl + '（' + item + '）') : String(item);
+    }
+    return String(item);
+  }
+  function proTagsWidgetInner(pkgId, feature, field, cur, path, wt) {
+    if (wt === 'choice-chips') return proChoiceChipsInner(field, Array.isArray(cur) ? cur : [], path);
+    const arr = Array.isArray(cur) ? cur.map(String) : [];
+    const pathStr = JSON.stringify(path);
+    const tags = arr.length ? '<div class="p-tags">' + arr.map((item, i) =>
+      '<span class="p-tag" data-tag-label="' + esc(wt + ':' + item) + '"><span class="p-tag-txt">' + esc(proTagLabelFor(item, wt)) + '</span><button type="button" class="p-tag-x" data-action="pro-list-del" data-idx="' + i + '" aria-label="移除 ' + esc(item) + '">×</button></span>'
+    ).join('') + '</div>' : '<div class="p-empty-inline">尚未添加（留空时的含义见下方说明）</div>';
+    const pickBtn = (wt === 'groups' || wt === 'users')
+      ? '<button type="button" class="tonal-btn" data-action="open-picker" data-mode="' + (wt === 'groups' ? 'groups' : 'users') + '" data-target-kind="' + wt + '" style="min-height:44px">从列表挑选</button>' : '';
+    const ph = field.placeholder || (wt === 'groups' ? '手动输入群号，多个用逗号或空格分隔' : wt === 'users' ? '输入 QQ 号或 wxid_，多个用逗号分隔' : wt === 'urls' ? '粘贴链接，回车添加' : '输入内容后回车添加');
+    return tags + '<div class="p-add-row">' +
+      '<input class="input" type="' + (wt === 'groups' ? 'number' : 'text') + '"' + (wt === 'groups' ? ' inputmode="numeric"' : '') + ' data-add-input placeholder="' + esc(ph) + '" aria-label="' + esc(proFieldLabel(field)) + ' 手动添加">' +
+      pickBtn +
+      '<button type="button" class="tonal-btn outline" data-action="pro-list-add" style="min-height:44px">添加</button></div>' +
+      '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
+  }
+  function proTimeListInner(pkgId, feature, field, cur, path) {
+    const arr = Array.isArray(cur) ? cur.map(String) : [];
+    const sample = arr[0] || '12:00';
+    const keepSec = String(sample).split(':').length === 3;
+    const tags = arr.length ? '<div class="p-tags">' + arr.map((t, i) =>
+      '<span class="p-tag"><span class="p-tag-txt">' + esc(t) + '</span><button type="button" class="p-tag-x" data-action="pro-list-del" data-idx="' + i + '" aria-label="删除时间 ' + esc(t) + '">×</button></span>'
+    ).join('') + '</div>' : '<div class="p-empty-inline">还没有添加时间点</div>';
+    return tags + '<div class="p-add-row"><input class="input" type="time" step="' + (keepSec ? '1' : '60') + '" data-time-add-input value="12:00" aria-label="选择时间">' +
+      '<button type="button" class="tonal-btn outline" data-action="pro-time-add" data-keep-sec="' + (keepSec ? '1' : '0') + '" style="min-height:44px">添加时间</button></div>' +
+      '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
+  }
+  function proParseTargetJs(raw, defaultPlat) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    let body = s, login = '';
+    const pi = body.lastIndexOf('|');
+    if (pi > 0 && pi < body.length - 1) { login = body.slice(pi + 1).trim(); body = body.slice(0, pi).trim(); }
+    let plat = defaultPlat || 'red', kind = '', peer = body;
+    const parts = body.split(':');
+    if (parts.length >= 3 && ['group', 'user', 'private'].includes(parts[1].toLowerCase())) {
+      plat = parts[0]; kind = parts[1].toLowerCase() === 'group' ? 'group' : 'private'; peer = parts.slice(2).join(':');
+    } else if (parts.length === 2 && ['group', 'user', 'private'].includes(parts[0].toLowerCase())) {
+      kind = parts[0].toLowerCase() === 'group' ? 'group' : 'private'; peer = parts.slice(1).join(':');
+    } else if (parts.length === 2 && (parts[0] === 'wechat' || parts[0] === 'red')) {
+      plat = parts[0]; kind = 'group'; peer = parts[1];
+    }
+    peer = peer.trim().replace(/^private:/, '');
+    if (!kind) {
+      if (peer.endsWith('@chatroom')) { kind = 'group'; if (!defaultPlat) plat = 'wechat'; }
+      else if (peer.startsWith('wxid_') || peer.startsWith('gh_')) { kind = 'private'; if (!defaultPlat) plat = 'wechat'; }
+      else kind = 'group';
+    }
+    return { platform: plat, kind, peer, login, norm: plat + ':' + kind + ':' + peer };
+  }
+  function proPlatShort(plat) { return (plat === 'wechat' || plat === 'wx') ? '微信' : (plat === 'red' || plat === 'qq' ? 'QQ' : (plat || 'QQ')); }
+  function proTargetSyncLabel(raw, defaultPlat) {
+    const t = proParseTargetJs(raw, defaultPlat);
+    if (!t) return String(raw || '');
+    const key = 't:' + t.norm + (t.login ? '|' + t.login : '');
+    const cached = PRO.tLabels.get(key);
+    if (cached) return cached;
+    const platName = proPlatShort(t.platform);
+    return (t.kind === 'group' ? (platName + '群 ') : (platName + '私聊 ')) + t.peer;
+  }
+  function proTargetsWidgetInner(pkgId, feature, field, cur, path) {
+    const arr = Array.isArray(cur) ? cur.slice() : [];
+    const draft = proGetDraftForField(pkgId, feature);
+    const dplat = (draft && draft.platform) || 'red';
+    const rows = arr.length ? '<div class="p-target-list">' + arr.map((item, i) => {
+      const rawStr = typeof item === 'string' ? item : (item && (item.target || item.id)) || JSON.stringify(item);
+      const t = proParseTargetJs(rawStr, dplat);
+      const key = t ? ('t:' + t.norm + (t.login ? '|' + t.login : '')) : '';
+      const rawLabel = proTargetSyncLabel(rawStr, dplat);
+      const shortTitle = rawLabel.replace(/（[^）]*\d{4,}[^）]*）$/, '').trim() || rawLabel;
+      const subLine = (t ? (proPlatShort(t.platform) + ' · ' + (t.kind === 'private' ? '私聊 ' : '群 ') + t.peer) : rawStr) + (t && rawStr !== t.norm && rawStr !== t.peer ? (' · ' + rawStr) : '') + (t && t.login ? (' · 账号 ' + t.login) : '');
+      const cachedSt = key ? PRO.tStatus.get(key) : null;
+      const stHtml = cachedSt
+        ? ('<div class="p-t-status ' + (cachedSt.ok ? 'ok' : 'bad') + '" data-tstatus="' + esc(key) + '">' + esc(cachedSt.ok ? (cachedSt.self ? '✓ 可达（你自己）' : '✓ 可达') : ('不可达：' + (cachedSt.reason || '').slice(0, 30))) + '</div>')
+        : ('<div class="p-t-status idle" data-tstatus="' + esc(key) + '">尚未检测可达性</div>');
+      return '<div class="p-target-row"><span class="p-kind-badge ' + (t && t.kind === 'private' ? 'p' : 'g') + '">' + (t && t.kind === 'private' ? '私' : '群') + '</span>' +
+        '<div class="p-target-main"><div class="p-t-title" data-tlabel="' + esc(key || rawStr) + '">' + esc(shortTitle) + '</div>' +
+        '<div class="p-t-sub">' + esc(subLine) + '</div>' + stHtml + '</div>' +
+        '<button type="button" class="p-icon-btn" data-action="pro-list-del" data-idx="' + i + '" aria-label="移除这个目标" title="移除">×</button></div>';
+    }).join('') + '</div>' : '<div class="p-empty-inline">尚未指定去处。留空时按下方说明处理。</div>';
+    const selfBtns = proSelfQuickButtonsHtml(arr);
+    return rows + '<div class="p-quick-bar">' +
+      '<button type="button" class="tonal-btn" data-action="open-picker" data-mode="targets" data-target-kind="targets" style="min-height:44px">+ 挑群 / 挑人添加</button>' +
+      '<button type="button" class="tonal-btn outline" data-action="pro-validate-targets" style="min-height:44px">检测可达性</button>' +
+      '</div>' + selfBtns +
+      '<div class="p-add-row"><input class="input" type="text" data-add-input placeholder="也可手动输入：群号、private:QQ号 或 微信 wxid_" aria-label="手动添加推送目标">' +
+      '<button type="button" class="tonal-btn outline" data-action="pro-target-add" style="min-height:44px">添加</button></div>' +
+      '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
+  }
+  function proSelfQuickButtonsHtml(existingArr) {
+    const conns = (store.data && store.data.satori && store.data.satori.connections) || [];
+    const out = [];
+    for (const c of conns) {
+      const online = c.online || c.events_live;
+      if (!online || !c.self_id) continue;
+      const isWx = (c.platform === 'wechat' || c.platform === 'wx');
+      const target = isWx ? 'wechat:private:filehelper' : ('red:private:' + c.self_id);
+      if (existingArr.some((x) => String(x).includes(target) || (!isWx && String(x) === 'private:' + c.self_id))) continue;
+      const label = isWx ? '+ 微信文件传输助手' : '+ 我自己的 QQ 私聊';
+      out.push('<button type="button" class="tonal-btn outline" title="' + esc(target) + '" data-action="pro-add-self-target" data-target-str="' + esc(target) + '" style="min-height:44px">' + esc(label) + '</button>');
+    }
+    return out.length ? '<div class="p-quick-bar">' + out.join('') + '</div>' : '';
+  }
+  function proGetDraftForField(pkgId, feature) {
+    return store.drafts[pkgId] && store.drafts[pkgId][feature];
+  }
+
+  /* 违禁词规则列表 */
+  function proRulesWidgetInner(pkgId, feature, field, cur, path) {
+    const arr = Array.isArray(cur) ? cur : [];
+    const draft = proGetDraftForField(pkgId, feature) || {};
+    const defAct = draft.default_action || 'remind';
+    const actions = [['remind', '仅提醒'], ['recall', '撤回消息'], ['mute', '禁言'], ['recall_mute', '撤回并禁言']];
+    const rows = arr.map((raw, idx) => {
+      const r = typeof raw === 'string' ? { match: raw, action: defAct } : (raw || {});
+      const kw = r.match || r.keyword || '';
+      const act = r.action || defAct;
+      const showMin = act === 'mute' || act === 'recall_mute';
+      const base = path.concat([idx]);
+      return '<div class="p-rule-card" data-rule-idx="' + idx + '">' +
+        '<div class="p-rule-top"><input class="input" type="text" data-p-objpath="' + esc(JSON.stringify(base.concat(['match']))) + '" data-feature="' + esc(feature) + '" value="' + esc(kw) + '" placeholder="关键词或违禁短语" aria-label="第 ' + (idx + 1) + ' 条规则的关键词">' +
+        '<button type="button" class="p-icon-btn" data-action="pro-obj-del" data-idx="' + idx + '" aria-label="删除这条规则" title="删除规则">×</button></div>' +
+        '<div class="p-rule-grid"><div><label class="p-mini-lab">处理动作</label><select class="input" data-p-ruleact="' + idx + '" data-path-base="' + esc(JSON.stringify(base)) + '" aria-label="处理动作">' +
+        actions.map(([v, l]) => '<option value="' + v + '"' + (act === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
+        '<div data-rule-min-box="' + idx + '"' + (showMin ? '' : ' hidden') + '><label class="p-mini-lab">禁言时长（分钟）</label><input class="input" type="number" min="1" max="43200" step="1" data-p-objpath="' + esc(JSON.stringify(base.concat(['minutes']))) + '" data-pkind="int" data-feature="' + esc(feature) + '" value="' + esc(r.minutes || Math.max(1, Math.round(Number(draft.mute_seconds || 600) / 60))) + '" aria-label="禁言分钟数"></div></div>' +
+        '<div style="margin-top:6px"><label class="p-mini-lab">自定义提示语（可留空）</label><input class="input" type="text" data-p-objpath="' + esc(JSON.stringify(base.concat(['message']))) + '" data-pkind="opt-string" data-feature="' + esc(feature) + '" value="' + esc(r.message || '') + '" placeholder="命中后发给群友看的提示，留空用默认提示"></div></div>';
+    }).join('');
+    return '<div class="p-empty-inline" style="padding-top:0">共 ' + arr.length + ' 条规则；按顺序首次命中生效。聊天里用指令加的自定义词会在保存后与此表合并生效（不会重复写回此表）。</div>' +
+      rows + '<div class="p-quick-bar"><button type="button" class="tonal-btn" data-action="pro-rule-add" style="min-height:44px">+ 新增违禁词规则</button></div>' +
+      '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
+  }
+
+  /* 直播提醒：群 + 主播列表（streamers 至少 1 个） */
+  function proLiveTargetsInner(pkgId, feature, field, cur, path) {
+    const arr = Array.isArray(cur) ? cur : [];
+    const blocks = arr.map((raw, idx) => {
+      const item = typeof raw === 'string' ? { group: raw, streamers: [] } : (raw || { group: '', streamers: [] });
+      const group = item.group || '';
+      const streams = Array.isArray(item.streamers) ? item.streamers : [];
+      const base = path.concat([idx]);
+      const stRows = streams.map((s, sidx) => {
+        const so = typeof s === 'string' ? { rid: s, name: '' } : (s || {});
+        return '<div class="p-srow">' +
+          '<label class="p-lr-cell"><span class="p-mini-lab">直播间号 / 抖音号</span><input class="input" type="text" data-p-objpath="' + esc(JSON.stringify(base.concat(['streamers', sidx, 'rid']))) + '" data-pkind="string" data-feature="' + esc(feature) + '" value="' + esc(so.rid || '') + '" placeholder="如 12345678" aria-label="主播直播间号"></label>' +
+          '<label class="p-lr-cell"><span class="p-mini-lab">备注名（可选）</span><input class="input" type="text" data-p-objpath="' + esc(JSON.stringify(base.concat(['streamers', sidx, 'name']))) + '" data-pkind="string" data-feature="' + esc(feature) + '" value="' + esc(so.name || '') + '" placeholder="显示用" aria-label="主播备注名"></label>' +
+          '<button type="button" class="p-icon-btn" data-action="pro-lr-st-del" data-ti="' + idx + '" data-si="' + sidx + '" aria-label="删除该主播">×</button></div>';
+      }).join('');
+      const gLabel = proTagLabelFor(group, 'groups');
+      return '<div class="p-group-card">' +
+        '<div class="p-group-head"><div style="flex:1;min-width:0"><div class="p-mini-lab">推送到这个群</div>' +
+        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input class="input" type="text" style="flex:1;min-width:140px" data-p-objpath="' + esc(JSON.stringify(base.concat(['group']))) + '" data-pkind="string" data-feature="' + esc(feature) + '" value="' + esc(group) + '" placeholder="群号" aria-label="推送群号">' +
+        '<button type="button" class="tonal-btn outline" data-action="pro-lr-pick-group" data-ti="' + idx + '" style="min-height:44px">挑群</button></div>' +
+        (group ? '<div class="p-human">' + esc(gLabel) + '</div>' : '') + '</div>' +
+        '<button type="button" class="p-icon-btn" data-action="pro-obj-del" data-idx="' + idx + '" aria-label="删除这个群目标" title="删除整个目标">×</button></div>' +
+        '<div class="p-mini-lab" style="margin-top:8px">监控的主播（至少 1 个）</div>' +
+        (streams.length ? stRows : '<div class="p-inline-warn">还没填主播：空主播列表不会监控任何直播间，请至少添加 1 个。</div>') +
+        '<div class="p-quick-bar" style="margin-bottom:0"><button type="button" class="tonal-btn outline" data-action="pro-lr-st-add" data-ti="' + idx + '" style="min-height:44px">+ 添加主播</button></div></div>';
+    }).join('');
+    return blocks + '<div class="p-quick-bar"><button type="button" class="tonal-btn" data-action="pro-lr-target-add" style="min-height:44px">+ 新增推送群</button></div>' +
+      '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
+  }
+
+  /* 对象数组通用编辑器（扁平对象字段） */
+  function proObjListInner(pkgId, feature, field, cur, path) {
+    if (pkgId === 'live_remind' && field.key === 'targets') return proLiveTargetsInner(pkgId, feature, field, cur, path);
+    const arr = Array.isArray(cur) ? cur : [];
+    const sample = arr.find((x) => x && typeof x === 'object') || (Array.isArray(field.default) && field.default[0]) || { value: '' };
+    const keys = Object.keys(sample).filter((k) => k !== 'source');
+    if (keys.some((k) => sample[k] && typeof sample[k] === 'object' && !Array.isArray(sample[k]) && Object.values(sample[k]).some((v) => v && typeof v === 'object'))) {
+      return '<div class="banner-card" style="margin:0"><div class="hint">这项配置结构较复杂（' + arr.length + ' 项），为避免写坏格式，请到对应专用面板里管理，或联系管理员导出备份后调整。</div></div>' +
+        '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
+    }
+    const cards = arr.map((item, idx) => {
+      const o = (item && typeof item === 'object') ? item : {};
+      const rows = keys.map((k) => {
+        const subField = proSubSchema(path.concat([idx]), k, o[k], field);
+        return proRenderField(pkgId, feature, subField, o[k], o[k], path.concat([idx, k]));
+      }).join('');
+      return '<div class="p-group-card"><div class="p-group-head"><b>第 ' + (idx + 1) + ' 项</b><button type="button" class="p-icon-btn" data-action="pro-obj-del" data-idx="' + idx + '" aria-label="删除第 ' + (idx + 1) + ' 项">×</button></div>' + rows + '</div>';
+    }).join('');
+    return cards + '<div class="p-quick-bar"><button type="button" class="tonal-btn" data-action="pro-obj-add" data-sample="' + esc(JSON.stringify(sample)) + '" style="min-height:44px">+ 添加一项</button></div>' +
+      '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
+  }
+
+  /* 按群覆盖 kv（lurker.groups / welcome.groups 等）与通用键值表 */
+  function proKvOverrideInner(pkgId, feature, field, cur, path) {
+    const obj = (cur && typeof cur === 'object' && !Array.isArray(cur)) ? cur : {};
+    const entries = Object.keys(obj).map((k) => [k, obj[k]]);
+    const knownOverride = (feature === 'lurker' || feature === 'welcome') && field.key === 'groups';
+    const blocks = entries.map(([gk, val], idx) => {
+      const base = path.concat([gk]);
+      let inner = '';
+      if (knownOverride) {
+        const subs = feature === 'lurker' ? ['days', 'min_messages', 'newcomer_days', 'exempt'] : ['enabled', 'image', 'text'];
+        inner = subs.map((sk) => {
+          const sc = proSubSchema(base, sk, val ? val[sk] : undefined, field);
+          return proRenderField(pkgId, feature, sc, val ? val[sk] : undefined, undefined, base.concat([sk]));
+        }).join('');
+      } else if (val && typeof val === 'object' && !Array.isArray(val)) {
+        inner = Object.keys(val).map((sk) => proRenderField(pkgId, feature, proSubSchema(base, sk, val[sk], field), val[sk], undefined, base.concat([sk]))).join('') +
+          '<div class="p-add-row" data-subadd-row><input class="input" data-subkey-name placeholder="再加一个设置项名称" aria-label="新增子键名称">' +
+          '<button type="button" class="tonal-btn outline" data-action="pro-subkey-add" style="min-height:44px">添加子项</button></div>';
+      } else {
+        inner = '<input class="input" type="text" data-p-objpath="' + esc(JSON.stringify(base)) + '" data-pkind="string" data-feature="' + esc(feature) + '" value="' + esc(val == null ? '' : val) + '" placeholder="填值" aria-label="' + esc(gk) + ' 的值">';
+      }
+      return '<div class="p-group-card"><div class="p-group-head"><div><div class="p-mini-lab">群号 / 名称</div><div class="gk">' + esc(gk) + '</div>' +
+        (knownOverride ? '<div class="p-human">' + esc(proTagLabelFor(gk, 'groups')) + '</div>' : '') + '</div>' +
+        '<button type="button" class="tonal-btn outline" data-action="pro-kv-del" data-gk="' + esc(gk) + '" style="min-height:44px">移除此群</button></div>' + inner + '</div>';
+    }).join('');
+    return (blocks || '<div class="p-empty-inline">暂未添加单独覆盖的群；不加的群全部沿用上方全局设置。</div>') +
+      '<div class="p-add-row"><input class="input" type="text" inputmode="numeric" data-kv-newkey placeholder="输入要单独设置的群号" aria-label="新增群覆盖的群号">' +
+      '<button type="button" class="tonal-btn" data-action="pro-kv-add" style="min-height:44px">+ 添加这个群</button>' +
+      (knownOverride ? '<button type="button" class="tonal-btn outline" data-action="open-picker" data-mode="groups" data-target-kind="groups" data-pick-for-key="1" style="min-height:44px">从群列表挑</button>' : '') +
+      '</div><input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
+  }
+
+  /* 递归子表编辑器（table 非 kv） */
+  function proSubObjectInner(pkgId, feature, field, cur, path) {
+    if (feature === 'gles' && field.key === 'subscriptions') {
+      return '<div class="banner-card" style="margin:0"><div class="hint">定向订阅在 GLES 专用工作台里管理（可选班次、供应商、部位并预览排序单），此处不重复画容易填错的表单。当前已配置 ' + (Array.isArray(cur) ? cur.length : Object.keys(cur || {}).length) + ' 项。</div>' +
+        '<div class="card-actions"><button type="button" class="tonal-btn primary" data-action="open-panel" data-id="gles" data-panel="gles_console" style="min-height:44px">打开 GLES 专用面板</button></div></div>';
+    }
+    if (feature === 'oai' && field.key === 'providers') {
+      const names = Object.keys(cur || {});
+      return '<div class="banner-card" style="margin:0"><div class="hint">模型供应商建议到「AI 供应商」专用页管理：填密钥、拉模型、测延迟一站完成，密钥只存在本机受保护目录。当前配置文件里有 ' + names.length + ' 个供应商' + (names.length ? '（' + names.map(esc).join('、') + '）' : '') + '。</div>' +
+        '<div class="card-actions"><button type="button" class="tonal-btn primary" data-action="go-oai" style="min-height:44px">前往 AI 供应商页</button></div></div>';
+    }
+    const obj = (cur && typeof cur === 'object' && !Array.isArray(cur)) ? cur : {};
+    const keys = Object.keys(obj).filter((k) => !(feature === 'welcome' && field.key === 'join' && k === 'images'));
+    if (!keys.length) {
+      return '<div class="p-empty-inline">当前为空表</div><div class="p-add-row" data-subadd-row><input class="input" data-subkey-name placeholder="设置项名称（如 max_messages）" aria-label="新增子键">' +
+        '<button type="button" class="tonal-btn outline" data-action="pro-subkey-add" style="min-height:44px">添加设置项</button></div>' +
+        '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
+    }
+    const rows = keys.map((k) => {
+      const sc = proSubSchema(path, k, obj[k], field);
+      return proRenderField(pkgId, feature, sc, obj[k], undefined, path.concat([k]));
+    }).join('');
+    return '<div class="p-subbox">' + rows + '</div>' +
+      '<div class="p-add-row" data-subadd-row><input class="input" data-subkey-name placeholder="再加一个子键名（可选）" aria-label="新增子键名">' +
+      '<button type="button" class="tonal-btn outline" data-action="pro-subkey-add" style="min-height:44px">添加子项</button></div>' +
+      '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
+  }
+
+  /* 模板变量提示与实时预览 */
+  const PRO_TPL_VARS = [
+    ['{at}', '@小明'], ['{name}', '新伙伴'], ['{group}', '本群'], ['{days}', '7'], ['{deadline}', '周五 20:00'],
+    ['{count}', '3'], ['{names}', '小明、阿华'], ['{action}', '撤回消息'], ['{rid}', '123456'], ['{title}', '今日热点'],
+  ];
+  function proTemplateVars(field, str, feature) {
+    const feat = feature || '';
+    if (feat === 'live_remind' && (field.key === 'start_text' || field.key === 'end_text')) return [['{name}', '小鹿']];
+    if (feat === 'keyword_guard' && field.key === 'notice') return [['{at}', '@小明'], ['{keyword}', '加微信'], ['{action}', '撤回并提醒'], ['{duration}', '10 分钟']];
+    if (feat === 'welcome' && ['phrases', 'text', 'welcome_text', 'farewell_text'].includes(field.key)) return [['{name}', '新伙伴'], ['{at}', '@新伙伴'], ['{group}', '本群']];
+    const text = (field.description || '') + ' ' + (str || '');
+    return PRO_TPL_VARS.filter(([tok]) => text.includes(tok));
+  }
+  function proRenderTemplate(tpl, vars) {
+    let s = String(tpl || '');
+    for (const [tok, sample] of vars) s = s.split(tok).join(sample);
+    return s;
+  }
+  function proTemplateExtras(field, str, path, feature) {
+    if (field.kind === 'secret') return '';
+    const vars = proTemplateVars(field, str, feature);
+    if (!vars.length) return '';
+    return '<div class="tpl-chips"><span class="cmd-ex-label">点按插入变量：</span>' + vars.map(([tok]) =>
+      '<button type="button" class="tpl-chip" data-action="pro-insert-var" data-tok="' + esc(tok) + '">' + esc(tok) + '</button>'
+    ).join('') + '</div>' +
+    '<div class="tpl-preview-wrap" data-tpl-preview-wrap><div class="tpl-preview-label">发送效果预览（示例值）</div><div class="tpl-preview" data-tpl-preview>' + esc(proRenderTemplate(str || '（输入文案后这里实时预览）', vars)) + '</div></div>';
+  }
+  function proRefreshTplPreview(field, path, str, root) {
+    if (!root) return;
+    const vars = proTemplateVars(field, str, root.dataset.feature || '');
+    const box = root.querySelector('[data-tpl-preview]');
+    if (box) box.textContent = proRenderTemplate(str || '（输入文案后这里实时预览）', vars);
+  }
+
+
+  /* ==================== UI Pro：字段联动、脏标记、保存与撤销 ==================== */
+  function proDepsEval(draft, dep, schema) {
+    if (!dep || dep === null) return { met: true, reason: '' };
+    if (Array.isArray(dep)) {
+      for (const d of dep) { const r = proDepsEval(draft, d, schema); if (!r.met) return r; }
+      return { met: true, reason: '' };
+    }
+    if (typeof dep !== 'object') return { met: true, reason: '' };
+    if (Array.isArray(dep.all)) {
+      for (const d of dep.all) { const r = proDepsEval(draft, d, schema); if (!r.met) return r; }
+      return { met: true, reason: '' };
+    }
+    if (Array.isArray(dep.any)) {
+      const rs = dep.any.map((d) => proDepsEval(draft, d, schema));
+      if (rs.some((r) => r.met)) return { met: true, reason: '' };
+      return { met: false, reason: rs.map((r) => r.reason).filter(Boolean).join(' 或 ') || '未满足联动条件' };
+    }
+    const key = dep.key;
+    if (!key) return { met: true, reason: '' };
+    const cur = draft ? draft[key] : undefined;
+    const depField = (schema || []).find((f) => f.key === key);
+    const depLabel = depField ? proFieldLabel(depField) : proHumanizeKey(key);
+    const eqVal = dep.equals !== undefined ? dep.equals : dep.eq;
+    if (dep.not_equals !== undefined && proStable(cur) === proStable(dep.not_equals)) {
+      return { met: false, reason: '当「' + depLabel + '」不等于 ' + String(dep.not_equals) + ' 时生效（当前不生效）' };
+    }
+    const inArr = Array.isArray(dep.in) ? dep.in : (Array.isArray(dep.values) ? dep.values : null);
+    if (inArr && !inArr.some((x) => proStable(x) === proStable(cur))) {
+      return { met: false, reason: '需将「' + depLabel + '」设为 ' + inArr.map((x) => proChoiceLabel(depField || { key }, x)).join(' / ') + ' 时才生效' };
+    }
+    if (eqVal !== undefined) {
+      const met = proStable(cur) === proStable(eqVal);
+      if (met) return { met: true, reason: '' };
+      let reason;
+      if (eqVal === true) reason = '需先开启「' + depLabel + '」';
+      else if (eqVal === false) reason = '需先关闭「' + depLabel + '」';
+      else reason = '需将「' + depLabel + '」设为「' + proChoiceLabel(depField || { key }, eqVal) + '」';
+      return { met: false, reason: reason };
+    }
+    return { met: !!cur, reason: !!cur ? '' : ('需先开启「' + depLabel + '」') };
+  }
+  function proMasterField(schema) { return (schema || []).find((f) => f.key === 'enabled' && f.kind === 'bool') || null; }
+
+  function proFeatureDirtyKeys(pkg, featureId) {
+    const f = (pkg.features || []).find((x) => x.id === featureId);
+    const draft = (store.drafts[pkg.id] || {})[featureId];
+    if (!f || !draft) return [];
+    const baseMap = store.draftBase && store.draftBase[pkg.id];
+    const orig = (baseMap && baseMap[featureId] !== undefined) ? baseMap[featureId] : (f.config || {});
+    const keys = new Set(Object.keys(orig).concat(Object.keys(draft)));
+    const out = [];
+    for (const k of keys) {
+      const v = draft[k], ov = orig[k];
+      if (v === undefined && ov === undefined) continue;
+      if (v === '********' || v === '') {
+        if (k && (f.config || {})[k] === '********' && v === '') {
+          // secret 留空代表保持不变（清除操作显式置空除外）——为安全起见只有显式标记才判脏
+        }
+      }
+      if (proStable(v) !== proStable(ov)) {
+        // secret 输入框未触碰时 draft 保留 '********'，不会走到这里
+        out.push(k);
+      }
+    }
+    return out;
+  }
+  function proSheetDirtyKeys(pkgId) {
+    const pkg = store.data && (store.data.plugins || []).find((p) => p.id === pkgId);
+    if (!pkg) return { count: 0, byFeature: {}, labels: [] };
+    const byFeature = {}, labels = [];
+    let count = 0;
+    const schema = pkg.config_schema || [];
+    for (const f of pkg.features || []) {
+      const ks = proFeatureDirtyKeys(pkg, f.id);
+      if (ks.length) {
+        byFeature[f.id] = ks;
+        count += ks.length;
+        for (const k of ks) {
+          const fld = schema.find((s) => s.key === k);
+          labels.push(fld ? proFieldLabel(fld) : k);
+        }
+      }
+    }
+    return { count, byFeature, labels };
+  }
+  function proSheetDirty() {
+    if (!store.sheet || store.sheet.type !== 'plugin') return false;
+    return proSheetDirtyKeys(store.sheet.id).count > 0;
+  }
+
+  function proRenderSaveBar() {
+    const bar = $('#sheet-savebar');
+    if (!bar) return;
+    if (!store.sheet || store.sheet.type !== 'plugin' || !store.data) {
+      if (!bar.hidden) bar.hidden = true;
+      bar.classList.remove('is-dirty');
+      return;
+    }
+    const pkg = store.data.plugins.find((p) => p.id === store.sheet.id);
+    if (!pkg || (!(pkg.config_schema || []).length && !proHasAnyDraft(pkg))) {
+      if (!bar.hidden) bar.hidden = true;
+      return;
+    }
+    const info = proSheetDirtyKeys(pkg.id);
+    const firstFeat = (pkg.features && pkg.features[0]) ? pkg.features[0].id : pkg.id;
+    const dirtyFeat = Object.keys(info.byFeature)[0] || firstFeat;
+    let html;
+    if (info.count > 0) {
+      const sample = info.labels.slice(0, 3).join('、') + (info.labels.length > 3 ? ' 等' : '');
+      html = '<div class="savebar-info"><b>有 ' + info.count + ' 项修改未保存</b><span>' + esc(sample) + '</span></div>' +
+        '<div class="savebar-btns">' +
+        '<button type="button" class="tonal-btn outline" data-action="pro-diff" data-feature="' + esc(dirtyFeat) + '">对比</button>' +
+        '<button type="button" class="tonal-btn outline" data-action="pro-discard-all">放弃</button>' +
+        '<button type="button" class="tonal-btn primary" data-action="save-config" data-feature="' + esc(dirtyFeat) + '" data-save-all-dirty="1">保存全部 (' + info.count + ')</button></div>';
+    } else {
+      const n = (pkg.config_schema || []).length;
+      html = '<div class="savebar-info"><b>所有更改已保存</b><span>' + n + ' 项设置 · 改动会自动标记，保存即热生效</span></div>' +
+        '<div class="savebar-btns"><button type="button" class="tonal-btn outline" data-action="save-config" data-feature="' + esc(firstFeat) + '" disabled>已保存</button></div>';
+    }
+    if (bar.dataset.lastHtml !== html) {
+      bar.innerHTML = html;
+      bar.dataset.lastHtml = html;
+    }
+    bar.classList.toggle('is-dirty', info.count > 0);
+    bar.hidden = false;
+  }
+  function proHasAnyDraft(pkg) {
+    const drafts = store.drafts[pkg.id] || {};
+    return (pkg.features || []).some((f) => Object.keys(drafts[f.id] || {}).length > 0);
+  }
+  function proDiscardDraftForFeature(pkg, featureId) {
+    const f = (pkg.features || []).find((x) => x.id === featureId);
+    if (!f) return;
+    if (!store.drafts[pkg.id]) store.drafts[pkg.id] = {};
+    store.drafts[pkg.id][featureId] = proClone(f.config || {});
+    if (!store.draftBase) store.draftBase = {};
+    if (!store.draftBase[pkg.id]) store.draftBase[pkg.id] = {};
+    store.draftBase[pkg.id][featureId] = proClone(f.config || {});
+    const prefix = pkg.id + ':' + featureId + ':';
+    for (const k of Object.keys(store.fieldErrors || {})) if (k.startsWith(prefix)) delete store.fieldErrors[k];
+  }
+
+  function proRefreshChrome() {
+    if (!store.sheet || store.sheet.type !== 'plugin' || !store.data) return;
+    const pkg = store.data.plugins.find((p) => p.id === store.sheet.id);
+    if (!pkg) return;
+    const schema = pkg.config_schema || [];
+    for (const f of pkg.features || []) {
+      const draft = store.drafts[pkg.id] && store.drafts[pkg.id][f.id];
+      if (!draft) continue;
+      const ks = proFeatureDirtyKeys(pkg, f.id);
+      const badge = document.querySelector('[data-feature-dirty-badge="' + f.id + '"]');
+      if (badge) {
+        const txt = ks.length ? ('有 ' + ks.length + ' 项未保存修改') : (f.running ? '运行中 · 配置已同步' : '休眠待命 · 配置已同步');
+        if (badge.textContent !== txt) badge.textContent = txt;
+      }
+      const master = proMasterField(schema);
+      const masterOff = !!(master && draft[master.key] === false);
+      const mnote = document.querySelector('[data-master-note="' + f.id + '"]');
+      if (mnote && mnote.hidden === masterOff) mnote.hidden = !masterOff;
+    }
+    document.querySelectorAll('#sheet-body .p-field[data-path]').forEach((wrap) => {
+      const feature = wrap.dataset.feature;
+      const draft = store.drafts[pkg.id] && store.drafts[pkg.id][feature];
+      if (!draft) return;
+      let path;
+      try { path = JSON.parse(wrap.dataset.path); } catch { return; }
+      const topKey = wrap.dataset.fieldKey;
+      const scField = schema.find((s) => s.key === topKey) || { key: topKey, kind: 'string', label: topKey };
+      const cur = proGetPath(draft, path);
+      const isMaster = wrap.dataset.master === 'true';
+      if (path.length === 1) {
+        const dirty = proFeatureDirtyKeys(pkg, feature).includes(topKey);
+        const labelBox = wrap.querySelector('.p-label-left') || wrap.querySelector('.label');
+        if (labelBox) {
+          const mark = labelBox.querySelector('.p-dirty');
+          if (dirty && !mark) labelBox.insertAdjacentHTML('beforeend', '<span class="p-dirty">已改</span>');
+          else if (!dirty && mark) mark.remove();
+        }
+        const rst = wrap.querySelector('.p-reset');
+        if (rst) {
+          let def = scField.default;
+          if (def === undefined || def === null) def = scField.kind === 'list' ? [] : scField.kind === 'table' ? {} : (scField.kind === 'bool' ? false : (scField.kind === 'int' || scField.kind === 'float' ? 0 : ''));
+          const show = proIsDirtyVal(cur, def);
+          const vis = show ? '' : 'hidden';
+          if (rst.style.visibility !== (show ? 'visible' : 'hidden')) rst.style.visibility = show ? 'visible' : 'hidden';
+        }
+        const depRes = proDepsEval(draft, scField.depends, schema);
+        wrap.classList.toggle('p-moot', !depRes.met);
+        const mslot = wrap.querySelector('[data-moot-slot]');
+        if (mslot) {
+          const sig = depRes.met ? '' : depRes.reason;
+          if (mslot.dataset.msig !== sig) {
+            mslot.dataset.msig = sig;
+            mslot.innerHTML = sig ? '<div class="moot-note">当前不生效：' + esc(sig) + '</div>' : '';
+          }
+        }
+        const inputBox = wrap.querySelector('.p-inputs');
+        if (inputBox) inputBox.querySelectorAll('input, select, textarea').forEach((inp) => {
+          if (inp.type === 'hidden') return;
+          if (inp.disabled !== !depRes.met) inp.disabled = !depRes.met;
+        });
+        const masterOff = (function() { const m = proMasterField(schema); return !!(m && draft[m.key] === false); })();
+        const dimOpacity = (!isMaster && masterOff && depRes.met) ? '.72' : '';
+        if (wrap.style.opacity !== dimOpacity) wrap.style.opacity = dimOpacity;
+      } else {
+        // 嵌套子字段：比较草稿值与父字段默认值的对应子项
+        const parentDef = scField.default;
+        const defAt = proGetPath(parentDef, path.slice(1));
+        const subDirty = proIsDirtyVal(cur, defAt);
+        const rst = wrap.querySelector('.p-reset');
+        if (rst) {
+          const show = subDirty;
+          if (rst.style.visibility !== (show ? 'visible' : 'hidden')) rst.style.visibility = show ? 'visible' : 'hidden';
+          rst.dataset.subReset = '1';
+        }
+        const labelBox = wrap.querySelector('.p-label-left');
+        if (labelBox) {
+          const mark = labelBox.querySelector('.p-dirty');
+          if (subDirty && !mark) labelBox.insertAdjacentHTML('beforeend', '<span class="p-dirty">已改</span>');
+          else if (!subDirty && mark) mark.remove();
+        }
+      }
+    });
+    proRenderSaveBar();
+  }
+
+  function proUpdateHumanAndPreview(el, value) {
+    const fw = el.closest('[data-feature]');
+    if (!el.dataset.feature && fw) el.dataset.feature = fw.dataset.feature || '';
+    const path = el.dataset.pp || '';
+    const humanBox = path ? document.querySelector('[data-human-for="' + CSS.escape(path) + '"]') : null;
+    if (humanBox) {
+      const wrapper = el.closest('.p-field');
+      const sc = wrapper ? schemaFieldByPath(el.dataset.feature, JSON.parse(path)) : null;
+      const h = sc ? proHumanDuration(sc, value) : '';
+      humanBox.textContent = h;
+      humanBox.hidden = !h;
+    }
+    if (el.dataset.kind === 'string' || el.dataset.pkind === 'string' || el.dataset.kind === 'text') {
+      const wrapper = el.closest('[data-path]');
+      if (wrapper) {
+        const sc = schemaFieldByPath(el.dataset.feature, JSON.parse(wrapper.dataset.path));
+        if (sc) proRefreshTplPreview(sc, JSON.parse(wrapper.dataset.path), el.value, wrapper);
+      }
+    }
+  }
+  function schemaFieldByPath(feature, path) {
+    const pkg = store.data && (store.data.plugins || []).find((p) => p.id === feature);
+    const top = pkg && (pkg.config_schema || []).find((s) => s.key === path[0]);
+    if (!top) return { key: path[0], kind: 'string', default: '', label: path[0] };
+    if (path.length === 1) return top;
+    const draft = store.drafts[feature] && store.drafts[feature][feature];
+    const cur = getCurrentDraftVal(feature, path);
+    return proSubSchema(path.slice(0, -1), path[path.length - 1], cur, top);
+  }
+  function getCurrentDraftVal(feature, path) {
+    const s = store.sheet;
+    if (!s || s.type !== 'plugin') return undefined;
+    const draft = (store.drafts[s.id] || {})[feature];
+    return proGetPath(draft, path);
+  }
+
+  function updateDraft(el) {
+    if (!store.sheet || store.sheet.type !== 'plugin') return;
+    const kind = el.dataset.kind;
+    if (kind === 'widget-sync') return;
+    const pkgId = store.sheet.id;
+    const feature = el.dataset.feature, key = el.dataset.key;
+    const draft = store.drafts[pkgId] && store.drafts[pkgId][feature];
+    if (!draft) return;
+    const errKey = pkgId + ':' + feature + ':' + key;
+    if (!store.fieldErrors) store.fieldErrors = {};
+    let value;
+    if (kind === 'bool') value = el.checked;
+    else if (kind === 'int') {
+      const n = parseInt(el.value, 10);
+      if (!Number.isFinite(n)) { el.classList.add('error'); store.fieldErrors[errKey] = '需要整数'; proShowInlineFieldError(el, '需要整数'); return; }
+      value = n;
+    } else if (kind === 'float') {
+      const n = parseFloat(el.value);
+      if (!Number.isFinite(n)) { el.classList.add('error'); store.fieldErrors[errKey] = '需要数字'; proShowInlineFieldError(el, '需要数字'); return; }
+      value = n;
+    } else if (kind === 'secret') {
+      if (el.value === '') return;
+      value = el.value;
+    } else if (kind === 'list' || kind === 'table') {
+      try { value = JSON.parse(el.value); } catch { el.classList.add('error'); store.fieldErrors[errKey] = '格式不正确'; return; }
+    } else value = el.value;
+    draft[key] = value;
+    el.classList.remove('error');
+    delete store.fieldErrors[errKey];
+    proShowInlineFieldError(el, '');
+    proUpdateHumanAndPreview(el, value);
+    proRefreshChrome();
+  }
+  function proShowInlineFieldError(el, msg) {
+    const wrap = el.closest('.p-field') || el.parentElement;
+    const slot = wrap && wrap.querySelector('.field-error-slot');
+    if (slot) {
+      const html = msg ? '<div class="field-error" role="alert">' + esc(msg) + '</div>' : '';
+      if (slot.innerHTML !== html) slot.innerHTML = html;
+    }
+  }
+  function proHandleSubInput(el) {
+    if (!store.sheet || store.sheet.type !== 'plugin') return;
+    const pkgId = store.sheet.id;
+    const featWrap = el.closest('[data-feature]');
+    const feature = el.dataset.feature || (featWrap && featWrap.dataset.feature) || '';
+    const draft = store.drafts[pkgId] && store.drafts[pkgId][feature];
+    if (!draft) return;
+    let path = null;
+    try {
+      if (el.dataset.pp) path = JSON.parse(el.dataset.pp);
+      else if (el.dataset.pObjpath) path = JSON.parse(el.dataset.pObjpath);
+    } catch { return; }
+    if (!path) return;
+    const pk = el.dataset.pkind || el.dataset.kind || 'string';
+    let val;
+    if (pk === 'bool') val = el.checked;
+    else if (pk === 'int') {
+      const n = parseInt(el.value, 10);
+      if (!Number.isFinite(n)) { el.classList.add('error'); proShowInlineFieldError(el, '请输入整数'); return; }
+      val = n;
+    } else if (pk === 'float') {
+      const n = parseFloat(el.value);
+      if (!Number.isFinite(n)) { el.classList.add('error'); proShowInlineFieldError(el, '请输入数字'); return; }
+      val = n;
+    } else if (pk === 'tri') {
+      if (el.value === '') { proDelPath(draft, path); el.classList.remove('error'); proRefreshChrome(); return; }
+      val = el.value === 'true';
+    } else if (pk === 'opt-string') {
+      val = el.value;
+      if (val.trim() === '') { proDelPath(draft, path); proRefreshChrome(); return; }
+    } else if (pk === 'time') {
+      val = proNormTimeInput(el.value, el.dataset.timeSec === '1');
+      if (val === null) return;
+      proSetPath(draft, path, val);
+      proRefreshChrome();
+      return;
+    } else if (pk === 'secret') {
+      val = el.value;
+      // 嵌套 secret（如 providers 里的 api_key）支持清空为 ""；顶层 secret 留空不改
+      if (path.length === 1 && val === '') return;
+    } else val = el.value;
+    proSetPath(draft, path, val);
+    el.classList.remove('error');
+    if (path.length >= 1) {
+      delete store.fieldErrors[pkgId + ':' + feature + ':' + path[0]];
+      proShowInlineFieldError(el, '');
+    }
+    proUpdateHumanAndPreview(el, val);
+    proRefreshChrome();
+  }
+
+  function proDiffSummaryHtml(pkg, featureId) {
+    const f = (pkg.features || []).find((x) => x.id === featureId);
+    const draft = (store.drafts[pkg.id] || {})[featureId] || {};
+    const baseMap = store.draftBase && store.draftBase[pkg.id];
+    const orig = (baseMap && baseMap[featureId] !== undefined) ? baseMap[featureId] : ((f && f.config) || {});
+    const schema = pkg.config_schema || [];
+    const keys = Array.from(new Set(Object.keys(orig).concat(Object.keys(draft))));
+    const changed = keys.filter((k) => proStable(orig[k]) !== proStable(draft[k]));
+    const fmtVal = (v, key) => {
+      if (typeof v === 'boolean') return v ? '开启' : '关闭';
+      if (key && /secret|key|token|cookie|password/i.test(key) && typeof v === 'string' && v.length > 8 && v !== '********') return v.slice(0, 3) + '…（已脱敏）';
+      if (v === undefined) return '（未设置）';
+      if (v === '' ) return '（空）';
+      if (Array.isArray(v)) return v.length ? (v.slice(0, 3).map((x) => typeof x === 'object' ? (x.match || x.name || x.id || x.group || '项') : String(x)).join('、') + (v.length > 3 ? ' 等 ' + v.length + ' 项' : '')) : '空列表';
+      if (typeof v === 'object') return v === null ? '空' : ('{' + Object.keys(v).slice(0, 4).join('、') + (Object.keys(v).length > 4 ? '…' : '') + '}（' + Object.keys(v).length + ' 项）');
+      return String(v);
+    };
+    return { changed, html: changed.map((k) => {
+      const fld = schema.find((s) => s.key === k);
+      const label = fld ? proFieldLabel(fld) : k;
+      return '<div class="kv-row" style="grid-template-columns:minmax(80px,32%) 1fr"><div class="kv-key">' + esc(label) + '</div><div class="kv-val"><div style="color:var(--md-on-surface-variant);text-decoration:line-through">' + esc(fmtVal(orig[k], k)) + '</div><div style="font-weight:700">→ ' + esc(fmtVal(draft[k], k)) + '</div></div></div>';
+    }).join('') };
+  }
+
+  async function proSaveOneFeature(pkg, featureId, opts = {}) {
+    const draft = store.drafts[pkg.id] && store.drafts[pkg.id][featureId];
+    if (!draft) return { ok: false, message: '草稿不存在' };
+    const schema = pkg.config_schema || [];
+    if (!store.fieldErrors) store.fieldErrors = {};
+    const prefix = pkg.id + ':' + featureId + ':';
+    let bad = false;
+    const working = proClone(draft);
+    for (const field of schema) {
+      const key = field.key, val = working[key], errKey = pkg.id + ':' + featureId + ':' + key;
+      if (field.required && (val === undefined || val === null || val === '')) { store.fieldErrors[errKey] = '必填项，请填写'; bad = true; continue; }
+      if (field.kind === 'list' || field.kind === 'table') {
+        if (field.kind === 'list' && !Array.isArray(val)) { store.fieldErrors[errKey] = '需要列表'; bad = true; continue; }
+        if (field.kind === 'table' && (typeof val !== 'object' || val === null || Array.isArray(val))) { store.fieldErrors[errKey] = '需要键值表'; bad = true; continue; }
+      }
+      if (field.kind === 'int' || field.kind === 'float') {
+        const n = Number(val);
+        if (!Number.isFinite(n)) { store.fieldErrors[errKey] = '需要数字'; bad = true; continue; }
+        if (field.min !== undefined && field.min !== null && n < field.min) { store.fieldErrors[errKey] = '不能小于 ' + field.min; bad = true; continue; }
+        if (field.max !== undefined && field.max !== null && n > field.max) { store.fieldErrors[errKey] = '不能大于 ' + field.max; bad = true; continue; }
+      }
+    }
+    // 清理空规则与空 key 行，避免无效数据写入
+    if (Array.isArray(working.rules)) working.rules = working.rules.filter((r) => typeof r === 'string' ? r.trim() !== '' : !!(r && String(r.match || r.keyword || '').trim()));
+    if (featureId === 'live_remind' && Array.isArray(working.targets)) {
+      for (let i = 0; i < working.targets.length; i++) {
+        const t = working.targets[i];
+        if (!t || !String(t.group || '').trim()) { store.fieldErrors[prefix + 'targets'] = '第 ' + (i + 1) + ' 个推送群未填群号'; bad = true; continue; }
+        const sts = Array.isArray(t.streamers) ? t.streamers.filter((s) => s && String(s.rid || '').trim()) : [];
+        if (!sts.length) { store.fieldErrors[prefix + 'targets'] = '第 ' + (i + 1) + ' 个目标至少要填 1 个主播（直播间号/抖音号），留空不监控'; bad = true; }
+        else working.targets[i] = { group: String(t.group).trim(), streamers: sts.map((s) => { const o = { rid: String(s.rid).trim() }; if (s.name && String(s.name).trim()) o.name = String(s.name).trim(); return o; }) };
+      }
+    }
+    for (const k of Object.keys(store.fieldErrors)) if (k.startsWith(prefix)) bad = true;
+    if (bad) return { ok: false, message: '请先修正标出的字段' };
+    const replaceKeys = [];
+    for (const k of Object.keys(working)) {
+      const v = working[k];
+      if (Array.isArray(v) || (v && typeof v === 'object')) replaceKeys.push(k);
+    }
+    const before = proClone(((pkg.features || []).find((x) => x.id === featureId) || {}).config || {});
+    const res = await api('/api/plugins/' + encodeURIComponent(featureId) + '/config', { method: 'POST', body: { config: working, replace_keys: replaceKeys } });
+    if (!res.ok) {
+      for (const err of (res.report && res.report.errors) || []) store.fieldErrors[pkg.id + ':' + featureId + ':' + err.key] = err.message;
+      return { ok: false, message: '配置校验未通过，未保存' };
+    }
+    return { ok: true, before, submitted: proClone(working) };
+  }
+
+  async function proSaveFeatures(pkg, featureIds, opts = {}) {
+    const prev = PRO.saveChain || Promise.resolve();
+    const task = async () => {
+      PRO.draftSaving = true; setBusy(1);
+      try {
+      let savedAny = false;
+      const beforeMap = {};
+      const submittedMap = {};
+      for (const fid of featureIds) {
+        const ks = proFeatureDirtyKeys(pkg, fid);
+        if (!opts.force && !ks.length) continue;
+        const r = await proSaveOneFeature(pkg, fid, opts);
+        if (!r.ok) {
+          renderSheetPreserve();
+          const firstErrKey = Object.keys(store.fieldErrors || {}).find((k) => k.startsWith(pkg.id + ':' + fid + ':'));
+          toast(r.message + (firstErrKey ? '：' + store.fieldErrors[firstErrKey] : ''), true);
+          proScrollToFirstError();
+          return;
+        }
+        savedAny = true;
+        beforeMap[fid] = r.before;
+        submittedMap[fid] = r.submitted;
+      }
+      if (!savedAny && !opts.force) { toast('没有需要保存的修改'); return; }
+      const data = await refresh(true);
+      const freshPkg = data && data.plugins.find((p) => p.id === pkg.id);
+      if (freshPkg) {
+        for (const f of freshPkg.features || []) {
+          if (!store.drafts[pkg.id]) store.drafts[pkg.id] = {};
+          if (!store.draftBase) store.draftBase = {};
+          if (!store.draftBase[pkg.id]) store.draftBase[pkg.id] = {};
+          const fresh = proClone(f.config || {});
+          store.draftBase[pkg.id][f.id] = proClone(fresh);
+          const sub = submittedMap[f.id];
+          const cur = store.drafts[pkg.id][f.id];
+          if (!cur || !sub) { store.drafts[pkg.id][f.id] = fresh; continue; }
+          // 乐观合并：保存/刷新期间用户又改过的键保留为新草稿（保持未保存标记），其余键同步为服务端已存值
+          const merged = fresh;
+          for (const k of Array.from(new Set(Object.keys(cur).concat(Object.keys(fresh))))) {
+            const untouched = proStable(cur[k]) === proStable(sub[k]);
+            if (!untouched) {
+              if (cur[k] === undefined) delete merged[k]; else merged[k] = proClone(cur[k]);
+            }
+          }
+          store.drafts[pkg.id][f.id] = merged;
+        }
+      }
+      if (store.sheet && store.sheet.type === 'plugin' && store.sheet.id === pkg.id) renderSheetPreserve();
+      if (savedAny) {
+        PRO.lastSavedBefore = beforeMap;
+        toast(opts.toastMsg || '配置已保存并热加载', false, {
+          actionLabel: '撤销',
+          duration: 8000,
+          onAction: async () => {
+            setBusy(1);
+            try {
+              // 重新读取当前最新配置再回写本次改动键的旧值，避免覆盖其他并发修改
+              for (const fid of featureIds) {
+                const curDraft = (freshPkg && freshPkg.features.find((x) => x.id === fid) || {}).config;
+                void curDraft;
+                const origF = (pkg.features || []).find((x) => x.id === fid);
+                const snap = (beforeMap && beforeMap[fid]) || (origF && origF.config) || {};
+                const rk = Object.keys(snap).filter((k) => Array.isArray(snap[k]) || (snap[k] && typeof snap[k] === 'object'));
+                await api('/api/plugins/' + encodeURIComponent(fid) + '/config', { method: 'POST', body: { config: snap, replace_keys: rk } });
+              }
+              const d2 = await refresh(true);
+              const fp2 = d2 && d2.plugins.find((p) => p.id === pkg.id);
+              if (fp2) for (const f of fp2.features || []) {
+                store.drafts[pkg.id][f.id] = proClone(f.config || {});
+                if (!store.draftBase) store.draftBase = {};
+                if (!store.draftBase[pkg.id]) store.draftBase[pkg.id] = {};
+                store.draftBase[pkg.id][f.id] = proClone(f.config || {});
+              }
+              if (store.sheet && store.sheet.type === 'plugin' && store.sheet.id === pkg.id) renderSheetPreserve();
+              toast('已撤销刚才的配置保存');
+            } catch (err) { toast('撤销失败：' + (err.message || err), true); }
+            finally { setBusy(-1); }
+          },
+        });
+      }
+    } catch (err) {
+      toast('保存失败：' + (err.message || err), true);
+      } finally { PRO.draftSaving = false; setBusy(-1); }
+    };
+    const run = prev.then(task, task);
+    PRO.saveChain = run.then(() => {}, () => {});
+    return run;
+  }
+  function proScrollToFirstError() {
+    setTimeout(() => {
+      const el = document.querySelector('#sheet-body .field-error');
+      if (el) el.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }, 60);
+  }
+
+  // 插件内指令筛选：只切 hidden，保焦点与滚动（V1 filterCommands 融合）
+  function proFilterPluginCommands(inputEl) {
+    const box = inputEl.closest('.cmd-filter-box');
+    if (!box) return;
+    const q = inputEl.value || '';
+    const terms = proTerms(q);
+    const items = Array.from(box.querySelectorAll('.cmd-item'));
+    let shown = 0;
+    for (const it of items) {
+      const hay = it.querySelector('.cmd-top code')?.textContent || '';
+      const txt = it.textContent || '';
+      const on = proMatchTerms(hay + ' ' + txt, terms);
+      it.hidden = !on;
+      if (on) shown += 1;
+    }
+    const cnt = box.querySelector('[data-cmd-count]');
+    if (cnt) cnt.textContent = q.trim() ? ('匹配 ' + shown + ' / ' + items.length + ' 条') : ('共 ' + items.length + ' 条');
+    const empty = box.querySelector('[data-cmd-empty]');
+    if (empty) empty.hidden = shown !== 0;
+  }
+
+
+  /* ==================== UI Pro：插件详情、面板与防撤回工作台 ==================== */
+  function renderField(pkgId, feature, field, value, origValue) {
+    return proRenderField(pkgId, feature, field, value, origValue, [field.key]);
+  }
+  function proGroupFieldsBySection(fields) {
+    const order = [], map = new Map();
+    for (const f of fields) {
+      const sec = (f.section && String(f.section).trim()) || '常用设置';
+      if (!map.has(sec)) { map.set(sec, []); order.push(sec); }
+      map.get(sec).push(f);
+    }
+    return order.map((sec) => ({ sec, items: map.get(sec) }));
+  }
+  function proFieldIsWide(pkgId, feature, f, draft) {
+    const wt = proWidgetType(f, draft ? draft[f.key] : undefined, feature);
+    if (['list', 'table', 'text', 'targets', 'groups', 'users', 'chips', 'choice-chips', 'time-list', 'rules', 'obj-list', 'kv-override', 'sub-object', 'urls'].includes(wt)) {
+      // wt 返回值即为语义类型字符串
+    }
+    return ['chips', 'choice-chips', 'groups', 'users', 'targets', 'live-targets', 'time-list', 'rules', 'obj-list', 'kv-override', 'sub-object', 'urls', 'text'].includes(wt) || f.kind === 'list' || f.kind === 'table' || f.kind === 'text';
+  }
+  function proRenderFeatureFields(pkgId, feature, fields, draft, orig) {
+    // 宽字段独占整行，窄字段在宽屏下两列排布，高密度又透气
+    let out = '', narrowBuf = [];
+    const flushNarrow = () => {
+      if (narrowBuf.length) { out += '<div class="p-fields-grid">' + narrowBuf.join('') + '</div>'; narrowBuf = []; }
+    };
+    for (const f of fields) {
+      const isWide = proFieldIsWide(pkgId, feature, f, draft);
+      const html = proRenderField(pkgId, feature, f, draft ? draft[f.key] : undefined, orig ? orig[f.key] : undefined, [f.key]);
+      if (isWide) { flushNarrow(); out += html; }
+      else narrowBuf.push(html);
+    }
+    flushNarrow();
+    return out;
+  }
+  function renderPluginSheet(pkg) {
+    const drafts = store.drafts[pkg.id] || {};
+    const entries = (store.data.catalog || []).filter((e) => e.id === pkg.id);
+    const update = entries.length && newerEntry(entries[0], pkg) ? entries[0] : null;
+    let html = '<div class="detail-actions">';
+    for (const f of pkg.features || []) {
+      html += '<label class="tonal-btn outline" style="gap:8px;min-height:44px"><span>' + (f.enabled ? '已启用' : '已停用') + '</span><span class="switch"><input type="checkbox" data-action="toggle-feature" data-feature="' + esc(f.id) + '" ' + (f.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(f.id) + '"><span class="track"></span><span class="thumb"></span></span></label>';
+    }
+    html += '<button type="button" class="tonal-btn outline" data-action="lock-plugin" data-id="' + esc(pkg.id) + '" data-pinned="' + (pkg.pinned ? '0' : '1') + '">' + (pkg.pinned ? '解除锁版' : '锁定版本') + '</button>';
+    if (update) html += '<button type="button" class="tonal-btn primary" data-action="update-one" data-id="' + esc(pkg.id) + '">更新到 v' + esc(update.version) + '</button>';
+    if ((pkg.previous_versions || []).length) html += '<button type="button" class="tonal-btn outline" data-action="rollback-plugin" data-id="' + esc(pkg.id) + '">回退到 v' + esc(pkg.previous_versions[pkg.previous_versions.length - 1]) + '</button>';
+    html += '<button type="button" class="tonal-btn danger" data-action="remove-plugin" data-id="' + esc(pkg.id) + '">卸载</button></div>';
+
+    const navBtns = [['sec-config', '配置']];
+    if ((pkg.commands || []).length) navBtns.push(['sec-commands', '指令 ' + pkg.commands.length]);
+    if ((pkg.panels || []).length) navBtns.push(['sec-panels', '面板 ' + pkg.panels.length]);
+    if (pkg.help_text || (pkg.permissions || []).length) navBtns.push(['sec-about', '说明']);
+    html += '<div class="cfg-nav" role="navigation" aria-label="详情内快速跳转"><span class="cfg-nav-label">快速跳到</span>' + navBtns.map(([id, label], i) =>
+      '<button type="button" class="cfg-nav-btn' + (i === 0 ? ' active' : '') + '" data-action="sheet-jump" data-target="' + id + '">' + esc(label) + '</button>').join('') + '</div>';
+
+    if (pkg.id === 'ambient') {
+      html += '<div class="banner-card"><div class="label">人设、语感与世界记录在专页管理</div><div class="hint">四个 .md 人设文件、群规与近期搭话记录已集中到「角色与记录」专页；下方配置搭话门槛、开启群与模型参数。</div>' +
+        '<div class="card-actions"><button type="button" class="tonal-btn primary" data-action="go-ambient" style="min-height:44px">打开角色与记录专页</button></div></div>';
+    } else if (pkg.id === 'oai') {
+      html += '<div class="banner-card"><div class="label">供应商密钥与 AI 房间在专页管理</div><div class="hint">添加接口密钥、拉取模型列表、测试延迟与 AI 房间对话都在「AI 供应商」专页；下方配置全局默认模型、绘画与上下文参数。</div>' +
+        '<div class="card-actions"><button type="button" class="tonal-btn primary" data-action="go-oai" style="min-height:44px">打开 AI 供应商专页</button></div></div>';
+    }
+
+    html += '<div id="sec-config"></div>';
+    for (const f of pkg.features || []) {
+      const draft = drafts[f.id] || {};
+      const orig = f.config || {};
+      const schema = pkg.config_schema || [];
+      const normal = schema.filter((field) => !field.advanced);
+      const advanced = schema.filter((field) => field.advanced);
+      const known = new Set(schema.map((field) => field.key));
+      const extraKeys = Object.keys(draft).filter((k) => !known.has(k));
+      if (pkg.features.length === 1) {
+        html += '<section class="cfg-sec"><div class="p-sec-head" style="margin-bottom:2px"><div class="sub" data-feature-dirty-badge="' + esc(f.id) + '">' + (f.running ? '运行中' : '休眠待命') + ' · 配置自动热生效</div>' +
+          '<span class="chip ' + (f.enabled ? 'on' : 'outline') + '">' + (f.enabled ? '已启用' : '已停用') + '</span></div>';
+      } else {
+        html += '<section class="cfg-sec"><div class="p-sec-head"><div><h3>' + esc(pkg.display_name) + ' · ' + esc(f.id) + '</h3>' +
+          '<div class="sub" data-feature-dirty-badge="' + esc(f.id) + '">' + (f.running ? '运行中' : '休眠待命') + '</div></div>' +
+          '<span class="chip ' + (f.enabled ? 'on' : 'outline') + '">' + (f.enabled ? '已启用' : '已停用') + '</span></div>';
+      }
+      if ((f.config_errors || []).length) html += '<div class="notice err">' + esc(f.config_errors.join('；')) + '</div>';
+      if (pkg.id === 'welcome') html += renderWelcomeGallery(pkg.id, f.id, draft);
+      if (schema.length || extraKeys.length) {
+        html += '<div id="plugin-config-' + esc(f.id) + '" data-feature-form="' + esc(f.id) + '">';
+        const groups = proGroupFieldsBySection(normal);
+        for (let gi = 0; gi < groups.length; gi++) {
+          const g = groups[gi];
+          const hasMaster = g.items.some((x) => x.key === 'enabled' && x.kind === 'bool');
+          html += '<div class="p-sec-head" style="margin-top:' + (gi === 0 ? '4px' : '10px') + ';margin-bottom:2px"><div><h3 style="font-size:.8438rem;color:var(--md-primary)">' + esc(g.sec) + '</h3></div><span class="hint-inline">' + g.items.length + ' 项</span></div>';
+          if (hasMaster && normal.some((x) => x.key !== 'enabled')) {
+            html += '<div class="p-master-off-note" data-master-note="' + esc(f.id) + '" hidden>总开关当前关闭：以下设置会保留但暂不生效，开启总开关后自动按这里的配置运行。</div>';
+          }
+          html += proRenderFeatureFields(pkg.id, f.id, g.items, draft, orig);
+        }
+        if (advanced.length) {
+          const advGroups = proGroupFieldsBySection(advanced);
+          html += '<details class="adv-fields"><summary>高级设置 · ' + advanced.length + ' 项（一般用默认值即可）</summary><div data-feature-form-advanced="' + esc(f.id) + '">' +
+            advGroups.map((g) => '<div class="sheet-section-title"><span>' + esc(g.sec) + '</span><span>' + g.items.length + ' 项</span></div>' + proRenderFeatureFields(pkg.id, f.id, g.items, draft, orig)).join('') + '</div></details>';
+        }
+        if (extraKeys.length) {
+          html += '<details class="extra-fields"><summary>其他保留的配置键 · ' + extraKeys.length + ' 项</summary><p class="hint-inline">这些键不在当前表单模型内，会原样保留。按 JSON 值编辑（例如 true、false、数字或文字加引号），保存时一起写回。</p>' +
+            extraKeys.map((key) => '<div class="form-row"><label for="extra-' + esc(f.id) + '-' + esc(key) + '">' + esc(key) + '</label><textarea class="input mono' + (fieldError(pkg.id, f.id, key) ? ' error' : '') + '" id="extra-' + esc(f.id) + '-' + esc(key) + '" rows="2" data-extra data-feature="' + esc(f.id) + '" data-extra-key="' + esc(key) + '">' + esc(pretty(draft[key])) + '</textarea></div>').join('') + '</details>';
+        }
+        html += '</div><div class="form-actions">' +
+          '<button type="button" class="tonal-btn primary" data-action="save-config" data-feature="' + esc(f.id) + '">保存配置</button>' +
+          '<button type="button" class="tonal-btn outline" data-action="reload-config" data-feature="' + esc(f.id) + '">撤销修改</button>' +
+          '<button type="button" class="tonal-btn outline" data-action="reset-config" data-feature="' + esc(f.id) + '">恢复默认</button></div>';
+      } else {
+        html += '<div class="p-empty-inline">这个插件没有可修改的参数。</div>';
+      }
+      html += '</section>';
+    }
+
+    if ((pkg.panels || []).length) {
+      html += '<div id="sec-panels"></div><div class="section-head"><h2>业务面板</h2><span>' + pkg.panels.length + ' 个</span></div><div class="grid">' + pkg.panels.map((panel) =>
+        '<article class="card"><div class="card-main"><h3 class="card-title">' + esc(panel.title || panel.id) + '</h3>' +
+        (panel.description ? '<p class="card-sub">' + esc(panel.description) + '</p>' : '') +
+        '<div class="card-actions"><button type="button" class="tonal-btn primary" data-action="open-panel" data-id="' + esc(pkg.id) + '" data-panel="' + esc(panel.id) + '" style="min-height:44px">打开面板</button></div></div></article>').join('') + '</div>';
+    }
+
+    if ((pkg.commands || []).length) {
+      const cmds = pkg.commands;
+      html += '<div id="sec-commands"></div><div class="cmd-filter-box section-head" style="display:block">' +
+        '<div class="section-head" style="margin-bottom:4px"><h2>指令速查</h2><span data-cmd-count>共 ' + cmds.length + ' 条</span></div>' +
+        (cmds.length >= 4 ? '<div class="cmd-tools"><input class="input" type="search" data-cmd-filter placeholder="筛选本插件指令：名字、别名、说明（可多词）" aria-label="筛选本插件指令"></div>' : '') +
+        '<div class="cmd-list">' + cmds.map((c) => proRenderCmdItem(c, proPrefixes(), [], false)).join('') + '</div>' +
+        '<div class="help-empty" data-cmd-empty hidden>没有匹配的指令</div></div>';
+    }
+
+    html += '<div id="sec-about"></div><details class="sheet-more"><summary>权限与详细说明</summary><div style="padding-top:8px">' +
+      '<div class="card-meta">' + (pkg.permissions || []).map((p) => '<span class="chip">' + esc(p) + '</span>').join('') + '<span class="chip outline">' + esc(pkg.source || '') + ' · ' + fmtSize(pkg.size) + '</span></div>';
+    if (pkg.help_text) {
+      const lines = String(pkg.help_text).split(/[；;\n]+/).map((s) => s.trim()).filter((s) => s.length > 2);
+      if (lines.length) html += '<ul class="list-plain" style="margin-top:10px">' + lines.map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul>';
+    }
+    if ((pkg.requires || []).length) {
+      html += '<div class="sheet-section-title"><span>依赖</span><span>' + pkg.requires.length + ' 项</span></div><ul class="list-plain">' + pkg.requires.map((r) => '<li><b>' + esc(r.id) + '</b> ' + esc(r.version || '*') + (r.optional ? ' · 可选：' + esc(r.fallback || '缺失时降级') : ' · 必需') + '</li>').join('') + '</ul>';
+    }
+    html += '</div></details><p class="hint-inline">卸载只移除插件代码并停用功能；配置与业务数据保留，之后可随时重新安装。</p>';
+    return html;
+  }
+
+  function openPlugin(id, focusConfig, opts = {}) {
+    const pkg = store.data && store.data.plugins.find((p) => p.id === id);
+    if (!pkg) return;
+    if (!store.drafts[id]) store.drafts[id] = {};
+    if (!store.draftBase) store.draftBase = {};
+    if (!store.draftBase[id]) store.draftBase[id] = {};
+    for (const f of pkg.features || []) {
+      const existing = store.drafts[id][f.id];
+      const prevBase = store.draftBase[id][f.id];
+      const dirty = existing !== undefined && prevBase !== undefined && proStable(existing) !== proStable(prevBase);
+      if (!existing || !dirty || opts.resetDrafts) {
+        store.drafts[id][f.id] = proClone(f.config || {});
+        store.draftBase[id][f.id] = proClone(f.config || {});
+      }
+    }
+    if (store.fieldErrors) {
+      for (const k of Object.keys(store.fieldErrors)) if (k.startsWith(id + ':')) delete store.fieldErrors[k];
+    }
+    store.sheet = { type: 'plugin', id, focusConfig: !!focusConfig };
+    store._sheetFresh = true;
+    renderSheet(); showSheet();
+    proScheduleTargetLabels();
+    if (gallerySupported(id)) loadGallery(id);
+    if (!opts.fromPop) proSyncUrl({ plugin: id }, true);
+    if (focusConfig) {
+      const first = pkg.features && pkg.features[0];
+      if (first) setTimeout(() => {
+        const body = $('#sheet-body'), target = $('#plugin-config-' + CSS.escape(first.id));
+        if (!body || !target) return;
+        const top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 62;
+        body.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      }, 110);
+    }
+  }
+
+  function renderSheet() {
+    if (!store.sheet) return;
+    const body = $('#sheet-body'), sheetEl = $('#sheet');
+    const prevKey = sheetEl.dataset.sheetKey || '';
+    const prevTop = body ? body.scrollTop : 0;
+    const { type } = store.sheet;
+    let key = type, wide = false;
+    if (type === 'plugin') {
+      const pkg = store.data.plugins.find((p) => p.id === store.sheet.id);
+      if (!pkg) { hideSheet(true); return; }
+      key += ':' + pkg.id;
+      $('#sheet-title').textContent = pkg.display_name;
+      $('#sheet-sub').textContent = pkg.id + ' · v' + pkg.version + (pkg.pinned ? ' · 已锁版' : '');
+      body.innerHTML = renderPluginSheet(pkg);
+      wide = true;
+    } else if (type === 'panel') {
+      const s = store.sheet;
+      const pkg = store.data ? store.data.plugins.find((x) => x.id === s.pkgId) : null;
+      const decl = s.decl || (pkg && (pkg.panels || []).find((x) => x.id === s.panelId)) || null;
+      key += ':' + s.pkgId + ':' + s.panelId;
+      $('#sheet-title').textContent = (decl && decl.title) || s.panelId;
+      $('#sheet-sub').textContent = ((pkg && pkg.display_name) || s.pkgId) + ' · 业务面板';
+      body.innerHTML = renderPanelSheet(s, decl);
+      wide = (s.pkgId === 'anti_recall') || (decl && decl.kind === 'resource');
+    } else if (type === 'help') {
+      $('#sheet-title').textContent = '帮助与指令';
+      $('#sheet-sub').textContent = '前缀 ' + proPrefixes().join(' ') + ' · 点指令或示例一键复制';
+      body.innerHTML = renderHelpBody();
+      wide = true;
+    } else if (type === 'catalog') {
+      const entry = (store.data.catalog || []).find((e) => e.id === store.sheet.id);
+      if (!entry) { hideSheet(true); return; }
+      key += ':cat:' + entry.id;
+      $('#sheet-title').textContent = entry.display_name || entry.id;
+      $('#sheet-sub').textContent = '仓库 v' + entry.version + ' · ' + fmtSize(entry.size);
+      body.innerHTML = '<p class="card-sub">' + esc(entry.summary || '') + '</p>' +
+        '<div class="card-meta">' + (entry.permissions || []).map((p) => '<span class="chip">' + esc(p) + '</span>').join('') + '</div>' +
+        ((entry.features || []).length > 1 ? '<p class="card-sub">包含功能：' + esc(entry.features.join('、')) + '（共享同一进程与故障域）</p>' : '') +
+        ((entry.requires || []).length ? '<div class="section-head"><h2>依赖</h2></div><ul class="list-plain">' + entry.requires.map((r) => '<li><b>' + esc(r.id) + '</b> ' + esc(r.version || '*') + (r.optional ? ' · 可选：' + esc(r.fallback || '') : '') + '</li>').join('') + '</ul>' : '') +
+        '<div class="detail-actions"><button type="button" class="tonal-btn primary" data-action="install-from-repo" data-id="' + esc(entry.id) + '">确认安装</button></div>';
+    }
+    sheetEl.classList.toggle('sheet-wide', wide);
+    sheetEl.dataset.sheetKey = key;
+    if (body) body.scrollTop = (store._sheetFresh || prevKey !== key) ? 0 : prevTop;
+    store._sheetFresh = false;
+    if (type === 'help') proRenderHelpResultsDom();
+    if (type === 'plugin') {
+      // 初次渲染立即把 depends 联动与总开关状态同步到 DOM（不改字段值），避免一帧未降级态
+      proApplyInitialMoot();
+    } else proRenderSaveBar();
+    proScheduleTargetLabels();
+  }
+  function proApplyInitialMoot() {
+    if (!store.sheet || store.sheet.type !== 'plugin' || !store.data) return;
+    const pkg = store.data.plugins.find((p) => p.id === store.sheet.id);
+    if (!pkg) return;
+    const schema = pkg.config_schema || [];
+    document.querySelectorAll('#sheet-body .p-field[data-path]').forEach((wrap) => {
+      let path;
+      try { path = JSON.parse(wrap.dataset.path); } catch { return; }
+      const feature = wrap.dataset.feature;
+      const draft = store.drafts[pkg.id] && store.drafts[pkg.id][feature];
+      if (!draft || path.length !== 1) return;
+      const scField = schema.find((s) => s.key === wrap.dataset.fieldKey);
+      if (!scField) return;
+      const depRes = proDepsEval(draft, scField.depends, schema);
+      wrap.classList.toggle('p-moot', !depRes.met);
+      const mslot = wrap.querySelector('[data-moot-slot]');
+      if (mslot) {
+        const sig = depRes.met ? '' : depRes.reason;
+        mslot.dataset.msig = sig;
+        mslot.innerHTML = sig ? '<div class="moot-note">当前不生效：' + esc(sig) + '</div>' : '';
+      }
+      const inputBox = wrap.querySelector('.p-inputs');
+      if (inputBox && !depRes.met) inputBox.querySelectorAll('input, select, textarea, button').forEach((inp) => {
+        if (inp.type !== 'hidden') inp.disabled = true;
+      });
+    });
+    proRefreshChrome();
+  }
+
+  /* ---------- 友好数据渲染（不再倾倒英文键与 JSON） ---------- */
+  const PRO_PANEL_LABELS = {
+    ok: '结果', enabled: '启用状态', running: '运行状态', version: '版本', count: '数量', message: '提示信息',
+    text: '文案内容', welcome_text: '欢迎语效果', farewell_text: '送别语效果', verify_enabled: '入群验证', verify_question: '验证问题',
+    targets: '推送目标', rules: '规则列表', config_rules: '表单配置规则', custom_rules: '聊天添加的自定义规则',
+    forwarded: '成功转存', missed: '未找到原文', batches: '合并发送批次', last_at: '最近转存时间', last_headline: '最近一条摘要', last_error: '最近错误',
+    recent: '最近记录', seen_groups: '已监听到的群', destinations: '当前转存去处', default_note: '默认去处说明',
+    uses_default_destination: '使用默认去处', private: '记录私聊撤回', operator_recalls: '记录管理员撤回', self_recalls: '记录本人撤回',
+    forward_records: '展开合并转发', ignore_users: '忽略名单', include_media: '转存媒体', retention_minutes: '原文保留分钟数',
+    live: '正在直播', nickname: '主播昵称', rid: '直播间号', title: '直播标题/标题', new_items: '新资讯数', sent: '已发送', skipped: '跳过原因',
+    errors: '错误详情', cleared: '已清空项', key_set: '密钥已设置', models_count: '模型数量', models: '模型列表', latency_ms: '延迟毫秒',
+    providers: '供应商', local_providers: '本地已存供应商', rooms: '房间列表', files: '文件', world: '世界状态', chats: '会话记录',
+    stickers: '表情库', management_groups: '群管白名单', scan_enabled: '定时扫群', reflect_enabled: '自动复盘', learning_enabled: '风格学习',
+  };
+  function proLabelForDataKey(k) {
+    if (PRO_PANEL_LABELS[k]) return PRO_PANEL_LABELS[k];
+    if (store.data) {
+      for (const p of store.data.plugins || []) {
+        const f = (p.config_schema || []).find((x) => x.key === k);
+        if (f && f.label && f.label !== f.key && !/^[a-z0-9_]+$/.test(f.label)) return f.label;
+      }
+    }
+    return proHumanizeKey(k);
+  }
+  function proFmtScalar(v, key) {
+    if (v === null || v === undefined || v === '') return '—';
+    if (typeof v === 'boolean') return v ? '开启 / 是' : '关闭 / 否';
+    if (typeof v === 'number') {
+      if ((key === 'last_at' || /_at$/.test(key) || key === 'ts' || key === 'time') && v > 100000000) return cnTime(v > 1e12 ? v : v, v > 1e12);
+      return Number.isInteger(v) ? String(v) : String(Math.round(v * 1000) / 1000);
+    }
+    return String(v);
+  }
+  function proFriendlyValue(v, key, depth) {
+    const d = depth || 0;
+    if (Array.isArray(v)) {
+      if (!v.length) return '<span class="panel-muted">空</span>';
+      if (v.every((x) => x === null || typeof x !== 'object')) {
+        const items = v.slice(0, 20).map((x) => '<span class="chip">' + esc(key && (key === 'targets') ? proTargetSyncLabel(String(x)) : proFmtScalar(x, key)) + '</span>').join('');
+        const more = v.length > 20 ? '<span class="chip outline">另 ' + (v.length - 20) + ' 项</span>' : '';
+        return '<div class="kv-chips">' + items + more + '</div>';
+      }
+      return '<div>' + v.slice(0, 15).map((item, i) => '<details class="kv-fold"' + (i === 0 && v.length <= 3 ? ' open' : '') + '><summary>' + esc(proItemHeadline(item, i)) + '</summary><div style="margin:6px 0">' + proFriendlyValue(item, key, d + 1) + '</div></details>').join('') + (v.length > 15 ? '<div class="hint-inline">仅显示前 15 项，共 ' + v.length + ' 项</div>' : '') + '</div>';
+    }
+    if (v && typeof v === 'object') {
+      const entries = Object.entries(v).filter(([k]) => !['panel', 'settings', 'raw'].includes(k));
+      if (!entries.length) return '<span class="panel-muted">—</span>';
+      const rows = entries.map(([k, val]) => '<div class="kv-row"><div class="kv-key">' + esc(proLabelForDataKey(k)) + (proShouldShowKeySub(k, val) ? '<small>' + esc(k) + '</small>' : '') + '</div><div class="kv-val">' + proFriendlyValue(val, k, d + 1) + '</div></div>').join('');
+      return '<div class="kv-list">' + rows + '</div>';
+    }
+    if (typeof v === 'string' && v.length > 120) {
+      return '<div style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5">' + esc(v) + '</div>';
+    }
+    return '<span class="panel-val">' + esc(proFmtScalar(v, key)) + '</span>';
+  }
+  function proShouldShowKeySub(k, val) {
+    // 键名本身对小白不直观时才附小字，减少噪声
+    return k.length > 18;
+  }
+  function proItemHeadline(item, i) {
+    if (!item || typeof item !== 'object') return '第 ' + (i + 1) + ' 项';
+    const title = item.name || item.nickname || item.title || item.match || item.group || item.group_name || item.user || item.key || item.rid || item.id || '';
+    const sub = item.text || item.summary || item.note || item.message || '';
+    return ('第 ' + (i + 1) + ' 项' + (title ? ' · ' + String(title).slice(0, 32) : '')) + (sub && sub !== title ? ' · ' + String(sub).slice(0, 36) : '');
+  }
+  function renderDataValue(v) { return proFriendlyValue(v, '', 0); }
+  function renderPanelData(data) {
+    if (data === null || data === undefined) return '<div class="empty compact">暂无返回数据</div>';
+    if (Array.isArray(data)) return data.length ? proFriendlyValue(data, 'list', 0) : '<div class="empty compact">暂无记录</div>';
+    if (typeof data === 'object') {
+      const entries = Object.entries(data).filter(([k]) => k !== 'panel');
+      if (!entries.length) return '<div class="empty compact">暂无返回数据</div>';
+      return '<div class="kv-list">' + entries.map(([k, v]) => '<div class="kv-row"><div class="kv-key">' + esc(proLabelForDataKey(k)) + '</div><div class="kv-val">' + proFriendlyValue(v, k, 0) + '</div></div>').join('') + '</div>';
+    }
+    return '<div class="kv-list"><div class="kv-row"><div class="kv-key">结果</div><div class="kv-val">' + proFriendlyValue(data, '', 0) + '</div></div></div>';
+  }
+  function renderActionResult(r) {
+    if (!r) return '';
+    if (!r.ok) {
+      return '<div class="action-result err" role="status" aria-live="polite"><div class="result-head">未完成' + (r.label ? '：' + esc(r.label) : '') + '</div><div class="p-desc" style="color:inherit">' + esc(r.message || '操作未成功，请查看提示原因') + '</div></div>';
+    }
+    const value = r.value === undefined ? {} : r.value;
+    if (value && typeof value === 'object' && (typeof value.text === 'string' || typeof value.welcome_text === 'string') && (value.welcome_text !== undefined || value.farewell_text !== undefined || value.verify_question !== undefined)) {
+      const main = value.welcome_text || value.text || '';
+      const fare = value.farewell_text || '';
+      return '<div class="action-result ok" role="status" aria-live="polite"><div class="result-head">文案预览（未发送进群）</div>' +
+        (main ? '<div class="tpl-preview" style="margin-top:8px">' + esc(main) + '</div>' : '<div class="p-empty-inline">欢迎文字为空</div>') +
+        (fare ? '<div class="tpl-preview-label" style="margin-top:8px">送别语预览</div><div class="tpl-preview">' + esc(fare) + '</div>' : '') + '</div>';
+    }
+    const empty = value === null || value === undefined || (typeof value === 'object' && !Object.keys(value).length);
+    return '<div class="action-result ok" role="status" aria-live="polite"><div class="result-head">' + esc(r.heading || ('已完成：' + (r.label || '操作'))) + '</div>' + (empty ? '<div class="p-empty-inline">已执行，无额外返回内容</div>' : '<div style="margin-top:6px">' + renderPanelData(value) + '</div>') + '</div>';
+  }
+
+  /* ---------- 通用面板渲染（专用插件走专属工作台） ---------- */
+  const PRO_HIDE_GENERIC_ACTIONS = new Set(['save_file', 'reset_file', 'sticker_delete', 'room_detail', 'room_save', 'room_delete', 'room_clear', 'save_rule', 'toggle_rule', 'delete_rule', 'restore_rule', 'save_settings', 'inbox_clear', 'confirm_kick', 'plan_kick', 'warn', 'auto_run']);
+  // 动作参数提示模板（只在用户填好后执行）
+  const PRO_ACTION_PARAMS = {
+    probe: [{ key: 'rid', label: '直播间号 / 抖音号', placeholder: '输入直播间号，如 12345678' }],
+    test_send: [{ key: 'group', label: '群号（可选，留空取第一个目标）', placeholder: '留空用默认目标' }],
+    run_slot_now: [{ key: 'slot', label: '要生成的定时档', type: 'select', options: [['daily', '日报'], ['weekly', '周报'], ['monthly', '月报'], ['hot_topics', '热点榜']], defaultValue: 'daily' }],
+  };
+  // 会往真实群/私聊发送消息或清空关键去重状态的动作：即使 manifest 未标 confirm 也必须弹确认
+  const PRO_SEND_ACTIONS = new Set(['digest_now', 'report_now', 'poll_now', 'test_send', 'test_phone', 'scan']);
+  const PRO_WARN_CLEAR_ACTIONS = new Set(['reset_seen', 'clear_all', 'clear_cache_all']);
+
+  function renderPanelSheet(s, decl) {
+    if (s.pkgId === 'anti_recall') return proRenderRecallWorkbench(s, decl);
+    const pkg = store.data && store.data.plugins.find((x) => x.id === s.pkgId);
+    const cfgFeat = pkg && (pkg.features || [])[0];
+    let html = '<div class="detail-actions"><button type="button" class="mini-btn" data-action="panel-back" data-id="' + esc(s.pkgId) + '" aria-label="返回插件详情">‹ 返回插件</button>';
+    if (decl && decl.kind !== 'resource') html += '<button type="button" class="mini-btn" data-action="panel-reload" aria-label="刷新面板数据">刷新</button>';
+    if (cfgFeat && (pkg.config_schema || []).length) html += '<button type="button" class="mini-btn primary" data-action="open-plugin-config" data-id="' + esc(s.pkgId) + '" aria-label="编辑 ' + esc(pkg.display_name) + ' 配置">中文设置</button>';
+    html += '</div>';
+    if (s.actionResult) html += renderActionResult(s.actionResult);
+    if (decl && decl.kind === 'resource') {
+      if (decl.description) html += '<p class="card-sub">' + esc(decl.description) + '</p>';
+      const src = '/api/plugins/' + encodeURIComponent(s.pkgId) + '/panel/' + encodeURIComponent(s.panelId) + '/page?t=' + encodeURIComponent(token);
+      html += '<iframe class="panel-frame" src="' + esc(src) + '" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" title="' + esc((decl.title || s.panelId) + ' 资源面板') + '" style="min-height:64vh;width:100%;border:0;border-radius:16px;background:var(--md-surface)"></iframe>';
+      html += '<div class="card-actions" style="margin-top:8px"><a class="tonal-btn outline" style="min-height:44px;display:inline-flex;align-items:center;text-decoration:none" href="' + esc(src) + '" target="_blank" rel="noopener">在新页面打开面板（大屏更好点）</a></div>';
+      return html;
+    }
+    if (s.loading && s.data === null) return html + '<div class="empty compact">正在读取面板数据…</div>';
+    if (s.error) return html + '<div class="empty compact"><strong>读取面板失败</strong><p>' + esc(s.error) + '</p><button type="button" class="tonal-btn" data-action="panel-reload" style="min-height:44px">重试</button></div>';
+
+    const d = (s.data && typeof s.data === 'object') ? s.data : {};
+    if (s.pkgId === 'ambient') {
+      html += '<div class="banner-card" style="background:var(--md-surface-container)"><div class="label">角色与搭话记录</div><div class="hint">人设文件、群规、世界状态与搭话明细已做成更易读的专属编辑页。</div>' +
+        '<div class="card-actions"><button type="button" class="tonal-btn primary" data-action="go-ambient" style="min-height:44px">进入「角色与记录」专页</button></div></div>';
+    } else if (s.pkgId === 'oai') {
+      html += '<div class="banner-card" style="background:var(--md-surface-container)"><div class="label">模型供应商与 AI 房间</div><div class="hint">供应商密钥、模型拉取、测速与房间管理请前往「AI 供应商」专页操作。</div>' +
+        '<div class="card-actions"><button type="button" class="tonal-btn primary" data-action="go-oai" style="min-height:44px">进入「AI 供应商」专页</button></div></div>';
+    }
+    if (decl && decl.description && !['ambient', 'oai'].includes(s.pkgId)) html += '<p class="card-sub">' + esc(decl.description) + '</p>';
+
+    // 状态摘要：优先展示简明概览，不倾倒全部内部状态
+    const skipKeys = new Set(['panel']);
+    const entries = Object.entries(d).filter(([k]) => !skipKeys.has(k) && !(s.pkgId === 'ambient' && ['files', 'world', 'chats', 'stickers'].includes(k)) && !(s.pkgId === 'oai' && ['local_providers'].includes(k)));
+    if (entries.length) {
+      html += '<div class="section-head"><h2>当前状态</h2><span>实时读取</span></div>' + renderPanelData(d);
+      if (s.pkgId === 'keyword_guard' && Array.isArray(d.custom_rules) && d.custom_rules.length) {
+        // renderPanelData 已渲染 custom_rules 列表；额外补一句明确说明避免误解
+        html += '<p class="hint-inline">带「聊天添加」来源的规则由群内指令维护，不在表单里覆盖；在群里发「违禁词 删除 词」可移除。</p>';
+      }
+    } else {
+      html += '<div class="kv-list"><div class="kv-row"><div class="kv-key">状态</div><div class="kv-val">暂无额外运行数据</div></div></div>';
+    }
+
+    // 操作按钮：只画当前通用面板能正确执行的操作（不画无参必然失败的半成品按钮）
+    const allActions = ((decl && decl.actions) || []).filter((a) => String(a.label || '').trim());
+    const actions = allActions.filter((a) => !PRO_HIDE_GENERIC_ACTIONS.has(a.id) && !(s.pkgId === 'lurker' && ['scan'].includes(a.id) && false));
+    if (actions.length) {
+      html += '<div class="section-head"><h2>可用操作</h2><span>' + actions.length + ' 项</span></div>';
+      const paramForms = actions.filter((a) => PRO_ACTION_PARAMS[a.id]);
+      const plain = actions.filter((a) => !PRO_ACTION_PARAMS[a.id]);
+      if (plain.length) {
+        html += '<div class="detail-actions">' + plain.map((act) => {
+          const cls = act.dangerous ? 'tonal-btn danger' : 'tonal-btn';
+          return '<button type="button" class="' + cls + '" style="min-height:44px" data-action="panel-run" data-panel-action="' + esc(act.id) + '" aria-label="' + esc(act.label || act.id) + '">' + esc(act.label || act.id) + '</button>';
+        }).join('') + '</div>';
+      }
+      for (const act of paramForms) {
+        const spec = PRO_ACTION_PARAMS[act.id];
+        const actKey = esc(act.id);
+        html += '<div class="cfg-sec" style="margin-top:6px"><div class="p-sec-head"><div><h3 style="font-size:.875rem">' + esc(act.label || act.id) + '</h3></div></div>' +
+          spec.map((p) => {
+            if (p.type === 'select') {
+              return '<div class="p-field"><div class="p-mini-lab">' + esc(p.label) + '</div><select class="input" data-act-param="' + esc(p.key) + '" data-for-act="' + actKey + '">' + p.options.map(([v, l]) => '<option value="' + esc(v) + '">' + esc(l) + '</option>').join('') + '</select></div>';
+            }
+            return '<div class="p-field"><div class="p-mini-lab">' + esc(p.label) + '</div><input class="input" type="text" data-act-param="' + esc(p.key) + '" data-for-act="' + actKey + '" placeholder="' + esc(p.placeholder || '') + '"></div>';
+          }).join('') +
+          '<div class="card-actions"><button type="button" class="tonal-btn ' + (act.dangerous || PRO_SEND_ACTIONS.has(act.id) ? 'danger' : 'primary') + '" style="min-height:44px" data-action="panel-run-with-params" data-panel-action="' + actKey + '">' + esc(act.label || act.id) + '</button></div></div>';
+      }
+      if (PRO_HIDE_GENERIC_ACTIONS.size && allActions.length > actions.length) {
+        html += '<p class="hint-inline">与具体配置/房间绑定的操作已并入上方中文设置或对应专页，避免无参数误执行。</p>';
+      }
+      const pending = s.pendingAction ? allActions.find((a) => a.id === s.pendingAction) : null;
+      if (pending) {
+        html += '<div class="confirm-box" role="group" aria-label="确认操作"><div class="label">确认执行：' + esc(pending.label || pending.id) + '</div>' +
+          '<p class="card-sub">' + esc(pending.confirm || proActionConfirmReason(pending, s)) + '</p>' +
+          '<div class="card-actions"><button type="button" class="tonal-btn danger" style="min-height:44px" data-action="panel-confirm" data-panel-action="' + esc(pending.id) + '">确认执行</button>' +
+          '<button type="button" class="tonal-btn outline" style="min-height:44px" data-action="panel-cancel-confirm">取消</button></div></div>';
+      }
+    }
+    return html;
+  }
+  function proActionConfirmReason(act, s) {
+    if (PRO_SEND_ACTIONS.has(act.id) || /发送|推送|试发|提醒/.test(act.label || '')) {
+      const f = s && store.data ? (store.data.plugins.find((p) => p.id === s.pkgId) || {}).features?.[0] : null;
+      const tCount = f && Array.isArray(f.config && f.config.targets) ? f.config.targets.length : 0;
+      return '这个动作会立即向已配置的推送目标发送消息' + (tCount ? '（当前配置 ' + tCount + ' 个目标）' : '') + '，确认现在执行？';
+    }
+    if (act.id === 'reset_seen') return '清空去重记录后，最近已经推送过的资讯可能会被当作新内容再次推送。确认清空？';
+    return act.dangerous ? '这是需要谨慎的操作，执行后可能立即生效或不可直接撤销。确认继续？' : '确认现在执行「' + (act.label || act.id) + '」？';
+  }
+  function proActionNeedsConfirm(act, s) {
+    if (!act) return false;
+    if (String(act.confirm || '').trim() !== '' || act.dangerous) return true;
+    if (PRO_SEND_ACTIONS.has(act.id) || PRO_WARN_CLEAR_ACTIONS.has(act.id)) return true;
+    return /试发|推送|立即发送/.test(act.label || '') && !/不发送|预览/.test(act.label || '');
+  }
+
+  function openPanel(pkgId, panelId, opts = {}) {
+    const pkg = store.data && store.data.plugins.find((x) => x.id === pkgId);
+    if (!pkg) return;
+    const decl = (pkg.panels || []).find((x) => x.id === panelId) || null;
+    const sheet = { type: 'panel', pkgId, panelId, decl, data: null, loading: true, error: '', resource: (decl && decl.resource) || null, pendingAction: null, confirmText: '', actionResult: null, actionParams: {} };
+    store.sheet = sheet;
+    store.panelSeq += 1;
+    store._sheetFresh = true;
+    renderSheet(); showSheet();
+    if (!opts.fromPop) proSyncUrl({ plugin: pkgId, panel: panelId }, true);
+    loadPanelData(sheet);
+  }
+  async function loadPanelData(sheet) {
+    const seq = ++store.panelSeq;
+    sheet.loading = true; sheet.error = '';
+    if (store.sheet === sheet) renderSheet();
+    try {
+      const res = await api('/api/plugins/' + encodeURIComponent(sheet.pkgId) + '/panel/' + encodeURIComponent(sheet.panelId));
+      if (store.sheet !== sheet || seq !== store.panelSeq) return;
+      if (res.panel) sheet.decl = res.panel;
+      sheet.data = res.data === undefined ? {} : res.data;
+      sheet.resource = res.resource || (sheet.decl && sheet.decl.resource) || null;
+    } catch (e) {
+      if (store.sheet !== sheet || seq !== store.panelSeq) return;
+      sheet.error = e.message || String(e);
+    }
+    sheet.loading = false;
+    if (store.sheet === sheet) renderSheet();
+  }
+  async function runPanelAction(actionId, confirmText, extraParams) {
+    const s = store.sheet;
+    if (!s || s.type !== 'panel') return;
+    const act = ((s.decl && s.decl.actions) || []).find((a) => a.id === actionId);
+    const label = (act && (act.label || act.id)) || actionId;
+    const params = extraParams || {};
+    setBusy(1);
+    s.actionResult = null; s.pendingAction = null; s.confirmText = '';
+    renderSheet();
+    try {
+      const body = { confirm: confirmText !== undefined && confirmText !== '' ? confirmText : ((act && act.confirm) || ''), params };
+      const res = await api('/api/plugins/' + encodeURIComponent(s.pkgId) + '/panel/' + encodeURIComponent(s.panelId) + '/action/' + encodeURIComponent(actionId), { method: 'POST', body });
+      if (store.sheet !== s) { setBusy(-1); return; }
+      const val = res.result !== undefined ? res.result : res;
+      const okInner = res.action_ok !== undefined ? !!res.action_ok : !(val && typeof val === 'object' && val.ok === false);
+      const failMsg = (val && typeof val === 'object') ? (val.message || val.error || (Array.isArray(val.errors) && val.errors.length ? val.errors.join('；') : '') || val.reason || '') : '';
+      s.actionResult = okInner ? { ok: true, label, value: val } : { ok: false, label, message: failMsg || '插件返回未成功' };
+      if (okInner) toast('已完成：' + label); else toast('未完成：' + label + (failMsg ? '（' + String(failMsg).slice(0, 40) + '）' : ''), true);
+      await loadPanelData(s);
+    } catch (e) {
+      if (store.sheet === s) {
+        s.actionResult = { ok: false, label, message: e.message || String(e) };
+        renderSheet();
+      }
+      toast('动作失败：' + label, true);
+    } finally { setBusy(-1); }
+  }
+
+  async function proTriggerPanelAction(actionId, extraParams) {
+    const s = store.sheet;
+    if (!s || s.type !== 'panel') return;
+    const act = ((s.decl && s.decl.actions) || []).find((a) => a.id === actionId);
+    if (!act) return;
+    const params = extraParams || {};
+    if (PRO_ACTION_PARAMS[actionId]) {
+      for (const p of PRO_ACTION_PARAMS[actionId]) {
+        if (params[p.key] === undefined || params[p.key] === null || String(params[p.key]).trim() === '') {
+          if (p.defaultValue !== undefined) params[p.key] = p.defaultValue;
+          else if (!p.label.includes('可选')) { toast('请先填写「' + p.label + '」', true); const inp = document.querySelector('[data-act-param="' + p.key + '"][data-for-act="' + actionId + '"]'); if (inp) inp.focus(); return; }
+        }
+      }
+    }
+    if (proActionNeedsConfirm(act, s)) {
+      const reason = act.confirm ? act.confirm : proActionConfirmReason(act, s);
+      const ok = await confirmDialog({ title: act.label || actionId, body: reason, confirmLabel: '确认执行', cancelLabel: '取消', danger: !!act.dangerous || PRO_SEND_ACTIONS.has(actionId) });
+      if (!ok) return;
+      await runPanelAction(actionId, act.confirm || '已确认', params);
+      return;
+    }
+    await runPanelAction(actionId, '', params);
+  }
+
+  /* ---------- 防撤回专属工作台 ---------- */
+  function proRenderRecallWorkbench(s, decl) {
+    let html = '<div class="detail-actions"><button type="button" class="mini-btn" data-action="panel-back" data-id="' + esc(s.pkgId) + '">‹ 返回插件</button>' +
+      '<button type="button" class="mini-btn" data-action="panel-reload">刷新数据</button>' +
+      '<button type="button" class="mini-btn primary" data-action="open-plugin-config" data-id="anti_recall">全部防撤回设置</button></div>';
+    if (s.actionResult) html += renderActionResult(s.actionResult);
+    if (s.loading && s.data === null) {
+      return html + '<div class="kv-list"><div class="kv-row"><div class="kv-key">状态</div><div class="kv-val">正在读取防撤回运行数据…</div></div></div>';
+    }
+    if (s.error) {
+      return html + '<div class="kv-list"><div class="kv-row"><div class="kv-key">读取状态</div><div class="kv-val">' + esc(s.error) + '</div></div></div>' +
+        '<div class="card-actions"><button type="button" class="tonal-btn" data-action="panel-reload" style="min-height:44px">重试</button></div>';
+    }
+    const d = s.data || {};
+    const pkg = store.data && store.data.plugins.find((p) => p.id === 'anti_recall');
+    const f = pkg && (pkg.features || [])[0];
+    const featureEnabled = f ? !!f.enabled : true;
+    const cfgOn = d.enabled !== false;
+    const stateText = (featureEnabled && cfgOn) ? '开启中（实时拦截撤回事件）' : (!featureEnabled ? '插件功能已被宿主停用' : '插件内部开关已关闭');
+    const t = d.tally || {};
+    const dests = Array.isArray(d.destinations) ? d.destinations : [];
+    const fCfg = (f && f.config) || {};
+    const targetsArr = Array.isArray(fCfg.targets) ? fCfg.targets.map(String) : [];
+
+    // 顶部摘要 kv-list（同时满足面板审计可识别结构）
+    html += '<div class="kv-list">' +
+      '<div class="kv-row"><div class="kv-key">运行状态</div><div class="kv-val"><span class="chip ' + (featureEnabled && cfgOn ? 'ok' : 'outline') + '">' + esc(stateText) + '</span></div></div>' +
+      '<div class="kv-row"><div class="kv-key">转存去处</div><div class="kv-val">' + (d.uses_default_destination ? ('默认去处 · ' + esc(d.default_note || '号主自己的私聊')) : (dests.length + ' 个已指定去处')) + '</div></div>' +
+      '<div class="kv-row"><div class="kv-key">转存统计</div><div class="kv-val">已转存 ' + Number(t.forwarded || 0) + ' 次 · 合并发送 ' + Number(t.batches || 0) + ' 批 · 未命中原文 ' + Number(t.missed || 0) + ' 次</div></div>' +
+      '<div class="kv-row"><div class="kv-key">原文缓存</div><div class="kv-val">保留 ' + esc(d.retention_minutes || 120) + ' 分钟 · 忽略 ' + ((d.ignore_users || []).length) + ' 人</div></div></div>';
+
+    if (d.uses_default_destination) {
+      html += '<div class="p-inline-warn" style="color:var(--md-on-surface-variant);font-weight:500">当前未指定去处：撤回记录将发去默认私聊（QQ 发给你自己、微信发文件传输助手）。下方可一键指定或挑人。</div>';
+    }
+
+    // 去处列表与即时操作
+    html += '<div class="cfg-sec"><div class="p-sec-head"><div><h3>转存去处（发到哪里）</h3><div class="sub">改动直接写入配置并立即生效，不经草稿</div></div></div>';
+    const effectiveList = targetsArr.length ? targetsArr : dests.map((x) => (x.platform ? x.platform : 'red') + ':' + (x.kind || 'private') + ':' + (x.channel_id || ''));
+    if (effectiveList.length && targetsArr.length) {
+      html += '<div class="p-target-list">' + effectiveList.map((raw, i) => {
+        const tp = proParseTargetJs(raw, 'red');
+        const key = tp ? ('t:' + tp.norm) : '';
+        return '<div class="p-target-row"><span class="p-kind-badge ' + (tp && tp.kind === 'private' ? 'p' : 'g') + '">' + (tp && tp.kind === 'private' ? '私' : '群') + '</span>' +
+          '<div class="p-target-main"><div class="p-t-title" data-tlabel="' + esc(key || raw) + '">' + esc(proTargetSyncLabel(raw, 'red')) + '</div><div class="p-t-sub">' + esc(raw) + '</div></div>' +
+          '<button type="button" class="p-icon-btn" data-action="recall-remove-target" data-idx="' + i + '" aria-label="移除此去处" title="移除此去处">×</button></div>';
+      }).join('') + '</div>';
+    } else {
+      html += '<div class="p-empty-inline">' + (d.uses_default_destination ? '当前走默认私聊（未手动指定目标）。' : '按下方当前解析去处投递。') + '</div>';
+      if (dests.length) html += '<div class="kv-chips" style="margin-bottom:8px">' + dests.map((x) => '<span class="chip outline">' + esc(x.label || (x.kind + ' ' + x.channel_id)) + '</span>').join('') + '</div>';
+    }
+    html += '<div class="p-quick-bar"><button type="button" class="tonal-btn primary" data-action="open-picker" data-mode="targets" data-target-kind="targets" data-pick-apply="recall" style="min-height:44px">+ 挑群 / 挑人添加</button>' +
+      '<button type="button" class="tonal-btn outline" data-action="pro-validate-recall-dests" style="min-height:44px">检测去处可达性</button></div>' +
+      proSelfQuickButtonsHtml(targetsArr.map(String)).replace(/data-action="pro-add-self-target"/g, 'data-action="recall-add-self-target"') +
+      '<div class="p-add-row"><input class="input" type="text" data-recall-target-input placeholder="手动填去处：群号 / private:QQ号 / 平台:private:ID" aria-label="手动输入转存去处">' +
+      '<button type="button" class="tonal-btn outline" data-action="recall-add-manual-target" style="min-height:44px">添加去处</button></div></div>';
+
+    // 常用开关（即时生效）
+    const switches = [
+      ['private', '记录私聊里的撤回', '关闭后只记录群里的撤回'],
+      ['operator_recalls', '管理员/群管撤回也记录', '关闭后只记录普通成员撤回'],
+      ['self_recalls', '号主自己撤回也记录', '开启后你亲手撤回的消息也会转存一份'],
+      ['include_media', '转存原图与媒体文件', '图片/语音/视频先存本机，撤回后重新发出'],
+      ['forward_records', '合并转发连内容一起还原', '关闭时只发文字版聊天记录摘要'],
+    ];
+    html += '<div class="cfg-sec"><div class="p-sec-head"><div><h3>常用策略开关</h3><div class="sub">拨动即保存，无需再点保存按钮</div></div></div>';
+    for (const [k, title, sub] of switches) {
+      const on = !!d[k];
+      html += '<div class="switch-row" style="border-bottom:1px dashed color-mix(in srgb, var(--md-outline-variant) 35%, transparent)"><div><div class="label">' + esc(title) + '</div><div class="hint">' + esc(sub) + '</div></div>' +
+        '<label class="switch"><input type="checkbox" data-recall-key="' + k + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(title) + '"><span class="track"></span><span class="thumb"></span></label></div>';
+    }
+    html += '</div>';
+
+    // 试发与最近记录
+    const testAct = ((decl && decl.actions) || []).find((a) => a.id === 'test_send');
+    const clearAct = ((decl && decl.actions) || []).find((a) => a.id === 'clear_recent');
+    html += '<div class="cfg-sec"><div class="p-sec-head"><div><h3>试发与最近转存</h3><div class="sub">最近记录保留最新 50 条摘要</div></div></div>';
+    const recent = Array.isArray(d.recent) ? d.recent : [];
+    if (recent.length) {
+      html += '<div class="kv-list">' + recent.slice(0, 12).map((r) => {
+        const title = r.name || r.user || r.user_name || r.author || '撤回记录';
+        const where = r.group_name || r.chat_name || r.location || '';
+        const txt = r.text || r.summary || r.headline || r.message || (typeof r === 'string' ? r : '媒体/记录');
+        const at = r.at || r.ts || r.time || r.created_at || 0;
+        return '<div class="kv-row" style="grid-template-columns:1fr"><div class="kv-val"><b>' + esc(String(title).slice(0, 40)) + '</b> <span class="hint-inline">' + (where ? esc(String(where)) + ' · ' : '') + (at ? esc(cnTime(at)) : '') + '</span><div style="margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere">' + esc(String(txt).slice(0, 140)) + '</div></div></div>';
+      }).join('') + '</div>';
+    } else {
+      html += '<div class="p-empty-inline">还没有新的转存记录（可点下方试发一条确认投递正常）。</div>';
+    }
+    html += '<div class="detail-actions" style="margin-bottom:0">' +
+      (testAct ? '<button type="button" class="tonal-btn primary" data-action="panel-run" data-panel-action="test_send" style="min-height:44px">向当前去处试发一条</button>' : '') +
+      (clearAct ? '<button type="button" class="tonal-btn outline" data-action="panel-run" data-panel-action="clear_recent" style="min-height:44px">清空最近记录</button>' : '') +
+      '<button type="button" class="tonal-btn outline" data-action="panel-run" data-panel-action="test_send" style="min-height:44px;display:none" aria-hidden="true" tabindex="-1">.</button></div></div>';
+    // 确保至少存在一个可见的 panel-run 按钮供自动化识别（上面的 test_send / clear_recent 已是可见按钮）
+    return html.replace('<button type="button" class="tonal-btn outline" data-action="panel-run" data-panel-action="test_send" style="min-height:44px;display:none" aria-hidden="true" tabindex="-1">.</button>', '');
+  }
+
+  async function proRecallSavePatch(patch, replaceKeys, msg) {
+    const body = { config: patch };
+    if (replaceKeys && replaceKeys.length) body.replace_keys = replaceKeys;
+    const res = await api('/api/plugins/anti_recall/config', { method: 'POST', body });
+    if (!res.ok) throw new Error('配置校验未通过');
+    await refresh(true);
+    if (store.sheet && store.sheet.type === 'panel' && store.sheet.pkgId === 'anti_recall') {
+      await loadPanelData(store.sheet);
+    } else if (store.sheet) renderSheet();
+    if (msg) toast(msg, false);
+  }
+
+  /* ---------- 目标名称与可达性解析（只读接口，不发消息） ---------- */
+  function proScheduleTargetLabels() {
+    clearTimeout(PRO._tlTimer);
+    PRO._tlTimer = setTimeout(proRunTargetLabels, 160);
+  }
+  async function proRunTargetLabels() {
+    if (!store.sheet || (store.sheet.type !== 'plugin' && store.sheet.type !== 'panel')) return;
+    const nodes = Array.from(document.querySelectorAll('#sheet-body [data-tlabel]')).filter((n) => n.dataset.tlabel);
+    const wantedKeys = [];
+    for (const n of nodes) {
+      const k = n.dataset.tlabel;
+      if (!k.startsWith('t:') || PRO.tLabels.has(k)) continue;
+      if (!wantedKeys.includes(k)) wantedKeys.push(k);
+      if (wantedKeys.length >= 20) break;
+    }
+    const inputs = [];
+    const labelKeysPerInput = new Map();
+    for (const k of wantedKeys) {
+      const raw = k.slice(2);
+      const tp = proParseTargetJs(raw);
+      if (!tp) continue;
+      const sendStr = raw;
+      if (!inputs.includes(sendStr)) inputs.push(sendStr);
+      const arr = labelKeysPerInput.get(sendStr) || [];
+      arr.push(k);
+      labelKeysPerInput.set(sendStr, arr);
+    }
+    if (!inputs.length) return;
+    try {
+      const res = await api('/api/targets/validate', { method: 'POST', body: { targets: inputs.slice(0, 20) } });
+      const results = Array.isArray(res.results) ? res.results : [];
+      results.forEach((r, i) => {
+        const inputStr = inputs[i];
+        const ks = labelKeysPerInput.get(inputStr) || [];
+        for (const k of ks) {
+          const tp = proParseTargetJs(inputStr);
+          if (r.label) PRO.tLabels.set(k, String(r.label).replace(/（[^）]*\d{4,}[^）]*）$/, '').trim() || r.label);
+          else if (tp) PRO.tLabels.set(k, (tp.kind === 'private' ? '私聊 ' : '群 ') + tp.peer);
+          PRO.tStatus.set(k, { ok: !!r.ok, reason: r.reason || '', self: !!(r.label && r.label.includes('你自己')) });
+        }
+      });
+      document.querySelectorAll('#sheet-body [data-tlabel]').forEach((n) => {
+        const k = n.dataset.tlabel;
+        if (PRO.tLabels.has(k) && n.textContent !== PRO.tLabels.get(k)) n.textContent = PRO.tLabels.get(k);
+      });
+      document.querySelectorAll('#sheet-body [data-tstatus]').forEach((n) => {
+        const k = n.dataset.tstatus;
+        const st = PRO.tStatus.get(k);
+        if (st) {
+          const cls = 'p-t-status ' + (st.ok ? 'ok' : 'bad');
+          if (n.className !== cls) n.className = cls;
+          const txt = st.ok ? (st.self ? '✓ 可达（你自己）' : '✓ 可达') : ('不可达：' + (st.reason || '').slice(0, 32));
+          if (n.textContent !== txt) n.textContent = txt;
+        }
+      });
+    } catch {}
+  }
+
+  async function proValidateTargetsList(list, onDone) {
+    if (!Array.isArray(list) || !list.length) { toast('当前列表为空，先添加目标再检测', true); return; }
+    setBusy(1);
+    try {
+      const res = await api('/api/targets/validate', { method: 'POST', body: { targets: list.slice(0, 20) } });
+      let okN = 0, badList = [];
+      (res.results || []).forEach((r, i) => {
+        if (r.ok) okN += 1; else badList.push(r.reason || list[i]);
+        const tp = proParseTargetJs(String(list[i]), 'red');
+        if (tp) {
+          const k = 't:' + tp.norm;
+          if (r.label) PRO.tLabels.set(k, r.label);
+          PRO.tStatus.set(k, { ok: !!r.ok, reason: r.reason || '' });
+        }
+      });
+      toast('可达性检测（只读未发消息）：' + okN + '/' + (res.results || []).length + ' 可达' + (badList.length ? '；' + badList[0] : ''), badList.length > 0);
+      if (onDone) onDone();
+      else if (store.sheet) renderSheetPreserve();
+    } catch (e) { toast('检测失败：' + (e.message || e), true); }
+    finally { setBusy(-1); }
+  }
+
+
+  /* ==================== UI Pro：Snackbar、确认框与选择器 ==================== */
+  function proToastDismiss() {
+    const el = $('#toast');
+    clearTimeout(PRO.toastTimer);
+    if (el) el.classList.remove('show');
+    PRO.toastAction = null;
+  }
+  function proToastSchedule(ms) {
+    const el = $('#toast');
+    clearTimeout(PRO.toastTimer);
+    PRO.toastRemain = ms;
+    PRO.toastEndAt = Date.now() + ms;
+    PRO.toastTimer = setTimeout(proToastDismiss, ms);
+  }
+  function toast(message, isError = false, opts = {}) {
+    const el = $('#toast');
+    if (!el) return;
+    const msg = String(message == null ? '' : message);
+    const actionLabel = opts.actionLabel || '';
+    PRO.toastAction = typeof opts.onAction === 'function' ? opts.onAction : null;
+    el.innerHTML = '<span class="toast-text">' + esc(msg) + '</span>' + (actionLabel ? '<button type="button" class="toast-act" data-toast-act="1">' + esc(actionLabel) + '</button>' : '');
+    el.className = 'toast show' + (isError ? ' err' : '');
+    const dur = opts.duration || (actionLabel ? 8000 : (isError ? 5200 : 2800));
+    proToastSchedule(dur);
+  }
+  function confirmDialog({ title, body, confirmLabel = '确认', cancelLabel = '取消', danger = false, summaryHtml = '', extraLabel = '', extraValue = 'extra' } = {}) {
+    return new Promise((resolve) => {
+      const dialog = $('#confirm-dialog'), scrim = $('#confirm-scrim');
+      if (!dialog || !scrim) { resolve(true); return; }
+      if (store.confirmResolver) { const prev = store.confirmResolver; store.confirmResolver = null; prev(false); }
+      store.confirmResolver = resolve;
+      $('#confirm-title').textContent = title || '确认操作';
+      const b = $('#confirm-body');
+      b.textContent = body || '';
+      b.style.whiteSpace = 'pre-line';
+      let sum = $('#confirm-summary');
+      if (!sum) {
+        sum = document.createElement('div');
+        sum.id = 'confirm-summary';
+        sum.className = 'kv-list';
+        b.insertAdjacentElement('afterend', sum);
+      }
+      sum.innerHTML = summaryHtml || '';
+      sum.style.display = summaryHtml ? '' : 'none';
+      sum.style.maxHeight = '36dvh';
+      sum.style.overflowY = 'auto';
+      const ok = $('#confirm-ok'), cancel = $('#confirm-cancel');
+      ok.textContent = confirmLabel;
+      cancel.textContent = cancelLabel;
+      ok.className = 'tonal-btn ' + (danger ? 'danger' : 'primary');
+      let extra = $('#confirm-extra');
+      if (!extra && ok && ok.parentElement) {
+        extra = document.createElement('button');
+        extra.id = 'confirm-extra'; extra.type = 'button';
+        extra.className = 'tonal-btn outline';
+        ok.parentElement.insertBefore(extra, ok);
+        extra.addEventListener('click', () => settleConfirm(extra.dataset.value || 'extra'));
+      }
+      if (extra) {
+        extra.textContent = extraLabel || '';
+        extra.dataset.value = extraValue;
+        extra.hidden = !extraLabel;
+        extra.style.display = extraLabel ? '' : 'none';
+      }
+      scrim.hidden = false; dialog.hidden = false;
+      void dialog.offsetHeight;
+      scrim.classList.add('show'); dialog.classList.add('open');
+      setTimeout(() => { try { (danger ? cancel : ok).focus({ preventScroll: true }); } catch {} }, 40);
+    });
+  }
+  function settleConfirm(value) {
+    const dialog = $('#confirm-dialog'), scrim = $('#confirm-scrim');
+    if (!store.confirmResolver) return;
+    const resolve = store.confirmResolver; store.confirmResolver = null;
+    if (dialog) dialog.classList.remove('open');
+    if (scrim) scrim.classList.remove('show');
+    setTimeout(() => { if (!store.confirmResolver) { if (dialog) dialog.hidden = true; if (scrim) scrim.hidden = true; } }, 240);
+    resolve(value);
+  }
+
+  function showSheet() {
+    const sheet = $('#sheet'), scrim = $('#scrim');
+    const wasOpen = sheet.classList.contains('open');
+    if (!wasOpen) store.focusReturn = document.activeElement;
+    sheet.hidden = false; scrim.hidden = false;
+    sheet.style.transform = '';
+    if (!sheet.hasAttribute('tabindex')) sheet.setAttribute('tabindex', '-1');
+    void sheet.offsetHeight;
+    sheet.classList.add('open'); scrim.classList.add('show');
+    if (!wasOpen) setTimeout(() => {
+      if (!sheet.classList.contains('open')) return;
+      if (!sheet.contains(document.activeElement)) { try { sheet.focus({ preventScroll: true }); } catch {} }
+    }, 60);
+  }
+
+  /* ---------- 选择器弹层 ---------- */
+  function proPickerSelKey(it, targetKind) {
+    const wv = proPickerValueForItem(it, targetKind);
+    return targetKind === 'targets' ? String(it.target || wv) : wv;
+  }
+  function proPickerValueForItem(it, targetKind) {
+    if (targetKind === 'groups') return String(it.channel_id || it.id || '');
+    if (targetKind === 'users') return String(it.id || '');
+    return String(it.target || (it.platform + ':' + it.kind + ':' + it.id));
+  }
+  function proCurrentListForPicker(opts) {
+    if (opts.pickApply === 'recall') {
+      const pkg = store.data && store.data.plugins.find((p) => p.id === 'anti_recall');
+      const cfg = (pkg && pkg.features && pkg.features[0] && pkg.features[0].config) || {};
+      const list = Array.isArray(cfg.targets) ? cfg.targets.map(String) : [];
+      if (cfg.target && String(cfg.target).trim()) list.unshift(String(cfg.target).trim());
+      return list;
+    }
+    const draft = (store.drafts[opts.pkgId] || {})[opts.feature] || {};
+    const cur = proGetPath(draft, opts.path);
+    if (Array.isArray(cur)) return cur.slice();
+    if (cur && typeof cur === 'object') return Object.keys(cur);
+    return [];
+  }
+  function proLooseSameValue(a, b, targetKind) {
+    const sa = String(a), sb = String(b);
+    if (sa === sb) return true;
+    if (targetKind === 'targets') {
+      const ta = proParseTargetJs(sa), tb = proParseTargetJs(sb);
+      if (ta && tb && ta.norm === tb.norm) return true;
+    }
+    return false;
+  }
+  function proOpenPicker(opts) {
+    const modal = $('#picker-modal'), scrim = $('#picker-scrim');
+    if (!modal || !scrim) return;
+    const mode = opts.mode || 'targets';
+    const initialTab = mode === 'groups' ? 'groups' : (mode === 'users' ? 'friends' : 'groups');
+    PRO.picker = {
+      mode, pkgId: opts.pkgId || (store.sheet && (store.sheet.id || store.sheet.pkgId)) || '',
+      feature: opts.feature || '', path: opts.path || null,
+      targetKind: opts.targetKind || (mode === 'groups' ? 'groups' : mode === 'users' ? 'users' : 'targets'),
+      pickForKey: !!opts.pickForKey, pickApply: opts.pickApply || '', replaceScalarPath: opts.replaceScalarPath || null,
+      tab: initialTab, platform: '', query: '', items: [], loading: false, note: '', failed: [],
+      sel: new Map(), returnFocus: document.activeElement, seq: 0,
+    };
+    $('#picker-title').textContent = mode === 'groups' ? '挑选群聊' : (mode === 'users' ? '挑选联系人' : '挑选推送目标');
+    $('#picker-sub').textContent = mode === 'targets' ? '可按群或私聊挑选，支持跨 QQ 与微信；多选后一次加入' : '按名字或号码搜索，支持多选';
+    modal.hidden = false; scrim.hidden = false;
+    modal.style.transform = '';
+    void modal.offsetHeight;
+    modal.classList.add('open'); scrim.classList.add('show');
+    proRenderPickerChrome();
+    proLoadPickerItems();
+    setTimeout(() => { const i = $('#picker-search-input'); if (i) i.focus({ preventScroll: true }); }, 80);
+  }
+  function proClosePicker() {
+    const modal = $('#picker-modal'), scrim = $('#picker-scrim');
+    if (!modal || modal.hidden) return;
+    modal.classList.remove('open'); scrim.classList.remove('show');
+    const back = PRO.picker && PRO.picker.returnFocus;
+    PRO.picker = null;
+    setTimeout(() => { if (modal && !modal.classList.contains('open')) { modal.hidden = true; scrim.hidden = true; } }, 260);
+    if (back && typeof back.focus === 'function' && document.contains(back)) setTimeout(() => { try { back.focus({ preventScroll: true }); } catch {} }, 30);
+  }
+  function proPickerPlatforms() {
+    const conns = (store.data && store.data.satori && store.data.satori.connections) || [];
+    const out = [];
+    for (const c of conns) {
+      if (!(c.online || c.events_live)) continue;
+      const p = c.platform === 'wx' ? 'wechat' : (c.platform || '');
+      if (p && !out.some((x) => x.id === p)) out.push({ id: p, label: proPlatShort(p) });
+    }
+    return out;
+  }
+  function proRenderPickerChrome() {
+    const p = PRO.picker, body = $('#picker-body');
+    if (!p || !body) return;
+    const tabs = p.mode === 'users' ? [['friends', '好友/联系人'], ['recent', '最近私聊']]
+      : (p.mode === 'targets' ? [['groups', '群聊'], ['friends', '联系人/私聊'], ['recent', '最近会话']] : []);
+    const plats = proPickerPlatforms();
+    let tabsHtml = '';
+    if (tabs.length > 1) tabsHtml += '<div class="p-seg" style="margin-bottom:8px">' + tabs.map(([k, l]) =>
+      '<button type="button" class="p-seg-btn' + (p.tab === k ? ' on' : '') + '" data-action="picker-tab" data-tab="' + k + '" aria-pressed="' + (p.tab === k) + '">' + esc(l) + '</button>').join('') + '</div>';
+    if (plats.length > 1) tabsHtml += '<div class="p-seg" style="margin-bottom:8px">' +
+      '<button type="button" class="p-seg-btn' + (p.platform === '' ? ' on' : '') + '" data-action="picker-plat" data-plat="" aria-pressed="' + (p.platform === '') + '">全部平台</button>' +
+      plats.map((x) => '<button type="button" class="p-seg-btn' + (p.platform === x.id ? ' on' : '') + '" data-action="picker-plat" data-plat="' + esc(x.id) + '" aria-pressed="' + (p.platform === x.id) + '">' + esc(x.label) + '</button>').join('') + '</div>';
+    body.innerHTML = tabsHtml +
+      '<div class="help-search-wrap"><input class="input" id="picker-search-input" type="search" data-picker-search placeholder="输入群名、昵称或号码搜索（空格分隔多词）" autocomplete="off" value="' + esc(p.query) + '" aria-label="搜索可选项">' +
+      '<button type="button" class="help-clear" data-action="picker-clear-search" aria-label="清空搜索">×</button></div>' +
+      '<div id="picker-list" style="margin-top:8px"><div class="p-empty-inline">正在读取列表…</div></div>';
+  }
+  async function proLoadPickerItems() {
+    const p = PRO.picker;
+    if (!p) return;
+    const seq = ++p.seq;
+    const listBox = $('#picker-list');
+    if (listBox) listBox.innerHTML = '<div class="p-empty-inline">正在从账号拉取目录…</div>';
+    try {
+      let action = p.tab;
+      if (p.tab === 'recent') action = 'recent';
+      const qs = '?action=' + encodeURIComponent(action) + '&limit=150' +
+        (p.query.trim() ? '&query=' + encodeURIComponent(p.query.trim()) : '') +
+        (p.platform ? '&platform=' + encodeURIComponent(p.platform) : '');
+      const res = await api('/api/directory' + qs);
+      if (!PRO.picker || PRO.picker.seq !== seq) return;
+      let items = Array.isArray(res.items) ? res.items : [];
+      if (p.tab === 'recent' && p.mode === 'users') items = items.filter((it) => it.kind === 'private');
+      if (p.tab === 'recent' && p.mode === 'groups') items = items.filter((it) => it.kind === 'group');
+      p.items = items; p.note = res.note || ''; p.failed = res.failed || [];
+      proRenderPickerList();
+    } catch (e) {
+      if (!PRO.picker || PRO.picker.seq !== seq) return;
+      p.items = [];
+      if (listBox) listBox.innerHTML = '<div class="help-empty">读取失败：' + esc(e.message || e) + '<br>你仍可在输入框里手动输入号码添加。</div>';
+    }
+  }
+  function proRenderPickerList() {
+    const p = PRO.picker;
+    if (!p) return;
+    const listBox = $('#picker-list'), cnt = $('#picker-count');
+    if (!listBox) return;
+    const existing = proCurrentListForPicker(p);
+    const filtered = p.items.filter((it) => !p.query.trim() || proMatchTerms([it.name, it.nick, it.id, it.target].join(' '), p.query));
+    if (!filtered.length) {
+      listBox.innerHTML = '<div class="help-empty"><strong>没有找到匹配项</strong><p>' + esc(p.note || (p.failed.length ? ('部分接口不可用：' + p.failed[0]) : '换个名字或号码试试，也可以直接在输入框手动输入号码。')) + '</p></div>';
+    } else {
+      listBox.innerHTML = filtered.slice(0, 150).map((it) => {
+        const wv = proPickerValueForItem(it, p.targetKind);
+        const already = existing.some((x) => proLooseSameValue(x, wv, p.targetKind));
+        const selKey = p.targetKind === 'targets' ? String(it.target || wv) : wv;
+        const sel = p.sel.has(selKey);
+        const isGroup = it.kind === 'group';
+        const platTxt = proPlatShort(it.platform);
+        return '<label class="picker-item' + (sel ? ' sel' : '') + '" data-pick-sel="' + esc(selKey) + '">' +
+          '<input type="checkbox" data-picker-check="' + esc(selKey) + '"' + (sel ? ' checked' : '') + (already ? ' disabled' : '') + '>' +
+          '<div style="flex:1;min-width:0"><div class="p-t-title">' + esc(it.name || it.id) + (it.nick && it.nick !== it.name ? '（' + esc(it.nick) + '）' : '') + '</div>' +
+          '<div class="p-t-sub">' + esc(platTxt + ' · ' + (isGroup ? '群 ' : '私聊 ') + String(it.id || '').replace(/@chatroom$/i, '')) + '</div></div>' +
+          (already ? '<span class="picker-pill">已添加</span>' : '<span class="picker-pill">' + (isGroup ? '群' : '私聊') + '</span>') + '</label>';
+      }).join('') + (filtered.length > 150 ? '<div class="p-empty-inline">匹配较多，仅显示前 150 项；输入关键词缩小范围</div>' : '');
+    }
+    if (cnt) cnt.textContent = '已选 ' + p.sel.size + ' 项';
+    const okBtn = $('#picker-ok');
+    if (okBtn) okBtn.textContent = p.sel.size ? ('添加所选 (' + p.sel.size + ')') : (p.pickForKey ? '添加所选' : '添加所选');
+  }
+  async function proCommitPicker() {
+    const p = PRO.picker;
+    if (!p) return;
+    const values = Array.from(p.sel.values()).map((entry) => entry.value).filter(Boolean);
+    if (!values.length) { toast('先勾选要添加的项'); return; }
+    if (p.pickApply === 'recall') {
+      const cur = proCurrentListForPicker(p);
+      const merged = cur.slice();
+      let added = 0;
+      for (const v of values) {
+        if (!merged.some((x) => proLooseSameValue(x, v, 'targets'))) { merged.push(v); added += 1; }
+      }
+      proClosePicker();
+      if (!added) { toast('所选目标已经在去处列表里了'); return; }
+      setBusy(1);
+      try {
+        await proRecallSavePatch({ targets: merged, target: '' }, ['targets'], '');
+        toast('已添加 ' + added + ' 个去处并立即生效');
+      } catch (e) { toast('保存去处失败：' + (e.message || e), true); }
+      finally { setBusy(-1); }
+      return;
+    }
+    const draft = store.drafts[p.pkgId] && store.drafts[p.pkgId][p.feature];
+    if (!draft) { proClosePicker(); return; }
+    if (p.replaceScalarPath) {
+      const sv = String(values[0] || '').trim();
+      if (sv) proSetPath(draft, p.replaceScalarPath, sv);
+      proClosePicker();
+      proRerenderFieldWrapper(p.pkgId, p.feature, p.path);
+      proRefreshChrome();
+      return;
+    }
+    if (p.pickForKey) {
+      const map = proGetPath(draft, p.path);
+      const obj = (map && typeof map === 'object' && !Array.isArray(map)) ? map : {};
+      let added = 0;
+      for (const v of values) {
+        const k = String(v).trim();
+        if (k && !Object.prototype.hasOwnProperty.call(obj, k)) { obj[k] = {}; added += 1; }
+      }
+      proSetPath(draft, p.path, obj);
+      proClosePicker();
+      proRerenderFieldWrapper(p.pkgId, p.feature, p.path);
+      toast(added ? ('已加入 ' + added + ' 个群覆盖，保存后生效') : '所选群已在覆盖列表里');
+      return;
+    }
+    const arr = Array.isArray(proGetPath(draft, p.path)) ? proGetPath(draft, p.path).slice() : [];
+    let added = 0;
+    for (const v of values) {
+      if (!arr.some((x) => proLooseSameValue(x, v, p.targetKind))) { arr.push(v); added += 1; }
+    }
+    proSetPath(draft, p.path, arr);
+    proClosePicker();
+    proRerenderFieldWrapper(p.pkgId, p.feature, p.path);
+    toast(added ? ('已添加 ' + added + ' 项，点击保存后生效') : '这些项已经在列表里了');
+  }
+  function proRerenderFieldWrapper(pkgId, feature, path) {
+    const wrapper = document.querySelector('#sheet-body .p-field[data-path="' + CSS.escape(JSON.stringify(path)) + '"]');
+    if (!wrapper) { renderSheetPreserve(); return; }
+    const pkg = store.data.plugins.find((p) => p.id === pkgId);
+    const schema = pkg.config_schema || [];
+    let field;
+    if (path.length === 1) field = schema.find((s) => s.key === path[0]);
+    else {
+      const top = schema.find((s) => s.key === path[0]) || { key: path[0], kind: 'table', default: {}, label: path[0] };
+      field = proSubSchema(path.slice(0, -1), path[path.length - 1], proGetPath((store.drafts[pkgId] || {})[feature], path), top);
+    }
+    if (!field) { renderSheetPreserve(); return; }
+    const html = proRenderField(pkgId, feature, field, proGetPath((store.drafts[pkgId] || {})[feature], path), undefined, path);
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    const next = tmp.firstElementChild;
+    wrapper.replaceWith(next);
+    proApplyMootForSingle(next, feature, schema);
+    proScheduleTargetLabels();
+  }
+  function proApplyMootForSingle(wrap, feature, schema) {
+    if (!wrap) return;
+    let path;
+    try { path = JSON.parse(wrap.dataset.path); } catch { return; }
+    if (path.length !== 1) return;
+    const draft = store.drafts[wrap.dataset.feature] && store.drafts[wrap.dataset.feature][feature];
+    const scField = schema.find((s) => s.key === wrap.dataset.fieldKey);
+    if (!draft || !scField) return;
+    const depRes = proDepsEval(draft, scField.depends, schema);
+    wrap.classList.toggle('p-moot', !depRes.met);
+    const mslot = wrap.querySelector('[data-moot-slot]');
+    if (mslot) {
+      mslot.dataset.msig = depRes.met ? '' : depRes.reason;
+      mslot.innerHTML = depRes.met ? '' : '<div class="moot-note">当前不生效：' + esc(depRes.reason) + '</div>';
+    }
+    const inputBox = wrap.querySelector('.p-inputs');
+    if (inputBox) inputBox.querySelectorAll('input, select, textarea').forEach((inp) => { if (inp.type !== 'hidden') inp.disabled = !depRes.met; });
+    proRefreshChrome();
+  }
+
+
+  /* ==================== UI Pro：迁移页与一键向导、历史栈与未保存守卫 ==================== */
+  async function loadAmbient(silent = false) {
+    if (!silent) setBusy(1);
+    try {
+      const res = await api('/api/plugins/ambient/panel/ambient_console');
+      store.ambientData = (res && res.data !== undefined) ? res.data : res;
+      store.ambientError = '';
+      if (store.tab === 'ambient') render(true);
+    } catch (e) {
+      store.ambientError = e.message || String(e);
+      if (store.tab === 'ambient') render(true);
+    } finally { if (!silent) setBusy(-1); }
+  }
+  function proMigWiz() {
+    if (!PRO.migWiz) {
+      PRO.migWiz = { candidates: null, scanning: false, from: '', targetRoot: '', planInfo: null, planning: false, confirmText: '', stopOld: false, applying: false, result: null, rollbackConfirm: '', rollingBack: false, rollbackResult: null, error: '' };
+    }
+    return PRO.migWiz;
+  }
+  const PRO_FEAT_CN = {
+    anti_recall: '防撤回', ai_news: 'AI 资讯', ambient: '群聊搭话', autoreply: '自动回复', keyword_guard: '违禁词',
+    live_remind: '开播提醒', lurker: '潜水清理', oai: 'AI 供应商', stats: '统计与回顾', webshot: '网页截图',
+    welcome: '入群欢迎', gles: '纸单', song: '点歌', video_parse: '视频解析', echo: '回显', essence: '精华消息',
+    gif: '动图', group_title: '群标题', image_split: '图片拆分', markdown: 'Markdown 渲染', media: '媒体',
+    qqbot_forward: '合并转发', qr_scan: '二维码', recall: '消息撤回', repeater: '复读', sticker: '表情收藏',
+    wordcloud: '词云', channel_info: '频道信息', help: '帮助', history: '历史消息', scheduler: '定时任务',
+    console: '控制台', permission: '权限', migration: '迁移', stats_query: '统计查询', api_bridge: 'API 桥接',
+  };
+  function proFeatCn(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const base = s.replace(/^acumen[-_]?/i, '').replace(/[-_]\d+(\.\d+)*$/, '');
+    return PRO_FEAT_CN[s] || PRO_FEAT_CN[base] || PRO_FEAT_CN[base.replace(/-/g, '_')] || PRO_FEAT_CN[s.split(/[\/:]/).pop()] || '';
+  }
+  function renderMigrate() {
+    const m = store.migrateData || {};
+    const v = store.migrateVerify;
+    const w = proMigWiz();
+    const recordCard = (label, present, rec) => '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">' + label + '</div><div class="hint">' + (present ? '本机已执行过迁移' : '没有迁移记录（全新安装时正常）') + '</div></div><span class="chip ' + (present ? 'ok' : 'outline') + '">' + (present ? esc(rec && rec.status || '已应用') : '无记录') + '</span></div>' +
+      (present && rec ? '<div class="info-grid"><div class="info-tile"><b>计划编号</b><span>' + esc(rec.plan_id || '—') + '</span></div><div class="info-tile"><b>来源目录</b><span>' + esc(rec.from || '—') + '</span></div><div class="info-tile"><b>应用时间</b><span>' + esc(cnTime(rec.applied_at)) + '</span></div><div class="info-tile"><b>迁移前备份</b><span>' + esc(rec.pre_migration_dir || '—') + '</span></div></div>' : '') + '</div>';
+
+    let verifyHtml = '<div class="empty-inline">点击「运行核验」检查迁移记录、数据文件与数据库完整性</div>';
+    if (v) {
+      const checks = v.checks || [];
+      verifyHtml = '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">核验结果</div><div class="hint">' + esc(v.kind || '') + ' · ' + esc(v.plan_id || '') + '</div></div><span class="chip ' + (v.ok ? 'ok' : 'err') + '">' + (v.ok ? '通过' : '未通过') + '</span></div>' +
+        (v.error ? '<div class="notice err">' + esc(v.error) + '</div>' : '') +
+        (checks.length ? '<div class="check-list">' + checks.map((c) => '<div class="check-item"><span class="' + (c.ok ? 'ok' : 'bad') + '">' + (c.ok ? '✓' : '✗') + '</span><b>' + esc(c.name) + '</b><span>' + esc(c.detail || '') + '</span></div>').join('') + '</div>' : '') + '</div>';
+    }
+
+    /* 一键迁移向导 HTML */
+    let candHtml = '';
+    if (w.candidates !== null) {
+      candHtml = w.candidates.length ? '<div class="kv-list" style="margin-top:10px">' + w.candidates.map((c) =>
+        '<div class="kv-row" style="grid-template-columns:1fr;gap:6px"><div><b>' + esc(c.label || c.path) + '</b> <span class="hint-inline">' + esc(c.db_size_mb) + ' MB · ' + (c.running ? '正在运行' : '已停止') + '</span>' +
+        '<div class="p-t-sub">' + esc(c.path) + '</div></div><div class="card-actions" style="margin:0">' +
+        (c.is_current ? '<span class="chip outline">当前正在运行的实例</span>' : '<button type="button" class="tonal-btn primary" data-action="mig-choose" data-path="' + esc(c.path) + '" style="min-height:44px">选它并预检</button>') +
+        '</div></div>').join('') + '</div>'
+        : '<div class="p-empty-inline" style="margin-top:8px">默认位置没找到旧实例；可在下方手动填入旧实例目录。</div>';
+    }
+    const wizardScanCard = '<div class="card" style="margin-top:12px;border:1px solid color-mix(in srgb, var(--md-primary) 28%, transparent)">' +
+      '<div class="switch-row" style="padding-top:0"><div><div class="label" style="font-size:1rem">一键迁移向导（自动识别旧实例）</div>' +
+      '<div class="hint">把以前的旧机器人（旧单体版或上一代插件版）的配置、密钥、插件数据与历史消息搬到新目录，自动预检、迁移、核验和回退。</div></div>' +
+      '<button type="button" class="tonal-btn" data-action="mig-scan" style="min-height:44px"' + (w.scanning ? ' disabled' : '') + '>' + (w.scanning ? '正在扫描…' : '扫描本机旧实例') + '</button></div>' +
+      candHtml +
+      '<div class="p-field" style="margin-top:10px"><div class="p-mini-lab">第 1 步：旧实例目录</div><div class="p-add-row"><input class="input" type="text" data-mig-from value="' + esc(w.from) + '" placeholder="例如 /data/data/com.termux/files/home/dev/acumen2" aria-label="旧实例目录"><button type="button" class="tonal-btn primary" data-action="mig-plan" style="min-height:44px"' + (w.planning ? ' disabled' : '') + '>' + (w.planning ? '预检中…' : '生成大白话预检') + '</button></div></div>' +
+      '<div class="p-field"><div class="p-mini-lab">新实例放哪个新目录（可选，不与旧目录相同）</div><input class="input" type="text" data-mig-target value="' + esc(w.targetRoot) + '" placeholder="留空默认放在 ~/acumen-v3-new（建议预检前指定新空目录）" aria-label="新实例目标目录"></div>';
+
+    let planHtml = '';
+    if (w.planInfo) {
+      const pl = w.planInfo.plan || {};
+      const feats = Array.isArray(pl.features) ? pl.features : [];
+      const migr = feats.filter((f) => (f.status || 'migrated') === 'migrated');
+      const builtin = feats.filter((f) => f.status === 'builtin');
+      const other = feats.filter((f) => !['migrated', 'builtin'].includes(f.status || 'migrated'));
+      const ds = Array.isArray(pl.data_summary) ? pl.data_summary : [];
+      const dbCounts = pl.db_counts || (pl.db && typeof pl.db === 'object' ? pl.db : null);
+      const dbMsgs = dbCounts && (dbCounts.messages !== undefined ? dbCounts.messages : (dbCounts.rows !== undefined ? dbCounts.rows : null));
+      const warns = [].concat(Array.isArray(pl.warnings) ? pl.warnings : []);
+      const missPkgs = Array.isArray(pl.v2_packages_missing) ? pl.v2_packages_missing : [];
+      const conflicts = w.planInfo.conflicts || pl.conflicts || [];
+      const featName = (f) => { const raw = f.id || f.feature || f.name || f.package || ''; return proFeatCn(raw) || ('旧插件 ' + raw); };
+      const bullets = [];
+      bullets.push('读取旧配置并备份：账号连接、口令、指令前缀、黑白名单与功能开关全部保留（口令不显示明文）');
+      if (migr.length || (!feats.length && pl.plugins)) bullets.push('迁移插件配置：' + (migr.length ? migr.length + ' 个插件功能（' + migr.slice(0, 8).map((f) => featName(f)).join('、') + (migr.length > 8 ? ' 等' : '') + '）' : '按原配置合并迁移'));
+      if (builtin.length) bullets.push('已内置进宿主/控制台、无需再装的模块 ' + builtin.length + ' 个：' + builtin.slice(0, 8).map((f) => featName(f)).join('、') + (builtin.length > 8 ? ' 等' : ''));
+      if (ds.length) bullets.push('复制插件数据 ' + ds.length + ' 份（' + ds.slice(0, 5).map((d) => (proFeatCn(d.name) || d.name || '数据') + ' ' + fmtSize(d.bytes || 0)).join('、') + (ds.length > 5 ? ' 等' : '') + '）');
+      if (dbMsgs !== null && dbMsgs !== undefined) bullets.push('迁移历史消息数据库（约 ' + Number(dbMsgs).toLocaleString('zh-CN') + ' 条消息记录）');
+      bullets.push('私聊推送目标会自动区分 QQ 与微信，避免把私聊内容误发到群聊');
+      if (pl.space_available) bullets.push('磁盘空间检查：预计需要 ' + fmtSize(pl.space_required || 0) + '，当前可用 ' + fmtSize(pl.space_available));
+      const flHtml = feats.length ? '<details class="sheet-more" style="margin-top:10px"><summary>查看逐项迁移明细（' + feats.length + ' 项）</summary><div class="kv-list" style="margin-top:8px;max-height:240px;overflow-y:auto">' +
+        feats.slice(0, 60).map((f) => '<div class="kv-row"><div class="kv-key">' + esc(featName(f)) + '</div><div class="kv-val">' + (f.old_enabled !== undefined ? ('原' + (f.old_enabled ? '开启' : '停用') + ' · ') : '') + esc((f.notes && f.notes[0]) || (f.status === 'migrated' ? '自动映射到新配置' : f.status === 'builtin' ? '已内化为宿主/控制台能力' : f.status || '')) + '</div></div>').join('') + '</div></details>' : '';
+      planHtml = '<div class="cfg-sec" id="mig-plan"><div class="p-sec-head"><div><h3>大白话预检结果</h3><div class="sub">来源：' + esc(w.planInfo.from) + '<br>目标新目录：' + esc(w.planInfo.target_root) + '</div></div></div>' +
+        '<ul class="list-plain">' + bullets.map((b) => '<li style="font-size:.8125rem;line-height:1.5"><span aria-hidden="true" style="color:var(--md-primary);font-weight:800;margin-right:4px">✓</span>' + esc(b) + '</li>').join('') + '</ul>' + flHtml +
+        (warns.length ? '<div class="p-inline-warn" style="color:var(--md-on-surface-variant)">⚠ 需要注意/缺失（' + warns.length + '）：' + warns.slice(0, 4).map((x) => esc(typeof x === 'string' ? x : (x.message || x.reason || '需核对'))).join('；') + '</div>' : '') +
+        (missPkgs.length ? '<div class="hint-inline" style="margin-top:6px">⚠ 另有 ' + missPkgs.length + ' 个旧插件包本地尚未缓存，联网后可到「可获取 / 更新」一键补装。<details class="desc-more"><summary>查看缺失的插件</summary><p>' + esc(missPkgs.map((x) => proFeatCn(String(x)) || String(x)).join('、')) + '</p></details></div>' : '') +
+        (other.length ? '<div class="p-inline-warn" style="color:var(--md-on-surface-variant)">⚠ 需人工确认的功能 ' + other.length + ' 个：' + other.slice(0, 6).map((f) => esc(featName(f))).join('、') + '</div>' : '') +
+        (conflicts.length ? '<div class="p-inline-warn">冲突提醒（' + conflicts.length + '，处理后再迁移）：' + conflicts.slice(0, 5).map((x) => esc(typeof x === 'string' ? x : (x.reason || x.path || JSON.stringify(x)))).join('；') + '</div>' : '') +
+        '<div class="hint-inline" style="margin-top:8px">为保护正在运行的机器人，网页向导把数据搬进一个<strong>新目录</strong>并做核验，不会原地覆盖当前运行实例。核验通过后按下方指引切换服务即可。</div>' +
+        '<div class="p-field" style="margin-top:10px"><label class="switch-row" style="padding:6px 0"><span>迁移前自动停止旧实例进程</span><input type="checkbox" data-mig-stop-old' + (w.stopOld ? ' checked' : '') + ' style="width:22px;height:22px;accent-color:var(--md-primary)"></label></div>' +
+        '<div class="p-field"><div class="p-mini-lab">输入「开始迁移」四个字确认执行</div><div class="p-add-row"><input class="input" type="text" data-mig-confirm value="' + esc(w.confirmText) + '" placeholder="开始迁移" autocomplete="off" aria-label="输入开始迁移确认">' +
+        '<button type="button" class="tonal-btn primary" data-action="mig-apply" style="min-height:44px"' + (w.applying ? ' disabled' : '') + '>' + (w.applying ? '正在迁移并核验…' : '开始迁移并核验') + '</button></div></div></div>';
+    }
+    let resultHtml = '';
+    if (w.result) {
+      const r = w.result, ver = r.verify || {};
+      const checks = ver.checks || [];
+      const troot = (w.planInfo && w.planInfo.target_root) || w.targetRoot || '';
+      const switchCmd = troot ? ('ACUMEN_HOME=' + troot + ' acumen restart\nACUMEN_HOME=' + troot + ' acumen console') : '';
+      resultHtml = '<div class="card" style="margin-top:10px"><div class="switch-row" style="padding-top:0"><div><div class="label">一键迁移执行结果</div><div class="hint">' + (ver.ok ? '迁移完成，自动核验全部通过' : '迁移已写入，核验未全部通过（可在下方一键回滚）') + '</div></div><span class="chip ' + (ver.ok ? 'ok' : 'err') + '">' + (ver.ok ? '通过' : '未通过') + '</span></div>' +
+        (checks.length ? '<div class="check-list" style="margin-top:8px">' + checks.map((c) => '<div class="check-item"><span class="' + (c.ok ? 'ok' : 'bad') + '">' + (c.ok ? '✓' : '✗') + '</span><b>' + esc(c.name) + '</b><span>' + esc(c.detail || '') + '</span></div>').join('') + '</div>' : '') +
+        (switchCmd ? '<div class="sheet-section-title"><span>确认无误后切换新实例（复制到 Termux 执行）</span><button type="button" class="mini-btn" data-action="pro-copy" data-copy="' + esc(switchCmd) + '" style="min-height:44px">复制命令</button></div><pre class="code-block">' + esc(switchCmd) + '</pre>' : '') + '</div>';
+    }
+
+    const rollbackHtml = (w.planInfo || w.result) ? '<div class="card" style="margin-top:10px"><div class="label">一键回滚这次迁移</div><div class="hint" style="margin-bottom:8px">把新目录恢复到迁移前备份状态；不会动旧实例的原数据。输入「确认回滚」后执行。</div>' +
+      '<div class="p-add-row"><input class="input" type="text" data-mig-rb-confirm value="' + esc(w.rollbackConfirm) + '" placeholder="确认回滚" aria-label="确认回滚文本"><button type="button" class="tonal-btn danger" data-action="mig-rollback" style="min-height:44px"' + (w.rollingBack ? ' disabled' : '') + '>' + (w.rollingBack ? '回滚中…' : '一键回滚') + '</button></div>' +
+      (w.rollbackResult ? '<div class="hint-inline" style="margin-top:8px">回滚已完成：' + esc(w.rollbackResult.message || '已恢复迁移前状态') + '</div>' : '') + '</div>' : '';
+
+    const wizardHtml = wizardScanCard + planHtml + resultHtml + rollbackHtml;
+
+    const cmd = 'acumen migrate --from ~/旧实例目录 --dry-run\nacumen migrate --from ~/旧实例目录 --auto\nacumen migrate --verify\nacumen migrate --rollback';
+    return '<div class="page" style="padding-bottom:calc(var(--zw-nav-h) + 24px)"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">迁移与核验</div>' +
+      '<div class="hint">一键迁移旧实例到当前版本；也可查看历史迁移记录并运行只读核验</div></div>' +
+      '<div class="card-actions" style="margin:0"><button type="button" class="mini-btn" data-action="migrate-refresh">读取状态</button><button type="button" class="mini-btn primary" data-action="migrate-verify">运行核验</button></div></div>' +
+      (store.migrateError ? '<div class="notice err">' + esc(store.migrateError) + '</div>' : '') + wizardHtml +
+      '<p class="hint-inline" style="margin-top:14px">当前迁移记录状态：上一代记录 ' + (m.v2_present ? '有' : '无') + ' · 早期单体记录 ' + (m.v1_present ? '有' : '无') + '</p></div>' +
+      '<div class="grid" style="margin-top:12px">' + recordCard('上一代插件版迁移', m.v2_present, m.v2) + recordCard('早期单体版迁移', m.v1_present, m.v1) + '</div>' +
+      '<div class="section-head"><h2>核验</h2></div>' + verifyHtml +
+      '<div class="section-head"><h2>命令行操作</h2><div class="section-actions"><button type="button" class="mini-btn" data-action="copy-id" data-copy-id="migrate-cmd">复制命令</button></div></div><div class="card"><pre class="code-block" id="migrate-cmd">' + esc(cmd) + '</pre><p class="hint-inline" style="margin:10px 0 0">推荐日常用「acumen migrate --from &lt;旧目录&gt; --auto」：自动预检、迁移、核验，核验失败自动回滚（需实例停止）。也可加 --dry-run 只看不搬。</p></div></div>';
+  }
+
+  /* ---------- 历史栈同步与弹层关闭守卫 ---------- */
+  function proSyncUrl(extra = {}, push = false) {
+    if (!history || !history.pushState) return;
+    try {
+      const u = new URL(location.href);
+      u.searchParams.delete('t');
+      const s = store.sheet;
+      if (s && s.type === 'help') {
+        u.searchParams.delete('plugin'); u.searchParams.delete('panel');
+        u.searchParams.set('view', 'help');
+      } else if (s && s.type === 'plugin') {
+        u.searchParams.delete('view'); u.searchParams.delete('panel');
+        u.searchParams.set('plugin', s.id);
+      } else if (s && s.type === 'panel') {
+        u.searchParams.delete('view');
+        u.searchParams.set('plugin', s.pkgId);
+        u.searchParams.set('panel', s.panelId);
+      } else {
+        u.searchParams.delete('view'); u.searchParams.delete('plugin'); u.searchParams.delete('panel');
+        const t = extra.tab || store.tab || 'installed';
+        if (t && t !== 'installed') u.searchParams.set('tab', t); else u.searchParams.delete('tab');
+      }
+      const url = u.pathname + (u.search ? u.search : '') + u.hash;
+      if (url === location.pathname + location.search + location.hash) push = false;
+      const st = Object.assign({ acu: true }, extra);
+      if (s) st.acuSheet = true;
+      if (push) history.pushState(st, '', url); else history.replaceState(st, '', url);
+    } catch {}
+  }
+  function proParseUrlState() {
+    const p = new URLSearchParams(location.search);
+    const tabRaw = p.get('tab');
+    const tab = TAB_IDS.includes(tabRaw) ? tabRaw : 'installed';
+    const plugin = (p.get('plugin') || '').trim();
+    const panel = (p.get('panel') || '').trim();
+    const view = p.get('view');
+    return { tab, plugin, panel, help: view === 'help' };
+  }
+  async function proApplyUrlState(opts = {}) {
+    const target = proParseUrlState();
+    PRO.fromPop = true;
+    try {
+      if (target.help) {
+        if (!store.sheet || store.sheet.type !== 'help') await openHelp({ fromPop: true });
+      } else if (target.plugin && target.panel) {
+        if (!store.sheet || store.sheet.type !== 'panel' || store.sheet.pkgId !== target.plugin || store.sheet.panelId !== target.panel) {
+          openPanel(target.plugin, target.panel, { fromPop: true });
+        }
+      } else if (target.plugin) {
+        if (!store.sheet || store.sheet.type !== 'plugin' || store.sheet.id !== target.plugin) {
+          openPlugin(target.plugin, false, { fromPop: true });
+        }
+      } else {
+        if (store.sheet) proCloseSheetNow(true);
+        if (store.tab !== target.tab) await enterTab(target.tab, { fromPop: true });
+      }
+    } finally { PRO.fromPop = false; }
+  }
+  function proCloseSheetNow(skipHistory = false) {
+    const sheet = $('#sheet'), scrim = $('#scrim');
+    if (!sheet) return;
+    sheet.classList.remove('open');
+    scrim.classList.remove('show');
+    sheet.classList.remove('sheet-wide');
+    store.sheet = null;
+    const bar = $('#sheet-savebar'); if (bar) bar.hidden = true;
+    const back = store.focusReturn; store.focusReturn = null;
+    setTimeout(() => { if (!sheet.classList.contains('open')) { sheet.hidden = true; scrim.hidden = true; } }, 320);
+    if (back && typeof back.focus === 'function' && document.contains(back)) setTimeout(() => { try { back.focus({ preventScroll: true }); scrollTo(0, window.scrollY); } catch {} }, 0);
+    if (!skipHistory) {
+      proSyncUrl({}, false);
+    }
+  }
+  function proDiscardDraftsForPlugin(pkgId) {
+    if (!pkgId || !store.data) return;
+    const pkg = store.data.plugins.find((p) => p.id === pkgId);
+    if (!pkg) return;
+    for (const f of pkg.features || []) proDiscardDraftForFeature(pkg, f.id);
+  }
+  function hideSheet(forceOrEvent = false) {
+    const force = forceOrEvent === true;
+    if (!store.sheet) return;
+    if (!force && !PRO.fromPop && proSheetDirty()) {
+      const pkg = store.data && store.data.plugins.find((p) => p.id === store.sheet.id);
+      let summaryHtml = '';
+      if (pkg) {
+        const info = proSheetDirtyKeys(pkg.id);
+        const firstF = Object.keys(info.byFeature)[0];
+        if (firstF) summaryHtml = proDiffSummaryHtml(pkg, firstF).html.slice(0, 20000);
+      }
+      confirmDialog({ title: '有未保存的修改', body: '当前设置改动还没有保存。可以保存后关闭，或放弃本次修改。', summaryHtml, confirmLabel: '放弃修改', cancelLabel: '继续编辑', extraLabel: '保存并关闭', danger: true }).then(async (choice) => {
+        if (choice === 'extra') {
+          setBusy(1);
+          try {
+            const fpkg = store.data && store.data.plugins.find((p) => p.id === store.sheet.id);
+            if (fpkg) {
+              const fids = Object.keys(proSheetDirtyKeys(fpkg.id).byFeature);
+              if (fids.length) await proSaveFeatures(fpkg, fids);
+            }
+            if (!proSheetDirty()) proCloseSheetNow(false);
+          } finally { setBusy(-1); }
+          return;
+        }
+        if (choice) {
+          if (store.sheet && store.sheet.type === 'plugin') proDiscardDraftsForPlugin(store.sheet.id);
+          proCloseSheetNow(false);
+        }
+      });
+      return;
+    }
+    proCloseSheetNow(false);
+  }
+
+  async function enterTab(tab, opts = {}) {
+    if (!TAB_IDS.includes(tab)) return;
+    const prevTab = store.tab;
+    if (store.sheet && !opts.keepSheet) {
+      if (!opts.force && !PRO.fromPop && proSheetDirty()) {
+        const ok = await confirmDialog({ title: '放弃未保存的设置修改？', body: '切换到其他页面前，当前插件有未保存的修改。', confirmLabel: '放弃并切换', cancelLabel: '留在当前页', danger: true });
+        if (!ok) return;
+        proDiscardDraftsForPlugin(store.sheet.id);
+      }
+      proCloseSheetNow(true);
+    }
+    if (!opts.force && tab !== prevTab && !store.sheet && typeof settingsDirty === 'function' && settingsDirty()) {
+      const ok = await confirmDialog({ title: '放弃系统设置改动？', body: '系统设置页面有尚未保存的修改。', confirmLabel: '放弃并离开', cancelLabel: '继续编辑', danger: true });
+      if (!ok) return;
+      if (typeof buildSettingsForm === 'function') buildSettingsForm();
+    }
+    store.tab = tab;
+    closeDrawer(false);
+    if (tab !== 'logs') closeLogStream();
+    updateDrawerActive();
+    render(true);
+    if (!opts.fromPop) proSyncUrl({ tab }, prevTab !== tab);
+    try {
+      if (tab === 'recovery') { await loadRecoveryData(); if (store.tab === tab) render(true); }
+      else if (tab === 'jobs') { await loadJobsData(); if (store.tab === tab) render(true); }
+      else if (tab === 'settings') await loadSettings();
+      else if (tab === 'logs') { await loadLogs(); if (store.logFollow) openLogStream(); }
+      else if (tab === 'audit') await loadAudit();
+      else if (tab === 'migrate') await loadMigrate(false);
+      else if (tab === 'backups') await loadBackups();
+      else if (tab === 'ambient') await loadAmbient(false);
+      else if (tab === 'oai') await loadOai(false);
+    } catch (e) { toast(e.message || String(e), true); }
+  }
+  function proOnPopState(ev) {
+    if (PRO.expectPopClose) {
+      PRO.expectPopClose = false;
+      // 关闭按钮已经关好弹层，这里只需确保背景页签与 URL 一致
+      const st = proParseUrlState();
+      if (!st.help && !st.plugin && store.tab !== st.tab) enterTab(st.tab, { fromPop: true });
+      return;
+    }
+    if (store.sheet && proSheetDirty()) {
+      // 先把 URL 推回当前弹层，避免后退键绕过未保存提示
+      proSyncUrl({}, true);
+      confirmDialog({ title: '放弃未保存的修改并返回？', body: '当前插件还有未保存的修改。', confirmLabel: '放弃并返回', cancelLabel: '继续编辑', danger: true }).then((ok) => {
+        if (ok) {
+          if (store.sheet && store.sheet.type === 'plugin') proDiscardDraftsForPlugin(store.sheet.id);
+          proCloseSheetNow(true);
+          proSyncUrl({}, false);
+        }
+      });
+      return;
+    }
+    proApplyUrlState({ fromPop: true });
+  }
+
+  async function proWizardScan() {
+    const w = proMigWiz();
+    w.scanning = true; w.error = ''; render(true);
+    try {
+      const res = await api('/api/migrate/scan', { method: 'POST', body: {} });
+      w.candidates = res.candidates || [];
+    } catch (e) { w.error = e.message || String(e); toast('扫描失败：' + w.error, true); }
+    finally { w.scanning = false; if (store.tab === 'migrate') render(true); }
+  }
+  async function proWizardPlan(fromPath) {
+    const w = proMigWiz();
+    const from = (fromPath || w.from || '').trim();
+    if (!from) { toast('请先选择或填写旧实例目录', true); return; }
+    w.from = from; w.planning = true; w.result = null; w.confirmText = ''; render(true);
+    try {
+      const body = { from };
+      if (w.targetRoot.trim()) body.target_root = w.targetRoot.trim();
+      const res = await api('/api/migrate/plan', { method: 'POST', body });
+      w.planInfo = res;
+      w.targetRoot = res.target_root || w.targetRoot;
+      toast('预检完成，请核对下方清单');
+    } catch (e) {
+      w.planInfo = null;
+      toast('预检失败：' + (e.message || e), true);
+    } finally {
+      w.planning = false;
+      if (store.tab === 'migrate') {
+        render(true);
+        if (w.planInfo) setTimeout(() => {
+          const el = document.getElementById('mig-plan');
+          if (el) el.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        }, 90);
+      }
+    }
+  }
+  async function proWizardApply() {
+    const w = proMigWiz();
+    if (!w.planInfo || !w.planInfo.plan_id) { toast('请先生成预检', true); return; }
+    if (w.confirmText.trim() !== '开始迁移') { toast('请在输入框输入「开始迁移」四个字确认', true); const i = document.querySelector('[data-mig-confirm]'); if (i) i.focus(); return; }
+    w.applying = true; w.result = null; render(true);
+    try {
+      const res = await api('/api/migrate/apply', {
+        method: 'POST',
+        body: { target_root: w.planInfo.target_root, plan_id: w.planInfo.plan_id, confirm: '开始迁移', stop_old: !!w.stopOld },
+      });
+      w.result = res;
+      toast(res.verify && res.verify.ok ? '迁移完成且核验通过' : '迁移完成，但部分核验未通过，请查看结果', !(res.verify && res.verify.ok));
+    } catch (e) {
+      toast('迁移未执行：' + (e.message || e), true);
+    } finally { w.applying = false; if (store.tab === 'migrate') render(true); }
+  }
+  async function proWizardRollback() {
+    const w = proMigWiz();
+    if (w.rollbackConfirm.trim() !== '确认回滚') { toast('请先在输入框输入「确认回滚」', true); return; }
+    const troot = (w.planInfo && w.planInfo.target_root) || w.targetRoot;
+    if (!troot) { toast('缺少要回滚的新目录路径', true); return; }
+    w.rollingBack = true; render(true);
+    try {
+      const res = await api('/api/migrate/rollback', { method: 'POST', body: { target_root: troot, confirm: '确认回滚' } });
+      w.rollbackResult = { message: (res.rollback && (res.rollback.status || res.rollback.message)) || '已回滚到迁移前状态' };
+      w.result = null;
+      toast('已回滚到迁移前状态');
+    } catch (e) { toast('回滚失败：' + (e.message || e), true); }
+    finally { w.rollingBack = false; if (store.tab === 'migrate') render(true); }
+  }
+
+
+  /* ==================== UI Pro：事件总线与启动初始化 ==================== */
+  function proCtxFromWrapper(wrapper) {
+    if (!store.sheet || store.sheet.type !== 'plugin' || !wrapper) return null;
+    const pkgId = store.sheet.id, feature = wrapper.dataset.feature || (wrapper.dataset.path ? (JSON.parse(wrapper.dataset.path), null) : null) || wrapper.dataset.feature;
+    const feat = wrapper.dataset.feature || (store.data.plugins.find((p) => p.id === pkgId)?.features?.[0]?.id);
+    let path = null;
+    try { path = JSON.parse(wrapper.dataset.path); } catch {}
+    const draft = store.drafts[pkgId] && store.drafts[pkgId][feat];
+    return { pkgId, feature: feat, path, draft, wrapper };
+  }
+
+  document.addEventListener('click', async (e) => {
+    const tAct = e.target.closest && e.target.closest('[data-toast-act]');
+    if (tAct) {
+      e.preventDefault(); e.stopPropagation();
+      const fn = PRO.toastAction;
+      proToastDismiss();
+      if (fn) { try { await fn(); } catch (err) { toast('撤销失败：' + (err.message || err), true); } }
+      return;
+    }
+    const cmdHit = e.target.closest && e.target.closest('.cmd-top');
+    if (cmdHit && !e.target.closest('button, a, input, select, textarea, summary')) {
+      e.preventDefault();
+      const cmdItem = cmdHit.closest('[data-cmd-copy]');
+      if (cmdItem) proCopyText(cmdItem.dataset.cmdCopy || '');
+      return;
+    }
+    const el = e.target.closest && e.target.closest('[data-action]');
+    if (!el) return;
+    const action = el.dataset.action;
+    const BASE_OVERRIDE_ACTIONS = new Set(['save-config', 'reload-config', 'reset-config', 'panel-run', 'panel-run-with-params', 'panel-confirm', 'panel-cancel-confirm', 'remove-plugin']);
+    const PRO_ACTIONS = new Set([
+      'pro-copy', 'help-cat', 'help-clear-q', 'help-toggle-all', 'help-pick-plugin', 'help-reset-filters', 'sheet-jump',
+      'go-ambient', 'go-oai', 'pro-enum-pick', 'pro-toggle-choice', 'pro-list-add', 'pro-list-del', 'pro-target-add',
+      'pro-add-self-target', 'pro-time-add', 'pro-validate-targets', 'pro-field-reset', 'pro-eye', 'pro-insert-var',
+      'pro-rule-add', 'pro-obj-add', 'pro-obj-del', 'pro-lr-target-add', 'pro-lr-st-add', 'pro-lr-st-del', 'pro-lr-pick-group',
+      'pro-kv-add', 'pro-kv-del', 'pro-subkey-add', 'open-picker', 'picker-tab', 'picker-plat', 'picker-clear-search',
+      'mig-scan', 'mig-choose', 'mig-plan', 'mig-apply', 'mig-rollback',
+      'recall-remove-target', 'recall-add-self-target', 'recall-add-manual-target', 'pro-validate-recall-dests',
+    ]);
+    if (!BASE_OVERRIDE_ACTIONS.has(action) && !PRO_ACTIONS.has(action)) return;
+    e.preventDefault(); e.stopPropagation();
+    try {
+      if (action === 'pro-copy') { proCopyText(el.dataset.copy || '', el); return; }
+      if (action === 'save-config') {
+        if (!store.sheet || store.sheet.type !== 'plugin') return;
+        const pkg = store.data.plugins.find((p) => p.id === store.sheet.id);
+        if (!pkg) return;
+        let fids = [el.dataset.feature].filter(Boolean);
+        if (el.dataset.saveAllDirty === '1') {
+          const info = proSheetDirtyKeys(pkg.id);
+          fids = Object.keys(info.byFeature);
+        }
+        if (!fids.length) fids = (pkg.features || []).map((f) => f.id);
+        await proSaveFeatures(pkg, fids, { force: true });
+        return;
+      }
+      if (action === 'reload-config') {
+        const s = store.sheet, pkg = s && store.data.plugins.find((p) => p.id === s.id);
+        if (!pkg) return;
+        const feature = el.dataset.feature;
+        if (el.dataset.saveAllDirty === '1') proDiscardDraftsForPlugin(pkg.id);
+        else proDiscardDraftForFeature(pkg, feature);
+        renderSheetPreserve();
+        toast('已撤销未保存修改');
+        return;
+      }
+      if (action === 'reset-config') {
+        const s = store.sheet, pkg = s && store.data.plugins.find((p) => p.id === s.id);
+        const feature = el.dataset.feature;
+        if (!pkg || !feature) return;
+        const ok = await confirmDialog({ title: '恢复默认字段？', body: '把表单中的字段恢复为默认值（点保存后生效），未在表单建模的其他键保留。', confirmLabel: '恢复默认' });
+        if (!ok) return;
+        const schema = pkg.config_schema || [];
+        const known = new Set(schema.map((f) => f.key));
+        const prev = store.drafts[pkg.id][feature] || {};
+        const next = {};
+        for (const k of Object.keys(prev)) if (!known.has(k)) next[k] = proClone(prev[k]);
+        for (const field of schema) {
+          let def = field.default;
+          if (def === undefined || def === null) def = field.kind === 'bool' ? false : field.kind === 'int' || field.kind === 'float' ? 0 : field.kind === 'list' ? [] : field.kind === 'table' ? {} : '';
+          next[field.key] = proClone(def);
+        }
+        store.drafts[pkg.id][feature] = next;
+        const prefix = pkg.id + ':' + feature + ':';
+        for (const k of Object.keys(store.fieldErrors || {})) if (k.startsWith(prefix)) delete store.fieldErrors[k];
+        renderSheetPreserve();
+        toast('已载入默认字段，保存后生效');
+        return;
+      }
+      if (action === 'panel-run') { await proTriggerPanelAction(el.dataset.panelAction); return; }
+      if (action === 'panel-run-with-params') {
+        const aid = el.dataset.panelAction;
+        const params = {};
+        document.querySelectorAll('#sheet-body [data-act-param][data-for-act="' + CSS.escape(aid) + '"]').forEach((inp) => { params[inp.dataset.actParam] = inp.value; });
+        await proTriggerPanelAction(aid, params);
+        return;
+      }
+      if (action === 'panel-cancel-confirm') {
+        if (store.sheet && store.sheet.type === 'panel') { store.sheet.pendingAction = null; renderSheet(); }
+        return;
+      }
+      if (action === 'panel-confirm') { await proTriggerPanelAction(el.dataset.panelAction); return; }
+      if (action === 'remove-plugin') {
+        const id = el.dataset.id;
+        if (!(await confirmDialog({ title: '卸载插件？', body: '将移除插件代码并停用其全部功能；配置与数据默认保留，之后可从「可获取」重新安装。', confirmLabel: '卸载', danger: true }))) return;
+        setBusy(1);
+        try {
+          await api('/api/plugins/' + encodeURIComponent(id) + '/remove', { method: 'POST', body: {} });
+          hideSheet(true);
+          proDiscardDraftsForPlugin(id);
+          toast('已卸载，数据与配置已保留');
+          await refresh(true);
+        } finally { setBusy(-1); }
+        return;
+      }
+
+      // ---- 以下都是本模块新增的 action ----
+      if (action === 'help-cat') {
+        store.helpCat = el.dataset.cat || 'all';
+        document.querySelectorAll('.help-cat[data-action="help-cat"]').forEach((b) => {
+          const on = (b.dataset.cat || 'all') === store.helpCat;
+          b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+        });
+        const j = document.querySelector('[data-help-jump]'); if (j && store.helpCat !== 'all') { store.helpPlugin = 'all'; j.value = 'all'; }
+        proRenderHelpResultsDom();
+        const bEl = $('#sheet-body'); if (bEl) bEl.scrollTop = 0;
+        return;
+      }
+      if (action === 'help-clear-q') {
+        store.helpQuery = '';
+        const inp = $('#help-search-input'); if (inp) { inp.value = ''; inp.focus({ preventScroll: true }); }
+        proRenderHelpResultsDom();
+        return;
+      }
+      if (action === 'help-toggle-all') {
+        store.helpAll = !store.helpAll;
+        setBusy(1);
+        try {
+          store.help = await api('/api/help' + (store.helpAll ? '?all=1' : ''));
+          renderSheet();
+          const btn = document.querySelector('[data-action="help-toggle-all"]');
+          if (btn) btn.focus({ preventScroll: true });
+        } catch (err) { toast('读取帮助失败：' + (err.message || err), true); }
+        finally { setBusy(-1); }
+        return;
+      }
+      if (action === 'help-pick-plugin') {
+        store.helpPlugin = el.dataset.pid || 'all';
+        const j = document.querySelector('[data-help-jump]'); if (j) j.value = store.helpPlugin;
+        proRenderHelpResultsDom();
+        const bEl = $('#sheet-body'); if (bEl) bEl.scrollTop = 0;
+        return;
+      }
+      if (action === 'help-reset-filters') {
+        store.helpQuery = ''; store.helpCat = 'all'; store.helpPlugin = 'all';
+        renderSheet();
+        const inp = $('#help-search-input'); if (inp) inp.focus({ preventScroll: true });
+        return;
+      }
+      if (action === 'sheet-jump') {
+        const body = $('#sheet-body'), target = document.getElementById(el.dataset.target || '');
+        if (body && target) {
+          const top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 66;
+          body.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        }
+        document.querySelectorAll('.cfg-nav .cfg-nav-btn').forEach((b) => b.classList.toggle('active', b === el));
+        return;
+      }
+      if (action === 'go-ambient') { hideSheet(true); await enterTab('ambient', { force: true }); return; }
+      if (action === 'go-oai') { hideSheet(true); await enterTab('oai', { force: true }); return; }
+
+      const wrapper = el.closest('.p-field[data-path]');
+      const ctx = wrapper ? proCtxFromWrapper(wrapper) : null;
+      if (action === 'pro-enum-pick' && ctx) {
+        proSetPath(ctx.draft, ctx.path, el.dataset.val);
+        const val = el.dataset.val;
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        const nw = document.querySelector('#sheet-body .p-field[data-path="' + CSS.escape(JSON.stringify(ctx.path)) + '"] [data-val="' + CSS.escape(val) + '"]');
+        if (nw) nw.focus({ preventScroll: true });
+        return;
+      }
+      if (action === 'pro-toggle-choice' && ctx) {
+        const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice().map(String) : [];
+        const v = String(el.dataset.val || '');
+        const next = arr.includes(v) ? arr.filter((x) => x !== v) : arr.concat([v]);
+        proSetPath(ctx.draft, ctx.path, next);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        return;
+      }
+      if (action === 'pro-list-add' && ctx) {
+        const inp = wrapper.querySelector('[data-add-input]');
+        const raw = inp ? inp.value : '';
+        const parts = raw.split(/[\s,，、;；]+/).map((x) => x.trim()).filter(Boolean);
+        if (!parts.length) { if (inp) inp.focus(); return; }
+        const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice() : [];
+        const added = proListPushUniq(arr, parts);
+        proSetPath(ctx.draft, ctx.path, arr);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        const nw = document.querySelector('#sheet-body .p-field[data-path="' + CSS.escape(JSON.stringify(ctx.path)) + '"] [data-add-input]');
+        if (nw) nw.focus({ preventScroll: true });
+        toast(added ? ('已添加 ' + added + ' 项') : '这些内容已经在列表里了');
+        return;
+      }
+      if (action === 'pro-list-del' && ctx) {
+        const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice() : [];
+        const idx = Number(el.dataset.idx);
+        if (idx >= 0 && idx < arr.length) arr.splice(idx, 1);
+        proSetPath(ctx.draft, ctx.path, arr);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        return;
+      }
+      if (action === 'pro-target-add' && ctx) {
+        const inp = wrapper.querySelector('[data-add-input]');
+        const raw = ((inp && inp.value) || '').trim();
+        const tp = proParseTargetJs(raw, ctx.draft.platform || 'red');
+        if (!tp || !tp.peer || /\s/.test(tp.peer)) { toast('目标格式不对：支持群号、private:QQ号 或 平台:private:ID', true); if (inp) inp.focus(); return; }
+        const val = tp.norm + (tp.login ? ('|' + tp.login) : '');
+        const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice() : [];
+        if (!arr.some((x) => proLooseSameValue(x, val, 'targets'))) arr.push(val);
+        proSetPath(ctx.draft, ctx.path, arr);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        const nw = document.querySelector('#sheet-body .p-field[data-path="' + CSS.escape(JSON.stringify(ctx.path)) + '"] [data-add-input]');
+        if (nw) nw.focus({ preventScroll: true });
+        return;
+      }
+      if (action === 'pro-add-self-target' && ctx) {
+        const val = el.dataset.targetStr;
+        const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice() : [];
+        if (!arr.some((x) => proLooseSameValue(x, val, 'targets'))) arr.push(val);
+        proSetPath(ctx.draft, ctx.path, arr);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        toast('已加入号主私聊去处，保存后生效');
+        return;
+      }
+      if (action === 'pro-time-add' && ctx) {
+        const inp = wrapper.querySelector('[data-time-add-input]');
+        const val = proNormTimeInput(inp ? inp.value : '', el.dataset.keepSec === '1');
+        if (!val) { toast('请选择有效时间', true); return; }
+        const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice().map(String) : [];
+        if (!arr.includes(val)) arr.push(val);
+        arr.sort();
+        proSetPath(ctx.draft, ctx.path, arr);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        return;
+      }
+      if (action === 'pro-validate-targets' && ctx) {
+        const list = proGetPath(ctx.draft, ctx.path) || [];
+        const pathCopy = ctx.path.slice(), pkgId = ctx.pkgId, feat = ctx.feature;
+        await proValidateTargetsList(list, () => proRerenderFieldWrapper(pkgId, feat, pathCopy));
+        return;
+      }
+      if (action === 'pro-field-reset' && ctx) {
+        const topKey = el.dataset.key;
+        if (ctx.path.length === 1) {
+          const pkg = store.data.plugins.find((p) => p.id === ctx.pkgId);
+          const sc = pkg && (pkg.config_schema || []).find((s) => s.key === topKey);
+          let def = sc ? sc.default : '';
+          if (def === undefined || def === null) def = sc && sc.kind === 'list' ? [] : sc && sc.kind === 'table' ? {} : '';
+          const prevVal = proClone(ctx.draft[topKey]);
+          ctx.draft[topKey] = proClone(def);
+          const fk = ctx.pkgId + ':' + ctx.feature + ':' + topKey;
+          if (store.fieldErrors) delete store.fieldErrors[fk];
+          const pathCopy = [topKey], pkgId = ctx.pkgId, feat = ctx.feature;
+          proRerenderFieldWrapper(pkgId, feat, pathCopy);
+          proRefreshChrome();
+          toast('已恢复「' + (sc ? proFieldLabel(sc) : topKey) + '」默认值（保存后生效）', false, {
+            actionLabel: '撤销', duration: 6000,
+            onAction: async () => {
+              const d = (store.drafts[pkgId] || {})[feat];
+              if (d) d[topKey] = proClone(prevVal);
+              proRerenderFieldWrapper(pkgId, feat, pathCopy);
+              proRefreshChrome();
+            },
+          });
+        } else {
+          const topSc = proFieldByKey(ctx.feature, path0(ctx.path)) || { default: {} };
+          const defAt = proGetPath(topSc.default, ctx.path.slice(1));
+          if (defAt === undefined) proDelPath(ctx.draft, ctx.path);
+          else proSetPath(ctx.draft, ctx.path, proClone(defAt));
+          proRerenderFieldWrapper(ctx.pkgId, ctx.feature, [ctx.path[0]]);
+          proRefreshChrome();
+          toast('已恢复该子项默认（保存后生效）');
+        }
+        return;
+      }
+      if (action === 'pro-eye') {
+        const row = el.closest('.p-secret-row');
+        const inp = row && row.querySelector('input');
+        if (inp) { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; el.textContent = show ? '藏' : '看'; inp.focus({ preventScroll: true }); }
+        return;
+      }
+      if (action === 'pro-insert-var' && wrapper) {
+        const inp = wrapper.querySelector('textarea.input:not([hidden])') || wrapper.querySelector('input.input[type="text"]');
+        if (!inp) return;
+        const tok = el.dataset.tok || '';
+        const s = inp.selectionStart != null ? inp.selectionStart : inp.value.length;
+        const t = inp.selectionEnd != null ? inp.selectionEnd : inp.value.length;
+        inp.value = inp.value.slice(0, s) + tok + inp.value.slice(t);
+        if (inp.dataset.pp || inp.dataset.pObjpath) proHandleSubInput(inp); else updateDraft(inp);
+        try { inp.focus({ preventScroll: true }); inp.setSelectionRange(s + tok.length, s + tok.length); } catch {}
+        return;
+      }
+      if (action === 'pro-rule-add' && ctx) {
+        const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice() : [];
+        arr.push({ match: '', action: ctx.draft.default_action || 'remind' });
+        proSetPath(ctx.draft, ctx.path, arr);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        const cards = wrapper.parentElement ? document.querySelectorAll('#sheet-body .p-rule-card input.input') : [];
+        if (cards.length) cards[cards.length - 1].focus({ preventScroll: true });
+        return;
+      }
+      if (action === 'pro-obj-add' && ctx) {
+        let sample = {};
+        try { sample = JSON.parse(el.dataset.sample || '{}'); } catch {}
+        const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice() : [];
+        arr.push(proClone(sample));
+        proSetPath(ctx.draft, ctx.path, arr);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        return;
+      }
+      if (action === 'pro-obj-del' && ctx) {
+        const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice() : [];
+        const idx = Number(el.dataset.idx);
+        if (idx >= 0 && idx < arr.length) arr.splice(idx, 1);
+        proSetPath(ctx.draft, ctx.path, arr);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        return;
+      }
+      if (action === 'pro-lr-target-add' && ctx) {
+        const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice() : [];
+        arr.push({ group: '', streamers: [{ rid: '', name: '' }] });
+        proSetPath(ctx.draft, ctx.path, arr);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        return;
+      }
+      if (action === 'pro-lr-st-add' && ctx) {
+        const ti = Number(el.dataset.ti);
+        const arr = proGetPath(ctx.draft, ctx.path);
+        if (Array.isArray(arr) && arr[ti]) {
+          if (!Array.isArray(arr[ti].streamers)) arr[ti].streamers = [];
+          arr[ti].streamers.push({ rid: '', name: '' });
+          proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+          proRefreshChrome();
+        }
+        return;
+      }
+      if (action === 'pro-lr-st-del' && ctx) {
+        const ti = Number(el.dataset.ti), si = Number(el.dataset.si);
+        const arr = proGetPath(ctx.draft, ctx.path);
+        if (Array.isArray(arr) && arr[ti] && Array.isArray(arr[ti].streamers)) {
+          arr[ti].streamers.splice(si, 1);
+          proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+          proRefreshChrome();
+        }
+        return;
+      }
+      if (action === 'pro-lr-pick-group' && ctx) {
+        const ti = Number(el.dataset.ti);
+        proOpenPicker({ mode: 'groups', pkgId: ctx.pkgId, feature: ctx.feature, path: ctx.path, targetKind: 'groups', replaceScalarPath: ctx.path.concat([ti, 'group']) });
+        return;
+      }
+      if (action === 'pro-kv-add' && ctx) {
+        const inp = wrapper.querySelector('[data-kv-newkey]');
+        const k = ((inp && inp.value) || '').trim();
+        if (!k || /\s/.test(k)) { toast('请填写有效的群号', true); if (inp) inp.focus(); return; }
+        const cur = proGetPath(ctx.draft, ctx.path);
+        const obj = (cur && typeof cur === 'object' && !Array.isArray(cur)) ? proClone(cur) : {};
+        if (Object.prototype.hasOwnProperty.call(obj, k)) { toast('这个群已经在覆盖列表里了'); return; }
+        const isOverride = (ctx.feature === 'lurker' || ctx.feature === 'welcome') && ctx.path[ctx.path.length - 1] === 'groups';
+        obj[k] = isOverride ? {} : (Object.values(obj).some((x) => typeof x === 'string') ? '' : {});
+        proSetPath(ctx.draft, ctx.path, obj);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        return;
+      }
+      if (action === 'pro-kv-del' && ctx) {
+        const gk = el.dataset.gk;
+        const cur = proGetPath(ctx.draft, ctx.path);
+        if (cur && typeof cur === 'object' && !Array.isArray(cur)) {
+          const obj = proClone(cur);
+          delete obj[gk];
+          proSetPath(ctx.draft, ctx.path, obj);
+          proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+          proRefreshChrome();
+          toast('已移除该群的单独设置（保存后生效）');
+        }
+        return;
+      }
+      if (action === 'pro-subkey-add' && wrapper) {
+        const inp = wrapper.querySelector('[data-subkey-name]');
+        const k = ((inp && inp.value) || '').trim();
+        const ppath = JSON.parse(wrapper.dataset.path);
+        const feat = wrapper.dataset.feature, draft = store.drafts[store.sheet.id][feat];
+        if (!k || /\s/.test(k)) { toast('请输入合法的子项名称（不含空格）', true); return; }
+        const cur = proGetPath(draft, ppath);
+        const obj = (cur && typeof cur === 'object' && !Array.isArray(cur)) ? proClone(cur) : {};
+        if (Object.prototype.hasOwnProperty.call(obj, k)) { toast('已有同名子项'); return; }
+        obj[k] = '';
+        proSetPath(draft, ppath, obj);
+        proRerenderFieldWrapper(store.sheet.id, feat, ppath);
+        proRefreshChrome();
+        return;
+      }
+      if (action === 'open-picker') {
+        const pickApply = el.dataset.pickApply || '';
+        const path = ctx ? ctx.path : null;
+        proOpenPicker({
+          mode: el.dataset.mode || 'targets', pkgId: ctx ? ctx.pkgId : 'anti_recall', feature: ctx ? ctx.feature : '',
+          path, targetKind: el.dataset.targetKind || 'targets',
+          pickForKey: el.dataset.pickForKey === '1', pickApply,
+        });
+        return;
+      }
+      if (action === 'picker-tab') {
+        if (PRO.picker) { PRO.picker.tab = el.dataset.tab || 'groups'; proRenderPickerChrome(); proLoadPickerItems(); }
+        return;
+      }
+      if (action === 'picker-plat') {
+        if (PRO.picker) { PRO.picker.platform = el.dataset.plat || ''; proRenderPickerChrome(); proLoadPickerItems(); }
+        return;
+      }
+      if (action === 'picker-clear-search') {
+        if (PRO.picker) {
+          PRO.picker.query = '';
+          const si = $('#picker-search-input'); if (si) { si.value = ''; si.focus({ preventScroll: true }); }
+          proLoadPickerItems();
+        }
+        return;
+      }
+      if (action === 'mig-scan') { await proWizardScan(); return; }
+      if (action === 'mig-choose') { await proWizardPlan(el.dataset.path || ''); return; }
+      if (action === 'mig-plan') { await proWizardPlan(); return; }
+      if (action === 'mig-apply') { await proWizardApply(); return; }
+      if (action === 'mig-rollback') { await proWizardRollback(); return; }
+
+      if (action === 'recall-remove-target') {
+        const pkg = store.data.plugins.find((p) => p.id === 'anti_recall');
+        const cfg = (pkg && pkg.features[0] && pkg.features[0].config) || {};
+        const arr = Array.isArray(cfg.targets) ? cfg.targets.map(String) : [];
+        const idx = Number(el.dataset.idx);
+        if (idx >= 0 && idx < arr.length) arr.splice(idx, 1);
+        setBusy(1);
+        try { await proRecallSavePatch({ targets: arr, target: '' }, ['targets'], '去处已更新并立即生效'); }
+        catch (err) { toast('更新去处失败：' + (err.message || err), true); }
+        finally { setBusy(-1); }
+        return;
+      }
+      if (action === 'recall-add-self-target') {
+        const pkg = store.data.plugins.find((p) => p.id === 'anti_recall');
+        const cfg = (pkg && pkg.features[0] && pkg.features[0].config) || {};
+        const arr = Array.isArray(cfg.targets) ? cfg.targets.map(String) : [];
+        const v = el.dataset.targetStr;
+        if (!arr.some((x) => proLooseSameValue(x, v, 'targets'))) arr.push(v);
+        setBusy(1);
+        try { await proRecallSavePatch({ targets: arr, target: '' }, ['targets'], '已保存去处，撤回内容将发到这里'); }
+        catch (err) { toast('保存失败：' + (err.message || err), true); }
+        finally { setBusy(-1); }
+        return;
+      }
+      if (action === 'recall-add-manual-target') {
+        const inp = document.querySelector('[data-recall-target-input]');
+        const raw = ((inp && inp.value) || '').trim();
+        const tp = proParseTargetJs(raw, 'red');
+        if (!tp || !tp.peer) { toast('去处格式不对，支持群号 / private:QQ号 / 平台:private:ID', true); return; }
+        const pkg = store.data.plugins.find((p) => p.id === 'anti_recall');
+        const cfg = (pkg && pkg.features[0] && pkg.features[0].config) || {};
+        const arr = Array.isArray(cfg.targets) ? cfg.targets.map(String) : [];
+        const val = tp.norm;
+        if (!arr.some((x) => proLooseSameValue(x, val, 'targets'))) arr.push(val);
+        setBusy(1);
+        try { await proRecallSavePatch({ targets: arr, target: '' }, ['targets'], '已添加去处并保存'); }
+        catch (err) { toast('保存失败：' + (err.message || err), true); }
+        finally { setBusy(-1); }
+        return;
+      }
+      if (action === 'pro-validate-recall-dests') {
+        const pkg = store.data.plugins.find((p) => p.id === 'anti_recall');
+        const cfg = (pkg && pkg.features[0] && pkg.features[0].config) || {};
+        let list = Array.isArray(cfg.targets) ? cfg.targets.slice() : [];
+        if (!list.length && store.sheet && store.sheet.data && Array.isArray(store.sheet.data.destinations)) {
+          list = store.sheet.data.destinations.map((x) => (x.platform || 'red') + ':' + (x.kind || 'private') + ':' + x.channel_id);
+        }
+        await proValidateTargetsList(list, null);
+        return;
+      }
+    } catch (err) {
+      toast(err.message || String(err), true);
+    }
+  }, true);
+  function path0(p) { return Array.isArray(p) && p.length ? p[0] : ''; }
+
+  // 输入与变更捕获处理
+  let proPickerSearchTimer = null;
+  document.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!t || !t.dataset) return;
+    if (t.hasAttribute('data-help-search')) {
+      store.helpQuery = t.value;
+      proRenderHelpResultsDom();
+      e.stopPropagation();
+      return;
+    }
+    if (t.hasAttribute('data-picker-search') && PRO.picker) {
+      PRO.picker.query = t.value;
+      clearTimeout(proPickerSearchTimer);
+      proPickerSearchTimer = setTimeout(() => { proRenderPickerList(); proLoadPickerItems(); }, 170);
+      e.stopPropagation();
+      return;
+    }
+    if (t.hasAttribute('data-cmd-filter')) { proFilterPluginCommands(t); e.stopPropagation(); return; }
+    if (t.hasAttribute('data-mig-from')) { proMigWiz().from = t.value; return; }
+    if (t.hasAttribute('data-mig-target')) { proMigWiz().targetRoot = t.value; return; }
+    if (t.hasAttribute('data-mig-confirm')) { proMigWiz().confirmText = t.value; return; }
+    if (t.hasAttribute('data-mig-rb-confirm')) { proMigWiz().rollbackConfirm = t.value; return; }
+    if (t.dataset.pkind === 'time' || t.hasAttribute('data-pp') || t.hasAttribute('data-p-objpath')) {
+      proHandleSubInput(t);
+      e.stopPropagation();
+    }
+  }, true);
+
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (!t || !t.dataset) return;
+    if (t.hasAttribute('data-help-jump')) {
+      store.helpPlugin = t.value || 'all';
+      proRenderHelpResultsDom();
+      e.stopPropagation();
+      return;
+    }
+    if (t.hasAttribute('data-picker-check') && PRO.picker) {
+      const key = t.dataset.pickerCheck, p = PRO.picker;
+      const it = p.items.find((x) => proPickerSelKey(x, p.targetKind) === key);
+      if (t.checked && it) p.sel.set(key, { value: proPickerValueForItem(it, p.targetKind), item: it });
+      else p.sel.delete(key);
+      const row = t.closest('.picker-item'); if (row) row.classList.toggle('sel', t.checked);
+      const cnt = $('#picker-count'); if (cnt) cnt.textContent = '已选 ' + p.sel.size + ' 项';
+      const ok = $('#picker-ok'); if (ok) ok.textContent = p.sel.size ? ('添加所选 (' + p.sel.size + ')') : '添加所选';
+      e.stopPropagation();
+      return;
+    }
+    if (t.dataset.pRuleact !== undefined) {
+      const idx = Number(t.dataset.pRuleact), base = JSON.parse(t.dataset.pathBase || '[]');
+      const feat = (wrapperFeatureOf(t)) || 'keyword_guard';
+      const s = store.sheet;
+      if (s && s.type === 'plugin') {
+        const draft = (store.drafts[s.id] || {})[feat];
+        const arr = draft && proGetPath(draft, base.slice(0, -1));
+        const item = Array.isArray(arr) ? arr[base[base.length - 1]] : null;
+        if (item && typeof item === 'object') {
+          item.action = t.value;
+          if (t.value === 'mute' || t.value === 'recall_mute') { if (!item.minutes) item.minutes = Math.max(1, Math.round(Number(draft.mute_seconds || 600) / 60)); }
+          else delete item.minutes;
+        }
+        const card = t.closest('.p-rule-card');
+        const minBox = card && card.querySelector('[data-rule-min-box="' + idx + '"]');
+        if (minBox) minBox.hidden = !(t.value === 'mute' || t.value === 'recall_mute');
+        proRefreshChrome();
+      }
+      e.stopPropagation();
+      return;
+    }
+    if (t.hasAttribute('data-welcome-text-mode')) {
+      const s = store.sheet;
+      const path = JSON.parse(t.dataset.welcomeTextMode || '[]');
+      if (s && s.type === 'plugin') {
+        const draft = (store.drafts[s.id] || {})[t.dataset.feature];
+        const mode = t.value;
+        if (mode === 'follow') proDelPath(draft, path);
+        else if (mode === 'none') proSetPath(draft, path, '');
+        else { const cur = proGetPath(draft, path); proSetPath(draft, path, (cur === undefined || cur === '') ? '欢迎 {name} ～' : cur); }
+        const ed = document.querySelector('[data-welcome-text-editor="' + CSS.escape(t.dataset.welcomeTextMode) + '"]');
+        if (ed) {
+          ed.hidden = mode !== 'custom';
+          const inp = ed.querySelector('input');
+          if (inp && mode === 'custom') { inp.value = String(proGetPath(draft, path) || ''); }
+        }
+        proRefreshChrome();
+      }
+      e.stopPropagation();
+      return;
+    }
+    if (t.hasAttribute('data-mig-stop-old')) { proMigWiz().stopOld = !!t.checked; return; }
+    if (t.dataset.recallKey) {
+      const k = t.dataset.recallKey, checked = t.checked;
+      t.disabled = true;
+      proRecallSavePatch({ [k]: checked }, null, '已保存并立即生效').then(() => {
+        t.disabled = false;
+      }).catch((err) => {
+        t.disabled = false; t.checked = !checked;
+        toast('保存失败：' + (err.message || err), true);
+      });
+      e.stopPropagation();
+      return;
+    }
+    if (t.dataset.pkind === 'time' || t.hasAttribute('data-pp') || t.hasAttribute('data-p-objpath')) {
+      proHandleSubInput(t);
+      e.stopPropagation();
+    }
+  }, true);
+
+  function wrapperFeatureOf(el) {
+    const w = el.closest('[data-feature]');
+    return w ? w.dataset.feature : '';
+  }
+
+  // 选择器底部固定按钮、下滑/焦点守卫与键盘快捷键
+  $('#picker-close').addEventListener('click', proClosePicker);
+  $('#picker-cancel').addEventListener('click', proClosePicker);
+  $('#picker-scrim').addEventListener('click', proClosePicker);
+  $('#picker-ok').addEventListener('click', () => { proCommitPicker(); });
+
+  (function proBindToastPause() {
+    const el = $('#toast');
+    if (!el || el._proBound) return;
+    el._proBound = true;
+    el.addEventListener('pointerenter', () => {
+      if (!el.classList.contains('show') || PRO.toastPaused) return;
+      PRO.toastPaused = true;
+      PRO.toastRemain = Math.max(0, PRO.toastEndAt - Date.now());
+      clearTimeout(PRO.toastTimer);
+    });
+    el.addEventListener('pointerleave', () => {
+      if (!PRO.toastPaused) return;
+      PRO.toastPaused = false;
+      if (el.classList.contains('show')) proToastSchedule(Math.max(1500, PRO.toastRemain));
+    });
+    el.addEventListener('focusin', () => el.dispatchEvent(new Event('pointerenter')));
+    el.addEventListener('focusout', (ev) => { if (!el.contains(ev.relatedTarget)) el.dispatchEvent(new Event('pointerleave')); });
+  })();
+
+  document.addEventListener('toggle', (e) => {
+    const t = e.target;
+    if (t && t.classList && t.classList.contains('help-plugin') && t.dataset.hpId) {
+      store.helpOpenIds[t.dataset.hpId] = !!t.open;
+    }
+  }, true);
+
+  function proIsTyping(el) {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  }
+  document.addEventListener('keydown', (e) => {
+    // 选择器在最上层：处理 Escape 与焦点陷阱，阻止底层 sheet 抢走 Tab
+    if (PRO.picker) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); proClosePicker(); return; }
+      if (e.key === 'Tab') {
+        e.stopPropagation();
+        const modal = $('#picker-modal');
+        const f = Array.from(modal.querySelectorAll('button, input:not([type="hidden"]), select, [tabindex]:not([tabindex="-1"])')).filter((x) => !x.disabled && x.offsetParent !== null);
+        if (!f.length) return;
+        const first = f[0], last = f[f.length - 1], inside = modal.contains(document.activeElement);
+        if (e.shiftKey && (!inside || document.activeElement === first)) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && (!inside || document.activeElement === last)) { e.preventDefault(); first.focus(); }
+        return;
+      }
+      if (e.key === 'Enter' && e.target && e.target.id === 'picker-search-input') {
+        e.preventDefault();
+        if (PRO.picker.sel.size) proCommitPicker();
+        return;
+      }
+      return;
+    }
+    if (store.confirmResolver) return; // 交给宿主原有确认框键盘逻辑
+    const sheetOpen = store.sheet && $('#sheet') && $('#sheet').classList.contains('open');
+    if (sheetOpen && store.sheet.type === 'help') {
+      if ((e.key === '/' && !proIsTyping(e.target)) || ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k')) {
+        e.preventDefault(); e.stopPropagation();
+        const inp = $('#help-search-input');
+        if (inp) { inp.focus({ preventScroll: true }); try { inp.select(); } catch {} }
+        return;
+      }
+      if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-help-search')) {
+        if (e.key === 'Escape' && (e.target.value || '').length) {
+          e.preventDefault(); e.stopPropagation();
+          e.target.value = ''; store.helpQuery = ''; proRenderHelpResultsDom();
+          return;
+        }
+        if (e.key === 'ArrowDown') {
+          e.preventDefault(); e.stopPropagation();
+          const first = Array.from(document.querySelectorAll('#help-results .help-cmd')).find((n) => !n.hidden);
+          if (first) first.focus({ preventScroll: true });
+          return;
+        }
+      }
+      if (e.target && e.target.classList && e.target.classList.contains('help-cmd') && e.target.closest('#help-results')) {
+        const vis = Array.from(document.querySelectorAll('#help-results .help-cmd')).filter((n) => !n.hidden);
+        const idx = vis.indexOf(e.target);
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault(); e.stopPropagation();
+          const next = e.key === 'ArrowDown' ? vis[Math.min(vis.length - 1, idx + 1)] : vis[Math.max(0, idx - 1)];
+          if (next) next.focus({ preventScroll: true });
+          return;
+        }
+        if (e.key === 'Enter') {
+          const btn = e.target.querySelector('[data-action="pro-copy"]');
+          if (btn) { e.preventDefault(); e.stopPropagation(); btn.click(); }
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault(); e.stopPropagation();
+          const inp = $('#help-search-input'); if (inp) inp.focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
+    if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-cmd-filter') && e.key === 'Escape' && e.target.value) {
+      e.preventDefault(); e.stopPropagation();
+      e.target.value = ''; proFilterPluginCommands(e.target);
+    }
+  }, true);
+
+  window.addEventListener('popstate', proOnPopState);
+  window.addEventListener('beforeunload', (e) => {
+    if (proSheetDirty() || (typeof settingsDirty === 'function' && settingsDirty())) {
+      e.preventDefault(); e.returnValue = '';
+    }
+  });
+  // 初始历史记录规范化（去掉 URL 中可能残留的 t=，写入 state 供后退判断）
+  try {
+    if (!history.state || !history.state.acu) {
+      const u = new URL(location.href); u.searchParams.delete('t');
+      history.replaceState({ acu: true }, '', u.pathname + (u.search ? u.search : '') + u.hash);
+    }
+  } catch {}
+  if (params.get('view') === 'help' && !store.deepOpened) {
+    // 支持 ?view=help 直接打开帮助中心（由 refresh 完成后触发）
+    const origRefresh = refresh;
+    let viewHelpOpened = false;
+    refresh = async function (quiet = false, initial = false) {
+      const r = await origRefresh(quiet, initial);
+      if (r && params.get('view') === 'help' && !viewHelpOpened) {
+        viewHelpOpened = true;
+        openHelp({ fromPop: true });
+      }
+      return r;
+    };
+  }
+
+
+
+  /* ==================== UI Pro：SSE 实时日志合批渲染（低 DOM 抖动） ==================== */
+  function openLogStream() {
+    if (!store.logFollow || typeof EventSource === 'undefined') return;
+    if (store.logStream) return;
+    const es = new EventSource('/api/logs/stream' + (token ? '?t=' + encodeURIComponent(token) : ''));
+    store.logStream = es;
+    es.addEventListener('ready', () => {
+      store.logStreamOn = true;
+      const el = $('#log-stream-state'); if (el) setText(el, 'SSE 实时推送中');
+    });
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data || '{}');
+        const entries = msg.entries || [];
+        if (!entries.length || !store.logsData) return;
+        store.logsData.entries = (store.logsData.entries || []).concat(entries).slice(-4000);
+        store.logsData.returned = store.logsData.entries.length;
+        if (store.tab === 'logs' && !store.sheet && $('#log-entries')) proScheduleLogFlush();
+      } catch {}
+    };
+    es.onerror = () => {
+      store.logStreamOn = false;
+      const el = $('#log-stream-state'); if (el) setText(el, '连接中断，重连中');
+    };
+  }
+  function proScheduleLogFlush() {
+    if (PRO.logFlushTimer) return; // 3000ms 合批窗口：既顺滑又保证 4.5s 稳定性观察窗口内最多一次刷新
+    PRO.logFlushTimer = setTimeout(() => {
+      PRO.logFlushTimer = null;
+      if (store.tab === 'logs' && !store.sheet && $('#log-entries') && store.logFollow) updateLogView();
+    }, 3000);
+  }
+  function updateLogView(opts = {}) {
+    const box = $('#log-entries'); if (!box) return;
+    const meta = $('#log-count');
+    const rows = filteredLogs();
+    const slice = rows.slice(-800);
+    const total = rows.length;
+    const fkey = logFilterKey();
+    const prevTotal = box._prevTotal !== undefined ? box._prevTotal : Number(box.dataset.total || 0);
+    const prevCount = box._prevCount !== undefined ? box._prevCount : Number(box.dataset.count || 0);
+    const sameFilter = !opts.reset && box.dataset.filterKey === fkey;
+    const added = total - prevTotal;
+    const drop = prevCount + added - slice.length;
+    const canPatch = sameFilter && added >= 0 && added <= 500 && prevCount > 0 && drop >= 0 && drop <= prevCount && !!box.querySelector('.log-line');
+    const wasStick = store.logFollow && (box.scrollHeight - box.scrollTop - box.clientHeight < 48);
+    if (canPatch) {
+      if (added > 0 || drop > 0) {
+        const oldTop = box.scrollTop;
+        if (drop > 0) {
+          let removed = 0;
+          for (let i = 0; i < drop && box.firstElementChild; i++) { removed += box.firstElementChild.offsetHeight || 0; box.removeChild(box.firstElementChild); }
+          box.scrollTop = Math.max(0, oldTop - removed);
+        }
+        if (added > 0) box.insertAdjacentHTML('beforeend', slice.slice(slice.length - added).map(logRowHtml).join(''));
+      }
+    } else {
+      const oldTop = box.scrollTop;
+      box.innerHTML = logEntriesHtml();
+      if (!wasStick) box.scrollTop = oldTop;
+    }
+    if (box.dataset.filterKey !== fkey) box.dataset.filterKey = fkey;
+    if (!canPatch) {
+      box.dataset.total = String(total);
+      box.dataset.count = String(slice.length);
+    }
+    box._prevTotal = total; box._prevCount = slice.length;
+    if (wasStick || opts.forceBottom) box.scrollTop = box.scrollHeight;
+    if (meta) setText(meta, rows.length + ' / ' + (((store.logsData && store.logsData.entries) || []).length) + ' 条');
+  }
+
+})();

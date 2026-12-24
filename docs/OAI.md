@@ -1,0 +1,80 @@
+# OAI 房间、收件箱与 AI 能力
+
+更新：2026-12-24（宿主 3.7.0 / oai 1.4.0）。实现：crates/plugins/oai、crates/host/src/console.rs、res/console/app.js、res/console/pro.css。
+
+1.4.0 配置真实性与面板：`chat` 表三项全部接通（`max_messages` 默认 40 控制上下文、`max_searches` 默认 6 控制搜索/工具步数、`max_images` 默认 4 控制单轮图片归档数）；`model_filter`（`keep`/`drop`）按不区分大小写的子串与 `*` 通配过滤供应商模型列表（drop 优先于 keep，接入 `/%` 拉取、面板刷新、连接保存与预览，只过滤列表情不影响房间显式模型调用）；`request_stall_seconds`（0–600 默认 240，0 表示不额外限制静默等待）接入补全请求超时（与 `request_timeout_seconds` 取小值，后者上限放宽到 600s 与宿主一致）；删除未接线的 `media` 表（不再展示误导；旧 `[plugins.oai.media]` 可保留或手动删）。`tests/config_truth.py` 17/17。
+
+## 控制台页面
+
+「AI 房间与供应商」分三区：
+
+- 供应商：默认模型、供应商卡片、拉取模型与 Ping（密钥只显示是否设置）。
+- 房间：房间摘要（模型、思考、工具档位、公共/私聊条数与最近时间）；新建/编辑（房间名 1-7 字、描述≤160、模型留空跟随默认、思考 off..max、工具 off/web/full、系统提示词≤20000）；查看公共历史与每个私聊用户历史（最近 200 条，超过提示总数）；清空公共/单个私聊/全部历史；删除房间（需确认文本「删除房间」）。
+- 收件箱：列出 data/oai/inbox 文件（名称/大小/时间），清理需确认文本「清理收件箱」。
+
+面板动作由宿主按 manifest panels.actions 校验：空 label 的动作仅供业务页调用，危险动作确认文本由宿主返回 409 强制校验；所有动作写审计（panel:oai_console:<action>）。
+
+## 面板 API 动作（POST /api/plugins/oai/panel/oai_console/action/<id>）
+
+- room_detail params `{name, scope: public|private, user_id}` → `{ok, room(含 system_prompt), scope, user_id, messages, total, truncated}`。
+- room_save params `{original_name?, name, description, model, thinking, tools, system_prompt}` → `{ok, created, room}`；名称不合法 400、重名 409、编辑时原房间不存在 404。
+- room_clear params `{name, scope: public|private|all, user_id?}` 需确认「清空历史」→ `{ok, removed, scope}`。
+- room_delete params `{name}` 需确认「删除房间」→ `{ok, deleted}`。
+- inbox_clear params `{}` 需确认「清理收件箱」→ `{ok, removed}`。
+
+## 文件工具沙箱
+
+仅当房间工具档位为 full 且发送者 user_id 在 `[plugins.oai].admins` 中时，聊天任务给模型附加 list_dir / read_file / write_file 三个函数工具；admins 为空（当前生产默认）不提供。
+
+- 工作区固定 `<实例>/data/plugins/oai/workspace/`，参数只能是工作区相对路径；拒绝绝对路径、任何 `..`/非普通组件、已有符号链接，并对已存在父目录做 canonical 包含校验。
+- read_file 限 2 MB、拒绝含 NUL 的二进制、offset/limit 按行（最多 400 行），输出截断到 24000 字；write_file 内容≤256 KB、自动建目录、写后权限 0600；list_dir 隐藏点文件与链接、最多 200 项。
+- 文件内容是用户/模型数据；工具输出统一回模型继续推理。
+
+## 会话附件收件箱
+
+- 每条进入 OAI 房间的群/私聊消息先取回附件（16 MB/文件上限），落到 `data/plugins/oai/inbox/`，安全文件名（去路径/控制字符、重名加后缀）；最多 200 个、7 天自动清理。
+- 支持图片/mface、语音/record、文件/视频；文件名、大小与类型写入本轮提示，图片交给视觉模型直接查看，语音交给 ASR 转写，纯附件消息也可触发房间回答。
+- 收件箱仅保留本插件生成的文件，路径解析拒绝越界；控制台可查看清单并按确认文本清理。
+
+## 语音（DeepSeek 官方 ASR / TTS）
+
+- 配置 `[plugins.oai.deepseek]`（密钥只存 0600 config.json）：语音消息先调用 `/v1/tools/asr`（multipart）转写后拼入提示。
+- 回复需要朗读时调用 `/v1/tools/tts`（二进制 WAV 响应），经 FFmpeg 转 MP3，以语音气泡（`<audio>`）发送；失败回退文字并记日志。
+
+## 图片视觉、卡片图与媒体生成
+
+- 图片附件规范化为 PNG data URL，按 OpenAI 多模态 `image_url` 块发给模型（最多 4 张）。
+- 长回复超过 `plain_text_max_chars` 且开启卡片图时，用宿主 CDP 整页截图渲染 520px 石墨 M3E HTML（亮暗跟随北京时间）为 JPEG 发送；截图失败回退纯文本，不重复发送。
+- 房间绑定图像/音乐/视频模型时直接生成成品：
+  - 图像：`/images/generations`，URL 或 base64 结果落 `data/oai/out/media` 并作为图片发送。
+  - 音乐：Suno 提交 + 轮询，下载歌曲/封面，发送语音与音频文件，附曲目摘要（时长/版本/费用/歌词）。
+  - 视频：视频任务提交到 OpenAI 兼容基址 endpoint.base + /video/generations（保留 /v1，1.2.1 修复去掉 /v1 落到站点 HTML 的问题）+ 轮询，下载后以视频气泡与群文件发送，附摘要。
+- 真实接口核验：DeepSeek ASR/TTS 在隔离实例用生产凭据验证成功（docs/oai-real-results.json）；图像/音乐/视频请求路径到达 apilio 但因账号余额不足返回 403 预扣费失败（docs/oai-media-real-results.json），未伪装成成功。
+  - Midjourney（mj 模型）：见下节。
+- 默认 `image_models` 现为 `gpt-image-2.6 / gpt-image-2 / flux-2 / seedream-v5 / gemini-3.1-flash-image / qwen-image-3.0`；生产配置以 2026-12-24 实测可用的 `gpt-image-2 / gpt-image-1.5 / gpt-image-1` 开头并保留旧名。
+- 配置项：`image_models / image_enabled / image_scale`、`music_models / music_version / music_send`、`video_models / video_seconds / video_send`、`media_timeout_seconds / mj_mode / mj_version`。
+
+## Midjourney 绘画（oai 1.3.0）
+
+- 房间模型名含 `mj` / `mj_relax_imagine` / `mj_fast_imagine` / `midjourney` / `niji`（支持带供应商前缀如 `apilio/mj_relax_imagine`）时走 Midjourney：提交 `POST {root}/mj-{mode}/mj/submit/imagine`（body prompt/base64Array/notifyHook/state/botType），轮询 `GET {root}/mj-{mode}/mj/task/{id}/fetch`，成功后下载 PNG 到 `data/oai/out/media` 并以图片气泡发群，附一行 `[Midjourney] 提示词（模式 尺寸）`；失败/超时回一句原因，不伪造结果。
+- 版本与成本：`mj_mode` 支持 `relax`（默认，约 0.08/次）/ `fast` / `turbo`；模型名中的 fast/turbo/relax 优先。`mj_version` 默认 `8.2`，提示词未写 `--v`/`--version` 且非 niji 时自动附加 `--v 8.2`；留空则用供应商默认。
+- 2026-12-24 模型现场：Midjourney 官方默认 V9（2026-12-09 起），但 apilio 上游当前最高可用 V8.2——`--v 9` 被拒（参数的值无效 --version: 9），不指定版本时供应商默认补过时的 `--v 7`，故插件默认显式 8.2。
+- 提示词：apilio 上游拒绝含中文/非 ASCII 或复杂引号的提示词（FAILURE 无效参数，失败任务不计费）。插件检测到非 ASCII 字符时先用默认文本模型翻译成英文（保留 `--ar`/`--style`/`--niji` 等参数），翻译失败直接提示改用英文；纯英文提示词不翻译。
+- 实测（docs/midjourney-real-results.json）：V7 默认、V8.2 直接提交与插件中文提示词端到端（`--ar 1:1` 自动翻译为英文并追加 `--v 8.2`）均 SUCCESS，产出 2048×2048 PNG 约 5.6–9 MB，端到端耗时约 129 秒，图片经 mock-satori 上传落盘校验；预览 `docs/screenshots/midjourney-{real-test,v82-real,e2e-real}.jpg`。两次成功 V8.2 合计 usage 增量 16（约 8/次）。
+
+## proot 沙箱终端
+
+- `run_terminal` 仅 full 档且发送者在 admins 中可用；`terminal_enabled` 默认开启，`terminal_timeout_seconds` 3-60 秒。
+- 沙箱根 `data/oai/sandbox/root`：自动放置 toybox 与 50+ applet 包装脚本，绑定只读 `/system`、`/apex`，私有 `/work` 与 `/tmp`，`/dev/null` 等设备；清空环境变量（`HOME=/work`、`TMPDIR=/tmp`），不暴露宿主家目录、配置、令牌与实例数据；输出截断 24K 字符、过滤 linker 警告。
+- 非管理员或未配置 admins 时上述工具完全不提供（模型看不到定义，直接调用返回未知工具）。
+
+## 宿主配套能力
+
+- `http_request` 单次响应上限提高到 16 MiB，支持 `body_base64` 上传与 `response_base64` 返回二进制，供 ASR/TTS/媒体下载使用。
+- `send_file` 支持 `audio: true` 生成语音气泡；单文件上限可配 `ACUMEN2_SEND_FILE_MAX_MB`（默认 512 MiB，范围 64-1024），Satori 上传超时 `ACUMEN2_UPLOAD_TIMEOUT_SECS`（默认 300 秒，30-1200）。
+
+## 验收
+
+- tests/oai_ext.py（13 项）：附件收件箱落盘与面板可见、图片视觉块、语音 ASR 转写、TTS 语音气泡、长回复卡片图、proot 沙箱执行与隐藏宿主文件、非管理员无终端、图像生成、Suno 音乐生成、视频生成、Midjourney（中文自动翻译 + V8.2 提交 + 轮询 + 图片发送）。
+- tests/tools.py（13 项）：工作区文件工具端到端、路径逃逸拒绝、非管理员不可用、搜索/网页工具与限额。
+- tests/plugins.py（238 项）：房间命令、历史、配置、供应商与既有插件全量回归。

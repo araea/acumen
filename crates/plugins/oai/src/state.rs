@@ -173,6 +173,87 @@ impl Default for DeepSeekCfg {
     }
 }
 
+/// 拉取模型列表的过滤规则：只作用于模型列表的拉取展示与保存，不限制房间显式指定模型。
+/// keep/drop 内每条规则不区分大小写：含 '*' 按通配符匹配整名，否则按子串匹配。
+#[derive(Debug, Clone, Default)]
+pub struct ModelFilter {
+    pub keep: Vec<String>,
+    pub drop: Vec<String>,
+}
+
+fn filter_str_list(v: Option<&Value>) -> Vec<String> {
+    v.and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default()
+}
+
+fn wildcard_match(pat: &str, text: &str) -> bool {
+    let p: Vec<char> = pat.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    let (mut i, mut j, mut star, mut mark) = (0usize, 0usize, usize::MAX, 0usize);
+    while j < t.len() {
+        if i < p.len() && p[i] == t[j] {
+            i += 1;
+            j += 1;
+        } else if i < p.len() && p[i] == '*' {
+            star = i;
+            mark = j;
+            i += 1;
+        } else if star != usize::MAX {
+            i = star + 1;
+            mark += 1;
+            j = mark;
+        } else {
+            return false;
+        }
+    }
+    while i < p.len() && p[i] == '*' { i += 1; }
+    i == p.len()
+}
+
+fn rule_matches(rule: &str, lower_full: &str, lower_bare: &str) -> bool {
+    let p = rule.trim().to_ascii_lowercase();
+    if p.is_empty() { return false; }
+    if p.contains('*') {
+        wildcard_match(&p, lower_full) || wildcard_match(&p, lower_bare)
+    } else {
+        lower_full.contains(&p) || lower_bare.contains(&p)
+    }
+}
+
+impl ModelFilter {
+    pub fn from_value(v: Option<&Value>) -> Self {
+        match v {
+            Some(Value::Object(_)) => Self {
+                keep: filter_str_list(v.and_then(|x| x.get("keep"))),
+                drop: filter_str_list(v.and_then(|x| x.get("drop"))),
+            },
+            Some(Value::Array(_)) => Self { keep: filter_str_list(v), drop: Vec::new() },
+            _ => Self::default(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.keep.iter().all(|s| s.trim().is_empty()) && self.drop.iter().all(|s| s.trim().is_empty())
+    }
+
+    pub fn accepts(&self, model: &str) -> bool {
+        let trimmed = model.trim();
+        if trimmed.is_empty() { return false; }
+        let full = trimmed.to_ascii_lowercase();
+        let bare = trimmed.rsplit('/').next().unwrap_or(trimmed).to_ascii_lowercase();
+        if self.drop.iter().any(|r| rule_matches(r, &full, &bare)) { return false; }
+        let keeps: Vec<&String> = self.keep.iter().filter(|s| !s.trim().is_empty()).collect();
+        if keeps.is_empty() { return true; }
+        keeps.iter().any(|r| rule_matches(r, &full, &bare))
+    }
+
+    pub fn filter(&self, models: Vec<String>) -> Vec<String> {
+        if self.is_empty() { return models; }
+        models.into_iter().filter(|m| self.accepts(m)).collect()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct OaiCfg {
     pub enabled: bool,
@@ -188,6 +269,7 @@ pub struct OaiCfg {
     pub providers: HashMap<String, Provider>,
     pub admins: Vec<String>,
     pub search_enabled: bool,
+    pub model_filter: ModelFilter,
     pub chat_max_messages: u32,
     pub chat_max_searches: u32,
     pub chat_max_images: u32,
@@ -223,9 +305,10 @@ impl Default for OaiCfg {
             providers: HashMap::new(),
             admins: Vec::new(),
             search_enabled: true,
-            chat_max_messages: 6,
-            chat_max_searches: 3,
-            chat_max_images: 2,
+            model_filter: ModelFilter::default(),
+            chat_max_messages: 40,
+            chat_max_searches: 6,
+            chat_max_images: 4,
             image_models: vec!["gpt-image-2.6", "gpt-image-2", "flux-2", "seedream-v5", "gemini-3.1-flash-image", "qwen-image-3.0"].into_iter().map(str::to_string).collect(),
             mj_mode: "relax".into(),
             mj_version: "8.2".into(),
@@ -251,8 +334,8 @@ impl OaiCfg {
         if let Some(s) = v.get("agent_default_model").and_then(Value::as_str) { if !s.trim().is_empty() { cfg.agent_default_model = s.to_string(); } }
         if let Some(s) = v.get("agent_default_thinking").and_then(Value::as_str) { cfg.agent_default_thinking = s.to_string(); }
         if let Some(b) = v.get("agent_owner_only").and_then(Value::as_bool) { cfg.agent_owner_only = b; }
-        if let Some(n) = v.get("request_timeout_seconds").and_then(Value::as_u64) { cfg.request_timeout_seconds = n.clamp(30, 1800); }
-        if let Some(n) = v.get("request_stall_seconds").and_then(Value::as_u64) { cfg.request_stall_seconds = n; }
+        if let Some(n) = v.get("request_timeout_seconds").and_then(Value::as_u64) { cfg.request_timeout_seconds = n.clamp(30, 600); }
+        if let Some(n) = v.get("request_stall_seconds").and_then(Value::as_u64) { cfg.request_stall_seconds = n.min(600); }
         if let Some(n) = v.get("plain_text_max_chars").and_then(Value::as_u64) { cfg.plain_text_max_chars = n as usize; }
         if let Some(b) = v.get("image_enabled").and_then(Value::as_bool) { cfg.image_enabled = b; }
         if let Some(n) = v.get("image_scale").and_then(Value::as_f64) { if (1.0..=4.0).contains(&n) { cfg.image_scale = n; } }
@@ -272,11 +355,25 @@ impl OaiCfg {
         if let Some(search) = v.get("search").and_then(Value::as_object) {
             if let Some(b) = search.get("enabled").and_then(Value::as_bool) { cfg.search_enabled = b; }
         }
-        if let Some(chat) = v.get("chat").and_then(Value::as_object) {
-            if let Some(n) = chat.get("max_messages").and_then(Value::as_u64) { cfg.chat_max_messages = n as u32; }
-            if let Some(n) = chat.get("max_searches").and_then(Value::as_u64) { cfg.chat_max_searches = n as u32; }
-            if let Some(n) = chat.get("max_images").and_then(Value::as_u64) { cfg.chat_max_images = n as u32; }
+        if let Some(arr) = v.get("model_filter").and_then(Value::as_array) {
+            cfg.model_filter = ModelFilter::from_value(Some(&Value::Array(arr.clone())));
+        } else {
+            cfg.model_filter = ModelFilter::from_value(v.get("model_filter"));
         }
+        if let Some(table) = v.get("model_filter_keep").and_then(Value::as_array) {
+            cfg.model_filter.keep = filter_str_list(Some(&Value::Array(table.clone())));
+        }
+        if let Some(table) = v.get("model_filter_drop").and_then(Value::as_array) {
+            cfg.model_filter.drop = filter_str_list(Some(&Value::Array(table.clone())));
+        }
+        if let Some(chat) = v.get("chat").and_then(Value::as_object) {
+            if let Some(n) = chat.get("max_messages").and_then(Value::as_u64) { cfg.chat_max_messages = n.min(100) as u32; }
+            if let Some(n) = chat.get("max_searches").and_then(Value::as_u64) { cfg.chat_max_searches = n.clamp(1, 100) as u32; }
+            if let Some(n) = chat.get("max_images").and_then(Value::as_u64) { cfg.chat_max_images = n.min(4) as u32; }
+        }
+        if let Some(n) = v.get("chat_max_messages").and_then(Value::as_u64) { cfg.chat_max_messages = n.min(100) as u32; }
+        if let Some(n) = v.get("chat_max_searches").and_then(Value::as_u64) { cfg.chat_max_searches = n.clamp(1, 100) as u32; }
+        if let Some(n) = v.get("chat_max_images").and_then(Value::as_u64) { cfg.chat_max_images = n.min(4) as u32; }
         let list = |key: &str| -> Option<Vec<String>> {
             v.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string).collect())
         };
@@ -313,7 +410,20 @@ impl OaiCfg {
         self.admins.is_empty() || self.admins.iter().any(|a| a == user_id)
     }
     pub fn request_timeout_ms(&self) -> u64 {
-        self.request_timeout_seconds.saturating_mul(1000).clamp(30_000, 180_000)
+        self.request_timeout_seconds.saturating_mul(1000).clamp(30_000, 600_000)
+    }
+    /// 非流式模型补全请求的实际超时：取「请求超时」与「静默超时」较小者；静默超时为 0 时只看请求超时。
+    /// 未显式传 timeout_ms 时使用该上限（默认 180s，与线上原默认一致；调小静默超时会立即收紧）。
+    pub fn chat_request_timeout_ms(&self, override_ms: Option<u64>) -> u64 {
+        if let Some(ms) = override_ms {
+            return ms.clamp(500, 600_000);
+        }
+        let req_ms = self.request_timeout_ms();
+        if self.request_stall_seconds > 0 {
+            req_ms.min(self.request_stall_seconds.saturating_mul(1000)).clamp(500, 600_000)
+        } else {
+            req_ms
+        }
     }
 }
 
@@ -525,9 +635,24 @@ pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, Strin
         "Content-Type": "application/json",
         "Authorization": format!("Bearer {}", endpoint.key)
     });
-    let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(cfg.request_timeout_ms()).clamp(5_000, 180_000);
-    let resp = ctx.http_request_with_timeout("POST", &url, headers, Some(&body.to_string()), 1024 * 1024, timeout_ms).await
-        .map_err(|e| format!("模型请求失败：{e}"))?;
+    let timeout_ms = cfg.chat_request_timeout_ms(params.get("timeout_ms").and_then(Value::as_u64));
+    let http_params = json!({
+        "method": "POST", "url": url, "headers": headers,
+        "body": body.to_string(), "max_bytes": 1024 * 1024, "timeout_ms": timeout_ms,
+    });
+    let started = std::time::Instant::now();
+    let resp = ctx.call_timeout("http_request", http_params, timeout_ms + 5_000).await
+        .map_err(|e| {
+            let lower = e.message.to_ascii_lowercase();
+            let hit_timeout = started.elapsed().as_millis() + 60 >= u128::from(timeout_ms)
+                || lower.contains("timed out") || lower.contains("timeout")
+                || e.code == "timeout" || e.code == "rpc_timeout";
+            if hit_timeout {
+                format!("模型请求超时（等待上限 {} 秒）：{e}", timeout_ms / 1000)
+            } else {
+                format!("模型请求失败：{e}")
+            }
+        })?;
     let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
     let text = resp.get("body").and_then(Value::as_str).unwrap_or("");
     if !(200..300).contains(&status) {
@@ -569,4 +694,36 @@ pub async fn list_models_for(ctx: &PluginContext, base: &str, key: &str) -> Resu
     models.sort();
     models.dedup();
     Ok(models)
+}
+
+#[cfg(test)]
+mod config_truth_unit_tests {
+    use super::*;
+
+    #[test]
+    fn model_filter_keep_drop_wildcard_and_substring() {
+        let f = ModelFilter::from_value(Some(&json!({"keep": ["deepseek/*", "*flash*"], "drop": ["-mini", "legacy"]})));
+        assert!(f.accepts("deepseek/deepseek-chat"));
+        assert!(f.accepts("apilio/gemini-flash"));
+        assert!(!f.accepts("deepseek/deepseek-v3-mini"));
+        assert!(!f.accepts("gpt-4o-legacy"));
+        assert!(!f.accepts("gpt-4o"));
+        let empty = ModelFilter::from_value(Some(&json!({"keep": [], "drop": []})));
+        assert!(empty.accepts("anything/at-all"));
+        assert_eq!(empty.filter(vec!["a".into(), "b".into()]), vec!["a".to_string(), "b".to_string()]);
+    }
+
+    #[test]
+    fn chat_limits_and_stall_timeout_follow_config() {
+        let cfg = OaiCfg::from_value(&json!({"chat": {"max_messages": 3, "max_searches": 2, "max_images": 1}, "request_stall_seconds": 7}));
+        assert_eq!(cfg.chat_max_messages, 3);
+        assert_eq!(cfg.chat_max_searches, 2);
+        assert_eq!(cfg.chat_max_images, 1);
+        assert_eq!(cfg.chat_request_timeout_ms(None), 7_000);
+        let off = OaiCfg::from_value(&json!({"request_stall_seconds": 0}));
+        assert_eq!(off.chat_request_timeout_ms(None), 180_000);
+        let req600 = OaiCfg::from_value(&json!({"request_timeout_seconds": 600, "request_stall_seconds": 0}));
+        assert_eq!(req600.chat_request_timeout_ms(None), 600_000);
+        assert_eq!(req600.chat_request_timeout_ms(Some(400)), 500);
+    }
 }

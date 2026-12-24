@@ -1,10 +1,10 @@
 {
   "manifest_version": 1,
   "id": "anti_recall",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "display_name": "防撤回",
-  "summary": "有人撤回消息时把发送者与原文转发到指定群或私聊，支持排除用户、媒体提示、指令与面板管理",
-  "tagline": "撤回消息原文转存",
+  "summary": "有人撤回消息时，把原文、图片与合并转发内容转存到你指定的私聊或群",
+  "tagline": "撤回原文与媒体转存",
   "section": "chat",
   "rank": 35,
   "keywords": [
@@ -17,13 +17,20 @@
     {
       "name": "防撤回",
       "aliases": [],
-      "args": "[开启|关闭|目标 添加/删除 <target>|状态]",
-      "note": "查看或修改防撤回设置",
+      "args": "[状态|测试|目标 添加/删除 <目标>]",
+      "note": "查看防撤回状态、试发一条或管理转存去处",
       "scope": "any",
-      "prefix": true
+      "prefix": true,
+      "examples": [
+        "!防撤回 状态",
+        "!防撤回 测试",
+        "!防撤回 目标 添加 private:123456789",
+        "!防撤回 目标 删除 group:123456"
+      ],
+      "detail": "目标可写群号（默认群）、private:QQ号，或完整写法 平台:group:群号 / 平台:private:ID（如 wechat:private:wxid_…），末尾加 |登录ID 可指定发送账号。所有改动直接写入配置并热生效。"
     }
   ],
-  "help_text": "配置 targets 接收撤回记录；发「防撤回 开启|关闭」切换，发「防撤回 目标 添加 <target>」或「防撤回 目标 删除 <target>」维护目标（group:<id>、user:<id> 或 @chatroom），发「防撤回 状态」查看当前设置。",
+  "help_text": "发「!防撤回」查看状态与去处，「!防撤回 测试」向当前去处试发一条，「!防撤回 目标 添加/删除 <目标>」管理去处。转存去处也可在控制台「防撤回」面板里直接挑群挑人。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -45,10 +52,14 @@
   },
   "permissions": [
     "send_message",
+    "send_file",
     "broadcast",
     "history_read",
+    "message_read",
+    "network",
     "kv",
-    "log"
+    "log",
+    "satori_read"
   ],
   "features": [
     "anti_recall"
@@ -59,107 +70,135 @@
   "config": [
     {
       "key": "enabled",
-      "label": "启用",
+      "label": "启用防撤回",
       "kind": "bool",
       "default": true,
-      "description": "收到撤回事件时转发原文"
+      "description": "总开关：开启后记录监控范围内的消息并在撤回时转存。关闭后插件休眠节省资源，可在控制台重新开启。",
+      "section": "基本",
+      "widget": "switch"
     },
     {
       "key": "targets",
-      "label": "转发目标",
+      "label": "转存去处",
       "kind": "list",
       "default": [],
-      "description": "接收防撤回记录的会话：group:<id>、user:<id> 或 @chatroom，否则按私聊处理"
-    },
-    {
-      "key": "exclude_users",
-      "label": "排除用户",
-      "kind": "list",
-      "default": [],
-      "description": "这些用户的消息撤回时不转发"
+      "description": "接收撤回记录的目标，可写多个、跨平台。支持挑群挑人添加，或填 群号 / private:QQ号 / 平台:group:群号 / 平台:private:ID。留空自动发到号主自己的私聊（QQ 和自己的会话，微信发文件传输助手）。",
+      "section": "转存去处",
+      "widget": "targets",
+      "placeholder": "点下方「挑群 / 挑人」添加，或直接粘贴目标"
     },
     {
       "key": "include_media",
-      "label": "包含媒体",
+      "label": "转存原图与媒体",
       "kind": "bool",
       "default": true,
-      "description": "转发时保留图片、语音、视频、文件等媒体提示"
-    },
-    {
-      "key": "target",
-      "label": "目标会话",
-      "kind": "string",
-      "default": "",
-      "description": "限定生效的群号或私聊对象（留空全部）",
-      "advanced": true
-    },
-    {
-      "key": "private",
-      "label": "私聊防撤回",
-      "kind": "bool",
-      "default": true,
-      "description": "私聊消息也防撤回",
-      "advanced": true
-    },
-    {
-      "key": "operator_recalls",
-      "label": "管理员撤回",
-      "kind": "bool",
-      "default": true,
-      "description": "管理员撤回也记录",
-      "advanced": true
-    },
-    {
-      "key": "self_recalls",
-      "label": "本人撤回",
-      "kind": "bool",
-      "default": false,
-      "description": "本人撤回也记录",
-      "advanced": true
+      "description": "开启时先把图片与语音存到本地防撤回后失效：图片跟正文一起发，语音/视频/文件跟在后面单独发；取不到的用占位说明。关闭只发文字。",
+      "section": "转存内容"
     },
     {
       "key": "forward_records",
-      "label": "合并转发记录",
+      "label": "合并转发连内容转存",
       "kind": "bool",
       "default": true,
-      "description": "防撤回记录以合并转发发送",
-      "advanced": true
+      "description": "被撤回的原消息是合并转发时，展开里面的聊天记录重新发成一张合并转发（失败自动补文字记录）；关闭则只附文字版记录。",
+      "section": "转存内容"
+    },
+    {
+      "key": "private",
+      "label": "私聊撤回也记录",
+      "kind": "bool",
+      "default": true,
+      "description": "私聊会话里的撤回也纳入监控；关闭则只监控群聊。",
+      "section": "监控范围"
+    },
+    {
+      "key": "operator_recalls",
+      "label": "管理员撤回也记录",
+      "kind": "bool",
+      "default": true,
+      "description": "管理员或他人代为撤回的消息也转存（群管清广告较多时可关闭）；关闭只记录发送者本人撤回自己的消息。",
+      "section": "监控范围"
+    },
+    {
+      "key": "self_recalls",
+      "label": "号主亲手撤回也记录",
+      "kind": "bool",
+      "default": false,
+      "description": "记录号主在 QQ 客户端亲手发出又撤回的消息（方便自己测试）。机器人自动发出的消息永远不记录。",
+      "section": "监控范围"
     },
     {
       "key": "ignore_users",
-      "label": "忽略用户",
+      "label": "忽略这些人的撤回",
       "kind": "list",
       "default": [],
-      "description": "不记录这些用户的消息",
-      "advanced": true
+      "description": "这些用户撤回时不记录（对发送者与撤回操作人都生效）。点「挑人」添加或粘贴 QQ 号，可一次多个。",
+      "section": "监控范围",
+      "widget": "users",
+      "placeholder": "添加不记录的用户 ID"
     },
     {
       "key": "retention_minutes",
-      "label": "记录保留分钟",
+      "label": "原文缓存保留",
       "kind": "int",
       "default": 120,
-      "description": "撤回记录缓存保留时长",
+      "min": 1,
+      "max": 1440,
+      "description": "收到消息后原文在缓存中保留的分钟数（普通成员只能撤 2 分钟内消息，管理员能撤更早的；超过保留期会尝试从本机库与实现端回读文字）。",
+      "section": "高级",
+      "advanced": true,
+      "unit": "分钟"
+    },
+    {
+      "key": "target",
+      "label": "单个转存目标（兼容写法）",
+      "kind": "string",
+      "default": "",
+      "description": "与上方「转存去处」合并生效的单个去处写法，留空忽略；日常请直接用上方的「转存去处」选择器。",
+      "section": "高级",
       "advanced": true
+    },
+    {
+      "key": "exclude_users",
+      "label": "额外排除用户（兼容写法）",
+      "kind": "list",
+      "default": [],
+      "description": "与上方「忽略这些人的撤回」合并生效的额外排除名单。",
+      "section": "高级",
+      "advanced": true,
+      "widget": "users"
     }
   ],
   "subscriptions": [
     {
-      "hook": "pipeline",
+      "hook": "init",
       "topics": [
-        "message.recalled"
+        "init"
       ],
       "priority": 50,
-      "filter": {}
+      "filter": {},
+      "observe": false,
+      "description": "启动预热并清理过期媒体缓存与旧版 KV 覆盖"
     },
     {
-      "hook": "pipeline",
+      "hook": "receive",
       "topics": [
         "message.created"
       ],
-      "priority": 50,
-      "filter": {
-        "command_only": true
-      }
+      "priority": 1,
+      "filter": {},
+      "observe": false,
+      "description": "接收前缓存原文用于撤回找回（不消费消息）"
+    },
+    {
+      "hook": "receive",
+      "topics": [
+        "message.recalled"
+      ],
+      "priority": 1,
+      "filter": {},
+      "observe": false,
+      "description": "撤回事件触发原文转存"
     }
   ],
   "panels": [
@@ -167,34 +206,20 @@
       "id": "anti_recall_console",
       "title": "防撤回",
       "kind": "declarative",
-      "description": "查看防撤回配置与最近转发记录，切换开关或维护目标",
+      "description": "转存去处、实时转存统计、最近转存记录与活跃群；专用面板提供挑群挑人与试发",
       "actions": [
         {
-          "id": "toggle_enabled",
-          "label": "切换启用",
-          "method": "toggle_enabled",
-          "confirm": "",
-          "dangerous": false
-        },
-        {
-          "id": "add_target",
-          "label": "添加目标",
-          "method": "add_target",
-          "confirm": "",
-          "dangerous": false
-        },
-        {
-          "id": "remove_target",
-          "label": "删除目标",
-          "method": "remove_target",
-          "confirm": "",
+          "id": "test_send",
+          "label": "向当前去处试发一条",
+          "method": "test_send",
+          "confirm": "确认向当前转存去处发送一条防撤回测试消息？只在你确认后发送一次。",
           "dangerous": false
         },
         {
           "id": "clear_recent",
           "label": "清空最近记录",
           "method": "clear_recent",
-          "confirm": "",
+          "confirm": "确认清空面板里的最近转存记录？不会撤回已发出的消息。",
           "dangerous": false
         }
       ]
@@ -204,6 +229,6 @@
   "entry": "bin/acumen-anti-recall",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "Acumen 2.0 防撤回迁移包：原文转发、排除用户、媒体提示、指令与面板；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）",
+  "release_notes": "防撤回全量重构：显式 Target 与平台线网 ID 对齐，原文/媒体/合并转发/引用预取缓存与本地媒体落盘，保留期与全部开关真实生效，多目标独立聚批、2 秒防清屏合并转发，配置单源热生效。",
   "version_epoch": 1
 }

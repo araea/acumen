@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "song",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "display_name": "点歌",
   "summary": "多音源点歌（B 站 / 网易云，可直链、可带登录 Cookie）、挑一条最贴近的结果取片或下载音频进群；引用视频消息可导出音频文件",
   "tagline": "群里一句话点歌",
@@ -134,7 +134,10 @@
       "key": "sources",
       "label": "音源顺序",
       "kind": "list",
-      "default": ["bilibili", "netease"],
+      "default": [
+        "bilibili",
+        "netease"
+      ],
       "description": "启用的音源与尝试顺序：bilibili、netease"
     },
     {

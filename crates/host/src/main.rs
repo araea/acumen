@@ -1,6 +1,7 @@
 mod app;
 mod cdp_shot;
 mod config;
+mod ctl;
 mod configapi;
 mod configcli;
 mod console;
@@ -15,10 +16,10 @@ mod http;
 mod index;
 mod instance;
 mod jobs;
-mod legacy;
+mod history;
 mod matcher;
-mod migration;
-mod migration2;
+mod migrate_monolith;
+mod migrate_packages;
 mod pipeline;
 mod pkg;
 mod replay;
@@ -41,7 +42,7 @@ async fn main() -> ExitCode {
     match run(&args).await {
         Ok(code) => ExitCode::from(code as u8),
         Err(error) => {
-            eprintln!("acumen2: {error}");
+            eprintln!("acumen: {error}");
             ExitCode::from(1)
         }
     }
@@ -85,12 +86,12 @@ fn resolve_instance(args: &[String]) -> Result<instance::Instance, String> {
 
 async fn run(args: &[String]) -> Result<u32, String> {
     let Some(cmd) = args.first().map(String::as_str) else {
-        return Err("usage: acumen2 <init|status|doctor|list|install|remove|rollback|pack|keygen|dev|serve|console|repo|migrate>".into());
+        return Err("usage: acumen <init|serve|start|stop|restart|status|console|logs|doctor|install|remove|list|rollback|update|config|migrate|pack|new-plugin|dev|repo|assets|history>".into());
     };
     let rest = &args[1..];
     match cmd {
         "version" | "--version" => {
-            println!("acumen2 {}", env!("CARGO_PKG_VERSION"));
+            println!("acumen {}", env!("CARGO_PKG_VERSION"));
             Ok(0)
         }
         "keygen" => {
@@ -100,7 +101,7 @@ async fn run(args: &[String]) -> Result<u32, String> {
             Ok(0)
         }
         "dev" => {
-            let feature = positional(rest).ok_or("dev 需要 <功能ID>，例如 acumen2 dev echo")?;
+            let feature = positional(rest).ok_or("dev 需要 <功能ID>，例如 acumen dev echo")?;
             let root = flag_value(rest, "--root");
             let dir = flag_value(rest, "--dir");
             let port = flag_value(rest, "--port").and_then(|p| p.parse::<u16>().ok()).unwrap_or(5781);
@@ -110,7 +111,7 @@ async fn run(args: &[String]) -> Result<u32, String> {
         "new-plugin" | "scaffold" => {
             let dir_val = flag_value(rest, "--dir");
             let name = rest.iter().find(|a| !a.starts_with("--") && dir_val.as_deref() != Some(a.as_str()))
-                .ok_or("new-plugin 需要 <名字>，例如 acumen2 new-plugin hello --dir ~/dev/hello")?;
+                .ok_or("new-plugin 需要 <名字>，例如 acumen new-plugin hello --dir ~/dev/hello")?;
             dev::new_plugin(name, dir_val.as_deref())?;
             Ok(0)
         }
@@ -119,6 +120,7 @@ async fn run(args: &[String]) -> Result<u32, String> {
             serve::run(inst).await?;
             Ok(0)
         }
+        "start" | "stop" | "restart" | "console" | "logs" | "service" => ctl::run(cmd, rest).await,
         "migrate" => cmd_migrate(rest),
         "config" => configcli::cmd(rest),
         "repo" => cmd_repo(rest),
@@ -137,7 +139,7 @@ async fn run(args: &[String]) -> Result<u32, String> {
         "rollback" => cmd_rollback(rest),
         "init" => cmd_init(rest),
         "doctor" => cmd_doctor(rest),
-        "legacy" => cmd_legacy(rest),
+        "history" | "archive" => cmd_history(rest),
         "replay" => replay::cmd(rest),
         other => Err(format!("unknown command: {other}")),
     }
@@ -321,16 +323,16 @@ fn cmd_doctor(rest: &[String]) -> Result<u32, String> {
     Ok(if report["ok"].as_bool().unwrap_or(false) { 0 } else { 2 })
 }
 
-fn cmd_legacy(rest: &[String]) -> Result<u32, String> {
+fn cmd_history(rest: &[String]) -> Result<u32, String> {
     let inst = resolve_instance(rest)?;
-    let (code, text) = legacy::cli(&inst, rest)?;
+    let (code, text) = history::cli(&inst, rest)?;
     println!("{text}");
     Ok(code)
 }
 
 fn cmd_repo(rest: &[String]) -> Result<u32, String> {
     let Some(sub) = rest.first().map(String::as_str) else {
-        return Err("用法: acumen2 repo <init|publish> --dir <仓库目录> [包文件…]".into());
+        return Err("用法: acumen repo <init|publish> --dir <仓库目录> [包文件…]".into());
     };
     let dir = flag_value(rest, "--dir").ok_or("repo 需要 --dir <仓库目录>")?;
     match sub {
@@ -358,7 +360,7 @@ fn cmd_repo(rest: &[String]) -> Result<u32, String> {
 
 fn cmd_assets(rest: &[String]) -> Result<u32, String> {
     let Some(sub) = rest.first().map(String::as_str) else {
-        return Err("用法: acumen2 assets <pack|install> …".into());
+        return Err("用法: acumen assets <pack|install> …".into());
     };
     match sub {
         "pack" => {
@@ -478,37 +480,194 @@ fn cmd_lock(rest: &[String], pinned: bool) -> Result<u32, String> {
     Ok(0)
 }
 
+fn migrate_target_root(rest: &[String]) -> Option<String> {
+    flag_value(rest, "--root").or_else(|| flag_value(rest, "--to"))
+}
+
+fn resolve_migrate_instance(rest: &[String], default_home_target: bool) -> Result<instance::Instance, String> {
+    let root = if let Some(r) = migrate_target_root(rest) {
+        Some(r)
+    } else if default_home_target {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        Some(format!("{home}/acumen"))
+    } else {
+        None
+    };
+    let inst = instance::Instance::resolve(root.as_deref())?;
+    inst.init()?;
+    Ok(inst)
+}
+
+fn is_v2_source_dir(from: &std::path::Path) -> bool {
+    from.join("state/packages.json").exists() || from.join("data/acumen.db").exists() || from.join("data/acumen2.db").exists()
+}
+
+fn plan_file_is_v2(inst: &instance::Instance, plan_id: &str) -> bool {
+    let p = inst.migration_dir().join("plans").join(format!("{plan_id}.json"));
+    std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("kind").and_then(serde_json::Value::as_str).map(|s| s == "v2")).unwrap_or(false)
+}
+
+fn migrate_verify_auto(inst: &instance::Instance, prefer_v2: Option<bool>) -> Result<serde_json::Value, String> {
+    let first_v2 = prefer_v2.unwrap_or_else(|| {
+        let v2p = inst.state_dir().join("migration2.json");
+        let v1p = inst.state_dir().join("migration.json");
+        if v2p.exists() && !v1p.exists() { true }
+        else if v1p.exists() && !v2p.exists() { false }
+        else { v2p.exists() }
+    });
+    if first_v2 {
+        match migrate_packages::verify(inst) {
+            Ok(v) => Ok(v),
+            Err(e1) => migrate_monolith::verify(inst).map_err(|e2| format!("旧版迁移核验失败：{e1}；另一格式：{e2}")),
+        }
+    } else {
+        match migrate_monolith::verify(inst) {
+            Ok(v) => Ok(v),
+            Err(e1) => migrate_packages::verify(inst).map_err(|e2| format!("迁移核验失败：{e1}；另一格式：{e2}")),
+        }
+    }
+}
+
+fn migrate_rollback_auto(inst: &instance::Instance, force: bool, prefer_v2: Option<bool>) -> Result<serde_json::Value, String> {
+    let first_v2 = prefer_v2.unwrap_or_else(|| {
+        let v2p = inst.state_dir().join("migration2.json");
+        let v1p = inst.state_dir().join("migration.json");
+        if v2p.exists() && !v1p.exists() { true }
+        else if v1p.exists() && !v2p.exists() { false }
+        else { v2p.exists() }
+    });
+    if first_v2 {
+        match migrate_packages::rollback(inst, force) {
+            Ok(v) => Ok(v),
+            Err(e1) => migrate_monolith::rollback(inst, force).map_err(|e2| format!("回滚失败：{e1}；另一格式：{e2}")),
+        }
+    } else {
+        match migrate_monolith::rollback(inst, force) {
+            Ok(v) => Ok(v),
+            Err(e1) => migrate_packages::rollback(inst, force).map_err(|e2| format!("回滚失败：{e1}；另一格式：{e2}")),
+        }
+    }
+}
+
 fn cmd_migrate(rest: &[String]) -> Result<u32, String> {
-    let inst = resolve_instance(rest)?;
+    let auto = flag(rest, "--auto");
+    let inst = resolve_migrate_instance(rest, auto)?;
     if flag(rest, "--plan") {
         let from = flag_value(rest, "--from").ok_or("migrate --plan 需要 --from <旧实例目录>")?;
         let from_path = std::path::Path::new(&from);
-        let is_v2 = from_path.join("state/packages.json").exists() || from_path.join("data/acumen2.db").exists();
-        let plan = if is_v2 { migration2::plan(&inst, from_path)? } else { serde_json::to_value(migration::plan(&inst, from_path)?).unwrap_or_default() };
+        let is_v2 = is_v2_source_dir(from_path);
+        let plan = if is_v2 { migrate_packages::plan(&inst, from_path)? } else { serde_json::to_value(migrate_monolith::plan(&inst, from_path)?).unwrap_or_default() };
         println!("{}", serde_json::to_string_pretty(&plan).unwrap_or_default());
         return Ok(0);
     }
     if let Some(id) = flag_value(rest, "--apply") {
-        let plan_path = inst.migration_dir().join("plans").join(format!("{id}.json"));
-        let is_v2 = std::fs::read_to_string(&plan_path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .map(|v| v.get("kind").and_then(serde_json::Value::as_str) == Some("v2")).unwrap_or(false);
-        let report = if is_v2 { migration2::apply(&inst, &id, flag(rest, "--stop-old"))? } else { migration::apply(&inst, &id, flag(rest, "--stop-old"))? };
+        let is_v2 = plan_file_is_v2(&inst, &id);
+        let report = if is_v2 { migrate_packages::apply(&inst, &id, flag(rest, "--stop-old"))? } else { migrate_monolith::apply(&inst, &id, flag(rest, "--stop-old"))? };
         println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
         return Ok(0);
     }
     if flag(rest, "--verify") {
-        let use_v2 = inst.state_dir().join("migration2.json").exists();
-        let report = if use_v2 { migration2::verify(&inst)? } else { migration::verify(&inst)? };
+        let report = migrate_verify_auto(&inst, None)?;
         println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
         return Ok(if report["ok"].as_bool().unwrap_or(false) { 0 } else { 2 });
     }
     if flag(rest, "--rollback") {
-        let use_v2 = inst.state_dir().join("migration2.json").exists();
-        let report = if use_v2 { migration2::rollback(&inst, flag(rest, "--force"))? } else { migration::rollback(&inst, flag(rest, "--force"))? };
+        let report = migrate_rollback_auto(&inst, flag(rest, "--force"), None)?;
         println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
         return Ok(0);
     }
-    Err("用法: acumen2 migrate --from <旧实例目录> --plan | --apply <计划ID> [--stop-old] | --verify | --rollback [--force]".into())
+    if auto {
+        let from = flag_value(rest, "--from").ok_or("migrate --auto 需要 --from <旧实例目录>（可选 --to/--root <新实例目录>，默认 ~/acumen）")?;
+        let from_path = std::path::PathBuf::from(&from);
+        let from_abs = from_path.canonicalize().map_err(|e| format!("找不到旧实例目录 {from}: {e}"))?;
+        let target_abs = inst.root.canonicalize().unwrap_or(inst.root.clone());
+        if from_abs == target_abs {
+            return Err("迁移源目录与目标目录相同；请用 --to 指定一个不同的新目录（迁移校验通过后再切换服务），避免覆盖源数据。".into());
+        }
+        if is_v2_source_dir(&from_abs) == false && !from_abs.join("data/bot.db").exists() {
+            return Err(format!("{from} 看起来不是可识别的旧版知微实例（既没有 data/bot.db，也没有 packages.json）。").into());
+        }
+        let is_v2 = is_v2_source_dir(&from_abs);
+        let stop_old = flag(rest, "--stop-old");
+        let no_rollback = flag(rest, "--no-rollback");
+
+        // 1) 生成计划并打印大白话预检摘要（绝不打印 config 里的 token）
+        let plan_val = if is_v2 {
+            migrate_packages::plan(&inst, &from_abs)?
+        } else {
+            serde_json::to_value(migrate_monolith::plan(&inst, &from_abs)?).map_err(|e| e.to_string())?
+        };
+        let plan_id = plan_val.get("plan_id").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+        if plan_id.is_empty() { return Err("迁移计划没有生成有效 plan_id".into()); }
+        println!("== 知微一键迁移预检（{}） ==", if is_v2 { "上一代插件包实例" } else { "早期单体旧版实例" });
+        println!("旧数据目录：{}", from_abs.display());
+        println!("新实例目录：{}", inst.root.display());
+        println!("将迁移：机器人连接配置与令牌、插件配置与插件数据、已安装插件、定时任务与历史记录/统计（旧密钥只写本地 0600 配置，不打印）。");
+        if let Some(arr) = plan_val.get("packages_count") {
+            println!("旧包数量：{arr}");
+        }
+        if let Some(arr) = plan_val.get("data_summary").and_then(serde_json::Value::as_array) {
+            println!("数据目录项：{} 项", arr.len());
+        }
+        let conflicts = plan_val.get("conflicts").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
+        if !conflicts.is_empty() {
+            println!("预检发现需先处理的问题（{} 项）：", conflicts.len());
+            for c in conflicts.iter().take(8) { println!("  - {}", c.as_str().unwrap_or(&c.to_string())); }
+        } else {
+            println!("预检未发现阻塞冲突。");
+        }
+        if flag(rest, "--dry-run") {
+            println!("（--dry-run：仅预检，未做任何迁移写入。）");
+            return Ok(0);
+        }
+        if conflicts.iter().any(|c| {
+            let s = c.as_str().unwrap_or("");
+            s.contains("正在运行") && !stop_old
+        }) {
+            return Err("旧实例仍在运行；请先在 Termux 停掉旧服务后重试，或加 --stop-old 让迁移器自动停旧服务。".into());
+        }
+
+        // 2) 执行迁移（内部先备份）
+        println!("\n[1/3] 正在备份并迁移数据与配置…");
+        let apply_res = if is_v2 { migrate_packages::apply(&inst, &plan_id, stop_old) } else { migrate_monolith::apply(&inst, &plan_id, stop_old) };
+        let apply_report = match apply_res {
+            Ok(v) => v,
+            Err(e) => {
+                if !no_rollback {
+                    let rb = migrate_rollback_auto(&inst, true, Some(is_v2));
+                    println!("迁移未完成，已尝试自动回滚：{}", if rb.is_ok() { "已回滚" } else { "无可用备份或回滚报错" });
+                    if let Ok(r) = rb { println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default()); }
+                }
+                return Err(format!("迁移执行失败：{e}").into());
+            }
+        };
+        println!("迁移执行完成，报告：{}", serde_json::to_string_pretty(&apply_report).unwrap_or_default());
+
+        // 3) 核验，失败自动回滚
+        println!("\n[2/3] 正在做迁移后一致性核验…");
+        let ver_res = migrate_verify_auto(&inst, Some(is_v2));
+        let ver_ok = ver_res.as_ref().ok().and_then(|v| v.get("ok").and_then(serde_json::Value::as_bool)).unwrap_or(false);
+        if !ver_ok {
+            println!("核验未通过：{}", serde_json::to_string_pretty(&ver_res).unwrap_or_default());
+            if !no_rollback {
+                let rb = migrate_rollback_auto(&inst, true, Some(is_v2));
+                match &rb {
+                    Ok(r) => println!("已自动回滚到新迁移前的备份：{}", serde_json::to_string_pretty(r).unwrap_or_default()),
+                    Err(re) => println!("自动回滚失败，请手动运行 acumen migrate --rollback --root {} --force：{re}", inst.root.display()),
+                }
+            }
+            return Err("迁移后核验未通过".into());
+        }
+        println!("{}", serde_json::to_string_pretty(ver_res.as_ref().unwrap()).unwrap_or_default());
+        println!("\n[3/3] 迁移完成且校验通过！");
+        println!("下一步：");
+        println!("  1) 启动新实例：acumen start --root {}（或配置 runit 服务后启动）", inst.root.display());
+        println!("  2) 确认插件与连接正常后，再停用旧实例服务。");
+        println!("  若发现问题可一键回滚：acumen migrate --rollback --root {}", inst.root.display());
+        return Ok(0);
+    }
+    Err("用法: acumen migrate (--auto [--dry-run] --from <旧实例> [--to <新实例>] [--stop-old] [--no-rollback] | --from <旧实例> --plan | --apply <计划ID> [--stop-old] | --verify | --rollback [--force])".into())
 }
 
 fn cmd_status(rest: &[String]) -> Result<u32, String> {
@@ -538,7 +697,7 @@ fn cmd_status(rest: &[String]) -> Result<u32, String> {
         })).unwrap_or_default());
         return Ok(0);
     }
-    println!("知微 Acumen 2.0 {}", env!("CARGO_PKG_VERSION"));
+    println!("知微 Acumen {}", env!("CARGO_PKG_VERSION"));
     println!("  实例根：{}", inst.root.display());
     if alive {
         println!("  ✓ 宿主运行中（PID {}）", pid.unwrap_or(0));

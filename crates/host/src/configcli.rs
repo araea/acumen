@@ -1,4 +1,4 @@
-//! acumen2 config：与 Web/控制台同一份 config.toml 与校验规则的命令行配置入口。
+//! acumen config：与 Web/控制台同一份 config.toml 与校验规则的命令行配置入口。
 //! 写入前统一校验、自动备份、原子落盘；不打印密钥正文。
 
 use crate::config::HostConfig;
@@ -243,8 +243,8 @@ pub fn cmd(rest: &[String]) -> Result<u32, String> {
             }
         }
         "set" => {
-            let path = pos.get(1).ok_or("用法：acumen2 config set <路径> <TOML/JSON 值>")?;
-            let raw = pos.get(2).ok_or("用法：acumen2 config set <路径> <值>（多个词请加引号）")?;
+            let path = pos.get(1).ok_or("用法：acumen config set <路径> <TOML/JSON 值>")?;
+            let raw = pos.get(2).ok_or("用法：acumen config set <路径> <值>（多个词请加引号）")?;
             let segs: Vec<&str> = path.split('.').filter(|s| !s.is_empty()).collect();
             let mut root = parse_config_text(&text)?;
             let value = parse_cli_value(raw)?;
@@ -260,7 +260,7 @@ pub fn cmd(rest: &[String]) -> Result<u32, String> {
             Ok(0)
         }
         "unset" => {
-            let path = pos.get(1).ok_or("用法：acumen2 config unset <路径>")?;
+            let path = pos.get(1).ok_or("用法：acumen config unset <路径>")?;
             let segs: Vec<&str> = path.split('.').filter(|s| !s.is_empty()).collect();
             let mut root = parse_config_text(&text)?;
             let removed = unset_at(&mut root, &segs)?;
@@ -281,7 +281,7 @@ pub fn cmd(rest: &[String]) -> Result<u32, String> {
             Ok(0)
         }
         "restore" | "rollback" => {
-            let id = pos.get(1).ok_or("用法：acumen2 config restore <备份编号>")?;
+            let id = pos.get(1).ok_or("用法：acumen config restore <备份编号>")?;
             let _detail = crate::configapi::backup_detail(&inst, id).map_err(|e| format!("读取备份失败：{e}"))?;
             let raw_backup = {
                 let dir = inst.backups_dir().join("config-history");
@@ -294,7 +294,7 @@ pub fn cmd(rest: &[String]) -> Result<u32, String> {
             Ok(0)
         }
         "diff" => {
-            let id = pos.get(1).ok_or("用法：acumen2 config diff <备份编号>")?;
+            let id = pos.get(1).ok_or("用法：acumen config diff <备份编号>")?;
             let detail = crate::configapi::backup_detail(&inst, id).map_err(|e| format!("读取备份失败：{e}"))?;
             for op in detail.get("diff").and_then(Json::as_array).cloned().unwrap_or_default() {
                 let kind = op.get("op").and_then(Json::as_str).unwrap_or("same");
@@ -306,7 +306,7 @@ pub fn cmd(rest: &[String]) -> Result<u32, String> {
         }
         "path" => { println!("{}", cfg_path.display()); Ok(0) }
         "help" | "--help" | "-h" => {
-            println!("用法：acumen2 config [--root <实例>] <子命令>\n  show [路径]            打印脱敏配置或某个键\n  set <路径> <值>        校验后写入（值按 JSON 解析，失败按字符串）\n  unset <路径>           删除键\n  validate               宿主 + 全部已安装插件 schema 校验\n  backups                列出配置备份\n  diff <编号>            查看脱敏差异\n  restore <编号>         恢复备份（先自动备份当前）");
+            println!("用法：acumen config [--root <实例>] <子命令>\n  show [路径]            打印脱敏配置或某个键\n  set <路径> <值>        校验后写入（值按 JSON 解析，失败按字符串）\n  unset <路径>           删除键\n  validate               宿主 + 全部已安装插件 schema 校验\n  backups                列出配置备份\n  diff <编号>            查看脱敏差异\n  restore <编号>         恢复备份（先自动备份当前）");
             Ok(0)
         }
         other => Err(format!("unknown config subcommand: {other}")),

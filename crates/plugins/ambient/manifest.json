@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "ambient",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "display_name": "群聊搭话",
-  "summary": "让人格以群友身份长期待在群里：窗口记忆、判定打分后偶尔搭话、被点名或指令直接回应；含世界/心情、复盘学习、定时扫群、表情库与受控群管动作，复用 oai 模型服务",
+  "summary": "像普通群友一样偶尔接话的人格机器人：判定打分后才开口，被 @、叫名字或指令点名立即回应；支持角色档案与情绪、高峰省电、复盘与风格学习、定时扫群、表情库与受控群管动作",
   "tagline": "群里那个偶尔接话的人格",
   "section": "ai",
   "rank": 20,
@@ -18,13 +18,19 @@
     {
       "name": "搭话",
       "aliases": [],
-      "args": "[内容]",
-      "note": "直接唤起身人格接话",
+      "args": "[想说的话或话题]",
+      "note": "直接点名机器人接话，跳过打分与冷却限制",
       "scope": "any",
-      "prefix": true
+      "prefix": true,
+      "examples": [
+        "!搭话",
+        "!搭话 今天外面下雨了",
+        "!搭话 你们觉得晚上吃啥"
+      ],
+      "detail": "使用线上指令前缀（默认 !）发送 !搭话 立即唤起人格回复，可附带想说的话题；不带内容时结合最近群聊上下文接话。仅在「开启搭话的群」列表内的群生效（或开启私聊后的私聊）；也可以在群里直接 @ 机器人、喊它的自称或小名触发直接回应。人格设定请在「角色与记录」面板编辑，参数在配置页修改并热生效。"
     }
   ],
-  "help_text": "在配置的 groups 群里监听消息，攒进每群滚动窗口；按 gate_model 打分，超过 score_threshold 才用 reply_model 以人格口吻接一句；@ 机器人、叫 preferred_name/aliases、或发搭话指令跳过判定直接回应，受 cooldown_seconds 与 max_per_hour 限速。人格、档案、群规与语感文件在插件数据目录（首次启动写入模板）。在沙盒世界里过日子（日程/精力/心情/天气，life_enabled + world）；定期复盘群聊并记下近况、梗与自己说过的话（reflect_enabled / reflect_interval_minutes / reflect_min_fresh，后台任务执行）；空闲时从群聊学习说话习惯（learning）；定时扫群（scan_enabled / scan_interval_seconds）补看热闹；看到图片自动收进表情库（sticker_max），回复里可贴一张；management_groups 白名单内且 management_auto 时，模型回复末尾可带一条 JSON 动作指令执行撤回/禁言/踢人（受 management_daily、management_actions、management_excluded 限制）。",
+  "help_text": "在「开启搭话的群」列表内的群里监听消息（列表留空则不在任何群启用，填 * 表示全部群）：平时由判定模型给近期消息打分，达到开口门槛且不在冷却与每小时上限内才接一句；被 @、叫到自称或小名、或发搭话指令（!搭话 或自定义唤起指令）会跳过判定直接回应，不受冷却与小时上限限制。人格、本体、群规与语感文本在控制台「角色与记录」面板编辑，首次启动已写入模板。开启生活节律与世界模拟后，精力、心情、天气与档案会自然影响说话状态；复盘、风格学习、定时扫群与表情库分别在对应分组开启（扫群默认关闭，且仍受门槛与频率约束）。自动群管只对「群管白名单群」生效，且受允许动作、保护名单与每日上限严格约束。所有配置在控制台保存或修改 config.toml 后立即热生效。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -70,689 +76,342 @@
   "config": [
     {
       "key": "enabled",
-      "label": "启用",
+      "label": "启用群聊搭话",
       "kind": "bool",
       "default": true,
-      "description": "启用群聊搭话"
+      "description": "总开关：开启后插件按下方规则参与群聊与私聊；关闭后不响应任何消息。也可在控制台插件页用启停开关控制。",
+      "section": "基本"
     },
     {
       "key": "groups",
       "label": "开启搭话的群",
       "kind": "list",
       "default": [],
-      "description": "群号列表；空列表不监听任何群；也支持 * 监听全部"
+      "description": "参与搭话的群号列表，填 * 表示所有群；留空表示不在任何群启用搭话。只有列表内的群会接收消息并响应自动搭话、@ 点名与指令。",
+      "section": "基本",
+      "widget": "groups",
+      "placeholder": "群号，或 * 表示全部群"
     },
     {
       "key": "private",
-      "label": "私聊启用",
+      "label": "开启私聊搭话",
       "kind": "bool",
       "default": false,
-      "description": "是否在私聊里使用同一个人格"
+      "description": "开启后机器人在私聊里也会按人格接话；未被点名时同样经过判定打分与冷却、小时上限控制，点名或直接喊它会立即回应。",
+      "section": "基本"
     },
     {
       "key": "private_users",
-      "label": "允许私聊的用户",
+      "label": "私聊允许的用户",
       "kind": "list",
       "default": [],
-      "description": "空列表不限制；只在 private = true 时生效"
+      "description": "允许私聊搭话的账号 ID 列表；留空表示不限制私聊对象（开启私聊搭话后对所有私聊生效）。",
+      "section": "基本",
+      "widget": "users",
+      "depends": {
+        "key": "private",
+        "equals": true
+      },
+      "placeholder": "账号 ID"
     },
     {
       "key": "talk",
-      "label": "话量",
+      "label": "话量风格",
       "kind": "enum",
       "default": "normal",
+      "description": "整体话量倾向：安静会把判定门槛抬高 12 分，适中按原门槛，活跃把门槛降低 12 分。",
+      "section": "基本",
       "choices": [
         "quiet",
         "normal",
         "lively"
       ],
-      "description": "整体调整判定分数门槛"
-    },
-    {
-      "key": "reply_model",
-      "label": "发言模型",
-      "kind": "string",
-      "default": "deepseek/deepseek-flash",
-      "description": "写 供应商/模型"
-    },
-    {
-      "key": "gate_model",
-      "label": "判定模型",
-      "kind": "string",
-      "default": "deepseek/deepseek-flash",
-      "description": "便宜、快的打分模型；留空则不自动搭话"
-    },
-    {
-      "key": "gate_fast",
-      "label": "快判",
-      "kind": "bool",
-      "default": true,
-      "description": "判定不开启思考"
-    },
-    {
-      "key": "score_threshold",
-      "label": "开口门槛",
-      "kind": "int",
-      "default": 55,
-      "min": 0,
-      "max": 100,
-      "description": "0-100，越高越沉默"
-    },
-    {
-      "key": "context_turns",
-      "label": "上下文轮数",
-      "kind": "int",
-      "default": 30,
-      "min": 2,
-      "max": 200,
-      "description": "送进模型的最近消息条数上限"
-    },
-    {
-      "key": "cooldown_seconds",
-      "label": "冷却秒数",
-      "kind": "int",
-      "default": 90,
-      "min": 0,
-      "max": 86400,
-      "description": "两次主动搭话的最短间隔；被点名不受限"
-    },
-    {
-      "key": "max_per_hour",
-      "label": "每小时上限",
-      "kind": "int",
-      "default": 4,
-      "min": 0,
-      "max": 1000,
-      "description": "每群每小时主动搭话次数上限；0 不限"
-    },
-    {
-      "key": "thinking",
-      "label": "发言思考强度",
-      "kind": "string",
-      "default": "low",
-      "description": "off/minimal/low/medium/high/max"
-    },
-    {
-      "key": "temperature",
-      "label": "采样温度",
-      "kind": "float",
-      "default": 1,
-      "min": 0,
-      "max": 2,
-      "description": "发言模型温度"
-    },
-    {
-      "key": "gate_persona",
-      "label": "判定人设画像",
-      "kind": "string",
-      "default": "",
-      "description": "判定用的浓缩兴趣画像；留空用内置提示"
+      "choice_labels": {
+        "quiet": "安静（少说）",
+        "normal": "适中",
+        "lively": "活跃（多说）"
+      }
     },
     {
       "key": "aliases",
       "label": "小名与称呼",
       "kind": "list",
       "default": [],
-      "description": "群里怎么叫它会直接跳过判定"
+      "description": "群友消息里提到其中任意称呼时视为点名机器人，跳过判定门槛与冷却直接接话（不需要加 @）。",
+      "section": "人设与角色",
+      "widget": "chips",
+      "placeholder": "例如：知知、小微"
     },
     {
       "key": "preferred_name",
-      "label": "自称称呼",
+      "label": "自称名字",
       "kind": "string",
       "default": "",
-      "description": "出现这个名字会直接跳过判定"
+      "description": "人格自己的名字，被写进人设提示；群友消息里提到这个名字时也视为点名，直接接话。",
+      "section": "人设与角色",
+      "placeholder": "例如：知微"
     },
     {
       "key": "summon_command",
-      "label": "搭话指令",
+      "label": "自定义唤起指令",
       "kind": "string",
       "default": "/搭话",
-      "description": "文本里以它开头会跳过判定；空关闭"
+      "description": "消息以该前缀开头时视为点名指令，跳过判定门槛与冷却直接接话（例如设为 /搭话 时发 /搭话 你好 会直接回应）；留空则关闭此前缀唤起（仍可用 @、自称、小名与搭话命令）。",
+      "section": "人设与角色",
+      "placeholder": "/搭话"
     },
     {
-      "key": "memory_enabled",
-      "label": "跟随窗口记忆",
+      "key": "gate_persona",
+      "label": "判定用角色简述",
+      "kind": "text",
+      "default": "",
+      "description": "写给判定模型看的角色简介，帮助它判断“这个人格此刻会不会想接话”；留空使用内置默认判定提示。完整人格请在「角色与记录」面板编辑 persona 文件。",
+      "section": "人设与角色",
+      "advanced": true,
+      "placeholder": "例如：住在群里的普通群友，话不多但熟人聊得起劲时会接一句"
+    },
+    {
+      "key": "reply_model",
+      "label": "发言模型",
+      "kind": "string",
+      "default": "deepseek/deepseek-flash",
+      "description": "真正生成回复时调用的模型，格式为 供应商/模型（如 deepseek/deepseek-flash）。供应商需在 AI 房间（oai）插件里已配置。",
+      "section": "门控与频率",
+      "placeholder": "deepseek/deepseek-flash"
+    },
+    {
+      "key": "gate_model",
+      "label": "判定模型",
+      "kind": "string",
+      "default": "deepseek/deepseek-flash",
+      "description": "给群聊消息打“想不想接话”分数、复盘、扫群与风格学习默认所用的模型（建议便宜快速的模型），格式为 供应商/模型；留空则用发言模型。",
+      "section": "门控与频率",
+      "placeholder": "deepseek/deepseek-flash"
+    },
+    {
+      "key": "gate_fast",
+      "label": "快速判定",
       "kind": "bool",
       "default": true,
-      "description": "保留每群滚动窗口；关掉后只处理当前消息"
+      "description": "开启后判定分数的请求关闭思考（thinking=off），出分更快更省；关闭则使用 low 思考强度。",
+      "section": "门控与频率"
     },
     {
-      "key": "mood_enabled",
-      "label": "状态情绪",
-      "kind": "bool",
-      "default": true,
-      "advanced": true,
-      "description": "保留兼容；2.0 未实现"
+      "key": "score_threshold",
+      "label": "开口门槛分",
+      "kind": "int",
+      "default": 55,
+      "description": "非点名消息只有判定分数达到该门槛（0-100）才会接话；分数越高越安静。实际门槛会随「话量风格」上下浮动 12 分。",
+      "section": "门控与频率",
+      "min": 0,
+      "max": 100,
+      "unit": "分"
     },
     {
-      "key": "world",
-      "label": "世界模拟",
-      "kind": "table",
-      "default": {},
+      "key": "context_turns",
+      "label": "上下文窗口消息数",
+      "kind": "int",
+      "default": 30,
+      "description": "每次判定与回复时参考的最近消息条数（2-200）；窗口内缓存的最近记录最多按该数值的两倍保留。",
+      "section": "门控与频率",
+      "min": 2,
+      "max": 200,
+      "unit": "条"
+    },
+    {
+      "key": "cooldown_seconds",
+      "label": "自动搭话冷却",
+      "kind": "int",
+      "default": 90,
+      "description": "非点名的自动搭话距上次发言不足该秒数时直接跳过；0 表示不设冷却。被 @、叫到名字、提到小名或发搭话指令不受冷却限制。",
+      "section": "门控与频率",
+      "min": 0,
+      "max": 86400,
+      "unit": "秒"
+    },
+    {
+      "key": "max_per_hour",
+      "label": "每小时自动发言上限",
+      "kind": "int",
+      "default": 4,
+      "description": "非点名的自动搭话每个小时最多发言次数；0 表示不设上限。被点名与指令唤起的发言不受此上限拦截。",
+      "section": "门控与频率",
+      "min": 0,
+      "max": 1000,
+      "unit": "次"
+    },
+    {
+      "key": "thinking",
+      "label": "发言思考强度",
+      "kind": "enum",
+      "default": "low",
+      "description": "生成发言时使用的思考强度档位（传给模型接口）。",
+      "section": "门控与频率",
+      "choices": [
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
       "advanced": true,
-      "description": "保留兼容；2.0 未实现"
+      "choice_labels": {
+        "off": "关闭思考",
+        "minimal": "最低",
+        "low": "低",
+        "medium": "中等",
+        "high": "高",
+        "xhigh": "超高",
+        "max": "最高（拉满）"
+      }
+    },
+    {
+      "key": "temperature",
+      "label": "发言采样温度",
+      "kind": "float",
+      "default": 1,
+      "description": "控制回复的随机性与发散程度（如 0.8-1.2）；判定分数的请求会自动使用不超过 0.5 的低温让打分更稳定。",
+      "section": "门控与频率",
+      "min": 0,
+      "max": 2,
+      "advanced": true
     },
     {
       "key": "peak",
-      "label": "高峰时段",
+      "label": "高峰时段策略",
       "kind": "table",
-      "default": {},
-      "advanced": true,
-      "description": "高峰时段（swap 换便宜模型 / sleep 打盹 / pause 沉默）"
+      "default": {
+        "mode": "normal",
+        "model": "",
+        "swap_reply": false,
+        "windows": [
+          "09:00-12:00",
+          "14:00-18:00"
+        ],
+        "weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "holidays": [],
+        "doze_gate_seconds": 0,
+        "doze_reply_limit": 2
+      },
+      "description": "在指定时段降低模型费用或让机器人少说话。子键：mode 模式（normal 正常 / swap 高峰换模型 / sleep 打盹，拉长判定间隔并受每小时打盹发言数限制 / pause 完全休眠，只响应点名与指令）；model 高峰替换模型（仅对 deepseek/ 开头的计费模型换价生效）；swap_reply 是否连发言模型也一起替换（默认 false）；windows 高峰时间段列表（如 \"09:00-12:00\"，支持跨零点）；weekdays 生效星期（1-7 表示周一至周日）；holidays 排除日期（如 2026-10-01 或 2026-10-01..2026-10-07）；doze_gate_seconds 打盹模式最小判定间隔秒数（0 表示打盹时不自动判定、只等点名）；doze_reply_limit 打盹模式每小时最多自动发言次数（默认 2）。",
+      "section": "高峰与省电"
     },
     {
-      "key": "learning",
-      "label": "风格学习",
-      "kind": "table",
-      "default": {},
-      "advanced": true,
-      "description": "空闲时从群聊归纳说话风格与口癖（enabled/min_messages/interval_minutes/idle_seconds/model）"
-    },
-    {
-      "key": "management_auto",
-      "label": "自动管理",
+      "key": "memory_enabled",
+      "label": "窗口记忆",
       "kind": "bool",
       "default": true,
-      "description": "允许在管理动作群中自动执行群管动作",
-      "advanced": true
-    },
-    {
-      "key": "management_groups",
-      "label": "管理动作群",
-      "kind": "list",
-      "default": [],
-      "description": "允许群管理动作的群号列表（空为关闭）",
-      "advanced": true
-    },
-    {
-      "key": "management_excluded",
-      "label": "管理动作排除",
-      "kind": "list",
-      "default": [],
-      "description": "不做管理动作的群/人列表",
-      "advanced": true
-    },
-    {
-      "key": "management_daily",
-      "label": "每日管理额度",
-      "kind": "int",
-      "default": 20,
-      "description": "每日群管动作上限",
-      "advanced": true
-    },
-    {
-      "key": "gate_deep_margin",
-      "label": "gate_deep_margin",
-      "kind": "int",
-      "default": 4,
-      "description": "快判落在开口门槛上下这么多分以内时，再让旧判定带隐藏推理复核一次；0 关闭复核。 只在边界花钱：分数明显高或明显低时两边一样，不值得重复判。",
-      "advanced": true
-    },
-    {
-      "key": "daily_budget_cny",
-      "label": "每日预算（元）",
-      "kind": "float",
-      "default": 0.0,
-      "description": "每日模型调用费用预算，0 不限",
-      "advanced": true
-    },
-    {
-      "key": "help_thinking",
-      "label": "求助思考档",
-      "kind": "string",
-      "default": "high",
-      "description": "求助模型的思考档位",
-      "advanced": true
-    },
-    {
-      "key": "help_model",
-      "label": "求助模型",
-      "kind": "string",
-      "default": "",
-      "description": "遇到困难时使用的模型（供应商/模型）",
-      "advanced": true
-    },
-    {
-      "key": "breakthrough_per_hour",
-      "label": "breakthrough_per_hour",
-      "kind": "int",
-      "default": 3,
-      "description": "每群每小时最多紧急突破几次：判定认定「真要紧」（求救、被骗、设备要变砖、它自己 说错的话正在误导人）且分数够高时，冷却与每小时目标这些加价全部不算。0 关闭。",
-      "advanced": true
-    },
-    {
-      "key": "tools",
-      "label": "工具档位",
-      "kind": "string",
-      "default": "read,write",
-      "description": "可用工具集合，如 read,write",
-      "advanced": true
-    },
-    {
-      "key": "speech_penalty_per_turn",
-      "label": "speech_penalty_per_turn",
-      "kind": "int",
-      "default": 8,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "speech_penalty_cap",
-      "label": "speech_penalty_cap",
-      "kind": "int",
-      "default": 24,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "focus_relief",
-      "label": "focus_relief",
-      "kind": "int",
-      "default": 5,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "messages_budget",
-      "label": "messages_budget",
-      "kind": "int",
-      "default": 3,
-      "description": "每轮最多 3 条消息、6 个平台写动作（含消息、点赞、撤回和失败尝试）。",
-      "advanced": true
-    },
-    {
-      "key": "actions_budget",
-      "label": "actions_budget",
-      "kind": "int",
-      "default": 6,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "context_images",
-      "label": "上下文图片数",
-      "kind": "int",
-      "default": 2,
-      "description": "带入上下文的历史图片数量",
-      "advanced": true
-    },
-    {
-      "key": "split_chars",
-      "label": "split_chars",
-      "kind": "int",
-      "default": 60,
-      "description": "一条消息大约多少字就该换气：一段话长过约一条半时，在句末标点、汉字之间的空格或 句中逗号处切成几条依次发出（总数仍受 messages_budget 约束，带换行和标记的不切）。 给得宽是有意的：群里的长句多半像「语音输入一条说完」，短句才像手打；只有真成了 一坨才该拆。0 关闭自动分段。",
-      "advanced": true
-    },
-    {
-      "key": "long_text_chars",
-      "label": "long_text_chars",
-      "kind": "int",
-      "default": 240,
-      "description": "一条发言里的文字超过多少字就排成 Markdown 图再发（过长自动分页）；0 关闭。认真答疑时该讲的 照讲，只是不再把几百字直接贴进群。整批话都是字、又合起来够长时会并成一张图； 带图、文件、@ 的消息也按同一阈值把长文字段落排图，其余元素照原样发。渲染失败会退回原文。",
-      "advanced": true
-    },
-    {
-      "key": "draw_budget",
-      "label": "draw_budget",
-      "kind": "int",
-      "default": 2,
-      "description": "每轮最多生成几张图（走 [oai] 配置的图像模型）；0 关闭绘图。",
-      "advanced": true
-    },
-    {
-      "key": "music_budget",
-      "label": "music_budget",
-      "kind": "int",
-      "default": 1,
-      "description": "每轮最多生成几首歌（走 [oai] 配置的音乐供应商，一次出两个版本）；0 关闭写歌。服务可能收费。",
-      "advanced": true
-    },
-    {
-      "key": "video_budget",
-      "label": "video_budget",
-      "kind": "int",
-      "default": 1,
-      "description": "每轮最多生成几段视频（走 [oai] 配置的视频接口）；0 关闭视频生成。服务可能收费。",
-      "advanced": true
-    },
-    {
-      "key": "sticker_max",
-      "label": "表情包上限",
-      "kind": "int",
-      "default": 120,
-      "description": "已加载表情包数量上限",
-      "advanced": true
-    },
-    {
-      "key": "send_freshness_seconds",
-      "label": "send_freshness_seconds",
-      "kind": "int",
-      "default": 25,
-      "description": "消息时效窗口（秒）：请求交给 satori-qq 之后还要排队，这段时间里群里只要又有人 说话，这一句就整条不发——话说晚了不如不说。0 关闭这层条件。",
-      "advanced": true
-    },
-    {
-      "key": "qq_typing",
-      "label": "输入状态",
-      "kind": "bool",
-      "default": true,
-      "description": "QQ 端发送输入中提示",
-      "advanced": true
-    },
-    {
-      "key": "qq_mark_read",
-      "label": "标记已读",
-      "kind": "bool",
-      "default": true,
-      "description": "QQ 端自动标记已读",
-      "advanced": true
-    },
-    {
-      "key": "screenshot_on_suspicion",
-      "label": "screenshot_on_suspicion",
-      "kind": "bool",
-      "default": false,
-      "description": "被直接点名问「你是不是机器人」时，偶尔用 QQ 本群近期消息生成一张聊天记录图回应。 图并不证明真人身份，图片与文字会发回原群；默认关闭，只有确认群友接受后才打开。",
-      "advanced": true
-    },
-    {
-      "key": "screenshot_cooldown_seconds",
-      "label": "screenshot_cooldown_seconds",
-      "kind": "int",
-      "default": 21600,
-      "description": "同一群至少间隔六小时，配置再小也会限制为一小时一次。",
-      "advanced": true
-    },
-    {
-      "key": "memo_budget",
-      "label": "memo_budget",
-      "kind": "int",
-      "default": 3,
-      "description": "每轮最多写几条记忆；0 关闭 satori_memo。",
-      "advanced": true
-    },
-    {
-      "key": "mind_enabled",
-      "label": "mind_enabled",
-      "kind": "bool",
-      "default": true,
-      "description": "心思（data/ambient/mind.json）：每轮开口之前，它先给自己写一行内心状态——身在什么环境 （地点、天气、听见看见的）、身上的感觉、眼前是什么场面、在对着谁、这会在干什么、精神状态、 心情、心里最实的那句想法。先感知，再想，最后才说话。这行不会发进群里 （发送前剥掉），只落盘；下一轮摆在记录旁边，于是",
-      "advanced": true
+      "description": "把最近群聊窗口作为上下文参考并计入新消息积累；关闭后不注入窗口记忆，同时也会暂停自动复盘整理。",
+      "section": "复盘与学习"
     },
     {
       "key": "reflect_enabled",
-      "label": "复盘学习",
+      "label": "自动复盘群聊",
       "kind": "bool",
       "default": true,
-      "description": "启用定时情绪复盘",
-      "advanced": true
+      "description": "当积累的新消息达到阈值且距上次复盘超过间隔时，后台自动整理群里的近况、梗、自己说过的话与群友印象并注入后续回复提示。需同时开启「窗口记忆」。",
+      "section": "复盘与学习"
     },
     {
       "key": "reflect_interval_minutes",
-      "label": "复盘间隔分钟",
+      "label": "复盘间隔",
       "kind": "int",
       "default": 60,
-      "description": "情绪复盘的最小间隔（分钟）",
-      "advanced": true
+      "description": "两次自动复盘之间至少相隔的分钟数（10-1440）。",
+      "section": "复盘与学习",
+      "depends": {
+        "key": "reflect_enabled",
+        "equals": true
+      },
+      "unit": "分钟"
     },
     {
       "key": "reflect_min_fresh",
-      "label": "reflect_min_fresh",
+      "label": "复盘最少新消息数",
       "kind": "int",
       "default": 40,
-      "description": "数值",
-      "advanced": true
+      "description": "窗口内至少积累多少条新消息后才会触发一次复盘（8-400）。",
+      "section": "复盘与学习",
+      "depends": {
+        "key": "reflect_enabled",
+        "equals": true
+      },
+      "unit": "条"
     },
     {
-      "key": "quick_per_hour",
-      "label": "quick_per_hour",
-      "kind": "int",
-      "default": 2,
-      "description": "随口一句：判定分数落在 quick_floor 与开口门槛之间（想吭一声、可不吭）、现场够新、 两分钟没开过口、本人不在时，按 45% 几率使用判定顺带留下的短反应。 短反应与判定共用同一次模型调用，本地做长度、内容与复读检查，不再额外请求模型。 quick_per_hour 是每群每小时上限，0 关闭。",
-      "advanced": true
-    },
-    {
-      "key": "quick_floor",
-      "label": "quick_floor",
-      "kind": "int",
-      "default": 38,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "owner_quiet_seconds",
-      "label": "owner_quiet_seconds",
-      "kind": "int",
-      "default": 480,
-      "description": "号主本人在线时机器人让位（同一个号，不抢话）：他在这个群亲手打字之后 owner_quiet_seconds 秒内不主动接话；这期间有人点名，先等 owner_grace_seconds 秒让他 自己答，他开口了这条点名就归他。他停手后，群友顺着原话题的新回应仍可自然续聊， 但不会把本人已经答过的话再补答一遍。0 分别",
-      "advanced": true
-    },
-    {
-      "key": "owner_grace_seconds",
-      "label": "owner_grace_seconds",
-      "kind": "int",
-      "default": 75,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "silence_relief_per_10min",
-      "label": "silence_relief_per_10min",
-      "kind": "int",
-      "default": 0,
-      "description": "默认不因沉默而强行降低门槛。",
-      "advanced": true
-    },
-    {
-      "key": "silence_relief_cap",
-      "label": "silence_relief_cap",
-      "kind": "int",
-      "default": 0,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "cooldown_penalty",
-      "label": "cooldown_penalty",
-      "kind": "int",
-      "default": 18,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "budget_penalty",
-      "label": "budget_penalty",
-      "kind": "int",
-      "default": 12,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "focus_max_seconds",
-      "label": "focus_max_seconds",
-      "kind": "int",
-      "default": 180,
-      "description": "人格可选择短期跟进某位群友或话题，并在互动中续期。 关注意味着续聊判定为真、门槛打折（软钉子照旧），给太久会让一个不变的话题一直挂着。",
-      "advanced": true
-    },
-    {
-      "key": "debounce_seconds",
-      "label": "debounce_seconds",
-      "kind": "int",
-      "default": 6,
-      "description": "一阵消息静默 6 秒才算完（最多等 40 秒）；没人叫它时隔约 90 秒（0.6–1.5 倍随机） 扫一眼群，正聊着时缩到三分之一。@、引用、戳、喊名字和「救命」「在线等」这类不等。",
-      "advanced": true
-    },
-    {
-      "key": "max_pending_seconds",
-      "label": "max_pending_seconds",
-      "kind": "int",
-      "default": 40,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "gate_interval_seconds",
-      "label": "gate_interval_seconds",
-      "kind": "int",
-      "default": 90,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "adaptive_gate",
-      "label": "adaptive_gate",
-      "kind": "bool",
-      "default": true,
-      "description": "看群间隔跟着群里的热闹程度伸缩：一直有人说话就看勤一点，半天没人吭声就看稀一点。 只是「什么时候看一眼」，看不看都要等判定那一步，判定仍然按次计费。",
-      "advanced": true
-    },
-    {
-      "key": "busy_rate",
-      "label": "busy_rate",
-      "kind": "int",
-      "default": 6,
-      "description": "最近五分钟平均每分钟几条（不含自己）算「忙」；达到它就缩到 busy_factor 分之一。 busy_factor 默认 1：热闹时靠「攒够十几条提前看」跟话题，基础间隔不再砍半（砍半等于判定翻倍）。",
-      "advanced": true
-    },
-    {
-      "key": "busy_factor",
-      "label": "busy_factor",
-      "kind": "int",
-      "default": 1,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "quiet_factor",
-      "label": "quiet_factor",
-      "kind": "int",
-      "default": 3,
-      "description": "最近五分钟每分钟不到 0.25 条算「闲」，间隔拉长到 quiet_factor 倍。",
-      "advanced": true
-    },
-    {
-      "key": "gate_interval_max",
-      "label": "gate_interval_max",
-      "kind": "int",
-      "default": 900,
-      "description": "拉长之后最多隔这么久看一眼（秒，60–3600）。",
-      "advanced": true
-    },
-    {
-      "key": "burst_look",
-      "label": "burst_look",
-      "kind": "int",
-      "default": 15,
-      "description": "上一眼之后又攒了这么多条，就不等下一眼了（0 = 关闭）； 两次提前看之间至少隔 burst_min_gap_seconds，免得刷屏时反而更贵。",
-      "advanced": true
-    },
-    {
-      "key": "burst_min_gap_seconds",
-      "label": "burst_min_gap_seconds",
-      "kind": "int",
-      "default": 30,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "gate_timeout_seconds",
-      "label": "gate_timeout_seconds",
-      "kind": "int",
-      "default": 45,
-      "description": "判定一轮最多花多少秒；超时按「不说话」算。这是每群固定要付的等待成本， 调大只会让群里等得久，不会让它更聪明。",
-      "advanced": true
-    },
-    {
-      "key": "reply_timeout_seconds",
-      "label": "reply_timeout_seconds",
-      "kind": "int",
-      "default": 240,
-      "description": "一轮发言的总预算（秒），含模型思考与工具调用。",
-      "advanced": true
-    },
-    {
-      "key": "think_seconds",
-      "label": "think_seconds",
-      "kind": "float",
-      "default": 3.0,
-      "description": "判定完到真正开口之间大约想几秒（拟人停顿）。",
-      "advanced": true
-    },
-    {
-      "key": "typing_cpm",
-      "label": "typing_cpm",
-      "kind": "int",
-      "default": 150,
-      "description": "打字速度（字/分钟），调低更像在慢慢敲。",
-      "advanced": true
-    },
-    {
-      "key": "voice_cpm",
-      "label": "voice_cpm",
-      "kind": "int",
-      "default": 420,
-      "description": "语音条的播放速度（字/分钟），只影响发语音时的时长换算。",
-      "advanced": true
-    },
-    {
-      "key": "search_enabled",
-      "label": "search_enabled",
-      "kind": "bool",
-      "default": true,
-      "description": "联网搜索（走 [oai.search] 配的后端）与每轮预算；0 关闭。",
-      "advanced": true
-    },
-    {
-      "key": "search_budget",
-      "label": "search_budget",
-      "kind": "int",
-      "default": 3,
-      "description": "数值",
-      "advanced": true
-    },
-    {
-      "key": "reply_on_mention",
-      "label": "reply_on_mention",
-      "kind": "bool",
-      "default": true,
-      "description": "别人 @ 它时是否必答。关掉之后点名也要过判定。",
-      "advanced": true
-    },
-    {
-      "key": "assist",
-      "label": "群内协助",
+      "key": "learning",
+      "label": "说话风格学习",
       "kind": "table",
-      "default": {},
-      "description": "新人/提问协助开关（表）",
-      "advanced": true
-    },
-    {
-      "key": "life_enabled",
-      "label": "life_enabled",
-      "kind": "bool",
-      "default": true,
-      "description": "开关",
-      "advanced": true
+      "default": {
+        "enabled": false,
+        "min_messages": 6,
+        "interval_minutes": 360,
+        "idle_seconds": 90,
+        "model": ""
+      },
+      "description": "空闲时从群友近期发言归纳本群说话习惯并融入口吻。子键：enabled 是否开启（默认关闭）；min_messages 最少样本消息数（2-64，默认 6）；interval_minutes 两次学习最小间隔分钟数（5-10080，默认 360）；idle_seconds 群聊安静多少秒后才算空闲（0-900，默认 90）；model 归纳用模型（留空用判定模型）。",
+      "section": "复盘与学习"
     },
     {
       "key": "scan_enabled",
       "label": "定时扫群",
       "kind": "bool",
       "default": false,
-      "description": "定时回看最近群聊，有值得接的话时补搭一句（受冷却、小时上限与判定门槛约束）",
-      "advanced": true
+      "description": "默认关闭。开启后按扫群间隔定期回看开启搭话群里的新消息，重新做一次搭话判定；仍需通过冷却、每小时上限、高峰姿态与开口门槛才会主动接话，不会绕过限制刷屏。",
+      "section": "扫群与表情"
     },
     {
       "key": "scan_interval_seconds",
-      "label": "扫群间隔（秒）",
+      "label": "扫群间隔",
       "kind": "int",
       "default": 300,
+      "description": "两次扫群判定之间相隔的秒数（5-3600；定时器唤醒粒度最低约 5-60 秒）。",
+      "section": "扫群与表情",
       "min": 5,
       "max": 3600,
-      "description": "两次定时扫群的最短间隔",
-      "advanced": true
+      "depends": {
+        "key": "scan_enabled",
+        "equals": true
+      },
+      "unit": "秒"
+    },
+    {
+      "key": "sticker_max",
+      "label": "表情包收藏上限",
+      "kind": "int",
+      "default": 120,
+      "description": "自动把群里收到的图片收录进表情库（下载校验 PNG/JPEG/GIF/WebP），回复中需要贴图时可发出库中表情。这里是库存数量上限（0-300，0 表示关闭表情收藏），超出后按最久未使用淘汰。",
+      "section": "扫群与表情",
+      "unit": "个"
+    },
+    {
+      "key": "management_auto",
+      "label": "允许自动群管动作",
+      "kind": "bool",
+      "default": true,
+      "description": "开启后模型可在回复中附带受控管理指令（撤回/禁言/踢人）。必须同时把目标群加入「群管白名单群」才会真正执行，默认白名单为空即全部不执行。",
+      "section": "群管安全"
+    },
+    {
+      "key": "management_groups",
+      "label": "群管白名单群",
+      "kind": "list",
+      "default": [],
+      "description": "允许执行自动群管动作的群号列表（填 * 表示全部开启搭话的群，请谨慎使用）。不在此名单内的群绝不执行管理动作。",
+      "section": "群管安全",
+      "widget": "groups",
+      "depends": {
+        "key": "management_auto",
+        "equals": true
+      }
     },
     {
       "key": "management_actions",
@@ -762,7 +421,71 @@
         "recall",
         "mute"
       ],
-      "description": "白名单群内模型可用的管理动作：recall / mute / kick",
+      "description": "允许执行的群管动作子集，只能写 recall（撤回消息）、mute（禁言成员）、kick（移出成员）。默认只包含撤回与禁言。",
+      "section": "群管安全",
+      "widget": "chips",
+      "depends": {
+        "key": "management_auto",
+        "equals": true
+      }
+    },
+    {
+      "key": "management_excluded",
+      "label": "群管保护名单",
+      "kind": "list",
+      "default": [],
+      "description": "永不成为自动群管对象的账号 ID 或群号列表（例如群主、管理员或号主本人）。",
+      "section": "群管安全",
+      "widget": "users",
+      "depends": {
+        "key": "management_auto",
+        "equals": true
+      }
+    },
+    {
+      "key": "management_daily",
+      "label": "每日群管次数上限",
+      "kind": "int",
+      "default": 20,
+      "description": "每个群每天最多执行的自动群管动作次数（0-500）；设为 0 表示当天不执行任何自动管理动作。同一天内对同一目标重复同一动作会自动跳过。",
+      "section": "群管安全",
+      "depends": {
+        "key": "management_auto",
+        "equals": true
+      },
+      "unit": "次"
+    },
+    {
+      "key": "life_enabled",
+      "label": "生活节律与世界模拟",
+      "kind": "bool",
+      "default": true,
+      "description": "开启后模拟人格随时间变化的精力与心情状态（如精力低时说话更短），配合下方「世界与档案」注入提示词。",
+      "section": "高级设置",
+      "advanced": true
+    },
+    {
+      "key": "mood_enabled",
+      "label": "情绪状态更新",
+      "kind": "bool",
+      "default": true,
+      "description": "允许群聊互动与说话节奏更新人格的心情值（与世界模拟配合）。",
+      "section": "高级设置",
+      "advanced": true
+    },
+    {
+      "key": "world",
+      "label": "世界与档案",
+      "kind": "table",
+      "default": {
+        "enabled": false,
+        "city": "",
+        "latitude": 30.0,
+        "job": "",
+        "background": ""
+      },
+      "description": "人格的现实背景档案（配合「生活节律与世界模拟」使用；还需子键 enabled 为 true 才会注入处境提示）。子键：enabled 是否启用档案注入；city 所在城市（决定确定性天气）；latitude 纬度（影响季节温度估算，默认 30.0）；age 年龄；job 职业/日常身份；background 背景补充；height_cm 身高、weight_kg 体重；salary 月薪、rent 房租（两者同时填写才展示）。天气由城市与日期确定性生成，不调用外部天气接口。",
+      "section": "高级设置",
       "advanced": true
     }
   ],
@@ -837,6 +560,6 @@
   "entry": "bin/acumen-ambient",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.1.0：复盘学习（群聊近况/梗/自己说过的话后台整理并注入提示）、风格学习（空闲时归纳说话习惯）、定时扫群（schedule.tick 回看近期消息）、表情库（图片自动收藏并在回复里按标记贴图）、群管动作（白名单群内模型按 JSON 指令执行撤回/禁言/踢人，受每日额度与排除名单限制）、面板展示记忆/表情/学习/动作记录",
+  "release_notes": "1.2.0：清理未生效的兼容配置项，保留的配置键全部与真实行为一致；配置项按人设与角色、门控与频率、高峰与省电、复盘与学习、扫群与表情、群管安全、高级设置重新分组，补全中文选项标签、单位、联动提示与指令示例。",
   "version_epoch": 1
 }

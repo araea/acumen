@@ -1,10 +1,12 @@
 use chrono::Datelike;
-use crate::core::{self, AutoCfg, Config, Entry, EffectiveRule, HistoryItem, Plan, Scan, Target};
+use crate::core::{self, Config, HistoryItem, Plan, Scan, Target};
 use acumen_sdk::{EventEnvelope, PluginContext};
 use serde_json::{json, Value};
 use std::time::Duration;
 
 const CONFIRM_WINDOW: i64 = 120;
+const WARN_PENDING_KEY: &str = "warn_pending";
+const ESCALATE_LATE_SECS: i64 = 7 * 86_400;
 
 pub async fn is_manager(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config) -> bool {
     if cfg.admins.iter().any(|u| u == &event.user_id) { return true; }
@@ -140,23 +142,58 @@ pub async fn warn_targets(ctx: &PluginContext, cfg: &Config, group: &str, target
             }
         }
     }
-    if !warned_ids.is_empty() {
+    let mut uniq_ids = warned_ids.clone();
+    uniq_ids.sort();
+    uniq_ids.dedup();
+    if !uniq_ids.is_empty() {
         if let Some(mut scan) = core::load_scan(ctx, group).await {
             for entry in &mut scan.entries {
-                if warned_ids.contains(&entry.id) { entry.warned = now; }
+                if uniq_ids.contains(&entry.id) { entry.warned = now; }
             }
             core::save_scan(ctx, &scan).await;
         }
     }
-    Ok(format!("已提醒 {} 人（宽限期 {} 天，截止 {}）；失败 {} 条。", warned_ids.len(), cfg.warn.grace_days, deadline, failed))
+    let grace = cfg.warn.grace_days as i64 * 86400;
+    let mut root: serde_json::Map<String, Value> = match ctx.kv_get(WARN_PENDING_KEY).await {
+        Ok(Some(Value::Object(map))) => map,
+        _ => serde_json::Map::new(),
+    };
+    if cfg.warn.escalate && !uniq_ids.is_empty() {
+        let mut per_group: serde_json::Map<String, Value> = match root.get(group) {
+            Some(Value::Object(m)) => m.clone(),
+            _ => serde_json::Map::new(),
+        };
+        per_group.retain(|_, v| v.as_i64().is_some_and(|due| now - due <= ESCALATE_LATE_SECS));
+        for id in &uniq_ids {
+            // 已排进到期队列的人沿用首次宽限截止时间，不重复顺延
+            per_group.entry(id.clone()).or_insert_with(|| json!(now + grace));
+        }
+        root.insert(group.to_string(), Value::Object(per_group));
+    } else {
+        root.remove(group);
+    }
+    if let Err(error) = ctx.kv_set(WARN_PENDING_KEY, Value::Object(root)).await {
+        ctx.log("warn", &format!("save warn_pending failed: {error}"));
+    }
+    let mut msg = format!("已提醒 {} 人（宽限期 {} 天，截止 {}）；失败 {} 条。", uniq_ids.len(), cfg.warn.grace_days, deadline, failed);
+    if cfg.warn.escalate {
+        msg.push_str("宽限期满仍未冒泡的将自动移出（到期超 7 天未执行的作废）。");
+    }
+    Ok(msg)
 }
 
 pub async fn kick_targets(ctx: &PluginContext, cfg: &Config, group: &str, targets: &[Target], plan_at: i64) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut removed = Vec::new();
     let mut failed = Vec::new();
     for (idx, target) in targets.iter().enumerate() {
-        if idx > 0 && cfg.pace.interval_seconds > 0 {
-            tokio::time::sleep(Duration::from_secs(cfg.pace.interval_seconds as u64)).await;
+        if idx > 0 {
+            let burst = cfg.pace.burst as usize;
+            if burst > 0 && idx % burst == 0 && cfg.pace.rest_seconds > 0 {
+                // 每连续移出 burst 人后额外长休 rest_seconds
+                tokio::time::sleep(Duration::from_secs(cfg.pace.rest_seconds as u64)).await;
+            } else if cfg.pace.interval_seconds > 0 {
+                tokio::time::sleep(Duration::from_secs(cfg.pace.interval_seconds as u64)).await;
+            }
         }
         let op_id = format!("lurker:{group}:{plan_at}:{}:{}", target.id, target.no);
         let params = json!({"action": "kick", "group_id": group, "user_id": target.id, "permanent": cfg.permanent, "op_id": op_id});
@@ -218,7 +255,7 @@ fn beijing_now() -> chrono::DateTime<chrono::FixedOffset> {
     chrono::Utc::now().with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
 }
 
-async fn announce(ctx: &PluginContext, cfg: &Config, group: &str, removed: &[String], stamp: i64) {
+pub(crate) async fn announce(ctx: &PluginContext, cfg: &Config, group: &str, removed: &[String], stamp: i64) {
     if !cfg.auto.announce || removed.is_empty() { return; }
     let template = cfg.auto.announce_text.first().cloned().unwrap_or_else(|| "已移出 {count} 人：{names}".into());
     let text = template.replace("{count}", &removed.len().to_string()).replace("{days}", &cfg.days.to_string()).replace("{names}", &removed.join("、"));
@@ -275,6 +312,95 @@ async fn process_auto_group(ctx: &PluginContext, cfg: &Config, group: &str) -> S
     out
 }
 
+
+/// warn.escalate 开启时的到期清理：每分钟 tick 检查一次，只移出「提醒过且宽限期满、重新扫描仍在潜水名单里」的人；
+/// 到期超过 7 天的记录直接作废，不补踢。
+pub async fn escalate_due(ctx: &PluginContext, cfg: &Config) -> Vec<String> {
+    if !cfg.enabled || !cfg.warn.escalate { return Vec::new(); }
+    let root: serde_json::Map<String, Value> = match ctx.kv_get(WARN_PENDING_KEY).await {
+        Ok(Some(Value::Object(map))) => map,
+        _ => return Vec::new(),
+    };
+    if root.is_empty() { return Vec::new(); }
+    let now = core::now_secs();
+    let mut next_root = root.clone();
+    let mut out = Vec::new();
+
+    for (group, per_group_val) in &root {
+        let Value::Object(per_group) = per_group_val else { continue; };
+        let mut due_ids: Vec<String> = Vec::new();
+        let mut has_stale = false;
+        let mut next_per_group = serde_json::Map::new();
+        for (id, v) in per_group {
+            let Some(due) = v.as_i64() else { continue; };
+            if now < due {
+                next_per_group.insert(id.clone(), v.clone());
+            } else if now - due > ESCALATE_LATE_SECS {
+                has_stale = true;
+            } else {
+                due_ids.push(id.clone());
+            }
+        }
+        if due_ids.is_empty() && !has_stale {
+            if !next_per_group.is_empty() {
+                next_root.insert(group.clone(), Value::Object(next_per_group));
+            } else {
+                next_root.remove(group);
+            }
+            continue;
+        }
+        if due_ids.is_empty() {
+            // 整批只有过期作废记录
+            if next_per_group.is_empty() { next_root.remove(group); } else { next_root.insert(group.clone(), Value::Object(next_per_group)); }
+            continue;
+        }
+
+        let scan = match core::scan_group(ctx, cfg, group).await {
+            Ok(s) => s,
+            Err(error) => {
+                ctx.log("warn", &format!("escalate scan {group} failed: {error}"));
+                // 扫描失败保留未过期到期项，下分钟再试
+                for id in &due_ids {
+                    if let Some(v) = per_group.get(id) { next_per_group.insert(id.clone(), v.clone()); }
+                }
+                if next_per_group.is_empty() { next_root.remove(group); } else { next_root.insert(group.clone(), Value::Object(next_per_group)); }
+                continue;
+            }
+        };
+        // 已处理的到期项从队列移除，只保留尚未到点的项
+        if next_per_group.is_empty() { next_root.remove(group); } else { next_root.insert(group.clone(), Value::Object(next_per_group)); }
+
+        let mut targets: Vec<Target> = scan.entries.iter()
+            .filter(|e| due_ids.contains(&e.id))
+            .map(|e| Target { no: e.no, id: e.id.clone(), name: e.name.clone() })
+            .collect();
+        if targets.is_empty() {
+            out.push(format!("{group}：被提醒成员均已冒泡，未移出"));
+            continue;
+        }
+        let ratio = targets.len() * 100 / scan.total.max(1);
+        if ratio > cfg.auto.max_ratio.max(1) as usize {
+            out.push(format!("{group}：到期未冒泡人数占比 {ratio}% 超过保护上限 {}%，本次未自动移出", cfg.auto.max_ratio));
+            continue;
+        }
+        let cap = cfg.auto.max_kicks.max(1) as usize;
+        if targets.len() > cap { targets.truncate(cap); }
+        let (removed, _silent, failed) = kick_targets(ctx, cfg, group, &targets, now).await;
+        announce(ctx, cfg, group, &removed, now).await;
+        let mut hist_names = removed.clone();
+        hist_names.extend(failed.clone());
+        core::push_history(ctx, group, HistoryItem { ts: now, action: "escalate_kick".into(), names: hist_names, skipped: failed.clone() }).await;
+        out.push(format!("{group}：到期自动移出 {} 人，失败 {} 人", removed.len(), failed.len()));
+    }
+
+    if next_root != root {
+        if let Err(error) = ctx.kv_set(WARN_PENDING_KEY, Value::Object(next_root)).await {
+            ctx.log("warn", &format!("save warn_pending failed: {error}"));
+        }
+    }
+    out
+}
+
 pub async fn auto_run(ctx: &PluginContext, cfg: &Config, forced: bool, only_group: Option<&str>) -> Vec<String> {
     if !cfg.auto.enabled || cfg.auto.groups.is_empty() { return Vec::new(); }
     let now = beijing_now();
@@ -325,7 +451,33 @@ fn parse_ids(_ctx: &PluginContext, event: &EventEnvelope, rest: &str) -> Vec<Str
     ids
 }
 
-pub async fn run(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config, raw: &str, prefix: &str) -> String {
+pub async fn run(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config, raw: &str, prefix: &str) -> Vec<String> {
+    let arg = raw.trim();
+    let (word, _rest) = arg.split_once(char::is_whitespace).map_or((arg, ""), |(w, r)| (w, r.trim()));
+    let group = event.group_id.clone().unwrap_or_default();
+    if !group.is_empty() {
+        if matches!(word, "" | "名单" | "列表" | "查") {
+            return match core::scan_group(ctx, cfg, &group).await {
+                Ok(scan) => { let _ = ctx.kv_set("last_group", json!(group)).await; core::format_scan_pages(&scan, cfg.list.rows_per_image) }
+                Err(error) => vec![error],
+            };
+        }
+        if word.parse::<u32>().is_ok() {
+            let d = word.parse::<u32>().unwrap_or(0);
+            if !(1..=3650).contains(&d) { return vec!["天数写 1 到 3650 之间的数".into()]; }
+            let mut cfg2 = cfg.clone();
+            cfg2.days = d;
+            cfg2.groups.remove(&group);
+            return match core::scan_group(ctx, &cfg2, &group).await {
+                Ok(scan) => core::format_scan_pages(&scan, cfg.list.rows_per_image),
+                Err(error) => vec![error],
+            };
+        }
+    }
+    vec![run_inner(ctx, event, cfg, raw, prefix).await]
+}
+
+async fn run_inner(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config, raw: &str, prefix: &str) -> String {
     let group = event.group_id.clone().unwrap_or_default();
     if group.is_empty() { return "潜水清理只能在群里用。".into(); }
     let arg = raw.trim();
@@ -339,7 +491,7 @@ pub async fn run(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config, raw: 
     }
     match word {
         "" | "名单" | "列表" | "查" => match core::scan_group(ctx, cfg, &group).await {
-            Ok(scan) => { let _ = ctx.kv_set("last_group", json!(group)).await; core::format_scan(&scan) }
+            Ok(scan) => { let _ = ctx.kv_set("last_group", json!(group)).await; core::format_scan_pages(&scan, cfg.list.rows_per_image).join("\n") }
             Err(error) => error,
         },
         "帮助" | "-h" | "help" | "用法" => usage(prefix),
@@ -364,7 +516,7 @@ pub async fn run(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config, raw: 
             cfg2.days = d;
             cfg2.groups.remove(&group);
             match core::scan_group(ctx, &cfg2, &group).await {
-                Ok(scan) => core::format_scan(&scan),
+                Ok(scan) => core::format_scan_pages(&scan, cfg.list.rows_per_image).join("\n"),
                 Err(error) => error,
             }
         }

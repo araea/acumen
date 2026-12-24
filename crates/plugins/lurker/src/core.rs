@@ -11,12 +11,10 @@ pub fn now_secs() -> i64 {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct ListCfg {
-    pub image: bool,
     pub rows_per_image: u32,
-    pub avatars: bool,
 }
 impl Default for ListCfg {
-    fn default() -> Self { Self { image: false, rows_per_image: 50, avatars: false } }
+    fn default() -> Self { Self { rows_per_image: 50 } }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -369,25 +367,45 @@ pub async fn scan_group(ctx: &PluginContext, cfg: &Config, group: &str) -> Resul
     Ok(scan)
 }
 
-pub fn format_scan(scan: &Scan) -> String {
+/// 按 list.rows_per_image 把潜水名单切成多条文本消息（每条最多 rows_per_image 行成员）。
+pub fn format_scan_pages(scan: &Scan, rows_per: u32) -> Vec<String> {
     let now = now_secs();
-    let mut out = format!("潜水名单（{} 人 / 共 {} 人，{} 天没说话）：\n", scan.entries.len(), scan.total, scan.days);
-    if scan.entries.is_empty() {
-        out.push_str("没有符合条件的潜水成员。");
-    } else {
-        for entry in scan.entries.iter().take(80) {
-            let days = if entry.last > 0 { (now - entry.last).max(0) / 86400 } else if entry.joined > 0 { (now - entry.joined).max(0) / 86400 } else { 0 };
-            let when = if entry.last > 0 { format!("{} 天没说话", days) } else { format!("进群 {} 天未见发言", days) };
-            out.push_str(&format!("{}. {}（{}）— {}\n", entry.no, entry.name, entry.id, when));
-        }
-        if scan.entries.len() > 80 { out.push_str(&format!("… 还有 {} 人\n", scan.entries.len() - 80)); }
-    }
-    if !scan.unsure.is_empty() { out.push_str(&format!("待观察（无进群与发言记录，不编号）：{} 人\n", scan.unsure.len())); }
-    if scan.newcomers > 0 { out.push_str(&format!("新人保护：{} 人\n", scan.newcomers)); }
+    let page_rows = (rows_per as usize).max(1).min(200);
+    let mut tail = String::new();
+    if !scan.unsure.is_empty() { tail.push_str(&format!("\n待观察（无进群与发言记录，不编号）：{} 人", scan.unsure.len())); }
+    if scan.newcomers > 0 { tail.push_str(&format!("\n新人保护：{} 人", scan.newcomers)); }
     if !scan.protected.is_empty() {
         let text: Vec<String> = scan.protected.iter().map(|(k, v)| format!("{} {}", k, v)).collect();
-        out.push_str(&format!("受保护：{}\n", text.join("、")));
+        tail.push_str(&format!("\n受保护：{}", text.join("、")));
     }
-    out.push_str("用法：潜水 踢 1-20 先看计划，再回「潜水 确认」；潜水 提醒 1-20；潜水 豁免 <账号>。");
+    tail.push_str("\n用法：潜水 踢 1-20 先看计划，再回「潜水 确认」；潜水 提醒 1-20；潜水 豁免 <账号>。");
+
+    if scan.entries.is_empty() {
+        return vec![format!(
+            "潜水名单（{} 人 / 共 {} 人，{} 天没说话）：\n没有符合条件的潜水成员。{}",
+            scan.entries.len(), scan.total, scan.days, tail
+        )];
+    }
+    let chunks: Vec<&[Entry]> = scan.entries.chunks(page_rows).collect();
+    let total_pages = chunks.len();
+    let mut out = Vec::with_capacity(total_pages);
+    for (pi, chunk) in chunks.into_iter().enumerate() {
+        let header = if total_pages <= 1 {
+            format!("潜水名单（{} 人 / 共 {} 人，{} 天没说话）：", scan.entries.len(), scan.total, scan.days)
+        } else {
+            format!("潜水名单（第 {}/{} 页，共 {} 人 / 群 {} 人，{} 天没说话）：", pi + 1, total_pages, scan.entries.len(), scan.total, scan.days)
+        };
+        let mut lines = vec![header];
+        for entry in chunk {
+            let days = if entry.last > 0 { (now - entry.last).max(0) / 86400 } else if entry.joined > 0 { (now - entry.joined).max(0) / 86400 } else { 0 };
+            let when = if entry.last > 0 { format!("{} 天没说话", days) } else { format!("进群 {} 天未见发言", days) };
+            lines.push(format!("{}. {}（{}）— {}", entry.no, entry.name, entry.id, when));
+        }
+        let mut msg = lines.join("\n");
+        if pi + 1 == total_pages {
+            msg.push_str(&tail);
+        }
+        out.push(msg);
+    }
     out
 }

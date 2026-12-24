@@ -59,11 +59,17 @@ pub struct CommandDecl {
     pub scope: String,
     #[serde(default = "default_true")]
     pub prefix: bool,
+    /// 可选：2-4 条真实调用示例（含前缀说明由前端拼），为空时不序列化以保证旧包验签规范化不变。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub examples: Vec<String>,
+    /// 可选：参数与注意事项的精炼补充（不倾倒原始 help_text），为空时不序列化。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
 }
 
 impl Default for CommandDecl {
     fn default() -> Self {
-        Self { name: String::new(), aliases: vec![], args: String::new(), note: String::new(), scope: "any".into(), prefix: true }
+        Self { name: String::new(), aliases: vec![], args: String::new(), note: String::new(), scope: "any".into(), prefix: true, examples: Vec::new(), detail: String::new() }
     }
 }
 
@@ -114,14 +120,54 @@ pub struct ConfigField {
     pub required: bool,
     pub scope: String,
     pub advanced: bool,
+    /// 可选专属控件提示：targets / groups / users / chips / urls / kv / time / duration 等；空则用 kind 推断。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub widget: String,
+    /// 可选业务分节名（如「推送目标」「定时排期」「卡片版式」），空则按 advanced 分「常用/高级」。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub section: String,
+    /// 可选联动条件：{"key":"aihot_enabled","equals":true}；不满足时前端不隐藏字段，只降级并显示不生效提示。
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub depends: Value,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub placeholder: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unit: String,
+    /// 可选 enum 候选中文标签映射：{"selected":"精选","all":"全部"}。
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub choice_labels: Value,
 }
 
 impl Default for ConfigField {
     fn default() -> Self {
-        Self { key: String::new(), label: String::new(), kind: "string".into(), default: Value::Null, description: String::new(), choices: vec![], min: None, max: None, required: false, scope: String::new(), advanced: false }
+        Self {
+            key: String::new(), label: String::new(), kind: "string".into(), default: Value::Null,
+            description: String::new(), choices: vec![], min: None, max: None, required: false,
+            scope: String::new(), advanced: false, widget: String::new(), section: String::new(),
+            depends: Value::Null, placeholder: String::new(), unit: String::new(), choice_labels: Value::Null,
+        }
     }
 }
 
 impl ConfigField {
     pub fn is_secret(&self) -> bool { self.kind == "secret" }
+}
+
+#[cfg(test)]
+mod optional_metadata_tests {
+    use super::*;
+
+    #[test]
+    fn optional_ui_metadata_omitted_when_default() {
+        let legacy_json = r#"{"key":"x","label":"X","kind":"bool","default":true,"description":"d"}"#;
+        let f: ConfigField = serde_json::from_str(legacy_json).unwrap();
+        let ser = serde_json::to_value(&f).unwrap();
+        for k in ["widget", "section", "depends", "placeholder", "unit", "choice_labels"] {
+            assert!(ser.get(k).is_none(), "default field {k} must be skipped in canonical serialization");
+        }
+        let cmd_json = r#"{"name":"a","note":"n","scope":"any","prefix":true}"#;
+        let c: CommandDecl = serde_json::from_str(cmd_json).unwrap();
+        let cser = serde_json::to_value(&c).unwrap();
+        assert!(cser.get("examples").is_none() && cser.get("detail").is_none());
+    }
 }

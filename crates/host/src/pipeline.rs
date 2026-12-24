@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 pub fn event_timeout_ms() -> u64 {
     static TIMEOUT: OnceLock<u64> = OnceLock::new();
     *TIMEOUT.get_or_init(|| {
-        std::env::var("ACUMEN2_EVENT_TIMEOUT_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(20_000).clamp(100, 180_000)
+        crate::util::env_var("ACUMEN_EVENT_TIMEOUT_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(20_000).clamp(100, 180_000)
     })
 }
 
@@ -134,7 +134,9 @@ impl App {
             )?;
             if changes > 0 && !event.is_self {
                 let day = chrono::DateTime::from_timestamp(event.timestamp, 0)
-                    .unwrap_or_else(chrono::Utc::now).format("%Y-%m-%d").to_string();
+                    .unwrap_or_else(chrono::Utc::now)
+                    .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
+                    .format("%Y-%m-%d").to_string();
                 self.db.execute(
                     "INSERT INTO daily_stats(day, platform, channel_id, group_id, user_id, count) VALUES(?,?,?,?,?,1) ON CONFLICT(day, platform, channel_id, user_id) DO UPDATE SET count = count + 1",
                     &[

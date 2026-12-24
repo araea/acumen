@@ -49,6 +49,41 @@ pub struct SatoriManager {
     bot_tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
+fn id_string(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn wire_channel_matches(actual: &str, expected: &str, is_group: bool) -> bool {
+    if actual == expected { return true; }
+    let norm = |s: &str| -> String {
+        if is_group {
+            s.strip_prefix("group:").unwrap_or(s).to_string()
+        } else {
+            crate::receipts::strip_private_prefix(s).to_string()
+        }
+    };
+    norm(actual) == norm(expected) && (is_group || actual.starts_with("private:")) == expected.starts_with("private:")
+}
+
+/// HTTP 5xx 歧义判定：QQ 内核/服务器已给出明确失败码（如 code=110 被移出群）或明确“请求未交给 QQ”的 503，
+/// 属于确定失败，绝不进入对账去本地历史里捞失败气泡；只有网络超时、网关断链、明确 outcome unknown 才算结果不明。
+fn classify_5xx_ambiguous(status: u16, body: &str) -> bool {
+    if body.contains("send outcome unknown") || body.contains("outcome unknown") || body.contains("code=-2") {
+        return true;
+    }
+    if status == 500 && body.contains("send failed (code=") {
+        return false;
+    }
+    if status == 503 && (body.contains("session_stabilizing") || body.contains("kernel_offline") || body.contains("rate_limit") || body.contains("busy")) {
+        return false;
+    }
+    true
+}
+
 impl SatoriManager {
     pub fn new() -> Self {
         let http = crate::http::builder().timeout(Duration::from_secs(45)).build()
@@ -171,42 +206,7 @@ impl SatoriManager {
     }
 
     pub async fn send(&self, grant: &Grant, channel_id: &str, group_id: Option<&str>, user_id: Option<&str>, text: &str, reply_to: Option<&str>) -> Result<Vec<String>, SatoriError> {
-        let conn = self.connections.read().unwrap().get(&grant.login_id).cloned().ok_or_else(|| SatoriError {
-            message: format!("no live connection for login {}", grant.login_id), ambiguous: false,
-        })?;
-        let message_type = if group_id.is_some() { "group" } else { "private" };
-        let body = json!({
-            "channel_id": channel_id,
-            "content": text,
-            "message_type": message_type,
-            "group_id": group_id,
-            "user_id": user_id,
-            "reply_to": reply_to,
-            "message": [{"type": "text", "data": {"text": text}}],
-        });
-        let response = tokio::time::timeout(Duration::from_secs(30), self.post_request(&conn, "message.create").json(&body).send()).await;
-        let response = match response {
-            Ok(Ok(r)) => r,
-            Ok(Err(e)) => {
-                let ambiguous = !e.is_connect();
-                return Err(SatoriError { message: format!("message.create failed: {e}"), ambiguous });
-            }
-            Err(_) => return Err(SatoriError { message: "message.create timeout".into(), ambiguous: true }),
-        };
-        let status = response.status();
-        let text_body = match tokio::time::timeout(Duration::from_secs(20), response.text()).await {
-            Ok(Ok(t)) => t,
-            _ => return Err(SatoriError { message: "message.create response lost".into(), ambiguous: true }),
-        };
-        if !status.is_success() {
-            return Err(SatoriError { message: format!("message.create HTTP {}: {}", status.as_u16(), text_body.chars().take(200).collect::<String>()), ambiguous: status.is_server_error() });
-        }
-        let value: Value = if text_body.trim().is_empty() { Value::Null } else { serde_json::from_str(&text_body).unwrap_or(Value::Null) };
-        let items = if let Some(array) = value.as_array() { array.clone() }
-            else if let Some(array) = value.get("data").and_then(Value::as_array) { array.clone() }
-            else if value.is_object() && value.get("id").is_some() { vec![value] } else { vec![] };
-        let ids: Vec<String> = items.iter().filter_map(|item| item.get("id").and_then(Value::as_str).map(str::to_string)).collect();
-        Ok(ids)
+        self.create_message(&grant.login_id, channel_id, group_id, user_id, text, reply_to, true).await
     }
 
     pub async fn call_api(&self, login_id: &str, method: &str, params: Value) -> Result<Value, SatoriError> {
@@ -253,7 +253,7 @@ impl SatoriManager {
         let part = reqwest::multipart::Part::bytes(bytes).file_name(name.to_string()).mime_str(mime)
             .map_err(|e| SatoriError { message: format!("bad mime: {e}"), ambiguous: false })?;
         let form = reqwest::multipart::Form::new().part("file", part);
-        let upload_secs = std::env::var("ACUMEN2_UPLOAD_TIMEOUT_SECS").ok().and_then(|v| v.parse::<u64>().ok()).map(|v| v.clamp(30, 1200)).unwrap_or(300);
+        let upload_secs = crate::util::env_var("ACUMEN_UPLOAD_TIMEOUT_SECS").ok().and_then(|v| v.parse::<u64>().ok()).map(|v| v.clamp(30, 1200)).unwrap_or(300);
         let response = tokio::time::timeout(Duration::from_secs(upload_secs), self.post_request(&conn, "upload.create").multipart(form).send()).await;
         let response = match response {
             Ok(Ok(r)) => r,
@@ -279,22 +279,49 @@ impl SatoriManager {
     }
 
     pub async fn send_content(&self, login_id: &str, channel_id: &str, group_id: Option<&str>, user_id: Option<&str>, content: &str, reply_to: Option<&str>) -> Result<Vec<String>, SatoriError> {
+        self.create_message(login_id, channel_id, group_id, user_id, content, reply_to, false).await
+    }
+
+    /// 统一 message.create 出口：线网 channel_id 归一、确定性业务失败不误判为“结果不明”、200 响应落点复核。
+    async fn create_message(&self, login_id: &str, channel_id: &str, group_id: Option<&str>, user_id: Option<&str>, text: &str, reply_to: Option<&str>, include_plain: bool) -> Result<Vec<String>, SatoriError> {
         let conn = self.connections.read().unwrap().get(login_id).cloned().ok_or_else(|| SatoriError {
             message: format!("no live connection for login {login_id}"), ambiguous: false,
         })?;
-        let message_type = if group_id.is_some() { "group" } else { "private" };
-        let body = json!({
-            "channel_id": channel_id,
-            "content": content,
+        let group_val: Option<String> = group_id.map(str::trim).filter(|s| !s.is_empty()).map(|s| s.strip_prefix("group:").unwrap_or(s).to_string());
+        let is_group = group_val.is_some() || (group_id.is_none() && user_id.is_none() && !channel_id.starts_with("private:"));
+        let (wire_channel, user_val, gid_val, message_type) = if let Some(gid) = group_val {
+            let bare_gid = gid.strip_prefix("private:").unwrap_or(&gid).to_string();
+            (bare_gid.clone(), None, Some(bare_gid), "group")
+        } else {
+            let raw_peer = user_id.map(str::trim).filter(|s| !s.is_empty())
+                .unwrap_or_else(|| crate::receipts::strip_private_prefix(channel_id));
+            let bare_user = crate::receipts::strip_private_prefix(raw_peer).to_string();
+            let wechat = crate::receipts::is_wechat_platform(&conn.platform, &conn.adapter);
+            if bare_user.is_empty() {
+                return Err(SatoriError { message: "private channel missing peer id".into(), ambiguous: false });
+            }
+            let wire = if wechat { bare_user.clone() } else { format!("private:{bare_user}") };
+            (wire, Some(bare_user), None, "private")
+        };
+        let mut body = json!({
+            "channel_id": wire_channel,
+            "content": text,
             "message_type": message_type,
-            "group_id": group_id,
-            "user_id": user_id,
+            "group_id": gid_val,
+            "user_id": user_val,
             "reply_to": reply_to,
         });
+        if include_plain {
+            body["message"] = json!([{"type": "text", "data": {"text": text}}]);
+        }
+        let expected_type: i64 = if is_group { 0 } else { 1 };
         let response = tokio::time::timeout(Duration::from_secs(30), self.post_request(&conn, "message.create").json(&body).send()).await;
         let response = match response {
             Ok(Ok(r)) => r,
-            Ok(Err(e)) => return Err(SatoriError { message: format!("message.create failed: {e}"), ambiguous: !e.is_connect() }),
+            Ok(Err(e)) => {
+                let ambiguous = !e.is_connect();
+                return Err(SatoriError { message: format!("message.create failed: {e}"), ambiguous });
+            }
             Err(_) => return Err(SatoriError { message: "message.create timeout".into(), ambiguous: true }),
         };
         let status = response.status();
@@ -303,13 +330,38 @@ impl SatoriManager {
             _ => return Err(SatoriError { message: "message.create response lost".into(), ambiguous: true }),
         };
         if !status.is_success() {
-            return Err(SatoriError { message: format!("message.create HTTP {}: {}", status.as_u16(), text_body.chars().take(200).collect::<String>()), ambiguous: status.is_server_error() });
+            let ambiguous = if status.is_server_error() {
+                classify_5xx_ambiguous(status.as_u16(), &text_body)
+            } else {
+                false
+            };
+            return Err(SatoriError { message: format!("message.create HTTP {}: {}", status.as_u16(), text_body.chars().take(200).collect::<String>()), ambiguous });
         }
         let value: Value = if text_body.trim().is_empty() { Value::Null } else { serde_json::from_str(&text_body).unwrap_or(Value::Null) };
         let items = if let Some(array) = value.as_array() { array.clone() }
             else if let Some(array) = value.get("data").and_then(Value::as_array) { array.clone() }
             else if value.is_object() && value.get("id").is_some() { vec![value] } else { vec![] };
-        Ok(items.iter().filter_map(|item| item.get("id").and_then(Value::as_str).map(str::to_string)).collect())
+        for item in &items {
+            if let Some(ch) = item.get("channel").filter(|c| c.is_object()) {
+                if let Some(ct) = ch.get("type").and_then(Value::as_i64) {
+                    if ct != expected_type {
+                        return Err(SatoriError {
+                            message: format!("message.create 落点类型不符：期望 {} (type={expected_type})，服务端返回 channel.type={ct}", message_type),
+                            ambiguous: false,
+                        });
+                    }
+                }
+                if let Some(cid) = ch.get("id").map(id_string).filter(|s| !s.is_empty()) {
+                    if !wire_channel_matches(&cid, &wire_channel, is_group) {
+                        return Err(SatoriError {
+                            message: format!("message.create 落点会话不符：期望 {wire_channel}，服务端返回 {cid}"),
+                            ambiguous: false,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(items.iter().map(|item| id_string(item.get("id").unwrap_or(&Value::Null))).filter(|s| !s.is_empty()).collect())
     }
 }
 
@@ -585,9 +637,15 @@ fn normalize_event(body: &Value, fallback: &Connection, session_tag: &str) -> In
     let member = body.get("member").cloned().unwrap_or(Value::Null);
     let guild_id = id_val(guild.get("id").unwrap_or(&Value::Null));
     let mut channel_id = id_val(channel.get("id").unwrap_or(&Value::Null));
-    let group_id = if !guild_id.is_empty() {
+    let ch_type = channel.get("type").and_then(Value::as_i64);
+    let explicit_private = channel_id.starts_with("private:") || ch_type == Some(1);
+    let group_id = if explicit_private {
+        None
+    } else if channel_id.ends_with("@chatroom") {
+        Some(channel_id.clone())
+    } else if !guild_id.is_empty() {
         Some(guild_id)
-    } else if channel.get("type").and_then(Value::as_i64) == Some(0) {
+    } else if ch_type == Some(0) {
         Some(channel_id.clone())
     } else {
         None
@@ -644,7 +702,11 @@ fn normalize_event(body: &Value, fallback: &Connection, session_tag: &str) -> In
     let raw_ts = body.get("timestamp").and_then(Value::as_i64).unwrap_or(0);
     let timestamp = if raw_ts > 1_000_000_000_000 { raw_ts / 1000 } else { raw_ts };
     let event_id = format!("{login_id}:{sn}:{event_type}:{message_id}:{session_tag}");
-    let is_self = event_type == "message-created" && user_id == self_id;
+    // 号主在 QQ 客户端亲手发的消息（manual_self）user_id 也等于 self_id，但不是机器人代发的：
+    // 必须放行给 receive/pipeline（由 self_recalls 等插件自行判断），否则号主手发永远收不到。
+    let manual_self = body.pointer("/satori_qq/manual_self").and_then(Value::as_bool).unwrap_or(false)
+        || body.pointer("/user/id").and_then(Value::as_str).is_some_and(|s| s.starts_with("qq-client:"));
+    let is_self = event_type == "message-created" && user_id == self_id && !manual_self;
     InboundEvent {
         topic, event_id, platform, adapter: fallback.adapter.clone(), login_id, self_id,
         channel_id, group_id, user_id, message_id, text, reply_to: parsed_reply, segments,

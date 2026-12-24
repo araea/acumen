@@ -19,8 +19,8 @@ fn config_u64(cfg: &Value, key: &str, default: u64) -> u64 {
 #[async_trait::async_trait]
 impl Plugin for Probe {
     fn manifest(&self) -> Manifest {
-        // 新宿主传 ACUMEN2_PACKAGE_DIR；旧宿主（基线对比）没有该变量时从可执行文件位置回退到包目录。
-        let dir = std::env::var("ACUMEN2_PACKAGE_DIR").ok().map(std::path::PathBuf::from).unwrap_or_else(|| {
+        // 优先读宿主传入的 ACUMEN_PACKAGE_DIR，兼容旧名 ACUMEN2_PACKAGE_DIR。
+        let dir = std::env::var("ACUMEN_PACKAGE_DIR").or_else(|_| std::env::var("ACUMEN2_PACKAGE_DIR")).ok().map(std::path::PathBuf::from).unwrap_or_else(|| {
             std::env::current_exe().expect("current exe").parent().and_then(|p| p.parent()).expect("package dir").to_path_buf()
         });
         let text = std::fs::read_to_string(dir.join("manifest.json")).expect("read package manifest");

@@ -17,7 +17,7 @@ use url::{Host, Url};
 pub(super) struct Network(pub bool);
 
 pub(super) fn test_bypass() -> bool {
-    std::env::var("ACUMEN2_ALLOW_PRIVATE_HTTP").ok().as_deref() == Some("1")
+    std::env::var("ACUMEN_ALLOW_PRIVATE_HTTP").or_else(|_| std::env::var("ACUMEN2_ALLOW_PRIVATE_HTTP")).ok().as_deref() == Some("1")
 }
 
 fn build(network: Network) -> reqwest::Client {

@@ -1,0 +1,34 @@
+{
+  "results": [
+    {
+      "name": "video_native.delivered_mp4",
+      "ok": true,
+      "detail": "<video src=\"internal:red/bot-1/_tmp/up-1\" name=\"原生测试视频.mp4\"/>"
+    },
+    {
+      "name": "video_native.api_called",
+      "ok": true,
+      "detail": "{'view': 1, 'play': 2, 'video': 1, 'audio': 2}"
+    },
+    {
+      "name": "video_native.downloaded_with_redirect",
+      "ok": true,
+      "detail": "{'view': 1, 'play': 2, 'video': 1, 'audio': 2}"
+    },
+    {
+      "name": "video_native.no_ytdlp_fallback",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "video_native.job_cleaned",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "video_native.dedupe_recorded",
+      "ok": true,
+      "detail": "{'takes': [{'target_id': 'g:g-vn', 'requester': 'u1', 'video': 'bilibili:BV1GJ411x7h7:123', 'created_ts': 1798111478}]}"
+    }
+  ]
+}

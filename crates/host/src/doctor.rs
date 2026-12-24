@@ -7,7 +7,7 @@ use std::path::Path;
 pub fn android_api() -> Option<u32> {
     static CACHE: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
     *CACHE.get_or_init(|| {
-        if let Ok(raw) = std::env::var("ACUMEN2_API") {
+        if let Ok(raw) = crate::util::env_var("ACUMEN_API") {
             if let Ok(v) = raw.trim().parse() { return Some(v); }
         }
         if !cfg!(target_os = "android") { return None; }
@@ -20,7 +20,7 @@ pub fn android_api() -> Option<u32> {
 pub fn page_size() -> u32 {
     static CACHE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *CACHE.get_or_init(|| {
-        if let Ok(raw) = std::env::var("ACUMEN2_PAGE_SIZE") {
+        if let Ok(raw) = crate::util::env_var("ACUMEN_PAGE_SIZE") {
             if let Ok(v) = raw.trim().parse::<u32>() {
                 if v >= 4096 { return v; }
             }
