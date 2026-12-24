@@ -1,6 +1,14 @@
 
 # 知微 Acumen 进展
 
+## 3.10.0（2026-12-25）共享群聊记忆 2.0：自动视觉标签、群友头像与视觉预算
+
+- 交付：宿主 3.10.0（共享表情 Sticker 增 digest/label_auto/vision_at；旧索引补算摘要；`sticker_stage` 与 `sticker_auto_label` 服务；人工改名锁定、自动标签条件更新）；oai 1.7.0（`sticker save` 无 note 自动视觉补标签、`social_vision` 单张/pending、`social_enrich` 后台任务与 300s `oai_social_sweep` 定时补给、视觉缓存 `data/oai/social/vision.json` 按内容摘要 168h、每日额度 `usage.json` 40 次北京零点重置、`vision_enabled/vision_daily_limit/vision_ttl_hours/vision_model` 配置、跨 worker 文件锁 `locks/vision.lock` 单飞）；ambient 1.5.0（收藏/迁移自动视觉标签、群友头像后台描述与 12h 刷新、`members_enabled/member_limit/member_refresh_hours` 配置、提示注入「群友头像」、面板 members、图片 URL 缓存 1h + 仅附 10 分钟内图片、工具预算落盘修复与额度用尽关闭工具收尾）；控制台资源 3.10.0（表情墙「自动补标签」按钮真实点击 + 详情标签来源 chip + ambient 记录页群友头像）；proto/sdk 3.7.0 未变，其余 26 个插件复用 3.9.0 已验证包。
+- 关键修复与设计：发现 ambient 工具循环在「调了工具但本轮没开口/被取消/模型报错」时不落盘 tool_actions 计数，导致 tool_action_budget 形同虚设，已改为调用后立刻持久化并在额度耗尽后下一轮关闭 tools 让模型正常收尾；发现多个群 sweep tick 并发会重复触发 `social_enrich` 且宿主 op_key 检查非事务，改为视觉调用统一跨进程文件锁（重读共享库/摘要缓存后再决定是否调用模型，15 秒排队、120 秒陈旧清理）+ job op_key 合并，连续 3 次复跑 social_memory 验证稳定；图片重复下载与多轮重复视觉上下文按 URL 缓存和 10 分钟窗口收敛。
+- 验收：cargo test --locked --workspace 37 目标 121 passed / 9 ignored / 0 失败；tests/social_memory.py 57/57（含真实 Chromium 14 项与定时兜底/预算/人工锁定）；tests/ambient.py 新增 7 项；tests/config_truth.py 17/17；scripts/run_suite.py --jobs 3 32/32（339.15s，CPU 982.1s）；样张 docs/screenshots/social-*.png；离线整包 ACUMEN_SANDBOX_BASE 隔离安装 3.10.0/28 包/doctor ok/config validate ok 且真实 ~/.shortcuts 未改动。
+- 发布与生产：GitHub Release v3.10.0（host gz、offline tar、repo tar、SDK 3.7.0 tar、notes、SHA256SUMS、install.sh）；TUF 在线上 v22 基线上增量 v23（321 目标，拉回 metadata 基线 46 文件，上传 5 文件＝oai 1.7.0/ambient 1.5.0 两个新包 + 23.targets/23.snapshot/timestamp，跳过 46 相同基线，线上哈希一致）；console/3.10.0 原子发布并保留旧版本。生产 ~/dev/acumen3 备份 ~/dev/backups/acumen3-pre-3.10.0-20261225-013809 后停服替换宿主 3.10.0 + 安装 oai 1.7.0/ambient 1.5.0 + 控制台 3.10.0 并启动：28 包/20 启用、doctor/config validate 通过、双 Satori online+events_live、worker_errors=[]、回执 failed 16/dismissed 9/unresolved 0/升级后新增 failed 0、update check 读 v23（28 项/历史 321 无更新）；新配置 7 个键自动写入默认值（其余配置值不变）；启动后插件日志仅见一条真实群防撤回读取已删除消息的 service 404（非插件错误，worker_errors=[]），共享表情 API 200/未鉴权 401、ambient/oai 面板 200（members_enabled=true/member_limit=4）。证据 docs/release-3.10.0.json、docs/production-3.10.0.json。
+- 生产观察与边界：升级前实测生产 ambient 1 个群 40 条近期消息、tool_actions_count=0、共享表情库与 oai 社交缓存目录均不存在（真实启用群流量以纯文本为主，未出现图片/表情，也没有工具调用），因此自动视觉标签/群友头像/视觉额度只在隔离端到端与真实 Chromium 验收中验证，未在真实群主动发写动作触发；下一步观察真实群有图/工具流量时的标签质量与视觉成本，再考虑是否把视觉标签扩展为 tags/搜索结果与更多视觉模型路由。
+
 ## 3.9.0（2026-12-25）共享群聊记忆：表情库与头像视觉描述
 
 - 交付：宿主 3.9.0（共享表情库 data/social/stickers + 索引/去重/裁剪/透明 PNG 缩略图 + 插件服务 sticker_list/import/export/update/delete + 控制台 /api/social/stickers API + send_file sticker 子类型）；控制台资源 3.9.0（共享表情墙）；oai 1.6.0（sticker 工具 list/send/save/note、satori_action sticker 部件、满档群聊共享库提示、social_avatar 服务与 6h 头像缓存/失败退避、房间头像注入）；ambient 1.4.0（收藏/贴图接入共享库、话题排序 12 候选与 #编号/关键词贴图、旧本地表情后台迁移、头像描述注入与 1h/6h 重试策略）。proto/sdk 3.7.0 未变，其余 26 个插件保持原版本。

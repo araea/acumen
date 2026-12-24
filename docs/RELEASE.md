@@ -1,4 +1,32 @@
-# 发布与 TUF 分发（3.9.0）
+# 发布与 TUF 分发（3.10.0）
+
+唯一必保平台 **Android Termux**（`android/aarch64/termux`），桌面按需本机编译，不设云端 CI。
+
+## 本版构建与产物
+
+```sh
+python3 scripts/build_matrix.py --profile release --only oai,ambient --out dist/build-3.10.0
+# 合并 3.9.0 已验证包的 26 个原包 + 新 oai/ambient 包，重建本地演示 repo 后打包：
+python3 scripts/pack_release.py --matrix-dir dist/acumen-v3-android-arm64-3.10.0 --out dist/release-3.10.0 --version 3.10.0
+```
+
+产物：`acumen-3.10.0-android-aarch64.gz`、`acumen-v3-3.10.0-offline.tar.gz`、`acumen-v3-3.10.0-repo.tar.gz`、`acumen-sdk-3.7.0.tar.gz`、`SHA256SUMS-3.10.0.txt`。离线整包与 repo 快照必须合并 3.9.0 原有的 26 个未变插件包（重新编译会产生不同哈希，同版本不可覆盖 TUF 目标）。
+
+## 控制台资源
+
+`build_matrix.py` 用 `assets pack --dir res/console --out console-assets --version 3.10.0` 生成签名 bundle（含 app.js/pro.css 等 12 个文件 + bundle.json）；发布到阿里云 `/var/www/bot-updates/acumen-v3/console/3.10.0/`，保留旧版本；生产 `acumen assets install --src <console-assets> --root ~/dev/acumen3`。冻结验签域 `acumen2-console-v1\n`、`acumen2-package-v1\n` 与魔数 `AC2PKG01` 不改。
+
+## 插件版本与 TUF
+
+- 3.10.0 升版插件：oai 1.7.0、ambient 1.5.0；宿主 3.10.0、控制台 3.10.0；proto/sdk 3.7.0 未变。其余 26 个插件保持 3.9.0 阶段版本（gles 1.0.6、ai_news 1.2.0、stats 1.2.0、welcome 1.2.0、lurker 1.1.0、keyword_guard 1.1.0、group_title 1.1.0、help 1.1.1 等）。
+- TUF 增量：拉回线上 metadata（v22 + 319 目标）作基线；`acumen repo publish` 只传 oai 1.7.0 与 ambient 1.5.0 生成 v23（321 目标）；`publish_repo.py bot dist/publish-3.10.0/repo --skip-identical dist/publish-3.10.0/base --allow-missing-targets` 上传 5 文件并原子切换 timestamp；旧 metadata 与旧目标原地保留。
+- 宿主新增服务 `sticker_stage` / `sticker_auto_label` 仍沿用 send_file 权限，旧插件无需新权限。
+
+## 回退
+
+插件：`acumen rollback <id> --root ~/dev/acumen3` 或控制台回退；宿主/控制台：使用 `~/dev/backups/acumen3-pre-3.10.0-20261225-013809` 完整备份恢复（含旧宿主二进制、packages、resources 与 config）。旧 TUF metadata v22 与旧目标仍在线上。
+
+# 历史：3.9.0 发布与 TUF 分发
 
 唯一必保平台 **Android Termux**（`android/aarch64/termux`），桌面按需本机编译，不设云端 CI。
 

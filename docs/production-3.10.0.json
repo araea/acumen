@@ -106,5 +106,10 @@
   },
   "features_enabled": null,
   "config_unchanged_vs_backup": false,
-  "config_diff_only_added_default_keys": false
+  "config_diff_only_added_default_keys": false,
+  "enabled_count": 20,
+  "root_keeper_status": "在岗（acumen-ctl status 巡检）",
+  "benign_runtime_events": [
+    "anti_recall service message_get HTTP 404 for a recalled/deleted message (not plugin error, worker_errors=[])"
+  ]
 }

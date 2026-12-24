@@ -1,0 +1,135 @@
+{
+  "version": "3.10.0",
+  "kind": "host-and-plugins",
+  "verified_at": 1798134085,
+  "source_commit": "4ef5d49",
+  "previous_tag": "v3.9.0",
+  "summary": "共享群聊记忆 2.0：表情自动视觉标签与群友头像描述、视觉缓存/每日额度、跨进程单飞锁与工具预算落盘修复；控制台自动补标签交互。",
+  "github_release": {
+    "tag": "v3.10.0",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.10.0",
+    "assets": [
+      "acumen-3.10.0-android-aarch64.gz",
+      "acumen-v3-3.10.0-offline.tar.gz",
+      "acumen-v3-3.10.0-repo.tar.gz",
+      "acumen-sdk-3.7.0.tar.gz",
+      "notes.md",
+      "SHA256SUMS-3.10.0.txt",
+      "SHA256SUMS",
+      "install.sh"
+    ]
+  },
+  "artifacts": {
+    "acumen-3.10.0-android-aarch64.gz": {
+      "size": 10986322,
+      "sha256": "4b6011723cd564d468b390e42f7f023c5f2cca544d7e332bc609a41f39cdf2dd"
+    },
+    "acumen-v3-3.10.0-offline.tar.gz": {
+      "size": 62669392,
+      "sha256": "242c3eae05704834e6234490c97dcf37c0fd5909cd5f84e7e7a6bff1a75ca3e7"
+    },
+    "acumen-v3-3.10.0-repo.tar.gz": {
+      "size": 51441369,
+      "sha256": "5f38cf273535bd17a95e41ac318fd8e067bb299114cbd8f329b266d7d8e7fe4b"
+    },
+    "acumen-sdk-3.7.0.tar.gz": {
+      "size": 24017,
+      "sha256": "47b80fcf7e75f48503c34d13fe0713d7e0cf847d78ed43844e07b0fc53ff2a70"
+    },
+    "version": "3.10.0",
+    "sdk_version": "3.7.0"
+  },
+  "packages": {
+    "oai-1.7.0-e1": {
+      "sha256": "c4dc433ce222c5d6f5deee5ebea35d8a8637b485d72a65aa570185b9afaaef86",
+      "size": 9666648
+    },
+    "ambient-1.5.0-e1": {
+      "sha256": "d3fb2999c2ded7c459625dd4b86254c73f2ca0fa926047003bd2d0e6a4d47546",
+      "size": 5802775
+    },
+    "unchanged_reused": "其余 26 个插件包复用 3.9.0 离线/线上已验证目标，sha256 一致，未重发"
+  },
+  "tuf": {
+    "base_version": 22,
+    "targets_version": 23,
+    "snapshot_version": 23,
+    "timestamp_version": 23,
+    "targets_total": 321,
+    "uploaded_files": 5,
+    "uploaded_detail": [
+      "oai-1.7.0",
+      "ambient-1.5.0",
+      "23.targets.json",
+      "23.snapshot.json",
+      "timestamp.json"
+    ],
+    "base_skipped_identical": 46,
+    "local_metadata_sha256": {
+      "23.targets.json": "b8dff0b546a280958fbc9ce5bc579707dd70a62bc8428f53402cf0823a2afe6e",
+      "23.snapshot.json": "c8e2c487d68736aeb4486b2137e09428590a12db9ad67177bba3933c571fe48d",
+      "timestamp.json": "4dc293022d6e73459da9d1a7f760560932fb8c0589841e4256b631cf67cf79f9"
+    },
+    "online_verified": true,
+    "online_hashes_match_local": true
+  },
+  "console": {
+    "version": "3.10.0",
+    "published": "/var/www/bot-updates/acumen-v3/console/3.10.0",
+    "bundle_sha256": "9748265c702835550ada71216063da559393697d38b9b634ffc7b974e220a86a",
+    "files": 12,
+    "previous_preserved": true
+  },
+  "tests": {
+    "cargo_workspace": {
+      "result": "passed",
+      "passed": 121,
+      "ignored": 9,
+      "failed": 0,
+      "targets": 37
+    },
+    "run_suite": {
+      "passed": 32,
+      "total": 32,
+      "wall_seconds": 339.15,
+      "cpu_seconds": 982.1,
+      "evidence": "docs/test-suite-results.json"
+    },
+    "social_memory": {
+      "passed": 57,
+      "total": 57,
+      "evidence": "docs/social-memory-results.json"
+    },
+    "ui_social_chromium": {
+      "passed": 14,
+      "total": 14,
+      "screenshots": [
+        "docs/screenshots/social-gallery-light.png",
+        "docs/screenshots/social-gallery-dark.png",
+        "docs/screenshots/social-gallery-desktop.png",
+        "docs/screenshots/social-detail-light.png"
+      ]
+    },
+    "v1_restore": {
+      "passed": 65,
+      "total": 65
+    }
+  },
+  "isolated_install": {
+    "offline_tar": "dist/release-3.10.0/acumen-v3-3.10.0-offline.tar.gz",
+    "method": "ACUMEN_SANDBOX_BASE install.sh --offline-tar --yes --skip-deps --no-start --no-root",
+    "host_version": "3.10.0",
+    "packages": 28,
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "shortcuts_unchanged": true
+  },
+  "production": {
+    "evidence": "docs/production-3.10.0.json",
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.10.0-20261225-013809",
+    "host_version": "3.10.0",
+    "oai_version": "1.7.0",
+    "ambient_version": "1.5.0",
+    "console_version": "3.10.0"
+  }
+}
