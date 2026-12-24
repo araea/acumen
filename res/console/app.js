@@ -29,7 +29,7 @@
     sectionFilter: 'all', quickFilter: 'all', sorts: { installed: 'default', available: 'default', config: 'default' }, fieldErrors: {},
     logStream: null, logStreamOn: false, powerConfirm: '', powerBusy: false,
     ambientData: null, ambientError: '', ambientBusy: false, ambientTab: 'files',
-    oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false, oaiTab: 'providers', oaiRoom: null, oaiRoomLoading: false, oaiRoomError: '', oaiRoomEdit: null, oaiRoomOriginal: '', gallery: {}, galleryBusy: '', galleryProgress: '', photoReturn: null,
+    oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false, oaiTab: 'providers', oaiRoom: null, oaiRoomLoading: false, oaiRoomError: '', oaiRoomEdit: null, oaiRoomOriginal: '', gallery: {}, galleryBusy: '', galleryProgress: '', photoReturn: null, stickerQuery: '', stickerBusy: '', stickerProgress: '',
     lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, chromeCache: {},
     failedDismissed: [], confirmResolver: null, logStick: true, logFilterSig: '',
   };
@@ -1035,6 +1035,84 @@
       if (store.tab === 'ambient') render(true);
     } finally { if (!silent) setBusy(-1); }
   }
+  function stickerSrc(id, width) {
+    const q = [];
+    if (token) q.push('t=' + encodeURIComponent(token));
+    if (width) q.push('w=' + width);
+    return '/api/social/stickers/' + encodeURIComponent(id) + '/image' + (q.length ? '?' + q.join('&') : '');
+  }
+  function stickerSourceName(src) {
+    return ({ ambient: '群聊收藏', oai: 'AI 房间', console: '控制台添加' })[src] || (src || '未知来源');
+  }
+  function stickerGalleryHtml(stickers) {
+    const all = Array.isArray(stickers) ? stickers : [];
+    const showSearch = all.length > 6;
+    const q = showSearch ? (store.stickerQuery || '').trim().toLowerCase() : '';
+    const list = q ? all.filter((s) => (String(s.label || '') + ' ' + stickerSourceName(s.source) + ' ' + String(s.group || '')).toLowerCase().includes(q)) : all;
+    const busy = store.stickerBusy;
+    const head = '<div class="sticker-head"><div class="sticker-title-row"><h2>共享表情库</h2>' +
+      '<div class="sticker-tools"><button class="tonal-btn primary" type="button" data-action="sticker-upload"' + (busy === 'upload' ? ' disabled' : '') + '>' + (busy === 'upload' ? '添加中…' : '添加表情') + '</button>' +
+      '<input class="sticker-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-hidden="true" tabindex="-1"></div></div>' +
+      '<p class="sticker-sub">oai 与 ambient 共用：群里出现图片会自动收进来，回复时按标签挑图。点一张可预览、改标签或删除。</p></div>';
+    if (!all.length) {
+      return '<div class="card sticker-card" aria-label="共享表情库">' + head +
+        '<div class="sticker-empty"><span class="sticker-empty-glyph" aria-hidden="true">表</span><div><b>表情库还空着</b><span>群里有人发图会自动收进来；也可以从相册添加自己的表情，模型贴图时会按这里的标签挑。</span></div></div></div>';
+    }
+    const search = showSearch ? '<label class="sticker-search"><input class="input" id="sticker-search" type="search" placeholder="搜索标签、来源或群号" aria-label="搜索表情" value="' + esc(store.stickerQuery || '') + '" autocomplete="off"></label>' : '';
+    const progress = busy === 'upload' && store.stickerProgress ? '<div class="sticker-progress" role="status" aria-live="polite">' + esc(store.stickerProgress) + '</div>' : '';
+    const grid = list.length ? '<ul class="sticker-grid" aria-label="共享表情">' + list.map((s) => {
+      const id = s.id; const label = s.label || '表情'; const uses = Number(s.uses || 0);
+      return '<li class="sticker-tile"><button type="button" class="sticker-open" data-action="sticker-open" data-id="' + esc(String(id)) + '" aria-label="查看表情 ' + esc(label) + '">' +
+        '<span class="sticker-thumb"><img src="' + esc(stickerSrc(id, 320)) + '" alt="' + esc(label) + '" loading="lazy" decoding="async"></span>' +
+        '<span class="sticker-label">' + esc(label) + '</span><span class="sticker-meta">' + (uses ? '用过 ' + uses + ' 次' : esc(stickerSourceName(s.source))) + '</span></button></li>';
+    }).join('') + '</ul>' : '<div class="sticker-empty small"><span>没有找到匹配的表情</span></div>';
+    return '<div class="card sticker-card" aria-label="共享表情库">' + head + search + progress + grid +
+      (q ? '<div class="sticker-match">匹配 ' + list.length + ' / ' + all.length + ' 张</div>' : '') + '</div>';
+  }
+  function renderStickerDetail(s) {
+    const id = s && s.id;
+    const busy = store.stickerBusy === ('detail-' + id);
+    const uses = Number((s && s.uses) || 0);
+    const size = s && s.width && s.height ? (s.width + ' × ' + s.height) : '';
+    const added = s && s.added_at ? cnTime(s.added_at) : '—';
+    return '<div class="sticker-detail">' +
+      '<div class="sticker-stage"><img class="sticker-large" src="' + esc(stickerSrc(id, 0)) + '" alt="' + esc((s && s.label) || '表情') + '"></div>' +
+      '<div class="sticker-facts"><span class="chip on">#' + esc(String(id || '')) + '</span><span class="chip">' + esc(stickerSourceName(s && s.source)) + '</span>' +
+      (uses ? '<span class="chip ok">用过 ' + uses + ' 次</span>' : '<span class="chip">还没用过</span>') +
+      (size ? '<span class="chip">' + esc(size) + '</span>' : '') + '<span class="chip">' + esc(added) + ' 收藏</span></div>' +
+      '<div class="form-row"><label for="sticker-label-edit">标签</label><input class="input" id="sticker-label-edit" maxlength="24" autocomplete="off" placeholder="一句话说明它长什么样、什么场合发" value="' + esc((s && s.label) || '') + '"><div class="hint">模型靠这个标签挑图：写清画面与情绪（如「猫猫捂嘴笑」「无语凝噎」），最多 24 字。</div></div>' +
+      '<div class="sticker-detail-actions"><button class="tonal-btn primary" type="button" data-action="sticker-save-label" data-id="' + esc(String(id || '')) + '"' + (busy ? ' disabled' : '') + '>' + (busy ? '保存中…' : '保存标签') + '</button>' +
+      '<button class="tonal-btn outline danger" type="button" data-action="sticker-delete" data-id="' + esc(String(id || '')) + '"' + (busy ? ' disabled' : '') + '>删除表情</button></div></div>';
+  }
+  async function uploadStickerFiles(files) {
+    const list = Array.from(files || []).filter((f) => !f.type || f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name || ''));
+    if (!list.length) { toast('只支持 PNG / JPEG / GIF / WebP 图片', true); return; }
+    if (store.stickerBusy) return;
+    store.stickerBusy = 'upload';
+    let added = 0, dup = 0;
+    const fails = [];
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const file = list[i];
+        store.stickerProgress = list.length > 1 ? ('正在添加 ' + (i + 1) + ' / ' + list.length + '：' + (file.name || '图片')) : ('正在添加：' + (file.name || '图片'));
+        render(true);
+        const stem = String(file.name || '').replace(/\.[^.]+$/, '').trim().slice(0, 24);
+        try {
+          const res = await api('/api/social/stickers?name=' + encodeURIComponent(file.name || 'sticker') + '&label=' + encodeURIComponent(stem), { method: 'POST', raw: true, body: file, contentType: file.type || 'application/octet-stream' });
+          if (res && res.duplicate) dup += 1; else added += 1;
+        } catch (e) {
+          fails.push((file.name || '图片') + '：' + String((e && e.message) || e).slice(0, 80));
+        }
+      }
+    } finally {
+      store.stickerBusy = ''; store.stickerProgress = '';
+    }
+    await loadAmbient(true);
+    render(true);
+    if (fails.length) toast('有 ' + fails.length + ' 张没添加成功：' + fails[0], true);
+    else if (added) toast('已添加 ' + added + ' 张表情' + (dup ? '（' + dup + ' 张库里已有）' : ''));
+    else if (dup) toast('这些表情库里已经有了');
+  }
   function renderAmbient() {
     const d = store.ambientData;
     if (!d) return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">角色与记录</div><div class="hint">' + (store.ambientError ? esc(store.ambientError) : '正在读取 ambient 面板…') + '</div></div><button class="mini-btn" data-action="ambient-refresh">重试</button></div></div></div>';
@@ -1066,10 +1144,16 @@
         '<div class="info-tile"><b>日期</b><span>' + esc(w.day || '—') + '</span></div>' +
         '<div class="info-tile"><b>今日发言</b><span>' + esc(w.spoke_today ?? 0) + ' 次</span></div>' +
         '<div class="info-tile"><b>最近更新</b><span>' + esc(cnTime(w.last_tick)) + '</span></div></div></div>' +
-        '<div class="section-head"><h2>最近搭话记录</h2><span>' + chats.length + ' 个会话</span></div>' +
+        stickerGalleryHtml(stickers) +
+        '<div class="section-head" style="margin-top:16px"><h2>最近搭话记录</h2><span>' + chats.length + ' 个会话</span></div>' +
         (chats.length ? chats.map((c) => {
           const lp = c.learn_profile || {};
-          const memoryRows = [
+          const identityRows = [
+            (c.group_name ? '<div class="kv-row"><div class="kv-key">群名</div><div class="kv-val">' + esc(c.group_name) + '</div></div>' : ''),
+            ((c.bot_name || c.bot_title) ? '<div class="kv-row"><div class="kv-key">群内身份</div><div class="kv-val">' + esc(c.bot_name || '（未知）') + (c.bot_title ? ' · 头衔「' + esc(c.bot_title) + '」' : '') + '</div></div>' : ''),
+            (c.avatar_note ? '<div class="kv-row"><div class="kv-key">你的头像</div><div class="kv-val">' + esc(c.avatar_note) + '</div></div>' : '')
+          ].join('');
+          const memoryRows = identityRows + [
             ((c.threads || []).length ? '<div class="kv-row"><div class="kv-key">最近在聊</div><div class="kv-val">' + (c.threads || []).map((x) => esc(x)).join('；') + '</div></div>' : ''),
             ((c.lore || []).length ? '<div class="kv-row"><div class="kv-key">梗与约定</div><div class="kv-val">' + (c.lore || []).map((x) => esc(x)).join('；') + '</div></div>' : ''),
             ((c.claims || []).length ? '<div class="kv-row"><div class="kv-key">自己说过</div><div class="kv-val">' + (c.claims || []).map((x) => esc(x)).join('；') + '</div></div>' : ''),
@@ -1081,11 +1165,9 @@
           (memoryRows ? '<div class="kv-list" style="margin-top:8px">' + memoryRows + '</div>' : '') +
           ((c.notes || []).length ? '<div class="card-meta" style="margin-top:8px">' + (c.notes || []).map((n) => '<span class="chip">' + esc(n) + '</span>').join('') + '</div>' : '') +
           '<div class="kv-list" style="margin-top:8px">' + ((c.recent || []).length ? (c.recent || []).map((m) => '<div class="kv-row"><div class="kv-key">' + esc(m.role === 'assistant' ? '知微' : (m.user || '群友')) + ' · ' + esc(cnTime(m.ts)) + '</div><div class="kv-val">' + esc(m.text || '') + '</div></div>').join('') : '<div class="empty-inline">暂无记录</div>') + '</div></details>';
-        }).join('') : '<div class="card"><div class="empty-inline">还没有搭话记录</div></div>') +
-        '<div class="card" style="margin-top:8px"><div class="section-head" style="margin:0 0 8px"><h2>表情库</h2><span>' + stickers.length + ' 张</span></div>' +
-        (stickers.length ? '<div class="card-meta">' + stickers.map((s) => '<span class="chip" title="' + esc(s.file || '') + '">' + esc(s.hint || s.name || '表情') + ' <span class="hint-inline">' + esc(s.name || '') + '</span></span>').join('') + '</div>' : '<div class="empty-inline">群里出现图片后会自动收进表情库</div>') + '</div>';
+        }).join('') : '<div class="card"><div class="empty-inline">还没有搭话记录</div></div>');
     }
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">角色与记录</div><div class="hint">人设、本体、群规、语感四个文件可直接编辑并热生效；另可查看世界状态与近期搭话记录</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="ambient-refresh">刷新</button><button class="mini-btn" data-action="open-plugin-config" data-id="ambient">编辑 ambient 配置</button></div></div>' +
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">角色与记录</div><div class="hint">人设、本体、群规、语感四个文件可直接编辑并热生效；另可查看世界状态、共享表情库与近期搭话记录</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="ambient-refresh">刷新</button><button class="mini-btn" data-action="open-plugin-config" data-id="ambient">编辑 ambient 配置</button></div></div>' +
       (store.ambientError ? '<div class="notice err">' + esc(store.ambientError) + '</div>' : '') +
       '<nav class="settings-tabs" role="tablist" aria-label="ambient 分区"><button class="settings-tab" role="tab" aria-selected="' + (tab === 'files') + '" data-action="ambient-tab" data-atab="files">人设与规则</button><button class="settings-tab" role="tab" aria-selected="' + (tab === 'records') + '" data-action="ambient-tab" data-atab="records">世界与记录</button></nav></div>' +
       '<div style="margin-top:12px">' + body + '</div></div>';
@@ -2257,6 +2339,48 @@
           toast(name + '.md 已恢复模板');
           await loadAmbient(true);
         } finally { setBusy(-1); }
+      } else if (action === 'sticker-open') {
+        const id = Number(el.dataset.id);
+        const list = (store.ambientData && store.ambientData.stickers) || [];
+        const sticker = list.find((s) => Number(s.id) === id);
+        if (!sticker) { toast('这张表情已经不在库里了', true); return; }
+        store.sheet = { type: 'sticker', id, sticker };
+        renderSheet(); showSheet();
+      } else if (action === 'sticker-upload') {
+        const input = document.querySelector('.sticker-file'); if (input) input.click();
+      } else if (action === 'sticker-save-label') {
+        const id = el.dataset.id;
+        const input = $('#sticker-label-edit');
+        const label = input ? input.value.trim() : '';
+        if (!label) { toast('标签不能为空', true); if (input) input.focus({ preventScroll: true }); return; }
+        store.stickerBusy = 'detail-' + id;
+        renderSheet();
+        try {
+          const res = await api('/api/social/stickers/' + encodeURIComponent(id), { method: 'PATCH', body: { label } });
+          if (store.ambientData && Array.isArray(store.ambientData.stickers)) {
+            const hit = store.ambientData.stickers.find((s) => String(s.id) === String(id));
+            if (hit && res && res.sticker) Object.assign(hit, res.sticker);
+          }
+          store.stickerBusy = '';
+          hideSheet();
+          await loadAmbient(true);
+          render(true);
+          toast('标签已保存');
+        } catch (err) { store.stickerBusy = ''; renderSheet(); toast(err.message || String(err), true); }
+      } else if (action === 'sticker-delete') {
+        const id = el.dataset.id;
+        const sticker = (store.sheet && store.sheet.sticker) || {};
+        if (!(await confirmDialog({ title: '删除这张表情？', body: '「' + (sticker.label || ('#' + id)) + '」将从共享表情库移除，oai 与 ambient 以后都取不到它。', confirmLabel: '删除', danger: true }))) return;
+        store.stickerBusy = 'detail-' + id;
+        renderSheet();
+        try {
+          await api('/api/social/stickers/' + encodeURIComponent(id), { method: 'DELETE' });
+          store.stickerBusy = '';
+          hideSheet();
+          await loadAmbient(true);
+          render(true);
+          toast('表情已删除');
+        } catch (err) { store.stickerBusy = ''; renderSheet(); toast(err.message || String(err), true); }
       } else if (action === 'oai-refresh') { await loadOai(false);
       } else if (action === 'oai-run') {
         const op = el.dataset.op || 'refresh_models'; const name = el.dataset.name || '';
@@ -2347,6 +2471,8 @@
     } catch (err) { toast(err.message || String(err), true); }
   });
   document.addEventListener('change', async (e) => {
+    const stf = e.target.closest && e.target.closest('.sticker-file');
+    if (stf) { const files = stf.files ? Array.from(stf.files) : []; stf.value = ''; uploadStickerFiles(files).catch((err) => toast(err.message || String(err), true)); return; }
     const gf = e.target.closest && e.target.closest('.gallery-file');
     if (gf) { const plugin = gf.dataset.plugin; const files = gf.files ? Array.from(gf.files) : []; gf.value = ''; uploadGalleryFiles(plugin, files).catch((err) => toast(err.message || String(err), true)); return; }
     const sfc = e.target.closest('[data-sf-check]');
@@ -2392,6 +2518,14 @@
   document.addEventListener('input', (e) => {
     const sf = e.target.closest('[data-sf]');
     if (sf) { settingsField(sf.dataset.sf, sf.type === 'checkbox' ? sf.checked : sf.value); return; }
+    if (e.target.id === 'sticker-search') {
+      store.stickerQuery = e.target.value;
+      const pos = e.target.selectionStart || e.target.value.length;
+      render(true);
+      const again = $('#sticker-search');
+      if (again) { try { again.focus({ preventScroll: true }); again.setSelectionRange(pos, pos); } catch {} }
+      return;
+    }
     if (e.target.id === 'log-query') { store.logQuery = e.target.value; updateLogView(); return; }
     if (e.target.id === 'audit-query') { store.auditQuery = e.target.value; updateAuditList(); const c = $('#audit-count'); if (c) { const items = (store.auditData && store.auditData.items) || []; const q = store.auditQuery.trim().toLowerCase(); c.textContent = q ? '筛选匹配 ' + items.filter((x) => ((x.actor || '') + ' ' + (x.action || '') + ' ' + (x.detail || '')).toLowerCase().includes(q)).length + ' 条' : items.length + ' 条记录'; } return; }
     const extraInput = e.target.closest('[data-extra]');
@@ -2495,6 +2629,12 @@
     const lbClose = $('#photo-lightbox-close'); if (lbClose) lbClose.addEventListener('click', closePhotoLightbox);
   }
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target && e.target.id === 'sticker-label-edit') {
+      e.preventDefault();
+      const btn = document.querySelector('#sheet-body [data-action="sticker-save-label"]');
+      if (btn && !btn.disabled) btn.click();
+      return;
+    }
     if (e.key === 'Escape' && !$('#photo-lightbox').hidden) { closePhotoLightbox(); return; }
     if (store.confirmResolver) {
       if (e.key === 'Escape') { e.preventDefault(); settleConfirm(false); return; }
@@ -4199,6 +4339,12 @@
       $('#sheet-sub').textContent = '前缀 ' + proPrefixes().join(' ') + ' · 点指令或示例一键复制';
       body.innerHTML = renderHelpBody();
       wide = true;
+    } else if (type === 'sticker') {
+      const s = store.sheet.sticker || {};
+      key += ':sticker:' + (s.id || '');
+      $('#sheet-title').textContent = '表情详情';
+      $('#sheet-sub').textContent = '#' + (s.id || '') + ' · ' + stickerSourceName(s.source);
+      body.innerHTML = renderStickerDetail(s);
     } else if (type === 'catalog') {
       const entry = (store.data.catalog || []).find((e) => e.id === store.sheet.id);
       if (!entry) { hideSheet(true); return; }

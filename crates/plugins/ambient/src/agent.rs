@@ -209,9 +209,9 @@ pub fn format_learning_prompt(p: &LearnProfile) -> String {
 
 pub fn format_sticker_prompt(hints: &[String]) -> String {
     if hints.is_empty() { return String::new(); }
-    let mut out = String::from("## 表情包（可选）\n群里有这些表情：");
+    let mut out = String::from("## 表情包（可选，oai 与 ambient 共用，控制台可整理）\n群里有这些表情：");
     out.push_str(&hints.join("；"));
-    out.push_str("。\n觉得贴切时可在回复末尾加 [贴图] 或 [贴图:关键词] 让系统补一张图；不贴切就不要加标记。\n");
+    out.push_str("。\n觉得贴切时可在回复末尾加 [贴图:#编号] 或 [贴图:关键词] 让系统补一张图（[贴图] 会自动挑一张合适的）；不贴切就不要加标记。图本身就是一句回复，不必再配一句解释。\n");
     out
 }
 

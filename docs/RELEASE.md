@@ -1,4 +1,4 @@
-# 发布与 TUF 分发（3.8.0）
+# 发布与 TUF 分发（3.9.0）
 
 唯一必保平台 **Android Termux**（`android/aarch64/termux`），桌面按需本机编译，不设云端 CI。
 
@@ -6,18 +6,18 @@
 
 ```sh
 python3 scripts/build_matrix.py --profile release --out dist/acumen-v3-android-arm64
-python3 scripts/pack_release.py --matrix-dir dist/acumen-v3-android-arm64 --out dist/release-3.8.0
+python3 scripts/pack_release.py --matrix-dir dist/acumen-v3-android-arm64 --out dist/release-3.9.0
 ```
 
 `pack_release.py` 生成并与 `install.sh` 契约对齐：
 
-- `acumen-3.8.0-android-aarch64.gz`（宿主裸 ELF gzip）
-- `acumen-v3-3.8.0-offline.tar.gz`（`acumen-v3-3.7.0-offline/{acumen,packages/*.apkg,console-assets/bundle.json,build-meta.json}`）
-- `acumen-v3-3.8.0-repo.tar.gz`（TUF 仓库快照，内含 targets `*.apkg`）
+- `acumen-3.9.0-android-aarch64.gz`（宿主裸 ELF gzip）
+- `acumen-v3-3.9.0-offline.tar.gz`（`acumen-v3-3.9.0-offline/{acumen,packages/*.apkg,console-assets/bundle.json,build-meta.json}`）
+- `acumen-v3-3.9.0-repo.tar.gz`（TUF 仓库快照，内含 targets `*.apkg`）
 - `acumen-sdk-3.7.0.tar.gz`（`acumen-sdk-3.7.0/{sdk/,proto/,README.md}`，`sdk/Cargo.toml` 相对 `../proto` 可直接作为 path 依赖）
-- `SHA256SUMS-3.8.0.txt` 与 `SHA256SUMS`；GitHub Release 同时上传仓库根 `install.sh`（同名资产方便 latest/download/install.sh）。
+- `SHA256SUMS-3.9.0.txt` 与 `SHA256SUMS`；GitHub Release 同时上传仓库根 `install.sh`（同名资产方便 latest/download/install.sh）。
 
-验收：用真实 `install.sh --offline-tar dist/release-3.8.0/acumen-v3-3.8.0-offline.tar.gz --yes --root <隔离目录>` 实际安装并启动核对。
+验收：用真实 `install.sh --offline-tar dist/release-3.9.0/acumen-v3-3.9.0-offline.tar.gz --yes --root <隔离目录>` 实际安装并启动核对。
 
 ## 控制台资源
 
@@ -38,8 +38,9 @@ python3 scripts/pack_release.py --matrix-dir dist/acumen-v3-android-arm64 --out 
 - 插件：TUF 旧目标与旧 metadata 版本保留；`acumen rollback <id> --root <实例>` 或控制台回退按钮热替换上一版本；生产备份目录可整体恢复。
 - 宿主/控制台：保留备份的旧二进制、`state/packages.json`、`resources/` 与 `config.toml`。
 
-## 3.8.0 升版插件（相对 3.7.1 基线）
+## 3.9.0 升版插件（相对 3.8.0 基线）
 
-- 宿主 3.8.0、proto/sdk 3.7.0、控制台资源 3.8.0（资源内容沿用 3.7.0 的 WebUI Pro，仅按发布流程重新签名发布）。
-- 升版插件：oai 1.5.0、ambient 1.3.0、stats 1.2.0、welcome 1.2.0、lurker 1.1.0、keyword_guard 1.1.0、group_title 1.1.0；其余 21 个插件保持 3.7.x 版本（gles 1.0.6、ai_news 1.2.0 等），离线整包复用其已验证 apkg。
-- 3.8.0 的 host 变更包含新服务、新权限、数据库列/表回填与 matcher 到期回调；旧插件二进制（protocol 2）继续兼容运行。
+- 宿主 3.9.0、proto/sdk 3.7.0（未变，不重签全部插件）、控制台资源 3.9.0（共享表情墙 M3E 界面）。
+- 升版插件：oai 1.6.0、ambient 1.4.0；其余 26 个插件保持 3.8.0 阶段版本（gles 1.0.6、ai_news 1.2.0、stats 1.2.0、welcome 1.2.0、lurker 1.1.0、keyword_guard 1.1.0、group_title 1.1.0 等），离线整包复用其已验证 apkg。
+- 宿主新增共享表情库（data/social/stickers + 服务 + 控制台 API）与 send_file 的 sticker 子类型；旧插件二进制继续兼容运行，不需要声明新权限（表情服务沿用 send_file）。
+- 本版 TUF 从线上 v21 基线增量发布：拉回 metadata 基线，用 2 个新插件包执行 `acumen repo publish`，再 `publish_repo.py bot <repo> --skip-identical <基线metadata目录> --allow-missing-targets`，只上传 2 个新包与新 metadata，线上约 v22。

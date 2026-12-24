@@ -6,7 +6,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -146,6 +146,9 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/plugins/{id}/gallery", get(api_gallery_list))
         .route("/api/plugins/{id}/asset", post(api_gallery_upload))
         .route("/api/plugins/{id}/asset/{name}", get(api_gallery_asset).delete(api_gallery_delete))
+        .route("/api/social/stickers", get(api_social_stickers).post(api_social_sticker_add))
+        .route("/api/social/stickers/{id}", patch(api_social_sticker_update).delete(api_social_sticker_delete))
+        .route("/api/social/stickers/{id}/image", get(api_social_sticker_image))
         .route("/api/plugins/{id}/enable", post(api_plugin_enable))
         .route("/api/plugins/{id}/remove", post(api_plugin_remove))
         .route("/api/plugins/{id}/rollback", post(api_plugin_rollback))
@@ -528,6 +531,78 @@ async fn api_gallery_delete(
     if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
     let value = crate::gallery::delete_asset(&st.app.instance, &id, &name).await.map_err(|e| e.status())?;
     Ok(Json(value))
+}
+
+async fn api_social_stickers(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    Ok(Json(crate::social::list_json(&st.app.instance)))
+}
+
+async fn api_social_sticker_add(
+    State(st): State<Arc<ConsoleState>>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let name = q.get("name").map(String::as_str).unwrap_or("");
+    let raw_label = q.get("label").map(String::as_str).unwrap_or("").trim();
+    let label = if raw_label.is_empty() {
+        let stem = name.rsplit(['/', '\\']).next().unwrap_or("").rsplit_once('.').map_or("", |(s, _)| s).trim();
+        stem.to_string()
+    } else {
+        raw_label.to_string()
+    };
+    let meta = crate::social::ImportMeta { label, source: "console".into(), ..Default::default() };
+    let (entry, duplicate) = crate::social::import_bytes(&st.app.instance, body.to_vec(), meta, 0).await.map_err(|e| e.status())?;
+    Ok(Json(json!({"ok": true, "duplicate": duplicate, "sticker": entry.public()})))
+}
+
+async fn api_social_sticker_update(
+    State(st): State<Arc<ConsoleState>>,
+    Path(id): Path<u32>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let label = body.get("label").and_then(Value::as_str).unwrap_or("");
+    let entry = crate::social::update_label(&st.app.instance, id, label).map_err(|e| e.status())?;
+    Ok(Json(json!({"ok": true, "sticker": entry.public()})))
+}
+
+async fn api_social_sticker_delete(
+    State(st): State<Arc<ConsoleState>>,
+    Path(id): Path<u32>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let value = crate::social::delete(&st.app.instance, id).map_err(|e| e.status())?;
+    Ok(Json(value))
+}
+
+async fn api_social_sticker_image(
+    State(st): State<Arc<ConsoleState>>,
+    Path(id): Path<u32>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if !authorized(&st, &headers, &q) {
+        return (StatusCode::UNAUTHORIZED, "unauthorized".to_string()).into_response();
+    }
+    let width = q.get("w").and_then(|v| v.parse::<u32>().ok());
+    match crate::social::read_image(&st.app.instance, id, width) {
+        Ok((bytes, mime)) => (
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "private, max-age=86400"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            bytes,
+        ).into_response(),
+        Err(error) => error.status().into_response(),
+    }
 }
 
 async fn api_plugin_enable(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {

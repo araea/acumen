@@ -18,7 +18,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-ambient"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -156,7 +156,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "3.8.0"
+version = "3.9.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -260,7 +260,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-mock-satori"
-version = "3.8.0"
+version = "3.9.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -272,24 +272,26 @@ dependencies = [
 
 [[package]]
 name = "acumen-oai"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
  "async-trait",
  "base64 0.22.1",
  "chrono",
+ "hex",
  "image",
  "regex",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "url",
 ]
 
 [[package]]
 name = "acumen-probe"
-version = "3.8.0"
+version = "3.9.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -401,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-video-links"
-version = "3.8.0"
+version = "3.9.0"
 dependencies = [
  "base64 0.22.1",
  "regex",

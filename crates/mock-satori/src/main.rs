@@ -47,6 +47,7 @@ struct MockState {
     approvals: Mutex<Vec<Value>>,
     requests: Mutex<Vec<Value>>,
     session_id: String,
+    avatar: String,
 }
 
 async fn ws_handler(ws: WebSocketUpgrade, State(st): State<Arc<MockState>>) -> impl IntoResponse {
@@ -84,7 +85,7 @@ async fn handle_ws(socket: WebSocket, st: Arc<MockState>) {
         "op": 4,
         "body": {
             "logins": [{
-                "user": {"id": st.self_id, "name": "mock-bot"},
+                "user": {"id": st.self_id, "name": "mock-bot", "avatar": st.avatar},
                 "platform": st.platform, "adapter": st.adapter, "status": 1,
             }],
             "mock": {"session_id": st.session_id},
@@ -444,7 +445,7 @@ async fn v1_guild_member_get(State(st): State<Arc<MockState>>, Json(body): Json<
         else { "MEMBER" };
     let guild_id = body.get("guild_id").and_then(Value::as_str).unwrap_or("");
     Json(json!({
-        "user": {"id": user_id, "name": user_id},
+        "user": {"id": user_id, "name": user_id, "avatar": st.avatar},
         "nick": user_id,
         "roles": [{"id": role, "name": role}],
         "guild_id": guild_id,
@@ -746,6 +747,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         approvals: Mutex::new(Vec::new()),
         requests: Mutex::new(Vec::new()),
         session_id: format!("mock-{}-{}", std::process::id(), now_ms()),
+        avatar: std::env::var("ACUMEN_MOCK_AVATAR").unwrap_or_default(),
     });
     let app = Router::new()
         .route("/v1/events", get(ws_handler))

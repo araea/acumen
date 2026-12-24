@@ -390,3 +390,50 @@ summary::marker { content: ''; }
 .sheet-savebar .tonal-btn[disabled] { opacity: .58; cursor: default; }
 .picker-modal .p-seg { margin-bottom: 8px; }
 .picker-modal .help-search-wrap .input { width: 100%; }
+
+/* 共享表情库：M3E 表情墙与详情 */
+.sticker-card { margin-top: 8px; padding: 16px; }
+.sticker-head { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+.sticker-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.sticker-title-row h2 { margin: 0; font-size: 1.0625rem; font-weight: 800; letter-spacing: .01em; color: var(--md-on-surface); }
+.sticker-sub { margin: 0; font-size: .7812rem; line-height: 1.5; color: var(--md-on-surface-variant); max-width: 64ch; overflow-wrap: anywhere; }
+.sticker-tools { display: flex; align-items: center; gap: 8px; flex: none; }
+.sticker-tools .tonal-btn.primary { min-height: 44px; padding: 0 20px; }
+.sticker-search { display: block; margin: 0 0 10px; }
+.sticker-search .input { width: 100%; min-height: 44px; border-radius: var(--m3-shape-full); padding: 0 16px; }
+.sticker-progress { margin: 0 0 8px; font-size: .7812rem; font-weight: 650; color: var(--md-primary); }
+.sticker-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.sticker-tile { min-width: 0; }
+.sticker-open { display: flex; flex-direction: column; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--m3-shape-lg); }
+.sticker-thumb {
+  position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 1;
+  border-radius: var(--m3-shape-lg); background: var(--md-surface-container-high);
+  border: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent); overflow: hidden;
+  transition: transform var(--zw-dur-fast) var(--zw-ease), box-shadow var(--zw-dur-fast) var(--zw-ease), border-color var(--zw-dur-fast) var(--zw-ease);
+}
+.sticker-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; padding: 8px; }
+.sticker-open:hover .sticker-thumb { box-shadow: var(--zw-shadow-2); border-color: color-mix(in srgb, var(--md-primary) 46%, var(--md-outline-variant)); }
+.sticker-open:active .sticker-thumb { transform: scale(.96); }
+.sticker-open:focus-visible { outline: none; }
+.sticker-open:focus-visible .sticker-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-primary) 34%, transparent); }
+.sticker-label { margin: 6px 2px 0; font-size: .7812rem; font-weight: 700; color: var(--md-on-surface); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sticker-meta { margin: 1px 2px 0; font-size: .6875rem; font-weight: 550; color: var(--md-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sticker-empty { display: flex; align-items: center; gap: 12px; padding: 14px 6px 6px; color: var(--md-on-surface-variant); }
+.sticker-empty.small { justify-content: center; padding: 18px 8px; font-size: .8125rem; }
+.sticker-empty-glyph { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: var(--m3-shape-md); background: var(--md-primary-container); color: var(--md-on-primary-container); font-weight: 800; }
+.sticker-empty b { display: block; color: var(--md-on-surface); font-size: .875rem; }
+.sticker-empty span:not(.sticker-empty-glyph) { display: block; margin-top: 2px; font-size: .7812rem; line-height: 1.5; }
+.sticker-match { margin-top: 8px; font-size: .7188rem; color: var(--md-on-surface-variant); }
+.sticker-detail { display: flex; flex-direction: column; gap: 12px; }
+.sticker-stage { display: grid; place-items: center; min-height: 170px; max-height: 44dvh; padding: 14px; border-radius: var(--m3-shape-lg); background: var(--md-surface-container-high); border: 1px solid color-mix(in srgb, var(--md-outline-variant) 50%, transparent); }
+.sticker-stage img { max-width: 100%; max-height: 40dvh; object-fit: contain; display: block; border-radius: 8px; }
+.sticker-facts { display: flex; flex-wrap: wrap; gap: 6px; }
+.sticker-detail-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; padding-top: 2px; }
+.sticker-detail .form-row { margin: 0; }
+.sticker-detail .hint { font-size: .75rem; color: var(--md-on-surface-variant); line-height: 1.5; margin-top: 4px; }
+@media (max-width: 480px) {
+  .sticker-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+  .sticker-card { padding: 13px; }
+  .sticker-thumb img { padding: 6px; }
+  .sticker-detail-actions .tonal-btn { flex: 1 1 140px; }
+}

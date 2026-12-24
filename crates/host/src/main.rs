@@ -30,6 +30,7 @@ mod satori;
 mod scheduler;
 mod serve;
 mod services;
+mod social;
 mod trust;
 mod update;
 mod util;

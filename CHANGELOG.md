@@ -1,5 +1,15 @@
 # 更新记录
 
+## 3.9.0
+
+**共享群聊记忆：宿主表情库、头像视觉描述与 OAI/ambient 互通（宿主/控制台 3.9.0、proto/sdk 3.7.0、oai 1.6.0、ambient 1.4.0；其余插件保持 3.8.0 版本）。**
+
+- **宿主共享表情库**：新增 `crates/host/src/social.rs`，在 data/social/stickers/ 下维护索引、原图（按 SHA-256 去重，GIF 原样保留）与 320 像素透明 PNG 缩略图；单张 ≤5 MB/≤4096 像素，仅 PNG/JPEG/GIF/WebP，按使用次数与最久未用淘汰（默认 120、硬上限 400），自动收藏补全空/泛化标签、显式 note 可更新重复图标签。新增插件服务 sticker_list/import/export/update/delete（沿用 send_file 权限）与控制台 API `/api/social/stickers`（列表、上传、原图/缩略图、PATCH 改名、DELETE）；send_file 新增 `sticker: true` 输出 sub-type="1" 表情气泡。
+- **oai 1.6.0**：新 sticker 工具（list/send/save/note）、satori_action 的发送部件支持 `{"type":"sticker","id":…}`；满档群聊提示注入共享表情库；新增 social_avatar 服务，按内容摘要把机器人头像描述缓存在 data/oai/social/avatars.json（6 小时 TTL、失败退避 10 分钟并保留旧描述），房间后台任务注入「你的头像」。
+- **ambient 1.4.0**：收藏/贴图接入共享库，提示按话题排序 12 张候选并支持 `[贴图:#编号]`/关键词；旧本地表情由后台 migrate_stickers 任务迁入共享库；身份刷新时通过 oai social_avatar 把「你的头像」注入本群信息。
+- **控制台**：ambient「世界与记录」新增 M3E 共享表情墙（透明底缩略图网格、搜索、批量添加、详情弹层预览/改标签/删除与确认、来源与使用次数），最近搭话记录展示群名/群内身份/头像描述；真实 Chromium 回归 `scripts/ui_social_e2e.mjs` 与深浅/桌面样张 docs/screenshots/social-*.png。
+- **验收**：cargo test --locked --workspace 通过；新增 tests/social_memory.py（宿主 API、迁移、ambient、oai、头像缓存、UI 全链路）并纳入 run_suite；修复 tests/v1_restore.py 跨北京时间零点的禁言时间夹具。
+
 ## 3.8.0
 
 **V1 剩余功能降级全量补齐（宿主 3.8.0；7 个插件独立升版；proto/sdk 3.7.0）。**

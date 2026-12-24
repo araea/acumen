@@ -871,6 +871,7 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
     let op_id = params.get("op_id").and_then(Value::as_str).unwrap_or("").to_string();
     let idem = idem_key(worker, &grant, &target, &op_id);
     let as_image = params.get("image").and_then(Value::as_bool).unwrap_or(false);
+    let as_sticker = as_image && params.get("sticker").and_then(Value::as_bool).unwrap_or(false);
     let as_video = params.get("video").and_then(Value::as_bool).unwrap_or(false);
     let as_audio = params.get("audio").and_then(Value::as_bool).unwrap_or(false);
     let marker = format!("__file__:{name}");
@@ -893,7 +894,10 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
             return Err(ProtoError::new("send_failed", format!("upload failed: {}", error.message)));
         }
     };
-    let content = if as_image {
+    let content = if as_sticker {
+        // satori-qq 认 sub-type=1 为收藏/自定义表情：群里显示为一张小表情，而不是大图。
+        format!("<img src=\"{}\" name=\"{}\" sub-type=\"1\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name))
+    } else if as_image {
         format!("<img src=\"{}\" name=\"{}\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name))
     } else if as_video {
         format!("<video src=\"{}\" name=\"{}\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name))
@@ -909,7 +913,7 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
             let value = mark(app, &receipt_id, "sent", &ids, "", true, 0)?.unwrap_or_else(|| json!({"receipt_id": receipt_id, "status": "sent"}));
             app.record_outbound(crate::app::OutboundRecord {
                 event_id: grant.event_id.clone(), ts_ms: crate::util::now_ms(), channel_id: target.channel.clone(),
-                group_id: target.group_id.clone(), kind: if as_image { "image".into() } else if as_video { "video".into() } else if as_audio { "audio".into() } else { "file".into() },
+                group_id: target.group_id.clone(), kind: if as_sticker { "sticker".into() } else if as_image { "image".into() } else if as_video { "video".into() } else if as_audio { "audio".into() } else { "file".into() },
                 text: marker.clone(), message_ids: ids.clone(), feature: worker.feature.clone(),
             });
             dispatch_sent(app, worker, &grant, &receipt_id, &ids, &marker, &target, reply_to.as_deref());

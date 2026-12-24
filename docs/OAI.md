@@ -88,3 +88,10 @@
 - 上下文自动压缩（recap）：较早对话超过约 24k 字时调用模型压缩为交接摘要（保留系统提示与最近约 14k 字），失败时退回截断摘要。
 - 房间群聊额外注入群名/成员数/本群名片/群头衔（guild.get + guild.member.get）。
 - 服务接口：oai.agent_tools 返回 ambient 可用工具子集；oai.agent_tool 以合成任务上下文执行 satori_*/view_image/acumen_command 并返回图片 data URL。
+
+## 1.6.0：共享表情库与头像视觉描述（3.9.0）
+
+- sticker 工具：list 看共享表情库（编号/标签/使用次数/来源）；send 按 id 或 keyword 贴一张（keyword 按标签匹配，未命中退回最久未用）；save 偷图收藏（message_id + index 从 0 数，或直接 url；note 写画面与场合，显式 note 可更新重复图的标签）；note 给旧表情改名。满档群聊系统提示自动注入最近 10 张共享表情，提示贴图/偷图/改名用法。
+- satori_action 的 send parts 支持 {"type":"sticker","id":编号} 从共享库贴图；带 source/url 的 sticker 部件同样按 sub-type=1 发出。
+- 服务 social_avatar：给 ambient 或内部任务提供头像视觉描述；按内容摘要缓存 6 小时（data/oai/social/avatars.json），下载/解码/模型失败后退避 10 分钟并保留旧描述。
+- 房间群聊在后台任务中确保头像描述并追加「你的头像」到系统提示，与群名/名片/头衔、熟人记忆并列；共享表情库由宿主托管，oai 与 ambient 看到同一份。

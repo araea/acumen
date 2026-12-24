@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """v3 ambient 高峰换模型与世界/心情提示端到端验收。"""
-import json, os, shutil, signal, socket, subprocess, threading, time, urllib.request, datetime
+import base64, json, os, shutil, signal, socket, subprocess, threading, time, urllib.request, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -44,10 +44,7 @@ def wait_until(fn, timeout=10.0, interval=0.02):
     return None
 
 
-PNG_1X1 = bytes.fromhex(
-    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
-    "0000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082"
-)
+PNG_1X1 = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
 
 class ModelHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -76,7 +73,9 @@ class ModelHandler(BaseHTTPRequestHandler):
                 break
         with STATE["lock"]:
             STATE["requests"].append({"model": body.get("model"), "system": sys_text, "user": last_user})
-        if "群聊记忆整理助手" in sys_text:
+        if "这是某个 QQ 用户的头像" in sys_text or "这张头像长什么样" in last_user:
+            content = "一只橘猫趴在键盘上"
+        elif "群聊记忆整理助手" in sys_text:
             content = "[事] 中午吃了牛肉面\n[梗] 买板送车\n[我] 明天休假\n[人] u1 爱吃面"
         elif "群聊说话风格的归纳助手" in sys_text:
             content = "[风格] 句子短\n[口癖] 好家伙\n[接法] 顺着吐槽"
@@ -86,7 +85,7 @@ class ModelHandler(BaseHTTPRequestHandler):
             content = '冷静一下\n{"action":"mute","user_id":"u2","minutes":15,"reason":"刷屏"}'
         elif "群管动作" in sys_text and "恶意刷屏" in last_user:
             content = '别刷了\n{"action":"recall","message_id":"m-rec-1"}'
-        elif "表情包（可选）" in sys_text and "贴个图" in last_user:
+        elif "表情包（可选" in sys_text and "贴个图" in last_user:
             content = "好嘞 [贴图:猫猫]"
         elif "群友刚才说的是" in sys_text:
             content = "回答：好"
@@ -112,7 +111,9 @@ def main():
     PROCS.append(("model", server, None))
     mock_port, console_port = free_port(), free_port()
     mock_out = open(WORK / "mock.log", "wb")
-    mock = subprocess.Popen([str(BIN / "acumen-mock-satori"), "--listen", f"127.0.0.1:{mock_port}", "--token", "devtoken", "--self-id", "bot-1"], cwd=ROOT, stdout=mock_out, stderr=subprocess.STDOUT)
+    mock_env = os.environ.copy()
+    mock_env["ACUMEN_MOCK_AVATAR"] = f"http://127.0.0.1:{model_port}/cat.png"
+    mock = subprocess.Popen([str(BIN / "acumen-mock-satori"), "--listen", f"127.0.0.1:{mock_port}", "--token", "devtoken", "--self-id", "bot-1"], cwd=ROOT, env=mock_env, stdout=mock_out, stderr=subprocess.STDOUT)
     PROCS.append(("mock", mock, mock_out))
     assert wait_until(lambda: http_json(f"http://127.0.0.1:{mock_port}/health")[0] == 200, 10), "mock not ready"
     root = WORK / "root"; root.mkdir()
@@ -221,9 +222,12 @@ longitude = 121.54
         with STATE["lock"]:
             reqs = list(STATE["requests"])
         ok("ambient.peak_swap_gate_model", len(reqs) >= 2 and reqs[0]["model"] == "fast", [r["model"] for r in reqs])
-        ok("ambient.peak_keeps_reply_without_swap_reply", len(reqs) >= 2 and reqs[1]["model"] == "reply", [r["model"] for r in reqs])
+        avatar_seen = wait_until(lambda: any("你的头像" in r.get("system", "") and "橘猫" in r.get("system", "") for r in STATE["requests"]), 10)
+        ok("ambient.avatar_note_injected", bool(avatar_seen), [r.get("system", "")[-260:] for r in STATE["requests"][-2:]])
+        reply_req = next((r for r in reqs if r.get("model") == "reply"), {})
+        ok("ambient.peak_keeps_reply_without_swap_reply", bool(reply_req), [r["model"] for r in reqs])
         world = json.loads((root / "data/plugins/ambient/world.json").read_text(encoding="utf-8")) if (root / "data/plugins/ambient/world.json").exists() else {}
-        ok("ambient.world_state_persisted", world.get("initialized") and "宁波" in reqs[1]["system"] and "此刻的状态" in reqs[1]["system"], {"world": world, "has_world_prompt": "此刻的状态" in (reqs[1]["system"] if len(reqs) > 1 else "")})
+        ok("ambient.world_state_persisted", world.get("initialized") and "宁波" in reply_req.get("system", "") and "此刻的状态" in reply_req.get("system", ""), {"world": world, "has_world_prompt": "此刻的状态" in reply_req.get("system", "")})
         # ---- 复盘 / 学习 / 表情库 / 群管 / 定时扫群 ----
         import urllib.request as _url
         def mock_event(payload):
@@ -254,16 +258,24 @@ longitude = 121.54
         learned_used = wait_until(lambda: any("常挂嘴边" in x.get("system", "") and "好家伙" in x.get("system", "") for x in STATE["requests"][before_n:]), 12)
         ok("ambient.learning_injected_into_prompt", bool(learned_used))
 
-        # 表情库：图片自动收藏并可贴图
+        # 表情库：图片自动收藏进宿主共享库，并可按标签贴图（带表情子类型）
         mock_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u1",
                     "content": f'<img src="http://127.0.0.1:{model_port}/cat.png"/> 猫猫'})
-        sticker_dir = root / "data/plugins/ambient/stickers"
-        saved = wait_until(lambda: any(p.suffix == ".png" for p in sticker_dir.glob("*")) if sticker_dir.exists() else False, 12)
-        ok("ambient.sticker_saved", bool(saved), sorted(p.name for p in sticker_dir.glob("*")) if sticker_dir.exists() else [])
+        sticker_dir = root / "data/social/stickers"
+        def read_sticker_entries():
+            p = sticker_dir / "index.json"
+            if not p.exists(): return []
+            return json.loads(p.read_text(encoding="utf-8")).get("entries") or []
+        sticker_entries = wait_until(lambda: read_sticker_entries() if len(read_sticker_entries()) == 1 else None, 12) or []
+        ok("ambient.sticker_saved_shared", bool(sticker_entries) and any(p.suffix == ".png" for p in sticker_dir.glob("*")), sorted(p.name for p in sticker_dir.glob("*")) if sticker_dir.exists() else [])
+        ok("ambient.sticker_label_from_chat", len(sticker_entries) == 1 and sticker_entries[0].get("label") == "猫猫" and sticker_entries[0].get("source") == "ambient", sticker_entries)
+        sticker_id = sticker_entries[0].get("id") if sticker_entries else 0
         before_out = len(outbox_texts())
-        mock_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u1", "text": "/搭话 贴个图"})
-        sticker_sent = wait_until(lambda: any("cat.png" in t and "img" in t for t in outbox_texts()[before_out:]), 12)
+        mock_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u1", "text": f"/搭话 贴个图 #{sticker_id}"})
+        sticker_sent = wait_until(lambda: any('sub-type="1"' in t and "<img" in t for t in outbox_texts()[before_out:]), 12)
         ok("ambient.sticker_sent_with_reply", bool(sticker_sent), outbox_texts()[before_out:])
+        shared_after = json.loads((sticker_dir / "index.json").read_text(encoding="utf-8")).get("entries", [])
+        ok("ambient.sticker_use_counted", bool(shared_after) and shared_after[0].get("uses", 0) >= 1, shared_after)
 
         # 群管动作：白名单群 + 模型 JSON 指令 → 撤回 / 禁言
         mock_event({"group_id": "g-amb", "channel_id": "g-amb", "user_id": "u2", "message_id": "m-rec-1", "text": "/搭话 恶意刷屏"})

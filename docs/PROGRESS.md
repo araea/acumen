@@ -1,6 +1,14 @@
 
 # 知微 Acumen 进展
 
+## 3.9.0（2026-12-25）共享群聊记忆：表情库与头像视觉描述
+
+- 交付：宿主 3.9.0（共享表情库 data/social/stickers + 索引/去重/裁剪/透明 PNG 缩略图 + 插件服务 sticker_list/import/export/update/delete + 控制台 /api/social/stickers API + send_file sticker 子类型）；控制台资源 3.9.0（共享表情墙）；oai 1.6.0（sticker 工具 list/send/save/note、satori_action sticker 部件、满档群聊共享库提示、social_avatar 服务与 6h 头像缓存/失败退避、房间头像注入）；ambient 1.4.0（收藏/贴图接入共享库、话题排序 12 候选与 #编号/关键词贴图、旧本地表情后台迁移、头像描述注入与 1h/6h 重试策略）。proto/sdk 3.7.0 未变，其余 26 个插件保持原版本。
+- 验收：cargo test --locked --workspace 119 passed / 9 ignored（0 失败）；tests/social_memory.py 45/45（含真实 Chromium 12 项，表情墙/搜索/详情改名/上传/删除确认/深浅色与桌面样张 docs/screenshots/social-*.png）；scripts/run_suite.py --jobs 3 32/32（341.73s，CPU 1005.78s）；tests/v1_restore.py 65/65；docs/SOCIAL_MEMORY.md、docs/social-memory-results.json。
+- 设计要点：缩略图保留透明通道（PNG）避免透明表情包黑底；重复图自动收藏不覆盖已有标签、显式 note 可改名；头像描述缓存按账号内容摘要，ambient 与 oai 共用一份；视觉失败不记为服务错误、1 小时/10 分钟退避，不刷 warn。
+- 发布与生产：待发布记录（见下）。
+
+
 ## 3.8.0（2026-12-24）V1 功能降级全量补齐
 
 - 交付：宿主 3.8.0（satori_api/command_proxy/plugin_admin、stats_query 多指标与禁言榜/消息派生列后台回填、禁言事件入库、request 事件映射、matcher 到期回调）、proto/sdk 3.7.0；oai 1.5.0（完整智能体工具链、提醒与定时任务、号主手记、委派、上下文压缩、群身份与熟人记忆）、ambient 1.3.0（多模态看图、说话样本/防复读/见闻/引用概率、工具与动作预算、答疑与新人、自适应/突发/抬价/预算）、stats 1.2.0（自然语言多指标排行与走势、禁言榜）、welcome 1.2.0（入群申请审批、验证多机会/超时动作、留档分页/清除/复核批量移出）、group_title 1.1.0（真实群头衔写入/清除与显示开关）、lurker 1.1.0（名单长图、长批后台移出与暂停/继续/取消/续跑）、keyword_guard 1.1.0（规则本、改动作时长、模式/全含、停用启用、删除恢复、试跑、全局规则）。详见 docs/V1_RESTORE.md、CHANGELOG.md。

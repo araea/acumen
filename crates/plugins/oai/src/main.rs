@@ -12,6 +12,7 @@ mod reminders;
 mod media;
 mod parser;
 mod search;
+mod social;
 mod speech;
 mod state;
 
@@ -565,6 +566,15 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
     let mut messages: Vec<Value> = Vec::new();
     let mut system_block = agent.system_prompt.trim().to_string();
     let owner = cfg.admins.iter().any(|a| a == user_id);
+    let local_tools = agent.tools == "full" && owner;
+    let mut self_avatar_url = String::new();
+    let self_avatar_key = if event.self_id.is_empty() {
+        String::new()
+    } else if !event.platform.is_empty() {
+        format!("{}:{}", event.platform, event.self_id)
+    } else {
+        event.self_id.clone()
+    };
     if owner {
         let notes = agent::owner_notes_prompt(ctx).await;
         if !notes.trim().is_empty() {
@@ -593,11 +603,21 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
                 let mem = m.get("member").unwrap_or(&m);
                 let card = mem.get("nick").or_else(|| mem.get("name")).or_else(|| mem.pointer("/user/name")).and_then(Value::as_str).unwrap_or("");
                 let title = mem.get("title").and_then(Value::as_str).unwrap_or("");
+                if let Some(avatar) = mem.pointer("/user/avatar").or_else(|| mem.get("avatar")).and_then(Value::as_str) {
+                    if avatar.starts_with("http://") || avatar.starts_with("https://") { self_avatar_url = avatar.to_string(); }
+                }
                 if !card.is_empty() || !title.is_empty() {
                     if !system_block.is_empty() { system_block.push_str("\n\n"); }
                     system_block.push_str(&format!("## 你在本群的身份\n名片：{}；群头衔：{}", if card.is_empty() { "（未知）" } else { card }, if title.is_empty() { "（无）" } else { title }));
                 }
             }
+        }
+    }
+    if local_tools {
+        let brief = crate::social::sticker_brief(ctx, 10).await;
+        if !brief.trim().is_empty() {
+            if !system_block.is_empty() { system_block.push_str("\n\n"); }
+            system_block.push_str(&brief);
         }
     }
     if !system_block.trim().is_empty() {
@@ -611,7 +631,6 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
     }
     messages.push(json!({ "role": "user", "content": current_user }));
     let room_key = room_job_key(&agent.name, private, user_id);
-    let local_tools = agent.tools == "full" && cfg.admins.iter().any(|a| a == user_id);
     let payload = json!({
         "agent": agent.name,
         "private": private,
@@ -634,6 +653,8 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
         "event_text": event.text,
         "tools": agent.tools,
         "local_tools": local_tools,
+        "self_avatar_url": self_avatar_url,
+        "self_avatar_key": self_avatar_key,
     });
     let opts = json!({
         "deadline_ms": 600_000,
@@ -846,6 +867,30 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
         }
     }
     conversation = compact_conversation(ctx, &model, conversation, thinking.as_deref()).await;
+    // 头像描述：按账号缓存，内容没变不重复看；第一次或换头像时才调用视觉模型。
+    let self_avatar_url = payload.get("self_avatar_url").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    let self_avatar_key = payload.get("self_avatar_key").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if !self_avatar_url.is_empty() && !self_avatar_key.is_empty() {
+        let avatar_model = state::effective_default_model(&cfg, &stored);
+        match crate::social::avatar_note(ctx, self_avatar_key, self_avatar_url, &avatar_model).await {
+            Ok(note) => {
+                if let Some(warning) = note.warning.filter(|w| !w.contains("稍后重试")) { ctx.log("debug", &format!("头像描述沿用旧记录：{warning}")); }
+                let note_text = note.note.trim().trim_end_matches(['。', '.']);
+                if !note_text.is_empty() {
+                    let block = format!("你的头像：{note_text}。有人夸头像或问你头像是什么，说的就是这张。");
+                    if let Some(sys) = conversation.iter_mut().find(|m| m.get("role").and_then(Value::as_str) == Some("system")) {
+                        let old = sys.get("content").and_then(Value::as_str).unwrap_or("").to_string();
+                        sys["content"] = json!(format!("{old}\n\n## 你的头像\n{block}"));
+                    } else {
+                        conversation.insert(0, json!({"role": "system", "content": format!("## 你的头像\n{block}")}));
+                    }
+                }
+            }
+            Err(error) => {
+                if !error.contains("稍后重试") { ctx.log("debug", &format!("头像描述暂不可用：{error}")); }
+            }
+        }
+    }
     let mut tool_session = search::Session::new(&search_cfg);
     let mut tool_state = agent::ToolState::default();
     let mut final_text: Option<String> = None;
@@ -1542,6 +1587,7 @@ impl Plugin for Oai {
         }
         match method {
             "complete" => state::complete(ctx, params).await.map_err(|e| ProtoError::new("llm_failed", e)),
+            "social_avatar" => crate::social::service_avatar(ctx, &OaiCfg::from_value(&ctx.config()), params).await,
             "status" => {
                 let cfg = OaiCfg::from_value(&ctx.config());
                 let stored = { let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) };

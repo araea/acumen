@@ -14,6 +14,7 @@ pub struct ToolState {
     pub satori_reads: u32,
     pub satori_actions: u32,
     pub images_viewed: u32,
+    pub stickers: u32,
 }
 
 fn arg_str<'a>(args: &'a Value, key: &str) -> &'a str {
@@ -52,7 +53,7 @@ pub fn definitions() -> Vec<Value> {
             json!({"type":"object","properties":{"what":{"type":"string","enum":["files","essences","bulletins","honors","detail","members","member","requests"]},"folder_id":{"type":"string"},"keyword":{"type":"string"},"user_id":{"type":"string"},"next":{"type":"string"}},"required":["what"]})),
         fn_tool("satori_api", "调用实现端声明的 Satori 方法：action=list 看目录（keyword/kind 过滤）、describe 看参数、call 真正调用（method + params）、fetch 取回 http(s) 资源到工作区。读操作不占动作额度；写/管理动作受权限与范围限制。",
             json!({"type":"object","properties":{"action":{"type":"string","enum":["list","describe","call","fetch"]},"method":{"type":"string"},"params":{"type":"object"},"keyword":{"type":"string"},"kind":{"type":"string"},"limit":{"type":"integer"},"resource":{"type":"string"},"name":{"type":"string"}}})),
-        fn_tool("satori_action", "立刻执行一次真实的群聊动作并返回回执：send（text 或 parts 数组，支持 at/face/image/audio/video/file）、recall（撤回消息）、mute（禁言 user_ids minutes 分钟）、kick（移出 user_ids）、rename_group（改名 name）、essence（加/撤精华）、card（改群名片）、approve（审批申请 message_id approve）。",
+        fn_tool("satori_action", "立刻执行一次真实的群聊动作并返回回执：send（text 或 parts 数组，支持 at/face/image/audio/video/file/sticker——sticker 可写 id 从共享表情库贴一张，或写 source/url 发一张图）、recall（撤回消息）、mute（禁言 user_ids minutes 分钟）、kick（移出 user_ids）、rename_group（改名 name）、essence（加/撤精华）、card（改群名片）、approve（审批申请 message_id approve）。",
             json!({"type":"object","properties":{"request":{"type":"object","properties":{"action":{"type":"string"},"text":{"type":"string"},"parts":{"type":"array","items":{"type":"object"}},"message_id":{"type":"string"},"user_id":{"type":"string"},"user_ids":{"type":"array","items":{"type":"string"}},"minutes":{"type":"integer"},"name":{"type":"string"},"card":{"type":"string"},"remove":{"type":"boolean"},"approve":{"type":"boolean"},"comment":{"type":"string"}},"required":["action"]}},"required":["request"]})),
         fn_tool("satori_memo", "更新本群熟人记忆：给群友写一句印象/称呼（people），记群里的一件旧事/梗（notes），或忘记某些人/旧事/自己说错的话。不占动作额度。",
             json!({"type":"object","properties":{"people":{"type":"array","items":{"type":"object","properties":{"user_id":{"type":"string"},"note":{"type":"string"},"address":{"type":"string"}},"required":["user_id"]}},"notes":{"type":"array","items":{"type":"string"}},"forget_people":{"type":"array","items":{"type":"string"}},"forget_notes":{"type":"array","items":{"type":"string"}},"forget_claims":{"type":"array","items":{"type":"string"}}}})),
@@ -66,6 +67,8 @@ pub fn definitions() -> Vec<Value> {
             json!({"type":"object","properties":{"action":{"type":"string","enum":["add","forget","list"]},"text":{"type":"string"},"id":{"type":"integer"}},"required":["action"]})),
         fn_tool("delegate", "把一件相对独立的子任务交给一个全新上下文的子助手去做：它可自己读写工作区、跑命令、搜网页，做完把结论交回。task 要写清背景、要查什么、要什么结论形式。每轮最多 12 次，每次最多 180 秒。",
             json!({"type":"object","properties":{"task":{"type":"string"}},"required":["task"]})),
+        fn_tool("sticker", "共享表情库（与 ambient 共用，控制台可整理）：list 看库里全部表情与编号；send 贴一张（id，或 keyword 按标签挑一张）；save 偷图收藏（message_id + index 从 0 数，或直接给 url；note 写一句它长什么样、什么场合发）；note 给旧表情改标签（id + label）。",
+            json!({"type":"object","properties":{"action":{"type":"string","enum":["list","send","save","note"]},"id":{"type":["integer","string"]},"keyword":{"type":"string"},"message_id":{"type":"string"},"index":{"type":"integer"},"url":{"type":"string"},"note":{"type":"string"},"label":{"type":"string"}},"required":["action"]})),
         fn_tool("acumen_plugins", "查看和管理这台机器人自己的插件：list/show/defaults/diff/status 只读；enable/disable 开关插件（oai 与自身不可停用）；set 改一项配置（plugin+path+value）；reset 恢复某配置项默认。凭据/供应商/搜索后端不开放。",
             json!({"type":"object","properties":{"action":{"type":"string","enum":["list","show","defaults","diff","status","enable","disable","set","reset"]},"plugins":{"type":"array","items":{"type":"string"}},"plugin":{"type":"string"},"path":{"type":"string"},"value":{"type":"string"},"filter":{"type":"string"}},"required":["action"]})),
     ]
@@ -350,6 +353,25 @@ async fn satori_action(ctx: &PluginContext, cfg: &OaiCfg, job: &JobEnvelope, arg
                                 receipts.push(json!({"kind": "text", "ids": sent.message_ids}));
                                 xml.clear();
                             }
+                            if kind == "sticker" {
+                                if let Some(raw_id) = part.get("id").filter(|v| !v.is_null()) {
+                                    let id_num = raw_id.as_u64().and_then(|n| u32::try_from(n).ok())
+                                        .or_else(|| raw_id.as_str().and_then(|s| s.trim().trim_start_matches('#').parse::<u32>().ok()));
+                                    if let Some(id) = id_num {
+                                        match ctx.call_timeout("sticker_export", json!({"id": id}), 10_000).await {
+                                            Ok(exported) => {
+                                                let params = json!({"path": exported.get("path"), "name": exported.get("name"), "mime": exported.get("mime"), "image": true, "sticker": true});
+                                                match ctx.call_timeout("send_file", params, 60_000).await {
+                                                    Ok(v) => { receipts.push(json!({"kind": "sticker", "id": id, "label": exported.get("label"), "ids": v.get("message_ids")})); media_sent += 1; }
+                                                    Err(e) => receipts.push(json!({"kind": "sticker", "id": id, "error": e.message})),
+                                                }
+                                            }
+                                            Err(e) => receipts.push(json!({"kind": "sticker", "id": id, "error": e.message})),
+                                        }
+                                        continue;
+                                    }
+                                }
+                            }
                             let source = part.get("source").or_else(|| part.get("url")).and_then(Value::as_str).unwrap_or("");
                             if source.is_empty() { continue; }
                             let rel = if source.starts_with("http://") || source.starts_with("https://") {
@@ -370,6 +392,7 @@ async fn satori_action(ctx: &PluginContext, cfg: &OaiCfg, job: &JobEnvelope, arg
                             };
                             let mut params = json!({"path": rel, "name": name, "mime": mime});
                             if flag == "image" { params["image"] = json!(true); }
+                            if kind == "sticker" { params["sticker"] = json!(true); }
                             if flag == "audio" { params["audio"] = json!(true); }
                             if flag == "video" { params["video"] = json!(true); }
                             match ctx.call_timeout("send_file", params, 60_000).await {
@@ -766,6 +789,7 @@ pub async fn execute(ctx: &PluginContext, cfg: &OaiCfg, job: &JobEnvelope, name:
         }
         "note" => note_tool(ctx, job, args, owner).await,
         "delegate" => delegate_tool(ctx, cfg, job.payload.get("model").and_then(Value::as_str).unwrap_or(""), args, state).await,
+        "sticker" => crate::social::sticker_tool(ctx, job, args, state).await,
         "acumen_plugins" => plugin_admin_tool(ctx, job, args, owner).await,
         other => Err(format!("未知工具：{other}")),
     }

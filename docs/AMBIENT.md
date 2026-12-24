@@ -38,3 +38,9 @@ sticker_max>0 时，群消息中的第一张 http(s) 图片由后台 sticker 任
 - 工具：tools_enabled 时调用 oai 服务 agent_tools/agent_tool 使用 satori_context/read/history/group/api/action/memo、view_image、acumen_command，最多 tool_steps 轮；写动作/指令代办按 tool_action_budget 每日限额，读数不扣；工具附上的图片回填给模型继续看。
 - 答疑与新人：assist_questions 对疑问句放宽门槛并加提示；assist_newcomers 结合 group_increase 事件在新人入群窗口内跳过判定主动招呼。
 - 节奏：adaptive_enabled/adaptive_relax 连续差一点过线后放宽；burst_ahead 在突发多条消息时延迟判定；cooldown_escalation 最近 15 分钟说过话则抬高门槛；daily_budget 超出后抬价 15 分，budget_breakthrough 允许特别高分仍说一句。
+
+## 1.4.0：共享表情库与头像描述（3.9.0）
+
+- 表情收藏改走宿主共享表情库（data/social/stickers/，与 oai/控制台共用）：后台 sticker 任务下载 ≤5 MB 后通过 sticker_import 收藏（标签取消息文本前 24 字），去重、裁剪、缩略图由宿主统一处理；旧的 data/plugins/ambient/stickers 由后台 migrate_stickers 任务迁入并清理，不阻塞 on_init。
+- 发言提示改为按话题排序的 12 张候选（#编号 标签；贴题度 + 未用过加分 - 8 分钟内用过减分）；回复中的 [贴图:#编号]、[贴图:关键词] 或 [贴图] 经 sticker_export 取出并带 sub-type=1 发出，使用次数与时间由共享库记录。sticker_max 仍控制本插件收藏时的库存上限与 0 关闭。
+- 身份刷新时取机器人头像地址，调用 oai social_avatar（服务/模型缓存）得到「你的头像：…」并注入本群信息；头像/描述/检查时间随群状态落盘。控制台「角色与记录」改为共享表情墙（搜索/上传/详情改标签/删除，应用内确认），最近搭话记录同时展示群名、群内身份与头像描述。

@@ -87,13 +87,17 @@ struct ChatState {
     #[serde(default)] bot_title: String,
     #[serde(default)] tool_actions_day: String,
     #[serde(default)] tool_actions_count: u32,
+    #[serde(default)] bot_avatar: String,
+    #[serde(default)] avatar_note: String,
+    #[serde(default)] avatar_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 struct Data {
     chats: HashMap<String, ChatState>,
-    stickers: Vec<Sticker>,
+    #[serde(default)] stickers: Vec<Sticker>,
+    #[serde(default)] stickers_migrated: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -439,28 +443,6 @@ fn extract_image_url(segments: &Value) -> Option<String> {
     None
 }
 
-fn extract_images(segments: &Value) -> Vec<String> {
-    let mut out = Vec::new();
-    if let Some(items) = segments.as_array() {
-        for seg in items {
-            let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
-            if kind != "image" && kind != "mface" { continue; }
-            if let Some(data) = seg.get("data") {
-                for key in ["url", "src", "file"] {
-                    if let Some(url) = data.get(key).and_then(Value::as_str) {
-                        let url = url.trim();
-                        if (url.starts_with("http://") || url.starts_with("https://")) && !out.contains(&url.to_string()) {
-                            out.push(url.to_string());
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
 fn is_question(text: &str) -> bool {
     let t = text.trim();
     if t.ends_with('?') || t.ends_with('？') { return true; }
@@ -579,14 +561,6 @@ fn hash_str(s: &str) -> String {
     format!("{hash:016x}")
 }
 
-fn sniff_image(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
-    if bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return Some(("image/png", "png")); }
-    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) { return Some(("image/jpeg", "jpg")); }
-    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") { return Some(("image/gif", "gif")); }
-    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" { return Some(("image/webp", "webp")); }
-    None
-}
-
 async fn submit_job(ctx: &PluginContext, kind: &str, payload: Value, deadline_ms: u64) -> Result<(), String> {
     let opts = json!({ "deadline_ms": deadline_ms, "max_attempts": 1 });
     ctx.submit_job(kind, payload, opts).await.map(|_| ()).map_err(|e| format!("{e}"))
@@ -620,28 +594,91 @@ async fn run_gate(ctx: &PluginContext, cfg: &Cfg, window: &str, gate_model: &str
     }
 }
 
-fn sticker_hints(stickers: &[Sticker], max: usize) -> Vec<String> {
-    let mut hints: Vec<String> = Vec::new();
-    for st in stickers.iter().rev() {
-        let hint = if st.hint.is_empty() { "表情".to_string() } else { st.hint.clone() };
-        if !hints.iter().any(|h| h == &hint) { hints.push(hint); }
-        if hints.len() >= max { break; }
-    }
-    hints.reverse();
-    hints
+async fn shared_stickers(ctx: &PluginContext) -> Vec<Value> {
+    ctx.call_timeout("sticker_list", json!({}), 6_000).await.ok()
+        .and_then(|v| v.get("stickers").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
 }
 
-fn pick_sticker<'a>(stickers: &'a [Sticker], keyword: &str) -> Option<&'a Sticker> {
-    let kw = keyword.trim().to_lowercase();
-    if !kw.is_empty() {
-        if let Some(st) = stickers.iter().find(|s| s.hint.to_lowercase().contains(&kw) || kw.contains(&s.hint.to_lowercase())) {
-            return Some(st);
-        }
-        if let Some(st) = stickers.iter().find(|s| s.name.to_lowercase().contains(&kw)) {
-            return Some(st);
+fn sticker_id(entry: &Value) -> Option<u32> {
+    entry.get("id").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())
+}
+
+fn sticker_label(entry: &Value) -> String {
+    entry.get("label").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).unwrap_or("表情").to_string()
+}
+
+fn text_grams(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect();
+    if chars.len() < 2 {
+        return if chars.is_empty() { Vec::new() } else { vec![chars[0].to_string()] };
+    }
+    chars.windows(2).map(|w| w.iter().collect::<String>()).collect()
+}
+
+fn sticker_affinity(label: &str, topic_grams: &[String]) -> f32 {
+    if topic_grams.is_empty() { return 0.0; }
+    let label_grams = text_grams(label);
+    if label_grams.is_empty() { return 0.0; }
+    let overlap = label_grams.iter().filter(|g| topic_grams.contains(g)).count() as f32;
+    overlap / label_grams.len() as f32
+}
+
+/// 按当下话题挑几张给模型看：贴题的排前面，没怎么用过的抬一点，刚发过的收一收。
+fn sticker_ranked_hints(entries: &[Value], recent: &[Entry], max: usize) -> Vec<String> {
+    let topic: String = recent.iter().rev().take(12).map(|e| e.text.as_str()).collect::<Vec<_>>().join("\n");
+    let topic_grams = text_grams(&topic);
+    let now = now_secs();
+    let mut scored: Vec<(f32, i64, u64, u32, String)> = entries.iter().filter_map(|entry| {
+        let id = sticker_id(entry)?;
+        let label = sticker_label(entry);
+        let last_used = entry.get("last_used").and_then(Value::as_i64).unwrap_or(0);
+        let uses = entry.get("uses").and_then(Value::as_u64).unwrap_or(0);
+        let fresh = if uses == 0 { 0.12 } else { 0.0 };
+        let quiet = if last_used > 0 && now - last_used < 8 * 60 { -0.4 } else { 0.0 };
+        let score = sticker_affinity(&label, &topic_grams) + fresh + quiet;
+        Some((score, last_used, uses, id, format!("#{id} {label}")))
+    }).collect();
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.2.cmp(&b.2)).then(b.3.cmp(&a.3)));
+    scored.into_iter().take(max.max(1)).map(|item| item.4).collect()
+}
+
+fn pick_shared_sticker<'a>(entries: &'a [Value], keyword: &str) -> Option<&'a Value> {
+    let kw = keyword.trim().trim_start_matches('#').trim().to_lowercase();
+    let lru = |items: &'a [Value]| items.iter().min_by_key(|e| {
+        (e.get("last_used").and_then(Value::as_i64).unwrap_or(0), e.get("uses").and_then(Value::as_u64).unwrap_or(0))
+    });
+    if kw.is_empty() {
+        return lru(entries);
+    }
+    if let Ok(num) = kw.parse::<u32>() {
+        if let Some(hit) = entries.iter().find(|e| sticker_id(e) == Some(num)) {
+            return Some(hit);
         }
     }
-    stickers.iter().min_by_key(|s| s.last_used.max(0))
+    let kw_grams = text_grams(&kw);
+    let mut best: Option<(i32, i64, u64, &'a Value)> = None;
+    for entry in entries {
+        let label = sticker_label(entry).to_lowercase();
+        let score = if label == kw {
+            1000
+        } else if !label.is_empty() && (label.contains(&kw) || kw.contains(&label)) {
+            500
+        } else {
+            let label_grams = text_grams(&label);
+            let overlap = kw_grams.iter().filter(|g| label_grams.contains(g)).count() as i32;
+            overlap * 20
+        };
+        if score <= 0 { continue; }
+        let last_used = entry.get("last_used").and_then(Value::as_i64).unwrap_or(0);
+        let uses = entry.get("uses").and_then(Value::as_u64).unwrap_or(0);
+        let better = match best {
+            None => true,
+            Some((bs, bl, bu, _)) => score > bs || (score == bs && (uses < bu || (uses == bu && last_used < bl))),
+        };
+        if better { best = Some((score, last_used, uses, entry)); }
+    }
+    best.map(|(_, _, _, e)| e).or_else(|| lru(entries))
 }
 
 fn management_allowed_target(chat: &ChatState, user_id: &str, now: i64) -> bool {
@@ -716,33 +753,28 @@ async fn execute_management(ctx: &PluginContext, cfg: &Cfg, key: &str, group: &s
 }
 
 async fn send_sticker(ctx: &PluginContext, keyword: &str) -> bool {
-    let chosen = {
-        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
-        let mut data = load_data(ctx);
-        let selected = pick_sticker(&data.stickers, keyword).cloned();
-        if let Some(st) = &selected {
-            if let Some(item) = data.stickers.iter_mut().find(|s| s.file == st.file) {
-                item.last_used = now_secs();
-                save_data(ctx, &data);
-            }
-        }
-        selected
+    let entries = shared_stickers(ctx).await;
+    let Some(entry) = pick_shared_sticker(&entries, keyword) else { return false; };
+    let Some(id) = sticker_id(entry) else { return false; };
+    let exported = match ctx.call_timeout("sticker_export", json!({ "id": id }), 10_000).await {
+        Ok(value) => value,
+        Err(error) => { ctx.log("warn", &format!("取出表情失败：{error}")); return false; }
     };
-    let Some(st) = chosen else { return false; };
-    let rel = format!("stickers/{}", st.file);
-    let name = if st.name.is_empty() { st.file.clone() } else { st.name.clone() };
-    let mime = if st.mime.is_empty() { "image/png".to_string() } else { st.mime.clone() };
-    match ctx.call_timeout("send_file", json!({ "path": rel, "name": name, "mime": mime, "image": true }), 30_000).await {
+    let params = json!({
+        "path": exported.get("path"), "name": exported.get("name"), "mime": exported.get("mime"),
+        "image": true, "sticker": true,
+    });
+    match ctx.call_timeout("send_file", params, 30_000).await {
         Ok(_) => true,
         Err(error) => { ctx.log("warn", &format!("发送表情失败：{error}")); false }
     }
 }
 
 async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, key: &str, group: Option<&str>, trigger_text: &str, explicit: bool, extra_note: &str) -> bool {
-    let (mut chat, stickers) = {
+    let mut chat = {
         let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
         let data = load_data(ctx);
-        (data.chats.get(key).cloned().unwrap_or_default(), data.stickers.clone())
+        data.chats.get(key).cloned().unwrap_or_default()
     };
     let now = now_secs();
     let now_dt = life::now();
@@ -762,27 +794,60 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, ke
                     let root = v.get("result").unwrap_or(&v);
                     if let Some(name) = root.get("name").and_then(Value::as_str) { chat.group_name = name.to_string(); }
                 }
+                let mut avatar_url = String::new();
                 if let Some(ev) = event {
                     if !ev.self_id.is_empty() {
                         if let Ok(m) = ctx.member_get(group, &ev.self_id).await {
                             let mem = m.get("member").unwrap_or(&m);
                             if let Some(n) = mem.get("nick").or_else(|| mem.get("name")).or_else(|| mem.pointer("/user/name")).and_then(Value::as_str) { chat.bot_name = n.to_string(); }
                             if let Some(t) = mem.get("title").and_then(Value::as_str) { chat.bot_title = t.to_string(); }
+                            if let Some(av) = mem.pointer("/user/avatar").or_else(|| mem.get("avatar")).and_then(Value::as_str) {
+                                if av.starts_with("http://") || av.starts_with("https://") { avatar_url = av.to_string(); }
+                            }
                         }
                     }
                 }
                 chat.identity_at = now;
+                // 头像描述：换了头像立即看；没有描述时 1 小时后重试；有描述则 6 小时复核一次。
+                let note_stale = if chat.avatar_note.is_empty() { now - chat.avatar_at > 3600 } else { now - chat.avatar_at > 6 * 3600 };
+                if !avatar_url.is_empty() && (chat.bot_avatar != avatar_url || note_stale) {
+                    let av_key = event.map(|ev| if !ev.platform.is_empty() { format!("{}:{}", ev.platform, ev.self_id) } else { ev.login_id.clone() })
+                        .filter(|k| !k.is_empty()).unwrap_or_else(|| format!("ambient:{key}"));
+                    let av_model = if cfg.gate_model.trim().is_empty() { cfg.reply_model.clone() } else { cfg.gate_model.clone() };
+                    match ctx.service_call_with_timeout("oai", "social_avatar", json!({
+                        "url": avatar_url, "key": av_key, "model": av_model,
+                    }), 20_000).await {
+                        Ok(v) => {
+                            let note = v.get("note").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                            if let Some(warning) = v.get("warning").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                                ctx.log("info", &format!("头像描述暂不可用：{warning}"));
+                            }
+                            if !note.is_empty() {
+                                if chat.avatar_note != note { ctx.log("info", &format!("头像描述已更新：{note}")); }
+                                chat.avatar_note = note;
+                            }
+                        }
+                        Err(error) => ctx.log("info", &format!("头像描述暂不可用：{}", error.message)),
+                    }
+                    chat.bot_avatar = avatar_url;
+                    chat.avatar_at = now;
+                }
                 let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
                 let mut data = load_data(ctx);
                 let stored = data.chats.entry(key.to_string()).or_default();
                 stored.group_name = chat.group_name.clone(); stored.bot_name = chat.bot_name.clone();
                 stored.bot_title = chat.bot_title.clone(); stored.identity_at = chat.identity_at;
+                stored.bot_avatar = chat.bot_avatar.clone(); stored.avatar_note = chat.avatar_note.clone();
+                stored.avatar_at = chat.avatar_at;
                 save_data(ctx, &data);
             }
-            if !chat.group_name.is_empty() || !chat.bot_name.is_empty() {
-                system.push_str(&format!("\n\n## 本群信息\n群名：{}；你在这个群里的名片：{}；群头衔：{}", chat.group_name,
+            if !chat.group_name.is_empty() || !chat.bot_name.is_empty() || !chat.avatar_note.is_empty() {
+                let avatar = if chat.avatar_note.is_empty() { String::new() } else {
+                    format!("；你的头像：{}（有人夸头像或问你头像是什么，说的就是这张）", chat.avatar_note.trim_end_matches(['。', '.']))
+                };
+                system.push_str(&format!("\n\n## 本群信息\n群名：{}；你在这个群里的名片：{}；群头衔：{}{}", chat.group_name,
                     if chat.bot_name.is_empty() { "（未知）" } else { &chat.bot_name },
-                    if chat.bot_title.is_empty() { "（无）" } else { &chat.bot_title }));
+                    if chat.bot_title.is_empty() { "（无）" } else { &chat.bot_title }, avatar));
             }
         }
     }
@@ -807,10 +872,13 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, ke
         let learn = agent::format_learning_prompt(&chat.learn_profile);
         if !learn.is_empty() { system.push_str("\n\n"); system.push_str(&learn); }
     }
-    if cfg.sticker_max > 0 && !stickers.is_empty() {
-        let hints = sticker_hints(&stickers, 12);
-        let sp = agent::format_sticker_prompt(&hints);
-        if !sp.is_empty() { system.push_str("\n\n"); system.push_str(&sp); }
+    if cfg.sticker_max > 0 {
+        let shared = shared_stickers(ctx).await;
+        if !shared.is_empty() {
+            let hints = sticker_ranked_hints(&shared, &chat.recent, 12);
+            let sp = agent::format_sticker_prompt(&hints);
+            if !sp.is_empty() { system.push_str("\n\n"); system.push_str(&sp); }
+        }
     }
     let mgmt_open = group.is_some_and(|g| cfg.management_open(g));
     if mgmt_open {
@@ -948,7 +1016,7 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, ke
         }
     }
     if let Some(keyword) = markers.sticker.as_deref() {
-        if cfg.sticker_max > 0 && !stickers.is_empty() && send_sticker(ctx, keyword).await { sent = true; }
+        if cfg.sticker_max > 0 && send_sticker(ctx, keyword).await { sent = true; }
     }
     if !sent && action_desc.is_none() { return false; }
     {
@@ -1387,64 +1455,65 @@ async fn run_sticker_job(ctx: &PluginContext, cfg: &Cfg, job: &acumen_sdk::JobEn
     }
     if cfg.sticker_max == 0 { return Ok(json!({ "ok": false, "reason": "disabled" })); }
     let hint: String = job.payload.get("hint").and_then(Value::as_str).unwrap_or("").trim().chars().take(24).collect();
-    let hash = hash_str(&url);
-    let dir = data_dir(ctx).join("stickers");
-    std::fs::create_dir_all(&dir).map_err(|e| ProtoError::new("io", format!("create stickers dir: {e}")))?;
-    let existing = {
-        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
-        let data = load_data(ctx);
-        data.stickers.iter().any(|s| s.file.starts_with(&format!("{hash}.")))
-    };
-    if existing { return Ok(json!({ "ok": true, "existing": true })); }
-    let tmp_rel = format!("stickers/.tmp-{hash}");
+    let group = job.payload.get("group").and_then(Value::as_str).unwrap_or("").to_string();
+    let from_user = job.payload.get("user_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let tmp_dir = data_dir(ctx).join("sticker-tmp");
+    std::fs::create_dir_all(&tmp_dir).map_err(|e| ProtoError::new("io", format!("create sticker tmp dir: {e}")))?;
+    let tmp_rel = format!("sticker-tmp/{}-{}.bin", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0), std::process::id());
     let headers = json!({ "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" });
     let downloaded = ctx.call_timeout("http_download", json!({
-        "url": url, "path": tmp_rel, "headers": headers, "max_bytes": 3 * 1024 * 1024
-    }), 45_000).await.map_err(|e| ProtoError::new("download_failed", format!("{e}")))?;
+        "url": url, "path": tmp_rel, "headers": headers, "max_bytes": 5 * 1024 * 1024
+    }), 45_000).await.map_err(|e| ProtoError::new("download_failed", format!("{}", e)))?;
     let tmp_path = data_dir(ctx).join(&tmp_rel);
     if downloaded.get("saved").and_then(Value::as_bool) != Some(true) {
         let _ = std::fs::remove_file(&tmp_path);
         let status = downloaded.get("status").and_then(Value::as_u64).unwrap_or(0);
         return Ok(json!({ "ok": false, "status": status }));
     }
-    let bytes = std::fs::read(&tmp_path).map_err(|e| ProtoError::new("io", format!("read tmp: {e}")))?;
-    let Some((mime, ext)) = sniff_image(&bytes) else {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Ok(json!({ "ok": false, "reason": "not_image" }));
-    };
-    let filename = format!("{hash}.{ext}");
-    let final_path = dir.join(&filename);
-    let _ = std::fs::rename(&tmp_path, &final_path);
-    let name = url_file_name(&url).unwrap_or_else(|| format!("sticker.{ext}"));
-    let mut removed: Vec<String> = Vec::new();
-    {
-        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
-        let mut data = load_data(ctx);
-        if !data.stickers.iter().any(|s| s.file == filename) {
-            if data.stickers.len() >= cfg.sticker_max {
-                if let Some((idx, _)) = data.stickers.iter().enumerate().min_by_key(|(_, s)| s.last_used) {
-                    removed.push(data.stickers.remove(idx).file);
-                }
-            }
-            data.stickers.push(Sticker {
-                file: filename.clone(), name, mime: mime.to_string(),
-                hint: if hint.is_empty() { "[图片]".to_string() } else { hint },
-                added_at: now_secs(), last_used: 0,
-            });
-            save_data(ctx, &data);
-        }
+    let imported = ctx.call_timeout("sticker_import", json!({
+        "path": tmp_rel, "label": hint, "max": cfg.sticker_max, "source": "ambient",
+        "group": group, "from_user": from_user,
+    }), 20_000).await;
+    let _ = std::fs::remove_file(&tmp_path);
+    let imported = imported.map_err(|e| ProtoError::new("import_failed", format!("{}", e)))?;
+    let sticker = imported.get("sticker").cloned().unwrap_or(json!({}));
+    let duplicate = imported.get("duplicate").and_then(Value::as_bool).unwrap_or(false);
+    if !duplicate {
+        ctx.log("info", &format!("共享表情库已收藏 #{} {}", sticker.get("id").and_then(Value::as_u64).unwrap_or(0),
+            sticker.get("label").and_then(Value::as_str).unwrap_or("表情")));
     }
-    for old in removed { let _ = std::fs::remove_file(dir.join(old)); }
-    ctx.log("info", &format!("表情库已收藏 {filename}"));
-    Ok(json!({ "ok": true, "file": filename }))
+    Ok(json!({ "ok": true, "duplicate": duplicate, "sticker": sticker }))
 }
 
-fn url_file_name(url: &str) -> Option<String> {
-    let path = url.split('?').next().unwrap_or(url);
-    let name = path.rsplit('/').next()?.trim();
-    if name.is_empty() || name.len() > 80 { return None; }
-    let safe: String = name.chars().filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
-    if safe.is_empty() { None } else { Some(safe) }
+/// 把旧版本存在插件目录里的表情搬进宿主共享表情库（同一张图由共享库去重）。
+async fn run_migrate_stickers_job(ctx: &PluginContext, cfg: &Cfg) -> Result<Value, ProtoError> {
+    let data = load_data(ctx);
+    if data.stickers.is_empty() || data.stickers_migrated {
+        return Ok(json!({ "ok": true, "imported": 0 }));
+    }
+    let mut remaining = Vec::new();
+    let mut imported = 0usize;
+    for st in &data.stickers {
+        let rel = format!("stickers/{}", st.file);
+        let res = ctx.call_timeout("sticker_import", json!({
+            "path": rel, "label": st.hint, "max": cfg.sticker_max, "source": "ambient",
+        }), 15_000).await;
+        if res.is_ok() {
+            let _ = std::fs::remove_file(data_dir(ctx).join(&rel));
+            imported += 1;
+        } else {
+            remaining.push(st.clone());
+        }
+    }
+    {
+        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut fresh = load_data(ctx);
+        fresh.stickers = remaining;
+        fresh.stickers_migrated = fresh.stickers.is_empty();
+        save_data(ctx, &fresh);
+    }
+    if imported > 0 { ctx.log("info", &format!("已把 {imported} 张本地表情迁入共享表情库")); }
+    Ok(json!({ "ok": true, "imported": imported }))
 }
 
 struct Ambient;
@@ -1457,6 +1526,12 @@ impl Plugin for Ambient {
 
     async fn on_init(&self, ctx: &PluginContext) -> Result<(), ProtoError> {
         seed_files(ctx);
+        let data = load_data(ctx);
+        if !data.stickers.is_empty() && !data.stickers_migrated {
+            if let Err(error) = submit_job(ctx, "migrate_stickers", json!({}), 120_000).await {
+                ctx.log("warn", &format!("本地表情迁移任务未提交：{error}"));
+            }
+        }
         Ok(())
     }
 
@@ -1538,7 +1613,8 @@ impl Plugin for Ambient {
         if cfg.sticker_max > 0 {
             if let Some(url) = extract_image_url(&event.segments) {
                 let hint: String = text.chars().take(24).collect();
-                if let Err(error) = submit_job(ctx, "sticker", json!({ "url": url, "hint": hint, "key": key }), 60_000).await {
+                let job_payload = json!({ "url": url, "hint": hint, "key": key, "group": event.group_id.clone().unwrap_or_default(), "user_id": event.user_id.clone() });
+                if let Err(error) = submit_job(ctx, "sticker", job_payload, 60_000).await {
                     ctx.log("info", &format!("表情收藏任务未提交：{error}"));
                 }
             }
@@ -1610,6 +1686,7 @@ impl Plugin for Ambient {
             "learn" => run_learn_job(ctx, &cfg, &job).await,
             "scan" => run_scan_job(ctx, &cfg, &job).await,
             "sticker" => run_sticker_job(ctx, &cfg, &job).await,
+            "migrate_stickers" => run_migrate_stickers_job(ctx, &cfg).await,
             other => Err(ProtoError::new("unsupported", format!("unknown ambient job kind {other}"))),
         }
     }
@@ -1633,6 +1710,8 @@ impl Plugin for Ambient {
                 "threads": chat.threads, "lore": chat.lore, "claims": chat.claims,
                 "learn_profile": chat.learn_profile, "actions_count": chat.actions_count,
                 "action_log": chat.action_log, "recent": recent,
+                "group_name": chat.group_name, "bot_name": chat.bot_name, "bot_title": chat.bot_title,
+                "bot_avatar": chat.bot_avatar, "avatar_note": chat.avatar_note,
             })
         }).collect();
         chats.sort_by(|a, b| {
@@ -1641,10 +1720,7 @@ impl Plugin for Ambient {
             bt.cmp(&at)
         });
         chats.truncate(24);
-        let stickers: Vec<Value> = data.stickers.iter().map(|s| json!({
-            "file": s.file, "name": s.name, "mime": s.mime, "hint": s.hint,
-            "added_at": s.added_at, "last_used": s.last_used,
-        })).collect();
+        let stickers = shared_stickers(ctx).await;
         let cfg = Cfg::from_value(&ctx.config());
         Ok(json!({
             "files": files, "world": world, "chats": chats, "stickers": stickers,
@@ -1687,21 +1763,15 @@ impl Plugin for Ambient {
                 Ok(json!({"ok": true, "name": name, "file": file, "content": template}))
             }
             "sticker_delete" => {
-                let file = params.get("file").and_then(Value::as_str).unwrap_or("").to_string();
-                if file.is_empty() || !acumen_proto::safe_relative_path(&file) {
-                    return Err(ProtoError::new("bad_params", "表情文件名无效"));
-                }
-                let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
-                let mut data = load_data(ctx);
-                let before = data.stickers.len();
-                data.stickers.retain(|s| s.file != file);
-                if data.stickers.len() == before {
+                let id = params.get("id").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok())))
+                    .ok_or_else(|| ProtoError::new("bad_params", "表情编号无效"))?;
+                let value = ctx.call_timeout("sticker_delete", json!({ "id": id }), 8_000).await
+                    .map_err(|e| ProtoError::new("delete_failed", format!("{}", e)))?;
+                if value.get("deleted").and_then(Value::as_bool) != Some(true) {
                     return Err(ProtoError::new("not_found", "表情不存在"));
                 }
-                save_data(ctx, &data);
-                let _ = std::fs::remove_file(data_dir(ctx).join("stickers").join(&file));
-                ctx.log("info", &format!("ambient panel deleted sticker {file}"));
-                Ok(json!({"ok": true, "file": file}))
+                ctx.log("info", &format!("ambient panel deleted sticker #{id}"));
+                Ok(json!({"ok": true, "id": id}))
             }
             other => Err(ProtoError::new("unknown_action", format!("unknown action {other}"))),
         }

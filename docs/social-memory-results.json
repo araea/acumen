@@ -1,0 +1,231 @@
+{
+  "ok": true,
+  "count": 45,
+  "results": [
+    {
+      "name": "social.legacy_migrated",
+      "ok": true,
+      "detail": "{'bytes': 69, 'max': 400, 'stickers': [{'added_at': 1798130619, 'bytes': 69, 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 1, 'label': '旧表情', 'last_used': 0, 'mime': 'image/png', 'source': 'ambient', 'uses': 0, 'width': 1}], 'total': 1}"
+    },
+    {
+      "name": "social.legacy_file_cleaned",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "social.api_requires_auth",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "social.console_upload",
+      "ok": true,
+      "detail": "{'duplicate': False, 'ok': True, 'sticker': {'added_at': 1798130620, 'bytes': 69, 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫', 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'width': 1}}"
+    },
+    {
+      "name": "social.console_upload_dedup",
+      "ok": true,
+      "detail": "{'duplicate': True, 'ok': True, 'sticker': {'added_at': 1798130620, 'bytes': 69, 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫', 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'width': 1}}"
+    },
+    {
+      "name": "social.console_rejects_junk",
+      "ok": true,
+      "detail": "(400, b'\\xe4\\xb8\\x8d\\xe6\\x98\\xaf\\xe5\\x8f\\xaf\\xe8\\xaf\\x86\\xe5\\x88\\xab\\xe7\\x9a\\x84\\xe5\\x9b\\xbe\\xe7\\x89\\x87')"
+    },
+    {
+      "name": "social.image_original",
+      "ok": true,
+      "detail": "(200, 69)"
+    },
+    {
+      "name": "social.image_thumb",
+      "ok": true,
+      "detail": "(200, b'\\x89PNG\\r\\n\\x1a\\n')"
+    },
+    {
+      "name": "social.console_rename",
+      "ok": true,
+      "detail": "{'ok': True, 'sticker': {'added_at': 1798130620, 'bytes': 69, 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫 打盹', 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'width': 1}}"
+    },
+    {
+      "name": "social.gif_kept",
+      "ok": true,
+      "detail": "{'duplicate': False, 'ok': True, 'sticker': {'added_at': 1798130620, 'bytes': 42, 'ext': 'gif', 'from_user': '', 'group': '', 'height': 1, 'id': 3, 'label': '动图', 'last_used': 0, 'mime': 'image/gif', 'source': 'console', 'uses': 0, 'width': 1}}"
+    },
+    {
+      "name": "social.ambient_steals_to_shared",
+      "ok": true,
+      "detail": "{'added_at': 1798130620, 'bytes': 69, 'ext': 'png', 'from_user': 'u1', 'group': 'g-amb', 'height': 1, 'id': 4, 'label': '猫猫点头', 'last_used': 0, 'mime': 'image/png', 'source': 'ambient', 'uses': 0, 'width': 1}"
+    },
+    {
+      "name": "social.ambient_posts_shared_sticker",
+      "ok": true,
+      "detail": "['好嘞', '<img src=\"internal:red/bot-1/_tmp/up-1\" name=\"橘猫 打盹.png\" sub-type=\"1\"/>']"
+    },
+    {
+      "name": "social.ambient_counts_use",
+      "ok": true,
+      "detail": "{'added_at': 1798130620, 'bytes': 69, 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫 打盹', 'last_used': 1798130620, 'mime': 'image/png', 'source': 'console', 'uses': 1, 'width': 1}"
+    },
+    {
+      "name": "social.ambient_avatar_injected",
+      "ok": true,
+      "detail": " 你试试这个\n\n\n## 本群信息\n群名：测试群；你在这个群里的名片：bot-1；群头衔：（无）；你的头像：一只橘猫趴在键盘上（有人夸头像或问你头像是什么，说的就是这张）\n\n## 群友说话样本（学语气与句长，别照抄内容）\n· 猫猫点头\n\n## 表情包（可选，oai 与 ambient 共用，控制台可整理）\n群里有这些表情：#3 动图；#2 橘猫 打盹；#1 旧表情。\n觉得贴切时可在回复末尾加 [贴图:#编号] 或 [贴图:关键词] 让系统补一张图（[贴图] 会自动挑一张合适的）；不贴切就不要加标记。图本身就是一句回复，不必再配一句解释。\n\n\n[系统] 群友刚才说的是：猫猫点头\n请以你的身份自然地在群里接一句，只输出要发送的群消息正文。"
+    },
+    {
+      "name": "social.ambient_sticker_prompt_lists_shared",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "name": "social.ambient_keyword_pick",
+      "ok": true,
+      "detail": "['好嘞', '<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"猫猫点头.png\" sub-type=\"1\"/>']"
+    },
+    {
+      "name": "social.avatar_cache_single_vision_call",
+      "ok": true,
+      "detail": "{'before': 1, 'after': 1}"
+    },
+    {
+      "name": "social.oai_room_created",
+      "ok": true,
+      "detail": "['已创建房间 助手（模型：local/gate）']"
+    },
+    {
+      "name": "social.oai_room_full",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "social.oai_sticker_list_tool",
+      "ok": true,
+      "detail": "['已创建房间 助手（模型：local/gate）', '助手 的工具档位已设为：full', 'LIST-OK']"
+    },
+    {
+      "name": "social.oai_prompt_stickers_and_avatar",
+      "ok": true,
+      "detail": "## 当前群聊\n群名：测试群\n\n## 你在本群的身份\n名片：bot-1；群头衔：（无）\n\n## 共享表情库（与 ambient 共用，控制台可整理）\n共 4 张。最近 4 张：\n- #4 猫猫点头（用过 1 次）\n- #3 动图（用过 0 次）\n- #2 橘猫 打盹（用过 1 次）\n- #1 旧表情（用过 0 次）\n想贴图时用 sticker 工具 send（id 或 keyword），或在 satori_action 的 send parts 里写 {\"type\":\"sticker\",\"id\":编号}；看到群里的图想收藏用 sticker save（message_id，index 从 0 数）并在 note 写一句它长什么样、什么场合发；可用 note 给旧表情改名。贴图本身就是一句回复，不必再配文字；一轮最多贴一张。\n\n\n## 你的头像\n你的头像：一只橘猫趴在键盘上。有人夸头像或问你头像是什么，说的就是这张。"
+    },
+    {
+      "name": "social.oai_sticker_send_tool",
+      "ok": true,
+      "detail": "['已创建房间 助手（模型：local/gate）', '助手 的工具档位已设为：full', 'LIST-OK', '<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"橘猫 打盹.png\" sub-type=\"1\"/>', 'SEND-OK']"
+    },
+    {
+      "name": "social.oai_sticker_save_tool",
+      "ok": true,
+      "detail": "({'added_at': 1798130620, 'bytes': 69, 'ext': 'png', 'from_user': 'u1', 'group': 'g-amb', 'height': 1, 'id': 4, 'label': '猫猫捂脸', 'last_used': 1798130620, 'mime': 'image/png', 'source': 'ambient', 'uses': 1, 'width': 1}, ['LIST-OK', '<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"橘猫 打盹.png\" sub-type=\"1\"/>', 'SEND-OK', 'SAVE-OK'])"
+    },
+    {
+      "name": "social.oai_sticker_note_tool",
+      "ok": true,
+      "detail": "{'bytes': 249, 'max': 400, 'stickers': [{'added_at': 1798130620, 'bytes': 69, 'ext': 'png', 'from_user': 'u1', 'group': 'g-amb', 'height': 1, 'id': 4, 'label': '改名后的猫', 'last_used': 1798130620, 'mime': 'image/png', 'source': 'ambient', 'uses': 1, 'width': 1}, {'added_at': 1798130620, 'bytes': 42, 'ext': 'gif', 'from_user': '', 'group': '', 'height': 1, 'id': 3, 'label': '动图', 'last_used': 0, 'mime': 'image/gif', 'source': 'console', 'uses': 0, 'width': 1}, {'added_at': 1798130620, 'bytes': 69, 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫 打盹', 'last_used': 1798130620, 'mime': 'image/png', 'source': 'console', 'uses': 2, 'width': 1}, {'added_at': 1798130619, 'bytes': 69, 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 1, 'label': '旧表情', 'last_used': 0, 'mime': 'image/png', 'source': 'ambient', 'uses': 0, 'width': 1}], 'total': 4}"
+    },
+    {
+      "name": "social.oai_satori_action_sticker_part",
+      "ok": true,
+      "detail": "['<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"橘猫 打盹.png\" sub-type=\"1\"/>', 'SEND-OK', 'SAVE-OK', 'NOTE-OK', '<img src=\"internal:red/bot-1/_tmp/up-4\" name=\"改名后的猫.png\" sub-type=\"1\"/>']"
+    },
+    {
+      "name": "social.oai_shares_avatar_cache",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "social.seed_ui_icons",
+      "ok": true,
+      "detail": "12"
+    },
+    {
+      "name": "ui.social_ui_page_ready",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ui.social_ui_gallery_rendered",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ui.social_ui_gallery_tiles_loaded",
+      "ok": true,
+      "detail": "{'tiles': 12, 'loaded': 12, 'btnH': 44, 'tileH': 146.90625, 'tileW': 104.65625, 'overflow': 0, 'gridCols': 3, 'cardW': 358, 'search': True}"
+    },
+    {
+      "name": "ui.social_ui_no_overflow_and_touch",
+      "ok": true,
+      "detail": "{'tiles': 12, 'loaded': 12, 'btnH': 44, 'tileH': 146.90625, 'tileW': 104.65625, 'overflow': 0, 'gridCols': 3, 'cardW': 358, 'search': True}"
+    },
+    {
+      "name": "ui.social_ui_search_present",
+      "ok": true,
+      "detail": "{'tiles': 12, 'loaded': 12, 'btnH': 44, 'tileH': 146.90625, 'tileW': 104.65625, 'overflow': 0, 'gridCols': 3, 'cardW': 358, 'search': True}"
+    },
+    {
+      "name": "ui.social_ui_search_filters",
+      "ok": true,
+      "detail": "{'tiles': 3, 'text': '猫', 'labels': ['猫猫笑', '改名后的猫', '橘猫 打盹']}"
+    },
+    {
+      "name": "ui.social_ui_detail_sheet",
+      "ok": true,
+      "detail": "{'title': '表情详情', 'sub': '#12 · 控制台添加', 'value': '打Call', 'imgOk': True, 'actions': 2, 'sheetOverflow': 0}"
+    },
+    {
+      "name": "ui.social_ui_rename",
+      "ok": true,
+      "detail": "{'oldLabel': '打Call', 'newLabel': '界面改名猫'}"
+    },
+    {
+      "name": "ui.social_ui_upload",
+      "ok": true,
+      "detail": "{'tiles': 13, 'has': True, 'toast': '已添加 1 张表情'}"
+    },
+    {
+      "name": "ui.social_ui_delete_confirm",
+      "ok": true,
+      "detail": "{'title': '删除这张表情？', 'body': '「界面新表情」将从共享表情库移除，oai 与 ambient 以后都取不到它。', 'focus': 'sticker-search'}"
+    },
+    {
+      "name": "ui.social_ui_delete",
+      "ok": true,
+      "detail": "12"
+    },
+    {
+      "name": "ui.social_ui_desktop_density",
+      "ok": true,
+      "detail": "{'cols': 8, 'width': 1010, 'overflow': 0}"
+    },
+    {
+      "name": "social.ui_e2e_all",
+      "ok": true,
+      "detail": "{'rc': 0, 'out': 'PASS social_ui_page_ready\\nPASS social_ui_gallery_rendered\\nPASS social_ui_gallery_tiles_loaded :: {\"tiles\":12,\"loaded\":12,\"btnH\":44,\"tileH\":146.90625,\"tileW\":104.65625,\"overflow\":0,\"gridCols\":3,\"cardW\":358,\"search\":true}\\nPASS social_ui_no_overflow_and_touch :: {\"tiles\":12,\"loaded\":12,\"btnH\":44,\"tileH\":146.90625,\"tileW\":104.65625,\"overflow\":0,\"gridCols\":3,\"cardW\":358,\"search\":true}\\nPASS social_ui_search_present :: {\"tiles\":12,\"loaded\":12,\"btnH\":44,\"tileH\":146.90625,\"tileW\":104.65625,\"overflow\":0,\"gridCols\":3,\"cardW\":358,\"search\":true}\\nPASS social_ui_search_filters :: {\"tiles\":3,\"text\":\"猫\",\"labels\":[\"猫猫笑\",\"改名后的猫\",\"橘猫 打盹\"]}\\nPASS social_ui_detail_sheet :: {\"title\":\"表情详情\",\"sub\":\"#12 · 控制台添加\",\"value\":\"打Call\",\"imgOk\":true,\"actions\":2,\"sheetOverflow\":0}\\nPASS social_ui_rename :: {\"oldLabel\":\"打Call\",\"newLabel\":\"界面改名猫\"}\\nPASS social_ui_upload :: {\"tiles\":13,\"has\":true,\"toast\":\"已添加 1 张表情\"}\\nPASS social_ui_delete_confirm :: {\"title\":\"删除这张表情？\",\"body\":\"「界面新表情」将从共享表情库移除，oai 与 ambient 以后都取不到它。\",\"focus\":\"sticker-search\"}\\nPASS social_ui_delete :: 12\\nPASS social_ui_desktop_density :: {\"cols\":8,\"width\":1010,\"overflow\":0}\\n', 'err': '', 'results': {'social_ui_page_ready': True, 'social_ui_gallery_rendered': True, 'social_ui_gallery_tiles_loaded': True, 'social_ui_no_overflow_and_touch': True, 'social_ui_search_present': True, 'social_ui_search_filters': True, 'social_ui_detail_sheet': True, 'social_ui_rename': True, 'social_ui_upload': True, 'social_ui_delete_confirm': Tr"
+    },
+    {
+      "name": "social.ambient_panel_shared",
+      "ok": true,
+      "detail": "{'stickers': 12, 'chats': ['一只橘猫趴在键盘上']}"
+    },
+    {
+      "name": "social.panel_delete_shared",
+      "ok": true,
+      "detail": "(200, {'action_ok': True, 'ok': True, 'result': {'id': 4, 'ok': True}})"
+    },
+    {
+      "name": "social.console_delete",
+      "ok": true,
+      "detail": "(200, b'{\"deleted\":true,\"id\":2,\"label\":\"\\xe6\\xa9\\x98\\xe7\\x8c\\xab \\xe6\\x89\\x93\\xe7\\x9b\\xb9\"}')"
+    },
+    {
+      "name": "social.deleted_image_404",
+      "ok": true,
+      "detail": "404"
+    },
+    {
+      "name": "social.no_worker_errors",
+      "ok": true,
+      "detail": "[]"
+    }
+  ]
+}

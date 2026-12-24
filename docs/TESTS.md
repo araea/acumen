@@ -1,4 +1,4 @@
-# 测试与验收（3.7.1）
+# 测试与验收（3.9.0）
 
 回归由 `scripts/run_suite.py` 并行调度：每个脚本独立临时目录与随机端口；改 Rust 后先 `cargo build --locked --workspace`。默认 `ACUMEN_SKIP_SHOTS=1`（不重拍截图），`ACUMEN_UI_SHOTS=1` 时重出控制台深浅截图。
 
@@ -29,3 +29,10 @@ python3 tests/console_pro.py          # WebUI Pro 真实 Chromium 行为验收�
 - 所有 UI/截图脚本用真实 Chromium headless + CDP；隔离实例使用随机端口、独立实例目录与 `dev_assets` 直读工作区 `res/console`。
 - 实景实验室双 mock（QQ `red` 3373167460 + 微信 `wechat` wxid_…），真实群/好友目录与可达性；截图 `ViewImage` 走查 + 独立盲审子代理点评后精修。
 - 用户明确豁免不重跑：16KiB 真机页（本地 `page_size.py` 用环境变量模拟仍跑）、唤醒/整机重启长测、ambient 真实群触发、打印 App 物理触控、音乐/视频付费复测。
+
+## 3.9.0（共享群聊记忆）
+
+- **tests/social_memory.py（45 项，新建）**：宿主共享表情库与控制台 API（鉴权 401、上传、透明 PNG 缩略图、原图字节、去重、GIF 保留、非图片 400、改名、删除后 404）；旧版 ambient 本地表情后台迁移；ambient 收藏入库（标签/来源/群/发言人）、[贴图:#编号] 与关键词标签匹配贴图、sub-type=1 表情气泡与使用计数、头像描述注入与 6 小时缓存只触发一次视觉调用；oai 房间共享库提示与头像注入、sticker list/send/save/note 四个动作、satori_action 表情部件；ambient 面板共享列表与头像字段；真实 Chromium 子脚本并入。
+- **scripts/ui_social_e2e.mjs（12 项）**：真实 Chromium 打开控制台「角色与记录」→ 表情墙 12 张缩略图加载、44px 触控与 0 溢出、搜索过滤、详情弹层（标题/图片/两动作）、界面改名、深色主题截图、上传、删除确认框（默认焦点取消）、删除后列表消失、桌面 1100px 密度与溢出；样张 docs/screenshots/social-{gallery-light,gallery-dark,gallery-desktop,detail-light}.png。
+- **同步更新**：tests/ambient.py 改为共享库路径/格式与索引就绪等待，模型夹具加入头像描述；tests/config_truth.py 版本断言 1.6.0/1.4.0；tests/install.py 默认版本 3.9.0；tests/v1_restore.py 禁言事件时间改按北京时间当日锚定（修复 00:00–00:20 跑测必挂的跨零点夹具，并已复验 65/65）。
+- **结果**：cargo test --locked --workspace 119 passed / 9 ignored（37 个测试目标，0 失败）；scripts/run_suite.py --jobs 3 32/32（341.73s，CPU 1005.78s）；证据 docs/social-memory-results.json、docs/screenshots/social-*.png。
