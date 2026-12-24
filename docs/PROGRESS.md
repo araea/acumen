@@ -5,7 +5,7 @@
 
 - 交付：宿主 3.8.0（satori_api/command_proxy/plugin_admin、stats_query 多指标与禁言榜/消息派生列后台回填、禁言事件入库、request 事件映射、matcher 到期回调）、proto/sdk 3.7.0；oai 1.5.0（完整智能体工具链、提醒与定时任务、号主手记、委派、上下文压缩、群身份与熟人记忆）、ambient 1.3.0（多模态看图、说话样本/防复读/见闻/引用概率、工具与动作预算、答疑与新人、自适应/突发/抬价/预算）、stats 1.2.0（自然语言多指标排行与走势、禁言榜）、welcome 1.2.0（入群申请审批、验证多机会/超时动作、留档分页/清除/复核批量移出）、group_title 1.1.0（真实群头衔写入/清除与显示开关）、lurker 1.1.0（名单长图、长批后台移出与暂停/继续/取消/续跑）、keyword_guard 1.1.0（规则本、改动作时长、模式/全含、停用启用、删除恢复、试跑、全局规则）。详见 docs/V1_RESTORE.md、CHANGELOG.md。
 - 验收：cargo test --locked --workspace 通过；tests/v1_restore.py 65/65；scripts/run_suite.py --jobs 3 31/31；配置真实性/统计历史/安装/插件/控制台回归全部更新并通过。证据 docs/v1-restore-results.json、docs/test-suite-results.json。
-- 发布与生产：见 docs/release-3.8.0.json 与 docs/production-3.8.0.json（发布上线后补记）。
+- 发布与生产：GitHub Release v3.8.0（host gz、offline tar、repo tar、SDK 3.7.0 tar、SHA256SUMS、install.sh）；TUF 在 v20 基线上增量 v21（317 目标，上传 10 文件、跳过 42 相同基线文件，线上 timestamp/targets/snapshot 哈希一致）；console/3.8.0 原子发布。生产 ~/dev/acumen3 备份 ~/dev/backups/acumen3-pre-3.8.0-20261224-232708 后停服升级：宿主 3.8.0（PID 23784）、28 包/20 启用、7 个插件新版本，doctor/config validate 通过，双 Satori online+events_live，worker_errors=[]，启动后插件日志 0 warn/error，stats 历史回填 done、新表/派生列就位；证据 docs/release-3.8.0.json、docs/production-3.8.0.json。
 
 ## 3.7.1（2026-12-24，仅 gles 1.0.6）
 

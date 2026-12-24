@@ -1,0 +1,105 @@
+{
+  "version": "3.8.0",
+  "kind": "host-and-plugins",
+  "verified_at": 1798126127,
+  "source_commit": "cc6c2a0",
+  "previous_tag": "v3.7.1",
+  "summary": "V1 剩余功能降级全量补齐：宿主 satori_api/command_proxy/plugin_admin/统计多指标禁言榜；oai 1.5.0 智能体工具链提醒手记委派压缩；ambient 1.3.0 多模态工具预算自适应；stats 1.2.0；welcome 1.2.0；group_title 1.1.0 真实头衔；lurker 1.1.0 长图与后台续跑；keyword_guard 1.1.0 规则本。",
+  "github_release": {
+    "tag": "v3.8.0",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.8.0",
+    "assets": [
+      "acumen-3.8.0-android-aarch64.gz",
+      "acumen-v3-3.8.0-offline.tar.gz",
+      "acumen-v3-3.8.0-repo.tar.gz",
+      "acumen-sdk-3.7.0.tar.gz",
+      "SHA256SUMS-3.8.0.txt",
+      "SHA256SUMS",
+      "install.sh"
+    ]
+  },
+  "artifacts": {
+    "acumen-3.8.0-android-aarch64.gz": {
+      "size": 10908949,
+      "sha256": "1a7df7cdbdcd175ac394bd11224d5f5aca333d858a2797946c663c21100cc8ba"
+    },
+    "acumen-v3-3.8.0-offline.tar.gz": {
+      "size": 62443219,
+      "sha256": "b3e4661967c21f70b68b3476626bcb6b17860c2959e5006104dbf7fba3004893"
+    },
+    "acumen-v3-3.8.0-repo.tar.gz": {
+      "size": 51296970,
+      "sha256": "6c8405412f6ac1ac9bd704471d57498104583df7128d6818fb71b53e40cfe62a"
+    },
+    "acumen-sdk-3.7.0.tar.gz": {
+      "size": 24012,
+      "sha256": "22bb02b6fa305cf316fa7f5b27388d4accc1675567229582512f95861d6c6a18"
+    },
+    "version": "3.8.0",
+    "sdk_version": "3.7.0"
+  },
+  "packages": {
+    "oai-1.5.0-e1": {
+      "sha256": "c97ec6505ebcdb6f0e3a7f30c1d2ea4fa45e890ee76a60de1b1ccaf941fbd5a1"
+    },
+    "ambient-1.3.0-e1": {
+      "sha256": "d9b21faece6abeb3a4b777df6a7705fb348bbfacbf5b66b38345031b161316f9"
+    },
+    "stats-1.2.0-e1": {
+      "sha256": "788c534753dbb861dc7d3837fbbab5e2336af69aa9da14680780a8bce7b24bce"
+    },
+    "welcome-1.2.0-e1": {
+      "sha256": "65289a804cadf7cf5f1c29bed31afadb7287855a489e58deba7c23efbe8d3317"
+    },
+    "lurker-1.1.0-e1": {
+      "sha256": "9ed8210e786649474932094be49c6e887563ed5d15ff1f65ec858b4be84847ea"
+    },
+    "keyword_guard-1.1.0-e1": {
+      "sha256": "84736779ce5ebbfc266d7a963b84b784014493bd50b61db61a7a2cbdcb81967b"
+    },
+    "group_title-1.1.0-e1": {
+      "sha256": "4a4f14dd6f52e692df87397a87564d6bc5bdc8b49721607ab1fc71469de8f280"
+    }
+  },
+  "tuf": {
+    "base_version": 20,
+    "targets_version": 21,
+    "snapshot_version": 21,
+    "timestamp_version": 21,
+    "targets_total": 317,
+    "uploaded_files": 10,
+    "base_skipped_identical": 42,
+    "local_metadata_sha256": {
+      "21.targets.json": "42ad1bf08baa96482dc503f0ead93f07bb8a4b81511c4f3f40e52eebb74818f9",
+      "21.snapshot.json": "e648df139ef84a2322bf750f349419c94e876b8d2186f0b67c0ac719fb68a919",
+      "timestamp.json": "cfe0b3076e5d87d7b67ccd07b210e2a59fdc037675eb67dc4094cf17ef7ad98b"
+    },
+    "online_verified": true,
+    "online_hashes_match_local": true
+  },
+  "console": {
+    "version": "3.8.0",
+    "published": "/var/www/bot-updates/acumen-v3/console/3.8.0",
+    "note": "res/console 内容沿用 3.7.0 WebUI Pro，重新签名版本号"
+  },
+  "tests": {
+    "cargo_workspace": "passed",
+    "run_suite": {
+      "passed": 31,
+      "total": 31,
+      "evidence": "docs/test-suite-results.json"
+    },
+    "v1_restore": {
+      "passed": 65,
+      "total": 65,
+      "evidence": "docs/v1-restore-results.json"
+    }
+  },
+  "isolated_install": {
+    "offline_tar": "dist/release-3.8.0/acumen-v3-3.8.0-offline.tar.gz",
+    "sandbox": "$PREFIX/tmp/ac380-sbx/root",
+    "host_version": "3.8.0",
+    "doctor_ok": true,
+    "packages": 28
+  }
+}
