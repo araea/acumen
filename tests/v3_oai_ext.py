@@ -10,7 +10,7 @@ BIN = Path(os.environ.get("ACUMEN_BIN_DIR", str(ROOT / "target/debug")))
 WORK = PREFIX / "tmp" / "ac3-oai-ext"
 RESULTS = []
 PROCS = []
-STATE = {"requests": [], "vision": 0, "asr": 0, "tts": 0, "images": [], "lock": threading.Lock()}
+STATE = {"requests": [], "vision": 0, "asr": 0, "tts": 0, "images": [], "mj": [], "lock": threading.Lock()}
 
 
 def ok(name, cond, detail=""):
@@ -85,6 +85,9 @@ class MockHandler(BaseHTTPRequestHandler):
             self._json(200, {"code": "success", "data": {"status": "SUCCESS", "progress": "100%", "cost": 0.5, "data": [{
                 "audio_url": f"http://127.0.0.1:{PORT}/media/song.wav", "image_url": "", "title": "测试之歌", "tags": "pop, folk",
                 "prompt": "[Verse]\n第一行歌词\n第二行歌词", "duration": 125, "major_model_version": "v5"}]}}); return
+        if "/mj-relax/mj/task/mjtask1/fetch" in self.path or "/mj-fast/mj/task/mjtask1/fetch" in self.path:
+            self._json(200, {"id": "mjtask1", "action": "IMAGINE", "status": "SUCCESS", "progress": "100%",
+                             "imageUrl": f"http://127.0.0.1:{PORT}/media/out.png", "failReason": "", "properties": {"finalPrompt": "test"}}); return
         if self.path.startswith("/v1/video/generations/vt1") or self.path.startswith("/video/generations/vt1"):
             self._json(200, {"data": {"status": "SUCCESS", "progress": "100%", "cost": 0.3, "data": {"video_url": f"http://127.0.0.1:{PORT}/media/video.mp4", "model": "veo3.1-fast", "seconds": "5"}}}); return
         self._json(404, {"error": "not found"})
@@ -106,6 +109,11 @@ class MockHandler(BaseHTTPRequestHandler):
             self._json(200, {"data": [{"url": f"http://127.0.0.1:{PORT}/media/out.png"}], "model": "gpt-image-2"}); return
         if self.path == "/suno/submit/music":
             self._json(200, {"code": "success", "data": "task1"}); return
+        if self.path.endswith("/mj/submit/imagine") and ("/mj-relax/" in self.path or "/mj-fast/" in self.path or "/mj-turbo/" in self.path):
+            try: body = json.loads(raw or b"{}")
+            except Exception: body = {}
+            with STATE["lock"]: STATE["mj"].append({"path": self.path, "body": body})
+            self._json(200, {"code": 1, "description": "提交成功", "result": "mjtask1"}); return
         if self.path == "/v1/video/generations" or self.path == "/video/generations":
             self._json(200, {"task_id": "vt1", "seconds": "5"}); return
         if self.path == "/v1/chat/completions":
@@ -137,7 +145,9 @@ class MockHandler(BaseHTTPRequestHandler):
                 else:
                     plain("TOOL-UNEXPECTED: " + last_text[:120])
                 return
-            if "终端测试" in last_text:
+            if any(isinstance(m, dict) and m.get("role") == "system" and "translate Midjourney" in str(m.get("content", "")) for m in messages):
+                plain("A cat in a spacesuit --ar 16:9")
+            elif "终端测试" in last_text:
                 tool_call("run_terminal", {"command": "echo SANDBOX-OK > /work/t.txt; cat /work/t.txt; cat /data/data/com.termux/files/home/dev/acumen3/config.toml 2>&1 | head -3 || true"})
             elif "短信终端" in last_text:
                 tool_call("run_terminal", {"command": "echo hi"})
@@ -361,6 +371,19 @@ official_base = "http://127.0.0.1:{PORT}"
         time.sleep(0.3)
         v_after = host.outbox(group)[v_before:]
         ok("oai_ext.video_generation_sent", bool(vid) and bool(vfile) and bool(vtext), v_after[-3:])
+        # 9. Midjourney 房间（relax 模式 + 任务轮询 + 图片发送）
+        host.send(group, "##MJ房 (MJ) local/mj_relax_imagine")
+        assert host.wait_outbox(group, lambda m: "已创建房间" in m and "MJ房" in m, 8), host.outbox(group)
+        mj_before = len(host.outbox(group))
+        host.send(group, "MJ房 一只穿宇航服的橘猫 --ar 16:9")
+        mj_img = host.wait_outbox(group, lambda m: "<img" in m and "Midjourney-" in m, 25)
+        time.sleep(0.3)
+        mj_after = host.outbox(group)[mj_before:]
+        with STATE["lock"]:
+            mj_reqs = list(STATE["mj"])
+        mj_prompt = mj_reqs[-1]["body"].get("prompt", "") if mj_reqs else ""
+        translate_seen = any("宇航服" in r.get("content", "") for r in STATE["requests"])
+        ok("oai_ext.midjourney_generation_sent", bool(mj_img) and len(mj_reqs) >= 1 and "/mj-relax/mj/submit/imagine" in mj_reqs[-1]["path"] and "spacesuit" in mj_prompt and "--ar 16:9" in mj_prompt and "--v 8.2" in mj_prompt and translate_seen, (mj_img, mj_reqs[-1:], translate_seen, mj_after[-3:]))
     finally:
         host.close()
         out = ROOT / "docs/v3/oai-ext-results.json"
