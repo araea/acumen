@@ -26,7 +26,7 @@
     logsData: null, logsError: '', logQuery: '', logLevel: '', logFile: '', logFollow: true, logsBusy: false,
     auditData: null, auditError: '', auditQuery: '', auditBusy: false,
     migrateData: null, migrateVerify: null, migrateError: '', migrateBusy: false,
-    configFilter: 'all', fieldErrors: {},
+    sectionFilter: 'all', quickFilter: 'all', sorts: { installed: 'default', available: 'default', config: 'default' }, fieldErrors: {},
     logStream: null, logStreamOn: false, powerConfirm: '', powerBusy: false,
     ambientData: null, ambientError: '', ambientBusy: false, ambientTab: 'files',
     oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false, oaiTab: 'providers', oaiRoom: null, oaiRoomLoading: false, oaiRoomError: '', oaiRoomEdit: null, oaiRoomOriginal: '', gallery: {}, galleryBusy: '', galleryProgress: '', photoReturn: null,
@@ -43,7 +43,32 @@
     return '<div class="monogram c' + (h % 4) + '" aria-hidden="true">' + esc(first.toUpperCase()) + '</div>';
   };
   const verParts = (v) => String(v || '0').split('-')[0].split('.').map((x) => parseInt(x, 10) || 0);
-  const newer = (a, b) => { const x = verParts(a), y = verParts(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+  const verCmp = (a, b) => { const x = verParts(a), y = verParts(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
+  const newer = (a, b) => verCmp(a, b) > 0;
+  const epochOf = (x) => Number((x && x.version_epoch) || 0);
+  const newerEntry = (entry, pkg) => {
+    const ea = epochOf(entry), eb = epochOf(pkg);
+    if (ea !== eb) return ea > eb;
+    return verCmp(entry && entry.version, pkg && pkg.version) > 0;
+  };
+  const SECTION_ORDER = ['ai', 'chat', 'media', 'group', 'feed', 'system', 'data'];
+  const SECTION_LABEL = { ai: 'AI', chat: '消息', media: '媒体', group: '群管', feed: '订阅', system: '系统', data: '数据' };
+  const SECTION_BY_ID = {
+    ai_news: 'feed', ambient: 'ai', anti_recall: 'chat', autoreply: 'chat', channel_info: 'system', echo: 'system',
+    essence: 'group', gif: 'media', gles: 'chat', group_title: 'group', help: 'system', image_split: 'media',
+    keyword_guard: 'chat', live_remind: 'feed', lurker: 'group', markdown: 'media', media: 'media', oai: 'ai',
+    qr_scan: 'media', recall: 'chat', repeater: 'chat', song: 'media', stats: 'chat', sticker: 'media',
+    video_parse: 'media', webshot: 'media', welcome: 'chat', wordcloud: 'data',
+  };
+  const PANEL_PLUGIN_IDS = new Set(['ai_news','ambient','anti_recall','autoreply','channel_info','essence','gles','group_title','keyword_guard','live_remind','lurker','oai','stats','sticker','welcome']);
+  const pluginSection = (p) => (p && p.section) || SECTION_BY_ID[p && p.id] || 'system';
+  const sectionLabel = (key) => SECTION_LABEL[key] || '其他';
+  const pluginHasPanels = (p) => ((p.panels || []).length > 0) || (p.panels === undefined && PANEL_PLUGIN_IDS.has(p.id));
+  const pluginHasErrors = (p) => (p.features || []).some((f) => (f.config_errors || []).length);
+  const pluginAllDisabled = (p) => (p.features || []).length > 0 && !(p.features || []).some((f) => f.enabled);
+  const pluginUpdatable = (p) => !!(store.data && updateEntries().some(({ pkg }) => pkg.id === p.id));
+  function catalogSection(e) { return (e && e.section) || SECTION_BY_ID[e && e.id] || 'system'; }
+  function catalogPanelsCount(e) { return e && typeof e.panel_count === 'number' ? e.panel_count : (PANEL_PLUGIN_IDS.has(e && e.id) ? 1 : 0); }
   const fmtSize = (n) => { n = Number(n || 0); if (n > 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n > 1024) return (n / 1024).toFixed(0) + ' KB'; return n + ' B'; };
   const fmtUptime = (s) => { s = Number(s || 0); if (s < 60) return s + ' 秒'; if (s < 3600) return Math.floor(s / 60) + ' 分钟'; if (s < 86400) return Math.floor(s / 3600) + ' 小时 ' + Math.floor((s % 3600) / 60) + ' 分'; return Math.floor(s / 86400) + ' 天 ' + Math.floor((s % 86400) / 3600) + ' 小时'; };
   const fmtWhen = (sec) => { const n = Number(sec || 0); if (!n) return '—'; if (n <= 1) return '即将运行'; const d = new Date(n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }); };
@@ -215,7 +240,7 @@
     const result = [];
     for (const entry of d.catalog || []) {
       const pkg = d.plugins.find((p) => p.id === entry.id || (p.features || []).some((f) => f.id === entry.id));
-      if (pkg && newer(entry.version, pkg.version)) result.push({ entry, pkg });
+      if (pkg && newerEntry(entry, pkg)) result.push({ entry, pkg });
     }
     return result;
   }
@@ -235,32 +260,120 @@
   function pluginSearchText(p) {
     return [p.id, p.display_name, p.summary, p.tagline, (p.keywords || []).join(' '), p.help_text, (p.commands || []).map((c) => c.name + ' ' + (c.aliases || []).join(' ')).join(' ')].join(' ');
   }
+  function pluginListSort(tab, items) {
+    const sort = (store.sorts && store.sorts[tab]) || 'default';
+    const rankCmp = (a, b) => ((a.rank ?? 50) - (b.rank ?? 50)) || String(a.display_name || a.id).localeCompare(String(b.display_name || b.id), 'zh');
+    const byName = (a, b) => String(a.display_name || a.id).localeCompare(String(b.display_name || b.id), 'zh');
+    const tables = {
+      installed: {
+        default: rankCmp,
+        name: byName,
+        status: (a, b) => (Number(pluginHasErrors(a)) - Number(pluginHasErrors(b))) || (Number(pluginAllDisabled(a)) - Number(pluginAllDisabled(b))) || rankCmp(a, b),
+        recent: (a, b) => (Number(b.installed_at || 0) - Number(a.installed_at || 0)) || rankCmp(a, b),
+      },
+      available: {
+        default: rankCmp,
+        name: byName,
+        size: (a, b) => Number(b.size || 0) - Number(a.size || 0),
+      },
+      config: {
+        default: rankCmp,
+        name: byName,
+        fields: (a, b) => ((b.config_schema || []).length - (a.config_schema || []).length) || rankCmp(a, b),
+      },
+    };
+    const cmp = tables[tab] || { default: rankCmp };
+    return items.slice().sort(cmp[sort] || cmp.default || rankCmp);
+  }
+  function pluginFilterState(tab) {
+    const allowedSections = ['all', ...SECTION_ORDER];
+    const section = allowedSections.includes(store.sectionFilter) ? store.sectionFilter : 'all';
+    if (store.sectionFilter !== section) store.sectionFilter = section;
+    return { section, quick: store.quickFilter || 'all' };
+  }
+  function filterBarHtml(tab, total, sectionCounts, quickDefs, shown, sortOptions) {
+    const { section } = pluginFilterState(tab);
+    if (!quickDefs.some((d) => d.key === store.quickFilter)) store.quickFilter = 'all';
+    const quick = store.quickFilter;
+    const sort = (store.sorts && store.sorts[tab]) || 'default';
+    const sectionBtns = [['all', '全部', total], ...SECTION_ORDER.filter((k) => sectionCounts[k]).map((k) => [k, sectionLabel(k), sectionCounts[k]])].map(([key, label, count]) =>
+      '<button class="filter-chip' + (section === key ? ' active' : '') + '" type="button" role="tab" aria-selected="' + (section === key) + '" data-action="section-filter" data-section="' + key + '">' + esc(label) + '<span class="filter-count">' + count + '</span></button>').join('');
+    const quickBtns = quickDefs.map((d) =>
+      '<button class="quick-chip' + (d.tone ? ' tone-' + d.tone : '') + (quick === d.key ? ' active' : '') + '" type="button" aria-pressed="' + (quick === d.key) + '" data-action="quick-filter" data-quick="' + d.key + '">' + esc(d.label) + '<span class="filter-count">' + d.count + '</span></button>').join('');
+    const sortOpts = sortOptions.map(([value, label]) => '<option value="' + value + '"' + (sort === value ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
+    const active = section !== 'all' || quick !== 'all' || !!String(store.query || '').trim();
+    return '<div class="filter-panel">' +
+      '<div class="filter-scroll" role="tablist" aria-label="按分类筛选">' + sectionBtns + '</div>' +
+      '<div class="filter-quick-row"><div class="filter-quick" role="group" aria-label="快捷筛选">' + quickBtns + '</div>' +
+      '<label class="sort-control"><span>排序</span><select class="sort-select" id="plugin-sort" data-sort-tab="' + tab + '" aria-label="排序方式">' + sortOpts + '</select></label></div>' +
+      '<div class="filter-meta"><span>显示 ' + shown + ' 项</span>' + (active ? '<button class="filter-clear" type="button" data-action="clear-filters">清除筛选</button>' : '') + '</div></div>';
+  }
+  function sectionCountsFor(items, sectionOf) {
+    const counts = {};
+    for (const item of items) { const s = sectionOf(item); counts[s] = (counts[s] || 0) + 1; }
+    return counts;
+  }
   function renderInstalled() {
     const d = store.data;
-    const list = (d.plugins || []).filter((p) => matchesText(pluginSearchText(p), store.query))
-      .sort((a, b) => (a.rank || 50) - (b.rank || 50) || a.display_name.localeCompare(b.display_name, 'zh'));
-    if (!d.plugins.length) {
+    const all = d.plugins || [];
+    if (!all.length) {
       return '<div class="page"><div class="empty"><strong>还没有安装功能</strong>去「可获取」安装第一个签名原生插件，或从本机导入 .apkg 离线包。</div></div>';
     }
+    const updateIds = new Set(updateEntries().map(({ pkg }) => pkg.id));
+    const quickTests = {
+      all: () => true,
+      errors: pluginHasErrors,
+      disabled: pluginAllDisabled,
+      panels: pluginHasPanels,
+      updates: (p) => updateIds.has(p.id),
+    };
+    const quickDefs = [
+      { key: 'all', label: '全部', count: all.length },
+      { key: 'errors', label: '配置错误', tone: 'err', count: all.filter(pluginHasErrors).length },
+      { key: 'disabled', label: '已停用', tone: 'warn', count: all.filter(pluginAllDisabled).length },
+      { key: 'panels', label: '有面板', count: all.filter(pluginHasPanels).length },
+      { key: 'updates', label: '可更新', tone: 'on', count: updateIds.size },
+    ];
+    const { section, quick } = pluginFilterState('installed');
+    const activeQuick = quickTests[quick] ? quick : 'all';
+    const filtered = all.filter((p) => {
+      if (section !== 'all' && pluginSection(p) !== section) return false;
+      if (!quickTests[activeQuick](p)) return false;
+      return matchesText(pluginSearchText(p) + ' ' + sectionLabel(pluginSection(p)), store.query);
+    });
+    const list = pluginListSort('installed', filtered);
     const workers = (d.workers || []).filter((w) => w.alive).length;
     const conns = (d.satori && d.satori.connections) || [];
     const onlineConns = conns.filter((c) => c.online && c.events_live).length;
     const jobCounts = (d.jobs && d.jobs.counts) || {};
     const activeJobs = Number(jobCounts.queued || 0) + Number(jobCounts.running || 0);
-    const overview = '<div class="card"><div class="metric-grid" style="margin:0">' +
-      '<div class="metric-tile"><b>' + d.plugins.length + '</b><span>已安装插件</span></div>' +
+    const overview = '<div class="card overview-card"><div class="metric-grid" style="margin:0">' +
+      '<div class="metric-tile"><b>' + all.length + '</b><span>已安装插件</span></div>' +
       '<div class="metric-tile"><b>' + workers + '</b><span>常驻进程</span></div>' +
       '<div class="metric-tile"><b>' + activeJobs + '</b><span>进行中任务</span></div>' +
       '<div class="metric-tile"><b>' + onlineConns + '/' + conns.length + '</b><span>连接在线</span></div></div></div>';
     const cards = list.map((p) => {
       const feats = (p.features || []).map(featureStatus).join('');
-      return '<article class="card tappable" data-action="open-plugin" data-id="' + esc(p.id) + '" role="button" tabindex="0">' +
+      const hasConfig = (p.config_schema || []).length > 0;
+      const panels = p.panels || [];
+      const up = updateIds.has(p.id);
+      const quickActions = (hasConfig ? '<button class="mini-btn" data-action="open-plugin-config" data-id="' + esc(p.id) + '" aria-label="配置 ' + esc(p.display_name) + '">配置</button>' : '') +
+        (panels.length === 1 ? '<button class="mini-btn" data-action="open-panel" data-id="' + esc(p.id) + '" data-panel="' + esc(panels[0].id) + '" aria-label="打开 ' + esc(panels[0].title || p.display_name) + ' 面板">面板</button>' : (panels.length > 1 ? '<button class="mini-btn" data-action="open-plugin" data-id="' + esc(p.id) + '" aria-label="查看 ' + esc(p.display_name) + ' 的 ' + panels.length + ' 个面板">面板 ' + panels.length + '</button>' : ''));
+      return '<article class="card tappable plugin-card" data-action="open-plugin" data-id="' + esc(p.id) + '" role="button" tabindex="0">' +
         '<div class="card-row">' + monogram(p.display_name, p.id) +
-        '<div class="card-main"><h3 class="card-title">' + esc(p.display_name) + '<span class="chip outline">v' + esc(p.version) + '</span>' + (p.pinned ? '<span class="chip warn">已锁版</span>' : '') + '</h3>' +
+        '<div class="card-main"><h3 class="card-title">' + esc(p.display_name) + '<span class="chip outline">v' + esc(p.version) + '</span><span class="chip section-chip">' + esc(sectionLabel(pluginSection(p))) + '</span>' +
+        (p.pinned ? '<span class="chip warn">已锁版</span>' : '') + (up ? '<span class="chip warn">可更新</span>' : '') + '</h3>' +
         '<p class="card-sub">' + esc(p.tagline || p.summary) + '</p>' +
-        '<div class="card-meta">' + feats + '<span class="chip">' + esc(p.permissions.length) + ' 项权限</span></div></div></div></article>';
+        '<div class="card-meta">' + feats + '<span class="chip">' + esc((p.permissions || []).length) + ' 项权限</span></div>' +
+        (quickActions ? '<div class="card-actions">' + quickActions + '</div>' : '') +
+        '</div></div></article>';
     }).join('');
-    return '<div class="page">' + overview + '<div class="section-head"><h2>已安装</h2><span>' + list.length + ' / ' + d.plugins.length + ' 项</span></div><div class="grid">' + (cards || '<div class="empty">没有匹配的功能</div>') + '</div></div>';
+    const empty = (list.length ? cards : '<div class="empty"><strong>没有匹配的插件</strong>调整筛选条件，或清除筛选查看全部 ' + all.length + ' 个插件。</div>');
+    return '<div class="page">' + overview +
+      '<div class="section-head"><h2>已安装</h2><span>' + list.length + ' / ' + all.length + ' 项</span></div>' +
+      filterBarHtml('installed', all.length, sectionCountsFor(all, pluginSection), quickDefs, list.length,
+        [['default', '默认排序'], ['name', '按名称'], ['status', '问题优先'], ['recent', '最近安装']]) +
+      '<div class="grid">' + empty + '</div></div>';
   }
   function installedForEntry(entry) {
     const d = store.data;
@@ -268,25 +381,51 @@
   }
   function renderAvailable() {
     const d = store.data;
-    const catalog = (d.catalog || []).filter((e) => matchesText([e.id, e.display_name, e.summary, e.tagline, (e.features || []).join(' ')].join(' '), store.query));
-    const rows = catalog.map((e) => {
+    const all = d.catalog || [];
+    const rowsData = all.map((e) => {
       const pkg = installedForEntry(e);
       const installed = !!pkg;
-      const canUpdate = installed && newer(e.version, pkg.version);
+      const canUpdate = installed && newerEntry(e, pkg);
+      return { e, pkg, installed, canUpdate };
+    });
+    const quickTests = {
+      all: () => true,
+      not_installed: (r) => !r.installed,
+      updates: (r) => r.installed && r.canUpdate,
+      panels: (r) => catalogPanelsCount(r.e) > 0,
+    };
+    const quickDefs = [
+      { key: 'all', label: '全部', count: rowsData.length },
+      { key: 'not_installed', label: '未安装', count: rowsData.filter(quickTests.not_installed).length },
+      { key: 'updates', label: '可更新', tone: 'on', count: rowsData.filter(quickTests.updates).length },
+      { key: 'panels', label: '有面板', count: rowsData.filter(quickTests.panels).length },
+    ];
+    const { section, quick } = pluginFilterState('available');
+    const activeQuick = quickTests[quick] ? quick : 'all';
+    const filtered = rowsData.filter((r) => {
+      const e = r.e;
+      if (section !== 'all' && catalogSection(e) !== section) return false;
+      if (!quickTests[activeQuick](r)) return false;
+      return matchesText([e.id, e.display_name, e.summary, e.tagline, (e.features || []).join(' '), sectionLabel(catalogSection(e))].join(' '), store.query);
+    });
+    const sorted = pluginListSort('available', filtered.map((r) => Object.assign({}, r.e, { _row: r }))).map((x) => x._row);
+    const rows = sorted.map(({ e, pkg, installed, canUpdate }) => {
       const actionLabel = installed ? (canUpdate ? '可更新' : '已安装') : '查看并安装';
       const badge = installed
         ? '<span class="chip ' + (canUpdate ? 'warn' : 'ok') + '">' + (canUpdate ? '有新版本 v' + esc(e.version) : '已安装 v' + esc(pkg.version)) + '</span>'
         : '<span class="chip on">可获取 v' + esc(e.version) + '</span>';
       return '<article class="card"><div class="card-row">' + monogram(e.display_name, e.id) +
-        '<div class="card-main"><h3 class="card-title">' + esc(e.display_name || e.id) + badge + '</h3>' +
+        '<div class="card-main"><h3 class="card-title">' + esc(e.display_name || e.id) + badge + '<span class="chip section-chip">' + esc(sectionLabel(catalogSection(e))) + '</span></h3>' +
         '<p class="card-sub">' + esc(e.summary || e.tagline || '') + '</p>' +
-        '<div class="card-meta"><span class="chip">' + fmtSize(e.size) + '</span><span class="chip">' + esc((e.permissions || []).length) + ' 项权限</span>' + ((e.features || []).length > 1 ? '<span class="chip">共包 ' + esc(e.features.length) + ' 项功能</span>' : '') + '</div>' +
+        '<div class="card-meta"><span class="chip">' + fmtSize(e.size) + '</span><span class="chip">' + esc((e.permissions || []).length) + ' 项权限</span>' + (catalogPanelsCount(e) ? '<span class="chip">有面板</span>' : '') + ((e.features || []).length > 1 ? '<span class="chip">共包 ' + esc(e.features.length) + ' 项功能</span>' : '') + '</div>' +
         '<div class="card-actions"><button class="mini-btn ' + (installed && !canUpdate ? '' : 'primary') + '" data-action="install-from-repo" data-id="' + esc(e.id) + '" ' + (installed && !canUpdate ? 'disabled' : '') + '>' + actionLabel + '</button>' +
         '<button class="mini-btn" data-action="show-catalog-detail" data-id="' + esc(e.id) + '">详情</button></div>' +
         '</div></div></article>';
     }).join('');
-    const note = (d.catalog || []).length ? '' : '<div class="empty"><strong>更新目录为空</strong>在「更新」页配置 TUF 仓库并点检查更新，随后可获取的功能会出现在这里。</div>';
-    return '<div class="page"><div class="section-head"><h2>可获取</h2><span>' + catalog.length + ' 项</span></div>' + note + '<div class="grid">' + rows + '</div></div>';
+    const note = all.length ? '' : '<div class="empty"><strong>更新目录为空</strong>在「更新」页配置 TUF 仓库并点检查更新，随后可获取的功能会出现在这里。</div>';
+    return '<div class="page"><div class="section-head"><h2>可获取</h2><span>' + sorted.length + ' / ' + all.length + ' 项</span></div>' +
+      (all.length ? filterBarHtml('available', all.length, sectionCountsFor(all, catalogSection), quickDefs, sorted.length, [['default', '默认排序'], ['name', '按名称'], ['size', '按体积']]) : '') +
+      note + '<div class="grid">' + (rows || (all.length ? '<div class="empty"><strong>没有匹配的插件</strong>调整筛选条件，或清除筛选查看全部 ' + all.length + ' 项。</div>' : '')) + '</div></div>';
   }
   function renderUpdates() {
     const d = store.data;
@@ -294,13 +433,14 @@
     const entries = updateEntries().filter(({ entry, pkg }) => matchesText(pluginSearchText(pkg) + entry.summary, store.query));
     const repoText = (u.repositories && u.repositories.length) ? u.repositories.join(' · ') : '未配置（可在 CLI 用 update settings --repo 或 console 设置）';
     const list = entries.map(({ entry, pkg }) => {
-      const major = verParts(entry.version)[0] !== verParts(pkg.version)[0];
+      const epochJump = epochOf(entry) !== epochOf(pkg);
+      const major = !epochJump && verParts(entry.version)[0] !== verParts(pkg.version)[0];
       const oldPerms = pkg.permissions || [];
       const added = (entry.permissions || []).filter((p) => !oldPerms.includes(p));
       return '<article class="card"><div class="card-row">' + monogram(pkg.display_name, pkg.id) +
-        '<div class="card-main"><h3 class="card-title">' + esc(pkg.display_name) + '<span class="chip ok">v' + esc(pkg.version) + '</span><span class="chip warn">→ v' + esc(entry.version) + '</span>' + (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') + '</h3>' +
+        '<div class="card-main"><h3 class="card-title">' + esc(pkg.display_name) + '<span class="chip ok">v' + esc(pkg.version) + '</span><span class="chip warn">→ v' + esc(entry.version) + '</span>' + (epochJump ? '<span class="chip on">代次 e' + esc(epochOf(entry)) + '</span>' : '') + (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') + '</h3>' +
         '<p class="card-sub">' + esc(entry.summary || pkg.summary) + '</p>' +
-        '<div class="card-meta">' + (major ? '<span class="chip err">跨主版本</span>' : '<span class="chip">兼容主版本</span>') +
+        '<div class="card-meta">' + (epochJump ? '<span class="chip on">版本代次提升</span>' : major ? '<span class="chip err">跨主版本</span>' : '<span class="chip">兼容主版本</span>') +
         (added.length ? '<span class="chip warn">新增权限：' + esc(added.join('、')) + '</span>' : '<span class="chip">权限不变</span>') +
         '<span class="chip">' + fmtSize(entry.size) + '</span></div>' +
         '<div class="card-actions"><button class="mini-btn primary" data-action="update-one" data-id="' + esc(pkg.id) + '" ' + (pkg.pinned ? 'disabled' : '') + '>更新到此版本</button>' +
@@ -308,9 +448,9 @@
         '</div></div></article>';
     }).join('');
     const autoToggle = '<label class="switch"><input type="checkbox" data-action="toggle-auto" ' + (u.auto ? 'checked' : '') + ' aria-label="自动更新"><span class="track"></span><span class="thumb"></span></label>';
-    return '<div class="page"><div class="hero-card"><h2>更新与版本</h2><p class="card-sub" style="color:rgba(255,255,255,.78)">先发不可变包再切索引；离线与坏更新不影响已装版本</p>' +
-      '<div class="meta"><div><span>通道</span><b>' + esc(u.channel || 'stable') + '</b></div><div><span>维护窗口</span><b>' + esc((u.window_start || '') + ' – ' + (u.window_end || '')) + '</b></div><div style="grid-column:1/-1"><span>更新源</span><b>' + esc(repoText) + '</b></div></div>' +
-      '<div class="detail-actions" style="margin-bottom:0"><button class="tonal-btn" data-action="update-check">检查更新</button><button class="tonal-btn outline" style="color:#fff;border-color:rgba(255,255,255,.5)" data-action="update-all">应用兼容更新</button></div></div>' +
+    return '<div class="page"><div class="hero-card update-hero"><div class="hero-head"><div><h2>更新与版本</h2><p class="card-sub">先发不可变包再切索引；离线与坏更新不影响已装版本</p></div><span class="chip outline">当前 v' + esc(d.host.version) + '</span></div>' +
+      '<div class="meta"><div><span>通道</span><b>' + esc(u.channel || 'stable') + '</b></div><div><span>维护窗口</span><b>' + esc((u.window_start || '') + ' – ' + (u.window_end || '')) + '</b></div><div class="meta-wide"><span>更新源</span><b>' + esc(repoText) + '</b></div></div>' +
+      '<div class="detail-actions" style="margin-bottom:0"><button class="tonal-btn primary" data-action="update-check">检查更新</button><button class="tonal-btn outline" data-action="update-all">应用兼容更新</button></div></div>' +
       '<div class="card"><div class="switch-row"><div><div class="label">自动更新</div><div class="hint">仅在维护窗口内更新兼容版本；增权与跨主版本会停在列表等你确认</div></div>' + autoToggle + '</div></div>' +
       '<div class="section-head"><h2>可用更新</h2><span>' + entries.length + ' 项</span></div>' +
       (list || '<div class="empty"><strong>暂无可用更新</strong>点击「检查更新」拉取最新签名元数据。</div>') + '</div>';
@@ -646,28 +786,43 @@
   }
   function renderConfig() {
     const d = store.data;
-    const plugins = (d.plugins || []).slice().sort((a, b) => (a.rank || 50) - (b.rank || 50) || a.display_name.localeCompare(b.display_name, 'zh'));
-    const errors = plugins.filter((p) => (p.features || []).some((f) => (f.config_errors || []).length));
-    const filter = store.configFilter || 'all';
-    const list = plugins.filter((p) => {
-      if (filter === 'errors' && !(p.features || []).some((f) => (f.config_errors || []).length)) return false;
-      if (filter === 'panels' && !(p.panels || []).length) return false;
-      const hay = pluginSearchText(p) + ' ' + (p.config_schema || []).map((c) => c.key + ' ' + (c.label || '') + ' ' + (c.description || '')).join(' ');
+    const all = d.plugins || [];
+    const quickTests = {
+      all: () => true,
+      errors: pluginHasErrors,
+      disabled: pluginAllDisabled,
+      panels: pluginHasPanels,
+      configurable: (p) => (p.config_schema || []).length > 0,
+    };
+    const quickDefs = [
+      { key: 'all', label: '全部', count: all.length },
+      { key: 'errors', label: '配置错误', tone: 'err', count: all.filter(quickTests.errors).length },
+      { key: 'configurable', label: '可配置', count: all.filter(quickTests.configurable).length },
+      { key: 'disabled', label: '已停用', tone: 'warn', count: all.filter(quickTests.disabled).length },
+      { key: 'panels', label: '有面板', count: all.filter(quickTests.panels).length },
+    ];
+    const { section, quick } = pluginFilterState('config');
+    const activeQuick = quickTests[quick] ? quick : 'all';
+    const list = pluginListSort('config', all.filter((p) => {
+      if (section !== 'all' && pluginSection(p) !== section) return false;
+      if (!quickTests[activeQuick](p)) return false;
+      const hay = pluginSearchText(p) + ' ' + sectionLabel(pluginSection(p)) + ' ' + (p.config_schema || []).map((c) => c.key + ' ' + (c.label || '') + ' ' + (c.description || '')).join(' ');
       return matchesText(hay, store.query);
-    });
-    const totalFields = plugins.reduce((n, p) => n + (p.config_schema || []).length, 0);
+    }));
+    const totalFields = all.reduce((n, p) => n + (p.config_schema || []).length, 0);
     const cards = list.map((p) => {
       const feats = (p.features || []).map((f) => '<span class="chip ' + (f.enabled ? 'on' : 'outline') + '">' + esc(f.id) + (f.enabled ? '' : ' 已停用') + '</span>' + ((f.config_errors || []).length ? '<span class="chip err">配置错误 ' + f.config_errors.length + '</span>' : '')).join('');
       return '<article class="card"><div class="card-row">' + monogram(p.display_name, p.id) +
-        '<div class="card-main"><h3 class="card-title">' + esc(p.display_name) + '<span class="chip outline">v' + esc(p.version) + '</span>' + ((p.config_schema || []).length ? '<span class="chip">' + p.config_schema.length + ' 项配置</span>' : '<span class="chip outline">无配置项</span>') + '</h3>' +
+        '<div class="card-main"><h3 class="card-title">' + esc(p.display_name) + '<span class="chip outline">v' + esc(p.version) + '</span><span class="chip section-chip">' + esc(sectionLabel(pluginSection(p))) + '</span>' + ((p.config_schema || []).length ? '<span class="chip">' + p.config_schema.length + ' 项配置</span>' : '<span class="chip outline">无配置项</span>') + '</h3>' +
         '<div class="card-meta">' + feats + '</div>' +
-        ((p.features || []).some((f) => (f.config_errors || []).length) ? '<p class="task-error">' + esc((p.features || []).flatMap((f) => f.config_errors || []).join('; ')) + '</p>' : '') +
+        (pluginHasErrors(p) ? '<p class="task-error">' + esc((p.features || []).flatMap((f) => f.config_errors || []).join('; ')) + '</p>' : '') +
         '<div class="card-actions"><button class="mini-btn primary" data-action="open-plugin-config" data-id="' + esc(p.id) + '">编辑配置</button>' +
         ((p.panels || []).length ? '<button class="mini-btn" data-action="open-plugin" data-id="' + esc(p.id) + '">详情与面板</button>' : '') + '</div></div></div></article>';
     }).join('');
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">全部插件配置</div><div class="hint">' + plugins.length + ' 个插件 · ' + totalFields + ' 个可编辑字段 · 含高级折叠与未建模键保留；保存自动备份并热加载</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="go-backups">配置备份</button><button class="mini-btn" data-action="go-settings">系统设置</button></div></div>' +
-      '<div class="filter-row"><button class="segment-btn' + (filter === 'all' ? ' active' : '') + '" data-action="config-filter" data-filter="all">全部 ' + plugins.length + '</button><button class="segment-btn' + (filter === 'errors' ? ' active' : '') + '" data-action="config-filter" data-filter="errors">配置错误 ' + errors.length + '</button><button class="segment-btn' + (filter === 'panels' ? ' active' : '') + '" data-action="config-filter" data-filter="panels">带业务面板 ' + plugins.filter((p) => (p.panels || []).length).length + '</button></div></div>' +
-      '<div class="grid">' + (cards || '<div class="empty">没有匹配的插件</div>') + '</div></div>';
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">全部插件配置</div><div class="hint">' + all.length + ' 个插件 · ' + totalFields + ' 个可编辑字段 · 含高级折叠与未建模键保留；保存自动备份并热加载</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="go-backups">配置备份</button><button class="mini-btn" data-action="go-settings">系统设置</button></div></div>' +
+      filterBarHtml('config', all.length, sectionCountsFor(all, pluginSection), quickDefs, list.length,
+        [['default', '默认排序'], ['name', '按名称'], ['fields', '配置项多优先']]) + '</div>' +
+      '<div class="grid">' + (cards || '<div class="empty"><strong>没有匹配的插件</strong>调整分类或快捷筛选，或清除筛选查看全部 ' + all.length + ' 个插件。</div>') + '</div></div>';
   }
   function filteredLogs() {
     const list = (store.logsData && store.logsData.entries) || [];
@@ -1070,12 +1225,12 @@
       const conns = (d.satori && d.satori.connections) || [];
       const online = conns.filter((c) => c.online && c.events_live).length;
       const jc = (d.jobs && d.jobs.counts) || {};
-      const plugins = (d.plugins || []).map((p) => [p.id, p.version, p.display_name, p.tagline, p.rank, p.pinned, (p.permissions || []).length, (p.features || []).map((f) => [f.id, f.enabled, f.running, f.pid, (f.config_errors || []).join('|')])]);
-      return JSON.stringify(['installed', store.query, d.host.version, workers, online, conns.length, Number(jc.queued || 0) + Number(jc.running || 0), plugins]);
+      const plugins = (d.plugins || []).map((p) => [p.id, p.version, p.version_epoch, p.display_name, p.tagline, p.rank, p.section, p.pinned, (p.panels || []).length, (p.config_schema || []).length, p.installed_at, (p.permissions || []).length, (p.features || []).map((f) => [f.id, f.enabled, f.running, f.pid, (f.config_errors || []).join('|')])]);
+      return JSON.stringify(['installed', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.installed, d.host.version, workers, online, conns.length, Number(jc.queued || 0) + Number(jc.running || 0), plugins]);
     }
     if (tab === 'available') {
-      const cat = (d.catalog || []).map((e) => [e.id, e.version, e.display_name, e.summary, e.tagline, e.size, (e.permissions || []).length, (e.features || []).length]);
-      return JSON.stringify(['available', store.query, cat, (d.plugins || []).map((p) => [p.id, p.version])]);
+      const cat = (d.catalog || []).map((e) => [e.id, e.version, e.version_epoch, e.display_name, e.summary, e.tagline, e.size, e.section, e.rank, e.panel_count, (e.permissions || []).length, (e.features || []).length]);
+      return JSON.stringify(['available', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.available, cat, (d.plugins || []).map((p) => [p.id, p.version, p.version_epoch])]);
     }
     if (tab === 'updates') {
       const updates = updateEntries().filter(({ entry, pkg }) => matchesText(pluginSearchText(pkg) + (entry.summary || ''), store.query)).map(({ entry, pkg }) => [pkg.id, pkg.version, pkg.pinned, entry.version, entry.summary, entry.size, (entry.permissions || []).length]);
@@ -1091,8 +1246,8 @@
       return JSON.stringify(sig);
     }
     if (tab === 'config') {
-      const ps = (d.plugins || []).map((p) => [p.id, p.version, p.display_name, p.rank, (p.features || []).map((f) => [f.id, f.enabled, f.config_errors || []]), (p.panels || []).length, (p.config_schema || []).length]);
-      return JSON.stringify(['config', store.query, store.configFilter, ps]);
+      const ps = (d.plugins || []).map((p) => [p.id, p.version, p.display_name, p.rank, p.section, (p.features || []).map((f) => [f.id, f.enabled, f.config_errors || []]), (p.panels || []).length, (p.config_schema || []).length]);
+      return JSON.stringify(['config', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.config, ps]);
     }
     if (tab === 'logs') return JSON.stringify(['logs', store.logsError, (store.logsData && store.logsData.files) || []]);
     return JSON.stringify([tab]);
@@ -1433,7 +1588,7 @@
   function renderPluginSheet(pkg) {
     const drafts = store.drafts[pkg.id] || {};
     const entries = (store.data.catalog || []).filter((e) => e.id === pkg.id);
-    const update = entries.length && newer(entries[0].version, pkg.version) ? entries[0] : null;
+    const update = entries.length && newerEntry(entries[0], pkg) ? entries[0] : null;
     let html = '<div class="detail-actions">';
     for (const f of pkg.features || []) {
       html += '<label class="tonal-btn outline" style="gap:8px"><span>' + (f.enabled ? '已启用' : '已停用') + '</span><span class="switch"><input type="checkbox" data-action="toggle-feature" data-feature="' + esc(f.id) + '" ' + (f.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(f.id) + '"><span class="track"></span><span class="thumb"></span></span></label>';
@@ -1789,7 +1944,9 @@
       else if (action === 'go-migrate') { await enterTab('migrate'); }
       else if (action === 'go-logs') { await enterTab('logs'); }
       else if (action === 'go-settings') { await enterTab('settings'); }
-      else if (action === 'config-filter') { store.configFilter = el.dataset.filter || 'all'; render(true); }
+      else if (action === 'section-filter') { store.sectionFilter = el.dataset.section || 'all'; render(true); }
+      else if (action === 'quick-filter') { store.quickFilter = el.dataset.quick || 'all'; render(true); }
+      else if (action === 'clear-filters') { store.sectionFilter = 'all'; store.quickFilter = 'all'; store.query = ''; const si = $('#search'); if (si) si.value = ''; render(true); }
       else if (action === 'open-plugin-config') { openPlugin(el.dataset.id, true); }
       else if (action === 'logs-refresh') { await loadLogs(false); }
       else if (action === 'logs-copy') {
@@ -2161,6 +2318,14 @@
     if (sfc) { settingsField(sfc.dataset.sfCheck, sfc.checked); return; }
     const sf = e.target.closest('[data-sf]');
     if (sf) { settingsField(sf.dataset.sf, sf.value); return; }
+    if (e.target.id === 'plugin-sort') {
+      const tab = e.target.dataset.sortTab || store.tab;
+      if (store.sorts) store.sorts[tab] = e.target.value;
+      render(true);
+      const next = document.getElementById('plugin-sort');
+      if (next) { try { next.focus({ preventScroll: true }); } catch {} }
+      return;
+    }
     if (e.target.id === 'log-follow') { store.logFollow = e.target.checked; if (store.logFollow) { loadLogs(true).catch(() => {}); openLogStream(); } else closeLogStream(); return; }
     if (e.target.id === 'log-level') { store.logLevel = e.target.value; updateLogView(); return; }
     if (e.target.id === 'log-file') { store.logFile = e.target.value; updateLogView(); return; }

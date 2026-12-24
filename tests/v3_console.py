@@ -173,7 +173,9 @@ models = ["demo-seed"]
         ok("auth.cookie_set_on_token_url", set_cookie.startswith(f"acumen_token={token};") and "HttpOnly" in set_cookie and "SameSite=Strict" in set_cookie, "cookie set with HttpOnly/SameSite")
         with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/api/state", headers={"Cookie": f"acumen_token={token}"})) as resp:
             cookie_state = json.loads(resp.read().decode("utf-8"))
-        ok("auth.cookie_authenticates_api", cookie_state.get("ok") is True and cookie_state["host"]["version"] == "3.5.0", cookie_state.get("host", {}).get("version"))
+        import re as _re
+        expected_host_version = _re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(encoding="utf-8").split("[workspace.package]")[1], _re.M).group(1)
+        ok("auth.cookie_authenticates_api", cookie_state.get("ok") is True and cookie_state["host"]["version"] == expected_host_version, cookie_state.get("host", {}).get("version"))
         try:
             urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/api/state"), timeout=5)
             no_cookie_code = 200
@@ -183,6 +185,27 @@ models = ["demo-seed"]
         with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/favicon.ico")) as resp:
             fav_status, fav_type = resp.status, resp.headers.get("content-type", "")
         ok("console.favicon_served", fav_status == 200 and "svg" in fav_type, (fav_status, fav_type))
+        # PWA 清单与图标集：192/512 any + maskable + apple-touch，石墨主题色，无 any maskable 混用
+        base_url = f"http://127.0.0.1:{console_port}"
+        with urllib.request.urlopen(base_url + "/manifest.webmanifest") as resp:
+            manifest_raw, manifest_type = resp.read(), resp.headers.get("content-type", "")
+        manifest = json.loads(manifest_raw.decode("utf-8"))
+        icon_pairs = [(i.get("src"), i.get("sizes"), i.get("purpose"), i.get("type")) for i in manifest.get("icons", [])]
+        ok("pwa.manifest_icons_complete", manifest.get("name") == "知微 Acumen" and manifest.get("theme_color", "").upper() == "#F7F8F9"
+           and {"192x192", "512x512"} <= {s for _, s, _, _ in icon_pairs} and any(p == "maskable" for _, _, p, _ in icon_pairs)
+           and not any("maskable" in str(p) and "any" in str(p) for _, _, p, _ in icon_pairs) and "manifest" in manifest_type, (manifest.get("name"), manifest.get("theme_color"), icon_pairs))
+        served = {}
+        for path, ctype in [("/icon-192.png", "image/png"), ("/icon-512.png", "image/png"), ("/icon-maskable-192.png", "image/png"), ("/icon-maskable-512.png", "image/png"), ("/apple-touch-icon.png", "image/png"), ("/icon.svg", "image/svg+xml")]:
+            with urllib.request.urlopen(base_url + path) as resp:
+                body = resp.read()
+                served[path] = (resp.status, resp.headers.get("content-type", ""), len(body))
+            assert ctype in served[path][1] and len(body) > 500, (path, served[path])
+        ok("pwa.icons_served", all(v[0] == 200 for v in served.values()), served)
+        with urllib.request.urlopen(base_url + "/") as resp:
+            index_html = resp.read().decode("utf-8", "replace")
+        ok("pwa.html_meta_ready", 'content="#F7F8F9"' in index_html and 'content="#101416"' in index_html and 'rel="apple-touch-icon"' in index_html and 'icon-192.png' in index_html, "meta theme-color + apple touch + png icon")
+        st0 = state()
+        ok("state.plugin_version_epoch", all(isinstance(p.get("version_epoch"), int) for p in st0.get("plugins", [])), [p.get("version_epoch") for p in st0.get("plugins", [])])
 
         db_path = root / "data/acumen2.db"
         assert wait_until(lambda: db_path.exists(), 10), "db not found"

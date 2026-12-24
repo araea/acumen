@@ -152,15 +152,17 @@ if running:
         print(f"  控制台：已就绪（地址文件 {console_file}；acumen console 打开）")
     else:
         print("  控制台：地址文件尚未生成")
-    # 可用更新（来自最近一次目录检查）
+    # 可用更新（来自最近一次目录检查）：按 (version_epoch, semver) 比较
     def parts(v):
         try: return tuple(int(x) for x in re.split(r'[.\-+]', str(v))[:3])
         except Exception: return (0, 0, 0)
+    def ver_key(ver, epoch):
+        return (int(epoch or 0), parts(ver))
     updates = []
     installed = {p['id']: p for p in plugins}
     for e in state.get('catalog') or []:
         p = installed.get(e.get('id'))
-        if p and parts(e.get('version')) > parts(p.get('version')):
+        if p and ver_key(e.get('version'), e.get('version_epoch')) > ver_key(p.get('version'), p.get('version_epoch')):
             updates.append(e.get('id'))
     if updates:
         print(f"  更新：有 {len(updates)} 个可用更新（{', '.join(updates[:6])}{'…' if len(updates) > 6 else ''}）· acumen update")

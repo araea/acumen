@@ -8,7 +8,7 @@
         "toast": "toast",
         "toastText": "",
         "warns": 0,
-        "status": "v3.5.0 · 1 在线",
+        "status": "v3.5.1 · 1 在线",
         "search": "",
         "title": "知微 · 3.5",
         "cards": 6,
@@ -26,14 +26,14 @@
     },
     "open_cards": {
       "ok": true,
-      "detail": "v3.5.0 · 1 在线"
+      "detail": "v3.5.1 · 1 在线"
     },
     "cookie_reauth_bare_origin": {
       "ok": true,
       "detail": {
         "toast": "toast",
         "cards": 6,
-        "status": "v3.5.0 · 1 在线",
+        "status": "v3.5.1 · 1 在线",
         "issue": false
       }
     },
@@ -43,8 +43,8 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 278,
-        "y1": 278,
+        "y0": 500,
+        "y1": 500,
         "toast": "toast",
         "overflow": 0,
         "text": "5 已安装插件 2 常驻进程 0 进行中任务 1/1 连接在线 已安装 5 / "
@@ -60,7 +60,7 @@
         "y1": 500,
         "toast": "toast",
         "overflow": 0,
-        "text": "宿主 3.5.0 PID 8583 · 已运行 1 分钟 · 生产实例 刷新诊断"
+        "text": "宿主 3.5.1 PID 19880 · 已运行 1 分钟 · 生产实例 刷新诊"
       }
     },
     "tab_logs_stable": {
@@ -69,8 +69,8 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 177,
-        "y1": 177,
+        "y0": 169,
+        "y1": 169,
         "toast": "toast",
         "overflow": 0,
         "text": "实时日志 按时间合并所有插件与宿主日志，已脱敏；可搜索、筛选级别与来源，支持复制"
@@ -82,8 +82,8 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 476,
-        "y1": 476,
+        "y0": 500,
+        "y1": 500,
         "toast": "toast",
         "overflow": 0,
         "text": "全部插件配置 5 个插件 · 128 个可编辑字段 · 含高级折叠与未建模键保留"

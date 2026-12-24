@@ -67,6 +67,8 @@ pub struct Card {
     pub sog: i64,
     pub soo: i64,
     pub mixed: i64,
+    /// 当前视图里尚未出库（含部分拣配中）的排序单板数；站点 summary_card 顶层字段。
+    pub pending: i64,
     pub suppliers: Vec<Supplier>,
     pub shifts: Option<Shifts>,
     pub deliveries: Option<Deliveries>,
@@ -85,6 +87,8 @@ pub struct RangeRow {
     pub docs: i64,
     pub sequences: i64,
     pub suppliers: Vec<RangeSupplier>,
+    /// 该部位当前待出库的板数（站点 ranges 扩展字段；旧站点缺省为 0）。
+    pub pending: i64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -95,6 +99,8 @@ pub struct RangeSupplier {
     pub sequences: i64,
     pub spans: Vec<RangeSpan>,
     pub omitted: i64,
+    /// 该供应商当前待出库的板数（旧站点缺省为 0）。
+    pub pending: i64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -799,7 +805,23 @@ body{width:608px}
 .rrows{display:flex;flex-direction:column;gap:7px}
 .rrow{padding-top:7px;border-top:1px solid var(--md-sys-color-outline-variant)}
 .rrow:first-child{padding-top:0;border-top:0}
-.rhead{display:flex;align-items:baseline;gap:8px}
+.rhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ranges.has-pending{border-left:4px solid var(--md-sys-color-warning);padding-left:10px}
+.rpending{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 9px;padding:7px 10px;
+  border-radius:var(--md-shape-m);background:var(--md-sys-color-warning-container);
+  color:var(--md-sys-color-on-warning-container);font-size:var(--md-type-label-medium-size);
+  line-height:1.45;font-weight:750}
+.rpending-ico{display:block;width:16px;height:16px;flex:none}
+.rpending-ico svg{width:100%;height:100%}
+.rpending b{font-size:var(--md-type-title-small-size);font-weight:800;font-variant-numeric:tabular-nums}
+.rchip{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:var(--md-shape-full);
+  background:var(--md-sys-color-warning-container);color:var(--md-sys-color-on-warning-container);
+  font-size:var(--md-type-label-small-size);line-height:1.5;font-weight:750;white-space:nowrap;
+  font-variant-numeric:tabular-nums}
+.rchip-ico{width:12px;height:12px;flex:none}
+.rchip-soft{background:color-mix(in oklab,var(--md-sys-color-warning-container) 72%,var(--md-sys-color-surface-container-low));font-weight:700}
+.ranges-empty{padding:4px 2px;font-size:var(--md-type-label-medium-size);line-height:1.5;
+  color:var(--md-sys-color-on-surface-variant)}
 .rpart{font-size:var(--md-type-title-small-size);line-height:1.4;font-weight:800;
   color:var(--md-sys-color-on-surface)}
 .rtotal{margin-left:auto;font-size:var(--md-type-label-medium-size);line-height:1.5;
@@ -1408,14 +1430,35 @@ fn shifts_html(card: &Card) -> String {
     )
 }
 
+fn warn_icon(class: &str) -> String {
+    format!(
+        r#"<svg class="{}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.6 19.5h18.8L12 3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 9.5v5M12 16.8v.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>"#,
+        class
+    )
+}
+
 fn ranges_html(card: &Card) -> String {
-    if card.ranges.is_empty() {
+    if card.ranges.is_empty() && card.pending <= 0 {
         return String::new();
     }
     let mut rows = String::new();
     for row in &card.ranges {
+        let row_chip = if row.pending > 0 {
+            format!(
+                r#"<span class="rchip">{}待出库 {}</span>"#,
+                warn_icon("rchip-ico"),
+                row.pending
+            )
+        } else {
+            String::new()
+        };
         let mut sups = String::new();
         for sup in &row.suppliers {
+            let sup_chip = if sup.pending > 0 {
+                format!(r#"<span class="rchip rchip-soft">待出库 {}</span>"#, sup.pending)
+            } else {
+                String::new()
+            };
             let mut spans = String::new();
             for span in &sup.spans {
                 let day = if span.day.is_empty() {
@@ -1437,23 +1480,42 @@ fn ranges_html(card: &Card) -> String {
                 ));
             }
             sups.push_str(&format!(
-                r#"<div class="rsup"><span class="rname">{}</span><span class="rstat">{} 单 · {} 序</span><span class="rspans">{}</span></div>"#,
+                r#"<div class="rsup"><span class="rname">{}</span><span class="rstat">{} 单 · {} 序</span>{}<span class="rspans">{}</span></div>"#,
                 esc(&sup.name),
                 sup.docs,
                 sup.sequences,
+                sup_chip,
                 spans,
             ));
         }
         rows.push_str(&format!(
-            r#"<div class="rrow"><div class="rhead"><span class="rpart">{}</span><span class="rtotal"><b>{}</b> 单 · <b>{}</b> 序</span></div>{}</div>"#,
+            r#"<div class="rrow"><div class="rhead"><span class="rpart">{}</span>{}<span class="rtotal"><b>{}</b> 单 · <b>{}</b> 序</span></div>{}</div>"#,
             esc(&row.part),
+            row_chip,
             row.docs,
             row.sequences,
             sups,
         ));
     }
+    let banner = if card.pending > 0 {
+        format!(
+            r#"<div class="rpending" role="note">{}<span>待出库</span><b>{}</b><span>板 · 尚未排完</span></div>"#,
+            warn_icon("rpending-ico"),
+            card.pending
+        )
+    } else {
+        String::new()
+    };
+    let body = if rows.is_empty() {
+        r#"<div class="ranges-empty">尚未排完，序号区间待补</div>"#.to_string()
+    } else {
+        format!(r#"<div class="rrows">{rows}</div>"#)
+    };
     format!(
-        r#"<div class="ranges"><h3>排序速查<span class="rhint">按部位与自然日 · 序号区间</span></h3><div class="rrows">{rows}</div></div>"#
+        r#"<div class="ranges{}"><h3>排序速查<span class="rhint">按部位与自然日 · 序号区间</span></h3>{}{}</div>"#,
+        if card.pending > 0 { " has-pending" } else { "" },
+        banner,
+        body,
     )
 }
 
@@ -3308,7 +3370,9 @@ mod tests {
                     },
                 ],
                 omitted: 0,
+                ..Default::default()
             }],
+            ..Default::default()
         }];
         let page = html(&card, Theme::Light);
         assert!(page.contains("排序速查"));
@@ -3318,6 +3382,56 @@ mod tests {
         assert!(page.contains("<b>20–24</b>"));
         assert!(page.contains("<b>12</b> 单 · <b>5</b> 序"));
         assert!(page.contains("美辰"));
+    }
+
+
+    #[test]
+    fn summary_card_marks_pending_in_ranges_and_keeps_quiet_when_zero() {
+        let mut card = sample();
+        card.ranges = Vec::new();
+        card.pending = 0;
+        let quiet = html(&card, Theme::Light);
+        assert!(!quiet.contains("待出库"));
+        assert!(!quiet.contains(r#"<div class="ranges"#));
+        assert!(!quiet.contains(r#"<div class="ranges-empty"#));
+        card.pending = 4;
+        card.ranges = vec![super::RangeRow {
+            part: "雾灯".into(),
+            docs: 9,
+            sequences: 3,
+            pending: 4,
+            suppliers: vec![super::RangeSupplier {
+                name: "美辰".into(),
+                docs: 9,
+                sequences: 3,
+                pending: 3,
+                spans: vec![super::RangeSpan {
+                    date: "2026-12-24".into(),
+                    day: "今日".into(),
+                    seqs: "1–3".into(),
+                    count: 3,
+                }],
+                omitted: 0,
+            }],
+        }];
+        for theme in [Theme::Light, Theme::Dark] {
+            let page = html(&card, theme);
+            assert!(page.contains(r#"class="ranges has-pending""#));
+            assert!(page.contains(r#"class="rpending""#));
+            assert!(page.contains("待出库</span><b>4</b>"));
+            assert!(page.contains("板 · 尚未排完"));
+            assert!(page.contains("待出库 4"));
+            assert!(page.contains("待出库 3"));
+            assert!(page.contains("var(--md-sys-color-warning-container)"));
+            assert!(page.contains("var(--md-sys-color-on-warning-container)"));
+            assert!(page.contains("var(--md-sys-color-warning)"));
+        }
+        // 还没排完、没有任何序号区间时，仍在速查区域给出待出库提示而不是空白。
+        card.ranges.clear();
+        let empty = html(&card, Theme::Dark);
+        assert!(empty.contains("排序速查"));
+        assert!(empty.contains("待出库"));
+        assert!(empty.contains("尚未排完，序号区间待补"));
     }
 
     #[test]

@@ -370,7 +370,7 @@ fn cmd_assets(rest: &[String]) -> Result<u32, String> {
             Ok(0)
         }
         "install" => {
-            let src = flag_value(rest, "--src").ok_or("assets install 需要 --src <已签名目录>")?;
+            let src = flag_value(rest, "--src").or_else(|| flag_value(rest, "--dir")).ok_or("assets install 需要 --src（或 --dir）<已签名目录>")?;
             let inst = resolve_instance(rest)?;
             let report = repo_publish::assets_install(&inst, std::path::Path::new(&src))?;
             println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
@@ -401,7 +401,7 @@ async fn cmd_update(rest: &[String]) -> Result<u32, String> {
         "catalog" => {
             let inst = resolve_instance(rest)?;
             let app = app::App::new(inst)?;
-            let entries = update::catalog(&app)?;
+            let entries = if flag(rest, "--all") { update::catalog_history(&app)? } else { update::catalog(&app)? };
             println!("{}", serde_json::to_string_pretty(&entries).unwrap_or_default());
             Ok(0)
         }
@@ -430,10 +430,13 @@ fn cmd_search(rest: &[String]) -> Result<u32, String> {
     let query = rest.iter().filter(|a| !a.starts_with("--")).cloned().collect::<Vec<_>>().join(" ").to_lowercase();
     let inst = resolve_instance(rest)?;
     let path = inst.state_dir().join("catalog.json");
-    let catalog: serde_json::Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({"packages": []}));
+    let raw: serde_json::Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({"packages": []}));
+    let channel = config::HostConfig::load(&inst.config_path()).map(|c| c.update.channel).unwrap_or_else(|_| "stable".to_string());
+    let host = acumen_proto::Semver::parse(env!("CARGO_PKG_VERSION")).unwrap_or(acumen_proto::Semver { major: 3, minor: 0, patch: 0 });
+    let entries = update::converge_entries(raw.get("packages").and_then(serde_json::Value::as_array).cloned().unwrap_or_default(), &channel, &host);
     let state = pkg::InstalledState::load(&inst)?;
     let mut rows = Vec::new();
-    for entry in catalog.get("packages").and_then(serde_json::Value::as_array).cloned().unwrap_or_default() {
+    for entry in entries {
         let hay = entry.to_string().to_lowercase();
         if !query.is_empty() && !hay.contains(&query) { continue; }
         let id = entry["id"].as_str().unwrap_or("").to_string();

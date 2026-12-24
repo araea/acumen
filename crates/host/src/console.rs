@@ -305,6 +305,7 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
         plugins.push(json!({
             "id": pkg.id,
             "version": pkg.version,
+            "version_epoch": pkg.version_epoch,
             "display_name": pkg.manifest.display_name,
             "summary": pkg.manifest.summary,
             "tagline": pkg.manifest.tagline,

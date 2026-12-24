@@ -984,10 +984,10 @@ enabled = true
                 "card": {"title": "排序统计", "label": "白班", "view": "白班", "window": "07:00–19:00", "date": "12-23", "weekday": "周三",
                          "start": T_pdf, "through": T_pdf, "now": T_pdf, "lag": 30, "docs": 3, "sequences": 1, "quantities": "23 EA",
                          "headline": "3 单", "locations": ["1P06"], "material_count": 1, "board_count": 1, "sog": 1, "soo": 0, "mixed": 0,
-                         "suppliers": [{"name": "美辰", "docs": 3}], "shifts": {"day": 2, "night": 1}, "deliveries": {"total": 1, "waiting": 1},
+                         "suppliers": [{"name": "美辰", "docs": 3}], "pending": 2, "shifts": {"day": 2, "night": 1}, "deliveries": {"total": 1, "waiting": 1},
                          "notes": [], "prefix": "RLN2612",
-                         "ranges": [{"part": "雾灯", "docs": 3, "sequences": 1, "suppliers": [
-                             {"name": "美辰", "docs": 3, "sequences": 1, "omitted": 0,
+                         "ranges": [{"part": "雾灯", "docs": 3, "sequences": 1, "pending": 2, "suppliers": [
+                             {"name": "美辰", "docs": 3, "sequences": 1, "omitted": 0, "pending": 2,
                               "spans": [{"date": "2026-12-23", "day": "今日", "seqs": "1", "count": 1}]}]}],
                          "groups": [{"name": "左前雾灯装饰罩总成", "count": 1, "docs": 3, "quantity_text": "23 EA", "items": [
                              {"key": "9493J16", "side": "右", "quantity_text": "23 EA", "docs": 3, "seq_text": "1", "boards": ["09921"], "location_text": "1P06", "notes": []}]}],

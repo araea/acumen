@@ -48,22 +48,25 @@ const base = url;
 await viewport(360, 780);
 await media([{ name: 'prefers-color-scheme', value: 'light' }]);
 await navigate(base, 3000);
-const light = await evaluate("(() => { const vis = Array.from(document.querySelectorAll('button, .tonal-btn, .mini-btn, .card.tappable')).filter(e => e.offsetParent !== null); const small = vis.map(e => ({t:e.textContent.trim().slice(0,12), h:e.getBoundingClientRect().height})).filter(x => x.h < 40); return { overflow: document.documentElement.scrollWidth - window.innerWidth, cards: document.querySelectorAll('.card').length, small, bg: getComputedStyle(document.body).backgroundColor, status: document.querySelector('#host-status').textContent, nav: document.querySelectorAll('.nav-item').length }; })()");
+const light = await evaluate("(() => { const vis = Array.from(document.querySelectorAll('button, .tonal-btn, .mini-btn, .card.tappable')).filter(e => e.offsetParent !== null); const small = vis.map(e => ({t:e.textContent.trim().slice(0,12), h:e.getBoundingClientRect().height})).filter(x => x.h < 40); const cs = getComputedStyle(document.body); const rootStyle = getComputedStyle(document.documentElement); return { overflow: document.documentElement.scrollWidth - window.innerWidth, cards: document.querySelectorAll('.card').length, small, bg: cs.backgroundColor, bgImage: cs.backgroundImage, primary: rootStyle.getPropertyValue('--md-primary').trim(), status: document.querySelector('#host-status').textContent, nav: document.querySelectorAll('.nav-item').length, filterChips: document.querySelectorAll('.filter-panel .filter-chip').length, quickChips: document.querySelectorAll('.filter-panel .quick-chip').length, sortSelect: !!document.querySelector('#plugin-sort'), pluginCards: document.querySelectorAll('.plugin-card').length }; })()");
 check('narrow_no_overflow', light.overflow <= 1, light.overflow);
 const stateVersion = await evaluate("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/state?t=' + encodeURIComponent(t)); return (await r.json()).host.version; })()");
 check('narrow_cards_loaded', light.cards >= 1 && light.status.includes('v' + stateVersion), light.status + ' expected v' + stateVersion);
 check('nav_five_tabs', light.nav >= 5, light.nav);
 check('touch_targets_44', light.small.length === 0, light.small);
+check('theme_graphite_flat_surface', light.bg === 'rgb(247, 248, 249)' && light.bgImage === 'none' && light.primary.toUpperCase() === '#3D5A6C', { bg: light.bg, bgImage: light.bgImage, primary: light.primary });
+check('installed_filters_present', light.filterChips >= 3 && light.quickChips >= 4 && light.sortSelect && light.pluginCards >= 3, { filterChips: light.filterChips, quickChips: light.quickChips, sortSelect: light.sortSelect, pluginCards: light.pluginCards });
 // dark theme + updates page
 await navigate(base + sep + 'theme=dark&tab=updates');
-const dark = await evaluate("(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor, text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth }))()");
+const dark = await evaluate("(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor, heroBg: (document.querySelector('.hero-card') ? getComputedStyle(document.querySelector('.hero-card')).backgroundImage : ''), heroColor: (document.querySelector('.hero-card') ? getComputedStyle(document.querySelector('.hero-card')).color : ''), text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth }))()");
 check('dark_theme_applied', dark.theme === 'dark' && dark.bg !== light.bg, dark.bg);
 check('updates_page', dark.text.includes('更新与版本') && dark.text.includes('检查更新'), dark.text.slice(0, 60));
+check('updates_hero_is_quiet_graphite', dark.heroBg === 'none' && dark.heroColor !== 'rgb(255, 255, 255)', { heroBg: dark.heroBg, heroColor: dark.heroColor });
 check('dark_no_overflow', dark.overflow <= 1, dark.overflow);
 // available + recovery pages
 await navigate(base + sep + 'theme=light&tab=available');
-const avail = await evaluate("document.body.innerText");
-check('available_page', avail.includes('可获取'), avail.slice(0, 60));
+const avail = await evaluate("(() => ({ text: document.body.innerText, filterChips: document.querySelectorAll('.filter-panel .filter-chip').length, quickChips: document.querySelectorAll('.filter-panel .quick-chip').length, overflow: document.documentElement.scrollWidth - window.innerWidth }))()");
+check('available_page', avail.text.includes('可获取') && avail.overflow <= 1 && (avail.filterChips >= 2 && avail.quickChips >= 3 || avail.text.includes('更新目录为空')), { filterChips: avail.filterChips, quickChips: avail.quickChips, overflow: avail.overflow });
 await navigate(base + sep + 'theme=light&tab=jobs', 1500);
 const jobsPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, filters: document.querySelectorAll('.segment-btn').length, tiles: document.querySelectorAll('.metric-tile').length, active: !!document.querySelector('.nav-item[data-tab=jobs].active') }))()");
 check('jobs_page', jobsPage.text.includes('后台任务') && jobsPage.filters >= 5 && jobsPage.tiles >= 6 && jobsPage.active, { filters: jobsPage.filters, tiles: jobsPage.tiles, active: jobsPage.active });
@@ -75,6 +78,30 @@ await sleep(150);
 const searched = await evaluate("(() => ({ cards: document.querySelectorAll('.card.tappable').length, text: document.querySelector('#content').innerText }))()");
 check('search_filters', searched.cards >= 1 && searched.cards < light.nav * 20 && !searched.text.includes('没有匹配的功能'), searched.cards);
 await evaluate("(() => { const i = document.querySelector('#search'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()");
+// 分类 + 快捷筛选联动与清除
+const filterFlow = await evaluate(`(async () => {
+  const wait = () => new Promise((r) => setTimeout(r, 60));
+  const all = document.querySelectorAll('.plugin-card').length;
+  const chip = Array.from(document.querySelectorAll('.filter-chip')).find((b) => b.dataset.section !== 'all');
+  if (!chip) return { ok: false, reason: 'no section chip' };
+  const clone = chip.cloneNode(true); clone.querySelectorAll('.filter-count').forEach((e) => e.remove()); const label = clone.textContent.trim();
+  chip.click(); await wait();
+  const sectionCards = document.querySelectorAll('.plugin-card').length;
+  const sectionLabels = Array.from(document.querySelectorAll('.plugin-card .section-chip')).map((e) => e.textContent.trim());
+  const clear = document.querySelector('[data-action="clear-filters"]');
+  if (clear) clear.click();
+  await wait();
+  const restored = document.querySelectorAll('.plugin-card').length;
+  const quick = document.querySelector('[data-action="quick-filter"][data-quick="panels"]');
+  if (quick) quick.click();
+  await wait();
+  const panelCards = document.querySelectorAll('.plugin-card').length;
+  const clear2 = document.querySelector('[data-action="clear-filters"]');
+  if (clear2) clear2.click();
+  await wait();
+  return { ok: all >= 3 && sectionCards > 0 && sectionCards < all && sectionLabels.every((x) => x === label) && restored === all && !!quick && panelCards >= 1 && panelCards <= all && document.querySelectorAll('.plugin-card').length === all, all, sectionCards, label, sectionLabels, restored, panelCards };
+})()`);
+check('installed_filter_flow', filterFlow.ok, filterFlow);
 await navigate(base + sep + 'theme=light&tab=recovery', 1500);
 const rec = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, reconcileAll: document.querySelectorAll('[data-action=\"reconcile-all\"]').length, headings: Array.from(document.querySelectorAll('.section-head h2')).map((e) => e.textContent), badge: !!document.querySelector('#badge-unresolved') }))()");
 check('recovery_page', rec.text.includes('故障与退避') && rec.text.includes('最近日志') && rec.headings.includes('回执对账') && rec.headings.includes('定时任务') && rec.reconcileAll >= 1, rec.headings);
@@ -137,8 +164,8 @@ const drawerClosed = await evaluate("document.querySelector('#nav-drawer').hidde
 check('drawer_escape_closes', drawerClosed, drawerClosed);
 // config center
 await navigate(base + sep + 'theme=light&tab=config', 1200);
-const configPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, edit: document.querySelectorAll('[data-action=\"open-plugin-config\"]').length }))()");
-check('config_page', configPage.text.includes('全部插件配置') && configPage.edit >= 1 && configPage.overflow <= 1, { edit: configPage.edit, overflow: configPage.overflow });
+const configPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, edit: document.querySelectorAll('[data-action=\"open-plugin-config\"]').length, filterChips: document.querySelectorAll('.filter-panel .filter-chip').length, quickChips: document.querySelectorAll('.filter-panel .quick-chip').length }))()");
+check('config_page', configPage.text.includes('全部插件配置') && configPage.edit >= 1 && configPage.overflow <= 1 && configPage.filterChips >= 2 && configPage.quickChips >= 3, { edit: configPage.edit, overflow: configPage.overflow, filterChips: configPage.filterChips, quickChips: configPage.quickChips });
 // settings page and tabs
 await navigate(base + sep + 'theme=light&tab=settings', 1500);
 const settingsPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, tabs: document.querySelectorAll('.settings-tab').length, inputs: document.querySelectorAll('#content [data-sf], #content [data-sf-check]').length, save: document.querySelectorAll('[data-action=\"save-settings\"]').length }))()");

@@ -1,5 +1,22 @@
 # 更新记录
 
+## 3.5.1
+
+**控制台石墨原色与顺手度升级、PWA 图标集补齐、可更新数误报根治；GLES 排序速查标注待出库；README 瘦身对齐 V3 命令。**
+
+- 可更新数误报（宿主 `update.rs` + 前端 + CLI）：
+  - 根因：TUF `catalog.json` 累积历史目标（28 个插件 × 历史版本 × 4 平台）；`update::catalog` 原样返回全部目标，前端 `newer()` 与 `scripts/v3/acumen status` 只逐段比数字，把 3.x（epoch 0）旧目标当成比 1.0.0/1.1.0（epoch 1）更新，并把其他平台与旧版都计数。
+  - 宿主 `update::converge_entries`：按当前平台（`check_platform_req`）、协议区间、`min_host`、更新通道筛选，再按 `(version_epoch, semver)` 为每个包 id 取最高版本；`update catalog` 与 `/api/state.catalog` 只给收敛结果，`update catalog --all` 与 `catalog_history` 保留全量历史。
+  - `/api/state` 插件对象补 `version_epoch`；前端 `newerEntry` 与 CLI 状态按 epoch 优先比较；目标元数据补 `section/rank/panel_count`。`tests/v3_update.py` 扩至 13/13（多平台收敛、--all 历史、epoch 优先、渠道/协议/min_host/平台过滤、v12 样式旧 3.x 不覆盖 1.x）。
+- 控制台石墨主题与筛选（`res/console-v2`）：
+  - `tokens.css` 从紫色 Fidelity 换为石墨原色：中性冷灰表面 + 冷灰蓝主色（浅色主色 #3D5A6C、表面 #F7F8F9；深色主色 #A6C8DC、表面 #101416），保留深浅色、高对比度与减少动效；body 去掉径向渐变，骨架屏去掉 shimmer，更新页 `hero-card` 改为安静的石墨表面卡（去掉紫色渐变/高光/白字）。
+  - 已安装页补全分类筛选（manifest section：AI / 消息 / 媒体 / 群管 / 订阅 / 系统 / 数据）与快捷筛选（配置错误 / 已停用 / 有面板 / 可更新）及默认·名称·问题优先·最近安装排序；可获取页（未安装 / 可更新 / 有面板 / 按名称·体积）与全部插件配置页（配置错误 / 可配置 / 已停用 / 有面板 / 配置项多优先）复用同一筛选条与排序控件；卡片展示分类标签，已安装卡片可直接进「配置」或业务面板，搜索/筛选可一键清除。
+  - UI 审计扩至 39 项（石墨平铺表面与主色、更新页静默 hero、已安装/可获取/配置筛选条、筛选联动与清除），交互 e2e 11/11、稳定性 13/13、回执 5/5、图库 7/7、OAI 6/6、插件生命周期 10/10；v3_console 108/108。
+- PWA 图标：按站内「环抱一粒光」品牌标记生成石墨底冷灰蓝开放环 + 暖白圆心图标：`icon.svg`、192/512 PNG、maskable 192/512（全出血 + 安全区）、apple-touch-icon 180；`manifest.webmanifest` 名称改「知微 Acumen」、主题/背景色 #F7F8F9、`purpose` 分离不混用；`index.html` 深浅 theme-color 与图标链接、apple-touch 元信息；宿主 `/icon-*.png` 以 image/png 提供。测试校验清单字段、六个图标响应与 MIME。
+- GLES 统计卡片待出库标注（gles 1.0.2、远天 17.2.3）：`Card` 解析顶层 `pending` 与扩展后的 `ranges[].pending` / `suppliers[].pending`；排序速查区域在有待出库单时显示黄色 warning-container 提示条（警示图标 + 左侧警示条 +「待出库 N 板 · 尚未排完」），部位与供应商行标待出库板数；0 时保持安静，无区间但有未排完单时仍显示速查提示。站点 `summary_state` 按当前视图待出库单（`pending_head`）统计部位/供应商拆分，筛选与夜班隔离同口径；Python 135 项与 GLES 单测 53 项通过。
+- README 瘦身为面向使用者的入口：一句话定位、按用户视角的能力概览与文档链接、常用 V3 `acumen` 命令与 9 个快捷指令，`acumen2` 仅列为宿主/开发命令，不再堆叠测试清单与内部实现。
+- 版本：宿主 3.5.1、控制台资源 3.5.1、gles 1.0.2（epoch 1），其余 27 个插件保持原版本；一键安装与 V1→V3 一键升级继续推迟。
+
 ## 3.5.0
 
 **Web 控制台与 OAI 房间能力补齐：欢迎配图图库/photoEditor（相册上传、缩略图、内容哈希去重、图库选择、预览与移除）、AI 房间与收件箱业务页（分区、建房/改房/历史/清空/删除、收件箱清理）、OAI 工作区文件工具沙箱（仅 full 档且配置 admins 的号主可用，工作区隔离、拒绝越界与符号链接）。修复 OAI 面板前端未解包 data 导致供应商/房间数据一直为空。**

@@ -1,1 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="124" fill="#65558F"/><circle cx="256" cy="256" r="150" fill="none" stroke="#EADDFF" stroke-width="34" stroke-dasharray="740 202" stroke-linecap="round"/><circle cx="256" cy="256" r="52" fill="#FFFFFF"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFEBC2" stop-opacity=".30"/>
+      <stop offset="60%" stop-color="#FFEBC2" stop-opacity=".08"/>
+      <stop offset="100%" stop-color="#FFEBC2" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#1E262B"/>
+  <rect x="12" y="12" width="488" height="488" rx="102" fill="none" stroke="#303C44" stroke-width="4"/>
+  <circle cx="256" cy="256" r="146" fill="none" stroke="#A8CCE0" stroke-width="36" stroke-linecap="round" stroke-dasharray="697 220.35" transform="rotate(-76 256 256)"/>
+  <circle cx="256" cy="256" r="78" fill="url(#halo)"/>
+  <circle cx="256" cy="256" r="44" fill="#FFF4DD"/>
+</svg>

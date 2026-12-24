@@ -109,7 +109,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-gles"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -153,7 +153,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -255,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-mock-satori"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-probe"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-video-links"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "url",
 ]

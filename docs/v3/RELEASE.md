@@ -38,7 +38,7 @@
 ## 控制台资源
 
 改 `res/console-v2` 时单独发布控制台资源（独立签名 bundle 与版本目录）：
-`python3 scripts/v3/build_matrix.py ...` 会生成 `console-assets/`（版本取 `docs/v3/release-meta.json`）；上传到 `/var/www/bot-updates/acumen-v3/console/<版本>/` 只新增该版本目录，旧版本保留；生产安装用 `acumen2 assets install --dir <console-assets> --root ~/dev/acumen3`。
+`python3 scripts/v3/build_matrix.py ...` 会生成 `console-assets/`（版本取 `docs/v3/release-meta.json`）；上传到 `/var/www/bot-updates/acumen-v3/console/<版本>/` 只新增该版本目录，旧版本保留；生产安装用 `acumen2 assets install --src <console-assets> --root ~/dev/acumen3`（兼容 `--dir`）。
 
 ## 回退
 

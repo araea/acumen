@@ -62,12 +62,16 @@ def main():
     ac2("update", "settings", "--root", root, "--repo", repo.as_uri())
     chk = json.loads(ac2("update", "check", "--root", root).stdout)
     cat_pairs = sorted((e["id"], e["version"], (e.get("platform") or {}).get("os")) for e in chk.get("report", {}).get("packages", []) if e.get("id") == "echo") if isinstance(chk.get("report"), dict) else []
+    # 宿主目录按当前平台/协议/渠道/min_host 收敛：只留 Android 这一条，历史全量仍可 --all 查看
     cat = json.loads(ac2("update", "catalog", "--root", root).stdout)
     echo_entries = [e for e in cat if e.get("id") == "echo"]
-    ok("update.catalog_lists_both_platforms", len(echo_entries) == 2 and {e["platform"]["os"] for e in echo_entries} == {"android", "linux"}, [(e.get("version"), e.get("platform")) for e in echo_entries])
+    ok("update.catalog_converges_to_host_platform", len(echo_entries) == 1 and echo_entries[0]["version"] == "3.0.0" and echo_entries[0]["platform"]["os"] == "android", [(e.get("version"), e.get("platform")) for e in echo_entries])
+    cat_all = json.loads(ac2("update", "catalog", "--root", root, "--all").stdout)
+    echo_all = [e for e in cat_all if e.get("id") == "echo"]
+    ok("update.catalog_history_has_all_platforms", len(echo_all) == 2 and {e["platform"]["os"] for e in echo_all} == {"android", "linux"}, [(e.get("version"), e.get("platform")) for e in echo_all])
     ap = json.loads(ac2("update", "apply", "--root", root, "--id", "echo", "--accept-major").stdout)
     report = ap.get("report", ap)
-    ok("update.platform_filtered_apply", len(report.get("applied", [])) == 1 and report["applied"][0]["version"] == "3.0.0" and any(s.get("reason") == "platform_mismatch" for s in report.get("skipped", [])), report)
+    ok("update.platform_filtered_apply", len(report.get("applied", [])) == 1 and report["applied"][0]["version"] == "3.0.0", report)
     lst = json.loads(ac2("list", "--root", root).stdout)
     ok("update.applied_android_package", lst["packages"][0]["version"] == "3.0.0")
     # 旧 2.1.1 宿主保护：直接安装 3.0 协议 2 包被拒
@@ -121,7 +125,38 @@ def main():
     future = dict(src_manifest); future["version"] = "3.0.1"; future["protocol"] = {"min": 1, "max": 1}
     future_manifest = WORK / "echo-301.json"; future_manifest.write_text(json.dumps(future, ensure_ascii=False))
     pkg_future = WORK / "echo-301.apkg"; ac2("pack", "--manifest", future_manifest, "--binary", BIN / "acumen-echo", "--out", pkg_future)
-    # 直接改 TUF targets 元数据不合适；用 repo_publish 默认 min_host 为空，跳过此子项（min_host 逻辑由协议2包携带并在旧宿主测试覆盖）
+    # 合成目录回归：epoch 优先于 semver、每 id 取最新兼容版本、跨平台/渠道/协议/min_host 不计数
+    def synth(id, version, epoch=0, os="android", arch="aarch64", abi="termux", channel="stable", proto=(1, 1), min_host=None, section="system"):
+        return {
+            "id": id, "version": version, "version_epoch": epoch, "display_name": id, "summary": "", "tagline": "",
+            "section": section, "rank": 50, "panel_count": 0, "features": [], "permissions": [], "requires": [],
+            "channel": channel, "config_version": 1, "state_schema": 1, "min_host": min_host,
+            "platform": {"os": os, "arch": arch, "abi": abi, "min_api": 24, "page_sizes": [4096, 16384], "dynamic_libs": []},
+            "protocol": {"min": proto[0], "max": proto[1]}, "size": 1, "sha256": "a" * 64,
+            "filename": f"{id}-{version}.apkg", "target": f"{id}-{version}.apkg",
+        }
+    synthetic = [
+        synth("echo", "9.9.9", epoch=0),
+        synth("echo", "1.0.0", epoch=1),
+        synth("echo", "1.0.2", epoch=1),
+        synth("echo", "1.0.3", epoch=1, os="linux", arch="x86_64", abi="native"),
+        synth("echo", "1.0.4", epoch=1, channel="beta"),
+        synth("echo", "1.0.5", epoch=1, proto=(99, 100)),
+        synth("echo", "1.0.6", epoch=1, min_host="99.0.0"),
+        synth("oai", "3.5.0", epoch=0, section="ai"),
+        synth("oai", "1.1.0", epoch=1, section="ai"),
+        synth("gles", "1.0.0", epoch=1, section="chat"),
+        synth("gles", "1.0.1", epoch=1, section="chat"),
+        synth("ai_news", "3.4.1", epoch=0, section="feed"),
+        synth("ai_news", "1.1.0", epoch=1, section="feed"),
+    ]
+    (root / "state" / "catalog.json").write_text(json.dumps({"packages": synthetic}, ensure_ascii=False))
+    conv = json.loads(ac2("update", "catalog", "--root", root).stdout)
+    pairs = sorted((e["id"], e["version"], e.get("version_epoch")) for e in conv)
+    ok("update.catalog_epoch_aware_latest_per_id", pairs == [("ai_news", "1.1.0", 1), ("echo", "1.0.2", 1), ("gles", "1.0.1", 1), ("oai", "1.1.0", 1)], pairs)
+    ok("update.catalog_filters_platform_channel_protocol_min_host", all(not (e.get("platform") or {}).get("os") == "linux" for e in conv) and all(e["id"] != "echo" or e["version"] in ("1.0.0", "1.0.2") for e in conv), pairs)
+    hist = json.loads(ac2("update", "catalog", "--root", root, "--all").stdout)
+    ok("update.catalog_history_keeps_everything", len(hist) == len(synthetic), len(hist))
     (ROOT / "docs/v3/update-results.json").write_text(json.dumps({"results": RESULTS}, ensure_ascii=False, indent=2))
 
 

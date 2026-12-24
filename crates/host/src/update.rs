@@ -158,6 +158,9 @@ fn targets_entries(targets_signed: &Value) -> Vec<Value> {
             "display_name": custom.get("display_name").and_then(Value::as_str).unwrap_or(""),
             "summary": custom.get("summary").and_then(Value::as_str).unwrap_or(""),
             "tagline": custom.get("tagline").and_then(Value::as_str).unwrap_or(""),
+            "section": custom.get("section").and_then(Value::as_str).unwrap_or(""),
+            "rank": custom.get("rank").and_then(Value::as_u64).unwrap_or(50),
+            "panel_count": custom.get("panel_count").and_then(Value::as_u64).unwrap_or(0),
             "features": custom.get("features").cloned().unwrap_or(json!([])),
             "permissions": custom.get("permissions").cloned().unwrap_or(json!([])),
             "requires": custom.get("requires").cloned().unwrap_or(json!([])),
@@ -271,6 +274,7 @@ pub async fn refresh(app: &App) -> Result<Value, String> {
         return Err(format!("targets rollback refused: {tgt_ver} < {}", tstate.targets_version));
     }
     let entries = targets_entries(&targets_signed);
+    let visible = converge_entries(entries.clone(), &app.config.read().unwrap().update.channel, &host_version());
     let dir = tuf_dir(app);
     let _ = std::fs::create_dir_all(&dir);
     let root_ver = root_signed.get("version").and_then(Value::as_u64).unwrap_or(1);
@@ -295,11 +299,12 @@ pub async fn refresh(app: &App) -> Result<Value, String> {
         "timestamp_version": tstate.timestamp_version,
         "snapshot_version": tstate.snapshot_version,
         "targets_version": tstate.targets_version,
-        "packages": entries,
+        "packages": visible,
+        "history_count": entries.len(),
     }))
 }
 
-pub fn catalog(app: &App) -> Result<Vec<Value>, String> {
+fn catalog_all(app: &App) -> Result<Vec<Value>, String> {
     let path = app.instance.state_dir().join("catalog.json");
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -307,6 +312,84 @@ pub fn catalog(app: &App) -> Result<Vec<Value>, String> {
     };
     let value: Value = serde_json::from_str(&text).map_err(|e| format!("parse catalog: {e}"))?;
     Ok(value.get("packages").and_then(Value::as_array).cloned().unwrap_or_default())
+}
+
+fn host_version() -> Semver {
+    Semver::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Semver { major: 3, minor: 0, patch: 0 })
+}
+
+fn entry_platform_compatible(entry: &Value) -> bool {
+    match entry.get("platform").filter(|v| !v.is_null()) {
+        Some(platform) => serde_json::from_value::<acumen_proto::PlatformReq>(platform.clone())
+            .map(|req| crate::pkg::check_platform_req(&req).is_ok())
+            .unwrap_or(false),
+        None => true,
+    }
+}
+
+fn entry_protocol_compatible(entry: &Value) -> bool {
+    match entry.get("protocol").filter(|v| !v.is_null()) {
+        Some(protocol) => {
+            let pmin = protocol.get("min").and_then(Value::as_u64).unwrap_or(1) as u32;
+            let pmax = protocol.get("max").and_then(Value::as_u64).unwrap_or(1) as u32;
+            !(pmax < acumen_proto::PROTOCOL_MIN || pmin > acumen_proto::PROTOCOL_MAX)
+        }
+        None => true,
+    }
+}
+
+fn entry_min_host_compatible(entry: &Value, host: &Semver) -> bool {
+    let Some(min_host) = entry.get("min_host").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    Semver::parse(min_host).is_none_or(|need| host >= &need)
+}
+
+fn entry_epoch_version(entry: &Value) -> (u64, Semver) {
+    let epoch = entry.get("version_epoch").and_then(Value::as_u64).unwrap_or(0);
+    let semver = Semver::parse(entry.get("version").and_then(Value::as_str).unwrap_or("0"))
+        .unwrap_or(Semver { major: 0, minor: 0, patch: 0 });
+    (epoch, semver)
+}
+
+/// 把 TUF targets 的原始条目收敛成当前宿主可见的最新目录：
+/// 只保留兼容当前平台 / 协议 / min_host / 通道的条目，并按
+/// `(version_epoch, semver)` 为每个包 id 取最高版本。历史全量仍可从
+/// `catalog.json` 或 `update catalog --all` 读取。
+pub fn converge_entries(entries: Vec<Value>, channel: &str, host: &Semver) -> Vec<Value> {
+    let mut latest: std::collections::BTreeMap<String, ((u64, Semver), Value)> = std::collections::BTreeMap::new();
+    for entry in entries {
+        let entry_channel = entry.get("channel").and_then(Value::as_str).unwrap_or("stable");
+        if entry_channel != channel {
+            continue;
+        }
+        if !entry_platform_compatible(&entry) || !entry_protocol_compatible(&entry) || !entry_min_host_compatible(&entry, host) {
+            continue;
+        }
+        let id = entry.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        if id.is_empty() {
+            continue;
+        }
+        let key = entry_epoch_version(&entry);
+        match latest.get(&id) {
+            Some((current, _)) if *current >= key => {}
+            _ => { latest.insert(id, (key, entry)); }
+        }
+    }
+    latest.into_values().map(|(_, entry)| entry).collect()
+}
+
+pub fn catalog(app: &App) -> Result<Vec<Value>, String> {
+    let raw = catalog_all(app)?;
+    if raw.is_empty() {
+        return Ok(Vec::new());
+    }
+    let channel = app.config.read().unwrap().update.channel.clone();
+    Ok(converge_entries(raw, &channel, &host_version()))
+}
+
+pub fn catalog_history(app: &App) -> Result<Vec<Value>, String> {
+    catalog_all(app)
 }
 
 pub fn in_window(start: &str, end: &str) -> bool {

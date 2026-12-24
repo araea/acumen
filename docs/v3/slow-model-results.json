@@ -1,31 +1,31 @@
 {
   "binary_dir": "/data/data/com.termux/files/home/dev/araea/acumen/target/debug",
-  "started_at": 1798067490.7811847,
+  "started_at": 1798070461.6872888,
   "idle_echo": {
     "n": 20,
-    "median_ms": 9.688,
-    "p95_ms": 22.851,
-    "p99_ms": 85.984,
-    "max_ms": 85.984,
-    "min_ms": 4.285
+    "median_ms": 4.602,
+    "p95_ms": 5.39,
+    "p99_ms": 34.336,
+    "max_ms": 34.336,
+    "min_ms": 3.133
   },
   "slow_same_group_echo": {
     "n": 16,
-    "median_ms": 8.432,
-    "p95_ms": 19.159,
-    "p99_ms": 19.234,
-    "max_ms": 19.234,
-    "min_ms": 6.33
+    "median_ms": 11.238,
+    "p95_ms": 16.783,
+    "p99_ms": 17.742,
+    "max_ms": 17.742,
+    "min_ms": 5.589
   },
   "slow_other_group_echo": {
     "n": 16,
-    "median_ms": 6.684,
-    "p95_ms": 19.231,
-    "p99_ms": 20.25,
-    "max_ms": 20.25,
-    "min_ms": 4.501
+    "median_ms": 7.992,
+    "p95_ms": 14.899,
+    "p99_ms": 18.457,
+    "max_ms": 18.457,
+    "min_ms": 3.798
   },
-  "slow_answer_elapsed_ms": 3062.6,
+  "slow_answer_elapsed_ms": 3064.5,
   "dispatch": {
     "jobs_submitted_total": 1,
     "jobs_done_total": 1,
@@ -56,7 +56,7 @@
     {
       "name": "jobs.echo_idle_median",
       "ok": true,
-      "detail": "median=9.69ms"
+      "detail": "median=4.60ms"
     },
     {
       "name": "jobs.slow_job_running",
@@ -71,12 +71,12 @@
     {
       "name": "jobs.slow_same_group_echo_median_lt_30ms",
       "ok": true,
-      "detail": "median=8.43ms p95=19.16ms"
+      "detail": "median=11.24ms p95=16.78ms"
     },
     {
       "name": "jobs.slow_other_group_echo_median_lt_30ms",
       "ok": true,
-      "detail": "median=6.68ms"
+      "detail": "median=7.99ms"
     },
     {
       "name": "jobs.cancel_job_running",
