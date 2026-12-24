@@ -26,6 +26,208 @@ pub fn is_image_model(model: &str, cfg: &OaiCfg) -> bool { keyword_match(model, 
 pub fn is_music_model(model: &str, cfg: &OaiCfg) -> bool { keyword_match(model, &cfg.music_models) }
 pub fn is_video_model(model: &str, cfg: &OaiCfg) -> bool { keyword_match(model, &cfg.video_models) }
 
+/// Midjourney 房间模型：支持 mj_relax_imagine / mj_fast_imagine / mj / midjourney / niji 等写法。
+pub fn is_mj_model(model: &str) -> bool {
+    let lower = model.trim().to_ascii_lowercase();
+    let base = lower.rsplit('/').next().unwrap_or(&lower).trim();
+    base == "mj" || base.starts_with("mj_") || base.starts_with("mj-")
+        || base.starts_with("midjourney") || base.starts_with("niji")
+}
+
+fn mj_mode_for(model: &str, cfg: &OaiCfg) -> String {
+    let lower = model.trim().to_ascii_lowercase();
+    let base = lower.rsplit('/').next().unwrap_or(&lower);
+    if base.contains("fast") { "fast".into() }
+    else if base.contains("turbo") { "turbo".into() }
+    else if base.contains("relax") { "relax".into() }
+    else {
+        let mode = cfg.mj_mode.trim().to_ascii_lowercase();
+        if matches!(mode.as_str(), "relax" | "fast" | "turbo") { mode } else { "relax".into() }
+    }
+}
+
+fn mj_root(endpoint_base: &str) -> String {
+    let base = endpoint_base.trim().trim_end_matches('/');
+    let base = base.strip_suffix("/v1").unwrap_or(base);
+    base.trim_end_matches('/').to_string()
+}
+
+fn mj_value_id(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+fn mj_task_from_value(value: &Value) -> Value {
+    for key in ["result", "data"] {
+        if let Some(inner) = value.get(key) {
+            if inner.get("status").is_some() || inner.get("progress").is_some() || inner.get("imageUrl").is_some() || inner.get("image_url").is_some() {
+                return inner.clone();
+            }
+        }
+    }
+    value.clone()
+}
+
+fn mj_code(value: &Value) -> i64 {
+    match value.get("code") {
+        Some(Value::Number(n)) => n.as_i64().unwrap_or(-1),
+        Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(-1),
+        _ => -1,
+    }
+}
+
+async fn translate_mj_prompt(ctx: &PluginContext, cfg: &OaiCfg, stored: &StoredConfig, prompt: &str) -> Result<String, String> {
+    let model = state::effective_default_model(cfg, stored);
+    if model.trim().is_empty() { return Err("未配置默认文本模型".into()); }
+    let params = json!({
+        "model": model,
+        "messages": [
+            { "role": "system", "content": "You translate Midjourney image prompts into concise natural English. Keep every Midjourney parameter/flag (such as --ar, --v, --style, --stylize, --niji, --relax, --fast) unchanged. Keep quoted text that should appear in the image as English words. Output only the translated prompt, no explanation." },
+            { "role": "user", "content": prompt }
+        ],
+        "thinking": "off",
+        "max_tokens": 800,
+        "timeout_ms": 60000
+    });
+    let value = state::complete(ctx, params).await?;
+    let text = value.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    if text.is_empty() { return Err("翻译模型没有返回文本".into()); }
+    if text.chars().count() > 2000 { return Err("翻译结果过长".into()); }
+    Ok(text)
+}
+
+pub async fn generate_mj(
+    ctx: &PluginContext, cfg: &OaiCfg, stored: &StoredConfig, model_spec: &str,
+    full_prompt: &str, reply_to: Option<&str>, job_id: &str,
+) -> Result<String, String> {
+    let endpoint = state::resolve_endpoint(ctx, cfg, stored, model_spec)?;
+    let root = mj_root(&endpoint.base);
+    if root.is_empty() { return Err("Midjourney 接口地址为空".into()); }
+    let mode = mj_mode_for(model_spec, cfg);
+    let raw_prompt = full_prompt.trim();
+    if raw_prompt.is_empty() { return Err("没说画什么，例如：画一只橘猫 --ar 16:9".into()); }
+    // apilio 的 Midjourney 上游拒绝非 ASCII 提示词（无效参数）；中文等先交给默认文本模型翻译成英文，保留 --ar/--style 等参数。
+    let translated;
+    let prompt = if raw_prompt.chars().any(|c| !c.is_ascii()) {
+        match translate_mj_prompt(ctx, cfg, stored, raw_prompt).await {
+            Ok(text) if !text.trim().is_empty() => {
+                ctx.log("info", &format!("Midjourney 提示词已自动翻译为英文（{} 字）", text.chars().count()));
+                translated = text.trim().to_string();
+                translated.as_str()
+            }
+            Ok(_) => return Err("Midjourney 提示词需英文，自动翻译结果为空".into()),
+            Err(error) => return Err(format!("Midjourney 提示词含非 ASCII 字符且自动翻译失败：{error}；请直接用英文提示词")),
+        }
+    } else { raw_prompt };
+    let model_base = model_spec.trim().to_ascii_lowercase();
+    let model_base = model_base.rsplit('/').next().unwrap_or(&model_base);
+    let is_niji = model_base.starts_with("niji");
+    let has_version = prompt.to_ascii_lowercase().split_whitespace().any(|w| w == "--v" || w == "--version" || w.starts_with("--v=") || w.starts_with("--version="));
+    let prompt_owned;
+    let prompt = if !is_niji && !has_version && !cfg.mj_version.trim().is_empty() {
+        prompt_owned = format!("{prompt} --v {}", cfg.mj_version.trim());
+        prompt_owned.as_str()
+    } else { prompt };
+    let submit_url = format!("{root}/mj-{mode}/mj/submit/imagine");
+    let body = json!({
+        "prompt": prompt,
+        "base64Array": [],
+        "notifyHook": "",
+        "state": "",
+        "botType": "MID_JOURNEY",
+    });
+    let (status, value, raw) = http_json(ctx, "POST", &submit_url, &endpoint.key, Some(&body), 60_000, 512 * 1024).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("Midjourney 提交失败（HTTP {status}）：{}", api_error(&value, &raw)));
+    }
+    let code = mj_code(&value);
+    let desc = value.get("description").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let task_id = value.get("result").and_then(mj_value_id);
+    if !(code == 1 || ((code == 21 || code == 22) && task_id.is_some())) {
+        return Err(format!("Midjourney 提交失败（code {code}）：{}", if desc.is_empty() { raw.chars().take(200).collect::<String>() } else { desc }));
+    }
+    let task_id = task_id.ok_or("Midjourney 提交成功但没返回任务 ID")?;
+    ctx.log("info", &format!("Midjourney 任务已提交：{task_id}（{mode}）"));
+
+    let deadline = cfg.media_timeout_seconds.clamp(60, 3600) * 1000;
+    let started = std::time::Instant::now();
+    let fetch_url = format!("{root}/mj-{mode}/mj/task/{task_id}/fetch");
+    let mut image_url = String::new();
+    let mut last_status = String::new();
+    loop {
+        if ctx.is_cancelled() { return Err("cancelled".into()); }
+        let (st, v, raw) = http_json(ctx, "GET", &fetch_url, &endpoint.key, None, 45_000, 1024 * 1024).await?;
+        if !(200..300).contains(&st) {
+            return Err(format!("Midjourney 查询失败（HTTP {st}）：{}", api_error(&v, &raw)));
+        }
+        let task = mj_task_from_value(&v);
+        let task_status = task.get("status").and_then(Value::as_str).unwrap_or("").trim().to_ascii_uppercase();
+        let progress = task.get("progress").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let candidate = task.get("imageUrl").or_else(|| task.get("image_url")).and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if task_status != last_status {
+            ctx.log("info", &format!("Midjourney {task_id}: {} {progress}", if task_status.is_empty() { "?" } else { &task_status }));
+            last_status = task_status.clone();
+        }
+        if task_status == "SUCCESS" || (progress == "100%" && !candidate.is_empty()) {
+            if candidate.is_empty() { return Err("Midjourney 任务完成但没有返回图片地址".into()); }
+            image_url = candidate;
+            break;
+        }
+        if task_status == "FAILURE" || task_status == "CANCEL" {
+            let reason = task.get("failReason").and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+                .or_else(|| v.get("description").and_then(Value::as_str).filter(|s| !s.trim().is_empty()))
+                .unwrap_or("Midjourney 任务失败");
+            return Err(format!("Midjourney 任务失败：{}", reason.trim()));
+        }
+        if task_status.is_empty() && mj_code(&v) != -1 && !(200..300).contains(&st) {
+            return Err(format!("Midjourney 查询失败：{}", api_error(&v, &raw)));
+        }
+        if started.elapsed().as_millis() as u64 >= deadline {
+            return Err(format!("Midjourney 任务等待超时（{task_id}，最后状态 {} {progress}）", if task_status.is_empty() { "未知" } else { &task_status }));
+        }
+        tokio::time::sleep(Duration::from_millis(poll_ms())).await;
+    }
+    if !(image_url.starts_with("http://") || image_url.starts_with("https://")) {
+        return Err("Midjourney 返回的图片地址不是 HTTP 链接".into());
+    }
+    let stamp = chrono::Utc::now().timestamp_millis();
+    let safe_id: String = job_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(32).collect();
+    let out_dir = ctx.data_dir().join("out/media");
+    std::fs::create_dir_all(&out_dir).map_err(|e| format!("建输出目录失败：{e}"))?;
+    let tmp_rel = format!("out/media/mj-{safe_id}-{stamp}.download");
+    let headers = json!({ "User-Agent": "Mozilla/5.0", "Referer": "https://www.midjourney.com/" });
+    let downloaded = ctx.http_download(&image_url, &tmp_rel, headers, 64 * 1024 * 1024).await
+        .map_err(|e| format!("Midjourney 图片下载失败：{}", e.message))?;
+    if downloaded.get("saved").and_then(Value::as_bool) != Some(true) {
+        let _ = std::fs::remove_file(ctx.data_dir().join(&tmp_rel));
+        return Err(format!("Midjourney 图片下载失败（HTTP {}）", downloaded.get("status").and_then(Value::as_u64).unwrap_or(0)));
+    }
+    let bytes = std::fs::read(ctx.data_dir().join(&tmp_rel)).map_err(|e| format!("读取 Midjourney 图片失败：{e}"))?;
+    let _ = std::fs::remove_file(ctx.data_dir().join(&tmp_rel));
+    if bytes.len() < 64 || bytes.len() > 64 * 1024 * 1024 { return Err("Midjourney 图片大小异常".into()); }
+    let (ext, mime) = detect_mime(&bytes);
+    let rel = format!("out/media/mj-{safe_id}-{stamp}.{ext}");
+    std::fs::write(ctx.data_dir().join(&rel), &bytes).map_err(|e| format!("保存 Midjourney 图片失败：{e}"))?;
+    let dims = image::load_from_memory(&bytes).ok().map(|img| (img.width(), img.height()));
+    let name = format!("Midjourney-{stamp}.{ext}");
+    let params = json!({
+        "path": rel, "name": name, "mime": mime, "image": true,
+        "reply_to": reply_to, "op_id": format!("job:{job_id}:mj:img"),
+    });
+    let send_result = ctx.call_timeout("send_file", params, 30_000).await;
+    let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+    match send_result {
+        Ok(_) => {}
+        Err(error) if error.code == "send_unknown" => return Ok(format!("[Midjourney] {prompt}")),
+        Err(error) => return Err(format!("Midjourney 图片发送失败：{}", error.message)),
+    }
+    let size_note = dims.map(|(w, h)| format!(" {w}×{h}")).unwrap_or_default();
+    Ok(format!("[Midjourney] {prompt}（{mode}{size_note}）"))
+}
+
 fn poll_ms() -> u64 {
     std::env::var("ACUMEN2_OAI_MEDIA_POLL_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|v| *v >= 50).unwrap_or(5000)
 }

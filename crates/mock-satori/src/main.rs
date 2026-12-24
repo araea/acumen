@@ -228,8 +228,15 @@ async fn v1_message_list(State(st): State<Arc<MockState>>, Json(body): Json<Valu
     Json(Value::Array(items))
 }
 
-async fn v1_upload_create(State(st): State<Arc<MockState>>, _body: Bytes) -> impl IntoResponse {
+async fn v1_upload_create(State(st): State<Arc<MockState>>, body: Bytes) -> impl IntoResponse {
     let seq = st.upload_seq.fetch_add(1, Ordering::Relaxed) + 1;
+    if let Ok(dir) = std::env::var("ACUMEN_MOCK_UPLOAD_DIR") {
+        let dir = dir.trim();
+        if !dir.is_empty() {
+            let _ = std::fs::create_dir_all(dir);
+            let _ = std::fs::write(std::path::Path::new(dir).join(format!("up-{seq}.bin")), &body);
+        }
+    }
     Json(json!({"file": format!("internal://mock/up-{seq}")}))
 }
 
@@ -453,6 +460,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/mock/state", get(mock_state))
         .route("/mock/reset", post(mock_reset))
         .route("/health", get(health))
+        .layer(axum::extract::DefaultBodyLimit::max(128 * 1024 * 1024))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     println!("mock-satori listening on {listen}");

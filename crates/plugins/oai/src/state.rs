@@ -192,6 +192,8 @@ pub struct OaiCfg {
     pub chat_max_searches: u32,
     pub chat_max_images: u32,
     pub image_models: Vec<String>,
+    pub mj_mode: String,
+    pub mj_version: String,
     pub music_models: Vec<String>,
     pub music_version: String,
     pub music_send: String,
@@ -224,7 +226,9 @@ impl Default for OaiCfg {
             chat_max_messages: 6,
             chat_max_searches: 3,
             chat_max_images: 2,
-            image_models: vec!["gpt-image", "dall-e", "flux", "seedream", "imagen", "gemini-2.5-flash-image", "qwen-image"].into_iter().map(str::to_string).collect(),
+            image_models: vec!["gpt-image-2.6", "gpt-image-2", "flux-2", "seedream-v5", "gemini-3.1-flash-image", "qwen-image-3.0"].into_iter().map(str::to_string).collect(),
+            mj_mode: "relax".into(),
+            mj_version: "8.2".into(),
             music_models: vec!["suno", "chirp", "musicgen"].into_iter().map(str::to_string).collect(),
             music_version: "chirp-v5".into(),
             music_send: "both".into(),
@@ -277,6 +281,14 @@ impl OaiCfg {
             v.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string).collect())
         };
         if let Some(items) = list("image_models") { if !items.is_empty() { cfg.image_models = items; } }
+        if let Some(s) = v.get("mj_mode").and_then(Value::as_str) {
+            let m = s.trim().to_ascii_lowercase();
+            if matches!(m.as_str(), "relax" | "fast" | "turbo") { cfg.mj_mode = m; }
+        }
+        if let Some(s) = v.get("mj_version").and_then(Value::as_str) {
+            let ver = s.trim();
+            if ver.chars().all(|c| c.is_ascii_digit() || c == '.') && ver.len() <= 8 { cfg.mj_version = ver.to_string(); }
+        }
         if let Some(items) = list("music_models") { if !items.is_empty() { cfg.music_models = items; } }
         if let Some(items) = list("video_models") { if !items.is_empty() { cfg.video_models = items; } }
         if let Some(s) = v.get("music_version").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { cfg.music_version = s.trim().to_string(); }

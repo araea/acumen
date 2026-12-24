@@ -1,6 +1,6 @@
 # OAI 房间、收件箱与 AI 能力
 
-更新：2026-12-24（宿主 3.5.2 / oai 1.2.0）。实现：crates/plugins/oai、crates/host/src/console.rs、res/console-v2/app.js。
+更新：2026-12-24（宿主 3.5.3 / oai 1.3.0）。实现：crates/plugins/oai、crates/host/src/console.rs、res/console-v2/app.js。
 
 ## 控制台页面
 
@@ -48,7 +48,17 @@
   - 音乐：Suno 提交 + 轮询，下载歌曲/封面，发送语音与音频文件，附曲目摘要（时长/版本/费用/歌词）。
   - 视频：视频任务提交到 OpenAI 兼容基址 endpoint.base + /video/generations（保留 /v1，1.2.1 修复去掉 /v1 落到站点 HTML 的问题）+ 轮询，下载后以视频气泡与群文件发送，附摘要。
 - 真实接口核验：DeepSeek ASR/TTS 在隔离实例用生产凭据验证成功（docs/v3/oai-real-results.json）；图像/音乐/视频请求路径到达 apilio 但因账号余额不足返回 403 预扣费失败（docs/v3/oai-media-real-results.json），未伪装成成功。
-- 配置项：`image_models / image_enabled / image_scale`、`music_models / music_version / music_send`、`video_models / video_seconds / video_send`、`media_timeout_seconds`。
+  - Midjourney（mj 模型）：见下节。
+- 默认 `image_models` 现为 `gpt-image-2.6 / gpt-image-2 / flux-2 / seedream-v5 / gemini-3.1-flash-image / qwen-image-3.0`；生产配置以 2026-12-24 实测可用的 `gpt-image-2 / gpt-image-1.5 / gpt-image-1` 开头并保留旧名。
+- 配置项：`image_models / image_enabled / image_scale`、`music_models / music_version / music_send`、`video_models / video_seconds / video_send`、`media_timeout_seconds / mj_mode / mj_version`。
+
+## Midjourney 绘画（oai 1.3.0）
+
+- 房间模型名含 `mj` / `mj_relax_imagine` / `mj_fast_imagine` / `midjourney` / `niji`（支持带供应商前缀如 `apilio/mj_relax_imagine`）时走 Midjourney：提交 `POST {root}/mj-{mode}/mj/submit/imagine`（body prompt/base64Array/notifyHook/state/botType），轮询 `GET {root}/mj-{mode}/mj/task/{id}/fetch`，成功后下载 PNG 到 `data/oai/out/media` 并以图片气泡发群，附一行 `[Midjourney] 提示词（模式 尺寸）`；失败/超时回一句原因，不伪造结果。
+- 版本与成本：`mj_mode` 支持 `relax`（默认，约 0.08/次）/ `fast` / `turbo`；模型名中的 fast/turbo/relax 优先。`mj_version` 默认 `8.2`，提示词未写 `--v`/`--version` 且非 niji 时自动附加 `--v 8.2`；留空则用供应商默认。
+- 2026-12-24 模型现场：Midjourney 官方默认 V9（2026-12-09 起），但 apilio 上游当前最高可用 V8.2——`--v 9` 被拒（参数的值无效 --version: 9），不指定版本时供应商默认补过时的 `--v 7`，故插件默认显式 8.2。
+- 提示词：apilio 上游拒绝含中文/非 ASCII 或复杂引号的提示词（FAILURE 无效参数，失败任务不计费）。插件检测到非 ASCII 字符时先用默认文本模型翻译成英文（保留 `--ar`/`--style`/`--niji` 等参数），翻译失败直接提示改用英文；纯英文提示词不翻译。
+- 实测（docs/v3/midjourney-real-results.json）：V7 默认、V8.2 直接提交与插件中文提示词端到端（`--ar 1:1` 自动翻译为英文并追加 `--v 8.2`）均 SUCCESS，产出 2048×2048 PNG 约 5.6–9 MB，端到端耗时约 129 秒，图片经 mock-satori 上传落盘校验；预览 `docs/v3/screenshots/midjourney-{real-test,v82-real,e2e-real}.jpg`。两次成功 V8.2 合计 usage 增量 16（约 8/次）。
 
 ## proot 沙箱终端
 
@@ -63,6 +73,6 @@
 
 ## 验收
 
-- tests/v3_oai_ext.py（12 项）：附件收件箱落盘与面板可见、图片视觉块、语音 ASR 转写、TTS 语音气泡、长回复卡片图、proot 沙箱执行与隐藏宿主文件、非管理员无终端、图像生成、Suno 音乐生成、视频生成。
+- tests/v3_oai_ext.py（13 项）：附件收件箱落盘与面板可见、图片视觉块、语音 ASR 转写、TTS 语音气泡、长回复卡片图、proot 沙箱执行与隐藏宿主文件、非管理员无终端、图像生成、Suno 音乐生成、视频生成、Midjourney（中文自动翻译 + V8.2 提交 + 轮询 + 图片发送）。
 - tests/v3_tools.py（13 项）：工作区文件工具端到端、路径逃逸拒绝、非管理员不可用、搜索/网页工具与限额。
 - tests/v3_plugins.py（238 项）：房间命令、历史、配置、供应商与既有插件全量回归。

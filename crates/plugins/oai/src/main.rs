@@ -699,16 +699,19 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
     let reply_to = payload.get("reply_to").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     let tools_level = job_str(payload, "tools").to_string();
     let trigger_text = payload.get("event_text").and_then(Value::as_str).unwrap_or(&current_user).to_string();
-    let is_image = media::is_image_model(&model, &cfg);
-    let is_music = !is_image && media::is_music_model(&model, &cfg);
-    let is_video = !is_image && !is_music && media::is_video_model(&model, &cfg);
-    if is_image || is_music || is_video {
+    let is_mj = media::is_mj_model(&model);
+    let is_image = !is_mj && media::is_image_model(&model, &cfg);
+    let is_music = !is_mj && !is_image && media::is_music_model(&model, &cfg);
+    let is_video = !is_mj && !is_image && !is_music && media::is_video_model(&model, &cfg);
+    if is_mj || is_image || is_music || is_video {
         let system_prompt = messages.as_array().and_then(|arr| arr.iter().find(|m| m.get("role").and_then(Value::as_str) == Some("system")))
             .and_then(|m| m.get("content")).and_then(Value::as_str).unwrap_or("").to_string();
         let mut full_prompt = String::new();
         if !system_prompt.trim().is_empty() { full_prompt.push_str(system_prompt.trim()); full_prompt.push_str("\n"); }
         full_prompt.push_str(&current_user);
-        let result = if is_image {
+        let result = if is_mj {
+            media::generate_mj(ctx, &cfg, &stored, &model, &full_prompt, reply_to.as_deref(), &job.id).await
+        } else if is_image {
             media::generate_image(ctx, &cfg, &stored, &model, &full_prompt, reply_to.as_deref(), &job.id).await
         } else if is_music {
             media::generate_music(ctx, &cfg, &stored, &model, &full_prompt, reply_to.as_deref(), &job.id).await
@@ -718,7 +721,7 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
         return match result {
             Ok(history_text) => {
                 if !temp_mode { save_assistant_history(ctx, &agent_name, private, &user_id, &job.id, regenerate, &history_text); }
-                Ok(json!({"media": if is_image { "image" } else if is_music { "music" } else { "video" }, "text_chars": history_text.chars().count()}))
+                Ok(json!({"media": if is_mj { "midjourney" } else if is_image { "image" } else if is_music { "music" } else { "video" }, "text_chars": history_text.chars().count()}))
             }
             Err(error) => {
                 if ctx.is_cancelled() { return Err(ProtoError::new("cancelled", "cancelled during media generation")); }
