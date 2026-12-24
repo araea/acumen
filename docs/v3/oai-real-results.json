@@ -1,0 +1,35 @@
+{
+  "results": [
+    {
+      "name": "oai_real.direct_deepseek_tts_wav",
+      "ok": true,
+      "detail": "{'status': 200, 'bytes': 138284}"
+    },
+    {
+      "name": "oai_real.room_created",
+      "ok": true,
+      "detail": "['已创建房间 语音房（模型：mock/mock-chat）']"
+    },
+    {
+      "name": "oai_real.plugin_asr_deepseek",
+      "ok": true,
+      "detail": "{'reply': 'ASR-SEEN', 'transcript_excerpt': '语音识别测试\\n[语音附件：voice.wav（已收进收件箱）]\\n[语音转写：智威语音测试，今天天气不错。]'}"
+    },
+    {
+      "name": "oai_real.plugin_tts_deepseek_audio_bubble",
+      "ok": true,
+      "detail": "{'text': 'TTS-REPLY', 'audio': '<audio src=\"internal://mock/up-1\" name=\"voice.mp3\"/>'}"
+    },
+    {
+      "name": "oai_real.no_plugin_warn_error",
+      "ok": true,
+      "detail": "1798077228 started worker 1 pid=17554 version=1.2.0 generation=1 reason=demand in 97 ms\n1798077230 job job-11fd26c709a772d4 done in 36 ms\n1798077232 job job-669a19e55600610f done in 1474 ms\n"
+    }
+  ],
+  "real_calls": {
+    "deepseek_direct_tts_fixture": 1,
+    "plugin_asr": 1,
+    "plugin_tts": 1
+  },
+  "voice_fixture": "知微语音测试，今天天气不错。"
+}

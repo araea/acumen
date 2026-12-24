@@ -1,8 +1,8 @@
 # 知微 Acumen 进展
 
-当前基线（2026-12-24）：线上 3.5.3 —— 宿主 3.5.3、控制台资源 3.5.3、ambient 1.1.0、song 1.1.0、autoreply 1.1.0、gles 1.0.3、oai 1.2.0、webshot 1.0.1、ai_news 1.1.0、其余 21 个插件 1.0.0（全部 epoch 1），TUF v15（275 目标）；28 个插件 20 个启用，双 Satori online+events_live，production `~/dev/acumen3`。3.5.3 补齐 ambient 复盘学习/风格学习/定时扫群/表情库/群管动作、song 多音源与登录 Cookie、autoreply 合并转发卡片与电商气泡、GLES 石墨触屏面板与 2000 页超大打印包/高并发，宿主修复后台任务跨插件服务调用；3.5.2 已补 OAI 1.2.0（附件收件箱、DeepSeek 语音转写/朗读、图片视觉、长回复卡片图、图像/音乐/视频生成、proot 沙箱终端）、webshot 行盒空隙避让与宿主大文件放宽；3.5.1 已含控制台石墨主题、筛选/PWA 图标、目录收敛与 GLES 待出库标注；最新证据见 `CHANGELOG.md`、`docs/v3/{release-3.5.3,production-3.5.3,production-3.5.3-gles-touch,AMBIENT,SONG,AUTOREPLY,CONSOLE,GLES,OAI,RELEASE}.md`。
+当前基线（2026-12-24）：线上 3.5.4 —— 宿主 3.5.3、控制台资源 3.5.3、oai 1.2.1、ambient 1.1.0、song 1.1.0、autoreply 1.1.0、gles 1.0.3、webshot 1.0.1、ai_news 1.1.0、其余 20 个插件 1.0.0（全部 epoch 1），TUF v16（276 目标）；28 个插件 20 个启用，双 Satori online+events_live，production `~/dev/acumen3`。3.5.4 修复 OAI 视频接口路径（保留 /v1）、修正生产 image_models 为可用 gpt-image-2 系列，并用真实 DeepSeek 凭据验证 ASR/TTS、真实 apilio 请求验证图像/音乐/视频路径到达（账号余额不足 403 预扣费，未生成成品）、真实群流量触发 ambient 风格学习与复盘落盘；3.5.3 补齐 ambient 复盘/学习/扫群/表情库/群管、song 多音源与登录、autoreply 合并转发卡片与电商气泡、GLES 石墨触屏与大包；证据见 `CHANGELOG.md`、`docs/v3/{release-3.5.4,production-3.5.4,oai-real-results,oai-media-real-results,production-3.5.3-ambient-real,production-3.5.3-gles-touch,production-3.5.3-device-limits,AMBIENT,SONG,AUTOREPLY,CONSOLE,GLES,OAI,OAI,RELEASE}.md`。
 
-仍缺（未验证/未补齐，不冒充完成）：真实 16KiB 页设备、息屏低电与整机重启长稳未实测；OAI 1.2.0 的 DeepSeek ASR/TTS、图像/音乐/视频生成以及 GLES 面板的独立打印 App 人工物理触控只在隔离 mock/CDP 移动触摸验证，未在线上触发真实第三方接口；一键全新安装与 V1→V3 一键升级按用户要求继续推迟。
+仍缺/未完成（如实记录）：真实 16KiB 页内核设备（本机内核为 4K 页、无模拟器）、息屏低电长时与整机重启长稳未实测（重启需用户确认；只读核验 keeper runit/唤醒锁/省电白名单在岗、电池 60% Doze ACTIVE）；apilio 账号余额 0.006320，图像/音乐/视频真实请求均因预扣费不足（需 0.06/0.50/1.20）返回 403，待充值后复测成品；ambient 表情库/扫群/群管未在真实群触发（未发测试消息；表情库真实图为 0，扫群默认关、群管白名单为空）；GLES 独立打印 App 人工物理触控未做（无隔离设备，不操作真机生产打印；已跑 App JVM 回归 62+18+SortGuides 与 GLES 面板移动 CDP 触摸 12/12）；一键全新安装与 V1→V3 一键升级按用户要求继续推迟。
 
 ---
 

@@ -1,0 +1,32 @@
+{
+  "verified_at": 1798078631,
+  "device": {
+    "kernel_release": "6.12.69-android16-6-gb1d12d482d76-ab16966461-4k",
+    "page_size_bytes": 4096,
+    "uptime": "2 days, 7:03",
+    "keeper_status": {
+      "runit": 1,
+      "wakelock": 1,
+      "battery_exempt": 1
+    },
+    "battery": {
+      "status": 3,
+      "level": 60,
+      "capacity_level": 3
+    },
+    "deviceidle_state": "ACTIVE / mLightState=ACTIVE",
+    "termux_whitelisted": true,
+    "emulator_available": false,
+    "adb_available": false
+  },
+  "verified": {
+    "android_termux_build_and_run": true,
+    "elf_16k_alignment_declared_in_doctor": true,
+    "keeper_wakelock_battery_exempt_active": true
+  },
+  "not_verified": {
+    "real_16k_page_kernel": "Current device kernel is 4k; no 16KiB-page device or emulator available in this environment. Only ELF 16KiB load alignment is verified by doctor/pack manifests, not a 16KiB kernel runtime.",
+    "screen_off_low_battery_soak": "Not run: would require turning off/locking the user's live phone and hours of low-power observation; read-only state only (battery 60%, Doze active, keeper wakelock/exempt on).",
+    "full_reboot_long_run": "Not run: reboot requires explicit user confirmation per operating rule; no reboot was performed. Keeper/runit configured and currently healthy at uptime 2d7h."
+  }
+}

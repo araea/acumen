@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "display_name": "AI 房间与模型接入",
   "summary": "多房间 AI 对话：可配置供应商接入、房间历史与模型/思考/提示词管理；向搭话插件提供统一模型调用服务",
   "tagline": "给群聊开几间 AI 房间",
@@ -403,6 +403,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.2.0：会话附件取回收件箱、DeepSeek 官方语音转写与朗读、图片视觉、长回复卡片图、图像/音乐/视频模型房间直接出成品、full 档管理员 proot 沙箱终端。",
+  "release_notes": "1.2.1：修复视频生成接口错误去掉 /v1 导致请求落到站点首页 HTML（改用 OpenAI 兼容 base 的 /v1/video/generations 与轮询路径）；其余同 1.2.0。",
   "version_epoch": 1
 }

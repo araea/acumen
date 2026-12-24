@@ -46,7 +46,8 @@
 - 房间绑定图像/音乐/视频模型时直接生成成品：
   - 图像：`/images/generations`，URL 或 base64 结果落 `data/oai/out/media` 并作为图片发送。
   - 音乐：Suno 提交 + 轮询，下载歌曲/封面，发送语音与音频文件，附曲目摘要（时长/版本/费用/歌词）。
-  - 视频：视频任务提交 + 轮询，下载后以视频气泡与群文件发送，附摘要。
+  - 视频：视频任务提交到 OpenAI 兼容基址 endpoint.base + /video/generations（保留 /v1，1.2.1 修复去掉 /v1 落到站点 HTML 的问题）+ 轮询，下载后以视频气泡与群文件发送，附摘要。
+- 真实接口核验：DeepSeek ASR/TTS 在隔离实例用生产凭据验证成功（docs/v3/oai-real-results.json）；图像/音乐/视频请求路径到达 apilio 但因账号余额不足返回 403 预扣费失败（docs/v3/oai-media-real-results.json），未伪装成成功。
 - 配置项：`image_models / image_enabled / image_scale`、`music_models / music_version / music_send`、`video_models / video_seconds / video_send`、`media_timeout_seconds`。
 
 ## proot 沙箱终端

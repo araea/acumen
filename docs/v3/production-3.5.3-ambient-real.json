@@ -1,0 +1,46 @@
+{
+  "verified_at": 1798078478,
+  "production": "~/dev/acumen3",
+  "real_traffic": true,
+  "sent_test_messages": false,
+  "evidence": {
+    "learn_job": {
+      "completed_at": 1798077328,
+      "log": "风格学习完成：g:175131947 共 2 条",
+      "learn_profile_updated_at": 1798077328,
+      "learn_profile_items": 2,
+      "note": "Production learning thresholds were temporarily lowered to min_messages=2 / interval=5 to let existing real group messages trigger the job; restored to min_messages=16 / interval=360 afterward."
+    },
+    "reflect_job": {
+      "completed_at": 1798077384,
+      "log": "复盘完成：g:175131947 事 2 / 梗 0 / 我 0 / 记 0",
+      "threads_count": 2,
+      "note": "Temporary reflect_min_fresh=8 / interval=10 let 8 real group messages trigger reflection; restored to 40 / 60 afterward."
+    },
+    "sticker_live": {
+      "count": 0,
+      "note": "No real image message arrived during the observation window; sticker collection/send remains verified in isolated tests only (did not send a test image to the real group)."
+    },
+    "scan_live": {
+      "enabled": false,
+      "note": "scan_enabled restored/kept false per production config; scan tick verified in isolated tests."
+    },
+    "management_live": {
+      "management_groups": [],
+      "note": "Auto moderation disabled unless group explicitly whitelisted; actions verified in isolated tests."
+    }
+  },
+  "restored_config": {
+    "learning": {
+      "enabled": true,
+      "idle_seconds": 90,
+      "interval_minutes": 360,
+      "min_messages": 16
+    },
+    "reflect_min_fresh": 40,
+    "reflect_interval_minutes": 60,
+    "scan_enabled": false,
+    "sticker_max": 120,
+    "management_groups": []
+  }
+}

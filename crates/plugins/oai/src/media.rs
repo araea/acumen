@@ -377,7 +377,8 @@ pub async fn generate_video(
     full_prompt: &str, reply_to: Option<&str>, job_id: &str,
 ) -> Result<String, String> {
     let endpoint = state::resolve_endpoint(ctx, cfg, stored, model_spec)?;
-    let base = api_base(&endpoint.base);
+    // 视频接口沿用 OpenAI 兼容基址（含 /v1）；去掉 /v1 会落到站点首页 HTML（apilio 实测）。
+    let base = endpoint.base.trim().trim_end_matches('/').to_string();
     let opts = parse_video_options(full_prompt, cfg.video_seconds);
     if opts.prompt.trim().is_empty() { return Err("没说拍什么，例如：视频 雪山日出延时".into()); }
     let seconds = opts.seconds.clone().unwrap_or_else(|| cfg.video_seconds.to_string());

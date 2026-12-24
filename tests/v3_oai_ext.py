@@ -85,7 +85,7 @@ class MockHandler(BaseHTTPRequestHandler):
             self._json(200, {"code": "success", "data": {"status": "SUCCESS", "progress": "100%", "cost": 0.5, "data": [{
                 "audio_url": f"http://127.0.0.1:{PORT}/media/song.wav", "image_url": "", "title": "测试之歌", "tags": "pop, folk",
                 "prompt": "[Verse]\n第一行歌词\n第二行歌词", "duration": 125, "major_model_version": "v5"}]}}); return
-        if self.path.startswith("/video/generations/vt1"):
+        if self.path.startswith("/v1/video/generations/vt1") or self.path.startswith("/video/generations/vt1"):
             self._json(200, {"data": {"status": "SUCCESS", "progress": "100%", "cost": 0.3, "data": {"video_url": f"http://127.0.0.1:{PORT}/media/video.mp4", "model": "veo3.1-fast", "seconds": "5"}}}); return
         self._json(404, {"error": "not found"})
 
@@ -106,7 +106,7 @@ class MockHandler(BaseHTTPRequestHandler):
             self._json(200, {"data": [{"url": f"http://127.0.0.1:{PORT}/media/out.png"}], "model": "gpt-image-2"}); return
         if self.path == "/suno/submit/music":
             self._json(200, {"code": "success", "data": "task1"}); return
-        if self.path == "/video/generations":
+        if self.path == "/v1/video/generations" or self.path == "/video/generations":
             self._json(200, {"task_id": "vt1", "seconds": "5"}); return
         if self.path == "/v1/chat/completions":
             try: body = json.loads(raw or b"{}")

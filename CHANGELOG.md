@@ -1,5 +1,17 @@
 # 更新记录
 
+## 3.5.4
+
+**OAI 1.2.1：修复视频生成接口路径（保留 /v1），并完成真实接口核验与生产模型清单修正。**
+
+- 根因：generate_video 用 api_base() 去掉 /v1 后再拼 /video/generations；实测 apilio 根路径返回 200 HTML 首页，正确路径是 /v1/video/generations（返回 JSON 业务错误/任务）。修复为使用 endpoint.base 原样拼接提交与轮询路径；tests/v3_oai_ext.py 12/12 回归（mock 同时兼容两路径）。
+- 生产配置修正：[plugins.oai] image_models 原为 gpt-image-2.5/2.6，apilio 返回无可用渠道并要求 gpt-image-2 / gpt-image-1.5 / gpt-image-1；已更新为可用模型并保留旧名兼容，热加载通过 config validate。
+- 真实接口核验（不向真实群发测试消息）：
+  - 隔离 OAI 实例使用生产 DeepSeek 凭据：直接 TTS 生成 WAV、插件 ASR 转写真实音频、插件 TTS 转出 MP3 语音气泡，3 次真实请求均成功且插件无 warn/error；证据 docs/v3/oai-real-results.json。
+  - 隔离 OAI 实例使用生产存储供应商（apilio）探测图像/音乐/视频：房间与请求路径均到达供应商，但账号余额 0.006320 低于预扣费（图像 0.06 / 音乐 0.50 / 视频 1.20），三类均返回 HTTP 403 insufficient_user_quota；视频路径修复后由 HTML 200 变为 JSON 403，证实路径正确；未成功生成成品，待充值后复测。证据 docs/v3/oai-media-real-results.json。
+  - 生产 ambient 真实群流量：临时把 learning.min_messages 降到 2、reflect_min_fresh 降到 8 让真实消息触发后台任务，完成后恢复原值；日志实测「风格学习完成」「复盘完成」，状态落盘 learn_profile 2 条、threads 2 条；未发送任何测试消息。证据 docs/v3/production-3.5.3-ambient-real.json。
+- 发布：仅 oai 1.2.1（epoch 1），宿主 3.5.3/控制台 3.5.3 与其余插件不变；TUF v16 增量上传；生产 ~/dev/acumen3 热装并核验健康、连接、无 warn/error。
+
 ## 3.5.3
 
 **ambient 1.1.0 补上复盘/学习/扫群/表情库/群管动作；song 1.1.0 多音源与登录 Cookie；autoreply 1.1.0 合并转发卡片与电商气泡；GLES 1.0.3 石墨触屏面板与超大打印包；宿主修复后台任务跨插件服务调用。**

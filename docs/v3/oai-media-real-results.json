@@ -1,0 +1,40 @@
+{
+  "verified_at": 1798078500,
+  "provider": "apilio (production stored provider base/key; no key recorded)",
+  "outcome": "request paths verified end-to-end from OAI plugin to provider; generation blocked by provider account balance",
+  "provider_balance": {
+    "remaining": 0.00632,
+    "required": {
+      "image": 0.06,
+      "music": 0.5,
+      "video": 1.2
+    }
+  },
+  "modes": {
+    "image": {
+      "room": "gpt-image-2 (also added gpt-image-2 / 1.5 / 1 to production image_models; old 2.5/2.6 names were rejected by provider as no channel)",
+      "room_created": true,
+      "request_reached": true,
+      "generated": false,
+      "provider_error": "HTTP 403 insufficient_user_quota: 预扣费额度失败, 剩余额度 0.006320, 需要 0.060000",
+      "conclusion": "image endpoint /v1/images/generations works; needs provider balance to verify output"
+    },
+    "music": {
+      "room": "suno",
+      "room_created": true,
+      "request_reached": true,
+      "generated": false,
+      "provider_error": "HTTP 403 insufficient_user_quota: 预扣费额度失败, 剩余额度 0.006320, 需要 0.500000",
+      "conclusion": "Suno submit path /suno/submit/music works; needs provider balance to verify output"
+    },
+    "video": {
+      "room": "veo3.1",
+      "room_created": true,
+      "request_reached": true,
+      "generated": false,
+      "provider_error": "HTTP 403 insufficient_user_quota: 预扣费额度失败, 剩余额度 0.006320, 需要 1.200000",
+      "bug_found_and_fixed": "Before fix OAI video used root /video/generations (200 HTML SPA); fixed in oai 1.2.1 to use endpoint.base (/v1/video/generations), confirmed 403 JSON quota response.",
+      "conclusion": "video submit path /v1/video/generations works; needs provider balance to verify output"
+    }
+  }
+}

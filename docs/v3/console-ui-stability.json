@@ -8,7 +8,7 @@
         "toast": "toast",
         "toastText": "",
         "warns": 0,
-        "status": "v3.5.1 · 1 在线",
+        "status": "v3.5.3 · 1 在线",
         "search": "",
         "title": "知微 · 3.5",
         "cards": 6,
@@ -26,14 +26,14 @@
     },
     "open_cards": {
       "ok": true,
-      "detail": "v3.5.1 · 1 在线"
+      "detail": "v3.5.3 · 1 在线"
     },
     "cookie_reauth_bare_origin": {
       "ok": true,
       "detail": {
         "toast": "toast",
         "cards": 6,
-        "status": "v3.5.1 · 1 在线",
+        "status": "v3.5.3 · 1 在线",
         "issue": false
       }
     },
@@ -60,7 +60,7 @@
         "y1": 500,
         "toast": "toast",
         "overflow": 0,
-        "text": "宿主 3.5.1 PID 19880 · 已运行 1 分钟 · 生产实例 刷新诊"
+        "text": "宿主 3.5.3 PID 19448 · 已运行 1 分钟 · 生产实例 刷新诊"
       }
     },
     "tab_logs_stable": {
@@ -86,7 +86,7 @@
         "y1": 500,
         "toast": "toast",
         "overflow": 0,
-        "text": "全部插件配置 5 个插件 · 128 个可编辑字段 · 含高级折叠与未建模键保留"
+        "text": "全部插件配置 5 个插件 · 134 个可编辑字段 · 含高级折叠与未建模键保留"
       }
     },
     "tab_ambient_stable": {

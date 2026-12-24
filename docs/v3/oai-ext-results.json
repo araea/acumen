@@ -8,7 +8,7 @@
     {
       "name": "oai_ext.attachment_visible_in_panel",
       "ok": true,
-      "detail": "[{'mtime': 1798076412, 'name': 'sample.png', 'size': 77}, {'mtime': 1798076412, 'name': 'note.txt', 'size': 17}]"
+      "detail": "[{'mtime': 1798078411, 'name': 'sample.png', 'size': 77}, {'mtime': 1798078411, 'name': 'note.txt', 'size': 17}]"
     },
     {
       "name": "oai_ext.vision_image_block_sent",
@@ -48,7 +48,7 @@
     {
       "name": "oai_ext.image_generation_sent",
       "ok": true,
-      "detail": "('<img src=\"internal://mock/up-2\" name=\"长房.jpg\"/>', [{'model': 'gpt-image-2', 'n': 1, 'prompt': '画一只猫', 'response_format': 'url'}], ['<img src=\"internal://mock/up-3\" name=\"画图-1798076415128-0.png\"/>'])"
+      "detail": "('<img src=\"internal://mock/up-2\" name=\"长房.jpg\"/>', [{'model': 'gpt-image-2', 'n': 1, 'prompt': '画一只猫', 'response_format': 'url'}], ['<img src=\"internal://mock/up-3\" name=\"画图-1798078414848-0.png\"/>'])"
     },
     {
       "name": "oai_ext.music_generation_sent",
