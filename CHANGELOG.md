@@ -1,5 +1,22 @@
 # 更新记录
 
+## 3.5.3
+
+**ambient 1.1.0 补上复盘/学习/扫群/表情库/群管动作；song 1.1.0 多音源与登录 Cookie；autoreply 1.1.0 合并转发卡片与电商气泡；GLES 1.0.3 石墨触屏面板与超大打印包；宿主修复后台任务跨插件服务调用。**
+
+- ambient 1.1.0（crates/plugins/ambient，新增 agent.rs）：
+  - 复盘学习：后台任务定期把最近群聊整理为「最近在聊的事 / 梗与约定 / 自己说过的话 / 群友印象」，写回状态并注入后续发言提示词；受 reflect_interval_minutes / reflect_min_fresh 限制，失败退避重试。
+  - 风格学习：learn_fresh 达到 min_messages 且空闲后后台归纳 [风格]/[口癖]/[接法] 画像，注入提示词；失败不阻塞回复。
+  - 定时扫群：schedule.tick 到期后提交后台 scan 任务重看近期群聊并按判定门槛补搭一句，仍受冷却、小时上限与高峰姿态限制。
+  - 表情库：群里图片自动经后台任务下载（仅认 PNG/JPEG/GIF/WebP，≤3 MB，LRU 淘汰到 sticker_max），提示词给出可用表情，回复中的 `[贴图]` / `[贴图:关键词]` 会补发对应图片；面板可列出与删除。
+  - 群管动作：仅 management_auto 且群在 management_groups 白名单内时，模型回复末尾的 JSON 动作可在额度内执行撤回/禁言/踢人（management_actions、management_daily、management_excluded 约束，只允许针对 30 分钟内最近消息/发言者，同日同目标不重复执行）。
+  - 宿主任务授权修正（services.rs）：服务调用把 job_id 传给提供方 worker 时不再要求 job.feature == 当前 worker.feature，后台任务里跨插件调用 oai 不再误报 job_expired。
+  - 控制台 ambient 面板展示复盘记忆、学习画像、群管记录与表情库；新增 sticker_delete 面板动作。tests/v3_ambient.py 扩至 16 项通过。
+- song 1.1.0：sources 可选 bilibili/netease 并保序尝试；网易云搜索 + outer/url 直链下载音频（校验大小与音频头），非音频/失败自动回退 B 站搜索取片；支持网易云歌曲直链与其它站点直链；bilibili_cookie / netease_cookie 可选登录 Cookie（搜索与下载随请求携带，不回显）；「点歌 登录」查看各音源登录状态。tests/v3_plugins 新增网易云直链/直链回退/B 站 Cookie/登录状态用例。
+- autoreply 1.1.0：合并转发改为真正一张 `<message forward>` 卡片（节点含 author/文本/表情/@/图片，失败回退逐条发送）；新增电商气泡 reply（`bubble` 字段：title/desc/price/shop/image/link），由宿主 CDP 按 520px 石墨 M3E 商品卡截图发送，失败回退文字版；新增 screenshot 权限。tests/v3_plugins 新增合并转发卡片与电商气泡图发送断言（247 项全过）。
+- GLES 1.0.3：推送台面板改为石墨原色素雅主题（亮 #F7F8F9/#3D5A6C、暗 #101416/#A6C8DC），去掉旧紫色；按钮/开关/标签/分段控件统一 ≥44px 触控目标、输入 16px 防聚焦缩放、viewport-fit=cover 与 safe-area 底部留白；新增 scripts/v3/ui_gles_touch.mjs 用 Chromium 移动端触摸事件做真机式冒烟。超大打印包上限提升到 2000 页 / 384 MB 输出 / 128 MB 输入合计（单份 96 MB），新增 2000 页合并单测；v3_gles 新增 170 单 ×5 份 = 850 页含速查打印包与 24 条状态指令并发测试，127/127 通过。
+- 版本：宿主 3.5.3、控制台资源 3.5.3、ambient 1.1.0、song 1.1.0、autoreply 1.1.0、gles 1.0.3（均为 epoch 1）；oai 1.2.0、webshot 1.0.1 及其余插件不变。
+
 ## 3.5.2
 
 **OAI 1.2.0 实战能力补齐：会话附件收件箱、视觉/语音（DeepSeek ASR/TTS）、长回复卡片图、图像/音乐/视频生成、proot 沙箱终端；整页截图按页面行盒空隙避让；超大文件上传/发送放宽。**

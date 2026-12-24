@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "ambient",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "display_name": "群聊搭话",
-  "summary": "让人格以群友身份长期待在群里：窗口记忆、判定打分后偶尔搭话，被点名或搭话指令直接回应；复用 oai 模型服务",
+  "summary": "让人格以群友身份长期待在群里：窗口记忆、判定打分后偶尔搭话、被点名或指令直接回应；含世界/心情、复盘学习、定时扫群、表情库与受控群管动作，复用 oai 模型服务",
   "tagline": "群里那个偶尔接话的人格",
   "section": "ai",
   "rank": 20,
@@ -24,7 +24,7 @@
       "prefix": true
     }
   ],
-  "help_text": "在配置的 groups 群里监听消息，攒进每群滚动窗口；群里安静后按 gate_model 打分，超过 score_threshold 才用 reply_model 以人格口吻接一句；@ 机器人、叫 preferred_name/aliases、或发搭话指令会跳过判定直接回应。受 cooldown_seconds 与 max_per_hour 限速。人格、档案、群规与语感文件放在插件数据目录（首次启动写入默认模板）。2.0 当前只迁了核心搭话：不包含 1.x 的世界模拟、情绪/身体、复盘学习、群管动作、语音/图片理解与定时主动扫群。",
+  "help_text": "在配置的 groups 群里监听消息，攒进每群滚动窗口；按 gate_model 打分，超过 score_threshold 才用 reply_model 以人格口吻接一句；@ 机器人、叫 preferred_name/aliases、或发搭话指令跳过判定直接回应，受 cooldown_seconds 与 max_per_hour 限速。人格、档案、群规与语感文件在插件数据目录（首次启动写入模板）。在沙盒世界里过日子（日程/精力/心情/天气，life_enabled + world）；定期复盘群聊并记下近况、梗与自己说过的话（reflect_enabled / reflect_interval_minutes / reflect_min_fresh，后台任务执行）；空闲时从群聊学习说话习惯（learning）；定时扫群（scan_enabled / scan_interval_seconds）补看热闹；看到图片自动收进表情库（sticker_max），回复里可贴一张；management_groups 白名单内且 management_auto 时，模型回复末尾可带一条 JSON 动作指令执行撤回/禁言/踢人（受 management_daily、management_actions、management_excluded 限制）。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -47,6 +47,11 @@
   "permissions": [
     "send_message",
     "message_read",
+    "send_file",
+    "network",
+    "group_action",
+    "recall_message",
+    "schedule",
     "service",
     "log"
   ],
@@ -233,7 +238,7 @@
       "kind": "table",
       "default": {},
       "advanced": true,
-      "description": "保留兼容；2.0 未实现"
+      "description": "高峰时段（swap 换便宜模型 / sleep 打盹 / pause 沉默）"
     },
     {
       "key": "learning",
@@ -241,7 +246,7 @@
       "kind": "table",
       "default": {},
       "advanced": true,
-      "description": "保留兼容；2.0 未实现"
+      "description": "空闲时从群聊归纳说话风格与口癖（enabled/min_messages/interval_minutes/idle_seconds/model）"
     },
     {
       "key": "management_auto",
@@ -730,6 +735,35 @@
       "default": true,
       "description": "开关",
       "advanced": true
+    },
+    {
+      "key": "scan_enabled",
+      "label": "定时扫群",
+      "kind": "bool",
+      "default": false,
+      "description": "定时回看最近群聊，有值得接的话时补搭一句（受冷却、小时上限与判定门槛约束）",
+      "advanced": true
+    },
+    {
+      "key": "scan_interval_seconds",
+      "label": "扫群间隔（秒）",
+      "kind": "int",
+      "default": 300,
+      "min": 5,
+      "max": 3600,
+      "description": "两次定时扫群的最短间隔",
+      "advanced": true
+    },
+    {
+      "key": "management_actions",
+      "label": "允许的群管动作",
+      "kind": "list",
+      "default": [
+        "recall",
+        "mute"
+      ],
+      "description": "白名单群内模型可用的管理动作：recall / mute / kick",
+      "advanced": true
     }
   ],
   "subscriptions": [
@@ -739,6 +773,14 @@
         "init"
       ],
       "priority": 50,
+      "filter": {}
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "schedule.tick"
+      ],
+      "priority": 20,
       "filter": {}
     },
     {
@@ -758,7 +800,7 @@
       "id": "ambient_console",
       "title": "角色与记录",
       "kind": "declarative",
-      "description": "在网页编辑人格 persona / 本体 self / 群规 rules / 语感 voice，查看世界状态与最近搭话记录",
+      "description": "在网页编辑人格 persona / 本体 self / 群规 rules / 语感 voice，查看世界状态、复盘记忆、风格学习画像、表情库、群管记录与最近搭话记录",
       "actions": [
         {
           "id": "refresh",
@@ -780,6 +822,13 @@
           "method": "reset",
           "confirm": "恢复模板",
           "dangerous": true
+        },
+        {
+          "id": "sticker_delete",
+          "label": "删除表情",
+          "method": "sticker_delete",
+          "confirm": "删除表情",
+          "dangerous": true
         }
       ]
     }
@@ -788,6 +837,6 @@
   "entry": "bin/acumen-ambient",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 群聊搭话迁移核心：每群窗口落盘、显式点名/称呼/指令直答、oai 服务判定与发言、冷却与小时限速、人格档案文件种子与旧数据读取；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）",
+  "release_notes": "1.1.0：复盘学习（群聊近况/梗/自己说过的话后台整理并注入提示）、风格学习（空闲时归纳说话习惯）、定时扫群（schedule.tick 回看近期消息）、表情库（图片自动收藏并在回复里按标记贴图）、群管动作（白名单群内模型按 JSON 指令执行撤回/禁言/踢人，受每日额度与排除名单限制）、面板展示记忆/表情/学习/动作记录",
   "version_epoch": 1
 }

@@ -19,6 +19,66 @@
       "name": "ambient.world_state_persisted",
       "ok": true,
       "detail": "{'world': {'energy': 72.0, 'mood': 66.0, 'last_tick': 1790560800, 'day': '2026-09-28', 'weather': '多云', 'temp_c': 16, 'spoke_today': 1, 'initialized': True}, 'has_world_prompt': True}"
+    },
+    {
+      "name": "ambient.reflect_memory_saved",
+      "ok": true,
+      "detail": "['中午吃了牛肉面']"
+    },
+    {
+      "name": "ambient.reflect_injected_into_prompt",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ambient.learning_profile_saved",
+      "ok": true,
+      "detail": "{'style': ['句子短'], 'expressions': ['好家伙'], 'replies': ['顺着吐槽'], 'updated_at': 1798076360}"
+    },
+    {
+      "name": "ambient.learning_injected_into_prompt",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ambient.sticker_saved",
+      "ok": true,
+      "detail": "['54fd77b23a21ac49.png']"
+    },
+    {
+      "name": "ambient.sticker_sent_with_reply",
+      "ok": true,
+      "detail": "['回答：好', '好嘞', '<img src=\"internal://mock/up-1\" name=\"cat.png\"/>']"
+    },
+    {
+      "name": "ambient.management_recall",
+      "ok": true,
+      "detail": "{'deleted': ['m-rec-1'], 'kicked': [], 'muted': []}"
+    },
+    {
+      "name": "ambient.management_mute",
+      "ok": true,
+      "detail": "{'deleted': ['m-rec-1'], 'kicked': [], 'muted': [{'duration': 900000, 'guild_id': 'g-amb', 'user_id': 'u2'}]}"
+    },
+    {
+      "name": "ambient.management_excluded_default_actions",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ambient.scan_tick_scheduled",
+      "ok": true,
+      "detail": "1798076365"
+    },
+    {
+      "name": "ambient.scan_job_ran_and_replied",
+      "ok": true,
+      "detail": "['<img src=\"internal://mock/up-1\" name=\"cat.png\"/>', '别刷了', '冷静一下', '冷静一下']"
+    },
+    {
+      "name": "ambient.panel_exposes_memory_stickers_learning",
+      "ok": true,
+      "detail": "{'stickers': 1, 'chats': 1}"
     }
   ]
 }

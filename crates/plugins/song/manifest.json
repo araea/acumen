@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "song",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "display_name": "点歌",
-  "summary": "B 站搜歌、挑一条最贴近的结果并由视频解析取片进群；引用视频消息可导出音频文件",
+  "summary": "多音源点歌（B 站 / 网易云，可直链、可带登录 Cookie）、挑一条最贴近的结果取片或下载音频进群；引用视频消息可导出音频文件",
   "tagline": "群里一句话点歌",
   "section": "media",
   "rank": 66,
@@ -34,7 +34,7 @@
       "prefix": true
     }
   ],
-  "help_text": "发「点歌 <歌名>」：插件匿名搜索 B 站视频，按时长上限过滤候选；配置了 llm_api_base 时让模型挑最贴近的一条，否则取相关度最高的。成品通过 video_parse 服务取片入群，不发送过程提示。引用一条视频消息发「导出音频」或「提取音频」，用 ffmpeg 抽成 m4a 音频文件发送；失败会在群里回复原因。",
+  "help_text": "发「点歌 <歌名或链接>」：按 sources 顺序搜索 B 站与网易云（网易云可直接下载成品音频，失败回退 B 站），按时长上限过滤候选；配置了 llm_api_base 时让模型挑最贴近的一条，否则取相关度最高的。可选配置 bilibili_cookie / netease_cookie 以登录账号提高命中率，发「点歌 登录」查看各音源登录状态（不回显 Cookie）。成品通过网易云直链或 video_parse 服务进群，不发送过程提示。引用一条视频消息发「导出音频」或「提取音频」，用 ffmpeg 抽成 m4a 音频文件发送；失败会在群里回复原因。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -131,6 +131,41 @@
       "description": "llm_api_base 的 Bearer 密钥"
     },
     {
+      "key": "sources",
+      "label": "音源顺序",
+      "kind": "list",
+      "default": ["bilibili", "netease"],
+      "description": "启用的音源与尝试顺序：bilibili、netease"
+    },
+    {
+      "key": "netease_api",
+      "label": "网易云搜索接口",
+      "kind": "string",
+      "default": "",
+      "description": "高级：网易云搜索接口，留空用官方地址 https://music.163.com/api/search/get/web"
+    },
+    {
+      "key": "netease_media_api",
+      "label": "网易云音频接口",
+      "kind": "string",
+      "default": "",
+      "description": "高级：网易云音频下载前缀或含 {id} 模板，留空用官方 outer/url?id="
+    },
+    {
+      "key": "bilibili_cookie",
+      "label": "B 站登录 Cookie",
+      "kind": "string",
+      "default": "",
+      "description": "可选：B 站登录 Cookie（如 SESSDATA=...），只存本机配置，不回显"
+    },
+    {
+      "key": "netease_cookie",
+      "label": "网易云登录 Cookie",
+      "kind": "string",
+      "default": "",
+      "description": "可选：网易云登录 Cookie（如 MUSIC_U=...），只存本机配置，不回显"
+    },
+    {
       "key": "search_api",
       "label": "搜索接口",
       "kind": "string",
@@ -162,6 +197,6 @@
   "entry": "bin/acumen-song",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "点歌服务取片跳过时长上限并复用 video_parse 链路",
+  "release_notes": "1.1.0：多音源点歌——网易云搜索并直连下载音频（非音频/失败自动回退 B 站取片）、B 站/网易云可选登录 Cookie、网易云与视频直链点歌；点歌 登录 查看音源与登录状态（不回显 Cookie）",
   "version_epoch": 1
 }

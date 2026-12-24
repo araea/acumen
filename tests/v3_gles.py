@@ -512,6 +512,7 @@ enabled = true
         code, html = http_req(f"http://127.0.0.1:{console_port}/api/plugins/gles/panel/gles_console/page?t={h.token}")
         html_text = html.decode("utf-8", "replace") if isinstance(html, bytes) else str(html)
         ok("panel.resource_page", code == 200 and "GLES 推送台" in html_text and "GLES_PANEL_MARKER" not in html_text and len(html_text) > 10000, (code, len(html_text)))
+        ok("panel.resource_graphite_touch", all(x in html_text for x in ["--primary:#3d5a6c", "--bg:#f7f8f9", "viewport-fit=cover", "touch-action:manipulation", "min-height:48px", "env(safe-area-inset-bottom"]), "graphite tokens + touch ergonomics")
         code, ret = h.panel("save", {"config": {"site_url": site_base + "/", "period_times": ["19:06"], "subscriptions": []}})
         ok("panel.save_rejects_bad_period", code == 200 and not ret.get("result", {}).get("ok") and "07:00" in ret.get("result", {}).get("error", ""), ret)
         code, ret = h.panel("save", {"config": {"site_url": site_base + "/", "print_copies": 9, "subscriptions": []}})
@@ -1113,6 +1114,65 @@ enabled = true
         audit = h.api("/api/audit")[1]
         audit_text = json.dumps(audit, ensure_ascii=False)
         ok("panel.actions_audited", "panel:gles_console:preview" in audit_text and "panel:gles_console:poll_now" in audit_text, audit_text[:200])
+
+        # 3.15d 超大打印包（170 单 × 5 份 = 850 页 + 速查）与高并发指令
+        h.write_state({})
+        with SITE["lock"]:
+            SITE["inbox"] = {"events": [], "pending": [], "handoff": None}
+            SITE["etag"] = None
+        cfg_big = push_cfg({"subscriptions": [{**subs[0], "format": "text", "enabled": True}],
+                            "print_pack": True, "print_pack_delay": 600, "print_copies": 5,
+                            "print_sort_guides": True, "print_pack_push": True,
+                            "push_format": "text", "report_format": "text", "phone_notifications": False})
+        t_big = t_rep2 + 700
+        h.set_clock(t_big)
+        n_big = 170
+        big_events = []
+        big_orders = []
+        big_pdfs = {}
+        for i in range(n_big):
+            key = f"id:big{i:03d}"
+            pid = f"bp{i:03d}"
+            big_pdfs[pid] = ok_pdf(f"BIG-{i:03d}", 1)
+            big_events.append({"key": key, "created": t_big, "kind": "board", "ready": True,
+                               "digest": f"bigdig{i:03d}", "rev": 2,
+                               "sequences": [f"第 {i + 1} 序｜美辰 · 雾灯\n大包触发 {i:03d}"],
+                               "supplier": "美辰", "suppliers": ["美辰"], "part": "雾灯"})
+            big_orders.append({"head": {"id": f"bo{i:03d}", "board": f"B{i:03d}", "outbound": f"OB{i:03d}",
+                                        "created": t_big, "status": "1", "pdf_supplier": "美辰", "suppliers": ["美辰"]},
+                               "part": "雾灯",
+                               "pdf_sources": [{"id": pid, "name": f"美辰-雾灯-第{i + 1}序-看板RLN{i:03d}-出库单PDO{i:03d}.pdf",
+                                                "supplier": "美辰", "board": f"RLN{i:03d}", "outbound": f"PDO{i:03d}"}]})
+        with SITE["lock"]:
+            SITE["pdfs"].update(big_pdfs)
+            SITE["workbench"] = {"orders": big_orders, "deliveries": []}
+            SITE["inbox"] = {"events": big_events, "pending": [], "handoff": None}
+        for _ in range(26):
+            h.poll()
+            time.sleep(0.05)
+        h.set_clock(t_big + 700)
+        h.poll()
+        big_pack = wait_until(lambda: next((p for p in pack_dir_path.glob("*170份×5*含速查*.pdf")), None), 60)
+        big_ok = bool(big_pack and big_pack.exists() and big_pack.stat().st_size > 20000)
+        big_pages = None
+        if big_ok:
+            info = subprocess.check_output(["pdfinfo", str(big_pack)], text=True)
+            big_pages = next((int(line.split(":")[1]) for line in info.splitlines() if line.startswith("Pages:")), 0)
+        ok("pack.large_850_pages_built", bool(big_ok) and (big_pages is None or big_pages >= 850), (big_pack.name if big_pack else None, big_pages, big_pack.stat().st_size if big_pack and big_pack.exists() else 0))
+        if big_ok:
+            big_txt = subprocess.check_output(["pdftotext", str(big_pack), "-"], text=True)
+            ok("pack.large_content_first_last_guide", "BIG-000" in big_txt and "BIG-169" in big_txt and "GUIDE" in big_txt, len(big_txt))
+        else:
+            ok("pack.large_content_first_last_guide", False, "no big pack")
+        # 24 条指令同时到达，命令任务并发处理
+        before_conc = len([m for m in h.outbox(wx_port, chat) if "排序台｜采集在线" in m.get("content", "")])
+        t_conc = time.perf_counter()
+        for i in range(24):
+            h.send_wx(chat, "!排序状态", user="wxid_boss", message_id=f"conc-{i:02d}")
+        conc_ok = wait_until(lambda: len([m for m in h.outbox(wx_port, chat) if "排序台｜采集在线" in m.get("content", "")]) >= before_conc + 24, 15)
+        conc_ms = round((time.perf_counter() - t_conc) * 1000, 1)
+        report["concurrency_24_status_ms"] = conc_ms
+        ok("commands.high_concurrency_24", bool(conc_ok) and conc_ms < 15000, (conc_ok, conc_ms))
 
         # 3.16 清理与保留天数（只清 App 已核对打印 + 过期；保留未打印/预览 pin；0=不清理）
         with SITE["lock"]:

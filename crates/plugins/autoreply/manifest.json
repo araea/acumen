@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "autoreply",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "display_name": "自动回复",
-  "summary": "按触发词自动答常见问题；规则可在群里维护，也可在控制台面板编辑与试一句",
+  "summary": "按触发词自动答常见问题；支持文字/图片/表情、合并转发卡片与 M3E 电商商品气泡；规则可在群里维护，也可在控制台面板编辑与试一句",
   "tagline": "常见问题自动答，防误触有冷却与范围",
   "section": "chat",
   "rank": 35,
@@ -33,7 +33,7 @@
       "prefix": true
     }
   ],
-  "help_text": "规则保存在 data/autoreply/rules.json，兼容 1.x 格式。支持精确、包含、开头、正则四种匹配；包含匹配忽略空格标点并有字数上限；同规则和同用户冷却与每群每分钟上限；可限定群、停用群、仅 @ 与私聊。群里管理员发「自动回复 加 触发词 => 回复」维护。",
+  "help_text": "规则保存在 data/autoreply/rules.json，兼容 1.x 格式。支持精确、包含、开头、正则四种匹配；包含匹配忽略空格标点并有字数上限；同规则和同用户冷却与每群每分钟上限；可限定群、停用群、仅 @ 与私聊。回复支持文字（含 {at}/{name}/{keyword} 等占位符、{face:ID}、{image:URL} 与 {甲|乙}）、合并转发卡片（规则 forward=true 把分隔的长文折成一张卡片，或 replies 里写 forward 节点数组），以及电商气泡（replies 里写 bubble 对象：title/desc/price/shop/image/link，宿主截图渲染成石墨 M3E 商品卡，失败回退文字版）。群里管理员发「自动回复 加 触发词 => 回复」维护。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -59,7 +59,8 @@
     "network",
     "kv",
     "log",
-    "member_read"
+    "member_read",
+    "screenshot"
   ],
   "features": [
     "autoreply"
@@ -193,6 +194,6 @@
   "entry": "bin/acumen-autoreply",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 自动回复迁移：兼容 rules.json、四种匹配、冷却限流、群内指令与管理面板",
+  "release_notes": "1.1.0：合并转发改为真正的一张卡片（<message forward> 节点，失败回退逐条发送）；新增电商气泡 reply（bubble 字段经宿主截图渲染 520px 石墨 M3E 商品卡发送，失败回退文字版）",
   "version_epoch": 1
 }

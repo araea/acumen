@@ -153,6 +153,18 @@ impl Rule {
             match reply {
                 Reply::Text { text } if text.chars().count() > MAX_REPLY_CHARS => return Some("有一种回复太长".into()),
                 Reply::Forward { forward } if forward.len() > MAX_NODES => return Some("合并转发条数太多".into()),
+                Reply::Bubble { bubble } => {
+                    if bubble.title.trim().is_empty() { return Some("电商气泡缺少标题".into()); }
+                    if bubble.title.chars().count() > 80 || bubble.desc.chars().count() > 400
+                        || bubble.price.chars().count() > 40 || bubble.shop.chars().count() > 40
+                    { return Some("电商气泡字段过长".into()); }
+                    if !bubble.link.is_empty() && !(bubble.link.starts_with("http://") || bubble.link.starts_with("https://")) {
+                        return Some("电商气泡链接只支持 http(s)".into());
+                    }
+                    if !bubble.image.is_empty() && !(bubble.image.starts_with("http://") || bubble.image.starts_with("https://"))
+                        && (bubble.image.starts_with('/') || bubble.image.contains("..") || bubble.image.contains('\\'))
+                    { return Some("电商气泡图片路径不安全".into()); }
+                }
                 _ => {}
             }
         }

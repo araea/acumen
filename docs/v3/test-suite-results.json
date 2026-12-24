@@ -1,61 +1,61 @@
 {
   "jobs": 3,
-  "wall_seconds": 153.63,
-  "cpu_seconds": 444.23,
+  "wall_seconds": 157.78,
+  "cpu_seconds": 459.8,
   "failed": [],
   "results": [
     {
       "test": "v3_ai_news.py",
       "rc": 0,
-      "seconds": 13.2,
+      "seconds": 13.32,
       "tail": "PASS offline.no_wechat_receipt | PASS offline.log_redacted | OK 36/36 -> /data/data/com.termux/files/home/dev/araea/acumen/docs/v3/ai-news-results.json"
     },
     {
       "test": "v3_ambient.py",
       "rc": 0,
-      "seconds": 2.55,
-      "tail": "PASS ambient.peak_keeps_reply_without_swap_reply :: ['fast', 'reply'] | PASS ambient.world_state_persisted :: {'world': {'energy': 72.0, 'mood': 66.0, 'last_tick': 1790560800, 'day': '2026-09-28', 'weather': '多云', 'temp_c': 16, 'spoke_today': 1, 'initialized': True}, 'has_world_prompt': True} | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/v3/ambient-results.json"
+      "seconds": 7.81,
+      "tail": "PASS ambient.scan_job_ran_and_replied :: ['<img src=\"internal://mock/up-1\" name=\"cat.png\"/>', '别刷了', '冷静一下', '冷静一下'] | PASS ambient.panel_exposes_memory_stickers_learning :: {'stickers': 1, 'chats': 1} | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/v3/ambient-results.json"
     },
     {
       "test": "v3_cli.py",
       "rc": 0,
-      "seconds": 15.11,
-      "tail": "  健 | PASS shortcut.doctor :: (0, '{\\n  \"generation\": 0,\\n  \"ok\": true,\\n  \"packages\": [],\\n  \"platform\": {\\n    \"abi\": ') | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/v3/cli-results.json"
+      "seconds": 16.61,
+      "tail": "   | PASS shortcut.doctor :: (0, '{\\n  \"generation\": 0,\\n  \"ok\": true,\\n  \"packages\": [],\\n  \"platform\": {\\n    \"abi\": ') | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/v3/cli-results.json"
     },
     {
       "test": "v3_console.py",
       "rc": 0,
-      "seconds": 119.3,
+      "seconds": 118.87,
       "tail": "PASS ui.plugin_uninstall_reinstall :: {'count': 10, 'failed': [], 'out': 'ed\":[],\"features\":[\"echo\"],\"generation\":7,\"id\":\"echo\",\"permissions_added\":[\"send_message\",\"log\"],\"previous\":null,\"version\":\"1.0.0\",\"version_epoch\":1,\"warnings\":[]}}},\"reinstall_state\":{\"ok\":true,\"detail\": | PASS lifecycle.reinstalled_state :: ['ambient', 'echo', 'help', 'oai', 'welcome'] | WROTE /data/data/com.termux/files/h"
     },
     {
       "test": "v3_e2e.py",
       "rc": 0,
-      "seconds": 14.88,
+      "seconds": 14.6,
       "tail": "PASS runtime.powerloss_serves_after_restart |  | SUMMARY 58/58 passed"
     },
     {
       "test": "v3_faults.py",
       "rc": 0,
-      "seconds": 3.15,
+      "seconds": 2.91,
       "tail": "PASS update.interrupted_keeps_old :: {'display_name': 'echo', 'enabled': {'echo': True}, 'features': ['echo'], 'id': 'echo', 'previous_versions': [], 'source': '/data/data/com.termux/files/usr/tmp/ac3-faults/repo-src/echo.apkg', 'version': '3.0.0', 'version_epoch': 1} | PASS update.recovered_after_restore :: ({'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0"
     },
     {
       "test": "v3_features.py",
       "rc": 0,
-      "seconds": 12.0,
+      "seconds": 11.98,
       "tail": "PASS dual.receipts_login_distinct :: [('red:bot-1', 'sent'), ('wechat:bot-2', 'sent')] |  | SUMMARY 57/57 passed"
     },
     {
       "test": "v3_gles.py",
       "rc": 0,
-      "seconds": 34.19,
-      "tail": "PASS cleanup.keep_days_zero_keeps | ALL 123 GLES CHECKS PASSED; wrote docs/v3/gles-results.json | [host log tail]"
+      "seconds": 41.62,
+      "tail": "PASS cleanup.keep_days_zero_keeps | ALL 127 GLES CHECKS PASSED; wrote docs/v3/gles-results.json | [host log tail]"
     },
     {
       "test": "v3_jobs.py",
       "rc": 0,
-      "seconds": 19.19,
+      "seconds": 19.3,
       "tail": "PASS jobs.disabled_no_late_answer | PASS jobs.metrics_exposed :: {'done': 1, 'jobs': {'cancelled': 3, 'done': 4}} | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/v3/slow-model-results.json"
     },
     {
@@ -67,74 +67,74 @@
     {
       "test": "v3_oai_ext.py",
       "rc": 0,
-      "seconds": 6.29,
+      "seconds": 6.38,
       "tail": "PASS oai_ext.music_generation_sent :: ['<audio src=\"internal://mock/up-4\" name=\"测试之歌.mp3\"/>', '<file src=\"internal://mock/up-5\" name=\"测试之歌.mp3\"/>', '测试之歌\\n2:05 · Suno v5 · $0.50\\n风格：pop, folk\\n\\n歌词\\n第一行歌词\\n第二行歌词'] | PASS oai_ext.video_generation_sent :: ['<video src=\"internal://mock/up-6\" name=\"拍一段雪山日出.mp4\"/>', '<file src=\"internal://mock/up-7\" name=\"拍一段雪山日出.mp4\"/>', '拍一段雪山日出\\n5 秒 · veo3.1-fast · "
     },
     {
       "test": "v3_page_size.py",
       "rc": 0,
-      "seconds": 1.2,
+      "seconds": 1.05,
       "tail": "PASS page_size.16k_supported_and_4k_only_rejected"
     },
     {
       "test": "v3_plugins.py",
       "rc": 0,
-      "seconds": 95.53,
-      "tail": "PASS ambient.other_group_silent |  | SUMMARY 238/238 passed"
+      "seconds": 98.38,
+      "tail": "PASS ambient.other_group_silent |  | SUMMARY 247/247 passed"
     },
     {
       "test": "v3_protocol.py",
       "rc": 0,
-      "seconds": 10.07,
+      "seconds": 9.39,
       "tail": "PASS protocol.flood_accepted_jobs_run :: 8 | PASS protocol.metrics_jobs :: {'done': 11, 'submitted': 12} | RESULTS_PLACEHOLDER 32"
     },
     {
       "test": "v3_replay.py",
       "rc": 0,
-      "seconds": 0.49,
+      "seconds": 0.5,
       "tail": "PASS replay.pipeline_candidate :: {'pipeline': [{'feature': 'echo', 'observe': False}], 'receive': []} | PASS replay.upgrade_diff_detected :: [{'after': {'channel_id': 'g1', 'command': {'feature': 'echo', 'name': 'echo'}, 'event_id': 'replay-evt-1', 'hooks': {'pipeline': [{'feature': 'echo', 'observe': False}], 'receive': []}, 'topic': 'message.created'}, 'before': {'channel_id': 'g1', 'command': "
     },
     {
       "test": "v3_routing.py",
       "rc": 0,
-      "seconds": 34.46,
+      "seconds": 35.39,
       "tail": "PASS isolation.corpus_scoped :: ['!hq queries', 'acct-one-secret'] |  | SUMMARY 75/75 passed"
     },
     {
       "test": "v3_sdk_dev.py",
       "rc": 0,
-      "seconds": 16.85,
+      "seconds": 17.42,
       "tail": " | PASS sdk.dev_manifest_change_reply :: ['FIRST', 'V2:SAVE2', 'V2:STILL', 'V2:AFTERMF'] | WROTE docs/v3/sdk-dev-results.json"
     },
     {
       "test": "v3_tools.py",
       "rc": 0,
-      "seconds": 3.21,
+      "seconds": 3.12,
       "tail": "PASS oai.tool_off_plain_chat :: ['TOOL-UNEXPECTED: 工具执行失败：未知工具：read_file', '已创建房间 聊房（模型：local/tool-model）', 'PLAIN-OK'] | PASS oai.tool_off_no_tools_param :: [{'tools': False, 'last_role': 'user', 'last_content': 'NO-TOOL', 'user': 'NO-TOOL'}] | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/v3/oai-tools-results.json"
     },
     {
       "test": "v3_update.py",
       "rc": 0,
-      "seconds": 7.87,
+      "seconds": 7.6,
       "tail": "PASS update.catalog_epoch_aware_latest_per_id :: [('ai_news', '1.1.0', 1), ('echo', '1.0.2', 1), ('gles', '1.0.1', 1), ('oai', '1.1.0', 1)] | PASS update.catalog_filters_platform_channel_protocol_min_host :: [('ai_news', '1.1.0', 1), ('echo', '1.0.2', 1), ('gles', '1.0.1', 1), ('oai', '1.1.0', 1)] | PASS update.catalog_history_keeps_everything :: 13"
     },
     {
       "test": "v3_versions.py",
       "rc": 0,
-      "seconds": 17.24,
+      "seconds": 16.16,
       "tail": "PASS versions.rollback_reply_live | PASS versions.final_host_still_running | OK 14/14"
     },
     {
       "test": "v3_video.py",
       "rc": 0,
-      "seconds": 13.82,
+      "seconds": 13.64,
       "tail": " | PASS state.records_takes | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/v3/video-results.json"
     },
     {
       "test": "v3_video_native.py",
       "rc": 0,
-      "seconds": 2.48,
-      "tail": "PASS video_native.job_cleaned | PASS video_native.dedupe_recorded :: {'takes': [{'target_id': 'g:g-vn', 'requester': 'u1', 'video': 'bilibili:BV1GJ411x7h7:123', 'created_ts': 1798074006}]} | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/v3/video-native-results.json"
+      "seconds": 2.6,
+      "tail": "PASS video_native.job_cleaned | PASS video_native.dedupe_recorded :: {'takes': [{'target_id': 'g:g-vn', 'requester': 'u1', 'video': 'bilibili:BV1GJ411x7h7:123', 'created_ts': 1798076508}]} | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/v3/video-native-results.json"
     }
   ]
 }

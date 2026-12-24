@@ -26,7 +26,7 @@
 - **内容与媒体**：视频解析（B 站等原生链路）、点歌、GIF / 表情 / 切图 / 词云 / 二维码、Markdown 转图与网页截图。
 - **运行与维护**：统一配置中心、实时日志、审计、配置备份与恢复、迁移核验、插件独立版本与热更新、后台任务。
 
-逐插件能力与已知边界见 [进度与边界](docs/v3/PROGRESS.md)、[GLES](docs/v3/GLES.md)、[视频解析](docs/v3/VIDEO_PARSE.md)、[控制台](docs/v3/CONSOLE.md)、[OAI](docs/v3/OAI.md)。
+逐插件能力与已知边界见 [进度与边界](docs/v3/PROGRESS.md)、[GLES](docs/v3/GLES.md)、[视频解析](docs/v3/VIDEO_PARSE.md)、[控制台](docs/v3/CONSOLE.md)、[OAI](docs/v3/OAI.md)、[群聊搭话](docs/v3/AMBIENT.md)、[点歌](docs/v3/SONG.md)、[自动回复](docs/v3/AUTOREPLY.md)。
 
 ## 开发
 

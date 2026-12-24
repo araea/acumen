@@ -1045,7 +1045,14 @@
     } else {
       const w = d.world || {};
       const chats = d.chats || [];
-      body = '<div class="card"><div class="section-head" style="margin:0"><h2>世界与身体状态</h2><span>world.json</span></div><div class="info-grid">' +
+      const stickers = d.stickers || [];
+      const mgmt = d.management_groups || [];
+      const modeChips = '<div class="card-meta" style="margin:0 0 10px">' +
+        '<span class="chip ' + (d.scan_enabled ? 'ok' : '') + '">定时扫群 ' + (d.scan_enabled ? '开' : '关') + '</span>' +
+        '<span class="chip ' + (d.reflect_enabled ? 'ok' : '') + '">复盘 ' + (d.reflect_enabled ? '开' : '关') + '</span>' +
+        '<span class="chip ' + (d.learning_enabled ? 'ok' : '') + '">风格学习 ' + (d.learning_enabled ? '开' : '关') + '</span>' +
+        '<span class="chip ' + (mgmt.length ? 'warn' : '') + '">群管白名单 ' + (mgmt.length ? esc(mgmt.join('、')) : '未开启') + '</span></div>';
+      body = modeChips + '<div class="card"><div class="section-head" style="margin:0"><h2>世界与身体状态</h2><span>world.json</span></div><div class="info-grid">' +
         '<div class="info-tile"><b>精力</b><span>' + esc(Number(w.energy || 0).toFixed(2)) + '</span></div>' +
         '<div class="info-tile"><b>心情</b><span>' + esc(Number(w.mood || 0).toFixed(2)) + '</span></div>' +
         '<div class="info-tile"><b>天气</b><span>' + esc((w.weather || '—') + (w.temp_c !== undefined ? ' ' + w.temp_c + '°C' : '')) + '</span></div>' +
@@ -1053,9 +1060,23 @@
         '<div class="info-tile"><b>今日发言</b><span>' + esc(w.spoke_today ?? 0) + ' 次</span></div>' +
         '<div class="info-tile"><b>最近更新</b><span>' + esc(cnTime(w.last_tick)) + '</span></div></div></div>' +
         '<div class="section-head"><h2>最近搭话记录</h2><span>' + chats.length + ' 个会话</span></div>' +
-        (chats.length ? chats.map((c) => '<details class="card" style="margin-bottom:8px"><summary style="cursor:pointer"><b>' + esc(c.key) + '</b> <span class="hint-inline">最近发言 ' + esc(cnTime(c.last_spoke)) + ' · 记录 ' + ((c.recent || []).length) + ' 条</span></summary>' +
+        (chats.length ? chats.map((c) => {
+          const lp = c.learn_profile || {};
+          const memoryRows = [
+            ((c.threads || []).length ? '<div class="kv-row"><div class="kv-key">最近在聊</div><div class="kv-val">' + (c.threads || []).map((x) => esc(x)).join('；') + '</div></div>' : ''),
+            ((c.lore || []).length ? '<div class="kv-row"><div class="kv-key">梗与约定</div><div class="kv-val">' + (c.lore || []).map((x) => esc(x)).join('；') + '</div></div>' : ''),
+            ((c.claims || []).length ? '<div class="kv-row"><div class="kv-key">自己说过</div><div class="kv-val">' + (c.claims || []).map((x) => esc(x)).join('；') + '</div></div>' : ''),
+            ((lp.style || []).length ? '<div class="kv-row"><div class="kv-key">说话风格</div><div class="kv-val">' + (lp.style || []).map((x) => esc(x)).join('；') + '</div></div>' : ''),
+            ((lp.expressions || []).length ? '<div class="kv-row"><div class="kv-key">口癖</div><div class="kv-val">' + (lp.expressions || []).map((x) => esc(x)).join('、') + '</div></div>' : ''),
+            ((c.action_log || []).length ? '<div class="kv-row"><div class="kv-key">群管记录</div><div class="kv-val">' + (c.action_log || []).slice(-6).map((x) => esc(x)).join('；') + '</div></div>' : '')
+          ].join('');
+          return '<details class="card" style="margin-bottom:8px"><summary style="cursor:pointer"><b>' + esc(c.key) + '</b> <span class="hint-inline">最近发言 ' + esc(cnTime(c.last_spoke)) + ' · 记录 ' + ((c.recent || []).length) + ' 条 · 群管 ' + esc(c.actions_count || 0) + ' 次</span></summary>' +
+          (memoryRows ? '<div class="kv-list" style="margin-top:8px">' + memoryRows + '</div>' : '') +
           ((c.notes || []).length ? '<div class="card-meta" style="margin-top:8px">' + (c.notes || []).map((n) => '<span class="chip">' + esc(n) + '</span>').join('') + '</div>' : '') +
-          '<div class="kv-list" style="margin-top:8px">' + ((c.recent || []).length ? (c.recent || []).map((m) => '<div class="kv-row"><div class="kv-key">' + esc(m.role === 'assistant' ? '知微' : (m.user || '群友')) + ' · ' + esc(cnTime(m.ts)) + '</div><div class="kv-val">' + esc(m.text || '') + '</div></div>').join('') : '<div class="empty-inline">暂无记录</div>') + '</div></details>').join('') : '<div class="card"><div class="empty-inline">还没有搭话记录</div></div>');
+          '<div class="kv-list" style="margin-top:8px">' + ((c.recent || []).length ? (c.recent || []).map((m) => '<div class="kv-row"><div class="kv-key">' + esc(m.role === 'assistant' ? '知微' : (m.user || '群友')) + ' · ' + esc(cnTime(m.ts)) + '</div><div class="kv-val">' + esc(m.text || '') + '</div></div>').join('') : '<div class="empty-inline">暂无记录</div>') + '</div></details>';
+        }).join('') : '<div class="card"><div class="empty-inline">还没有搭话记录</div></div>') +
+        '<div class="card" style="margin-top:8px"><div class="section-head" style="margin:0 0 8px"><h2>表情库</h2><span>' + stickers.length + ' 张</span></div>' +
+        (stickers.length ? '<div class="card-meta">' + stickers.map((s) => '<span class="chip" title="' + esc(s.file || '') + '">' + esc(s.hint || s.name || '表情') + ' <span class="hint-inline">' + esc(s.name || '') + '</span></span>').join('') + '</div>' : '<div class="empty-inline">群里出现图片后会自动收进表情库</div>') + '</div>';
     }
     return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">角色与记录</div><div class="hint">人设、本体、群规、语感四个文件可直接编辑并热生效；另可查看世界状态与近期搭话记录</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="ambient-refresh">刷新</button><button class="mini-btn" data-action="open-plugin-config" data-id="ambient">编辑 ambient 配置</button></div></div>' +
       (store.ambientError ? '<div class="notice err">' + esc(store.ambientError) + '</div>' : '') +

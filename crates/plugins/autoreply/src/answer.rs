@@ -62,7 +62,8 @@ pub async fn answer(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config) ->
         .or_else(|| event.payload.pointer("/sender/name").and_then(Value::as_str))
         .unwrap_or(&event.user_id)
         .to_string();
-    let asker = render::Asker { user_id: &event.user_id, name: &name, group, keyword: &keyword };
+    let bot_name = event.payload.pointer("/self/name").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("知微");
+    let asker = render::Asker { user_id: &event.user_id, name: &name, group, keyword: &keyword, bot_id: &event.self_id, bot_name };
     let quote = if cfg.quote && !event.message_id.is_empty() { Some(event.message_id.as_str()) } else { None };
     let sent = render::send_reply(ctx, &rule, chosen, &asker, quote).await;
     if sent {

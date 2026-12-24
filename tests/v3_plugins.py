@@ -191,12 +191,38 @@ class SiteHandler(BaseHTTPRequestHandler):
         if path == "/song/spi":
             self._send(200, {"code": 0, "data": {"b_3": "testbuvid3"}})
             return
-        if path == "/song/search":
+        if path in ("/song/search", "/song/search-auth"):
+            if path == "/song/search-auth" and "SESSDATA=test" not in (self.headers.get("Cookie") or ""):
+                self._send(403, {"code": -403, "message": "login required"})
+                return
             self._send(200, {"code": 0, "data": {"result": [
                 {"bvid": "BV1TEST00001", "title": "<em class=\"keyword\">晴天</em> 翻唱", "author": "翻唱歌手", "duration": "3:20", "play": 120},
                 {"bvid": "BV1TEST00002", "title": "晴天 官方原唱", "author": "周杰伦", "duration": "4:29", "play": 9999},
                 {"bvid": "BV1TEST00003", "title": "超长合集", "author": "合集", "duration": "3:00:00", "play": 50},
             ]}})
+            return
+        if path == "/netease/search":
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            keyword = (qs.get("s") or [""])[0]
+            if "MUSIC_U=test" not in (self.headers.get("Cookie") or ""):
+                self._send(401, {"code": 301, "message": "need login"})
+                return
+            if "坏歌" in keyword:
+                songs = [{"id": 999, "name": "坏歌", "artists": [{"name": "某"}], "duration": 50000}]
+            else:
+                songs = [{"id": 42, "name": "晴天", "artists": [{"name": "周杰伦"}], "duration": 269000}]
+            self._send(200, {"code": 200, "result": {"songs": songs}})
+            return
+        if path == "/netease/outer":
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            sid = (qs.get("id") or [""])[0]
+            if "MUSIC_U=test" not in (self.headers.get("Cookie") or ""):
+                self._send(403, {"code": 403, "message": "login required"})
+                return
+            if sid == "999":
+                self._send(200, (b"<html>not music</html>" * 900), "text/html")
+                return
+            self._send(200, b"ID3" + b"\x00" * 20000, "audio/mpeg")
             return
         if path in ("/v1/models", "/llm/models"):
             self._send(200, {"object": "list", "data": [{"id": "mock-chat"}, {"id": "mock-reasoner"}]})
@@ -427,6 +453,22 @@ def main():
         base.ok("autoreply.deleted_rule_silent", cnt_text(mock_port, "g-panel", "面板回复") == 1)
         saved = json.loads((rules_dir / "rules.json").read_text())
         base.ok("autoreply.rules_persisted", any(r.get("id") == 6 for r in saved.get("rules", [])), len(saved.get("rules", [])))
+        # autoreply 1.1：合并转发卡片与电商气泡
+        code, data = cpost("/api/plugins/autoreply/panel/autoreply_console/action/save_rule", {"params": {"rule": {"keywords": ["转发卡片"], "mode": "contains", "groups": ["g-auto"], "replies": [{"forward": [
+            {"name": "甲", "user_id": "u1", "text": "第一条 {name}"},
+            {"name": "乙", "user_id": "u2", "text": "第二条 <tag>"}
+        ]}]}}})
+        base.ok("autoreply.forward_rule_saved", code == 200 and data["result"].get("ok"), (code, data))
+        base.send_event(mock_port, "g-auto", "转发卡片", user="u1", message_id="ar-fwd-1")
+        fwd_ok = base.wait_until(lambda: any('<message forward="true">' in m.get("content", "") and "第一条" in m.get("content", "") and "第二条" in m.get("content", "") and "&lt;tag&gt;" in m.get("content", "") and 'author id="u1" name="甲"' in m.get("content", "") for m in base.outbox_items(mock_port, "g-auto")), 12)
+        base.ok("autoreply.merged_forward_card_sent", bool(fwd_ok), [m.get("content", "")[:160] for m in base.outbox_items(mock_port, "g-auto")][-3:])
+        code, data = cpost("/api/plugins/autoreply/panel/autoreply_console/action/save_rule", {"params": {"rule": {"keywords": ["商品气泡"], "mode": "contains", "groups": ["g-auto"], "replies": [{"bubble": {
+            "title": "测试商品", "desc": "这是电商气泡描述", "price": "¥99.00", "shop": "知微小店", "link": "https://example.test/item"
+        }}]}}})
+        base.ok("autoreply.bubble_rule_saved", code == 200 and data["result"].get("ok"), (code, data))
+        base.send_event(mock_port, "g-auto", "商品气泡", user="u1", message_id="ar-bub-1")
+        bub_ok = base.wait_until(lambda: any("<img" in m.get("content", "") and "internal://mock/up-" in m.get("content", "") for m in base.outbox_items(mock_port, "g-auto")), 25)
+        base.ok("autoreply.ecommerce_bubble_image_sent", bool(bub_ok), [m.get("content", "")[:120] for m in base.outbox_items(mock_port, "g-auto")][-3:])
 
         cfg_plugin("autoreply", {
             "enabled": True, "quote": True, "owner_triggers": True, "menu": True, "managers": "staff",
@@ -1025,6 +1067,7 @@ def main():
             "enabled": True, "model": "mock/mock-chat", "candidates": 5, "max_seconds": 600,
             "timeout_seconds": 10, "llm_api_base": site + "/llm", "llm_api_key": "sk-song-test",
             "search_api": site + "/song/search", "spi_api": site + "/song/spi",
+            "sources": ["bilibili"],
         })
         before_song_lines = len(ytdlp_log.read_text().splitlines()) if ytdlp_log.exists() else 0
         base.send_event(mock_port, "g-song", "!点歌 晴天", user="u1", message_id="song-1")
@@ -1043,6 +1086,40 @@ def main():
         base.ok("song.export_requires_video", bool(wait_outbox(mock_port, "g-song-no", lambda ts: any("引用的消息里没有视频" in t for t in ts))), base.outbox_texts(mock_port, "g-song-no"))
         base.send_event(mock_port, "g-song-no", "!导出音频", user="u1", message_id="song-ex-3")
         base.ok("song.export_requires_quote", bool(wait_outbox(mock_port, "g-song-no", lambda ts: any("没有引用消息" in t for t in ts))), base.outbox_texts(mock_port, "g-song-no"))
+
+        # song 1.1：多音源（网易云直链/回退）与登录 Cookie
+        cfg_plugin("song", {
+            "enabled": True, "candidates": 5, "max_seconds": 600, "timeout_seconds": 10,
+            "llm_api_base": "", "sources": ["bilibili", "netease"],
+            "search_api": site + "/song/search", "spi_api": site + "/song/spi",
+            "netease_api": site + "/netease/search", "netease_media_api": site + "/netease/outer?id=",
+            "bilibili_cookie": "SESSDATA=test", "netease_cookie": "MUSIC_U=test",
+        })
+        base.send_event(mock_port, "g-song-login", "!点歌 登录", user="u1", message_id="song-login-1")
+        login_ok = base.wait_until(lambda: any("点歌音源" in t and "B站（已登录）" in t and "网易云（已登录）" in t and "SESSDATA" not in t and "MUSIC_U" not in t for t in base.outbox_texts(mock_port, "g-song-login")), 12)
+        base.ok("song.login_status_without_cookie_leak", bool(login_ok), base.outbox_texts(mock_port, "g-song-login"))
+        base.send_event(mock_port, "g-song-net", "!点歌 晴天", user="u1", message_id="song-net-1")
+        net_ok = base.wait_until(lambda: any("<file" in m.get("content", "") and "晴天 - 周杰伦.mp3" in m.get("content", "") for m in base.outbox_items(mock_port, "g-song-net")), 20)
+        base.ok("song.netease_direct_audio", bool(net_ok), base.outbox_texts(mock_port, "g-song-net"))
+        base.send_event(mock_port, "g-song-netlink", "!点歌 https://music.163.com/song?id=42", user="u1", message_id="song-net-2")
+        link_ok = base.wait_until(lambda: any("<file" in m.get("content", "") and "网易云-42.mp3" in m.get("content", "") for m in base.outbox_items(mock_port, "g-song-netlink")), 20)
+        base.ok("song.netease_direct_link", bool(link_ok), base.outbox_texts(mock_port, "g-song-netlink"))
+        # 网易云返回非音频 → 回退 B 站取片
+        base.send_event(mock_port, "g-song-netfb", "!点歌 坏歌", user="u1", message_id="song-net-3")
+        fb_ok = base.wait_until(lambda: any("<video" in m.get("content", "") for m in base.outbox_items(mock_port, "g-song-netfb")), 30)
+        fb_texts = base.outbox_texts(mock_port, "g-song-netfb")
+        base.ok("song.netease_bad_audio_falls_back_to_bilibili", bool(fb_ok) and not any(".mp3" in t for t in fb_texts), fb_texts)
+        # B 站登录 Cookie 传给搜索接口
+        cfg_plugin("song", {
+            "enabled": True, "candidates": 5, "max_seconds": 600, "timeout_seconds": 10,
+            "llm_api_base": site + "/llm", "llm_api_key": "sk-song-test", "sources": ["bilibili"],
+            "search_api": site + "/song/search-auth", "spi_api": site + "/song/spi",
+            "bilibili_cookie": "SESSDATA=test",
+        })
+        base.send_event(mock_port, "g-song-auth", "!点歌 晴天", user="u1", message_id="song-auth-1")
+        auth_ok = base.wait_until(lambda: any("<video" in m.get("content", "") for m in base.outbox_items(mock_port, "g-song-auth")), 30)
+        base.ok("song.bilibili_login_cookie_sent", bool(auth_ok), base.outbox_texts(mock_port, "g-song-auth"))
+
 
         cfg_plugin("oai", {
             "enabled": True, "agent_default_model": "mock/mock-chat", "agent_default_thinking": "max",

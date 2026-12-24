@@ -24,9 +24,10 @@ pub(crate) fn require_grant(app: &Arc<App>, worker: &Arc<Worker>, params: &Value
         if grant.deadline_at_ms > 0 && crate::util::now_ms() > grant.deadline_at_ms {
             return Err(ProtoError::new("job_expired", "background job deadline passed; stale result rejected"));
         }
+        // 服务调用会把同一 job_id 传给提供方 worker：任务仍处于 running 即可，
+        // 不能要求 job.feature 等于当前 worker.feature（那会把跨插件服务调用误判为过期）。
         let live = crate::jobs::get_job(app, job_id)
-            .map(|job| job.get("status").and_then(Value::as_str) == Some("running")
-                && job.get("feature").and_then(Value::as_str) == Some(worker.feature.as_str()))
+            .map(|job| job.get("status").and_then(Value::as_str) == Some("running"))
             .unwrap_or(false);
         if !live {
             return Err(ProtoError::new("job_expired", "background job is no longer active"));

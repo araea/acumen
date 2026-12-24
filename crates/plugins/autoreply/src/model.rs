@@ -75,10 +75,22 @@ pub struct Node {
     pub text: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Bubble {
+    pub title: String,
+    pub desc: String,
+    pub price: String,
+    pub shop: String,
+    pub image: String,
+    pub link: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(untagged)]
 pub enum Reply {
     Forward { forward: Vec<Node> },
+    Bubble { bubble: Bubble },
     Text { text: String },
 }
 
@@ -88,11 +100,13 @@ impl Reply {
         match self {
             Self::Text { text } => text.trim().is_empty(),
             Self::Forward { forward } => forward.iter().all(|n| n.text.trim().is_empty()),
+            Self::Bubble { bubble } => bubble.title.trim().is_empty() && bubble.desc.trim().is_empty() && bubble.price.trim().is_empty(),
         }
     }
     pub fn brief(&self, max: usize) -> String {
         let raw = match self {
             Self::Forward { forward } => return format!("合并转发 {} 条", forward.len()),
+            Self::Bubble { bubble } => return format!("电商气泡：{}", bubble.title.chars().take(max.min(20)).collect::<String>()),
             Self::Text { text } => text.as_str(),
         };
         let clean = raw.replace("{at}", "@").replace("{name}", "").replace("\n", " ");

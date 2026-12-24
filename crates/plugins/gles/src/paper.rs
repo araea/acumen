@@ -750,7 +750,7 @@ pub async fn load_pack_sources_split(
                 bytes
             };
             total = total.saturating_add(bytes.len() as u64);
-            ensure!(total <= 64 * 1024 * 1024, "这一批纸单总量太大，无法合并");
+            ensure!(total <= 128 * 1024 * 1024, "这一批纸单总量太大，无法合并");
             let metadata = tokio::fs::metadata(&path).await.map_err(|error| anyhow!("纸单落盘后读不到：{error}"))?;
             ensure!(metadata.len() == bytes.len() as u64, "纸单在读取时发生变化，请稍后重试");
             Ok((bytes, metadata.len(), paper_mtime_ms(&metadata)))

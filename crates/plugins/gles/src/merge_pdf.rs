@@ -12,17 +12,18 @@ use anyhow::{Result, anyhow, ensure};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::{HashMap, HashSet};
 
-/// 一个打印包最多搬多少页。纸单场景远小于这个数；封顶只防坏文件。
-const MAX_PAGES: usize = 800;
+/// 一个打印包最多搬多少页；批量打印包可到 2000 页，封顶只防坏文件。
+const MAX_PAGES: usize = 2000;
 /// 打印份数上限：再多就是批量印刷，不是「人手一份」。
 pub(crate) const MAX_COPIES: u32 = 5;
 /// 单份源文件上限。
-const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_INPUT_BYTES: u64 = 96 * 1024 * 1024;
 /// 输出上限。
-const MAX_OUTPUT_BYTES: usize = 192 * 1024 * 1024;
+const MAX_OUTPUT_BYTES: usize = 384 * 1024 * 1024;
 /// 单份源文档最多有多少个间接对象，防止异常文档把复制过程拖死。
 const MAX_OBJECTS: usize = 200_000;
 
+#[derive(Debug)]
 pub(crate) struct Merged {
     pub bytes: Vec<u8>,
     pub pages: usize,
@@ -440,6 +441,23 @@ mod tests {
         // 每份各自的份数同样限制在合法范围内。
         assert!(merge_with_copies(vec![(sample("x", false), 0)]).is_err());
         assert!(merge_with_copies(vec![(sample("x", false), MAX_COPIES + 1)]).is_err());
+    }
+
+    #[test]
+    fn large_pack_supports_thousands_of_pages_without_blowing_up() {
+        let one = sample("批量页", false);
+        let mut inputs = Vec::new();
+        for _ in 0..400 { inputs.push((one.clone(), 5)); }
+        let started = std::time::Instant::now();
+        let merged = merge_with_copies(inputs).expect("2000 页批量包应能合并");
+        assert_eq!(merged.pages, MAX_PAGES);
+        let doc = Document::load_mem(&merged.bytes).expect("大包可独立解析");
+        assert_eq!(doc.get_pages().len(), MAX_PAGES);
+        assert!(started.elapsed().as_secs() < 30, "大包合并不应卡死");
+        let mut too_many = Vec::new();
+        for _ in 0..401 { too_many.push((one.clone(), 5)); }
+        let error = merge_with_copies(too_many).expect_err("超过页数上限应拒绝");
+        assert!(error.to_string().contains("超过"));
     }
 
     #[test]

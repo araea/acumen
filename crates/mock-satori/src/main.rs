@@ -27,6 +27,7 @@ struct MockState {
     upload_seq: AtomicU64,
     deleted: Mutex<Vec<String>>,
     kicked: Mutex<Vec<Value>>,
+    muted: Mutex<Vec<Value>>,
     members: Mutex<Vec<Value>>,
     contacts: Mutex<Vec<Value>>,
     conversations: Mutex<Vec<Value>>,
@@ -298,6 +299,19 @@ async fn v1_guild_member_kick(State(st): State<Arc<MockState>>, Json(body): Json
     Json(json!([{"ok": true}]))
 }
 
+async fn v1_guild_member_mute(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    st.muted.lock().unwrap().push(body);
+    Json(json!([{"ok": true}]))
+}
+
+async fn mock_actions(State(st): State<Arc<MockState>>) -> impl IntoResponse {
+    Json(json!({
+        "deleted": st.deleted.lock().unwrap().clone(),
+        "kicked": st.kicked.lock().unwrap().clone(),
+        "muted": st.muted.lock().unwrap().clone(),
+    }))
+}
+
 async fn mock_members(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
     if let Some(items) = body.get("members").and_then(Value::as_array) {
         *st.members.lock().unwrap() = items.clone();
@@ -397,6 +411,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         upload_seq: AtomicU64::new(0),
         deleted: Mutex::new(Vec::new()),
         kicked: Mutex::new(Vec::new()),
+        muted: Mutex::new(Vec::new()),
         members: Mutex::new(Vec::new()),
         contacts: Mutex::new(vec![
             json!({"user": {"id": "wxid_boss", "name": "王师傅", "nick": "王宇波"}}),
@@ -428,6 +443,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/internal/conversation.list", post(v1_conversation_list))
         .route("/mock/directory", post(mock_directory))
         .route("/v1/guild.member.kick", post(v1_guild_member_kick))
+        .route("/v1/guild.member.mute", post(v1_guild_member_mute))
+        .route("/mock/actions", get(mock_actions))
         .route("/mock/members", post(mock_members))
         .route("/v1/guild.member.get", post(v1_guild_member_get))
         .route("/mock/event", post(mock_event))
