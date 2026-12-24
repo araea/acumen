@@ -60,6 +60,13 @@ impl Plugin for Lurker {
         EventResult { action: EventAction::Consume, rewrite_text: None }
     }
 
+    async fn on_job(&self, ctx: &PluginContext, job: acumen_sdk::JobEnvelope) -> Result<Value, ProtoError> {
+        if job.kind == "kick_run" {
+            return cmd::run_kick_job(ctx, &job).await;
+        }
+        Ok(json!({"skipped": true, "kind": job.kind}))
+    }
+
     async fn on_panel_view(&self, ctx: &PluginContext, panel: &str, params: Value) -> Result<Value, ProtoError> {
         panel::view(ctx, panel, params).await
     }

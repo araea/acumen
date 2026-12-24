@@ -12,9 +12,11 @@ pub fn now_secs() -> i64 {
 #[serde(default)]
 pub struct ListCfg {
     pub rows_per_image: u32,
+    /// 是否把名单渲染成长图（带序号、分节、头像）发到群里；文字分页始终保留便于复制。
+    pub image: bool,
 }
 impl Default for ListCfg {
-    fn default() -> Self { Self { rows_per_image: 50 } }
+    fn default() -> Self { Self { rows_per_image: 50, image: true } }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -127,6 +129,8 @@ pub struct Entry {
     pub level: u32,
     pub title: String,
     pub warned: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub avatar: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -269,7 +273,7 @@ fn visible_name(name: &str) -> bool {
     name.chars().any(|c| !c.is_whitespace() && !c.is_control())
 }
 
-pub fn member_from_row(row: &Value) -> Option<(String, String, bool, i64, i64, u32, String)> {
+pub fn member_from_row(row: &Value) -> Option<(String, String, bool, i64, i64, u32, String, String)> {
     let user = row.get("user")?;
     let id = match user.get("id") {
         Some(Value::String(s)) => s.clone(),
@@ -291,10 +295,11 @@ pub fn member_from_row(row: &Value) -> Option<(String, String, bool, i64, i64, u
     let last_sent = row.get("last_sent_at").filter(|v| !v.is_null()).map(num_secs).unwrap_or(0);
     let level = row.get("level").and_then(Value::as_u64).unwrap_or(0) as u32;
     let title = row.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
-    Some((id, name, staff, joined, last_sent, level, title))
+    let avatar = row.get("avatar").or_else(|| user.get("avatar")).and_then(Value::as_str).unwrap_or("").trim().to_string();
+    Some((id, name, staff, joined, last_sent, level, title, avatar))
 }
 
-pub async fn fetch_members(ctx: &PluginContext, group: &str) -> Result<Vec<(String, String, bool, i64, i64, u32, String)>, String> {
+pub async fn fetch_members(ctx: &PluginContext, group: &str) -> Result<Vec<(String, String, bool, i64, i64, u32, String, String)>, String> {
     let mut out = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut next: Option<String> = None;
@@ -342,7 +347,7 @@ pub async fn scan_group(ctx: &PluginContext, cfg: &Config, group: &str) -> Resul
     let mut unsure: Vec<Entry> = Vec::new();
     let mut newcomers = 0usize;
     let mut protected: BTreeMap<&'static str, usize> = BTreeMap::new();
-    for (id, name, staff, joined, last_sent, level, title) in &members {
+    for (id, name, staff, joined, last_sent, level, title, avatar) in &members {
         if *staff { *protected.entry("群主与管理员").or_insert(0) += 1; continue; }
         if rule.exempt.iter().any(|e| e == id) { *protected.entry("豁免名单").or_insert(0) += 1; continue; }
         if cfg.protect_titled && !title.is_empty() { *protected.entry("群头衔").or_insert(0) += 1; continue; }
@@ -353,7 +358,7 @@ pub async fn scan_group(ctx: &PluginContext, cfg: &Config, group: &str) -> Resul
         let active = count >= rule.min_messages || (last >= cutoff && rule.min_messages <= 1);
         if active { continue; }
         let warned = prev_warned.get(id).copied().unwrap_or(0);
-        let entry = Entry { no: 0, id: id.clone(), name: name.clone(), joined: *joined, last, said: count, level: *level, title: title.clone(), warned };
+        let entry = Entry { no: 0, id: id.clone(), name: name.clone(), joined: *joined, last, said: count, level: *level, title: title.clone(), warned, avatar: avatar.clone() };
         if *joined == 0 && last == 0 { unsure.push(entry); } else { entries.push(entry); }
     }
     entries.sort_by_key(|e| if e.last > 0 { e.last } else if e.joined > 0 { e.joined } else { 0 });
@@ -408,4 +413,149 @@ pub fn format_scan_pages(scan: &Scan, rows_per: u32) -> Vec<String> {
         out.push(msg);
     }
     out
+}
+
+
+fn esc_html(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+fn scan_sections(scan: &Scan, now: i64) -> Vec<(String, Vec<&Entry>)> {
+    let mut sections: Vec<(String, Vec<&Entry>)> = Vec::new();
+    for entry in &scan.entries {
+        let days = if entry.last > 0 { ((now - entry.last).max(0)) / 86400 }
+            else if entry.joined > 0 { ((now - entry.joined).max(0)) / 86400 } else { 0 };
+        let label = if entry.last <= 0 && entry.joined <= 0 { "记录不全".to_string() }
+            else if days >= 365 { "一年以上没说话".to_string() }
+            else if days >= 180 { "半年以上没说话".into() }
+            else if days >= 90 { "三个月以上没说话".into() }
+            else if days >= 60 { "两个月以上没说话".into() }
+            else if days >= 30 { "一个月以上没说话".into() }
+            else if days >= 14 { "两周以上没说话".into() }
+            else if days >= 7 { "一周以上没说话".into() }
+            else { "不到一周没说话".into() };
+        if let Some(last) = sections.last_mut() {
+            if last.0 == label { last.1.push(entry); continue; }
+        }
+        sections.push((label, vec![entry]));
+    }
+    if !scan.unsure.is_empty() {
+        sections.push(("待观察（记录不全，不编号）".into(), scan.unsure.iter().collect()));
+    }
+    sections
+}
+
+fn avatar_data_url(avatar: &str) -> String {
+    let trimmed = avatar.trim();
+    if trimmed.is_empty() { return String::new(); }
+    trimmed.to_string()
+}
+
+/// 把当前扫描名单渲染成长图（灯光跟随深浅？名单统一暗底石墨高可读排版），返回截图文件相对路径。
+pub async fn render_scan_image(ctx: &PluginContext, scan: &Scan) -> Result<String, String> {
+    let now = now_secs();
+    // 并发取头像（最多 60 个，失败退回首字圆标）
+    let entries_for_avatar: Vec<(String, String)> = scan.entries.iter().chain(scan.unsure.iter())
+        .filter(|e| !e.avatar.starts_with("http")).take(0).map(|e| (e.id.clone(), e.avatar.clone())).collect();
+    let _ = entries_for_avatar;
+    let mut avatars: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut fetch_list: Vec<(String, String)> = scan.entries.iter().chain(scan.unsure.iter())
+        .filter(|e| e.avatar.starts_with("http://") || e.avatar.starts_with("https://"))
+        .take(60).map(|e| (e.id.clone(), e.avatar.clone())).collect();
+    fetch_list.dedup_by(|a, b| a.0 == b.0);
+    if !fetch_list.is_empty() {
+        let mut set = tokio::task::JoinSet::new();
+        for (uid, url) in fetch_list {
+            let ctx2 = ctx.clone();
+            set.spawn(async move {
+                let res = ctx2.call_timeout("http_request", json!({
+                    "method": "GET", "url": url, "headers": {}, "max_bytes": 160_000, "response_base64": true,
+                }), 4500).await;
+                let b64 = res.ok().and_then(|v| v.get("body_base64").and_then(Value::as_str).map(str::to_string));
+                (uid, b64)
+            });
+        }
+        while let Some(joined) = set.join_next().await {
+            if let Ok((uid, Some(b64))) = joined { avatars.insert(uid, b64); }
+        }
+    }
+    let _ = avatar_data_url;
+    let mut sections_html = String::new();
+    let mut row_count = 0usize;
+    let max_rows = 120usize;
+    for (title, rows) in scan_sections(scan, now) {
+        let shown = rows.iter().filter(|r| r.no > 0).count();
+        sections_html.push_str(&format!("<div class='sec'><div class='sec-h'><span>{}</span><em>{} 人</em></div>", esc_html(&title), shown.max(rows.len())));
+        for entry in rows {
+            if row_count >= max_rows { break; }
+            row_count += 1;
+            let face = match avatars.get(&entry.id) {
+                Some(b64) => format!("<img class='av' src='data:image/jpeg;base64,{}' alt=''>", esc_html(b64)),
+                None => {
+                    let initial = entry.name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect::<String>()).unwrap_or_else(|| "?".into());
+                    format!("<span class='av'>{}</span>", esc_html(&initial))
+                }
+            };
+            let no = if entry.no > 0 { entry.no.to_string() } else { "—".into() };
+            let days = if entry.last > 0 { ((now - entry.last).max(0)) / 86400 }
+                else if entry.joined > 0 { ((now - entry.joined).max(0)) / 86400 } else { 0 };
+            let when = if entry.last > 0 { format!("{} 天没说话", days) } else if entry.joined > 0 { format!("进群 {} 天未见发言", days) } else { "无发言记录".into() };
+            let meta = format!("{} · {} 条发言{}{}", entry.id, entry.said, if entry.level > 0 { format!(" · LV{}", entry.level) } else { String::new() }, if entry.warned > 0 { " · 已提醒" } else { "" });
+            sections_html.push_str(&format!(
+                "<div class='row'><span class='no'>{}</span>{}<div class='who'><div class='name'>{}</div><div class='meta'>{}</div></div><div class='when'><b>{}</b></div></div>",
+                no, face, esc_html(&entry.name), esc_html(&meta), esc_html(&when)
+            ));
+        }
+        sections_html.push_str("</div>");
+    }
+    if scan.entries.is_empty() && scan.unsure.is_empty() {
+        sections_html.push_str("<div class='empty'>没有符合条件的潜水成员。</div>");
+    }
+    let more = if scan.entries.len() + scan.unsure.len() > max_rows {
+        format!("<div class='more'>仅展示前 {} 人，其余 {} 人请见文字名单。</div>", max_rows, scan.entries.len() + scan.unsure.len() - max_rows)
+    } else { String::new() };
+    let mut tail = String::new();
+    if scan.newcomers > 0 { tail.push_str(&format!("新人保护 {} 人 · ", scan.newcomers)); }
+    for (k, v) in &scan.protected { tail.push_str(&format!("{} {} · ", k, v)); }
+    let tail = tail.trim_end_matches(" · ").to_string();
+    let rows_total = scan_sections(scan, now).iter().map(|(_, r)| r.len()).sum::<usize>();
+    let sections_count = scan_sections(scan, now).len();
+    let height = (210 + sections_count as u32 * 48 + rows_total.min(max_rows) as u32 * 64 + 90).clamp(420, 12_000);
+    let html = format!(
+        "<!doctype html><html><head><meta charset='utf-8'><style>\
+        *{{box-sizing:border-box}}body{{margin:0;background:#101416;color:#E6EDF3;font-family:'Noto Sans CJK SC','Noto Sans SC',sans-serif;}}\
+        .card{{padding:28px 30px 24px;width:680px;}}\
+        .eyebrow{{font-size:12px;letter-spacing:2px;color:#A6C8DC;font-weight:700;}}\
+        .title{{font-size:30px;font-weight:800;margin-top:6px;}}\
+        .sub{{font-size:15px;color:#9FB0BD;margin-top:8px;}}\
+        .meta-line{{font-size:13px;color:#8EA2B2;margin-top:10px;}}\
+        .sec{{margin-top:22px;}}\
+        .sec-h{{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #26323B;padding-bottom:8px;margin-bottom:10px;}}\
+        .sec-h span{{font-size:18px;font-weight:700;color:#C8DCEB;}}\
+        .sec-h em{{font-style:normal;font-size:13px;color:#8EA2B2;}}\
+        .row{{display:flex;align-items:center;gap:12px;background:#171C21;border:1px solid #232C34;border-radius:14px;padding:10px 14px;margin-bottom:8px;}}\
+        .no{{width:32px;text-align:center;font-weight:800;font-size:17px;color:#A6C8DC;}}\
+        .av{{width:40px;height:40px;border-radius:50%;object-fit:cover;display:flex;align-items:center;justify-content:center;background:#2B3A46;color:#DCE8F2;font-weight:700;font-size:17px;flex:none;}}\
+        .who{{flex:1;min-width:0;}}\
+        .name{{font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}}\
+        .meta{{font-size:12.5px;color:#8EA2B2;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}}\
+        .when{{font-size:14px;color:#C8DCEB;white-space:nowrap;font-weight:600;}}\
+        .empty,.more{{font-size:14px;color:#9FB0BD;padding:14px 0;}}\
+        .foot{{margin-top:18px;font-size:13px;color:#8EA2B2;line-height:1.6;}}\
+        </style></head><body><div class='card'>\
+        <div class='eyebrow'>潜水名单 · INACTIVE MEMBERS</div>\
+        <div class='title'>{}</div>\
+        <div class='sub'>全群 {} 人，按「{} 天没说话」查到 {} 人</div>\
+        <div class='meta-line'>{}</div>\
+        {}{}\
+        <div class='foot'>发「潜水 踢 1-20」计划移出，回「潜水 确认」才执行；本图仅作名单展示，不会自动移出。</div>\
+        </div></body></html>",
+        esc_html(&scan.group), scan.total, scan.days, scan.entries.len(),
+        esc_html(&if tail.is_empty() { "无受保护统计".to_string() } else { tail }),
+        sections_html, more,
+    );
+    let rel = format!("cache/lurker-scan-{}.png", crate::core::now_secs());
+    let res = ctx.screenshot_html(&html, 680, height, 2.0, &rel, 20_000).await.map_err(|e| e.message)?;
+    if res.get("ok").and_then(Value::as_bool) == Some(false) { return Err("截图失败".into()); }
+    Ok(rel)
 }

@@ -1,6 +1,7 @@
 use chrono::Datelike;
 use crate::core::{self, Config, HistoryItem, Plan, Scan, Target};
 use acumen_sdk::{EventEnvelope, PluginContext};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -77,6 +78,117 @@ pub fn parse_selection(arg: &str, scan: &Scan) -> Result<(Vec<Target>, u32), Str
     }
     if targets.is_empty() { return Err("没有选中有效的序号。先用「潜水」查名单。".into()); }
     Ok((targets.clone(), targets.len() as u32))
+}
+
+pub async fn list_with_image(ctx: &PluginContext, cfg: &Config, scan: &Scan) -> Vec<String> {
+    if cfg.list.image && ctx.has_permission("screenshot") {
+        match core::render_scan_image(ctx, scan).await {
+            Ok(rel) => {
+                let name = format!("lurk-list-{}.png", scan.group);
+                match ctx.send_image(&rel, &name, "image/png", None, None).await {
+                    Ok(_) => {}
+                    Err(error) => ctx.log("warn", &format!("lurker image send failed: {}", error.message)),
+                }
+                let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+            }
+            Err(error) => ctx.log("warn", &format!("lurker image render failed: {error}")),
+        }
+    }
+    core::format_scan_pages(scan, cfg.list.rows_per_image)
+}
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct KickRun {
+    pub group: String,
+    pub operator: String,
+    pub created_at: i64,
+    pub plan_at: i64,
+    pub targets: Vec<Target>,
+    pub index: usize,
+    pub removed: Vec<String>,
+    pub skipped: Vec<String>,
+    pub paused: bool,
+    pub cancelled: bool,
+    pub finished: bool,
+}
+const KICK_RUN_KEY: &str = "kick_run";
+
+pub async fn load_kick_run(ctx: &PluginContext) -> Option<KickRun> {
+    match ctx.kv_get(KICK_RUN_KEY).await {
+        Ok(Some(v)) => serde_json::from_value(v).ok(),
+        _ => None,
+    }
+}
+async fn save_kick_run(ctx: &PluginContext, run: &KickRun) {
+    let _ = ctx.kv_set(KICK_RUN_KEY, serde_json::to_value(run).unwrap_or(json!({}))).await;
+}
+
+/// 后台分批移出任务：每移出一人就落盘进度并检查暂停/取消，宿主重启后从断点继续（op_id 幂等）。
+pub async fn run_kick_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvelope) -> Result<Value, acumen_proto::ProtoError> {
+    let cfg = core::effective_config(ctx).await;
+    let group = job.payload.get("group").and_then(Value::as_str).unwrap_or("").to_string();
+    let mut last_pace = 0usize;
+    loop {
+        let Some(mut run) = load_kick_run(ctx).await else { return Ok(json!({"skipped": true, "reason": "no kick_run state"})); };
+        if run.group != group || run.finished {
+            return Ok(json!({"done": true, "removed": run.removed.len(), "skipped": run.skipped.len()}));
+        }
+        if run.cancelled {
+            run.finished = true;
+            let remain = run.targets.len().saturating_sub(run.index);
+            save_kick_run(ctx, &run).await;
+            core::push_history(ctx, &run.group, HistoryItem { ts: core::now_secs(), action: "kick_cancelled".into(), names: run.removed.clone(), skipped: run.skipped.clone() }).await;
+            let text = format!("已取消后台移出：已移出 {} 人，剩余 {} 人未处理。", run.removed.len(), remain);
+            let _ = ctx.send_to_target(&run.group, Some(&run.group), None, &text, None, &format!("lurker-kick-cancel:{}", run.created_at)).await;
+            return Ok(json!({"cancelled": true, "removed": run.removed.len(), "remaining": remain}));
+        }
+        if run.paused {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            continue;
+        }
+        if run.index >= run.targets.len() {
+            run.finished = true;
+            save_kick_run(ctx, &run).await;
+            core::push_history(ctx, &run.group, HistoryItem { ts: core::now_secs(), action: "kick".into(), names: run.removed.iter().chain(run.skipped.iter()).cloned().collect(), skipped: run.skipped.clone() }).await;
+            let mut out = format!("已移出 {} 人", run.removed.len());
+            if !run.removed.is_empty() { out.push_str(&format!("：{}", run.removed.join("、"))); }
+            if !run.skipped.is_empty() { out.push_str(&format!("；跳过 {} 人：{}", run.skipped.len(), run.skipped.join("、"))); }
+            out.push('。');
+            let _ = ctx.send_to_target(&run.group, Some(&run.group), None, &out, None, &format!("lurker-kick-done:{}", run.created_at)).await;
+            return Ok(json!({"done": true, "removed": run.removed.len(), "skipped": run.skipped.len()}));
+        }
+        let target = run.targets[run.index].clone();
+        let idx = run.index;
+        if idx > 0 && cfg.pace.interval_seconds > 0 {
+            let burst = cfg.pace.burst.max(1) as usize;
+            let wait = if burst > 0 && idx % burst == 0 && cfg.pace.rest_seconds > 0 { cfg.pace.rest_seconds as u64 } else { cfg.pace.interval_seconds as u64 };
+            let mut elapsed = 0u64;
+            while elapsed < wait {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                elapsed += 1;
+                if let Some(now) = load_kick_run(ctx).await {
+                    if now.cancelled || now.paused { break; }
+                }
+            }
+            last_pace += 1;
+            let _ = last_pace;
+            // 暂停/取消后回到循环顶部重新读取状态
+            if let Some(now) = load_kick_run(ctx).await {
+                if now.cancelled || now.paused { continue; }
+            }
+        }
+        let op_id = format!("lurker:{}:{}:{}:{}", run.group, run.plan_at, target.id, target.no);
+        match ctx.call_timeout("group_action", json!({"action":"kick","group_id":run.group,"user_id":target.id,"permanent":cfg.permanent,"op_id":op_id}), 20_000).await {
+            Ok(_) => run.removed.push(target.name.clone()),
+            Err(error) => {
+                ctx.log("warn", &format!("kick {} failed: {error}", target.id));
+                run.skipped.push(format!("{}（{}）", target.name, target.id));
+            }
+        }
+        run.index += 1;
+        save_kick_run(ctx, &run).await;
+    }
 }
 
 fn random_from(texts: &[String], fallback: &str) -> String {
@@ -237,6 +349,23 @@ pub async fn confirm_plan(ctx: &PluginContext, cfg: &Config, group: &str, operat
     if targets.len() > max {
         skipped.extend(targets.iter().skip(max).map(|t| format!("{}（超过单次上限）", t.name)));
         targets.truncate(max);
+    }
+    if targets.len() > 8 {
+        let run = KickRun {
+            group: group.to_string(), operator: operator.to_string(), created_at: now, plan_at: plan.created_at,
+            targets: targets.clone(), index: 0, removed: Vec::new(), skipped: skipped.clone(), paused: false, cancelled: false, finished: false,
+        };
+        save_kick_run(ctx, &run).await;
+        core::clear_plan(ctx, group, operator).await;
+        let opts = json!({"max_attempts": 1, "deadline_ms": 3_600_000u64, "priority": 5, "op_key": format!("lurker-kick:{}:{}", group, plan.created_at)});
+        match ctx.submit_job("kick_run", json!({"group": group}), opts).await {
+            Ok(_) => {
+                return Ok(format!("已开始后台分批移出 {} 人（发「潜水 暂停」可暂停、「潜水 继续」继续、「潜水 取消」取消、「潜水 进度」查看）。{}", targets.len(), if skipped.is_empty() { String::new() } else { format!("已跳过 {} 人：{}。", skipped.len(), skipped.join("、")) }));
+            }
+            Err(error) => {
+                ctx.log("warn", &format!("submit kick_run job failed: {error}; fallback sync"));
+            }
+        }
     }
     let (removed, _silent, failed) = kick_targets(ctx, cfg, group, &targets, plan.created_at).await;
     for item in &failed { skipped.push(item.clone()); }
@@ -458,7 +587,7 @@ pub async fn run(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config, raw: 
     if !group.is_empty() {
         if matches!(word, "" | "名单" | "列表" | "查") {
             return match core::scan_group(ctx, cfg, &group).await {
-                Ok(scan) => { let _ = ctx.kv_set("last_group", json!(group)).await; core::format_scan_pages(&scan, cfg.list.rows_per_image) }
+                Ok(scan) => { let _ = ctx.kv_set("last_group", json!(group)).await; list_with_image(ctx, cfg, &scan).await }
                 Err(error) => vec![error],
             };
         }
@@ -469,7 +598,7 @@ pub async fn run(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config, raw: 
             cfg2.days = d;
             cfg2.groups.remove(&group);
             return match core::scan_group(ctx, &cfg2, &group).await {
-                Ok(scan) => core::format_scan_pages(&scan, cfg.list.rows_per_image),
+                Ok(scan) => list_with_image(ctx, cfg, &scan).await,
                 Err(error) => vec![error],
             };
         }
@@ -491,24 +620,51 @@ async fn run_inner(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config, raw
     }
     match word {
         "" | "名单" | "列表" | "查" => match core::scan_group(ctx, cfg, &group).await {
-            Ok(scan) => { let _ = ctx.kv_set("last_group", json!(group)).await; core::format_scan_pages(&scan, cfg.list.rows_per_image).join("\n") }
+            Ok(scan) => { let _ = ctx.kv_set("last_group", json!(group)).await; list_with_image(ctx, cfg, &scan).await.join("\n") }
             Err(error) => error,
         },
         "帮助" | "-h" | "help" | "用法" => usage(prefix),
         "确认" | "确定" => confirm_plan(ctx, cfg, &group, &event.user_id).await.unwrap_or_else(|e| e),
+        "暂停" | "暂停移出" => {
+            match load_kick_run(ctx).await {
+                Some(mut run) if run.group == group && !run.finished => {
+                    run.paused = true; save_kick_run(ctx, &run).await;
+                    format!("已暂停后台移出：已移出 {} 人 / 共 {} 人，剩余 {} 人。发「{}潜水 继续」恢复，或「{}潜水 取消」取消剩余。", run.removed.len(), run.targets.len(), run.targets.len().saturating_sub(run.index), prefix, prefix)
+                }
+                _ => "当前没有正在进行的后台移出任务。".into(),
+            }
+        }
+        "继续" | "继续移出" | "恢复移出" => {
+            match load_kick_run(ctx).await {
+                Some(mut run) if run.group == group && !run.finished => {
+                    run.paused = false; save_kick_run(ctx, &run).await;
+                    format!("已继续后台移出：还剩 {} 人待处理。", run.targets.len().saturating_sub(run.index))
+                }
+                _ => "当前没有正在进行的后台移出任务。".into(),
+            }
+        }
         "取消" => {
             if core::load_plan(ctx, &group, &event.user_id).await.is_some() {
                 core::clear_plan(ctx, &group, &event.user_id).await;
                 "好，不移出了。".into()
-            } else { "没有待确认的移出计划。".into() }
+            } else if let Some(mut run) = load_kick_run(ctx).await.filter(|r| r.group == group && !r.finished) {
+                run.cancelled = true; save_kick_run(ctx, &run).await;
+                "已取消后台移出，当前这一位处理完就停，剩余的人保留。".into()
+            } else { "没有待确认的移出计划，也没有进行中的后台移出。".into() }
         }
-        "进度" | "状态" => match core::load_plan(ctx, &group, &event.user_id).await {
-            Some(plan) => {
-                let names: Vec<String> = plan.targets.iter().map(|t| format!("{}（{}）", t.name, t.id)).collect();
-                format!("待确认：计划移出 {} 人：{}；{} 秒内有效。", plan.targets.len(), names.join("、"), (CONFIRM_WINDOW - (core::now_secs() - plan.created_at)).max(0))
+        "进度" | "状态" => {
+            if let Some(run) = load_kick_run(ctx).await.filter(|r| r.group == group && !r.finished) {
+                format!("后台移出{}：已移出 {} 人，进度 {}/{}，跳过 {} 人。", if run.paused { "已暂停" } else { "进行中" }, run.removed.len(), run.index, run.targets.len(), run.skipped.len())
+            } else {
+                match core::load_plan(ctx, &group, &event.user_id).await {
+                    Some(plan) => {
+                        let names: Vec<String> = plan.targets.iter().map(|t| format!("{}（{}）", t.name, t.id)).collect();
+                        format!("待确认：计划移出 {} 人：{}；{} 秒内有效。", plan.targets.len(), names.join("、"), (CONFIRM_WINDOW - (core::now_secs() - plan.created_at)).max(0))
+                    }
+                    None => "本群现在没有待确认的移出计划。".into(),
+                }
             }
-            None => "本群现在没有待确认的移出计划。".into(),
-        },
+        }
         days if days.parse::<u32>().is_ok() => {
             let d = days.parse::<u32>().unwrap_or(0);
             if !(1..=3650).contains(&d) { return "天数写 1 到 3650 之间的数".into(); }

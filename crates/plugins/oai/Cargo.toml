@@ -1,6 +1,6 @@
 [package]
 name = "acumen-oai"
-version = "1.4.0"
+version = "1.5.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -19,3 +19,4 @@ url.workspace = true
 chrono.workspace = true
 base64.workspace = true
 image.workspace = true
+regex.workspace = true

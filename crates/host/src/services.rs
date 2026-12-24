@@ -115,6 +115,9 @@ pub async fn handle_plugin_request(
         "job_cancel_op" => job_cancel_op(app, worker, params),
         "job_update" => job_update(app, worker, params),
         "log" => log_service(app, worker, params),
+        "satori_api" => satori_api(app, worker, params).await,
+        "command_proxy" => command_proxy(app, worker, params).await,
+        "plugin_admin" => plugin_admin(app, worker, params).await,
         other => Err(ProtoError::new("unknown_method", format!("unknown service method {other}"))),
     };
     result
@@ -426,7 +429,7 @@ fn schedule_once(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<
         group_id, user_id: grant.actor.user_id.clone(), message_id: format!("timer:{id}"),
         text: String::new(), reply_to: None, segments: Value::Null, raw: payload,
         timestamp: crate::util::now_secs(), received_at: crate::util::now_ms(), is_self: false,
-        actor: Some(grant.actor.clone()), call_chain: Vec::new(),
+        actor: Some(grant.actor.clone()), call_chain: Vec::new(), skip_features: Vec::new(),
     };
     let app2 = app.clone();
     let task_id = id.clone();
@@ -1440,13 +1443,40 @@ fn stats_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Va
     let since = params.get("since").and_then(Value::as_i64).unwrap_or(now - 7 * 86400);
     let before = params.get("before").and_then(Value::as_i64).unwrap_or(now + 1);
     let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(20).clamp(1, 100) as i64;
+    let detail = params.get("detail").and_then(Value::as_bool).unwrap_or(false);
+    let broadcast = worker.manifest.requires_permission("broadcast");
+    let scope_param = params.get("scope").and_then(Value::as_str).unwrap_or("");
+    let scope_all = scope_param == "all";
+    let scope_user = scope_param == "user";
+    if scope_all && !broadcast {
+        return Err(ProtoError::new("permission_denied", "all-group stats requires broadcast permission"));
+    }
+    let mut req_user = params.get("user_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    if scope_user && req_user.is_none() { req_user = Some(grant.actor.user_id.clone()); }
+    if let Some(user) = &req_user {
+        if !broadcast && user != &grant.actor.user_id {
+            return Err(ProtoError::new("permission_denied", "stats for another user requires broadcast"));
+        }
+    }
+    let cross_scope = scope_all || scope_user;
     let mut where_sql = String::from("WHERE timestamp >= ? AND timestamp < ?");
     let mut args = vec![SqlVal::Int(since), SqlVal::Int(before)];
     if !grant.login_id.is_empty() {
         where_sql.push_str(" AND login_id = ?");
         args.push(SqlVal::Text(grant.login_id.clone()));
     }
-    if let Some(group) = &grant.group_id {
+    let mut scope_group: Option<String> = None;
+    if cross_scope {
+        // 跨群：只看本登录账号下的群消息，不再限定当前群。
+        where_sql.push_str(" AND group_id != ''");
+        if scope_all {
+            if let Some(group) = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                where_sql.push_str(" AND group_id = ?");
+                args.push(SqlVal::Text(group.to_string()));
+                scope_group = Some(group.to_string());
+            }
+        }
+    } else if let Some(group) = &grant.group_id {
         if let Some(req) = params.get("group_id").and_then(Value::as_str) {
             if req != group {
                 return Err(ProtoError::new("cross_scope_denied", "stats query outside grant group"));
@@ -1454,6 +1484,7 @@ fn stats_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Va
         }
         where_sql.push_str(" AND group_id = ?");
         args.push(SqlVal::Text(group.clone()));
+        scope_group = Some(group.clone());
     } else {
         let req = params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty());
         let channel = req.unwrap_or(&grant.channel_id);
@@ -1466,6 +1497,10 @@ fn stats_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Va
     if !grant.self_id.is_empty() {
         where_sql.push_str(" AND user_id != ?");
         args.push(SqlVal::Text(grant.self_id.clone()));
+    }
+    if let Some(user) = &req_user {
+        where_sql.push_str(" AND user_id = ?");
+        args.push(SqlVal::Text(user.clone()));
     }
     let total = app.db.query(&format!("SELECT COUNT(*) FROM messages {where_sql}"), &args)
         .map_err(|e| ProtoError::new("db", e))?
@@ -1481,7 +1516,218 @@ fn stats_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Va
     let hour_rows = app.db.query(&format!("SELECT strftime('%H', timestamp, 'unixepoch', '+8 hours') AS hour, COUNT(*) AS c FROM messages {where_sql} GROUP BY hour ORDER BY hour ASC"), &args)
         .map_err(|e| ProtoError::new("db", e))?;
     let by_hour: Vec<Value> = hour_rows.iter().map(|r| json!({"hour": r[0].as_str(), "count": r[1].as_i64()})).collect();
-    Ok(json!({"since": since, "before": before, "total": total, "by_user": by_user, "by_day": by_day, "by_hour": by_hour}))
+    let mut out = json!({"since": since, "before": before, "total": total, "by_user": by_user, "by_day": by_day, "by_hour": by_hour});
+    if !detail {
+        return Ok(out);
+    }
+
+    // ---------- 详细指标（V1 对齐） ----------
+    let backfilled = app.db.stats_backfill_done();
+    let chars_expr = if backfilled { "msg_chars" } else { "CASE WHEN msg_chars > 0 THEN msg_chars ELSE LENGTH(COALESCE(text,'')) END" };
+    let pure_expr = if backfilled {
+        "CASE WHEN image_count = 0 AND is_anim = 0 AND msg_chars > 0 THEN 1 ELSE 0 END"
+    } else {
+        "CASE WHEN image_count = 0 AND is_anim = 0 AND (msg_chars > 0 OR LENGTH(COALESCE(text,'')) > 0) THEN 1 ELSE 0 END"
+    };
+    // 用户明细（rank_by 决定排行列，避免先按消息数截断漏掉高字数/高表情用户）
+    let rank_expr = match params.get("rank_by").and_then(Value::as_str).unwrap_or("count") {
+        "chars" => format!("SUM({chars_expr})"),
+        "text_count" => format!("SUM({pure_expr})"),
+        "emoji" => "SUM(face_count + is_anim)".to_string(),
+        "reply_given" => "SUM(CASE WHEN reply_user != '' THEN 1 ELSE 0 END)".to_string(),
+        _ => "COUNT(*)".to_string(),
+    };
+    let mut dargs = args.clone();
+    dargs.push(SqlVal::Int(limit));
+    let rows = app.db.query(&format!(
+        "SELECT user_id, COUNT(*), COALESCE(SUM({chars_expr}),0), COALESCE(SUM({pure_expr}),0), COALESCE(SUM(face_count + is_anim),0), COALESCE(SUM(CASE WHEN reply_user != '' THEN 1 ELSE 0 END),0) FROM messages {where_sql} GROUP BY user_id ORDER BY {rank_expr} DESC LIMIT ?"
+    ), &dargs).map_err(|e| ProtoError::new("db", e))?;
+    let mut users: Vec<Value> = rows.iter().map(|r| json!({
+        "user_id": r[0].as_str(), "count": r[1].as_i64(), "chars": r[2].as_i64(),
+        "text_count": r[3].as_i64(), "emoji": r[4].as_i64(), "reply_given": r[5].as_i64(),
+    })).collect();
+    // 艾特表
+    let mlog = if grant.login_id.is_empty() { String::new() } else { " AND login_id = ?".to_string() };
+    let mut margs = vec![SqlVal::Int(since), SqlVal::Int(before)];
+    if !grant.login_id.is_empty() { margs.push(SqlVal::Text(grant.login_id.clone())); }
+    let mut mwhere = format!("WHERE ts >= ? AND ts < ?{mlog}");
+    if let Some(group) = &scope_group {
+        mwhere.push_str(" AND group_id = ?");
+        margs.push(SqlVal::Text(group.clone()));
+    } else if cross_scope {
+        // 跨群不加群限制
+    } else {
+        mwhere.push_str(" AND channel_id = ?");
+        margs.push(SqlVal::Text(grant.channel_id.clone()));
+    }
+    let self_id = grant.self_id.clone();
+    if !self_id.is_empty() {
+        mwhere.push_str(" AND from_user != ?");
+        margs.push(SqlVal::Text(self_id.clone()));
+    }
+    let mention_given_rows = app.db.query(&format!("SELECT from_user, COUNT(*) FROM message_mentions {mwhere} GROUP BY from_user ORDER BY 2 DESC LIMIT ?"), &{ let mut a = margs.clone(); a.push(SqlVal::Int(limit)); a }).unwrap_or_default();
+    let mention_given: Vec<Value> = mention_given_rows.iter().map(|r| json!({"user_id": r[0].as_str(), "count": r[1].as_i64()})).collect();
+    let mut mrecv_where = mwhere.clone();
+    if !self_id.is_empty() {
+        mrecv_where.push_str(" AND to_user != ?");
+        margs.push(SqlVal::Text(self_id.clone()));
+    }
+    let mention_received_rows = app.db.query(&format!("SELECT to_user, COUNT(*) FROM message_mentions {mrecv_where} GROUP BY to_user ORDER BY 2 DESC LIMIT ?"), &{ let mut a = margs.clone(); a.push(SqlVal::Int(limit)); a }).unwrap_or_default();
+    let mention_received: Vec<Value> = mention_received_rows.iter().map(|r| json!({"user_id": r[0].as_str(), "count": r[1].as_i64()})).collect();
+    // 回复榜
+    let reply_given_rows = app.db.query(&format!("SELECT user_id, COUNT(*) FROM messages {where_sql} AND reply_user != '' GROUP BY user_id ORDER BY 2 DESC LIMIT ?"), &{ let mut a = args.clone(); a.push(SqlVal::Int(limit)); a }).unwrap_or_default();
+    let reply_given: Vec<Value> = reply_given_rows.iter().map(|r| json!({"user_id": r[0].as_str(), "count": r[1].as_i64()})).collect();
+    let reply_received_rows = app.db.query(&format!("SELECT reply_user, COUNT(*) FROM messages {where_sql} AND reply_user != '' GROUP BY reply_user ORDER BY 2 DESC LIMIT ?"), &{ let mut a = args.clone(); a.push(SqlVal::Int(limit)); a }).unwrap_or_default();
+    let reply_received: Vec<Value> = reply_received_rows.iter().map(|r| json!({"user_id": r[0].as_str(), "count": r[1].as_i64()})).collect();
+    // 合并进用户明细
+    let mut gmap: std::collections::HashMap<String, i64> = mention_given.iter().filter_map(|v| v.get("user_id").and_then(Value::as_str).map(|k| (k.to_string(), v.get("count").and_then(Value::as_i64).unwrap_or(0)))).collect();
+    let mut rmap: std::collections::HashMap<String, i64> = mention_received.iter().filter_map(|v| v.get("user_id").and_then(Value::as_str).map(|k| (k.to_string(), v.get("count").and_then(Value::as_i64).unwrap_or(0)))).collect();
+    let mut g2map: std::collections::HashMap<String, i64> = reply_given.iter().filter_map(|v| v.get("user_id").and_then(Value::as_str).map(|k| (k.to_string(), v.get("count").and_then(Value::as_i64).unwrap_or(0)))).collect();
+    let mut r2map: std::collections::HashMap<String, i64> = reply_received.iter().filter_map(|v| v.get("user_id").and_then(Value::as_str).map(|k| (k.to_string(), v.get("count").and_then(Value::as_i64).unwrap_or(0)))).collect();
+    for u in users.iter_mut() {
+        let uid = u.get("user_id").and_then(Value::as_str).unwrap_or("").to_string();
+        u["mention_given"] = json!(gmap.remove(&uid).unwrap_or(0));
+        u["mention_received"] = json!(rmap.remove(&uid).unwrap_or(0));
+        u["reply_given"] = json!(g2map.remove(&uid).unwrap_or(0));
+        u["reply_received"] = json!(r2map.remove(&uid).unwrap_or(0));
+    }
+    // 消息类型
+    let type_rows = app.db.query(&format!(
+        "SELECT COALESCE(SUM({pure_expr}),0), COALESCE(SUM(image_count - is_anim),0), COALESCE(SUM(is_voice),0), COALESCE(SUM(is_video),0), COALESCE(SUM(is_anim),0), COALESCE(SUM(face_count),0) FROM messages {where_sql}"
+    ), &args).map_err(|e| ProtoError::new("db", e))?;
+    let types = type_rows.first().map(|r| json!({
+        "text": r[0].as_i64(), "image": r[1].as_i64(), "voice": r[2].as_i64(),
+        "video": r[3].as_i64(), "anim_emoji": r[4].as_i64(), "face": r[5].as_i64(),
+    })).unwrap_or_else(|| json!({"text":0,"image":0,"voice":0,"video":0,"anim_emoji":0,"face":0}));
+    // 按日趋势（完整指标）
+    let trend_rows = app.db.query(&format!(
+        "SELECT date(timestamp, 'unixepoch', '+8 hours') d, COUNT(*), COALESCE(SUM({chars_expr}),0), COALESCE(SUM({pure_expr}),0), COALESCE(SUM(face_count + is_anim),0), COALESCE(SUM(CASE WHEN reply_user != '' THEN 1 ELSE 0 END),0) FROM messages {where_sql} GROUP BY d ORDER BY d"
+    ), &args).unwrap_or_default();
+    let mut trend: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+    for r in &trend_rows {
+        trend.insert(r[0].as_str().to_string(), json!({
+            "day": r[0].as_str(), "count": r[1].as_i64(), "chars": r[2].as_i64(), "text_count": r[3].as_i64(),
+            "emoji": r[4].as_i64(), "reply_given": r[5].as_i64(), "mention_given": 0, "mention_received": 0, "reply_received": 0,
+        }));
+    }
+    for (key, query, extra_args) in [
+        ("mention_given", format!("SELECT date(ts, 'unixepoch', '+8 hours') d, COUNT(*) FROM message_mentions {mwhere} GROUP BY d"), margs.clone()),
+        ("mention_received", format!("SELECT date(ts, 'unixepoch', '+8 hours') d, COUNT(*) FROM message_mentions {mrecv_where} GROUP BY d"), margs.clone()),
+    ] {
+        if let Ok(rows) = app.db.query(&query, &extra_args) {
+            for r in rows {
+                let day = r[0].as_str().to_string();
+                let entry = trend.entry(day.clone()).or_insert_with(|| json!({"day": day, "count": 0, "chars": 0, "text_count": 0, "emoji": 0, "reply_given": 0, "mention_given": 0, "mention_received": 0, "reply_received": 0}));
+                entry[key] = json!(r[1].as_i64());
+            }
+        }
+    }
+    if let Ok(rows) = app.db.query(&format!("SELECT date(timestamp, 'unixepoch', '+8 hours') d, COUNT(*) FROM messages {where_sql} AND reply_user != '' GROUP BY d"), &args) {
+        for r in rows {
+            let day = r[0].as_str().to_string();
+            let entry = trend.entry(day.clone()).or_insert_with(|| json!({"day": day, "count": 0, "chars": 0, "text_count": 0, "emoji": 0, "reply_given": 0, "mention_given": 0, "mention_received": 0, "reply_received": 0}));
+            entry["reply_received"] = json!(r[1].as_i64());
+        }
+    }
+    let trend: Vec<Value> = trend.into_values().collect();
+    let trend_type_rows = app.db.query(&format!(
+        "SELECT date(timestamp, 'unixepoch', '+8 hours') d, COALESCE(SUM({pure_expr}),0), COALESCE(SUM(image_count - is_anim),0), COALESCE(SUM(is_voice),0), COALESCE(SUM(is_video),0), COALESCE(SUM(is_anim),0), COALESCE(SUM(face_count),0) FROM messages {where_sql} GROUP BY d ORDER BY d"
+    ), &args).unwrap_or_default();
+    let trend_types: Vec<Value> = trend_type_rows.iter().map(|r| json!({
+        "day": r[0].as_str(), "text": r[1].as_i64(), "image": r[2].as_i64(), "voice": r[3].as_i64(),
+        "video": r[4].as_i64(), "anim_emoji": r[5].as_i64(), "face": r[6].as_i64(),
+    })).collect();
+    // 禁言榜
+    let bans = if let Some(group) = scope_group.as_ref().filter(|_| !cross_scope) {
+        let rows = app.db.query(
+            "SELECT user_id, operator_id, time, duration FROM member_bans WHERE guild_id = ? AND time >= ? ORDER BY user_id, time LIMIT 20000",
+            &[SqlVal::Text(group.clone()), SqlVal::Int(since)],
+        ).unwrap_or_default();
+        let events: Vec<BanEvent> = rows.iter().map(|r| BanEvent {
+            user_id: r[0].as_str().to_string(), operator_id: r[1].as_str().to_string(),
+            time: r[2].as_i64(), duration: r[3].as_i64(),
+        }).collect();
+        json!({
+            "by_member": bans_tally(&events, since, before, true).rows.iter().map(|t| t.to_json()).collect::<Vec<_>>(),
+            "by_operator": bans_tally(&events, since, before, false).rows.iter().map(|t| t.to_json()).collect::<Vec<_>>(),
+            "unattributed": bans_tally(&events, since, before, false).unattributed,
+            "cut_short": bans_tally(&events, since, before, true).cut_short,
+            "ongoing": bans_tally(&events, since, before, true).ongoing,
+        })
+    } else {
+        json!({"by_member": [], "by_operator": [], "unattributed": 0, "cut_short": 0, "ongoing": 0})
+    };
+    out["detail"] = json!({
+        "users": users, "types": types, "trend": trend, "trend_types": trend_types,
+        "mention_given": mention_given, "mention_received": mention_received,
+        "reply_given": reply_given, "reply_received": reply_received,
+        "bans": bans,
+    });
+    Ok(out)
+}
+
+#[derive(Clone)]
+struct BanEvent { user_id: String, operator_id: String, time: i64, duration: i64 }
+
+#[derive(Clone, Default)]
+struct BanTally {
+    person_id: String, times: i64, secs: i64, longest: i64, declared: i64, undeclared: i64, unknown: i64,
+}
+impl BanTally {
+    fn to_json(&self) -> Value {
+        json!({"user_id": self.person_id, "times": self.times, "secs": self.secs, "longest": self.longest,
+            "declared": self.declared, "undeclared": self.undeclared, "unknown": self.unknown})
+    }
+}
+struct BanBoard { rows: Vec<BanTally>, unattributed: i64, cut_short: i64, ongoing: i64 }
+
+fn bans_tally(events: &[BanEvent], start: i64, end: i64, by_member: bool) -> BanBoard {
+    let mut rows: std::collections::BTreeMap<String, BanTally> = std::collections::BTreeMap::new();
+    let mut unattributed = 0i64;
+    let mut cut_short = 0i64;
+    let mut ongoing = 0i64;
+    let mut i = 0usize;
+    while i < events.len() {
+        let mut j = i + 1;
+        while j < events.len() && events[j].user_id == events[i].user_id { j += 1; }
+        for k in i..j {
+            let event = &events[k];
+            if event.duration == 0 || event.time < start || event.time >= end { continue; }
+            let next = if k + 1 < j { Some(&events[k + 1]) } else { None };
+            let real_end: Option<i64> = match event.duration {
+                -1 => next.filter(|n| n.duration == 0).map(|n| n.time),
+                declared => {
+                    let expires = event.time.saturating_add(declared);
+                    Some(next.map_or(expires, |n| n.time.min(expires)))
+                }
+            };
+            let served = real_end.map(|re| (re.min(end) - event.time).max(0));
+            let cut = match (event.duration, real_end) {
+                (-1, _) | (_, None) => false,
+                (declared, Some(re)) => re < event.time.saturating_add(declared),
+            };
+            let person = if by_member { event.user_id.clone() } else {
+                if event.operator_id.is_empty() || event.operator_id == "0" || event.operator_id == event.user_id {
+                    unattributed += 1;
+                    continue;
+                }
+                event.operator_id.clone()
+            };
+            let row = rows.entry(person.clone()).or_insert_with(|| BanTally { person_id: person, ..Default::default() });
+            row.times += 1;
+            if cut { cut_short += 1; }
+            if real_end.is_some_and(|re| re > end) { ongoing += 1; }
+            if event.duration > 0 { row.declared += event.duration; } else { row.undeclared += 1; }
+            match served {
+                Some(secs) => { row.secs += secs; row.longest = row.longest.max(secs); }
+                None => row.unknown += 1,
+            }
+        }
+        i = j;
+    }
+    let mut rows: Vec<BanTally> = rows.into_values().collect();
+    rows.sort_by(|a, b| b.times.cmp(&a.times).then_with(|| b.secs.cmp(&a.secs)));
+    BanBoard { rows, unattributed, cut_short, ongoing }
 }
 
 async fn forward_read(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
@@ -1639,6 +1885,380 @@ fn job_cancel_op(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<
 fn job_update(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
     let grant = require_grant(app, worker, &params)?;
     crate::jobs::update_job(app, worker, &grant, &params)
+}
+
+/// 把智能体/插件发起的 Satori 调用转发给当前账号的实现端。
+///
+/// 读方法只要求 satori_read；写与管理方法要求 group_action。参数里的群/频道必须落在
+/// 本次调用授权范围内，跨账号或跨群要求 broadcast。未知方法一律拒绝，避免把宿主变成
+/// 任意协议跳板。
+async fn satori_api(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    let grant = require_grant(app, worker, &params)?;
+    let method = params.get("method").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+        .ok_or_else(|| ProtoError::new("bad_params", "method required"))?;
+    let args = params.get("params").cloned().unwrap_or_else(|| json!({}));
+    let class = satori_method_class(method, &args)?;
+    if class == "read" {
+        require_perm(worker, "satori_read")?;
+    } else {
+        require_perm(worker, "group_action")?;
+    }
+    let broadcast = worker.manifest.requires_permission("broadcast");
+    let req_login = params.get("login_id").and_then(Value::as_str).filter(|s| !s.is_empty());
+    let req_platform = params.get("platform").and_then(Value::as_str).filter(|s| !s.is_empty());
+    let req_adapter = params.get("adapter").and_then(Value::as_str).unwrap_or("");
+    let login_id = if let Some(login) = req_login {
+        let conn = app.satori.lookup_connection(login)
+            .ok_or_else(|| ProtoError::new("not_connected", format!("login {login} not connected")))?;
+        if !broadcast && !grant.login_id.is_empty() && conn.login_id != grant.login_id {
+            return Err(ProtoError::new("cross_scope_denied", "satori_api login outside grant"));
+        }
+        conn.login_id.clone()
+    } else if let Some(platform) = req_platform {
+        let conn = app.satori.resolve_connection(platform, req_adapter, "")
+            .map_err(|(code, message)| ProtoError::new(code, message))?;
+        if !broadcast && !grant.login_id.is_empty() && conn.login_id != grant.login_id {
+            return Err(ProtoError::new("cross_scope_denied", "satori_api platform outside grant"));
+        }
+        conn.login_id.clone()
+    } else {
+        if grant.login_id.is_empty() {
+            return Err(ProtoError::new("bad_params", "satori_api needs login context"));
+        }
+        grant.login_id.clone()
+    };
+    // 授权范围：显式给出的群/频道必须落在当前会话、授权目标或 broadcast 内。
+    let allowed_gid = |gid: &str| -> bool {
+        broadcast || grant.group_id.as_deref() == Some(gid) || grant.allowed_targets.iter().any(|t| t == gid)
+    };
+    let obj = args.as_object().ok_or_else(|| ProtoError::new("bad_params", "params must be an object"))?;
+    for key in ["guild_id", "group_id"] {
+        if let Some(gid) = obj.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            if !allowed_gid(gid) {
+                return Err(ProtoError::new("cross_group_denied", "satori_api target group outside grant"));
+            }
+        }
+    }
+    if let Some(ch) = obj.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        let same = ch == grant.channel_id
+            || grant.group_id.as_deref() == Some(ch)
+            || (grant.group_id.is_none() && crate::receipts::strip_private_prefix(ch) == crate::receipts::strip_private_prefix(&grant.channel_id));
+        if !allowed_gid(ch) && !same && !(grant.topic == "init" && grant.channel_id.is_empty()) {
+            return Err(ProtoError::new("cross_scope_denied", "satori_api channel outside grant"));
+        }
+    }
+    match app.satori.call_api(&login_id, method, args).await {
+        Ok(value) => Ok(json!({"ok": true, "result": value})),
+        Err(error) => Err(ProtoError::new(if error.ambiguous { "action_unknown" } else { "action_failed" }, error.message)),
+    }
+}
+
+fn satori_method_class(method: &str, args: &Value) -> Result<&'static str, ProtoError> {
+    let bare = method.strip_prefix("internal/").unwrap_or(method);
+    const READ: &[&str] = &[
+        "guild.get", "guild.list", "guild.member.get", "guild.member.list", "guild.member.role.list",
+        "guild.role.list", "guild.role.get", "friend.list", "friend.get", "user.get", "login.get",
+        "channel.get", "channel.list", "message.get", "message.list", "reaction.list",
+        "get_forward", "reaction_summary", "title_display", "title_list", "group_identity_list",
+        "group_member_card", "group_profile_card", "group_detail", "group_join_info", "group_join_noverify",
+        "group_file_list", "group_file_search", "group_file_get", "group_file_count", "group_essence_list",
+        "group_essence_latest", "group_essence_cached", "group_bulletin_get", "group_honor", "group_honors",
+        "group_shut_up_list", "group_remark", "group_join_link", "group_ext_list", "group_member_level",
+        "chat_screenshot", "message_search", "message_context", "voice_to_text", "request_list",
+        "search_probe", "status", "version", "capabilities", "compat", "stealth", "at_all_quota",
+        "fav_emoji_list", "custom_face_list", "contact_card", "online_file_list", "temp_chat_info",
+        "user_detail", "user_detail_by_uin", "user_simple_info", "user_info", "user_profile",
+        "friend_remark_get", "message_abstract", "image_ocr", "ocr_data", "ocr_by_aio", "pskey",
+        "group_files",
+    ];
+    if READ.contains(&method) || READ.contains(&bare) {
+        if bare == "title_display" && (args.get("show").is_some() || args.get("enable").is_some()) {
+            return Ok("write");
+        }
+        return Ok("read");
+    }
+    const WRITE: &[&str] = &[
+        "message.create", "message.delete", "reaction.create", "reaction.delete", "channel.mute",
+        "channel.update", "guild.update", "friend.delete", "friend.approve", "guild.approve",
+        "guild.member.approve", "guild.member.kick", "guild.member.mute", "guild.member.role.set",
+        "guild.member.role.unset", "special_title", "title_display", "title_wear", "essence", "card",
+        "invite", "poke", "reaction_clear", "message_forward", "dice", "rps", "honor_display", "sign",
+        "identity_title_info", "identity_level_info", "identity_level_names", "group_remark",
+        "group_quit", "group_join", "group_bulletin_publish", "group_bulletin_delete",
+        "group_file_folder_create", "group_file_folder_delete", "group_file_folder_rename",
+        "group_file_delete", "group_file_rename", "group_file_move", "group_file_trans",
+        "group_file_download", "group_file_upload", "group_settings", "group_kick", "group_mute",
+        "group_transfer", "group_destroy", "group_msg_mask", "online_file_refuse", "typing",
+        "mark_read", "mark_read_seq", "mark_all_read", "click_inline_keyboard", "reedit_recall",
+        "long_nick", "nick", "avatar", "feed_publish", "friend_remark_set", "friend_category_add",
+        "friend_category_delete", "friend_category_rename", "friend_category_set",
+        "friend_category_set_batch", "friend_add", "profile_set", "online_status", "like",
+        "friend_block", "session_top", "clean_cache", "restart",
+    ];
+    if WRITE.contains(&method) || WRITE.contains(&bare) {
+        return Ok("write");
+    }
+    Err(ProtoError::new("unsupported_method", format!("satori_api method not allowed: {method}")))
+}
+
+/// acumen_command：把一条 acumen 插件指令当作授权范围内那位用户亲手发进当前会话，
+/// 走完整流水线，并收集这一趟插件真正发出的内容（文本/图片/文件）作为回执。
+async fn command_proxy(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "command_proxy")?;
+    let grant = require_grant(app, worker, &params)?;
+    let raw = params.get("command").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    if raw.is_empty() {
+        return Err(ProtoError::new("bad_params", "command required"));
+    }
+    if raw.chars().count() > 2000 {
+        return Err(ProtoError::new("bad_params", "command too long"));
+    }
+    let as_user = params.get("as_user_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+        .unwrap_or(&grant.actor.user_id);
+    let peer = crate::receipts::strip_private_prefix(&grant.channel_id).to_string();
+    let private = grant.group_id.is_none();
+    if as_user != grant.actor.user_id && !(private && as_user == peer) {
+        return Err(ProtoError::new("permission_denied", "as_user_id must be the current asker"));
+    }
+    if grant.channel_id.is_empty() {
+        return Err(ProtoError::new("bad_params", "command_proxy needs a live conversation context"));
+    }
+    let index = app.index();
+    let mut text = raw.clone();
+    if index.parse_command(&text).is_none() {
+        let mut found = None;
+        for prefix in &index.prefixes {
+            if prefix.is_empty() { continue; }
+            let candidate = format!("{prefix}{raw}");
+            if index.parse_command(&candidate).is_some() { found = Some(candidate); break; }
+        }
+        text = found.ok_or_else(|| ProtoError::new("bad_params", format!("未识别的 acumen 指令：{raw}")))?;
+    }
+    let message_id = {
+        let rows = if let Some(group) = grant.group_id.as_deref().filter(|s| !s.is_empty()) {
+            app.db.query("SELECT message_id FROM messages WHERE group_id = ? AND message_id != '' ORDER BY timestamp DESC, id DESC LIMIT 1", &[SqlVal::Text(group.to_string())])
+        } else {
+            app.db.query("SELECT message_id FROM messages WHERE channel_id = ? AND message_id != '' ORDER BY timestamp DESC, id DESC LIMIT 1", &[SqlVal::Text(grant.channel_id.clone())])
+        };
+        rows.ok().and_then(|r| r.first().and_then(|row| row.first()).map(|v| v.as_str().to_string()).filter(|s| !s.is_empty()))
+            .unwrap_or_else(|| format!("acumen-command-{}", crate::util::now_ms()))
+    };
+    let mut raw_payload = json!({
+        "id": message_id, "type": "message-created", "platform": grant.platform, "self_id": grant.self_id,
+        "timestamp": crate::util::now_ms(),
+        "message": {"id": message_id, "content": text, "channel": {"id": grant.channel_id, "type": if private { 1 } else { 0 }}},
+        "channel": {"id": grant.channel_id, "type": if private { 1 } else { 0 }},
+        "user": {"id": as_user},
+    });
+    if let Some(group) = grant.group_id.as_deref().filter(|s| !s.is_empty()) {
+        raw_payload["guild"] = json!({"id": group});
+        raw_payload["message"]["guild"] = json!({"id": group});
+        if !grant.login_id.is_empty() {
+            if let Ok(member) = app.satori.call_api(&grant.login_id, "guild.member.get", json!({"guild_id": group, "user_id": as_user})).await {
+                raw_payload["member"] = member;
+                if let Some(roles) = raw_payload.pointer("/member/roles").and_then(Value::as_array).cloned() {
+                    raw_payload["message"]["member"] = json!({"user": {"id": as_user}, "roles": roles});
+                }
+            }
+        }
+    }
+    let event_id = format!("proxy:{}:{}", worker.feature, crate::util::random_hex(8));
+    let reply_to = params.get("reply_to").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let event = crate::event::InboundEvent {
+        topic: "message.created".into(), event_id: event_id.clone(), platform: grant.platform.clone(),
+        adapter: grant.adapter.clone(), login_id: grant.login_id.clone(), self_id: grant.self_id.clone(),
+        channel_id: grant.channel_id.clone(), group_id: grant.group_id.clone(), user_id: as_user.to_string(),
+        message_id: message_id.clone(), text: text.clone(), reply_to: reply_to.clone(),
+        segments: json!([{"type": "text", "data": {"text": text}}]), raw: raw_payload,
+        timestamp: crate::util::now_secs(), received_at: crate::util::now_ms(), is_self: false,
+        actor: Some(acumen_sdk::Actor {
+            user_id: as_user.to_string(), login_id: grant.login_id.clone(), platform: grant.platform.clone(),
+            channel_id: grant.channel_id.clone(), group_id: grant.group_id.clone(), on_behalf_of: None,
+            call_chain: vec![format!("proxy:{}", worker.feature)],
+        }),
+        call_chain: vec![format!("proxy:{}", worker.feature)],
+        skip_features: vec![worker.feature.clone()],
+    };
+    let outcome = tokio::time::timeout(Duration::from_secs(30), app.clone().process_event(event)).await;
+    let action = match outcome {
+        Ok(result) => match result.action {
+            acumen_sdk::EventAction::Continue => "continue",
+            acumen_sdk::EventAction::Consume => "consume",
+            acumen_sdk::EventAction::Stop => "stop",
+        },
+        Err(_) => return Ok(json!({"ok": false, "error": "指令执行超时（插件可能仍在处理）", "sent": sent_records(app, &event_id)})),
+    };
+    let sent = sent_records(app, &event_id);
+    Ok(json!({"ok": true, "action": action, "sent": sent}))
+}
+
+fn sent_records(app: &Arc<App>, event_id: &str) -> Vec<Value> {
+    app.outbound_for_event(event_id).into_iter().map(|r| json!({
+        "kind": r.kind, "text": r.text, "message_ids": r.message_ids,
+        "channel_id": r.channel_id, "group_id": r.group_id, "feature": r.feature,
+    })).collect()
+}
+
+/// 给智能体/管理工具用的插件管理接口：查看状态与配置（密钥脱敏）、启停、改配置、恢复默认。
+/// 需要 package 声明 plugin_admin 权限；能否对谁开放由调用插件（如 oai 的 admins）判断。
+async fn plugin_admin(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "plugin_admin")?;
+    let _grant = require_grant(app, worker, &params)?;
+    let action = params.get("action").and_then(Value::as_str).unwrap_or("");
+    let state = app.state.read().unwrap().clone();
+    let config = app.config.read().unwrap().clone();
+    let find_pkg = |name: &str| -> Option<(String, crate::pkg::InstalledPackage)> {
+        let key = name.trim().to_ascii_lowercase();
+        for (id, pkg) in &state.packages {
+            let feature = pkg.manifest.feature_ids().into_iter().next().unwrap_or_default();
+            if id.eq_ignore_ascii_case(&key) || feature.eq_ignore_ascii_case(&key)
+                || pkg.manifest.id.eq_ignore_ascii_case(&key)
+                || pkg.manifest.display_name.eq_ignore_ascii_case(name.trim())
+            {
+                return Some((feature, pkg.clone()));
+            }
+        }
+        None
+    };
+    let feature_config = |feature: &str| -> Value {
+        let table = config.plugin_table(feature);
+        crate::index::toml_to_json(&toml::Value::Table(table))
+    };
+    match action {
+        "list" => {
+            let filter = params.get("filter").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
+            let mut plugins = Vec::new();
+            let mut entries: Vec<(String, crate::pkg::InstalledPackage)> = state.packages.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            for (_id, pkg) in entries {
+                let feature = pkg.manifest.feature_ids().into_iter().next().unwrap_or_default();
+                let enabled = config.plugins.get(&feature).and_then(|v| v.as_table()).and_then(|t| t.get("enabled")).and_then(|v| v.as_bool()).unwrap_or(true);
+                if filter == "on" && !enabled { continue; }
+                if filter == "off" && enabled { continue; }
+                if !filter.is_empty() && filter != "on" && filter != "off" {
+                    let hay = format!("{} {} {} {}", pkg.manifest.id, feature, pkg.manifest.display_name, pkg.manifest.summary).to_lowercase();
+                    if !hay.contains(&filter) { continue; }
+                }
+                plugins.push(json!({
+                    "id": pkg.manifest.id, "feature": feature, "name": pkg.manifest.display_name,
+                    "enabled": enabled, "version": pkg.manifest.version, "epoch": pkg.manifest.version_epoch,
+                    "summary": pkg.manifest.summary,
+                }));
+            }
+            Ok(json!({"ok": true, "plugins": plugins}))
+        }
+        "show" | "defaults" | "diff" => {
+            let name = params.get("plugin").and_then(Value::as_str).unwrap_or("");
+            let Some((feature, pkg)) = find_pkg(name) else { return Err(ProtoError::new("not_found", format!("未找到插件：{name}"))); };
+            let defaults = acumen_proto::schema_defaults(&pkg.manifest.config);
+            let current = feature_config(&feature);
+            let mut value = if action == "defaults" { defaults.clone() } else if action == "diff" {
+                let cur = feature_config(&feature);
+                let mut out = serde_json::Map::new();
+                if let (Some(c), Some(d)) = (cur.as_object(), defaults.as_object()) {
+                    for (k, dv) in d {
+                        let cv = c.get(k).cloned().unwrap_or(Value::Null);
+                        if &cv != dv { out.insert(k.clone(), json!({"current": acumen_proto::redact_value(&pkg.manifest.config, &Value::Object([(k.clone(), cv)].into_iter().collect())).get(k), "default": dv})); }
+                    }
+                }
+                Value::Object(out)
+            } else { current.clone() };
+            if let Some(path) = params.get("path").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                let mut cur = value;
+                for seg in path.split('.') {
+                    let Some(next) = cur.get(seg).cloned() else { return Err(ProtoError::new("not_found", format!("配置路径不存在：{path}"))); };
+                    cur = next;
+                }
+                value = cur;
+            }
+            let shown = if action == "show" { acumen_proto::redact_value(&pkg.manifest.config, &value) } else { value };
+            Ok(json!({"ok": true, "plugin": feature, "name": pkg.manifest.display_name, "config": shown}))
+        }
+        "status" => {
+            let enabled = config.plugins.iter().filter(|(_, v)| v.as_table().and_then(|t| t.get("enabled")).and_then(|v| v.as_bool()).unwrap_or(true)).count();
+            Ok(json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "packages": state.packages.len(), "enabled": enabled,
+                "uptime_seconds": crate::util::now_secs() - app.started_at as i64, "host_sha256": app.host_sha256}))
+        }
+        "enable" | "disable" => {
+            let on = action == "enable";
+            let names = params.get("plugins").and_then(Value::as_array).cloned().unwrap_or_default();
+            let single = params.get("plugin").and_then(Value::as_str).map(|s| vec![json!(s)]).unwrap_or_default();
+            let mut results = Vec::new();
+            for item in names.iter().chain(single.iter()) {
+                let Some(name) = item.as_str() else { continue; };
+                let Some((feature, _pkg)) = find_pkg(name) else { results.push(json!({"plugin": name, "ok": false, "error": "未找到插件"})); continue; };
+                if !on && (feature == "oai" || feature == worker.feature) {
+                    results.push(json!({"plugin": feature, "ok": false, "error": "不能通过智能体停用 oai 或自身"})); continue;
+                }
+                match app.set_feature_enabled(&feature, on).await {
+                    Ok(()) => results.push(json!({"plugin": feature, "ok": true, "enabled": on})),
+                    Err(e) => results.push(json!({"plugin": feature, "ok": false, "error": e})),
+                }
+            }
+            Ok(json!({"ok": results.iter().all(|r| r.get("ok").and_then(Value::as_bool) == Some(true)), "results": results}))
+        }
+        "set" => {
+            let name = params.get("plugin").and_then(Value::as_str).unwrap_or("");
+            let Some((feature, pkg)) = find_pkg(name) else { return Err(ProtoError::new("not_found", format!("未找到插件：{name}"))); };
+            let path = params.get("path").and_then(Value::as_str).unwrap_or("").trim();
+            if path.is_empty() { return Err(ProtoError::new("bad_params", "set 需要 path")); }
+            let low = path.to_ascii_lowercase();
+            if (feature == "oai" && (low.starts_with("providers") || low.starts_with("search.backends") || low.starts_with("api_key") || low.starts_with("deepseek")))
+                || acumen_proto::secret_like_key(low.rsplit('.').next().unwrap_or(&low))
+            {
+                return Err(ProtoError::new("permission_denied", "凭据、供应商与搜索后端配置不通过该入口修改"));
+            }
+            let raw_value = params.get("value").cloned().unwrap_or(Value::Null);
+            let top = path.split('.').next().unwrap_or(path);
+            let string_field = pkg.manifest.config.iter().any(|f| f.key == top && matches!(f.kind.as_str(), "string" | "secret" | "text" | "enum"));
+            let value = match raw_value {
+                Value::String(text) => {
+                    if string_field { Value::String(text) } else { serde_json::from_str(&text).unwrap_or(Value::String(text)) }
+                }
+                other => other,
+            };
+            let mut incoming = Value::Object(serde_json::Map::new());
+            let segs: Vec<&str> = path.split('.').collect();
+            let mut leaf = value;
+            // 逐层反向套成对象；数组下标形式如 list.0 暂不支持，直接整体替换顶层即可。
+            for seg in segs.iter().rev() {
+                let mut map = serde_json::Map::new();
+                map.insert((*seg).to_string(), leaf);
+                leaf = Value::Object(map);
+            }
+            incoming = leaf;
+            let report = app.update_plugin_config(&feature, incoming).await.map_err(|e| ProtoError::new("config_failed", e))?;
+            Ok(json!({"ok": report.ok, "plugin": feature, "path": path, "errors": report.errors, "warnings": report.warnings}))
+        }
+        "reset" => {
+            let name = params.get("plugin").and_then(Value::as_str).unwrap_or("");
+            let Some((feature, pkg)) = find_pkg(name) else { return Err(ProtoError::new("not_found", format!("未找到插件：{name}"))); };
+            let path = params.get("path").and_then(Value::as_str).unwrap_or("").trim();
+            if path.is_empty() && matches!(feature.as_str(), "oai" | "ambient") {
+                return Err(ProtoError::new("bad_params", "该插件不能整份复位，请指明要复位哪一项（path）"));
+            }
+            let defaults = acumen_proto::schema_defaults(&pkg.manifest.config);
+            let incoming = if path.is_empty() {
+                let mut m = defaults.as_object().cloned().unwrap_or_default();
+                m.retain(|k, _| !acumen_proto::secret_like_key(k));
+                Value::Object(m)
+            } else {
+                let top = path.split('.').next().unwrap_or(path);
+                match defaults.get(top) {
+                    Some(v) => {
+                        let mut map = serde_json::Map::new();
+                        map.insert(path.to_string(), v.clone());
+                        Value::Object(map)
+                    }
+                    None => return Err(ProtoError::new("bad_params", "该配置项没有默认值")),
+                }
+            };
+            let report = app.update_plugin_config(&feature, incoming).await.map_err(|e| ProtoError::new("config_failed", e))?;
+            Ok(json!({"ok": report.ok, "plugin": feature, "path": path, "errors": report.errors}))
+        }
+        "restart" => Ok(json!({"ok": false, "error": "重启请通过本机控制台或 CLI 操作（acumen restart）"})),
+        other => Err(ProtoError::new("bad_params", format!("未知插件管理动作：{other}"))),
+    }
 }
 
 fn log_service(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {

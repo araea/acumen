@@ -1204,7 +1204,7 @@ def t8_static_hygiene_and_sources_sync():
     fn_body = itxt[fn_start:fn_end]
     check("t8.safe_rmdir_has_nonempty_root_home_guards", '""|"/"' in fn_body and "$HOME_DIR" in fn_body and "$PREFIX_DIR" in fn_body and 'rel' in fn_body)
 
-    check("t8.default_version_370_near_top", 'DEFAULT_VERSION="3.7.0"' in "\n".join(lines[:50]))
+    check("t8.default_version_380_near_top", 'DEFAULT_VERSION="3.8.0"' in "\n".join(lines[:50]))
 
     # 内嵌 keeper 模板与 scripts/keeper.sh 完全一致
     i0 = next(i for i, l in enumerate(lines) if l.endswith("<<'ACUMEN_KEEPER_SH_EOF'"))

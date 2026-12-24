@@ -22,6 +22,7 @@ struct Waiter {
     text_contains: Option<String>,
     expires_at: u64,
     tx: Option<oneshot::Sender<InboundEvent>>,
+    source: InboundEvent,
 }
 
 pub struct Matcher {
@@ -73,6 +74,16 @@ impl Matcher {
             .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
         let wait_id = format!("mw-{}", self.next_id.fetch_add(1, Ordering::Relaxed));
         let expires_at = now_ms() + timeout_ms;
+        let src_channel = channel.clone().or_else(|| if !grant.channel_id.is_empty() { Some(grant.channel_id.clone()) } else { None }).unwrap_or_else(|| group.clone().unwrap_or_default());
+        let source = InboundEvent {
+            topic: "matcher.expired".into(), event_id: format!("matcher:{wait_id}"),
+            platform: grant.platform.clone(), adapter: grant.adapter.clone(), login_id: grant.login_id.clone(),
+            self_id: grant.self_id.clone(), channel_id: src_channel, group_id: group.clone(),
+            user_id: opt_string(params, "user_id").unwrap_or_else(|| grant.actor.user_id.clone()),
+            message_id: String::new(), text: String::new(), reply_to: None, segments: Value::Null,
+            raw: json!({}), timestamp: crate::util::now_secs() as i64, received_at: now_ms(),
+            is_self: false, actor: Some(grant.actor.clone()), call_chain: Vec::new(), skip_features: Vec::new(),
+        };
         self.waiters.lock().unwrap().push(Waiter {
             wait_id: wait_id.clone(),
             feature: worker.feature.clone(),
@@ -87,6 +98,7 @@ impl Matcher {
             text_contains: opt_string(params, "text_contains"),
             expires_at,
             tx,
+            source,
         });
         Ok((wait_id, expires_at))
     }
@@ -94,6 +106,30 @@ impl Matcher {
     pub fn submit(&self, worker: &Arc<Worker>, grant: &Grant, params: &Value) -> Result<Value, ProtoError> {
         let (wait_id, expires_at) = self.register(worker, grant, params, None)?;
         Ok(json!({"wait_id": wait_id, "expires_at": expires_at}))
+    }
+
+    /// 定时扫描到期的一次性等待，通知对应插件 matcher.expired（验证超时留档等）。
+    pub fn expire(self: &Arc<Self>, app: &Arc<App>) {
+        let now = now_ms();
+        let mut expired: Vec<Waiter> = Vec::new();
+        {
+            let mut waiters = self.waiters.lock().unwrap();
+            let mut keep = Vec::new();
+            for w in waiters.drain(..) {
+                if w.expires_at <= now {
+                    if w.tx.is_none() && app.supervisor.is_active(&w.feature, w.worker_id) {
+                        expired.push(w);
+                    }
+                } else {
+                    keep.push(w);
+                }
+            }
+            *waiters = keep;
+        }
+        for w in expired {
+            let data = json!({"wait_id": w.wait_id, "feature": w.feature});
+            app.supervisor.notify_for_event(app, &w.feature, "matcher.expired", data, &w.source);
+        }
     }
 
     pub fn cancel(&self, feature: &str, wait_id: &str) -> bool {

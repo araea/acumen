@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "ambient",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "display_name": "群聊搭话",
-  "summary": "像普通群友一样偶尔接话的人格机器人：判定打分后才开口，被 @、叫名字或指令点名立即回应；支持角色档案与情绪、高峰省电、复盘与风格学习、定时扫群、表情库与受控群管动作",
+  "summary": "像普通群友一样偶尔接话的人格机器人：判定打分后才开口，被 @、叫名字或指令点名立即回应；支持角色档案与情绪、高峰省电、复盘与风格学习、定时扫群、表情库与受控群管动作；支持看图判断与发言上下文图片、群友说话样本/自己近话防复读/引用概率/见闻注入、工具调用与每日动作预算、答疑与新人辅助、自适应判定/突发提前看、冷却抬价/每日预算突破、群身份信息",
   "tagline": "群里那个偶尔接话的人格",
   "section": "ai",
   "rank": 20,
@@ -51,15 +51,19 @@
     ]
   },
   "permissions": [
-    "send_message",
-    "message_read",
-    "send_file",
-    "network",
+    "command_proxy",
     "group_action",
+    "history_read",
+    "log",
+    "member_read",
+    "message_read",
+    "network",
     "recall_message",
+    "satori_read",
     "schedule",
-    "service",
-    "log"
+    "send_file",
+    "send_message",
+    "service"
   ],
   "features": [
     "ambient"
@@ -487,6 +491,198 @@
       "description": "人格的现实背景档案（配合「生活节律与世界模拟」使用；还需子键 enabled 为 true 才会注入处境提示）。子键：enabled 是否启用档案注入；city 所在城市（决定确定性天气）；latitude 纬度（影响季节温度估算，默认 30.0）；age 年龄；job 职业/日常身份；background 背景补充；height_cm 身高、weight_kg 体重；salary 月薪、rent 房租（两者同时填写才展示）。天气由城市与日期确定性生成，不调用外部天气接口。",
       "section": "高级设置",
       "advanced": true
+    },
+    {
+      "key": "images_enabled",
+      "label": "看图判定与上下文图片",
+      "kind": "bool",
+      "default": true,
+      "section": "多模态与工具",
+      "description": "把最近群消息里的图片下载并统一转 PNG 后交给判定与发言模型查看。"
+    },
+    {
+      "key": "image_limit",
+      "label": "每次最多看图数",
+      "kind": "int",
+      "default": 3,
+      "section": "多模态与工具",
+      "description": "判定/发言每次最多附上的最近图片数量（0-6）。",
+      "min": 0,
+      "max": 6,
+      "unit": "张"
+    },
+    {
+      "key": "tools_enabled",
+      "label": "启用群聊工具",
+      "kind": "bool",
+      "default": true,
+      "section": "多模态与工具",
+      "description": "发言时可调用群聊能力层工具：satori_context/read/history/group/api/action/memo、view_image、acumen_command。"
+    },
+    {
+      "key": "tool_steps",
+      "label": "工具调用最多步数",
+      "kind": "int",
+      "default": 4,
+      "section": "多模态与工具",
+      "description": "一次发言内最多几轮工具调用-模型往返（1-8）。",
+      "min": 1,
+      "max": 8,
+      "unit": "步"
+    },
+    {
+      "key": "tool_action_budget",
+      "label": "每日动作预算",
+      "kind": "int",
+      "default": 12,
+      "section": "多模态与工具",
+      "description": "每天最多执行多少次写动作/指令代办等工具调用；0 表示不限。读查询不扣额度。",
+      "min": 0,
+      "max": 100,
+      "unit": "次"
+    },
+    {
+      "key": "voice_samples",
+      "label": "群友说话样本数",
+      "kind": "int",
+      "default": 12,
+      "section": "说话增强",
+      "description": "把最近多少条非指令群消息作为语气与句长样本注入发言提示词。",
+      "min": 0,
+      "max": 30,
+      "unit": "条"
+    },
+    {
+      "key": "quote_probability",
+      "label": "引用回复概率",
+      "kind": "float",
+      "default": 0.15,
+      "section": "说话增强",
+      "description": "每次发言按此概率引用最近一条群友消息（0 表示从不引用，1 表示总是引用）。",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "key": "identity_enabled",
+      "label": "注入群与自身身份",
+      "kind": "bool",
+      "default": true,
+      "section": "说话增强",
+      "description": "缓存并注入群名、本群名片与群头衔，让发言知道「我在这个群里是谁」。"
+    },
+    {
+      "key": "observations_limit",
+      "label": "见闻记忆条数",
+      "kind": "int",
+      "default": 8,
+      "section": "说话增强",
+      "description": "保留最近多少条群内见闻摘要供发言参考。",
+      "min": 0,
+      "max": 20,
+      "unit": "条"
+    },
+    {
+      "key": "assist_questions",
+      "label": "提问时放宽判定",
+      "kind": "bool",
+      "default": true,
+      "section": "答疑与新人",
+      "description": "消息像提问时降低判定门槛并提示模型可简洁回答。"
+    },
+    {
+      "key": "assist_newcomers",
+      "label": "新人进群主动招呼",
+      "kind": "bool",
+      "default": false,
+      "section": "答疑与新人",
+      "description": "有人入群时跳过判定，由人格在下一轮自然打个招呼并顺便答疑。"
+    },
+    {
+      "key": "newcomer_within_seconds",
+      "label": "新人有效窗口",
+      "kind": "int",
+      "default": 180,
+      "section": "答疑与新人",
+      "description": "入群后多少秒内仍算新人（10-3600）。",
+      "min": 10,
+      "max": 3600,
+      "unit": "秒"
+    },
+    {
+      "key": "adaptive_enabled",
+      "label": "自适应判定",
+      "kind": "bool",
+      "default": true,
+      "section": "节奏与预算",
+      "description": "连续几次差一点过线后，下一次略微降低门槛。"
+    },
+    {
+      "key": "adaptive_relax",
+      "label": "自适应放宽幅度",
+      "kind": "int",
+      "default": 5,
+      "section": "节奏与预算",
+      "description": "自适应生效时门槛降低的分数（0-30）。",
+      "min": 0,
+      "max": 30,
+      "unit": "分"
+    },
+    {
+      "key": "burst_ahead",
+      "label": "突发提前看",
+      "kind": "bool",
+      "default": false,
+      "section": "节奏与预算",
+      "description": "短时间连续多条消息时先等安静一点再判定，避免逐条刷屏式接话。"
+    },
+    {
+      "key": "burst_window_seconds",
+      "label": "突发窗口",
+      "kind": "int",
+      "default": 5,
+      "section": "节奏与预算",
+      "description": "多少秒内达到 3 条以上视为突发（2-30）。",
+      "min": 2,
+      "max": 30,
+      "unit": "秒"
+    },
+    {
+      "key": "burst_delay_seconds",
+      "label": "突发延迟",
+      "kind": "int",
+      "default": 2,
+      "section": "节奏与预算",
+      "description": "突发后延迟多少秒再判定（1-20）。",
+      "min": 1,
+      "max": 20,
+      "unit": "秒"
+    },
+    {
+      "key": "daily_budget",
+      "label": "每日发言预算",
+      "kind": "int",
+      "default": 60,
+      "section": "节奏与预算",
+      "description": "一天最多主动搭话次数；超出后门槛抬高 15 分；0 表示不限。",
+      "min": 0,
+      "max": 10000,
+      "unit": "次"
+    },
+    {
+      "key": "budget_breakthrough",
+      "label": "预算突破",
+      "kind": "bool",
+      "default": true,
+      "section": "节奏与预算",
+      "description": "超出每日预算时，若分数特别高仍允许说一句。"
+    },
+    {
+      "key": "cooldown_escalation",
+      "label": "冷却抬价",
+      "kind": "bool",
+      "default": true,
+      "section": "节奏与预算",
+      "description": "最近 15 分钟内已说过话时，每次提高判定门槛，越说越难开口。"
     }
   ],
   "subscriptions": [
@@ -516,6 +712,20 @@
         "config_groups_key": "groups"
       },
       "observe": true
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "timer.fired"
+      ],
+      "priority": 50
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "notice.group_increase"
+      ],
+      "priority": 50
     }
   ],
   "panels": [
@@ -560,6 +770,6 @@
   "entry": "bin/acumen-ambient",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.2.0：清理未生效的兼容配置项，保留的配置键全部与真实行为一致；配置项按人设与角色、门控与频率、高峰与省电、复盘与学习、扫群与表情、群管安全、高级设置重新分组，补全中文选项标签、单位、联动提示与指令示例。",
+  "release_notes": "恢复 V1 搭话增强：多模态判定与发言附图、群友说话样本/自己近话防复读/见闻/群与自身身份注入、引用概率、工具调用与每日动作预算、答疑与新人对策、自适应判定与突发提前看、冷却抬价与每日预算突破；设置与记忆与 oai 服务共用。",
   "version_epoch": 1
 }

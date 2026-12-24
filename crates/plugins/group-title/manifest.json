@@ -1,10 +1,10 @@
 {
   "manifest_version": 1,
   "id": "group_title",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "display_name": "群头衔",
-  "summary": "在群内登记、查看与清除群头衔，支持指令与声明式面板；宿主未提供原生群头衔写入接口，当前以插件记录为准",
-  "tagline": "群内登记与查看群头衔",
+  "summary": "设置、查看、列出与清除真实群专属头衔（需机器人是群主），并自动打开成员群头衔展示开关；同步保留登记记录与声明式面板",
+  "tagline": "群里设置真正的群头衔",
   "section": "group",
   "rank": 40,
   "keywords": [
@@ -26,7 +26,7 @@
       "prefix": true
     }
   ],
-  "help_text": "发 前缀+群头衔 查看自己的头衔；前缀+群头衔 设置 <头衔> 登记自己的头衔；前缀+群头衔 设置 @成员 <头衔> 或 清除 @成员 由群主/管理员或配置中的管理员操作；前缀+我要头衔 <头衔> 等价于设置自己的头衔。",
+  "help_text": "发 前缀+群头衔 查看自己的头衔；前缀+群头衔 设置 <头衔> 设置自己的真实群专属头衔（需机器人为群主，自动打开群头衔显示开关）；前缀+群头衔 设置 @成员 <头衔> 或 清除 @成员 由群主/管理员或配置中的管理员操作；前缀+我要头衔 <头衔> 等价于设置自己的头衔。sync_remote=false 时只做本地登记不写平台。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -47,9 +47,12 @@
     ]
   },
   "permissions": [
-    "send_message",
+    "group_action",
     "kv",
-    "log"
+    "log",
+    "member_read",
+    "satori_read",
+    "send_message"
   ],
   "features": [
     "group_title"
@@ -63,14 +66,24 @@
       "label": "启用",
       "kind": "bool",
       "default": true,
-      "description": "响应群头衔指令"
+      "description": "响应群头衔指令",
+      "section": "基本"
     },
     {
       "key": "admins",
       "label": "管理员",
       "kind": "list",
       "default": [],
-      "description": "可为他人设置或清除头衔的账号 ID；payload 中带群主/管理员角色也可操作"
+      "description": "可为他人设置或清除头衔的账号 ID；payload 中带群主/管理员角色也可操作",
+      "section": "基本"
+    },
+    {
+      "key": "sync_remote",
+      "label": "写入真实群头衔",
+      "kind": "bool",
+      "default": true,
+      "description": "开启后调用宿主 Satori 接口 internal/special_title 写入真实群头衔（机器人需为群主），并确认/打开群头衔显示开关；关闭则只登记在插件数据里。",
+      "section": "基本"
     }
   ],
   "subscriptions": [
@@ -106,6 +119,6 @@
   "entry": "bin/acumen-group-title",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "群头衔/我要头衔指令、按群登记与面板管理",
+  "release_notes": "接入宿主 satori_api：机器人是群主时写入/清除真实群专属头衔，并确认或打开「展示成员群头衔」开关；失败如实回报不伪装成功。",
   "version_epoch": 1
 }

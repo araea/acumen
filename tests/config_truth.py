@@ -287,14 +287,16 @@ def run_cli(args):
 def check_manifests():
     oai = json.loads((ROOT / 'crates/plugins/oai/manifest.json').read_text(encoding='utf-8'))
     amb = json.loads((ROOT / 'crates/plugins/ambient/manifest.json').read_text(encoding='utf-8'))
-    ok('manifest.versions_and_protocol', oai['version'] == '1.4.0' and amb['version'] == '1.2.0' and oai['version_epoch'] == 1 and amb['version_epoch'] == 1 and oai['protocol'] == {'min': 2, 'max': 2} and amb['protocol'] == {'min': 2, 'max': 2}, (oai['version'], amb['version']))
+    ok('manifest.versions_and_protocol', oai['version'] == '1.5.0' and amb['version'] == '1.3.0' and oai['version_epoch'] == 1 and amb['version_epoch'] == 1 and oai['protocol'] == {'min': 2, 'max': 2} and amb['protocol'] == {'min': 2, 'max': 2}, (oai['version'], amb['version']))
     okeys = [f['key'] for f in oai['config']]
     akeys = [f['key'] for f in amb['config']]
     ok('oai.dead_keys_removed', 'media' not in okeys and not any(k.startswith('media.') or k.startswith('chat_max_') for k in okeys) and all(k in okeys for k in ['chat', 'model_filter', 'request_stall_seconds', 'request_timeout_seconds', 'image_models', 'music_models', 'video_models']), okeys)
     missing_dead = [k for k in AMBIENT_DEAD_KEYS if k in akeys]
     must_keep = ['enabled', 'groups', 'private', 'private_users', 'talk', 'reply_model', 'gate_model', 'gate_fast', 'score_threshold', 'context_turns', 'cooldown_seconds', 'max_per_hour', 'thinking', 'temperature', 'gate_persona', 'aliases', 'preferred_name', 'summon_command', 'memory_enabled', 'mood_enabled', 'world', 'peak', 'learning', 'management_auto', 'management_groups', 'management_excluded', 'management_daily', 'reflect_enabled', 'reflect_interval_minutes', 'reflect_min_fresh', 'sticker_max', 'scan_enabled', 'scan_interval_seconds', 'management_actions', 'life_enabled']
     missing_keep = [k for k in must_keep if k not in akeys]
-    ok('ambient.52_dead_keys_removed_and_35_kept', len(AMBIENT_DEAD_KEYS) == 52 and not missing_dead and not missing_keep and len(akeys) == 35, {'still_present': missing_dead, 'missing_wired': missing_keep, 'count': len(akeys)})
+    added_wired = ['images_enabled', 'image_limit', 'tools_enabled', 'tool_steps', 'tool_action_budget', 'quote_probability', 'assist_questions', 'assist_newcomers', 'newcomer_within_seconds', 'adaptive_enabled', 'adaptive_relax', 'burst_ahead', 'burst_window_seconds', 'burst_delay_seconds', 'daily_budget', 'budget_breakthrough', 'cooldown_escalation', 'identity_enabled', 'voice_samples', 'observations_limit']
+    missing_added = [k for k in added_wired if k not in akeys]
+    ok('ambient.dead_keys_removed_and_wired_kept', len(AMBIENT_DEAD_KEYS) == 52 and not missing_dead and not missing_keep and not missing_added and len(akeys) == 55, {'still_present': missing_dead, 'missing_wired': missing_keep, 'missing_added': missing_added, 'count': len(akeys)})
 
     problems = []
     for m in (oai, amb):
@@ -394,7 +396,7 @@ def main():
         env.send('g-oai', '上下房 中窗口测试')
         got_mid = wait_until(lambda: [t for t in env.new_texts('g-oai', since) if 'CTX-OK' in t], 20)
         req_mid = env.reqs('ctx-model')[-1]
-        ok('chat.max_messages_real_context_count', bool(got_small and got_mid) and default_n == 9 and req_small['n_msgs'] == 3 and small_roles == ['user', 'assistant', 'user'] and req_mid['n_msgs'] == 8, {'default_msgs': default_n, 'small_msgs': req_small['n_msgs'], 'small_roles': small_roles, 'mid_msgs': req_mid['n_msgs']})
+        ok('chat.max_messages_real_context_count', bool(got_small and got_mid) and default_n == 10 and req_small['n_msgs'] == 4 and small_roles == ['system', 'user', 'assistant', 'user'] and req_mid['n_msgs'] == 9, {'default_msgs': default_n, 'small_msgs': req_small['n_msgs'], 'small_roles': small_roles, 'mid_msgs': req_mid['n_msgs']})
 
         # 4. chat.max_images：单轮图片张数真实生效
         env.set_cfg('oai', {'chat': {'max_messages': 0, 'max_searches': 6, 'max_images': 1}}, replace_keys=['chat'])

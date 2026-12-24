@@ -42,6 +42,10 @@ struct MockState {
     tx: broadcast::Sender<Value>,
     outbox: Mutex<Vec<Value>>,
     messages: Mutex<Vec<Value>>,
+    special_titles: Mutex<Vec<Value>>,
+    title_display: Mutex<HashMap<String, bool>>,
+    approvals: Mutex<Vec<Value>>,
+    requests: Mutex<Vec<Value>>,
     session_id: String,
 }
 
@@ -169,6 +173,16 @@ async fn mock_event(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -
     if body.get("manual_self").and_then(Value::as_bool) == Some(true) {
         event["user"] = json!({"id": format!("qq-client:{}", st.self_id), "name": "owner"});
         event["satori_qq"] = json!({"manual_self": true, "actual_user_id": st.self_id, "user_id": format!("qq-client:{}", st.self_id)});
+    }
+    if let Some(extra) = body.get("extra").and_then(Value::as_object) {
+        for (k, v) in extra { event[k] = v.clone(); }
+    }
+    if event_type == "guild-member-request" || event_type == "guild-request" || event_type == "friend-request" {
+        let content = body.get("content").and_then(Value::as_str).map(str::to_string).unwrap_or_default();
+        event["message"] = json!({"id": message_id, "content": content});
+        let _ = st.tx.send(event.clone());
+        st.events.fetch_add(1, Ordering::Relaxed);
+        return Json(json!({"ok": true, "sn": sn, "event": event}));
     }
     if event_type == "message-created" {
         let content = body.get("content").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| text.clone());
@@ -521,6 +535,73 @@ async fn mock_outbox(State(st): State<Arc<MockState>>, Query(q): Query<HashMap<S
     Json(json!({"outbox": items, "total": total}))
 }
 
+async fn v1_special_title(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    st.special_titles.lock().unwrap().push(body);
+    Json(json!({"ok": true}))
+}
+
+async fn v1_title_display(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let gid = body.get("guild_id").and_then(Value::as_str).unwrap_or("").to_string();
+    if let Some(show) = body.get("show").and_then(Value::as_bool) {
+        st.title_display.lock().unwrap().insert(gid.clone(), show);
+    }
+    let open = st.title_display.lock().unwrap().get(&gid).copied().unwrap_or(false);
+    Json(json!({"guild_id": gid, "title_open": open, "user_show_flag": open}))
+}
+
+async fn v1_approve(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    st.approvals.lock().unwrap().push(body);
+    Json(json!({"ok": true}))
+}
+
+async fn v1_request_list(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    if let Some(items) = body.get("items").and_then(Value::as_array) {
+        *st.requests.lock().unwrap() = items.clone();
+    }
+    Json(json!({"data": st.requests.lock().unwrap().clone()}))
+}
+
+async fn v1_capabilities(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
+    Json(json!({
+        "adapter": "satori-qq", "version": "mock", "platform": "red",
+        "catalog": [
+            {"name": "message.list", "kind": "read", "params": "channel_id, limit", "note": "读消息"},
+            {"name": "message.get", "kind": "read", "params": "channel_id, message_id", "note": "读单条"},
+            {"name": "guild.member.mute", "kind": "manage", "params": "guild_id, user_id, duration", "note": "禁言"},
+            {"name": "special_title", "kind": "manage", "params": "guild_id, user_id, title", "note": "群专属头衔"},
+            {"name": "group_file_list", "kind": "read", "params": "guild_id", "note": "群文件"},
+            {"name": "message_search", "kind": "read", "params": "keyword", "note": "搜索聊天记录"}
+        ],
+        "actions": ["special_title", "message_search", "group_file_list"],
+        "read_actions": ["message_search", "group_file_list"],
+        "write_actions": ["special_title"]
+    }))
+}
+
+async fn v1_group_file_list(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
+    Json(json!({"files": [{"name": "群规.pdf", "size": 12345, "busid": 102}], "folders": [{"folder_id": "f1", "name": "资料"}]}))
+}
+
+async fn v1_group_essence_list(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
+    Json(json!({"data": [{"message_id": "ess-1", "sender": {"id": "u1", "name": "群友一"}, "content": "这是群精华内容", "time": 1790000000}]}))
+}
+
+async fn v1_group_bulletin_get(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
+    Json(json!({"data": [{"content": "群公告：文明聊天", "publisher": "群主", "time": 1790000000}]}))
+}
+
+async fn v1_reaction_summary(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
+    Json(json!({"counts": [{"emoji_id": "76", "count": 2}], "self": ["76"]}))
+}
+
+async fn v1_group_honor_placeholder(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
+    Json(json!({"honors": [{"name": "龙王", "user": {"id": "u1", "name": "群友一"}}]}))
+}
+
+async fn v1_generic_ok(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
+    Json(json!({"ok": true}))
+}
+
 async fn mock_state(State(st): State<Arc<MockState>>) -> impl IntoResponse {
     Json(json!({
         "platform": st.platform, "self_id": st.self_id,
@@ -532,6 +613,9 @@ async fn mock_state(State(st): State<Arc<MockState>>) -> impl IntoResponse {
         "deleted_count": st.deleted.lock().unwrap().len(),
         "deleted": st.deleted.lock().unwrap().clone(),
         "kicked": st.kicked.lock().unwrap().clone(),
+        "special_titles": st.special_titles.lock().unwrap().clone(),
+        "title_display": st.title_display.lock().unwrap().clone(),
+        "approvals": st.approvals.lock().unwrap().clone(),
         "fault": st.fault.lock().unwrap().mode,
     }))
 }
@@ -657,6 +741,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tx,
         outbox: Mutex::new(Vec::new()),
         messages: Mutex::new(Vec::new()),
+        special_titles: Mutex::new(Vec::new()),
+        title_display: Mutex::new(HashMap::new()),
+        approvals: Mutex::new(Vec::new()),
+        requests: Mutex::new(Vec::new()),
         session_id: format!("mock-{}-{}", std::process::id(), now_ms()),
     });
     let app = Router::new()
@@ -679,6 +767,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/mock/actions", get(mock_actions))
         .route("/mock/members", post(mock_members))
         .route("/v1/guild.member.get", post(v1_guild_member_get))
+        .route("/v1/guild.member.approve", post(v1_approve))
+        .route("/v1/guild.approve", post(v1_approve))
+        .route("/v1/internal/special_title", post(v1_special_title))
+        .route("/v1/internal/title_display", post(v1_title_display))
+        .route("/v1/internal/request_list", post(v1_request_list))
+        .route("/v1/internal/capabilities", post(v1_capabilities))
+        .route("/v1/internal/reaction_summary", post(v1_reaction_summary))
+        .route("/v1/internal/group_file_list", post(v1_group_file_list))
+        .route("/v1/internal/group_file_search", post(v1_group_file_list))
+        .route("/v1/internal/group_essence_list", post(v1_group_essence_list))
+        .route("/v1/internal/group_bulletin_get", post(v1_group_bulletin_get))
+        .route("/v1/internal/group_honor", post(v1_group_honor_placeholder))
+        .route("/v1/internal/card", post(v1_generic_ok))
+        .route("/v1/internal/essence", post(v1_generic_ok))
+        .route("/v1/guild.update", post(v1_generic_ok))
         .route("/v1/guild.list", post(v1_guild_list))
         .route("/v1/guild.get", post(v1_guild_get))
         .route("/v1/channel.get", post(v1_channel_get))

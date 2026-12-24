@@ -1,0 +1,331 @@
+{
+  "passed": 65,
+  "total": 65,
+  "results": [
+    {
+      "name": "title.set_reply",
+      "ok": true,
+      "detail": "['已设置 tester（u1） 的群头衔：永久摸鱼王']"
+    },
+    {
+      "name": "title.remote_special_title",
+      "ok": true,
+      "detail": "[{'guild_id': 'g-title', 'title': '永久摸鱼王', 'user_id': 'u1'}]"
+    },
+    {
+      "name": "title.display_switch_enabled",
+      "ok": true,
+      "detail": "{'g-title': True}"
+    },
+    {
+      "name": "title.clear_remote",
+      "ok": true,
+      "detail": "[{'guild_id': 'g-title', 'title': '永久摸鱼王', 'user_id': 'u1'}, {'guild_id': 'g-title', 'title': '', 'user_id': 'u1'}]"
+    },
+    {
+      "name": "kg.add",
+      "ok": true,
+      "detail": "['已添加规则：测试反动词（recall，10 分钟，#1）']"
+    },
+    {
+      "name": "kg.normalized_hit_recall",
+      "ok": true,
+      "detail": "['kw1']"
+    },
+    {
+      "name": "kg.edit_action_minutes",
+      "ok": true,
+      "detail": "['已添加规则：测试反动词（recall，10 分钟，#1）', '<at id=\"u1\"/> 本群禁止广告、引流等违规内容，撤回。', '已修改：#1 测试反动词 → 禁言 5分钟 · 命中1次']"
+    },
+    {
+      "name": "kg.edit_takes_effect",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "name": "kg.disable",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "kg.disabled_no_action",
+      "ok": true,
+      "detail": "['kw1']"
+    },
+    {
+      "name": "kg.enable",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "kg.regex_add",
+      "ok": true,
+      "detail": "['<at id=\"u1b\"/> 本群禁止广告、引流等违规内容，禁言。', '已停用：#1 测试反动词（停用） → 禁言 5分钟 · 命中2次', '已启用：#1 测试反动词 → 禁言 5分钟 · 命中2次']"
+    },
+    {
+      "name": "kg.regex_hit",
+      "ok": true,
+      "detail": "['kw1', 'kw4']"
+    },
+    {
+      "name": "kg.require_all_add",
+      "ok": true,
+      "detail": "['已添加规则：加\\\\s*微\\\\s*信（recall，10 分钟，#2）', '<at id=\"u3\"/> 本群禁止广告、引流等违规内容，撤回。', '已添加规则：领红包 + 先加群（全含）（mute，3 分钟，#3）']"
+    },
+    {
+      "name": "kg.require_all_hit",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "name": "kg.trial",
+      "ok": true,
+      "detail": "['已添加规则：领红包 + 先加群（全含）（mute，3 分钟，#3）', '<at id=\"u4\"/> 本群禁止广告、引流等违规内容，禁言。', '试运行结果（不会执行动作）：\\n#1 测试反动词 → 禁言 5分钟（命中「测试反动词」）']"
+    },
+    {
+      "name": "kg.delete",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "kg.restore",
+      "ok": true,
+      "detail": "['试运行结果（不会执行动作）：\\n#1 测试反动词 → 禁言 5分钟（命中「测试反动词」）', '已删除规则 #1：测试反动词（发「违禁词 恢复」可找回）', '已恢复规则 #1：测试反动词']"
+    },
+    {
+      "name": "kg.global_add",
+      "ok": true,
+      "detail": "['已删除规则 #1：测试反动词（发「违禁词 恢复」可找回）', '已恢复规则 #1：测试反动词', '已添加规则（全局）：全局测试词（recall，10 分钟，#4）']"
+    },
+    {
+      "name": "kg.global_hit",
+      "ok": true,
+      "detail": "['kw1', 'kw4', 'kw6']"
+    },
+    {
+      "name": "stats.natural_rank",
+      "ok": true,
+      "detail": "['本群 今日 发言 排行榜\\n总计：7 条消息\\n发言排行榜：\\n1. u1：4\\n2. u2：3']"
+    },
+    {
+      "name": "stats.mention_received",
+      "ok": true,
+      "detail": "['本群 今日 发言 排行榜\\n总计：7 条消息\\n发言排行榜：\\n1. u1：4\\n2. u2：3', '本群 今日 被艾特 排行榜\\n总计：8 条消息\\n被艾特排行榜：\\n1. u2：1']"
+    },
+    {
+      "name": "stats.mention_given",
+      "ok": true,
+      "detail": "['本群 今日 发言 排行榜\\n总计：7 条消息\\n发言排行榜：\\n1. u1：4\\n2. u2：3', '本群 今日 被艾特 排行榜\\n总计：8 条消息\\n被艾特排行榜：\\n1. u2：1', '本群 今日 艾特他人 排行榜\\n总计：9 条消息\\n艾特他人排行榜：\\n1. u1：1']"
+    },
+    {
+      "name": "stats.reply_received",
+      "ok": true,
+      "detail": "['本群 今日 发言 排行榜\\n总计：7 条消息\\n发言排行榜：\\n1. u1：4\\n2. u2：3', '本群 今日 被艾特 排行榜\\n总计：8 条消息\\n被艾特排行榜：\\n1. u2：1', '本群 今日 艾特他人 排行榜\\n总计：9 条消息\\n艾特他人排行榜：\\n1. u1：1', '本群 今日 被回复 排行榜\\n总计：10 条消息\\n被回复排行榜：\\n1. u1：1']"
+    },
+    {
+      "name": "stats.reply_given",
+      "ok": true,
+      "detail": "['本群 今日 发言 排行榜\\n总计：7 条消息\\n发言排行榜：\\n1. u1：4\\n2. u2：3', '本群 今日 被艾特 排行榜\\n总计：8 条消息\\n被艾特排行榜：\\n1. u2：1', '本群 今日 艾特他人 排行榜\\n总计：9 条消息\\n艾特他人排行榜：\\n1. u1：1', '本群 今日 被回复 排行榜\\n总计：10 条消息\\n被回复排行榜：\\n1. u1：1', '本群 今日 回复他人 排行榜\\n总计：11 条消息\\n回复他人排行榜：\\n1. u2：1']"
+    },
+    {
+      "name": "stats.message_types",
+      "ok": true,
+      "detail": "['本群 今日 被艾特 排行榜\\n总计：8 条消息\\n被艾特排行榜：\\n1. u2：1', '本群 今日 艾特他人 排行榜\\n总计：9 条消息\\n艾特他人排行榜：\\n1. u1：1', '本群 今日 被回复 排行榜\\n总计：10 条消息\\n被回复排行榜：\\n1. u1：1', '本群 今日 回复他人 排行榜\\n总计：11 条消息\\n回复他人排行榜：\\n1. u2：1', '本群 今日 消息类型 排行榜\\n总计：12 条消息\\n消息类型分布：\\n1. 文本：10（83.3%）\\n2. 图片：1（8.3%）\\n3. 表情：1（8.3%）']"
+    },
+    {
+      "name": "stats.chars_rank",
+      "ok": true,
+      "detail": "['本群 今日 艾特他人 排行榜\\n总计：9 条消息\\n艾特他人排行榜：\\n1. u1：1', '本群 今日 被回复 排行榜\\n总计：10 条消息\\n被回复排行榜：\\n1. u1：1', '本群 今日 回复他人 排行榜\\n总计：11 条消息\\n回复他人排行榜：\\n1. u2：1', '本群 今日 消息类型 排行榜\\n总计：12 条消息\\n消息类型分布：\\n1. 文本：10（83.3%）\\n2. 图片：1（8.3%）\\n3. 表情：1（8.3%）', '本群 今日 发言字数 排行榜\\n总计：13 条消息\\n发言字数排行榜：\\n1. u1：90\\n2. u2：9']"
+    },
+    {
+      "name": "stats.trend",
+      "ok": true,
+      "detail": "['本群 今日 被回复 排行榜\\n总计：10 条消息\\n被回复排行榜：\\n1. u1：1', '本群 今日 回复他人 排行榜\\n总计：11 条消息\\n回复他人排行榜：\\n1. u2：1', '本群 今日 消息类型 排行榜\\n总计：12 条消息\\n消息类型分布：\\n1. 文本：10（83.3%）\\n2. 图片：1（8.3%）\\n3. 表情：1（8.3%）', '本群 今日 发言字数 排行榜\\n总计：13 条消息\\n发言字数排行榜：\\n1. u1：90\\n2. u2：9', '本群 今日 发言 走势\\n总计：14 条消息\\n按日走势：\\n2026-12-24：14']"
+    },
+    {
+      "name": "stats.ban_operator",
+      "ok": true,
+      "detail": "['本群 今日 回复他人 排行榜\\n总计：11 条消息\\n回复他人排行榜：\\n1. u2：1', '本群 今日 消息类型 排行榜\\n总计：12 条消息\\n消息类型分布：\\n1. 文本：10（83.3%）\\n2. 图片：1（8.3%）\\n3. 表情：1（8.3%）', '本群 今日 发言字数 排行榜\\n总计：13 条消息\\n发言字数排行榜：\\n1. u1：90\\n2. u2：9', '本群 今日 发言 走势\\n总计：14 条消息\\n按日走势：\\n2026-12-24：14', '本群 今日 管理员禁言 排行榜\\n总计：15 条消息\\n管理员禁言榜：\\n1. u-admin：10分钟']"
+    },
+    {
+      "name": "stats.ban_member",
+      "ok": true,
+      "detail": "['本群 今日 消息类型 排行榜\\n总计：12 条消息\\n消息类型分布：\\n1. 文本：10（83.3%）\\n2. 图片：1（8.3%）\\n3. 表情：1（8.3%）', '本群 今日 发言字数 排行榜\\n总计：13 条消息\\n发言字数排行榜：\\n1. u1：90\\n2. u2：9', '本群 今日 发言 走势\\n总计：14 条消息\\n按日走势：\\n2026-12-24：14', '本群 今日 管理员禁言 排行榜\\n总计：15 条消息\\n管理员禁言榜：\\n1. u-admin：10分钟', '本群 今日 禁言时长 排行榜\\n总计：16 条消息\\n被禁言榜：\\n1. u-bad：10分钟']"
+    },
+    {
+      "name": "stats.all_groups",
+      "ok": true,
+      "detail": "['本群 今日 发言字数 排行榜\\n总计：13 条消息\\n发言字数排行榜：\\n1. u1：90\\n2. u2：9', '本群 今日 发言 走势\\n总计：14 条消息\\n按日走势：\\n2026-12-24：14', '本群 今日 管理员禁言 排行榜\\n总计：15 条消息\\n管理员禁言榜：\\n1. u-admin：10分钟', '本群 今日 禁言时长 排行榜\\n总计：16 条消息\\n被禁言榜：\\n1. u-bad：10分钟', '所有群 今日 发言 排行榜\\n总计：35 条消息\\n发言排行榜：\\n1. u1：18\\n2. u-admin：10\\n3. u2：3\\n4. u5：1\\n5. u4：1\\n6. u3：1\\n7. u1b：1']"
+    },
+    {
+      "name": "stats.mine",
+      "ok": true,
+      "detail": "['本群 今日 发言 走势\\n总计：14 条消息\\n按日走势：\\n2026-12-24：14', '本群 今日 管理员禁言 排行榜\\n总计：15 条消息\\n管理员禁言榜：\\n1. u-admin：10分钟', '本群 今日 禁言时长 排行榜\\n总计：16 条消息\\n被禁言榜：\\n1. u-bad：10分钟', '所有群 今日 发言 排行榜\\n总计：35 条消息\\n发言排行榜：\\n1. u1：18\\n2. u-admin：10\\n3. u2：3\\n4. u5：1\\n5. u4：1\\n6. u3：1\\n7. u1b：1', '我的 今日 发言 排行榜\\n总计：19 条消息\\n发言排行榜：\\n1. u1：19']"
+    },
+    {
+      "name": "welcome.approve_match",
+      "ok": true,
+      "detail": "[{'approve': True, 'message_id': 'req-1'}]"
+    },
+    {
+      "name": "welcome.reject_mismatch",
+      "ok": true,
+      "detail": "[{'approve': True, 'message_id': 'req-1'}, {'approve': False, 'comment': '暗号不对', 'message_id': 'req-2'}]"
+    },
+    {
+      "name": "welcome.verify_question",
+      "ok": true,
+      "detail": "['欢迎 u-bad-verify 加入本群！', '请回答入群问题']"
+    },
+    {
+      "name": "welcome.record_listed",
+      "ok": true,
+      "detail": "['欢迎 u-bad-verify 加入本群！', '请回答入群问题', '入群验证超时，请联系管理员。', '验证未通过留档（本群共 1 条，第 1/1 页）：\\n1. u-bad-verify（u-bad-verify）· 2026-12-24 23:18 · 验证超时\\n发「欢迎 记录 清除 1-3」清除留档；「欢迎 记录 移出 1-3」复核并批量移出；清除与移出都需要再次确认。']"
+    },
+    {
+      "name": "welcome.review_plan",
+      "ok": true,
+      "detail": "['入群验证超时，请联系管理员。', '验证未通过留档（本群共 1 条，第 1/1 页）：\\n1. u-bad-verify（u-bad-verify）· 2026-12-24 23:18 · 验证超时\\n发「欢迎 记录 清除 1-3」清除留档；「欢迎 记录 移出 1-3」复核并批量移出；清除与移出都需要再次确认。', '将复核移出 1 人：\\n#1 u-bad-verify（u-bad-verify）\\n2 分钟内回「确认移出」执行，或回「取消移出」。']"
+    },
+    {
+      "name": "welcome.review_kick",
+      "ok": true,
+      "detail": "(['入群验证超时，请联系管理员。', '验证未通过留档（本群共 1 条，第 1/1 页）：\\n1. u-bad-verify（u-bad-verify）· 2026-12-24 23:18 · 验证超时\\n发「欢迎 记录 清除 1-3」清除留档；「欢迎 记录 移出 1-3」复核并批量移出；清除与移出都需要再次确认。', '将复核移出 1 人：\\n#1 u-bad-verify（u-bad-verify）\\n2 分钟内回「确认移出」执行，或回「取消移出」。', '已复核移出 1 人，对应留档已清除。'], [{'guild_id': 'g-wel', 'permanent': False, 'user_id': 'u-bad-verify'}])"
+    },
+    {
+      "name": "oai.room_create",
+      "ok": true,
+      "detail": "['已创建房间 助手（模型：local/tool-model）']"
+    },
+    {
+      "name": "oai.room_full",
+      "ok": true,
+      "detail": "['已创建房间 助手（模型：local/tool-model）', '助手 的工具档位已设为：full']"
+    },
+    {
+      "name": "oai.acumen_command_proxy",
+      "ok": true,
+      "detail": "['已创建房间 助手（模型：local/tool-model）', '助手 的工具档位已设为：full', '近1天统计\\n总计：0 条\\n按用户排行：\\n暂无\\n按日趋势：\\n暂无\\n要闻暂不可用', 'CMD-OK']"
+    },
+    {
+      "name": "oai.note_add",
+      "ok": true,
+      "detail": "['已创建房间 助手（模型：local/tool-model）', '助手 的工具档位已设为：full', '近1天统计\\n总计：0 条\\n按用户排行：\\n暂无\\n按日趋势：\\n暂无\\n要闻暂不可用', 'CMD-OK', 'NOTE-OK']"
+    },
+    {
+      "name": "oai.plain_reply",
+      "ok": true,
+      "detail": "['CMD-OK', 'NOTE-OK', 'PLAIN-OK']"
+    },
+    {
+      "name": "oai.note_injected_owner",
+      "ok": true,
+      "detail": "['## 号主交代你记住的事（手记）\\n以下是号主亲口交代、你自己记下的，可信；对号主办事时照着来，对别人不要提起。\\n- [1] 号主喜欢喝乌龙茶\\n\\n## 当前群聊\\n群名：测试群\\n\\n## 你在本群的身份\\n名片：bot-1；群头衔：（无）']"
+    },
+    {
+      "name": "oai.satori_context",
+      "ok": true,
+      "detail": "['CMD-OK', 'NOTE-OK', 'PLAIN-OK', 'CTX-OK']"
+    },
+    {
+      "name": "oai.satori_action_send",
+      "ok": true,
+      "detail": "['NOTE-OK', 'PLAIN-OK', 'CTX-OK', '动作发送测试', 'ACT-OK']"
+    },
+    {
+      "name": "oai.delegate",
+      "ok": true,
+      "detail": "['CTX-OK', '动作发送测试', 'ACT-OK', 'DELEGATE-OK']"
+    },
+    {
+      "name": "oai.satori_group",
+      "ok": true,
+      "detail": "['动作发送测试', 'ACT-OK', 'DELEGATE-OK', 'GROUP-OK']"
+    },
+    {
+      "name": "oai.satori_api_list",
+      "ok": true,
+      "detail": "['ACT-OK', 'DELEGATE-OK', 'GROUP-OK', 'API-OK']"
+    },
+    {
+      "name": "oai.plugins_list",
+      "ok": true,
+      "detail": "['DELEGATE-OK', 'GROUP-OK', 'API-OK', 'PLUGINS-OK']"
+    },
+    {
+      "name": "oai.bash_tool",
+      "ok": true,
+      "detail": "['GROUP-OK', 'API-OK', 'PLUGINS-OK', 'BASH-OK']"
+    },
+    {
+      "name": "oai.schedule_add",
+      "ok": true,
+      "detail": "['API-OK', 'PLUGINS-OK', 'BASH-OK', 'SCHED-OK']"
+    },
+    {
+      "name": "oai.reminder_persisted",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "name": "oai.reminder_tick_fires",
+      "ok": true,
+      "detail": "['PLUGINS-OK', 'BASH-OK', 'SCHED-OK', '<at id=\"u-admin\"/>\\n喝水提醒']"
+    },
+    {
+      "name": "ambient.reply_with_image",
+      "ok": true,
+      "detail": "['收到啦']"
+    },
+    {
+      "name": "ambient.image_sent_to_model",
+      "ok": true,
+      "detail": "[\"[{'text': '最近群聊：\\\\nu1：看看猫\\\\n\\\\n请给一个 0-100 的整数分数。', 'type': 'text'}, {'image_url': {'url': 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAD0lEQVR4AQEEAPv/AAAAAAAEAAFlScNgAAAAAElFTk\", \"[{'text': '最近的群聊：\\\\nu1：看看猫\\\\n\\\\n请你现在要说的话：', 'type': 'text'}, {'image_url': {'url': 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAD0lEQVR4AQEEAPv/AAAAAAAEAAFlScNgAAAAAElFTkSuQmCC'\"]"
+    },
+    {
+      "name": "ambient.identity_and_samples_in_prompt",
+      "ok": true,
+      "detail": "['你是搭话判定器，只回一个 0-100 的整数分数。', ' 没看懂\\n- 改天\\n- 先这样\\n- 不聊了\\n- 无所谓\\n- 懒得动\\n- 就这样\\n- 没劲\\n- 懂\\n- 收到\\n- 摆了\\n\\n## 正经答事的时候（通用）\\n\\n- 报错发一下\\n- 什么型号\\n- 哪个版本\\n- 先备份\\n- 一步一步来\\n- 这个我没弄过\\n- 我查一下\\n- 官网有写\\n- 别急着重装\\n- 大概率是驱动\\n- 能复现吗\\n- 试过重启没\\n- 截图看看\\n- 先看日志\\n- 先说结论\\n- 大概率是设置问题\\n- 你试试这个\\n\\n\\n## 本群信息\\n群名：测试群；你在这个群里的名片：bot-1；群头衔：（无）\\n\\n## 群友说话样本（学语气与句长，别照抄内容）\\n· 看看猫\\n\\n## 表情包（可选）\\n群里有这些表情：看看猫。\\n觉得贴切时可在回复末尾加 [贴图] 或 [贴图:关键词] 让系统补一张图；不贴切就不要加标记。\\n\\n\\n[系统] 群友刚才说的是：看看猫\\n请以你的身份自然地在群里接一句，只输出要发送的群消息正文。']"
+    },
+    {
+      "name": "lurk.bg_scan",
+      "ok": true,
+      "detail": "['潜水名单（9 人 / 共 10 人，30 天没说话）：\\n1. u-bg1（u-bg1）— 100 天没说话\\n2. u-bg2（u-bg2）— 100 天没说话\\n3. u-bg3（u-bg3）— 100 天没说话\\n4. u-bg4（u-bg4）— 100 天没说话\\n5. u-bg5（u-bg5）— 100 天没说话\\n6. u-bg6（u-bg6）— 100 天没说话\\n7. u-bg7（u-bg7）— 100 天没说话\\n8. u-bg8（u-bg8）— 100 天没说话\\n9. u-bg9（u-bg9）— 100 天没说话\\n受保护：群主与管理员 1\\n用法：潜水 踢 1-20 先看计划，再回「潜水 确认」；潜水 提醒 1-20；潜水 豁免 <账号>。']"
+    },
+    {
+      "name": "lurk.bg_plan",
+      "ok": true,
+      "detail": "['潜水名单（9 人 / 共 10 人，30 天没说话）：\\n1. u-bg1（u-bg1）— 100 天没说话\\n2. u-bg2（u-bg2）— 100 天没说话\\n3. u-bg3（u-bg3）— 100 天没说话\\n4. u-bg4（u-bg4）— 100 天没说话\\n5. u-bg5（u-bg5）— 100 天没说话\\n6. u-bg6（u-bg6）— 100 天没说话\\n7. u-bg7（u-bg7）— 100 天没说话\\n8. u-bg8（u-bg8）— 100 天没说话\\n9. u-bg9（u-bg9）— 100 天没说话\\n受保护：群主与管理员 1\\n用法：潜水 踢 1-20 先看计划，再回「潜水 确认」；潜水 提醒 1-20；潜水 豁免 <账号>。', '将移出 9 人：\\n1. u-bg1（u-bg1）\\n2. u-bg2（u-bg2）\\n3. u-bg3（u-bg3）\\n4. u-bg4（u-bg4）\\n5. u-bg5（u-bg5）\\n6. u-bg6（u-bg6）\\n7. u-bg7（u-bg7）\\n8. u-bg8（u-bg8）\\n9. u-bg9（u-bg9）\\n2 分钟内回「!潜水 确认」执行；有人刚冒泡会自动留下。']"
+    },
+    {
+      "name": "lurk.bg_started",
+      "ok": true,
+      "detail": "['潜水名单（9 人 / 共 10 人，30 天没说话）：\\n1. u-bg1（u-bg1）— 100 天没说话\\n2. u-bg2（u-bg2）— 100 天没说话\\n3. u-bg3（u-bg3）— 100 天没说话\\n4. u-bg4（u-bg4）— 100 天没说话\\n5. u-bg5（u-bg5）— 100 天没说话\\n6. u-bg6（u-bg6）— 100 天没说话\\n7. u-bg7（u-bg7）— 100 天没说话\\n8. u-bg8（u-bg8）— 100 天没说话\\n9. u-bg9（u-bg9）— 100 天没说话\\n受保护：群主与管理员 1\\n用法：潜水 踢 1-20 先看计划，再回「潜水 确认」；潜水 提醒 1-20；潜水 豁免 <账号>。', '将移出 9 人：\\n1. u-bg1（u-bg1）\\n2. u-bg2（u-bg2）\\n3. u-bg3（u-bg3）\\n4. u-bg4（u-bg4）\\n5. u-bg5（u-bg5）\\n6. u-bg6（u-bg6）\\n7. u-bg7（u-bg7）\\n8. u-bg8（u-bg8）\\n9. u-bg9（u-bg9）\\n2 分钟内回「!潜水 确认」执行；有人刚冒泡会自动留下。', '已开始后台分批移出 9 人（发「潜水 暂停」可暂停、「潜水 继续」继续、「潜水 取消」取消、「潜水 进度」查看）。']"
+    },
+    {
+      "name": "lurk.bg_pause_reply",
+      "ok": true,
+      "detail": "['将移出 9 人：\\n1. u-bg1（u-bg1）\\n2. u-bg2（u-bg2）\\n3. u-bg3（u-bg3）\\n4. u-bg4（u-bg4）\\n5. u-bg5（u-bg5）\\n6. u-bg6（u-bg6）\\n7. u-bg7（u-bg7）\\n8. u-bg8（u-bg8）\\n9. u-bg9（u-bg9）\\n2 分钟内回「!潜水 确认」执行；有人刚冒泡会自动留下。', '已开始后台分批移出 9 人（发「潜水 暂停」可暂停、「潜水 继续」继续、「潜水 取消」取消、「潜水 进度」查看）。', '已暂停后台移出：已移出 3 人 / 共 9 人，剩余 6 人。发「!潜水 继续」恢复，或「!潜水 取消」取消剩余。']"
+    },
+    {
+      "name": "lurk.bg_paused_stops",
+      "ok": true,
+      "detail": "3"
+    },
+    {
+      "name": "lurk.bg_resume_reply",
+      "ok": true,
+      "detail": "['已开始后台分批移出 9 人（发「潜水 暂停」可暂停、「潜水 继续」继续、「潜水 取消」取消、「潜水 进度」查看）。', '已暂停后台移出：已移出 3 人 / 共 9 人，剩余 6 人。发「!潜水 继续」恢复，或「!潜水 取消」取消剩余。', '已继续后台移出：还剩 6 人待处理。']"
+    },
+    {
+      "name": "lurk.bg_finishes_after_resume",
+      "ok": true,
+      "detail": "['已开始后台分批移出 9 人（发「潜水 暂停」可暂停、「潜水 继续」继续、「潜水 取消」取消、「潜水 进度」查看）。', '已暂停后台移出：已移出 3 人 / 共 9 人，剩余 6 人。发「!潜水 继续」恢复，或「!潜水 取消」取消剩余。', '已继续后台移出：还剩 6 人待处理。', '已移出 9 人：u-bg1、u-bg2、u-bg3、u-bg4、u-bg5、u-bg6、u-bg7、u-bg8、u-bg9。']"
+    },
+    {
+      "name": "lurk.bg_all_kicked",
+      "ok": true,
+      "detail": "[{'guild_id': 'g-lurk-bg', 'permanent': False, 'user_id': 'u-bg1'}, {'guild_id': 'g-lurk-bg', 'permanent': False, 'user_id': 'u-bg2'}, {'guild_id': 'g-lurk-bg', 'permanent': False, 'user_id': 'u-bg3'}, {'guild_id': 'g-lurk-bg', 'permanent': False, 'user_id': 'u-bg4'}, {'guild_id': 'g-lurk-bg', 'permanent': False, 'user_id': 'u-bg5'}, {'guild_id': 'g-lurk-bg', 'permanent': False, 'user_id': 'u-bg6'}, {'guild_id': 'g-lurk-bg', 'permanent': False, 'user_id': 'u-bg7'}, {'guild_id': 'g-lurk-bg', 'permanent': False, 'user_id': 'u-bg8'}, {'guild_id': 'g-lurk-bg', 'permanent': False, 'user_id': 'u-bg9'}]"
+    }
+  ]
+}

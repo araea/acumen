@@ -4,9 +4,11 @@ use serde_json::{json, Value};
 use crate::parser::{Action, Global, RoomCmd};
 use crate::state::{Agent, ChatMessage, OaiCfg, StoredConfig};
 
+mod agent;
 mod attachments;
 mod card;
 mod local;
+mod reminders;
 mod media;
 mod parser;
 mod search;
@@ -561,8 +563,45 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
         if context.last().is_some_and(|m| m.role == "user" && m.content == current_user) { context.pop(); }
     }
     let mut messages: Vec<Value> = Vec::new();
-    if !agent.system_prompt.trim().is_empty() {
-        messages.push(json!({ "role": "system", "content": agent.system_prompt }));
+    let mut system_block = agent.system_prompt.trim().to_string();
+    let owner = cfg.admins.iter().any(|a| a == user_id);
+    if owner {
+        let notes = agent::owner_notes_prompt(ctx).await;
+        if !notes.trim().is_empty() {
+            if !system_block.is_empty() { system_block.push_str("\n\n"); }
+            system_block.push_str(&notes);
+        }
+    }
+    if let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) {
+        let memo = agent::memo_prompt(ctx, group).await;
+        if !memo.trim().is_empty() {
+            if !system_block.is_empty() { system_block.push_str("\n\n"); }
+            system_block.push_str(&memo);
+        }
+        let mut gname = String::new();
+        if let Ok(v) = ctx.satori_api("guild.get", json!({"guild_id": group})).await {
+            let root = v.get("result").unwrap_or(&v);
+            gname = root.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+            let count = root.get("member_count").and_then(Value::as_u64);
+            if !gname.is_empty() || count.is_some() {
+                if !system_block.is_empty() { system_block.push_str("\n\n"); }
+                system_block.push_str(&format!("## 当前群聊\n群名：{}{}", if gname.is_empty() { group } else { &gname }, count.map(|c| format!("；成员数：{c}")).unwrap_or_default()));
+            }
+        }
+        if !event.self_id.is_empty() {
+            if let Ok(m) = ctx.member_get(group, &event.self_id).await {
+                let mem = m.get("member").unwrap_or(&m);
+                let card = mem.get("nick").or_else(|| mem.get("name")).or_else(|| mem.pointer("/user/name")).and_then(Value::as_str).unwrap_or("");
+                let title = mem.get("title").and_then(Value::as_str).unwrap_or("");
+                if !card.is_empty() || !title.is_empty() {
+                    if !system_block.is_empty() { system_block.push_str("\n\n"); }
+                    system_block.push_str(&format!("## 你在本群的身份\n名片：{}；群头衔：{}", if card.is_empty() { "（未知）" } else { card }, if title.is_empty() { "（无）" } else { title }));
+                }
+            }
+        }
+    }
+    if !system_block.trim().is_empty() {
+        messages.push(json!({ "role": "system", "content": system_block }));
     }
     let start = context.len().saturating_sub(cfg.chat_max_messages as usize);
     for m in &context[start..] {
@@ -676,6 +715,61 @@ async fn deliver_job_error(ctx: &PluginContext, job: &acumen_sdk::JobEnvelope, r
     }
 }
 
+/// 上下文压缩 / 交接摘要（recap）：较早对话总字数超过阈值时调用模型压缩成一段摘要，
+/// 保留系统提示与最近消息；模型压缩失败时退回截断摘要，不让长任务把自己拖垮。
+async fn compact_conversation(ctx: &PluginContext, model: &str, conversation: Vec<Value>, thinking: Option<&str>) -> Vec<Value> {
+    let total_chars: usize = conversation.iter().map(|m| {
+        m.get("content").map(|c| c.as_str().map(str::to_string).unwrap_or_else(|| c.to_string())).unwrap_or_default().chars().count()
+    }).sum();
+    if total_chars < 24_000 || conversation.len() <= 8 { return conversation; }
+    let system: Vec<Value> = conversation.iter().filter(|m| m.get("role").and_then(Value::as_str) == Some("system")).cloned().collect();
+    let rest: Vec<Value> = conversation.iter().filter(|m| m.get("role").and_then(Value::as_str) != Some("system")).cloned().collect();
+    if rest.len() <= 6 { return conversation; }
+    // 从后往前保留约 14000 字（含最近几轮工具调用），其余较早内容压缩。
+    let mut keep = 0usize;
+    let mut kept_chars = 0usize;
+    for m in rest.iter().rev() {
+        let chars = m.get("content").map(|c| c.as_str().map(str::to_string).unwrap_or_else(|| c.to_string())).unwrap_or_default().chars().count();
+        if keep >= 4 && kept_chars + chars > 14_000 { break; }
+        kept_chars += chars;
+        keep += 1;
+    }
+    let split = rest.len().saturating_sub(keep);
+    if split < 2 { return conversation; }
+    let older = &rest[..split];
+    let recent = &rest[split..];
+    let mut transcript = String::new();
+    for m in older {
+        let role = m.get("role").and_then(Value::as_str).unwrap_or("");
+        let text = m.get("content").map(|c| c.as_str().map(str::to_string).unwrap_or_else(|| c.to_string())).unwrap_or_default();
+        if text.trim().is_empty() { continue; }
+        let label = match role { "assistant" => "助手", "tool" => "工具结果", "user" => "用户", _ => role };
+        transcript.push_str(&format!("[{label}] {}\n", text.chars().take(1200).collect::<String>()));
+        if transcript.chars().count() > 18_000 { break; }
+    }
+    let mut summary = String::new();
+    let compact_params = json!({
+        "model": model,
+        "thinking": thinking.unwrap_or("off"),
+        "max_tokens": 700,
+        "messages": [
+            {"role": "system", "content": "你是对话压缩助手。把较早的对话压缩成一份紧凑、可继续执行的交接摘要：保留已确认的事实、用户偏好与要求、做过的操作与结果、未完成事项与关键文件路径；不要编造，不要客套。用简短分段或要点输出。"},
+            {"role": "user", "content": format!("请压缩以下较早对话：\n{}", transcript)}
+        ]
+    });
+    if let Ok(value) = state::complete(ctx, compact_params).await {
+        summary = value.get("text").and_then(Value::as_str).unwrap_or("").trim().chars().take(4000).collect();
+    }
+    if summary.is_empty() {
+        summary = format!("（较早 {} 条对话因长度已省略，摘要生成失败；最近对话与工具结果仍保留。）", older.len());
+    }
+    let mut out = system;
+    out.push(json!({"role": "system", "content": format!("## 较早对话的交接摘要（recap，已自动压缩；后续据此继续）\n{summary}")}));
+    out.extend(recent.iter().cloned());
+    ctx.log("info", &format!("oai compacted {} older messages into recap ({} chars)", older.len(), summary.chars().count()));
+    out
+}
+
 pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvelope) -> Result<Value, ProtoError> {
     let payload = &job.payload;
     let agent_name = job_str(payload, "agent").to_string();
@@ -751,7 +845,9 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
             }
         }
     }
+    conversation = compact_conversation(ctx, &model, conversation, thinking.as_deref()).await;
     let mut tool_session = search::Session::new(&search_cfg);
+    let mut tool_state = agent::ToolState::default();
     let mut final_text: Option<String> = None;
     let mut first_error: Option<String> = None;
     let mut tool_defs = json!([]);
@@ -761,6 +857,7 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
         }
         if local_tools {
             if let Some(arr) = local::definitions(cfg.terminal_enabled).as_array() { out.extend(arr.iter().cloned()); }
+            for def in agent::definitions() { out.push(def); }
         }
     }
     let max_steps = cfg.chat_max_searches.max(1);
@@ -837,7 +934,8 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
                     let offset = args.get("offset").and_then(Value::as_u64).map(|n| n as usize);
                     search::web_fetch(ctx, &oai_config_value, &mut tool_session, url, offset).await
                 }
-                "list_dir" | "read_file" | "write_file" | "run_terminal" if local_tools => local::execute(ctx, name, &args).await,
+                "list_dir" | "read_file" | "write_file" | "run_terminal" | "bash" | "read" | "write" | "edit" | "glob" | "grep" if local_tools => local::execute(ctx, name, &args).await,
+                other if local_tools && other != "web_search" && other != "web_fetch" => agent::execute(ctx, &cfg, job, other, &args, &mut tool_state).await,
                 other => Err(format!("未知工具：{other}")),
             };
             let content = match result {
@@ -847,8 +945,15 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
             conversation.push(json!({
                 "role": "tool",
                 "tool_call_id": id,
-                "content": content.chars().take(12_000).collect::<String>(),
+                "content": content.chars().take(16_000).collect::<String>(),
             }));
+            if !tool_state.pending_images.is_empty() {
+                let mut parts: Vec<Value> = vec![json!({"type": "text", "text": "（下面是 view_image 附上的图片，直接查看即可）"})];
+                for url in tool_state.pending_images.drain(..) {
+                    parts.push(json!({"type": "image_url", "image_url": {"url": url}}));
+                }
+                conversation.push(json!({"role": "user", "content": parts}));
+            }
         }
         if step >= max_steps {
             final_text = Some(text);
@@ -953,6 +1058,53 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
         }
     }
     Ok(json!({"text_chars": text.chars().count(), "card": card_sent}))
+}
+
+async fn run_reminder_task(ctx: &PluginContext, job: &acumen_sdk::JobEnvelope) -> Result<Value, ProtoError> {
+    let payload = &job.payload;
+    let agent_name = job_str(payload, "agent").to_string();
+    let private = payload.get("private").and_then(Value::as_bool).unwrap_or(false);
+    let user_id = job_str(payload, "user_id").to_string();
+    let prompt = job_str(payload, "prompt").to_string();
+    let owner_flag = payload.get("owner").and_then(Value::as_bool).unwrap_or(false);
+    let cfg = OaiCfg::from_value(&ctx.config());
+    let stored = { let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) };
+    let Some(agent) = stored.agents.iter().find(|a| a.name.eq_ignore_ascii_case(&agent_name)).cloned() else {
+        let _ = ctx.send_text(&format!("❌ 定时任务找不到房间「{agent_name}」，已跳过。")).await;
+        return Ok(json!({"skipped": true, "reason": "room missing"}));
+    };
+    let model = if agent.model.trim().is_empty() { state::effective_default_model(&cfg, &stored) } else { agent.model.clone() };
+    let thinking = agent.effective_thinking(&model, &cfg.agent_default_thinking);
+    let history = agent.history(private, &user_id).to_vec();
+    let mut system_block = agent.system_prompt.trim().to_string();
+    if owner_flag || cfg.admins.iter().any(|a| a == &user_id) {
+        let notes = agent::owner_notes_prompt(ctx).await;
+        if !notes.trim().is_empty() { if !system_block.is_empty() { system_block.push_str("\\n\\n"); } system_block.push_str(&notes); }
+    }
+    if let Some(group) = job.group_id.as_deref().filter(|g| !g.is_empty()) {
+        let memo = agent::memo_prompt(ctx, group).await;
+        if !memo.trim().is_empty() { if !system_block.is_empty() { system_block.push_str("\\n\\n"); } system_block.push_str(&memo); }
+    }
+    let mut messages: Vec<Value> = Vec::new();
+    if !system_block.trim().is_empty() { messages.push(json!({"role": "system", "content": system_block})); }
+    let start = history.len().saturating_sub(cfg.chat_max_messages as usize);
+    for m in &history[start..] {
+        if m.role == "assistant" || m.role == "user" { messages.push(json!({"role": m.role, "content": m.content})); }
+    }
+    messages.push(json!({"role": "user", "content": prompt}));
+    let local_tools = agent.tools == "full" && cfg.admins.iter().any(|a| a == &user_id);
+    let chat_job = acumen_sdk::JobEnvelope {
+        kind: "chat".into(),
+        payload: json!({
+            "agent": agent.name, "private": private, "user_id": user_id, "messages": messages,
+            "model": model, "thinking": thinking, "current_user": prompt, "images": [],
+            "regenerate": false, "temp_mode": false, "event_text": prompt, "tools": agent.tools,
+            "local_tools": local_tools, "reminder": true,
+        }),
+        ..job.clone()
+    };
+    ctx.log("info", &format!("oai reminder task running for room {} ({})", agent.name, job.id));
+    run_chat_job(ctx, &chat_job).await
 }
 
 fn room_summary(a: &Agent, default_model: &str) -> Value {
@@ -1168,6 +1320,16 @@ impl Plugin for Oai {
     }
 
     async fn on_event(&self, ctx: &PluginContext, event: EventEnvelope) -> EventResult {
+        if event.topic == "schedule.tick" {
+            if event.payload.get("kind").and_then(Value::as_str) == Some("oai_reminder_tick") {
+                let filter = event.payload.get("target_key").and_then(Value::as_str);
+                match reminders::tick(ctx, filter).await {
+                    Ok(v) => { if v.get("fired").and_then(Value::as_u64).unwrap_or(0) > 0 { ctx.log("info", &format!("oai reminders tick: {v}")); } }
+                    Err(error) => ctx.log("warn", &format!("oai reminders tick failed: {error}")),
+                }
+            }
+            return EventResult::default();
+        }
         if event.topic != "message.created" { return EventResult::default(); }
         if !event.self_id.is_empty() && event.user_id == event.self_id { return EventResult::default(); }
         let cfg = OaiCfg::from_value(&ctx.config());
@@ -1256,6 +1418,9 @@ impl Plugin for Oai {
     async fn on_job(&self, ctx: &PluginContext, job: acumen_sdk::JobEnvelope) -> Result<Value, ProtoError> {
         if job.kind == "chat" {
             return run_chat_job(ctx, &job).await;
+        }
+        if job.kind == "reminder_task" {
+            return run_reminder_task(ctx, &job).await;
         }
         Err(ProtoError::new("unsupported", format!("oai job kind {} not supported", job.kind)))
     }
@@ -1386,6 +1551,37 @@ impl Plugin for Oai {
                     "providers": cfg.providers.keys().cloned().collect::<Vec<_>>(),
                     "configured": !stored.api_base.trim().is_empty() || !stored.local_providers.is_empty() || !cfg.providers.is_empty(),
                 }))
+            }
+            "agent_tools" => {
+                let allowed = ["satori_context","satori_read","satori_history","satori_group","satori_api","satori_action","satori_memo","view_image","acumen_command"];
+                let tools: Vec<Value> = agent::definitions().into_iter().filter(|d| {
+                    let name = d.pointer("/function/name").and_then(Value::as_str).unwrap_or("");
+                    allowed.contains(&name)
+                }).collect();
+                Ok(json!({"tools": tools}))
+            }
+            "agent_tool" => {
+                let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+                let allowed = ["satori_context","satori_read","satori_history","satori_group","satori_api","satori_action","satori_memo","view_image","acumen_command"];
+                if !allowed.contains(&name) { return Err(ProtoError::new("permission_denied", format!("ambient 不能使用工具 {name}"))); }
+                let args = params.get("args").cloned().unwrap_or_else(|| json!({}));
+                let cfg = OaiCfg::from_value(&ctx.config());
+                let synthetic = acumen_sdk::JobEnvelope {
+                    id: "ambient-tool".into(), job_id: "ambient-tool".into(), feature: "oai".into(), kind: "ambient_tool".into(),
+                    platform: params.get("platform").and_then(Value::as_str).unwrap_or("").to_string(),
+                    login_id: params.get("login_id").and_then(Value::as_str).unwrap_or("").to_string(),
+                    self_id: params.get("self_id").and_then(Value::as_str).unwrap_or("").to_string(),
+                    channel_id: params.get("channel_id").and_then(Value::as_str).unwrap_or("").to_string(),
+                    group_id: params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string),
+                    user_id: params.get("user_id").and_then(Value::as_str).unwrap_or("").to_string(),
+                    payload: json!({"model": params.get("model").and_then(Value::as_str).unwrap_or(""), "name": params.get("user_name").and_then(Value::as_str).unwrap_or(""), "agent": "ambient"}),
+                    ..Default::default()
+                };
+                let mut st = agent::ToolState::default();
+                match agent::execute(ctx, &cfg, &synthetic, name, &args, &mut st).await {
+                    Ok(result) => Ok(json!({"ok": true, "result": result, "images": st.pending_images})),
+                    Err(error) => Ok(json!({"ok": false, "error": error})),
+                }
             }
             other => Err(ProtoError::new("unsupported", format!("oai.{other} not supported"))),
         }

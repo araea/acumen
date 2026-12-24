@@ -29,3 +29,12 @@ sticker_max>0 时，群消息中的第一张 http(s) 图片由后台 sticker 任
 
 - tests/ambient.py：16 项（高峰换模型、世界落盘、复盘保存/注入、学习画像保存/注入、表情收藏/贴图发送、撤回/禁言动作、扫群 tick 与后台回复、面板数据）。
 - ambient 单测 7 项（含 agent 解析/标记剥离、life 世界与高峰）。
+
+
+## 1.3.0：V1 判定/发言增强恢复（3.8.0）
+
+- 多模态：images_enabled/image_limit 把最近消息图片下载、解码转 PNG 并缩到最长边 1024 后随判定与发言请求附上（image_url data URL）；失败不影响文字判定。
+- 说话增强：voice_samples 注入最近群友说话样本；自动记录自己最近若干句用于防复读；每 20 条消息沉淀一条「见闻」（observations_limit）；identity_enabled 缓存群名/本群名片/群头衔并注入；quote_probability 按概率引用最近一条群友消息。
+- 工具：tools_enabled 时调用 oai 服务 agent_tools/agent_tool 使用 satori_context/read/history/group/api/action/memo、view_image、acumen_command，最多 tool_steps 轮；写动作/指令代办按 tool_action_budget 每日限额，读数不扣；工具附上的图片回填给模型继续看。
+- 答疑与新人：assist_questions 对疑问句放宽门槛并加提示；assist_newcomers 结合 group_increase 事件在新人入群窗口内跳过判定主动招呼。
+- 节奏：adaptive_enabled/adaptive_relax 连续差一点过线后放宽；burst_ahead 在突发多条消息时延迟判定；cooldown_escalation 最近 15 分钟说过话则抬高门槛；daily_budget 超出后抬价 15 分，budget_breakthrough 允许特别高分仍说一句。

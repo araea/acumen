@@ -23,6 +23,9 @@ pub struct InboundEvent {
     pub is_self: bool,
     pub actor: Option<Actor>,
     pub call_chain: Vec<String>,
+    /// 代理执行（acumen_command）时，跳过调用方自身，避免智能体自问自答。
+    #[serde(default)]
+    pub skip_features: Vec<String>,
 }
 
 impl InboundEvent {

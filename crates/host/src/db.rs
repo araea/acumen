@@ -336,6 +336,27 @@ impl Db {
         ] {
             self.ensure_column("tasks", col, decl)?;
         }
+        for (col, decl) in [
+            ("msg_chars", "INTEGER DEFAULT 0"), ("image_count", "INTEGER DEFAULT 0"),
+            ("is_anim", "INTEGER DEFAULT 0"), ("is_voice", "INTEGER DEFAULT 0"),
+            ("is_video", "INTEGER DEFAULT 0"), ("face_count", "INTEGER DEFAULT 0"),
+            ("mention_count", "INTEGER DEFAULT 0"), ("reply_user", "TEXT DEFAULT ''"),
+        ] {
+            self.ensure_column("messages", col, decl)?;
+        }
+        self.exec("CREATE TABLE IF NOT EXISTS message_mentions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts INTEGER NOT NULL, platform TEXT, login_id TEXT, group_id TEXT, channel_id TEXT,
+            message_id TEXT, from_user TEXT NOT NULL, to_user TEXT NOT NULL, to_name TEXT DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_mentions_group_ts ON message_mentions(group_id, ts);
+        CREATE INDEX IF NOT EXISTS idx_mentions_login_ts ON message_mentions(login_id, ts);
+        CREATE TABLE IF NOT EXISTS member_bans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id TEXT NOT NULL, user_id TEXT NOT NULL, operator_id TEXT NOT NULL DEFAULT '',
+            duration INTEGER NOT NULL, time INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_bans_guild_time ON member_bans(guild_id, time);")?;
         self.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_idem ON receipts(idem_key) WHERE idem_key IS NOT NULL AND idem_key != '';")?;
         self.exec("CREATE INDEX IF NOT EXISTS idx_receipts_status_created ON receipts(status, created_at);")?;
         self.exec("CREATE INDEX IF NOT EXISTS idx_receipts_status_next ON receipts(status, next_reconcile);")?;
@@ -387,6 +408,33 @@ impl Db {
         CREATE INDEX IF NOT EXISTS idx_jobs_op ON jobs(feature, op_key, status);
         CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_dedupe ON jobs(feature, dedupe_key) WHERE dedupe_key IS NOT NULL AND dedupe_key != '';")?;
         Ok(())
+    }
+
+    /// 统计明细列的后台回填：只处理导入的历史消息（新消息在入库时即写入派生列）。
+    pub fn stats_backfill_done(&self) -> bool {
+        self.query("SELECT value FROM meta WHERE key = 'stats_backfill_v1'", &[])
+            .ok().and_then(|r| r.first().and_then(|row| row.first()).map(|v| v.as_str() == "done")).unwrap_or(false)
+    }
+
+    pub fn backfill_stats_meta(&self) -> Result<i64, String> {
+        if self.stats_backfill_done() { return Ok(0); }
+        let mut total = 0i64;
+        loop {
+            let n = self.execute(
+                "UPDATE messages SET
+                    msg_chars = CASE WHEN msg_chars > 0 THEN msg_chars ELSE length(COALESCE(text,'')) END,
+                    image_count = CASE WHEN image_count > 0 THEN image_count WHEN json_extract(payload, '$.has_image') = 1 THEN MAX(1, COALESCE(json_extract(payload, '$.image_count'), 1)) ELSE 0 END,
+                    is_voice = CASE WHEN is_voice = 0 AND json_extract(payload, '$.is_voice') = 1 THEN 1 ELSE is_voice END,
+                    is_video = CASE WHEN is_video = 0 AND json_extract(payload, '$.is_video') = 1 THEN 1 ELSE is_video END
+                 WHERE rowid IN (SELECT rowid FROM messages WHERE (event_id LIKE 'hist:%' OR event_id LIKE 'legacy:%') AND msg_chars = 0 AND (text IS NOT NULL AND text != '') LIMIT 20000)",
+                &[],
+            )?;
+            if n == 0 { break; }
+            total += n;
+            if total > 5_000_000 { break; }
+        }
+        let _ = self.execute("INSERT INTO meta(key, value) VALUES('stats_backfill_v1','done') ON CONFLICT(key) DO UPDATE SET value='done'", &[]);
+        Ok(total)
     }
 }
 

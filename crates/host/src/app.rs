@@ -38,6 +38,18 @@ pub struct Grant {
     pub deadline_at_ms: u64,
 }
 
+#[derive(Debug, Clone)]
+pub struct OutboundRecord {
+    pub event_id: String,
+    pub ts_ms: u64,
+    pub channel_id: String,
+    pub group_id: Option<String>,
+    pub kind: String,
+    pub text: String,
+    pub message_ids: Vec<String>,
+    pub feature: String,
+}
+
 pub struct App {
     pub instance: Instance,
     pub db: Arc<Db>,
@@ -46,6 +58,7 @@ pub struct App {
     pub index: RwLock<Arc<Index>>,
     pub trust: TrustEnvelope,
     pub grants: Mutex<HashMap<String, Grant>>,
+    pub outbound: Mutex<std::collections::VecDeque<OutboundRecord>>,
     pub supervisor: Arc<Supervisor>,
     pub matcher: Arc<Matcher>,
     pub satori: Arc<SatoriManager>,
@@ -122,6 +135,7 @@ impl App {
             index: RwLock::new(index),
             trust,
             grants: Mutex::new(HashMap::new()),
+            outbound: Mutex::new(std::collections::VecDeque::new()),
             supervisor,
             matcher: Arc::new(Matcher::new()),
             satori: Arc::new(SatoriManager::new()),
@@ -164,6 +178,19 @@ impl App {
 
     pub fn revoke_all_grants(&self) {
         self.grants.lock().unwrap().clear();
+    }
+
+    pub fn record_outbound(&self, record: OutboundRecord) {
+        let mut ring = self.outbound.lock().unwrap_or_else(|e| e.into_inner());
+        ring.push_back(record);
+        while ring.len() > 2000 {
+            ring.pop_front();
+        }
+    }
+
+    pub fn outbound_for_event(&self, event_id: &str) -> Vec<OutboundRecord> {
+        let ring = self.outbound.lock().unwrap_or_else(|e| e.into_inner());
+        ring.iter().filter(|r| r.event_id == event_id).cloned().collect()
     }
 
     pub fn set_event_sender(&self, tx: tokio::sync::mpsc::Sender<InboundEvent>) {

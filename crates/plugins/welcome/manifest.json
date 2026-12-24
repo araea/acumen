@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "welcome",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "display_name": "入群欢迎",
-  "summary": "新成员入群自动发送欢迎语（支持候选文案、图库配图与按群自定义）和入群验证，退群发送送别语，支持指令修改文案与验证设置",
+  "summary": "入群欢迎/送别（配图、按群覆盖、多种欢迎语），入群验证（多机会、超时移出/禁言/留档），入群申请按关键词自动审批与人工通过/拒绝，验证未通过留档分页查看、按编号清除与复核批量移出确认",
   "tagline": "进群欢迎与入群验证",
   "section": "chat",
   "rank": 40,
@@ -18,7 +18,7 @@
     {
       "name": "欢迎",
       "aliases": [],
-      "args": "[预览|设置欢迎语 <内容>|设置验证 <问题>|<答案>|关闭验证]",
+      "args": "[预览|设置欢迎语 <内容>|设置验证 <问题>|<答案>|关闭验证|申请|通过 <编号>|拒绝 <编号>|记录 [页码|清除 <编号…>|移出 <编号…>|确认清除|取消清除|确认移出|取消移出|进度]]",
       "note": "查看或修改入群欢迎与验证设置",
       "scope": "any",
       "prefix": true,
@@ -27,10 +27,10 @@
         "!欢迎 设置欢迎语 欢迎 {name} 进群～",
         "!欢迎 设置验证 本群密码|知微"
       ],
-      "detail": "修改类指令会直接写入插件配置并立即生效；查看与预览可直接使用。"
+      "detail": "修改类指令会直接写入插件配置并立即生效；入群申请列表与人工审批（通过/拒绝）需要群主、管理员或 admins 名单；留档查看任何人可用，清除留档与复核移出需要群主、管理员或 admins 名单，并需发送“确认清除/确认移出”二次确认（2 分钟内有效）。"
     }
   ],
-  "help_text": "配置欢迎语、送别语与入群验证，可在上方「入群欢迎配图」上传并点选欢迎图片，保存后生效；进群自动发欢迎语和配图，退群发送送别语。发「欢迎 预览」预览欢迎语，「欢迎 设置欢迎语 ...」改默认欢迎语，「欢迎 设置验证 问题|答案」开启验证，「欢迎 关闭验证」关闭验证。",
+  "help_text": "配置欢迎语、送别语与入群验证，可在上方「入群欢迎配图」上传并点选欢迎图片，保存后生效；进群自动发欢迎语和配图，退群发送送别语。发「欢迎 预览」预览欢迎语，「欢迎 设置欢迎语 ...」改默认欢迎语，「欢迎 设置验证 问题|答案」开启验证，「欢迎 关闭验证」关闭验证。 入群申请审批：approve_enabled 开启后，附言包含任一 approve_keywords（留空=全部同意）的申请自动同意，不匹配时按 approve_reject 决定拒绝或留给管理员；发「欢迎 申请」查看待处理申请，发「欢迎 通过/拒绝 <编号>」人工处理。验证：verify_max_attempts 控制最多答错次数；超时/答错用尽后按 verify_timeout_action（record 留档 / kick 移出 / mute 禁言）处理，并写入留档；发「欢迎 记录 [页码]」查看编号，发「欢迎 记录 清除 1-3」清除留档，发「欢迎 记录 移出 1-3」先复核（在群、非管理员、留档后未发言）再发「确认移出」批量移出。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -51,12 +51,16 @@
     ]
   },
   "permissions": [
-    "send_message",
-    "send_file",
-    "network",
+    "group_action",
+    "history_read",
     "kv",
+    "log",
     "matcher",
-    "log"
+    "member_read",
+    "network",
+    "satori_read",
+    "send_file",
+    "send_message"
   ],
   "features": [
     "welcome"
@@ -165,6 +169,119 @@
       "section": "按群覆盖",
       "placeholder": "{\"123456\": {\"text\": \"欢迎 {name}～\", \"image\": true}}",
       "description": "按群号覆盖入群设置，例如 {\"123456\": {\"text\": \"欢迎 {name}～\", \"image\": true}, \"654321\": {\"enabled\": false}}；text 覆盖该群欢迎语（空串表示该群不发文字），image 覆盖该群是否发配图，enabled=false 关闭该群欢迎与送别；未写的子键沿用全局"
+    },
+    {
+      "key": "approve_enabled",
+      "label": "自动审批入群申请",
+      "kind": "bool",
+      "default": false,
+      "section": "入群申请审批",
+      "description": "开启后收到入群申请时，按附言关键词自动同意或拒绝；关闭则不处理，留给管理员。"
+    },
+    {
+      "key": "approve_keywords",
+      "label": "自动通过关键词",
+      "kind": "list",
+      "default": [],
+      "section": "入群申请审批",
+      "description": "附言包含任一关键词（忽略空白与大小写）就自动同意；留空表示所有申请都直接同意。"
+    },
+    {
+      "key": "approve_reject",
+      "label": "不匹配时自动拒绝",
+      "kind": "bool",
+      "default": false,
+      "section": "入群申请审批",
+      "description": "关闭时关键词对不上的申请留给管理员在客户端处理；开启时自动拒绝并回复拒绝说明。"
+    },
+    {
+      "key": "approve_reject_message",
+      "label": "拒绝说明",
+      "kind": "string",
+      "default": "附言没有对上入群问题，看清问题再来申请吧～",
+      "section": "入群申请审批",
+      "description": "自动拒绝或人工拒绝时随拒绝结果发给申请人的说明。"
+    },
+    {
+      "key": "verify_max_attempts",
+      "label": "最多答错次数",
+      "kind": "int",
+      "default": 3,
+      "min": 1,
+      "max": 10,
+      "unit": "次",
+      "section": "入群验证",
+      "description": "答错后继续等待再答，用完次数按超时处理动作处理并留档。"
+    },
+    {
+      "key": "verify_timeout_action",
+      "label": "验证未通过处理",
+      "kind": "enum",
+      "default": "record",
+      "choices": [
+        "record",
+        "kick",
+        "mute"
+      ],
+      "choice_labels": {
+        "record": "记录留档（人工复核）",
+        "kick": "移出群聊",
+        "mute": "禁言"
+      },
+      "section": "入群验证",
+      "description": "验证超时或答错次数用尽后的处理方式；record 只记入留档等待管理员复核移出。"
+    },
+    {
+      "key": "verify_timeout_mute_minutes",
+      "label": "超时禁言分钟数",
+      "kind": "int",
+      "default": 1440,
+      "min": 1,
+      "max": 43200,
+      "unit": "分钟",
+      "section": "入群验证",
+      "description": "verify_timeout_action=mute 时的禁言时长。"
+    },
+    {
+      "key": "verify_record_days",
+      "label": "留档保留天数",
+      "kind": "int",
+      "default": 7,
+      "min": 1,
+      "max": 90,
+      "unit": "天",
+      "section": "验证留档",
+      "description": "验证未通过留档保留多少天，过期自动清理。"
+    },
+    {
+      "key": "verify_record_limit",
+      "label": "每群留档上限",
+      "kind": "int",
+      "default": 200,
+      "min": 1,
+      "max": 2000,
+      "unit": "人",
+      "section": "验证留档",
+      "description": "每个账号每个群最多保留多少人的留档，超额移除最旧的。"
+    },
+    {
+      "key": "verify_review_hours",
+      "label": "复核移出观察期",
+      "kind": "int",
+      "default": 0,
+      "min": 0,
+      "max": 168,
+      "unit": "小时",
+      "section": "验证留档",
+      "description": "留档后至少观察多少小时才允许复核移出；0 表示立即可以复核。"
+    },
+    {
+      "key": "admins",
+      "label": "管理员账号",
+      "kind": "list",
+      "default": [],
+      "section": "入群申请审批",
+      "description": "始终可以处理入群申请、清除留档与复核移出的账号 ID。"
     }
   ],
   "subscriptions": [
@@ -179,8 +296,19 @@
     {
       "hook": "pipeline",
       "topics": [
+        "message.created"
+      ],
+      "priority": 50,
+      "filter": {
+        "command_only": true
+      }
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
         "notice.group_increase",
-        "notice.group_decrease"
+        "notice.group_decrease",
+        "request.group"
       ],
       "priority": 50
     },
@@ -191,7 +319,12 @@
       ],
       "priority": 50,
       "filter": {
-        "command_only": true
+        "keywords_any": [
+          "确认清除",
+          "取消清除",
+          "确认移出",
+          "取消移出"
+        ]
       }
     }
   ],
@@ -216,6 +349,6 @@
   "entry": "bin/acumen-welcome",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "配置统一以 config.toml 为准，移除 KV settings 覆盖，指令修改经宿主配置接口持久化并热生效；接通图库配图（读取入群配图 images 并通过 send_file 真实发出图片）、phrases 候选欢迎语与 groups 按群覆盖；清理未实现的审批/自定义等死表并修正验证超时上限。",
+  "release_notes": "恢复 V1 的入群申请自动/人工审批、验证多次机会与超时动作、验证未通过留档分页、按编号清除留档、按编号复核并批量移出二次确认；全部真实操作通过宿主群管与 Satori 接口。",
   "version_epoch": 1
 }

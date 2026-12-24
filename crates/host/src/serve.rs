@@ -26,6 +26,22 @@ pub async fn run(instance: Instance) -> Result<(), String> {
     tokio::spawn(async move {
         crate::update::auto_loop(auto_app).await;
     });
+    let matcher_app = app.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            if matcher_app.shutdown.load(Ordering::Relaxed) { break; }
+            matcher_app.matcher.expire(&matcher_app);
+        }
+    });
+    let bf_db = app.db.clone();
+    tokio::spawn(async move {
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Err(error) = bf_db.backfill_stats_meta() {
+                eprintln!("stats backfill failed: {error}");
+            }
+        }).await;
+    });
     let console = crate::console::start(app.clone()).await?;
     app.log_line(&format!("acumen {} started (pid {})", env!("CARGO_PKG_VERSION"), std::process::id()));
 

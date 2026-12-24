@@ -1,6 +1,12 @@
 
 # 知微 Acumen 进展
 
+## 3.8.0（2026-12-24）V1 功能降级全量补齐
+
+- 交付：宿主 3.8.0（satori_api/command_proxy/plugin_admin、stats_query 多指标与禁言榜/消息派生列后台回填、禁言事件入库、request 事件映射、matcher 到期回调）、proto/sdk 3.7.0；oai 1.5.0（完整智能体工具链、提醒与定时任务、号主手记、委派、上下文压缩、群身份与熟人记忆）、ambient 1.3.0（多模态看图、说话样本/防复读/见闻/引用概率、工具与动作预算、答疑与新人、自适应/突发/抬价/预算）、stats 1.2.0（自然语言多指标排行与走势、禁言榜）、welcome 1.2.0（入群申请审批、验证多机会/超时动作、留档分页/清除/复核批量移出）、group_title 1.1.0（真实群头衔写入/清除与显示开关）、lurker 1.1.0（名单长图、长批后台移出与暂停/继续/取消/续跑）、keyword_guard 1.1.0（规则本、改动作时长、模式/全含、停用启用、删除恢复、试跑、全局规则）。详见 docs/V1_RESTORE.md、CHANGELOG.md。
+- 验收：cargo test --locked --workspace 通过；tests/v1_restore.py 65/65；scripts/run_suite.py --jobs 3 31/31；配置真实性/统计历史/安装/插件/控制台回归全部更新并通过。证据 docs/v1-restore-results.json、docs/test-suite-results.json。
+- 发布与生产：见 docs/release-3.8.0.json 与 docs/production-3.8.0.json（发布上线后补记）。
+
 ## 3.7.1（2026-12-24，仅 gles 1.0.6）
 
 - 交付：GLES 推送卡片视觉与可读性升级——架位格长料号取末七位短码（全码留明细/title）、非 ASCII 省略号兜底、末尾空排折叠；漆色名改实色色块+高对比墨字并调整冰岛灰/科技灰/瓦当绿等色板，格底中性、深浅主题一致；明细/统计漆色胶囊统一实色，杠P/试装与方向徽标统一；订单列宽/行高/首行基线对齐，统计事实并卡、构成百分比、去掉重复供应商胶囊/组头徽标/行级待出库药丸，页脚去孤立分隔点。

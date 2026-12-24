@@ -767,6 +767,10 @@ pub async fn send_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -
     match send_result {
         Ok(ids) => {
             let value = mark(app, &receipt_id, "sent", &ids, "", true, 0)?.unwrap_or_else(|| json!({"receipt_id": receipt_id, "status": "sent"}));
+            app.record_outbound(crate::app::OutboundRecord {
+                event_id: grant.event_id.clone(), ts_ms: crate::util::now_ms(), channel_id: target.channel.clone(),
+                group_id: target.group_id.clone(), kind: "text".into(), text: text.clone(), message_ids: ids.clone(), feature: worker.feature.clone(),
+            });
             dispatch_sent(app, worker, &grant, &receipt_id, &ids, &text, &target, reply_to.as_deref());
             Ok(value)
         }
@@ -803,7 +807,7 @@ fn dispatch_sent(
         self_id: grant.self_id.clone(), channel_id: target.channel.clone(), group_id: target.group_id.clone(),
         user_id: grant.actor.user_id.clone(), message_id: grant.trigger_message_id.clone(),
         text: text.to_string(), reply_to: reply_to.map(str::to_string), segments: Value::Null, raw: data.clone(),
-        timestamp: now_secs(), received_at: now_ms(), is_self: false, actor: Some(grant.actor.clone()), call_chain: Vec::new(),
+        timestamp: now_secs(), received_at: now_ms(), is_self: false, actor: Some(grant.actor.clone()), call_chain: Vec::new(), skip_features: Vec::new(),
     };
     let targets = index.hook_features("sent", "message.sent", &source);
     if targets.is_empty() {
@@ -903,6 +907,11 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
     match app.satori.send_content(&grant.login_id, &target.channel, target.group_id.as_deref(), target.user_id.as_deref(), &content, reply_to.as_deref()).await {
         Ok(ids) => {
             let value = mark(app, &receipt_id, "sent", &ids, "", true, 0)?.unwrap_or_else(|| json!({"receipt_id": receipt_id, "status": "sent"}));
+            app.record_outbound(crate::app::OutboundRecord {
+                event_id: grant.event_id.clone(), ts_ms: crate::util::now_ms(), channel_id: target.channel.clone(),
+                group_id: target.group_id.clone(), kind: if as_image { "image".into() } else if as_video { "video".into() } else if as_audio { "audio".into() } else { "file".into() },
+                text: marker.clone(), message_ids: ids.clone(), feature: worker.feature.clone(),
+            });
             dispatch_sent(app, worker, &grant, &receipt_id, &ids, &marker, &target, reply_to.as_deref());
             Ok(value)
         }

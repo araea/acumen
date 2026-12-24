@@ -490,6 +490,19 @@ impl PluginContext {
         self.call_timeout("http_request", params, timeout_ms + 2500).await
     }
 
+    /// 调用实现端 Satori 方法（读方法需 satori_read，写/管理需 group_action；越权会由宿主拒绝）。
+    pub async fn satori_api(&self, method: &str, params: Value) -> Result<Value, ProtoError> {
+        self.call_timeout("satori_api", json!({ "method": method, "params": params }), 25_000).await
+    }
+
+    /// 把一条 acumen 插件指令当作当前提问者亲手发进当前会话，返回插件真正发出的内容。
+    pub async fn command_proxy(&self, command: &str, reply_to: Option<&str>, as_user_id: Option<&str>) -> Result<Value, ProtoError> {
+        let mut params = json!({ "command": command });
+        if let Some(reply_to) = reply_to { params["reply_to"] = json!(reply_to); }
+        if let Some(user) = as_user_id { params["as_user_id"] = json!(user); }
+        self.call_timeout("command_proxy", params, 35_000).await
+    }
+
     pub fn log(&self, level: &str, message: &str) {
         let _ = self.client.notify_log(level, message);
     }

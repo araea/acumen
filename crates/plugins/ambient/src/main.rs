@@ -5,6 +5,7 @@ mod agent;
 use agent::{LearnProfile, ReflectResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use base64::Engine as _;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -35,6 +36,8 @@ struct Entry {
     text: String,
     ts: i64,
     message_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    image: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -71,6 +74,19 @@ struct ChatState {
     actions_day: String,
     actions_count: u32,
     action_log: Vec<String>,
+    #[serde(default)] samples: Vec<String>,
+    #[serde(default)] spoken_lines: Vec<String>,
+    #[serde(default)] observations: Vec<String>,
+    #[serde(default)] gate_streak: u32,
+    #[serde(default)] spoke_day: String,
+    #[serde(default)] spoke_day_count: u32,
+    #[serde(default)] newcomers: Vec<(String, i64)>,
+    #[serde(default)] identity_at: i64,
+    #[serde(default)] group_name: String,
+    #[serde(default)] bot_name: String,
+    #[serde(default)] bot_title: String,
+    #[serde(default)] tool_actions_day: String,
+    #[serde(default)] tool_actions_count: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -121,6 +137,26 @@ struct Cfg {
     sticker_max: usize,
     scan_enabled: bool,
     scan_interval_seconds: u64,
+    images_enabled: bool,
+    image_limit: usize,
+    tools_enabled: bool,
+    tool_steps: u32,
+    tool_action_budget: u32,
+    quote_probability: f64,
+    assist_questions: bool,
+    assist_newcomers: bool,
+    newcomer_within_seconds: u64,
+    adaptive_enabled: bool,
+    adaptive_relax: u8,
+    burst_ahead: bool,
+    burst_window_seconds: u64,
+    burst_delay_seconds: u64,
+    daily_budget: u32,
+    budget_breakthrough: bool,
+    cooldown_escalation: bool,
+    identity_enabled: bool,
+    voice_samples: usize,
+    observations_limit: usize,
 }
 
 impl Default for Cfg {
@@ -165,6 +201,26 @@ impl Default for Cfg {
             sticker_max: 120,
             scan_enabled: false,
             scan_interval_seconds: 300,
+            images_enabled: true,
+            image_limit: 3,
+            tools_enabled: true,
+            tool_steps: 4,
+            tool_action_budget: 12,
+            quote_probability: 0.15,
+            assist_questions: true,
+            assist_newcomers: false,
+            newcomer_within_seconds: 180,
+            adaptive_enabled: true,
+            adaptive_relax: 5,
+            burst_ahead: false,
+            burst_window_seconds: 5,
+            burst_delay_seconds: 2,
+            daily_budget: 60,
+            budget_breakthrough: true,
+            cooldown_escalation: true,
+            identity_enabled: true,
+            voice_samples: 12,
+            observations_limit: 8,
         }
     }
 }
@@ -224,6 +280,26 @@ impl Cfg {
         if let Some(n) = v.get("sticker_max").and_then(Value::as_u64) { cfg.sticker_max = n.min(300) as usize; }
         if let Some(b) = v.get("scan_enabled").and_then(Value::as_bool) { cfg.scan_enabled = b; }
         if let Some(n) = v.get("scan_interval_seconds").and_then(Value::as_u64) { cfg.scan_interval_seconds = n.clamp(5, 3600); }
+        if let Some(b) = v.get("images_enabled").and_then(Value::as_bool) { cfg.images_enabled = b; }
+        if let Some(n) = v.get("image_limit").and_then(Value::as_u64) { cfg.image_limit = n.clamp(0, 6) as usize; }
+        if let Some(b) = v.get("tools_enabled").and_then(Value::as_bool) { cfg.tools_enabled = b; }
+        if let Some(n) = v.get("tool_steps").and_then(Value::as_u64) { cfg.tool_steps = n.clamp(1, 8) as u32; }
+        if let Some(n) = v.get("tool_action_budget").and_then(Value::as_u64) { cfg.tool_action_budget = n.clamp(0, 100) as u32; }
+        if let Some(f) = v.get("quote_probability").and_then(Value::as_f64) { cfg.quote_probability = f.clamp(0.0, 1.0); }
+        if let Some(b) = v.get("assist_questions").and_then(Value::as_bool) { cfg.assist_questions = b; }
+        if let Some(b) = v.get("assist_newcomers").and_then(Value::as_bool) { cfg.assist_newcomers = b; }
+        if let Some(n) = v.get("newcomer_within_seconds").and_then(Value::as_u64) { cfg.newcomer_within_seconds = n.clamp(10, 3600); }
+        if let Some(b) = v.get("adaptive_enabled").and_then(Value::as_bool) { cfg.adaptive_enabled = b; }
+        if let Some(n) = v.get("adaptive_relax").and_then(Value::as_u64) { cfg.adaptive_relax = n.min(30) as u8; }
+        if let Some(b) = v.get("burst_ahead").and_then(Value::as_bool) { cfg.burst_ahead = b; }
+        if let Some(n) = v.get("burst_window_seconds").and_then(Value::as_u64) { cfg.burst_window_seconds = n.clamp(2, 30); }
+        if let Some(n) = v.get("burst_delay_seconds").and_then(Value::as_u64) { cfg.burst_delay_seconds = n.clamp(1, 20); }
+        if let Some(n) = v.get("daily_budget").and_then(Value::as_u64) { cfg.daily_budget = n.min(10000) as u32; }
+        if let Some(b) = v.get("budget_breakthrough").and_then(Value::as_bool) { cfg.budget_breakthrough = b; }
+        if let Some(b) = v.get("cooldown_escalation").and_then(Value::as_bool) { cfg.cooldown_escalation = b; }
+        if let Some(b) = v.get("identity_enabled").and_then(Value::as_bool) { cfg.identity_enabled = b; }
+        if let Some(n) = v.get("voice_samples").and_then(Value::as_u64) { cfg.voice_samples = n.clamp(0, 30) as usize; }
+        if let Some(n) = v.get("observations_limit").and_then(Value::as_u64) { cfg.observations_limit = n.clamp(0, 20) as usize; }
         cfg
     }
     fn threshold(&self) -> i64 {
@@ -363,6 +439,77 @@ fn extract_image_url(segments: &Value) -> Option<String> {
     None
 }
 
+fn extract_images(segments: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(items) = segments.as_array() {
+        for seg in items {
+            let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
+            if kind != "image" && kind != "mface" { continue; }
+            if let Some(data) = seg.get("data") {
+                for key in ["url", "src", "file"] {
+                    if let Some(url) = data.get(key).and_then(Value::as_str) {
+                        let url = url.trim();
+                        if (url.starts_with("http://") || url.starts_with("https://")) && !out.contains(&url.to_string()) {
+                            out.push(url.to_string());
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn is_question(text: &str) -> bool {
+    let t = text.trim();
+    if t.ends_with('?') || t.ends_with('？') { return true; }
+    let lower = t.to_lowercase();
+    ["怎么", "为什么", "为啥", "能不能", "可不可以", "如何", "哪", "谁", "多少", "什么", "报错", "求助", "请问", "咋", "是不是", "有没有", "how ", "why ", "what "]
+        .iter().any(|k| lower.contains(k))
+}
+
+fn today_bj() -> String {
+    chrono::Utc::now().with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap()).format("%Y-%m-%d").to_string()
+}
+
+fn random_roll(seed_text: &str, modu: u64) -> u64 {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
+    let mut h: u64 = 1469598103934665603;
+    for b in seed_text.as_bytes() { h ^= *b as u64; h = h.wrapping_mul(1099511628211); }
+    h ^= nanos;
+    if modu == 0 { 0 } else { h % modu }
+}
+
+/// 下载并把图片统一转成 PNG data URL（取首帧、最长边 1024），避免模型拒收 GIF/超大图。
+async fn image_data_url(ctx: &PluginContext, url: &str) -> Option<String> {
+    let resp = ctx.call_timeout("http_request", json!({
+        "method": "GET", "url": url, "headers": {}, "max_bytes": 6_000_000, "response_base64": true,
+    }), 8_000).await.ok()?;
+    let b64 = resp.get("body_base64").and_then(Value::as_str)?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    let mut img = image::load_from_memory(&bytes).ok()?;
+    if img.width() > 1024 || img.height() > 1024 { img = img.thumbnail(1024, 1024); }
+    let mut png = std::io::Cursor::new(Vec::new());
+    use image::ImageEncoder as _;
+    let rgb = img.to_rgb8();
+    let enc = image::codecs::png::PngEncoder::new(&mut png);
+    enc.write_image(rgb.as_raw(), rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8).ok()?;
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.into_inner())))
+}
+
+async fn recent_image_parts(ctx: &PluginContext, recent: &[Entry], limit: usize) -> Vec<Value> {
+    if limit == 0 { return Vec::new(); }
+    let urls: Vec<String> = recent.iter().rev().filter(|e| !e.image.is_empty()).take(limit).map(|e| e.image.clone()).collect();
+    let mut parts = Vec::new();
+    for url in urls.into_iter().rev() {
+        if let Some(data) = image_data_url(ctx, &url).await {
+            parts.push(json!({"type": "image_url", "image_url": {"url": data}}));
+        }
+    }
+    parts
+}
+
 fn is_explicit(cfg: &Cfg, event: &EventEnvelope, text: &str) -> bool {
     if event.command.as_ref().is_some_and(|c| c.name == "搭话") { return true; }
     let trimmed = text.trim();
@@ -445,11 +592,20 @@ async fn submit_job(ctx: &PluginContext, kind: &str, payload: Value, deadline_ms
     ctx.submit_job(kind, payload, opts).await.map(|_| ()).map_err(|e| format!("{e}"))
 }
 
-async fn run_gate(ctx: &PluginContext, cfg: &Cfg, window: &str, gate_model: &str) -> Option<i64> {
+async fn run_gate(ctx: &PluginContext, cfg: &Cfg, window: &str, gate_model: &str, recent: &[Entry]) -> Option<i64> {
     let gate_persona = if cfg.gate_persona.trim().is_empty() { GATE_PROMPT.to_string() } else { cfg.gate_persona.clone() };
+    let prompt_text = format!("最近群聊：\n{window}\n\n请给一个 0-100 的整数分数。");
+    let image_parts = if cfg.images_enabled { recent_image_parts(ctx, recent, cfg.image_limit.min(3)).await } else { Vec::new() };
+    let user_content = if image_parts.is_empty() {
+        json!(prompt_text)
+    } else {
+        let mut parts = vec![json!({"type": "text", "text": prompt_text})];
+        parts.extend(image_parts);
+        json!(parts)
+    };
     let gate_messages = json!([
         { "role": "system", "content": gate_persona },
-        { "role": "user", "content": format!("最近群聊：\n{window}\n\n请给一个 0-100 的整数分数。") }
+        { "role": "user", "content": user_content }
     ]);
     let mut params = json!({
         "model": gate_model,
@@ -582,8 +738,8 @@ async fn send_sticker(ctx: &PluginContext, keyword: &str) -> bool {
     }
 }
 
-async fn speak(ctx: &PluginContext, cfg: &Cfg, key: &str, group: Option<&str>, trigger_text: &str, explicit: bool) -> bool {
-    let (chat, stickers) = {
+async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, key: &str, group: Option<&str>, trigger_text: &str, explicit: bool, extra_note: &str) -> bool {
+    let (mut chat, stickers) = {
         let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
         let data = load_data(ctx);
         (data.chats.get(key).cloned().unwrap_or_default(), data.stickers.clone())
@@ -597,6 +753,52 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, key: &str, group: Option<&str>, t
     let rules = read_text(ctx, "rules.md", RULES_TEMPLATE);
     let voice = read_text(ctx, "voice.md", VOICE_TEMPLATE);
     let mut system = format!("{persona}\n\n## 本体档案\n{self_facts}\n\n## 群规\n{rules}\n\n## 语感\n{voice}");
+
+    // 群与自己的身份信息（缓存 10 分钟，取不到就用上次的）
+    if let Some(group) = group {
+        if cfg.identity_enabled {
+            if now - chat.identity_at > 600 || chat.group_name.is_empty() {
+                if let Ok(v) = ctx.satori_api("guild.get", json!({"guild_id": group})).await {
+                    let root = v.get("result").unwrap_or(&v);
+                    if let Some(name) = root.get("name").and_then(Value::as_str) { chat.group_name = name.to_string(); }
+                }
+                if let Some(ev) = event {
+                    if !ev.self_id.is_empty() {
+                        if let Ok(m) = ctx.member_get(group, &ev.self_id).await {
+                            let mem = m.get("member").unwrap_or(&m);
+                            if let Some(n) = mem.get("nick").or_else(|| mem.get("name")).or_else(|| mem.pointer("/user/name")).and_then(Value::as_str) { chat.bot_name = n.to_string(); }
+                            if let Some(t) = mem.get("title").and_then(Value::as_str) { chat.bot_title = t.to_string(); }
+                        }
+                    }
+                }
+                chat.identity_at = now;
+                let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+                let mut data = load_data(ctx);
+                let stored = data.chats.entry(key.to_string()).or_default();
+                stored.group_name = chat.group_name.clone(); stored.bot_name = chat.bot_name.clone();
+                stored.bot_title = chat.bot_title.clone(); stored.identity_at = chat.identity_at;
+                save_data(ctx, &data);
+            }
+            if !chat.group_name.is_empty() || !chat.bot_name.is_empty() {
+                system.push_str(&format!("\n\n## 本群信息\n群名：{}；你在这个群里的名片：{}；群头衔：{}", chat.group_name,
+                    if chat.bot_name.is_empty() { "（未知）" } else { &chat.bot_name },
+                    if chat.bot_title.is_empty() { "（无）" } else { &chat.bot_title }));
+            }
+        }
+    }
+    // 群友说话样本 / 自己最近说的话 / 见闻（口吻、引用与防复读）
+    if cfg.voice_samples > 0 && !chat.samples.is_empty() {
+        let picked: Vec<String> = chat.samples.iter().rev().take(cfg.voice_samples).rev().map(|s| format!("· {}", s.chars().take(60).collect::<String>())).collect();
+        system.push_str(&format!("\n\n## 群友说话样本（学语气与句长，别照抄内容）\n{}", picked.join("\n")));
+    }
+    if !chat.spoken_lines.is_empty() {
+        let lines: Vec<String> = chat.spoken_lines.iter().rev().take(8).rev().map(|s| format!("· {}", s.chars().take(80).collect::<String>())).collect();
+        system.push_str(&format!("\n\n## 你最近说过的话（别重复自己刚说过的意思或句式）\n{}", lines.join("\n")));
+    }
+    if !chat.observations.is_empty() {
+        let obs: Vec<String> = chat.observations.iter().rev().take(cfg.observations_limit.max(1)).map(|s| format!("· {}", s)).collect();
+        system.push_str(&format!("\n\n## 群里最近的见闻\n{}", obs.join("\n")));
+    }
     if cfg.memory_enabled {
         let mem = agent::format_memory_prompt(&chat.threads, &chat.lore, &chat.claims, &chat.notes);
         if !mem.is_empty() { system.push_str("\n\n"); system.push_str(&mem); }
@@ -622,6 +824,7 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, key: &str, group: Option<&str>, t
         system.push_str(&life::world_prompt(&cfg.world, &world_state, now_dt));
         save_world(ctx, &world_state);
     }
+    if !extra_note.trim().is_empty() { system.push_str("\n\n"); system.push_str(extra_note.trim()); }
     let instruction = if explicit || trigger_text.is_empty() {
         if !trigger_text.is_empty() {
             format!("\n\n[系统] 有人叫了你（{trigger_text}）。请以你的身份自然地在群里回一句，只输出要发送的群消息正文。")
@@ -633,30 +836,113 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, key: &str, group: Option<&str>, t
     };
     system.push_str(&instruction);
     let window = format_window(&chat.recent, cfg.context_turns, mgmt_open);
-    let messages = json!([
-        { "role": "system", "content": system },
-        { "role": "user", "content": format!("最近的群聊：\n{window}\n\n请你现在要说的话：") }
-    ]);
-    let mut params = json!({
-        "model": reply_model,
-        "messages": messages,
-        "thinking": cfg.thinking,
-        "max_tokens": 600
-    });
-    if let Some(temp) = cfg.temperature { params["temperature"] = json!(temp); }
-    let raw = match call_oai_text(ctx, params).await {
-        Ok(text) => text,
-        Err(error) => { ctx.log("warn", &format!("搭话发言失败：{error}")); return false; }
-    };
+    let mut user_parts: Vec<Value> = vec![json!({"type": "text", "text": format!("最近的群聊：\n{window}\n\n请你现在要说的话：")})];
+    if cfg.images_enabled {
+        let imgs = recent_image_parts(ctx, &chat.recent, cfg.image_limit).await;
+        user_parts.extend(imgs);
+    }
+    let user_content = if user_parts.len() > 1 { json!(user_parts) } else { json!(user_parts[0].get("text").cloned().unwrap_or(json!(""))) };
+
+    // 工具调用（复用 oai 的群聊能力层；有额度与步数上限）
+    let tools: Vec<Value> = if cfg.tools_enabled {
+        ctx.service_call_with_timeout("oai", "agent_tools", json!({}), 5_000).await.ok()
+            .and_then(|v| v.get("tools").and_then(Value::as_array).cloned()).unwrap_or_default()
+    } else { Vec::new() };
+    let max_steps = cfg.tool_steps.max(1) as usize;
+    let mut conversation = vec![json!({"role": "system", "content": system}), json!({"role": "user", "content": user_content})];
+    let mut raw = String::new();
+    let mut model_error: Option<String> = None;
+    let today = today_bj();
+    let mut budget_day = if chat.tool_actions_day == today { chat.tool_actions_day.clone() } else { today.clone() };
+    let mut budget_used = if chat.tool_actions_day == today { chat.tool_actions_count } else { 0 };
+    let mut tools_called = 0u32;
+    if tools.is_empty() || !cfg.tools_enabled {
+        let mut params = json!({ "model": reply_model, "messages": conversation, "thinking": cfg.thinking, "max_tokens": 600 });
+        if let Some(temp) = cfg.temperature { params["temperature"] = json!(temp); }
+        match call_oai_text(ctx, params).await {
+            Ok(text) => raw = text,
+            Err(error) => model_error = Some(error),
+        }
+    } else {
+        for step in 0..=max_steps {
+            let mut params = json!({ "model": reply_model, "messages": conversation, "thinking": cfg.thinking, "max_tokens": 600 });
+            if let Some(temp) = cfg.temperature { params["temperature"] = json!(temp); }
+            if step < max_steps { params["tools"] = json!(tools); }
+            let value = match call_oai(ctx, params).await {
+                Ok(v) => v,
+                Err(error) => { model_error = Some(error); break; }
+            };
+            let text = value.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            let calls = value.get("tool_calls").and_then(Value::as_array).cloned().unwrap_or_default();
+            if calls.is_empty() || step >= max_steps {
+                raw = text;
+                break;
+            }
+            conversation.push(json!({"role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }, "tool_calls": calls}));
+            for call in calls.iter().take(4) {
+                let id = call.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or("");
+                let args: Value = match call.pointer("/function/arguments") {
+                    Some(Value::String(raw_args)) => serde_json::from_str(raw_args).unwrap_or_else(|_| json!({})),
+                    Some(other) => other.clone(), None => json!({}),
+                };
+                if cfg.tool_action_budget > 0 && budget_used >= cfg.tool_action_budget {
+                    conversation.push(json!({"role": "tool", "tool_call_id": id, "content": "今日群聊工具动作额度已用完，请直接用已有信息回答或保持沉默。"}));
+                    continue;
+                }
+                budget_used += 1; tools_called += 1;
+                let (platform, login_id, self_id, channel_id, user_id) = event.map(|e| (e.platform.clone(), e.login_id.clone(), e.self_id.clone(), e.channel_id.clone(), e.user_id.clone())).unwrap_or_default();
+                let res = ctx.service_call_with_timeout("oai", "agent_tool", json!({
+                    "name": name, "args": args, "model": reply_model,
+                    "platform": platform, "login_id": login_id, "self_id": self_id,
+                    "channel_id": channel_id, "group_id": group.unwrap_or(""), "user_id": user_id, "user_name": "",
+                }), 60_000).await;
+                let (content, images) = match res {
+                    Ok(v) => {
+                        let ok = v.get("ok").and_then(Value::as_bool).unwrap_or(false);
+                        let c = if ok { v.get("result").and_then(Value::as_str).unwrap_or("").to_string() }
+                            else { format!("工具执行失败：{}", v.get("error").and_then(Value::as_str).unwrap_or("")) };
+                        let imgs: Vec<String> = v.get("images").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                        (c, imgs)
+                    }
+                    Err(error) => (format!("工具调用失败：{}", error.message), Vec::new()),
+                };
+                conversation.push(json!({"role": "tool", "tool_call_id": id, "content": content.chars().take(8000).collect::<String>()}));
+                if !images.is_empty() {
+                    let mut parts = vec![json!({"type": "text", "text": "（工具附上的图片）"})];
+                    for url in images.into_iter().take(3) { parts.push(json!({"type": "image_url", "image_url": {"url": url}})); }
+                    conversation.push(json!({"role": "user", "content": parts}));
+                }
+                if ctx.is_cancelled() { return false; }
+            }
+        }
+    }
+    if let Some(error) = model_error {
+        if raw.trim().is_empty() { ctx.log("warn", &format!("搭话发言失败：{error}")); return false; }
+    }
     let markers = agent::parse_markers(&raw, &cfg.management_actions);
     let mut action_desc: Option<String> = None;
     if let (Some(req), Some(group)) = (markers.action.clone(), group) {
         action_desc = execute_management(ctx, cfg, key, group, &req, now).await;
     }
     let reply_text: String = markers.text.trim().trim_matches('"').trim().chars().take(1500).collect();
+    // 引用概率：按配置偶尔引用最近某一条群友消息
+    let mut reply_to: Option<String> = None;
+    if cfg.quote_probability > 0.0 {
+        let roll = random_roll(&format!("{key}:{now}"), 1000);
+        if (roll as f64) < cfg.quote_probability * 1000.0 {
+            let candidates: Vec<&Entry> = chat.recent.iter().rev().filter(|e| e.role == "user" && !e.message_id.is_empty()).take(6).collect();
+            if !candidates.is_empty() {
+                let pick = random_roll(&format!("{key}:{now}:q"), candidates.len() as u64) as usize;
+                reply_to = Some(candidates[pick].message_id.clone());
+            }
+        }
+    }
     let mut sent = false;
     if !reply_text.is_empty() {
-        match ctx.call_timeout("send_message", json!({ "text": reply_text }), 25_000).await {
+        let mut send_params = json!({ "text": reply_text });
+        if let Some(rid) = &reply_to { send_params["reply_to"] = json!(rid); }
+        match ctx.call_timeout("send_message", send_params, 25_000).await {
             Ok(_) => { sent = true; }
             Err(error) => ctx.log("warn", &format!("搭话发送失败：{error}")),
         }
@@ -668,15 +954,25 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, key: &str, group: Option<&str>, t
     {
         let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
         let mut data = load_data(ctx);
-        let chat = data.chats.entry(key.to_string()).or_default();
+        let chat2 = data.chats.entry(key.to_string()).or_default();
         if !reply_text.is_empty() {
-            chat.recent.push(Entry { role: "assistant".into(), user: String::new(), text: reply_text.clone(), ts: now, message_id: String::new() });
+            chat2.recent.push(Entry { role: "assistant".into(), user: String::new(), text: reply_text.clone(), ts: now, message_id: String::new(), image: String::new() });
             let cap = cfg.context_turns * 2;
-            if chat.recent.len() > cap { let drain = chat.recent.len() - cap; chat.recent.drain(0..drain); }
+            if chat2.recent.len() > cap { let drain = chat2.recent.len() - cap; chat2.recent.drain(0..drain); }
+            chat2.spoken_lines.push(reply_text.clone());
+            if chat2.spoken_lines.len() > 12 { let drain = chat2.spoken_lines.len() - 12; chat2.spoken_lines.drain(0..drain); }
         }
-        chat.last_spoke = now;
-        chat.spoken.retain(|t| *t >= now - 3600);
-        chat.spoken.push(now);
+        chat2.last_spoke = now;
+        chat2.spoken.retain(|t| *t >= now - 3600);
+        chat2.spoken.push(now);
+        chat2.gate_streak = 0;
+        if chat2.spoke_day != today { chat2.spoke_day = today.clone(); chat2.spoke_day_count = 0; }
+        chat2.spoke_day_count = chat2.spoke_day_count.saturating_add(1);
+        if tools_called > 0 {
+            chat2.tool_actions_day = budget_day.clone();
+            chat2.tool_actions_count = budget_used;
+        }
+        if cfg.assist_newcomers { chat2.newcomers.clear(); }
         save_data(ctx, &data);
     }
     if cfg.life_enabled || cfg.mood_enabled {
@@ -686,9 +982,107 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, key: &str, group: Option<&str>, t
         life::touch_mood(&mut world_state, if explicit { 2.5 } else { 4.0 });
         save_world(ctx, &world_state);
     }
-    ctx.log("info", &format!("已搭话（{}，{} 字{}）", if explicit { "点名" } else { "判定通过" }, reply_text.chars().count(),
-        action_desc.as_ref().map(|d| format!("，群管：{d}")).unwrap_or_default()));
+    ctx.log("info", &format!("已搭话（{}，{} 字{}，工具 {} 次）", if explicit { "点名" } else { "判定通过" }, reply_text.chars().count(),
+        action_desc.as_ref().map(|d| format!("，群管：{d}")).unwrap_or_default(), tools_called));
     true
+}
+
+async fn gate_and_speak(ctx: &PluginContext, cfg: &Cfg, event: &EventEnvelope, key: &str, group: Option<&str>, trigger_text: &str, explicit: bool) -> bool {
+    let now = now_secs();
+    let mut explicit = explicit;
+    let mut extra_note = String::new();
+    if let Some(group) = group {
+        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut data = load_data(ctx);
+        let chat = data.chats.entry(key.to_string()).or_default();
+        let within = cfg.newcomer_within_seconds as i64;
+        chat.newcomers.retain(|(_, ts)| now - *ts <= within);
+        if cfg.assist_newcomers && !chat.newcomers.is_empty() {
+            let names: Vec<String> = chat.newcomers.iter().map(|(u, _)| u.clone()).collect();
+            extra_note = format!("[系统] 有新人刚进群（{}），可以自然打个招呼、顺便回答他们的问题；这一句不必经过判定。", names.join("、"));
+            explicit = true;
+        }
+        let _ = group;
+        save_data(ctx, &data);
+    }
+    let (recent_snapshot, last_spoke, last_gate, spoken, chat_snapshot) = {
+        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let data = load_data(ctx);
+        let chat = data.chats.get(key).cloned().unwrap_or_default();
+        (chat.recent.clone(), chat.last_spoke, chat.last_gate, chat.spoken.clone(), chat)
+    };
+    if !explicit {
+        if cfg.cooldown_seconds > 0 && now - last_spoke < cfg.cooldown_seconds as i64 {
+            ctx.log("info", "搭话冷却中，跳过");
+            return false;
+        }
+        if cfg.max_per_hour > 0 {
+            let count = spoken.iter().filter(|t| **t >= now - 3600).count();
+            if count >= cfg.max_per_hour { ctx.log("info", "本小时搭话次数已达上限，跳过"); return false; }
+        }
+    }
+    let now_dt = life::now();
+    let peak_stance = life::stance(&cfg.peak, now_dt);
+    if !explicit && peak_stance == life::Stance::Asleep { ctx.log("info", "高峰时段停用，跳过搭话"); return false; }
+    if !explicit && peak_stance == life::Stance::Dozing {
+        let (gate_gap, reply_limit) = life::doze_config(&cfg.peak);
+        if gate_gap == 0 { ctx.log("info", "高峰时段休眠，仅点名/指令唤醒"); return false; }
+        if last_gate > 0 && now - last_gate < gate_gap as i64 { return false; }
+        if reply_limit > 0 && spoken.iter().filter(|t| **t >= now - 3600).count() >= reply_limit {
+            ctx.log("info", "高峰打盹已达每小时发言上限，跳过"); return false;
+        }
+        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut data = load_data(ctx);
+        data.chats.entry(key.to_string()).or_default().last_gate = now;
+        save_data(ctx, &data);
+    }
+    let gate_model = life::swap_gate_model(&if cfg.gate_model.trim().is_empty() { cfg.reply_model.clone() } else { cfg.gate_model.clone() }, &cfg.peak, peak_stance);
+    if !explicit {
+        if gate_model.trim().is_empty() { return false; }
+        let mut threshold = cfg.threshold();
+        // 答疑：像问题的消息放宽一点门槛并提醒可以简洁回答
+        if cfg.assist_questions && is_question(trigger_text) {
+            threshold = (threshold - 8).max(0);
+            extra_note.push_str("\n[系统] 有群友在提问，如果你知道可以简洁回答（不知道就别硬编）。");
+        }
+        // 自适应：连续几次差一点过线后下次放宽
+        if cfg.adaptive_enabled && chat_snapshot.gate_streak >= 3 {
+            threshold = (threshold - cfg.adaptive_relax as i64).max(0);
+        }
+        // 冷却/刚说过话抬价：最近 15 分钟说得越多门槛越高
+        if cfg.cooldown_escalation {
+            let recent_spokes = spoken.iter().filter(|t| **t >= now - 900).count() as i64;
+            if recent_spokes > 0 { threshold = (threshold + (recent_spokes * 6).min(24)).min(100); }
+        }
+        // 每日预算：达到后抬价；突破开关允许特别高的分数仍说一句
+        let mut over_budget = false;
+        if cfg.daily_budget > 0 {
+            let today = today_bj();
+            let count = if chat_snapshot.spoke_day == today { chat_snapshot.spoke_day_count } else { 0 };
+            if count >= cfg.daily_budget { over_budget = true; threshold = (threshold + 15).min(100); }
+        }
+        let window = format_window(&recent_snapshot, cfg.context_turns, false);
+        let Some(score) = run_gate(ctx, cfg, &window, &gate_model, &recent_snapshot).await else { return false; };
+        let base_threshold = cfg.threshold();
+        let pass = score >= threshold || (over_budget && cfg.budget_breakthrough && score >= (base_threshold + 20).min(100));
+        ctx.log("info", &format!("搭话判定分数 {score}，门槛 {threshold}{}", if pass { "" } else { "，不开口" }));
+        {
+            let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let mut data = load_data(ctx);
+            let chat = data.chats.entry(key.to_string()).or_default();
+            if pass { chat.gate_streak = 0; }
+            else if score >= threshold - 8 { chat.gate_streak = chat.gate_streak.saturating_add(1); }
+            else { chat.gate_streak = 0; }
+            save_data(ctx, &data);
+        }
+        if !pass { return false; }
+    } else {
+        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut data = load_data(ctx);
+        data.chats.entry(key.to_string()).or_default().gate_streak = 0;
+        save_data(ctx, &data);
+    }
+    speak(ctx, cfg, Some(event), key, group, trigger_text, explicit, &extra_note).await
 }
 
 async fn maybe_schedule_tick(ctx: &PluginContext, cfg: &Cfg, event: &EventEnvelope, key: &str) {
@@ -970,7 +1364,7 @@ async fn run_scan_job(ctx: &PluginContext, cfg: &Cfg, job: &acumen_sdk::JobEnvel
     let window = format_window(&chat.recent, cfg.context_turns, false);
     let gate_model = life::swap_gate_model(&cfg.cheap_model(), &cfg.peak, stance);
     if gate_model.trim().is_empty() { clear_pending(ctx, &key, "scan"); return Ok(json!({ "ok": false, "reason": "no_gate" })); }
-    let Some(score) = run_gate(ctx, cfg, &window, &gate_model).await else {
+    let Some(score) = run_gate(ctx, cfg, &window, &gate_model, &chat.recent).await else {
         clear_pending(ctx, &key, "scan"); return Ok(json!({ "ok": false, "reason": "gate_error" }));
     };
     let threshold = cfg.threshold();
@@ -981,7 +1375,7 @@ async fn run_scan_job(ctx: &PluginContext, cfg: &Cfg, job: &acumen_sdk::JobEnvel
         let mut data = load_data(ctx);
         if let Some(chat) = data.chats.get_mut(&key) { chat.last_gate = now; save_data(ctx, &data); }
     }
-    let sent = speak(ctx, cfg, &key, Some(&group), "", false).await;
+    let sent = speak(ctx, cfg, None, &key, Some(&group), "", false, "").await;
     clear_pending(ctx, &key, "scan");
     Ok(json!({ "ok": sent, "score": score }))
 }
@@ -1075,6 +1469,39 @@ impl Plugin for Ambient {
             handle_tick(ctx, &cfg, &event).await;
             return EventResult::default();
         }
+        if event.topic == "timer.fired" {
+            if event.payload.get("phase").and_then(Value::as_str) == Some("ambient_burst") {
+                let key = event.payload.get("key").and_then(Value::as_str).unwrap_or("").to_string();
+                let text = event.payload.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+                let group_owned;
+                let group = if let Some(g) = event.group_id.clone().filter(|g| !g.is_empty()) {
+                    group_owned = g; Some(group_owned.as_str())
+                } else { None };
+                if !key.is_empty() { gate_and_speak(ctx, &cfg, &event, &key, group, &text, false).await; }
+            }
+            return EventResult::default();
+        }
+        if event.topic == "notice.group_increase" {
+            let group = event.group_id.clone().filter(|g| !g.is_empty());
+            if let Some(group) = group {
+                if cfg.groups.iter().any(|x| x == &group || x == "*") {
+                    let mut uid = event.user_id.clone();
+                    if uid.is_empty() {
+                        uid = event.payload.pointer("/user/id").and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_i64().map(|n| n.to_string()))).unwrap_or_default();
+                    }
+                    if !uid.is_empty() {
+                        let key = format!("g:{group}");
+                        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+                        let mut data = load_data(ctx);
+                        let chat = data.chats.entry(key).or_default();
+                        chat.newcomers.push((uid, now_secs()));
+                        if chat.newcomers.len() > 10 { let drain = chat.newcomers.len() - 10; chat.newcomers.drain(0..drain); }
+                        save_data(ctx, &data);
+                    }
+                }
+            }
+            return EventResult::default();
+        }
         if event.topic != "message.created" { return EventResult::default(); }
         if !event.self_id.is_empty() && event.user_id == event.self_id { return EventResult::default(); }
         if let Some(is_group) = event.group_id.as_ref().map(|g| !g.is_empty()) {
@@ -1124,13 +1551,27 @@ impl Plugin for Ambient {
             let chat = data.chats.entry(key.clone()).or_default();
             prev_last_ts = chat.recent.last().map(|e| e.ts).unwrap_or(0);
             if !text.is_empty() {
+                let image = extract_image_url(&event.segments).unwrap_or_default();
                 chat.recent.push(Entry {
                     role: "user".into(), user: user_name.clone(), text: text.clone(), ts: now,
-                    message_id: event.message_id.clone(),
+                    message_id: event.message_id.clone(), image: image.clone(),
                 });
                 let cap = cfg.context_turns * 2;
                 if chat.recent.len() > cap { let drain = chat.recent.len() - cap; chat.recent.drain(0..drain); }
+                if event.command.is_none() && !explicit {
+                    let sample: String = text.chars().take(80).collect();
+                    if !sample.trim().is_empty() && !chat.samples.iter().any(|s| s == &sample) {
+                        chat.samples.push(sample);
+                        if chat.samples.len() > 40 { let drain = chat.samples.len() - 40; chat.samples.drain(0..drain); }
+                    }
+                }
                 chat.fresh = chat.fresh.saturating_add(1);
+                if chat.fresh % 20 == 0 && text.chars().count() >= 6 {
+                    let seen: String = format!("{}：{}", user_name, text.chars().take(50).collect::<String>());
+                    chat.observations.push(seen);
+                    let lim = cfg.observations_limit.max(1);
+                    if chat.observations.len() > lim { let drain = chat.observations.len() - lim; chat.observations.drain(0..drain); }
+                }
                 if event.command.is_none() && !explicit { chat.learn_fresh = chat.learn_fresh.saturating_add(1); }
             }
             save_data(ctx, &data);
@@ -1139,60 +1580,26 @@ impl Plugin for Ambient {
         maybe_trigger_reflect(ctx, &cfg, &key).await;
         let idle_enough = if prev_last_ts == 0 { cfg.learning_idle_seconds <= 1 } else { now - prev_last_ts >= cfg.learning_idle_seconds as i64 };
         maybe_trigger_learn(ctx, &cfg, &key, idle_enough).await;
-        let (recent_snapshot, last_spoke, last_gate, spoken) = {
-            let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
-            let data = load_data(ctx);
-            let chat = data.chats.get(&key).cloned().unwrap_or_default();
-            (chat.recent.clone(), chat.last_spoke, chat.last_gate, chat.spoken.clone())
-        };
-        if !explicit {
-            if cfg.cooldown_seconds > 0 && now - last_spoke < cfg.cooldown_seconds as i64 {
-                ctx.log("info", "搭话冷却中，跳过");
-                return EventResult::default();
-            }
-            if cfg.max_per_hour > 0 {
-                let count = spoken.iter().filter(|t| **t >= now - 3600).count();
-                if count >= cfg.max_per_hour {
-                    ctx.log("info", "本小时搭话次数已达上限，跳过");
-                    return EventResult::default();
-                }
-            }
-        }
-        let now_dt = life::now();
-        let peak_stance = life::stance(&cfg.peak, now_dt);
-        if !explicit && peak_stance == life::Stance::Asleep {
-            ctx.log("info", "高峰时段停用，跳过搭话");
-            return EventResult::default();
-        }
-        if !explicit && peak_stance == life::Stance::Dozing {
-            let (gate_gap, reply_limit) = life::doze_config(&cfg.peak);
-            if gate_gap == 0 {
-                ctx.log("info", "高峰时段休眠，仅点名/指令唤醒");
-                return EventResult::default();
-            }
-            if last_gate > 0 && now - last_gate < gate_gap as i64 { return EventResult::default(); }
-            if reply_limit > 0 && spoken.iter().filter(|t| **t >= now - 3600).count() >= reply_limit {
-                ctx.log("info", "高峰打盹已达每小时发言上限，跳过");
-                return EventResult::default();
-            }
-            let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
-            let mut data = load_data(ctx);
-            let chat = data.chats.entry(key.clone()).or_default();
-            chat.last_gate = now;
-            save_data(ctx, &data);
-        }
-        let window = format_window(&recent_snapshot, cfg.context_turns, false);
-        let base_gate_model = if cfg.gate_model.trim().is_empty() { cfg.reply_model.clone() } else { cfg.gate_model.clone() };
-        let gate_model = life::swap_gate_model(&base_gate_model, &cfg.peak, peak_stance);
-        if !explicit {
-            if gate_model.trim().is_empty() { return EventResult::default(); }
-            let Some(score) = run_gate(ctx, &cfg, &window, &gate_model).await else { return EventResult::default(); };
-            let threshold = cfg.threshold();
-            ctx.log("info", &format!("搭话判定分数 {score}，门槛 {threshold}"));
-            if score < threshold { return EventResult::default(); }
-        }
         let group = event.group_id.as_deref().filter(|g| !g.is_empty());
-        speak(ctx, &cfg, &key, group, &text, explicit).await;
+        if cfg.burst_ahead && !explicit {
+            let burst = {
+                let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+                let data = load_data(ctx);
+                let chat = data.chats.get(&key).cloned().unwrap_or_default();
+                chat.recent.iter().filter(|e| e.role == "user" && now - e.ts <= cfg.burst_window_seconds as i64).count()
+            };
+            if burst >= 3 {
+                let id = format!("ambient_burst_{}", hash_str(&key));
+                let delay_ms = cfg.burst_delay_seconds.clamp(1, 60) * 1000;
+                let payload = json!({"phase": "ambient_burst", "key": key, "text": text});
+                if let Err(error) = ctx.schedule_once(&id, delay_ms, payload).await {
+                    ctx.log("warn", &format!("ambient burst schedule failed: {error}"));
+                    gate_and_speak(ctx, &cfg, &event, &key, group, &text, explicit).await;
+                }
+                return EventResult::default();
+            }
+        }
+        gate_and_speak(ctx, &cfg, &event, &key, group, &text, explicit).await;
         EventResult::default()
     }
 

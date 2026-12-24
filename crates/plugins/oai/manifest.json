@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "display_name": "AI 房间与模型接入",
-  "summary": "多房间 AI 对话：可配置供应商接入、房间历史与模型/思考/提示词管理；支持视觉/语音/文件沙箱、Midjourney 与图像/音乐/视频生成；向搭话插件提供统一模型调用服务",
+  "summary": "多房间 AI 对话：可配置供应商、房间历史与模型/思考/提示词；全量档智能体工具链含本地文件/沙箱终端、satori_* 群聊查询与动作、acumen_command 指令代办、schedule 定时提醒与任务、note 号主手记、熟人群记忆、delegate 子助手、view_image、acumen_plugins 插件管理；支持视觉/语音/文件/媒体生成/Midjourney 与统一模型调用服务",
   "tagline": "给群聊开几间 AI 房间",
   "section": "ai",
   "rank": 10,
@@ -32,7 +32,7 @@
       "detail": "不带参数发送 oai 或 !oai 查看帮助。推荐在「AI 供应商」面板填写密钥，不用在群里发；也可发 oai <供应商> <密钥>（或加地址）接入并拉取模型列表，发过带密钥的消息会尝试自动撤回；oai <供应商> 清除指令保存的密钥，oai 用 <模型> 切换全局默认模型。密钥只写入插件数据目录 0600 权限的 config.json。房间操作：/# 或 !/# 看房间，/% 或 !/% 拉模型列表，##名称 (描述) [模型] [提示词] 建房，<房间名> <内容> 对话。"
     }
   ],
-  "help_text": "发 oai 看帮助与接入状态；/# 列房间，/% 拉模型列表。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词，/*、/N、_* 看/导出历史，-* 清空公共历史，-*! 清空全部。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；web/full 可自动联网搜索与读取网页；full+admins 可在 data/oai/workspace 读写文件并在 proot 沙箱运行终端（只读系统 + 私有 /work 与 /tmp）；群消息图片/语音/文件取回 data/oai/inbox 并支持图片视觉与 DeepSeek 官方语音转写/朗读；gpt-image/flux/suno/veo 等模型房间直接出图/写歌/拍片；房间模型以 mj / mj_relax_imagine / mj_fast_imagine / midjourney 命名时走 Midjourney 绘画（默认 relax 省钱、默认补 --v 8.2 避开供应商旧默认 V7；可 mj_mode/mj_version 调；中文提示词会先自动翻译成英文，作品图直接发群）；长回复按 plain_text_max_chars 渲染卡片图。",
+  "help_text": "发 oai 看帮助与接入状态；/# 列房间，/% 拉模型列表。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词，/*、/N、_* 看/导出历史，-* 清空公共历史，-*! 清空全部。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；web/full 可自动联网搜索与读取网页；full+admins 可在 data/oai/workspace 读写/编辑/通配查找/正则搜索文件并在 proot 沙箱运行 bash 终端（只读系统 + 私有 /work 与 /tmp）；还可使用 satori_context/read/history/group/api/action/memo 群聊工具、acumen_command 代办插件指令、schedule 定时提醒与任务、note 号主手记、view_image 看图、delegate 子助手与 acumen_plugins 管理插件；群消息图片/语音/文件取回 data/oai/inbox 并支持图片视觉与 DeepSeek 官方语音转写/朗读；gpt-image/flux/suno/veo 等模型房间直接出图/写歌/拍片；房间模型以 mj / mj_relax_imagine / mj_fast_imagine / midjourney 命名时走 Midjourney 绘画（默认 relax 省钱、默认补 --v 8.2 避开供应商旧默认 V7；可 mj_mode/mj_version 调；中文提示词会先自动翻译成英文，作品图直接发群）；长回复按 plain_text_max_chars 渲染卡片图。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -53,13 +53,21 @@
     ]
   },
   "permissions": [
-    "send_message",
-    "send_file",
+    "command_proxy",
+    "group_action",
+    "history_read",
+    "kv",
+    "log",
+    "member_read",
     "message_read",
     "network",
+    "plugin_admin",
     "recall_message",
-    "log",
-    "screenshot"
+    "satori_read",
+    "schedule",
+    "screenshot",
+    "send_file",
+    "send_message"
   ],
   "features": [
     "oai"
@@ -427,10 +435,10 @@
       "label": "终端命令超时",
       "kind": "int",
       "default": 10,
-      "description": "单条终端沙箱命令的最长执行时间（3-60 秒），超时自动终止。",
+      "description": "单条终端沙箱命令的最长执行时间（3-60 秒），超时自动终止。（bash/run_terminal 工具也可单次传 timeout_seconds，最多 300 秒）",
       "section": "语音与工具",
       "min": 3,
-      "max": 60,
+      "max": 300,
       "advanced": true,
       "depends": {
         "key": "terminal_enabled",
@@ -455,6 +463,13 @@
       ],
       "priority": 10,
       "filter": {}
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "schedule.tick"
+      ],
+      "priority": 50
     }
   ],
   "panels": [
@@ -520,6 +535,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.4.0：接通对话上下文条数、工具与搜索循环步数、单轮图片张数配置（chat），拉取模型列表支持 model_filter 保留与排除规则（仅过滤列表展示，不限制房间指定模型），模型请求静默超时与总超时准确生效；精简未生效的旧兼容表并完善中文分组与选项说明。",
+  "release_notes": "恢复 V1 智能体工具链：bash/read/write/edit/glob/grep、view_image、satori_context/read/history/group/api/action/memo、acumen_command 指令代办、schedule 定时提醒与任务（持久化+按目标 tick+重启续跑）、note 号主手记（每轮注入）、delegate 子助手、acumen_plugins 插件管理；群聊熟人记忆注入房间提示词。",
   "version_epoch": 1
 }

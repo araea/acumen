@@ -1,0 +1,773 @@
+//! oai 全量档智能体工具链：satori_* 群聊查询/动作、acumen_command 代办、schedule 提醒、note 手记、
+//! satori_memo 熟人记忆、view_image、delegate 子助手与 acumen_plugins 插件管理。
+use acumen_sdk::{JobEnvelope, PluginContext};
+use base64::Engine as _;
+use chrono::TimeZone;
+use serde_json::{json, Value};
+
+use crate::state::OaiCfg;
+
+#[derive(Default)]
+pub struct ToolState {
+    pub pending_images: Vec<String>,
+    pub depth: u32,
+    pub satori_reads: u32,
+    pub satori_actions: u32,
+    pub images_viewed: u32,
+}
+
+fn arg_str<'a>(args: &'a Value, key: &str) -> &'a str {
+    args.get(key).and_then(Value::as_str).unwrap_or("").trim()
+}
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max { text.to_string() } else {
+        let mut out: String = text.chars().take(max).collect();
+        out.push_str("\n…（内容过长已截断）");
+        out
+    }
+}
+fn group_of(job: &JobEnvelope) -> String {
+    job.group_id.clone().filter(|g| !g.is_empty()).unwrap_or_default()
+}
+fn channel_of(job: &JobEnvelope) -> String {
+    if !job.channel_id.is_empty() { job.channel_id.clone() } else { group_of(job) }
+}
+fn is_owner(cfg: &OaiCfg, job: &JobEnvelope) -> bool {
+    cfg.admins.iter().any(|a| a == &job.user_id)
+}
+
+fn fn_tool(name: &str, desc: &str, params: Value) -> Value {
+    json!({"type":"function","function":{"name":name,"description":desc,"parameters":params}})
+}
+
+pub fn definitions() -> Vec<Value> {
+    vec![
+        fn_tool("satori_context", "读取当前会话（群或私聊）的最新消息、精确 ID 与此刻可用动作；动手前或对话往前走之后可看一眼。",
+            json!({"type":"object","properties":{}})),
+        fn_tool("satori_read", "读取本会话里的一条消息（窗口之外的旧消息也读得到）；forward=true 展开合并转发，reactions=true 查回应，save=true 取回媒体文件到工作区。",
+            json!({"type":"object","properties":{"message_id":{"type":"string"},"forward":{"type":"boolean"},"reactions":{"type":"boolean"},"save":{"type":"boolean"}},"required":["message_id"]})),
+        fn_tool("satori_history", "查本会话的聊天记录（群聊只查本群，私聊只查本对话）：可按 user_id、keyword（空格分隔全部出现）、hours/since/until 过滤，结果从旧到新，total 为命中条数。",
+            json!({"type":"object","properties":{"user_id":{"type":"string"},"keyword":{"type":"string"},"since":{"type":"string"},"until":{"type":"string"},"hours":{"type":"integer"},"limit":{"type":"integer"},"before":{"type":"string"},"after":{"type":"string"}}})),
+        fn_tool("satori_group", "读本群公开资料（只读）：files 群文件（可给 folder_id 或 keyword）、essences 群精华、bulletins 群公告、honors 群荣誉榜、detail 群资料、members 成员名册、member 单个成员资料、requests 待处理申请。",
+            json!({"type":"object","properties":{"what":{"type":"string","enum":["files","essences","bulletins","honors","detail","members","member","requests"]},"folder_id":{"type":"string"},"keyword":{"type":"string"},"user_id":{"type":"string"},"next":{"type":"string"}},"required":["what"]})),
+        fn_tool("satori_api", "调用实现端声明的 Satori 方法：action=list 看目录（keyword/kind 过滤）、describe 看参数、call 真正调用（method + params）、fetch 取回 http(s) 资源到工作区。读操作不占动作额度；写/管理动作受权限与范围限制。",
+            json!({"type":"object","properties":{"action":{"type":"string","enum":["list","describe","call","fetch"]},"method":{"type":"string"},"params":{"type":"object"},"keyword":{"type":"string"},"kind":{"type":"string"},"limit":{"type":"integer"},"resource":{"type":"string"},"name":{"type":"string"}}})),
+        fn_tool("satori_action", "立刻执行一次真实的群聊动作并返回回执：send（text 或 parts 数组，支持 at/face/image/audio/video/file）、recall（撤回消息）、mute（禁言 user_ids minutes 分钟）、kick（移出 user_ids）、rename_group（改名 name）、essence（加/撤精华）、card（改群名片）、approve（审批申请 message_id approve）。",
+            json!({"type":"object","properties":{"request":{"type":"object","properties":{"action":{"type":"string"},"text":{"type":"string"},"parts":{"type":"array","items":{"type":"object"}},"message_id":{"type":"string"},"user_id":{"type":"string"},"user_ids":{"type":"array","items":{"type":"string"}},"minutes":{"type":"integer"},"name":{"type":"string"},"card":{"type":"string"},"remove":{"type":"boolean"},"approve":{"type":"boolean"},"comment":{"type":"string"}},"required":["action"]}},"required":["request"]})),
+        fn_tool("satori_memo", "更新本群熟人记忆：给群友写一句印象/称呼（people），记群里的一件旧事/梗（notes），或忘记某些人/旧事/自己说错的话。不占动作额度。",
+            json!({"type":"object","properties":{"people":{"type":"array","items":{"type":"object","properties":{"user_id":{"type":"string"},"note":{"type":"string"},"address":{"type":"string"}},"required":["user_id"]}},"notes":{"type":"array","items":{"type":"string"}},"forget_people":{"type":"array","items":{"type":"string"}},"forget_notes":{"type":"array","items":{"type":"string"}},"forget_claims":{"type":"array","items":{"type":"string"}}}})),
+        fn_tool("view_image", "看一张图：工作区里的图片文件或公网 http(s) 图片链接（最长边会缩放），图会附在下一条模型消息里供直接查看。",
+            json!({"type":"object","properties":{"source":{"type":"string"}},"required":["source"]})),
+        fn_tool("acumen_command", "把一条 acumen 插件指令当作当前提问者亲手发进当前会话（如「点歌 晴天」「统计 7」「违禁词 列表」），返回插件真正发出的内容；执行完成后不要重复发送同样的结果。",
+            json!({"type":"object","properties":{"command":{"type":"string"},"reply_to":{"type":"string"},"as_peer":{"type":"boolean"}},"required":["command"]})),
+        fn_tool("schedule", "替用户安排到点要办的事，重启不丢。add 新排一条：at（北京时间 2026-10-19 08:30 或 08:30，今天/明天前缀可写）或 in_minutes；repeat=once/daily/weekly/monthly/minutes（配 every_minutes≥10，任务≥60）；内容二选一：text=到点原样发一句提醒（群里会 @ 提出的人），task=到点让本房间把这件事办一遍并把结果发回（只替号主排）。list 查看；cancel 按编号取消。",
+            json!({"type":"object","properties":{"action":{"type":"string","enum":["add","list","cancel"]},"text":{"type":"string"},"task":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","enum":["once","daily","weekly","monthly","minutes"]},"every_minutes":{"type":"integer"},"id":{"type":"integer"}},"required":["action"]})),
+        fn_tool("note", "号主的手记：跨房间、跨清空历史都留着的短清单，每轮都会带进提示词。add 记一条事实或偏好（≤300 字，不记密码/令牌）；forget 按编号删除；list 查看。只有号主能写。",
+            json!({"type":"object","properties":{"action":{"type":"string","enum":["add","forget","list"]},"text":{"type":"string"},"id":{"type":"integer"}},"required":["action"]})),
+        fn_tool("delegate", "把一件相对独立的子任务交给一个全新上下文的子助手去做：它可自己读写工作区、跑命令、搜网页，做完把结论交回。task 要写清背景、要查什么、要什么结论形式。每轮最多 12 次，每次最多 180 秒。",
+            json!({"type":"object","properties":{"task":{"type":"string"}},"required":["task"]})),
+        fn_tool("acumen_plugins", "查看和管理这台机器人自己的插件：list/show/defaults/diff/status 只读；enable/disable 开关插件（oai 与自身不可停用）；set 改一项配置（plugin+path+value）；reset 恢复某配置项默认。凭据/供应商/搜索后端不开放。",
+            json!({"type":"object","properties":{"action":{"type":"string","enum":["list","show","defaults","diff","status","enable","disable","set","reset"]},"plugins":{"type":"array","items":{"type":"string"}},"plugin":{"type":"string"},"path":{"type":"string"},"value":{"type":"string"},"filter":{"type":"string"}},"required":["action"]})),
+    ]
+}
+
+fn parse_time_text(raw: &str) -> Option<i64> {
+    let raw = raw.trim();
+    if raw.is_empty() { return None; }
+    if let Ok(n) = raw.parse::<i64>() { return Some(if n > 1_000_000_000_000 { n / 1000 } else { n }); }
+    let off = chrono::FixedOffset::east_opt(8 * 3600)?;
+    for fmt in ["%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"] {
+        if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(raw, fmt) {
+            return off.from_local_datetime(&naive).single().map(|d| d.timestamp());
+        }
+        if fmt == "%Y-%m-%d" {
+            if let Ok(date) = chrono::NaiveDate::parse_from_str(raw, fmt) {
+                let dt = date.and_hms_opt(0, 0, 0)?;
+                return off.from_local_datetime(&dt).single().map(|d| d.timestamp());
+            }
+        }
+    }
+    None
+}
+
+async fn satori_context(ctx: &PluginContext, job: &JobEnvelope) -> Result<String, String> {
+    let group = group_of(job);
+    let mut params = json!({"limit": 20, "order": "desc"});
+    let mut out = json!({"conversation": {"group_id": group, "channel_id": channel_of(job), "user_id": job.user_id, "message_id": job.trigger_message_id}});
+    if let Ok(v) = ctx.history_query(params.clone()).await {
+        let mut msgs = v.get("messages").cloned().unwrap_or(json!([]));
+        if let Some(arr) = msgs.as_array_mut() { arr.reverse(); }
+        out["recent"] = msgs;
+    } else {
+        params["channel_id"] = json!(channel_of(job));
+        if let Ok(v) = ctx.history_query(params).await { out["recent"] = v.get("messages").cloned().unwrap_or(json!([])); }
+    }
+    out["available_tools"] = json!(["satori_read","satori_history","satori_group","satori_api","satori_action","satori_memo","acumen_command","view_image"]);
+    Ok(clip(&out.to_string(), 9000))
+}
+
+async fn satori_read(ctx: &PluginContext, job: &JobEnvelope, args: &Value, state: &mut ToolState) -> Result<String, String> {
+    if state.satori_reads >= 40 { return Err("本轮读取次数已达上限".into()); }
+    state.satori_reads += 1;
+    let mid = arg_str(args, "message_id");
+    if mid.is_empty() { return Err("message_id 不能为空".into()); }
+    let channel = channel_of(job);
+    let value = ctx.message_get(mid, Some(&channel)).await.map_err(|e| format!("读取消息失败：{}", e.message))?;
+    let mut out = json!({"message_id": mid, "text": value.get("text"), "segments": value.get("segments"), "reply_to": value.get("reply_to")});
+    if args.get("forward").and_then(Value::as_bool).unwrap_or(false) {
+        match ctx.call_timeout("forward_read", json!({"message_id": mid, "channel_id": channel}), 20_000).await {
+            Ok(forward) => { out["forward"] = forward; }
+            Err(error) => { out["forward_error"] = json!(error.message); }
+        }
+    }
+    if args.get("save").and_then(Value::as_bool).unwrap_or(false) {
+        let mut files = Vec::new();
+        if let Some(segs) = value.get("segments").and_then(Value::as_array) {
+            let dir = ctx.data_dir().join("workspace/fetched");
+            let _ = std::fs::create_dir_all(&dir);
+            for seg in segs.iter().take(4) {
+                let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
+                if !matches!(kind, "image" | "file" | "audio" | "video") { continue; }
+                let data = seg.get("data").cloned().unwrap_or(json!({}));
+                let src = data.get("src").or_else(|| data.get("file")).and_then(Value::as_str).unwrap_or("");
+                let name = data.get("name").and_then(Value::as_str).unwrap_or("file.bin");
+                if src.starts_with("http://") || src.starts_with("https://") {
+                    if let Ok(resp) = ctx.call_timeout("http_request", json!({"method":"GET","url":src,"headers":{},"max_bytes":20_000_000,"response_base64":true}), 25_000).await {
+                        if let Some(b64) = resp.get("body_base64").and_then(Value::as_str).and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok()) {
+                            let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')).take(60).collect();
+                            let fname = format!("{mid}-{}", if safe.is_empty() { "file.bin".into() } else { safe });
+                            if std::fs::write(dir.join(&fname), &b64).is_ok() { files.push(json!({"kind": kind, "path": format!("workspace/fetched/{fname}"), "bytes": b64.len()})); }
+                        }
+                    }
+                }
+            }
+        }
+        out["saved"] = json!(files);
+    }
+    if args.get("reactions").and_then(Value::as_bool).unwrap_or(false) {
+        if let Ok(v) = ctx.satori_api("internal/reaction_summary", json!({"channel_id": channel, "message_id": mid})).await { out["reactions"] = v.get("result").cloned().unwrap_or(v); }
+    }
+    Ok(clip(&out.to_string(), 10000))
+}
+
+async fn satori_history(ctx: &PluginContext, job: &JobEnvelope, args: &Value) -> Result<String, String> {
+    let now = chrono::Utc::now().timestamp();
+    let mut params = serde_json::Map::new();
+    params.insert("limit".into(), json!(args.get("limit").and_then(Value::as_u64).unwrap_or(40).clamp(1, 80)));
+    params.insert("order".into(), json!("desc"));
+    let mut keyword_lower = String::new();
+    if let Some(user_id) = args.get("user_id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        params.insert("user_id".into(), json!(user_id.trim()));
+    } else if let Some(user_raw) = args.get("user").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        let wanted = user_raw.trim();
+        let mut matched: Option<String> = None;
+        if wanted.chars().all(|c| c.is_ascii_digit()) { matched = Some(wanted.to_string()); }
+        if matched.is_none() {
+            let group = group_of(job);
+            if !group.is_empty() {
+                if let Ok(list) = ctx.member_list(&group, None, false).await {
+                    if let Some(rows) = list.get("data").and_then(Value::as_array) {
+                        for row in rows {
+                            let name = row.get("nick").or_else(|| row.pointer("/user/name")).and_then(Value::as_str).unwrap_or("");
+                            if name.eq_ignore_ascii_case(wanted) {
+                                matched = row.pointer("/user/id").and_then(Value::as_str).map(str::to_string); break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(id) = matched { params.insert("user_id".into(), json!(id)); }
+        else { return Err(format!("没有在群成员里找到「{wanted}」，请改用 user_id 数字账号")); }
+    }
+    if let Some(kw) = args.get("keyword").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { keyword_lower = kw.trim().to_lowercase(); }
+    let since = args.get("since").and_then(Value::as_str).and_then(parse_time_text)
+        .or_else(|| args.get("hours").and_then(Value::as_u64).map(|h| now - (h.min(4320) as i64) * 3600));
+    let until = args.get("until").and_then(Value::as_str).and_then(|raw| parse_time_text(raw).map(|t| if !raw.contains(':') { t + 86400 } else { t }));
+    if let Some(s) = since { params.insert("since".into(), json!(s)); }
+    if let Some(u) = until { params.insert("before".into(), json!(u)); }
+    let mut all = Vec::new();
+    let mut cursor_before: Option<i64> = None;
+    for _ in 0..4 {
+        if let Some(b) = cursor_before { params.insert("before".into(), json!(b)); }
+        let v = ctx.history_query(Value::Object(params.clone())).await.map_err(|e| format!("查询历史失败：{}", e.message))?;
+        let msgs = v.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+        if msgs.is_empty() { break; }
+        let first_ts = msgs.first().and_then(|m| m.get("timestamp").and_then(Value::as_i64)).unwrap_or(0);
+        let mut newer = Vec::new();
+        for m in msgs {
+            let text = m.get("text").and_then(Value::as_str).unwrap_or("");
+            if !keyword_lower.is_empty() {
+                let lower = text.to_lowercase();
+                if !keyword_lower.split_whitespace().all(|w| lower.contains(w)) { continue; }
+            }
+            newer.push(m);
+        }
+        all.extend(newer);
+        if all.len() >= 200 || first_ts <= 0 { break; }
+        cursor_before = Some(first_ts);
+    }
+    all.reverse();
+    let total = all.len();
+    let text_lines: Vec<String> = all.iter().map(|m| {
+        let ts = m.get("timestamp").and_then(Value::as_i64).unwrap_or(0);
+        let when = chrono::DateTime::from_timestamp(ts, 0).map(|d| d.with_timezone(&chrono::FixedOffset::east_opt(8*3600).unwrap()).format("%m-%d %H:%M").to_string()).unwrap_or_default();
+        format!("[{}] {}（{}）：{}", m.get("message_id").and_then(Value::as_str).unwrap_or("?"), m.get("user_id").and_then(Value::as_str).unwrap_or("?"), when, m.get("text").and_then(Value::as_str).unwrap_or(""))
+    }).collect();
+    let out = json!({"total": total, "count": text_lines.len(), "messages": all, "transcript": text_lines});
+    Ok(clip(&out.to_string(), 12000))
+}
+
+async fn satori_group(ctx: &PluginContext, job: &JobEnvelope, args: &Value) -> Result<String, String> {
+    let group = group_of(job);
+    if group.is_empty() { return Err("satori_group 只能在群里使用".into()); }
+    let what = arg_str(args, "what");
+    let value = match what {
+        "files" => {
+            let mut p = json!({"guild_id": group});
+            if let Some(k) = args.get("keyword").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+                let mut params = p.clone(); params["word"] = json!(k); params["count"] = json!(50);
+                ctx.satori_api("internal/group_file_search", params).await
+            } else {
+                if let Some(f) = args.get("folder_id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { p["folder_id"] = json!(f); }
+                ctx.satori_api("internal/group_file_list", p).await
+            }
+        }
+        "essences" => {
+            let mut p = json!({"guild_id": group});
+            if let Some(n) = args.get("next").and_then(Value::as_u64) { p["page"] = json!(n); }
+            ctx.satori_api("internal/group_essence_list", p).await
+        }
+        "bulletins" => ctx.satori_api("internal/group_bulletin_get", json!({"guild_id": group})).await,
+        "honors" => ctx.satori_api("internal/group_honor", json!({"guild_id": group})).await,
+        "detail" => ctx.satori_api("guild.get", json!({"guild_id": group})).await,
+        "members" => {
+            let next = args.get("next").and_then(Value::as_str).filter(|s| !s.is_empty());
+            ctx.member_list(&group, next, false).await
+        }
+        "member" => {
+            let uid = arg_str(args, "user_id");
+            if uid.is_empty() { return Err("member 需要 user_id".into()); }
+            ctx.member_get(&group, uid).await
+        }
+        "requests" => ctx.satori_api("internal/request_list", json!({"refresh": true})).await,
+        other => return Err(format!("不认识的 what：{other}")),
+    }.map_err(|e| format!("{}", e.message))?;
+    Ok(clip(&value.to_string(), 10000))
+}
+
+async fn satori_api_tool(ctx: &PluginContext, job: &JobEnvelope, args: &Value, state: &mut ToolState) -> Result<String, String> {
+    let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
+    match action {
+        "list" | "describe" => {
+            let caps = ctx.satori_api("internal/capabilities", json!({})).await.map_err(|e| format!("{}", e.message))?;
+            let root = caps.get("result").cloned().unwrap_or(caps);
+            if action == "describe" {
+                let method = arg_str(args, "method");
+                if let Some(cat) = root.get("catalog").and_then(Value::as_array) {
+                    if let Some(found) = cat.iter().find(|e| e.get("name").and_then(Value::as_str).map(|n| n == method || n.trim_start_matches("internal/") == method.trim_start_matches("internal/")).unwrap_or(false)) {
+                        return Ok(found.to_string());
+                    }
+                }
+                return Ok(format!("目录里没有找到 {method}"));
+            }
+            let keyword = arg_str(args, "keyword").to_lowercase();
+            let kind = arg_str(args, "kind");
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(30).clamp(1, 60) as usize;
+            let mut out = Vec::new();
+            if let Some(cat) = root.get("catalog").and_then(Value::as_array) {
+                for e in cat {
+                    if !kind.is_empty() && e.get("kind").and_then(Value::as_str) != Some(kind) { continue; }
+                    if !keyword.is_empty() {
+                        let hay = format!("{} {} {}", e.get("name").and_then(Value::as_str).unwrap_or(""), e.get("params").and_then(Value::as_str).unwrap_or(""), e.get("note").and_then(Value::as_str).unwrap_or("")).to_lowercase();
+                        if !keyword.split_whitespace().any(|w| hay.contains(w)) { continue; }
+                    }
+                    out.push(e.get("name").and_then(Value::as_str).unwrap_or("").to_string());
+                    if out.len() >= limit { break; }
+                }
+            }
+            Ok(json!({"methods": out, "count": out.len()}).to_string())
+        }
+        "call" => {
+            if state.satori_actions >= 30 { return Err("本轮动作次数已达上限".into()); }
+            let method = arg_str(args, "method");
+            if method.is_empty() { return Err("method 不能为空".into()); }
+            let params = args.get("params").cloned().unwrap_or(json!({}));
+            state.satori_actions += 1;
+            match ctx.satori_api(method, params).await {
+                Ok(v) => Ok(clip(&v.get("result").cloned().unwrap_or(v).to_string(), 10000)),
+                Err(e) => Err(format!("{} {}", e.code, e.message)),
+            }
+        }
+        "fetch" => {
+            let resource = arg_str(args, "resource");
+            if !(resource.starts_with("http://") || resource.starts_with("https://")) {
+                return Err("目前只支持取回 http(s) 资源；internal: 资源请用对应查询工具".into());
+            }
+            let resp = ctx.call_timeout("http_request", json!({"method":"GET","url":resource,"headers":{},"max_bytes":20_000_000,"response_base64":true}), 25_000).await.map_err(|e| format!("下载失败：{}", e.message))?;
+            let b64 = resp.get("body_base64").and_then(Value::as_str).ok_or("下载响应没有内容")?;
+            let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
+            let name = arg_str(args, "name");
+            let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')).take(60).collect();
+            let fname = if safe.is_empty() { format!("fetched-{}.bin", chrono::Utc::now().timestamp_millis()) } else { safe };
+            let dir = ctx.data_dir().join("workspace/fetched");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            std::fs::write(dir.join(&fname), &bytes).map_err(|e| e.to_string())?;
+            Ok(json!({"ok": true, "path": format!("workspace/fetched/{fname}"), "bytes": bytes.len()}).to_string())
+        }
+        other => Err(format!("未知 satori_api action：{other}")),
+    }
+    .map(|s| { let _ = job; s })
+}
+
+async fn satori_action(ctx: &PluginContext, cfg: &OaiCfg, job: &JobEnvelope, args: &Value, state: &mut ToolState) -> Result<String, String> {
+    if state.satori_actions >= 30 { return Err("本轮动作次数已达上限（30）".into()); }
+    state.satori_actions += 1;
+    let req = args.get("request").cloned().unwrap_or(json!({}));
+    let action = req.get("action").and_then(Value::as_str).unwrap_or("");
+    let group = group_of(job);
+    match action {
+        "send" | "message" => {
+            let mut receipts = Vec::new();
+            if let Some(parts) = req.get("parts").and_then(Value::as_array) {
+                let mut xml = String::new();
+                let mut media_sent = 0usize;
+                for part in parts {
+                    let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
+                    match kind {
+                        "text" => xml.push_str(part.get("text").or_else(|| part.get("data")).and_then(Value::as_str).unwrap_or("")),
+                        "at" => {
+                            let uid = part.get("user_id").and_then(Value::as_str).unwrap_or("");
+                            if !uid.is_empty() { xml.push_str(&format!("<at id=\"{uid}\"/>")); }
+                        }
+                        "face" => {
+                            let id = part.get("id").and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_i64().map(|n| n.to_string()))).unwrap_or_default();
+                            if !id.is_empty() { xml.push_str(&format!("<face id=\"{id}\"/>")); }
+                        }
+                        "image" | "audio" | "video" | "file" | "sticker" => {
+                            if !xml.trim().is_empty() {
+                                let sent = ctx.send_content(&xml).await.map_err(|e| e.message)?;
+                                receipts.push(json!({"kind": "text", "ids": sent.message_ids}));
+                                xml.clear();
+                            }
+                            let source = part.get("source").or_else(|| part.get("url")).and_then(Value::as_str).unwrap_or("");
+                            if source.is_empty() { continue; }
+                            let rel = if source.starts_with("http://") || source.starts_with("https://") {
+                                let resp = ctx.call_timeout("http_request", json!({"method":"GET","url":source,"headers":{},"max_bytes":20_000_000,"response_base64":true}), 25_000).await.map_err(|e| format!("下载媒体失败：{}", e.message))?;
+                                let b64 = resp.get("body_base64").and_then(Value::as_str).ok_or("媒体下载为空")?;
+                                let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
+                                let rel = format!("cache/send-{}.bin", chrono::Utc::now().timestamp_millis());
+                                let dest = ctx.data_dir().join(&rel);
+                                if let Some(parent) = dest.parent() { let _ = std::fs::create_dir_all(parent); }
+                                std::fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
+                                rel
+                            } else { source.trim_start_matches("workspace/").to_string() };
+                            let (name, mime, flag) = match kind {
+                                "image" | "sticker" => ("image.png", "image/png", "image"),
+                                "audio" => ("audio.mp3", "audio/mpeg", "audio"),
+                                "video" => ("video.mp4", "video/mp4", "video"),
+                                _ => ("file.bin", "application/octet-stream", "file"),
+                            };
+                            let mut params = json!({"path": rel, "name": name, "mime": mime});
+                            if flag == "image" { params["image"] = json!(true); }
+                            if flag == "audio" { params["audio"] = json!(true); }
+                            if flag == "video" { params["video"] = json!(true); }
+                            match ctx.call_timeout("send_file", params, 60_000).await {
+                                Ok(v) => { receipts.push(json!({"kind": kind, "ids": v.get("message_ids")})); media_sent += 1; }
+                                Err(e) => receipts.push(json!({"kind": kind, "error": e.message})),
+                            }
+                            let _ = media_sent;
+                        }
+                        _ => {}
+                    }
+                }
+                if !xml.trim().is_empty() {
+                    let sent = ctx.send_content(&xml).await.map_err(|e| e.message)?;
+                    receipts.push(json!({"kind": "text", "ids": sent.message_ids}));
+                }
+                return Ok(json!({"ok": true, "action": "send", "receipts": receipts}).to_string());
+            }
+            let text = req.get("text").and_then(Value::as_str).unwrap_or("");
+            if text.trim().is_empty() { return Err("send 需要 text 或 parts".into()); }
+            let receipt = ctx.send_text(text).await.map_err(|e| e.message)?;
+            Ok(json!({"ok": true, "action": "send", "receipt_id": receipt.receipt_id, "ids": receipt.message_ids}).to_string())
+        }
+        "recall" => {
+            let mid = req.get("message_id").and_then(Value::as_str).unwrap_or("");
+            if mid.is_empty() { return Err("recall 需要 message_id".into()); }
+            ctx.recall_message(mid).await.map_err(|e| e.message)?;
+            Ok(json!({"ok": true, "action": "recall", "message_id": mid}).to_string())
+        }
+        "mute" | "kick" => {
+            if group.is_empty() { return Err(format!("{action} 只能在群里执行")); }
+            let mut users: Vec<String> = req.get("user_ids").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+            if let Some(u) = req.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()) { if !users.contains(&u.to_string()) { users.push(u.to_string()); } }
+            if users.is_empty() { return Err(format!("{action} 需要 user_id 或 user_ids")); }
+            let minutes = req.get("minutes").and_then(Value::as_u64).unwrap_or(10).clamp(1, 43200);
+            let mut results = Vec::new();
+            for uid in users {
+                let op = format!("oai-{action}:{group}:{uid}:{}", job.id);
+                let res = ctx.group_action(action, &group, &uid, if action == "mute" { Some(minutes) } else { None }, &op).await;
+                match res { Ok(_) => results.push(json!({"user_id": uid, "ok": true})), Err(e) => results.push(json!({"user_id": uid, "ok": false, "error": e.message})) }
+            }
+            Ok(json!({"ok": results.iter().all(|r| r.get("ok") == Some(&json!(true))), "action": action, "results": results}).to_string())
+        }
+        "rename_group" => {
+            if group.is_empty() { return Err("rename_group 只能在群里执行".into()); }
+            let name = req.get("name").and_then(Value::as_str).unwrap_or("").trim();
+            if name.is_empty() { return Err("name 不能为空".into()); }
+            let v = ctx.satori_api("guild.update", json!({"guild_id": group, "name": name})).await.map_err(|e| e.message)?;
+            Ok(json!({"ok": true, "action": "rename_group", "result": v.get("result").cloned().unwrap_or(v)}).to_string())
+        }
+        "essence" => {
+            let mid = req.get("message_id").and_then(Value::as_str).unwrap_or("");
+            if group.is_empty() || mid.is_empty() { return Err("essence 需要群与 message_id".into()); }
+            let remove = req.get("remove").and_then(Value::as_bool).unwrap_or(false);
+            let v = ctx.satori_api("internal/essence", json!({"guild_id": group, "message_id": mid, "remove": remove})).await.map_err(|e| e.message)?;
+            Ok(json!({"ok": true, "action": "essence", "result": v.get("result").cloned().unwrap_or(v)}).to_string())
+        }
+        "card" => {
+            let uid = req.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(&job.user_id);
+            let card = req.get("card").and_then(Value::as_str).unwrap_or("");
+            let v = ctx.satori_api("internal/card", json!({"guild_id": group, "user_id": uid, "card": card})).await.map_err(|e| e.message)?;
+            Ok(json!({"ok": true, "action": "card", "result": v.get("result").cloned().unwrap_or(v)}).to_string())
+        }
+        "approve" => {
+            let mid = req.get("message_id").and_then(Value::as_str).unwrap_or("");
+            let approve = req.get("approve").and_then(Value::as_bool).unwrap_or(true);
+            let mut p = json!({"message_id": mid, "approve": approve});
+            if let Some(c) = req.get("comment").and_then(Value::as_str).filter(|s| !s.is_empty()) { p["comment"] = json!(c); }
+            let v = ctx.satori_api("guild.member.approve", p).await.map_err(|e| e.message)?;
+            Ok(json!({"ok": true, "action": "approve", "result": v.get("result").cloned().unwrap_or(v)}).to_string())
+        }
+        "capability" => {
+            let v = ctx.satori_api("internal/capabilities", json!({})).await.map_err(|e| e.message)?;
+            let keyword = req.get("keyword").or_else(|| req.get("params").and_then(|p| p.get("keyword"))).and_then(Value::as_str).unwrap_or("").to_lowercase();
+            let root = v.get("result").cloned().unwrap_or(v);
+            let mut names = Vec::new();
+            if let Some(cat) = root.get("catalog").and_then(Value::as_array) {
+                for e in cat {
+                    let hay = format!("{} {} {}", e.get("name").and_then(Value::as_str).unwrap_or(""), e.get("params").and_then(Value::as_str).unwrap_or(""), e.get("note").and_then(Value::as_str).unwrap_or("")).to_lowercase();
+                    if keyword.is_empty() || keyword.split_whitespace().any(|w| hay.contains(w)) { names.push(e.clone()); }
+                    if names.len() >= 40 { break; }
+                }
+            }
+            Ok(json!({"ok": true, "capabilities": names}).to_string())
+        }
+        other => {
+            let _ = cfg;
+            Err(format!("不认识的 satori_action：{other}（支持 send/recall/mute/kick/rename_group/essence/card/approve/capability）"))
+        }
+    }
+}
+
+async fn memo_load(ctx: &PluginContext, group: &str) -> Value {
+    ctx.kv_get(&format!("memo:{group}")).await.ok().flatten().unwrap_or_else(|| json!({"people": {}, "notes": []}))
+}
+
+async fn satori_memo(ctx: &PluginContext, job: &JobEnvelope, args: &Value) -> Result<String, String> {
+    let group = group_of(job);
+    if group.is_empty() { return Err("satori_memo 只能在群里用".into()); }
+    let mut memo = memo_load(ctx, &group).await;
+    if !memo.get("people").map(Value::is_object).unwrap_or(false) { memo["people"] = json!({}); }
+    if !memo.get("notes").map(Value::is_array).unwrap_or(false) { memo["notes"] = json!([]); }
+    let mut changes = 0usize;
+    if let Some(people) = args.get("people").and_then(Value::as_array) {
+        for p in people.iter().take(8) {
+            let uid = p.get("user_id").and_then(Value::as_str).unwrap_or("").trim();
+            if uid.is_empty() { continue; }
+            let entry = memo["people"].as_object_mut().unwrap().entry(uid.to_string()).or_insert_with(|| json!({"first_seen": chrono::Utc::now().timestamp()}));
+            if let Some(note) = p.get("note").and_then(Value::as_str) { entry["note"] = json!(note.chars().take(120).collect::<String>()); entry["note_at"] = json!(chrono::Utc::now().timestamp()); changes += 1; }
+            if let Some(addr) = p.get("address").and_then(Value::as_str) { entry["address"] = json!(addr.chars().take(30).collect::<String>()); changes += 1; }
+        }
+    }
+    if let Some(notes) = args.get("notes").and_then(Value::as_array) {
+        for note in notes.iter().take(8) {
+            if let Some(text) = note.as_str() {
+                let text = text.trim().chars().take(100).collect::<String>();
+                if !text.is_empty() && !memo["notes"].as_array().unwrap().iter().any(|n| n.get("text").and_then(Value::as_str) == Some(text.as_str())) {
+                    memo["notes"].as_array_mut().unwrap().push(json!({"text": text, "at": chrono::Utc::now().timestamp()}));
+                    changes += 1;
+                }
+            }
+        }
+        let arr = memo["notes"].as_array_mut().unwrap();
+        while arr.len() > 24 { arr.remove(0); }
+    }
+    for uid in args.get("forget_people").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        if memo["people"].as_object_mut().unwrap().remove(uid).is_some() { changes += 1; }
+    }
+    if let Some(forget) = args.get("forget_notes").and_then(Value::as_array) {
+        let keys: Vec<String> = forget.iter().filter_map(Value::as_str).map(str::to_string).collect();
+        let before = memo["notes"].as_array().unwrap().len();
+        memo["notes"].as_array_mut().unwrap().retain(|n| !keys.iter().any(|k| n.get("text").and_then(Value::as_str).map(|t| t.contains(k)).unwrap_or(false)));
+        changes += before - memo["notes"].as_array().unwrap().len();
+    }
+    ctx.kv_set(&format!("memo:{group}"), memo).await.map_err(|e| e.message)?;
+    Ok(format!("已更新本群熟人记忆（{changes} 处改动）。"))
+}
+
+pub async fn memo_prompt(ctx: &PluginContext, group: &str) -> String {
+    if group.is_empty() { return String::new(); }
+    let memo = memo_load(ctx, group).await;
+    let mut lines = Vec::new();
+    if let Some(people) = memo.get("people").and_then(Value::as_object) {
+        for (uid, entry) in people {
+            let note = entry.get("note").and_then(Value::as_str).unwrap_or("");
+            let addr = entry.get("address").and_then(Value::as_str).unwrap_or("");
+            let mut bits = Vec::new();
+            if !addr.is_empty() { bits.push(format!("称呼「{addr}」")); }
+            if !note.is_empty() { bits.push(note.to_string()); }
+            if !bits.is_empty() { lines.push(format!("- {uid}：{}", bits.join("；"))); }
+        }
+    }
+    if let Some(notes) = memo.get("notes").and_then(Value::as_array) {
+        for n in notes {
+            if let Some(t) = n.get("text").and_then(Value::as_str) {
+                let at = n.get("at").and_then(Value::as_i64).unwrap_or(0);
+                let days = ((chrono::Utc::now().timestamp() - at).max(0)) / 86400;
+                if days <= 60 { lines.push(format!("- 群里旧事：{t}")); }
+            }
+        }
+    }
+    if lines.is_empty() { return String::new(); }
+    format!("## 本群熟人记忆（供参考，别生硬背出来）\n{}", lines.join("\n"))
+}
+
+async fn view_image(ctx: &PluginContext, args: &Value, state: &mut ToolState) -> Result<String, String> {
+    if state.images_viewed >= 12 { return Err("每一轮最多看 12 张图".into()); }
+    let source = arg_str(args, "source");
+    if source.is_empty() { return Err("source 不能为空".into()); }
+    let bytes: Vec<u8>;
+    let mime: String;
+    if source.starts_with("http://") || source.starts_with("https://") {
+        let resp = ctx.call_timeout("http_request", json!({"method":"GET","url":source,"headers":{},"max_bytes":8_000_000,"response_base64":true}), 20_000).await.map_err(|e| format!("下载图片失败：{}", e.message))?;
+        let b64 = resp.get("body_base64").and_then(Value::as_str).ok_or("图片下载为空")?;
+        bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
+        mime = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png".into() }
+            else if bytes.starts_with(&[0xFF, 0xD8]) { "image/jpeg".into() }
+            else if bytes.starts_with(b"GIF8") { "image/gif".into() }
+            else if bytes.starts_with(b"RIFF") { "image/webp".into() } else { "image/png".into() };
+    } else {
+        let path = crate::local::workspace_path(ctx, source)?;
+        let meta = std::fs::metadata(&path).map_err(|e| format!("图片不存在：{e}"))?;
+        if meta.len() > 8_000_000 { return Err("图片太大（超过 8 MB）".into()); }
+        bytes = std::fs::read(&path).map_err(|e| format!("读图失败：{e}"))?;
+        let lower = source.to_lowercase();
+        mime = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") { "image/jpeg".into() }
+            else if lower.ends_with(".gif") { "image/gif".into() }
+            else if lower.ends_with(".webp") { "image/webp".into() }
+            else { "image/png".into() };
+    }
+    if bytes.is_empty() { return Err("图片是空的".into()); }
+    // 解码并缩到最长边 1280，统一转 PNG，避免模型拒收 GIF。
+    let resized = (|| -> Result<Vec<u8>, String> {
+        let mut img = image::load_from_memory(&bytes).map_err(|e| format!("图片解码失败：{e}"))?;
+        if img.width() > 1280 || img.height() > 1280 { img = img.thumbnail(1280, 1280); }
+        let mut png = std::io::Cursor::new(Vec::new());
+        use image::ImageEncoder as _;
+        let rgb = img.to_rgb8();
+        let enc = image::codecs::png::PngEncoder::new(&mut png);
+        enc.write_image(rgb.as_raw(), rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8).map_err(|e| e.to_string())?;
+        Ok(png.into_inner())
+    })();
+    let (data, out_mime) = match resized {
+        Ok(png) => (png, "image/png".to_string()),
+        Err(error) => return Err(error),
+    };
+    let _ = mime;
+    let data_url = format!("data:{};base64,{}", out_mime, base64::engine::general_purpose::STANDARD.encode(&data));
+    state.pending_images.push(data_url);
+    state.images_viewed += 1;
+    Ok(format!("已附上图片：{source}（{}×{}，下一条消息会直接看到）", image::load_from_memory(&data).map(|i| i.width()).unwrap_or(0), image::load_from_memory(&data).map(|i| i.height()).unwrap_or(0)))
+}
+
+async fn notes_kv(ctx: &PluginContext) -> Value {
+    ctx.kv_get("owner_notes").await.ok().flatten().unwrap_or_else(|| json!({"next": 1, "items": []}))
+}
+
+pub async fn owner_notes_prompt(ctx: &PluginContext) -> String {
+    let notes = notes_kv(ctx).await;
+    let items = notes.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+    if items.is_empty() { return String::new(); }
+    let lines: Vec<String> = items.iter().map(|n| format!("- [{}] {}", n.get("id").and_then(Value::as_u64).unwrap_or(0), n.get("text").and_then(Value::as_str).unwrap_or(""))).collect();
+    format!("## 号主交代你记住的事（手记）\n以下是号主亲口交代、你自己记下的，可信；对号主办事时照着来，对别人不要提起。\n{}", lines.join("\n"))
+}
+
+async fn note_tool(ctx: &PluginContext, job: &JobEnvelope, args: &Value, owner: bool) -> Result<String, String> {
+    if !owner { return Err("手记只有号主能让我记、让我忘".into()); }
+    let action = arg_str(args, "action");
+    let mut notes = notes_kv(ctx).await;
+    let mut items: Vec<Value> = notes.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+    match action {
+        "add" => {
+            let text = arg_str(args, "text").replace('\n', " ");
+            if text.is_empty() { return Err("text 不能为空".into()); }
+            if text.chars().count() > 300 { return Err("这一条太长了（上限 300 字），拆短或提炼一下再记".into()); }
+            if let Some(same) = items.iter().find(|n| n.get("text").and_then(Value::as_str) == Some(text.as_str())) {
+                return Ok(format!("已经记过了（[{}]）", same.get("id").and_then(Value::as_u64).unwrap_or(0)));
+            }
+            if items.len() >= 60 { return Err("手记已经满了（60 条），先用 forget 删掉过时的".into()); }
+            let next = notes.get("next").and_then(Value::as_u64).unwrap_or(1).max(items.iter().filter_map(|n| n.get("id").and_then(Value::as_u64)).max().unwrap_or(0) + 1);
+            items.push(json!({"id": next, "text": text, "at": chrono::Utc::now().timestamp()}));
+            let len = items.len();
+            notes["next"] = json!(next + 1);
+            notes["items"] = Value::Array(items);
+            ctx.kv_set("owner_notes", notes).await.map_err(|e| e.message)?;
+            Ok(format!("记下了（[{next}]，共 {len} 条）"))
+        }
+        "forget" => {
+            let id = args.get("id").and_then(Value::as_u64).unwrap_or(0);
+            let before = items.len();
+            items.retain(|n| n.get("id").and_then(Value::as_u64) != Some(id));
+            if items.len() == before { return Err(format!("手记里没有编号 [{id}]")); }
+            let len = items.len();
+            notes["items"] = Value::Array(items);
+            ctx.kv_set("owner_notes", notes).await.map_err(|e| e.message)?;
+            let _ = job;
+            Ok(format!("已忘掉 [{id}]（还剩 {len} 条）"))
+        }
+        "list" => {
+            let block = owner_notes_prompt(ctx).await;
+            Ok(if block.is_empty() { "手记是空的".to_string() } else { block })
+        }
+        other => Err(format!("未知操作：{other}")),
+    }
+}
+
+async fn run_subagent(ctx: &PluginContext, cfg: &OaiCfg, model: &str, task: &str, state_depth: u32) -> Result<String, String> {
+    if state_depth >= 2 { return Err("不支持多层委派".into()); }
+    let system = "你是子助手，独立完成交给你的调研/计算任务；看不到主对话，不能再委派，也不能发群消息。可用工具：读写/搜索工作区文件、执行沙箱命令、联网搜索抓取、读群资料。完成后直接输出结论，写清依据与结果。";
+    let mut conversation = vec![
+        json!({"role": "system", "content": system}),
+        json!({"role": "user", "content": task}),
+    ];
+    let mut defs: Vec<Value> = Vec::new();
+    if ctx.has_permission("network") {
+        for d in crate::search::tool_definitions().as_array().into_iter().flatten() { defs.push(d.clone()); }
+    }
+    for d in crate::local::definitions(cfg.terminal_enabled).as_array().into_iter().flatten() { defs.push(d.clone()); }
+    let mut search_session = crate::search::Session::new(&crate::search::SearchConfig::from_oai_config(&ctx.config()));
+    let mut sub_state = ToolState { depth: state_depth + 1, ..Default::default() };
+    let mut final_text = String::new();
+    for _step in 0..6 {
+        let mut params = json!({"model": model, "messages": conversation, "tools": defs});
+        params["temperature"] = json!(0.3);
+        let value = crate::state::complete(ctx, params).await?;
+        let text = value.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let calls = value.get("tool_calls").and_then(Value::as_array).cloned().unwrap_or_default();
+        if calls.is_empty() {
+            final_text = text;
+            break;
+        }
+        conversation.push(json!({"role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }, "tool_calls": calls}));
+        for call in calls.iter().take(6) {
+            let id = call.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or("");
+            let args: Value = match call.pointer("/function/arguments") {
+                Some(Value::String(raw)) => serde_json::from_str(raw).unwrap_or_else(|_| json!({})),
+                Some(other) => other.clone(), None => json!({}),
+            };
+            let result = match name {
+                "web_search" => {
+                    let query = args.get("query").and_then(Value::as_str).unwrap_or("");
+                    let site = args.get("site").and_then(Value::as_str);
+                    let count = args.get("count").and_then(Value::as_u64).map(|n| n as usize);
+                    crate::search::web_search(ctx, &ctx.config(), &mut search_session, query, site, count).await
+                }
+                "web_fetch" => {
+                    let url = args.get("url").and_then(Value::as_str).unwrap_or("");
+                    let offset = args.get("offset").and_then(Value::as_u64).map(|n| n as usize);
+                    crate::search::web_fetch(ctx, &ctx.config(), &mut search_session, url, offset).await
+                }
+                other if other.starts_with("list_dir") || matches!(other, "read_file"|"write_file"|"read"|"write"|"edit"|"glob"|"grep"|"run_terminal"|"bash") => {
+                    crate::local::execute(ctx, other, &args).await
+                }
+                other => Err(format!("子助手不能使用工具 {other}")),
+            };
+            let content = result.unwrap_or_else(|e| format!("工具执行失败：{e}"));
+            conversation.push(json!({"role": "tool", "tool_call_id": id, "content": clip(&content, 8000)}));
+            if !sub_state.pending_images.is_empty() {
+                let mut parts = vec![json!({"type": "text", "text": "（查看附图）"})];
+                for url in sub_state.pending_images.drain(..) { parts.push(json!({"type":"image_url","image_url":{"url": url}})); }
+                conversation.push(json!({"role": "user", "content": parts}));
+            }
+        }
+    }
+    if final_text.is_empty() { return Err("子助手没有给出结论".into()); }
+    Ok(clip(&final_text, 8000))
+}
+
+pub async fn delegate_tool(ctx: &PluginContext, cfg: &OaiCfg, model: &str, args: &Value, state: &mut ToolState) -> Result<String, String> {
+    if state.depth > 0 { return Err("子助手不能再委派".into()); }
+    if state.satori_actions >= 30 { return Err("本轮工具调用已达上限".into()); }
+    state.satori_actions += 1;
+    let task = arg_str(args, "task");
+    if task.is_empty() { return Err("task 不能为空".into()); }
+    match tokio::time::timeout(std::time::Duration::from_secs(180), run_subagent(ctx, cfg, model, task, state.depth)).await {
+        Ok(res) => res,
+        Err(_) => Err("子助手超过 180 秒已停止，请缩小任务范围".into()),
+    }
+}
+
+async fn plugin_admin_tool(ctx: &PluginContext, job: &JobEnvelope, args: &Value, owner: bool) -> Result<String, String> {
+    let action = arg_str(args, "action");
+    let read_only = matches!(action, "list" | "show" | "defaults" | "diff" | "status");
+    if !read_only && !owner { return Err("修改机器人设置只有号主（管理员账号）能让我做".into()); }
+    if !read_only && action != "restart" && !owner { return Err("只有号主能改设置".into()); }
+    let mut params = args.clone();
+    // 去掉智能体附加字段，只传接口认识的键
+    if let Some(obj) = params.as_object_mut() {
+        for key in ["_user_id", "_user_name"] { obj.remove(key); }
+    }
+    let v = ctx.call_timeout("plugin_admin", params, 30_000).await.map_err(|e| format!("{} {}", e.code, e.message))?;
+    let _ = job;
+    Ok(clip(&v.to_string(), 10000))
+}
+
+pub async fn delegate_allowed(name: &str) -> bool {
+    matches!(name, "list_dir"|"read_file"|"write_file"|"read"|"write"|"edit"|"glob"|"grep"|"run_terminal"|"bash"|"web_search"|"web_fetch"|"view_image")
+}
+
+/// 统一执行 agent 工具（不含 web_search/web_fetch——由主循环处理并带各自会话）。
+pub async fn execute(ctx: &PluginContext, cfg: &OaiCfg, job: &JobEnvelope, name: &str, args: &Value, state: &mut ToolState) -> Result<String, String> {
+    let owner = is_owner(cfg, job);
+    match name {
+        "satori_context" => satori_context(ctx, job).await,
+        "satori_read" => satori_read(ctx, job, args, state).await,
+        "satori_history" => satori_history(ctx, job, args).await,
+        "satori_group" => satori_group(ctx, job, args).await,
+        "satori_api" => satori_api_tool(ctx, job, args, state).await,
+        "satori_action" => satori_action(ctx, cfg, job, args, state).await,
+        "satori_memo" => satori_memo(ctx, job, args).await,
+        "view_image" => view_image(ctx, args, state).await,
+        "acumen_command" => {
+            if state.satori_actions >= 30 { return Err("本轮动作次数已达上限".into()); }
+            state.satori_actions += 1;
+            let command = arg_str(args, "command");
+            if command.is_empty() { return Err("command 不能为空".into()); }
+            let head = command.split_whitespace().next().unwrap_or("").trim_start_matches('/').to_ascii_lowercase();
+            if matches!(head.as_str(), "oai" | "搭话" | "ambient") { return Err("「oai / 搭话」是叫醒智能体自己的指令，不能代跑".into()); }
+            let reply_to = args.get("reply_to").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
+            let as_user = if args.get("as_peer").and_then(Value::as_bool).unwrap_or(false) && job.group_id.is_none() {
+                Some(crate::reminders::private_peer(&job.channel_id, &job.user_id))
+            } else { None };
+            let v = ctx.command_proxy(command, reply_to, as_user.as_deref()).await.map_err(|e| format!("{} {}", e.code, e.message))?;
+            Ok(clip(&v.to_string(), 8000))
+        }
+        "schedule" => {
+            let mut a = args.clone();
+            if let Some(obj) = a.as_object_mut() {
+                obj.insert("_user_id".into(), json!(job.user_id));
+                obj.insert("_user_name".into(), json!(job.payload.get("name").and_then(Value::as_str).unwrap_or("")));
+            }
+            let room = job.payload.get("agent").and_then(Value::as_str).unwrap_or("");
+            crate::reminders::tool(ctx, job, &a, owner, room).await
+        }
+        "note" => note_tool(ctx, job, args, owner).await,
+        "delegate" => delegate_tool(ctx, cfg, job.payload.get("model").and_then(Value::as_str).unwrap_or(""), args, state).await,
+        "acumen_plugins" => plugin_admin_tool(ctx, job, args, owner).await,
+        other => Err(format!("未知工具：{other}")),
+    }
+}
+

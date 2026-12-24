@@ -113,7 +113,7 @@ pub async fn run_scheduler(app: Arc<App>) {
                     user_id: "scheduler".into(), message_id: String::new(), text: String::new(),
                     reply_to: None, segments: Value::Null, raw: payload2, timestamp: now,
                     received_at: crate::util::now_ms(), is_self: false, actor: None,
-                    call_chain: vec![format!("task:{id}")],
+                    call_chain: vec![format!("task:{id}")], skip_features: Vec::new(),
                 };
                 let result = app2.invoke_feature(&feature, "pipeline", &event, None, crate::pipeline::event_timeout_ms()).await;
                 let finished = crate::util::now_secs();

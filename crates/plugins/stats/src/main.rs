@@ -691,6 +691,333 @@ async fn register_schedules(ctx: &PluginContext, cfg: &Value) {
     let _ = ctx.kv_set("registered_task_ids", json!(wanted_ids)).await;
 }
 
+
+// ==================== V1 自然语言统计指令 ====================
+
+#[derive(Debug, Clone)]
+struct NaturalReq {
+    scope: &'static str,
+    scope_label: &'static str,
+    mine: bool,
+    time_label: &'static str,
+    since: i64,
+    before: i64,
+    metric: &'static str,
+    metric_label: &'static str,
+    chart: &'static str,
+    count: Option<usize>,
+}
+
+fn fullwidth_digits(raw: &str) -> String {
+    raw.chars().map(|c| match c {
+        '\u{FF10}'..='\u{FF19}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+        other => other,
+    }).collect()
+}
+
+fn parse_tail_count(text: &str) -> (&str, Option<usize>) {
+    let trimmed = text.trim();
+    if let Some((head, tail)) = trimmed.rsplit_once(char::is_whitespace) {
+        let digits = fullwidth_digits(tail.trim());
+        if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) {
+            if let Ok(n) = digits.parse::<usize>() {
+                return (head.trim(), Some(n));
+            }
+        }
+    }
+    (trimmed, None)
+}
+
+fn time_words() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("近30天","近30天"),("近三十日","近30天"),("近三十天","近30天"),("近30日","近30天"),
+        ("近7天","近7天"),("近七日","近7天"),("近七天","近7天"),("近7日","近7天"),
+        ("今日","今日"),("今天","今日"),("昨日","昨日"),("昨天","昨日"),
+        ("本周","本周"),("上周","上周"),("本月","本月"),("上月","上月"),("今年","今年"),("去年","去年"),("总","总"),
+    ]
+}
+
+fn time_window(canonical: &str, now: i64) -> (i64, i64) {
+    let dt = beijing_date(now);
+    let today = dt.date_naive();
+    let today_start = bj_midnight_ts(today);
+    let this_monday = today - Duration::days(dt.weekday().num_days_from_monday() as i64);
+    match canonical {
+        "今日" => (today_start, now + 1),
+        "昨日" => (today_start - 86400, today_start),
+        "本周" => (bj_midnight_ts(this_monday), now + 1),
+        "上周" => (bj_midnight_ts(this_monday - Duration::days(7)), bj_midnight_ts(this_monday)),
+        "近7天" => (today_start - 6 * 86400, now + 1),
+        "近30天" => (today_start - 29 * 86400, now + 1),
+        "本月" => {
+            let first = NaiveDate::from_ymd_opt(dt.year(), dt.month(), 1).unwrap_or(today);
+            (bj_midnight_ts(first), now + 1)
+        }
+        "上月" => {
+            let first = NaiveDate::from_ymd_opt(dt.year(), dt.month(), 1).unwrap_or(today);
+            let prev_last = first.pred_opt().unwrap_or(first);
+            let prev_first = NaiveDate::from_ymd_opt(prev_last.year(), prev_last.month(), 1).unwrap_or(prev_last);
+            (bj_midnight_ts(prev_first), bj_midnight_ts(first))
+        }
+        "今年" => {
+            let first = NaiveDate::from_ymd_opt(dt.year(), 1, 1).unwrap_or(today);
+            (bj_midnight_ts(first), now + 1)
+        }
+        "去年" => {
+            let first = NaiveDate::from_ymd_opt(dt.year(), 1, 1).unwrap_or(today);
+            let prev = NaiveDate::from_ymd_opt(dt.year() - 1, 1, 1).unwrap_or(first);
+            (bj_midnight_ts(prev), bj_midnight_ts(first))
+        }
+        _ => (0, now + 1),
+    }
+}
+
+fn metric_of(raw: &str) -> Option<(&'static str, &'static str)> {
+    let m = raw.trim();
+    if let Some(rest) = m.strip_prefix("管理员").or_else(|| m.strip_prefix("群管理员")) {
+        if rest.contains("禁言") {
+            let known = ["灰条禁言时长","标称禁言时长","单次最长禁言","最长禁言","累计禁言时长","禁言总时长","禁言时长","禁言"];
+            if known.contains(&rest) {
+                let field = if rest.contains("最长") { "longest" } else if rest.contains("标称") { "declared" } else { "secs" };
+                let key = match field {
+                    "longest" => "ban_operator_longest",
+                    "declared" => "ban_operator_declared",
+                    _ => "ban_operator_secs",
+                };
+                return Some((key, "管理员禁言"));
+            }
+        }
+    }
+    if m.contains("禁言") {
+        let known = ["灰条禁言时长","标称禁言时长","单次最长禁言","最长禁言","累计禁言时长","禁言总时长","禁言时长","禁言"];
+        if known.contains(&m) {
+            let field = if m.contains("最长") { "longest" } else if m.contains("标称") { "declared" } else { "secs" };
+            let key = match field {
+                "longest" => "ban_member_longest",
+                "declared" => "ban_member_declared",
+                _ => "ban_member_secs",
+            };
+            return Some((key, "禁言时长"));
+        }
+    }
+    Some(match m {
+        "发言" | "发言数" | "消息" | "消息量" | "消息数" => ("count", "发言"),
+        "发言字数" | "字数" | "文本字数" => ("chars", "发言字数"),
+        "文本消息" | "纯文本" | "文本" => ("text", "文本消息"),
+        "表情包" | "表情" => ("emoji", "表情包"),
+        "消息类型" => ("types", "消息类型"),
+        "被艾特" | "被提及" | "被@" | "被at" => ("mention_received", "被艾特"),
+        "艾特别人次数" | "艾特别人" | "艾特他人" | "艾特" | "艾特他人次数" => ("mention_given", "艾特他人"),
+        "被回复次数" | "被回复" => ("reply_received", "被回复"),
+        "回复他人次数" | "回复他人" | "回复" => ("reply_given", "回复他人"),
+        _ => return None,
+    })
+}
+
+fn parse_natural_request(raw_text: &str, cfg: &Value) -> Option<NaturalReq> {
+    let trimmed = raw_text.trim().trim_start_matches(|c: char| matches!(c, '/' | '!' | '！' | '／')).trim();
+    if trimmed.is_empty() { return None; }
+    let (body, count) = parse_tail_count(trimmed);
+    let (chart, rest) = if let Some(r) = body.strip_suffix("排行榜") { ("rank", r.trim()) }
+        else if let Some(r) = body.strip_suffix("走势") { ("trend", r.trim()) }
+        else { return None; };
+    if rest.is_empty() { return None; }
+    let mut rest = rest;
+    let mut scope = "group";
+    let mut scope_label = "本群";
+    let mut mine = false;
+    for (prefix, sc, label, mn) in [
+        ("跨群我的", "user", "跨群我的", true),
+        ("本群我的", "group", "本群我的", true),
+        ("所有群", "all", "所有群", false),
+        ("跨群", "all", "跨群", false),
+        ("我的", "user", "我的", true),
+        ("本群", "group", "本群", false),
+    ] {
+        if let Some(r) = rest.strip_prefix(prefix) {
+            scope = sc; scope_label = label; mine = mn; rest = r.trim_start();
+            break;
+        }
+    }
+    let mut canonical = None;
+    let mut after_time = "";
+    for (alias, canon) in time_words() {
+        if let Some(r) = rest.strip_prefix(alias) {
+            canonical = Some(canon); after_time = r.trim_start(); break;
+        }
+    }
+    let canonical = canonical?;
+    if after_time.is_empty() { return None; }
+    let (metric, metric_label) = metric_of(after_time)?;
+    // 「所有群」按 V1 口径只支持发言；其它指标仍放行但由宿主按跨群查询。
+    let _ = cfg;
+    let now = now_secs();
+    let (since, before) = time_window(canonical, now);
+    Some(NaturalReq { scope, scope_label, mine, time_label: canonical, since, before, metric, metric_label, chart, count })
+}
+
+fn fmt_duration(secs: i64) -> String {
+    let v = secs.max(0);
+    if v >= 86400 {
+        let d = v / 86400; let h = (v % 86400) / 3600; let m = (v % 3600) / 60;
+        if h > 0 { format!("{d}天{h}小时") } else if m > 0 { format!("{d}天{m}分钟") } else { format!("{d}天") }
+    } else if v >= 3600 {
+        let h = v / 3600; let m = (v % 3600) / 60;
+        if m > 0 { format!("{h}小时{m}分钟") } else { format!("{h}小时") }
+    } else if v >= 60 {
+        let m = v / 60; let s = v % 60;
+        if s > 0 { format!("{m}分{s}秒") } else { format!("{m}分钟") }
+    } else { format!("{v}秒") }
+}
+
+fn val_of(item: &Value, key: &str) -> i64 {
+    match key {
+        "count" => item.get("count").and_then(Value::as_i64).unwrap_or(0),
+        "chars" => item.get("chars").and_then(Value::as_i64).unwrap_or(0),
+        "text" => item.get("text_count").and_then(Value::as_i64).unwrap_or(0),
+        "emoji" => item.get("emoji").and_then(Value::as_i64).unwrap_or(0),
+        "mention_given" => item.get("mention_given").and_then(Value::as_i64).unwrap_or(0),
+        "mention_received" => item.get("mention_received").and_then(Value::as_i64).unwrap_or(0),
+        "reply_given" => item.get("reply_given").and_then(Value::as_i64).unwrap_or(0),
+        "reply_received" => item.get("reply_received").and_then(Value::as_i64).unwrap_or(0),
+        other => item.get(other).and_then(Value::as_i64).unwrap_or(0),
+    }
+}
+
+fn rank_list(items: &[Value], metric: &str, limit: usize, label: &str, duration: bool) -> Vec<String> {
+    let mut rows: Vec<(String, i64, i64)> = items.iter().map(|it| {
+        let uid = match it.get("user_id") {
+            Some(Value::String(s)) if !s.is_empty() => s.clone(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => "未知".into(),
+        };
+        let times = it.get("times").and_then(Value::as_i64).unwrap_or(0);
+        (uid, val_of(it, metric), times)
+    }).filter(|(_, v, _)| *v > 0).collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1));
+    rows.truncate(limit);
+    let mut lines = Vec::new();
+    lines.push(format!("{}：", label));
+    if rows.is_empty() { lines.push("暂无".into()); }
+    for (idx, (uid, value, times)) in rows.iter().enumerate() {
+        let shown = if duration { fmt_duration(*value) } else { value.to_string() };
+        let extra = if *times > 0 && (metric.starts_with("ban_")) { format!(" · {}次", times) } else { String::new() };
+        lines.push(format!("{}. {}：{}{}", idx + 1, uid, shown, extra));
+    }
+    lines
+}
+
+async fn build_natural_report(ctx: &PluginContext, cfg: &Value, event: &EventEnvelope, req: &NaturalReq) -> String {
+    let limit = req.count.unwrap_or_else(|| ranking_limit(cfg)).clamp(1, ranking_max_limit(cfg)).min(100);
+    let mut params = Map::new();
+    params.insert("since".into(), json!(req.since));
+    params.insert("before".into(), json!(req.before));
+    params.insert("limit".into(), json!(limit));
+    params.insert("detail".into(), json!(true));
+    if req.scope == "all" { params.insert("scope".into(), json!("all")); }
+    if req.scope == "user" { params.insert("scope".into(), json!("user")); }
+    if req.mine {
+        let uid = if !event.user_id.is_empty() { event.user_id.clone() } else { event.actor.as_ref().map(|a| a.user_id.clone()).unwrap_or_default() };
+        if !uid.is_empty() { params.insert("user_id".into(), json!(uid)); }
+    }
+    let rank_by = match req.metric {
+        "chars" => Some("chars"), "text" => Some("text_count"), "emoji" => Some("emoji"), "reply_given" => Some("reply_given"), _ => None,
+    };
+    if let Some(r) = rank_by { params.insert("rank_by".into(), json!(r)); }
+    let stats = match ctx.stats_query(Value::Object(params)).await {
+        Ok(v) => v,
+        Err(e) => return format!("统计读取失败：{}", e.message),
+    };
+    let header = format!("{} {} {} {}", req.scope_label, req.time_label, req.metric_label, if req.chart == "trend" { "走势" } else { "排行榜" });
+    let total = stats.get("total").and_then(Value::as_i64).unwrap_or(0);
+    let detail = stats.get("detail").cloned().unwrap_or_else(|| json!({}));
+    let mut lines = vec![header, format!("总计：{} 条消息", total)];
+    if req.metric == "types" {
+        let types = detail.get("types").cloned().unwrap_or_else(|| json!({}));
+        let defs = [("text","文本"),("image","图片"),("voice","语音"),("video","视频"),("anim_emoji","动画表情"),("face","表情")];
+        if req.chart == "rank" {
+            let mut rows: Vec<(&str, &str, i64)> = defs.iter().map(|(k, l)| (*k, *l, types.get(*k).and_then(Value::as_i64).unwrap_or(0))).collect();
+            rows.sort_by(|a, b| b.2.cmp(&a.2));
+            lines.push("消息类型分布：".into());
+            let mut any = false;
+            for (idx, (_, label, value)) in rows.iter().enumerate() {
+                if *value <= 0 { continue; }
+                any = true;
+                let pct = if total > 0 { format!("（{:.1}%）", *value as f64 * 100.0 / total as f64) } else { String::new() };
+                lines.push(format!("{}. {}：{}{}", idx + 1, label, value, pct));
+            }
+            if !any { lines.push("暂无".into()); }
+        } else {
+            let trend = detail.get("trend_types").and_then(Value::as_array).cloned().unwrap_or_default();
+            if trend.is_empty() { lines.push("暂无".into()); }
+            for point in trend {
+                let day = point.get("day").and_then(Value::as_str).unwrap_or("?");
+                let mut parts = Vec::new();
+                for (k, l) in defs {
+                    let v = point.get(k).and_then(Value::as_i64).unwrap_or(0);
+                    if v > 0 { parts.push(format!("{} {}", l, v)); }
+                }
+                lines.push(format!("{}：{}", day, if parts.is_empty() { "—".into() } else { parts.join(" · ") }));
+            }
+        }
+        return clip_text(&lines.join("\n"), 19_000);
+    }
+    let duration = req.metric.starts_with("ban_");
+    if req.chart == "trend" {
+        if duration {
+            lines.push("禁言时长类指标仅支持排行榜；走势请看消息量、字数、表情、艾特/回复等指标。".into());
+            return lines.join("\n");
+        }
+        let field = match req.metric { "text" => "text_count", other => other };
+        let trend = detail.get("trend").and_then(Value::as_array).cloned().unwrap_or_default();
+        lines.push("按日走势：".into());
+        if trend.is_empty() { lines.push("暂无".into()); }
+        for point in trend {
+            let day = point.get("day").and_then(Value::as_str).unwrap_or("?");
+            let value = point.get(field).and_then(Value::as_i64).unwrap_or(0);
+            lines.push(format!("{}：{}", day, value));
+        }
+        return clip_text(&lines.join("\n"), 19_000);
+    }
+    match req.metric {
+        "mention_received" | "mention_given" => {
+            let field = if req.metric == "mention_received" { "mention_received" } else { "mention_given" };
+            let items = detail.get(field).and_then(Value::as_array).cloned().unwrap_or_default();
+            let mut renamed: Vec<Value> = items.into_iter().map(|it| json!({"user_id": it.get("user_id"), "count": it.get("count")})).collect();
+            if renamed.len() > limit { renamed.truncate(limit); }
+            lines.extend(rank_list(&renamed, "count", limit, &format!("{}排行榜", req.metric_label), false));
+        }
+        "reply_received" | "reply_given" => {
+            let field = if req.metric == "reply_received" { "reply_received" } else { "reply_given" };
+            let items = detail.get(field).and_then(Value::as_array).cloned().unwrap_or_default();
+            let mut renamed: Vec<Value> = items.into_iter().map(|it| json!({"user_id": it.get("user_id"), "count": it.get("count")})).collect();
+            if renamed.len() > limit { renamed.truncate(limit); }
+            lines.extend(rank_list(&renamed, "count", limit, &format!("{}排行榜", req.metric_label), false));
+        }
+        "ban_member_secs" | "ban_member_longest" | "ban_member_declared" | "ban_operator_secs" | "ban_operator_longest" | "ban_operator_declared" => {
+            let operator = req.metric.contains("operator");
+            let field = if req.metric.ends_with("longest") { "longest" } else if req.metric.ends_with("declared") { "declared" } else { "secs" };
+            let bans = detail.get("bans").cloned().unwrap_or_else(|| json!({}));
+            let items = bans.get(if operator { "by_operator" } else { "by_member" }).and_then(Value::as_array).cloned().unwrap_or_default();
+            let label = if operator { "管理员禁言榜" } else { "被禁言榜" };
+            lines.extend(rank_list(&items, field, limit, label, true));
+            let ongoing = bans.get("ongoing").and_then(Value::as_i64).unwrap_or(0);
+            let cut = bans.get("cut_short").and_then(Value::as_i64).unwrap_or(0);
+            let unattributed = bans.get("unattributed").and_then(Value::as_i64).unwrap_or(0);
+            let mut notes = Vec::new();
+            if ongoing > 0 { notes.push(format!("{ongoing} 次仍在禁言中（只算到此刻）")); }
+            if cut > 0 { notes.push(format!("{cut} 次提前解除（按实际时长计）")); }
+            if operator && unattributed > 0 { notes.push(format!("{unattributed} 次未记录操作管理员")); }
+            if !notes.is_empty() { lines.push(format!("说明：{}", notes.join("；"))); }
+        }
+        _ => {
+            let users = detail.get("users").and_then(Value::as_array).cloned().unwrap_or_default();
+            lines.extend(rank_list(&users, req.metric, limit, &format!("{}排行榜", req.metric_label), false));
+        }
+    }
+    clip_text(&lines.join("\n"), 19_000)
+}
+
 struct Stats;
 
 #[async_trait::async_trait]
@@ -767,20 +1094,27 @@ impl Plugin for Stats {
         if event.topic != "message.created" {
             return EventResult::default();
         }
-        let Some(cmd) = event.command.as_ref() else {
-            return EventResult::default();
-        };
-        let name = cmd.name.as_str();
-        if name != "统计" && name != "排行" {
+        if let Some(cmd) = event.command.as_ref() {
+            let name = cmd.name.as_str();
+            if name == "统计" || name == "排行" {
+                let (days, count) = parse_command_args(cmd.args.trim(), &cfg);
+                let ranking_only = name == "排行";
+                let text = build_command_report(ctx, days, ranking_only, count).await;
+                if let Err(error) = send_reply(ctx, &event, &text).await {
+                    ctx.log("error", &format!("stats reply failed: {error}"));
+                }
+                return EventResult { action: EventAction::Consume, rewrite_text: None };
+            }
             return EventResult::default();
         }
-        let (days, count) = parse_command_args(cmd.args.trim(), &cfg);
-        let ranking_only = name == "排行";
-        let text = build_command_report(ctx, days, ranking_only, count).await;
-        if let Err(error) = send_reply(ctx, &event, &text).await {
-            ctx.log("error", &format!("stats reply failed: {error}"));
+        if let Some(req) = parse_natural_request(&event.text, &cfg) {
+            let text = build_natural_report(ctx, &cfg, &event, &req).await;
+            if let Err(error) = send_reply(ctx, &event, &text).await {
+                ctx.log("error", &format!("stats reply failed: {error}"));
+            }
+            return EventResult { action: EventAction::Consume, rewrite_text: None };
         }
-        EventResult { action: EventAction::Consume, rewrite_text: None }
+        EventResult::default()
     }
 
     async fn on_job(&self, ctx: &PluginContext, job: JobEnvelope) -> Result<Value, ProtoError> {

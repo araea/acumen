@@ -78,3 +78,13 @@
 - tests/oai_ext.py（13 项）：附件收件箱落盘与面板可见、图片视觉块、语音 ASR 转写、TTS 语音气泡、长回复卡片图、proot 沙箱执行与隐藏宿主文件、非管理员无终端、图像生成、Suno 音乐生成、视频生成、Midjourney（中文自动翻译 + V8.2 提交 + 轮询 + 图片发送）。
 - tests/tools.py（13 项）：工作区文件工具端到端、路径逃逸拒绝、非管理员不可用、搜索/网页工具与限额。
 - tests/plugins.py（238 项）：房间命令、历史、配置、供应商与既有插件全量回归。
+
+
+## 1.5.0：V1 智能体工具链与提醒/手记（3.8.0）
+
+- 全量档（full + admins）聊天任务挂载完整工具：bash/read/write/edit/glob/grep（工作区沙箱；bash 即 proot 终端可传 timeout_seconds 最多 300s）、view_image、satori_context、satori_read（含 forward/reactions/save）、satori_history、satori_group（files/essences/bulletins/honors/detail/members/member/requests）、satori_api（list/describe/call/fetch）、satori_action（send parts/recall/mute/kick/rename_group/essence/card/approve/capability）、satori_memo、acumen_command（宿主 command_proxy 代办并收集插件出站回执）、schedule、note、delegate（子助手最多 6 步/180s，不能再委派）、acumen_plugins（宿主 plugin_admin：list/show/defaults/diff/status/enable/disable/set/reset；凭据与供应商/搜索后端不开放）。
+- schedule：按目标注册 30 秒宿主 tick（reminder_tick:<hash>），data/oai/reminders.json 持久化；支持 at/in_minutes 与 once/daily/weekly/monthly/minutes；文本提醒群内 @ 创建者，任务提醒到点提交 reminder_task 回到原房间执行并发送结果；一次性超过 48h 丢弃、重复错过 30 分钟跳过本次，失败最多重试 3 次。
+- note：号主手记存 KV owner_notes，仅号主可写，每轮注入系统提示词；客人轮次不挂载也不注入。satori_memo 写 KV memo:<群> 并在房间群聊提示词注入熟人记忆与旧事。
+- 上下文自动压缩（recap）：较早对话超过约 24k 字时调用模型压缩为交接摘要（保留系统提示与最近约 14k 字），失败时退回截断摘要。
+- 房间群聊额外注入群名/成员数/本群名片/群头衔（guild.get + guild.member.get）。
+- 服务接口：oai.agent_tools 返回 ambient 可用工具子集；oai.agent_tool 以合成任务上下文执行 satori_*/view_image/acumen_command 并返回图片 data URL。

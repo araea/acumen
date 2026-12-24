@@ -1,6 +1,6 @@
 [package]
 name = "acumen-proto"
-version = "3.6.0"
+version = "3.7.0"
 edition = "2024"
 rust-version = "1.99"
 description = "知微 Acumen 协议：有界帧、版本化清单、配置模式与包元数据（可独立引用与发版）"

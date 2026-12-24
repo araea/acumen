@@ -2,6 +2,7 @@
 use acumen_sdk::PluginContext;
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
+use regex::RegexBuilder;
 use std::time::Duration;
 
 const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
@@ -24,6 +25,31 @@ pub fn definitions(terminal: bool) -> Value {
             "name": "write_file",
             "description": "在工作区里创建或覆盖一个文本文件（最多 256 KB）；目录会自动创建。",
             "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}
+        }},
+        {"type": "function", "function": {
+            "name": "write",
+            "description": "write_file 的别名：新建或整份重写工作区里的文本文件。",
+            "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}
+        }},
+        {"type": "function", "function": {
+            "name": "read",
+            "description": "read_file 的别名：读取工作区文本文件，可按 offset/limit 分段读取并带行号。",
+            "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["path"]}
+        }},
+        {"type": "function", "function": {
+            "name": "edit",
+            "description": "按原文替换修改工作区文件：edits 数组里的 old 都对着原文件匹配且要求唯一；也支持 old/new/replace_all。",
+            "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "edits": {"type": "array", "items": {"type": "object", "properties": {"old": {"type": "string"}, "new": {"type": "string"}}, "required": ["old", "new"]}}, "old": {"type": "string"}, "new": {"type": "string"}, "replace_all": {"type": "boolean"}}, "required": ["path"]}
+        }},
+        {"type": "function", "function": {
+            "name": "glob",
+            "description": "按通配符在工作区找文件（支持 **），返回相对路径，最多 400 条。",
+            "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}}, "required": ["pattern"]}
+        }},
+        {"type": "function", "function": {
+            "name": "grep",
+            "description": "在工作区目录或文件里按正则搜索内容（可 literal/ignore_case/glob/context），返回 路径:行号: 内容，最多 400 处。",
+            "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}, "glob": {"type": "string"}, "ignore_case": {"type": "boolean"}, "literal": {"type": "boolean"}, "context": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["pattern"]}
         }}
     ]);
     if terminal {
@@ -31,7 +57,12 @@ pub fn definitions(terminal: bool) -> Value {
             arr.push(json!({"type": "function", "function": {
                 "name": "run_terminal",
                 "description": "在隔离沙箱里运行一条 shell 命令：只读系统工具（sh/toybox），可读写工作区 /work 与私有 /tmp，看不到宿主家目录、配置与令牌。适合脚本计算、格式转换、列目录与运行工作区程序；单次最多 10 秒。",
-                "parameters": {"type": "object", "properties": {"command": {"type": "string", "description": "要执行的 shell 命令（≤4000 字）"}}, "required": ["command"]}
+                "parameters": {"type": "object", "properties": {"command": {"type": "string", "description": "要执行的 shell 命令（≤4000 字）"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}, "required": ["command"]}
+            }}));
+            arr.push(json!({"type": "function", "function": {
+                "name": "bash",
+                "description": "在隔离沙箱里执行一条 shell 命令（bash 别名），可传 timeout_seconds（最多 300 秒）；看不到宿主家目录、配置与令牌。",
+                "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}, "required": ["command"]}
             }}));
         }
     }
@@ -230,7 +261,8 @@ async fn run_terminal(ctx: &PluginContext, args: &Value) -> Result<String, Strin
     if raw_cfg.get("terminal_enabled").and_then(Value::as_bool) == Some(false) {
         return Err("终端沙箱已关闭（配置 terminal_enabled）".into());
     }
-    let timeout_secs = raw_cfg.get("terminal_timeout_seconds").and_then(Value::as_u64).unwrap_or(10).clamp(3, 60);
+    let cfg_timeout = raw_cfg.get("terminal_timeout_seconds").and_then(Value::as_u64).unwrap_or(10).clamp(3, 300);
+    let timeout_secs = args.get("timeout_seconds").and_then(Value::as_u64).map(|v| v.clamp(1, 300)).unwrap_or(cfg_timeout);
     let command = args.get("command").and_then(Value::as_str).unwrap_or("").trim().to_string();
     if command.is_empty() { return Err("command 不能为空".into()); }
     if command.chars().count() > 4000 { return Err("command 超过 4000 字".into()); }
@@ -283,13 +315,201 @@ async fn run_terminal(ctx: &PluginContext, args: &Value) -> Result<String, Strin
     Ok(report)
 }
 
+
+fn edit_file(root: &Path, args: &Value) -> Result<String, String> {
+    let raw = args.get("path").and_then(Value::as_str).unwrap_or("");
+    if raw.trim().is_empty() { return Err("path 不能为空".into()); }
+    let path = resolve_inside(root, raw)?;
+    let meta = std::fs::symlink_metadata(&path).map_err(|e| format!("文件不存在：{e}"))?;
+    if !meta.is_file() { return Err("这不是普通文件".into()); }
+    if meta.len() > MAX_READ_BYTES { return Err("文件超过 2 MB".into()); }
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("文件不是 UTF-8 文本：{e}"))?;
+    let mut edits: Vec<(String, String, bool)> = Vec::new();
+    if let Some(arr) = args.get("edits").and_then(Value::as_array) {
+        for e in arr {
+            let old = e.get("old").and_then(Value::as_str).unwrap_or("");
+            let new = e.get("new").and_then(Value::as_str).unwrap_or("");
+            if old.is_empty() { return Err("edits 里的 old 不能为空".into()); }
+            let replace_all = e.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
+            edits.push((old.to_string(), new.to_string(), replace_all));
+        }
+    } else if let Some(old) = args.get("old").and_then(Value::as_str) {
+        let new = args.get("new").and_then(Value::as_str).unwrap_or("");
+        if old.is_empty() { return Err("old 不能为空".into()); }
+        edits.push((old.to_string(), new.to_string(), args.get("replace_all").and_then(Value::as_bool).unwrap_or(false)));
+    }
+    if edits.is_empty() { return Err("没有要替换的内容（edits 或 old/new）".into()); }
+    // 同一批 edits 都对着原文件匹配，区间不能重叠。
+    let mut ranges: Vec<(usize, usize, String)> = Vec::new();
+    for (old, new, all) in edits {
+        let positions: Vec<usize> = text.match_indices(&old).map(|(i, _)| i).collect();
+        if positions.is_empty() {
+            // 宽容：退一步匹配去掉行尾空白的形式
+            return Err(format!("找不到要替换的原文（前 40 字）：{}", old.chars().take(40).collect::<String>()));
+        }
+        if positions.len() > 1 && !all { return Err(format!("原文出现 {} 次，需要唯一匹配（或加 replace_all=true）：{}", positions.len(), old.chars().take(40).collect::<String>())); }
+        let picked: Vec<usize> = if all { positions } else { vec![positions[0]] };
+        for pos in picked {
+            let end = pos + old.len();
+            if ranges.iter().any(|(a, b, _)| pos < *b && *a < end) { return Err("edits 之间有重叠，请合并成一处".into()); }
+            ranges.push((pos, end, new.clone()));
+        }
+    }
+    ranges.sort_by_key(|(a, _, _)| *a);
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut cursor = 0usize;
+    for (a, b, new) in &ranges {
+        out.push_str(&text[cursor..*a]);
+        out.push_str(new);
+        cursor = *b;
+    }
+    out.push_str(&text[cursor..]);
+    std::fs::write(&path, out.as_bytes()).map_err(|e| format!("写文件失败：{e}"))?;
+    Ok(format!("已修改 {}：{} 处替换，{} 字节", raw, ranges.len(), out.len()))
+}
+
+fn glob_match(pattern: &str, text: &str) -> bool {
+    fn rec(p: &[u8], t: &[u8]) -> bool {
+        if p.is_empty() { return t.is_empty(); }
+        if p.len() >= 2 && p[0] == b'*' && p[1] == b'*' {
+            let rest = if p.len() >= 3 && p[2] == b'/' { &p[3..] } else { &p[2..] };
+            if rec(rest, t) { return true; }
+            for i in 0..t.len() { if rec(rest, &t[i + 1..]) { return true; } }
+            return false;
+        }
+        match p[0] {
+            b'*' => {
+                if rec(&p[1..], t) { return true; }
+                for i in 0..t.len() {
+                    if t[i] == b'/' { break; }
+                    if rec(&p[1..], &t[i + 1..]) { return true; }
+                }
+                false
+            }
+            b'?' => !t.is_empty() && t[0] != b'/' && rec(&p[1..], &t[1..]),
+            c => !t.is_empty() && t[0] == c && rec(&p[1..], &t[1..]),
+        }
+    }
+    rec(pattern.as_bytes(), text.as_bytes())
+}
+
+fn walk_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>, depth: usize) {
+    if out.len() >= 5000 || depth > 12 { return; }
+    let Ok(entries) = std::fs::read_dir(dir) else { return; };
+    let mut list: Vec<_> = entries.flatten().collect();
+    list.sort_by_key(|e| e.file_name());
+    for entry in list {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || matches!(name.as_str(), "target" | "node_modules") { continue; }
+        let Ok(kind) = entry.file_type() else { continue; };
+        if kind.is_symlink() { continue; }
+        let path = entry.path();
+        if kind.is_dir() {
+            walk_files(root, &path, out, depth + 1);
+        } else if kind.is_file() {
+            if let Ok(rel) = path.strip_prefix(root) {
+                out.push((rel.to_string_lossy().replace('\\', "/"), path));
+            }
+        }
+    }
+}
+
+fn glob_files(root: &Path, args: &Value) -> Result<String, String> {
+    let pattern = args.get("pattern").and_then(Value::as_str).unwrap_or("").trim();
+    if pattern.is_empty() { return Err("pattern 不能为空".into()); }
+    let base_raw = args.get("path").and_then(Value::as_str).unwrap_or("");
+    let base = resolve_inside(root, base_raw)?;
+    let meta = std::fs::symlink_metadata(&base).map_err(|e| format!("目录不存在：{e}"))?;
+    if !meta.is_dir() { return Err("path 不是目录".into()); }
+    let mut files = Vec::new();
+    walk_files(&base, &base, &mut files, 0);
+    let mut matched: Vec<String> = files.into_iter().filter(|(rel, _)| {
+        glob_match(pattern, rel) || glob_match(&format!("**/{}", pattern.trim_start_matches("**/")), rel)
+    }).map(|(rel, _)| rel).collect();
+    matched.sort();
+    matched.dedup();
+    let total = matched.len();
+    matched.truncate(400);
+    if matched.is_empty() { return Ok(format!("没有匹配 {pattern} 的文件")); }
+    let mut out = format!("匹配 {} 个文件（显示 {} 个）：\n", total, matched.len());
+    for f in matched { out.push_str(&f); out.push('\n'); }
+    Ok(clip(&out, MAX_OUTPUT_CHARS))
+}
+
+fn grep_files(root: &Path, args: &Value) -> Result<String, String> {
+    let pattern_raw = args.get("pattern").and_then(Value::as_str).unwrap_or("");
+    if pattern_raw.is_empty() { return Err("pattern 不能为空".into()); }
+    let literal = args.get("literal").and_then(Value::as_bool).unwrap_or(false);
+    let ignore_case = args.get("ignore_case").and_then(Value::as_bool).unwrap_or(false);
+    let pat = if literal { regex::escape(pattern_raw) } else { pattern_raw.to_string() };
+    let re = RegexBuilder::new(&pat).case_insensitive(ignore_case).size_limit(256 * 1024).build().map_err(|e| format!("正则不合法：{e}"))?;
+    let path_arg = args.get("path").and_then(Value::as_str).unwrap_or("");
+    let base = resolve_inside(root, path_arg)?;
+    let meta = std::fs::symlink_metadata(&base).map_err(|e| format!("路径不存在：{e}"))?;
+    let glob_pat = args.get("glob").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
+    let context = args.get("context").and_then(Value::as_u64).unwrap_or(0).min(10) as usize;
+    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(400).clamp(1, 400) as usize;
+    let mut targets: Vec<(String, PathBuf)> = Vec::new();
+    if meta.is_dir() { walk_files(root, &base, &mut targets, 0); }
+    else if meta.is_file() {
+        let rel = base.strip_prefix(root).ok().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_else(|| path_arg.to_string());
+        targets.push((rel, base.clone()));
+    }
+    if let Some(g) = glob_pat {
+        targets.retain(|(rel, _)| glob_match(g, rel) || glob_match(g, rel.rsplit('/').next().unwrap_or(rel)));
+    }
+    let mut matched = 0usize;
+    let mut files_hit = 0usize;
+    let mut out: Vec<String> = Vec::new();
+    let mut printed_until: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (rel, path) in targets {
+        if matched >= limit { break; }
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue; };
+        if meta.len() > 1_500_000 { continue; }
+        let Ok(bytes) = std::fs::read(&path) else { continue; };
+        if bytes[..bytes.len().min(2048)].contains(&0) { continue; }
+        let text = String::from_utf8_lossy(&bytes);
+        let lines: Vec<&str> = text.lines().collect();
+        let mut file_hit = false;
+        for (idx, line) in lines.iter().enumerate() {
+            if !re.is_match(line) { continue; }
+            matched += 1; file_hit = true;
+            if out.len() >= 400 { break; }
+            let from = idx.saturating_sub(context).max(printed_until.get(&rel).copied().unwrap_or(0));
+            let to = (idx + context).min(lines.len().saturating_sub(1));
+            for j in from..=to {
+                let mark = if j == idx { ':' } else { '-' };
+                out.push(format!("{rel}:{}{mark} {}", j + 1, clip(lines[j], 400)));
+            }
+            printed_until.insert(rel.clone(), to + 1);
+            if matched >= limit { break; }
+        }
+        if file_hit { files_hit += 1; }
+    }
+    if matched == 0 { return Ok(format!("没有找到匹配：{pattern_raw}")); }
+    let mut report = format!("共匹配 {} 处，{} 个文件{}：\n", matched, files_hit, if matched >= limit { "（已达上限）" } else { "" });
+    report.push_str(&out.join("\n"));
+    Ok(clip(&report, MAX_OUTPUT_CHARS))
+}
+
+pub fn workspace_path(ctx: &PluginContext, raw: &str) -> Result<PathBuf, String> {
+    let root = workspace_root(ctx)?;
+    let path = resolve_inside(&root, raw)?;
+    let meta = std::fs::symlink_metadata(&path).map_err(|e| format!("文件不存在：{e}"))?;
+    if !meta.is_file() { return Err("不是普通文件".into()); }
+    Ok(path)
+}
+
 pub async fn execute(ctx: &PluginContext, name: &str, args: &Value) -> Result<String, String> {
     let root = workspace_root(ctx)?;
     match name {
         "list_dir" => list(&root, args),
-        "read_file" => read(&root, args),
-        "write_file" => write(&root, args),
-        "run_terminal" => run_terminal(ctx, args).await,
+        "read_file" | "read" => read(&root, args),
+        "write_file" | "write" => write(&root, args),
+        "edit" => edit_file(&root, args),
+        "glob" => glob_files(&root, args),
+        "grep" => grep_files(&root, args),
+        "run_terminal" | "bash" => run_terminal(ctx, args).await,
         other => Err(format!("未知文件工具：{other}")),
     }
 }

@@ -682,6 +682,7 @@ fn normalize_event(body: &Value, fallback: &Connection, session_tag: &str) -> In
             "friend-added" => "notice.friend_added",
             "friend-removed" => "notice.friend_removed",
             "guild-request" => "request.group",
+            "guild-member-request" => "request.group",
             "friend-request" => "request.friend",
             other => {
                 let mapped = other.replace('-', ".");
@@ -691,7 +692,7 @@ fn normalize_event(body: &Value, fallback: &Connection, session_tag: &str) -> In
                     platform, adapter: fallback.adapter.clone(), login_id, self_id, channel_id, group_id,
                     user_id, message_id: String::new(), text: String::new(), reply_to: None,
                     segments: Value::Null, raw: body.clone(), timestamp: 0, received_at: now_ms(),
-                    is_self: false, actor: None, call_chain: vec![],
+                    is_self: false, actor: None, call_chain: vec![], skip_features: Vec::new(),
                 };
             }
         };
@@ -710,7 +711,7 @@ fn normalize_event(body: &Value, fallback: &Connection, session_tag: &str) -> In
     InboundEvent {
         topic, event_id, platform, adapter: fallback.adapter.clone(), login_id, self_id,
         channel_id, group_id, user_id, message_id, text, reply_to: parsed_reply, segments,
-        raw: body.clone(), timestamp, received_at: now_ms(), is_self, actor: None, call_chain: vec![],
+        raw: body.clone(), timestamp, received_at: now_ms(), is_self, actor: None, call_chain: vec![], skip_features: Vec::new(),
     }
 }
 
