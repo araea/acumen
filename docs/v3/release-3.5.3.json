@@ -1,0 +1,114 @@
+{
+  "version": "3.5.3",
+  "kind": "host-plugin-console",
+  "verified_at": 1798076751,
+  "source_commit": "d1a7649",
+  "previous_tag": "v3.5.2",
+  "summary": "ambient 1.1.0 复盘学习/风格学习/定时扫群/表情库/群管动作；song 1.1.0 多音源与登录 Cookie；autoreply 1.1.0 合并转发卡片与电商气泡；GLES 1.0.3 石墨触屏面板与超大打印包；宿主修复后台任务跨插件服务调用。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test --locked --workspace; run_suite 22/22; v3_ambient 16; v3_plugins 247; v3_gles 127; production ~/dev/acumen3 host 3.5.3/console 3.5.3; docs/v3/production-3.5.3.json; docs/v3/production-3.5.3-gles-touch.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.5.3"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.5.3"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.5.3"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.5.3"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "ok",
+    "run_suite": "22/22",
+    "v3_ambient": 16,
+    "v3_plugins": 247,
+    "v3_gles": 127,
+    "v3_gles_unit": 54,
+    "v3_console": 108,
+    "v3_oai_ext": 12,
+    "v3_tools": 13,
+    "v3_update": 13,
+    "gles_touch": 12
+  },
+  "packages": {
+    "host": "3.5.3",
+    "ambient": "1.1.0",
+    "song": "1.1.0",
+    "autoreply": "1.1.0",
+    "gles": "1.0.3",
+    "oai": "1.2.0",
+    "webshot": "1.0.1",
+    "ai_news": "1.1.0",
+    "other_21": "1.0.0",
+    "version_epoch": 1,
+    "plugin_count": 28,
+    "console_version": "3.5.3"
+  },
+  "github_release": {
+    "tag": "v3.5.3",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.5.3",
+    "assets": [
+      "acumen2-3.5.3-android-aarch64.gz",
+      "ambient-1.1.0-e1-android-aarch64-termux.apkg",
+      "song-1.1.0-e1-android-aarch64-termux.apkg",
+      "autoreply-1.1.0-e1-android-aarch64-termux.apkg",
+      "gles-1.0.3-e1-android-aarch64-termux.apkg",
+      "acumen-v3-3.5.3-offline.tar.gz",
+      "acumen-v3-3.5.3-repo.tar.gz",
+      "acumen-sdk-3.5.0.tar.gz",
+      "notes.md",
+      "SHA256SUMS-3.5.3.txt"
+    ],
+    "assets_sha256": {
+      "acumen-sdk-3.5.0.tar.gz": "498b94e2d40c26b0053602fad5dc5869047108d5fc3e8b6a8e6285a55b9702b5",
+      "acumen-v3-3.5.3-offline.tar.gz": "c1767a28a47a311200d635704f6427796977485be591190b31bd698ec06af185",
+      "acumen-v3-3.5.3-repo.tar.gz": "6b0b201887e0d0883717fd63b12207d828eb23db5f01c849203370d440c9473e",
+      "acumen2-3.5.3-android-aarch64.gz": "06f1e765e7b3c697dca602573709260f89f47161fbec0adaf496724f5b9b82c3",
+      "ambient-1.1.0-e1-android-aarch64-termux.apkg": "7e016746019ee930db1d5176e596c878379269d09e267bc845c1d8d5f413342a",
+      "song-1.1.0-e1-android-aarch64-termux.apkg": "11d9a75c02e3f232ca80e9d8388cd250d55ed1d2f15d766f58966dd46acf9d4a",
+      "autoreply-1.1.0-e1-android-aarch64-termux.apkg": "c2b9cf8d745055911788d90cb464bb5027e142aed85db4d3f35a138e7331ace9",
+      "gles-1.0.3-e1-android-aarch64-termux.apkg": "214ede8545aead3e8369fb017f62e6b563585fb5c6d2f88d94206013b8d17428",
+      "notes.md": "39f085163eb0d900b8ed63fe181aa7d60b79de295d138444541bf5df92df33b4"
+    }
+  },
+  "tuf": {
+    "base_version": 14,
+    "targets_version": 15,
+    "snapshot_version": 15,
+    "timestamp_version": 15,
+    "targets_total": 275,
+    "target_entries_by_os": {
+      "android": 111,
+      "linux": 82,
+      "macos": 41,
+      "windows": 41
+    },
+    "new_target_this_release": [
+      "ambient-1.1.0-e1-android-aarch64-termux.apkg",
+      "song-1.1.0-e1-android-aarch64-termux.apkg",
+      "autoreply-1.1.0-e1-android-aarch64-termux.apkg",
+      "gles-1.0.3-e1-android-aarch64-termux.apkg"
+    ],
+    "uploaded_files": 7,
+    "base_skipped_identical": 301,
+    "local_metadata_sha256": {
+      "metadata/15.snapshot.json": "aea0c7944090bec27a2c84ef21106a2e387b8f534043ce21f143fb2595b0df83",
+      "metadata/15.targets.json": "ee739a813c2df9df56a5d706240f1597c1d631b92660e3e0b0612789226252d9",
+      "metadata/timestamp.json": "e3d11937c98a13d964ad0f9112a0ece3da31ad5c5abea2e4fa79815c1824349e"
+    },
+    "online_metadata_sha256_match": true
+  },
+  "console_assets": {
+    "version": "3.5.3",
+    "files": 11,
+    "uploaded_to": "/var/www/bot-updates/acumen-v3/console/3.5.3/",
+    "installed_to_production": true,
+    "note": "ambient 面板展示复盘记忆、学习画像、群管记录与表情库名单。"
+  }
+}

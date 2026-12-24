@@ -1,8 +1,8 @@
 # 知微 Acumen 进展
 
-当前基线（2026-12-24）：线上 3.5.2 —— 宿主 3.5.2、控制台资源 3.5.2、oai 1.2.0、webshot 1.0.1、gles 1.0.2、ai_news 1.1.0、其余 24 个插件 1.0.0（全部 epoch 1），TUF v14（271 目标）；28 个插件 20 个启用，双 Satori online+events_live，production `~/dev/acumen3`。3.5.2 完成 OAI 1.2.0（附件收件箱、DeepSeek 语音转写/朗读、图片视觉、长回复卡片图、图像/Suno 音乐/视频生成、proot 沙箱终端）、webshot 行盒空隙避让与宿主大文件发送/上传放宽；3.5.1 已含控制台石墨原色主题、分类/快捷筛选、PWA 图标集、目录收敛与 epoch-aware 更新计数、GLES 排序速查待出库标注与 README 瘦身；最新改动与证据见 `CHANGELOG.md`、`docs/v3/{release-3.5.2,production-3.5.2,CONSOLE,GLES,OAI,RELEASE}.md`。
+当前基线（2026-12-24）：线上 3.5.3 —— 宿主 3.5.3、控制台资源 3.5.3、ambient 1.1.0、song 1.1.0、autoreply 1.1.0、gles 1.0.3、oai 1.2.0、webshot 1.0.1、ai_news 1.1.0、其余 21 个插件 1.0.0（全部 epoch 1），TUF v15（275 目标）；28 个插件 20 个启用，双 Satori online+events_live，production `~/dev/acumen3`。3.5.3 补齐 ambient 复盘学习/风格学习/定时扫群/表情库/群管动作、song 多音源与登录 Cookie、autoreply 合并转发卡片与电商气泡、GLES 石墨触屏面板与 2000 页超大打印包/高并发，宿主修复后台任务跨插件服务调用；3.5.2 已补 OAI 1.2.0（附件收件箱、DeepSeek 语音转写/朗读、图片视觉、长回复卡片图、图像/音乐/视频生成、proot 沙箱终端）、webshot 行盒空隙避让与宿主大文件放宽；3.5.1 已含控制台石墨主题、筛选/PWA 图标、目录收敛与 GLES 待出库标注；最新证据见 `CHANGELOG.md`、`docs/v3/{release-3.5.3,production-3.5.3,production-3.5.3-gles-touch,AMBIENT,SONG,AUTOREPLY,CONSOLE,GLES,OAI,RELEASE}.md`。
 
-仍缺（未验证/未补齐，不冒充完成）：ambient 群管动作/复盘学习/扫群/表情库；song 登录与更多音源；autoreply 合并转发/电商气泡；GLES 真机触屏/超大打印包/高并发；真实 16KiB 页设备、息屏低电与整机重启长稳；一键全新安装与 V1→V3 一键升级按用户要求继续推迟。
+仍缺（未验证/未补齐，不冒充完成）：真实 16KiB 页设备、息屏低电与整机重启长稳未实测；OAI 1.2.0 的 DeepSeek ASR/TTS、图像/音乐/视频生成以及 GLES 面板的独立打印 App 人工物理触控只在隔离 mock/CDP 移动触摸验证，未在线上触发真实第三方接口；一键全新安装与 V1→V3 一键升级按用户要求继续推迟。
 
 ---
 

@@ -1,0 +1,112 @@
+{
+  "version": "3.5.3",
+  "kind": "host-plugin-console",
+  "verified_at": 1798076751,
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.5.3",
+    "host_sha256": "b5bb34d01a6bd9306282581ebb1fa9e53c6efdf6870f925585427588c9685beb",
+    "pid": 26629,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.5.3-20261224-094334",
+    "packages": 28,
+    "plugin_versions": {
+      "ambient": "1.1.0",
+      "song": "1.1.0",
+      "autoreply": "1.1.0",
+      "gles": "1.0.3",
+      "oai": "1.2.0",
+      "webshot": "1.0.1",
+      "ai_news": "1.1.0",
+      "other_21": "1.0.0",
+      "version_epoch": 1
+    },
+    "console_version": "3.5.3",
+    "console_assets_install": {
+      "installed": true,
+      "files": 11,
+      "version": "3.5.3"
+    },
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "migrate_verify_ok": true,
+    "migrate_verify_note": "目标数据完整性通过；源目录已移除，仅提示无法再从源回退（可从未迁移前备份恢复）。",
+    "worker_errors": [],
+    "connections": [
+      {
+        "platform": "wechat",
+        "adapter": "satori-wx",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "platform": "red",
+        "adapter": "satori-qq",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "receipts": {
+      "failed": 0,
+      "failed_dismissed": 7,
+      "unresolved": 0
+    },
+    "recent_warn_error_count": 0,
+    "update_check": {
+      "timestamp_version": 15,
+      "snapshot_version": 15,
+      "targets_version": 15,
+      "catalog_visible": 28,
+      "catalog_history": 275,
+      "reported_updates": 0
+    },
+    "ambient_panel": {
+      "files": 4,
+      "chats": 1,
+      "stickers": 0,
+      "keys_include": [
+        "threads",
+        "lore",
+        "claims",
+        "learn_profile",
+        "action_log",
+        "stickers"
+      ],
+      "config": {
+        "scan_enabled": false,
+        "scan_interval_seconds": 300,
+        "sticker_max": 120,
+        "management_groups": [],
+        "reflect_enabled": true,
+        "learning": {
+          "enabled": true,
+          "min_messages": 16,
+          "interval_minutes": 360,
+          "idle_seconds": 90
+        }
+      },
+      "note": "新配置项由 install 自动补全；面板只读检查返回新字段，未向真实群发测试消息。"
+    },
+    "gles_touch": {
+      "ok": true,
+      "passed": 12,
+      "total": 12,
+      "evidence": "docs/v3/production-3.5.3-gles-touch.json",
+      "viewport": "390x844 DPR2 mobile touch",
+      "checks": [
+        "page_ready",
+        "graphite_light_tokens",
+        "no_horizontal_overflow_390",
+        "targets_at_least_44px",
+        "safe_area_meta",
+        "groups_and_chips_rendered",
+        "chip_toggle_flips",
+        "chip_toggle_restores",
+        "toggle_flips",
+        "toggle_restores",
+        "health_button_tapped",
+        "graphite_dark_tokens"
+      ]
+    }
+  },
+  "rollback": "sv down acumen3；恢复 backup 中 config/state/packages/resources/trust 与旧宿主二进制 3.5.2 及插件数据 ambient/song/autoreply/gles；TUF v14 元数据与目标、控制台 3.5.2 目录保留；也可 acumen2 rollback 对应插件热换回 ambient/song/autoreply 1.0.0、gles 1.0.2。"
+}

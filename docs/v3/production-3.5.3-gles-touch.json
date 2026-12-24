@@ -1,0 +1,157 @@
+{
+  "ok": true,
+  "passed": 12,
+  "total": 12,
+  "viewport": {
+    "width": 390,
+    "height": 844,
+    "deviceScaleFactor": 2,
+    "mobile": true,
+    "touch": true
+  },
+  "layout": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "bodyBg": "rgb(247, 248, 249)",
+    "saveBg": "rgb(61, 90, 108)",
+    "saveBtn": {
+      "w": 90,
+      "h": 44
+    },
+    "healthBtn": {
+      "w": 82,
+      "h": 44
+    },
+    "refreshBtn": {
+      "w": 56,
+      "h": 44
+    },
+    "siteInput": {
+      "w": 342,
+      "h": 44
+    },
+    "toggle": {
+      "w": 342,
+      "h": 48
+    },
+    "chip": {
+      "w": 52,
+      "h": 44
+    },
+    "viewportFit": true,
+    "groups": 3,
+    "chips": 39,
+    "health": "采集在线"
+  },
+  "checks": [
+    {
+      "name": "touch.page_ready",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "touch.graphite_light_tokens",
+      "ok": true,
+      "detail": {
+        "bodyBg": "rgb(247, 248, 249)",
+        "saveBg": "rgb(61, 90, 108)"
+      }
+    },
+    {
+      "name": "touch.no_horizontal_overflow_390",
+      "ok": true,
+      "detail": {
+        "innerWidth": 390,
+        "scrollWidth": 390
+      }
+    },
+    {
+      "name": "touch.targets_at_least_44px",
+      "ok": true,
+      "detail": {
+        "saveBtn": {
+          "w": 90,
+          "h": 44
+        },
+        "healthBtn": {
+          "w": 82,
+          "h": 44
+        },
+        "refreshBtn": {
+          "w": 56,
+          "h": 44
+        },
+        "siteInput": {
+          "w": 342,
+          "h": 44
+        },
+        "toggle": {
+          "w": 342,
+          "h": 48
+        },
+        "chip": {
+          "w": 52,
+          "h": 44
+        }
+      }
+    },
+    {
+      "name": "touch.safe_area_meta",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "touch.groups_and_chips_rendered",
+      "ok": true,
+      "detail": {
+        "groups": 3,
+        "chips": 39
+      }
+    },
+    {
+      "name": "touch.chip_toggle_flips",
+      "ok": true,
+      "detail": {
+        "before": false,
+        "after": true
+      }
+    },
+    {
+      "name": "touch.chip_toggle_restores",
+      "ok": true,
+      "detail": {
+        "restored": false,
+        "expected": false
+      }
+    },
+    {
+      "name": "touch.toggle_flips",
+      "ok": true,
+      "detail": {
+        "before": true,
+        "after": false
+      }
+    },
+    {
+      "name": "touch.toggle_restores",
+      "ok": true,
+      "detail": {
+        "restored": true,
+        "expected": true
+      }
+    },
+    {
+      "name": "touch.health_button_tapped",
+      "ok": true,
+      "detail": "采集在线"
+    },
+    {
+      "name": "touch.graphite_dark_tokens",
+      "ok": true,
+      "detail": {
+        "bodyBg": "rgb(16, 20, 22)",
+        "saveBg": "rgb(166, 200, 220)"
+      }
+    }
+  ]
+}
