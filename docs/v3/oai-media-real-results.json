@@ -44,5 +44,35 @@
     "gemini-3.1-flash-image": "HTTP 403 insufficient_user_quota: remaining 0.006320 < required 0.100000",
     "cheapest_found_required": 0.01,
     "conclusion": "Even the cheapest available image model (flux-schnell) requires 0.010000, above remaining 0.006320; top-up required before real output can be generated."
+  },
+  "post_recharge": {
+    "verified_at": 1798090500,
+    "note": "用户 2026-12-24 充值 5 港币后复测；仍在隔离实例用生产 apilio 凭据，不向真实群发消息",
+    "image": {
+      "ok": true,
+      "model": "gpt-image-2",
+      "room": "apilio/gpt-image-2",
+      "prompt": "画一只戴墨镜的橘猫，极简插画",
+      "png_bytes": 866038,
+      "dims": [
+        1254,
+        1254
+      ],
+      "sha256": "5c9bfe57b3a9bb3408a89c3514bff104dbca2ade430710a06b3691b8187198de",
+      "delivery": "<img src=\"internal://mock/up-1\" name=\"画图-1798090487440-0.png\"/>",
+      "preview": "docs/v3/screenshots/oai-image-gpt-image-2-real.jpg",
+      "usage_after_observed": 6043.368,
+      "usage_note": "请求成功后立即读取 total_usage 仍为 6043.368（与 Midjourney 后相同），可能结算延迟或该模型暂未计费"
+    },
+    "flux_schnell": {
+      "ok": false,
+      "model": "flux-schnell",
+      "provider_error": "HTTP 500 内部错误，请联系管理员",
+      "note": "0.01 最便宜候选，上游 500，未产出；未计入成功"
+    },
+    "music_video": {
+      "status": "deferred",
+      "reason": "用户明确音乐/视频不迫切、用得少，优先保证 Midjourney 与成本控制，本轮未再调用"
+    }
   }
 }

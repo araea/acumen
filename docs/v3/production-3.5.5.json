@@ -66,9 +66,20 @@
         "note": "verified earlier in 3.5.4; not rerun in 3.5.5"
       },
       "media_image_music_video_post_recharge": {
-        "ok": false,
-        "status": "deferred",
-        "reason": "user asked to focus on Midjourney; music/video less urgent; budget conservation"
+        "ok": true,
+        "image": {
+          "ok": true,
+          "model": "gpt-image-2",
+          "evidence": "docs/v3/oai-media-real-results.json"
+        },
+        "flux_schnell": {
+          "ok": false,
+          "reason": "upstream HTTP 500"
+        },
+        "music_video": {
+          "status": "deferred",
+          "reason": "user said less urgent; focus Midjourney and cost control"
+        }
       },
       "ambient_real_group": {
         "ok": true,

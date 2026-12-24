@@ -8,6 +8,7 @@
 - 版本策略：2026-12-24 实测 apilio 上游最高可用 V8.2（官方默认已 V9 但上游拒绝 `--v 9`；不指定版本时供应商默认旧 `--v 7`）；插件新增 `mj_version` 默认 `8.2`、`mj_mode` 默认 `relax`（fast/turbo 可按模型名或配置）。
 - 中文提示词：上游拒绝非 ASCII 提示词；插件先用默认文本模型翻译成英文并保留 `--ar`/`--style` 等参数，再附加 `--v 8.2`。
 - 真实验证（docs/v3/midjourney-real-results.json）：V8.2 直接提交与插件中文提示词端到端均 SUCCESS（2048×2048 PNG，约 9 MB，耗时 129 秒，图片发送上传校验通过）；成本两次成功 V8.2 usage +16（约 8/次），失败任务不计费。tests/v3_oai_ext.py 扩至 13 项全过，cargo test --locked --workspace 全过；mock-satori 上传上限放宽到 128 MB。
+- 充值后补充图像核验（隔离实例，docs/v3/oai-media-real-results.json）：0.01 的 flux-schnell 上游 HTTP 500 未产出；改用 gpt-image-2（0.06）成功生成 1254×1254 PNG 并发群（预览 docs/v3/screenshots/oai-image-gpt-image-2-real.jpg），usage 读取仍为 6043.368；音乐/视频按用户指示暂缓。
 - 发布：仅 oai 1.3.0（epoch 1），宿主/控制台/其余插件不变；TUF v16→v17 单插件增量；生产热装并核验健康。
 
 ## 3.5.4
