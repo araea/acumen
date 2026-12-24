@@ -1,0 +1,107 @@
+{
+  "version": "3.9.0",
+  "verified_at": 1798131259,
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.9.0-20261225-005242",
+  "host_sha256": "17c5f84d69ba87e713d3a244b0d645eebffc1398baedbd5a000198e09fe5cd9f",
+  "host_version_line": "1798131178 acumen 3.9.0 started (pid 16085)",
+  "state_host": {
+    "console_port": 7802,
+    "dev": false,
+    "host_sha256": "17c5f84d69ba87e713d3a244b0d645eebffc1398baedbd5a000198e09fe5cd9f",
+    "instance_id": "2a2506eb8a9d4dbd9fcfc436bae146ca",
+    "instance_root": "/data/data/com.termux/files/home/dev/acumen3",
+    "pid": 16085,
+    "prefixes": [
+      "!"
+    ],
+    "started_at": 1798131178,
+    "uptime_seconds": 79,
+    "version": "3.9.0"
+  },
+  "connections": [
+    {
+      "adapter": "satori-wx",
+      "connected_at": 1798131178,
+      "endpoint": "http://127.0.0.1:5601",
+      "epoch": 2,
+      "events_live": true,
+      "last_pong": 1798131238904,
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "platform": "wechat",
+      "self_id": "wxid_8zxjsghrk8vz41"
+    },
+    {
+      "adapter": "satori-qq",
+      "connected_at": 1798131178,
+      "endpoint": "http://127.0.0.1:3001",
+      "epoch": 1,
+      "events_live": true,
+      "last_pong": 1798131257437,
+      "login_id": "red:3373167460",
+      "online": true,
+      "platform": "red",
+      "self_id": "3373167460"
+    }
+  ],
+  "plugins_count": 28,
+  "enabled_count": 20,
+  "oai_version": "1.6.0",
+  "ambient_version": "1.4.0",
+  "doctor_ok": true,
+  "config_validate_ok": true,
+  "config_unchanged_vs_backup": true,
+  "console_bundle_version": "3.9.0",
+  "console_bundle_files": 12,
+  "worker_errors": [],
+  "receipts": {
+    "failed": 16,
+    "failed_dismissed": 9,
+    "unresolved": 0,
+    "failed_after_upgrade": 0
+  },
+  "update_check": {
+    "packages": 28,
+    "history_count": 319
+  },
+  "social_api": {
+    "status": 200,
+    "total": 0,
+    "unauth_status": 401
+  },
+  "ambient_panel": {
+    "status": 200,
+    "stickers": 0,
+    "chats": 1
+  },
+  "oai_panel": {
+    "status": 200,
+    "keys": [
+      "configured",
+      "default_model",
+      "effective_default_model",
+      "inbox",
+      "providers",
+      "room_list",
+      "room_names",
+      "rooms"
+    ]
+  },
+  "since_start_log_start": 1798131178,
+  "warn_error_other_plugins_since_start": [],
+  "warn_error_host_since_start": [],
+  "shortcuts_count": 10,
+  "shortcuts_point_to_production": true,
+  "boot_files": [
+    "acumen-acumen3"
+  ],
+  "host_log_start_lines": [
+    "1798131178 bot satori_qq connection task started",
+    "1798131178 bot satori_wx connection task started",
+    "1798131178 acumen 3.9.0 started (pid 16085)"
+  ],
+  "plugins_summary": {
+    "packages": 28,
+    "enabled_features": 20
+  }
+}

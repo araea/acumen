@@ -6,7 +6,7 @@
 - 交付：宿主 3.9.0（共享表情库 data/social/stickers + 索引/去重/裁剪/透明 PNG 缩略图 + 插件服务 sticker_list/import/export/update/delete + 控制台 /api/social/stickers API + send_file sticker 子类型）；控制台资源 3.9.0（共享表情墙）；oai 1.6.0（sticker 工具 list/send/save/note、satori_action sticker 部件、满档群聊共享库提示、social_avatar 服务与 6h 头像缓存/失败退避、房间头像注入）；ambient 1.4.0（收藏/贴图接入共享库、话题排序 12 候选与 #编号/关键词贴图、旧本地表情后台迁移、头像描述注入与 1h/6h 重试策略）。proto/sdk 3.7.0 未变，其余 26 个插件保持原版本。
 - 验收：cargo test --locked --workspace 119 passed / 9 ignored（0 失败）；tests/social_memory.py 45/45（含真实 Chromium 12 项，表情墙/搜索/详情改名/上传/删除确认/深浅色与桌面样张 docs/screenshots/social-*.png）；scripts/run_suite.py --jobs 3 32/32（341.73s，CPU 1005.78s）；tests/v1_restore.py 65/65；docs/SOCIAL_MEMORY.md、docs/social-memory-results.json。
 - 设计要点：缩略图保留透明通道（PNG）避免透明表情包黑底；重复图自动收藏不覆盖已有标签、显式 note 可改名；头像描述缓存按账号内容摘要，ambient 与 oai 共用一份；视觉失败不记为服务错误、1 小时/10 分钟退避，不刷 warn。
-- 发布与生产：待发布记录（见下）。
+- 发布与生产：GitHub Release v3.9.0（Android host gz、offline tar、repo tar、SDK 3.7.0 tar、SHA256SUMS、install.sh）；TUF 在线上 v21 基线上增量 v22（319 目标，拉回 44 个 metadata 基线文件，上传 5 文件＝oai 1.6.0/ambient 1.4.0 两个新包 + 22.targets/22.snapshot/timestamp，跳过 44 相同基线文件，线上哈希与本地一致）；console/3.9.0 原子发布并保留旧版；其余 26 个插件复用 3.8.0 已验证包（未重发）。生产 ~/dev/acumen3 备份 ~/dev/backups/acumen3-pre-3.9.0-20261225-005242 后停服替换宿主 3.9.0（sha256 17c5f84d…）+ 控制台 3.9.0 + oai 1.6.0/ambient 1.4.0 并启动：28 包/20 功能启用、config 与备份一致、doctor/config validate 通过、双 Satori online+events_live、worker_errors=[]、启动后插件与宿主 0 warn/error、update check 读 v22（28 项/历史 319）、共享表情库 API 200（读，未鉴权 401）、ambient/oai 面板 200、回执 unresolved=0 且升级后新增失败 0（历史 failed 16/dismissed 9）、快捷方式 10 个与 Termux:Boot 均指向生产；离线整包经 ACUMEN_SANDBOX_BASE 隔离安装验证 3.9.0/28 包/doctor ok 且真实快捷方式未改动。证据 docs/release-3.9.0.json、docs/production-3.9.0.json。
 
 
 ## 3.8.0（2026-12-24）V1 功能降级全量补齐

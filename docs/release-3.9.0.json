@@ -1,0 +1,144 @@
+{
+  "version": "3.9.0",
+  "kind": "host-and-plugins",
+  "verified_at": 1798131364,
+  "source_commit": "59b9626",
+  "previous_tag": "v3.8.0",
+  "summary": "共享群聊记忆：宿主共享表情库（去重/裁剪/透明缩略图/控制台API/插件服务/send_file表情子类型）、oai 1.6.0（sticker 工具、satori_action 表情部件、共享库提示、头像视觉描述缓存）、ambient 1.4.0（共享库收藏与贴图、头像描述注入、旧表情迁移）、控制台 3.9.0 共享表情墙。",
+  "github_release": {
+    "tag": "v3.9.0",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.9.0",
+    "assets": [
+      "acumen-3.9.0-android-aarch64.gz",
+      "acumen-v3-3.9.0-offline.tar.gz",
+      "acumen-v3-3.9.0-repo.tar.gz",
+      "acumen-sdk-3.7.0.tar.gz",
+      "SHA256SUMS-3.9.0.txt",
+      "SHA256SUMS",
+      "install.sh"
+    ]
+  },
+  "artifacts": {
+    "acumen-3.9.0-android-aarch64.gz": {
+      "size": 10972236,
+      "sha256": "0d46daf67d5b51bb9fb9ad565ab124d70bf708da7ca6870039e981cdd20e2c1c"
+    },
+    "acumen-v3-3.9.0-offline.tar.gz": {
+      "size": 62576171,
+      "sha256": "7e71c1614850ac55e43812f439337e896c465800901bc82766dd407e9478e99c"
+    },
+    "acumen-v3-3.9.0-repo.tar.gz": {
+      "size": 51362457,
+      "sha256": "1e62d89fe0584de7fccb981bd74bfbf2a9aba529493fe9b0958e7edfe15b7af8"
+    },
+    "acumen-sdk-3.7.0.tar.gz": {
+      "size": 24023,
+      "sha256": "a80e1a21a9dab4fa9e5f50970ffa3ad3d65a2b87264d86acdaff1d1a88f1e12b"
+    },
+    "version": "3.9.0",
+    "sdk_version": "3.7.0"
+  },
+  "packages": {
+    "oai-1.6.0-e1": {
+      "sha256": "eaaf53f8aaca5c1968a030510acdc8e02e1b3e3c07d334f245ba36ee95f232bb",
+      "size": 9555336
+    },
+    "ambient-1.4.0-e1": {
+      "sha256": "f3680d562d7a181f0e9042330739d5e0226bf658a60a2e4a829f5835ebc18e77",
+      "size": 5695475
+    },
+    "unchanged_reused": "其余 26 个插件包 sha256 与 3.8.0 离线/线上目标一致，未重发"
+  },
+  "tuf": {
+    "base_version": 21,
+    "targets_version": 22,
+    "snapshot_version": 22,
+    "timestamp_version": 22,
+    "targets_total": 319,
+    "uploaded_files": 5,
+    "uploaded_detail": [
+      "oai-1.6.0",
+      "ambient-1.4.0",
+      "22.targets.json",
+      "22.snapshot.json",
+      "timestamp.json"
+    ],
+    "base_skipped_identical": 44,
+    "local_metadata_sha256": {
+      "22.targets.json": "d910f3ec0c58cedc11c99e3a8c252b86b0640f63feccf59434b7a6ab09a36273",
+      "22.snapshot.json": "b16f64913a281fea9554004c1204786dd0fb4988071d69b168d0860252808533",
+      "timestamp.json": "f6d8bd68036ebaedc2da36a9da71e9d4a21e69dd91832a959519b60b3c60ca49"
+    },
+    "online_verified": true,
+    "online_hashes_match_local": true
+  },
+  "console": {
+    "version": "3.9.0",
+    "published": "/var/www/bot-updates/acumen-v3/console/3.9.0",
+    "bundle_sha256": "2f5c4fbc47e13b4c773b97d717398b2b221bc59caf860491632e916a44db5ba5",
+    "files": 12,
+    "previous_preserved": true
+  },
+  "tests": {
+    "cargo_workspace": {
+      "result": "passed",
+      "passed": 119,
+      "ignored": 9,
+      "failed": 0,
+      "targets": 37
+    },
+    "run_suite": {
+      "passed": 32,
+      "total": 32,
+      "wall_seconds": 341.73,
+      "cpu_seconds": 1005.78,
+      "evidence": "docs/test-suite-results.json"
+    },
+    "social_memory": {
+      "passed": 45,
+      "total": 45,
+      "evidence": "docs/social-memory-results.json"
+    },
+    "ui_social_chromium": {
+      "passed": 12,
+      "total": 12,
+      "screenshots": [
+        "docs/screenshots/social-gallery-light.png",
+        "docs/screenshots/social-gallery-dark.png",
+        "docs/screenshots/social-gallery-desktop.png",
+        "docs/screenshots/social-detail-light.png"
+      ]
+    },
+    "v1_restore": {
+      "passed": 65,
+      "total": 65
+    }
+  },
+  "isolated_install": {
+    "offline_tar": "dist/release-3.9.0/acumen-v3-3.9.0-offline.tar.gz",
+    "method": "ACUMEN_SANDBOX_BASE install.sh --offline-tar --yes --skip-root",
+    "host_version": "3.9.0",
+    "host_sha256": "17c5f84d69ba87e713d3a244b0d645eebffc1398baedbd5a000198e09fe5cd9f",
+    "doctor_ok": true,
+    "packages": 28,
+    "real_shortcuts_untouched": true,
+    "sandbox_cleaned": true
+  },
+  "production": {
+    "evidence": "docs/production-3.9.0.json",
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.9.0-20261225-005242",
+    "host_version": "3.9.0",
+    "oai_version": "1.6.0",
+    "ambient_version": "1.4.0",
+    "console_version": "3.9.0",
+    "packages": 28,
+    "enabled_features": 20,
+    "connections_online": true,
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "worker_errors": [],
+    "warn_error_since_start": [],
+    "receipts_failed_after_upgrade": 0,
+    "update_history_count": 319
+  }
+}
