@@ -200,7 +200,7 @@
     },
     "settings_tab_system": {
       "ok": true,
-      "detail": "宿主与路径\n版本 v3.5.1 · PID 22094\n刷新诊断\n实例根\n/data/data/com.termux/files/home/dev/acumen"
+      "detail": "宿主与路径\n版本 v3.5.1 · PID 30724\n刷新诊断\n实例根\n/data/data/com.termux/files/home/dev/acumen"
     },
     "logs_page": {
       "ok": true,
@@ -212,7 +212,7 @@
     "audit_page": {
       "ok": true,
       "detail": {
-        "items": 1
+        "items": 3
       }
     },
     "migrate_page": {
