@@ -1,0 +1,95 @@
+{
+  "version": "3.5.4",
+  "kind": "plugin-oai",
+  "verified_at": 1798078850,
+  "source_commit": "64dc880",
+  "previous_tag": "v3.5.3",
+  "summary": "OAI 1.2.1 修复视频生成接口路径（保留 /v1）；修正生产 image_models；完成真实 DeepSeek ASR/TTS、媒体供应商请求路径、ambient 真实群流量与设备边界只读核验。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test --locked --workspace; tests/v3_oai_ext.py 12/12; production ~/dev/acumen3 oai 1.2.1; docs/v3/oai-real-results.json; docs/v3/oai-media-real-results.json; docs/v3/production-3.5.4.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.5.4"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.5.4"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.5.4"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.5.4"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "ok",
+    "v3_oai_ext": 12,
+    "real_deepseek_asr_tts_calls": 3,
+    "real_media_provider_paths": [
+      "image",
+      "music",
+      "video"
+    ],
+    "real_media_blocked_by_balance": true,
+    "ambient_real_traffic_verified": {
+      "learn_profile_items": 2,
+      "reflection_threads": 2
+    }
+  },
+  "packages": {
+    "host": "3.5.3",
+    "console": "3.5.3",
+    "oai": "1.2.1",
+    "ambient": "1.1.0",
+    "song": "1.1.0",
+    "autoreply": "1.1.0",
+    "gles": "1.0.3",
+    "webshot": "1.0.1",
+    "ai_news": "1.1.0",
+    "other_20": "1.0.0",
+    "version_epoch": 1,
+    "plugin_count": 28
+  },
+  "changes": [
+    "crates/plugins/oai/src/media.rs: video submit/poll now use endpoint.base (/v1/video/generations) instead of stripping /v1",
+    "production config: plugins.oai.image_models updated to gpt-image-2 / gpt-image-1.5 / gpt-image-1 (old 2.5/2.6 kept last for compatibility)",
+    "tests/v3_oai_ext.py mock accepts both paths, asserts v1 behavior via generation tests"
+  ],
+  "github_release": {
+    "tag": "v3.5.4",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.5.4",
+    "assets": [
+      "oai-1.2.1-e1-android-aarch64-termux.apkg",
+      "notes.md",
+      "SHA256SUMS-3.5.4.txt"
+    ],
+    "assets_sha256": {
+      "oai-1.2.1-e1-android-aarch64-termux.apkg": "3be3105eed1c0e93b63224cf8e525ddb773e37c36047414f0b25cf0cc05661b6",
+      "notes.md": "8620463649640a03a5d60b83d37b6d49935513a3c43f54388cb91d25b17c0c48"
+    }
+  },
+  "tuf": {
+    "base_version": 15,
+    "targets_version": 16,
+    "snapshot_version": 16,
+    "timestamp_version": 16,
+    "targets_total": 276,
+    "new_target_this_release": [
+      "oai-1.2.1-e1-android-aarch64-termux.apkg"
+    ],
+    "uploaded_files": 4,
+    "base_skipped_identical": 307,
+    "local_metadata_sha256": {
+      "metadata/16.snapshot.json": "13bca1c515fa98766e3e5c2a5a161b0de9e579a4d805c0f3b3c184d484145cc0",
+      "metadata/16.targets.json": "4546d321c9ff5e317b879569787b746d7edb21c42243c5df8d0208e782f0b43e",
+      "metadata/timestamp.json": "5f4057309da68b1a30dd858b0c0d4d40bbc107f885d727c82aa1b3ff8b2ba771"
+    },
+    "online_metadata_sha256_match": true
+  },
+  "console_assets": {
+    "version": "3.5.3",
+    "changed": false
+  }
+}

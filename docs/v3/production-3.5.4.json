@@ -1,0 +1,108 @@
+{
+  "version": "3.5.4",
+  "kind": "plugin-oai",
+  "verified_at": 1798078850,
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.5.3",
+    "pid": 14054,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-oai-1.2.1-20261224-101631",
+    "packages": 28,
+    "plugin_versions": {
+      "oai": "1.2.1",
+      "ambient": "1.1.0",
+      "song": "1.1.0",
+      "autoreply": "1.1.0",
+      "gles": "1.0.3",
+      "webshot": "1.0.1",
+      "ai_news": "1.1.0",
+      "other_20": "1.0.0",
+      "version_epoch": 1
+    },
+    "console_version": "3.5.3",
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "worker_errors": [],
+    "connections": [
+      {
+        "platform": "wechat",
+        "adapter": "satori-wx",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "platform": "red",
+        "adapter": "satori-qq",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "receipts": {
+      "failed": 0,
+      "unresolved": 0
+    },
+    "recent_warn_error_count": 0,
+    "update_check": {
+      "timestamp_version": 16,
+      "snapshot_version": 16,
+      "targets_version": 16,
+      "catalog_visible": 28,
+      "catalog_history": 276
+    },
+    "config_changes": {
+      "plugins.oai.image_models": [
+        "gpt-image-2",
+        "gpt-image-1.5",
+        "gpt-image-1",
+        "gpt-image-2.5",
+        "gpt-image-2.6"
+      ],
+      "plugins.ambient": "temporarily lowered learning/reflect thresholds for real-traffic verification, then restored to learning min_messages=16 interval=360 idle=90, reflect_min_fresh=40 interval=60, scan off, sticker_max=120, management_groups=[]"
+    },
+    "real_verification": {
+      "deepseek_asr_tts": {
+        "ok": true,
+        "evidence": "docs/v3/oai-real-results.json",
+        "detail": "3 real calls: direct TTS wav fixture, plugin ASR transcript, plugin TTS mp3 audio bubble; no plugin warn/error"
+      },
+      "media_paths": {
+        "ok": false,
+        "reason": "provider account balance insufficient",
+        "evidence": "docs/v3/oai-media-real-results.json",
+        "balance": 0.00632,
+        "required": {
+          "image": 0.06,
+          "music": 0.5,
+          "video": 1.2
+        },
+        "detail": "rooms created and request paths reached provider; all three returned 403 insufficient_user_quota; video path fix confirmed by JSON 403 instead of HTML 200"
+      },
+      "ambient_real_traffic": {
+        "ok": true,
+        "evidence": "docs/v3/production-3.5.3-ambient-real.json",
+        "learn_profile_items": 2,
+        "reflection_threads": 2,
+        "sent_test_messages": false
+      },
+      "gles_print_app_physical_touch": {
+        "ok": false,
+        "reason": "would operate user's live phone/print workflow; no isolated device",
+        "fallback_evidence": "zhimei-print pure JVM tests OK 62/18/SortGuides; GLES panel mobile CDP touch 12/12"
+      },
+      "device_limits": {
+        "ok": false,
+        "reason": "4KiB kernel device, no emulator; reboot requires user confirmation",
+        "evidence": "docs/v3/production-3.5.3-device-limits.json",
+        "read_only": {
+          "page_size": 4096,
+          "keeper_runit": 1,
+          "wakelock": 1,
+          "battery_exempt": 1,
+          "battery_level": 60,
+          "doze_state": "ACTIVE"
+        }
+      }
+    }
+  },
+  "rollback": "sv down acumen3；恢复 backup 中 config/packages/state/oai data 与旧 oai 1.2.0 目标；TUF v15 元数据与目标、控制台 3.5.3 目录保留；也可 acumen2 rollback oai 热换回 1.2.0。"
+}
