@@ -73,6 +73,7 @@ pub struct App {
     pub metrics: Arc<crate::dispatch::Metrics>,
     pub observer: Arc<crate::dispatch::ObserverPool>,
     pub jobs: Arc<crate::jobs::JobRuntime>,
+    pub search: Arc<crate::search::SearchIndex>,
     pub max_workers: usize,
     pub idle_ttl_ms: u64,
 }
@@ -121,6 +122,7 @@ impl App {
         let metrics = crate::dispatch::Metrics::new();
         let observer = crate::dispatch::ObserverPool::from_env();
         let jobs = crate::jobs::JobRuntime::from_env();
+        let search = crate::search::SearchIndex::open(&instance)?;
         let supervisor = Supervisor::new(instance.logs_dir(), max_workers, idle_ttl, metrics.clone());
         let host_sha256 = std::env::current_exe().ok()
             .and_then(|p| std::fs::read(p).ok())
@@ -150,6 +152,7 @@ impl App {
             metrics,
             observer,
             jobs,
+            search,
             max_workers,
             idle_ttl_ms: idle_ttl,
         });

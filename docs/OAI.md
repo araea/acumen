@@ -1,5 +1,11 @@
 # OAI 房间、收件箱与 AI 能力
 
+## 3.11.0（oai 1.8.0）：长期历史全文检索工具
+
+- 智能体工具链新增 `history_search`：`query`（必填）+ `user_id` / `kind`（text/image/voice/video/reply/mention）/ `since`/`until`（北京时间字符串）/ `hours` / `limit`；调用宿主 `history_search` 服务，返回当时上下文编号（message_id 可继续用 satori_read）、发送者、时间与命中片段。全量档房间智能体与 ambient 工具循环均可用，工具本身不额外消耗外部模型调用。
+- 作用域由宿主强制：当前群只能搜本群、私聊只能搜本对话并绑定登录账号；模型若显式传入别的群/会话会被拒绝（`cross_scope_denied`），不会泄漏内容。
+- 与 `satori_history` 的分工：后者用于按时间读取会话最近记录/分页；`history_search` 用于按相关度翻很远的旧消息。详情见 `docs/MEMORY_SEARCH.md`。
+
 更新：2026-12-24（宿主 3.7.0 / oai 1.4.0）。实现：crates/plugins/oai、crates/host/src/console.rs、res/console/app.js、res/console/pro.css。
 
 1.4.0 配置真实性与面板：`chat` 表三项全部接通（`max_messages` 默认 40 控制上下文、`max_searches` 默认 6 控制搜索/工具步数、`max_images` 默认 4 控制单轮图片归档数）；`model_filter`（`keep`/`drop`）按不区分大小写的子串与 `*` 通配过滤供应商模型列表（drop 优先于 keep，接入 `/%` 拉取、面板刷新、连接保存与预览，只过滤列表情不影响房间显式模型调用）；`request_stall_seconds`（0–600 默认 240，0 表示不额外限制静默等待）接入补全请求超时（与 `request_timeout_seconds` 取小值，后者上限放宽到 600s 与宿主一致）；删除未接线的 `media` 表（不再展示误导；旧 `[plugins.oai.media]` 可保留或手动删）。`tests/config_truth.py` 17/17。

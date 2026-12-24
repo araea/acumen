@@ -31,3 +31,4 @@ url.workspace = true
 quick-xml.workspace = true
 base64.workspace = true
 image.workspace = true
+jieba-rs.workspace = true

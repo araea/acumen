@@ -1,13 +1,21 @@
-# 测试与验收（3.10.0）
+# 测试与验收（3.11.0）
 
 回归由 `scripts/run_suite.py` 并行调度：每个脚本独立临时目录与随机端口；改 Rust 后先 `cargo build --locked --workspace`。默认 `ACUMEN_SKIP_SHOTS=1`（不重拍截图），`ACUMEN_UI_SHOTS=1` 时重出控制台深浅截图。
 
 ```sh
 cargo build --locked --workspace
 cargo test --locked --workspace       # 37 个测试目标，121 passed / 9 ignored
-python3 scripts/run_suite.py --jobs 3 # 32/32 全量回归
+python3 scripts/run_suite.py --jobs 3 # 34/34 全量回归（约 6 分钟）
 python3 tests/console_pro.py          # WebUI Pro 真实 Chromium 行为验收（69 项）
 ```
+
+## 3.11.0（长期记忆检索、失败回执可解释、可获取清单重排）
+
+- **tests/memory_search.py（37 项，新建）**：控制台 API 鉴权（无口令 401）、后台索引就绪与状态字段、搜索片段/字段/AND/OR 自动放宽/大小写/前缀、channel/user/kind（图片/语音/回复/@）/platform/日期筛选、分页与空态、bad kind 400、上下文邻居排序与纯图片消息占位、会话/成员分面、进程内热查询延迟上限、CLI search JSON 筛选/人读输出/增量 index 无操作、真实 Chromium 记忆页 20 项、宿主停止后离线 `history index --rebuild`。证据 `docs/memory-search-results.json`、`docs/memory-ui-results.json`、`docs/screenshots/memory-*.png`。
+- **tests/memory_recall.py（7 项，新建）**：ambient 发言前自动检索并注入旧事回忆、本群内容命中且不泄漏其他群/私聊；oai `history_search` 工具经 ambient 工具循环返回本群旧事；显式传其他群参数被宿主拒绝（`outside grant group`）且不泄漏。证据 `docs/memory-recall-results.json`。
+- **scripts/ui_memory_e2e.mjs（20 项，新建）**：真实 Chromium 390px 打开记忆页、6 格底栏、初态欢迎与索引状态、搜索 20 条/高亮/摘要、会话→成员联动、类型图片筛选、筛选摘要与清除、上下文展开/命中样式/收起、键盘 ArrowDown/Enter/Esc、加载更多、空态与清空、自定义日期显示、深色/桌面 4 列/360px 无溢出、零 JS 异常；样张 `docs/screenshots/memory-{welcome-light,results-light,context-light,results-dark,desktop-light}.png`。
+- **smoke/回归调整**：`tests/console.py` seed 失败回执改为 503 session_stabilizing / 400 media_unresolved 并校验 `feature`/`text`/`detail`；`scripts/ui_receipts_e2e.mjs` 扩到 12 项（可点按钮、直达失败区、人话原因与建议、未送达原文、技术详情、原因筛选与恢复、忽略确认/历史折叠）；`scripts/ui_audit.mjs` 43 项（新增可获取紧凑行/分类断言）；`tests/config_truth.py` 更新 oai 1.8.0 / ambient 1.6.0 与配置键 61；`tests/install.py` 默认版本 3.11.0；`tests/ambient.py`、`tests/console_pro.py`、`tests/install.py` 等沿用。
+- **结果**：cargo test --locked --workspace 37 目标 121 passed / 9 ignored / 0 失败；`scripts/run_suite.py --jobs 3` **34/34**（351.23s，CPU 1035.34s）；`tests/social_memory.py` 57/57；`tests/v1_restore.py` 65/65；`tests/console.py` 内 ui_audit 43/43、e2e 11/11、stability 13/13、receipts 12/12、gallery 7/7、oai_rooms 6/6、lifecycle 10/10；`tests/console_pro.py` 69/69。证据 `docs/test-suite-results.json`、`docs/console-results.json`、`docs/memory-*-results.json`。
 
 ## 3.10.0（自动表情视觉标签、群友头像与视觉预算）
 

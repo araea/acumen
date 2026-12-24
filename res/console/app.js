@@ -15,7 +15,7 @@
   }
   const root = document.documentElement;
   const qTab = params.get('tab');
-  const TAB_IDS = ['installed','available','updates','jobs','recovery','config','settings','logs','audit','migrate','backups','ambient','oai'];
+  const TAB_IDS = ['installed','memory','available','updates','jobs','recovery','config','settings','logs','audit','migrate','backups','ambient','oai'];
   const store = {
     tab: TAB_IDS.includes(qTab) ? qTab : 'installed', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0,
     doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', failedReceipts: null, failedError: '',
@@ -30,10 +30,11 @@
     logStream: null, logStreamOn: false, powerConfirm: '', powerBusy: false,
     ambientData: null, ambientError: '', ambientBusy: false, ambientTab: 'files',
     oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false, oaiTab: 'providers', oaiRoom: null, oaiRoomLoading: false, oaiRoomError: '', oaiRoomEdit: null, oaiRoomOriginal: '', gallery: {}, galleryBusy: '', galleryProgress: '', photoReturn: null, stickerQuery: '', stickerBusy: '', stickerProgress: '',
+    mem: { q: '', group: '', user: '', kind: 'all', range: 'all', sinceDay: '', untilDay: '', groups: null, users: [], facetsError: '', index: null, results: null, hasMore: false, relaxed: false, elapsed: 0, loading: false, loadingMore: false, error: '', expanded: null, contexts: {}, contextLoading: '', seq: 0, searchTimer: null, pollTimer: null, activeIdx: -1, usersLoading: false, lastQuery: '', termsEmpty: false },
     lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, chromeCache: {},
-    failedDismissed: [], confirmResolver: null, logStick: true, logFilterSig: '',
+    failedDismissed: [], failFilter: 'all', focusFailed: false, focusUnresolved: false, confirmResolver: null, logStick: true, logFilterSig: '',
   };
-  const FORM_TABS = ['config','settings','logs','audit','migrate','backups','ambient','oai'];
+  const FORM_TABS = ['config','settings','logs','audit','migrate','backups','ambient','oai','memory'];
   const cnTime = (value, ms = false) => { const n = Number(value || 0); if (!n) return '—'; const d = new Date(ms ? n : n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const monogram = (name, id) => {
@@ -222,9 +223,9 @@
     const unresolved = Number((d.receipts_summary && d.receipts_summary.unresolved) || 0);
     const bun = $('#badge-unresolved');
     if (bun) {
-      setText(bun, unresolved ? '未决 ' + unresolved : '');
-      bun.title = unresolved ? unresolved + ' 条未决回执' : '';
-      bun.setAttribute('aria-label', unresolved ? '未决回执 ' + unresolved + ' 条' : '无未决回执');
+      setText(bun, unresolved ? '待确认 ' + unresolved : '');
+      bun.title = unresolved ? unresolved + ' 条发送记录还没确认送达，点开查看' : '';
+      bun.setAttribute('aria-label', unresolved ? '待确认发送记录 ' + unresolved + ' 条，点击查看' : '没有待确认的发送记录');
       setHidden(bun, unresolved === 0);
     }
     const bj = $('#badge-jobs');
@@ -236,9 +237,9 @@
     const failed = Number((d.receipts_summary && d.receipts_summary.failed) || 0);
     const bf = $('#badge-failed');
     if (bf) {
-      setText(bf, failed ? '失败 ' + failed : '');
-      bf.title = failed ? failed + ' 条对账失败回执（可在恢复页忽略历史失败）' : '';
-      bf.setAttribute('aria-label', failed ? '对账失败回执 ' + failed + ' 条' : '无对账失败回执');
+      setText(bf, failed ? '未送达 ' + failed : '');
+      bf.title = failed ? failed + ' 条消息发送失败，点开查看原因与处理' : '';
+      bf.setAttribute('aria-label', failed ? '发送失败 ' + failed + ' 条，点击查看原因与处理' : '没有发送失败的消息');
       setCls(bf, 'err-badge', failed > 0);
       setHidden(bf, failed === 0);
     }
@@ -415,24 +416,48 @@
       if (!quickTests[activeQuick](r)) return false;
       return matchesText([e.id, e.display_name, e.summary, e.tagline, (e.features || []).join(' '), sectionLabel(catalogSection(e))].join(' '), store.query);
     });
+    const sortMode = (store.sorts && store.sorts.available) || 'default';
     const sorted = pluginListSort('available', filtered.map((r) => Object.assign({}, r.e, { _row: r }))).map((x) => x._row);
-    const rows = sorted.map(({ e, pkg, installed, canUpdate }) => {
-      const actionLabel = installed ? (canUpdate ? '可更新' : '已安装') : '查看并安装';
+    const rowHtml = ({ e, pkg, installed, canUpdate }) => {
       const badge = installed
-        ? '<span class="chip ' + (canUpdate ? 'warn' : 'ok') + '">' + (canUpdate ? '有新版本 v' + esc(e.version) : '已安装 v' + esc(pkg.version)) + '</span>'
-        : '<span class="chip on">可获取 v' + esc(e.version) + '</span>';
-      return '<article class="card"><div class="card-row">' + monogram(e.display_name, e.id) +
-        '<div class="card-main"><h3 class="card-title">' + esc(e.display_name || e.id) + badge + '<span class="chip section-chip">' + esc(sectionLabel(catalogSection(e))) + '</span></h3>' +
-        '<p class="card-sub">' + esc(e.summary || e.tagline || '') + '</p>' +
-        '<div class="card-meta"><span class="chip">' + fmtSize(e.size) + '</span>' + (catalogPanelsCount(e) ? '<span class="chip">有面板</span>' : '') + ((e.features || []).length > 1 ? '<span class="chip">共包 ' + esc(e.features.length) + ' 项功能</span>' : '') + '</div>' +
-        '<div class="card-actions"><button class="mini-btn ' + (installed && !canUpdate ? '' : 'primary') + '" data-action="install-from-repo" data-id="' + esc(e.id) + '" ' + (installed && !canUpdate ? 'disabled' : '') + '>' + actionLabel + '</button>' +
-        '<button class="mini-btn" data-action="show-catalog-detail" data-id="' + esc(e.id) + '">详情</button></div>' +
-        '</div></div></article>';
-    }).join('');
+        ? (canUpdate ? '<span class="chip warn">可更新 v' + esc(e.version) + '</span>' : '<span class="chip ok">已安装 v' + esc(pkg.version) + '</span>')
+        : '<span class="chip on">未安装 v' + esc(e.version) + '</span>';
+      const primary = installed
+        ? (canUpdate ? '<button class="mini-btn primary" data-action="install-from-repo" data-id="' + esc(e.id) + '" aria-label="更新 ' + esc(e.display_name || e.id) + '">更新</button>' : '')
+        : '<button class="mini-btn primary" data-action="install-from-repo" data-id="' + esc(e.id) + '" aria-label="安装 ' + esc(e.display_name || e.id) + '">安装</button>';
+      const meta = '<span class="chip">' + fmtSize(e.size) + '</span>' +
+        (catalogPanelsCount(e) ? '<span class="chip">面板</span>' : '') +
+        ((e.features || []).length > 1 ? '<span class="chip">' + esc(e.features.length) + ' 项功能</span>' : '');
+      return '<article class="avail-row">' +
+        '<div class="avail-main">' + monogram(e.display_name, e.id) +
+        '<div class="avail-text"><div class="avail-head"><h3 class="avail-name">' + esc(e.display_name || e.id) + '</h3>' + badge + '</div>' +
+        '<p class="avail-sub" title="' + esc(e.summary || e.tagline || '') + '">' + esc(e.summary || e.tagline || '') + '</p></div></div>' +
+        '<div class="avail-foot"><div class="avail-meta">' + meta + '</div>' +
+        '<div class="avail-actions">' + primary + '<button class="mini-btn" data-action="show-catalog-detail" data-id="' + esc(e.id) + '" aria-label="查看 ' + esc(e.display_name || e.id) + ' 详情">详情</button></div></div>' +
+        '</article>';
+    };
+    let listHtml = '';
+    if (!sorted.length) {
+      if (all.length && activeQuick === 'not_installed' && quickTests.not_installed(rowsData[0] || { installed: true }) === false && rowsData.every((r) => r.installed)) {
+        listHtml = '<div class="empty"><strong>目录里的功能都已安装</strong>当前没有需要安装的项目；有可更新版本时会在「更新」页提醒。</div>';
+      } else {
+        listHtml = '<div class="empty"><strong>没有匹配的功能</strong>调整筛选条件，或清除筛选查看全部 ' + all.length + ' 项。</div>';
+      }
+    } else if (sortMode === 'default') {
+      const grouped = {};
+      for (const r of sorted) { const k = catalogSection(r.e); (grouped[k] = grouped[k] || []).push(r); }
+      listHtml = SECTION_ORDER.filter((k) => grouped[k] && grouped[k].length).map((k) =>
+        '<section class="avail-group" aria-label="' + esc(sectionLabel(k)) + '"><div class="avail-group-head"><h3>' + esc(sectionLabel(k)) + '</h3><span>' + grouped[k].length + ' 项</span></div>' +
+        '<div class="avail-grid">' + grouped[k].map(rowHtml).join('') + '</div></section>').join('');
+    } else {
+      listHtml = '<div class="avail-grid">' + sorted.map(rowHtml).join('') + '</div>';
+    }
+    const installedCount = rowsData.filter((r) => r.installed).length;
     const note = all.length ? '' : '<div class="empty"><strong>更新目录为空</strong>在「更新」页配置 TUF 仓库并点检查更新，随后可获取的功能会出现在这里。</div>';
-    return '<div class="page"><div class="section-head"><h2>可获取</h2></div>' +
-      (all.length ? filterBarHtml('available', all.length, sectionCountsFor(all, catalogSection), quickDefs, sorted.length, [['default', '默认排序'], ['name', '按名称'], ['size', '按体积']]) : '') +
-      note + '<div class="grid">' + (rows || (all.length ? '<div class="empty"><strong>没有匹配的插件</strong>调整筛选条件，或清除筛选查看全部 ' + all.length + ' 项。</div>' : '')) + '</div></div>';
+    const summary = all.length ? '<span>' + all.length + ' 项 · 已安装 ' + installedCount + ' · 未安装 ' + (all.length - installedCount) + '</span>' : '';
+    return '<div class="page"><div class="section-head"><h2>可获取</h2>' + summary + '</div>' +
+      (all.length ? filterBarHtml('available', all.length, sectionCountsFor(all, catalogSection), quickDefs, sorted.length, [['default', '按分类'], ['name', '按名称'], ['size', '按体积']]) : '') +
+      note + listHtml + '</div>';
   }
   function renderUpdates() {
     const d = store.data;
@@ -478,36 +503,131 @@
       store.tasksError = e.message || String(e);
     }
   }
+  function featureDisplayName(feature) {
+    const id = String(feature || '').trim();
+    const pkg = id ? ((store.data && store.data.plugins) || []).find((p) => p.id === id || (p.features || []).some((f) => f.id === id)) : null;
+    if (pkg && pkg.display_name) return pkg.display_name;
+    return id ? '功能 ' + id : '消息发送';
+  }
+  function platformName(p) {
+    const s = String(p || '').toLowerCase();
+    if (s === 'red' || s === 'qq') return 'QQ';
+    if (s === 'wechat' || s === 'wx') return '微信';
+    return p ? String(p) : '平台';
+  }
+  function receiptTarget(r) {
+    const plat = platformName(r.platform);
+    const raw = String(r.group_id || r.channel_id || '').trim();
+    if (!raw) return plat;
+    if (raw.startsWith('private:')) return plat + ' 私聊 ' + raw.slice(8);
+    if (raw.endsWith('@chatroom')) return plat + ' 群 ' + raw.replace(/@chatroom$/, '');
+    if (r.group_id) return plat + ' 群 ' + raw;
+    if (/^\d+$/.test(raw)) return plat + ' 会话 ' + raw;
+    return plat + ' ' + raw;
+  }
+  function receiptReason(r) {
+    const d = String(r.detail || '');
+    if (/session_stabilizing/i.test(d)) return { key: 'stabilizing', label: '连接短暂不稳定', tone: 'warn', human: '发送时 QQ 连接正在稳定中，平台临时拒绝了这次发送（503），消息没有送达。', advice: '一般稍后会自行恢复；不需要补发的话，直接忽略这条旧记录即可。' };
+    if (/media_unresolved|remote URLs cannot be fetched/i.test(d)) return { key: 'media', label: '媒体文件未上传', tone: 'err', human: '微信侧没有拿到要发送的图片或文件：平台只接受先上传的媒体，直接给远程链接会被拒绝，消息没有送达。', advice: '检查对应插件是否先上传本地文件；这条可以忽略。' };
+    if (/no live connection/i.test(d)) return { key: 'offline', label: '账号当时不在线', tone: 'warn', human: '发送时对应账号的连接不在线，消息没有发出去。', advice: '确认账号恢复在线后，如仍需要请重发；不需要则忽略。' };
+    if (/internal resource login not found|not_found/i.test(d)) return { key: 'stale', label: '平台资源已失效', tone: 'warn', human: '平台侧引用的内部资源已经不存在（通常是较早版本的发送记录），消息没有送达。', advice: '属于历史残留，可以直接忽略。' };
+    if (/not observed yet|reconcile retry/i.test(d)) return { key: 'pending', label: '尚未确认送达', tone: 'warn', human: '发送后没有立刻看到回执，需要再对账一次确认这条消息是否真的发出去了。', advice: '点「重新对账」确认；它只查询消息列表，不会重复发送。' };
+    if (/HTTP 4\d\d/i.test(d)) return { key: 'rejected', label: '被平台拒绝', tone: 'err', human: '平台以 4xx 拒绝了这次发送（格式、权限或内容不合规），消息没有送达。', advice: '展开技术详情查看原因，修正后再试。' };
+    if (/HTTP 5\d\d/i.test(d)) return { key: 'server', label: '平台服务异常', tone: 'err', human: '平台暂时返回了 5xx 异常，消息大概率没有送达。', advice: '稍后重试，或忽略这条旧记录。' };
+    return { key: 'other', label: '发送失败', tone: 'err', human: '这次发送没有成功，也没有确认到送达回执。', advice: '可以重新对账确认，或直接忽略这条记录。' };
+  }
   function receiptCard(r, failedMode, dismissedMode = false) {
     const id = r.receipt_id || '';
-    const status = dismissedMode ? '已忽略' : (r.status || (failedMode ? 'failed' : 'unknown'));
-    const channel = [r.platform, r.login_id || r.channel_id || ''].filter(Boolean).join(' · ') || '—';
-    const detail = r.detail || '—';
     const ids = (r.message_ids || []).join('、');
-    const btn = dismissedMode ? '' : failedMode
-      ? '<button class="mini-btn primary" data-action="receipt-retry" data-id="' + esc(id) + '" aria-label="重试对账 ' + esc(id) + '">重试对账</button><button class="mini-btn" data-action="receipt-dismiss" data-id="' + esc(id) + '" aria-label="忽略失败回执 ' + esc(id) + '">忽略</button>'
-      : '<button class="mini-btn primary" data-action="receipt-reconcile" data-id="' + esc(id) + '" aria-label="对账回执 ' + esc(id) + '">对账</button>';
-    return '<article class="card"><div class="rec-head"><span class="chip ' + (dismissedMode ? 'outline' : failedMode ? 'err' : 'warn') + '">' + esc(status) + '</span><span class="rec-channel">' + esc(channel) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
-      '<p class="rec-detail">详情：' + esc(detail) + '</p>' +
-      '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span>' + (r.op_id ? '<span class="chip wrap">操作 ' + esc(r.op_id) + '</span>' : '') + (ids ? '<span class="chip">消息 ' + esc(ids) + '</span>' : '') + '<span class="chip">尝试 ' + esc(r.reconcile_attempts || 0) + ' 次</span></div>' +
-      (btn ? '<div class="card-actions">' + btn + '</div>' : '') + '</article>';
+    const feat = featureDisplayName(r.feature);
+    const target = receiptTarget(r);
+    const tech = '<details class="receipt-tech"><summary>技术详情</summary>' +
+      '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span>' + (r.op_id ? '<span class="chip wrap">操作 ' + esc(r.op_id) + '</span>' : '') + (ids ? '<span class="chip">消息 ' + esc(ids) + '</span>' : '') + '<span class="chip">已对账 ' + esc(r.reconcile_attempts || 0) + ' 次</span>' + (r.feature ? '<span class="chip">来源 ' + esc(r.feature) + '</span>' : '') + '</div>' +
+      '<pre class="receipt-raw">' + esc(r.detail || '—') + '</pre></details>';
+    if (failedMode) {
+      const reason = receiptReason(r);
+      const text = String(r.text || '').trim();
+      if (dismissedMode) {
+        return '<article class="card receipt-card dismissed"><div class="rec-head"><span class="chip outline">已忽略</span><span class="chip outline">' + esc(reason.label) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' + tech + '</article>';
+      }
+      const btn = '<button class="mini-btn primary" data-action="receipt-retry" data-id="' + esc(id) + '" aria-label="重新对账 ' + esc(id) + '">重新对账</button><button class="mini-btn" data-action="receipt-dismiss" data-id="' + esc(id) + '" aria-label="忽略失败回执 ' + esc(id) + '">忽略</button>';
+      return '<article class="card receipt-card ' + esc(reason.key) + '"><div class="rec-head"><span class="chip ' + (reason.tone === 'err' ? 'err' : 'warn') + '">' + esc(reason.label) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
+        '<p class="rec-detail">' + esc(reason.human) + '</p>' +
+        '<p class="rec-advice">建议：' + esc(reason.advice) + '</p>' +
+        (text ? '<div class="receipt-quote"><span>未送达的消息</span><p>' + esc(text.length > 260 ? text.slice(0, 260) + '…' : text) + '</p></div>' : '') +
+        tech +
+        '<div class="card-actions">' + btn + '</div></article>';
+    }
+    const status = r.status === 'pending' ? '发送中' : '待确认';
+    return '<article class="card receipt-card unknown"><div class="rec-head"><span class="chip warn">' + esc(status) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
+      '<p class="rec-detail">这条消息发出后还没确认到回执；点「对账」会去消息列表里核对一次（不会重复发送）。</p>' +
+      tech +
+      '<div class="card-actions"><button class="mini-btn primary" data-action="receipt-reconcile" data-id="' + esc(id) + '" aria-label="对账回执 ' + esc(id) + '">对账</button></div></article>';
   }
   function renderReceipts() {
     if (store.receipts === null) return '<div class="empty compact">正在读取回执…</div>';
     if (store.receiptsError) return '<div class="empty compact"><strong>读取回执失败</strong>' + esc(store.receiptsError) + '</div>';
-    if (!store.receipts.length) return '<div class="empty compact">当前没有未决回执</div>';
+    if (!store.receipts.length) return '<div class="empty compact">当前没有待确认的回执</div>';
     return '<div class="grid">' + store.receipts.map((r) => receiptCard(r, false)).join('') + '</div>';
+  }
+  function failedReasonGroups(items) {
+    const map = {};
+    for (const r of items || []) {
+      const z = receiptReason(r);
+      if (!map[z.key]) map[z.key] = { key: z.key, label: z.label, tone: z.tone, count: 0 };
+      map[z.key].count += 1;
+    }
+    return Object.values(map).sort((a, b) => b.count - a.count);
   }
   function renderFailedReceipts() {
     if (store.failedReceipts === null) return '<div class="empty compact">正在读取失败回执…</div>';
     if (store.failedError) return '<div class="empty compact"><strong>读取失败回执出错</strong>' + esc(store.failedError) + '</div>';
-    const active = store.failedReceipts.length
-      ? '<div class="grid">' + store.failedReceipts.map((r) => receiptCard(r, true)).join('') + '</div>'
-      : '<div class="empty compact">没有待处理的对账失败回执</div>';
+    const items = store.failedReceipts || [];
+    const groups = failedReasonGroups(items);
+    if (store.failFilter !== 'all' && !groups.some((g) => g.key === store.failFilter)) store.failFilter = 'all';
+    const current = store.failFilter;
+    const shown = current === 'all' ? items : items.filter((r) => receiptReason(r).key === current);
+    const chips = items.length > 1
+      ? '<div class="filter-row fail-filter" role="tablist" aria-label="按失败原因筛选">' +
+        [['all', '全部', items.length, ''], ...groups.map((g) => [g.key, g.label, g.count, g.tone])].map(([key, label, count, tone]) =>
+          '<button class="segment-btn fail-chip' + (current === key ? ' active' : '') + (tone === 'err' ? ' tone-err' : '') + '" type="button" role="tab" aria-selected="' + (current === key) + '" data-action="failed-filter" data-key="' + esc(key) + '">' + esc(label) + ' ' + esc(count) + '</button>'
+        ).join('') + '</div>'
+      : '';
+    const active = items.length
+      ? chips + '<div class="grid">' + shown.map((r) => receiptCard(r, true)).join('') + '</div>'
+      : '<div class="empty compact">没有待处理的发送失败记录</div>';
     const dismissed = (store.failedDismissed || []).length
       ? '<details class="dismissed-history"><summary>已忽略的历史失败 ' + store.failedDismissed.length + ' 条</summary><div class="grid" style="margin-top:8px">' + store.failedDismissed.map((r) => receiptCard(r, true, true)).join('') + '</div></details>'
       : '';
     return active + dismissed;
+  }
+  function recoveryFailuresBanner() {
+    const d = store.data || {};
+    const failed = Number((d.receipts_summary && d.receipts_summary.failed) || 0);
+    const unresolved = Number((d.receipts_summary && d.receipts_summary.unresolved) || 0);
+    if (failed <= 0 && unresolved <= 0) return '';
+    const groups = store.failedReceipts && store.failedReceipts.length ? failedReasonGroups(store.failedReceipts) : [];
+    const breakdown = groups.length
+      ? groups.slice(0, 3).map((g) => '「' + g.label + '」' + g.count + ' 条').join('、')
+      : '';
+    const lead = failed > 0 ? failed + ' 条消息发送失败' : unresolved + ' 条发送记录待确认';
+    const hint = failed > 0
+      ? (breakdown ? '主要原因：' + breakdown + '。' : '正在整理具体原因…') + ' 这些记录不影响机器人继续运行；下方列表逐条说明原因、是否送达与处理建议。'
+      : '这些记录只差最后确认是否送达；下方「回执对账」可逐条核对，不会重复发送。';
+    return '<div class="card recovery-alert" role="status" aria-live="polite"><div class="recovery-alert-head">' +
+      '<span class="recovery-alert-icon" aria-hidden="true">!</span>' +
+      '<div class="recovery-alert-text"><div class="label">' + esc(lead) + '</div><div class="hint">' + esc(hint) + '</div></div></div>' +
+      '<div class="card-actions"><button class="mini-btn primary" type="button" data-action="' + (failed > 0 ? 'scroll-failed' : 'scroll-unresolved') + '">' + (failed > 0 ? '查看失败原因与处理' : '查看待确认记录') + '</button></div></div>';
+  }
+  function scrollToRecoverySection(selector) {
+    const go = () => {
+      const el = document.querySelector(selector);
+      if (!el) return;
+      try { el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); } catch { el.scrollIntoView(); }
+      const focusEl = el.querySelector('h2') || el;
+      try { focusEl.focus({ preventScroll: true }); } catch {}
+    };
+    requestAnimationFrame(() => requestAnimationFrame(go));
   }
   function renderTasks() {
     if (store.tasks === null) return '<div class="empty compact">正在读取定时任务…</div>';
@@ -600,8 +720,15 @@
     const workerHtml = workers.length ? workers.map((w) => '<li><b>' + esc(w.feature) + '</b> v' + esc(w.version) + ' · pid ' + esc(w.pid) + ' · ' + (w.alive ? '运行中' : '已退出') + ' · inflight ' + esc(w.inflight) + '</li>').join('') : '<li>当前没有常驻插件进程（按需启动）</li>';
     const errHtml = errors.length ? errors.map((e) => '<li><b>' + esc(e.feature) + '</b> 连续失败 ' + esc(e.failures) + ' 次：' + esc(e.last_error) + '</li>').join('') : '<li>无故障记录</li>';
     const logs = (d.logs || []).slice(-80).join('\n');
+    const failedCount = (store.failedReceipts && store.failedReceipts.length) || 0;
     return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">宿主 ' + esc(d.host.version) + '</div><div class="hint" id="rec-host-hint">PID ' + esc(d.host.pid) + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + esc(d.host.dev ? '开发实例' : '生产实例') + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新诊断</button></div>' +
       '<div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(d.host.instance_root) + '</span></div><div class="info-tile"><b>宿主摘要</b><span>' + esc((d.host.host_sha256 || '').slice(0, 16)) + '…</span></div><div class="info-tile"><b>平台</b><span>' + esc((doc.platform && (doc.platform.os + ' ' + doc.platform.arch + ' · 页 ' + doc.platform.page_size)) || '未知') + '</span></div><div class="info-tile"><b>健康检查</b><span>' + (doc.ok ? '通过' : '有告警，见下方') + '</span></div></div></div>' +
+      recoveryFailuresBanner() +
+      '<div class="section-head" id="failed-section"><h2>发送失败与处理</h2><div class="section-actions"><span>' + failedCount + ' 条</span>' + (failedCount ? '<button class="mini-btn" type="button" data-action="dismiss-all-failed" aria-label="忽略全部发送失败记录">忽略全部…</button>' : '') + '</div></div>' +
+      '<p class="section-note">这里只记录没有确认送达的消息，不影响机器人继续运行。「重新对账」去消息列表核对一次，不会重复发送；「忽略」只隐藏记录，不删除消息与插件数据。</p>' +
+      renderFailedReceipts() +
+      '<div class="section-head" id="unresolved-section"><h2>回执对账</h2><div class="section-actions"><span>' + ((store.receipts && store.receipts.length) || 0) + ' 条待确认</span><button class="mini-btn" data-action="reconcile-all" aria-label="全部对账：对账所有待确认回执">全部对账</button></div></div>' + renderReceipts() +
+      '<div class="section-head"><h2>定时任务</h2><span>' + ((store.tasks && store.tasks.length) || 0) + ' 个</span></div>' + renderTasks() +
       '<div class="section-head"><h2>外部连接</h2><span>' + conns.length + ' 条</span></div><ul class="list-plain">' + connHtml + '</ul>' +
       '<div class="section-head"><h2>插件进程</h2><span>' + workers.length + ' 个</span></div><ul class="list-plain">' + workerHtml + '</ul>' +
       (() => { const dp = d.dispatch || {}; const q = dp.queue_ms || {}; const h = dp.handler_ms || {}; const r = dp.route_ms || {}; return '<div class="section-head"><h2>调度与观测</h2><span>' + (dp.events_total || 0) + ' 条事件</span></div><div class="metric-grid">' +
@@ -613,12 +740,526 @@
         '<div class="metric-tile"><b id="rec-of">' + (dp.observe_flush_timeout_total || 0) + '</b><span>观察让路</span></div></div>'; })() +
       '<div class="section-head"><h2>故障与退避</h2><span>' + errors.length + ' 项</span></div><ul class="list-plain">' + errHtml + '</ul>' +
       (store.lastReconcile ? '<div class="hint" role="status" style="margin:6px 4px">最近一次对账：' + esc(store.lastReconcile) + '</div>' : '') +
-      '<div class="section-head"><h2>回执对账</h2><div class="section-actions"><span>' + ((store.receipts && store.receipts.length) || 0) + ' 条</span><button class="mini-btn" data-action="reconcile-all" aria-label="全部对账：对账所有未决回执">全部对账</button></div></div>' + renderReceipts() +
-      '<div class="section-head"><h2>对账失败</h2><div class="section-actions"><span>' + ((store.failedReceipts && store.failedReceipts.length) || 0) + ' 条</span>' + ((store.failedReceipts && store.failedReceipts.length) ? '<button class="mini-btn" data-action="dismiss-all-failed" aria-label="忽略全部历史失败回执">忽略全部</button>' : '') + '</div></div>' + renderFailedReceipts() +
-      '<div class="section-head"><h2>定时任务</h2><span>' + ((store.tasks && store.tasks.length) || 0) + ' 个</span></div>' + renderTasks() +
       '<div class="section-head"><h2>最近日志（已脱敏）</h2><button class="mini-btn" data-action="logs-copy" aria-label="复制最近日志">复制</button></div><div class="log-panel" id="log-panel">' + esc(logs || '暂无日志') + '</div>' +
-      '<div class="section-head"><h2>从 1.x 迁移</h2></div><div class="card"><p class="card-sub">先用预览确认包、权限与缺失依赖，再停写备份切换；卸载与停用默认保留数据。</p><div class="log-panel" style="max-height:none">acumen2 migrate --from ~/dev/acumen --plan\nacumen2 migrate --apply &lt;计划ID&gt;\nacumen2 migrate --verify\nacumen2 migrate --rollback</div></div></div>';
+      '<div class="section-head"><h2>从 1.x 迁移</h2></div><div class="card"><p class="card-sub">先用预览确认包、权限与缺失依赖，再停写备份切换；卸载与停用默认保留数据。</p><div class="log-panel" style="max-height:none">acumen migrate --from ~/dev/acumen --dry-run\nacumen migrate --auto\nacumen migrate --verify\nacumen migrate --rollback</div></div></div>';
   }
+  /* ==================== 记忆搜索：长期聊天全文检索 ==================== */
+  function memFmtInt(n) { return Number(n || 0).toLocaleString('zh-CN'); }
+  function memoryClock(ts) {
+    const n = Number(ts || 0); if (!n) return '—';
+    const d = new Date((n + 8 * 3600) * 1000);
+    return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+  }
+  function memoryTime(ts) {
+    const n = Number(ts || 0); if (!n) return '—';
+    const d = new Date((n + 8 * 3600) * 1000);
+    const nowYear = new Date((Date.now() + 8 * 3600 * 1000)).getUTCFullYear();
+    const y = d.getUTCFullYear() === nowYear ? '' : d.getUTCFullYear() + '-';
+    return y + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0') + ' ' + memoryClock(n);
+  }
+  function memoryBjToday(offsetDays = 0) {
+    const d = new Date(Date.now() + (8 * 3600 + offsetDays * 86400) * 1000);
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  }
+  function memoryDayEpoch(day, endOfDay) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || ''))) return null;
+    const parts = String(day).split('-').map(Number);
+    const base = Date.UTC(parts[0], parts[1] - 1, parts[2]) / 1000 - 8 * 3600;
+    return endOfDay ? base + 86400 : base;
+  }
+  function memoryAvatar(sender, id) {
+    const text = String(sender || id || '?').trim() || '?';
+    const first = Array.from(text)[0] || '?';
+    let h = 0; for (const ch of String(id || text)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return '<span class="mem-avatar c' + (h % 4) + '" aria-hidden="true">' + esc(first.toUpperCase()) + '</span>';
+  }
+  function memorySender(r) {
+    const s = String(r.sender || '').trim();
+    return s || ('用户 ' + (r.user_id || '?'));
+  }
+  function memorySourceLabel(r) {
+    const group = String(r.group_name || '').trim();
+    const channel = String(r.channel_name || '').trim();
+    const ch = String(r.channel_id || '');
+    if (r.group_id) return group || channel || ('群 ' + r.group_id);
+    if (channel) return channel;
+    if (ch.startsWith('private:')) return '私聊 ' + ch.slice(8);
+    if (ch.endsWith('@chatroom')) return '群 ' + ch.replace(/@chatroom$/, '');
+    return ch ? ('会话 ' + ch) : '未知会话';
+  }
+  function memoryDateBounds(mem) {
+    if (mem.range === 'custom') {
+      return [mem.sinceDay ? memoryDayEpoch(mem.sinceDay, false) : null, mem.untilDay ? memoryDayEpoch(mem.untilDay, true) : null];
+    }
+    const days = { '7': 7, '30': 30, '365': 365 }[mem.range];
+    if (!days) return [null, null];
+    return [memoryDayEpoch(memoryBjToday(-(days - 1)), false), null];
+  }
+  function memoryHasFilters(mem) {
+    return !!(mem.group || mem.user || (mem.kind && mem.kind !== 'all') || mem.range !== 'all' || (mem.range === 'custom' && (mem.sinceDay || mem.untilDay)));
+  }
+  function memoryGroupLabel(g) {
+    const id = String((g && g.channel_id) || '');
+    const name = String((g && g.name) || '').trim();
+    if (name) return name;
+    if (id.startsWith('private:')) return '私聊 ' + id.slice(8);
+    if (id.endsWith('@chatroom')) return '群 ' + id.replace(/@chatroom$/, '');
+    return '会话 ' + id;
+  }
+  function memoryFilterSummary(mem) {
+    const bits = [];
+    if (mem.group) {
+      const g = (mem.groups || []).find((x) => x.channel_id === mem.group);
+      bits.push('会话：' + (g ? memoryGroupLabel(g) : mem.group));
+    }
+    if (mem.user) {
+      const u = (mem.users || []).find((x) => x.user_id === mem.user);
+      bits.push('成员：' + (u && u.name ? u.name : mem.user));
+    }
+    if (mem.kind && mem.kind !== 'all') {
+      const labels = { text: '纯文字', image: '带图片', voice: '带语音', video: '带视频', reply: '带回复', mention: '带 @' };
+      bits.push('类型：' + (labels[mem.kind] || mem.kind));
+    }
+    if (mem.range === 'custom') {
+      if (mem.sinceDay || mem.untilDay) bits.push('日期：' + (mem.sinceDay || '最早') + ' → ' + (mem.untilDay || '最新'));
+    } else if (mem.range !== 'all') {
+      const labels = { '7': '近 7 天', '30': '近 30 天', '365': '近一年' };
+      bits.push('时间：' + (labels[mem.range] || mem.range));
+    }
+    return bits.join(' · ');
+  }
+  function memoryFilterParams(mem) {
+    const p = new URLSearchParams();
+    if (mem.q.trim()) p.set('q', mem.q.trim());
+    if (mem.group) p.set('channel', mem.group);
+    if (mem.user) p.set('user', mem.user);
+    if (mem.kind && mem.kind !== 'all') p.set('kind', mem.kind);
+    const [since, until] = memoryDateBounds(mem);
+    if (since != null) p.set('since', String(since));
+    if (until != null) p.set('until', String(until));
+    return p;
+  }
+  function renderMemoryUserOptions(mem) {
+    const current = mem.user || '';
+    let opts = '';
+    if (!mem.group) opts += '<option value="">先选会话再筛成员</option>';
+    else if (mem.usersLoading) opts += '<option value="">正在读取成员…</option>';
+    else if (!(mem.users || []).length) opts += '<option value="">该会话暂无成员记录</option>';
+    else opts += '<option value="">全部成员</option>';
+    if (mem.group && !mem.usersLoading) {
+      opts += (mem.users || []).map((u) => {
+        const name = (u.name || '').trim() || ('用户 ' + u.user_id);
+        return '<option value="' + esc(u.user_id) + '"' + (current === u.user_id ? ' selected' : '') + '>' + esc(name) + '（' + esc(u.count) + '）</option>';
+      }).join('');
+    }
+    return opts;
+  }
+  function renderMemory() {
+    const mem = store.mem;
+    const groupsLoaded = mem.groups !== null;
+    const groupOpts = (groupsLoaded
+      ? '<option value="">全部会话</option>' + (mem.groups || []).map((g) => {
+          const label = memoryGroupLabel(g) + '（' + memFmtInt(g.count) + ' 条）';
+          return '<option value="' + esc(g.channel_id) + '"' + (mem.group === g.channel_id ? ' selected' : '') + '>' + esc(label) + '</option>';
+        }).join('')
+      : '<option value="">正在读取会话…</option>');
+    const kinds = [['all', '全部类型'], ['text', '纯文字'], ['image', '带图片'], ['voice', '带语音'], ['video', '带视频'], ['reply', '带回复'], ['mention', '带 @']];
+    const ranges = [['all', '不限时间'], ['7', '近 7 天'], ['30', '近 30 天'], ['365', '近一年'], ['custom', '自定义日期']];
+    const kindOpts = kinds.map(([v, l]) => '<option value="' + v + '"' + (mem.kind === v ? ' selected' : '') + '>' + l + '</option>').join('');
+    const rangeOpts = ranges.map(([v, l]) => '<option value="' + v + '"' + (mem.range === v ? ' selected' : '') + '>' + l + '</option>').join('');
+    const hasFilters = memoryHasFilters(mem);
+    const customHidden = mem.range !== 'custom';
+    return '<div class="page mem-page">' +
+      '<div class="card mem-search-card">' +
+        '<label class="mem-search-field" for="mem-q">' +
+          '<span class="mem-search-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>' +
+          '<input id="mem-q" type="search" class="mem-input" placeholder="搜聊天记录：关键词、句子或名字…" autocomplete="off" enterkeyhint="search" aria-label="搜索聊天记录" value="' + esc(mem.q) + '">' +
+          '<button type="button" id="mem-clear" class="mem-clear" data-action="mem-clear" aria-label="清空搜索词" ' + (mem.q ? '' : 'hidden') + '><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>' +
+        '</label>' +
+        '<div class="mem-filter-grid">' +
+          '<label class="mem-filter"><span>会话</span><select id="mem-group" class="mem-select" aria-label="按会话筛选" ' + (groupsLoaded ? '' : 'disabled') + '>' + groupOpts + '</select></label>' +
+          '<label class="mem-filter"><span>成员</span><select id="mem-user" class="mem-select" aria-label="按成员筛选" ' + (mem.group ? '' : 'disabled') + '>' + renderMemoryUserOptions(mem) + '</select></label>' +
+          '<label class="mem-filter"><span>类型</span><select id="mem-kind" class="mem-select" aria-label="按消息类型筛选">' + kindOpts + '</select></label>' +
+          '<label class="mem-filter"><span>时间</span><select id="mem-range" class="mem-select" aria-label="按时间范围筛选">' + rangeOpts + '</select></label>' +
+        '</div>' +
+        '<div class="mem-filter-grid mem-custom-dates" ' + (customHidden ? 'hidden' : '') + '>' +
+          '<label class="mem-filter"><span>开始日期</span><input id="mem-since" type="date" class="mem-select" aria-label="开始日期" value="' + esc(mem.sinceDay) + '"></label>' +
+          '<label class="mem-filter"><span>结束日期（含当天）</span><input id="mem-until" type="date" class="mem-select" aria-label="结束日期" value="' + esc(mem.untilDay) + '"></label>' +
+        '</div>' +
+        '<div class="mem-filter-active" ' + (hasFilters ? '' : 'hidden') + '><span>' + esc(memoryFilterSummary(mem)) + '</span><button type="button" class="mem-clear-link" data-action="mem-clear-filters">清除筛选</button></div>' +
+        (mem.facetsError ? '<p class="mem-inline-err" role="status">筛选列表读取失败：' + esc(mem.facetsError) + '（仍可直接搜索）</p>' : '') +
+      '</div>' +
+      '<div id="mem-results" class="mem-results" aria-live="polite">' + renderMemoryResults() + '</div>' +
+    '</div>';
+  }
+  function memoryFlagsHtml(r) {
+    const bits = [];
+    bits.push('<span class="chip outline">' + esc(platformName(r.platform)) + '</span>');
+    const f = Number(r.flags || 0);
+    if (f & 1) bits.push('<span class="chip">图片' + (Number(r.image_count || 0) > 1 ? ' ×' + Number(r.image_count) : '') + '</span>');
+    if (f & 16) bits.push('<span class="chip">动图</span>');
+    if (f & 4) bits.push('<span class="chip">语音</span>');
+    if (f & 8) bits.push('<span class="chip">视频</span>');
+    if (f & 32) bits.push('<span class="chip">表情</span>');
+    if (f & 2) bits.push('<span class="chip">回复</span>');
+    if (f & 64) bits.push('<span class="chip">@</span>');
+    return bits.join('');
+  }
+  function memorySnippetHtml(r) {
+    const pieces = Array.isArray(r.snippet) ? r.snippet : [];
+    if (!pieces.length) return esc(r.text || '');
+    return pieces.map((p) => {
+      if (!p) return '';
+      const txt = esc(p.text || '');
+      return p.hit ? '<mark class="mem-hit">' + txt + '</mark>' : txt;
+    }).join('');
+  }
+  function renderMemoryContext(anchor, data) {
+    const msgs = data.messages || [];
+    const rows = msgs.map((m) => {
+      let text = String(m.text || '').trim();
+      if (!text) {
+        const f = Number(m.flags || 0);
+        if (f & 1) text = '[图片' + (Number(m.image_count || 0) > 1 ? ' ×' + Number(m.image_count) : '') + ']';
+        else if (f & 4) text = '[语音]';
+        else if (f & 8) text = '[视频]';
+        else text = '[非文字消息]';
+      }
+      return '<div class="mem-ctx-row' + (m.hit ? ' hit' : '') + '"><span class="mem-ctx-time">' + esc(memoryClock(m.ts)) + '</span><span class="mem-ctx-who">' + esc(memorySender(m)) + '</span><span class="mem-ctx-text">' + esc(text) + '</span></div>';
+    }).join('');
+    return '<div class="mem-ctx"><div class="mem-ctx-head"><span>当时的上下文 · ' + msgs.length + ' 条</span><button type="button" class="mem-ctx-close" data-action="mem-toggle" data-id="' + esc(anchor.id) + '">收起</button></div><div class="mem-ctx-rows">' + rows + '</div></div>';
+  }
+  function renderMemoryHit(r, idx, mem) {
+    const id = String(r.id);
+    const open = mem.expanded === id;
+    const sender = memorySender(r);
+    const source = memorySourceLabel(r);
+    let ctx = '';
+    if (open) {
+      const data = mem.contexts[id];
+      if (mem.contextLoading === id || !data) ctx = '<div class="mem-ctx"><div class="mem-ctx-loading">正在翻阅上下文…</div></div>';
+      else if (data.__error) ctx = '<div class="mem-ctx"><div class="mem-ctx-error">读取上下文失败：' + esc(data.__error) + ' <button type="button" class="mini-btn" data-action="mem-retry-ctx" data-id="' + esc(id) + '">重试</button></div></div>';
+      else ctx = renderMemoryContext(r, data);
+    }
+    return '<article class="mem-card' + (open ? ' open' : '') + (mem.activeIdx === idx ? ' active' : '') + '" role="listitem" data-mem-idx="' + idx + '">' +
+      '<button type="button" class="mem-open" data-action="mem-toggle" data-id="' + esc(id) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+        '<span class="mem-head">' + memoryAvatar(sender, r.user_id || id) +
+          '<span class="mem-who"><b class="mem-name">' + esc(sender) + '</b><span class="mem-source">' + esc(source) + '</span></span>' +
+          '<span class="mem-time">' + esc(memoryTime(r.ts)) + '</span>' +
+        '</span>' +
+        '<span class="mem-snippet">' + memorySnippetHtml(r) + '</span>' +
+        '<span class="mem-meta">' + memoryFlagsHtml(r) + '</span>' +
+      '</button>' + ctx + '</article>';
+  }
+  function renderMemoryResults() {
+    const mem = store.mem;
+    const idx = mem.index || {};
+    const html = [];
+    const pending = Number(idx.pending_estimate || 0);
+    if (idx.building || pending > 0) {
+      const total = Math.max(1, Number(idx.source_max_id || 0));
+      const pct = Math.min(100, Math.max(0, Math.round(Number(idx.high_water || 0) / total * 100)));
+      html.push('<div class="card mem-building" role="status"><div class="mem-building-head"><b>正在整理记忆索引</b><span>' + pct + '%</span></div><div class="mem-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div><p class="hint">已整理 ' + memFmtInt(idx.indexed_rows) + ' 条，共约 ' + memFmtInt(idx.source_max_id) + ' 条；后台进行，不影响聊天。整理期间可先搜索已覆盖的部分，完成后会自动刷新结果。</p></div>');
+    }
+    if (!mem.q.trim()) {
+      const totalIndexed = Number(idx.indexed_rows || 0);
+      const groupCount = (mem.groups || []).length;
+      html.push('<div class="card mem-welcome"><div class="mem-welcome-mark" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></div>' +
+        '<div class="mem-welcome-text"><h2>搜搜聊过的内容</h2><p>在全部会话的历史消息里按相关度查找，支持关键词、整句、成员与图片/语音/回复筛选；点开任意一条可以展开当时的上下文。</p>' +
+        '<div class="mem-welcome-meta">' +
+          (totalIndexed ? '<span class="chip ok">已索引 ' + memFmtInt(totalIndexed) + ' 条消息</span>' : '<span class="chip outline">' + (Number(idx.source_max_id || 0) > 0 ? '索引还没建立' : '还没有可搜索的消息') + '</span>') +
+          (groupCount ? '<span class="chip">覆盖 ' + groupCount + ' 个会话</span>' : '') +
+          (idx.updated_at ? '<span class="chip outline">更新于 ' + esc(memoryTime(idx.updated_at)) + '</span>' : '') +
+          (idx.size_bytes ? '<span class="chip outline">索引 ' + fmtSize(idx.size_bytes) + '</span>' : '') +
+        '</div>' +
+        '<p class="mem-shortcut-hint">输入任意关键词开始搜索；按 <kbd>/</kbd> 聚焦搜索框，<kbd>↑</kbd> <kbd>↓</kbd> 选择结果，<kbd>Enter</kbd> 展开上下文，<kbd>Esc</kbd> 收起。</p></div></div>');
+      return html.join('');
+    }
+    if (mem.facetsError) html.push('<p class="mem-inline-err">筛选列表读取失败：' + esc(mem.facetsError) + '</p>');
+    if (mem.loading && !mem.results) {
+      html.push('<div class="mem-summary" role="status"><span>正在搜索…</span></div><div class="mem-skeletons" aria-hidden="true"><div class="skeleton mem-skeleton"></div><div class="skeleton mem-skeleton"></div><div class="skeleton mem-skeleton"></div></div>');
+      return html.join('');
+    }
+    if (mem.error) {
+      html.push('<div class="card mem-error" role="alert"><b>搜索暂时失败</b><p>' + esc(mem.error) + '</p><div class="card-actions"><button type="button" class="mini-btn primary" data-action="mem-retry">重试</button></div></div>');
+      return html.join('');
+    }
+    const rows = mem.results || [];
+    const summary = [];
+    summary.push('显示 ' + memFmtInt(rows.length) + ' 条' + (mem.hasMore ? '（还有更多）' : ''));
+    if (typeof mem.elapsed === 'number') summary.push(mem.elapsed + ' ms');
+    if (mem.relaxed) summary.push('未找到同时包含全部词的消息，已放宽为任一匹配');
+    html.push('<div class="mem-summary" role="status"><span>' + esc(summary.join(' · ')) + '</span>' + (mem.loading ? '<span class="mem-searching" aria-label="搜索中"><span class="spinner mem-spinner"></span></span>' : '') + '</div>');
+    if (!rows.length) {
+      const emptyTitle = mem.termsEmpty ? ('「' + esc(mem.lastQuery || mem.q.trim()) + '」都是常见虚词') : ('没有找到包含「' + esc(mem.lastQuery || mem.q.trim()) + '」的消息');
+      const emptyHint = mem.termsEmpty ? '换一个更有意义的词试试，比如一个名词、名字或半句话。' : '可以换个更短的关键词或减少筛选条件再试；消息正文、运行时错误与系统回复也会被检索。';
+      html.push('<div class="card mem-empty"><b>' + emptyTitle + '</b><p>' + emptyHint + '</p><div class="card-actions">' +
+        (memoryHasFilters(mem) ? '<button type="button" class="mini-btn primary" data-action="mem-clear-filters">清除筛选</button>' : '') +
+        '<button type="button" class="mini-btn" data-action="mem-clear">清空搜索词</button></div></div>');
+    } else {
+      html.push('<div class="mem-list" role="list"' + (mem.loading ? ' aria-busy="true"' : '') + '>' + rows.map((r, i) => renderMemoryHit(r, i, mem)).join('') + '</div>');
+      if (mem.hasMore || mem.loadingMore) {
+        html.push('<div class="mem-more"><button type="button" class="tonal-btn outline" data-action="mem-more" ' + (mem.loadingMore ? 'disabled' : '') + '>' + (mem.loadingMore ? '正在读取…' : '加载更多') + '</button></div>');
+      }
+    }
+    return html.join('');
+  }
+  function updateMemoryResults() {
+    const box = document.getElementById('mem-results');
+    if (!box) return;
+    box.innerHTML = renderMemoryResults();
+    const activeInput = document.activeElement;
+    if (store.tab === 'memory' && (!activeInput || activeInput.id === 'mem-q' || activeInput === document.body)) {
+      /* 输入期间不动焦点与滚动，仅替换结果区 */
+    }
+  }
+  function memoryScheduleSearch(immediate = false) {
+    const mem = store.mem;
+    const btn = document.getElementById('mem-clear');
+    if (btn) btn.hidden = !mem.q;
+    clearTimeout(mem.searchTimer);
+    if (!mem.q.trim()) {
+      mem.searchTimer = setTimeout(() => { mem.searchTimer = null; memoryFetchSearch(0, false); }, 0);
+      return;
+    }
+    mem.searchTimer = setTimeout(() => { mem.searchTimer = null; memoryFetchSearch(0, false); }, immediate ? 0 : 160);
+  }
+  async function memoryFetchSearch(offset, append) {
+    const mem = store.mem;
+    const q = mem.q.trim();
+    if (!q) {
+      mem.seq += 1;
+      mem.results = null; mem.error = ''; mem.loading = false; mem.loadingMore = false; mem.expanded = null; mem.activeIdx = -1; mem.lastQuery = ''; mem.termsEmpty = false;
+      updateMemoryResults();
+      return;
+    }
+    const seq = ++mem.seq;
+    if (append) mem.loadingMore = true; else { mem.loading = true; mem.loadingMore = false; mem.error = ''; mem.expanded = null; mem.activeIdx = -1; mem.contexts = {}; }
+    updateMemoryResults();
+    const p = memoryFilterParams(mem);
+    p.set('limit', '20');
+    p.set('offset', String(offset));
+    try {
+      const res = await api('/api/search?' + p.toString());
+      if (seq !== mem.seq) return;
+      if (append && Array.isArray(mem.results)) mem.results = mem.results.concat(res.results || []);
+      else mem.results = res.results || [];
+      mem.hasMore = !!res.has_more;
+      mem.relaxed = !!res.relaxed;
+      mem.elapsed = Number(res.elapsed_ms || 0);
+      mem.index = res.index || mem.index;
+      mem.lastQuery = res.query || q;
+      mem.termsEmpty = Array.isArray(res.terms) && res.terms.length === 0 && !!q;
+      mem.loading = false; mem.loadingMore = false; mem.error = '';
+      updateMemoryResults();
+      memoryPollIndex();
+    } catch (e) {
+      if (seq !== mem.seq) return;
+      mem.loading = false; mem.loadingMore = false;
+      mem.error = (e && e.message) || String(e);
+      updateMemoryResults();
+    }
+  }
+  function memoryLoadMore() {
+    const mem = store.mem;
+    if (mem.loadingMore || mem.loading || !mem.hasMore) return;
+    memoryFetchSearch((mem.results || []).length, true);
+  }
+  function memoryRefocus(id) {
+    const el = document.querySelector('.mem-open[data-id="' + String(id).replace(/"/g, '\\"') + '"]');
+    if (el) { try { el.focus({ preventScroll: true }); } catch {} }
+  }
+  async function memoryToggleContext(id) {
+    const mem = store.mem;
+    const key = String(id);
+    if (mem.expanded === key) { mem.expanded = null; updateMemoryResults(); return; }
+    mem.expanded = key;
+    if (!mem.contexts[key]) {
+      mem.contextLoading = key;
+      updateMemoryResults();
+      try {
+        mem.contexts[key] = await api('/api/search/context?id=' + encodeURIComponent(key) + '&before=12&after=12');
+      } catch (e) {
+        mem.contexts[key] = { __error: (e && e.message) || String(e) };
+      }
+      if (mem.contextLoading === key) mem.contextLoading = '';
+    }
+    updateMemoryResults();
+    if (mem.expanded === key) memoryRefocus(key);
+  }
+  function memoryRetryContext(id) {
+    const mem = store.mem;
+    delete mem.contexts[String(id)];
+    mem.contextLoading = '';
+    memoryToggleContext(id);
+  }
+  function memoryClearQuery() {
+    const mem = store.mem;
+    mem.q = ''; mem.seq += 1; clearTimeout(mem.searchTimer); mem.searchTimer = null;
+    mem.results = null; mem.error = ''; mem.loading = false; mem.loadingMore = false; mem.expanded = null; mem.activeIdx = -1; mem.lastQuery = ''; mem.termsEmpty = false;
+    const inp = document.getElementById('mem-q'); if (inp) { inp.value = ''; try { inp.focus({ preventScroll: true }); } catch {} }
+    const btn = document.getElementById('mem-clear'); if (btn) btn.hidden = true;
+    updateMemoryResults();
+  }
+  async function loadMemory(force = false) {
+    const mem = store.mem;
+    if (force || mem.groups === null) {
+      try {
+        const [facets, status] = await Promise.all([api('/api/search/facets'), api('/api/search/status')]);
+        mem.groups = facets.groups || [];
+        mem.index = facets.index || status.index || mem.index;
+        mem.facetsError = '';
+      } catch (e) {
+        if (mem.groups === null) mem.groups = [];
+        mem.facetsError = (e && e.message) || String(e);
+      }
+    }
+    if (store.tab === 'memory') render(true);
+    if (mem.q.trim() && (force || mem.results === null)) memoryFetchSearch(0, false);
+    memoryPollIndex();
+  }
+  function memoryPollIndex() {
+    const mem = store.mem;
+    if (mem.pollTimer) { clearTimeout(mem.pollTimer); mem.pollTimer = null; }
+    const idx = mem.index || {};
+    const needs = !!(idx.building || Number(idx.pending_estimate || 0) > 0 || (Number(idx.indexed_rows || 0) === 0 && Number(idx.source_max_id || 0) > 0));
+    if (!needs || store.tab !== 'memory') return;
+    mem.pollTimer = setTimeout(async () => {
+      mem.pollTimer = null;
+      if (store.tab !== 'memory') return;
+      const wasBuilding = !!(mem.index && (mem.index.building || Number(mem.index.pending_estimate || 0) > 0));
+      try {
+        const r = await api('/api/search/status');
+        mem.index = r.index || mem.index;
+        if (store.tab === 'memory') updateMemoryResults();
+      } catch {}
+      const now = mem.index || {};
+      const still = !!(now.building || Number(now.pending_estimate || 0) > 0);
+      if (wasBuilding && !still && mem.q.trim() && mem.results !== null) {
+        memoryFetchSearch(0, false);
+        return;
+      }
+      memoryPollIndex();
+    }, 1800);
+  }
+  function memorySetGroup(value) {
+    const mem = store.mem;
+    const val = value || '';
+    if (mem.group === val) return;
+    mem.group = val; mem.user = ''; mem.users = []; mem.results = null; mem.expanded = null; mem.error = ''; mem.activeIdx = -1; mem.contexts = {};
+    mem.seq += 1;
+    mem.usersLoading = !!val;
+    mem.loading = !!mem.q.trim(); mem.loadingMore = false;
+    if (store.tab === 'memory') render(true);
+    if (val) {
+      api('/api/search/facets?channel_id=' + encodeURIComponent(val)).then((f) => {
+        if (mem.group !== val) return;
+        mem.users = f.users || [];
+        mem.usersLoading = false;
+        mem.index = f.index || mem.index;
+        if (store.tab === 'memory') render(true);
+      }).catch(() => {
+        if (mem.group !== val) return;
+        mem.users = []; mem.usersLoading = false;
+        if (store.tab === 'memory') render(true);
+      });
+    }
+    if (mem.q.trim()) memoryFetchSearch(0, false);
+  }
+  function memoryClearFilters() {
+    const mem = store.mem;
+    mem.group = ''; mem.user = ''; mem.users = []; mem.kind = 'all'; mem.range = 'all'; mem.sinceDay = ''; mem.untilDay = '';
+    mem.results = null; mem.expanded = null; mem.error = ''; mem.activeIdx = -1; mem.contexts = {}; mem.seq += 1; mem.loading = !!mem.q.trim(); mem.loadingMore = false;
+    if (store.tab === 'memory') render(true);
+    if (mem.q.trim()) memoryFetchSearch(0, false);
+  }
+  function syncMemoryFilters() {
+    const mem = store.mem;
+    const box = document.querySelector('.mem-filter-active');
+    if (box) {
+      const has = memoryHasFilters(mem);
+      box.hidden = !has;
+      box.innerHTML = '<span>' + esc(memoryFilterSummary(mem)) + '</span><button type="button" class="mem-clear-link" data-action="mem-clear-filters">清除筛选</button>';
+    }
+    const custom = document.querySelector('.mem-custom-dates');
+    if (custom) custom.hidden = mem.range !== 'custom';
+  }
+  function memoryFilterChanged(reRender) {
+    const mem = store.mem;
+    mem.results = null; mem.expanded = null; mem.error = ''; mem.activeIdx = -1; mem.contexts = {};
+    mem.loading = !!mem.q.trim(); mem.loadingMore = false;
+    if (reRender && store.tab === 'memory') render(true);
+    else if (store.tab === 'memory') syncMemoryFilters();
+    if (mem.q.trim()) memoryFetchSearch(0, false);
+  }
+  function memoryMoveActive(delta) {
+    const mem = store.mem;
+    const rows = mem.results || [];
+    if (!rows.length) return;
+    let next = mem.activeIdx;
+    if (next < 0) next = delta > 0 ? 0 : rows.length - 1;
+    else next = Math.max(0, Math.min(rows.length - 1, next + delta));
+    mem.activeIdx = next;
+    document.querySelectorAll('#mem-results .mem-card').forEach((el, i) => {
+      const on = i === next;
+      el.classList.toggle('active', on);
+      const btn = el.querySelector('.mem-open');
+      if (btn) { if (on) btn.setAttribute('aria-current', 'true'); else btn.removeAttribute('aria-current'); }
+    });
+    const card = document.querySelector('#mem-results .mem-card[data-mem-idx="' + next + '"]');
+    if (card) { try { card.scrollIntoView({ block: 'nearest' }); } catch {} }
+  }
+  document.addEventListener('input', (e) => {
+    if (!e.target || e.target.id !== 'mem-q') return;
+    store.mem.q = e.target.value || '';
+    memoryScheduleSearch(false);
+  });
+  document.addEventListener('change', (e) => {
+    const el = e.target; if (!el || !el.id) return;
+    const mem = store.mem;
+    if (el.id === 'mem-group') memorySetGroup(el.value);
+    else if (el.id === 'mem-user') { mem.user = el.value || ''; memoryFilterChanged(false); }
+    else if (el.id === 'mem-kind') { mem.kind = el.value || 'all'; memoryFilterChanged(false); }
+    else if (el.id === 'mem-range') { mem.range = el.value || 'all'; if (mem.range !== 'custom') { mem.sinceDay = ''; mem.untilDay = ''; } memoryFilterChanged(true); }
+    else if (el.id === 'mem-since') { mem.sinceDay = el.value || ''; memoryFilterChanged(false); }
+    else if (el.id === 'mem-until') { mem.untilDay = el.value || ''; memoryFilterChanged(false); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (store.tab !== 'memory' || store.sheet || store.confirmResolver || store.drawerOpen) return;
+    const target = e.target;
+    const isInput = target && target.id === 'mem-q';
+    if (e.key === '/' && !isInput && !(target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || ''))) {
+      const inp = document.getElementById('mem-q');
+      if (inp) { e.preventDefault(); inp.focus({ preventScroll: true }); try { inp.select(); } catch {} }
+      return;
+    }
+    if (isInput) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); memoryMoveActive(1); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); memoryMoveActive(-1); return; }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (store.mem.searchTimer) { clearTimeout(store.mem.searchTimer); store.mem.searchTimer = null; memoryFetchSearch(0, false); return; }
+        const row = (store.mem.results || [])[store.mem.activeIdx];
+        if (row) memoryToggleContext(row.id);
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (store.mem.q) { e.preventDefault(); memoryClearQuery(); }
+        else { e.preventDefault(); target.blur(); }
+        return;
+      }
+    }
+    if (e.key === 'Escape' && store.mem.expanded) { e.preventDefault(); store.mem.expanded = null; updateMemoryResults(); return; }
+    const card = target && target.closest && target.closest('.mem-card');
+    if (card && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      const cards = Array.from(document.querySelectorAll('#mem-results .mem-card'));
+      const idx = cards.indexOf(card);
+      const next = cards[Math.max(0, Math.min(cards.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)))];
+      if (next) { store.mem.activeIdx = Array.from(document.querySelectorAll('#mem-results .mem-card')).indexOf(next); const b = next.querySelector('.mem-open'); if (b) b.focus({ preventScroll: true }); }
+    }
+  });
+
   /* ==================== 统一设置 / 配置中心 / 日志 / 审计 / 迁移 / 备份 ==================== */
   function settingsDirty() { return !!store.settingsForm && JSON.stringify(store.settingsForm) !== store.settingsInitial; }
   function buildSettingsForm() {
@@ -1355,7 +1996,7 @@
     }
     if (tab === 'recovery') {
       const doc = store.doctor || d.doctor || {};
-      const sig = ['recovery', d.host.version, doc.ok, doc.platform || {}, (d.satori && d.satori.connections) || [], (d.workers || []).map((w) => [w.feature, w.version, w.pid, w.alive, w.inflight]), d.worker_errors || [], store.receipts, store.failedReceipts, store.failedDismissed, store.receiptsError, store.failedError, store.tasksError, store.tasks, store.lastReconcile, d.receipts_summary];
+      const sig = ['recovery', d.host.version, doc.ok, doc.platform || {}, (d.satori && d.satori.connections) || [], (d.workers || []).map((w) => [w.feature, w.version, w.pid, w.alive, w.inflight]), d.worker_errors || [], store.receipts, store.failedReceipts, store.failedDismissed, store.failFilter, store.receiptsError, store.failedError, store.tasksError, store.tasks, store.lastReconcile, d.receipts_summary];
       return JSON.stringify(sig);
     }
     if (tab === 'config') {
@@ -1418,6 +2059,7 @@
     try {
       if (tab === 'recovery') { await loadRecoveryData(); if (store.tab === tab) render(true); }
       else if (tab === 'jobs') { await loadJobsData(); if (store.tab === tab) render(true); }
+      else if (tab === 'memory') await loadMemory(false);
       else if (tab === 'settings') await loadSettings();
       else if (tab === 'logs') { await loadLogs(); if (store.logFollow) openLogStream(); }
       else if (tab === 'audit') await loadAudit();
@@ -1442,7 +2084,7 @@
       if (active.id) focusSel = '#' + CSS.escape(active.id);
       else if (active.dataset && active.dataset.action && active.dataset.id) focusSel = '[data-action="' + active.dataset.action + '"][data-id="' + CSS.escape(active.dataset.id) + '"]';
     }
-    const html = store.tab === 'installed' ? renderInstalled() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
+    const html = store.tab === 'installed' ? renderInstalled() : store.tab === 'memory' ? renderMemory() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
     content.classList.remove('quiet');
     content.innerHTML = html;
     const pageEl = content.querySelector('.page');
@@ -1454,7 +2096,7 @@
     renderDrawerFoot();
     if (store.tab === 'recovery') updateVolatile();
     const searchRow = document.querySelector('.search-row');
-    if (searchRow) searchRow.hidden = ['settings', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai'].includes(store.tab);
+    if (searchRow) searchRow.hidden = ['settings', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai', 'memory'].includes(store.tab);
     const searchInput = $('#search');
     if (searchInput) {
       const ph = store.tab === 'config' ? '搜索插件、配置键或说明' : '搜索功能、指令、关键词';
@@ -1465,7 +2107,7 @@
     return true;
   }
   function renderIfChanged() {
-    if (['settings', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai'].includes(store.tab)) return false;
+    if (['settings', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai', 'memory'].includes(store.tab)) return false;
     return render(false);
   }
 
@@ -2060,7 +2702,18 @@
         const idx = Number(el.dataset.idx); if (!store.settingsForm || !store.settingsForm.bots[idx]) return;
         if (!(await confirmDialog({ title: '移除账号？', body: '将移除账号 ' + store.settingsForm.bots[idx].id + '，保存设置后该连接会断开。', confirmLabel: '移除', danger: true }))) return;
         store.settingsForm.bots.splice(idx, 1); render(true);
-      } else if (action === 'go-backups') { await enterTab('backups'); }
+      }       else if (action === 'go-backups') { await enterTab('backups'); }
+      else if (action === 'mem-toggle') { await memoryToggleContext(el.dataset.id); }
+      else if (action === 'mem-more') { memoryLoadMore(); }
+      else if (action === 'mem-clear') { memoryClearQuery(); }
+      else if (action === 'mem-clear-filters') { memoryClearFilters(); }
+      else if (action === 'mem-retry-ctx') { memoryRetryContext(el.dataset.id); }
+      else if (action === 'mem-retry') { if (store.mem.facetsError) await loadMemory(true); else memoryFetchSearch(0, false); }
+      else if (action === 'go-failed') { await enterTab('recovery'); setTimeout(() => scrollToRecoverySection('#failed-section'), 80); }
+      else if (action === 'go-unresolved') { await enterTab('recovery'); setTimeout(() => scrollToRecoverySection('#unresolved-section'), 80); }
+      else if (action === 'scroll-failed') { scrollToRecoverySection('#failed-section'); }
+      else if (action === 'scroll-unresolved') { scrollToRecoverySection('#unresolved-section'); }
+      else if (action === 'failed-filter') { store.failFilter = el.dataset.key || 'all'; render(true); }
       else if (action === 'go-migrate') { await enterTab('migrate'); }
       else if (action === 'go-logs') { await enterTab('logs'); }
       else if (action === 'go-settings') { await enterTab('settings'); }
@@ -5490,6 +6143,7 @@
     try {
       if (tab === 'recovery') { await loadRecoveryData(); if (store.tab === tab) render(true); }
       else if (tab === 'jobs') { await loadJobsData(); if (store.tab === tab) render(true); }
+      else if (tab === 'memory') await loadMemory(false);
       else if (tab === 'settings') await loadSettings();
       else if (tab === 'logs') { await loadLogs(); if (store.logFollow) openLogStream(); }
       else if (tab === 'audit') await loadAudit();

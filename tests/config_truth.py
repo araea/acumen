@@ -287,16 +287,16 @@ def run_cli(args):
 def check_manifests():
     oai = json.loads((ROOT / 'crates/plugins/oai/manifest.json').read_text(encoding='utf-8'))
     amb = json.loads((ROOT / 'crates/plugins/ambient/manifest.json').read_text(encoding='utf-8'))
-    ok('manifest.versions_and_protocol', oai['version'] == '1.7.0' and amb['version'] == '1.5.0' and oai['version_epoch'] == 1 and amb['version_epoch'] == 1 and oai['protocol'] == {'min': 2, 'max': 2} and amb['protocol'] == {'min': 2, 'max': 2}, (oai['version'], amb['version']))
+    ok('manifest.versions_and_protocol', oai['version'] == '1.8.0' and amb['version'] == '1.6.0' and oai['version_epoch'] == 1 and amb['version_epoch'] == 1 and oai['protocol'] == {'min': 2, 'max': 2} and amb['protocol'] == {'min': 2, 'max': 2}, (oai['version'], amb['version']))
     okeys = [f['key'] for f in oai['config']]
     akeys = [f['key'] for f in amb['config']]
     ok('oai.dead_keys_removed', 'media' not in okeys and not any(k.startswith('media.') or k.startswith('chat_max_') for k in okeys) and all(k in okeys for k in ['chat', 'model_filter', 'request_stall_seconds', 'request_timeout_seconds', 'image_models', 'music_models', 'video_models', 'vision_enabled', 'vision_daily_limit', 'vision_ttl_hours', 'vision_model']), okeys)
     missing_dead = [k for k in AMBIENT_DEAD_KEYS if k in akeys]
     must_keep = ['enabled', 'groups', 'private', 'private_users', 'talk', 'reply_model', 'gate_model', 'gate_fast', 'score_threshold', 'context_turns', 'cooldown_seconds', 'max_per_hour', 'thinking', 'temperature', 'gate_persona', 'aliases', 'preferred_name', 'summon_command', 'memory_enabled', 'mood_enabled', 'world', 'peak', 'learning', 'management_auto', 'management_groups', 'management_excluded', 'management_daily', 'reflect_enabled', 'reflect_interval_minutes', 'reflect_min_fresh', 'sticker_max', 'scan_enabled', 'scan_interval_seconds', 'management_actions', 'life_enabled']
     missing_keep = [k for k in must_keep if k not in akeys]
-    added_wired = ['images_enabled', 'image_limit', 'tools_enabled', 'tool_steps', 'tool_action_budget', 'quote_probability', 'assist_questions', 'assist_newcomers', 'newcomer_within_seconds', 'adaptive_enabled', 'adaptive_relax', 'burst_ahead', 'burst_window_seconds', 'burst_delay_seconds', 'daily_budget', 'budget_breakthrough', 'cooldown_escalation', 'identity_enabled', 'voice_samples', 'observations_limit', 'members_enabled', 'member_limit', 'member_refresh_hours']
+    added_wired = ['images_enabled', 'image_limit', 'tools_enabled', 'tool_steps', 'tool_action_budget', 'quote_probability', 'assist_questions', 'assist_newcomers', 'newcomer_within_seconds', 'adaptive_enabled', 'adaptive_relax', 'burst_ahead', 'burst_window_seconds', 'burst_delay_seconds', 'daily_budget', 'budget_breakthrough', 'cooldown_escalation', 'identity_enabled', 'voice_samples', 'observations_limit', 'members_enabled', 'member_limit', 'member_refresh_hours', 'recall_enabled', 'recall_max', 'recall_older_minutes']
     missing_added = [k for k in added_wired if k not in akeys]
-    ok('ambient.dead_keys_removed_and_wired_kept', len(AMBIENT_DEAD_KEYS) == 52 and not missing_dead and not missing_keep and not missing_added and len(akeys) == 58, {'still_present': missing_dead, 'missing_wired': missing_keep, 'missing_added': missing_added, 'count': len(akeys)})
+    ok('ambient.dead_keys_removed_and_wired_kept', len(AMBIENT_DEAD_KEYS) == 52 and not missing_dead and not missing_keep and not missing_added and len(akeys) == 61, {'still_present': missing_dead, 'missing_wired': missing_keep, 'missing_added': missing_added, 'count': len(akeys)})
 
     problems = []
     for m in (oai, amb):

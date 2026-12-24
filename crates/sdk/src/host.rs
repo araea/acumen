@@ -233,6 +233,10 @@ impl PluginContext {
         self.call("history_query", params).await
     }
 
+    pub async fn history_search(&self, params: Value) -> Result<Value, ProtoError> {
+        self.call("history_search", params).await
+    }
+
     pub async fn matcher_wait(&self, group_id: Option<&str>, user_id: Option<&str>, timeout_ms: u64) -> Result<Option<Value>, ProtoError> {
         let v = self.call_timeout("matcher_wait", json!({ "group_id": group_id, "user_id": user_id, "timeout_ms": timeout_ms }), timeout_ms + 2000).await?;
         Ok(v.get("event").cloned().filter(|x| !x.is_null()))

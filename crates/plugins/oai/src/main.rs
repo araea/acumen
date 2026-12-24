@@ -1638,7 +1638,7 @@ impl Plugin for Oai {
                 }))
             }
             "agent_tools" => {
-                let allowed = ["satori_context","satori_read","satori_history","satori_group","satori_api","satori_action","satori_memo","view_image","acumen_command"];
+                let allowed = ["satori_context","satori_read","satori_history","history_search","satori_group","satori_api","satori_action","satori_memo","view_image","acumen_command"];
                 let tools: Vec<Value> = agent::definitions().into_iter().filter(|d| {
                     let name = d.pointer("/function/name").and_then(Value::as_str).unwrap_or("");
                     allowed.contains(&name)
@@ -1647,7 +1647,7 @@ impl Plugin for Oai {
             }
             "agent_tool" => {
                 let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-                let allowed = ["satori_context","satori_read","satori_history","satori_group","satori_api","satori_action","satori_memo","view_image","acumen_command"];
+                let allowed = ["satori_context","satori_read","satori_history","history_search","satori_group","satori_api","satori_action","satori_memo","view_image","acumen_command"];
                 if !allowed.contains(&name) { return Err(ProtoError::new("permission_denied", format!("ambient 不能使用工具 {name}"))); }
                 let args = params.get("args").cloned().unwrap_or_else(|| json!({}));
                 let cfg = OaiCfg::from_value(&ctx.config());

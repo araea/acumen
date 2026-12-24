@@ -4,10 +4,63 @@
     "rcpt.badge_counts_active": {
       "ok": true,
       "detail": {
-        "badge": "失败 2",
+        "badge": "未送达 2",
         "hidden": false,
+        "tag": "BUTTON",
+        "label": "发送失败 2 条，点击查看原因与处理",
+        "title": "2 条消息发送失败，点开查看原因与处理",
         "toast": "toast"
       }
+    },
+    "rcpt.badge_is_clear_button": {
+      "ok": true,
+      "detail": {
+        "badge": "未送达 2",
+        "hidden": false,
+        "tag": "BUTTON",
+        "label": "发送失败 2 条，点击查看原因与处理",
+        "title": "2 条消息发送失败，点开查看原因与处理",
+        "toast": "toast"
+      }
+    },
+    "rcpt.badge_jumps_to_failures": {
+      "ok": true,
+      "detail": {
+        "top": 78,
+        "inView": true
+      }
+    },
+    "rcpt.human_reasons_explained": {
+      "ok": true,
+      "detail": 2
+    },
+    "rcpt.failure_cards_rich": {
+      "ok": true,
+      "detail": {
+        "cards": 2,
+        "quotes": 2,
+        "tech": 4,
+        "alert": true
+      }
+    },
+    "rcpt.failure_filter_chips": {
+      "ok": true,
+      "detail": [
+        "全部 2",
+        "媒体文件未上传 1",
+        "连接短暂不稳定 1"
+      ]
+    },
+    "rcpt.failure_filter_works": {
+      "ok": true,
+      "detail": {
+        "dismiss": 1,
+        "active": "媒体文件未上传 1"
+      }
+    },
+    "rcpt.failure_filter_restored": {
+      "ok": true,
+      "detail": 2
     },
     "rcpt.recovery_lists_active": {
       "ok": true,
@@ -19,7 +72,7 @@
     "rcpt.dismiss_one": {
       "ok": true,
       "detail": {
-        "badge": "失败 1",
+        "badge": "未送达 1",
         "hidden": false,
         "dismiss": 1
       }

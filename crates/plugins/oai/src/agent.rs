@@ -49,6 +49,8 @@ pub fn definitions() -> Vec<Value> {
             json!({"type":"object","properties":{"message_id":{"type":"string"},"forward":{"type":"boolean"},"reactions":{"type":"boolean"},"save":{"type":"boolean"}},"required":["message_id"]})),
         fn_tool("satori_history", "查本会话的聊天记录（群聊只查本群，私聊只查本对话）：可按 user_id、keyword（空格分隔全部出现）、hours/since/until 过滤，结果从旧到新，total 为命中条数。",
             json!({"type":"object","properties":{"user_id":{"type":"string"},"keyword":{"type":"string"},"since":{"type":"string"},"until":{"type":"string"},"hours":{"type":"integer"},"limit":{"type":"integer"},"before":{"type":"string"},"after":{"type":"string"}}})),
+        fn_tool("history_search", "全文检索本群（或本私聊）的全部历史消息，按相关度返回片段——能翻到很远以前的旧事，不受最近消息窗口限制。适合回忆「以前聊过的某件事/某人说过什么」：query 写关键词或整句；可加用户 user_id、类型 kind（text/image/voice/video/reply/mention）与时间（since/until 支持北京时间 2026-12-01，或 hours=最近多少小时）。搜不到时换个更短的关键词再试。",
+            json!({"type":"object","properties":{"query":{"type":"string"},"user_id":{"type":"string"},"kind":{"type":"string","enum":["text","image","voice","video","reply","mention"]},"since":{"type":"string"},"until":{"type":"string"},"hours":{"type":"integer"},"limit":{"type":"integer"}},"required":["query"]})),
         fn_tool("satori_group", "读本群公开资料（只读）：files 群文件（可给 folder_id 或 keyword）、essences 群精华、bulletins 群公告、honors 群荣誉榜、detail 群资料、members 成员名册、member 单个成员资料、requests 待处理申请。",
             json!({"type":"object","properties":{"what":{"type":"string","enum":["files","essences","bulletins","honors","detail","members","member","requests"]},"folder_id":{"type":"string"},"keyword":{"type":"string"},"user_id":{"type":"string"},"next":{"type":"string"}},"required":["what"]})),
         fn_tool("satori_api", "调用实现端声明的 Satori 方法：action=list 看目录（keyword/kind 过滤）、describe 看参数、call 真正调用（method + params）、fetch 取回 http(s) 资源到工作区。读操作不占动作额度；写/管理动作受权限与范围限制。",
@@ -105,7 +107,7 @@ async fn satori_context(ctx: &PluginContext, job: &JobEnvelope) -> Result<String
         params["channel_id"] = json!(channel_of(job));
         if let Ok(v) = ctx.history_query(params).await { out["recent"] = v.get("messages").cloned().unwrap_or(json!([])); }
     }
-    out["available_tools"] = json!(["satori_read","satori_history","satori_group","satori_api","satori_action","satori_memo","acumen_command","view_image"]);
+    out["available_tools"] = json!(["satori_read","satori_history","history_search","satori_group","satori_api","satori_action","satori_memo","acumen_command","view_image"]);
     Ok(clip(&out.to_string(), 9000))
 }
 
@@ -219,6 +221,47 @@ async fn satori_history(ctx: &PluginContext, job: &JobEnvelope, args: &Value) ->
     }).collect();
     let out = json!({"total": total, "count": text_lines.len(), "messages": all, "transcript": text_lines});
     Ok(clip(&out.to_string(), 12000))
+}
+
+async fn history_search_tool(ctx: &PluginContext, args: &Value) -> Result<String, String> {
+    let query = arg_str(args, "query").trim();
+    if query.is_empty() { return Err("query 不能为空".into()); }
+    let now = chrono::Utc::now().timestamp();
+    let mut params = serde_json::Map::new();
+    params.insert("query".into(), json!(query));
+    params.insert("limit".into(), json!(args.get("limit").and_then(Value::as_u64).unwrap_or(8).clamp(1, 20)));
+    if let Some(uid) = args.get("user_id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { params.insert("user_id".into(), json!(uid.trim())); }
+    if let Some(kind) = args.get("kind").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { params.insert("kind".into(), json!(kind.trim())); }
+    if let Some(g) = args.get("group_id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { params.insert("group_id".into(), json!(g.trim())); }
+    if let Some(c) = args.get("channel_id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { params.insert("channel_id".into(), json!(c.trim())); }
+    let since = args.get("since").and_then(Value::as_str).and_then(parse_time_text)
+        .or_else(|| args.get("hours").and_then(Value::as_u64).map(|h| now - (h.min(24 * 366) as i64) * 3600));
+    if let Some(s) = since { params.insert("since".into(), json!(s)); }
+    if let Some(raw) = args.get("until").and_then(Value::as_str) {
+        if let Some(t) = parse_time_text(raw) { params.insert("until".into(), json!(if !raw.contains(':') { t + 86400 } else { t })); }
+    }
+    let v = ctx.history_search(Value::Object(params)).await.map_err(|e| format!("检索历史失败：{}", e.message))?;
+    let results = v.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
+    let tz = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+    let mut lines = Vec::new();
+    let mut compact = Vec::new();
+    for r in results.iter().take(20) {
+        let ts = r.get("ts").and_then(Value::as_i64).unwrap_or(0);
+        let when = chrono::DateTime::from_timestamp(ts, 0).map(|d| d.with_timezone(&tz).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
+        let sender = r.get("sender").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("未知群友");
+        let uid = r.get("user_id").and_then(Value::as_str).unwrap_or("");
+        let snippet: String = r.get("snippet").and_then(Value::as_array).map(|a| a.iter().filter_map(|p| p.get("text").and_then(Value::as_str)).collect::<String>()).unwrap_or_else(|| r.get("text").and_then(Value::as_str).unwrap_or("").to_string());
+        let snippet: String = snippet.replace('\n', " ").chars().take(160).collect();
+        let source = {
+            let g = r.get("group_name").and_then(Value::as_str).unwrap_or("");
+            let c = r.get("channel_name").and_then(Value::as_str).unwrap_or("");
+            if !g.is_empty() { g.to_string() } else if !c.is_empty() { c.to_string() } else { String::new() }
+        };
+        lines.push(format!("[{when}] {sender}（{uid}）：{snippet}"));
+        compact.push(json!({"id": r.get("id"), "message_id": r.get("message_id"), "ts": ts, "sender": sender, "user_id": uid, "source": source, "snippet": snippet, "text": r.get("text").and_then(Value::as_str).unwrap_or("").chars().take(400).collect::<String>()}));
+    }
+    let out = json!({"query": query, "count": compact.len(), "relaxed": v.get("relaxed"), "transcript": lines, "results": compact});
+    Ok(clip(&out.to_string(), 9000))
 }
 
 async fn satori_group(ctx: &PluginContext, job: &JobEnvelope, args: &Value) -> Result<String, String> {
@@ -759,6 +802,7 @@ pub async fn execute(ctx: &PluginContext, cfg: &OaiCfg, job: &JobEnvelope, name:
         "satori_context" => satori_context(ctx, job).await,
         "satori_read" => satori_read(ctx, job, args, state).await,
         "satori_history" => satori_history(ctx, job, args).await,
+        "history_search" => history_search_tool(ctx, args).await,
         "satori_group" => satori_group(ctx, job, args).await,
         "satori_api" => satori_api_tool(ctx, job, args, state).await,
         "satori_action" => satori_action(ctx, cfg, job, args, state).await,

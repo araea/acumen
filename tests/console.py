@@ -213,14 +213,19 @@ models = ["demo-seed"]
             con = sqlite3.connect(str(db_path))
             now_i = int(time.time())
             for rid in ids:
+                if rid.endswith("a"):
+                    detail, text = 'message.create HTTP 503: {"code":"session_stabilizing","message":"QQ session stabilizing; retry after 19s"}', "刚才那条提醒没有送达"
+                else:
+                    detail, text = 'message.create HTTP 400: {"code":"media_unresolved","message":"remote URLs cannot be fetched: upload the file with upload_media first"}', "一张没有上传成功的配图"
                 con.execute("INSERT OR REPLACE INTO receipts(receipt_id,op_id,idem_key,plugin_id,feature,generation,channel_id,group_id,login_id,platform,self_id,actor,call_chain,status,message_ids,detail,text,reply_to,sent_after_ms,created_at,updated_at,reconcile_attempts,next_reconcile,resolved_at,dismissed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                            (rid, "", "", "echo", "echo", 1, "10001", "10001", "mock", "red", "bot-1", "{}", "[]", "failed", "[]", "invalid channel_id", "hello", "", 0, now_i, now_i, 0, 0, now_i * 1000, 0))
+                            (rid, "", "", "echo", "echo", 1, "10001", "10001", "mock", "red", "bot-1", "{}", "[]", "failed", "[]", detail, text, "", 0, now_i, now_i, 0, 0, now_i * 1000, 0))
             con.commit(); con.close()
         seed_failed(["rc-api-a", "rc-api-b"])
         s0 = state()
         ok("receipts.failed_active_counted", s0["receipts_summary"]["failed"] == 2 and s0["receipts_summary"]["failed_dismissed"] == 0, {k: s0["receipts_summary"][k] for k in ("failed", "failed_dismissed")})
         code, listing = api("/api/receipts?status=failed&limit=10&include_dismissed=1")
         ok("receipts.failed_list_includes_dismissed_flag", code == 200 and len(listing["receipts"]) == 2 and all(r.get("dismissed_at", 0) == 0 for r in listing["receipts"]), listing.get("failed"))
+        ok("receipts.failed_rows_explainable", all(r.get("feature") == "echo" and r.get("text") and "HTTP" in r.get("detail", "") for r in listing["receipts"]), [(r.get("feature"), r.get("text")) for r in listing["receipts"]])
         code, one = api("/api/receipts/rc-api-a/dismiss", {})
         ok("receipts.dismiss_one", code == 200 and one.get("ok") and one["receipt"]["dismissed_at"] > 0, one.get("receipt", {}).get("dismissed_at"))
         s1 = state()

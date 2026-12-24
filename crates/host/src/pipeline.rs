@@ -173,6 +173,7 @@ impl App {
         match result {
             Ok(inserted) => {
                 self.db.exec("COMMIT")?;
+                if inserted { self.search.notify(); }
                 Ok(inserted)
             }
             Err(error) => {

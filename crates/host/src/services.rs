@@ -80,6 +80,7 @@ pub async fn handle_plugin_request(
         "recall_message" => recall_message(app, worker, params).await,
         "group_action" => group_action(app, worker, params).await,
         "history_query" => history_query(app, worker, params),
+        "history_search" => history_search(app, worker, params).await,
         "kv_get" => kv_get(app, worker, params),
         "kv_set" => kv_set(app, worker, params),
         "kv_del" => kv_del(app, worker, params),
@@ -373,6 +374,64 @@ fn history_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<
         })
     }).collect();
     Ok(json!({"messages": messages}))
+}
+
+
+/// 长期记忆全文检索（插件服务）：权限 history_read；作用域强制绑定授权——群聊只能搜本群，
+/// 私聊只能搜本对话，并绑定调用账号 login_id；无范围的 init 授权才允许全局检索。
+async fn history_search(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "history_read")?;
+    let grant = require_grant(app, worker, &params)?;
+    let mut sp = crate::search::SearchParams::from_value(&params);
+    if let Some(group) = grant.group_id.as_deref().filter(|g| !g.is_empty()) {
+        if let Some(req) = sp.group_id.as_deref().filter(|g| !g.is_empty()) {
+            if req != group { return Err(ProtoError::new("cross_scope_denied", "history search outside grant group")); }
+        }
+        if let Some(req_ch) = sp.channel_id.as_deref().filter(|s| !s.is_empty()) {
+            if req_ch != group && req_ch != grant.channel_id {
+                return Err(ProtoError::new("cross_scope_denied", "history search outside grant channel"));
+            }
+        }
+        sp.group_id = Some(group.to_string());
+        sp.channel_id = None;
+    } else {
+        let req_ch = sp.channel_id.clone().filter(|s| !s.is_empty());
+        if let Some(req) = &req_ch {
+            let grant_peer = crate::receipts::strip_private_prefix(&grant.channel_id);
+            let req_peer = crate::receipts::strip_private_prefix(req);
+            let same_conv = req == &grant.channel_id || (!grant.channel_id.is_empty() && req_peer == grant_peer && !req.ends_with("@chatroom") && !grant.channel_id.ends_with("@chatroom"));
+            if !same_conv && !(grant.topic == "init" && grant.channel_id.is_empty()) {
+                return Err(ProtoError::new("cross_scope_denied", "history search outside grant channel"));
+            }
+        }
+        if grant.channel_id.is_empty() {
+            if grant.topic != "init" {
+                return Err(ProtoError::new("bad_params", "history search needs channel context"));
+            }
+            sp.channel_id = req_ch;
+        } else {
+            let mut chans = vec![grant.channel_id.clone()];
+            if grant.channel_id.starts_with("private:") {
+                let bare = crate::receipts::strip_private_prefix(&grant.channel_id).to_string();
+                if !bare.is_empty() && bare != grant.channel_id { chans.push(bare); }
+            }
+            sp.channel_ids = chans;
+            sp.channel_id = None;
+        }
+    }
+    if !grant.login_id.is_empty() {
+        if let Some(req) = sp.login_id.as_deref().filter(|s| !s.is_empty()) {
+            if req != grant.login_id { return Err(ProtoError::new("cross_scope_denied", "history search outside grant login")); }
+        }
+        sp.login_id = Some(grant.login_id.clone());
+    }
+    sp.limit = sp.limit.clamp(1, 50);
+    sp.offset = sp.offset.min(300);
+    let index = app.search.clone();
+    let out = tokio::task::spawn_blocking(move || index.search(&sp)).await
+        .map_err(|e| ProtoError::new("search_failed", format!("search task failed: {e}")))?
+        .map_err(|e| ProtoError::new("bad_params", e))?;
+    Ok(out)
 }
 
 fn kv_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {

@@ -1,0 +1,194 @@
+{
+  "generated_at": 1798136855,
+  "total_seed_rows": 38,
+  "expected_indexed": 37,
+  "results": [
+    {
+      "name": "api.search_requires_auth",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "api.context_requires_auth",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "index.background_ready",
+      "ok": true,
+      "detail": "{'index': {'building': False, 'high_water': 38, 'indexed_rows': 37, 'pending_estimate': 0, 'ready': True, 'schema': '1', 'size_bytes': 53248, 'source_max_id': 38, 'updated_at': 1798136848}, 'ok': True}"
+    },
+    {
+      "name": "index.status_fields",
+      "ok": true,
+      "detail": "{'indexed_rows': 37, 'high_water': 38, 'source_max_id': 38, 'pending_estimate': 0, 'building': False, 'ready': True, 'size_bytes': 53248}"
+    },
+    {
+      "name": "search.cat_first_page",
+      "ok": true,
+      "detail": "{'count': 20, 'has_more': True, 'elapsed_ms': 5, 'terms': ['猫猫']}"
+    },
+    {
+      "name": "search.cat_snippets",
+      "ok": true,
+      "detail": "[{'hit': False, 'text': 'Python memory search benchmark '}, {'hit': True, 'text': '猫猫'}]"
+    },
+    {
+      "name": "search.result_fields",
+      "ok": true,
+      "detail": "{'id': 7, 'sender': '阿伟', 'channel_name': '微信测试群', 'ts': 1798126826, 'flags': 1}"
+    },
+    {
+      "name": "search.and_terms",
+      "ok": true,
+      "detail": "{'count': 1, 'relaxed': False, 'terms': ['知微', '搜索']}"
+    },
+    {
+      "name": "search.and_group_b",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "search.or_relaxed",
+      "ok": true,
+      "detail": "{'count': 29, 'relaxed': True}"
+    },
+    {
+      "name": "search.case_insensitive",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "search.prefix_chinese",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "filter.channel",
+      "ok": true,
+      "detail": "18"
+    },
+    {
+      "name": "filter.user",
+      "ok": true,
+      "detail": "9"
+    },
+    {
+      "name": "filter.kind_image",
+      "ok": true,
+      "detail": "[('wxgrp@chatroom', 2), ('private:3373167460', 1), ('1001', 1)]"
+    },
+    {
+      "name": "filter.kind_voice",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "filter.kind_reply",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "filter.kind_mention",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "filter.platform",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "filter.since_excludes_old",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "filter.date_window_hits",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "filter.until_exclusive",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "search.pagination",
+      "ok": true,
+      "detail": "8"
+    },
+    {
+      "name": "search.empty_result",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "search.bad_kind_rejected",
+      "ok": true,
+      "detail": "400"
+    },
+    {
+      "name": "context.neighbors",
+      "ok": true,
+      "detail": "12"
+    },
+    {
+      "name": "context.includes_image_only",
+      "ok": true,
+      "detail": "[(11, '最古老的猫猫约定', 0), (10, '很久以前聊过的服务器迁移计划', 0), (1, '今天天气真好，知微记忆搜索上线了', 0), (2, '猫猫表情包太可爱了，Sona交流群里发的', 1), (3, '', 1), (4, '明天一起去看猫', 0)]"
+    },
+    {
+      "name": "context.sender_names",
+      "ok": true,
+      "detail": "['小明', '小红', '小明', '小红', '小明', '小明', '小红', '小明', '小红', '小明', '小红', '小明']"
+    },
+    {
+      "name": "facets.groups",
+      "ok": true,
+      "detail": "[{'channel_id': '1001', 'count': 24, 'name': '测试群甲'}, {'channel_id': '1002', 'count': 10, 'name': '测试群乙'}, {'channel_id': 'wxgrp@chatroom', 'count': 2, 'name': '微信测试群'}, {'channel_id': 'private:3373167460', 'count': 1, 'name': ''}]"
+    },
+    {
+      "name": "facets.users_by_channel",
+      "ok": true,
+      "detail": "[{'count': 13, 'name': '小明', 'user_id': 'u1'}, {'count': 11, 'name': '小红', 'user_id': 'u2'}]"
+    },
+    {
+      "name": "facets.users_empty_without_channel",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "search.warm_latency",
+      "ok": true,
+      "detail": "max=4.3ms avg=3.9ms"
+    },
+    {
+      "name": "cli.search_json_filters",
+      "ok": true,
+      "detail": "(0, '')"
+    },
+    {
+      "name": "cli.search_human",
+      "ok": true,
+      "detail": " 1. 12-23 22:37  [测试群甲] 小明: 今天天气真好，知微记忆搜索上线了\n\n显示 1 条 · 486.0 ms · 已索引 37 条\n"
+    },
+    {
+      "name": "cli.index_incremental_noop",
+      "ok": true,
+      "detail": "(0, {'high_water': 38, 'indexed': 0, 'indexed_rows': 37, 'ok': True, 'path': '/data/data/com.termux/files/usr/tmp/ac3-memory-search/root/data/search.db', 'scanned': 0, 'seconds': 0.001, 'size_bytes': 53248, 'updated_at': 1798136848})"
+    },
+    {
+      "name": "ui.memory_e2e",
+      "ok": true,
+      "detail": "{'count': 20, 'failed': [], 'out': 'ear_query\\nPASS mem.custom_dates :: {\"hidden\":false,\"sinceVisible\":true,\"active\":\"清除筛选\",\"font\":16,\"overflow\":0}\\nPASS mem.desktop_density :: {\"overflow\":0,\"cols\":4,\"cards\":20}\\nPASS mem.narrow_360_no_overflow :: {\"overflow\":0,\"cards\":20}\\nPASS mem.no_js_exceptions :: 0\\n{\"ok\":true,\"count\":20,\"failed\":0}\\n', 'err': ''}"
+    },
+    {
+      "name": "cli.index_rebuild_offline",
+      "ok": true,
+      "detail": "(0, {'high_water': 38, 'indexed': 37, 'indexed_rows': 37, 'ok': True, 'path': '/data/data/com.termux/files/usr/tmp/ac3-memory-search/root/data/search.db', 'scanned': 38, 'seconds': 0.477, 'size_bytes': 61440, 'updated_at': 1798136855}, '')"
+    }
+  ],
+  "count": 37,
+  "all_ok": true
+}

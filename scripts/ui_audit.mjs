@@ -69,8 +69,9 @@ check('updates_hero_is_quiet_graphite', dark.heroBg === 'none' && dark.heroColor
 check('dark_no_overflow', dark.overflow <= 1, dark.overflow);
 // available + recovery pages
 await navigate(base + sep + 'theme=light&tab=available');
-const avail = await evaluate("(() => ({ text: document.body.innerText, filterChips: document.querySelectorAll('.filter-panel .filter-chip').length, quickChips: document.querySelectorAll('.filter-panel .quick-chip').length, overflow: document.documentElement.scrollWidth - window.innerWidth }))()");
+const avail = await evaluate("(() => { const rows = Array.from(document.querySelectorAll('.avail-row')); return { text: document.body.innerText, filterChips: document.querySelectorAll('.filter-panel .filter-chip').length, quickChips: document.querySelectorAll('.filter-panel .quick-chip').length, rows: rows.length, groups: document.querySelectorAll('.avail-group').length, rowH: rows.length ? Math.round(rows[0].getBoundingClientRect().height) : 0, overflow: document.documentElement.scrollWidth - window.innerWidth }; })()");
 check('available_page', avail.text.includes('可获取') && avail.overflow <= 1 && (avail.filterChips >= 2 && avail.quickChips >= 3 || avail.text.includes('更新目录为空')), { filterChips: avail.filterChips, quickChips: avail.quickChips, overflow: avail.overflow });
+check('available_compact_layout', avail.rows >= 1 ? (avail.groups >= 1 && avail.rowH > 0 && avail.rowH <= 170) : avail.text.includes('更新目录为空'), { rows: avail.rows, groups: avail.groups, rowH: avail.rowH });
 await navigate(base + sep + 'theme=light&tab=jobs', 1500);
 const jobsPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, filters: document.querySelectorAll('.segment-btn').length, tiles: document.querySelectorAll('.metric-tile').length, active: !!document.querySelector('.nav-item[data-tab=jobs].active') }))()");
 check('jobs_page', jobsPage.text.includes('后台任务') && jobsPage.filters >= 5 && jobsPage.tiles >= 6 && jobsPage.active, { filters: jobsPage.filters, tiles: jobsPage.tiles, active: jobsPage.active });

@@ -54,7 +54,7 @@
     "e2e.logs_filter": {
       "ok": true,
       "detail": {
-        "before": 38,
+        "before": 39,
         "after": 8
       }
     },

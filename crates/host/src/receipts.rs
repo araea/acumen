@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-pub const RECEIPT_COLS: &str = "receipt_id, op_id, status, channel_id, login_id, platform, message_ids, detail, text, reply_to, self_id, group_id, idem_key, created_at, updated_at, reconcile_attempts, resolved_at, dismissed_at";
+pub const RECEIPT_COLS: &str = "receipt_id, op_id, status, channel_id, login_id, platform, message_ids, detail, text, reply_to, self_id, group_id, idem_key, created_at, updated_at, reconcile_attempts, resolved_at, dismissed_at, feature";
 
 pub fn row_to_json(row: &[SqlVal]) -> Option<Value> {
     if row.len() < 17 {
@@ -33,7 +33,8 @@ pub fn row_to_json(row: &[SqlVal]) -> Option<Value> {
         "updated_at": row[14].as_i64(),
         "reconcile_attempts": row[15].as_i64(),
         "resolved_at": row[16].as_i64(),
-        "dismissed_at": if row.len() > 17 { row[17].as_i64() } else { 0 }
+        "dismissed_at": if row.len() > 17 { row[17].as_i64() } else { 0 },
+        "feature": if row.len() > 18 { row[18].as_str() } else { "" }
     }))
 }
 

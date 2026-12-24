@@ -1,31 +1,31 @@
 {
   "binary_dir": "/data/data/com.termux/files/home/dev/araea/acumen/target/debug",
-  "started_at": 1798133454.1182873,
+  "started_at": 1798136841.0748122,
   "idle_echo": {
     "n": 20,
-    "median_ms": 5.491,
-    "p95_ms": 9.526,
-    "p99_ms": 26.024,
-    "max_ms": 26.024,
-    "min_ms": 4.046
+    "median_ms": 6.524,
+    "p95_ms": 13.435,
+    "p99_ms": 32.471,
+    "max_ms": 32.471,
+    "min_ms": 4.191
   },
   "slow_same_group_echo": {
     "n": 16,
-    "median_ms": 7.441,
-    "p95_ms": 10.314,
-    "p99_ms": 11.543,
-    "max_ms": 11.543,
-    "min_ms": 5.995
+    "median_ms": 10.577,
+    "p95_ms": 15.66,
+    "p99_ms": 18.238,
+    "max_ms": 18.238,
+    "min_ms": 7.827
   },
   "slow_other_group_echo": {
     "n": 16,
-    "median_ms": 4.712,
-    "p95_ms": 8.85,
-    "p99_ms": 9.72,
-    "max_ms": 9.72,
-    "min_ms": 3.325
+    "median_ms": 6.156,
+    "p95_ms": 9.214,
+    "p99_ms": 14.427,
+    "max_ms": 14.427,
+    "min_ms": 3.792
   },
-  "slow_answer_elapsed_ms": 3048.3,
+  "slow_answer_elapsed_ms": 3047.9,
   "dispatch": {
     "jobs_submitted_total": 1,
     "jobs_done_total": 1,
@@ -34,12 +34,12 @@
     "jobs_expired_total": 0,
     "jobs_retried_total": 0,
     "job_ms": {
-      "max": 919.0,
-      "mean": 919.0,
+      "max": 922.0,
+      "mean": 922.0,
       "n": 1,
-      "p50": 919.0,
-      "p95": 919.0,
-      "p99": 919.0
+      "p50": 922.0,
+      "p95": 922.0,
+      "p99": 922.0
     }
   },
   "jobs_summary": {
@@ -56,7 +56,7 @@
     {
       "name": "jobs.echo_idle_median",
       "ok": true,
-      "detail": "median=5.49ms"
+      "detail": "median=6.52ms"
     },
     {
       "name": "jobs.slow_job_running",
@@ -71,12 +71,12 @@
     {
       "name": "jobs.slow_same_group_echo_median_lt_30ms",
       "ok": true,
-      "detail": "median=7.44ms p95=10.31ms"
+      "detail": "median=10.58ms p95=15.66ms"
     },
     {
       "name": "jobs.slow_other_group_echo_median_lt_30ms",
       "ok": true,
-      "detail": "median=4.71ms"
+      "detail": "median=6.16ms"
     },
     {
       "name": "jobs.cancel_job_running",

@@ -1,5 +1,18 @@
 # 更新记录
 
+## 3.11.0
+
+**长期记忆检索、控制台失败回执可解释与可获取清单重排（宿主/控制台 3.11.0、oai 1.8.0、ambient 1.6.0、sdk 3.8.0；proto 3.7.0；其余 26 个插件复用 3.9.0/3.10.0 已验证包）。**
+
+- **宿主长期记忆索引（`crates/host/src/search.rs`）**：独立 `data/search.db`（WAL、读写连接分离），FTS5 + jieba `cut_for_search` 词索引 + 原文/发送者/会话/类型位/时间元数据；按消息 id 高水位后台增量同步（启动后自动追平、入库提交立即唤醒、每批 1000 条事务）；会话/成员计数分面表；损坏自动隔离重建、源库截断自动重置。查询去单字虚词、末词前缀、多词 AND 零结果时对 2–3 个实词自动放宽 OR（`relaxed`），显式 `mode=any` 供长期回忆；BM25 候选池在 Rust 侧重排（精确整句加权）并生成安全分段高亮片段；上下文直接查主库包含纯媒体消息。
+- **宿主服务与 CLI**：新增插件服务 `history_search`（`history_read` 权限 + 群/私聊/会话/登录账号强制作用域，越权返回 `cross_scope_denied`）；SDK 3.8.0 新增 `history_search` 调用；`acumen history search`（人读高亮/JSON、筛选、日期按北京时间整天）与 `acumen history index [--rebuild]`；控制台 API `/api/search`、`/api/search/status`、`/api/search/facets`、`/api/search/context`、`/api/search/sync`（均需口令）。
+- **控制台记忆页**：底栏第六项「记忆」+ 抽屉入口；M3E 石墨搜索页（16px 搜索框、会话/成员/类型/时间筛选、自定义日期、加载更多、命中高亮、原地上下文折叠、`/`、`↑/↓`、`Enter`、`Esc`、索引整理进度自动刷新、无结果/虚词空态、深浅色/360–1280px 无溢出、屏幕阅读器状态）。真实 Chromium `scripts/ui_memory_e2e.mjs` 20 项。
+- **oai 1.8.0 / ambient 1.6.0**：oai 智能体新增 `history_search` 工具（query/user_id/kind/since/until/hours/limit；返回可读转录与 message_id）；ambient 新增 `recall_enabled/recall_max/recall_older_minutes`，发言前以当前话题 `mode=any` 回忆更早旧事并注入提示（排除最近窗口与自己，失败静默，无外部调用）；工具循环也可调 `history_search`。
+- **控制台线上体感急救（用户反馈）**：
+  - 顶栏「失败 16」改为可点的「未送达 16」按钮，点击直达恢复页「发送失败与处理」；恢复页顶部说明卡汇总未送达数量与主要原因；每条失败按原因给出人话解释、处理建议、未送达原文、来源插件与目标会话，按原因筛选，技术详情折叠；「重新对账」只核对不重发、「忽略」只隐藏，忽略全部保留确认。
+  - 「可获取」从大卡片长列表改为按分类分组的紧凑行（已安装只留详情按钮，标题即时显示总数/已安装/未安装；720/1080px 两/三列），保留搜索、分类/快捷筛选与排序。
+- **验收**：见 `docs/TESTS.md` / `docs/memory-search-results.json` / `docs/memory-recall-results.json` / `docs/test-suite-results.json`；新增 `docs/MEMORY_SEARCH.md`，更新 README、OAI/AMBIENT/CONSOLE/PERFORMANCE/RELEASE/PROGRESS 文档。
+
 ## 3.9.0
 
 **共享群聊记忆：宿主表情库、头像视觉描述与 OAI/ambient 互通（宿主/控制台 3.9.0、proto/sdk 3.7.0、oai 1.6.0、ambient 1.4.0；其余插件保持 3.8.0 版本）。**

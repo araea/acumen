@@ -28,6 +28,7 @@ mod receipts;
 mod runtime;
 mod satori;
 mod scheduler;
+mod search;
 mod serve;
 mod services;
 mod social;

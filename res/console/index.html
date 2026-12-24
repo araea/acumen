@@ -52,8 +52,8 @@
         <div class="brand-status-row">
           <span id="conn-dot" class="conn-dot" aria-hidden="true"></span>
           <span id="host-status" class="status-line" role="status" aria-live="polite">正在连接宿主…</span>
-          <span id="badge-unresolved" class="status-badge" role="status" aria-label="未决回执" hidden></span>
-          <span id="badge-failed" class="status-badge" role="status" aria-label="对账失败回执" hidden></span>
+          <button id="badge-unresolved" type="button" class="status-badge badge-action" data-action="go-unresolved" aria-label="待确认回执" hidden></button>
+          <button id="badge-failed" type="button" class="status-badge badge-action err-badge" data-action="go-failed" aria-label="发送失败回执" hidden></button>
         </div>
       </div>
     </div>
@@ -83,6 +83,9 @@
   <nav class="nav-dock" aria-label="主导航">
     <button class="nav-item active" data-tab="installed" aria-current="page">
       <svg class="nav-icon" aria-hidden="true"><use href="#i-grid"/></svg><span class="nav-label">已安装</span><span id="badge-installed" class="nav-badge"></span>
+    </button>
+    <button class="nav-item" data-tab="memory">
+      <svg class="nav-icon" aria-hidden="true"><use href="#i-search"/></svg><span class="nav-label">记忆</span>
     </button>
     <button class="nav-item" data-tab="available">
       <svg class="nav-icon" aria-hidden="true"><use href="#i-compass"/></svg><span class="nav-label">可获取</span>
@@ -114,6 +117,8 @@
     <button class="drawer-link" data-nav="available"><svg class="ico" aria-hidden="true"><use href="#i-compass"/></svg>可获取</button>
     <button class="drawer-link" data-nav="updates"><svg class="ico" aria-hidden="true"><use href="#i-update"/></svg>更新</button>
     <button class="drawer-link" data-nav="config"><svg class="ico" aria-hidden="true"><use href="#i-plug"/></svg>全部插件配置</button>
+    <div class="drawer-group-label">记忆与检索</div>
+    <button class="drawer-link" data-nav="memory"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>记忆搜索</button>
     <div class="drawer-group-label">业务面板</div>
     <button class="drawer-link" data-nav="ambient"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>角色与记录</button>
     <button class="drawer-link" data-nav="oai"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>AI 供应商</button>

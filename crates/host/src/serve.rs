@@ -22,6 +22,10 @@ pub async fn run(instance: Instance) -> Result<(), String> {
     tokio::spawn(async move {
         crate::jobs::run_job_runner(jobs_app).await;
     });
+    let search_app = app.clone();
+    tokio::spawn(async move {
+        crate::search::index_loop(search_app).await;
+    });
     let auto_app = app.clone();
     tokio::spawn(async move {
         crate::update::auto_loop(auto_app).await;

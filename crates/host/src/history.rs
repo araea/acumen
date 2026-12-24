@@ -817,6 +817,7 @@ fn subcommand(args: &[String]) -> String {
     const VALUE_FLAGS: &[&str] = &[
         "--root", "--file", "--to", "--login", "--platform", "--self-id", "--group", "--user",
         "--since", "--until", "--keyword", "--limit", "--offset", "--order", "--batch", "--max-rows",
+        "--channel", "--kind",
     ];
     let mut i = 0;
     while i < args.len() {
@@ -834,6 +835,30 @@ fn subcommand(args: &[String]) -> String {
     "status".into()
 }
 
+fn args_without_subcommand(args: &[String]) -> Vec<String> {
+    const VALUE_FLAGS: &[&str] = &[
+        "--root", "--file", "--to", "--login", "--platform", "--self-id", "--group", "--user",
+        "--since", "--until", "--keyword", "--limit", "--offset", "--order", "--batch", "--max-rows",
+        "--channel", "--kind",
+    ];
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    let mut removed = false;
+    while i < args.len() {
+        let a = &args[i];
+        if VALUE_FLAGS.contains(&a.as_str()) {
+            out.push(a.clone());
+            if let Some(v) = args.get(i + 1) { out.push(v.clone()); }
+            i += 2;
+            continue;
+        }
+        if !removed && !a.starts_with("--") { removed = true; i += 1; continue; }
+        out.push(a.clone());
+        i += 1;
+    }
+    out
+}
+
 pub fn cli(instance: &Instance, args: &[String]) -> Result<(u32, String), String> {
     let sub = subcommand(args);
     let value = match sub.as_str() {
@@ -841,13 +866,15 @@ pub fn cli(instance: &Instance, args: &[String]) -> Result<(u32, String), String
             if flag(args, "--file").is_some() { status_with_args(instance, args)? } else { status(instance)? }
         }
         "query" => query(instance, args)?,
+        "search" => return crate::search::cli_search(instance, &args_without_subcommand(args)),
+        "index" => return crate::search::cli_index(instance, &args_without_subcommand(args)),
         "import" => import(instance, args)?,
         "daily" | "import-daily" => import_daily_only(instance, args)?,
         "archive" => archive_cli(instance, args)?,
         "verify" => {
             if flag(args, "--file").is_some() { verify_with_path(instance, source_db_path(instance, args))? } else { verify(instance)? }
         }
-        other => return Err(format!("未知 history 子命令: {other}（可用 status / query / import / daily / archive / verify）")),
+        other => return Err(format!("未知 history 子命令: {other}（可用 status / query / search / index / import / daily / archive / verify）")),
     };
     let code = if sub == "verify" && value.get("ok").and_then(Value::as_bool) == Some(false) { 2 } else { 0 };
     Ok((code, serde_json::to_string_pretty(&value).unwrap_or_default()))

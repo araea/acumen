@@ -57,6 +57,28 @@ impl Db {
         Ok(db)
     }
 
+    /// 打开独立的辅助数据库（如记忆索引 search.db）：启用 WAL/忙等待，但不建宿主业务表。
+    pub fn open_aux(path: &Path) -> Result<Self, String> {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let cpath = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "bad db path")?;
+        let mut raw: *mut ffi::sqlite3 = ptr::null_mut();
+        let flags = ffi::SQLITE_OPEN_READWRITE | ffi::SQLITE_OPEN_CREATE | ffi::SQLITE_OPEN_FULLMUTEX;
+        let rc = unsafe { ffi::sqlite3_open_v2(cpath.as_ptr(), &mut raw, flags, ptr::null()) };
+        if rc != ffi::SQLITE_OK {
+            let msg = if raw.is_null() { format!("sqlite open error {rc}") } else {
+                let m = unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(raw)) }.to_string_lossy().to_string();
+                unsafe { ffi::sqlite3_close(raw) };
+                m
+            };
+            return Err(msg);
+        }
+        let db = Self { raw };
+        db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=15000; PRAGMA temp_store=MEMORY;")?;
+        Ok(db)
+    }
+
     pub fn open_readonly(path: &Path) -> Result<Self, String> {
         let cpath = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "bad db path")?;
         let mut raw: *mut ffi::sqlite3 = ptr::null_mut();

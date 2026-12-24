@@ -176,6 +176,9 @@ struct Cfg {
     members_enabled: bool,
     member_limit: usize,
     member_refresh_hours: u64,
+    recall_enabled: bool,
+    recall_max: usize,
+    recall_older_minutes: u64,
 }
 
 impl Default for Cfg {
@@ -243,6 +246,9 @@ impl Default for Cfg {
             members_enabled: true,
             member_limit: 4,
             member_refresh_hours: 12,
+            recall_enabled: true,
+            recall_max: 3,
+            recall_older_minutes: 60,
         }
     }
 }
@@ -325,6 +331,9 @@ impl Cfg {
         if let Some(b) = v.get("members_enabled").and_then(Value::as_bool) { cfg.members_enabled = b; }
         if let Some(n) = v.get("member_limit").and_then(Value::as_u64) { cfg.member_limit = n.clamp(0, 12) as usize; }
         if let Some(n) = v.get("member_refresh_hours").and_then(Value::as_u64) { cfg.member_refresh_hours = n.clamp(1, 168); }
+        if let Some(b) = v.get("recall_enabled").and_then(Value::as_bool) { cfg.recall_enabled = b; }
+        if let Some(n) = v.get("recall_max").and_then(Value::as_u64) { cfg.recall_max = n.min(8) as usize; }
+        if let Some(n) = v.get("recall_older_minutes").and_then(Value::as_u64) { cfg.recall_older_minutes = n.clamp(0, 4320); }
         cfg
     }
     fn threshold(&self) -> i64 {
@@ -839,6 +848,55 @@ fn member_prompt(chat: &ChatState, cfg: &Cfg, now: i64) -> String {
     out
 }
 
+/// 长期记忆召回：用当前话题去宿主全文索引里翻更早的群聊（排除最近窗口与自己的话），
+/// 命中才注入提示词；查不到或索引还没就绪就静默跳过，绝不影响正常搭话。
+async fn long_term_recall(ctx: &PluginContext, cfg: &Cfg, trigger_text: &str, chat: &ChatState, now: i64, self_id: &str) -> String {
+    if !cfg.recall_enabled || cfg.recall_max == 0 { return String::new(); }
+    let mut query = trigger_text.trim().to_string();
+    if query.is_empty() {
+        query = chat.recent.iter().rev().find(|e| e.role == "user" && !e.text.trim().is_empty()).map(|e| e.text.trim().to_string()).unwrap_or_default();
+    }
+    let query: String = query.chars().take(90).collect();
+    if query.trim().is_empty() { return String::new(); }
+    let older = cfg.recall_older_minutes as i64 * 60;
+    let recent_oldest = chat.recent.iter().map(|e| e.ts).min();
+    let cutoff = match recent_oldest {
+        Some(t) => (now - older).min(t),
+        None => now - older,
+    };
+    let until = cutoff.max(1);
+    let params = json!({
+        "query": query.trim(),
+        "limit": cfg.recall_max.saturating_mul(2).saturating_add(2).min(20),
+        "until": until,
+        "mode": "any",
+    });
+    let Ok(v) = ctx.history_search(params).await else { return String::new(); };
+    let mut lines: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let tz = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+    let empty: Vec<Value> = Vec::new();
+    let results = v.get("results").and_then(Value::as_array).unwrap_or(&empty);
+    for r in results {
+        if !self_id.is_empty() && r.get("user_id").and_then(Value::as_str) == Some(self_id) { continue; }
+        let ts = r.get("ts").and_then(Value::as_i64).unwrap_or(0);
+        if ts >= until { continue; }
+        let text: String = r.get("snippet").and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|p| p.get("text").and_then(Value::as_str)).collect::<String>())
+            .unwrap_or_else(|| r.get("text").and_then(Value::as_str).unwrap_or("").to_string());
+        let text: String = text.replace('\n', " ").trim().chars().take(96).collect();
+        if text.is_empty() || seen.iter().any(|s| s == &text) { continue; }
+        seen.push(text.clone());
+        let when = chrono::DateTime::from_timestamp(ts, 0).map(|d| d.with_timezone(&tz).format("%m-%d %H:%M").to_string()).unwrap_or_default();
+        let sender = r.get("sender").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+            .unwrap_or_else(|| format!("用户 {}", r.get("user_id").and_then(Value::as_str).unwrap_or("?")));
+        lines.push(format!("· {when} {sender}：{text}"));
+        if lines.len() >= cfg.recall_max { break; }
+    }
+    if lines.is_empty() { return String::new(); }
+    format!("\n\n## 更早以前的群聊回忆（按当前话题从历史记录里翻出来的，可能只是巧合）\n自然参考即可，别硬说「我记得」；与当下无关就当没看见。\n{}", lines.join("\n"))
+}
+
 async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, key: &str, group: Option<&str>, trigger_text: &str, explicit: bool, extra_note: &str) -> bool {
     let mut chat = {
         let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
@@ -847,6 +905,7 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, ke
     };
     let now = now_secs();
     let now_dt = life::now();
+    let recall_note = long_term_recall(ctx, cfg, trigger_text, &chat, now, event.map(|e| e.self_id.as_str()).unwrap_or("")).await;
     let peak_stance = life::stance(&cfg.peak, now_dt);
     let reply_model = life::swap_reply_model(&cfg.reply_model, &cfg.peak, peak_stance);
     let persona = read_text(ctx, "persona.md", PERSONA);
@@ -942,6 +1001,7 @@ async fn speak(ctx: &PluginContext, cfg: &Cfg, event: Option<&EventEnvelope>, ke
         let mem = agent::format_memory_prompt(&chat.threads, &chat.lore, &chat.claims, &chat.notes);
         if !mem.is_empty() { system.push_str("\n\n"); system.push_str(&mem); }
     }
+    if !recall_note.is_empty() { system.push_str(&recall_note); }
     if cfg.learning_enabled {
         let learn = agent::format_learning_prompt(&chat.learn_profile);
         if !learn.is_empty() { system.push_str("\n\n"); system.push_str(&learn); }
