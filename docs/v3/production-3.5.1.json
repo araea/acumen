@@ -1,0 +1,103 @@
+{
+  "version": "3.5.1",
+  "kind": "host-plugin-console-gles",
+  "verified_at": 1798071300,
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.5.1",
+    "host_sha256": "b26d0b88c24c5d68a2fa9c60ee8a191f625f3c0abfaf459d79e3fe9e5d55c5bf",
+    "pid": 30724,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.5.1-20261224-080627",
+    "packages": 28,
+    "plugin_versions": {
+      "gles": "1.0.2",
+      "oai": "1.1.0",
+      "ai_news": "1.1.0",
+      "other_25": "1.0.0",
+      "version_epoch": 1
+    },
+    "console_version": "3.5.1",
+    "console_assets_install": {
+      "installed": true,
+      "files": 11,
+      "version": "3.5.1"
+    },
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "migrate_verify_ok": true,
+    "worker_errors": [],
+    "config_errors": [],
+    "connections": [
+      {
+        "platform": "wechat",
+        "adapter": "satori-wx",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "platform": "red",
+        "adapter": "satori-qq",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "receipts": {
+      "failed": 0,
+      "failed_dismissed": 7,
+      "unresolved": 0
+    },
+    "recent_warn_error_count": 0,
+    "papers": {
+      "files": 793,
+      "pdfs": 791,
+      "invalid": 0
+    },
+    "update_check": {
+      "timestamp_version": 13,
+      "snapshot_version": 13,
+      "targets_version": 13,
+      "catalog_visible": 28,
+      "catalog_history": 269,
+      "reported_updates": 0,
+      "note": "此前线上误报 238 个可更新已归零；收敛目录列出 28 个插件，gles 1.0.2 / oai 1.1.0 / ai_news 1.1.0 等均与已装一致。"
+    },
+    "ui_audit": {
+      "count": 39,
+      "ok": true,
+      "evidence": "docs/v3/production-3.5.1-ui-audit.json"
+    },
+    "pwa": {
+      "manifest_errors": [],
+      "installability_errors": [],
+      "theme_color": "#F7F8F9",
+      "icons_served": 6,
+      "note": "Chrome(Android Termux) CDP Page.getAppManifest 与 Page.getInstallabilityErrors 零错误；图标与静态资源均 200。"
+    },
+    "gles_preview": {
+      "ok": true,
+      "has_card": true,
+      "image_jpeg_bytes": 137823,
+      "pending_top": 2,
+      "pending_row": 2,
+      "pending_supplier": [
+        [
+          "物产",
+          2
+        ]
+      ]
+    },
+    "yuantian": {
+      "version": "17.2.3",
+      "revision": "e98a2630872c8e9c70586c3f8a13c02c871dbd09",
+      "livez_alive": true,
+      "summary_pending_breakdown": {
+        "top": 2,
+        "part": "后轮眉前段",
+        "part_pending": 2,
+        "supplier": "物产",
+        "supplier_pending": 2
+      }
+    }
+  },
+  "rollback": "sv down acumen3；恢复 backup 中 config/state/packages/resources/trust/acumen2-3.5.0-running 与 gles-data；console 旧版本 3.5.0 与 TUF v12 元数据/目标保留；远天 17.2.3 可由 /opt/yuantian/releases 旧版原子切换回退。"
+}

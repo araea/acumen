@@ -1,0 +1,109 @@
+{
+  "version": "3.5.1",
+  "kind": "host-plugin-console-gles",
+  "verified_at": 1798071300,
+  "source_commit": "506c82a",
+  "previous_tag": "v3.5.0",
+  "summary": "控制台石墨原色与筛选顺手度升级、PWA 图标集、可更新数误报根治；GLES 排序速查待出库标注；README 瘦身对齐 V3 命令。",
+  "platforms": {
+    "android-aarch64": {
+      "status": "accepted-real-device",
+      "evidence": "cargo test --locked --workspace; run_suite 21/21; v3_console 108/108; v3_update 13/13; v3_gles 123/123; production ~/dev/acumen3 host 3.5.1/gles 1.0.2/console 3.5.1; docs/v3/production-3.5.1.json"
+    },
+    "linux-x86_64": {
+      "status": "optional-not-rebuilt-in-3.5.1"
+    },
+    "linux-aarch64": {
+      "status": "optional-not-rebuilt-in-3.5.1"
+    },
+    "windows-x86_64": {
+      "status": "optional-not-rebuilt-in-3.5.1"
+    },
+    "macos-aarch64": {
+      "status": "optional-not-rebuilt-in-3.5.1"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "ok",
+    "run_suite": "21/21",
+    "v3_console": 108,
+    "v3_console_ui_audit": 39,
+    "v3_update": 13,
+    "v3_gles": 123,
+    "v3_gles_unit": 53,
+    "yuantian_python": 135
+  },
+  "packages": {
+    "host": "3.5.1",
+    "gles": "1.0.2",
+    "oai": "1.1.0",
+    "ai_news": "1.1.0",
+    "other_25": "1.0.0",
+    "version_epoch": 1,
+    "plugin_count": 28,
+    "console_version": "3.5.1"
+  },
+  "github_release": {
+    "tag": "v3.5.1",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.5.1",
+    "assets": [
+      "acumen2-3.5.1-android-aarch64.gz",
+      "acumen-v3-3.5.1-offline.tar.gz",
+      "acumen-v3-3.5.1-repo.tar.gz",
+      "acumen-sdk-3.5.0.tar.gz",
+      "gles-1.0.2-e1-android-aarch64-termux.apkg",
+      "notes.md",
+      "SHA256SUMS-3.5.1.txt"
+    ],
+    "assets_sha256": {
+      "acumen-sdk-3.5.0.tar.gz": "498b94e2d40c26b0053602fad5dc5869047108d5fc3e8b6a8e6285a55b9702b5",
+      "acumen-v3-3.5.1-offline.tar.gz": "3eed4af7f915be7856f2ab4792d198fd659ea454f779315254b8a234791551e4",
+      "acumen-v3-3.5.1-repo.tar.gz": "dd4172fc832f2138d98e6bc1e08b1c79041db2346bb8112c7a7ed99942b4c24a",
+      "acumen2-3.5.1-android-aarch64.gz": "fe2b554ca831963dcfbf40d4d01f688819ebb7b14d5130663dfed8116137944d",
+      "gles-1.0.2-e1-android-aarch64-termux.apkg": "dbfdcfc41147acf416cb3a34758fc77139c3eb5f17c6e8ccad09f54164d1f160",
+      "notes.md": "08ac0cd0979414b794f45bf131361470348ee3db3839f1bc5438ba09008aa56b"
+    }
+  },
+  "tuf": {
+    "base_version": 12,
+    "targets_version": 13,
+    "snapshot_version": 13,
+    "timestamp_version": 13,
+    "targets_total": 269,
+    "target_entries_by_os": {
+      "android": 105,
+      "linux": 82,
+      "macos": 41,
+      "windows": 41
+    },
+    "new_target_this_release": "gles-1.0.2-e1-android-aarch64-termux.apkg",
+    "uploaded_files": 4,
+    "base_skipped_identical": 294,
+    "local_metadata_sha256": {
+      "metadata/13.snapshot.json": "4e878f882e7804864d31e3db634c5822ad57eb03d0f180ef42b97e86c95d806b",
+      "metadata/13.targets.json": "61768703a9ab305b61ce239a0a7ef6bb4e4e6f92674b5d127517dd3094de056c",
+      "metadata/timestamp.json": "672a72f800ef851351e15192a56193e49e639365900e5c83d38339cc0a04d724"
+    },
+    "online_metadata_sha256_match": true
+  },
+  "console_assets": {
+    "version": "3.5.1",
+    "files": 11,
+    "uploaded_to": "/var/www/bot-updates/acumen-v3/console/3.5.1/",
+    "installed_to_production": true,
+    "pwa_icons": [
+      "icon.svg",
+      "icon-192.png",
+      "icon-512.png",
+      "icon-maskable-192.png",
+      "icon-maskable-512.png",
+      "apple-touch-icon.png"
+    ]
+  },
+  "yuantian": {
+    "version": "17.2.3",
+    "commit": "e98a2630872c8e9c70586c3f8a13c02c871dbd09",
+    "deployed": true,
+    "summary": "summary ranges pending breakdown by part/supplier/view"
+  }
+}
