@@ -1,0 +1,515 @@
+{
+  "ok": true,
+  "count": 48,
+  "failed": 0,
+  "results": {
+    "filters.flat_no_hscroll": {
+      "ok": true,
+      "detail": {
+        "oldScroll": 0,
+        "panel": true,
+        "chipCount": 7,
+        "quickCount": 5,
+        "labels": [
+          "全部9",
+          "AI 智能1",
+          "群聊互动3",
+          "群聊管理1",
+          "图片与视频1",
+          "资讯与提醒1",
+          "系统与工具2"
+        ],
+        "allVisible": true,
+        "gridOver": false,
+        "docOver": 0,
+        "cssOverflow": "visible"
+      }
+    },
+    "filters.all_labels_canonical": {
+      "ok": true,
+      "detail": [
+        "全部9",
+        "AI 智能1",
+        "群聊互动3",
+        "群聊管理1",
+        "图片与视频1",
+        "资讯与提醒1",
+        "系统与工具2"
+      ]
+    },
+    "brand.new_logo_unified": {
+      "ok": true,
+      "detail": {
+        "logos": 2,
+        "uses": true,
+        "sym": true,
+        "drawerLogo": true,
+        "size": 38
+      }
+    },
+    "taxonomy.manifests_catalog_aligned": {
+      "ok": true,
+      "detail": {
+        "plugins": 9,
+        "catalog": 10,
+        "badP": [],
+        "badC": [],
+        "presentLabels": [
+          "feed",
+          "chat",
+          "system",
+          "media",
+          "ai",
+          "group"
+        ]
+      }
+    },
+    "filters.present_categories_complete": {
+      "ok": true,
+      "detail": {
+        "presentNames": [
+          "资讯与提醒",
+          "群聊互动",
+          "系统与工具",
+          "图片与视频",
+          "AI 智能",
+          "群聊管理"
+        ],
+        "labels": [
+          "全部9",
+          "AI 智能1",
+          "群聊互动3",
+          "群聊管理1",
+          "图片与视频1",
+          "资讯与提醒1",
+          "系统与工具2"
+        ]
+      }
+    },
+    "taxonomy.installed_cards_by_task": {
+      "ok": true,
+      "detail": {
+        "oai": "AI 智能",
+        "help": "系统与工具",
+        "ambient": "群聊互动",
+        "ai_news": "资讯与提醒",
+        "sticker": "群聊互动",
+        "repeater": "群聊互动",
+        "echo": "系统与工具",
+        "welcome": "群聊管理",
+        "media": "图片与视频"
+      }
+    },
+    "filters.flow_works_and_clears": {
+      "ok": true,
+      "detail": {
+        "all": 9,
+        "media": 1,
+        "okLabels": true,
+        "restored": 9
+      }
+    },
+    "available.grouped_by_task_and_flat_filters": {
+      "ok": true,
+      "detail": {
+        "rows": 10,
+        "groups": [
+          "AI 智能",
+          "群聊互动",
+          "群聊管理",
+          "图片与视频",
+          "资讯与提醒",
+          "系统与工具"
+        ],
+        "descs": 6,
+        "rec": true,
+        "over": 0,
+        "pwa": true
+      }
+    },
+    "catalog_detail.installed_latest_not_confirm_install": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "chip": "已安装 v1.0.2 · 最新",
+        "text": "已安装 v1.0.2 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以打开配置调整它的行为。",
+        "primary": "打开配置",
+        "action": "open-plugin-config",
+        "stateText": "已安装 v1.0.2 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以打开配置调整它的行为。\n\n回显消息与配置，用来验证插件和收发链路是否正常\n\n打开配置\n管理详情\n安装后它会使用这些能力\n发送群聊和私聊消息\n写入运行日志\n高级信息与权限原文"
+      }
+    },
+    "catalog_detail.disabled_primary_reenable": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "chip": "已安装但已停用",
+        "text": "已安装但已停用\n\n已安装 v1.0.2，当前处于停用状态；重新启用后即可使用，已有配置会保留。",
+        "primary": "重新启用",
+        "action": "enable-plugin",
+        "stateText": "已安装但已停用\n\n已安装 v1.0.2，当前处于停用状态；重新启用后即可使用，已有配置会保留。\n\n回显消息与配置，用来验证插件和收发链路是否正常\n\n重新启用\n打开配置\n管理详情\n安装后它会使用这些能力\n发送群聊和私聊消息\n写入运行日志\n高级信息与权限原文"
+      }
+    },
+    "catalog_detail.reenable_action_works": {
+      "ok": true,
+      "detail": true
+    },
+    "catalog_detail.pinned_primary_unlock": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "chip": "已锁版",
+        "text": "已锁版\n\n当前版本 v1.0.2 已锁定，自动更新会跳过它。解除锁版后才能自动更新。",
+        "primary": "解除锁版",
+        "action": "lock-plugin",
+        "stateText": "已锁版\n\n当前版本 v1.0.2 已锁定，自动更新会跳过它。解除锁版后才能自动更新。\n\n回显消息与配置，用来验证插件和收发链路是否正常\n\n解除锁版\n打开配置\n管理详情\n安装后它会使用这些能力\n发送群聊和私聊消息\n写入运行日志\n高级信息与权限原文"
+      }
+    },
+    "catalog_detail.unlock_action_works": {
+      "ok": true,
+      "detail": true
+    },
+    "catalog_detail.panel_primary_open": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "chip": "已安装 v1.2.1 · 最新",
+        "text": "已安装 v1.2.1 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以直接打开面板继续使用。",
+        "primary": "打开资讯工作台",
+        "action": "open-panel",
+        "stateText": "已安装 v1.2.1 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以直接打开面板继续使用。\n\nAIHOT 与 RSS 智能资讯推送：全场景 M3E 卡片图、实时精选速报、日报周报月报、热点榜、模型/价格榜、额度重置提醒与引用提取链接\n\n打开资讯工作台\n打开配置\n管理详情\n安装后它会使用这些能力\n访问外部网络\n定时执行任务\n保存自己的运行数据\n发送群聊和私聊消息\n主动发送通知\n写入运行日志\n向其他插件提供能力\n截取网页画面\n发送图片与文件\n高级信息与权限原文"
+      }
+    },
+    "catalog_detail.update_primary_target_version": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "chip": "有新版本 v9.9.9",
+        "text": "有新版本 v9.9.9\n\n当前已安装 v1.0.2，可以更新到 v9.9.9；更新会保留现有配置与数据。",
+        "primary": "更新到 v9.9.9",
+        "action": "install-from-repo",
+        "stateText": "有新版本 v9.9.9\n\n当前已安装 v1.0.2，可以更新到 v9.9.9；更新会保留现有配置与数据。\n\n群聊跟读复读与打断控制，支持概率和间隔设置\n\n更新到 v9.9.9\n打开配置\n管理详情\n安装后它会使用这些能力\n发送群聊和私聊消息\n保存自己的运行数据\n写入运行日志\n定时执行任务\n高级信息与权限原文"
+      }
+    },
+    "catalog_detail.missing_primary_install": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "chip": "未安装",
+        "text": "未安装\n\n还没有安装。安装完成后可以在「已安装」里启用、配置或打开面板。",
+        "primary": "安装此功能",
+        "action": "install-from-repo",
+        "stateText": "未安装\n\n还没有安装。安装完成后可以在「已安装」里启用、配置或打开面板。\n\n回显消息与配置，用来验证插件和收发链路是否正常\n\n安装此功能\n安装后它会使用这些能力\n发送群聊和私聊消息\n写入运行日志\n高级信息与权限原文"
+      }
+    },
+    "catalog_detail.install_action_works": {
+      "ok": true,
+      "detail": true
+    },
+    "available.recommend_card_for_missing": {
+      "ok": true,
+      "detail": true
+    },
+    "plugin_sheet.hero_primary_and_manage_folded": {
+      "ok": true,
+      "detail": {
+        "hero": true,
+        "primary": "开始设置",
+        "manageExists": true,
+        "manageOpen": false,
+        "heroRemove": false,
+        "heroLock": false
+      }
+    },
+    "plugin_sheet.manage_actions_and_plain_permissions": {
+      "ok": true,
+      "detail": {
+        "remove": true,
+        "lock": true,
+        "permPlain": [
+          "发送群聊和私聊消息",
+          "写入运行日志"
+        ],
+        "raw": 5,
+        "help": 1
+      }
+    },
+    "installed.recent_used_strip": {
+      "ok": true,
+      "detail": {
+        "count": 1,
+        "first": "消消息回显刚刚",
+        "hasEcho": true
+      }
+    },
+    "recovery.action_in_overview_header": {
+      "ok": true,
+      "detail": {
+        "alert": true,
+        "actInAlert": true,
+        "action": "scroll-failed",
+        "inside": true,
+        "btnW": 294,
+        "alertW": 328,
+        "adv": true,
+        "advOpen": false,
+        "summary": "高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）",
+        "headings": [
+          "发送失败与处理",
+          "回执对账",
+          "定时任务",
+          "外部连接",
+          "插件进程",
+          "调度与观测",
+          "故障与退避",
+          "最近日志（已脱敏）",
+          "从 1.x 迁移"
+        ],
+        "over": 0
+      }
+    },
+    "recovery.action_scrolls_to_failures": {
+      "ok": true,
+      "detail": true
+    },
+    "recovery.advanced_diagnostics_folded": {
+      "ok": true,
+      "detail": {
+        "headings": [
+          "发送失败与处理",
+          "回执对账",
+          "定时任务",
+          "外部连接",
+          "插件进程",
+          "调度与观测",
+          "故障与退避",
+          "最近日志（已脱敏）",
+          "从 1.x 迁移"
+        ],
+        "summary": "高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）",
+        "over": 0
+      }
+    },
+    "recovery.narrow_action_full_row": {
+      "ok": true,
+      "detail": {
+        "btnW": 294,
+        "alertW": 328
+      }
+    },
+    "recovery.wide_action_right_aligned": {
+      "ok": true,
+      "detail": {
+        "skip": false,
+        "rightGap": 17,
+        "sameRow": true
+      }
+    },
+    "drawer.advanced_pro_tools_folded": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "links": 15,
+        "adv": true,
+        "advOpen": false,
+        "advText": "高级与专业工具\n配置、系统设置、日志、审计、迁移与备份",
+        "sumH": 67,
+        "activeInside": false
+      }
+    },
+    "drawer.escape_closes": {
+      "ok": true,
+      "detail": true
+    },
+    "gesture.edge_swipe_opens_drawer": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "scrim": true,
+        "focus": "drawer-link active",
+        "transform": ""
+      }
+    },
+    "gesture.drawer_swipe_left_closes": {
+      "ok": true,
+      "detail": {
+        "hidden": true,
+        "scrim": true
+      }
+    },
+    "gesture.threshold_prevents_accidental_open": {
+      "ok": true,
+      "detail": true
+    },
+    "gesture.tab_swipe_left_next": {
+      "ok": true,
+      "detail": "memory"
+    },
+    "gesture.tab_swipe_right_prev": {
+      "ok": true,
+      "detail": "installed"
+    },
+    "keyboard.alt_m_opens_drawer": {
+      "ok": true,
+      "detail": true
+    },
+    "keyboard.alt_arrow_switches_tab": {
+      "ok": true,
+      "detail": true
+    },
+    "help.brand_and_flat_categories": {
+      "ok": true,
+      "detail": {
+        "total": 7,
+        "labels": [
+          "全部",
+          "AI 智能",
+          "群聊互动",
+          "群聊管理",
+          "图片与视频",
+          "资讯与提醒",
+          "系统与工具"
+        ],
+        "brand": true,
+        "logo": true,
+        "over": 0,
+        "vis": true,
+        "docOver": 0
+      }
+    },
+    "settings.auto_visible_advanced_folded": {
+      "ok": true,
+      "detail": {
+        "sfName": true,
+        "adv": true,
+        "advOpen": false,
+        "auto": true,
+        "autoVisible": true,
+        "over": 0
+      }
+    },
+    "updates.console_core_cards_and_auto_on": {
+      "ok": true,
+      "detail": {
+        "title": true,
+        "autoOn": true,
+        "advFolded": true,
+        "over": 0
+      }
+    },
+    "pwa.manifest_icons_complete": {
+      "ok": true,
+      "detail": {
+        "manifest": {
+          "name": "知微 Acumen",
+          "icons": 6,
+          "purposes": [
+            "any",
+            "any",
+            "maskable",
+            "maskable",
+            "any",
+            "monochrome"
+          ]
+        }
+      }
+    },
+    "pwa.installability_clean": {
+      "ok": true,
+      "detail": {
+        "manifestErrors": [],
+        "installErrors": []
+      }
+    },
+    "pwa.icon_files_served_new": {
+      "ok": true,
+      "detail": {
+        "icon.svg": {
+          "status": 200,
+          "type": "image/svg+xml",
+          "size": 701
+        },
+        "icon-192.png": {
+          "status": 200,
+          "type": "image/png",
+          "size": 17951
+        },
+        "icon-512.png": {
+          "status": 200,
+          "type": "image/png",
+          "size": 52295
+        },
+        "icon-maskable-192.png": {
+          "status": 200,
+          "type": "image/png",
+          "size": 11751
+        },
+        "icon-maskable-512.png": {
+          "status": 200,
+          "type": "image/png",
+          "size": 31086
+        },
+        "icon-monochrome-512.png": {
+          "status": 200,
+          "type": "image/png",
+          "size": 14323
+        },
+        "apple-touch-icon.png": {
+          "status": 200,
+          "type": "image/png",
+          "size": 11541
+        },
+        "manifest": {
+          "name": "知微 Acumen",
+          "icons": 6,
+          "purposes": [
+            "any",
+            "any",
+            "maskable",
+            "maskable",
+            "any",
+            "monochrome"
+          ]
+        }
+      }
+    },
+    "brand.new_icon_geometry": {
+      "ok": true,
+      "detail": {
+        "gold": true,
+        "arcs": true,
+        "tile": true
+      }
+    },
+    "layout.no_overflow_360_390_1280": {
+      "ok": true,
+      "detail": []
+    },
+    "touch.all_targets_44_360": {
+      "ok": true,
+      "detail": []
+    },
+    "layout.large_text_22px_no_overflow": {
+      "ok": true,
+      "detail": []
+    },
+    "theme.dark_applied_no_overflow": {
+      "ok": true,
+      "detail": {
+        "theme": "dark",
+        "bg": "rgb(16, 20, 22)",
+        "over": 0
+      }
+    },
+    "motion.reduced_motion_gesture_still_works": {
+      "ok": true,
+      "detail": true
+    },
+    "runtime.zero_js_exceptions": {
+      "ok": true,
+      "detail": {
+        "jsErrors": 0,
+        "consoleErrors": []
+      }
+    }
+  }
+}

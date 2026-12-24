@@ -1,14 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#FFEBC2" stop-opacity=".30"/>
-      <stop offset="60%" stop-color="#FFEBC2" stop-opacity=".08"/>
-      <stop offset="100%" stop-color="#FFEBC2" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="#1E262B"/>
-  <rect x="12" y="12" width="488" height="488" rx="102" fill="none" stroke="#303C44" stroke-width="4"/>
-  <circle cx="256" cy="256" r="146" fill="none" stroke="#A8CCE0" stroke-width="36" stroke-linecap="round" stroke-dasharray="697 220.35" transform="rotate(-76 256 256)"/>
-  <circle cx="256" cy="256" r="78" fill="url(#halo)"/>
-  <circle cx="256" cy="256" r="44" fill="#FFF4DD"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><g><rect x="0" y="0" width="512" height="512" rx="112" fill="#22343F"/><rect x="6" y="6" width="500" height="500" rx="106" fill="none" stroke="#415868" stroke-width="5"/><g fill="none" stroke-width="27" stroke-linecap="round"><path d="M140.7 183.9A136 136 0 0 1 390.7 274.9" stroke="#D3E7F3"/><path d="M371.3 328.1A136 136 0 0 1 121.3 237.1" stroke="#9FC1D4"/></g><path d="M256 158C264 197 315 248 354 256C315 264 264 315 256 354C248 315 197 264 158 256C197 248 248 197 256 158Z" fill="#F3C36D"/><path d="M256 210C264 228 284 248 302 256C284 264 264 284 256 302C248 284 228 264 210 256C228 248 248 228 256 210Z" fill="#FFE3AE"/></g></svg>

@@ -321,7 +321,7 @@ def test_assets():
     host2 = start([str(BIN / "acumen"), "serve", "--root", str(root)], log=d / "host2.log")
     wait_until(lambda: (root / "state/console-url.txt").exists(), 10)
     code, html = fetch_text(base + "/")
-    ok("assets.tamper_rejected", "控制台界面资源尚未安装或校验未通过" in html and "tampered" not in html)
+    ok("assets.tamper_rejected", "控制台界面资源还没有安装，或签名校验未通过" in html and "tampered" not in html)
     stop(host2)
 
 def test_migration():

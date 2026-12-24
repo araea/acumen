@@ -52,23 +52,56 @@
     if (ea !== eb) return ea > eb;
     return verCmp(entry && entry.version, pkg && pkg.version) > 0;
   };
-  const SECTION_ORDER = ['ai', 'chat', 'media', 'group', 'feed', 'system', 'data'];
-  const SECTION_LABEL = { ai: 'AI', chat: '消息', media: '媒体', group: '群管', feed: '订阅', system: '系统', data: '数据' };
-  const SECTION_BY_ID = {
-    ai_news: 'feed', ambient: 'ai', anti_recall: 'chat', autoreply: 'chat', channel_info: 'system', echo: 'system',
-    essence: 'group', gif: 'media', gles: 'chat', group_title: 'group', help: 'system', image_split: 'media',
-    keyword_guard: 'chat', live_remind: 'feed', lurker: 'group', markdown: 'media', media: 'media', oai: 'ai',
-    qr_scan: 'media', recall: 'chat', repeater: 'chat', song: 'media', stats: 'chat', sticker: 'media',
-    video_parse: 'media', webshot: 'media', welcome: 'chat', wordcloud: 'data',
+  // 按普通用户想完成的事来分类：所有页面（已安装/可获取/配置/帮助/面板）共用同一口径。
+  const SECTION_ORDER = ['ai', 'chat', 'group', 'media', 'feed', 'system'];
+  const SECTION_LABEL = { ai: 'AI 智能', chat: '群聊互动', group: '群聊管理', media: '图片与视频', feed: '资讯与提醒', system: '系统与工具' };
+  const SECTION_DESC = {
+    ai: 'AI 房间与模型供应商', chat: '陪聊、点歌、复读与表情玩法',
+    group: '迎新守规、清理头衔、自动回复与群聊统计', media: '图片、视频、二维码、截图与词云',
+    feed: 'AI 资讯与直播开播提醒', system: '消息、帮助与业务小工具',
   };
+  const SECTION_BY_ID = {
+    ai_news: 'feed', ambient: 'chat', anti_recall: 'group', autoreply: 'group', channel_info: 'system', echo: 'system',
+    essence: 'group', gif: 'media', gles: 'system', group_title: 'group', help: 'system', image_split: 'media',
+    keyword_guard: 'group', live_remind: 'feed', lurker: 'group', markdown: 'media', media: 'media', oai: 'ai',
+    qr_scan: 'media', recall: 'chat', repeater: 'chat', song: 'chat', stats: 'group', sticker: 'chat',
+    video_parse: 'media', webshot: 'media', welcome: 'group', wordcloud: 'media',
+  };
+  const PERM_LABELS = {
+    send_message: '发送群聊和私聊消息', send_file: '发送图片与文件', message_read: '读取收到的消息',
+    member_read: '读取群成员信息', history_read: '检索历史聊天记录', group_action: '执行群管理动作（禁言、改头衔等）',
+    recall_message: '撤回消息', broadcast: '主动发送通知', schedule: '定时执行任务', matcher: '按关键词自动响应消息',
+    service: '向其他插件提供能力', kv: '保存自己的运行数据', log: '写入运行日志', network: '访问外部网络',
+    screenshot: '截取网页画面', notify: '发送系统通知', satori_read: '读取平台账号信息',
+    command_proxy: '代为执行指令', plugin_admin: '管理插件', config_read: '读取配置', config_write: '写入配置',
+  };
+  const permHuman = (p) => PERM_LABELS[p] || '其他能力';
+  function recentPlugins() {
+    try { const list = JSON.parse(localStorage.getItem('acumen_recent') || '[]'); return Array.isArray(list) ? list.filter((x) => x && x.id) : []; } catch { return []; }
+  }
+  function touchRecentPlugin(id) {
+    if (!id) return;
+    try {
+      const list = recentPlugins().filter((x) => x.id !== id);
+      list.unshift({ id, at: Date.now() });
+      localStorage.setItem('acumen_recent', JSON.stringify(list.slice(0, 8)));
+    } catch {}
+  }
+  function recentTimeLabel(at) {
+    const d = Date.now() - Number(at || 0);
+    if (d < 60000) return '刚刚'; if (d < 3600000) return Math.floor(d / 60000) + ' 分钟前';
+    if (d < 86400000) return Math.floor(d / 3600000) + ' 小时前'; return Math.floor(d / 86400000) + ' 天前';
+  }
   const PANEL_PLUGIN_IDS = new Set(['ai_news','ambient','anti_recall','autoreply','channel_info','essence','gles','group_title','keyword_guard','live_remind','lurker','oai','stats','sticker','welcome']);
-  const pluginSection = (p) => (p && p.section) || SECTION_BY_ID[p && p.id] || 'system';
+  const pluginSection = (p) => { const id = p && p.id; const s = p && p.section; return SECTION_BY_ID[id] || (SECTION_LABEL[s] ? s : 'system'); };
   const sectionLabel = (key) => SECTION_LABEL[key] || '其他';
+  const sectionDesc = (key) => SECTION_DESC[key] || '按想完成的事来筛选，分类在所有页面保持一致';
+  const helpSection = (f) => { const id = f && f.id; const s = f && f.section; return SECTION_BY_ID[id] || (SECTION_LABEL[s] ? s : 'system'); };
   const pluginHasPanels = (p) => ((p.panels || []).length > 0) || (p.panels === undefined && PANEL_PLUGIN_IDS.has(p.id));
   const pluginHasErrors = (p) => (p.features || []).some((f) => (f.config_errors || []).length);
   const pluginAllDisabled = (p) => (p.features || []).length > 0 && !(p.features || []).some((f) => f.enabled);
   const pluginUpdatable = (p) => !!(store.data && updateEntries().some(({ pkg }) => pkg.id === p.id));
-  function catalogSection(e) { return (e && e.section) || SECTION_BY_ID[e && e.id] || 'system'; }
+  function catalogSection(e) { const id = e && e.id; const s = e && e.section; return SECTION_BY_ID[id] || (SECTION_LABEL[s] ? s : 'system'); }
   function catalogPanelsCount(e) { return e && typeof e.panel_count === 'number' ? e.panel_count : (PANEL_PLUGIN_IDS.has(e && e.id) ? 1 : 0); }
   const fmtSize = (n) => { n = Number(n || 0); if (n > 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n > 1024) return (n / 1024).toFixed(0) + ' KB'; return n + ' B'; };
   const fmtUptime = (s) => { s = Number(s || 0); if (s < 60) return s + ' 秒'; if (s < 3600) return Math.floor(s / 60) + ' 分钟'; if (s < 86400) return Math.floor(s / 3600) + ' 小时 ' + Math.floor((s % 3600) / 60) + ' 分'; return Math.floor(s / 86400) + ' 天 ' + Math.floor((s % 86400) / 3600) + ' 小时'; };
@@ -127,14 +160,15 @@
   function openDrawer() {
     const drawer = $('#nav-drawer'), scrim = $('#drawer-scrim');
     if (!drawer || !drawer.hidden) return;
-    drawer.hidden = false; scrim.hidden = false; store.drawerOpen = true; updateDrawerActive(); renderDrawerFoot();
+    drawer.hidden = false; scrim.hidden = false; scrim.classList.add('show'); store.drawerOpen = true; updateDrawerActive(); renderDrawerFoot();
+    const adv = $('#drawer-adv'); if (adv && adv.querySelector('.drawer-link.active')) adv.open = true;
     const active = drawer.querySelector('.drawer-link.active') || drawer.querySelector('.drawer-link');
     if (active) { try { active.focus({ preventScroll: true }); } catch {} }
   }
   function closeDrawer(restoreFocus = true) {
     const drawer = $('#nav-drawer'), scrim = $('#drawer-scrim');
     if (!drawer || drawer.hidden) return;
-    drawer.hidden = true; scrim.hidden = true; store.drawerOpen = false; updateDrawerActive();
+    drawer.hidden = true; scrim.hidden = true; scrim.classList.remove('show'); store.drawerOpen = false; updateDrawerActive();
     if (restoreFocus) { const menu = $('#btn-menu'); if (menu) { try { menu.focus({ preventScroll: true }); } catch {} } }
   }
   function toast(message, isError = false) {
@@ -223,7 +257,8 @@
     const unresolved = Number((d.receipts_summary && d.receipts_summary.unresolved) || 0);
     const bun = $('#badge-unresolved');
     if (bun) {
-      setText(bun, unresolved ? '待确认 ' + unresolved : '');
+      if (bun) bun.innerHTML = unresolved ? '<span class="badge-face">待确认 ' + esc(String(unresolved)) + '</span>' : '';
+      setCls(bun, 'show', unresolved > 0);
       bun.title = unresolved ? unresolved + ' 条发送记录还没确认送达，点开查看' : '';
       bun.setAttribute('aria-label', unresolved ? '待确认发送记录 ' + unresolved + ' 条，点击查看' : '没有待确认的发送记录');
       setHidden(bun, unresolved === 0);
@@ -237,12 +272,13 @@
     const failed = Number((d.receipts_summary && d.receipts_summary.failed) || 0);
     const bf = $('#badge-failed');
     if (bf) {
-      setText(bf, failed ? '未送达 ' + failed : '');
+      if (bf) bf.innerHTML = failed ? '<span class="badge-face">未送达 ' + esc(String(failed)) + '</span>' : '';
       bf.title = failed ? failed + ' 条消息发送失败，点开查看原因与处理' : '';
       bf.setAttribute('aria-label', failed ? '发送失败 ' + failed + ' 条，点击查看原因与处理' : '没有发送失败的消息');
       setCls(bf, 'err-badge', failed > 0);
       setHidden(bf, failed === 0);
     }
+    const srow = document.querySelector('.brand-status-row'); if (srow) srow.classList.toggle('has-alert', unresolved > 0 || failed > 0);
   }
   function updateEntries() {
     const d = store.data; if (!d) return [];
@@ -278,7 +314,13 @@
         default: rankCmp,
         name: byName,
         status: (a, b) => (Number(pluginHasErrors(a)) - Number(pluginHasErrors(b))) || (Number(pluginAllDisabled(a)) - Number(pluginAllDisabled(b))) || rankCmp(a, b),
-        recent: (a, b) => (Number(b.installed_at || 0) - Number(a.installed_at || 0)) || rankCmp(a, b),
+        recent: (a, b) => {
+          const rec = new Map(recentPlugins().map((x, i) => [x.id, { at: Number(x.at || 0), rank: i }]));
+          const ra = rec.get(a.id), rb = rec.get(b.id);
+          if (ra && rb) return (ra.rank - rb.rank) || rankCmp(a, b);
+          if (ra) return -1; if (rb) return 1;
+          return (Number(b.installed_at || 0) - Number(a.installed_at || 0)) || rankCmp(a, b);
+        },
       },
       available: {
         default: rankCmp,
@@ -306,15 +348,17 @@
     const quick = store.quickFilter;
     const sort = (store.sorts && store.sorts[tab]) || 'default';
     const sectionBtns = [['all', '全部', total], ...SECTION_ORDER.filter((k) => sectionCounts[k]).map((k) => [k, sectionLabel(k), sectionCounts[k]])].map(([key, label, count]) =>
-      '<button class="filter-chip' + (section === key ? ' active' : '') + '" type="button" role="tab" aria-selected="' + (section === key) + '" data-action="section-filter" data-section="' + key + '">' + esc(label) + '<span class="filter-count">' + count + '</span></button>').join('');
+      '<button class="filter-chip' + (section === key ? ' active' : '') + '" type="button" role="tab" aria-selected="' + (section === key) + '" data-action="section-filter" data-section="' + key + '" title="' + esc(key === 'all' ? '查看全部功能' : sectionDesc(key)) + '">' + esc(label) + '<span class="filter-count">' + count + '</span></button>').join('');
     const quickBtns = quickDefs.map((d) =>
       '<button class="quick-chip' + (d.tone && d.count > 0 ? ' tone-' + d.tone : '') + (quick === d.key ? ' active' : '') + '" type="button" aria-pressed="' + (quick === d.key) + '" data-action="quick-filter" data-quick="' + d.key + '">' + esc(d.label) + '<span class="filter-count">' + d.count + '</span></button>').join('');
     const sortOpts = sortOptions.map(([value, label]) => '<option value="' + value + '"' + (sort === value ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
     const active = section !== 'all' || quick !== 'all' || !!String(store.query || '').trim();
     return '<div class="filter-panel">' +
-      '<div class="filter-scroll" role="tablist" aria-label="按分类筛选">' + sectionBtns + '</div>' +
-      '<div class="filter-quick-row"><div class="filter-quick" role="group" aria-label="快捷筛选">' + quickBtns + '</div>' +
+      '<div class="filter-block"><div class="filter-head"><span class="filter-title">按用途</span><span class="filter-hint">' + esc(sectionDesc(section)) + '</span></div>' +
+      '<div class="filter-grid" role="tablist" aria-label="按用途筛选">' + sectionBtns + '</div></div>' +
+      '<div class="filter-block"><div class="filter-head"><span class="filter-title">快速筛选</span>' +
       '<label class="sort-control"><span>排序</span><select class="sort-select" id="plugin-sort" data-sort-tab="' + tab + '" aria-label="排序方式">' + sortOpts + '</select></label></div>' +
+      '<div class="quick-grid" role="group" aria-label="快捷筛选">' + quickBtns + '</div></div>' +
       (active ? '<div class="filter-meta"><span>显示 ' + shown + ' 项</span><button class="filter-clear" type="button" data-action="clear-filters">清除筛选</button></div>' : '') + '</div>';
   }
   function sectionCountsFor(items, sectionOf) {
@@ -338,7 +382,7 @@
     };
     const quickDefs = [
       { key: 'all', label: '全部', count: all.length },
-      { key: 'errors', label: '配置错误', tone: 'err', count: all.filter(pluginHasErrors).length },
+      { key: 'errors', label: '需要处理', tone: 'err', count: all.filter(pluginHasErrors).length },
       { key: 'disabled', label: '已停用', tone: 'warn', count: all.filter(pluginAllDisabled).length },
       { key: 'panels', label: '有面板', count: all.filter(pluginHasPanels).length },
       { key: 'updates', label: '可更新', tone: 'on', count: updateIds.size },
@@ -361,6 +405,11 @@
       '<div class="metric-tile"><b>' + workers + '</b><span>常驻进程</span></div>' +
       '<div class="metric-tile"><b>' + activeJobs + '</b><span>进行中任务</span></div>' +
       '<div class="metric-tile"><b>' + onlineConns + '/' + conns.length + '</b><span>连接在线</span></div></div></div>';
+    const recentItems = recentPlugins().map((r) => ({ r, p: all.find((x) => x.id === r.id) })).filter((x) => x.p).slice(0, 4);
+    const recentHtml = (recentItems.length && !String(store.query || '').trim() && section === 'all' && activeQuick === 'all')
+      ? '<div class="recent-strip" aria-label="最近使用"><span class="recent-label">最近使用</span><div class="recent-list">' + recentItems.map(({ r, p }) =>
+        '<button type="button" class="recent-chip" data-action="recent-open" data-id="' + esc(p.id) + '" aria-label="打开 ' + esc(p.display_name) + '"><span class="recent-dot" aria-hidden="true">' + esc(Array.from(p.display_name || p.id)[0] || '?') + '</span><span class="recent-name">' + esc(p.display_name) + '</span><small>' + esc(recentTimeLabel(r.at)) + '</small></button>').join('') + '</div></div>'
+      : '';
     const cards = list.map((p) => {
       const feats = (p.features || []).map(featureStatus).join('');
       const hasConfig = (p.config_schema || []).length > 0;
@@ -377,16 +426,83 @@
         '</div></div></article>';
     }).join('');
     const empty = (list.length ? cards : '<div class="empty"><strong>没有匹配的插件</strong>调整筛选条件，或清除筛选查看全部 ' + all.length + ' 个插件。</div>');
-    return '<div class="page">' + overview +
+    return '<div class="page">' + overview + recentHtml +
       '<div class="section-head"><h2>已安装</h2></div>' +
       filterBarHtml('installed', all.length, sectionCountsFor(all, pluginSection), quickDefs, list.length,
-        [['default', '默认排序'], ['name', '按名称'], ['status', '问题优先'], ['recent', '最近安装']]) +
+        [['default', '推荐排序'], ['name', '按名称'], ['status', '问题优先'], ['recent', '最近使用']]) +
       '<div class="grid">' + empty + '</div></div>';
   }
   function installedForEntry(entry) {
     const d = store.data;
     return d.plugins.find((p) => p.id === entry.id || (p.features || []).some((f) => f.id === entry.id));
   }
+  function catalogDetailHtml(entry) {
+    const pkg = installedForEntry(entry);
+    const installed = !!pkg;
+    const canUpdate = installed && newerEntry(entry, pkg);
+    const pinned = !!(pkg && pkg.pinned);
+    const disabled = !!(pkg && pluginAllDisabled(pkg));
+    const panels = (pkg && pkg.panels) || [];
+    const hasSchema = !!(pkg && (pkg.config_schema || []).length);
+    const prevs = (pkg && pkg.previous_versions) || [];
+    const featureId = pkg && (pkg.features || []).length ? pkg.features[0].id : entry.id;
+    const name = entry.display_name || entry.id;
+    let statusChip = '', statusText = '', statusTone = '';
+    if (!installed) {
+      statusChip = '未安装'; statusText = '还没有安装。安装完成后可以在「已安装」里启用、配置或打开面板。';
+    } else if (disabled) {
+      statusChip = '已安装但已停用'; statusTone = 'warn'; statusText = '已安装 v' + pkg.version + '，当前处于停用状态；重新启用后即可使用，已有配置会保留。';
+    } else if (pinned) {
+      statusChip = '已锁版'; statusTone = 'warn'; statusText = '当前版本 v' + pkg.version + ' 已锁定，自动更新会跳过它' + (canUpdate ? '（已有新版本 v' + entry.version + ' 可更新）' : '') + '。解除锁版后才能自动更新。';
+    } else if (canUpdate) {
+      statusChip = '有新版本 v' + entry.version; statusTone = 'warn'; statusText = '当前已安装 v' + pkg.version + '，可以更新到 v' + entry.version + '；更新会保留现有配置与数据。';
+    } else {
+      statusChip = '已安装 v' + pkg.version + ' · 最新'; statusTone = 'ok';
+      statusText = '已经安装并且是最新版本，不需要重复安装。' + (panels.length ? '可以直接打开面板继续使用。' : hasSchema ? '可以打开配置调整它的行为。' : '');
+    }
+    const btn = (action, attrs, label, cls) => '<button type="button" class="tonal-btn ' + (cls || 'outline') + '" data-action="' + action + '"' + attrs + '>' + label + '</button>';
+    let primary = '';
+    if (!installed) primary = btn('install-from-repo', ' data-id="' + esc(entry.id) + '"', '安装此功能', 'primary');
+    else if (disabled) primary = btn('enable-plugin', ' data-id="' + esc(featureId) + '" data-plugin="' + esc(pkg.id) + '"', '重新启用', 'primary');
+    else if (pinned) primary = btn('lock-plugin', ' data-id="' + esc(pkg.id) + '" data-pinned="0"', '解除锁版', 'primary');
+    else if (canUpdate) primary = btn('install-from-repo', ' data-id="' + esc(entry.id) + '"', '更新到 v' + esc(entry.version), 'primary');
+    else if (pkg.id === 'ambient') primary = btn('go-ambient', '', '打开角色与记录', 'primary');
+    else if (pkg.id === 'oai') primary = btn('go-oai', '', '打开 AI 供应商', 'primary');
+    else if (panels.length) primary = btn('open-panel', ' data-id="' + esc(pkg.id) + '" data-panel="' + esc(panels[0].id) + '"', '打开' + esc(panels[0].title || '面板'), 'primary');
+    else if (hasSchema) primary = btn('open-plugin-config', ' data-id="' + esc(pkg.id) + '"', '打开配置', 'primary');
+    else if (prevs.length) primary = btn('rollback-plugin', ' data-id="' + esc(pkg.id) + '"', '回退到 v' + esc(prevs[prevs.length - 1]), 'primary');
+    else primary = btn('open-plugin', ' data-id="' + esc(pkg.id) + '"', '管理此功能', 'primary');
+    const secondary = [];
+    if (installed) {
+      if (canUpdate && pinned) secondary.push(btn('install-from-repo', ' data-id="' + esc(entry.id) + '"', '仍要更新到 v' + esc(entry.version)));
+      if (hasSchema && primary.indexOf('data-action="open-plugin-config"') < 0) secondary.push(btn('open-plugin-config', ' data-id="' + esc(pkg.id) + '"', '打开配置'));
+      if (panels.length && primary.indexOf('data-panel=') < 0) secondary.push(btn('open-panel', ' data-id="' + esc(pkg.id) + '" data-panel="' + esc(panels[0].id) + '"', panels.length > 1 ? '打开面板（' + panels.length + '）' : '打开面板'));
+      if (prevs.length) secondary.push(btn('rollback-plugin', ' data-id="' + esc(pkg.id) + '"', '回退到 v' + esc(prevs[prevs.length - 1])));
+      if (primary.indexOf('data-action="open-plugin"') < 0) secondary.push(btn('open-plugin', ' data-id="' + esc(pkg.id) + '"', '管理详情'));
+    }
+    const perms = entry.permissions || (pkg && pkg.permissions) || [];
+    const permPlain = perms.length
+      ? '<div class="perm-block"><div class="perm-title">安装后它会使用这些能力</div><div class="perm-list">' + perms.map((p) => '<span class="perm-item">' + esc(permHuman(p)) + '</span>').join('') + '</div></div>'
+      : '';
+    const lookupName = (id) => { const x = installedForEntry({ id }) || (store.data.catalog || []).find((c) => c.id === id); return (x && (x.display_name || x.id)) || id; };
+    const deps = (entry.requires || []).length
+      ? '<div class="perm-block"><div class="perm-title">还需要这些功能配合</div><ul class="list-plain">' + entry.requires.map((r) => '<li><b>' + esc(lookupName(r.id)) + '</b> ' + (r.optional ? '可选 · 缺少时会降级' : '必需') + '</li>').join('') + '</ul></div>'
+      : '';
+    const features = (entry.features || []).length > 1
+      ? '<p class="card-sub">包含 ' + entry.features.length + ' 个功能，共享同一进程：' + esc(entry.features.map(lookupName).join('、')) + '</p>' : '';
+    const rawTech = '<details class="adv-details detail-advanced"><summary>高级信息与权限原文</summary><div class="adv-body">' +
+      '<div class="card-meta">' + perms.map((p) => '<span class="chip outline">' + esc(p) + '</span>').join('') + '<span class="chip">包 ' + esc(entry.id) + '</span><span class="chip">仓库 v' + esc(entry.version) + '</span><span class="chip">' + fmtSize(entry.size) + '</span></div>' +
+      (installed ? '<div class="card-meta"><span class="chip outline">已安装 v' + esc(pkg.version) + '</span><span class="chip outline">来源 ' + esc(pkg.source || '—') + '</span>' + (pinned ? '<span class="chip warn">已锁版</span>' : '') + (prevs.length ? '<span class="chip">可回退 ' + esc(prevs.length) + ' 个版本</span>' : '') + '</div>' : '') +
+      (installed && (pkg.commands || []).length ? '<div class="section-head"><h2>常用指令</h2></div><ul class="list-plain">' + pkg.commands.slice(0, 6).map((c) => '<li><code>' + esc(((store.data.host && store.data.host.prefixes) || ['/'])[0] + c.name) + (c.args ? ' ' + esc(c.args) : '') + '</code> ' + esc(c.note || '') + '</li>').join('') + '</ul>' : '') +
+      (installed ? '<div class="card-actions"><button type="button" class="mini-btn" data-action="lock-plugin" data-id="' + esc(pkg.id) + '" data-pinned="' + (pinned ? '0' : '1') + '">' + (pinned ? '解除锁版' : '锁定版本（跳过自动更新）') + '</button>' + ((prevs || []).length ? '<button type="button" class="mini-btn" data-action="rollback-plugin" data-id="' + esc(pkg.id) + '">回退版本</button>' : '') + '<button type="button" class="mini-btn danger" data-action="remove-plugin" data-id="' + esc(pkg.id) + '">卸载</button></div>' : '') +
+      '</div></details>';
+    return '<div class="catalog-detail">' +
+      '<div class="detail-status ' + statusTone + '"><span class="chip ' + (statusTone || 'on') + '">' + esc(statusChip) + '</span><p>' + esc(statusText) + '</p></div>' +
+      '<p class="card-sub detail-summary">' + esc(entry.summary || entry.tagline || '') + '</p>' +
+      '<div class="detail-actions catalog-actions">' + primary + secondary.join('') + '</div>' +
+      features + permPlain + deps + rawTech + '</div>';
+  }
+
   function renderAvailable() {
     const d = store.data;
     const all = d.catalog || [];
@@ -448,6 +564,7 @@
       for (const r of sorted) { const k = catalogSection(r.e); (grouped[k] = grouped[k] || []).push(r); }
       listHtml = SECTION_ORDER.filter((k) => grouped[k] && grouped[k].length).map((k) =>
         '<section class="avail-group" aria-label="' + esc(sectionLabel(k)) + '"><div class="avail-group-head"><h3>' + esc(sectionLabel(k)) + '</h3><span>' + grouped[k].length + ' 项</span></div>' +
+        '<p class="avail-group-desc">' + esc(sectionDesc(k)) + '</p>' +
         '<div class="avail-grid">' + grouped[k].map(rowHtml).join('') + '</div></section>').join('');
     } else {
       listHtml = '<div class="avail-grid">' + sorted.map(rowHtml).join('') + '</div>';
@@ -455,38 +572,80 @@
     const installedCount = rowsData.filter((r) => r.installed).length;
     const note = all.length ? '' : '<div class="empty"><strong>更新目录为空</strong>在「更新」页配置 TUF 仓库并点检查更新，随后可获取的功能会出现在这里。</div>';
     const summary = all.length ? '<span>' + all.length + ' 项 · 已安装 ' + installedCount + ' · 未安装 ' + (all.length - installedCount) + '</span>' : '';
+    const noFilter = !String(store.query || '').trim() && section === 'all' && activeQuick === 'all';
+    const recs = rowsData.filter((r) => !r.installed && !r.canUpdate).sort((a, b) => ((a.e.rank ?? 50) - (b.e.rank ?? 50))).slice(0, 3);
+    const recHtml = (all.length && recs.length && noFilter && sortMode === 'default')
+      ? '<div class="recommend-card" aria-label="推荐安装"><div class="recommend-head"><b>推荐给你</b><span>按上手难度和常用程度挑选，点开可以先看它能做什么</span></div><div class="recommend-list">' + recs.map(({ e }) =>
+        '<button type="button" class="recommend-item" data-action="show-catalog-detail" data-id="' + esc(e.id) + '"><span class="recommend-name">' + esc(e.display_name || e.id) + '</span><small>' + esc(e.tagline || e.summary || '') + '</small><span class="recommend-go" aria-hidden="true">›</span></button>').join('') + '</div></div>'
+      : '';
     return '<div class="page"><div class="section-head"><h2>可获取</h2>' + summary + '</div>' +
-      (all.length ? filterBarHtml('available', all.length, sectionCountsFor(all, catalogSection), quickDefs, sorted.length, [['default', '按分类'], ['name', '按名称'], ['size', '按体积']]) : '') +
-      note + listHtml + '</div>';
+      (all.length ? filterBarHtml('available', all.length, sectionCountsFor(all, catalogSection), quickDefs, sorted.length, [['default', '按用途分组'], ['name', '按名称'], ['size', '按体积']]) : '') +
+      note + recHtml + listHtml + '</div>';
   }
   function renderUpdates() {
     const d = store.data;
     const u = d.update || {};
-    const entries = updateEntries().filter(({ entry, pkg }) => matchesText(pluginSearchText(pkg) + entry.summary, store.query));
-    const repoText = (u.repositories && u.repositories.length) ? u.repositories.join(' · ') : '未配置（可在 CLI 用 update settings --repo 或 console 设置）';
+    const ur = d.update_remote || {};
+    const us = d.update_status || {};
+    const cu = d.core_update || {};
+    const consoleVer = d.console_version || '—';
+    const remoteConsole = (ur && ur.console && ur.console.version) || '';
+    const remoteCore = (ur && ur.core && ur.core.version) || '';
+    const consoleNewer = !!remoteConsole && verCmp(remoteConsole, consoleVer) > 0;
+    const coreNewer = !!remoteCore && verCmp(remoteCore, d.host.version) > 0;
+    const corePending = cu && cu.status === 'pending';
+    const entries = updateEntries().filter(({ entry, pkg }) => matchesText(pluginSearchText(pkg) + ' ' + entry.summary, store.query));
     const list = entries.map(({ entry, pkg }) => {
       const epochJump = epochOf(entry) !== epochOf(pkg);
       const major = !epochJump && verParts(entry.version)[0] !== verParts(pkg.version)[0];
       const oldPerms = pkg.permissions || [];
       const added = (entry.permissions || []).filter((p) => !oldPerms.includes(p));
-      return '<article class="card"><div class="card-row">' + monogram(pkg.display_name, pkg.id) +
-        '<div class="card-main"><h3 class="card-title">' + esc(pkg.display_name) + '<span class="chip ok">v' + esc(pkg.version) + '</span><span class="chip warn">→ v' + esc(entry.version) + '</span>' + (epochJump ? '<span class="chip on">代次 e' + esc(epochOf(entry)) + '</span>' : '') + (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') + '</h3>' +
+      const needsConfirm = epochJump || major || added.length > 0;
+      return '<article class="card update-item"><div class="card-row">' + monogram(pkg.display_name, pkg.id) +
+        '<div class="card-main"><h3 class="card-title">' + esc(pkg.display_name) + '<span class="chip outline">v' + esc(pkg.version) + '</span><span class="chip on">→ v' + esc(entry.version) + '</span>' + (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') + '</h3>' +
         '<p class="card-sub">' + esc(entry.summary || pkg.summary) + '</p>' +
-        '<div class="card-meta">' + (epochJump ? '<span class="chip on">版本代次提升</span>' : major ? '<span class="chip err">跨主版本</span>' : '<span class="chip">兼容主版本</span>') +
-        (added.length ? '<span class="chip warn">新增权限：' + esc(added.join('、')) + '</span>' : '<span class="chip">权限不变</span>') +
+        '<div class="card-meta">' + (needsConfirm ? '<span class="chip warn">需要你确认后再装</span>' : '<span class="chip ok">可以直接安全更新</span>') +
+        (added.length ? '<span class="chip warn">新增能力：' + esc(added.map(permHuman).join('、')) + '</span>' : '<span class="chip">权限不变</span>') +
+        (major ? '<span class="chip err">跨主版本，数据可能不兼容</span>' : '') + (epochJump ? '<span class="chip on">版本代次提升</span>' : '') +
         '<span class="chip">' + fmtSize(entry.size) + '</span></div>' +
-        '<div class="card-actions"><button class="mini-btn primary" data-action="update-one" data-id="' + esc(pkg.id) + '" ' + (pkg.pinned ? 'disabled' : '') + '>更新到此版本</button>' +
+        '<div class="card-actions"><button class="mini-btn primary" data-action="update-one" data-id="' + esc(pkg.id) + '" ' + (pkg.pinned ? 'disabled' : '') + '>更新到 v' + esc(entry.version) + '</button>' +
         '<button class="mini-btn" data-action="toggle-lock" data-id="' + esc(pkg.id) + '" data-pinned="' + (pkg.pinned ? '0' : '1') + '">' + (pkg.pinned ? '解除锁版' : '锁住当前版') + '</button></div>' +
         '</div></div></article>';
     }).join('');
     const autoToggle = '<label class="switch"><input type="checkbox" data-action="toggle-auto" ' + (u.auto ? 'checked' : '') + ' aria-label="自动更新"><span class="track"></span><span class="thumb"></span></label>';
-    return '<div class="page"><div class="hero-card update-hero"><div class="hero-head"><div><h2>更新与版本</h2><p class="card-sub">先发不可变包再切索引；离线与坏更新不影响已装版本</p></div><span class="chip outline">当前 v' + esc(d.host.version) + '</span></div>' +
-      '<div class="meta"><div><span>通道</span><b>' + esc(u.channel || 'stable') + '</b></div><div><span>维护窗口</span><b>' + esc((u.window_start || '') + ' – ' + (u.window_end || '')) + '</b></div><div class="meta-wide"><span>更新源</span><b>' + esc(repoText) + '</b></div></div>' +
-      '<div class="detail-actions" style="margin-bottom:0"><button class="tonal-btn primary" data-action="update-check">检查更新</button><button class="tonal-btn outline" data-action="update-all">应用兼容更新</button></div></div>' +
-      '<div class="card"><div class="switch-row"><div><div class="label">自动更新</div><div class="hint">仅在维护窗口内更新兼容版本；增权与跨主版本会停在列表等你确认</div></div>' + autoToggle + '</div></div>' +
+    const lastCheck = us.last_check_at ? fmtWhen(us.last_check_at) : '尚未检查';
+    const consoleStatus = consoleNewer
+      ? '<span class="chip warn">可更新到 v' + esc(remoteConsole) + '</span><p class="card-sub">控制台页面会先校验签名，再热更新，不需要重启机器人，正在使用的页面会自动刷新资源。</p><div class="card-actions"><button class="mini-btn primary" data-action="update-console">更新控制台页面</button></div>'
+      : '<span class="chip ok">已是最新</span><p class="card-sub">控制台页面（顶栏、按钮和图标）随版本单独更新，已签名校验后热生效。</p>' + (us.console && us.console.at ? '<p class="hint">上次更新：' + esc(fmtWhen(us.console.at)) + '</p>' : '');
+    let coreStatus = '';
+    if (corePending) {
+      coreStatus = '<span class="chip warn">新版本 v' + esc(cu.to_version || '') + ' 已下载，等待重启</span><p class="card-sub">程序已替换并通过签名校验；重启后将自动做健康检查，若连续启动失败会自动回退。</p>' + (d.core_rollback_available ? '<div class="card-actions"><button class="mini-btn" data-action="update-core-rollback">回退到 v' + esc(cu.from_version || '上一版') + '</button></div>' : '');
+    } else if (coreNewer) {
+      coreStatus = '<span class="chip warn">可更新到 v' + esc(remoteCore) + '</span><p class="card-sub">会整包下载并校验签名与哈希，确认无误后原子替换程序并安全重启；旧版本保留，可一键回退。</p>' + (ur && ur.core && ur.core.notes ? '<p class="hint">更新说明：' + esc(ur.core.notes) + '</p>' : '') + '<div class="card-actions"><button class="mini-btn primary" data-action="update-core">下载并安全重启</button></div>';
+    } else {
+      coreStatus = '<span class="chip ok">已是最新</span><p class="card-sub">宿主核心更新会整包验签、原子替换并保留回滚；新版本通过健康检查后自动确认。</p>' + (us.core && us.core.status === 'healthy' ? '<p class="hint">v' + esc(us.core.version || '') + ' 健康检查通过</p>' : us.core && us.core.status === 'rolled_back' ? '<p class="hint">上次自动回退：' + esc(us.core.error || '') + '</p>' : '');
+    }
+    const consoleCard = '<article class="card update-asset-card"><div class="card-main"><h3 class="card-title">控制台页面<span class="chip outline">v' + esc(consoleVer) + '</span></h3>' + consoleStatus + '</div></article>';
+    const coreCard = '<article class="card update-asset-card"><div class="card-main"><h3 class="card-title">宿主核心<span class="chip outline">v' + esc(d.host.version) + '</span></h3>' + coreStatus + (d.core_rollback_available && !corePending ? '<div class="card-actions"><button class="mini-btn" data-action="update-core-rollback">回退到上一版本</button></div>' : '') + '</div></article>';
+    const repoText = (u.repositories && u.repositories.length) ? u.repositories.join(' · ') : '未配置（可在系统设置或 CLI 配置）';
+    return '<div class="page"><div class="hero-card update-hero"><div class="hero-head"><div><h2>更新与版本</h2><p class="card-sub">更新前都会校验签名；已装版本在失败时保持不变，可放心检查。</p></div><span class="chip outline">当前 v' + esc(d.host.version) + '</span></div>' +
+      '<div class="update-status-row"><span class="chip ' + (u.auto ? 'ok' : 'outline') + '">自动更新' + (u.auto ? '已开启' : '已关闭') + '</span><span class="chip">上次检查 ' + esc(lastCheck) + '</span><span class="chip">维护窗口 ' + esc((u.window_start || '') + '–' + (u.window_end || '')) + '</span></div>' +
+      '<div class="detail-actions" style="margin-bottom:0"><button class="tonal-btn primary" data-action="update-check">检查更新</button><button class="tonal-btn outline" data-action="update-all">一键应用可用更新</button></div></div>' +
+      '<div class="card"><div class="switch-row"><div><div class="label">自动更新</div><div class="hint">默认开启：新版本发布后在维护窗口内自动更新插件、控制台页面和宿主核心；已锁版的插件会跳过，需要新增权限或跨主版本的更新会停下来等你确认。</div></div>' + autoToggle + '</div></div>' +
+      '<div class="section-head"><h2>页面与核心</h2><span>控制台页面热更新 · 核心安全重启</span></div>' + consoleCard + coreCard +
       '<div class="section-head"><h2>可用更新</h2><span>' + entries.length + ' 项</span></div>' +
-      (list || '<div class="empty"><strong>暂无可用更新</strong>点击「检查更新」拉取最新签名元数据。</div>') + '</div>';
+      (list || '<div class="empty"><strong>暂无可用更新</strong>点击「检查更新」拉取最新签名更新信息。</div>') +
+      '<details class="adv-details"><summary>高级更新信息（更新源、通道与维护计划）</summary><div class="adv-body"><div class="info-grid">' +
+      '<div class="info-tile"><b>更新源</b><span>' + esc(repoText) + '</span></div>' +
+      '<div class="info-tile"><b>通道</b><span>' + esc(u.channel || 'stable') + '</span></div>' +
+      '<div class="info-tile"><b>维护窗口</b><span>' + esc((u.window_start || '') + ' – ' + (u.window_end || '')) + '</span></div>' +
+      '<div class="info-tile"><b>检查间隔</b><span>' + esc((u.check_interval_minutes || 360) + ' 分钟 · 抖动 ' + (u.jitter_seconds || 0) + ' 秒') + '</span></div>' +
+      '<div class="info-tile"><b>远程控制台版本</b><span>' + esc(remoteConsole || '未发现') + '</span></div>' +
+      '<div class="info-tile"><b>远程核心版本</b><span>' + esc(remoteCore || '未发现') + '</span></div></div>' +
+      ((ur.console_error || ur.core_error) ? '<p class="hint">读取远程更新信息时遇到问题：' + esc(ur.console_error || ur.core_error) + '</p>' : '') +
+      '<div class="card-actions"><button class="mini-btn" data-action="go-settings">修改更新设置</button></div></div></details></div>';
   }
+
   async function loadRecoveryData() {
     try {
       const [r, f, t] = await Promise.all([
@@ -605,19 +764,25 @@
     const d = store.data || {};
     const failed = Number((d.receipts_summary && d.receipts_summary.failed) || 0);
     const unresolved = Number((d.receipts_summary && d.receipts_summary.unresolved) || 0);
-    if (failed <= 0 && unresolved <= 0) return '';
     const groups = store.failedReceipts && store.failedReceipts.length ? failedReasonGroups(store.failedReceipts) : [];
     const breakdown = groups.length
-      ? groups.slice(0, 3).map((g) => '「' + g.label + '」' + g.count + ' 条').join('、')
+      ? groups.slice(0, 4).map((g) => '<span class="chip ' + (g.tone === 'err' ? 'err' : 'warn') + '">' + esc(g.label) + ' ' + g.count + ' 条</span>').join('')
       : '';
+    if (failed <= 0 && unresolved <= 0) {
+      return '<div class="card recovery-alert recovery-ok" role="status" aria-live="polite"><div class="recovery-alert-head">' +
+        '<span class="recovery-alert-icon ok" aria-hidden="true">✓</span>' +
+        '<div class="recovery-alert-text"><div class="label">最近没有未送达的消息</div><div class="hint">发送记录都已确认送达；如果有历史失败记录，可以在下方「已忽略的历史失败」里查看。</div></div></div></div>';
+    }
     const lead = failed > 0 ? failed + ' 条消息发送失败' : unresolved + ' 条发送记录待确认';
     const hint = failed > 0
-      ? (breakdown ? '主要原因：' + breakdown + '。' : '正在整理具体原因…') + ' 这些记录不影响机器人继续运行；下方列表逐条说明原因、是否送达与处理建议。'
-      : '这些记录只差最后确认是否送达；下方「回执对账」可逐条核对，不会重复发送。';
+      ? '这些记录不影响机器人继续运行；下列原因帮你快速判断要不要处理，也可以直接忽略。'
+      : '这些记录只差最后确认是否送达；下方「回执对账」会去消息列表核对一次，不会重复发送。';
     return '<div class="card recovery-alert" role="status" aria-live="polite"><div class="recovery-alert-head">' +
       '<span class="recovery-alert-icon" aria-hidden="true">!</span>' +
-      '<div class="recovery-alert-text"><div class="label">' + esc(lead) + '</div><div class="hint">' + esc(hint) + '</div></div></div>' +
-      '<div class="card-actions"><button class="mini-btn primary" type="button" data-action="' + (failed > 0 ? 'scroll-failed' : 'scroll-unresolved') + '">' + (failed > 0 ? '查看失败原因与处理' : '查看待确认记录') + '</button></div></div>';
+      '<div class="recovery-alert-text"><div class="label">' + esc(lead) + '</div><div class="hint">' + esc(hint) + '</div>' +
+      (breakdown ? '<div class="recovery-alert-groups">' + breakdown + '</div>' : '') + '</div>' +
+      '<div class="recovery-alert-action"><button class="tonal-btn primary" type="button" data-action="' + (failed > 0 ? 'scroll-failed' : 'scroll-unresolved') + '">' + (failed > 0 ? '查看失败原因与处理' : '查看待确认记录') + '</button></div>' +
+      '</div></div>';
   }
   function scrollToRecoverySection(selector) {
     const go = () => {
@@ -689,25 +854,31 @@
       const duration = started && finished ? Math.max(0, finished - started) + ' ms' : '';
       const payloadKeys = j.payload && typeof j.payload === 'object' && !Array.isArray(j.payload) ? Object.keys(j.payload) : [];
       const payloadSize = j.payload === null || j.payload === undefined ? 0 : JSON.stringify(j.payload).length;
+      const statusLabel = ({ queued: '排队中', running: '进行中', done: '已完成', failed: '未成功', cancelled: '已取消', expired: '已过期' })[status] || status;
+      const featureName = pluginForFeature(j.feature) ? pluginForFeature(j.feature).display_name : (j.feature || '后台任务');
+      const kindLabel = ({ send: '发送消息', media: '媒体处理', http: '网络请求', model: 'AI 生成', ai: 'AI 生成', image: '图片处理', video: '视频处理', music: '音乐处理', search: '搜索' })[j.kind] || '处理任务';
       let actions = '';
       if (status === 'queued' || status === 'running') actions += '<button class="mini-btn danger" data-action="job-cancel" data-id="' + esc(id) + '">取消任务</button>';
-      if (status === 'failed' || status === 'cancelled' || status === 'expired') actions += '<button class="mini-btn primary" data-action="job-retry" data-id="' + esc(id) + '">重新排队</button>';
+      if (status === 'failed' || status === 'cancelled' || status === 'expired') actions += '<button class="mini-btn primary" data-action="job-retry" data-id="' + esc(id) + '">重新尝试</button>';
       let extra = '';
-      if (j.error) extra += '<div class="task-error">' + esc(j.error) + '</div>';
+      if (j.error) extra += '<div class="task-error">最近一次没有成功：' + esc(j.error) + '</div>';
+      let techExtra = '';
       if (j.result !== null && j.result !== undefined && typeof j.result === 'object') {
         const keys = Object.keys(j.result);
-        if (keys.length) extra += '<div class="card-meta">' + keys.slice(0, 6).map((k) => '<span class="chip outline">结果·' + esc(k) + '：' + esc(String(j.result[k]).slice(0, 40)) + '</span>').join('') + '</div>';
+        if (keys.length) techExtra += '<div class="card-meta">' + keys.slice(0, 6).map((k) => '<span class="chip outline">结果·' + esc(k) + '：' + esc(String(j.result[k]).slice(0, 40)) + '</span>').join('') + '</div>';
       }
-      return '<article class="card"><div class="rec-head"><span class="chip ' + jobStatusClass(status) + '">' + esc(status) + '</span><b class="rec-channel">' + esc(j.feature || '—') + ' · ' + esc(j.kind || '—') + '</b><span class="rec-time">' + esc(fmtJobTime(j.created_at)) + '</span></div>' +
-        '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span><span class="chip">尝试 ' + esc(j.attempts || 0) + '/' + esc(j.max_attempts || 1) + '</span>' +
+      return '<article class="card job-card"><div class="rec-head"><span class="chip ' + jobStatusClass(status) + '">' + esc(statusLabel) + '</span><b class="rec-channel">' + esc(featureName) + ' · ' + esc(kindLabel) + '</b><span class="rec-time">' + esc(fmtJobTime(j.created_at)) + '</span></div>' +
+        extra +
+        '<details class="adv-details job-tech"><summary>技术详情（任务编号、重试次数与载荷）</summary><div class="adv-body"><div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span><span class="chip">尝试 ' + esc(j.attempts || 0) + '/' + esc(j.max_attempts || 1) + '</span>' +
         (j.op_key ? '<span class="chip wrap">键 ' + esc(j.op_key) + '</span>' : '') +
         (duration ? '<span class="chip">耗时 ' + esc(duration) + '</span>' : '') +
-        (j.deadline_at ? '<span class="chip">截止 ' + esc(fmtJobTime(j.deadline_at)) + '</span>' : '') + '</div>' + extra +
+        (j.deadline_at ? '<span class="chip">截止 ' + esc(fmtJobTime(j.deadline_at)) + '</span>' : '') + '<span class="chip">类型 ' + esc(j.kind || '—') + '</span></div>' + techExtra +
         (payloadKeys.length || payloadSize ? '<details class="job-payload"><summary>载荷摘要（' + payloadKeys.length + ' 个字段 · ' + payloadSize + ' 字节，正文不展开）</summary><pre>' + esc(payloadKeys.join(', ') || '(非对象载荷)') + '</pre></details>' : '') +
+        '</div></details>' +
         (actions ? '<div class="card-actions">' + actions + '</div>' : '') + '</article>';
     }).join('');
     const jobLabels = { queued: '排队', running: '运行中', done: '完成', failed: '失败', cancelled: '已取消', expired: '已过期' }; const metrics = ['queued', 'running', 'done', 'failed', 'cancelled', 'expired'].map((k) => '<div class="metric-tile"><b>' + Number(counts[k] || 0) + '</b><span>' + jobLabels[k] + '</span></div>').join('');
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">后台任务</div><div class="hint">宿主持久化接收 · 绑定操作者与授权范围 · 取消/换代丢弃过期结果 · 重启恢复</div></div><button class="mini-btn" data-action="jobs-refresh">刷新任务</button></div>' +
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">后台任务</div><div class="hint">慢模型、媒体处理等需要等待的事情会排在这里；失败可以重新尝试，重启也不会丢。</div></div><button class="mini-btn" data-action="jobs-refresh">刷新任务</button></div>' +
       '<div class="metric-grid">' + metrics + '</div></div>' + filterRow + '<div class="section-head"><h2>最近任务</h2><span>' + matched.length + ' / ' + store.jobs.length + ' 条 · 进行中 ' + active + '</span></div>' +
       '<div class="grid">' + (cards || '<div class="empty"><strong>暂无任务</strong>慢模型、媒体处理等长任务会在这里显示状态与恢复操作。</div>') + '</div></div>';
   }
@@ -721,14 +892,17 @@
     const errHtml = errors.length ? errors.map((e) => '<li><b>' + esc(e.feature) + '</b> 连续失败 ' + esc(e.failures) + ' 次：' + esc(e.last_error) + '</li>').join('') : '<li>无故障记录</li>';
     const logs = (d.logs || []).slice(-80).join('\n');
     const failedCount = (store.failedReceipts && store.failedReceipts.length) || 0;
-    return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">宿主 ' + esc(d.host.version) + '</div><div class="hint" id="rec-host-hint">PID ' + esc(d.host.pid) + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + esc(d.host.dev ? '开发实例' : '生产实例') + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新诊断</button></div>' +
-      '<div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(d.host.instance_root) + '</span></div><div class="info-tile"><b>宿主摘要</b><span>' + esc((d.host.host_sha256 || '').slice(0, 16)) + '…</span></div><div class="info-tile"><b>平台</b><span>' + esc((doc.platform && (doc.platform.os + ' ' + doc.platform.arch + ' · 页 ' + doc.platform.page_size)) || '未知') + '</span></div><div class="info-tile"><b>健康检查</b><span>' + (doc.ok ? '通过' : '有告警，见下方') + '</span></div></div></div>' +
+    const onlineCount = conns.filter((c) => c.online && c.events_live).length;
+    const bootText = '已稳定运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + onlineCount + '/' + conns.length + ' 个账号在线';
+    return '<div class="page"><div class="card recovery-hero"><div class="switch-row"><div><div class="label">知微 v' + esc(d.host.version) + ' 运行正常' + (doc.ok ? '' : ' · 有提醒') + '</div><div class="hint" id="rec-host-hint">' + esc(bootText) + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新状态</button></div>' +
+      '<details class="adv-details"><summary>高级诊断信息（实例根与运行平台）</summary><div class="adv-body"><div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(d.host.instance_root) + '</span></div><div class="info-tile"><b>宿主摘要</b><span>' + esc((d.host.host_sha256 || '').slice(0, 16)) + '…</span></div><div class="info-tile"><b>平台</b><span>' + esc((doc.platform && (doc.platform.os + ' ' + doc.platform.arch + ' · 页 ' + doc.platform.page_size)) || '未知') + '</span></div><div class="info-tile"><b>宿主 PID</b><span>' + esc(d.host.pid) + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + '</span></div></div></div></details></div>' +
       recoveryFailuresBanner() +
       '<div class="section-head" id="failed-section"><h2>发送失败与处理</h2><div class="section-actions"><span>' + failedCount + ' 条</span>' + (failedCount ? '<button class="mini-btn" type="button" data-action="dismiss-all-failed" aria-label="忽略全部发送失败记录">忽略全部…</button>' : '') + '</div></div>' +
       '<p class="section-note">这里只记录没有确认送达的消息，不影响机器人继续运行。「重新对账」去消息列表核对一次，不会重复发送；「忽略」只隐藏记录，不删除消息与插件数据。</p>' +
       renderFailedReceipts() +
       '<div class="section-head" id="unresolved-section"><h2>回执对账</h2><div class="section-actions"><span>' + ((store.receipts && store.receipts.length) || 0) + ' 条待确认</span><button class="mini-btn" data-action="reconcile-all" aria-label="全部对账：对账所有待确认回执">全部对账</button></div></div>' + renderReceipts() +
       '<div class="section-head"><h2>定时任务</h2><span>' + ((store.tasks && store.tasks.length) || 0) + ' 个</span></div>' + renderTasks() +
+      '<details class="adv-details recovery-adv"><summary>高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）</summary><div class="adv-body">' +
       '<div class="section-head"><h2>外部连接</h2><span>' + conns.length + ' 条</span></div><ul class="list-plain">' + connHtml + '</ul>' +
       '<div class="section-head"><h2>插件进程</h2><span>' + workers.length + ' 个</span></div><ul class="list-plain">' + workerHtml + '</ul>' +
       (() => { const dp = d.dispatch || {}; const q = dp.queue_ms || {}; const h = dp.handler_ms || {}; const r = dp.route_ms || {}; return '<div class="section-head"><h2>调度与观测</h2><span>' + (dp.events_total || 0) + ' 条事件</span></div><div class="metric-grid">' +
@@ -741,8 +915,10 @@
       '<div class="section-head"><h2>故障与退避</h2><span>' + errors.length + ' 项</span></div><ul class="list-plain">' + errHtml + '</ul>' +
       (store.lastReconcile ? '<div class="hint" role="status" style="margin:6px 4px">最近一次对账：' + esc(store.lastReconcile) + '</div>' : '') +
       '<div class="section-head"><h2>最近日志（已脱敏）</h2><button class="mini-btn" data-action="logs-copy" aria-label="复制最近日志">复制</button></div><div class="log-panel" id="log-panel">' + esc(logs || '暂无日志') + '</div>' +
-      '<div class="section-head"><h2>从 1.x 迁移</h2></div><div class="card"><p class="card-sub">先用预览确认包、权限与缺失依赖，再停写备份切换；卸载与停用默认保留数据。</p><div class="log-panel" style="max-height:none">acumen migrate --from ~/dev/acumen --dry-run\nacumen migrate --auto\nacumen migrate --verify\nacumen migrate --rollback</div></div></div>';
+      '<div class="section-head"><h2>从 1.x 迁移</h2></div><div class="card"><p class="card-sub">旧版迁移已收进专门的「迁移与核验」向导，包含预览、备份与一键回退。</p><div class="card-actions"><button class="mini-btn" data-action="go-migrate">打开迁移与核验</button></div></div>' +
+      '</div></details></div>';
   }
+
   /* ==================== 记忆搜索：长期聊天全文检索 ==================== */
   function memFmtInt(n) { return Number(n || 0).toLocaleString('zh-CN'); }
   function memoryClock(ts) {
@@ -1356,23 +1532,26 @@
       body = '<div class="card settings-card">' +
         '<div class="section-head" style="margin:0"><h2>实例与指令</h2></div>' +
         '<div class="form-grid"><div class="form-row"><label for="sf-name">实例名称</label><input class="input" id="sf-name" data-sf="instance_name" value="' + esc(f.instance_name) + '" autocomplete="off"></div>' +
-        '<div class="form-row"><label for="sf-prefix">指令前缀</label><input class="input" id="sf-prefix" data-sf="prefixes" value="' + esc(f.prefixes) + '" placeholder="! /"><div class="hint-inline">空格或逗号分隔，最多 8 个；改后指令解析立即热更新</div></div></div>' +
-        '<div class="section-head" style="margin:8px 0 0"><h2>更新与镜像</h2></div>' +
-        '<div class="form-row"><label for="sf-repos">TUF 更新源</label><textarea class="input" id="sf-repos" rows="3" data-sf="update.repositories" placeholder="每行一个 https:// 地址">' + esc(f.update.repositories) + '</textarea><div class="hint-inline">每行一个仓库地址；空列表时「可获取」与自动更新没有来源</div></div>' +
+        '<div class="form-row"><label for="sf-prefix">指令前缀</label><input class="input" id="sf-prefix" data-sf="prefixes" value="' + esc(f.prefixes) + '" placeholder="! /"><div class="hint-inline">空格或逗号分隔，最多 8 个；改后立即生效</div></div></div>' +
+        '<div class="section-head" style="margin:8px 0 0"><h2>外观与阅读</h2></div>' +
+        '<div class="form-row"><label>主题</label><div class="filter-row" style="margin:0">' + [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([v, l]) => '<button class="segment-btn' + (theme === v ? ' active' : '') + '" data-action="theme-set" data-theme="' + v + '" aria-pressed="' + (theme === v) + '">' + l + '</button>').join('') + '</div></div>' +
+        '<div class="form-row"><label>字号</label><div class="filter-row" style="margin:0">' + [['standard', '标准'], ['large', '大'], ['xlarge', '特大']].map(([v, l]) => '<button class="segment-btn' + (font === v ? ' active' : '') + '" data-action="font-scale" data-scale="' + v + '" aria-pressed="' + (font === v) + '">' + l + '</button>').join('') + '</div><div class="hint-inline">外观设置只保存在这台设备的浏览器里</div></div>' +
+        '<div class="section-head" style="margin:8px 0 0"><h2>自动更新</h2></div>' +
+        '<div class="switch-row"><div><div class="label">在维护窗口内自动保持最新</div><div class="hint">插件、控制台页面热更新；宿主核心整包验签后安全重启并自动回退。已锁版的插件会跳过，需要新增权限或跨主版本的更新会停下来等你确认。</div></div><label class="switch"><input type="checkbox" data-sf-check="update.auto" ' + (f.update.auto ? 'checked' : '') + ' aria-label="自动更新"><span class="track"></span><span class="thumb"></span></label></div>' +
+        '<details class="adv-details settings-adv"><summary>高级设置（更新源、通道、维护窗口与控制台监听）</summary><div class="adv-body">' +
+        '<div class="section-head" style="margin:4px 0 0"><h2>更新源与时间</h2></div>' +
+        '<div class="form-row"><label for="sf-repos">更新源地址</label><textarea class="input" id="sf-repos" rows="3" data-sf="update.repositories" placeholder="每行一个 https:// 地址">' + esc(f.update.repositories) + '</textarea><div class="hint-inline">每行一个更新源；留空时「可获取」与自动更新没有来源</div></div>' +
         '<div class="form-grid"><div class="form-row"><label for="sf-chan">更新通道</label><input class="input" id="sf-chan" data-sf="update.channel" value="' + esc(f.update.channel) + '" placeholder="stable"></div>' +
         '<div class="form-row"><label for="sf-ws">维护窗口开始</label><input class="input" id="sf-ws" data-sf="update.window_start" value="' + esc(f.update.window_start) + '" placeholder="03:00"></div>' +
         '<div class="form-row"><label for="sf-we">维护窗口结束</label><input class="input" id="sf-we" data-sf="update.window_end" value="' + esc(f.update.window_end) + '" placeholder="05:00"></div>' +
         '<div class="form-row"><label for="sf-jitter">检查抖动（秒）</label><input class="input" id="sf-jitter" type="number" min="0" max="86400" data-sf="update.jitter_seconds" value="' + esc(f.update.jitter_seconds) + '"></div>' +
         '<div class="form-row"><label for="sf-interval">检查间隔（分钟）</label><input class="input" id="sf-interval" type="number" min="5" max="10080" data-sf="update.check_interval_minutes" value="' + esc(f.update.check_interval_minutes) + '"></div></div>' +
-        '<div class="switch-row"><div><div class="label">自动更新</div><div class="hint">只在维护窗口内安装兼容更新；增权与跨主版本仍停在列表等待确认</div></div><label class="switch"><input type="checkbox" data-sf-check="update.auto" ' + (f.update.auto ? 'checked' : '') + ' aria-label="自动更新"><span class="track"></span><span class="thumb"></span></label></div>' +
-        '<div class="section-head" style="margin:8px 0 0"><h2>控制台</h2></div>' +
+        '<div class="section-head" style="margin:8px 0 0"><h2>控制台监听</h2></div>' +
         '<div class="form-grid"><div class="form-row"><label for="sf-cbind">绑定地址</label><input class="input" id="sf-cbind" data-sf="console.bind" value="' + esc(f.console.bind) + '" placeholder="127.0.0.1"></div>' +
         '<div class="form-row"><label for="sf-cport">端口</label><input class="input" id="sf-cport" type="number" min="1" max="65535" data-sf="console.port" value="' + esc(f.console.port) + '"></div>' +
-        '<div class="form-row"><label for="sf-cdev">开发资源目录（可选）</label><input class="input" id="sf-cdev" data-sf="console.dev_assets" value="' + esc(f.console.dev_assets) + '" placeholder="留空使用已验签 console 资源"></div></div>' +
-        '<div class="switch-row"><div><div class="label">启用控制台</div><div class="hint">访问口令 ' + (s.console && s.console.token_set ? '已设置（不回显）' : '未设置') + '。绑定地址、端口与开关改动需重启宿主后生效；配置保存后其余项立即热加载</div></div><label class="switch"><input type="checkbox" data-sf-check="console.enabled" ' + (f.console.enabled ? 'checked' : '') + ' aria-label="启用控制台"><span class="track"></span><span class="thumb"></span></label></div>' +
-        '<div class="section-head" style="margin:8px 0 0"><h2>外观与阅读</h2></div>' +
-        '<div class="form-row"><label>主题</label><div class="filter-row" style="margin:0">' + [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([v, l]) => '<button class="segment-btn' + (theme === v ? ' active' : '') + '" data-action="theme-set" data-theme="' + v + '" aria-pressed="' + (theme === v) + '">' + l + '</button>').join('') + '</div></div>' +
-        '<div class="form-row"><label>字号</label><div class="filter-row" style="margin:0">' + [['standard', '标准'], ['large', '大'], ['xlarge', '特大']].map(([v, l]) => '<button class="segment-btn' + (font === v ? ' active' : '') + '" data-action="font-scale" data-scale="' + v + '" aria-pressed="' + (font === v) + '">' + l + '</button>').join('') + '</div><div class="hint-inline">外观设置保存在本机浏览器，不改变其他设备</div></div>';
+        '<div class="form-row"><label for="sf-cdev">开发资源目录（可选）</label><input class="input" id="sf-cdev" data-sf="console.dev_assets" value="' + esc(f.console.dev_assets) + '" placeholder="留空使用已验签的控制台资源"></div></div>' +
+        '<div class="switch-row"><div><div class="label">启用控制台</div><div class="hint">访问口令 ' + (s.console && s.console.token_set ? '已设置（不回显）' : '未设置') + '。绑定地址、端口与开关改动需重启宿主后生效；其余设置保存后立即生效</div></div><label class="switch"><input type="checkbox" data-sf-check="console.enabled" ' + (f.console.enabled ? 'checked' : '') + ' aria-label="启用控制台"><span class="track"></span><span class="thumb"></span></label></div>' +
+        '</div></details></div>';
     } else if (tab === 'scopes') {
       body = '<div class="card settings-card"><div class="section-head" style="margin:0"><h2>全局消息过滤</h2><span>每行一个群号 / 会话 ID</span></div>' +
         '<div class="form-grid"><div class="switch-row"><div><div class="label">启用黑名单</div><div class="hint">名单内的群不处理任何消息</div></div><label class="switch"><input type="checkbox" data-sf-check="gf.enable_blacklist" ' + (f.gf.enable_blacklist ? 'checked' : '') + ' aria-label="启用黑名单"><span class="track"></span><span class="thumb"></span></label></div>' +
@@ -1424,7 +1603,7 @@
         ((store.data && store.data.power && (store.data.power.restart_configured || store.data.power.stop_configured)) ? '<div class="card-actions" style="margin-top:10px">' + (store.data.power.restart_configured ? '<button class="mini-btn" data-action="power-ask" data-power="restart">重启服务</button>' : '') + (store.data.power.stop_configured ? '<button class="mini-btn danger" data-action="power-ask" data-power="stop">停止服务</button>' : '') + '</div>' : '<div class="notice">未配置 ACUMEN_POWER_RESTART_CMD / ACUMEN_POWER_STOP_CMD；请使用命令行 acumen restart / acumen stop。</div>') +
         (store.powerConfirm ? '<div class="confirm-box"><div class="label">确认' + (store.powerConfirm === 'stop' ? '停止' : '重启') + '知微</div><p class="card-sub">请输入确认文本「<code>' + (store.powerConfirm === 'stop' ? '停止知微' : '重启知微') + '</code>」后继续。</p><input class="input" id="power-confirm" autocomplete="off" placeholder="' + (store.powerConfirm === 'stop' ? '停止知微' : '重启知微') + '"><div class="card-actions"><button class="tonal-btn danger" data-action="power-confirm" data-power="' + store.powerConfirm + '">确认执行</button><button class="tonal-btn outline" data-action="power-cancel">取消</button></div></div>' : '') + '</div>';
     }
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">系统设置</div><div class="hint">统一编辑 config.toml；校验通过才落盘，每次保存自动生成备份，可对比与恢复</div></div><button class="mini-btn" data-action="settings-refresh">重新读取</button></div>' +
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">系统设置</div><div class="hint">调整知微的名字、外观、更新与连接；校验通过才保存，每次保存自动备份，可对比与恢复</div></div><button class="mini-btn" data-action="settings-refresh">重新读取</button></div>' +
       (store.settingsError ? '<div class="notice err">' + esc(store.settingsError) + '</div>' : '') +
       '<nav class="settings-tabs" role="tablist" aria-label="设置分区">' + tabs.map(([id, label]) => '<button class="settings-tab" role="tab" aria-selected="' + (tab === id) + '" data-action="settings-tab" data-stab="' + id + '">' + label + '</button>').join('') + '</nav>' +
       (s.console && s.console.token_set ? '' : '') + '</div>' +
@@ -1444,8 +1623,8 @@
     };
     const quickDefs = [
       { key: 'all', label: '全部', count: all.length },
-      { key: 'errors', label: '配置错误', tone: 'err', count: all.filter(quickTests.errors).length },
-      { key: 'configurable', label: '可配置', count: all.filter(quickTests.configurable).length },
+      { key: 'errors', label: '需要处理', tone: 'err', count: all.filter(quickTests.errors).length },
+      { key: 'configurable', label: '可调整', count: all.filter(quickTests.configurable).length },
       { key: 'disabled', label: '已停用', tone: 'warn', count: all.filter(quickTests.disabled).length },
       { key: 'panels', label: '有面板', count: all.filter(quickTests.panels).length },
     ];
@@ -1464,10 +1643,10 @@
         '<div class="card-main"><h3 class="card-title">' + esc(p.display_name) + '<span class="chip outline">v' + esc(p.version) + '</span><span class="chip section-chip">' + esc(sectionLabel(pluginSection(p))) + '</span>' + ((p.config_schema || []).length ? '<span class="chip">' + p.config_schema.length + ' 项配置</span>' : '<span class="chip outline">无配置项</span>') + '</h3>' +
         '<div class="card-meta">' + feats + '</div>' +
         (pluginHasErrors(p) ? '<p class="task-error">' + esc((p.features || []).flatMap((f) => f.config_errors || []).join('; ')) + '</p>' : '') +
-        '<div class="card-actions"><button class="mini-btn primary" data-action="open-plugin-config" data-id="' + esc(p.id) + '">编辑配置</button>' +
+        '<div class="card-actions"><button class="mini-btn primary" data-action="open-plugin-config" data-id="' + esc(p.id) + '">调整设置</button>' +
         ((p.panels || []).length ? '<button class="mini-btn" data-action="open-plugin" data-id="' + esc(p.id) + '">详情与面板</button>' : '') + '</div></div></div></article>';
     }).join('');
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">全部插件配置</div><div class="hint">' + all.length + ' 个插件 · ' + totalFields + ' 个可编辑字段 · 含高级折叠与未建模键保留；保存自动备份并热加载</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="go-backups">配置备份</button><button class="mini-btn" data-action="go-settings">系统设置</button></div></div>' +
+    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">全部插件配置</div><div class="hint">' + all.length + ' 个功能 · ' + totalFields + ' 项设置；常用项直接调，高级项已折叠；保存自动备份并立即生效</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="go-backups">配置备份</button><button class="mini-btn" data-action="go-settings">系统设置</button></div></div>' +
       filterBarHtml('config', all.length, sectionCountsFor(all, pluginSection), quickDefs, list.length,
         [['default', '默认排序'], ['name', '按名称'], ['fields', '配置项多优先']]) + '</div>' +
       '<div class="grid">' + (cards || '<div class="empty"><strong>没有匹配的插件</strong>调整分类或快捷筛选，或清除筛选查看全部 ' + all.length + ' 个插件。</div>') + '</div></div>';
@@ -1980,7 +2159,7 @@
       const online = conns.filter((c) => c.online && c.events_live).length;
       const jc = (d.jobs && d.jobs.counts) || {};
       const plugins = (d.plugins || []).map((p) => [p.id, p.version, p.version_epoch, p.display_name, p.tagline, p.rank, p.section, p.pinned, (p.panels || []).length, (p.config_schema || []).length, p.installed_at, (p.permissions || []).length, (p.features || []).map((f) => [f.id, f.enabled, f.running, f.pid, (f.config_errors || []).join('|')])]);
-      return JSON.stringify(['installed', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.installed, d.host.version, workers, online, conns.length, Number(jc.queued || 0) + Number(jc.running || 0), plugins]);
+      return JSON.stringify(['installed', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.installed, d.host.version, workers, online, conns.length, Number(jc.queued || 0) + Number(jc.running || 0), recentPlugins().map((x) => x.id + ':' + x.at), plugins]);
     }
     if (tab === 'available') {
       const cat = (d.catalog || []).map((e) => [e.id, e.version, e.version_epoch, e.display_name, e.summary, e.tagline, e.size, e.section, e.rank, e.panel_count, (e.permissions || []).length, (e.features || []).length]);
@@ -1988,7 +2167,7 @@
     }
     if (tab === 'updates') {
       const updates = updateEntries().filter(({ entry, pkg }) => matchesText(pluginSearchText(pkg) + (entry.summary || ''), store.query)).map(({ entry, pkg }) => [pkg.id, pkg.version, pkg.pinned, entry.version, entry.summary, entry.size, (entry.permissions || []).length]);
-      return JSON.stringify(['updates', store.query, d.update || {}, updates, (d.catalog || []).length]);
+      return JSON.stringify(['updates', store.query, d.update || {}, d.update_remote || {}, d.update_status || {}, d.console_version || '', d.core_update || {}, !!d.core_rollback_available, updates, (d.catalog || []).length]);
     }
     if (tab === 'jobs') {
       const jobs = (store.jobs || []).map((j) => [j.id, j.status, j.feature, j.kind, j.created_at, j.started_at, j.finished_at, j.attempts, j.max_attempts, j.error || '', j.op_key || '']);
@@ -2012,7 +2191,7 @@
     const body = unauthorized
       ? '控制台只监听本机回环地址。请在 Termux 执行 acumen console（或打开 state/console-url.txt 里的完整地址）；首次打开后会自动记住登录。'
       : '无法读取宿主状态。宿主可能正在重启或暂时繁忙，页面会自动重试，也可以点下方按钮立即重试。';
-    const html = '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">' + title + '</div><div class="hint">' + body + '</div>' + (store.connError && !unauthorized ? '<div class="hint">最近错误：' + esc(store.connError) + '</div>' : '') + '</div></div><div class="card-actions"><button class="tonal-btn primary" data-action="retry-connection">重新连接</button></div></div></div>';
+    const html = '<div class="page"><div class="card issue-card"><div class="issue-brand"><svg class="help-logo" viewBox="0 0 512 512" aria-hidden="true"><use href="#i-logo"/></svg><div><b>知微</b><span>本机控制台</span></div></div><div class="switch-row" style="padding-top:0"><div><div class="label">' + title + '</div><div class="hint">' + body + '</div>' + (store.connError && !unauthorized ? '<div class="hint">最近错误：' + esc(store.connError) + '</div>' : '') + '</div></div><div class="card-actions"><button class="tonal-btn primary" data-action="retry-connection">重新连接</button></div></div></div>';
     const content = $('#content');
     const key = 'issue:' + (store.connError || '');
     if (content && store.lastSig !== key) { store.lastSig = key; content.innerHTML = html; }
@@ -2030,7 +2209,7 @@
     const d = store.data; if (!d) return;
     if (store.tab !== 'recovery') return;
     const hint = $('#rec-host-hint');
-    if (hint) setText(hint, 'PID ' + d.host.pid + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + (d.host.dev ? '开发实例' : '生产实例'));
+    if (hint) { const cs = (d.satori && d.satori.connections) || []; const on = cs.filter((c) => c.online && c.events_live).length; setText(hint, '已稳定运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + on + '/' + cs.length + ' 个账号在线'); }
     const dp = d.dispatch || {}; const q = dp.queue_ms || {}; const h = dp.handler_ms || {}; const r = dp.route_ms || {};
     setText($('#rec-q'), (q.p95 ?? '—') + ' ms');
     setText($('#rec-r'), (r.p95 ?? '—') + ' ms');
@@ -2501,11 +2680,9 @@
       if (!entry) { hideSheet(); return; }
       $('#sheet-title').textContent = entry.display_name || entry.id;
       $('#sheet-sub').textContent = '仓库 v' + entry.version + ' · ' + fmtSize(entry.size);
-      $('#sheet-body').innerHTML = '<p class="card-sub">' + esc(entry.summary || '') + '</p>' +
-        '<div class="card-meta">' + (entry.permissions || []).map((p) => '<span class="chip">' + esc(p) + '</span>').join('') + '</div>' +
-        ((entry.features || []).length > 1 ? '<p class="card-sub">包含功能：' + esc(entry.features.join('、')) + '（共享同一进程与故障域）</p>' : '') +
-        ((entry.requires || []).length ? '<div class="section-head"><h2>依赖</h2></div><ul class="list-plain">' + entry.requires.map((r) => '<li><b>' + esc(r.id) + '</b> ' + esc(r.version || '*') + (r.optional ? ' · 可选：' + esc(r.fallback || '') : '') + '</li>').join('') + '</ul>' : '') +
-        '<div class="detail-actions"><button class="tonal-btn primary" data-action="install-from-repo" data-id="' + esc(entry.id) + '">确认安装</button></div>';
+      const _pkg = installedForEntry(entry);
+      $('#sheet-sub').textContent = '仓库 v' + entry.version + (_pkg ? ' · 已安装 v' + _pkg.version : ' · 未安装') + ' · ' + fmtSize(entry.size);
+      $('#sheet-body').innerHTML = catalogDetailHtml(entry);
     }
   }
   function showSheet() {
@@ -2556,6 +2733,7 @@
   function openPanel(pkgId, panelId) {
     const pkg = store.data && store.data.plugins.find((x) => x.id === pkgId);
     if (!pkg) return;
+    touchRecentPlugin(pkgId);
     const decl = (pkg.panels || []).find((x) => x.id === panelId) || null;
     const sheet = { type: 'panel', pkgId, panelId, decl, data: null, loading: true, error: '', resource: (decl && decl.resource) || null, pendingAction: null, confirmText: '', actionResult: null };
     store.sheet = sheet;
@@ -2721,6 +2899,54 @@
       else if (action === 'quick-filter') { store.quickFilter = el.dataset.quick || 'all'; render(true); }
       else if (action === 'clear-filters') { store.sectionFilter = 'all'; store.quickFilter = 'all'; store.query = ''; const si = $('#search'); if (si) si.value = ''; render(true); }
       else if (action === 'open-plugin-config') { openPlugin(el.dataset.id, true); }
+      else if (action === 'recent-open') {
+        const pkg = (store.data.plugins || []).find((p) => p.id === el.dataset.id);
+        if (pkg) { touchRecentPlugin(pkg.id); if ((pkg.panels || []).length === 1) openPanel(pkg.id, pkg.panels[0].id); else if ((pkg.config_schema || []).length && !(pkg.panels || []).length) openPlugin(pkg.id, true); else openPlugin(pkg.id); }
+      }
+      else if (action === 'enable-plugin') {
+        setBusy(1);
+        try {
+          await api('/api/plugins/' + encodeURIComponent(el.dataset.id) + '/enable', { method: 'POST', body: { enabled: true } });
+          toast('已重新启用');
+          await refresh(true);
+          if (store.sheet) renderSheet();
+        } finally { setBusy(-1); }
+      }
+      else if (action === 'update-console') {
+        if (!(await confirmDialog({ title: '更新控制台页面？', body: '会下载新的页面资源并校验签名，确认无误后热替换；不需要重启机器人，完成后页面会自动刷新。', confirmLabel: '立即更新' }))) return;
+        setBusy(1);
+        try {
+          const res = await api('/api/update/console', { method: 'POST', body: {} });
+          const rep = (res && res.report) || {};
+          if (rep.updated) { toast('控制台页面已更新到 v' + (rep.version || '') + '，正在刷新…'); setTimeout(() => location.reload(), 900); }
+          else toast('控制台页面已是最新版本');
+          await refresh(true);
+        } catch (err) { toast('更新失败：' + (err.message || err), true); }
+        finally { setBusy(-1); }
+      }
+      else if (action === 'update-core') {
+        if (!(await confirmDialog({ title: '下载并安全重启？', body: '会整包下载新的宿主核心，校验签名、哈希与文件完整性后原子替换程序，然后安全重启并自动做健康核验；如果新版本连续启动失败会自动回退到当前版本。', confirmLabel: '下载并重启' }))) return;
+        setBusy(1);
+        try {
+          const res = await api('/api/update/core', { method: 'POST', body: {} });
+          const rep = (res && res.report) || {};
+          if (rep.updated) toast(rep.restarting ? ('核心更新已就绪，正在重启到 v' + (rep.version || '')) : ('核心 v' + (rep.version || '') + ' 已下载，手动重启知微后生效'));
+          else toast('宿主核心已是最新版本');
+          await refresh(true);
+        } catch (err) { toast('核心更新失败：' + (err.message || err), true); }
+        finally { setBusy(-1); }
+      }
+      else if (action === 'update-core-rollback') {
+        if (!(await confirmDialog({ title: '回退到上一版本？', body: '会换回上一个核心程序并重启知微；现有配置与数据不受影响。', confirmLabel: '回退并重启' }))) return;
+        setBusy(1);
+        try {
+          const res = await api('/api/update/core/rollback', { method: 'POST', body: {} });
+          const rep = (res && res.report) || {};
+          toast(rep.restarting ? '正在回退到上一版本并重启…' : '已换回上一版本，手动重启知微后生效');
+          await refresh(true);
+        } catch (err) { toast('回退失败：' + (err.message || err), true); }
+        finally { setBusy(-1); }
+      }
       else if (action === 'logs-refresh') { await loadLogs(false); }
       else if (action === 'logs-copy') {
         const text = filteredLogs().map((e) => '[' + (e.level || 'info') + '] [' + (e.file || '') + '] ' + (e.text || '')).join('\n');
@@ -2803,7 +3029,7 @@
       } else if (action === 'update-check') {
         setBusy(1);
         const res = await api('/api/update/check', { method: 'POST', body: {} });
-        toast('目录已更新：' + ((res.report && res.report.packages) || []).length + ' 个包');
+        const rp = (res && res.report) || {}; toast('检查完成：' + (rp.packages || []).length + ' 个插件版本可查看' + (rp.console ? ' · 控制台 ' + rp.console.version : '') + (rp.core ? ' · 核心 ' + rp.core.version : ''));
         await refresh(true);
         setBusy(-1);
       } else if (action === 'update-all') {
@@ -3535,18 +3761,18 @@
     if (!h) return '<div class="empty">正在读取帮助…</div>';
     const q = store.helpQuery || '';
     const feats = h.features || [];
-    const cats = new Map();
+    const catCounts = {};
     for (const f of feats) {
-      const key = f.section || 'system';
-      cats.set(key, (cats.get(key) || 0) + (f.commands || []).length);
+      const key = helpSection(f);
+      const n = (f.commands || []).length;
+      if (n) catCounts[key] = (catCounts[key] || 0) + n;
     }
-    for (const [k, cnt] of Array.from(cats.entries())) if (!cnt) cats.delete(k);
     const catChip = (key, label, cnt) => '<button type="button" class="help-cat' + ((store.helpCat || 'all') === key ? ' active' : '') + '" data-action="help-cat" data-cat="' + esc(key) + '" data-base="' + esc(label) + '" data-count="' + (cnt || 0) + '" aria-pressed="' + ((store.helpCat || 'all') === key) + '">' + esc(label) + ((cnt || 0) ? ' ' + cnt : '') + '</button>';
     const catsHtml = '<div class="help-cats" role="group" aria-label="按功能分类筛选">' + catChip('all', '全部', (h.command_count || feats.reduce((n, f) => n + (f.commands || []).length, 0))) +
-      Array.from(cats.entries()).map(([k, cnt]) => catChip(k, proSecLabel(k), cnt)).join('') + '</div>';
+      SECTION_ORDER.filter((k) => catCounts[k]).map((k) => catChip(k, proSecLabel(k), catCounts[k])).join('') + '</div>';
     const jumpOpts = '<option value="all"' + ((store.helpPlugin || 'all') === 'all' ? ' selected' : '') + '>全部插件（共 ' + feats.length + ' 个）</option>' +
       feats.slice().sort((a, b) => (a.rank || 50) - (b.rank || 50)).map((f) => '<option value="' + esc(f.id) + '"' + (store.helpPlugin === f.id ? ' selected' : '') + '>' + esc(f.display_name) + '（' + (f.commands || []).length + ' 条）</option>').join('');
-    return '<div class="help-sticky">' +
+    return '<div class="help-sticky">' + '<div class="help-brand"><svg class="help-logo" viewBox="0 0 512 512" aria-hidden="true"><use href="#i-logo"/></svg><div><b>知微帮助中心</b><span>按用途找功能，点指令或示例即可复制发送</span></div></div>' +
       '<div class="help-search-wrap"><input class="input" id="help-search-input" type="search" data-help-search placeholder="搜索指令、别名或说明（空格分隔多词）" autocomplete="off" value="' + esc(q) + '" aria-label="搜索指令">' +
       '<button type="button" class="help-clear" id="help-clear-btn" data-action="help-clear-q" aria-label="清空搜索"' + (q ? '' : ' hidden') + '>×</button></div>' +
       catsHtml +
@@ -3570,12 +3796,12 @@
     const sorted = (h.features || []).slice().sort((a, b) => ((a.rank || 50) - (b.rank || 50)));
     for (const f of sorted) totalCmds += (f.commands || []).length;
     for (const f of sorted) {
-      const inSideScope = cat === 'all' || (f.section || 'system') === cat;
+      const inSideScope = cat === 'all' || helpSection(f) === cat;
       if (inSideScope) {
         const active = pid === f.id ? ' active' : '';
         sideItems.push('<button type="button" class="help-side-item' + active + '" data-action="help-pick-plugin" data-pid="' + esc(f.id) + '" title="' + esc(f.display_name) + '"><span>' + esc(f.display_name) + '</span><small>' + ((f.commands || []).length ? (f.commands.length) : '说明') + '</small></button>');
       }
-      if (cat !== 'all' && (f.section || 'system') !== cat) continue;
+      if (cat !== 'all' && helpSection(f) !== cat) continue;
       if (!searching && pid !== 'all' && f.id !== pid) continue;
       const cmds = f.commands || [];
       const pluginSelfMatch = searching && proMatchTerms([f.display_name, f.id, f.tagline, f.summary, (f.keywords || []).join(' ')].join(' '), terms);
@@ -3584,7 +3810,7 @@
       const notesMatch = searching && matched.length === 0 && !pluginSelfMatch && proMatchTerms(f.help_text || '', terms);
       if (!matched.length && !notesMatch) continue;
       shownPlugins += 1; shownCmds += matched.length;
-      { const ck = f.section || 'system'; catCounts[ck] = (catCounts[ck] || 0) + (matched.length || (notesMatch ? 1 : 0)); }
+      { const ck = helpSection(f); catCounts[ck] = (catCounts[ck] || 0) + (matched.length || (notesMatch ? 1 : 0)); }
       if (matched.length) cmdPluginCount += 1; else notesOnlyPlugins += 1;
       const isOpen = searching ? true : (pid !== 'all' ? true : (store.helpOpenIds[f.id] !== undefined ? store.helpOpenIds[f.id] : shownPlugins <= 3));
       const tagline = f.tagline || f.summary || '';
@@ -3609,7 +3835,7 @@
     const side = $('#help-side'), res = $('#help-results'), cnt = $('#help-count-text'), clr = $('#help-clear-btn');
     if (res) res.innerHTML = data.bodyHtml;
     if (side) {
-      const expectedCount = (store.help.features || []).filter((f) => (store.helpCat || 'all') === 'all' || (f.section || 'system') === store.helpCat).length + 1;
+      const expectedCount = (store.help.features || []).filter((f) => (store.helpCat || 'all') === 'all' || helpSection(f) === store.helpCat).length + 1;
       if (side.children.length !== expectedCount) side.innerHTML = data.sideHtml;
       side.querySelectorAll('.help-side-item').forEach((b) => b.classList.toggle('active', (b.dataset.pid || 'all') === (store.helpPlugin || 'all')));
     }
@@ -4842,15 +5068,22 @@
     const drafts = store.drafts[pkg.id] || {};
     const entries = (store.data.catalog || []).filter((e) => e.id === pkg.id);
     const update = entries.length && newerEntry(entries[0], pkg) ? entries[0] : null;
-    let html = '<div class="detail-actions">';
+    const panels = pkg.panels || [];
+    const hasSchema = (pkg.config_schema || []).length > 0;
+    let primary = '';
+    if (pkg.id === 'ambient') primary = '<button type="button" class="tonal-btn primary" data-action="go-ambient">打开角色与记录</button>';
+    else if (pkg.id === 'oai') primary = '<button type="button" class="tonal-btn primary" data-action="go-oai">打开 AI 供应商</button>';
+    else if (panels.length === 1) primary = '<button type="button" class="tonal-btn primary" data-action="open-panel" data-id="' + esc(pkg.id) + '" data-panel="' + esc(panels[0].id) + '">打开' + esc(panels[0].title || '面板') + '</button>';
+    else if (hasSchema) primary = '<button type="button" class="tonal-btn primary" data-action="sheet-jump" data-target="sec-config">开始设置</button>';
+    else if (panels.length > 1) primary = '<button type="button" class="tonal-btn primary" data-action="sheet-jump" data-target="sec-panels">查看面板</button>';
+    else primary = '<button type="button" class="tonal-btn primary" data-action="sheet-jump" data-target="sec-commands">查看指令</button>';
+    let html = '<div class="plugin-hero"><div class="plugin-hero-head"><div class="card-title">' + esc(pkg.display_name) + '<span class="chip section-chip">' + esc(sectionLabel(pluginSection(pkg))) + '</span><span class="chip outline">v' + esc(pkg.version) + '</span>' + (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') + (update ? '<span class="chip warn">可更新到 v' + esc(update.version) + '</span>' : '') + '</div><p class="card-sub">' + esc(pkg.tagline || pkg.summary || '') + '</p></div>';
+    html += '<div class="detail-actions plugin-actions">' + primary + (update ? '<button type="button" class="tonal-btn" data-action="update-one" data-id="' + esc(pkg.id) + '">更新到 v' + esc(update.version) + '</button>' : '') + '</div>';
+    html += '<div class="feature-toggle-list">';
     for (const f of pkg.features || []) {
-      html += '<label class="tonal-btn outline" style="gap:8px;min-height:44px"><span>' + (f.enabled ? '已启用' : '已停用') + '</span><span class="switch"><input type="checkbox" data-action="toggle-feature" data-feature="' + esc(f.id) + '" ' + (f.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(f.id) + '"><span class="track"></span><span class="thumb"></span></span></label>';
+      html += '<label class="feature-toggle"><span class="feature-toggle-text"><b>' + esc(pkg.features.length > 1 ? (f.id + ' · ' + (f.enabled ? '已启用' : '已停用')) : '启用这个功能') + '</b><small>' + (f.running ? '正在运行' : '需要时自动启动，空闲会休眠') + ' · 关闭后保留配置和数据</small></span><span class="switch"><input type="checkbox" data-action="toggle-feature" data-feature="' + esc(f.id) + '" ' + (f.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(f.id) + '"><span class="track"></span><span class="thumb"></span></span></label>';
     }
-    html += '<button type="button" class="tonal-btn outline" data-action="lock-plugin" data-id="' + esc(pkg.id) + '" data-pinned="' + (pkg.pinned ? '0' : '1') + '">' + (pkg.pinned ? '解除锁版' : '锁定版本') + '</button>';
-    if (update) html += '<button type="button" class="tonal-btn primary" data-action="update-one" data-id="' + esc(pkg.id) + '">更新到 v' + esc(update.version) + '</button>';
-    if ((pkg.previous_versions || []).length) html += '<button type="button" class="tonal-btn outline" data-action="rollback-plugin" data-id="' + esc(pkg.id) + '">回退到 v' + esc(pkg.previous_versions[pkg.previous_versions.length - 1]) + '</button>';
-    html += '<button type="button" class="tonal-btn danger" data-action="remove-plugin" data-id="' + esc(pkg.id) + '">卸载</button></div>';
-
+    html += '</div></div>';
     const navBtns = [['sec-config', '配置']];
     if ((pkg.commands || []).length) navBtns.push(['sec-commands', '指令 ' + pkg.commands.length]);
     if ((pkg.panels || []).length) navBtns.push(['sec-panels', '面板 ' + pkg.panels.length]);
@@ -4932,22 +5165,24 @@
         '<div class="help-empty" data-cmd-empty hidden>没有匹配的指令</div></div>';
     }
 
-    html += '<div id="sec-about"></div><details class="sheet-more"><summary>权限与详细说明</summary><div style="padding-top:8px">' +
-      '<div class="card-meta">' + (pkg.permissions || []).map((p) => '<span class="chip">' + esc(p) + '</span>').join('') + '<span class="chip outline">' + esc(pkg.source || '') + ' · ' + fmtSize(pkg.size) + '</span></div>';
-    if (pkg.help_text) {
-      const lines = String(pkg.help_text).split(/[；;\n]+/).map((s) => s.trim()).filter((s) => s.length > 2);
-      if (lines.length) html += '<ul class="list-plain" style="margin-top:10px">' + lines.map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul>';
-    }
-    if ((pkg.requires || []).length) {
-      html += '<div class="sheet-section-title"><span>依赖</span><span>' + pkg.requires.length + ' 项</span></div><ul class="list-plain">' + pkg.requires.map((r) => '<li><b>' + esc(r.id) + '</b> ' + esc(r.version || '*') + (r.optional ? ' · 可选：' + esc(r.fallback || '缺失时降级') : ' · 必需') + '</li>').join('') + '</ul>';
-    }
-    html += '</div></details><p class="hint-inline">卸载只移除插件代码并停用功能；配置与业务数据保留，之后可随时重新安装。</p>';
+    const prevList = pkg.previous_versions || [];
+    const perms = pkg.permissions || [];
+    html += '<div id="sec-about"></div><details class="adv-details plugin-manage"><summary>管理与高级信息（锁版、回退、卸载、权限与说明）</summary><div class="adv-body">' +
+      (perms.length ? '<div class="perm-block"><div class="perm-title">它会用到这些能力</div><div class="perm-list">' + perms.map((p) => '<span class="perm-item">' + esc(permHuman(p)) + '</span>').join('') + '</div><div class="card-meta" style="margin-top:6px">' + perms.map((p) => '<span class="chip outline">' + esc(p) + '</span>').join('') + '</div></div>' : '') +
+      '<div class="card-meta"><span class="chip outline">' + esc(pkg.source || '') + '</span><span class="chip">' + fmtSize(pkg.size) + '</span><span class="chip outline">' + esc(pkg.id) + '</span>' + (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') + '</div>' +
+      '<div class="card-actions"><button type="button" class="mini-btn" data-action="lock-plugin" data-id="' + esc(pkg.id) + '" data-pinned="' + (pkg.pinned ? '0' : '1') + '">' + (pkg.pinned ? '解除锁版' : '锁定版本（跳过自动更新）') + '</button>' +
+      (prevList.length ? '<button type="button" class="mini-btn" data-action="rollback-plugin" data-id="' + esc(pkg.id) + '">回退到 v' + esc(prevList[prevList.length - 1]) + '</button>' : '') +
+      '<button type="button" class="mini-btn danger" data-action="remove-plugin" data-id="' + esc(pkg.id) + '">卸载</button></div>' +
+      (pkg.help_text ? '<ul class="list-plain" style="margin-top:10px">' + String(pkg.help_text).split(/[；;]+/).map((x) => x.trim()).filter((x) => x.length > 2).slice(0, 8).map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul>' : '') +
+      ((pkg.requires || []).length ? '<div class="sheet-section-title"><span>依赖</span><span>' + pkg.requires.length + ' 项</span></div><ul class="list-plain">' + pkg.requires.map((r) => '<li><b>' + esc(r.id) + '</b> ' + esc(r.version || '*') + (r.optional ? ' · 可选' : ' · 必需') + '</li>').join('') + '</ul>' : '') +
+      '</div></details><p class="hint-inline">卸载只移除插件代码并停用功能；配置与业务数据会保留，之后可从「可获取」重新安装。</p>';
     return html;
   }
 
   function openPlugin(id, focusConfig, opts = {}) {
     const pkg = store.data && store.data.plugins.find((p) => p.id === id);
     if (!pkg) return;
+    touchRecentPlugin(id);
     if (!store.drafts[id]) store.drafts[id] = {};
     if (!store.draftBase) store.draftBase = {};
     if (!store.draftBase[id]) store.draftBase[id] = {};
@@ -5021,11 +5256,9 @@
       key += ':cat:' + entry.id;
       $('#sheet-title').textContent = entry.display_name || entry.id;
       $('#sheet-sub').textContent = '仓库 v' + entry.version + ' · ' + fmtSize(entry.size);
-      body.innerHTML = '<p class="card-sub">' + esc(entry.summary || '') + '</p>' +
-        '<div class="card-meta">' + (entry.permissions || []).map((p) => '<span class="chip">' + esc(p) + '</span>').join('') + '</div>' +
-        ((entry.features || []).length > 1 ? '<p class="card-sub">包含功能：' + esc(entry.features.join('、')) + '（共享同一进程与故障域）</p>' : '') +
-        ((entry.requires || []).length ? '<div class="section-head"><h2>依赖</h2></div><ul class="list-plain">' + entry.requires.map((r) => '<li><b>' + esc(r.id) + '</b> ' + esc(r.version || '*') + (r.optional ? ' · 可选：' + esc(r.fallback || '') : '') + '</li>').join('') + '</ul>' : '') +
-        '<div class="detail-actions"><button type="button" class="tonal-btn primary" data-action="install-from-repo" data-id="' + esc(entry.id) + '">确认安装</button></div>';
+      const _pkg = installedForEntry(entry);
+      $('#sheet-sub').textContent = '仓库 v' + entry.version + (_pkg ? ' · 已安装 v' + _pkg.version : ' · 未安装') + ' · ' + fmtSize(entry.size);
+      body.innerHTML = catalogDetailHtml(entry);
     }
     sheetEl.classList.toggle('sheet-wide', wide);
     sheetEl.dataset.sheetKey = key;
@@ -6070,6 +6303,7 @@
     scrim.classList.remove('show');
     sheet.classList.remove('sheet-wide');
     store.sheet = null;
+    setTimeout(() => { if (!store.sheet) renderIfChanged(); }, 0);
     const bar = $('#sheet-savebar'); if (bar) bar.hidden = true;
     const back = store.focusReturn; store.focusReturn = null;
     setTimeout(() => { if (!sheet.classList.contains('open')) { sheet.hidden = true; scrim.hidden = true; } }, 320);
@@ -7066,5 +7300,154 @@
     if (wasStick || opts.forceBottom) box.scrollTop = box.scrollHeight;
     if (meta) setText(meta, rows.length + ' / ' + (((store.logsData && store.logsData.entries) || []).length) + ' 条');
   }
+
+  /* ==================== 3.12 手势：边缘右滑开抽屉 / 左滑关抽屉 / 主页面横滑切换 ==================== */
+  (() => {
+    const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const drawer = $('#nav-drawer'), dscrim = $('#drawer-scrim'), content = $('#content');
+    if (!drawer || !dscrim || !content) return;
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    let drag = null, suppressClickUntil = 0;
+    const interactive = (t) => !!(t && t.closest && t.closest('input,textarea,select,pre,code,iframe,a,button,label,summary,[data-noswipe],.log-panel,.json-pre,.cmd-tools,.sheet,.m3-dialog,.picker-modal,.photo-lightbox'));
+    const blockedOverlay = () => !!(store.confirmResolver || store.sheet || (typeof PRO !== 'undefined' && PRO.picker) || !$('#photo-lightbox').hidden);
+    function drawerWidth() { return drawer.getBoundingClientRect().width || Math.min(336, window.innerWidth * 0.88); }
+    function setDrawerVisual(progress) {
+      const w = drawerWidth();
+      drawer.style.transition = 'none';
+      dscrim.style.transition = 'none';
+      drawer.style.transform = 'translateX(' + ((progress - 1) * w) + 'px)';
+      dscrim.classList.add('show');
+      dscrim.style.opacity = String(clamp(progress, 0, 1));
+    }
+    function clearDrawerVisual() {
+      drawer.style.transition = ''; dscrim.style.transition = ''; drawer.style.transform = ''; dscrim.style.opacity = '';
+      drawer.classList.remove('dragging', 'settling'); dscrim.classList.remove('settling'); document.body.classList.remove('gesture-drag');
+    }
+    function showDrawerFromGesture() {
+      drawer.hidden = false; dscrim.hidden = false; store.drawerOpen = true; updateDrawerActive(); renderDrawerFoot();
+      const adv = $('#drawer-adv'); if (adv && adv.querySelector('.drawer-link.active')) adv.open = true;
+    }
+    function finishDrawerOpen() {
+      const active = drawer.querySelector('.drawer-link.active') || drawer.querySelector('.drawer-link');
+      clearDrawerVisual();
+      if (active) { try { active.focus({ preventScroll: true }); } catch {} }
+    }
+    function finishDrawerClose(animate) {
+      if (!animate || reduced()) { clearDrawerVisual(); closeDrawer(); return; }
+      drawer.classList.add('settling'); dscrim.classList.add('settling');
+      drawer.style.transition = 'transform 220ms var(--m3-ease-emphasized)';
+      dscrim.style.transition = 'opacity 220ms var(--m3-ease-emphasized)';
+      drawer.style.transform = 'translateX(-100%)'; dscrim.style.opacity = '0';
+      setTimeout(() => { clearDrawerVisual(); closeDrawer(); }, 240);
+    }
+    drawer.addEventListener('pointerdown', (e) => {
+      if (!store.drawerOpen || drag) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      drag = { kind: 'drawer-close', id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false };
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (drag) return;
+      if (blockedOverlay()) return;
+      if (e.target && e.target.closest && e.target.closest('#nav-drawer, #drawer-scrim')) return;
+      if (e.clientX <= 24) {
+        if (interactive(e.target)) return;
+        drag = { kind: 'drawer-open', id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false };
+        return;
+      }
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (!e.target || !e.target.closest || !e.target.closest('#content')) return;
+      if (interactive(e.target)) return;
+      drag = { kind: 'tab', id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false };
+    }, true);
+    document.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      const dt = Math.max(1, performance.now() - drag.t);
+      if (!drag.active) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dy) > Math.abs(dx) * 1.15) { drag = null; return; }
+        if (drag.kind === 'drawer-close' && dx > 0) { drag = null; return; }
+        if (drag.kind === 'drawer-open' && dx < 0) { drag = null; return; }
+        drag.active = true;
+        document.body.classList.add('gesture-drag');
+        if (drag.kind === 'drawer-open') {
+          drawer.classList.add('dragging'); dscrim.classList.add('dragging');
+          showDrawerFromGesture();
+        } else if (drag.kind === 'tab') {
+          const page = content.querySelector('.page'); if (page) page.classList.add('swiping');
+        }
+      }
+      if (e.cancelable) e.preventDefault();
+      drag.dx = dx; drag.vx = dx / dt;
+      if (drag.kind === 'drawer-open') {
+        setDrawerVisual(clamp(dx / drawerWidth(), 0, 1));
+      } else if (drag.kind === 'drawer-close') {
+        const w = drawerWidth();
+        const p = clamp(1 + dx / w, 0, 1);
+        drawer.style.transition = 'none'; dscrim.style.transition = 'none';
+        drawer.style.transform = 'translateX(' + (dx < 0 ? Math.max(dx, -w) : 0) + 'px)';
+        dscrim.style.opacity = String(p);
+      } else if (drag.kind === 'tab') {
+        const page = content.querySelector('.page');
+        if (page && !reduced()) page.style.transform = 'translateX(' + (clamp(dx, -120, 120) * 0.2) + 'px)';
+      }
+    }, { passive: false });
+    const finish = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag; drag = null;
+      document.body.classList.remove('gesture-drag');
+      const page = content.querySelector('.page');
+      if (d.kind === 'drawer-open') {
+        if (!d.active) return;
+        const w = drawerWidth();
+        const open = d.dx > Math.min(84, w * 0.24) || (d.dx > Math.min(56, w * 0.16) && d.vx > 0.45);
+        drawer.classList.remove('dragging'); dscrim.classList.remove('dragging');
+        if (open) finishDrawerOpen(); else finishDrawerClose(true);
+        suppressClickUntil = Date.now() + 260;
+      } else if (d.kind === 'drawer-close') {
+        if (!d.active) return;
+        const w = drawerWidth();
+        const close = d.dx < -Math.min(72, w * 0.24) || (d.dx < -Math.min(56, w * 0.16) && d.vx < -0.45);
+        if (close) { finishDrawerClose(true); suppressClickUntil = Date.now() + 260; }
+        else {
+          drawer.classList.add('settling'); dscrim.classList.add('settling');
+          drawer.style.transition = 'transform 220ms var(--m3-ease-emphasized)';
+          dscrim.style.transition = 'opacity 220ms var(--m3-ease-emphasized)';
+          drawer.style.transform = 'translateX(0)'; dscrim.style.opacity = '1';
+          setTimeout(() => clearDrawerVisual(), 240);
+        }
+      } else if (d.kind === 'tab') {
+        if (page) { page.style.transition = 'transform 160ms var(--m3-ease-emphasized)'; page.style.transform = ''; setTimeout(() => { page.style.transition = ''; page.classList.remove('swiping'); }, 180); }
+        if (!d.active) return;
+        suppressClickUntil = Date.now() + 260;
+        const order = ['installed', 'memory', 'available', 'updates', 'jobs', 'recovery'];
+        const idx = order.indexOf(store.tab);
+        const threshold = Math.min(84, window.innerWidth * 0.2);
+        let next = -1;
+        if (idx >= 0) {
+          if (d.dx < -threshold || d.vx < -0.45) next = idx + 1;
+          else if (d.dx > threshold || d.vx > 0.45) next = idx - 1;
+        }
+        if (next >= 0 && next < order.length) { suppressClickUntil = Date.now() + 320; enterTab(order[next]).then(() => window.scrollTo(0, 0)).catch(() => {}); }
+      }
+    };
+    document.addEventListener('pointerup', finish);
+    document.addEventListener('pointercancel', finish);
+    document.addEventListener('click', (e) => {
+      if (Date.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      if (blockedOverlay() || (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable=true]'))) return;
+      if (e.key.toLowerCase() === 'm') { e.preventDefault(); if (store.drawerOpen) closeDrawer(); else openDrawer(); return; }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const order = ['installed', 'memory', 'available', 'updates', 'jobs', 'recovery'];
+        const idx = order.indexOf(store.tab); if (idx < 0) return;
+        const next = idx + (e.key === 'ArrowRight' ? 1 : -1);
+        if (next >= 0 && next < order.length) { e.preventDefault(); enterTab(order[next]).then(() => window.scrollTo(0, 0)).catch(() => {}); }
+      }
+    });
+  })();
+
 
 })();

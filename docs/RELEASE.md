@@ -1,6 +1,21 @@
-# 发布与 TUF 分发（3.11.1）
+# 发布与 TUF 分发（3.12.0）
 
 唯一必保平台 **Android Termux**（`android/aarch64/termux`），桌面按需本机编译，不设云端 CI。
+
+## 3.12.0（2026-12-25，Web UI 人性化重构与更新引擎）
+
+- 版本：宿主/控制台 3.12.0；proto 3.7.0、sdk 3.8.0 不变；28 个插件因 manifest 分类统一全部补丁升版（oai 1.8.1、ambient 1.6.1、ai_news 1.2.1、stats 1.2.1、welcome 1.2.1、help 1.1.2、gles 1.0.7、autoreply 1.1.2、webshot 1.1.3、其余见 docs/release-3.12.0.json，epoch 1）。
+- 构建：`cargo build --locked --release --workspace`；`python3 scripts/build_matrix.py --profile release --no-build --out dist/acumen-v3-android-arm64-3.12.0 --version 3.12.0`（packs 28 包 + console-assets）；`python3 scripts/pack_release.py --matrix-dir dist/acumen-v3-android-arm64-3.12.0 --out dist/release-3.12.0 --version 3.12.0`。
+- 产物：acumen-3.12.0-android-aarch64.gz（13,715,230 B）、acumen-v3-3.12.0-offline.tar.gz（65,542,417 B）、acumen-v3-3.12.0-repo.tar.gz（51,497,445 B）、acumen-sdk-3.8.0.tar.gz（24,019 B）、SHA256SUMS(-3.12.0.txt)、notes.md、install.sh；GitHub Release v3.12.0 8 资产。校验值见 dist/release-3.12.0/pack-release-meta.json 与 docs/release-3.12.0.json。
+- TUF v25：从线上拉回 metadata 基线；`acumen repo publish --dir dist/publish-3.12.0/repo <28 apkg>` → targets/snapshot/timestamp 25，28 个新包目标，历史 351 目标；`repo publish-console --assets ... --version 3.12.0` → console/3.12.0（16 资源 + bundle + latest.json）；`repo publish-core --binary ... --version 3.12.0` → core/3.12.0/{core.json,acumen-3.12.0-android-aarch64.gz} + latest.json。`publish_repo.py bot repo --skip-identical base --allow-missing-targets` 上传 52 文件、跳过 50 相同基线文件；线上 metadata/core/console 哈希与本地一致。publish_repo.py 的 INSTALL 允许 console/latest.json 与 core/latest.json 原子覆盖，其余文件保持不可变冲突检测。
+- 阿里云：`/var/www/bot-updates/acumen-v3/console/3.12.0/`、`console/latest.json`、`core/3.12.0/`、`core/latest.json`；同步更新 Caddy 路由 `/etc/caddy/routes/40-bot-updates.caddy` 的 acumenV3 正则（允许 console/latest.json、console/<版本>/*、core/latest.json、core/<版本>/{core.json,acumen-*.gz}），备份为 40-bot-updates.caddy.bak-3.12.0 后 `systemctl reload caddy`。旧版本目录与旧 metadata/targets 保留。
+- 生产升级（~/dev/acumen3）：停服后备份 ~/dev/backups/acumen3-pre-3.12.0-20261225-043316（4.4G，bin/packages/resources/state/trust/run/config/data，排除旧 search.db 拷贝并单独备份）；复制宿主 3.12.0 → assets install console 3.12.0（16 文件）→ update settings --auto true → 本地安装 28 个 3.12.0 签名包 → sv up acumen3。3.11.x 的 search.db 保持复用无重建。
+- 生产验证：宿主/控制台 3.12.0、28 包/20 启用、双 Satori online+events_live、worker_errors=[]、doctor/config validate ok、启动后 0 warn/error、回执 failed 0/dismissed 25/unresolved 0、update check v25（351 历史目标/28 可见/0 更新）、remote console/core 3.12.0、auto=true；生产只读 UI 巡检 7/7（docs/prod-ui-results.json、docs/screenshots/prod-*.png）；证据 docs/production-3.12.0.json、docs/release-3.12.0.json。
+- 自动更新与安全更新：UpdateConfig auto 默认 true；auto_loop 到期随时刷新元数据、仅在维护窗口内应用；插件沿用原热更新，控制台资源从 console/latest.json 拉取 bundle 逐文件校验后原子替换（Assets 检测 bundle.json 签名变化热加载，无需重启）；宿主核心从 core/latest.json 拉取签名清单与 gzip，校验平台/签名/大小/解压哈希/ELF 后原子替换并保留 .prev，按 ACUMEN_POWER_RESTART_CMD 安全重启；启动 on_start 等待健康窗口标记 healthy，连续两次未健康自动回退旧版并重启。测试见 tests/update_assets.py。
+- 回退：宿主/控制台/插件恢复 ~/dev/backups/acumen3-pre-3.12.0-20261225-043316；或 TUF v24 旧目标仍在线，旧 console/3.11.1 保留；核心可用 acumen update rollback-core --root ~/dev/acumen3 或替换 bin/acumen.prev 后重启。
+
+
+
 
 ## 3.11.x 产物与版本关系
 

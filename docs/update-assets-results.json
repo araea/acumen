@@ -1,0 +1,114 @@
+{
+  "results": [
+    {
+      "name": "auto.default_true",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "publish.console_repo_layout",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "publish.core_repo_layout",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "check.remote_console_core_seen",
+      "ok": true,
+      "detail": "{'console': {'base': 'file:///data/data/com.termux/files/usr/tmp/ac3-update-assets/repo', 'path': 'console/9.9.9', 'version': '9.9.9'}, 'core': '9.9.9'}"
+    },
+    {
+      "name": "host.started",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "state.remote_info_exposed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "console.tamper_rejected",
+      "ok": true,
+      "detail": "(400, '控制台资源 app.js 哈希或大小不匹配')"
+    },
+    {
+      "name": "console.tamper_keeps_old",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "console.hot_update_applied",
+      "ok": true,
+      "detail": "{'ok': True, 'report': {'files': 16, 'previous': '未安装', 'updated': True, 'version': '9.9.9'}}"
+    },
+    {
+      "name": "console.installed_signed_version",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "console.state_version_updated",
+      "ok": true,
+      "detail": "9.9.9"
+    },
+    {
+      "name": "console.served_new_assets",
+      "ok": true,
+      "detail": "14087"
+    },
+    {
+      "name": "core.tamper_rejected_and_exe_kept",
+      "ok": true,
+      "detail": "(400, '核心更新包大小不匹配（64 != 63）')"
+    },
+    {
+      "name": "core.update_staged_verified",
+      "ok": true,
+      "detail": "{'ok': True, 'report': {'from': '3.12.0', 'installed': True, 'restart_required': True, 'restarting': False, 'updated': True, 'version': '9.9.9'}}"
+    },
+    {
+      "name": "core.exe_replaced_and_prev_kept",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "core.pending_recorded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "core.state_exposes_pending",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "core.manual_rollback",
+      "ok": true,
+      "detail": "{'ok': True, 'report': {'from': '3.12.0', 'restart_required': True, 'restarting': False, 'rolled_back': True, 'to': '3.12.0'}}"
+    },
+    {
+      "name": "core.manual_rollback_recorded",
+      "ok": true,
+      "detail": "rolled_back"
+    },
+    {
+      "name": "health.host_started",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "health.marked_healthy",
+      "ok": true,
+      "detail": "{'status': 'healthy', 'from_version': '3.0.0', 'to_version': '3.12.0', 'previous_exe': '/data/data/com.termux/files/usr/tmp/ac3-update-assets/root/bin/acumen.prev', 'installed_at': 1798146078, 'starts': 1, 'healthy_at': 1798146079, 'error': ''}"
+    },
+    {
+      "name": "health.auto_rollback_on_second_unhealthy_start",
+      "ok": true,
+      "detail": "{'exit': 1, 'status': 'rolled_back', 'restored': True}"
+    }
+  ]
+}

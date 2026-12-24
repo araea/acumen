@@ -438,7 +438,7 @@ def is_plain_text(m):
 def run_all_checks(h, site, qq_port, wx_port, root):
     # g) manifest 静态自检（先跑，尽早暴露 schema/死键/文案问题）
     mf = json.loads((ROOT / "crates/plugins/ai-news/manifest.json").read_text(encoding="utf-8"))
-    ok("g.version_epoch_protocol", mf["version"] == "1.2.0" and mf["version_epoch"] == 1 and mf["protocol"] == {"min": 2, "max": 2}, mf["version"])
+    ok("g.version_epoch_protocol", mf["version"] == "1.2.1" and mf["version_epoch"] == 1 and mf["protocol"] == {"min": 2, "max": 2}, mf["version"])
     mtext = json.dumps(mf, ensure_ascii=False)
     for bad in ("Acumen 2.0", "2.0 迁移包", "兼容 1.x", "1.x 全量键"):
         assert bad not in mtext, f"legacy wording left in manifest: {bad}"
@@ -903,7 +903,7 @@ def main():
                    cwd=ROOT, check=True, capture_output=True)
     res = subprocess.run([str(BIN / "acumen"), "install", str(apkg), "--root", str(root)], cwd=ROOT, check=True, capture_output=True, text=True)
     installed = json.loads(res.stdout)
-    ok("install.ai_news_1_2_0", installed.get("changed") and installed.get("version") == "1.2.0", installed)
+    ok("install.ai_news_1_2_0", installed.get("changed") and installed.get("version") == "1.2.1", installed)
     cfg_path = root / "config.toml"
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
     cfg_path.write_text(

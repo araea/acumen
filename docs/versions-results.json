@@ -3,7 +3,7 @@
     {
       "name": "versions.fixture_build_initial",
       "ok": true,
-      "detail": "^^^\n...\n537 |     pub(crate) fn cancel_flag(&self) -> Arc<AtomicBool> {\n    |                   ^^^^^^^^^^^\n    |\n    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default\n\nwarning: `acumen-sdk` (lib) generated 1 warning\n   Compiling acumen-hello v0.1.0 (/data/data/com.termux/files/usr/tmp/ac3-versions/hello)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.21s\n"
+      "detail": "^^^\n...\n537 |     pub(crate) fn cancel_flag(&self) -> Arc<AtomicBool> {\n    |                   ^^^^^^^^^^^\n    |\n    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default\n\nwarning: `acumen-sdk` (lib) generated 1 warning\n   Compiling acumen-hello v0.1.0 (/data/data/com.termux/files/usr/tmp/ac3-versions/hello)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.97s\n"
     },
     {
       "name": "versions.repo_manifests_independent",
@@ -13,12 +13,12 @@
     {
       "name": "versions.initial_reply",
       "ok": true,
-      "detail": "[{'channel': {'id': 'g1', 'type': 0}, 'channel_id': 'g1', 'content': 'ONE', 'created_at': 1798139360985, 'group_id': 'g1', 'guild': {'id': 'g1'}, 'id': 'out-1', 'message_type': 'group', 'params': {'channel_id': 'g1', 'content': 'ONE', 'group_id': 'g1', 'message': [{'data': {'text': 'ONE'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-qq', 'timestamp': 1798139360985, 'user': {'id': 'bot-qq', 'name': 'mock-bot'}, 'user_id': None}, {'channel': {'id': 'g1', 'type': 0}, 'channel_id': 'g1', 'content': 'WARM', 'created_at': 1798139361014, 'group_id': 'g1', 'guild': {'id': 'g1'}, 'id': 'out-2', 'message_type': 'group', 'params': {'channel_id': 'g1', 'content': 'WARM', 'group_id': 'g1', 'message': [{'data': {'text': 'WARM'}, 'type"
+      "detail": "[{'channel': {'id': 'g1', 'type': 0}, 'channel_id': 'g1', 'content': 'ONE', 'created_at': 1798146092022, 'group_id': 'g1', 'guild': {'id': 'g1'}, 'id': 'out-1', 'message_type': 'group', 'params': {'channel_id': 'g1', 'content': 'ONE', 'group_id': 'g1', 'message': [{'data': {'text': 'ONE'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-qq', 'timestamp': 1798146092022, 'user': {'id': 'bot-qq', 'name': 'mock-bot'}, 'user_id': None}, {'channel': {'id': 'g1', 'type': 0}, 'channel_id': 'g1', 'content': 'WARM', 'created_at': 1798146092046, 'group_id': 'g1', 'guild': {'id': 'g1'}, 'id': 'out-2', 'message_type': 'group', 'params': {'channel_id': 'g1', 'content': 'WARM', 'group_id': 'g1', 'message': [{'data': {'text': 'WARM'}, 'type"
     },
     {
       "name": "versions.fixture_build_rebased",
       "ok": true,
-      "detail": "^^^\n...\n537 |     pub(crate) fn cancel_flag(&self) -> Arc<AtomicBool> {\n    |                   ^^^^^^^^^^^\n    |\n    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default\n\nwarning: `acumen-sdk` (lib) generated 1 warning\n   Compiling acumen-hello v0.1.0 (/data/data/com.termux/files/usr/tmp/ac3-versions/hello)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.62s\n"
+      "detail": "^^^\n...\n537 |     pub(crate) fn cancel_flag(&self) -> Arc<AtomicBool> {\n    |                   ^^^^^^^^^^^\n    |\n    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default\n\nwarning: `acumen-sdk` (lib) generated 1 warning\n   Compiling acumen-hello v0.1.0 (/data/data/com.termux/files/usr/tmp/ac3-versions/hello)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.74s\n"
     },
     {
       "name": "versions.repo_target_epoch_filename",
@@ -33,22 +33,22 @@
     {
       "name": "versions.host_pid_unchanged",
       "ok": true,
-      "detail": "12867"
+      "detail": "2227"
     },
     {
       "name": "versions.worker_hot_swapped",
       "ok": true,
-      "detail": "{'hello': {'alive': True, 'calls': 2, 'feature': 'hello', 'generation': 3, 'idle_ms': 715, 'inflight': 0, 'last_used_ms': 1798139362486, 'pid': 13825, 'start_reason': 'reload', 'started_ms': 1798139362481, 'version': '1.0.0', 'worker_id': 3}, 'echo': {'alive': True, 'calls': 3, 'feature': 'echo', 'generation': 2, 'idle_ms': 2189, 'inflight': 0, 'last_used_ms': 1798139361012, 'pid': 13323, 'start_reason': 'demand', 'started_ms': 1798139361006, 'version': '1.0.1', 'worker_id': 2}}"
+      "detail": "{'echo': {'alive': True, 'calls': 3, 'feature': 'echo', 'generation': 2, 'idle_ms': 2517, 'inflight': 0, 'last_used_ms': 1798146092045, 'pid': 2388, 'start_reason': 'demand', 'started_ms': 1798146092039, 'version': '1.0.2', 'worker_id': 2}, 'hello': {'alive': True, 'calls': 2, 'feature': 'hello', 'generation': 3, 'idle_ms': 63, 'inflight': 0, 'last_used_ms': 1798146094499, 'pid': 2830, 'start_reason': 'reload', 'started_ms': 1798146093836, 'version': '1.0.0', 'worker_id': 3}}"
     },
     {
       "name": "versions.unrelated_plugin_untouched",
       "ok": true,
-      "detail": "{'alive': True, 'calls': 3, 'feature': 'echo', 'generation': 2, 'idle_ms': 2208, 'inflight': 0, 'last_used_ms': 1798139361012, 'pid': 13323, 'start_reason': 'demand', 'started_ms': 1798139361006, 'version': '1.0.1', 'worker_id': 2}"
+      "detail": "{'alive': True, 'calls': 3, 'feature': 'echo', 'generation': 2, 'idle_ms': 2547, 'inflight': 0, 'last_used_ms': 1798146092045, 'pid': 2388, 'start_reason': 'demand', 'started_ms': 1798146092039, 'version': '1.0.2', 'worker_id': 2}"
     },
     {
       "name": "versions.rebased_reply_without_restart",
       "ok": true,
-      "detail": "[{'channel': {'id': 'g1', 'type': 0}, 'channel_id': 'g1', 'content': 'ONE', 'created_at': 1798139360985, 'group_id': 'g1', 'guild': {'id': 'g1'}, 'id': 'out-1', 'message_type': 'group', 'params': {'channel_id': 'g1', 'content': 'ONE', 'group_id': 'g1', 'message': [{'data': {'text': 'ONE'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-qq', 'timestamp': 1798139360985, 'user': {'id': 'bot-qq', 'name': 'mock-bot'}, 'user_id': None}, {'channel': {'id': 'g1', 'type': 0}, 'channel_id': 'g1', 'content': 'WARM', 'created_at': 1798139361014, 'group_id': 'g1', 'guild': {'id': 'g1'}, 'id': 'out-2', 'message_type': 'group', 'params': {'channel_id': 'g1', 'content': 'WARM', 'group_id': 'g1', 'message': [{'data': {'text': 'WARM'}, 'type"
+      "detail": "[{'channel': {'id': 'g1', 'type': 0}, 'channel_id': 'g1', 'content': 'ONE', 'created_at': 1798146092022, 'group_id': 'g1', 'guild': {'id': 'g1'}, 'id': 'out-1', 'message_type': 'group', 'params': {'channel_id': 'g1', 'content': 'ONE', 'group_id': 'g1', 'message': [{'data': {'text': 'ONE'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-qq', 'timestamp': 1798146092022, 'user': {'id': 'bot-qq', 'name': 'mock-bot'}, 'user_id': None}, {'channel': {'id': 'g1', 'type': 0}, 'channel_id': 'g1', 'content': 'WARM', 'created_at': 1798146092046, 'group_id': 'g1', 'guild': {'id': 'g1'}, 'id': 'out-2', 'message_type': 'group', 'params': {'channel_id': 'g1', 'content': 'WARM', 'group_id': 'g1', 'message': [{'data': {'text': 'WARM'}, 'type"
     },
     {
       "name": "versions.state_records_epoch",
@@ -58,12 +58,12 @@
     {
       "name": "versions.rollback_hot_swapped",
       "ok": true,
-      "detail": "{'hello': {'alive': True, 'calls': 2, 'feature': 'hello', 'generation': 4, 'idle_ms': 708, 'inflight': 0, 'last_used_ms': 1798139363443, 'pid': 13956, 'start_reason': 'reload', 'started_ms': 1798139363438, 'version': '3.4.0', 'worker_id': 4}, 'echo': {'alive': True, 'calls': 3, 'feature': 'echo', 'generation': 2, 'idle_ms': 3139, 'inflight': 0, 'last_used_ms': 1798139361012, 'pid': 13323, 'start_reason': 'demand', 'started_ms': 1798139361006, 'version': '1.0.1', 'worker_id': 2}}"
+      "detail": "{'echo': {'alive': True, 'calls': 3, 'feature': 'echo', 'generation': 2, 'idle_ms': 3580, 'inflight': 0, 'last_used_ms': 1798146092045, 'pid': 2388, 'start_reason': 'demand', 'started_ms': 1798146092039, 'version': '1.0.2', 'worker_id': 2}, 'hello': {'alive': True, 'calls': 2, 'feature': 'hello', 'generation': 4, 'idle_ms': 755, 'inflight': 0, 'last_used_ms': 1798146094870, 'pid': 2932, 'start_reason': 'reload', 'started_ms': 1798146094863, 'version': '3.4.0', 'worker_id': 4}}"
     },
     {
       "name": "versions.rollback_reply_live",
       "ok": true,
-      "detail": "[{'channel': {'id': 'g1', 'type': 0}, 'channel_id': 'g1', 'content': 'ONE', 'created_at': 1798139360985, 'group_id': 'g1', 'guild': {'id': 'g1'}, 'id': 'out-1', 'message_type': 'group', 'params': {'channel_id': 'g1', 'content': 'ONE', 'group_id': 'g1', 'message': [{'data': {'text': 'ONE'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-qq', 'timestamp': 1798139360985, 'user': {'id': 'bot-qq', 'name': 'mock-bot'}, 'user_id': None}, {'channel': {'id': 'g1', 'type': 0}, 'channel_id': 'g1', 'content': 'WARM', 'created_at': 1798139361014, 'group_id': 'g1', 'guild': {'id': 'g1'}, 'id': 'out-2', 'message_type': 'group', 'params': {'channel_id': 'g1', 'content': 'WARM', 'group_id': 'g1', 'message': [{'data': {'text': 'WARM'}, 'type"
+      "detail": "[{'channel': {'id': 'g1', 'type': 0}, 'channel_id': 'g1', 'content': 'ONE', 'created_at': 1798146092022, 'group_id': 'g1', 'guild': {'id': 'g1'}, 'id': 'out-1', 'message_type': 'group', 'params': {'channel_id': 'g1', 'content': 'ONE', 'group_id': 'g1', 'message': [{'data': {'text': 'ONE'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-qq', 'timestamp': 1798146092022, 'user': {'id': 'bot-qq', 'name': 'mock-bot'}, 'user_id': None}, {'channel': {'id': 'g1', 'type': 0}, 'channel_id': 'g1', 'content': 'WARM', 'created_at': 1798146092046, 'group_id': 'g1', 'guild': {'id': 'g1'}, 'id': 'out-2', 'message_type': 'group', 'params': {'channel_id': 'g1', 'content': 'WARM', 'group_id': 'g1', 'message': [{'data': {'text': 'WARM'}, 'type"
     },
     {
       "name": "versions.final_host_still_running",

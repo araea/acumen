@@ -1,13 +1,20 @@
-# 测试与验收（3.11.1）
+# 测试与验收（3.12.0）
 
 回归由 `scripts/run_suite.py` 并行调度：每个脚本独立临时目录与随机端口；改 Rust 后先 `cargo build --locked --workspace`。默认 `ACUMEN_SKIP_SHOTS=1`（不重拍截图），`ACUMEN_UI_SHOTS=1` 时重出控制台深浅截图。
 
 ```sh
 cargo build --locked --workspace
 cargo test --locked --workspace       # 37 个测试目标，121 passed / 9 ignored
-python3 scripts/run_suite.py --jobs 3 # 34/34 全量回归（3.11.1 实测 347.83s，CPU 1008.77s）
+python3 scripts/run_suite.py --jobs 3 # 36/36 全量回归（3.12.0 实测 400.32s，CPU 1131.15s）
 python3 tests/console_pro.py          # WebUI Pro 真实 Chromium 行为验收（69 项）
 ```
+
+## 3.12.0（Web UI 人性化与交互重构）
+
+- **tests/redesign.py（7 项，新建）**：28 个 manifest 分类口径一致；真实 Chromium `scripts/ui_redesign_e2e.mjs` 48 项（360/390/1280、22px 大字、触控≥44、平铺筛选零横滑、统一分类、状态感知详情安装/更新/停用/锁版/面板/未安装、恢复页失败概览主操作位置与滚动、插件管理与权限折叠、最近使用/推荐、抽屉高级折叠、左缘右滑/左滑关闭/阈值/主页面横滑、Alt+M 与 Alt+←→、帮助分类、设置与更新折叠、PWA manifest/installability/图标文件、零 JS 异常）；接口核对自动更新默认开与远程资产探测。
+- **tests/update_assets.py（22 项，新建）**：`repo publish-console`/`publish-core` 布局；控制台资源篡改拒绝且旧资源不动、修复后热更新并即刻服务新页面；核心篡改拒绝且程序不变、验签原子替换、保留 `.prev`、pending 状态、手动回滚、启动健康检查窗口通过、连续两次未通过自动回退旧版恢复可执行文件。
+- **现有回归更新**：`ui_plugin_lifecycle.mjs` 先展开管理折叠再卸载；`ui_prod_check.mjs` 7 项（空失败态/新筛选与新品牌）；`tests/ui_audit.mjs` 43/43、`console_pro.py` 69/69、`memory_search.py` 37/37、`memory_recall.py` 7/7 保持；版本断言同步 3.12.0 与补丁升版。
+- 结果：`cargo test --locked --workspace` 37 目标全过；`scripts/run_suite.py --jobs 3` **36/36**（400.32s，CPU 1131.15s）；生产只读巡检 7/7（`docs/prod-ui-results.json`）；样张 `docs/screenshots/redesign-*.png` 与 `prod-*.png`；证据 `docs/redesign-ui-results.json`、`docs/redesign-results.json`、`docs/update-assets-results.json`、`docs/test-suite-results.json`、`docs/production-3.12.0.json`、`docs/release-3.12.0.json`。
 
 ## 3.11.1（FTS schema v2 高频词性能修复）
 

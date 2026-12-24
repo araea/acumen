@@ -1,11 +1,11 @@
 {
   "manifest_version": 1,
   "id": "sticker",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "display_name": "表情包",
   "summary": "表情包收藏、偷图、存图与转图片指令",
   "tagline": "提取引用的表情图片",
-  "section": "media",
+  "section": "chat",
   "rank": 30,
   "keywords": [
     "表情包",

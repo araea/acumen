@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "echo",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "display_name": "消息回显",
   "summary": "回显消息与配置，用来验证插件和收发链路是否正常",
   "tagline": "原样回显参数",

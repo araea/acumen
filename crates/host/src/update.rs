@@ -59,7 +59,7 @@ fn verify_role_meta(meta: &Value, root_signed: &Value, role: &str, what: &str) -
     verify_meta(meta, &keys, &keyids, threshold, what)
 }
 
-fn repo_list(app: &App) -> Vec<String> {
+pub(crate) fn repo_list(app: &App) -> Vec<String> {
     let repos = app.config.read().unwrap().update.repositories.clone();
     if !repos.is_empty() {
         return repos;
@@ -72,7 +72,7 @@ fn repo_list(app: &App) -> Vec<String> {
     Vec::new()
 }
 
-async fn fetch_from(base: &str, rel: &str, max: usize, timeout_secs: u64) -> Result<Vec<u8>, String> {
+pub(crate) async fn fetch_from(base: &str, rel: &str, max: usize, timeout_secs: u64) -> Result<Vec<u8>, String> {
     let base = base.trim_end_matches('/');
     if let Some(root) = base.strip_prefix("file://") {
         let path = PathBuf::from(root).join(rel);
@@ -293,6 +293,7 @@ pub async fn refresh(app: &App) -> Result<Value, String> {
     tstate = new_state;
     let catalog = json!({"updated_at": tstate.updated_at, "repositories": repos, "packages": entries});
     atomic_write(&app.instance.state_dir().join("catalog.json"), serde_json::to_string_pretty(&catalog).unwrap_or_default().as_bytes(), 0o600).map_err(|e| e.to_string())?;
+    let remote = crate::coreupdate::refresh_remote(app).await;
     Ok(json!({
         "updated": true,
         "root_version": tstate.root_version,
@@ -301,6 +302,8 @@ pub async fn refresh(app: &App) -> Result<Value, String> {
         "targets_version": tstate.targets_version,
         "packages": visible,
         "history_count": entries.len(),
+        "console": remote.get("console").cloned().unwrap_or(Value::Null),
+        "core": remote.get("core").cloned().unwrap_or(Value::Null),
     }))
 }
 
@@ -566,19 +569,25 @@ pub async fn auto_loop(app: Arc<App>) {
         }
         let now = now_secs();
         let interval = cfg.check_interval_minutes.max(1) as i64 * 60 + cfg.jitter_seconds as i64;
-        if now - last_check < interval {
+        if last_check != 0 && now - last_check < interval {
+            continue;
+        }
+        last_check = now;
+        // 元数据检查随时可做；真正安装（插件、控制台页面与宿主核心）只在维护窗口内执行
+        if let Err(error) = refresh(&app).await {
+            app.log_line(&format!("auto update check failed (installed kept): {error}"));
             continue;
         }
         if !in_window(&cfg.window_start, &cfg.window_end) {
             continue;
         }
-        last_check = now;
-        match refresh(&app).await {
-            Ok(_) => match apply(&app, None, false).await {
-                Ok(report) => app.log_line(&format!("auto update: {}", report)),
-                Err(error) => app.log_line(&format!("auto update apply failed: {error}")),
-            },
-            Err(error) => app.log_line(&format!("auto update check failed (installed kept): {error}")),
+        match apply(&app, None, false).await {
+            Ok(report) => app.log_line(&format!("auto update: {}", report)),
+            Err(error) => app.log_line(&format!("auto update apply failed: {error}")),
+        }
+        match crate::coreupdate::auto_update(&app).await {
+            Ok(report) => app.log_line(&format!("auto update assets/core: {}", report)),
+            Err(error) => app.log_line(&format!("auto update assets/core failed (kept current): {error}")),
         }
     }
 }

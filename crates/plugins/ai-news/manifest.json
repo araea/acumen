@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ai_news",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "display_name": "AI 资讯",
   "summary": "AIHOT 与 RSS 智能资讯推送：全场景 M3E 卡片图、实时精选速报、日报周报月报、热点榜、模型/价格榜、额度重置提醒与引用提取链接",
   "tagline": "卡片化 AI 资讯与定时推送",

@@ -33,6 +33,7 @@ const marker = dataDir ? dataDir + '/data/echo/keep.txt' : '';
 if (dataDir) { fs.mkdirSync(dataDir + '/data/echo', { recursive: true }); fs.writeFileSync(marker, 'keep'); }
 await send('Page.navigate', { url }, sid); await sleep(2000);
 await ev("document.querySelector('article[data-action=\"open-plugin\"][data-id=\"echo\"]').click()"); await sleep(450);
+await ev("(() => { const d = document.querySelector('#sheet-body details.plugin-manage'); if (d) d.open = true; const b = document.querySelector('#sheet-body [data-action=\"remove-plugin\"]'); if (b) b.scrollIntoView({ block: 'center' }); return true; })()"); await sleep(250);
 const sheet = await ev("(() => { const b = document.querySelector('#sheet-body [data-action=\"remove-plugin\"]'); const r = b ? b.getBoundingClientRect() : null; return { open: document.querySelector('#sheet').classList.contains('open'), btn: !!b, visible: r ? (r.top >= 0 && r.top < innerHeight) : false, text: b ? b.textContent : '' }; })()");
 check('sheet_uninstall_visible', sheet.open && sheet.btn && sheet.visible, sheet);
 // cancel path first

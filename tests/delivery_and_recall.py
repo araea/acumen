@@ -120,7 +120,7 @@ def main():
         root = WORK / "inst"
         r_install = ac2("install", ar_apkg, root=root)
         inst_res = json.loads(r_install.stdout)
-        ok("install.anti_recall_1_1_0", inst_res.get("version") == "1.1.0", inst_res)
+        ok("install.anti_recall_1_1_0", inst_res.get("version") == "1.1.1", inst_res)
 
         cfg = f"""command_prefix = ["!"]
 

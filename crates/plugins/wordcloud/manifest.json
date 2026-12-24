@@ -1,11 +1,11 @@
 {
   "manifest_version": 1,
   "id": "wordcloud",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "display_name": "词云",
   "summary": "按群、时间和关键词范围生成词云图",
   "tagline": "把群聊话题长成一张词云",
-  "section": "data",
+  "section": "media",
   "rank": 45,
   "keywords": [
     "词云",

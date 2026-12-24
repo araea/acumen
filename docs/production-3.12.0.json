@@ -1,0 +1,167 @@
+{
+  "version": "3.12.0",
+  "recorded_at": 1798146192,
+  "upgraded_from": "3.11.1",
+  "host": "3.12.0",
+  "console_version": "3.12.0",
+  "packages": 28,
+  "enabled_features": 20,
+  "pinned": [],
+  "plugin_versions": {
+    "ai_news": "1.2.1",
+    "ambient": "1.6.1",
+    "anti_recall": "1.1.1",
+    "autoreply": "1.1.2",
+    "channel_info": "1.0.2",
+    "echo": "1.0.2",
+    "essence": "1.0.2",
+    "gif": "1.0.2",
+    "gles": "1.0.7",
+    "group_title": "1.1.1",
+    "help": "1.1.2",
+    "image_split": "1.0.2",
+    "keyword_guard": "1.1.1",
+    "live_remind": "1.0.2",
+    "lurker": "1.1.1",
+    "markdown": "1.0.2",
+    "media": "1.0.2",
+    "oai": "1.8.1",
+    "qr_scan": "1.0.2",
+    "recall": "1.0.2",
+    "repeater": "1.0.2",
+    "song": "1.1.2",
+    "stats": "1.2.1",
+    "sticker": "1.0.2",
+    "video_parse": "1.1.2",
+    "webshot": "1.1.3",
+    "welcome": "1.2.1",
+    "wordcloud": "1.0.2"
+  },
+  "satori": [
+    {
+      "platform": "wechat",
+      "online": true,
+      "events_live": true
+    },
+    {
+      "platform": "red",
+      "online": true,
+      "events_live": true
+    }
+  ],
+  "worker_errors": [],
+  "receipts": {
+    "unresolved": 0,
+    "failed": 0,
+    "failed_dismissed": 25
+  },
+  "update": {
+    "auto": true,
+    "channel": "stable",
+    "check_interval_minutes": 360,
+    "jitter_seconds": 900,
+    "repositories": [
+      "https://120.26.241.127/bot-updates/acumen-v3"
+    ],
+    "window_end": "05:00",
+    "window_start": "03:00"
+  },
+  "update_remote": {
+    "checked_at": 1798144590,
+    "console": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/3.12.0",
+      "version": "3.12.0"
+    },
+    "core": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-3.12.0-android-aarch64.gz",
+      "notes": "Web UI 人性化重构与新品牌；控制台页面热更新；宿主核心安全重启与回退",
+      "path": "core/3.12.0",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "1e3076d6a663ea575655328a906adb6ca41cadc499a0cca401dc8c0a10694485",
+      "size": 13735736,
+      "version": "3.12.0"
+    }
+  },
+  "update_status": {
+    "console_remote": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/3.12.0",
+      "version": "3.12.0"
+    },
+    "core_remote": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-3.12.0-android-aarch64.gz",
+      "notes": "Web UI 人性化重构与新品牌；控制台页面热更新；宿主核心安全重启与回退",
+      "path": "core/3.12.0",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "1e3076d6a663ea575655328a906adb6ca41cadc499a0cca401dc8c0a10694485",
+      "size": 13735736,
+      "version": "3.12.0"
+    },
+    "last_check_at": 1798144590
+  },
+  "search_index": {
+    "building": false,
+    "high_water": 3058110,
+    "indexed_rows": 3018250,
+    "pending_estimate": 0,
+    "ready": true,
+    "schema": "2",
+    "size_bytes": 1257013248,
+    "source_max_id": 3058110,
+    "updated_at": 1798146036
+  },
+  "doctor_ok": true,
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.12.0-20261225-043316",
+  "prod_ui_check": "docs/prod-ui-results.json",
+  "screenshots": [
+    "prod-memory-welcome.png",
+    "prod-memory-results.png",
+    "prod-memory-context.png",
+    "prod-recovery-failures.png",
+    "prod-available-light.png",
+    "prod-available-dark-desktop.png"
+  ],
+  "cloud_route": "caddy /etc/caddy/routes/40-bot-updates.caddy acumenV3 allow console/latest.json, console/<ver>/*, core/latest.json, core/<ver>/{core.json,acumen-*.gz}",
+  "tuf_publish": {
+    "uploaded": 52,
+    "skipped_identical": 50,
+    "targets_version": 25,
+    "snapshot_version": 25,
+    "timestamp_version": 25,
+    "new_packages": 28,
+    "console_latest": "3.12.0",
+    "core_latest": "3.12.0"
+  },
+  "test_suite": "docs/test-suite-results.json (36/36)"
+}

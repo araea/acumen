@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "markdown",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "display_name": "Markdown 转图",
   "summary": "Markdown 文本渲染成高清图片，支持代码块与表格",
   "tagline": "Markdown 排版成一页页长图",

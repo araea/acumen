@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "channel_info",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "display_name": "频道信息",
   "summary": "查询频道与群信息、排序 ID 及引用 @ 解析",
   "tagline": "查看当前频道与会话 ID",

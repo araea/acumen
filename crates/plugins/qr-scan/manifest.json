@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "qr_scan",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "display_name": "二维码",
   "summary": "二维码生成与识别，避免 Kanji 乱码",
   "tagline": "扫码与生成二维码",

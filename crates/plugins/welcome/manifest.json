@@ -1,11 +1,11 @@
 {
   "manifest_version": 1,
   "id": "welcome",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "display_name": "入群欢迎",
   "summary": "入群欢迎/送别（配图、按群覆盖、多种欢迎语），入群验证（多机会、超时移出/禁言/留档），入群申请按关键词自动审批与人工通过/拒绝，验证未通过留档分页查看、按编号清除与复核批量移出确认",
   "tagline": "进群欢迎与入群验证",
-  "section": "chat",
+  "section": "group",
   "rank": 40,
   "keywords": [
     "欢迎",

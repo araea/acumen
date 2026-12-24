@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
-const FALLBACK_HTML: &str = "<!doctype html><html lang='zh-CN'><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>知微控制台</title><style>body{font-family:system-ui,sans-serif;background:#F7F8F9;color:#101416;padding:28px;line-height:1.6}code{background:#E7ECEF;padding:2px 6px;border-radius:6px;color:#3D5A6C}</style><h1 style='color:#3D5A6C'>知微控制台</h1><p>控制台界面资源尚未安装或校验未通过，机器人核心仍在正常运行。</p><p>可通过命令行更新或安装已签名的 console 资源包，或检查网络后重试更新。</p></html>";
+const FALLBACK_HTML: &str = "<!doctype html><html lang='zh-CN'><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>知微控制台</title><style>body{font-family:system-ui,sans-serif;background:#F7F8F9;color:#181C1F;padding:28px;line-height:1.6;display:flex;justify-content:center}main{max-width:520px}.card{background:#F1F3F5;border:1px solid #C2C8CE;border-radius:24px;padding:22px}.logo{width:56px;height:56px;border-radius:16px;margin-bottom:12px}code{background:#E5E8EC;padding:2px 6px;border-radius:6px;color:#3D5A6C}h1{color:#22343F;margin:0 0 8px;font-size:1.4rem}p{color:#40484E}</style><main><div class=card><svg class=logo viewBox='0 0 512 512'><rect width=512 height=512 rx=112 fill='#22343F'/><g fill=none stroke-width=27 stroke-linecap=round><path d='M140.7 183.9A136 136 0 0 1 390.7 274.9' stroke='#D3E7F3'/><path d='M371.3 328.1A136 136 0 0 1 121.3 237.1' stroke='#9FC1D4'/></g><path d='M256 158C264 197 315 248 354 256C315 264 264 315 256 354C248 315 197 264 158 256C197 248 248 197 256 158Z' fill='#F3C36D'/><path d='M256 210C264 228 284 248 302 256C284 264 264 284 256 302C248 284 228 264 210 256C228 248 248 228 256 210Z' fill='#FFE3AE'/></svg><h1>知微控制台</h1><p>控制台界面资源还没有安装，或签名校验未通过；机器人核心仍在正常运行。</p><p>可以稍后刷新重试，或在命令行运行 <code>acumen assets install --src &lt;目录&gt;</code> 安装已签名的控制台资源。</p></div></main></html>";
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AssetEntry {
@@ -178,6 +178,9 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/install", post(api_install))
         .route("/api/update/check", post(api_update_check))
         .route("/api/update/apply", post(api_update_apply))
+        .route("/api/update/console", post(api_update_console))
+        .route("/api/update/core", post(api_update_core))
+        .route("/api/update/core/rollback", post(api_update_core_rollback))
         .route("/api/update/settings", post(api_update_settings))
         .route("/api/help", get(api_help))
         .route("/api/logs", get(api_logs))
@@ -358,6 +361,7 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
     let unresolved = crate::receipts::unresolved(app, 200).len();
     let (failed, failed_dismissed) = crate::receipts::failed_counts(app);
     let recent_receipts = crate::receipts::list(app, None, 20);
+    let console_version = { let v = crate::coreupdate::console_version(&app.instance); if v == "未安装" && cfg.console.dev_assets.as_deref().is_some_and(|d| !d.trim().is_empty()) { "开发资源".to_string() } else { v } };
     Ok(Json(json!({
         "receipts_summary": {"unresolved": unresolved, "failed": failed, "failed_dismissed": failed_dismissed, "recent": recent_receipts},
         "tasks_summary": {"total": task_total, "active": task_active},
@@ -391,6 +395,11 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
         "dispatch": dispatch,
         "worker_errors": errors,
         "update": cfg.update,
+        "update_remote": crate::coreupdate::read_remote(&app.instance),
+        "update_status": crate::coreupdate::read_status(&app.instance),
+        "console_version": console_version,
+        "core_update": crate::coreupdate::read_pending(&app.instance).map(|p| serde_json::to_value(p).unwrap_or(Value::Null)).unwrap_or(Value::Null),
+        "core_rollback_available": crate::coreupdate::rollback_available(&app.instance),
         "doctor": cached_doctor(&st),
         "power": {
             "restart_configured": std::env::var("ACUMEN_POWER_RESTART_CMD").ok().is_some_and(|v| !v.trim().is_empty()),
@@ -1055,6 +1064,36 @@ async fn api_update_apply(State(st): State<Arc<ConsoleState>>, headers: HeaderMa
     let id = body.get("id").and_then(Value::as_str);
     let accept_major = body.get("accept_major").and_then(Value::as_bool).unwrap_or(false);
     let report = crate::update::apply(&st.app, id, accept_major).await.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(json!({"ok": true, "report": report})))
+}
+
+async fn api_update_console(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let report = crate::coreupdate::apply_console(&st.app).await.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let updated = report.get("updated").and_then(Value::as_bool).unwrap_or(false);
+    if updated {
+        st.app.log_line("console assets hot update applied from console");
+    }
+    Ok(Json(json!({"ok": true, "report": report})))
+}
+
+async fn api_update_core(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let report = crate::coreupdate::apply_core(&st.app).await.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let _ = st.app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+        crate::db::SqlVal::Int(now_secs()), crate::db::SqlVal::Text("console".into()),
+        crate::db::SqlVal::Text("update:core".into()), crate::db::SqlVal::Text(report.to_string()),
+    ]);
+    Ok(Json(json!({"ok": true, "report": report})))
+}
+
+async fn api_update_core_rollback(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let report = crate::coreupdate::rollback_core(&st.app).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let _ = st.app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+        crate::db::SqlVal::Int(now_secs()), crate::db::SqlVal::Text("console".into()),
+        crate::db::SqlVal::Text("update:core_rollback".into()), crate::db::SqlVal::Text(report.to_string()),
+    ]);
     Ok(Json(json!({"ok": true, "report": report})))
 }
 

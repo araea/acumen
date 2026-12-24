@@ -32,3 +32,4 @@ quick-xml.workspace = true
 base64.workspace = true
 image.workspace = true
 jieba-rs.workspace = true
+flate2 = "1.1"

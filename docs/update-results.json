@@ -48,7 +48,7 @@
     {
       "name": "update.slow_target_exceeding_timeout_succeeds",
       "ok": true,
-      "detail": "{'elapsed': 4.3, 'report': {'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.1'}], 'skipped': []}}"
+      "detail": "{'elapsed': 4.4, 'report': {'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.1'}], 'skipped': []}}"
     },
     {
       "name": "update.catalog_epoch_aware_latest_per_id",

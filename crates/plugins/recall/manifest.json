@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "recall",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "display_name": "撤回跟随",
   "summary": "撤回指定消息与指令撤回记录，状态落库可查",
   "tagline": "跟着撤回自己的话，也能帮撤回引用消息",

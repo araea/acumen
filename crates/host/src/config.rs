@@ -121,7 +121,7 @@ impl Default for UpdateConfig {
         Self {
             repositories: vec![],
             channel: "stable".into(),
-            auto: false,
+            auto: true,
             window_start: "03:00".into(),
             window_end: "05:00".into(),
             jitter_seconds: 900,

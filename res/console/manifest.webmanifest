@@ -1,7 +1,7 @@
 {
   "name": "知微 Acumen",
   "short_name": "知微",
-  "description": "知微本机控制台：插件、AI 房间、图库、后台任务与恢复",
+  "description": "知微本机控制台：插件、记忆检索、AI 房间、业务面板与安全更新",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "/",
@@ -40,6 +40,12 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    },
+    {
+      "src": "icon-monochrome-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "monochrome"
     }
   ]
 }

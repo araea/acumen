@@ -1,0 +1,89 @@
+{
+  "version": "3.12.0",
+  "recorded_at": 1798146192,
+  "host": "3.12.0",
+  "console": "3.12.0",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins": {
+    "ai_news": "1.2.1",
+    "ambient": "1.6.1",
+    "anti_recall": "1.1.1",
+    "autoreply": "1.1.2",
+    "channel_info": "1.0.2",
+    "echo": "1.0.2",
+    "essence": "1.0.2",
+    "gif": "1.0.2",
+    "gles": "1.0.7",
+    "group_title": "1.1.1",
+    "help": "1.1.2",
+    "image_split": "1.0.2",
+    "keyword_guard": "1.1.1",
+    "live_remind": "1.0.2",
+    "lurker": "1.1.1",
+    "markdown": "1.0.2",
+    "media": "1.0.2",
+    "oai": "1.8.1",
+    "qr_scan": "1.0.2",
+    "recall": "1.0.2",
+    "repeater": "1.0.2",
+    "song": "1.1.2",
+    "stats": "1.2.1",
+    "sticker": "1.0.2",
+    "video_parse": "1.1.2",
+    "webshot": "1.1.3",
+    "welcome": "1.2.1",
+    "wordcloud": "1.0.2"
+  },
+  "console_files": 17,
+  "console_path": "https://120.26.241.127/bot-updates/acumen-v3/console/3.12.0/",
+  "console_latest": "3.12.0",
+  "core_path": "https://120.26.241.127/bot-updates/acumen-v3/core/3.12.0/",
+  "core_latest": "3.12.0",
+  "core_sha256": "1e3076d6a663ea575655328a906adb6ca41cadc499a0cca401dc8c0a10694485",
+  "tuf": {
+    "targets_version": 25,
+    "snapshot_version": 25,
+    "timestamp_version": 25,
+    "history_targets": 351,
+    "new_targets": 28
+  },
+  "artifacts": {
+    "acumen-3.12.0-android-aarch64.gz": {
+      "size": 13715230,
+      "sha256": "7867f26ec4010a441050e68c54df1f302922a7e60da2a3390b7d47b7217eccc2"
+    },
+    "acumen-v3-3.12.0-offline.tar.gz": {
+      "size": 65542417,
+      "sha256": "a20fec37cc79d855908e1b6d4144d76360e86b8a41e28516ac1fa32af949be77"
+    },
+    "acumen-v3-3.12.0-repo.tar.gz": {
+      "size": 51497445,
+      "sha256": "dd640cb456f9f23e674fc94c4af28f24ffcb54b7cb1fc05861e86732c1b649fe"
+    },
+    "acumen-sdk-3.8.0.tar.gz": {
+      "size": 24019,
+      "sha256": "07b2fe6f6f85ba472378d003c6821608b88fbf9d98ca0e5aaa4250f435624d2b"
+    },
+    "version": "3.12.0",
+    "sdk_version": "3.8.0"
+  },
+  "sha256sums_312": "dist/release-3.12.0/SHA256SUMS-3.12.0.txt",
+  "github_release": "v3.12.0",
+  "ui_checks": {
+    "redesign_ui": "docs/redesign-ui-results.json (48)",
+    "redesign": "docs/redesign-results.json (7)",
+    "update_assets": "docs/update-assets-results.json (22)",
+    "cargo_test": "37 targets ok",
+    "run_suite": "docs/test-suite-results.json (36/36)"
+  },
+  "evidence": [
+    "docs/production-3.12.0.json",
+    "docs/prod-ui-results.json",
+    "docs/redesign-ui-results.json",
+    "docs/redesign-results.json",
+    "docs/update-assets-results.json",
+    "docs/test-suite-results.json",
+    "docs/memory-bench.json"
+  ]
+}

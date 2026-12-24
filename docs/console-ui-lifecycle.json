@@ -38,7 +38,7 @@
       "detail": {
         "sheetOpen": false,
         "toast": "已卸载，数据与配置已保留",
-        "cards": "AI 房间与模型接入v1.8.0AI|帮助v1.1.1系统|群聊搭话v1.6.0AI|入群欢迎v1.2.0消息"
+        "cards": "AI 房间与模型接入v1.8.1AI 智能|帮助v1.1.2系统与工具|群聊搭话v1.6.1群聊互动|入群欢迎v1.2.1群聊管理|消息回显系统与工具v1.0."
       }
     },
     "config_preserved": {
@@ -66,7 +66,7 @@
             "log"
           ],
           "previous": null,
-          "version": "1.0.1",
+          "version": "1.0.2",
           "version_epoch": 1,
           "warnings": []
         }

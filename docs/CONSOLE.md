@@ -1,6 +1,19 @@
-# 知微 Web 控制台（3.11.0）
+# 知微 Web 控制台（3.12.0）
 
 实现：`res/console/`（`index.html`、`tokens.css`、`app.css`、`pro.css`、`app.js`）与宿主 `crates/host/src/{console.rs,configapi.rs,app.rs,configcli.rs,ctl.rs}`。控制台只监听本机回环；带 `?t=` 首次访问由宿主下发 HttpOnly SameSite=Strict Cookie 并立刻从地址栏抹掉口令，不打印、不入日志。验收：`scripts/ui_audit.mjs`（42 项）、`scripts/ui_console_e2e.mjs`（11 项）、`scripts/ui_stability.mjs`（13 项）、`ui_receipts_e2e`、`ui_gallery_e2e`、`ui_oai_rooms_e2e`、`ui_plugin_lifecycle`，以及新增 `tests/console_pro.py`（69 项真实 Chromium 行为验收）。
+
+## 3.12.0 更新
+
+- **新品牌与图标**：深石墨圆角块内两段冷灰蓝圆弧环抱一粒暖金四芒光；`scripts/make-icons.py` 生成 icon.svg、icon-maskable.svg、icon-monochrome.svg、192/512、maskable 192/512、monochrome-512 与 apple-touch-icon；顶栏、抽屉、帮助、连接页、回退页与 manifest 统一使用，`python3 scripts/make-icons.py --check` 可校验。
+- **任务场景分类**：AI 智能、群聊互动、群聊管理、图片与视频、资讯与提醒、系统与工具六类；28 个插件 manifest section 同步，前端 SECTION_ORDER/LABEL/DESC/BY_ID 单点映射，已安装、可获取、配置、帮助与面板一致。
+- **筛选平铺**：筛选面板改为「按用途 + 快速筛选」两块等宽响应式网格（auto-fit/minmax），无横向滚动；帮助分类同样网格，详情快速跳转换行。
+- **小白减负与折叠**：恢复页折叠高级诊断（连接、进程、调度、故障与退避、最近日志、旧版迁移）；更新页折叠更新源/通道/窗口；任务技术详情折叠；插件详情改为主操作 hero 加可启用开关，锁版/回退/卸载/权限原文/说明/依赖收进管理折叠；抽屉把全部插件配置、系统设置、日志、审计、迁移、备份收进「高级与专业工具」；权限文案白话化。
+- **恢复页**：概览卡主操作并入标题行（宽屏右对齐、≤620px 整行），原因汇总 chip，零失败时显示安心空态；点击仍滚到 #failed-section。
+- **可获取状态感知详情**：catalogDetailHtml 统一渲染：未安装→安装此功能；已停用→重新启用；已锁版→解除锁版；可更新→更新到目标版本；有面板/专页→打开；有配置→打开配置；可回退→回退；已安装最新→打开或管理，不再出现「确认安装」。
+- **手势与键盘**：左缘（≤24px）右滑开抽屉，抽屉内左滑关闭，带距离/速度阈值、跟手位移与遮罩渐变，尊重 prefers-reduced-motion；主内容横滑切换六个主页面（避开按钮/输入/代码等）；横滑后抑制误点击；Alt+M 开合抽屉，Alt+←/→ 切主页面；按钮等价路径保留。
+- **最近使用与推荐**：localStorage 记录最近打开的 8 个插件，已安装页显示最近使用条与最近使用排序；可获取页无筛选时推荐 3 个未安装项。
+- **更新体验**：更新页新增「页面与核心」卡片与自动更新状态；新增 /api/update/console、/api/update/core、/api/update/core/rollback 与 acumen update console|core|rollback-core。
+- **验收**：scripts/ui_redesign_e2e.mjs 48 项、tests/redesign.py 7 项、tests/update_assets.py 22 项；ui_audit 43/43、console_pro 69/69、生产只读巡检 7/7；样张 docs/screenshots/redesign-*.png、prod-*.png。
 
 ## 3.11.0 更新
 

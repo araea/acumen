@@ -1,12 +1,12 @@
 {
   "ok": true,
-  "count": 6,
+  "count": 7,
   "failed": 0,
   "results": {
     "prod.memory_open": {
       "ok": true,
       "detail": {
-        "text": "搜搜聊过的内容在全部会话的历史消息里按相关度查找，支持关键词、整句、成员与图片/语音/回复筛选；点开任意一条可以展开当时的上下文。已索引 3,017,634 条消息覆盖 388 个会话更新于 12-25 03:02索引 1197.3 MB输入任意关键词开始搜索；按 / 聚焦搜索框，↑ ↓ 选择结果，Enter 展开上下文，Esc 收起。",
+        "text": "搜搜聊过的内容在全部会话的历史消息里按相关度查找，支持关键词、整句、成员与图片/语音/回复筛选；点开任意一条可以展开当时的上下文。已索引 3,018,240 条消息覆盖 388 个会话更新于 12-25 04:52索引 1198.8 MB输入任意关键词开始搜索；按 / 聚焦搜索框，↑ ↓ 选择结果，Enter 展开上下文，Esc 收起。",
         "overflow": 0,
         "nav": 6,
         "groups": 388
@@ -17,7 +17,7 @@
       "detail": {
         "cards": 20,
         "hits": 21,
-        "summary": "显示 20 条（还有更多） · 556 ms",
+        "summary": "显示 20 条（还有更多） · 650 ms",
         "first": "今天下午",
         "sources": [
           "ciallo～声音交流群",
@@ -37,40 +37,58 @@
         "overflow": 0
       }
     },
-    "prod.failures_explained": {
+    "prod.failures_empty_state_explained": {
       "ok": true,
       "detail": {
-        "badge": "未送达 16",
-        "cards": 16,
-        "chips": [
-          "全部 16",
-          "连接短暂不稳定 10",
-          "尚未确认送达 2",
-          "媒体文件未上传 2",
-          "账号当时不在线 1",
-          "平台资源已失效 1"
-        ],
-        "quotes": 16,
+        "badge": "",
+        "badgeTag": "BUTTON",
+        "alert": "✓最近没有未送达的消息发送记录都已确认送达；如果有历史失败记录，可以在下方「已忽略的历史失败」里查看。",
+        "alertOk": true,
+        "actionInAlert": false,
+        "advFolded": true,
+        "cards": 0,
+        "chips": [],
+        "quotes": 0,
+        "tech": 25,
         "reasons": [
+          "已忽略",
           "连接短暂不稳定",
+          "已忽略",
           "连接短暂不稳定",
+          "已忽略",
           "连接短暂不稳定",
-          "连接短暂不稳定",
-          "尚未确认送达",
-          "媒体文件未上传",
-          "连接短暂不稳定",
+          "已忽略",
           "连接短暂不稳定"
-        ]
+        ],
+        "overflow": 0
       }
     },
     "prod.available_compact": {
       "ok": true,
       "detail": {
         "rows": 28,
-        "groups": 7,
+        "groups": 6,
         "maxH": 128,
         "avgH": 122,
         "summary": "可获取28 项 · 已安装 28 · 未安装 0"
+      }
+    },
+    "prod.filters_flat_and_new_brand": {
+      "ok": true,
+      "detail": {
+        "old": 0,
+        "over": true,
+        "chip": 7,
+        "logo": 2,
+        "cats": [
+          "全部",
+          "AI 智能",
+          "群聊互动",
+          "群聊管理",
+          "图片与视频",
+          "资讯与提醒",
+          "系统与工具"
+        ]
       }
     },
     "prod.no_js_exceptions": {

@@ -6,6 +6,7 @@ use tokio::signal;
 pub async fn run(instance: Instance) -> Result<(), String> {
     let app = App::new(instance)?;
     let _ = crate::util::atomic_write(&app.instance.run_dir().join("host.pid"), std::process::id().to_string().as_bytes(), 0o600);
+    crate::coreupdate::on_start(&app)?;
     let _tx = app.start_pipeline();
     app.satori.clone().start(&app);
     app.reload_from_disk(true).await?;

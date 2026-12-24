@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "gif",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "display_name": "GIF 工具箱",
   "summary": "GIF 动图工具：变换、拼图合成与拆分",
   "tagline": "动图处理一整套",

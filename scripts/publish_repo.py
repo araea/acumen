@@ -23,6 +23,11 @@ tar -xf - -C "$tmp"
 find "$tmp" -type f ! -name SHA256SUMS ! -name timestamp.json | while IFS= read -r f; do
   rel=$(printf '%s' "$f" | sed "s|^$tmp/||")
   mkdir -p "$(dirname "$rel")"
+  case "$rel" in
+    console/latest.json|core/latest.json)
+      cp "$f" "$rel.new" && mv -f "$rel.new" "$rel"
+      continue;;
+  esac
   if [ -e "$rel" ]; then
     cmp -s "$f" "$rel" || { echo "conflict on immutable file: $rel" >&2; exit 1; }
   else

@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "media",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "display_name": "媒体转换",
   "summary": "图片与视频链接提取、下载与转发",
   "tagline": "链接与媒体互相转换",

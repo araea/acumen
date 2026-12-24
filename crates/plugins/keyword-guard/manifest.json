@@ -1,11 +1,11 @@
 {
   "manifest_version": 1,
   "id": "keyword_guard",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "display_name": "违禁词",
   "summary": "群里出现设定的违禁词时按规则提醒、撤回、禁言或撤回并禁言，支持本群/全局规则、编号改动作与时长、包含/正则/多词全含、停用启用、删除恢复、试跑、归一化匹配与命中统计",
   "tagline": "违禁词检测与群管理",
-  "section": "chat",
+  "section": "group",
   "rank": 45,
   "keywords": [
     "违禁词",

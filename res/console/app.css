@@ -307,14 +307,13 @@ textarea.input { min-height: 96px; resize: vertical; line-height: 1.5; }
 .filter-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
 /* 插件列表统一筛选（已安装 / 可获取 / 配置） */
 .filter-panel { display: flex; flex-direction: column; gap: 8px; margin: 0 0 10px; min-width: 0; }
-.filter-scroll { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 4px; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-.filter-scroll::-webkit-scrollbar { display: none; }
+.filter-scroll { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 2px 4px; }
 .filter-chip, .quick-chip {
   flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 44px; padding: 0 13px; border-radius: var(--m3-shape-full);
   border: 1px solid color-mix(in srgb, var(--md-outline-variant) 62%, transparent);
   background: var(--md-surface-container-low); color: var(--md-on-surface-variant);
-  font-size: 0.7812rem; font-weight: 700; white-space: nowrap; scroll-snap-align: start;
+  font-size: 0.7812rem; font-weight: 700; white-space: nowrap;
   transition: background var(--zw-dur-fast) var(--zw-ease), color var(--zw-dur-fast), border-color var(--zw-dur-fast), transform var(--zw-dur-fast) var(--zw-spring);
 }
 .filter-chip:hover, .quick-chip:hover { background: var(--md-state-hover); }

@@ -5,6 +5,7 @@ mod ctl;
 mod configapi;
 mod configcli;
 mod console;
+mod coreupdate;
 mod crypto;
 mod db;
 mod dev;
@@ -356,6 +357,21 @@ fn cmd_repo(rest: &[String]) -> Result<u32, String> {
             println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
             Ok(0)
         }
+        "publish-console" => {
+            let assets = flag_value(rest, "--assets").ok_or("repo publish-console 需要 --assets <已签名控制台目录>")?;
+            let version = flag_value(rest, "--version").ok_or("repo publish-console 需要 --version <版本>")?;
+            let report = coreupdate::publish_console(std::path::Path::new(&dir), std::path::Path::new(&assets), &version)?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(0)
+        }
+        "publish-core" => {
+            let binary = flag_value(rest, "--binary").ok_or("repo publish-core 需要 --binary <宿主程序>")?;
+            let version = flag_value(rest, "--version").ok_or("repo publish-core 需要 --version <版本>")?;
+            let notes = flag_value(rest, "--notes").unwrap_or_default();
+            let report = coreupdate::publish_core(std::path::Path::new(&dir), std::path::Path::new(&binary), &version, &notes)?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(0)
+        }
         other => Err(format!("unknown repo subcommand: {other}")),
     }
 }
@@ -426,7 +442,28 @@ async fn cmd_update(rest: &[String]) -> Result<u32, String> {
             println!("{}", serde_json::to_string_pretty(&cfg.update).unwrap_or_default());
             Ok(0)
         }
-        other => Err(format!("unknown update subcommand: {other}（check|apply|catalog|settings）")),
+        "console" => {
+            let inst = resolve_instance(rest)?;
+            let app = std::sync::Arc::new(app::App::new(inst)?);
+            let report = coreupdate::apply_console(&app).await?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(0)
+        }
+        "core" => {
+            let inst = resolve_instance(rest)?;
+            let app = std::sync::Arc::new(app::App::new(inst)?);
+            let report = coreupdate::apply_core(&app).await?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(0)
+        }
+        "rollback-core" => {
+            let inst = resolve_instance(rest)?;
+            let app = std::sync::Arc::new(app::App::new(inst)?);
+            let report = coreupdate::rollback_core(&app)?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(0)
+        }
+        other => Err(format!("unknown update subcommand: {other}（check|apply|catalog|settings|console|core|rollback-core）")),
     }
 }
 

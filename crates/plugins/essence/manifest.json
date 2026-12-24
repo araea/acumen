@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "essence",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "display_name": "群精华",
   "summary": "群精华管理：加精、取消加精与精华列表查看",
   "tagline": "群消息设精与查看",

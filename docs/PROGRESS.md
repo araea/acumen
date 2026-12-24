@@ -2,6 +2,17 @@
 
 # 知微 Acumen 进展
 
+## 3.12.0（2026-12-25）Web UI 人性化与交互重构
+
+- 宿主/控制台 3.12.0；28 个插件因 manifest 分类统一全部补丁升版，epoch 1；proto 3.7.0 / sdk 3.8.0 不变；TUF v25。
+- 新品牌：双弧环抱暖金光点图标，scripts/make-icons.py 生成 SVG/192/512/maskable/monochrome/apple-touch，统一顶栏、抽屉、帮助、连接页与回退页。
+- 六类任务分类：AI 智能、群聊互动、群聊管理、图片与视频、资讯与提醒、系统与工具；已安装、可获取、配置、帮助、面板共用同一映射。
+- 筛选平铺无横滑；恢复页概览主操作并入标题行；可获取详情按状态给出安装/更新/重新启用/解除锁版/打开面板/打开配置/回退/管理主操作；权限白话化；专业低频项收进折叠。
+- 手势：左缘右滑开抽屉、抽屉左滑关闭、主页面横滑切换，带阈值/跟手/减少动效；Alt+M、Alt+←/→ 与按钮等价。
+- 最近使用与推荐；更新页页面/核心卡片；自动更新默认开启；控制台资源热更新；宿主核心整包验签、原子替换、安全重启、健康检查与自动回退（tests/update_assets.py 22 项）。
+- 验收：cargo test --locked --workspace 全过；run_suite 36/36（400.32s，CPU 1131.15s）；redesign.py 7 项（Chromium 48 项）；生产 UI 只读巡检 7/7；证据 docs/production-3.12.0.json、docs/release-3.12.0.json、docs/redesign-ui-results.json、docs/redesign-results.json、docs/update-assets-results.json、docs/test-suite-results.json。
+- 发布与生产：GitHub Release v3.12.0；console/3.12.0、core/3.12.0、TUF v25（351 目标，上传 52 文件跳过 50 基线）；Caddy acumenV3 路由更新；生产备份 acumen3-pre-3.12.0-20261225-043316 后升级到 3.12.0，双 Satori online+events_live、worker_errors=[]、doctor/validate ok、auto=true、0 更新、search.db 复用无重建。
+
 ## 3.11.1（2026-12-25）长期记忆检索生产性能修复（宿主/控制台 3.11.1）
 
 - 问题：3.11.0 上线后生产 305 万条实测发现 FTS5 表同时存放原文/元数据列时，高频词（`表情` 84,274 条命中）在 BM25 排序下连带物化全部内容，单查 3.7 秒；窄筛选也可能因只看全局候选而漏结果。

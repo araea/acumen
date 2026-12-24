@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "image_split",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "display_name": "图片切分",
   "summary": "长图与多图精确切分，支持引用消息和行列设置",
   "tagline": "一张图切成九宫格",
