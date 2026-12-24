@@ -1,6 +1,6 @@
 {
   "version": "3.11.1",
-  "verified_at": 1798138989,
+  "verified_at": 1798139656,
   "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.11.1-20261225-024856",
   "previous_backup_note": "full backup before 3.11.0 upgrade at ~/dev/backups/acumen3-pre-3.11.0-20261225-023804",
   "host_version_line": "acumen 3.11.1 started (pid 9817)",
@@ -48,18 +48,18 @@
     "history_count": 323,
     "updated_count": 0
   },
-  "messages_total": 3057336,
+  "messages_total": 3057549,
   "messages_with_text": 3047291,
   "search_index": {
     "building": false,
-    "high_water": 3057336,
-    "indexed_rows": 3017649,
+    "high_water": 3057549,
+    "indexed_rows": 3017801,
     "pending_estimate": 0,
     "ready": true,
     "schema": "2",
-    "size_bytes": 1255428096,
-    "source_max_id": 3057336,
-    "updated_at": 1798138982
+    "size_bytes": 1257013248,
+    "source_max_id": 3057549,
+    "updated_at": 1798139652
   },
   "search_probes": {
     "今天": {
@@ -93,7 +93,9 @@
   },
   "ui_prod_results": "docs/prod-ui-results.json",
   "benchmark": "docs/memory-bench.json",
-  "warn_error_lines_since_start": [],
+  "warn_error_lines_since_start": [
+    "plugin-anti_recall.log: 1798139153 service fetch_media failed: http: media fetch failed: error sending request for url (http://127.0.0.1:3001/v1/internal/red/3373167460/_tmp/8020516f166b2575b223d537b8b9f1"
+  ],
   "host_started_ts": 1798138922,
   "root_keeper_present": true,
   "shortcuts_count": 10,
@@ -102,5 +104,20 @@
     "added:plugins.ambient.recall_enabled=True",
     "added:plugins.ambient.recall_max=3",
     "added:plugins.ambient.recall_older_minutes=60"
-  ]
+  ],
+  "final_worker_errors": [],
+  "final_connections": [
+    {
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true
+    },
+    {
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true
+    }
+  ],
+  "final_host_version": "3.11.1",
+  "final_pid": 2721
 }

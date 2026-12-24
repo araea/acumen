@@ -1,0 +1,313 @@
+{
+  "version": "3.11.1",
+  "kind": "host-and-console",
+  "verified_at": 1798139668,
+  "source_commit": "edaf7ac5d6245a277ed77f86d5df25a189c78678",
+  "previous_tag": "v3.11.0",
+  "summary": "长期记忆检索上线后生产性能修复：FTS schema v2（tokens-only FTS + docs 回表筛选 + 延迟二级索引 + 窄筛选 LIKE 回退）、高频词 3.7s→中位 12.56ms（相对 LIKE 取前 20 中位 3,762ms 约 300×）、会话分面 500；3.11.0 同时交付共享群聊长期记忆（控制台记忆页、oai history_search 工具、ambient 自动回忆）及控制台失败回执可解释/可获取清单重排。",
+  "github_release": {
+    "tag": "v3.11.1",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.11.1",
+    "assets": [
+      "acumen-3.11.1-android-aarch64.gz",
+      "acumen-v3-3.11.1-offline.tar.gz",
+      "acumen-v3-3.11.1-repo.tar.gz",
+      "acumen-sdk-3.8.0.tar.gz",
+      "notes.md",
+      "SHA256SUMS-3.11.1.txt",
+      "SHA256SUMS",
+      "install.sh"
+    ],
+    "asset_count": 8
+  },
+  "artifacts": {
+    "acumen-3.11.1-android-aarch64.gz": {
+      "size": 11623133,
+      "sha256": "7ebbaf9bab889c61e0c19bd37792c912599fcc21ef35c4076990d2ad847ba25f"
+    },
+    "acumen-v3-3.11.1-offline.tar.gz": {
+      "size": 63331433,
+      "sha256": "fca8853d45444e6f2e2fb2bb56ee93bafb7ec021d2dcc35741f88e46ef29d88c"
+    },
+    "acumen-v3-3.11.1-repo.tar.gz": {
+      "size": 51456473,
+      "sha256": "3a2eaab4510d5e28954c92834125c8817cbb9a185f59ec2ba53f2cb430ac1fab"
+    },
+    "acumen-sdk-3.8.0.tar.gz": {
+      "size": 24031,
+      "sha256": "fa978a05cf92b0aa4df8f2e0c611ffdff2dd1600b99208b9b3ac4ed40a99d753"
+    },
+    "version": "3.11.1",
+    "sdk_version": "3.8.0"
+  },
+  "other_assets": {
+    "notes.md": {
+      "size": 2854,
+      "sha256": "b75e312df1a1a898811eb6f970ca5a9f543af706bfda4a59001fa7e2a35a1a43"
+    },
+    "SHA256SUMS-3.11.1.txt": {
+      "sha256": "8e47ca3ca6cc9c51aa5a54296e8eb7502b808f13b43321841011af9dbc60dd75"
+    },
+    "install.sh": {
+      "sha256": "08466e44c0b2be2d73d35f32559f77c0d423e6fc668c6632cea1e69a61ac27b1"
+    }
+  },
+  "packages": {
+    "oai-1.8.0-e1": {
+      "sha256": "a50dc3c8079f31ac97139701ef5f33a26137e835ffcc24670e1c41fdb7fc3781",
+      "size": 9689994
+    },
+    "ambient-1.6.0-e1": {
+      "sha256": "be28e4082ee538aaff9e9a928d569a20580a79a2a91d6a2a1f4427370a501472",
+      "size": 5812359
+    },
+    "unchanged_reused": "其余 26 个插件包复用 3.9.0/3.10.0 已验证目标，sha256 一致，未重发"
+  },
+  "tuf": {
+    "base_version": 23,
+    "targets_version": 24,
+    "snapshot_version": 24,
+    "timestamp_version": 24,
+    "targets_total": 323,
+    "uploaded_files": 5,
+    "uploaded_detail": [
+      "oai-1.8.0-e1-android-aarch64-termux.apkg",
+      "ambient-1.6.0-e1-android-aarch64-termux.apkg",
+      "24.targets.json",
+      "24.snapshot.json",
+      "timestamp.json"
+    ],
+    "base_skipped_identical": 48,
+    "local_metadata_sha256": {
+      "24.targets.json": "5c003a2754ac993d0a555bff66f666b222f2f7b7686f386d74bdbe9e87faba32",
+      "24.snapshot.json": "d1c536230cd5b500d78110a0b2a6fb97a2715cfec61620ad1ecd770df389177b",
+      "timestamp.json": "f565a67a13b81d751a23d164c954fd7dedb83d3150ca4b7f0dc9a18d2b908dd5"
+    },
+    "online_verified": true,
+    "online_hashes_match_local": true,
+    "note": "3.11.0 发布 v24；3.11.1 无插件变更，TUF 保持 v24 不重发"
+  },
+  "console": {
+    "version": "3.11.1",
+    "published": "/var/www/bot-updates/acumen-v3/console/3.11.1",
+    "bundle_sha256": "a1c60d0d53496e326479e63f5712191e50bd15609f0caab8d82045d55802b6a2",
+    "files": 12,
+    "remote_files": 13,
+    "old_versions_retained": true,
+    "note": "3.11.0 控制台已发布 /console/3.11.0；3.11.1 资源版本同为 3.11.1（内容与 3.11.0 一致，仅绑定版本）"
+  },
+  "offline_install_isolation": {
+    "sandbox_base": "ACUMEN_SANDBOX_BASE",
+    "version": "3.11.1",
+    "packages": 28,
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "console_bundle": "3.11.1",
+    "real_shortcuts_unchanged": true
+  },
+  "production": {
+    "evidence": "docs/production-3.11.1.json",
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.11.1-20261225-024856",
+    "host_sha256": "8ab37df6c8d3e0473cb0b7d1a25d40d14347757bc4bb39ddea2d3151345679ec",
+    "host_version": "3.11.1",
+    "oai": "1.8.0",
+    "ambient": "1.6.0",
+    "console_bundle": "3.11.1",
+    "doctor_ok": true,
+    "config_validate_rc": 0,
+    "worker_errors": [],
+    "connections": [
+      {
+        "login_id": "wechat:wxid_8zxjsghrk8vz41",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "login_id": "red:3373167460",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "receipts": {
+      "summary": 9,
+      "failed_active": 16,
+      "failed_dismissed": 9,
+      "unresolved": 0,
+      "new_failed_after_upgrade": 0,
+      "reasons": {
+        "连接短暂不稳定": 10,
+        "尚未确认送达": 2,
+        "媒体文件未上传": 2,
+        "账号当时不在线": 1,
+        "平台资源已失效": 1
+      }
+    },
+    "update_check": {
+      "timestamp_version": 24,
+      "targets_version": 24,
+      "snapshot_version": 24,
+      "history_count": 323,
+      "updated_count": 0
+    },
+    "search_index": {
+      "building": false,
+      "high_water": 3057549,
+      "indexed_rows": 3017801,
+      "pending_estimate": 0,
+      "ready": true,
+      "schema": "2",
+      "size_bytes": 1257013248,
+      "source_max_id": 3057549,
+      "updated_at": 1798139652
+    },
+    "messages_total": 3057549,
+    "warn_error_lines_since_start": [
+      "plugin-anti_recall.log: 1798139153 service fetch_media failed: http: media fetch failed: error sending request for url (http://127.0.0.1:3001/v1/internal/red/3373167460/_tmp/8020516f166b2575b223d537b8b9f1"
+    ]
+  },
+  "performance": {
+    "benchmark": "docs/memory-bench.json",
+    "messages_total": 3057262,
+    "indexed_rows": 3017594,
+    "index_bytes": 1251917824,
+    "summary": {
+      "fts_median_ms": 12.56,
+      "like_top20_median_ms": 3762.2,
+      "speedup_top20_median_x": 299.5
+    },
+    "queries": [
+      {
+        "query": "今天",
+        "count": 20,
+        "has_more": true,
+        "relaxed": false,
+        "api_median_ms": 26.74,
+        "api_p95_ms": 43.37,
+        "server_median_ms": 24,
+        "server_max_ms": 40
+      },
+      {
+        "query": "群聊",
+        "count": 20,
+        "has_more": true,
+        "relaxed": false,
+        "api_median_ms": 10.77,
+        "api_p95_ms": 82.79,
+        "server_median_ms": 8,
+        "server_max_ms": 80
+      },
+      {
+        "query": "表情",
+        "count": 20,
+        "has_more": true,
+        "relaxed": false,
+        "api_median_ms": 94.85,
+        "api_p95_ms": 263.39,
+        "server_median_ms": 89,
+        "server_max_ms": 259
+      },
+      {
+        "query": "服务器",
+        "count": 20,
+        "has_more": true,
+        "relaxed": false,
+        "api_median_ms": 15.03,
+        "api_p95_ms": 18.55,
+        "server_median_ms": 11,
+        "server_max_ms": 12
+      },
+      {
+        "query": "猫猫",
+        "count": 20,
+        "has_more": true,
+        "relaxed": false,
+        "api_median_ms": 12.56,
+        "api_p95_ms": 18.83,
+        "server_median_ms": 10,
+        "server_max_ms": 16
+      },
+      {
+        "query": "Sisyphus",
+        "count": 0,
+        "has_more": false,
+        "relaxed": false,
+        "api_median_ms": 1.11,
+        "api_p95_ms": 3.97,
+        "server_median_ms": 0,
+        "server_max_ms": 2
+      },
+      {
+        "query": "服务器 迁移",
+        "count": 14,
+        "has_more": false,
+        "relaxed": false,
+        "api_median_ms": 2.83,
+        "api_p95_ms": 6.0,
+        "server_median_ms": 1,
+        "server_max_ms": 4
+      },
+      {
+        "query": "今天 天气",
+        "count": 20,
+        "has_more": true,
+        "relaxed": false,
+        "api_median_ms": 4.35,
+        "api_p95_ms": 8.45,
+        "server_median_ms": 2,
+        "server_max_ms": 6
+      }
+    ],
+    "baseline_like": [
+      {
+        "query": "今天",
+        "matches": 14161,
+        "count_like_ms": 3905.7,
+        "top20_like_ms": 3839.1,
+        "returned": 20
+      },
+      {
+        "query": "群聊",
+        "matches": 5309,
+        "count_like_ms": 3690.9,
+        "top20_like_ms": 3762.2,
+        "returned": 20
+      },
+      {
+        "query": "服务器",
+        "matches": 3974,
+        "count_like_ms": 3743.5,
+        "top20_like_ms": 3576.5,
+        "returned": 20
+      }
+    ]
+  },
+  "ui_prod_check": {
+    "evidence": "docs/prod-ui-results.json",
+    "shots": [
+      "docs/screenshots/prod-memory-welcome.png",
+      "docs/screenshots/prod-memory-results.png",
+      "docs/screenshots/prod-memory-context.png",
+      "docs/screenshots/prod-recovery-failures.png",
+      "docs/screenshots/prod-available-light.png",
+      "docs/screenshots/prod-available-dark-desktop.png"
+    ]
+  },
+  "tests": {
+    "cargo_workspace": {
+      "targets": 37,
+      "passed": 121,
+      "ignored": 9,
+      "failed": 0
+    },
+    "run_suite": {
+      "passed": 34,
+      "total": 34,
+      "wall_seconds": 347.83,
+      "cpu_seconds": 1008.77
+    },
+    "memory_search_checks": 37,
+    "memory_recall_checks": 7,
+    "ui_memory_e2e": 20,
+    "ui_prod_check": 6
+  }
+}
