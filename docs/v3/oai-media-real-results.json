@@ -1,5 +1,5 @@
 {
-  "verified_at": 1798078500,
+  "verified_at": 1798092000,
   "provider": "apilio (production stored provider base/key; no key recorded)",
   "outcome": "request paths verified end-to-end from OAI plugin to provider; generation blocked by provider account balance",
   "provider_balance": {
@@ -73,6 +73,31 @@
     "music_video": {
       "status": "deferred",
       "reason": "用户明确音乐/视频不迫切、用得少，优先保证 Midjourney 与成本控制，本轮未再调用"
-    }
+    },
+    "video_after_image": {
+      "ok": false,
+      "attempts": [
+        {
+          "model": "viduq3-turbo",
+          "price_hint": 0.028125,
+          "error": "HTTP 503: 所有分组对于模型 viduq3-turbo 不支持此 API 路径 [/v1/video/generations]"
+        },
+        {
+          "model": "pixverse-video",
+          "price_hint": 0.031,
+          "error": "HTTP 404: upstream_error"
+        }
+      ],
+      "note": "更便宜的视频模型不支持当前 /v1/video/generations 路径；已知支持该路径的 veo3.1 需 1.20，超出剩余额度，未调用；失败请求未计费，usage 保持 6049.368"
+    },
+    "music_after_image": {
+      "ok": false,
+      "model": "suno",
+      "endpoint": "/suno/submit/music",
+      "submit": "accepted (usage +50 -> 6099.368, 建议查 apilio 流水)",
+      "error": "查询 Suno 任务失败（HTTP 401）：Invalid token",
+      "note": "提交成功但轮询 /suno/fetch/{id} 返回 401 Invalid token，未拿到成品；插件未记录 task_id，无法回查该次任务。后续如需再测应先记录 task_id 并确认上游 fetch 可用，避免重复扣费。"
+    },
+    "usage_after_all_probes": 6099.368
   }
 }
