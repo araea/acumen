@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""用合成的本机数据跑真实 WebUI，检查生产巡检成功及异常路径的输出边界。"""
+import json
+import mimetypes
+import secrets
+import subprocess
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+ROOT = Path(__file__).resolve().parent.parent
+ASSETS = ROOT / 'res/console'
+PRIVATE = 'SYNTHETIC-' + secrets.token_hex(5)
+ACCESS = secrets.token_urlsafe(24)
+GROUPS = [{'channel_id': str(i), 'name': PRIVATE, 'count': 99} for i in range(120)]
+HITS = [{'id': i + 1, 'channel_id': PRIVATE, 'user_id': PRIVATE, 'ts': 1786440000,
+         'text': PRIVATE, 'snippet': [{'text': PRIVATE, 'hit': True}]} for i in range(20)]
+PLUGINS = [json.loads(file.read_text()) for file in sorted((ROOT / 'crates/plugins').glob('*/manifest.json'))]
+CATALOG = [dict(id=p['id'], display_name=p['display_name'], summary=p.get('summary', ''),
+                section=p.get('section', ''), version=p['version'], features=[p['id']]) for p in PLUGINS]
+STATE = {
+    'host': {'instance_root': '/' + PRIVATE, 'version': '3.13.0', 'pid': 41, 'uptime_seconds': 900},
+    'satori': {'connections': [{'login_id': PRIVATE, 'online': True, 'events_live': True}]},
+    'plugins': [dict(p, features=[{'id': p['id'], 'enabled': True}]) for p in CATALOG],
+    'catalog': CATALOG, 'update': {}, 'doctor': {'ok': True}, 'jobs': {'counts': {}},
+    'logs': [PRIVATE], 'workers': [], 'receipts_summary': {'failed': 2},
+}
+DATA = {
+    '/api/help': {'features': PLUGINS, 'prefixes': ['/']},
+    '/api/state': STATE, '/api/tasks': {'tasks': []}, '/api/jobs': {'jobs': []},
+    '/api/settings': {'settings': {'instance_name': PRIVATE}},
+    '/api/search/facets': {'groups': GROUPS}, '/api/search/status': {'index': {'indexed_rows': 2400}},
+    '/api/search': {'query': PRIVATE, 'results': HITS},
+    '/api/search/context': {'messages': [dict(HITS[0], hit=True), HITS[1]]},
+}
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        self.server.writes += 1
+        self.send_error(405)
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        params = parse_qs(url.query)
+        if url.path.startswith('/api/'):
+            self.server.reads.add(url.path)
+            if url.path == '/api/receipts':
+                failures = [dict(receipt_id=str(i), group_id=PRIVATE, detail=PRIVATE, text=PRIVATE)
+                            for i in range(2)] if params.get('status') == ['failed'] else []
+                data = {'receipts': failures}
+            elif url.path in DATA:
+                data = DATA[url.path]
+            else:
+                return self.send_error(404)
+            content, mime = json.dumps(data).encode(), 'application/json'
+        else:
+            file = ASSETS / (url.path[1:] or 'index.html')
+            if file.parent != ASSETS or not file.is_file():
+                return self.send_error(404)
+            content = file.read_bytes()
+            mime = mimetypes.guess_type(file)[0] or 'application/octet-stream'
+            if self.server.fault and file.name == 'index.html':
+                # 意外写操作必须被巡检拦下，异常详情也不应出现在报告里。
+                js = "fetch('/blocked',{method:'POST'}).catch(()=>{});throw new Error('" + PRIVATE + "');"
+                content += ('<script>' + js + '</script>').encode()
+        self.send_response(200)
+        self.send_header('Content-Type', mime)
+        self.send_header('Content-Length', str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+
+def check_probe(url, success):
+    with tempfile.TemporaryDirectory() as scratch:
+        report = Path(scratch) / 'report.json'
+        cmd = ['node', str(ROOT / 'scripts/ui_prod_check.mjs'), '--out', str(report)]
+        result = subprocess.run(cmd, input=url, capture_output=True, text=True, cwd=scratch, timeout=140)
+        assert set(Path(scratch).iterdir()) == {report}, 'unexpected output file'
+        raw = report.read_text()
+        for marker in [ACCESS, PRIVATE, scratch, '今天', '127.0.0.1', '?t=']:
+            assert marker not in (raw + result.stdout + result.stderr), 'private value in output'
+        payload = json.loads(raw)
+        assert json.loads(result.stdout) == payload and not result.stderr
+        checks = payload['results']
+        assert all(set(item) == {'ok'} and type(item['ok']) is bool for item in checks.values())
+        assert (result.returncode == 0) == payload['ok'] == success, [k for k, v in checks.items() if not v['ok']]
+        return checks
+
+
+def main():
+    with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as httpd:
+        httpd.fault, httpd.writes, httpd.reads = False, 0, set()
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        url = f'http://127.0.0.1:{httpd.server_port}/?t={ACCESS}'
+        try:
+            checks = check_probe(url, True)
+            assert all('prod.' + key in checks for key in (
+                'home_mobile', 'home_desktop', 'icons', 'theme', 'nav_installed', 'nav_jobs',
+                'nav_settings', 'nav_memory', 'memory_search', 'memory_context', 'failures_explained',
+                'available_compact', 'read_only', 'no_js_exceptions', 'shortcut_help', 'shortcut_memory', 'shortcut_installed'))
+            assert set(DATA).issubset(httpd.reads) and '/api/receipts' in httpd.reads
+            httpd.fault = True
+            blocked = check_probe(url, False)
+            assert not blocked['prod.read_only']['ok'] and not blocked['prod.no_js_exceptions']['ok']
+            assert httpd.writes == 0
+            invalid = check_probe('bad address ' + ACCESS, False)
+            assert not invalid['prod.script_completed']['ok']
+        finally:
+            httpd.shutdown()
+    print('OK: production UI probe, private output, blocked writes, sanitized exceptions')
+
+
+if __name__ == '__main__':
+    main()

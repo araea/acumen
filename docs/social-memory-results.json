@@ -5,7 +5,7 @@
     {
       "name": "social.legacy_migrated",
       "ok": true,
-      "detail": "{'bytes': 69, 'max': 400, 'stickers': [{'added_at': 1798146056, 'bytes': 69, 'digest': '8cd47df3bcad7dc34dec23f5ef31c05089335f3b5282d9e5a7efdeb4ba3f7540', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 1, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'ambient', 'uses': 0, 'vision_at': 1798146056, 'width': 1}], 'total': 1}"
+      "detail": "{'bytes': 69, 'max': 400, 'stickers': [{'added_at': 1798149334, 'bytes': 69, 'digest': '8cd47df3bcad7dc34dec23f5ef31c05089335f3b5282d9e5a7efdeb4ba3f7540', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 1, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'ambient', 'uses': 0, 'vision_at': 1798149334, 'width': 1}], 'total': 1}"
     },
     {
       "name": "social.legacy_file_cleaned",
@@ -20,12 +20,12 @@
     {
       "name": "social.console_upload",
       "ok": true,
-      "detail": "{'duplicate': False, 'ok': True, 'sticker': {'added_at': 1798146057, 'bytes': 69, 'digest': '57a0db0eed9da1a602ecd5afe24ac003bce15ea31387e5a7c705f333d2601547', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫', 'label_auto': False, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
+      "detail": "{'duplicate': False, 'ok': True, 'sticker': {'added_at': 1798149335, 'bytes': 69, 'digest': '57a0db0eed9da1a602ecd5afe24ac003bce15ea31387e5a7c705f333d2601547', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫', 'label_auto': False, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
     },
     {
       "name": "social.console_upload_dedup",
       "ok": true,
-      "detail": "{'duplicate': True, 'ok': True, 'sticker': {'added_at': 1798146057, 'bytes': 69, 'digest': '57a0db0eed9da1a602ecd5afe24ac003bce15ea31387e5a7c705f333d2601547', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫', 'label_auto': False, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
+      "detail": "{'duplicate': True, 'ok': True, 'sticker': {'added_at': 1798149335, 'bytes': 69, 'digest': '57a0db0eed9da1a602ecd5afe24ac003bce15ea31387e5a7c705f333d2601547', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫', 'label_auto': False, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
     },
     {
       "name": "social.console_rejects_junk",
@@ -45,22 +45,22 @@
     {
       "name": "social.console_rename",
       "ok": true,
-      "detail": "{'ok': True, 'sticker': {'added_at': 1798146057, 'bytes': 69, 'digest': '57a0db0eed9da1a602ecd5afe24ac003bce15ea31387e5a7c705f333d2601547', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫 打盹', 'label_auto': False, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
+      "detail": "{'ok': True, 'sticker': {'added_at': 1798149335, 'bytes': 69, 'digest': '57a0db0eed9da1a602ecd5afe24ac003bce15ea31387e5a7c705f333d2601547', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫 打盹', 'label_auto': False, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
     },
     {
       "name": "social.gif_kept",
       "ok": true,
-      "detail": "{'duplicate': False, 'ok': True, 'sticker': {'added_at': 1798146057, 'bytes': 42, 'digest': 'ef1955ae757c8b966c83248350331bd3a30f658ced11f387f8ebf05ab3368629', 'ext': 'gif', 'from_user': '', 'group': '', 'height': 1, 'id': 3, 'label': '动图', 'label_auto': False, 'last_used': 0, 'mime': 'image/gif', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
+      "detail": "{'duplicate': False, 'ok': True, 'sticker': {'added_at': 1798149335, 'bytes': 42, 'digest': 'ef1955ae757c8b966c83248350331bd3a30f658ced11f387f8ebf05ab3368629', 'ext': 'gif', 'from_user': '', 'group': '', 'height': 1, 'id': 3, 'label': '动图', 'label_auto': False, 'last_used': 0, 'mime': 'image/gif', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
     },
     {
       "name": "social.ambient_steals_to_shared",
       "ok": true,
-      "detail": "{'added_at': 1798146057, 'bytes': 69, 'digest': 'e1ade0ae8ce3bdcf8b5208351458d6cf64673097772fa9b298101ac0d02295bc', 'ext': 'png', 'from_user': 'u1', 'group': 'g-amb', 'height': 1, 'id': 4, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'ambient', 'uses': 0, 'vision_at': 1798146057, 'width': 1}"
+      "detail": "{'added_at': 1798149335, 'bytes': 69, 'digest': 'e1ade0ae8ce3bdcf8b5208351458d6cf64673097772fa9b298101ac0d02295bc', 'ext': 'png', 'from_user': 'u1', 'group': 'g-amb', 'height': 1, 'id': 4, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'ambient', 'uses': 0, 'vision_at': 1798149335, 'width': 1}"
     },
     {
       "name": "social.ambient_sticker_auto_vision_label",
       "ok": true,
-      "detail": "{'calls': 2, 'before': 1, 'entry': {'added_at': 1798146057, 'bytes': 69, 'digest': 'e1ade0ae8ce3bdcf8b5208351458d6cf64673097772fa9b298101ac0d02295bc', 'ext': 'png', 'from_user': 'u1', 'group': 'g-amb', 'height': 1, 'id': 4, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'ambient', 'uses': 0, 'vision_at': 1798146057, 'width': 1}}"
+      "detail": "{'calls': 2, 'before': 1, 'entry': {'added_at': 1798149335, 'bytes': 69, 'digest': 'e1ade0ae8ce3bdcf8b5208351458d6cf64673097772fa9b298101ac0d02295bc', 'ext': 'png', 'from_user': 'u1', 'group': 'g-amb', 'height': 1, 'id': 4, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'ambient', 'uses': 0, 'vision_at': 1798149335, 'width': 1}}"
     },
     {
       "name": "social.sticker_vision_dedup_cache",
@@ -75,7 +75,7 @@
     {
       "name": "social.ambient_counts_use",
       "ok": true,
-      "detail": "{'added_at': 1798146057, 'bytes': 69, 'digest': '57a0db0eed9da1a602ecd5afe24ac003bce15ea31387e5a7c705f333d2601547', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫 打盹', 'label_auto': False, 'last_used': 1798146058, 'mime': 'image/png', 'source': 'console', 'uses': 1, 'vision_at': 0, 'width': 1}"
+      "detail": "{'added_at': 1798149335, 'bytes': 69, 'digest': '57a0db0eed9da1a602ecd5afe24ac003bce15ea31387e5a7c705f333d2601547', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫 打盹', 'label_auto': False, 'last_used': 1798149337, 'mime': 'image/png', 'source': 'console', 'uses': 1, 'vision_at': 0, 'width': 1}"
     },
     {
       "name": "social.ambient_avatar_injected",
@@ -125,12 +125,12 @@
     {
       "name": "social.oai_sticker_save_tool",
       "ok": true,
-      "detail": "({'added_at': 1798146057, 'bytes': 69, 'digest': 'e1ade0ae8ce3bdcf8b5208351458d6cf64673097772fa9b298101ac0d02295bc', 'ext': 'png', 'from_user': 'u1', 'group': 'g-amb', 'height': 1, 'id': 4, 'label': '猫猫捂脸', 'label_auto': False, 'last_used': 1798146059, 'mime': 'image/png', 'source': 'ambient', 'uses': 1, 'vision_at': 1798146057, 'width': 1}, ['LIST-OK', '<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"橘猫 打盹.png\" sub-type=\"1\"/>', 'SEND-OK', 'SAVE-OK'])"
+      "detail": "({'added_at': 1798149335, 'bytes': 69, 'digest': 'e1ade0ae8ce3bdcf8b5208351458d6cf64673097772fa9b298101ac0d02295bc', 'ext': 'png', 'from_user': 'u1', 'group': 'g-amb', 'height': 1, 'id': 4, 'label': '猫猫捂脸', 'label_auto': False, 'last_used': 1798149337, 'mime': 'image/png', 'source': 'ambient', 'uses': 1, 'vision_at': 1798149335, 'width': 1}, ['LIST-OK', '<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"橘猫 打盹.png\" sub-type=\"1\"/>', 'SEND-OK', 'SAVE-OK'])"
     },
     {
       "name": "social.oai_sticker_save_auto_vision",
       "ok": true,
-      "detail": "({'added_at': 1798146059, 'bytes': 69, 'digest': 'fac6464844f03a7bf83a6087dcfd6758840b9635ff824aca15d226cfbcd3403c', 'ext': 'png', 'from_user': 'u-admin', 'group': 'g-oai', 'height': 1, 'id': 5, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'oai', 'uses': 0, 'vision_at': 1798146059, 'width': 1}, 3, ['<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"橘猫 打盹.png\" sub-type=\"1\"/>', 'SEND-OK', 'SAVE-OK', 'SAVE-OK'])"
+      "detail": "({'added_at': 1798149337, 'bytes': 69, 'digest': 'fac6464844f03a7bf83a6087dcfd6758840b9635ff824aca15d226cfbcd3403c', 'ext': 'png', 'from_user': 'u-admin', 'group': 'g-oai', 'height': 1, 'id': 5, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'oai', 'uses': 0, 'vision_at': 1798149337, 'width': 1}, 3, ['<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"橘猫 打盹.png\" sub-type=\"1\"/>', 'SEND-OK', 'SAVE-OK', 'SAVE-OK'])"
     },
     {
       "name": "social.oai_sweep_scheduled",
@@ -140,12 +140,12 @@
     {
       "name": "social.oai_sticker_note_tool",
       "ok": true,
-      "detail": "{'bytes': 318, 'max': 400, 'stickers': [{'added_at': 1798146059, 'bytes': 69, 'digest': 'fac6464844f03a7bf83a6087dcfd6758840b9635ff824aca15d226cfbcd3403c', 'ext': 'png', 'from_user': 'u-admin', 'group': 'g-oai', 'height': 1, 'id': 5, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'oai', 'uses': 0, 'vision_at': 1798146059, 'width': 1}, {'added_at': 1798146057, 'bytes': 69, 'digest': 'e1ade0ae8ce3bdcf8b5208351458d6cf64673097772fa9b298101ac0d02295bc', 'ext': 'png', 'from_user': 'u1', 'group': 'g-amb', 'height': 1, 'id': 4, 'label': '改名后的猫', 'label_auto': False, 'last_used': 1798146059, 'mime': 'image/png', 'source': 'ambient', 'uses': 1, 'vision_at': 1798146057, 'width': 1}, {'added_at': 1798146057, 'bytes': 42, 'digest': 'ef1955ae757c8b966c83248350331bd3a30f658ced11f387f8ebf05ab3368629', 'ext': 'gif', 'from_user': '', 'group': '', 'height': 1, 'id': 3, 'label': '动图', 'label_auto': False, 'last_used': 0, 'mime': 'image/gif', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}, {'added_at': 1798146057, 'bytes': 69, 'digest': '57a0db0eed9da1a602ecd5afe24ac003bce15ea31387e5a7c705f333d2601547', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫 打盹', 'label_auto': False, 'last_used': 1798146059, 'mime': 'image/png', 'source': 'console', 'uses': 2, 'vision_at': 0, 'width': 1}, {'added_at': 1798146056, 'bytes': 69, 'digest': '8cd47df3bcad7dc34dec23f5ef31c05089335f3b5282d9e5a7efdeb4ba3f7540', 'ext': 'png', 'from_us"
+      "detail": "{'bytes': 318, 'max': 400, 'stickers': [{'added_at': 1798149337, 'bytes': 69, 'digest': 'fac6464844f03a7bf83a6087dcfd6758840b9635ff824aca15d226cfbcd3403c', 'ext': 'png', 'from_user': 'u-admin', 'group': 'g-oai', 'height': 1, 'id': 5, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'oai', 'uses': 0, 'vision_at': 1798149337, 'width': 1}, {'added_at': 1798149335, 'bytes': 69, 'digest': 'e1ade0ae8ce3bdcf8b5208351458d6cf64673097772fa9b298101ac0d02295bc', 'ext': 'png', 'from_user': 'u1', 'group': 'g-amb', 'height': 1, 'id': 4, 'label': '改名后的猫', 'label_auto': False, 'last_used': 1798149337, 'mime': 'image/png', 'source': 'ambient', 'uses': 1, 'vision_at': 1798149335, 'width': 1}, {'added_at': 1798149335, 'bytes': 42, 'digest': 'ef1955ae757c8b966c83248350331bd3a30f658ced11f387f8ebf05ab3368629', 'ext': 'gif', 'from_user': '', 'group': '', 'height': 1, 'id': 3, 'label': '动图', 'label_auto': False, 'last_used': 0, 'mime': 'image/gif', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}, {'added_at': 1798149335, 'bytes': 69, 'digest': '57a0db0eed9da1a602ecd5afe24ac003bce15ea31387e5a7c705f333d2601547', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 2, 'label': '橘猫 打盹', 'label_auto': False, 'last_used': 1798149337, 'mime': 'image/png', 'source': 'console', 'uses': 2, 'vision_at': 0, 'width': 1}, {'added_at': 1798149334, 'bytes': 69, 'digest': '8cd47df3bcad7dc34dec23f5ef31c05089335f3b5282d9e5a7efdeb4ba3f7540', 'ext': 'png', 'from_us"
     },
     {
       "name": "social.oai_satori_action_sticker_part",
       "ok": true,
-      "detail": "['SAVE-OK', 'SAVE-OK', 'NOTE-OK', '<img src=\"internal:red/bot-1/_tmp/up-4\" name=\"改名后的猫.png\" sub-type=\"1\"/>', 'SEND-OK']"
+      "detail": "['SEND-OK', 'SAVE-OK', 'SAVE-OK', 'NOTE-OK', '<img src=\"internal:red/bot-1/_tmp/up-4\" name=\"改名后的猫.png\" sub-type=\"1\"/>']"
     },
     {
       "name": "social.oai_shares_avatar_cache",
@@ -155,12 +155,12 @@
     {
       "name": "social.console_generic_upload_auto",
       "ok": true,
-      "detail": "{'duplicate': False, 'ok': True, 'sticker': {'added_at': 1798146060, 'bytes': 69, 'digest': '2adcb304db0321c13929f2050ae54b5db1273ce0bed146f770df770c4c13e2c8', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 6, 'label': '表情', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
+      "detail": "{'duplicate': False, 'ok': True, 'sticker': {'added_at': 1798149338, 'bytes': 69, 'digest': '2adcb304db0321c13929f2050ae54b5db1273ce0bed146f770df770c4c13e2c8', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 6, 'label': '表情', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
     },
     {
       "name": "social.panel_autotag_pending",
       "ok": true,
-      "detail": "{'code': 200, 'act': {'ok': True, 'pending': 1, 'result': {'changed': 1, 'ok': True, 'pending': 1, 'results': [{'cached': False, 'changed': True, 'id': 6, 'label': '猫猫歪头', 'ok': True}], 'tagged': 1}, 'tagged': 1}, 'entry': {'added_at': 1798146060, 'bytes': 69, 'digest': '2adcb304db0321c13929f2050ae54b5db1273ce0bed146f770df770c4c13e2c8', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 6, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 1798146060, 'width': 1}}"
+      "detail": "{'code': 200, 'act': {'ok': True, 'pending': 1, 'result': {'changed': 1, 'ok': True, 'pending': 1, 'results': [{'cached': False, 'changed': True, 'id': 6, 'label': '猫猫歪头', 'ok': True}], 'tagged': 1}, 'tagged': 1}, 'entry': {'added_at': 1798149338, 'bytes': 69, 'digest': '2adcb304db0321c13929f2050ae54b5db1273ce0bed146f770df770c4c13e2c8', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 6, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 1798149338, 'width': 1}}"
     },
     {
       "name": "social.panel_autotag_no_repeat",
@@ -170,17 +170,17 @@
     {
       "name": "social.manual_label_protected",
       "ok": true,
-      "detail": "{'patch': {'ok': True, 'sticker': {'added_at': 1798146060, 'bytes': 69, 'digest': '811f35f3990822b471e16f63c69d1db1442b2d3730cfce115f96349e8e760c35', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 7, 'label': '自己起的名', 'label_auto': False, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}, 'act': {'ok': True, 'pending': 0, 'result': {'changed': 0, 'ok': True, 'pending': 0, 'results': [], 'tagged': 0}, 'tagged': 0}, 'entry': {'added_at': 1798146060, 'bytes': 69, 'digest': '811f35f3990822b471e16f63c69d1db1442b2d3730cfce115f96349e8e760c35', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 7, 'label': '自己起的名', 'label_auto': False, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
+      "detail": "{'patch': {'ok': True, 'sticker': {'added_at': 1798149338, 'bytes': 69, 'digest': '811f35f3990822b471e16f63c69d1db1442b2d3730cfce115f96349e8e760c35', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 7, 'label': '自己起的名', 'label_auto': False, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}, 'act': {'ok': True, 'pending': 0, 'result': {'changed': 0, 'ok': True, 'pending': 0, 'results': [], 'tagged': 0}, 'tagged': 0}, 'entry': {'added_at': 1798149338, 'bytes': 69, 'digest': '811f35f3990822b471e16f63c69d1db1442b2d3730cfce115f96349e8e760c35', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 7, 'label': '自己起的名', 'label_auto': False, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
     },
     {
       "name": "social.scheduled_sweep_job_tags_pending",
       "ok": true,
-      "detail": "{'entry': {'added_at': 1798146060, 'bytes': 69, 'digest': '9e9899b5cd722a7209d072c63223d0e833199b33a720897b65a13a82a98de6af', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 8, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 1798146060, 'width': 1}, 'jobs': 1, 'calls': 5}"
+      "detail": "{'entry': {'added_at': 1798149338, 'bytes': 69, 'digest': '9e9899b5cd722a7209d072c63223d0e833199b33a720897b65a13a82a98de6af', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 8, 'label': '猫猫歪头', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 1798149338, 'width': 1}, 'jobs': 1, 'calls': 5}"
     },
     {
       "name": "social.vision_daily_budget",
       "ok": true,
-      "detail": "{'act': {'ok': True, 'pending': 1, 'result': {'changed': 0, 'ok': True, 'pending': 1, 'results': [{'id': 9, 'ok': False, 'warning': '今日视觉额度已用完（40 次）'}], 'tagged': 0}, 'tagged': 0}, 'entry': {'added_at': 1798146060, 'bytes': 69, 'digest': 'b037037295780071b23f197299a2dc9a189570a91a8d3de5a63486fed545c40c', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 9, 'label': '表情', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
+      "detail": "{'act': {'ok': True, 'pending': 1, 'result': {'changed': 0, 'ok': True, 'pending': 1, 'results': [{'id': 9, 'ok': False, 'warning': '今日视觉额度已用完（40 次）'}], 'tagged': 0}, 'tagged': 0}, 'entry': {'added_at': 1798149338, 'bytes': 69, 'digest': 'b037037295780071b23f197299a2dc9a189570a91a8d3de5a63486fed545c40c', 'ext': 'png', 'from_user': '', 'group': '', 'height': 1, 'id': 9, 'label': '表情', 'label_auto': True, 'last_used': 0, 'mime': 'image/png', 'source': 'console', 'uses': 0, 'vision_at': 0, 'width': 1}}"
     },
     {
       "name": "social.seed_ui_icons",
@@ -200,17 +200,17 @@
     {
       "name": "ui.social_ui_gallery_tiles_loaded",
       "ok": true,
-      "detail": "{'tiles': 17, 'loaded': 17, 'btnH': 44, 'tileH': 146.90625, 'tileW': 104.65625, 'overflow': 0, 'gridCols': 3, 'cardW': 358, 'search': True}"
+      "detail": "{'tiles': 17, 'loaded': 17, 'btnH': 44, 'tileH': 146.109375, 'tileW': 103.859375, 'overflow': 0, 'gridCols': 3, 'cardW': 360, 'search': True}"
     },
     {
       "name": "ui.social_ui_no_overflow_and_touch",
       "ok": true,
-      "detail": "{'tiles': 17, 'loaded': 17, 'btnH': 44, 'tileH': 146.90625, 'tileW': 104.65625, 'overflow': 0, 'gridCols': 3, 'cardW': 358, 'search': True}"
+      "detail": "{'tiles': 17, 'loaded': 17, 'btnH': 44, 'tileH': 146.109375, 'tileW': 103.859375, 'overflow': 0, 'gridCols': 3, 'cardW': 360, 'search': True}"
     },
     {
       "name": "ui.social_ui_search_present",
       "ok": true,
-      "detail": "{'tiles': 17, 'loaded': 17, 'btnH': 44, 'tileH': 146.90625, 'tileW': 104.65625, 'overflow': 0, 'gridCols': 3, 'cardW': 358, 'search': True}"
+      "detail": "{'tiles': 17, 'loaded': 17, 'btnH': 44, 'tileH': 146.109375, 'tileW': 103.859375, 'overflow': 0, 'gridCols': 3, 'cardW': 360, 'search': True}"
     },
     {
       "name": "ui.social_ui_autotag_button",
@@ -250,7 +250,7 @@
     {
       "name": "ui.social_ui_desktop_density",
       "ok": true,
-      "detail": "{'cols': 8, 'width': 1010, 'overflow': 0}"
+      "detail": "{'cols': 7, 'width': 804, 'overflow': 0}"
     },
     {
       "name": "ui.social_ui_autotag_feedback",
@@ -260,7 +260,7 @@
     {
       "name": "social.ui_e2e_all",
       "ok": true,
-      "detail": "{'rc': 0, 'out': 'PASS social_ui_page_ready\\nPASS social_ui_gallery_rendered\\nPASS social_ui_gallery_tiles_loaded :: {\"tiles\":17,\"loaded\":17,\"btnH\":44,\"tileH\":146.90625,\"tileW\":104.65625,\"overflow\":0,\"gridCols\":3,\"cardW\":358,\"search\":true}\\nPASS social_ui_no_overflow_and_touch :: {\"tiles\":17,\"loaded\":17,\"btnH\":44,\"tileH\":146.90625,\"tileW\":104.65625,\"overflow\":0,\"gridCols\":3,\"cardW\":358,\"search\":true}\\nPASS social_ui_search_present :: {\"tiles\":17,\"loaded\":17,\"btnH\":44,\"tileH\":146.90625,\"tileW\":104.65625,\"overflow\":0,\"gridCols\":3,\"cardW\":358,\"search\":true}\\nPASS social_ui_autotag_button :: {\"h\":44,\"w\":100,\"text\":\"自动补标签\",\"disabled\":false}\\nPASS social_ui_search_filters :: {\"tiles\":7,\"text\":\"猫\",\"labels\":[\"猫猫笑\",\"猫猫歪头\",\"猫猫歪头\",\"猫猫歪头\",\"改名后的猫\",\"橘猫 打盹\",\"猫猫歪头\"]}\\nPASS social_ui_detail_sheet :: {\"title\":\"表情详情\",\"sub\":\"#17 · 控制台添加\",\"value\":\"打Call\",\"imgOk\":true,\"actions\":2,\"sheetOverflow\":0}\\nPASS social_ui_rename :: {\"oldLabel\":\"打Call\",\"newLabel\":\"界面改名猫\"}\\nPASS social_ui_upload :: {\"tiles\":18,\"has\":true,\"toast\":\"已添加 1 张表情\"}\\nPASS social_ui_delete_confirm :: {\"title\":\"删除这张表情？\",\"body\":\"「界面新表情」将从共享表情库移除，oai 与 ambient 以后都取不到它。\",\"focus\":\"sticker-search\"}\\nPASS social_ui_delete :: 17\\nPASS social_ui_desktop_density :: {\"cols\":8,\"width\":1010,\"overflow\":0}\\nPASS social_ui_autotag_feedback :: {\"toast\":\"这次没有生成新标签，可能今日视觉额度已用完或模型暂不可用\",\"btn\":true,\"disabled\":false}\\n', 'err': '', 'results': {'social_ui_page_ready': True, 'social_ui_gallery_rendered': True, 'social_ui_gallery_tiles_loaded': True, 'social"
+      "detail": "{'rc': 0, 'out': 'PASS social_ui_page_ready\\nPASS social_ui_gallery_rendered\\nPASS social_ui_gallery_tiles_loaded :: {\"tiles\":17,\"loaded\":17,\"btnH\":44,\"tileH\":146.109375,\"tileW\":103.859375,\"overflow\":0,\"gridCols\":3,\"cardW\":360,\"search\":true}\\nPASS social_ui_no_overflow_and_touch :: {\"tiles\":17,\"loaded\":17,\"btnH\":44,\"tileH\":146.109375,\"tileW\":103.859375,\"overflow\":0,\"gridCols\":3,\"cardW\":360,\"search\":true}\\nPASS social_ui_search_present :: {\"tiles\":17,\"loaded\":17,\"btnH\":44,\"tileH\":146.109375,\"tileW\":103.859375,\"overflow\":0,\"gridCols\":3,\"cardW\":360,\"search\":true}\\nPASS social_ui_autotag_button :: {\"h\":44,\"w\":100,\"text\":\"自动补标签\",\"disabled\":false}\\nPASS social_ui_search_filters :: {\"tiles\":7,\"text\":\"猫\",\"labels\":[\"猫猫笑\",\"猫猫歪头\",\"猫猫歪头\",\"猫猫歪头\",\"改名后的猫\",\"橘猫 打盹\",\"猫猫歪头\"]}\\nPASS social_ui_detail_sheet :: {\"title\":\"表情详情\",\"sub\":\"#17 · 控制台添加\",\"value\":\"打Call\",\"imgOk\":true,\"actions\":2,\"sheetOverflow\":0}\\nPASS social_ui_rename :: {\"oldLabel\":\"打Call\",\"newLabel\":\"界面改名猫\"}\\nPASS social_ui_upload :: {\"tiles\":18,\"has\":true,\"toast\":\"已添加 1 张表情\"}\\nPASS social_ui_delete_confirm :: {\"title\":\"删除这张表情？\",\"body\":\"「界面新表情」将从共享表情库移除，oai 与 ambient 以后都取不到它。\",\"focus\":\"sticker-search\"}\\nPASS social_ui_delete :: 17\\nPASS social_ui_desktop_density :: {\"cols\":7,\"width\":804,\"overflow\":0}\\nPASS social_ui_autotag_feedback :: {\"toast\":\"这次没有生成新标签，可能今日视觉额度已用完或模型暂不可用\",\"btn\":true,\"disabled\":false}\\n', 'err': '', 'results': {'social_ui_page_ready': True, 'social_ui_gallery_rendered': True, 'social_ui_gallery_tiles_loaded': True, 's"
     },
     {
       "name": "social.ambient_panel_shared",

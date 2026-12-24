@@ -15,9 +15,10 @@
   }
   const root = document.documentElement;
   const qTab = params.get('tab');
-  const TAB_IDS = ['installed','memory','available','updates','jobs','recovery','config','settings','logs','audit','migrate','backups','ambient','oai'];
+  const MAIN_TABS = ['home', 'installed', 'memory', 'jobs', 'settings'];
+  const TAB_IDS = ['home','installed','memory','available','updates','jobs','recovery','config','settings','logs','audit','migrate','backups','ambient','oai'];
   const store = {
-    tab: TAB_IDS.includes(qTab) ? qTab : 'installed', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0,
+    tab: TAB_IDS.includes(qTab) ? qTab : 'home', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0,
     doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', failedReceipts: null, failedError: '',
     lastReconcile: '', tasks: null, tasksError: '', jobs: null, jobsError: '', jobsFilter: 'all', jobsSummary: null, panelSeq: 0,
     focusReturn: null, drawerOpen: false,
@@ -79,11 +80,11 @@
   function recentPlugins() {
     try { const list = JSON.parse(localStorage.getItem('acumen_recent') || '[]'); return Array.isArray(list) ? list.filter((x) => x && x.id) : []; } catch { return []; }
   }
-  function touchRecentPlugin(id) {
+  function touchRecentPlugin(id, context = {}) {
     if (!id) return;
     try {
       const list = recentPlugins().filter((x) => x.id !== id);
-      list.unshift({ id, at: Date.now() });
+      list.unshift({ id, at: Date.now(), ...context });
       localStorage.setItem('acumen_recent', JSON.stringify(list.slice(0, 8)));
     } catch {}
   }
@@ -117,6 +118,12 @@
   }
   function setThemeButton(dark) {
     const btn = $('#btn-theme');
+    const pref = themePreference();
+    document.querySelectorAll('meta[name=theme-color]').forEach(m => {
+      const wantsDark = m.content.toUpperCase() === '#12131D';
+      m.media = pref === 'system' ? (wantsDark ? '(prefers-color-scheme: dark)' : '(prefers-color-scheme: light)')
+        : (dark === wantsDark ? 'all' : 'not all');
+    });
     const use = $('#theme-use');
     if (use) use.setAttribute('href', dark ? '#i-sun' : '#i-moon');
     if (btn) {
@@ -126,7 +133,7 @@
   }
   function applyTheme() {
     const qTheme = params.get('theme');
-    if (qTheme === 'dark' || qTheme === 'light') localStorage.setItem('acumen_theme', qTheme);
+    if (qTheme === 'dark' || qTheme === 'light') { localStorage.setItem('acumen_theme', qTheme); params.delete('theme'); }
     const pref = themePreference();
     const dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
     root.dataset.theme = dark ? 'dark' : 'light';
@@ -134,6 +141,7 @@
     applyFontScale();
   }
   applyTheme();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (themePreference() === 'system') applyTheme(); });
 
   const splitList = (text) => String(text || '').split(/[\n,，;；]+/).map((x) => x.trim()).filter(Boolean);
   const uniq = (list) => { const out = []; for (const x of list) if (x && !out.includes(x)) out.push(x); return out; };
@@ -149,7 +157,7 @@
     if (!d) { if (store.chromeCache.drawer !== 'offline') { store.chromeCache.drawer = 'offline'; foot.innerHTML = '尚未连接宿主'; } return; }
     const conns = (d.satori && d.satori.connections) || [];
     const online = conns.filter((c) => c.online && c.events_live).length;
-       const html = '<b>知微 v' + esc(d.host.version) + '</b><span>' + (online || 0) + '/' + conns.length + ' 个 Satori 连接在线 · ' + esc(d.plugins.length) + ' 个插件</span><span>' + esc(d.host.instance_root || '') + '</span>';
+    const html = '<b>知微 v' + esc(d.host.version) + '</b><span>' + online + ' 个账号在线 · ' + d.plugins.length + ' 项功能</span>';
     if (store.chromeCache.drawer === html) return;
     store.chromeCache.drawer = html; foot.innerHTML = html;
   }
@@ -171,40 +179,7 @@
     drawer.hidden = true; scrim.hidden = true; scrim.classList.remove('show'); store.drawerOpen = false; updateDrawerActive();
     if (restoreFocus) { const menu = $('#btn-menu'); if (menu) { try { menu.focus({ preventScroll: true }); } catch {} } }
   }
-  function toast(message, isError = false) {
-    const el = $('#toast');
-    if (el.textContent !== message) el.textContent = message;
-    el.className = 'toast show' + (isError ? ' err' : '');
-    clearTimeout(el._timer);
-    el._timer = setTimeout(() => { el.className = 'toast' + (isError ? ' err' : ''); }, isError ? 5200 : 2600);
-  }
-  function confirmDialog({ title, body, confirmLabel = '确认', cancelLabel = '取消', danger = false } = {}) {
-    return new Promise((resolve) => {
-      const dialog = $('#confirm-dialog'), scrim = $('#confirm-scrim');
-      if (!dialog || !scrim) { resolve(true); return; }
-      if (store.confirmResolver) { const prev = store.confirmResolver; store.confirmResolver = null; prev(false); }
-      store.confirmResolver = resolve;
-      $('#confirm-title').textContent = title || '确认操作';
-      $('#confirm-body').textContent = body || '';
-      const ok = $('#confirm-ok'), cancel = $('#confirm-cancel');
-      ok.textContent = confirmLabel;
-      cancel.textContent = cancelLabel;
-      ok.className = 'tonal-btn ' + (danger ? 'danger' : 'primary');
-      scrim.hidden = false; dialog.hidden = false;
-      void dialog.offsetHeight;
-      scrim.classList.add('show'); dialog.classList.add('open');
-      setTimeout(() => { try { (danger ? cancel : ok).focus({ preventScroll: true }); } catch {} }, 40);
-    });
-  }
-  function settleConfirm(value) {
-    const dialog = $('#confirm-dialog'), scrim = $('#confirm-scrim');
-    if (!store.confirmResolver) return;
-    const resolve = store.confirmResolver; store.confirmResolver = null;
-    if (dialog) dialog.classList.remove('open');
-    if (scrim) scrim.classList.remove('show');
-    setTimeout(() => { if (!store.confirmResolver) { if (dialog) dialog.hidden = true; if (scrim) scrim.hidden = true; } }, 240);
-    resolve(value);
-  }
+
   $('#confirm-ok').addEventListener('click', () => settleConfirm(true));
   $('#confirm-cancel').addEventListener('click', () => settleConfirm(false));
   $('#confirm-scrim').addEventListener('click', () => settleConfirm(false));
@@ -242,7 +217,7 @@
     }
     const conns = (d.satori && d.satori.connections) || [];
     const online = conns.filter((c) => c.online && c.events_live).length;
-    const statusText = 'v' + d.host.version + ' · ' + (online ? online + ' 在线' : '等待连接');
+    const statusText = online ? online + ' 个账号在线' : d.host.satori_accounts === 0 ? '待添加账号' : '等待连接';
     if (el.textContent !== statusText) el.textContent = statusText;
     const titleText = '实例目录：' + (d.host.instance_root || '');
     if (el.title !== titleText) el.title = titleText;
@@ -253,11 +228,11 @@
     const installed = d.plugins.length;
     const bi = $('#badge-installed'); setText(bi, String(installed)); setCls(bi, 'show', installed > 0);
     const updates = updateEntries().length;
-    const bu = $('#badge-updates'); setText(bu, String(updates)); setCls(bu, 'show', updates > 0);
+    const bu = $('#badge-updates'); setText(bu, String(updates)); setCls(bu, 'show', updates > 0); setHidden(bu, updates === 0);
     const unresolved = Number((d.receipts_summary && d.receipts_summary.unresolved) || 0);
     const bun = $('#badge-unresolved');
     if (bun) {
-      if (bun) bun.innerHTML = unresolved ? '<span class="badge-face">待确认 ' + esc(String(unresolved)) + '</span>' : '';
+      setText(bun, unresolved ? '待确认 ' + unresolved : '');
       setCls(bun, 'show', unresolved > 0);
       bun.title = unresolved ? unresolved + ' 条发送记录还没确认送达，点开查看' : '';
       bun.setAttribute('aria-label', unresolved ? '待确认发送记录 ' + unresolved + ' 条，点击查看' : '没有待确认的发送记录');
@@ -272,7 +247,7 @@
     const failed = Number((d.receipts_summary && d.receipts_summary.failed) || 0);
     const bf = $('#badge-failed');
     if (bf) {
-      if (bf) bf.innerHTML = failed ? '<span class="badge-face">未送达 ' + esc(String(failed)) + '</span>' : '';
+      setText(bf, failed ? '未送达 ' + failed : '');
       bf.title = failed ? failed + ' 条消息发送失败，点开查看原因与处理' : '';
       bf.setAttribute('aria-label', failed ? '发送失败 ' + failed + ' 条，点击查看原因与处理' : '没有发送失败的消息');
       setCls(bf, 'err-badge', failed > 0);
@@ -302,11 +277,15 @@
     if (!q) return true;
     return String(hay || '').toLowerCase().includes(q);
   }
+  const workspace = createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErrors, pluginAllDisabled,
+    updateEntries, recentPlugins, installedForEntry, pluginListSort, proTerms, proNfkc });
+
   function pluginSearchText(p) {
     return [p.id, p.display_name, p.summary, p.tagline, (p.keywords || []).join(' '), p.help_text, (p.commands || []).map((c) => c.name + ' ' + (c.aliases || []).join(' ')).join(' ')].join(' ');
   }
   function pluginListSort(tab, items) {
     const sort = (store.sorts && store.sorts[tab]) || 'default';
+    const rec = sort === 'recent' ? new Map(recentPlugins().map((x, i) => [x.id, { rank: i }])) : null;
     const rankCmp = (a, b) => ((a.rank ?? 50) - (b.rank ?? 50)) || String(a.display_name || a.id).localeCompare(String(b.display_name || b.id), 'zh');
     const byName = (a, b) => String(a.display_name || a.id).localeCompare(String(b.display_name || b.id), 'zh');
     const tables = {
@@ -315,7 +294,6 @@
         name: byName,
         status: (a, b) => (Number(pluginHasErrors(a)) - Number(pluginHasErrors(b))) || (Number(pluginAllDisabled(a)) - Number(pluginAllDisabled(b))) || rankCmp(a, b),
         recent: (a, b) => {
-          const rec = new Map(recentPlugins().map((x, i) => [x.id, { at: Number(x.at || 0), rank: i }]));
           const ra = rec.get(a.id), rb = rec.get(b.id);
           if (ra && rb) return (ra.rank - rb.rank) || rankCmp(a, b);
           if (ra) return -1; if (rb) return 1;
@@ -348,18 +326,23 @@
     const quick = store.quickFilter;
     const sort = (store.sorts && store.sorts[tab]) || 'default';
     const sectionBtns = [['all', '全部', total], ...SECTION_ORDER.filter((k) => sectionCounts[k]).map((k) => [k, sectionLabel(k), sectionCounts[k]])].map(([key, label, count]) =>
-      '<button class="filter-chip' + (section === key ? ' active' : '') + '" type="button" role="tab" aria-selected="' + (section === key) + '" data-action="section-filter" data-section="' + key + '" title="' + esc(key === 'all' ? '查看全部功能' : sectionDesc(key)) + '">' + esc(label) + '<span class="filter-count">' + count + '</span></button>').join('');
+      '<button class="filter-chip' + (section === key ? ' active' : '') + '" type="button" aria-pressed="' + (section === key) + '" data-action="section-filter" data-section="' + key + '" title="' + esc(key === 'all' ? '查看全部功能' : sectionDesc(key)) + '">' + esc(label) + '<span class="filter-count">' + count + '</span></button>').join('');
     const quickBtns = quickDefs.map((d) =>
       '<button class="quick-chip' + (d.tone && d.count > 0 ? ' tone-' + d.tone : '') + (quick === d.key ? ' active' : '') + '" type="button" aria-pressed="' + (quick === d.key) + '" data-action="quick-filter" data-quick="' + d.key + '">' + esc(d.label) + '<span class="filter-count">' + d.count + '</span></button>').join('');
     const sortOpts = sortOptions.map(([value, label]) => '<option value="' + value + '"' + (sort === value ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
     const active = section !== 'all' || quick !== 'all' || !!String(store.query || '').trim();
-    return '<div class="filter-panel">' +
+    const selected = [section !== 'all' && sectionLabel(section), quick !== 'all' && quickDefs.find(d => d.key === quick)?.label].filter(Boolean);
+    const expanded = store.tab === tab && document.querySelector('.filter-options[open]') && store.lastTab === tab;
+    return '<div class="filter-panel"><div class="filter-top"><span class="filter-total" role="status">' +
+      esc(selected.length ? selected.join(' · ') + ' · ' : '') + shown + ' 项</span>' +
+      (active ? '<button class="filter-clear" type="button" data-action="clear-filters">清除</button>' : '') + '</div>' +
+      '<details class="filter-options"' + (expanded ? ' open' : '') + '><summary>' + workspace.svg('filter') + '筛选与排序</summary><div class="filter-body">' +
       '<div class="filter-block"><div class="filter-head"><span class="filter-title">按用途</span><span class="filter-hint">' + esc(sectionDesc(section)) + '</span></div>' +
-      '<div class="filter-grid" role="tablist" aria-label="按用途筛选">' + sectionBtns + '</div></div>' +
+      '<div class="filter-grid" role="group" aria-label="按用途筛选">' + sectionBtns + '</div></div>' +
       '<div class="filter-block"><div class="filter-head"><span class="filter-title">快速筛选</span>' +
       '<label class="sort-control"><span>排序</span><select class="sort-select" id="plugin-sort" data-sort-tab="' + tab + '" aria-label="排序方式">' + sortOpts + '</select></label></div>' +
       '<div class="quick-grid" role="group" aria-label="快捷筛选">' + quickBtns + '</div></div>' +
-      (active ? '<div class="filter-meta"><span>显示 ' + shown + ' 项</span><button class="filter-clear" type="button" data-action="clear-filters">清除筛选</button></div>' : '') + '</div>';
+      '</div></details></div>';
   }
   function sectionCountsFor(items, sectionOf) {
     const counts = {};
@@ -370,7 +353,7 @@
     const d = store.data;
     const all = d.plugins || [];
     if (!all.length) {
-      return '<div class="page"><div class="empty"><strong>还没有安装功能</strong>去「可获取」安装第一个签名原生插件，或从本机导入 .apkg 离线包。</div></div>';
+      return '<div class="page library-page">' + workspace.tabs(true) + '<div class="empty"><strong>还没有安装功能</strong>' + workspace.link('available','选择第一个功能') + '</div></div>';
     }
     const updateIds = new Set(updateEntries().map(({ pkg }) => pkg.id));
     const quickTests = {
@@ -392,45 +375,15 @@
     const filtered = all.filter((p) => {
       if (section !== 'all' && pluginSection(p) !== section) return false;
       if (!quickTests[activeQuick](p)) return false;
-      return matchesText(pluginSearchText(p) + ' ' + sectionLabel(pluginSection(p)), store.query);
+      return !store.query.trim() || proMatchTerms(pluginSearchText(p) + ' ' + sectionLabel(pluginSection(p)), store.query);
     });
     const list = pluginListSort('installed', filtered);
-    const workers = (d.workers || []).filter((w) => w.alive).length;
-    const conns = (d.satori && d.satori.connections) || [];
-    const onlineConns = conns.filter((c) => c.online && c.events_live).length;
-    const jobCounts = (d.jobs && d.jobs.counts) || {};
-    const activeJobs = Number(jobCounts.queued || 0) + Number(jobCounts.running || 0);
-    const overview = '<div class="card overview-card"><div class="metric-grid" style="margin:0">' +
-      '<div class="metric-tile"><b>' + all.length + '</b><span>已安装插件</span></div>' +
-      '<div class="metric-tile"><b>' + workers + '</b><span>常驻进程</span></div>' +
-      '<div class="metric-tile"><b>' + activeJobs + '</b><span>进行中任务</span></div>' +
-      '<div class="metric-tile"><b>' + onlineConns + '/' + conns.length + '</b><span>连接在线</span></div></div></div>';
-    const recentItems = recentPlugins().map((r) => ({ r, p: all.find((x) => x.id === r.id) })).filter((x) => x.p).slice(0, 4);
-    const recentHtml = (recentItems.length && !String(store.query || '').trim() && section === 'all' && activeQuick === 'all')
-      ? '<div class="recent-strip" aria-label="最近使用"><span class="recent-label">最近使用</span><div class="recent-list">' + recentItems.map(({ r, p }) =>
-        '<button type="button" class="recent-chip" data-action="recent-open" data-id="' + esc(p.id) + '" aria-label="打开 ' + esc(p.display_name) + '"><span class="recent-dot" aria-hidden="true">' + esc(Array.from(p.display_name || p.id)[0] || '?') + '</span><span class="recent-name">' + esc(p.display_name) + '</span><small>' + esc(recentTimeLabel(r.at)) + '</small></button>').join('') + '</div></div>'
-      : '';
-    const cards = list.map((p) => {
-      const feats = (p.features || []).map(featureStatus).join('');
-      const hasConfig = (p.config_schema || []).length > 0;
-      const panels = p.panels || [];
-      const up = updateIds.has(p.id);
-      const quickActions = (hasConfig ? '<button class="mini-btn" data-action="open-plugin-config" data-id="' + esc(p.id) + '" aria-label="配置 ' + esc(p.display_name) + '">配置</button>' : '') + (p.id === 'ambient' ? '<button class="mini-btn" data-action="go-ambient">角色与记录</button>' : p.id === 'oai' ? '<button class="mini-btn" data-action="go-oai">AI 供应商</button>' : (panels.length === 1 ? '<button class="mini-btn" data-action="open-panel" data-id="' + esc(p.id) + '" data-panel="' + esc(panels[0].id) + '" aria-label="打开 ' + esc(panels[0].title || p.display_name) + ' 面板">面板</button>' : (panels.length > 1 ? '<button class="mini-btn" data-action="open-plugin" data-id="' + esc(p.id) + '" aria-label="查看 ' + esc(p.display_name) + ' 的 ' + panels.length + ' 个面板">面板</button>' : '')));
-      return '<article class="card tappable plugin-card" data-action="open-plugin" data-id="' + esc(p.id) + '" role="button" tabindex="0">' +
-        '<div class="card-row">' + monogram(p.display_name, p.id) +
-        '<div class="card-main"><h3 class="card-title">' + esc(p.display_name) + '<span class="chip outline">v' + esc(p.version) + '</span><span class="chip section-chip">' + esc(sectionLabel(pluginSection(p))) + '</span>' +
-        (p.pinned ? '<span class="chip warn">已锁版</span>' : '') + (up ? '<span class="chip warn">可更新</span>' : '') + '</h3>' +
-        '<p class="card-sub">' + esc(p.tagline || p.summary) + '</p>' +
-        '<div class="card-meta">' + feats + '</div>' +
-        (quickActions ? '<div class="card-actions">' + quickActions + '</div>' : '') +
-        '</div></div></article>';
-    }).join('');
-    const empty = (list.length ? cards : '<div class="empty"><strong>没有匹配的插件</strong>调整筛选条件，或清除筛选查看全部 ' + all.length + ' 个插件。</div>');
-    return '<div class="page">' + overview + recentHtml +
-      '<div class="section-head"><h2>已安装</h2></div>' +
+    const cards = list.map(p => workspace.featureCard(p, updateIds.has(p.id))).join('');
+    const empty = cards || '<div class="empty"><strong>没有匹配的功能</strong>试试其他关键词，或清除筛选。<br>' + workspace.link('available','发现新功能') + '</div>';
+    return '<div class="page library-page">' + workspace.tabs(true) +
       filterBarHtml('installed', all.length, sectionCountsFor(all, pluginSection), quickDefs, list.length,
         [['default', '推荐排序'], ['name', '按名称'], ['status', '问题优先'], ['recent', '最近使用']]) +
-      '<div class="grid">' + empty + '</div></div>';
+      '<div class="feature-grid">' + empty + '</div></div>';
   }
   function installedForEntry(entry) {
     const d = store.data;
@@ -530,28 +483,11 @@
       const e = r.e;
       if (section !== 'all' && catalogSection(e) !== section) return false;
       if (!quickTests[activeQuick](r)) return false;
-      return matchesText([e.id, e.display_name, e.summary, e.tagline, (e.features || []).join(' '), sectionLabel(catalogSection(e))].join(' '), store.query);
+      return !store.query.trim() || proMatchTerms([e.id, e.display_name, e.summary, e.tagline, (e.features || []).join(' '), sectionLabel(catalogSection(e))].join(' '), store.query);
     });
     const sortMode = (store.sorts && store.sorts.available) || 'default';
     const sorted = pluginListSort('available', filtered.map((r) => Object.assign({}, r.e, { _row: r }))).map((x) => x._row);
-    const rowHtml = ({ e, pkg, installed, canUpdate }) => {
-      const badge = installed
-        ? (canUpdate ? '<span class="chip warn">可更新 v' + esc(e.version) + '</span>' : '<span class="chip ok">已安装 v' + esc(pkg.version) + '</span>')
-        : '<span class="chip on">未安装 v' + esc(e.version) + '</span>';
-      const primary = installed
-        ? (canUpdate ? '<button class="mini-btn primary" data-action="install-from-repo" data-id="' + esc(e.id) + '" aria-label="更新 ' + esc(e.display_name || e.id) + '">更新</button>' : '')
-        : '<button class="mini-btn primary" data-action="install-from-repo" data-id="' + esc(e.id) + '" aria-label="安装 ' + esc(e.display_name || e.id) + '">安装</button>';
-      const meta = '<span class="chip">' + fmtSize(e.size) + '</span>' +
-        (catalogPanelsCount(e) ? '<span class="chip">面板</span>' : '') +
-        ((e.features || []).length > 1 ? '<span class="chip">' + esc(e.features.length) + ' 项功能</span>' : '');
-      return '<article class="avail-row">' +
-        '<div class="avail-main">' + monogram(e.display_name, e.id) +
-        '<div class="avail-text"><div class="avail-head"><h3 class="avail-name">' + esc(e.display_name || e.id) + '</h3>' + badge + '</div>' +
-        '<p class="avail-sub" title="' + esc(e.summary || e.tagline || '') + '">' + esc(e.summary || e.tagline || '') + '</p></div></div>' +
-        '<div class="avail-foot"><div class="avail-meta">' + meta + '</div>' +
-        '<div class="avail-actions">' + primary + '<button class="mini-btn" data-action="show-catalog-detail" data-id="' + esc(e.id) + '" aria-label="查看 ' + esc(e.display_name || e.id) + ' 详情">详情</button></div></div>' +
-        '</article>';
-    };
+    const rowHtml = workspace.catalogRow;
     let listHtml = '';
     if (!sorted.length) {
       if (all.length && activeQuick === 'not_installed' && quickTests.not_installed(rowsData[0] || { installed: true }) === false && rowsData.every((r) => r.installed)) {
@@ -569,18 +505,14 @@
     } else {
       listHtml = '<div class="avail-grid">' + sorted.map(rowHtml).join('') + '</div>';
     }
-    const installedCount = rowsData.filter((r) => r.installed).length;
-    const note = all.length ? '' : '<div class="empty"><strong>更新目录为空</strong>在「更新」页配置 TUF 仓库并点检查更新，随后可获取的功能会出现在这里。</div>';
-    const summary = all.length ? '<span>' + all.length + ' 项 · 已安装 ' + installedCount + ' · 未安装 ' + (all.length - installedCount) + '</span>' : '';
-    const noFilter = !String(store.query || '').trim() && section === 'all' && activeQuick === 'all';
-    const recs = rowsData.filter((r) => !r.installed && !r.canUpdate).sort((a, b) => ((a.e.rank ?? 50) - (b.e.rank ?? 50))).slice(0, 3);
-    const recHtml = (all.length && recs.length && noFilter && sortMode === 'default')
-      ? '<div class="recommend-card" aria-label="推荐安装"><div class="recommend-head"><b>推荐给你</b><span>按上手难度和常用程度挑选，点开可以先看它能做什么</span></div><div class="recommend-list">' + recs.map(({ e }) =>
-        '<button type="button" class="recommend-item" data-action="show-catalog-detail" data-id="' + esc(e.id) + '"><span class="recommend-name">' + esc(e.display_name || e.id) + '</span><small>' + esc(e.tagline || e.summary || '') + '</small><span class="recommend-go" aria-hidden="true">›</span></button>').join('') + '</div></div>'
-      : '';
-    return '<div class="page"><div class="section-head"><h2>可获取</h2>' + summary + '</div>' +
-      (all.length ? filterBarHtml('available', all.length, sectionCountsFor(all, catalogSection), quickDefs, sorted.length, [['default', '按用途分组'], ['name', '按名称'], ['size', '按体积']]) : '') +
-      note + recHtml + listHtml + '</div>';
+    const noFilter = !store.query.trim() && section === 'all' && activeQuick === 'all' && sortMode === 'default';
+    const suggestions = sorted.filter(r => !r.installed).slice(0, 3);
+    const rec = noFilter && suggestions.length
+      ? '<div class="recommend-card"><div class="avail-group-head"><h3>还没安装</h3></div><div class="avail-grid">' + suggestions.map(rowHtml).join('') + '</div></div>' : '';
+    return '<div class="page library-page">' + workspace.tabs(false) +
+      (all.length ? filterBarHtml('available', all.length, sectionCountsFor(all, catalogSection), quickDefs, sorted.length,
+        [['default', '按用途分组'], ['name', '按名称'], ['size', '按体积']]) + rec + listHtml :
+        '<div class="empty"><strong>更新目录为空</strong>检查更新后，就可以在这里安装新功能。<br>' + workspace.link('updates','前往更新') + '</div>') + '</div>';
   }
   function renderUpdates() {
     const d = store.data;
@@ -1438,6 +1370,11 @@
 
   /* ==================== 统一设置 / 配置中心 / 日志 / 审计 / 迁移 / 备份 ==================== */
   function settingsDirty() { return !!store.settingsForm && JSON.stringify(store.settingsForm) !== store.settingsInitial; }
+  function newAccount(bots) {
+    let n = bots.length + 1;
+    while (bots.some((b) => b.id === 'bot' + n)) n++;
+    return { id: 'bot' + n, enabled: true, protocol: 'satori', url: '', module: '', token: '', token_set: false, _new: true };
+  }
   function buildSettingsForm() {
     if (!store.settings) return;
     const s = store.settings.settings || {};
@@ -1475,6 +1412,8 @@
       channels,
       bots: (s.bots || []).map((b) => ({ id: b.id, enabled: !!b.enabled, protocol: b.protocol || 'satori', url: b.url || '', module: b.module || '', token: '', token_set: !!b.token_set, _new: false })),
     };
+    // 空实例可直接输入服务地址。空白行也属于基线，改外观或前缀不会创建账号。
+    if (!form.bots.length) form.bots.push(newAccount([]));
     store.settingsForm = form;
     store.settingsInitial = JSON.stringify(form);
   }
@@ -1482,40 +1421,187 @@
     if (!store.settingsForm || !path) return;
     const parts = path.split('.');
     let obj = store.settingsForm;
-    for (let i = 0; i < parts.length - 1; i++) { obj = obj[parts[i]]; if (!obj) return; }
-    obj[parts[parts.length - 1]] = value;
-    const badge = $('#settings-dirty'); if (badge) badge.hidden = !settingsDirty();
+    for (const part of parts.slice(0, -1)) {
+      if (!Object.hasOwn(obj, part)) return;
+      obj = obj[part];
+    }
+    const key = parts.at(-1);
+    if (!Object.hasOwn(obj, key)) return;
+    obj[key] = value;
+    if (value && (path === 'gf.enable_blacklist' || path === 'gf.enable_whitelist')) {
+      const other = key === 'enable_blacklist' ? 'enable_whitelist' : 'enable_blacklist';
+      obj[other] = false;
+      const box = $('[data-sf-check="gf.' + other + '"]'); if (box) box.checked = false;
+    }
+    if (path.startsWith('channels.')) {
+      const count = uniq(splitList(obj.white).concat(splitList(obj.black))).length;
+      setText($('[data-scope="' + CSS.escape(parts[1]) + '"] small'), count ? '限制 ' + count + ' 个会话' : '不限');
+    }
+    const el = $('[data-sf="' + CSS.escape(path) + '"]');
+    if (el && el.hasAttribute('aria-invalid')) {
+      el.removeAttribute('aria-invalid'); el.classList.remove('error');
+      el.parentElement.querySelector('.field-error')?.remove();
+    }
+    syncSettingsSave();
   }
-  async function loadSettings(silent = false) {
+  function syncSettingsSave() {
+    const bar = $('#settings-save'); if (!bar) return;
+    const dirty = settingsDirty();
+    const start = store.settingsTab === 'connections' && !store.settings.settings.bots.length;
+    bar.hidden = !dirty && !start;
+    $('#settings-dirty').hidden = !dirty;
+    const btn = bar.querySelector('[data-action="save-settings"]');
+    btn.disabled = !dirty;
+    const ready = store.settingsForm.bots.some((b) => b.enabled && b.protocol === 'satori');
+    setText(btn, store.settingsTab === 'connections' && ready ? '保存并连接' : '保存设置');
+    bar.querySelector('[data-action="reset-settings-form"]').hidden = !dirty;
+  }
+  async function loadSettings(silent = false, force = false) {
+    if (store.settingsSaving || (!force && settingsDirty())) return;
+    const request = store.settingsRequest = (store.settingsRequest || 0) + 1;
+    const snapshot = JSON.stringify(store.settingsForm);
     if (!silent) setBusy(1);
     try {
       const res = await api('/api/settings');
+      if (store.settingsRequest !== request || JSON.stringify(store.settingsForm) !== snapshot) return;
       store.settings = res;
       if (!silent || !store.settingsForm) buildSettingsForm();
       store.settingsError = '';
       if (store.tab === 'settings') render(true);
     } catch (e) {
+      if (store.settingsRequest !== request) return;
       store.settingsError = e.message || String(e);
       if (store.tab === 'settings') render(true);
     } finally { if (!silent) setBusy(-1); }
   }
+  // 仅发送改过的字段，避免把另一个页面的调整、已有多前缀或本地更新地址写回旧值。
   function settingsPayload() {
-    const f = store.settingsForm;
-    const channels = {};
-    for (const [feat, val] of Object.entries(f.channels || {})) {
-      const white = splitList(val.white), black = splitList(val.black);
-      if (!white.length && !black.length) { if (val.existing) channels[feat] = { white: [], black: [], remove: true }; }
-      else channels[feat] = { white, black };
+    const f = store.settingsForm, base = JSON.parse(store.settingsInitial);
+    const body = {};
+    if (f.instance_name !== base.instance_name) body.instance_name = f.instance_name.trim();
+    if (f.prefixes !== base.prefixes) body.command_prefix = uniq(f.prefixes.split(/[\s,，]+/u).filter(Boolean));
+    for (const group of ['gf', 'update', 'console', 'channels']) {
+      const changes = {};
+      for (const [k, v] of Object.entries(f[group])) {
+        if (JSON.stringify(v) === JSON.stringify(base[group][k])) continue;
+        if (group === 'channels') {
+          const white = uniq(splitList(v.white)), black = uniq(splitList(v.black));
+          changes[k] = { white, black, remove: !white.length && !black.length };
+        } else if (k === 'repositories') changes[k] = uniq(v.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
+        else if (k === 'blacklist' || k === 'whitelist') changes[k] = uniq(splitList(v));
+        else if (k === 'port' || k === 'jitter_seconds' || k === 'check_interval_minutes') changes[k] = Number(v);
+        else if (k === 'dev_assets') changes[k] = v.trim() || null;
+        else changes[k] = v;
+      }
+      if (Object.keys(changes).length) body[group === 'gf' ? 'global_filter' : group] = changes;
     }
-    return {
-      instance_name: f.instance_name,
-      command_prefix: uniq(splitList(f.prefixes)),
-      global_filter: { enable_blacklist: !!f.gf.enable_blacklist, enable_whitelist: !!f.gf.enable_whitelist, blacklist: uniq(splitList(f.gf.blacklist)), whitelist: uniq(splitList(f.gf.whitelist)) },
-      update: { repositories: uniq(splitList(f.update.repositories)), channel: f.update.channel, window_start: f.update.window_start, window_end: f.update.window_end, auto: !!f.update.auto, jitter_seconds: parseInt(f.update.jitter_seconds, 10) || 0, check_interval_minutes: parseInt(f.update.check_interval_minutes, 10) || 360 },
-      console: { enabled: !!f.console.enabled, bind: f.console.bind, port: parseInt(f.console.port, 10) || 0, dev_assets: f.console.dev_assets && f.console.dev_assets.trim() ? f.console.dev_assets.trim() : null },
-      channels,
-      bots: (f.bots || []).map((b) => ({ id: b.id, enabled: !!b.enabled, protocol: b.protocol, url: b.url, module: b.module || '', token: b.token || '' })),
-    };
+    if (JSON.stringify(f.bots) !== JSON.stringify(base.bots)) {
+      body.bots = f.bots.map((b) => ({
+        id: b.id.trim(), enabled: b.enabled, protocol: b.protocol, url: b.url.trim(),
+        module: b.module.trim(), ...(b.token.trim() ? { token: b.token.trim() } : {}),
+      }));
+    }
+    return body;
+  }
+  function settingsIssue(body) {
+    if (body.bots) {
+      const ids = new Set();
+      for (const [idx, b] of body.bots.entries()) {
+        const row = 'bots.' + idx + '.';
+        if (!/^[a-zA-Z0-9_.-]{1,32}$/.test(b.id)) return ['connections', row + 'id', '请用 1 至 32 位英文字母、数字、下划线、点或短横线命名。'];
+        if (ids.has(b.id)) return ['connections', row + 'id', '这个标识已被其他账号使用。'];
+        ids.add(b.id);
+        const old = store.settings.settings.bots.find((x) => x.id === b.id);
+        if (b.protocol !== 'satori' || (!b.enabled && !b.url) || (old && old.url === b.url && old.enabled === b.enabled)) continue;
+        if (!b.url) return ['connections', row + 'url', '请粘贴 Satori 服务地址。'];
+        let u;
+        try { u = new URL(b.url); } catch {}
+        if (!u || !/^https?:\/\//.test(b.url) || /\s/.test(b.url) || b.url.length > 512) return ['connections', row + 'url', '请填写以 http:// 或 https:// 开头的完整服务地址。'];
+        if (u.username || u.password || u.hash || u.search) return ['connections', row + 'url', '服务地址只填基础路径，请把凭据单独填在令牌栏。'];
+        if (/\/v1(?:\/events)?\/?$/.test(u.pathname)) return ['connections', row + 'url', '请去掉末尾的 /v1 或 /v1/events，知微会自动补全。'];
+      }
+    }
+    if ('instance_name' in body && (!body.instance_name || [...body.instance_name].length > 80)) return ['general', 'instance_name', '名称需要 1 至 80 个字符。'];
+    if (body.command_prefix && (!body.command_prefix.length || body.command_prefix.length > 8 || body.command_prefix.some((p) => [...p].length > 8))) return ['general', 'prefixes', '请填写 1 至 8 个前缀，每个最多 8 个字符。'];
+    const limits = [['console', 'port', 1, 65535], ['update', 'jitter_seconds', 0, 86400], ['update', 'check_interval_minutes', 5, 10080]];
+    for (const [group, key, min, max] of limits) {
+      const val = body[group]?.[key];
+      if (val !== undefined && (!store.settingsForm[group][key] || !Number.isInteger(val) || val < min || val > max)) return ['general', group + '.' + key, '请输入 ' + min + ' 至 ' + max + ' 的整数。'];
+    }
+    return null;
+  }
+  function showSettingsIssue([tab, path, message]) {
+    if (store.settingsTab !== tab) { store.settingsTab = tab; render(true); }
+    const input = $('[data-sf="' + CSS.escape(path) + '"]');
+    if (!input) { toast(message, true); return; }
+    const fold = input.closest('details'); if (fold) fold.open = true;
+    input.parentElement.querySelector('.field-error')?.remove();
+    input.insertAdjacentHTML('afterend', '<div class="field-error" role="alert">' + esc(message) + '</div>');
+    input.classList.add('error'); input.setAttribute('aria-invalid', 'true');
+    input.focus({ preventScroll: true }); input.scrollIntoView({ block: 'center' });
+  }
+  async function saveSettings() {
+    if (store.settingsSaving || !settingsDirty()) return;
+    const body = settingsPayload();
+    const issue = settingsIssue(body);
+    if (issue) { showSettingsIssue(issue); return; }
+    store.settingsRequest = (store.settingsRequest || 0) + 1;
+    store.settingsSaving = true;
+    const page = $('.settings-page'); if (page) page.inert = true;
+    setBusy(1);
+    try {
+      const res = await api('/api/settings', { method: 'POST', body });
+      store.settings = res; store.settingsBackup = res.backup || null;
+      store.settingsError = ''; buildSettingsForm();
+      if (store.tab === 'settings') render(true);
+      toast(res.restart_required ? '已保存，控制台改动将在重启后生效' : res.satori_restarted ? '账号已保存，正在刷新连接' : '设置已保存');
+      await refresh(true);
+    } finally {
+      store.settingsSaving = false; if (page) page.inert = false;
+      setBusy(-1);
+    }
+  }
+  function accountStatus() {
+    const accounts = (store.settings.settings.bots || []).filter((b) => b.enabled && b.protocol === 'satori' && b.url);
+    const active = (store.data?.satori?.connections || []).filter((c) => c.online && c.events_live);
+    const status = active.length ? active.map((c) => platformName(c.platform) + ' · ' + (c.self_id || c.login_id)).join('、')
+      : accounts.length ? '正在等待适配器响应，请检查登录状态、服务地址和令牌。知微会自动重试。'
+      : '启用账号并填写服务地址，保存后即可连接。';
+    const title = active.length ? active.length + ' 个账号在线' : accounts.length ? '等待连接' : '还没有启用的连接';
+    return '<div><b><span class="dot" aria-hidden="true"></span>' + title + '</b><p>' + esc(status) + '</p></div>' +
+      (accounts.length ? '<button type="button" class="mini-btn" data-action="reconnect-bots" title="重新连接所有已保存的账号">重连全部</button>' : '');
+  }
+  function refreshAccountStatus() {
+    if (store.tab !== 'settings' || store.settingsTab !== 'connections') return;
+    const box = $('#account-status'); if (!box) return;
+    const html = accountStatus();
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+  function renderAccounts(f, s) {
+    const first = !s.bots.length;
+    const rows = f.bots.map((b, idx) => {
+      const path = 'bots.' + idx + '.';
+      const heading = first && idx === 0 ? '连接第一个账号' : b._new ? '添加账号' : b.id;
+      const status = b.token_set ? '已保存，留空不变' : '适配器未设置时可留空';
+      return '<article class="bot-row">' +
+        '<div class="bot-row-head"><h3>' + esc(heading) + '</h3>' +
+          (first && idx === 0 ? '' : '<label class="switch"><input type="checkbox" data-sf-check="' + path + 'enabled" ' + (b.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(b.id) + '"><span class="track"></span><span class="thumb"></span></label>') + '</div>' +
+        (b._new ? '<p>先登录 QQ 或微信的 Satori 适配器，再把适配器提供的地址和令牌填在这里。</p>' : '') +
+        '<div class="form-grid">' +
+          '<div class="form-row"><label for="bot-url-' + idx + '">Satori 服务地址</label><input class="input" type="url" autocomplete="off" spellcheck="false" id="bot-url-' + idx + '" data-sf="' + path + 'url" value="' + esc(b.url) + '" placeholder="http://127.0.0.1:3001"></div>' +
+          '<div class="form-row"><label for="bot-token-' + idx + '">访问令牌 <small>可选</small></label><input class="input" id="bot-token-' + idx + '" type="password" autocomplete="new-password" data-sf="' + path + 'token" placeholder="' + status + '"></div></div>' +
+        '<details class="adv-details"><summary>高级选项 · 标识、协议与模块</summary><div class="adv-body"><div class="form-grid">' +
+          '<div class="form-row"><label for="bot-id-' + idx + '">本机标识</label><input class="input" id="bot-id-' + idx + '" data-sf="' + path + 'id" value="' + esc(b.id) + '" ' + (b._new ? '' : 'readonly') + '></div>' +
+          '<div class="form-row"><label for="bot-proto-' + idx + '">协议</label><select class="input" id="bot-proto-' + idx + '" data-sf="' + path + 'protocol">' + ['satori', 'console'].map((p) => '<option value="' + p + '" ' + (b.protocol === p ? 'selected' : '') + '>' + (p === 'satori' ? 'Satori' : 'Console · 不连接') + '</option>').join('') + '</select></div>' +
+          '<div class="form-row"><label for="bot-mod-' + idx + '">适配器模块</label><input class="input" id="bot-mod-' + idx + '" data-sf="' + path + 'module" value="' + esc(b.module) + '" placeholder="可选"></div>' +
+        '</div><p>本机标识用来区分多个连接。保存后无法更名。</p>' +
+        (first && idx === 0 ? '' : '<button class="mini-btn danger" data-action="remove-bot" data-idx="' + idx + '">移除账号</button>') + '</div></details></article>';
+    }).join('');
+    return '<div class="section-head"><h2>Satori 账号</h2>' +
+      (!first ? '<button class="mini-btn" data-action="add-bot">添加账号</button>' : '') + '</div>' +
+      (!first ? '<div id="account-status" role="status">' + accountStatus() + '</div>' : '') +
+      '<div class="account-grid">' + rows + '</div><p class="settings-note">' +
+      (first ? '保存后知微会自动连接，在这里显示在线状态。' : '修改账号并保存会重新连接全部账号，关闭开关可保留配置。') + '</p>';
   }
   function renderSettings() {
     if (!store.settings || !store.settingsForm) {
@@ -1523,24 +1609,22 @@
     }
     const f = store.settingsForm, s = store.settings.settings || {};
     const tab = store.settingsTab || 'general';
-    const dirty = settingsDirty();
-    const tabs = [['general', '全局'], ['scopes', '范围'], ['connections', '连接'], ['system', '系统']];
+    const tabs = [['general', '日常'], ['connections', '账号'], ['scopes', '范围'], ['system', '维护']];
     let body = '';
     if (tab === 'general') {
       const theme = themePreference();
       const font = localStorage.getItem('acumen_font') || 'standard';
-      body = '<div class="card settings-card">' +
-        '<div class="section-head" style="margin:0"><h2>实例与指令</h2></div>' +
-        '<div class="form-grid"><div class="form-row"><label for="sf-name">实例名称</label><input class="input" id="sf-name" data-sf="instance_name" value="' + esc(f.instance_name) + '" autocomplete="off"></div>' +
-        '<div class="form-row"><label for="sf-prefix">指令前缀</label><input class="input" id="sf-prefix" data-sf="prefixes" value="' + esc(f.prefixes) + '" placeholder="! /"><div class="hint-inline">空格或逗号分隔，最多 8 个；改后立即生效</div></div></div>' +
-        '<div class="section-head" style="margin:8px 0 0"><h2>外观与阅读</h2></div>' +
-        '<div class="form-row"><label>主题</label><div class="filter-row" style="margin:0">' + [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([v, l]) => '<button class="segment-btn' + (theme === v ? ' active' : '') + '" data-action="theme-set" data-theme="' + v + '" aria-pressed="' + (theme === v) + '">' + l + '</button>').join('') + '</div></div>' +
-        '<div class="form-row"><label>字号</label><div class="filter-row" style="margin:0">' + [['standard', '标准'], ['large', '大'], ['xlarge', '特大']].map(([v, l]) => '<button class="segment-btn' + (font === v ? ' active' : '') + '" data-action="font-scale" data-scale="' + v + '" aria-pressed="' + (font === v) + '">' + l + '</button>').join('') + '</div><div class="hint-inline">外观设置只保存在这台设备的浏览器里</div></div>' +
-        '<div class="section-head" style="margin:8px 0 0"><h2>自动更新</h2></div>' +
-        '<div class="switch-row"><div><div class="label">在维护窗口内自动保持最新</div><div class="hint">插件、控制台页面热更新；宿主核心整包验签后安全重启并自动回退。已锁版的插件会跳过，需要新增权限或跨主版本的更新会停下来等你确认。</div></div><label class="switch"><input type="checkbox" data-sf-check="update.auto" ' + (f.update.auto ? 'checked' : '') + ' aria-label="自动更新"><span class="track"></span><span class="thumb"></span></label></div>' +
-        '<details class="adv-details settings-adv"><summary>高级设置（更新源、通道、维护窗口与控制台监听）</summary><div class="adv-body">' +
+      body = '<div class="settings-columns"><div class="card settings-card">' +
+        '<h3>名称与指令</h3>' +
+        '<div class="form-row"><label for="sf-name">实例名称</label><input class="input" id="sf-name" data-sf="instance_name" value="' + esc(f.instance_name) + '" autocomplete="off"></div>' +
+        '<div class="form-row"><label for="sf-prefix">指令前缀</label><input class="input" id="sf-prefix" data-sf="prefixes" value="' + esc(f.prefixes) + '" placeholder="! /"><div class="hint-inline">多个前缀用空格或逗号分开，最多 8 个</div></div></div>' +
+        '<div class="card settings-card"><h3>外观与阅读</h3>' +
+        '<div class="form-row"><div class="settings-label">主题</div><div class="settings-options" role="group" aria-label="主题">' + [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([v, l]) => '<button class="segment-btn' + (theme === v ? ' active' : '') + '" data-action="theme-set" data-theme="' + v + '" aria-pressed="' + (theme === v) + '">' + l + '</button>').join('') + '</div></div>' +
+        '<div class="form-row"><div class="settings-label">字号</div><div class="settings-options" role="group" aria-label="字号">' + [['standard', '标准'], ['large', '大'], ['xlarge', '特大']].map(([v, l]) => '<button class="segment-btn' + (font === v ? ' active' : '') + '" data-action="font-scale" data-scale="' + v + '" aria-pressed="' + (font === v) + '">' + l + '</button>').join('') + '</div><div class="hint-inline">只在这台设备生效，选择后自动保存</div></div></div></div>' +
+        '<div class="card settings-card"><div class="switch-row"><div><h3>自动更新</h3><div class="hint">在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。</div></div><label class="switch"><input type="checkbox" data-sf-check="update.auto" ' + (f.update.auto ? 'checked' : '') + ' aria-label="自动更新"><span class="track"></span><span class="thumb"></span></label></div>' +
+        '<details class="adv-details settings-adv"><summary>高级设置 · 更新源、时间与控制台</summary><div class="adv-body">' +
         '<div class="section-head" style="margin:4px 0 0"><h2>更新源与时间</h2></div>' +
-        '<div class="form-row"><label for="sf-repos">更新源地址</label><textarea class="input" id="sf-repos" rows="3" data-sf="update.repositories" placeholder="每行一个 https:// 地址">' + esc(f.update.repositories) + '</textarea><div class="hint-inline">每行一个更新源；留空时「可获取」与自动更新没有来源</div></div>' +
+        '<div class="form-row"><label for="sf-repos">更新源地址</label><textarea class="input" id="sf-repos" rows="3" data-sf="update.repositories" placeholder="每行一个 https:// 地址">' + esc(f.update.repositories) + '</textarea><div class="hint-inline">每行一个地址，清空后无法在线安装和更新</div></div>' +
         '<div class="form-grid"><div class="form-row"><label for="sf-chan">更新通道</label><input class="input" id="sf-chan" data-sf="update.channel" value="' + esc(f.update.channel) + '" placeholder="stable"></div>' +
         '<div class="form-row"><label for="sf-ws">维护窗口开始</label><input class="input" id="sf-ws" data-sf="update.window_start" value="' + esc(f.update.window_start) + '" placeholder="03:00"></div>' +
         '<div class="form-row"><label for="sf-we">维护窗口结束</label><input class="input" id="sf-we" data-sf="update.window_end" value="' + esc(f.update.window_end) + '" placeholder="05:00"></div>' +
@@ -1553,35 +1637,28 @@
         '<div class="switch-row"><div><div class="label">启用控制台</div><div class="hint">访问口令 ' + (s.console && s.console.token_set ? '已设置（不回显）' : '未设置') + '。绑定地址、端口与开关改动需重启宿主后生效；其余设置保存后立即生效</div></div><label class="switch"><input type="checkbox" data-sf-check="console.enabled" ' + (f.console.enabled ? 'checked' : '') + ' aria-label="启用控制台"><span class="track"></span><span class="thumb"></span></label></div>' +
         '</div></details></div>';
     } else if (tab === 'scopes') {
-      body = '<div class="card settings-card"><div class="section-head" style="margin:0"><h2>全局消息过滤</h2><span>每行一个群号 / 会话 ID</span></div>' +
-        '<div class="form-grid"><div class="switch-row"><div><div class="label">启用黑名单</div><div class="hint">名单内的群不处理任何消息</div></div><label class="switch"><input type="checkbox" data-sf-check="gf.enable_blacklist" ' + (f.gf.enable_blacklist ? 'checked' : '') + ' aria-label="启用黑名单"><span class="track"></span><span class="thumb"></span></label></div>' +
-        '<div class="switch-row"><div><div class="label">启用白名单</div><div class="hint">只处理白名单内的群</div></div><label class="switch"><input type="checkbox" data-sf-check="gf.enable_whitelist" ' + (f.gf.enable_whitelist ? 'checked' : '') + ' aria-label="启用白名单"><span class="track"></span><span class="thumb"></span></label></div></div>' +
-        '<div class="form-grid"><div class="form-row"><label for="sf-bl">黑名单</label><textarea class="input" id="sf-bl" rows="4" data-sf="gf.blacklist" placeholder="每行一个会话 ID">' + esc(f.gf.blacklist) + '</textarea></div>' +
-        '<div class="form-row"><label for="sf-wl">白名单</label><textarea class="input" id="sf-wl" rows="4" data-sf="gf.whitelist" placeholder="每行一个会话 ID">' + esc(f.gf.whitelist) + '</textarea></div></div>' +
-        '<div class="hint-inline">黑名单与白名单不能同时启用；私聊不受白名单限制，可被黑名单点名阻止。</div></div>' +
-        '<div class="section-head"><h2>功能生效范围</h2><span>' + Object.keys(f.channels || {}).length + ' 项</span></div>' +
-        '<div class="notice">对应 1.x 的 [channels.功能] 黑白名单：白名单留空表示所有会话，黑名单优先。清空并保存已有范围会移除该功能的单独范围。</div>' +
-        '<div class="grid" style="margin-top:10px">' + Object.keys(f.channels || {}).sort().map((feat) => {
-          const pkg = pluginForFeature(feat);
+      const scope = (type, label, hint) => {
+        const manual = type === 'blacklist' ? 'bl' : 'wl';
+        return '<div class="card settings-card"><div class="switch-row"><div><h3>' + label + '</h3><div class="hint">' + hint + '</div></div><label class="switch"><input type="checkbox" data-sf-check="gf.enable_' + type + '" ' + (f.gf['enable_' + type] ? 'checked' : '') + ' aria-label="启用' + label + '"><span class="track"></span><span class="thumb"></span></label></div>' +
+          '<textarea class="input" id="sf-' + manual + '" rows="2" data-sf="gf.' + type + '" placeholder="每行一个群号或会话 ID" aria-label="' + label + '会话">' + esc(f.gf[type]) + '</textarea></div>';
+      };
+      const sorted = Object.keys(f.channels).sort((a, b) => featureDisplayName(a).localeCompare(featureDisplayName(b), 'zh'));
+      body = '<div class="section-head"><h2>全局消息过滤</h2></div><p class="settings-note">黑名单和白名单只能启用一个，关闭时会保留列表。</p>' +
+        '<div class="settings-columns">' + scope('blacklist', '黑名单', '忽略这些群聊和私聊') + scope('whitelist', '白名单', '只响应这些群聊，私聊不受限制') + '</div>' +
+        (sorted.length ? '<div class="section-head"><h2>功能生效范围</h2><span>' + sorted.length + ' 项</span></div>' +
+        '<p class="settings-note">选择功能单独设限制。白名单留空表示全部会话，黑名单优先。</p>' +
+        (sorted.length > 5 ? '<input id="scope-search" class="input" type="search" aria-label="查找功能" placeholder="按名称查找功能" autocomplete="off">' : '') +
+        '<div class="scope-list">' + sorted.map((feat) => {
+          const name = featureDisplayName(feat);
           const v = f.channels[feat];
-          const disabled = !(v.white.trim() || v.black.trim());
-          return '<div class="channel-row"><div class="channel-row-head"><b>' + esc((pkg && pkg.display_name) || feat) + ' <span class="chip outline">' + esc(feat) + '</span></b>' + ((v.white.trim() || v.black.trim()) ? '<button class="mini-btn" data-action="clear-channel" data-feature="' + esc(feat) + '">清空范围</button>' : '<span class="chip outline">' + (v.existing ? '未单独限制 · 保存将移除范围' : '未单独限制') + '</span>') + '</div>' +
-            '<div class="channel-cols"><div class="form-row"><label for="ch-w-' + esc(feat) + '">白名单</label><textarea class="input" id="ch-w-' + esc(feat) + '" rows="3" data-sf="channels.' + esc(feat) + '.white">' + esc(v.white) + '</textarea></div>' +
-            '<div class="form-row"><label for="ch-b-' + esc(feat) + '">黑名单</label><textarea class="input" id="ch-b-' + esc(feat) + '" rows="3" data-sf="channels.' + esc(feat) + '.black">' + esc(v.black) + '</textarea></div></div></div>';
-        }).join('') + '</div>';
+          const count = uniq(splitList(v.white).concat(splitList(v.black))).length;
+          return '<details class="adv-details scope-row" data-scope="' + esc(feat) + '"><summary><b>' + esc(name) + '</b><small>' + (count ? '限制 ' + count + ' 个会话' : '不限') + '</small></summary><div class="adv-body">' +
+            '<div class="channel-cols"><div class="form-row"><label for="ch-w-' + esc(feat) + '">白名单</label><textarea class="input" id="ch-w-' + esc(feat) + '" rows="2" placeholder="每行一个会话 ID" data-sf="channels.' + esc(feat) + '.white">' + esc(v.white) + '</textarea></div>' +
+            '<div class="form-row"><label for="ch-b-' + esc(feat) + '">黑名单</label><textarea class="input" id="ch-b-' + esc(feat) + '" rows="2" placeholder="每行一个会话 ID" data-sf="channels.' + esc(feat) + '.black">' + esc(v.black) + '</textarea></div></div>' +
+            '<button class="mini-btn" data-action="clear-channel" data-feature="' + esc(feat) + '">清空范围</button></div></details>';
+        }).join('') + '<div class="empty compact" id="scope-empty" hidden>没有找到这个功能</div></div>' : '');
     } else if (tab === 'connections') {
-      const conns = (store.data && store.data.satori && store.data.satori.connections) || [];
-      body = '<div class="card"><div class="switch-row"><div><div class="label">实时连接</div><div class="hint">Satori 适配器连接状态；保存连接配置会自动热重启全部连接</div></div><button class="mini-btn" data-action="reconnect-bots">立即重连</button></div>' +
-        (conns.length ? '<ul class="list-plain">' + conns.map((c) => '<li><b>' + esc(c.login_id) + '</b> · ' + esc(c.platform + '/' + c.adapter) + ' · ' + (c.online && c.events_live ? '<span class="chip ok">在线</span>' : '<span class="chip err">离线</span>') + ' · pid ' + esc(c.self_id) + ' · ' + esc(c.endpoint || '') + '</li>').join('') + '</ul>' : '<div class="empty-inline">暂无连接记录</div>') + '</div>' +
-        '<div class="section-head"><h2>Satori 账号</h2><div class="section-actions"><button class="mini-btn" data-action="add-bot">添加账号</button></div></div>' +
-        '<div class="grid">' + (f.bots || []).map((b, idx) => '<div class="bot-row"><div class="bot-row-head"><span class="bot-id">' + esc(b.id || '新账号') + (b.token_set ? ' · <span class="chip ok">令牌已设置</span>' : ' · <span class="chip outline">未设令牌</span>') + '</span><div class="card-actions" style="margin:0"><button class="mini-btn danger" data-action="remove-bot" data-idx="' + idx + '">移除</button></div></div>' +
-          '<div class="form-grid"><div class="form-row"><label for="bot-id-' + idx + '">账号 ID</label><input class="input" id="bot-id-' + idx + '" data-sf="bots.' + idx + '.id" value="' + esc(b.id) + '" ' + (b._new ? '' : 'readonly') + '></div>' +
-          '<div class="form-row"><label for="bot-proto-' + idx + '">协议</label><select class="input" id="bot-proto-' + idx + '" data-sf="bots.' + idx + '.protocol">' + ['satori', 'console'].map((p) => '<option value="' + p + '" ' + (b.protocol === p ? 'selected' : '') + '>' + p + '</option>').join('') + '</select></div>' +
-          '<div class="form-row"><label for="bot-url-' + idx + '">连接地址</label><input class="input" id="bot-url-' + idx + '" data-sf="bots.' + idx + '.url" value="' + esc(b.url) + '" placeholder="http://127.0.0.1:3001"></div>' +
-          '<div class="form-row"><label for="bot-mod-' + idx + '">适配器模块</label><input class="input" id="bot-mod-' + idx + '" data-sf="bots.' + idx + '.module" value="' + esc(b.module) + '" placeholder="satori_qq"></div>' +
-          '<div class="form-row"><label for="bot-token-' + idx + '">访问令牌</label><input class="input" id="bot-token-' + idx + '" type="password" autocomplete="new-password" data-sf="bots.' + idx + '.token" value="" placeholder="' + (b.token_set ? '••••••••（留空保持不变）' : '未设置') + '"></div></div>' +
-          '<div class="switch-row"><div><div class="label">启用此连接</div><div class="hint">关闭后保存立即断开并停止处理该账号消息</div></div><label class="switch"><input type="checkbox" data-sf-check="bots.' + idx + '.enabled" ' + (b.enabled ? 'checked' : '') + ' aria-label="启用账号"><span class="track"></span><span class="thumb"></span></label></div></div>').join('') + '</div>' +
-        '<div class="hint-inline" style="margin-top:8px">令牌不会回显；留空保持原值。新增账号填写令牌后保存即可连接。</div>';
+      body = renderAccounts(f, s);
     } else {
       const doc = store.doctor || {};
       const report = (doc.report || (store.data && store.data.doctor) || {});
@@ -1603,14 +1680,27 @@
         ((store.data && store.data.power && (store.data.power.restart_configured || store.data.power.stop_configured)) ? '<div class="card-actions" style="margin-top:10px">' + (store.data.power.restart_configured ? '<button class="mini-btn" data-action="power-ask" data-power="restart">重启服务</button>' : '') + (store.data.power.stop_configured ? '<button class="mini-btn danger" data-action="power-ask" data-power="stop">停止服务</button>' : '') + '</div>' : '<div class="notice">未配置 ACUMEN_POWER_RESTART_CMD / ACUMEN_POWER_STOP_CMD；请使用命令行 acumen restart / acumen stop。</div>') +
         (store.powerConfirm ? '<div class="confirm-box"><div class="label">确认' + (store.powerConfirm === 'stop' ? '停止' : '重启') + '知微</div><p class="card-sub">请输入确认文本「<code>' + (store.powerConfirm === 'stop' ? '停止知微' : '重启知微') + '</code>」后继续。</p><input class="input" id="power-confirm" autocomplete="off" placeholder="' + (store.powerConfirm === 'stop' ? '停止知微' : '重启知微') + '"><div class="card-actions"><button class="tonal-btn danger" data-action="power-confirm" data-power="' + store.powerConfirm + '">确认执行</button><button class="tonal-btn outline" data-action="power-cancel">取消</button></div></div>' : '') + '</div>';
     }
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">系统设置</div><div class="hint">调整知微的名字、外观、更新与连接；校验通过才保存，每次保存自动备份，可对比与恢复</div></div><button class="mini-btn" data-action="settings-refresh">重新读取</button></div>' +
+    queueMicrotask(() => {
+      if (store.tab !== 'settings') return;
+      syncSettingsSave();
+      // 只恢复本次编辑输入的令牌。不要把它放进布局字符串、日志或浏览器存储。
+      if (tab === 'connections') f.bots.forEach((b, idx) => {
+        const field = $('#bot-token-' + idx); if (field && b.token) field.value = b.token;
+      });
+    });
+    return '<div class="page settings-page"><div class="settings-heading"><h2>系统设置</h2><button class="icon-btn" data-action="settings-refresh" aria-label="重新读取设置" title="重新读取设置"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg></button></div>' +
       (store.settingsError ? '<div class="notice err">' + esc(store.settingsError) + '</div>' : '') +
-      '<nav class="settings-tabs" role="tablist" aria-label="设置分区">' + tabs.map(([id, label]) => '<button class="settings-tab" role="tab" aria-selected="' + (tab === id) + '" data-action="settings-tab" data-stab="' + id + '">' + label + '</button>').join('') + '</nav>' +
-      (s.console && s.console.token_set ? '' : '') + '</div>' +
-      '<div id="settings-body">' + body + '</div>' +
-      '<div class="card" style="margin-top:12px;position:sticky;bottom:calc(var(--zw-nav-h) + 18px + env(safe-area-inset-bottom));z-index:15"><div class="form-actions"><button class="tonal-btn primary" data-action="save-settings">保存设置并热加载</button><button class="tonal-btn outline" data-action="reset-settings-form">还原为已保存值</button><span id="settings-dirty" class="chip warn"' + (dirty ? '' : ' hidden') + '>有未保存修改</span>' +
-      (store.settingsBackup ? '<span class="hint-inline">上次保存备份：' + esc(store.settingsBackup) + '</span>' : '') + '</div></div></div>';
+      '<nav class="settings-tabs" role="tablist" aria-label="设置分区">' + tabs.map(([id, label]) => '<button type="button" class="settings-tab" role="tab" id="stab-' + id + '" tabindex="' + (tab === id ? 0 : -1) + '" aria-selected="' + (tab === id) + '" aria-controls="settings-body" data-action="settings-tab" data-stab="' + id + '">' + label + '</button>').join('') + '</nav>' +
+      '<div id="settings-body" role="tabpanel" aria-labelledby="stab-' + tab + '">' + body + '</div>' +
+      '<div id="settings-save" hidden><span id="settings-dirty" role="status" hidden>尚未保存</span><button class="tonal-btn outline" data-action="reset-settings-form">撤销修改</button><button class="tonal-btn primary" data-action="save-settings">保存设置</button></div></div>';
   }
+  document.addEventListener('keydown', (e) => {
+    if (!e.target?.matches?.('[data-stab]') || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const tabs = [...document.querySelectorAll('[data-stab]')];
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (tabs.indexOf(e.target) + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    e.preventDefault();
+    tabs[next]?.click();
+  });
   function renderConfig() {
     const d = store.data;
     const all = d.plugins || [];
@@ -1667,39 +1757,7 @@
   function logFilterKey() {
     return [store.logQuery, store.logLevel, store.logFile, ((store.logsData && store.logsData.files) || []).map((f) => f.name).join(',')].join('\u0001');
   }
-  function updateLogView(opts = {}) {
-    const box = $('#log-entries'); if (!box) return;
-    const meta = $('#log-count');
-    const rows = filteredLogs();
-    const slice = rows.slice(-800);
-    const total = rows.length;
-    const fkey = logFilterKey();
-    const prevTotal = Number(box.dataset.total || 0);
-    const prevCount = Number(box.dataset.count || 0);
-    const sameFilter = !opts.reset && box.dataset.filterKey === fkey;
-    const added = total - prevTotal;
-    const drop = prevCount + added - slice.length;
-    const canPatch = sameFilter && added >= 0 && added <= 500 && prevCount > 0 && drop >= 0 && drop <= prevCount && !!box.querySelector('.log-line');
-    const wasStick = store.logFollow && (box.scrollHeight - box.scrollTop - box.clientHeight < 48);
-    if (canPatch) {
-      const oldTop = box.scrollTop;
-      if (drop > 0) {
-        let removed = 0;
-        for (let i = 0; i < drop && box.firstElementChild; i++) { removed += box.firstElementChild.offsetHeight || 0; box.removeChild(box.firstElementChild); }
-        box.scrollTop = Math.max(0, oldTop - removed);
-      }
-      if (added > 0) box.insertAdjacentHTML('beforeend', slice.slice(slice.length - added).map(logRowHtml).join(''));
-    } else {
-      const oldTop = box.scrollTop;
-      box.innerHTML = logEntriesHtml();
-      if (!wasStick) box.scrollTop = oldTop;
-    }
-    box.dataset.filterKey = fkey;
-    box.dataset.total = String(total);
-    box.dataset.count = String(slice.length);
-    if (wasStick || opts.forceBottom) box.scrollTop = box.scrollHeight;
-    if (meta) setText(meta, rows.length + ' / ' + (((store.logsData && store.logsData.entries) || []).length) + ' 条');
-  }
+
   function logTailKey(list) {
     const n = (list || []).length;
     if (!n) return '0';
@@ -1770,26 +1828,7 @@
     } catch (e) { store.migrateError = e.message || String(e); }
     finally { store.migrateBusy = false; setBusy(-1); if (store.tab === 'migrate') render(true); }
   }
-  function renderMigrate() {
-    const m = store.migrateData || {};
-    const v = store.migrateVerify;
-    const recordCard = (label, present, rec) => '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">' + label + '</div><div class="hint">' + (present ? '已找到迁移记录' : '未找到迁移记录') + '</div></div><span class="chip ' + (present ? 'ok' : 'outline') + '">' + (present ? esc(rec && rec.status || 'applied') : '无') + '</span></div>' +
-      (present && rec ? '<div class="info-grid"><div class="info-tile"><b>计划</b><span>' + esc(rec.plan_id || '—') + '</span></div><div class="info-tile"><b>来源</b><span>' + esc(rec.from || '—') + '</span></div><div class="info-tile"><b>应用时间</b><span>' + esc(cnTime(rec.applied_at)) + '</span></div><div class="info-tile"><b>迁移前备份</b><span>' + esc(rec.pre_migration_dir || '—') + '</span></div></div>' : '') + '</div>';
-    let verifyHtml = '<div class="empty-inline">点击「运行核验」检查 legacy 记录、数据文件与数据库完整性</div>';
-    if (v) {
-      const checks = v.checks || [];
-      verifyHtml = '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">核验结果</div><div class="hint">' + esc(v.kind || '') + ' · ' + esc(v.plan_id || '') + '</div></div><span class="chip ' + (v.ok ? 'ok' : 'err') + '">' + (v.ok ? '通过' : '未通过') + '</span></div>' +
-        (v.error ? '<div class="notice err">' + esc(v.error) + '</div>' : '') +
-        (checks.length ? '<div class="check-list">' + checks.map((c) => '<div class="check-item"><span class="' + (c.ok ? 'ok' : 'bad') + '">' + (c.ok ? '✓' : '✗') + '</span><b>' + esc(c.name) + '</b><span>' + esc(c.detail || '') + '</span></div>').join('') + '</div>' : '') + '</div>';
-    }
-    const cmd = 'acumen2 migrate --from ~/dev/acumen --plan\\nacumen2 migrate --apply <计划ID>\\nacumen2 migrate --verify\\nacumen2 migrate --rollback [--force]';
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">迁移与核验</div><div class="hint">1.x / 2.x → 3.x 迁移状态与只读核验；回退会先停止服务并自动暂存迁移后新数据</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="migrate-refresh">读取状态</button><button class="mini-btn primary" data-action="migrate-verify">运行核验</button></div></div>' +
-      (store.migrateError ? '<div class="notice err">' + esc(store.migrateError) + '</div>' : '') +
-      '<p class="hint-inline">当前状态：' + (store.migrateData ? ('2.x 记录 ' + (m.v2_present ? '有' : '无') + ' · 1.x 记录 ' + (m.v1_present ? '有' : '无')) : '正在读取…') + '</p></div>' +
-      '<div class="grid" style="margin-top:12px">' + recordCard('2.x → 3.x 迁移', m.v2_present, m.v2) + recordCard('1.x → 3.x 迁移', m.v1_present, m.v1) + '</div>' +
-      '<div class="section-head"><h2>核验</h2></div>' + verifyHtml +
-      '<div class="section-head"><h2>命令行操作</h2><div class="section-actions"><button class="mini-btn" data-action="copy-id" data-copy-id="migrate-cmd">复制命令</button></div></div><div class="card"><pre class="code-block" id="migrate-cmd">' + esc(cmd) + '</pre><p class="hint-inline" style="margin:10px 0 0">迁移 / 回退需要实例停止（回退会检查目标实例进程），Web 控制台只做只读状态与核验；执行前会自动备份，回退默认拒绝覆盖迁移后新数据（确认丢弃需 --force，先暂存再恢复）。</p><div class="card-actions"><button class="mini-btn" data-action="go-backups">查看配置备份</button></div></div></div>';
-  }
+
   async function loadBackups(silent = false) {
     if (!silent) setBusy(1);
     try { store.backups = await api('/api/config/backups'); store.backupsError = ''; if (store.tab === 'backups') render(true); }
@@ -1820,41 +1859,7 @@
     const was = store.logStreamOn; store.logStreamOn = false;
     if (was) { const el = $('#log-stream-state'); if (el) el.textContent = '轮询回退'; }
   }
-  function openLogStream() {
-    if (!store.logFollow || typeof EventSource === 'undefined') return;
-    if (store.logStream) return;
-    const es = new EventSource('/api/logs/stream' + (token ? '?t=' + encodeURIComponent(token) : ''));
-    store.logStream = es;
-    es.addEventListener('ready', () => {
-      store.logStreamOn = true;
-      const el = $('#log-stream-state'); if (el) el.textContent = 'SSE 实时推送中';
-    });
-    es.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data || '{}');
-        const entries = msg.entries || [];
-        if (!entries.length || !store.logsData) return;
-        store.logsData.entries = (store.logsData.entries || []).concat(entries).slice(-4000);
-        store.logsData.returned = store.logsData.entries.length;
-        if (store.tab === 'logs' && $('#log-entries')) updateLogView();
-      } catch {}
-    };
-    es.onerror = () => {
-      store.logStreamOn = false;
-      const el = $('#log-stream-state'); if (el) el.textContent = '连接中断，重连中';
-    };
-  }
-  async function loadAmbient(silent = false) {
-    if (!silent) setBusy(1);
-    try {
-      store.ambientData = await api('/api/plugins/ambient/panel/ambient_console');
-      store.ambientError = '';
-      if (store.tab === 'ambient') render(true);
-    } catch (e) {
-      store.ambientError = e.message || String(e);
-      if (store.tab === 'ambient') render(true);
-    } finally { if (!silent) setBusy(-1); }
-  }
+
   function stickerSrc(id, width) {
     const q = [];
     if (token) q.push('t=' + encodeURIComponent(token));
@@ -2153,13 +2158,15 @@
     const d = store.data;
     if (!d) return 'none:' + (store.connError || '');
     const tab = store.tab;
+    if (tab === 'home') {
+      return JSON.stringify([tab, store.query, store.homeLimit, d.host.satori_accounts,
+        (d.satori?.connections || []).map(c => c.online && c.events_live), d.receipts_summary?.failed, d.receipts_summary?.unresolved,
+        d.jobs?.counts, recentPlugins(), d.plugins.map(p => [p.id,p.version,p.pinned,pluginAllDisabled(p),pluginHasErrors(p)]),
+        (d.catalog || []).map(e => [e.id,e.version,e.version_epoch])]);
+    }
     if (tab === 'installed') {
-      const workers = (d.workers || []).filter((w) => w.alive).length;
-      const conns = (d.satori && d.satori.connections) || [];
-      const online = conns.filter((c) => c.online && c.events_live).length;
-      const jc = (d.jobs && d.jobs.counts) || {};
-      const plugins = (d.plugins || []).map((p) => [p.id, p.version, p.version_epoch, p.display_name, p.tagline, p.rank, p.section, p.pinned, (p.panels || []).length, (p.config_schema || []).length, p.installed_at, (p.permissions || []).length, (p.features || []).map((f) => [f.id, f.enabled, f.running, f.pid, (f.config_errors || []).join('|')])]);
-      return JSON.stringify(['installed', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.installed, d.host.version, workers, online, conns.length, Number(jc.queued || 0) + Number(jc.running || 0), recentPlugins().map((x) => x.id + ':' + x.at), plugins]);
+      const plugins = d.plugins.map(p => [p.id,p.version,p.display_name,p.pinned,pluginAllDisabled(p),pluginHasErrors(p)]);
+      return JSON.stringify([tab, store.query, store.sectionFilter, store.quickFilter, store.sorts.installed, plugins, updateEntries().map(r => r.pkg.id)]);
     }
     if (tab === 'available') {
       const cat = (d.catalog || []).map((e) => [e.id, e.version, e.version_epoch, e.display_name, e.summary, e.tagline, e.size, e.section, e.rank, e.panel_count, (e.permissions || []).length, (e.features || []).length]);
@@ -2186,6 +2193,7 @@
     return JSON.stringify([tab]);
   }
   function renderConnectionIssue() {
+    document.body.dataset.boot = 'offline';
     const unauthorized = !!store.connUnauthorized || /unauthorized/i.test(store.connError || '');
     const title = unauthorized ? '需要控制台访问口令' : '暂时无法连接宿主';
     const body = unauthorized
@@ -2198,8 +2206,12 @@
     const row = document.querySelector('.search-row'); if (row) row.hidden = true;
   }
   function updateNavActive() {
+    const destination = ({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed',
+      updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' })[store.tab] || store.tab;
+    document.body.dataset.tab = store.tab;
+    document.querySelectorAll('.rail-more button').forEach(b => b.classList.toggle('active', b.dataset.to === store.tab));
     document.querySelectorAll('.nav-item').forEach((b) => {
-      const active = b.dataset.tab === store.tab;
+      const active = b.dataset.tab === destination;
       setCls(b, 'active', active);
       if (active) { if (b.getAttribute('aria-current') !== 'page') b.setAttribute('aria-current', 'page'); } else if (b.hasAttribute('aria-current')) b.removeAttribute('aria-current');
     });
@@ -2228,26 +2240,6 @@
       }
     }
   }
-  async function enterTab(tab) {
-    if (!TAB_IDS.includes(tab)) return;
-    store.tab = tab;
-    closeDrawer(false);
-    if (tab !== 'logs') closeLogStream();
-    updateDrawerActive();
-    render(true);
-    try {
-      if (tab === 'recovery') { await loadRecoveryData(); if (store.tab === tab) render(true); }
-      else if (tab === 'jobs') { await loadJobsData(); if (store.tab === tab) render(true); }
-      else if (tab === 'memory') await loadMemory(false);
-      else if (tab === 'settings') await loadSettings();
-      else if (tab === 'logs') { await loadLogs(); if (store.logFollow) openLogStream(); }
-      else if (tab === 'audit') await loadAudit();
-      else if (tab === 'migrate') await loadMigrate(false);
-      else if (tab === 'backups') await loadBackups();
-      else if (tab === 'ambient') await loadAmbient(false);
-      else if (tab === 'oai') await loadOai(false);
-    } catch (e) { toast(e.message || String(e), true); }
-  }
 
   function render(force = false, opts = {}) {
     const content = $('#content');
@@ -2263,23 +2255,25 @@
       if (active.id) focusSel = '#' + CSS.escape(active.id);
       else if (active.dataset && active.dataset.action && active.dataset.id) focusSel = '[data-action="' + active.dataset.action + '"][data-id="' + CSS.escape(active.dataset.id) + '"]';
     }
-    const html = store.tab === 'installed' ? renderInstalled() : store.tab === 'memory' ? renderMemory() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
+    const html = store.tab === 'home' ? workspace.renderHome() : store.tab === 'installed' ? renderInstalled() : store.tab === 'memory' ? renderMemory() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
     content.classList.remove('quiet');
     content.innerHTML = html;
     const pageEl = content.querySelector('.page');
-    const animate = (tabChanged || opts.enter) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (pageEl && animate) { pageEl.classList.remove('enter'); void pageEl.offsetWidth; pageEl.classList.add('enter'); const marked = pageEl; setTimeout(() => { if (marked.isConnected) marked.classList.remove('enter'); }, 520); }
+    const animate = ((tabChanged && !!store.lastTab) || opts.enter) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (pageEl && animate) pageEl.classList.add('enter');
     if (store.tab === 'logs') { const box = $('#log-entries'); if (box) { box.dataset.filterKey = logFilterKey(); box.dataset.total = String(filteredLogs().length); box.dataset.count = String(Math.min(800, filteredLogs().length)); if (store.logFollow) box.scrollTop = box.scrollHeight; } }
     store.lastSig = sig; store.lastTab = store.tab; store.renderCount += 1;
     updateNavActive();
     renderDrawerFoot();
     if (store.tab === 'recovery') updateVolatile();
     const searchRow = document.querySelector('.search-row');
-    if (searchRow) searchRow.hidden = ['settings', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai', 'memory'].includes(store.tab);
+    const searchLabels = { home:'搜索功能、设置或指令', installed:'搜索已安装的功能', available:'搜索新功能', config:'搜索功能、设置项或说明', updates:'搜索可更新的功能' };
+    if (searchRow) searchRow.hidden = !searchLabels[store.tab];
     const searchInput = $('#search');
-    if (searchInput) {
-      const ph = store.tab === 'config' ? '搜索插件、配置键或说明' : '搜索功能、指令、关键词';
-      if (searchInput.placeholder !== ph) searchInput.placeholder = ph;
+    if (searchInput && !searchRow.hidden) {
+      searchInput.placeholder = searchLabels[store.tab];
+      searchInput.setAttribute('aria-label', searchInput.placeholder);
+      if (searchInput.value !== store.query) searchInput.value = store.query;
     }
     if (sameTab && scrollY && Math.abs(window.scrollY - scrollY) > 1) window.scrollTo(0, scrollY);
     if (focusSel) { const el = content.querySelector(focusSel); if (el) { try { el.focus({ preventScroll: true }); } catch {} } }
@@ -2481,315 +2475,15 @@
   }
 
   function fieldError(pkgId, feature, key) { return (store.fieldErrors && store.fieldErrors[pkgId + ':' + feature + ':' + key]) || ''; }
-  function renderField(pkgId, feature, field, value, origValue) {
-    const err = fieldError(pkgId, feature, field.key);
-    const id = 'f-' + feature + '-' + field.key;
-    const v = value === undefined ? field.default : value;
-    const orig = origValue === undefined ? field.default : origValue;
-    const dirty = JSON.stringify(v) !== JSON.stringify(orig);
-    let control = '';
-    if (field.kind === 'bool') {
-      control = '<label class="switch"><input type="checkbox" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="bool" ' + (v ? 'checked' : '') + ' aria-label="' + esc(field.label || field.key) + '"><span class="track"></span><span class="thumb"></span></label>';
-    } else if (field.kind === 'int' || field.kind === 'float') {
-      const range = 'placeholder="' + (field.min !== undefined && field.min !== null ? field.min : '') + (field.max !== undefined && field.max !== null ? ' – ' + field.max : '') + '"';
-      control = '<input class="input' + (err ? ' error' : '') + '" id="' + esc(id) + '" type="number" step="' + (field.kind === 'float' ? 'any' : '1') + '" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="' + esc(field.kind) + '" value="' + esc(v ?? '') + '" ' + range + '>';
-    } else if (field.kind === 'secret') {
-      const isEmpty = v === '' || v === undefined || v === null;
-      const isSet = v === '********' || (orig !== undefined && orig === '********');
-      const newValue = !isEmpty && v !== '********';
-      const placeholder = newValue ? '已输入新值（保存后生效）' : (isEmpty && isSet ? '将清空（保存后生效）' : (isSet ? '••••••••（已设置，留空保持不变）' : '未设置'));
-      control = '<input class="input' + (err ? ' error' : '') + '" id="' + esc(id) + '" type="password" autocomplete="new-password" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="secret" value="" placeholder="' + placeholder + '">' +
-        (isSet ? '<button class="mini-btn" type="button" data-action="clear-secret" data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '">清除' + (isEmpty ? '（已标记）' : '已保存值') + '</button>' : '');
-    } else if (field.kind === 'enum') {
-      const choices = field.choices || [];
-      control = '<select class="input' + (err ? ' error' : '') + '" id="' + esc(id) + '" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="enum">' + choices.map((c) => '<option value="' + esc(c) + '" ' + (String(v) === String(c) ? 'selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>';
-    } else if (field.kind === 'list' || field.kind === 'table') {
-      const text = typeof v === 'string' ? v : JSON.stringify(v ?? (field.kind === 'list' ? [] : {}), null, 2);
-      control = '<textarea class="input mono' + (err ? ' error' : '') + '" id="' + esc(id) + '" rows="' + (field.kind === 'table' ? '4' : '3') + '" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="' + esc(field.kind) + '">' + esc(text) + '</textarea><div class="list-hint">' + (field.kind === 'list' ? 'JSON 数组，例如 ["值1", "值2"]' : 'JSON 对象/表，例如 {"键": "值"}') + '</div>';
-    } else if (field.kind === 'text') {
-      control = '<textarea class="input' + (err ? ' error' : '') + '" id="' + esc(id) + '" rows="3" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="text">' + esc(v ?? '') + '</textarea>';
-    } else {
-      control = '<input class="input' + (err ? ' error' : '') + '" id="' + esc(id) + '" type="text" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="string" value="' + esc(v ?? '') + '">';
-    }
-    const dirtyMark = dirty ? '<span class="field-dirty-mark">已修改</span>' : '';
-    const desc = (field.description ? '<div class="desc">' + esc(field.description) + '</div>' : '') + (err ? '<div class="field-error" role="alert">' + esc(err) + '</div>' : '');
-    const label = '<label for="' + esc(id) + '">' + esc(field.label || field.key) + (field.required ? ' *' : '') + dirtyMark + '</label>';
-    if (field.kind === 'bool') {
-      return '<div class="switch-row"><div><div class="label">' + esc(field.label || field.key) + (field.required ? ' *' : '') + dirtyMark + '</div>' + (field.description ? '<div class="hint">' + esc(field.description) + '</div>' : '') + (err ? '<div class="field-error">' + esc(err) + '</div>' : '') + '</div>' + control + '</div>';
-    }
-    return '<div class="field">' + label + control + desc + '</div>';
-  }
-  function renderPluginSheet(pkg) {
-    const drafts = store.drafts[pkg.id] || {};
-    const entries = (store.data.catalog || []).filter((e) => e.id === pkg.id);
-    const update = entries.length && newerEntry(entries[0], pkg) ? entries[0] : null;
-    let html = '<div class="detail-actions">';
-    for (const f of pkg.features || []) {
-      html += '<label class="tonal-btn outline" style="gap:8px"><span>' + (f.enabled ? '已启用' : '已停用') + '</span><span class="switch"><input type="checkbox" data-action="toggle-feature" data-feature="' + esc(f.id) + '" ' + (f.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(f.id) + '"><span class="track"></span><span class="thumb"></span></span></label>';
-    }
-    html += '<button class="tonal-btn" data-action="lock-plugin" data-id="' + esc(pkg.id) + '" data-pinned="' + (pkg.pinned ? '0' : '1') + '">' + (pkg.pinned ? '解除锁版' : '锁定版本') + '</button>';
-    if (update) html += '<button class="tonal-btn primary" data-action="update-one" data-id="' + esc(pkg.id) + '">更新到 v' + esc(update.version) + '</button>';
-    if ((pkg.previous_versions || []).length) html += '<button class="tonal-btn" data-action="rollback-plugin" data-id="' + esc(pkg.id) + '">回退到 v' + esc(pkg.previous_versions[pkg.previous_versions.length - 1]) + '</button>';
-    html += '<button class="tonal-btn danger" data-action="remove-plugin" data-id="' + esc(pkg.id) + '">卸载</button>';
-    html += '</div>';
-    const schema = pkg.config_schema || [];
-    for (const f of pkg.features || []) {
-      const draft = drafts[f.id] || {};
-      const orig = f.config || {};
-      const dirty = JSON.stringify(draft) !== JSON.stringify(orig);
-      const normal = schema.filter((field) => !field.advanced);
-      const advanced = schema.filter((field) => field.advanced);
-      const known = new Set(schema.map((field) => field.key));
-      const extraKeys = Object.keys(draft).filter((k) => !known.has(k));
-      html += '<div id="feature-' + esc(f.id) + '" class="switch-row"><div><div class="label">' + esc(pkg.display_name) + (pkg.features.length > 1 ? ' · ' + esc(f.id) : '') + (dirty ? '<span class="field-dirty-mark">有未保存修改</span>' : '') + '</div><div class="hint">' + (f.running ? '运行中 pid ' + esc(f.pid) : '按需待命（收到工作后启动，空闲自动回收）') + (f.config_errors && f.config_errors.length ? ' · 配置错误：' + esc(f.config_errors.join('; ')) : '') + '</div></div></div>';
-      if ((f.config_errors || []).length) html += '<div class="notice err">' + esc(f.config_errors.join('; ')) + '</div>';
-      if (pkg.id === 'welcome') html += renderWelcomeGallery(pkg.id, f.id, draft);
-      if (schema.length) {
-        html += '<div id="plugin-config-' + esc(f.id) + '">';
-        html += '<div class="sheet-section-title"><span>配置字段</span><span>' + schema.length + ' 项' + (advanced.length ? ' · 高级 ' + advanced.length : '') + ' · 留空密钥保持不变</span></div>';
-        html += '<div data-feature-form="' + esc(f.id) + '">' + normal.map((field) => renderField(pkg.id, f.id, field, draft[field.key], orig[field.key])).join('') + '</div>';
-        if (advanced.length) {
-          html += '<details class="adv-fields"><summary>高级设置 · ' + advanced.length + ' 项（来自 1.x 全量配置与兼容键）</summary><div data-feature-form-advanced="' + esc(f.id) + '">' + advanced.map((field) => renderField(pkg.id, f.id, field, draft[field.key], orig[field.key])).join('') + '</div></details>';
-        }
-        if (extraKeys.length) {
-          html += '<details class="extra-fields"><summary>未建模配置键（保留） · ' + extraKeys.length + ' 项</summary><p class="hint-inline">这些键不在当前表单模型内，按原样保留；以 JSON 值编辑，保存时一起写回。</p>' +
-            extraKeys.map((key) => '<div class="form-row"><label for="extra-' + esc(f.id) + '-' + esc(key) + '">' + esc(key) + ' <span class="list-hint">JSON 值</span></label><textarea class="input mono' + (fieldError(pkg.id, f.id, key) ? ' error' : '') + '" id="extra-' + esc(f.id) + '-' + esc(key) + '" rows="2" data-extra data-feature="' + esc(f.id) + '" data-extra-key="' + esc(key) + '">' + esc(pretty(draft[key])) + '</textarea>' + (fieldError(pkg.id, f.id, key) ? '<div class="field-error">' + esc(fieldError(pkg.id, f.id, key)) + '</div>' : '') + '</div>').join('') + '</details>';
-        }
-        html += '</div>';
-        html += '<div class="form-actions"><button class="tonal-btn primary" data-action="save-config" data-feature="' + esc(f.id) + '">保存 ' + esc(schema.length) + ' 项配置</button><button class="tonal-btn outline" data-action="reload-config" data-feature="' + esc(f.id) + '">撤销修改</button><button class="tonal-btn outline" data-action="reset-config" data-feature="' + esc(f.id) + '">恢复默认字段</button><button class="tonal-btn outline" data-action="go-backups">配置备份</button></div>';
-      }
-      html += '<div class="divider"></div>';
-    }
-    html += '<div class="card-meta">' + (pkg.permissions || []).map((p) => '<span class="chip">' + esc(p) + '</span>').join('') + '<span class="chip outline">' + esc(pkg.source || '') + ' · ' + fmtSize(pkg.size) + '</span></div>';
-    if ((pkg.requires || []).length) {
-      html += '<details class="sheet-more"><summary>依赖 · ' + pkg.requires.length + ' 项</summary><ul class="list-plain">' + pkg.requires.map((r) => '<li><b>' + esc(r.id) + '</b> ' + esc(r.version || '*') + (r.optional ? ' · 可选，缺失时：' + esc(r.fallback || '降级') : ' · 必需') + '</li>').join('') + '</ul></details>';
-    }
-    if ((pkg.commands || []).length) {
-      html += '<details class="sheet-more"><summary>指令 · ' + pkg.commands.length + ' 项</summary><ul class="list-plain">' + pkg.commands.map((c) => '<li class="cmd"><code>' + esc(((store.data.host.prefixes || ['/'])[0] || '') + c.name) + (c.args ? ' ' + esc(c.args) : '') + '</code><span>' + esc(c.note || '') + '</span></li>').join('') + '</ul></details>';
-    }
-    if (pkg.help_text) html += '<details class="sheet-more"><summary>说明</summary><p class="card-sub" style="white-space:pre-wrap">' + esc(pkg.help_text) + '</p></details>';
-    if ((pkg.panels || []).length) {
-      html += '<div class="section-head"><h2>业务专页</h2><span>' + pkg.panels.length + ' 个</span></div><div class="grid">' + pkg.panels.map((panel) =>
-        '<article class="card"><div class="card-row"><div class="card-main"><h3 class="card-title">' + esc(panel.title || panel.id) + '<span class="chip outline">' + esc(panel.kind || 'declarative') + '</span></h3>' +
-        (panel.description ? '<p class="card-sub">' + esc(panel.description) + '</p>' : '') +
-        '<div class="card-actions"><button class="mini-btn primary" data-action="open-panel" data-id="' + esc(pkg.id) + '" data-panel="' + esc(panel.id) + '" aria-label="打开面板 ' + esc(panel.title || panel.id) + '">打开面板</button></div></div></div></article>').join('') + '</div>';
-    }
-    html += '<div class="divider"></div><p class="hint-inline">卸载会移除插件代码并停用功能；配置与数据默认保留，可随时从「可获取」重新安装。</p>';
-    return html;
+
+  function openCatalogDetail(id, fromPop = false) {
+    if (!store.data?.catalog?.some(e => e.id === id)) return;
+    store.sheet = { type: 'catalog', id };
+    store._sheetFresh = true;
+    renderSheet(); showSheet();
+    if (!fromPop) proSyncUrl({}, true);
   }
 
-  function renderHelpBody() {
-    const h = store.help;
-    if (!h) return '<div class="empty">正在读取帮助…</div>';
-    const q = store.helpQuery || '';
-    const sections = (h.features || []).filter((s) => matchesText(s.display_name + ' ' + s.tagline + ' ' + s.help_text + ' ' + (s.commands || []).map((c) => c.name + ' ' + c.args + ' ' + c.note).join(' '), q));
-    return '<div class="field"><input class="input" data-help-search placeholder="搜索指令或功能" value="' + esc(q) + '"></div>' +
-      (sections.length ? sections.map((s) => '<div class="section-head"><h2>' + esc(s.display_name) + '</h2><span>' + esc(s.tagline || '') + '</span></div>' +
-        ((s.commands || []).length ? '<ul class="list-plain">' + s.commands.map((c) => '<li class="cmd"><code>' + esc(((h.prefixes || ['/'])[0] || '') + c.name) + (c.args ? ' ' + esc(c.args) : '') + '</code><span>' + esc(c.note || '') + '</span></li>').join('') + '</ul>' : '') +
-        (s.help_text ? '<p class="card-sub" style="margin:8px 4px 14px;white-space:pre-wrap">' + esc(s.help_text) + '</p>' : '')).join('') : '<div class="empty">没有匹配的指令</div>');
-  }
-  function renderDataValue(v) {
-    if (v && typeof v === 'object') {
-      const preview = Array.isArray(v) ? '[' + v.length + ' 项]' : '{' + Object.keys(v).length + ' 个键}';
-      return '<details class="json-fold"><summary>' + esc(preview) + '</summary><pre class="json-pre">' + esc(JSON.stringify(v, null, 2)) + '</pre></details>';
-    }
-    if (v === null || v === undefined) return '<span class="panel-muted">—</span>';
-    if (typeof v === 'boolean') return '<span class="chip ' + (v ? 'ok' : 'outline') + '">' + (v ? '是' : '否') + '</span>';
-    return '<span class="panel-val">' + esc(String(v)) + '</span>';
-  }
-  function renderPanelData(data) {
-    if (data === null || data === undefined) return '<div class="empty compact">暂无返回数据</div>';
-    if (typeof data === 'object' && !Array.isArray(data)) {
-      const entries = Object.entries(data);
-      if (!entries.length) return '<div class="empty compact">暂无返回数据</div>';
-      return '<div class="kv-list">' + entries.map(([k, v]) => '<div class="kv-row"><div class="kv-key">' + esc(k) + '</div><div class="kv-val">' + renderDataValue(v) + '</div></div>').join('') + '</div>';
-    }
-    return '<div class="kv-list"><div class="kv-row"><div class="kv-key">data</div><div class="kv-val">' + renderDataValue(data) + '</div></div></div>';
-  }
-  function renderActionResult(r) {
-    if (!r) return '';
-    let inner = '';
-    if (r.ok) {
-      const value = r.value === undefined ? {} : r.value;
-      if (value && typeof value === 'object' && !Array.isArray(value) && !Object.keys(value).length) inner = '<span class="panel-muted">无返回内容</span>';
-      else inner = renderPanelData(value);
-    } else inner = esc(r.message || '未知错误');
-    return '<div class="action-result ' + (r.ok ? 'ok' : 'err') + '" role="status" aria-live="polite"><div class="result-head">' + (r.ok ? '动作成功' : '动作失败') + (r.label ? '：' + esc(r.label) : '') + '</div>' + inner + '</div>';
-  }
-  function renderPanelSheet(s, decl) {
-    let html = '<div class="detail-actions"><button class="mini-btn" data-action="panel-back" data-id="' + esc(s.pkgId) + '" aria-label="返回插件详情">‹ 返回插件</button>';
-    if (decl && decl.kind !== 'resource') html += '<button class="mini-btn" data-action="panel-reload" aria-label="刷新面板数据">刷新</button>';
-    html += '</div>';
-    if (decl && decl.description) html += '<p class="card-sub">' + esc(decl.description) + '</p>';
-    if (s.actionResult) html += renderActionResult(s.actionResult);
-    if (decl && decl.kind === 'resource') {
-      const src = '/api/plugins/' + encodeURIComponent(s.pkgId) + '/panel/' + encodeURIComponent(s.panelId) + '/page?t=' + encodeURIComponent(token);
-      html += '<iframe class="panel-frame" src="' + esc(src) + '" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" loading="lazy" title="' + esc((decl.title || s.panelId) + ' 资源面板') + '"></iframe>';
-      html += '<p class="card-sub">资源页在沙盒 iframe 中隔离运行。</p>';
-    } else if (s.loading && s.data === null) html += '<div class="empty compact">正在读取面板数据…</div>';
-    else if (s.error) html += '<div class="empty compact"><strong>读取面板失败</strong>' + esc(s.error) + '</div>';
-    else {
-      html += '<div class="section-head"><h2>面板数据</h2><span>' + (s.data && typeof s.data === 'object' ? Object.keys(s.data).length + ' 项' : '') + '</span></div>' + renderPanelData(s.data);
-      if (s.data !== null && s.data !== undefined) html += '<details class="json-fold" style="margin-top:8px"><summary>原始 JSON</summary><pre class="json-pre">' + esc(JSON.stringify(s.data, null, 2)) + '</pre></details>';
-    }
-    const actions = ((decl && decl.actions) || []).filter((a) => String(a.label || '').trim());
-    if (actions.length) {
-      html += '<div class="section-head"><h2>操作</h2><span>' + actions.length + ' 项</span></div><div class="detail-actions">';
-      for (const act of actions) {
-        const label = act.label || act.id;
-        const cls = act.dangerous ? 'tonal-btn danger' : 'tonal-btn';
-        const aria = label + (act.dangerous ? '（危险操作）' : '');
-        const mark = act.dangerous ? ' · 危险' : '';
-        html += '<button class="' + cls + '" data-action="panel-run" data-panel-action="' + esc(act.id) + '" aria-label="' + esc(aria) + '">' + esc(label) + mark + '</button>';
-      }
-      html += '</div>';
-      const pending = s.pendingAction ? actions.find((a) => a.id === s.pendingAction) : null;
-      if (pending) {
-        const need = String(pending.confirm || '').trim();
-        html += '<div class="confirm-box" role="group" aria-label="确认操作"><div class="label">确认执行：' + esc(pending.label || pending.id) + '</div>';
-        if (need) html += '<p class="card-sub">请输入确认文本「<code>' + esc(need) + '</code>」后继续。</p><input class="input" data-panel-confirm-input value="' + esc(s.confirmText || '') + '" aria-label="确认文本" autocomplete="off" placeholder="' + esc(need) + '">';
-        else html += '<p class="card-sub">这是危险操作，确认后立即执行。</p>';
-        html += '<div class="card-actions"><button class="tonal-btn danger" data-action="panel-confirm" data-panel-action="' + esc(pending.id) + '" aria-label="确认执行 ' + esc(pending.label || pending.id) + '">确认执行</button>';
-        html += '<button class="tonal-btn outline" data-action="panel-cancel-confirm" aria-label="取消执行">取消</button></div></div>';
-      }
-    }
-    return html;
-  }
-  function renderSheet() {
-    if (!store.sheet) return;
-    const { type } = store.sheet;
-    if (type === 'plugin') {
-      const pkg = store.data.plugins.find((p) => p.id === store.sheet.id);
-      if (!pkg) { hideSheet(); return; }
-      $('#sheet-title').textContent = pkg.display_name;
-      $('#sheet-sub').textContent = pkg.id + ' · v' + pkg.version + (pkg.pinned ? ' · 已锁版' : '');
-      $('#sheet-body').innerHTML = renderPluginSheet(pkg);
-    } else if (type === 'panel') {
-      const s = store.sheet;
-      const pkg = store.data ? store.data.plugins.find((x) => x.id === s.pkgId) : null;
-      const decl = s.decl || (pkg && (pkg.panels || []).find((x) => x.id === s.panelId)) || null;
-      $('#sheet-title').textContent = (decl && decl.title) || s.panelId;
-      $('#sheet-sub').textContent = ((pkg && pkg.display_name) || s.pkgId) + ' · 面板';
-      $('#sheet-body').innerHTML = renderPanelSheet(s, decl);
-    } else if (type === 'help') {
-      $('#sheet-title').textContent = '帮助与指令';
-      $('#sheet-sub').textContent = '前缀 ' + ((store.help && store.help.prefixes) || ['/']).join(' ');
-      $('#sheet-body').innerHTML = renderHelpBody();
-    } else if (type === 'catalog') {
-      const entry = (store.data.catalog || []).find((e) => e.id === store.sheet.id);
-      if (!entry) { hideSheet(); return; }
-      $('#sheet-title').textContent = entry.display_name || entry.id;
-      $('#sheet-sub').textContent = '仓库 v' + entry.version + ' · ' + fmtSize(entry.size);
-      const _pkg = installedForEntry(entry);
-      $('#sheet-sub').textContent = '仓库 v' + entry.version + (_pkg ? ' · 已安装 v' + _pkg.version : ' · 未安装') + ' · ' + fmtSize(entry.size);
-      $('#sheet-body').innerHTML = catalogDetailHtml(entry);
-    }
-  }
-  function showSheet() {
-    const sheet = $('#sheet'), scrim = $('#scrim');
-    const wasOpen = sheet.classList.contains('open');
-    if (!wasOpen) store.focusReturn = document.activeElement;
-    sheet.hidden = false; scrim.hidden = false;
-    sheet.style.transform = '';
-    void sheet.offsetHeight;
-    sheet.classList.add('open'); scrim.classList.add('show');
-    if (!wasOpen) setTimeout(() => {
-      if (!sheet.classList.contains('open')) return;
-      const first = sheet.querySelector('#sheet-close');
-      if (first && !sheet.contains(document.activeElement)) first.focus({ preventScroll: true });
-    }, 60);
-  }
-  function hideSheet() {
-    const sheet = $('#sheet'), scrim = $('#scrim');
-    sheet.classList.remove('open'); scrim.classList.remove('show');
-    store.sheet = null;
-    const back = store.focusReturn; store.focusReturn = null;
-    setTimeout(() => { if (!sheet.classList.contains('open')) { sheet.hidden = true; scrim.hidden = true; } }, 320);
-    if (back && typeof back.focus === 'function' && document.contains(back)) setTimeout(() => { try { back.focus({ preventScroll: true }); scrollTo(0, window.scrollY); } catch {} }, 0);
-  }
-  function openPlugin(id, focusConfig) {
-    const pkg = store.data.plugins.find((p) => p.id === id);
-    if (!pkg) return;
-    const drafts = {};
-    for (const f of pkg.features || []) drafts[f.id] = JSON.parse(JSON.stringify(f.config || {}));
-    store.drafts[id] = drafts;
-    store.fieldErrors = {};
-    store.sheet = { type: 'plugin', id, focusConfig: !!focusConfig };
-    renderSheet(); showSheet();
-    if (gallerySupported(id)) loadGallery(id);
-    if (focusConfig) {
-      const first = pkg.features && pkg.features[0] && $('#plugin-config-' + pkg.features[0].id);
-      if (first) setTimeout(() => {
-        const body = $('#sheet-body'); if (!body) return;
-        const top = first.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 8;
-        body.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      }, 120);
-    }
-  }
-  function openCatalogDetail(id) {
-    store.sheet = { type: 'catalog', id };
-    renderSheet(); showSheet();
-  }
-  function openPanel(pkgId, panelId) {
-    const pkg = store.data && store.data.plugins.find((x) => x.id === pkgId);
-    if (!pkg) return;
-    touchRecentPlugin(pkgId);
-    const decl = (pkg.panels || []).find((x) => x.id === panelId) || null;
-    const sheet = { type: 'panel', pkgId, panelId, decl, data: null, loading: true, error: '', resource: (decl && decl.resource) || null, pendingAction: null, confirmText: '', actionResult: null };
-    store.sheet = sheet;
-    store.panelSeq += 1;
-    renderSheet(); showSheet();
-    loadPanelData(sheet);
-  }
-  async function loadPanelData(sheet) {
-    const seq = ++store.panelSeq;
-    sheet.loading = true; sheet.error = '';
-    if (store.sheet === sheet) renderSheet();
-    try {
-      const res = await api('/api/plugins/' + encodeURIComponent(sheet.pkgId) + '/panel/' + encodeURIComponent(sheet.panelId));
-      if (store.sheet !== sheet || seq !== store.panelSeq) return;
-      if (res.panel) sheet.decl = res.panel;
-      sheet.data = res.data === undefined ? {} : res.data;
-      sheet.resource = res.resource || (sheet.decl && sheet.decl.resource) || null;
-    } catch (e) {
-      if (store.sheet !== sheet || seq !== store.panelSeq) return;
-      sheet.error = e.message || String(e);
-    }
-    sheet.loading = false;
-    if (store.sheet === sheet) renderSheet();
-  }
-  async function runPanelAction(actionId, confirmText) {
-    const s = store.sheet;
-    if (!s || s.type !== 'panel') return;
-    const act = ((s.decl && s.decl.actions) || []).find((a) => a.id === actionId);
-    const label = (act && (act.label || act.id)) || actionId;
-    setBusy(1);
-    s.actionResult = null; s.pendingAction = null; s.confirmText = '';
-    renderSheet();
-    try {
-      const res = await api('/api/plugins/' + encodeURIComponent(s.pkgId) + '/panel/' + encodeURIComponent(s.panelId) + '/action/' + encodeURIComponent(actionId), { method: 'POST', body: { confirm: confirmText || '', params: {} } });
-      if (store.sheet !== s) { setBusy(-1); return; }
-      s.actionResult = { ok: true, label, value: res.result !== undefined ? res.result : res };
-      toast('已执行：' + label);
-      await loadPanelData(s);
-    } catch (e) {
-      if (store.sheet === s) {
-        s.actionResult = { ok: false, label, message: e.message || String(e) };
-        renderSheet();
-      }
-      toast('动作失败：' + label, true);
-    } finally { setBusy(-1); }
-  }
-  async function openHelp() {
-    try {
-      setBusy(1);
-      store.help = await api('/api/help');
-      store.helpQuery = '';
-      store.sheet = { type: 'help' };
-      renderSheet(); showSheet();
-    } catch (e) { toast('读取帮助失败：' + e.message, true); }
-    finally { setBusy(-1); }
-  }
   async function refresh(quiet = false, initial = false) {
     let data;
     try {
@@ -2800,28 +2494,29 @@
       const reason = raw.includes('Failed to fetch') ? '无法访问宿主（离线时保留上次内容）' : (unauth ? '口令缺失或已过期' : raw.slice(0, 90));
       store.connError = reason; store.connUnauthorized = unauth;
       const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error';
-      if (quiet) {
+      if (quiet && store.data) {
         const st = $('#host-status'); if (st) setText(st, '连接中断 · 自动重试中');
         return;
       }
       const st = $('#host-status'); if (st) setText(st, unauth ? '需要访问口令' : '连接失败：' + reason);
       if (!store.data) renderConnectionIssue();
-      if (!initial) toast('连接宿主失败：' + reason, true);
+      if (!quiet && !initial) toast('连接宿主失败：' + reason, true);
       if (!initial) throw e;
       return;
     }
     // NETWORK_RENDER_SPLIT
+    document.body.dataset.boot = 'ready';
     store.data = data; store.connError = ''; store.connUnauthorized = false; store.booted = true;
     try {
-      renderTopStatus(); updateBadges(); renderDrawerFoot();
+      renderTopStatus(); updateBadges(); renderDrawerFoot(); refreshAccountStatus();
       if (!store.sheet && store.tab === 'recovery') await loadRecoveryData();
       if (!store.sheet && store.tab === 'jobs') await loadJobsData();
       if (!store.sheet) { renderIfChanged(); updateVolatile(); }
       else if (store.sheet.type === 'catalog') renderSheet();
-      const deepPlugin = params.get('plugin');
-      if (!store.deepOpened && deepPlugin && data.plugins.some((p) => p.id === deepPlugin)) {
+      if (!store.deepOpened) {
         store.deepOpened = true;
-        openPlugin(deepPlugin);
+        if (FORM_TABS.includes(store.tab)) await enterTab(store.tab, { fromPop: true });
+        if (params.get('plugin') || params.get('view') || params.get('catalog')) await proApplyUrlState();
       }
     } catch (err) {
       console.error('console render error', err);
@@ -2848,45 +2543,50 @@
     const el = e.target.closest('[data-action]');
     if (!el) return;
     const action = el.dataset.action;
-    if (action === 'toggle-auto' || action === 'toggle-feature') return;
+    if (action === 'toggle-auto') return;
     try {
-      if (action === 'settings-tab') { store.settingsTab = el.dataset.stab || 'general'; render(true); }
-      else if (action === 'settings-refresh') { await loadSettings(); }
-      else if (action === 'reset-settings-form') { buildSettingsForm(); store.settingsBackup = null; render(true); toast('已还原为上次读取的配置'); }
-      else if (action === 'save-settings') {
-        setBusy(1);
-        try {
-          const res = await api('/api/settings', { method: 'POST', body: settingsPayload() });
-          store.settings = res; store.settingsBackup = res.backup || null; buildSettingsForm();
-          const changed = res.changed || [];
-          toast(changed.length ? '已保存并热加载：' + changed.join('、') + ((changed.includes('console')) ? '（控制台监听改动重启后生效）' : '') : '没有需要保存的修改');
-          await refresh(true); render(true);
-        } finally { setBusy(-1); }
+      if (action === 'settings-tab') {
+        store.settingsTab = el.dataset.stab || 'general'; render(true);
+        $('#stab-' + store.settingsTab)?.focus({ preventScroll: true });
+      } else if (action === 'settings-refresh') {
+        if (settingsDirty() && !(await confirmDialog({ title: '重新读取设置？', body: '尚未保存的修改会被清除。', confirmLabel: '重新读取', cancelLabel: '继续编辑', danger: true }))) return;
+        await loadSettings(false, true);
+      } else if (action === 'reset-settings-form') {
+        buildSettingsForm(); store.settingsBackup = null; render(true); toast('已撤销未保存的修改');
+      } else if (action === 'save-settings') {
+        await saveSettings();
       } else if (action === 'theme-set') {
         localStorage.setItem('acumen_theme', el.dataset.theme || 'system'); applyTheme(); if (store.tab === 'settings') render(true);
       } else if (action === 'font-scale') {
         applyFontScale(el.dataset.scale || 'standard'); if (store.tab === 'settings') render(true); toast('字号已切换');
       } else if (action === 'clear-channel') {
-        const feat = el.dataset.feature; if (store.settingsForm && store.settingsForm.channels[feat]) { store.settingsForm.channels[feat].white = ''; store.settingsForm.channels[feat].black = ''; render(true); }
+        const row = el.closest('[data-scope]');
+        row.querySelectorAll('textarea').forEach((field) => { field.value = ''; settingsField(field.dataset.sf, ''); });
       } else if (action === 'reconnect-bots') {
-        setBusy(1); try { await api('/api/settings', { method: 'POST', body: { reconnect: true } }); toast('已请求重连全部连接'); await refresh(true); } finally { setBusy(-1); }
+        setBusy(1); try { await api('/api/settings', { method: 'POST', body: { reconnect: true } }); toast('正在重连已保存的账号'); await refresh(true); } finally { setBusy(-1); }
       } else if (action === 'add-bot') {
         if (!store.settingsForm) return;
-        let n = (store.settingsForm.bots || []).length + 1; let id = 'bot' + n;
-        while ((store.settingsForm.bots || []).some((b) => b.id === id)) { n += 1; id = 'bot' + n; }
-        store.settingsForm.bots.push({ id, enabled: true, protocol: 'satori', url: '', module: '', token: '', token_set: false, _new: true });
-        render(true); toast('已添加新账号，填写后保存');
+        const bots = store.settingsForm.bots;
+        bots.push(newAccount(bots));
+        render(true);
+        const input = $('#bot-url-' + (bots.length - 1));
+        input?.focus({ preventScroll: true }); input?.scrollIntoView({ block: 'center' });
       } else if (action === 'remove-bot') {
         const idx = Number(el.dataset.idx); if (!store.settingsForm || !store.settingsForm.bots[idx]) return;
-        if (!(await confirmDialog({ title: '移除账号？', body: '将移除账号 ' + store.settingsForm.bots[idx].id + '，保存设置后该连接会断开。', confirmLabel: '移除', danger: true }))) return;
+        if (!(await confirmDialog({ title: '移除账号？', body: '移除 ' + store.settingsForm.bots[idx].id + ' 后，保存设置才会断开连接。', confirmLabel: '移除', danger: true }))) return;
         store.settingsForm.bots.splice(idx, 1); render(true);
-      }       else if (action === 'go-backups') { await enterTab('backups'); }
+      } else if (action === 'go-backups') { await enterTab('backups'); }
       else if (action === 'mem-toggle') { await memoryToggleContext(el.dataset.id); }
       else if (action === 'mem-more') { memoryLoadMore(); }
       else if (action === 'mem-clear') { memoryClearQuery(); }
       else if (action === 'mem-clear-filters') { memoryClearFilters(); }
       else if (action === 'mem-retry-ctx') { memoryRetryContext(el.dataset.id); }
       else if (action === 'mem-retry') { if (store.mem.facetsError) await loadMemory(true); else memoryFetchSearch(0, false); }
+      else if (action === 'jump') {
+        if (el.dataset.part) store.settingsTab = el.dataset.part;
+        await enterTab(el.dataset.to);
+      } else if (action === 'more-results') { store.homeLimit = (store.homeLimit || 10) + 20; render(true); }
+      else if (action === 'find-command') { await openHelp({ query: el.dataset.command }); }
       else if (action === 'go-failed') { await enterTab('recovery'); setTimeout(() => scrollToRecoverySection('#failed-section'), 80); }
       else if (action === 'go-unresolved') { await enterTab('recovery'); setTimeout(() => scrollToRecoverySection('#unresolved-section'), 80); }
       else if (action === 'scroll-failed') { scrollToRecoverySection('#failed-section'); }
@@ -2899,10 +2599,6 @@
       else if (action === 'quick-filter') { store.quickFilter = el.dataset.quick || 'all'; render(true); }
       else if (action === 'clear-filters') { store.sectionFilter = 'all'; store.quickFilter = 'all'; store.query = ''; const si = $('#search'); if (si) si.value = ''; render(true); }
       else if (action === 'open-plugin-config') { openPlugin(el.dataset.id, true); }
-      else if (action === 'recent-open') {
-        const pkg = (store.data.plugins || []).find((p) => p.id === el.dataset.id);
-        if (pkg) { touchRecentPlugin(pkg.id); if ((pkg.panels || []).length === 1) openPanel(pkg.id, pkg.panels[0].id); else if ((pkg.config_schema || []).length && !(pkg.panels || []).length) openPlugin(pkg.id, true); else openPlugin(pkg.id); }
-      }
       else if (action === 'enable-plugin') {
         setBusy(1);
         try {
@@ -2983,7 +2679,7 @@
       else if (action === 'jobs-refresh') { setBusy(1); await loadJobsData(); render(true); setBusy(-1); }
       else if (action === 'job-cancel') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/cancel', { method: 'POST', body: {} }); toast('任务已取消，过期结果将被丢弃'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
       else if (action === 'job-retry') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/retry', { method: 'POST', body: {} }); toast('任务已重新排队'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
-      else if (action === 'open-plugin') openPlugin(el.dataset.id);
+      else if (action === 'open-plugin') openPlugin(el.dataset.id, !!el.dataset.field, { field: el.dataset.field });
       else if (action === 'open-panel') openPanel(el.dataset.id, el.dataset.panel);
       else if (action === 'gallery-upload') { const root = el.closest('.gallery-field'); const input = root && root.querySelector('.gallery-file'); if (input) input.click(); }
       else if (action === 'gallery-link') { const field = el.closest('.gallery-field'); const row = field && field.querySelector('.gallery-link-row'); if (row) { row.hidden = !row.hidden; const input = row.querySelector('input'); if (!row.hidden && input) input.focus({ preventScroll: true }); } }
@@ -3070,78 +2766,6 @@
         if (!draft) return;
         draft[key] = ''; if (store.fieldErrors) delete store.fieldErrors[s.id + ':' + feature + ':' + key];
         renderSheet(); toast('已标记清除，保存后生效');
-      } else if (action === 'reload-config') {
-        const s = store.sheet, pkg = s && store.data.plugins.find((p) => p.id === s.id);
-        const feature = el.dataset.feature;
-        if (!pkg) return;
-        const fresh = (pkg.features || []).find((f) => f.id === feature);
-        store.drafts[pkg.id][feature] = JSON.parse(JSON.stringify((fresh && fresh.config) || {}));
-        const prefix = pkg.id + ':' + feature + ':';
-        for (const k of Object.keys(store.fieldErrors || {})) if (k.startsWith(prefix)) delete store.fieldErrors[k];
-        renderSheet(); toast('已撤销未保存修改');
-      } else if (action === 'reset-config') {
-        const s = store.sheet, pkg = s && store.data.plugins.find((p) => p.id === s.id);
-        const feature = el.dataset.feature;
-        if (!pkg || !feature) return;
-        if (!(await confirmDialog({ title: '恢复默认字段？', body: '未建模键会保留；密钥默认清空后需保存才生效。', confirmLabel: '恢复默认' }))) return;
-        const schema = pkg.config_schema || [];
-        const known = new Set(schema.map((f) => f.key));
-        const prev = store.drafts[pkg.id][feature] || {};
-        const next = {};
-        for (const k of Object.keys(prev)) if (!known.has(k)) next[k] = JSON.parse(JSON.stringify(prev[k]));
-        for (const field of schema) {
-          let def = field.default;
-          if (def === undefined || def === null) def = field.kind === 'bool' ? false : field.kind === 'int' || field.kind === 'float' ? 0 : field.kind === 'list' ? [] : field.kind === 'table' ? {} : '';
-          next[field.key] = JSON.parse(JSON.stringify(def));
-        }
-        store.drafts[pkg.id][feature] = next;
-        const prefix = pkg.id + ':' + feature + ':';
-        for (const k of Object.keys(store.fieldErrors || {})) if (k.startsWith(prefix)) delete store.fieldErrors[k];
-        renderSheet(); toast('已载入默认字段，保存后生效');
-      } else if (action === 'save-config') {
-        const pkgId = store.sheet && store.sheet.id;
-        const feature = el.dataset.feature;
-        const pkg = store.data.plugins.find((p) => p.id === pkgId);
-        const draft = store.drafts[pkgId] && store.drafts[pkgId][feature];
-        if (!pkg || !draft) return;
-        let bad = false;
-        if (!store.fieldErrors) store.fieldErrors = {};
-        for (const field of pkg.config_schema || []) {
-          const key = field.key, val = draft[key], errKey = pkgId + ':' + feature + ':' + key;
-          if (field.required && (val === undefined || val === null || val === '')) { store.fieldErrors[errKey] = '必填'; bad = true; continue; }
-          if (field.kind === 'list' || field.kind === 'table') {
-            if (typeof val === 'string') {
-              try { draft[key] = JSON.parse(val); delete store.fieldErrors[errKey]; }
-              catch { store.fieldErrors[errKey] = '不是合法 JSON'; bad = true; }
-            } else if (field.kind === 'list' && !Array.isArray(val)) { store.fieldErrors[errKey] = '需要 JSON 数组'; bad = true; }
-            else if (field.kind === 'table' && (typeof val !== 'object' || val === null || Array.isArray(val))) { store.fieldErrors[errKey] = '需要 JSON 对象'; bad = true; }
-          } else if (field.kind === 'int' || field.kind === 'float') {
-            const n = Number(val);
-            if (!Number.isFinite(n)) { store.fieldErrors[errKey] = '需要数字'; bad = true; }
-            else if (field.min !== undefined && field.min !== null && n < field.min) { store.fieldErrors[errKey] = '不能小于 ' + field.min; bad = true; }
-            else if (field.max !== undefined && field.max !== null && n > field.max) { store.fieldErrors[errKey] = '不能大于 ' + field.max; bad = true; }
-            else delete store.fieldErrors[errKey];
-          }
-        }
-        const prefix = pkgId + ':' + feature + ':';
-        if (Object.keys(store.fieldErrors).some((k) => k.startsWith(prefix))) bad = true;
-        if (bad) { renderSheet(); toast('请先修正标出的字段', true); return; }
-        setBusy(1);
-        try {
-          const res = await api('/api/plugins/' + encodeURIComponent(feature) + '/config', { method: 'POST', body: { config: draft } });
-          if (!res.ok) {
-            for (const err of (res.report && res.report.errors) || []) store.fieldErrors[pkgId + ':' + feature + ':' + err.key] = err.message;
-            renderSheet(); toast('配置校验失败，未保存', true);
-          } else {
-            toast('配置已保存并热加载');
-            const data = await refresh(true);
-            const fresh = data && data.plugins.find((p) => p.id === pkgId);
-            if (fresh) {
-              for (const f of fresh.features || []) store.drafts[pkgId][f.id] = JSON.parse(JSON.stringify(f.config || {}));
-            }
-            if (store.sheet) renderSheet();
-          }
-        } finally { setBusy(-1); }
       } else if (action === 'receipt-reconcile') {
         setBusy(1);
         try {
@@ -3397,14 +3021,6 @@
           toast(actionEl.checked ? '自动更新已开启（维护窗口内兼容更新）' : '自动更新已关闭');
           await refresh(true);
         } catch (err) { toast(err.message, true); }
-      } else if (action === 'toggle-feature') {
-        const feature = actionEl.dataset.feature;
-        try {
-          await api('/api/plugins/' + encodeURIComponent(feature) + '/enable', { method: 'POST', body: { enabled: actionEl.checked } });
-          toast(feature + (actionEl.checked ? ' 已启用' : ' 已停用'));
-          await refresh(true);
-          if (store.sheet) renderSheet();
-        } catch (err) { toast(err.message, true); actionEl.checked = !actionEl.checked; }
       }
       return;
     }
@@ -3414,6 +3030,16 @@
   document.addEventListener('input', (e) => {
     const sf = e.target.closest('[data-sf]');
     if (sf) { settingsField(sf.dataset.sf, sf.type === 'checkbox' ? sf.checked : sf.value); return; }
+    if (e.target.id === 'scope-search') {
+      const terms = proTerms(e.target.value);
+      let matched = false;
+      document.querySelectorAll('.scope-row').forEach((row) => {
+        row.hidden = !proMatchTerms(row.dataset.scope + ' ' + row.querySelector('b').textContent, terms);
+        if (!row.hidden) matched = true;
+      });
+      $('#scope-empty').hidden = matched;
+      return;
+    }
     if (e.target.id === 'sticker-search') {
       store.stickerQuery = e.target.value;
       const pos = e.target.selectionStart || e.target.value.length;
@@ -3443,34 +3069,7 @@
     const ta = e.target.closest && e.target.closest('[data-ambient-file]');
     if (ta) { const el = document.getElementById('amb-char-' + ta.dataset.ambientFile); if (el) el.textContent = ta.value.length + ' 字'; }
   });
-  function updateDraft(el) {
-    if (!store.sheet || store.sheet.type !== 'plugin') return;
-    const pkgId = store.sheet.id;
-    const feature = el.dataset.feature, key = el.dataset.key, kind = el.dataset.kind;
-    const draft = store.drafts[pkgId] && store.drafts[pkgId][feature];
-    if (!draft) return;
-    const errKey = pkgId + ':' + feature + ':' + key;
-    if (!store.fieldErrors) store.fieldErrors = {};
-    let value;
-    if (kind === 'bool') value = el.checked;
-    else if (kind === 'int') {
-      const n = parseInt(el.value, 10);
-      if (!Number.isFinite(n)) { el.classList.add('error'); store.fieldErrors[errKey] = '需要整数'; return; }
-      value = n;
-    } else if (kind === 'float') {
-      const n = parseFloat(el.value);
-      if (!Number.isFinite(n)) { el.classList.add('error'); store.fieldErrors[errKey] = '需要数字'; return; }
-      value = n;
-    } else if (kind === 'list' || kind === 'table') {
-      try { value = JSON.parse(el.value); el.classList.remove('error'); }
-      catch { el.classList.add('error'); store.fieldErrors[errKey] = '不是合法 JSON'; return; }
-    } else if (kind === 'secret') {
-      if (el.value === '') return;
-      value = el.value;
-    } else value = el.value;
-    draft[key] = value;
-    delete store.fieldErrors[errKey];
-  }
+
   function updateExtraDraft(el) {
     if (!store.sheet || store.sheet.type !== 'plugin') return;
     const pkgId = store.sheet.id;
@@ -3495,6 +3094,7 @@
     });
   });
   document.querySelectorAll('.drawer-link').forEach((btn) => {
+    if (!btn.dataset.nav) return;
     btn.addEventListener('click', () => {
       const tab = btn.dataset.nav;
       if (tab === 'help') { closeDrawer(); openHelp(); return; }
@@ -3502,7 +3102,24 @@
       window.scrollTo({ top: 0 });
     });
   });
-  $('#search').addEventListener('input', (e) => { store.query = e.target.value; render(true); });
+  $('#search').addEventListener('input', (e) => {
+    store.query = e.target.value;
+    store.homeLimit = 10;
+    render(true);
+  });
+  $('#search').addEventListener('keydown', e => {
+    if (e.isComposing || store.tab !== 'home') return;
+    if (e.key === 'Enter' && store.query.trim()) $('.work-results .task-row')?.click();
+    if (e.key === 'ArrowDown') { e.preventDefault(); $('.home-page .task-row')?.focus(); }
+  });
+  document.addEventListener('keydown', e => {
+    if (store.sheet || store.drawerOpen || store.confirmResolver || e.isComposing || !store.data) return;
+    if (e.target.closest?.('input,textarea,select,[contenteditable]')) return;
+    if (e.key !== '/' && !((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) return;
+    e.preventDefault();
+    const focus = () => { if (!$('.search-row').hidden) $('#search').focus(); };
+    if ($('.search-row').hidden) enterTab('home').then(focus); else focus();
+  });
   $('#btn-theme').addEventListener('click', () => {
     const dark = root.dataset.theme !== 'dark';
     root.dataset.theme = dark ? 'dark' : 'light';
@@ -3567,6 +3184,7 @@
     }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card.tappable')) { e.preventDefault(); e.target.click(); }
   });
+  $('#pick-package').addEventListener('click', () => { closeDrawer(); $('#file-install').click(); });
   $('#file-install').addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
@@ -3602,13 +3220,12 @@
   })();
   window.addEventListener('offline', () => { const st = $('#host-status'); if (st) st.textContent = '网络已断开 · 显示上次内容'; const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error'; });
   window.addEventListener('online', () => { refresh(true).catch(() => {}); });
-  refresh(false, true).then(() => { if (FORM_TABS.includes(store.tab)) enterTab(store.tab); else if (store.tab === 'recovery' || store.tab === 'jobs') enterTab(store.tab); }).catch(() => {});
+  refresh(false, true).catch(() => {});
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     refresh(true).catch(() => {});
     if (store.tab === 'logs' && store.logFollow && !store.logStreamOn && !store.sheet) loadLogs(true).catch(() => {});
   }, 4000);
-
 
   /* ==================== UI Pro：帮助速读中心与通用工具 ==================== */
   const PRO = {
@@ -3749,7 +3366,7 @@
     const url = '/api/help' + (store.helpAll ? '?all=1' : '');
     return api(url).then((h) => {
       store.help = h;
-      if (!opts.keepQuery) { store.helpQuery = ''; store.helpCat = 'all'; store.helpPlugin = 'all'; store.helpOpenIds = {}; }
+      if (!opts.keepQuery) { store.helpQuery = opts.query || ''; store.helpCat = 'all'; store.helpPlugin = 'all'; store.helpOpenIds = {}; }
       store.sheet = { type: 'help' };
       store._sheetFresh = true;
       renderSheet(); showSheet();
@@ -3772,13 +3389,13 @@
       SECTION_ORDER.filter((k) => catCounts[k]).map((k) => catChip(k, proSecLabel(k), catCounts[k])).join('') + '</div>';
     const jumpOpts = '<option value="all"' + ((store.helpPlugin || 'all') === 'all' ? ' selected' : '') + '>全部插件（共 ' + feats.length + ' 个）</option>' +
       feats.slice().sort((a, b) => (a.rank || 50) - (b.rank || 50)).map((f) => '<option value="' + esc(f.id) + '"' + (store.helpPlugin === f.id ? ' selected' : '') + '>' + esc(f.display_name) + '（' + (f.commands || []).length + ' 条）</option>').join('');
-    return '<div class="help-sticky">' + '<div class="help-brand"><svg class="help-logo" viewBox="0 0 512 512" aria-hidden="true"><use href="#i-logo"/></svg><div><b>知微帮助中心</b><span>按用途找功能，点指令或示例即可复制发送</span></div></div>' +
+    return '<div class="help-sticky">' +
       '<div class="help-search-wrap"><input class="input" id="help-search-input" type="search" data-help-search placeholder="搜索指令、别名或说明（空格分隔多词）" autocomplete="off" value="' + esc(q) + '" aria-label="搜索指令">' +
       '<button type="button" class="help-clear" id="help-clear-btn" data-action="help-clear-q" aria-label="清空搜索"' + (q ? '' : ' hidden') + '>×</button></div>' +
-      catsHtml +
+      '<details class="help-options"><summary>' + workspace.svg('filter') + '按功能筛选</summary>' + catsHtml +
       '<div class="help-meta-row"><span id="help-count-text">正在统计…</span>' +
       '<button type="button" class="cmd-copy help-toggle" data-action="help-toggle-all">' + (store.helpAll ? '收起已停用插件' : '显示已停用插件') + '</button></div>' +
-      '<select class="input help-jump" data-help-jump aria-label="选择插件速查">' + jumpOpts + '</select>' +
+      '<select class="input help-jump" data-help-jump aria-label="选择插件速查">' + jumpOpts + '</select></details>' +
       '</div><div class="help-layout"><div class="help-side" id="help-side" aria-label="插件目录"></div><div id="help-results" style="min-width:0"></div></div>';
   }
   function proHelpFilterData() {
@@ -3852,7 +3469,6 @@
       b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
     });
   }
-
 
   /* ==================== UI Pro：全中文专属配置控件 ==================== */
   function proGetPath(obj, path) {
@@ -4076,20 +3692,28 @@
     const descOverride = (feature === 'live_remind' && field.key === 'targets') ? '每个推送群都要至少填 1 个主播（直播间号或抖音号），留空主播不会监控任何直播间。可点下方「挑群」或手动输入群号。' : '';
     const topKey = field.key;
     const isTop = path.length === 1;
+    const settingAttr = isTop ? ' data-setting="' + esc(topKey) + '"' : '';
     const keyTag = (!isTop || field.advanced) ? '<span class="p-key-tag">' + esc(isTop ? topKey : path[path.length - 1]) + '</span>' : '';
     const resetBtn = '<button type="button" class="p-reset" data-action="pro-field-reset" data-feature="' + esc(feature) + '" data-key="' + esc(topKey) + '" data-field-key="' + esc(topKey) + '" title="恢复此项为默认值"' + (cur !== undefined && proIsDirtyVal(cur, defVal) ? '' : ' style="visibility:hidden"') + '>重置</button>';
     let inner = '';
     if (wt === 'bool') {
       const attrs = (isTop ? ' data-config data-kind="bool"' : ' data-pp="' + esc(pathStr) + '" data-pkind="bool"') + ' data-feature="' + esc(feature) + '" data-key="' + esc(topKey) + '"';
-      return '<div class="p-field p-bool-row switch-row' + (extraClass ? ' ' + extraClass : '') + '" data-path="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-field-key="' + esc(topKey) + '" data-master="' + (topKey === 'enabled') + '">' +
+      if (isTop && topKey === 'enabled') {
+        const pkg = store.data.plugins.find((p) => p.id === pkgId);
+        const title = (pkg.features || []).length > 1 ? ('启用 ' + feature) : (label === '启用' || label === '开启' ? '启用' + pkg.display_name : label);
+        return '<label class="feature-toggle p-field" data-master="true" data-path="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-field-key="enabled"' + settingAttr + '>' +
+          '<span class="feature-toggle-text"><b class="label">' + esc(title) + '</b><small data-feature-dirty-badge="' + esc(feature) + '"></small><span class="field-error-slot"></span></span>' +
+          '<span class="switch"><input type="checkbox"' + attrs + (cur ? ' checked' : '') + ' aria-label="' + esc(title) + '"><span class="track"></span><span class="thumb"></span></span></label>';
+      }
+      return '<div class="p-field p-bool-row switch-row' + (extraClass ? ' ' + extraClass : '') + '"' + settingAttr + ' data-path="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-field-key="' + esc(topKey) + '" data-master="' + (topKey === 'enabled') + '">' +
         '<div style="min-width:0;flex:1"><div class="label">' + esc(label) + (field.required ? ' *' : '') + (dirty ? '<span class="p-dirty">已改</span>' : '') + '</div>' +
-        proDescHtml(field) + '<div data-moot-slot="' + esc(pathStr) + '"></div></div>' +
+        proDescHtml(field) + '<div class="field-error-slot"></div><div data-moot-slot="' + esc(pathStr) + '"></div></div>' +
         '<div style="display:flex;align-items:center;gap:4px;flex:none"><button type="button" class="p-reset" data-action="pro-field-reset" data-feature="' + esc(feature) + '" data-key="' + esc(topKey) + '" data-field-key="' + esc(topKey) + '" title="恢复此项默认值" style="visibility:' + (dirty && proIsDirtyVal(cur, field.default) ? 'visible' : 'hidden') + '">重置</button>' +
         '<label class="switch"><input type="checkbox"' + attrs + (cur ? ' checked' : '') + ' aria-label="' + esc(label) + '"><span class="track"></span><span class="thumb"></span></label></div></div>';
     }
     inner = proControlInner(pkgId, feature, field, cur, path, wt);
     const tag = wt === 'enum' && (field.choices || []).length <= 6 ? 'div' : 'div';
-    return '<' + tag + ' class="p-field' + (extraClass ? ' ' + extraClass : '') + '" data-path="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-field-key="' + esc(topKey) + '">' +
+    return '<' + tag + ' class="p-field' + (extraClass ? ' ' + extraClass : '') + '"' + settingAttr + ' data-path="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-field-key="' + esc(topKey) + '">' +
       '<div class="p-label-row"><div class="p-label-left"><label for="' + esc('pf-' + feature + '-' + path.map(String).join('-').replace(/[^a-zA-Z0-9_-]/g, '_')) + '">' + esc(label) + (field.required ? ' *' : '') + '</label>' + keyTag + (dirty ? '<span class="p-dirty">已改</span>' : '') + '</div>' +
       '<div class="p-label-right">' + proEffectTag(field) + resetBtn + '</div></div>' +
       '<div class="p-inputs" data-inputs-slot="' + esc(pathStr) + '">' + inner + '</div>' +
@@ -4483,7 +4107,6 @@
     if (box) box.textContent = proRenderTemplate(str || '（输入文案后这里实时预览）', vars);
   }
 
-
   /* ==================== UI Pro：字段联动、脏标记、保存与撤销 ==================== */
   function proDepsEval(draft, dep, schema) {
     if (!dep || dep === null) return { met: true, reason: '' };
@@ -4631,19 +4254,18 @@
     const pkg = store.data.plugins.find((p) => p.id === store.sheet.id);
     if (!pkg) return;
     const schema = pkg.config_schema || [];
+    const dirtyKeys = new Map();
     for (const f of pkg.features || []) {
       const draft = store.drafts[pkg.id] && store.drafts[pkg.id][f.id];
       if (!draft) continue;
-      const ks = proFeatureDirtyKeys(pkg, f.id);
-      const badge = document.querySelector('[data-feature-dirty-badge="' + f.id + '"]');
+      const ks = new Set(proFeatureDirtyKeys(pkg, f.id));
+      dirtyKeys.set(f.id, ks);
+      const badge = document.querySelector('[data-feature-dirty-badge="' + CSS.escape(f.id) + '"]');
       if (badge) {
-        const txt = ks.length ? ('有 ' + ks.length + ' 项未保存修改') : (f.running ? '运行中 · 配置已同步' : '休眠待命 · 配置已同步');
+        const txt = ks.has('enabled') ? (draft.enabled ? '保存后启用' : '保存后停用，配置和数据会保留')
+          : draft.enabled === false ? '已停用，仍可编辑设置' : (f.running ? '正在运行' : '已启用，按需启动');
         if (badge.textContent !== txt) badge.textContent = txt;
       }
-      const master = proMasterField(schema);
-      const masterOff = !!(master && draft[master.key] === false);
-      const mnote = document.querySelector('[data-master-note="' + f.id + '"]');
-      if (mnote && mnote.hidden === masterOff) mnote.hidden = !masterOff;
     }
     document.querySelectorAll('#sheet-body .p-field[data-path]').forEach((wrap) => {
       const feature = wrap.dataset.feature;
@@ -4654,9 +4276,8 @@
       const topKey = wrap.dataset.fieldKey;
       const scField = schema.find((s) => s.key === topKey) || { key: topKey, kind: 'string', label: topKey };
       const cur = proGetPath(draft, path);
-      const isMaster = wrap.dataset.master === 'true';
       if (path.length === 1) {
-        const dirty = proFeatureDirtyKeys(pkg, feature).includes(topKey);
+        const dirty = dirtyKeys.get(feature)?.has(topKey);
         const labelBox = wrap.querySelector('.p-label-left') || wrap.querySelector('.label');
         if (labelBox) {
           const mark = labelBox.querySelector('.p-dirty');
@@ -4681,14 +4302,11 @@
             mslot.innerHTML = sig ? '<div class="moot-note">当前不生效：' + esc(sig) + '</div>' : '';
           }
         }
-        const inputBox = wrap.querySelector('.p-inputs');
-        if (inputBox) inputBox.querySelectorAll('input, select, textarea').forEach((inp) => {
-          if (inp.type === 'hidden') return;
-          if (inp.disabled !== !depRes.met) inp.disabled = !depRes.met;
+        const inputBox = wrap.querySelector('.p-inputs') || wrap.querySelector('.switch');
+        inputBox?.querySelectorAll('input:not([type="hidden"]), select, textarea, button').forEach((inp) => {
+          if (!depRes.met && !inp.disabled) { inp.disabled = true; inp.dataset.disabledByDependency = '1'; }
+          else if (depRes.met && inp.dataset.disabledByDependency) { inp.disabled = false; delete inp.dataset.disabledByDependency; }
         });
-        const masterOff = (function() { const m = proMasterField(schema); return !!(m && draft[m.key] === false); })();
-        const dimOpacity = (!isMaster && masterOff && depRes.met) ? '.72' : '';
-        if (wrap.style.opacity !== dimOpacity) wrap.style.opacity = dimOpacity;
       } else {
         // 嵌套子字段：比较草稿值与父字段默认值的对应子项
         const parentDef = scField.default;
@@ -5028,7 +4646,6 @@
     if (empty) empty.hidden = shown !== 0;
   }
 
-
   /* ==================== UI Pro：插件详情、面板与防撤回工作台 ==================== */
   function renderField(pkgId, feature, field, value, origValue) {
     return proRenderField(pkgId, feature, field, value, origValue, [field.key]);
@@ -5267,39 +4884,10 @@
     if (type === 'help') proRenderHelpResultsDom();
     if (type === 'plugin') {
       // 初次渲染立即把 depends 联动与总开关状态同步到 DOM（不改字段值），避免一帧未降级态
-      proApplyInitialMoot();
+      proRefreshChrome();
     } else proRenderSaveBar();
     proScheduleTargetLabels();
   }
-  function proApplyInitialMoot() {
-    if (!store.sheet || store.sheet.type !== 'plugin' || !store.data) return;
-    const pkg = store.data.plugins.find((p) => p.id === store.sheet.id);
-    if (!pkg) return;
-    const schema = pkg.config_schema || [];
-    document.querySelectorAll('#sheet-body .p-field[data-path]').forEach((wrap) => {
-      let path;
-      try { path = JSON.parse(wrap.dataset.path); } catch { return; }
-      const feature = wrap.dataset.feature;
-      const draft = store.drafts[pkg.id] && store.drafts[pkg.id][feature];
-      if (!draft || path.length !== 1) return;
-      const scField = schema.find((s) => s.key === wrap.dataset.fieldKey);
-      if (!scField) return;
-      const depRes = proDepsEval(draft, scField.depends, schema);
-      wrap.classList.toggle('p-moot', !depRes.met);
-      const mslot = wrap.querySelector('[data-moot-slot]');
-      if (mslot) {
-        const sig = depRes.met ? '' : depRes.reason;
-        mslot.dataset.msig = sig;
-        mslot.innerHTML = sig ? '<div class="moot-note">当前不生效：' + esc(sig) + '</div>' : '';
-      }
-      const inputBox = wrap.querySelector('.p-inputs');
-      if (inputBox && !depRes.met) inputBox.querySelectorAll('input, select, textarea, button').forEach((inp) => {
-        if (inp.type !== 'hidden') inp.disabled = true;
-      });
-    });
-    proRefreshChrome();
-  }
-
   /* ---------- 友好数据渲染（不再倾倒英文键与 JSON） ---------- */
   const PRO_PANEL_LABELS = {
     ok: '结果', enabled: '启用状态', running: '运行状态', version: '版本', count: '数量', message: '提示信息',
@@ -5505,6 +5093,7 @@
     const pkg = store.data && store.data.plugins.find((x) => x.id === pkgId);
     if (!pkg) return;
     const decl = (pkg.panels || []).find((x) => x.id === panelId) || null;
+    if (decl) touchRecentPlugin(pkgId, { panel: panelId });
     const sheet = { type: 'panel', pkgId, panelId, decl, data: null, loading: true, error: '', resource: (decl && decl.resource) || null, pendingAction: null, confirmText: '', actionResult: null, actionParams: {} };
     store.sheet = sheet;
     store.panelSeq += 1;
@@ -5769,7 +5358,6 @@
     } catch (e) { toast('检测失败：' + (e.message || e), true); }
     finally { setBusy(-1); }
   }
-
 
   /* ==================== UI Pro：Snackbar、确认框与选择器 ==================== */
   function proToastDismiss() {
@@ -6068,7 +5656,7 @@
     toast(added ? ('已添加 ' + added + ' 项，点击保存后生效') : '这些项已经在列表里了');
   }
   function proRerenderFieldWrapper(pkgId, feature, path) {
-    const wrapper = document.querySelector('#sheet-body .p-field[data-path="' + CSS.escape(JSON.stringify(path)) + '"]');
+    const wrapper = document.querySelector('#sheet-body .p-field[data-feature="' + CSS.escape(feature) + '"][data-path="' + CSS.escape(JSON.stringify(path)) + '"]');
     if (!wrapper) { renderSheetPreserve(); return; }
     const pkg = store.data.plugins.find((p) => p.id === pkgId);
     const schema = pkg.config_schema || [];
@@ -6084,29 +5672,9 @@
     tmp.innerHTML = html;
     const next = tmp.firstElementChild;
     wrapper.replaceWith(next);
-    proApplyMootForSingle(next, feature, schema);
+    proRefreshChrome();
     proScheduleTargetLabels();
   }
-  function proApplyMootForSingle(wrap, feature, schema) {
-    if (!wrap) return;
-    let path;
-    try { path = JSON.parse(wrap.dataset.path); } catch { return; }
-    if (path.length !== 1) return;
-    const draft = store.drafts[wrap.dataset.feature] && store.drafts[wrap.dataset.feature][feature];
-    const scField = schema.find((s) => s.key === wrap.dataset.fieldKey);
-    if (!draft || !scField) return;
-    const depRes = proDepsEval(draft, scField.depends, schema);
-    wrap.classList.toggle('p-moot', !depRes.met);
-    const mslot = wrap.querySelector('[data-moot-slot]');
-    if (mslot) {
-      mslot.dataset.msig = depRes.met ? '' : depRes.reason;
-      mslot.innerHTML = depRes.met ? '' : '<div class="moot-note">当前不生效：' + esc(depRes.reason) + '</div>';
-    }
-    const inputBox = wrap.querySelector('.p-inputs');
-    if (inputBox) inputBox.querySelectorAll('input, select, textarea').forEach((inp) => { if (inp.type !== 'hidden') inp.disabled = !depRes.met; });
-    proRefreshChrome();
-  }
-
 
   /* ==================== UI Pro：迁移页与一键向导、历史栈与未保存守卫 ==================== */
   async function loadAmbient(silent = false) {
@@ -6245,7 +5813,11 @@
       const u = new URL(location.href);
       u.searchParams.delete('t');
       const s = store.sheet;
-      if (s && s.type === 'help') {
+      u.searchParams.delete('catalog');
+      if (s && s.type === 'catalog') {
+        u.searchParams.delete('view'); u.searchParams.delete('plugin'); u.searchParams.delete('panel');
+        u.searchParams.set('catalog', s.id);
+      } else if (s && s.type === 'help') {
         u.searchParams.delete('plugin'); u.searchParams.delete('panel');
         u.searchParams.set('view', 'help');
       } else if (s && s.type === 'plugin') {
@@ -6257,8 +5829,8 @@
         u.searchParams.set('panel', s.panelId);
       } else {
         u.searchParams.delete('view'); u.searchParams.delete('plugin'); u.searchParams.delete('panel');
-        const t = extra.tab || store.tab || 'installed';
-        if (t && t !== 'installed') u.searchParams.set('tab', t); else u.searchParams.delete('tab');
+        const t = extra.tab || store.tab || 'home';
+        if (t && t !== 'home') u.searchParams.set('tab', t); else u.searchParams.delete('tab');
       }
       const url = u.pathname + (u.search ? u.search : '') + u.hash;
       if (url === location.pathname + location.search + location.hash) push = false;
@@ -6270,17 +5842,17 @@
   function proParseUrlState() {
     const p = new URLSearchParams(location.search);
     const tabRaw = p.get('tab');
-    const tab = TAB_IDS.includes(tabRaw) ? tabRaw : 'installed';
+    const tab = TAB_IDS.includes(tabRaw) ? tabRaw : 'home';
     const plugin = (p.get('plugin') || '').trim();
     const panel = (p.get('panel') || '').trim();
     const view = p.get('view');
-    return { tab, plugin, panel, help: view === 'help' };
+    return { tab, plugin, panel, catalog: p.get('catalog'), help: view === 'help' };
   }
   async function proApplyUrlState(opts = {}) {
     const target = proParseUrlState();
     PRO.fromPop = true;
     try {
-      if (target.help) {
+      if (target.catalog) { openCatalogDetail(target.catalog, true); } else if (target.help) {
         if (!store.sheet || store.sheet.type !== 'help') await openHelp({ fromPop: true });
       } else if (target.plugin && target.panel) {
         if (!store.sheet || store.sheet.type !== 'panel' || store.sheet.pkgId !== target.plugin || store.sheet.panelId !== target.panel) {
@@ -6368,11 +5940,24 @@
       if (!ok) return;
       if (typeof buildSettingsForm === 'function') buildSettingsForm();
     }
+    if (prevTab !== tab) {
+      store.savedViews ||= {};
+      store.savedViews[prevTab] = { query: store.query, sectionFilter: store.sectionFilter, quickFilter: store.quickFilter, top: window.scrollY };
+      const saved = opts.fromPop && store.savedViews[tab];
+      store.query = saved?.query || '';
+      store.sectionFilter = saved?.sectionFilter || 'all';
+      store.quickFilter = saved?.quickFilter || 'all';
+      if (tab === 'ambient' || tab === 'oai') touchRecentPlugin(tab, { target: true });
+    }
     store.tab = tab;
     closeDrawer(false);
     if (tab !== 'logs') closeLogStream();
     updateDrawerActive();
     render(true);
+    if (prevTab !== tab) {
+      window.scrollTo(0, opts.fromPop ? store.savedViews?.[tab]?.top || 0 : 0);
+      $('#content').focus({ preventScroll: true });
+    }
     if (!opts.fromPop) proSyncUrl({ tab }, prevTab !== tab);
     try {
       if (tab === 'recovery') { await loadRecoveryData(); if (store.tab === tab) render(true); }
@@ -6475,7 +6060,6 @@
     } catch (e) { toast('回滚失败：' + (e.message || e), true); }
     finally { w.rollingBack = false; if (store.tab === 'migrate') render(true); }
   }
-
 
   /* ==================== UI Pro：事件总线与启动初始化 ==================== */
   function proCtxFromWrapper(wrapper) {
@@ -7214,22 +6798,6 @@
       history.replaceState({ acu: true }, '', u.pathname + (u.search ? u.search : '') + u.hash);
     }
   } catch {}
-  if (params.get('view') === 'help' && !store.deepOpened) {
-    // 支持 ?view=help 直接打开帮助中心（由 refresh 完成后触发）
-    const origRefresh = refresh;
-    let viewHelpOpened = false;
-    refresh = async function (quiet = false, initial = false) {
-      const r = await origRefresh(quiet, initial);
-      if (r && params.get('view') === 'help' && !viewHelpOpened) {
-        viewHelpOpened = true;
-        openHelp({ fromPop: true });
-      }
-      return r;
-    };
-  }
-
-
-
   /* ==================== UI Pro：SSE 实时日志合批渲染（低 DOM 抖动） ==================== */
   function openLogStream() {
     if (!store.logFollow || typeof EventSource === 'undefined') return;
@@ -7420,7 +6988,7 @@
         if (page) { page.style.transition = 'transform 160ms var(--m3-ease-emphasized)'; page.style.transform = ''; setTimeout(() => { page.style.transition = ''; page.classList.remove('swiping'); }, 180); }
         if (!d.active) return;
         suppressClickUntil = Date.now() + 260;
-        const order = ['installed', 'memory', 'available', 'updates', 'jobs', 'recovery'];
+        const order = MAIN_TABS;
         const idx = order.indexOf(store.tab);
         const threshold = Math.min(84, window.innerWidth * 0.2);
         let next = -1;
@@ -7441,13 +7009,12 @@
       if (blockedOverlay() || (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable=true]'))) return;
       if (e.key.toLowerCase() === 'm') { e.preventDefault(); if (store.drawerOpen) closeDrawer(); else openDrawer(); return; }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        const order = ['installed', 'memory', 'available', 'updates', 'jobs', 'recovery'];
+        const order = MAIN_TABS;
         const idx = order.indexOf(store.tab); if (idx < 0) return;
         const next = idx + (e.key === 'ArrowRight' ? 1 : -1);
         if (next >= 0 && next < order.length) { e.preventDefault(); enterTab(order[next]).then(() => window.scrollTo(0, 0)).catch(() => {}); }
       }
     });
   })();
-
 
 })();

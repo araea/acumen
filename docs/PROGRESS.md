@@ -222,3 +222,16 @@
 - OAI 文件工具沙箱：`crates/plugins/oai/src/local.rs` 提供 list_dir/read_file/write_file；仅 full 档且 user_id 在 admins 列表中启用；工作区限定 `data/oai/workspace`，拒绝绝对路径/.. /符号链接/canonical 越界，读限 2 MB 文本、写限 256 KB、权限 0600。终端执行未提供（同用户权限无法真正沙箱），如实列为缺口。
 - 验收：`cargo test --locked --workspace` 全过；`scripts/run_suite.py` 21/21（142.3s，CPU 423.6s）；v3_console 104/104、v3_tools 13/13、v3_gles 123/123；同步修复 v3_features 真实时段触发 07:06 周期报告导致的不稳定（测试关闭 period_report_enabled）与 probe-plugin 并发写 notify.log 行交错（单缓冲 write_all）。
 - 发布与生产：宿主 3.5.0（sha256 f7e7d92f…）、oai 1.1.0（epoch 1，TUF v12 268 目标，增量上传 4 文件、跳过 291 相同文件）、控制台资源 3.5.0（console/3.5.0 已发布并保留旧版）；备份 `~/dev/backups/acumen3-pre-3.5.0-20261224-070512` 后停服安装 oai/控制台并重启，再核验 host 3.5.0/oai 1.1.0/28 包/doctor ok/config validate ok/migrate verify ok/双连接 online+events_live/worker_errors=[]/回执 failed 0 dismissed 7 unresolved 0/启动后 warn-error 0/纸单 793 文件 791 PDF 全合法/update check v12/gallery 生产探针上传-列表-缩略图-删除全 200 且配置未改。证据 `docs/{release-3.5.0,production-3.5.0}.json`、`OAI.md`、`CONSOLE.md`、`PROGRESS.md`、`test-suite-results.json`。
+
+## 3.12.0（2026-12-25）：Web UI 人性化重构与更新引擎
+
+- 任务化分类、筛选平铺、状态感知目录详情、恢复页概览、折叠专业项、抽屉/横滑手势与键盘等价、最近/推荐、新品牌图标；自动更新默认开启、控制台签名热更新与核心验签/替换/健康检查/回退；TUF v25（28 包升版+console/core 3.12.0）。详见 CHANGELOG 3.12.0、docs/CONSOLE.md、docs/RELEASE.md。GitHub Release v3.12.0 当时未创建，后续统一以 3.13.0 发布。
+
+## 3.13.0（2026-12-25）：Web 控制台工作台式改版
+
+- 首页工作台：领航卡按状态给主动作、回执提醒、最近与常用（记住面板/页面上下文）、机器人管理状态行；搜索支持 `/`、Ctrl+K、Enter、↓ 并分优先级。
+- 功能目录：已安装/发现新功能两段切换；筛选与排序默认折叠、展开为等宽网格；可获取分组、未安装推荐、两行摘要与状态胶囊、行高紧凑。
+- 设置工作台：日常/账号/范围/维护四区；分段控件、吸底保存栏、只提交变更字段、撤销修改、字段级校验定位、黑白名单互斥、账号卡片与连接状态。
+- 新品牌「初芽」图标组（SVG、16/32/192/512、maskable、monochrome、apple-touch、3 个 shortcut 192）与 PWA manifest 字段；浅色 `#F6F6FC`/主色 `#5346C7`、深色 `#12131D`；顶栏精简与桌面侧栏。
+- 验收：`ui_redesign_e2e` 48、`ui_audit` 43、`ui_stability` 13、`ui_receipts_e2e` 12、`ui_plugin_lifecycle` 10、`ui_memory_e2e` 20、`console_pro` 59、`ui_prod_check` 19 + 夹具；全量回归 37/37；cargo workspace 全过；离线整包沙箱安装 3.13.0/28 包/doctor ok 且 shortcuts 未变。
+- 发布与生产：console/3.13.0、core/3.13.0、latest.json 已发布且 HTTPS 校验一致；生产备份 `acumen3-pre-3.13.0-20261225-054832` 后升级，双 Satori 在线、worker_errors=[]、回执 failed 0、doctor/config ok、生产巡检 19/19。证据 `docs/{release-3.13.0,production-3.13.0}.json`、`docs/prod-ui-results.json`。

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""3.12.0 Web UI 人性化重构验收：真实 Chromium 交互/手势/PWA/多视口 + 统一分类 + 更新功能。"""
+"""3.13.0 Web UI 工作台与编辑体验验收：真实 Chromium 交互/手势/PWA/多视口 + 统一分类 + 更新功能。"""
 import json, os, platform as pf, shutil, socket, sqlite3, subprocess, sys, time, urllib.request
 from pathlib import Path
 

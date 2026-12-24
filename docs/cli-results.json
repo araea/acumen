@@ -13,17 +13,17 @@
     {
       "name": "cli.start_hint",
       "ok": true,
-      "detail": "  ✓ 知微已启动\n知微 v3.12.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  运行中 · PID 31712 · 已运行 1 秒 · Satori 0/0 在线\n  插件 0 个已安装 · 0 个启用 · 任务 0 进行中 · 未决回执 0\n  健康：worker 与配置检查正常\n  控制台：已就绪（地址文件 /data/data/com.termux/files/usr/tmp/ac3-cli/root/state/console-url.txt；acumen console 打开）\n  root 守护：在岗（快照 35 秒前 · runit=在 · 唤醒锁=有 · 省电白名单=有）\n\n常用操作\n  查看状态并打开控制台  acumen open  （或桌面快捷方式「知微 状态并打开」）\n  打开控制台            acumen console\n  启动 / 停止 / 重启     acumen start | stop | restart\n  实时日志              acumen lo"
+      "detail": "  ✓ 知微已启动\n知微 v3.13.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  运行中 · PID 11756 · 已运行 1 秒 · Satori 0/0 在线\n  插件 0 个已安装 · 0 个启用 · 任务 0 进行中 · 未决回执 0\n  健康：worker 与配置检查正常\n  控制台：已就绪（地址文件 /data/data/com.termux/files/usr/tmp/ac3-cli/root/state/console-url.txt；acumen console 打开）\n  root 守护：在岗（快照 58 秒前 · runit=在 · 唤醒锁=有 · 省电白名单=有）\n\n常用操作\n  查看状态并打开控制台  acumen open  （或桌面快捷方式「知微 状态并打开」）\n  打开控制台            acumen console\n  启动 / 停止 / 重启     acumen start | stop | restart\n  实时日志              acumen lo"
     },
     {
       "name": "cli.start_host_live",
       "ok": true,
-      "detail": "{'console_port': 33797, 'dev': False, 'host_sha256': '1ccef2887b31fa97a69a1eefb1fbca93002ff2944ebbf1dac478bf543cba76c2', 'instance_id': 'f54775575b52d928ce20f667ea524f25', 'instance_root': '/data/data/com.termux/files/usr/tmp/ac3-cli/root', 'pid': 31712, 'prefixes': ['!'], 'started_at': 1798145743, 'uptime_seconds': 1, 'version': '3.12.0'}"
+      "detail": "{'console_port': 35261, 'dev': False, 'host_sha256': '5ce9e64e33034edc638cb620b17b86aaa5cb93abafc036d04c796748d1112a3c', 'instance_id': 'e2584769ec7b2d08b9fd46641a0c0832', 'instance_root': '/data/data/com.termux/files/usr/tmp/ac3-cli/root', 'pid': 11756, 'prefixes': ['!'], 'satori_accounts': 0, 'started_at': 1798149028, 'uptime_seconds': 1, 'version': '3.13.0'}"
     },
     {
       "name": "cli.status",
       "ok": true,
-      "detail": "知微 v3.12.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  运行中 · PID 31712 · 已运行 1 秒 · Satori 0/0 在线\n  插件 0 个已安装 · 0 个启用 · 任务 0 进行中 · 未决回执 0\n  健康：worker 与配置检查正常\n  控制台：已就绪（地址文件 /data/data/com.termux/files/usr/tmp/ac3-cli/root/state/c"
+      "detail": "知微 v3.13.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  运行中 · PID 11756 · 已运行 1 秒 · Satori 0/0 在线\n  插件 0 个已安装 · 0 个启用 · 任务 0 进行中 · 未决回执 0\n  健康：worker 与配置检查正常\n  控制台：已就绪（地址文件 /data/data/com.termux/files/usr/tmp/ac3-cli/root/state/c"
     },
     {
       "name": "cli.status_no_token_leak",
@@ -33,7 +33,7 @@
     {
       "name": "cli.alias_status",
       "ok": true,
-      "detail": "知微 v3.12.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  运行中 · PID 31712 · 已运行 1 秒 · Satori 0/0 在线\n  插件 0 个已安装 · 0 个启用 · 任务 0 进行中 · 未决回执 0\n  健康：worker"
+      "detail": "知微 v3.13.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  运行中 · PID 11756 · 已运行 1 秒 · Satori 0/0 在线\n  插件 0 个已安装 · 0 个启用 · 任务 0 进行中 · 未决回执 0\n  健康：worker"
     },
     {
       "name": "cli.console_path",
@@ -43,17 +43,17 @@
     {
       "name": "cli.open_status_and_console",
       "ok": true,
-      "detail": "检查正常\n  控制台：已就绪（地址文件 /data/data/com.termux/files/usr/tmp/ac3-cli/root/state/console-url.txt；acumen console 打开）\n  root 守护：在岗（快照 35 秒前 · runit=在 · 唤醒锁=有 · 省电白名单=有）\n\n  ✓ 已在浏览器打开控制台（口令不回显，地址文件：/data/data/com.termux/files/usr/tmp/ac3-cli/root/state/console-url.txt）\n"
+      "detail": "检查正常\n  控制台：已就绪（地址文件 /data/data/com.termux/files/usr/tmp/ac3-cli/root/state/console-url.txt；acumen console 打开）\n  root 守护：在岗（快照 58 秒前 · runit=在 · 唤醒锁=有 · 省电白名单=有）\n\n  ✓ 已在浏览器打开控制台（口令不回显，地址文件：/data/data/com.termux/files/usr/tmp/ac3-cli/root/state/console-url.txt）\n"
     },
     {
       "name": "cli.logs_redacted",
       "ok": true,
-      "detail": "1798145743 dispatch budget: max_workers=16 idle_ttl_ms=120000 packages=0 observer_queue=256 at 1798145743\n1798145743 console ready at <redacted-url>\n1798145743 acumen 3.12.0 started (pid 31712)\n1798145743 search index ready: 0 rows indexed (high_water=0)\n"
+      "detail": "1798149028 dispatch budget: max_workers=16 idle_ttl_ms=120000 packages=0 observer_queue=256 at 1798149028\n1798149028 console ready at <redacted-url>\n1798149028 acumen 3.13.0 started (pid 11756)\n1798149028 search index ready: 0 rows indexed (high_water=0)\n"
     },
     {
       "name": "cli.config_set",
       "ok": true,
-      "detail": "已更新 instance_name（备份：1798145744961-cli-set.toml）\n提示：配置监视会自动热加载插件与路由\n"
+      "detail": "已更新 instance_name（备份：1798149029647-cli-set.toml）\n提示：配置监视会自动热加载插件与路由\n"
     },
     {
       "name": "cli.config_hot_reload",
@@ -63,7 +63,7 @@
     {
       "name": "cli.config_secret_set_ok",
       "ok": true,
-      "detail": "已更新 plugins.echo.cookie（备份：1798145744980-cli-set.toml）\n提示：配置监视会自动热加载插件与路由\n"
+      "detail": "已更新 plugins.echo.cookie（备份：1798149029667-cli-set.toml）\n提示：配置监视会自动热加载插件与路由\n"
     },
     {
       "name": "cli.config_show_redacted",
@@ -88,17 +88,17 @@
     {
       "name": "cli.config_backups",
       "ok": true,
-      "detail": "['1798145744980-cli-set.toml', '1798145744961-cli-set.toml']"
+      "detail": "['1798149029667-cli-set.toml', '1798149029647-cli-set.toml']"
     },
     {
       "name": "cli.config_diff",
       "ok": true,
-      "detail": "- instance_name = \"知微\"\n  command_prefix = [\"!\"]\n+ instance_name = \"知微自检\"\n  \n  [console]\n- enabled = true\n  bind = \"127.0.0.1\"\n- port = 33797\n  dev_assets = \"/data/data/com.termux/files/home/dev/araea/acumen/res/console\"\n+ enabled = true\n+ port = 33797\n  \n+ [plugins.echo]\n+ cookie = \"********\"\n+ enabled = true\n+ \n  [upd"
+      "detail": "- instance_name = \"知微\"\n  command_prefix = [\"!\"]\n+ instance_name = \"知微自检\"\n  \n  [console]\n- enabled = true\n  bind = \"127.0.0.1\"\n- port = 35261\n  dev_assets = \"/data/data/com.termux/files/home/dev/araea/acumen/res/console\"\n+ enabled = true\n+ port = 35261\n  \n+ [plugins.echo]\n+ cookie = \"********\"\n+ enabled = true\n+ \n  [upd"
     },
     {
       "name": "cli.config_restore",
       "ok": true,
-      "detail": "已恢复备份 1798145744961-cli-set.toml（恢复前已备份当前配置：1798145745126-pre-restore.toml）\n提示：账号连接与控制台监听改动需要 acumen restart 后生效\n"
+      "detail": "已恢复备份 1798149029647-cli-set.toml（恢复前已备份当前配置：1798149029787-pre-restore.toml）\n提示：账号连接与控制台监听改动需要 acumen restart 后生效\n"
     },
     {
       "name": "cli.doctor_runs",
@@ -113,7 +113,7 @@
     {
       "name": "cli.restart",
       "ok": true,
-      "detail": "{'before': 31712, 'after': 32248}"
+      "detail": "{'before': 11756, 'after': 12365}"
     },
     {
       "name": "cli.wake_running_noop",
@@ -123,7 +123,7 @@
     {
       "name": "runit.respawn_after_kill",
       "ok": true,
-      "detail": "{'killed': 32248, 'recovered': 32360}"
+      "detail": "{'killed': 12365, 'recovered': 12845}"
     },
     {
       "name": "shortcuts.exist",
@@ -178,12 +178,12 @@
     {
       "name": "shortcut.status",
       "ok": true,
-      "detail": "知微 v3.12.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  运行中 · PID 32360 · 已运行 1 秒 · Satori 0/0 在线\n  插件 0 个已安装"
+      "detail": "知微 v3.13.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  运行中 · PID 12845 · 已运行 0 秒 · Satori 0/0 在线\n  插件 0 个已安装"
     },
     {
       "name": "shortcut.logs",
       "ok": true,
-      "detail": "1798145743 dispatch budget: max_workers=16 idle_ttl_ms=120000 packages=0 observer_queue=256 at 1798145743\n1798145743 console ready at <redacted-url>\n1798145743 "
+      "detail": "1798149028 dispatch budget: max_workers=16 idle_ttl_ms=120000 packages=0 observer_queue=256 at 1798149028\n1798149028 console ready at <redacted-url>\n1798149028 "
     },
     {
       "name": "shortcut.console",
@@ -193,7 +193,7 @@
     {
       "name": "shortcut.status_and_console",
       "ok": true,
-      "detail": "le-url.txt；acumen console 打开）\n  root 守护：在岗（快照 39 秒前 · runit=在 · 唤醒锁=有 · 省电白名单=有）\n\n  ✓ 已在浏览器打开控制台（口令不回显，地址文件：/data/data/com.termux/files/usr/tmp/ac3-cli/root/state/console-url.txt）\n"
+      "detail": "ole-url.txt；acumen console 打开）\n  root 守护：在岗（快照 2 秒前 · runit=在 · 唤醒锁=有 · 省电白名单=有）\n\n  ✓ 已在浏览器打开控制台（口令不回显，地址文件：/data/data/com.termux/files/usr/tmp/ac3-cli/root/state/console-url.txt）\n"
     },
     {
       "name": "shortcut.stop",
@@ -203,17 +203,17 @@
     {
       "name": "cli.stopped_status",
       "ok": true,
-      "detail": "知微 v3.12.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  状态：已停止（down 标记在；acumen start 启动）\n  root 守护：在岗（快照 40 秒前 · runit=在 · 唤醒锁=有 · 省电白名单=有）\n"
+      "detail": "知微 v3.13.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  状态：已停止（down 标记在；acumen start 启动）\n  root 守护：在岗（快照 3 秒前 · runit=在 · 唤醒锁=有 · 省电白名单=有）\n"
     },
     {
       "name": "shortcut.start",
       "ok": true,
-      "detail": "  ✓ 知微已启动\n知微 v3.12.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  运行中 · PID 32748 · 已运行 1 秒 · Satori 0/0 在线\n  插件 0 个已安装 · 0 个启用 · 任务 0 进行中 · 未决回执 0\n  健康：worker 与配置检查正常\n  控制台：已就绪（地址文件 /data/"
+      "detail": "  ✓ 知微已启动\n知微 v3.13.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  运行中 · PID 13450 · 已运行 1 秒 · Satori 0/0 在线\n  插件 0 个已安装 · 0 个启用 · 任务 0 进行中 · 未决回执 0\n  健康：worker 与配置检查正常\n  控制台：已就绪（地址文件 /data/"
     },
     {
       "name": "shortcut.restart",
       "ok": true,
-      "detail": "  ✓ 知微已重启\n知微 v3.12.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  运行中 · PID 622 · 已运行 0 秒 · Satori 0/0 在线\n  插件 0 个已安装 · 0 个启用 · 任务 0 进行中 · 未决回执 0\n  健"
+      "detail": "  ✓ 知微已重启\n知微 v3.13.0 · 实例 /data/data/com.termux/files/usr/tmp/ac3-cli/root\n  运行中 · PID 13814 · 已运行 1 秒 · Satori 0/0 在线\n  插件 0 个已安装 · 0 个启用 · 任务 0 进行中 · 未决回执 0\n "
     },
     {
       "name": "shortcut.doctor",

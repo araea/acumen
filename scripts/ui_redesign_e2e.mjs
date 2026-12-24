@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 知微 3.12.0 Web UI 人性化重构真实 Chromium 验收：
+// 知微 3.13.0 Web UI 工作台与编辑体验真实 Chromium 验收：
 // 360/390/1280、大字号、平铺筛选、统一分类、状态感知详情、恢复页排版、折叠专业信息、
 // 手势（边缘右滑开抽屉/左滑关抽屉/主区横滑切换）、键盘等价、PWA 安装性与新品牌图标。
 import { spawn } from 'node:child_process';
@@ -91,7 +91,7 @@ try {
   await viewport(360, 780);
   await nav('installed', 'theme=light', 2800);
   await waitFor("document.querySelectorAll('.plugin-card').length >= 10", 10000);
-  const filters = await ev("(() => { const panel = document.querySelector('.filter-panel'); const chips = Array.from(document.querySelectorAll('.filter-chip')); const quicks = Array.from(document.querySelectorAll('.quick-chip')); const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= innerWidth + 1; }; const gridOver = Array.from(document.querySelectorAll('.filter-grid,.quick-grid,.filter-panel,.filter-block')).some((e) => e.scrollWidth > e.clientWidth + 1); return { oldScroll: document.querySelectorAll('.filter-scroll').length, panel: !!panel, chipCount: chips.length, quickCount: quicks.length, labels: chips.map((c) => c.textContent.trim()), allVisible: chips.concat(quicks).every(vis), gridOver, docOver: document.documentElement.scrollWidth - innerWidth, cssOverflow: panel ? getComputedStyle(panel.querySelector('.filter-grid')).overflowX : '' }; })()");
+  const filters = await ev("(() => { const panel = document.querySelector('.filter-panel'); const det = panel && panel.querySelector('details.filter-options'); if (det) det.open = true; const chips = Array.from(document.querySelectorAll('.filter-chip')); const quicks = Array.from(document.querySelectorAll('.quick-chip')); const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= innerWidth + 1; }; const gridOver = Array.from(document.querySelectorAll('.filter-grid,.quick-grid,.filter-panel,.filter-block')).some((e) => e.scrollWidth > e.clientWidth + 1); return { oldScroll: document.querySelectorAll('.filter-scroll').length, panel: !!panel, folded: !!det && det.open, chipCount: chips.length, quickCount: quicks.length, labels: chips.map((c) => c.textContent.trim()), allVisible: chips.concat(quicks).every(vis), gridOver, docOver: document.documentElement.scrollWidth - innerWidth, cssOverflow: panel ? getComputedStyle(panel.querySelector('.filter-grid')).overflowX : '' }; })()");
   check('filters.flat_no_hscroll', filters.oldScroll === 0 && filters.panel && filters.chipCount >= 4 && filters.chipCount <= 7 && filters.quickCount >= 4 && filters.allVisible && !filters.gridOver && filters.docOver <= 1, filters);
   check('filters.all_labels_canonical', filters.labels.every((x) => ['全部', 'AI 智能', '群聊互动', '群聊管理', '图片与视频', '资讯与提醒', '系统与工具'].some((l) => x.startsWith(l))), filters.labels);
   const brand = await ev("(() => { const svgs = Array.from(document.querySelectorAll('.brand-logo')); const sym = document.querySelector('#i-logo'); return { logos: svgs.length, uses: svgs.every((s) => { const u = s.querySelector('use'); return u && u.getAttribute('href') === '#i-logo'; }), sym: !!sym, drawerLogo: !!document.querySelector('#nav-drawer .brand-logo use[href=\"#i-logo\"]'), size: svgs[0] ? Math.round(svgs[0].getBoundingClientRect().width) : 0 }; })()");
@@ -113,7 +113,7 @@ try {
   await api('/api/plugins/echo/lock', { pinned: false });
   await nav('available', 'theme=light', 2400);
   await waitFor("document.querySelectorAll('.avail-row').length >= 4", 12000);
-  const avail = await ev("(() => { const rows = Array.from(document.querySelectorAll('.avail-row')); const groups = Array.from(document.querySelectorAll('.avail-group-head h3')).map((x) => x.textContent.trim()); return { rows: rows.length, groups, descs: document.querySelectorAll('.avail-group-desc').length, rec: !!document.querySelector('.recommend-card'), over: document.documentElement.scrollWidth - innerWidth, pwa: !!document.querySelector('.filter-panel .filter-grid') }; })()");
+  const avail = await ev("(() => { const rows = Array.from(document.querySelectorAll('.avail-row')); const groups = Array.from(document.querySelectorAll('.avail-group .avail-group-head h3')).map((x) => x.textContent.trim()); return { rows: rows.length, groups, descs: document.querySelectorAll('.avail-group-desc').length, rec: !!document.querySelector('.recommend-card'), over: document.documentElement.scrollWidth - innerWidth, pwa: !!document.querySelector('.filter-panel .filter-grid') }; })()");
   check('available.grouped_by_task_and_flat_filters', avail.rows >= 5 && avail.groups.length >= 5 && avail.groups.every((g) => Object.values(expectedLabel).includes(g)) && avail.descs >= 5 && avail.over <= 1 && avail.pwa, avail);
   const openCat = async (id) => {
     await ev("(() => { const b = document.querySelector('[data-action=\"show-catalog-detail\"][data-id=\"" + id + "\"]'); if (b) b.click(); return !!b; })()");
@@ -190,8 +190,10 @@ try {
   const manage = await ev("(() => { const d = document.querySelector('#sheet-body details.plugin-manage'); return { remove: !!d.querySelector('[data-action=\"remove-plugin\"]'), lock: !!d.querySelector('[data-action=\"lock-plugin\"]'), permPlain: Array.from(d.querySelectorAll('.perm-item')).map((x) => x.textContent.trim()), raw: d.querySelectorAll('.card-meta .chip').length, help: d.querySelectorAll('.list-plain li').length }; })()");
   check('plugin_sheet.manage_actions_and_plain_permissions', manage.remove && manage.lock && manage.permPlain.length >= 1 && !manage.permPlain.some((x) => /^(send_|message_|history_|kv$)/.test(x)) && manage.raw >= 2, manage);
   await closeSheet();
-  const recent = await ev("(() => { const chips = Array.from(document.querySelectorAll('.recent-chip')); return { count: chips.length, first: chips[0] ? chips[0].textContent.trim() : '', hasEcho: chips.some((c) => c.dataset.id === 'echo') }; })()");
-  check('installed.recent_used_strip', recent.count >= 1 && recent.hasEcho, recent);
+  await nav('home', 'theme=light', 1800);
+  await waitFor("!!document.querySelector('.home-page')", 6000);
+  const recent = await ev('(() => { const row = document.querySelector(".home-page .home-feature[data-id=echo]"); const heading = Array.from(document.querySelectorAll(".home-page .work-heading h2")).map((h) => h.textContent.trim()); return { hasEcho: !!row, text: row ? row.innerText.replace(/\s+/g, " ").trim().slice(0, 48) : "", heading }; })()');
+  check('home.recently_used_feature', recent.hasEcho && recent.heading.includes('最近与常用'), recent);
 
   // ---------- 4. 恢复页：概览与主操作一体化、高级诊断折叠 ----------
   await nav('recovery', 'theme=light', 2000);
@@ -223,7 +225,7 @@ try {
   // ---------- 5. 抽屉高级折叠与手势 ----------
   await nav('installed', 'theme=light', 2000);
   const drawerOpen = await ev("(async () => { document.querySelector('#btn-menu').click(); await new Promise((r) => setTimeout(r, 200)); const d = document.querySelector('#nav-drawer'); const adv = document.querySelector('#drawer-adv'); return { open: !d.hidden, links: d.querySelectorAll('.drawer-link').length, adv: !!adv, advOpen: adv ? adv.open : true, advText: adv ? adv.querySelector('summary').innerText : '', sumH: adv ? Math.round(adv.querySelector('summary').getBoundingClientRect().height) : 0, activeInside: adv ? !!adv.querySelector('.drawer-link.active') : null }; })()");
-  check('drawer.advanced_pro_tools_folded', drawerOpen.open && drawerOpen.links >= 12 && drawerOpen.adv && !drawerOpen.advOpen && drawerOpen.advText.includes('高级与专业工具') && drawerOpen.advText.includes('系统设置') && drawerOpen.sumH >= 44, drawerOpen);
+  check('drawer.advanced_pro_tools_folded', drawerOpen.open && drawerOpen.links >= 12 && drawerOpen.adv && !drawerOpen.advOpen && drawerOpen.advText.includes('高级工具') && drawerOpen.advText.includes('离线安装') && drawerOpen.sumH >= 44, drawerOpen);
   await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
   await sleep(250);
   check('drawer.escape_closes', await ev("document.querySelector('#nav-drawer').hidden"), true);
@@ -268,9 +270,9 @@ try {
   // ---------- 6. 帮助中心：扁平分类 + 品牌 + 无横滑 ----------
   await nav('installed', 'theme=light', 1800);
   await ev("document.querySelector('#btn-help').click()");
-  await waitFor("document.querySelector('#sheet').classList.contains('open') && !!document.querySelector('#sheet-body .help-brand')", 8000);
-  const helpInfo = await ev("(() => { const cats = Array.from(document.querySelectorAll('.help-sticky .help-cat')); const box = document.querySelector('.help-sticky .help-cats'); const brand = document.querySelector('#sheet-body .help-brand'); const vis = cats.every((c) => { const r = c.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1 && r.height >= 44; }); return { total: cats.length, labels: cats.map((c) => c.dataset.base || c.textContent.trim()), brand: !!brand, logo: !!(brand && brand.querySelector('use[href=\"#i-logo\"]')), over: box ? box.scrollWidth - box.clientWidth : 999, vis, docOver: document.documentElement.scrollWidth - innerWidth }; })()");
-  check('help.brand_and_flat_categories', helpInfo.brand && helpInfo.logo && helpInfo.total >= 7 && ['AI 智能', '群聊互动', '群聊管理', '图片与视频', '资讯与提醒', '系统与工具'].every((l) => helpInfo.labels.includes(l)) && helpInfo.over <= 1 && helpInfo.vis && helpInfo.docOver <= 1, helpInfo);
+  await waitFor("document.querySelector('#sheet').classList.contains('open') && !!document.querySelector('#sheet-body .help-sticky')", 8000);
+  const helpInfo = await ev("(() => { const det = document.querySelector('.help-sticky .help-options'); const folded = !!det && !det.open; if (det) det.open = true; const cats = Array.from(document.querySelectorAll('.help-sticky .help-cat')); const box = document.querySelector('.help-sticky .help-cats'); const vis = cats.every((c) => { const r = c.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1 && r.height >= 44; }); return { total: cats.length, labels: cats.map((c) => c.dataset.base || c.textContent.trim()), folded, search: !!document.querySelector('#sheet-body [data-help-search]'), over: box ? box.scrollWidth - box.clientWidth : 999, vis, docOver: document.documentElement.scrollWidth - innerWidth }; })()");
+  check('help.folded_flat_categories', helpInfo.folded && helpInfo.search && helpInfo.total >= 7 && ['AI 智能', '群聊互动', '群聊管理', '图片与视频', '资讯与提醒', '系统与工具'].every((l) => helpInfo.labels.includes(l)) && helpInfo.over <= 1 && helpInfo.vis && helpInfo.docOver <= 1, helpInfo);
   if (outDir) await shot('redesign-help-light-360.png');
   await ev("document.querySelector('#sheet-close').click()");
   await sleep(400);
@@ -291,16 +293,57 @@ try {
   // ---------- 9. PWA 安装性与新图标组 ----------
   const manifest = await send('Page.getAppManifest', {}, sid);
   const install = await send('Page.getInstallabilityErrors', {}, sid);
-  const parsed = manifest.parsed || {};
-  const icons = parsed.icons || [];
-  const purposes = icons.map((x) => x.purpose || 'any');
-  const iconCheck = await ev("(async () => { const names = ['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'icon-monochrome-512.png', 'apple-touch-icon.png']; const out = {}; for (const n of names) { const r = await fetch('/' + n); const b = await r.blob(); out[n] = { status: r.status, type: r.headers.get('content-type') || '', size: b.size }; } const r = await fetch('/manifest.webmanifest'); const m = await r.json(); out.manifest = { name: m.name, icons: m.icons.length, purposes: m.icons.map((x) => x.purpose) }; return out; })()");
-  check('pwa.manifest_icons_complete', !!iconCheck.manifest.name && iconCheck.manifest.icons >= 6 && iconCheck.manifest.purposes.includes('maskable') && iconCheck.manifest.purposes.includes('monochrome') && iconCheck.manifest.purposes.includes('any'), { manifest: iconCheck.manifest });
+  const pwa = JSON.parse(manifest.data);
+  const purposes = pwa.icons.map(i => i.purpose);
+  check('pwa.manifest_icons_complete', !!pwa.name && pwa.icons.length >= 6 &&
+    ['any', 'maskable', 'monochrome'].every(p => purposes.includes(p)), { purposes });
   check('pwa.installability_clean', (manifest.errors || []).length === 0 && (install.installabilityErrors || []).length === 0, { manifestErrors: manifest.errors, installErrors: install.installabilityErrors });
-  const iconFilesOk = Object.entries(iconCheck).filter(([k]) => k !== 'manifest').every(([k, v]) => v.status === 200 && v.size > 200 && (k.endsWith('.svg') ? v.type.includes('svg') : v.type.includes('png')));
-  check('pwa.icon_files_served_new', iconFilesOk && iconCheck.manifest.icons >= 6 && iconCheck['icon-512.png'].size > 20000, iconCheck);
-  const fav = await ev("(async () => { const r = await fetch('/icon.svg'); const t = await r.text(); return { gold: t.includes('#F3C36D'), arcs: t.includes('#D3E7F3') && t.includes('#9FC1D4'), tile: t.includes('#22343F') }; })()");
-  check('brand.new_icon_geometry', fav.gold && fav.arcs && fav.tile, fav);
+  // Decode what Chromium receives. Maskable images need opaque backgrounds;
+  // both the light face and the mint sprout must survive the minimum safe circle.
+  const iconCheck = await ev(`(async () => {
+    const pwa = ${JSON.stringify(pwa)};
+    const links = document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]');
+    const icons = [pwa, ...pwa.shortcuts].flatMap(x => x.icons);
+    for (const link of links) icons.push({ src: link.getAttribute('href'), sizes: link.sizes.value, purpose: link.rel });
+    const checks = {};
+    for (const {src, sizes, purpose} of icons) {
+      if (!src.includes('.png') || checks[src]) continue;
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const size = img.naturalWidth;
+      const report = checks[src] = { size, correct: size === img.naturalHeight && sizes === size + 'x' + size };
+      if (!['maskable', 'apple-touch-icon'].includes(purpose)) continue;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const pixels = ctx.getImageData(0, 0, size, size).data;
+      let transparent = 0, radius = 0;
+      for (let i = 0; i < size*size; i++) {
+        if (pixels[4*i+3] < 255) transparent++;
+        if (pixels[4*i+1] > 192) {
+          const dx = i%size + .5 - size/2, dy = Math.floor(i/size) + .5 - size/2;
+          radius = Math.max(radius, Math.hypot(dx, dy) / size);
+        }
+      }
+      report.transparent = transparent;
+      report.radius = +radius.toFixed(4);
+      report.correct &&= !transparent && radius > .25 && (purpose !== 'maskable' || radius <= .4);
+    }
+    return checks;
+  })()`);
+  check('pwa.icon_files_served_new', Object.values(iconCheck).filter(x => x.transparent === 0).length >= 3 &&
+    Object.values(iconCheck).every(x => x.correct), iconCheck);
+  const fav = await ev(`(async () => {
+    const link = document.querySelector('link[rel=icon][type="image/svg+xml"]');
+    const source = await (await fetch(link.href)).text();
+    const svg = new DOMParser().parseFromString(source, 'image/svg+xml');
+    const paths = (el) => [...el.querySelectorAll('path')].map(p => p.getAttribute('d'));
+    const artwork = paths(svg);
+    return { shapes: artwork.length, same: JSON.stringify(artwork) === JSON.stringify(paths(document.querySelector('#i-logo'))) };
+  })()`);
+  check('brand.new_icon_geometry', fav.shapes >= 2 && fav.same, fav);
 
   // ---------- 10. 360 / 390 / 1280 无溢出、大字号、触控目标 ----------
   const viewports = [[360, 780, 2], [390, 844, 2], [1280, 900, 1]];
@@ -335,7 +378,7 @@ try {
   await viewport(390, 844, 2, true);
   await nav('available', 'theme=dark', 2000);
   const darkInfo = await ev("(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor, over: document.documentElement.scrollWidth - innerWidth }))()");
-  check('theme.dark_applied_no_overflow', darkInfo.theme === 'dark' && darkInfo.bg === 'rgb(16, 20, 22)' && darkInfo.over <= 1, darkInfo);
+  check('theme.dark_applied_no_overflow', darkInfo.theme === 'dark' && darkInfo.bg === 'rgb(18, 19, 29)' && darkInfo.over <= 1, darkInfo);
   if (outDir) await shot('redesign-available-dark-390.png');
   // 减少动效下仍可手势切换
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sid);

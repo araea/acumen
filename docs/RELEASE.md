@@ -1,6 +1,14 @@
-# 发布与 TUF 分发（3.12.0）
+# 发布与 TUF 分发（3.13.0）
 
 唯一必保平台 **Android Termux**（`android/aarch64/termux`），桌面按需本机编译，不设云端 CI。
+
+## 3.13.0（2026-12-25，Web 控制台工作台式改版）
+
+- 版本：宿主/控制台 3.13.0；proto 3.7.0、sdk 3.8.0、28 个插件包全部不变；TUF 保持 v25（351 历史目标）。仅发布 console/3.13.0 与 core/3.13.0 + 各自 latest.json（基于线上 v25 metadata 基线打包，`publish_repo.py bot dist/publish-3.13.0/repo --skip-identical dist/publish-3.12.0/repo --allow-missing-targets` 上传 30 文件、跳过 100 相同基线；线上 core/console/latest 哈希与本地一致；HTTPS 拉取 core gz 11,806,346 B 哈希一致）。
+- 构建：`cargo build --locked --release -p acumen-host`（仅宿主变化）；`target/release/acumen assets pack --dir res/console --out dist/build-3.13.0/console-assets --version 3.13.0`（25 文件 + bundle.json）；复制 3.12 矩阵目录 → 3.13.0 并替换宿主/console-assets，`pack_release.py --version 3.13.0` 生成 4 个归档 + SHA256SUMS。
+- 生产升级（~/dev/acumen3）：停服 → 备份 `~/dev/backups/acumen3-pre-3.13.0-20261225-054832`（3.3G，含 bin/config/data/packages/resources/run/state/trust，排除可重建的 data/search.db*）→ 替换 `bin/acumen` 3.13.0 → `assets install --src dist/build-3.13.0/console-assets --root ~/dev/acumen3` → `sv up acumen3`。search 索引复用零重建（3,018,291 行）。
+- 生产验证：宿主/控制台 3.13.0、28 包/20 启用、双 Satori online+events_live、worker_errors=[]、doctor/config validate ok、启动后宿主日志 0 warn/error、回执 failed 0/dismissed 25/unresolved 0、update check v25（0 更新）、remote console/core 3.13.0、生产只读 UI 巡检 19/19；证据 `docs/production-3.13.0.json`、`docs/release-3.13.0.json`、`docs/prod-ui-results.json`。
+- 回退：恢复 `~/dev/backups/acumen3-pre-3.13.0-20261225-054832`；或 `acumen update rollback-core --root ~/dev/acumen3`（bin/acumen.prev 保留 3.12.0）配 console/3.12.0。
 
 ## 3.12.0（2026-12-25，Web UI 人性化重构与更新引擎）
 

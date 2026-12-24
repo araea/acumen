@@ -1,6 +1,15 @@
-# 知微 Web 控制台（3.12.0）
+# 知微 Web 控制台（3.13.0）
 
 实现：`res/console/`（`index.html`、`tokens.css`、`app.css`、`pro.css`、`app.js`）与宿主 `crates/host/src/{console.rs,configapi.rs,app.rs,configcli.rs,ctl.rs}`。控制台只监听本机回环；带 `?t=` 首次访问由宿主下发 HttpOnly SameSite=Strict Cookie 并立刻从地址栏抹掉口令，不打印、不入日志。验收：`scripts/ui_audit.mjs`（42 项）、`scripts/ui_console_e2e.mjs`（11 项）、`scripts/ui_stability.mjs`（13 项）、`ui_receipts_e2e`、`ui_gallery_e2e`、`ui_oai_rooms_e2e`、`ui_plugin_lifecycle`，以及新增 `tests/console_pro.py`（69 项真实 Chromium 行为验收）。
+
+## 3.13.0 更新
+
+- **首页工作台**（`workspace.js` + `workspace.css`）：默认进入首页而不是功能列表。首页领航卡按状态给出主动作；回执提醒行；「最近与常用」用 localStorage 记录插件/面板/目标页上下文；机器人管理四行；搜索结果先显示 10 条并可加载更多。
+- **目录页**：已安装 / 发现新功能合为两段切换；筛选与排序默认折叠为一行，展开为用途分类（7 个 chip）+ 快速筛选 + 排序下拉；可获取行两行摘要截断、状态胶囊、未安装项顶部推荐；行高 ≤190px。
+- **设置页**（`editor.css`）：四分区（日常 / 账号 / 范围 / 维护）；分段控件、吸底保存栏、只发变更字段、字段校验定位、黑白名单互斥；账号卡片与连接状态。
+- **品牌与 PWA**：`scripts/make-icons.py` 生成「初芽」全套图标（svg、16/32/192/512、maskable 192/512、monochrome svg/512、apple-touch 180、3 个 shortcut 192）；manifest 含 `id`、`color_scheme_dark`、`shortcuts`；页面资源引用带内容哈希 `?v=`。
+- **主题**：浅色 `#F6F6FC` / 深色 `#12131D` / 主色 `#5346C7`（暗 `#C1BBFF`）；`setThemeButton` 通过切换两个 meta 的 `media` 跟随系统或手动覆盖。
+- **验收**：`ui_prod_check.mjs` 19 项 + `tests/ui_prod_check.py`；`ui_redesign_e2e.mjs` 48 项、`ui_audit.mjs` 43 项、`ui_stability.mjs` 13 项、`ui_receipts_e2e.mjs` 12 项、`ui_plugin_lifecycle.mjs` 10 项、`ui_memory_e2e.mjs` 20 项；`tests/console_pro.py` 59 项。
 
 ## 3.12.0 更新
 
@@ -23,13 +32,13 @@
 
 ## 设计语言
 
-- 石墨原色 M3E：浅色 `#F7F8F9` 表面 + `#3D5A6C` 冷灰蓝主色，深色 `#101416` + `#A6C8DC`；平铺表面、无径向渐变或流光；卡片/弹层用 tonal 层级与细描边。
+- 靛蓝与薄荷 M3E（3.13 起）：浅色 `#F6F6FC` 表面 + `#5346C7` 主色，深色 `#12131D` + `#C1BBFF`；平铺表面、无径向渐变或流光；卡片/弹层用 tonal 层级与细描边，首页领航卡是唯一渐变（配「初芽」插画）。
 - 交互：所有可见按钮/开关/标签移除 ≥44px 触控，输入框统一 16px 防缩放，触控与高密度信息并行；动效只用不反弹曲线 `cubic-bezier(.2,0,0,1)`，过渡可打断，尊重 `prefers-reduced-motion`；自适应 390px 手机、22px 大字号与 1280px 宽屏（弹层宽 1060px、帮助主从双栏、配置字段两列）。
 - 专注与克制：帮助/指令/配置不倾倒原始数据；没有 JSON 表单、没有重复入口、没有假开关。
 
 ## 信息架构
 
-底栏五格：已安装 / 可获取 / 更新 / 任务 / 恢复；菜单抽屉列出全部页面（含全部插件配置、角色与记录、AI 供应商、系统设置、实时日志、审计、迁移与核验、配置备份、帮助与指令）。浏览栈使用 `history.pushState/popstate`：打开弹层/切换页写入干净 URL（不带 `t=`），安卓返回键先关弹层或返回上一页而不是退出网页；有未保存修改时拦截并附变更对比摘要。
+底栏五格（3.13 起）：首页 / 功能 / 记忆 / 任务 / 设置；桌面侧栏固定并展开 更新 / 运行状态；菜单抽屉列出全部页面（含我的功能、发现新功能、帮助与指令、搜索聊天记忆、设置与账号、AI 供应商与房间、角色与记录、后台任务、更新、运行状态与消息送达，以及高级工具里的全部插件配置、本地安装、实时日志、审计记录、迁移与核验、配置备份）。浏览栈使用 `history.pushState/popstate`：打开弹层/切换页写入干净 URL（不带 `t=`），安卓返回键先关弹层或返回上一页而不是退出网页；有未保存修改时拦截并附变更对比摘要。
 
 ## 帮助与指令速读中心
 

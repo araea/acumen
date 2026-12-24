@@ -15,7 +15,7 @@ main() (
     umask 077
 
     # ================= 发布常量（新版本只需改这里） =================
-    DEFAULT_VERSION="3.12.0"
+    DEFAULT_VERSION="3.13.0"
     DEFAULT_TUF_REPO="https://120.26.241.127/bot-updates/acumen-v3"
     GITHUB_RELEASE_BASE="https://github.com/araea/acumen/releases/download"
     OFFICIAL_REPO="araea/acumen"

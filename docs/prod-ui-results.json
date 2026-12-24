@@ -1,99 +1,64 @@
 {
   "ok": true,
-  "count": 7,
+  "count": 19,
   "failed": 0,
   "results": {
+    "prod.home_mobile": {
+      "ok": true
+    },
+    "prod.icons": {
+      "ok": true
+    },
+    "prod.nav_installed": {
+      "ok": true
+    },
+    "prod.nav_jobs": {
+      "ok": true
+    },
+    "prod.nav_settings": {
+      "ok": true
+    },
+    "prod.nav_memory": {
+      "ok": true
+    },
     "prod.memory_open": {
-      "ok": true,
-      "detail": {
-        "text": "搜搜聊过的内容在全部会话的历史消息里按相关度查找，支持关键词、整句、成员与图片/语音/回复筛选；点开任意一条可以展开当时的上下文。已索引 3,018,240 条消息覆盖 388 个会话更新于 12-25 04:52索引 1198.8 MB输入任意关键词开始搜索；按 / 聚焦搜索框，↑ ↓ 选择结果，Enter 展开上下文，Esc 收起。",
-        "overflow": 0,
-        "nav": 6,
-        "groups": 388
-      }
+      "ok": true
     },
     "prod.memory_search": {
-      "ok": true,
-      "detail": {
-        "cards": 20,
-        "hits": 21,
-        "summary": "显示 20 条（还有更多） · 650 ms",
-        "first": "今天下午",
-        "sources": [
-          "ciallo～声音交流群",
-          "Koishi 开发交流",
-          "四季大人我有罪",
-          "四季大人我有罪"
-        ],
-        "overflow": 0
-      }
+      "ok": true
     },
     "prod.memory_context": {
-      "ok": true,
-      "detail": {
-        "rows": 25,
-        "hit": "23:29小春嘿嘿今天下午",
-        "expanded": "true",
-        "overflow": 0
-      }
+      "ok": true
     },
-    "prod.failures_empty_state_explained": {
-      "ok": true,
-      "detail": {
-        "badge": "",
-        "badgeTag": "BUTTON",
-        "alert": "✓最近没有未送达的消息发送记录都已确认送达；如果有历史失败记录，可以在下方「已忽略的历史失败」里查看。",
-        "alertOk": true,
-        "actionInAlert": false,
-        "advFolded": true,
-        "cards": 0,
-        "chips": [],
-        "quotes": 0,
-        "tech": 25,
-        "reasons": [
-          "已忽略",
-          "连接短暂不稳定",
-          "已忽略",
-          "连接短暂不稳定",
-          "已忽略",
-          "连接短暂不稳定",
-          "已忽略",
-          "连接短暂不稳定"
-        ],
-        "overflow": 0
-      }
+    "prod.failures_explained": {
+      "ok": true
     },
     "prod.available_compact": {
-      "ok": true,
-      "detail": {
-        "rows": 28,
-        "groups": 6,
-        "maxH": 128,
-        "avgH": 122,
-        "summary": "可获取28 项 · 已安装 28 · 未安装 0"
-      }
+      "ok": true
     },
-    "prod.filters_flat_and_new_brand": {
-      "ok": true,
-      "detail": {
-        "old": 0,
-        "over": true,
-        "chip": 7,
-        "logo": 2,
-        "cats": [
-          "全部",
-          "AI 智能",
-          "群聊互动",
-          "群聊管理",
-          "图片与视频",
-          "资讯与提醒",
-          "系统与工具"
-        ]
-      }
+    "prod.filters": {
+      "ok": true
+    },
+    "prod.shortcut_help": {
+      "ok": true
+    },
+    "prod.shortcut_installed": {
+      "ok": true
+    },
+    "prod.shortcut_memory": {
+      "ok": true
+    },
+    "prod.home_desktop": {
+      "ok": true
+    },
+    "prod.theme": {
+      "ok": true
     },
     "prod.no_js_exceptions": {
-      "ok": true,
-      "detail": 0
+      "ok": true
+    },
+    "prod.read_only": {
+      "ok": true
     }
   }
 }

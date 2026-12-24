@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""3.12.0 update engine: auto default, console hot update, core verify/swap/rollback/health."""
+"""3.12.0+ update engine: auto default, console hot update, core verify/swap/rollback/health."""
 import json, os, platform as pf, re, shutil, socket, struct, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 

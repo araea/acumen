@@ -1,82 +1,317 @@
 #!/usr/bin/env node
-// 生产只读巡检：真实 Chromium 打开记忆搜索 / 失败回执 / 可获取三页并截图；不点击任何写操作。
+// 生产只读巡检。只从标准输入读取本机控制台地址，避免口令进入命令行。
+// node scripts/ui_prod_check.mjs --out docs/prod-ui-results.json < ~/dev/acumen3/state/console-url.txt
+// 仅报告固定检查项和通过状态。截图请在隔离测试实例中生成。
 import { spawn } from 'node:child_process';
-import fs from 'node:fs';
-import path from 'node:path';
-const CHROME = process.env.CHROME || '/data/data/com.termux/files/usr/bin/chromium-browser';
-const url = process.argv[2];
-const outDir = process.argv[3] || '';
-const outJson = process.argv[4] || '';
-if (!url) { console.error('usage: ui_prod_check.mjs <console-url> [out-dir] [out.json]'); process.exit(2); }
-if (outDir) fs.mkdirSync(outDir, { recursive: true });
-const port = 9450 + (process.pid % 80);
-const profile = '/data/data/com.termux/files/usr/tmp/ac2-prod-ui-' + process.pid;
-fs.rmSync(profile, { recursive: true, force: true }); fs.mkdirSync(profile, { recursive: true });
-const chrome = spawn(CHROME, ['--headless', '--disable-gpu', '--no-sandbox', '--hide-scrollbars', '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-for (let i = 0; i < 150; i++) { try { const r = await fetch('http://127.0.0.1:' + port + '/json/version'); if (r.ok) break; } catch {} await sleep(100); }
-const version = await (await fetch('http://127.0.0.1:' + port + '/json/version')).json();
-const ws = new WebSocket(version.webSocketDebuggerUrl);
-await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
-let seq = 0; const pending = new Map(); let jsErrors = 0;
-ws.onmessage = (ev) => {
-  const msg = JSON.parse(ev.data);
-  if (msg.method === 'Runtime.exceptionThrown') jsErrors += 1;
-  if (msg.id && pending.has(msg.id)) { const { res, rej } = pending.get(msg.id); pending.delete(msg.id); msg.error ? rej(new Error(JSON.stringify(msg.error))) : res(msg.result); }
-};
-function send(method, params = {}, sessionId) { const id = ++seq; return new Promise((res, rej) => { pending.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params, sessionId })); }); }
-const target = await send('Target.createTarget', { url: 'about:blank' });
-const sid = (await send('Target.attachToTarget', { targetId: target.targetId, flatten: true })).sessionId;
-await send('Page.enable', {}, sid); await send('Runtime.enable', {}, sid);
-async function ev(expr) { const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }, sid); if (r.exceptionDetails) throw new Error('js error'); return r.result.value; }
-async function waitFor(expr, timeout = 12000) { const end = Date.now() + timeout; while (Date.now() < end) { try { if (await ev(expr)) return true; } catch {} await sleep(150); } return false; }
-async function shot(name) { if (!outDir) return; const res = await send('Page.captureScreenshot', { format: 'png' }, sid); fs.writeFileSync(path.join(outDir, name), Buffer.from(res.data, 'base64')); }
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
 const results = {};
-function check(name, cond, detail) { results[name] = { ok: !!cond, detail }; console.log((cond ? 'PASS ' : 'FAIL ') + name + ' :: ' + JSON.stringify(detail).slice(0, 350)); }
-const sep = url.includes('?') ? '&' : '?';
-try {
-  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, sid);
-  await send('Page.navigate', { url: url + sep + 'tab=memory&theme=light' }, sid);
-  const ready = await waitFor("!!document.querySelector('#mem-q') && !!document.querySelector('.mem-welcome') && !document.querySelector('#mem-group').disabled && document.querySelectorAll('#mem-group option').length >= 5", 15000);
-  const welcome = await ev("(() => { const t = document.querySelector('.mem-welcome').textContent; return { text: t.slice(0, 260), overflow: document.documentElement.scrollWidth - window.innerWidth, nav: document.querySelectorAll('.nav-item').length, groups: document.querySelectorAll('#mem-group option').length - 1 }; })()");
-  check('prod.memory_open', ready && welcome.text.includes('已索引') && welcome.overflow <= 1 && welcome.nav === 6 && welcome.groups >= 100, welcome);
-  await shot('prod-memory-welcome.png');
-  await ev("(() => { const i = document.querySelector('#mem-q'); i.focus(); i.value = '今天'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
-  const got = await waitFor("document.querySelectorAll('#mem-results .mem-card').length >= 15 && /显示/.test((document.querySelector('.mem-summary') || {}).textContent || '')", 15000);
-  const resInfo = await ev("(() => { const cards = Array.from(document.querySelectorAll('#mem-results .mem-card')); return { cards: cards.length, hits: document.querySelectorAll('.mem-hit').length, summary: (document.querySelector('.mem-summary') || {}).textContent, first: (cards[0] ? cards[0].querySelector('.mem-snippet').textContent : '').slice(0, 80), sources: cards.slice(0, 4).map((c) => (c.querySelector('.mem-source') || {}).textContent), overflow: document.documentElement.scrollWidth - window.innerWidth }; })()");
-  check('prod.memory_search', got && resInfo.cards >= 15 && resInfo.hits >= 1 && resInfo.overflow <= 1 && resInfo.sources.every((x) => x && x.length > 0), resInfo);
-  await shot('prod-memory-results.png');
-  await ev("document.querySelector('#mem-results .mem-open').click()");
-  const ctx = await waitFor("!!document.querySelector('.mem-ctx') && document.querySelectorAll('.mem-ctx-row').length >= 2 && document.querySelectorAll('.mem-ctx-row.hit').length === 1", 8000);
-  const ctxInfo = await ev("(() => { const hit = document.querySelector('.mem-ctx-row.hit'); const first = document.querySelector('#mem-results .mem-open'); return { rows: document.querySelectorAll('.mem-ctx-row').length, hit: hit ? hit.textContent.slice(0, 120) : '', expanded: first ? first.getAttribute('aria-expanded') : '', overflow: document.documentElement.scrollWidth - window.innerWidth }; })()");
-  check('prod.memory_context', ctx && ctxInfo.expanded === 'true' && ctxInfo.overflow <= 1, ctxInfo);
-  await ev("(() => { const c = document.querySelector('.mem-card.open'); if (c) c.scrollIntoView({ block: 'center' }); })()");
-  await sleep(300); await shot('prod-memory-context.png');
-
-  await send('Page.navigate', { url: url + sep + 'tab=recovery&theme=light' }, sid);
-  const recReady = await waitFor("!!document.querySelector('#failed-section') && !!document.querySelector('.recovery-alert')", 15000);
-  const rec = await ev("(() => { const b = document.querySelector('#badge-failed'); const al = document.querySelector('.recovery-alert'); const act = al && al.querySelector('.recovery-alert-action button, .recovery-alert-action [data-action]'); const adv = document.querySelector('details.recovery-adv'); const cards = Array.from(document.querySelectorAll('[data-action=receipt-retry]')); return { badge: b ? b.textContent : '', badgeTag: b ? b.tagName : '', alert: (al || {}).textContent || '', alertOk: !!(al && al.classList.contains('recovery-ok')), actionInAlert: !!(act && al && al.contains(act)), advFolded: adv ? !adv.open : false, cards: cards.length, chips: Array.from(document.querySelectorAll('.fail-chip')).map((x) => x.textContent.trim()), quotes: document.querySelectorAll('.receipt-quote').length, tech: document.querySelectorAll('.receipt-tech').length, reasons: Array.from(document.querySelectorAll('.receipt-card .rec-head .chip')).map((x) => x.textContent.trim()).slice(0, 8), overflow: document.documentElement.scrollWidth - window.innerWidth }; })()");
-  if (rec.cards >= 1) { check('prod.failures_explained', recReady && rec.badge.includes('未送达') && rec.badgeTag === 'BUTTON' && rec.actionInAlert && rec.alert.includes('条消息发送失败') && rec.chips.length >= 2 && rec.quotes >= 1 && rec.tech >= 1 && rec.advFolded && rec.overflow <= 1, rec); } else { check('prod.failures_empty_state_explained', recReady && rec.alertOk && rec.advFolded && rec.overflow <= 1, rec); }
-  await ev("document.querySelector('.recovery-alert').scrollIntoView({ block: 'start' }); window.scrollBy(0, -72);");
-  await sleep(350); await shot('prod-recovery-failures.png');
-
-  await send('Page.navigate', { url: url + sep + 'tab=available&theme=light' }, sid);
-  const avReady = await waitFor("document.querySelectorAll('.avail-row').length >= 20 && document.querySelectorAll('.avail-group').length >= 5", 15000);
-  const av = await ev("(() => { const rows = Array.from(document.querySelectorAll('.avail-row')); const h = rows.map((r) => Math.round(r.getBoundingClientRect().height)); return { rows: rows.length, groups: document.querySelectorAll('.avail-group').length, maxH: Math.max(...h), avgH: Math.round(h.reduce((a, b) => a + b, 0) / Math.max(1, h.length)), summary: (document.querySelector('.section-head') || {}).textContent || '', overflow: document.documentElement.scrollWidth - window.innerWidth, groupNames: Array.from(document.querySelectorAll('.avail-group-head h3')).map((x) => x.textContent) }; })()");
-  check('prod.available_compact', avReady && av.rows >= 20 && av.groups >= 5 && av.maxH <= 190 && av.overflow <= 1 && av.summary.includes('已安装'), { rows: av.rows, groups: av.groups, maxH: av.maxH, avgH: av.avgH, summary: av.summary.slice(0, 80) });
-  const flatInfo = await ev("(() => { const all = (s) => Array.from(document.querySelectorAll(s)); const chips = all('.filter-chip').map((x) => x.textContent.trim()); return { old: all('.filter-scroll').length, over: all('.filter-grid,.quick-grid').every((g) => g.scrollWidth <= g.clientWidth + 1), chip: all('.filter-panel .filter-chip').length, logo: all('.brand-logo').length, cats: chips.map((x) => x.replace(/[0-9]+/g, '').trim()) }; })()");
-  check('prod.filters_flat_and_new_brand', flatInfo.old === 0 && flatInfo.over && flatInfo.chip === 7 && flatInfo.logo >= 2 && flatInfo.cats.includes('群聊管理') && flatInfo.cats.includes('图片与视频'), flatInfo);
-  await shot('prod-available-light.png');
-  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sid);
-  await ev("document.documentElement.dataset.theme = 'dark'");
-  await sleep(400); await shot('prod-available-dark-desktop.png');
-  check('prod.no_js_exceptions', jsErrors === 0, jsErrors);
-} catch (e) {
-  check('prod.script_completed', false, String(e && e.message || e));
+function check(name, ok) {
+  results['prod.' + name] = { ok: ok === true };
 }
-const failed = Object.values(results).filter((r) => !r.ok).length;
-if (outJson) fs.writeFileSync(outJson, JSON.stringify({ ok: failed === 0, count: Object.keys(results).length, failed, results }, null, 2));
-try { fs.rmSync(profile, { recursive: true, force: true }); } catch {}
-try { chrome.kill(); } catch {}
-console.log(JSON.stringify({ ok: failed === 0, count: Object.keys(results).length, failed }));
-process.exit(failed ? 1 : 0);
+
+// CDP 通过父子进程私有管道通信，不开启本机调试端口。
+function browser(profile, origin) {
+  const child = spawn('chromium-browser', [
+    '--headless', '--disable-gpu', '--no-sandbox', '--incognito', '--disable-background-networking',
+    '--no-first-run', '--disable-sync', '--disable-logging', '--remote-debugging-pipe',
+    '--user-data-dir=' + profile, 'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const closed = new Promise(resolve => child.once('close', resolve));
+  const pending = new Map();
+  let seq = 0, disconnected = false, exceptions = 0, blocked = 0;
+  function stop() {
+    disconnected = true;
+    for (const { reject } of pending.values()) reject();
+    pending.clear();
+  }
+  child.once('error', stop);
+  child.once('exit', stop);
+  child.stdio[3].on('error', stop);
+  child.stdio[4].on('error', stop);
+
+  function send(method, params = {}, sessionId) {
+    return new Promise((resolve, reject) => {
+      if (disconnected) return reject();
+      const id = ++seq;
+      const timer = setTimeout(() => { pending.delete(id); reject(); }, 15000);
+      pending.set(id, {
+        resolve: data => { clearTimeout(timer); resolve(data); },
+        reject: () => { clearTimeout(timer); reject(); },
+      });
+      child.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+    });
+  }
+  function receive(event) {
+    if (event.method === 'Runtime.exceptionThrown') exceptions++;
+    if (event.method === 'Fetch.requestPaused') {
+      const { requestId, request } = event.params;
+      const allowed = ['GET', 'HEAD'].includes(request.method) && new URL(request.url).origin === origin;
+      if (!allowed) blocked++;
+      const reply = allowed
+        ? send('Fetch.continueRequest', { requestId }, event.sessionId)
+        : send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, event.sessionId);
+      reply.catch(() => {}); // 切换页面时请求可能已经结束。
+    }
+    const job = pending.get(event.id);
+    if (!job) return;
+    pending.delete(event.id);
+    if (event.error) job.reject();
+    else job.resolve(event.result);
+  }
+  let buffer = '';
+  child.stdio[4].setEncoding('utf8').on('data', chunk => {
+    buffer += chunk;
+    let end;
+    while ((end = buffer.indexOf('\0')) >= 0) {
+      try { receive(JSON.parse(buffer.slice(0, end))); } catch { stop(); }
+      buffer = buffer.slice(end + 1);
+    }
+  });
+  return {
+    send,
+    async close() {
+      child.kill();
+      const timer = setTimeout(() => child.kill('SIGKILL'), 2000);
+      await closed;
+      clearTimeout(timer);
+      check('no_js_exceptions', exceptions === 0);
+      check('read_only', blocked === 0);
+    },
+  };
+}
+
+// 所有 DOM 文本、搜索结果和异常详情留在浏览器中。只返回布尔值。
+async function probe({ send }, entry) {
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  const call = (method, params) => send(method, params, sessionId);
+  await call('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+  await call('Page.enable');
+  await call('Runtime.enable');
+
+  async function test(predicate, ...args) {
+    const expression = '(async () => Boolean(await (' + predicate.toString() + ')(...' + JSON.stringify(args) + ')))()';
+    const out = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    return !out.exceptionDetails && out.result.value === true;
+  }
+  async function ready(predicate, ...args) {
+    const end = Date.now() + 12000;
+    do {
+      if (await test(predicate, ...args).catch(() => false)) return true;
+      await sleep(100);
+    } while (Date.now() < end);
+    return false;
+  }
+  async function visit(tab, theme = 'light') {
+    const url = new URL(entry);
+    if (tab) {
+      url.search = ''; // 再次进入页面也要验证凭据可复用。
+      url.searchParams.set('tab', tab);
+    }
+    url.searchParams.set('theme', theme);
+    await call('Page.navigate', { url: url.href });
+  }
+  async function inspect(name, predicate, ...args) {
+    const fits = await test(() => document.documentElement.scrollWidth <= innerWidth + 1);
+    check(name, fits && await test(predicate, ...args));
+  }
+  function home(theme) {
+    const nav = [...document.querySelectorAll('.nav-item')];
+    const tabs = ['home', 'installed', 'memory', 'jobs', 'settings'];
+    const lead = document.querySelector('.home-page .lead-action[data-action]');
+    return lead && !lead.disabled && lead.getBoundingClientRect().height >= 44 &&
+      document.documentElement.dataset.theme === theme &&
+      !new URL(location.href).searchParams.has('t') &&
+      nav.length === tabs.length &&
+      nav.every((item, i) => {
+        const r = item.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return item.contains(hit) && item.dataset.tab === tabs[i] && (item.getAttribute('aria-current') === 'page') === (i === 0) &&
+          r.width >= 40 && r.height >= 40 && r.left >= -1 && r.top >= -1 &&
+          r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
+      });
+  }
+  async function open(tab, selector) {
+    const clicked = await test(t => {
+      const button = document.querySelector('.nav-item[data-tab="' + t + '"]');
+      if (!button || button.disabled) return false;
+      button.click();
+      return true;
+    }, tab);
+    const active = clicked && await ready((t, s) =>
+      document.querySelector('.nav-item[data-tab="' + t + '"][aria-current="page"]') &&
+      document.querySelectorAll('.nav-item[aria-current="page"]').length === 1 &&
+      document.querySelector(s), tab, selector);
+    check('nav_' + tab, active && await test(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    return active;
+  }
+  await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await visit();
+  if (!await ready(() => document.querySelector('.home-page'))) {
+    check('home_mobile', false);
+    return;
+  }
+  await inspect('home_mobile', home, 'light');
+  await inspect('icons', async () => {
+    const manifestHref = document.querySelector('link[rel="manifest"]')?.href;
+    const favicon = document.querySelector('link[rel~="icon"][type="image/svg+xml"]')?.href;
+    const apple = document.querySelector('link[rel="apple-touch-icon"]')?.href;
+    if (!manifestHref || !favicon || !apple) return false;
+    const manifest = await (await fetch(manifestHref)).json();
+    const start = new URL(manifest.start_url, manifestHref);
+    if (start.origin !== location.origin || start.searchParams.has('t') || manifest.display !== 'standalone') return false;
+    if (manifest.theme_color.toLowerCase() !== '#f6f6fc' || manifest.background_color.toLowerCase() !== '#f6f6fc') return false;
+    const images = [[favicon, 0], [apple, 180]];
+    for (const size of [16, 32]) {
+      const link = document.querySelector('link[rel~="icon"][sizes="' + size + 'x' + size + '"]');
+      if (!link) return false;
+      images.push([link.href, size]);
+    }
+    for (const route of ['/?tab=installed', '/?tab=memory', '/?view=help']) {
+      const shortcut = manifest.shortcuts.find(x => x.url === route);
+      const icon = shortcut?.icons?.find(i => i.type === 'image/png' && i.sizes === '192x192');
+      if (!icon) return false;
+      images.push([new URL(icon.src, manifestHref).href, 192]);
+    }
+    for (const size of [192, 512]) {
+      for (const purpose of ['any', 'maskable']) {
+        const item = manifest.icons.find(icon => icon.sizes === size + 'x' + size &&
+          icon.type === 'image/png' && (icon.purpose || 'any').split(/\s+/).includes(purpose));
+        if (!item) return false;
+        images.push([new URL(item.src, manifestHref).href, size, purpose]);
+      }
+    }
+    const valid = await Promise.all(images.map(async ([url, size, purpose]) => {
+      const asset = new URL(url);
+      if (asset.origin !== location.origin || asset.searchParams.has('t')) return false;
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      if (!image.naturalWidth || image.naturalWidth !== image.naturalHeight || (size && size !== image.naturalWidth)) return false;
+      if (purpose === 'maskable') {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0);
+        for (const x of [0, size - 1]) for (const y of [0, size - 1]) {
+          if (ctx.getImageData(x, y, 1, 1).data[3] !== 255) return false;
+        }
+      }
+      return true;
+    }));
+    return valid.every(Boolean);
+  });
+
+  await open('installed', '.plugin-card');
+  await open('jobs', '[data-action="jobs-filter"]');
+  await open('settings', '#settings-body');
+  if (await open('memory', '#mem-q')) {
+    await ready(() => document.querySelector('.mem-welcome') && document.querySelector('#mem-group:enabled'));
+    await inspect('memory_open', () =>
+      document.querySelector('.mem-welcome').textContent.includes('已索引') &&
+      document.querySelectorAll('#mem-group option').length >= 101);
+    await test(() => {
+      const input = document.querySelector('#mem-q');
+      input.focus();
+      input.value = '今天';
+      return input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await ready(() => document.querySelector('#mem-results .mem-open'));
+    await inspect('memory_search', () => {
+      const cards = [...document.querySelectorAll('#mem-results .mem-card')];
+      return cards.length >= 15 && document.querySelector('.mem-summary')?.textContent.includes('显示') &&
+        document.querySelector('.mem-hit') && cards.every(c => c.querySelector('.mem-source')?.textContent.trim());
+    });
+    await test(() => document.querySelector('#mem-results .mem-open')?.click());
+    await ready(() => document.querySelector('.mem-ctx-row.hit'));
+    await inspect('memory_context', () => document.querySelectorAll('.mem-ctx-row').length >= 2 &&
+      document.querySelectorAll('.mem-ctx-row.hit').length === 1 &&
+      document.querySelector('.mem-card.open .mem-open[aria-expanded="true"]'));
+  }
+
+  await visit('recovery');
+  await ready(() => document.querySelector('#failed-section') && document.querySelector('.recovery-alert'));
+  await inspect('failures_explained', () => {
+    const alert = document.querySelector('.recovery-alert');
+    const details = document.querySelector('details.recovery-adv');
+    const failed = document.querySelectorAll('[data-action="receipt-retry"]').length;
+    if (!alert || !details || details.open) return false;
+    if (!failed) return alert.classList.contains('recovery-ok') || alert.querySelector('[data-action="scroll-unresolved"]');
+    return alert.querySelector('[data-action="scroll-failed"]') && alert.textContent.includes('条消息发送失败') &&
+      document.querySelector('button#badge-failed')?.textContent.includes('未送达') &&
+      (failed === 1 || document.querySelectorAll('.fail-chip').length >= 2) &&
+      document.querySelector('.receipt-quote') && document.querySelector('.receipt-tech:not([open])');
+  });
+
+  await visit('available');
+  await ready(() => document.querySelector('.avail-row'));
+  await inspect('available_compact', () => {
+    const rows = [...document.querySelectorAll('.avail-row')];
+    return rows.length >= 20 && document.querySelectorAll('.avail-group').length >= 5 &&
+      rows.every(row => row.getBoundingClientRect().height <= 190) &&
+      document.querySelector('.library-tabs [data-to="installed"]')?.textContent.includes('已安装');
+  });
+  await inspect('filters', () => !document.querySelector('.filter-scroll') &&
+    [...document.querySelectorAll('.filter-grid,.quick-grid')].every(g => g.scrollWidth <= g.clientWidth + 1) &&
+    document.querySelectorAll('.filter-panel .filter-chip').length === 7 &&
+    document.querySelector('.filter-chip[data-section="group"]') &&
+    document.querySelector('.filter-chip[data-section="media"]'));
+
+  for (const [label, route, selector] of [
+    ['help', '/?view=help', '#sheet.open [data-help-search]'],
+    ['installed', '/?tab=installed', '.plugin-card'],
+    ['memory', '/?tab=memory', '#mem-q'],
+  ]) {
+    await call('Page.navigate', { url: new URL(route, entry).href });
+    check('shortcut_' + label, await ready(s => document.querySelector(s), selector));
+  }
+
+  await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  await visit('home', 'dark');
+  await ready(() => document.querySelector('.home-page'));
+  await inspect('home_desktop', home, 'dark');
+  await inspect('theme', () => ['#f6f6fc', '#12131d'].every(color =>
+    [...document.querySelectorAll('meta[name="theme-color"]')].some(tag => tag.content.toLowerCase() === color)));
+}
+
+async function run() {
+  const args = process.argv.slice(2);
+  if (args.length && (args.length !== 2 || args[0] !== '--out')) {
+    console.error('Usage: node scripts/ui_prod_check.mjs [--out report.json] < console-url.txt');
+    return 2;
+  }
+  try {
+    const entry = new URL(readFileSync(0, 'utf8').trim());
+    if (!['http:', 'https:'].includes(entry.protocol) || !['127.0.0.1', '[::1]', 'localhost'].includes(entry.hostname) ||
+        entry.username || entry.password || entry.pathname !== '/' || !entry.searchParams.get('t')) throw new Error();
+    entry.search = '?t=' + encodeURIComponent(entry.searchParams.get('t'));
+    entry.hash = '';
+    const profile = mkdtempSync(join(tmpdir(), 'acumen-probe-'));
+    try {
+      const chrome = browser(profile, entry.origin);
+      try { await probe(chrome, entry); } finally { await chrome.close(); }
+    } finally {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+    }
+  } catch {
+    check('script_completed', false);
+  }
+
+  const count = Object.keys(results).length;
+  const failed = Object.values(results).filter(r => !r.ok).length;
+  const report = JSON.stringify({ ok: failed === 0, count, failed, results }, null, 2) + '\n';
+  if (args[1]) writeFileSync(args[1], report);
+  console.log(report.trimEnd());
+  return failed ? 1 : 0;
+}
+
+try { process.exitCode = await run(); } catch {
+  // 文件系统、浏览器和网络错误可能带有私有路径、查询参数或页面内容。
+  console.error('Production UI probe failed.');
+  process.exitCode = 1;
+}

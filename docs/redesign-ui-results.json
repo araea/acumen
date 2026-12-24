@@ -8,6 +8,7 @@
       "detail": {
         "oldScroll": 0,
         "panel": true,
+        "folded": true,
         "chipCount": 7,
         "quickCount": 5,
         "labels": [
@@ -44,7 +45,7 @@
         "uses": true,
         "sym": true,
         "drawerLogo": true,
-        "size": 38
+        "size": 40
       }
     },
     "taxonomy.manifests_catalog_aligned": {
@@ -112,7 +113,7 @@
     "available.grouped_by_task_and_flat_filters": {
       "ok": true,
       "detail": {
-        "rows": 10,
+        "rows": 11,
         "groups": [
           "AI 智能",
           "群聊互动",
@@ -233,12 +234,15 @@
         "help": 1
       }
     },
-    "installed.recent_used_strip": {
+    "home.recently_used_feature": {
       "ok": true,
       "detail": {
-        "count": 1,
-        "first": "消消息回显刚刚",
-        "hasEcho": true
+        "hasEcho": true,
+        "text": "消息回显\n原样回显参数",
+        "heading": [
+          "最近与常用",
+          "机器人管理"
+        ]
       }
     },
     "recovery.action_in_overview_header": {
@@ -248,8 +252,8 @@
         "actInAlert": true,
         "action": "scroll-failed",
         "inside": true,
-        "btnW": 294,
-        "alertW": 328,
+        "btnW": 300,
+        "alertW": 332,
         "adv": true,
         "advOpen": false,
         "summary": "高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）",
@@ -292,15 +296,15 @@
     "recovery.narrow_action_full_row": {
       "ok": true,
       "detail": {
-        "btnW": 294,
-        "alertW": 328
+        "btnW": 300,
+        "alertW": 332
       }
     },
     "recovery.wide_action_right_aligned": {
       "ok": true,
       "detail": {
         "skip": false,
-        "rightGap": 17,
+        "rightGap": 16,
         "sameRow": true
       }
     },
@@ -308,11 +312,11 @@
       "ok": true,
       "detail": {
         "open": true,
-        "links": 15,
+        "links": 17,
         "adv": true,
         "advOpen": false,
-        "advText": "高级与专业工具\n配置、系统设置、日志、审计、迁移与备份",
-        "sumH": 67,
+        "advText": "高级工具\n离线安装、日志、迁移与备份",
+        "sumH": 52,
         "activeInside": false
       }
     },
@@ -356,7 +360,7 @@
       "ok": true,
       "detail": true
     },
-    "help.brand_and_flat_categories": {
+    "help.folded_flat_categories": {
       "ok": true,
       "detail": {
         "total": 7,
@@ -369,8 +373,8 @@
           "资讯与提醒",
           "系统与工具"
         ],
-        "brand": true,
-        "logo": true,
+        "folded": true,
+        "search": true,
         "over": 0,
         "vis": true,
         "docOver": 0
@@ -399,18 +403,14 @@
     "pwa.manifest_icons_complete": {
       "ok": true,
       "detail": {
-        "manifest": {
-          "name": "知微 Acumen",
-          "icons": 6,
-          "purposes": [
-            "any",
-            "any",
-            "maskable",
-            "maskable",
-            "any",
-            "monochrome"
-          ]
-        }
+        "purposes": [
+          "any",
+          "any",
+          "maskable",
+          "maskable",
+          "any",
+          "monochrome"
+        ]
       }
     },
     "pwa.installability_clean": {
@@ -423,61 +423,63 @@
     "pwa.icon_files_served_new": {
       "ok": true,
       "detail": {
-        "icon.svg": {
-          "status": 200,
-          "type": "image/svg+xml",
-          "size": 701
+        "icon-192.png?v=568963fa5e": {
+          "size": 192,
+          "correct": true
         },
-        "icon-192.png": {
-          "status": 200,
-          "type": "image/png",
-          "size": 17951
+        "icon-512.png?v=7f6d73bbdd": {
+          "size": 512,
+          "correct": true
         },
-        "icon-512.png": {
-          "status": 200,
-          "type": "image/png",
-          "size": 52295
+        "icon-maskable-192.png?v=3b905c12e1": {
+          "size": 192,
+          "correct": true,
+          "transparent": 0,
+          "radius": 0.3627
         },
-        "icon-maskable-192.png": {
-          "status": 200,
-          "type": "image/png",
-          "size": 11751
+        "icon-maskable-512.png?v=a62e94b7a8": {
+          "size": 512,
+          "correct": true,
+          "transparent": 0,
+          "radius": 0.3647
         },
-        "icon-maskable-512.png": {
-          "status": 200,
-          "type": "image/png",
-          "size": 31086
+        "icon-monochrome-512.png?v=544da6318f": {
+          "size": 512,
+          "correct": true
         },
-        "icon-monochrome-512.png": {
-          "status": 200,
-          "type": "image/png",
-          "size": 14323
+        "shortcut-memory.png?v=0a10acd523": {
+          "size": 192,
+          "correct": true
         },
-        "apple-touch-icon.png": {
-          "status": 200,
-          "type": "image/png",
-          "size": 11541
+        "shortcut-installed.png?v=ca63a01b3e": {
+          "size": 192,
+          "correct": true
         },
-        "manifest": {
-          "name": "知微 Acumen",
-          "icons": 6,
-          "purposes": [
-            "any",
-            "any",
-            "maskable",
-            "maskable",
-            "any",
-            "monochrome"
-          ]
+        "shortcut-help.png?v=74857794f6": {
+          "size": 192,
+          "correct": true
+        },
+        "icon-32.png?v=232c9e0756": {
+          "size": 32,
+          "correct": true
+        },
+        "icon-16.png?v=6dc277fb66": {
+          "size": 16,
+          "correct": true
+        },
+        "apple-touch-icon.png?v=41157732de": {
+          "size": 180,
+          "correct": true,
+          "transparent": 0,
+          "radius": 0.4293
         }
       }
     },
     "brand.new_icon_geometry": {
       "ok": true,
       "detail": {
-        "gold": true,
-        "arcs": true,
-        "tile": true
+        "shapes": 2,
+        "same": true
       }
     },
     "layout.no_overflow_360_390_1280": {
@@ -496,7 +498,7 @@
       "ok": true,
       "detail": {
         "theme": "dark",
-        "bg": "rgb(16, 20, 22)",
+        "bg": "rgb(18, 19, 29)",
         "over": 0
       }
     },

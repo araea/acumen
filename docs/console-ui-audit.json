@@ -7,11 +7,15 @@
     },
     "narrow_cards_loaded": {
       "ok": true,
-      "detail": "v3.12.0 · 1 在线 expected v3.12.0"
+      "detail": {
+        "home": true,
+        "rows": 7,
+        "status": "1 个账号在线"
+      }
     },
     "nav_five_tabs": {
       "ok": true,
-      "detail": 6
+      "detail": 5
     },
     "touch_targets_44": {
       "ok": true,
@@ -21,9 +25,9 @@
       "ok": true,
       "detail": {
         "sprite": true,
-        "svgNav": 6,
-        "nav": 6,
-        "topIcons": 4
+        "svgNav": 5,
+        "nav": 5,
+        "topIcons": 2
       }
     },
     "search_input_16px": {
@@ -33,9 +37,9 @@
     "theme_graphite_flat_surface": {
       "ok": true,
       "detail": {
-        "bg": "rgb(247, 248, 249)",
+        "bg": "rgb(246, 246, 252)",
         "bgImage": "none",
-        "primary": "#3D5A6C"
+        "primary": "#5346C7"
       }
     },
     "installed_filters_present": {
@@ -44,12 +48,13 @@
         "filterChips": 5,
         "quickChips": 5,
         "sortSelect": true,
-        "pluginCards": 5
+        "pluginCards": 5,
+        "folded": true
       }
     },
     "dark_theme_applied": {
       "ok": true,
-      "detail": "rgb(16, 20, 22)"
+      "detail": "rgb(18, 19, 29)"
     },
     "theme_icon_switches_sun": {
       "ok": true,
@@ -57,13 +62,13 @@
     },
     "updates_page": {
       "ok": true,
-      "detail": "知微\nv3.12.0 · 1 在线\n本地包\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n"
+      "detail": "知微\n1 个账号在线\n指令\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v3.13"
     },
     "updates_hero_is_quiet_graphite": {
       "ok": true,
       "detail": {
         "heroBg": "none",
-        "heroColor": "rgb(225, 230, 234)"
+        "heroColor": "rgb(232, 232, 246)"
       }
     },
     "dark_no_overflow": {
@@ -143,7 +148,7 @@
       "detail": {
         "overflow": 0,
         "title": 26.4,
-        "cards": 6
+        "cards": 5
       }
     },
     "plugin_sheet_opens": {
@@ -175,10 +180,10 @@
       "ok": true,
       "detail": {
         "open": true,
-        "title": "入群欢迎",
+        "title": "角色与记录",
         "loading": false,
         "data": true,
-        "buttons": 1,
+        "buttons": 2,
         "overflow": 0
       }
     },
@@ -186,7 +191,7 @@
       "ok": true,
       "detail": {
         "open": true,
-        "links": 15,
+        "links": 17,
         "inside": true,
         "expanded": "true"
       }
@@ -207,7 +212,7 @@
     "settings_page": {
       "ok": true,
       "detail": {
-        "text": "知微\nv3.12.0 · 1 在线\n系统设置\n调整知微的名字、外观、更新与连接；校验通过才保存，每次保存自动备份，可对比与恢复\n重新读取\n全局\n范围\n连接\n系统\n实例与指令\n实例名称\n指令前缀\n空格或逗号分隔，最多 8 个；改后立即生效\n外观与阅读\n主题\n跟随系统\n浅色\n深色\n字号\n标准\n大\n特大\n外观设置只保存在这台设备的浏览器里\n自动更新\n在维护窗口内自动保持最新\n插件、控制台页面热更新；宿主核心整包验签后安全重启并自动回退。已锁版的插件会跳过，需要新增权限或跨主版本的更新会停下来等你确认。\n高级设置（更新源、通道、维护窗口与控制台监听）\n保存设置并热加载\n还原为已保存值\n已安装\n5\n记忆\n可获取\n更新\n任务\n恢复",
+        "text": "知微\n1 个账号在线\n指令\n系统设置\n日常\n账号\n范围\n维护\n名称与指令\n实例名称\n指令前缀\n多个前缀用空格或逗号分开，最多 8 个\n外观与阅读\n主题\n跟随系统\n浅色\n深色\n字号\n标准\n大\n特大\n只在这台设备生效，选择后自动保存\n自动更新\n在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。\n高级设置 · 更新源、时间与控制台\n首页\n功能\n记忆\n任务\n设置",
         "overflow": 0,
         "tabs": 4,
         "inputs": 13,
@@ -216,15 +221,15 @@
     },
     "settings_tab_scopes": {
       "ok": true,
-      "detail": "全局消息过滤\n每行一个群号 / 会话 ID\n启用黑名单\n名单内的群不处理任何消息\n启用白名单\n只处理白名单内的群\n黑名单\n白名单\n黑名单与白名单不能同时启用；私"
+      "detail": "全局消息过滤\n\n黑名单和白名单只能启用一个，关闭时会保留列表。\n\n黑名单\n忽略这些群聊和私聊\n白名单\n只响应这些群聊，私聊不受限制\n功能生效范围\n5 项\n\n选择"
     },
     "settings_tab_connections": {
       "ok": true,
-      "detail": "实时连接\nSatori 适配器连接状态；保存连接配置会自动热重启全部连接\n立即重连\nred:bot-1 · red/satori-qq · 在线 · pid b"
+      "detail": "Satori 账号\n添加账号\n1 个账号在线\n\nQQ · bot-1\n\n重连全部\nmock\nSatori 服务地址\n访问令牌 可选\n高级选项 · 标识、协议与模"
     },
     "settings_tab_system": {
       "ok": true,
-      "detail": "宿主与路径\n版本 v3.12.0 · PID 4225\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-con"
+      "detail": "宿主与路径\n版本 v3.13.0 · PID 15432\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-co"
     },
     "logs_page": {
       "ok": true,
@@ -241,11 +246,11 @@
     },
     "migrate_page": {
       "ok": true,
-      "detail": "知微\nv3.12.0 · 1 在线\n迁移与核验\n一键迁移旧实例到当前版本；也可查看历史迁移记录并运行只读核验\n读取状态\n运行核验\n一键迁移向导（自动识别旧实例）"
+      "detail": "知微\n1 个账号在线\n指令\n迁移与核验\n一键迁移旧实例到当前版本；也可查看历史迁移记录并运行只读核验\n读取状态\n运行核验\n一键迁移向导（自动识别旧实例）\n把以前"
     },
     "backups_page": {
       "ok": true,
-      "detail": "知微\nv3.12.0 · 1 在线\n配置备份\n每次保存配置、设置与恢复前自动备份原 config.toml（保留最近 40 份）；可查看脱敏差异并一键恢复\n立即"
+      "detail": "知微\n1 个账号在线\n指令\n配置备份\n每次保存配置、设置与恢复前自动备份原 config.toml（保留最近 40 份）；可查看脱敏差异并一键恢复\n立即备份\n刷"
     },
     "plugin_advanced_config_sheet": {
       "ok": true,
@@ -269,7 +274,7 @@
     },
     "online_recovers": {
       "ok": true,
-      "detail": "v3.12.0 · 1 在线"
+      "detail": "1 个账号在线"
     }
   }
 }

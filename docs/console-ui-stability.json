@@ -8,12 +8,13 @@
         "toast": "toast",
         "toastText": "",
         "warns": 0,
-        "status": "v3.12.0 · 1 在线",
+        "status": "1 个账号在线",
         "search": "",
         "title": "知微 · 控制台",
-        "cards": 6,
+        "cards": 0,
+        "home": true,
         "anim": "none",
-        "favicon": "icon.svg"
+        "favicon": "icon.svg?v=af78157ea8"
       }
     },
     "open_no_warnings": {
@@ -26,14 +27,18 @@
     },
     "open_cards": {
       "ok": true,
-      "detail": "v3.12.0 · 1 在线"
+      "detail": {
+        "home": true,
+        "status": "1 个账号在线"
+      }
     },
     "cookie_reauth_bare_origin": {
       "ok": true,
       "detail": {
         "toast": "toast",
-        "cards": 6,
-        "status": "v3.12.0 · 1 在线",
+        "cards": 0,
+        "home": true,
+        "status": "1 个账号在线",
         "issue": false
       }
     },
@@ -43,11 +48,11 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 500,
-        "y1": 500,
+        "y0": 0,
+        "y1": 0,
         "toast": "toast",
         "overflow": 0,
-        "text": "5 已安装插件 3 常驻进程 0 进行中任务 1/1 连接在线 已安装 按用途 "
+        "text": "已安装 5 发现新功能 5 项 筛选与排序 AI 房间与模型 连接模型，管理群聊"
       }
     },
     "tab_recovery_stable": {
@@ -56,11 +61,11 @@
         "anim": "none",
         "mut": 2,
         "child": 1,
-        "y0": 188,
-        "y1": 188,
+        "y0": 117,
+        "y1": 117,
         "toast": "toast",
         "overflow": 0,
-        "text": "知微 v3.12.0 运行正常 已稳定运行 1 分钟 · 1/1 个账号在线 刷"
+        "text": "知微 v3.13.0 运行正常 已稳定运行 1 分钟 · 1/1 个账号在线 刷"
       }
     },
     "tab_logs_stable": {
@@ -69,8 +74,8 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 169,
-        "y1": 169,
+        "y0": 166,
+        "y1": 166,
         "toast": "toast",
         "overflow": 0,
         "text": "实时日志 按时间合并所有插件与宿主日志，已脱敏；可搜索、筛选级别与来源，支持复制"
@@ -82,8 +87,8 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 500,
-        "y1": 500,
+        "y0": 457,
+        "y1": 457,
         "toast": "toast",
         "overflow": 0,
         "text": "全部插件配置 5 个功能 · 120 项设置；常用项直接调，高级项已折叠；保存自"

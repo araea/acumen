@@ -554,8 +554,8 @@ targets = [
         cdp.wait_js("!document.querySelector('#sheet').classList.contains('open')", 5)
 
         # ---------- 9. 浏览器返回键先关弹层不退出页面 ----------
-        cdp.nav(f"{base_clean}?t={token}&theme=light", 1.8)
-        cdp.ev("document.querySelector('article[data-action=\"open-plugin\"][data-id=\"echo\"]').click()")
+        cdp.nav(f"{base_clean}?t={token}&theme=light&tab=installed", 1.8)
+        cdp.ev("document.querySelector('.plugin-card[data-id=echo]').click()")
         cdp.wait_js("document.querySelector('#sheet').classList.contains('open') && location.search.includes('plugin=echo')", 5)
         cdp.ev("history.back()")
         back_ok = cdp.wait_js("!document.querySelector('#sheet').classList.contains('open') && !location.search.includes('plugin=') && document.querySelectorAll('#content .plugin-card').length >= 5", 6)

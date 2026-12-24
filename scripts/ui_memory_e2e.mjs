@@ -79,7 +79,7 @@ try {
   const pageReady = await waitFor("!!document.querySelector('#mem-q') && !!document.querySelector('.mem-welcome') && !document.querySelector('#mem-group').disabled && document.querySelectorAll('#mem-group option').length >= 5", 12000);
   check('mem.page_ready', pageReady);
   const initial = await ev("(() => { const inp = document.querySelector('#mem-q'); const card = document.querySelector('.mem-welcome'); const sel = document.querySelectorAll('.mem-select').length; const nav = document.querySelectorAll('.nav-item').length; const active = document.querySelector('.nav-item.active'); return { font: parseFloat(getComputedStyle(inp).fontSize), sel, nav, navTab: active && active.dataset.tab, welcome: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, groups: document.querySelectorAll('#mem-group option').length, indexChips: document.querySelectorAll('.mem-welcome-meta .chip').length }; })()");
-  check('mem.page_layout', initial.font >= 16 && initial.sel >= 4 && initial.nav === 6 && initial.navTab === 'memory' && initial.overflow <= 1 && initial.indexChips >= 2, initial);
+  check('mem.page_layout', initial.font >= 16 && initial.sel >= 4 && initial.nav === 5 && initial.navTab === 'memory' && initial.overflow <= 1 && initial.indexChips >= 2, initial);
   await shot('memory-welcome-light.png');
 
   // 搜索与首屏结果

@@ -378,6 +378,7 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
             "instance_id": app.instance.instance_id(),
             "dev": app.instance.dev,
             "prefixes": cfg.command_prefix,
+            "satori_accounts": cfg.bots.iter().filter(|b| b.protocol == "satori").count(),
             "console_port": st.app.config.read().unwrap().console.port,
         },
         "plugins": plugins,

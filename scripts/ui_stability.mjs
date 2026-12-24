@@ -30,17 +30,17 @@ const results = {};
 function check(name, cond, detail) { results[name] = { ok: !!cond, detail }; console.log((cond ? 'PASS ' : 'FAIL ') + name + ' :: ' + JSON.stringify(detail).slice(0, 240)); }
 
 await nav(url, 2000);
-const openInfo = await ev("(() => ({ toast: document.querySelector('#toast').className, toastText: document.querySelector('#toast').textContent, warns: document.querySelectorAll('.chip.warn:not([hidden]), .notice.warn, .chip.err:not([hidden]), .notice.err').length, status: document.querySelector('#host-status').textContent, search: location.search, title: document.title, cards: document.querySelectorAll('.card').length, anim: (document.querySelector('.page') ? getComputedStyle(document.querySelector('.page')).animationName : 'missing'), favicon: document.querySelector('link[rel=icon]')?.getAttribute('href') }))()");
+const openInfo = await ev("(() => ({ toast: document.querySelector('#toast').className, toastText: document.querySelector('#toast').textContent, warns: document.querySelectorAll('.chip.warn:not([hidden]), .notice.warn, .chip.err:not([hidden]), .notice.err').length, status: document.querySelector('#host-status').textContent, search: location.search, title: document.title, cards: document.querySelectorAll('.card').length, home: !!document.querySelector('.home-page .home-lead'), anim: (document.querySelector('.page') ? getComputedStyle(document.querySelector('.page')).animationName : 'missing'), favicon: document.querySelector('link[rel=icon]')?.getAttribute('href') }))()");
 check('open_no_toast', !openInfo.toast.includes('show'), openInfo);
 check('open_no_warnings', openInfo.warns === 0, openInfo.warns);
 check('open_token_stripped', !openInfo.search.includes('t='), openInfo.search);
-check('open_cards', openInfo.cards >= 1 && openInfo.status.includes('v' + expectedVersion), openInfo.status);
+check('open_cards', openInfo.home && openInfo.status !== '' && !openInfo.status.includes('正在连接'), { home: openInfo.home, status: openInfo.status });
 
 // reload bare origin with localStorage cleared but cookie present
 await ev("localStorage.removeItem('acumen_token')");
 await nav(origin + '/', 2000);
-const cookieInfo = await ev("(() => ({ toast: document.querySelector('#toast').className, cards: document.querySelectorAll('.card').length, status: document.querySelector('#host-status').textContent, issue: document.body.innerText.includes('需要控制台访问口令') }))()");
-check('cookie_reauth_bare_origin', !cookieInfo.toast.includes('show') && cookieInfo.cards >= 1 && !cookieInfo.issue && cookieInfo.status.includes('v' + expectedVersion), cookieInfo);
+const cookieInfo = await ev("(() => ({ toast: document.querySelector('#toast').className, cards: document.querySelectorAll('.card').length, home: !!document.querySelector('.home-page .home-lead'), status: document.querySelector('#host-status').textContent, issue: document.body.innerText.includes('需要控制台访问口令') }))()");
+check('cookie_reauth_bare_origin', !cookieInfo.toast.includes('show') && cookieInfo.home && !cookieInfo.issue && cookieInfo.status !== '' && !cookieInfo.status.includes('正在连接'), cookieInfo);
 
 // stability on each tab
 const tabs = ['installed','recovery','logs','config','ambient','oai'];
