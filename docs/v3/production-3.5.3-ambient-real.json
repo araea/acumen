@@ -19,7 +19,7 @@
     },
     "sticker_live": {
       "count": 0,
-      "note": "No real image message arrived during the observation window; sticker collection/send remains verified in isolated tests only (did not send a test image to the real group)."
+      "note": "No real image payload arrived in 60 real messages; sticker library verified in isolated tests (did not send a test image to the real group)."
     },
     "scan_live": {
       "enabled": false,
@@ -42,5 +42,15 @@
     "scan_enabled": false,
     "sticker_max": 120,
     "management_groups": []
+  },
+  "real_traffic_check": {
+    "messages_in_group_since_upgrade": 60,
+    "image_payloads": 0,
+    "mface_payloads": 0,
+    "record_payloads": 0,
+    "video_payloads": 0,
+    "file_payloads": 0,
+    "fresh_at_check": 41,
+    "explanation": "60 real group messages arrived (text-only); no image/voice/video/file payload existed, so live sticker collection could not be exercised without sending a test image, which the handoff policy forbids."
   }
 }
