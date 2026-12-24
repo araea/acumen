@@ -1,0 +1,228 @@
+{
+  "version": "3.6.0",
+  "kind": "host+console+plugins",
+  "verified_at": 1798095579,
+  "production": {
+    "path": "~/dev/acumen3",
+    "host_version": "3.6.0",
+    "pid": 29100,
+    "host_sha256": "c50b0be5366405546442821eebf2a68e5a3fd67178404c38e5a65cf8f4a73d17",
+    "binary_sha256": "c50b0be5366405546442821eebf2a68e5a3fd67178404c38e5a65cf8f4a73d17",
+    "binary_matches_build": true,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.6.0-20261224-145140",
+    "packages": 28,
+    "enabled_features": 20,
+    "plugin_versions": {
+      "ai_news": "1.1.0",
+      "ambient": "1.1.0",
+      "anti_recall": "1.0.0",
+      "autoreply": "1.1.0",
+      "channel_info": "1.0.0",
+      "echo": "1.0.0",
+      "essence": "1.0.0",
+      "gif": "1.0.0",
+      "gles": "1.0.4",
+      "group_title": "1.0.0",
+      "help": "1.1.0",
+      "image_split": "1.0.0",
+      "keyword_guard": "1.0.0",
+      "live_remind": "1.0.0",
+      "lurker": "1.0.0",
+      "markdown": "1.0.0",
+      "media": "1.0.0",
+      "oai": "1.3.0",
+      "qr_scan": "1.0.0",
+      "recall": "1.0.0",
+      "repeater": "1.0.0",
+      "song": "1.1.0",
+      "stats": "1.0.0",
+      "sticker": "1.0.0",
+      "video_parse": "1.1.0",
+      "webshot": "1.1.0",
+      "welcome": "1.0.0",
+      "wordcloud": "1.0.0"
+    },
+    "console_version": "3.6.0",
+    "console_ui_audit": {
+      "count": 42,
+      "failed": 0,
+      "file": "docs/v3/production-3.6.0-ui-audit.json"
+    },
+    "doctor_ok": true,
+    "doctor_rc": 0,
+    "config_validate_rc": 0,
+    "migrate_verify_rc": 0,
+    "worker_errors": [],
+    "connections": [
+      {
+        "platform": "wechat",
+        "adapter": "satori-wx",
+        "online": true,
+        "events_live": true
+      },
+      {
+        "platform": "red",
+        "adapter": "satori-qq",
+        "online": true,
+        "events_live": true
+      }
+    ],
+    "config_errors": {},
+    "new_plugins": {
+      "gles": {
+        "version": "1.0.4",
+        "permissions": [
+          "network",
+          "schedule",
+          "kv",
+          "send_message",
+          "broadcast",
+          "log",
+          "send_file",
+          "notify",
+          "screenshot",
+          "satori_read"
+        ],
+        "features": [
+          {
+            "id": "gles",
+            "enabled": true,
+            "config_errors": []
+          }
+        ]
+      },
+      "help": {
+        "version": "1.1.0",
+        "permissions": [
+          "send_message",
+          "send_file",
+          "screenshot",
+          "log"
+        ],
+        "features": [
+          {
+            "id": "help",
+            "enabled": true,
+            "config_errors": []
+          }
+        ]
+      },
+      "video_parse": {
+        "version": "1.1.0",
+        "permissions": [
+          "send_message",
+          "send_file",
+          "message_read",
+          "network",
+          "log"
+        ],
+        "features": [
+          {
+            "id": "video_parse",
+            "enabled": true,
+            "config_errors": []
+          }
+        ]
+      },
+      "webshot": {
+        "version": "1.1.0",
+        "permissions": [
+          "send_message",
+          "send_file",
+          "screenshot",
+          "message_read",
+          "kv",
+          "log",
+          "network",
+          "service"
+        ],
+        "features": [
+          {
+            "id": "webshot",
+            "enabled": true,
+            "config_errors": []
+          }
+        ]
+      }
+    },
+    "receipts_summary": {
+      "failed": 0,
+      "failed_dismissed": 7,
+      "unresolved": 0
+    },
+    "jobs_summary": {
+      "total": 5047,
+      "counts": {
+        "done": 5046,
+        "running": 1
+      }
+    },
+    "dispatch_counts": {
+      "events_total": 572,
+      "jobs_submitted_total": 145,
+      "jobs_done_total": 145,
+      "jobs_failed_total": 0,
+      "jobs_expired_total": 0,
+      "events_dropped_total": 0
+    },
+    "update_state": {
+      "auto": false,
+      "channel": "stable",
+      "check_interval_minutes": 360,
+      "jitter_seconds": 900,
+      "repositories": [
+        "https://120.26.241.127/bot-updates/acumen-v3"
+      ],
+      "window_end": "05:00",
+      "window_start": "03:00"
+    },
+    "update_check_rc": 0,
+    "recent_warn_error": {},
+    "recent_warn_error_counts": {
+      "host": 0,
+      "help": 0,
+      "video_parse": 0,
+      "webshot": 0,
+      "gles": 0
+    },
+    "paper_files": 805,
+    "paper_valid_pdf": 805,
+    "update_check": {
+      "root_version": 1,
+      "targets_version": 18,
+      "snapshot_version": 18,
+      "timestamp_version": 18,
+      "catalog_visible": 28,
+      "catalog_history": 281,
+      "new_this_release": {
+        "help": "1.1.0",
+        "video_parse": "1.1.0",
+        "webshot": "1.1.0",
+        "gles": "1.0.4"
+      }
+    },
+    "real_traffic_after_upgrade": {
+      "events_total": 572,
+      "jobs_done": 145,
+      "jobs_failed": 0,
+      "receipts_failed": 0,
+      "receipts_dismissed": 7,
+      "unresolved": 0,
+      "webshot_worker_1_1_0_started": true,
+      "video_parse_worker_1_1_0_job_done": true,
+      "gles_new_order_image_sent_receipt": true
+    },
+    "observed_seconds_since_start": 1404
+  },
+  "real_evidence": {
+    "wechat_article_capture": "docs/v3/wechat-shot-real.json",
+    "video_parse_tests": 48,
+    "webshot_tests": "v3_plugins 251",
+    "help_tests": 61,
+    "gles_tests": 127,
+    "console_tests": 108,
+    "ui_audit": 42,
+    "rust_workspace_tests": "ok",
+    "full_suite": "22/22 (parallel wall 159.95s, cpu 455.35s; docs/v3/test-suite-results.json)"
+  }
+}

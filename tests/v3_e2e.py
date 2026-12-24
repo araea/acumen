@@ -212,7 +212,7 @@ def test_runtime():
     mock_event(mock_port, "g1", "!echo break", "u2"); time.sleep(0.25)
     mock_event(mock_port, "g1", "brk", "u3"); time.sleep(0.5)
     ok("runtime.repeater_command_interrupt", outbox(mock_port, "g1").count("brk") == 0, outbox(mock_port, "g1"))
-    code, data = cpost("/api/plugins/ai_news/config", {"config": {"enabled": True, "interval_seconds": 30, "targets": ["group:g1"], "feeds": ["http://127.0.0.1:%d/rss.xml" % feed_port], "max_items": 5, "title": "AI 资讯", "include_summary": True}})
+    code, data = cpost("/api/plugins/ai_news/config", {"config": {"enabled": True, "interval_seconds": 30, "targets": ["group:g1"], "feeds": ["http://127.0.0.1:%d/rss.xml" % feed_port], "max_items": 5, "title": "AI 资讯", "include_summary": True, "card_enabled": False}})
     ok("runtime.news_config", code == 200 and data.get("ok"))
     def task_ready():
         c = sqlite3.connect(str(root / "data/acumen2.db"), timeout=5)
@@ -220,6 +220,8 @@ def test_runtime():
     ok("runtime.news_scheduled", wait_until(task_ready, 6))
     con = sqlite3.connect(str(root / "data/acumen2.db"), timeout=5); con.execute("UPDATE tasks SET next_run=1"); con.commit(); con.close()
     ok("runtime.news_digest_sent", wait_until(lambda: any("Test News 1" in m for m in outbox(mock_port, "g1")), 8))
+    # 文本批次全部落完再统计基线（本用例关卡片图，避免首批 PNG 慢出图污染去重基线）
+    time.sleep(1.0)
     before = len(outbox(mock_port, "g1"))
     con = sqlite3.connect(str(root / "data/acumen2.db"), timeout=5); con.execute("UPDATE tasks SET next_run=1"); con.commit(); con.close()
     time.sleep(1.8)

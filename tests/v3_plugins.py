@@ -127,6 +127,14 @@ class SiteHandler(BaseHTTPRequestHandler):
             html = '<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0}</style></head><body>' + blocks + '</body></html>'
             self._send(200, html, "text/html; charset=utf-8")
             return
+        if path == "/page-vh":
+            html = '<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0}#hero{height:100vh;background:#2c5870}#body{height:1100px;background:#f0ede6}</style></head><body><div id="hero"></div><div id="body"></div></body></html>'
+            self._send(200, html, "text/html; charset=utf-8")
+            return
+        if path == "/page-short":
+            html = '<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0}#box{height:180px;background:#e8eefc}</style></head><body><div id="box"></div></body></html>'
+            self._send(200, html, "text/html; charset=utf-8")
+            return
         if path == "/page-noise":
             stripes = "".join(f'<span style="display:inline-block;width:16px;height:16px;background:hsl({(i*47)%360},72%,{40+(i%5)*8}%)"></span>' for i in range(240))
             text = "".join(f'<p style="margin:2px;font-size:15px;color:#{((i*131)%0xffffff):06x}">第 {i} 行：截图压缩降质测试 abcdefghijklmnopqrstuvwxyz 0123456789</p>' for i in range(48))
@@ -1009,7 +1017,8 @@ def main():
         if web_files:
             raw = web_files[-1].read_bytes()
             w, h = struct.unpack(">II", raw[16:24])
-            base.ok("webshot.manual_dimensions", w == 480 and h == 600, (w, h))
+            # 短页按正文实际高度出图（不再被旧视口下限撑到 600 留下底部空白）
+            base.ok("webshot.manual_dimensions", w == 480 and 120 <= h < 420, (w, h))
         base.send_event(mock_port, "g-web-q", f"看看这个 {site}/page?q=1", user="u1", message_id="web-src-1")
         base.send_event(mock_port, "g-web-q", "", content='<quote id="web-src-1"/>!截图', user="u1", message_id="web-q-1")
         base.ok("webshot.manual_from_quote", bool(base.wait_until(lambda: any("shot.png" in m.get("content", "") for m in base.outbox_items(mock_port, "g-web-q")), 20)))
@@ -1049,6 +1058,28 @@ def main():
         base.ok("webshot.fullpage_sliced", bool(ok_tall) and len(new_tall) == 3 and all(f.suffix == ".png" for f in new_tall), (bool(ok_tall), [f.name for f in new_tall]))
         base.ok("webshot.fullpage_dimensions", len(dims_tall) == 3 and all(w == 480 for w, _ in dims_tall)
                 and sum(h for _, h in dims_tall) == 3520 and all(0 < h <= 1200 for _, h in dims_tall), dims_tall)
+        # 100vh 首屏不再在放大视口后膨胀；短页不再被强制拉到 1800 高而留下底部空白
+        before_vh = set(shot_dir.glob("shot-*")) if shot_dir.exists() else set()
+        base.send_event(mock_port, "g-web-vh", f"!截图 {site}/page-vh", user="u1", message_id="web-vh-1")
+        ok_vh = base.wait_until(lambda: any("p02.png" in m.get("content", "") for m in base.outbox_items(mock_port, "g-web-vh")), 30)
+        new_vh = sorted(set(shot_dir.glob("shot-*")) - before_vh) if shot_dir.exists() else []
+        dims_vh = [png_size(f) for f in new_vh]
+        base.ok("webshot.vh_page_exact_height", bool(ok_vh) and len(new_vh) == 2 and all(w == 480 for w, _ in dims_vh)
+                and sum(h for _, h in dims_vh) == 1900 and all(0 < h <= 1200 for _, h in dims_vh), dims_vh)
+        before_short = set(shot_dir.glob("shot-*")) if shot_dir.exists() else set()
+        base.send_event(mock_port, "g-web-short", f"!截图 {site}/page-short", user="u1", message_id="web-short-1")
+        ok_short = base.wait_until(lambda: any("shot.png" in m.get("content", "") for m in base.outbox_items(mock_port, "g-web-short")), 30)
+        new_short = sorted(set(shot_dir.glob("shot-*")) - before_short) if shot_dir.exists() else []
+        dims_short = [png_size(f) for f in new_short]
+        base.ok("webshot.short_page_no_blank", bool(ok_short) and len(new_short) == 1 and dims_short == [(480, 180)], dims_short)
+        # 普通网页分享卡（XML 实体转义）自动截图；预览图不顶上；合并转发卡片跳过
+        card_web = f'<satori-qq:json data="{{&quot;app&quot;:&quot;com.tencent.tuwen.lua&quot;,&quot;meta&quot;:{{&quot;news&quot;:{{&quot;preview&quot;:&quot;https://img.example/preview.png&quot;,&quot;jumpUrl&quot;:&quot;{site}/page?card=1&quot;,&quot;title&quot;:&quot;普通网页卡&quot;}}}}}}"/>'
+        base.send_event(mock_port, "g-web-card", "", content=card_web, user="u1", message_id="web-card-1")
+        ok_card = base.wait_until(lambda: any("<img" in m.get("content", "") for m in base.outbox_items(mock_port, "g-web-card")), 30)
+        base.ok("webshot.ordinary_card_screenshot", bool(ok_card), base.outbox_items(mock_port, "g-web-card"))
+        base.send_event(mock_port, "g-web-fwd", "", content='<message forward id="fwd-skip-1"/>', user="u1", message_id="web-fwd-1")
+        time.sleep(1.0)
+        base.ok("webshot.forward_card_skipped", not base.outbox_items(mock_port, "g-web-fwd"), base.outbox_items(mock_port, "g-web-fwd"))
         # 压缩降质：PNG 超预算时自动转 JPEG 压到 max_image_kb 内
         cfg_plugin("webshot", {"enabled": True, "full_page": True, "viewport_width": 480, "slice_height": 1400,
                                "max_height": 30000, "max_image_kb": 60, "quality": 80, "timeout_seconds": 30,

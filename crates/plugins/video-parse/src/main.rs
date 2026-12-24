@@ -148,7 +148,7 @@ fn candidates_from_links(
             let route = links::route(&url)?;
             if !enabled.contains(&route.platform) { return None; }
             url.set_fragment(None);
-            let dedupe_key = route.key.clone().unwrap_or_else(|| url.as_str().to_string());
+            let dedupe_key = route.key.clone().unwrap_or_else(|| links::canonical_url_key(url.as_str()));
             if !seen.insert((route.platform, dedupe_key)) { return None; }
             Some(Candidate { route, url })
         })
@@ -187,11 +187,69 @@ static LANDING_GUARD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(())
 
 /// B 站短链同一 token 的每次分享都带不同追踪参数，缓存键只留域名与路径。
 fn short_cache_key(url: &Url) -> String {
-    let host = url.host_str().unwrap_or_default();
-    if links::is_short_host(host) {
-        format!("https://{}{}", host.to_ascii_lowercase(), url.path())
-    } else {
-        url.as_str().to_owned()
+    // 与 webshot 去重共用同一份规范化：剥离分享跟踪参数，同一短链的不同分享来源合并。
+    links::canonical_url_key(url.as_str())
+}
+
+fn forward_descriptor(segments: &Value, message_id: &str, channel_id: &str) -> Option<Value> {
+    let mut source = extract::forward_source(segments)?;
+    source["message_id"] = json!(message_id);
+    source["channel_id"] = json!(channel_id);
+    Some(source)
+}
+
+/// 展开合并转发里带视频链接的消息；优先走宿主 forward_read（内核缓存 → resId 兜底），
+/// 限制节点数与嵌套层数，避免恶意转发把一次取片拖垮。
+async fn collect_forward_links(ctx: &PluginContext, source: Value, out: &mut Vec<String>) {
+    let mut stack = vec![(source, 0usize)];
+    let mut visited: HashSet<String> = HashSet::new();
+    let mut budget = 80usize;
+    while let Some((current, depth)) = stack.pop() {
+        if depth > 2 || budget == 0 {
+            break;
+        }
+        let id = current.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        let message_id = current.get("message_id").and_then(Value::as_str).unwrap_or("").to_string();
+        let channel = current.get("channel_id").and_then(Value::as_str).unwrap_or("").to_string();
+        if id.is_empty() && message_id.is_empty() {
+            continue;
+        }
+        if !visited.insert(format!("{id}|{message_id}")) {
+            continue;
+        }
+        let mut params = json!({ "id": id, "message_id": message_id });
+        if !channel.is_empty() {
+            params["channel_id"] = json!(channel);
+        }
+        let value = match ctx.call_timeout("forward_read", params, 15_000).await {
+            Ok(value) => value,
+            Err(error) => {
+                ctx.log("debug", &format!("合并转发展开失败：{}", short_message(&error.to_string())));
+                continue;
+            }
+        };
+        let nodes = value.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
+        for node in nodes {
+            if budget == 0 {
+                break;
+            }
+            budget -= 1;
+            let text = node.get("text").and_then(Value::as_str).unwrap_or("");
+            let segments = node.get("segments").cloned().unwrap_or(Value::Null);
+            for url in extract::message_links(text, &segments) {
+                if !out.iter().any(|seen| seen == &url) {
+                    out.push(url);
+                }
+            }
+            if let Some(nested) = extract::forward_source(&segments) {
+                let mut child = nested;
+                child["message_id"] = node.get("message_id").cloned().unwrap_or(Value::Null);
+                if !channel.is_empty() {
+                    child["channel_id"] = json!(channel);
+                }
+                stack.push((child, depth + 1));
+            }
+        }
     }
 }
 
@@ -965,10 +1023,16 @@ impl Plugin for VideoParse {
                 return EventResult::default();
             }
             let links = extract::message_links(&event.text, &event.segments);
-            if candidates_from_links(links.clone(), &cfg, true).is_empty() {
+            let has_links = !candidates_from_links(links.clone(), &cfg, true).is_empty();
+            let forward = forward_descriptor(&event.segments, &event.message_id, &event.channel_id);
+            if !has_links && forward.is_none() {
                 return EventResult::default();
             }
-            match ctx.submit_job("take", json!({ "links": links, "manual": false, "skip_duration": false }), json!({
+            let mut payload = json!({ "links": if has_links { json!(links) } else { json!([]) }, "manual": false, "skip_duration": false });
+            if !has_links {
+                payload["forward"] = forward.unwrap_or(Value::Null);
+            }
+            match ctx.submit_job("take", payload, json!({
                 "max_attempts": 1,
                 "deadline_ms": job_deadline_ms(&cfg, cfg.video_limit()),
                 "dedupe_key": format!("evt:{}", event.event_id),
@@ -984,6 +1048,7 @@ impl Plugin for VideoParse {
         if links.is_empty() {
             for url in extract::find_video_urls(&event.text) { links.push(url); }
         }
+        let mut forward: Option<Value> = None;
         if let Some(reply) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
             if let Ok(value) = ctx.message_get(reply, Some(&event.channel_id)).await {
                 if let Some(text) = value.get("text").and_then(Value::as_str) {
@@ -991,17 +1056,29 @@ impl Plugin for VideoParse {
                 }
                 if let Some(segments) = value.get("segments") {
                     for url in extract::message_links("", segments) { links.push(url); }
+                    if forward.is_none() {
+                        forward = forward_descriptor(segments, reply, &event.channel_id);
+                    }
                 }
             }
+        }
+        if forward.is_none() {
+            forward = forward_descriptor(&event.segments, &event.message_id, &event.channel_id);
         }
         links.sort();
         links.dedup();
         links.retain(|raw| Url::parse(raw).ok().and_then(|u| links::route(&u)).is_some());
-        if links.is_empty() {
+        if links.is_empty() && forward.is_none() {
             reply_hint(ctx, &event, "用法：取片 <视频作品链接>\n也可以引用一条包含视频链接的消息；当前链接不在支持的作品页/分享短链范围。").await;
             return EventResult { action: EventAction::Consume, rewrite_text: None };
         }
-        match ctx.submit_job("take", json!({ "links": links, "manual": true, "skip_duration": false }), json!({
+        let mut payload = json!({ "links": links, "manual": true, "skip_duration": false });
+        if payload["links"].as_array().is_none_or(|items| items.is_empty()) {
+            payload["forward"] = forward.unwrap_or(Value::Null);
+        } else if let Some(forward) = forward {
+            payload["forward"] = forward;
+        }
+        match ctx.submit_job("take", payload, json!({
             "max_attempts": 1,
             "deadline_ms": job_deadline_ms(&cfg, 1),
             "dedupe_key": format!("evt:{}:manual", event.event_id),
@@ -1020,9 +1097,20 @@ impl Plugin for VideoParse {
         if !cfg.enabled {
             return Ok(json!({ "ok": true, "delivered": 0, "failed": 0, "disabled": true }));
         }
-        let links: Vec<String> = job.payload.get("links").and_then(Value::as_array)
+        let mut links: Vec<String> = job.payload.get("links").and_then(Value::as_array)
             .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
             .unwrap_or_default();
+        if let Some(forward) = job.payload.get("forward").filter(|v| v.is_object()) {
+            let mut forwarded = Vec::new();
+            collect_forward_links(ctx, forward.clone(), &mut forwarded).await;
+            for url in forwarded {
+                if !links.iter().any(|seen| seen == &url) {
+                    links.push(url);
+                }
+            }
+        }
+        links.sort();
+        links.dedup();
         if links.is_empty() {
             return Ok(json!({ "ok": true, "delivered": 0, "failed": 0 }));
         }

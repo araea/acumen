@@ -53,19 +53,10 @@ pub struct EventFacts {
 }
 
 
-/// QQ 小程序/分享卡把落地地址放在 JSON/XML 载荷里（可能带转义斜杠），
-/// links_only 路由要能识别这种消息，不能只看文本段的 http(s)。
+/// QQ 小程序/分享卡把落地地址放在 JSON/XML 载荷里；与 video_parse/webshot 共用同一份
+/// 提取判据（实体反转义、递归取 qqdocurl/jumpUrl/mqqapi oldlink、排除预览图）。
 fn segment_card_has_link(seg: &Value) -> bool {
-    let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
-    if !matches!(kind, "json" | "lightapp" | "ark" | "xml" | "miniapp") { return false; }
-    let Some(data) = seg.get("data") else { return false; };
-    let text = match data {
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    };
-    ["http://", "https://", "http:\\/\\/", "https:\\/\\/", "qqdocurl", "jumpUrl", "jump_url", "url_list", "webpageUrl"]
-        .iter()
-        .any(|needle| text.contains(needle))
+    acumen_video_links::segment_has_link(seg)
 }
 
 pub fn media_bit(kind: &str) -> u8 {
@@ -82,22 +73,29 @@ pub fn media_bit(kind: &str) -> u8 {
 impl EventFacts {
     pub fn from_event(event: &InboundEvent, index: &Index) -> Self {
         let chars = event.text.chars().count();
-        let mut has_link = event.text.contains("http://") || event.text.contains("https://");
+        let mut has_link = acumen_video_links::text_has_link(&event.text);
         let mut media_mask = 0u8;
         let mut mentions_self = false;
         if let Some(items) = event.segments.as_array() {
             for seg in items {
                 let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
                 match kind {
-                    "link" => has_link = true,
-                    "json" | "lightapp" | "ark" | "xml" => {
+                    "link" | "url" => has_link = true,
+                    kind if acumen_video_links::is_card_segment_type(kind) => {
                         if segment_card_has_link(seg) { has_link = true; }
                     }
                     "image" => media_mask |= 1,
                     "video" => media_mask |= 2,
                     "audio" => media_mask |= 4,
                     "file" => media_mask |= 8,
-                    "forward" => media_mask |= 16,
+                    "forward" => {
+                        media_mask |= 16;
+                        // 原生合并转发只带资源 id/父消息 id；标记为潜在链接，交给 video_parse
+                        // 异步展开后取片（普通聊天内容由其他订阅处理，不在这里阻塞）。
+                        if seg.pointer("/data/id").and_then(Value::as_str).is_some_and(|id| !id.is_empty()) {
+                            has_link = true;
+                        }
+                    }
                     "at" => {
                         let id = seg.pointer("/data/id").and_then(Value::as_str).unwrap_or("");
                         if !id.is_empty() && id == event.self_id {
@@ -712,6 +710,9 @@ mod tests {
         assert!(segment_card_has_link(&json!({"type":"ark","data":{"content":"<msg url=\"https://b23.tv/abc\"/>"}})));
         assert!(segment_card_has_link(&json!({"type":"xml","data":{"xml":"<msg><url>https://youtu.be/dQw4w9WgXcQ</url></msg>"}})));
         assert!(!segment_card_has_link(&card("json", r#"{"meta":{"detail_1":{"title":"没有链接的卡片"}}}"#)));
+        assert!(segment_card_has_link(&card("miniapp", r#"{"meta":{"detail_1":{"qqdocurl":"https:\/\/b23.tv\/abc"}}}"#)));
+        assert!(segment_card_has_link(&json!({"type":"json","data":{"data":"{\"meta\":{\"detail_1\":{\"qqdocurl\":\"https://b23.tv/escaped\"}}}"}})));
+        assert!(segment_card_has_link(&json!({"type":"json","data":{"meta":{"news":{"jumpUrl":"https://example.org/post"}}}})));
         assert!(!segment_card_has_link(&json!({"type":"text","data":{"text":"https://b23.tv/abc"}})));
         assert!(!segment_card_has_link(&json!({"type":"at","data":{"id":"123"}})));
     }

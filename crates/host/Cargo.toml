@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 acumen-proto.workspace = true
 acumen-sdk.workspace = true
+acumen-video-links.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """知微 Acumen 2.0 功能覆盖端到端验收（9 插件 / 回执 / 面板 / matcher / GLES / 服务依赖 / 违禁词 / 防撤回 / 双账号）。"""
-import json, os, shutil, signal, socket, sqlite3, subprocess, sys, threading, time, urllib.request, urllib.error
+import json, os, shutil, signal, socket, sqlite3, struct, subprocess, sys, threading, time, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -295,11 +295,26 @@ def main():
         installed_ids = {p["id"] for p in state["plugins"]}
         ok("plugins.all_nine_installed", EXPECTED_IDS <= installed_ids, sorted(installed_ids))
 
-        # 1) !帮助 与 !帮助 指令
-        send_event(mock1_port, "g-help", "!帮助", user="u1")
-        ok("help.overview", wait_text(mock1_port, "g-help", "功能总览", 8), outbox_texts(mock1_port, "g-help"))
-        send_event(mock1_port, "g-help", "!帮助 指令", user="u1")
-        ok("help.commands", wait_text(mock1_port, "g-help", "指令索引", 8), outbox_texts(mock1_port, "g-help"))
+        # 1) !帮助：默认发石墨 M3E 卡片图；详情/搜索同样出图；关闭图片或出图失败回退文字
+        def help_img_count():
+            return sum(1 for m in outbox_items(mock1_port, "g-help") if "<img" in m.get("content", "") and "知微帮助.png" in m.get("content", ""))
+        send_event(mock1_port, "g-help", "!帮助", user="u1", message_id="help-1")
+        ok("help.overview", bool(wait_until(lambda: help_img_count() >= 1, 20)), outbox_texts(mock1_port, "g-help"))
+        help_dir = root / "data/plugins/help/out"
+        help_files = sorted(help_dir.glob("help-*.png")) if help_dir.exists() else []
+        ok("help.overview_image_file", bool(help_files) and help_files[-1].stat().st_size > 8000, [f.stat().st_size for f in help_files[-3:]])
+        if help_files:
+            raw = help_files[-1].read_bytes()
+            # 640 CSS 宽 × image_scale 3 = 1920 像素宽
+            ok("help.overview_png_wide", raw[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", raw[16:24])[0] == 1920 and struct.unpack(">II", raw[16:24])[1] >= 900, struct.unpack(">II", raw[16:24]) if raw[:8] == b"\x89PNG\r\n\x1a\n" else raw[:8])
+        send_event(mock1_port, "g-help", "!帮助 webshot", user="u1", message_id="help-2")
+        ok("help.detail_image", bool(wait_until(lambda: help_img_count() >= 2, 20)), outbox_texts(mock1_port, "g-help"))
+        send_event(mock1_port, "g-help", "!帮助 截图", user="u1", message_id="help-3")
+        ok("help.search_image", bool(wait_until(lambda: help_img_count() >= 3, 20)), outbox_texts(mock1_port, "g-help"))
+        cfg_plugin("help", {"enabled": True, "private_only": False, "image_enabled": False, "image_scale": 3.0})
+        send_event(mock1_port, "g-help", "!帮助 指令", user="u1", message_id="help-cmd-text")
+        ok("help.commands_text_fallback", wait_text(mock1_port, "g-help", "指令索引", 8), outbox_texts(mock1_port, "g-help"))
+        cfg_plugin("help", {"enabled": True, "private_only": False, "image_enabled": True, "image_scale": 3.0})
 
         # 预配置：welcome / stats / ai_news / gles
         cfg_plugin("welcome", {

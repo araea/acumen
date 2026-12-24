@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "help",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "display_name": "帮助",
   "summary": "按分区列出已启用插件的说明、指令索引、详情与关键词搜索",
   "tagline": "插件说明与全部指令",
@@ -26,7 +26,7 @@
       "prefix": true
     }
   ],
-  "help_text": "发送 前缀+帮助 看全部功能；前缀+帮助 指令 看指令索引；前缀+帮助 <插件名或关键词> 看详情。",
+  "help_text": "发 前缀+帮助 看功能总览卡片；前缀+帮助 指令 看全部指令；前缀+帮助 <插件名|关键词> 看详情或搜索。默认输出石墨原色 M3E 卡片图（总览/详情/指令索引/搜索高亮），可在配置关闭图片回退文字。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -48,6 +48,8 @@
   },
   "permissions": [
     "send_message",
+    "send_file",
+    "screenshot",
     "log"
   ],
   "features": [
@@ -108,6 +110,6 @@
   "entry": "bin/acumen-help",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "从 1.x 帮助插件迁移到签名原生包；补齐 1.x 全量配置键 schema（高级分组，可在 M3E 控制台编辑/备份/重置）",
+  "release_notes": "帮助输出升级为石墨原色 M3E 卡片图：总览分区目录、功能详情、指令索引与关键词搜索高亮四类 640 宽卡片（支持 image_scale、深浅色），补回 private_only 生效、长文本分段与失败自动文字回退。",
   "version_epoch": 1
 }

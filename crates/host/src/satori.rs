@@ -358,7 +358,9 @@ fn xml_attrs(e: &quick_xml::events::BytesStart<'_>) -> std::collections::HashMap
     let mut out = std::collections::HashMap::new();
     for attr in e.attributes().flatten() {
         let key = xml_local(attr.key.as_ref());
-        let value = attr.value.as_ref().to_string();
+        // XML 属性值按规范必须反转义：QQ 卡片是 <satori-qq:json data="{&quot;meta&quot;:...}"/>，
+        // 不反转义会把 &quot; 留在 JSON 里，下游解析失败并把预览图当链接。
+        let value = attr.unescape_value().map(|value| value.into_owned()).unwrap_or_else(|_| attr.value.to_string());
         out.insert(key, value);
     }
     out
@@ -381,13 +383,112 @@ fn push_text_segment(segments: &mut Vec<Value>, text: &str) {
     segments.push(json!({"type": "text", "data": {"text": text}}));
 }
 
+/// Satori XML 方言会把布尔属性写成裸属性（如 <message forward id="..."/>），
+/// 标准 XML 解析器要求属性必须有值；先在标签内规范化，引号里的内容原样保留。
+fn normalize_satori_xml(content: &str) -> String {
+    if !content.contains('<') {
+        return content.to_string();
+    }
+    let chars: Vec<char> = content.chars().collect();
+    let mut out = String::with_capacity(content.len() + 16);
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] != '<' {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if i + 1 < chars.len() && matches!(chars[i + 1], '/' | '!' | '?') {
+            while i < chars.len() {
+                out.push(chars[i]);
+                let done = chars[i] == '>';
+                i += 1;
+                if done { break; }
+            }
+            continue;
+        }
+        out.push('<');
+        i += 1;
+        while i < chars.len() && !chars[i].is_whitespace() && !matches!(chars[i], '>' | '/') {
+            out.push(chars[i]);
+            i += 1;
+        }
+        loop {
+            while i < chars.len() && chars[i].is_whitespace() {
+                out.push(chars[i]);
+                i += 1;
+            }
+            if i >= chars.len() {
+                break;
+            }
+            if chars[i] == '>' {
+                out.push('>');
+                i += 1;
+                break;
+            }
+            if chars[i] == '/' {
+                out.push('/');
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < chars.len() && !chars[i].is_whitespace() && !matches!(chars[i], '=' | '/' | '>') {
+                i += 1;
+            }
+            if i == start {
+                out.push(chars[i]);
+                i += 1;
+                continue;
+            }
+            for ch in &chars[start..i] {
+                out.push(*ch);
+            }
+            let mut gap = String::new();
+            while i < chars.len() && chars[i].is_whitespace() {
+                gap.push(chars[i]);
+                i += 1;
+            }
+            if i < chars.len() && chars[i] == '=' {
+                out.push_str(&gap);
+                out.push('=');
+                i += 1;
+                while i < chars.len() && chars[i].is_whitespace() {
+                    out.push(chars[i]);
+                    i += 1;
+                }
+                if i < chars.len() && matches!(chars[i], '"' | '\'') {
+                    let quote = chars[i];
+                    out.push(quote);
+                    i += 1;
+                    while i < chars.len() {
+                        let ch = chars[i];
+                        out.push(ch);
+                        i += 1;
+                        if ch == quote { break; }
+                    }
+                } else {
+                    while i < chars.len() && !chars[i].is_whitespace() && !matches!(chars[i], '>' | '/') {
+                        out.push(chars[i]);
+                        i += 1;
+                    }
+                }
+            } else {
+                out.push_str("=\"true\"");
+                out.push_str(&gap);
+            }
+        }
+    }
+    out
+}
+
 /// 把 Satori 消息 XML 解析成纯文本、结构化消息段与引用目标。
 /// 解析失败时退回旧的去标签文本，保证任何外来内容都不会丢。
 pub(crate) fn parse_content(content: &str) -> (String, Value, Option<String>) {
     if content.trim().is_empty() {
         return (String::new(), json!([]), None);
     }
-    let mut reader = XmlReader::from_str(content);
+    let normalized = normalize_satori_xml(content);
+    let mut reader = XmlReader::from_str(&normalized);
     reader.config_mut().trim_text(false);
     let mut text = String::new();
     let mut segments: Vec<Value> = Vec::new();
@@ -398,7 +499,14 @@ pub(crate) fn parse_content(content: &str) -> (String, Value, Option<String>) {
                 let name = xml_local(e.name().as_ref());
                 let attrs = xml_attrs(&e);
                 match name.as_str() {
-                    "message" | "root" => {}
+                    "message" | "root" => {
+                        // Satori 的合并转发是 <message forward id="..."/>；它和消息根标签同名，
+                        // 只看名字会被当成根节点丢掉。
+                        if name == "message" && attrs.get("forward").is_some_and(|v| !matches!(v.as_str(), "false" | "0")) {
+                            let data: serde_json::Map<String, Value> = attrs.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+                            segments.push(json!({"type": "forward", "data": data}));
+                        }
+                    }
                     "at" => {
                         let id = attrs.get("id").cloned().unwrap_or_default();
                         let mention = attrs.get("name").cloned().unwrap_or_default();
@@ -422,7 +530,8 @@ pub(crate) fn parse_content(content: &str) -> (String, Value, Option<String>) {
                         segments.push(json!({"type": "quote", "data": {"id": id}}));
                     }
                     "forward" => {
-                        segments.push(json!({"type": "forward", "data": {"id": attrs.get("id").cloned().unwrap_or_default()}}));
+                        let data: serde_json::Map<String, Value> = attrs.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+                        segments.push(json!({"type": "forward", "data": data}));
                     }
                     other => {
                         let data: serde_json::Map<String, Value> = attrs.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
@@ -773,6 +882,40 @@ mod resolve_tests {
         assert_eq!(m.resolve_connection("red", "satori-qq", "").unwrap().login_id, "red:1");
         assert_eq!(m.resolve_connection("", "", "red:2").unwrap().login_id, "red:2");
         assert_eq!(m.resolve_connection("red", "", "red:1").unwrap().self_id, "1");
+    }
+}
+
+#[cfg(test)]
+mod content_tests {
+    use super::*;
+
+    #[test]
+    fn parse_content_unescapes_real_miniapp_card_data() {
+        // 生产实际收到的形状：属性值里 &quot; 与换行并存，再由下游 serde_json 解析。
+        let content = "<satori-qq:json data=\"{\n  &quot;app&quot; : &quot;com.tencent.miniapp_01&quot;,\n  &quot;meta&quot; : {\n    &quot;detail_1&quot; : {\n      &quot;preview&quot; : &quot;https:\\/\\/qq.ugcimg.cn\\/v1\\/preview.jpg&quot;,\n      &quot;title&quot; : &quot;哔哩哔哩&quot;,\n      &quot;qqdocurl&quot; : &quot;https:\\/\\/b23.tv\\/5auXAAj?share_medium=android&amp;share_source=qq&amp;bbid=ABC&quot;\n    }\n  }\n}\"/>";
+        let (text, segments, reply) = parse_content(content);
+        assert!(text.is_empty(), "text={text}");
+        assert!(reply.is_none());
+        let seg = &segments.as_array().expect("segments")[0];
+        assert_eq!(seg.get("type").and_then(Value::as_str), Some("json"));
+        let payload = seg.pointer("/data/data").and_then(Value::as_str).expect("raw payload");
+        assert!(!payload.contains("&quot;"), "payload still escaped: {payload}");
+        let value: Value = serde_json::from_str(payload).expect("valid json after unescape");
+        assert_eq!(
+            value.pointer("/meta/detail_1/qqdocurl").and_then(Value::as_str),
+            Some("https://b23.tv/5auXAAj?share_medium=android&share_source=qq&bbid=ABC")
+        );
+    }
+
+    #[test]
+    fn parse_content_keeps_forward_descriptor_fields() {
+        let content = "<message forward id=\"res-1\" content=\"&lt;msg&gt;x&lt;/msg&gt;\" element_type=\"16\"/>";
+        let (_, segments, _) = parse_content(content);
+        let seg = &segments.as_array().expect("segments")[0];
+        assert_eq!(seg.get("type").and_then(Value::as_str), Some("forward"));
+        assert_eq!(seg.pointer("/data/id").and_then(Value::as_str), Some("res-1"));
+        assert_eq!(seg.pointer("/data/content").and_then(Value::as_str), Some("<msg>x</msg>"));
+        assert_eq!(seg.pointer("/data/element_type").and_then(Value::as_str), Some("16"));
     }
 }
 

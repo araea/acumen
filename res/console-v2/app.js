@@ -81,14 +81,22 @@
     const map = { standard: '', large: '17.5px', xlarge: '19px' };
     document.documentElement.style.fontSize = map[value] || '';
   }
+  function setThemeButton(dark) {
+    const btn = $('#btn-theme');
+    const use = $('#theme-use');
+    if (use) use.setAttribute('href', dark ? '#i-sun' : '#i-moon');
+    if (btn) {
+      btn.setAttribute('aria-label', dark ? '切换到浅色' : '切换到深色');
+      btn.title = dark ? '切换到浅色' : '切换到深色';
+    }
+  }
   function applyTheme() {
     const qTheme = params.get('theme');
     if (qTheme === 'dark' || qTheme === 'light') localStorage.setItem('acumen_theme', qTheme);
     const pref = themePreference();
     const dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
     root.dataset.theme = dark ? 'dark' : 'light';
-    $('#btn-theme').textContent = dark ? '☀' : '◐';
-    $('#btn-theme').setAttribute('aria-label', dark ? '切换到浅色' : '切换到深色');
+    setThemeButton(dark);
     applyFontScale();
   }
   applyTheme();
@@ -1422,7 +1430,7 @@
       (src ? '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '<span class="photo-void" aria-hidden="true">图</span>') +
       (mode === 'library' ? '<span class="photo-add" aria-hidden="true">＋</span>' : '') +
       '</button>' +
-      (mode === 'library' ? '' : '<button class="photo-remove" type="button" data-action="photo-remove" data-plugin="' + esc(plugin) + '" data-index="' + index + '" aria-label="移除第 ' + (index + 1) + ' 张配图">✕</button>') +
+      (mode === 'library' ? '' : '<button class="photo-remove" type="button" data-action="photo-remove" data-plugin="' + esc(plugin) + '" data-index="' + index + '" aria-label="移除第 ' + (index + 1) + ' 张配图"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-close"/></svg></button>') +
       '<span class="photo-name" title="' + esc(name) + '">' + esc(name) + '</span></li>';
   }
   function renderWelcomeGallery(pkgId, feature, draft) {
@@ -2463,8 +2471,7 @@
     const dark = root.dataset.theme !== 'dark';
     root.dataset.theme = dark ? 'dark' : 'light';
     localStorage.setItem('acumen_theme', dark ? 'dark' : 'light');
-    $('#btn-theme').textContent = dark ? '☀' : '◐';
-    $('#btn-theme').setAttribute('aria-label', dark ? '切换到浅色' : '切换到深色');
+    setThemeButton(dark);
     if (store.tab === 'settings' && !store.sheet) render(true);
   });
   const menuBtn = $('#btn-menu');

@@ -158,8 +158,9 @@ platforms = ["bilibili"]
         ok("video_native.downloaded_with_redirect", STATE["video"] >= 1 and STATE["audio"] >= 1, STATE)
         log_text = log_path.read_text(encoding="utf-8", errors="replace")
         ok("video_native.no_ytdlp_fallback", "回退 yt-dlp" not in log_text, log_text[-300:])
+        cleaned = wait_until(lambda: not (list((root / "data/plugins/video_parse/jobs").glob("job-*")) if (root / "data/plugins/video_parse/jobs").exists() else []), 3.0)
         jobs = list((root / "data/plugins/video_parse/jobs").glob("job-*")) if (root / "data/plugins/video_parse/jobs").exists() else []
-        ok("video_native.job_cleaned", len(jobs) == 0, jobs)
+        ok("video_native.job_cleaned", bool(cleaned) and len(jobs) == 0, jobs)
         state = json.loads((root / "data/plugins/video_parse/state.json").read_text(encoding="utf-8")) if (root / "data/plugins/video_parse/state.json").exists() else {}
         ok("video_native.dedupe_recorded", any("BV1GJ411x7h7" in t.get("video", "") for t in state.get("takes", [])), state)
     finally:

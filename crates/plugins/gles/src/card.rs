@@ -1079,7 +1079,7 @@ body{width:608px}
 .rk-grid{display:grid;gap:2px}
 .rk-grid[data-cols="13"],.rk-grid[data-cols="16"]{gap:1px}
 .rk-cell{position:relative;display:flex;flex-direction:column;justify-content:space-between;
-  min-width:0;min-height:34px;padding:2px 3px;border-radius:4px;
+  min-width:0;min-height:38px;padding:2px 3px;border-radius:4px;
   background:color-mix(in oklab,var(--rk-paint,var(--md-sys-color-outline)) 22%,var(--md-sys-color-surface-container-lowest));
   border:1px solid color-mix(in oklab,var(--rk-paint,var(--md-sys-color-outline)) 46%,transparent);
   color:var(--md-sys-color-on-surface);font-variant-numeric:tabular-nums;overflow:hidden}
@@ -1095,22 +1095,42 @@ body{width:608px}
 .rk-cell.is-sep{background:color-mix(in oklab,var(--md-sys-color-surface-container-high) 66%,transparent);
   border:1px dashed var(--md-sys-color-outline);align-items:center;justify-content:center;
   color:var(--md-sys-color-on-surface-variant);font-weight:700}
-.rk-top{display:flex;align-items:center;gap:2px;min-width:0;line-height:1.1}
-.rk-num{flex:none;font-style:normal;font-size:7px;font-weight:700;
-  color:var(--md-sys-color-on-surface-variant)}
-.rk-tag{margin-left:auto;font-size:6.4px;line-height:1.15;font-weight:700;
+.rk-top{display:flex;align-items:center;gap:2px;min-width:0;line-height:1.35}
+.rk-num{flex:none;font-style:normal;font-size:7px;line-height:1.35;font-weight:700;
+  white-space:nowrap;color:var(--md-sys-color-on-surface-variant)}
+.rk-tag{margin-left:auto;font-size:6.4px;line-height:1.35;font-weight:700;
   color:color-mix(in oklab,var(--rk-paint,var(--md-sys-color-on-surface)) 72%,var(--md-sys-color-on-surface));
-  white-space:nowrap;overflow:hidden;text-overflow:clip;max-width:100%}
-.rk-code{display:block;font-family:var(--md-font-mono);font-size:7.4px;line-height:1.25;
-  font-weight:800;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;
+  white-space:normal;overflow:visible;overflow-wrap:anywhere;word-break:break-word;max-width:100%}
+.rk-code{display:block;font-family:var(--md-font-mono);font-size:7.4px;line-height:1.35;
+  font-weight:800;letter-spacing:-.02em;white-space:nowrap;overflow:visible;
   text-overflow:clip;color:var(--md-sys-color-on-surface)}
-.rk-grid[data-cols="13"] .rk-cell,.rk-grid[data-cols="16"] .rk-cell{min-height:31px;padding:1.5px 1px}
-.rk-grid[data-cols="13"] .rk-code{font-size:7.8px}
-.rk-grid[data-cols="16"] .rk-code{font-size:6.2px;letter-spacing:-.03em}
-.rk-grid[data-cols="16"] .rk-top{gap:1px}
-.rk-grid[data-cols="16"] .rk-tag{font-size:5.2px}
-.rk-grid[data-cols="13"] .rk-tag{font-size:5.8px}
-.rk-digit{font-size:6.4px;line-height:1;font-weight:700}
+/* 雾灯 16 列与 13 列密架：每格三行（槽位 / 色名 / 短码），行高留足字形上下沿，
+   色名允许换行而不是裁切；杠P/试装用右上角小徽标，避免挤掉长色名。 */
+.rk-grid[data-cols="13"] .rk-cell,.rk-grid[data-cols="16"] .rk-cell{min-height:44px;padding:2px 2px;row-gap:1px}
+.rk-grid[data-cols="13"] .rk-top,.rk-grid[data-cols="16"] .rk-top{display:grid;grid-template-columns:minmax(0,1fr);
+  align-content:start;gap:0;line-height:1.35;width:100%}
+.rk-grid[data-cols="13"] .rk-num,.rk-grid[data-cols="16"] .rk-num{font-size:6.8px;line-height:1.35;font-weight:750}
+.rk-grid[data-cols="13"] .rk-tag,.rk-grid[data-cols="16"] .rk-tag{margin-left:0;text-align:left;max-width:100%;
+  font-weight:750;line-height:1.35;white-space:normal;overflow:visible;text-overflow:clip;
+  overflow-wrap:anywhere;word-break:break-word}
+.rk-grid[data-cols="16"] .rk-tag{font-size:6.1px}
+.rk-grid[data-cols="13"] .rk-tag{font-size:6.8px}
+.rk-grid[data-cols="16"] .rk-code{font-size:6.3px;line-height:1.35;letter-spacing:-.02em;white-space:nowrap;overflow:visible}
+.rk-grid[data-cols="13"] .rk-code{font-size:6.9px;line-height:1.35;letter-spacing:-.02em;white-space:nowrap;overflow:visible}
+.rk-grid[data-cols="13"] .rk-digit,.rk-grid[data-cols="16"] .rk-digit{font-size:6.6px;line-height:1.35}
+.rk-grid[data-cols="13"] .rk-cell[data-variant] .rk-num,.rk-grid[data-cols="16"] .rk-cell[data-variant] .rk-num{padding-right:8px}
+.rk-grid[data-cols="13"] .rk-cell[data-variant="p"] .rk-tag,.rk-grid[data-cols="16"] .rk-cell[data-variant="p"] .rk-tag{padding:0 1px}
+.rk-grid[data-cols="13"] .rk-cell[data-variant] .rk-tag::after,
+.rk-grid[data-cols="16"] .rk-cell[data-variant] .rk-tag::after{content:none}
+.rk-grid[data-cols="13"] .rk-cell[data-variant="p"]::after,
+.rk-grid[data-cols="16"] .rk-cell[data-variant="p"]::after{content:"P";position:absolute;top:2px;right:2px;
+  padding:0 2px;border-radius:2px;background:var(--md-sys-color-primary);
+  color:var(--md-sys-color-on-primary);font-size:5.4px;line-height:1.5;font-weight:900;letter-spacing:0}
+.rk-grid[data-cols="13"] .rk-cell[data-variant="trial"]::after,
+.rk-grid[data-cols="16"] .rk-cell[data-variant="trial"]::after{content:"试";position:absolute;top:2px;right:2px;
+  padding:0 2px;border-radius:2px;background:var(--md-sys-color-secondary-container);
+  color:var(--md-sys-color-on-secondary-container);font-size:5.4px;line-height:1.5;font-weight:900}
+.rk-digit{font-size:6.4px;line-height:1.35;font-weight:700}
 .rk-split{grid-column:auto;background:linear-gradient(90deg,transparent 45%,
   var(--md-sys-color-outline) 45%,var(--md-sys-color-outline) 55%,transparent 55%)}
 .rk-warn{margin-top:5px;font-size:var(--md-type-label-small-size);line-height:1.5;
@@ -3535,6 +3555,88 @@ mod tests {
             created: 1_797_421_868,
             sequences: vec![lines],
             ..Default::default()
+        }
+    }
+
+    fn dense_rack_guide(cols: usize) -> OrderView {
+        let paints = ["高亮黑", "酒红", "铂金棕", "宫廷米", "冰岛灰", "女王紫", "科技灰", "科技品红", "天青月白", "瓦当绿", "碧霄蓝", "激情红"];
+        let mut cells = Vec::new();
+        for idx in 0..(cols * 3) {
+            if idx % 7 == 6 || idx == cols * 3 - 1 {
+                cells.push(None);
+                continue;
+            }
+            let paint = paints[idx % paints.len()];
+            let variant = match idx % 5 { 1 => "杠P", 3 => "试装", _ => "" };
+            cells.push(Some(super::GuideCell {
+                slot: (idx + 1) as i64,
+                addr: (idx + 1).to_string(),
+                direction: if idx % 2 == 0 { "右".into() } else { "左".into() },
+                code: format!("9493{}", ["K34", "C49", "J16", "C34", "E62"][idx % 5]),
+                tag: paint.to_string(),
+                paint: paint.to_string(),
+                variant: variant.to_string(),
+                own: idx % 6 == 0,
+            }));
+        }
+        let guide = super::GuideEntry {
+            id: "rack".into(),
+            group: "fog|rack".into(),
+            supplier: "美辰".into(),
+            part: "雾灯".into(),
+            seq: Some(6),
+            rack: Some(super::GuideRack {
+                key: "fog".into(),
+                label: "雾灯排序架".into(),
+                cols,
+                rows: 3,
+                capacity: cols * 3,
+                physical: cols * 3,
+                split: 0,
+            }),
+            cells,
+            ..Default::default()
+        };
+        OrderView {
+            kind: "board".into(),
+            supplier: "美辰".into(),
+            part: "雾灯".into(),
+            board: "RLN261224000016".into(),
+            created: 1_797_421_868,
+            sequences: vec!["第 6 序｜美辰 · 雾灯\n看板 RLN261224000016\n\n2 种零件 · 2 EA".into()],
+            guides: vec![guide],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn dense_rack_css_keeps_long_paint_names_and_badges_inside_cells() {
+        for cols in [16usize, 13usize] {
+            let page = new_orders_html(&[dense_rack_guide(cols)], Theme::Light);
+            assert!(page.contains(&format!(r#"class="rk-grid" data-cols="{cols}""#)));
+            for paint in ["高亮黑", "科技品红", "天青月白", "铂金棕", "激情红"] {
+                assert!(page.contains(&format!(r#"<span class="rk-tag">{paint}</span>"#)), "missing {paint}");
+            }
+            assert!(page.contains(&format!(".rk-grid[data-cols=\"{cols}\"] .rk-tag{{font-size:")));
+            assert!(page.contains("line-height:1.35"));
+            assert!(page.contains("white-space:normal;overflow:visible;text-overflow:clip"));
+            assert!(page.contains(r#".rk-grid[data-cols="16"] .rk-cell[data-variant="p"]::after{content:"P""#));
+            assert!(page.contains(r#".rk-grid[data-cols="16"] .rk-cell[data-variant="trial"]::after{content:"试""#));
+            assert!(!page.contains(r#".rk-grid[data-cols="16"] .rk-tag{font-size:5.2px}"#));
+        }
+    }
+
+    /// 肉眼与 DOM 验收：把 16/13 列全漆色样张写到 .work/，再用浏览器测量是否裁切。
+    #[tokio::test]
+    #[ignore]
+    async fn render_rack_guide_samples() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".work");
+        tokio::fs::create_dir_all(&dir).await.expect("建目录");
+        for cols in [16usize, 13usize] {
+            for (theme, suffix) in [(Theme::Light, ""), (Theme::Dark, "-dark")] {
+                let page = new_orders_html(&[dense_rack_guide(cols)], theme);
+                tokio::fs::write(dir.join(format!("rack-{cols}{suffix}.html")), page).await.expect("写 HTML");
+            }
         }
     }
 

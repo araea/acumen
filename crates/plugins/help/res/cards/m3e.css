@@ -1,0 +1,608 @@
+/* Shared card components. Tokens are generated in tokens.css. */
+/* ==================== §8 排字约定 ==================== */
+
+/* 中文断行的三件事，全系统统一，版式文件不要再各写一遍：
+   - 换行交给浏览器，标题 balance、正文 pretty；
+   - 长 URL 与英文长词允许在任意处断开（卡片不能横向滚动）；
+   - 数字一律等宽（`tabular-nums`），换行时列不会跳。 */
+.md-text {
+  font-family: var(--md-font-plain);
+  overflow-wrap: anywhere;
+  word-break: normal;
+  font-kerning: normal;
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.md-balance {
+  text-wrap: balance;
+}
+
+/* 字阶的取用类。版式文件里写 `class="md-type-headline-small"` 比在
+   选择器里重复四行属性更短，也不容易漏掉一项。 */
+.md-type-display-medium {
+  font-size: var(--md-type-display-medium-size);
+  line-height: var(--md-type-display-medium-line);
+  font-weight: var(--md-type-display-medium-weight);
+  letter-spacing: var(--md-type-display-medium-track);
+}
+.md-type-display-small {
+  font-size: var(--md-type-display-small-size);
+  line-height: var(--md-type-display-small-line);
+  font-weight: var(--md-type-display-small-weight);
+  letter-spacing: var(--md-type-display-small-track);
+}
+.md-type-headline-large {
+  font-size: var(--md-type-headline-large-size);
+  line-height: var(--md-type-headline-large-line);
+  font-weight: var(--md-type-headline-large-weight);
+  letter-spacing: var(--md-type-headline-large-track);
+}
+.md-type-headline-medium {
+  font-size: var(--md-type-headline-medium-size);
+  line-height: var(--md-type-headline-medium-line);
+  font-weight: var(--md-type-headline-medium-weight);
+  letter-spacing: var(--md-type-headline-medium-track);
+}
+.md-type-headline-small {
+  font-size: var(--md-type-headline-small-size);
+  line-height: var(--md-type-headline-small-line);
+  font-weight: var(--md-type-headline-small-weight);
+  letter-spacing: var(--md-type-headline-small-track);
+}
+.md-type-title-large {
+  font-size: var(--md-type-title-large-size);
+  line-height: var(--md-type-title-large-line);
+  font-weight: var(--md-type-title-large-weight);
+  letter-spacing: var(--md-type-title-large-track);
+}
+.md-type-title-medium {
+  font-size: var(--md-type-title-medium-size);
+  line-height: var(--md-type-title-medium-line);
+  font-weight: var(--md-type-title-medium-weight);
+  letter-spacing: var(--md-type-title-medium-track);
+}
+.md-type-title-small {
+  font-size: var(--md-type-title-small-size);
+  line-height: var(--md-type-title-small-line);
+  font-weight: var(--md-type-title-small-weight);
+  letter-spacing: var(--md-type-title-small-track);
+}
+.md-type-body-large {
+  font-size: var(--md-type-body-large-size);
+  line-height: var(--md-type-body-large-line);
+  font-weight: var(--md-type-body-large-weight);
+  letter-spacing: var(--md-type-body-large-track);
+}
+.md-type-body-medium {
+  font-size: var(--md-type-body-medium-size);
+  line-height: var(--md-type-body-medium-line);
+  font-weight: var(--md-type-body-medium-weight);
+  letter-spacing: var(--md-type-body-medium-track);
+}
+.md-type-body-small {
+  font-size: var(--md-type-body-small-size);
+  line-height: var(--md-type-body-small-line);
+  font-weight: var(--md-type-body-small-weight);
+  letter-spacing: var(--md-type-body-small-track);
+}
+.md-type-label-large {
+  font-size: var(--md-type-label-large-size);
+  line-height: var(--md-type-label-large-line);
+  font-weight: var(--md-type-label-large-weight);
+  letter-spacing: var(--md-type-label-large-track);
+}
+.md-type-label-medium {
+  font-size: var(--md-type-label-medium-size);
+  line-height: var(--md-type-label-medium-line);
+  font-weight: var(--md-type-label-medium-weight);
+  letter-spacing: var(--md-type-label-medium-track);
+}
+.md-type-label-small {
+  font-size: var(--md-type-label-small-size);
+  line-height: var(--md-type-label-small-line);
+  font-weight: var(--md-type-label-small-weight);
+  letter-spacing: var(--md-type-label-small-track);
+}
+
+/* 三档文字。位置固定：`.md-ink` 是主体，`.md-ink-muted` 是说明，
+   `.md-ink-faint` 是页脚与单位。 */
+.md-ink {
+  color: var(--md-sys-color-on-surface);
+}
+.md-ink-muted {
+  color: var(--md-sys-color-on-surface-variant);
+}
+.md-ink-faint {
+  color: var(--md-sys-color-on-surface-faint);
+}
+.md-ink-accent {
+  color: var(--md-sys-color-primary);
+}
+
+/* ==================== §9 组件基元 ==================== */
+
+/* —— 相纸（成图的外围） ——
+   四张卡片的成图边界都是 `.shot`：卡面浮在一层比它暗一档的纸上。
+   这一层不能省——卡面的圆角、描边与阴影三样都要有一层不同的底才看得出来，
+   落在纯白上时它们合起来只剩一条悬着的线，看着像一个框，而不是一张纸。
+   内边距（20px）与底色在两处都写在这里，四张卡片的成图外围因此是同一种处理，
+   各卡的版式文件不再各写一遍 `.shot` 的取值。 */
+.shot {
+  padding: var(--md-space-5);
+  background: var(--md-sys-color-surface-dim);
+}
+
+/* —— 卡面 —— */
+.md-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--md-shape-xl);
+  background: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  box-shadow: var(--md-elevation-0);
+  color: var(--md-sys-color-on-surface);
+}
+.md-card > * {
+  position: relative;
+}
+
+/* —— 页眉 —— */
+/* 四张卡的页眉同形：左边「品牌 + 这张卡是什么」，右边「什么时候出的」。
+   眉标一律 label-small（小字放开字距），是全篇唯一允许这么大字距的地方。 */
+.md-eyebrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--md-space-4);
+  margin-bottom: var(--md-space-5);
+}
+.md-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-3);
+  font-size: var(--md-type-label-small-size);
+  line-height: var(--md-type-label-small-line);
+  font-weight: var(--md-type-label-small-weight);
+  letter-spacing: var(--md-type-label-small-track);
+  color: var(--md-sys-color-primary);
+  white-space: nowrap;
+}
+/* 眉标前的那颗点：主色实心 + 一圈同色淡环，是「这张卡属于谁」的记认 */
+.md-kicker .md-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-primary);
+  box-shadow: 0 0 0 5px var(--md-sys-color-primary-tint);
+}
+.md-kicker-en {
+  font-size: var(--md-type-label-small-size);
+  font-weight: var(--md-type-label-small-weight);
+  letter-spacing: 0.2em;
+  color: var(--md-sys-color-on-surface-faint);
+}
+.md-stamp {
+  font-size: var(--md-type-label-medium-size);
+  line-height: var(--md-type-label-medium-line);
+  font-weight: var(--md-type-label-medium-weight);
+  letter-spacing: 0.03em;
+  color: var(--md-sys-color-on-surface-faint);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* —— 标题块 —— */
+.md-title {
+  color: var(--md-sys-color-on-surface);
+}
+.md-subtitle {
+  margin-top: var(--md-space-3);
+  color: var(--md-sys-color-on-surface-variant);
+}
+/* 主色短横：一块内容与上一块的分界。比整条分割线轻，比纯留白重。 */
+.md-rule {
+  height: 2px;
+  border: 0;
+  border-radius: var(--md-shape-full);
+  background: linear-gradient(
+    90deg,
+    var(--md-sys-color-primary),
+    var(--md-sys-color-primary-line) 38%,
+    var(--md-sys-color-outline-variant)
+  );
+}
+
+/* —— 分节 —— */
+.md-section {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--md-space-2) var(--md-space-3);
+}
+.md-section-title {
+  color: var(--md-sys-color-on-surface);
+}
+.md-section-en {
+  font-size: var(--md-type-label-small-size);
+  font-weight: var(--md-type-label-small-weight);
+  letter-spacing: 0.06em;
+  color: var(--md-sys-color-on-surface-faint);
+}
+/* 条数是元信息，不是标题的一部分：给一块浅底让它扫得到，
+   又不会与标题抢注意力。 */
+.md-count {
+  margin-left: auto;
+  padding: 2px var(--md-space-3);
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-label-medium-size);
+  line-height: 1.6;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* —— 徽章：状态 —— */
+/* 「已启用 / 已停用 / 待重启」这类状态。形状一律 full 圆角，
+   颜色一律走语义容器色——状态色不许版式文件自己挑。 */
+.md-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  padding: 3px var(--md-space-3);
+  font-size: var(--md-type-label-medium-size);
+  line-height: 1.6;
+  font-weight: var(--md-type-label-medium-weight);
+  white-space: nowrap;
+}
+.md-badge i {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--md-shape-full);
+  background: currentColor;
+}
+.md-badge-on {
+  color: var(--md-sys-color-on-success-container);
+  background: var(--md-sys-color-success-container);
+}
+.md-badge-off {
+  color: var(--md-sys-color-on-surface-variant);
+  background: var(--md-sys-color-surface-container-high);
+}
+/* 停用那颗点是空心圈，不是实心：形状本身也说「没在跑」 */
+.md-badge-off i {
+  background: transparent;
+  border: 1px solid currentColor;
+}
+.md-badge-pending {
+  color: var(--md-sys-color-on-warning-container);
+  background: var(--md-sys-color-warning-container);
+}
+
+/* —— 芯片：分类、元信息、键名 —— */
+.md-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--md-space-2);
+  padding: 3px var(--md-space-3);
+  border-radius: var(--md-shape-s);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-size: var(--md-type-label-medium-size);
+  font-weight: var(--md-type-label-medium-weight);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+/* 中性芯片：不是重点、但需要一块底把文字从正文里拎出来 */
+.md-chip-plain {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+/* 键名芯片：配置键、模型名、命令。等宽字，比正文小一档。 */
+.md-chip-key {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-family: var(--md-font-mono);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* —— 读数行 —— */
+/* 一行「标签 + 数字 + 单位」。数字用主色、比标签大两档；单位与标签同色同号，
+   免得「3 天」里的「天」跳出来。两端对齐用 baseline，数字换行时列不跳。 */
+.md-readings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--md-space-2) var(--md-space-6);
+}
+.md-readings-bordered {
+  padding-top: var(--md-space-4);
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+.md-reading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: var(--md-type-label-medium-size);
+  line-height: 1.5;
+  color: var(--md-sys-color-on-surface-faint);
+}
+.md-reading-key {
+  letter-spacing: 0.06em;
+}
+.md-reading-value {
+  font-size: var(--md-type-title-small-size);
+  font-weight: 700;
+  color: var(--md-sys-color-primary);
+  font-variant-numeric: tabular-nums;
+}
+.md-reading-unit {
+  color: var(--md-sys-color-on-surface-faint);
+}
+
+/* —— 指令：一整条可以抄走的命令 —— */
+/* 形状用「半芯片」：圆角小、等宽字、主色的字与描边，一眼看出「这一行和上面那段话
+   不是一类东西——它是能整条复制去用的」。块级，长命令自己折行。
+   底色只给 7% 的主色淡层而不用 primary-container：手册卡里指令是连着十几条排的，
+   每条都铺一块实色容器，整张卡会变成一摞色块，反而看不出哪条是哪条。 */
+.md-command {
+  display: block;
+  padding: var(--md-space-3) var(--md-space-4);
+  border-radius: var(--md-shape-m);
+  background: var(--md-sys-color-primary-tint);
+  border: 1px solid var(--md-sys-color-primary-line);
+  color: var(--md-sys-color-primary);
+  font-family: var(--md-font-mono);
+  font-size: var(--md-type-title-medium-size);
+  font-weight: 700;
+  line-height: 1.7;
+}
+
+/* —— 配置面板 —— */
+/* 键值清单。中性容器底而不是主色底：这是一段「照着核对」的资料，
+   不是要读者去点的东西，主色留给真正的指令。 */
+.md-code-panel {
+  padding: var(--md-space-4) var(--md-space-5);
+  border-radius: var(--md-shape-m);
+  background: var(--md-sys-color-secondary-container);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+.md-code-line {
+  font-size: var(--md-type-body-medium-size);
+  line-height: 1.85;
+  min-height: 1.85em;
+  color: var(--md-sys-color-on-secondary-container);
+}
+/* 分区名那一行（`[oai]` 这种）抬一档；读者找分区时只看这一列 */
+.md-code-key {
+  color: var(--md-sys-color-primary);
+  font-weight: 700;
+}
+
+/* —— 分隔线 —— */
+/* 只用一种：1px、outline-variant、从内容起点开始、右侧留出一段空。
+   留出右端是为了让「线到哪儿」和「字到哪儿」错开，视觉上不被切齐。 */
+.md-divider {
+  border: 0;
+  height: 1px;
+  background: var(--md-sys-color-outline-variant);
+}
+.md-divider-inset {
+  margin-right: var(--md-space-6);
+}
+
+/* —— 强调块（callout） —— */
+/* 形状用角形处理：左上角正常圆，右下角收成 4px——收的那个角指向「读完了」。
+   背景走主色淡层，不做实色块，以免在长文里压力过大。 */
+.md-callout {
+  border-radius: var(--md-corner-notched);
+  padding: var(--md-space-4) var(--md-space-5);
+  background: var(--md-sys-color-primary-tint);
+  border-left: 3px solid var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-medium-size);
+  line-height: 1.78;
+  white-space: pre-wrap;
+  text-wrap: pretty;
+}
+/* 空态：没有内容不是错误，所以不挂主色，只给一条虚线界 */
+.md-callout-empty {
+  background: transparent;
+  border: 1px dashed var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-m);
+  color: var(--md-sys-color-on-surface-variant);
+  text-align: center;
+}
+
+/* —— 代码 —— */
+.md-code-inline {
+  padding: 1px 6px;
+  border-radius: var(--md-shape-xs);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-family: var(--md-font-mono);
+  font-size: 0.86em;
+  font-weight: 600;
+}
+/* 深色代码块走反色面。M3 的 inverse-surface 就是干这个的，
+   深色主题下它会翻转成浅底深字——仍然是一块「和正文不同的面」。 */
+.md-pre {
+  position: relative;
+  margin: var(--md-space-3) 0;
+  padding: var(--md-space-3) var(--md-space-4);
+  border-radius: var(--md-shape-m);
+  background: var(--md-sys-color-inverse-surface);
+  overflow-wrap: anywhere;
+}
+.md-pre code {
+  display: block;
+  padding: 0;
+  background: none;
+  color: var(--md-sys-color-on-inverse-surface);
+  font-family: var(--md-font-mono);
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* 语言标签由 Rust 侧改写成 `data-lang`，纯 CSS 拿不到子元素的类名 */
+.md-pre[data-lang] {
+  padding-top: 26px;
+}
+.md-pre[data-lang]::before {
+  content: attr(data-lang);
+  position: absolute;
+  top: 6px;
+  left: var(--md-space-4);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: color-mix(
+    in srgb,
+    var(--md-sys-color-on-inverse-surface) 55%,
+    transparent
+  );
+}
+
+/* —— 读数格 —— */
+.md-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--md-space-3);
+}
+.md-tile {
+  padding: var(--md-space-3) var(--md-space-2);
+  border-radius: var(--md-shape-m);
+  background: var(--md-sys-color-primary-tint);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  text-align: center;
+}
+.md-tile b {
+  display: block;
+  color: var(--md-sys-color-primary);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.md-tile span {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small-size);
+}
+
+/* —— 页脚 —— */
+.md-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-2);
+  margin-top: var(--md-space-7);
+  padding-top: var(--md-space-5);
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  color: var(--md-sys-color-on-surface-faint);
+  font-size: var(--md-type-label-medium-size);
+  line-height: 1.62;
+}
+/* 页脚也可以是一行：左边说出处，右边说下一步。资讯卡用它。 */
+.md-foot-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+}
+/* 引导行：告诉读者下一步能做什么。左边是「做什么」，右边是「怎么打」，
+   分两行写而不是拼成一句——命令要能一眼整条抄走。 */
+.md-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.md-hint span {
+  font-size: var(--md-type-label-medium-size);
+  color: var(--md-sys-color-on-surface-faint);
+}
+.md-hint code {
+  font-family: var(--md-font-mono);
+  font-size: var(--md-type-body-small-size);
+  font-weight: 700;
+  line-height: 1.65;
+  color: var(--md-sys-color-primary);
+  overflow-wrap: anywhere;
+}
+.md-note {
+  color: var(--md-sys-color-on-surface-variant);
+}
+.md-sep {
+  margin: 0 var(--md-space-2);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* —— 分段列表（M3E segmented list） —— */
+/* 一组条目共用一个轮廓：组的两端是大圆角，组内相邻处只留小圆角，条与条之间一道细缝。
+   不画分隔线、不给每条各描一圈边——「这些条目是一组」由形状说出来。
+   底色走 `--md-seg-bg`（默认 surface-container-low），要换一档在使用处改这个变量。
+   只有一条时整条都是大圆角。 */
+.md-seg {
+  --md-seg-bg: var(--md-sys-color-surface-container-low);
+  --md-seg-outer: var(--md-shape-l-plus);
+  --md-seg-inner: var(--md-shape-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.md-seg > li {
+  min-width: 0;
+  padding: var(--md-space-4) var(--md-space-5);
+  border-radius: var(--md-seg-inner);
+  background: var(--md-seg-bg);
+}
+.md-seg > li:first-child {
+  border-top-left-radius: var(--md-seg-outer);
+  border-top-right-radius: var(--md-seg-outer);
+}
+.md-seg > li:last-child {
+  border-bottom-left-radius: var(--md-seg-outer);
+  border-bottom-right-radius: var(--md-seg-outer);
+}
+
+/* —— 品牌标记与命中高亮 —— */
+/* 标记「环抱一粒光」的控制台同款几何（scripts/make-icon.py）；卡面用内联 SVG，不依赖字体或外链。 */
+.md-brand {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.md-brand-glyph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.md-brand-ring {
+  fill: var(--md-sys-color-primary);
+}
+.md-brand-bead {
+  fill: var(--md-sys-color-glimmer);
+}
+.md-brand-name {
+  color: var(--md-sys-color-on-surface);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.md-hit {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}

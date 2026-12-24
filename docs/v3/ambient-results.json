@@ -33,7 +33,7 @@
     {
       "name": "ambient.learning_profile_saved",
       "ok": true,
-      "detail": "{'style': ['句子短'], 'expressions': ['好家伙'], 'replies': ['顺着吐槽'], 'updated_at': 1798076360}"
+      "detail": "{'style': ['句子短'], 'expressions': ['好家伙'], 'replies': ['顺着吐槽'], 'updated_at': 1798096594}"
     },
     {
       "name": "ambient.learning_injected_into_prompt",
@@ -43,7 +43,7 @@
     {
       "name": "ambient.sticker_saved",
       "ok": true,
-      "detail": "['54fd77b23a21ac49.png']"
+      "detail": "['1551c39fadfa742a.png']"
     },
     {
       "name": "ambient.sticker_sent_with_reply",
@@ -68,7 +68,7 @@
     {
       "name": "ambient.scan_tick_scheduled",
       "ok": true,
-      "detail": "1798076365"
+      "detail": "1798096600"
     },
     {
       "name": "ambient.scan_job_ran_and_replied",

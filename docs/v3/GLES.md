@@ -1,5 +1,6 @@
-# GLES 仓库插件（3.5.3 基线，gles 1.0.3）
+# GLES 仓库插件（3.6.0 基线，gles 1.0.4）
 
+> 1.0.4（2026-12-24）：排序速查雾灯架密格修复——16/13 列格子改为三行（槽位 / 色名 / 短码），行高 1.35 留足字形上下沿，去掉色名 nowrap 裁切并允许长色名换行；杠P/试装不再往色名后追加字符，改右上角 `P`/`试` 小徽标（隐藏窄架格内原 `.rk-tag::after`）；格子 min-height 由 31px 提到 44px、padding 2px；亮/暗主题 Chromium DOM 边界实测 16 列 41 格与 13 列 33 格全部无标签/短码越界或滚动溢出；新增单测 `dense_rack_css_keeps_long_paint_names_and_badges_inside_cells` 与 `render_rack_guide_samples`。
 > 1.0.3（2026-12-24）：推送台面板换石墨原色素雅主题（亮 #F7F8F9/#3D5A6C、暗 #101416/#A6C8DC），触控目标统一 ≥44px、输入 16px 防聚焦缩放、viewport-fit=cover 与 safe-area 底部留白；scripts/v3/ui_gles_touch.mjs 做移动端真实触摸冒烟（chip 切换/开关/自检/深浅色/无横向溢出）；超大打印包上限提升到 2000 页、384 MB 输出、128 MB 源文件合计（单份 96 MB），新增 2000 页合并单测；tests/v3_gles 新增 170 单 ×5 份 = 850 页含速查大包与 24 条状态指令并发测试，127/127 通过。
 > 1.0.2（2026-12-24）：统计卡片「排序速查」标注待出库——Card 解析顶层 pending 与站点 ranges/suppliers 的 pending 拆分；有待出库单时显示黄色 warning 提示条（警示图标、左侧 warn 条、「待出库 N 板 · 尚未排完」）及部位/供应商行待出库胶囊，0 时安静不显示；无序号区间但未排完时仍显示速查区域提示。站点 17.2.3 扩展 `summary_state`/`_summary_ranges` 拆分口径（按视图待出库单、共板各供应商计入、筛选后收窄）。
 > 3.2.2（2026-12-23）：看板件配送单同一 `delivery:<id>` 只提醒一次（发货状态、ship_unknown、编号后缀补全不再重发）；整页截图按正文实际高度出图，短卡片底部不再按 600px 视口留白；仅 Android Termux 必保。

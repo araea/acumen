@@ -73,7 +73,7 @@
     {
       "name": "migrate2.rollback_ok",
       "ok": true,
-      "detail": "{'forced': False, 'grown': [], 'ok': True, 'plan_id': 'ebe269620b67268f', 'rolled_back': True, 'stashed_to': '/data/data/com.termux/files/usr/tmp/ac3-migrate/acumen3/backups/post-rollback2-1798076409'}"
+      "detail": "{'forced': False, 'grown': [], 'ok': True, 'plan_id': '5584403363208169', 'rolled_back': True, 'stashed_to': '/data/data/com.termux/files/usr/tmp/ac3-migrate/acumen3/backups/post-rollback2-1798096643'}"
     },
     {
       "name": "migrate2.rollback_source_intact",

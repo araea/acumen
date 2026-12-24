@@ -1,0 +1,18 @@
+{
+  "url_host": "mp.weixin.qq.com",
+  "img_messages": 1,
+  "files": [
+    [
+      "shot-1798094492594110625-0.png",
+      [
+        480,
+        1379
+      ]
+    ]
+  ],
+  "total_height": 1379,
+  "width_ok": true,
+  "auto_sent_log": true,
+  "verification_in_log": false,
+  "warn_lines": []
+}

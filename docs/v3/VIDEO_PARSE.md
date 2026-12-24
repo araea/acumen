@@ -1,6 +1,6 @@
 # 视频解析（video_parse）3.x 全量恢复
 
-更新：2026-12-24（3.3.0）。实现：`crates/plugins/video-parse/`、共享链接判据 `crates/video-links/`、宿主卡片链接事实与 `webshot` 交接、`crates/plugins/webshot/`、`crates/plugins/song/`。
+更新：2026-12-24（3.6.0 / video_parse 1.1.0）。实现：`crates/plugins/video-parse/`、共享链接判据 `crates/video-links/`、宿主卡片链接事实与 `webshot` 交接、`crates/plugins/webshot/`、`crates/plugins/song/`。
 
 ## 1.x 行为 → 3.x 对应与验收
 
@@ -19,6 +19,19 @@
 | webshot 不截视频站（B 站永不截图；其它平台仅在 video_parse 启用并订阅该平台时跳过） | webshot 改用共享 `video-links` 路由；B 站直接让路；其它平台通过 `video_parse.claims` 服务（optional uses，旧版无该服务则自动回退）；手动 `截图` 对 B 站链接回复交接说明 | `v3_video.py` webshot 不截 B 站链接、手动截图交接；`v3_plugins.py` webshot 回归 |
 | 配置 v1 全量键与生产兼容 | manifest：`max_size_mb` 1–2048（默认 80）、`allow_fake_ip_dns`、cookie 为 secret、send 三档、间隔 ≤600、时长 ≤86400；实际放弃/上传按宿主 64 MiB 单文件上限裁剪并在说明写明 | `v3_video.py` 生产配置 21 平台+80MB 校验通过且 feature enabled；manifest/单测 |
 | 隐私与清理 | 临时 job 目录 0700 且完成后删除；错误截断并去 URL 查询；Cookie 不进日志/yt-dlp 参数；宿主日志脱敏 | `v3_video.py` 日志无 cookie/secret/CDN 文件名、job 目录为空；`v3_console.py` 日志脱敏 |
+
+## 3.6.0 增量：QQ 小程序/分享卡全场景与统一链接判据
+
+- **根因链**：satori-qq 的卡片是 `<satori-qq:json data="{&quot;...&quot;}"/>`。旧宿主 `xml_attrs` 不做 XML 实体反转义，JSON 解析失败后兜底只换 `\/` 与 `&amp;`，URL 正则又把 `&quot;` 吞进链接，且预览图 URL 排在 `qqdocurl` 之前——结果取不到视频链接。转发卡 `<message forward id="..."/>` 与根标签同名，也被解析器当成根节点丢掉。
+- **宿主解析（crates/host/src/satori.rs）**：`xml_attrs` 用 `unescape_value` 反转义属性；新增标签内裸布尔属性规范化（`forward` → `forward="true"`）；`<message forward>` 识别为 forward 段并保留 `id/content/filename/element_type` 等全部属性。真实生产卡片（含换行与 `&quot;`）有单元测试。
+- **统一链接判据（crates/video-links）**：
+  - `unescape_xml` / `extract_http_urls` / `find_video_urls` / `text_has_link`：显式 http(s) + 省略协议视频裸链；宿主 links_only 路由、webshot 文本提取、video_parse 取候选共用同一套截尾与识别。
+  - `card_payload_urls` / `segment_urls` / `segment_has_link`：递归解析 JSON、HTML 实体、嵌套 JSON 字符串、数组与 `url_list`，优先 `qqdocurl/jumpUrl/webpageUrl/url` 等目的键；忽略 preview/icon/cover 等图片键；支持 `mqqapi://` 里 base64 schema + `oldlink` 百分号解码；解析失败走实体反转义 + 字段正则兜底；视频站链接排在普通 URL 前。
+  - `classify`（Video / WechatArticle / Web）、`canonical_url_key`（剥离 `share_source/share_medium/bbid/ts/utm_*` 等跟踪参数并排序）供 video_parse 短链缓存/去重与 webshot 去重共用；`is_card_segment_type` 覆盖 json/lightapp/ark/xml/**miniapp**。
+- **宿主路由（index.rs / event.rs）**：EventFacts `has_link` 改用共享判据；卡片段含 miniapp 与对象载荷；forward 段带 id 也标为潜在链接，交给 video_parse 异步展开。
+- **合并转发（宿主新服务 forward_read + video_parse 展开）**：宿主 `forward_read`（权限 message_read，校验 grant 频道范围）先调用 satori `internal/get_forward {"id":"native:<父消息ID>","channel_id":...}`，失败回退 resId；解析每条节点 content（复用 parse_content）返回 text/segments/message_id/user/time。video_parse 在 on_event 提交 forward 描述，on_job 栈式展开（最多 80 节点、3 层、去重），抽取其中视频链接后按原流程取片；引用消息手动 `!取片` 也能展开被引用的卡片/转发；搜索转发里普通文字不触发取片。
+- **webshot 协同**：仅认 video_parse claims 为真的链接让路（video_parse 未启用/未订阅该平台时不再被本地路由无条件吞掉）；卡片里的普通网页链接可自动截图；`m.q.qq.com` 小程序壳页与 support/channels.weixin.qq.com 列入登录/客户端墙；合并转发卡片整条跳过。
+- **回归（tests/v3_video.py，全部通过）**：生产形状 `&quot;` + 预览图在前的 miniapp 卡、news `jumpUrl` 卡、旧单引号/转义斜杠卡、裸短链 `b23.tv/bare1`、同条双链接、引用旧消息 `!取片`、合并转发 native 优先与 resId 兜底（mock-satori 新增 `/v1/internal/get_forward` 与 `/mock/forwards`）；`crates/video-links` 7 项单测、video_parse 14 项单测。
 
 ## 已知边界
 

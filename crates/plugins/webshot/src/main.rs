@@ -4,7 +4,20 @@ use serde_json::{Map, Value, json};
 use acumen_video_links as vlink;
 use url::Url;
 
-const WALLED: &[&str] = &["douyin.com", "iesdouyin.com", "kuaishou.com", "xiaohongshu.com", "xhslink.com", "tiktok.com", "instagram.com", "facebook.com", "x.com", "twitter.com", "linkedin.com", "weibo.com", "zhihu.com", "xueqiu.com", "nga.cn", "ngabbs.com", "coolapk.com", "anibase.net", "mp.weixin.qq.com", "weixin.qq.com"];
+const WALLED: &[&str] = &[
+    "douyin.com", "iesdouyin.com", "kuaishou.com", "xiaohongshu.com", "xhslink.com", "tiktok.com",
+    "instagram.com", "facebook.com", "x.com", "twitter.com", "linkedin.com", "weibo.com",
+    "zhihu.com", "xueqiu.com", "nga.cn", "ngabbs.com", "coolapk.com", "anibase.net",
+    // 微信客户端专属兜底页与小游戏/公众号壳页；公众号文章 mp.weixin.qq.com 另有移动长截图链路。
+    "support.weixin.qq.com", "channels.weixin.qq.com",
+    // QQ 小程序拉起地址（m.q.qq.com/a/s/...）只有壳页，没有可看的正文。
+    "m.q.qq.com",
+];
+
+/// 微信文章专用：MicroMessenger UA 避开展示「环境异常」，移动视口 480 宽，补回懒加载图片。
+const WECHAT_UA: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.42(0x18002a2f) NetType/WIFI Language/zh_CN";
+const WECHAT_VIEWPORT_WIDTH: u32 = 480;
+const WECHAT_CAPTCHA_PATH: &str = "/mp/wappoc_appmsgcaptcha";
 
 fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
@@ -24,34 +37,11 @@ fn cfg_list(cfg: &Value, key: &str) -> Vec<String> {
 }
 
 fn extract_urls(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut rest = text;
-    while let Some(pos) = rest.find("http://").or_else(|| rest.find("https://")) {
-        let tail = &rest[pos..];
-        let end = tail.char_indices().find(|(_, c)| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | ')' | ']' | '，' | '。' | '；' | '、')).map(|(i, _)| i).unwrap_or(tail.len());
-        let raw = tail[..end].trim_end_matches(|c: char| matches!(c, '.' | ',' | '!' | '?' | ';' | ':'));
-        if raw.len() > 10 && !out.iter().any(|u| u == raw) { out.push(raw.to_string()); }
-        rest = &tail[end..];
-    }
-    out
-}
-
-fn is_tracking_param(key: &str) -> bool {
-    let key = key.trim().to_ascii_lowercase();
-    key.starts_with("utm_") || matches!(key.as_str(), "spm" | "scm" | "fbclid" | "gclid" | "msclkid" | "dclid" | "twclid" | "igshid" | "mc_cid" | "mc_eid" | "email_hash" | "trk" | "cnl" | "share_source" | "share_source_id" | "share_from" | "share_tag" | "share_token")
+    vlink::extract_http_urls(text)
 }
 
 fn url_key(raw: &str) -> String {
-    let no_frag = raw.split('#').next().unwrap_or(raw);
-    let (base, query) = no_frag.split_once('?').unwrap_or((no_frag, ""));
-    let mut pairs: Vec<(String, String)> = query.split('&').filter(|p| !p.is_empty()).filter_map(|p| {
-        let (k, v) = p.split_once('=').unwrap_or((p, ""));
-        if is_tracking_param(k) { None } else { Some((k.to_string(), v.to_string())) }
-    }).collect();
-    pairs.sort();
-    if pairs.is_empty() { base.to_string() } else {
-        format!("{}?{}", base, pairs.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&"))
-    }
+    vlink::canonical_url_key(raw)
 }
 
 fn host_of(url: &str) -> String {
@@ -78,26 +68,60 @@ fn walled(host: &str, cfg: &Value) -> bool {
 
 fn is_official(user: &str) -> bool {
     let lower = user.to_ascii_lowercase();
-    lower.starts_with("openim") || lower.contains("openim") || lower.starts_with("wechat")
+    if lower.starts_with("openim") || lower.contains("openim") || lower.starts_with("wechat") || lower.starts_with("gh_") {
+        return true;
+    }
+    // QQ 官方机器人号段：2854 段（Q 群管家一代）、3889 段（QQ 开放平台），10 位数字。
+    user.len() >= 10 && user.bytes().all(|b| b.is_ascii_digit())
+        && (user.starts_with("2854") || user.starts_with("3889"))
 }
 
-fn is_video_url(url: &str) -> bool {
-    Url::parse(url).ok().and_then(|u| vlink::route(&u)).is_some()
+fn segment_is_forward(seg: &Value) -> bool {
+    seg.get("type").and_then(Value::as_str) == Some("forward")
+        || seg.get("type").and_then(Value::as_str) == Some("node")
 }
 
-async fn video_claims(ctx: &PluginContext, urls: &[String]) -> Vec<bool> {
-    if urls.is_empty() { return Vec::new(); }
+fn has_forward_card(segments: &Value) -> bool {
+    segments.as_array().is_some_and(|items| items.iter().any(segment_is_forward))
+}
+
+/// 文本里的链接 + 卡片/链接段里的落地页（与 video_parse/host 共用同一份判据）。
+fn message_urls(text: &str, segments: &Value) -> Vec<String> {
+    let mut out = extract_urls(text);
+    if let Some(items) = segments.as_array() {
+        for seg in items {
+            let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
+            if vlink::is_card_segment_type(kind) || matches!(kind, "link" | "url") {
+                for url in vlink::segment_urls(seg) {
+                    if !out.iter().any(|seen| seen == &url) {
+                        out.push(url);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 返回 Some(claims) 表示服务可用；None 表示 video_parse 未安装/未启用，按本地路由判断让路。
+async fn video_claims(ctx: &PluginContext, urls: &[String]) -> Option<Vec<bool>> {
+    if urls.is_empty() { return Some(Vec::new()); }
     let payload: Vec<&String> = urls.iter().collect();
     let result = ctx
         .service_call("video_parse", "claims", json!({ "urls": payload }))
         .await;
-    let claimed: Vec<bool> = match result {
-        Ok(v) => v.get("claims").and_then(Value::as_array)
-            .map(|a| a.iter().map(|x| x.as_bool().unwrap_or(false)).collect())
-            .unwrap_or_default(),
-        Err(_) => Vec::new(),
-    };
-    (0..urls.len()).map(|i| claimed.get(i).copied().unwrap_or(false)).collect()
+    let value = result.ok()?;
+    let claimed: Vec<bool> = value.get("claims").and_then(Value::as_array)
+        .map(|a| a.iter().map(|x| x.as_bool().unwrap_or(false)).collect())
+        .unwrap_or_default();
+    Some((0..urls.len()).map(|i| claimed.get(i).copied().unwrap_or(false)).collect())
+}
+
+fn claimed_by_video(idx: usize, url: &str, claims: &Option<Vec<bool>>) -> bool {
+    match claims {
+        Some(list) => list.get(idx).copied().unwrap_or(false),
+        None => Url::parse(url).ok().and_then(|u| vlink::route(&u)).is_some(),
+    }
 }
 
 fn prune_files(dir: &std::path::Path) {
@@ -188,8 +212,23 @@ fn encode_part(image: &image::DynamicImage, quality: u8, budget: usize) -> Resul
     Err("截图编码失败".into())
 }
 
-async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<&str>, stamp: u128, idx: usize) -> Result<(), String> {
-    let width = cfg_u64(cfg, "viewport_width", 1280).clamp(320, 1920) as u32;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CaptureOutcome {
+    Sent,
+    SkippedVerification,
+}
+
+fn is_wechat_article_url(url: &str) -> bool {
+    Url::parse(url).ok().is_some_and(|u| vlink::is_wechat_article(&u))
+}
+
+fn is_verification_error(error: &str) -> bool {
+    error.contains("verification_page") || error.contains(WECHAT_CAPTCHA_PATH)
+}
+
+async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<&str>, stamp: u128, idx: usize) -> Result<CaptureOutcome, String> {
+    let wechat = is_wechat_article_url(url);
+    let width = if wechat { WECHAT_VIEWPORT_WIDTH } else { cfg_u64(cfg, "viewport_width", 1280).clamp(320, 1920) as u32 };
     let max_h = cfg_u64(cfg, "max_height", 30000).clamp(600, 30000) as u32;
     let slice_h = cfg_u64(cfg, "slice_height", 1800).clamp(600, 12000) as u32;
     let scale = cfg.get("device_scale_factor").and_then(Value::as_f64).unwrap_or(1.0).clamp(1.0, 3.0);
@@ -200,16 +239,22 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<
     let dir = data_dir.join("out/shot");
     let _ = std::fs::create_dir_all(&dir);
     prune_files(&dir);
-    if full_page {
+    if full_page || wechat {
         let max_kb = cfg_u64(cfg, "max_image_kb", 2500).clamp(50, 20000);
         let quality = cfg_u64(cfg, "quality", 80).clamp(20, 100) as u8;
-        let height_floor = max_h.min(slice_h);
-        let params = json!({
-            "url": url, "width": width, "height": height_floor, "min_height": height_floor,
+        let mut params = json!({
+            "url": url, "width": width, "min_height": 1,
             "max_height": max_h, "scale": scale, "path": rel, "timeout_ms": timeout_secs * 1000,
             "full_page": true, "gaps": true,
         });
-        match ctx.call_timeout("screenshot", params, timeout_secs * 1000 + 8000).await {
+        if wechat {
+            // 微信文章按手机版式长截图：MicroMessenger UA + 480 宽 + 补回 data-src/data-lazy-bgimg。
+            params["user_agent"] = json!(WECHAT_UA);
+            params["mobile"] = json!(true);
+            params["wechat_rehydrate"] = json!(true);
+            params["verify_path"] = json!(WECHAT_CAPTCHA_PATH);
+        }
+        match ctx.call_timeout("screenshot", params, timeout_secs * 1000 + 12000).await {
             Ok(shot) if shot.get("ok").and_then(Value::as_bool) == Some(true) => {
                 let raw_rel = shot.get("raw_path").and_then(Value::as_str).unwrap_or("");
                 if raw_rel.is_empty() || !acumen_proto::safe_relative_path(raw_rel) {
@@ -265,11 +310,23 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<
                     let q = if part_idx == 0 { quote } else { None };
                     ctx.send_image(&rel_part, name, mime, None, q).await.map_err(|e| e.to_string())?;
                 }
-                return Ok(());
+                return Ok(CaptureOutcome::Sent);
             }
-            Ok(_) => return Err("截图服务未返回成功".into()),
+            Ok(_) => {
+                if wechat {
+                    return Err("截图服务未返回成功".into());
+                }
+            }
             Err(error) => {
-                ctx.log("warn", &format!("webshot full_page failed, falling back to single viewport: {error}"));
+                let msg = error.to_string();
+                if is_verification_error(&msg) {
+                    ctx.log("info", &format!("webshot skipped verification page for {url}"));
+                    return Ok(CaptureOutcome::SkippedVerification);
+                }
+                if wechat {
+                    return Err(format!("微信文章截图失败：{msg}"));
+                }
+                ctx.log("warn", &format!("webshot full_page failed, falling back to single viewport: {msg}"));
             }
         }
     }
@@ -279,7 +336,7 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, quote: Option<
         return Err("截图服务未返回成功".into());
     }
     ctx.send_image(&rel, "shot.png", "image/png", None, quote).await.map_err(|e| e.to_string())?;
-    Ok(())
+    Ok(CaptureOutcome::Sent)
 }
 
 
@@ -344,11 +401,13 @@ impl Plugin for Webshot {
         if manual {
             let cmd = event.command.as_ref().unwrap();
             let mut urls = extract_urls(&cmd.args);
-            if urls.is_empty() { urls = extract_urls(&event.text); }
+            if urls.is_empty() { urls = message_urls(&event.text, &event.segments); }
             if urls.is_empty() {
                 if let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
                     if let Ok(value) = ctx.message_get(reply_id, Some(&event.channel_id)).await {
-                        urls = value.get("text").and_then(Value::as_str).map(extract_urls).unwrap_or_default();
+                        let text = value.get("text").and_then(Value::as_str).unwrap_or("");
+                        let segments = value.get("segments").cloned().unwrap_or(Value::Null);
+                        urls = message_urls(text, &segments);
                     }
                 }
             }
@@ -357,47 +416,56 @@ impl Plugin for Webshot {
                 return EventResult { action: EventAction::Consume, rewrite_text: None };
             }
             urls.truncate(4);
+            let claims = video_claims(ctx, &urls).await;
             let mut sent = 0usize;
             for (idx, url) in urls.iter().enumerate() {
                 let q = if idx == 0 { quote } else { None };
-                if vlink::is_bilibili_video(url) {
+                if claimed_by_video(idx, url, &claims) {
                     reply(ctx, "截图失败：视频站链接由视频解析插件接", quote).await;
                     continue;
                 }
                 match capture_one(ctx, &cfg, url, q, stamp, idx).await {
-                    Ok(_) => sent += 1,
+                    Ok(CaptureOutcome::Sent) => sent += 1,
+                    Ok(CaptureOutcome::SkippedVerification) => {
+                        reply(ctx, "截图跳过：微信要求验证，未取得正文", quote).await;
+                    }
                     Err(error) => { reply(ctx, &format!("截图失败：{error}"), quote).await; }
                 }
             }
             if sent > 0 { ctx.log("info", &format!("webshot manual sent {} for {:?}", sent, urls)); }
             return EventResult { action: EventAction::Consume, rewrite_text: None };
         }
+        // 合并转发是被转发的历史记录，整条跳过，不逐条截图。
+        if has_forward_card(&event.segments) { return EventResult::default(); }
         let group = event.group_id.clone().filter(|g| !g.is_empty());
         if let Some(group) = &group {
             if cfg_list(&cfg, "manual_channels").iter().any(|g| g.trim() == group) { return EventResult::default(); }
         }
         if cfg_bool(&cfg, "skip_official_bots", true) && is_official(&event.user_id) { return EventResult::default(); }
-        let raw_candidates = extract_urls(&event.text);
+        let raw_candidates = message_urls(&event.text, &event.segments);
         if raw_candidates.is_empty() { return EventResult::default(); }
         let channel = group.clone().unwrap_or_else(|| event.channel_id.clone());
         let mut candidates: Vec<String> = Vec::new();
-        let mut skipped_bili = 0usize;
+        let mut candidate_keys: Vec<String> = Vec::new();
         for url in raw_candidates {
-            if vlink::is_bilibili_video(&url) { skipped_bili += 1; continue; }
             let host = host_of(&url);
-            if host.is_empty() || ignored(&host, &cfg) || walled(&host, &cfg) || is_video_url(&url) { continue; }
-            if !candidates.iter().any(|u| u == &url) { candidates.push(url); }
+            if host.is_empty() || ignored(&host, &cfg) || walled(&host, &cfg) { continue; }
+            let key = url_key(&url);
+            if candidate_keys.iter().any(|seen| seen == &key) { continue; }
+            candidate_keys.push(key);
+            candidates.push(url);
             if candidates.len() >= 4 { break; }
         }
+        if candidates.is_empty() { return EventResult::default(); }
         let claims = video_claims(ctx, &candidates).await;
-        let _ = skipped_bili;
         let mut sent = 0usize;
         for (idx, url) in candidates.iter().enumerate() {
-            if claims.get(idx).copied().unwrap_or(false) { continue; }
+            if claimed_by_video(idx, url, &claims) { continue; }
             if !claim_dedup(ctx, &cfg, &event.login_id, &channel, &event.user_id, url).await { continue; }
             let q = if idx == 0 { quote } else { None };
             match capture_one(ctx, &cfg, url, q, stamp, idx).await {
-                Ok(_) => sent += 1,
+                Ok(CaptureOutcome::Sent) => sent += 1,
+                Ok(CaptureOutcome::SkippedVerification) => {}
                 Err(error) => ctx.log("warn", &format!("webshot auto failed {url}: {error}")),
             }
         }
@@ -432,6 +500,37 @@ mod tests {
     fn short_page_single_slice() {
         let spans = plan_slices(900.0, 1800.0, &[]);
         assert_eq!(spans, vec![(0.0, 900.0)]);
+    }
+
+    #[test]
+    fn wechat_articles_use_mobile_chain_and_walled_list_does_not_swallow_them() {
+        let cfg = json!({"block_walled_sites": true});
+        assert!(is_wechat_article_url("https://mp.weixin.qq.com/s/abc?x=1"));
+        assert!(!is_wechat_article_url("https://mp.weixin.qq.com.attacker.net/s/abc"));
+        assert!(!walled("mp.weixin.qq.com", &cfg));
+        assert!(walled("support.weixin.qq.com", &cfg));
+        assert!(walled("m.q.qq.com", &cfg));
+        assert!(is_verification_error("action_failed: verification_page:https://mp.weixin.qq.com/mp/wappoc_appmsgcaptcha?x=1"));
+        assert!(is_official("gh_123456"));
+        assert!(is_official("2854196310"));
+        assert!(is_official("3889029313"));
+        assert!(!is_official("12345"));
+        assert!(!is_official("u1"));
+    }
+
+    #[test]
+    fn message_urls_reads_escaped_card_payloads_and_keeps_text_links() {
+        let content = "<satori-qq:json data=\"{&quot;meta&quot;:{&quot;news&quot;:{&quot;preview&quot;:&quot;https://img.example/p.png&quot;,&quot;jumpUrl&quot;:&quot;https://example.org/a?id=1&quot;}}}\"/>";
+        // 模拟宿主解析后的段（属性已反转义）。
+        let value: Value = serde_json::from_str(&content
+            .trim_start_matches("<satori-qq:json data=\"")
+            .trim_end_matches("\"/>")
+            .replace("&quot;", "\"")).unwrap();
+        let seg = json!({"type": "json", "data": {"data": value.to_string()}});
+        let urls = message_urls("看 https://example.org/a?id=1", &json!([seg]));
+        assert_eq!(urls, vec!["https://example.org/a?id=1"]);
+        let bare = message_urls("b23.tv/6VRU27s", &json!([]));
+        assert!(bare.is_empty(), "webshot only handles explicit http links: {bare:?}");
     }
 }
 

@@ -66,6 +66,14 @@ VIEW = {
     "BV1ALIAS0001": {"bvid": "BV1ALIAS0001", "title": "别名归一", "cid": 110, "duration": 1, "pages": [{"cid": 110, "duration": 1, "part": "P1"}]},
     "BV1HUGE00001": {"bvid": "BV1HUGE00001", "title": "超大视频", "cid": 111, "duration": 100, "pages": [{"cid": 111, "duration": 100, "part": "P1"}]},
     "BV1ANON00001": {"bvid": "BV1ANON00001", "title": "匿名指纹", "cid": 112, "duration": 1, "pages": [{"cid": 112, "duration": 1, "part": "P1"}]},
+    "BV1CARD00002": {"bvid": "BV1CARD00002", "title": "小程序卡片测试", "cid": 113, "duration": 1, "pages": [{"cid": 113, "duration": 1, "part": "P1"}]},
+    "BV1NEWS00001": {"bvid": "BV1NEWS00001", "title": "分享卡新闻测试", "cid": 114, "duration": 1, "pages": [{"cid": 114, "duration": 1, "part": "P1"}]},
+    "BV1BARE00001": {"bvid": "BV1BARE00001", "title": "裸域名短链测试", "cid": 115, "duration": 1, "pages": [{"cid": 115, "duration": 1, "part": "P1"}]},
+    "BV1MULTI0001": {"bvid": "BV1MULTI0001", "title": "多链接一", "cid": 116, "duration": 1, "pages": [{"cid": 116, "duration": 1, "part": "P1"}]},
+    "BV1MULTI0002": {"bvid": "BV1MULTI0002", "title": "多链接二", "cid": 117, "duration": 1, "pages": [{"cid": 117, "duration": 1, "part": "P1"}]},
+    "BV1QUOT00001": {"bvid": "BV1QUOT00001", "title": "引用卡片测试", "cid": 118, "duration": 1, "pages": [{"cid": 118, "duration": 1, "part": "P1"}]},
+    "BV1FORW00001": {"bvid": "BV1FORW00001", "title": "转发内核测试", "cid": 119, "duration": 1, "pages": [{"cid": 119, "duration": 1, "part": "P1"}]},
+    "BV1FORW00002": {"bvid": "BV1FORW00002", "title": "转发兜底测试", "cid": 120, "duration": 1, "pages": [{"cid": 120, "duration": 1, "part": "P1"}]},
 }
 
 
@@ -151,6 +159,8 @@ class MockHandler(BaseHTTPRequestHandler):
             self._send(200, {"code": 0, "data": {"b_3": "anon3", "b_4": "anon4"}}); return
         if path == "/6VRU27s":
             self._send(302, b"", headers={"location": "/video/BV1CACHE0001"}); return
+        if path == "/bare1":
+            self._send(302, b"", headers={"location": "/video/BV1BARE00001"}); return
         if path in ("/abc", "/abc/"):
             self._send(302, b"", headers={"location": "/video/123456789"}); return
         if path in ("/video/123456789", "/video/987654321"):
@@ -407,6 +417,43 @@ enabled = false
         card = """<satori-qq:json data='{"app":"com.tencent.miniapp_01","meta":{"detail_1":{"title":"哔哩哔哩","qqdocurl":"https:\\/\\/www.bilibili.com\\/video\\/BV1CARD00001"}}}'/>"""
         send_event("g-card", "", "u10", "card-1", content=card)
         ok("card.hidden_video_link_delivers", bool(wait_outbox("g-card", "卡片测试.mp4")), outbox("g-card"))
+        # 9b. 生产真实形状：QQ 小程序卡 data 属性 XML 转义（&quot;）、预览图与壳页在前，qqdocurl 仍须取片
+        mini = r"""<satori-qq:json data="{&quot;ver&quot;:&quot;1.0.0.19&quot;,&quot;prompt&quot;:&quot;[QQ小程序]测试&quot;,&quot;app&quot;:&quot;com.tencent.miniapp_01&quot;,&quot;meta&quot;:{&quot;detail_1&quot;:{&quot;preview&quot;:&quot;https:\/\/qq.ugcimg.cn\/v1\/preview.jpg&quot;,&quot;title&quot;:&quot;哔哩哔哩&quot;,&quot;url&quot;:&quot;m.q.qq.com\/a\/s\/abc&quot;,&quot;qqdocurl&quot;:&quot;https:\/\/www.bilibili.com\/video\/BV1CARD00002?share_medium=android&amp;share_source=qq&amp;bbid=ABC&quot;}}}"/>"""
+        send_event("g-card-mini", "", "u10", "card-mini-1", content=mini)
+        ok("card.miniapp_xml_escaped_delivers", bool(wait_outbox("g-card-mini", "小程序卡片测试.mp4")), outbox("g-card-mini"))
+        time.sleep(0.6)
+        mini_imgs = [x for x in outbox("g-card-mini") if "<img" in x.get("content", "")]
+        ok("card.miniapp_not_screenshotted", not mini_imgs, mini_imgs)
+        # 9c. 新闻分享卡 jumpUrl（预览图在前）
+        news = r"""<satori-qq:json data="{&quot;app&quot;:&quot;com.tencent.tuwen.lua&quot;,&quot;meta&quot;:{&quot;news&quot;:{&quot;preview&quot;:&quot;https:\/\/qq.ugcimg.cn\/v1\/mtla.jpg&quot;,&quot;jumpUrl&quot;:&quot;https:\/\/www.bilibili.com\/video\/BV1NEWS00001&quot;,&quot;tag&quot;:&quot;哔哩哔哩&quot;,&quot;title&quot;:&quot;分享卡新闻测试&quot;}}}"/>"""
+        send_event("g-card-news", "", "u10", "card-news-1", content=news)
+        ok("card.news_jump_url_delivers", bool(wait_outbox("g-card-news", "分享卡新闻测试.mp4")), outbox("g-card-news"))
+        # 9d. 省略协议的裸短链也要路由到取片
+        send_event("g-bare", "看看 b23.tv/bare1 这个", "u10", "bare-1")
+        ok("links.bare_short_link_delivers", bool(wait_outbox("g-bare", "裸域名短链测试.mp4")), outbox("g-bare"))
+        # 9e. 同条消息多链接全部取回
+        send_event("g-multi", "两个视频 https://www.bilibili.com/video/BV1MULTI0001 和 https://www.bilibili.com/video/BV1MULTI0002", "u10", "multi-1")
+        ok("links.multiple_in_one_message", bool(wait_outbox("g-multi", "多链接一.mp4")) and bool(wait_outbox("g-multi", "多链接二.mp4")), outbox("g-multi"))
+        # 9f. 手动取片引用含卡片/链接的旧消息
+        send_event("g-quote-src", "https://www.bilibili.com/video/BV1QUOT00001", "u10", "quote-src")
+        assert wait_until(lambda: bool(outbox("g-quote-src")), 10)
+        send_event("g-quote", "", "u10", "quote-cmd", content='<quote id="quote-src"/>!取片')
+        ok("links.quoted_message_delivers", bool(wait_outbox("g-quote", "引用卡片测试.mp4")), outbox("g-quote"))
+        # 9g. 合并转发：优先内核 native:<父消息ID>，失败回退 resId
+        http_json(f"http://127.0.0.1:{mock_port}/mock/forwards", {
+            "id": "native:forward-msg-1",
+            "data": [{"id": "inner-1", "created_at": 1, "user": {"id": "200", "name": "甲"},
+                      "content": '<message><author id="200" name="甲"/>转发里的视频 https://www.bilibili.com/video/BV1FORW00001</message>'}],
+        })
+        send_event("g-forward", "", "u11", "forward-msg-1", content='<message forward id="fwd-res-1"/>')
+        ok("forward.native_delivers", bool(wait_outbox("g-forward", "转发内核测试.mp4")), outbox("g-forward"))
+        http_json(f"http://127.0.0.1:{mock_port}/mock/forwards", {
+            "id": "fwd-res-2",
+            "data": [{"id": "", "created_at": 2, "user": {"id": "201", "name": "乙"},
+                      "content": '<message><author id="201" name="乙"/>备用路径 https://www.bilibili.com/video/BV1FORW00002</message>'}],
+        })
+        send_event("g-forward2", "", "u11", "forward-msg-2", content='<message forward id="fwd-res-2"/>')
+        ok("forward.resid_fallback_delivers", bool(wait_outbox("g-forward2", "转发兜底测试.mp4")), outbox("g-forward2"))
         send_event("g-bili-web", "看 https://www.bilibili.com/video/BV1SEND00001", "u10", "web-bili-1")
         assert wait_outbox("g-bili-web", "发送一.mp4")
         time.sleep(1.0)

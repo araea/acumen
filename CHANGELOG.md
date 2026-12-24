@@ -1,5 +1,24 @@
 # 更新记录
 
+## 3.6.0
+
+**视频解析 QQ 小程序/分享卡与合并转发全场景、链接判据统一；整页截图底部空白根治与微信公众号移动长截图恢复；GLES 排序速查雾灯架裁切修复；帮助卡片图与石墨 M3E 设计整体升级。**
+
+- 版本：宿主/控制台 3.6.0；video_parse 1.1.0、webshot 1.1.0、help 1.1.0、gles 1.0.4（其余插件保持原版本，全部 epoch 1）。
+- 视频解析与统一链接判据（crates/video-links、host satori/index/services、video-parse、webshot、mock-satori）：
+  - 宿主 `xml_attrs` 反转义 XML 实体，Satori 裸布尔属性规范化，`<message forward>` 不再被当根节点丢弃；真实生产小程序卡（`&quot;`、换行、预览图在前）正确解析。
+  - 共享 crate 新增 `unescape_xml` / `extract_http_urls` / `find_video_urls` / `text_has_link` / `card_payload_urls` / `segment_urls` / `segment_has_link` / `classify` / `canonical_url_key`：递归 JSON、嵌套字符串、mqqapi oldlink、miniapp 段、视频优先、过滤预览图、跟踪参数去重；宿主 links_only 文本裸链与卡片/转发判定统一。
+  - 宿主新增 `forward_read` 服务（native:<父消息ID> 优先、resId 兜底、频道授权）；video_parse 展开合并转发（80 节点/3 层/去重）并抽取视频链接；引用消息手动取片也支持转发；webshot 跳过转发卡，按 video_parse claims 让路，普通卡片链接可自动截图。
+  - `tests/v3_video.py` 扩至 48 项、video-links 7 项单测、video-parse 14 项单测；生产形状卡片、裸短链、多链接、引用、转发两路径全通过。
+- 整页截图与微信公众号长截图（crates/host/src/cdp_shot.rs、webshot）：
+  - 根因：旧流程先量高再把视口拉到整页高度并 captureBeyondViewport，100vh/百分比布局二次膨胀，且 webshot 传 min_height=1800 把短页撑高；底部出现大片空白。改为固定 800 布局视口 + 滚动懒加载 + 显式 clip 截图，短页按正文高度、100vh 不膨胀、2x/3x 倍率与像素预算正确。
+  - 恢复公众号文章移动长截图：MicroMessenger UA、480 宽 mobile、`data-src`/`data-lazy-bgimg` 补回、`/mp/wappoc_appmsgcaptcha` 验证页识别并跳过（不发空白图，手动指令回复跳过）；WALLED 放行 mp.weixin.qq.com，保留 support/channels.weixin 与 m.q.qq.com。
+  - 真实公众号文章隔离实例端到端出图 480×1379（docs/v3/wechat-shot-real.json）；v3_plugins 251/251（短页 480×202、100vh 页精确 1900、短页 480×180、普通卡片截图、转发跳过）。
+- GLES 排序速查雾灯架（gles 1.0.4）：16/13 列密格三行布局、行高 1.35、色名可换行、格子 44px；杠P/试装改右上角徽标；亮暗与 4 字长色名 Chromium DOM 边界实测 41/33 格零裁切溢出；v3_gles 127/127。
+- 帮助卡片图（help 1.1.0）：石墨原色 M3E 四类 640 宽卡片（功能总览/功能详情/指令索引/关键词搜索高亮），image_scale 默认 3.0，深浅色自动，图片关闭/失败自动分段文字回退；权限补 screenshot/send_file；v3_features 61/61。
+- 控制台/PWA 设计升级（console 3.6.0）：统一内联 SVG 图标 sprite 替换全部 Unicode 符号；顶栏/抽屉品牌标记与 PWA 图标同几何「环抱一粒光」并加入暖金光点令牌；去掉过冲回弹、卡片悬停不再位移；输入框统一 16px；所有可见交互 ≥44px 触控；插件卡与概览更紧凑；ui_audit 扩到 42 项全过（含 SVG 图标/16px/44px 检查），v3_console 108/108。
+- 文档：新增 docs/v3/HELP.md、WEBSHOT.md，更新 VIDEO_PARSE.md、GLES.md、CONSOLE.md、PROGRESS.md、TESTS.md。
+
 ## 3.5.5
 
 **OAI 1.3.0：Midjourney 绘画上线（默认 V8.2、中文提示词自动翻译、relax 省钱模式）；真实端到端出图验证。**

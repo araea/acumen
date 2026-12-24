@@ -358,6 +358,539 @@ pub fn normalize(platform: Platform, id: &str, url: &mut Url) -> bool {
     true
 }
 
+// ================= 链接识别、卡片提取与统一判据 =================
+// 宿主（事件路由）、video_parse、webshot 共用同一份识别结果：
+// - 文本里显式 http(s) 链接、以及省略协议的已知视频短链/作品页；
+// - QQ 小程序 / 分享卡的 JSON 载荷：先按 XML 实体反转义，再递归取
+//   qqdocurl / jumpUrl / url_list / mqqapi oldlink 等目的地址，避免把预览图当链接；
+// - 公众号文章与视频站分流规则；
+// - 去重用的规范化 URL（去跟踪参数、参数排序）。
+
+use base64::Engine as _;
+use regex::Regex;
+use serde_json::Value;
+use std::sync::LazyLock;
+
+pub const CARD_SEGMENT_TYPES: &[&str] = &["json", "lightapp", "ark", "xml", "miniapp"];
+
+pub fn is_card_segment_type(kind: &str) -> bool {
+    matches!(kind, "json" | "lightapp" | "ark" | "xml" | "miniapp")
+}
+
+static URL_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+"#).unwrap()
+});
+static BARE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)(?:^|[^A-Za-z0-9@._/:-])((?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::\d+)?/[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+)"#).unwrap()
+});
+static CARD_FIELD_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)"(?:qqdocurl|jumpurl|jump_url|webpageurl|webpage_url|url|url_list|contenturl|shareurl|oldlink)"\s*:\s*"((?:[^"\\]|\\.)*)""#).unwrap()
+});
+
+/// XML 实体反转义（属性值与文本共用）。支持五个预定义实体与数字字符引用；
+/// 无法识别的实体原样保留，避免吞掉 URL 里的 & 参数。
+pub fn unescape_xml(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_string();
+    }
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'&' {
+            if let Some(end) = input[i..].find(';').map(|d| i + d).filter(|end| *end - i <= 12) {
+                let name = &input[i + 1..end];
+                let decoded = match name {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    _ if name.starts_with("#x") || name.starts_with("#X") => {
+                        u32::from_str_radix(&name[2..], 16).ok().and_then(char::from_u32)
+                    }
+                    _ if name.starts_with('#') => {
+                        name[1..].parse::<u32>().ok().and_then(char::from_u32)
+                    }
+                    _ => None,
+                };
+                if let Some(ch) = decoded {
+                    out.push(ch);
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        let ch = input[i..].chars().next().unwrap_or('\u{fffd}');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+pub fn trim_url_tail(url: &str) -> &str {
+    let mut end = url.len();
+    while end > 0 {
+        let keep = match url.as_bytes()[end - 1] {
+            b'.' | b',' | b';' | b':' | b'!' | b'?' | b'\'' | b'"' => false,
+            b')' => {
+                let open = url[..end].bytes().filter(|b| *b == b'(').count();
+                let close = url[..end].bytes().filter(|b| *b == b')').count();
+                open >= close
+            }
+            b']' => {
+                let open = url[..end].bytes().filter(|b| *b == b'[').count();
+                let close = url[..end].bytes().filter(|b| *b == b']').count();
+                open >= close
+            }
+            b'[' => {
+                let open = url[..end].bytes().filter(|b| *b == b'[').count();
+                let close = url[..end].bytes().filter(|b| *b == b']').count();
+                open <= close
+            }
+            _ => true,
+        };
+        if keep {
+            break;
+        }
+        end -= 1;
+    }
+    &url[..end]
+}
+
+fn looks_like_url(raw: &str) -> bool {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.len() > 8192 || raw.chars().any(char::is_whitespace) {
+        return false;
+    }
+    if raw.starts_with("http://") || raw.starts_with("https://") || raw.starts_with("//") {
+        return true;
+    }
+    let Some((host, _)) = raw.split_once('/') else {
+        return false;
+    };
+    host.contains('.') && !host.starts_with('.') && !host.ends_with('.')
+}
+
+fn normalize_http_candidate(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let raw = if raw.contains("&quot;") || raw.contains("&amp;") || raw.contains("&#") {
+        unescape_xml(raw)
+    } else {
+        raw.to_string()
+    };
+    let raw = raw.trim();
+    let candidate = if raw.starts_with("//") {
+        format!("https:{raw}")
+    } else if raw.starts_with("http://") || raw.starts_with("https://") {
+        raw.to_string()
+    } else if looks_like_url(raw) {
+        format!("https://{raw}")
+    } else {
+        return None;
+    };
+    let url = Url::parse(&candidate).ok()?;
+    if !http_url(&url) || url.host_str().is_none_or(|h| h.is_empty()) {
+        return None;
+    }
+    Some(url.to_string())
+}
+
+fn dedupe_urls(urls: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for url in urls {
+        if !out.iter().any(|seen| seen == &url) {
+            out.push(url);
+        }
+    }
+    out
+}
+
+/// 文本里显式 http(s) 链接（按 URL 规则截尾，去重）。网页截图与视频解析共用。
+pub fn extract_http_urls(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for matched in URL_RE.find_iter(text) {
+        let raw = trim_url_tail(matched.as_str());
+        if raw.len() > 10 {
+            let url = raw.to_string();
+            if !out.iter().any(|seen| seen == &url) {
+                out.push(url);
+            }
+        }
+    }
+    out
+}
+
+/// 文本中显式链接 + 省略协议的已知视频作品/短链；视频解析取候选统一走这里。
+pub fn find_video_urls(text: &str) -> Vec<String> {
+    let mut urls: Vec<String> = extract_http_urls(text);
+    if text.contains('/') {
+        for caps in BARE_RE.captures_iter(text) {
+            if let Some(matched) = caps.get(1) {
+                let candidate = trim_url_tail(matched.as_str());
+                if let Some(url) = normalize_video_link(candidate) {
+                    if !urls.iter().any(|seen| seen == &url) {
+                        urls.push(url);
+                    }
+                }
+            }
+        }
+    }
+    urls
+}
+
+/// 一条普通文本消息是否可能携带链接（供宿主 links_only 路由做廉价判断）。
+/// 显式 http(s) 直接命中；省略协议的链接只认能路由到视频平台的作品页/短链。
+pub fn text_has_link(text: &str) -> bool {
+    if text.contains("http://") || text.contains("https://") {
+        return true;
+    }
+    if !text.contains('/') {
+        return false;
+    }
+    BARE_RE.captures_iter(text).any(|caps| {
+        caps.get(1).is_some_and(|matched| normalize_video_link(trim_url_tail(matched.as_str())).is_some())
+    })
+}
+
+fn key_rank(key: &str) -> Option<u8> {
+    let key = key.to_ascii_lowercase();
+    match key.as_str() {
+        "qqdocurl" => Some(0),
+        "jumpurl" | "jump_url" => Some(1),
+        "webpageurl" | "webpage_url" => Some(2),
+        "url" | "url_list" | "urllist" | "contenturl" | "content_url" | "shareurl" | "share_url"
+        | "oldlink" | "link" | "targeturl" | "target_url" => Some(3),
+        _ => None,
+    }
+}
+
+fn is_media_key(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    matches!(
+        key.as_str(),
+        "preview" | "tagicon" | "icon" | "sourcelogo" | "logo" | "avatar" | "cover" | "thumb"
+            | "thumbnail" | "photo" | "pic" | "image" | "img" | "head" | "headimg" | "qlogo"
+    ) || key.ends_with("icon")
+        || key.ends_with("avatar")
+        || key.ends_with("preview")
+        || key.ends_with("logo")
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|s| u8::from_str_radix(s, 16).ok());
+            if let Some(byte) = hex {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn decode_base64ish(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.len() < 12 {
+        return None;
+    }
+    for engine in [
+        base64::engine::general_purpose::STANDARD,
+        base64::engine::general_purpose::URL_SAFE,
+        base64::engine::general_purpose::STANDARD_NO_PAD,
+        base64::engine::general_purpose::URL_SAFE_NO_PAD,
+    ] {
+        if let Ok(bytes) = engine.decode(trimmed) {
+            if let Ok(text) = String::from_utf8(bytes) {
+                if text.contains("http") || text.contains("://") || text.contains("?") {
+                    return Some(text);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// mqqapi 跳转里常把真正的 https 落地页藏在 query 的 base64 schema / oldlink 中。
+fn mqqapi_links(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let query = raw.split_once('?').map(|(_, q)| q).unwrap_or(raw);
+    for pair in query.split('&') {
+        let (_, value) = pair.split_once('=').unwrap_or(("", pair));
+        let decoded_percent = percent_decode(value);
+        for candidate in [value.to_string(), decoded_percent] {
+            let Some(decoded) = decode_base64ish(&candidate) else { continue };
+            out.extend(extract_urls_from_text(&decoded, 3));
+            let inner_query = decoded.split_once('?').map(|(_, q)| q).unwrap_or(decoded.as_str());
+            for part in inner_query.split('&') {
+                let Some((k, v)) = part.split_once('=') else { continue };
+                if k.eq_ignore_ascii_case("oldlink") || k.eq_ignore_ascii_case("url") || k.eq_ignore_ascii_case("jumpurl") {
+                    let link = percent_decode(v);
+                    out.extend(extract_urls_from_text(&link, 3));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn extract_urls_from_text(text: &str, score: u8) -> Vec<String> {
+    let text = if text.contains("&quot;") || text.contains("&amp;") || text.contains("&#") {
+        unescape_xml(text)
+    } else {
+        text.to_string()
+    };
+    let mut out = Vec::new();
+    if let Some(url) = normalize_http_candidate(&text) {
+        out.push(url);
+    }
+    for matched in URL_RE.find_iter(&text) {
+        let raw = trim_url_tail(matched.as_str());
+        if let Some(url) = normalize_http_candidate(raw) {
+            out.push(url);
+        }
+    }
+    if out.is_empty() && score <= 3 && text.contains('/') {
+        for caps in BARE_RE.captures_iter(&text) {
+            if let Some(matched) = caps.get(1) {
+                let candidate = trim_url_tail(matched.as_str());
+                if let Some(url) = normalize_video_link(candidate) {
+                    out.push(url);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn collect_value_urls(value: &Value, key: Option<&str>, inherited_score: Option<u8>, depth: usize, seq: &mut usize, out: &mut Vec<(u8, usize, String)>) {
+    if depth > 12 || *seq > 4000 {
+        return;
+    }
+    match value {
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return;
+            }
+            let rank = key.and_then(key_rank).or(inherited_score);
+            if key.is_some_and(is_media_key) && rank.is_none() {
+                // 图片/图标地址不是卡片落地页；除非它本身就是可路由视频链接，否则跳过。
+                if normalize_video_link(trimmed).is_none() {
+                    return;
+                }
+            }
+            if (trimmed.starts_with('{') || trimmed.starts_with('[')) && trimmed.len() < 32_768 {
+                if let Ok(nested) = serde_json::from_str::<Value>(trimmed) {
+                    collect_value_urls(&nested, key, rank, depth + 1, seq, out);
+                    return;
+                }
+            }
+            if trimmed.starts_with("mqqapi://") {
+                for url in mqqapi_links(trimmed) {
+                    *seq += 1;
+                    out.push((rank.unwrap_or(3).min(3), *seq, url));
+                }
+                return;
+            }
+            if trimmed.len() > 8192 && rank.is_none() {
+                return;
+            }
+            let score = rank.unwrap_or(5);
+            for url in extract_urls_from_text(trimmed, score) {
+                *seq += 1;
+                out.push((score, *seq, url));
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                collect_value_urls(item, key, inherited_score, depth + 1, seq, out);
+            }
+        }
+        Value::Object(map) => {
+            for (child_key, child) in map {
+                collect_value_urls(child, Some(child_key), None, depth + 1, seq, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn ranked_value_urls(value: &Value) -> Vec<String> {
+    let mut ranked = Vec::new();
+    let mut seq = 0usize;
+    collect_value_urls(value, None, None, 0, &mut seq, &mut ranked);
+    ranked.sort_by_key(|(score, order, _)| (score.clone(), *order));
+    dedupe_urls(ranked.into_iter().map(|(_, _, url)| url).collect())
+}
+
+fn parse_card_json_variants(payload: &str) -> Option<Value> {
+    let trimmed = payload.trim();
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        return Some(value);
+    }
+    let once = unescape_xml(trimmed);
+    if let Ok(value) = serde_json::from_str::<Value>(once.trim()) {
+        return Some(value);
+    }
+    let twice = unescape_xml(&once);
+    serde_json::from_str::<Value>(twice.trim()).ok()
+}
+
+fn fallback_card_urls(payload: &str) -> Vec<String> {
+    let mut text = payload.to_string();
+    for _ in 0..2 {
+        let next = unescape_xml(&text);
+        if next == text {
+            break;
+        }
+        text = next;
+    }
+    text = text.replace("\\/", "/");
+    let mut out = Vec::new();
+    for caps in CARD_FIELD_RE.captures_iter(&text) {
+        if let Some(raw) = caps.get(1) {
+            let val = raw.as_str().replace("\\/", "/").replace("\\\"", "\"");
+            if let Some(url) = normalize_http_candidate(&val) {
+                out.push(url);
+            } else {
+                out.extend(extract_urls_from_text(&val, 1));
+            }
+        }
+    }
+    for matched in URL_RE.find_iter(&text) {
+        let raw = trim_url_tail(matched.as_str());
+        if let Some(url) = normalize_http_candidate(raw) {
+            out.push(url);
+        }
+    }
+    dedupe_urls(out)
+}
+
+/// QQ 小程序 / 分享卡载荷 → 候选落地页链接（视频作品优先，预览图/图标不算链接）。
+pub fn card_payload_urls(payload: &str) -> Vec<String> {
+    let mut urls = if let Some(value) = parse_card_json_variants(payload) {
+        ranked_value_urls(&value)
+    } else {
+        Vec::new()
+    };
+    if urls.is_empty() {
+        urls = fallback_card_urls(payload);
+    }
+    urls.sort_by_key(|url| {
+        let is_video = Url::parse(url).ok().and_then(|u| route(&u)).is_some();
+        if is_video { 0 } else { 1 }
+    });
+    urls
+}
+
+/// 一条 Satori 消息段（卡片或链接）里的候选目的地址。
+pub fn segment_urls(seg: &Value) -> Vec<String> {
+    let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
+    let Some(data) = seg.get("data") else { return Vec::new() };
+    if kind == "link" || kind == "url" {
+        let raw = match data {
+            Value::String(text) => Some(text.as_str()),
+            other => other.get("url").and_then(Value::as_str).or_else(|| other.get("href").and_then(Value::as_str)),
+        };
+        return raw.map(|r| extract_urls_from_text(r, 1)).unwrap_or_default();
+    }
+    if !is_card_segment_type(kind) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    match data {
+        Value::String(payload) => out.extend(card_payload_urls(payload)),
+        other => {
+            if let Some(object) = other.as_object() {
+                for key in ["data", "content", "xml"] {
+                    if let Some(text) = object.get(key).and_then(Value::as_str) {
+                        out.extend(card_payload_urls(text));
+                    }
+                }
+            }
+            if out.is_empty() {
+                out.extend(ranked_value_urls(other));
+            }
+        }
+    }
+    dedupe_urls(out)
+}
+
+/// 宿主路由用：这一消息段是否是携带链接的卡片/链接。
+pub fn segment_has_link(seg: &Value) -> bool {
+    !segment_urls(seg).is_empty()
+}
+
+pub fn is_wechat_article(url: &Url) -> bool {
+    url.host_str().is_some_and(|host| host.trim_end_matches('.').eq_ignore_ascii_case("mp.weixin.qq.com"))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkKind {
+    Video(Route),
+    WechatArticle,
+    Web,
+}
+
+/// 链接的唯一分流判据：视频站作品/短链 → 视频解析，公众号文章 → 专用移动长截图，其余 → 网页截图。
+pub fn classify(url: &Url) -> LinkKind {
+    if let Some(route) = route(url) {
+        return LinkKind::Video(route);
+    }
+    if is_wechat_article(url) {
+        return LinkKind::WechatArticle;
+    }
+    LinkKind::Web
+}
+
+pub fn is_tracking_param(key: &str) -> bool {
+    let key = key.trim().to_ascii_lowercase();
+    key.starts_with("utm_")
+        || matches!(
+            key.as_str(),
+            "spm" | "scm" | "fbclid" | "gclid" | "msclkid" | "dclid" | "twclid" | "igshid"
+                | "mc_cid" | "mc_eid" | "email_hash" | "trk" | "cnl" | "share_source"
+                | "share_source_id" | "share_from" | "share_tag" | "share_token" | "share_medium"
+                | "bbid" | "ts" | "msource" | "ptlang" | "vd_source" | "spmid"
+        )
+}
+
+/// 去重键：去掉片段与跟踪参数，保留语义参数并排序，不同分享渠道的同一链接合并。
+pub fn canonical_url_key(raw: &str) -> String {
+    let raw = raw.trim();
+    let no_frag = raw.split('#').next().unwrap_or(raw);
+    let (base, query) = no_frag.split_once('?').unwrap_or((no_frag, ""));
+    let mut pairs: Vec<(String, String)> = query
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .filter_map(|p| {
+            let (k, v) = p.split_once('=').unwrap_or((p, ""));
+            if is_tracking_param(k) {
+                None
+            } else {
+                Some((k.to_string(), v.to_string()))
+            }
+        })
+        .collect();
+    pairs.sort();
+    if pairs.is_empty() {
+        base.to_string()
+    } else {
+        format!("{}?{}", base, pairs.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,5 +1001,59 @@ mod tests {
         assert!(is_bilibili_video("https://b23.tv/abc"));
         assert!(!is_bilibili_video("https://www.bilibili.com/read/cv123"));
         assert!(!is_bilibili_video("https://youtu.be/dQw4w9WgXcQ"));
+    }
+
+    #[test]
+    fn xml_entity_unescape_and_card_payload_extraction() {
+        assert_eq!(unescape_xml("&quot;a&quot; &amp; &lt;b&gt; &#39;c&#x27;"), "\"a\" & <b> 'c'");
+        // 生产实际卡片的形状：data 属性被 XML 转义，链接在 qqdocurl，预览图在其前面。
+        let miniapp = "<satori-qq:json data=\"{&quot;ver&quot;:&quot;1.0.0.19&quot;,&quot;prompt&quot;:&quot;[QQ小程序]虚环永雏塔菲招募动画&quot;,&quot;app&quot;:&quot;com.tencent.miniapp_01&quot;,&quot;meta&quot;:{&quot;detail_1&quot;:{&quot;preview&quot;:&quot;https:\\/\\/qq.ugcimg.cn\\/v1\\/hugepreview.jpg&quot;,&quot;title&quot;:&quot;哔哩哔哩&quot;,&quot;qqdocurl&quot;:&quot;https:\\/\\/b23.tv\\/5auXAAj?share_medium=android&amp;share_source=qq&amp;bbid=ABC&amp;ts=1798085739221&quot;,&quot;url&quot;:&quot;m.q.qq.com\\/a\\/s\\/ed4f756dbd6d0cb6875efec3e2d82ae1&quot;}}}\"/>";
+        let unescaped = unescape_xml(miniapp);
+        assert!(unescaped.contains("\"qqdocurl\":\"https:\\/\\/b23.tv\\/5auXAAj"));
+        let seg = json_seg("json", unescaped.trim_start_matches("<satori-qq:json data=\"").trim_end_matches("\"/>"));
+        let urls = segment_urls(&seg);
+        assert_eq!(urls.first().map(String::as_str), Some("https://b23.tv/5auXAAj?share_medium=android&share_source=qq&bbid=ABC&ts=1798085739221"), "{urls:?}");
+        assert!(!urls.iter().any(|u| u.contains("ugcimg.cn")), "预览图不应算落地页: {urls:?}");
+        // 新闻分享卡：jumpUrl 指向作品页，预览图不算。
+        let news = "<satori-qq:json data=\"{&quot;app&quot;:&quot;com.tencent.tuwen.lua&quot;,&quot;meta&quot;:{&quot;news&quot;:{&quot;preview&quot;:&quot;https:\\/\\/qq.ugcimg.cn\\/v1\\/mtla.jpg&quot;,&quot;jumpUrl&quot;:&quot;https:\\/\\/b23.tv\\/uC1h2gN&quot;,&quot;tag&quot;:&quot;哔哩哔哩&quot;,&quot;title&quot;:&quot;会说日语嘛&quot;}}}\"/>";
+        let news_seg = json_seg("json", unescape_xml(news).trim_start_matches("<satori-qq:json data=\"").trim_end_matches("\"/>"));
+        assert_eq!(segment_urls(&news_seg), vec!["https://b23.tv/uC1h2gN"]);
+        // 旧版未反转义载荷也能兜底取到链接，不会把 &quot; 吞进 URL。
+        let legacy = "{&quot;meta&quot;:{&quot;news&quot;:{&quot;preview&quot;:&quot;https://qq.ugcimg.cn/v1/a.jpg&quot;,&quot;jumpUrl&quot;:&quot;https://b23.tv/Legacy1&quot;}}}";
+        assert_eq!(card_payload_urls(legacy), vec!["https://b23.tv/Legacy1"]);
+        // 普通网页分享卡不被预览图干扰；mqqapi oldlink 能解出落地页。
+        let web = r#"{"meta":{"news":{"preview":"https://img.example/a.png","jumpUrl":"https://example.org/article?id=7"}}}"#;
+        assert_eq!(card_payload_urls(web), vec!["https://example.org/article?id=7"]);
+        let schema = "mqqzone://detail?oldlink=https%3A%2F%2Fexample.org%2Fpost%3Fid%3D9";
+        let encoded = base64::engine::general_purpose::STANDARD.encode(schema.as_bytes());
+        let mqq = format!("mqqapi://qzoneschema/?schema={encoded}");
+        let urls = card_payload_urls(&format!("{{\"meta\":{{\"miniapp\":{{\"jumpUrl\":\"{mqq}\"}}}}}}"));
+        assert!(urls.iter().any(|u| u == "https://example.org/post?id=9"), "{urls:?}");
+    }
+
+    fn json_seg(kind: &str, data: &str) -> Value {
+        serde_json::json!({"type": kind, "data": {"data": data}})
+    }
+
+    #[test]
+    fn shared_text_link_detection_and_classification() {
+        assert!(text_has_link("看这个 https://example.org/x"));
+        assert!(text_has_link("看 b23.tv/BV1GJ411x7h7"));
+        assert!(text_has_link("https://www.bilibili.com/video/BV1GJ411x7h7?p=2"));
+        assert!(!text_has_link("没有链接的一句话"));
+        assert!(!text_has_link("example.org/not-a-video"));
+        let urls = extract_http_urls("看 https://example.org/a?x=1&y=2，还有 https://example.org/a?x=1&y=2");
+        assert_eq!(urls, vec!["https://example.org/a?x=1&y=2"]);
+        let wechat = Url::parse("https://mp.weixin.qq.com/s/abc").unwrap();
+        assert_eq!(classify(&wechat), LinkKind::WechatArticle);
+        let video = Url::parse("https://b23.tv/abc").unwrap();
+        assert!(matches!(classify(&video), LinkKind::Video(_)));
+        let page = Url::parse("https://example.org/x").unwrap();
+        assert_eq!(classify(&page), LinkKind::Web);
+        assert_eq!(
+            canonical_url_key("https://b23.tv/5auXAAj?share_medium=android&share_source=qq&bbid=ABC&ts=123"),
+            "https://b23.tv/5auXAAj"
+        );
+        assert_eq!(canonical_url_key("https://example.org/p?b=2&a=1&utm_source=qq#top"), "https://example.org/p?a=1&b=2");
     }
 }

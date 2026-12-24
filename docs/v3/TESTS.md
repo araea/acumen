@@ -28,6 +28,7 @@ node scripts/v3/ui_audit.mjs <console-url>      # 单个 CDP 脚本也可独立�
 
 ## 保留 / 精简 / 删除清单
 
+- 3.6.0 计数更新：v3_video 48、v3_plugins 251、v3_features 61、v3_gles 127、v3_console 108（ui_audit 42/42）、Rust 工作区全过。
 - 保留全部 21 个回归文件：安装签名与故障注入（v3_e2e/v3_faults）、插件业务（v3_plugins/v3_gles/v3_video*）、任务与并发（v3_jobs/v3_routing）、协议/SDK/版本（v3_protocol/v3_sdk_dev/v3_versions/v3_update）、控制台与 UI（v3_console + 5 个 CDP 脚本）、运维（v3_cli/v3_migrate/v3_features/v3_replay/v3_ambient/v3_tools/v3_ai_news/v3_page_size）。
 - 新增 `tests/v3_versions.py`（14 项）：独立语义版本、epoch 重基、单插件 TUF 更新、运行中热替换、回滚，宿主 PID 不变。
 - 删除重复用例：`v3_plugins.py` 中的 9 项 `video_parse.*` 集成检查（自动取片、去重窗口、超限拒绝、手动取片、无效路由提示等）已由 `v3_video.py`（40 项）与 `v3_video_native.py`（6 项）用专用宿主更完整覆盖；`v3_plugins.py` 仍保留安装与其余 19 个插件 238 项检查。

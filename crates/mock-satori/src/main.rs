@@ -31,6 +31,7 @@ struct MockState {
     members: Mutex<Vec<Value>>,
     contacts: Mutex<Vec<Value>>,
     conversations: Mutex<Vec<Value>>,
+    forwards: Mutex<HashMap<String, Vec<Value>>>,
     sn: AtomicU64,
     out_seq: AtomicU64,
     clients: AtomicU64,
@@ -388,11 +389,34 @@ async fn v1_conversation_list(State(st): State<Arc<MockState>>) -> impl IntoResp
     Json(json!({"data": st.conversations.lock().unwrap().clone()}))
 }
 
+async fn mock_forwards(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let mut map = st.forwards.lock().unwrap();
+    if body.get("clear").and_then(Value::as_bool) == Some(true) {
+        map.clear();
+    }
+    let id = body.get("id").and_then(Value::as_str).or_else(|| body.get("message_id").and_then(Value::as_str)).unwrap_or("");
+    if !id.is_empty() {
+        let nodes = body.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+        map.insert(id.to_string(), nodes);
+    }
+    Json(json!({"ok": true}))
+}
+
+async fn v1_get_forward(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let id = body.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    let nodes = st.forwards.lock().unwrap().get(&id).cloned();
+    match nodes {
+        Some(data) => (StatusCode::OK, Json(json!({"data": data}))).into_response(),
+        None => (StatusCode::NOT_FOUND, Json(json!({"message": format!("forward not found: {id}")}))).into_response(),
+    }
+}
+
 async fn mock_reset(State(st): State<Arc<MockState>>) -> impl IntoResponse {
     st.outbox.lock().unwrap().clear();
     st.messages.lock().unwrap().clear();
     st.deleted.lock().unwrap().clear();
     st.kicked.lock().unwrap().clear();
+    st.forwards.lock().unwrap().clear();
     *st.fault.lock().unwrap() = FaultState::default();
     Json(json!({"ok": true}))
 }
@@ -433,6 +457,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         clients: AtomicU64::new(0),
         identified: AtomicU64::new(0),
         events: AtomicU64::new(0),
+        forwards: Mutex::new(HashMap::new()),
         tx,
         outbox: Mutex::new(Vec::new()),
         messages: Mutex::new(Vec::new()),
@@ -448,6 +473,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/guild.member.list", post(v1_guild_member_list))
         .route("/v1/internal/contact.search", post(v1_contact_search))
         .route("/v1/internal/conversation.list", post(v1_conversation_list))
+        .route("/v1/internal/get_forward", post(v1_get_forward))
+        .route("/mock/forwards", post(mock_forwards))
         .route("/mock/directory", post(mock_directory))
         .route("/v1/guild.member.kick", post(v1_guild_member_kick))
         .route("/v1/guild.member.mute", post(v1_guild_member_mute))

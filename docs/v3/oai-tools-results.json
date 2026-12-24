@@ -23,7 +23,7 @@
     {
       "name": "oai.tool_fetch_strips_script",
       "ok": true,
-      "detail": "{'tools': True, 'last_role': 'tool', 'last_content': '页面：测试页\\n网址：http://127.0.0.1:36397/page\\n字符 0..26 / 26\\n---\\n测试页 标题 PAGE-BODY 正文内容 & 说明', 'user': '读网页'}"
+      "detail": "{'tools': True, 'last_role': 'tool', 'last_content': '页面：测试页\\n网址：http://127.0.0.1:51633/page\\n字符 0..26 / 26\\n---\\n测试页 标题 PAGE-BODY 正文内容 & 说明', 'user': '读网页'}"
     },
     {
       "name": "oai.tool_max_uses_enforced",

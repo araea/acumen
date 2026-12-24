@@ -1,4 +1,4 @@
-//! 整页截图：通过 Chromium DevTools Protocol 量取文档高度、拉大视口并一次截取整页。
+//! 整页截图：通过 Chromium DevTools Protocol 量取文档高度，固定布局视口后用显式 clip 截取整页。
 //! 供 webshot 的整页截图/切片/压缩链路使用；普通卡片与短图仍走原有 CLI 截图路径。
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
@@ -8,6 +8,8 @@ use std::process::Stdio;
 use std::time::Duration;
 use tokio::net::TcpStream;
 
+pub const VERIFY_PAGE_PREFIX: &str = "verification_page:";
+
 pub struct FullPageShot {
     pub png: Vec<u8>,
     pub page_height: u32,
@@ -16,6 +18,16 @@ pub struct FullPageShot {
     pub truncated: bool,
     /// 页面里没有文字行盒/媒体外框覆盖的纵向空隙 [[top, bottom], ...]（CSS px）。
     pub gaps: Vec<(f64, f64)>,
+    pub landed_url: String,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct ViewOptions<'a> {
+    pub user_agent: Option<&'a str>,
+    pub mobile: bool,
+    pub wechat_rehydrate: bool,
+    /// 落点包含该路径（如微信验证页）时返回 VERIFY_PAGE_PREFIX 错误，不发布空白图。
+    pub verify_path: Option<&'a str>,
 }
 
 const PAGE_GAPS_JS: &str = r#"(() => {
@@ -48,6 +60,60 @@ const PAGE_GAPS_JS: &str = r#"(() => {
     if (bottom > end) end = bottom;
   }
   return gaps.slice(0, 20000);
+})()"#;
+
+/// 滚动一遍触发懒加载（不改变视口高度，避免 100vh 布局二次膨胀），等待图片完成解码但设上限。
+const SCROLL_LOAD_JS: &str = r#"(async () => {
+  try { document.documentElement.style.scrollBehavior = 'auto'; } catch (e) {}
+  const step = Math.max(600, Math.floor(window.innerHeight * 0.85));
+  const delay = (ms) => new Promise(r => setTimeout(r, ms));
+  let height = Math.max(document.body ? document.body.scrollHeight : 0, document.documentElement.scrollHeight || 0);
+  for (let y = 0; y < height && y < 60000; y += step) {
+    window.scrollTo(0, y);
+    await delay(60);
+    height = Math.max(height, document.documentElement.scrollHeight || 0);
+  }
+  window.scrollTo(0, 0);
+  await delay(40);
+  const pending = Array.from(document.images || []).filter(img => !img.complete);
+  if (pending.length > 0) {
+    await Promise.race([
+      Promise.all(pending.map(img => new Promise(res => { img.onload = res; img.onerror = res; }))),
+      delay(1200),
+    ]);
+  }
+  return true;
+})()"#;
+
+/// 微信文章正文图片常只写在 data-src / data-lazy-bgimg 上；补回并等解码（最多 5 秒）。
+const WECHAT_REHYDRATE_JS: &str = r#"(() => {
+  const blankSrc = (v) => !v || v.startsWith('data:');
+  const blankBg = (v) => {
+    if (!v) return true;
+    const m = v.match(/url\(["']?(.*?)["']?\)/);
+    return !m || m[1].startsWith('data:');
+  };
+  const pending = [];
+  for (const img of document.images) {
+    const dataSrc = img.getAttribute('data-src');
+    if (dataSrc && blankSrc(img.getAttribute('src'))) {
+      img.src = dataSrc;
+      pending.push(img);
+    }
+  }
+  for (const el of document.querySelectorAll('[data-lazy-bgimg]')) {
+    const url = el.getAttribute('data-lazy-bgimg');
+    if (url && blankBg(el.style.backgroundImage)) {
+      el.style.backgroundImage = 'url("' + url + '")';
+      const probe = new Image();
+      probe.src = url;
+      pending.push(probe);
+    }
+  }
+  if (pending.length === 0) return 0;
+  const decoded = Promise.all(pending.map(n => n.decode().catch(() => {})));
+  const cap = new Promise(r => setTimeout(r, 5000));
+  return Promise.race([decoded, cap]).then(() => pending.length);
 })()"#;
 
 struct Cdp {
@@ -115,7 +181,13 @@ fn free_port() -> Result<u16, String> {
     listener.local_addr().map(|a| a.port()).map_err(|e| format!("debug port addr: {e}"))
 }
 
-async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u32, max_height: u32, format: &str, quality: u8, measure_gaps: bool) -> Result<FullPageShot, String> {
+/// 页面内容高度（CSS px）：只看正文盒子，避开 documentElement.scrollHeight 至少等于视口的假高。
+const HEIGHT_EXPR: &str = "(function(){var b=document.body;if(!b)return 1;var r=b.getBoundingClientRect();var h=Math.max(b.scrollHeight||0,b.offsetHeight||0,r?r.height:0);var s=document.querySelector('.shot');if(s){var sr=s.getBoundingClientRect();h=Math.max(h,sr.bottom+(window.scrollY||0));}return Math.ceil(h)||1;})()";
+
+async fn run_cdp(
+    port: u16, target: &str, width: u32, scale: f64, min_height: u32, max_height: u32,
+    format: &str, quality: u8, measure_gaps: bool, view: &ViewOptions<'_>,
+) -> Result<FullPageShot, String> {
     // 等调试端口就绪并取页面 websocket 地址
     let mut ws_url: Option<String> = None;
     for _ in 0..120 {
@@ -134,14 +206,24 @@ async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u3
     }
     let ws_url = ws_url.ok_or_else(|| "chromium debug endpoint not ready".to_string())?;
     let mut cdp = Cdp::connect(&ws_url).await?;
+    if let Some(ua) = view.user_agent {
+        cdp.call("Emulation.setUserAgentOverride", json!({"userAgent": ua, "acceptLanguage": "zh-CN,zh;q=0.9"})).await?;
+    }
+    if view.mobile {
+        let _ = cdp.call("Emulation.setTouchEmulationEnabled", json!({"enabled": true, "maxTouchPoints": 1})).await;
+    }
+    // 布局视口固定为桌面常见 800px 高（微信文章按移动端视口）；不再在截图前把视口拉到整页高，
+    // 避免 100vh / 百分比高度元素随视口膨胀而在底部留下大片空白。
+    let layout_height = 800u32;
     cdp.call("Emulation.setDeviceMetricsOverride", json!({
-        "width": width, "height": min_height.max(600), "deviceScaleFactor": scale, "mobile": false
+        "width": width, "height": layout_height, "deviceScaleFactor": scale,
+        "mobile": view.mobile, "screenWidth": width, "screenHeight": layout_height,
     })).await?;
     let nav = cdp.call("Page.navigate", json!({"url": target})).await?;
     if let Some(error) = nav.get("errorText").and_then(Value::as_str).filter(|s| !s.is_empty()) {
         return Err(format!("navigate failed: {error}"));
     }
-    // 等文档加载完成，再等布局/懒加载内容稳定
+    // 等文档加载完成，再等布局/脚本稳定
     for _ in 0..160 {
         if let Ok(value) = cdp.evaluate("document.readyState").await {
             if value.as_str() == Some("complete") {
@@ -150,14 +232,30 @@ async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u3
         }
         tokio::time::sleep(Duration::from_millis(80)).await;
     }
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    // 整页高度按正文内容量，不计入浏览器视口留白；否则短卡片会被
-    // 初始视口 600px 撑高，图片底部出现一大排空白。
-    let height_expr = "(function(){var b=document.body;if(!b)return 600;var r=b.getBoundingClientRect();var h=Math.max(b.scrollHeight||0,b.offsetHeight||0,r?r.height:0);var s=document.querySelector('.shot');if(s){var sr=s.getBoundingClientRect();h=Math.max(h,sr.bottom+(window.scrollY||0));}return Math.ceil(h)||1;})()";
-    let mut page_height = cdp.evaluate(height_expr).await.ok().and_then(|v| v.as_f64()).unwrap_or(600.0).max(1.0).ceil() as u32;
-    // 懒加载图片可能撑高页面：再量一次取较大值
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    if let Ok(v) = cdp.evaluate(height_expr).await {
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let landed_url = cdp.evaluate("location.href").await.ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+    if let Some(marker) = view.verify_path {
+        if !marker.is_empty() && landed_url.contains(marker) {
+            return Err(format!("{VERIFY_PAGE_PREFIX}{landed_url}"));
+        }
+    }
+    if view.wechat_rehydrate {
+        let _ = cdp.evaluate(WECHAT_REHYDRATE_JS).await;
+    }
+    // 滚动触发懒加载，回到顶部后重新量高（懒加载图片补齐可能撑高正文）
+    let _ = cdp.evaluate(SCROLL_LOAD_JS).await;
+    if std::env::var_os("ACUMEN_CDP_DEBUG").is_some() {
+        for expr in [
+            "JSON.stringify({title:document.title,bodyScroll:document.body.scrollHeight,docScroll:document.documentElement.scrollHeight,bodyRect:document.body.getBoundingClientRect().height,innerWidth:innerWidth,innerHeight:innerHeight})",
+            "JSON.stringify(Array.from(document.images).slice(0,20).map(i=>({complete:i.complete,w:i.naturalWidth,h:i.naturalHeight,src:(i.currentSrc||i.src||'').slice(0,60)})))",
+            "(()=>{var e=document.querySelector('#js_content');if(!e)return 'no js_content';var cs=getComputedStyle(e);var r=e.getBoundingClientRect();return JSON.stringify({vis:cs.visibility,op:cs.opacity,disp:cs.display,h:r.height,top:r.top,sh:e.scrollHeight,text:(e.innerText||'').length});})()",
+        ] {
+            eprintln!("cdp debug: {:?}", cdp.evaluate(expr).await);
+        }
+    }
+    let mut page_height = cdp.evaluate(HEIGHT_EXPR).await.ok().and_then(|v| v.as_f64()).unwrap_or(600.0).max(1.0).ceil() as u32;
+    tokio::time::sleep(Duration::from_millis(180)).await;
+    if let Ok(v) = cdp.evaluate(HEIGHT_EXPR).await {
         if let Some(h) = v.as_f64() {
             page_height = page_height.max(h.ceil().max(1.0) as u32);
         }
@@ -167,10 +265,6 @@ async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u3
     let pixel_cap = (budget / (f64::from(width) * scale * scale)).floor().max(600.0) as u32;
     let capped = page_height.min(max_height).min(pixel_cap).max(min_height.min(max_height)).max(1);
     let truncated = page_height > capped;
-    cdp.call("Emulation.setDeviceMetricsOverride", json!({
-        "width": width, "height": capped, "deviceScaleFactor": scale, "mobile": false
-    })).await?;
-    tokio::time::sleep(Duration::from_millis(350)).await;
     let gaps = if measure_gaps {
         match cdp.evaluate(PAGE_GAPS_JS).await {
             Ok(value) => value.as_array().map(|rows| rows.iter().filter_map(|row| {
@@ -179,27 +273,42 @@ async fn run_cdp(port: u16, target: &str, width: u32, scale: f64, min_height: u3
             Err(_) => Vec::new(),
         }
     } else { Vec::new() };
-    let shot_params = if format == "jpeg" {
-        json!({"format": "jpeg", "quality": quality.clamp(30, 100), "fromSurface": true, "captureBeyondViewport": true})
-    } else {
-        json!({"format": "png", "fromSurface": true, "captureBeyondViewport": true})
-    };
+    // 不放大视口：以当前布局视口直接按 clip 截取目标高度，页面布局不会重排。
+    let mut shot_params = json!({
+        "format": if format == "jpeg" { "jpeg" } else { "png" },
+        "fromSurface": true,
+        "captureBeyondViewport": true,
+        "clip": { "x": 0, "y": 0, "width": width, "height": capped, "scale": 1 }
+    });
+    if format == "jpeg" {
+        shot_params["quality"] = json!(quality.clamp(30, 100));
+    }
     let shot = cdp.call("Page.captureScreenshot", shot_params).await?;
     let data = shot.get("data").and_then(Value::as_str).ok_or_else(|| "captureScreenshot no data".to_string())?;
     let png = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| format!("decode screenshot: {e}"))?;
-    Ok(FullPageShot { png, page_height, height: capped, width, truncated, gaps })
+    Ok(FullPageShot {
+        png,
+        page_height,
+        height: capped,
+        width,
+        truncated,
+        gaps,
+        landed_url,
+    })
 }
 
 pub async fn capture(
     html: Option<&str>, url: Option<&str>, width: u32, scale: f64,
     min_height: u32, max_height: u32, timeout: Duration, cache_dir: &Path,
 ) -> Result<FullPageShot, String> {
-    capture_formatted(html, url, width, scale, min_height, max_height, "png", 90, false, timeout, cache_dir).await
+    capture_formatted(html, url, width, scale, min_height, max_height, "png", 90, false, &ViewOptions::default(), timeout, cache_dir).await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn capture_formatted(
     html: Option<&str>, url: Option<&str>, width: u32, scale: f64,
-    min_height: u32, max_height: u32, format: &str, quality: u8, measure_gaps: bool, timeout: Duration, cache_dir: &Path,
+    min_height: u32, max_height: u32, format: &str, quality: u8, measure_gaps: bool,
+    view: &ViewOptions<'_>, timeout: Duration, cache_dir: &Path,
 ) -> Result<FullPageShot, String> {
     let small = width.clamp(200, 2000);
     let scale = scale.clamp(1.0, 4.0);
@@ -234,7 +343,7 @@ pub async fn capture_formatted(
     }
     let mut child = command.spawn().map_err(|e| format!("cannot run {bin}: {e}"))?;
     let pid = child.id().unwrap_or(0) as i32;
-    let result = tokio::time::timeout(timeout, run_cdp(port, &target, small, scale, min_height, max_height, format, quality, measure_gaps)).await;
+    let result = tokio::time::timeout(timeout, run_cdp(port, &target, small, scale, min_height, max_height, format, quality, measure_gaps, view)).await;
     #[cfg(unix)]
     if pid > 0 {
         unsafe { libc::kill(-pid, libc::SIGKILL); }
@@ -257,13 +366,17 @@ pub async fn capture_formatted(
 mod tests {
     use super::*;
 
-    /// 手动验短卡片不会按 600px 视口留下底部空白：
-    /// cargo test -p acumen-host short_page_height -- --ignored --nocapture
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("acumen-cdp-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// 手动验短卡片不会按视口留白：cargo test -p acumen-host cdp_shot -- --ignored --nocapture
     #[tokio::test]
     #[ignore]
     async fn short_page_height_matches_content_not_viewport() {
-        let dir = std::env::temp_dir().join(format!("acumen-cdp-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir("short");
         let html = "<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0}body{width:608px}.shot{padding:20px;background:#eee}.card{padding:20px;height:180px;background:#fff}</style></head><body><div class=.shot><div class=card>x</div></div></body></html>";
         let shot = capture(Some(html), None, 608, 1.0, 1, 20_000, Duration::from_secs(20), &dir)
             .await
@@ -271,5 +384,86 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(shot.height < 400, "expected content height, got {} (page {})", shot.height, shot.page_height);
         assert!(shot.page_height < 400, "measured page height {}", shot.page_height);
+    }
+
+    /// 手动验视口相关布局不会把整页底部撑出空白：
+    /// cargo test -p acumen-host cdp_shot -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn viewport_units_do_not_add_bottom_blank() {
+        let dir = temp_dir("vh");
+        // 100vh 首屏 + 固定高度正文：若截图前把视口拉到整页高，首屏会膨胀出成片空白。
+        let html = "<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0}.hero{height:100vh;background:#234}.body{height:1200px;background:#eee}</style></head><body><div class=hero></div><div class=body></div></body></html>";
+        let shot = capture(Some(html), None, 480, 1.0, 1, 10_000, Duration::from_secs(20), &dir)
+            .await
+            .expect("vh page captures");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(shot.page_height, 2000, "page height should be 800vh + 1200 body");
+        assert_eq!(shot.height, 2000, "captured height must not inflate with viewport reflow");
+        let img = image::load_from_memory(&shot.png).unwrap();
+        // 底部 100px 应当是正文浅灰背景，而不是空白/首屏深色。
+        let rgb = img.to_rgb8();
+        let px = rgb.get_pixel(10, rgb.height() - 20);
+        assert!(px[0] > 200 && px[1] > 200 && px[2] > 200, "bottom pixel unexpectedly dark: {px:?}");
+    }
+
+    /// 手动验真实微信文章：移动 UA 出正文长图；桌面 UA 命中验证页时返回 verification_page。
+    /// ACUMEN_TEST_WECHAT_URL="https://mp.weixin.qq.com/s?..." cargo test -p acumen-host cdp_shot -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn real_wechat_article_mobile_long_capture() {
+        let Ok(url) = std::env::var("ACUMEN_TEST_WECHAT_URL") else { return };
+        let dir = temp_dir("wechat");
+        let ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.42(0x18002a2f) NetType/WIFI Language/zh_CN";
+        let view = ViewOptions {
+            user_agent: Some(ua),
+            mobile: true,
+            wechat_rehydrate: true,
+            verify_path: Some("/mp/wappoc_appmsgcaptcha"),
+        };
+        let shot = capture_formatted(None, Some(&url), 480, 1.0, 1, 30000, "png", 90, true, &view, Duration::from_secs(60), &dir)
+            .await
+            .expect("wechat article captures");
+        println!("wechat shot: landed={} page_height={} height={} gaps={}", shot.landed_url, shot.page_height, shot.height, shot.gaps.len());
+        assert!(!shot.landed_url.contains("wappoc_appmsgcaptcha"), "landed {}", shot.landed_url);
+        assert!(shot.height >= 900, "article unexpectedly short: {}", shot.height);
+        if std::env::var_os("ACUMEN_CDP_DEBUG").is_some() {
+            let _ = std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".work-wechat.png"), &shot.png);
+        }
+        // 确认底部切片不是整片空白：统计最底部 200 行的非白像素比例。
+        let img = image::load_from_memory(&shot.png).expect("decode png");
+        let rgb = img.to_rgb8();
+        let mut non_white = 0usize;
+        let mut total = 0usize;
+        for y in rgb.height().saturating_sub(200)..rgb.height() {
+            for x in 0..rgb.width() {
+                let p = rgb.get_pixel(x, y);
+                total += 1;
+                if p[0] < 245 || p[1] < 245 || p[2] < 245 { non_white += 1; }
+            }
+        }
+        println!("wechat bottom non-white ratio: {:.4}", non_white as f64 / total as f64);
+        // 桌面 UA 应被送到验证页（证明跳过逻辑真的会触发）。
+        let desktop = ViewOptions { user_agent: None, mobile: false, wechat_rehydrate: false, verify_path: Some("/mp/wappoc_appmsgcaptcha") };
+        let denied = capture_formatted(None, Some(&url), 480, 1.0, 1, 30000, "png", 90, false, &desktop, Duration::from_secs(60), &dir).await;
+        println!("desktop result: {:?}", denied.as_ref().err().map(|e| e.chars().take(120).collect::<String>()));
+        assert!(denied.is_err() && denied.err().unwrap().starts_with(VERIFY_PAGE_PREFIX), "desktop should hit verification page");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 手动验缩小 min_height 不会强制抬高短页、2x 倍率输出像素正确：
+    /// cargo test -p acumen-host cdp_shot -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn scale_and_min_height_respect_content() {
+        let dir = temp_dir("scale");
+        let html = "<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0}div{height:300px;background:#cde}</style></head><body><div></div></body></html>";
+        let shot = capture(Some(html), None, 400, 2.0, 1, 10_000, Duration::from_secs(20), &dir)
+            .await
+            .expect("scale page captures");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(shot.height, 300, "logical height");
+        let img = image::load_from_memory(&shot.png).unwrap();
+        assert_eq!((img.width(), img.height()), (800, 600), "2x output pixels");
     }
 }

@@ -1,6 +1,13 @@
 # 知微 V3 Web 控制台、统一配置与日常运维
 
-更新：2026-12-24（3.4.2）。实现：`res/console-v2/`、`crates/host/src/console.rs`、`configapi.rs`、`configcli.rs`、`scripts/v3/{acumen,keeper.sh,shortcuts/}`。
+更新：2026-12-24（3.6.0）。实现：`res/console-v2/`、`crates/host/src/console.rs`、`configapi.rs`、`configcli.rs`、`scripts/v3/{acumen,keeper.sh,shortcuts/}`。
+
+3.6.0 设计整体升级：
+- **统一 SVG 图标系统**：index.html 内置隐藏 sprite（menu/search/help/refresh/moon/sun/grid/compass/update/clock/pulse/close/plug/gear/terminal/history/swap/archive/sparkle/chat），顶栏、五格导航、抽屉、弹层关闭、配图移除与主题切换全部改为 22px 1.8 描边 `currentColor` 图标，替代各端字体不一致的 Unicode 符号；主题按钮随深浅切换太阳/月亮图标并同步 aria-label/title。
+- **品牌标记对齐 PWA**：顶栏与抽屉改用与 `icon.svg` 同几何的「环抱一粒光」（r146 圆环 dasharray 697 220、暖金中心光点 `--zw-glimmer` 亮 #B07A16 / 暗 #E7B563），不再与桌面图标两套观感。
+- **动效与反馈**：去掉过冲回弹（`--m3-ease-expressive` 改标准 cubic-bezier(.2,0,0,1)）；页面入场 180ms 三项位移；卡片悬停只改表面/描边/阴影不再上下抖动；按压 scale .994 一步到位；折叠箭头改细描边 chevron 旋转。
+- **密度与顺手**：插件卡 padding 13→12/14，图标底 46→40，元信息/操作间距收紧；metric/hero/列表同步紧凑；输入框与搜索框统一 16px 防移动端聚焦缩放；所有可见按钮/筛选 chip/排序/分段/卡片操作统一 ≥44px 触控（ui_audit 触控断言标准由 40 提到 44）。
+- **面板/帮助卡/截图/打印一体**：帮助插件新增石墨原色 M3E 卡片图（总览/详情/指令索引/搜索高亮，640 宽 × image_scale，独立帮助卡样式表）；webshot 整页截图底部空白修复与公众号移动长截图；GLES 排序速查雾灯架颜色裁切修复。
 
 3.5.1 新增：石墨原色主题（中性冷灰表面 #F7F8F9/#101416 + 冷灰蓝主色 #3D5A6C/#A6C8DC，body 平铺无径向渐变、无 shimmer，更新页 hero 改安静表面卡）；已安装页分类筛选（manifest section：AI/消息/媒体/群管/订阅/系统/数据）+ 快捷筛选（配置错误/已停用/有面板/可更新）+ 排序，可获取与配置页共用筛选条与排序口径，已安装卡片直达配置或面板；PWA 图标集（icon.svg、192/512、maskable 192/512、apple-touch 180，石墨底「环抱一粒光」），manifest 名称「知微 Acumen」与主题色 #F7F8F9，HTML 深浅 theme-color/apple-touch；全部插件目录按当前平台/渠道/协议/min_host 收敛并按 (version_epoch, semver) 取每 id 最新，前端/CLI epoch-aware 比较。UI 审计 39/39、v3_console 108/108。
 
@@ -58,7 +65,7 @@
 
 ## 五、验收与证据
 
-- `tests/v3_console.py`：108/108（`docs/v3/console-results.json`；含 PWA 清单/图标、插件 epoch、图库 7 项、OAI 房间 6 项、`ui_stability.mjs` 13 项、`ui_receipts_e2e.mjs` 5 项、`ui_plugin_lifecycle.mjs` 10 项与对应证据 `console-ui-*.json`）——设置视图脱敏、非法设置拒绝且无备份、保存/自动备份/热加载/账号重连、备份脱敏与 diff、路径穿越拒绝、恢复与恢复前备份、插件嵌套密钥脱敏/占位保留/未知键/非法类型拒绝、日志与审计筛选、迁移状态/核验、诊断缓存清理；含 CDP `ui_audit` 39/39（`console-ui-audit.json`，新增石墨主题、更新页静默卡、三页筛选条与筛选联动）与交互 `ui_console_e2e.mjs` 11/11（`console-ui-e2e.json`：配置弹层保存未知键/撤销/恢复默认、设置保存与脏状态、备份差异与 UI 恢复、日志筛选、核验按钮、审计筛选），并生成深浅色截图 `docs/v3/screenshots/console-{config,settings,logs,backups,ambient,oai}-{light,dark}.png`。
+- `tests/v3_console.py`：108/108（`docs/v3/console-results.json`；含 PWA 清单/图标、插件 epoch、图库 7 项、OAI 房间 6 项、`ui_stability.mjs` 13 项、`ui_receipts_e2e.mjs` 5 项、`ui_plugin_lifecycle.mjs` 10 项与对应证据 `console-ui-*.json`）——设置视图脱敏、非法设置拒绝且无备份、保存/自动备份/热加载/账号重连、备份脱敏与 diff、路径穿越拒绝、恢复与恢复前备份、插件嵌套密钥脱敏/占位保留/未知键/非法类型拒绝、日志与审计筛选、迁移状态/核验、诊断缓存清理；含 CDP `ui_audit` 42/42（`console-ui-audit.json`，含石墨主题、更新页静默卡、三页筛选条与筛选联动、SVG 图标统一/16px 输入/44px 触控）与交互 `ui_console_e2e.mjs` 11/11（`console-ui-e2e.json`：配置弹层保存未知键/撤销/恢复默认、设置保存与脏状态、备份差异与 UI 恢复、日志筛选、核验按钮、审计筛选），并生成深浅色截图 `docs/v3/screenshots/console-{config,settings,logs,backups,ambient,oai}-{light,dark}.png`。
 - `tests/v3_cli.py`：44/44（`docs/v3/cli-results.json`）——隔离 runit 服务上启动提示、状态/别名、console path/open、日志脱敏、配置 set/show/get/validate/非法拒绝/备份/diff/restore、doctor/verify、wake、重启、runit 强杀后自愈、9 个快捷指令与无内嵌口令检查。
 - root 守护实测：`su -c 'sh /data/adb/service.d/acumen.sh status'` 在岗；`acumen status` 显示 `root 守护：在岗（runit=在 · 唤醒锁=有 · 省电白名单=有）`。
 

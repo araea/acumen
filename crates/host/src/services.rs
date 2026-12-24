@@ -73,6 +73,7 @@ pub async fn handle_plugin_request(
         "send_message" => crate::receipts::send_message(app, worker, params).await,
         "send_file" => crate::receipts::send_file(app, worker, params).await,
         "message_get" => message_get(app, worker, params).await,
+        "forward_read" => forward_read(app, worker, params).await,
         "recall_message" => recall_message(app, worker, params).await,
         "group_action" => group_action(app, worker, params).await,
         "history_query" => history_query(app, worker, params),
@@ -1037,11 +1038,24 @@ async fn screenshot_full_page(app: &Arc<App>, worker: &Arc<Worker>, params: &Val
     let cache_dir = data_dir.join("cache");
     std::fs::create_dir_all(&cache_dir).map_err(|e| ProtoError::new("io", format!("create cache: {e}")))?;
     let measure_gaps = params.get("gaps").and_then(Value::as_bool).unwrap_or(false);
+    let user_agent = params.get("user_agent").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
+    let view = crate::cdp_shot::ViewOptions {
+        user_agent,
+        mobile: params.get("mobile").and_then(Value::as_bool).unwrap_or(false),
+        wechat_rehydrate: params.get("wechat_rehydrate").and_then(Value::as_bool).unwrap_or(false),
+        verify_path: params.get("verify_path").and_then(Value::as_str).filter(|s| !s.trim().is_empty()),
+    };
     let shot = crate::cdp_shot::capture_formatted(
         if validated_url.is_some() { None } else { html }, validated_url.as_deref(),
-        width, scale, min_height, max_height, image_format, quality, measure_gaps, Duration::from_millis(timeout_ms), &cache_dir,
+        width, scale, min_height, max_height, image_format, quality, measure_gaps, &view, Duration::from_millis(timeout_ms), &cache_dir,
     ).await.map_err(|e| {
-        if e.contains("timed out") { ProtoError::new("screenshot_timeout", e) } else { ProtoError::new("screenshot_failed", e) }
+        if e.starts_with(crate::cdp_shot::VERIFY_PAGE_PREFIX) {
+            ProtoError::new("verification_page", e)
+        } else if e.contains("timed out") {
+            ProtoError::new("screenshot_timeout", e)
+        } else {
+            ProtoError::new("screenshot_failed", e)
+        }
     })?;
     let ext = if image_format == "jpeg" { "jpg" } else { "png" };
     let raw_rel = format!("cache/full-{}.{ext}", crate::util::random_hex(8));
@@ -1053,6 +1067,7 @@ async fn screenshot_full_page(app: &Arc<App>, worker: &Arc<Worker>, params: &Val
         "truncated": shot.truncated, "scale": scale, "format": image_format,
         "mime": if image_format == "jpeg" { "image/jpeg" } else { "image/png" },
         "gaps": shot.gaps.iter().map(|(top, bottom)| json!([top, bottom])).collect::<Vec<_>>(),
+        "landed_url": shot.landed_url,
     }))
 }
 
@@ -1201,6 +1216,74 @@ fn stats_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Va
         .map_err(|e| ProtoError::new("db", e))?;
     let by_hour: Vec<Value> = hour_rows.iter().map(|r| json!({"hour": r[0].as_str(), "count": r[1].as_i64()})).collect();
     Ok(json!({"since": since, "before": before, "total": total, "by_user": by_user, "by_day": by_day, "by_hour": by_hour}))
+}
+
+async fn forward_read(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {
+    require_perm(worker, "message_read")?;
+    let grant = require_grant(app, worker, &params)?;
+    let forward_id = params.get("id").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let message_id = params.get("message_id").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    if forward_id.is_empty() && message_id.is_empty() {
+        return Err(ProtoError::new("bad_params", "id or message_id required"));
+    }
+    let channel = params.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty())
+        .unwrap_or(&grant.channel_id).to_string();
+    if grant.topic != "init" && !grant.channel_id.is_empty() && channel != grant.channel_id
+        && !grant.allowed_targets.iter().any(|t| t == &channel) && !worker.manifest.requires_permission("broadcast")
+    {
+        return Err(ProtoError::new("cross_scope_denied", "forward lookup outside grant channel"));
+    }
+    let mut attempts: Vec<String> = Vec::new();
+    if !message_id.is_empty() {
+        attempts.push(format!("native:{message_id}"));
+    }
+    if !forward_id.is_empty() {
+        attempts.push(forward_id.clone());
+    }
+    let mut last_error = String::new();
+    let mut value: Option<Value> = None;
+    for id in attempts {
+        let mut body = json!({ "id": id });
+        if !channel.is_empty() && id.starts_with("native:") {
+            body["channel_id"] = json!(channel);
+        } else if !channel.is_empty() {
+            body["channel_id"] = json!(channel);
+        }
+        match app.satori.call_api(&grant.login_id, "internal/get_forward", body).await {
+            Ok(found) => { value = Some(found); break; }
+            Err(error) => last_error = error.message,
+        }
+    }
+    let Some(value) = value else {
+        return Err(ProtoError::new("action_failed", if last_error.is_empty() { "forward read failed".into() } else { last_error }));
+    };
+    let mut nodes = Vec::new();
+    for item in value.get("data").and_then(Value::as_array).into_iter().flatten() {
+        let raw_content = item.get("content").and_then(Value::as_str).unwrap_or("");
+        let (text, segments, reply_to) = crate::satori::parse_content(raw_content);
+        if text.is_empty() && !segments.as_array().is_some_and(|items| !items.is_empty()) {
+            continue;
+        }
+        let id = item.get("id").map(|v| match v {
+            Value::String(s) => s.clone(),
+            Value::Number(n) => n.to_string(),
+            _ => String::new(),
+        }).unwrap_or_default();
+        let user = item.get("user").cloned()
+            .or_else(|| item.get("author").cloned())
+            .unwrap_or(Value::Null);
+        let created = item.get("created_at").and_then(Value::as_i64)
+            .or_else(|| item.get("time").and_then(Value::as_i64)).unwrap_or(0);
+        nodes.push(json!({
+            "message_id": id,
+            "user": user,
+            "time": created,
+            "text": text,
+            "segments": segments,
+            "reply_to": reply_to,
+        }));
+    }
+    Ok(json!({ "ok": true, "nodes": nodes }))
 }
 
 async fn message_get(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {

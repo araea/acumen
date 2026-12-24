@@ -45,4 +45,4 @@ target/debug/acumen2 dev <功能>            # 隔离实例 + 热更 + 模拟 Sa
 
 ## 文档
 
-[进度与边界](docs/v3/PROGRESS.md) · [控制台](docs/v3/CONSOLE.md) · [GLES](docs/v3/GLES.md) · [AI 资讯](docs/v3/AI_NEWS.md) · [OAI](docs/v3/OAI.md) · [视频解析](docs/v3/VIDEO_PARSE.md) · [性能](docs/v3/PERFORMANCE.md) · [迁移](docs/v3/MIGRATION.md) · [发布](docs/v3/RELEASE.md) · [协议](docs/v3/PROTOCOL.md) · [SDK](docs/v3/SDK.md) · [测试](docs/v3/TESTS.md) · [变更记录](CHANGELOG.md)
+[进度与边界](docs/v3/PROGRESS.md) · [控制台](docs/v3/CONSOLE.md) · [GLES](docs/v3/GLES.md) · [AI 资讯](docs/v3/AI_NEWS.md) · [OAI](docs/v3/OAI.md) · [视频解析](docs/v3/VIDEO_PARSE.md) · [网页截图](docs/v3/WEBSHOT.md) · [帮助](docs/v3/HELP.md) · [性能](docs/v3/PERFORMANCE.md) · [迁移](docs/v3/MIGRATION.md) · [发布](docs/v3/RELEASE.md) · [协议](docs/v3/PROTOCOL.md) · [SDK](docs/v3/SDK.md) · [测试](docs/v3/TESTS.md) · [变更记录](CHANGELOG.md)
