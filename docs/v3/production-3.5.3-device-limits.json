@@ -1,5 +1,5 @@
 {
-  "verified_at": 1798078875,
+  "verified_at": 1798079172,
   "device": {
     "kernel_release": "6.12.69-android16-6-gb1d12d482d76-ab16966461-4k",
     "page_size_bytes": 4096,
@@ -41,6 +41,32 @@
     "real_16k_page_kernel": "Current device kernel is 4k; no 16KiB-page device or emulator available in this environment. Only ELF 16KiB load alignment is verified by doctor/pack manifests, not a 16KiB kernel runtime.",
     "screen_off_low_battery_soak": "Not run: would require turning off/locking the user's live phone and hours of low-power observation; read-only state only (battery 60%, Doze active, keeper wakelock/exempt on).",
     "full_reboot_long_run": "Not run: reboot requires explicit user confirmation per operating rule; no reboot was performed. Keeper/runit configured and currently healthy at uptime 2d7h.",
-    "physical_print_app_touch": "Not performed: device screen is sleep/Dozing; would require waking and operating the user's live phone (and could trigger real print workflow); no isolated device/emulator available."
+    "physical_print_app_touch": "Not performed: device screen is sleep/Dozing; would require waking and operating the user's live phone (and could trigger real print workflow); no isolated device/emulator available.",
+    "screen_off_low_battery_long_soak": "Only 120s screen-off at 59% battery observed; multi-hour low-battery soak and forced wake/reboot not performed."
+  },
+  "screen_off_observation": {
+    "started_at": 1798079026,
+    "ended_at": 1798079146,
+    "duration_seconds": 120,
+    "wakefulness": "Dozing throughout",
+    "battery": {
+      "level_start": 59,
+      "level_end": 59,
+      "status": 3,
+      "charging": false
+    },
+    "keeper": {
+      "ts": 1798079140,
+      "runit": 1,
+      "wakelock": 1,
+      "exempt": 1
+    },
+    "acumen": {
+      "host_pid": 14054,
+      "uptime_seconds": 551,
+      "satori_connections": "2/2 online (wechat + red)",
+      "worker_errors": []
+    },
+    "conclusion": "Short screen-off/Doze observation passed (2 minutes); not a multi-hour low-battery soak."
   }
 }

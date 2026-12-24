@@ -36,5 +36,13 @@
       "bug_found_and_fixed": "Before fix OAI video used root /video/generations (200 HTML SPA); fixed in oai 1.2.1 to use endpoint.base (/v1/video/generations), confirmed 403 JSON quota response.",
       "conclusion": "video submit path /v1/video/generations works; needs provider balance to verify output"
     }
+  },
+  "extra_model_quota_checks": {
+    "gpt-image-1-mini": "HTTP 503 model_not_found: 当前分组 [default] 下无可用渠道",
+    "flux-schnell": "HTTP 403 insufficient_user_quota: remaining 0.006320 < required 0.010000",
+    "gpt-image-1": "HTTP 403 insufficient_user_quota: remaining 0.006320 < required 0.060000",
+    "gemini-3.1-flash-image": "HTTP 403 insufficient_user_quota: remaining 0.006320 < required 0.100000",
+    "cheapest_found_required": 0.01,
+    "conclusion": "Even the cheapest available image model (flux-schnell) requires 0.010000, above remaining 0.006320; top-up required before real output can be generated."
   }
 }
