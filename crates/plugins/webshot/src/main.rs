@@ -19,6 +19,10 @@ const WECHAT_UA: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) 
 const WECHAT_VIEWPORT_WIDTH: u32 = 480;
 const WECHAT_CAPTCHA_PATH: &str = "/mp/wappoc_appmsgcaptcha";
 
+/// 今日头条移动版 SSR：桌面页返回反爬挑战壳，移动端 UA 才能读到标题/正文与懒加载图。
+const TOUTIAO_UA: &str = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+const TOUTIAO_VIEWPORT_WIDTH: u32 = 480;
+
 fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
@@ -114,11 +118,71 @@ async fn video_claims(ctx: &PluginContext, urls: &[String]) -> Option<Vec<bool>>
     Some((0..urls.len()).map(|i| claimed.get(i).copied().unwrap_or(false)).collect())
 }
 
+/// 视频作品页本身没有可读正文：B 站与今日头条无论 video_parse 是否订阅都不进入网页截图。
+fn always_video_page(url: &str) -> bool {
+    Url::parse(url).ok().and_then(|u| vlink::route(&u)).is_some_and(|route| {
+        matches!(route.platform, vlink::Platform::Bilibili | vlink::Platform::Toutiao)
+    })
+}
+
 fn claimed_by_video(idx: usize, url: &str, claims: &Option<Vec<bool>>) -> bool {
+    if always_video_page(url) {
+        return true;
+    }
     match claims {
         Some(list) => list.get(idx).copied().unwrap_or(false),
         None => Url::parse(url).ok().and_then(|u| vlink::route(&u)).is_some(),
     }
+}
+
+fn toutiao_mobile_url(url: &str) -> Option<String> {
+    let parsed = Url::parse(url).ok()?;
+    let host = parsed.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+    if host != "toutiao.com" && !host.ends_with(".toutiao.com") {
+        return None;
+    }
+    if always_video_page(url) {
+        return None;
+    }
+    let path = parsed.path();
+    if path.starts_with("/video/") || path.starts_with("/is/") {
+        return None;
+    }
+    let mut out = parsed;
+    out.set_scheme("https").ok()?;
+    out.set_host(Some("m.toutiao.com")).ok()?;
+    out.set_fragment(None);
+    Some(out.to_string())
+}
+
+/// 整页截图空白检测：全黑（头条视频页/暗色壳页）或全白（反爬壳页）视为无内容。
+fn blank_image_reason(image: &image::DynamicImage) -> Option<&'static str> {
+    if image.width() == 0 || image.height() == 0 {
+        return Some("空图片");
+    }
+    // 压成 64×64 缩略图：既能平均掉细文字/细线，也避免对 3 万像素长图做全量遍历。
+    let small = image.resize_exact(64, 64, image::imageops::FilterType::Triangle).to_rgb8();
+    let mut dark = 0usize;
+    let mut light = 0usize;
+    for pixel in small.pixels() {
+        if pixel[0] <= 24 && pixel[1] <= 24 && pixel[2] <= 24 {
+            dark += 1;
+        }
+        if pixel[0] >= 235 && pixel[1] >= 235 && pixel[2] >= 235 {
+            light += 1;
+        }
+    }
+    let total = (small.width() * small.height()) as usize;
+    if total == 0 {
+        return Some("空图片");
+    }
+    if dark * 100 >= total * 90 {
+        return Some("画面几乎全黑");
+    }
+    if light * 1000 >= total * 995 {
+        return Some("画面几乎全白");
+    }
+    None
 }
 
 fn prune_files(dir: &std::path::Path) {
@@ -220,6 +284,7 @@ struct ShotPart {
 enum CaptureOutcome {
     Sent(Vec<ShotPart>),
     SkippedVerification,
+    SkippedBlank(String),
 }
 
 fn should_fold(count: usize, fold_images: u64) -> bool {
@@ -301,7 +366,16 @@ fn is_verification_error(error: &str) -> bool {
 
 async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, idx: usize) -> Result<CaptureOutcome, String> {
     let wechat = is_wechat_article_url(url);
-    let width = if wechat { WECHAT_VIEWPORT_WIDTH } else { cfg_u64(cfg, "viewport_width", 1280).clamp(320, 1920) as u32 };
+    let toutiao_url = toutiao_mobile_url(url);
+    let toutiao = toutiao_url.is_some();
+    let target = toutiao_url.as_deref().unwrap_or(url);
+    let width = if wechat {
+        WECHAT_VIEWPORT_WIDTH
+    } else if toutiao {
+        TOUTIAO_VIEWPORT_WIDTH
+    } else {
+        cfg_u64(cfg, "viewport_width", 1280).clamp(320, 1920) as u32
+    };
     let max_h = cfg_u64(cfg, "max_height", 30000).clamp(600, 30000) as u32;
     let slice_h = cfg_u64(cfg, "slice_height", 1800).clamp(600, 12000) as u32;
     let scale = cfg.get("device_scale_factor").and_then(Value::as_f64).unwrap_or(1.0).clamp(1.0, 3.0);
@@ -312,11 +386,11 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
     let dir = data_dir.join("out/shot");
     let _ = std::fs::create_dir_all(&dir);
     prune_files(&dir);
-    if full_page || wechat {
+    if full_page || wechat || toutiao {
         let max_kb = cfg_u64(cfg, "max_image_kb", 2500).clamp(50, 20000);
         let quality = cfg_u64(cfg, "quality", 80).clamp(20, 100) as u8;
         let mut params = json!({
-            "url": url, "width": width, "min_height": 1,
+            "url": target, "width": width, "min_height": 1,
             "max_height": max_h, "scale": scale, "path": rel, "timeout_ms": timeout_secs * 1000,
             "full_page": true, "gaps": true,
         });
@@ -326,6 +400,10 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
             params["mobile"] = json!(true);
             params["wechat_rehydrate"] = json!(true);
             params["verify_path"] = json!(WECHAT_CAPTCHA_PATH);
+        } else if toutiao {
+            // 今日头条桌面页是反爬挑战壳；移动 UA 的 m.toutiao.com 才有完整 SSR 正文。
+            params["user_agent"] = json!(TOUTIAO_UA);
+            params["mobile"] = json!(true);
         }
         match ctx.call_timeout("screenshot", params, timeout_secs * 1000 + 12000).await {
             Ok(shot) if shot.get("ok").and_then(Value::as_bool) == Some(true) => {
@@ -337,6 +415,10 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
                 let raw_data = std::fs::read(&raw_path).map_err(|e| format!("读取整页截图失败：{e}"))?;
                 let _ = std::fs::remove_file(&raw_path);
                 let full = image::load_from_memory(&raw_data).map_err(|e| format!("解码整页截图失败：{e}"))?;
+                if let Some(reason) = blank_image_reason(&full) {
+                    ctx.log("info", &format!("webshot skipped blank capture for {url}: {reason}"));
+                    return Ok(CaptureOutcome::SkippedBlank(reason.to_string()));
+                }
                 let img_w = full.width();
                 let img_h = full.height();
                 let gaps: Vec<(f64, f64)> = shot.get("gaps").and_then(Value::as_array).map(|rows| rows.iter().filter_map(|row| {
@@ -363,7 +445,7 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
                     spans.push((0, img_h));
                 }
                 if shot.get("truncated").and_then(Value::as_bool) == Some(true) {
-                    ctx.log("info", &format!("webshot page truncated at max_height (page {}px) for {url}", shot.get("page_height").and_then(Value::as_u64).unwrap_or(0)));
+                    ctx.log("info", &format!("webshot page truncated at max_height (page {}px) for {target}", shot.get("page_height").and_then(Value::as_u64).unwrap_or(0)));
                 }
                 let total = spans.len();
                 let budget = max_kb as usize * 1024;
@@ -386,7 +468,7 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
                 return Ok(CaptureOutcome::Sent(parts));
             }
             Ok(_) => {
-                if wechat {
+                if wechat || toutiao {
                     return Err("截图服务未返回成功".into());
                 }
             }
@@ -399,14 +481,25 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
                 if wechat {
                     return Err(format!("微信文章截图失败：{msg}"));
                 }
+                if toutiao {
+                    return Err(format!("今日头条页面截图失败：{msg}"));
+                }
                 ctx.log("warn", &format!("webshot full_page failed, falling back to single viewport: {msg}"));
             }
         }
     }
     let height = max_h.min(slice_h);
-    let shot = ctx.screenshot_url(url, width, height, scale, &rel, timeout_secs * 1000).await.map_err(|e| e.to_string())?;
+    let shot = ctx.screenshot_url(target, width, height, scale, &rel, timeout_secs * 1000).await.map_err(|e| e.to_string())?;
     if shot.get("ok").and_then(Value::as_bool) != Some(true) {
         return Err("截图服务未返回成功".into());
+    }
+    let dest = data_dir.join(&rel);
+    if let Ok(image) = image::open(&dest) {
+        if let Some(reason) = blank_image_reason(&image) {
+            let _ = std::fs::remove_file(&dest);
+            ctx.log("info", &format!("webshot skipped blank capture for {url}: {reason}"));
+            return Ok(CaptureOutcome::SkippedBlank(reason.to_string()));
+        }
     }
     Ok(CaptureOutcome::Sent(vec![ShotPart { rel, name: "shot.png".into(), mime: "image/png".into() }]))
 }
@@ -501,6 +594,9 @@ impl Plugin for Webshot {
                     Ok(CaptureOutcome::SkippedVerification) => {
                         reply(ctx, "截图跳过：微信要求验证，未取得正文", quote).await;
                     }
+                    Ok(CaptureOutcome::SkippedBlank(reason)) => {
+                        reply(ctx, &format!("截图跳过：页面没有可显示内容（{reason}）"), quote).await;
+                    }
                     Err(error) => { reply(ctx, &format!("截图失败：{error}"), quote).await; }
                 }
             }
@@ -541,6 +637,7 @@ impl Plugin for Webshot {
             match capture_one(ctx, &cfg, url, stamp, idx).await {
                 Ok(CaptureOutcome::Sent(mut parts)) => { sent += 1; parts_all.append(&mut parts); }
                 Ok(CaptureOutcome::SkippedVerification) => {}
+                Ok(CaptureOutcome::SkippedBlank(reason)) => ctx.log("info", &format!("webshot auto skipped blank page for {url}: {reason}")),
                 Err(error) => ctx.log("warn", &format!("webshot auto failed {url}: {error}")),
             }
         }
@@ -618,6 +715,51 @@ mod tests {
         assert_eq!(urls, vec!["https://example.org/a?id=1"]);
         let bare = message_urls("b23.tv/6VRU27s", &json!([]));
         assert!(bare.is_empty(), "webshot only handles explicit http links: {bare:?}");
+    }
+
+    #[test]
+    fn toutiao_video_pages_are_never_screenshotted_but_articles_use_mobile_ssr() {
+        assert!(always_video_page("https://m.toutiao.com/is/PoD5aqbVYMc/"));
+        assert!(always_video_page("https://www.toutiao.com/video/7697204038022136364/"));
+        assert!(always_video_page("https://m.toutiao.com/i7697204038022136364/"));
+        assert!(!always_video_page("https://www.toutiao.com/article/7671187880156578306/"));
+        assert_eq!(
+            toutiao_mobile_url("https://www.toutiao.com/article/7671187880156578306/?wid=1").as_deref(),
+            Some("https://m.toutiao.com/article/7671187880156578306/?wid=1")
+        );
+        assert_eq!(toutiao_mobile_url("https://m.toutiao.com/w/1876628745217031/").as_deref(), Some("https://m.toutiao.com/w/1876628745217031/"));
+        assert!(toutiao_mobile_url("https://www.toutiao.com/video/7697204038022136364/").is_none());
+        assert!(toutiao_mobile_url("https://example.org/article/1").is_none());
+        let claims = Some(vec![false]);
+        assert!(claimed_by_video(0, "https://m.toutiao.com/is/PoD5aqbVYMc/", &claims));
+        assert!(claimed_by_video(0, "https://www.bilibili.com/video/BV1GJ411x7h7", &claims));
+        assert!(!claimed_by_video(0, "https://www.toutiao.com/article/7671187880156578306/", &claims));
+    }
+
+    #[test]
+    fn blank_capture_detection_catches_black_white_and_solid_but_keeps_content() {
+        let solid = |w: u32, h: u32, rgb: [u8; 3]| image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb(rgb)));
+        assert!(blank_image_reason(&solid(320, 200, [0, 0, 0])).is_some());
+        assert!(blank_image_reason(&solid(320, 200, [255, 255, 255])).is_some());
+        // 纯色但非黑非白的版面（如色块卡片页）不应被当作空白误杀。
+        assert!(blank_image_reason(&solid(320, 200, [30, 80, 120])).is_none());
+        // 全黑页面里 2% 的彩色条（头条视频页形状）仍判为空白。
+        let mut dark = solid(400, 400, [0, 0, 0]).to_rgb8();
+        for y in 0..8 {
+            for x in 0..400 {
+                dark.put_pixel(x, y, image::Rgb([255, 64, 58]));
+            }
+        }
+        assert!(blank_image_reason(&image::DynamicImage::ImageRgb8(dark)).is_some());
+        // 白底文章正文：有足够多的深色文字像素，不应误判。
+        let mut article = solid(480, 600, [255, 255, 255]).to_rgb8();
+        for y in (40..560).step_by(24) {
+            for x in 40..420 {
+                article.put_pixel(x, y, image::Rgb([20, 20, 20]));
+                article.put_pixel(x, y + 1, image::Rgb([20, 20, 20]));
+            }
+        }
+        assert!(blank_image_reason(&image::DynamicImage::ImageRgb8(article)).is_none());
     }
 }
 

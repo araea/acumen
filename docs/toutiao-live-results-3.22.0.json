@@ -1,0 +1,77 @@
+{
+  "version": "3.22.0",
+  "recorded_at": 1798239604,
+  "root_cause": {
+    "symptom": "今日头条视频分享短链在 webshot 1.1.3 中被截图成黑色/不可读图（历史产物为 1280x1 141B 黑条）",
+    "findings": [
+      "m.toutiao.com/is/<token> 302 到 m.toutiao.com/video/<id>/?...；移动 SSR 页面 body 背景 rgb(0,0,0)，主体是尚未播放的视频占位，整页 97.7% 近黑",
+      "桌面 UA 访问 www.toutiao.com/video/<id>/ 返回 72,914B 反爬挑战壳，不含 RENDER_DATA；移动 UA 的 m.toutiao.com 才有完整 SSR 数据",
+      "移动 SSR articleInfo 提供 title/videoDuration/playAuthTokenV2；base64 解码得到官方 VOD GetPlayInfo 签名 query，返回 360p/480p/720p/1080p MP4 主备镜像",
+      "文章/微头条页移动 UA 返回白底 SSR 正文；旧 webshot 桌面 UA 会落到反爬壳，因此统一走移动 UA + 480 宽 + m.toutiao.com"
+    ]
+  },
+  "solution": {
+    "video_links": "新增 Platform::Toutiao（m/www.toutiao.com/is 短链、/video/<id>、/i<id>、adshare 短链），归一为 www.toutiao.com/video/<id>/",
+    "video_parse": "新增 toutiao.rs 原生解析：移动 SSR RENDER_DATA 百分号解码 -> playAuthTokenV2 -> VOD GetPlayInfo -> 按 prefer_quality 选档（默认 720p，可降档）及主/备镜像回退；原生失败回退 yt-dlp Toutiao；文章/图集无凭证拒绝取片",
+    "webshot": "今日头条视频路由永不进入网页截图（即使 video_parse 未订阅）；文章/微头条/问答改写为 m.toutiao.com + 移动 UA + 480 宽 + 强制整页 CDP；整页空白检测自动跳过全黑/全白页，避免再发黑色/空白图",
+    "reference": "yt-dlp ToutiaoIE 与 ucmao/media-parser docs/parsers/toutiao.md"
+  },
+  "isolated_real_network": [
+    {
+      "url": "https://m.toutiao.com/is/PoD5aqbVYMc/",
+      "title": "明朝杀良冒功真的很普遍吗？",
+      "duration_s": 46,
+      "result": "720p 10.9 MiB delivered in 11.5s (production) and 1080p 19.7 MiB in 18.2s (isolated prefer_quality)",
+      "ok": true
+    },
+    {
+      "url": "https://m.toutiao.com/is/Nk_0Ed1sNbA/",
+      "title": "员工和工人有啥区别？听听北京鼓楼大爷怎么说",
+      "duration_s": 45,
+      "result": "720p 7.7 MiB delivered in 9.0s (production)",
+      "ok": true
+    }
+  ],
+  "production_qq_group_live": {
+    "group_id": "1126269891",
+    "video_parse": [
+      {
+        "input_message_id": "7797594881666383731",
+        "text": "【明朝杀良冒功真的很普遍吗？ - 今日头条】https://m.toutiao.com/is/PoD5aqbVYMc/",
+        "video_key": "toutiao:7697204038022136364",
+        "outbound_message_id": "7797594911539050899",
+        "quality": "720p",
+        "size_mib": 10.9,
+        "elapsed_ms": 11528
+      },
+      {
+        "input_message_id": "7797597067040248722",
+        "text": "【员工和工人有啥区别？听听北京鼓楼大爷怎么说 - 今日头条】https://m.toutiao.com/is/Nk_0Ed1sNbA/",
+        "video_key": "toutiao:7722835882630890018",
+        "outbound_message_id": "7797597093857516276",
+        "quality": "720p",
+        "size_mib": 7.7,
+        "elapsed_ms": 8989
+      }
+    ],
+    "webshot_article": {
+      "input_message_id": "7797595028196199772",
+      "url": "https://www.toutiao.com/article/7671187880156578306/",
+      "outbound_message_id": "7797595061936119053",
+      "output": "shot-1798239069527431505-0.png 480x1022 192916 bytes",
+      "slices": 1,
+      "blank": false
+    },
+    "old_black_artifacts": [
+      "shot-1798235814152917278-0.png 1280x1 141B",
+      "shot-1798233525613843516-0.png 1280x1 141B",
+      "shot-1798232543233372849-0.png 1280x1 141B"
+    ],
+    "note": "在用户授权的 QQ 测试群 1126269891 通过原生转发既有用户消息验证；未操作其它会话"
+  },
+  "tests": {
+    "video_py": "54/54",
+    "plugins_py": "304/304",
+    "cargo_workspace": "passed"
+  }
+}

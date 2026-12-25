@@ -1,6 +1,6 @@
 # 视频解析（video_parse）3.x 全量恢复
 
-更新：2026-12-24（3.7.0 / video_parse 1.1.1）。实现：`crates/plugins/video-parse/`、共享链接判据 `crates/video-links/`、宿主卡片链接事实与 `webshot` 交接、`crates/plugins/webshot/`、`crates/plugins/song/`。
+更新：2026-12-26（3.22.0 / video_parse 1.2.0）。实现：`crates/plugins/video-parse/`、共享链接判据 `crates/video-links/`、宿主卡片链接事实与 `webshot` 交接、`crates/plugins/webshot/`、`crates/plugins/song/`。
 
 ## 1.x 行为 → 3.x 对应与验收
 
@@ -20,6 +20,14 @@
 | 配置 v1 全量键与生产兼容 | manifest：`max_size_mb` 1–2048（默认 80）、`allow_fake_ip_dns`、cookie 为 secret、send 三档、间隔 ≤600、时长 ≤86400；实际放弃/上传按宿主 64 MiB 单文件上限裁剪并在说明写明 | `video.py` 生产配置 21 平台+80MB 校验通过且 feature enabled；manifest/单测 |
 | 隐私与清理 | 临时 job 目录 0700 且完成后删除；错误截断并去 URL 查询；Cookie 不进日志/yt-dlp 参数；宿主日志脱敏 | `video.py` 日志无 cookie/secret/CDN 文件名、job 目录为空；`console.py` 日志脱敏 |
 
+## 3.22.0 增量：今日头条原生解析
+
+- **平台与路由（crates/video-links）**：新增 `Platform::Toutiao`（`toutiao` / 头条 / 今日头条），`m/www.toutiao.com/is/<token>`、`adshare.toutiao.com/s/<token>` 短链、`/video/<id>`、移动 `/i<id>` 归一为 `www.toutiao.com/video/<id>/`；文章 `/article/<id>` 不进入视频路由。短链展开带 1h/512 条单飞缓存。
+- **原生解析（crates/plugins/video-parse/src/toutiao.rs）**：移动 UA 请求落地页 → 解析 `<script id="RENDER_DATA">`（百分号解码）→ `articleInfo.title/videoDuration/playAuthTokenV2`（文章/图集无凭证直接拒绝）；Base64 解出 `GetPlayInfoToken` 官方签名 query → `vod.bytedanceapi.com` `GetPlayInfo` → `Result.Data.PlayInfoList` 的 360p/480p/720p/1080p MP4 `MainPlayUrl`/`BackupPlayUrl` 作为独立镜像候选；按 `prefer_quality` 过滤目标档位（≤360/480/720/1080，默认 64→720p）、从高到低尝试，主镜像失败切备镜像，超体积继续降档；单测覆盖 RENDER_DATA 解码、VOD 排序/双镜像与画质上限。
+- **回退与协同**：原生失败自动回退 `yt-dlp --use-extractors Toutiao`（规范化 `www.toutiao.com/video/<id>/`）；webshot 通过共享路由把头条视频页永久排除在网页截图之外，今日头条文章改走移动 SSR 长截图并带全黑/全白空白检测（见 `docs/WEBSHOT.md`）。
+- **测试**：`crates/video-links` 7 项、`video_parse` 18 项单测；`tests/video.py` 54/54（头条短链 302→移动 SSR→VOD 主镜像 404 切备镜像；无数据页回退 yt-dlp `Toutiao`；webshot 不截头条视频、手动截图交回）；`tests/plugins.py` 304/304；真实网络两个样本短链与生产 QQ 群实测记录 `docs/toutiao-live-results-3.22.0.json`。
+- **本地 mock 环境变量**：新增 `ACUMEN_TOUTIAO_BASE`（短链/落地页基址）、`ACUMEN_TOUTIAO_VOD_BASE`（VOD 调度接口基址）；生产默认不设置，使用真实官方域名。
+
 ## 3.6.0 增量：QQ 小程序/分享卡全场景与统一链接判据
 
 - **根因链**：satori-qq 的卡片是 `<satori-qq:json data="{&quot;...&quot;}"/>`。旧宿主 `xml_attrs` 不做 XML 实体反转义，JSON 解析失败后兜底只换 `\/` 与 `&amp;`，URL 正则又把 `&quot;` 吞进链接，且预览图 URL 排在 `qqdocurl` 之前——结果取不到视频链接。转发卡 `<message forward id="..."/>` 与根标签同名，也被解析器当成根节点丢掉。
@@ -37,6 +45,6 @@
 
 - 宿主 `send_file` 单文件 64 MiB 上限，因此 `max_size_mb>64` 的实际成品上限为 64 MiB（生产 80 → 按 64 裁剪）；如需更大文件需扩展宿主分片上传与回执语义。
 - 点歌同步 service_call 受宿主单次调用超时上限 180 秒约束，服务内预算夹 150 秒；超长下载应走普通群链接（job 最长 30 分钟）。
-- 真实 B 站/抖音/快手外部接口仍可能 412/风控/要求登录；本地验收用 mock 站点 + 真实 ffmpeg/ffprobe 与 fake yt-dlp 验证逻辑，未宣称真实外部站点成功取片。
-- 为本地 mock 提供的环境变量：`ACUMEN2_BILI_API_BASE`、`ACUMEN2_BILI_SHORT_BASE`、`ACUMEN2_DOUYIN_BASE`、`ACUMEN2_KUAISHOU_BASE`、`ACUMEN2_YTDLP_BIN`、`ACUMEN2_FFMPEG_BIN`、`ACUMEN2_FFPROBE_BIN`，生产默认不设置。
-- 测试证据：`docs/video-results.json` 40/40（`tests/video.py`）、`video-native-results.json` 6/6、video-parse 单测 12 项、video-links 单测 5 项、`plugins.py` 247/247。
+- 真实 B 站/抖音/快手外部接口仍可能 412/风控/要求登录；本地验收用 mock 站点 + 真实 ffmpeg/ffprobe 与 fake yt-dlp 验证逻辑。今日头条已用真实公开链接实测成功（两样本 720p 生产取片 + 文章长截图，见 `docs/toutiao-live-results-3.22.0.json`）。
+- 为本地 mock 提供的环境变量：`ACUMEN2_BILI_API_BASE`、`ACUMEN2_BILI_SHORT_BASE`、`ACUMEN2_DOUYIN_BASE`、`ACUMEN2_KUAISHOU_BASE`、`ACUMEN2_TOUTIAO_BASE`、`ACUMEN2_TOUTIAO_VOD_BASE`、`ACUMEN2_YTDLP_BIN`、`ACUMEN2_FFMPEG_BIN`、`ACUMEN2_FFPROBE_BIN`，生产默认不设置。
+- 测试证据：`docs/video-results.json` 54/54（`tests/video.py`）、`video-native-results.json` 6/6、video-parse 单测 18 项、video-links 单测 7 项、`plugins.py` 304/304。

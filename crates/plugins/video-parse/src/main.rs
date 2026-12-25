@@ -10,6 +10,7 @@ mod egress;
 mod extract;
 mod kuaishou;
 mod state;
+mod toutiao;
 mod tls;
 mod ytdlp;
 
@@ -287,6 +288,7 @@ fn canonical_landing(platform: Platform, url: &Url) -> Option<Url> {
         Platform::Bilibili => "www.bilibili.com",
         Platform::Douyin => "www.douyin.com",
         Platform::Kuaishou => "www.kuaishou.com",
+        Platform::Toutiao => "www.toutiao.com",
         _ => return Some(url.clone()),
     };
     let mut out = Url::parse(&format!("https://{host}")).ok()?;
@@ -306,6 +308,7 @@ async fn resolve(network: egress::Network, candidate: Candidate) -> AnyResult<Re
         let ua = match platform {
             Platform::Kuaishou => kuaishou::UA,
             Platform::Douyin => douyin::UA,
+            Platform::Toutiao => toutiao::UA,
             _ => bilibili::UA,
         };
         let original = url.clone();
@@ -313,6 +316,7 @@ async fn resolve(network: egress::Network, candidate: Candidate) -> AnyResult<Re
             Platform::Bilibili => env_base("ACUMEN_BILI_SHORT_BASE"),
             Platform::Douyin => env_base("ACUMEN_DOUYIN_BASE"),
             Platform::Kuaishou => env_base("ACUMEN_KUAISHOU_BASE"),
+            Platform::Toutiao => env_base("ACUMEN_TOUTIAO_BASE"),
             _ => None,
         };
         let fetch_url = base.as_deref().and_then(|b| override_origin(&original, b)).unwrap_or_else(|| original.clone());
@@ -327,7 +331,7 @@ async fn resolve(network: egress::Network, candidate: Candidate) -> AnyResult<Re
                 (landing, None)
             } else {
                 match platform {
-                    Platform::Douyin | Platform::Kuaishou => {
+                    Platform::Douyin | Platform::Kuaishou | Platform::Toutiao => {
                         let response = egress::page(network, &fetch_url, ua, API_TIMEOUT).await?;
                         let landing = response.url().clone();
                         (landing, Some(response))
@@ -444,6 +448,7 @@ async fn fetch(
         },
         Platform::Douyin => Some(douyin::parse(network, &url, page).await),
         Platform::Kuaishou => Some(kuaishou::parse(network, &url, page).await),
+        Platform::Toutiao => Some(toutiao::parse(network, &url, page, config.prefer_quality).await),
         _ => None,
     };
     if let Some(source) = native {
@@ -468,6 +473,10 @@ async fn fetch(
             Err(error) if platform == Platform::Douyin => {
                 ctx.log("debug", &format!("抖音原生取片失败，尝试 yt-dlp：{}", short_message(&format!("{error:#}"))));
                 url = Url::parse(&format!("https://www.douyin.com/video/{id}"))?;
+            }
+            Err(error) if platform == Platform::Toutiao => {
+                ctx.log("debug", &format!("今日头条原生取片失败，尝试 yt-dlp：{}", short_message(&format!("{error:#}"))));
+                url = Url::parse(&format!("https://www.toutiao.com/video/{id}/"))?;
             }
             Err(error) => return Err(error),
         }
@@ -1218,6 +1227,11 @@ mod tests {
         assert!(cfg.claims("https://b23.tv/6VRU27s"));
         assert!(cfg.claims("https://v.douyin.com/abc/"));
         assert!(!cfg.claims("https://example.org/"));
+        let mut tt = cfg.clone();
+        tt.platforms.push("toutiao".into());
+        assert!(tt.claims("https://m.toutiao.com/is/PoD5aqbVYMc/"));
+        assert!(tt.claims("https://www.toutiao.com/video/7697204038022136364/"));
+        assert!(!tt.claims("https://www.toutiao.com/article/7671187880156578306/"));
         let mut off = cfg.clone();
         off.enabled = false;
         assert!(!off.claims("https://www.bilibili.com/video/BV1GJ411x7h7"));

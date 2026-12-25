@@ -1,4 +1,4 @@
-# 网页截图（webshot 1.1.3）与整页截图引擎
+# 网页截图（webshot 1.2.1）与整页截图引擎
 
 更新：2026-12-26。实现：`crates/plugins/webshot/`、`crates/host/src/cdp_shot.rs`、`crates/video-links/`。
 
@@ -16,14 +16,20 @@
 - 落点命中验证页时 cdp_shot 返回 `verification_page:<url>`，webshot 记 info 日志并跳过，不发空白图；手动截图会回复跳过原因；微信文章强制走整页 CDP 链路，不受 `full_page=false` 影响。
 - 实测：真实公众号文章在隔离实例自动触发（`docs/wechat-shot-real.json`）：480 宽、1379 高、1 张图、0 warn；桌面 UA 真实请求命中 `/mp/wappoc_appmsgcaptcha` 并被识别（`cdp_shot` ignored 测试）。
 
+## 今日头条链接（1.2.x）
+
+- 视频短链/作品页（`m/www.toutiao.com/is/<token>`、`/video/<id>`、`/i<id>`、`adshare`）走共享 `video-links` 的 `toutiao` 路由：`webshot` 无论 `video_parse` 是否订阅都不截视频页，自动消息安静跳过、手动「截图」回复交回视频解析；视频由 `video_parse 1.2.0` 原生解析字节 VOD 直链。
+- 今日头条文章（`/article/<id>`）、微头条（`/w/<id>`）、问答等非视频页自动改写为 `https://m.toutiao.com/...`，使用移动 UA（Android Chrome）+ 480 宽布局 + 强制整页 CDP，读取移动 SSR 白底正文；不再用桌面 UA 撞 `www.toutiao.com` 的反爬挑战壳。
+- 整页空白检测：截图解码后压 64×64 缩略图，近黑（像素 ≤24 占比 ≥90%）或近白（像素 ≥235 占比 ≥99.5%）判为空白并跳过（`CaptureOutcome::SkippedBlank`），写 info 日志；无文字内容的纯色非黑白色块页不误杀。手动截图回复「截图跳过：页面没有可显示内容（原因）」。根部解决头条视频页 body `rgb(0,0,0)`、视频占位 97.7% 近黑导致的黑色/1px 条图问题。
+
 ## 链接准入与去重
 
 - 文本提取、卡片提取统一走 `acumen-video-links`（`extract_http_urls` / `segment_urls` / `canonical_url_key`）；`m.q.qq.com` 小程序壳页与转发卡片跳过。
-- 视频站让路改为 `video_parse.claims` 结果：claims=true 才跳过；服务不可用时按本地路由兜底。卡片内普通网页链接可自动截图；同链接去重剥离 `share_source/share_medium/bbid/ts/utm_*` 等跟踪参数并排序。
+- 视频站让路改为 `video_parse.claims` 结果：claims=true 才跳过；服务不可用时按本地路由兜底；B 站与今日头条视频页无条件永远不截。卡片内普通网页链接可自动截图；同链接去重剥离 `share_source/share_medium/bbid/ts/utm_*` 等跟踪参数并排序。
 - `is_official` 覆盖 `openim*`、`wechat*`、`gh_*` 与 QQ 官方机器人号段（2854/3889 开头 10 位数字）。
 
 ## 验收
 
-- `crates/host` cdp_shot ignored 测试 5 项：短页内容高度、100vh 首屏 + 1200 正文精确 2000 无空白、fixed 底栏隐藏与 sticky 保留、2x 倍率像素（800×600）、真实微信文章（移动 UA 成功 / 桌面 UA 验证页）；`crates/plugins/webshot` 单测 5 项。
-- `tests/plugins.py` 251/251：短页 480×202、整页 3 片 3520、100vh 页精确 1900 两片、短页 480×180 单片、普通卡片截图、转发跳过、视频站交回。
-- `tests/video.py`：B 站链接与小程序卡不截图、普通文本截图回归。
+- `crates/host` cdp_shot ignored 测试 5 项：短页内容高度、100vh 首屏 + 1200 正文精确 2000 无空白、fixed 底栏隐藏与 sticky 保留、2x 倍率像素（800×600）、真实微信文章（移动 UA 成功 / 桌面 UA 验证页）；`crates/plugins/webshot` 单测 8 项（含头条分层路由/永不截图与空白检测）。
+- `tests/plugins.py` 304/304：短页 480×202、整页 3 片 3520、100vh 页精确 1900 两片、短页 480×180 单片、全黑页 `webshot.blank_black_page_skipped`、普通卡片截图、转发跳过、视频站交回。
+- `tests/video.py` 54/54：B 站/今日头条视频链接与小程序卡不截图、头条手动截图交回、普通文本截图回归；真实头条文章 480×1022 可读长图见 `docs/toutiao-live-results-3.22.0.json`。

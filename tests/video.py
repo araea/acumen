@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """video_parse 全量恢复端到端：生产配置兼容、B 站原生/番剧/分 P/短链/镜像/画质选流、
 抖音/快手原生、yt-dlp 沙箱与回退、卡片隐藏链接、webshot 交接、去重/发送模式/隐私。"""
-import json, os, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
+import base64, json, os, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -163,6 +163,22 @@ class MockHandler(BaseHTTPRequestHandler):
             self._send(302, b"", headers={"location": "/video/BV1BARE00001"}); return
         if path in ("/abc", "/abc/"):
             self._send(302, b"", headers={"location": "/video/123456789"}); return
+        if path in ("/is/toutiao1", "/is/toutiao1/"):
+            self._send(302, b"", headers={"location": "/video/7697204038022136364/"}); return
+        if path in ("/video/7697204038022136364", "/video/7697204038022136364/"):
+            token_raw = json.dumps({"GetPlayInfoToken": "Action=GetPlayInfo&Version=2019-03-15&video_id=vtt1", "Version": "v1"})
+            token = base64.b64encode(token_raw.encode()).decode()
+            root = {"articleInfo": {"gid": "7697204038022136364", "title": "今日头条视频", "videoDuration": 46, "playAuthTokenV2": token}}
+            encoded = urllib.parse.quote(json.dumps(root, ensure_ascii=False), safe="")
+            self._send(200, f'<html><head><script id="RENDER_DATA" type="application/json">{encoded}</script></head><body><div class="video-page-container"></div></body></html>', "text/html"); return
+        if path in ("/video/7697204038022136366", "/video/7697204038022136366/"):
+            self._send(200, "<html><body>今日头条无数据页</body></html>", "text/html"); return
+        if path == "/" and q.get("Action") == "GetPlayInfo":
+            base = f"http://127.0.0.1:{PORT}"
+            self._send(200, {"Result": {"Data": {"PlayInfoList": [
+                {"Definition": "480p", "Height": 480, "Bitrate": 900, "Format": "mp4", "MainPlayUrl": base + "/tt480.mp4", "BackupPlayUrl": ""},
+                {"Definition": "720p", "Height": 720, "Bitrate": 1900, "Format": "mp4", "MainPlayUrl": base + "/tt-missing.mp4", "BackupPlayUrl": base + "/tt720.mp4"},
+            ]}}}); return
         if path in ("/video/123456789", "/video/987654321"):
             if path.endswith("123456789"):
                 router = {"loaderData": {"page": {"videoInfoRes": {"item_list": [{"desc": "抖音短视频", "duration": 1000,
@@ -187,6 +203,8 @@ class MockHandler(BaseHTTPRequestHandler):
         if path == "/dy.mp4":
             self._send(200, MEDIA["real"], "video/mp4"); return
         if path == "/ks.mp4":
+            self._send(200, MEDIA["real"], "video/mp4"); return
+        if path == "/tt720.mp4":
             self._send(200, MEDIA["real"], "video/mp4"); return
         self._send(404, {"error": "not found", "path": path})
 
@@ -260,7 +278,7 @@ def main():
         subprocess.run([str(BIN / "acumen"), "pack", "--manifest", str(mf), "--binary", str(BIN / binary), "--out", str(pkg)], cwd=ROOT, check=True, capture_output=True)
         subprocess.run([str(BIN / "acumen"), "install", str(pkg), "--root", str(root)], cwd=ROOT, check=True, capture_output=True)
 
-    platforms = ["bilibili", "douyin", "kuaishou", "xiaohongshu", "weibo", "xigua", "acfun", "youtube", "tiktok", "instagram", "twitter", "facebook", "vimeo", "dailymotion", "reddit", "bluesky", "twitch", "niconico", "streamable", "loom", "snapchat"]
+    platforms = ["bilibili", "douyin", "kuaishou", "toutiao", "xiaohongshu", "weibo", "xigua", "acfun", "youtube", "tiktok", "instagram", "twitter", "facebook", "vimeo", "dailymotion", "reddit", "bluesky", "twitch", "niconico", "streamable", "loom", "snapchat"]
     cfg_toml = f"""command_prefix = ["!"]
 
 [[bots]]
@@ -304,6 +322,8 @@ enabled = false
         "ACUMEN_BILI_SHORT_BASE": f"http://127.0.0.1:{PORT}",
         "ACUMEN_DOUYIN_BASE": f"http://127.0.0.1:{PORT}",
         "ACUMEN_KUAISHOU_BASE": f"http://127.0.0.1:{PORT}",
+        "ACUMEN_TOUTIAO_BASE": f"http://127.0.0.1:{PORT}",
+        "ACUMEN_TOUTIAO_VOD_BASE": f"http://127.0.0.1:{PORT}",
         "ACUMEN_YTDLP_BIN": str(ytdlp),
     })
     host = subprocess.Popen([str(BIN / "acumen"), "serve", "--root", str(root)], cwd=ROOT, env=host_env, stdout=f, stderr=subprocess.STDOUT)
@@ -409,6 +429,18 @@ enabled = false
         send_event("g-ks", "https://www.kuaishou.com/short-video/3xabc", "u8", "ks-1")
         ok("kuaishou.native_delivers", bool(wait_outbox("g-ks", "快手视频.mp4")), outbox("g-ks"))
 
+        # 7b. 今日头条：短链 → 移动端 SSR RENDER_DATA → VOD GetPlayInfo（主镜像 404 时切备镜像）；失败回退 yt-dlp
+        send_event("g-tt", "看这个 https://m.toutiao.com/is/toutiao1/", "u7", "tt-1")
+        ok("toutiao.short_native_delivers", bool(wait_outbox("g-tt", "今日头条视频.mp4")), outbox("g-tt"))
+        ok("toutiao.native_ssr_and_vod", STATE["hits"].get("/is/toutiao1", 0) + STATE["hits"].get("/is/toutiao1/", 0) >= 1 and STATE["hits"].get("/video/7697204038022136364", 0) + STATE["hits"].get("/video/7697204038022136364/", 0) >= 1 and STATE["hits"].get("/", 0) >= 1 and STATE["hits"].get("/tt720.mp4", 0) >= 1, {k: v for k, v in STATE["hits"].items() if "toutiao" in k or "tt" in k or k == "/"})
+        time.sleep(0.6)
+        tt_imgs = [x for x in outbox("g-tt") if "<img" in x.get("content", "")]
+        ok("toutiao.video_not_screenshotted", not tt_imgs, tt_imgs)
+        send_event("g-tt2", "https://www.toutiao.com/video/7697204038022136366/", "u7", "tt-2")
+        m = wait_outbox("g-tt2", "测试视频.mp4")
+        recs = [json.loads(l) for l in ytdlp_log.read_text(encoding="utf-8").splitlines()] if ytdlp_log.exists() else []
+        ok("toutiao.fallback_ytdlp", bool(m) and any("toutiao.com/video/7697204038022136366" in " ".join(r["argv"]) and "Toutiao" in r["argv"] for r in recs), recs[-1:] if recs else [])
+
         # 8. 通用平台 yt-dlp（YouTube）
         send_event("g-yt", "https://youtu.be/dQw4w9WgXcQ", "u9", "yt-1")
         ok("ytdlp.youtube_delivers", bool(wait_outbox("g-yt", "测试视频.mp4")), outbox("g-yt"))
@@ -513,6 +545,11 @@ enabled = false
 
         # 16. 手动取片不受 platforms 限制
         set_video_cfg({"max_size_mb": 80, "platforms": ["bilibili"]})
+        send_event("g-tt-man", "!截图 https://m.toutiao.com/is/PoD5aqbVYMc/", "man1", "tt-man-1")
+        ok("webshot.manual_toutiao_video_hands_off", bool(wait_until(lambda: any("视频站链接由视频解析插件接" in x.get("content", "") for x in outbox("g-tt-man")), 10)), outbox("g-tt-man"))
+        send_event("g-tt-skip", "看看 https://www.toutiao.com/video/7697204038022136364/", "man1", "tt-skip-1")
+        time.sleep(1.0)
+        ok("webshot.toutiao_video_never_black_screenshotted", not outbox("g-tt-skip"), outbox("g-tt-skip"))
         send_event("g-manual", "!取片 https://youtu.be/abcdefghijk", "man1", "man-1")
         ok("manual.command_bypasses_platforms", bool(wait_outbox("g-manual", "测试视频.mp4")), outbox("g-manual"))
         send_event("g-manual-bad", "!取片 https://example.com/no", "man1", "man-bad")

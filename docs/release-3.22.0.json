@@ -1,0 +1,99 @@
+{
+  "version": "3.22.0",
+  "recorded_at": 1798239604,
+  "host": "3.22.0",
+  "console": "3.22.0",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins_changed": {
+    "webshot": "1.2.1",
+    "video_parse": "1.2.0"
+  },
+  "plugins_unchanged_other": 26,
+  "upstream_reference": "yt-dlp ToutiaoIE + ucmao/media-parser docs/parsers/toutiao.md (mobile RENDER_DATA playAuthTokenV2 -> ByteDance VOD GetPlayInfo)",
+  "tuf": {
+    "timestamp_version": 36,
+    "targets_version": 36,
+    "snapshot_version": 36,
+    "timestamp_sha256": "3e095e919ddb9848765beb2ef500b5ffdb1b15e7b43eb8c934c9ce6f5a309502",
+    "targets_sha256": "d17c03b923540aa4c442950ccbd2b028082a02ae7490e8f05db599338541cbe8",
+    "snapshot_sha256": "5095e288aa618c1fbabb61c209b2d5ff9768eb5aca96f1a34c3f4b4d3b5393be",
+    "targets_total": 367,
+    "published_files": 44,
+    "sequence": [
+      "v35: webshot 1.2.0 + video_parse 1.2.0 + console/3.22.0 + core/3.22.0 (40 files uploaded, 443 skipped vs v34)",
+      "v36: webshot 1.2.1 (4 files: target + 36.targets/36.snapshot/timestamp, 482 skipped vs v35)"
+    ]
+  },
+  "host_binary": {
+    "sha256": "61ff070958cb1c7b2cd9c0cbb910ec2d5145a1d36a17a346eb1448c63116660a",
+    "size": 29244936
+  },
+  "console_bundle": {
+    "sha256": "259490367bf9e63dc3175354790b0279fac959ea580c56756ad094c9aaa83487",
+    "files": 30,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "version": "3.22.0"
+  },
+  "core": {
+    "sha256": "81276e6534bac80ba872a03b295c4380804623d543e5532c941812269d56f575",
+    "size": 12001158,
+    "filename": "acumen-3.22.0-android-aarch64.gz",
+    "source_sha256": "61ff070958cb1c7b2cd9c0cbb910ec2d5145a1d36a17a346eb1448c63116660a"
+  },
+  "artifacts": {
+    "acumen-3.22.0-android-aarch64.gz": {
+      "size": 11984342,
+      "sha256": "915b10cb0139f6103f003ee7069ee6342c3c446d7d00f4c69db77a695984519c"
+    },
+    "acumen-v3-3.22.0-offline.tar.gz": {
+      "size": 62235356,
+      "sha256": "9df85d0aeb8eb88bb57920baf70a64ebf60fbcc3b7f55ebfd380e5a50e81c83f"
+    },
+    "acumen-v3-3.22.0-repo.tar.gz": {
+      "size": 49866836,
+      "sha256": "bdedcd14abc165df3fc8f5f250a2409bf2339eb59c69e881eb32e65afeaed138"
+    },
+    "acumen-sdk-3.8.0.tar.gz": {
+      "size": 24033,
+      "sha256": "e75023aacf29f8b877ccaca882ba18b372c88ed9b3f730293da0a62154842437"
+    }
+  },
+  "changed_packages": {
+    "webshot": {
+      "version": "1.2.1",
+      "size": 6883085,
+      "sha256": "65499914e8454fd90b20d40a437a8ea81f80b4060aac7e8c9917e9eddf83be99",
+      "filename": "webshot-1.2.1-e1-android-aarch64-termux.apkg",
+      "superseded": "1.2.0 (sha256 8d8c8231c06d0c9dac36c3a7c21198e285f38d9ee31485efe04c8f6fa5676f07) was a v35 target; v36 replaces it with 1.2.1 after removing the solid-color blank heuristic that could skip legitimate solid-color pages."
+    },
+    "video_parse": {
+      "version": "1.2.0",
+      "size": 12290243,
+      "sha256": "a9225c06ea932ee90b3b5b756d8c5442b64c7055af516fdd9f018b72c263d767",
+      "filename": "video_parse-1.2.0-e1-android-aarch64-termux.apkg"
+    }
+  },
+  "tests": {
+    "cargo_test_workspace": "passed (video-links 7, video-parse 18, webshot 8, host/welcome/lurker all passed)",
+    "video_py": "54/54 (docs/video-results.json, includes Toutiao short/long native + VOD mirror + yt-dlp fallback + webshot handoff)",
+    "plugins_py": "304/304 (includes webshot.blank_black_page_skipped and all existing webshot/video regressions)",
+    "video_native_py": "6/6 (docs/video-native-results.json)",
+    "versions_py": "14/14",
+    "prod_ui_readonly": "30/30 (docs/prod-ui-results-3.22.0.json)",
+    "live_toutiao": "2/2 production QQ sample links delivered 720p; Toutiao article long screenshot 480x1022 readable (docs/toutiao-live-results-3.22.0.json)"
+  },
+  "evidence": [
+    "docs/release-3.22.0.json",
+    "docs/production-3.22.0.json",
+    "docs/toutiao-live-results-3.22.0.json",
+    "docs/video-results.json",
+    "docs/video-native-results.json",
+    "docs/prod-ui-results-3.22.0.json",
+    "docs/WEBSHOT.md",
+    "docs/VIDEO_PARSE.md",
+    "docs/release-meta.json"
+  ],
+  "commit": null,
+  "github_release": null
+}

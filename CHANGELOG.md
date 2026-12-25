@@ -1,3 +1,14 @@
+## 3.22.0
+
+**今日头条视频原生解析与网页截图分层治理（宿主/控制台 3.22.0；video_parse 1.2.0、webshot 1.2.1；TUF v36）。**
+
+- **根因**：`m.toutiao.com/is/<token>` 会 302 到 `m.toutiao.com/video/<id>/?...` 的移动视频页，页面 body 是 `rgb(0,0,0)` 黑底、主体为尚未播放的视频占位，整页截图约 97.7% 近黑；桌面 UA 访问 `www.toutiao.com/video/<id>/` 又只会拿到 72KB 反爬挑战壳（不含 RENDER_DATA），旧 webshot 1.1.3 实际只落出 1280×1 / 141B 的黑色条图。
+- **video_parse 1.2.0**：共享 `video-links` 新增 `toutiao` 平台与路由（`m/www.toutiao.com/is` 短链、`/video/<id>`、`/i<id>`、`adshare` 短链），统一归一 `www.toutiao.com/video/<id>/`；新增 `toutiao.rs` 原生解析：移动 SSR `RENDER_DATA` 百分号解码 → `articleInfo.playAuthTokenV2` → Base64 解出官方 `GetPlayInfo` 签名请求 → 直连 `vod.bytedanceapi.com` 取 360p/480p/720p/1080p MP4 主备镜像，按 `prefer_quality` 选档（默认 720p，主镜像 404 自动切备镜像，超体积自动降档）；文章/图集/微头条无视频凭证拒绝取片；原生失败自动回退 `yt-dlp` 的 `Toutiao` extractor。参考开源实现：yt-dlp `ToutiaoIE` 与 `ucmao/media-parser` 的今日头条逆向文档。
+- **webshot 1.2.1**：今日头条视频短链/作品页与 B 站一样永不进入网页截图（即使 video_parse 未订阅），手动截图直接提示交回视频解析；今日头条文章/微头条/问答等网页自动改写为 `m.toutiao.com` + 移动 UA + 480 宽 + 强制整页 CDP，读到白底 SSR 正文而非反爬壳；新增整页截图空白检测（缩略图采样，近全黑 ≥90% 或近全白 ≥99.5% 自动跳过并记日志，纯色非黑白色块页不误杀），任何站点都不再发送黑色/空白图。
+- **验证**：`cargo test --locked --offline --workspace` 全过（video-links 7、video-parse 18、webshot 8 项）；`tests/video.py` 54/54（头条短链原生、VOD 主镜像 404 切备镜像、原生失败回退 yt-dlp、webshot 永不截头条视频、手动截图交接）；`tests/plugins.py` 304/304（新增全黑页自动跳过 `webshot.blank_black_page_skipped`）；`tests/video_native.py` 6/6、`tests/versions.py` 14/14；生产只读 UI 30/30（`docs/prod-ui-results-3.22.0.json`）。
+- **真实链路实测**：两个用户提供的今日头条样本短链在隔离实例与生产 QQ 测试群 1126269891 均取片成功——`明朝杀良冒功真的很普遍吗？` 720p 10.9 MiB / 11.5s、`员工和工人有啥区别？听听北京鼓楼大爷怎么说` 720p 7.7 MiB / 9.0s；同群实测今日头条文章链接由 webshot 1.2.x 移动版式截成 480×1022 / 192,916B 可读长图（旧版为 1280×1 黑色条图）。证据 `docs/toutiao-live-results-3.22.0.json`。
+- **发布与生产**：宿主/控制台 3.22.0；`video_parse` 1.2.0、`webshot` 1.2.1；TUF v35→v36（367 历史目标，增量上传 44 文件）；生产 `~/dev/acumen3` 从 3.21.0 升级（PID 16355，28 包/20 启用，双 Satori online+events_live，`worker_errors=[]`，doctor/config validate ok，未决回执 0，`update check` 收敛 TUF v36）；阿里云发布 `console/3.22.0`、`core/3.22.0`、webshot 1.2.1、video_parse 1.2.0 并 HTTPS 哈希校验通过；GitHub Release v3.22.0。详见 `docs/release-3.22.0.json`、`docs/production-3.22.0.json`、`docs/RELEASE.md`、`docs/WEBSHOT.md`、`docs/VIDEO_PARSE.md`。
+
 ## 3.21.0
 
 **首页右滑抽屉与菜单方向统一、实时日志分轨「消息与事件 / 系统日志」、系统日志增量缓存 140×（宿主/控制台 3.21.0；28 个插件包、proto 3.7.0、sdk 3.8.0 与 TUF v34 不变）。**

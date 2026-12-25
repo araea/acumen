@@ -1,5 +1,15 @@
 # 知微 Acumen 进展
 
+## 3.22.0（2026-12-26）今日头条视频原生解析与截图黑图根治
+
+- 宿主/控制台 3.22.0；`video_parse` 1.2.0、`webshot` 1.2.1；proto 3.7.0 / sdk 3.8.0；TUF v36（367 历史目标、28 可见包，增量上传 44 文件）。
+- 根因：头条视频短链落到移动端黑底视频占位页（整页 97.7% 近黑），桌面 UA 访问 `www.toutiao.com` 又是 72KB 反爬挑战壳；旧 webshot 实际只产出 1280×1 / 141B 黑色条图。
+- `acumen-video-links` 新增 `toutiao` 平台路由（`m/www.toutiao.com/is`、`/video/<id>`、`/i<id>`、`adshare`）；`video_parse` 新增 `toutiao.rs`：移动 SSR `RENDER_DATA` → `playAuthTokenV2` → 官方 VOD `GetPlayInfo`（360p/480p/720p/1080p 主备镜像，`prefer_quality` 选档默认 720p、主镜像失败切备镜像、超体积降档），文章/图集拒绝，失败回退 yt-dlp `Toutiao`；参考 yt-dlp `ToutiaoIE` 与 `ucmao/media-parser`。
+- `webshot`：今日头条视频路由永不进入网页截图（即使 video_parse 未订阅，手动截图交回视频解析）；文章/微头条/问答改写 `m.toutiao.com` + 移动 UA + 480 宽 + 强制整页 CDP 读取白底 SSR 正文；整页空白检测跳过全黑/全白图（纯色非黑白色块页不误杀），旧 1280×1 黑条不再发送。
+- 验收：`cargo test --locked --offline --workspace` 全过（video-links 7、video-parse 18、webshot 8 项）；`tests/video.py` 54/54、`tests/plugins.py` 304/304、`tests/video_native.py` 6/6、`tests/versions.py` 14/14；生产只读 UI 30/30（`docs/prod-ui-results-3.22.0.json`）。
+- 真实链路：两个头条样本短链在隔离实例与生产 QQ 测试群 1126269891 均取片成功（720p 10.9 MiB/11.5s、720p 7.7 MiB/9.0s）；头条文章实测 480×1022/192,916B 可读长图。证据 `docs/toutiao-live-results-3.22.0.json`。
+- 发布与生产：生产 `~/dev/acumen3` 备份 `~/dev/backups/acumen3-pre-3.22.0-20261226-064732` 后升级 3.22.0（PID 16355，28 包/20 启用，webshot 1.2.1、video_parse 1.2.0，双 Satori online+events_live，`worker_errors=[]`，doctor/config validate ok，回执 unresolved 0，TUF v36 无待更新）；阿里云发布 console/3.22.0、core/3.22.0、webshot 1.2.1、video_parse 1.2.0 并 HTTPS 校验；GitHub Release v3.22.0。记录见 `docs/release-3.22.0.json`、`docs/production-3.22.0.json`。
+
 ## 3.21.0（2026-12-26）首页右滑抽屉与日志分轨、系统日志缓存 140×
 
 - 宿主/控制台 3.21.0；28 个插件包、proto 3.7.0、sdk 3.8.0 不变；TUF 保持线上 v34（仅新增 console/3.21.0 与 core/3.21.0 及 latest）。

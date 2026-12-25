@@ -137,6 +137,10 @@ class SiteHandler(BaseHTTPRequestHandler):
             html = '<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0}#box{height:180px;background:#e8eefc}</style></head><body><div id="box"></div></body></html>'
             self._send(200, html, "text/html; charset=utf-8")
             return
+        if path == "/page-black":
+            html = '<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0;background:#000;color:#111}#bar{height:18px;background:#fff}</style></head><body><div id="bar"></div></body></html>'
+            self._send(200, html, "text/html; charset=utf-8")
+            return
         if path == "/page-noise":
             stripes = "".join(f'<span style="display:inline-block;width:16px;height:16px;background:hsl({(i*47)%360},72%,{40+(i%5)*8}%)"></span>' for i in range(240))
             text = "".join(f'<p style="margin:2px;font-size:15px;color:#{((i*131)%0xffffff):06x}">第 {i} 行：截图压缩降质测试 abcdefghijklmnopqrstuvwxyz 0123456789</p>' for i in range(48))
@@ -1189,6 +1193,11 @@ def main():
         new_short = sorted(set(shot_dir.glob("shot-*")) - before_short) if shot_dir.exists() else []
         dims_short = [png_size(f) for f in new_short]
         base.ok("webshot.short_page_no_blank", bool(ok_short) and len(new_short) == 1 and dims_short == [(480, 180)], dims_short)
+        before_black = set(shot_dir.glob("shot-*")) if shot_dir.exists() else set()
+        base.send_event(mock_port, "g-web-black", f"!截图 {site}/page-black", user="u1", message_id="web-black-1")
+        ok_black = base.wait_until(lambda: any("截图跳过：页面没有可显示内容" in m.get("content", "") for m in base.outbox_items(mock_port, "g-web-black")), 30)
+        new_black = sorted(set(shot_dir.glob("shot-*")) - before_black) if shot_dir.exists() else []
+        base.ok("webshot.blank_black_page_skipped", bool(ok_black) and not new_black and not any("<img" in m.get("content", "") for m in base.outbox_items(mock_port, "g-web-black")), (base.outbox_texts(mock_port, "g-web-black"), [f.name for f in new_black]))
         # 普通网页分享卡（XML 实体转义）自动截图；预览图不顶上；合并转发卡片跳过
         card_web = f'<satori-qq:json data="{{&quot;app&quot;:&quot;com.tencent.tuwen.lua&quot;,&quot;meta&quot;:{{&quot;news&quot;:{{&quot;preview&quot;:&quot;https://img.example/preview.png&quot;,&quot;jumpUrl&quot;:&quot;{site}/page?card=1&quot;,&quot;title&quot;:&quot;普通网页卡&quot;}}}}}}"/>'
         base.send_event(mock_port, "g-web-card", "", content=card_web, user="u1", message_id="web-card-1")

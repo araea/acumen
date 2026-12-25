@@ -7,7 +7,7 @@ use url::Url;
 pub enum Platform {
     Bilibili, Douyin, Kuaishou, Xiaohongshu, Weibo, Xigua, Acfun,
     Youtube, Tiktok, Instagram, Twitter, Facebook, Vimeo, Dailymotion,
-    Reddit, Bluesky, Twitch, Niconico, Streamable, Loom, Snapchat,
+    Reddit, Bluesky, Twitch, Niconico, Streamable, Loom, Snapchat, Toutiao,
 }
 
 macro_rules! platforms {
@@ -41,6 +41,7 @@ platforms! {
     Xiaohongshu, "xiaohongshu", "小红书", "XiaoHongShu", "xhs", "小红书";
     Weibo, "weibo", "微博", "Weibo,WeiboVideo", "微博";
     Xigua, "xigua", "西瓜视频", "Ixigua", "ixigua", "西瓜视频";
+    Toutiao, "toutiao", "今日头条", "Toutiao", "头条", "今日头条";
     Acfun, "acfun", "AcFun", "AcFunVideo", "a站";
     Youtube, "youtube", "YouTube", "youtube", "yt";
     Tiktok, "tiktok", "TikTok", "TikTok";
@@ -238,6 +239,24 @@ pub fn route(url: &Url) -> Option<Route> {
     if let Some(video) = reference(url) {
         return Route::new(Bilibili, &video.route_key());
     }
+    if on("toutiao.com") {
+        if let ["is", token] = path {
+            return Route::short(Toutiao, token);
+        }
+        if let ["video", id] = path {
+            return Route::new(Toutiao, id);
+        }
+        if let [token] = path {
+            if let Some(id) = token.strip_prefix('i').filter(|rest| number(rest)) {
+                return Route::new(Toutiao, id);
+            }
+        }
+    }
+    if host == "adshare.toutiao.com" {
+        if let Some(token) = path.last() {
+            return Route::short(Toutiao, token);
+        }
+    }
     let short = match host {
         "v.douyin.com" | "jx.douyin.com" => Some(Douyin),
         "v.kuaishou.com" | "v.kuaishou.cn" => Some(Kuaishou),
@@ -343,6 +362,10 @@ pub fn normalize(platform: Platform, id: &str, url: &mut Url) -> bool {
         Platform::Weibo if id.contains(':') => ("weibo.com", format!("/tv/show/{id}")),
         Platform::Weibo => ("m.weibo.cn", format!("/detail/{id}")),
         Platform::Xigua => ("www.ixigua.com", format!("/{id}/")),
+        Platform::Toutiao => {
+            url.set_query(None);
+            ("www.toutiao.com", format!("/video/{id}/"))
+        },
         Platform::Acfun => ("www.acfun.cn", format!("/v/{id}")),
         Platform::Tiktok if !url.path().starts_with("/@") => ("www.tiktok.com", format!("/embed/{id}")),
         Platform::Facebook if !url.path().trim_start_matches('/').starts_with("reel/") => {
@@ -947,6 +970,9 @@ mod tests {
         let mut url = Url::parse("https://b23.tv/ep323085").unwrap();
         assert!(normalize(Platform::Bilibili, "ep323085", &mut url));
         assert_eq!(url.as_str(), "https://www.bilibili.com/bangumi/play/ep323085");
+        let mut url = Url::parse("https://m.toutiao.com/is/PoD5aqbVYMc/").unwrap();
+        assert!(normalize(Platform::Toutiao, "7697204038022136364", &mut url));
+        assert_eq!(url.as_str(), "https://www.toutiao.com/video/7697204038022136364/");
     }
 
     #[test]
@@ -961,6 +987,11 @@ mod tests {
             ("https://www.xiaohongshu.com/explore/64a1b2c3d4", Platform::Xiaohongshu, Some("64a1b2c3d4")),
             ("https://m.weibo.cn/detail/123456", Platform::Weibo, Some("123456")),
             ("https://www.ixigua.com/12345/", Platform::Xigua, Some("12345")),
+            ("https://m.toutiao.com/is/PoD5aqbVYMc/", Platform::Toutiao, None),
+            ("https://www.toutiao.com/video/7697204038022136364/", Platform::Toutiao, Some("7697204038022136364")),
+            ("https://m.toutiao.com/video/7697204038022136364/", Platform::Toutiao, Some("7697204038022136364")),
+            ("https://m.toutiao.com/i7697204038022136364/", Platform::Toutiao, Some("7697204038022136364")),
+            ("https://adshare.toutiao.com/s/abc123", Platform::Toutiao, None),
             ("https://www.acfun.cn/v/ac123_2", Platform::Acfun, Some("ac123_2")),
             ("https://youtu.be/dQw4w9WgXcQ?t=1", Platform::Youtube, Some("dQw4w9WgXcQ")),
             ("https://m.youtube.com/shorts/dQw4w9WgXcQ", Platform::Youtube, Some("dQw4w9WgXcQ")),
@@ -987,6 +1018,7 @@ mod tests {
         }
         for raw in [
             "https://www.bilibili.com/", "https://www.youtube.com/", "https://x.com/abc",
+            "https://www.toutiao.com/", "https://www.toutiao.com/article/7671187880156578306/",
             "https://space.bilibili.com/123", "https://example.org/", "http://127.0.0.1:80/x",
         ] {
             assert!(route(&Url::parse(raw).unwrap()).is_none(), "{raw}");

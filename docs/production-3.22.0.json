@@ -1,0 +1,113 @@
+{
+  "version": "3.22.0",
+  "recorded_at": 1798239604,
+  "upgraded_from": "3.21.0",
+  "host": "3.22.0",
+  "console_version": "3.22.0",
+  "host_pid": 16355,
+  "host_sha256": "61ff070958cb1c7b2cd9c0cbb910ec2d5145a1d36a17a346eb1448c63116660a",
+  "plugins": {
+    "webshot": "1.2.1",
+    "video_parse": "1.2.0",
+    "webshot_generation": 231,
+    "video_parse_generation": 230
+  },
+  "packages": 28,
+  "enabled_features": 20,
+  "generation": 231,
+  "satori": [
+    {
+      "platform": "wechat",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true,
+      "name": "nawyjx"
+    },
+    {
+      "platform": "red",
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true,
+      "name": "3373167460"
+    }
+  ],
+  "worker_errors": [],
+  "doctor_ok": true,
+  "config_validate": true,
+  "receipts": {
+    "failed": 8,
+    "failed_dismissed": 29,
+    "unresolved": 0
+  },
+  "startup_warn_error_lines": 0,
+  "console_bundle": {
+    "version": "3.22.0",
+    "files": 30,
+    "sha256": "259490367bf9e63dc3175354790b0279fac959ea580c56756ad094c9aaa83487"
+  },
+  "video_parse_platforms_include_toutiao": true,
+  "update_check": {
+    "console": "3.22.0",
+    "core": "3.22.0",
+    "core_gz_sha256": "81276e6534bac80ba872a03b295c4380804623d543e5532c941812269d56f575",
+    "core_gz_size": 12001158,
+    "tuf_timestamp_version": 36,
+    "tuf_targets_version": 36,
+    "tuf_snapshot_version": 36,
+    "timestamp_sha256": "3e095e919ddb9848765beb2ef500b5ffdb1b15e7b43eb8c934c9ce6f5a309502",
+    "updates": []
+  },
+  "live_tests": {
+    "qq_test_group": "1126269891",
+    "video_sample_1": {
+      "url": "https://m.toutiao.com/is/PoD5aqbVYMc/",
+      "video_key": "toutiao:7697204038022136364",
+      "quality": "720p",
+      "size_mib": 10.9,
+      "elapsed_ms": 11528,
+      "inbound_message_id": "7797594881666383731",
+      "outbound_message_id": "7797594911539050899"
+    },
+    "video_sample_2": {
+      "url": "https://m.toutiao.com/is/Nk_0Ed1sNbA/",
+      "video_key": "toutiao:7722835882630890018",
+      "quality": "720p",
+      "size_mib": 7.7,
+      "elapsed_ms": 8989,
+      "inbound_message_id": "7797597067040248722",
+      "outbound_message_id": "7797597093857516276"
+    },
+    "article_screenshot": {
+      "url": "https://www.toutiao.com/article/7671187880156578306/",
+      "inbound_message_id": "7797595028196199772",
+      "outbound_message_id": "7797595061936119053",
+      "output": "shot.png 480x1022 192916 bytes readable mobile SSR"
+    },
+    "evidence": "docs/toutiao-live-results-3.22.0.json"
+  },
+  "prod_readonly_ui_probe": "30/30 (docs/prod-ui-results-3.22.0.json)",
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.22.0-20261226-064732",
+  "rollback": "restore backup bin/config/resources/run/state/trust/migration and data/plugins/{webshot,video_parse}; bin/acumen.prev is 3.21.0, console/3.21.0 preserved; or acumen rollback webshot/video_parse",
+  "cloud": {
+    "base": "https://120.26.241.127/bot-updates/acumen-v3",
+    "console_latest": "3.22.0",
+    "core_latest": "3.22.0",
+    "tuf_version": 36,
+    "files_uploaded": 44,
+    "https_verified": [
+      "console/latest.json",
+      "core/latest.json",
+      "console/3.22.0/bundle.json",
+      "core/3.22.0/core.json",
+      "core/3.22.0/acumen-3.22.0-android-aarch64.gz",
+      "metadata/timestamp.json",
+      "metadata/36.targets.json",
+      "metadata/36.snapshot.json",
+      "targets/webshot-1.2.1",
+      "targets/video_parse-1.2.0"
+    ],
+    "note": "ssh bot 为发布通道，阿里云只承载 TUF/控制台/核心分发仓库与 Caddy HTTPS，不部署 bot 进程"
+  },
+  "commit": null,
+  "github_release": null
+}

@@ -1,4 +1,4 @@
-# 测试与验收（3.21.0）
+# 测试与验收（3.22.0）
 
 回归由 `scripts/run_suite.py` 并行调度：每个脚本独立临时目录与随机端口；改 Rust 后先 `cargo build --locked --workspace`。默认 `ACUMEN_SKIP_SHOTS=1`（不重拍截图），`ACUMEN_UI_SHOTS=1` 时重出控制台深浅截图。
 
@@ -9,6 +9,13 @@ python3 scripts/run_suite.py --jobs 3 # 36/36 全量回归（3.12.0 实测 400.3
 python3 tests/console_pro.py          # WebUI Pro 真实 Chromium 行为验收（69 项）
 ```
 
+
+## 3.22.0（今日头条视频解析与截图黑图治理）
+
+- `cargo test --locked --offline --workspace`：全过（video-links 7、video-parse 18、webshot 8 项，其余历史目标 0 失败）。
+- `tests/video.py` 54/54：头条短链 302→移动 SSR RENDER_DATA→官方 VOD GetPlayInfo（主镜像 404 切备镜像）、无数据页回退 yt-dlp `Toutiao`、webshot 永不截头条视频、手动截图交回、视频站与普通网页回归。
+- `tests/plugins.py` 304/304（新增 `webshot.blank_black_page_skipped`：全黑/全白页跳过且不落图；原有短页/整页/切片/压缩/折叠/卡片回归保持）。
+- `tests/video_native.py` 6/6、`tests/versions.py` 14/14；生产只读 UI 巡检 30/30（`docs/prod-ui-results-3.22.0.json`）；真实头条链接生产 QQ 测试群与隔离实例实测记录 `docs/toutiao-live-results-3.22.0.json`。
 
 ## 3.21.0（首页右滑抽屉与日志分轨）
 
