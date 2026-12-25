@@ -1,0 +1,77 @@
+{
+  "version": "3.14.0",
+  "recorded_at": 1798157502,
+  "host": "3.14.0",
+  "console": "3.14.0",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins": {
+    "ai_news": "1.2.1",
+    "ambient": "1.6.1",
+    "anti_recall": "1.1.1",
+    "autoreply": "1.1.2",
+    "channel_info": "1.0.2",
+    "echo": "1.0.2",
+    "essence": "1.0.2",
+    "gif": "1.0.2",
+    "gles": "1.0.7",
+    "group_title": "1.1.1",
+    "help": "1.1.2",
+    "image_split": "1.0.2",
+    "keyword_guard": "1.1.1",
+    "live_remind": "1.0.2",
+    "lurker": "1.1.1",
+    "markdown": "1.0.2",
+    "media": "1.0.2",
+    "oai": "1.8.1",
+    "qr_scan": "1.0.2",
+    "recall": "1.0.2",
+    "repeater": "1.0.2",
+    "song": "1.1.2",
+    "stats": "1.2.1",
+    "sticker": "1.0.2",
+    "video_parse": "1.1.2",
+    "webshot": "1.1.3",
+    "welcome": "1.2.1",
+    "wordcloud": "1.0.2"
+  },
+  "plugins_unchanged_from": "3.13.0",
+  "console_files": 28,
+  "console_path": "https://120.26.241.127/bot-updates/acumen-v3/console/3.14.0/",
+  "console_latest": "3.14.0",
+  "core_path": "https://120.26.241.127/bot-updates/acumen-v3/core/3.14.0/",
+  "core_latest": "3.14.0",
+  "core_sha256": "c3ff9aa695178cfac63208dc8206d2b279aaf4636170412db57569c22ca9a788",
+  "core_binary_sha256": "6bf886c77d034e2068e6325deffc6cf1d8b2ea1506130aec344b9139021b22a9",
+  "core_binary_size": 28696904,
+  "tuf": {
+    "targets_version": 25,
+    "snapshot_version": 25,
+    "timestamp_version": 25,
+    "history_targets": 351,
+    "new_targets": 0,
+    "note": "插件包未变，TUF v25 保持不动"
+  },
+  "artifacts": {
+    "acumen-3.14.0-android-aarch64.gz": {
+      "size": 11788033,
+      "sha256": "e568d4d3e00fdf2ebf2b32fd1abb9587ab56ea0da742c11039f2657ed16ba8d8"
+    },
+    "acumen-v3-3.14.0-offline.tar.gz": {
+      "size": 63592075,
+      "sha256": "4e9b1b2d599861ae1986304e61738596582bff6d056b0964113167e28843089c"
+    },
+    "acumen-v3-3.14.0-repo.tar.gz": {
+      "size": 51497445,
+      "sha256": "7cfb8f71ca83cb2d03e4e8bf83b5793d73dc3d0cd4665d1429d0382af22e8713"
+    },
+    "acumen-sdk-3.8.0.tar.gz": {
+      "size": 24042,
+      "sha256": "fbbd8e8e9e0edf08c9fd0261a54397bc0b60613d134ecd9386ed11bb27598314"
+    }
+  },
+  "core_update_signature_key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+  "recorded_meta": {
+    "host_sha256": "6bf886c77d034e2068e6325deffc6cf1d8b2ea1506130aec344b9139021b22a9"
+  }
+}

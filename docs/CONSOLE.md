@@ -1,6 +1,13 @@
-# 知微 Web 控制台（3.13.0）
+# 知微 Web 控制台（3.14.0）
 
 实现：`res/console/`（`index.html`、`tokens.css`、`app.css`、`pro.css`、`app.js`）与宿主 `crates/host/src/{console.rs,configapi.rs,app.rs,configcli.rs,ctl.rs}`。控制台只监听本机回环；带 `?t=` 首次访问由宿主下发 HttpOnly SameSite=Strict Cookie 并立刻从地址栏抹掉口令，不打印、不入日志。验收：`scripts/ui_audit.mjs`（42 项）、`scripts/ui_console_e2e.mjs`（11 项）、`scripts/ui_stability.mjs`（13 项）、`ui_receipts_e2e`、`ui_gallery_e2e`、`ui_oai_rooms_e2e`、`ui_plugin_lifecycle`，以及新增 `tests/console_pro.py`（69 项真实 Chromium 行为验收）。
+
+## 3.14.0 更新
+
+- **功能库工作台**（`library.css` + `renderInstalled` / `renderAvailable`）：修复「功能」页折叠筛选条无样式导致的竖排错位与裸计数；筛选条改为 58px 一行（图标 + 摘要 + 数量胶囊 + 旋转箭头），展开后用途分类与快捷筛选居中平铺换行、每枚 ≥44px、无横滑，排序下拉独立；已安装页增加「我的功能」标题与状态统计，默认按用途分组为六张安静面板（色块图标/名称/数量/说明 + 行间细线 + 两行摘要 + 状态胶囊），1000px 起双栏平衡；按名称/问题优先/最近使用切为独立卡片并显示分类标签；最近使用条直达上次面板或专页；发现新功能页同步标题、分组面板、紧凑行与状态胶囊；推荐卡与空态保留。
+- **玻璃 Dock 与横滑切换**（`dock.css` + 底部导航手势）：移动端底栏为悬浮磨砂玻璃胶囊（24px blur + 1.7 saturate、内高光描边、深色专用层、无滤镜回退）；激活项使用独立液体指示器居中。按住底栏横向滑动时指示器连续跟手并按离槽位距离拉伸，玻璃预览胶囊显示目标图标与名称，跨项轻震动与目标高亮，松手切换最近槽位并平滑落位；取消/失焦复位、点击误触抑制；点击、Alt+M、Alt+←/→ 等价；减少动效时关闭位移与过渡。
+- **共享轴切页**：`enterTab` 在 Chromium 支持时启用同文档 View Transitions（`.page` 快照，下一项/上一项方向滑出滑入，260–300ms 无回弹），其余回退 `.page.enter` 淡入；过渡可打断且拒绝已兜底，不产生未捕获异常。
+- **验收**：`ui_redesign_e2e.mjs` 55/55（新增分组布局、展开面板、玻璃 Dock、跟手预览、双向切换与方向清理）；`console_pro.py` 69/69；`ui_prod_check` 夹具（含新增 `dock_glass`、`installed_layout`）通过；其余回归按用户要求发布前停止。
 
 ## 3.13.0 更新
 

@@ -21,7 +21,7 @@ PLUGINS = [json.loads(file.read_text()) for file in sorted((ROOT / 'crates/plugi
 CATALOG = [dict(id=p['id'], display_name=p['display_name'], summary=p.get('summary', ''),
                 section=p.get('section', ''), version=p['version'], features=[p['id']]) for p in PLUGINS]
 STATE = {
-    'host': {'instance_root': '/' + PRIVATE, 'version': '3.13.0', 'pid': 41, 'uptime_seconds': 900},
+    'host': {'instance_root': '/' + PRIVATE, 'version': '3.14.0', 'pid': 41, 'uptime_seconds': 900},
     'satori': {'connections': [{'login_id': PRIVATE, 'online': True, 'events_live': True}]},
     'plugins': [dict(p, features=[{'id': p['id'], 'enabled': True}]) for p in CATALOG],
     'catalog': CATALOG, 'update': {}, 'doctor': {'ok': True}, 'jobs': {'counts': {}},
@@ -101,9 +101,10 @@ def main():
         try:
             checks = check_probe(url, True)
             assert all('prod.' + key in checks for key in (
-                'home_mobile', 'home_desktop', 'icons', 'theme', 'nav_installed', 'nav_jobs',
-                'nav_settings', 'nav_memory', 'memory_search', 'memory_context', 'failures_explained',
-                'available_compact', 'read_only', 'no_js_exceptions', 'shortcut_help', 'shortcut_memory', 'shortcut_installed'))
+                'home_mobile', 'dock_glass', 'installed_layout', 'home_desktop', 'icons', 'theme',
+                'nav_installed', 'nav_jobs', 'nav_settings', 'nav_memory', 'memory_search', 'memory_context',
+                'failures_explained', 'available_compact', 'read_only', 'no_js_exceptions',
+                'shortcut_help', 'shortcut_memory', 'shortcut_installed'))
             assert set(DATA).issubset(httpd.reads) and '/api/receipts' in httpd.reads
             httpd.fault = True
             blocked = check_probe(url, False)

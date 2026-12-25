@@ -1,6 +1,15 @@
-# 发布与 TUF 分发（3.13.0）
+# 发布与 TUF 分发（3.14.0）
 
 唯一必保平台 **Android Termux**（`android/aarch64/termux`），桌面按需本机编译，不设云端 CI。
+
+## 3.14.0（2026-12-25，功能库重做与玻璃 Dock 横滑切换）
+
+- 版本：宿主/控制台 3.14.0；proto 3.7.0、sdk 3.8.0、28 个插件包全部不变；TUF 保持 v25（351 历史目标）。仅发布 console/3.14.0（28 文件）与 core/3.14.0（core.json + 11,805,417 B gz）及各自 latest.json。
+- 构建：`cargo build --offline --release -p acumen-host`（3.14.0）；`target/release/acumen assets pack --dir res/console --out dist/build-3.14.0/console-assets --version 3.14.0`（27 文件 + bundle.json）；复制 3.13.0 矩阵目录为 `dist/acumen-v3-android-arm64-3.14.0` 并替换宿主与 console-assets，更新 build-meta 后 `pack_release.py --version 3.14.0` 生成 4 个归档（host gz 11,788,033 B、offline 63,592,075 B、repo 51,497,445 B、SDK 24,042 B）与 SHA256SUMS。
+- 发布：`acumen repo publish-console` + `repo publish-core` 写入 `dist/publish-3.14.0/repo`；`publish_repo.py bot dist/publish-3.14.0/repo --skip-identical dist/publish-3.13.0/repo --allow-missing-targets` 上传 32 文件、跳过 128 相同基线；生产 `update_remote` 自动读到 console/core 3.14.0。
+- 生产升级（~/dev/acumen3）：`scripts/acumen stop` → 备份 `~/dev/backups/acumen3-pre-3.14.0-20261225-081053`（bin/config/resources/state/trust/run/migration，30 MB）→ 旧宿主留 `bin/acumen.prev`、替换 `bin/acumen` 3.14.0 → `assets install --src dist/build-3.14.0/console-assets --root ~/dev/acumen3`（27 文件，bundle 3.14.0）→ `scripts/acumen start`。
+- 生产状态读取：宿主/控制台 3.14.0、28 包/20 启用、双 Satori online+events_live、worker_errors=[]、未决回执 0、remote console/core 3.14.0。按用户要求发布前停止其余测试与重复巡检。证据 `docs/production-3.14.0.json`、`docs/release-3.14.0.json`。
+- 回退：恢复备份目录；或 `bin/acumen.prev` 配 console/3.13.0。
 
 ## 3.13.0（2026-12-25，Web 控制台工作台式改版）
 

@@ -24,12 +24,14 @@
     document.documentElement.dataset.theme = (mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) ? 'dark' : 'light';
   } catch {}
 </script>
-<link rel="stylesheet" href="tokens.css?v=3.13.0">
-<link rel="stylesheet" href="app.css?v=3.13.0">
-<link rel="stylesheet" href="pro.css?v=3.13.0">
-<link rel="stylesheet" href="redesign.css?v=3.13.0">
-<link rel="stylesheet" href="workspace.css?v=3.13.0">
-<link rel="stylesheet" href="editor.css?v=3.13.0">
+<link rel="stylesheet" href="tokens.css?v=3.14.0">
+<link rel="stylesheet" href="app.css?v=3.14.0">
+<link rel="stylesheet" href="pro.css?v=3.14.0">
+<link rel="stylesheet" href="redesign.css?v=3.14.0">
+<link rel="stylesheet" href="workspace.css?v=3.14.0">
+<link rel="stylesheet" href="library.css?v=3.14.0">
+<link rel="stylesheet" href="dock.css?v=3.14.0">
+<link rel="stylesheet" href="editor.css?v=3.14.0">
 </head>
 <body data-boot="loading">
 <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -101,6 +103,8 @@
   </main>
 
   <nav class="nav-dock" aria-label="主导航">
+    <span id="dock-indicator" class="dock-indicator" aria-hidden="true"></span>
+    <div id="dock-peek" class="dock-peek" aria-hidden="true"><span class="dock-peek-ico"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg></span><b>首页</b></div>
     <button class="nav-item" data-tab="home"><svg class="nav-icon" aria-hidden="true"><use href="#i-home"/></svg><span class="nav-label">首页</span></button>
     <button class="nav-item" data-tab="installed"><svg class="nav-icon" aria-hidden="true"><use href="#i-grid"/></svg><span class="nav-label">功能</span></button>
     <button class="nav-item" data-tab="memory"><svg class="nav-icon" aria-hidden="true"><use href="#i-history"/></svg><span class="nav-label">记忆</span></button>
@@ -202,7 +206,7 @@
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="busy" class="busy" hidden aria-hidden="true"><span class="spinner"></span></div>
-<script src="workspace.js?v=3.13.0"></script>
-<script src="app.js?v=3.13.0"></script>
+<script src="workspace.js?v=3.14.0"></script>
+<script src="app.js?v=3.14.0"></script>
 </body>
 </html>

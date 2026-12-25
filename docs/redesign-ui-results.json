@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "count": 48,
+  "count": 55,
   "failed": 0,
   "results": {
     "filters.flat_no_hscroll": {
@@ -91,14 +91,14 @@
       "ok": true,
       "detail": {
         "oai": "AI 智能",
-        "help": "系统与工具",
         "ambient": "群聊互动",
-        "ai_news": "资讯与提醒",
         "sticker": "群聊互动",
         "repeater": "群聊互动",
-        "echo": "系统与工具",
         "welcome": "群聊管理",
-        "media": "图片与视频"
+        "media": "图片与视频",
+        "ai_news": "资讯与提醒",
+        "help": "系统与工具",
+        "echo": "系统与工具"
       }
     },
     "filters.flow_works_and_clears": {
@@ -108,6 +108,34 @@
         "media": 1,
         "okLabels": true,
         "restored": 9
+      }
+    },
+    "library.grouped_panel_layout": {
+      "ok": true,
+      "detail": {
+        "summaryH": 58,
+        "aligned": true,
+        "groups": 6,
+        "rows": 9,
+        "maxRow": 72,
+        "avgRow": 72,
+        "panelRadius": 24,
+        "heading": "我的功能",
+        "stats": "9 个功能 · 9 个已启用",
+        "hiddenChips": true
+      }
+    },
+    "filters.expanded_panel_controls": {
+      "ok": true,
+      "detail": {
+        "display": "grid",
+        "wrap": "wrap",
+        "bodyH": 349,
+        "chips": 12,
+        "inside": true,
+        "selH": 44,
+        "selVal": "default",
+        "over": 0
       }
     },
     "available.grouped_by_task_and_flat_filters": {
@@ -352,6 +380,54 @@
       "ok": true,
       "detail": "installed"
     },
+    "dock.glass_liquid_indicator": {
+      "ok": true,
+      "detail": {
+        "pos": "fixed",
+        "radius": 26,
+        "blur": "blur(24px) saturate(1.7)",
+        "bg": "rgba(246, 246, 252, 0.84)",
+        "indW": 56,
+        "centered": true,
+        "labelColor": "rgb(83, 70, 199)",
+        "peek": true,
+        "viewTransition": true
+      }
+    },
+    "dock.scrub_preview_follows_finger": {
+      "ok": true,
+      "detail": {
+        "scrubbing": true,
+        "peek": true,
+        "peekText": "记忆",
+        "target": "memory",
+        "ind": "translate3d(142px, 0px, 0px) scaleX(1)",
+        "body": true
+      }
+    },
+    "dock.scrub_switches_tab": {
+      "ok": true,
+      "detail": "memory"
+    },
+    "dock.scrub_back_preview": {
+      "ok": true,
+      "detail": {
+        "scrubbing": true,
+        "peek": true,
+        "peekText": "功能",
+        "target": "installed",
+        "ind": "translate3d(76.4px, 0px, 0px) scaleX(1)",
+        "body": true
+      }
+    },
+    "dock.scrub_settles_with_direction_cleanup": {
+      "ok": true,
+      "detail": {
+        "navdir": "",
+        "active": "installed",
+        "page": true
+      }
+    },
     "keyboard.alt_m_opens_drawer": {
       "ok": true,
       "detail": true
@@ -377,6 +453,64 @@
         "search": true,
         "over": 0,
         "vis": true,
+        "rects": [
+          [
+            "all",
+            18,
+            122,
+            44,
+            false,
+            "block"
+          ],
+          [
+            "ai",
+            128,
+            232,
+            44,
+            false,
+            "block"
+          ],
+          [
+            "chat",
+            238,
+            342,
+            44,
+            false,
+            "block"
+          ],
+          [
+            "group",
+            18,
+            122,
+            44,
+            false,
+            "block"
+          ],
+          [
+            "media",
+            128,
+            232,
+            44,
+            false,
+            "block"
+          ],
+          [
+            "feed",
+            238,
+            342,
+            44,
+            false,
+            "block"
+          ],
+          [
+            "system",
+            18,
+            122,
+            44,
+            false,
+            "block"
+          ]
+        ],
         "docOver": 0
       }
     },

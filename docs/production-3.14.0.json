@@ -1,0 +1,98 @@
+{
+  "version": "3.14.0",
+  "recorded_at": 1798157502,
+  "upgraded_from": "3.13.0",
+  "host": "3.14.0",
+  "console_version": "3.14.0",
+  "packages": 28,
+  "enabled_features": 20,
+  "pinned": [],
+  "plugin_versions": {
+    "ai_news": "1.2.1",
+    "ambient": "1.6.1",
+    "anti_recall": "1.1.1",
+    "autoreply": "1.1.2",
+    "channel_info": "1.0.2",
+    "echo": "1.0.2",
+    "essence": "1.0.2",
+    "gif": "1.0.2",
+    "gles": "1.0.7",
+    "group_title": "1.1.1",
+    "help": "1.1.2",
+    "image_split": "1.0.2",
+    "keyword_guard": "1.1.1",
+    "live_remind": "1.0.2",
+    "lurker": "1.1.1",
+    "markdown": "1.0.2",
+    "media": "1.0.2",
+    "oai": "1.8.1",
+    "qr_scan": "1.0.2",
+    "recall": "1.0.2",
+    "repeater": "1.0.2",
+    "song": "1.1.2",
+    "stats": "1.2.1",
+    "sticker": "1.0.2",
+    "video_parse": "1.1.2",
+    "webshot": "1.1.3",
+    "welcome": "1.2.1",
+    "wordcloud": "1.0.2"
+  },
+  "satori": [
+    {
+      "platform": "red",
+      "online": true,
+      "events_live": true
+    },
+    {
+      "platform": "wechat",
+      "online": true,
+      "events_live": true
+    }
+  ],
+  "worker_errors": [],
+  "receipts": {
+    "unresolved": 0,
+    "failed": 0,
+    "failed_dismissed": 25
+  },
+  "update": {
+    "auto": true,
+    "channel": "stable"
+  },
+  "update_remote": {
+    "console": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/3.14.0",
+      "version": "3.14.0"
+    },
+    "core": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-3.14.0-android-aarch64.gz",
+      "notes": "功能库工作台排版重构、玻璃 Dock 与按住横滑切页",
+      "path": "core/3.14.0",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "c3ff9aa695178cfac63208dc8206d2b279aaf4636170412db57569c22ca9a788",
+      "size": 11805417,
+      "version": "3.14.0"
+    },
+    "checked_at": 1798157491
+  },
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.14.0-20261225-081053",
+  "backup_bytes": 30732113,
+  "console_bundle_version": "3.14.0",
+  "verification_note": "post-deploy state read only; UI probe not rerun in this release per user request to stop after release"
+}

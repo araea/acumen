@@ -235,3 +235,10 @@
 - 新品牌「初芽」图标组（SVG、16/32/192/512、maskable、monochrome、apple-touch、3 个 shortcut 192）与 PWA manifest 字段；浅色 `#F6F6FC`/主色 `#5346C7`、深色 `#12131D`；顶栏精简与桌面侧栏。
 - 验收：`ui_redesign_e2e` 48、`ui_audit` 43、`ui_stability` 13、`ui_receipts_e2e` 12、`ui_plugin_lifecycle` 10、`ui_memory_e2e` 20、`console_pro` 59、`ui_prod_check` 19 + 夹具；全量回归 37/37；cargo workspace 全过；离线整包沙箱安装 3.13.0/28 包/doctor ok 且 shortcuts 未变。
 - 发布与生产：console/3.13.0、core/3.13.0、latest.json 已发布且 HTTPS 校验一致；生产备份 `acumen3-pre-3.13.0-20261225-054832` 后升级，双 Satori 在线、worker_errors=[]、回执 failed 0、doctor/config ok、生产巡检 19/19。证据 `docs/{release-3.13.0,production-3.13.0}.json`、`docs/prod-ui-results.json`。
+
+## 3.14.0（2026-12-25）：功能库重做与玻璃 Dock 横滑切换
+
+- 「功能」页修复折叠筛选条缺失样式导致的竖排错位，重做为 58px 折叠条 + 居中平铺分类/快捷筛选；已安装页新增标题统计、六类分组面板（桌面双栏）、紧凑功能行、独立卡片排序平铺与最近使用上下文；发现新功能页同步标题、分组面板、紧凑行与状态胶囊。
+- 移动端底栏改为悬浮磨砂玻璃 Dock（24px blur、高光描边、深浅双色）；按住横滑时液体指示器跟手拉伸、玻璃预览胶囊显示目标、跨项轻震动、松手切换最近槽位；新增共享轴 View Transitions 切页与减少动效回退。
+- 验收（已实际执行）：真实 Chromium `ui_redesign_e2e.mjs` 55/55、`console_pro.py` 69/69、`ui_prod_check.py` 夹具通过；其余全量回归与重复巡检按用户要求停止。
+- 发布与生产：console/3.14.0（28 文件）与 core/3.14.0 已发布阿里云（32 文件，跳过 128 基线）；生产备份 `acumen3-pre-3.14.0-20261225-081053` 后升级，双 Satori 在线、worker_errors=[]、回执未决 0、remote console/core 3.14.0。证据 `docs/{release-3.14.0,production-3.14.0}.json`。

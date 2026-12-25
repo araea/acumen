@@ -156,6 +156,18 @@ async function probe({ send }, entry) {
     return;
   }
   await inspect('home_mobile', home, 'light');
+  await ready(() => { const dock = document.querySelector('.nav-dock'); const ind = document.querySelector('#dock-indicator'); const active = document.querySelector('.nav-item.active'); if (!dock || !ind || !active) return false; const st = getComputedStyle(dock); const xr = ind.getBoundingClientRect(), ir = active.getBoundingClientRect(); return st.position === 'fixed' && st.backdropFilter !== 'none' && xr.width >= 40 && Math.abs((xr.left + xr.width / 2) - (ir.left + ir.width / 2)) < 4; });
+  await inspect('dock_glass', () => {
+    const dock = document.querySelector('.nav-dock');
+    const st = dock ? getComputedStyle(dock) : null;
+    const ind = document.querySelector('#dock-indicator');
+    const active = document.querySelector('.nav-item.active');
+    if (!dock || !st || !ind || !active) return false;
+    const dr = dock.getBoundingClientRect(), ir = active.getBoundingClientRect(), xr = ind.getBoundingClientRect();
+    return st.position === 'fixed' && parseFloat(st.borderTopLeftRadius) >= 24 && st.backdropFilter !== 'none' &&
+      xr.width >= 40 && Math.abs((xr.left + xr.width / 2) - (ir.left + ir.width / 2)) < 4 &&
+      !!document.querySelector('#dock-peek') && dr.left > 0 && dr.right < innerWidth - 1 && dr.bottom <= innerHeight;
+  });
   await inspect('icons', async () => {
     const manifestHref = document.querySelector('link[rel="manifest"]')?.href;
     const favicon = document.querySelector('link[rel~="icon"][type="image/svg+xml"]')?.href;
@@ -206,7 +218,22 @@ async function probe({ send }, entry) {
     return valid.every(Boolean);
   });
 
-  await open('installed', '.plugin-card');
+  if (await open('installed', '.plugin-card')) {
+    await ready(() => { const sum = document.querySelector('.filter-options > summary'); return !!sum && getComputedStyle(sum).display === 'flex' && document.querySelectorAll('.installed-page .feature-group').length >= 2; });
+    await inspect('installed_layout', () => {
+      const sum = document.querySelector('.filter-options > summary');
+      if (!sum) return false;
+      const sr = sum.getBoundingClientRect();
+      const centers = [...sum.children].map((el) => { const r = el.getBoundingClientRect(); return r.width ? r.top + r.height / 2 : null; }).filter((v) => v !== null);
+      const rows = [...document.querySelectorAll('.installed-page .plugin-card')];
+      const groups = document.querySelectorAll('.installed-page .feature-group');
+      return sr.height >= 48 && sr.height <= 64 && centers.length >= 3 &&
+        centers.every((y) => Math.abs(y - (sr.top + sr.height / 2)) < 8) &&
+        groups.length >= 3 && rows.length >= 10 &&
+        rows.every((row) => row.getBoundingClientRect().height <= 116) &&
+        rows.every((row) => getComputedStyle(row.querySelector('.section-chip')).display === 'none');
+    });
+  }
   await open('jobs', '[data-action="jobs-filter"]');
   await open('settings', '#settings-body');
   if (await open('memory', '#mem-q')) {

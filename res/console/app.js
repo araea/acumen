@@ -56,6 +56,7 @@
   // 按普通用户想完成的事来分类：所有页面（已安装/可获取/配置/帮助/面板）共用同一口径。
   const SECTION_ORDER = ['ai', 'chat', 'group', 'media', 'feed', 'system'];
   const SECTION_LABEL = { ai: 'AI 智能', chat: '群聊互动', group: '群聊管理', media: '图片与视频', feed: '资讯与提醒', system: '系统与工具' };
+  const SECTION_ICON = { ai: 'sparkle', chat: 'chat', group: 'user', media: 'photo', feed: 'bell', system: 'grid' };
   const SECTION_DESC = {
     ai: 'AI 房间与模型供应商', chat: '陪聊、点歌、复读与表情玩法',
     group: '迎新守规、清理头衔、自动回复与群聊统计', media: '图片、视频、二维码、截图与词云',
@@ -326,23 +327,30 @@
     const quick = store.quickFilter;
     const sort = (store.sorts && store.sorts[tab]) || 'default';
     const sectionBtns = [['all', '全部', total], ...SECTION_ORDER.filter((k) => sectionCounts[k]).map((k) => [k, sectionLabel(k), sectionCounts[k]])].map(([key, label, count]) =>
-      '<button class="filter-chip' + (section === key ? ' active' : '') + '" type="button" aria-pressed="' + (section === key) + '" data-action="section-filter" data-section="' + key + '" title="' + esc(key === 'all' ? '查看全部功能' : sectionDesc(key)) + '">' + esc(label) + '<span class="filter-count">' + count + '</span></button>').join('');
+      '<button class="filter-chip' + (section === key ? ' active' : '') + '" type="button" aria-pressed="' + (section === key) + '" data-action="section-filter" data-section="' + key + '" title="' + esc(key === 'all' ? '查看全部功能' : sectionDesc(key)) + '"><span>' + esc(label) + '</span><span class="filter-count">' + count + '</span></button>').join('');
     const quickBtns = quickDefs.map((d) =>
-      '<button class="quick-chip' + (d.tone && d.count > 0 ? ' tone-' + d.tone : '') + (quick === d.key ? ' active' : '') + '" type="button" aria-pressed="' + (quick === d.key) + '" data-action="quick-filter" data-quick="' + d.key + '">' + esc(d.label) + '<span class="filter-count">' + d.count + '</span></button>').join('');
+      '<button class="quick-chip' + (d.tone && d.count > 0 ? ' tone-' + d.tone : '') + (quick === d.key ? ' active' : '') + '" type="button" aria-pressed="' + (quick === d.key) + '" data-action="quick-filter" data-quick="' + d.key + '"><span>' + esc(d.label) + '</span><span class="filter-count">' + d.count + '</span></button>').join('');
     const sortOpts = sortOptions.map(([value, label]) => '<option value="' + value + '"' + (sort === value ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
     const active = section !== 'all' || quick !== 'all' || !!String(store.query || '').trim();
     const selected = [section !== 'all' && sectionLabel(section), quick !== 'all' && quickDefs.find(d => d.key === quick)?.label].filter(Boolean);
     const expanded = store.tab === tab && document.querySelector('.filter-options[open]') && store.lastTab === tab;
-    return '<div class="filter-panel"><div class="filter-top"><span class="filter-total" role="status">' +
-      esc(selected.length ? selected.join(' · ') + ' · ' : '') + shown + ' 项</span>' +
-      (active ? '<button class="filter-clear" type="button" data-action="clear-filters">清除</button>' : '') + '</div>' +
-      '<details class="filter-options"' + (expanded ? ' open' : '') + '><summary>' + workspace.svg('filter') + '筛选与排序</summary><div class="filter-body">' +
+    const totalText = active ? shown + ' / ' + total + ' 项' : shown + ' 项';
+    const summaryHint = selected.length ? selected.join(' · ') : (String(store.query || '').trim() ? '搜索 “' + store.query.trim() + '”' : '按用途、状态与排序方式');
+    return '<div class="filter-panel"><details class="filter-options"' + (expanded ? ' open' : '') + '>' +
+      '<summary><span class="filter-lead"><span class="filter-mark">' + workspace.svg('filter') + '</span>' +
+      '<span class="filter-label"><b>筛选与排序</b><small>' + esc(summaryHint) + '</small></span></span>' +
+      '<span class="filter-total-badge" role="status">' + esc(totalText) + '</span>' +
+      '<span class="filter-chevron" aria-hidden="true">' + workspace.svg('next') + '</span></summary>' +
+      '<div class="filter-body">' +
       '<div class="filter-block"><div class="filter-head"><span class="filter-title">按用途</span><span class="filter-hint">' + esc(sectionDesc(section)) + '</span></div>' +
       '<div class="filter-grid" role="group" aria-label="按用途筛选">' + sectionBtns + '</div></div>' +
       '<div class="filter-block"><div class="filter-head"><span class="filter-title">快速筛选</span>' +
       '<label class="sort-control"><span>排序</span><select class="sort-select" id="plugin-sort" data-sort-tab="' + tab + '" aria-label="排序方式">' + sortOpts + '</select></label></div>' +
       '<div class="quick-grid" role="group" aria-label="快捷筛选">' + quickBtns + '</div></div>' +
-      '</div></details></div>';
+      '</div></details>' +
+      (active ? '<div class="filter-top"><span class="filter-total" role="status">' + esc(selected.length ? selected.join(' · ') + ' · ' : '') + shown + ' 项</span>' +
+        '<button class="filter-clear" type="button" data-action="clear-filters">清除筛选</button></div>' : '') +
+      '</div>';
   }
   function sectionCountsFor(items, sectionOf) {
     const counts = {};
@@ -353,7 +361,7 @@
     const d = store.data;
     const all = d.plugins || [];
     if (!all.length) {
-      return '<div class="page library-page">' + workspace.tabs(true) + '<div class="empty"><strong>还没有安装功能</strong>' + workspace.link('available','选择第一个功能') + '</div></div>';
+      return '<div class="page library-page"><div class="library-top"><header class="library-heading"><h2>我的功能</h2><p>还没有安装功能</p></header>' + workspace.tabs(true) + '</div><div class="empty"><strong>还没有安装功能</strong>' + workspace.link('available','选择第一个功能') + '</div></div>';
     }
     const updateIds = new Set(updateEntries().map(({ pkg }) => pkg.id));
     const quickTests = {
@@ -378,12 +386,47 @@
       return !store.query.trim() || proMatchTerms(pluginSearchText(p) + ' ' + sectionLabel(pluginSection(p)), store.query);
     });
     const list = pluginListSort('installed', filtered);
-    const cards = list.map(p => workspace.featureCard(p, updateIds.has(p.id))).join('');
-    const empty = cards || '<div class="empty"><strong>没有匹配的功能</strong>试试其他关键词，或清除筛选。<br>' + workspace.link('available','发现新功能') + '</div>';
-    return '<div class="page library-page">' + workspace.tabs(true) +
+    const sortMode = (store.sorts && store.sorts.installed) || 'default';
+    const grouped = sortMode === 'default';
+    const cardOf = (p) => workspace.featureCard(p, updateIds.has(p.id));
+    let bodyHtml;
+    if (!list.length) {
+      bodyHtml = '<div class="empty"><strong>没有匹配的功能</strong>试试其他关键词，或清除筛选。<br>' + workspace.link('available','发现新功能') + '</div>';
+    } else if (grouped) {
+      const groups = {};
+      for (const p of list) { const k = pluginSection(p); (groups[k] || (groups[k] = [])).push(p); }
+      bodyHtml = '<div class="feature-groups">' + SECTION_ORDER.filter((k) => groups[k]).map((k, i) =>
+        '<section class="feature-group" style="--gi:' + i + '" aria-label="' + esc(sectionLabel(k)) + '">' +
+        '<header class="feature-group-head"><span class="group-glyph tone-' + k + '">' + workspace.svg(SECTION_ICON[k] || 'grid') + '</span>' +
+        '<h3>' + esc(sectionLabel(k)) + '</h3><span class="group-count">' + groups[k].length + '</span>' +
+        '<span class="group-desc">' + esc(sectionDesc(k)) + '</span></header>' +
+        '<div class="feature-grid">' + groups[k].map(cardOf).join('') + '</div></section>').join('') + '</div>';
+    } else {
+      bodyHtml = '<div class="feature-grid feature-grid-flat">' + list.map(cardOf).join('') + '</div>';
+    }
+    const disabled = all.filter(pluginAllDisabled).length;
+    const need = all.filter(pluginHasErrors).length;
+    const stats = [all.length + ' 个功能', (all.length - disabled) + ' 个已启用'];
+    if (disabled) stats.push(disabled + ' 个已停用');
+    if (need) stats.push(need + ' 个需设置');
+    const recent = recentPlugins().map((r) => ({ r, p: all.find((p) => p.id === r.id) })).filter((x) => x.p).slice(0, 4);
+    const recentHtml = recent.length ? '<div class="recent-strip library-recent"><span class="recent-label">最近使用</span><div class="recent-list">' +
+      recent.map(({ r, p }) => {
+        let attrs = 'data-action="open-plugin" data-id="' + esc(p.id) + '" data-field=""';
+        let name = workspace.title(p);
+        const panel = r.panel && (p.panels || []).find((x) => x.id === r.panel);
+        if (panel) { attrs = 'data-action="open-panel" data-id="' + esc(p.id) + '" data-panel="' + esc(panel.id) + '"'; name = panel.title || name; }
+        else if (p.id === 'oai' && (r.target || p.id === 'oai')) { attrs = 'data-action="jump" data-to="oai" data-part=""'; name = 'AI 供应商与房间'; }
+        else if (p.id === 'ambient' && (r.target || p.id === 'ambient')) { attrs = 'data-action="jump" data-to="ambient" data-part=""'; name = '角色与记录'; }
+        else if (r.target) { attrs = 'data-action="jump" data-to="' + esc(p.id) + '" data-part=""'; }
+        return '<button type="button" class="recent-chip" ' + attrs + '><span class="recent-dot tone-' + pluginSection(p) + '">' +
+          workspace.svg(workspace.iconOf(p)) + '</span>' + esc(name) + '</button>';
+      }).join('') + '</div></div>' : '';
+    return '<div class="page library-page installed-page ' + (grouped ? 'grouped' : 'flat') + '">' +
+      '<div class="library-top"><header class="library-heading"><h2>我的功能</h2><p>' + esc(stats.join(' · ')) + '</p></header>' + workspace.tabs(true) + '</div>' +
       filterBarHtml('installed', all.length, sectionCountsFor(all, pluginSection), quickDefs, list.length,
-        [['default', '推荐排序'], ['name', '按名称'], ['status', '问题优先'], ['recent', '最近使用']]) +
-      '<div class="feature-grid">' + empty + '</div></div>';
+        [['default', '按用途分组'], ['name', '按名称'], ['status', '问题优先'], ['recent', '最近使用']]) +
+      recentHtml + bodyHtml + '</div>';
   }
   function installedForEntry(entry) {
     const d = store.data;
@@ -498,18 +541,25 @@
     } else if (sortMode === 'default') {
       const grouped = {};
       for (const r of sorted) { const k = catalogSection(r.e); (grouped[k] = grouped[k] || []).push(r); }
-      listHtml = SECTION_ORDER.filter((k) => grouped[k] && grouped[k].length).map((k) =>
-        '<section class="avail-group" aria-label="' + esc(sectionLabel(k)) + '"><div class="avail-group-head"><h3>' + esc(sectionLabel(k)) + '</h3><span>' + grouped[k].length + ' 项</span></div>' +
+      listHtml = '<div class="feature-groups available-groups">' + SECTION_ORDER.filter((k) => grouped[k] && grouped[k].length).map((k, i) =>
+        '<section class="avail-group feature-group" style="--gi:' + i + '" aria-label="' + esc(sectionLabel(k)) + '"><div class="avail-group-head"><span class="group-glyph tone-' + k + '">' + workspace.svg(SECTION_ICON[k] || 'grid') + '</span><h3>' + esc(sectionLabel(k)) + '</h3><span class="group-count">' + grouped[k].length + ' 项</span></div>' +
         '<p class="avail-group-desc">' + esc(sectionDesc(k)) + '</p>' +
-        '<div class="avail-grid">' + grouped[k].map(rowHtml).join('') + '</div></section>').join('');
+        '<div class="avail-grid">' + grouped[k].map(rowHtml).join('') + '</div></section>').join('') + '</div>';
     } else {
-      listHtml = '<div class="avail-grid">' + sorted.map(rowHtml).join('') + '</div>';
+      listHtml = '<div class="avail-grid avail-grid-flat">' + sorted.map(rowHtml).join('') + '</div>';
     }
     const noFilter = !store.query.trim() && section === 'all' && activeQuick === 'all' && sortMode === 'default';
     const suggestions = sorted.filter(r => !r.installed).slice(0, 3);
     const rec = noFilter && suggestions.length
-      ? '<div class="recommend-card"><div class="avail-group-head"><h3>还没安装</h3></div><div class="avail-grid">' + suggestions.map(rowHtml).join('') + '</div></div>' : '';
-    return '<div class="page library-page">' + workspace.tabs(false) +
+      ? '<div class="recommend-card"><div class="avail-group-head"><span class="group-glyph tone-ai">' + workspace.svg('sparkle') + '</span><h3>还没安装</h3></div><div class="avail-grid">' + suggestions.map(rowHtml).join('') + '</div></div>' : '';
+    const installedInCatalog = rowsData.filter((r) => r.installed).length;
+    const missing = all.length - installedInCatalog;
+    const upgradable = rowsData.filter((r) => r.canUpdate).length;
+    const avStats = [all.length + ' 个功能', installedInCatalog + ' 个已安装'];
+    if (missing > 0) avStats.push(missing + ' 个可安装'); else avStats.push('全部已安装');
+    if (upgradable > 0) avStats.push(upgradable + ' 个可更新');
+    return '<div class="page library-page available-page ' + (sortMode === 'default' ? 'grouped' : 'flat') + '">' +
+      '<div class="library-top"><header class="library-heading"><h2>发现新功能</h2><p>' + esc(avStats.join(' · ')) + '</p></header>' + workspace.tabs(false) + '</div>' +
       (all.length ? filterBarHtml('available', all.length, sectionCountsFor(all, catalogSection), quickDefs, sorted.length,
         [['default', '按用途分组'], ['name', '按名称'], ['size', '按体积']]) + rec + listHtml :
         '<div class="empty"><strong>更新目录为空</strong>检查更新后，就可以在这里安装新功能。<br>' + workspace.link('updates','前往更新') + '</div>') + '</div>';
@@ -2205,6 +2255,20 @@
     if (content && store.lastSig !== key) { store.lastSig = key; content.innerHTML = html; }
     const row = document.querySelector('.search-row'); if (row) row.hidden = true;
   }
+  function syncDockIndicator() {
+    const dock = document.querySelector('.nav-dock'), ind = $('#dock-indicator');
+    if (!dock || !ind) return;
+    if (window.matchMedia('(min-width: 780px)').matches) return;
+    const active = dock.querySelector('.nav-item.active');
+    if (!active) return;
+    const dr = dock.getBoundingClientRect(), ir = active.getBoundingClientRect();
+    if (!dr.width || !ir.width) return;
+    const w = Math.max(44, Math.min(60, Math.round(ir.width - 8)));
+    const x = Math.round(ir.left - dr.left + (ir.width - w) / 2);
+    dock.style.setProperty('--dock-x', x + 'px');
+    ind.style.width = w + 'px';
+    if (!dock.classList.contains('scrubbing')) ind.style.transform = 'translate3d(' + x + 'px,0,0) scaleX(1)';
+  }
   function updateNavActive() {
     const destination = ({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed',
       updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' })[store.tab] || store.tab;
@@ -2216,6 +2280,7 @@
       if (active) { if (b.getAttribute('aria-current') !== 'page') b.setAttribute('aria-current', 'page'); } else if (b.hasAttribute('aria-current')) b.removeAttribute('aria-current');
     });
     updateDrawerActive();
+    syncDockIndicator();
   }
   function updateVolatile() {
     const d = store.data; if (!d) return;
@@ -2259,7 +2324,7 @@
     content.classList.remove('quiet');
     content.innerHTML = html;
     const pageEl = content.querySelector('.page');
-    const animate = ((tabChanged && !!store.lastTab) || opts.enter) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animate = ((tabChanged && !!store.lastTab) || opts.enter) && !opts.noEnter && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (pageEl && animate) pageEl.classList.add('enter');
     if (store.tab === 'logs') { const box = $('#log-entries'); if (box) { box.dataset.filterKey = logFilterKey(); box.dataset.total = String(filteredLogs().length); box.dataset.count = String(Math.min(800, filteredLogs().length)); if (store.logFollow) box.scrollTop = box.scrollHeight; } }
     store.lastSig = sig; store.lastTab = store.tab; store.renderCount += 1;
@@ -5953,7 +6018,29 @@
     closeDrawer(false);
     if (tab !== 'logs') closeLogStream();
     updateDrawerActive();
-    render(true);
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const tabDock = (t) => (({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed',
+      updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' })[t] || t);
+    let navDir = opts.navDir || '';
+    if (!navDir) {
+      const a = MAIN_TABS.indexOf(tabDock(prevTab)), b = MAIN_TABS.indexOf(tabDock(tab));
+      navDir = a >= 0 && b >= 0 && a !== b ? (b > a ? 'next' : 'prev') : (opts.fromPop ? 'prev' : 'next');
+    }
+    const useViewTransition = prevTab !== tab && store.booted && !reduceMotion && !opts.noView &&
+      typeof document.startViewTransition === 'function';
+    if (useViewTransition) {
+      root.dataset.navdir = navDir;
+      let applied = false;
+      const swap = () => { applied = true; render(true, { noEnter: true }); };
+      const clearDir = () => { if (root.dataset.navdir === navDir) delete root.dataset.navdir; };
+      try {
+        const vt = document.startViewTransition(swap);
+        for (const p of [vt.ready, vt.updateCallbackDone, vt.finished]) { try { if (p && p.catch) p.catch(() => {}); } catch {} }
+        try { vt.finished.then(clearDir, clearDir); } catch { clearDir(); }
+      } catch { if (!applied) render(true); clearDir(); }
+    } else {
+      render(true);
+    }
     if (prevTab !== tab) {
       window.scrollTo(0, opts.fromPop ? store.savedViews?.[tab]?.top || 0 : 0);
       $('#content').focus({ preventScroll: true });
@@ -6868,6 +6955,113 @@
     if (wasStick || opts.forceBottom) box.scrollTop = box.scrollHeight;
     if (meta) setText(meta, rows.length + ' / ' + (((store.logsData && store.logsData.entries) || []).length) + ' 条');
   }
+
+  /* ==================== 3.14 玻璃 Dock：按住横滑切换（跟手液体指示器 + 玻璃预览胶囊） ==================== */
+  (() => {
+    const dock = $('.nav-dock'), indicator = $('#dock-indicator'), peek = $('#dock-peek');
+    if (!dock) return;
+    const items = Array.from(dock.querySelectorAll('.nav-item'));
+    const desktop = () => window.matchMedia('(min-width: 780px)').matches;
+    let scrub = null, suppressClickUntil = 0;
+    function activeIndex() {
+      const a = dock.querySelector('.nav-item.active');
+      const i = a ? MAIN_TABS.indexOf(a.dataset.tab) : -1;
+      return i >= 0 ? i : 0;
+    }
+    function slotsOf() {
+      const dr = dock.getBoundingClientRect();
+      return { dr, slots: items.map((it) => {
+        const r = it.getBoundingClientRect();
+        return { it, cx: r.left - dr.left + r.width / 2, w: Math.max(44, Math.min(60, Math.round(r.width - 8))) };
+      }) };
+    }
+    function scrubTo(clientX, s) {
+      const { dr, slots } = slotsOf();
+      if (!slots.length || !dr.width) return;
+      const width = slots[0].w;
+      const x = Math.max(slots[0].cx - width / 2, Math.min(slots[slots.length - 1].cx - width / 2, clientX - dr.left - width / 2));
+      let idx = 0, best = Infinity;
+      for (let i = 0; i < slots.length; i++) {
+        const d = Math.abs(slots[i].cx - (x + width / 2));
+        if (d < best) { best = d; idx = i; }
+      }
+      const spacing = slots.length > 1 ? Math.abs(slots[1].cx - slots[0].cx) : 80;
+      const stretch = 1 + Math.min(0.28, (best / spacing) * 0.52);
+      if (indicator) {
+        indicator.style.width = width + 'px';
+        indicator.style.transform = 'translate3d(' + x.toFixed(1) + 'px,0,0) scaleX(' + stretch.toFixed(3) + ')';
+      }
+      if (s.idx !== idx) {
+        const first = s.idx < 0;
+        s.idx = idx;
+        items.forEach((it, i) => it.classList.toggle('scrub-target', i === idx));
+        const target = slots[idx].it;
+        if (peek) {
+          const b = peek.querySelector('b'), use = peek.querySelector('use');
+          const label = target.querySelector('.nav-label');
+          if (b) b.textContent = (label && label.textContent) || '';
+          const icon = target.querySelector('use');
+          if (use && icon) use.setAttribute('href', icon.getAttribute('href') || '#i-home');
+        }
+        if (!first && navigator.vibrate) { try { navigator.vibrate(6); } catch {} }
+      }
+      if (peek) {
+        const center = x + width / 2;
+        const pw = peek.offsetWidth || 104;
+        const px = Math.max(2, Math.min(dr.width - pw - 2, center - pw / 2));
+        peek.style.transform = 'translate3d(' + px.toFixed(1) + 'px,0,0)';
+      }
+    }
+    function endScrub(e, cancelled) {
+      if (!scrub || (e && e.pointerId !== scrub.id)) return;
+      const s = scrub; scrub = null;
+      if (!s.active) return;
+      suppressClickUntil = performance.now() + 420;
+      dock.classList.remove('scrubbing');
+      document.body.classList.remove('dock-dragging');
+      if (peek) peek.classList.remove('show');
+      items.forEach((it) => it.classList.remove('scrub-target'));
+      try { dock.releasePointerCapture(s.id); } catch {}
+      if (cancelled || s.idx < 0) { syncDockIndicator(); return; }
+      const target = items[s.idx];
+      if (!target || s.idx === s.startIdx) { syncDockIndicator(); return; }
+      enterTab(target.dataset.tab, { navDir: s.idx > s.startIdx ? 'next' : 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
+      window.scrollTo(0, 0);
+    }
+    dock.addEventListener('pointerdown', (e) => {
+      if (desktop() || scrub) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const item = e.target && e.target.closest ? e.target.closest('.nav-item') : null;
+      const idx = item ? MAIN_TABS.indexOf(item.dataset.tab) : activeIndex();
+      if (idx < 0) return;
+      scrub = { id: e.pointerId, x0: e.clientX, y0: e.clientY, startIdx: idx, idx, active: false };
+    });
+    document.addEventListener('pointermove', (e) => {
+      if (!scrub || e.pointerId !== scrub.id) return;
+      const dx = e.clientX - scrub.x0, dy = e.clientY - scrub.y0;
+      if (!scrub.active) {
+        if (Math.abs(dx) < 9 && Math.abs(dy) < 9) return;
+        if (Math.abs(dy) > Math.abs(dx) * 1.15) { scrub = null; return; }
+        scrub.active = true;
+        try { dock.setPointerCapture(e.pointerId); } catch {}
+        dock.classList.add('scrubbing');
+        document.body.classList.add('dock-dragging');
+        if (peek) peek.classList.add('show');
+      }
+      if (e.cancelable) e.preventDefault();
+      scrubTo(e.clientX, scrub);
+    }, { passive: false });
+    document.addEventListener('pointerup', (e) => endScrub(e, false));
+    document.addEventListener('pointercancel', (e) => endScrub(e, true));
+    window.addEventListener('blur', () => endScrub(null, true));
+    document.addEventListener('visibilitychange', () => { if (document.hidden) endScrub(null, true); });
+    document.addEventListener('click', (e) => {
+      if (performance.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    window.addEventListener('resize', () => { if (!scrub) syncDockIndicator(); });
+    window.addEventListener('orientationchange', () => { if (!scrub) syncDockIndicator(); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!scrub) syncDockIndicator(); }).catch(() => {});
+  })();
 
   /* ==================== 3.12 手势：边缘右滑开抽屉 / 左滑关抽屉 / 主页面横滑切换 ==================== */
   (() => {

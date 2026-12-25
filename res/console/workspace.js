@@ -184,9 +184,10 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
   }
   function tabs(installed) {
     const count = store.data.plugins.length;
-    const tab = (to,label,active) => '<button ' + jump(to) + ' aria-pressed="' + active + '">' + label + '</button>';
+    const tab = (to, label, active, icon) => '<button type="button" ' + jump(to) + ' aria-pressed="' + active + '">' + svg(icon) +
+      '<span class="library-tab-label">' + label + '</span>' + (to === 'installed' ? '<span class="library-tab-count">' + count + '</span>' : '') + '</button>';
     return '<div class="library-tabs" role="group" aria-label="功能目录">' +
-      tab('installed','已安装 <span>' + count + '</span>',installed) + tab('available','发现新功能',!installed) + '</div>';
+      tab('installed', '已安装', installed, 'grid') + tab('available', '发现新功能', !installed, 'compass') + '</div>';
   }
   function featureCard(p, updating) {
     return '<article class="card tappable plugin-card task-row" role="button" tabindex="0" ' + detail(p.id) + '>' +
@@ -198,5 +199,5 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
     const state = !installed ? stateBadge('安装','get') : canUpdate ? stateBadge('可更新','update') : stateBadge('已安装','off');
     return row(catalog(e.id),pluginGlyph(e),title(e),sub(e),state,'avail-row');
   }
-  return { renderHome, featureCard, catalogRow, tabs, svg, jump, link };
+  return { renderHome, featureCard, catalogRow, tabs, svg, jump, link, title, iconOf: (p) => icons[p.id] || sectionIcon[pluginSection(p)] || 'grid' };
 }

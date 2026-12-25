@@ -39,7 +39,7 @@ members = [
 default-members = ["crates/host"]
 
 [workspace.package]
-version = "3.13.0"
+version = "3.14.0"
 edition = "2024"
 rust-version = "1.99"
 
