@@ -1,0 +1,49 @@
+{
+  "recorded_at": 1798233447,
+  "text_to_image": {
+    "status": 200,
+    "elapsed_ms": 637,
+    "type": "text_to_image",
+    "results": 3,
+    "first": {
+      "title": "标签： 大模型",
+      "url": "https://www.appinn.com/tag/%e5%a4%a7%e6%a8%a1%e5%9e%8b/",
+      "rerank_score": 3.0,
+      "authority": 3,
+      "site_name": "小众软件",
+      "image_keys": [
+        "image_alt",
+        "originurl",
+        "thumbnail_url",
+        "url"
+      ]
+    }
+  },
+  "image_to_image": {
+    "status": 200,
+    "elapsed_ms": 1513,
+    "type": "image_to_image",
+    "results": 2,
+    "first": {
+      "title": "1:1 复刻 DeepSeek App，实测，有差距！",
+      "url": "https://m.163.com/dy/article/LBRDKMAO0519EA27.html?spss=adap_pc",
+      "rerank_score": 1.4862503689741517,
+      "authority": 2,
+      "site_name": "手机网易网",
+      "image_keys": [
+        "image_alt",
+        "originurl",
+        "thumbnail_url",
+        "url"
+      ],
+      "content_types": [
+        "image",
+        "text",
+        "image",
+        "text",
+        "image",
+        "text"
+      ]
+    }
+  }
+}

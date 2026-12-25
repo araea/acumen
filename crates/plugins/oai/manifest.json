@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "1.11.0",
+  "version": "1.12.1",
   "display_name": "AI 房间与模型接入",
-  "summary": "多房间 AI 对话：可配置供应商、房间历史与模型/思考/提示词；全量档智能体工具链含本地文件/沙箱终端、satori_* 群聊查询与动作、acumen_command 指令代办、schedule 定时提醒与任务、note 号主手记、熟人群记忆、delegate 子助手、view_image、sticker 共享表情库（偷图/贴图/改标签）、acumen_plugins 插件管理；支持视觉/语音/文件/媒体生成/Midjourney、头像/群友头像视觉描述、自动表情视觉标签、每日视觉额度与统一模型调用服务、长期历史全文检索（history_search）",
+  "summary": "多房间 AI 对话：可配置供应商、房间历史与模型/思考/提示词；全量档智能体工具链含本地文件/沙箱终端、satori_* 群聊查询与动作、acumen_command 指令代办、schedule 定时提醒与任务、note 号主手记、熟人群记忆、delegate 子助手、view_image、DeepSeek 图片搜索 image_search（以文搜图/以图搜图+区域裁剪+结果图直达视觉）、sticker 共享表情库（偷图/贴图/改标签）、acumen_plugins 插件管理；支持视觉/语音/文件/媒体生成/Midjourney、头像/群友头像视觉描述、自动表情视觉标签、每日视觉额度与统一模型调用服务、长期历史全文检索（history_search）",
   "tagline": "给群聊开几间 AI 房间",
   "section": "ai",
   "rank": 10,
@@ -32,7 +32,7 @@
       "detail": "不带参数发送 oai 或 !oai 查看帮助。推荐在「AI 供应商」面板填写密钥，不用在群里发；也可发 oai <供应商> <密钥>（或加地址）接入并拉取模型列表，发过带密钥的消息会尝试自动撤回；oai <供应商> 清除指令保存的密钥，oai 用 <模型> 切换全局默认模型。密钥只写入插件数据目录 0600 权限的 config.json。房间操作：/# 或 !/# 看房间，/% 或 !/% 拉模型列表，##名称 (描述) [模型] [提示词] 建房，<房间名> <内容> 对话。"
     }
   ],
-  "help_text": "发 oai 看速查卡片（帮助、# 房间列表、% 模型列表、长历史/提示词/长报错自动渲染为靛蓝薄荷 M3E 卡片图，短确认仍发纯文本，出图失败自动回退文字，重复内容走成图缓存秒发）；前缀兼容 !# / !% 与 /# / /%。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词（/$ 看），/*、/N、_* 看/导出历史，-* 清空公共历史，-*! 清空全部。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；web/full 可自动联网搜索与读取网页；full+admins 可在 data/oai/workspace 读写/编辑/通配查找/正则搜索文件并在 proot 沙箱运行 bash 终端；还可使用 satori_context/read/history/group/api/action/memo 群聊工具与 history_search 长期历史全文检索、acumen_command 代办插件指令、schedule 定时提醒与任务、note 号主手记、view_image 看图、sticker 共享表情库、delegate 子助手与 acumen_plugins 管理插件；支持图片视觉与语音转写/朗读；gpt-image/flux/suno/veo 出图/写歌/拍片；mj/midjourney 走 Midjourney（默认 relax、默认 --v 8.2、中文自动翻译）。长回复按 plain_text_max_chars 渲染卡片图并支持 Markdown 排版。",
+  "help_text": "发 oai 看速查卡片（帮助、# 房间列表、% 模型列表、长历史/提示词/长报错自动渲染为靛蓝薄荷 M3E 卡片图，短确认仍发纯文本，出图失败自动回退文字，重复内容走成图缓存秒发）；前缀兼容 !# / !% 与 /# / /%。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词（/$ 看），/*、/N、_* 看/导出历史，-* 清空公共历史，-*! 清空全部。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；web/full 可自动联网搜索、DeepSeek 图片搜索（image_search：以文搜图 / 以图搜图 / 相对区域裁剪 / 多图结果直达视觉）与读取网页；full+admins 可在 data/oai/workspace 读写/编辑/通配查找/正则搜索文件并在 proot 沙箱运行 bash 终端；还可使用 satori_context/read/history/group/api/action/memo 群聊工具与 history_search 长期历史全文检索、acumen_command 代办插件指令、schedule 定时提醒与任务、note 号主手记、view_image 看图、sticker 共享表情库、delegate 子助手与 acumen_plugins 管理插件；支持图片视觉与语音转写/朗读；gpt-image/flux/suno/veo 出图/写歌/拍片；mj/midjourney 走 Midjourney（默认 relax、默认 --v 8.2、中文自动翻译）。长回复按 plain_text_max_chars 渲染卡片图并支持 Markdown 排版。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -205,9 +205,12 @@
         ],
         "max_uses": 4,
         "timeout_seconds": 20,
-        "results": 8
+        "results": 8,
+        "image_enabled": true,
+        "image_attach": 2,
+        "image_timeout_seconds": 90
       },
-      "description": "联网工具配置（房间工具档位需为 web 或 full 才会挂载搜索工具）。子键：enabled 是否启用；providers 后端顺序（auto 自动挑选，或 deepseek/tavily/brave/serper/exa/bocha/searxng/bing/duckduckgo）；max_uses 单轮联网搜索与网页读取次数上限（默认 4）；results 单次返回条数（默认 8）；timeout_seconds 单次请求超时（默认 20 秒）；backends 各后端密钥表（如 {\"tavily\": {\"api_key\": \"...\"}}，自动脱敏；DeepSeek 官方密钥也可自动复用）。",
+      "description": "联网工具配置（房间工具档位需为 web 或 full 才会挂载搜索与图片搜索工具）。子键：enabled 是否启用；providers 后端顺序（auto 自动挑选，或 deepseek/tavily/brave/serper/exa/bocha/searxng/bing/duckduckgo）；max_uses 单轮联网搜索、图片搜索与网页读取次数上限（默认 4）；results 单次返回条数（默认 8，图片搜索也用作默认条数）；timeout_seconds 单次请求超时（默认 20 秒）；image_enabled 是否启用 DeepSeek 图片搜索（默认开）；image_attach 图片搜索结果自动附给模型看的张数（0-4，默认 2，0 只看文字结果）；image_timeout_seconds 图片搜图/上传超时（10-180 秒，默认 90）；backends 各后端密钥表（如 {\"tavily\": {\"api_key\": \"...\"}}，自动脱敏；DeepSeek 官方密钥也可自动复用）。",
       "section": "请求与对话",
       "advanced": true
     },
@@ -574,6 +577,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "AI 房间提示信息与长文本提示全面卡片图化（全新 Material 3 Expressive 靛蓝薄荷视觉，480 手机优先版心，与 3.13+ 控制台同源初芽品牌，深浅双色随北京时间切换）：oai 帮助改成分区指令速查卡（紧凑读数胶囊 + 2 列指令格 + 密钥接入与清空警示分离）；# 房间列表改为 M3E 连体分段列表（首字色块、模型/工具/思考胶囊、公共/私聊单行计数）；% 模型列表改为按供应商分组的 2 列对齐胶囊（组头标前缀、胶囊显示模型短名完整不截断、实心高亮默认模型、失败原因内联卡）；oai 用（无参数）出带全局序号的可选模型卡；超字数房间历史/私聊历史出 #序号气泡（用户实心靛蓝、助手浅底、附件独立分层、长消息折叠提示按序号看全文；查指定序号则给完整原文），长提示词出内嵌直条引用卡，长报错/后台长错误自动出脱敏提示卡；AI 长回复卡同步新视觉并支持 Markdown 标题/粗体/列表/引用/代码块排版。短确认与密钥相关回复始终发纯文本；出图失败/超时/结果不明绝不补发重复文字；提示词/历史/报错卡用一次性 PNG 发出即删不缓存，仅公共目录卡片进 LRU 缓存（0600 权限、24h TTL、最多 24 张）并加串行渲染锁；错误文本自动脱敏，未知指令中的疑似密钥打码并尝试撤回原消息。",
+  "release_notes": "智能体新增 DeepSeek 官方图片搜索 image_search：mode=text 以文搜图（query 1-10000 字、count 1-20、可选 need_content 返回来源页图文内容）；mode=image 以图搜图（支持公网图片链接、收件箱附件名、工作区相对路径，支持 region 相对坐标裁剪、可选辅助 query 与 10-8192 像素/32 MB 自动校验重编码），返回图片临时直链/缩略图/原图地址、来源页、标题、摘要、站点、时间、权威性与排序分；默认把最相关 2 张结果图缩放后直接附给多模态模型看（image_attach 0-4 可调），并可经 satori_action send parts 发到群里。DeepSeek 服务忙/限流/5xx 自动指数退避重试、多密钥轮换，402/401/400 内容审核/413 给出明确中文错误。宿主 http_request 新增 body_file/response_file 文件通道（请求体上限 48 MiB、响应 64 MiB 落盘），突破 1 MiB 协议帧与 2 MiB 字符串限制；模型补全、ASR/TTS、头像与媒体下载/发送全部改走文件通道，大图/长上下文/大音频不再被帧上限截断；satori_action 发送本地文件兼容 workspace/inbox/cache 路径并按图片魔数纠正文件名与 MIME。",
   "version_epoch": 1
 }

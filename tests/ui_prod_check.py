@@ -30,7 +30,18 @@ STATE = {
 DATA = {
     '/api/help': {'features': PLUGINS, 'prefixes': ['/']},
     '/api/state': STATE, '/api/tasks': {'tasks': []}, '/api/jobs': {'jobs': []},
-    '/api/settings': {'settings': {'instance_name': PRIVATE}},
+    '/api/settings': {'settings': {
+        'instance_name': PRIVATE, 'command_prefix': ['!'],
+        'global_filter': {'enable_blacklist': True, 'enable_whitelist': False, 'blacklist': ['red:group:10001'], 'whitelist': []},
+        'channels': {p['id']: {'white': [], 'black': ['red:group:10001'] if i == 0 else []} for i, p in enumerate(PLUGINS)},
+        'update': {'repositories': [], 'channel': 'stable', 'window_start': '03:00', 'window_end': '05:00', 'auto': True, 'jitter_seconds': 900, 'check_interval_minutes': 360},
+        'console': {'enabled': True, 'bind': '127.0.0.1', 'port': 7802, 'dev_assets': ''},
+        'bots': [{'id': 'mock', 'enabled': True, 'protocol': 'satori', 'url': 'http://127.0.0.1:3001', 'module': 'satori_qq', 'token_set': True}],
+    }},
+    '/api/directory': {'items': [
+        {'platform': 'red', 'kind': 'group', 'channel_id': '10001', 'name': '测试群'},
+        {'platform': 'wechat', 'kind': 'private', 'channel_id': 'wxid_demo', 'name': '测试好友'},
+    ]},
     '/api/search/facets': {'groups': GROUPS}, '/api/search/status': {'index': {'indexed_rows': 2400}},
     '/api/search': {'query': PRIVATE, 'results': HITS},
     '/api/search/context': {'messages': [dict(HITS[0], hit=True), HITS[1]]},

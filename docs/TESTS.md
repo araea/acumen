@@ -1,4 +1,4 @@
-# 测试与验收（3.19.0）
+# 测试与验收（3.20.0）
 
 回归由 `scripts/run_suite.py` 并行调度：每个脚本独立临时目录与随机端口；改 Rust 后先 `cargo build --locked --workspace`。默认 `ACUMEN_SKIP_SHOTS=1`（不重拍截图），`ACUMEN_UI_SHOTS=1` 时重出控制台深浅截图。
 
@@ -8,6 +8,13 @@ cargo test --locked --workspace       # 37 个测试目标，121 passed / 9 igno
 python3 scripts/run_suite.py --jobs 3 # 36/36 全量回归（3.12.0 实测 400.32s，CPU 1131.15s）
 python3 tests/console_pro.py          # WebUI Pro 真实 Chromium 行为验收（69 项）
 ```
+
+
+## 3.20.0（DeepSeek 图片搜索与大文件通道）
+
+- `cargo test --locked --offline --workspace`：全部通过；oai 单测 18/18（新增 `image_search` 的 region 校验、裁剪重编码、请求体 schema 3 项）。
+- 新增 `tests/oai_image_search.py` 20/20：以文搜图请求 schema/need_content/视觉附图、收件箱附件以图搜图、region 裁剪 120×80→60×80、3.24 MB 大图请求体 >1 MiB 经 `body_file` 上传、URL 下载转 base64、503 自动重试、400 内容审核、空结果、attach=0 不附图、无工具档位不挂载；结果 `docs/oai-image-search-results.json`。
+- 回归：`tests/tools.py`、`tests/config_truth.py`、`tests/oai_ext.py`、`tests/plugins.py` 全过；真实生产验证记录 `docs/production-3.20.0.json`。
 
 ## 3.19.0（账号身份、范围选择与 M3E 配置）
 

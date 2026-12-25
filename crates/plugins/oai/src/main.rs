@@ -13,6 +13,8 @@ fn social_sweep_marks() -> &'static std::sync::Mutex<std::collections::HashMap<S
 mod agent;
 mod attachments;
 mod card;
+mod fetch;
+mod image_search;
 mod local;
 mod reminders;
 mod media;
@@ -1235,8 +1237,18 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
                     let offset = args.get("offset").and_then(Value::as_u64).map(|n| n as usize);
                     search::web_fetch(ctx, &oai_config_value, &mut tool_session, url, offset).await
                 }
+                "image_search" if use_web => {
+                    let ori_question = if current_user.trim().is_empty() { trigger_text.as_str() } else { current_user.as_str() };
+                    match image_search::run(ctx, &search_cfg, &mut tool_session, &args, ori_question).await {
+                        Ok(outcome) => {
+                            tool_state.pending_images.extend(outcome.images);
+                            Ok(outcome.text)
+                        }
+                        Err(error) => Err(error),
+                    }
+                }
                 "list_dir" | "read_file" | "write_file" | "run_terminal" | "bash" | "read" | "write" | "edit" | "glob" | "grep" if local_tools => local::execute(ctx, name, &args).await,
-                other if local_tools && other != "web_search" && other != "web_fetch" => agent::execute(ctx, &cfg, job, other, &args, &mut tool_state).await,
+                other if local_tools && other != "web_search" && other != "web_fetch" && other != "image_search" => agent::execute(ctx, &cfg, job, other, &args, &mut tool_state).await,
                 other => Err(format!("未知工具：{other}")),
             };
             let content = match result {
@@ -1249,7 +1261,7 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
                 "content": content.chars().take(16_000).collect::<String>(),
             }));
             if !tool_state.pending_images.is_empty() {
-                let mut parts: Vec<Value> = vec![json!({"type": "text", "text": "（下面是 view_image 附上的图片，直接查看即可）"})];
+                let mut parts: Vec<Value> = vec![json!({"type": "text", "text": "（下面是工具附上的图片，直接查看即可）"})];
                 for url in tool_state.pending_images.drain(..) {
                     parts.push(json!({"type": "image_url", "image_url": {"url": url}}));
                 }

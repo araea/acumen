@@ -106,17 +106,21 @@ class Session:
         self.mock_out = open(self.mock_log, "wb")
         self.mock = subprocess.Popen([str(BIN / "acumen-mock-satori"), "--listen", f"127.0.0.1:{self.mock_port}", "--token", "devtoken", "--self-id", "bot-1"], cwd=ROOT, stdout=self.mock_out, stderr=subprocess.STDOUT)
         PROCS.append(self.mock)
+        if not bs.wait_until(lambda: bool(bs.get_mock(self.mock_port, "/health")), 15):
+            raise RuntimeError(f"mock satori not ready: {self.mock_log.read_text(errors='replace')[-500:]}")
         self.host_out = open(self.host_log, "wb")
         self.host = subprocess.Popen([str(BIN / "acumen"), "serve", "--root", str(self.root)], cwd=ROOT, env=merged_env, stdout=self.host_out, stderr=subprocess.STDOUT)
         PROCS.append(self.host)
         if not bs.wait_until(lambda: (self.root / "state" / "console-token").exists() and len((self.root / "state" / "console-token").read_text().strip()) > 8, 20):
             raise RuntimeError(f"console not ready: {self.host_log.read_text(errors='replace')[-800:]}")
         self.token = (self.root / "state" / "console-token").read_text().strip()
+        if not bs.wait_until(lambda: bool((bs.get_state(self.console_port, self.token) or {}).get("host", {}).get("pid")), 20):
+            raise RuntimeError(f"console api not ready: {self.host_log.read_text(errors='replace')[-800:]}")
         if not bs.wait_until(lambda: bs.get_mock(self.mock_port, "/mock/state").get("identified") == 1, 20):
             raise RuntimeError("mock satori not identified")
 
     def state(self):
-        return bs.get_state(self.console_port, self.token)
+        return bs.wait_until(lambda: bs.get_state(self.console_port, self.token) or None, 10) or bs.get_state(self.console_port, self.token)
 
     def send(self, group, text, user="u1"):
         return bs.post_mock(self.mock_port, "/mock/event", {"group_id": group, "channel_id": group, "user_id": user, "text": text})

@@ -464,8 +464,11 @@ impl Db {
             DELETE FROM message_activity WHERE login_id = OLD.login_id AND group_id = OLD.group_id
               AND user_id = OLD.user_id AND day = CAST(OLD.timestamp / 86400 AS INTEGER) AND count <= 0;
         END;")?;
-        let activity_ready = self.query("SELECT value FROM meta WHERE key = 'message_activity_v1'", &[])
+        let schema_version = self.query("PRAGMA user_version", &[])
+            .ok().and_then(|r| r.first().and_then(|row| row.first()).map(|v| v.as_i64())).unwrap_or(0);
+        let legacy_activity_done = self.query("SELECT value FROM meta WHERE key = 'message_activity_v1'", &[])
             .ok().and_then(|r| r.first().and_then(|row| row.first()).map(|v| v.as_str() == "done")).unwrap_or(false);
+        let activity_ready = schema_version >= 1 || legacy_activity_done;
         if !activity_ready {
             let _ = self.exec("DELETE FROM message_activity");
             self.exec("INSERT INTO message_activity(login_id, group_id, user_id, day, count, last_ts)
@@ -474,7 +477,8 @@ impl Db {
                 WHERE group_id IS NOT NULL AND group_id != '' AND user_id IS NOT NULL AND user_id != ''
                   AND login_id IS NOT NULL AND login_id != '' AND timestamp > 0
                 GROUP BY login_id, group_id, user_id, CAST(timestamp / 86400 AS INTEGER)")?;
-            let _ = self.exec("INSERT INTO meta(key, value) VALUES('message_activity_v1','done') ON CONFLICT(key) DO UPDATE SET value='done'");
+            // 用 SQLite 内建 user_version 记录派生表已回填，避免写 meta 表破坏迁移前后的源/目标行数核验。
+            let _ = self.exec("PRAGMA user_version = 1");
         }
         self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_channel_time ON messages(login_id, channel_id, timestamp);
         CREATE INDEX IF NOT EXISTS idx_messages_login_msgid ON messages(login_id, message_id, timestamp);

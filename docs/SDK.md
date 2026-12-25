@@ -88,6 +88,7 @@ ctx.call_timeout("send_message", serde_json::json!({
 - `directory_query`（`satori_read`，微信连接）：`action=contacts|recent|members`，返回原 Satori 响应（联系搜索/最近会话/群成员）。
 - `send_message` / `send_file`：可选 `login_id`（需 `broadcast`；显式跨登录路由）、`strict_http_failure=true`（429/503 按明确失败标记并允许同 `op_id` 重试；未声明保持不明确回执语义）。失败回执行可按同幂等键重试并复用原回执行。
 - `http_download`：支持 `method`（GET/POST）与 `body`（≤2 MiB），仍逐跳重定向/SSRF 校验。
+- `http_request` 大文件通道（宿主 3.20.0）：支持 `body_file`（插件数据目录内安全相对路径，≤48 MiB，作为请求体直接发送）与 `response_file`（响应体原子落到插件数据目录 0600 文件，响应上限 64 MiB；回包 `body` 只带 4000 字预览、`saved/path/size/sha256`），绕过 1 MiB 协议帧限制；插件读完文件后自行清理。
 - `screenshot`（整页）：`format=jpeg`、`quality`、`scale` 1–4、`ACUMEN2_SCREENSHOT_PIXELS` 覆盖像素预算（默认约 32M 像素）。
 - 显式发送目标（3.4.0）：`acumen_sdk::Target`（`platform/kind/channel_id/login_id`）解析 `平台:group:ID`、`平台:private:ID` 或旧 `group:ID`/`user:ID`（用默认平台），末尾 `|login_id` 绑定账号；`ctx.send_to_explicit(&target, text, reply_to, op_id)`、`ctx.send_file_explicit(...)`、`ctx.schedule_set_target(id, every, &target, payload)`。宿主只接受显式绑定（或事件上下文授权登录），多账号歧义/离线/未知平台都会报错，插件应记录脱敏日志（`target.masked()`）并跳过，不要回退猜测。
 - `schedule_set`：接收 `platform/adapter/login_id` 并持久化任务绑定（无绑定或 init 未给平台报 `target_platform_required`）；调度器 tick 不再回退微信/首个在线连接或最近会话路由。

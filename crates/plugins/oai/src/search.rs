@@ -16,6 +16,9 @@ pub struct SearchConfig {
     pub max_uses: usize,
     pub timeout_seconds: u64,
     pub results: usize,
+    pub image_enabled: bool,
+    pub image_attach: usize,
+    pub image_timeout_seconds: u64,
     backends: HashMap<String, Backend>,
 }
 
@@ -27,6 +30,9 @@ impl Default for SearchConfig {
             max_uses: 4,
             timeout_seconds: 20,
             results: 8,
+            image_enabled: true,
+            image_attach: 2,
+            image_timeout_seconds: 90,
             backends: HashMap::new(),
         }
     }
@@ -40,6 +46,15 @@ impl SearchConfig {
             if let Some(n) = search.get("max_uses").and_then(Value::as_u64) { cfg.max_uses = n.clamp(1, 20) as usize; }
             if let Some(n) = search.get("timeout_seconds").and_then(Value::as_u64) { cfg.timeout_seconds = n.clamp(5, 120); }
             if let Some(n) = search.get("results").and_then(Value::as_u64) { cfg.results = n.clamp(1, 20) as usize; }
+            if let Some(b) = search.get("image_enabled").and_then(Value::as_bool) { cfg.image_enabled = b; }
+            if let Some(n) = search.get("image_attach").and_then(Value::as_u64) { cfg.image_attach = n.min(4) as usize; }
+            if let Some(n) = search.get("image_timeout_seconds").and_then(Value::as_u64) { cfg.image_timeout_seconds = n.clamp(10, 180); }
+            // 兼容嵌套 image 表（便于旧配置/手写配置迁移），平铺键优先。
+            if let Some(image) = search.get("image").and_then(Value::as_object) {
+                if let Some(b) = image.get("enabled").and_then(Value::as_bool) { cfg.image_enabled = b; }
+                if let Some(n) = image.get("attach").and_then(Value::as_u64) { cfg.image_attach = n.min(4) as usize; }
+                if let Some(n) = image.get("timeout_seconds").and_then(Value::as_u64) { cfg.image_timeout_seconds = n.clamp(10, 180); }
+            }
             if let Some(arr) = search.get("providers").and_then(Value::as_array) {
                 let list: Vec<String> = arr.iter().filter_map(Value::as_str).map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect();
                 if !list.is_empty() { cfg.providers = list; }
@@ -109,6 +124,17 @@ impl SearchConfig {
     fn timeout_ms(&self) -> u64 {
         self.timeout_seconds * 1000
     }
+
+    pub(crate) fn deepseek_keys(&self) -> Vec<String> { self.keys("deepseek") }
+    pub(crate) fn deepseek_base(&self) -> String {
+        let base = self.base("deepseek");
+        let base = if base.trim().is_empty() { "https://api.deepseek.com".to_string() } else { base.trim().trim_end_matches('/').to_string() };
+        let trimmed = base.strip_suffix("/v1").unwrap_or(&base);
+        trimmed.trim_end_matches('/').to_string()
+    }
+    pub(crate) fn image_timeout_ms(&self) -> u64 {
+        self.image_timeout_seconds.saturating_mul(1000).clamp(10_000, 180_000)
+    }
 }
 
 pub struct Session {
@@ -121,7 +147,7 @@ impl Session {
     pub fn new(cfg: &SearchConfig) -> Self {
         Self { uses: 0, max_uses: cfg.max_uses, cache: HashMap::new() }
     }
-    fn take(&mut self) -> Result<(), String> {
+    pub(crate) fn take(&mut self) -> Result<(), String> {
         if self.uses >= self.max_uses {
             return Err(format!("本轮联网工具调用已达上限（{} 次），请基于已有信息作答或直接说明需要换轮再查", self.max_uses));
         }
@@ -374,11 +400,11 @@ async fn searxng_search(ctx: &PluginContext, cfg: &SearchConfig, query: &str, li
 }
 
 async fn deepseek_search(ctx: &PluginContext, cfg: &SearchConfig, query: &str, limit: usize) -> Result<Vec<Hit>, String> {
-    let base = if cfg.base("deepseek").is_empty() { "https://api.deepseek.com".to_string() } else { cfg.base("deepseek") };
+    let base = cfg.deepseek_base();
     let url = format!("{}/v1/tools/search", base.trim_end_matches('/'));
     let mut last_error = String::new();
     for key in cfg.keys("deepseek") {
-        let body = json!({ "query": query, "count": (limit + 3).min(50), "need_content": false });
+        let body = json!({ "type": "text", "query": query, "count": (limit + 3).min(50), "need_content": false });
         match http_json(ctx, "POST", &url, json!({ "Content-Type": "application/json", "Authorization": format!("Bearer {key}") }), Some(&body), cfg.timeout_ms(), 1536 * 1024).await {
             Ok(value) => {
                 let mut seen = std::collections::HashSet::new();
@@ -457,7 +483,7 @@ async fn fetch_text(ctx: &PluginContext, cfg: &SearchConfig, raw_url: &str) -> R
     if !matches!(parsed.scheme(), "http" | "https") { return Err("只支持 http/https 网址".into()); }
     // 配了 DeepSeek 官方密钥时先走官方 fetch（返回 Markdown），失败再本地抓取。
     if !cfg.keys("deepseek").is_empty() {
-        let base = if cfg.base("deepseek").is_empty() { "https://api.deepseek.com".to_string() } else { cfg.base("deepseek") };
+        let base = cfg.deepseek_base();
         let url = format!("{}/v1/tools/fetch", base.trim_end_matches('/'));
         for key in cfg.keys("deepseek") {
             let body = json!({ "url": parsed.as_str() });
@@ -591,6 +617,32 @@ pub fn tool_definitions() -> Value {
                         "offset": { "type": "integer", "description": "可选，从第几个字符开始读" }
                     },
                     "required": ["url"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "image_search",
+                "description": "联网图片搜索（DeepSeek 官方图片搜索，由自研搜索引擎支持）：mode=text 以文搜图（给 query）；mode=image 以图搜图（给 source：http(s) 图片链接、收件箱附件名或工作区相对路径，可再给辅助 query 与 region 相对裁剪区域）。返回图片临时直链/缩略图、来源页、标题、摘要、站点与时间等，并可自动把最相关结果图附给你看；要把图片发到群里可用 satori_action 的 send parts（type=image, source=图片链接），要看大图可用 view_image。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "mode": { "type": "string", "enum": ["text", "image"], "description": "text=以文搜图（默认）；image=以图搜图" },
+                        "query": { "type": "string", "description": "搜索词；mode=image 时可选，作为辅助检索文本" },
+                        "source": { "type": "string", "description": "mode=image 必填：图片 http(s) 链接、收件箱附件名（如 img.jpg）或工作区相对路径" },
+                        "region": {
+                            "type": "object",
+                            "description": "可选：只搜索图片的相对区域（0~1 坐标，默认整图）",
+                            "properties": {
+                                "x_min": { "type": "number" }, "y_min": { "type": "number" },
+                                "x_max": { "type": "number" }, "y_max": { "type": "number" }
+                            }
+                        },
+                        "count": { "type": "integer", "minimum": 1, "maximum": 20, "description": "可选，返回条数 1-20，默认跟随配置" },
+                        "need_content": { "type": "boolean", "description": "可选，同时返回来源页图文正文摘要" },
+                        "attach": { "type": "integer", "minimum": 0, "maximum": 4, "description": "可选，附带几张结果图片直接给你看（0 表示不看图，默认见配置）" }
+                    }
                 }
             }
         }

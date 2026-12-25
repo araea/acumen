@@ -716,12 +716,16 @@ async fn http_request(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
     let raw_url = params.get("url").and_then(Value::as_str).ok_or_else(|| ProtoError::new("bad_params", "url required"))?;
     let url = validate_url(raw_url).await?;
     let method = allowed_method(params.get("method").and_then(Value::as_str).unwrap_or("GET"))?;
-    let max_bytes = params.get("max_bytes").and_then(Value::as_u64).unwrap_or(512 * 1024).clamp(1, 16 * 1024 * 1024) as usize;
+    let response_file = params.get("response_file").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let response_cap: u64 = if response_file.is_some() { 64 * 1024 * 1024 } else { 16 * 1024 * 1024 };
+    let max_bytes = params.get("max_bytes").and_then(Value::as_u64).unwrap_or(512 * 1024).clamp(1, response_cap) as usize;
     let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(20_000).clamp(500, 600_000);
     let client = crate::http::builder().timeout(Duration::from_millis(timeout_ms)).redirect(reqwest::redirect::Policy::none()).build()
         .map_err(|e| ProtoError::new("http", e.to_string()))?;
     let mut req = client.request(method, url.clone());
     req = apply_headers(req, &params);
+    // 大请求体不走 JSON/帧传输：插件先把原始字节写到自己的数据目录，这里按安全相对路径读取后直接作为 HTTP body 发出。
+    // 这样突破 1 MiB 协议帧与 2 MiB 字符串 body 限制，DeepSeek 图片搜索等 48 MiB 级请求也能稳定提交。
     if let Some(body) = params.get("body").and_then(Value::as_str) {
         if body.len() > 2 * 1024 * 1024 {
             return Err(ProtoError::new("bad_params", "request body exceeds 2 MiB"));
@@ -738,6 +742,21 @@ async fn http_request(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
             return Err(ProtoError::new("bad_params", "request body exceeds 16 MiB"));
         }
         req = req.body(raw);
+    } else if let Some(rel) = params.get("body_file").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        let (base_canon, full) = plugin_data_file_path(app, worker, rel)?;
+        let canon = full.canonicalize().map_err(|e| ProtoError::new("not_found", format!("body_file not found: {e}")))?;
+        if !canon.starts_with(&base_canon) {
+            return Err(ProtoError::new("bad_params", "body_file escapes plugin data directory"));
+        }
+        let meta = std::fs::metadata(&canon).map_err(|e| ProtoError::new("io", format!("stat body_file: {e}")))?;
+        if !meta.is_file() {
+            return Err(ProtoError::new("bad_params", "body_file is not a regular file"));
+        }
+        if meta.len() > 48 * 1024 * 1024 {
+            return Err(ProtoError::new("too_large", "request body exceeds 48 MiB"));
+        }
+        let raw = std::fs::read(&canon).map_err(|e| ProtoError::new("io", format!("read body_file: {e}")))?;
+        req = req.body(raw);
     }
     let response = cancellable(app, &grant, req.send()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
     let status = response.status().as_u16();
@@ -750,9 +769,26 @@ async fn http_request(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
     let bytes = cancellable(app, &grant, response.bytes()).await?.map_err(|e| ProtoError::retryable("http", e.to_string()))?;
     let truncated = bytes.len() > max_bytes;
     let slice = &bytes[..bytes.len().min(max_bytes)];
-    let body = String::from_utf8_lossy(slice).to_string();
+    let body = if response_file.is_some() {
+        // 落盘时只回传一小段预览（错误响应的 message 也能带回去），避免响应体把协议帧撑爆。
+        String::from_utf8_lossy(&slice[..slice.len().min(16 * 1024)]).chars().take(4000).collect()
+    } else {
+        String::from_utf8_lossy(slice).to_string()
+    };
     let mut result = json!({"status": status, "headers": headers, "body": body, "truncated": truncated, "url": url.as_str()});
-    if params.get("response_base64").and_then(Value::as_bool).unwrap_or(false) {
+    if let Some(rel) = response_file {
+        let (base_canon, dest) = plugin_data_file_path(app, worker, rel)?;
+        crate::util::atomic_write(&dest, slice, 0o600).map_err(|e| ProtoError::new("io", format!("write response_file: {e}")))?;
+        let canon = dest.canonicalize().map_err(|e| ProtoError::new("io", format!("canonicalize response_file: {e}")))?;
+        if !canon.starts_with(&base_canon) {
+            let _ = std::fs::remove_file(&dest);
+            return Err(ProtoError::new("bad_params", "response_file escapes plugin data directory"));
+        }
+        result["saved"] = json!(true);
+        result["path"] = json!(rel);
+        result["size"] = json!(slice.len());
+        result["sha256"] = json!(crate::util::sha256_hex(slice));
+    } else if params.get("response_base64").and_then(Value::as_bool).unwrap_or(false) {
         use base64::Engine as _;
         result["body_base64"] = json!(base64::engine::general_purpose::STANDARD.encode(slice));
     }

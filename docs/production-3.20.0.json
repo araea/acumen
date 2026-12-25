@@ -1,0 +1,96 @@
+{
+  "version": "3.20.0",
+  "recorded_at": 1798233940,
+  "upgraded_from": "3.19.0",
+  "host": "3.20.0",
+  "console_version": "3.20.0",
+  "host_pid": 20958,
+  "host_sha256": "450b71ec65d9b606dc3a13f29236a863851104c758b61108d296a4a279832770",
+  "packages": 28,
+  "enabled_features": 20,
+  "generation": 228,
+  "oai": "1.12.1",
+  "satori": [
+    {
+      "platform": "wechat",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true,
+      "name": "nawyjx"
+    },
+    {
+      "platform": "red",
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true,
+      "name": "nawyjx"
+    }
+  ],
+  "worker_errors": [],
+  "doctor_ok": true,
+  "config_validate": true,
+  "receipts": {
+    "failed": 8,
+    "failed_dismissed": 29,
+    "unresolved": 0
+  },
+  "startup_warn_error_lines": 0,
+  "console_bundle": {
+    "version": "3.20.0",
+    "files": 29,
+    "sha256": "6afa986643d3b94deef188bd249f5d3e5d584f5dd1c8b2db777be66f1b7c44d9"
+  },
+  "update_check": {
+    "console": "3.20.0",
+    "core": "3.20.0",
+    "core_gz_sha256": "31ca39c45646716ea131da3b9e431c83e11f1914fc6c4b84840b95096dd37be1",
+    "core_gz_size": 11945402,
+    "tuf_timestamp_version": 34,
+    "tuf_targets_version": 34,
+    "tuf_snapshot_version": 34,
+    "history_count": 364,
+    "visible_packages": 28,
+    "updatable": 0
+  },
+  "real_deepseek_test": {
+    "method": "isolated production 3.20.0 package (oai 1.12.1) with real DeepSeek key from production config + real api.deepseek.com (mock Satori/local LLM)",
+    "text_to_image": "ok (REAL-TEXT-OK)",
+    "image_to_image_url_png": "ok (REAL-I2I-OK)",
+    "image_to_image_public_webp": "ok (REAL-I2I-OK)",
+    "result_image_attached_to_model": "ok",
+    "evidence": "docs/deepseek-image-search-e2e-3.20.0.json"
+  },
+  "prod_readonly_ui_probe": {
+    "file": "docs/prod-ui-results-3.20.0.json",
+    "ok": true,
+    "count": 28,
+    "failed": 0
+  },
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.20.0-20261226-051655",
+  "rollback": "停服后恢复备份目录并 ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start；或 bin/acumen.prev（3.19.0 sha256 4c3d1ad5…）配 console/3.19.0 与 oai 1.11.0",
+  "cloud": {
+    "host": "bot (120.26.241.127)",
+    "published": "console/3.20.0 + core/3.20.0 + oai 1.12.1 + TUF v34 + latest.json",
+    "files_uploaded": 42,
+    "files_uploaded_v33": 38,
+    "files_uploaded_v34": 4,
+    "skipped_identical_v32": 372,
+    "skipped_identical_v33": 409,
+    "bundle_sha256": "6afa986643d3b94deef188bd249f5d3e5d584f5dd1c8b2db777be66f1b7c44d9",
+    "core_gz_sha256": "31ca39c45646716ea131da3b9e431c83e11f1914fc6c4b84840b95096dd37be1",
+    "oai_pkg_sha256": "4662fe9f80ff2c5f299188ccec01706ab56bc648da32b75db05a9f57828610d9",
+    "tuf_timestamp_version": 34,
+    "tuf_timestamp_sha256": "56db1e0e7fe6f6fc5a04d2bf202b45c17b834aa3ba1ae1eed028d97aae9d834a",
+    "https_checked": [
+      "console/latest.json",
+      "core/latest.json",
+      "console/3.20.0/bundle.json",
+      "core/3.20.0/core.json",
+      "core/3.20.0/acumen-3.20.0-android-aarch64.gz",
+      "metadata/timestamp.json"
+    ],
+    "note": "阿里云承载更新分发仓库与 Caddy HTTPS；ssh bot 为发布通道，沿用既有 @acumenV3 Caddy 路由与只读静态边界，不部署 bot 进程（针对云服务器环境的发布通道特化适配沿用）"
+  },
+  "commit": null,
+  "github_release": null
+}

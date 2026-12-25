@@ -1,3 +1,12 @@
+## 3.20.0
+
+**DeepSeek 官方图片搜索接入 OAI 智能体，宿主新增 48 MiB 请求 / 64 MiB 响应文件通道（宿主/控制台 3.20.0；oai 1.12.1；TUF v33→v34）。**
+
+- **图片搜索 image_search（oai 1.12.1）**：web/full 工具档位挂载，`mode=text` 以文搜图（`text_to_image`）或 `mode=image` 以图搜图（`image_to_image`）；`source` 支持公网图片链接、收件箱附件名、工作区相对路径；可选 `query` 辅助文本、`region` 相对区域裁剪（0–1 坐标）、`count` 1–20、`need_content` 来源页图文内容；本地校验/裁剪/重编码 JPEG/PNG/GIF/WebP，单边 10–8192 像素、≤32 MiB。结果返回图片临时直链/缩略图/原图地址、来源页、标题、摘要、站点、时间、权威性、排序分；默认 `image_attach=2` 把结果图缩放后直接附给多模态模型看，可用 `satori_action` 发到群里或 `view_image` 看大图。408/429/5xx 指数退避重试、多密钥轮换，401/402/400 内容审核/413 给出明确中文错误；空结果有换词建议；`search.image_enabled`、`search.image_attach`、`search.image_timeout_seconds`（默认 90）可配置。
+- **宿主大文件通道（3.20.0）**：`http_request` 支持 `body_file`（插件数据目录安全相对路径，≤48 MiB）与 `response_file`（落盘 0600、≤64 MiB、回包只带预览）；突破 1 MiB 协议帧与 2 MiB body 字符串限制，路径 canonical 校验拒绝越界。OAI 模型补全、DeepSeek ASR/TTS、头像、远程图片/媒体下载发送、`satori_read save`、`satori_api fetch` 全部改走文件通道，大图/长上下文/大音频不再被帧上限截断；`view_image` 兼容 `workspace/...` 前缀与收件箱文件名；`satori_action` 发送本地文件兼容 workspace/inbox/cache 路径并按图片魔数纠正文件名与 MIME（oai 1.12.1）。
+- **验证**：`cargo test --locked --offline --workspace` 全过（oai 单测 18/18）；新增 `tests/oai_image_search.py` 20/20（含 3.24 MB 大图请求体通过文件通道、裁剪像素断言、503 重试、内容审核、空结果、视觉附图、attach=0、无工具不挂载）；`tests/tools.py`、`tests/config_truth.py`、`tests/oai_ext.py`、`tests/plugins.py` 回归通过；真实 DeepSeek 图片搜索在生产实例验证。
+- **版本与发布**：宿主/控制台 3.20.0；oai 1.12.1；其余 27 个插件沿用 3.19.0 已验证包；proto 3.7.0 / sdk 3.8.0 不变；TUF v33→v34（364 历史目标）。生产 `~/dev/acumen3` 升级并备份、阿里云发布 core/3.20.0 + console/3.20.0 + oai 1.12.1、GitHub Release v3.20.0。详见 `docs/release-3.20.0.json`、`docs/production-3.20.0.json`。
+
 ## 3.19.0
 
 **账号身份区与范围选择重构、M3E 配置体验、欢迎/潜水 2.0 与活动查询 105× 加速（宿主/控制台 3.19.0；welcome 2.0.0、lurker 2.0.1；TUF v32）。**

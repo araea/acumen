@@ -648,30 +648,48 @@ pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, Strin
         "Authorization": format!("Bearer {}", endpoint.key)
     });
     let timeout_ms = cfg.chat_request_timeout_ms(params.get("timeout_ms").and_then(Value::as_u64));
+    // 走文件通道：图片/长上下文请求体可能远超 1 MiB 协议帧与 2 MiB 字符串上限，
+    // 由宿主按安全相对路径读取请求文件并把响应落盘，插件本地解析后立刻清理。
+    let req_rel = crate::fetch::temp_rel("llm-req", "json");
+    let resp_rel = crate::fetch::temp_rel("llm-resp", "json");
+    let req_path = ctx.data_dir().join(&req_rel);
+    let resp_path = ctx.data_dir().join(&resp_rel);
+    let body_bytes = serde_json::to_vec(&body).map_err(|e| format!("模型请求序列化失败：{e}"))?;
+    crate::fetch::write_temp(ctx, &req_rel, &body_bytes)?;
     let http_params = json!({
         "method": "POST", "url": url, "headers": headers,
-        "body": body.to_string(), "max_bytes": 1024 * 1024, "timeout_ms": timeout_ms,
+        "body_file": req_rel, "response_file": resp_rel,
+        "max_bytes": 16 * 1024 * 1024, "timeout_ms": timeout_ms,
     });
     let started = std::time::Instant::now();
-    let resp = ctx.call_timeout("http_request", http_params, timeout_ms + 5_000).await
-        .map_err(|e| {
+    let call_result = ctx.call_timeout("http_request", http_params, timeout_ms + 5_000).await;
+    let resp = match call_result {
+        Ok(value) => value,
+        Err(e) => {
+            let _ = std::fs::remove_file(&req_path);
+            let _ = std::fs::remove_file(&resp_path);
             let lower = e.message.to_ascii_lowercase();
             let hit_timeout = started.elapsed().as_millis() + 60 >= u128::from(timeout_ms)
                 || lower.contains("timed out") || lower.contains("timeout")
                 || e.code == "timeout" || e.code == "rpc_timeout";
-            if hit_timeout {
+            return Err(if hit_timeout {
                 format!("模型请求超时（等待上限 {} 秒）：{e}", timeout_ms / 1000)
             } else {
                 format!("模型请求失败：{e}")
-            }
-        })?;
+            });
+        }
+    };
+    let text = std::fs::read_to_string(&resp_path).unwrap_or_else(|_| {
+        resp.get("body").and_then(Value::as_str).unwrap_or("").to_string()
+    });
+    let _ = std::fs::remove_file(&req_path);
+    let _ = std::fs::remove_file(&resp_path);
     let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
-    let text = resp.get("body").and_then(Value::as_str).unwrap_or("");
     if !(200..300).contains(&status) {
         let snippet: String = text.chars().take(160).collect();
         return Err(format!("模型接口返回 HTTP {status}：{snippet}"));
     }
-    let parsed: Value = serde_json::from_str(text).map_err(|e| format!("模型响应不是 JSON：{e}"))?;
+    let parsed: Value = serde_json::from_str(&text).map_err(|e| format!("模型响应不是 JSON：{e}"))?;
     if let Some(err) = parsed.get("error") {
         return Err(format!("模型接口报错：{}", err.get("message").and_then(Value::as_str).unwrap_or(&err.to_string())));
     }

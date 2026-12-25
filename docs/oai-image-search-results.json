@@ -1,0 +1,104 @@
+{
+  "results": [
+    {
+      "name": "image_search.text_to_image_end_to_end",
+      "ok": true,
+      "detail": "['已创建房间 图搜房（模型：local/tool-model）', '图搜房 的工具档位已设为：web', 'DONE-以文搜图-A']"
+    },
+    {
+      "name": "image_search.text_request_schema",
+      "ok": true,
+      "detail": "{'auth': 'Bearer sk-search-image', 'type': 'text_to_image', 'query': '找日落海报', 'count': 3, 'need_content': True, 'ori_question': '以文搜图 找几张日落海报', 'body_len': 132, 'has_image_obj': False, 'image_keys': [], 'has_region_field': False}"
+    },
+    {
+      "name": "image_search.tool_definition_and_visual_attach",
+      "ok": true,
+      "detail": "[{'tools': ['web_search', 'web_fetch', 'image_search'], 'image_parts': 0, 'roles': ['system', 'user'], 'last_user_prompt': '以文搜图 找几张日落海报', 'tool_count': 0, 'tool_snippets': []}, {'tools': ['web_search', 'web_fetch', 'image_search'], 'image_parts': 2, 'roles': ['system', 'user', 'assistant', 'tool', 'user'], 'last_user_prompt': '以文搜图 找几张日落海报', 'tool_count': 1, 'tool_snippets': ['{\"attached_images\":2,\"backend\":\"deepseek\",\"count\":3,\"hint\":\"图片链接为 DeepSeek 临时直链（7 天内有效）；发送图片用 satori_action send parts（type=image, source=图片链接），看大图用 view_image。\",\"ok\":true,\"results\":[{\"authority\":3,\"content_images\":[{\"a"
+    },
+    {
+      "name": "image_search.need_content_fields_in_tool_result",
+      "ok": true,
+      "detail": "[[], ['{\"attached_images\":2,\"backend\":\"deepseek\",\"count\":3,\"hint\":\"图片链接为 DeepSeek 临时直链（7 天内有效）；发送图片用 satori_action send parts（type=image, source=图片链接），看大图用 view_image。\",\"ok\":true,\"results\":[{\"authority\":3,\"content_images\":[{\"alt\":\"正文图\",\"url\":\"http://127.0.0.1:38911/img/result-a.png\"}],\"content_text\":\"页面正文第']]"
+    },
+    {
+      "name": "image_search.image_attachment_delivered_to_model",
+      "ok": true,
+      "detail": "[{'tools': ['web_search', 'web_fetch', 'image_search'], 'image_parts': 0, 'roles': ['system', 'user'], 'last_user_prompt': '以文搜图 找几张日落海报', 'tool_count': 0, 'tool_snippets': []}, {'tools': ['web_search', 'web_fetch', 'image_search'], 'image_parts': 2, 'roles': ['system', 'user', 'assistant', 'tool', 'user'], 'last_user_prompt': '以文搜图 找几张日落海报', 'tool_count': 1, 'tool_snippets': ['{\"attached_images\":2,\"backend\":\"deepseek\",\"count\":3,\"hint\":\"图片链接为 DeepSeek 临时直链（7 天内有效）；发送图片用 satori_action send parts（type=image, source=图片链接），看大图用 view_image。\",\"ok\":true,\"results\":[{\"authority\":3,\"content_images\":[{\"a"
+    },
+    {
+      "name": "image_search.image_to_image_from_inbox_attachment",
+      "ok": true,
+      "detail": "['图搜房 的工具档位已设为：web', 'DONE-以文搜图-A', 'DONE-以图搜图附件-A']"
+    },
+    {
+      "name": "image_search.image_request_schema_and_base64",
+      "ok": true,
+      "detail": "{'auth': 'Bearer sk-search-image', 'type': 'image_to_image', 'query': '同风格海报', 'count': 8, 'need_content': False, 'ori_question': '以图搜图附件\\n[图片附件：query.png（已收进收件箱）]', 'body_len': 396, 'has_image_obj': True, 'image_keys': ['base64'], 'has_region_field': False, 'base64_len': 204, 'base64_has_prefix': False, 'image_dims': [80, 60], 'image_bytes': 153}"
+    },
+    {
+      "name": "image_search.image_to_image_attaches_result",
+      "ok": true,
+      "detail": "[{'tools': ['web_search', 'web_fetch', 'image_search'], 'image_parts': 1, 'roles': ['system', 'user', 'assistant', 'user'], 'last_user_prompt': '以图搜图附件\\n[图片附件：query.png（已收进收件箱）]', 'tool_count': 0, 'tool_snippets': []}, {'tools': ['web_search', 'web_fetch', 'image_search'], 'image_parts': 2, 'roles': ['system', 'user', 'assistant', 'user', 'assistant', 'tool', 'user'], 'last_user_prompt': '以图搜图附件\\n[图片附件：query.png（已收进收件箱）]', 'tool_count': 1, 'tool_snippets': ['{\"attached_images\":1,\"backend\":\"deepseek\",\"count\":8,\"hint\":\"图片链接为 DeepSeek 临时直链（7 天内有效）；发送图片用 satori_action send parts（type=image, source"
+    },
+    {
+      "name": "image_search.image_to_image_region_crop",
+      "ok": true,
+      "detail": "['DONE-以文搜图-A', 'DONE-以图搜图附件-A', 'DONE-以图搜图裁剪-A']"
+    },
+    {
+      "name": "image_search.region_crop_pixels_and_reencode",
+      "ok": true,
+      "detail": "{'auth': 'Bearer sk-search-image', 'type': 'image_to_image', 'query': None, 'count': 8, 'need_content': False, 'ori_question': '以图搜图裁剪', 'body_len': 1142, 'has_image_obj': True, 'image_keys': ['base64'], 'has_region_field': False, 'base64_len': 1028, 'base64_has_prefix': False, 'image_dims': [60, 80], 'image_bytes': 770}"
+    },
+    {
+      "name": "image_search.large_query_image_file_channel",
+      "ok": true,
+      "detail": "['DONE-以图搜图附件-A', 'DONE-以图搜图裁剪-A', 'DONE-以图搜图大图-A']"
+    },
+    {
+      "name": "image_search.large_request_body_over_1mib",
+      "ok": true,
+      "detail": "{'body_len': 3242386, 'base64_len': 3242272, 'image_dims': [900, 900], 'image_bytes': 2431703}"
+    },
+    {
+      "name": "image_search.image_to_image_from_url",
+      "ok": true,
+      "detail": "['DONE-以图搜图裁剪-A', 'DONE-以图搜图大图-A', 'DONE-以图搜图URL-A']"
+    },
+    {
+      "name": "image_search.url_download_and_base64",
+      "ok": true,
+      "detail": "{'auth': 'Bearer sk-search-image', 'type': 'image_to_image', 'query': None, 'count': 8, 'need_content': False, 'ori_question': '以图搜图URL', 'body_len': 315, 'has_image_obj': True, 'image_keys': ['base64'], 'has_region_field': False, 'base64_len': 204, 'base64_has_prefix': False, 'image_dims': [80, 60], 'image_bytes': 153}"
+    },
+    {
+      "name": "image_search.retry_on_503",
+      "ok": true,
+      "detail": "('DONE-搜图重试-RETRY', 2)"
+    },
+    {
+      "name": "image_search.content_moderation_error",
+      "ok": true,
+      "detail": "['DONE-以图搜图URL-A', 'DONE-搜图重试-RETRY', 'DONE-搜图风控-RISK']"
+    },
+    {
+      "name": "image_search.empty_results",
+      "ok": true,
+      "detail": "['DONE-搜图重试-RETRY', 'DONE-搜图风控-RISK', 'DONE-搜图空-EMPTY']"
+    },
+    {
+      "name": "image_search.attach_zero_no_visual",
+      "ok": true,
+      "detail": "['DONE-搜图风控-RISK', 'DONE-搜图空-EMPTY', 'DONE-搜图禁看-A']"
+    },
+    {
+      "name": "image_search.attach_zero_model_requests_have_no_image_parts",
+      "ok": true,
+      "detail": "[{'tools': ['web_search', 'web_fetch', 'image_search'], 'image_parts': 0, 'roles': ['system', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user'], 'last_user_prompt': '搜图禁看', 'tool_count': 0, 'tool_snippets': []}, {'tools': ['web_search', 'web_fetch', 'image_search'], 'image_parts': 0, 'roles': ['system', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', '"
+    },
+    {
+      "name": "image_search.not_mounted_without_tools",
+      "ok": true,
+      "detail": "[{'tools': [], 'image_parts': 0, 'roles': ['system', 'user'], 'last_user_prompt': '普通对话', 'tool_count': 0, 'tool_snippets': []}]"
+    }
+  ]
+}

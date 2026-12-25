@@ -107,7 +107,7 @@ async fn satori_context(ctx: &PluginContext, job: &JobEnvelope) -> Result<String
         params["channel_id"] = json!(channel_of(job));
         if let Ok(v) = ctx.history_query(params).await { out["recent"] = v.get("messages").cloned().unwrap_or(json!([])); }
     }
-    out["available_tools"] = json!(["satori_read","satori_history","history_search","satori_group","satori_api","satori_action","satori_memo","acumen_command","view_image"]);
+    out["available_tools"] = json!(["satori_read","satori_history","history_search","satori_group","satori_api","satori_action","satori_memo","acumen_command","view_image","image_search"]);
     Ok(clip(&out.to_string(), 9000))
 }
 
@@ -128,8 +128,6 @@ async fn satori_read(ctx: &PluginContext, job: &JobEnvelope, args: &Value, state
     if args.get("save").and_then(Value::as_bool).unwrap_or(false) {
         let mut files = Vec::new();
         if let Some(segs) = value.get("segments").and_then(Value::as_array) {
-            let dir = ctx.data_dir().join("workspace/fetched");
-            let _ = std::fs::create_dir_all(&dir);
             for seg in segs.iter().take(4) {
                 let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
                 if !matches!(kind, "image" | "file" | "audio" | "video") { continue; }
@@ -137,12 +135,15 @@ async fn satori_read(ctx: &PluginContext, job: &JobEnvelope, args: &Value, state
                 let src = data.get("src").or_else(|| data.get("file")).and_then(Value::as_str).unwrap_or("");
                 let name = data.get("name").and_then(Value::as_str).unwrap_or("file.bin");
                 if src.starts_with("http://") || src.starts_with("https://") {
-                    if let Ok(resp) = ctx.call_timeout("http_request", json!({"method":"GET","url":src,"headers":{},"max_bytes":20_000_000,"response_base64":true}), 25_000).await {
-                        if let Some(b64) = resp.get("body_base64").and_then(Value::as_str).and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok()) {
-                            let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')).take(60).collect();
-                            let fname = format!("{mid}-{}", if safe.is_empty() { "file.bin".into() } else { safe });
-                            if std::fs::write(dir.join(&fname), &b64).is_ok() { files.push(json!({"kind": kind, "path": format!("workspace/fetched/{fname}"), "bytes": b64.len()})); }
+                    let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')).take(60).collect();
+                    let fname = format!("{mid}-{}", if safe.is_empty() { "file.bin".into() } else { safe });
+                    let rel = format!("workspace/fetched/{fname}");
+                    match crate::fetch::download_to_file(ctx, src, &rel, json!({"User-Agent":"Mozilla/5.0","Accept":"*/*"}), 20 * 1024 * 1024, 25_000).await {
+                        Ok(saved) => {
+                            let bytes = saved.get("size").and_then(Value::as_u64).unwrap_or(0);
+                            files.push(json!({"kind": kind, "path": rel, "bytes": bytes}));
                         }
+                        Err(error) => { ctx.log("info", &format!("satori_read save 媒体失败：{error}")); }
                     }
                 }
             }
@@ -350,16 +351,13 @@ async fn satori_api_tool(ctx: &PluginContext, job: &JobEnvelope, args: &Value, s
             if !(resource.starts_with("http://") || resource.starts_with("https://")) {
                 return Err("目前只支持取回 http(s) 资源；internal: 资源请用对应查询工具".into());
             }
-            let resp = ctx.call_timeout("http_request", json!({"method":"GET","url":resource,"headers":{},"max_bytes":20_000_000,"response_base64":true}), 25_000).await.map_err(|e| format!("下载失败：{}", e.message))?;
-            let b64 = resp.get("body_base64").and_then(Value::as_str).ok_or("下载响应没有内容")?;
-            let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
             let name = arg_str(args, "name");
             let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')).take(60).collect();
             let fname = if safe.is_empty() { format!("fetched-{}.bin", chrono::Utc::now().timestamp_millis()) } else { safe };
-            let dir = ctx.data_dir().join("workspace/fetched");
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            std::fs::write(dir.join(&fname), &bytes).map_err(|e| e.to_string())?;
-            Ok(json!({"ok": true, "path": format!("workspace/fetched/{fname}"), "bytes": bytes.len()}).to_string())
+            let rel = format!("workspace/fetched/{fname}");
+            let saved = crate::fetch::download_to_file(ctx, resource, &rel, json!({"User-Agent":"Mozilla/5.0","Accept":"*/*"}), 64 * 1024 * 1024, 60_000).await?;
+            let bytes = saved.get("size").and_then(Value::as_u64).unwrap_or(0);
+            Ok(json!({"ok": true, "path": rel, "bytes": bytes}).to_string())
         }
         other => Err(format!("未知 satori_api action：{other}")),
     }
@@ -417,28 +415,62 @@ async fn satori_action(ctx: &PluginContext, cfg: &OaiCfg, job: &JobEnvelope, arg
                             }
                             let source = part.get("source").or_else(|| part.get("url")).and_then(Value::as_str).unwrap_or("");
                             if source.is_empty() { continue; }
+                            let mut downloaded: Option<std::path::PathBuf> = None;
                             let rel = if source.starts_with("http://") || source.starts_with("https://") {
-                                let resp = ctx.call_timeout("http_request", json!({"method":"GET","url":source,"headers":{},"max_bytes":20_000_000,"response_base64":true}), 25_000).await.map_err(|e| format!("下载媒体失败：{}", e.message))?;
-                                let b64 = resp.get("body_base64").and_then(Value::as_str).ok_or("媒体下载为空")?;
-                                let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
-                                let rel = format!("cache/send-{}.bin", chrono::Utc::now().timestamp_millis());
-                                let dest = ctx.data_dir().join(&rel);
-                                if let Some(parent) = dest.parent() { let _ = std::fs::create_dir_all(parent); }
-                                std::fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
-                                rel
-                            } else { source.trim_start_matches("workspace/").to_string() };
-                            let (name, mime, flag) = match kind {
+                                let tmp_rel = crate::fetch::temp_rel("send", "bin");
+                                match crate::fetch::download_to_file(ctx, source, &tmp_rel, json!({"User-Agent":"Mozilla/5.0","Accept":"*/*"}), 64 * 1024 * 1024, 60_000).await {
+                                    Ok(_) => { downloaded = Some(ctx.data_dir().join(&tmp_rel)); tmp_rel }
+                                    Err(e) => { receipts.push(json!({"kind": kind, "error": e})); continue; }
+                                }
+                            } else {
+                                let raw = source.trim();
+                                let mut found = None;
+                                if raw.starts_with("workspace/") && ctx.data_dir().join(raw).is_file() {
+                                    found = Some(raw.to_string());
+                                }
+                                if found.is_none() && !raw.starts_with("workspace/") && crate::local::workspace_path(ctx, raw).is_ok() {
+                                    found = Some(format!("workspace/{}", raw.trim_start_matches('/')));
+                                }
+                                if found.is_none() {
+                                    let inbox_name = raw.strip_prefix("inbox/").unwrap_or(raw);
+                                    if crate::attachments::inbox_path(ctx, inbox_name).is_some() {
+                                        found = Some(format!("inbox/{inbox_name}"));
+                                    }
+                                }
+                                if found.is_none() && raw.starts_with("cache/") && ctx.data_dir().join(raw).is_file() {
+                                    found = Some(raw.to_string());
+                                }
+                                match found {
+                                    Some(rel) => rel,
+                                    None => { receipts.push(json!({"kind": kind, "error": format!("找不到本地文件：{raw}")})); continue; }
+                                }
+                            };
+                            let (mut name, mut mime, flag) = match kind {
                                 "image" | "sticker" => ("image.png", "image/png", "image"),
                                 "audio" => ("audio.mp3", "audio/mpeg", "audio"),
                                 "video" => ("video.mp4", "video/mp4", "video"),
                                 _ => ("file.bin", "application/octet-stream", "file"),
                             };
+                            if matches!(kind, "image" | "sticker") {
+                                if let Some((sniffed_name, sniffed_mime)) = crate::fetch::sniff_image(&ctx.data_dir().join(&rel)) {
+                                    name = sniffed_name;
+                                    mime = sniffed_mime;
+                                }
+                            }
                             let mut params = json!({"path": rel, "name": name, "mime": mime});
                             if flag == "image" { params["image"] = json!(true); }
                             if kind == "sticker" { params["sticker"] = json!(true); }
                             if flag == "audio" { params["audio"] = json!(true); }
                             if flag == "video" { params["video"] = json!(true); }
-                            match ctx.call_timeout("send_file", params, 60_000).await {
+                            let send_result = ctx.call_timeout("send_file", params, 60_000).await;
+                            if let Some(path) = downloaded {
+                                let safe_remove = match &send_result {
+                                    Ok(_) => true,
+                                    Err(e) => !matches!(e.code.as_str(), "timeout" | "closed" | "send_unknown" | "job_cancelled" | "job_expired" | "stale_token"),
+                                };
+                                if safe_remove { let _ = std::fs::remove_file(path); }
+                            }
+                            match send_result {
                                 Ok(v) => { receipts.push(json!({"kind": kind, "ids": v.get("message_ids")})); media_sent += 1; }
                                 Err(e) => receipts.push(json!({"kind": kind, "error": e.message})),
                             }
@@ -607,19 +639,31 @@ async fn view_image(ctx: &PluginContext, args: &Value, state: &mut ToolState) ->
     let bytes: Vec<u8>;
     let mime: String;
     if source.starts_with("http://") || source.starts_with("https://") {
-        let resp = ctx.call_timeout("http_request", json!({"method":"GET","url":source,"headers":{},"max_bytes":8_000_000,"response_base64":true}), 20_000).await.map_err(|e| format!("下载图片失败：{}", e.message))?;
-        let b64 = resp.get("body_base64").and_then(Value::as_str).ok_or("图片下载为空")?;
-        bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
+        bytes = crate::fetch::download_bytes(ctx, source, "view", 8 * 1024 * 1024, 20_000).await.map_err(|e| format!("下载图片失败：{e}"))?;
         mime = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png".into() }
             else if bytes.starts_with(&[0xFF, 0xD8]) { "image/jpeg".into() }
             else if bytes.starts_with(b"GIF8") { "image/gif".into() }
             else if bytes.starts_with(b"RIFF") { "image/webp".into() } else { "image/png".into() };
     } else {
-        let path = crate::local::workspace_path(ctx, source)?;
+        let raw = source.trim();
+        let path = if let Some(rest) = raw.strip_prefix("inbox/") {
+            crate::attachments::inbox_path(ctx, rest).ok_or_else(|| format!("收件箱里找不到图片「{rest}」"))?
+        } else {
+            let mut found = None;
+            let mut candidates = vec![raw.to_string()];
+            if let Some(rest) = raw.strip_prefix("workspace/") { candidates.push(rest.to_string()); }
+            for cand in &candidates {
+                if let Ok(p) = crate::local::workspace_path(ctx, cand) { found = Some(p); break; }
+            }
+            if found.is_none() {
+                if let Some(p) = crate::attachments::inbox_path(ctx, raw) { found = Some(p); }
+            }
+            found.ok_or_else(|| format!("图片不存在：{raw}（可给公网链接、收件箱附件名或工作区相对路径）"))?
+        };
         let meta = std::fs::metadata(&path).map_err(|e| format!("图片不存在：{e}"))?;
         if meta.len() > 8_000_000 { return Err("图片太大（超过 8 MB）".into()); }
         bytes = std::fs::read(&path).map_err(|e| format!("读图失败：{e}"))?;
-        let lower = source.to_lowercase();
+        let lower = raw.to_lowercase();
         mime = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") { "image/jpeg".into() }
             else if lower.ends_with(".gif") { "image/gif".into() }
             else if lower.ends_with(".webp") { "image/webp".into() }
@@ -713,7 +757,8 @@ async fn run_subagent(ctx: &PluginContext, cfg: &OaiCfg, model: &str, task: &str
         for d in crate::search::tool_definitions().as_array().into_iter().flatten() { defs.push(d.clone()); }
     }
     for d in crate::local::definitions(cfg.terminal_enabled).as_array().into_iter().flatten() { defs.push(d.clone()); }
-    let mut search_session = crate::search::Session::new(&crate::search::SearchConfig::from_oai_config(&ctx.config()));
+    let sub_search_cfg = crate::search::SearchConfig::from_oai_config(&ctx.config());
+    let mut search_session = crate::search::Session::new(&sub_search_cfg);
     let mut sub_state = ToolState { depth: state_depth + 1, ..Default::default() };
     let mut final_text = String::new();
     for _step in 0..6 {
@@ -746,6 +791,15 @@ async fn run_subagent(ctx: &PluginContext, cfg: &OaiCfg, model: &str, task: &str
                     let offset = args.get("offset").and_then(Value::as_u64).map(|n| n as usize);
                     crate::search::web_fetch(ctx, &ctx.config(), &mut search_session, url, offset).await
                 }
+                "image_search" => {
+                    match crate::image_search::run(ctx, &sub_search_cfg, &mut search_session, &args, task).await {
+                        Ok(outcome) => {
+                            sub_state.pending_images.extend(outcome.images);
+                            Ok(outcome.text)
+                        }
+                        Err(error) => Err(error),
+                    }
+                }
                 other if other.starts_with("list_dir") || matches!(other, "read_file"|"write_file"|"read"|"write"|"edit"|"glob"|"grep"|"run_terminal"|"bash") => {
                     crate::local::execute(ctx, other, &args).await
                 }
@@ -754,7 +808,7 @@ async fn run_subagent(ctx: &PluginContext, cfg: &OaiCfg, model: &str, task: &str
             let content = result.unwrap_or_else(|e| format!("工具执行失败：{e}"));
             conversation.push(json!({"role": "tool", "tool_call_id": id, "content": clip(&content, 8000)}));
             if !sub_state.pending_images.is_empty() {
-                let mut parts = vec![json!({"type": "text", "text": "（查看附图）"})];
+                let mut parts = vec![json!({"type": "text", "text": "（下面是工具附上的图片，直接查看即可）"})];
                 for url in sub_state.pending_images.drain(..) { parts.push(json!({"type":"image_url","image_url":{"url": url}})); }
                 conversation.push(json!({"role": "user", "content": parts}));
             }
@@ -792,7 +846,7 @@ async fn plugin_admin_tool(ctx: &PluginContext, job: &JobEnvelope, args: &Value,
 }
 
 pub async fn delegate_allowed(name: &str) -> bool {
-    matches!(name, "list_dir"|"read_file"|"write_file"|"read"|"write"|"edit"|"glob"|"grep"|"run_terminal"|"bash"|"web_search"|"web_fetch"|"view_image")
+    matches!(name, "list_dir"|"read_file"|"write_file"|"read"|"write"|"edit"|"glob"|"grep"|"run_terminal"|"bash"|"web_search"|"web_fetch"|"image_search"|"view_image")
 }
 
 /// 统一执行 agent 工具（不含 web_search/web_fetch——由主循环处理并带各自会话）。

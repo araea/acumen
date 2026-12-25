@@ -1,0 +1,103 @@
+{
+  "version": "3.20.0",
+  "recorded_at": 1798233940,
+  "host": "3.20.0",
+  "console": "3.20.0",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins_changed": {
+    "oai": "1.12.1"
+  },
+  "plugins_unchanged_other": 27,
+  "tuf": {
+    "timestamp_version": 34,
+    "targets_version": 34,
+    "snapshot_version": 34,
+    "timestamp_sha256": "56db1e0e7fe6f6fc5a04d2bf202b45c17b834aa3ba1ae1eed028d97aae9d834a",
+    "targets_total": 364,
+    "published_files": 42,
+    "sequence": [
+      "v33: console/3.20.0 + core/3.20.0 + oai 1.12.0 (38 files, timestamp e9a0fb90…)",
+      "v34: oai 1.12.1 (4 files: target + 34.targets/34.snapshot/timestamp)"
+    ],
+    "files_uploaded_v33": 38,
+    "skipped_identical_v32": 372,
+    "files_uploaded_v34": 4,
+    "skipped_identical_v33": 409,
+    "timestamp_meta": {
+      "snapshot.json": {
+        "version": 34,
+        "sha256": "b3a23d149063baebbe2f69a99d27a03a89773d5aaaa09045d8157188ab05dd4e"
+      }
+    }
+  },
+  "host_binary": {
+    "sha256": "450b71ec65d9b606dc3a13f29236a863851104c758b61108d296a4a279832770",
+    "size": 29108968
+  },
+  "console_bundle": {
+    "sha256": "6afa986643d3b94deef188bd249f5d3e5d584f5dd1c8b2db777be66f1b7c44d9",
+    "files": 29,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "version": "3.20.0"
+  },
+  "core": {
+    "sha256": "31ca39c45646716ea131da3b9e431c83e11f1914fc6c4b84840b95096dd37be1",
+    "size": 11945402,
+    "filename": "acumen-3.20.0-android-aarch64.gz",
+    "source_sha256": "450b71ec65d9b606dc3a13f29236a863851104c758b61108d296a4a279832770"
+  },
+  "artifacts": {
+    "acumen-3.20.0-android-aarch64.gz": {
+      "size": 11928532,
+      "sha256": "376a055bb52fde27388af76c8244ff43f1ef0cbff458fb1ed3dccea4c7368201"
+    },
+    "acumen-v3-3.20.0-offline.tar.gz": {
+      "size": 63962675,
+      "sha256": "e6ac510bd5a9388d3df0abb1869fa8ee0dcf7767b87f8b621b95486eb3c616ff"
+    },
+    "acumen-v3-3.20.0-repo.tar.gz": {
+      "size": 51653543,
+      "sha256": "21c85a28241260e5a4d4da6e97b5231a90299e144f27132dc8873a637d6c32e5"
+    },
+    "acumen-sdk-3.8.0.tar.gz": {
+      "size": 24033,
+      "sha256": "87d1c0e5f103cc4628336df17e3a2c7cbbd480efa2f8b0910838076a478c969d"
+    }
+  },
+  "changed_packages": {
+    "oai": {
+      "version": "1.12.1",
+      "size": 8817551,
+      "sha256": "4662fe9f80ff2c5f299188ccec01706ab56bc648da32b75db05a9f57828610d9",
+      "filename": "oai-1.12.1-e1-android-aarch64-termux.apkg"
+    }
+  },
+  "tests": {
+    "cargo_test_workspace": "passed (host 59, oai 18, all other targets 0 failed)",
+    "oai_image_search": "20/20 (docs/oai-image-search-results.json)",
+    "real_deepseek_api": "text_to_image 200 / image_to_image 200 (docs/deepseek-image-search-live-3.20.0.json)",
+    "real_package_e2e": "5/5 (docs/deepseek-image-search-e2e-3.20.0.json, final oai 1.12.1 package)",
+    "config_truth": "17/17",
+    "tools": "passed",
+    "oai_ext": "passed",
+    "plugins": "passed",
+    "migrate": "63/63 (meta row regression fixed via PRAGMA user_version)",
+    "ui_prod_check_fixture": "passed",
+    "targeted_final": "7/7 (config_truth/tools/oai_ext/oai_image_search/migrate/ui_prod_check/plugins)",
+    "full_suite": "39/39 (final docs/test-suite-results.json)",
+    "prod_ui_readonly": "28/28 (docs/prod-ui-results-3.20.0.json)"
+  },
+  "evidence": [
+    "docs/release-3.20.0.json",
+    "docs/production-3.20.0.json",
+    "docs/oai-image-search-results.json",
+    "docs/deepseek-image-search-live-3.20.0.json",
+    "docs/deepseek-image-search-e2e-3.20.0.json",
+    "docs/prod-ui-results-3.20.0.json",
+    "docs/test-suite-results.json",
+    "docs/release-meta.json"
+  ],
+  "commit": null,
+  "github_release": null
+}

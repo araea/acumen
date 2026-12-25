@@ -95,11 +95,15 @@ pub async fn transcribe_file(ctx: &PluginContext, cfg: &OaiCfg, stored: &StoredC
         "Authorization": format!("Bearer {key}"),
         "Content-Type": format!("multipart/form-data; boundary={boundary}"),
     });
+    // 音频往往超过协议帧上限：先落盘再让宿主按文件读取并作为请求体发送。
+    let req_rel = crate::fetch::temp_rel("asr-req", "bin");
+    crate::fetch::write_temp(ctx, &req_rel, &body)?;
     let result = ctx.call_timeout("http_request", json!({
         "method": "POST", "url": url, "headers": headers,
-        "body_base64": base64::engine::general_purpose::STANDARD.encode(&body),
+        "body_file": req_rel,
         "max_bytes": 512 * 1024, "timeout_ms": 90_000,
     }), 95_000).await;
+    let _ = std::fs::remove_file(ctx.data_dir().join(&req_rel));
     let _ = temp.map(|p| std::fs::remove_file(p));
     let resp = result.map_err(|e| format!("ASR 请求失败：{}", e.message))?;
     let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
@@ -147,18 +151,29 @@ pub async fn synthesize_wav(ctx: &PluginContext, cfg: &OaiCfg, stored: &StoredCo
     let body = json!({ "text": clean, "voice_id": voice, "format": "wav", "filter_markdown": true });
     let url = format!("{root}/v1/tools/tts");
     let headers = json!({ "Content-Type": "application/json", "Authorization": format!("Bearer {key}") });
-    let resp = ctx.call_timeout("http_request", json!({
+    let resp_rel = crate::fetch::temp_rel("tts-resp", "wav");
+    let resp_path = ctx.data_dir().join(&resp_rel);
+    let result = ctx.call_timeout("http_request", json!({
         "method": "POST", "url": url, "headers": headers,
-        "body": body.to_string(), "response_base64": true,
+        "body": body.to_string(), "response_file": resp_rel,
         "max_bytes": 16 * 1024 * 1024, "timeout_ms": 90_000,
-    }), 95_000).await.map_err(|e| format!("TTS 请求失败：{}", e.message))?;
+    }), 95_000).await;
+    let resp = match result {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = std::fs::remove_file(&resp_path);
+            return Err(format!("TTS 请求失败：{}", error.message));
+        }
+    };
     let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
+    let detail = resp.get("body").and_then(Value::as_str).unwrap_or("").to_string();
     if !(200..300).contains(&status) {
-        let detail = resp.get("body").and_then(Value::as_str).unwrap_or("");
+        let _ = std::fs::remove_file(&resp_path);
         return Err(format!("TTS HTTP {status}：{}", detail.chars().take(160).collect::<String>()));
     }
-    let b64 = resp.get("body_base64").and_then(Value::as_str).ok_or("TTS 未返回音频")?;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| format!("TTS 音频解码失败：{e}"))?;
+    let bytes = std::fs::read(&resp_path).map_err(|e| format!("读取 TTS 音频失败：{e}"));
+    let _ = std::fs::remove_file(&resp_path);
+    let bytes = bytes?;
     if bytes.len() < 100 || !is_wav(&bytes) { return Err("TTS 返回的音频不完整".into()); }
     Ok(bytes)
 }

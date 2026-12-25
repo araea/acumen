@@ -1,5 +1,18 @@
 # OAI 房间、收件箱与 AI 能力
 
+## 1.12.1（发布 3.20.0）：DeepSeek 官方图片搜索 image_search 与大文件文件通道
+
+- **工具能力**：智能体在 web / full 工具档位下新增 `image_search`（宿主权限 `network`，与 `web_search`/`web_fetch` 共用单轮 `search.max_uses` 次数预算，full 档子助手 `delegate` 内同样可用）：
+  - `mode=text`（`text_to_image`）：文本搜图，`query` 1–10000 字，`count` 1–20（默认 `search.results`），可选 `need_content=true` 返回来源页正文分段文本与图片清单。
+  - `mode=image`（`image_to_image`）：支持 `source` 为公网 `http(s)` 图片链接、收件箱附件名（如 `query.png`）、工作区相对路径（含 `workspace/...` 前缀自动兼容）；可附带辅助 `query` 与 `region` 相对坐标 `{x_min,y_min,x_max,y_max}`（0–1，默认整图）。插件本地校验/裁剪/重编码：JPEG/PNG/GIF（首帧）/WebP、单边 10–8192 像素，超限自动缩放，输出 JPEG/PNG 保证 ≤32 MiB 且请求体 ≤48 MiB；未知/不支持的格式转 JPEG。
+  - **结果**：返回合法紧凑 JSON（≤14000 字符，超限自动截断并标 `truncated/returned`）：`image_url`（DeepSeek 7 天临时直链）、`thumbnail_url`、`origin_url`（可能不可访问）、`image_alt`、`page_url`、`title`、`snippet`、`summary`、`site_name`/`site_icon`/`date`/`authority`/`rerank_score`，`need_content` 时含 `content_text`/`content_images`。提示模型可直接用 `satori_action` 的 `send parts`（type=image, source=图片链接）发图，或 `view_image` 看大图。
+  - **视觉直达**：默认 `image_attach=2`（可配 0–4，单次工具参数 `attach` 可覆盖）把最相关结果图（优先 `thumbnail_url`，其次 `url`/`originurl`）经宿主 `http_download` 落盘、缩到最长边 1024、按透明通道转 PNG/JPEG data URL，追加到下一轮模型消息，多模态模型可直接看图挑选或发群；`attach=0` 只返回文字结果。
+  - **可靠性与错误**：DeepSeek 返回 408/429/5xx 或传输失败自动 250/500ms 退避重试最多 3 次，多密钥轮换；400 内容审核（Content Exists Risk）明确中文提示，401/402/413 给出可操作错误；空结果返回 `count=0` 与换词建议。`search.image_enabled=false` 可单独关闭图片搜索；`image_timeout_seconds` 默认 90（10–180）。DeepSeek 官方密钥自动复用现有 `[plugins.oai.providers.deepseek]` 官方接口密钥。
+- **宿主大文件通道（3.20.0）**：`http_request` 新增 `body_file`（插件数据目录安全相对路径，请求体上限 48 MiB）与 `response_file`（响应落盘 0600，响应上限 64 MiB，回包只带 4000 字预览，避免 1 MiB 协议帧撑爆）；路径逐级 canonical 校验拒绝越界，响应原子写入。
+- **全面修复被帧上限截断的既有能力**：`state::complete` 模型补全、DeepSeek ASR multipart 请求、TTS WAV 响应、头像下载、`satori_read save`、`satori_api fetch`、`view_image` 远程图片、`satori_action` 远程媒体发送全部改走文件通道：大图/多图上下文、长回答、完整 WAV/头像/视频不再因 >1 MiB 帧或 2 MiB 字符串上限失败；远程图片/媒体直接由宿主落盘后发送，省去 base64 拷贝。`view_image` 同时兼容 `workspace/...` 路径前缀与收件箱文件名。
+- **验证**：`cargo test --locked --offline --workspace` 全过（oai 单测 18/18，新增 region 校验/裁剪重编码/API 请求体 3 项）；新增 `tests/oai_image_search.py` 20 项（以文搜图 schema+need_content+视觉附加、收件箱附件以图搜图、region 裁剪 120×80→60×80、3.24 MB 大图请求体 >1 MiB、URL 下载转 base64、503 重试、400 内容审核、空结果、attach=0 不附图、无工具档位不挂载）；现有 `tools.py`/`config_truth.py`/`oai_ext.py`/`plugins.py` 回归通过。
+
+
 ## 1.10.0（发布 3.14.2，插件热更新）：提示信息全面卡片图化与 M3E 靛蓝薄荷视觉
 
 - **提示面板卡片化**：发 `oai` 出速查卡（房间/接口/默认模型读数胶囊 + 四组 2 列指令格 + 全局清空警示卡）；`#` 出房间目录卡（M3E 连体分段列表、首字色块、模型/工具/思考胶囊、公共与私聊单行计数）；`%` 出可用模型卡（供应商分组、组头标 `前缀 xxx/`、组内胶囊显示完整短模型 ID、实心胶囊高亮当前默认模型、失败组显示错误原因）；`oai 用`（不带模型名）出带全局序号的可选模型胶囊卡（序号与 `oai 用 <序号>` 实际下标一致）。

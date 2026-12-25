@@ -374,24 +374,9 @@ pub async fn avatar_note(ctx: &PluginContext, cfg: &OaiCfg, key: &str, url: &str
             }
         }
     }
-    let resp = match ctx.call_timeout("http_request", json!({
-        "method": "GET", "url": url,
-        "headers": {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36"},
-        "max_bytes": AVATAR_MAX_BYTES, "response_base64": true,
-    }), 20_000).await {
-        Ok(resp) => resp,
-        Err(error) => return failed(key, &old_note, now, format!("下载头像失败：{}", error.message)),
-    };
-    let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
-    if !(200..300).contains(&status) {
-        return failed(key, &old_note, now, format!("头像接口返回 HTTP {status}"));
-    }
-    let Some(b64) = resp.get("body_base64").and_then(Value::as_str) else {
-        return failed(key, &old_note, now, "头像响应为空".into());
-    };
-    let bytes = match base64::engine::general_purpose::STANDARD.decode(b64) {
-        Ok(bytes) if !bytes.is_empty() && bytes.len() <= AVATAR_MAX_BYTES => bytes,
-        _ => return failed(key, &old_note, now, "头像图片为空或过大".into()),
+    let bytes = match crate::fetch::download_bytes(ctx, url, "avatar", AVATAR_MAX_BYTES, 20_000).await {
+        Ok(bytes) => bytes,
+        Err(error) => return failed(key, &old_note, now, format!("下载头像失败：{error}")),
     };
     let digest = sha256_hex(&bytes);
     let vision_key = format!("avatar:{digest}");

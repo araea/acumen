@@ -1,0 +1,66 @@
+{
+  "results": [
+    {
+      "name": "real.text_to_image",
+      "ok": true,
+      "reply": "REAL-TEXT-OK"
+    },
+    {
+      "name": "real.image_to_image_local_url",
+      "ok": true,
+      "reply": "REAL-I2I-OK"
+    },
+    {
+      "name": "real.image_to_image_public_webp",
+      "ok": true,
+      "reply": "REAL-I2I-OK"
+    },
+    {
+      "name": "real.attach_image_to_model",
+      "ok": true,
+      "llm": [
+        {
+          "img_parts": 1,
+          "tools": [
+            "web_search",
+            "web_fetch",
+            "image_search"
+          ],
+          "tool_len": [
+            7002
+          ],
+          "prompt": "真实图搜 文",
+          "errors": []
+        },
+        {
+          "img_parts": 0,
+          "tools": [
+            "web_search",
+            "web_fetch",
+            "image_search"
+          ],
+          "tool_len": [],
+          "prompt": "真实图搜 链",
+          "errors": []
+        },
+        {
+          "img_parts": 0,
+          "tools": [
+            "web_search",
+            "web_fetch",
+            "image_search"
+          ],
+          "tool_len": [
+            368
+          ],
+          "prompt": "真实图搜 链",
+          "errors": []
+        }
+      ]
+    },
+    {
+      "name": "real.tool_definitions",
+      "ok": true
+    }
+  ]
+}
