@@ -72,6 +72,6 @@
     "docs/test-suite-results.json",
     "docs/release-meta.json"
   ],
-  "commit": null,
-  "github_release": null
+  "commit": "1702ff2294a3f4fe463950091ceffd41ab195ca1",
+  "github_release": "https://github.com/araea/acumen/releases/tag/v3.21.0"
 }

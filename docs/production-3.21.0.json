@@ -92,6 +92,6 @@
     ],
     "note": "阿里云承载更新分发仓库与 Caddy HTTPS；ssh bot 为发布通道，沿用既有 @acumenV3 路由与只读静态边界，不部署 bot 进程"
   },
-  "commit": null,
-  "github_release": null
+  "commit": "1702ff2294a3f4fe463950091ceffd41ab195ca1",
+  "github_release": "https://github.com/araea/acumen/releases/tag/v3.21.0"
 }
