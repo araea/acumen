@@ -72,7 +72,7 @@
     "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.17.1-20261226-012957"
   },
   "rollback": "停服后恢复备份目录并 ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start；或 bin/acumen.prev（3.17.0）配 console/3.17.0",
-  "commit": null,
+  "commit": "8b08403",
   "tag": "v3.17.1",
   "github_release": "https://github.com/araea/acumen/releases/tag/v3.17.1",
   "github_assets": [
@@ -84,5 +84,6 @@
     "notes.md",
     "SHA256SUMS-3.17.1.txt",
     "SHA256SUMS"
-  ]
+  ],
+  "github_assets_verified": true
 }
