@@ -116,7 +116,16 @@
   "doctor_packages": 28,
   "config_validate": "ok：宿主设置与 28 个插件功能配置校验通过",
   "started_at": 1798203597,
-  "post_start_log_problem_hits": [],
+  "post_start_log_problem_hits": [
+    {
+      "file": "plugin-anti_recall.log",
+      "line": "service fetch_media failed: http: media fetch HTTP 404"
+    },
+    {
+      "file": "plugin-anti_recall.log",
+      "line": "service fetch_media failed: bad_params: malformed internal media url"
+    }
+  ],
   "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.15.0-20261225-205955",
   "backup_bytes": 59486135,
   "console_bundle_version": "3.15.0",
@@ -140,5 +149,6 @@
     ]
   },
   "real_group_test_messages_sent": false,
-  "rollback": "恢复备份目录 /data/data/com.termux/files/home/dev/backups/acumen3-pre-3.15.0-20261225-205955（含 bin/acumen 3.14.0、resources/console 3.14.3、config/state/trust/run/migration）后 scripts/acumen start；或 bin/acumen.prev 配 console/3.14.3"
+  "rollback": "恢复备份目录 /data/data/com.termux/files/home/dev/backups/acumen3-pre-3.15.0-20261225-205955（含 bin/acumen 3.14.0、resources/console 3.14.3、config/state/trust/run/migration）后 scripts/acumen start；或 bin/acumen.prev 配 console/3.14.3",
+  "post_start_log_note": "升级启动初期宿主与插件日志 0 warn/error；随后真实群消息触发 anti_recall 读取已删除媒体 404 与内部 media url 异常 2 条业务失败日志（正常服务级错误，非插件异常/崩溃），worker_errors=[]、Satori 2/2 在线、doctor/config validate 正常。"
 }
