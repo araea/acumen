@@ -1,5 +1,14 @@
 # 更新记录
 
+## 3.17.1
+
+**修复微信公众号长截图把底部作者/操作栏叠到正文首屏中间（宿主 / 控制台 3.17.1；28 个插件包、proto 3.7.0、sdk 3.8.0 与 TUF v29 均不变）。**
+
+- **整页截图收拢浮层**：截屏前隐藏 `position: fixed` 顶/底栏与悬浮卡片，避免 `captureBeyondViewport` 把它们钉在首屏；`position: sticky` 还原为普通流保留内容与占位；铺满视口且承载正文的 fixed 应用壳自动放行。微信公众号底部作者/操作栏不再出现在正文第一页中间遮挡内容。
+- **微信文章长图细节**：从文档起始记录文内视频 iframe 的 `data-cover`，用封面与播放按钮替换微信脚本生成的转圈占位块；继续补回 `data-src` / `data-lazy-bgimg` 并等待解码。桌面 UA 仍稳定识别验证页。
+- **README 精简**：只保留安装与打开 Web 控制台两步，删除插件介绍、开发细节与文档清单，让用户在 Web 控制台里按需探索。
+- **验证与发布**：`cargo test --locked --offline --workspace` 通过；`cdp_shot` 新增 fixed 底栏隐藏/sticky 保留回归测试，真实公众号文章移动 UA 长截图通过；`tests/plugins.py` 303/303；生产 `~/dev/acumen3` 升级 3.17.1（PID 20129）双 Satori 在线、28 包/20 启用、worker_errors=[]、doctor/config ok、未决回执 0、只读 UI 巡检 22/22；阿里云发布 core/3.17.1、console/3.17.1 与 latest（34 文件，TUF v29 不变）；GitHub Release v3.17.1。
+
 ## 3.17.0
 
 **「石墨 · 纸感」控制台重塑（宿主 3.17.0 / 控制台 3.17.0；28 个插件包、proto 3.7.0、sdk 3.8.0 与 TUF v29 均不变）。**

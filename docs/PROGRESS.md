@@ -2,6 +2,13 @@
 
 # 知微 Acumen 进展
 
+## 3.17.1（2026-12-26）微信公众号长截图浮层修复与 README 精简
+
+- 宿主/控制台 3.17.1；28 个插件包、proto 3.7.0、sdk 3.8.0、TUF v29 不变。
+- 整页截图：截屏前隐藏 fixed 顶/底栏与悬浮卡片，sticky 还原普通流保留内容，fixed 正文应用壳放行；微信文章底部作者/操作栏不再叠在正文第一页中间；视频 iframe 通过起始脚本记录 `data-cover`，以封面与播放按钮替换转圈占位。
+- README 精简为安装与打开 Web 控制台两步，移除插件列表、开发细节与文档目录。
+- 验收：`cargo test --locked --offline --workspace` 通过；真实公众号移动 UA 长截图通过（作者栏消失、视频封面正常、桌面 UA 验证页识别）；`tests/plugins.py` 303/303；生产 3.17.1（PID 20129）双 Satori online+events_live、28 包/20 启用、worker_errors=[]、doctor/config ok、未决回执 0、`ui_prod_check` 22/22；阿里云发布 console/3.17.1 + core/3.17.1（34 文件，TUF v29 不变）。
+
 ## 3.17.0（2026-12-26）「石墨 · 纸感」控制台与配色引擎重构
 
 - 宿主/控制台 3.17.0；28 个插件包、proto 3.7.0、sdk 3.8.0、TUF v29 不变。

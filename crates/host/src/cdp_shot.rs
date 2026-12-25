@@ -85,6 +85,62 @@ const SCROLL_LOAD_JS: &str = r#"(async () => {
   return true;
 })()"#;
 
+/// 整页截图前收拢浮动层：固定顶/底栏和悬浮卡片在 captureBeyondViewport 时会钉在首屏，
+/// 例如微信文章底部的作者/操作栏会叠在正文第一页中间；这里隐藏 fixed 浮层，
+/// 粘性元素还原为普通流（保留内容与占位），只放行铺满视口且承载正文的 fixed 应用壳。
+const NORMALIZE_FLOATING_JS: &str = r#"(() => {
+  const body = document.body;
+  if (!body) return 0;
+  const bodyText = (body.textContent || '').trim().length;
+  const vw = Math.max(1, window.innerWidth);
+  const vh = Math.max(1, window.innerHeight);
+  let changed = 0;
+  for (const el of document.querySelectorAll('*')) {
+    if (el === document.documentElement || el === body) continue;
+    const cs = getComputedStyle(el);
+    const pos = cs.position;
+    if (pos !== 'fixed' && pos !== 'sticky') continue;
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    if (pos === 'sticky') {
+      el.style.setProperty('position', 'static', 'important');
+      changed += 1;
+      continue;
+    }
+    const areaRatio = (r.width * r.height) / (vw * vh);
+    const text = (el.textContent || '').trim().length;
+    if (areaRatio > 0.7 && bodyText > 0 && text > bodyText * 0.5) continue;
+    el.style.setProperty('display', 'none', 'important');
+    changed += 1;
+  }
+  return changed;
+})()"#;
+
+/// 微信脚本会把文内视频 iframe 换成转圈占位并移除 iframe；在文档起始处记下 data-cover 封面，
+/// 供后续把占位块替换成视频封面。
+const WECHAT_PRELOAD_JS: &str = r#"(() => {
+  const seen = {};
+  const scan = () => {
+    for (const frame of document.querySelectorAll('iframe.video_iframe[data-mpvid],iframe[data-mpvid]')) {
+      const id = frame.getAttribute('data-mpvid');
+      const cover = frame.getAttribute('data-cover');
+      if (id && cover) seen[id] = cover;
+    }
+  };
+  window.__acumenVideoCovers = seen;
+  scan();
+  const observer = new MutationObserver(scan);
+  const watch = () => {
+    try { if (document.documentElement) observer.observe(document.documentElement, {childList: true, subtree: true}); } catch (e) {}
+  };
+  watch();
+  document.addEventListener('DOMContentLoaded', watch);
+  const timer = setInterval(scan, 10);
+  setTimeout(() => { clearInterval(timer); observer.disconnect(); }, 15000);
+  document.addEventListener('DOMContentLoaded', scan);
+})()"#;
+
 /// 微信文章正文图片常只写在 data-src / data-lazy-bgimg 上；补回并等解码（最多 5 秒）。
 const WECHAT_REHYDRATE_JS: &str = r#"(() => {
   const blankSrc = (v) => !v || v.startsWith('data:');
@@ -109,6 +165,34 @@ const WECHAT_REHYDRATE_JS: &str = r#"(() => {
       probe.src = url;
       pending.push(probe);
     }
+  }
+  // 视频组件被微信脚本换成带转圈的占位块；用 iframe 的 data-cover 封面替换转圈，长图里看到的是视频画面而不是灰块。
+  const covers = new Map(Object.entries(window.__acumenVideoCovers || {}));
+  for (const frame of document.querySelectorAll('iframe.video_iframe[data-mpvid],iframe[data-mpvid]')) {
+    const cover = frame.getAttribute('data-cover');
+    if (cover) covers.set(frame.getAttribute('data-mpvid'), cover);
+  }
+  for (const holder of document.querySelectorAll('.wx_widget_placeholder[data-vid]')) {
+    const cover = covers.get(holder.getAttribute('data-vid'));
+    if (!cover) continue;
+    let url = cover;
+    try { url = decodeURIComponent(cover); } catch (e) {}
+    holder.style.setProperty('background-image', 'url("' + url + '")', 'important');
+    holder.style.setProperty('background-size', 'cover', 'important');
+    holder.style.setProperty('background-position', 'center', 'important');
+    holder.style.setProperty('background-repeat', 'no-repeat', 'important');
+    for (const child of holder.children) child.style.display = 'none';
+    if (!holder.querySelector('.acumen-play')) {
+      const play = document.createElement('span');
+      play.className = 'acumen-play';
+      play.textContent = '▶';
+      play.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:56px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;font-size:22px;line-height:56px;text-align:center;padding-left:4px;box-sizing:border-box;font-family:sans-serif;';
+      holder.style.setProperty('position', 'relative', 'important');
+      holder.appendChild(play);
+    }
+    const probe = new Image();
+    probe.src = url;
+    pending.push(probe);
   }
   if (pending.length === 0) return 0;
   const decoded = Promise.all(pending.map(n => n.decode().catch(() => {})));
@@ -206,6 +290,10 @@ async fn run_cdp(
     }
     let ws_url = ws_url.ok_or_else(|| "chromium debug endpoint not ready".to_string())?;
     let mut cdp = Cdp::connect(&ws_url).await?;
+    if view.wechat_rehydrate {
+        let _ = cdp.call("Page.enable", json!({})).await;
+        let _ = cdp.call("Page.addScriptToEvaluateOnNewDocument", json!({"source": WECHAT_PRELOAD_JS})).await;
+    }
     if let Some(ua) = view.user_agent {
         cdp.call("Emulation.setUserAgentOverride", json!({"userAgent": ua, "acceptLanguage": "zh-CN,zh;q=0.9"})).await?;
     }
@@ -244,6 +332,8 @@ async fn run_cdp(
     }
     // 滚动触发懒加载，回到顶部后重新量高（懒加载图片补齐可能撑高正文）
     let _ = cdp.evaluate(SCROLL_LOAD_JS).await;
+    // 收拢 fixed/sticky 浮层（脚本可能在滚动后才注入底栏，截屏前再收一次）
+    let _ = cdp.evaluate(NORMALIZE_FLOATING_JS).await;
     if std::env::var_os("ACUMEN_CDP_DEBUG").is_some() {
         for expr in [
             "JSON.stringify({title:document.title,bodyScroll:document.body.scrollHeight,docScroll:document.documentElement.scrollHeight,bodyRect:document.body.getBoundingClientRect().height,innerWidth:innerWidth,innerHeight:innerHeight})",
@@ -273,6 +363,8 @@ async fn run_cdp(
             Err(_) => Vec::new(),
         }
     } else { Vec::new() };
+    // 极少数页面在等待期间追加固定浮层；截屏前再收拢一次。
+    let _ = cdp.evaluate(NORMALIZE_FLOATING_JS).await;
     // 不放大视口：以当前布局视口直接按 clip 截取目标高度，页面布局不会重排。
     let mut shot_params = json!({
         "format": if format == "jpeg" { "jpeg" } else { "png" },
@@ -449,6 +541,35 @@ mod tests {
         println!("desktop result: {:?}", denied.as_ref().err().map(|e| e.chars().take(120).collect::<String>()));
         assert!(denied.is_err() && denied.err().unwrap().starts_with(VERIFY_PAGE_PREFIX), "desktop should hit verification page");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 整页截图会隐藏 fixed 底栏（如微信公众号底部作者/操作栏），sticky 导航还原到正文流。
+    #[tokio::test]
+    #[ignore]
+    async fn fixed_bottom_bar_is_removed_from_full_page_capture() {
+        let dir = temp_dir("fixed");
+        let html = "<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0;background:#fff}.sticky{position:sticky;top:0;height:40px;background:rgb(0,220,0)}.body{height:1400px;background:#eef}.bar{position:fixed;left:0;bottom:0;width:100%;height:80px;background:rgb(255,0,0)}</style></head><body><div class=sticky>导航</div><div class=body>正文</div><div class=bar>作者栏</div></body></html>";
+        let shot = capture(Some(html), None, 480, 1.0, 1, 20_000, Duration::from_secs(20), &dir)
+            .await
+            .expect("page captures");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(shot.height, 1440, "sticky stays in flow, fixed bar takes no height");
+        let img = image::load_from_memory(&shot.png).unwrap().to_rgb8();
+        let mut red = 0usize;
+        let mut green = 0usize;
+        for y in 0..img.height() {
+            for x in 0..img.width() {
+                let p = img.get_pixel(x, y);
+                if p[0] > 220 && p[1] < 80 && p[2] < 80 { red += 1; }
+                if p[1] > 180 && p[0] < 80 && p[2] < 80 { green += 1; }
+            }
+        }
+        assert_eq!(red, 0, "fixed bottom bar must be hidden from full-page shot");
+        assert!(green > 0, "sticky nav should remain visible in normal flow");
+        // 原先 fixed 底栏所在的首屏下半段不能出现红色遮挡。
+        let y = 740u32.min(img.height() - 1);
+        let px = img.get_pixel(10, y);
+        assert!(px[0] < 250 && px[2] > 200, "unexpected overlay pixel at y={y}: {px:?}");
     }
 
     /// 手动验缩小 min_height 不会强制抬高短页、2x 倍率输出像素正确：

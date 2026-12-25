@@ -1,4 +1,14 @@
-# 发布与 TUF 分发（3.17.0）
+# 发布与 TUF 分发（3.17.1）
+
+## 3.17.1（2026-12-26，微信公众号长截图修复与 README 精简）
+
+- 版本：宿主 `3.17.1`（`crates/host/Cargo.toml` 独立版本）+ 控制台 `console/3.17.1`；proto 3.7.0、sdk 3.8.0，28 个插件包（含 webshot 1.1.3）与 TUF 目标保持线上 **v29** 不变。仅发布 `console/3.17.1`、`core/3.17.1` 及各自 `latest.json`。
+- 内容：`cdp_shot` 截屏前收拢 fixed/sticky 浮层（隐藏 fixed 顶/底栏与悬浮卡片，sticky 还原普通流，fixed 正文应用壳放行），修复微信公众号底部作者/操作栏钉在正文第一页中间遮挡；微信视频组件用 `data-cover` 封面与播放按钮替换转圈占位块；README 精简为安装与打开 Web 控制台两步，移除全部插件介绍、开发细节与文档清单。
+- 构建：`cargo build --locked --offline --release -p acumen-host` → 29,018,792 B，sha256 `457722deeb2eb5f158eee959a54fb3ab0e0d4df71cc96d091dd49fcaa46dea29`；`acumen assets pack --dir res/console --out dist/build-3.17.1/console-assets --version 3.17.1` → 29 文件 + `bundle.json` sha256 `efd604b91237273c7cae360db377be679233162b8843a7a8d91a4cb0c1840812`；`pack_release.py --matrix-dir dist/acumen-v3-android-arm64-3.17.1 --out dist/release-3.17.1 --version 3.17.1` 生成 host gz 11,912,904 B（sha256 `5515c575…`）、offline 63,438,735 B（`c6406645…`）、repo 51,163,556 B（`97663128…`）、SDK 24,026 B。
+- 发布（阿里云 / ssh bot）：`dist/publish-3.17.1/repo` 基于 v29 基线，`repo publish-console`/`publish-core` 写入 `console/3.17.1`、`core/3.17.1` 与 latest；`publish_repo.py bot … --skip-identical dist/publish-3.17.0/repo --allow-missing-targets` 跳过 264 个基线文件、上传 34 文件；线上 `console/latest.json`/`core/latest.json` 均为 3.17.1，bundle sha256 `efd604b9…`、core gz sha256 `17fde320…` 与本地一致；TUF timestamp 保持 v29 sha256 `2c1f173c…`；HTTPS 校验 `console/latest.json`、`core/latest.json`、`console/3.17.1/bundle.json`、`console/3.17.1/theme.js`、`core/3.17.1/core.json` 均 200 且哈希一致。阿里云仅承载更新分发仓库，不部署 bot 进程（ssh bot 为发布通道）。
+- 生产升级（`~/dev/acumen3`）：停服备份 `~/dev/backups/acumen3-pre-3.17.1-20261226-012957`（bin/config/resources/state/trust/run）→ 旧宿主保留 `bin/acumen.prev`（3.17.0）→ 替换 `bin/acumen` 3.17.1 → `assets install --src dist/build-3.17.1/console-assets`（29 文件，bundle 3.17.1）→ 启动 PID 20129。核验：宿主/控制台 3.17.1、28 包/20 启用、双 Satori（red/wechat）online+events_live、worker_errors=[]、doctor/config validate ok、回执 unresolved 0、remote console/core 3.17.1、`ui_prod_check` 22/22；证据 `docs/release-3.17.1.json`、`docs/production-3.17.1.json`、`docs/prod-ui-results-3.17.1.json`。
+- GitHub Release v3.17.1：`acumen-3.17.1-android-aarch64.gz`、`acumen-v3-3.17.1-offline.tar.gz`、`acumen-v3-3.17.1-repo.tar.gz`、`acumen-sdk-3.8.0.tar.gz`、`install.sh`、`notes.md`、`SHA256SUMS-3.17.1.txt`、`SHA256SUMS`。
+- 回退：恢复备份目录 `~/dev/backups/acumen3-pre-3.17.1-20261226-012957` 后 `ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start`；或 `bin/acumen.prev`（3.17.0）配 `console/3.17.0`。
 
 ## 3.17.0（2026-12-26，Web 控制台「石墨 · 纸感」主题引擎与体验重塑）
 

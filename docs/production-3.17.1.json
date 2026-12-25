@@ -1,0 +1,81 @@
+{
+  "version": "3.17.1",
+  "recorded_at": 1798219900,
+  "upgraded_from": "3.17.0",
+  "host": "3.17.1",
+  "console_version": "3.17.1",
+  "host_pid": 20129,
+  "host_sha256": "457722deeb2eb5f158eee959a54fb3ab0e0d4df71cc96d091dd49fcaa46dea29",
+  "packages": 28,
+  "enabled_features": 20,
+  "webshot": "1.1.3",
+  "satori": [
+    {
+      "platform": "red",
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true
+    },
+    {
+      "platform": "wechat",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true
+    }
+  ],
+  "worker_errors": [],
+  "doctor_ok": true,
+  "config_validate": true,
+  "receipts": {
+    "unresolved": 0,
+    "failed": 8,
+    "failed_dismissed": 29
+  },
+  "console_bundle": {
+    "version": "3.17.1",
+    "files": 29,
+    "sha256": "efd604b91237273c7cae360db377be679233162b8843a7a8d91a4cb0c1840812"
+  },
+  "update_remote": {
+    "console": "3.17.1",
+    "core": "3.17.1"
+  },
+  "tuf": {
+    "timestamp_version": 29,
+    "timestamp_sha256": "2c1f173c6612a821d3d7b6d05efb61f26d8ae410a93db8f07024a457ad3d3a68"
+  },
+  "prod_readonly_ui_probe": {
+    "file": "docs/prod-ui-results-3.17.1.json",
+    "ok": true,
+    "count": 22,
+    "failed": 0
+  },
+  "wechat_screenshot_fix": {
+    "fixed_bottom_bar_hidden": true,
+    "sticky_nav_preserved": true,
+    "video_cover_restored": true,
+    "real_article_test": "passed",
+    "verification_page_detection": "passed"
+  },
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.17.1-20261226-012957",
+  "rollback": "恢复备份目录内 bin/resources/state/trust/run/config 并 ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start；或 bin/acumen.prev（3.17.0）配 console/3.17.0",
+  "cloud": {
+    "host": "bot (120.26.241.127)",
+    "published": "console/3.17.1 + core/3.17.1 + latest.json",
+    "files_uploaded": 34,
+    "bundle_sha256": "efd604b91237273c7cae360db377be679233162b8843a7a8d91a4cb0c1840812",
+    "core_gz_sha256": "17fde320435bd93f7772472578045093d363ece2052f50d76956f3c53aa6b5b7",
+    "tuf_timestamp_version": 29,
+    "tuf_timestamp_sha256": "2c1f173c6612a821d3d7b6d05efb61f26d8ae410a93db8f07024a457ad3d3a68",
+    "https_checked": [
+      "console/latest.json",
+      "core/latest.json",
+      "console/3.17.1/bundle.json",
+      "console/3.17.1/theme.js",
+      "core/3.17.1/core.json"
+    ],
+    "note": "阿里云仅承载更新分发仓库与 Caddy HTTPS；按项目边界不部署 bot 进程，ssh bot 为发布通道"
+  },
+  "github_release": "https://github.com/araea/acumen/releases/tag/v3.17.1",
+  "commit": null
+}
