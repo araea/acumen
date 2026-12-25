@@ -50,8 +50,17 @@
   },
   "events_timeline": {
     "api_ok": true,
-    "total_at_check": 0,
-    "note": "重启后真实群聊处于静默时段，isolated end-to-end 覆盖消息/群事件/动作/SSE/持久化"
+    "total_at_check": 2,
+    "counts": {
+      "action": 0,
+      "all": 2,
+      "event": 0,
+      "message": 2,
+      "notice": 0,
+      "outbound": 0,
+      "request": 0
+    },
+    "note": "生产重启后真实群聊消息已入时间线并落盘 logs/events.jsonl（群名/发言人/媒体段完整）"
   },
   "update_check": {
     "console": "3.21.0",
