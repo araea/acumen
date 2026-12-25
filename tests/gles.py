@@ -444,7 +444,6 @@ pdf_attachments = true
 pdf_keep_days = 14
 print_pack = true
 print_pack_push = true
-print_sort_guides = true
 print_copies = 2
 print_pack_delay = 0
 phone_notifications = true
@@ -834,22 +833,22 @@ enabled = true
         def pack_files():
             p = paper_dir / "打印包"
             return sorted(x for x in os.listdir(p) if x.endswith(".pdf")) if p.exists() else []
-        ok("pack.auto_built", bool(wait_until(lambda: any("×2" in n and "含速查" in n for n in pack_files()), 25)), pack_files())
-        new_pack = next((n for n in pack_files() if "×2" in n and "含速查" in n), "")
+        ok("pack.auto_built", bool(wait_until(lambda: any("×2" in n and "含速查" not in n for n in pack_files()), 25)), pack_files())
+        new_pack = next((n for n in pack_files() if "×2" in n and "含速查" not in n), "")
         pack_path = paper_dir / "打印包" / new_pack
         ok("pack.auto_built_push", bool(wait_until(lambda: any(new_pack in m.get("content", "") and "<file" in m.get("content", "") for m in h.outbox(wx_port, "wxid_boss")), 12)), h.outbox_text(wx_port, "wxid_boss")[-3:])
-        ok("pack.guide_signature", SITE.get("guide_signature_ok") is True, SITE.get("guide_signature_ok"))
+        ok("pack.no_guide_fetch", SITE.get("guide_signature_ok") is None, SITE.get("guide_signature_ok"))
         pages = None
         if shutil.which("pdfinfo"):
             info = subprocess.check_output(["pdfinfo", str(pack_path)], text=True)
             pages = next((int(l.split(":")[1]) for l in info.splitlines() if l.startswith("Pages:")), None)
-        ok("pack.pages_8", pages == 8 or (pages is None and pack_path.stat().st_size > 1000), pages)
+        ok("pack.pages_7", pages == 7 or (pages is None and pack_path.stat().st_size > 1000), pages)
         raw = pack_path.read_bytes()
         pack_text = subprocess.check_output(["pdftotext", str(pack_path), "-"], text=True) if shutil.which("pdftotext") else ""
-        ok("pack.contains_all_parts", all(x in pack_text for x in ["ORDER-ONE", "ORDER-TWO", "DELIVERY", "GUIDE"]), (len(raw), pack_text[:200], pack_text.count("ORDER-ONE"), pack_text.count("DELIVERY")))
+        ok("pack.contains_all_parts", all(x in pack_text for x in ["ORDER-ONE", "ORDER-TWO", "DELIVERY"]) and "GUIDE" not in pack_text, (len(raw), pack_text[:200], pack_text.count("ORDER-ONE"), pack_text.count("DELIVERY")))
         pidx = json.loads((paper_dir / ".zhimei-paper-index.json").read_text(encoding="utf-8"))
         pe = pidx.get("packs", {}).get(new_pack, {})
-        ok("pack.manifest_facts", pe.get("copies") == 2 and pe.get("pages") == 8 and len(pe.get("items", [])) == 3 and pe.get("guide_count") == 2, pe)
+        ok("pack.manifest_facts", pe.get("copies") == 2 and pe.get("pages") == 7 and len(pe.get("items", [])) == 3 and "guide_count" not in pe, pe)
         st = json.loads((gdir / "wechat.json").read_text(encoding="utf-8"))
         pr_rt = st["routes"]["wxid_boss|||"]
         ok("pack.state_pending_sent", pr_rt["pending_pack"]["name"] == new_pack and pr_rt["pending_pack"]["sent"] == new_pack, pr_rt["pending_pack"])
@@ -879,8 +878,8 @@ enabled = true
         # 手动未打印 排序单：2 份排序单 ×2 份 + 速查 1 张 = 1*2 + 2*2 + 1 = 7 页
         h.send_wx(chat, "!排序打印 未打印 排序单")
         ok("print.manual_unprinted_boards", bool(h.wait_text(wx_port, chat, "已按「未打印」合并 2 份待出库纸单", 15)), h.outbox_text(wx_port, chat)[-2:])
-        ok("print.manual_summary_wording", any("每份 2 份" in m.get("content", "") and "包含：雾灯 2 份" in m.get("content", "") for m in h.outbox(wx_port, chat)) and any("包首附 2 份黑白 A4 排序速查" in m.get("content", "") for m in h.outbox(wx_port, chat)), h.outbox_text(wx_port, chat)[-3:])
-        ok("print.guides_only_for_boards", SITE.get("guide_signature_ok") is True)
+        ok("print.manual_summary_wording", any("每份 2 份" in m.get("content", "") and "包含：雾灯 2 份" in m.get("content", "") for m in h.outbox(wx_port, chat)), h.outbox_text(wx_port, chat)[-3:])
+        ok("print.no_guide_pdf", SITE.get("guide_signature_ok") is None, SITE.get("guide_signature_ok"))
 
         # 3.12 打印 App 状态联动：标记已打印 -> 补打 / 未打印
         files_map = {}
@@ -899,12 +898,12 @@ enabled = true
         ok("pack.superseded_removed", not any("2份×2" in x.name for x in (paper_dir / "打印包").glob("*.pdf")), [x.name for x in (paper_dir / "打印包").glob("*.pdf")])
         h.send_wx(chat, "!排序打印 全部 配送单")
         # 单份（配送单只有 1 份）：直接发原纸单
-        ok("print.single_delivery_direct", bool(h.wait_text(wx_port, chat, "已按「全部」发送 1 份原纸单（单份不合并）", 15)), h.outbox_text(wx_port, chat)[-2:])
+        ok("print.single_delivery_direct", bool(h.wait_text(wx_port, chat, "已按「全部」发送 1 份纸单（单份不合并）", 15)), h.outbox_text(wx_port, chat)[-2:])
         h.poll(); time.sleep(0.4)
         # 打印包推送关闭：新包只落盘不推群
         h.write_state(files_map)
         cur = h.overview()
-        cfg_obj = {k: cur[k] for k in ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_sort_guides","print_copies","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]}
+        cfg_obj = {k: cur[k] for k in ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]}
         cfg_obj["subscriptions"] = cur["subscriptions"]; cfg_obj["print_pack_push"] = False
         code, ret = h.panel("save", {"config": cfg_obj})
         code, saved = h.config(ret["result"]["config"])
@@ -966,7 +965,7 @@ enabled = true
 
         # 3.15 图片：新单卡片图 + 统计卡片图 + 预览图（Chromium 真出图）
         ov = h.overview()
-        cfg_img = {k: ov[k] for k in ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_sort_guides","print_copies","print_pack_delay","phone_notifications","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]}
+        cfg_img = {k: ov[k] for k in ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_pack_delay","phone_notifications","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]}
         subs_img = json.loads(json.dumps(ov["subscriptions"]))
         for sub in subs_img:
             sub["format"] = ""
@@ -1028,7 +1027,7 @@ enabled = true
 
         # 3.15b 扩展：command_scope=routes、图文 both、报告出图/图文、延迟归拢、审计
         ov = h.overview()
-        keys_cfg = ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_sort_guides","print_copies","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]
+        keys_cfg = ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]
         def push_cfg(updates):
             cur = h.overview()
             obj = {k: cur[k] for k in keys_cfg}
@@ -1081,7 +1080,7 @@ enabled = true
         # 延迟归拢：print_pack_delay=5，期间不建包；到点后归拢新单
         pack_dir_path = paper_dir / "打印包"
         before_delay = len(list(pack_dir_path.glob("*.pdf"))) if pack_dir_path.exists() else 0
-        cfg_delay = push_cfg({"subscriptions": [{**subs[0], "format": ""}, {**subs[1], "format": ""}], "print_pack_delay": 5, "print_copies": 1, "print_sort_guides": False, "print_pack_push": False, "report_format": "text", "push_format": "text"})
+        cfg_delay = push_cfg({"subscriptions": [{**subs[0], "format": ""}, {**subs[1], "format": ""}], "print_pack_delay": 5, "print_copies": 1, "print_pack_push": False, "report_format": "text", "push_format": "text"})
         h.write_state({})
         t_delay = t_rep2 + 100
         h.set_clock(t_delay)
@@ -1115,14 +1114,14 @@ enabled = true
         audit_text = json.dumps(audit, ensure_ascii=False)
         ok("panel.actions_audited", "panel:gles_console:preview" in audit_text and "panel:gles_console:poll_now" in audit_text, audit_text[:200])
 
-        # 3.15d 超大打印包（170 单 × 5 份 = 850 页 + 速查）与高并发指令
+        # 3.15d 超大打印包（170 单 × 5 份 = 850 页）与高并发指令
         h.write_state({})
         with SITE["lock"]:
             SITE["inbox"] = {"events": [], "pending": [], "handoff": None}
             SITE["etag"] = None
         cfg_big = push_cfg({"subscriptions": [{**subs[0], "format": "text", "enabled": True}],
                             "print_pack": True, "print_pack_delay": 600, "print_copies": 5,
-                            "print_sort_guides": True, "print_pack_push": True,
+                            "print_pack_push": True,
                             "push_format": "text", "report_format": "text", "phone_notifications": False})
         t_big = t_rep2 + 700
         h.set_clock(t_big)
@@ -1152,7 +1151,7 @@ enabled = true
             time.sleep(0.05)
         h.set_clock(t_big + 700)
         h.poll()
-        big_pack = wait_until(lambda: next((p for p in pack_dir_path.glob("*170份×5*含速查*.pdf")), None), 60)
+        big_pack = wait_until(lambda: next((p for p in pack_dir_path.glob("*170份×5*.pdf") if "含速查" not in p.name), None), 60)
         big_ok = bool(big_pack and big_pack.exists() and big_pack.stat().st_size > 20000)
         big_pages = None
         if big_ok:
@@ -1161,9 +1160,9 @@ enabled = true
         ok("pack.large_850_pages_built", bool(big_ok) and (big_pages is None or big_pages >= 850), (big_pack.name if big_pack else None, big_pages, big_pack.stat().st_size if big_pack and big_pack.exists() else 0))
         if big_ok:
             big_txt = subprocess.check_output(["pdftotext", str(big_pack), "-"], text=True)
-            ok("pack.large_content_first_last_guide", "BIG-000" in big_txt and "BIG-169" in big_txt and "GUIDE" in big_txt, len(big_txt))
+            ok("pack.large_content_first_last", "BIG-000" in big_txt and "BIG-169" in big_txt and "GUIDE" not in big_txt, len(big_txt))
         else:
-            ok("pack.large_content_first_last_guide", False, "no big pack")
+            ok("pack.large_content_first_last", False, "no big pack")
         # 24 条指令同时到达，命令任务并发处理
         before_conc = len([m for m in h.outbox(wx_port, chat) if "排序台｜采集在线" in m.get("content", "")])
         t_conc = time.perf_counter()
@@ -1200,7 +1199,7 @@ enabled = true
         ok("cleanup.keeps_pinned_pack", f_pin.exists())
         # keep_days=0：不自动清理
         ov = h.overview()
-        cfg_keep = {k: ov[k] for k in ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_sort_guides","print_copies","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]}
+        cfg_keep = {k: ov[k] for k in ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]}
         cfg_keep.update({"subscriptions": ov["subscriptions"], "pdf_keep_days": 0})
         ret = h.panel("save", {"config": cfg_keep})[1]; h.config(ret["result"]["config"])
         f_del2 = month_dir / "old-keep0.pdf"; f_del2.write_bytes(ok_pdf("KEEP0", 1)); os.utime(f_del2, (old_ts, old_ts))

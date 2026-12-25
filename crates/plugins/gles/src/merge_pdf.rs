@@ -47,6 +47,16 @@ pub(crate) fn merge(inputs: Vec<Vec<u8>>, copies: u32) -> Result<Merged> {
 /// 打印包用它区分排序单与看板件配送单：排序单按配置重复，配送单永远只排 1 份。
 /// 逐个读入、逐个释放，避免整批源文件与复制后的对象同时占两份内存。
 pub(crate) fn merge_with_copies(inputs: Vec<(Vec<u8>, u32)>) -> Result<Merged> {
+    merge_pack(inputs.into_iter().map(|(bytes, copies)| (bytes, copies, None)).collect())
+}
+
+/// 单份 PDF 输出门号水印副本：原文件与缓存不变，页数不变。
+pub(crate) fn watermark_pdf(bytes: &[u8], door: &str) -> Result<Vec<u8>> {
+    merge_pack(vec![(bytes.to_vec(), 1, Some(door.to_string()))]).map(|merged| merged.bytes)
+}
+
+/// 按输入顺序合并；每份可带自己的门号水印（只叠加在「零件汇总」页）。
+pub(crate) fn merge_pack(inputs: Vec<(Vec<u8>, u32, Option<String>)>) -> Result<Merged> {
     ensure!(!inputs.is_empty(), "没有要合并的纸单");
     let input_count = inputs.len();
     let mut target = Document::with_version("1.7");
@@ -58,7 +68,7 @@ pub(crate) fn merge_with_copies(inputs: Vec<(Vec<u8>, u32)>) -> Result<Merged> {
     let mut total_pages = 0usize;
     let mut max_copies = 0usize;
 
-    for (index, (bytes, copies)) in inputs.into_iter().enumerate() {
+    for (index, (bytes, copies, door)) in inputs.into_iter().enumerate() {
         ensure!(
             (1..=MAX_COPIES).contains(&copies),
             "第 {} 份打印份数须在 1 到 {MAX_COPIES} 之间",
@@ -96,11 +106,20 @@ pub(crate) fn merge_with_copies(inputs: Vec<(Vec<u8>, u32)>) -> Result<Merged> {
             }
         );
 
+        let overlays = match door.as_deref() {
+            Some(door) => watermark_overlays(&doc, &pages, door)?,
+            None => HashMap::new(),
+        };
+        let mut overlay_streams: HashMap<ObjectId, ObjectId> = HashMap::new();
+        for (page_id, content) in overlays {
+            let stream_id = target.add_object(Object::Stream(Stream::new(Dictionary::new(), content)));
+            overlay_streams.insert(page_id, stream_id);
+        }
         // 同一份纸单重复的那几份共用一个 memo：字体、图片与内容流只复制一次，
         // 打印包不会因为份数增加而成倍变大。
         let mut memo: HashMap<ObjectId, ObjectId> = HashMap::new();
         for _ in 0..copies {
-            append_pages(&doc, &pages, &mut target, &mut kids, &mut memo, pages_id, index)?;
+            append_pages(&doc, &pages, &mut target, &mut kids, &mut memo, pages_id, index, &overlay_streams)?;
         }
     }
 
@@ -158,6 +177,7 @@ fn append_pages(
     memo: &mut HashMap<ObjectId, ObjectId>,
     pages_id: ObjectId,
     index: usize,
+    overlays: &HashMap<ObjectId, ObjectId>,
 ) -> Result<()> {
     for &page_id in pages {
         let page = doc
@@ -198,17 +218,25 @@ fn append_pages(
                 None => Object::Dictionary(Dictionary::new()),
             },
         );
-        out.set(
-            "Contents",
-            if let Some(contents) = contents {
-                copy(doc, &contents, target, memo)?
-            } else {
-                // PDF 里的流必须是间接对象；空内容流也一样。
-                let empty =
-                    target.add_object(Object::Stream(Stream::new(Dictionary::new(), Vec::new())));
-                Object::Reference(empty)
-            },
-        );
+        let mut out_contents = if let Some(contents) = contents {
+            copy(doc, &contents, target, memo)?
+        } else {
+            // PDF 里的流必须是间接对象；空内容流也一样。
+            let empty =
+                target.add_object(Object::Stream(Stream::new(Dictionary::new(), Vec::new())));
+            Object::Reference(empty)
+        };
+        if let Some(overlay_id) = overlays.get(&page_id) {
+            let overlay = Object::Reference(*overlay_id);
+            out_contents = match out_contents {
+                Object::Array(mut items) => {
+                    items.push(overlay);
+                    Object::Array(items)
+                }
+                other => Object::Array(vec![other, overlay]),
+            };
+        }
+        out.set("Contents", out_contents);
         if let Some(group) = group {
             out.set("Group", copy(doc, &group, target, memo)?);
         }
@@ -219,6 +247,72 @@ fn append_pages(
         kids.push(Object::Reference(page_out));
     }
     Ok(())
+}
+
+fn watermark_overlays(
+    doc: &Document,
+    pages: &[ObjectId],
+    door: &str,
+) -> Result<HashMap<ObjectId, Vec<u8>>> {
+    let mut hits: Vec<ObjectId> = Vec::new();
+    for &page_id in pages {
+        if let Ok(content) = doc.get_page_content(page_id)
+            && crate::watermark::is_summary(&content)
+        {
+            hits.push(page_id);
+        }
+    }
+    if hits.is_empty()
+        && let Some(&last) = pages.last()
+    {
+        hits.push(last);
+    }
+    let mut overlays = HashMap::new();
+    for page_id in hits {
+        let (x, y, width, height) = page_box(doc, page_id);
+        if let Some(content) = crate::watermark::content(door, x, y, width, height) {
+            overlays.insert(page_id, content);
+        }
+    }
+    Ok(overlays)
+}
+
+fn resolve_object(doc: &Document, object: &Object) -> Object {
+    match object {
+        Object::Reference(id) => doc
+            .get_object(*id)
+            .map(|object| resolve_object(doc, object))
+            .unwrap_or(Object::Null),
+        other => other.clone(),
+    }
+}
+
+fn number_value(object: &Object) -> Option<f64> {
+    match object {
+        Object::Integer(value) => Some(*value as f64),
+        Object::Real(value) => Some(*value as f64),
+        _ => None,
+    }
+}
+
+fn page_box(doc: &Document, page_id: ObjectId) -> (f64, f64, f64, f64) {
+    if let Some(media) = inherited(doc, page_id, b"MediaBox") {
+        let resolved = resolve_object(doc, &media);
+        if let Object::Array(items) = resolved
+            && items.len() == 4
+            && let (Some(x1), Some(y1), Some(x2), Some(y2)) = (
+                number_value(&resolve_object(doc, &items[0])),
+                number_value(&resolve_object(doc, &items[1])),
+                number_value(&resolve_object(doc, &items[2])),
+                number_value(&resolve_object(doc, &items[3])),
+            )
+            && x2 > x1
+            && y2 > y1
+        {
+            return (x1, y1, x2 - x1, y2 - y1);
+        }
+    }
+    (0.0, 0.0, 595.276, 841.89)
 }
 
 /// 页面属性可能继承自父节点（`/Parent`）。逐层向上找，限制深度，避免坏 PDF 成环。
@@ -458,6 +552,58 @@ mod tests {
         for _ in 0..401 { too_many.push((one.clone(), 5)); }
         let error = merge_with_copies(too_many).expect_err("超过页数上限应拒绝");
         assert!(error.to_string().contains("超过"));
+    }
+
+    #[test]
+    fn summary_page_gets_door_watermark_only_where_requested() {
+        let mut doc = Document::with_version("1.4");
+        let pages_id = doc.new_object_id();
+        let plain = doc.add_object(Stream::new(
+            Dictionary::new(),
+            b"BT /F1 12 Tf 40 780 Td (plain) Tj ET".to_vec(),
+        ));
+        let summary_bytes: Vec<u8> = b"BT /F1 12 Tf 40 700 Td (".iter().copied()
+            .chain([0x96, 0xf6, 0x4e, 0xf6, 0x6c, 0x47, 0x60, 0x3b])
+            .chain(b") Tj ET".iter().copied())
+            .collect();
+        let summary = doc.add_object(Stream::new(Dictionary::new(), summary_bytes));
+        let first = doc.add_object(lopdf::dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Contents" => plain,
+        });
+        let second = doc.add_object(lopdf::dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Contents" => summary,
+        });
+        doc.objects.insert(pages_id, Object::Dictionary(lopdf::dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![first.into(), second.into()],
+            "Count" => 2,
+        }));
+        let catalog_id = doc.add_object(lopdf::dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).unwrap();
+        let merged = merge_pack(vec![(bytes, 2, Some("11号门".to_string()))])
+            .expect("带门号水印合并成功");
+        assert_eq!(merged.pages, 4);
+        let out = Document::load_mem(&merged.bytes).expect("输出可解析");
+        let pages = out.get_pages();
+        let content = |number: u32| String::from_utf8_lossy(
+            &out.get_page_content(*pages.get(&number).unwrap()).unwrap()
+        ).to_string();
+        assert!(!content(1).contains("0.84 g"));
+        assert!(content(2).contains("0.84 g"));
+        assert!(!content(3).contains("0.84 g"));
+        assert!(content(4).contains("0.84 g"));
+        assert_eq!(content(2).matches("0.84 g").count(), 1);
     }
 
     #[test]

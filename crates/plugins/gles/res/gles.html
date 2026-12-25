@@ -130,7 +130,6 @@ pre.textbox{white-space:pre-wrap;word-break:break-word;background:var(--surface2
       <label class="toggle">附原版纸单 PDF<input type="checkbox" id="pdf_attachments"></label>
       <label class="toggle">自动合并打印包<input type="checkbox" id="print_pack"></label>
       <label class="toggle">打印包推送到群<input type="checkbox" id="print_pack_push"></label>
-      <label class="toggle">包首附排序速查<input type="checkbox" id="print_sort_guides"></label>
     </div>
     <div class="grid2" style="margin-top:10px">
       <label class="field">排序单打印份数（1–5）<input type="number" id="print_copies" min="1" max="5"></label>
@@ -221,7 +220,7 @@ async function loadOverview(){
 function renderAll(){
   if (!overview) return;
   const o = overview;
-  ['enabled','site_url','reminders_enabled','shift_report_enabled','period_report_enabled','pdf_attachments','pdf_keep_days','print_pack','print_pack_push','print_sort_guides','print_copies','print_pack_delay','phone_notifications','push_format','report_format','summary_image','summary_theme','summary_scale','command_scope','poll_seconds','report_gap_minutes'].forEach(k => {
+  ['enabled','site_url','reminders_enabled','shift_report_enabled','period_report_enabled','pdf_attachments','pdf_keep_days','print_pack','print_pack_push','print_copies','print_pack_delay','phone_notifications','push_format','report_format','summary_image','summary_theme','summary_scale','command_scope','poll_seconds','report_gap_minutes'].forEach(k => {
     let v = o[k];
     if (k === 'push_format' || k === 'report_format') v = normalizeFormat(v);
     if (k === 'summary_theme') v = ['auto','light','dark'].includes(v) ? v : 'auto';
@@ -386,7 +385,6 @@ function collectConfig(){
     pdf_keep_days: int('pdf_keep_days', 14),
     print_pack: getVal('print_pack'),
     print_pack_push: getVal('print_pack_push'),
-    print_sort_guides: getVal('print_sort_guides'),
     print_copies: int('print_copies', 1),
     print_pack_delay: int('print_pack_delay', 15),
     phone_notifications: getVal('phone_notifications'),

@@ -16,6 +16,7 @@ mod site;
 mod state;
 mod status;
 mod util;
+mod watermark;
 mod wechat;
 
 use acumen_proto::{Manifest, ProtoError};

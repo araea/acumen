@@ -10,7 +10,6 @@ use std::path::Path;
 pub struct BuiltPack {
     pub name: String,
     pub pages: u32,
-    pub guide_count: usize,
     pub created: i64,
     pub items: Vec<PackItem>,
     pub size: u64,
@@ -18,11 +17,7 @@ pub struct BuiltPack {
     pub skipped: usize,
 }
 
-pub fn guide_ids(items: &[PackItem]) -> Vec<&str> {
-    items.iter().filter(|it| !is_delivery_item(it)).map(|it| it.id.as_str()).collect()
-}
-
-pub fn pack_name(created: i64, items: &[PackItem], copies: u32, guides: &[Vec<u8>]) -> String {
+pub fn pack_name(created: i64, items: &[PackItem], copies: u32) -> String {
     let stamp = chrono::DateTime::from_timestamp(created, 0)
         .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).expect("epoch"))
         .with_timezone(&beijing())
@@ -41,17 +36,13 @@ pub fn pack_name(created: i64, items: &[PackItem], copies: u32, guides: &[Vec<u8
         key.push_str(&item_copies(item, copies).to_string());
         key.push('\n');
     }
-    for guide in guides {
-        key.push_str(&format!("guide:{}\n", md5_hex(guide)));
-    }
     let hash = md5_hex(key.as_bytes());
     let tag = if copies > 1 && items.iter().any(|item| !is_delivery_item(item)) {
         format!("×{copies}")
     } else {
         String::new()
     };
-    let suffix = if guides.is_empty() { "" } else { "-含速查" };
-    format!("知微打印包-{stamp}-{}份{tag}{suffix}-{}.pdf", items.len(), &hash[..8.min(hash.len())])
+    format!("知微打印包-{stamp}-{}份{tag}-{}.pdf", items.len(), &hash[..8.min(hash.len())])
 }
 
 pub async fn existing_pack_pages(root: &Path, name: &str) -> Option<u32> {
@@ -120,7 +111,6 @@ pub async fn ensure_pack_file(
     root: &Path,
     items: &[PackItem],
     blobs: Vec<Vec<u8>>,
-    guides: Vec<Vec<u8>>,
     copies: u32,
     t: i64,
     print_state: Option<&PrintState>,
@@ -128,25 +118,26 @@ pub async fn ensure_pack_file(
     ensure!(items.len() >= 2, "至少需要两份纸单才值得合并");
     ensure!(blobs.len() == items.len(), "纸单数据与打印包清单不一致");
     let created = items.iter().map(|item| item.created).filter(|created| *created > 0).min().unwrap_or(t);
-    let name = pack_name(created, items, copies, &guides);
-    let guide_count = if guides.is_empty() { 0 } else { guide_ids(items).len() };
+    let name = pack_name(created, items, copies);
     let file = root.join("打印包").join(&name);
     let mut pages = existing_pack_pages(root, &name).await;
     let fresh = pages.is_none();
     if let Some(pages) = pages {
         eprintln!("[gles] debug: 复用现成打印包：{name}（{pages} 页）");
     } else {
-        let inputs: Vec<(Vec<u8>, u32)> = guides
-            .into_iter()
-            .map(|bytes| (bytes, 1))
-            .chain(
-                items
-                    .iter()
-                    .zip(blobs)
-                    .map(|(item, bytes)| (bytes, item_copies(item, copies))),
-            )
+        let inputs: Vec<(Vec<u8>, u32, Option<String>)> = items
+            .iter()
+            .zip(blobs)
+            .map(|(item, bytes)| {
+                let door = crate::watermark::door_label(
+                    &item.part,
+                    is_delivery_item(item),
+                )
+                .map(str::to_string);
+                (bytes, item_copies(item, copies), door)
+            })
             .collect();
-        let merged = tokio::task::spawn_blocking(move || crate::merge_pdf::merge_with_copies(inputs))
+        let merged = tokio::task::spawn_blocking(move || crate::merge_pdf::merge_pack(inputs))
             .await
             .map_err(|error| anyhow!("打印包合并被中断：{error}"))??;
         pages = Some(merged.pages as u32);
@@ -159,7 +150,6 @@ pub async fn ensure_pack_file(
         created,
         pages,
         copies,
-        guide_count,
         items: items
             .iter()
             .map(|item| crate::paper_index::PackItemEntry {
@@ -188,7 +178,6 @@ pub async fn ensure_pack_file(
     retire_superseded(root, print_state, &name).await;
     Ok(BuiltPack {
         name,
-        guide_count,
         pages,
         created,
         items: items.to_vec(),
@@ -210,7 +199,7 @@ async fn write_pack_file(path: std::path::PathBuf, bytes: Vec<u8>) -> Result<()>
 }
 
 pub async fn build_pack(
-    ctx: &PluginContext,
+    _ctx: &PluginContext,
     c: &Config,
     root: &Path,
     items: &[PackItem],
@@ -218,28 +207,7 @@ pub async fn build_pack(
     t: i64,
     print_state: Option<&PrintState>,
 ) -> Result<BuiltPack> {
-    let mut guides = Vec::new();
-    if c.print_sort_guides {
-        let ids = guide_ids(items);
-        for batch in ids.chunks(64) {
-            ensure!(batch.iter().all(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric())), "排序单编号无效");
-            match crate::site::fetch_document(ctx, c, &format!("api/sort-guide/{}", batch.join(",")), true).await {
-                Ok(bytes) => guides.push(bytes),
-                Err(error) => {
-                    let fallback = error
-                        .downcast_ref::<crate::site::SiteHttpError>()
-                        .is_some_and(|failure| matches!(failure.status, 400 | 404 | 405 | 409 | 410 | 422 | 501));
-                    if fallback {
-                        eprintln!("[gles] warn: 排序速查暂不可用（{error}），本包先只合并原纸单");
-                        guides.clear();
-                        break;
-                    }
-                    return Err(anyhow!("排序速查未取齐（{error}），可关闭速查后重试"));
-                }
-            }
-        }
-    }
-    ensure_pack_file(root, items, blobs, guides, c.copies(), t, print_state).await
+    ensure_pack_file(root, items, blobs, c.copies(), t, print_state).await
 }
 
 pub enum PackOutcome {

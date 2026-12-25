@@ -260,11 +260,11 @@ pub async fn read_inbox(ctx: &PluginContext, cfg: &Config, routes: &[Subscriptio
     Ok(inbox)
 }
 
-/// 取站点文档（PDF 或速查）。保存到数据目录 cache/site/ 临时文件，读入内存后立即删除。
-pub async fn fetch_document(ctx: &PluginContext, cfg: &Config, path: &str, guide: bool) -> Result<Vec<u8>> {
+/// 取站点文档（PDF）。保存到数据目录 cache/site/ 临时文件，读入内存后立即删除。
+pub async fn fetch_document(ctx: &PluginContext, cfg: &Config, path: &str, use_get: bool) -> Result<Vec<u8>> {
     let url = site_join(cfg, path)?;
-    let method = if guide { "GET" } else { "POST" };
-    let headers = if guide {
+    let method = if use_get { "GET" } else { "POST" };
+    let headers = if use_get {
         json!({"Authorization": format!("Bearer {}", cfg.access_token.trim()), "X-Requested-With": "XMLHttpRequest"})
     } else {
         json!({"Authorization": format!("Bearer {}", cfg.access_token.trim())})
@@ -281,7 +281,7 @@ pub async fn fetch_document(ctx: &PluginContext, cfg: &Config, path: &str, guide
             "timeout_ms": 60_000,
             "method": method,
         });
-        if !guide {
+        if !use_get {
             params["body"] = json!("");
         }
         let response = ctx

@@ -374,13 +374,8 @@ fn pack_command_text(pack: &crate::pack::BuiltPack, copies: u32, scope_label: &s
         *counts.entry(label).or_default() += 1;
     }
     let parts = counts.iter().map(|(part, count)| format!("{part} {count} 份")).collect::<Vec<_>>().join("、");
-    let guide_note = if pack.guide_count > 0 {
-        format!("\n包首附 {} 份黑白 A4 排序速查，每单一份。", pack.guide_count)
-    } else {
-        String::new()
-    };
     format!(
-        "已按「{scope_label}」合并 {} 份待出库纸单（{} 页 · {} · {} KB）。\n包含：{}{guide_note}\n已发到本会话，点开只按一次「开始打印」。",
+        "已按「{scope_label}」合并 {} 份待出库纸单（{} 页 · {} · {} KB）。\n包含：{}\n已发到本会话，点开只按一次「开始打印」。",
         pack.items.len(),
         pack.pages,
         copies_text(copies, &pack.items),
@@ -490,7 +485,7 @@ async fn run_print(
             return Ok(json!({"ok": false, "command": "print", "error": error.to_string()}));
         }
         let item = &items[0];
-        let bytes = match tokio::fs::read(root.join(&item.path)).await {
+        let mut bytes = match tokio::fs::read(root.join(&item.path)).await {
             Ok(bytes) => bytes,
             Err(error) => {
                 let text = format!("纸单读取失败（{error}），稍后再试。");
@@ -498,10 +493,16 @@ async fn run_print(
                 return Ok(json!({"ok": false, "command": "print", "error": error.to_string()}));
             }
         };
+        if let Some(door) = crate::watermark::door_label(&item.part, is_delivery_item(item)) {
+            match crate::merge_pdf::watermark_pdf(&bytes, door) {
+                Ok(marked) => bytes = marked,
+                Err(error) => eprintln!("[gles] warn: 单份纸单门号水印生成失败，先发原版：{error}"),
+            }
+        }
         let sent = sender.send_file(&bytes, &item.name, &format!("{op_base}:singlefile")).await;
         let text = match sent {
-            Sent::Accepted | Sent::Uncertain => format!("已按「{}」发送 1 份原纸单（单份不合并）：\n{}", query.scope.label(), item.name),
-            Sent::Retry => format!("原纸单发送失败，文件仍在手机 App：\n{}", item.name),
+            Sent::Accepted | Sent::Uncertain => format!("已按「{}」发送 1 份纸单（单份不合并）：\n{}", query.scope.label(), item.name),
+            Sent::Retry => format!("纸单发送失败，文件仍在手机 App：\n{}", item.name),
         };
         reply_text(ctx, payload, &text, &format!("{op_base}:singledone")).await;
         return Ok(json!({"ok": true, "command": "print", "single": true}));

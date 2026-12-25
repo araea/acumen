@@ -1059,7 +1059,7 @@ def main():
             "subscriptions": [], "reminders_enabled": False, "shift_report_enabled": False,
             "poll_seconds": 600, "command_scope": "any", "summary_image": False,
             "pdf_attachments": True, "print_pack": True, "print_pack_push": True,
-            "print_sort_guides": True, "print_copies": 2, "pdf_keep_days": 14,
+            "print_copies": 2, "pdf_keep_days": 14,
         })
         now_ts = int(time.time())
         SITE["report"] = {"report": {
@@ -1084,14 +1084,14 @@ def main():
         pack_files = sorted(pack_dir.glob("知微打印包-*.pdf")) if pack_dir.exists() else []
         base.ok("gles.print_pack_merged", bool(ok) and len(pack_files) >= 1 and pack_files[-1].stat().st_size > 1000, (ok, [f.stat().st_size for f in pack_files], base.outbox_texts(mock_port, "g-gles")[-2:]))
         summary = [t for t in base.outbox_texts(mock_port, "g-gles") if "已按「新单」合并" in t][-1] if ok else ""
-        base.ok("gles.print_pack_summary", "排序单每份 2 份，配送单固定 1 份" in summary and "包首附 2 份黑白 A4 排序速查" in summary and "包含：board 2 份、delivery 1 份" in summary, summary)
+        base.ok("gles.print_pack_summary", "排序单每份 2 份，配送单固定 1 份" in summary and "包含：board 2 份、delivery 1 份" in summary and "排序速查" not in summary, summary)
         if pack_files:
             info = subprocess.check_output(["pdfinfo", str(pack_files[-1])], text=True)
             pages = next((int(line.split(":")[1]) for line in info.splitlines() if line.startswith("Pages:")), 0)
-            base.ok("gles.print_pack_pages", pages == 8, (pages, info[:200]))
+            base.ok("gles.print_pack_pages", pages == 7, (pages, info[:200]))
             raw = pack_files[-1].read_bytes()
             txt = subprocess.check_output(["pdftotext", str(pack_files[-1]), "-"], text=True)
-            base.ok("gles.print_pack_contains_sources", all(x in txt for x in ["ORDER-ONE", "ORDER-TWO", "DELIVERY", "GUIDE"]), (len(raw), txt[:120]))
+            base.ok("gles.print_pack_contains_sources", all(x in txt for x in ["ORDER-ONE", "ORDER-TWO", "DELIVERY"]) and "GUIDE" not in txt, (len(raw), txt[:120]))
         pack_msgs = [m for m in base.outbox_items(mock_port, "g-gles") if "application/pdf" in str(m) or "知微打印包" in m.get("content", "")]
         file_msgs = [m for m in base.outbox_items(mock_port, "g-gles") if "<file" in m.get("content", "")]
         base.ok("gles.print_pack_sent_to_chat", len(file_msgs) >= 1, len(file_msgs))
@@ -1112,7 +1112,7 @@ def main():
         base.ok("gles.print_reprint_packed", bool(wait_outbox(mock_port, "g-gles", lambda ts: any("已按「补打」合并 3 份待出库纸单" in t for t in ts))), base.outbox_texts(mock_port, "g-gles")[-2:])
         base.send_event(mock_port, "g-gles2", "!排序打印 全部 配送单", user="u1", message_id="gles-print-d1")
         base.send_event(mock_port, "g-gles2", "!排序打印 全部 配送单", user="u1", message_id="gles-print-d2")
-        ok = base.wait_until(lambda: any("已按「全部」发送 1 份原纸单（单份不合并）" in t for t in base.outbox_texts(mock_port, "g-gles2")), 15)
+        ok = base.wait_until(lambda: any("已按「全部」发送 1 份纸单（单份不合并）" in t for t in base.outbox_texts(mock_port, "g-gles2")), 15)
         base.ok("gles.print_filter_delivery", bool(ok), base.outbox_texts(mock_port, "g-gles2")[-2:])
         guide_files = list(pack_dir.glob("知微打印包-*.pdf")) if pack_dir.exists() else []
         base.ok("gles.print_files_pruned", len(guide_files) >= 1 and len(guide_files) <= 8, len(guide_files))

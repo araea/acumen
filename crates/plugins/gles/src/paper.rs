@@ -1263,7 +1263,22 @@ pub async fn drain_pdfs(ctx: &PluginContext, c: &Config, route: &Subscription) -
         }
         let bytes = if sender.is_some() {
             match tokio::fs::read(&path).await {
-                Ok(bytes) => Some(bytes),
+                Ok(bytes) => {
+                    let delivery = kind_matches("delivery", &pending.kind)
+                        || pending.kind.eq_ignore_ascii_case("delivery")
+                        || pending.kind == "配送单";
+                    if let Some(door) = crate::watermark::door_label(&pending.part, delivery) {
+                        match crate::merge_pdf::watermark_pdf(&bytes, door) {
+                            Ok(marked) => Some(marked),
+                            Err(error) => {
+                                eprintln!("[gles] warn: 纸单门号水印生成失败，先发原版：{error}");
+                                Some(bytes)
+                            }
+                        }
+                    } else {
+                        Some(bytes)
+                    }
+                }
                 Err(error) => {
                     note_pdf_failure(&data_dir, &key, &id, pending.tries, route, &format!("文件读不回来（{error}）")).await?;
                     done += 1;
