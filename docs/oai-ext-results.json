@@ -8,7 +8,7 @@
     {
       "name": "oai_ext.attachment_visible_in_panel",
       "ok": true,
-      "detail": "[{'mtime': 1798149217, 'name': 'note.txt', 'size': 17}, {'mtime': 1798149216, 'name': 'sample.png', 'size': 77}]"
+      "detail": "[{'mtime': 1798158634, 'name': 'sample.png', 'size': 77}, {'mtime': 1798158634, 'name': 'note.txt', 'size': 17}]"
     },
     {
       "name": "oai_ext.vision_image_block_sent",
@@ -48,7 +48,7 @@
     {
       "name": "oai_ext.image_generation_sent",
       "ok": true,
-      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.jpg\"/>', [{'model': 'gpt-image-2', 'n': 1, 'prompt': '## 当前群聊 群名：测试群 ## 你在本群的身份 名片：bot-1；群头衔：（无） 画一只猫', 'response_format': 'url'}], ['<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"画图-1798149219426-0.png\"/>'])"
+      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.jpg\"/>', [{'model': 'gpt-image-2', 'n': 1, 'prompt': '## 当前群聊 群名：测试群 ## 你在本群的身份 名片：bot-1；群头衔：（无） 画一只猫', 'response_format': 'url'}], ['<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"画图-1798158637278-0.png\"/>'])"
     },
     {
       "name": "oai_ext.music_generation_sent",
@@ -63,7 +63,7 @@
     {
       "name": "oai_ext.midjourney_generation_sent",
       "ok": true,
-      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798149220786.png\"/>', [{'path': '/mj-relax/mj/submit/imagine', 'body': {'base64Array': [], 'botType': 'MID_JOURNEY', 'notifyHook': '', 'prompt': 'A cat in a spacesuit --ar 16:9 --v 8.2', 'state': ''}}], True, ['<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798149220786.png\"/>'])"
+      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798158638644.png\"/>', [{'path': '/mj-relax/mj/submit/imagine', 'body': {'base64Array': [], 'botType': 'MID_JOURNEY', 'notifyHook': '', 'prompt': 'A cat in a spacesuit --ar 16:9 --v 8.2', 'state': ''}}], True, ['<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798158638644.png\"/>'])"
     }
   ]
 }

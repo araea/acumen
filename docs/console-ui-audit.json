@@ -62,7 +62,7 @@
     },
     "updates_page": {
       "ok": true,
-      "detail": "知微\n1 个账号在线\n指令\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v3.13"
+      "detail": "知微\n1 个账号在线\n指令\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v3.14"
     },
     "updates_hero_is_quiet_graphite": {
       "ok": true,
@@ -212,7 +212,7 @@
     "settings_page": {
       "ok": true,
       "detail": {
-        "text": "知微\n1 个账号在线\n指令\n系统设置\n日常\n账号\n范围\n维护\n名称与指令\n实例名称\n指令前缀\n多个前缀用空格或逗号分开，最多 8 个\n外观与阅读\n主题\n跟随系统\n浅色\n深色\n字号\n标准\n大\n特大\n只在这台设备生效，选择后自动保存\n自动更新\n在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。\n高级设置 · 更新源、时间与控制台\n首页\n功能\n记忆\n任务\n设置",
+        "text": "知微\n1 个账号在线\n指令\n系统设置\n日常\n账号\n范围\n维护\n名称与指令\n实例名称\n指令前缀\n多个前缀用空格或逗号分开，最多 8 个\n外观与阅读\n主题\n跟随系统\n浅色\n深色\n字号\n标准\n大\n特大\n只在这台设备生效，选择后自动保存\n自动更新\n在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。\n高级设置 · 更新源、时间与控制台\n首页\n首页\n功能\n记忆\n任务\n设置",
         "overflow": 0,
         "tabs": 4,
         "inputs": 13,
@@ -229,7 +229,7 @@
     },
     "settings_tab_system": {
       "ok": true,
-      "detail": "宿主与路径\n版本 v3.13.0 · PID 15432\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-co"
+      "detail": "宿主与路径\n版本 v3.14.0 · PID 23222\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-co"
     },
     "logs_page": {
       "ok": true,
