@@ -155,7 +155,18 @@ async function probe({ send }, entry) {
     check('home_mobile', false);
     return;
   }
-  await inspect('home_mobile', home, 'light');
+  await inspect('home_mobile', home, 'light');  await inspect('brand_status_dot_visible', () => {
+    const row = document.querySelector('.brand-status-row');
+    const text = document.querySelector('.brand-text');
+    const dot = document.querySelector('#conn-dot');
+    if (!row || !text || !dot) return false;
+    const rr = row.getBoundingClientRect(), tr = text.getBoundingClientRect(), dr = dot.getBoundingClientRect();
+    const cs = getComputedStyle(dot);
+    const haloLeft = dr.left - 3, haloRight = dr.right + 3;
+    return cs.boxShadow !== 'none' && dr.width >= 6 && haloLeft >= tr.left - 0.5 && haloRight <= tr.right + 0.5 &&
+      haloLeft >= rr.left - 0.5 && haloRight <= rr.right + 0.5;
+  });
+
   const dockGlassSettled = () => {
     const dock = document.querySelector('.nav-dock');
     const st = dock ? getComputedStyle(dock) : null;
@@ -284,6 +295,15 @@ async function probe({ send }, entry) {
       document.querySelector('.receipt-quote') && document.querySelector('.receipt-tech:not([open])');
   });
 
+  await inspect('failed_section_layout', () => {
+    const sec = document.querySelector('#failed-section');
+    const btn = sec && sec.querySelector('[data-action="dismiss-all-failed"]');
+    const note = sec && sec.querySelector('.section-note');
+    if (!btn || !note) return true;
+    const br = btn.getBoundingClientRect(), nr = note.getBoundingClientRect();
+    return nr.top >= br.bottom + 2;
+  });
+  await inspect('tasks_preview_capped', () => document.querySelectorAll('.task-card').length <= 8);
   await inspect('delivery_badge_consistency', () => {
     const bun = document.querySelector('#badge-unresolved');
     const bf = document.querySelector('#badge-failed');

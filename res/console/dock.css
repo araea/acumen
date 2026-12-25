@@ -102,22 +102,7 @@
 body.dock-dragging { touch-action: none; overscroll-behavior: none; }
 body.dock-dragging #content { pointer-events: none; }
 
-/* 切页共享轴推入：只动 transform（合成器线程），新页不透明滑入覆盖旧页，绝不交叉淡化出白闪或双影；
-   旧页放进 fixed 离场层（z-index 1）垫在新 .page（z-index 2）之下，顶栏(20)与 Dock(30)始终浮于其上。 */
-.page { display: flow-root; background: var(--md-surface); }
-.content.page-switching { overflow-x: clip; }
-.page.vt-page-front { position: relative; z-index: 2; }
-.page.vt-page-front.vt-dir-next { box-shadow: -20px 0 36px rgba(24, 22, 58, .10); }
-.page.vt-page-front.vt-dir-prev { box-shadow: 20px 0 36px rgba(24, 22, 58, .10); }
-[data-theme="dark"] .page.vt-page-front.vt-dir-next { box-shadow: -20px 0 36px rgba(0, 0, 0, .38); }
-[data-theme="dark"] .page.vt-page-front.vt-dir-prev { box-shadow: 20px 0 36px rgba(0, 0, 0, .38); }
-.page-leave-layer {
-  pointer-events: none; overflow: hidden; background: var(--md-surface);
-  will-change: transform; contain: layout paint style;
-}
-.page-leave-layer > .page { animation: none !important; transform: none !important; }
-
+/* 页面切换动效统一由 ui.css 的 M3 fade-through 负责：只用新页一层，不保留旧页快照。 */
 @media (prefers-reduced-motion: reduce) {
   .dock-indicator, .dock-peek, .nav-dock .nav-item, .nav-dock .nav-icon, .nav-dock .nav-label { transition: none !important; }
-  .page.vt-page-front { box-shadow: none; }
 }

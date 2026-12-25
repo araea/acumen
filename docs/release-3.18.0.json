@@ -1,0 +1,129 @@
+{
+  "version": "3.18.0",
+  "recorded_at": 1798225627,
+  "host": "3.18.0",
+  "console": "3.18.0",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins_changed": {
+    "gles": "1.0.10",
+    "oai": "1.11.0",
+    "ai_news": "1.2.2",
+    "help": "1.1.3"
+  },
+  "plugins_unchanged_other": 24,
+  "tuf": {
+    "timestamp_version": 30,
+    "targets_version": 30,
+    "snapshot_version": 30,
+    "timestamp_sha256": "e3ec3a73d6237fc8143db1f957c73c089e3935ecbf5d59e73dde4ff30b24ba64",
+    "targets_total": 359,
+    "published_files": 41,
+    "skipped_identical": 295
+  },
+  "host_binary": {
+    "sha256": "a31bf0d7f9acb61de41f613d05b5ec9764ee2cee545bb39b5c122148da988553",
+    "size": 29018384
+  },
+  "console_bundle": {
+    "sha256": "7fec28569ac8d9a32b1275521035c36eac53a9d75a1cb0c8ccaff1620f893579",
+    "files": 29,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "version": "3.18.0"
+  },
+  "core": {
+    "sha256": "d571d448f7e38cc36aaa08dc952ba1d18be02fe7fce271dd7970a80424f7de96",
+    "size": 11931749,
+    "filename": "acumen-3.18.0-android-aarch64.gz"
+  },
+  "artifacts": {
+    "acumen-3.18.0-android-aarch64.gz": {
+      "size": 11912582,
+      "sha256": "906738de3eaae12eefc7fc60f9a910f9336859b845563bd982be9a9432fbeba5"
+    },
+    "acumen-v3-3.18.0-offline.tar.gz": {
+      "size": 63413494,
+      "sha256": "9c261eb21a682c66aad60ecf6fd17656353ff9b40e42acb676d918900e5ea53b"
+    },
+    "acumen-v3-3.18.0-repo.tar.gz": {
+      "size": 51133080,
+      "sha256": "28660bede3c09a566a384d8f710fa26ba208aeef9289404fc1ad4e778e151a21"
+    },
+    "acumen-sdk-3.8.0.tar.gz": {
+      "size": 24030,
+      "sha256": "ce9dd591f26912985d02fd222a89611f277f2040673463e695e08852b301f77e"
+    }
+  },
+  "changed_packages": {
+    "ai_news": {
+      "version": "1.2.2",
+      "size": 3509932,
+      "sha256": "5cb228ee2406d9b17a7a1e2f7907da31d266e7a29c1c15a2cd5c100ec66e9704",
+      "filename": "ai_news-1.2.2-e1-android-aarch64-termux.apkg"
+    },
+    "gles": {
+      "version": "1.0.10",
+      "size": 5974807,
+      "sha256": "6f062cb457bb3402099244e372a933bcb46ddac92938dc5bedd4143f888fdd84",
+      "filename": "gles-1.0.10-e1-android-aarch64-termux.apkg"
+    },
+    "help": {
+      "version": "1.1.3",
+      "size": 2708724,
+      "sha256": "ba3b461b073d5b1c523d97fee2243d2f84f9ac88f4916170b86f58b2521f6254",
+      "filename": "help-1.1.3-e1-android-aarch64-termux.apkg"
+    },
+    "oai": {
+      "version": "1.11.0",
+      "size": 8574171,
+      "sha256": "0c41fbabc9d812603c37c2cfadfab6ea27f34c9fc172ed1ce6ddd001755698c1",
+      "filename": "oai-1.11.0-e1-android-aarch64-termux.apkg"
+    }
+  },
+  "console_path": "https://120.26.241.127/bot-updates/acumen-v3/console/3.18.0/",
+  "core_path": "https://120.26.241.127/bot-updates/acumen-v3/core/3.18.0/",
+  "publication": {
+    "method": "ssh bot publish_repo.py + Caddy",
+    "files_uploaded": 41,
+    "skipped_identical": 295,
+    "timestamp_version": 30,
+    "https_verified": true
+  },
+  "design": {
+    "doc": "docs/design-3.18.0.md",
+    "options": "docs/console-design-options-3.18.0.json",
+    "perf": "docs/console-perf-3.18.0.json"
+  },
+  "tests": {
+    "cargo_workspace": "passed",
+    "gles_unit": "59 passed / 0 failed",
+    "oai_unit": "15 passed / 0 failed",
+    "ai_news_unit": "passed",
+    "help_unit": "3 passed / 0 failed",
+    "cdp_shot_fractional_bg": "passed",
+    "suite": "37/38 in 3-way parallel run (ai_news_cards.py fixture timing flake); ai_news_cards.py solo rerun 77/77 passed; memory_search.py 37/37 and routing.py 77/77 solo rechecks passed",
+    "tests_plugins": "303/303",
+    "tests_gles": "passed",
+    "tests_console": "passed",
+    "tests_redesign": "62/62",
+    "tests_console_pro": "passed",
+    "tests_ui_prod_check": "passed",
+    "ui_experience": {
+      "count": 25,
+      "failed": 0,
+      "file": "docs/console-experience-results.json"
+    },
+    "ui_prod_check": {
+      "count": 25,
+      "failed": 0,
+      "file": "docs/prod-ui-results-3.18.0.json"
+    },
+    "ai_news_cards_solo": "77/77",
+    "memory_search_solo": "37/37",
+    "routing_solo": "77/77"
+  },
+  "production": {
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.18.0-20261226-025632"
+  },
+  "rollback": "停服后恢复备份目录并 ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start；或 bin/acumen.prev（3.17.1）配 console/3.17.1 与旧插件包回退"
+}

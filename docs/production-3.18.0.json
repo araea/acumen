@@ -1,0 +1,78 @@
+{
+  "version": "3.18.0",
+  "recorded_at": 1798225627,
+  "upgraded_from": "3.17.1",
+  "host": "3.18.0",
+  "console_version": "3.18.0",
+  "host_pid": 13635,
+  "host_sha256": "a31bf0d7f9acb61de41f613d05b5ec9764ee2cee545bb39b5c122148da988553",
+  "packages": 28,
+  "enabled_features": 20,
+  "gles": "1.0.10",
+  "oai": "1.11.0",
+  "ai_news": "1.2.2",
+  "help": "1.1.3",
+  "satori": [
+    {
+      "platform": "wechat",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true
+    },
+    {
+      "platform": "red",
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true
+    }
+  ],
+  "worker_errors": [],
+  "doctor_ok": true,
+  "config_validate": true,
+  "receipts": {
+    "failed": 8,
+    "failed_dismissed": 29,
+    "unresolved": 0
+  },
+  "console_bundle": {
+    "version": "3.18.0",
+    "files": 29,
+    "sha256": "7fec28569ac8d9a32b1275521035c36eac53a9d75a1cb0c8ccaff1620f893579"
+  },
+  "update_remote": {
+    "console": "3.18.0",
+    "core": "3.18.0"
+  },
+  "tuf": {
+    "timestamp_version": 30,
+    "timestamp_sha256": "e3ec3a73d6237fc8143db1f957c73c089e3935ecbf5d59e73dde4ff30b24ba64"
+  },
+  "prod_readonly_ui_probe": {
+    "file": "docs/prod-ui-results-3.18.0.json",
+    "ok": true,
+    "count": 25,
+    "failed": 0
+  },
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.18.0-20261226-025632",
+  "rollback": "停服后恢复备份目录并 ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start；或 bin/acumen.prev（3.17.1）配 console/3.17.1 与旧插件包回退",
+  "cloud": {
+    "host": "bot (120.26.241.127)",
+    "published": "console/3.18.0 + core/3.18.0 + 4 plugin targets + TUF v30 + latest.json",
+    "files_uploaded": 41,
+    "bundle_sha256": "7fec28569ac8d9a32b1275521035c36eac53a9d75a1cb0c8ccaff1620f893579",
+    "core_gz_sha256": "d571d448f7e38cc36aaa08dc952ba1d18be02fe7fce271dd7970a80424f7de96",
+    "tuf_timestamp_version": 30,
+    "tuf_timestamp_sha256": "e3ec3a73d6237fc8143db1f957c73c089e3935ecbf5d59e73dde4ff30b24ba64",
+    "https_checked": [
+      "console/latest.json",
+      "core/latest.json",
+      "console/3.18.0/bundle.json",
+      "console/3.18.0/ui.css",
+      "console/3.18.0/app.js",
+      "core/3.18.0/core.json",
+      "metadata/timestamp.json",
+      "core/3.18.0/acumen-3.18.0-android-aarch64.gz"
+    ],
+    "note": "阿里云承载更新分发仓库与 Caddy HTTPS；ssh bot 为发布通道，不部署 bot 进程"
+  }
+}

@@ -1,4 +1,15 @@
-# 发布与 TUF 分发（3.17.1）
+# 发布与 TUF 分发（3.18.0）
+
+## 3.18.0（2026-12-26，单层 fade-through 切页、恢复页性能与图像底边修复）
+
+- 版本：宿主 `3.18.0`（`crates/host/Cargo.toml` 独立版本）+ 控制台 `console/3.18.0`；proto 3.7.0、sdk 3.8.0；升版插件 gles `1.0.10`、oai `1.11.0`、ai_news `1.2.2`、help `1.1.3`（其余 24 包复用 3.17.1 已验证签名包）；TUF 由线上 v29 基线增量发布 **v30**（359 历史目标）。
+- 内容：GLES/OAI/AI 资讯/帮助卡片 body 画布底色修复底边白片；控制台移除旧页离场层/覆盖式切页，改为 `#content` 单层 opacity fade-through；恢复页区头排版修复、任务/后台任务折叠与 `content-visibility`、首页空闲预取与懒历史回执；在线状态光环槽位修复；详见 `docs/design-3.18.0.md`、`docs/CONSOLE.md`、`docs/GLES.md` 与 `CHANGELOG.md`。
+- 构建：宿主单独 `cargo build --locked --offline --release -p acumen-host` → 29,018,384 B，sha256 `a31bf0d7f9acb61de41f613d05b5ec9764ee2cee545bb39b5c122148da988553`；4 个插件分别 `cargo build --locked --offline --release -p <crate>` 后 `scripts/build_matrix.py --profile release --no-build --only gles,oai,ai_news,help --out dist/build-3.18.0-changed --version 3.18.0` → console-assets 29 资源 + `bundle.json`（sha256 `7fec28569ac8d9a32b1275521035c36eac53a9d75a1cb0c8ccaff1620f893579`）、gles 1.0.10（5,974,807 B）、oai 1.11.0（8,574,171 B）、ai_news 1.2.2（3,509,932 B）、help 1.1.3（2,708,724 B）；复用 3.17.1 矩阵其余 24 包合并为 `dist/acumen-v3-android-arm64-3.18.0` 并重新 `repo init/publish` 28 包；`pack_release.py --version 3.18.0` 生成 host gz 11,912,582 B（sha256 `906738de…`）、offline 63,413,494 B（`9c261eb2…`）、repo 51,133,080 B（`28660bed…`）、SDK 3.8.0 24,030 B（`ce9dd591…`）。
+- TUF v30：复制 `dist/publish-3.17.1/repo` 为 `dist/publish-3.18.0/repo`，`repo publish` 仅新增 gles 1.0.10 / oai 1.11.0 / ai_news 1.2.2 / help 1.1.3 四个目标（targets/snapshot/timestamp 30），`repo publish-console` 写 console/3.18.0（30 文件），`repo publish-core` 写 core/3.18.0（gz 11,931,749 B，sha256 `d571d448…`，binary 29,018,384 B）；`publish_repo.py bot … --skip-identical dist/publish-3.17.1/repo --allow-missing-targets` 跳过 295 文件、上传 41 文件；线上 timestamp sha256 `e3ec3a73d6237fc8143db1f957c73c089e3935ecbf5d59e73dde4ff30b24ba64`，`console/latest.json`/`core/latest.json` 均 3.18.0，HTTPS 校验 `console/3.18.0/bundle.json`、`ui.css`、`app.js`、`core/3.18.0/core.json`、`metadata/timestamp.json`、core gz 均 200 且哈希一致。阿里云只承载更新分发仓库，ssh bot 为发布通道，不部署 bot 进程。
+- 生产升级（`~/dev/acumen3`）：停服备份 `~/dev/backups/acumen3-pre-3.18.0-20261226-025632` → 旧宿主保留 `bin/acumen.prev`（3.17.1）→ 替换 `bin/acumen` 3.18.0 → `assets install --src dist/build-3.18.0-changed/console-assets`（29 文件，bundle 3.18.0）→ 安装 4 个热更新包（generation 220–223）→ 启动 PID 13635。核验：宿主/控制台 3.18.0、28 包/20 启用、双 Satori（red/wechat）online+events_live、`worker_errors=[]`、doctor ok、config validate ok、回执 unresolved 0/failed 8/dismissed 29、`update check` 读到 TUF v30（359 历史目标、console/core 3.18.0）；生产只读 UI 巡检 **25/25**（`docs/prod-ui-results-3.18.0.json`）。证据 `docs/release-3.18.0.json`、`docs/production-3.18.0.json`、`docs/console-perf-3.18.0.json`、`docs/console-design-options-3.18.0.json`。
+- GitHub Release v3.18.0：`acumen-3.18.0-android-aarch64.gz`、`acumen-v3-3.18.0-offline.tar.gz`、`acumen-v3-3.18.0-repo.tar.gz`、`acumen-sdk-3.8.0.tar.gz`、`install.sh`、`notes.md`、`SHA256SUMS-3.18.0.txt`、`SHA256SUMS`。
+- 回退：恢复备份目录 `~/dev/backups/acumen3-pre-3.18.0-20261226-025632` 内 `bin/resources/state/trust/run/config` 后 `ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start`；或 `bin/acumen.prev`（3.17.1）+ console/3.17.1 + `acumen rollback gles/oai/ai_news/help`。
+
 
 ## 3.17.1（2026-12-26，微信公众号长截图修复与 README 精简）
 

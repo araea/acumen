@@ -15,7 +15,7 @@ body[data-boot=offline] :is(.top-bar,.nav-dock), body[data-boot=loading] .nav-do
 .brand-glyph svg.brand-logo { width: 40px; height: 40px; border-radius: 0; box-shadow: none; }
 .brand-text h1 { font-weight: 720; letter-spacing: .04em; }
 .brand-status-row { font-size: .75rem; gap: 6px; margin-top: 3px; line-height: 1.4; }
-.top-bar .conn-dot { width: 7px; height: 7px; box-shadow: none; }
+.top-bar .conn-dot { width: 7px; height: 7px; }
 .conn-dot[data-state=offline] { background: #b97821; }
 .top-actions { align-items: center; gap: 6px; }
 .icon-btn { width: 48px; height: 48px; flex: none; }
@@ -66,8 +66,6 @@ body[data-tab=home] .brand-status-row .status-badge { display: none; }
 .sheet { background: var(--md-surface); }
 .sheet-handle { position: relative; }
 .sheet-handle::before { content: ""; position: absolute; inset: -10px -20px -14px; }
-.page.enter { animation: page-in 160ms var(--zw-ease); }
-@keyframes page-in { from { opacity: .78; transform: translateY(4px); } }
 @media (min-width: 780px) {
   :root { --side: 92px; --zw-nav-h: 0px; }
   .top-bar { grid-template-columns: minmax(132px,1fr) minmax(0,1.85fr) auto; padding-block: 16px; }

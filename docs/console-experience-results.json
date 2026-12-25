@@ -1,15 +1,15 @@
 {
   "ok": true,
-  "count": 24,
+  "count": 25,
   "failed": [],
   "results": {
     "home_above_fold_complete": {
       "ok": true,
-      "detail": "{\"hero\":true,\"title\":\"夜深了，知微在岗\",\"metrics\":3,\"quick\":4,\"accounts\":2,\"logRows\":5,\"heroBottom\":353,\"quickTop\":425,\"quickBottom\":509,\"visibleRows\":3,\"artInside\":true,\"artRightGap\":16,\"artSize\":{\"w\":98,\"h\":89},\"titleContrast\":13.94,\"subContrast\":8.96,\"overflow\":0,\"iconBad\":[],\"pageH\":1352,\"topBadgesHidde"
+      "detail": "{\"hero\":true,\"title\":\"连接你的机器人\",\"metrics\":3,\"quick\":4,\"accounts\":1,\"logRows\":5,\"heroBottom\":334,\"quickTop\":406,\"quickBottom\":490,\"visibleRows\":3,\"artInside\":true,\"artRightGap\":16,\"artSize\":{\"w\":98,\"h\":89},\"titleContrast\":13.94,\"subContrast\":8.96,\"overflow\":0,\"iconBad\":[],\"pageH\":1276,\"topBadgesHidden"
     },
     "home_avatar_not_clipped": {
       "ok": true,
-      "detail": "{\"hero\":true,\"title\":\"夜深了，知微在岗\",\"metrics\":3,\"quick\":4,\"accounts\":2,\"logRows\":5,\"heroBottom\":353,\"quickTop\":425,\"quickBottom\":509,\"visibleRows\":3,\"artInside\":true,\"artRightGap\":16,\"artSize\":{\"w\":98,\"h\":89},\"titleContrast\":13.94,\"subContrast\":8.96,\"overflow\":0,\"iconBad\":[],\"pageH\":1352,\"topBadgesHidde"
+      "detail": "{\"hero\":true,\"title\":\"连接你的机器人\",\"metrics\":3,\"quick\":4,\"accounts\":1,\"logRows\":5,\"heroBottom\":334,\"quickTop\":406,\"quickBottom\":490,\"visibleRows\":3,\"artInside\":true,\"artRightGap\":16,\"artSize\":{\"w\":98,\"h\":89},\"titleContrast\":13.94,\"subContrast\":8.96,\"overflow\":0,\"iconBad\":[],\"pageH\":1276,\"topBadgesHidden"
     },
     "home_hero_contrast": {
       "ok": true,
@@ -19,17 +19,21 @@
       "ok": true,
       "detail": "[]"
     },
+    "brand_status_halo_not_clipped": {
+      "ok": true,
+      "detail": "{\"skip\":false,\"haloLeft\":66,\"haloRight\":79,\"rowLeft\":66,\"textLeft\":66,\"textRight\":133.19,\"rowOverflow\":\"visible\",\"textOverflow\":\"hidden\",\"dotW\":7,\"state\":\"offline\",\"haloVisible\":false,\"haloInRow\":true,\"haloInText\":true}"
+    },
     "topbar_scroll_collapses_brand": {
       "ok": true,
       "detail": "{\"attr\":true,\"titleOpacity\":\"1\",\"brandCollapsed\":true,\"mini\":true}"
     },
     "dock_icons_only_equal": {
       "ok": true,
-      "detail": "{\"count\":5,\"equal\":true,\"iconCenterGap\":2.1632080078125,\"pill\":{\"w\":54,\"h\":41},\"pillInside\":true,\"labelsHidden\":true,\"ariaNames\":\"首页,功能,记忆,任务,设置\",\"activeContrast\":11.34,\"navRect\":{\"left\":10,\"right\":380,\"top\":772.390625,\"bottom\":834},\"itemsInViewport\":true}"
+      "detail": "{\"count\":5,\"equal\":true,\"iconCenterGap\":2.16339111328125,\"pill\":{\"w\":54,\"h\":41},\"pillInside\":true,\"labelsHidden\":true,\"ariaNames\":\"首页,功能,记忆,任务,设置\",\"activeContrast\":11.34,\"navRect\":{\"left\":10,\"right\":380,\"top\":772.390625,\"bottom\":834},\"itemsInViewport\":true}"
     },
     "dock_scrub_peek_and_switch": {
       "ok": true,
-      "detail": "{\"scrub\":{\"scrubbing\":true,\"peekShow\":true,\"peekText\":\"任务\",\"peekAbove\":true,\"peekInView\":true,\"peekIcon\":\"#i-clock\",\"target\":\"jobs\",\"labelsStillHidden\":true},\"scrubAfter\":{\"tab\":\"jobs\",\"peek\":false,\"gap\":0.01201629638671875,\"leave\":0}}"
+      "detail": "{\"scrub\":{\"scrubbing\":true,\"peekShow\":true,\"peekText\":\"任务\",\"peekAbove\":true,\"peekInView\":true,\"peekIcon\":\"#i-clock\",\"target\":\"jobs\",\"labelsStillHidden\":true},\"scrubAfter\":{\"tab\":\"jobs\",\"peek\":false,\"gap\":0.01250457763671875,\"leave\":0}}"
     },
     "appearance_default_graphite_paper": {
       "ok": true,
@@ -73,15 +77,15 @@
     },
     "reduced_motion_instant": {
       "ok": true,
-      "detail": "{\"tab\":\"installed\",\"leave\":0,\"anim\":\"none\"}"
+      "detail": "{\"tab\":\"installed\",\"leave\":0,\"enter\":false,\"anim\":\"none\",\"opacity\":1}"
     },
     "page_switch_clean": {
       "ok": true,
-      "detail": "{\"ms\":398,\"tab\":\"memory\",\"leave\":0,\"switching\":false}"
+      "detail": "{\"ms\":409,\"tab\":\"memory\",\"leave\":0,\"enter\":false,\"anim\":\"none\",\"opacity\":1}"
     },
     "theme_switch_fast": {
       "ok": true,
-      "detail": "{\"ms\":31,\"paper\":\"fog\",\"sheet\":true}"
+      "detail": "{\"ms\":40,\"paper\":\"fog\",\"sheet\":true}"
     },
     "drawer_links": {
       "ok": true,
@@ -89,11 +93,11 @@
     },
     "help_sheet": {
       "ok": true,
-      "detail": "{\"open\":true,\"cmds\":51,\"overflow\":0}"
+      "detail": "{\"open\":true,\"cmds\":23,\"overflow\":0}"
     },
     "home_ready_under_1s": {
       "ok": true,
-      "detail": "136"
+      "detail": "155"
     },
     "zero_js_errors": {
       "ok": true,
@@ -103,24 +107,26 @@
   "metrics": {
     "home": {
       "readyNow": 1738,
-      "dcl": 117,
-      "load": 118,
-      "requests": 17,
-      "transferKb": 1185,
+      "dcl": 140,
+      "load": 141,
+      "requests": 21,
+      "transferKb": 1050,
       "themeLoaded": false,
-      "domNodes": 572
+      "domNodes": 560
     },
     "pageSwitch": {
-      "ms": 398,
+      "ms": 409,
       "tab": "memory",
       "leave": 0,
-      "switching": false
+      "enter": false,
+      "anim": "none",
+      "opacity": 1
     },
     "themeSwitch": {
-      "ms": 31,
+      "ms": 40,
       "paper": "fog",
       "sheet": true
     },
-    "homeReadyMs": 136
+    "homeReadyMs": 155
   }
 }

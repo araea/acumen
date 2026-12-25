@@ -1,6 +1,6 @@
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:var(--md-sys-color-surface-dim);color:var(--md-sys-color-on-surface)}
-body{width:608px;font-family:var(--md-font-plain);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+html,body{margin:0;padding:0}
+body{width:608px;background:var(--md-sys-color-surface-dim);color:var(--md-sys-color-on-surface);font-family:var(--md-font-plain);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 .shot{padding:var(--md-space-3);background:var(--md-sys-color-surface-dim)}
 .card{padding:var(--md-space-6)}
 .card .md-eyebrow{margin-bottom:var(--md-space-4)}

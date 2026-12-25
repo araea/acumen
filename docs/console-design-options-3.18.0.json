@@ -1,0 +1,99 @@
+{
+  "version": "3.18.0",
+  "note": "关键设计（页面过渡 / 在线状态点 / 恢复页区头与任务列表）均以真实 Chromium 390x844 DPR2 渲染与生产同源数据实测对比，择优落地。",
+  "options": [
+    {
+      "id": "cover_leave_layer",
+      "label": "旧版覆盖式横向离场层",
+      "status": "rejected",
+      "click_sync_ms": 60.9,
+      "layers": 1,
+      "old_page_visible_in_layer": true,
+      "recovery_cards_at_40ms": 37,
+      "residual": "旧首页气泡与文字在左侧残留；离场层与二次渲染叠加造成闪烁感"
+    },
+    {
+      "id": "fade_translate",
+      "label": "单层淡入 + 6px 上浮（content-visibility）",
+      "status": "rejected",
+      "click_sync_ms": 98.9,
+      "page_height_samples": [
+        5996,
+        5973,
+        5996,
+        5996
+      ],
+      "scroll_y_samples": [
+        412,
+        418
+      ],
+      "reason": "位移动画期间屏幕外回执卡按视口切分渲染，页面高度与 scrollY 漂移 6px；首帧布局耗时约为纯透明度方案的 2.4 倍"
+    },
+    {
+      "id": "fade_opacity_single_stage",
+      "label": "M3 fade-through 单层纯透明度淡入（0.45→1，180ms）",
+      "status": "chosen",
+      "click_sync_ms": 37.6,
+      "layers": 0,
+      "opacity_from": 0.45,
+      "duration_ms": 180,
+      "easing": "cubic-bezier(.2,0,0,1)",
+      "scroll_y": 412,
+      "page_height_stable_px": 5831,
+      "reason": "无旧页 DOM 克隆/离场层、首帧可见不闪白、滚动位置稳定、合成器只跑 opacity"
+    }
+  ],
+  "brand_dot": [
+    {
+      "id": "keep_shadow",
+      "label": "保留 3px 光环不改",
+      "status": "rejected",
+      "halo_left": 63,
+      "brand_text_left": 66,
+      "clipped_left_px": 3
+    },
+    {
+      "id": "reserve_halo_slot",
+      "label": "状态行左侧留 3px 光环槽位并解除 overflow 裁切",
+      "status": "chosen",
+      "halo_left": 66,
+      "brand_text_left": 66,
+      "clipped_left_px": 0,
+      "gap_logo_to_halo_px": 10
+    },
+    {
+      "id": "pseudo_ring",
+      "label": "伪元素圆环",
+      "status": "not-used",
+      "reason": "仍需为外扩光环预留容器空间，直接给状态行加 3px 内边距更简单稳定"
+    }
+  ],
+  "recovery_header": [
+    {
+      "id": "negative_note_margin",
+      "label": "旧版 section-note 负上边距",
+      "status": "rejected",
+      "button_note_overlap_px": 8
+    },
+    {
+      "id": "right_actions_wrap",
+      "label": "标题行右侧操作组 + 自然换行 + 正文 6px 间距",
+      "status": "chosen",
+      "button_note_overlap_px": -6,
+      "keeps_action_right_at_360": true
+    },
+    {
+      "id": "stacked_actions",
+      "label": "窄屏操作组整行置左",
+      "status": "not-used",
+      "reason": "与用户指出的“右侧忽略全部按钮”位置不符，且占用更多纵向空间"
+    }
+  ],
+  "selected_summary": {
+    "page_transition": "fade_opacity_single_stage",
+    "brand_dot": "reserve_halo_slot",
+    "recovery_header": "right_actions_wrap",
+    "task_list": "preview 8 + expand + content-visibility",
+    "job_list": "preview 24 + expand + content-visibility"
+  }
+}

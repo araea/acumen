@@ -1,7 +1,7 @@
 /* 知微帮助卡：石墨原色 M3E，与资讯卡/运维台共用 tokens.css + m3e.css 的尺寸与组件基元。 */
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:var(--md-sys-color-surface-dim);color:var(--md-sys-color-on-surface)}
-body{width:640px;font-family:var(--md-font-plain);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+html,body{margin:0;padding:0}
+body{width:640px;background:var(--md-sys-color-surface-dim);color:var(--md-sys-color-on-surface);font-family:var(--md-font-plain);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 
 body.scheme-help{
   --md-sys-color-primary:#3D5A6C;--md-sys-color-on-primary:#FFFFFF;

@@ -597,7 +597,7 @@ summary::marker { content: ''; }
 .recovery-alert-text .label { font-size: .9375rem; font-weight: 800; }
 .recovery-alert .hint { margin-top: 3px; line-height: 1.5; }
 .recovery-alert .card-actions { margin-top: 10px; }
-.section-note { margin: -2px 2px 10px; font-size: .75rem; line-height: 1.5; color: var(--md-on-surface-variant); }
+.section-note { margin: 6px 2px 10px; font-size: .75rem; line-height: 1.5; color: var(--md-on-surface-variant); }
 #failed-section, #unresolved-section { scroll-margin-top: 72px; }
 #failed-section h2:focus, #unresolved-section h2:focus { outline: none; }
 .fail-filter { margin: 0 0 9px; }

@@ -572,6 +572,25 @@ mod tests {
         assert!(px[0] < 250 && px[2] > 200, "unexpected overlay pixel at y={y}: {px:?}");
     }
 
+    /// 内容高度落在小数像素时，整页 clip 向上取整后底部一行必须仍是 body 传播的画布底色，不能露白边。
+    /// cargo test -p acumen-host fractional_body_background_fills_rounded_clip -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn fractional_body_background_fills_rounded_clip() {
+        let dir = temp_dir("fractional");
+        let html = "<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0}body{width:400px;background:#d8dadb}.shot{height:333.4px;background:#d8dadb}</style></head><body><div class=shot></div></body></html>";
+        let shot = capture(Some(html), None, 400, 2.0, 1, 5000, Duration::from_secs(20), &dir)
+            .await
+            .expect("fractional page captures");
+        let _ = std::fs::remove_dir_all(&dir);
+        let img = image::load_from_memory(&shot.png).unwrap().to_rgb8();
+        assert!(img.height() >= 666, "rounded clip should include fractional bottom row, got {}", img.height());
+        for x in [0u32, img.width() / 2, img.width() - 1] {
+            let p = img.get_pixel(x, img.height() - 1);
+            assert_eq!((p[0], p[1], p[2]), (0xd8, 0xda, 0xdb), "bottom edge at x={x} should be canvas background, got {p:?}");
+        }
+    }
+
     /// 手动验缩小 min_height 不会强制抬高短页、2x 倍率输出像素正确：
     /// cargo test -p acumen-host cdp_shot -- --ignored --nocapture
     #[tokio::test]

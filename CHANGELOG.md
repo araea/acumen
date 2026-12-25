@@ -1,3 +1,13 @@
+## 3.18.0
+
+**单层 fade-through 切页、恢复页性能重排、在线状态光环与卡片图底边修复（宿主/控制台 3.18.0；GLES 1.0.10、oai 1.11.0、ai_news 1.2.2、help 1.1.3；TUF v30）。**
+
+- **切页动画根治**：删除旧页 fixed 离场层、DOM 克隆/id 剥离与横向覆盖滑入；改为 `#content` 单层 M3 Expressive fade-through（opacity .45→1，180ms，`cubic-bezier(.2,0,0,1)`），无旧页气泡残留、无重复图层、无长页缩放/位移漂移，`prefers-reduced-motion` 直切。数据首访先取齐再渲染，缓存页先渲染过渡结束后再静默刷新；首页告警直达失败区时在淡入前同步锚点滚动并锁住顶栏过渡。
+- **恢复页与长列表性能/排版**：「发送失败与处理」区头计数胶囊与“忽略全部…”保持在右侧且说明正间距，修复与下方文本重叠；任务默认 8 张（失败优先、可展开全部）、后台任务默认 24 条、历史回执折叠时懒构造，卡片 `content-visibility:auto`；首页空闲预取恢复页。实测恢复页 DOM 2353→411（-82.5%）、高度 28875→5831px（-79.8%）、任务卡 134→8（-94%）、内容可见 284→78ms；后台任务 DOM 2879→615、页高 29948→5860px。
+- **状态点**：主页在线状态绿圈光环不再被 `.brand-text` 的 `overflow:hidden` 裁切，状态行预留 3px 槽位（裁切 3px→0px，距图标 10px）。
+- **卡片图底边**：GLES/OAI/AI 资讯/帮助卡片统一由 `body` 使用当前主题画布底色，修复整页截图 ceil 高度时底边透明白片（OAI 深色还修复 html 浅色底残留）；新增 `cdp_shot` 小数高度画布底色回归测试。
+- **版本与验证**：宿主 3.18.0 / 控制台 3.18.0 / TUF v30（359 历史目标）；`ui_experience_e2e` 25/25、`ui_redesign_e2e` 62/62、`ui_prod_check` 生产只读 25/25、`tests/console.py`、`tests/redesign.py`、`tests/ui_prod_check.py` 通过；设计/实测见 `docs/design-3.18.0.md`、`docs/console-design-options-3.18.0.json`、`docs/console-perf-3.18.0.json`；发布与生产记录见 `docs/release-3.18.0.json`、`docs/production-3.18.0.json`。
+
 # 更新记录
 
 ## 3.17.1

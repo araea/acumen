@@ -153,7 +153,7 @@ body.gesture-drag { user-select: none; -webkit-user-select: none; }
 
 @media (max-width: 560px) {
   .brand-status-row.has-alert .status-line { display: none; }
-  .brand-status-row.has-alert { flex-wrap: nowrap; overflow: hidden; }
+  .brand-status-row.has-alert { flex-wrap: nowrap; overflow: visible; }
 }
 
 .receipt-card.pending-card { border-color: var(--md-outline-variant); }

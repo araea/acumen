@@ -757,7 +757,8 @@ pub const DESIGN_SYSTEM: &str = concat!(include_str!("../res/cards/tokens.css"),
 /// 这里只写这张卡自己的位置与节奏，不写色值字面量。
 const CSS: &str = r#"
 html,body{margin:0;padding:0}
-body{width:608px}
+/* 画布底色跟着当前主题走：整页 clip 高度向上取整时，底部不会露出透明/白边。 */
+body{width:608px;background:var(--md-sys-color-surface-dim)}
 .shot{padding:var(--md-space-3)}
 .card{padding:var(--md-space-6)}
 .card .md-eyebrow{margin-bottom:var(--md-space-3)}

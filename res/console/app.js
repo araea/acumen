@@ -32,8 +32,8 @@
     ambientData: null, ambientError: '', ambientBusy: false, ambientTab: 'files',
     oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false, oaiTab: 'providers', oaiRoom: null, oaiRoomLoading: false, oaiRoomError: '', oaiRoomEdit: null, oaiRoomOriginal: '', gallery: {}, galleryBusy: '', galleryProgress: '', photoReturn: null, stickerQuery: '', stickerBusy: '', stickerProgress: '',
     mem: { q: '', group: '', user: '', kind: 'all', range: 'all', sinceDay: '', untilDay: '', groups: null, users: [], facetsError: '', index: null, results: null, hasMore: false, relaxed: false, elapsed: 0, loading: false, loadingMore: false, error: '', expanded: null, contexts: {}, contextLoading: '', seq: 0, searchTimer: null, pollTimer: null, activeIdx: -1, usersLoading: false, lastQuery: '', termsEmpty: false },
-    lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, chromeCache: {},
-    failedDismissed: [], unverifiedReceipts: [], failFilter: 'all', receiptBusy: '', stateEtag: '', stateFetching: false, recoverySeq: 0, confirmResolver: null, logStick: true, logFilterSig: '',
+    lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, dataRev: 0, chromeCache: {},
+    failedDismissed: [], unverifiedReceipts: [], failFilter: 'all', receiptBusy: '', stateEtag: '', stateFetching: false, recoverySeq: 0, tasksExpanded: false, recoveryPrefetching: false, recoveryLoadedAt: 0, jobsShowAll: false, failedDismissedOpen: false, unverifiedOpen: false, confirmResolver: null, logStick: true, logFilterSig: '',
   };
   const FORM_TABS = ['config','settings','appearance','logs','audit','migrate','backups','ambient','oai','memory'];
   const cnTime = (value, ms = false) => { const n = Number(value || 0); if (!n) return '—'; const d = new Date(ms ? n : n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
@@ -107,7 +107,8 @@
   function catalogPanelsCount(e) { return e && typeof e.panel_count === 'number' ? e.panel_count : (PANEL_PLUGIN_IDS.has(e && e.id) ? 1 : 0); }
   const fmtSize = (n) => { n = Number(n || 0); if (n > 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n > 1024) return (n / 1024).toFixed(0) + ' KB'; return n + ' B'; };
   const fmtUptime = (s) => { s = Number(s || 0); if (s < 60) return s + ' 秒'; if (s < 3600) return Math.floor(s / 60) + ' 分钟'; if (s < 86400) return Math.floor(s / 3600) + ' 小时 ' + Math.floor((s % 3600) / 60) + ' 分'; return Math.floor(s / 86400) + ' 天 ' + Math.floor((s % 86400) / 3600) + ' 小时'; };
-  const fmtWhen = (sec) => { const n = Number(sec || 0); if (!n) return '—'; if (n <= 1) return '即将运行'; const d = new Date(n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }); };
+  const p2 = (n) => String(n).padStart(2, '0');
+  const fmtWhen = (sec) => { const n = Number(sec || 0); if (!n) return '—'; if (n <= 1) return '即将运行'; const d = new Date(n * 1000); if (Number.isNaN(d.getTime())) return '—'; return p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
   const fmtEvery = (sec) => { let s = Number(sec || 0); if (!s) return '—'; if (s < 60) return '每 ' + s + ' 秒'; if (s < 3600) return '每 ' + (Math.round(s / 60 * 10) / 10) + ' 分钟'; if (s < 86400) return '每 ' + (Math.round(s / 3600 * 10) / 10) + ' 小时'; return '每 ' + (Math.round(s / 86400 * 10) / 10) + ' 天'; };
 
   /* ==================== 外观与阅读 ====================
@@ -856,6 +857,8 @@
       if (f && f.__error) { store.failedError = f.__error; } else { const all = (f && f.receipts) || []; store.failedReceipts = all.filter((r) => !(Number(r.dismissed_at || 0) > 0)); store.failedDismissed = all.filter((r) => Number(r.dismissed_at || 0) > 0); store.failedError = ''; }
       store.unverifiedReceipts = (u && u.receipts) || [];
       if (t && t.__error) { store.tasksError = t.__error; } else { store.tasks = (t && t.tasks) || []; store.tasksError = ''; }
+      store.recoveryLoadedAt = Date.now();
+      store.dataRev += 1;
     } catch (e) {
       store.receiptsError = e.message || String(e);
       store.failedError = e.message || String(e);
@@ -970,8 +973,10 @@
     const active = items.length
       ? chips + '<div class="grid">' + shown.map((r) => receiptCard(r, true)).join('') + '</div>'
       : '<div class="empty compact">没有待处理的未送达记录</div>';
-    const dismissed = (store.failedDismissed || []).length
-      ? '<details class="dismissed-history"><summary>已忽略的历史失败 ' + store.failedDismissed.length + ' 条</summary><div class="grid" style="margin-top:8px">' + store.failedDismissed.map((r) => receiptCard(r, true, true)).join('') + '</div></details>'
+    const dismissedCount = (store.failedDismissed || []).length;
+    const dismissed = dismissedCount
+      ? '<details class="dismissed-history" data-history="failed"' + (store.failedDismissedOpen ? ' open' : '') + '><summary>已忽略的历史失败 ' + dismissedCount + ' 条</summary>' +
+        (store.failedDismissedOpen ? '<div class="grid" style="margin-top:8px">' + store.failedDismissed.map((r) => receiptCard(r, true, true)).join('') + '</div>' : '') + '</details>'
       : '';
     return active + dismissed;
   }
@@ -1002,29 +1007,38 @@
   }
   function scrollToRecoverySection(selector) {
     requestAnimationFrame(() => {
-      const el = document.querySelector(selector);
-      if (!el) return;
-      const top = Math.max(0, window.scrollY + el.getBoundingClientRect().top - 140);
-      try { window.scrollTo({ top, behavior: 'auto' }); } catch { window.scrollTo(0, top); }
-      const focusEl = el.querySelector('h2') || el;
-      try { focusEl.focus({ preventScroll: true }); } catch {}
+      const bar = $('#topbar');
+      if (bar) bar.classList.add('no-scroll-anim');
+      scrollToSectionInstant(selector, true);
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (bar) bar.classList.remove('no-scroll-anim'); }));
     });
+  }
+  const TASK_PREVIEW_LIMIT = 8;
+  function taskRowHtml(t) {
+    const id = t.id || '';
+    const active = !!t.active;
+    const failures = Number(t.failures || 0);
+    return '<article class="card task-card"><div class="rec-head"><span class="chip ' + (active ? 'ok' : 'outline') + '">' + (active ? '已启用' : '已停用') + '</span><b class="rec-channel">' + esc(t.feature || '—') + '</b></div>' +
+      '<div class="card-meta"><span class="chip outline wrap" title="任务 ID">' + esc(id) + '</span><span class="chip">间隔 ' + esc(fmtEvery(t.every_seconds)) + '</span><span class="chip">下次 ' + esc(fmtWhen(t.next_run)) + '</span><span class="chip ' + (failures ? 'err' : '') + '">失败 ' + esc(failures) + ' 次</span></div>' +
+      ((t.last_error || '') ? '<div class="task-error">最近错误：' + esc(t.last_error) + '</div>' : '') +
+      '<div class="card-actions"><button class="mini-btn primary" data-action="task-run" data-id="' + esc(id) + '" aria-label="立即运行任务 ' + esc(id) + '">立即运行</button>' +
+      '<button class="mini-btn" data-action="task-cancel" data-id="' + esc(id) + '" aria-label="停用任务 ' + esc(id) + '" ' + (active ? '' : 'disabled') + '>停用</button></div></article>';
   }
   function renderTasks() {
     if (store.tasks === null) return '<div class="empty compact">正在读取定时任务…</div>';
     if (store.tasksError) return '<div class="empty compact"><strong>读取定时任务失败</strong>' + esc(store.tasksError) + '</div>';
     const rows = store.tasks;
     if (!rows.length) return '<div class="empty compact">暂无定时任务</div>';
-    return '<div class="grid">' + rows.map((t) => {
-      const id = t.id || '';
-      const active = !!t.active;
-      const failures = Number(t.failures || 0);
-      return '<article class="card"><div class="rec-head"><span class="chip ' + (active ? 'ok' : 'outline') + '">' + (active ? '已启用' : '已停用') + '</span><b class="rec-channel">' + esc(t.feature || '—') + '</b></div>' +
-        '<div class="card-meta"><span class="chip outline wrap" title="任务 ID">' + esc(id) + '</span><span class="chip">间隔 ' + esc(fmtEvery(t.every_seconds)) + '</span><span class="chip">下次 ' + esc(fmtWhen(t.next_run)) + '</span><span class="chip ' + (failures ? 'err' : '') + '">失败 ' + esc(failures) + ' 次</span></div>' +
-        ((t.last_error || '') ? '<div class="task-error">最近错误：' + esc(t.last_error) + '</div>' : '') +
-        '<div class="card-actions"><button class="mini-btn primary" data-action="task-run" data-id="' + esc(id) + '" aria-label="立即运行任务 ' + esc(id) + '">立即运行</button>' +
-        '<button class="mini-btn" data-action="task-cancel" data-id="' + esc(id) + '" aria-label="停用任务 ' + esc(id) + '" ' + (active ? '' : 'disabled') + '>停用</button></div></article>';
-    }).join('') + '</div>';
+    // 失败与报错优先，其次启用中、按最近到期；默认只画前 8 条，避免上百个调度任务把页面撑到几万像素。
+    const score = (t) => (Number(t.failures || 0) > 0 || t.last_error ? 0 : t.active ? 1 : 2);
+    const sorted = rows.slice().sort((a, b) => score(a) - score(b) || Number(b.failures || 0) - Number(a.failures || 0) || Number(a.next_run || 0) - Number(b.next_run || 0) || String(a.id || '').localeCompare(String(b.id || '')));
+    const expanded = !!store.tasksExpanded;
+    const shown = expanded ? sorted : sorted.slice(0, TASK_PREVIEW_LIMIT);
+    const activeCount = rows.filter((t) => t.active).length;
+    const failedCount = rows.filter((t) => Number(t.failures || 0) > 0).length;
+    const summary = '<div class="task-summary"><span class="task-summary-text"><b>' + rows.length + '</b> 个任务 · ' + activeCount + ' 个启用' + (failedCount ? ' · <b>' + failedCount + '</b> 个有失败记录' : '') + ' · ' + (expanded ? '已展开全部' : '先看最需要关注的 ' + shown.length + ' 个') + '</span>' +
+      (rows.length > TASK_PREVIEW_LIMIT ? '<button type="button" class="mini-btn" data-action="tasks-toggle" aria-expanded="' + expanded + '">' + (expanded ? '收起任务' : '展开全部 ' + rows.length + ' 个') + '</button>' : '') + '</div>';
+    return summary + '<div class="grid">' + shown.map(taskRowHtml).join('') + '</div>';
   }
   async function loadJobsData() {
     try {
@@ -1032,6 +1046,7 @@
       store.jobs = (res && res.jobs) || [];
       store.jobsSummary = (res && res.summary) || null;
       store.jobsError = '';
+      store.dataRev += 1;
     } catch (e) {
       store.jobsError = e.message || String(e);
     }
@@ -1048,7 +1063,7 @@
     if (!n) return '—';
     const d = new Date(n);
     if (Number.isNaN(d.getTime())) return '—';
-    return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    return p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
   }
   function renderJobs() {
     if (store.jobsError) return '<div class="page"><div class="empty"><strong>读取后台任务失败</strong>' + esc(store.jobsError) + '</div></div>';
@@ -1062,7 +1077,12 @@
       if (store.jobsFilter === 'active') return j.status === 'queued' || j.status === 'running';
       return j.status === store.jobsFilter;
     });
-    const cards = matched.map((j) => {
+    const JOB_PREVIEW_LIMIT = 24;
+    const jobsExpanded = !!store.jobsShowAll;
+    const jobsShown = jobsExpanded ? matched : matched.slice(0, JOB_PREVIEW_LIMIT);
+    const jobsSummaryBar = '<div class="task-summary"><span class="task-summary-text"><b>' + matched.length + '</b> 条任务 · 进行中 ' + active + (matched.length > JOB_PREVIEW_LIMIT ? ' · ' + (jobsExpanded ? '已展开全部' : '先看最近 ' + jobsShown.length + ' 条') : '') + '</span>' +
+      (matched.length > JOB_PREVIEW_LIMIT ? '<button type="button" class="mini-btn" data-action="jobs-toggle" aria-expanded="' + jobsExpanded + '">' + (jobsExpanded ? '收起任务' : '展开全部 ' + matched.length + ' 条') + '</button>' : '') + '</div>';
+    const cards = jobsShown.map((j) => {
       const id = j.id || '';
       const status = j.status || 'unknown';
       const started = Number(j.started_at || 0);
@@ -1096,7 +1116,7 @@
     const jobLabels = { queued: '排队', running: '运行中', done: '完成', failed: '失败', cancelled: '已取消', expired: '已过期' }; const metrics = ['queued', 'running', 'done', 'failed', 'cancelled', 'expired'].map((k) => '<div class="metric-tile"><b>' + Number(counts[k] || 0) + '</b><span>' + jobLabels[k] + '</span></div>').join('');
     return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">后台任务</h1><p class="page-sub">慢模型、媒体处理等需要等待的事情会排在这里；失败可以重新尝试，重启也不会丢。</p></div><div class="page-actions"><button class="mini-btn" data-action="jobs-refresh">刷新任务</button></div></header>' +
       '<div class="card"><div class="metric-grid">' + metrics + '</div></div>' + filterRow + '<div class="section-head"><h2>最近任务</h2><span>' + matched.length + ' / ' + store.jobs.length + ' 条 · 进行中 ' + active + '</span></div>' +
-      '<div class="grid">' + (cards || '<div class="empty"><strong>暂无任务</strong>慢模型、媒体处理等长任务会在这里显示状态与恢复操作。</div>') + '</div></div>';
+      jobsSummaryBar + '<div class="grid">' + (cards || '<div class="empty"><strong>暂无任务</strong>慢模型、媒体处理等长任务会在这里显示状态与恢复操作。</div>') + '</div></div>';
   }
   function renderRecovery() {
     const d = store.data; const doc = store.doctor || d.doctor || {};
@@ -1115,7 +1135,8 @@
     const pendingCount = Math.max(pendingShown, pendingSummary);
     const unverifiedCount = (store.unverifiedReceipts && store.unverifiedReceipts.length) || 0;
     const unverifiedHtml = unverifiedCount
-      ? '<details class="unverified-history"><summary>已停止自动核对的记录 ' + unverifiedCount + ' 条</summary><p class="section-note">这些记录已停止后台自动核对，不再提醒；可手动核对一次或忽略收起。</p><div class="grid" style="margin-top:8px">' + store.unverifiedReceipts.map((r) => receiptCard(r, false)).join('') + '</div></details>'
+      ? '<details class="unverified-history" data-history="unverified"' + (store.unverifiedOpen ? ' open' : '') + '><summary>已停止自动核对的记录 ' + unverifiedCount + ' 条</summary>' +
+        (store.unverifiedOpen ? '<p class="section-note">这些记录已停止后台自动核对，不再提醒；可手动核对一次或忽略收起。</p><div class="grid" style="margin-top:8px">' + store.unverifiedReceipts.map((r) => receiptCard(r, false)).join('') + '</div>' : '') + '</details>'
       : '';
     return '<div class="page">' +
       '<header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">运行状态</h1><p class="page-sub">' + esc(bootText) + ' · 消息送达、后台任务与诊断信息都在这页。</p></div><div class="page-actions"><button class="mini-btn" data-action="doctor-refresh">刷新状态</button></div></header>' +
@@ -1513,6 +1534,7 @@
         mem.groups = facets.groups || [];
         mem.index = facets.index || status.index || mem.index;
         mem.facetsError = '';
+        store.dataRev += 1;
       } catch (e) {
         if (mem.groups === null) mem.groups = [];
         mem.facetsError = (e && e.message) || String(e);
@@ -1763,6 +1785,7 @@
       store.settings = res;
       if (!silent || !store.settingsForm) buildSettingsForm();
       store.settingsError = '';
+      store.dataRev += 1;
       if (store.tab === 'settings') render(true);
     } catch (e) {
       if (store.settingsRequest !== request) return;
@@ -2174,7 +2197,7 @@
       const prevTail = logTailKey(store.logsData && store.logsData.entries);
       const nextTail = logTailKey(data.entries);
       const changed = !store.logsData || prevTail !== nextTail || store.logsError;
-      store.logsData = data; store.logsError = '';
+      store.logsData = data; store.logsError = ''; store.dataRev += 1;
       if (store.tab === 'logs') {
         if (silent && $('#log-entries')) { if (changed) updateLogView({ reset: true }); }
         else render(true);
@@ -2211,7 +2234,7 @@
   async function loadAudit(silent = false) {
     if (store.auditBusy) return;
     store.auditBusy = true; if (!silent) setBusy(1);
-    try { store.auditData = await api('/api/audit?limit=300'); store.auditError = ''; if (store.tab === 'audit') render(true); }
+    try { store.auditData = await api('/api/audit?limit=300'); store.auditError = ''; store.dataRev += 1; if (store.tab === 'audit') render(true); }
     catch (e) { store.auditError = e.message || String(e); if (store.tab === 'audit') render(true); }
     finally { store.auditBusy = false; if (!silent) setBusy(-1); }
   }
@@ -2229,14 +2252,14 @@
     try {
       store.migrateData = await api('/api/migrate');
       if (verify) store.migrateVerify = await api('/api/migrate/verify', { method: 'POST', body: {} });
-      store.migrateError = '';
+      store.migrateError = ''; store.dataRev += 1;
     } catch (e) { store.migrateError = e.message || String(e); }
     finally { store.migrateBusy = false; setBusy(-1); if (store.tab === 'migrate') render(true); }
   }
 
   async function loadBackups(silent = false) {
     if (!silent) setBusy(1);
-    try { store.backups = await api('/api/config/backups'); store.backupsError = ''; if (store.tab === 'backups') render(true); }
+    try { store.backups = await api('/api/config/backups'); store.backupsError = ''; store.dataRev += 1; if (store.tab === 'backups') render(true); }
     catch (e) { store.backupsError = e.message || String(e); if (store.tab === 'backups') render(true); }
     finally { if (!silent) setBusy(-1); }
   }
@@ -2410,7 +2433,7 @@
     try {
       const oaiRes = await api('/api/plugins/oai/panel/oai_console');
       store.oaiData = (oaiRes && oaiRes.data) ? oaiRes.data : oaiRes;
-      store.oaiError = '';
+      store.oaiError = ''; store.dataRev += 1;
       if (store.tab === 'oai') render(true);
     } catch (e) {
       store.oaiError = e.message || String(e);
@@ -2583,19 +2606,19 @@
     }
     if (tab === 'jobs') {
       const jobs = (store.jobs || []).map((j) => [j.id, j.status, j.feature, j.kind, j.created_at, j.started_at, j.finished_at, j.attempts, j.max_attempts, j.error || '', j.op_key || '']);
-      return JSON.stringify(['jobs', store.jobsFilter, store.jobsError, store.jobsSummary && store.jobsSummary.counts, jobs]);
+      return JSON.stringify(['jobs', store.jobsFilter, store.jobsError, store.jobsSummary && store.jobsSummary.counts, store.jobsShowAll, store.jobs === null ? 0 : 1, jobs]);
     }
     if (tab === 'recovery') {
       const doc = store.doctor || d.doctor || {};
-      const sig = ['recovery', d.host.version, doc.ok, doc.platform || {}, (d.satori && d.satori.connections) || [], (d.workers || []).map((w) => [w.feature, w.version, w.pid, w.alive, w.inflight]), d.worker_errors || [], store.receipts, store.failedReceipts, store.failedDismissed, store.unverifiedReceipts, store.receiptBusy, store.failFilter, store.receiptsError, store.failedError, store.tasksError, store.tasks, store.lastReconcile, d.receipts_summary];
+      const sig = ['recovery', d.host.version, doc.ok, doc.platform || {}, (d.satori && d.satori.connections) || [], (d.workers || []).map((w) => [w.feature, w.version, w.pid, w.alive, w.inflight]), d.worker_errors || [], store.receipts, store.failedReceipts, store.failedDismissed, store.unverifiedReceipts, store.receiptBusy, store.failFilter, store.receiptsError, store.failedError, store.tasksError, store.tasks, store.tasksExpanded, store.failedDismissedOpen, store.unverifiedOpen, store.lastReconcile, d.receipts_summary];
       return JSON.stringify(sig);
     }
     if (tab === 'config') {
       const ps = (d.plugins || []).map((p) => [p.id, p.version, p.display_name, p.rank, p.section, (p.features || []).map((f) => [f.id, f.enabled, f.config_errors || []]), (p.panels || []).length, (p.config_schema || []).length]);
       return JSON.stringify(['config', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.config, ps]);
     }
-    if (tab === 'logs') return JSON.stringify(['logs', store.logsError, (store.logsData && store.logsData.files) || []]);
-    return JSON.stringify([tab]);
+    if (tab === 'logs') return JSON.stringify(['logs', store.logsError, (store.logsData && store.logsData.files) || [], store.logsData ? ((store.logsData.entries || []).length + ':' + (store.logsData.returned || 0)) : 'loading']);
+    return JSON.stringify([tab, store.dataRev]);
   }
   function renderConnectionIssue() {
     document.body.dataset.boot = 'offline';
@@ -2659,74 +2682,89 @@
     }
   }
 
-  let activeViewTransition = null;
-  let activeFallback = null;
-  function cleanupPageTransition() {
-    delete root.dataset.navdir;
-    if (activeFallback) {
-      try { activeFallback.anims.forEach((a) => a.cancel()); } catch {}
-      if (activeFallback.layer) activeFallback.layer.remove();
-      activeFallback = null;
-    }
-    const content = $('#content');
-    if (content) content.classList.remove('page-switching');
-    document.querySelectorAll('.page-leave-layer').forEach((el) => el.remove());
-    document.querySelectorAll('.page.vt-page-front').forEach((el) => el.classList.remove('vt-page-front', 'vt-dir-next', 'vt-dir-prev'));
+  let navPreload = 0;
+  let navSeq = 0;
+  function animatePageEnter(stageEl) {
+    if (!stageEl) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // M3 Expressive fade-through：新旧页不叠层、不做覆盖式横移或长页缩放；只在页面容器上做短促透明度淡入，
+    // 首帧始终可见（从 45% 起），主线程排版期间也不会出现空白闪帧。
+    stageEl.classList.remove('enter');
+    try { stageEl.getAnimations().forEach((a) => { if (a.animationName === 'zw-page-enter') a.cancel(); }); } catch {}
+    void stageEl.offsetWidth;
+    stageEl.classList.add('enter');
+    const cleanup = () => {
+      stageEl.classList.remove('enter');
+      stageEl.removeEventListener('animationend', onEnd);
+    };
+    const onEnd = (ev) => { if (ev.target === stageEl && ev.animationName === 'zw-page-enter') cleanup(); };
+    stageEl.addEventListener('animationend', onEnd);
+    setTimeout(cleanup, 420);
   }
-  function beginPageTransition(tab, navDir, doRender) {
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    cleanupPageTransition();
-    const dir = navDir === 'prev' ? 'prev' : 'next';
-    root.dataset.navdir = dir;
-    const content = $('#content');
-    const prev = content && content.querySelector('.page');
-    if (!prev || reduce || typeof prev.animate !== 'function') { doRender(); return false; }
-    const rect = prev.getBoundingClientRect();
-    const dirSign = dir === 'prev' ? -1 : 1;
-    const bar = $('#topbar');
-    const barBottom = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
-    const clipTop = Math.max(0, Math.max(rect.top, barBottom));
-    const layer = document.createElement('div');
-    layer.className = 'page-leave-layer';
-    layer.setAttribute('aria-hidden', 'true');
-    layer.setAttribute('inert', '');
-    layer.style.top = clipTop.toFixed(2) + 'px';
-    const inner = document.createElement('div');
-    inner.className = 'page-leave-inner';
-    inner.style.left = rect.left.toFixed(2) + 'px';
-    inner.style.top = (rect.top - clipTop).toFixed(2) + 'px';
-    inner.style.width = rect.width.toFixed(2) + 'px';
-    prev.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
-    prev.classList.remove('enter', 'swiping');
-    prev.style.transform = ''; prev.style.transition = '';
-    inner.appendChild(prev); layer.appendChild(inner); document.body.appendChild(layer);
-    content.classList.add('page-switching');
-    doRender();
-    const pageEl = content.querySelector('.page');
-    const duration = 260;
-    const anims = [];
-    if (pageEl && typeof pageEl.animate === 'function') {
-      const enterD = Math.max(80, Math.round(window.innerWidth - content.getBoundingClientRect().left));
-      const a1 = inner.animate([{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(' + (-dirSign * 30) + 'px,0,0)' }], { duration, easing: 'cubic-bezier(.2,0,0,1)', fill: 'both' });
-      const a2 = pageEl.animate([{ transform: 'translate3d(' + (dirSign * enterD) + 'px,0,0)' }, { transform: 'translate3d(0,0,0)' }], { duration, easing: 'cubic-bezier(.2,0,0,1)', fill: 'both' });
-      anims.push(a1, a2);
-      activeFallback = { layer, anims };
-      let done = false;
-      const finish = () => {
-        if (done) return; done = true;
-        if (activeFallback && activeFallback.layer === layer) { activeFallback = null; try { anims.forEach((a) => a.cancel()); } catch {} layer.remove(); content.classList.remove('page-switching'); if (root.dataset.navdir === dir) delete root.dataset.navdir; }
-      };
-      a2.finished.then(finish, finish);
-      setTimeout(finish, duration + 120);
-    } else {
-      layer.remove(); content.classList.remove('page-switching');
-    }
+  function tabHasCachedData(tab) {
+    if (tab === 'recovery') return store.receipts !== null && store.failedReceipts !== null && store.tasks !== null;
+    if (tab === 'jobs') return store.jobs !== null;
+    if (tab === 'memory') return store.mem.groups !== null;
+    if (tab === 'settings') return !!(store.settings && store.settingsForm);
+    if (tab === 'appearance') return !!appearance.engine;
+    if (tab === 'logs') return !!store.logsData;
+    if (tab === 'audit') return !!store.auditData;
+    if (tab === 'migrate') return !!store.migrateData;
+    if (tab === 'backups') return store.backups !== null;
+    if (tab === 'ambient') return !!store.ambientData;
+    if (tab === 'oai') return !!store.oaiData;
     return true;
+  }
+  function tabHasLoader(tab) {
+    return ['recovery','jobs','memory','settings','appearance','logs','audit','migrate','backups','ambient','oai'].includes(tab);
+  }
+  function scrollToSectionInstant(selector, focus = true) {
+    const target = selector && document.querySelector(selector);
+    if (!target) return false;
+    const bar = $('#topbar');
+    const offset = Math.max(72, (bar ? bar.getBoundingClientRect().height : 72) + 12);
+    const top = Math.max(0, window.scrollY + target.getBoundingClientRect().top - offset);
+    try { window.scrollTo({ top, behavior: 'auto' }); } catch { window.scrollTo(0, top); }
+    if (bar) bar.toggleAttribute('data-scrolled', window.scrollY > 10);
+    if (focus) { const focusEl = target.querySelector('h2') || target; try { focusEl.focus({ preventScroll: true }); } catch {} }
+    return true;
+  }
+  function scheduleRecoveryPrefetch() {
+    const d = store.data;
+    if (!d || store.tab === 'recovery' || store.recoveryPrefetching) return;
+    const summary = d.receipts_summary || {};
+    if (Number(summary.failed || 0) + Number(summary.unresolved || 0) <= 0) return;
+    if (store.failedReceipts !== null && store.receipts !== null) return;
+    store.recoveryPrefetching = true;
+    const run = () => {
+      loadRecoveryData().catch(() => {}).finally(() => {
+        store.recoveryPrefetching = false;
+        if (store.tab === 'recovery') render(false);
+      });
+    };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 600 });
+    else setTimeout(run, 160);
+  }
+  async function preloadTabData(tab) {
+    try {
+      if (tab === 'recovery') { store.tasksExpanded = false; await loadRecoveryData(); }
+      else if (tab === 'jobs') await loadJobsData();
+      else if (tab === 'memory') await loadMemory(false);
+      else if (tab === 'settings') await loadSettings(false);
+      else if (tab === 'appearance') { try { await appearance.load(); } catch {} store.dataRev += 1; }
+      else if (tab === 'logs') await loadLogs();
+      else if (tab === 'audit') await loadAudit();
+      else if (tab === 'migrate') await loadMigrate(false);
+      else if (tab === 'backups') await loadBackups();
+      else if (tab === 'ambient') await loadAmbient(false);
+      else if (tab === 'oai') await loadOai();
+    } catch (e) { console.warn('console tab preload failed', tab, e); }
   }
 
   function render(force = false, opts = {}) {
+    if (navPreload > 0 && !opts.navCommit) return false;
     const content = $('#content');
-    if (!store.data) { cleanupPageTransition(); renderConnectionIssue(); return false; }
+    if (!store.data) { renderConnectionIssue(); return false; }
     const sig = contentSignature();
     if (!force && sig === store.lastSig && store.lastTab === store.tab) { updateVolatile(); return false; }
     const tabChanged = store.lastTab !== store.tab;
@@ -2741,10 +2779,6 @@
     const html = store.tab === 'home' ? workspace.renderHome() : store.tab === 'installed' ? renderInstalled() : store.tab === 'memory' ? renderMemory() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'appearance' ? renderAppearance() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
     content.classList.remove('quiet');
     content.innerHTML = html;
-    if (!opts.inTransition && activeFallback) { /* 转场中的异步重绘不拆离场层 */ }
-    const pageEl = content.querySelector('.page');
-    const animate = ((tabChanged && !!store.lastTab) || opts.enter) && !opts.noEnter && !opts.inTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (pageEl && animate) pageEl.classList.add('enter');
     updateTopbarTitle();
     if (store.tab === 'logs') { const box = $('#log-entries'); if (box) { box.dataset.filterKey = logFilterKey(); box.dataset.total = String(filteredLogs().length); box.dataset.count = String(Math.min(800, filteredLogs().length)); if (store.logFollow) box.scrollTop = box.scrollHeight; } }
     store.lastSig = sig; store.lastTab = store.tab; store.renderCount += 1;
@@ -3030,6 +3064,7 @@
         if (!store.sheet && store.tab === 'jobs') await loadJobsData();
         if (!store.sheet) { renderIfChanged(); updateVolatile(); }
         else if (store.sheet.type === 'catalog') renderSheet();
+        scheduleRecoveryPrefetch();
         if (!store.deepOpened) {
           store.deepOpened = true;
           if (FORM_TABS.includes(store.tab)) await enterTab(store.tab, { fromPop: true });
@@ -3111,8 +3146,8 @@
         await enterTab(el.dataset.to);
       } else if (action === 'more-results') { store.homeLimit = (store.homeLimit || 10) + 20; render(true); }
       else if (action === 'find-command') { await openHelp({ query: el.dataset.command }); }
-      else if (action === 'go-failed') { await enterTab('recovery'); scrollToRecoverySection('#failed-section'); }
-      else if (action === 'go-unresolved') { await enterTab('recovery'); scrollToRecoverySection('#unresolved-section'); }
+      else if (action === 'go-failed') { await enterTab('recovery', { section: '#failed-section' }); }
+      else if (action === 'go-unresolved') { await enterTab('recovery', { section: '#unresolved-section' }); }
       else if (action === 'scroll-failed') { scrollToRecoverySection('#failed-section'); }
       else if (action === 'scroll-unresolved') { scrollToRecoverySection('#unresolved-section'); }
       else if (action === 'failed-filter') { store.failFilter = el.dataset.key || 'all'; render(true); }
@@ -3199,7 +3234,9 @@
       } else if (action === 'copy-id') {
         const src = document.getElementById(el.dataset.copyId || ''); const text = src ? src.textContent : '';
         if (navigator.clipboard) { await navigator.clipboard.writeText(text); toast('已复制到剪贴板'); } else toast('当前环境不支持剪贴板', true);
-      } else if (action === 'jobs-filter') { store.jobsFilter = el.dataset.filter || 'all'; render(true); }
+      } else if (action === 'tasks-toggle') { store.tasksExpanded = !store.tasksExpanded; render(true); }
+      else if (action === 'jobs-toggle') { store.jobsShowAll = !store.jobsShowAll; render(true); }
+      else if (action === 'jobs-filter') { store.jobsFilter = el.dataset.filter || 'all'; store.jobsShowAll = false; render(true); }
       else if (action === 'jobs-refresh') { setBusy(1); await loadJobsData(); render(true); setBusy(-1); }
       else if (action === 'job-cancel') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/cancel', { method: 'POST', body: {} }); toast('任务已取消，过期结果将被丢弃'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
       else if (action === 'job-retry') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/retry', { method: 'POST', body: {} }); toast('任务已重新排队'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
@@ -6297,7 +6334,7 @@
     try {
       const res = await api('/api/plugins/ambient/panel/ambient_console');
       store.ambientData = (res && res.data !== undefined) ? res.data : res;
-      store.ambientError = '';
+      store.ambientError = ''; store.dataRev += 1;
       if (store.tab === 'ambient') render(true);
     } catch (e) {
       store.ambientError = e.message || String(e);
@@ -6562,10 +6599,12 @@
       store.quickFilter = saved?.quickFilter || 'all';
       if (tab === 'ambient' || tab === 'oai') touchRecentPlugin(tab, { target: true });
     }
+    const switching = prevTab !== tab;
+    const seq = ++navSeq;
+    const hadRendered = !!store.lastSig && !!store.lastTab && store.booted;
     store.tab = tab;
     closeDrawer(false);
     if (tab !== 'logs') closeLogStream();
-    updateDrawerActive();
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const tabDock = (t) => (({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings',
       updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' })[t] || t);
@@ -6574,41 +6613,65 @@
       const a = MAIN_TABS.indexOf(tabDock(prevTab)), b = MAIN_TABS.indexOf(tabDock(tab));
       navDir = a >= 0 && b >= 0 && a !== b ? (b > a ? 'next' : 'prev') : (opts.fromPop ? 'prev' : 'next');
     }
-    const targetScroll = prevTab !== tab ? (opts.fromPop ? store.savedViews?.[tab]?.top || 0 : 0) : window.scrollY;
+    const targetScroll = switching ? (opts.fromPop ? store.savedViews?.[tab]?.top || 0 : 0) : window.scrollY;
     const bar = $('#topbar');
-    if (prevTab !== tab && bar) { bar.classList.add('no-scroll-anim'); bar.toggleAttribute('data-scrolled', targetScroll > 10); }
-    const usePageSwitch = prevTab !== tab && store.booted && !opts.noView;
-    if (usePageSwitch) {
-      try {
-        if (reduceMotion) { cleanupPageTransition(); render(true, { noEnter: true }); }
-        else beginPageTransition(tab, navDir, () => render(true, { noEnter: true, inTransition: true }));
-      } catch { cleanupPageTransition(); delete root.dataset.navdir; render(true); }
-    } else {
-      cleanupPageTransition();
-      render(true);
+    if (switching && tab === 'recovery') { store.tasksExpanded = false; store.failedDismissedOpen = false; store.unverifiedOpen = false; }
+    if (switching && bar) {
+      bar.classList.add('no-scroll-anim');
+      bar.toggleAttribute('data-scrolled', targetScroll > 10 || !!opts.section);
     }
-    if (prevTab !== tab) {
-      window.scrollTo(0, targetScroll);
+    if (switching) {
+      const cached = tabHasCachedData(tab);
+      if (tab === 'jobs') store.jobsShowAll = false;
+      if (tab === 'recovery') { store.tasksExpanded = false; store.failedDismissedOpen = false; store.unverifiedOpen = false; }
+      // 首次打开无缓存时先取数再一次性渲染；已有缓存时立刻渲染，动画结束后再静默刷新，避免过渡中途 DOM 跳动。
+      if (!cached) {
+        navPreload += 1;
+        try { await preloadTabData(tab); }
+        finally { navPreload -= 1; }
+        if (seq !== navSeq) return;
+      }
+      render(true, { noEnter: true, navCommit: true });
+      const stage = $('#content');
+      const content = stage;
+      let focused = false;
+      if (opts.section) focused = scrollToSectionInstant(opts.section, true);
+      if (!focused) {
+        window.scrollTo(0, targetScroll);
+        if (!opts.fromPop && content) { try { content.focus({ preventScroll: true }); } catch {} }
+      }
       if (bar) {
-        bar.toggleAttribute('data-scrolled', targetScroll > 10);
+        bar.toggleAttribute('data-scrolled', window.scrollY > 10);
         requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.remove('no-scroll-anim')));
       }
-      if (opts.fromPop) { /* 返回栈恢复滚动位置 */ } else { $('#content').focus({ preventScroll: true }); }
+      if (!opts.fromPop) proSyncUrl({ tab }, true);
+      if (hadRendered && !reduceMotion) animatePageEnter(stage);
+      if (cached && tabHasLoader(tab)) {
+        const skipRecovery = tab === 'recovery' && store.recoveryLoadedAt && Date.now() - store.recoveryLoadedAt < 15000;
+        if (!skipRecovery) {
+          setTimeout(() => {
+            if (seq !== navSeq || store.tab !== tab || store.sheet) return;
+            preloadTabData(tab).then(() => {
+              if (seq !== navSeq || store.tab !== tab || store.sheet) return;
+              render(false, { navCommit: true });
+              if (tab === 'logs' && store.logFollow) openLogStream();
+            }).catch(() => {});
+          }, reduceMotion ? 0 : 220);
+        }
+      }
+      if (tab === 'logs' && store.logFollow) openLogStream();
+    } else {
+      if (!hadRendered) {
+        if (tab === 'recovery') { store.tasksExpanded = false; store.failedDismissedOpen = false; store.unverifiedOpen = false; }
+        navPreload += 1;
+        try { await preloadTabData(tab); }
+        finally { navPreload -= 1; }
+        if (seq !== navSeq) return;
+      }
+      render(true, { navCommit: true });
+      if (bar) bar.classList.remove('no-scroll-anim');
+      if (!opts.fromPop) proSyncUrl({ tab }, false);
     }
-    if (!opts.fromPop) proSyncUrl({ tab }, prevTab !== tab);
-    try {
-      if (tab === 'recovery') { await loadRecoveryData(); if (store.tab === tab) render(true); }
-      else if (tab === 'jobs') { await loadJobsData(); if (store.tab === tab) render(true); }
-      else if (tab === 'memory') await loadMemory(false);
-      else if (tab === 'settings') await loadSettings();
-      else if (tab === 'appearance') { try { await appearance.load(); } catch {} if (store.tab === tab) render(true); }
-      else if (tab === 'logs') { await loadLogs(); if (store.logFollow) openLogStream(); }
-      else if (tab === 'audit') await loadAudit();
-      else if (tab === 'migrate') await loadMigrate(false);
-      else if (tab === 'backups') await loadBackups();
-      else if (tab === 'ambient') await loadAmbient(false);
-      else if (tab === 'oai') await loadOai(false);
-    } catch (e) { toast(e.message || String(e), true); }
   }
   function proOnPopState(ev) {
     if (PRO.expectPopClose) {
@@ -7343,8 +7406,17 @@
 
   document.addEventListener('toggle', (e) => {
     const t = e.target;
-    if (t && t.classList && t.classList.contains('help-plugin') && t.dataset.hpId) {
+    if (!t || !t.classList) return;
+    if (t.classList.contains('help-plugin') && t.dataset.hpId) {
       store.helpOpenIds[t.dataset.hpId] = !!t.open;
+      return;
+    }
+    if (t.classList.contains('dismissed-history')) {
+      const open = !!t.open;
+      if (store.failedDismissedOpen !== open) { store.failedDismissedOpen = open; if (store.tab === 'recovery') render(true); }
+    } else if (t.classList.contains('unverified-history')) {
+      const open = !!t.open;
+      if (store.unverifiedOpen !== open) { store.unverifiedOpen = open; if (store.tab === 'recovery') render(true); }
     }
   }, true);
 
@@ -7890,8 +7962,8 @@
       } else if (drag.kind === 'tab') {
         const page = content.querySelector('.page');
         if (page && !reduced()) {
-          const limit = drag.target ? 72 : 26;
-          const shift = clamp(dx * 0.2, -limit, limit);
+          const limit = drag.target ? 26 : 12;
+          const shift = clamp(dx * 0.1, -limit, limit);
           page.style.transform = 'translate3d(' + shift.toFixed(1) + 'px,0,0)';
         }
       }

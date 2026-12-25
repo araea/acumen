@@ -1,212 +1,214 @@
 {
   "jobs": 3,
-  "wall_seconds": 431.73,
-  "cpu_seconds": 1226.79,
-  "failed": [],
+  "wall_seconds": 427.84,
+  "cpu_seconds": 1216.01,
+  "failed": [
+    "ai_news_cards.py"
+  ],
   "results": [
     {
       "test": "ai_news.py",
       "rc": 0,
-      "seconds": 25.36,
+      "seconds": 25.37,
       "tail": "PASS offline.no_wechat_receipt | PASS offline.log_redacted | OK 37/37 -> /data/data/com.termux/files/usr/tmp/ai-news-results.json"
     },
     {
       "test": "ai_news_cards.py",
-      "rc": 0,
-      "seconds": 110.37,
-      "tail": "PASS d.no_long_plain_text_anywhere | PASS g.card_png_files_capped_at_20 | OK 77/77 -> /data/data/com.termux/files/usr/tmp/ai-news-cards-results.json"
+      "rc": 1,
+      "seconds": 106.97,
+      "tail": "  File \"/data/data/com.termux/files/home/dev/araea/acumen/tests/ai_news_cards.py\", line 48, in ok |     raise AssertionError(name + \" \" + str(detail)[:900]) | AssertionError: d.segmented_fallback_no_item_lost 7718"
     },
     {
       "test": "ambient.py",
       "rc": 0,
-      "seconds": 10.26,
+      "seconds": 9.72,
       "tail": "PASS ambient.tool_budget_blocks_after_persist :: ['QUOTA-STOP'] | PASS ambient.panel_exposes_memory_stickers_learning :: {'stickers': 1, 'chats': 1} | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/ambient-results.json"
     },
     {
       "test": "cli.py",
       "rc": 0,
-      "seconds": 13.31,
-      "tail": "   | PASS shortcut.doctor :: (0, '{\\n  \"generation\": 0,\\n  \"ok\": true,\\n  \"packages\": [],\\n  \"platform\": {\\n    \"abi\": ') | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/cli-results.json"
+      "seconds": 14.11,
+      "tail": "  | PASS shortcut.doctor :: (0, '{\\n  \"generation\": 0,\\n  \"ok\": true,\\n  \"packages\": [],\\n  \"platform\": {\\n    \"abi\": ') | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/cli-results.json"
     },
     {
       "test": "config_truth.py",
       "rc": 0,
-      "seconds": 15.17,
+      "seconds": 15.35,
       "tail": "PASS ambient.typical_config_valid_and_persisted :: ([], []) | PASS ambient.retained_switches_control_behavior :: {'first_reply': True, 'gate_calls_on_high_threshold': (1, 2), 'outbox_at_high_threshold': [], 'gate_calls_outside_groups': (2, 2), 'final_reply': True} | SUMMARY: 17/17 passed"
     },
     {
       "test": "console.py",
       "rc": 0,
-      "seconds": 133.59,
+      "seconds": 132.26,
       "tail": "PASS ui.plugin_uninstall_reinstall :: {'count': 10, 'failed': [], 'out': 'ed\":[],\"features\":[\"echo\"],\"generation\":7,\"id\":\"echo\",\"permissions_added\":[\"send_message\",\"log\"],\"previous\":null,\"version\":\"1.0.2\",\"version_epoch\":1,\"warnings\":[]}}},\"reinstall_state\":{\"ok\":true,\"detail\": | PASS lifecycle.reinstalled_state :: ['ambient', 'echo', 'help', 'oai', 'welcome'] | WROTE /data/data/com.termux/files/h"
     },
     {
       "test": "console_pro.py",
       "rc": 0,
-      "seconds": 95.86,
-      "tail": "PASS migrate.legacy_verify_block_still_works | PASS page.zero_uncaught_exceptions | SUMMARY 69/69 passed, failed=[], elapsed=95.6s -> /data/data/com.termux/files/usr/tmp/console-pro-results.json"
+      "seconds": 94.61,
+      "tail": "PASS migrate.legacy_verify_block_still_works | PASS page.zero_uncaught_exceptions | SUMMARY 69/69 passed, failed=[], elapsed=94.4s -> /data/data/com.termux/files/usr/tmp/console-pro-results.json"
     },
     {
       "test": "delivery_and_recall.py",
       "rc": 0,
-      "seconds": 77.17,
-      "tail": "PASS perf.lookup_speedup_over_100x :: old median 12.850ms (仅SQL+200条扫描，不含IPC) vs new 0.0083ms -> 1542x |  | SUMMARY: 41/41 passed; perf speedup=1542x"
+      "seconds": 78.6,
+      "tail": "PASS perf.lookup_speedup_over_100x :: old median 19.306ms (仅SQL+200条扫描，不含IPC) vs new 0.0083ms -> 2316x |  | SUMMARY: 41/41 passed; perf speedup=2316x"
     },
     {
       "test": "e2e.py",
       "rc": 0,
-      "seconds": 27.44,
+      "seconds": 15.58,
       "tail": "PASS runtime.powerloss_serves_after_restart |  | SUMMARY 58/58 passed"
     },
     {
       "test": "faults.py",
       "rc": 0,
-      "seconds": 3.53,
+      "seconds": 2.72,
       "tail": "PASS update.interrupted_keeps_old :: {'display_name': 'echo', 'enabled': {'echo': True}, 'features': ['echo'], 'id': 'echo', 'previous_versions': [], 'source': '/data/data/com.termux/files/usr/tmp/ac3-faults/repo-src/echo.apkg', 'version': '3.0.0', 'version_epoch': 1} | PASS update.recovered_after_restore :: ({'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0"
     },
     {
       "test": "features.py",
       "rc": 0,
-      "seconds": 18.74,
+      "seconds": 17.45,
       "tail": "PASS dual.receipts_login_distinct :: [('red:bot-1', 'sent'), ('wechat:bot-2', 'failed')] |  | SUMMARY 61/61 passed"
     },
     {
       "test": "gles.py",
       "rc": 0,
-      "seconds": 42.62,
+      "seconds": 38.22,
       "tail": "PASS cleanup.keep_days_zero_keeps | ALL 127 GLES CHECKS PASSED; wrote docs/gles-results.json | [host log tail]"
     },
     {
       "test": "gles_cards.py",
       "rc": 0,
-      "seconds": 8.0,
+      "seconds": 7.96,
       "tail": "PASS colors-dark.html | TOTAL 14/14 passed -> /data/data/com.termux/files/home/dev/araea/acumen/docs/gles-card-results.json | gles cards 14/14 passed, screenshots=0"
     },
     {
       "test": "host_apis.py",
       "rc": 0,
-      "seconds": 2.72,
+      "seconds": 2.53,
       "tail": "PASS migrate.web_apply_requires_confirm_text :: 409 |  | SUMMARY: 24/24 passed"
     },
     {
       "test": "install.py",
       "rc": 0,
-      "seconds": 150.23,
-      "tail": "PASS t8.sandbox_guard_blocks_prod_root | CASE PASS t8_static_hygiene_and_sources_sync (0.24s) | SUMMARY checks 105/105, cases 8/8, wall=150.01s, durations={'fresh_offline_install': 6.18, 'online_mirror_fallback_install': 7.02, 'low_speed_fallback_upgrade': 10.37} -> /data/data/com.termux/files/usr/tmp/install-py-results.json"
+      "seconds": 155.97,
+      "tail": "PASS t8.sandbox_guard_blocks_prod_root | CASE PASS t8_static_hygiene_and_sources_sync (0.15s) | SUMMARY checks 105/105, cases 8/8, wall=155.82s, durations={'fresh_offline_install': 5.68, 'online_mirror_fallback_install': 7.9, 'low_speed_fallback_upgrade': 10.85} -> /data/data/com.termux/files/usr/tmp/install-py-results.json"
     },
     {
       "test": "jobs.py",
       "rc": 0,
-      "seconds": 19.61,
+      "seconds": 19.47,
       "tail": "PASS jobs.disabled_no_late_answer | PASS jobs.metrics_exposed :: {'done': 1, 'jobs': {'cancelled': 3, 'done': 4}} | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/slow-model-results.json"
     },
     {
       "test": "memory_recall.py",
       "rc": 0,
-      "seconds": 3.61,
-      "tail": "PASS tool.history_search_scoped_result :: ['{\"count\":1,\"query\":\"稀有旧事\",\"relaxed\":false,\"results\":[{\"id\":1,\"message_id\":\"mid-old-0\",\"sender\":\"老群友\",\"snippet\":\"以前在群里聊过稀有旧事的服务器迁移方案\",\"source\":\"本群\",\"text\":\"以前在群里聊过稀有旧事的服务器迁移方案\",\"ts\":1798195978,\"user_id'] | PASS tool.history_search_cross_scope_denied :: ['{\"count\":1,\"query\":\"稀有旧事\",\"relaxed\":false,\"results\":[{\"id\":1,\"message_id\":\"mid-old-0\",\"sender\":\"老群友\",\""
+      "seconds": 3.7,
+      "tail": "PASS tool.history_search_scoped_result :: ['{\"count\":1,\"query\":\"稀有旧事\",\"relaxed\":false,\"results\":[{\"id\":1,\"message_id\":\"mid-old-0\",\"sender\":\"老群友\",\"snippet\":\"以前在群里聊过稀有旧事的服务器迁移方案\",\"source\":\"本群\",\"text\":\"以前在群里聊过稀有旧事的服务器迁移方案\",\"ts\":1798218629,\"user_id'] | PASS tool.history_search_cross_scope_denied :: ['{\"count\":1,\"query\":\"稀有旧事\",\"relaxed\":false,\"results\":[{\"id\":1,\"message_id\":\"mid-old-0\",\"sender\":\"老群友\",\""
     },
     {
       "test": "memory_search.py",
       "rc": 0,
-      "seconds": 9.39,
+      "seconds": 9.6,
       "tail": "PASS ui.memory_e2e :: {'count': 20, 'failed': [], 'out': 'ear_query\\nPASS mem.custom_dates :: {\"hidden\":false,\"sinceVisible\":true,\"active\":\"清除筛选\",\"font\":16,\"overflow\":0}\\nPASS mem.desktop_density :: {\"overflow\":0,\"cols\":4,\"cards\":20}\\nPASS mem.narrow_360_no_overflow :: {\"overflow\":0,\"cards\":20}\\nPASS mem.no_js_exceptions :: 0\\n{\"ok\":true,\"count\":20,\"failed\":0}\\n', 'err': ''} | PASS cli.index_rebui"
     },
     {
       "test": "migrate.py",
       "rc": 0,
-      "seconds": 2.05,
+      "seconds": 1.75,
       "tail": "PASS v1m.anti_recall_array_target_converted :: ['red:private:111', 'red:group:222', 'wechat:private:wxid_arr'] |  | SUMMARY 63/63 passed"
     },
     {
       "test": "oai_ext.py",
       "rc": 0,
-      "seconds": 18.8,
-      "tail": "PASS oai_ext.unknown_key_masked_replied_text_and_recalled :: (['没看懂 oai 指令「api.openai.com ***」。发 !oai 看用法，例如 !oai deepseek <密钥> 或 !oai 用 <供应商/模型>。\\n疑似密钥参数已打码，并尝试撤回原消息。'], ['leak-key-unknown-1']) | PASS oai_ext.connect_replies_never_card_even_when_threshold_zero :: ['✅ 已接上供应商 deepseek（http://127.0.0.1:37895/v1）（3 个模型）。密钥只保存在插件数据目录的 0600 config.json。\\n带密钥的那条消息已撤回。'] | WROTE /data/data/com.termux/fil"
+      "seconds": 18.82,
+      "tail": "PASS oai_ext.unknown_key_masked_replied_text_and_recalled :: (['没看懂 oai 指令「api.openai.com ***」。发 !oai 看用法，例如 !oai deepseek <密钥> 或 !oai 用 <供应商/模型>。\\n疑似密钥参数已打码，并尝试撤回原消息。'], ['leak-key-unknown-1']) | PASS oai_ext.connect_replies_never_card_even_when_threshold_zero :: ['✅ 已接上供应商 deepseek（http://127.0.0.1:34425/v1）（3 个模型）。密钥只保存在插件数据目录的 0600 config.json。\\n带密钥的那条消息已撤回。'] | WROTE /data/data/com.termux/fil"
     },
     {
       "test": "page_size.py",
       "rc": 0,
-      "seconds": 1.01,
+      "seconds": 0.93,
       "tail": "PASS page_size.16k_supported_and_4k_only_rejected"
     },
     {
       "test": "plugins.py",
       "rc": 0,
-      "seconds": 116.54,
+      "seconds": 119.35,
       "tail": "PASS welcome.farewell_on_leave :: ['图文欢迎 u-join1', '<img src=\"internal:red/bot-1/_tmp/up-84\" name=\"hello-2600d6fb.png\"/>', '送别 u-leave1'] |  | SUMMARY 303/303 passed"
     },
     {
       "test": "protocol.py",
       "rc": 0,
-      "seconds": 9.05,
+      "seconds": 8.58,
       "tail": "PASS protocol.flood_accepted_jobs_run :: 8 | PASS protocol.metrics_jobs :: {'done': 11, 'submitted': 12} | RESULTS_PLACEHOLDER 32"
     },
     {
       "test": "receipts.py",
       "rc": 0,
-      "seconds": 18.42,
-      "tail": "PASS etag.changed_summary_busts_cache_immediately :: {'code': 200, 'failed': 1} | PASS etag.304_high_hit_and_smaller_faster :: {'304_hits': 20, 'median_200_ms': 5.84, 'median_304_ms': 4.62, 'body_200_bytes': 14194} | OK all 27 receipt checks passed; live bench={'batch_80_http_list_calls': 1, 'batch_80_wall_seconds': 0.0277, 'http_list_reduction_x': 80.0, 'state_200_ms_median': 5.84, 'state_304_ms_"
+      "seconds": 18.58,
+      "tail": "PASS etag.changed_summary_busts_cache_immediately :: {'code': 200, 'failed': 1} | PASS etag.304_high_hit_and_smaller_faster :: {'304_hits': 20, 'median_200_ms': 3.58, 'median_304_ms': 2.9, 'body_200_bytes': 14197} | OK all 27 receipt checks passed; live bench={'batch_80_http_list_calls': 1, 'batch_80_wall_seconds': 0.0366, 'http_list_reduction_x': 80.0, 'state_200_ms_median': 3.58, 'state_304_ms_m"
     },
     {
       "test": "redesign.py",
       "rc": 0,
-      "seconds": 111.36,
-      "tail": "PASS state.auto_default_on :: True | PASS state.remote_assets_checked :: {'checked_at': 1798203263, 'console': None, 'core': None} | PASS recovery.real_failed_banner_layout :: {'alert': True, 'actInAlert': True, 'action': 'scroll-failed', 'inside': True, 'btnW': 300, 'alertW': 332, 'adv': True, 'advOpen': False, 'summary': '高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）', 'headings': ['发送失败与处理', '回执对账', '定时"
+      "seconds": 112.44,
+      "tail": "PASS state.auto_default_on :: True | PASS state.remote_assets_checked :: {'checked_at': 1798225918, 'console': None, 'core': None} | PASS recovery.real_failed_banner_layout :: {'alert': True, 'actInAlert': True, 'action': 'scroll-failed', 'inside': True, 'btnW': 302, 'alertW': 336, 'adv': True, 'advOpen': False, 'summary': '高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）', 'headings': ['发送失败与处理', '回执对账', '定时"
     },
     {
       "test": "replay.py",
       "rc": 0,
-      "seconds": 0.46,
+      "seconds": 0.42,
       "tail": "PASS replay.pipeline_candidate :: {'pipeline': [{'feature': 'echo', 'observe': False}], 'receive': []} | PASS replay.upgrade_diff_detected :: [{'after': {'channel_id': 'g1', 'command': {'feature': 'echo', 'name': 'echo'}, 'event_id': 'replay-evt-1', 'hooks': {'pipeline': [{'feature': 'echo', 'observe': False}], 'receive': []}, 'topic': 'message.created'}, 'before': {'channel_id': 'g1', 'command': "
     },
     {
       "test": "routing.py",
       "rc": 0,
-      "seconds": 34.32,
+      "seconds": 34.08,
       "tail": "PASS isolation.corpus_scoped :: ['!hq queries', 'acct-one-secret'] |  | SUMMARY 77/77 passed"
     },
     {
       "test": "sdk_dev.py",
       "rc": 0,
-      "seconds": 16.04,
+      "seconds": 17.56,
       "tail": " | PASS sdk.dev_manifest_change_reply :: ['FIRST', 'V2:SAVE2', 'V2:STILL', 'V2:AFTERMF'] | WROTE docs/sdk-dev-results.json"
     },
     {
       "test": "social_memory.py",
       "rc": 0,
-      "seconds": 14.17,
+      "seconds": 14.22,
       "tail": "PASS social.deleted_image_404 :: 404 | PASS social.no_worker_errors | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/social-memory-results.json"
     },
     {
       "test": "stats_history.py",
       "rc": 0,
-      "seconds": 9.66,
+      "seconds": 9.8,
       "tail": "PASS live.targets_explicit_formats_dedup :: ['red:group:123456', 'wechat:private:wxid_auto1', 'red:group:777'] |  | SUMMARY 33/33 passed"
     },
     {
       "test": "tools.py",
       "rc": 0,
-      "seconds": 3.56,
+      "seconds": 3.25,
       "tail": "PASS oai.tool_off_plain_chat :: ['TOOL-UNEXPECTED: 工具执行失败：未知工具：read_file', '已创建房间 聊房（模型：local/tool-model）', 'PLAIN-OK'] | PASS oai.tool_off_no_tools_param :: [{'tools': False, 'last_role': 'user', 'last_content': 'NO-TOOL', 'user': 'NO-TOOL'}] | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/oai-tools-results.json"
     },
     {
       "test": "ui_prod_check.py",
       "rc": 0,
-      "seconds": 6.67,
+      "seconds": 7.21,
       "tail": "OK: production UI probe, private output, blocked writes, sanitized exceptions"
     },
     {
       "test": "update.py",
       "rc": 0,
-      "seconds": 7.66,
+      "seconds": 8.39,
       "tail": "PASS update.catalog_epoch_aware_latest_per_id :: [('ai_news', '1.1.0', 1), ('echo', '1.0.2', 1), ('gles', '1.0.1', 1), ('oai', '1.1.0', 1)] | PASS update.catalog_filters_platform_channel_protocol_min_host :: [('ai_news', '1.1.0', 1), ('echo', '1.0.2', 1), ('gles', '1.0.1', 1), ('oai', '1.1.0', 1)] | PASS update.catalog_history_keeps_everything :: 13"
     },
     {
       "test": "update_assets.py",
       "rc": 0,
-      "seconds": 3.43,
-      "tail": "PASS health.host_started | PASS health.marked_healthy :: {'status': 'healthy', 'from_version': '3.0.0', 'to_version': '3.15.0', 'previous_exe': '/data/data/com.termux/files/usr/tmp/ac3-update-assets/root/bin/acumen.prev', 'installed_at': 1798203350, 'starts': 1, 'healthy_at': 1798203351, 'error': ''} | PASS health.auto_rollback_on_second_unhealthy_start :: {'exit': 1, 'status': 'rolled_back', 'res"
+      "seconds": 3.26,
+      "tail": "PASS health.host_started | PASS health.marked_healthy :: {'status': 'healthy', 'from_version': '3.0.0', 'to_version': '3.18.0', 'previous_exe': '/data/data/com.termux/files/usr/tmp/ac3-update-assets/root/bin/acumen.prev', 'installed_at': 1798226006, 'starts': 1, 'healthy_at': 1798226008, 'error': ''} | PASS health.auto_rollback_on_second_unhealthy_start :: {'exit': 1, 'status': 'rolled_back', 'res"
     },
     {
       "test": "v1_restore.py",
@@ -217,20 +219,20 @@
     {
       "test": "versions.py",
       "rc": 0,
-      "seconds": 15.37,
+      "seconds": 15.6,
       "tail": "PASS versions.rollback_reply_live | PASS versions.final_host_still_running | OK 14/14"
     },
     {
       "test": "video.py",
       "rc": 0,
-      "seconds": 16.07,
+      "seconds": 16.38,
       "tail": " | PASS state.records_takes | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/video-results.json"
     },
     {
       "test": "video_native.py",
       "rc": 0,
-      "seconds": 2.32,
-      "tail": "PASS video_native.job_cleaned | PASS video_native.dedupe_recorded :: {'takes': [{'target_id': 'g:g-vn', 'requester': 'u1', 'video': 'bilibili:BV1GJ411x7h7:123', 'created_ts': 1798203369}]} | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/video-native-results.json"
+      "seconds": 2.35,
+      "tail": "PASS video_native.job_cleaned | PASS video_native.dedupe_recorded :: {'takes': [{'target_id': 'g:g-vn', 'requester': 'u1', 'video': 'bilibili:BV1GJ411x7h7:123', 'created_ts': 1798226025}]} | WROTE /data/data/com.termux/files/home/dev/araea/acumen/docs/video-native-results.json"
     }
   ]
 }

@@ -78,9 +78,11 @@ body.dark {
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; background: var(--page-bg); }
+html, body { margin: 0; padding: 0; }
+/* 深色主题变量挂在 body.dark 上；html 不设底色，让 body 底色传播到整张画布。 */
 body {
   width: 480px;
+  background: var(--page-bg);
   font-family: var(--font-sans);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;

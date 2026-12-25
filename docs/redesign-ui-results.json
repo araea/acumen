@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "count": 61,
+  "count": 62,
   "failed": 0,
   "results": {
     "filters.flat_no_hscroll": {
@@ -201,11 +201,11 @@
       "ok": true,
       "detail": {
         "open": true,
-        "chip": "已安装 v1.2.1 · 最新",
-        "text": "已安装 v1.2.1 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以直接打开面板继续使用。",
+        "chip": "已安装 v1.2.2 · 最新",
+        "text": "已安装 v1.2.2 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以直接打开面板继续使用。",
         "primary": "打开资讯工作台",
         "action": "open-panel",
-        "stateText": "已安装 v1.2.1 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以直接打开面板继续使用。\n\nAIHOT 与 RSS 智能资讯推送：全场景 M3E 卡片图、实时精选速报、日报周报月报、热点榜、模型/价格榜、额度重置提醒与引用提取链接\n\n打开资讯工作台\n打开配置\n管理详情\n安装后它会使用这些能力\n访问外部网络\n定时执行任务\n保存自己的运行数据\n发送群聊和私聊消息\n主动发送通知\n写入运行日志\n向其他插件提供能力\n截取网页画面\n发送图片与文件\n高级信息与权限原文"
+        "stateText": "已安装 v1.2.2 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以直接打开面板继续使用。\n\nAIHOT 与 RSS 智能资讯推送：全场景 M3E 卡片图、实时精选速报、日报周报月报、热点榜、模型/价格榜、额度重置提醒与引用提取链接\n\n打开资讯工作台\n打开配置\n管理详情\n安装后它会使用这些能力\n访问外部网络\n定时执行任务\n保存自己的运行数据\n发送群聊和私聊消息\n主动发送通知\n写入运行日志\n向其他插件提供能力\n截取网页画面\n发送图片与文件\n高级信息与权限原文"
       }
     },
     "catalog_detail.update_primary_target_version": {
@@ -303,6 +303,16 @@
     "recovery.action_scrolls_to_failures": {
       "ok": true,
       "detail": true
+    },
+    "recovery.section_head_no_button_note_overlap": {
+      "ok": true,
+      "detail": {
+        "skip": false,
+        "gap": 6,
+        "btnInsideHead": true,
+        "btnRight": 2,
+        "noteTopBelowHead": true
+      }
     },
     "recovery.advanced_diagnostics_folded": {
       "ok": true,
@@ -402,7 +412,7 @@
         "peek": true,
         "peekText": "记忆",
         "target": "memory",
-        "ind": "translate3d(142.28px, 8.89px, 0px) 53.42px",
+        "ind": "translate3d(142.19px, 8.92px, 0px) 53.61px",
         "body": true
       }
     },
@@ -417,7 +427,7 @@
         "peek": true,
         "peekText": "功能",
         "target": "installed",
-        "ind": "translate3d(77.07px, 8.89px, 0px) 53.44px",
+        "ind": "translate3d(76.9px, 8.96px, 0px) 53.77px",
         "body": true
       }
     },
@@ -433,9 +443,9 @@
       "ok": true,
       "detail": {
         "normal": {
-          "dx": -0.04,
-          "dy": 0.02,
-          "pillW": 49.1875,
+          "dx": -0.05,
+          "dy": 0.03,
+          "pillW": 49.203125,
           "itemW": 65.203125,
           "labelHidden": true,
           "inside": true
@@ -461,7 +471,7 @@
         "afterCancel": {
           "dragging": false,
           "active": "installed",
-          "dx": 0.5,
+          "dx": 0.49,
           "dy": 0.02
         }
       }
@@ -475,35 +485,44 @@
         "display": "flex"
       }
     },
-    "transition.push_layers_below_chrome_no_id_clash": {
+    "transition.single_stage_fade_no_residual": {
       "ok": true,
       "detail": {
-        "layers": 1,
-        "inert": true,
-        "zOk": true,
+        "layers": 0,
+        "front": 0,
         "dup": 0,
-        "dir": "next",
-        "enter": false,
-        "active": "installed"
+        "enter": true,
+        "anim": "zw-page-enter",
+        "opacity": 0.875273,
+        "transform": "none",
+        "active": "installed",
+        "pages": 1,
+        "pageAnim": "none",
+        "dir": ""
       }
     },
     "transition.rapid_interrupt_cleans_up": {
       "ok": true,
       "detail": {
-        "maxLayers": 1,
+        "maxLayers": 0,
+        "maxFront": 0,
         "afterLayers": 0,
         "front": 0,
-        "navdir": "",
+        "stageEnter": false,
+        "opacity": 1,
         "active": "installed",
         "pages": 1,
-        "dup": 0
+        "dup": 0,
+        "over": 0
       }
     },
-    "transition.reduced_motion_no_slide_layer": {
+    "transition.reduced_motion_instant_no_layer": {
       "ok": true,
       "detail": {
         "layers": 0,
+        "enter": false,
         "anim": "none",
+        "opacity": 1,
         "active": "memory"
       }
     },

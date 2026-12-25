@@ -111,6 +111,9 @@ try {
   check('home_avatar_not_clipped', home.artInside && home.artRightGap >= 4 && home.artSize.w >= 84 && home.artSize.w <= 150, JSON.stringify(home));
   check('home_hero_contrast', home.titleContrast >= 4.5 && home.subContrast >= 4.5, JSON.stringify({ title: home.titleContrast, sub: home.subContrast }));
   check('home_icon_plates_contrast', home.iconBad.length === 0, JSON.stringify(home.iconBad));
+  const brandDot = await ev(`(() => { const row=document.querySelector('.brand-status-row'), text=document.querySelector('.brand-text'), dot=document.querySelector('#conn-dot'); if(!row||!dot) return {skip:true}; const rr=row.getBoundingClientRect(), tr=text.getBoundingClientRect(), dr=dot.getBoundingClientRect(), cs=getComputedStyle(dot); const haloLeft=dr.left-3, haloRight=dr.right+3; return { skip:false, haloLeft:+haloLeft.toFixed(2), haloRight:+haloRight.toFixed(2), rowLeft:+rr.left.toFixed(2), textLeft:+tr.left.toFixed(2), textRight:+tr.right.toFixed(2), rowOverflow:getComputedStyle(row).overflow, textOverflow:getComputedStyle(text).overflow, dotW:dr.width, state: dot.dataset.state || '', haloVisible: cs.boxShadow !== 'none', haloInRow: haloLeft >= rr.left - 0.01 && haloRight <= rr.right + 0.01, haloInText: haloLeft >= tr.left - 0.01 && haloRight <= tr.right + 0.01 }; })()`);
+  check('brand_status_halo_not_clipped', brandDot.skip || (brandDot.haloInRow && brandDot.haloInText && brandDot.dotW >= 6 && (brandDot.state !== 'online' || brandDot.haloVisible)), JSON.stringify(brandDot));
+
   const perfHome = await ev(`(() => {
     const nav = performance.getEntriesByType('navigation')[0] || {};
     const res = performance.getEntriesByType('resource') || [];
@@ -240,15 +243,15 @@ try {
   await go('home', 'light', 1000);
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }] }, sid);
   await ev(`document.querySelector('.nav-item[data-tab="installed"]').click()`); await sleep(120);
-  const reducedInfo = await ev(`({ tab: document.body.dataset.tab, leave: document.querySelectorAll('.page-leave-layer').length, anim: document.querySelector('.page') ? getComputedStyle(document.querySelector('.page')).animationName : 'none' })`);
-  check('reduced_motion_instant', reducedInfo.tab === 'installed' && reducedInfo.leave === 0 && reducedInfo.anim === 'none', JSON.stringify(reducedInfo));
+  const reducedInfo = await ev(`(() => { const stage=document.querySelector('#content'); return { tab: document.body.dataset.tab, leave: document.querySelectorAll('.page-leave-layer').length, enter: stage.classList.contains('enter'), anim: getComputedStyle(stage).animationName, opacity: +getComputedStyle(stage).opacity }; })()`);
+  check('reduced_motion_instant', reducedInfo.tab === 'installed' && reducedInfo.leave === 0 && !reducedInfo.enter && reducedInfo.anim === 'none' && reducedInfo.opacity === 1, JSON.stringify(reducedInfo));
   await send('Emulation.setEmulatedMedia', { features: [] }, sid);
 
   // 切页性能 / 主题切换耗时
   await go('home', 'light', 1100);
-  const switchTiming = await ev(`(async () => { const t0 = performance.now(); document.querySelector('.nav-item[data-tab="memory"]').click(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); await new Promise(r => setTimeout(r, 360)); const leave = document.querySelectorAll('.page-leave-layer').length; return { ms: Math.round(performance.now() - t0), tab: document.body.dataset.tab, leave, switching: document.querySelector('#content').classList.contains('page-switching') }; })()`);
+  const switchTiming = await ev(`(async () => { const t0 = performance.now(); document.querySelector('.nav-item[data-tab="memory"]').click(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); await new Promise(r => setTimeout(r, 360)); const leave = document.querySelectorAll('.page-leave-layer').length; const stage=document.querySelector('#content'); return { ms: Math.round(performance.now() - t0), tab: document.body.dataset.tab, leave, enter: stage.classList.contains('enter'), anim: getComputedStyle(stage).animationName, opacity: +getComputedStyle(stage).opacity }; })()`);
   metrics.pageSwitch = switchTiming;
-  check('page_switch_clean', switchTiming.tab === 'memory' && switchTiming.leave === 0 && !switchTiming.switching, JSON.stringify(switchTiming));
+  check('page_switch_clean', switchTiming.tab === 'memory' && switchTiming.leave === 0 && !switchTiming.enter && switchTiming.anim === 'none' && switchTiming.opacity === 1, JSON.stringify(switchTiming));
   await go('appearance', 'light', 1300);
   const themeTiming = await ev(`(async () => { const t0 = performance.now(); const i = document.querySelector('#appearance input[name=paper][value=fog]'); i.checked = true; i.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 0)); const end = performance.now() + 1500; while (document.documentElement.dataset.paper !== 'fog' && performance.now() < end) await new Promise(r => setTimeout(r, 16)); return { ms: Math.round(performance.now() - t0), paper: document.documentElement.dataset.paper, sheet: !!document.querySelector('#zw-theme') }; })()`);
   metrics.themeSwitch = themeTiming;

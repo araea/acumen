@@ -101,9 +101,9 @@ def main():
         try:
             checks = check_probe(url, True)
             assert all('prod.' + key in checks for key in (
-                'home_mobile', 'dock_glass', 'installed_layout', 'home_desktop', 'icons', 'theme',
+                'home_mobile', 'brand_status_dot_visible', 'dock_glass', 'installed_layout', 'home_desktop', 'icons', 'theme',
                 'nav_installed', 'nav_jobs', 'nav_settings', 'nav_memory', 'memory_search', 'memory_context',
-                'failures_explained', 'available_compact', 'read_only', 'no_js_exceptions',
+                'failures_explained', 'failed_section_layout', 'tasks_preview_capped', 'available_compact', 'read_only', 'no_js_exceptions',
                 'shortcut_help', 'shortcut_memory', 'shortcut_installed'))
             assert set(DATA).issubset(httpd.reads) and '/api/receipts' in httpd.reads
             httpd.fault = True

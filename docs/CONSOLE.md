@@ -1,6 +1,15 @@
-# 知微 Web 控制台（3.17.0）
+# 知微 Web 控制台（3.18.0）
 
 实现：`res/console/`（`index.html`、`tokens.css`、`app.css`、`pro.css`、`app.js`）与宿主 `crates/host/src/{console.rs,configapi.rs,app.rs,configcli.rs,ctl.rs}`。控制台只监听本机回环；带 `?t=` 首次访问由宿主下发 HttpOnly SameSite=Strict Cookie 并立刻从地址栏抹掉口令，不打印、不入日志。验收：`scripts/ui_audit.mjs`（43 项）、`scripts/ui_console_e2e.mjs`（11 项）、`scripts/ui_stability.mjs`（13 项）、`ui_receipts_e2e`、`ui_gallery_e2e`、`ui_oai_rooms_e2e`、`ui_plugin_lifecycle`，以及新增 `tests/console_pro.py`（69 项真实 Chromium 行为验收）。
+
+## 3.18.0 更新：单层 fade-through 切页、恢复页性能与细节修复
+
+- **切页根治**：移除旧页 fixed 离场层、DOM 克隆/id 剥离与横向覆盖滑入；页面切换改为单层 M3 fade-through（`#content` 仅 opacity .45→1，180ms，`cubic-bezier(.2,0,0,1)`），不再出现旧首页气泡残留、双影、白闪或动画中途重绘跳动；`prefers-reduced-motion` 直接无动画切换。
+- **数据编排**：页面首次进入无缓存时先取数再一次性渲染；已有缓存立即渲染，过渡结束后再静默刷新；首页存在未送达/核对中回执时在空闲时预取恢复页；首页点告警直达 `#failed-section`，在渲染后、淡入前同步滚动并聚焦区标题，顶栏同步收拢且禁用过渡避免标题重叠。
+- **恢复页减负与排版**：「发送失败与处理」区头右侧计数胶囊/按钮自然换行，说明与按钮留 6px 间距，修复“忽略全部…”压字；定时任务默认 8 张（失败/报错优先，可展开全部 134 个）、后台任务默认 24 条（可展开全部）、已忽略/已停止核对历史折叠时才构造 DOM；回执/任务/任务卡启用 `content-visibility:auto`；恢复页 DOM 2353→411、高度 28875→5831px、内容可见 284→78ms。
+- **状态点**：主页在线状态点光环不再被品牌文字 `overflow:hidden` 裁切（状态行预留 3px 槽位，裁切 3px→0px）。
+- **图像底边**：GLES/OAI/AI 资讯/帮助卡片统一由 `body` 承担当前主题画布底色，修复整页截屏小数像素底部白边（含 OAI 深色底部浅色块）；`cdp_shot` 新增回归测试。
+- **验证**：`ui_experience_e2e` 25/25、`ui_redesign_e2e` 62/62、`ui_prod_check` 生产只读 25/25、`tests/console.py`、`tests/redesign.py`、`tests/ui_prod_check.py` 通过；设计与实测见 `docs/design-3.18.0.md`、`docs/console-design-options-3.18.0.json`、`docs/console-perf-3.18.0.json`。
 
 ## 3.17.0 更新：「石墨 · 纸感」
 
