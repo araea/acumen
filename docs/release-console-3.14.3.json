@@ -1,0 +1,81 @@
+{
+  "version": "3.14.3",
+  "kind": "console-only",
+  "tag": "v3.14.3-console",
+  "recorded_at": 1798182179,
+  "host": "3.14.0",
+  "console": "3.14.3",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins_unchanged": true,
+  "tuf_unchanged_version": 26,
+  "summary": "底部玻璃 Dock 激活胶囊对齐修复 + 横滑零强制布局跟手与图标反白对比 + 切页去 View Transitions 闪白/重影改为 WAAPI 不透明共享轴推入",
+  "changes": [
+    "res/console/dock.css, res/console/app.js (syncDockIndicator): 底栏高度 72→80px，项内 24px 图标 + 9px 间距 + 12px 标签；指示胶囊中心按激活图标中心实测 translate3d(x,y)，dx/dy=0、图标完整在胶囊内、胶囊下沿距文字 5px；深色与浅色独立图标/标签色；ResizeObserver 监听 dock 与图标/标签尺寸变化，文字缩放到 20px 根字号下仍对齐。",
+    "res/console/app.js (scrub): 横滑开始缓存一次槽位几何（去掉每次 pointermove 的 6 次 getBoundingClientRect 与 offsetWidth 强制同步布局），y 轴与胶囊高度保持锁定不再跳到 top=0；新增 .under-pill 只在图标整体进入胶囊时反白，胶囊停在两槽之间不会出现深色图标压深胶囊；任务角标加表面色外环提升胶囊上可读性。",
+    "res/console/app.js (startPageSwitch/applyPageEnterAnim/cleanupPageTransition/render): 弃用 View Transitions 切页（旧实现 normal 混合双向透明度交叉淡化导致整页泛白重影，且 .page 快照盖在 z-index 更低的玻璃 Dock 上，切页时 Dock 指示器还被冻结在快照里）；改为 WAAPI 合成器 transform 共享轴推入：旧 .page 移入 fixed .page-leave-layer（z-index 1、inert、aria-hidden、剥离 id 防重复），新 .page 加不透明 var(--md-surface) 背景与 .vt-page-front（z-index 2）滑入覆盖，顶栏(20)与 Dock(30)始终浮于其上，胶囊 380ms 与页面 340ms 同步实时滑动；页面中途异步 innerHTML 重绘自动接管入场动画与 currentTime；可快速连点打断清理、减少动效零动画层。",
+    "res/console/dock.css (.page): display: flow-root 消除子元素 margin 折叠导致的 2px 页顶缝隙（原缝隙漏出旧页紫色领航卡形成细线），背景与画布同色；顶栏 Dock 区域不被覆盖。",
+    "res/console/app.css: .content:focus 去除程序化聚焦整页紫色 outline 闪线。",
+    "res/console/workspace.css, tokens.css: 窄侧栏(780–1079) ::before 胶囊按图标中心定位（left 50% + top calc(50% - 9px) 居中），宽侧栏(≥1080)整行胶囊修正；移动端 --zw-nav-h 80px（dock.css 不覆盖 :root，桌面 --zw-nav-h 保持 0px，吸底保存栏 bottom 16px 不受影响）。",
+    "scripts/ui_redesign_e2e.mjs: 55 → 61 项，新增 dock.indicator_alignment_and_label_gap（含 20px 字缩放）、dock.scrub_under_pill_contrast_and_cancel_restore、transition.page_surface_opaque_no_vt_snapshot、transition.push_layers_below_chrome_no_id_clash、transition.rapid_interrupt_cleans_up、transition.reduced_motion_no_slide_layer。",
+    "scripts/ui_prod_check.mjs: dock_glass 增加图标垂直中心对齐与标签下间距断言。"
+  ],
+  "tests": {
+    "redesign_harness": "python3 tests/redesign.py exit 0（manifest/host/db/ui/状态全过）",
+    "ui_redesign_e2e": "61/61 passed (docs/redesign-ui-results.json)",
+    "console_pro": "69/69 passed (python3 tests/console_pro.py)",
+    "console_suite": "python3 tests/console.py exit 0（110 PASS / 0 FAIL：ui_audit 43、ui_console_e2e 11、stability 13、receipts 12、gallery 7、oai_ui 6、lifecycle 10 等全过）",
+    "ui_prod_check_fixture": "python3 tests/ui_prod_check.py OK（含加强后的 dock_glass）",
+    "prod_ui_readonly_probe": "node scripts/ui_prod_check.mjs 生产 3.14.3 实跑 21/21 passed (docs/prod-ui-results.json)",
+    "full_run_suite_37": "not rerun (parallel session 正在同仓做 oai 1.10.0 并占用 run_suite，避免争抢与交叉写结果)"
+  },
+  "perf_measured_interleaved_390x844_dpr2_software_headless": {
+    "note": "仅针对底部 Dock 横滑与切页热路径，不宣称全系统 100×；并行机器负载存在波动，数值为 2 轮交错实测区间",
+    "scrub_pointermove_median_ms": {
+      "before": [
+        1.6,
+        2.5
+      ],
+      "after": [
+        0.2,
+        0.3
+      ]
+    },
+    "scrub_pointermove_mean_ms_240_moves": {
+      "before_total_ms": [
+        461.7,
+        695.3
+      ],
+      "after_total_ms": [
+        180.9,
+        258.7
+      ]
+    },
+    "tab_switch_10_switches_max_frame_ms": {
+      "before": [
+        100.0,
+        116.7
+      ],
+      "after": [
+        50.1,
+        66.7
+      ]
+    },
+    "tab_switch_10_switches_frames_over_60ms": {
+      "before": [
+        6,
+        10
+      ],
+      "after": [
+        0,
+        2
+      ]
+    }
+  },
+  "console_bundle_files": 27,
+  "console_bundle_key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+  "console_remote_path": "https://120.26.241.127/bot-updates/acumen-v3/console/3.14.3/",
+  "console_remote_latest": "3.14.3",
+  "publish_repo_uploaded_files": 29,
+  "publish_repo_skipped_files": 162
+}

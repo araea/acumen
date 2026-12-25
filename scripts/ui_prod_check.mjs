@@ -164,8 +164,12 @@ async function probe({ send }, entry) {
     const active = document.querySelector('.nav-item.active');
     if (!dock || !st || !ind || !active) return false;
     const dr = dock.getBoundingClientRect(), ir = active.getBoundingClientRect(), xr = ind.getBoundingClientRect();
+    const ic = active.querySelector('.nav-icon'), lb = active.querySelector('.nav-label');
+    if (!ic || !lb) return false;
+    const cr = ic.getBoundingClientRect(), lr = lb.getBoundingClientRect();
     return st.position === 'fixed' && parseFloat(st.borderTopLeftRadius) >= 24 && st.backdropFilter !== 'none' &&
       xr.width >= 40 && Math.abs((xr.left + xr.width / 2) - (ir.left + ir.width / 2)) < 4 &&
+      Math.abs((xr.top + xr.height / 2) - (cr.top + cr.height / 2)) < 2 && lr.top - xr.bottom >= 3.5 &&
       !!document.querySelector('#dock-peek') && dr.left > 0 && dr.right < innerWidth - 1 && dr.bottom <= innerHeight;
   });
   await inspect('icons', async () => {

@@ -1,15 +1,21 @@
 {
   "ok": true,
-  "count": 19,
+  "count": 21,
   "failed": 0,
   "results": {
     "prod.home_mobile": {
+      "ok": true
+    },
+    "prod.dock_glass": {
       "ok": true
     },
     "prod.icons": {
       "ok": true
     },
     "prod.nav_installed": {
+      "ok": true
+    },
+    "prod.installed_layout": {
       "ok": true
     },
     "prod.nav_jobs": {

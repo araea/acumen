@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "count": 55,
+  "count": 61,
   "failed": 0,
   "results": {
     "filters.flat_no_hscroll": {
@@ -384,10 +384,10 @@
       "ok": true,
       "detail": {
         "pos": "fixed",
-        "radius": 26,
+        "radius": 28,
         "blur": "blur(24px) saturate(1.7)",
         "bg": "rgba(246, 246, 252, 0.84)",
-        "indW": 56,
+        "indW": 55,
         "centered": true,
         "labelColor": "rgb(83, 70, 199)",
         "peek": true,
@@ -401,7 +401,7 @@
         "peek": true,
         "peekText": "记忆",
         "target": "memory",
-        "ind": "translate3d(142px, 0px, 0px) scaleX(1)",
+        "ind": "translate3d(141.5px, 12.5px, 0px) scaleX(1)",
         "body": true
       }
     },
@@ -416,7 +416,7 @@
         "peek": true,
         "peekText": "功能",
         "target": "installed",
-        "ind": "translate3d(76.4px, 0px, 0px) scaleX(1)",
+        "ind": "translate3d(76.7px, 12.5px, 0px) scaleX(1)",
         "body": true
       }
     },
@@ -426,6 +426,83 @@
         "navdir": "",
         "active": "installed",
         "page": true
+      }
+    },
+    "dock.indicator_alignment_and_label_gap": {
+      "ok": true,
+      "detail": {
+        "normal": {
+          "dx": 0,
+          "dy": 0,
+          "gap": 5,
+          "iconInset": 4,
+          "labelBottom": 10.5,
+          "inside": true
+        },
+        "zoom": {
+          "dx": 0,
+          "dy": 0.3,
+          "gap": 4.7,
+          "iconInset": 3.7,
+          "labelBottom": 9,
+          "inside": true
+        },
+        "ok": true
+      }
+    },
+    "dock.scrub_under_pill_contrast_and_cancel_restore": {
+      "ok": true,
+      "detail": {
+        "underColor": "rgb(255, 255, 255)",
+        "targetTab": "memory",
+        "afterCancel": {
+          "scrubbing": false,
+          "underCount": 0,
+          "active": "installed",
+          "dx": 0,
+          "dy": 0
+        }
+      }
+    },
+    "transition.page_surface_opaque_no_vt_snapshot": {
+      "ok": true,
+      "detail": {
+        "bg": "rgb(246, 246, 252)",
+        "bodyBg": "rgb(246, 246, 252)",
+        "vtName": "none",
+        "display": "flow-root"
+      }
+    },
+    "transition.push_layers_below_chrome_no_id_clash": {
+      "ok": true,
+      "detail": {
+        "layers": 1,
+        "inert": true,
+        "zOk": true,
+        "dup": 0,
+        "dir": "next",
+        "enter": false,
+        "active": "installed"
+      }
+    },
+    "transition.rapid_interrupt_cleans_up": {
+      "ok": true,
+      "detail": {
+        "maxLayers": 1,
+        "afterLayers": 0,
+        "front": 0,
+        "navdir": "",
+        "active": "installed",
+        "pages": 1,
+        "dup": 0
+      }
+    },
+    "transition.reduced_motion_no_slide_layer": {
+      "ok": true,
+      "detail": {
+        "layers": 0,
+        "anim": "none",
+        "active": "memory"
       }
     },
     "keyboard.alt_m_opens_drawer": {

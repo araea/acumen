@@ -1,13 +1,15 @@
-/* 3.14 初芽玻璃 Dock 与按住横滑切换：glass 浮层、跟手液体指示器、放大镜标签与共享轴切页 */
+/* 玻璃 Dock 与页面切换（3.14.3）：激活胶囊以图标中心精确对齐、横滑液体跟手、无闪白/重影的共享轴推入切页 */
 @media (min-width: 780px) {
   .dock-indicator, .dock-peek { display: none !important; }
 }
+
 @media (max-width: 779.98px) {
+  [data-theme="dark"] .nav-dock .nav-badge { box-shadow: 0 0 0 2px #26273B, 0 2px 5px rgba(0, 0, 0, .4); }
   .nav-dock {
     left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom));
     transform: none; width: auto; max-width: 520px; margin-inline: auto;
-    height: var(--zw-nav-h); padding: 5px 6px;
-    border-radius: 26px;
+    height: var(--zw-nav-h); padding: 6px 8px;
+    border-radius: 28px;
     background-color: rgba(246, 246, 252, .84);
     background-image: linear-gradient(180deg, rgba(255, 255, 255, .78), rgba(255, 255, 255, .3));
     backdrop-filter: blur(24px) saturate(1.7);
@@ -32,33 +34,41 @@
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .nav-dock { background-color: var(--md-surface-container-high); }
   }
-  .nav-dock .nav-item { position: relative; z-index: 1; gap: 3px; border-radius: 20px; background: none; transition: color var(--zw-dur-fast), transform var(--zw-dur-fast) var(--zw-spring); }
+
+  /* 单项内容组：24px 图标 + 9px 间距 + 12px 标签，在 66px 内腔垂直居中；胶囊中心恒等于图标中心 */
+  .nav-dock .nav-item {
+    position: relative; z-index: 1; height: 100%; margin: 0; padding: 0; gap: 9px;
+    border-radius: 22px; background: none;
+    color: var(--md-on-surface-variant); font-weight: 600;
+    transition: color var(--zw-dur-fast), transform var(--zw-dur-fast) var(--zw-spring);
+  }
   .nav-dock .nav-item::before { display: none; }
-  .nav-dock .nav-item:active { transform: scale(.94); }
-  .nav-dock .nav-item.active { color: #FFFFFF; background: none; font-weight: 700; }
-  [data-theme="dark"] .nav-dock .nav-item.active { color: #241A6E; }
-  .nav-dock .nav-item.active .nav-icon { transform: none; stroke-width: 2.05; }
-  .nav-dock .nav-item.active .nav-label { color: var(--md-primary); font-weight: 760; }
-  [data-theme="dark"] .nav-dock .nav-item.active .nav-label { color: #CFC9FF; }
-  .nav-dock.scrubbing .nav-item.active:not(.scrub-target) { color: var(--md-on-surface-variant); }
-  .nav-dock.scrubbing .nav-item.active:not(.scrub-target) .nav-label { color: var(--md-on-surface-variant); font-weight: 650; }
-  [data-theme="dark"] .nav-dock.scrubbing .nav-item.active:not(.scrub-target) { color: var(--md-on-surface-variant); }
-  .nav-dock .nav-item.scrub-target { color: var(--md-primary); }
-  .nav-dock .nav-item.scrub-target .nav-icon { transform: scale(1.12); stroke-width: 2.15; }
-  .nav-dock .nav-item.scrub-target .nav-label { color: var(--md-primary); font-weight: 740; }
-  [data-theme="dark"] .nav-dock .nav-item.scrub-target .nav-label { color: var(--md-primary); }
-  .nav-dock .nav-item.active.scrub-target .nav-label { color: var(--md-primary); }
-  [data-theme="dark"] .nav-dock .nav-item.active.scrub-target .nav-label { color: #CFC9FF; }
-  .nav-icon { height: 25px; width: 24px; }
-  .nav-label { font-size: .71875rem; letter-spacing: .01em; }
-  .nav-badge { top: 1px; right: calc(50% - 27px); box-shadow: 0 1px 4px rgba(0, 0, 0, .22); }
+  .nav-dock .nav-item:active { transform: scale(.96); }
+  .nav-dock .nav-icon { width: 24px; height: 24px; margin: 0; transform: none; transition: transform 220ms var(--m3-ease-emphasized), stroke-width var(--zw-dur-fast); }
+  .nav-dock .nav-label { font-size: .75rem; line-height: 1; letter-spacing: .01em; transition: color var(--zw-dur-fast) var(--zw-ease); }
+
+  /* 非横滑：激活图标在靛蓝胶囊上反白，标签在主色；横滑中改由目标项高亮，避免白图标漂在胶囊外 */
+  .nav-dock:not(.scrubbing) .nav-item.active { color: var(--md-on-surface-variant); background: none; }
+  .nav-dock:not(.scrubbing) .nav-item.active .nav-icon { color: #FFFFFF; stroke-width: 2.05; transform: none; }
+  .nav-dock:not(.scrubbing) .nav-item.active .nav-label { color: var(--md-primary); font-weight: 740; }
+  [data-theme="dark"] .nav-dock:not(.scrubbing) .nav-item.active .nav-icon { color: #241A6E; }
+  [data-theme="dark"] .nav-dock:not(.scrubbing) .nav-item.active .nav-label { color: #CFC9FF; }
+
+  .nav-dock.scrubbing .nav-item.scrub-target { color: var(--md-primary); }
+  .nav-dock.scrubbing .nav-item .nav-icon { color: var(--md-on-surface-variant); }
+  .nav-dock.scrubbing .nav-item.under-pill .nav-icon { color: #FFFFFF; transform: scale(1.04); stroke-width: 2.05; }
+  [data-theme="dark"] .nav-dock.scrubbing .nav-item.under-pill .nav-icon { color: #241A6E; }
+  .nav-dock.scrubbing .nav-item.scrub-target .nav-label { color: var(--md-primary); font-weight: 740; }
+
+  .nav-badge { top: 3px; right: calc(50% - 28px); box-shadow: 0 0 0 2px rgba(250, 250, 255, .96), 0 2px 5px rgba(0, 0, 0, .2); }
 }
+
 .dock-indicator {
-  position: absolute; z-index: 0; left: 0; top: 6px; height: 32px; width: 56px; border-radius: 16px;
+  position: absolute; z-index: 0; left: 0; top: 0; height: 32px; width: 60px; border-radius: 999px;
   background: linear-gradient(180deg, #6355DE 0%, #4F41C4 100%);
   box-shadow: 0 3px 10px rgba(79, 65, 196, .34), inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 -1px 0 rgba(39, 27, 112, .26);
-  transform: translate3d(var(--dock-x, 8px), 0, 0);
-  transition: transform 320ms var(--m3-ease-emphasized), width 240ms var(--m3-ease-emphasized), opacity var(--zw-dur-fast);
+  transform: translate3d(var(--dock-x, 8px), var(--dock-y, 10px), 0);
+  transition: transform 380ms cubic-bezier(.2, 0, 0, 1), width 280ms cubic-bezier(.2, 0, 0, 1);
   transform-origin: center; will-change: transform; pointer-events: none;
 }
 [data-theme="dark"] .dock-indicator {
@@ -66,6 +76,7 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 -1px 0 rgba(120, 110, 200, .35);
 }
 .nav-dock.scrubbing .dock-indicator { transition: none; }
+
 .dock-peek {
   position: absolute; z-index: 3; left: 0; bottom: calc(100% + 12px); height: 38px; padding: 0 13px 0 8px;
   display: flex; align-items: center; gap: 7px; border-radius: 999px; white-space: nowrap;
@@ -75,9 +86,8 @@
   border: 1px solid rgba(255, 255, 255, .8);
   box-shadow: 0 8px 24px rgba(27, 27, 43, .18), 0 2px 6px rgba(27, 27, 43, .08), inset 0 1px 0 rgba(255, 255, 255, .9);
   color: var(--md-on-surface); font-size: .78125rem; font-weight: 760; letter-spacing: .01em;
-  opacity: 0; scale: .82; transform-origin: 50% 100%; pointer-events: none;
+  opacity: 0; scale: .86; transform-origin: 50% 100%; pointer-events: none;
   transition: opacity 120ms var(--zw-ease), scale 200ms var(--m3-ease-emphasized);
-  will-change: transform, scale;
 }
 [data-theme="dark"] .dock-peek {
   background-color: rgba(38, 39, 58, .94);
@@ -87,29 +97,27 @@
 }
 .dock-peek.show { opacity: 1; scale: 1; }
 .dock-peek-ico { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--md-primary); color: var(--md-on-primary); }
-[data-theme="dark"] .dock-peek-ico { background: var(--md-primary); color: var(--md-on-primary); }
 .dock-peek-ico .ico { width: 17px; height: 17px; stroke-width: 2; }
 .dock-peek b { line-height: 1; }
 body.dock-dragging { touch-action: none; overscroll-behavior: none; }
 body.dock-dragging #content { pointer-events: none; }
 
-/* 同文档共享轴切页：旧页向拖动反方向退出，新页从拖动方向轻推入位（View Transitions，渐进增强） */
-@supports (view-transition-name: none) {
-  .page { view-transition-name: acumen-page; }
-  ::view-transition { pointer-events: none; }
-  ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-  ::view-transition-group(acumen-page) { animation-duration: 300ms; animation-timing-function: var(--m3-ease-emphasized); }
-  ::view-transition-old(acumen-page), ::view-transition-new(acumen-page) { animation-duration: 260ms; animation-timing-function: var(--m3-ease-emphasized); animation-fill-mode: both; mix-blend-mode: normal; pointer-events: none; }
-  html[data-navdir="next"]::view-transition-old(acumen-page) { animation-name: vt-out-next; }
-  html[data-navdir="next"]::view-transition-new(acumen-page) { animation-name: vt-in-next; }
-  html[data-navdir="prev"]::view-transition-old(acumen-page) { animation-name: vt-out-prev; }
-  html[data-navdir="prev"]::view-transition-new(acumen-page) { animation-name: vt-in-prev; }
+/* 切页共享轴推入：只动 transform（合成器线程），新页不透明滑入覆盖旧页，绝不交叉淡化出白闪或双影；
+   旧页放进 fixed 离场层（z-index 1）垫在新 .page（z-index 2）之下，顶栏(20)与 Dock(30)始终浮于其上。 */
+.page { display: flow-root; background: var(--md-surface); }
+.content.page-switching { overflow-x: clip; }
+.page.vt-page-front { position: relative; z-index: 2; }
+.page.vt-page-front.vt-dir-next { box-shadow: -20px 0 36px rgba(24, 22, 58, .10); }
+.page.vt-page-front.vt-dir-prev { box-shadow: 20px 0 36px rgba(24, 22, 58, .10); }
+[data-theme="dark"] .page.vt-page-front.vt-dir-next { box-shadow: -20px 0 36px rgba(0, 0, 0, .38); }
+[data-theme="dark"] .page.vt-page-front.vt-dir-prev { box-shadow: 20px 0 36px rgba(0, 0, 0, .38); }
+.page-leave-layer {
+  pointer-events: none; overflow: hidden; background: var(--md-surface);
+  will-change: transform; contain: layout paint style;
 }
-@keyframes vt-out-next { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(-22px) scale(.985); } }
-@keyframes vt-in-next { from { opacity: 0; transform: translateX(26px) scale(.992); } to { opacity: 1; transform: none; } }
-@keyframes vt-out-prev { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(22px) scale(.985); } }
-@keyframes vt-in-prev { from { opacity: 0; transform: translateX(-26px) scale(.992); } to { opacity: 1; transform: none; } }
+.page-leave-layer > .page { animation: none !important; transform: none !important; }
+
 @media (prefers-reduced-motion: reduce) {
-  .dock-indicator, .dock-peek, .nav-dock .nav-item, .nav-dock .nav-icon { transition: none !important; }
-  ::view-transition-old(acumen-page), ::view-transition-new(acumen-page), ::view-transition-group(acumen-page) { animation: none !important; }
+  .dock-indicator, .dock-peek, .nav-dock .nav-item, .nav-dock .nav-icon, .nav-dock .nav-label { transition: none !important; }
+  .page.vt-page-front { box-shadow: none; }
 }

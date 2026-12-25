@@ -16,6 +16,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 code { font-family: var(--zw-mono); font-size: .84em; background: var(--md-surface-container-high); padding: 1px 6px; border-radius: 6px; }
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--md-primary) 78%, transparent); outline-offset: 2px; }
+.content:focus, .content:focus-visible { outline: none; }
 ::selection { background: var(--md-primary-container); color: var(--md-on-primary-container); }
 .icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .ico { width: 22px; height: 22px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

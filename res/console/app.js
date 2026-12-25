@@ -2257,17 +2257,21 @@
   }
   function syncDockIndicator() {
     const dock = document.querySelector('.nav-dock'), ind = $('#dock-indicator');
-    if (!dock || !ind) return;
+    if (!dock || !ind || dock.classList.contains('scrubbing')) return;
     if (window.matchMedia('(min-width: 780px)').matches) return;
     const active = dock.querySelector('.nav-item.active');
     if (!active) return;
-    const dr = dock.getBoundingClientRect(), ir = active.getBoundingClientRect();
-    if (!dr.width || !ir.width) return;
-    const w = Math.max(44, Math.min(60, Math.round(ir.width - 8)));
-    const x = Math.round(ir.left - dr.left + (ir.width - w) / 2);
-    dock.style.setProperty('--dock-x', x + 'px');
+    const icon = active.querySelector('.nav-icon') || active;
+    const dr = dock.getBoundingClientRect(), ir = active.getBoundingClientRect(), cr = icon.getBoundingClientRect();
+    if (!dr.width || !ir.width || !cr.width) return;
+    const w = Math.max(52, Math.min(64, Math.round(ir.width - 8)));
+    const h = ind.offsetHeight || 32;
+    const x = cr.left + cr.width / 2 - (dr.left + dock.clientLeft) - w / 2;
+    const y = cr.top + cr.height / 2 - (dr.top + dock.clientTop) - h / 2;
+    dock.style.setProperty('--dock-x', x.toFixed(2) + 'px');
+    dock.style.setProperty('--dock-y', y.toFixed(2) + 'px');
     ind.style.width = w + 'px';
-    if (!dock.classList.contains('scrubbing')) ind.style.transform = 'translate3d(' + x + 'px,0,0) scaleX(1)';
+    ind.style.transform = 'translate3d(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px,0) scaleX(1)';
   }
   function updateNavActive() {
     const destination = ({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed',
@@ -2306,9 +2310,91 @@
     }
   }
 
+  let pageTransition = null;
+  function cleanupPageTransition() {
+    const st = pageTransition;
+    if (!st) return;
+    st.done = true;
+    pageTransition = null;
+    if (st.timer) clearTimeout(st.timer);
+    for (const a of st.anims) { try { a.cancel(); } catch {} }
+    if (st.pageAnim) { try { st.pageAnim.cancel(); } catch {} }
+    if (st.overlay) st.overlay.remove();
+    const content = $('#content');
+    if (content) content.classList.remove('page-switching');
+    document.querySelectorAll('.page.vt-page-front').forEach((el) => el.classList.remove('vt-page-front', 'vt-dir-next', 'vt-dir-prev'));
+    if (root.dataset.navdir === st.dir) delete root.dataset.navdir;
+  }
+  function applyPageEnterAnim(st) {
+    const content = $('#content');
+    const pageEl = content && content.querySelector('.page');
+    if (!pageEl) return;
+    pageEl.classList.remove('enter');
+    pageEl.classList.add('vt-page-front', 'vt-dir-' + st.dir);
+    if (st.pageEl === pageEl && st.pageAnim) return;
+    if (st.pageAnim) { try { st.pageAnim.cancel(); } catch {} }
+    const anim = pageEl.animate(
+      [{ transform: 'translate3d(' + (st.dirSign * st.enterD) + 'px,0,0)' }, { transform: 'translate3d(0,0,0)' }],
+      { duration: st.duration, easing: 'cubic-bezier(.2,0,0,1)', fill: 'none' }
+    );
+    try { anim.currentTime = Math.max(0, Math.min(st.duration, performance.now() - st.startTime)); } catch {}
+    st.pageAnim = anim;
+    st.pageEl = pageEl;
+    try { anim.finished.then(() => { if (pageTransition === st) cleanupPageTransition(); }, () => {}).catch(() => {}); } catch {}
+  }
+  function startPageSwitch(tab, navDir) {
+    const content = $('#content');
+    const prevPage = content && content.querySelector('.page');
+    if (!content || !prevPage || typeof prevPage.animate !== 'function') return false;
+    cleanupPageTransition();
+    const oldRect = prevPage.getBoundingClientRect();
+    if (oldRect.width < 2) { delete root.dataset.navdir; return false; }
+    const dirSign = navDir === 'prev' ? -1 : 1;
+    const overlay = document.createElement('div');
+    overlay.className = 'page-leave-layer';
+    overlay.setAttribute('aria-hidden', 'true');
+    overlay.setAttribute('inert', '');
+    overlay.style.position = 'fixed';
+    overlay.style.left = oldRect.left.toFixed(2) + 'px';
+    overlay.style.top = oldRect.top.toFixed(2) + 'px';
+    overlay.style.width = oldRect.width.toFixed(2) + 'px';
+    overlay.style.height = oldRect.height.toFixed(2) + 'px';
+    overlay.style.zIndex = '1';
+    prevPage.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    prevPage.classList.remove('enter', 'swiping');
+    prevPage.style.transform = '';
+    prevPage.style.transition = '';
+    overlay.appendChild(prevPage);
+    document.body.appendChild(overlay);
+    content.classList.add('page-switching');
+    root.dataset.navdir = navDir;
+    const st = {
+      tab, dir: navDir, dirSign, duration: 340, overlay, anims: [], pageAnim: null, pageEl: null,
+      startTime: performance.now(),
+      enterD: Math.max(80, Math.round(window.innerWidth - content.getBoundingClientRect().left)),
+      timer: 0
+    };
+    pageTransition = st;
+    try {
+      render(true, { noEnter: true });
+      const oldAnim = overlay.animate(
+        [{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(' + (-dirSign * 30) + 'px,0,0)' }],
+        { duration: st.duration, easing: 'cubic-bezier(.2,0,0,1)', fill: 'none' }
+      );
+      try { oldAnim.currentTime = Math.max(0, performance.now() - st.startTime); } catch {}
+      st.anims.push(oldAnim);
+      applyPageEnterAnim(st);
+      st.timer = setTimeout(() => { if (pageTransition === st) cleanupPageTransition(); }, st.duration + 100);
+      return true;
+    } catch (e) {
+      cleanupPageTransition();
+      return false;
+    }
+  }
+
   function render(force = false, opts = {}) {
     const content = $('#content');
-    if (!store.data) { renderConnectionIssue(); return false; }
+    if (!store.data) { cleanupPageTransition(); renderConnectionIssue(); return false; }
     const sig = contentSignature();
     if (!force && sig === store.lastSig && store.lastTab === store.tab) { updateVolatile(); return false; }
     const tabChanged = store.lastTab !== store.tab;
@@ -2324,8 +2410,10 @@
     content.classList.remove('quiet');
     content.innerHTML = html;
     const pageEl = content.querySelector('.page');
-    const animate = ((tabChanged && !!store.lastTab) || opts.enter) && !opts.noEnter && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const inSwitch = !!(pageTransition && pageTransition.tab === store.tab);
+    const animate = ((tabChanged && !!store.lastTab) || opts.enter) && !opts.noEnter && !inSwitch && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (pageEl && animate) pageEl.classList.add('enter');
+    if (inSwitch) applyPageEnterAnim(pageTransition);
     if (store.tab === 'logs') { const box = $('#log-entries'); if (box) { box.dataset.filterKey = logFilterKey(); box.dataset.total = String(filteredLogs().length); box.dataset.count = String(Math.min(800, filteredLogs().length)); if (store.logFollow) box.scrollTop = box.scrollHeight; } }
     store.lastSig = sig; store.lastTab = store.tab; store.renderCount += 1;
     updateNavActive();
@@ -6026,19 +6114,14 @@
       const a = MAIN_TABS.indexOf(tabDock(prevTab)), b = MAIN_TABS.indexOf(tabDock(tab));
       navDir = a >= 0 && b >= 0 && a !== b ? (b > a ? 'next' : 'prev') : (opts.fromPop ? 'prev' : 'next');
     }
-    const useViewTransition = prevTab !== tab && store.booted && !reduceMotion && !opts.noView &&
-      typeof document.startViewTransition === 'function';
-    if (useViewTransition) {
-      root.dataset.navdir = navDir;
-      let applied = false;
-      const swap = () => { applied = true; render(true, { noEnter: true }); };
-      const clearDir = () => { if (root.dataset.navdir === navDir) delete root.dataset.navdir; };
-      try {
-        const vt = document.startViewTransition(swap);
-        for (const p of [vt.ready, vt.updateCallbackDone, vt.finished]) { try { if (p && p.catch) p.catch(() => {}); } catch {} }
-        try { vt.finished.then(clearDir, clearDir); } catch { clearDir(); }
-      } catch { if (!applied) render(true); clearDir(); }
+    const usePageSwitch = prevTab !== tab && store.booted && !reduceMotion && !opts.noView &&
+      typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
+    if (usePageSwitch) {
+      let started = false;
+      try { started = startPageSwitch(tab, navDir); } catch { cleanupPageTransition(); started = false; }
+      if (!started) { delete root.dataset.navdir; render(true); }
     } else {
+      cleanupPageTransition();
       render(true);
     }
     if (prevTab !== tab) {
@@ -6968,18 +7051,29 @@
       const i = a ? MAIN_TABS.indexOf(a.dataset.tab) : -1;
       return i >= 0 ? i : 0;
     }
-    function slotsOf() {
+    function measureDock() {
       const dr = dock.getBoundingClientRect();
-      return { dr, slots: items.map((it) => {
+      const ox = dr.left + dock.clientLeft, oy = dr.top + dock.clientTop;
+      const h = indicator ? (indicator.offsetHeight || 32) : 32;
+      const slots = items.map((it) => {
         const r = it.getBoundingClientRect();
-        return { it, cx: r.left - dr.left + r.width / 2, w: Math.max(44, Math.min(60, Math.round(r.width - 8))) };
-      }) };
+        const icon = it.querySelector('.nav-icon') || it;
+        const cr = icon.getBoundingClientRect();
+        return {
+          it, cx: cr.left + cr.width / 2 - ox, y: cr.top + cr.height / 2 - oy - h / 2,
+          w: Math.max(52, Math.min(64, Math.round(r.width - 8)))
+        };
+      });
+      return { ox, oy, w: dock.clientWidth || dr.width, slots, peekW: peek ? (peek.offsetWidth || 104) : 104 };
     }
     function scrubTo(clientX, s) {
-      const { dr, slots } = slotsOf();
-      if (!slots.length || !dr.width) return;
+      // 几何在横滑开始时缓存一次，pointermove 热路径只做纯计算与 transform 写入，零强制同步布局
+      const geo = s.geo || (s.geo = measureDock());
+      const { slots } = geo;
+      if (!slots.length || !geo.w) return;
       const width = slots[0].w;
-      const x = Math.max(slots[0].cx - width / 2, Math.min(slots[slots.length - 1].cx - width / 2, clientX - dr.left - width / 2));
+      const relX = clientX - geo.ox;
+      const x = Math.max(slots[0].cx - width / 2, Math.min(slots[slots.length - 1].cx - width / 2, relX - width / 2));
       let idx = 0, best = Infinity;
       for (let i = 0; i < slots.length; i++) {
         const d = Math.abs(slots[i].cx - (x + width / 2));
@@ -6989,10 +7083,15 @@
       const stretch = 1 + Math.min(0.28, (best / spacing) * 0.52);
       if (indicator) {
         indicator.style.width = width + 'px';
-        indicator.style.transform = 'translate3d(' + x.toFixed(1) + 'px,0,0) scaleX(' + stretch.toFixed(3) + ')';
+        indicator.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + slots[0].y.toFixed(1) + 'px,0) scaleX(' + stretch.toFixed(3) + ')';
+      }
+      // 只有图标整体进入胶囊范围时才反白，胶囊停在两槽之间也不会出现深图标压在深胶囊上
+      const halfW = (width * stretch) / 2, pillCx = x + width / 2;
+      for (let i = 0; i < items.length; i++) {
+        const under = Math.abs(pillCx - slots[i].cx) < halfW - 13;
+        if (items[i].classList.contains('under-pill') !== under) items[i].classList.toggle('under-pill', under);
       }
       if (s.idx !== idx) {
-        const first = s.idx < 0;
         s.idx = idx;
         items.forEach((it, i) => it.classList.toggle('scrub-target', i === idx));
         const target = slots[idx].it;
@@ -7002,13 +7101,14 @@
           if (b) b.textContent = (label && label.textContent) || '';
           const icon = target.querySelector('use');
           if (use && icon) use.setAttribute('href', icon.getAttribute('href') || '#i-home');
+          geo.peekW = peek.offsetWidth || geo.peekW || 104;
         }
-        if (!first && navigator.vibrate) { try { navigator.vibrate(6); } catch {} }
+        if (navigator.vibrate) { try { navigator.vibrate(6); } catch {} }
       }
       if (peek) {
         const center = x + width / 2;
-        const pw = peek.offsetWidth || 104;
-        const px = Math.max(2, Math.min(dr.width - pw - 2, center - pw / 2));
+        const pw = geo.peekW || 104;
+        const px = Math.max(2, Math.min(geo.w - pw - 2, center - pw / 2));
         peek.style.transform = 'translate3d(' + px.toFixed(1) + 'px,0,0)';
       }
     }
@@ -7020,7 +7120,7 @@
       dock.classList.remove('scrubbing');
       document.body.classList.remove('dock-dragging');
       if (peek) peek.classList.remove('show');
-      items.forEach((it) => it.classList.remove('scrub-target'));
+      items.forEach((it) => it.classList.remove('scrub-target', 'under-pill'));
       try { dock.releasePointerCapture(s.id); } catch {}
       if (cancelled || s.idx < 0) { syncDockIndicator(); return; }
       const target = items[s.idx];
@@ -7047,6 +7147,7 @@
         dock.classList.add('scrubbing');
         document.body.classList.add('dock-dragging');
         if (peek) peek.classList.add('show');
+        scrub.geo = measureDock();
       }
       if (e.cancelable) e.preventDefault();
       scrubTo(e.clientX, scrub);
@@ -7058,9 +7159,16 @@
     document.addEventListener('click', (e) => {
       if (performance.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); }
     }, true);
-    window.addEventListener('resize', () => { if (!scrub) syncDockIndicator(); });
-    window.addEventListener('orientationchange', () => { if (!scrub) syncDockIndicator(); });
+    window.addEventListener('resize', () => { if (scrub) scrub.geo = measureDock(); else syncDockIndicator(); });
+    window.addEventListener('orientationchange', () => { if (scrub) scrub.geo = measureDock(); else syncDockIndicator(); });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!scrub) syncDockIndicator(); }).catch(() => {});
+    if (typeof ResizeObserver === 'function') {
+      try {
+        const ro = new ResizeObserver(() => { if (!scrub) syncDockIndicator(); });
+        ro.observe(dock);
+        items.forEach((it) => { const ic = it.querySelector('.nav-icon'), lb = it.querySelector('.nav-label'); if (ic) ro.observe(ic); if (lb) ro.observe(lb); });
+      } catch {}
+    }
   })();
 
   /* ==================== 3.12 手势：边缘右滑开抽屉 / 左滑关抽屉 / 主页面横滑切换 ==================== */
