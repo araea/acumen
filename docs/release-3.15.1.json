@@ -1,0 +1,55 @@
+{
+  "version": "3.15.1",
+  "kind": "plugin-gles",
+  "host": "3.15.0",
+  "console": "3.15.0",
+  "gles": "1.0.8",
+  "version_epoch": 1,
+  "commits": {
+    "code": "1320d44"
+  },
+  "changes": [
+    "GLES 1.0.8：合并打印包移除黑白 A4 排序速查与 print_sort_guides 配置/面板开关，删除清单 guide_count",
+    "新增 watermark.rs：每份排序单 PDF 零件汇总页叠加 32°/0.84 浅灰矢量门号水印（雾灯与配送单跳过；轮眉后段 11、前轮眉前段 21、其余 4），单份直发同样生效，原纸单目录不变",
+    "GLES 新单彩色架位速查（api/sort-guide?format=json）与统计排序速查保持不变"
+  ],
+  "tests": {
+    "cargo_workspace": {
+      "passed": 137,
+      "failed": 0,
+      "ignored": 10
+    },
+    "gles_unit": 59,
+    "gles_py": "127/127",
+    "plugins_py": "303/303"
+  },
+  "package": {
+    "filename": "gles-1.0.8-e1-android-aarch64-termux.apkg",
+    "size": 5973398,
+    "sha256": "ac80667dbad64743191e6412f55db56ffeb47744207c1513128d9f3bdbe6a38c"
+  },
+  "tuf": {
+    "version": 28,
+    "targets": 354,
+    "published_files": 4,
+    "skipped_identical": 195,
+    "online_timestamp_sha256": "c6e51902c132679c9204de5f92e7c7e17c79f029c24dfa2cda70034d61f71656"
+  },
+  "production": {
+    "file": "docs/production-3.15.1.json",
+    "root": "~/dev/acumen3",
+    "host": "3.15.0",
+    "gles": "1.0.7 -> 1.0.8",
+    "generation": "217 -> 218",
+    "worker_generation": 35,
+    "backup": "~/dev/backups/acumen3-pre-gles-1.0.8-20261225-221131"
+  },
+  "github_release": {
+    "tag": "v3.15.1",
+    "assets": [
+      "gles-1.0.8-e1-android-aarch64-termux.apkg",
+      "notes.md",
+      "SHA256SUMS-3.15.1.txt"
+    ]
+  }
+}

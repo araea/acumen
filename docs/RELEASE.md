@@ -1,4 +1,15 @@
-# 发布与 TUF 分发（3.15.0）
+# 发布与 TUF 分发（3.15.1）
+
+## 3.15.1（2026-12-25，仅 GLES 1.0.8 插件热更新）
+
+- 版本：gles `1.0.8`（epoch 1，协议 2）；宿主/控制台保持 `3.15.0`，proto 3.7.0、sdk 3.8.0，其余 27 个插件包不变。代码提交 `1320d44`。
+- 内容：合并打印包移除黑白 A4 排序速查与 `print_sort_guides` 配置/面板开关，清单移除 `guide_count`；改为 `watermark.rs` 在每份排序单 PDF 的「零件汇总」页叠加旋转 32°、0.84 浅灰的矢量「几号门」水印（雾灯与配送单跳过；轮眉后段 11 号门、前轮眉前段 21 号门，其余 4 号门），单份直发同样输出带水印副本，原纸单目录与索引保持不变；GLES 新单彩色架位速查（`api/sort-guide?format=json`）与统计排序速查保持不变。
+- 构建：`cargo build --locked --offline --release -p acumen-gles`；`python3 scripts/build_matrix.py --profile release --no-build --only gles --out dist/build-gles-1.0.8 --version 3.15.0` → `gles.apkg` 5,973,398 B（sha256 `ac80667dbad64743191e6412f55db56ffeb47744207c1513128d9f3bdbe6a38c`）。
+- TUF v28：以线上一致的 v27 基线 `dist/publish-3.15.0/repo` 复制为 `dist/publish-gles-1.0.8/repo`，`acumen repo publish` 仅新增 `gles-1.0.8-e1-android-aarch64-termux.apkg`（354 历史目标）；`publish_repo.py bot … --skip-identical dist/publish-3.15.0/repo --allow-missing-targets` 跳过 195 个相同基线文件，上传 4 个文件（目标包 + 28.targets/28.snapshot/timestamp）；线上 timestamp v28、snapshot/targets 哈希链与目标包 HTTPS 下载（5,973,398 B，sha256 一致）全部核对通过。阿里云仅承载更新分发仓库，不挂载 bot 进程。
+- 测试：`cargo test --locked --workspace` 137 passed / 0 failed / 10 ignored；`cargo test -p acumen-gles` 59 项；`tests/gles.py` 127/127、`tests/plugins.py` 303/303 通过（打包不再请求速查 PDF、打印包 7 页且无水印外的 GUIDE 内容；新增门号映射/汇总页定位/水印流单测）。
+- 生产热更新（`~/dev/acumen3`）：备份 `~/dev/backups/acumen3-pre-gles-1.0.8-20261225-221131` 后执行 `acumen install dist/build-gles-1.0.8/packages/gles.apkg --root ~/dev/acumen3`，generation 217→218，GLES worker 35 热切换 `1.0.7 → 1.0.8`（14 ms）；核验宿主 3.15.0、28 包/20 启用、双 Satori online+events_live、worker_errors=[]、doctor/config validate ok、`update check` 读取 TUF timestamp/targets/snapshot v28（354 目标）。生产只读状态与更新核对记录见 `docs/production-3.15.1.json` 与 `docs/release-3.15.1.json`。
+- GitHub Release v3.15.1：`gles-1.0.8-e1-android-aarch64-termux.apkg`、`notes.md`、`SHA256SUMS-3.15.1.txt`。
+- 回退：`acumen rollback gles --root ~/dev/acumen3` 或恢复备份内 `packages/gles`/`state`；TUF v27 旧 metadata 与目标保留可行。
 
 ## 3.15.0（2026-12-25，回执/送达确认根治、轮询/对账性能跃升与并发锁修复）
 
