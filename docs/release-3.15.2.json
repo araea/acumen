@@ -1,0 +1,54 @@
+{
+  "version": "3.15.2",
+  "kind": "plugin-gles",
+  "host": "3.15.0",
+  "console": "3.15.0",
+  "gles": "1.0.9",
+  "version_epoch": 1,
+  "commits": {
+    "code": "8cb676e"
+  },
+  "changes": [
+    "GLES 1.0.9：门号水印改为 0.55 深灰并插在原内容流之前（页面底层），原文字/表格线/料车地址/条码始终在最上层不被遮挡，不依赖透明度压平",
+    "水印规则保持：雾灯与配送单跳过；轮眉后段 11 号门、前轮眉前段 21 号门、其余 4 号门；汇总跨页多页都加，单份直发与合并包一致"
+  ],
+  "tests": {
+    "cargo_workspace": {
+      "passed": 137,
+      "failed": 0,
+      "ignored": 10
+    },
+    "gles_unit": 59,
+    "gles_py": "127/127",
+    "plugins_py": "303/303"
+  },
+  "package": {
+    "filename": "gles-1.0.9-e1-android-aarch64-termux.apkg",
+    "size": 5974790,
+    "sha256": "9114c9e8e66f31cd67c23a8594538d69703ab97087b017f0db6aedb4e484bf2e"
+  },
+  "tuf": {
+    "version": 29,
+    "targets": 355,
+    "published_files": 4,
+    "skipped_identical": 198,
+    "online_timestamp_sha256": "2c1f173c6612a821d3d7b6d05efb61f26d8ae410a93db8f07024a457ad3d3a68"
+  },
+  "production": {
+    "file": "docs/production-3.15.2.json",
+    "root": "~/dev/acumen3",
+    "host": "3.15.0",
+    "gles": "1.0.8 -> 1.0.9",
+    "generation": "218 -> 219",
+    "worker_generation": 42,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-gles-1.0.9-20261225-223232"
+  },
+  "github_release": {
+    "tag": "v3.15.2",
+    "assets": [
+      "gles-1.0.9-e1-android-aarch64-termux.apkg",
+      "notes.md",
+      "SHA256SUMS-3.15.2.txt"
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "version": "3.15.2",
+  "recorded_at": 1798209190,
+  "host": "3.15.0",
+  "console": "3.15.0",
+  "gles": "1.0.9",
+  "gles_previous": "1.0.8",
+  "instance": "~/dev/acumen3",
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-gles-1.0.9-20261225-223232",
+  "generation": 219,
+  "worker_generation": 42,
+  "packages": 28,
+  "enabled_features": 20,
+  "satori": {
+    "online": 2,
+    "events_live": 2
+  },
+  "checks": {
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "worker_errors": [],
+    "update_check": {
+      "timestamp_version": 29,
+      "targets_version": 29,
+      "snapshot_version": 29,
+      "targets": 355
+    }
+  },
+  "tuf_online": {
+    "timestamp_sha256": "2c1f173c6612a821d3d7b6d05efb61f26d8ae410a93db8f07024a457ad3d3a68",
+    "target_download": "https://120.26.241.127/bot-updates/acumen-v3/targets/9114c9e8e66f31cd67c23a8594538d69703ab97087b017f0db6aedb4e484bf2e.gles-1.0.9-e1-android-aarch64-termux.apkg"
+  },
+  "notes": "GLES 1.0.9 hot-installed; watermark moved behind original content in 0.55 dark gray; update check converged on v29."
+}

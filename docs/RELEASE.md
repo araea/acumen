@@ -1,4 +1,15 @@
-# 发布与 TUF 分发（3.15.1）
+# 发布与 TUF 分发（3.15.2）
+
+## 3.15.2（2026-12-25，仅 GLES 1.0.9 插件热更新）
+
+- 版本：gles `1.0.9`（epoch 1，协议 2）；宿主/控制台保持 `3.15.0`，proto 3.7.0、sdk 3.8.0，其余 27 个插件包不变。代码提交 `8cb676e`。
+- 内容：门号水印由 0.84 浅灰改为 0.55 深灰（接近黑色 45% 不透明度观感），并将水印内容流插在原页内容流之前先画在页面底层；原页文字、表格线、料车地址与条码后画在最上层，彻底避免水印遮挡数字，也不依赖打印/预览透明度压平。雾灯与配送单跳过；轮眉后段 11 号门、前轮眉前段 21 号门、其余排序单 4 号门；单份直发与合并包一致，原纸单目录不变。
+- 构建：`cargo build --locked --offline --release -p acumen-gles`；`python3 scripts/build_matrix.py --profile release --no-build --only gles --out dist/build-gles-1.0.9 --version 3.15.0` → `gles.apkg` 5,974,790 B（sha256 `9114c9e8e66f31cd67c23a8594538d69703ab97087b017f0db6aedb4e484bf2e`）。
+- TUF v29：以 v28 基线 `dist/publish-gles-1.0.8/repo` 复制为 `dist/publish-gles-1.0.9/repo`，`acumen repo publish` 仅新增 `gles-1.0.9-e1-android-aarch64-termux.apkg`（355 历史目标）；`publish_repo.py bot … --skip-identical dist/publish-gles-1.0.8/repo --allow-missing-targets` 跳过 198 个基线文件、上传 4 文件；线上 timestamp sha256 `2c1f173c6612a821d3d7b6d05efb61f26d8ae410a93db8f07024a457ad3d3a68`、目标包 HTTPS 下载 5,974,790 B 与哈希链核对一致。
+- 测试：`cargo test --locked --workspace` 137 passed / 0 failed / 10 ignored；`cargo test -p acumen-gles` 59 项（新增水印内容流顺序断言：水印流必须在原内容流之前）；`tests/gles.py` 127/127、`tests/plugins.py` 303/303 通过。
+- 生产热更新（`~/dev/acumen3`）：备份 `/data/data/com.termux/files/home/dev/backups/acumen3-pre-gles-1.0.9-20261225-223232` 后执行 `acumen install dist/build-gles-1.0.9/packages/gles.apkg --root ~/dev/acumen3`，generation 218→219，GLES worker 42 热切换 `1.0.8 → 1.0.9`（33 ms）；核验宿主 3.15.0、28 包/20 启用、双 Satori online+events_live、worker_errors=[]、doctor/config validate ok、`update check` 收敛 TUF v29（355 目标）。记录见 `docs/production-3.15.2.json` 与 `docs/release-3.15.2.json`。
+- GitHub Release v3.15.2：`gles-1.0.9-e1-android-aarch64-termux.apkg`、`notes.md`、`SHA256SUMS-3.15.2.txt`。
+- 回退：`acumen rollback gles --root ~/dev/acumen3` 或恢复备份内 `packages/gles`/`state`；TUF v28 旧 metadata 与目标保留可行。
 
 ## 3.15.1（2026-12-25，仅 GLES 1.0.8 插件热更新）
 
