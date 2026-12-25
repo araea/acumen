@@ -6,10 +6,17 @@ pub fn normalize(s: &str) -> String {
         '（' => '(', '）' => ')', '－' => '-', '＋' => '+', '：' => ':', '；' => ';',
         '“' | '”' => '"', '‘' | '’' => '\'', '，' => ',', '。' => '.', '？' => '?',
         '～' => '~', '＿' => '_', '＆' => '&', '／' => '/', '＝' => '=',
+        '　' => ' ',
         '０' => '0', '１' => '1', '２' => '2', '３' => '3', '４' => '4',
         '５' => '5', '６' => '6', '７' => '7', '８' => '8', '９' => '9',
         _ => c,
     }).collect()
+}
+
+/// 取 raw 去掉前 n 个字符后的切片；raw 可能含全角标点（多字节），不能按字节偏移直接切。
+fn tail_chars(raw: &str, n: usize) -> &str {
+    let byte: usize = raw.chars().take(n).map(char::len_utf8).sum();
+    raw.get(byte..).unwrap_or("")
 }
 
 pub fn split_thinking(model: &str) -> (String, Option<String>) {
@@ -70,31 +77,54 @@ pub enum Global {
     ClearEverything,
     AutoFill,
     Connect { name: Option<String>, base: Option<String>, key: Option<String>, clear: bool, use_spec: Option<String> },
+    /// 看起来是 oai 指令但参数没看懂：明确报错，不再静默吞掉。
+    Unknown(String),
 }
+
+fn is_url(t: &str) -> bool { t.starts_with("http://") || t.starts_with("https://") }
+fn is_key(t: &str) -> bool { t.len() >= 8 && t.is_ascii() && !t.contains(char::is_whitespace) && !is_url(t) }
+fn is_name(t: &str) -> bool { !t.is_empty() && t.len() <= 32 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && !is_url(t) }
 
 pub fn parse_global(raw: &str) -> Option<Global> {
     let norm = normalize(raw.trim());
-    if norm == "/#" || norm == "#" || norm == "!/#" { return Some(Global::List); }
-    if norm == "/%" || norm == "%" || norm == "!/%" { return Some(Global::ListModels); }
-    if norm == "-*" || norm == "!-*" { return Some(Global::ClearAllPublic); }
-    if norm == "-*!" || norm == "!-*!" { return Some(Global::ClearEverything); }
-    if norm.starts_with("##:") { return Some(Global::AutoFill); }
-    let compact = norm.trim_start_matches(['!', '/']).trim();
-    if compact == "oai" { return Some(Global::Help); }
-    if let Some(rest) = compact.strip_prefix("oai") {
+    // 命令前缀兼容：线上前缀是 !，历史文档/习惯用 /，这里统一剥掉开头的 ! 或 /。
+    let head = norm.trim_start_matches(['!', '/']).trim();
+    if head == "#" { return Some(Global::List); }
+    if head == "%" { return Some(Global::ListModels); }
+    if head == "-*" { return Some(Global::ClearAllPublic); }
+    if head == "-*!" { return Some(Global::ClearEverything); }
+    if head.starts_with("##:") { return Some(Global::AutoFill); }
+    if head == "oai" { return Some(Global::Help); }
+    if let Some(rest) = head.strip_prefix("oai") {
         if !rest.starts_with(char::is_whitespace) { return None; }
         let tokens: Vec<&str> = rest.split_whitespace().collect();
         if tokens.is_empty() { return Some(Global::Help); }
-        fn is_url(t: &str) -> bool { t.starts_with("http://") || t.starts_with("https://") }
-        fn is_key(t: &str) -> bool { t.len() >= 8 && t.is_ascii() && !t.contains(char::is_whitespace) && !is_url(t) }
-        fn is_name(t: &str) -> bool { !t.is_empty() && t.len() <= 32 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && !is_url(t) }
+        let first_low = tokens[0].to_ascii_lowercase();
+        if tokens.len() == 1 && matches!(first_low.as_str(), "帮助" | "help" | "?" | "用法" | "说明") {
+            return Some(Global::Help);
+        }
+        let use_word = |w: &str| matches!(w, "用" | "默认" | "换" | "use" | "default");
+        if use_word(&first_low) && tokens.len() <= 2 {
+            let spec = tokens.get(1).copied().unwrap_or("").to_string();
+            return Some(Global::Connect { name: None, base: None, key: None, clear: false, use_spec: Some(spec) });
+        }
+        // 无空格写法：oai 用deepseek/deepseek-flash、oai 换模型
+        if let Some(spec) = tokens[0].strip_prefix('用').or_else(|| tokens[0].strip_prefix('换')) {
+            if !spec.is_empty() && tokens.len() <= 2 {
+                let joined = if tokens.len() == 2 { format!("{spec} {}", tokens[1]) } else { spec.to_string() };
+                return Some(Global::Connect { name: None, base: None, key: None, clear: false, use_spec: Some(joined) });
+            }
+        }
+        let clear_word = |w: &str| matches!(w, "清除" | "删除" | "移除" | "取消" | "clear" | "remove" | "-");
+        if tokens.len() == 2 {
+            if is_name(tokens[0]) && clear_word(&tokens[1].to_ascii_lowercase()) {
+                return Some(Global::Connect { name: Some(tokens[0].to_ascii_lowercase()), base: None, key: None, clear: true, use_spec: None });
+            }
+            if clear_word(&tokens[0].to_ascii_lowercase()) && is_name(tokens[1]) {
+                return Some(Global::Connect { name: Some(tokens[1].to_ascii_lowercase()), base: None, key: None, clear: true, use_spec: None });
+            }
+        }
         match tokens.as_slice() {
-            [word, spec @ ..] if ["用", "默认", "换", "use"].contains(&word.to_ascii_lowercase().as_str()) && spec.len() <= 1 => {
-                return Some(Global::Connect { name: None, base: None, key: None, clear: false, use_spec: Some(spec.first().map(|s| s.to_string()).unwrap_or_default()) });
-            }
-            [name, word] if is_name(name) && ["清除", "删除", "clear", "-"].contains(word) => {
-                return Some(Global::Connect { name: Some(name.to_ascii_lowercase()), base: None, key: None, clear: true, use_spec: None });
-            }
             [a, b] if is_url(a) && is_key(b) => {
                 return Some(Global::Connect { name: None, base: Some((*a).into()), key: Some((*b).into()), clear: false, use_spec: None });
             }
@@ -112,23 +142,25 @@ pub fn parse_global(raw: &str) -> Option<Global> {
             }
             _ => {}
         }
+        return Some(Global::Unknown(tokens.join(" ")));
     }
     None
 }
 
 pub fn parse_create(raw: &str) -> Option<(String, String, String, String)> {
     let norm = normalize(raw.trim());
+    let norm = norm.trim();
+    let norm = norm.trim_start_matches(['!', '/']).trim_start();
     if !norm.starts_with("##") { return None; }
-    let raw_trim = raw.trim();
-    let start = raw_trim.find("##").map(|i| i + 2)?;
-    let after = &raw_trim[start..];
+    let after = &norm[2..];
     let name_end = after.find(|c: char| c.is_whitespace() || c == '(' || c == '（').unwrap_or(after.len());
     let name = after[..name_end].trim();
     if !valid_agent_name(name) { return None; }
     let rest = after[name_end..].trim_start();
-    let (desc, after_desc) = if rest.starts_with('(') || rest.starts_with('（') {
-        if let Some(pos) = rest.find(')').or_else(|| rest.find('）')) {
-            (rest[1..pos].to_string(), &rest[pos + 1..])
+    let (desc, after_desc) = if let Some(rest_stripped) = rest.strip_prefix('(').or_else(|| rest.strip_prefix('（')) {
+        if let Some(pos) = rest_stripped.find(')').or_else(|| rest_stripped.find('）')) {
+            let close_len = rest_stripped[pos..].chars().next().map(char::len_utf8).unwrap_or(1);
+            (rest_stripped[..pos].to_string(), &rest_stripped[pos + close_len..])
         } else {
             (String::new(), rest)
         }
@@ -147,8 +179,9 @@ pub fn parse_create(raw: &str) -> Option<(String, String, String, String)> {
 
 pub fn parse_delete(raw: &str, agents: &[String]) -> Option<String> {
     let norm = normalize(raw.trim());
-    if !norm.starts_with("-#") { return None; }
-    let name = norm[2..].trim();
+    let head = norm.trim_start_matches(['!', '/']);
+    if !head.starts_with("-#") { return None; }
+    let name = head[2..].trim();
     agents.iter().find(|a| a.eq_ignore_ascii_case(name)).cloned()
 }
 
@@ -191,22 +224,22 @@ fn parse_suffix(norm_s: &str, raw: &str, has_priv_prefix: bool) -> (Action, Stri
     let r = raw.trim();
     if s.is_empty() { return (Action::Chat, r.to_string(), vec![]); }
     if s == "!" { return (Action::Stop, String::new(), vec![]); }
-    if s.starts_with("~#") { return (Action::Copy, r.get(2..).unwrap_or("").trim().to_string(), vec![]); }
-    if s.starts_with("~=") { return (Action::Rename, r.get(2..).unwrap_or("").trim().to_string(), vec![]); }
-    if s.starts_with('~') { return (Action::Regenerate, r.get(1..).unwrap_or("").trim().to_string(), vec![]); }
-    if s.starts_with(':') && !s.starts_with(":/") { return (Action::SetDesc, r.get(1..).unwrap_or("").trim().to_string(), vec![]); }
+    if s.starts_with("~#") { return (Action::Copy, tail_chars(r, 2).trim().to_string(), vec![]); }
+    if s.starts_with("~=") { return (Action::Rename, tail_chars(r, 2).trim().to_string(), vec![]); }
+    if s.starts_with('~') { return (Action::Regenerate, tail_chars(r, 1).trim().to_string(), vec![]); }
+    if s.starts_with(':') && !s.starts_with(":/") { return (Action::SetDesc, tail_chars(r, 1).trim().to_string(), vec![]); }
     if s.starts_with('%') {
-        let arg = r.get(1..).unwrap_or("").trim();
+        let arg = tail_chars(r, 1).trim();
         if let Some(rest) = thinking_command(arg) { return (Action::SetThinking, rest.to_string(), vec![]); }
         let arg = if let Some(rest) = arg.strip_prefix("模型") { rest.trim() } else { arg };
         let arg = if arg.len() >= 5 && arg.as_bytes()[..5].eq_ignore_ascii_case(b"model") { arg[5..].trim() } else { arg };
         return (Action::SetModel, arg.to_string(), vec![]);
     }
-    if s.starts_with('?') { return (Action::SetTools, r.get(1..).unwrap_or("").trim().to_string(), vec![]); }
+    if s.starts_with('?') { return (Action::SetTools, tail_chars(r, 1).trim().to_string(), vec![]); }
     if s == "/$" { return (Action::ViewPrompt, String::new(), vec![]); }
-    if s.starts_with('$') { return (Action::SetPrompt, r.get(1..).unwrap_or("").trim().to_string(), vec![]); }
+    if s.starts_with('$') { return (Action::SetPrompt, tail_chars(r, 1).trim().to_string(), vec![]); }
     let (has_local_priv, clean, clean_raw) = if let Some(stripped) = s.strip_prefix('&') {
-        (true, stripped, r.strip_prefix('&').unwrap_or("").trim())
+        (true, stripped, tail_chars(r, 1).trim())
     } else { (false, s, r) };
     let private = has_priv_prefix || has_local_priv;
     if clean == "/*" { return (Action::ViewAll(private), String::new(), vec![]); }
@@ -243,6 +276,8 @@ pub fn parse_agent_cmd(raw: &str, agents: &[String]) -> Option<RoomCmd> {
             '&' => private_reply = true,
             '"' => text_mode = true,
             '~' => temp_mode = true,
+            // 允许在房间名前带命令前缀（!房间 内容 / /房间 内容），不影响房间名匹配
+            '!' | '/' => {}
             _ => break,
         }
         idx += 1;
@@ -280,3 +315,50 @@ pub fn format_history(history: &[super::state::ChatMessage], start: usize) -> St
 
 #[allow(dead_code)]
 fn _unused(_: Option<Value>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn global_commands_accept_online_prefix_and_legacy_slash() {
+        assert_eq!(parse_global("oai"), Some(Global::Help));
+        assert_eq!(parse_global("!oai"), Some(Global::Help));
+        assert_eq!(parse_global("oai 帮助"), Some(Global::Help));
+        assert_eq!(parse_global("!oai help"), Some(Global::Help));
+        assert_eq!(parse_global("！oai　用　默认"), Some(Global::Connect { name: None, base: None, key: None, clear: false, use_spec: Some("默认".into()) }));
+        assert_eq!(parse_global("!#"), Some(Global::List));
+        assert_eq!(parse_global("/#"), Some(Global::List));
+        assert_eq!(parse_global("＃"), Some(Global::List));
+        assert_eq!(parse_global("!%"), Some(Global::ListModels));
+        assert_eq!(parse_global("/%"), Some(Global::ListModels));
+        assert_eq!(parse_global("!-*"), Some(Global::ClearAllPublic));
+        assert_eq!(parse_global("!-*!"), Some(Global::ClearEverything));
+        assert_eq!(parse_global("oai 用mock/mock-chat"), Some(Global::Connect { name: None, base: None, key: None, clear: false, use_spec: Some("mock/mock-chat".into()) }));
+        assert_eq!(parse_global("oai 清除 mock"), Some(Global::Connect { name: Some("mock".into()), base: None, key: None, clear: true, use_spec: None }));
+        assert!(matches!(parse_global("oai 乱七八糟"), Some(Global::Unknown(_))));
+        assert_eq!(parse_global("oai是什么"), None);
+    }
+
+    #[test]
+    fn create_accepts_fullwidth_parens_and_prefix_without_panicking() {
+        let (name, desc, model, prompt) = parse_create("!##测试（描述） 默认 你好").unwrap();
+        assert_eq!((name.as_str(), desc.as_str(), model.as_str(), prompt.as_str()), ("测试", "描述", "默认", "你好"));
+        let (name, desc, model, _) = parse_create("##房间 (中文描述) mock/mock-chat 提示词").unwrap();
+        assert_eq!((name.as_str(), desc.as_str(), model.as_str()), ("房间", "中文描述", "mock/mock-chat"));
+    }
+
+    #[test]
+    fn room_commands_accept_prefix_and_fullwidth_suffix() {
+        let agents = vec!["测试".to_string(), "管家大人".to_string()];
+        let cmd = parse_agent_cmd("!测试 你好", &agents).unwrap();
+        assert_eq!((cmd.agent.as_str(), cmd.action, cmd.args.as_str()), ("测试", Action::Chat, "你好"));
+        let cmd = parse_agent_cmd("管家大人％思考 高", &agents).unwrap();
+        assert_eq!((cmd.agent.as_str(), cmd.action.clone(), cmd.args.as_str()), ("管家大人", Action::SetThinking, "高"));
+        let cmd = parse_agent_cmd("测试：描述", &agents).unwrap();
+        assert_eq!((cmd.action, cmd.args.as_str()), (Action::SetDesc, "描述"));
+        let cmd = parse_agent_cmd("测试!", &agents).unwrap();
+        assert_eq!(cmd.action, Action::Stop);
+        assert_eq!(parse_delete("!-#测试", &agents), Some("测试".to_string()));
+    }
+}

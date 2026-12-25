@@ -23,7 +23,22 @@ mod state;
 
 async fn reply(ctx: &PluginContext, event: &EventEnvelope, text: &str) {
     let quote = if event.message_id.is_empty() { None } else { Some(event.message_id.clone()) };
-    let _ = ctx.call_timeout("send_message", json!({ "text": text, "reply_to": quote }), 25_000).await;
+    if let Err(error) = ctx.call_timeout("send_message", json!({ "text": text, "reply_to": quote }), 25_000).await {
+        ctx.log("warn", &format!("oai reply failed: {error}"));
+    }
+}
+
+/// 号主在 QQ 客户端亲手发的消息也会带 self_id 当 user_id（satori_qq manual_self / qq-client:），
+/// 这不是机器人代发的回声，指令必须照常处理。
+fn is_manual_self(event: &EventEnvelope) -> bool {
+    event.payload.pointer("/satori_qq/manual_self").and_then(Value::as_bool).unwrap_or(false)
+        || event.payload.pointer("/user/id").and_then(Value::as_str).is_some_and(|s| s.starts_with("qq-client:"))
+}
+
+fn command_prefix(ctx: &PluginContext) -> String {
+    ctx.instance_info().get("prefixes").and_then(Value::as_array)
+        .and_then(|items| items.iter().filter_map(Value::as_str).find(|s| !s.is_empty()))
+        .unwrap_or("/").to_string()
 }
 
 fn all_models(cfg: &OaiCfg, stored: &StoredConfig) -> Vec<String> {
@@ -54,14 +69,15 @@ async fn handle_help(ctx: &PluginContext, event: &EventEnvelope) {
         let default = state::effective_default_model(&cfg, &stored);
         (stored, default)
     };
+    let p = command_prefix(ctx);
     let mut lines = vec![
         "知微 AI 房间".to_string(),
         format!("默认模型：{default_model}"),
-        format!("房间 {} 间；模型列表 /%；房间列表 /#", stored.agents.len()),
-        "房间对话：<房间名> <内容>；<房间名>~ 重生；<房间名>%模型 换模型；<房间名>%思考 <off|low|medium|high|max>；<房间名>? [off|web|full]；<房间名>$ [提示词]；<房间名>/* 看历史；<房间名>_* 导出历史；<房间名>-* 清空历史".into(),
+        format!("房间 {} 间；房间列表 {p}#；模型列表 {p}%（也兼容 # / % / /# / /%）", stored.agents.len()),
+        format!("房间对话：<房间名> <内容>（也可 {p}房间名 <内容>）；<房间名>~ 重生；<房间名>%模型 换模型；<房间名>%思考 <off|low|medium|high|max>；<房间名>? [off|web|full]；<房间名>$ [提示词]；<房间名>/* 看历史；<房间名>_* 导出历史；<房间名>-* 清空历史"),
         "建房：##名称 (描述) [模型] [提示词]；删房：-#名称".into(),
-        "接入：oai <地址> <密钥>（默认接口）；oai <供应商> <密钥>；oai <供应商> <地址> <密钥>；oai <供应商> 清除；oai 用 <模型>".into(),
-        "清空：-* 清空公共历史；-*! 清空全部历史".into(),
+        format!("接入：{p}oai <地址> <密钥>（默认接口）；{p}oai <供应商> <密钥>；{p}oai <供应商> <地址> <密钥>；{p}oai <供应商> 清除；{p}oai 用 <模型>"),
+        format!("清空：{p}-* 清空公共历史；{p}-*! 清空全部历史"),
         "说明：工具档位 off 无工具，web 可联网搜索与读取网页（模型自动调用），full 同含联网，配置了 admins 的号主还能让模型读写房间工作区文件（list_dir/read_file/write_file，data/oai/workspace）并在 proot 沙箱执行终端命令（run_terminal）；图片会被视觉模型直接查看，发语音自动转写，长回复与图片/音乐/视频生成按配置出成品。".into(),
     ];
     if !cfg.providers.is_empty() {
@@ -80,7 +96,8 @@ async fn handle_list(ctx: &PluginContext, event: &EventEnvelope) {
         let cfg = OaiCfg::from_value(&ctx.config());
         let stored = { let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) };
         if stored.agents.is_empty() {
-            reply(ctx, event, "还没有房间。发 ##名称 (描述) 模型 提示词 建一间，或看 oai 帮助。").await;
+            let p = command_prefix(ctx);
+            reply(ctx, event, &format!("还没有房间。发 ##名称 (描述) 模型 提示词 建一间，或发 {p}oai 看帮助。")).await;
             return;
         }
         let default = state::effective_default_model(&cfg, &stored);
@@ -113,7 +130,8 @@ async fn handle_models(ctx: &PluginContext, event: &EventEnvelope) {
         }
     }
     if targets.is_empty() {
-        reply(ctx, event, "还没有配模型接口。发 oai <地址> <密钥> 或 oai deepseek <密钥> 接上，再发 /%。").await;
+        let p = command_prefix(ctx);
+        reply(ctx, event, &format!("还没有配模型接口。发 {p}oai <地址> <密钥> 或 {p}oai deepseek <密钥> 接上，再发 {p}%。")).await;
         return;
     }
     let mut lines = Vec::new();
@@ -672,7 +690,10 @@ async fn submit_chat(ctx: &PluginContext, event: &EventEnvelope, cfg: &OaiCfg, a
     match ctx.submit_job("chat", payload, opts).await {
         Ok(value) => {
             let job_id = value.get("job_id").and_then(Value::as_str).unwrap_or("").to_string();
-            if job_id.is_empty() { return; }
+            if job_id.is_empty() {
+                reply(ctx, event, "❌ 任务提交失败：宿主未返回任务编号。").await;
+                return;
+            }
             if temp_mode { return; }
             let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
             let mut current = state::load(ctx);
@@ -1390,7 +1411,7 @@ impl Plugin for Oai {
             return EventResult::default();
         }
         if event.topic != "message.created" { return EventResult::default(); }
-        if !event.self_id.is_empty() && event.user_id == event.self_id { return EventResult::default(); }
+        if !event.self_id.is_empty() && event.user_id == event.self_id && !is_manual_self(&event) { return EventResult::default(); }
         let cfg = OaiCfg::from_value(&ctx.config());
         if !cfg.enabled { return EventResult::default(); }
         // 有了群消息就确保有一条低频扫表情的定时任务（用于补全控制台上传或旧库里的自动标签）。
@@ -1459,6 +1480,11 @@ impl Plugin for Oai {
                 Global::Connect { name, base, key, clear, use_spec } => {
                     handle_connect(ctx, &event, name, base, key, clear, use_spec).await;
                 }
+                Global::Unknown(input) => {
+                    let p = command_prefix(ctx);
+                    let shown: String = input.chars().take(80).collect();
+                    reply(ctx, &event, &format!("没看懂 oai 指令「{shown}」。发 {p}oai 看用法，例如 {p}oai deepseek <密钥> 或 {p}oai 用 <供应商/模型>。")).await;
+                }
             }
             return EventResult { action: EventAction::Consume, rewrite_text: None };
         }
@@ -1490,6 +1516,21 @@ impl Plugin for Oai {
         }
         if let Some(cmd) = parser::parse_agent_cmd(&raw, &agents) {
             handle_room(ctx, &event, cmd).await;
+            return EventResult { action: EventAction::Consume, rewrite_text: None };
+        }
+        let norm_raw = parser::normalize(&raw);
+        let head = norm_raw.trim_start_matches(['!', '/']).trim_start();
+        let p = command_prefix(ctx);
+        if let Some(after) = head.strip_prefix("##") {
+            let markdown_heading = after.starts_with(char::is_whitespace);
+            if markdown_heading { return EventResult::default(); }
+            reply(ctx, &event, &format!("建房格式：##名称 (描述) [模型] [提示词]（房间名 1-7 字，不含空格和符号，括号可省略）；发 {p}oai 看完整帮助。")).await;
+            return EventResult { action: EventAction::Consume, rewrite_text: None };
+        }
+        if let Some(name) = head.strip_prefix("-#") {
+            let name = name.trim();
+            let text = if name.is_empty() { format!("删房格式：-#房间名；发 {p}# 查看房间列表。") } else { format!("没有找到房间「{name}」。发 {p}# 查看已有房间，或 ##{name} (描述) 新建。") };
+            reply(ctx, &event, &text).await;
             return EventResult { action: EventAction::Consume, rewrite_text: None };
         }
         EventResult::default()

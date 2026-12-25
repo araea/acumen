@@ -164,6 +164,8 @@ retention_minutes = 120
         host_p = start([HOST_BIN, "serve", "--root", root], env=host_env, log=WORK / "host.log")
 
         def wait_boot():
+            if not (root / "state/console-token").exists():
+                return False
             for mp in (qport, wport):
                 code, st = http_json(f"http://127.0.0.1:{mp}/mock/state")
                 if code != 200 or st.get("identified", 0) < 1:

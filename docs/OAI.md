@@ -1,5 +1,13 @@
 # OAI 房间、收件箱与 AI 能力
 
+## 1.9.0（发布 3.14.1，插件热更新）：号主手发指令无响应修复与指令兼容
+
+- **根因**：satori-qq 把号主在 QQ 客户端亲手发的消息标为 `satori_qq.manual_self`，user_id 解析为机器人 self_id；宿主按 manual_self 放行后，oai 仍用 `user_id == self_id` 判断并直接丢弃，所有这些指令（`oai`、`!oai`、`!#`、`/#`、房间名开头对话等）都静默无回应。现在只忽略真正的机器人自发回声，manual_self 正常处理。
+- **指令兼容**：全局指令统一剥离开头的 `!` 或 `/`，支持线上前缀 `!#`、`!%`、`!-*`、`!-*!`，也兼容旧 `#`、`%`、`/#`、`/%`；房间对话/删房支持 `!房间名`、`!-#房间名`；`oai 帮助/help/?` 与 `oai 用模型`（无空格）、`oai 清除 供应商` 可用。
+- **回复可控**：帮助与报错按实例实际的 `command_prefix` 动态展示；`oai 未知参数`、建房格式错误、删除不存在的房间都会给出明确引导而不是沉默；回复发送失败写入插件告警日志。
+- **健壮性**：修复 `##名称（描述）` 全角括号在字节切片上 panic；全角标点/空格统一归一；房间命令后缀（`%思考`、`：描述` 等）按字符边界切片，不再被全角符号截断。
+- **验证**：`cargo test --locked -p acumen-oai` 8/8；`tests/plugins.py` 303/303（含 manual_self、前缀、全角括号与错误提示回归）；全量 `scripts/run_suite.py --jobs 3` 37/37；生产热替换 1.8.1→1.9.0（宿主 PID 不变），双 Satori 在线、worker_errors=[]、doctor/config validate ok、回执 failed 0/unresolved 0、TUF v26 线上哈希一致。详见 `docs/release-3.14.1.json`、`docs/production-3.14.1.json`。
+
 ## 3.11.0（oai 1.8.0）：长期历史全文检索工具
 
 - 智能体工具链新增 `history_search`：`query`（必填）+ `user_id` / `kind`（text/image/voice/video/reply/mention）/ `since`/`until`（北京时间字符串）/ `hours` / `limit`；调用宿主 `history_search` 服务，返回当时上下文编号（message_id 可继续用 satori_read）、发送者、时间与命中片段。全量档房间智能体与 ambient 工具循环均可用，工具本身不额外消耗外部模型调用。

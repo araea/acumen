@@ -1,0 +1,74 @@
+{
+  "version": "3.14.1",
+  "kind": "plugin-oai",
+  "recorded_at": 1798158967,
+  "host": "3.14.0",
+  "console": "3.14.0",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins": {
+    "oai": "1.9.0",
+    "oai_version_epoch": 1,
+    "others": "unchanged from 3.14.0"
+  },
+  "issue": "Owner manual_self messages (user_id resolves to self_id) were discarded by oai as bot echoes, so oai / !oai / !# / /# / room commands produced no reply.",
+  "changes": [
+    "crates/plugins/oai/src/main.rs: allow manual_self events through self filter; log reply send failures; dynamic help prefix from instance_info; unknown oai args, malformed room creation and missing room deletion reply with guidance.",
+    "crates/plugins/oai/src/parser.rs: prefix-agnostic global commands (!# !% !-* !-*! and #/%/#/%), !room and !-#room forms, oai help aliases, oai use-model without space, clear provider either order; safe char-boundary slicing for fullwidth punctuation; fix fullwidth-parenthesis panic in parse_create; add unit tests.",
+    "crates/plugins/oai/manifest.json + Cargo.toml: oai 1.9.0, refreshed help and release notes; tests/config_truth.py, tests/plugins.py and tests/delivery_and_recall.py regression updates.",
+    "docs/OAI.md, docs/RELEASE.md, CHANGELOG.md updated."
+  ],
+  "tests": {
+    "cargo_oai_unit": "8 passed (cargo test --locked --offline -p acumen-oai)",
+    "plugins": "303/303 passed",
+    "run_suite": {
+      "passed": 37,
+      "total": 37,
+      "wall_seconds": 425.75,
+      "cpu_seconds": 1215.3,
+      "evidence": "docs/test-suite-results.json"
+    },
+    "delivery_and_recall_boot_wait": "hardened to wait console-token with satori identified",
+    "cargo_workspace": "passed (cargo test --locked --offline --workspace)"
+  },
+  "artifacts": {
+    "oai-1.9.0-e1-android-aarch64-termux.apkg": {
+      "size": 8247383,
+      "sha256": "bfe1aa9a71da19a22dfb674f6515f24aaf4507cf5ccadba0ad73c86e8a8b3385"
+    },
+    "notes.md": {
+      "sha256": "92d89f553e18111b27c5b06dc0e6f8f9f87bdf64020d8eb88334b4ec07672919"
+    },
+    "SHA256SUMS-3.14.1.txt": {
+      "sha256": "951b75e77f180519c349affa2a66e9bf57ab443e950f7085b140409dc625bd09"
+    }
+  },
+  "tuf": {
+    "base_version": 25,
+    "targets_version": 26,
+    "snapshot_version": 26,
+    "timestamp_version": 26,
+    "history_targets": 352,
+    "new_targets": [
+      "oai-1.9.0-e1-android-aarch64-termux.apkg"
+    ],
+    "uploaded_files": 4,
+    "base_skipped_identical": 159,
+    "online_metadata_sha256_match": true,
+    "local_metadata_sha256": {
+      "metadata/26.targets.json": "d172eae0649161408afb77844f4771d6922a84881631ef7a93df86acc82b81f9",
+      "metadata/26.snapshot.json": "3adf34ac273760643ab2cdfc615fa697fbaba7a310ba684abbff7d94f92a03c3",
+      "metadata/timestamp.json": "cd70313f5e90471cac45897b4dbfe5876ed1313a0711eae6a7694281ce083799"
+    },
+    "target_download_sha256_verified": true
+  },
+  "github_release": {
+    "tag": "v3.14.1",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.14.1",
+    "assets": [
+      "oai-1.9.0-e1-android-aarch64-termux.apkg",
+      "notes.md",
+      "SHA256SUMS-3.14.1.txt"
+    ]
+  }
+}

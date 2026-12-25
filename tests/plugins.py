@@ -1351,6 +1351,36 @@ def main():
         base.send_event(mock_port, "g-oai", "oai 用 默认", user="u1", message_id="oai-use-2")
         base.ok("oai.use_default_model", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("默认模型已切换为：mock/mock-chat" in t for t in ts))))
 
+        def manual_self_event(channel, text, mid):
+            code, data = base.http_json(f"http://127.0.0.1:{mock_port}/mock/event", {
+                "group_id": channel, "channel_id": channel, "user_id": "bot-1",
+                "manual_self": True, "text": text, "message_id": mid,
+            })
+            if code != 200:
+                raise AssertionError(f"manual_self event failed: {code} {data}")
+            return data
+
+        manual_self_event("g-oai-self", "oai", "oai-ms-help")
+        base.ok("oai.manual_self_help", bool(wait_outbox(mock_port, "g-oai-self", lambda ts: any("知微 AI 房间" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-self"))
+        manual_self_event("g-oai-self", "!#", "oai-ms-list")
+        base.ok("oai.manual_self_prefix_list", bool(wait_outbox(mock_port, "g-oai-self", lambda ts: any("房间列表（默认模型" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-self"))
+        manual_self_event("g-oai-self-models", "!%", "oai-ms-models")
+        base.ok("oai.manual_self_prefix_models", bool(wait_outbox(mock_port, "g-oai-self-models", lambda ts: any("模型列表" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-self-models"))
+        manual_self_event("g-oai-self", "oai 用mock/mock-reasoner", "oai-ms-use")
+        base.ok("oai.manual_self_use_no_space", bool(wait_outbox(mock_port, "g-oai-self", lambda ts: any("默认模型已切换为：mock/mock-reasoner" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-self"))
+        manual_self_event("g-oai-self", "oai 用 默认", "oai-ms-use-reset")
+        base.ok("oai.manual_self_use_reset", bool(wait_outbox(mock_port, "g-oai-self", lambda ts: any("默认模型已切换为：mock/mock-chat" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-self"))
+        manual_self_event("g-oai-self-bad", "oai 胡言乱语", "oai-ms-unknown")
+        base.ok("oai.unknown_input_guides", bool(wait_outbox(mock_port, "g-oai-self-bad", lambda ts: any("没看懂 oai 指令" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-self-bad"))
+        base.send_event(mock_port, "g-oai-cmd", "##前缀（全角描述） 默认 提示", user="u1", message_id="oai-prefix-create")
+        base.ok("oai.create_fullwidth_parens_prefix", bool(wait_outbox(mock_port, "g-oai-cmd", lambda ts: any("已创建房间 前缀" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-cmd"))
+        base.send_event(mock_port, "g-oai-cmd", "!前缀 你好", user="u1", message_id="oai-prefix-chat")
+        base.ok("oai.prefixed_room_chat", bool(wait_outbox(mock_port, "g-oai-cmd", lambda ts: any("回答：你好" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-cmd"))
+        base.send_event(mock_port, "g-oai-cmd", "-#不存在房", user="u1", message_id="oai-prefix-missing")
+        base.ok("oai.delete_missing_guides", bool(wait_outbox(mock_port, "g-oai-cmd", lambda ts: any("没有找到房间「不存在房」" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-cmd"))
+        base.send_event(mock_port, "g-oai-cmd", "!-#前缀", user="u1", message_id="oai-prefix-delete")
+        base.ok("oai.prefixed_delete_room", bool(wait_outbox(mock_port, "g-oai-cmd", lambda ts: any("已删除房间 前缀" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-cmd"))
+
         cfg_plugin("ambient", {
             "enabled": True, "groups": ["g-amb"], "private": False, "private_users": [], "talk": "normal",
             "gate_model": "mock/mock-chat", "gate_fast": True, "reply_model": "mock/mock-chat",

@@ -1,0 +1,47 @@
+{
+  "version": "3.14.1",
+  "plugin": "oai 1.9.0",
+  "recorded_at": 1798158967,
+  "host": "3.14.0",
+  "console": "3.14.0",
+  "host_pid": 17803,
+  "upgraded_from_oai": "1.8.1",
+  "generation": 216,
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-oai-1.9.0-20261225-083458",
+  "install": "acumen install dist/build-oai-1.9.0/packages/oai.apkg --root ~/dev/acumen3 (hot swap worker, host PID unchanged)",
+  "hot_swap_log": [
+    "started worker 28 pid=22715 version=1.9.0 generation=28 reason=reload",
+    "swapped 1.8.1 -> 1.9.0 (worker 28)"
+  ],
+  "binary_sha256": "c050f2fd75ae3056c424695bc5bf8043f42ff2bf653e6927d83a6681a24959b5",
+  "binary_matches_release": true,
+  "satori": [
+    {
+      "login": "red:3373167460",
+      "online": true,
+      "events_live": true
+    },
+    {
+      "login": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true
+    }
+  ],
+  "worker_errors": [],
+  "doctor": "ok",
+  "config_validate": "ok",
+  "receipts": {
+    "failed": 0,
+    "failed_dismissed": 25,
+    "unresolved": 0
+  },
+  "update": {
+    "auto": true,
+    "channel": "stable",
+    "targets_version": 26,
+    "snapshot_version": 26,
+    "timestamp_version": 26
+  },
+  "recent_warn_error_logs": 0,
+  "note": "No live group test message was sent to production; functional proof is isolated test suite (manual_self + prefix cases) and production hot-swap/health verification."
+}

@@ -1,6 +1,15 @@
-# 发布与 TUF 分发（3.14.0）
+# 发布与 TUF 分发（3.14.1）
 
 唯一必保平台 **Android Termux**（`android/aarch64/termux`），桌面按需本机编译，不设云端 CI。
+
+## 3.14.1（2026-12-25，仅 oai 1.9.0 插件热更新）
+
+- 版本：oai 1.9.0（epoch 1）；宿主/控制台保持 3.14.0，proto 3.7.0、sdk 3.8.0，其余 27 个插件包不变。修复号主 manual_self 消息被当机器人回声丢弃导致 oai 指令无响应；全局指令兼容线上 `!` 前缀并容忍全角符号/错误参数。
+- 构建：`cargo build --locked --offline --release -p acumen-oai`；`python3 scripts/build_matrix.py --profile release --no-build --only oai --out dist/build-oai-1.9.0 --version 3.14.0` → `oai.apkg` 8,247,383 B（sha256 bfe1aa9a…）。
+- TUF v26：以本地与线上一致的 v25 `dist/publish-3.14.0/repo` 为基线复制到 `dist/publish-oai-1.9.0/repo`，`acumen repo publish` 仅加入 `oai-1.9.0-e1-android-aarch64-termux.apkg`（352 历史目标）；`publish_repo.py bot … --skip-identical dist/publish-3.14.0/repo --allow-missing-targets` 上传 4 文件（目标包 + 26.targets/26.snapshot/timestamp）、跳过 159 相同基线；线上 metadata 与目标包哈希已核对一致。
+- 生产（`~/dev/acumen3`）：备份 `~/dev/backups/acumen3-pre-oai-1.9.0-20261225-083458` 后直接 `acumen install dist/build-oai-1.9.0/packages/oai.apkg --root ~/dev/acumen3` 热替换 worker（宿主 PID 17803 不变，1.8.1→1.9.0，generation 216）；doctor/config validate ok、双 Satori online+events_live、worker_errors=[]、回执 failed 0/unresolved 0、update check v26。
+- 回退：`acumen rollback oai --root ~/dev/acumen3` 或恢复备份目录内 oai/state/packages。
+- GitHub Release v3.14.1：`oai-1.9.0-e1-android-aarch64-termux.apkg`、`notes.md`、`SHA256SUMS-3.14.1.txt`。
 
 ## 3.14.0（2026-12-25，功能库重做与玻璃 Dock 横滑切换）
 
