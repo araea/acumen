@@ -443,8 +443,17 @@ def run_all_checks(h, site, qq_port, wx_port, root):
     for bad in ("Acumen 2.0", "2.0 迁移包", "兼容 1.x", "1.x 全量键"):
         assert bad not in mtext, f"legacy wording left in manifest: {bad}"
     ok("g.no_legacy_wording", True)
-    audit = json.loads((PREFIX / "tmp/schema_audit.json").read_text(encoding="utf-8"))
-    old_dead = {x["key"] for x in audit if x.get("plugin") == "ai-news" and x.get("status") == "writeonly"}
+    # 2026-12-23 首轮 schema 审计确认的历史 writeonly 键集（内联常量，不再依赖易失的 $PREFIX/tmp/schema_audit.json）
+    old_dead = {
+        "resets_enabled", "min_items", "request_timeout_seconds", "summary_max_chars", "show_reason", "show_original_link",
+        "daily_max_blocks", "period_max_items", "image_enabled", "image_max_items", "forward_threshold_chars",
+        "forward_node_chars", "image_scale", "send_interval_seconds", "send_interval_max_seconds",
+        "leaderboard_max_items", "leaderboard_cache_minutes", "realtime_mode", "realtime_interval_seconds",
+        "realtime_max_age_minutes", "realtime_max_items", "realtime_max_per_hour", "realtime_quiet_start",
+        "realtime_quiet_end", "realtime_muted_groups", "realtime_muted_private_users", "reset_check_minutes",
+        "brief_enabled", "brief_times", "daily_enabled", "daily_time", "weekly_enabled", "weekly_time",
+        "monthly_enabled", "monthly_time", "hot_topics_enabled", "hot_topics_time", "group_preferences",
+    }
     removed_aliases = {"image_enabled", "image_max_items", "image_scale", "realtime_mode", "realtime_interval_seconds", "realtime_quiet_start", "realtime_quiet_end"}
     mkeys = {f["key"] for f in mf["config"]}
     ok("g.duplicate_keys_removed", removed_aliases.isdisjoint(mkeys) and len(mf["config"]) == len(mkeys), sorted(removed_aliases & mkeys))
