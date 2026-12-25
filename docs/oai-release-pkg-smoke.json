@@ -1,0 +1,31 @@
+{
+  "install_version": "1.10.0",
+  "checks": {
+    "help_card": true,
+    "cache_hit_fast": true,
+    "rooms_card": true,
+    "rooms_card_nonempty": true,
+    "models_card": true
+  },
+  "help_png_dims": [
+    960,
+    2232
+  ],
+  "cache_hit_seconds": 0.0567,
+  "cache_miss_seconds": 1.509,
+  "screenshots": [
+    "chat-dark.png",
+    "chat-light.png",
+    "error-dark.png",
+    "error-light.png",
+    "help-dark.png",
+    "help-light.png",
+    "history-dark.png",
+    "history-light.png",
+    "models-dark.png",
+    "models-light.png",
+    "rooms-dark.png",
+    "rooms-light.png"
+  ],
+  "ok": true
+}

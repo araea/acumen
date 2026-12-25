@@ -1,0 +1,60 @@
+{
+  "recorded_at": 1798185096,
+  "root": "/data/data/com.termux/files/home/dev/acumen3",
+  "backup_dir": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-oai-1.10.0-20261225-154800",
+  "host_version": "3.14.0",
+  "host_pid": 23236,
+  "host_pid_unchanged": true,
+  "console_version": "3.14.3",
+  "packages_total": 28,
+  "oai_package_version": [
+    "1.10.0"
+  ],
+  "oai_worker": [
+    {
+      "version": "1.10.0",
+      "alive": true,
+      "generation": 22,
+      "start_reason": "reload",
+      "pid": 13879,
+      "calls": 85,
+      "inflight": 0
+    }
+  ],
+  "satori_connections": [
+    {
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true
+    },
+    {
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true
+    }
+  ],
+  "worker_errors": [],
+  "doctor_ok": true,
+  "config_validate": "ok：宿主设置与 28 个插件功能配置校验通过",
+  "update_check": {
+    "history_count": 353,
+    "oai_pending_updates": 0,
+    "console_remote": "3.14.3",
+    "core_remote": "3.14.0"
+  },
+  "receipts": {
+    "failed_total": 4,
+    "failed_dismissed": 25,
+    "unresolved": 0,
+    "new_failed_since_oai_install": 0,
+    "note": "failed_total=4 均为安装前 video_parse 历史回执（未向真实群发送测试消息）"
+  },
+  "real_group_test_messages_sent": false,
+  "prod_readonly_ui_probe": {
+    "file": "docs/prod-ui-results-3.14.2.json",
+    "ok": true,
+    "count": 21,
+    "failed": 0
+  },
+  "rollback": "acumen rollback oai --root /data/data/com.termux/files/home/dev/acumen3（或恢复备份目录中 packages/oai 与 state/packages.json）"
+}

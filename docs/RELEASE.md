@@ -1,4 +1,15 @@
-# 发布与 TUF 分发（3.14.1）
+# 发布与 TUF 分发（3.14.2）
+
+## 3.14.2（2026-12-25，仅 oai 1.10.0 插件热更新）
+
+- 版本：oai 1.10.0（epoch 1）；宿主保持 3.14.0，控制台已另行热更到 3.14.3（并行会话 `ae568fe`，tag `v3.14.3-console`），其余 27 个插件包不变；oai 功能代码提交 `b6d81e7`，最终发布代码 `015857a`（只多两个测试基建修复与 `ui_prod_check.mjs` 稳定化），tag `v3.14.2`。
+- 构建：`cargo build --locked --offline --release -p acumen-oai`（`grep -aF` 字符串探针确认新二进制非陈旧）；`python3 scripts/build_matrix.py --profile release --no-build --only oai --out dist/build-oai-1.10.0 --version 3.14.0` → `oai.apkg` 8,574,123 B（sha256 `a13a21624e962d38…`）。
+- TUF v27：以线上核对一致的 v26 `dist/publish-oai-1.9.0/repo`（`26.targets.json` sha256 `d172eae0…`）复制到 `dist/publish-oai-1.10.0/repo`，`acumen repo publish` 仅新增 oai 1.10.0（353 历史目标）；`publish_repo.py bot … --skip-identical dist/publish-oai-1.9.0/repo --allow-missing-targets` 上传 4 文件（目标包 + 27.targets/27.snapshot/timestamp），跳过 162 相同基线；线上 timestamp v27、snapshot/targets 哈希链与目标包 HTTPS 下载（8,574,123 B，sha256 一致）全部核对通过。阿里云仅承载更新分发仓库（不再挂 bot 进程），本次无需在云上启动 bot 守护。
+- 生产（`~/dev/acumen3`）：备份 `~/dev/backups/acumen3-pre-oai-1.10.0-20261225-154800` 后 `~/dev/acumen3/bin/acumen install dist/build-oai-1.10.0/packages/oai.apkg --root ~/dev/acumen3` 热替换（oai 1.9.0→1.10.0，generation 216→217，宿主 PID 23236 不变）；oai worker reload 为 1.10.0（worker generation 22，alive=true），doctor ok、config validate ok、双 Satori online+events_live、worker_errors=[]、日志尾 300 条 warn/error 0、回执 unresolved=0（failed 4 均为升级前 video_parse 历史回执）、update check 读到 353 目标（oai 无待更新）、生产只读 UI 巡检 21/21（`docs/prod-ui-results-3.14.2.json`）。未向真实群发送测试消息；正式签名包在隔离 mock 实例完成端到端卡片与缓存冒烟（`docs/oai-release-pkg-smoke.json`）。
+- 测试：oai 单测 15/15、`cargo test -j 3 --offline --locked --workspace` 全过（{tot_p} passed / {tot_i} ignored）、`tests/plugins.py` 303/303、`tests/config_truth.py` 17/17、`tests/oai_ext.py` {oe_count}/{oe_count}、全量 `scripts/run_suite.py --jobs 3` 37/37（431.61s）。顺带修复测试基建脆弱点：`tests/ai_news.py` 写死的 `2026-12-24T02:00:00Z` 在北京时间 12-25 10 点后滑出 24h 窗口改为相对当前时间；`tests/ai_news_cards.py` 不再读取易失的 `$PREFIX/tmp/schema_audit.json`（内联 38 个历史 writeonly 键常量）；`tests/ui_prod_check.mjs` 的 `dock_glass` 等指示灯过渡收敛再断言（修复 3.14.3 新几何断言在动画中途竞态失败）；`dist/release-2.1.1` 基线从 GitHub Release v2.1.1 官方包恢复。
+- GitHub Release v3.14.2：`oai-1.10.0-e1-android-aarch64-termux.apkg`、`notes.md`、`SHA256SUMS-3.14.2.txt`。证据 `docs/release-3.14.2.json`、`docs/production-3.14.2.json`、样张 `docs/screenshots/oai-cards/`。
+
+
 
 唯一必保平台 **Android Termux**（`android/aarch64/termux`），桌面按需本机编译，不设云端 CI。
 

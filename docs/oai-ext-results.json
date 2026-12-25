@@ -8,7 +8,7 @@
     {
       "name": "oai_ext.attachment_visible_in_panel",
       "ok": true,
-      "detail": "[{'mtime': 1798158634, 'name': 'sample.png', 'size': 77}, {'mtime': 1798158634, 'name': 'note.txt', 'size': 17}]"
+      "detail": "[{'mtime': 1798184522, 'name': 'sample.png', 'size': 77}, {'mtime': 1798184522, 'name': 'note.txt', 'size': 17}]"
     },
     {
       "name": "oai_ext.vision_image_block_sent",
@@ -28,12 +28,12 @@
     {
       "name": "oai_ext.long_reply_card_image",
       "ok": true,
-      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.jpg\"/>', ['<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.jpg\"/>'])"
+      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.png\"/>', ['<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.png\"/>'])"
     },
     {
       "name": "oai_ext.terminal_sandbox_runs",
       "ok": true,
-      "detail": "('TERMINAL-OK', True, ['TTS-REPLY', '<audio src=\"internal:red/bot-1/_tmp/up-1\" name=\"voice.mp3\"/>', '<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.jpg\"/>', 'TERMINAL-OK'])"
+      "detail": "('TERMINAL-OK', True, ['TTS-REPLY', '<audio src=\"internal:red/bot-1/_tmp/up-1\" name=\"voice.mp3\"/>', '<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.png\"/>', 'TERMINAL-OK'])"
     },
     {
       "name": "oai_ext.terminal_hides_host_files",
@@ -48,7 +48,7 @@
     {
       "name": "oai_ext.image_generation_sent",
       "ok": true,
-      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.jpg\"/>', [{'model': 'gpt-image-2', 'n': 1, 'prompt': '## 当前群聊 群名：测试群 ## 你在本群的身份 名片：bot-1；群头衔：（无） 画一只猫', 'response_format': 'url'}], ['<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"画图-1798158637278-0.png\"/>'])"
+      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.png\"/>', [{'model': 'gpt-image-2', 'n': 1, 'prompt': '## 当前群聊 群名：测试群 ## 你在本群的身份 名片：bot-1；群头衔：（无） 画一只猫', 'response_format': 'url'}], ['<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"画图-1798184525110-0.png\"/>'])"
     },
     {
       "name": "oai_ext.music_generation_sent",
@@ -63,7 +63,57 @@
     {
       "name": "oai_ext.midjourney_generation_sent",
       "ok": true,
-      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798158638644.png\"/>', [{'path': '/mj-relax/mj/submit/imagine', 'body': {'base64Array': [], 'botType': 'MID_JOURNEY', 'notifyHook': '', 'prompt': 'A cat in a spacesuit --ar 16:9 --v 8.2', 'state': ''}}], True, ['<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798158638644.png\"/>'])"
+      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798184526469.png\"/>', [{'path': '/mj-relax/mj/submit/imagine', 'body': {'base64Array': [], 'botType': 'MID_JOURNEY', 'notifyHook': '', 'prompt': 'A cat in a spacesuit --ar 16:9 --v 8.2', 'state': ''}}], True, ['<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798184526469.png\"/>'])"
+    },
+    {
+      "name": "oai_ext.help_notice_card_no_dup_text",
+      "ok": true,
+      "detail": "((960, 2232), ['<img src=\"internal:red/bot-1/_tmp/up-9\" name=\"知微-AI房间速查.png\"/>'])"
+    },
+    {
+      "name": "oai_ext.notice_card_cache_hit_skips_render",
+      "ok": true,
+      "detail": "{'miss_s': 1.473, 'hit_s': 0.058, 'speedup_x': 25.48, 'cache_reused': True}"
+    },
+    {
+      "name": "oai_ext.room_list_card",
+      "ok": true,
+      "detail": "['<img src=\"internal:red/bot-1/_tmp/up-10\" name=\"知微-AI房间速查.png\"/>', '<img src=\"internal:red/bot-1/_tmp/up-11\" name=\"知微-房间列表.png\"/>']"
+    },
+    {
+      "name": "oai_ext.models_list_card",
+      "ok": true,
+      "detail": "['<img src=\"internal:red/bot-1/_tmp/up-11\" name=\"知微-房间列表.png\"/>', '<img src=\"internal:red/bot-1/_tmp/up-12\" name=\"知微-可用模型.png\"/>']"
+    },
+    {
+      "name": "oai_ext.long_prompt_card",
+      "ok": true,
+      "detail": "['<img src=\"internal:red/bot-1/_tmp/up-13\" name=\"知微-长房-提示词.png\"/>']"
+    },
+    {
+      "name": "oai_ext.long_history_card",
+      "ok": true,
+      "detail": "['<img src=\"internal:red/bot-1/_tmp/up-13\" name=\"知微-长房-提示词.png\"/>', '<img src=\"internal:red/bot-1/_tmp/up-14\" name=\"知微-长房-公共历史.png\"/>']"
+    },
+    {
+      "name": "oai_ext.notice_text_fallback_when_disabled",
+      "ok": true,
+      "detail": "('知微 AI 房间\\n默认模型：local/tool-model\\n房间 7 间；房间列表 !#；模型列表 !%（也兼容 # / % / /# / /%）\\n房间对话：<房间名> <内容>（也可 !房间名 <内容>）；<房间名>~ 重生；<房间名>%模型 换模型；<房间名>%思考 <off|low|medium|high|max>；<房间名>? [off|web|full]；<房间名>$ [提示词]；<房间名>/* 看历史；<房间名>_* 导出历史；<房间名>-* 清空历史\\n建房：##名称 (描述) [模型] [提示词]；删房：-#名称\\n接入：!oai <地址> <密钥>（默认接口）；!oai <供应商> <密钥>；!oai <供应商> <地址> <密钥>；!oai <供应商> 清除；!oai 用 <模型>\\n清空：!-* 清空公共历史；!-*! 清空全部历史\\n说明：工具档位 off 无工具，web 可联网搜索与读取网页（模型自动调用），full 同含联网，配置了 admins 的号主还能让模型读写房间工作区文件（list_dir/read_file/write_file，data/oai/workspace）并在 proot 沙箱执行终端命令（run_terminal）；图片会被视觉模型直接查看，发语音自动转写，长回复与图片/音乐/视频生成按配置出成品。\\n已配置供应商："
+    },
+    {
+      "name": "oai_ext.sensitive_cards_not_persisted_and_cleaned",
+      "ok": true,
+      "detail": "{'once_left': [], 'modes': ['0o600', '0o600', '0o600']}"
+    },
+    {
+      "name": "oai_ext.unknown_key_masked_replied_text_and_recalled",
+      "ok": true,
+      "detail": "(['没看懂 oai 指令「api.openai.com ***」。发 !oai 看用法，例如 !oai deepseek <密钥> 或 !oai 用 <供应商/模型>。\\n疑似密钥参数已打码，并尝试撤回原消息。'], ['leak-key-unknown-1'])"
+    },
+    {
+      "name": "oai_ext.connect_replies_never_card_even_when_threshold_zero",
+      "ok": true,
+      "detail": "['✅ 已接上供应商 deepseek（http://127.0.0.1:34291/v1）（3 个模型）。密钥只保存在插件数据目录的 0600 config.json。\\n带密钥的那条消息已撤回。']"
     }
   ]
 }

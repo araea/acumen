@@ -1,0 +1,70 @@
+{
+  "ok": true,
+  "count": 21,
+  "failed": 0,
+  "results": {
+    "prod.home_mobile": {
+      "ok": true
+    },
+    "prod.dock_glass": {
+      "ok": true
+    },
+    "prod.icons": {
+      "ok": true
+    },
+    "prod.nav_installed": {
+      "ok": true
+    },
+    "prod.installed_layout": {
+      "ok": true
+    },
+    "prod.nav_jobs": {
+      "ok": true
+    },
+    "prod.nav_settings": {
+      "ok": true
+    },
+    "prod.nav_memory": {
+      "ok": true
+    },
+    "prod.memory_open": {
+      "ok": true
+    },
+    "prod.memory_search": {
+      "ok": true
+    },
+    "prod.memory_context": {
+      "ok": true
+    },
+    "prod.failures_explained": {
+      "ok": true
+    },
+    "prod.available_compact": {
+      "ok": true
+    },
+    "prod.filters": {
+      "ok": true
+    },
+    "prod.shortcut_help": {
+      "ok": true
+    },
+    "prod.shortcut_installed": {
+      "ok": true
+    },
+    "prod.shortcut_memory": {
+      "ok": true
+    },
+    "prod.home_desktop": {
+      "ok": true
+    },
+    "prod.theme": {
+      "ok": true
+    },
+    "prod.no_js_exceptions": {
+      "ok": true
+    },
+    "prod.read_only": {
+      "ok": true
+    }
+  }
+}

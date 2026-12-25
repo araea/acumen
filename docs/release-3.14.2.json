@@ -1,0 +1,120 @@
+{
+  "version": "3.14.2",
+  "kind": "plugin-oai",
+  "host": "3.14.0",
+  "console": "3.14.3 (parallel, independent)",
+  "oai": "1.10.0",
+  "version_epoch": 1,
+  "commits": {
+    "code": "b6d81e7",
+    "final_head_for_tag": "015857a51c6473aaa2bbe048a54b780a301054d2"
+  },
+  "changes": [
+    "oai 提示面板与长提示全面卡片图化：oai 帮助、# 房间列表、% 模型列表、默认模型查询、长历史/指定历史、长提示词、长报错与后台长错误、AI 长回复",
+    "M3E 靛蓝薄荷 480px 手机优先视觉（crates/plugins/oai/res/cards/oai.css + src/card.rs），初芽品牌、深浅自动主题、Markdown 轻量排版",
+    "隐私与密钥防护：密钥接入结果纯文本、胶囊不回显原始输入、错误脱敏、Unknown 疑似密钥打码并尝试撤回；提示词/历史/报错一次性 PNG 用后删不缓存，缓存 0600",
+    "不双发与幂等：send_card_file 310s 超时 + 结果不明/回执未定状态不补文字 + 确定性 op_id；内容哈希 LRU 缓存 + RENDER_LOCK 串行截图 + 像素预算自适应倍率"
+  ],
+  "design_comparison": {
+    "variants": [
+      {
+        "id": "A-tonal-grid",
+        "desc": "2 列指令格 + M3E tonal 表面",
+        "css_height_640": 1112
+      },
+      {
+        "id": "B-editorial-list",
+        "desc": "单列左右栏指令目录",
+        "css_height_640": 1098
+      },
+      {
+        "id": "C-bento-3col",
+        "desc": "3 列 bento + 主色 hero",
+        "css_height_640": 1053
+      }
+    ],
+    "choice": "A（B 扫视跨度大，C 命令在窄列折行破坏语法；后续结合手机物理字号审查统一升级为 480 版心 v2）",
+    "independent_reviews": "1 轮代码安全审查（12 项发现全部处理）+ 1 轮独立视觉盲审（NEEDS_FIX → 按 P0/P1/P2 重做 480 手机优先 v2 后实渲复核 PASS）"
+  },
+  "tests": {
+    "cargo_workspace_unit": {
+      "passed": 131,
+      "ignored": 9,
+      "ok": true
+    },
+    "oai_unit": 15,
+    "plugins_py": "303/303",
+    "config_truth_py": "17/17",
+    "oai_ext_py": "23/23",
+    "run_suite": {
+      "passed": 37,
+      "total": 37,
+      "wall_seconds": 431.61,
+      "cpu_seconds": 1231.99
+    },
+    "release_pkg_isolated_smoke": {
+      "install_version": "1.10.0",
+      "checks": {
+        "help_card": true,
+        "cache_hit_fast": true,
+        "rooms_card": true,
+        "rooms_card_nonempty": true,
+        "models_card": true
+      },
+      "help_png_dims": [
+        960,
+        2232
+      ],
+      "cache_hit_seconds": 0.0567,
+      "cache_miss_seconds": 1.509,
+      "screenshots": [
+        "chat-dark.png",
+        "chat-light.png",
+        "error-dark.png",
+        "error-light.png",
+        "help-dark.png",
+        "help-light.png",
+        "history-dark.png",
+        "history-light.png",
+        "models-dark.png",
+        "models-light.png",
+        "rooms-dark.png",
+        "rooms-light.png"
+      ],
+      "ok": true
+    }
+  },
+  "artifact": {
+    "name": "oai-1.10.0-e1-android-aarch64-termux.apkg",
+    "size": 8574123,
+    "sha256": "a13a21624e962d385ce0e86fd3c78afe1b7426fd54280c0dbd10c86082a2afec"
+  },
+  "tuf": {
+    "base_version": 26,
+    "version": 27,
+    "targets_count": 353,
+    "uploaded_files": 4,
+    "skipped_identical": 162,
+    "metadata_chain_online_verified": true,
+    "target_https_download_sha256_verified": true
+  },
+  "github_release": {
+    "tag": "v3.14.2",
+    "url": "https://github.com/araea/acumen/releases/tag/v3.14.2",
+    "targetCommitish": "015857a51c6473aaa2bbe048a54b780a301054d2",
+    "assets": [
+      {
+        "name": "oai-1.10.0-e1-android-aarch64-termux.apkg",
+        "size": 8574123
+      },
+      {
+        "name": "notes.md",
+        "size": 2932
+      },
+      {
+        "name": "SHA256SUMS-3.14.2.txt",
+        "size": 183
+      }
+    ]
+  }
+}
