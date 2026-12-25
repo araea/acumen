@@ -21,6 +21,7 @@ struct Waiter {
     text_prefix: Option<String>,
     text_contains: Option<String>,
     expires_at: u64,
+    passthrough: bool,
     tx: Option<oneshot::Sender<InboundEvent>>,
     source: InboundEvent,
 }
@@ -62,7 +63,7 @@ impl Matcher {
     fn register(&self, worker: &Arc<Worker>, grant: &Grant, params: &Value, tx: Option<oneshot::Sender<InboundEvent>>) -> Result<(String, u64), ProtoError> {
         let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64).unwrap_or(60_000).clamp(100, 300_000);
         let group = opt_string(params, "group_id").or_else(|| grant.group_id.clone());
-        if grant.group_id.is_some() && group != grant.group_id {
+        if grant.group_id.is_some() && group != grant.group_id && !worker.manifest.requires_permission("broadcast") {
             return Err(ProtoError::new("cross_group_denied", "matcher group outside grant"));
         }
         let channel = opt_string(params, "channel_id").or_else(|| if grant.group_id.is_some() { None } else { Some(grant.channel_id.clone()) });
@@ -89,7 +90,7 @@ impl Matcher {
             feature: worker.feature.clone(),
             worker_id: worker.worker_id,
             login_id,
-            platform: if grant.platform.is_empty() { None } else { Some(grant.platform.clone()) },
+            platform: opt_string(params, "platform").or_else(|| if grant.platform.is_empty() { None } else { Some(grant.platform.clone()) }),
             channel_id: channel,
             group_id: group,
             user_id: opt_string(params, "user_id"),
@@ -97,6 +98,7 @@ impl Matcher {
             text_prefix: opt_string(params, "text_prefix"),
             text_contains: opt_string(params, "text_contains"),
             expires_at,
+            passthrough: params.get("passthrough").and_then(Value::as_bool).unwrap_or(false),
             tx,
             source,
         });
@@ -185,13 +187,14 @@ impl Matcher {
             let _ = tx.send(event.clone());
             return true;
         }
+        let passthrough = waiter.passthrough;
         let payload = json!({
             "wait_id": waiter.wait_id,
             "feature": waiter.feature,
             "event": serde_json::to_value(event).unwrap_or(Value::Null),
         });
         app.supervisor.notify_for_event(app, &waiter.feature, "matcher.matched", payload, event);
-        true
+        !passthrough
     }
 
     fn target_alive(app: &Arc<App>, waiter: &Waiter) -> bool {

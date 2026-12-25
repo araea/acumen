@@ -1,6 +1,13 @@
-# 知微 Web 控制台（3.18.0）
+# 知微 Web 控制台（3.19.0）
 
 实现：`res/console/`（`index.html`、`tokens.css`、`app.css`、`pro.css`、`app.js`）与宿主 `crates/host/src/{console.rs,configapi.rs,app.rs,configcli.rs,ctl.rs}`。控制台只监听本机回环；带 `?t=` 首次访问由宿主下发 HttpOnly SameSite=Strict Cookie 并立刻从地址栏抹掉口令，不打印、不入日志。验收：`scripts/ui_audit.mjs`（43 项）、`scripts/ui_console_e2e.mjs`（11 项）、`scripts/ui_stability.mjs`（13 项）、`ui_receipts_e2e`、`ui_gallery_e2e`、`ui_oai_rooms_e2e`、`ui_plugin_lifecycle`，以及新增 `tests/console_pro.py`（69 项真实 Chromium 行为验收）。
+
+## 3.19.0 更新：账号身份、范围选择与 M3E 配置
+
+- **账号身份区**：首页机器人账号改为整宽三列 Grid（42px 平台色环头像、标题左侧对齐、状态右对齐），QQ 与微信行宽/右缘/状态右缘离散度均为 0px；宿主 `/api/avatar?login_id=` 提供内存 6h 缓存、ETag/304 与图片校验（QQ 数字号补 qlogo），加载失败回退首字母；连接快照新增 `name/nick/avatar`。设置页「连接」增加实时账号身份卡（头像/名称/ID/适配器/端点/在线·连接中·离线胶囊/重连全部），bot 配置卡纵向 flex 防窄屏内部溢出，≥860px 2 列。
+- **范围编辑器与选择器**：设置「功能生效范围」与全局黑/白名单全部改为可删标签 + 三态筛选（全部/已限制/不限）+ 文本搜索 + 每功能独立编辑；选择器为 M3E bottom sheet：搜索当前列表、QQ/微信/全部平台分段、会话/群聊/好友/目标 tab、目录勾选与手动添加（先选适配器再选群聊/私聊，Enter 添加）、已选 chips 与取消不脏表单；`/api/directory` 预索引并缓存 120s、上限 2000；本地筛选 40ms 防抖。平台标签对比度修正为深底可读（QQ `#173f6a`、微信 `#0b4d33`）。
+- **配置弹层**：`proSubSchema` 为 welcome/lurker 提供中文分组、枚举分段、列表/键值表与模板卡片（多说法编辑、变量插入 chips、实时预览）；schema 默认值并入草稿基线，打开 0 脏标记、保存往返持久化、旧平铺键隐藏且兼容。
+- **验收**：`scripts/ui_accounts_scope_e2e.mjs` 夹具 20/20、生产 20/20；`scripts/ui_prod_check.mjs` 生产 28/28；`ui_experience_e2e` 25/25；`tests/console_pro.py` 69/69、`tests/console.py` 通过；真实 Chromium 13 页 × 明暗对比度 0 违规（`docs/console-contrast-3.19.0.json`）。设计对比 `docs/design-3.19.0.md`、`docs/console-design-options-3.19.0.json`，截图 `docs/screenshots/v319/`。
 
 ## 3.18.0 更新：单层 fade-through 切页、恢复页性能与细节修复
 

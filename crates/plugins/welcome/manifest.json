@@ -1,10 +1,10 @@
 {
   "manifest_version": 1,
   "id": "welcome",
-  "version": "1.2.1",
+  "version": "2.0.0",
   "display_name": "入群欢迎",
-  "summary": "入群欢迎/送别（配图、按群覆盖、多种欢迎语），入群验证（多机会、超时移出/禁言/留档），入群申请按关键词自动审批与人工通过/拒绝，验证未通过留档分页查看、按编号清除与复核批量移出确认",
-  "tagline": "进群欢迎与入群验证",
+  "summary": "完整 V1 对齐：入群欢迎/送别（多说法、真 @、配图、头像、表情、随机片段、自定义占位符、按群覆盖、自动撤回），入群验证（任意消息/口令/验证码/加法题、提醒合并、答错次数、移出/禁言/留档），入群申请自动/人工审批，验证留档分页、清除与逐人复核批量移出二次确认。",
+  "tagline": "进群欢迎、入群验证与留档复核",
   "section": "group",
   "rank": 40,
   "keywords": [
@@ -12,25 +12,28 @@
     "入群",
     "退群",
     "验证",
+    "审批",
+    "留档",
     "welcome"
   ],
   "commands": [
     {
       "name": "欢迎",
       "aliases": [],
-      "args": "[预览|设置欢迎语 <内容>|设置验证 <问题>|<答案>|关闭验证|申请|通过 <编号>|拒绝 <编号>|记录 [页码|清除 <编号…>|移出 <编号…>|确认清除|取消清除|确认移出|取消移出|进度]]",
-      "note": "查看或修改入群欢迎与验证设置",
-      "scope": "any",
+      "args": "[状态|预览 [欢迎|送别|移出|验证|提醒|答错|通过|超时]|放行 <成员>|申请|通过|拒绝 <编号>|记录 [页码|清除 <序号>|移出 <序号>|确认移出|取消移出|进度|停止移出]]",
+      "note": "查看或管理本群入群欢迎、验证与留档",
+      "scope": "group",
       "prefix": true,
       "examples": [
+        "!欢迎",
         "!欢迎 预览",
-        "!欢迎 设置欢迎语 欢迎 {name} 进群～",
-        "!欢迎 设置验证 本群密码|知微"
+        "!欢迎 记录",
+        "!欢迎 记录 清除 1-3"
       ],
-      "detail": "修改类指令会直接写入插件配置并立即生效；入群申请列表与人工审批（通过/拒绝）需要群主、管理员或 admins 名单；留档查看任何人可用，清除留档与复核移出需要群主、管理员或 admins 名单，并需发送“确认清除/确认移出”二次确认（2 分钟内有效）。"
+      "detail": "查看设置与留档人人可用；预览、放行、清除留档、复核移出需要群主、群管理员或 admins 名单。清除与移出都需在 2 分钟内发送“确认清除/确认移出”二次确认。"
     }
   ],
-  "help_text": "配置欢迎语、送别语与入群验证，可在上方「入群欢迎配图」上传并点选欢迎图片，保存后生效；进群自动发欢迎语和配图，退群发送送别语。发「欢迎 预览」预览欢迎语，「欢迎 设置欢迎语 ...」改默认欢迎语，「欢迎 设置验证 问题|答案」开启验证，「欢迎 关闭验证」关闭验证。 入群申请审批：approve_enabled 开启后，附言包含任一 approve_keywords（留空=全部同意）的申请自动同意，不匹配时按 approve_reject 决定拒绝或留给管理员；发「欢迎 申请」查看待处理申请，发「欢迎 通过/拒绝 <编号>」人工处理。验证：verify_max_attempts 控制最多答错次数；超时/答错用尽后按 verify_timeout_action（record 留档 / kick 移出 / mute 禁言）处理，并写入留档；发「欢迎 记录 [页码]」查看编号，发「欢迎 记录 清除 1-3」清除留档，发「欢迎 记录 移出 1-3」先复核（在群、非管理员、留档后未发言）再发「确认移出」批量移出。",
+  "help_text": "进群自动发欢迎语和配图，退群发送送别语；欢迎词支持多种说法随机、{at} 真 @、{avatar} 头像、{face:12} 表情、{甲|乙} 随机片段与自定义占位符，可在「按群单独设置」里为每个群覆盖文案与图片。入群验证支持任意消息、口令、随机验证码、加法题四种方式，带倒计时提醒、答错次数与超时移出/禁言/留档；验证失败留档可发「欢迎 记录 [页码]」分页查看、按编号清除，或挑出满足观察期且留档后未发言的成员复核批量移出（需再次确认）。入群申请可按附言关键词自动同意/拒绝，也可「欢迎 申请」查看、「欢迎 通过/拒绝 <编号>」人工处理。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -51,6 +54,7 @@
     ]
   },
   "permissions": [
+    "broadcast",
     "group_action",
     "history_read",
     "kv",
@@ -58,230 +62,207 @@
     "matcher",
     "member_read",
     "network",
+    "recall_message",
     "satori_read",
+    "schedule",
     "send_file",
     "send_message"
   ],
   "features": [
     "welcome"
   ],
-  "provides": [],
+  "provides": [
+    "welcome_records"
+  ],
   "uses": [],
   "requires": [],
   "config": [
     {
       "key": "enabled",
-      "label": "启用",
+      "label": "启用入群欢迎",
       "kind": "bool",
       "default": true,
       "section": "基本",
-      "description": "开启入群欢迎、退群送别与入群验证"
-    },
-    {
-      "key": "welcome_text",
-      "label": "默认欢迎语",
-      "kind": "string",
-      "default": "欢迎 {name} 加入本群！",
-      "section": "入群欢迎",
-      "description": "新成员入群时的默认欢迎文字（上方 phrases 非空或当前群自定义 text 时优先用那些）；支持 {name}、{at}、{user_id}、{group} 占位符，留空不发文字"
-    },
-    {
-      "key": "phrases",
-      "label": "欢迎语候选",
-      "kind": "list",
-      "default": [],
-      "section": "入群欢迎",
-      "placeholder": "[\"欢迎 {name} 进群～\", \"新来的 {name} 打个招呼吧\"]",
-      "description": "欢迎语候选列表（字符串数组）：非空时每次入群随机选一条作为欢迎语，替代默认欢迎语；留空则用默认欢迎语"
+      "description": "开启入群欢迎、退群送别、入群验证与入群申请审批。"
     },
     {
       "key": "join",
-      "label": "入群配图（图库）",
+      "label": "入群欢迎",
       "kind": "table",
       "default": {
+        "enabled": true,
+        "text": [
+          "欢迎 {at} 加入{group}～\n群公告里有群规和常用信息，有问题直接问就好。",
+          "{greeting}，{at}！欢迎来到{group}。\n先看看群公告，有什么想问的随时开口～",
+          "{at} 来啦，欢迎～\n群公告里写着群规和常用信息，先看一眼，有问题直接问。"
+        ],
         "images": [],
-        "image_enabled": true
+        "recall_seconds": 0
       },
       "section": "入群欢迎",
-      "description": "入群配图设置：images 为已选配图列表（推荐直接用上方「入群欢迎配图」上传或点选，会自动写入这里，不要手改格式），image_enabled 控制是否发配图；入群时随机挑一张发到该群"
+      "description": "欢迎词支持多种说法随机发送、配图、{at} 真 @、{avatar} 头像、{face:14} 表情与 {甲|乙} 随机片段；可设置自动撤回。"
     },
     {
-      "key": "farewell_text",
-      "label": "送别语",
-      "kind": "string",
-      "default": "{name} 已退出本群。",
-      "section": "退群送别",
-      "description": "成员退群或被移出时发送的送别文字，支持 {name}、{user_id}、{group}；留空则不发送"
-    },
-    {
-      "key": "verify_enabled",
-      "label": "启用入群验证",
-      "kind": "bool",
-      "default": false,
-      "section": "入群验证",
-      "description": "新成员入群后发送验证问题，并要求限时回答正确答案"
-    },
-    {
-      "key": "verify_question",
-      "label": "验证问题",
-      "kind": "string",
-      "default": "请回答验证问题",
-      "section": "入群验证",
-      "depends": {
-        "key": "verify_enabled",
-        "equals": true
-      },
-      "description": "入群验证时发送的问题文本"
-    },
-    {
-      "key": "verify_answer",
-      "label": "验证答案",
-      "kind": "string",
-      "default": "",
-      "section": "入群验证",
-      "depends": {
-        "key": "verify_enabled",
-        "equals": true
-      },
-      "description": "新成员必须答出的正确答案（忽略大小写、需完全一致）；留空则不发起验证"
-    },
-    {
-      "key": "verify_timeout_seconds",
-      "label": "验证超时时间",
-      "kind": "int",
-      "default": 60,
-      "min": 5,
-      "max": 300,
-      "unit": "秒",
-      "section": "入群验证",
-      "depends": {
-        "key": "verify_enabled",
-        "equals": true
-      },
-      "description": "等待答案的最长时间（5–300 秒），超时提示联系管理员"
-    },
-    {
-      "key": "groups",
-      "label": "按群自定义",
+      "key": "leave",
+      "label": "退群送别",
       "kind": "table",
-      "widget": "kv",
-      "default": {},
-      "section": "按群覆盖",
-      "placeholder": "{\"123456\": {\"text\": \"欢迎 {name}～\", \"image\": true}}",
-      "description": "按群号覆盖入群设置，例如 {\"123456\": {\"text\": \"欢迎 {name}～\", \"image\": true}, \"654321\": {\"enabled\": false}}；text 覆盖该群欢迎语（空串表示该群不发文字），image 覆盖该群是否发配图，enabled=false 关闭该群欢迎与送别；未写的子键沿用全局"
+      "default": {
+        "enabled": false,
+        "text": [
+          "{name}（{user_id}）离开了群聊。"
+        ],
+        "kicked_text": [
+          "{name}（{user_id}）已被 {operator} 移出群聊。"
+        ],
+        "recall_seconds": 0
+      },
+      "section": "退群送别",
+      "description": "主动退群与被移出分别使用不同文案；支持 {operator} 操作人与自动撤回。"
     },
     {
-      "key": "approve_enabled",
-      "label": "自动审批入群申请",
-      "kind": "bool",
-      "default": false,
-      "section": "入群申请审批",
-      "description": "开启后收到入群申请时，按附言关键词自动同意或拒绝；关闭则不处理，留给管理员。"
-    },
-    {
-      "key": "approve_keywords",
-      "label": "自动通过关键词",
-      "kind": "list",
-      "default": [],
-      "section": "入群申请审批",
-      "description": "附言包含任一关键词（忽略空白与大小写）就自动同意；留空表示所有申请都直接同意。"
-    },
-    {
-      "key": "approve_reject",
-      "label": "不匹配时自动拒绝",
-      "kind": "bool",
-      "default": false,
-      "section": "入群申请审批",
-      "description": "关闭时关键词对不上的申请留给管理员在客户端处理；开启时自动拒绝并回复拒绝说明。"
-    },
-    {
-      "key": "approve_reject_message",
-      "label": "拒绝说明",
-      "kind": "string",
-      "default": "附言没有对上入群问题，看清问题再来申请吧～",
-      "section": "入群申请审批",
-      "description": "自动拒绝或人工拒绝时随拒绝结果发给申请人的说明。"
-    },
-    {
-      "key": "verify_max_attempts",
-      "label": "最多答错次数",
-      "kind": "int",
-      "default": 3,
-      "min": 1,
-      "max": 10,
-      "unit": "次",
-      "section": "入群验证",
-      "description": "答错后继续等待再答，用完次数按超时处理动作处理并留档。"
-    },
-    {
-      "key": "verify_timeout_action",
-      "label": "验证未通过处理",
-      "kind": "enum",
-      "default": "record",
-      "choices": [
-        "record",
-        "kick",
-        "mute"
-      ],
-      "choice_labels": {
-        "record": "记录留档（人工复核）",
-        "kick": "移出群聊",
-        "mute": "禁言"
+      "key": "verify",
+      "label": "入群验证",
+      "kind": "table",
+      "default": {
+        "enabled": false,
+        "mode": "code",
+        "answers": [],
+        "timeout_seconds": 300,
+        "attempts": 3,
+        "remind_seconds": [
+          60
+        ],
+        "remind_merge_seconds": 5,
+        "action": "record",
+        "record_days": 7,
+        "record_limit": 200,
+        "record_page_size": 40,
+        "record_review_hours": 0,
+        "mute_seconds": 86400,
+        "kick_permanent": false,
+        "recall_unverified": false,
+        "prompt_text": [
+          "请在 {timeout}内{task}，完成验证；超时会被{punish}。"
+        ],
+        "remind_text": [
+          "{at} 验证还剩 {remaining}：请{task}，超时会被{punish}。"
+        ],
+        "wrong_text": [
+          "{at} 验证答案不正确，请{task}{chances}。"
+        ],
+        "pass_text": [
+          "{at} 验证通过，欢迎正式加入～"
+        ],
+        "fail_text": [
+          "{name} 未能完成入群验证，已{punish}。"
+        ],
+        "recall_seconds": 0
       },
       "section": "入群验证",
-      "description": "验证超时或答错次数用尽后的处理方式；record 只记入留档等待管理员复核移出。"
+      "description": "验证方式支持任意消息 / 口令 / 随机验证码 / 加法题；支持倒计时提醒、答错次数、超时移出/禁言/只记录留档、观察期复核。"
     },
     {
-      "key": "verify_timeout_mute_minutes",
-      "label": "超时禁言分钟数",
-      "kind": "int",
-      "default": 1440,
-      "min": 1,
-      "max": 43200,
-      "unit": "分钟",
-      "section": "入群验证",
-      "description": "verify_timeout_action=mute 时的禁言时长。"
+      "key": "approve",
+      "label": "入群申请审批",
+      "kind": "table",
+      "default": {
+        "enabled": false,
+        "keywords": [],
+        "reject": false,
+        "reject_message": "附言没有对上入群问题，看清问题再来申请吧～"
+      },
+      "section": "入群申请审批",
+      "description": "附言包含任意关键词自动同意；不匹配时自动拒绝或留给管理员。"
     },
     {
-      "key": "verify_record_days",
-      "label": "留档保留天数",
-      "kind": "int",
-      "default": 7,
-      "min": 1,
-      "max": 90,
-      "unit": "天",
-      "section": "验证留档",
-      "description": "验证未通过留档保留多少天，过期自动清理。"
-    },
-    {
-      "key": "verify_record_limit",
-      "label": "每群留档上限",
-      "kind": "int",
-      "default": 200,
-      "min": 1,
-      "max": 2000,
-      "unit": "人",
-      "section": "验证留档",
-      "description": "每个账号每个群最多保留多少人的留档，超额移除最旧的。"
-    },
-    {
-      "key": "verify_review_hours",
-      "label": "复核移出观察期",
-      "kind": "int",
-      "default": 0,
-      "min": 0,
-      "max": 168,
-      "unit": "小时",
-      "section": "验证留档",
-      "description": "留档后至少观察多少小时才允许复核移出；0 表示立即可以复核。"
+      "key": "custom",
+      "label": "自定义占位符",
+      "kind": "table",
+      "default": {},
+      "section": "自定义占位符",
+      "description": "给常用群规等文案起名字，如 {\"群规\": [\"不发广告，有问题找管理\"]}；在提示里写 {群规} 即插入，按群也可覆盖。"
     },
     {
       "key": "admins",
       "label": "管理员账号",
       "kind": "list",
+      "widget": "users",
       "default": [],
       "section": "入群申请审批",
-      "description": "始终可以处理入群申请、清除留档与复核移出的账号 ID。"
+      "description": "始终可以处理入群申请、预览、清除留档与复核移出的账号 ID。"
+    },
+    {
+      "key": "groups",
+      "label": "按群单独设置",
+      "kind": "table",
+      "widget": "kv",
+      "default": {},
+      "section": "按群覆盖",
+      "description": "每个群单独覆盖欢迎/送别文案、配图、验证方式、审批关键词与自定义占位符；没写的项沿用全局。"
+    },
+    {
+      "key": "phrases_map",
+      "label": "占位符的说法",
+      "kind": "table",
+      "default": {
+        "task_any": [
+          "随便说一句话"
+        ],
+        "task_answer": [
+          "发送「{answer}」"
+        ],
+        "task_code": [
+          "发送验证码 {answer}"
+        ],
+        "task_math": [
+          "发出 {answer} 的答案"
+        ],
+        "punish_kick": [
+          "移出群聊"
+        ],
+        "punish_mute": [
+          "禁言 {duration}"
+        ],
+        "punish_none": [
+          "记录在案"
+        ],
+        "chances": [
+          "（还能再试 {left} 次）"
+        ],
+        "greeting_morning": [
+          "早上好"
+        ],
+        "greeting_forenoon": [
+          "上午好"
+        ],
+        "greeting_noon": [
+          "中午好"
+        ],
+        "greeting_afternoon": [
+          "下午好"
+        ],
+        "greeting_evening": [
+          "晚上好"
+        ],
+        "greeting_night": [
+          "夜深了"
+        ],
+        "crowd": [
+          "{names} 等 {count} 人"
+        ]
+      },
+      "section": "占位符的说法",
+      "advanced": true,
+      "description": "自定义 {task}/{punish}/{chances}/{greeting} 等内置占位符替换成的话，多种说法随机一种。"
+    },
+    {
+      "key": "phrases",
+      "label": "旧版候选欢迎语（兼容）",
+      "kind": "list",
+      "default": [],
+      "section": "兼容",
+      "advanced": true,
+      "description": "3.x 旧版候选欢迎语列表；非空且未自定义 join.text 时作为欢迎语候选。"
     }
   ],
   "subscriptions": [
@@ -306,15 +287,6 @@
     {
       "hook": "pipeline",
       "topics": [
-        "notice.group_increase",
-        "notice.group_decrease",
-        "request.group"
-      ],
-      "priority": 50
-    },
-    {
-      "hook": "pipeline",
-      "topics": [
         "message.created"
       ],
       "priority": 50,
@@ -326,6 +298,16 @@
           "取消移出"
         ]
       }
+    },
+    {
+      "hook": "pipeline",
+      "topics": [
+        "notice.group_increase",
+        "notice.group_decrease",
+        "request.group",
+        "schedule.tick"
+      ],
+      "priority": 50
     }
   ],
   "panels": [
@@ -333,7 +315,7 @@
       "id": "welcome_console",
       "title": "入群欢迎",
       "kind": "declarative",
-      "description": "查看当前欢迎语、送别语、配图与入群验证状态，预览默认欢迎文案",
+      "description": "查看当前欢迎、送别、验证与留档概况，预览欢迎效果",
       "actions": [
         {
           "id": "preview",
@@ -341,6 +323,20 @@
           "method": "preview",
           "confirm": "",
           "dangerous": false
+        },
+        {
+          "id": "records",
+          "label": "查看验证留档",
+          "method": "records",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "clear_records",
+          "label": "清空留档",
+          "method": "clear_records",
+          "confirm": "确认清空留档",
+          "dangerous": true
         }
       ]
     }
@@ -349,6 +345,6 @@
   "entry": "bin/acumen-welcome",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "恢复 V1 的入群申请自动/人工审批、验证多次机会与超时动作、验证未通过留档分页、按编号清除留档、按编号复核并批量移出二次确认；全部真实操作通过宿主群管与 Satori 接口。",
+  "release_notes": "对齐 V1 全部能力：模板占位符/随机片段/自定义占位符、欢迎与送别自动撤回、四种验证方式与提醒合并、移出/禁言/留档、申请自动审批、留档分页/清除/复核批量移出；新增欢迎记录服务供潜水插件标注验证留档，支持多账号定时 tick。",
   "version_epoch": 1
 }

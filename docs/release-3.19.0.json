@@ -1,0 +1,106 @@
+{
+  "version": "3.19.0",
+  "recorded_at": 1798231207,
+  "host": "3.19.0",
+  "console": "3.19.0",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins_changed": {
+    "welcome": "2.0.0",
+    "lurker": "2.0.1"
+  },
+  "plugins_unchanged_other": 26,
+  "tuf": {
+    "timestamp_version": 32,
+    "targets_version": 32,
+    "snapshot_version": 32,
+    "timestamp_sha256": "31744a52b824520a38a18c2112f29fa2a7fddc5d841a740baf47cf7cb35e9e04",
+    "targets_total": 362,
+    "published_files": 43,
+    "sequence": [
+      "v31: console/3.19.0 + core/3.19.0 + welcome 2.0.0 + lurker 2.0.0 (39 files)",
+      "v32: lurker 2.0.1 (4 files)"
+    ],
+    "files_uploaded": 43,
+    "skipped_identical_v31": 333,
+    "skipped_identical_v32": 371
+  },
+  "host_binary": {
+    "sha256": "4c3d1ad5b7868cc987e6057d0ffc9289df3274427c90c77f5a6c24fed575fc98",
+    "size": 29098712
+  },
+  "console_bundle": {
+    "sha256": "b8f6b0fb190f7f4180e277ffb6e28b99ef9965938991c1041aa008122787a811",
+    "files": 29,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "version": "3.19.0"
+  },
+  "core": {
+    "sha256": "e5806526c5cb10fdac866b706a5413385e483467be2431db284dbbb84f8e8dcd",
+    "size": 11942160,
+    "filename": "acumen-3.19.0-android-aarch64.gz",
+    "source_sha256": null
+  },
+  "artifacts": {
+    "acumen-3.19.0-android-aarch64.gz": {
+      "size": 11922401,
+      "sha256": "f47557ee73d86bdf20f8229d36fa9d7ce07ff2778ac4026a847a91f5e9673798"
+    },
+    "acumen-v3-3.19.0-offline.tar.gz": {
+      "size": 63843528,
+      "sha256": "bf78e5deb4ea3623a57ca90777f75851a1aa85f10ac31bdc9923dc12dc313247"
+    },
+    "acumen-v3-3.19.0-repo.tar.gz": {
+      "size": 51550060,
+      "sha256": "91b4ea57db6afebaceba599a4ce19d712edb62c7e69af012f1d9e68c54591346"
+    },
+    "acumen-sdk-3.8.0.tar.gz": {
+      "size": 24019,
+      "sha256": "75cab4e444ddbe2deef98f4c5a0847fbc75d62ffb36797c06887c4ec8c18f88a"
+    }
+  },
+  "changed_packages": {
+    "welcome": {
+      "version": "2.0.0",
+      "size": 3536059,
+      "sha256": "a86708e84711955d253b9619366ba8ab5d63b0580181eb5b8747a10c23e49043",
+      "filename": "welcome-2.0.0-e1-android-aarch64-termux.apkg"
+    },
+    "lurker": {
+      "version": "2.0.1",
+      "size": 3385636,
+      "sha256": "dbf199cc5d565c2ca36e8580a12970d7c6b45ce0ba1717d23181e9025072515a",
+      "filename": "lurker-2.0.1-e1-android-aarch64-termux.apkg"
+    }
+  },
+  "tests": {
+    "cargo_test_workspace": "passed (host 59, welcome 6, lurker 7, all other targets 0 failed)",
+    "config_truth": "17/17",
+    "plugins": "303/303",
+    "features": "61/61",
+    "v1_restore": "65/65",
+    "console": "passed",
+    "console_pro": "69/69",
+    "ui_experience_fixture": "25/25",
+    "ui_accounts_scope_fixture": "20/20",
+    "ui_accounts_scope_prod": "20/20",
+    "ui_prod_check": "28/28",
+    "contrast": "0 violations (13 tabs x light/dark)",
+    "activity_bench": "104.9x (2.4M messages)"
+  },
+  "evidence": [
+    "docs/release-3.19.0.json",
+    "docs/production-3.19.0.json",
+    "docs/design-3.19.0.md",
+    "docs/console-design-options-3.19.0.json",
+    "docs/console-contrast-3.19.0.json",
+    "docs/activity-bench-3.19.0.json",
+    "docs/avatar-cache-prod-3.19.0.json",
+    "docs/v1-restore-results.json",
+    "docs/prod-ui-results-3.19.0.json",
+    "docs/prod-accounts-scope-results-3.19.0.json",
+    "docs/release-meta.json"
+  ],
+  "commit": "",
+  "github_release": ""
+}

@@ -22,7 +22,7 @@
     doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', failedReceipts: null, failedError: '',
     lastReconcile: '', tasks: null, tasksError: '', jobs: null, jobsError: '', jobsFilter: 'all', jobsSummary: null, panelSeq: 0,
     focusReturn: null, drawerOpen: false,
-    settingsTab: 'general', settings: null, settingsForm: null, settingsInitial: '', settingsError: '', settingsBackup: null,
+    settingsTab: 'general', settings: null, settingsForm: null, settingsInitial: '', settingsError: '', settingsBackup: null, scopeQuick: 'all', dirIndex: {}, dirAt: 0, dirLoading: false,
     backups: null, backupsError: '', backupDetail: null, backupDetailError: '', backupsBusy: false,
     logsData: null, logsError: '', logQuery: '', logLevel: '', logFile: '', logFollow: true, logsBusy: false,
     auditData: null, auditError: '', auditQuery: '', auditBusy: false,
@@ -493,8 +493,15 @@
     if (!q) return true;
     return String(hay || '').toLowerCase().includes(q);
   }
+  function accountAvatarSrc(c) {
+    if (!c || !c.avatar) return '';
+    const login = c.login_id || '';
+    if (!login) return '';
+    const q = 'login_id=' + encodeURIComponent(login) + '&v=' + encodeURIComponent(String(c.avatar).length + ':' + String(c.connected_at || ''));
+    return '/api/avatar?' + q + (token ? '&t=' + encodeURIComponent(token) : '');
+  }
   const workspace = createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErrors, pluginAllDisabled,
-    updateEntries, recentPlugins, installedForEntry, pluginListSort, proTerms, proNfkc, fmtUptime, fmtSize, platformName, fmtWhen });
+    updateEntries, recentPlugins, installedForEntry, pluginListSort, proTerms, proNfkc, fmtUptime, fmtSize, platformName, fmtWhen, avatarSrc: accountAvatarSrc });
 
   function pluginSearchText(p) {
     return [p.id, p.display_name, p.summary, p.tagline, (p.keywords || []).join(' '), p.help_text, (p.commands || []).map((c) => c.name + ' ' + (c.aliases || []).join(' ')).join(' ')].join(' ');
@@ -1880,15 +1887,64 @@
       setBusy(-1);
     }
   }
+  function connStateLabel(c) {
+    const on = !!(c && c.online && c.events_live);
+    const linking = !on && !!(c && (c.online || c.events_live));
+    return { on, linking, label: on ? '在线' : linking ? '连接中' : '离线' };
+  }
+  function accountAvatarHtml(c, extra = '') {
+    const plat = platformName(c && c.platform);
+    const key = /微信/.test(plat) || /wx|wechat/i.test(String(c && c.platform || '') + ' ' + String(c && c.adapter || '')) ? 'wechat' : (/QQ/i.test(plat) ? 'qq' : 'other');
+    const initial = plat === '微信' ? '微' : plat === 'QQ' ? 'Q' : (plat[0] || '?');
+    const src = c && c.avatar ? accountAvatarSrc(c) : '';
+    return '<span class="account-avatar plat-' + key + (extra ? ' ' + extra : '') + '" aria-hidden="true"><span class="account-avatar-fallback">' + esc(initial) + '</span>' + (src ? '<img class="account-avatar-img" src="' + esc(src) + '" alt="" loading="lazy" decoding="async">' : '') + '</span>';
+  }
+  function botPlatformGuess(b) {
+    const tok = [b && b.module, b && b.id, b && b.url].join(' ').toLowerCase();
+    if (/qq|satori[-_]?qq|red/.test(tok)) return 'red';
+    if (/wx|wechat|satori[-_]?wx/.test(tok)) return 'wechat';
+    return '';
+  }
+  function botMatchConn(b) {
+    const conns = (store.data && store.data.satori && store.data.satori.connections) || [];
+    if (!conns.length || !b) return null;
+    const cleanUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
+    const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const bUrl = cleanUrl(b.url), bTok = norm([b.module, b.id, b.url].join(' '));
+    const exact = bUrl && conns.find((c) => cleanUrl(c.endpoint) === bUrl);
+    if (exact) return exact;
+    if (/qq|red/.test(bTok)) {
+      const hit = conns.find((c) => /qq|red/i.test(norm([c.adapter, c.platform, c.login_id].join(' '))));
+      if (hit) return hit;
+    }
+    if (/wx|wechat/.test(bTok)) {
+      const hit = conns.find((c) => /wx|wechat/i.test(norm([c.adapter, c.platform, c.login_id].join(' '))));
+      if (hit) return hit;
+    }
+    const guess = botPlatformGuess(b);
+    return guess ? conns.find((c) => { const p = String(c.platform || '').toLowerCase(); return p === guess || (guess === 'red' && p === 'qq') || (guess === 'wechat' && p === 'wx'); }) || null : null;
+  }
   function accountStatus() {
     const accounts = (store.settings.settings.bots || []).filter((b) => b.enabled && b.protocol === 'satori' && b.url);
-    const active = (store.data?.satori?.connections || []).filter((c) => c.online && c.events_live);
-    const status = active.length ? active.map((c) => platformName(c.platform) + ' · ' + (c.self_id || c.login_id)).join('、')
-      : accounts.length ? '正在等待适配器响应，请检查登录状态、服务地址和令牌。知微会自动重试。'
-      : '启用账号并填写服务地址，保存后即可连接。';
-    const title = active.length ? active.length + ' 个账号在线' : accounts.length ? '等待连接' : '还没有启用的连接';
-    return '<div><b><span class="dot" aria-hidden="true"></span>' + title + '</b><p>' + esc(status) + '</p></div>' +
-      (accounts.length ? '<button type="button" class="mini-btn" data-action="reconnect-bots" title="重新连接所有已保存的账号">重连全部</button>' : '');
+    const conns = (store.data && store.data.satori && store.data.satori.connections) || [];
+    const active = conns.filter((c) => c.online && c.events_live);
+    const title = active.length ? active.length + ' 个账号在线' : conns.length ? '账号连接中' : accounts.length ? '等待连接' : '还没有启用的连接';
+    const note = active.length ? (active.length === conns.length ? '全部连接运行正常，消息收发已就绪' : '部分账号尚未就绪，知微会自动重试')
+      : accounts.length ? '正在等待适配器响应，请检查登录状态、服务地址和令牌；知微会自动重试。'
+      : '启用账号并填写服务地址，保存后即可连接并在这里显示头像与在线状态。';
+    const rows = conns.length ? conns.map((c) => {
+      const st = connStateLabel(c);
+      const plat = platformName(c.platform);
+      const id = c.self_id || (String(c.login_id || '').split(':').slice(1).join(':') || c.login_id || '等待账号信息');
+      const name = String(c.name || c.nick || '').trim();
+      const main = name && name !== id ? plat + ' · ' + name : plat + ' · ' + id;
+      const sub = [name && name !== id ? id : '', c.adapter || 'Satori', String(c.endpoint || '').replace(/^https?:\/\//, '').replace(/\/$/, '')].filter(Boolean).join(' · ');
+      return '<div class="live-account">' + accountAvatarHtml(c) + '<div class="live-account-copy"><b>' + esc(main) + '</b><small>' + esc(sub) + '</small></div>' +
+        '<span class="account-state' + (st.on ? ' on' : st.linking ? ' linking' : '') + '"><i></i>' + st.label + '</span></div>';
+    }).join('') : '<div class="live-account empty"><div class="live-account-copy"><b>' + (accounts.length ? '正在等待适配器响应' : '还没有启用的连接') + '</b><small>' + (accounts.length ? '确认适配器已登录，保存后会自动连接' : '添加一个 QQ 或微信 Satori 账号开始使用') + '</small></div></div>';
+    return '<div class="account-status-head"><div class="account-status-title"><b>' + esc(title) + '</b><p>' + esc(note) + '</p></div>' +
+      (accounts.length ? '<button type="button" class="mini-btn" data-action="reconnect-bots" title="重新连接所有已保存的账号">重连全部</button>' : '') + '</div>' +
+      '<div class="live-account-list" aria-label="账号连接状态">' + rows + '</div>';
   }
   function refreshAccountStatus() {
     if (store.tab !== 'settings' || store.settingsTab !== 'connections') return;
@@ -1900,15 +1956,25 @@
     const first = !s.bots.length;
     const rows = f.bots.map((b, idx) => {
       const path = 'bots.' + idx + '.';
-      const heading = first && idx === 0 ? '连接第一个账号' : b._new ? '添加账号' : b.id;
-      const status = b.token_set ? '已保存，留空不变' : '适配器未设置时可留空';
-      return '<article class="bot-row">' +
-        '<div class="bot-row-head"><h3>' + esc(heading) + '</h3>' +
-          (first && idx === 0 ? '' : '<label class="switch"><input type="checkbox" data-sf-check="' + path + 'enabled" ' + (b.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(b.id) + '"><span class="track"></span><span class="thumb"></span></label>') + '</div>' +
-        (b._new ? '<p>先登录 QQ 或微信的 Satori 适配器，再把适配器提供的地址和令牌填在这里。</p>' : '') +
+      const conn = botMatchConn(b);
+      const guess = conn ? String(conn.platform || '').toLowerCase() : botPlatformGuess(b);
+      const plat = conn ? platformName(conn.platform) : (guess === 'red' || guess === 'qq' ? 'QQ' : (guess === 'wechat' || guess === 'wx' ? '微信' : ''));
+      const isNew = b._new || (first && idx === 0);
+      const heading = isNew ? (plat ? '连接' + plat + '账号' : '连接第一个账号') : (plat ? plat + ' 账号' : b.id);
+      const st = conn ? connStateLabel(conn) : null;
+      const badge = st ? '<span class="account-state' + (st.on ? ' on' : st.linking ? ' linking' : '') + '"><i></i>' + st.label + '</span>'
+        : '<span class="account-state"><i></i>' + (b.enabled ? '待连接' : '已停用') + '</span>';
+      const tokenState = b.token_set ? '已保存，留空不变' : '适配器未设置时可留空';
+      const avatarHtml = conn ? accountAvatarHtml(conn) : '<span class="account-avatar plat-' + (guess === 'wechat' || guess === 'wx' ? 'wechat' : guess === 'red' || guess === 'qq' ? 'qq' : 'other') + '" aria-hidden="true"><span class="account-avatar-fallback">' + (plat === '微信' ? '微' : plat === 'QQ' ? 'Q' : (b._new || first ? '+' : '?')) + '</span></span>';
+      return '<article class="bot-row" data-bot-id="' + esc(b.id) + '">' +
+        '<div class="bot-row-head"><div class="bot-identity">' + avatarHtml +
+          '<div class="bot-identity-copy"><h3>' + esc(heading) + '</h3><small><code>' + esc(b.id) + '</code> · Satori' + (conn && conn.name ? ' · ' + esc(conn.name) : '') + '</small></div></div>' +
+          '<div class="bot-row-controls">' + badge +
+          (first && idx === 0 ? '' : '<label class="switch"><input type="checkbox" data-sf-check="' + path + 'enabled" ' + (b.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(b.id) + '"><span class="track"></span><span class="thumb"></span></label>') + '</div></div>' +
+        (isNew ? '<p>' + (plat ? '登录' + plat + '的 Satori 适配器后，把适配器提供的地址与令牌填在这里。' : '先登录 QQ 或微信的 Satori 适配器，再把适配器提供的地址和令牌填在这里。') + '</p>' : '') +
         '<div class="form-grid">' +
           '<div class="form-row"><label for="bot-url-' + idx + '">Satori 服务地址</label><input class="input" type="url" autocomplete="off" spellcheck="false" id="bot-url-' + idx + '" data-sf="' + path + 'url" value="' + esc(b.url) + '" placeholder="http://127.0.0.1:3001"></div>' +
-          '<div class="form-row"><label for="bot-token-' + idx + '">访问令牌 <small>可选</small></label><input class="input" id="bot-token-' + idx + '" type="password" autocomplete="new-password" data-sf="' + path + 'token" placeholder="' + status + '"></div></div>' +
+          '<div class="form-row"><label for="bot-token-' + idx + '">访问令牌 <small>可选</small>' + (b.token_set ? '<span class="token-chip">已保存</span>' : '') + '</label><input class="input" id="bot-token-' + idx + '" type="password" autocomplete="new-password" data-sf="' + path + 'token" placeholder="' + tokenState + '"></div></div>' +
         '<details class="adv-details"><summary>高级选项 · 标识、协议与模块</summary><div class="adv-body"><div class="form-grid">' +
           '<div class="form-row"><label for="bot-id-' + idx + '">本机标识</label><input class="input" id="bot-id-' + idx + '" data-sf="' + path + 'id" value="' + esc(b.id) + '" ' + (b._new ? '' : 'readonly') + '></div>' +
           '<div class="form-row"><label for="bot-proto-' + idx + '">协议</label><select class="input" id="bot-proto-' + idx + '" data-sf="' + path + 'protocol">' + ['satori', 'console'].map((p) => '<option value="' + p + '" ' + (b.protocol === p ? 'selected' : '') + '>' + (p === 'satori' ? 'Satori' : 'Console · 不连接') + '</option>').join('') + '</select></div>' +
@@ -1920,7 +1986,174 @@
       (!first ? '<button class="mini-btn" data-action="add-bot">添加账号</button>' : '') + '</div>' +
       (!first ? '<div id="account-status" role="status">' + accountStatus() + '</div>' : '') +
       '<div class="account-grid">' + rows + '</div><p class="settings-note">' +
-      (first ? '保存后知微会自动连接，在这里显示在线状态。' : '修改账号并保存会重新连接全部账号，关闭开关可保留配置。') + '</p>';
+      (first ? '保存后知微会自动连接，在这里显示头像与在线状态。' : '修改账号并保存会重新连接全部账号；关闭开关可保留配置。') + '</p>';
+  }
+  /* ---------- 会话范围编辑：全局过滤 / 功能黑白名单 ---------- */
+  function parseScopeValue(raw) {
+    const original = String(raw == null ? '' : raw).trim();
+    if (!original) return null;
+    let platform = '', kind = '', id = original.split('|')[0];
+    const parts = id.split(':');
+    const lower = (x) => String(x || '').toLowerCase();
+    if (parts.length >= 3 && ['group', 'private', 'user'].includes(lower(parts[1]))) {
+      platform = lower(parts[0]); kind = lower(parts[1]) === 'group' ? 'group' : 'private'; id = parts.slice(2).join(':');
+    } else if (parts.length === 2 && ['group', 'private', 'user'].includes(lower(parts[0]))) {
+      kind = lower(parts[0]) === 'group' ? 'group' : 'private'; id = parts[1];
+    } else if (parts.length === 2 && ['red', 'wechat', 'wx', 'qq'].includes(lower(parts[0]))) {
+      platform = lower(parts[0]); kind = 'group'; id = parts[1];
+    } else {
+      if (/@chatroom$/i.test(id)) { kind = 'group'; platform = platform || 'wechat'; }
+      else if (/^(wxid_|gh_)/i.test(id)) { kind = 'private'; platform = platform || 'wechat'; }
+      else if (/^private:/i.test(id)) { kind = 'private'; id = id.slice(8); }
+      else if (/^user:/i.test(id)) { kind = 'private'; id = id.slice(5); }
+      else if (/^group:/i.test(id)) { kind = 'group'; id = id.slice(6); }
+      else if (/^\d+$/.test(id)) { kind = 'group'; platform = platform || 'red'; }
+      else kind = kind || 'group';
+    }
+    if (platform === 'qq') platform = 'red';
+    if (platform === 'wx') platform = 'wechat';
+    if (!['red', 'wechat'].includes(platform)) platform = platform && platform !== 'all' ? platform : '';
+    return { raw: original, platform, kind: kind || 'group', id: id.trim() };
+  }
+  function scopeCanonical(raw) {
+    const p = parseScopeValue(raw);
+    if (!p) return '';
+    return p.platform ? p.platform + ':' + (p.kind === 'group' ? 'group' : 'private') + ':' + p.id : p.id;
+  }
+  function sameScopeValue(a, b) {
+    const pa = parseScopeValue(a), pb = parseScopeValue(b);
+    if (!pa || !pb) return String(a) === String(b);
+    if (pa.id !== pb.id) return false;
+    if (pa.kind !== pb.kind) return false;
+    return !pa.platform || !pb.platform || pa.platform === pb.platform;
+  }
+  function scopeDirKey(platform, kind, id) { return (platform || '') + ':' + (kind === 'group' ? 'group' : 'private') + ':' + id; }
+  function scopeDirIndex() { return store.dirIndex || {}; }
+  async function loadScopeDirectory() {
+    if (store.dirLoading) return;
+    if (Date.now() - (store.dirAt || 0) < 120000 && Object.keys(scopeDirIndex()).length) return;
+    store.dirLoading = true;
+    try {
+      const [g, f] = await Promise.all([
+        api('/api/directory?action=groups&limit=1000').catch(() => ({ items: [] })),
+        api('/api/directory?action=friends&limit=1000').catch(() => ({ items: [] })),
+      ]);
+      const out = {};
+      for (const res of [g, f]) for (const it of (res.items || [])) {
+        const rawPlat = String(it.platform || '').toLowerCase();
+        const platform = rawPlat === 'wx' ? 'wechat' : (rawPlat === 'qq' ? 'red' : rawPlat);
+        const kind = it.kind === 'group' ? 'group' : 'private';
+        const id = String(it.channel_id || it.id || '');
+        if (!id) continue;
+        const label = String(it.name || it.nick || id).trim() || id;
+        const rec = { name: label, platform, kind, id };
+        out[scopeDirKey(platform, kind, id)] = rec;
+        if (!out[scopeDirKey('', kind, id)]) out[scopeDirKey('', kind, id)] = rec;
+        if (!out['id:' + id]) out['id:' + id] = rec;
+      }
+      store.dirIndex = out; store.dirAt = Date.now();
+      refreshScopeLabels();
+    } catch {} finally { store.dirLoading = false; }
+  }
+  function scopeValueInfo(raw) {
+    const p = parseScopeValue(raw);
+    if (!p) return { raw: String(raw || ''), platform: '', kind: 'group', id: String(raw || ''), platLabel: '', kindLabel: '群聊', label: String(raw || '') };
+    const platLabel = p.platform === 'red' ? 'QQ' : p.platform === 'wechat' ? '微信' : (p.platform ? p.platform : '');
+    const kindLabel = p.kind === 'private' ? '私聊' : '群聊';
+    const idx = scopeDirIndex();
+    const hit = idx[scopeDirKey(p.platform, p.kind, p.id)] || idx[scopeDirKey('', p.kind, p.id)] || idx['id:' + p.id];
+    let label = hit && hit.name ? hit.name : '';
+    if (!label) {
+      if (p.kind === 'group' && /@chatroom$/i.test(p.id)) label = p.id.replace(/@chatroom$/i, '');
+      else if (p.kind === 'group' && /^\d+$/.test(p.id)) label = (platLabel ? platLabel + '群 ' : '群 ') + p.id;
+      else if (p.kind === 'private') label = (platLabel ? platLabel + '私聊 ' : '私聊 ') + p.id;
+      else label = p.id;
+    }
+    return { ...p, platLabel, kindLabel, label };
+  }
+  function refreshScopeLabels() {
+    document.querySelectorAll('[data-scope-chip]').forEach((chip) => {
+      const info = scopeValueInfo(chip.dataset.raw || '');
+      const lab = chip.querySelector('[data-scope-label]'); if (lab) lab.textContent = info.label;
+      const platEl = chip.querySelector('.scope-tag-plat');
+      if (platEl) platEl.textContent = info.platLabel ? info.platLabel + ' · ' + info.kindLabel : info.kindLabel;
+    });
+  }
+  function scopeChipHtml(raw, ctx) {
+    const info = scopeValueInfo(raw);
+    const cls = info.platform === 'wechat' ? 'wechat' : (info.platform === 'red' ? 'qq' : 'plain');
+    const showId = info.label !== info.id && !(info.kind === 'private' && info.label.includes(info.id));
+    return '<span class="scope-tag plat-' + cls + '" data-scope-chip data-raw="' + esc(raw) + '" title="' + esc(info.id) + '">' +
+      '<span class="scope-tag-plat">' + esc(info.platLabel ? info.platLabel + ' · ' + info.kindLabel : info.kindLabel) + '</span>' +
+      '<span class="scope-tag-name" data-scope-label>' + esc(info.label) + '</span>' +
+      (showId ? '<code class="scope-tag-id">' + esc(info.id) + '</code>' : '') +
+      '<button type="button" class="scope-tag-x" data-action="scope-remove" data-kind="' + esc(ctx.kind || '') + '" data-feature="' + esc(ctx.feat || '') + '" data-side="' + esc(ctx.side || '') + '" data-raw="' + esc(raw) + '" aria-label="移除 ' + esc(info.label) + '">×</button></span>';
+  }
+  function scopeListOf(kind, feat = '', side = '') {
+    if (!store.settingsForm) return [];
+    if (feat) {
+      const v = store.settingsForm.channels && store.settingsForm.channels[feat];
+      return v ? splitList(v[side]) : [];
+    }
+    const gf = store.settingsForm.gf || {};
+    return splitList(kind === 'blacklist' ? gf.blacklist : gf.whitelist);
+  }
+  function scopePathOf(kind, feat = '', side = '') {
+    return feat ? 'channels.' + feat + '.' + side : 'gf.' + kind;
+  }
+  function scopeEditorHtml(kind, feat = '', side = '') {
+    const list = scopeListOf(kind, feat, side);
+    const isChannel = !!feat;
+    const title = isChannel ? (side === 'white' ? '白名单' : '黑名单') : (kind === 'blacklist' ? '黑名单' : '白名单');
+    const label = isChannel ? (side === 'white' ? '只响应这些会话' : '排除这些会话') : (kind === 'blacklist' ? '忽略这些群聊和私聊' : '只响应这些群聊，私聊不受限制');
+    const chips = list.length ? list.map((raw) => scopeChipHtml(raw, { kind, feat, side })).join('') : '<div class="scope-empty-inline">' + (isChannel ? (side === 'white' ? '留空表示全部会话；点下方按钮挑群或手动添加。' : '尚未添加要排除的会话。') : (kind === 'blacklist' ? '还没有忽略任何会话，全部群聊与私聊都会响应。' : '还没有添加白名单群聊。')) + '</div>';
+    const pid = 'scope-' + (isChannel ? 'ch-' + feat + '-' + side : 'gf-' + kind);
+    const baseAttrs = 'data-pick-apply="settings-scope" data-scope-kind="' + esc(kind) + '" data-scope-feature="' + esc(feat) + '" data-scope-side="' + esc(side || '') + '"';
+    return '<div class="scope-editor' + (isChannel ? ' in-channel' : '') + '" data-scope-editor data-kind="' + esc(kind) + '" data-feature="' + esc(feat) + '" data-side="' + esc(side || '') + '" id="' + esc(pid) + '">' +
+      (isChannel ? '' : '<div class="scope-editor-head"><div><h3>' + esc(title) + '</h3><div class="hint">' + esc(label) + '</div></div>' +
+        '<label class="switch"><input type="checkbox" data-sf-check="gf.enable_' + esc(kind) + '" ' + ((store.settingsForm.gf || {})['enable_' + kind] ? 'checked' : '') + ' aria-label="启用' + esc(title) + '"><span class="track"></span><span class="thumb"></span></label></div>') +
+      '<div class="scope-tags" aria-label="' + esc(title) + '会话列表">' + chips + '</div>' +
+      '<div class="scope-editor-foot"><span class="scope-count" data-scope-count>' + (list.length ? '已选 ' + list.length + ' 个会话' : '未选择') + '</span>' +
+        '<div class="scope-editor-actions">' +
+          '<button type="button" class="scope-add-btn" data-action="open-picker" data-mode="sessions" data-target-kind="sessions" ' + baseAttrs + '><svg class="ico ico-sm" aria-hidden="true"><use href="#i-search"/></svg>选择会话</button>' +
+          '<button type="button" class="scope-add-btn outline" data-action="open-picker" data-mode="sessions" data-target-kind="sessions" data-manual-focus="1" ' + baseAttrs + '><svg class="ico ico-sm" aria-hidden="true"><use href="#i-plug"/></svg>手动添加</button>' +
+          (list.length ? '<button type="button" class="scope-add-btn ghost" data-action="scope-clear-list" data-kind="' + esc(kind) + '" data-feature="' + esc(feat) + '" data-side="' + esc(side || '') + '">清空</button>' : '') +
+        '</div></div></div>';
+  }
+  function updateScopeEditorDom(kind, feat = '', side = '') {
+    if (!store.settingsForm) return;
+    const root = document.querySelector('.scope-editor[data-kind="' + CSS.escape(kind) + '"][data-feature="' + CSS.escape(feat) + '"][data-side="' + CSS.escape(side || '') + '"]');
+    if (!root) return;
+    const tmp = document.createElement('div'); tmp.innerHTML = scopeEditorHtml(kind, feat, side);
+    const next = tmp.firstElementChild;
+    root.replaceWith(next);
+    if (feat) {
+      const row = document.querySelector('.scope-row[data-scope="' + CSS.escape(feat) + '"]');
+      if (row) {
+        const v = store.settingsForm.channels[feat] || { white: '', black: '' };
+        const count = uniq(splitList(v.white).concat(splitList(v.black))).length;
+        const sm = row.querySelector('summary small'); if (sm) sm.textContent = count ? '限制 ' + count + ' 个会话' : '不限';
+        row.dataset.restricted = count ? '1' : '0';
+      }
+    }
+    syncSettingsSave();
+    applyScopeFilter();
+  }
+  function applyScopeFilter() {
+    if (store.tab !== 'settings' || store.settingsTab !== 'scopes') return;
+    const q = $('#scope-search') ? $('#scope-search').value : '';
+    const terms = proTerms(q);
+    const quick = store.scopeQuick || 'all';
+    let matched = false;
+    document.querySelectorAll('.scope-row').forEach((row) => {
+      const name = row.querySelector('b') ? row.querySelector('b').textContent : '';
+      const textOk = proMatchTerms(row.dataset.scope + ' ' + name, terms);
+      const restricted = row.dataset.restricted === '1';
+      const quickOk = quick === 'all' || (quick === 'restricted' && restricted) || (quick === 'open' && !restricted);
+      row.hidden = !(textOk && quickOk);
+      if (!row.hidden) matched = true;
+    });
+    const empty = $('#scope-empty'); if (empty) { empty.hidden = matched || !document.querySelector('.scope-row'); empty.textContent = quick === 'restricted' ? '没有已设置范围的功能' : quick === 'open' ? '没有未限制的功能' : '没有找到这个功能'; }
   }
   function renderSettings() {
     if (!store.settings || !store.settingsForm) {
@@ -1960,25 +2193,28 @@
         '<div class="switch-row"><div><div class="label">启用控制台</div><div class="hint">访问口令 ' + (s.console && s.console.token_set ? '已设置（不回显）' : '未设置') + '。绑定地址、端口与开关改动需重启宿主后生效；其余设置保存后立即生效</div></div><label class="switch"><input type="checkbox" data-sf-check="console.enabled" ' + (f.console.enabled ? 'checked' : '') + ' aria-label="启用控制台"><span class="track"></span><span class="thumb"></span></label></div>' +
         '</div></details></div>';
     } else if (tab === 'scopes') {
-      const scope = (type, label, hint) => {
-        const manual = type === 'blacklist' ? 'bl' : 'wl';
-        return '<div class="card settings-card"><div class="switch-row"><div><h3>' + label + '</h3><div class="hint">' + hint + '</div></div><label class="switch"><input type="checkbox" data-sf-check="gf.enable_' + type + '" ' + (f.gf['enable_' + type] ? 'checked' : '') + ' aria-label="启用' + label + '"><span class="track"></span><span class="thumb"></span></label></div>' +
-          '<textarea class="input" id="sf-' + manual + '" rows="2" data-sf="gf.' + type + '" placeholder="每行一个群号或会话 ID" aria-label="' + label + '会话">' + esc(f.gf[type]) + '</textarea></div>';
-      };
       const sorted = Object.keys(f.channels).sort((a, b) => featureDisplayName(a).localeCompare(featureDisplayName(b), 'zh'));
-      body = '<div class="section-head"><h2>全局消息过滤</h2></div><p class="settings-note">黑名单和白名单只能启用一个，关闭时会保留列表。</p>' +
-        '<div class="settings-columns">' + scope('blacklist', '黑名单', '忽略这些群聊和私聊') + scope('whitelist', '白名单', '只响应这些群聊，私聊不受限制') + '</div>' +
-        (sorted.length ? '<div class="section-head"><h2>功能生效范围</h2><span>' + sorted.length + ' 项</span></div>' +
-        '<p class="settings-note">选择功能单独设限制。白名单留空表示全部会话，黑名单优先。</p>' +
-        (sorted.length > 5 ? '<input id="scope-search" class="input" type="search" aria-label="查找功能" placeholder="按名称查找功能" autocomplete="off">' : '') +
+      const restrictedCount = sorted.filter((feat) => { const v = f.channels[feat]; return uniq(splitList(v.white).concat(splitList(v.black))).length > 0; }).length;
+      const quick = store.scopeQuick || 'all';
+      body = '<div class="section-head"><h2>全局消息过滤</h2><span>黑名单与白名单互斥</span></div>' +
+        '<p class="settings-note">点击列表里的 × 可移除；「选择会话」从 QQ / 微信目录多选，「手动添加」可指定适配器后输入群号或会话 ID。</p>' +
+        '<div class="settings-columns">' + scopeEditorHtml('blacklist') + scopeEditorHtml('whitelist') + '</div>' +
+        (sorted.length ? '<div id="scope-features" class="section-head"><h2>功能生效范围</h2><span>' + sorted.length + ' 项</span></div>' +
+        '<p class="settings-note">给单个功能设置白名单或黑名单；白名单留空表示全部会话，黑名单优先。展开某一项即可编辑。</p>' +
+        '<div class="scope-toolbar">' +
+          (sorted.length > 5 ? '<label class="scope-search-wrap"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-search"/></svg><input id="scope-search" class="input" type="search" aria-label="查找功能" placeholder="按名称查找功能" autocomplete="off"></label>' : '') +
+          '<div class="scope-quick" role="group" aria-label="按范围状态筛选">' +
+            '<button type="button" class="scope-quick-btn' + (quick === 'all' ? ' active' : '') + '" data-action="scope-quick" data-quick="all" aria-pressed="' + (quick === 'all') + '">全部 ' + sorted.length + '</button>' +
+            '<button type="button" class="scope-quick-btn' + (quick === 'restricted' ? ' active' : '') + '" data-action="scope-quick" data-quick="restricted" aria-pressed="' + (quick === 'restricted') + '">已限制 ' + restrictedCount + '</button>' +
+            '<button type="button" class="scope-quick-btn' + (quick === 'open' ? ' active' : '') + '" data-action="scope-quick" data-quick="open" aria-pressed="' + (quick === 'open') + '">不限 ' + (sorted.length - restrictedCount) + '</button>' +
+          '</div></div>' +
         '<div class="scope-list">' + sorted.map((feat) => {
           const name = featureDisplayName(feat);
           const v = f.channels[feat];
           const count = uniq(splitList(v.white).concat(splitList(v.black))).length;
-          return '<details class="adv-details scope-row" data-scope="' + esc(feat) + '"><summary><b>' + esc(name) + '</b><small>' + (count ? '限制 ' + count + ' 个会话' : '不限') + '</small></summary><div class="adv-body">' +
-            '<div class="channel-cols"><div class="form-row"><label for="ch-w-' + esc(feat) + '">白名单</label><textarea class="input" id="ch-w-' + esc(feat) + '" rows="2" placeholder="每行一个会话 ID" data-sf="channels.' + esc(feat) + '.white">' + esc(v.white) + '</textarea></div>' +
-            '<div class="form-row"><label for="ch-b-' + esc(feat) + '">黑名单</label><textarea class="input" id="ch-b-' + esc(feat) + '" rows="2" placeholder="每行一个会话 ID" data-sf="channels.' + esc(feat) + '.black">' + esc(v.black) + '</textarea></div></div>' +
-            '<button class="mini-btn" data-action="clear-channel" data-feature="' + esc(feat) + '">清空范围</button></div></details>';
+          return '<details class="adv-details scope-row" data-scope="' + esc(feat) + '" data-restricted="' + (count ? '1' : '0') + '"><summary><span class="scope-row-title"><b>' + esc(name) + '</b><small>' + (count ? '限制 ' + count + ' 个会话' : '不限') + '</small></span></summary><div class="adv-body">' +
+            '<div class="channel-cols">' + scopeEditorHtml('', feat, 'white') + scopeEditorHtml('', feat, 'black') + '</div>' +
+            '<div class="scope-row-foot"><button class="mini-btn" data-action="clear-channel" data-feature="' + esc(feat) + '">清空范围</button></div></div></details>';
         }).join('') + '<div class="empty compact" id="scope-empty" hidden>没有找到这个功能</div></div>' : '');
     } else if (tab === 'connections') {
       body = renderAccounts(f, s);
@@ -2010,6 +2246,7 @@
       if (tab === 'connections') f.bots.forEach((b, idx) => {
         const field = $('#bot-token-' + idx); if (field && b.token) field.value = b.token;
       });
+      if (tab === 'scopes') { applyScopeFilter(); loadScopeDirectory(); }
     });
     return '<div class="page settings-page"><div class="settings-heading"><h2>系统设置</h2><button class="icon-btn" data-action="settings-refresh" aria-label="重新读取设置" title="重新读取设置"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg></button></div>' +
       (store.settingsError ? '<div class="notice err">' + esc(store.settingsError) + '</div>' : '') +
@@ -3102,6 +3339,7 @@
     try {
       if (action === 'settings-tab') {
         store.settingsTab = el.dataset.stab || 'general'; render(true);
+        if (store.settingsTab === 'scopes') { applyScopeFilter(); loadScopeDirectory(); }
         $('#stab-' + store.settingsTab)?.focus({ preventScroll: true });
       } else if (action === 'settings-refresh') {
         if (settingsDirty() && !(await confirmDialog({ title: '重新读取设置？', body: '尚未保存的修改会被清除。', confirmLabel: '重新读取', cancelLabel: '继续编辑', danger: true }))) return;
@@ -3119,8 +3357,28 @@
       } else if (action === 'appearance-reset') {
         appearance.picked = []; await appearance.set({ ...THEME_DEFAULT }); await appearance.setScale(1); await appearance.setReading({ line: 'standard', width: 'standard' }); if (store.tab === 'appearance') render(true); toast('外观已恢复默认');
       } else if (action === 'clear-channel') {
-        const row = el.closest('[data-scope]');
-        row.querySelectorAll('textarea').forEach((field) => { field.value = ''; settingsField(field.dataset.sf, ''); });
+        const feat = el.dataset.feature || '';
+        if (feat && store.settingsForm && store.settingsForm.channels[feat]) {
+          settingsField('channels.' + feat + '.white', ''); settingsField('channels.' + feat + '.black', '');
+          updateScopeEditorDom('', feat, 'white'); updateScopeEditorDom('', feat, 'black');
+        }
+      } else if (action === 'scope-clear-list') {
+        const kind = el.dataset.kind || '', feat = el.dataset.feature || '', side = el.dataset.side || '';
+        const path = scopePathOf(kind, feat, side);
+        settingsField(path, '');
+        updateScopeEditorDom(kind, feat, side);
+      } else if (action === 'scope-remove') {
+        const kind = el.dataset.kind || '', feat = el.dataset.feature || '', side = el.dataset.side || '';
+        const raw = el.dataset.raw || '';
+        const path = scopePathOf(kind, feat, side);
+        const cur = scopeListOf(kind, feat, side);
+        const next = cur.filter((x) => x !== raw);
+        settingsField(path, next.join('\n'));
+        updateScopeEditorDom(kind, feat, side);
+      } else if (action === 'scope-quick') {
+        store.scopeQuick = el.dataset.quick || 'all';
+        document.querySelectorAll('.scope-quick-btn').forEach((b) => { const on = (b.dataset.quick || 'all') === store.scopeQuick; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); });
+        applyScopeFilter();
       } else if (action === 'reconnect-bots') {
         setBusy(1); try { await api('/api/settings', { method: 'POST', body: { reconnect: true } }); toast('正在重连已保存的账号'); await refresh(true); } finally { setBusy(-1); }
       } else if (action === 'add-bot') {
@@ -3642,16 +3900,7 @@
   document.addEventListener('input', (e) => {
     const sf = e.target.closest('[data-sf]');
     if (sf) { settingsField(sf.dataset.sf, sf.type === 'checkbox' ? sf.checked : sf.value); return; }
-    if (e.target.id === 'scope-search') {
-      const terms = proTerms(e.target.value);
-      let matched = false;
-      document.querySelectorAll('.scope-row').forEach((row) => {
-        row.hidden = !proMatchTerms(row.dataset.scope + ' ' + row.querySelector('b').textContent, terms);
-        if (!row.hidden) matched = true;
-      });
-      $('#scope-empty').hidden = matched;
-      return;
-    }
+    if (e.target.id === 'scope-search') { applyScopeFilter(); return; }
     if (e.target.id === 'sticker-search') {
       store.stickerQuery = e.target.value;
       const pos = e.target.selectionStart || e.target.value.length;
@@ -3883,11 +4132,39 @@
   const PRO = {
     toastTimer: null, toastRemain: 0, toastEndAt: 0, toastPaused: false, toastAction: null,
     tLabels: new Map(), tStatus: new Map(), tInflight: false,
-    picker: null, helpOpenIds: {}, cmdFilterCache: {},
+    picker: null, dirCache: {}, helpOpenIds: {}, cmdFilterCache: {},
     suppressPop: false, fromPop: false,
     migWiz: null, recallSaving: false, draftSaving: false,
   };
   function proClone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+  function proSchemaMergedConfig(schema, config) {
+    const out = proClone(config || {});
+    const mergeNested = (defVal, curVal) => {
+      if (defVal && typeof defVal === 'object' && !Array.isArray(defVal)) {
+        const obj = (curVal && typeof curVal === 'object' && !Array.isArray(curVal)) ? curVal : {};
+        const res = {};
+        for (const k of Object.keys(defVal)) res[k] = mergeNested(defVal[k], obj[k]);
+        for (const k of Object.keys(obj)) if (!(k in res)) res[k] = obj[k];
+        return res;
+      }
+      return curVal === undefined ? proClone(defVal) : curVal;
+    };
+    for (const field of (schema || [])) {
+      if (field.kind === 'table') {
+        const def = (field.default && typeof field.default === 'object' && !Array.isArray(field.default)) ? field.default : {};
+        if (field.widget === 'kv' || field.key === 'custom' || field.key === 'groups' || field.key === 'providers') {
+          if (out[field.key] === undefined) out[field.key] = proClone(field.default || {});
+          continue;
+        }
+        out[field.key] = mergeNested(def, out[field.key]);
+      } else if (out[field.key] === undefined && field.default !== undefined) {
+        out[field.key] = proClone(field.default);
+      }
+    }
+    return out;
+  }
+  function proDraftConfig(pkg, feature) { return proSchemaMergedConfig(pkg.config_schema || [], feature.config || {}); }
+
   function proStable(v) {
     if (v === undefined) return '"__undef__"';
     if (v === null || typeof v !== 'object') return JSON.stringify(v);
@@ -4254,6 +4531,7 @@
       return 'string';
     }
     if (k === 'list') {
+      if (w === 'templates') return 'templates';
       const arr = Array.isArray(val) ? val : [];
       if (w === 'targets') return 'targets';
       if (w === 'groups') return 'groups';
@@ -4273,7 +4551,7 @@
     }
     return 'string';
   }
-  function proSubSchema(tablePath, subKey, val, topField) {
+  function proSubSchema(tablePath, subKey, val, topField, feature = '') {
     const topKey = tablePath[0];
     const sc = { key: subKey, label: proHumanizeKey(subKey), kind: 'string', default: val === undefined ? '' : val, description: '', choices: [], widget: '', depends: null };
     if (typeof val === 'boolean') { sc.kind = 'bool'; sc.default = val; }
@@ -4285,17 +4563,96 @@
       if (subKey === 'api_key') { sc.kind = 'secret'; sc.label = '接口密钥'; sc.placeholder = 'sk-...'; }
       if (subKey === 'models') { sc.kind = 'list'; sc.widget = 'chips'; sc.label = '固定模型列表（可选）'; }
     }
-    if (topKey === 'groups' && (tablePath[1] !== undefined)) {
-      // lurker.groups / welcome.groups 的子键覆盖（全部可选，空则沿用全局）
-      sc.omitIfEmpty = true;
-      if (subKey === 'days') { sc.kind = 'int'; sc.label = '潜水判定天数'; sc.unit = '天'; }
-      if (subKey === 'min_messages') { sc.kind = 'int'; sc.label = '最少发言条数'; sc.unit = '条'; }
-      if (subKey === 'newcomer_days') { sc.kind = 'int'; sc.label = '新人保护天数'; sc.unit = '天'; }
-      if (subKey === 'exempt') { sc.kind = 'list'; sc.widget = 'users'; sc.label = '本群额外豁免账号'; }
-      if (subKey === 'enabled' || subKey === 'image') {
-        sc.kind = 'tri'; sc.label = subKey === 'enabled' ? '本群功能开关' : '配图开关';
+    const tpl = (label, desc = '') => { sc.kind = 'list'; sc.widget = 'templates'; sc.default = Array.isArray(val) ? val.slice() : []; sc.label = label; sc.description = desc; };
+    const chips = (label, widget = 'chips') => { sc.kind = 'list'; sc.widget = widget; sc.default = Array.isArray(val) ? val.slice() : []; sc.label = label; };
+    if (feature === 'welcome') {
+      if (topKey === 'join') {
+        if (subKey === 'enabled') { sc.kind = 'bool'; sc.label = '进群时欢迎'; }
+        if (subKey === 'text') tpl('欢迎词（多种说法随机发送）', '支持 {at} 真 @、{name}、{group}、{avatar}、{image}、{face:14}、{甲|乙} 与自定义占位符。全部删掉就不发文字。');
+        if (subKey === 'recall_seconds') { sc.kind = 'int'; sc.label = '欢迎自动撤回'; sc.unit = '秒'; }
+        if (subKey === 'images') chips('配图（图库文件名或图片直链）');
+      } else if (topKey === 'leave') {
+        if (subKey === 'enabled') { sc.kind = 'bool'; sc.label = '退群时说一声'; }
+        if (subKey === 'text') tpl('主动退群文案');
+        if (subKey === 'kicked_text') tpl('被移出文案（支持 {operator}）');
+        if (subKey === 'recall_seconds') { sc.kind = 'int'; sc.label = '送别自动撤回'; sc.unit = '秒'; }
+      } else if (topKey === 'verify') {
+        if (subKey === 'enabled') { sc.kind = 'bool'; sc.label = '启用入群验证'; }
+        if (subKey === 'mode') { sc.kind = 'enum'; sc.label = '验证方式'; sc.choices = ['any','answer','code','math']; sc.choice_labels = { any: '说任意一句话', answer: '发出口令', code: '回随机验证码', math: '算一道加法' }; }
+        if (subKey === 'answers') chips('口令候选（任意一条命中即通过）');
+        if (subKey === 'timeout_seconds') { sc.kind = 'int'; sc.label = '验证时限'; sc.unit = '秒'; sc.min = 5; sc.max = 86400; }
+        if (subKey === 'attempts') { sc.kind = 'int'; sc.label = '最多答错次数（0 不限）'; sc.unit = '次'; sc.min = 0; sc.max = 20; }
+        if (subKey === 'remind_seconds') chips('倒计时提醒时间点', 'chips');
+        if (subKey === 'remind_merge_seconds') { sc.kind = 'int'; sc.label = '提醒合并窗口'; sc.unit = '秒'; sc.min = 0; sc.max = 120; }
+        if (subKey === 'action') { sc.kind = 'enum'; sc.label = '未通过处理'; sc.choices = ['record','kick','mute']; sc.choice_labels = { record: '只记录留档', kick: '移出群聊', mute: '禁言' }; }
+        if (subKey === 'record_days') { sc.kind = 'int'; sc.label = '留档保留天数'; sc.unit = '天'; }
+        if (subKey === 'record_limit') { sc.kind = 'int'; sc.label = '每群留档上限'; sc.unit = '人'; }
+        if (subKey === 'record_page_size') { sc.kind = 'int'; sc.label = '留档每页人数'; sc.unit = '人'; }
+        if (subKey === 'record_review_hours') { sc.kind = 'int'; sc.label = '复核观察期'; sc.unit = '小时'; }
+        if (subKey === 'mute_seconds') { sc.kind = 'int'; sc.label = '禁言时长'; sc.unit = '秒'; }
+        if (subKey === 'kick_permanent') { sc.kind = 'bool'; sc.label = '移出后禁止再次申请'; }
+        if (subKey === 'recall_unverified') { sc.kind = 'bool'; sc.label = '撤回验证通过前的发言'; }
+        if (subKey === 'prompt_text') tpl('验证说明');
+        if (subKey === 'remind_text') tpl('倒计时提醒');
+        if (subKey === 'wrong_text') tpl('答错提示');
+        if (subKey === 'pass_text') tpl('通过提示');
+        if (subKey === 'fail_text') tpl('未通过提示');
+        if (subKey === 'recall_seconds') { sc.kind = 'int'; sc.label = '验证结果自动撤回'; sc.unit = '秒'; }
+      } else if (topKey === 'approve') {
+        if (subKey === 'enabled') { sc.kind = 'bool'; sc.label = '自动审批入群申请'; }
+        if (subKey === 'keywords') chips('自动通过关键词（留空=全部同意）');
+        if (subKey === 'reject') { sc.kind = 'bool'; sc.label = '不匹配时自动拒绝'; }
+        if (subKey === 'reject_message') { sc.kind = 'string'; sc.label = '拒绝说明'; }
+      } else if (topKey === 'phrases_map') {
+        const labels = { task_any: '{task} · 说任意一句话', task_answer: '{task} · 发出口令', task_code: '{task} · 回验证码', task_math: '{task} · 算加法', punish_kick: '{punish} · 移出', punish_mute: '{punish} · 禁言', punish_none: '{punish} · 记在案', chances: '{chances} 剩余次数', greeting_morning: '{greeting} · 早上', greeting_forenoon: '{greeting} · 上午', greeting_noon: '{greeting} · 中午', greeting_afternoon: '{greeting} · 下午', greeting_evening: '{greeting} · 晚上', greeting_night: '{greeting} · 深夜', crowd: '{name} · 人多时' };
+        tpl(labels[subKey] || subKey);
+      } else if (topKey === 'custom') {
+        tpl('{' + subKey + '} 的内容');
+      } else if (topKey === 'groups' && tablePath[1] !== undefined) {
+        sc.omitIfEmpty = true;
+        if (subKey === 'join_enabled' || subKey === 'leave_enabled' || subKey === 'verify_enabled' || subKey === 'approve_enabled' || subKey === 'enabled' || subKey === 'image') {
+          sc.kind = 'tri';
+          sc.label = { join_enabled: '进群欢迎开关', leave_enabled: '退群送别开关', verify_enabled: '入群验证开关', approve_enabled: '申请审批开关', enabled: '本群欢迎总开关', image: '本群配图开关' }[subKey];
+        }
+        if (subKey === 'join_text' || subKey === 'leave_text' || subKey === 'kicked_text' || subKey === 'text') {
+          sc.kind = 'text-tri'; sc.label = { join_text: '本群欢迎词', leave_text: '本群主动退群文案', kicked_text: '本群被移出文案', text: '本群欢迎文案' }[subKey];
+        }
+        if (subKey === 'images') chips('本群欢迎配图');
+        if (subKey === 'verify_mode') { sc.kind = 'enum'; sc.label = '本群验证方式'; sc.choices = ['any','answer','code','math']; sc.choice_labels = { any: '任意消息', answer: '口令', code: '验证码', math: '加法题' }; }
+        if (subKey === 'answers' || subKey === 'keywords') chips(subKey === 'answers' ? '本群验证口令' : '本群申请通过关键词');
       }
-      if (subKey === 'text') { sc.kind = 'text-tri'; sc.label = '本群欢迎文案'; }
+    }
+    if (feature === 'lurker') {
+      if (topKey === 'list') {
+        if (subKey === 'image') { sc.kind = 'bool'; sc.label = '名单出成长图'; }
+        if (subKey === 'avatars') { sc.kind = 'bool'; sc.label = '长图带头像'; }
+        if (subKey === 'rows_per_image') { sc.kind = 'int'; sc.label = '每条名单行数 / 每张图行数'; sc.unit = '行'; sc.min = 1; sc.max = 200; }
+      } else if (topKey === 'pace') {
+        const labels = { interval_seconds: ['每人间隔', '秒'], burst: ['每批人数', '人'], rest_seconds: ['每批休息', '秒'], max_per_run: ['单次最多移出', '人'] };
+        if (labels[subKey]) { sc.kind = 'int'; sc.label = labels[subKey][0]; sc.unit = labels[subKey][1]; }
+      } else if (topKey === 'warn') {
+        const labels = { grace_days: ['提醒后宽限', '天'], batch: ['每条最多 @ 人数', '人'], pause_seconds: ['两条之间停顿', '秒'], escalate: ['到期自动移出', ''] };
+        if (labels[subKey]) { if (subKey === 'escalate') { sc.kind = 'bool'; } else { sc.kind = 'int'; sc.unit = labels[subKey][1]; } sc.label = labels[subKey][0]; }
+        if (subKey === 'mode') { sc.kind = 'enum'; sc.label = '提醒方式'; sc.choices = ['mention','digest','private','mention_private','digest_private']; sc.choice_labels = { mention: '群里 @ 每个人', digest: '群里一条不 @', private: '只私聊', mention_private: '群里 @ 并私聊', digest_private: '群里一条并私聊' }; }
+        if (subKey === 'text') tpl('群里 @ 时说的话');
+        if (subKey === 'digest_text') tpl('群里一条（不 @）时说的话');
+        if (subKey === 'private_text') tpl('私聊时说的话');
+      } else if (topKey === 'auto') {
+        const labels = { max_kicks: ['每群一次最多移出', '人'], max_ratio: ['人数异常上限', '%'], time: ['每天几点检查', ''], warn: ['先提醒再移出', ''], enabled: ['启用自动清理', ''], announce: ['做完在群里说一声', ''] };
+        if (labels[subKey]) { if (['warn','enabled','announce'].includes(subKey)) sc.kind = 'bool'; else if (subKey === 'time') { sc.kind = 'string'; sc.widget = 'time'; } else { sc.kind = 'int'; sc.unit = labels[subKey][1]; } sc.label = labels[subKey][0]; }
+        if (subKey === 'groups') chips('自动清理哪些群', 'groups');
+        if (subKey === 'weekdays') chips('每周哪几天（1=周一 … 7=周日）');
+        if (subKey === 'announce_text') tpl('群里公告文案');
+      } else if (topKey === 'groups' && tablePath[1] !== undefined) {
+        sc.omitIfEmpty = true;
+        if (subKey === 'days') { sc.kind = 'int'; sc.label = '潜水判定天数'; sc.unit = '天'; }
+        if (subKey === 'min_messages') { sc.kind = 'int'; sc.label = '最少发言条数'; sc.unit = '条'; }
+        if (subKey === 'newcomer_days') { sc.kind = 'int'; sc.label = '新人保护天数'; sc.unit = '天'; }
+        if (subKey === 'exempt') chips('本群额外豁免账号', 'users');
+      }
+    }
+    if (topKey === 'groups' && (tablePath[1] !== undefined) && feature !== 'welcome' && feature !== 'lurker') {
+      sc.omitIfEmpty = true;
     }
     if (subKey === 'windows' && Array.isArray(val)) { sc.label = '时间段列表'; sc.placeholder = '09:00-12:00'; }
     if (subKey === 'weekdays' && Array.isArray(val)) { sc.label = '生效星期（1=周一 … 7=周日）'; sc.placeholder = '如 1,2,3,4,5'; }
@@ -4334,7 +4691,12 @@
   function proRenderField(pkgId, feature, field, val, origVal, path, extraClass) {
     const draft = (store.drafts[pkgId] || {})[feature] || {};
     const cur = val !== undefined ? val : proGetPath(draft, path);
-    const orig = origVal !== undefined ? origVal : proGetPath(((store.data.plugins.find((p) => p.id === pkgId) || { features: [] }).features.find((f) => f.id === feature) || {}).config || {}, path);
+    let orig = origVal;
+    if (orig === undefined) {
+      const _pkg = store.data.plugins.find((p) => p.id === pkgId);
+      const _feat = _pkg && (_pkg.features || []).find((f) => f.id === feature);
+      orig = proGetPath(proSchemaMergedConfig((_pkg && _pkg.config_schema) || [], (_feat && _feat.config) || {}), path);
+    }
     const wt = proWidgetType(field, cur, feature);
     const defVal = field.default !== undefined && field.default !== null ? field.default : (wt === 'list' || wt === 'chips' || wt === 'targets' || wt === 'groups' || wt === 'users' ? [] : (field.kind === 'table' ? {} : ''));
     const dirty = proIsDirtyVal(cur, orig);
@@ -4443,6 +4805,7 @@
         : '<input class="input" id="' + esc(fid) + '" type="' + (isUrl ? 'url' : 'text') + '"' + (isUrl ? ' inputmode="url"' : '') + common + ' data-kind="' + (wt === 'text' ? 'text' : 'string') + '" data-pkind="string" value="' + esc(str) + '" placeholder="' + esc(field.placeholder || '') + '" aria-label="' + esc(proFieldLabel(field)) + '">';
       return inputHtml + proTemplateExtras(field, str, path, feature);
     }
+    if (wt === 'templates') return proTemplatesWidgetInner(pkgId, feature, field, cur, path);
     if (wt === 'chips' || wt === 'urls' || wt === 'choice-chips' || wt === 'groups' || wt === 'users') return proTagsWidgetInner(pkgId, feature, field, cur, path, wt);
     if (wt === 'time-list') return proTimeListInner(pkgId, feature, field, cur, path);
     if (wt === 'live-targets') return proLiveTargetsInner(pkgId, feature, field, cur, path);
@@ -4496,6 +4859,20 @@
       pickBtn +
       '<button type="button" class="tonal-btn outline" data-action="pro-list-add" style="min-height:44px">添加</button></div>' +
       '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
+  }
+  function proTemplatesWidgetInner(pkgId, feature, field, cur, path) {
+    const arr = Array.isArray(cur) ? cur.map(String) : (typeof cur === 'string' && cur ? [cur] : []);
+    const pathStr = JSON.stringify(path);
+    const rows = arr.length ? arr.map((text, i) =>
+      '<div class="p-tpl-card"><div class="p-tpl-head"><span>说法 ' + (i + 1) + '</span><button type="button" class="p-icon-btn" data-action="pro-tpl-del" data-idx="' + i + '" aria-label="删除第 ' + (i + 1) + ' 种说法">×</button></div>' +
+      '<textarea class="input" rows="' + (text.length > 120 ? '4' : '2') + '" data-p-tpl data-idx="' + i + '" data-pp="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-pkind="tpl" placeholder="输入文案，可留空；多种说法随机一种" aria-label="说法 ' + (i + 1) + '">' + esc(text) + '</textarea></div>'
+    ).join('') : '<div class="p-empty-inline">还没有文案；留空表示这种情况不发消息。</div>';
+    const vars = proTemplateVars(field, arr[0] || (field.description || ''), feature);
+    const chips = vars.length ? '<div class="tpl-chips"><span class="cmd-ex-label">点按插入变量：</span>' + vars.map(([tok]) => '<button type="button" class="tpl-chip" data-action="pro-insert-var" data-tok="' + esc(tok) + '">' + esc(tok) + '</button>').join('') + '</div>' : '';
+    const first = arr[0] || '';
+    const preview = vars.length ? '<div class="tpl-preview-wrap"><div class="tpl-preview-label">发送效果预览（示例值）</div><div class="tpl-preview" data-tpl-preview="1">' + esc(proRenderTemplate(first || '（输入文案后这里实时预览）', vars)) + '</div></div>' : '';
+    return '<div class="p-tpl-widget" data-tpl-vars="' + esc(JSON.stringify(vars)) + '">' + rows + '<div class="p-add-row"><button type="button" class="tonal-btn outline" data-action="pro-tpl-add" style="min-height:44px">+ 添加一种说法</button></div>' + chips + preview +
+      '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value=""></div>';
   }
   function proTimeListInner(pkgId, feature, field, cur, path) {
     const arr = Array.isArray(cur) ? cur.map(String) : [];
@@ -4656,7 +5033,7 @@
     const cards = arr.map((item, idx) => {
       const o = (item && typeof item === 'object') ? item : {};
       const rows = keys.map((k) => {
-        const subField = proSubSchema(path.concat([idx]), k, o[k], field);
+        const subField = proSubSchema(path.concat([idx]), k, o[k], field, feature);
         return proRenderField(pkgId, feature, subField, o[k], o[k], path.concat([idx, k]));
       }).join('');
       return '<div class="p-group-card"><div class="p-group-head"><b>第 ' + (idx + 1) + ' 项</b><button type="button" class="p-icon-btn" data-action="pro-obj-del" data-idx="' + idx + '" aria-label="删除第 ' + (idx + 1) + ' 项">×</button></div>' + rows + '</div>';
@@ -4674,13 +5051,13 @@
       const base = path.concat([gk]);
       let inner = '';
       if (knownOverride) {
-        const subs = feature === 'lurker' ? ['days', 'min_messages', 'newcomer_days', 'exempt'] : ['enabled', 'image', 'text'];
+        const subs = feature === 'lurker' ? ['days', 'min_messages', 'newcomer_days', 'exempt'] : ['join_enabled', 'join_text', 'images', 'leave_enabled', 'leave_text', 'kicked_text', 'verify_enabled', 'verify_mode', 'answers', 'approve_enabled', 'keywords'];
         inner = subs.map((sk) => {
-          const sc = proSubSchema(base, sk, val ? val[sk] : undefined, field);
+          const sc = proSubSchema(base, sk, val ? val[sk] : undefined, field, feature);
           return proRenderField(pkgId, feature, sc, val ? val[sk] : undefined, undefined, base.concat([sk]));
         }).join('');
       } else if (val && typeof val === 'object' && !Array.isArray(val)) {
-        inner = Object.keys(val).map((sk) => proRenderField(pkgId, feature, proSubSchema(base, sk, val[sk], field), val[sk], undefined, base.concat([sk]))).join('') +
+        inner = Object.keys(val).map((sk) => proRenderField(pkgId, feature, proSubSchema(base, sk, val[sk], field, feature), val[sk], undefined, base.concat([sk]))).join('') +
           '<div class="p-add-row" data-subadd-row><input class="input" data-subkey-name placeholder="再加一个设置项名称" aria-label="新增子键名称">' +
           '<button type="button" class="tonal-btn outline" data-action="pro-subkey-add" style="min-height:44px">添加子项</button></div>';
       } else {
@@ -4709,14 +5086,14 @@
         '<div class="card-actions"><button type="button" class="tonal-btn primary" data-action="go-oai" style="min-height:44px">前往 AI 供应商页</button></div></div>';
     }
     const obj = (cur && typeof cur === 'object' && !Array.isArray(cur)) ? cur : {};
-    const keys = Object.keys(obj).filter((k) => !(feature === 'welcome' && field.key === 'join' && k === 'images'));
+    const keys = Object.keys(obj).filter((k) => !(feature === 'welcome' && field.key === 'join' && (k === 'images' || k === 'image_enabled')));
     if (!keys.length) {
       return '<div class="p-empty-inline">当前为空表</div><div class="p-add-row" data-subadd-row><input class="input" data-subkey-name placeholder="设置项名称（如 max_messages）" aria-label="新增子键">' +
         '<button type="button" class="tonal-btn outline" data-action="pro-subkey-add" style="min-height:44px">添加设置项</button></div>' +
         '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
     }
     const rows = keys.map((k) => {
-      const sc = proSubSchema(path, k, obj[k], field);
+      const sc = proSubSchema(path, k, obj[k], field, feature);
       return proRenderField(pkgId, feature, sc, obj[k], undefined, path.concat([k]));
     }).join('');
     return '<div class="p-subbox">' + rows + '</div>' +
@@ -4734,7 +5111,8 @@
     const feat = feature || '';
     if (feat === 'live_remind' && (field.key === 'start_text' || field.key === 'end_text')) return [['{name}', '小鹿']];
     if (feat === 'keyword_guard' && field.key === 'notice') return [['{at}', '@小明'], ['{keyword}', '加微信'], ['{action}', '撤回并提醒'], ['{duration}', '10 分钟']];
-    if (feat === 'welcome' && ['phrases', 'text', 'welcome_text', 'farewell_text'].includes(field.key)) return [['{name}', '新伙伴'], ['{at}', '@新伙伴'], ['{group}', '本群']];
+    if (feat === 'welcome') return [['{at}', '@新伙伴'], ['{name}', '小林'], ['{group}', '本群'], ['{user_id}', '10001'], ['{greeting}', '晚上好'], ['{timeout}', '5 分钟'], ['{remaining}', '1 分钟'], ['{task}', '发送「答案」'], ['{answer}', '答案'], ['{punish}', '移出群聊'], ['{chances}', '（还能再试 2 次）'], ['{operator}', '管理员'], ['{face:14}', '😊'], ['{image}', '配图'], ['{avatar}', '头像']];
+    if (feat === 'lurker') return [['{at}', '@小林'], ['{names}', '小林、阿华'], ['{days}', '30'], ['{deadline}', '12 月 26 日'], ['{grace}', '3'], ['{count}', '12'], ['{group}', '本群']];
     const text = (field.description || '') + ' ' + (str || '');
     return PRO_TPL_VARS.filter(([tok]) => text.includes(tok));
   }
@@ -4893,10 +5271,11 @@
     const f = (pkg.features || []).find((x) => x.id === featureId);
     if (!f) return;
     if (!store.drafts[pkg.id]) store.drafts[pkg.id] = {};
-    store.drafts[pkg.id][featureId] = proClone(f.config || {});
+    const mergedCfg = proDraftConfig(pkg, f);
+    store.drafts[pkg.id][featureId] = proClone(mergedCfg);
     if (!store.draftBase) store.draftBase = {};
     if (!store.draftBase[pkg.id]) store.draftBase[pkg.id] = {};
-    store.draftBase[pkg.id][featureId] = proClone(f.config || {});
+    store.draftBase[pkg.id][featureId] = proClone(mergedCfg);
     const prefix = pkg.id + ':' + featureId + ':';
     for (const k of Object.keys(store.fieldErrors || {})) if (k.startsWith(prefix)) delete store.fieldErrors[k];
   }
@@ -4960,10 +5339,12 @@
           else if (depRes.met && inp.dataset.disabledByDependency) { inp.disabled = false; delete inp.dataset.disabledByDependency; }
         });
       } else {
-        // 嵌套子字段：比较草稿值与父字段默认值的对应子项
+        // 嵌套子字段：与实际保存配置（合并 schema 默认后）比较，缺省子项不算已改
         const parentDef = scField.default;
         const defAt = proGetPath(parentDef, path.slice(1));
-        const subDirty = proIsDirtyVal(cur, defAt);
+        const featObj = (pkg.features || []).find((x) => x.id === feature) || {};
+        const origAt = proGetPath(proSchemaMergedConfig(schema, featObj.config || {}), path);
+        const subDirty = proIsDirtyVal(cur, origAt);
         const rst = wrap.querySelector('.p-reset');
         if (rst) {
           const show = subDirty;
@@ -5008,7 +5389,7 @@
     if (path.length === 1) return top;
     const draft = store.drafts[feature] && store.drafts[feature][feature];
     const cur = getCurrentDraftVal(feature, path);
-    return proSubSchema(path.slice(0, -1), path[path.length - 1], cur, top);
+    return proSubSchema(path.slice(0, -1), path[path.length - 1], cur, top, feature);
   }
   function getCurrentDraftVal(feature, path) {
     const s = store.sheet;
@@ -5213,7 +5594,7 @@
           if (!store.drafts[pkg.id]) store.drafts[pkg.id] = {};
           if (!store.draftBase) store.draftBase = {};
           if (!store.draftBase[pkg.id]) store.draftBase[pkg.id] = {};
-          const fresh = proClone(f.config || {});
+          const fresh = proDraftConfig(freshPkg, f);
           store.draftBase[pkg.id][f.id] = proClone(fresh);
           const sub = submittedMap[f.id];
           const cur = store.drafts[pkg.id][f.id];
@@ -5250,10 +5631,11 @@
               const d2 = await refresh(true);
               const fp2 = d2 && d2.plugins.find((p) => p.id === pkg.id);
               if (fp2) for (const f of fp2.features || []) {
-                store.drafts[pkg.id][f.id] = proClone(f.config || {});
+                const mergedCfg = proDraftConfig(fp2, f);
+                store.drafts[pkg.id][f.id] = proClone(mergedCfg);
                 if (!store.draftBase) store.draftBase = {};
                 if (!store.draftBase[pkg.id]) store.draftBase[pkg.id] = {};
-                store.draftBase[pkg.id][f.id] = proClone(f.config || {});
+                store.draftBase[pkg.id][f.id] = proClone(mergedCfg);
               }
               if (store.sheet && store.sheet.type === 'plugin' && store.sheet.id === pkg.id) renderSheetPreserve();
               toast('已撤销刚才的配置保存');
@@ -5370,13 +5752,14 @@
 
     html += '<div id="sec-config"></div>';
     for (const f of pkg.features || []) {
-      const draft = drafts[f.id] || {};
-      const orig = f.config || {};
       const schema = pkg.config_schema || [];
+      const draft = drafts[f.id] || proSchemaMergedConfig(schema, f.config || {});
+      const orig = proSchemaMergedConfig(schema, f.config || {});
       const normal = schema.filter((field) => !field.advanced);
       const advanced = schema.filter((field) => field.advanced);
       const known = new Set(schema.map((field) => field.key));
-      const extraKeys = Object.keys(draft).filter((k) => !known.has(k));
+      const legacyHidden = new Set(pkg.id === 'welcome' ? ['welcome_text','farewell_text','verify_enabled','verify_question','verify_answer','verify_timeout_seconds','verify_timeout_action','verify_max_attempts','verify_record_days','verify_record_limit','verify_review_hours','verify_timeout_mute_minutes','approve_enabled','approve_keywords','approve_reject','approve_reject_message'] : []);
+      const extraKeys = Object.keys(draft).filter((k) => !known.has(k) && !legacyHidden.has(k));
       if (pkg.features.length === 1) {
         html += '<section class="cfg-sec"><div class="p-sec-head" style="margin-bottom:2px"><div class="sub" data-feature-dirty-badge="' + esc(f.id) + '">' + (f.running ? '运行中' : '休眠待命') + ' · 配置自动热生效</div>' +
           '<span class="chip ' + (f.enabled ? 'on' : 'outline') + '">' + (f.enabled ? '已启用' : '已停用') + '</span></div>';
@@ -5460,8 +5843,9 @@
       const prevBase = store.draftBase[id][f.id];
       const dirty = existing !== undefined && prevBase !== undefined && proStable(existing) !== proStable(prevBase);
       if (!existing || !dirty || opts.resetDrafts) {
-        store.drafts[id][f.id] = proClone(f.config || {});
-        store.draftBase[id][f.id] = proClone(f.config || {});
+        const mergedCfg = proDraftConfig(pkg, f);
+        store.drafts[id][f.id] = proClone(mergedCfg);
+        store.draftBase[id][f.id] = proClone(mergedCfg);
       }
     }
     if (store.fieldErrors) {
@@ -6107,16 +6491,15 @@
   }
 
   /* ---------- 选择器弹层 ---------- */
-  function proPickerSelKey(it, targetKind) {
-    const wv = proPickerValueForItem(it, targetKind);
-    return targetKind === 'targets' ? String(it.target || wv) : wv;
-  }
   function proPickerValueForItem(it, targetKind) {
     if (targetKind === 'groups') return String(it.channel_id || it.id || '');
     if (targetKind === 'users') return String(it.id || '');
-    return String(it.target || (it.platform + ':' + it.kind + ':' + it.id));
+    const plat = String(it.platform || 'red').toLowerCase() === 'wx' ? 'wechat' : String(it.platform || 'red').toLowerCase();
+    const kind = it.kind === 'group' ? 'group' : 'private';
+    return String(it.target || (plat + ':' + kind + ':' + (it.channel_id || it.id || '')));
   }
-  function proCurrentListForPicker(opts) {
+  function proPickerSelKey(it, targetKind) { return proPickerValueForItem(it, targetKind); }
+  function proPickerExistingList(opts) {
     if (opts.pickApply === 'recall') {
       const pkg = store.data && store.data.plugins.find((p) => p.id === 'anti_recall');
       const cfg = (pkg && pkg.features && pkg.features[0] && pkg.features[0].config) || {};
@@ -6124,43 +6507,79 @@
       if (cfg.target && String(cfg.target).trim()) list.unshift(String(cfg.target).trim());
       return list;
     }
+    if (opts.pickApply === 'settings-scope') return scopeListOf(opts.scopeKind || 'blacklist', opts.scopeFeature || '', opts.scopeSide || '');
     const draft = (store.drafts[opts.pkgId] || {})[opts.feature] || {};
     const cur = proGetPath(draft, opts.path);
     if (Array.isArray(cur)) return cur.slice();
     if (cur && typeof cur === 'object') return Object.keys(cur);
     return [];
   }
+  function proCurrentListForPicker(opts) { return proPickerExistingList(opts); }
   function proLooseSameValue(a, b, targetKind) {
     const sa = String(a), sb = String(b);
     if (sa === sb) return true;
+    if (targetKind === 'sessions' || targetKind === 'scopes') return sameScopeValue(sa, sb);
     if (targetKind === 'targets') {
       const ta = proParseTargetJs(sa), tb = proParseTargetJs(sb);
       if (ta && tb && ta.norm === tb.norm) return true;
     }
+    if (targetKind === 'groups') {
+      const ca = sa.replace(/^group:/, ''), cb = sb.replace(/^group:/, '');
+      if (ca === cb) return true;
+    }
     return false;
   }
+  function proPickerPlatformList() {
+    const out = [{ id: 'red', label: 'QQ' }, { id: 'wechat', label: '微信' }];
+    for (const c of ((store.data && store.data.satori && store.data.satori.connections) || [])) {
+      const raw = String(c.platform || '').toLowerCase();
+      const p = raw === 'wx' ? 'wechat' : (raw === 'qq' ? 'red' : raw);
+      if (p && !out.some((x) => x.id === p)) out.push({ id: p, label: proPlatShort(p) });
+    }
+    return out;
+  }
+  function proPickerPlatforms() { return proPickerPlatformList(); }
   function proOpenPicker(opts) {
     const modal = $('#picker-modal'), scrim = $('#picker-scrim');
     if (!modal || !scrim) return;
     const mode = opts.mode || 'targets';
-    const initialTab = mode === 'groups' ? 'groups' : (mode === 'users' ? 'friends' : 'groups');
+    const targetKind = opts.targetKind || (mode === 'groups' ? 'groups' : mode === 'users' ? 'users' : mode === 'sessions' ? 'sessions' : 'targets');
+    const initialTab = (mode === 'users') ? 'friends' : 'groups';
+    const livePlats = proPickerPlatformList().map((x) => x.id);
     PRO.picker = {
       mode, pkgId: opts.pkgId || (store.sheet && (store.sheet.id || store.sheet.pkgId)) || '',
-      feature: opts.feature || '', path: opts.path || null,
-      targetKind: opts.targetKind || (mode === 'groups' ? 'groups' : mode === 'users' ? 'users' : 'targets'),
+      feature: opts.feature || '', path: opts.path || null, targetKind,
       pickForKey: !!opts.pickForKey, pickApply: opts.pickApply || '', replaceScalarPath: opts.replaceScalarPath || null,
+      scopeKind: opts.scopeKind || '', scopeFeature: opts.scopeFeature || '', scopeSide: opts.scopeSide || '',
       tab: initialTab, platform: '', query: '', items: [], loading: false, note: '', failed: [],
+      manualPlat: 'red', manualKind: (targetKind === 'users' ? 'private' : 'group'), manualId: '', manualFocus: !!opts.manualFocus,
       sel: new Map(), returnFocus: document.activeElement, seq: 0,
     };
-    $('#picker-title').textContent = mode === 'groups' ? '挑选群聊' : (mode === 'users' ? '挑选联系人' : '挑选推送目标');
-    $('#picker-sub').textContent = mode === 'targets' ? '可按群或私聊挑选，支持跨 QQ 与微信；多选后一次加入' : '按名字或号码搜索，支持多选';
+    const p = PRO.picker;
+    if (targetKind === 'sessions' && p.scopeSide === 'white' && p.scopeKind === 'whitelist') p.manualPlat = livePlats.includes('red') ? 'red' : (livePlats[0] || 'red');
+    if (mode === 'sessions') {
+      $('#picker-title').textContent = '选择会话范围';
+      $('#picker-sub').textContent = '按 QQ / 微信筛选或搜索，下方可手动输入；多选后一次加入';
+    } else if (mode === 'groups') {
+      $('#picker-title').textContent = '挑选群聊';
+      $('#picker-sub').textContent = '按名字或号码搜索，支持多选；也可以手动添加群号';
+    } else if (mode === 'users') {
+      $('#picker-title').textContent = '挑选联系人';
+      $('#picker-sub').textContent = '按名字或号码搜索，支持多选；也可以手动输入账号';
+    } else {
+      $('#picker-title').textContent = '挑选推送目标';
+      $('#picker-sub').textContent = '可按群或私聊挑选，支持跨 QQ 与微信；多选后一次加入，也可手动添加';
+    }
     modal.hidden = false; scrim.hidden = false;
     modal.style.transform = '';
     void modal.offsetHeight;
     modal.classList.add('open'); scrim.classList.add('show');
     proRenderPickerChrome();
     proLoadPickerItems();
-    setTimeout(() => { const i = $('#picker-search-input'); if (i) i.focus({ preventScroll: true }); }, 80);
+    setTimeout(() => {
+      const focusEl = p.manualFocus ? $('#picker-manual-id') : $('#picker-search-input');
+      if (focusEl) { try { focusEl.focus({ preventScroll: true }); } catch {} }
+    }, 90);
   }
   function proClosePicker() {
     const modal = $('#picker-modal'), scrim = $('#picker-scrim');
@@ -6171,32 +6590,69 @@
     setTimeout(() => { if (modal && !modal.classList.contains('open')) { modal.hidden = true; scrim.hidden = true; } }, 260);
     if (back && typeof back.focus === 'function' && document.contains(back)) setTimeout(() => { try { back.focus({ preventScroll: true }); } catch {} }, 30);
   }
-  function proPickerPlatforms() {
-    const conns = (store.data && store.data.satori && store.data.satori.connections) || [];
-    const out = [];
-    for (const c of conns) {
-      if (!(c.online || c.events_live)) continue;
-      const p = c.platform === 'wx' ? 'wechat' : (c.platform || '');
-      if (p && !out.some((x) => x.id === p)) out.push({ id: p, label: proPlatShort(p) });
-    }
-    return out;
-  }
-  function proRenderPickerChrome() {
+  function proRenderPickerChrome(focusSel) {
     const p = PRO.picker, body = $('#picker-body');
     if (!p || !body) return;
+    const active = document.activeElement;
+    const keepId = active && active.id ? active.id : '';
+    const keepSel = active && active.selectionStart !== undefined && active.setSelectionRange && /^(picker-manual-id|picker-search-input)$/.test(active.id) ? [active.selectionStart, active.selectionEnd] : null;
     const tabs = p.mode === 'users' ? [['friends', '好友/联系人'], ['recent', '最近私聊']]
-      : (p.mode === 'targets' ? [['groups', '群聊'], ['friends', '联系人/私聊'], ['recent', '最近会话']] : []);
-    const plats = proPickerPlatforms();
+      : (p.mode === 'groups' ? [] : [['groups', '群聊'], ['friends', '联系人/私聊'], ['recent', '最近会话']]);
+    const plats = proPickerPlatformList();
+    const showingPicked = p.pickApply === 'settings-scope' ? true : false;
     let tabsHtml = '';
-    if (tabs.length > 1) tabsHtml += '<div class="p-seg" style="margin-bottom:8px">' + tabs.map(([k, l]) =>
+    if (tabs.length > 1) tabsHtml += '<div class="p-seg picker-seg" role="group" aria-label="会话类型">' + tabs.map(([k, l]) =>
       '<button type="button" class="p-seg-btn' + (p.tab === k ? ' on' : '') + '" data-action="picker-tab" data-tab="' + k + '" aria-pressed="' + (p.tab === k) + '">' + esc(l) + '</button>').join('') + '</div>';
-    if (plats.length > 1) tabsHtml += '<div class="p-seg" style="margin-bottom:8px">' +
+    tabsHtml += '<div class="p-seg picker-seg" role="group" aria-label="适配器平台">' +
       '<button type="button" class="p-seg-btn' + (p.platform === '' ? ' on' : '') + '" data-action="picker-plat" data-plat="" aria-pressed="' + (p.platform === '') + '">全部平台</button>' +
       plats.map((x) => '<button type="button" class="p-seg-btn' + (p.platform === x.id ? ' on' : '') + '" data-action="picker-plat" data-plat="' + esc(x.id) + '" aria-pressed="' + (p.platform === x.id) + '">' + esc(x.label) + '</button>').join('') + '</div>';
-    body.innerHTML = tabsHtml +
-      '<div class="help-search-wrap"><input class="input" id="picker-search-input" type="search" data-picker-search placeholder="输入群名、昵称或号码搜索（空格分隔多词）" autocomplete="off" value="' + esc(p.query) + '" aria-label="搜索可选项">' +
-      '<button type="button" class="help-clear" data-action="picker-clear-search" aria-label="清空搜索">×</button></div>' +
-      '<div id="picker-list" style="margin-top:8px"><div class="p-empty-inline">正在读取列表…</div></div>';
+    const kindRow = (p.targetKind === 'sessions' || p.targetKind === 'targets') ? '<div class="picker-kind-seg" role="group" aria-label="手动添加类型">' +
+      '<button type="button" class="picker-mini-seg' + (p.manualKind === 'group' ? ' on' : '') + '" data-action="picker-manual-kind" data-kind="group" aria-pressed="' + (p.manualKind === 'group') + '">群聊</button>' +
+      '<button type="button" class="picker-mini-seg' + (p.manualKind !== 'group' ? ' on' : '') + '" data-action="picker-manual-kind" data-kind="private" aria-pressed="' + (p.manualKind !== 'group') + '">私聊</button></div>' : '';
+    const manualHint = p.manualPlat === 'wechat'
+      ? (p.manualKind === 'private' ? '输入微信号 / wxid_ 等私聊会话 ID' : '输入微信群 ID（通常以 @chatroom 结尾）')
+      : (p.manualKind === 'private' ? '输入 QQ 号作为私聊对象' : '输入 QQ 群号');
+    const manualForGroups = p.targetKind === 'groups' || p.targetKind === 'users';
+    const manualHtml = '<div class="picker-manual' + (p.manualFocus ? ' focus' : '') + '" id="picker-manual">' +
+      '<div class="picker-manual-head"><div><b>手动添加</b><small>' + (manualForGroups ? (p.targetKind === 'groups' ? '可直接输入群号添加到列表' : '可直接输入账号添加到列表') : '先选适配器 QQ 或微信，再输入会话 ID') + '</small></div>' +
+      (p.manualFocus ? '<span class="picker-manual-tag">手动模式</span>' : '') + '</div>' +
+      (!manualForGroups ? '<div class="picker-manual-plats" role="group" aria-label="选择适配器">' +
+        '<button type="button" class="picker-plat-btn' + (p.manualPlat === 'red' ? ' on qq' : '') + '" data-action="picker-manual-plat" data-plat="red" aria-pressed="' + (p.manualPlat === 'red') + '"><span class="picker-plat-glyph">Q</span>QQ</button>' +
+        '<button type="button" class="picker-plat-btn' + (p.manualPlat === 'wechat' ? ' on wechat' : '') + '" data-action="picker-manual-plat" data-plat="wechat" aria-pressed="' + (p.manualPlat === 'wechat') + '"><span class="picker-plat-glyph">微</span>微信</button>' +
+        '</div>' : '') +
+      '<div class="picker-manual-row">' + kindRow +
+        '<input class="input" id="picker-manual-id" type="text" autocomplete="off" spellcheck="false" data-picker-manual-input value="' + esc(p.manualId) + '" placeholder="' + esc(manualHint) + '" aria-label="手动输入群号或会话 ID">' +
+        '<button type="button" class="tonal-btn primary picker-manual-add" data-action="picker-manual-add">添加</button></div>' +
+      '<div class="picker-manual-error" id="picker-manual-error" role="alert" hidden></div>' +
+      '<div class="picker-selected-chips" id="picker-selected-chips" aria-live="polite"></div></div>';
+    body.innerHTML = '<div class="picker-chrome">' + tabsHtml + manualHtml +
+      '<div class="help-search-wrap picker-search-wrap"><input class="input" id="picker-search-input" type="search" data-picker-search placeholder="搜索群名、昵称或号码" autocomplete="off" value="' + esc(p.query) + '" aria-label="搜索可选项">' +
+      '<button type="button" class="help-clear" data-action="picker-clear-search" aria-label="清空搜索">×</button></div></div>' +
+      '<div id="picker-list" class="picker-list" style="margin-top:8px"><div class="p-empty-inline">正在读取列表…</div></div>';
+    proRenderPickerSelected();
+    if (keepId) {
+      const el = document.getElementById(keepId);
+      if (el) { try { el.focus({ preventScroll: true }); if (keepSel && el.setSelectionRange) el.setSelectionRange(keepSel[0], keepSel[1]); } catch {} }
+    } else if (p.manualFocus) {
+      const el = document.getElementById('picker-manual-id');
+      if (el) { try { el.focus({ preventScroll: true }); } catch {} }
+    }
+  }
+  function proPickerItemLabel(it) {
+    const id = String(it.id || it.channel_id || '');
+    const name = String(it.name || it.nick || '').trim();
+    return name && name !== id ? name : id;
+  }
+  function proRenderPickerSelected() {
+    const p = PRO.picker, box = $('#picker-selected-chips');
+    if (!p || !box) return;
+    if (!p.sel.size) { box.innerHTML = ''; return; }
+    box.innerHTML = '<span class="picker-selected-label">已选</span>' + Array.from(p.sel.entries()).map(([key, entry]) => {
+      const it = entry.item || {};
+      const plat = proPlatShort(it.platform || '');
+      return '<span class="picker-selected-chip"><em>' + esc(plat) + '</em>' + esc(proPickerItemLabel(it) || entry.value) +
+        '<button type="button" data-action="picker-unselect" data-key="' + esc(key) + '" aria-label="移除已选项">×</button></span>';
+    }).join('');
   }
   async function proLoadPickerItems() {
     const p = PRO.picker;
@@ -6207,20 +6663,25 @@
     try {
       let action = p.tab;
       if (p.tab === 'recent') action = 'recent';
-      const qs = '?action=' + encodeURIComponent(action) + '&limit=150' +
-        (p.query.trim() ? '&query=' + encodeURIComponent(p.query.trim()) : '') +
-        (p.platform ? '&platform=' + encodeURIComponent(p.platform) : '');
+      const cacheKey = action + '|' + (p.platform || '');
+      const cached = PRO.dirCache[cacheKey];
+      if (cached && Date.now() - cached.at < 120000) {
+        if (!PRO.picker || PRO.picker.seq !== seq) return;
+        p.items = cached.items; p.note = cached.note || ''; p.failed = cached.failed || [];
+        proRenderPickerList();
+        return;
+      }
+      const qs = '?action=' + encodeURIComponent(action) + '&limit=1000' + (p.platform ? '&platform=' + encodeURIComponent(p.platform) : '');
       const res = await api('/api/directory' + qs);
       if (!PRO.picker || PRO.picker.seq !== seq) return;
-      let items = Array.isArray(res.items) ? res.items : [];
-      if (p.tab === 'recent' && p.mode === 'users') items = items.filter((it) => it.kind === 'private');
-      if (p.tab === 'recent' && p.mode === 'groups') items = items.filter((it) => it.kind === 'group');
+      const items = Array.isArray(res.items) ? res.items : [];
+      PRO.dirCache[cacheKey] = { at: Date.now(), items, note: res.note || '', failed: res.failed || [] };
       p.items = items; p.note = res.note || ''; p.failed = res.failed || [];
       proRenderPickerList();
     } catch (e) {
       if (!PRO.picker || PRO.picker.seq !== seq) return;
       p.items = [];
-      if (listBox) listBox.innerHTML = '<div class="help-empty">读取失败：' + esc(e.message || e) + '<br>你仍可在输入框里手动输入号码添加。</div>';
+      if (listBox) listBox.innerHTML = '<div class="help-empty">读取失败：' + esc(e.message || e) + '<br>你仍可在上方手动输入号码添加。</div>';
     }
   }
   function proRenderPickerList() {
@@ -6229,33 +6690,87 @@
     const listBox = $('#picker-list'), cnt = $('#picker-count');
     if (!listBox) return;
     const existing = proCurrentListForPicker(p);
-    const filtered = p.items.filter((it) => !p.query.trim() || proMatchTerms([it.name, it.nick, it.id, it.target].join(' '), p.query));
+    const normPlat = (v) => { const s = String(v || '').toLowerCase(); return s === 'wx' ? 'wechat' : (s === 'qq' ? 'red' : s); };
+    const filtered = p.items.filter((it) => {
+      if (p.platform && normPlat(it.platform) !== p.platform) return false;
+      if ((p.mode === 'groups' || p.targetKind === 'groups') && it.kind !== 'group') return false;
+      if (p.mode === 'users' && it.kind !== 'private') return false;
+      if (p.tab === 'recent' && p.mode === 'users' && it.kind !== 'private') return false;
+      if (p.tab === 'recent' && p.mode === 'groups' && it.kind !== 'group') return false;
+      if (p.query.trim() && !proMatchTerms([it.name, it.nick, it.id, it.channel_id, it.target, it.platform].join(' '), p.query)) return false;
+      return true;
+    });
     if (!filtered.length) {
-      listBox.innerHTML = '<div class="help-empty"><strong>没有找到匹配项</strong><p>' + esc(p.note || (p.failed.length ? ('部分接口不可用：' + p.failed[0]) : '换个名字或号码试试，也可以直接在输入框手动输入号码。')) + '</p></div>';
+      const emptyHint = p.query.trim() ? '换个关键词试试，或在下方手动输入群号/会话 ID 添加。' : (p.note || (p.failed.length ? ('部分接口不可用：' + p.failed[0]) : '该适配器暂时没有拉到目录；可以在上方切换平台或手动输入号码添加。'));
+      listBox.innerHTML = '<div class="help-empty picker-empty"><strong>没有找到匹配项</strong><p>' + esc(emptyHint) + '</p></div>';
     } else {
-      listBox.innerHTML = filtered.slice(0, 150).map((it) => {
+      listBox.innerHTML = filtered.slice(0, 300).map((it) => {
         const wv = proPickerValueForItem(it, p.targetKind);
+        const selKey = proPickerSelKey(it, p.targetKind);
         const already = existing.some((x) => proLooseSameValue(x, wv, p.targetKind));
-        const selKey = p.targetKind === 'targets' ? String(it.target || wv) : wv;
         const sel = p.sel.has(selKey);
         const isGroup = it.kind === 'group';
         const platTxt = proPlatShort(it.platform);
-        return '<label class="picker-item' + (sel ? ' sel' : '') + '" data-pick-sel="' + esc(selKey) + '">' +
+        const platCls = normPlat(it.platform) === 'wechat' ? 'wechat' : normPlat(it.platform) === 'red' ? 'qq' : 'plain';
+        const label = String(it.name || it.nick || it.id || '');
+        const initial = (label.trim()[0] || '?').toUpperCase();
+        return '<label class="picker-item' + (sel ? ' sel' : '') + (already ? ' already' : '') + '" data-pick-sel="' + esc(selKey) + '">' +
           '<input type="checkbox" data-picker-check="' + esc(selKey) + '"' + (sel ? ' checked' : '') + (already ? ' disabled' : '') + '>' +
-          '<div style="flex:1;min-width:0"><div class="p-t-title">' + esc(it.name || it.id) + (it.nick && it.nick !== it.name ? '（' + esc(it.nick) + '）' : '') + '</div>' +
-          '<div class="p-t-sub">' + esc(platTxt + ' · ' + (isGroup ? '群 ' : '私聊 ') + String(it.id || '').replace(/@chatroom$/i, '')) + '</div></div>' +
-          (already ? '<span class="picker-pill">已添加</span>' : '<span class="picker-pill">' + (isGroup ? '群' : '私聊') + '</span>') + '</label>';
-      }).join('') + (filtered.length > 150 ? '<div class="p-empty-inline">匹配较多，仅显示前 150 项；输入关键词缩小范围</div>' : '');
+          '<span class="picker-avatar plat-' + platCls + '" aria-hidden="true">' + esc(initial) + '</span>' +
+          '<div class="picker-item-copy"><div class="p-t-title">' + esc(label) + (it.nick && it.nick !== it.name ? '（' + esc(it.nick) + '）' : '') + '</div>' +
+          '<div class="p-t-sub">' + esc(platTxt + ' · ' + (isGroup ? '群 ' : '私聊 ') + String(it.channel_id || it.id || '').replace(/@chatroom$/i, '')) + '</div></div>' +
+          (already ? '<span class="picker-pill added">已添加</span>' : '<span class="picker-pill ' + platCls + '">' + esc(platTxt) + '</span>') + '</label>';
+      }).join('') + (filtered.length > 300 ? '<div class="p-empty-inline">匹配较多，仅显示前 300 项；输入关键词或切换平台缩小范围</div>' : '');
     }
     if (cnt) cnt.textContent = '已选 ' + p.sel.size + ' 项';
     const okBtn = $('#picker-ok');
-    if (okBtn) okBtn.textContent = p.sel.size ? ('添加所选 (' + p.sel.size + ')') : (p.pickForKey ? '添加所选' : '添加所选');
+    if (okBtn) okBtn.textContent = p.sel.size ? ('添加所选 (' + p.sel.size + ')') : '添加所选';
+    proRenderPickerSelected();
+  }
+  function proPickerManualAdd() {
+    const p = PRO.picker;
+    if (!p) return;
+    const input = $('#picker-manual-id'), err = $('#picker-manual-error');
+    const id = String(input ? input.value : p.manualId || '').trim();
+    const showErr = (msg) => { if (err) { err.textContent = msg; err.hidden = false; } if (input) { input.setAttribute('aria-invalid', 'true'); input.focus({ preventScroll: true }); } };
+    if (!id) { showErr('请输入群号或会话 ID'); return; }
+    if (/\s/.test(id) || id.length > 200) { showErr('会话 ID 不能包含空格，且不超过 200 个字符'); return; }
+    const plat = p.manualPlat === 'wechat' ? 'wechat' : 'red';
+    const kind = p.manualKind === 'private' ? 'private' : 'group';
+    const value = (p.targetKind === 'groups' || p.targetKind === 'users') ? id : plat + ':' + kind + ':' + id;
+    const existing = proCurrentListForPicker(p);
+    if (existing.some((x) => proLooseSameValue(x, value, p.targetKind)) || Array.from(p.sel.keys()).some((x) => proLooseSameValue(x, value, p.targetKind))) {
+      showErr('这个会话已经在列表里，或已被勾选'); return;
+    }
+    const item = { id, channel_id: id, name: id, nick: '', platform: plat, kind: p.targetKind === 'users' ? 'private' : (p.targetKind === 'groups' ? 'group' : kind), target: plat + ':' + kind + ':' + id };
+    p.sel.set(value, { value, item });
+    p.manualId = ''; p.manualError = '';
+    if (input) { input.value = ''; input.removeAttribute('aria-invalid'); }
+    if (err) { err.hidden = true; err.textContent = ''; }
+    proRenderPickerList();
+    if (input) input.focus({ preventScroll: true });
+    toast('已加入待添加列表');
   }
   async function proCommitPicker() {
     const p = PRO.picker;
     if (!p) return;
     const values = Array.from(p.sel.values()).map((entry) => entry.value).filter(Boolean);
-    if (!values.length) { toast('先勾选要添加的项'); return; }
+    if (!values.length) { toast('先勾选或手动添加要加入的项'); return; }
+    if (p.pickApply === 'settings-scope') {
+      const kind = p.scopeKind || 'blacklist', feat = p.scopeFeature || '', side = p.scopeSide || '';
+      const cur = scopeListOf(kind, feat, side);
+      const merged = cur.slice();
+      let added = 0;
+      for (const v of values) {
+        if (!merged.some((x) => proLooseSameValue(x, v, 'sessions'))) { merged.push(v); added += 1; }
+      }
+      proClosePicker();
+      if (!added) { toast('所选会话已经在列表里了'); return; }
+      settingsField(scopePathOf(kind, feat, side), merged.join('\n'));
+      updateScopeEditorDom(kind, feat, side);
+      toast('已加入 ' + added + ' 个会话，保存设置后生效');
+      return;
+    }
     if (p.pickApply === 'recall') {
       const cur = proCurrentListForPicker(p);
       const merged = cur.slice();
@@ -6316,7 +6831,7 @@
     if (path.length === 1) field = schema.find((s) => s.key === path[0]);
     else {
       const top = schema.find((s) => s.key === path[0]) || { key: path[0], kind: 'table', default: {}, label: path[0] };
-      field = proSubSchema(path.slice(0, -1), path[path.length - 1], proGetPath((store.drafts[pkgId] || {})[feature], path), top);
+      field = proSubSchema(path.slice(0, -1), path[path.length - 1], proGetPath((store.drafts[pkgId] || {})[feature], path), top, feature);
     }
     if (!field) { renderSheetPreserve(); return; }
     const html = proRenderField(pkgId, feature, field, proGetPath((store.drafts[pkgId] || {})[feature], path), undefined, path);
@@ -6795,10 +7310,10 @@
     const BASE_OVERRIDE_ACTIONS = new Set(['save-config', 'reload-config', 'reset-config', 'panel-run', 'panel-run-with-params', 'panel-confirm', 'panel-cancel-confirm', 'remove-plugin']);
     const PRO_ACTIONS = new Set([
       'pro-copy', 'help-cat', 'help-clear-q', 'help-toggle-all', 'help-pick-plugin', 'help-reset-filters', 'sheet-jump',
-      'go-ambient', 'go-oai', 'pro-enum-pick', 'pro-toggle-choice', 'pro-list-add', 'pro-list-del', 'pro-target-add',
+      'go-ambient', 'go-oai', 'pro-enum-pick', 'pro-toggle-choice', 'pro-list-add', 'pro-list-del', 'pro-tpl-add', 'pro-tpl-del', 'pro-target-add',
       'pro-add-self-target', 'pro-time-add', 'pro-validate-targets', 'pro-field-reset', 'pro-eye', 'pro-insert-var',
       'pro-rule-add', 'pro-obj-add', 'pro-obj-del', 'pro-lr-target-add', 'pro-lr-st-add', 'pro-lr-st-del', 'pro-lr-pick-group',
-      'pro-kv-add', 'pro-kv-del', 'pro-subkey-add', 'open-picker', 'picker-tab', 'picker-plat', 'picker-clear-search',
+      'pro-kv-add', 'pro-kv-del', 'pro-subkey-add', 'open-picker', 'picker-tab', 'picker-plat', 'picker-clear-search', 'picker-manual-plat', 'picker-manual-kind', 'picker-manual-add', 'picker-unselect',
       'mig-scan', 'mig-choose', 'mig-plan', 'mig-apply', 'mig-rollback',
       'recall-remove-target', 'recall-add-self-target', 'recall-add-manual-target', 'pro-validate-recall-dests',
     ]);
@@ -6970,6 +7485,25 @@
         return;
       }
       if (action === 'pro-list-del' && ctx) {
+        const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice() : [];
+        const idx = Number(el.dataset.idx);
+        if (idx >= 0 && idx < arr.length) arr.splice(idx, 1);
+        proSetPath(ctx.draft, ctx.path, arr);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        return;
+      }
+      if (action === 'pro-tpl-add' && ctx) {
+        const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice() : [];
+        arr.push('');
+        proSetPath(ctx.draft, ctx.path, arr);
+        proRerenderFieldWrapper(ctx.pkgId, ctx.feature, ctx.path);
+        proRefreshChrome();
+        const areas = document.querySelectorAll('#sheet-body .p-field[data-path="' + CSS.escape(JSON.stringify(ctx.path)) + '"] [data-p-tpl]');
+        if (areas.length) { const last = areas[areas.length - 1]; last.focus({ preventScroll: true }); last.scrollIntoView({ block: 'center' }); }
+        return;
+      }
+      if (action === 'pro-tpl-del' && ctx) {
         const arr = Array.isArray(proGetPath(ctx.draft, ctx.path)) ? proGetPath(ctx.draft, ctx.path).slice() : [];
         const idx = Number(el.dataset.idx);
         if (idx >= 0 && idx < arr.length) arr.splice(idx, 1);
@@ -7171,7 +7705,7 @@
         const cur = proGetPath(draft, ppath);
         const obj = (cur && typeof cur === 'object' && !Array.isArray(cur)) ? proClone(cur) : {};
         if (Object.prototype.hasOwnProperty.call(obj, k)) { toast('已有同名子项'); return; }
-        obj[k] = '';
+        obj[k] = (feat === 'welcome' && ppath[0] === 'custom') ? [] : '';
         proSetPath(draft, ppath, obj);
         proRerenderFieldWrapper(store.sheet.id, feat, ppath);
         proRefreshChrome();
@@ -7184,22 +7718,66 @@
           mode: el.dataset.mode || 'targets', pkgId: ctx ? ctx.pkgId : 'anti_recall', feature: ctx ? ctx.feature : '',
           path, targetKind: el.dataset.targetKind || 'targets',
           pickForKey: el.dataset.pickForKey === '1', pickApply,
+          scopeKind: el.dataset.scopeKind || '', scopeFeature: el.dataset.scopeFeature || '', scopeSide: el.dataset.scopeSide || '',
+          manualFocus: el.dataset.manualFocus === '1',
         });
         return;
       }
       if (action === 'picker-tab') {
-        if (PRO.picker) { PRO.picker.tab = el.dataset.tab || 'groups'; proRenderPickerChrome(); proLoadPickerItems(); }
+        if (PRO.picker) {
+          const p = PRO.picker;
+          p.tab = el.dataset.tab || 'groups';
+          if (p.tab === 'groups') p.manualKind = 'group';
+          else if (p.tab === 'friends') p.manualKind = 'private';
+          proRenderPickerChrome(); proLoadPickerItems();
+        }
         return;
       }
       if (action === 'picker-plat') {
-        if (PRO.picker) { PRO.picker.platform = el.dataset.plat || ''; proRenderPickerChrome(); proLoadPickerItems(); }
+        if (PRO.picker) {
+          const p = PRO.picker;
+          p.platform = el.dataset.plat || '';
+          if (p.platform) p.manualPlat = p.platform;
+          proRenderPickerChrome(); proLoadPickerItems();
+        }
+        return;
+      }
+      if (action === 'picker-manual-plat') {
+        if (PRO.picker) {
+          const p = PRO.picker;
+          p.manualPlat = el.dataset.plat || 'red';
+          p.platform = p.manualPlat;
+          proRenderPickerChrome();
+          proLoadPickerItems();
+          setTimeout(() => { const i = $('#picker-manual-id'); if (i) i.focus({ preventScroll: true }); }, 60);
+        }
+        return;
+      }
+      if (action === 'picker-manual-kind') {
+        if (PRO.picker) {
+          const p = PRO.picker;
+          p.manualKind = el.dataset.kind === 'private' ? 'private' : 'group';
+          proRenderPickerChrome();
+          setTimeout(() => { const i = $('#picker-manual-id'); if (i) i.focus({ preventScroll: true }); }, 40);
+        }
+        return;
+      }
+      if (action === 'picker-manual-add') {
+        proPickerManualAdd();
+        return;
+      }
+      if (action === 'picker-unselect') {
+        if (PRO.picker) {
+          PRO.picker.sel.delete(el.dataset.key || '');
+          proRenderPickerList();
+        }
         return;
       }
       if (action === 'picker-clear-search') {
         if (PRO.picker) {
           PRO.picker.query = '';
           const si = $('#picker-search-input'); if (si) { si.value = ''; si.focus({ preventScroll: true }); }
-          proLoadPickerItems();
+          proRenderPickerList();
         }
         return;
       }
@@ -7279,7 +7857,34 @@
     if (t.hasAttribute('data-picker-search') && PRO.picker) {
       PRO.picker.query = t.value;
       clearTimeout(proPickerSearchTimer);
-      proPickerSearchTimer = setTimeout(() => { proRenderPickerList(); proLoadPickerItems(); }, 170);
+      proPickerSearchTimer = setTimeout(() => { if (PRO.picker) proRenderPickerList(); }, 40);
+      e.stopPropagation();
+      return;
+    }
+    if (t.hasAttribute('data-picker-manual-input') && PRO.picker) {
+      PRO.picker.manualId = t.value;
+      const err = $('#picker-manual-error'); if (err) { err.hidden = true; err.textContent = ''; }
+      t.removeAttribute('aria-invalid');
+      e.stopPropagation();
+      return;
+    }
+    if (t.hasAttribute('data-p-tpl')) {
+      if (store.sheet && store.sheet.type === 'plugin') {
+        const pkgId = store.sheet.id, feature = t.dataset.feature || '', path = JSON.parse(t.dataset.pp || '[]'), idx = Number(t.dataset.idx);
+        const draft = store.drafts[pkgId] && store.drafts[pkgId][feature];
+        if (draft) {
+          const arr = Array.isArray(proGetPath(draft, path)) ? proGetPath(draft, path).slice() : [];
+          arr[idx] = t.value;
+          proSetPath(draft, path, arr);
+          const wrap = t.closest('.p-tpl-widget');
+          if (wrap) {
+            let vars = []; try { vars = JSON.parse(wrap.dataset.tplVars || '[]'); } catch {}
+            const box = wrap.querySelector('[data-tpl-preview]');
+            if (box && vars.length) box.textContent = proRenderTemplate((idx === 0 ? t.value : (arr[0] || '')) || '（输入文案后这里实时预览）', vars);
+          }
+          proRefreshChrome();
+        }
+      }
       e.stopPropagation();
       return;
     }
@@ -7380,6 +7985,11 @@
   }
 
   // 选择器底部固定按钮、下滑/焦点守卫与键盘快捷键
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target && e.target.hasAttribute && e.target.hasAttribute('data-picker-manual-input')) {
+      e.preventDefault(); proPickerManualAdd();
+    }
+  });
   $('#picker-close').addEventListener('click', proClosePicker);
   $('#picker-cancel').addEventListener('click', proClosePicker);
   $('#picker-scrim').addEventListener('click', proClosePicker);
@@ -8014,7 +8624,14 @@
     };
     document.addEventListener('pointerup', finish);
     document.addEventListener('pointercancel', finish);
-    document.addEventListener('click', (e) => {
+    document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (img && img.classList && img.classList.contains('account-avatar-img')) {
+      img.hidden = true;
+      const box = img.closest('.account-avatar'); if (box) box.classList.add('img-failed');
+    }
+  }, true);
+  document.addEventListener('click', (e) => {
       if (Date.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); suppressClickUntil = 0; }
     }, true);
     document.addEventListener('keydown', (e) => {

@@ -1,0 +1,143 @@
+{
+  "home": {
+    "baseline": {
+      "rows": [
+        {
+          "w": 348,
+          "left": 21,
+          "right": 369,
+          "h": 56,
+          "stateRight": 361,
+          "avatar": 29,
+          "textAlign": "left"
+        },
+        {
+          "w": 348,
+          "left": 21,
+          "right": 369,
+          "h": 56,
+          "stateRight": 361,
+          "avatar": 29,
+          "textAlign": "left"
+        }
+      ],
+      "widthSpread": 0,
+      "rightSpread": 0,
+      "stateRightSpread": 0,
+      "rowHeight": 56
+    },
+    "A_legacy_shrink_center": {
+      "rows": [
+        {
+          "w": 353.4,
+          "left": 31,
+          "right": 384.4,
+          "h": 58,
+          "stateRight": 384.4,
+          "avatar": 31,
+          "titleLeft": 80,
+          "titleW": 235.4,
+          "textAlign": "center"
+        },
+        {
+          "w": 403.2,
+          "left": 31,
+          "right": 434.2,
+          "h": 59,
+          "stateRight": 434.2,
+          "avatar": 31,
+          "titleLeft": 80,
+          "titleW": 285.2,
+          "textAlign": "center"
+        }
+      ],
+      "widthSpread": 49.8,
+      "rightSpread": 49.8,
+      "stateRightSpread": 49.8,
+      "titleLeftSpread": 0,
+      "rowHeight": 58
+    },
+    "B_grid_avatar_chosen": {
+      "rows": [
+        {
+          "w": 348,
+          "left": 21,
+          "right": 369,
+          "h": 56,
+          "stateRight": 361,
+          "avatar": 29,
+          "titleLeft": 77,
+          "titleW": 216,
+          "textAlign": "left"
+        },
+        {
+          "w": 348,
+          "left": 21,
+          "right": 369,
+          "h": 56,
+          "stateRight": 361,
+          "avatar": 29,
+          "titleLeft": 77,
+          "titleW": 216,
+          "textAlign": "left"
+        }
+      ],
+      "widthSpread": 0,
+      "rightSpread": 0,
+      "stateRightSpread": 0,
+      "titleLeftSpread": 0,
+      "rowHeight": 56
+    },
+    "C_two_column_tiles": {
+      "rows": [
+        {
+          "w": 170,
+          "left": 21,
+          "right": 191,
+          "h": 144,
+          "stateRight": 87,
+          "avatar": 29,
+          "textAlign": "left"
+        },
+        {
+          "w": 170,
+          "left": 199,
+          "right": 369,
+          "h": 144,
+          "stateRight": 265,
+          "avatar": 207,
+          "textAlign": "left"
+        }
+      ],
+      "widthSpread": 0,
+      "rightSpread": 178,
+      "stateRightSpread": 178,
+      "rowHeight": 144
+    }
+  },
+  "picker": {
+    "B_sheet_manual_visible": {
+      "title": "选择会话范围",
+      "adapterButtons": 2,
+      "manualVisible": true,
+      "manualHeight": 172.3,
+      "visibleItems": 6,
+      "itemCount": 10,
+      "focused": "picker-manual-id",
+      "modalHeight": 840
+    },
+    "local_filter_with_debounce_ms": 70.6,
+    "A_legacy_textarea": {
+      "requiredKnowledge": "人工知道群号/会话 ID 并手写换行分隔",
+      "selection_from_directory": false,
+      "adapter_choice": false,
+      "edit_existing": "textarea edit",
+      "steps_to_add_wechat_group": 2
+    },
+    "C_no_adapter_segment": {
+      "steps_to_add_wechat_group": 2,
+      "ambiguity": "QQ 群号与微信会话可能混淆，无适配器上下文",
+      "adapter_choice": false
+    }
+  }
+}

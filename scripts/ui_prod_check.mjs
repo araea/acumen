@@ -155,7 +155,22 @@ async function probe({ send }, entry) {
     check('home_mobile', false);
     return;
   }
-  await inspect('home_mobile', home, 'light');  await inspect('brand_status_dot_visible', () => {
+  await inspect('home_mobile', home, 'light');
+  await ready(() => {
+    const imgs = [...document.querySelectorAll('.account-avatar-img')];
+    return document.querySelectorAll('.account-row').length >= 1 && imgs.length >= 1 && imgs.every(i => i.complete && i.naturalWidth > 0 && !i.hidden);
+  });
+  await inspect('home_accounts_aligned', () => {
+    const rows = [...document.querySelectorAll('.account-row')].map(r => {
+      const rr = r.getBoundingClientRect(), st = r.querySelector('.account-state')?.getBoundingClientRect(), av = r.querySelector('.account-avatar')?.getBoundingClientRect();
+      return { w: rr.width, r: rr.right, stR: st ? st.right : 0, avL: av ? av.left : 0, align: getComputedStyle(r).textAlign };
+    });
+    if (rows.length < 1) return false;
+    const spread = (xs) => Math.max(...xs) - Math.min(...xs);
+    return spread(rows.map(x => x.w)) <= 1 && spread(rows.map(x => x.r)) <= 1 && spread(rows.map(x => x.stR)) <= 1 &&
+      spread(rows.map(x => x.avL)) <= 1 && rows.every(x => x.align === 'left');
+  });
+  await inspect('brand_status_dot_visible', () => {
     const row = document.querySelector('.brand-status-row');
     const text = document.querySelector('.brand-text');
     const dot = document.querySelector('#conn-dot');
@@ -257,6 +272,26 @@ async function probe({ send }, entry) {
   }
   await open('jobs', '[data-action="jobs-filter"]');
   await open('settings', '#settings-body');
+  await test(() => document.querySelector('[data-action="settings-tab"][data-stab="scopes"]')?.click());
+  await ready(() => document.querySelectorAll('.scope-editor[data-kind]').length >= 2 && document.querySelectorAll('.scope-tag').length >= 1 && document.querySelectorAll('.scope-row').length >= 10);
+  await inspect('scopes_structured_editor', () =>
+    document.querySelectorAll('.scope-editor[data-kind]').length >= 2 &&
+    document.querySelectorAll('.scope-tag').length >= 1 &&
+    document.querySelectorAll('.scope-quick-btn').length === 3 &&
+    document.querySelectorAll('#settings-body textarea').length === 0 &&
+    document.querySelector('#settings-body').innerText.includes('功能生效范围'));
+  await test(() => document.querySelector('.scope-editor[data-kind] [data-manual-focus="1"]')?.click());
+  await ready(() => document.querySelector('#picker-modal.open') && !!document.querySelector('#picker-manual-id') && document.querySelectorAll('.picker-plat-btn').length === 2 && document.querySelector('#picker-list .picker-item'));
+  await inspect('picker_adapter_and_list', () => {
+    const modal = document.querySelector('#picker-modal').getBoundingClientRect();
+    const buttons = [...document.querySelectorAll('#picker-modal button, #picker-modal input:not([type=hidden]):not([type=checkbox])')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+    return document.querySelector('#picker-manual') &&
+      document.querySelectorAll('.picker-plat-btn').length === 2 &&
+      document.querySelector('#picker-list .picker-item') &&
+      document.activeElement?.id === 'picker-manual-id' &&
+      modal.height <= innerHeight && Math.min(...buttons.map(r => r.width)) >= 40 && Math.min(...buttons.map(r => r.height)) >= 40;
+  });
+  await test(() => document.querySelector('#picker-cancel')?.click());
   if (await open('memory', '#mem-q')) {
     await ready(() => document.querySelector('.mem-welcome') && document.querySelector('#mem-group:enabled'));
     await inspect('memory_open', () =>

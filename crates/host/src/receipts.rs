@@ -390,7 +390,7 @@ pub fn resolve_target(worker: &Arc<Worker>, grant: &Grant, params: &Value) -> Re
 pub fn check_broadcast_scope(app: &App, grant: &Grant, target: &Target) -> Result<(), ProtoError> {
     if target.cross {
         if let Some(group) = &target.group_id {
-            if !app.config.read().unwrap().global_filter.allows(group) {
+            if !app.config.read().unwrap().global_filter.allows_target(&grant.platform, group) {
                 return Err(ProtoError::new("scope_denied", "target group is blocked by global filter"));
             }
         }

@@ -1254,20 +1254,83 @@ fn activity_query(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result
     if !allowed {
         return Err(ProtoError::new("cross_group_denied", "activity query outside grant group"));
     }
-    let since = params.get("since").and_then(Value::as_i64).unwrap_or(0);
-    let until = params.get("until").and_then(Value::as_i64).unwrap_or(crate::util::now_secs() + 1);
-    let mut args = vec![SqlVal::Text(group_id.clone()), SqlVal::Int(since), SqlVal::Int(until), SqlVal::Text(grant.self_id.clone())];
-    let mut sql = String::from("SELECT user_id, COUNT(*), MAX(timestamp) FROM messages WHERE group_id = ? AND timestamp >= ? AND timestamp < ? AND user_id != ?");
-    if !grant.login_id.is_empty() {
-        sql.push_str(" AND login_id = ?");
-        args.push(SqlVal::Text(grant.login_id.clone()));
+    let since = params.get("since").and_then(Value::as_i64).unwrap_or(0).max(0);
+    let until = params.get("until").and_then(Value::as_i64).unwrap_or(crate::util::now_secs() + 1).max(since);
+    let req_login = params.get("login_id").and_then(Value::as_str).filter(|s| !s.is_empty());
+    let broadcast = worker.manifest.requires_permission("broadcast");
+    let query_login = if let Some(login) = req_login {
+        if !grant.login_id.is_empty() && login != grant.login_id && !broadcast {
+            return Err(ProtoError::new("cross_scope_denied", "activity query login outside grant"));
+        }
+        login.to_string()
+    } else { grant.login_id.clone() };
+    let query_self = params.get("self_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+        .unwrap_or_else(|| grant.self_id.clone());
+    const DAY: i64 = 86_400;
+    let mut merged: std::collections::BTreeMap<String, (i64, i64)> = std::collections::BTreeMap::new();
+    let merge_row = |merged: &mut std::collections::BTreeMap<String, (i64, i64)>, user: &str, count: i64, last: i64| {
+        let entry = merged.entry(user.to_string()).or_insert((0, 0));
+        entry.0 += count;
+        if last > entry.1 { entry.1 = last; }
+    };
+    let full_lo = ((since + DAY - 1) / DAY) * DAY;
+    let now = crate::util::now_secs();
+    // 直到「此刻」或更晚时，当前天的日桶天然完整覆盖 [day_start, until)，无需再扫原表。
+    let bucket_until = if until > now { until.max(now + 1) } else { until };
+    let full_hi = if bucket_until > now {
+        ((bucket_until + DAY - 1) / DAY) * DAY
+    } else { (bucket_until / DAY) * DAY };
+    let mut raw_ranges: Vec<(i64, i64)> = Vec::new();
+    if full_lo < full_hi && since <= full_lo {
+        let rows = app.db.query(
+            "SELECT user_id, SUM(count), MAX(last_ts) FROM message_activity INDEXED BY idx_message_activity_cover
+             WHERE login_id = ? AND group_id = ? AND user_id != ? AND day >= ? AND day < ?
+             GROUP BY user_id",
+            &[SqlVal::Text(query_login.clone()), SqlVal::Text(group_id.clone()), SqlVal::Text(query_self.clone()),
+              SqlVal::Int(full_lo / DAY), SqlVal::Int(full_hi / DAY)],
+        ).map_err(|e| ProtoError::new("db", e))?;
+        for r in rows {
+            merge_row(&mut merged, r[0].as_str(), r[1].as_i64(), r[2].as_i64());
+        }
+        if since < full_lo { raw_ranges.push((since, full_lo)); }
+        // 未来时间戳不在当前天之前的桶里，保持与原始查询一致的边界处理
+        if full_hi < until { raw_ranges.push((full_hi, until)); }
+    } else if since < until {
+        raw_ranges.push((since, until));
     }
-    sql.push_str(" GROUP BY user_id");
-    let rows = app.db.query(&sql, &args).map_err(|e| ProtoError::new("db", e))?;
-    let activity: Vec<Value> = rows.iter().map(|r| serde_json::json!({
-        "user_id": r[0].as_str(), "count": r[1].as_i64(), "last": r[2].as_i64(),
+    for (lo, hi) in raw_ranges {
+        if lo >= hi { continue; }
+        let mut args = vec![SqlVal::Text(group_id.clone()), SqlVal::Int(lo), SqlVal::Int(hi), SqlVal::Text(query_self.clone())];
+        let mut sql = String::from("SELECT user_id, COUNT(*), MAX(timestamp) FROM messages WHERE group_id = ? AND timestamp >= ? AND timestamp < ? AND user_id != ?");
+        if !query_login.is_empty() {
+            sql.push_str(" AND login_id = ?");
+            args.push(SqlVal::Text(query_login.clone()));
+        }
+        sql.push_str(" GROUP BY user_id");
+        let rows = app.db.query(&sql, &args).map_err(|e| ProtoError::new("db", e))?;
+        for r in rows {
+            merge_row(&mut merged, r[0].as_str(), r[1].as_i64(), r[2].as_i64());
+        }
+    }
+    let activity: Vec<Value> = merged.into_iter().map(|(user, (count, last))| serde_json::json!({
+        "user_id": user, "count": count, "last": last,
     })).collect();
-    Ok(serde_json::json!({"group_id": group_id, "since": since, "until": until, "activity": activity}))
+    let mut result = serde_json::json!({"group_id": group_id, "since": since, "until": until, "activity": activity});
+    if params.get("slots").and_then(Value::as_bool) == Some(true) {
+        let mut args = vec![SqlVal::Text(group_id.clone()), SqlVal::Int(since), SqlVal::Int(until), SqlVal::Text(query_self.clone())];
+        let mut sql = String::from("SELECT DISTINCT timestamp / 600 FROM messages WHERE group_id = ? AND timestamp >= ? AND timestamp < ? AND user_id != ?");
+        if !query_login.is_empty() {
+            sql.push_str(" AND login_id = ?");
+            args.push(SqlVal::Text(query_login.clone()));
+        }
+        sql.push_str(" ORDER BY 1");
+        let rows = app.db.query(&sql, &args).map_err(|e| ProtoError::new("db", e))?;
+        let slots: Vec<i64> = rows.iter().filter_map(|r| r.first().map(|v| v.as_i64() * 600)).collect();
+        if let Some(obj) = result.as_object_mut() {
+            obj.insert("slots".into(), serde_json::json!(slots));
+        }
+    }
+    Ok(result)
 }
 
 fn satori_logins(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Result<Value, ProtoError> {

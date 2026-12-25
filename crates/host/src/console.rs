@@ -94,8 +94,44 @@ pub struct ConsoleState {
     pub token: String,
     pub assets: Assets,
     pub doctor_cache: std::sync::Mutex<Option<(u64, i64, Value)>>,
-    directory_cache: std::sync::Mutex<HashMap<String, (i64, Value)>>,
+    directory_cache: std::sync::Mutex<HashMap<String, DirectoryCache>>,
+    avatar_cache: std::sync::Mutex<HashMap<String, AvatarCache>>,
     log_tail_cache: std::sync::Mutex<HashMap<String, (u64, u128, Vec<(i64, String)>)>>,
+}
+
+#[derive(Clone)]
+struct DirectoryCache {
+    at: i64,
+    indexed: Arc<Vec<DirectoryItem>>,
+}
+
+#[derive(Clone)]
+struct DirectoryItem {
+    item: Value,
+    hay: String,
+    id: String,
+    name: String,
+    name_norm: String,
+    platform: String,
+}
+
+struct AvatarCache {
+    bytes: Arc<Vec<u8>>,
+    content_type: String,
+    etag: String,
+    at: i64,
+}
+
+fn index_directory(items: Vec<Value>) -> Vec<DirectoryItem> {
+    items.into_iter().map(|item| {
+        let id = item.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        let name = item.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+        let nick = item.get("nick").and_then(Value::as_str).unwrap_or("");
+        let platform = item.get("platform").and_then(Value::as_str).unwrap_or("").to_string();
+        let hay = norm_search_text(&format!("{id} {name} {nick} {platform}"));
+        let name_norm = norm_search_text(&name);
+        DirectoryItem { item, hay, id, name, name_norm, platform }
+    }).collect()
 }
 
 pub struct ConsoleHandle {
@@ -125,7 +161,7 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         t
     };
     let assets = Assets::load(&app.instance, &cfg);
-    let state = Arc::new(ConsoleState { app: app.clone(), token: token.clone(), assets, doctor_cache: std::sync::Mutex::new(None), directory_cache: std::sync::Mutex::new(HashMap::new()), log_tail_cache: std::sync::Mutex::new(HashMap::new()) });
+    let state = Arc::new(ConsoleState { app: app.clone(), token: token.clone(), assets, doctor_cache: std::sync::Mutex::new(None), directory_cache: std::sync::Mutex::new(HashMap::new()), avatar_cache: std::sync::Mutex::new(HashMap::new()), log_tail_cache: std::sync::Mutex::new(HashMap::new()) });
     let router = Router::new()
         .route("/", get(root_asset))
         .route("/api/state", get(api_state))
@@ -149,6 +185,7 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/plugins/{id}/config", post(api_plugin_config))
         .route("/api/plugins/{id}/config/reset", post(api_plugin_config_reset))
         .route("/api/directory", get(api_directory))
+        .route("/api/avatar", get(api_avatar))
         .route("/api/targets/validate", post(api_targets_validate))
         .route("/api/plugins/{id}/gallery", get(api_gallery_list))
         .route("/api/plugins/{id}/asset", post(api_gallery_upload))
@@ -1570,7 +1607,7 @@ async fn api_directory(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, 
     let req_login = q.get("login_id").map(String::as_str).filter(|s| !s.is_empty()).unwrap_or("");
     let req_plat = q.get("platform").map(String::as_str).filter(|s| !s.is_empty() && *s != "all").unwrap_or("");
     let query = q.get("query").map(|s| norm_search_text(s)).unwrap_or_default();
-    let limit = q.get("limit").and_then(|s| s.parse::<usize>().ok()).unwrap_or(80).clamp(1, 200);
+    let limit = q.get("limit").and_then(|s| s.parse::<usize>().ok()).unwrap_or(80).clamp(1, 2000);
 
     let mut conns: Vec<(String, String)> = {
         let map = st.app.satori.connections.read().unwrap();
@@ -1586,47 +1623,96 @@ async fn api_directory(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, 
     }
 
     let now = now_secs();
-    let mut all_items: Vec<Value> = Vec::new();
+    let mut all_items: Vec<DirectoryItem> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
     for (login_id, _plat) in &conns {
         let ck = format!("{login_id}|{action}");
-        let cached: Option<Value> = {
-            let cache = st.directory_cache.lock().unwrap();
-            cache.get(&ck).and_then(|(ts, val)| if now - ts < 60 { Some(val.clone()) } else { None })
+        let cached: Option<Arc<Vec<DirectoryItem>>> = {
+            let mut cache = st.directory_cache.lock().unwrap();
+            match cache.get(&ck) {
+                Some(entry) if now - entry.at < 120 => Some(entry.indexed.clone()),
+                _ => { cache.remove(&ck); None }
+            }
         };
-        let items: Vec<Value> = if let Some(val) = cached {
-            val.get("items").and_then(Value::as_array).cloned().unwrap_or_default()
+        let items = if let Some(entry) = cached {
+            entry
         } else {
             let (fetched, err) = fetch_platform_directory(&st.app, login_id, action).await;
             if let Some(e) = err {
                 failed.push(format!("{login_id}: {}", crate::configapi::redact_toml_text(&e.chars().take(80).collect::<String>())));
             }
-            st.directory_cache.lock().unwrap().insert(ck, (now, json!({"items": fetched})));
-            fetched
+            let indexed = Arc::new(index_directory(fetched));
+            st.directory_cache.lock().unwrap().insert(ck, DirectoryCache { at: now, indexed: indexed.clone() });
+            indexed
         };
-        all_items.extend(items);
+        all_items.extend(items.iter().cloned());
     }
-    let _ = now;
 
-    if !query.is_empty() {
-        all_items.retain(|it| {
-            let s = format!("{} {} {} {}", it.get("id").and_then(Value::as_str).unwrap_or(""), it.get("name").and_then(Value::as_str).unwrap_or(""),
-                it.get("nick").and_then(Value::as_str).unwrap_or(""), it.get("platform").and_then(Value::as_str).unwrap_or(""));
-            let hay = norm_search_text(&s);
-            query.split_whitespace().all(|tok| hay.contains(tok))
-        });
+    let terms: Vec<&str> = query.split_whitespace().collect();
+    let mut filtered: Vec<DirectoryItem> = if terms.is_empty() {
+        all_items
+    } else {
+        all_items.into_iter().filter(|it| terms.iter().all(|tok| it.hay.contains(tok))).collect()
+    };
+    let rank_code = |it: &DirectoryItem| -> u8 {
+        if it.id == query { 0 } else if it.name_norm.starts_with(&query) { 1 } else { 2 }
+    };
+    filtered.sort_by(|a, b| rank_code(a).cmp(&rank_code(b)).then_with(|| a.name_norm.cmp(&b.name_norm)));
+    let total_matched = filtered.len();
+    let items: Vec<Value> = filtered.into_iter().take(limit).map(|it| it.item).collect();
+    Ok(Json(json!({"ok": true, "items": items, "count": items.len(), "total_matched": total_matched, "failed": failed})))
+}
+
+async fn api_avatar(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    if !authorized(&st, &headers, &q) { return (StatusCode::UNAUTHORIZED, "unauthorized").into_response(); }
+    let login_id = q.get("login_id").map(String::as_str).unwrap_or("").trim();
+    if login_id.is_empty() { return (StatusCode::BAD_REQUEST, "login_id required").into_response(); }
+    let now = now_secs();
+    let cached = {
+        let cache = st.avatar_cache.lock().unwrap();
+        cache.get(login_id).filter(|entry| now - entry.at < 6 * 3600).map(|entry| (entry.bytes.clone(), entry.content_type.clone(), entry.etag.clone()))
+    };
+    if let Some((bytes, content_type, etag)) = cached {
+        if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(etag.as_str()) {
+            return (StatusCode::NOT_MODIFIED, [(header::ETAG, HeaderValue::from_str(&etag).unwrap())]).into_response();
+        }
+        return (
+            [
+                (header::CONTENT_TYPE, HeaderValue::from_str(&content_type).unwrap_or(HeaderValue::from_static("image/jpeg"))),
+                (header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=21600")),
+                (header::ETAG, HeaderValue::from_str(&etag).unwrap_or(HeaderValue::from_static("\"0\""))),
+            ],
+            bytes.as_ref().clone(),
+        ).into_response();
     }
-    all_items.sort_by(|a, b| {
-        let rank = |it: &Value| -> (u8, String) {
-            let id = it.get("id").and_then(Value::as_str).unwrap_or("");
-            let name = norm_search_text(it.get("name").and_then(Value::as_str).unwrap_or(""));
-            if id == query { (0, name) } else if name.starts_with(&query) { (1, name) } else { (2, name) }
-        };
-        rank(a).cmp(&rank(b))
-    });
-    let total_matched = all_items.len();
-    all_items.truncate(limit);
-    Ok(Json(json!({"ok": true, "items": all_items, "count": all_items.len(), "total_matched": total_matched, "failed": failed})))
+    let avatar_url = st.app.satori.lookup_connection(login_id)
+        .map(|conn| conn.profile.read().unwrap_or_else(|e| e.into_inner()).avatar.clone())
+        .unwrap_or_default();
+    if avatar_url.is_empty() || !(avatar_url.starts_with("http://") || avatar_url.starts_with("https://")) {
+        return (StatusCode::NOT_FOUND, "avatar unavailable").into_response();
+    }
+    let fetched = st.app.satori.http.get(&avatar_url)
+        .timeout(std::time::Duration::from_secs(8))
+        .send().await;
+    let Ok(resp) = fetched else { return (StatusCode::BAD_GATEWAY, "avatar fetch failed").into_response(); };
+    if !resp.status().is_success() { return (StatusCode::BAD_GATEWAY, "avatar upstream error").into_response(); }
+    let content_type = resp.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("image/jpeg").to_string();
+    if !content_type.starts_with("image/") { return (StatusCode::BAD_GATEWAY, "avatar is not image").into_response(); }
+    let bytes = match resp.bytes().await {
+        Ok(b) if !b.is_empty() && b.len() <= 3 * 1024 * 1024 => b.to_vec(),
+        _ => return (StatusCode::BAD_GATEWAY, "avatar too large or empty").into_response(),
+    };
+    let etag = format!("\"{}\"", crate::util::sha256_hex(&bytes));
+    let arc = Arc::new(bytes.clone());
+    st.avatar_cache.lock().unwrap().insert(login_id.to_string(), AvatarCache { bytes: arc, content_type: content_type.clone(), etag: etag.clone(), at: now });
+    (
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_str(&content_type).unwrap_or(HeaderValue::from_static("image/jpeg"))),
+            (header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=21600")),
+            (header::ETAG, HeaderValue::from_str(&etag).unwrap_or(HeaderValue::from_static("\"0\""))),
+        ],
+        bytes,
+    ).into_response()
 }
 
 fn target_str_of(v: &Value) -> Option<String> {

@@ -26,7 +26,7 @@
     "rcpt.badge_jumps_to_failures": {
       "ok": true,
       "detail": {
-        "top": 140,
+        "top": 74,
         "inView": true
       }
     },
@@ -39,7 +39,7 @@
       "detail": {
         "cards": 2,
         "quotes": 2,
-        "tech": 6,
+        "tech": 4,
         "alert": true
       }
     },
@@ -128,7 +128,7 @@
       "ok": true,
       "detail": {
         "tab": "recovery",
-        "top": 140,
+        "top": 74,
         "inView": true,
         "focusH2": true
       }

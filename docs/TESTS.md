@@ -1,4 +1,4 @@
-# 测试与验收（3.16.0）
+# 测试与验收（3.19.0）
 
 回归由 `scripts/run_suite.py` 并行调度：每个脚本独立临时目录与随机端口；改 Rust 后先 `cargo build --locked --workspace`。默认 `ACUMEN_SKIP_SHOTS=1`（不重拍截图），`ACUMEN_UI_SHOTS=1` 时重出控制台深浅截图。
 
@@ -8,6 +8,15 @@ cargo test --locked --workspace       # 37 个测试目标，121 passed / 9 igno
 python3 scripts/run_suite.py --jobs 3 # 36/36 全量回归（3.12.0 实测 400.32s，CPU 1131.15s）
 python3 tests/console_pro.py          # WebUI Pro 真实 Chromium 行为验收（69 项）
 ```
+
+## 3.19.0（账号身份、范围选择与 M3E 配置）
+
+- `cargo test --locked --offline --workspace`：全部通过（host 59、welcome 6、lurker 7，其余历史目标 0 失败；ignored 为历史标记）。
+- `tests/plugins.py` 303/303、`tests/features.py` 61/61、`tests/v1_restore.py` 65/65、`tests/config_truth.py` 17/17、`tests/console.py` 通过、`tests/console_pro.py` 69/69（depends 用例改测 ai_news 实时总控→实时模式联动，新增模板/配置基线/模板保存路径保护）。
+- `scripts/ui_accounts_scope_e2e.mjs`（新建，20 项真实 Chromium）：首页账号行等宽/左对齐/状态右缘/真实头像加载/高度；设置实时账号卡对齐与头像、bot 卡片 390px 零内部溢出、桌面 2 列；范围编辑器结构、三态筛选、选择器适配器切换/手动添加/本地筛选/取消零副作用/触控目标 ≥44；深色无溢出；欢迎/潜水配置模板与默认不脏；零 JS 异常。夹具 20/20、生产只读 20/20（`docs/prod-accounts-scope-results-3.19.0.json`）。
+- `scripts/ui_prod_check.mjs` 扩展首页账号对齐/头像与范围选择器只读检查，生产 28/28（`docs/prod-ui-results-3.19.0.json`）；`ui_experience_e2e.mjs` 夹具 25/25。
+- 对比度：`docs/console-contrast-3.19.0.json` 真实 Chromium 13 页 × 浅/深色 0 违规；设计三方案对比 `docs/console-design-options-3.19.0.json`、样张 `docs/screenshots/v319/`。
+- 夹具实测：欢迎分组覆盖/自定义占位符/math 验证/答错留档/记录分页；潜水长图 `.work/lurker-card.jpg`；活动查询基准 `docs/activity-bench-3.19.0.json` 104.9×；生产头像缓存 `docs/avatar-cache-prod-3.19.0.json`。
 
 ## 3.16.0（「初芽 · 晨露」控制台外观、图标与切页体验）
 

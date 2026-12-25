@@ -1,0 +1,19 @@
+{
+  "messages": 2400000,
+  "users": 300,
+  "days": 60,
+  "buckets": 18300,
+  "insert_s": 12.97,
+  "backfill_s": 4.55,
+  "old_ms": 810.64,
+  "new_ms": 7.73,
+  "speedup": 104.9,
+  "old_rows": 300,
+  "new_rows": 300,
+  "query_window_days": 30,
+  "sql": {
+    "old": "SELECT user_id, COUNT(*), MAX(timestamp) FROM messages INDEXED BY idx_messages_login_group_time WHERE group_id=? AND timestamp>=? AND timestamp<? AND user_id!=? AND login_id=? GROUP BY user_id",
+    "new": "SELECT user_id, SUM(count), MAX(last_ts) FROM message_activity INDEXED BY idx_message_activity_cover WHERE login_id=? AND group_id=? AND user_id!=? AND day>=? AND day<? GROUP BY user_id",
+    "left_boundary": "SELECT user_id, COUNT(*), MAX(timestamp) FROM messages WHERE group_id=? AND timestamp>=? AND timestamp<? AND user_id!=? AND login_id=? GROUP BY user_id"
+  }
+}

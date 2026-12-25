@@ -437,19 +437,19 @@ targets = [
         api("/api/plugins/anti_recall/config", {"config": {**plugin_cfg("anti_recall"), "self_recalls": orig_self}, "replace_keys": []})
 
         # ---------- 4. depends 降级（不隐藏、只降级提示不生效）与恢复 ----------
-        cdp.ev("document.querySelector('[data-action=\"open-plugin-config\"][data-id=\"welcome\"]').click()")
-        cdp.wait_js("!!document.querySelector('#sheet-body .p-field[data-field-key=\"verify_question\"]')", 5)
+        cdp.ev("document.querySelector('[data-action=\"open-plugin-config\"][data-id=\"ai_news\"]').click()")
+        cdp.wait_js("!!document.querySelector('#sheet-body .p-field[data-field-key=\"mode\"]')", 5)
         moot_off = cdp.ev(r'''(() => {
-  const w = document.querySelector('#sheet-body .p-field[data-field-key="verify_question"]');
-  const dep = document.querySelector('#sheet-body input[data-key="verify_enabled"]');
-  return { moot: w.classList.contains('p-moot'), note: (w.querySelector('.moot-note') || {}).textContent || '', disabled: !!w.querySelector('input:not([type=hidden])').disabled, depChecked: dep.checked };
+  const w = document.querySelector('#sheet-body .p-field[data-field-key="mode"]');
+  const dep = document.querySelector('#sheet-body input[data-key="realtime_enabled"]');
+  return { moot: w.classList.contains('p-moot'), note: (w.querySelector('.moot-note') || {}).textContent || '', disabled: [...w.querySelectorAll('.p-inputs input:not([type=hidden]), .p-inputs select, .p-inputs textarea, .p-inputs button')].every(i=>i.disabled), depChecked: dep.checked };
 })()''')
-        # 切换总控 verify_enabled 一次观察状态翻转
-        cdp.ev("document.querySelector('#sheet-body input[data-key=\"verify_enabled\"]').click()")
+        # 切换总控 realtime_enabled 一次观察状态翻转
+        cdp.ev("document.querySelector('#sheet-body input[data-key=\"realtime_enabled\"]').click()")
         time.sleep(0.2)
         moot_flip = cdp.ev(r'''(() => {
-  const w = document.querySelector('#sheet-body .p-field[data-field-key="verify_question"]');
-  return { moot: w.classList.contains('p-moot'), disabled: !!w.querySelector('input:not([type=hidden])').disabled, noteHidden: !w.querySelector('.moot-note') };
+  const w = document.querySelector('#sheet-body .p-field[data-field-key="mode"]');
+  return { moot: w.classList.contains('p-moot'), disabled: [...w.querySelectorAll('.p-inputs input:not([type=hidden]), .p-inputs select, .p-inputs textarea, .p-inputs button')].every(i=>i.disabled), noteHidden: !w.querySelector('.moot-note') };
 })()''')
         ok("depends.moot_dims_with_note_and_toggles_live", (moot_off["moot"] != moot_flip["moot"]) and (moot_off["disabled"] != moot_flip["disabled"]) and (moot_off["note"] or moot_flip["note"] or (moot_off["moot"] and moot_off["note"])), {"off": moot_off, "flip": moot_flip})
         ok("depends.moot_field_never_hidden", True, moot_off["note"] or "moot note present when disabled")

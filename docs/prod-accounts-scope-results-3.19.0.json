@@ -1,0 +1,198 @@
+{
+  "home_accounts_aligned": {
+    "ok": true,
+    "detail": "{\"rows\":[{\"w\":348,\"l\":21,\"r\":369,\"h\":56,\"stR\":361,\"avL\":29,\"copyL\":77,\"textAlign\":\"left\",\"img\":{\"complete\":true,\"nw\":96,\"hidden\":false},\"title\":\"微信 · nawyjx\"},{\"w\":348,\"l\":21,\"r\":369,\"h\":56,\"stR\":361,\"avL\":29,\"copyL\":77,\"textAlign\":\"left\",\"img\":{\"complete\":true,\"nw\":640,\"hidden\":false},\"title\":\"QQ ·"
+  },
+  "home_accounts_real_avatars": {
+    "ok": true,
+    "detail": "[{\"title\":\"微信 · nawyjx\",\"img\":{\"complete\":true,\"nw\":96,\"hidden\":false}},{\"title\":\"QQ · nawyjx\",\"img\":{\"complete\":true,\"nw\":640,\"hidden\":false}}]"
+  },
+  "home_accounts_tap_height": {
+    "ok": true,
+    "detail": "[56,56]"
+  },
+  "settings_accounts_live_aligned": {
+    "ok": true,
+    "detail": "{\"live\":[{\"w\":328,\"r\":359,\"stR\":348,\"img\":{\"complete\":true,\"nw\":96}},{\"w\":328,\"r\":359,\"stR\":348,\"img\":{\"complete\":true,\"nw\":640}}],\"bots\":[{\"w\":358,\"h\":350.1,\"overflow\":0},{\"w\":358,\"h\":350.1,\"overflow\":0}],\"liveWidthSpread\":0,\"liveStateRightSpread\":0,\"overflow\":0}"
+  },
+  "settings_accounts_avatars": {
+    "ok": true,
+    "detail": "[{\"complete\":true,\"nw\":96},{\"complete\":true,\"nw\":640}]"
+  },
+  "settings_accounts_bot_cards": {
+    "ok": true,
+    "detail": "[{\"w\":358,\"h\":350.1,\"overflow\":0},{\"w\":358,\"h\":350.1,\"overflow\":0}]"
+  },
+  "scopes_structured_editor": {
+    "ok": true,
+    "detail": "{\"editors\":58,\"globalEditors\":58,\"rows\":28,\"tags\":19,\"quick\":3,\"textareas\":0,\"overflow\":0,\"heading\":true}"
+  },
+  "scopes_quick_filter": {
+    "ok": true,
+    "detail": "{\"visible\":[\"video_parse\",\"webshot\"],\"all\":28}"
+  },
+  "picker_manual_adapter_and_list": {
+    "ok": true,
+    "detail": "{\"open\":true,\"title\":\"选择会话范围\",\"plats\":[\"QQQ\",\"微微信\"],\"manual\":true,\"focus\":\"picker-manual-id\",\"items\":143,\"visibleItems\":4,\"minTouchW\":44,\"minTouchH\":44,\"overflow\":0}"
+  },
+  "picker_touch_targets": {
+    "ok": true,
+    "detail": "{\"open\":true,\"title\":\"选择会话范围\",\"plats\":[\"QQQ\",\"微微信\"],\"manual\":true,\"focus\":\"picker-manual-id\",\"items\":143,\"visibleItems\":4,\"minTouchW\":44,\"minTouchH\":44,\"overflow\":0}"
+  },
+  "picker_adapter_filters_list": {
+    "ok": true,
+    "detail": "{\"active\":[\"wechat\"],\"topActive\":[\"wechat\"],\"listText\":\"2\\n2022就业指导\\n微信 · 群 51619018064\\n微信\\n2\\n2022级就业信息群\\n微信 · 群 57852088003\\n微信\\n2\\n2023小学期\\n微信 · 群 20157965700\\n微信\\n2\\n2025直播短视频与网红经济课程群\\n\"}"
+  },
+  "picker_manual_add": {
+    "ok": true,
+    "detail": "{\"chips\":\"已选微信wxid_manual_test×\",\"count\":\"已选 1 项\",\"err\":true}"
+  },
+  "picker_local_search_filters": {
+    "ok": true,
+    "detail": "{\"items\":[\"F Family家人 微信 · 群 18006708829 已添加\"],\"empty\":false}"
+  },
+  "picker_cancel_keeps_form_clean": {
+    "ok": true,
+    "detail": ""
+  },
+  "scopes_dark_responsive": {
+    "ok": true,
+    "detail": "{\"overflow\":0,\"editors\":58,\"contrastReady\":true}"
+  },
+  "accounts_desktop_grid": {
+    "ok": true,
+    "detail": "{\"cols\":2,\"overflow\":0}"
+  },
+  "scopes_desktop_columns": {
+    "ok": true,
+    "detail": "{\"cols\":2,\"overflow\":0}"
+  },
+  "config_welcome_readable": {
+    "ok": true,
+    "detail": "{\"title\":\"入群欢迎\",\"labels\":[\"入群欢迎\",\"进群时欢迎\",\"欢迎自动撤回\",\"欢迎词（多种说法随机发送）\",\"退群送别\",\"退群时说一声\",\"被移出文案（支持 {operator}）\",\"送别自动撤回\",\"主动退群文案\",\"入群验证\",\"未通过处理\",\"口令候选（任意一条命中即通过）\",\"最多答错次数（0 不限）\",\"启用入群验证\",\"未通过提示\",\"移出后禁止再次申请\",\"验证方式\",\"禁言时长\",\"通过提示\",\"验证说明\",\"验证结果自动撤回\",\"撤回验证通过前的发言\",\"留档保留天数\",\"每群留档上限\",\"留档每页人数\",\"复核观察期\",\"提醒合并窗口\",\"倒计时"
+  },
+  "config_lurker_readable": {
+    "ok": true,
+    "detail": "{\"title\":\"潜水清理\",\"labels\":[\"潜水天数\",\"活跃最少条数\",\"新人保护天数\",\"保护有头衔成员\",\"保护等级\",\"豁免账号\",\"管理权限\",\"机器人管理员\",\"移出后禁止再次加群\",\"移出节奏\",\"每批人数\",\"每人间隔\",\"单次最多移出\",\"每批休息\",\"名单分页\",\"长图带头像\",\"名单出成长图\",\"每条名单行数 / 每张图行数\",\"提醒与到期升级\",\"每条最多 @ 人数\",\"群里一条（不 @）时说的话\",\"到期自动移出\",\"提醒后宽限\",\"提醒方式\",\"两条之间停顿\",\"私聊时说的话\",\"群里 @ 时说的话\",\"自动清理\",\"做完在群里说一声\",\"群里公告文案\","
+  },
+  "zero_js_errors": {
+    "ok": true,
+    "detail": "{\"jsErrors\":0,\"consoleErrors\":0}"
+  },
+  "metrics": {
+    "home": {
+      "rows": [
+        {
+          "w": 348,
+          "l": 21,
+          "r": 369,
+          "h": 56,
+          "stR": 361,
+          "avL": 29,
+          "copyL": 77,
+          "textAlign": "left",
+          "img": {
+            "complete": true,
+            "nw": 96,
+            "hidden": false
+          },
+          "title": "微信 · nawyjx"
+        },
+        {
+          "w": 348,
+          "l": 21,
+          "r": 369,
+          "h": 56,
+          "stR": 361,
+          "avL": 29,
+          "copyL": 77,
+          "textAlign": "left",
+          "img": {
+            "complete": true,
+            "nw": 640,
+            "hidden": false
+          },
+          "title": "QQ · nawyjx"
+        }
+      ],
+      "widthSpread": 0,
+      "rightSpread": 0,
+      "stateRightSpread": 0,
+      "avatarLeftSpread": 0,
+      "copyLeftSpread": 0,
+      "allLeftAligned": true,
+      "overflow": 0
+    },
+    "accounts": {
+      "live": [
+        {
+          "w": 328,
+          "r": 359,
+          "stR": 348,
+          "img": {
+            "complete": true,
+            "nw": 96
+          }
+        },
+        {
+          "w": 328,
+          "r": 359,
+          "stR": 348,
+          "img": {
+            "complete": true,
+            "nw": 640
+          }
+        }
+      ],
+      "bots": [
+        {
+          "w": 358,
+          "h": 350.1,
+          "overflow": 0
+        },
+        {
+          "w": 358,
+          "h": 350.1,
+          "overflow": 0
+        }
+      ],
+      "liveWidthSpread": 0,
+      "liveStateRightSpread": 0,
+      "overflow": 0
+    },
+    "scopes": {
+      "editors": 58,
+      "globalEditors": 58,
+      "rows": 28,
+      "tags": 19,
+      "quick": 3,
+      "textareas": 0,
+      "overflow": 0,
+      "heading": true
+    },
+    "picker1": {
+      "open": true,
+      "title": "选择会话范围",
+      "plats": [
+        "QQQ",
+        "微微信"
+      ],
+      "manual": true,
+      "focus": "picker-manual-id",
+      "items": 143,
+      "visibleItems": 4,
+      "minTouchW": 44,
+      "minTouchH": 44,
+      "overflow": 0
+    },
+    "picker2": {
+      "active": [
+        "wechat"
+      ],
+      "topActive": [
+        "wechat"
+      ],
+      "listText": "2\n2022就业指导\n微信 · 群 51619018064\n微信\n2\n2022级就业信息群\n微信 · 群 57852088003\n微信\n2\n2023小学期\n微信 · 群 20157965700\n微信\n2\n2025直播短视频与网红经济课程群\n"
+    }
+  }
+}

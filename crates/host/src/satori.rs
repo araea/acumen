@@ -36,7 +36,30 @@ pub struct Connection {
     pub connected_at: AtomicU64,
     pub last_pong: AtomicU64,
     pub epoch: AtomicU64,
+    pub profile: RwLock<ConnectionProfile>,
     pub tx: Mutex<Option<mpsc::Sender<String>>>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ConnectionProfile {
+    pub name: String,
+    pub nick: String,
+    pub avatar: String,
+}
+
+fn profile_from_login(login: &Value) -> ConnectionProfile {
+    let user = login.get("user").cloned().unwrap_or(Value::Null);
+    let text = |key: &str| user.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_default();
+    let mut name = text("name");
+    let nick = text("nick");
+    if name.is_empty() { name = nick.clone(); }
+    let mut avatar = text("avatar");
+    let platform = login.get("platform").and_then(Value::as_str).unwrap_or("");
+    let self_id = id_string(user.get("id").unwrap_or(&Value::Null));
+    if avatar.is_empty() && matches!(platform.to_ascii_lowercase().as_str(), "red" | "qq") && !self_id.is_empty() && self_id.bytes().all(|b| b.is_ascii_digit()) {
+        avatar = format!("https://q.qlogo.cn/headimg_dl?dst_uin={self_id}&spec=640");
+    }
+    ConnectionProfile { name, nick, avatar }
 }
 
 pub struct SatoriManager {
@@ -137,12 +160,16 @@ impl SatoriManager {
     }
 
     pub fn snapshot(&self) -> Value {
-        let connections: Vec<Value> = self.connections.read().unwrap().values().map(|c| json!({
-            "login_id": c.login_id, "platform": c.platform, "adapter": c.adapter, "self_id": c.self_id,
-            "online": c.online.load(Ordering::Relaxed), "events_live": c.events_live.load(Ordering::Relaxed),
-            "connected_at": c.connected_at.load(Ordering::Relaxed),
-            "epoch": c.epoch.load(Ordering::Relaxed), "endpoint": c.endpoint,
-        })).collect();
+        let connections: Vec<Value> = self.connections.read().unwrap().values().map(|c| {
+            let profile = c.profile.read().unwrap_or_else(|e| e.into_inner()).clone();
+            json!({
+                "login_id": c.login_id, "platform": c.platform, "adapter": c.adapter, "self_id": c.self_id,
+                "online": c.online.load(Ordering::Relaxed), "events_live": c.events_live.load(Ordering::Relaxed),
+                "connected_at": c.connected_at.load(Ordering::Relaxed),
+                "epoch": c.epoch.load(Ordering::Relaxed), "endpoint": c.endpoint,
+                "name": profile.name, "nick": profile.nick, "avatar": profile.avatar,
+            })
+        }).collect();
         json!({
             "connections": connections,
             "total_connects": self.total_connects.load(Ordering::Relaxed),
@@ -846,12 +873,14 @@ async fn connect_once(app: &Arc<App>, manager: &Arc<SatoriManager>, bot: &crate:
     let status = login.get("status").and_then(Value::as_i64).unwrap_or(1);
     let login_id = format!("{platform}:{self_id}");
     let epoch = manager.total_connects.fetch_add(1, Ordering::Relaxed) + 1;
+    let profile = profile_from_login(&login);
     let conn = Arc::new(Connection {
         login_id: login_id.clone(), platform: platform.clone(), adapter: adapter.clone(), self_id: self_id.clone(),
         endpoint: endpoint.to_string(), token: bot.token.clone(),
         online: AtomicBool::new(status == 1), events_live: AtomicBool::new(true),
         connected_at: AtomicU64::new(now_secs() as u64), last_pong: AtomicU64::new(now_ms()),
-        epoch: AtomicU64::new(epoch), tx: Mutex::new(Some(out_tx.clone())),
+        epoch: AtomicU64::new(epoch), profile: RwLock::new(profile),
+        tx: Mutex::new(Some(out_tx.clone())),
     });
     manager.connections.write().unwrap().insert(login_id.clone(), conn.clone());
     app.log_line(&format!("satori {} connected: {} ({}/{})", bot.id, login_id, adapter, platform));
@@ -930,6 +959,10 @@ async fn run_session(app: &Arc<App>, manager: &Arc<SatoriManager>, conn: &Arc<Co
                                 if let Some(login) = packet.pointer("/body/logins/0") {
                                     let st = login.get("status").and_then(Value::as_i64).unwrap_or(1);
                                     conn.online.store(st == 1, Ordering::Relaxed);
+                                    let next = profile_from_login(login);
+                                    if !next.name.is_empty() || !next.avatar.is_empty() {
+                                        *conn.profile.write().unwrap_or_else(|e| e.into_inner()) = next;
+                                    }
                                 }
                             }
                             _ => {}
@@ -954,6 +987,7 @@ mod resolve_tests {
             self_id: self_id.to_string(), endpoint: "http://127.0.0.1:1".into(), token: String::new(),
             online: AtomicBool::new(online), events_live: AtomicBool::new(online),
             connected_at: AtomicU64::new(1), last_pong: AtomicU64::new(1), epoch: AtomicU64::new(1),
+            profile: RwLock::new(ConnectionProfile::default()),
             tx: Mutex::new(None),
         })
     }

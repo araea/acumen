@@ -233,7 +233,7 @@ impl App {
         }
         if event.topic == "message.created" {
             if let Some(group) = &event.group_id {
-                if !self.config.read().unwrap().global_filter.allows(group) {
+                if !self.config.read().unwrap().global_filter.allows_target(&event.platform, group) {
                     flow.outcome = "filtered".into();
                     return EventResult::default();
                 }

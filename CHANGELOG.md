@@ -1,3 +1,15 @@
+## 3.19.0
+
+**账号身份区与范围选择重构、M3E 配置体验、欢迎/潜水 2.0 与活动查询 105× 加速（宿主/控制台 3.19.0；welcome 2.0.0、lurker 2.0.1；TUF v32）。**
+
+- **首页/设置账号身份区**：首页机器人账号改为整宽三列 Grid（42px 平台色环头像 + 平台·名称 + ID/适配器/端点 + 右对齐状态胶囊），修复 QQ 行不与微信左对齐（旧行宽差 49.8px → 0px）与在线状态不齐；宿主保存 Satori 登录 `name/nick/avatar`，新增 `/api/avatar`（内存 6h 缓存、ETag/304、仅图片 ≤3MB、QQ 号码自动补 qlogo），头像加载失败回退首字母；设置页增加实时账号卡与重连全部，bot 配置卡窄屏内部溢出 25px→0、桌面双列。
+- **范围配置与选择器**：设置「功能生效范围」/全局黑白名单从手写 textarea 改为可删标签 + 三态筛选（全部/已限制/不限）+ 搜索 + 每功能独立编辑器；选择器重构为 M3E bottom sheet：会话/群聊/好友/目标 tab、QQ/微信/全部平台分段、从 `/api/directory`（120s 缓存、预索引、2000 条）列表勾选、手动添加先选 QQ/微信适配器再选群聊/私聊、40ms 防抖本地筛选、已选 chips 与取消零副作用。宿主 `scope_entry_matches` 支持 `platform:group|private:id`、`group:id`、裸 ID、`qq↔red`/`wx↔wechat` 别名，白名单只约束群、黑名单作用于全部。
+- **M3E 配置表单**：欢迎/潜水新配置结构中文分组、枚举分段与模板卡片（欢迎 25 个模板 / 潜水 4 个，变量 chips + 实时预览）；schema 默认值并入草稿基线，打开 0 脏标记、保存往返持久化；旧平铺键保留兼容读取并从额外键隐藏。
+- **欢迎 2.0.0（V1 全功能对齐 + 优化）**：入群多模板欢迎/配图/头像/真 @/表情/自定义占位符/随机片段与撤回；退群与被移出送别（`{operator}`）；验证 any/answer/code/math、倒计时提醒合并、次数、超时移出/禁言/只留档、持久化待验证与重启续计时、`recall_unverified`；留档分页/清除/复核移出与两次确认、观察期与发言复核；入群申请关键词自动通过/拒绝、人工通过/拒绝/放行与申请列表。
+- **潜水 2.0.1（V1 全功能对齐 + 优化）**：名单按活跃日桶查询与可信度校验（未读全量/不可靠成员标待观察不入编号）；分节序号头像长图（720px 暗色卡、头像 7 天缓存、可关）；两步计划+确认、冒泡复查、节奏/批次/休息、后台 `kick_run` 分页移出（暂停/继续/取消/进度/停）、重启中断提示与「继续」从断点续跑；提醒 mention/digest/private 组合与到期升级、提醒簿；自动清理（北京时间周/时间窗、比例与人数上限、公告、按日去重）；豁免/按群天数覆盖/历史。
+- **性能**：`messages` 触发器维护 `message_activity` 日桶表 + 覆盖索引 `idx_message_activity_cover`，`activity_query` 合并全天桶与边界原始区间；240 万消息/300 用户/60 天基准旧 SQL 810.64ms → 7.73ms = **104.9×**（`docs/activity-bench-3.19.0.json`）；1.2M 行 21–62×。目录服务端预索引缓存，头像缓存命中约 1ms。
+- **版本与发布**：宿主/控制台 3.19.0；proto 3.7.0、sdk 3.8.0 不变；升版插件 welcome 2.0.0 / lurker 2.0.1，其余 26 包复用 3.18.0 已验证包；TUF v32（362 历史目标，welcome 2.0.0 + lurker 2.0.1）。生产 `~/dev/acumen3` 升级 PID 14892，28 包/20 启用、双 Satori online+events_live、welcome 2.0.0/lurker 2.0.1、worker_errors=[]、doctor/config ok、未决回执 0、`update check` 收敛 v32/3.19.0。生产只读 UI 28/28、账号范围 20/20；真实 Chromium 对比度 13 页 × 明暗 0 违规；`cargo test --locked --offline --workspace` 全过、`tests/plugins.py` 303/303、`features.py` 61/61、`v1_restore.py` 65/65、`config_truth.py` 17/17、`console_pro.py` 69/69。设计与对比见 `docs/design-3.19.0.md`、`docs/console-design-options-3.19.0.json`；发布/生产记录见 `docs/release-3.19.0.json`、`docs/production-3.19.0.json`。
+
 ## 3.18.0
 
 **单层 fade-through 切页、恢复页性能重排、在线状态光环与卡片图底边修复（宿主/控制台 3.18.0；GLES 1.0.10、oai 1.11.0、ai_news 1.2.2、help 1.1.3；TUF v30）。**

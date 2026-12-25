@@ -62,7 +62,7 @@
     },
     "updates_page": {
       "ok": true,
-      "detail": "跳到正文\n知微\n更新与版本\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v3.17"
+      "detail": "跳到正文\n知微\n更新与版本\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v3.19"
     },
     "updates_hero_is_quiet_graphite": {
       "ok": true,
@@ -221,15 +221,15 @@
     },
     "settings_tab_scopes": {
       "ok": true,
-      "detail": "全局消息过滤\n\n黑名单和白名单只能启用一个，关闭时会保留列表。\n\n黑名单\n忽略这些群聊和私聊\n白名单\n只响应这些群聊，私聊不受限制\n功能生效范围\n5 项\n\n选择"
+      "detail": "全局消息过滤\n黑名单与白名单互斥\n\n点击列表里的 × 可移除；「选择会话」从 QQ / 微信目录多选，「手动添加」可指定适配器后输入群号或会话 ID。\n\n黑名单"
     },
     "settings_tab_connections": {
       "ok": true,
-      "detail": "Satori 账号\n添加账号\n1 个账号在线\n\nQQ · bot-1\n\n重连全部\nmock\nSatori 服务地址\n访问令牌 可选\n高级选项 · 标识、协议与模"
+      "detail": "Satori 账号\n添加账号\n1 个账号在线\n\n全部连接运行正常，消息收发已就绪\n\n重连全部\nQ\nQQ · mock-bot\nbot-1 · satori-qq"
     },
     "settings_tab_system": {
       "ok": true,
-      "detail": "宿主与路径\n版本 v3.17.0 · PID 3347\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-con"
+      "detail": "宿主与路径\n版本 v3.19.0 · PID 26762\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-co"
     },
     "logs_page": {
       "ok": true,

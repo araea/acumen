@@ -432,6 +432,50 @@ impl Db {
         self.exec("CREATE INDEX IF NOT EXISTS idx_receipts_status_next ON receipts(status, next_reconcile);")?;
 
         self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_group_time ON messages(login_id, group_id, timestamp);")?;
+        self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_group_ts_user ON messages(login_id, group_id, timestamp, user_id);")?;
+        self.exec("CREATE TABLE IF NOT EXISTS message_activity (
+            login_id TEXT NOT NULL,
+            group_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            day INTEGER NOT NULL,
+            count INTEGER NOT NULL,
+            last_ts INTEGER NOT NULL,
+            PRIMARY KEY (login_id, group_id, user_id, day)
+        );
+        CREATE INDEX IF NOT EXISTS idx_message_activity_scope_day ON message_activity(login_id, group_id, day);
+        CREATE INDEX IF NOT EXISTS idx_message_activity_cover ON message_activity(login_id, group_id, day, user_id, count, last_ts);
+        CREATE TRIGGER IF NOT EXISTS trg_message_activity_insert AFTER INSERT ON messages
+        WHEN NEW.group_id IS NOT NULL AND NEW.group_id != '' AND NEW.user_id IS NOT NULL AND NEW.user_id != ''
+             AND NEW.login_id IS NOT NULL AND NEW.login_id != '' AND NEW.timestamp > 0
+        BEGIN
+            INSERT INTO message_activity(login_id, group_id, user_id, day, count, last_ts)
+            VALUES (NEW.login_id, NEW.group_id, NEW.user_id, CAST(NEW.timestamp / 86400 AS INTEGER), 1, NEW.timestamp)
+            ON CONFLICT(login_id, group_id, user_id, day) DO UPDATE SET
+                count = count + 1,
+                last_ts = CASE WHEN excluded.last_ts > last_ts THEN excluded.last_ts ELSE last_ts END;
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_message_activity_delete AFTER DELETE ON messages
+        WHEN OLD.group_id IS NOT NULL AND OLD.group_id != '' AND OLD.user_id IS NOT NULL AND OLD.user_id != ''
+             AND OLD.login_id IS NOT NULL AND OLD.login_id != '' AND OLD.timestamp > 0
+        BEGIN
+            UPDATE message_activity SET count = count - 1
+            WHERE login_id = OLD.login_id AND group_id = OLD.group_id AND user_id = OLD.user_id
+              AND day = CAST(OLD.timestamp / 86400 AS INTEGER);
+            DELETE FROM message_activity WHERE login_id = OLD.login_id AND group_id = OLD.group_id
+              AND user_id = OLD.user_id AND day = CAST(OLD.timestamp / 86400 AS INTEGER) AND count <= 0;
+        END;")?;
+        let activity_ready = self.query("SELECT value FROM meta WHERE key = 'message_activity_v1'", &[])
+            .ok().and_then(|r| r.first().and_then(|row| row.first()).map(|v| v.as_str() == "done")).unwrap_or(false);
+        if !activity_ready {
+            let _ = self.exec("DELETE FROM message_activity");
+            self.exec("INSERT INTO message_activity(login_id, group_id, user_id, day, count, last_ts)
+                SELECT login_id, group_id, user_id, CAST(timestamp / 86400 AS INTEGER), COUNT(*), MAX(timestamp)
+                FROM messages
+                WHERE group_id IS NOT NULL AND group_id != '' AND user_id IS NOT NULL AND user_id != ''
+                  AND login_id IS NOT NULL AND login_id != '' AND timestamp > 0
+                GROUP BY login_id, group_id, user_id, CAST(timestamp / 86400 AS INTEGER)")?;
+            let _ = self.exec("INSERT INTO meta(key, value) VALUES('message_activity_v1','done') ON CONFLICT(key) DO UPDATE SET value='done'");
+        }
         self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_channel_time ON messages(login_id, channel_id, timestamp);
         CREATE INDEX IF NOT EXISTS idx_messages_login_msgid ON messages(login_id, message_id, timestamp);
         CREATE INDEX IF NOT EXISTS idx_messages_msgid ON messages(message_id, timestamp);")?;

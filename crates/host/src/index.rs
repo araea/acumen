@@ -139,14 +139,8 @@ impl EventFacts {
     }
 
     fn scope_allows(&self, policy: &crate::config::ChannelPolicy) -> bool {
-        if self.is_group {
-            if policy.black.iter().any(|b| self.scope_ids.iter().any(|id| id == b)) {
-                return false;
-            }
-            policy.white.is_empty() || policy.white.iter().any(|w| self.scope_ids.iter().any(|id| id == w))
-        } else {
-            !self.scope_ids.iter().any(|id| policy.black.iter().any(|b| b == id))
-        }
+        let ids: Vec<&str> = self.scope_ids.iter().map(String::as_str).collect();
+        policy.allows_scoped(&self.platform, self.is_group, &ids)
     }
 }
 

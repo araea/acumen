@@ -1,6 +1,6 @@
 // 首页、功能列表与搜索共用同一个操作模型。搜索只索引说明，不读取用户填写的值。
 function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErrors, pluginAllDisabled,
-  updateEntries, recentPlugins, installedForEntry, pluginListSort, proTerms, proNfkc, fmtUptime, fmtSize, platformName, fmtWhen }) {
+  updateEntries, recentPlugins, installedForEntry, pluginListSort, proTerms, proNfkc, fmtUptime, fmtSize, platformName, fmtWhen, avatarSrc }) {
   const sectionIcon = { ai: 'sparkle', chat: 'chat', group: 'user', media: 'photo', feed: 'bell', system: 'grid' };
   const icons = {
     ambient: 'chat', oai: 'sparkle', welcome: 'user', sticker: 'face', help: 'book',
@@ -195,11 +195,22 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
       '<div class="home-list">' + choices.join('') + moreChoice + '</div></section>';
     const accountRows = conns.length ? conns.map((c) => {
       const plat = platformName ? platformName(c.platform) : (c.platform || '平台');
+      const platKey = /微信/.test(plat) || /wx|wechat/i.test(String(c.platform || '') + ' ' + String(c.adapter || '')) ? 'wechat' : (/QQ/i.test(plat) ? 'qq' : 'other');
       const on = !!(c.online && c.events_live);
+      const linking = !on && !!(c.online || c.events_live);
+      const state = on ? '在线' : (linking ? '连接中' : '离线');
       const initial = plat === '微信' ? '微' : plat === 'QQ' ? 'Q' : (plat[0] || '?');
       const id = c.self_id || (String(c.login_id || '').split(':').slice(1).join(':') || c.login_id || '等待账号信息');
-      return '<button type="button" class="account-row" ' + jump('settings', 'connections') + '><span class="account-avatar" aria-hidden="true">' + esc(initial) + '</span><span class="account-copy"><b>' + esc(plat + ' · ' + id) + '</b><small>' + esc(c.adapter || 'Satori') + (c.endpoint ? ' · ' + c.endpoint : '') + '</small></span><span class="account-state' + (on ? ' on' : '') + '"><i></i>' + (on ? '在线' : '离线') + '</span></button>';
-    }).join('') : '<div class="account-row"><span class="account-avatar" aria-hidden="true">+</span><span class="account-copy"><b>还没有连接账号</b><small>添加 QQ 或微信的 Satori 连接后就能收发消息</small></span></div>';
+      const name = String(c.name || c.nick || '').trim();
+      const title = name && name !== id ? plat + ' · ' + name : plat + ' · ' + id;
+      const end = String(c.endpoint || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+      const sub = [name && name !== id ? id : '', c.adapter || 'Satori', end].filter(Boolean).join(' · ');
+      const src = avatarSrc && c.avatar ? avatarSrc(c) : '';
+      const avatar = '<span class="account-avatar plat-' + platKey + '" aria-hidden="true"><span class="account-avatar-fallback">' + esc(initial) + '</span>' + (src ? '<img class="account-avatar-img" src="' + esc(src) + '" alt="" loading="lazy" decoding="async">' : '') + '</span>';
+      return '<button type="button" class="account-row" ' + jump('settings', 'connections') + ' aria-label="' + esc(title + '，' + state + '，点按打开连接设置') + '">' + avatar +
+        '<span class="account-copy"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></span>' +
+        '<span class="account-state' + (on ? ' on' : linking ? ' linking' : '') + '"><i></i>' + state + '</span></button>';
+    }).join('') : '<div class="account-row account-empty"><span class="account-avatar" aria-hidden="true"><span class="account-avatar-fallback">+</span></span><span class="account-copy"><b>还没有连接账号</b><small>添加 QQ 或微信的 Satori 连接后就能收发消息</small></span><span class="account-state"><i></i>未连接</span></div>';
     const accountSection = '<section class="home-section" aria-labelledby="home-accounts-title"><div class="home-section-head"><h2 id="home-accounts-title">机器人账号</h2>' + link('settings', '连接设置') + '</div><div class="accounts-card">' + accountRows + '</div></section>';
     const logLines = (d.logs || []).map(parseHomeLog).filter(Boolean).slice(-5).reverse();
     const logRows = logLines.length ? logLines.map((x) => '<div class="home-log-row" data-level="' + x.level + '"><time>' + esc(x.at || '—') + '</time><span>' + esc(x.text) + '</span></div>').join('') : '<div class="empty compact">还没有日志</div>';

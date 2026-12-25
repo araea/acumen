@@ -1,0 +1,104 @@
+{
+  "version": "3.19.0",
+  "recorded_at": 1798231207,
+  "upgraded_from": "3.18.0",
+  "host": "3.19.0",
+  "console_version": "3.19.0",
+  "host_pid": 14892,
+  "host_sha256": "4c3d1ad5b7868cc987e6057d0ffc9289df3274427c90c77f5a6c24fed575fc98",
+  "packages": 28,
+  "enabled_features": 20,
+  "generation": 226,
+  "welcome": "2.0.0",
+  "lurker": "2.0.1",
+  "satori": [
+    {
+      "platform": "wechat",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true,
+      "name": "nawyjx",
+      "avatar": true
+    },
+    {
+      "platform": "red",
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true,
+      "name": "nawyjx",
+      "avatar": true
+    }
+  ],
+  "worker_errors": [],
+  "doctor_ok": true,
+  "config_validate": true,
+  "receipts": {
+    "failed": 8,
+    "failed_dismissed": 29,
+    "unresolved": 0
+  },
+  "console_bundle": {
+    "version": "3.19.0",
+    "files": 29,
+    "sha256": "b8f6b0fb190f7f4180e277ffb6e28b99ef9965938991c1041aa008122787a811"
+  },
+  "update_remote": {
+    "console": "3.19.0",
+    "core": "3.19.0"
+  },
+  "tuf": {
+    "timestamp_version": 32,
+    "timestamp_sha256": "31744a52b824520a38a18c2112f29fa2a7fddc5d841a740baf47cf7cb35e9e04",
+    "history_count": 362,
+    "targets_total": 362,
+    "visible_packages": 28
+  },
+  "prod_readonly_ui_probe": {
+    "file": "docs/prod-ui-results-3.19.0.json",
+    "ok": true,
+    "count": 28,
+    "failed": 0
+  },
+  "prod_accounts_scope_probe": {
+    "file": "docs/prod-accounts-scope-results-3.19.0.json",
+    "ok": true,
+    "passed": 20,
+    "failed": 0
+  },
+  "contrast": {
+    "file": "docs/console-contrast-3.19.0.json",
+    "violations": 0,
+    "scope": "13 tabs x light/dark"
+  },
+  "avatar_cache": {
+    "file": "docs/avatar-cache-prod-3.19.0.json",
+    "warm_ms_approx": 1.0,
+    "etag_304": true
+  },
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.19.0-20261226-042520",
+  "rollback": "停服后恢复备份目录并 ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start；或 bin/acumen.prev（3.18.0）配 console/3.18.0 与旧插件包回退（welcome 1.2.1 / lurker 1.1.1）",
+  "cloud": {
+    "host": "bot (120.26.241.127)",
+    "published": "console/3.19.0 + core/3.19.0 + welcome 2.0.0 + lurker 2.0.1 + TUF v32 + latest.json",
+    "files_uploaded": 43,
+    "files_uploaded_v31": 39,
+    "files_uploaded_v32": 4,
+    "bundle_sha256": "b8f6b0fb190f7f4180e277ffb6e28b99ef9965938991c1041aa008122787a811",
+    "core_gz_sha256": "e5806526c5cb10fdac866b706a5413385e483467be2431db284dbbb84f8e8dcd",
+    "tuf_timestamp_version": 32,
+    "tuf_timestamp_sha256": "31744a52b824520a38a18c2112f29fa2a7fddc5d841a740baf47cf7cb35e9e04",
+    "https_checked": [
+      "console/latest.json",
+      "core/latest.json",
+      "console/3.19.0/bundle.json",
+      "console/3.19.0/ui.css",
+      "console/3.19.0/app.js",
+      "core/3.19.0/core.json",
+      "metadata/timestamp.json",
+      "core/3.19.0/acumen-3.19.0-android-aarch64.gz"
+    ],
+    "note": "阿里云承载更新分发仓库与 Caddy HTTPS；ssh bot 为发布通道，不部署 bot 进程"
+  },
+  "github_release": "",
+  "commit": ""
+}

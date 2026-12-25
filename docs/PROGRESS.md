@@ -1,3 +1,12 @@
+# 知微 Acumen 进展
+
+## 3.19.0（2026-12-26）账号身份区/范围选择与 M3E 配置、欢迎/潜水 2.0、活动查询 105× 加速
+
+- 宿主/控制台 3.19.0；welcome 2.0.0、lurker 2.0.1；proto 3.7.0、sdk 3.8.0；TUF v32（362 历史目标）。
+- 控制台：首页账号整宽三列 Grid + 平台头像 + 状态胶囊；`/api/avatar` 内存 6h 缓存/ETag/304；设置实时账号卡与窄屏修复；范围编辑器改为可删标签/三态筛选/搜索；选择器 M3E sheet（目录勾选、平台分段、适配器+群聊/私聊手动添加、chips、40ms 本地筛选、取消零副作用）；欢迎/潜水配置中文化+模板卡片+实时预览+默认值基线（打开不脏）；对比度 13 页 × 明暗 0 违规；生产只读 UI 28/28、账号范围 20/20、夹具 20/20。
+- 欢迎 2.0.0 / 潜水 2.0.1：V1 全功能对齐（验证 any/answer/code/math、提醒合并、超时动作、留档分页/清除/复核移出、入群审批；潜水长图/后台移出暂停继续取消续跑/提醒升级/自动清理/豁免/历史），新增重启中断提示与续跑、模板/自定义占位符、按群覆盖、`message_activity` 日桶与覆盖索引（2.4M 消息 810.64ms→7.73ms=104.9×）。
+- 验收：`cargo test --locked --offline --workspace` 全过；`config_truth` 17/17、`plugins` 303/303、`features` 61/61、`v1_restore` 65/65、`console_pro` 69/69、`console` 通过、`ui_experience` 25/25、`ui_accounts_scope` 20/20、`ui_prod_check` 28/28；生产 `~/dev/acumen3` PID 14892，28 包/20 启用，双 Satori online+events_live，worker_errors=[]，doctor/config ok，update check v32，welcome 2.0.0/lurker 2.0.1。
+
 
 
 # 知微 Acumen 进展
