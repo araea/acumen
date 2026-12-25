@@ -156,8 +156,7 @@ async function probe({ send }, entry) {
     return;
   }
   await inspect('home_mobile', home, 'light');
-  await ready(() => { const dock = document.querySelector('.nav-dock'); const ind = document.querySelector('#dock-indicator'); const active = document.querySelector('.nav-item.active'); if (!dock || !ind || !active) return false; const st = getComputedStyle(dock); const xr = ind.getBoundingClientRect(), ir = active.getBoundingClientRect(); return st.position === 'fixed' && st.backdropFilter !== 'none' && xr.width >= 40 && Math.abs((xr.left + xr.width / 2) - (ir.left + ir.width / 2)) < 4; });
-  await inspect('dock_glass', () => {
+  const dockGlassSettled = () => {
     const dock = document.querySelector('.nav-dock');
     const st = dock ? getComputedStyle(dock) : null;
     const ind = document.querySelector('#dock-indicator');
@@ -171,7 +170,9 @@ async function probe({ send }, entry) {
       xr.width >= 40 && Math.abs((xr.left + xr.width / 2) - (ir.left + ir.width / 2)) < 4 &&
       Math.abs((xr.top + xr.height / 2) - (cr.top + cr.height / 2)) < 2 && lr.top - xr.bottom >= 3.5 &&
       !!document.querySelector('#dock-peek') && dr.left > 0 && dr.right < innerWidth - 1 && dr.bottom <= innerHeight;
-  });
+  };
+  await ready(dockGlassSettled);
+  await inspect('dock_glass', dockGlassSettled);
   await inspect('icons', async () => {
     const manifestHref = document.querySelector('link[rel="manifest"]')?.href;
     const favicon = document.querySelector('link[rel~="icon"][type="image/svg+xml"]')?.href;
