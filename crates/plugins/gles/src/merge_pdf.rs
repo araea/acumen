@@ -228,13 +228,14 @@ fn append_pages(
             Object::Reference(empty)
         };
         if let Some(overlay_id) = overlays.get(&page_id) {
+            // 水印先画（页面底层），原页文字、表格与条码后画在最上层，不被遮挡。
             let overlay = Object::Reference(*overlay_id);
             out_contents = match out_contents {
                 Object::Array(mut items) => {
-                    items.push(overlay);
+                    items.insert(0, overlay);
                     Object::Array(items)
                 }
-                other => Object::Array(vec![other, overlay]),
+                other => Object::Array(vec![overlay, other]),
             };
         }
         out.set("Contents", out_contents);
@@ -600,11 +601,11 @@ mod tests {
         let content = |number: u32| String::from_utf8_lossy(
             &out.get_page_content(*pages.get(&number).unwrap()).unwrap()
         ).to_string();
-        assert!(!content(1).contains("0.84 g"));
-        assert!(content(2).contains("0.84 g"));
-        assert!(!content(3).contains("0.84 g"));
-        assert!(content(4).contains("0.84 g"));
-        assert_eq!(content(2).matches("0.84 g").count(), 1);
+        assert!(!content(1).contains("0.55 g"));
+        assert!(content(2).starts_with("q\n0.55 g\n"));
+        assert!(!content(3).contains("0.55 g"));
+        assert!(content(4).starts_with("q\n0.55 g\n"));
+        assert_eq!(content(2).matches("0.55 g").count(), 1);
     }
 
     #[test]

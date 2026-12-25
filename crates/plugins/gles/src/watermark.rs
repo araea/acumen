@@ -1,4 +1,4 @@
-//! 打印 PDF 的门号大字水印：浅灰矢量轮廓，不改原页内容、不栅格化。
+//! 打印 PDF 的门号大字水印：深灰矢量轮廓画在原内容下方，不改原页内容、不栅格化。
 
 use std::fmt::Write as _;
 
@@ -18,7 +18,7 @@ const GLYPHS: &[(char, i32, &str)] = &[
 ];
 const SUMMARY_UTF16: &[u8] = &[0x96, 0xf6, 0x4e, 0xf6, 0x6c, 0x47, 0x60, 0x3b];
 const SUMMARY_HEX: &[u8] = b"96f64ef66c47603b";
-const WATERMARK_GRAY: f64 = 0.84;
+const WATERMARK_SHADE: f64 = 0.55;
 const WATERMARK_ANGLE: f64 = 32.0;
 
 fn glyph(ch: char) -> Option<(i32, &'static str)> {
@@ -56,7 +56,8 @@ fn number(value: f64) -> String {
     if trimmed.is_empty() || trimmed == "-0" { "0".to_string() } else { trimmed.to_string() }
 }
 
-/// 生成一页的水印内容流：页面中心旋转 32° 的浅灰大字，只含路径与填色，不引用字体资源。
+/// 生成一页的水印内容流：页面中心旋转 32° 的 0.55 深灰大字，只含路径与填色，不引用字体资源。
+/// 水印画在原内容流之前（页面底层），原文字与条码始终在最上层不被遮挡。
 pub(crate) fn content(door: &str, box_x: f64, box_y: f64, width: f64, height: f64) -> Option<Vec<u8>> {
     if door.is_empty() || width <= 0.0 || height <= 0.0 {
         return None;
@@ -83,7 +84,7 @@ pub(crate) fn content(door: &str, box_x: f64, box_y: f64, width: f64, height: f6
     write!(
         ops,
         "q\n{} g\n{} {} {} {} {} {} cm\n",
-        number(WATERMARK_GRAY),
+        number(WATERMARK_SHADE),
         number(a),
         number(b),
         number(-b),
@@ -140,14 +141,14 @@ mod tests {
     }
 
     #[test]
-    fn watermark_stream_is_vector_and_light_gray() {
+    fn watermark_stream_is_vector_and_dark_gray() {
         let bytes = content("21号门", 0.0, 0.0, 595.0, 842.0).expect("content");
         let text = String::from_utf8(bytes).expect("ascii");
-        assert!(text.starts_with("q\n0.84 g\n"));
+        assert!(text.starts_with("q\n0.55 g\n"));
         assert!(text.ends_with("f\nQ\n"));
         assert!(text.contains(" cm\n"));
         assert!(text.contains(" c\n"));
-        assert_eq!(String::from_utf8(content("4号门", 0.0, 0.0, 595.0, 842.0).unwrap()).unwrap().matches("0.84 g").count(), 1);
+        assert_eq!(String::from_utf8(content("4号门", 0.0, 0.0, 595.0, 842.0).unwrap()).unwrap().matches("0.55 g").count(), 1);
         assert!(is_summary(&[b'x', 0x96, 0xf6, 0x4e, 0xf6, 0x6c, 0x47, 0x60, 0x3b]));
         assert!(is_summary(b"<96F64EF66C47603B>"));
         assert!(!is_summary(b"plain"));
