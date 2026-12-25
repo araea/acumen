@@ -108,6 +108,6 @@
     ],
     "note": "ssh bot 为发布通道，阿里云只承载 TUF/控制台/核心分发仓库与 Caddy HTTPS，不部署 bot 进程"
   },
-  "commit": null,
-  "github_release": null
+  "commit": "5c2b3704e9300eb749b42b25a401fc876ba95ba9",
+  "github_release": "https://github.com/araea/acumen/releases/tag/v3.22.0"
 }

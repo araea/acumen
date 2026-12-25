@@ -94,6 +94,6 @@
     "docs/VIDEO_PARSE.md",
     "docs/release-meta.json"
   ],
-  "commit": null,
-  "github_release": null
+  "commit": "5c2b3704e9300eb749b42b25a401fc876ba95ba9",
+  "github_release": "https://github.com/araea/acumen/releases/tag/v3.22.0"
 }
