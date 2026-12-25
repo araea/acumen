@@ -56,7 +56,7 @@ check('nav_five_tabs', light.nav >= 5, light.nav);
 check('touch_targets_44', light.small.length === 0, light.small);
 check('svg_icons_unified', light.sprite && light.svgNav === light.nav && light.topIcons >= 2, { sprite: light.sprite, svgNav: light.svgNav, nav: light.nav, topIcons: light.topIcons });
 check('search_input_16px', light.searchFont >= 16, light.searchFont);
-check('theme_graphite_flat_surface', light.bg === 'rgb(246, 242, 253)' && light.primary.toUpperCase() === '#3B2AAF', { bg: light.bg, bgImage: light.bgImage, primary: light.primary });
+check('theme_graphite_flat_surface', light.bg === 'rgb(243, 241, 236)' && light.primary.toUpperCase() === '#4B525B', { bg: light.bg, bgImage: light.bgImage, primary: light.primary });
 await navigate(base + sep + 'theme=light&tab=installed', 1600);
 const inst = await evaluate("(() => ({ filterChips: document.querySelectorAll('.filter-panel .filter-chip').length, quickChips: document.querySelectorAll('.filter-panel .quick-chip').length, sortSelect: !!document.querySelector('#plugin-sort'), pluginCards: document.querySelectorAll('.plugin-card').length, folded: !!document.querySelector('.filter-panel details.filter-options:not([open])') }))()");
 check('installed_filters_present', inst.filterChips >= 3 && inst.quickChips >= 4 && inst.sortSelect && inst.pluginCards >= 3 && inst.folded, inst);

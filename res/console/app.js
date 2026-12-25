@@ -114,16 +114,17 @@
      Material 3 Expressive 主题引擎：种子色 → 整套 2025 规范角色；
      配色缓存写进 localStorage，首帧由 index.html 的脚本直接贴回，不闪默认色。 */
   const APPEARANCE_KEY = 'acumen.appearance.v1';
-  const THEME_ENGINE = 3;
-  const THEME_DEFAULT = { seed: '#5346c7', variant: 'fidelity', mode: 'system', contrast: 'system' };
-  const THEME_SEEDS = [['#5346c7', '靛青'], ['#0061a4', '海蓝'], ['#006a6a', '青碧'], ['#386a20', '松绿'], ['#8b5000', '琥珀'], ['#b3261e', '朱砂'], ['#b0275b', '海棠'], ['#6750a4', '紫藤'], ['#5f6368', '石墨']];
-  const THEME_VARIANTS = [['fidelity', '原色', '贴近品牌色，表面保持柔和'], ['tonal', '柔和', '主色收一点，表面带一丝色调，久看不累眼'], ['vibrant', '鲜明', '彩度更足，按钮与选中更醒目'], ['expressive', '跳色', '主色与第三色拉开色相，更有性格'], ['neutral', '素雅', '几乎只剩灰，颜色只留给要紧的地方'], ['monochrome', '黑白', '纯灰阶，只靠明暗分层']];
+  const THEME_ENGINE = 4;
+  const THEME_DEFAULT = { seed: '#4b5563', variant: 'tonal', paper: 'white', mode: 'system', contrast: 'system' };
+  const THEME_SEEDS = [['#4b5563', '石墨'], ['#4353a8', '靛青'], ['#2f6f5f', '松绿'], ['#9f3f32', '朱砂'], ['#356187', '海蓝']];
+  const THEME_VARIANTS = [['fidelity', '原色', '保留颜色性格，醒目清楚'], ['tonal', '柔和', '降低彩度，纸面安静耐看'], ['neutral', '素雅', '近乎黑白，只把颜色留给状态']];
+  const PAPER_TONES = [['white', '白纸', '明亮纸白 · 日常首选'], ['cream', '米黄', '暖调纸黄 · 久读不累'], ['fog', '雾灰', '冷静浅灰 · 专注安静']];
   const THEME_MODES = [['system', '跟随系统', 'auto'], ['light', '浅色', 'light_mode'], ['dark', '深色', 'dark_mode']];
-  const THEME_CONTRASTS = [['system', '跟随系统'], ['standard', '标准'], ['medium', '中'], ['high', '高']];
-  const SCALES = [[0.9375, '小'], [1, '标准'], [1.125, '大'], [1.25, '特大']];
-  const READING_LINES = [['compact', '紧凑', 1.5], ['standard', '标准', 1.66], ['relaxed', '舒展', 1.84]];
+  const THEME_CONTRASTS = [['system', '跟随系统'], ['high', '增强对比度']];
+  const SCALES = [[1, '标准'], [1.125, '大'], [1.25, '特大']];
+  const READING_LINES = [['compact', '紧凑', 1.52], ['standard', '标准', 1.66], ['relaxed', '舒展', 1.84]];
   const READING_WIDTHS = [['narrow', '窄', 980], ['standard', '适中', 1180], ['wide', '宽', 1340]];
-  const THEME_BASE_SURFACE = { light: '#fcf8ff', dark: '#13121a' };
+  const THEME_BASE_SURFACE = { light: '#f3f1ec', dark: '#121314' };
   let themePreview = (params.get('theme') === 'dark' || params.get('theme') === 'light') ? params.get('theme') : '';
 
   const appearance = {
@@ -132,7 +133,7 @@
     queue: Promise.resolve(),
     syncTimer: 0,
     stored() { try { return JSON.parse(localStorage.getItem(APPEARANCE_KEY) || 'null') || {}; } catch { return {}; } },
-    prefs() { return { ...THEME_DEFAULT, ...(this.stored().prefs || {}) }; },
+    prefs() { return this.normalizePrefs({ ...THEME_DEFAULT, ...(this.stored().prefs || {}) }); },
     scale() { const v = Number(this.stored().scale); return Number.isFinite(v) && v > 0 ? v : 1; },
     reading() {
       const r = this.stored().reading || {};
@@ -140,7 +141,9 @@
       const width = READING_WIDTHS.some((x) => x[0] === r.width) ? r.width : 'standard';
       return { line, width };
     },
-    isDefault(p) { return Object.keys(THEME_DEFAULT).every((k) => p[k] === THEME_DEFAULT[k]); },
+    isDefaultPalette(p) {
+      return p.seed === THEME_DEFAULT.seed && p.variant === THEME_DEFAULT.variant && p.paper === THEME_DEFAULT.paper && p.contrast === 'system';
+    },
     load() {
       if (this.engine) return Promise.resolve(this.engine);
       if (window.ZwTheme) return Promise.resolve((this.engine = window.ZwTheme));
@@ -157,11 +160,18 @@
       return mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
     },
     normalizePrefs(p) {
+      const seed = /^#[0-9a-f]{6}$/i.test(p.seed || '') ? p.seed.toLowerCase() : THEME_DEFAULT.seed;
+      const variantRaw = ['vibrant', 'expressive'].includes(p.variant) ? 'fidelity' : p.variant === 'monochrome' ? 'neutral' : p.variant;
+      const variant = THEME_VARIANTS.some((x) => x[0] === variantRaw) ? variantRaw : THEME_DEFAULT.variant;
+      let paper = PAPER_TONES.some((x) => x[0] === p.paper) ? p.paper : THEME_DEFAULT.paper;
+      let useSeed = seed, useVariant = variant;
+      if (!p.paper && seed === '#5346c7' && variant === 'fidelity') { useSeed = THEME_DEFAULT.seed; useVariant = THEME_DEFAULT.variant; paper = THEME_DEFAULT.paper; }
       return {
-        seed: /^#[0-9a-f]{6}$/i.test(p.seed || '') ? p.seed.toLowerCase() : THEME_DEFAULT.seed,
-        variant: THEME_VARIANTS.some((x) => x[0] === p.variant) ? p.variant : THEME_DEFAULT.variant,
+        seed: useSeed,
+        variant: useVariant,
+        paper,
         mode: THEME_MODES.some((x) => x[0] === p.mode) ? p.mode : THEME_DEFAULT.mode,
-        contrast: THEME_CONTRASTS.some((x) => x[0] === p.contrast) ? p.contrast : THEME_DEFAULT.contrast,
+        contrast: (p.contrast === 'high' || p.contrast === 'medium') ? 'high' : 'system',
       };
     },
     set(change, options) {
@@ -173,7 +183,7 @@
       const stored = this.stored();
       const prefs = this.normalizePrefs({ ...THEME_DEFAULT, ...(stored.prefs || {}), ...change });
       let css = '', surface = null;
-      if (!this.isDefault(prefs)) {
+      if (!this.isDefaultPalette(prefs)) {
         const engine = await this.load();
         const built = engine.build(prefs);
         css = built.css; surface = built.surface;
@@ -204,14 +214,17 @@
     apply(stored) {
       stored = stored || this.stored();
       const prefs = this.normalizePrefs({ ...THEME_DEFAULT, ...(stored.prefs || {}) });
-      let css = themePreview ? '' : (stored.engine === THEME_ENGINE ? (stored.css || '') : '');
+      const css = stored.engine === THEME_ENGINE ? (stored.css || '') : '';
       let sheet = $('#zw-theme');
       if (css) {
         if (!sheet) { sheet = document.createElement('style'); sheet.id = 'zw-theme'; document.head.appendChild(sheet); }
-        sheet.textContent = css;
+        if (sheet.textContent !== css) sheet.textContent = css;
       } else if (sheet) sheet.remove();
       const dark = this.resolvedDark(prefs);
       root.dataset.theme = dark ? 'dark' : 'light';
+      root.dataset.paper = prefs.paper;
+      root.dataset.style = prefs.variant;
+      if (prefs.contrast === 'high') root.dataset.contrast = 'high'; else delete root.dataset.contrast;
       const scale = Number(stored.scale) || 1;
       root.style.fontSize = scale && scale !== 1 ? (scale * 100) + '%' : '';
       const reading = this.reading();
@@ -221,11 +234,9 @@
       root.style.setProperty('--zw-content-max', width + 'px');
       root.dataset.readingLine = reading.line;
       root.dataset.readingWidth = reading.width;
-      const surface = (!themePreview && stored.engine === THEME_ENGINE && stored.surface) ? stored.surface : null;
+      const surface = (stored.engine === THEME_ENGINE && stored.surface) ? stored.surface : THEME_BASE_SURFACE;
       document.querySelectorAll('meta[name=theme-color]').forEach((meta) => {
-        const wantsDark = meta.media && meta.media.includes('dark');
-        if (surface) meta.content = dark ? surface.dark : surface.light;
-        else meta.content = wantsDark ? (dark ? THEME_BASE_SURFACE.dark : THEME_BASE_SURFACE.light) : THEME_BASE_SURFACE.light;
+        meta.content = dark ? surface.dark : surface.light;
         meta.media = 'all';
       });
       const use = $('#theme-use');
@@ -242,11 +253,12 @@
     },
     summary() {
       const prefs = this.prefs();
+      const paper = (PAPER_TONES.find((x) => x[0] === prefs.paper) || PAPER_TONES[0])[1];
       const seed = (THEME_SEEDS.find((x) => x[0] === prefs.seed) || [prefs.seed, prefs.seed.toUpperCase()])[1];
-      const variant = (THEME_VARIANTS.find((x) => x[0] === prefs.variant) || ['', '原色'])[1];
+      const variant = (THEME_VARIANTS.find((x) => x[0] === prefs.variant) || ['', '柔和'])[1];
       const mode = (THEME_MODES.find((x) => x[0] === prefs.mode) || ['', '跟随系统'])[1];
       const scale = (SCALES.find((x) => x[0] === this.scale()) || ['', '标准'])[1];
-      return seed + ' · ' + variant + ' · ' + (mode === '跟随系统' ? '明暗跟随系统' : mode) + ' · 字号' + scale;
+      return paper + ' · ' + seed + ' · ' + variant + ' · ' + (mode === '跟随系统' ? '明暗跟随系统' : mode) + ' · 字号' + scale;
     },
     push(prefs) {
       clearTimeout(this.syncTimer);
@@ -256,15 +268,17 @@
       }, 600);
     },
     async pull() {
+      let changed = false;
       try {
         const remote = await api('/api/theme');
         if (!remote || typeof remote !== 'object' || !remote.seed) return;
         const wanted = this.normalizePrefs(remote);
         const local = this.prefs();
-        if (!Object.keys(THEME_DEFAULT).every((k) => wanted[k] === local[k])) await this.set(wanted, { sync: false }).catch(() => {});
-        else this.refresh();
+        if (!Object.keys(THEME_DEFAULT).every((k) => wanted[k] === local[k])) { await this.set(wanted, { sync: false }).catch(() => {}); changed = true; }
+        else await this.refresh();
       } catch {}
-      this.refresh();
+      await this.refresh();
+      if (changed && store.tab === 'appearance') render(true);
     },
     refresh() {
       const stored = this.stored();
@@ -298,6 +312,31 @@
   function applyFontScale(scale) {
     const map = { standard: 1, large: 1.125, xlarge: 1.25 };
     return appearance.setScale(typeof scale === 'number' ? scale : (map[scale] || 1));
+  }
+  function syncAppearanceLive() {
+    if (store.tab !== 'appearance') return;
+    const prefs = appearance.prefs();
+    const scale = appearance.scale();
+    const reading = appearance.reading();
+    const sum = $('#appearance-summary');
+    if (sum) { const text = appearance.summary(); if (sum.textContent !== text) sum.textContent = text; }
+    const lookSpan = document.querySelector('#appearance .look-row .look-lines span');
+    if (lookSpan) {
+      const lineVal = (READING_LINES.find((x) => x[0] === reading.line) || READING_LINES[1])[2];
+      const text = '正文 ' + Math.round(15 * scale) + 'px · 行距 ' + lineVal + ' · 对比度自动达标';
+      if (lookSpan.textContent !== text) lookSpan.textContent = text;
+    }
+    if (appearance.engine) {
+      document.querySelectorAll('#appearance .variant').forEach((v) => {
+        const id = v.dataset.variantSample;
+        const sample = appearance.engine.sample(prefs.seed, id);
+        v.style.setProperty('--_a', sample.primary);
+        v.style.setProperty('--_b', sample.secondary);
+        v.style.setProperty('--_c', sample.tertiary);
+      });
+    }
+    const hexEl = $('#seed-custom-hex');
+    if (hexEl) hexEl.textContent = THEME_SEEDS.some(([h]) => h === prefs.seed) ? '' : prefs.seed.toUpperCase();
   }
   function applyTheme() { appearance.apply(); }
   appearance.apply();
@@ -2005,7 +2044,7 @@
   }
   /* ==================== 外观与阅读页 ==================== */
   function appearanceSwatch(hex, label, checked, engine) {
-    const s = engine ? engine.sample(hex, 'tonal') : { primary: hex, secondary: '#e4dff9', tertiary: '#775376' };
+    const s = engine ? engine.sample(hex, 'tonal') : { primary: hex, secondary: '#e4e6e9', tertiary: '#8e8a83' };
     return '<label class="swatch" style="--_seed:' + hex + ';--_a:' + s.primary + ';--_b:' + s.secondary + ';--_c:' + s.tertiary + '">' +
       '<input type="radio" name="seed" value="' + hex + '"' + (checked ? ' checked' : '') + '>' +
       '<span class="swatch-disc" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span>' +
@@ -2026,11 +2065,14 @@
       '<label class="segment"><input type="radio" name="' + name + '" value="' + value + '" data-appa="' + name + '"' + (checked ? ' checked' : '') + '>' + (icon ? (icon === 'auto' ? '<svg class="ico" aria-hidden="true"><use href="#i-contrast"/></svg>' : '<svg class="ico" aria-hidden="true"><use href="#i-' + icon + '"/></svg>') : '') + esc(label) + '</label>';
     const seedSwatches = THEME_SEEDS.map(([hex, label]) => appearanceSwatch(hex, label, hex === prefs.seed, engine)).join('') +
       picked.map((hex, i) => appearanceSwatch(hex, '图中 ' + (i + 1), hex === prefs.seed, engine)).join('') +
-      '<label class="swatch swatch-custom' + (custom ? ' state' : '') + '" id="seed-custom-swatch" data-on="' + (custom ? '1' : '0') + '" style="--_seed:' + esc(prefs.seed) + '">' +
-        '<input type="color" name="seed-custom" id="seed-custom" value="' + esc(prefs.seed) + '" aria-label="自选主题色">' +
-        '<span class="swatch-disc" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg></span>' +
-        '<span class="swatch-label">自选 <span class="num" id="seed-custom-hex">' + (custom ? esc(prefs.seed.toUpperCase()) : '') + '</span></span>' +
-      '</label>';
+      (custom ? appearanceSwatch(prefs.seed, '自选', true, engine).replace('name="seed" value="', 'name="seed" data-custom="1" value="') : '');
+    const paperCards = PAPER_TONES.map(([id, label, hint]) =>
+      '<label class="paper-card" data-paper="' + id + '">' +
+        '<input type="radio" name="paper" value="' + id + '"' + (id === prefs.paper ? ' checked' : '') + '>' +
+        '<span class="paper-sheet" aria-hidden="true"><i></i><i></i><i></i></span>' +
+        '<span class="paper-name">' + esc(label) + '</span><span class="paper-hint">' + esc(hint) + '</span>' +
+        '<span class="variant-check" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span>' +
+      '</label>').join('');
     const variantCards = THEME_VARIANTS.map(([id, label, hint]) => {
       const sample = engine ? engine.sample(prefs.seed, id) : { primary: prefs.seed, secondary: 'var(--md-sys-color-secondary-container)', tertiary: 'var(--md-sys-color-tertiary)' };
       return '<label class="variant" data-variant-sample="' + id + '" style="--_a:' + sample.primary + ';--_b:' + sample.secondary + ';--_c:' + sample.tertiary + '">' +
@@ -2042,37 +2084,44 @@
     return '<div class="page appearance-page" id="appearance">' +
       '<header class="page-head"><div class="page-head-text">' +
         '<button type="button" class="appearance-back" data-action="go-settings"><svg class="ico" aria-hidden="true"><use href="#i-next"/></svg>设置</button>' +
-        '<h1 class="page-title" tabindex="-1">外观</h1>' +
-        '<p class="page-sub">只改这个控制台的样子与阅读习惯，群里的卡片不受影响；改动立刻生效，自动记住。</p>' +
+        '<h1 class="page-title" tabindex="-1">外观与阅读</h1>' +
+        '<p class="page-sub">选一张读着舒服的纸，再挑一点喜欢的颜色。只改这台设备上的控制台，立刻生效并自动记住。</p>' +
       '</div></header>' +
       '<section class="card look-preview" aria-labelledby="look-preview-title">' +
-        '<h2 class="visually-hidden" id="look-preview-title">实时预览</h2>' +
-        '<div class="look-hero" aria-hidden="true"><span class="look-hero-label">运行中</span><span class="look-hero-value">3 天 4 小时</span><span class="look-hero-dot"></span></div>' +
-        '<div class="look-row" aria-hidden="true"><span class="task-icon tone-ai"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg></span><span class="look-lines"><b>预览</b><span>按钮、开关与状态都跟着变</span></span><span class="look-switch"></span></div>' +
+        '<div class="look-preview-head"><h2 class="look-label" id="look-preview-title">实时预览</h2><span class="look-tag" id="appearance-summary">' + esc(appearance.summary()) + '</span></div>' +
+        '<div class="look-sheet" aria-hidden="true"><div class="look-sheet-main"><span class="look-kicker">运行中</span><b class="look-value">3 天 4 小时</b><p class="look-copy">把复杂留给系统，把清爽留给你。</p></div><span class="look-dot"></span></div>' +
+        '<div class="look-row" aria-hidden="true"><span class="task-icon tone-ai"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg></span><span class="look-lines"><b>纸面与文字</b><span>正文 ' + Math.round(15 * scale) + 'px · 行距 ' + esc((READING_LINES.find((x) => x[0] === reading.line) || READING_LINES[1])[2]) + ' · 对比度自动达标</span></span><span class="look-switch"></span></div>' +
         '<div class="look-actions" aria-hidden="true"><span class="btn-filled">主要</span><span class="btn-tonal">次要</span><span class="status">已选</span><span class="status status-success">成功</span><span class="status status-warning">提醒</span></div>' +
-        '<p class="hint-inline" id="appearance-summary">' + esc(appearance.summary()) + '</p>' +
       '</section>' +
-      '<section class="appearance-section" aria-labelledby="seed-title">' +
-        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="seed-title">主题色</h2><span class="appearance-section-meta">整套配色由它推出，文字对比度自动达标</span></div>' +
-        '<fieldset class="swatches" aria-labelledby="seed-title">' + seedSwatches + '</fieldset>' +
-        '<div class="appearance-actions"><label class="tonal-btn outline file-btn"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>从图片取色<input type="file" name="seed-image" accept="image/*" class="visually-hidden" aria-label="从图片取色"></label></div>' +
+      '<section class="appearance-section" aria-labelledby="paper-title">' +
+        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="paper-title">纸感主题</h2><span class="appearance-section-meta">三种纸色，明暗自动适配</span></div>' +
+        '<fieldset class="paper-grid" aria-labelledby="paper-title">' + paperCards + '</fieldset>' +
       '</section>' +
       '<section class="appearance-section" aria-labelledby="variant-title">' +
-        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="variant-title">配色风格</h2><span class="appearance-section-meta">同一颗种子，六种气质</span></div>' +
+        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="variant-title">风格</h2><span class="appearance-section-meta">同一颗点缀色，三种克制程度</span></div>' +
         '<fieldset class="variants" aria-labelledby="variant-title">' + variantCards + '</fieldset>' +
       '</section>' +
-      '<section class="appearance-section" aria-labelledby="look-title"><div class="appearance-section-head"><h2 class="appearance-section-title" id="look-title">明暗、对比度与字号</h2></div>' +
+      '<section class="appearance-section" aria-labelledby="seed-title">' +
+        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="seed-title">点缀色</h2><span class="appearance-section-meta">只用在按钮、链接与选中状态，不染纸面</span></div>' +
+        '<fieldset class="swatches" aria-labelledby="seed-title">' + seedSwatches + '</fieldset>' +
+      '</section>' +
+      '<section class="appearance-section" aria-labelledby="look-title">' +
+        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="look-title">阅读与明暗</h2><span class="appearance-section-meta">字号只影响这台设备</span></div>' +
         '<div class="appearance-settings">' +
           '<div class="appearance-setting"><div class="appearance-setting-label"><b id="mode-title">明暗</b><span>可跟随系统自动切换</span></div><fieldset class="segmented" aria-labelledby="mode-title">' + THEME_MODES.map(([id, label, icon]) => radio('mode', id, id === prefs.mode, label, icon)).join('') + '</fieldset></div>' +
-          '<div class="appearance-setting"><div class="appearance-setting-label"><b id="contrast-title">对比度</b><span>跟随系统时，打开系统增强对比度自动换中档</span></div><fieldset class="segmented" aria-labelledby="contrast-title">' + THEME_CONTRASTS.map(([id, label]) => radio('contrast', id, id === prefs.contrast, label)).join('') + '</fieldset></div>' +
-          '<div class="appearance-setting"><div class="appearance-setting-label"><b id="scale-title">字号</b><span>只在这台设备上生效，整页按比例放大，排版不挤</span></div><fieldset class="segmented" aria-labelledby="scale-title">' + SCALES.map(([value, label]) => '<label class="segment"><input type="radio" name="scale" value="' + value + '" data-appa="scale"' + (Math.abs(value - scale) < 0.0001 ? ' checked' : '') + '>' + esc(label) + '</label>').join('') + '</fieldset></div>' +
-        '</div></section>' +
-      '<section class="appearance-section" aria-labelledby="reading-title"><div class="appearance-section-head"><h2 class="appearance-section-title" id="reading-title">阅读配置</h2><span class="appearance-section-meta">为你读得久一点：行距与版心宽度</span></div>' +
-        '<div class="appearance-settings">' +
+          '<div class="appearance-setting"><div class="appearance-setting-label"><b id="scale-title">字号</b><span>整页按比例放大，排版不挤</span></div><fieldset class="segmented" aria-labelledby="scale-title">' + SCALES.map(([value, label]) => '<label class="segment"><input type="radio" name="scale" value="' + value + '" data-appa="scale"' + (Math.abs(value - scale) < 0.0001 ? ' checked' : '') + '>' + esc(label) + '</label>').join('') + '</fieldset></div>' +
+        '</div>' +
+      '</section>' +
+      '<details class="adv-details appearance-more"' + (store.appearanceMoreOpen ? ' open' : '') + '><summary><span>更多自定义 · 对比度、行距、版心与自选色</span></summary><div class="adv-body">' +
+        '<div class="appearance-settings appearance-settings-plain">' +
+          '<div class="appearance-setting"><div class="appearance-setting-label"><b id="contrast-title">对比度</b><span>跟随系统时，打开系统增强对比度会自动加强</span></div><fieldset class="segmented" aria-labelledby="contrast-title">' + THEME_CONTRASTS.map(([id, label]) => radio('contrast', id, prefs.contrast === id, label)).join('') + '</fieldset></div>' +
           '<div class="appearance-setting"><div class="appearance-setting-label"><b id="line-title">行距</b><span>正文与列表的呼吸感</span></div><fieldset class="segmented" aria-labelledby="line-title">' + READING_LINES.map(([id, label]) => radio('reading-line', id, id === reading.line, label, 'line-height')).join('') + '</fieldset></div>' +
           '<div class="appearance-setting"><div class="appearance-setting-label"><b id="width-title">版心宽度</b><span>宽屏上每行放多少字</span></div><fieldset class="segmented" aria-labelledby="width-title">' + READING_WIDTHS.map(([id, label]) => radio('reading-width', id, id === reading.width, label, 'width')).join('') + '</fieldset></div>' +
-        '</div></section>' +
-      '<div class="appearance-actions"><button type="button" class="tonal-btn outline" data-action="appearance-reset"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>恢复默认外观</button></div>' +
+        '</div>' +
+        '<div class="appearance-custom-row"><label class="appearance-color"><span>自选点缀色</span><input type="color" name="seed-custom" id="seed-custom" value="' + esc(prefs.seed) + '" aria-label="自选点缀色"><span class="num" id="seed-custom-hex">' + (custom ? esc(prefs.seed.toUpperCase()) : '') + '</span></label>' +
+          '<label class="tonal-btn outline file-btn"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>从图片取色<input type="file" name="seed-image" accept="image/*" class="visually-hidden" aria-label="从图片取色"></label>' +
+          '<button type="button" class="tonal-btn outline" data-action="appearance-reset"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>恢复默认</button></div>' +
+      '</div></details>' +
     '</div>';
   }
 
@@ -2654,7 +2703,7 @@
     content.classList.add('page-switching');
     doRender();
     const pageEl = content.querySelector('.page');
-    const duration = 300;
+    const duration = 260;
     const anims = [];
     if (pageEl && typeof pageEl.animate === 'function') {
       const enterD = Math.max(80, Math.round(window.innerWidth - content.getBoundingClientRect().left));
@@ -3512,6 +3561,10 @@
       }
     } catch (err) { toast(err.message || String(err), true); }
   });
+  document.addEventListener('toggle', (e) => {
+    const d = e.target && e.target.closest ? e.target.closest('.appearance-more') : null;
+    if (d) store.appearanceMoreOpen = d.open;
+  }, true);
   document.addEventListener('change', async (e) => {
     const stf = e.target.closest && e.target.closest('.sticker-file');
     if (stf) { const files = stf.files ? Array.from(stf.files) : []; stf.value = ''; uploadStickerFiles(files).catch((err) => toast(err.message || String(err), true)); return; }
@@ -3747,23 +3800,27 @@
     if (!t || !t.closest) return;
     if (t.closest('#appearance')) {
       try {
-        if (t.name === 'seed' || t.name === 'seed-custom') {
+        if (t.name === 'paper') {
+          themePreview = '';
+          await appearance.set({ paper: t.value });
+          syncAppearanceLive();
+        } else if (t.name === 'seed' || t.name === 'seed-custom') {
           themePreview = '';
           await appearance.set({ seed: String(t.value).toLowerCase() }, { sync: t.name !== 'seed-custom' });
           if (t.name === 'seed-custom') { const known = THEME_SEEDS.some(([hex]) => hex === t.value); const custom = document.querySelector('#seed-custom-swatch'); if (custom) custom.toggleAttribute('data-on', !known); const hexEl = $('#seed-custom-hex'); if (hexEl) hexEl.textContent = known ? '' : String(t.value).toUpperCase(); }
           if (store.tab === 'appearance') render(true);
         } else if (t.name === 'variant') {
-          themePreview = ''; await appearance.set({ variant: t.value }); if (store.tab === 'appearance') render(true);
+          themePreview = ''; await appearance.set({ variant: t.value }); syncAppearanceLive();
         } else if (t.name === 'mode') {
-          themePreview = ''; await appearance.set({ mode: t.value }); if (store.tab === 'appearance') render(true);
+          themePreview = ''; await appearance.set({ mode: t.value }); syncAppearanceLive();
         } else if (t.name === 'contrast') {
-          themePreview = ''; await appearance.set({ contrast: t.value }); if (store.tab === 'appearance') render(true);
+          themePreview = ''; await appearance.set({ contrast: t.value }); syncAppearanceLive();
         } else if (t.name === 'scale') {
-          await appearance.setScale(Number(t.value)); if (store.tab === 'appearance') render(true);
+          await appearance.setScale(Number(t.value)); syncAppearanceLive();
         } else if (t.name === 'reading-line') {
-          await appearance.setReading({ line: t.value }); if (store.tab === 'appearance') render(true);
+          await appearance.setReading({ line: t.value }); syncAppearanceLive();
         } else if (t.name === 'reading-width') {
-          await appearance.setReading({ width: t.value }); if (store.tab === 'appearance') render(true);
+          await appearance.setReading({ width: t.value }); syncAppearanceLive();
         } else if (t.name === 'seed-image') {
           await appearance.pickImage(t);
         }
@@ -7454,12 +7511,19 @@
   let navPillFrame = 0;
   let navSpring = null;
   const calmMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const NAV_SPRING = { stiffness: 600, damping: 0.72 };
+  const NAV_SPRING = { stiffness: 700, damping: 0.88 };
   function navMeasure(el) {
     const nav = $('.nav-dock');
     if (!nav || !el) return { x: 0, y: 0, w: 0, h: 0 };
     const nr = nav.getBoundingClientRect(), r = el.getBoundingClientRect();
     return { x: r.left - nr.left - nav.clientLeft, y: r.top - nr.top - nav.clientTop, w: r.width, h: r.height };
+  }
+  function navPillBox(el) {
+    const m = navMeasure(el);
+    if (window.matchMedia('(min-width: 780px)').matches) return m;
+    const w = Math.min(54, Math.max(40, m.w - 16));
+    const h = Math.min(44, Math.max(36, m.h - 4));
+    return { x: m.x + (m.w - w) / 2, y: m.y + (m.h - h) / 2, w, h };
   }
   function placePill(box) {
     const pill = $('#dock-indicator');
@@ -7499,13 +7563,13 @@
     const moving = animate && !first && !calmMotion() && !nav.classList.contains('nav-dragging');
     if (!moving) {
       cancelAnimationFrame(navPillFrame); navSpring = null; delete nav.dataset.glass;
-      placePill(navMeasure(item)); return;
+      placePill(navPillBox(item)); return;
     }
     if (!navSpring) {
       const from = navMeasure(pill);
       navSpring = { x: { p: from.x, v: 0 }, y: { p: from.y, v: 0 }, w: { p: from.w, v: 0 }, h: { p: from.h, v: 0 } };
     }
-    const glide = glass && Math.abs(navMeasure(item).x - navSpring.x.p) > 8;
+    const glide = glass && Math.abs(navPillBox(item).x - navSpring.x.p) > 8;
     const cs = getComputedStyle(nav);
     const minimum = parseFloat(cs.getPropertyValue('--zw-nav-duration')) || 320;
     const bounds = { left: parseFloat(cs.paddingLeft) || 0, right: nav.clientWidth - (parseFloat(cs.paddingRight) || 0) };
@@ -7513,7 +7577,7 @@
     if (glide) nav.dataset.glass = 'glide'; else delete nav.dataset.glass;
     cancelAnimationFrame(navPillFrame);
     const step = (now) => {
-      const target = navMeasure(nav.querySelector('.nav-item.active') || item);
+      const target = navPillBox(nav.querySelector('.nav-item.active') || item);
       let dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
       while (dt > 0) { const h = Math.min(dt, 0.004); for (const key of ['x', 'y', 'w', 'h']) stepSpring(navSpring[key], target[key], h); dt -= h; }
       const s = navSpring;
@@ -7583,15 +7647,16 @@
         if (navigator.vibrate) { try { navigator.vibrate(5); } catch {} }
       } else setPeek(id, cx);
       const pill = $('#dock-indicator');
-      const localX = cx - (m.rect.left + dock.clientLeft) - m.cell / 2;
-      const box = { x: localX, y: m.top, w: m.cell, h: m.height };
+      const pw = Math.min(54, Math.max(40, m.cell - 16));
+      const ph = Math.min(44, Math.max(36, m.height - 4));
+      const box = { x: cx - (m.rect.left + dock.clientLeft) - pw / 2, y: m.top + (m.height - ph) / 2, w: pw, h: ph };
       if (calmMotion()) return placePill(box);
       const now = performance.now();
       const instant = drag.lastX === undefined ? 0 : (x - drag.lastX) / Math.max(1, now - drag.lastT);
       drag.velocity = (drag.velocity ?? 0) * 0.6 + instant * 0.4;
       drag.lastX = x; drag.lastT = now;
       stretchPill(box, drag.velocity, m);
-      if (pill) pill.style.setProperty('--zw-glass-x', Math.round(Math.min(1, Math.max(0, (x - (m.rect.left + dock.clientLeft + localX)) / m.cell)) * 100) + '%');
+      if (pill) pill.style.setProperty('--zw-glass-x', Math.round(Math.min(1, Math.max(0, (x - (m.rect.left + dock.clientLeft + (box.x + pw / 2))) / pw + 0.5)) * 100) + '%');
     };
     const cleanup = () => {
       if (drag && drag.timer) clearTimeout(drag.timer);

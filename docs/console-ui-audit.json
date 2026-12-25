@@ -9,7 +9,7 @@
       "ok": true,
       "detail": {
         "home": true,
-        "rows": 7,
+        "rows": 4,
         "status": "1 个账号在线"
       }
     },
@@ -37,9 +37,9 @@
     "theme_graphite_flat_surface": {
       "ok": true,
       "detail": {
-        "bg": "rgb(246, 246, 252)",
-        "bgImage": "none",
-        "primary": "#5346C7"
+        "bg": "rgb(243, 241, 236)",
+        "bgImage": "radial-gradient(1024px 512px at 50% -288px, color(srgb 0.294118 0.321569 0.356863 / 0.05), rgba(0, 0, 0, 0) 72%)",
+        "primary": "#4b525b"
       }
     },
     "installed_filters_present": {
@@ -54,7 +54,7 @@
     },
     "dark_theme_applied": {
       "ok": true,
-      "detail": "rgb(18, 19, 29)"
+      "detail": "rgb(18, 19, 20)"
     },
     "theme_icon_switches_sun": {
       "ok": true,
@@ -62,13 +62,13 @@
     },
     "updates_page": {
       "ok": true,
-      "detail": "知微\n1 个账号在线\n指令\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v3.15"
+      "detail": "跳到正文\n知微\n更新与版本\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v3.17"
     },
     "updates_hero_is_quiet_graphite": {
       "ok": true,
       "detail": {
         "heroBg": "none",
-        "heroColor": "rgb(232, 232, 246)"
+        "heroColor": "rgb(238, 234, 225)"
       }
     },
     "dark_no_overflow": {
@@ -147,7 +147,7 @@
       "ok": true,
       "detail": {
         "overflow": 0,
-        "title": 26.4,
+        "title": 26.84,
         "cards": 5
       }
     },
@@ -191,7 +191,7 @@
       "ok": true,
       "detail": {
         "open": true,
-        "links": 17,
+        "links": 18,
         "inside": true,
         "expanded": "true"
       }
@@ -212,7 +212,7 @@
     "settings_page": {
       "ok": true,
       "detail": {
-        "text": "知微\n1 个账号在线\n指令\n系统设置\n日常\n账号\n范围\n维护\n名称与指令\n实例名称\n指令前缀\n多个前缀用空格或逗号分开，最多 8 个\n外观与阅读\n主题\n跟随系统\n浅色\n深色\n字号\n标准\n大\n特大\n只在这台设备生效，选择后自动保存\n自动更新\n在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。\n高级设置 · 更新源、时间与控制台\n首页\n首页\n功能\n记忆\n任务\n设置",
+        "text": "跳到正文\n知微\n系统设置\n系统设置\n日常\n账号\n范围\n维护\n名称与指令\n实例名称\n指令前缀\n多个前缀用空格或逗号分开，最多 8 个\n外观与阅读\n主题、配色与阅读习惯\n白纸 · 石墨 · 柔和 · 明暗跟随系统 · 字号标准 · 行距 标准\n自定义\n自动更新\n在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。\n高级设置 · 更新源、时间与控制台\n首页\n首页\n功能\n记忆\n任务\n设置",
         "overflow": 0,
         "tabs": 4,
         "inputs": 13,
@@ -229,7 +229,7 @@
     },
     "settings_tab_system": {
       "ok": true,
-      "detail": "宿主与路径\n版本 v3.15.0 · PID 7202\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-con"
+      "detail": "宿主与路径\n版本 v3.17.0 · PID 3347\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-con"
     },
     "logs_page": {
       "ok": true,
@@ -246,11 +246,11 @@
     },
     "migrate_page": {
       "ok": true,
-      "detail": "知微\n1 个账号在线\n指令\n迁移与核验\n一键迁移旧实例到当前版本；也可查看历史迁移记录并运行只读核验\n读取状态\n运行核验\n一键迁移向导（自动识别旧实例）\n把以前"
+      "detail": "跳到正文\n知微\n迁移与核验\n迁移与核验\n\n一键迁移旧实例到当前版本；也可查看历史迁移记录并运行只读核验。\n\n读取状态\n运行核验\n一键迁移向导（自动识别旧实例）\n"
     },
     "backups_page": {
       "ok": true,
-      "detail": "知微\n1 个账号在线\n指令\n配置备份\n每次保存配置、设置与恢复前自动备份原 config.toml（保留最近 40 份）；可查看脱敏差异并一键恢复\n立即备份\n刷"
+      "detail": "跳到正文\n知微\n配置备份\n配置备份\n\n每次保存配置、设置与恢复前自动备份原 config.toml（保留最近 40 份）；可查看脱敏差异并一键恢复。\n\n立即备份"
     },
     "plugin_advanced_config_sheet": {
       "ok": true,

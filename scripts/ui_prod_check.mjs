@@ -162,13 +162,18 @@ async function probe({ send }, entry) {
     const ind = document.querySelector('#dock-indicator');
     const active = document.querySelector('.nav-item.active');
     if (!dock || !st || !ind || !active) return false;
+    const items = [...dock.querySelectorAll('.nav-item')];
+    const widths = items.map((i) => i.getBoundingClientRect().width);
     const dr = dock.getBoundingClientRect(), ir = active.getBoundingClientRect(), xr = ind.getBoundingClientRect();
     const ic = active.querySelector('.nav-icon'), lb = active.querySelector('.nav-label');
     if (!ic || !lb) return false;
     const cr = ic.getBoundingClientRect(), lr = lb.getBoundingClientRect();
+    const labelsHidden = items.every((i) => { const l = i.querySelector('.nav-label').getBoundingClientRect(); return l.width <= 1 && l.height <= 1; });
     return st.position === 'fixed' && parseFloat(st.borderTopLeftRadius) >= 24 && st.backdropFilter !== 'none' &&
-      xr.width >= 60 && Math.abs(xr.left - ir.left) < 3 && Math.abs(xr.top - ir.top) < 3 && Math.abs(xr.width - ir.width) < 3 &&
-      lr.width >= 14 && lr.height >= 8 && cr.width >= 20 &&
+      Math.max(...widths) - Math.min(...widths) <= 1 && labelsHidden &&
+      xr.width >= 40 && xr.width <= 54 && xr.height >= 36 && xr.height <= 46 &&
+      Math.abs((xr.left + xr.width/2) - (cr.left + cr.width/2)) < 2.5 && Math.abs((xr.top + xr.height/2) - (cr.top + cr.height/2)) < 2.5 &&
+      cr.width >= 20 && xr.left >= dr.left && xr.right <= dr.right && xr.top >= dr.top && xr.bottom <= dr.bottom &&
       !!document.querySelector('#dock-peek') && dr.left > 0 && dr.right < innerWidth - 1 && dr.bottom <= innerHeight;
   };
   await ready(dockGlassSettled);
@@ -181,7 +186,7 @@ async function probe({ send }, entry) {
     const manifest = await (await fetch(manifestHref)).json();
     const start = new URL(manifest.start_url, manifestHref);
     if (start.origin !== location.origin || start.searchParams.has('t') || manifest.display !== 'standalone') return false;
-    if (manifest.theme_color.toLowerCase() !== '#fcf8ff' || manifest.background_color.toLowerCase() !== '#fcf8ff') return false;
+    if (manifest.theme_color.toLowerCase() !== '#f3f1ec' || manifest.background_color.toLowerCase() !== '#f3f1ec') return false;
     const images = [[favicon, 0], [apple, 180]];
     for (const size of [16, 32]) {
       const link = document.querySelector('link[rel~="icon"][sizes="' + size + 'x' + size + '"]');
@@ -319,8 +324,10 @@ async function probe({ send }, entry) {
   await visit('home', 'dark');
   await ready(() => document.querySelector('.home-page'));
   await inspect('home_desktop', home, 'dark');
-  await inspect('theme', () => ['#fcf8ff', '#13121a'].every(color =>
-    [...document.querySelectorAll('meta[name="theme-color"]')].some(tag => tag.content.toLowerCase() === color)));
+  await inspect('theme', () => {
+    const expected = document.documentElement.dataset.theme === 'dark' ? '#121314' : '#f3f1ec';
+    return [...document.querySelectorAll('meta[name="theme-color"]')].some(tag => tag.content.toLowerCase() === expected);
+  });
 }
 
 async function run() {

@@ -485,15 +485,17 @@ async fn api_theme_post(State(st): State<Arc<ConsoleState>>, headers: HeaderMap,
     let seed = body.get("seed").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
     let valid_seed = seed.len() == 7 && seed.starts_with('#') && seed[1..].chars().all(|c| c.is_ascii_hexdigit());
     let variant = body.get("variant").and_then(Value::as_str).unwrap_or("");
+    let paper = body.get("paper").and_then(Value::as_str).unwrap_or("white");
     let mode = body.get("mode").and_then(Value::as_str).unwrap_or("");
     let contrast = body.get("contrast").and_then(Value::as_str).unwrap_or("");
     if !valid_seed
         || !["fidelity", "tonal", "vibrant", "expressive", "neutral", "monochrome"].contains(&variant)
+        || !["white", "cream", "fog"].contains(&paper)
         || !["system", "light", "dark"].contains(&mode)
         || !["system", "standard", "medium", "high"].contains(&contrast) {
         return Err((StatusCode::BAD_REQUEST, "invalid theme preference".into()));
     }
-    let prefs = json!({"seed": seed, "variant": variant, "mode": mode, "contrast": contrast});
+    let prefs = json!({"seed": seed, "variant": variant, "paper": paper, "mode": mode, "contrast": contrast});
     crate::util::atomic_write(&theme_file(&st), serde_json::to_string(&prefs).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.as_bytes(), 0o600)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({"ok": true, "theme": prefs})))

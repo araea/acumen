@@ -196,15 +196,15 @@ models = ["demo-seed"]
         pairs = {(i["sizes"], i["purpose"]) for i in manifest["icons"]}
         required = {(s, p) for s in ("192x192", "512x512") for p in ("any", "maskable")}
         ok("pwa.manifest_icons_complete", "manifest" in manifest_type and manifest["name"] == "知微 Acumen"
-           and manifest["id"] == manifest["start_url"] == "/" and manifest["theme_color"] == "#fcf8ff"
-           and manifest["color_scheme_dark"]["theme_color"] == "#13121a" and required <= pairs
+           and manifest["id"] == manifest["start_url"] == "/" and manifest["theme_color"] == "#f3f1ec"
+           and manifest["color_scheme_dark"]["theme_color"] == "#121314" and required <= pairs
            and all(" " not in p for _, p in pairs) and ("512x512", "monochrome") in pairs, sorted(pairs))
         routes = [s["url"] for s in manifest["shortcuts"]]
         ok("pwa.launcher_shortcuts", routes == ["/?tab=memory", "/?tab=installed", "/?view=help"], routes)
         with urllib.request.urlopen(base_url + "/") as resp:
             index_html = resp.read().decode("utf-8", "replace")
         links = _re.findall(r'<link rel="(?:icon|apple-touch-icon|mask-icon)" href="([^"]+)"', index_html)
-        ok("pwa.html_meta_ready", 'content="#fcf8ff"' in index_html and 'content="#13121a"' in index_html
+        ok("pwa.html_meta_ready", 'content="#f3f1ec"' in index_html and 'content="#121314"' in index_html
            and {"icon.svg", "icon-16.png", "icon-32.png", "icon-192.png", "apple-touch-icon.png", "icon-monochrome.svg"}
            <= {urllib.parse.urlsplit(href).path for href in links}, links)
         urls = set(links) | {i["src"] for item in [manifest, *manifest["shortcuts"]] for i in item["icons"]}

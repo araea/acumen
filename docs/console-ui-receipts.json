@@ -117,10 +117,10 @@
       "ok": true,
       "detail": {
         "hasInfo": true,
-        "infoText": "正在核对 2 条消息\n自动核对发送结果，无需你确认\n核对中",
+        "infoText": "正在核对 2 条消息\n自动核对发送结果，无需你确认",
         "redAlerts": 0,
-        "infoColor": "rgb(27, 27, 43)",
-        "errColor": "rgb(179, 38, 30)",
+        "infoColor": "rgb(97, 23, 15)",
+        "errColor": "rgb(159, 42, 32)",
         "bunErr": false
       }
     },

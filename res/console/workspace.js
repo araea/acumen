@@ -87,23 +87,24 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
   }
   function heroArt() {
     return '<svg viewBox="0 0 240 220" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-      '<circle cx="150" cy="92" r="86" stroke="var(--zw-hero-fg)" stroke-opacity=".13" stroke-width="1.2"/>' +
-      '<circle cx="150" cy="92" r="62" stroke="var(--zw-hero-fg)" stroke-opacity=".18" stroke-width="1.2" stroke-dasharray="3 7"/>' +
-      '<ellipse cx="150" cy="92" rx="112" ry="36" transform="rotate(-24 150 92)" stroke="var(--zw-hero-fg)" stroke-opacity=".12" stroke-width="1.2"/>' +
-      '<circle cx="60" cy="48" r="3" fill="var(--zw-accent)" fill-opacity=".9"/>' +
-      '<circle cx="219" cy="132" r="2.4" fill="#fff" fill-opacity=".85"/>' +
-      '<circle cx="196" cy="42" r="2" fill="#fff" fill-opacity=".6"/>' +
-      '<path d="M80 208c38-42 82-50 138-38v38H80Z" fill="var(--zw-hero-fg)" fill-opacity=".06"/>' +
-      '<g transform="translate(150 100) rotate(-6)">' +
-        '<path d="M-72 12C-72-30-38-52 4-52H9C55-52 82-29 82 8C82 42 58 61 33 66L29 82C27.6 88.5 22.5 89.2 17.2 85.2L-2 70C-52 70-72 48-72 12Z" fill="var(--zw-hero-fg)" fill-opacity=".18" transform="translate(5 8)"/>' +
-        '<path d="M-72 8C-72-32-38-53 4-53H9C55-53 82-30 82 8C82 40 58 59 33 64L29 80C27.6 86.5 22.5 87.2 17.2 83.2L-2 68C-52 68-72 44-72 8Z" fill="var(--md-sys-color-surface-container-lowest)"/>' +
-        '<path d="M-58-20C-42-44 2-52 34-46" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-opacity=".85"/>' +
-        '<rect x="-40" y="-16" width="22" height="36" rx="11" fill="var(--md-sys-color-primary)"/><rect x="8" y="-16" width="22" height="36" rx="11" fill="var(--md-sys-color-primary)"/>' +
-        '<circle cx="-31" cy="-7" r="4" fill="#fff" fill-opacity=".95"/><circle cx="17" cy="-7" r="4" fill="#fff" fill-opacity=".95"/>' +
-        '<ellipse cx="-48" cy="24" rx="8" ry="4" fill="#ffb4b8"/><ellipse cx="36" cy="24" rx="8" ry="4" fill="#ffb4b8"/>' +
-        '<path d="M-6-57C-2-78 14-94 40-94C50-94 53-87 46-80C32-67 15-60-6-57Z" fill="#35b89b"/>' +
-        '<path d="M-8-58C-1-79 15-95 40-95C48-95 51-89 45-82C31-68 13-61-8-58Z" fill="#7de3cb"/>' +
-        '<path d="M-4-59C8-74 25-84 39-86C25-78 14-68 8-58Z" fill="#d8fff4" fill-opacity=".9"/>' +
+      '<circle cx="120" cy="110" r="88" stroke="currentColor" stroke-opacity=".12" stroke-width="1.2"/>' +
+      '<circle cx="120" cy="110" r="66" stroke="currentColor" stroke-opacity=".16" stroke-width="1.2" stroke-dasharray="3 7"/>' +
+      '<ellipse cx="120" cy="110" rx="112" ry="36" transform="rotate(-24 120 110)" stroke="currentColor" stroke-opacity=".1" stroke-width="1.2"/>' +
+      '<circle cx="42" cy="62" r="3" fill="var(--zw-mascot-accent)" fill-opacity=".9"/>' +
+      '<circle cx="205" cy="150" r="2.4" fill="currentColor" fill-opacity=".5"/>' +
+      '<circle cx="192" cy="42" r="2" fill="currentColor" fill-opacity=".4"/>' +
+      '<path d="M58 204c38-36 84-46 128-34v34H58Z" fill="currentColor" fill-opacity=".05"/>' +
+      '<g transform="translate(120 112) rotate(-5)">' +
+        '<path d="M-64 14C-64-24-34-46 4-46H8C48-46 70-25 70 10C70 40 48 58 27 63L24 77C22.7 82.7 18.1 83.4 13.5 80L-4 67C-46 67-64 44-64 14Z" fill="#000" fill-opacity=".2" transform="translate(4 7)"/>' +
+        '<path d="M-64 10C-64-28-34-48 4-48H8C48-48 70-27 70 8C70 37 48 55 27 60L24 74C22.7 79.7 18.1 80.4 13.5 77L-4 64C-46 64-64 41-64 10Z" fill="var(--zw-mascot-bg)"/>' +
+        '<path d="M-52-18C-38-40-2-47 28-42" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-opacity=".7"/>' +
+        '<rect x="-38" y="-14" width="21" height="34" rx="10.5" fill="var(--zw-mascot-eye)"/>' +
+        '<rect x="9" y="-14" width="21" height="34" rx="10.5" fill="var(--zw-mascot-eye)"/>' +
+        '<circle cx="-29" cy="-5" r="4" fill="var(--zw-mascot-bg)" fill-opacity=".96"/><circle cx="18" cy="-5" r="4" fill="var(--zw-mascot-bg)" fill-opacity=".96"/>' +
+        '<ellipse cx="-45" cy="20" rx="8" ry="4" fill="var(--zw-mascot-cheek)"/><ellipse cx="31" cy="20" rx="8" ry="4" fill="var(--zw-mascot-cheek)"/>' +
+        '<path d="M-5-52C-1-72 14-88 38-88C47-88 50-82 43-75C30-63 13-56-5-52Z" fill="#47b99c"/>' +
+        '<path d="M-7-53C0-74 15-89 39-89C46-89 49-84 43-77C29-64 12-57-7-53Z" fill="var(--zw-mascot-accent)"/>' +
+        '<path d="M-3-54C9-69 25-79 38-81C25-73 14-64 8-54Z" fill="#fff" fill-opacity=".55"/>' +
       '</g></svg>';
   }
   function parseHomeLog(line) {
@@ -153,18 +154,26 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
       action = jump(d.plugins.length ? 'installed' : 'available');
       button = '选择功能';
     } else {
-      heading = '机器人在线';
-      hint = live + ' 个账号在线，' + enabled + ' 项功能已启用 · 已稳定运行 ' + (fmtUptime ? fmtUptime(d.host.uptime_seconds) : '');
+      const hour = new Date().getHours();
+      const salutation = hour < 5 ? '夜深了' : hour < 9 ? '早上好' : hour < 12 ? '上午好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : hour < 23 ? '晚上好' : '夜深了';
+      heading = salutation + '，知微在岗';
+      hint = live + ' 个账号在线 · ' + enabled + ' 项功能已启用 · 已稳定运行 ' + (fmtUptime ? fmtUptime(d.host.uptime_seconds) : '');
       action = jump('installed');
       button = '管理功能';
     }
+    const now = new Date();
+    const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    const dateLabel = (now.getMonth() + 1) + ' 月 ' + now.getDate() + ' 日 · ' + weekdays[now.getDay()];
     const metric = (value, label, note) => '<div class="hero-metric"><b>' + esc(String(value)) + '</b><span>' + esc(label) + '</span>' + (note ? '<small>' + esc(note) + '</small>' : '') + '</div>';
+    const hintHtml = tone === 'ok' && live > 0
+      ? '<span class="hero-fact">' + esc(live + ' 个账号在线') + '</span><span class="hero-fact">' + esc(enabled + ' 项功能已启用') + '</span><span class="hero-fact">已稳定运行 ' + esc(fmtUptime ? fmtUptime(d.host.uptime_seconds) : '') + '</span>'
+      : esc(hint);
     const hero = '<section class="home-hero" aria-labelledby="home-hero-title">' +
-      '<div class="hero-copy"><span class="hero-kicker" data-tone="' + tone + '">' + esc(kicker) + '</span>' +
+      '<div class="hero-copy"><div class="hero-topline"><span class="hero-kicker" data-tone="' + tone + '">' + esc(kicker) + '</span><span class="hero-date">' + esc(dateLabel) + '</span></div>' +
         '<h1 class="hero-title" id="home-hero-title">' + esc(heading) + '</h1>' +
-        '<p class="hero-sub">' + esc(hint) + '</p>' +
+        '<p class="hero-sub">' + hintHtml + '</p>' +
         '<div class="hero-actions"><button class="lead-action" ' + action + '>' + esc(button) + svg('arrow') + '</button>' +
-        '<button class="hero-ghost" ' + jump('logs') + '>' + svg('terminal') + '查看日志</button></div></div>' +
+        '<button class="hero-ghost" ' + jump('logs') + '>' + svg('terminal') + '<span class="hero-ghost-long">查看日志</span><span class="hero-ghost-short">日志</span></button></div></div>' +
       '<div class="hero-art" aria-hidden="true">' + heroArt() + '</div>' +
       '<div class="hero-stats"><div class="hero-metrics">' +
         metric(live + '/' + Math.max(conns.length, accounts), '在线账号', live === conns.length && live > 0 ? '全部连接活跃' : '等待连接') +
@@ -181,8 +190,9 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
       '<button class="quick-tile" ' + jump('logs') + '><span class="task-icon tone-group">' + svg('terminal') + '</span><b>实时日志</b><small>全部来源合流</small></button>' +
       '<button class="quick-tile" ' + jump('appearance') + '><span class="task-icon tone-feed">' + svg('palette') + '</span><b>外观与阅读</b><small>主题 · 字号</small></button></div>';
     const choices = homeChoices(d.plugins);
-    const recentSection = '<section class="home-section" aria-labelledby="home-recent-title"><div class="home-section-head"><h2 id="home-recent-title">最近与常用</h2>' + link('installed', '全部功能') + '</div>' +
-      '<div class="home-list">' + (choices.join('') || row(jump('available'), glyph('compass','ai'), '发现新功能', '从目录中选择适合你的功能')) + '</div></section>';
+    const moreChoice = choices.length < 4 ? row(jump('available'), glyph('compass','ai'), '发现新功能', '从目录中选择适合你的功能') : '';
+    const recentSection = '<section class="home-section home-recent" aria-labelledby="home-recent-title"><div class="home-section-head"><h2 id="home-recent-title">最近与常用</h2>' + link('installed', '全部功能') + '</div>' +
+      '<div class="home-list">' + choices.join('') + moreChoice + '</div></section>';
     const accountRows = conns.length ? conns.map((c) => {
       const plat = platformName ? platformName(c.platform) : (c.platform || '平台');
       const on = !!(c.online && c.events_live);

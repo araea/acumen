@@ -14,7 +14,7 @@
         "cards": 0,
         "home": true,
         "anim": "none",
-        "favicon": "icon.svg?v=af78157ea8"
+        "favicon": "icon.svg?v=0503ab6313"
       }
     },
     "open_no_warnings": {
@@ -48,8 +48,8 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 174,
-        "y1": 174,
+        "y0": 186,
+        "y1": 186,
         "toast": "toast",
         "overflow": 0,
         "text": "我的功能  5 个功能 · 5 个已启用  已安装 5 发现新功能 筛选与排序 "
@@ -61,11 +61,11 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 125,
-        "y1": 125,
+        "y0": 340,
+        "y1": 340,
         "toast": "toast",
         "overflow": 0,
-        "text": "✓ 最近没有未送达的消息 发送记录都已确认送达；历史处理记录收在下方折叠区，不打"
+        "text": "运行状态  已稳定运行 1 分钟 · 1/1 个账号在线 · 消息送达、后台任务"
       }
     },
     "tab_logs_stable": {
@@ -74,11 +74,11 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 174,
-        "y1": 174,
+        "y0": 220,
+        "y1": 220,
         "toast": "toast",
         "overflow": 0,
-        "text": "实时日志 按时间合并所有插件与宿主日志，已脱敏；可搜索、筛选级别与来源，支持复制"
+        "text": "实时日志  合并所有插件与宿主日志并按时间排序，已脱敏；可搜索、筛选级别与来源，"
       }
     },
     "tab_config_stable": {
@@ -87,11 +87,11 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 425,
-        "y1": 425,
+        "y0": 497,
+        "y1": 497,
         "toast": "toast",
         "overflow": 0,
-        "text": "全部插件配置 5 个功能 · 120 项设置；常用项直接调，高级项已折叠；保存自"
+        "text": "全部插件配置  5 个功能 · 120 项设置；常用项直接调，高级项已折叠；保存"
       }
     },
     "tab_ambient_stable": {
@@ -104,7 +104,7 @@
         "y1": 500,
         "toast": "toast",
         "overflow": 0,
-        "text": "角色与记录 人设、本体、群规、语感四个文件可直接编辑并热生效；另可查看世界状态、"
+        "text": "角色与记录  人设、本体、群规、语感四个文件可直接编辑并热生效；另可查看世界状态"
       }
     },
     "tab_oai_stable": {
@@ -117,7 +117,7 @@
         "y1": 0,
         "toast": "toast",
         "overflow": 0,
-        "text": "AI 房间与供应商 默认模型 deepseek/deepseek-flash ·"
+        "text": "AI 供应商与房间  默认模型 deepseek/deepseek-flash "
       }
     },
     "no_console_errors": {

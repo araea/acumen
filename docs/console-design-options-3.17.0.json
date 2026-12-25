@@ -1,0 +1,62 @@
+{
+  "viewport": "390×844 DPR2",
+  "options": {
+    "A": {
+      "name": "A-石墨墨块",
+      "decision": "选中：石墨墨块。首屏高度 243px 内同时容纳状态/日期/标题/说明/两个动作/三项读数与完整头像；深色墨块在纸面上形成唯一视觉锚点，符合石墨纸感定位，头像不裁切。",
+      "heroHeight": 243,
+      "heroBottom": 353,
+      "heroBottomInView": true,
+      "quickTop": 425,
+      "quickBottom": 509,
+      "recentTop": 521,
+      "visibleRecentRows": 4,
+      "artClipped": false,
+      "artRect": {
+        "x": 262,
+        "y": 157,
+        "w": 98,
+        "h": 89
+      },
+      "screenshot": "docs/screenshots/v317/design-options/A.png"
+    },
+    "B": {
+      "name": "B-浅色纸卡",
+      "decision": "浅色纸卡：与页面纸面融合，层级偏弱，机器人浅底在浅纸上对比不足，缺少眼前一亮的第一印象。",
+      "heroHeight": 243,
+      "heroBottom": 353,
+      "heroBottomInView": true,
+      "quickTop": 425,
+      "quickBottom": 509,
+      "recentTop": 521,
+      "visibleRecentRows": 4,
+      "artClipped": false,
+      "artRect": {
+        "x": 262,
+        "y": 157,
+        "w": 98,
+        "h": 89
+      },
+      "screenshot": "docs/screenshots/v317/design-options/B.png"
+    },
+    "C": {
+      "name": "C-编辑式页头",
+      "decision": "编辑式页头：最矮（225px），阅读负担低，但失去品牌记忆点与系统状态领航感，头像缩小后辨识度下降。",
+      "heroHeight": 225,
+      "heroBottom": 335,
+      "heroBottomInView": true,
+      "quickTop": 407,
+      "quickBottom": 491,
+      "recentTop": 503,
+      "visibleRecentRows": 4,
+      "artClipped": false,
+      "artRect": {
+        "x": 288,
+        "y": 152,
+        "w": 84,
+        "h": 77
+      },
+      "screenshot": "docs/screenshots/v317/design-options/C.png"
+    }
+  }
+}

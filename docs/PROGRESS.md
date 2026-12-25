@@ -2,6 +2,15 @@
 
 # 知微 Acumen 进展
 
+## 3.17.0（2026-12-26）「石墨 · 纸感」控制台与配色引擎重构
+
+- 宿主/控制台 3.17.0；28 个插件包、proto 3.7.0、sdk 3.8.0、TUF v29 不变。
+- 设计系统：`theme.js` 重写为 20.6KB 零依赖 OKLCH 纸感引擎 v4（旧 97.8KB，配色构建 545.4→3.97ms = 137×）；`scripts/make-console-tokens.py` 从新引擎生成默认白纸·石墨·柔和令牌；`ui.css` 纸感层统一纸面/卡片/图标底板/Dock/首页/外观页/响应式。
+- 体验：三张纸 × 三风格 × 五点缀色（180 组合 3600 次对比度断言最低 6.29:1）；外观页 32→17 项首屏选择，进阶项折叠并记忆展开；首页石墨墨块 Hero 一屏完整、头像安全区不裁切；移动端纯图标 Dock + 滑动上方提示气泡；图标底板全部对比度达标；石墨品牌图标与 PWA 资产更新；`/api/theme` 支持 `paper`。
+- 性能/无障碍：默认首页不加载配色引擎；主题切换 157.7→43.7ms；首页可交互 276ms；13 页 × 明暗渲染对比度 0 违规；360/390/1280 无溢出、44px 触控、大字号重排、减少动态。
+- 验收：`ui_experience_e2e` 24/24、`ui_prod_check` 22/22、`ui_audit` 43/43、`tests/console.py`、`tests/console_pro.py` 69/69、`tests/redesign.py`（`ui_redesign_e2e` 61/61）、`tests/ui_prod_check.py` 全过；`make-icons.py --check`、`make-console-tokens.py --check` 通过；设计对比 `docs/console-design-options-3.17.0.json`、性能 `docs/console-perf-3.17.0.json`、对比度 `docs/theme-contrast-3.17.0.json`、样张 `docs/screenshots/v317/`。
+- 生产：备份 `~/dev/backups/acumen3-pre-3.17.0-20261226-003916` → 宿主 3.17.0（PID 31063）→ 控制台资源 3.17.0（bundle `e5e2c507…`）；双 Satori online+events_live、28 包/20 启用、worker_errors=[]、doctor/config ok、未决回执 0；阿里云发布 console/3.17.0 + core/3.17.0 + latest（34 文件，TUF timestamp v29 不变），HTTPS 校验通过；GitHub Release v3.17.0。
+
 ## 3.12.0（2026-12-25）Web UI 人性化与交互重构
 
 - 宿主/控制台 3.12.0；28 个插件因 manifest 分类统一全部补丁升版，epoch 1；proto 3.7.0 / sdk 3.8.0 不变；TUF v25。

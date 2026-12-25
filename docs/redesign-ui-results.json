@@ -45,7 +45,7 @@
         "uses": true,
         "sym": true,
         "drawerLogo": true,
-        "size": 40
+        "size": 36
       }
     },
     "taxonomy.manifests_catalog_aligned": {
@@ -269,7 +269,8 @@
         "text": "消息回显\n原样回显参数",
         "heading": [
           "最近与常用",
-          "机器人管理"
+          "机器人账号",
+          "实时动态"
         ]
       }
     },
@@ -280,8 +281,8 @@
         "actInAlert": true,
         "action": "scroll-failed",
         "inside": true,
-        "btnW": 300,
-        "alertW": 332,
+        "btnW": 302,
+        "alertW": 336,
         "adv": true,
         "advOpen": false,
         "summary": "高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）",
@@ -324,15 +325,15 @@
     "recovery.narrow_action_full_row": {
       "ok": true,
       "detail": {
-        "btnW": 300,
-        "alertW": 332
+        "btnW": 302,
+        "alertW": 336
       }
     },
     "recovery.wide_action_right_aligned": {
       "ok": true,
       "detail": {
         "skip": false,
-        "rightGap": 16,
+        "rightGap": 17,
         "sameRow": true
       }
     },
@@ -340,11 +341,11 @@
       "ok": true,
       "detail": {
         "open": true,
-        "links": 17,
+        "links": 18,
         "adv": true,
         "advOpen": false,
-        "advText": "高级工具\n离线安装、日志、迁移与备份",
-        "sumH": 52,
+        "advText": "高级工具\n配置总览、离线安装、审计、迁移与备份",
+        "sumH": 53,
         "activeInside": false
       }
     },
@@ -385,11 +386,11 @@
       "detail": {
         "pos": "fixed",
         "radius": 28,
-        "blur": "blur(24px) saturate(1.7)",
-        "bg": "rgba(246, 246, 252, 0.84)",
-        "indW": 55,
+        "blur": "blur(18px) saturate(1.25)",
+        "bg": "color(srgb 0.992157 0.984314 0.968627 / 0.88)",
+        "indW": 49,
         "centered": true,
-        "labelColor": "rgb(83, 70, 199)",
+        "labelColor": "rgb(41, 43, 47)",
         "peek": true,
         "viewTransition": true
       }
@@ -401,7 +402,7 @@
         "peek": true,
         "peekText": "记忆",
         "target": "memory",
-        "ind": "translate3d(141.5px, 12.5px, 0px) scaleX(1)",
+        "ind": "translate3d(142.28px, 8.89px, 0px) 53.42px",
         "body": true
       }
     },
@@ -416,7 +417,7 @@
         "peek": true,
         "peekText": "功能",
         "target": "installed",
-        "ind": "translate3d(76.7px, 12.5px, 0px) scaleX(1)",
+        "ind": "translate3d(77.07px, 8.89px, 0px) 53.44px",
         "body": true
       }
     },
@@ -428,23 +429,23 @@
         "page": true
       }
     },
-    "dock.indicator_alignment_and_label_gap": {
+    "dock.indicator_alignment_and_icon_only": {
       "ok": true,
       "detail": {
         "normal": {
-          "dx": 0,
-          "dy": 0,
-          "gap": 5,
-          "iconInset": 4,
-          "labelBottom": 10.5,
+          "dx": -0.04,
+          "dy": 0.02,
+          "pillW": 49.1875,
+          "itemW": 65.203125,
+          "labelHidden": true,
           "inside": true
         },
         "zoom": {
           "dx": 0,
-          "dy": 0.3,
-          "gap": 4.7,
-          "iconInset": 3.7,
-          "labelBottom": 9,
+          "dy": 0,
+          "pillW": 49.1875,
+          "itemW": 65.203125,
+          "labelHidden": true,
           "inside": true
         },
         "ok": true
@@ -453,24 +454,25 @@
     "dock.scrub_under_pill_contrast_and_cancel_restore": {
       "ok": true,
       "detail": {
-        "underColor": "rgb(255, 255, 255)",
-        "targetTab": "memory",
+        "mid": {
+          "peek": true,
+          "target": "memory"
+        },
         "afterCancel": {
-          "scrubbing": false,
-          "underCount": 0,
+          "dragging": false,
           "active": "installed",
-          "dx": 0,
-          "dy": 0
+          "dx": 0.5,
+          "dy": 0.02
         }
       }
     },
     "transition.page_surface_opaque_no_vt_snapshot": {
       "ok": true,
       "detail": {
-        "bg": "rgb(246, 246, 252)",
-        "bodyBg": "rgb(246, 246, 252)",
+        "bg": "rgb(243, 241, 236)",
+        "bodyBg": "rgb(243, 241, 236)",
         "vtName": "none",
-        "display": "flow-root"
+        "display": "flex"
       }
     },
     "transition.push_layers_below_chrome_no_id_clash": {
@@ -533,7 +535,7 @@
         "rects": [
           [
             "all",
-            18,
+            19,
             122,
             44,
             false,
@@ -550,14 +552,14 @@
           [
             "chat",
             238,
-            342,
+            341,
             44,
             false,
             "block"
           ],
           [
             "group",
-            18,
+            19,
             122,
             44,
             false,
@@ -574,14 +576,14 @@
           [
             "feed",
             238,
-            342,
+            341,
             44,
             false,
             "block"
           ],
           [
             "system",
-            18,
+            19,
             122,
             44,
             false,
@@ -634,55 +636,55 @@
     "pwa.icon_files_served_new": {
       "ok": true,
       "detail": {
-        "icon-192.png?v=568963fa5e": {
+        "icon-192.png?v=b33a8ef108": {
           "size": 192,
           "correct": true
         },
-        "icon-512.png?v=7f6d73bbdd": {
+        "icon-512.png?v=2d722f64ce": {
           "size": 512,
           "correct": true
         },
-        "icon-maskable-192.png?v=3b905c12e1": {
+        "icon-maskable-192.png?v=9c90a28ea7": {
           "size": 192,
           "correct": true,
           "transparent": 0,
-          "radius": 0.3627
+          "radius": 0.2948
         },
-        "icon-maskable-512.png?v=a62e94b7a8": {
+        "icon-maskable-512.png?v=77d1de9f24": {
           "size": 512,
           "correct": true,
           "transparent": 0,
-          "radius": 0.3647
+          "radius": 0.297
         },
-        "icon-monochrome-512.png?v=544da6318f": {
+        "icon-monochrome-512.png?v=02132b6021": {
           "size": 512,
           "correct": true
         },
-        "shortcut-memory.png?v=0a10acd523": {
+        "shortcut-memory.png?v=0ceb630573": {
           "size": 192,
           "correct": true
         },
-        "shortcut-installed.png?v=ca63a01b3e": {
+        "shortcut-installed.png?v=66f4511635": {
           "size": 192,
           "correct": true
         },
-        "shortcut-help.png?v=74857794f6": {
+        "shortcut-help.png?v=de4883da1c": {
           "size": 192,
           "correct": true
         },
-        "icon-32.png?v=232c9e0756": {
+        "icon-32.png?v=9825648eef": {
           "size": 32,
           "correct": true
         },
-        "icon-16.png?v=6dc277fb66": {
+        "icon-16.png?v=98344db0a2": {
           "size": 16,
           "correct": true
         },
-        "apple-touch-icon.png?v=41157732de": {
+        "apple-touch-icon.png?v=c18e7ccb1e": {
           "size": 180,
           "correct": true,
           "transparent": 0,
-          "radius": 0.4293
+          "radius": 0.3568
         }
       }
     },
@@ -709,7 +711,7 @@
       "ok": true,
       "detail": {
         "theme": "dark",
-        "bg": "rgb(18, 19, 29)",
+        "bg": "rgb(18, 19, 20)",
         "over": 0
       }
     },

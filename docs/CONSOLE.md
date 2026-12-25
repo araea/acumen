@@ -1,6 +1,16 @@
-# 知微 Web 控制台（3.16.0）
+# 知微 Web 控制台（3.17.0）
 
-实现：`res/console/`（`index.html`、`tokens.css`、`app.css`、`pro.css`、`app.js`）与宿主 `crates/host/src/{console.rs,configapi.rs,app.rs,configcli.rs,ctl.rs}`。控制台只监听本机回环；带 `?t=` 首次访问由宿主下发 HttpOnly SameSite=Strict Cookie 并立刻从地址栏抹掉口令，不打印、不入日志。验收：`scripts/ui_audit.mjs`（42 项）、`scripts/ui_console_e2e.mjs`（11 项）、`scripts/ui_stability.mjs`（13 项）、`ui_receipts_e2e`、`ui_gallery_e2e`、`ui_oai_rooms_e2e`、`ui_plugin_lifecycle`，以及新增 `tests/console_pro.py`（69 项真实 Chromium 行为验收）。
+实现：`res/console/`（`index.html`、`tokens.css`、`app.css`、`pro.css`、`app.js`）与宿主 `crates/host/src/{console.rs,configapi.rs,app.rs,configcli.rs,ctl.rs}`。控制台只监听本机回环；带 `?t=` 首次访问由宿主下发 HttpOnly SameSite=Strict Cookie 并立刻从地址栏抹掉口令，不打印、不入日志。验收：`scripts/ui_audit.mjs`（43 项）、`scripts/ui_console_e2e.mjs`（11 项）、`scripts/ui_stability.mjs`（13 项）、`ui_receipts_e2e`、`ui_gallery_e2e`、`ui_oai_rooms_e2e`、`ui_plugin_lifecycle`，以及新增 `tests/console_pro.py`（69 项真实 Chromium 行为验收）。
+
+## 3.17.0 更新：「石墨 · 纸感」
+
+- **纸感主题系统**：`theme.js` 重写为零依赖 OKLCH 引擎 v4（20.6KB，较旧 97.8KB 缩小 78.9%，配色计算约 137×），输出完整 M3 语义色与成对图标底板色（`--zw-tone-*`）。三张纸（白纸/米黄/雾灰）× 三种风格（原色/柔和/素雅）× 五枚点缀色（石墨/靛青/松绿/朱砂/海蓝），明暗/增强对比度自动适配；默认首页不加载配色引擎；180 组主题组合 3600 次对比度断言全部 ≥4.5:1（最低 6.29:1）。旧默认主题与旧缓存自动迁移。详见 `docs/design-3.17.0.md`。
+- **外观与阅读做减法**：首屏保留纸感主题 3、风格 3、点缀色 5、明暗 3、字号 3（较旧 32 项减少 47%），对比度、行距、版心、自选色、从图片取色与恢复默认收进「更多自定义」并记住展开状态；切换纸色/风格/明暗/字号即时更新选中态、预览与摘要，不重绘整页。
+- **首页一屏成篇**：石墨墨块 Hero（日期、状态、问候、三项读数与完整头像），机器人 SVG 重绘并保证 360/390/1280 与明暗/纸色下不裁切（实测右侧留白 16px）；提醒条、一行四格快捷入口、最近与常用、账号与实时动态同屏可见；顶栏紧凑、滚动后收起品牌文字让页名接管。
+- **纯图标底栏与上浮提示**：移动端五格等宽仅留图标，54×44 激活胶囊居中于图标；按住横滑/长按时在底栏上方弹出石墨提示气泡（图标 + 含义），跟手拉伸并快速落定；桌面侧栏保留文字，全部目标 ≥44px 且带 `aria-label`/`title`。顶栏徽标改为合法 DOM 结构，避免嵌套按钮解析错位。
+- **图标与品牌**：全部图标改为石墨渐变圆角块 + 米白气泡 + 薄荷绿芽，重生成 favicon/192/512/maskable/monochrome/apple-touch/快捷方式 16 项资产；manifest 与 meta 主题色更新为 `#f3f1ec` / `#121314`。
+- **宿主 API**：`POST /api/theme` 增加 `paper` 校验与落盘（`white`/`cream`/`fog`），兼容旧客户端；主题偏好仍写 `state/console-theme.json`（0600）。
+- **验收**：`scripts/ui_experience_e2e.mjs` 24/24（首屏完整、头像安全区、图标对比度、纯图标 Dock/滑动提示、纸感主题/风格/点缀色/阅读/持久化/旧缓存迁移、360/390/1280 × 明暗 × 9 页、减少动效、零 JS 异常）；`ui_prod_check.mjs` 22/22；`ui_audit.mjs` 43/43；`tests/console.py`、`tests/console_pro.py` 69/69、`tests/redesign.py`（`ui_redesign_e2e` 61/61）、`tests/ui_prod_check.py` 全过；性能 `docs/console-perf-3.17.0.json`，设计对比 `docs/console-design-options-3.17.0.json`，样张 `docs/screenshots/v317/`。
 
 ## 3.16.0 更新：「初芽 · 晨露」
 
@@ -49,13 +59,13 @@
 
 ## 设计语言
 
-- 靛蓝与薄荷 M3E（3.13 起）：浅色 `#F6F6FC` 表面 + `#5346C7` 主色，深色 `#12131D` + `#C1BBFF`；平铺表面、无径向渐变或流光；卡片/弹层用 tonal 层级与细描边，首页领航卡是唯一渐变（配「初芽」插画）。
+- 石墨 · 纸感 M3E（3.17 起）：白纸 `#f3f1ec` / 米黄 `#f2e9d4` / 雾灰 `#edf0f2` 三张纸，默认石墨 `#4b5563` · 柔和；纸面不随点缀色染色，卡片与页面靠 tonal 明度差与 1px 细线分层；首页石墨墨块 Hero 是唯一深色视觉锚点（配完整机器人头像），其余阅读层保持安静；深色对应 `#121314` / `#16130d` / `#0f1316`。旧 3.13–3.16 靛蓝薄荷方案作为历史保留在 `theme.js` 的旧值迁移与文档记录中。
 - 交互：所有可见按钮/开关/标签移除 ≥44px 触控，输入框统一 16px 防缩放，触控与高密度信息并行；动效只用不反弹曲线 `cubic-bezier(.2,0,0,1)`，过渡可打断，尊重 `prefers-reduced-motion`；自适应 390px 手机、22px 大字号与 1280px 宽屏（弹层宽 1060px、帮助主从双栏、配置字段两列）。
 - 专注与克制：帮助/指令/配置不倾倒原始数据；没有 JSON 表单、没有重复入口、没有假开关。
 
 ## 信息架构
 
-底栏五格（3.13 起）：首页 / 功能 / 记忆 / 任务 / 设置；桌面侧栏固定并展开 更新 / 运行状态；菜单抽屉列出全部页面（含我的功能、发现新功能、帮助与指令、搜索聊天记忆、设置与账号、AI 供应商与房间、角色与记录、后台任务、更新、运行状态与消息送达，以及高级工具里的全部插件配置、本地安装、实时日志、审计记录、迁移与核验、配置备份）。浏览栈使用 `history.pushState/popstate`：打开弹层/切换页写入干净 URL（不带 `t=`），安卓返回键先关弹层或返回上一页而不是退出网页；有未保存修改时拦截并附变更对比摘要。
+底栏五格（3.17 起纯图标，按住横滑时在上方显示含义提示）：首页 / 功能 / 记忆 / 任务 / 设置；桌面侧栏保留图标+文字并固定 更新 / 运行状态；菜单抽屉列出全部页面（含我的功能、发现新功能、帮助与指令、搜索聊天记忆、设置与账号、AI 供应商与房间、角色与记录、后台任务、更新、运行状态与消息送达，以及高级工具里的全部插件配置、本地安装、实时日志、审计记录、迁移与核验、配置备份）。浏览栈使用 `history.pushState/popstate`：打开弹层/切换页写入干净 URL（不带 `t=`），安卓返回键先关弹层或返回上一页而不是退出网页；有未保存修改时拦截并附变更对比摘要。
 
 ## 帮助与指令速读中心
 

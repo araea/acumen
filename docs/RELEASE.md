@@ -1,4 +1,14 @@
-# 发布与 TUF 分发（3.16.0）
+# 发布与 TUF 分发（3.17.0）
+
+## 3.17.0（2026-12-26，Web 控制台「石墨 · 纸感」主题引擎与体验重塑）
+
+- 版本：宿主 `3.17.0`（`crates/host/Cargo.toml` 独立版本）+ 控制台 `console/3.17.0`；proto 3.7.0、sdk 3.8.0，28 个插件包（含 gles 1.0.9）与 TUF 目标保持线上 **v29** 不变。仅发布 `console/3.17.0`、`core/3.17.0` 及各自 `latest.json`。
+- 内容：`theme.js` 零依赖 OKLCH 纸感引擎 v4（20.6KB，配色构建 545.4→3.97ms = 137×）；白纸/米黄/雾灰 × 原色/柔和/素雅 × 石墨/靛青/松绿/朱砂/海蓝，成对图标语义色与 180 组合 3600 次对比度断言（最低 6.29:1）；外观页 32→17 项首屏选择与折叠记忆；首页石墨墨块 Hero 一屏完整、机器人头像安全区不裁切；移动端纯图标 Dock（54×44 胶囊 + 滑动上方含义气泡 + 快速弹簧）；合法顶栏徽标；石墨品牌图标与 PWA 资产；`/api/theme` 支持 `paper`。
+- 构建：`cargo build --locked --offline --release -p acumen-host` → 29,011,232 B，sha256 `2f012be0f456e837a9d933c475e764a4b4a1686e378e1178d3b8135f13055bc2`；`acumen assets pack --dir res/console --out dist/build-3.17.0/console-assets --version 3.17.0` → 29 文件 + `bundle.json`，bundle sha256 `e5e2c5071466034ca1a497c9c067455d1642c2d20d198ca15056e8f4dde088dc`；`pack_release.py --matrix-dir dist/acumen-v3-android-arm64-3.17.0 --out dist/release-3.17.0 --version 3.17.0` 生成：host gz 11,900,358 B（sha256 `e707c8ec…`）、offline 63,426,753 B（`fc8a89dc…`）、repo 51,163,556 B（`4ebe0c90…`）、SDK 24,030 B（`d72d4f5b…`）。
+- 发布（阿里云 / ssh bot）：`dist/publish-3.17.0/repo` 基于 v29 基线，`repo publish-console`/`publish-core` 写入 `console/3.17.0`、`core/3.17.0` 与 latest；`publish_repo.py bot … --skip-identical dist/publish-3.16.0/repo --allow-missing-targets` 跳过 232 个基线文件、上传 34 文件；线上 `console/latest.json`/`core/latest.json` 均为 3.17.0，bundle sha256 `e5e2c507…` 与 core gz sha256 `5cb89ee2…` 和本地一致；TUF timestamp 保持 v29 sha256 `2c1f173c…`；HTTPS 校验 `console/latest.json`、`core/latest.json`、`console/3.17.0/bundle.json`、`console/3.17.0/theme.js`、`console/3.17.0/ui.css`、`core/3.17.0/core.json` 均 200 且哈希一致。阿里云仅承载更新分发仓库，不部署 bot 进程（ssh bot 为发布通道）。
+- 生产升级（`~/dev/acumen3`）：停服备份 `~/dev/backups/acumen3-pre-3.17.0-20261226-003916`（bin/config/resources/state/trust/run）→ 旧宿主保留 `bin/acumen.prev`（3.16.0）→ 替换 `bin/acumen` 3.17.0 → `assets install --src dist/build-3.17.0/console-assets`（29 文件，bundle 3.17.0）→ 启动 PID 31063。核验：宿主/控制台 3.17.0、28 包/20 启用、双 Satori（red/wechat）online+events_live、worker_errors=[]、doctor/config ok、回执 unresolved 0、`/api/theme` 读写含 `paper`、remote console/core 3.17.0、`ui_prod_check` 22/22、`ui_experience_e2e` 24/24、`ui_audit` 43/43；样张 `docs/screenshots/v317/`。证据 `docs/release-3.17.0.json`、`docs/production-3.17.0.json`、`docs/console-experience-results.json`、`docs/prod-ui-results-3.17.0.json`、`docs/console-perf-3.17.0.json`、`docs/console-design-options-3.17.0.json`、`docs/theme-contrast-3.17.0.json`。
+- GitHub Release v3.17.0：`acumen-3.17.0-android-aarch64.gz`、`acumen-v3-3.17.0-offline.tar.gz`、`acumen-v3-3.17.0-repo.tar.gz`、`acumen-sdk-3.8.0.tar.gz`、`install.sh`、`notes.md`、`SHA256SUMS-3.17.0.txt`、`SHA256SUMS`。
+- 回退：恢复备份目录 `~/dev/backups/acumen3-pre-3.17.0-20261226-003916` 后 `ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start`；或 `bin/acumen.prev`（3.16.0）配 `console/3.16.0`。
 
 ## 3.16.0（2026-12-25，Web 控制台「初芽 · 晨露」、图标安全区与无残留切页）
 

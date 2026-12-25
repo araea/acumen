@@ -17,8 +17,8 @@ OUT = Path(__file__).resolve().parents[1] / "res/console"
 VIEWBOX = 'viewBox="0 0 64 64"'
 GRADIENT = (
     '<defs><linearGradient id="acumen-bg" x2="1" y2="1">'
-    '<stop stop-color="#7765FF"/><stop offset=".52" stop-color="#553BD6"/>'
-    '<stop offset="1" stop-color="#352499"/></linearGradient></defs>'
+    '<stop stop-color="#5E6A79"/><stop offset=".52" stop-color="#3C4652"/>'
+    '<stop offset="1" stop-color="#222830"/></linearGradient></defs>'
 )
 # One silhouette with two eye cutouts, so it works in a single ink, too.
 BUBBLE = (
@@ -35,9 +35,9 @@ SMALL = (
     'C10.5 4.25 13.75 5 13.75 8C14 10 13 11.5 11.25 12.25L11 13.5'
     'C10.95 14.375 10.25 14.475 9.75 14.05L8 13C4.75 13.25 2.25 12 2 8.75Z"'
     ' fill-rule="evenodd"/>'
-    '<rect x="5" y="7" width="2" height="3" rx="1" fill="#543CD1"/>'
-    '<rect x="9" y="6" width="2" height="3" rx="1" fill="#543CD1"/>'
-    '<path fill="#71FFE0" d="M6.25 3.5C6.375 1.5 7.75.75 10 1C10.5 1 10.625 1.375 10.5 1.75'
+    '<rect x="5" y="7" width="2" height="3" rx="1" fill="#3F4853"/>'
+    '<rect x="9" y="6" width="2" height="3" rx="1" fill="#3F4853"/>'
+    '<path fill="#8FDFC7" d="M6.25 3.5C6.375 1.5 7.75.75 10 1C10.5 1 10.625 1.375 10.5 1.75'
     'C9.75 3 8.5 3.75 6.25 3.5Z"/></g>'
 )
 
@@ -62,7 +62,7 @@ def drawing(purpose="any"):
     tile = "" if mono else GRADIENT + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-bg)"/>'
     if purpose == "favicon":
         return tile + SMALL
-    face, sprout = ("#000", "#000") if mono else ("#FFFEFF", "#71FFE0")
+    face, sprout = ("#000", "#000") if mono else ("#F8F3E7", "#9FE4CC")
     return (
         tile + f'<g transform="{mark_transform(purpose)} rotate(-7 32 32)">'
         f'<path fill="{face}" fill-rule="evenodd" d="{BUBBLE}"/>'
@@ -98,9 +98,9 @@ def outputs():
     # Keep launcher actions recognizable by sharing the console's symbols.
     html = (OUT / "index.html").read_text(encoding="utf-8")
     for name, symbol, bg, ink in (
-        ("memory", "search", "#C8FAEB", "#0D6655"),
-        ("installed", "grid", "#E6E1FF", "#4935B9"),
-        ("help", "book", "#FFE9D5", "#8F4317"),
+        ("memory", "search", "#DCEBE3", "#1C5A48"),
+        ("installed", "grid", "#E1E3E7", "#25282C"),
+        ("help", "book", "#F5EBD2", "#6B4A11"),
     ):
         body = re.search(fr'<symbol id="i-{symbol}"[^>]*>(.*?)</symbol>', html).group(1)
         source = (

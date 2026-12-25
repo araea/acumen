@@ -93,11 +93,11 @@ await ev("document.documentElement.dataset.theme='" + origTheme + "'");
 
 await send('Page.navigate', { url: origin + '/?tab=home' }, sid);
 await sleep(1800);
-const hm = await ev("(() => { const info = document.querySelector('.home-alerts .work-info'); const errProbe = document.createElement('span'); errProbe.style.color = 'var(--md-error)'; document.body.appendChild(errProbe); const errColor = getComputedStyle(errProbe).color; errProbe.remove(); const infoColor = info ? getComputedStyle(info).color : ''; const bun = document.querySelector('#badge-unresolved'); return { hasInfo: !!info, infoText: info ? info.innerText : '', redAlerts: document.querySelectorAll('.home-alerts .work-alert').length, infoColor, errColor, bunErr: bun ? bun.classList.contains('err-badge') : true }; })()");
+const hm = await ev("(() => { const info = document.querySelector('.home-alerts .home-alert.info'); const errProbe = document.createElement('span'); errProbe.style.color = 'var(--md-error)'; document.body.appendChild(errProbe); const errColor = getComputedStyle(errProbe).color; errProbe.remove(); const infoColor = info ? getComputedStyle(info).color : ''; const bun = document.querySelector('#badge-unresolved'); return { hasInfo: !!info, infoText: info ? info.innerText : '', redAlerts: document.querySelectorAll('.home-alerts .home-alert:not(.info)').length, infoColor, errColor, bunErr: bun ? bun.classList.contains('err-badge') : true }; })()");
 check('rcpt.home_pending_is_neutral_not_red_alert', hm.hasInfo && hm.redAlerts === 0 && hm.infoColor && hm.infoColor !== hm.errColor && hm.infoText.includes('正在核对') && hm.infoText.includes('无需你确认'), hm);
 await shot('receipts-home-pending-light.png');
 
-await ev("document.querySelector('.home-alerts .work-info').click()");
+await ev("document.querySelector('.home-alerts .home-alert.info').click()");
 await sleep(1800);
 const jumpedUn = await ev("(() => { const sec = document.querySelector('#unresolved-section'); const r = sec ? sec.getBoundingClientRect() : null; return { tab: document.body.dataset.tab, top: r ? Math.round(r.top) : -999, inView: !!r && r.top >= 0 && r.top < innerHeight, focusH2: !!(document.activeElement && document.activeElement.tagName === 'H2' && sec && sec.contains(document.activeElement)) }; })()");
 check('rcpt.home_pending_click_lands_on_unresolved_section', jumpedUn.tab === 'recovery' && jumpedUn.inView && jumpedUn.focusH2, jumpedUn);
@@ -118,7 +118,7 @@ check('rcpt.quiet_all_clears_unresolved_and_top_badge', afterAllQuiet.quiet === 
 
 await send('Page.navigate', { url: origin + '/?tab=home' }, sid);
 await sleep(1600);
-const hmClean = await ev("({ homeAlerts: !!document.querySelector('.home-alerts'), workAlert: !!document.querySelector('.work-alert'), bodyHasPending: document.querySelector('.home-page') ? document.querySelector('.home-page').innerText.includes('条消息待确认') : true })");
+const hmClean = await ev("({ homeAlerts: !!document.querySelector('.home-alerts'), workAlert: !!document.querySelector('.home-alert'), bodyHasPending: document.querySelector('.home-page') ? document.querySelector('.home-page').innerText.includes('条消息待确认') : true })");
 check('rcpt.home_clean_after_all_cleared', !hmClean.homeAlerts && !hmClean.workAlert && !hmClean.bodyHasPending, hmClean);
 await shot('receipts-home-clean-light.png');
 

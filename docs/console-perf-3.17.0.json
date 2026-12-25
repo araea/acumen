@@ -1,0 +1,200 @@
+{
+  "recorded_at": 1798217944,
+  "baseline": "3.16.0 production assets (127.0.0.1:7802) vs 3.17.0 dev overlay (HTTP, cache disabled, 390x844 DPR2)",
+  "theme_engine": {
+    "old": {
+      "bytes": 97800,
+      "parse_ms": 8.44,
+      "build_ms": 545.39
+    },
+    "new": {
+      "bytes": 20626,
+      "parse_ms": 0.64,
+      "build_ms": 3.97
+    },
+    "build_speedup": 137.3,
+    "bytes_reduction_pct": 78.9,
+    "note": "旧版每次动态改色运行完整 Material Color Utilities 0.4.0 HCT/Score 计算；新版以 OKLCH 纸感令牌直接生成；180 组主题组合另经 3600 次对比度断言。"
+  },
+  "browser": {
+    "old_runs": [
+      {
+        "label": "old",
+        "homeReadyMs": 315,
+        "homeMetrics": {
+          "dcl": 116,
+          "load": 117,
+          "requests": 17,
+          "transferKb": 1135,
+          "jsKb": 571,
+          "cssKb": 275,
+          "themeLoaded": false,
+          "domNodes": 564
+        },
+        "pageSwitch": {
+          "ms": 450,
+          "tab": "memory",
+          "leave": 0,
+          "switching": false
+        },
+        "appearanceReadyMs": 623,
+        "themeSwitch": {
+          "ms": 149,
+          "changed": true,
+          "themeJsKb": 96
+        },
+        "errors": 0
+      },
+      {
+        "label": "old",
+        "homeReadyMs": 238,
+        "homeMetrics": {
+          "dcl": 109,
+          "load": 110,
+          "requests": 17,
+          "transferKb": 1135,
+          "jsKb": 571,
+          "cssKb": 275,
+          "themeLoaded": false,
+          "domNodes": 564
+        },
+        "pageSwitch": {
+          "ms": 425,
+          "tab": "memory",
+          "leave": 0,
+          "switching": false
+        },
+        "appearanceReadyMs": 612,
+        "themeSwitch": {
+          "ms": 172,
+          "changed": true,
+          "themeJsKb": 96
+        },
+        "errors": 0
+      },
+      {
+        "label": "old",
+        "homeReadyMs": 286,
+        "homeMetrics": {
+          "dcl": 118,
+          "load": 119,
+          "requests": 17,
+          "transferKb": 1135,
+          "jsKb": 571,
+          "cssKb": 275,
+          "themeLoaded": false,
+          "domNodes": 564
+        },
+        "pageSwitch": {
+          "ms": 460,
+          "tab": "memory",
+          "leave": 0,
+          "switching": false
+        },
+        "appearanceReadyMs": 618,
+        "themeSwitch": {
+          "ms": 152,
+          "changed": true,
+          "themeJsKb": 96
+        },
+        "errors": 0
+      }
+    ],
+    "new_runs": [
+      {
+        "label": "new",
+        "homeReadyMs": 235,
+        "homeMetrics": {
+          "dcl": 114,
+          "load": 115,
+          "requests": 17,
+          "transferKb": 1185,
+          "jsKb": 576,
+          "cssKb": 319,
+          "themeLoaded": false,
+          "domNodes": 572
+        },
+        "pageSwitch": {
+          "ms": 432,
+          "tab": "memory",
+          "leave": 0,
+          "switching": false
+        },
+        "appearanceReadyMs": 598,
+        "themeSwitch": {
+          "ms": 13,
+          "changed": true,
+          "themeJsKb": 20
+        },
+        "errors": 0
+      },
+      {
+        "label": "new",
+        "homeReadyMs": 291,
+        "homeMetrics": {
+          "dcl": 104,
+          "load": 105,
+          "requests": 17,
+          "transferKb": 1185,
+          "jsKb": 576,
+          "cssKb": 319,
+          "themeLoaded": false,
+          "domNodes": 572
+        },
+        "pageSwitch": {
+          "ms": 388,
+          "tab": "memory",
+          "leave": 0,
+          "switching": false
+        },
+        "appearanceReadyMs": 599,
+        "themeSwitch": {
+          "ms": 58,
+          "changed": true,
+          "themeJsKb": 20
+        },
+        "errors": 0
+      },
+      {
+        "label": "new",
+        "homeReadyMs": 302,
+        "homeMetrics": {
+          "dcl": 116,
+          "load": 117,
+          "requests": 17,
+          "transferKb": 1185,
+          "jsKb": 576,
+          "cssKb": 319,
+          "themeLoaded": false,
+          "domNodes": 572
+        },
+        "pageSwitch": {
+          "ms": 426,
+          "tab": "memory",
+          "leave": 0,
+          "switching": false
+        },
+        "appearanceReadyMs": 610,
+        "themeSwitch": {
+          "ms": 60,
+          "changed": true,
+          "themeJsKb": 20
+        },
+        "errors": 0
+      }
+    ],
+    "summary": {
+      "old_home_ready_ms_avg": 279.7,
+      "new_home_ready_ms_avg": 276,
+      "old_theme_switch_ms_avg": 157.7,
+      "new_theme_switch_ms_avg": 43.7,
+      "old_transfer_kb": 1135,
+      "new_transfer_kb": 1185,
+      "new_theme_js_kb_loaded_on_demand": 20,
+      "home_theme_engine_loaded_by_default": false,
+      "new_dom_nodes": 572,
+      "new_requests": 17,
+      "note": "首页不加载配色引擎；外观切换即时更新选中态与预览，避免整页重绘。"
+    }
+  }
+}
