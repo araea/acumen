@@ -1,0 +1,77 @@
+{
+  "version": "3.21.0",
+  "recorded_at": 1798238349,
+  "host": "3.21.0",
+  "console": "3.21.0",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins_changed": {},
+  "plugins_unchanged_other": 28,
+  "tuf": {
+    "timestamp_version": 34,
+    "targets_version": 34,
+    "snapshot_version": 34,
+    "timestamp_sha256": "56db1e0e7fe6f6fc5a04d2bf202b45c17b834aa3ba1ae1eed028d97aae9d834a",
+    "targets_total": 364,
+    "published_files": 35,
+    "skipped_identical_v34": 411,
+    "sequence": [
+      "v34 baseline unchanged (no plugin changes); publish-console console/3.21.0 (30 resources + bundle + latest) + publish-core core/3.21.0 (core.json + gz + latest), 35 files total"
+    ]
+  },
+  "host_binary": {
+    "sha256": "575605f9fa297c13827f7fd6b2028ce53895e38aa51726e8d07cd5bc5df47c7d",
+    "size": 29245432
+  },
+  "console_bundle": {
+    "sha256": "b9946bed93bbf53421fb112b62cd01fd37cdd6d51c8e60713c75a3847f94207f",
+    "files": 30,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "version": "3.21.0"
+  },
+  "core": {
+    "sha256": "a0d7c378b0216dc210d39ca800509e28a13cf342c9452950a2a792433def5188",
+    "size": 11998797,
+    "filename": "acumen-3.21.0-android-aarch64.gz",
+    "source_sha256": "575605f9fa297c13827f7fd6b2028ce53895e38aa51726e8d07cd5bc5df47c7d"
+  },
+  "artifacts": {
+    "acumen-3.21.0-android-aarch64.gz": {
+      "size": 11981364,
+      "sha256": "ab5d8bdab171572fbd553127427165d70832b264b903e2907212cfa83374337b"
+    },
+    "acumen-v3-3.21.0-offline.tar.gz": {
+      "size": 64026003,
+      "sha256": "bae4fd78282e901309ed508e8f5dafe5c3d5e576b526c1fce8114e7e2df7337b"
+    },
+    "acumen-v3-3.21.0-repo.tar.gz": {
+      "size": 51653645,
+      "sha256": "2872e5eae29691d12524b7e35d25298ee7fff210a552f04a949555b203ece4ad"
+    },
+    "acumen-sdk-3.8.0.tar.gz": {
+      "size": 24043,
+      "sha256": "92372070028e667615a7f13ffd99ed10098e711952a9cb526b1fb548a9959152"
+    }
+  },
+  "changed_packages": {},
+  "tests": {
+    "cargo_test_workspace": "passed",
+    "logs_events": "29/29 (docs/logs-events-results.json, includes 14 real Chromium UI checks)",
+    "logs_cache_benchmark": "20x4000 lines (9.14 MB) cold 875.06ms -> warm 6.24ms = 140.3x",
+    "ui_redesign_e2e": "64/64 (nav.menu_button_leading_left + gesture.home_swipe_right_opens_drawer)",
+    "ui_prod_check_fixture": "passed",
+    "full_suite": "40/40 (docs/test-suite-results.json)",
+    "prod_ui_readonly": "30/30 (docs/prod-ui-results-3.21.0.json)"
+  },
+  "evidence": [
+    "docs/release-3.21.0.json",
+    "docs/production-3.21.0.json",
+    "docs/design-3.21.0.md",
+    "docs/logs-events-results.json",
+    "docs/prod-ui-results-3.21.0.json",
+    "docs/test-suite-results.json",
+    "docs/release-meta.json"
+  ],
+  "commit": null,
+  "github_release": null
+}

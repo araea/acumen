@@ -30,7 +30,7 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
     ['记忆', '搜索聊天记录', 'history', 'memory', '', '历史 记录'],
     ['备份与还原', '找回之前的设置', 'archive', 'backups', '', '回退 恢复'],
     ['迁移旧实例', '从原目录导入数据', 'swap', 'migrate', '', '搬家'],
-    ['运行日志', '查看机器人最近的运行记录', 'terminal', 'logs', '', '调试 日志'],
+    ['日志与事件', '查看消息事件与系统运行记录', 'terminal', 'logs', '', '调试 日志 消息 群事件'],
     ['审计记录', '查看操作历史', 'history', 'audit', '', '操作记录'],
     ['高级设置', '连接端口、更新源与系统选项', 'gear', 'settings', 'system', '系统 仓库 地址'],
   ];
@@ -214,7 +214,7 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
     const accountSection = '<section class="home-section" aria-labelledby="home-accounts-title"><div class="home-section-head"><h2 id="home-accounts-title">机器人账号</h2>' + link('settings', '连接设置') + '</div><div class="accounts-card">' + accountRows + '</div></section>';
     const logLines = (d.logs || []).map(parseHomeLog).filter(Boolean).slice(-5).reverse();
     const logRows = logLines.length ? logLines.map((x) => '<div class="home-log-row" data-level="' + x.level + '"><time>' + esc(x.at || '—') + '</time><span>' + esc(x.text) + '</span></div>').join('') : '<div class="empty compact">还没有日志</div>';
-    const logSection = '<section class="home-section" aria-labelledby="home-log-title"><div class="home-section-head"><h2 id="home-log-title">实时动态</h2>' + link('logs', '全部日志') + '</div><div class="home-log-card" id="overview-log"><div class="home-log-list">' + logRows + '</div></div></section>';
+    const logSection = '<section class="home-section" aria-labelledby="home-log-title"><div class="home-section-head"><h2 id="home-log-title">实时动态</h2>' + link('logs', '日志与事件') + '</div><div class="home-log-card" id="overview-log"><div class="home-log-list">' + logRows + '</div></div></section>';
     return '<div class="page home-page">' + hero + alertHtml + quick +
       '<div class="home-columns">' + recentSection + '<div class="home-side">' + accountSection + logSection + '</div></div></div>';
   }

@@ -1234,6 +1234,7 @@ pub async fn send_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -
                 event_id: grant.event_id.clone(), ts_ms: crate::util::now_ms(), channel_id: target.channel.clone(),
                 group_id: target.group_id.clone(), kind: "text".into(), text: text.clone(), message_ids: ids.clone(), feature: worker.feature.clone(),
             });
+            crate::eventlog::outbound(app, &grant, &target.channel, target.group_id.as_deref(), target.user_id.as_deref(), &text, &worker.feature, "text", &ids, reply_to.as_deref());
             dispatch_sent(app, worker, &grant, &receipt_id, &ids, &text, &target, reply_to.as_deref());
             Ok(value)
         }
@@ -1382,6 +1383,8 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
                 group_id: target.group_id.clone(), kind: if as_sticker { "sticker".into() } else if as_image { "image".into() } else if as_video { "video".into() } else if as_audio { "audio".into() } else { "file".into() },
                 text: marker.clone(), message_ids: ids.clone(), feature: worker.feature.clone(),
             });
+            let media = if as_sticker { "sticker" } else if as_image { "image" } else if as_video { "video" } else if as_audio { "audio" } else { "file" };
+            crate::eventlog::outbound(app, &grant, &target.channel, target.group_id.as_deref(), target.user_id.as_deref(), &marker, &worker.feature, media, &ids, reply_to.as_deref());
             dispatch_sent(app, worker, &grant, &receipt_id, &ids, &marker, &target, reply_to.as_deref());
             Ok(value)
         }

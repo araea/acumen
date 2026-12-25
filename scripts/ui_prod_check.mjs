@@ -271,6 +271,19 @@ async function probe({ send }, entry) {
     });
   }
   await open('jobs', '[data-action="jobs-filter"]');
+  await visit('logs');
+  await ready(() => document.querySelector('.log-seg-btn.active') && document.querySelector('#log-entries .log-line'));
+  await inspect('logs_split_tabs', () =>
+    document.querySelectorAll('.log-seg-btn').length === 2 &&
+    document.querySelector('.log-seg-btn.active')?.dataset.mode === 'system' &&
+    document.querySelectorAll('.log-toolbar input, .log-toolbar select').length >= 3);
+  await test(() => document.querySelector('.log-seg-btn[data-mode="events"]')?.click());
+  await ready(() => document.querySelector('.event-pane') && (document.querySelector('#event-entries .event-row') || document.querySelector('.event-empty')));
+  await inspect('events_timeline', () =>
+    document.querySelectorAll('.event-chip').length === 4 &&
+    document.querySelector('#event-group') &&
+    (document.querySelector('.event-empty') || document.querySelectorAll('#event-entries .event-row').length >= 1) &&
+    document.querySelector('.log-seg-btn.active')?.dataset.mode === 'events');
   await open('settings', '#settings-body');
   await test(() => document.querySelector('[data-action="settings-tab"][data-stab="scopes"]')?.click());
   await ready(() => document.querySelectorAll('.scope-editor[data-kind]').length >= 2 && document.querySelectorAll('.scope-tag').length >= 1 && document.querySelectorAll('.scope-row').length >= 10);

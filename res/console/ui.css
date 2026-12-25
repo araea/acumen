@@ -1819,3 +1819,12 @@ body[data-tab="home"] .top-badges { display: none !important; }
 @media (min-width: 860px) {
   .account-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
+
+/* —— 3.21 顶栏左侧导航键：与左侧抽屉 / 首页右滑方向一致（M3 leading navigation icon） —— */
+.top-bar > .nav-menu { flex: none; }
+.top-bar > .nav-menu:hover { background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface); }
+.top-bar > .nav-menu[aria-expanded="true"] { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+.top-bar .brand { padding-inline-start: 0; }
+@media (max-width: 340px) {
+  .top-bar .brand-status-row { display: none; }
+}

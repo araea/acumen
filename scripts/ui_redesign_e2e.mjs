@@ -230,6 +230,8 @@ try {
 
   // ---------- 5. 抽屉高级折叠与手势 ----------
   await nav('installed', 'theme=light', 2000);
+  const menuPos = await ev("(() => { const m = document.querySelector('#btn-menu'), b = document.querySelector('.brand'); const r = m.getBoundingClientRect(), br = b.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), leftOfBrand: r.right <= br.left + 2, leftHalf: r.left < innerWidth / 2, inTop: !!m.closest('#topbar'), label: m.getAttribute('aria-label') || '', over: document.documentElement.scrollWidth - innerWidth }; })()");
+  check('nav.menu_button_leading_left', menuPos.w >= 44 && menuPos.h >= 44 && menuPos.leftOfBrand && menuPos.leftHalf && menuPos.inTop && menuPos.label.length > 0 && menuPos.over <= 1, menuPos);
   const drawerOpen = await ev("(async () => { document.querySelector('#btn-menu').click(); await new Promise((r) => setTimeout(r, 200)); const d = document.querySelector('#nav-drawer'); const adv = document.querySelector('#drawer-adv'); return { open: !d.hidden, links: d.querySelectorAll('.drawer-link').length, adv: !!adv, advOpen: adv ? adv.open : true, advText: adv ? adv.querySelector('summary').innerText : '', sumH: adv ? Math.round(adv.querySelector('summary').getBoundingClientRect().height) : 0, activeInside: adv ? !!adv.querySelector('.drawer-link.active') : null }; })()");
   check('drawer.advanced_pro_tools_folded', drawerOpen.open && drawerOpen.links >= 12 && drawerOpen.adv && !drawerOpen.advOpen && drawerOpen.advText.includes('高级工具') && drawerOpen.advText.includes('离线安装') && drawerOpen.sumH >= 44, drawerOpen);
   await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
@@ -252,6 +254,16 @@ try {
   await swipePage('body', 6, 380, 48, 380, 4);
   await sleep(300);
   check('gesture.threshold_prevents_accidental_open', await ev("document.querySelector('#nav-drawer').hidden"), true);
+
+  // 首页右滑直接拉出左侧抽屉（与左上角导航键同一方向），阈值内不误触
+  await nav('home', 'theme=light', 1800);
+  await waitFor("!!document.querySelector('.home-page')", 5000);
+  await swipePage('#content', 110, 430, 300, 430, 8);
+  await sleep(420);
+  const homeDrawer = await ev("({ open: !document.querySelector('#nav-drawer').hidden, scrim: document.querySelector('#drawer-scrim').classList.contains('show'), tab: document.body.dataset.tab, transform: document.querySelector('#nav-drawer').style.transform || '' })");
+  check('gesture.home_swipe_right_opens_drawer', homeDrawer.open && homeDrawer.scrim && homeDrawer.tab === 'home' && homeDrawer.transform === '', homeDrawer);
+  await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await sleep(220);
 
   // 主页面横滑切换（360）
   await nav('installed', 'theme=light', 1800);

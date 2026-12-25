@@ -216,6 +216,9 @@ impl App {
     }
 
     pub async fn process_event(self: Arc<App>, mut event: InboundEvent) -> EventResult {
+        if let Some(record) = crate::eventlog::inbound_record(&event) {
+            self.events.record(record);
+        }
         let mut flow = FlowBuilder::new(&event);
         let result = self.clone().process_event_inner(&mut event, &mut flow).await;
         match result.action {

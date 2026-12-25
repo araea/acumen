@@ -25,6 +25,7 @@
     settingsTab: 'general', settings: null, settingsForm: null, settingsInitial: '', settingsError: '', settingsBackup: null, scopeQuick: 'all', dirIndex: {}, dirAt: 0, dirLoading: false,
     backups: null, backupsError: '', backupDetail: null, backupDetailError: '', backupsBusy: false,
     logsData: null, logsError: '', logQuery: '', logLevel: '', logFile: '', logFollow: true, logsBusy: false,
+    logsMode: 'system', eventsData: null, eventsError: '', eventsBusy: false, eventsFilter: 'all', eventsQuery: '', eventsGroup: '', eventsPlatform: '', eventsFollow: true, eventStream: null, eventStreamOn: false, eventRenderLimit: 200, eventFlushTimer: null,
     auditData: null, auditError: '', auditQuery: '', auditBusy: false,
     migrateData: null, migrateVerify: null, migrateError: '', migrateBusy: false,
     sectionFilter: 'all', quickFilter: 'all', sorts: { installed: 'default', available: 'default', config: 'default' }, fieldErrors: {},
@@ -2444,21 +2445,401 @@
       if (store.tab === 'logs') render(true);
     } finally { store.logsBusy = false; if (!silent) setBusy(-1); }
   }
-  function renderLogs() {
-    if (!store.logsData) return '<div class="page logs-page"><div class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">实时日志</h1><p class="page-sub">' + (store.logsError ? esc(store.logsError) : '正在读取日志…') + '</p></div><button class="mini-btn" data-action="logs-refresh">读取日志</button></div><div class="card"><div class="skeleton"></div></div></div>';
+  function closeLogStream() {
+    if (store.logStream) { try { store.logStream.close(); } catch {} store.logStream = null; }
+    const was = store.logStreamOn; store.logStreamOn = false;
+    if (was) { const el = $('#log-stream-state'); if (el) el.textContent = '轮询回退'; }
+  }
+  function closeEventStream() {
+    if (store.eventStream) { try { store.eventStream.close(); } catch {} store.eventStream = null; }
+    const was = store.eventStreamOn; store.eventStreamOn = false;
+    if (was) { const el = $('#event-stream-state'); if (el) el.textContent = '轮询回退'; }
+  }
+  const EVENT_PLAT = { red: 'QQ', qq: 'QQ', wechat: '微信', wx: '微信' };
+  const eventPlatformLabel = (p) => EVENT_PLAT[String(p || '').toLowerCase()] || (String(p || '') || '其他');
+  function eventsList() { return (store.eventsData && store.eventsData.events) || []; }
+  function eventCategory(e) {
+    const k = (e && e.kind) || 'event';
+    if (k === 'message') return 'chat';
+    if (k === 'outbound') return 'outbound';
+    return 'event';
+  }
+  function eventCounts() {
+    const out = { all: 0, chat: 0, event: 0, outbound: 0 };
+    for (const e of eventsList()) { out.all += 1; const c = eventCategory(e); out[c] = (out[c] || 0) + 1; }
+    return out;
+  }
+  function eventPlatformMatch(e, wanted) {
+    if (!wanted) return true;
+    const p = String(e.platform || '').toLowerCase();
+    const list = wanted === 'qq' ? ['qq', 'red'] : wanted === 'wechat' ? ['wechat', 'wx'] : [wanted];
+    return list.includes(p);
+  }
+  function filteredEvents() {
+    const q = store.eventsQuery.trim().toLowerCase();
+    const words = q ? q.split(/\s+/).filter(Boolean) : [];
+    const filter = store.eventsFilter || 'all';
+    const group = store.eventsGroup || '';
+    const platform = store.eventsPlatform || '';
+    return eventsList().filter((e) => {
+      if (filter !== 'all' && eventCategory(e) !== filter) return false;
+      if (group && String(e.group_id || '') !== group && String(e.channel_id || '') !== group) return false;
+      if (!eventPlatformMatch(e, platform)) return false;
+      if (!words.length) return true;
+      const meta = e.meta ? JSON.stringify(e.meta) : '';
+      const hay = [e.text, e.group_name, e.group_id, e.channel_id, e.user_name, e.user_id, e.operator_name, e.operator_id, e.target_name, e.target_id, e.title, e.feature, e.topic, e.platform, meta].join(' ').toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }
+  function eventGroupOptions(list) {
+    const map = new Map();
+    for (const e of list) {
+      const gid = String(e.group_id || '');
+      const cid = String(e.channel_id || '');
+      const key = gid || cid;
+      if (!key) continue;
+      let cur = map.get(key);
+      if (!cur) {
+        cur = { key, name: gid ? (e.group_name || ('群 ' + gid)) : ('私聊 · ' + cid.replace(/^private:/, '')), named: !!e.group_name, count: 0 };
+        map.set(key, cur);
+      } else if (gid && e.group_name && !cur.named) {
+        cur.name = e.group_name; cur.named = true;
+      }
+      cur.count += 1;
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh'));
+  }
+  function eventConversationLabel(e) {
+    const gid = String(e.group_id || '');
+    if (gid) return e.group_name || ('群 ' + gid);
+    const cid = String(e.channel_id || '');
+    if (cid) return '私聊 · ' + cid.replace(/^private:/, '');
+    return '未知会话';
+  }
+  function eventTime(ms) {
+    const n = Number(ms || 0);
+    if (!n) return '—';
+    const d = new Date(n);
+    if (Number.isNaN(d.getTime())) return '—';
+    const now = new Date();
+    const time = p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    return sameDay ? time : (p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + ' ' + time);
+  }
+  function humanDuration(ms) {
+    const n = Number(ms || 0);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    const sec = ms >= 1000 ? Math.round(n / 1000) : Math.round(n);
+    if (sec < 60) return sec + ' 秒';
+    if (sec < 3600) return (sec < 600 ? Math.round(sec / 60) : Math.floor(sec / 60)) + ' 分钟';
+    if (sec < 86400) { const h = sec / 3600; return (Math.abs(h - Math.round(h)) < 0.05 ? Math.round(h) : h.toFixed(1)) + ' 小时'; }
+    return (Math.round(sec / 86400 * 10) / 10) + ' 天';
+  }
+  function eventSegmentsHtml(e) {
+    const segs = Array.isArray(e.segments) ? e.segments : [];
+    const labels = {
+      image: ['图片', 'image'], face: ['表情', 'face'], video: ['视频', 'play'], audio: ['语音', 'note'],
+      file: ['文件', 'archive'], forward: ['合并转发', 'swap'], at: ['@提及', 'user'], quote: ['引用', 'history'],
+      reply: ['回复', 'history'], card: ['卡片', 'grid'], json: ['卡片', 'grid'], link: ['链接', 'arrow'],
+      markdown: ['Markdown', 'book'], button: ['按钮', 'grid'],
+    };
+    const counts = new Map();
+    for (const raw of segs) {
+      const k = String(raw || '');
+      if (!k || k === 'text') continue;
+      const item = labels[k] || [k, 'grid'];
+      const cur = counts.get(k) || { label: item[0], icon: item[1], n: 0 };
+      cur.n += 1;
+      counts.set(k, cur);
+    }
+    if (!counts.size) return '';
+    return Array.from(counts.values()).map((c) => '<span class="event-seg"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-' + c.icon + '"/></svg>' + esc(c.label) + (c.n > 1 ? ' ×' + c.n : '') + '</span>').join('');
+  }
+  function eventSegmentsText(e) {
+    const segs = Array.isArray(e.segments) ? e.segments : [];
+    const labels = { image: '图片', face: '表情', video: '视频', audio: '语音', file: '文件', forward: '合并转发', at: '@提及', quote: '引用' };
+    const out = [];
+    for (const s of segs) { const k = String(s || ''); if (k && k !== 'text') out.push(labels[k] || k); }
+    return out.length ? '[' + out.join(' / ') + ']' : '';
+  }
+  function eventInfo(e) {
+    const topic = String(e.topic || '');
+    const kind = String(e.kind || 'event');
+    const meta = e.meta || {};
+    const sub = String(meta.sub_type || '').toLowerCase();
+    const userName = e.user_name || e.user_id || '成员';
+    const targetName = e.target_name || (e.target_id && e.target_id !== e.user_id ? e.target_id : '') || userName;
+    const targetId = e.target_id || '';
+    const operator = e.operator_name || e.operator_id || '管理员';
+    const hasOp = !!(e.operator_id && e.operator_id !== (e.target_id || e.user_id));
+    const title = e.title || '';
+    const duration = humanDuration(meta.duration_ms);
+    const memberNote = targetId && targetName !== targetId ? '成员 ' + targetId : '';
+    if (kind === 'message') return { badge: '消息', tone: 'chat', icon: 'chat' };
+    if (kind === 'outbound') return { badge: '发出', tone: 'system', icon: 'send' };
+    if (topic === 'message.recalled') return { badge: '撤回', tone: 'media', icon: 'history', title: userName + ' 撤回了一条消息', quote: e.text || '' };
+    if (topic === 'notice.group_increase') return { badge: '入群', tone: 'chat', icon: 'user-plus', title: (hasOp ? operator + ' 邀请 ' + targetName : targetName) + ' 加入了群聊', note: memberNote };
+    if (topic === 'notice.group_decrease') return { badge: hasOp ? '移出' : '退群', tone: 'group', icon: 'user-minus', title: hasOp ? operator + ' 将 ' + targetName + ' 移出了群聊' : targetName + ' 退出了群聊', note: memberNote };
+    if (topic === 'notice.group_ban') {
+      if (meta.lift_ban || Number(meta.duration_ms) === 0) return { badge: '解除禁言', tone: 'chat', icon: 'shield', title: (hasOp ? operator + ' ' : '') + '解除了 ' + targetName + ' 的禁言', note: memberNote };
+      return { badge: '禁言', tone: 'feed', icon: 'shield', title: (hasOp ? operator + ' ' : '') + '将 ' + targetName + (duration ? ' 禁言 ' + duration : ' 的禁言状态变更'), note: memberNote };
+    }
+    if (topic === 'notice.group_added') return { badge: '群变更', tone: 'group', icon: 'plug', title: '机器人加入了群聊' + (e.group_name ? '「' + e.group_name + '」' : '') };
+    if (topic === 'notice.group_removed') return { badge: '群变更', tone: 'group', icon: 'plug', title: '机器人退出了群聊' + (e.group_name ? '「' + e.group_name + '」' : '') };
+    if (topic === 'notice.friend_added') return { badge: '好友', tone: 'chat', icon: 'user-plus', title: targetName + ' 添加了机器人好友', note: memberNote };
+    if (topic === 'notice.friend_removed') return { badge: '好友', tone: 'group', icon: 'user-minus', title: targetName + ' 删除了机器人好友', note: memberNote };
+    if (topic === 'request.group') return { badge: '入群申请', tone: 'feed', icon: 'bell', title: targetName + ' 申请加入群聊', quote: e.text || meta.reason || '', note: memberNote };
+    if (topic === 'request.friend') return { badge: '好友申请', tone: 'feed', icon: 'bell', title: targetName + ' 请求添加好友', quote: e.text || meta.reason || '', note: memberNote };
+    if (topic === 'action.kick') return { badge: '移出成员', tone: 'group', icon: 'user-minus', title: '机器人将 ' + targetName + ' 移出群聊' + (meta.permanent ? '（永久）' : ''), note: memberNote };
+    if (topic === 'action.mute') return { badge: '禁言', tone: 'feed', icon: 'shield', title: '机器人将 ' + targetName + (duration ? ' 禁言 ' + duration : ' 禁言'), note: memberNote };
+    if (topic === 'action.title') return { badge: '头衔', tone: 'group', icon: 'pin', title: '机器人将 ' + targetName + ' 的群头衔设为「' + title + '」', note: memberNote };
+    if (topic === 'action.title_clear') return { badge: '头衔', tone: 'group', icon: 'pin', title: '机器人清除了 ' + targetName + ' 的群头衔', note: memberNote };
+    if (topic === 'action.recall') return { badge: '撤回', tone: 'media', icon: 'history', title: '机器人撤回了一条消息', note: meta.message_id ? '消息 ' + String(meta.message_id) : '' };
+    if (topic === 'action.member_approve') return { badge: '审批', tone: 'chat', icon: 'check', title: '机器人通过了 ' + targetName + ' 的入群申请', note: memberNote };
+    if (topic === 'action.member_reject') return { badge: '审批', tone: 'group', icon: 'close', title: '机器人拒绝了 ' + targetName + ' 的入群申请', note: memberNote };
+    if (topic === 'action.group_quit') return { badge: '退群', tone: 'group', icon: 'user-minus', title: '机器人退出了群聊' };
+    if (meta.event_type === 'guild-member-updated' || topic === 'event.guild.member.updated') {
+      if (sub.includes('title') || title) return { badge: '头衔', tone: 'group', icon: 'pin', title: '群头衔更新 · ' + targetName + (title ? '：' + title : ''), note: meta.sub_type ? '类型 ' + meta.sub_type : '' };
+      return { badge: '成员更新', tone: 'system', icon: 'user', title: '群成员资料更新 · ' + targetName, note: meta.sub_type ? '类型 ' + meta.sub_type : '' };
+    }
+    if (meta.event_type === 'message-updated' || topic === 'event.message.updated') return { badge: '编辑', tone: 'system', icon: 'note', title: userName + ' 编辑了一条消息', quote: e.text || '' };
+    if (kind === 'notice') return { badge: '事件', tone: 'group', icon: 'pulse', title: (targetName !== '成员' ? targetName + ' · ' : '') + (topic.replace(/^notice\./, '') || '群通知'), note: meta.sub_type ? '类型 ' + meta.sub_type : '' };
+    if (kind === 'request') return { badge: '请求', tone: 'feed', icon: 'bell', title: (targetName !== '成员' ? targetName + ' · ' : '') + (topic.replace(/^request\./, '') || '请求'), quote: e.text || meta.reason || '' };
+    return { badge: '事件', tone: 'ai', icon: 'pulse', title: (targetName !== '成员' ? targetName + ' · ' : '') + (topic || '事件') + (sub ? '（' + sub + '）' : ''), quote: e.text || '', note: title ? '内容：' + title : '' };
+  }
+  function eventRowHtml(e) {
+    const kind = String(e.kind || 'event');
+    const info = eventInfo(e);
+    const platform = eventPlatformLabel(e.platform);
+    const conv = eventConversationLabel(e);
+    const time = eventTime(e.ts);
+    const isMessage = kind === 'message' || kind === 'outbound';
+    const segs = eventSegmentsHtml(e);
+    const head = '<div class="event-line"><span class="event-badge tone-' + info.tone + '">' + esc(info.badge) + '</span>' +
+      '<span class="event-conv">' + esc(conv) + '</span>' +
+      (platform ? '<span class="event-plat">' + esc(platform) + '</span>' : '') +
+      (e.feature ? '<span class="event-feature">' + esc(e.feature) + '</span>' : '') +
+      '<time class="event-time">' + esc(time) + '</time></div>';
+    let body;
+    if (isMessage) {
+      const outbound = kind === 'outbound';
+      const sender = outbound ? ((e.feature ? e.feature + ' 发出' : '机器人发出')) : (e.user_name || e.user_id || '未知成员');
+      const showId = !outbound && e.user_name && e.user_id && e.user_name !== e.user_id;
+      const mid = e.message_id ? String(e.message_id) : '';
+      const who = '<div class="event-who"><b>' + esc(sender) + '</b>' + (showId ? '<span class="event-id">' + esc(e.user_id) + '</span>' : '') + (mid ? '<span class="event-msgid" title="消息 ID ' + esc(mid) + '">#' + esc(mid.slice(-8)) + '</span>' : '') + '</div>';
+      const text = e.text ? '<div class="event-text">' + esc(e.text) + '</div>' : '';
+      const empty = !e.text && !segs ? '<div class="event-text muted">（无文本内容）</div>' : '';
+      body = who + text + (segs ? '<div class="event-media">' + segs + '</div>' : '') + empty;
+    } else {
+      const quote = info.quote || '';
+      const quoteHtml = quote && quote !== info.title ? '<div class="event-quote">' + esc(quote) + '</div>' : '';
+      const noteHtml = info.note ? '<div class="event-note">' + esc(info.note) + '</div>' : '';
+      body = '<div class="event-text event-sentence">' + esc(info.title || '') + '</div>' + quoteHtml + noteHtml;
+    }
+    return '<article class="event-row kind-' + esc(kind) + ' etone-' + esc(info.tone) + '" data-event-id="' + esc(String(e.id || '')) + '">' +
+      '<span class="event-glyph" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-' + esc(info.icon) + '"/></svg></span>' +
+      '<div class="event-main">' + head + body + '</div></article>';
+  }
+  function eventFeedHtml(rows, slice, limit) {
+    if (!store.eventsData && store.eventsBusy) return '<div class="event-loading"><span class="spinner subtle"></span><span>正在读取消息与事件…</span></div>';
+    if (store.eventsError && !eventsList().length) return '<div class="event-empty"><b>读取消息与事件失败</b><span>' + esc(store.eventsError) + '</span></div>';
+    if (!eventsList().length) return '<div class="event-empty"><span class="event-empty-glyph" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg></span><b>还没有消息或群事件</b><span>群里收发消息、成员进群退群、禁言、撤回或机器人改头衔后，会按时间出现在这里；系统日志保持独立，不会被消息刷屏。</span></div>';
+    if (!rows.length) return '<div class="event-empty"><b>没有匹配的消息与事件</b><span>换个关键词，或把类型、会话与平台筛选调回全部。</span></div>';
+    const more = rows.length > slice.length ? '<button type="button" class="event-more" data-action="events-more">显示更早的 ' + Math.min(200, rows.length - slice.length) + ' 条<small>共 ' + rows.length + ' 条匹配</small></button>' : '';
+    return more + slice.map(eventRowHtml).join('');
+  }
+  function eventCopyText() {
+    return filteredEvents().map((e) => {
+      const info = eventInfo(e);
+      const time = eventTime(e.ts);
+      const plat = eventPlatformLabel(e.platform);
+      const conv = eventConversationLabel(e);
+      const head = '[' + time + ']' + (plat ? ' [' + plat + ']' : '') + ' [' + conv + '] [' + info.badge + ']';
+      if (e.kind === 'message' || e.kind === 'outbound') return head + ' ' + (e.kind === 'outbound' ? (e.feature || '机器人') : (e.user_name || e.user_id || '未知成员')) + '：' + (e.text || eventSegmentsText(e));
+      const extra = [info.title, info.quote, info.note].filter(Boolean).join(' · ');
+      return head + ' ' + extra;
+    }).join('\n');
+  }
+  function syncEventGroupOptions() {
+    const sel = $('#event-group');
+    if (!sel) return;
+    const opts = eventGroupOptions(eventsList());
+    const sig = opts.map((o) => o.key + ':' + o.name).join('|');
+    if (sel.dataset.sig === sig) return;
+    const val = store.eventsGroup || '';
+    sel.innerHTML = '<option value="">全部会话</option>' + opts.slice(0, 80).map((o) => '<option value="' + esc(o.key) + '"' + (o.key === val ? ' selected' : '') + '>' + esc(o.name + ' · ' + o.count + ' 条') + '</option>').join('');
+    if (val && !opts.some((o) => o.key === val)) { store.eventsGroup = ''; sel.value = ''; }
+    sel.dataset.sig = sig;
+  }
+  function updateEventView(opts = {}) {
+    const box = $('#event-entries'); if (!box) return;
+    syncEventGroupOptions();
+    const rows = filteredEvents();
+    const limit = Math.max(50, Math.min(1200, Number(store.eventRenderLimit) || 200));
+    const slice = rows.slice(-limit);
+    const wasStick = store.eventsFollow && (box.scrollHeight - box.scrollTop - box.clientHeight < 56);
+    const oldTop = box.scrollTop;
+    box.dataset.filterKey = [store.eventsFilter, store.eventsQuery, store.eventsGroup, store.eventsPlatform].join('\u0001');
+    box.dataset.total = String(rows.length);
+    box.dataset.count = String(slice.length);
+    box.innerHTML = eventFeedHtml(rows, slice, limit);
+    if (store.eventsFollow || opts.forceBottom) box.scrollTop = box.scrollHeight;
+    else if (!opts.reset) box.scrollTop = oldTop;
+    const totalAll = eventsList().length;
+    const meta = $('#event-count');
+    if (meta) setText(meta, rows.length === totalAll ? ('显示 ' + slice.length + ' / ' + totalAll + ' 条') : ('筛选 ' + rows.length + ' / ' + totalAll + ' 条 · 显示 ' + slice.length + ' 条'));
+    const counts = eventCounts();
+    document.querySelectorAll('[data-event-count]').forEach((el) => { const k = el.dataset.eventCount; setText(el, String(counts[k] || 0)); });
+    const state = $('#event-stream-state');
+    if (state) setText(state, store.eventStreamOn ? '实时推送中' : '轮询回退');
+  }
+  async function loadEvents(silent = false) {
+    if (store.eventsBusy) return;
+    store.eventsBusy = true;
+    if (!silent) setBusy(1);
+    try {
+      const after = silent && store.eventsData && eventsList().length ? Number(store.eventsData.latest_id || 0) : 0;
+      const data = after
+        ? await api('/api/events?after_id=' + encodeURIComponent(String(after)) + '&limit=500')
+        : await api('/api/events?limit=1500');
+      if (after) {
+        const incoming = Array.isArray(data.events) ? data.events : [];
+        if (incoming.length) {
+          const byId = new Map();
+          for (const e of eventsList()) byId.set(e.id, e);
+          for (const e of incoming) byId.set(e.id, e);
+          const merged = Array.from(byId.values()).sort((a, b) => Number(a.id || 0) - Number(b.id || 0)).slice(-5000);
+          store.eventsData = Object.assign({}, store.eventsData, data, { events: merged, total: merged.length });
+        }
+      } else {
+        store.eventsData = data;
+      }
+      store.eventsError = ''; store.dataRev += 1;
+      if (store.tab === 'logs' && store.logsMode === 'events') {
+        if (silent && $('#event-entries')) updateEventView();
+        else render(true);
+      }
+    } catch (e) {
+      store.eventsError = e.message || String(e);
+      if (store.tab === 'logs' && store.logsMode === 'events') render(true);
+    } finally { store.eventsBusy = false; if (!silent) setBusy(-1); }
+  }
+  function appendEvents(list) {
+    if (!Array.isArray(list) || !list.length) return;
+    if (!store.eventsData) store.eventsData = { ok: true, events: [], counts: {}, latest_id: 0, total: 0 };
+    const current = eventsList();
+    const seen = new Set(current.map((e) => e.id));
+    let changed = false;
+    for (const e of list) {
+      if (!e || e.id === undefined || seen.has(e.id)) continue;
+      current.push(e); seen.add(e.id); changed = true;
+    }
+    if (!changed) return;
+    current.sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
+    if (current.length > 5000) current.splice(0, current.length - 5000);
+    store.eventsData.events = current;
+    store.eventsData.total = current.length;
+    store.eventsData.latest_id = Number(current[current.length - 1].id || 0);
+    if (store.tab === 'logs' && store.logsMode === 'events' && $('#event-entries')) proScheduleEventFlush();
+  }
+  function openEventStream() {
+    if (!store.eventsFollow || typeof EventSource === 'undefined' || store.eventStream) return;
+    const after = store.eventsData ? Number(store.eventsData.latest_id || 0) : 0;
+    const qs = [];
+    if (token) qs.push('t=' + encodeURIComponent(token));
+    if (after) qs.push('after_id=' + encodeURIComponent(String(after)));
+    const es = new EventSource('/api/events/stream' + (qs.length ? '?' + qs.join('&') : ''));
+    store.eventStream = es;
+    es.addEventListener('ready', () => {
+      store.eventStreamOn = true;
+      const el = $('#event-stream-state'); if (el) setText(el, '实时推送中');
+      if (after) loadEvents(true).catch(() => {});
+    });
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data || '{}');
+        const list = Array.isArray(msg.events) ? msg.events : (msg.event ? [msg.event] : []);
+        appendEvents(list);
+      } catch {}
+    };
+    es.onerror = () => {
+      store.eventStreamOn = false;
+      const el = $('#event-stream-state'); if (el) setText(el, '连接中断，重连中');
+    };
+  }
+  function proScheduleEventFlush() {
+    if (store.eventFlushTimer) return;
+    store.eventFlushTimer = setTimeout(() => {
+      store.eventFlushTimer = null;
+      if (store.tab === 'logs' && store.logsMode === 'events' && !store.sheet && $('#event-entries') && store.eventsFollow) updateEventView();
+    }, 320);
+  }
+  async function switchLogsMode(mode) {
+    if (mode !== 'events' && mode !== 'system') return;
+    if (store.logsMode === mode) return;
+    if (store.logsMode === 'events') closeEventStream(); else closeLogStream();
+    store.logsMode = mode;
+    if (mode === 'events' && !store.eventsData) await loadEvents(false);
+    else render(true);
+    if (store.logsMode !== mode) return;
+    if (store.tab === 'logs') {
+      if (mode === 'events') { if (store.eventsFollow) openEventStream(); updateEventView({ reset: true }); }
+      else if (store.logFollow) openLogStream();
+    }
+  }
+  function ensureLogStream() {
+    if (store.tab !== 'logs') return;
+    if (store.logsMode === 'events') { if (store.eventsFollow) openEventStream(); }
+    else if (store.logFollow) openLogStream();
+  }
+  function renderSystemLogsPane() {
+    if (!store.logsData) return '<section class="log-pane system-pane" role="tabpanel" aria-label="系统日志"><div class="card"><div class="skeleton"></div></div></section>';
     const files = store.logsData.files || [];
     const activeLevel = store.logLevel || '';
     const levels = [['', '全部'], ['info', '信息'], ['warn', '警告'], ['error', '错误'], ['debug', '调试']];
-    return '<div class="page logs-page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">实时日志</h1><p class="page-sub">合并所有插件与宿主日志并按时间排序，已脱敏；可搜索、筛选级别与来源，支持复制和导出。</p></div><div class="page-actions"><button class="mini-btn" data-action="logs-refresh">刷新</button><button class="mini-btn" data-action="logs-copy">复制</button><button class="mini-btn" data-action="logs-export">导出</button></div></header>' +
-      '<div class="card">' +
+    return '<section class="log-pane system-pane" role="tabpanel" aria-label="系统日志"><div class="card">' +
       '<div class="log-toolbar"><input class="input" id="log-query" data-log="query" type="search" placeholder="搜索日志内容或来源" aria-label="搜索日志" value="' + esc(store.logQuery) + '" autocomplete="off">' +
       '<select class="input" id="log-level" data-log="level" aria-label="日志级别">' + levels.map(([v, l]) => '<option value="' + v + '" ' + (activeLevel === v || (v === '' && activeLevel === 'all') ? 'selected' : '') + '>' + l + '</option>').join('') + '</select>' +
       '<select class="input" id="log-file" data-log="file" aria-label="日志来源"><option value="">全部来源</option>' + files.map((f) => '<option value="' + esc(f.name) + '" ' + (store.logFile === f.name ? 'selected' : '') + '>' + esc(f.name.replace(/^plugin-/, '').replace(/\.log$/, '')) + '</option>').join('') + '</select>' +
       '</div>' +
       (store.logsError ? '<div class="notice err">' + esc(store.logsError) + '</div>' : '') +
       '<div class="log-meta"><span id="log-count">' + filteredLogs().length + ' / ' + ((store.logsData.entries || []).length) + ' 条</span><label class="log-follow-toggle"><span>跟随最新</span><span class="switch"><input type="checkbox" id="log-follow" data-log="follow" ' + (store.logFollow ? 'checked' : '') + ' aria-label="跟随最新日志"><span class="track"></span><span class="thumb"></span></span></label></div>' +
-      '<div class="log-meta"><span>共 ' + files.length + ' 个日志文件 · 最近 ' + (store.logsData.returned || 0) + ' 行 · <span id="log-stream-state">' + (store.logStreamOn ? '实时推送中' : '轮询回退') + '</span></span></div>' +
-      '<div class="log-view" id="log-entries" tabindex="0" aria-label="运行日志列表">' + logEntriesHtml() + '</div></div></div>';
+      '<div class="log-meta"><span>共 ' + files.length + ' 个日志文件 · 最近 ' + (store.logsData.returned || 0) + ' 行 · <span id="log-stream-state">' + (store.logStreamOn ? '实时推送中' : '轮询回退') + '</span></span><span>按时间合并 · 已脱敏</span></div>' +
+      '<div class="log-view" id="log-entries" tabindex="0" aria-label="运行日志列表">' + logEntriesHtml() + '</div></div></section>';
+  }
+  function renderEventsPane() {
+    const all = eventsList();
+    const counts = eventCounts();
+    const filter = store.eventsFilter || 'all';
+    const platform = store.eventsPlatform || '';
+    const chip = (id, label, icon) => '<button type="button" class="event-chip' + (filter === id ? ' active' : '') + '" data-action="event-filter" data-filter="' + id + '" aria-pressed="' + (filter === id) + '">' +
+      (icon ? '<svg class="ico ico-sm" aria-hidden="true"><use href="#i-' + icon + '"/></svg>' : '') + '<span>' + esc(label) + '</span><b data-event-count="' + id + '">' + (counts[id] || 0) + '</b></button>';
+    const groupOpts = eventGroupOptions(all);
+    const groupVal = store.eventsGroup || '';
+    const groupSelect = '<select class="input" id="event-group" aria-label="筛选会话" data-sig="' + esc(groupOpts.map((o) => o.key + ':' + o.name).join('|')) + '"><option value="">全部会话</option>' + groupOpts.slice(0, 80).map((o) => '<option value="' + esc(o.key) + '"' + (o.key === groupVal ? ' selected' : '') + '>' + esc(o.name + ' · ' + o.count + ' 条') + '</option>').join('') + '</select>';
+    const platSelect = '<select class="input" id="event-platform" aria-label="筛选平台"><option value="">全部平台</option><option value="qq"' + (platform === 'qq' ? ' selected' : '') + '>QQ</option><option value="wechat"' + (platform === 'wechat' ? ' selected' : '') + '>微信</option></select>';
+    return '<section class="log-pane event-pane" role="tabpanel" aria-label="消息与事件"><div class="card event-panel">' +
+      '<div class="event-tools"><label class="event-search"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input class="input" id="event-query" type="search" placeholder="搜索群名、成员、消息或插件" aria-label="搜索消息与事件" value="' + esc(store.eventsQuery) + '" autocomplete="off"></label>' + groupSelect + platSelect + '</div>' +
+      '<div class="event-chips" role="group" aria-label="事件类型">' + chip('all', '全部', '') + chip('chat', '消息', 'chat') + chip('event', '事件', 'pulse') + chip('outbound', '发出', 'send') + '</div>' +
+      (store.eventsError ? '<div class="notice err">' + esc(store.eventsError) + '</div>' : '') +
+      '<div class="log-meta"><span class="event-meta-left"><span id="event-count">—</span><span id="event-stream-state" class="event-stream-pill">' + (store.eventStreamOn ? '实时推送中' : '轮询回退') + '</span></span><label class="log-follow-toggle"><span>跟随最新</span><span class="switch"><input type="checkbox" id="event-follow" data-log="follow" ' + (store.eventsFollow ? 'checked' : '') + ' aria-label="跟随最新消息与事件"><span class="track"></span><span class="thumb"></span></span></label></div>' +
+      '<div class="event-view" id="event-entries" tabindex="0" aria-label="消息与事件列表">' + eventFeedHtml(filteredEvents(), filteredEvents().slice(-Math.min(1200, store.eventRenderLimit || 200)), store.eventRenderLimit || 200) + '</div>' +
+      '</div></section>';
+  }
+  function renderLogs() {
+    const mode = store.logsMode || 'system';
+    const eventsMode = mode === 'events';
+    const seg = '<div class="log-seg" role="tablist" aria-label="日志类型">' +
+      '<button type="button" role="tab" class="log-seg-btn' + (eventsMode ? ' active' : '') + '" data-action="logs-mode" data-mode="events" aria-selected="' + eventsMode + '"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg><span>消息与事件</span><i class="log-seg-mark">消息</i></button>' +
+      '<button type="button" role="tab" class="log-seg-btn' + (!eventsMode ? ' active' : '') + '" data-action="logs-mode" data-mode="system" aria-selected="' + (!eventsMode) + '"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg><span>系统日志</span><i class="log-seg-mark">排障</i></button>' +
+      '</div>';
+    const actions = '<div class="page-actions"><button class="mini-btn" data-action="logs-refresh" aria-label="刷新当前列表">刷新</button><button class="mini-btn" data-action="logs-copy" aria-label="复制当前筛选结果">复制</button><button class="mini-btn" data-action="logs-export" aria-label="导出当前筛选结果">导出</button></div>';
+    const sub = eventsMode
+      ? '群聊消息、成员进群退群、禁言、撤回、头衔与机器人动作单独成轨，不再混进系统日志；内容已脱敏。'
+      : '合并宿主与插件运行日志，按时间排序并脱敏；可搜索、按级别与来源筛选，不会被聊天消息刷屏。';
+    const head = '<header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">实时日志</h1><p class="page-sub">' + sub + '</p></div>' + actions + '</header>';
+    const pane = eventsMode ? renderEventsPane() : renderSystemLogsPane();
+    return '<div class="page logs-page">' + head + seg + pane + '</div>';
   }
   function auditItemsHtml() {
     const items = (store.auditData && store.auditData.items) || [];
@@ -2517,12 +2898,6 @@
     return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">配置备份</h1><p class="page-sub">每次保存配置、设置与恢复前自动备份原 config.toml（保留最近 40 份）；可查看脱敏差异并一键恢复。</p></div><div class="page-actions"><button class="mini-btn primary" data-action="backup-create">立即备份</button><button class="mini-btn" data-action="backups-refresh">刷新</button></div></header><div class="card">' +
       (store.backupsError ? '<div class="notice err">' + esc(store.backupsError) + '</div>' : '') +
       (store.backups === null ? '<div class="empty-inline">正在读取备份…</div>' : (list.length ? '<div class="kv-list">' + list.map((b) => '<div class="backup-item"><div class="backup-meta"><b>' + esc(b.id) + '</b><span>' + esc(cnTime(b.created_at, true)) + ' · ' + esc(b.reason || '') + ' · ' + fmtSize(b.size) + '</span></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="backup-diff" data-id="' + esc(b.id) + '">查看差异</button><button class="mini-btn" data-action="backup-restore" data-id="' + esc(b.id) + '">恢复此备份</button></div></div>').join('') + '</div>' : '<div class="empty-inline">还没有配置备份；首次保存设置或手动备份后会出现在这里</div>')) + '</div>' + detailHtml + '</div>';
-  }
-
-  function closeLogStream() {
-    if (store.logStream) { try { store.logStream.close(); } catch {} store.logStream = null; }
-    const was = store.logStreamOn; store.logStreamOn = false;
-    if (was) { const el = $('#log-stream-state'); if (el) el.textContent = '轮询回退'; }
   }
 
   function stickerSrc(id, width) {
@@ -2854,7 +3229,7 @@
       const ps = (d.plugins || []).map((p) => [p.id, p.version, p.display_name, p.rank, p.section, (p.features || []).map((f) => [f.id, f.enabled, f.config_errors || []]), (p.panels || []).length, (p.config_schema || []).length]);
       return JSON.stringify(['config', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.config, ps]);
     }
-    if (tab === 'logs') return JSON.stringify(['logs', store.logsError, (store.logsData && store.logsData.files) || [], store.logsData ? ((store.logsData.entries || []).length + ':' + (store.logsData.returned || 0)) : 'loading']);
+    if (tab === 'logs') return JSON.stringify(['logs', store.logsMode, store.logsError, store.logsData ? ((store.logsData.entries || []).length + ':' + (store.logsData.returned || 0)) : 'loading', store.eventsError, store.eventsData ? ((eventsList().length) + ':' + (store.eventsData.latest_id || 0)) : 'loading', store.eventsFilter, store.eventsQuery, store.eventsGroup, store.eventsPlatform]);
     return JSON.stringify([tab, store.dataRev]);
   }
   function renderConnectionIssue() {
@@ -2944,7 +3319,7 @@
     if (tab === 'memory') return store.mem.groups !== null;
     if (tab === 'settings') return !!(store.settings && store.settingsForm);
     if (tab === 'appearance') return !!appearance.engine;
-    if (tab === 'logs') return !!store.logsData;
+    if (tab === 'logs') return store.logsMode === 'events' ? !!store.eventsData : !!store.logsData;
     if (tab === 'audit') return !!store.auditData;
     if (tab === 'migrate') return !!store.migrateData;
     if (tab === 'backups') return store.backups !== null;
@@ -2989,7 +3364,7 @@
       else if (tab === 'memory') await loadMemory(false);
       else if (tab === 'settings') await loadSettings(false);
       else if (tab === 'appearance') { try { await appearance.load(); } catch {} store.dataRev += 1; }
-      else if (tab === 'logs') await loadLogs();
+      else if (tab === 'logs') { if (store.logsMode === 'events') await loadEvents(); else await loadLogs(); }
       else if (tab === 'audit') await loadAudit();
       else if (tab === 'migrate') await loadMigrate(false);
       else if (tab === 'backups') await loadBackups();
@@ -3017,7 +3392,10 @@
     content.classList.remove('quiet');
     content.innerHTML = html;
     updateTopbarTitle();
-    if (store.tab === 'logs') { const box = $('#log-entries'); if (box) { box.dataset.filterKey = logFilterKey(); box.dataset.total = String(filteredLogs().length); box.dataset.count = String(Math.min(800, filteredLogs().length)); if (store.logFollow) box.scrollTop = box.scrollHeight; } }
+    if (store.tab === 'logs') {
+      if (store.logsMode === 'events') updateEventView({ reset: true, forceBottom: true });
+      else { const box = $('#log-entries'); if (box) { box.dataset.filterKey = logFilterKey(); box.dataset.total = String(filteredLogs().length); box.dataset.count = String(Math.min(800, filteredLogs().length)); if (store.logFollow) box.scrollTop = box.scrollHeight; } }
+    }
     store.lastSig = sig; store.lastTab = store.tab; store.renderCount += 1;
     updateNavActive();
     renderDrawerFoot();
@@ -3460,15 +3838,25 @@
         } catch (err) { toast('回退失败：' + (err.message || err), true); }
         finally { setBusy(-1); }
       }
-      else if (action === 'logs-refresh') { await loadLogs(false); }
+      else if (action === 'logs-mode') { await switchLogsMode(el.dataset.mode || 'system'); }
+      else if (action === 'logs-refresh') { if (store.logsMode === 'events') await loadEvents(false); else await loadLogs(false); }
+      else if (action === 'event-filter') { store.eventsFilter = el.dataset.filter || 'all'; store.eventRenderLimit = 200; document.querySelectorAll('.event-chip').forEach((b) => { const on = (b.dataset.filter || 'all') === store.eventsFilter; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }); updateEventView({ reset: true }); }
+      else if (action === 'events-more') { store.eventRenderLimit = Math.min(1200, (Number(store.eventRenderLimit) || 200) + 200); updateEventView({ reset: true }); }
       else if (action === 'logs-copy') {
-        const text = filteredLogs().map((e) => '[' + (e.level || 'info') + '] [' + (e.file || '') + '] ' + (e.text || '')).join('\n');
-        if (navigator.clipboard) { await navigator.clipboard.writeText(text); toast('已复制 ' + filteredLogs().length + ' 行日志'); } else toast('当前环境不支持剪贴板', true);
+        if (store.logsMode === 'events') {
+          const text = eventCopyText();
+          if (navigator.clipboard) { await navigator.clipboard.writeText(text); toast('已复制 ' + filteredEvents().length + ' 条消息与事件'); } else toast('当前环境不支持剪贴板', true);
+        } else {
+          const text = filteredLogs().map((e) => '[' + (e.level || 'info') + '] [' + (e.file || '') + '] ' + (e.text || '')).join('\n');
+          if (navigator.clipboard) { await navigator.clipboard.writeText(text); toast('已复制 ' + filteredLogs().length + ' 行日志'); } else toast('当前环境不支持剪贴板', true);
+        }
       } else if (action === 'logs-export') {
-        const text = filteredLogs().map((e) => '[' + (e.level || 'info') + '] [' + (e.file || '') + '] ' + (e.text || '')).join('\n');
+        const isEvents = store.logsMode === 'events';
+        const text = isEvents ? eventCopyText() : filteredLogs().map((e) => '[' + (e.level || 'info') + '] [' + (e.file || '') + '] ' + (e.text || '')).join('\n');
+        const count = isEvents ? filteredEvents().length : filteredLogs().length;
         const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }));
-        const a = document.createElement('a'); a.href = url; a.download = 'acumen-logs-' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt'; a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000); toast('已导出 ' + filteredLogs().length + ' 行日志');
+        const a = document.createElement('a'); a.href = url; a.download = (isEvents ? 'acumen-events-' : 'acumen-logs-') + new Date().toISOString().replace(/[:.]/g, '-') + '.txt'; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000); toast('已导出 ' + count + (isEvents ? ' 条消息与事件' : ' 行日志'));
       } else if (action === 'audit-refresh') { await loadAudit(false); }
       else if (action === 'migrate-refresh') { await loadMigrate(false); }
       else if (action === 'migrate-verify') { await loadMigrate(true); }
@@ -3877,6 +4265,9 @@
       if (next) { try { next.focus({ preventScroll: true }); } catch {} }
       return;
     }
+    if (e.target.id === 'event-follow') { store.eventsFollow = e.target.checked; if (store.eventsFollow) { loadEvents(true).catch(() => {}); openEventStream(); } else closeEventStream(); const es = $('#event-stream-state'); if (es) es.textContent = store.eventStreamOn ? '实时推送中' : '轮询回退'; return; }
+    if (e.target.id === 'event-group') { store.eventsGroup = e.target.value; store.eventRenderLimit = 200; updateEventView({ reset: true }); return; }
+    if (e.target.id === 'event-platform') { store.eventsPlatform = e.target.value; store.eventRenderLimit = 200; updateEventView({ reset: true }); return; }
     if (e.target.id === 'log-follow') { store.logFollow = e.target.checked; if (store.logFollow) { loadLogs(true).catch(() => {}); openLogStream(); } else closeLogStream(); return; }
     if (e.target.id === 'log-level') { store.logLevel = e.target.value; updateLogView(); return; }
     if (e.target.id === 'log-file') { store.logFile = e.target.value; updateLogView(); return; }
@@ -3909,6 +4300,7 @@
       if (again) { try { again.focus({ preventScroll: true }); again.setSelectionRange(pos, pos); } catch {} }
       return;
     }
+    if (e.target.id === 'event-query') { store.eventsQuery = e.target.value; store.eventRenderLimit = 200; updateEventView({ reset: true }); return; }
     if (e.target.id === 'log-query') { store.logQuery = e.target.value; updateLogView(); return; }
     if (e.target.id === 'audit-query') { store.auditQuery = e.target.value; updateAuditList(); const c = $('#audit-count'); if (c) { const items = (store.auditData && store.auditData.items) || []; const q = store.auditQuery.trim().toLowerCase(); c.textContent = q ? '筛选匹配 ' + items.filter((x) => ((x.actor || '') + ' ' + (x.action || '') + ' ' + (x.detail || '')).toLowerCase().includes(q)).length + ' 条' : items.length + ' 条记录'; } return; }
     const extraInput = e.target.closest('[data-extra]');
@@ -4125,7 +4517,10 @@
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     refresh(true).catch(() => {});
-    if (store.tab === 'logs' && store.logFollow && !store.logStreamOn && !store.sheet) loadLogs(true).catch(() => {});
+    if (store.tab === 'logs') {
+      if (store.logsMode === 'events') { if (store.eventsFollow && !store.eventStreamOn && !store.sheet) loadEvents(true).catch(() => {}); }
+      else if (store.logFollow && !store.logStreamOn && !store.sheet) loadLogs(true).catch(() => {});
+    }
   }, 4000);
 
   /* ==================== UI Pro：帮助速读中心与通用工具 ==================== */
@@ -7119,7 +7514,7 @@
     const hadRendered = !!store.lastSig && !!store.lastTab && store.booted;
     store.tab = tab;
     closeDrawer(false);
-    if (tab !== 'logs') closeLogStream();
+    if (tab !== 'logs') { closeLogStream(); closeEventStream(); }
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const tabDock = (t) => (({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings',
       updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' })[t] || t);
@@ -7169,12 +7564,12 @@
             preloadTabData(tab).then(() => {
               if (seq !== navSeq || store.tab !== tab || store.sheet) return;
               render(false, { navCommit: true });
-              if (tab === 'logs' && store.logFollow) openLogStream();
+              ensureLogStream();
             }).catch(() => {});
           }, reduceMotion ? 0 : 220);
         }
       }
-      if (tab === 'logs' && store.logFollow) openLogStream();
+      ensureLogStream();
     } else {
       if (!hadRendered) {
         if (tab === 'recovery') { store.tasksExpanded = false; store.failedDismissedOpen = false; store.unverifiedOpen = false; }
@@ -8532,7 +8927,9 @@
         return;
       }
       if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (!e.target || !e.target.closest || !e.target.closest('#content')) return;
+      const inContent = !!(e.target && e.target.closest && e.target.closest('#content'));
+      const homeSurface = store.tab === 'home' && !(e.target && e.target.closest && e.target.closest('.top-bar, .nav-dock, .sheet, .m3-dialog, .picker-modal, .photo-lightbox'));
+      if (!inContent && !homeSurface) return;
       if (tabSkip(e.target)) return;
       const idx = MAIN_TABS.indexOf(store.tab);
       if (idx < 0) return;
@@ -8553,10 +8950,18 @@
           drawer.classList.add('dragging'); dscrim.classList.add('dragging');
           showDrawerFromGesture();
         } else if (drag.kind === 'tab') {
-          const page = content.querySelector('.page'); if (page) page.classList.add('swiping');
-          drag.target = neighborTab(dx < 0 ? 1 : -1);
-          showPeek(drag.target, dx < 0 ? 'right' : 'left');
-          if (navigator.vibrate) { try { navigator.vibrate(4); } catch {} }
+          if (store.tab === 'home' && dx > 0) {
+            // 首页是主页面序列的起点：向右滑不再是“上一页”，而是自然拉出左侧导航抽屉。
+            drag.kind = 'drawer-open';
+            dragPeek.classList.remove('show');
+            drawer.classList.add('dragging'); dscrim.classList.add('dragging');
+            showDrawerFromGesture();
+          } else {
+            const page = content.querySelector('.page'); if (page) page.classList.add('swiping');
+            drag.target = neighborTab(dx < 0 ? 1 : -1);
+            showPeek(drag.target, dx < 0 ? 'right' : 'left');
+            if (navigator.vibrate) { try { navigator.vibrate(4); } catch {} }
+          }
         }
       }
       if (e.cancelable) e.preventDefault();

@@ -8,7 +8,7 @@
     {
       "name": "host.started",
       "ok": true,
-      "detail": "45139"
+      "detail": "40807"
     },
     {
       "name": "host.db_ready",
@@ -18,7 +18,7 @@
     {
       "name": "ui.redesign_e2e",
       "ok": true,
-      "detail": "{'count': 62, 'failed': [], 'tail': ''}"
+      "detail": "{'count': 64, 'failed': [], 'tail': ''}"
     },
     {
       "name": "state.auto_default_on",
@@ -28,7 +28,7 @@
     {
       "name": "state.remote_assets_checked",
       "ok": true,
-      "detail": "{'checked_at': 1798225918, 'console': None, 'core': None}"
+      "detail": "{'checked_at': 1798238059, 'console': None, 'core': None}"
     },
     {
       "name": "recovery.real_failed_banner_layout",

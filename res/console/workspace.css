@@ -19,7 +19,6 @@ body[data-boot=offline] :is(.top-bar,.nav-dock), body[data-boot=loading] .nav-do
 .conn-dot[data-state=offline] { background: #b97821; }
 .top-actions { align-items: center; gap: 6px; }
 .icon-btn { width: 48px; height: 48px; flex: none; }
-#btn-menu { margin-inline-end: -10px; }
 .command-guide, .work-link {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: none; color: var(--md-primary);
   border: 0; font-weight: 640; font-size: .875rem; padding: 0 8px; min-height: 48px; border-radius: 20px;

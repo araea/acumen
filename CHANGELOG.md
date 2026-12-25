@@ -1,3 +1,12 @@
+## 3.21.0
+
+**首页右滑抽屉与菜单方向统一、实时日志分轨「消息与事件 / 系统日志」、系统日志增量缓存 140×（宿主/控制台 3.21.0；28 个插件包、proto 3.7.0、sdk 3.8.0 与 TUF v34 不变）。**
+
+- **首页手势与导航方向**：顶栏菜单键从右上移到最左 leading 位（44×44，位于品牌左侧，`aria-label="打开导航菜单"`），与左侧抽屉方向一致；首页任意非交互区域从右往左滑（`right swipe`）直接跟手拉出导航抽屉，沿用距离 84px / 速度 0.45 阈值、遮罩渐变、焦点恢复与减少动效；其他页面保留左缘 24px 右滑开抽屉与主区左右滑切页；Alt+M 与 Esc 等价路径保持。真实 Chromium 64/64（新增菜单位置与首页右滑抽屉断言）。
+- **实时日志分轨**：日志页顶部 M3E 分段控件切换「消息与事件 / 系统日志」，默认系统日志不刷屏。宿主新增 `eventlog.rs`（入站消息/媒体段/群成员进出/移出/禁言/解除禁言/入群申请/好友/头衔/撤回 + 机器人发送与群管动作；`logs/events.jsonl` 追加持久化、8 MiB 轮转、内存 5000 条环形缓冲、广播 SSE，重启恢复）；`GET /api/events` 支持 `after_id/kind/q/platform/group`，`GET /api/events/stream` 支持断点续推与 Lagged 自动补快照。前端时间线以人话句子展示群事件，消息含发言人/ID/消息尾号/媒体段，支持搜索、会话/平台下拉、四分类计数 chip（全部/消息/事件/发出）、跟随最新开关、SSE 320ms 合批、默认最近 200 条 + 按需加载更早、复制/导出；群名/成员名自动记忆，后续机器人动作直接复用可读名称。内容沿用日志脱敏口径。
+- **系统日志性能**：新增 `logstore.rs` 增量缓存：按文件 inode/mtime/字节偏移只解析新增行（处理轮转、截断与同长度重写），80k 行上限，250ms 目录快照合并突发请求，按修订号 + 查询条件缓存序列化 JSON 字节；`/api/logs` 保持原 `entries/lines/files/total/returned` 契约。20 文件 × 4000 行（9.14 MB）基准冷读 875.06ms → 热读中位 6.24ms = **140.3×**（`docs/logs-events-results.json`）。
+- **验证与发布**：`cargo test --locked --offline --workspace` 全过；新增 `tests/logs_events.py` 29/29（29 项含 UI 14 项：API 鉴权/字段/筛选/SSE/脱敏/JSONL/重启恢复/缓存基准/真实 Chromium 日志分轨，390 浅色、360 深色与 1280 样张 `docs/screenshots/v321/`）；`scripts/ui_prod_check.mjs` 增补 `logs_split_tabs`/`events_timeline`；`scripts/run_suite.py --jobs 3` 40/40（见 `docs/test-suite-results.json`）。宿主/控制台 3.21.0，28 个插件包不变；生产 `~/dev/acumen3` 升级并备份、阿里云发布 console/3.21.0 + core/3.21.0（TUF v34 基线、35 文件）、GitHub Release v3.21.0 见 `docs/RELEASE.md`、`docs/release-3.21.0.json`、`docs/production-3.21.0.json`。
+
 ## 3.20.0
 
 **DeepSeek 官方图片搜索接入 OAI 智能体，宿主新增 48 MiB 请求 / 64 MiB 响应文件通道（宿主/控制台 3.20.0；oai 1.12.1；TUF v33→v34）。**

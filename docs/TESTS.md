@@ -1,4 +1,4 @@
-# 测试与验收（3.20.0）
+# 测试与验收（3.21.0）
 
 回归由 `scripts/run_suite.py` 并行调度：每个脚本独立临时目录与随机端口；改 Rust 后先 `cargo build --locked --workspace`。默认 `ACUMEN_SKIP_SHOTS=1`（不重拍截图），`ACUMEN_UI_SHOTS=1` 时重出控制台深浅截图。
 
@@ -9,6 +9,13 @@ python3 scripts/run_suite.py --jobs 3 # 36/36 全量回归（3.12.0 实测 400.3
 python3 tests/console_pro.py          # WebUI Pro 真实 Chromium 行为验收（69 项）
 ```
 
+
+## 3.21.0（首页右滑抽屉与日志分轨）
+
+- `cargo test --locked --offline --workspace`：全部通过（新增 `eventlog` 持久化/过滤单测与 `logstore` 增量读取单测）。
+- 新增 `tests/logs_events.py` 29/29（含真实 Chromium 14 项）：事件 API 鉴权与形状、消息元数据/媒体段、进群/退群/被移出/禁言/头衔/申请捕获、机器人头衔动作与发出消息、kind/q/group/platform/after_id 过滤、SSE 推送与断点增量、脱敏（`?t=`/密钥不入事件流）、`logs/events.jsonl` 落盘与重启恢复；日志缓存基准 20 文件 × 4000 行（9.14 MB）冷读 875.06ms → 热读 6.24ms = **140.3×**；UI 默认系统日志、切换事件时间线、四分类筛选、搜索保持焦点、按会话筛选、SSE 实时新消息、切回系统日志无消息混入、再切回缓存、360 深色无溢出、1280 桌面布局与零 JS 异常；样张 `docs/screenshots/v321/`。
+- `scripts/ui_redesign_e2e.mjs` 64/64（新增 `nav.menu_button_leading_left`、`gesture.home_swipe_right_opens_drawer`）；`scripts/ui_prod_check.mjs` + `tests/ui_prod_check.py` 增补 `logs_split_tabs`、`events_timeline`（夹具通过，只读边界与私有输出边界保持）；`tests/console.py` 与 `tests/redesign.py` 通过。
+- 全量 `scripts/run_suite.py --jobs 3` 40/40；证据 `docs/logs-events-results.json`、`docs/test-suite-results.json`。
 
 ## 3.20.0（DeepSeek 图片搜索与大文件通道）
 

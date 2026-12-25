@@ -225,6 +225,8 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/help", get(api_help))
         .route("/api/logs", get(api_logs))
         .route("/api/logs/stream", get(api_logs_stream))
+        .route("/api/events", get(api_events))
+        .route("/api/events/stream", get(api_events_stream))
         .route("/api/power", post(api_power))
         .route("/api/doctor", get(api_doctor))
         .route("/favicon.ico", get(favicon_asset))
@@ -1275,8 +1277,8 @@ async fn api_help(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query
     Ok(Json(json!({"ok": true, "prefixes": cfg.command_prefix, "titles": cfg.command_prefix, "features": sections, "command_count": command_count})))
 }
 
-async fn api_logs(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
-    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+async fn api_logs(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    if !authorized(&st, &headers, &q) { return unauthorized().into_response(); }
     let n = q.get("n").or_else(|| q.get("limit")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(300).clamp(1, 5000);
     let query = crate::configapi::LogsQuery {
         file: q.get("file").cloned(),
@@ -1284,7 +1286,13 @@ async fn api_logs(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query
         query: q.get("q").cloned().unwrap_or_default(),
         level: q.get("level").cloned().unwrap_or_default(),
     };
-    Ok(Json(crate::configapi::read_logs(&st.app, &query)))
+    let bytes = st.app.logs.query_bytes(&query);
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(bytes.as_ref().clone()))
+        .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "logs encode failed").into_response())
 }
 
 fn tail_new_logs(app: &App, offsets: &mut HashMap<String, u64>) -> Vec<Value> {
@@ -1353,6 +1361,67 @@ async fn api_logs_stream(State(st): State<Arc<ConsoleState>>, headers: HeaderMap
             }
         };
         Some((Ok::<Bytes, std::io::Error>(Bytes::from(chunk)), (app, offsets, false, tick + 1)))
+    });
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("x-accel-buffering", "no")
+        .body(Body::from_stream(stream))
+        .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "stream failed").into_response())
+}
+
+
+async fn api_events(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let limit = q.get("n").or_else(|| q.get("limit")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1000).clamp(1, 5000);
+    let after_id = q.get("after_id").and_then(|v| v.parse::<u64>().ok());
+    let query = crate::eventlog::EventsQuery {
+        limit,
+        after_id,
+        kind: q.get("kind").cloned().unwrap_or_default(),
+        q: q.get("q").cloned().unwrap_or_default(),
+        platform: q.get("platform").cloned().unwrap_or_default(),
+        group: q.get("group").cloned().unwrap_or_default(),
+    };
+    Ok(Json(st.app.events.query(&query)))
+}
+
+async fn api_events_stream(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    if !authorized(&st, &headers, &q) { return unauthorized().into_response(); }
+    let app = st.app.clone();
+    let rx = app.events.subscribe();
+    let cursor = q.get("after_id").and_then(|v| v.parse::<u64>().ok()).unwrap_or_else(|| app.events.latest_id());
+    let ready = format!("retry: 2000\n\nevent: ready\ndata: {}\n\n", json!({"ok": true, "latest_id": cursor}));
+    let state = (app, rx, cursor, Some(Bytes::from(ready)));
+    let stream = futures_util::stream::unfold(state, |(app, mut rx, mut cursor, first)| async move {
+        if let Some(ready) = first {
+            return Some((Ok::<Bytes, std::io::Error>(ready), (app, rx, cursor, None)));
+        }
+        let mut chunk: Option<String> = None;
+        loop {
+            if app.shutdown.load(std::sync::atomic::Ordering::Relaxed) { return None; }
+            match tokio::time::timeout(std::time::Duration::from_secs(15), rx.recv()).await {
+                Ok(Ok(event)) => {
+                    let id = event.get("id").and_then(Value::as_u64).unwrap_or(0);
+                    if id <= cursor { continue; }
+                    cursor = id;
+                    chunk = Some(format!("data: {}\n\n", json!({"events": [event]})));
+                    break;
+                }
+                Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {
+                    let snap = app.events.query(&crate::eventlog::EventsQuery { limit: 500, after_id: Some(cursor), kind: String::new(), q: String::new(), platform: String::new(), group: String::new() });
+                    let events = snap.get("events").cloned().unwrap_or_else(|| json!([]));
+                    if let Some(id) = events.as_array().and_then(|a| a.last()).and_then(|e| e.get("id")).and_then(Value::as_u64) { cursor = id; }
+                    chunk = Some(format!("data: {}\n\n", json!({"events": events})));
+                    break;
+                }
+                Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) => return None,
+                Err(_) => { chunk = Some(": keepalive\n\n".to_string()); break; }
+            }
+        }
+        let bytes = Bytes::from(chunk.unwrap_or_default());
+        Some((Ok::<Bytes, std::io::Error>(bytes), (app, rx, cursor, None)))
     });
     Response::builder()
         .status(StatusCode::OK)

@@ -1,0 +1,309 @@
+{
+  "results": [
+    {
+      "name": "events.auth_required",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "events.stream_auth_required",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "events.recorded_and_shape",
+      "ok": true,
+      "detail": "{'action': 1, 'all': 13, 'event': 1, 'message': 4, 'notice': 4, 'outbound': 2, 'request': 1}"
+    },
+    {
+      "name": "events.message_metadata",
+      "ok": true,
+      "detail": "{'group_name': '测试日志群', 'user_name': '小明', 'user_id': 'u-ming', 'message_id': 'm1', 'kind': 'message'}"
+    },
+    {
+      "name": "events.message_media_segments",
+      "ok": true,
+      "detail": "{'text': '看这张图', 'segments': ['text', 'image']}"
+    },
+    {
+      "name": "events.group_increase",
+      "ok": true,
+      "detail": "{'adapter': 'satori-qq', 'channel_id': 'g-log', 'group_id': 'g-log', 'group_name': '测试日志群', 'id': 3, 'kind': 'notice', 'login_id': 'red:bot-1', 'message_id': '', 'meta': {'event_type': 'guild-member-added'}, 'operator_id': '', 'operator_name': '', 'platform': 'red', 'reply_to': '', 'segments': [], 'self_id': 'bot-1', 'target_id': 'u-new', 'target_name': '新同学', 'text': '', 'title': '', 'topic': 'notice.group_increase', 'ts': 1798237954000, 'user_id': 'u-new', 'user_name': '新同学'}"
+    },
+    {
+      "name": "events.group_decrease_operator",
+      "ok": true,
+      "detail": "{'kicked': 'u-admin', 'left': ''}"
+    },
+    {
+      "name": "events.group_ban_meta",
+      "ok": true,
+      "detail": "{'duration_ms': 600000, 'event_type': 'guild-member-updated', 'sub_type': 'satori-qq/mute'}"
+    },
+    {
+      "name": "events.title_notice_captured",
+      "ok": true,
+      "detail": "{'title': '摸鱼王', 'meta': {'event_type': 'guild-member-updated', 'sub_type': 'satori-qq/title', 'title': '摸鱼王'}}"
+    },
+    {
+      "name": "events.request_group_text",
+      "ok": true,
+      "detail": "{'text': '入群暗号：芝麻开门'}"
+    },
+    {
+      "name": "events.action_title_recorded",
+      "ok": true,
+      "detail": "{'adapter': 'satori-qq', 'channel_id': 'g-title', 'feature': 'group_title', 'group_id': 'g-title', 'group_name': '头衔测试群', 'id': 12, 'kind': 'action', 'login_id': 'red:bot-1', 'meta': {'feature': 'group_title'}, 'platform': 'red', 'self_id': 'bot-1', 'target_id': 'u1', 'target_name': '号主', 'title': '永久摸鱼王', 'topic': 'action.title', 'ts': 1798237955019, 'user_id': 'bot-1', 'user_name': '知微'}"
+    },
+    {
+      "name": "events.outbound_recorded",
+      "ok": true,
+      "detail": "[('echo', '回声测试'), ('group_title', '已设置 号主（u1） 的群头衔：永久摸鱼王')]"
+    },
+    {
+      "name": "events.message_not_twice_for_self",
+      "ok": true,
+      "detail": "13"
+    },
+    {
+      "name": "events.api_kind_filter",
+      "ok": true,
+      "detail": "4"
+    },
+    {
+      "name": "events.api_query_filter",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "events.api_group_filter",
+      "ok": true,
+      "detail": "3"
+    },
+    {
+      "name": "events.api_platform_alias",
+      "ok": true,
+      "detail": "13"
+    },
+    {
+      "name": "events.api_after_id_empty",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "events.sse_connected",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "name": "events.sse_pushes_event",
+      "ok": true,
+      "detail": "['{\"events\":[{\"adapter\":\"satori-qq\",\"channel_id\":\"g-log\",\"group_id\":\"g-log\",\"group_name\":\"测试日志群\",\"id\":14,\"kind\":\"message\",\"login_id\":\"red:bot-1\",\"message_id\":\"m-sse\",\"meta\":{\"event_type\":\"message-created\"},\"operator_id\":\"\",\"operator_name\":\"\",\"platform\":\"red\",\"reply_to\":\"\",\"segments\":[\"text\"],\"self_id\":\"bot-1\",\"text\":\"SSE_EVENT_MARKER 新消息\",\"title\":\"\",\"topic\":\"message.created\",\"ts\":1798237955000,\"user_id\":\"u-sse\",\"user_name\":\"推送用户\"}]}']"
+    },
+    {
+      "name": "events.api_after_id_incremental",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "events.no_secret_leak",
+      "ok": true,
+      "detail": "token absent"
+    },
+    {
+      "name": "events.jsonl_on_disk",
+      "ok": true,
+      "detail": "6927"
+    },
+    {
+      "name": "ui.logs_events_e2e",
+      "ok": true,
+      "detail": "{'count': 14, 'failed': [], 'tail': ''}"
+    },
+    {
+      "name": "logs.cache_incremental_speedup",
+      "ok": true,
+      "detail": "{'files': 20, 'lines_per_file': 4000, 'bytes': 9137800, 'cold_ms': 875.06, 'warm_median_ms': 6.24, 'speedup': 140.3, 'cold_entries': 2000, 'warm_entries': 2000}"
+    },
+    {
+      "name": "logs.cache_query_filter",
+      "ok": true,
+      "detail": "20"
+    },
+    {
+      "name": "logs.cache_level_filter",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "logs.cache_file_filter",
+      "ok": true,
+      "detail": "2000"
+    },
+    {
+      "name": "events.persist_across_restart",
+      "ok": true,
+      "detail": "{'action': 1, 'all': 16, 'event': 1, 'message': 7, 'notice': 4, 'outbound': 2, 'request': 1}"
+    },
+    {
+      "name": "_metrics",
+      "ok": true,
+      "detail": "{\"ui\": {\"count\": 14, \"results\": {\"logs.default_system_tab\": {\"ok\": true, \"detail\": {\"segs\": 2, \"active\": \"system\", \"toolbar\": 3, \"lines\": 12, \"eventsVisible\": false, \"over\": 0}}, \"events.feed_rich_human_readable\": {\"ok\": true, \"detail\": {\"join\": true, \"leave\": true, \"kick\": true, \"mute\": true, \"title\": true, \"out\": true, \"msg\": true}}, \"events.chip_counts\": {\"ok\": true, \"detail\": [{\"k\": \"all\", \"n\": 15, \"active\": true}, {\"k\": \"chat\", \"n\": 6, \"active\": false}, {\"k\": \"event\", \"n\": 7, \"active\": false}, {\"k\": \"outbound\", \"n\": 2, \"active\": false}]}, \"events.filter_chat\": {\"ok\": true, \"detail\": {\"rows\": 6, \"bad\": 0}}, \"events.filter_group_events\": {\"ok\": true, \"detail\": {\"rows\": 7, \"kinds\": [\"notice\", \"event\", \"request\", \"action\"]}}, \"events.filter_outbound\": {\"ok\": true, \"detail\": {\"rows\": 2, \"bad\": 0}}, \"events.search_keeps_focus\": {\"ok\": true, \"detail\": {\"rows\": 1, \"focused\": \"event-query\"}}, \"events.filter_by_conversation\": {\"ok\": true, \"detail\": {\"groupVal\": \"g-log\", \"rows\": 12}}, \"events.live_sse_push\": {\"ok\": true, \"detail\": {\"pushed\": true, \"before\": 15, \"after\": 16}}, \"logs.system_stays_clean\": {\"ok\": true, \"detail\": {\"active\": \"system\", \"lines\": 12, \"hasEventRows\": false, \"chatInLogs\": false}}, \"events.switch_back_cached\": {\"ok\": true, \"detail\": {\"rows\": 16, \"active\": \"events\"}}, \"events.dark_360_no_overflow\": {\"ok\": true, \"detail\": {\"theme\": \"dark\", \"over\": 0, \"rows\": 16, \"bg\": \"rgb(27, 28, 30)\"}}, \"events.desktop_layout\": {\"ok\": true, \"detail\": {\"over\": 0, \"viewH\": 576, \"panelW\": 996, \"rowW\": 952, \"panelIn\": true}}, \"runtime.zero_js_exceptions\": {\"ok\": true, \"detail\": {\"jsErrors\": 0, \"consoleErrors\": []}}}}, \"logs_bench\": {\"files\": 20, \"lines_per_file\": 4000, \"bytes\": 9137800, \"cold_ms\": 875.06, \"warm_median_ms\": 6.24, \"speedup\": 140.3, \"cold_entries\": 2000, \"warm_entries\": 2000}}"
+    }
+  ],
+  "metrics": {
+    "ui": {
+      "count": 14,
+      "results": {
+        "logs.default_system_tab": {
+          "ok": true,
+          "detail": {
+            "segs": 2,
+            "active": "system",
+            "toolbar": 3,
+            "lines": 12,
+            "eventsVisible": false,
+            "over": 0
+          }
+        },
+        "events.feed_rich_human_readable": {
+          "ok": true,
+          "detail": {
+            "join": true,
+            "leave": true,
+            "kick": true,
+            "mute": true,
+            "title": true,
+            "out": true,
+            "msg": true
+          }
+        },
+        "events.chip_counts": {
+          "ok": true,
+          "detail": [
+            {
+              "k": "all",
+              "n": 15,
+              "active": true
+            },
+            {
+              "k": "chat",
+              "n": 6,
+              "active": false
+            },
+            {
+              "k": "event",
+              "n": 7,
+              "active": false
+            },
+            {
+              "k": "outbound",
+              "n": 2,
+              "active": false
+            }
+          ]
+        },
+        "events.filter_chat": {
+          "ok": true,
+          "detail": {
+            "rows": 6,
+            "bad": 0
+          }
+        },
+        "events.filter_group_events": {
+          "ok": true,
+          "detail": {
+            "rows": 7,
+            "kinds": [
+              "notice",
+              "event",
+              "request",
+              "action"
+            ]
+          }
+        },
+        "events.filter_outbound": {
+          "ok": true,
+          "detail": {
+            "rows": 2,
+            "bad": 0
+          }
+        },
+        "events.search_keeps_focus": {
+          "ok": true,
+          "detail": {
+            "rows": 1,
+            "focused": "event-query"
+          }
+        },
+        "events.filter_by_conversation": {
+          "ok": true,
+          "detail": {
+            "groupVal": "g-log",
+            "rows": 12
+          }
+        },
+        "events.live_sse_push": {
+          "ok": true,
+          "detail": {
+            "pushed": true,
+            "before": 15,
+            "after": 16
+          }
+        },
+        "logs.system_stays_clean": {
+          "ok": true,
+          "detail": {
+            "active": "system",
+            "lines": 12,
+            "hasEventRows": false,
+            "chatInLogs": false
+          }
+        },
+        "events.switch_back_cached": {
+          "ok": true,
+          "detail": {
+            "rows": 16,
+            "active": "events"
+          }
+        },
+        "events.dark_360_no_overflow": {
+          "ok": true,
+          "detail": {
+            "theme": "dark",
+            "over": 0,
+            "rows": 16,
+            "bg": "rgb(27, 28, 30)"
+          }
+        },
+        "events.desktop_layout": {
+          "ok": true,
+          "detail": {
+            "over": 0,
+            "viewH": 576,
+            "panelW": 996,
+            "rowW": 952,
+            "panelIn": true
+          }
+        },
+        "runtime.zero_js_exceptions": {
+          "ok": true,
+          "detail": {
+            "jsErrors": 0,
+            "consoleErrors": []
+          }
+        }
+      }
+    },
+    "logs_bench": {
+      "files": 20,
+      "lines_per_file": 4000,
+      "bytes": 9137800,
+      "cold_ms": 875.06,
+      "warm_median_ms": 6.24,
+      "speedup": 140.3,
+      "cold_entries": 2000,
+      "warm_entries": 2000
+    }
+  }
+}

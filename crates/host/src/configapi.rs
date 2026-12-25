@@ -543,7 +543,7 @@ pub struct LogsQuery {
     pub level: String,
 }
 
-pub(crate) fn line_level(line: &str) -> &'static str {
+pub fn line_level(line: &str) -> &'static str {
     let lower = line.to_ascii_lowercase();
     if lower.contains("error") || lower.contains("failed") || lower.contains("panic") { "error" }
     else if lower.contains("warn") { "warn" }
@@ -551,57 +551,6 @@ pub(crate) fn line_level(line: &str) -> &'static str {
     else { "info" }
 }
 
-pub fn read_logs(app: &App, q: &LogsQuery) -> Value {
-    let dir = app.instance.logs_dir();
-    let limit = q.limit.clamp(1, 5000);
-    let mut files: Vec<(String, PathBuf, u64, i64)> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Some(name) = path.file_name().and_then(|n| n.to_str()).map(str::to_string) else { continue; };
-            if !name.ends_with(".log") || name.contains('/') || name.contains('\\') { continue; }
-            let meta = entry.metadata().ok();
-            let mtime = meta.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
-            files.push((name, path, meta.as_ref().map(|m| m.len()).unwrap_or(0), mtime));
-        }
-    }
-    files.sort_by(|a, b| b.3.cmp(&a.3).then(a.0.cmp(&b.0)));
-    let qlow = q.query.trim().to_ascii_lowercase();
-    let lvl = q.level.trim().to_ascii_lowercase();
-    let picked: Vec<&(String, PathBuf, u64, i64)> = files.iter()
-        .filter(|(name, _, _, _)| q.file.as_deref().is_none_or(|f| f.is_empty() || f == name))
-        .collect();
-    let mut rows: Vec<(i64, usize, usize, String, String, String)> = Vec::new();
-    for (order, (name, path, _, _)) in picked.iter().enumerate() {
-        let Ok(bytes) = std::fs::read(path) else { continue; };
-        let text = String::from_utf8_lossy(&bytes);
-        for (idx, line) in text.lines().enumerate() {
-            let text = crate::console::redact_log_line(line);
-            let level = line_level(&text);
-            if !lvl.is_empty() && lvl != "all" && level != lvl { continue; }
-            if !qlow.is_empty() && !text.to_ascii_lowercase().contains(&qlow) { continue; }
-            let digits: String = text.trim_start_matches(|c: char| !c.is_ascii_digit())
-                .chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-            let ts = if digits.is_empty() { 0 } else if digits.len() >= 19 && !digits.contains('.') {
-                // 旧版并发写入把两条时间戳粘在一起（如 17980235811798023581），取前 10 位秒。
-                digits[..10].parse::<i64>().unwrap_or(0)
-            } else {
-                digits.parse::<f64>().ok().map(|v| if v > 1e12 { (v / 1000.0) as i64 } else { v as i64 }).unwrap_or(0)
-            };
-            rows.push((ts, order, idx, name.clone(), level.to_string(), text));
-        }
-    }
-    rows.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-    let total = rows.len();
-    if rows.len() > limit {
-        let skip = rows.len() - limit;
-        rows.drain(0..skip);
-    }
-    let entries: Vec<Value> = rows.iter().map(|(_, _, _, f, lvl, text)| json!({"file": f, "level": lvl, "text": text})).collect();
-    let lines: Vec<String> = rows.iter().map(|(_, _, _, _, _, text)| text.clone()).collect();
-    let file_list: Vec<Value> = files.iter().map(|(name, _, size, mtime)| json!({"name": name, "size": size, "mtime": mtime})).collect();
-    json!({"ok": true, "lines": lines, "entries": entries, "files": file_list, "total": total, "returned": lines.len()})
-}
 
 #[cfg(test)]
 mod tests {

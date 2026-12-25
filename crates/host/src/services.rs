@@ -230,6 +230,7 @@ async fn recall_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> 
                 SqlVal::Int(crate::util::now_secs()), SqlVal::Text(grant.actor.user_id.clone()),
                 SqlVal::Text("recall".into()), SqlVal::Text(detail),
             ]);
+            crate::eventlog::action(app, &grant, grant.group_id.as_deref().unwrap_or(""), "action.recall", "", "", json!({"message_id": message_id}));
             Ok(json!({"ok": true, "result": value}))
         }
         Err(error) => Err(ProtoError::new(if error.ambiguous { "action_unknown" } else { "action_failed" }, error.message)),
@@ -260,19 +261,20 @@ async fn group_action(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Re
             }
         }
     }
-    let (method, body) = match action {
+    let (method, body, event_topic, event_meta) = match action {
         "kick" => {
             let permanent = params.get("permanent").and_then(Value::as_bool).unwrap_or(false);
-            ("guild.member.kick", json!({"guild_id": group_id, "user_id": user_id, "permanent": permanent}))
+            ("guild.member.kick", json!({"guild_id": group_id, "user_id": user_id, "permanent": permanent}), "action.kick", json!({"permanent": permanent}))
         },
         "mute" => {
             let minutes = params.get("minutes").and_then(Value::as_u64).unwrap_or(10).min(43200);
-            ("guild.member.mute", json!({"guild_id": group_id, "user_id": user_id, "duration": minutes * 60 * 1000}))
+            ("guild.member.mute", json!({"guild_id": group_id, "user_id": user_id, "duration": minutes * 60 * 1000}), "action.mute", json!({"duration_ms": minutes * 60 * 1000}))
         }
         other => return Err(ProtoError::new("bad_params", format!("unsupported group action {other}"))),
     };
     match app.satori.call_api(&grant.login_id, method, body).await {
         Ok(value) => {
+            crate::eventlog::action(app, &grant, group_id, event_topic, user_id, "", event_meta);
             let detail = json!({"action": action, "group_id": group_id, "user_id": user_id, "actor": grant.actor, "result": value}).to_string();
             let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
                 SqlVal::Int(crate::util::now_secs()), SqlVal::Text(grant.actor.user_id.clone()),
@@ -2194,9 +2196,51 @@ async fn satori_api(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> Resu
             return Err(ProtoError::new("cross_scope_denied", "satori_api channel outside grant"));
         }
     }
+    let record_args = if class == "write" { Some(args.clone()) } else { None };
     match app.satori.call_api(&login_id, method, args).await {
-        Ok(value) => Ok(json!({"ok": true, "result": value})),
+        Ok(value) => {
+            if let Some(args) = record_args.as_ref() {
+                record_satori_action(app, &grant, &login_id, method, args);
+            }
+            Ok(json!({"ok": true, "result": value}))
+        }
         Err(error) => Err(ProtoError::new(if error.ambiguous { "action_unknown" } else { "action_failed" }, error.message)),
+    }
+}
+
+fn record_satori_action(app: &Arc<App>, grant: &Grant, login_id: &str, method: &str, args: &Value) {
+    let bare = method.strip_prefix("internal/").unwrap_or(method);
+    let gid = args.get("guild_id").or_else(|| args.get("group_id")).and_then(Value::as_str).unwrap_or("");
+    let uid = args.get("user_id").and_then(Value::as_str).unwrap_or("");
+    let mut scoped = grant.clone();
+    scoped.login_id = login_id.to_string();
+    match bare {
+        "guild.member.kick" | "group_kick" => {
+            let permanent = args.get("permanent").and_then(Value::as_bool).unwrap_or(false);
+            crate::eventlog::action(app, &scoped, gid, "action.kick", uid, "", json!({"permanent": permanent}));
+        }
+        "guild.member.mute" | "group_mute" => {
+            let ms = args.get("duration").and_then(Value::as_i64).unwrap_or(0);
+            crate::eventlog::action(app, &scoped, gid, "action.mute", uid, "", json!({"duration_ms": ms}));
+        }
+        "special_title" => {
+            let title = args.get("title").and_then(Value::as_str).unwrap_or("");
+            let topic = if title.trim().is_empty() { "action.title_clear" } else { "action.title" };
+            crate::eventlog::action(app, &scoped, gid, topic, uid, title, json!({}));
+        }
+        "message.delete" => {
+            let group = args.get("group_id").and_then(Value::as_str).unwrap_or(gid);
+            let mid = args.get("message_id").cloned().unwrap_or(Value::Null);
+            crate::eventlog::action(app, &scoped, group, "action.recall", "", "", json!({"message_id": mid}));
+        }
+        "group_quit" => {
+            crate::eventlog::action(app, &scoped, gid, "action.group_quit", "", "", json!({}));
+        }
+        "guild.member.approve" | "guild.approve" => {
+            let approve = args.get("approve").and_then(Value::as_bool).unwrap_or(true);
+            crate::eventlog::action(app, &scoped, gid, if approve { "action.member_approve" } else { "action.member_reject" }, uid, "", json!({}));
+        }
+        _ => {}
     }
 }
 

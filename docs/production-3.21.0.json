@@ -1,0 +1,97 @@
+{
+  "version": "3.21.0",
+  "recorded_at": 1798238349,
+  "upgraded_from": "3.20.0",
+  "host": "3.21.0",
+  "console_version": "3.21.0",
+  "host_pid": 32686,
+  "host_sha256": "575605f9fa297c13827f7fd6b2028ce53895e38aa51726e8d07cd5bc5df47c7d",
+  "packages": 28,
+  "enabled_features": 20,
+  "generation": 228,
+  "satori": [
+    {
+      "platform": "wechat",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true,
+      "name": "nawyjx"
+    },
+    {
+      "platform": "red",
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true,
+      "name": "3373167460"
+    }
+  ],
+  "worker_errors": [],
+  "doctor_ok": true,
+  "config_validate": true,
+  "receipts": {
+    "failed": 8,
+    "failed_dismissed": 29,
+    "unresolved": 0
+  },
+  "startup_warn_error_lines": 0,
+  "console_bundle": {
+    "version": "3.21.0",
+    "files": 30,
+    "sha256": "b9946bed93bbf53421fb112b62cd01fd37cdd6d51c8e60713c75a3847f94207f"
+  },
+  "log_cache_prod": {
+    "entries": 2000,
+    "total": 63337,
+    "cold_ms": 78.1,
+    "warm_median_ms": 4.28,
+    "pre_upgrade_median_ms": 34.7,
+    "prod_speedup": 8.1,
+    "synthetic_9mb_speedup": 140.3
+  },
+  "events_timeline": {
+    "api_ok": true,
+    "total_at_check": 0,
+    "note": "重启后真实群聊处于静默时段，isolated end-to-end 覆盖消息/群事件/动作/SSE/持久化"
+  },
+  "update_check": {
+    "console": "3.21.0",
+    "core": "3.21.0",
+    "core_gz_sha256": "a0d7c378b0216dc210d39ca800509e28a13cf342c9452950a2a792433def5188",
+    "core_gz_size": 11998797,
+    "tuf_timestamp_version": 34,
+    "tuf_targets_version": 34,
+    "tuf_snapshot_version": 34,
+    "history_count": 364,
+    "visible_packages": 28,
+    "updatable": 0
+  },
+  "prod_readonly_ui_probe": {
+    "file": "docs/prod-ui-results-3.21.0.json",
+    "ok": true,
+    "count": 30,
+    "failed": 0
+  },
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.21.0-20261226-063826",
+  "rollback": "停服后恢复备份目录并 ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start；或 bin/acumen.prev（3.20.0 sha256 450b71ec…）配 console/3.20.0",
+  "cloud": {
+    "host": "bot (120.26.241.127)",
+    "published": "console/3.21.0 + core/3.21.0 + latest.json (TUF v34 baseline unchanged)",
+    "files_uploaded": 35,
+    "skipped_identical_v34": 411,
+    "bundle_sha256": "b9946bed93bbf53421fb112b62cd01fd37cdd6d51c8e60713c75a3847f94207f",
+    "core_gz_sha256": "a0d7c378b0216dc210d39ca800509e28a13cf342c9452950a2a792433def5188",
+    "tuf_timestamp_version": 34,
+    "tuf_timestamp_sha256": "56db1e0e7fe6f6fc5a04d2bf202b45c17b834aa3ba1ae1eed028d97aae9d834a",
+    "https_checked": [
+      "console/latest.json",
+      "core/latest.json",
+      "console/3.21.0/bundle.json",
+      "core/3.21.0/core.json",
+      "core/3.21.0/acumen-3.21.0-android-aarch64.gz",
+      "metadata/timestamp.json"
+    ],
+    "note": "阿里云承载更新分发仓库与 Caddy HTTPS；ssh bot 为发布通道，沿用既有 @acumenV3 路由与只读静态边界，不部署 bot 进程"
+  },
+  "commit": null,
+  "github_release": null
+}

@@ -45,6 +45,16 @@ DATA = {
     '/api/search/facets': {'groups': GROUPS}, '/api/search/status': {'index': {'indexed_rows': 2400}},
     '/api/search': {'query': PRIVATE, 'results': HITS},
     '/api/search/context': {'messages': [dict(HITS[0], hit=True), HITS[1]]},
+    '/api/logs': {'ok': True, 'lines': [PRIVATE], 'entries': [{'file': 'plugin-host.log', 'level': 'info', 'text': PRIVATE}],
+                  'files': [{'name': 'plugin-host.log', 'size': 12, 'mtime': 1}], 'total': 1, 'returned': 1},
+    '/api/events': {'ok': True, 'total': 2, 'returned': 2, 'latest_id': 2,
+                    'counts': {'all': 2, 'message': 1, 'notice': 1, 'outbound': 0, 'action': 0, 'request': 0, 'event': 0},
+                    'events': [
+                        {'id': 1, 'ts': 1786440000000, 'kind': 'message', 'topic': 'message.created', 'platform': 'red',
+                         'group_id': '10001', 'group_name': PRIVATE, 'user_id': 'u1', 'user_name': PRIVATE, 'text': PRIVATE, 'message_id': 'm1', 'segments': ['text'], 'meta': {}},
+                        {'id': 2, 'ts': 1786440001000, 'kind': 'notice', 'topic': 'notice.group_increase', 'platform': 'red',
+                         'group_id': '10001', 'group_name': PRIVATE, 'user_id': 'u2', 'user_name': PRIVATE, 'target_id': 'u2', 'text': '', 'segments': [], 'meta': {}},
+                    ]},
 }
 
 
@@ -115,7 +125,7 @@ def main():
                 'home_mobile', 'brand_status_dot_visible', 'dock_glass', 'installed_layout', 'home_desktop', 'icons', 'theme',
                 'nav_installed', 'nav_jobs', 'nav_settings', 'nav_memory', 'memory_search', 'memory_context',
                 'failures_explained', 'failed_section_layout', 'tasks_preview_capped', 'available_compact', 'read_only', 'no_js_exceptions',
-                'shortcut_help', 'shortcut_memory', 'shortcut_installed'))
+                'shortcut_help', 'shortcut_memory', 'shortcut_installed', 'logs_split_tabs', 'events_timeline'))
             assert set(DATA).issubset(httpd.reads) and '/api/receipts' in httpd.reads
             httpd.fault = True
             blocked = check_probe(url, False)
