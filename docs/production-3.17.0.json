@@ -138,5 +138,7 @@
       "core/3.17.0/core.json"
     ],
     "note": "阿里云仅承载更新分发仓库与 Caddy HTTPS；按项目边界不部署 bot 进程，ssh bot 为发布通道"
-  }
+  },
+  "github_release": "https://github.com/araea/acumen/releases/tag/v3.17.0",
+  "commit": "40ec18d"
 }
