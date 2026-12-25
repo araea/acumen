@@ -1,6 +1,6 @@
 {
   "version": "3.18.0",
-  "recorded_at": 1798225627,
+  "recorded_at": 1798226243,
   "host": "3.18.0",
   "console": "3.18.0",
   "proto": "3.7.0",
@@ -125,5 +125,19 @@
   "production": {
     "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.18.0-20261226-025632"
   },
-  "rollback": "停服后恢复备份目录并 ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start；或 bin/acumen.prev（3.17.1）配 console/3.17.1 与旧插件包回退"
+  "rollback": "停服后恢复备份目录并 ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start；或 bin/acumen.prev（3.17.1）配 console/3.17.1 与旧插件包回退",
+  "commit": "83a6ead",
+  "tag": "v3.18.0",
+  "github_release": "https://github.com/araea/acumen/releases/tag/v3.18.0",
+  "github_assets": [
+    "acumen-3.18.0-android-aarch64.gz",
+    "acumen-v3-3.18.0-offline.tar.gz",
+    "acumen-v3-3.18.0-repo.tar.gz",
+    "acumen-sdk-3.8.0.tar.gz",
+    "install.sh",
+    "notes.md",
+    "SHA256SUMS-3.18.0.txt",
+    "SHA256SUMS"
+  ],
+  "github_assets_verified": true
 }

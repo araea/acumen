@@ -1,6 +1,6 @@
 {
   "version": "3.18.0",
-  "recorded_at": 1798225627,
+  "recorded_at": 1798226243,
   "upgraded_from": "3.17.1",
   "host": "3.18.0",
   "console_version": "3.18.0",
@@ -74,5 +74,7 @@
       "core/3.18.0/acumen-3.18.0-android-aarch64.gz"
     ],
     "note": "阿里云承载更新分发仓库与 Caddy HTTPS；ssh bot 为发布通道，不部署 bot 进程"
-  }
+  },
+  "github_release": "https://github.com/araea/acumen/releases/tag/v3.18.0",
+  "commit": "83a6ead"
 }
