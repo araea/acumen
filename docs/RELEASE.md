@@ -1,4 +1,14 @@
-# 发布与 TUF 分发（3.15.2）
+# 发布与 TUF 分发（3.16.0）
+
+## 3.16.0（2026-12-25，Web 控制台「初芽 · 晨露」、图标安全区与无残留切页）
+
+- 版本：宿主 `3.16.0`（`crates/host/Cargo.toml` 独立版本）+ 控制台 `console/3.16.0`；proto 3.7.0、sdk 3.8.0，28 个插件包（含 gles 1.0.9）与 TUF 目标保持线上 **v29** 不变。仅发布 console/3.16.0 与 core/3.16.0 及各自 latest.json。
+- 内容：`theme.js` + `tokens.css` + `ui.css` 的 M3E 动态外观/阅读配置（种子/风格/明暗/对比度/字号/行距/版心、从图片取色、首帧缓存、`/api/theme` 同步）；首页 Hero/读数/账号/实时动态、三列日志时间线与解析缓存；玻璃 Dock 弹簧胶囊/按住横滑/滚动收起；切页离场层裁剪到内容区且位于顶栏/Dock 之下，根治旧页文字残留；图标按 Android 自适应安全区重排（maskable/monochrome 最大半径约 0.59）；宿主日志解析修正粘连时间戳。
+- 构建：`cargo build --locked --offline --release -p acumen-host` → 29,009,128 B，sha256 `dd73590efa3c21c5bb54d42e9b7c335f5fbe7cc94cbb89bad7f221a7955e8e3b`；`target/release/acumen assets pack --dir res/console --out dist/build-3.16.0/console-assets --version 3.16.0` → 29 文件 + `bundle.json` sha256 `8854422d5a3b450ad9c8c64ca5696bcbfb92e6c87771107ee7eeedb714c99565`；`pack_release.py --matrix-dir dist/acumen-v3-android-arm64-3.16.0 --out dist/release-3.16.0 --version 3.16.0` 生成：host gz 11,902,407 B、offline 63,431,966 B、repo 51,163,556 B、SDK 24,037 B（校验见 `dist/release-3.16.0/pack-release-meta.json`）。
+- 发布（阿里云 / ssh bot）：`dist/publish-3.16.0/repo` 基于 `dist/publish-gles-1.0.9/repo`（v29 基线），`acumen repo publish-console`/`publish-core` 写入 `console/3.16.0`、`core/3.16.0` 与 latest；`publish_repo.py bot … --skip-identical dist/publish-gles-1.0.9/repo --allow-missing-targets` 跳过 200 个基线文件、上传 34 文件（30 console + 2 core + 2 latest），线上 `/var/www/bot-updates/acumen-v3/` 的 bundle、core gz、core.json 与本地哈希一致，timestamp 保持 v29 sha256 `2c1f173c6612a821d3d7b6d05efb61f26d8ae410a93db8f07024a457ad3d3a68`；现有 Caddy `@acumenV3` 正则已覆盖 `ui.css`、`theme.js` 等平铺资源，HTTPS 校验 `console/latest.json`、`core/latest.json`、`theme.js`、`ui.css` 均 200。
+- 生产升级（`~/dev/acumen3`）：停服备份 `~/dev/backups/acumen3-pre-3.16.0-20261225-235323`（bin/config/resources/state/trust/run/migration，58MB）→ 旧宿主保留 `bin/acumen.prev`（3.15.0）→ 替换 `bin/acumen` 3.16.0 → `assets install --src dist/build-3.16.0/console-assets`（29 文件，bundle 3.16.0）→ 启动 PID 19516。核验：宿主/控制台 3.16.0、28 包/20 启用、双 Satori（red/wechat）online+events_live、worker_errors=[]、doctor/config validate ok、回执 unresolved 0、`/api/theme` 可读写、remote console/core 3.16.0、`ui_prod_check` 22/22、`ui_experience_e2e` 19/19；样张 `docs/screenshots/v316/`。证据 `docs/release-3.16.0.json`、`docs/production-3.16.0.json`、`docs/console-experience-results.json`、`docs/prod-ui-results-3.16.0.json`、`docs/console-perf-3.16.0.json`。
+- GitHub Release v3.16.0：`acumen-3.16.0-android-aarch64.gz`、`acumen-v3-3.16.0-offline.tar.gz`、`acumen-v3-3.16.0-repo.tar.gz`、`acumen-sdk-3.8.0.tar.gz`、`install.sh`、`notes.md`、`SHA256SUMS-3.16.0.txt`、`SHA256SUMS`。
+- 回退：恢复备份目录 `~/dev/backups/acumen3-pre-3.16.0-20261225-235323` 后 `ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start`；或 `bin/acumen.prev` 配 `console/3.15.0`。
 
 ## 3.15.2（2026-12-25，仅 GLES 1.0.9 插件热更新）
 

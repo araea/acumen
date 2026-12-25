@@ -135,6 +135,7 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/search/context", get(api_search_context))
         .route("/api/search/sync", post(api_search_sync))
         .route("/api/settings", get(api_settings).post(api_settings_post))
+        .route("/api/theme", get(api_theme).post(api_theme_post))
         .route("/api/config/backups", get(api_config_backups).post(api_config_backup_create))
         .route("/api/config/backups/{id}", get(api_config_backup_detail))
         .route("/api/config/backups/{id}/restore", post(api_config_backup_restore))
@@ -467,6 +468,35 @@ async fn api_settings_post(State(st): State<Arc<ConsoleState>>, headers: HeaderM
     let result = crate::configapi::apply_settings(&st.app, &body, "update").await
         .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(result))
+}
+
+fn theme_file(st: &ConsoleState) -> PathBuf { st.app.instance.state_dir().join("console-theme.json") }
+
+async fn api_theme(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    match std::fs::read_to_string(theme_file(&st)) {
+        Ok(text) => Ok(Json(serde_json::from_str::<Value>(&text).unwrap_or(Value::Null))),
+        Err(_) => Ok(Json(Value::Null)),
+    }
+}
+
+async fn api_theme_post(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let seed = body.get("seed").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    let valid_seed = seed.len() == 7 && seed.starts_with('#') && seed[1..].chars().all(|c| c.is_ascii_hexdigit());
+    let variant = body.get("variant").and_then(Value::as_str).unwrap_or("");
+    let mode = body.get("mode").and_then(Value::as_str).unwrap_or("");
+    let contrast = body.get("contrast").and_then(Value::as_str).unwrap_or("");
+    if !valid_seed
+        || !["fidelity", "tonal", "vibrant", "expressive", "neutral", "monochrome"].contains(&variant)
+        || !["system", "light", "dark"].contains(&mode)
+        || !["system", "standard", "medium", "high"].contains(&contrast) {
+        return Err((StatusCode::BAD_REQUEST, "invalid theme preference".into()));
+    }
+    let prefs = json!({"seed": seed, "variant": variant, "mode": mode, "contrast": contrast});
+    crate::util::atomic_write(&theme_file(&st), serde_json::to_string(&prefs).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.as_bytes(), 0o600)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({"ok": true, "theme": prefs})))
 }
 
 async fn api_config_backups(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {

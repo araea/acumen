@@ -1,39 +1,68 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#F6F6FC" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#12131D" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fcf8ff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#13121a" media="(prefers-color-scheme: dark)">
 <meta name="description" content="知微本机控制台：连接机器人、管理群聊功能、搜索记忆与查找指令">
+<meta name="application-name" content="知微">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="知微">
+<meta name="format-detection" content="telephone=no">
 <title>知微 · 控制台</title>
-<link rel="icon" href="icon.svg?v=af78157ea8" type="image/svg+xml" sizes="any">
-<link rel="icon" href="icon-192.png?v=568963fa5e" type="image/png" sizes="192x192">
-<link rel="icon" href="icon-32.png?v=232c9e0756" type="image/png" sizes="32x32">
+<link rel="icon" href="icon.svg?v=086ff7d260" type="image/svg+xml" sizes="any">
+<link rel="icon" href="icon-192.png?v=83d1d2fd07" type="image/png" sizes="192x192">
+<link rel="icon" href="icon-32.png?v=1288c0c7a8" type="image/png" sizes="32x32">
 <link rel="icon" href="icon-16.png?v=6dc277fb66" type="image/png" sizes="16x16">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=41157732de" sizes="180x180">
-<link rel="mask-icon" href="icon-monochrome.svg?v=3e0752e6c2" color="#5346C7">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=d0d1972e7e" sizes="180x180">
+<link rel="mask-icon" href="icon-monochrome.svg?v=1bb18d6179" color="#5346C7">
 <link rel="manifest" href="manifest.webmanifest">
 <script>
-  // 在首次绘制前应用上次选择的外观，让安装后的独立窗口与系统栏同步。
+  // 首帧之前应用本机缓存的外观与阅读偏好：不闪默认色，不等待配色引擎。
   try {
-    const mode = new URLSearchParams(location.search).get('theme') || localStorage.getItem('acumen_theme');
-    document.documentElement.dataset.theme = (mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) ? 'dark' : 'light';
+    const raw = JSON.parse(localStorage.getItem('acumen.appearance.v1') || 'null');
+    const legacy = localStorage.getItem('acumen_theme');
+    const q = new URLSearchParams(location.search).get('theme');
+    const mode = raw?.prefs?.mode || legacy || 'system';
+    const forced = (q === 'dark' || q === 'light') ? q : null;
+    const dark = forced === 'dark' || (!forced && (mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)));
+    const root = document.documentElement;
+    root.dataset.theme = dark ? 'dark' : 'light';
+    if (raw?.engine === 3 && raw.css && q !== 'dark' && q !== 'light') {
+      const sheet = document.createElement('style'); sheet.id = 'zw-theme'; sheet.textContent = raw.css; document.head.appendChild(sheet);
+    }
+    if (raw?.scale && raw.scale !== 1) root.style.fontSize = (raw.scale * 100) + '%';
+    const rd = raw?.reading || {};
+    const lineMap = { compact: 1.5, standard: 1.66, relaxed: 1.84 };
+    const widthMap = { narrow: 980, standard: 1180, wide: 1340 };
+    root.style.setProperty('--zw-reading-line', String(lineMap[rd.line] || 1.66));
+    root.style.setProperty('--zw-content-max', (widthMap[rd.width] || 1180) + 'px');
+    root.dataset.readingLine = rd.line || 'standard';
+    root.dataset.readingWidth = rd.width || 'standard';
+    if (raw?.surface && q !== 'dark' && q !== 'light') {
+      document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+        meta.dataset.base = meta.content;
+        meta.content = dark ? raw.surface.dark : raw.surface.light;
+      });
+    }
   } catch {}
 </script>
-<link rel="stylesheet" href="tokens.css?v=3.14.3">
-<link rel="stylesheet" href="app.css?v=3.14.3">
-<link rel="stylesheet" href="pro.css?v=3.14.3">
-<link rel="stylesheet" href="redesign.css?v=3.14.3">
-<link rel="stylesheet" href="workspace.css?v=3.14.3">
-<link rel="stylesheet" href="library.css?v=3.14.3">
-<link rel="stylesheet" href="dock.css?v=3.14.3">
-<link rel="stylesheet" href="editor.css?v=3.14.3">
+<link rel="stylesheet" href="tokens.css?v=3.16.0">
+<link rel="stylesheet" href="app.css?v=3.16.0">
+<link rel="stylesheet" href="pro.css?v=3.16.0">
+<link rel="stylesheet" href="redesign.css?v=3.16.0">
+<link rel="stylesheet" href="workspace.css?v=3.16.0">
+<link rel="stylesheet" href="library.css?v=3.16.0">
+<link rel="stylesheet" href="dock.css?v=3.16.0">
+<link rel="stylesheet" href="editor.css?v=3.16.0">
+<link rel="stylesheet" href="ui.css?v=3.16.0">
 </head>
 <body data-boot="loading">
+<a class="skip-link" href="#content">跳到正文</a>
 <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m15.8 15.8 4.2 4.2"/></symbol>
@@ -68,51 +97,71 @@
   <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h15m0 0-3.5-3.5M19 8l-3.5 3.5M20 16H5m0 0 3.5-3.5M16 16l-3.5 3.5"/></symbol>
   <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.5"/><path d="M5.5 9v9a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V9M9.7 13h4.6"/></symbol>
   <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2Z"/></symbol>
-  <symbol id="i-logo" viewBox="0 0 64 64"><defs><linearGradient id="acumen-bg" x2="1" y2="1"><stop stop-color="#7765FF"/><stop offset=".52" stop-color="#553BD6"/><stop offset="1" stop-color="#352499"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#acumen-bg)"/><g transform="translate(0 .5) rotate(-7 32 32)"><path fill="#FFFEFF" fill-rule="evenodd" d="M9 34C9 22 18 17 30 17H34C47 17 55 23 55 34C55 42 50 48 43 50L42 55C41.6 57.5 39.6 57.9 37.5 56.2L30 51C17 51 9 45 9 34ZM24 27a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0v-4a4 4 0 0 0-4-4ZM40 27a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0v-4a4 4 0 0 0-4-4Z"/><path fill="#71FFE0" d="M28 14C29 7 35.8 4 41.3 5.5C42.5 5.8 42.5 6.8 42 8C40 13 35 15 28 14Z"/></g></symbol>
+  <symbol id="i-logo" viewBox="0 0 64 64"><defs><linearGradient id="acumen-bg" x2="1" y2="1"><stop stop-color="#7765FF"/><stop offset=".52" stop-color="#553BD6"/><stop offset="1" stop-color="#352499"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#acumen-bg)"/><g transform="translate(4.27 5.98) scale(0.86) rotate(-7 32 32)"><path fill="#FFFEFF" fill-rule="evenodd" d="M9 34C9 22 18 17 30 17H34C47 17 55 23 55 34C55 42 50 48 43 50L42 55C41.6 57.5 39.6 57.9 37.5 56.2L30 51C17 51 9 45 9 34ZM24 27a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0v-4a4 4 0 0 0-4-4ZM40 27a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0v-4a4 4 0 0 0-4-4Z"/><path fill="#71FFE0" d="M28 14C29 7 35.8 4 41.3 5.5C42.5 5.8 42.5 6.8 42 8C40 13 35 15 28 14Z"/></g></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></symbol>
+
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2.2-.9 2.2-1.9 0-.8-.4-1.3-.4-2 0-.8.7-1.4 1.6-1.4h1.8A3.8 3.8 0 0 0 21 11.9C21 6.9 17 3 12 3Z"/><circle cx="7.7" cy="11.6" r="1"/><circle cx="10" cy="7.4" r="1"/><circle cx="14.5" cy="7.2" r="1"/><circle cx="17.4" cy="10.6" r="1"/></symbol>
+  <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-text-size" viewBox="0 0 24 24"><path d="M4 19 9 5l5 14M5.8 14.5h6.4M15 19l3-8 3 8M15.8 16.5h4.4"/></symbol>
+  <symbol id="i-line-height" viewBox="0 0 24 24"><path d="M7 4v16M4.5 6.5 7 4l2.5 2.5M4.5 17.5 7 20l2.5-2.5M12 7h8M12 12h6M12 17h8"/></symbol>
+  <symbol id="i-width" viewBox="0 0 24 24"><path d="M4 12h16M7 8l-4 4 4 4M17 8l4 4-4 4M8 6v12M16 6v12"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v9A2.5 2.5 0 0 0 6.5 18H8"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M9 7V4.5h6V7M7 7l.8 12.5h8.4L17 7M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-bottom" viewBox="0 0 24 24"><path d="M12 4v13m0 0-4.5-4.5M12 17l4.5-4.5M5 21h14"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="8.2" cy="9.2" r="1.4"/><path d="m4 17 4.5-4 3.5 3 4-4.5L20 16"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.7 5.2L19 10l-5.3 1.8L12 17l-1.7-5.2L5 10l5.3-1.8L12 3ZM18.5 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2Z"/></symbol>
 </svg>
+<div class="boot" id="boot" aria-hidden="true">
+  <span class="boot-logo"><svg viewBox="0 0 512 512" width="72" height="72"><use href="#i-logo"/></svg></span>
+  <span class="boot-name">知微</span>
+  <span class="boot-note">本机控制台</span>
+</div>
 <div class="app-shell">
-  <header class="top-bar">
-    <div class="brand">
+  <header class="top-bar" id="topbar">
+    <button class="brand" id="brand-home" type="button" aria-label="知微，回到首页">
       <span class="brand-glyph" aria-hidden="true"><svg class="brand-logo" viewBox="0 0 512 512" width="40" height="40"><use href="#i-logo"/></svg></span>
-      <div class="brand-text">
-        <h1>知微</h1>
-        <div class="brand-status-row">
+      <span class="brand-text">
+        <span class="brand-name">知微</span>
+        <span class="brand-status-row">
           <span id="conn-dot" class="conn-dot" aria-hidden="true"></span>
           <span id="host-status" class="status-line" role="status" aria-live="polite">正在连接…</span>
           <button id="badge-unresolved" type="button" class="status-badge badge-action" data-action="go-unresolved" aria-label="待确认回执" hidden></button>
           <button id="badge-failed" type="button" class="status-badge badge-action err-badge" data-action="go-failed" aria-label="发送失败回执" hidden></button>
-        </div>
-      </div>
-    </div>
-    <div class="search-row" hidden>
-      <label class="search-field">
-        <span aria-hidden="true" class="search-icon"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>
-        <input id="search" type="search" placeholder="搜索功能、设置或指令" autocomplete="off" enterkeyhint="search" aria-label="搜索功能、设置或指令">
-        <kbd aria-hidden="true">/</kbd>
-      </label>
-    </div>
+        </span>
+      </span>
+    </button>
+    <span class="topbar-title" id="topbar-title" aria-hidden="true"></span>
     <div class="top-actions">
-      <button id="btn-help" class="command-guide" title="帮助与指令" aria-label="帮助与指令"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg><span>指令</span></button>
-      <button id="btn-menu" class="icon-btn" aria-label="更多功能" title="更多功能" aria-controls="nav-drawer" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
+      <button id="btn-help" class="command-guide" type="button" title="帮助与指令" aria-label="帮助与指令"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg><span>指令</span></button>
+      <button id="btn-menu" class="icon-btn" type="button" aria-label="全部功能导航" title="全部功能" aria-controls="nav-drawer" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
     </div>
+    <div class="progress" id="progress" hidden aria-hidden="true"></div>
   </header>
+  <div class="search-row" hidden>
+    <label class="search-field">
+      <span aria-hidden="true" class="search-icon"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>
+      <input id="search" type="search" placeholder="搜索功能、设置或指令" autocomplete="off" enterkeyhint="search" aria-label="搜索功能、设置或指令">
+      <kbd aria-hidden="true">/</kbd>
+    </label>
+  </div>
 
   <main id="content" class="content" tabindex="-1">
     <div class="page"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
   </main>
 
-  <nav class="nav-dock" aria-label="主导航">
-    <span id="dock-indicator" class="dock-indicator" aria-hidden="true"></span>
+  <nav class="nav-dock" id="nav-dock" aria-label="主导航">
+    <span class="nav-pill" id="dock-indicator" aria-hidden="true"></span>
     <div id="dock-peek" class="dock-peek" aria-hidden="true"><span class="dock-peek-ico"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg></span><b>首页</b></div>
-    <button class="nav-item" data-tab="home"><svg class="nav-icon" aria-hidden="true"><use href="#i-home"/></svg><span class="nav-label">首页</span></button>
-    <button class="nav-item" data-tab="installed"><svg class="nav-icon" aria-hidden="true"><use href="#i-grid"/></svg><span class="nav-label">功能</span></button>
-    <button class="nav-item" data-tab="memory"><svg class="nav-icon" aria-hidden="true"><use href="#i-history"/></svg><span class="nav-label">记忆</span></button>
-    <button class="nav-item" data-tab="jobs"><svg class="nav-icon" aria-hidden="true"><use href="#i-clock"/></svg><span class="nav-label">任务</span><span id="badge-jobs" class="nav-badge"></span></button>
-    <button class="nav-item" data-tab="settings"><svg class="nav-icon" aria-hidden="true"><use href="#i-gear"/></svg><span class="nav-label">设置</span></button>
+    <button class="nav-item" data-tab="home" type="button"><svg class="nav-icon" aria-hidden="true"><use href="#i-home"/></svg><span class="nav-label">首页</span></button>
+    <button class="nav-item" data-tab="installed" type="button"><svg class="nav-icon" aria-hidden="true"><use href="#i-grid"/></svg><span class="nav-label">功能</span></button>
+    <button class="nav-item" data-tab="memory" type="button"><svg class="nav-icon" aria-hidden="true"><use href="#i-history"/></svg><span class="nav-label">记忆</span></button>
+    <button class="nav-item" data-tab="jobs" type="button"><svg class="nav-icon" aria-hidden="true"><use href="#i-clock"/></svg><span class="nav-label">任务</span><span id="badge-jobs" class="nav-badge"></span></button>
+    <button class="nav-item" data-tab="settings" type="button"><svg class="nav-icon" aria-hidden="true"><use href="#i-gear"/></svg><span class="nav-label">设置</span></button>
     <div class="rail-more">
-      <button data-action="jump" data-to="updates"><svg class="ico" aria-hidden="true"><use href="#i-update"/></svg>更新</button>
-      <button data-action="jump" data-to="recovery"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg>运行状态</button>
+      <button data-action="jump" data-to="updates" type="button"><svg class="ico" aria-hidden="true"><use href="#i-update"/></svg>更新</button>
+      <button data-action="jump" data-to="recovery" type="button"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg>运行状态</button>
     </div>
   </nav>
 </div>
@@ -124,39 +173,40 @@
       <span class="brand-glyph" aria-hidden="true"><svg class="brand-logo" viewBox="0 0 512 512" width="34" height="34"><use href="#i-logo"/></svg></span>
       <div class="brand-text"><h1>知微</h1><span class="status-line">全部功能</span></div>
     </div>
-    <button id="drawer-close" class="icon-btn" aria-label="关闭导航"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
+    <button id="drawer-close" class="icon-btn" type="button" aria-label="关闭导航"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
   <nav class="drawer-nav" aria-label="页面">
     <div class="drawer-group-label">日常使用</div>
-    <button class="drawer-link" data-nav="home"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>首页</button>
-    <button class="drawer-link" data-nav="installed"><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg>我的功能<span id="badge-installed"></span></button>
-    <button class="drawer-link" data-nav="available"><svg class="ico" aria-hidden="true"><use href="#i-compass"/></svg>发现新功能</button>
-    <button class="drawer-link" data-nav="help"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>帮助与指令</button>
-    <button class="drawer-link" data-nav="memory"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>搜索聊天记忆</button>
-    <div class="drawer-group-label">机器人</div>
-    <button class="drawer-link" data-nav="settings"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg>设置与账号</button>
-    <button class="drawer-link" data-nav="oai"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>AI 供应商与房间</button>
-    <button class="drawer-link" data-nav="ambient"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>角色与记录</button>
-    <button class="drawer-link" data-nav="jobs"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>后台任务</button>
-    <button class="drawer-link" data-nav="updates"><svg class="ico" aria-hidden="true"><use href="#i-update"/></svg>更新<span id="badge-updates"></span></button>
-    <button class="drawer-link" data-nav="recovery"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg>运行状态与消息送达</button>
+    <button class="drawer-link" data-nav="home" type="button"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>首页</button>
+    <button class="drawer-link" data-nav="installed" type="button"><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg>我的功能<span id="badge-installed"></span></button>
+    <button class="drawer-link" data-nav="available" type="button"><svg class="ico" aria-hidden="true"><use href="#i-compass"/></svg>发现新功能</button>
+    <button class="drawer-link" data-nav="memory" type="button"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>搜索聊天记忆</button>
+    <button class="drawer-link" data-nav="logs" type="button"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg>实时日志</button>
+    <button class="drawer-link" data-nav="help" type="button"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>帮助与指令</button>
+    <div class="drawer-group-label">机器人与外观</div>
+    <button class="drawer-link" data-nav="appearance" type="button"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg>外观与阅读</button>
+    <button class="drawer-link" data-nav="settings" type="button"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg>系统设置</button>
+    <button class="drawer-link" data-nav="oai" type="button"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>AI 供应商与房间</button>
+    <button class="drawer-link" data-nav="ambient" type="button"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>角色与记录</button>
+    <button class="drawer-link" data-nav="jobs" type="button"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>后台任务</button>
+    <button class="drawer-link" data-nav="updates" type="button"><svg class="ico" aria-hidden="true"><use href="#i-update"/></svg>更新<span id="badge-updates"></span></button>
+    <button class="drawer-link" data-nav="recovery" type="button"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg>运行状态与消息送达</button>
     <details class="drawer-adv" id="drawer-adv">
-      <summary><span><b>高级工具</b><small>离线安装、日志、迁移与备份</small></span><svg class="ico ico-sm" aria-hidden="true"><use href="#i-gear"/></svg></summary>
+      <summary><span><b>高级工具</b><small>配置总览、本地安装、审计、迁移与备份</small></span><svg class="ico ico-sm" aria-hidden="true"><use href="#i-gear"/></svg></summary>
       <div class="drawer-adv-body">
-        <button class="drawer-link" data-nav="config"><svg class="ico" aria-hidden="true"><use href="#i-plug"/></svg>全部插件配置</button>
+        <button class="drawer-link" data-nav="config" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plug"/></svg>全部插件配置</button>
         <button type="button" class="drawer-link" id="pick-package"><svg class="ico" aria-hidden="true"><use href="#i-archive"/></svg>安装本地插件包</button>
         <input id="file-install" type="file" accept=".apkg,application/octet-stream" hidden>
-        <button class="drawer-link" data-nav="logs"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg>实时日志</button>
-        <button class="drawer-link" data-nav="audit"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>审计记录</button>
-        <button class="drawer-link" data-nav="migrate"><svg class="ico" aria-hidden="true"><use href="#i-swap"/></svg>迁移与核验</button>
-        <button class="drawer-link" data-nav="backups"><svg class="ico" aria-hidden="true"><use href="#i-archive"/></svg>配置备份</button>
+        <button class="drawer-link" data-nav="audit" type="button"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>审计记录</button>
+        <button class="drawer-link" data-nav="migrate" type="button"><svg class="ico" aria-hidden="true"><use href="#i-swap"/></svg>迁移与核验</button>
+        <button class="drawer-link" data-nav="backups" type="button"><svg class="ico" aria-hidden="true"><use href="#i-archive"/></svg>配置备份</button>
       </div>
     </details>
   </nav>
   <div class="drawer-tools">
     <div class="drawer-foot" id="drawer-foot"></div>
-      <button id="btn-theme" class="icon-btn" aria-label="切换深浅色" title="切换深浅色"><svg class="ico" id="theme-ico" aria-hidden="true"><use id="theme-use" href="#i-moon"/></svg></button>
-<button id="btn-refresh" type="button" class="icon-btn" aria-label="刷新状态" title="刷新状态"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+    <button id="btn-theme" class="icon-btn" type="button" aria-label="切换深浅色" title="切换深浅色"><svg class="ico" id="theme-ico" aria-hidden="true"><use id="theme-use" href="#i-moon"/></svg></button>
+    <button id="btn-refresh" type="button" class="icon-btn" aria-label="刷新状态" title="刷新状态"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg></button>
   </div>
 </aside>
 <div id="scrim" class="scrim" hidden></div>
@@ -167,12 +217,11 @@
       <h2 id="sheet-title">详情</h2>
       <p id="sheet-sub" class="sheet-sub"></p>
     </div>
-    <button id="sheet-close" class="icon-btn" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
+    <button id="sheet-close" class="icon-btn" type="button" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
   <div id="sheet-body" class="sheet-body"></div>
   <div id="sheet-savebar" class="sheet-savebar" hidden></div>
 </section>
-
 <div id="picker-scrim" class="scrim picker-scrim" hidden></div>
 <section id="picker-modal" class="picker-modal" role="dialog" aria-modal="true" aria-labelledby="picker-title" hidden>
   <div class="picker-head">
@@ -206,7 +255,8 @@
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="busy" class="busy" hidden aria-hidden="true"><span class="spinner"></span></div>
-<script src="workspace.js?v=3.14.3"></script>
-<script src="app.js?v=3.14.3"></script>
+<script src="workspace.js?v=3.16.0"></script>
+<script src="app.js?v=3.16.0"></script>
+<script>setTimeout(function(){if(document.body&&document.body.dataset.boot==='loading')document.body.dataset.boot='ready';},9000);</script>
 </body>
 </html>

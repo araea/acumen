@@ -16,7 +16,7 @@
   const root = document.documentElement;
   const qTab = params.get('tab');
   const MAIN_TABS = ['home', 'installed', 'memory', 'jobs', 'settings'];
-  const TAB_IDS = ['home','installed','memory','available','updates','jobs','recovery','config','settings','logs','audit','migrate','backups','ambient','oai'];
+  const TAB_IDS = ['home','installed','memory','available','updates','jobs','recovery','config','settings','appearance','logs','audit','migrate','backups','ambient','oai'];
   const store = {
     tab: TAB_IDS.includes(qTab) ? qTab : 'home', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0,
     doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', failedReceipts: null, failedError: '',
@@ -35,7 +35,7 @@
     lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, chromeCache: {},
     failedDismissed: [], unverifiedReceipts: [], failFilter: 'all', receiptBusy: '', stateEtag: '', stateFetching: false, recoverySeq: 0, confirmResolver: null, logStick: true, logFilterSig: '',
   };
-  const FORM_TABS = ['config','settings','logs','audit','migrate','backups','ambient','oai','memory'];
+  const FORM_TABS = ['config','settings','appearance','logs','audit','migrate','backups','ambient','oai','memory'];
   const cnTime = (value, ms = false) => { const n = Number(value || 0); if (!n) return '—'; const d = new Date(ms ? n : n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const monogram = (name, id) => {
@@ -110,39 +110,198 @@
   const fmtWhen = (sec) => { const n = Number(sec || 0); if (!n) return '—'; if (n <= 1) return '即将运行'; const d = new Date(n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }); };
   const fmtEvery = (sec) => { let s = Number(sec || 0); if (!s) return '—'; if (s < 60) return '每 ' + s + ' 秒'; if (s < 3600) return '每 ' + (Math.round(s / 60 * 10) / 10) + ' 分钟'; if (s < 86400) return '每 ' + (Math.round(s / 3600 * 10) / 10) + ' 小时'; return '每 ' + (Math.round(s / 86400 * 10) / 10) + ' 天'; };
 
-  function themePreference() { return localStorage.getItem('acumen_theme') || 'system'; }
+  /* ==================== 外观与阅读 ====================
+     Material 3 Expressive 主题引擎：种子色 → 整套 2025 规范角色；
+     配色缓存写进 localStorage，首帧由 index.html 的脚本直接贴回，不闪默认色。 */
+  const APPEARANCE_KEY = 'acumen.appearance.v1';
+  const THEME_ENGINE = 3;
+  const THEME_DEFAULT = { seed: '#5346c7', variant: 'fidelity', mode: 'system', contrast: 'system' };
+  const THEME_SEEDS = [['#5346c7', '靛青'], ['#0061a4', '海蓝'], ['#006a6a', '青碧'], ['#386a20', '松绿'], ['#8b5000', '琥珀'], ['#b3261e', '朱砂'], ['#b0275b', '海棠'], ['#6750a4', '紫藤'], ['#5f6368', '石墨']];
+  const THEME_VARIANTS = [['fidelity', '原色', '贴近品牌色，表面保持柔和'], ['tonal', '柔和', '主色收一点，表面带一丝色调，久看不累眼'], ['vibrant', '鲜明', '彩度更足，按钮与选中更醒目'], ['expressive', '跳色', '主色与第三色拉开色相，更有性格'], ['neutral', '素雅', '几乎只剩灰，颜色只留给要紧的地方'], ['monochrome', '黑白', '纯灰阶，只靠明暗分层']];
+  const THEME_MODES = [['system', '跟随系统', 'auto'], ['light', '浅色', 'light_mode'], ['dark', '深色', 'dark_mode']];
+  const THEME_CONTRASTS = [['system', '跟随系统'], ['standard', '标准'], ['medium', '中'], ['high', '高']];
+  const SCALES = [[0.9375, '小'], [1, '标准'], [1.125, '大'], [1.25, '特大']];
+  const READING_LINES = [['compact', '紧凑', 1.5], ['standard', '标准', 1.66], ['relaxed', '舒展', 1.84]];
+  const READING_WIDTHS = [['narrow', '窄', 980], ['standard', '适中', 1180], ['wide', '宽', 1340]];
+  const THEME_BASE_SURFACE = { light: '#fcf8ff', dark: '#13121a' };
+  let themePreview = (params.get('theme') === 'dark' || params.get('theme') === 'light') ? params.get('theme') : '';
+
+  const appearance = {
+    engine: null,
+    picked: [],
+    queue: Promise.resolve(),
+    syncTimer: 0,
+    stored() { try { return JSON.parse(localStorage.getItem(APPEARANCE_KEY) || 'null') || {}; } catch { return {}; } },
+    prefs() { return { ...THEME_DEFAULT, ...(this.stored().prefs || {}) }; },
+    scale() { const v = Number(this.stored().scale); return Number.isFinite(v) && v > 0 ? v : 1; },
+    reading() {
+      const r = this.stored().reading || {};
+      const line = READING_LINES.some((x) => x[0] === r.line) ? r.line : 'standard';
+      const width = READING_WIDTHS.some((x) => x[0] === r.width) ? r.width : 'standard';
+      return { line, width };
+    },
+    isDefault(p) { return Object.keys(THEME_DEFAULT).every((k) => p[k] === THEME_DEFAULT[k]); },
+    load() {
+      if (this.engine) return Promise.resolve(this.engine);
+      if (window.ZwTheme) return Promise.resolve((this.engine = window.ZwTheme));
+      return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = '/theme.js';
+        script.onload = () => window.ZwTheme ? resolve((this.engine = window.ZwTheme)) : reject(new Error('配色引擎没有准备好'));
+        script.onerror = () => reject(new Error('配色引擎加载失败，请刷新页面重试'));
+        document.head.append(script);
+      });
+    },
+    resolvedDark(prefs = this.prefs()) {
+      const mode = themePreview || prefs.mode || 'system';
+      return mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+    },
+    normalizePrefs(p) {
+      return {
+        seed: /^#[0-9a-f]{6}$/i.test(p.seed || '') ? p.seed.toLowerCase() : THEME_DEFAULT.seed,
+        variant: THEME_VARIANTS.some((x) => x[0] === p.variant) ? p.variant : THEME_DEFAULT.variant,
+        mode: THEME_MODES.some((x) => x[0] === p.mode) ? p.mode : THEME_DEFAULT.mode,
+        contrast: THEME_CONTRASTS.some((x) => x[0] === p.contrast) ? p.contrast : THEME_DEFAULT.contrast,
+      };
+    },
+    set(change, options) {
+      const run = this.queue.then(() => this.commit(change, options));
+      this.queue = run.catch(() => {});
+      return run;
+    },
+    async commit(change, { sync = true } = {}) {
+      const stored = this.stored();
+      const prefs = this.normalizePrefs({ ...THEME_DEFAULT, ...(stored.prefs || {}), ...change });
+      let css = '', surface = null;
+      if (!this.isDefault(prefs)) {
+        const engine = await this.load();
+        const built = engine.build(prefs);
+        css = built.css; surface = built.surface;
+      }
+      const next = { ...stored, prefs, css, surface, engine: THEME_ENGINE };
+      this.write(next);
+      this.apply(next);
+      if (sync) this.push(prefs);
+    },
+    setScale(scale) {
+      this.queue = this.queue.then(() => {
+        const v = Number(scale) || 1;
+        const next = { ...this.stored(), scale: v, engine: THEME_ENGINE };
+        this.write(next); this.apply(next);
+      });
+      return this.queue;
+    },
+    setReading(patch) {
+      this.queue = this.queue.then(() => {
+        const stored = this.stored();
+        const reading = { ...this.reading(), ...patch };
+        const next = { ...stored, reading, engine: THEME_ENGINE };
+        this.write(next); this.apply(next);
+      });
+      return this.queue;
+    },
+    write(value) { try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(value)); } catch {} },
+    apply(stored) {
+      stored = stored || this.stored();
+      const prefs = this.normalizePrefs({ ...THEME_DEFAULT, ...(stored.prefs || {}) });
+      let css = themePreview ? '' : (stored.engine === THEME_ENGINE ? (stored.css || '') : '');
+      let sheet = $('#zw-theme');
+      if (css) {
+        if (!sheet) { sheet = document.createElement('style'); sheet.id = 'zw-theme'; document.head.appendChild(sheet); }
+        sheet.textContent = css;
+      } else if (sheet) sheet.remove();
+      const dark = this.resolvedDark(prefs);
+      root.dataset.theme = dark ? 'dark' : 'light';
+      const scale = Number(stored.scale) || 1;
+      root.style.fontSize = scale && scale !== 1 ? (scale * 100) + '%' : '';
+      const reading = this.reading();
+      const line = (READING_LINES.find((x) => x[0] === reading.line) || READING_LINES[1])[2];
+      const width = (READING_WIDTHS.find((x) => x[0] === reading.width) || READING_WIDTHS[1])[2];
+      root.style.setProperty('--zw-reading-line', String(line));
+      root.style.setProperty('--zw-content-max', width + 'px');
+      root.dataset.readingLine = reading.line;
+      root.dataset.readingWidth = reading.width;
+      const surface = (!themePreview && stored.engine === THEME_ENGINE && stored.surface) ? stored.surface : null;
+      document.querySelectorAll('meta[name=theme-color]').forEach((meta) => {
+        const wantsDark = meta.media && meta.media.includes('dark');
+        if (surface) meta.content = dark ? surface.dark : surface.light;
+        else meta.content = wantsDark ? (dark ? THEME_BASE_SURFACE.dark : THEME_BASE_SURFACE.light) : THEME_BASE_SURFACE.light;
+        meta.media = 'all';
+      });
+      const use = $('#theme-use');
+      if (use) use.setAttribute('href', dark ? '#i-sun' : '#i-moon');
+      const btn = $('#btn-theme');
+      if (btn) {
+        btn.setAttribute('aria-label', dark ? '切换到浅色' : '切换到深色');
+        btn.title = dark ? '切换到浅色' : '切换到深色';
+      }
+      document.dispatchEvent(new CustomEvent('acumen:appearance'));
+    },
+    async engineReady() {
+      return this.load();
+    },
+    summary() {
+      const prefs = this.prefs();
+      const seed = (THEME_SEEDS.find((x) => x[0] === prefs.seed) || [prefs.seed, prefs.seed.toUpperCase()])[1];
+      const variant = (THEME_VARIANTS.find((x) => x[0] === prefs.variant) || ['', '原色'])[1];
+      const mode = (THEME_MODES.find((x) => x[0] === prefs.mode) || ['', '跟随系统'])[1];
+      const scale = (SCALES.find((x) => x[0] === this.scale()) || ['', '标准'])[1];
+      return seed + ' · ' + variant + ' · ' + (mode === '跟随系统' ? '明暗跟随系统' : mode) + ' · 字号' + scale;
+    },
+    push(prefs) {
+      clearTimeout(this.syncTimer);
+      this.syncTimer = setTimeout(async () => {
+        try { await api('/api/theme', { method: 'POST', body: prefs }); }
+        catch (e) { if (!/404|not found/i.test(String(e && e.message || e))) { /* 仅本机可用时保持静默 */ } }
+      }, 600);
+    },
+    async pull() {
+      try {
+        const remote = await api('/api/theme');
+        if (!remote || typeof remote !== 'object' || !remote.seed) return;
+        const wanted = this.normalizePrefs(remote);
+        const local = this.prefs();
+        if (!Object.keys(THEME_DEFAULT).every((k) => wanted[k] === local[k])) await this.set(wanted, { sync: false }).catch(() => {});
+        else this.refresh();
+      } catch {}
+      this.refresh();
+    },
+    refresh() {
+      const stored = this.stored();
+      if (!stored.prefs || stored.engine === THEME_ENGINE) return;
+      return this.set({}, { sync: false }).catch(() => {});
+    },
+    async pickImage(input) {
+      const file = input.files && input.files[0];
+      input.value = '';
+      if (!file) return;
+      const engine = await this.load();
+      let bitmap;
+      try { bitmap = await createImageBitmap(file); } catch { toast('这张图片打不开，换一张试试', true); return; }
+      const side = 128;
+      const ratio = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+      canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close && bitmap.close();
+      const colors = engine.fromImage(ctx.getImageData(0, 0, canvas.width, canvas.height).data, 4);
+      if (!colors.length) { toast('这张图里取不出像样的颜色，换一张色彩多一点的', true); return; }
+      this.picked = colors;
+      await this.set({ seed: colors[0] }, { sync: true });
+      if (store.tab === 'appearance') render(true);
+      toast('已从图中取到 ' + colors.length + ' 种颜色');
+    },
+  };
+  function themePreference() { return appearance.prefs().mode; }
   function applyFontScale(scale) {
-    const value = scale || localStorage.getItem('acumen_font') || 'standard';
-    localStorage.setItem('acumen_font', value);
-    const map = { standard: '', large: '17.5px', xlarge: '19px' };
-    document.documentElement.style.fontSize = map[value] || '';
+    const map = { standard: 1, large: 1.125, xlarge: 1.25 };
+    return appearance.setScale(typeof scale === 'number' ? scale : (map[scale] || 1));
   }
-  function setThemeButton(dark) {
-    const btn = $('#btn-theme');
-    const pref = themePreference();
-    document.querySelectorAll('meta[name=theme-color]').forEach(m => {
-      const wantsDark = m.content.toUpperCase() === '#12131D';
-      m.media = pref === 'system' ? (wantsDark ? '(prefers-color-scheme: dark)' : '(prefers-color-scheme: light)')
-        : (dark === wantsDark ? 'all' : 'not all');
-    });
-    const use = $('#theme-use');
-    if (use) use.setAttribute('href', dark ? '#i-sun' : '#i-moon');
-    if (btn) {
-      btn.setAttribute('aria-label', dark ? '切换到浅色' : '切换到深色');
-      btn.title = dark ? '切换到浅色' : '切换到深色';
-    }
-  }
-  function applyTheme() {
-    const qTheme = params.get('theme');
-    if (qTheme === 'dark' || qTheme === 'light') { localStorage.setItem('acumen_theme', qTheme); params.delete('theme'); }
-    const pref = themePreference();
-    const dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-    root.dataset.theme = dark ? 'dark' : 'light';
-    setThemeButton(dark);
-    applyFontScale();
-  }
-  applyTheme();
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (themePreference() === 'system') applyTheme(); });
+  function applyTheme() { appearance.apply(); }
+  appearance.apply();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!themePreview && appearance.prefs().mode === 'system') appearance.apply(); });
 
   const splitList = (text) => String(text || '').split(/[\n,，;；]+/).map((x) => x.trim()).filter(Boolean);
   const uniq = (list) => { const out = []; for (const x of list) if (x && !out.includes(x)) out.push(x); return out; };
@@ -184,9 +343,14 @@
   $('#confirm-ok').addEventListener('click', () => settleConfirm(true));
   $('#confirm-cancel').addEventListener('click', () => settleConfirm(false));
   $('#confirm-scrim').addEventListener('click', () => settleConfirm(false));
+  let progressTimer = 0;
   function setBusy(delta) {
     store.busy = Math.max(0, store.busy + delta);
     $('#busy').hidden = store.busy === 0;
+    const bar = $('#progress');
+    clearTimeout(progressTimer);
+    if (store.busy > 0) progressTimer = setTimeout(() => { const b = $('#progress'); if (b && store.busy > 0) b.hidden = false; }, 160);
+    else if (bar) bar.hidden = true;
   }
   async function api(path, options = {}) {
     const sep = path.includes('?') ? '&' : '?';
@@ -290,7 +454,7 @@
     return String(hay || '').toLowerCase().includes(q);
   }
   const workspace = createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErrors, pluginAllDisabled,
-    updateEntries, recentPlugins, installedForEntry, pluginListSort, proTerms, proNfkc });
+    updateEntries, recentPlugins, installedForEntry, pluginListSort, proTerms, proNfkc, fmtUptime, fmtSize, platformName, fmtWhen });
 
   function pluginSearchText(p) {
     return [p.id, p.display_name, p.summary, p.tagline, (p.keywords || []).join(' '), p.help_text, (p.commands || []).map((c) => c.name + ' ' + (c.aliases || []).join(' ')).join(' ')].join(' ');
@@ -891,8 +1055,8 @@
         (actions ? '<div class="card-actions">' + actions + '</div>' : '') + '</article>';
     }).join('');
     const jobLabels = { queued: '排队', running: '运行中', done: '完成', failed: '失败', cancelled: '已取消', expired: '已过期' }; const metrics = ['queued', 'running', 'done', 'failed', 'cancelled', 'expired'].map((k) => '<div class="metric-tile"><b>' + Number(counts[k] || 0) + '</b><span>' + jobLabels[k] + '</span></div>').join('');
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">后台任务</div><div class="hint">慢模型、媒体处理等需要等待的事情会排在这里；失败可以重新尝试，重启也不会丢。</div></div><button class="mini-btn" data-action="jobs-refresh">刷新任务</button></div>' +
-      '<div class="metric-grid">' + metrics + '</div></div>' + filterRow + '<div class="section-head"><h2>最近任务</h2><span>' + matched.length + ' / ' + store.jobs.length + ' 条 · 进行中 ' + active + '</span></div>' +
+    return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">后台任务</h1><p class="page-sub">慢模型、媒体处理等需要等待的事情会排在这里；失败可以重新尝试，重启也不会丢。</p></div><div class="page-actions"><button class="mini-btn" data-action="jobs-refresh">刷新任务</button></div></header>' +
+      '<div class="card"><div class="metric-grid">' + metrics + '</div></div>' + filterRow + '<div class="section-head"><h2>最近任务</h2><span>' + matched.length + ' / ' + store.jobs.length + ' 条 · 进行中 ' + active + '</span></div>' +
       '<div class="grid">' + (cards || '<div class="empty"><strong>暂无任务</strong>慢模型、媒体处理等长任务会在这里显示状态与恢复操作。</div>') + '</div></div>';
   }
   function renderRecovery() {
@@ -915,6 +1079,7 @@
       ? '<details class="unverified-history"><summary>已停止自动核对的记录 ' + unverifiedCount + ' 条</summary><p class="section-note">这些记录已停止后台自动核对，不再提醒；可手动核对一次或忽略收起。</p><div class="grid" style="margin-top:8px">' + store.unverifiedReceipts.map((r) => receiptCard(r, false)).join('') + '</div></details>'
       : '';
     return '<div class="page">' +
+      '<header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">运行状态</h1><p class="page-sub">' + esc(bootText) + ' · 消息送达、后台任务与诊断信息都在这页。</p></div><div class="page-actions"><button class="mini-btn" data-action="doctor-refresh">刷新状态</button></div></header>' +
       recoveryFailuresBanner() +
       '<section id="failed-section" aria-label="发送失败与处理"><div class="section-head"><h2 tabindex="-1">发送失败与处理</h2><div class="section-actions"><span>' + failedCount + ' 条</span>' + (failedCount ? '<button class="mini-btn" type="button" data-action="dismiss-all-failed" aria-label="忽略全部发送失败记录">忽略全部…</button>' : '') + '</div></div>' +
       (failedCount ? '<p class="section-note">「再核对一次」只查询平台消息记录确认是否已送达，不会重复发送；「忽略」只收起提醒，不删除聊天或插件数据。</p>' : '') +
@@ -1069,6 +1234,7 @@
     const hasFilters = memoryHasFilters(mem);
     const customHidden = mem.range !== 'custom';
     return '<div class="page mem-page">' +
+      '<header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">记忆</h1><p class="page-sub">在全部会话的历史消息里按相关度查找；支持关键词、整句、成员与类型筛选，点开任意一条可以看当时的上下文。</p></div></header>' +
       '<div class="card mem-search-card">' +
         '<label class="mem-search-field" for="mem-q">' +
           '<span class="mem-search-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>' +
@@ -1710,8 +1876,12 @@
         '<div class="form-row"><label for="sf-name">实例名称</label><input class="input" id="sf-name" data-sf="instance_name" value="' + esc(f.instance_name) + '" autocomplete="off"></div>' +
         '<div class="form-row"><label for="sf-prefix">指令前缀</label><input class="input" id="sf-prefix" data-sf="prefixes" value="' + esc(f.prefixes) + '" placeholder="! /"><div class="hint-inline">多个前缀用空格或逗号分开，最多 8 个</div></div></div>' +
         '<div class="card settings-card"><h3>外观与阅读</h3>' +
-        '<div class="form-row"><div class="settings-label">主题</div><div class="settings-options" role="group" aria-label="主题">' + [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([v, l]) => '<button class="segment-btn' + (theme === v ? ' active' : '') + '" data-action="theme-set" data-theme="' + v + '" aria-pressed="' + (theme === v) + '">' + l + '</button>').join('') + '</div></div>' +
-        '<div class="form-row"><div class="settings-label">字号</div><div class="settings-options" role="group" aria-label="字号">' + [['standard', '标准'], ['large', '大'], ['xlarge', '特大']].map(([v, l]) => '<button class="segment-btn' + (font === v ? ' active' : '') + '" data-action="font-scale" data-scale="' + v + '" aria-pressed="' + (font === v) + '">' + l + '</button>').join('') + '</div><div class="hint-inline">只在这台设备生效，选择后自动保存</div></div></div></div>' +
+        '<button type="button" class="appearance-card" data-action="go-appearance">' +
+          '<span class="tile-large" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg></span>' +
+          '<span class="appearance-copy"><strong>主题、配色与阅读习惯</strong><span>' + esc(appearance.summary()) + ' · 行距 ' + esc((READING_LINES.find((x) => x[0] === appearance.reading().line) || ['', '标准'])[1]) + '</span></span>' +
+          '<span class="appearance-swatches" aria-hidden="true"><i></i><i></i><i></i></span>' +
+          '<span class="appearance-action">自定义<svg class="ico" aria-hidden="true"><use href="#i-next"/></svg></span>' +
+        '</button></div></div>' +
         '<div class="card settings-card"><div class="switch-row"><div><h3>自动更新</h3><div class="hint">在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。</div></div><label class="switch"><input type="checkbox" data-sf-check="update.auto" ' + (f.update.auto ? 'checked' : '') + ' aria-label="自动更新"><span class="track"></span><span class="thumb"></span></label></div>' +
         '<details class="adv-details settings-adv"><summary>高级设置 · 更新源、时间与控制台</summary><div class="adv-body">' +
         '<div class="section-head" style="margin:4px 0 0"><h2>更新源与时间</h2></div>' +
@@ -1827,18 +1997,109 @@
         '<div class="card-actions"><button class="mini-btn primary" data-action="open-plugin-config" data-id="' + esc(p.id) + '">调整设置</button>' +
         ((p.panels || []).length ? '<button class="mini-btn" data-action="open-plugin" data-id="' + esc(p.id) + '">详情与面板</button>' : '') + '</div></div></div></article>';
     }).join('');
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">全部插件配置</div><div class="hint">' + all.length + ' 个功能 · ' + totalFields + ' 项设置；常用项直接调，高级项已折叠；保存自动备份并立即生效</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="go-backups">配置备份</button><button class="mini-btn" data-action="go-settings">系统设置</button></div></div>' +
+    return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">全部插件配置</h1><p class="page-sub">' + all.length + ' 个功能 · ' + totalFields + ' 项设置；常用项直接调，高级项已折叠；保存自动备份并立即生效。</p></div><div class="page-actions"><button class="mini-btn" data-action="go-backups">配置备份</button><button class="mini-btn" data-action="go-settings">系统设置</button></div></header>' +
+      '<div class="card">' +
       filterBarHtml('config', all.length, sectionCountsFor(all, pluginSection), quickDefs, list.length,
         [['default', '默认排序'], ['name', '按名称'], ['fields', '配置项多优先']]) + '</div>' +
       '<div class="grid">' + (cards || '<div class="empty"><strong>没有匹配的插件</strong>调整分类或快捷筛选，或清除筛选查看全部 ' + all.length + ' 个插件。</div>') + '</div></div>';
   }
+  /* ==================== 外观与阅读页 ==================== */
+  function appearanceSwatch(hex, label, checked, engine) {
+    const s = engine ? engine.sample(hex, 'tonal') : { primary: hex, secondary: '#e4dff9', tertiary: '#775376' };
+    return '<label class="swatch" style="--_seed:' + hex + ';--_a:' + s.primary + ';--_b:' + s.secondary + ';--_c:' + s.tertiary + '">' +
+      '<input type="radio" name="seed" value="' + hex + '"' + (checked ? ' checked' : '') + '>' +
+      '<span class="swatch-disc" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span>' +
+      '<span class="swatch-label">' + esc(label) + '</span></label>';
+  }
+  function renderAppearance() {
+    const prefs = appearance.prefs();
+    const scale = appearance.scale();
+    const reading = appearance.reading();
+    const engine = appearance.engine;
+    if (!engine) {
+      appearance.load().then(() => { if (store.tab === 'appearance') render(true); }).catch((e) => toast(e.message || String(e), true));
+    }
+    const presets = THEME_SEEDS.map(([hex]) => hex);
+    const picked = appearance.picked.filter((hex) => !presets.includes(hex));
+    const custom = !presets.includes(prefs.seed) && !picked.includes(prefs.seed);
+    const radio = (name, value, checked, label, icon) =>
+      '<label class="segment"><input type="radio" name="' + name + '" value="' + value + '" data-appa="' + name + '"' + (checked ? ' checked' : '') + '>' + (icon ? (icon === 'auto' ? '<svg class="ico" aria-hidden="true"><use href="#i-contrast"/></svg>' : '<svg class="ico" aria-hidden="true"><use href="#i-' + icon + '"/></svg>') : '') + esc(label) + '</label>';
+    const seedSwatches = THEME_SEEDS.map(([hex, label]) => appearanceSwatch(hex, label, hex === prefs.seed, engine)).join('') +
+      picked.map((hex, i) => appearanceSwatch(hex, '图中 ' + (i + 1), hex === prefs.seed, engine)).join('') +
+      '<label class="swatch swatch-custom' + (custom ? ' state' : '') + '" id="seed-custom-swatch" data-on="' + (custom ? '1' : '0') + '" style="--_seed:' + esc(prefs.seed) + '">' +
+        '<input type="color" name="seed-custom" id="seed-custom" value="' + esc(prefs.seed) + '" aria-label="自选主题色">' +
+        '<span class="swatch-disc" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg></span>' +
+        '<span class="swatch-label">自选 <span class="num" id="seed-custom-hex">' + (custom ? esc(prefs.seed.toUpperCase()) : '') + '</span></span>' +
+      '</label>';
+    const variantCards = THEME_VARIANTS.map(([id, label, hint]) => {
+      const sample = engine ? engine.sample(prefs.seed, id) : { primary: prefs.seed, secondary: 'var(--md-sys-color-secondary-container)', tertiary: 'var(--md-sys-color-tertiary)' };
+      return '<label class="variant" data-variant-sample="' + id + '" style="--_a:' + sample.primary + ';--_b:' + sample.secondary + ';--_c:' + sample.tertiary + '">' +
+        '<input type="radio" name="variant" value="' + id + '" data-appa="variant"' + (id === prefs.variant ? ' checked' : '') + ' aria-describedby="variant-' + id + '-hint">' +
+        '<span class="variant-strip" aria-hidden="true"><i></i><i></i><i></i></span>' +
+        '<span class="variant-text"><span class="variant-name">' + esc(label) + '</span><span class="variant-hint" id="variant-' + id + '-hint">' + esc(hint) + '</span></span>' +
+        '<span class="variant-check" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span></label>';
+    }).join('');
+    return '<div class="page appearance-page" id="appearance">' +
+      '<header class="page-head"><div class="page-head-text">' +
+        '<button type="button" class="appearance-back" data-action="go-settings"><svg class="ico" aria-hidden="true"><use href="#i-next"/></svg>设置</button>' +
+        '<h1 class="page-title" tabindex="-1">外观</h1>' +
+        '<p class="page-sub">只改这个控制台的样子与阅读习惯，群里的卡片不受影响；改动立刻生效，自动记住。</p>' +
+      '</div></header>' +
+      '<section class="card look-preview" aria-labelledby="look-preview-title">' +
+        '<h2 class="visually-hidden" id="look-preview-title">实时预览</h2>' +
+        '<div class="look-hero" aria-hidden="true"><span class="look-hero-label">运行中</span><span class="look-hero-value">3 天 4 小时</span><span class="look-hero-dot"></span></div>' +
+        '<div class="look-row" aria-hidden="true"><span class="task-icon tone-ai"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg></span><span class="look-lines"><b>预览</b><span>按钮、开关与状态都跟着变</span></span><span class="look-switch"></span></div>' +
+        '<div class="look-actions" aria-hidden="true"><span class="btn-filled">主要</span><span class="btn-tonal">次要</span><span class="status">已选</span><span class="status status-success">成功</span><span class="status status-warning">提醒</span></div>' +
+        '<p class="hint-inline" id="appearance-summary">' + esc(appearance.summary()) + '</p>' +
+      '</section>' +
+      '<section class="appearance-section" aria-labelledby="seed-title">' +
+        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="seed-title">主题色</h2><span class="appearance-section-meta">整套配色由它推出，文字对比度自动达标</span></div>' +
+        '<fieldset class="swatches" aria-labelledby="seed-title">' + seedSwatches + '</fieldset>' +
+        '<div class="appearance-actions"><label class="tonal-btn outline file-btn"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>从图片取色<input type="file" name="seed-image" accept="image/*" class="visually-hidden" aria-label="从图片取色"></label></div>' +
+      '</section>' +
+      '<section class="appearance-section" aria-labelledby="variant-title">' +
+        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="variant-title">配色风格</h2><span class="appearance-section-meta">同一颗种子，六种气质</span></div>' +
+        '<fieldset class="variants" aria-labelledby="variant-title">' + variantCards + '</fieldset>' +
+      '</section>' +
+      '<section class="appearance-section" aria-labelledby="look-title"><div class="appearance-section-head"><h2 class="appearance-section-title" id="look-title">明暗、对比度与字号</h2></div>' +
+        '<div class="appearance-settings">' +
+          '<div class="appearance-setting"><div class="appearance-setting-label"><b id="mode-title">明暗</b><span>可跟随系统自动切换</span></div><fieldset class="segmented" aria-labelledby="mode-title">' + THEME_MODES.map(([id, label, icon]) => radio('mode', id, id === prefs.mode, label, icon)).join('') + '</fieldset></div>' +
+          '<div class="appearance-setting"><div class="appearance-setting-label"><b id="contrast-title">对比度</b><span>跟随系统时，打开系统增强对比度自动换中档</span></div><fieldset class="segmented" aria-labelledby="contrast-title">' + THEME_CONTRASTS.map(([id, label]) => radio('contrast', id, id === prefs.contrast, label)).join('') + '</fieldset></div>' +
+          '<div class="appearance-setting"><div class="appearance-setting-label"><b id="scale-title">字号</b><span>只在这台设备上生效，整页按比例放大，排版不挤</span></div><fieldset class="segmented" aria-labelledby="scale-title">' + SCALES.map(([value, label]) => '<label class="segment"><input type="radio" name="scale" value="' + value + '" data-appa="scale"' + (Math.abs(value - scale) < 0.0001 ? ' checked' : '') + '>' + esc(label) + '</label>').join('') + '</fieldset></div>' +
+        '</div></section>' +
+      '<section class="appearance-section" aria-labelledby="reading-title"><div class="appearance-section-head"><h2 class="appearance-section-title" id="reading-title">阅读配置</h2><span class="appearance-section-meta">为你读得久一点：行距与版心宽度</span></div>' +
+        '<div class="appearance-settings">' +
+          '<div class="appearance-setting"><div class="appearance-setting-label"><b id="line-title">行距</b><span>正文与列表的呼吸感</span></div><fieldset class="segmented" aria-labelledby="line-title">' + READING_LINES.map(([id, label]) => radio('reading-line', id, id === reading.line, label, 'line-height')).join('') + '</fieldset></div>' +
+          '<div class="appearance-setting"><div class="appearance-setting-label"><b id="width-title">版心宽度</b><span>宽屏上每行放多少字</span></div><fieldset class="segmented" aria-labelledby="width-title">' + READING_WIDTHS.map(([id, label]) => radio('reading-width', id, id === reading.width, label, 'width')).join('') + '</fieldset></div>' +
+        '</div></section>' +
+      '<div class="appearance-actions"><button type="button" class="tonal-btn outline" data-action="appearance-reset"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>恢复默认外观</button></div>' +
+    '</div>';
+  }
+
   function filteredLogs() {
     const list = (store.logsData && store.logsData.entries) || [];
     const q = store.logQuery.trim().toLowerCase();
     return list.filter((e) => (!store.logLevel || e.level === store.logLevel) && (!store.logFile || e.file === store.logFile) && (!q || ((e.text || '') + ' ' + (e.file || '')).toLowerCase().includes(q)));
   }
+  const logParseCache = new WeakMap();
+  function logParsed(e) {
+    if (e && typeof e === 'object') { const hit = logParseCache.get(e); if (hit) return hit; }
+    const raw = String((e && e.text) || '');
+    let ts = 0, text = raw;
+    const m = /^(\d{10})(?:\s*(\d{10}))?\s*(.*)$/.exec(raw);
+    if (m) { ts = Number(m[2] || m[1]); text = m[3] || ''; }
+    let at = '';
+    if (ts) { try { at = new Date(ts * 1000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); } catch {} }
+    let level = String((e && e.level) || 'info').toLowerCase();
+    if (level === 'erro' || level === 'err') level = 'error';
+    if (level === 'debg') level = 'debug';
+    const parsed = { at: at || '—', level, source: String((e && e.file) || '').replace(/^plugin-/, '').replace(/\.log$/, ''), text: text || raw };
+    if (e && typeof e === 'object') logParseCache.set(e, parsed);
+    return parsed;
+  }
   function logRowHtml(e) {
-    return '<div class="log-line lv-' + esc(e.level || 'info') + '"><span class="log-file">' + esc((e.file || '').replace(/^plugin-/, '').replace(/\.log$/, '')) + '</span><span>' + esc(e.text || '') + '</span></div>';
+    const row = logParsed(e);
+    return '<div class="log-line lv-' + esc(row.level) + '"><time class="log-time">' + esc(row.at) + '</time><span class="log-file" title="' + esc(row.source) + '">' + esc(row.source) + '</span><span class="log-msg">' + esc(row.text) + '</span></div>';
   }
   function logEntriesHtml() {
     const rows = filteredLogs();
@@ -1875,15 +2136,19 @@
     } finally { store.logsBusy = false; if (!silent) setBusy(-1); }
   }
   function renderLogs() {
-    if (!store.logsData) return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">实时日志</div><div class="hint">' + (store.logsError ? esc(store.logsError) : '正在读取日志…') + '</div></div><button class="mini-btn" data-action="logs-refresh">读取日志</button></div></div></div>';
+    if (!store.logsData) return '<div class="page logs-page"><div class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">实时日志</h1><p class="page-sub">' + (store.logsError ? esc(store.logsError) : '正在读取日志…') + '</p></div><button class="mini-btn" data-action="logs-refresh">读取日志</button></div><div class="card"><div class="skeleton"></div></div></div>';
     const files = store.logsData.files || [];
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">实时日志</div><div class="hint">按时间合并所有插件与宿主日志，已脱敏；可搜索、筛选级别与来源，支持复制和导出</div></div><label class="switch"><input type="checkbox" id="log-follow" data-log="follow" ' + (store.logFollow ? 'checked' : '') + ' aria-label="跟随最新日志"><span class="track"></span><span class="thumb"></span></label></div>' +
+    const activeLevel = store.logLevel || '';
+    const levels = [['', '全部'], ['info', '信息'], ['warn', '警告'], ['error', '错误'], ['debug', '调试']];
+    return '<div class="page logs-page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">实时日志</h1><p class="page-sub">合并所有插件与宿主日志并按时间排序，已脱敏；可搜索、筛选级别与来源，支持复制和导出。</p></div><div class="page-actions"><button class="mini-btn" data-action="logs-refresh">刷新</button><button class="mini-btn" data-action="logs-copy">复制</button><button class="mini-btn" data-action="logs-export">导出</button></div></header>' +
+      '<div class="card">' +
       '<div class="log-toolbar"><input class="input" id="log-query" data-log="query" type="search" placeholder="搜索日志内容或来源" aria-label="搜索日志" value="' + esc(store.logQuery) + '" autocomplete="off">' +
-      '<select class="input" id="log-level" data-log="level" aria-label="日志级别">' + [['', '全部级别'], ['info', 'info'], ['warn', 'warn'], ['error', 'error'], ['debug', 'debug']].map(([v, l]) => '<option value="' + v + '" ' + (store.logLevel === v ? 'selected' : '') + '>' + l + '</option>').join('') + '</select>' +
-      '<select class="input" id="log-file" data-log="file" aria-label="日志来源"><option value="">全部来源</option>' + files.map((f) => '<option value="' + esc(f.name) + '" ' + (store.logFile === f.name ? 'selected' : '') + '>' + esc(f.name.replace(/^plugin-/, '').replace(/\\.log$/, '')) + '</option>').join('') + '</select>' +
-      '<button class="mini-btn" data-action="logs-refresh">刷新</button><button class="mini-btn" data-action="logs-copy">复制</button><button class="mini-btn" data-action="logs-export">导出</button></div>' +
+      '<select class="input" id="log-level" data-log="level" aria-label="日志级别">' + levels.map(([v, l]) => '<option value="' + v + '" ' + (activeLevel === v || (v === '' && activeLevel === 'all') ? 'selected' : '') + '>' + l + '</option>').join('') + '</select>' +
+      '<select class="input" id="log-file" data-log="file" aria-label="日志来源"><option value="">全部来源</option>' + files.map((f) => '<option value="' + esc(f.name) + '" ' + (store.logFile === f.name ? 'selected' : '') + '>' + esc(f.name.replace(/^plugin-/, '').replace(/\.log$/, '')) + '</option>').join('') + '</select>' +
+      '</div>' +
       (store.logsError ? '<div class="notice err">' + esc(store.logsError) + '</div>' : '') +
-      '<div class="log-meta"><span id="log-count">' + filteredLogs().length + ' / ' + ((store.logsData.entries || []).length) + ' 条</span><span>共 ' + files.length + ' 个日志文件 · 最近 ' + (store.logsData.returned || 0) + ' 行 · <span id="log-stream-state">' + (store.logStreamOn ? 'SSE 实时推送中' : '轮询回退') + '</span></span></div>' +
+      '<div class="log-meta"><span id="log-count">' + filteredLogs().length + ' / ' + ((store.logsData.entries || []).length) + ' 条</span><label class="log-follow-toggle"><span>跟随最新</span><span class="switch"><input type="checkbox" id="log-follow" data-log="follow" ' + (store.logFollow ? 'checked' : '') + ' aria-label="跟随最新日志"><span class="track"></span><span class="thumb"></span></span></label></div>' +
+      '<div class="log-meta"><span>共 ' + files.length + ' 个日志文件 · 最近 ' + (store.logsData.returned || 0) + ' 行 · <span id="log-stream-state">' + (store.logStreamOn ? '实时推送中' : '轮询回退') + '</span></span></div>' +
       '<div class="log-view" id="log-entries" tabindex="0" aria-label="运行日志列表">' + logEntriesHtml() + '</div></div></div>';
   }
   function auditItemsHtml() {
@@ -1903,7 +2168,7 @@
   }
   function renderAudit() {
     const items = (store.auditData && store.auditData.items) || [];
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">审计记录</div><div class="hint">控制面板动作、配置修改、备份恢复与管理操作留痕（最近 300 条）</div></div><button class="mini-btn" data-action="audit-refresh">刷新</button></div>' +
+    return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">审计记录</h1><p class="page-sub">控制面板动作、配置修改、备份恢复与管理操作留痕（最近 300 条）。</p></div><div class="page-actions"><button class="mini-btn" data-action="audit-refresh">刷新</button></div></header><div class="card">' +
       (store.auditError ? '<div class="notice err">' + esc(store.auditError) + '</div>' : '') +
       '<div class="form-row"><label for="audit-query">筛选</label><input class="input" id="audit-query" type="search" data-audit="query" value="' + esc(store.auditQuery) + '" placeholder="搜索操作者、动作或详情" autocomplete="off"></div>' +
       '<div class="hint-inline" id="audit-count">' + items.length + ' 条记录</div></div>' +
@@ -1940,7 +2205,7 @@
         (shown.length ? '<div class="diff-view">' + shown.map((o) => '<div class="diff-line ' + esc(o.op) + '"><span class="mark">' + (o.op === 'add' ? '+' : o.op === 'del' ? '−' : ' ') + '</span><span>' + esc(o.text) + '</span></div>').join('') + '</div>' : '<div class="empty-inline">与当前配置没有差异</div>') +
         (ops.filter((o) => o.op !== 'same').length > shown.length ? '<div class="hint-inline" style="margin-top:6px">差异较多，仅显示前 600 行变更</div>' : '') + '</div>';
     }
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">配置备份</div><div class="hint">每次保存配置、设置与恢复前自动备份原 config.toml（保留最近 40 份）；可查看脱敏差异并一键恢复</div></div><div class="card-actions" style="margin:0"><button class="mini-btn primary" data-action="backup-create">立即备份</button><button class="mini-btn" data-action="backups-refresh">刷新</button></div></div>' +
+    return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">配置备份</h1><p class="page-sub">每次保存配置、设置与恢复前自动备份原 config.toml（保留最近 40 份）；可查看脱敏差异并一键恢复。</p></div><div class="page-actions"><button class="mini-btn primary" data-action="backup-create">立即备份</button><button class="mini-btn" data-action="backups-refresh">刷新</button></div></header><div class="card">' +
       (store.backupsError ? '<div class="notice err">' + esc(store.backupsError) + '</div>' : '') +
       (store.backups === null ? '<div class="empty-inline">正在读取备份…</div>' : (list.length ? '<div class="kv-list">' + list.map((b) => '<div class="backup-item"><div class="backup-meta"><b>' + esc(b.id) + '</b><span>' + esc(cnTime(b.created_at, true)) + ' · ' + esc(b.reason || '') + ' · ' + fmtSize(b.size) + '</span></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="backup-diff" data-id="' + esc(b.id) + '">查看差异</button><button class="mini-btn" data-action="backup-restore" data-id="' + esc(b.id) + '">恢复此备份</button></div></div>').join('') + '</div>' : '<div class="empty-inline">还没有配置备份；首次保存设置或手动备份后会出现在这里</div>')) + '</div>' + detailHtml + '</div>';
   }
@@ -2086,10 +2351,10 @@
           '<div class="kv-list" style="margin-top:8px">' + ((c.recent || []).length ? (c.recent || []).map((m) => '<div class="kv-row"><div class="kv-key">' + esc(m.role === 'assistant' ? '知微' : (m.user || '群友')) + ' · ' + esc(cnTime(m.ts)) + '</div><div class="kv-val">' + esc(m.text || '') + '</div></div>').join('') : '<div class="empty-inline">暂无记录</div>') + '</div></details>';
         }).join('') : '<div class="card"><div class="empty-inline">还没有搭话记录</div></div>');
     }
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">角色与记录</div><div class="hint">人设、本体、群规、语感四个文件可直接编辑并热生效；另可查看世界状态、共享表情库与近期搭话记录</div></div><div class="card-actions" style="margin:0"><button class="mini-btn" data-action="ambient-refresh">刷新</button><button class="mini-btn" data-action="open-plugin-config" data-id="ambient">编辑 ambient 配置</button></div></div>' +
+    return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">角色与记录</h1><p class="page-sub">人设、本体、群规、语感四个文件可直接编辑并热生效；另可查看世界状态、共享表情库与近期搭话记录。</p></div><div class="page-actions"><button class="mini-btn" data-action="ambient-refresh">刷新</button><button class="mini-btn" data-action="open-plugin-config" data-id="ambient">编辑 ambient 配置</button></div></header>' +
       (store.ambientError ? '<div class="notice err">' + esc(store.ambientError) + '</div>' : '') +
-      '<nav class="settings-tabs" role="tablist" aria-label="ambient 分区"><button class="settings-tab" role="tab" aria-selected="' + (tab === 'files') + '" data-action="ambient-tab" data-atab="files">人设与规则</button><button class="settings-tab" role="tab" aria-selected="' + (tab === 'records') + '" data-action="ambient-tab" data-atab="records">世界与记录</button></nav></div>' +
-      '<div style="margin-top:12px">' + body + '</div></div>';
+      '<div class="card"><nav class="settings-tabs" role="tablist" aria-label="ambient 分区"><button class="settings-tab" role="tab" aria-selected="' + (tab === 'files') + '" data-action="ambient-tab" data-atab="files">人设与规则</button><button class="settings-tab" role="tab" aria-selected="' + (tab === 'records') + '" data-action="ambient-tab" data-atab="records">世界与记录</button></nav></div>' +
+      '<div>' + body + '</div></div>';
   }
   async function loadOai(silent = false) {
     if (!silent) setBusy(1);
@@ -2196,10 +2461,10 @@
     const tabs = [['providers', '供应商'], ['rooms', '房间 ' + rooms], ['inbox', '收件箱 ' + inbox]];
     const body = tab === 'rooms' ? renderOaiRoomsTab(d) : tab === 'inbox' ? renderOaiInboxTab(d) : renderOaiProvidersTab(d);
     const hint = '默认模型 ' + esc(d.effective_default_model || d.default_model || '—') + ' · ' + rooms + ' 间房 · 收件箱 ' + inbox + ' 个文件；密钥只显示是否已设置、不回显';
-    return '<div class="page"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">AI 房间与供应商</div><div class="hint">' + hint + '</div></div></div>' +
+    return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">AI 供应商与房间</h1><p class="page-sub">' + hint + '。</p></div></header>' +
       (store.oaiError ? '<div class="notice err">' + esc(store.oaiError) + '</div>' : '') +
-      '<nav class="settings-tabs" role="tablist" aria-label="OAI 分区">' + tabs.map(([id, label]) => '<button class="settings-tab" role="tab" aria-selected="' + (tab === id) + '" data-action="oai-tab" data-otab="' + id + '">' + esc(label) + '</button>').join('') + '</nav></div>' +
-      '<div style="margin-top:12px">' + body + '</div></div>';
+      '<div class="card"><nav class="settings-tabs" role="tablist" aria-label="OAI 分区">' + tabs.map(([id, label]) => '<button class="settings-tab" role="tab" aria-selected="' + (tab === id) + '" data-action="oai-tab" data-otab="' + id + '">' + esc(label) + '</button>').join('') + '</nav></div>' +
+      '<div>' + body + '</div></div>';
   }
   async function oaiPanelAction(action, params, confirm) {
     const body = { params: params || {} };
@@ -2296,26 +2561,20 @@
     if (content && store.lastSig !== key) { store.lastSig = key; content.innerHTML = html; }
     const row = document.querySelector('.search-row'); if (row) row.hidden = true;
   }
-  function syncDockIndicator() {
-    const dock = document.querySelector('.nav-dock'), ind = $('#dock-indicator');
-    if (!dock || !ind || dock.classList.contains('scrubbing')) return;
-    if (window.matchMedia('(min-width: 780px)').matches) return;
-    const active = dock.querySelector('.nav-item.active');
-    if (!active) return;
-    const icon = active.querySelector('.nav-icon') || active;
-    const dr = dock.getBoundingClientRect(), ir = active.getBoundingClientRect(), cr = icon.getBoundingClientRect();
-    if (!dr.width || !ir.width || !cr.width) return;
-    const w = Math.max(52, Math.min(64, Math.round(ir.width - 8)));
-    const h = ind.offsetHeight || 32;
-    const x = cr.left + cr.width / 2 - (dr.left + dock.clientLeft) - w / 2;
-    const y = cr.top + cr.height / 2 - (dr.top + dock.clientTop) - h / 2;
-    dock.style.setProperty('--dock-x', x.toFixed(2) + 'px');
-    dock.style.setProperty('--dock-y', y.toFixed(2) + 'px');
-    ind.style.width = w + 'px';
-    ind.style.transform = 'translate3d(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px,0) scaleX(1)';
+  function syncDockIndicator() { paintNavPill(true, true); }
+  function pageTitleFor(tab) {
+    return ({ home: '总览', installed: '我的功能', memory: '记忆', jobs: '后台任务', settings: '系统设置', appearance: '外观与阅读', logs: '实时日志', available: '发现新功能', updates: '更新与版本', recovery: '运行状态', config: '全部插件配置', audit: '审计记录', migrate: '迁移与核验', backups: '配置备份', ambient: '角色与记录', oai: 'AI 供应商与房间' })[tab] || '知微';
+  }
+  function updateTopbarTitle() {
+    const el = $('#topbar-title');
+    if (!el) return;
+    const tab = store.tab;
+    const label = pageTitleFor(tab);
+    if (el.textContent !== label) el.textContent = label;
+    document.title = (tab === 'home' ? '知微 · 控制台' : label + ' · 知微');
   }
   function updateNavActive() {
-    const destination = ({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed',
+    const destination = ({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings',
       updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' })[store.tab] || store.tab;
     document.body.dataset.tab = store.tab;
     document.querySelectorAll('.rail-more button').forEach(b => b.classList.toggle('active', b.dataset.to === store.tab));
@@ -2351,86 +2610,69 @@
     }
   }
 
-  let pageTransition = null;
+  let activeViewTransition = null;
+  let activeFallback = null;
   function cleanupPageTransition() {
-    const st = pageTransition;
-    if (!st) return;
-    st.done = true;
-    pageTransition = null;
-    if (st.timer) clearTimeout(st.timer);
-    for (const a of st.anims) { try { a.cancel(); } catch {} }
-    if (st.pageAnim) { try { st.pageAnim.cancel(); } catch {} }
-    if (st.overlay) st.overlay.remove();
+    delete root.dataset.navdir;
+    if (activeFallback) {
+      try { activeFallback.anims.forEach((a) => a.cancel()); } catch {}
+      if (activeFallback.layer) activeFallback.layer.remove();
+      activeFallback = null;
+    }
     const content = $('#content');
     if (content) content.classList.remove('page-switching');
+    document.querySelectorAll('.page-leave-layer').forEach((el) => el.remove());
     document.querySelectorAll('.page.vt-page-front').forEach((el) => el.classList.remove('vt-page-front', 'vt-dir-next', 'vt-dir-prev'));
-    if (root.dataset.navdir === st.dir) delete root.dataset.navdir;
   }
-  function applyPageEnterAnim(st) {
-    const content = $('#content');
-    const pageEl = content && content.querySelector('.page');
-    if (!pageEl) return;
-    pageEl.classList.remove('enter');
-    pageEl.classList.add('vt-page-front', 'vt-dir-' + st.dir);
-    if (st.pageEl === pageEl && st.pageAnim) return;
-    if (st.pageAnim) { try { st.pageAnim.cancel(); } catch {} }
-    const anim = pageEl.animate(
-      [{ transform: 'translate3d(' + (st.dirSign * st.enterD) + 'px,0,0)' }, { transform: 'translate3d(0,0,0)' }],
-      { duration: st.duration, easing: 'cubic-bezier(.2,0,0,1)', fill: 'none' }
-    );
-    try { anim.currentTime = Math.max(0, Math.min(st.duration, performance.now() - st.startTime)); } catch {}
-    st.pageAnim = anim;
-    st.pageEl = pageEl;
-    try { anim.finished.then(() => { if (pageTransition === st) cleanupPageTransition(); }, () => {}).catch(() => {}); } catch {}
-  }
-  function startPageSwitch(tab, navDir) {
-    const content = $('#content');
-    const prevPage = content && content.querySelector('.page');
-    if (!content || !prevPage || typeof prevPage.animate !== 'function') return false;
+  function beginPageTransition(tab, navDir, doRender) {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     cleanupPageTransition();
-    const oldRect = prevPage.getBoundingClientRect();
-    if (oldRect.width < 2) { delete root.dataset.navdir; return false; }
-    const dirSign = navDir === 'prev' ? -1 : 1;
-    const overlay = document.createElement('div');
-    overlay.className = 'page-leave-layer';
-    overlay.setAttribute('aria-hidden', 'true');
-    overlay.setAttribute('inert', '');
-    overlay.style.position = 'fixed';
-    overlay.style.left = oldRect.left.toFixed(2) + 'px';
-    overlay.style.top = oldRect.top.toFixed(2) + 'px';
-    overlay.style.width = oldRect.width.toFixed(2) + 'px';
-    overlay.style.height = oldRect.height.toFixed(2) + 'px';
-    overlay.style.zIndex = '1';
-    prevPage.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
-    prevPage.classList.remove('enter', 'swiping');
-    prevPage.style.transform = '';
-    prevPage.style.transition = '';
-    overlay.appendChild(prevPage);
-    document.body.appendChild(overlay);
+    const dir = navDir === 'prev' ? 'prev' : 'next';
+    root.dataset.navdir = dir;
+    const content = $('#content');
+    const prev = content && content.querySelector('.page');
+    if (!prev || reduce || typeof prev.animate !== 'function') { doRender(); return false; }
+    const rect = prev.getBoundingClientRect();
+    const dirSign = dir === 'prev' ? -1 : 1;
+    const bar = $('#topbar');
+    const barBottom = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+    const clipTop = Math.max(0, Math.max(rect.top, barBottom));
+    const layer = document.createElement('div');
+    layer.className = 'page-leave-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    layer.setAttribute('inert', '');
+    layer.style.top = clipTop.toFixed(2) + 'px';
+    const inner = document.createElement('div');
+    inner.className = 'page-leave-inner';
+    inner.style.left = rect.left.toFixed(2) + 'px';
+    inner.style.top = (rect.top - clipTop).toFixed(2) + 'px';
+    inner.style.width = rect.width.toFixed(2) + 'px';
+    prev.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    prev.classList.remove('enter', 'swiping');
+    prev.style.transform = ''; prev.style.transition = '';
+    inner.appendChild(prev); layer.appendChild(inner); document.body.appendChild(layer);
     content.classList.add('page-switching');
-    root.dataset.navdir = navDir;
-    const st = {
-      tab, dir: navDir, dirSign, duration: 340, overlay, anims: [], pageAnim: null, pageEl: null,
-      startTime: performance.now(),
-      enterD: Math.max(80, Math.round(window.innerWidth - content.getBoundingClientRect().left)),
-      timer: 0
-    };
-    pageTransition = st;
-    try {
-      render(true, { noEnter: true });
-      const oldAnim = overlay.animate(
-        [{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(' + (-dirSign * 30) + 'px,0,0)' }],
-        { duration: st.duration, easing: 'cubic-bezier(.2,0,0,1)', fill: 'none' }
-      );
-      try { oldAnim.currentTime = Math.max(0, performance.now() - st.startTime); } catch {}
-      st.anims.push(oldAnim);
-      applyPageEnterAnim(st);
-      st.timer = setTimeout(() => { if (pageTransition === st) cleanupPageTransition(); }, st.duration + 100);
-      return true;
-    } catch (e) {
-      cleanupPageTransition();
-      return false;
+    doRender();
+    const pageEl = content.querySelector('.page');
+    const duration = 300;
+    const anims = [];
+    if (pageEl && typeof pageEl.animate === 'function') {
+      const enterD = Math.max(80, Math.round(window.innerWidth - content.getBoundingClientRect().left));
+      const a1 = inner.animate([{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(' + (-dirSign * 30) + 'px,0,0)' }], { duration, easing: 'cubic-bezier(.2,0,0,1)', fill: 'both' });
+      const a2 = pageEl.animate([{ transform: 'translate3d(' + (dirSign * enterD) + 'px,0,0)' }, { transform: 'translate3d(0,0,0)' }], { duration, easing: 'cubic-bezier(.2,0,0,1)', fill: 'both' });
+      anims.push(a1, a2);
+      activeFallback = { layer, anims };
+      let done = false;
+      const finish = () => {
+        if (done) return; done = true;
+        if (activeFallback && activeFallback.layer === layer) { activeFallback = null; try { anims.forEach((a) => a.cancel()); } catch {} layer.remove(); content.classList.remove('page-switching'); if (root.dataset.navdir === dir) delete root.dataset.navdir; }
+      };
+      a2.finished.then(finish, finish);
+      setTimeout(finish, duration + 120);
+    } else {
+      layer.remove(); content.classList.remove('page-switching');
     }
+    return true;
   }
 
   function render(force = false, opts = {}) {
@@ -2447,14 +2689,14 @@
       if (active.id) focusSel = '#' + CSS.escape(active.id);
       else if (active.dataset && active.dataset.action && active.dataset.id) focusSel = '[data-action="' + active.dataset.action + '"][data-id="' + CSS.escape(active.dataset.id) + '"]';
     }
-    const html = store.tab === 'home' ? workspace.renderHome() : store.tab === 'installed' ? renderInstalled() : store.tab === 'memory' ? renderMemory() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
+    const html = store.tab === 'home' ? workspace.renderHome() : store.tab === 'installed' ? renderInstalled() : store.tab === 'memory' ? renderMemory() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'appearance' ? renderAppearance() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
     content.classList.remove('quiet');
     content.innerHTML = html;
+    if (!opts.inTransition && activeFallback) { /* 转场中的异步重绘不拆离场层 */ }
     const pageEl = content.querySelector('.page');
-    const inSwitch = !!(pageTransition && pageTransition.tab === store.tab);
-    const animate = ((tabChanged && !!store.lastTab) || opts.enter) && !opts.noEnter && !inSwitch && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animate = ((tabChanged && !!store.lastTab) || opts.enter) && !opts.noEnter && !opts.inTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (pageEl && animate) pageEl.classList.add('enter');
-    if (inSwitch) applyPageEnterAnim(pageTransition);
+    updateTopbarTitle();
     if (store.tab === 'logs') { const box = $('#log-entries'); if (box) { box.dataset.filterKey = logFilterKey(); box.dataset.total = String(filteredLogs().length); box.dataset.count = String(Math.min(800, filteredLogs().length)); if (store.logFollow) box.scrollTop = box.scrollHeight; } }
     store.lastSig = sig; store.lastTab = store.tab; store.renderCount += 1;
     updateNavActive();
@@ -2474,7 +2716,7 @@
     return true;
   }
   function renderIfChanged() {
-    if (['settings', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai', 'memory'].includes(store.tab)) return false;
+    if (['settings', 'appearance', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai', 'memory'].includes(store.tab)) return false;
     return render(false);
   }
 
@@ -2785,9 +3027,13 @@
       } else if (action === 'save-settings') {
         await saveSettings();
       } else if (action === 'theme-set') {
-        localStorage.setItem('acumen_theme', el.dataset.theme || 'system'); applyTheme(); if (store.tab === 'settings') render(true);
+        themePreview = ''; await appearance.set({ mode: el.dataset.theme === 'light' || el.dataset.theme === 'dark' ? el.dataset.theme : 'system' }); if (store.tab === 'settings' || store.tab === 'appearance') render(true);
       } else if (action === 'font-scale') {
-        applyFontScale(el.dataset.scale || 'standard'); if (store.tab === 'settings') render(true); toast('字号已切换');
+        await applyFontScale(el.dataset.scale || 'standard'); if (store.tab === 'settings') render(true); toast('字号已切换');
+      } else if (action === 'go-appearance') {
+        await enterTab('appearance');
+      } else if (action === 'appearance-reset') {
+        appearance.picked = []; await appearance.set({ ...THEME_DEFAULT }); await appearance.setScale(1); await appearance.setReading({ line: 'standard', width: 'standard' }); if (store.tab === 'appearance') render(true); toast('外观已恢复默认');
       } else if (action === 'clear-channel') {
         const row = el.closest('[data-scope]');
         row.querySelectorAll('textarea').forEach((field) => { field.value = ''; settingsField(field.dataset.sf, ''); });
@@ -3396,12 +3642,11 @@
     const focus = () => { if (!$('.search-row').hidden) $('#search').focus(); };
     if ($('.search-row').hidden) enterTab('home').then(focus); else focus();
   });
-  $('#btn-theme').addEventListener('click', () => {
-    const dark = root.dataset.theme !== 'dark';
-    root.dataset.theme = dark ? 'dark' : 'light';
-    localStorage.setItem('acumen_theme', dark ? 'dark' : 'light');
-    setThemeButton(dark);
-    if (store.tab === 'settings' && !store.sheet) render(true);
+  $('#btn-theme').addEventListener('click', async () => {
+    themePreview = '';
+    const dark = root.dataset.theme === 'dark';
+    await appearance.set({ mode: dark ? 'light' : 'dark' });
+    if ((store.tab === 'settings' || store.tab === 'appearance') && !store.sheet) render(true);
   });
   const menuBtn = $('#btn-menu');
   if (menuBtn) menuBtn.addEventListener('click', openDrawer);
@@ -3496,7 +3741,44 @@
   })();
   window.addEventListener('offline', () => { const st = $('#host-status'); if (st) st.textContent = '网络已断开 · 显示上次内容'; const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error'; });
   window.addEventListener('online', () => { refresh(true).catch(() => {}); });
-  refresh(false, true).catch(() => {});
+  refresh(false, true).then(() => appearance.pull()).catch(() => {});
+  document.addEventListener('change', async (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('#appearance')) {
+      try {
+        if (t.name === 'seed' || t.name === 'seed-custom') {
+          themePreview = '';
+          await appearance.set({ seed: String(t.value).toLowerCase() }, { sync: t.name !== 'seed-custom' });
+          if (t.name === 'seed-custom') { const known = THEME_SEEDS.some(([hex]) => hex === t.value); const custom = document.querySelector('#seed-custom-swatch'); if (custom) custom.toggleAttribute('data-on', !known); const hexEl = $('#seed-custom-hex'); if (hexEl) hexEl.textContent = known ? '' : String(t.value).toUpperCase(); }
+          if (store.tab === 'appearance') render(true);
+        } else if (t.name === 'variant') {
+          themePreview = ''; await appearance.set({ variant: t.value }); if (store.tab === 'appearance') render(true);
+        } else if (t.name === 'mode') {
+          themePreview = ''; await appearance.set({ mode: t.value }); if (store.tab === 'appearance') render(true);
+        } else if (t.name === 'contrast') {
+          themePreview = ''; await appearance.set({ contrast: t.value }); if (store.tab === 'appearance') render(true);
+        } else if (t.name === 'scale') {
+          await appearance.setScale(Number(t.value)); if (store.tab === 'appearance') render(true);
+        } else if (t.name === 'reading-line') {
+          await appearance.setReading({ line: t.value }); if (store.tab === 'appearance') render(true);
+        } else if (t.name === 'reading-width') {
+          await appearance.setReading({ width: t.value }); if (store.tab === 'appearance') render(true);
+        } else if (t.name === 'seed-image') {
+          await appearance.pickImage(t);
+        }
+      } catch (err) { toast(err.message || String(err), true); }
+    }
+  });
+  // 自选色块拖动时先本地预览，松手（change）再同步到宿主
+  let seedPreviewFrame = 0;
+  document.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!t || t.name !== 'seed-custom') return;
+    cancelAnimationFrame(seedPreviewFrame);
+    const value = t.value;
+    seedPreviewFrame = requestAnimationFrame(() => { appearance.set({ seed: value }, { sync: false }).catch(() => {}); });
+  });
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     refresh(true).catch(() => {});
@@ -6072,9 +6354,7 @@
     const wizardHtml = wizardScanCard + planHtml + resultHtml + rollbackHtml;
 
     const cmd = 'acumen migrate --from ~/旧实例目录 --dry-run\nacumen migrate --from ~/旧实例目录 --auto\nacumen migrate --verify\nacumen migrate --rollback';
-    return '<div class="page" style="padding-bottom:calc(var(--zw-nav-h) + 24px)"><div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">迁移与核验</div>' +
-      '<div class="hint">一键迁移旧实例到当前版本；也可查看历史迁移记录并运行只读核验</div></div>' +
-      '<div class="card-actions" style="margin:0"><button type="button" class="mini-btn" data-action="migrate-refresh">读取状态</button><button type="button" class="mini-btn primary" data-action="migrate-verify">运行核验</button></div></div>' +
+    return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">迁移与核验</h1><p class="page-sub">一键迁移旧实例到当前版本；也可查看历史迁移记录并运行只读核验。</p></div><div class="page-actions"><button type="button" class="mini-btn" data-action="migrate-refresh">读取状态</button><button type="button" class="mini-btn primary" data-action="migrate-verify">运行核验</button></div></header><div class="card">' +
       (store.migrateError ? '<div class="notice err">' + esc(store.migrateError) + '</div>' : '') + wizardHtml +
       '<p class="hint-inline" style="margin-top:14px">当前迁移记录状态：上一代记录 ' + (m.v2_present ? '有' : '无') + ' · 早期单体记录 ' + (m.v1_present ? '有' : '无') + '</p></div>' +
       '<div class="grid" style="margin-top:12px">' + recordCard('上一代插件版迁移', m.v2_present, m.v2) + recordCard('早期单体版迁移', m.v1_present, m.v1) + '</div>' +
@@ -6230,26 +6510,33 @@
     if (tab !== 'logs') closeLogStream();
     updateDrawerActive();
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const tabDock = (t) => (({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed',
+    const tabDock = (t) => (({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings',
       updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' })[t] || t);
     let navDir = opts.navDir || '';
     if (!navDir) {
       const a = MAIN_TABS.indexOf(tabDock(prevTab)), b = MAIN_TABS.indexOf(tabDock(tab));
       navDir = a >= 0 && b >= 0 && a !== b ? (b > a ? 'next' : 'prev') : (opts.fromPop ? 'prev' : 'next');
     }
-    const usePageSwitch = prevTab !== tab && store.booted && !reduceMotion && !opts.noView &&
-      typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
+    const targetScroll = prevTab !== tab ? (opts.fromPop ? store.savedViews?.[tab]?.top || 0 : 0) : window.scrollY;
+    const bar = $('#topbar');
+    if (prevTab !== tab && bar) { bar.classList.add('no-scroll-anim'); bar.toggleAttribute('data-scrolled', targetScroll > 10); }
+    const usePageSwitch = prevTab !== tab && store.booted && !opts.noView;
     if (usePageSwitch) {
-      let started = false;
-      try { started = startPageSwitch(tab, navDir); } catch { cleanupPageTransition(); started = false; }
-      if (!started) { delete root.dataset.navdir; render(true); }
+      try {
+        if (reduceMotion) { cleanupPageTransition(); render(true, { noEnter: true }); }
+        else beginPageTransition(tab, navDir, () => render(true, { noEnter: true, inTransition: true }));
+      } catch { cleanupPageTransition(); delete root.dataset.navdir; render(true); }
     } else {
       cleanupPageTransition();
       render(true);
     }
     if (prevTab !== tab) {
-      window.scrollTo(0, opts.fromPop ? store.savedViews?.[tab]?.top || 0 : 0);
-      $('#content').focus({ preventScroll: true });
+      window.scrollTo(0, targetScroll);
+      if (bar) {
+        bar.toggleAttribute('data-scrolled', targetScroll > 10);
+        requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.remove('no-scroll-anim')));
+      }
+      if (opts.fromPop) { /* 返回栈恢复滚动位置 */ } else { $('#content').focus({ preventScroll: true }); }
     }
     if (!opts.fromPop) proSyncUrl({ tab }, prevTab !== tab);
     try {
@@ -6257,6 +6544,7 @@
       else if (tab === 'jobs') { await loadJobsData(); if (store.tab === tab) render(true); }
       else if (tab === 'memory') await loadMemory(false);
       else if (tab === 'settings') await loadSettings();
+      else if (tab === 'appearance') { try { await appearance.load(); } catch {} if (store.tab === tab) render(true); }
       else if (tab === 'logs') { await loadLogs(); if (store.logFollow) openLogStream(); }
       else if (tab === 'audit') await loadAudit();
       else if (tab === 'migrate') await loadMigrate(false);
@@ -7162,155 +7450,287 @@
     if (meta) setText(meta, rows.length + ' / ' + (((store.logsData && store.logsData.entries) || []).length) + ' 条');
   }
 
-  /* ==================== 3.14 玻璃 Dock：按住横滑切换（跟手液体指示器 + 玻璃预览胶囊） ==================== */
+  /* ==================== 3.16 玻璃 Dock：弹簧胶囊 + 按住横滑 ==================== */
+  let navPillFrame = 0;
+  let navSpring = null;
+  const calmMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const NAV_SPRING = { stiffness: 600, damping: 0.72 };
+  function navMeasure(el) {
+    const nav = $('.nav-dock');
+    if (!nav || !el) return { x: 0, y: 0, w: 0, h: 0 };
+    const nr = nav.getBoundingClientRect(), r = el.getBoundingClientRect();
+    return { x: r.left - nr.left - nav.clientLeft, y: r.top - nr.top - nav.clientTop, w: r.width, h: r.height };
+  }
+  function placePill(box) {
+    const pill = $('#dock-indicator');
+    if (!pill || !box) return;
+    pill.style.transform = 'translate3d(' + Math.max(0, box.x).toFixed(2) + 'px,' + Math.max(0, box.y).toFixed(2) + 'px,0)';
+    pill.style.width = Math.max(0, box.w).toFixed(2) + 'px';
+    pill.style.height = Math.max(0, box.h).toFixed(2) + 'px';
+  }
+  function stretchPill(box, velocity, bounds) {
+    const pill = $('#dock-indicator');
+    if (!pill || !box.w) return placePill(box);
+    const stretch = Math.min(1.3, 1 + Math.abs(velocity) * 0.22);
+    const w = Math.min(box.w * stretch, bounds.right - bounds.left);
+    const h = box.h * Math.sqrt(box.w / w);
+    const x = Math.min(Math.max(box.x - (w - box.w) / 2, bounds.left), bounds.right - w);
+    placePill({ x, y: box.y - (h - box.h) / 2, w, h });
+  }
+  function settlePill() {
+    const nav = $('.nav-dock'), pill = $('#dock-indicator');
+    if (!nav || !pill) return;
+    delete nav.dataset.glass;
+    if (calmMotion()) return;
+    pill.classList.remove('nav-settle'); void pill.offsetWidth; pill.classList.add('nav-settle');
+    setTimeout(() => pill.classList.remove('nav-settle'), 480);
+  }
+  function stepSpring(axis, target, dt) {
+    const w0 = Math.sqrt(NAV_SPRING.stiffness);
+    const force = -NAV_SPRING.stiffness * (axis.p - target) - 2 * NAV_SPRING.damping * w0 * axis.v;
+    axis.v += force * dt; axis.p += axis.v * dt;
+  }
+  function paintNavPill(animate = true, glass = false) {
+    const nav = $('.nav-dock'), pill = $('#dock-indicator'), item = nav && nav.querySelector('.nav-item.active');
+    if (!nav || !pill || !item) return;
+    if (window.matchMedia('(min-width: 780px)').matches) { cancelAnimationFrame(navPillFrame); navSpring = null; placePill(navMeasure(item)); return; }
+    const first = !pill.dataset.painted;
+    pill.dataset.painted = '1';
+    const moving = animate && !first && !calmMotion() && !nav.classList.contains('nav-dragging');
+    if (!moving) {
+      cancelAnimationFrame(navPillFrame); navSpring = null; delete nav.dataset.glass;
+      placePill(navMeasure(item)); return;
+    }
+    if (!navSpring) {
+      const from = navMeasure(pill);
+      navSpring = { x: { p: from.x, v: 0 }, y: { p: from.y, v: 0 }, w: { p: from.w, v: 0 }, h: { p: from.h, v: 0 } };
+    }
+    const glide = glass && Math.abs(navMeasure(item).x - navSpring.x.p) > 8;
+    const cs = getComputedStyle(nav);
+    const minimum = parseFloat(cs.getPropertyValue('--zw-nav-duration')) || 320;
+    const bounds = { left: parseFloat(cs.paddingLeft) || 0, right: nav.clientWidth - (parseFloat(cs.paddingRight) || 0) };
+    const start = performance.now(); let last = start;
+    if (glide) nav.dataset.glass = 'glide'; else delete nav.dataset.glass;
+    cancelAnimationFrame(navPillFrame);
+    const step = (now) => {
+      const target = navMeasure(nav.querySelector('.nav-item.active') || item);
+      let dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+      while (dt > 0) { const h = Math.min(dt, 0.004); for (const key of ['x', 'y', 'w', 'h']) stepSpring(navSpring[key], target[key], h); dt -= h; }
+      const s = navSpring;
+      const box = { x: s.x.p, y: s.y.p, w: s.w.p, h: s.h.p };
+      const settled = ['x', 'y', 'w', 'h'].every((key) => Math.abs(s[key].p - target[key]) < 0.35 && Math.abs(s[key].v) < 8);
+      if (settled && now - start >= minimum) { navSpring = null; placePill(target); if (glide) settlePill(); return; }
+      if (glide) { stretchPill(box, s.x.v / 1000, bounds); pill.style.setProperty('--zw-glass-x', Math.round(50 + Math.sign(s.x.v) * 18) + '%'); }
+      else placePill(box);
+      navPillFrame = requestAnimationFrame(step);
+    };
+    navPillFrame = requestAnimationFrame(step);
+  }
+  function syncNavPill() {
+    const nav = $('.nav-dock'), pill = $('#dock-indicator');
+    if (!nav || !pill || nav.classList.contains('nav-dragging')) return;
+    cancelAnimationFrame(navPillFrame); navSpring = null;
+    nav.classList.add('nav-snap'); paintNavPill(false, false);
+    requestAnimationFrame(() => nav.classList.remove('nav-snap'));
+  }
   (() => {
-    const dock = $('.nav-dock'), indicator = $('#dock-indicator'), peek = $('#dock-peek');
+    const dock = $('.nav-dock'), peek = $('#dock-peek');
     if (!dock) return;
-    const items = Array.from(dock.querySelectorAll('.nav-item'));
-    const desktop = () => window.matchMedia('(min-width: 780px)').matches;
-    let scrub = null, suppressClickUntil = 0;
-    function activeIndex() {
-      const a = dock.querySelector('.nav-item.active');
-      const i = a ? MAIN_TABS.indexOf(a.dataset.tab) : -1;
-      return i >= 0 ? i : 0;
-    }
-    function measureDock() {
-      const dr = dock.getBoundingClientRect();
-      const ox = dr.left + dock.clientLeft, oy = dr.top + dock.clientTop;
-      const h = indicator ? (indicator.offsetHeight || 32) : 32;
-      const slots = items.map((it) => {
-        const r = it.getBoundingClientRect();
-        const icon = it.querySelector('.nav-icon') || it;
-        const cr = icon.getBoundingClientRect();
-        return {
-          it, cx: cr.left + cr.width / 2 - ox, y: cr.top + cr.height / 2 - oy - h / 2,
-          w: Math.max(52, Math.min(64, Math.round(r.width - 8)))
-        };
-      });
-      return { ox, oy, w: dock.clientWidth || dr.width, slots, peekW: peek ? (peek.offsetWidth || 104) : 104 };
-    }
-    function scrubTo(clientX, s) {
-      // 几何在横滑开始时缓存一次，pointermove 热路径只做纯计算与 transform 写入，零强制同步布局
-      const geo = s.geo || (s.geo = measureDock());
-      const { slots } = geo;
-      if (!slots.length || !geo.w) return;
-      const width = slots[0].w;
-      const relX = clientX - geo.ox;
-      const x = Math.max(slots[0].cx - width / 2, Math.min(slots[slots.length - 1].cx - width / 2, relX - width / 2));
-      let idx = 0, best = Infinity;
-      for (let i = 0; i < slots.length; i++) {
-        const d = Math.abs(slots[i].cx - (x + width / 2));
-        if (d < best) { best = d; idx = i; }
+    const compact = () => window.matchMedia('(max-width: 779.98px)').matches;
+    let drag = null, suppressClickUntil = 0;
+    const items = () => Array.from(dock.querySelectorAll('.nav-item'));
+    const activeId = () => { const a = dock.querySelector('.nav-item.active'); return a ? a.dataset.tab : ''; };
+    const setCurrent = (id) => {
+      for (const it of items()) {
+        const on = it.dataset.tab === id;
+        it.classList.toggle('active', on);
+        if (on) it.setAttribute('aria-current', 'page'); else it.removeAttribute('aria-current');
       }
-      const spacing = slots.length > 1 ? Math.abs(slots[1].cx - slots[0].cx) : 80;
-      const stretch = 1 + Math.min(0.28, (best / spacing) * 0.52);
-      if (indicator) {
-        indicator.style.width = width + 'px';
-        indicator.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + slots[0].y.toFixed(1) + 'px,0) scaleX(' + stretch.toFixed(3) + ')';
+    };
+    const setPeek = (id, x) => {
+      if (!peek) return;
+      const item = items().find((it) => it.dataset.tab === id);
+      if (!item) return;
+      const label = item.querySelector('.nav-label');
+      const b = peek.querySelector('b'), use = peek.querySelector('use'), icon = item.querySelector('use');
+      if (b) b.textContent = (label && label.textContent) || '';
+      if (use && icon) use.setAttribute('href', icon.getAttribute('href') || '#i-home');
+      const nr = dock.getBoundingClientRect();
+      const pw = peek.offsetWidth || 96;
+      const px = Math.max(8, Math.min(window.innerWidth - pw - 8, x - pw / 2));
+      peek.style.transform = 'translate3d(' + px.toFixed(1) + 'px,0,0)';
+      peek.style.bottom = (window.innerHeight - nr.top + 12) + 'px';
+    };
+    const metrics = () => {
+      const cs = getComputedStyle(dock);
+      const padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0, gap = parseFloat(cs.columnGap) || 0;
+      const list = items();
+      const content = dock.clientWidth - padL - padR;
+      const cell = Math.max(1, (content - gap * (list.length - 1)) / list.length);
+      const rect = dock.getBoundingClientRect();
+      const first = rect.left + dock.clientLeft + padL + cell / 2;
+      const centers = list.map((_, i) => first + i * (cell + gap));
+      return { cell, gap, centers, rect, top: list[0].getBoundingClientRect().top - rect.top - dock.clientTop, height: list[0].getBoundingClientRect().height, left: padL, right: dock.clientWidth - padR };
+    };
+    const paintFree = (x) => {
+      if (!drag) return;
+      const m = metrics();
+      const cx = Math.min(m.centers[m.centers.length - 1], Math.max(m.centers[0], x));
+      const nearest = m.centers.reduce((best, c, i) => Math.abs(c - cx) < Math.abs(m.centers[best] - cx) ? i : best, 0);
+      const id = items()[nearest].dataset.tab;
+      if (id !== drag.target) {
+        drag.target = id; setCurrent(id); setPeek(id, cx);
+        if (navigator.vibrate) { try { navigator.vibrate(5); } catch {} }
+      } else setPeek(id, cx);
+      const pill = $('#dock-indicator');
+      const localX = cx - (m.rect.left + dock.clientLeft) - m.cell / 2;
+      const box = { x: localX, y: m.top, w: m.cell, h: m.height };
+      if (calmMotion()) return placePill(box);
+      const now = performance.now();
+      const instant = drag.lastX === undefined ? 0 : (x - drag.lastX) / Math.max(1, now - drag.lastT);
+      drag.velocity = (drag.velocity ?? 0) * 0.6 + instant * 0.4;
+      drag.lastX = x; drag.lastT = now;
+      stretchPill(box, drag.velocity, m);
+      if (pill) pill.style.setProperty('--zw-glass-x', Math.round(Math.min(1, Math.max(0, (x - (m.rect.left + dock.clientLeft + localX)) / m.cell)) * 100) + '%');
+    };
+    const cleanup = () => {
+      if (drag && drag.timer) clearTimeout(drag.timer);
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', cancel, true);
+      window.removeEventListener('blur', cancel);
+      drag = null;
+    };
+    const activate = (x) => {
+      if (!drag || drag.active || !compact()) return;
+      drag.active = true;
+      clearTimeout(drag.timer);
+      cancelAnimationFrame(navPillFrame); navSpring = null;
+      dock.classList.add('nav-dragging');
+      if (!calmMotion()) dock.dataset.glass = 'drag';
+      if (peek) peek.classList.add('show');
+      paintFree(x);
+      if (navigator.vibrate) { try { navigator.vibrate(8); } catch {} }
+    };
+    const move = (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const dx = event.clientX - drag.x0, dy = event.clientY - drag.y0;
+      if (!drag.active) {
+        if (Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx) * 2) return cleanup();
+        if (Math.abs(dx) < 8) return;
+        activate(event.clientX);
       }
-      // 只有图标整体进入胶囊范围时才反白，胶囊停在两槽之间也不会出现深图标压在深胶囊上
-      const halfW = (width * stretch) / 2, pillCx = x + width / 2;
-      for (let i = 0; i < items.length; i++) {
-        const under = Math.abs(pillCx - slots[i].cx) < halfW - 13;
-        if (items[i].classList.contains('under-pill') !== under) items[i].classList.toggle('under-pill', under);
-      }
-      if (s.idx !== idx) {
-        s.idx = idx;
-        items.forEach((it, i) => it.classList.toggle('scrub-target', i === idx));
-        const target = slots[idx].it;
-        if (peek) {
-          const b = peek.querySelector('b'), use = peek.querySelector('use');
-          const label = target.querySelector('.nav-label');
-          if (b) b.textContent = (label && label.textContent) || '';
-          const icon = target.querySelector('use');
-          if (use && icon) use.setAttribute('href', icon.getAttribute('href') || '#i-home');
-          geo.peekW = peek.offsetWidth || geo.peekW || 104;
-        }
-        if (navigator.vibrate) { try { navigator.vibrate(6); } catch {} }
-      }
-      if (peek) {
-        const center = x + width / 2;
-        const pw = geo.peekW || 104;
-        const px = Math.max(2, Math.min(geo.w - pw - 2, center - pw / 2));
-        peek.style.transform = 'translate3d(' + px.toFixed(1) + 'px,0,0)';
-      }
-    }
-    function endScrub(e, cancelled) {
-      if (!scrub || (e && e.pointerId !== scrub.id)) return;
-      const s = scrub; scrub = null;
-      if (!s.active) return;
-      suppressClickUntil = performance.now() + 420;
-      dock.classList.remove('scrubbing');
-      document.body.classList.remove('dock-dragging');
+      if (!drag || !drag.active) return;
+      if (event.cancelable) event.preventDefault();
+      paintFree(event.clientX);
+    };
+    const goTab = (id, fromId) => {
+      const from = fromId || activeId();
+      const a = MAIN_TABS.indexOf(from), b = MAIN_TABS.indexOf(id);
+      const navDir = a >= 0 && b >= 0 && a !== b ? (b > a ? 'next' : 'prev') : 'next';
+      enterTab(id, { navDir }).then(() => window.scrollTo(0, 0)).catch(() => {});
+    };
+    const up = (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const state = drag; cleanup();
       if (peek) peek.classList.remove('show');
-      items.forEach((it) => it.classList.remove('scrub-target', 'under-pill'));
-      try { dock.releasePointerCapture(s.id); } catch {}
-      if (cancelled || s.idx < 0) { syncDockIndicator(); return; }
-      const target = items[s.idx];
-      if (!target || s.idx === s.startIdx) { syncDockIndicator(); return; }
-      enterTab(target.dataset.tab, { navDir: s.idx > s.startIdx ? 'next' : 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
-      window.scrollTo(0, 0);
-    }
-    dock.addEventListener('pointerdown', (e) => {
-      if (desktop() || scrub) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      const item = e.target && e.target.closest ? e.target.closest('.nav-item') : null;
-      const idx = item ? MAIN_TABS.indexOf(item.dataset.tab) : activeIndex();
-      if (idx < 0) return;
-      scrub = { id: e.pointerId, x0: e.clientX, y0: e.clientY, startIdx: idx, idx, active: false };
-    });
-    document.addEventListener('pointermove', (e) => {
-      if (!scrub || e.pointerId !== scrub.id) return;
-      const dx = e.clientX - scrub.x0, dy = e.clientY - scrub.y0;
-      if (!scrub.active) {
-        if (Math.abs(dx) < 9 && Math.abs(dy) < 9) return;
-        if (Math.abs(dy) > Math.abs(dx) * 1.15) { scrub = null; return; }
-        scrub.active = true;
-        try { dock.setPointerCapture(e.pointerId); } catch {}
-        dock.classList.add('scrubbing');
-        document.body.classList.add('dock-dragging');
-        if (peek) peek.classList.add('show');
-        scrub.geo = measureDock();
+      if (!state.active) {
+        if (state.pointerType !== 'mouse') {
+          suppressClickUntil = performance.now() + 160;
+          if (state.target && state.target !== state.original) goTab(state.target);
+          else if (state.target === state.original) window.scrollTo({ top: 0, behavior: calmMotion() ? 'auto' : 'smooth' });
+        }
+        return;
       }
-      if (e.cancelable) e.preventDefault();
-      scrubTo(e.clientX, scrub);
-    }, { passive: false });
-    document.addEventListener('pointerup', (e) => endScrub(e, false));
-    document.addEventListener('pointercancel', (e) => endScrub(e, true));
-    window.addEventListener('blur', () => endScrub(null, true));
-    document.addEventListener('visibilitychange', () => { if (document.hidden) endScrub(null, true); });
-    document.addEventListener('click', (e) => {
-      if (performance.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); }
+      suppressClickUntil = performance.now() + 200;
+      dock.classList.remove('nav-dragging');
+      const nr = dock.getBoundingClientRect();
+      if (event.clientY < nr.top - 52 || event.clientY > nr.bottom + 52) {
+        setCurrent(state.original); paintNavPill(true, true); return;
+      }
+      paintNavPill(true, true);
+      if (state.target && state.target !== state.original) goTab(state.target, state.original);
+    };
+    const cancel = () => {
+      if (!drag) return;
+      const state = drag; cleanup();
+      if (peek) peek.classList.remove('show');
+      if (!state.active) return;
+      dock.classList.remove('nav-dragging');
+      setCurrent(state.original); paintNavPill(true, true);
+    };
+    dock.addEventListener('touchstart', (event) => { if (drag && compact() && event.cancelable) event.preventDefault(); }, { passive: false });
+    dock.addEventListener('pointerdown', (event) => {
+      if (!compact() || drag) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      const item = event.target.closest && event.target.closest('.nav-item');
+      if (!item) return;
+      drag = { id: event.pointerId, pointerType: event.pointerType, x0: event.clientX, y0: event.clientY, active: false, original: activeId(), target: item.dataset.tab, timer: 0 };
+      if (event.pointerType !== 'mouse') event.preventDefault();
+      drag.timer = setTimeout(() => activate(drag.x0), 180);
+      window.addEventListener('pointermove', move, true);
+      window.addEventListener('pointerup', up, true);
+      window.addEventListener('pointercancel', cancel, true);
+      window.addEventListener('blur', cancel);
+    });
+    dock.addEventListener('click', (event) => {
+      if (performance.now() < suppressClickUntil) { event.preventDefault(); event.stopPropagation(); suppressClickUntil = 0; }
     }, true);
-    window.addEventListener('resize', () => { if (scrub) scrub.geo = measureDock(); else syncDockIndicator(); });
-    window.addEventListener('orientationchange', () => { if (scrub) scrub.geo = measureDock(); else syncDockIndicator(); });
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!scrub) syncDockIndicator(); }).catch(() => {});
+    dock.addEventListener('contextmenu', (event) => { if (drag) event.preventDefault(); });
+    window.addEventListener('resize', () => { if (drag) cancel(); else syncNavPill(); });
+    window.addEventListener('orientationchange', () => { if (drag) cancel(); else syncNavPill(); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!drag) syncNavPill(); }).catch(() => {});
     if (typeof ResizeObserver === 'function') {
-      try {
-        const ro = new ResizeObserver(() => { if (!scrub) syncDockIndicator(); });
-        ro.observe(dock);
-        items.forEach((it) => { const ic = it.querySelector('.nav-icon'), lb = it.querySelector('.nav-label'); if (ic) ro.observe(ic); if (lb) ro.observe(lb); });
-      } catch {}
+      try { new ResizeObserver(() => { if (!drag) syncNavPill(); }).observe(dock); } catch {}
     }
+    /* 向下阅读时收起一截，向上滚或回到顶部恢复 */
+    let lastY = window.scrollY, ticking = false;
+    const setMini = (mini) => {
+      if (!compact()) mini = false;
+      if (dock.hasAttribute('data-mini') === mini) return;
+      dock.toggleAttribute('data-mini', mini);
+      paintNavPill(true, true);
+    };
+    window.addEventListener('scroll', () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        const y = window.scrollY, delta = y - lastY;
+        const bar = $('#topbar');
+        if (bar) bar.toggleAttribute('data-scrolled', y > 10);
+        if (!compact() || dock.classList.contains('nav-dragging') || dock.matches(':focus-within')) { lastY = y; if (!compact()) setMini(false); return; }
+        if (y < 64) setMini(false);
+        else if (delta > 12) setMini(true);
+        else if (delta < -12) setMini(false);
+        if (Math.abs(delta) > 12 || y < 64) lastY = y;
+      });
+    }, { passive: true });
+    dock.addEventListener('focusin', () => setMini(false));
+    window.addEventListener('resize', () => setMini(false));
   })();
 
-  /* ==================== 3.12 手势：边缘右滑开抽屉 / 左滑关抽屉 / 主页面横滑切换 ==================== */
+  /* ==================== 3.16 手势：抽屉跟手开合 / 主页面横滑切页 ==================== */
   (() => {
     const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const drawer = $('#nav-drawer'), dscrim = $('#drawer-scrim'), content = $('#content');
     if (!drawer || !dscrim || !content) return;
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     let drag = null, suppressClickUntil = 0;
-    const interactive = (t) => !!(t && t.closest && t.closest('input,textarea,select,pre,code,iframe,a,button,label,summary,[data-noswipe],.log-panel,.json-pre,.cmd-tools,.sheet,.m3-dialog,.picker-modal,.photo-lightbox'));
+    const tabSkip = (t) => !!(t && t.closest && t.closest('input,textarea,select,[contenteditable="true"],iframe,pre,code,[data-noswipe],.log-view,.json-pre,.cmd-tools,.sheet,.m3-dialog,.picker-modal,.photo-lightbox,#nav-drawer,#drawer-scrim'));
+    const edgeSkip = (t) => !!(t && t.closest && t.closest('input,textarea,select,[contenteditable="true"],button,a,label,[data-noswipe],.sheet,.m3-dialog,.picker-modal,.photo-lightbox'));
     const blockedOverlay = () => !!(store.confirmResolver || store.sheet || (typeof PRO !== 'undefined' && PRO.picker) || !$('#photo-lightbox').hidden);
+    const dragPeek = document.createElement('div');
+    dragPeek.className = 'drag-peek'; dragPeek.setAttribute('aria-hidden', 'true');
+    dragPeek.innerHTML = '<span class="drag-peek-ico"><svg class="ico" aria-hidden="true"><use href="#i-next"/></svg></span><span class="drag-peek-label"></span>';
+    document.body.appendChild(dragPeek);
+    const peekUse = dragPeek.querySelector('use'), peekLabel = dragPeek.querySelector('.drag-peek-label');
     function drawerWidth() { return drawer.getBoundingClientRect().width || Math.min(336, window.innerWidth * 0.88); }
     function setDrawerVisual(progress) {
       const w = drawerWidth();
-      drawer.style.transition = 'none';
-      dscrim.style.transition = 'none';
+      drawer.style.transition = 'none'; dscrim.style.transition = 'none';
       drawer.style.transform = 'translateX(' + ((progress - 1) * w) + 'px)';
-      dscrim.classList.add('show');
-      dscrim.style.opacity = String(clamp(progress, 0, 1));
+      dscrim.classList.add('show'); dscrim.style.opacity = String(clamp(progress, 0, 1));
     }
     function clearDrawerVisual() {
       drawer.style.transition = ''; dscrim.style.transition = ''; drawer.style.transform = ''; dscrim.style.opacity = '';
@@ -7328,11 +7748,28 @@
     function finishDrawerClose(animate) {
       if (!animate || reduced()) { clearDrawerVisual(); closeDrawer(); return; }
       drawer.classList.add('settling'); dscrim.classList.add('settling');
-      drawer.style.transition = 'transform 220ms var(--m3-ease-emphasized)';
-      dscrim.style.transition = 'opacity 220ms var(--m3-ease-emphasized)';
+      drawer.style.transition = 'transform 220ms var(--md-sys-motion-spatial-default-easing)';
+      dscrim.style.transition = 'opacity 220ms var(--md-sys-motion-effects-default-easing)';
       drawer.style.transform = 'translateX(-100%)'; dscrim.style.opacity = '0';
       setTimeout(() => { clearDrawerVisual(); closeDrawer(); }, 240);
     }
+    const neighborTab = (step) => {
+      const idx = MAIN_TABS.indexOf(store.tab);
+      if (idx < 0) return null;
+      return MAIN_TABS[idx + step] || null;
+    };
+    const showPeek = (id, side) => {
+      if (!id) { dragPeek.classList.remove('show'); return; }
+      const btn = document.querySelector('.nav-item[data-tab="' + id + '"]');
+      if (!btn) return;
+      const label = btn.querySelector('.nav-label');
+      const use = btn.querySelector('use');
+      if (peekLabel) peekLabel.textContent = (label && label.textContent) || '';
+      if (use && peekUse) peekUse.setAttribute('href', use.getAttribute('href') || '#i-home');
+      if (side === 'right') { dragPeek.style.left = 'auto'; dragPeek.style.right = '14px'; }
+      else { dragPeek.style.right = 'auto'; dragPeek.style.left = '14px'; }
+      dragPeek.classList.add('show');
+    };
     drawer.addEventListener('pointerdown', (e) => {
       if (!store.drawerOpen || drag) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -7341,16 +7778,18 @@
     document.addEventListener('pointerdown', (e) => {
       if (drag) return;
       if (blockedOverlay()) return;
-      if (e.target && e.target.closest && e.target.closest('#nav-drawer, #drawer-scrim')) return;
+      if (e.target && e.target.closest && e.target.closest('#nav-drawer, #drawer-scrim, .nav-dock, #dock-peek')) return;
       if (e.clientX <= 24) {
-        if (interactive(e.target)) return;
+        if (edgeSkip(e.target)) return;
         drag = { kind: 'drawer-open', id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false };
         return;
       }
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (!e.target || !e.target.closest || !e.target.closest('#content')) return;
-      if (interactive(e.target)) return;
-      drag = { kind: 'tab', id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false };
+      if (tabSkip(e.target)) return;
+      const idx = MAIN_TABS.indexOf(store.tab);
+      if (idx < 0) return;
+      drag = { kind: 'tab', id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false, idx, target: null };
     }, true);
     document.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
@@ -7368,6 +7807,9 @@
           showDrawerFromGesture();
         } else if (drag.kind === 'tab') {
           const page = content.querySelector('.page'); if (page) page.classList.add('swiping');
+          drag.target = neighborTab(dx < 0 ? 1 : -1);
+          showPeek(drag.target, dx < 0 ? 'right' : 'left');
+          if (navigator.vibrate) { try { navigator.vibrate(4); } catch {} }
         }
       }
       if (e.cancelable) e.preventDefault();
@@ -7382,9 +7824,19 @@
         dscrim.style.opacity = String(p);
       } else if (drag.kind === 'tab') {
         const page = content.querySelector('.page');
-        if (page && !reduced()) page.style.transform = 'translateX(' + (clamp(dx, -120, 120) * 0.2) + 'px)';
+        if (page && !reduced()) {
+          const limit = drag.target ? 72 : 26;
+          const shift = clamp(dx * 0.2, -limit, limit);
+          page.style.transform = 'translate3d(' + shift.toFixed(1) + 'px,0,0)';
+        }
       }
     }, { passive: false });
+    const settleTabBack = (page) => {
+      if (!page) return;
+      page.style.transition = reduced() ? 'none' : 'transform 220ms var(--md-sys-motion-spatial-default-easing)';
+      page.style.transform = '';
+      setTimeout(() => { page.style.transition = ''; page.classList.remove('swiping'); }, reduced() ? 0 : 240);
+    };
     const finish = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       const d = drag; drag = null;
@@ -7404,40 +7856,39 @@
         if (close) { finishDrawerClose(true); suppressClickUntil = Date.now() + 260; }
         else {
           drawer.classList.add('settling'); dscrim.classList.add('settling');
-          drawer.style.transition = 'transform 220ms var(--m3-ease-emphasized)';
-          dscrim.style.transition = 'opacity 220ms var(--m3-ease-emphasized)';
+          drawer.style.transition = 'transform 220ms var(--md-sys-motion-spatial-default-easing)';
+          dscrim.style.transition = 'opacity 220ms var(--md-sys-motion-effects-default-easing)';
           drawer.style.transform = 'translateX(0)'; dscrim.style.opacity = '1';
           setTimeout(() => clearDrawerVisual(), 240);
         }
       } else if (d.kind === 'tab') {
-        if (page) { page.style.transition = 'transform 160ms var(--m3-ease-emphasized)'; page.style.transform = ''; setTimeout(() => { page.style.transition = ''; page.classList.remove('swiping'); }, 180); }
-        if (!d.active) return;
+        dragPeek.classList.remove('show');
+        if (!d.active) { settleTabBack(page); return; }
         suppressClickUntil = Date.now() + 260;
-        const order = MAIN_TABS;
-        const idx = order.indexOf(store.tab);
         const threshold = Math.min(84, window.innerWidth * 0.2);
-        let next = -1;
-        if (idx >= 0) {
-          if (d.dx < -threshold || d.vx < -0.45) next = idx + 1;
-          else if (d.dx > threshold || d.vx > 0.45) next = idx - 1;
-        }
-        if (next >= 0 && next < order.length) { suppressClickUntil = Date.now() + 320; enterTab(order[next]).then(() => window.scrollTo(0, 0)).catch(() => {}); }
+        const towardNext = d.dx < 0;
+        const go = !!d.target && (Math.abs(d.dx) > threshold || (towardNext ? d.vx < -0.45 : d.vx > 0.45));
+        if (page) { page.style.transition = 'none'; page.style.transform = ''; page.classList.remove('swiping'); }
+        if (go) {
+          suppressClickUntil = Date.now() + 340;
+          enterTab(d.target, { navDir: towardNext ? 'next' : 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
+        } else settleTabBack(page);
       }
     };
     document.addEventListener('pointerup', finish);
     document.addEventListener('pointercancel', finish);
     document.addEventListener('click', (e) => {
-      if (Date.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); }
+      if (Date.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); suppressClickUntil = 0; }
     }, true);
     document.addEventListener('keydown', (e) => {
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
       if (blockedOverlay() || (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable=true]'))) return;
       if (e.key.toLowerCase() === 'm') { e.preventDefault(); if (store.drawerOpen) closeDrawer(); else openDrawer(); return; }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        const order = MAIN_TABS;
-        const idx = order.indexOf(store.tab); if (idx < 0) return;
-        const next = idx + (e.key === 'ArrowRight' ? 1 : -1);
-        if (next >= 0 && next < order.length) { e.preventDefault(); enterTab(order[next]).then(() => window.scrollTo(0, 0)).catch(() => {}); }
+        const idx = MAIN_TABS.indexOf(store.tab); if (idx < 0) return;
+        const step = e.key === 'ArrowRight' ? 1 : -1;
+        const next = MAIN_TABS[idx + step];
+        if (next) { e.preventDefault(); enterTab(next, { navDir: step > 0 ? 'next' : 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {}); }
       }
     });
   })();

@@ -1,4 +1,4 @@
-# 测试与验收（3.12.0）
+# 测试与验收（3.16.0）
 
 回归由 `scripts/run_suite.py` 并行调度：每个脚本独立临时目录与随机端口；改 Rust 后先 `cargo build --locked --workspace`。默认 `ACUMEN_SKIP_SHOTS=1`（不重拍截图），`ACUMEN_UI_SHOTS=1` 时重出控制台深浅截图。
 
@@ -8,6 +8,14 @@ cargo test --locked --workspace       # 37 个测试目标，121 passed / 9 igno
 python3 scripts/run_suite.py --jobs 3 # 36/36 全量回归（3.12.0 实测 400.32s，CPU 1131.15s）
 python3 tests/console_pro.py          # WebUI Pro 真实 Chromium 行为验收（69 项）
 ```
+
+## 3.16.0（「初芽 · 晨露」控制台外观、图标与切页体验）
+
+- `scripts/ui_experience_e2e.mjs`（19 项，真实 Chromium，390/360/1280 × 明暗 × 9 页）：Dock 胶囊几何与标签可见、顶栏滚动态、外观种子/风格/明暗/对比度/字号/行距/版心切换与重载持久化/恢复默认、记忆↔功能双向横滑无离场残留与顶栏文字闪现、日志时间线、抽屉/帮助/插件弹层、Dock 拖动、无横向溢出、桌面侧栏、减少动效、零 JS 异常。生产实测 19/19，记录 `docs/console-experience-results.json`。
+- `scripts/ui_audit.mjs` 43/43（更新主题令牌期望：浅色画布 `#F6F2FD`、主色 `#3B2AAF`，首页 `.home-hero`，44px 触控）；`tests/ui_prod_check.py` 真实合成夹具通过；生产只读巡检 `scripts/ui_prod_check.mjs` 22/22（`docs/prod-ui-results-3.16.0.json`）。
+- 图标与令牌：`python3 scripts/make-icons.py --check` 16 项通过（maskable/monochrome 标记最大半径约 0.59，落在 Android 自适应安全圆内）；`python3 scripts/make-console-tokens.py --check` 通过。
+- 性能采样（390px DPR2，生产实例）：首页可交互 387ms、DOMContentLoaded 138ms、16 个请求 / 1114KB、首屏不加载 theme.js、DOM 节点 564；日志页 800 行渲染 479ms、筛选更新 49ms；外观页首次加载 96KB 主题引擎后切换主题 172ms；切页 499ms 内清理离场层。`docs/console-perf-3.16.0.json`。
+- 全量宿主单元测试与历史回归沿用上版基线；本次仅变更宿主控制台路由/日志解析与前端资源，生产升级后 doctor、config validate、双 Satori online+events_live、worker_errors=[] 均通过。
 
 ## 3.12.0（Web UI 人性化与交互重构）
 

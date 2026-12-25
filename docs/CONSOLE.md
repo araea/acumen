@@ -1,6 +1,16 @@
-# 知微 Web 控制台（3.14.0）
+# 知微 Web 控制台（3.16.0）
 
 实现：`res/console/`（`index.html`、`tokens.css`、`app.css`、`pro.css`、`app.js`）与宿主 `crates/host/src/{console.rs,configapi.rs,app.rs,configcli.rs,ctl.rs}`。控制台只监听本机回环；带 `?t=` 首次访问由宿主下发 HttpOnly SameSite=Strict Cookie 并立刻从地址栏抹掉口令，不打印、不入日志。验收：`scripts/ui_audit.mjs`（42 项）、`scripts/ui_console_e2e.mjs`（11 项）、`scripts/ui_stability.mjs`（13 项）、`ui_receipts_e2e`、`ui_gallery_e2e`、`ui_oai_rooms_e2e`、`ui_plugin_lifecycle`，以及新增 `tests/console_pro.py`（69 项真实 Chromium 行为验收）。
+
+## 3.16.0 更新：「初芽 · 晨露」
+
+- **设计系统**：`tokens.css` 由 `scripts/make-console-tokens.py` 从 `theme.js`（Material Color Utilities 0.4.0，spec 2025，seed #5346c7 · Fidelity）生成浅色/深色/增强对比度三套角色，并保留旧 V3 的 `--md-*` 别名兼容层；`ui.css` 统一纸面、卡片、按钮、输入、Dock、首页、外观页、日志、弹层、响应式与打印样式；`theme.js` 由运行时的外观页按需加载，首帧由 `index.html` 内联脚本读取 localStorage 缓存直接贴回。
+- **外观与阅读**：`?tab=appearance`（底栏「设置」与抽屉「外观与阅读」进入）：实时预览、九枚种子色（靛青/海蓝/青碧/松绿/琥珀/朱砂/海棠/紫藤/石墨）、自选取色、从图片取色、六种配色风格、明暗（跟随系统/浅/深）、对比度（跟随系统/标准/中/高）、字号（小/标准/大/特大）、阅读行距（紧凑/标准/舒展）与版心宽度（窄/适中/宽）；主题偏好 POST `/api/theme` 同步 `state/console-theme.json`（0600），字号与阅读只属于当前设备；`?theme=light|dark` 作为临时覆盖不污染持久化配色。
+- **导航与手势**：移动端悬浮玻璃 Dock（磨砂 + 内高光，激活项展开为图标+文字药丸，弹簧胶囊跟随，按住横滑跨项带预览与轻震动，向下滚动收起）；≥780px 侧轨、≥1080px 展开侧栏；顶栏滚动后变为磨砂并显示页名；切页采用固定离场层（严格裁剪到内容区且位于顶栏/Dock 之下）+ 不透明新页推入，无事件/ID 冲突、无文字残留，支持连续打断与减少动态直切；主内容横滑切页带方向预览胶囊。
+- **首页 / 日志**：首页 Hero 状态领航、读数、回执提醒、快捷入口、最近与常用、机器人账号与实时动态；日志页三列时间线（时间/来源/消息）、级别与来源筛选、跟随最新开关、复制/导出、SSE 合批刷新、WeakMap 解析缓存。
+- **PWA 图标**：`scripts/make-icons.py` 重排标记并留出普通/Android 自适应/monochrome/Apple touch 安全区；生成并校验 16 项资产；manifest 主题色更新为 `#fcf8ff` / 深色 `#13121a`；favicon 与内联 `i-logo` 同步。
+- **宿主 API**：新增 `GET/POST /api/theme`（鉴权、枚举校验、0600 落盘），日志读取修正旧版并发写入粘连时间戳的解析与排序。
+- **验收**：`scripts/ui_experience_e2e.mjs`（19 项：首页/Dock 几何、顶栏滚动态、外观种子/模式/字号/阅读/持久化/重置、记忆↔功能双向横滑无残留、日志、抽屉/帮助/插件弹层、Dock 拖动、360/390/1280 × 明暗 × 9 页无溢出、桌面布局、减少动效、零 JS 异常）；`scripts/ui_audit.mjs` 43/43；`scripts/ui_prod_check.mjs` 22/22；`tests/ui_prod_check.py`；样张 `docs/screenshots/v316/`；性能 `docs/console-perf-3.16.0.json`。
 
 ## 3.14.0 更新
 

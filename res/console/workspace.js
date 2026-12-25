@@ -1,6 +1,6 @@
 // 首页、功能列表与搜索共用同一个操作模型。搜索只索引说明，不读取用户填写的值。
 function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErrors, pluginAllDisabled,
-  updateEntries, recentPlugins, installedForEntry, pluginListSort, proTerms, proNfkc }) {
+  updateEntries, recentPlugins, installedForEntry, pluginListSort, proTerms, proNfkc, fmtUptime, fmtSize, platformName, fmtWhen }) {
   const sectionIcon = { ai: 'sparkle', chat: 'chat', group: 'user', media: 'photo', feed: 'bell', system: 'grid' };
   const icons = {
     ambient: 'chat', oai: 'sparkle', welcome: 'user', sticker: 'face', help: 'book',
@@ -22,7 +22,7 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
   const settings = [
     ['连接机器人', '添加账号、修改地址或口令', 'plug', 'settings', 'connections', '登录 离线 重连 掉线 satori QQ 微信'],
     ['名称与指令前缀', '修改机器人名称和指令开头', 'chat', 'settings', 'general', '改名 名字'],
-    ['外观与字号', '浅色、深色或跟随系统', 'moon', 'settings', 'general', '主题 夜间 暗色 亮色 字体 大小'],
+    ['外观与阅读', '主题色、配色风格、字号与阅读配置', 'palette', 'appearance', '', '主题 夜间 暗色 亮色 字体 大小 配色 行色 行距 版心'],
     ['使用范围', '管理哪些群和成员可以使用', 'user', 'settings', 'scopes', '权限 黑名单 白名单 管理员'],
     ['更新', '检查机器人和功能的新版本', 'update', 'updates', '', '升级 自动更新'],
     ['消息送达与运行状态', '查看未送达的消息、连接和故障', 'pulse', 'recovery', '', '恢复 失败 发送 重启 诊断'],
@@ -83,10 +83,40 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
       choices.push(row(attrs, pluginGlyph(p), name, hint, status(p), 'home-feature'));
       if (choices.length === 4) break;
     }
-    return group(recent.length ? '最近与常用' : '常用功能', choices.join('') ||
-      row(jump('available'), glyph('compass','ai'), '发现新功能', '从目录中选择适合你的功能'), link('installed', '全部功能'));
+    return choices;
   }
-
+  function heroArt() {
+    return '<svg viewBox="0 0 240 220" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      '<circle cx="150" cy="92" r="86" stroke="var(--zw-hero-fg)" stroke-opacity=".13" stroke-width="1.2"/>' +
+      '<circle cx="150" cy="92" r="62" stroke="var(--zw-hero-fg)" stroke-opacity=".18" stroke-width="1.2" stroke-dasharray="3 7"/>' +
+      '<ellipse cx="150" cy="92" rx="112" ry="36" transform="rotate(-24 150 92)" stroke="var(--zw-hero-fg)" stroke-opacity=".12" stroke-width="1.2"/>' +
+      '<circle cx="60" cy="48" r="3" fill="var(--zw-accent)" fill-opacity=".9"/>' +
+      '<circle cx="219" cy="132" r="2.4" fill="#fff" fill-opacity=".85"/>' +
+      '<circle cx="196" cy="42" r="2" fill="#fff" fill-opacity=".6"/>' +
+      '<path d="M80 208c38-42 82-50 138-38v38H80Z" fill="var(--zw-hero-fg)" fill-opacity=".06"/>' +
+      '<g transform="translate(150 100) rotate(-6)">' +
+        '<path d="M-72 12C-72-30-38-52 4-52H9C55-52 82-29 82 8C82 42 58 61 33 66L29 82C27.6 88.5 22.5 89.2 17.2 85.2L-2 70C-52 70-72 48-72 12Z" fill="var(--zw-hero-fg)" fill-opacity=".18" transform="translate(5 8)"/>' +
+        '<path d="M-72 8C-72-32-38-53 4-53H9C55-53 82-30 82 8C82 40 58 59 33 64L29 80C27.6 86.5 22.5 87.2 17.2 83.2L-2 68C-52 68-72 44-72 8Z" fill="var(--md-sys-color-surface-container-lowest)"/>' +
+        '<path d="M-58-20C-42-44 2-52 34-46" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-opacity=".85"/>' +
+        '<rect x="-40" y="-16" width="22" height="36" rx="11" fill="var(--md-sys-color-primary)"/><rect x="8" y="-16" width="22" height="36" rx="11" fill="var(--md-sys-color-primary)"/>' +
+        '<circle cx="-31" cy="-7" r="4" fill="#fff" fill-opacity=".95"/><circle cx="17" cy="-7" r="4" fill="#fff" fill-opacity=".95"/>' +
+        '<ellipse cx="-48" cy="24" rx="8" ry="4" fill="#ffb4b8"/><ellipse cx="36" cy="24" rx="8" ry="4" fill="#ffb4b8"/>' +
+        '<path d="M-6-57C-2-78 14-94 40-94C50-94 53-87 46-80C32-67 15-60-6-57Z" fill="#35b89b"/>' +
+        '<path d="M-8-58C-1-79 15-95 40-95C48-95 51-89 45-82C31-68 13-61-8-58Z" fill="#7de3cb"/>' +
+        '<path d="M-4-59C8-74 25-84 39-86C25-78 14-68 8-58Z" fill="#d8fff4" fill-opacity=".9"/>' +
+      '</g></svg>';
+  }
+  function parseHomeLog(line) {
+    const raw = String(line || '').trim();
+    if (!raw) return null;
+    let ts = 0, text = raw;
+    const m = /^(\d{10})(?:\s*(\d{10}))?\s*(.*)$/.exec(raw);
+    if (m) { ts = Number(m[2] || m[1]); text = m[3] || ''; }
+    const level = /\b(ERROR|ERRO|error|failed|panic)\b/.test(text) ? 'error' : /\b(WARN|warn|timeout|retry)\b/.test(text) ? 'warn' : 'info';
+    let at = '';
+    if (ts) { try { at = new Date(ts * 1000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); } catch {} }
+    return { at, text: text || raw, level };
+  }
   function renderHome() {
     const d = store.data;
     if (store.query.trim()) return renderResults();
@@ -100,41 +130,72 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
     const pending = Number(d.receipts_summary?.unresolved || 0);
     const jobs = d.jobs?.counts || {};
     const active = Number(jobs.running || 0) + Number(jobs.queued || 0);
+    const done = Number(jobs.done || 0);
     const updates = updateEntries().length;
+    let tone = 'ok', kicker = '运行良好';
     let heading, hint, action, button;
     if (!live) {
+      tone = 'warn'; kicker = accounts ? '暂时离线' : '等待连接';
       heading = unconfigured ? '连接你的机器人' : accounts ? '机器人暂时离线' : '连接机器人';
       hint = unconfigured ? '添加聊天账号，让知微在群里收发消息。' : '检查账号和连接地址，连上后就能收发消息。';
       action = jump('settings', 'connections');
       button = unconfigured ? '添加账号' : '连接设置';
     } else if (errors.length) {
+      tone = 'err'; kicker = '需要处理';
       heading = errors.length + ' 项功能需要设置';
       hint = '先检查「' + title(errors[0]) + '」的配置。';
       action = detail(errors[0].id);
       button = '检查设置';
     } else if (!enabled) {
+      tone = 'warn'; kicker = '等待启用';
       heading = '添加第一个功能';
       hint = '从欢迎新人到群聊互动，挑选你需要的功能。';
       action = jump(d.plugins.length ? 'installed' : 'available');
       button = '选择功能';
     } else {
       heading = '机器人在线';
-      hint = live + ' 个账号在线，' + enabled + ' 项功能已启用';
+      hint = live + ' 个账号在线，' + enabled + ' 项功能已启用 · 已稳定运行 ' + (fmtUptime ? fmtUptime(d.host.uptime_seconds) : '');
       action = jump('installed');
       button = '管理功能';
     }
-    const lead = '<section class="home-lead"><div class="lead-copy"><h2>' + esc(heading) + '</h2><p>' + esc(hint) + '</p>' +
-      '<button class="lead-action" ' + action + '>' + button + svg('arrow') + '</button></div></section>';
-    const alert = (failed ? row('data-action="go-failed"', glyph('chat','alert'), failed + ' 条消息未送达', '点这里查看原因、核对或忽略', '<span>去处理</span>', 'work-alert') : '') +
-      (pending ? row('data-action="go-unresolved"', glyph('clock','system'), '正在核对 ' + pending + ' 条消息', '自动核对发送结果，无需你确认', '<span class="state-off">核对中</span>', 'work-info') : '');
-    const activity = [
-      row(jump('settings','connections'), glyph('plug','chat'), '机器人账号', '', stateBadge(live ? live + ' 个在线' : unconfigured ? '未添加' : '未连接', live ? 'on' : 'off')),
-      row(jump('jobs'), glyph('clock','system'), '后台任务', '', active ? stateBadge(active + ' 项进行中','on') : stateBadge('空闲','off')),
-      row(jump('updates'), glyph('update','ai'), '版本更新', '', updates ? stateBadge(updates + ' 项可更新','update') : stateBadge('检查更新','off')),
-      row(jump('recovery'), glyph('pulse','feed'), '运行与诊断', '', stateBadge('查看详情','off')),
-    ].join('');
-    return '<div class="page home-page">' + lead + (alert ? '<div class="work-list home-alerts">' + alert + '</div>' : '') +
-      '<div class="home-columns">' + homeChoices(d.plugins) + group('机器人管理', activity) + '</div></div>';
+    const metric = (value, label, note) => '<div class="hero-metric"><b>' + esc(String(value)) + '</b><span>' + esc(label) + '</span>' + (note ? '<small>' + esc(note) + '</small>' : '') + '</div>';
+    const hero = '<section class="home-hero" aria-labelledby="home-hero-title">' +
+      '<div class="hero-copy"><span class="hero-kicker" data-tone="' + tone + '">' + esc(kicker) + '</span>' +
+        '<h1 class="hero-title" id="home-hero-title">' + esc(heading) + '</h1>' +
+        '<p class="hero-sub">' + esc(hint) + '</p>' +
+        '<div class="hero-actions"><button class="lead-action" ' + action + '>' + esc(button) + svg('arrow') + '</button>' +
+        '<button class="hero-ghost" ' + jump('logs') + '>' + svg('terminal') + '查看日志</button></div></div>' +
+      '<div class="hero-art" aria-hidden="true">' + heroArt() + '</div>' +
+      '<div class="hero-stats"><div class="hero-metrics">' +
+        metric(live + '/' + Math.max(conns.length, accounts), '在线账号', live === conns.length && live > 0 ? '全部连接活跃' : '等待连接') +
+        metric(enabled + '/' + d.plugins.length, '已启用功能', errors.length ? errors.length + ' 项待设置' : (updates ? updates + ' 项可更新' : '运行正常')) +
+        metric(active ? active + ' 项' : done, active ? '正在处理' : '累计任务', active ? '后台进行中' : '已完成任务') +
+      '</div></div></section>';
+    const alerts = [];
+    if (failed) alerts.push('<button type="button" class="home-alert" data-action="go-failed">' + glyph('chat', 'alert') + '<span class="task-copy"><b>' + failed + ' 条消息未送达</b><small>点这里查看原因、核对或忽略</small></span><span class="task-next">' + svg('next') + '</span></button>');
+    if (pending) alerts.push('<button type="button" class="home-alert info" data-action="go-unresolved">' + glyph('clock', 'system') + '<span class="task-copy"><b>正在核对 ' + pending + ' 条消息</b><small>自动核对发送结果，无需你确认</small></span><span class="task-next">' + svg('next') + '</span></button>');
+    const alertHtml = alerts.length ? '<div class="home-alerts">' + alerts.join('') + '</div>' : '';
+    const quick = '<div class="home-quick" role="group" aria-label="快捷入口">' +
+      '<button class="quick-tile" ' + jump('installed') + '><span class="task-icon tone-ai">' + svg('grid') + '</span><b>功能管理</b><small>' + d.plugins.length + ' 项功能</small></button>' +
+      '<button class="quick-tile" ' + jump('memory') + '><span class="task-icon tone-media">' + svg('history') + '</span><b>搜索记忆</b><small>聊天记录全文</small></button>' +
+      '<button class="quick-tile" ' + jump('logs') + '><span class="task-icon tone-group">' + svg('terminal') + '</span><b>实时日志</b><small>全部来源合流</small></button>' +
+      '<button class="quick-tile" ' + jump('appearance') + '><span class="task-icon tone-feed">' + svg('palette') + '</span><b>外观与阅读</b><small>主题 · 字号</small></button></div>';
+    const choices = homeChoices(d.plugins);
+    const recentSection = '<section class="home-section" aria-labelledby="home-recent-title"><div class="home-section-head"><h2 id="home-recent-title">最近与常用</h2>' + link('installed', '全部功能') + '</div>' +
+      '<div class="home-list">' + (choices.join('') || row(jump('available'), glyph('compass','ai'), '发现新功能', '从目录中选择适合你的功能')) + '</div></section>';
+    const accountRows = conns.length ? conns.map((c) => {
+      const plat = platformName ? platformName(c.platform) : (c.platform || '平台');
+      const on = !!(c.online && c.events_live);
+      const initial = plat === '微信' ? '微' : plat === 'QQ' ? 'Q' : (plat[0] || '?');
+      const id = c.self_id || (String(c.login_id || '').split(':').slice(1).join(':') || c.login_id || '等待账号信息');
+      return '<button type="button" class="account-row" ' + jump('settings', 'connections') + '><span class="account-avatar" aria-hidden="true">' + esc(initial) + '</span><span class="account-copy"><b>' + esc(plat + ' · ' + id) + '</b><small>' + esc(c.adapter || 'Satori') + (c.endpoint ? ' · ' + c.endpoint : '') + '</small></span><span class="account-state' + (on ? ' on' : '') + '"><i></i>' + (on ? '在线' : '离线') + '</span></button>';
+    }).join('') : '<div class="account-row"><span class="account-avatar" aria-hidden="true">+</span><span class="account-copy"><b>还没有连接账号</b><small>添加 QQ 或微信的 Satori 连接后就能收发消息</small></span></div>';
+    const accountSection = '<section class="home-section" aria-labelledby="home-accounts-title"><div class="home-section-head"><h2 id="home-accounts-title">机器人账号</h2>' + link('settings', '连接设置') + '</div><div class="accounts-card">' + accountRows + '</div></section>';
+    const logLines = (d.logs || []).map(parseHomeLog).filter(Boolean).slice(-5).reverse();
+    const logRows = logLines.length ? logLines.map((x) => '<div class="home-log-row" data-level="' + x.level + '"><time>' + esc(x.at || '—') + '</time><span>' + esc(x.text) + '</span></div>').join('') : '<div class="empty compact">还没有日志</div>';
+    const logSection = '<section class="home-section" aria-labelledby="home-log-title"><div class="home-section-head"><h2 id="home-log-title">实时动态</h2>' + link('logs', '全部日志') + '</div><div class="home-log-card" id="overview-log"><div class="home-log-list">' + logRows + '</div></div></section>';
+    return '<div class="page home-page">' + hero + alertHtml + quick +
+      '<div class="home-columns">' + recentSection + '<div class="home-side">' + accountSection + logSection + '</div></div></div>';
   }
 
   // 保留索引直到下一次宿主快照。对名称、设置项、指令分别排序，最多显示少量相关结果。
@@ -199,5 +260,5 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
     const state = !installed ? stateBadge('安装','get') : canUpdate ? stateBadge('可更新','update') : stateBadge('已安装','off');
     return row(catalog(e.id),pluginGlyph(e),title(e),sub(e),state,'avail-row');
   }
-  return { renderHome, featureCard, catalogRow, tabs, svg, jump, link, title, iconOf: (p) => icons[p.id] || sectionIcon[pluginSection(p)] || 'grid' };
+  return { renderHome, renderResults, featureCard, catalogRow, tabs, svg, jump, link, title, iconOf: (p) => icons[p.id] || sectionIcon[pluginSection(p)] || 'grid' };
 }

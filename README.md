@@ -1,6 +1,6 @@
 # 知微 Acumen
 
-知微是常驻 Android Termux 的群聊机器人：通过 Satori 接入 QQ / 微信，把插件、AI 房间、订阅推送、后台任务与本机 Web 控制台装进一个可恢复、可热更新的单实例。日常用一个 `acumen` 命令管理。当前版本 3.15.0（宿主 / 控制台 3.15.0 / 28 个独立签名插件，epoch 1，protocol 2）。
+知微是常驻 Android Termux 的群聊机器人：通过 Satori 接入 QQ / 微信，把插件、AI 房间、订阅推送、后台任务与本机 Web 控制台装进一个可恢复、可热更新的单实例。日常用一个 `acumen` 命令管理。当前版本 3.16.0（宿主 / 控制台 3.16.0 / 28 个独立签名插件，epoch 1，protocol 2）。
 
 ## 一键安装与一键迁移
 
@@ -8,9 +8,9 @@
 # 全新安装（Termux，自动装依赖、验签离线整包、TUF 信任根、runit 常驻、开机守护与快捷方式）
 curl -fsSL https://github.com/araea/acumen/releases/latest/download/install.sh | bash
 
-# 指定版本或离线整包（先下载 acumen-v3-3.15.0-offline.tar.gz）
-bash install.sh --version 3.15.0 --yes
-bash install.sh --offline-tar /path/acumen-v3-3.15.0-offline.tar.gz --yes
+# 指定版本或离线整包（先下载 acumen-v3-3.16.0-offline.tar.gz）
+bash install.sh --version 3.16.0 --yes
+bash install.sh --offline-tar /path/acumen-v3-3.16.0-offline.tar.gz --yes
 
 # 旧实例（单体旧版或上一代插件版）一条命令迁移并自动核验，失败自动回滚
 acumen migrate --from ~/dev/acumen2 --auto
@@ -40,7 +40,7 @@ Web 控制台「迁移与核验」页内置同一套向导：扫描旧实例 →
 - **AI 与资讯**：多模型供应商、Midjourney 绘画、AI 房间与后台任务、联网搜索、全量智能体工具链（本地文件/沙箱/群聊查询与动作/长期历史检索/指令代办/定时提醒/手记/委派/插件管理）、共享表情库与头像视觉描述（oai 与 ambient 共用，控制台表情墙可搜索、上传、改标签与删除，贴图按收藏表情子类型发送）、群聊搭话（多模态看图、工具与预算、答疑/新人、自适应与节奏保护、长期回忆注入）、AI 资讯全场景 M3E 卡片图（实时速报、日报/周报/月报、热点榜、模型/价格榜、额度重置；失败回退要点分段，不刷文字墙）。
 - **仓库与打印**：GLES 排序单、看板件配送单、纸单目录与打印包、统计速查卡片图。
 - **内容与媒体**：视频解析（B 站等原生链路）、点歌、GIF / 表情 / 切图 / 词云 / 二维码、Markdown 转图与网页截图。
-- **控制台（WebUI Pro）**：靛蓝薄荷 M3E 工作台；「功能」页按用途分组面板与折叠筛选条，一次扫清 28 个功能的状态、最近使用与分类；发现新功能同步紧凑清单与推荐；底栏磨砂玻璃 Dock 支持按住横滑切换——液体指示器跟手、玻璃预览胶囊、跨项轻震动与共享轴切页动画；首页按状态领航、底栏「记忆」全文搜索页、失败回执可解释可直达、「设置」四区工作台；帮助与指令速读中心（分类索引、宽屏主从、NFKC 多词高亮、别名/示例点按复制、键盘导航）；全中文专属配置控件（挑群/挑人/推送目标选择器、直播主播、违禁词规则、按群覆盖、模板变量实时预览与依赖降级），不再手写 JSON；保存带撤销、单字段重置、未保存拦截与变更对比；专用防撤回工作台；一键迁移向导；PWA 可安装。
+- **控制台（WebUI 3.16「初芽 · 晨露」）**：Material 3 Expressive（2025 规范）全链路设计系统与动态配色引擎（`theme.js` + `tokens.css`）：九枚预设主题色、自选取色、从图片取色（Celebi + Score）、六种配色风格、明暗/对比度/字号与行距/版心宽度；「外观」页实时预览、首帧缓存无闪白，主题选择同步宿主 `state/console-theme.json`。玻璃悬浮 Dock 以弹簧胶囊跟随当前格、按住横滑跨页（跟手预览胶囊 + 轻震动 + 走向预览）；主内容横滑切页无残留层、顶栏随滚动浮起磨砂并接管页名；首页按状态领航并聚合读数、账号、快捷入口与实时动态；日志工作台按时间解析来源/级别/时间并实时刷新（SSE 推送、合批渲染、筛选与导出），帮助与指令速读中心、全中文专属配置控件、保存撤销/单字段重置/未保存拦截、专用防撤回工作台、一键迁移向导；PWA 可安装，图标（含 maskable/monochrome/apple-touch/快捷方式）按自适应安全区重新生成，修复绿芽被裁切。
 
 详细文档：[长期记忆检索](docs/MEMORY_SEARCH.md)、[控制台](docs/CONSOLE.md)、[迁移](docs/MIGRATION.md)、[AI 资讯](docs/AI_NEWS.md)、[帮助](docs/HELP.md)、[GLES](docs/GLES.md)、[视频解析](docs/VIDEO_PARSE.md)、[网页截图](docs/WEBSHOT.md)、[OAI](docs/OAI.md)、[群聊搭话](docs/AMBIENT.md)、[共享群聊记忆](docs/SOCIAL_MEMORY.md)、[自动回复](docs/AUTOREPLY.md)、[点歌](docs/SONG.md)、[性能](docs/PERFORMANCE.md)、[发布](docs/RELEASE.md)、[协议](docs/PROTOCOL.md)、[SDK](docs/SDK.md)、[测试](docs/TESTS.md)、[进度与边界](docs/PROGRESS.md)、[更新记录](CHANGELOG.md)。
 

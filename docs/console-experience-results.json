@@ -1,0 +1,83 @@
+{
+  "ok": true,
+  "count": 19,
+  "failed": [],
+  "results": {
+    "home_hero": {
+      "ok": true,
+      "detail": "{\"hero\":true,\"title\":\"机器人在线\",\"metrics\":3,\"quick\":4,\"accounts\":2,\"logRows\":5,\"navCount\":5,\"gap\":0.0078125,\"pillSize\":0.015625,\"labelVisible\":true,\"iconVisible\":true,\"overflow\":0,\"toast\":\"toast\"}"
+    },
+    "dock_pill_aligned": {
+      "ok": true,
+      "detail": "{\"hero\":true,\"title\":\"机器人在线\",\"metrics\":3,\"quick\":4,\"accounts\":2,\"logRows\":5,\"navCount\":5,\"gap\":0.0078125,\"pillSize\":0.015625,\"labelVisible\":true,\"iconVisible\":true,\"overflow\":0,\"toast\":\"toast\"}"
+    },
+    "topbar_scroll_glass": {
+      "ok": true,
+      "detail": "{\"attr\":true,\"titleOpacity\":\"1\",\"title\":\"总览\",\"mini\":true}"
+    },
+    "appearance_page": {
+      "ok": true,
+      "detail": "{\"swatches\":10,\"variants\":6,\"segments\":17,\"settings\":5,\"engine\":true,\"overflow\":0,\"primary\":\"#3b2aaf\"}"
+    },
+    "appearance_seed": {
+      "ok": true,
+      "detail": "{\"primary\":\"#00497d\",\"sheet\":true,\"stored\":\"#0061a4\"}"
+    },
+    "appearance_custom_dark": {
+      "ok": true,
+      "detail": "{\"theme\":\"dark\",\"fs\":\"112.5%\",\"max\":\"1340px\",\"line\":\"31.05px\",\"overflow\":0,\"stored\":{\"prefs\":{\"seed\":\"#0061a4\",\"variant\":\"vibrant\",\"mode\":\"dark\",\"contrast\":\"high\"},\"css\":\":root:root {\\n  color-scheme: dark;\\n  --md-sys-color-primary: #d6e7ff;\\n  --md-sys-color"
+    },
+    "appearance_persists_reload": {
+      "ok": true,
+      "detail": "{\"theme\":\"dark\",\"sheet\":true,\"fs\":\"112.5%\",\"primary\":\"#d6e7ff\"}"
+    },
+    "appearance_reset": {
+      "ok": true,
+      "detail": "{\"theme\":\"light\",\"sheet\":false,\"fs\":\"\",\"stored\":{\"prefs\":{\"seed\":\"#5346c7\",\"variant\":\"fidelity\",\"mode\":\"system\",\"contrast\":\"system\"},\"css\":\"\",\"surface\":null,\"engine\":3,\"scale\":1,\"reading\":{\"line\":\"standard\",\"width\":\"standard\"}}}"
+    },
+    "swipe_memory_to_features_clean": {
+      "ok": true,
+      "detail": "{\"tab\":\"installed\",\"leave\":0,\"switching\":false,\"titleOpacity\":\"0\",\"text\":\"我的功能  28 个功能 · 20 个已启用 · 8 个已停用  已安装 28 发现新功能 筛选与排序 按用途、状态与排序方式 28 项 AI 智能 1 AI \",\"scrolled\":false,\"overflow\":0}"
+    },
+    "swipe_features_to_memory_clean": {
+      "ok": true,
+      "detail": "{\"tab\":\"memory\",\"leave\":0,\"titleOpacity\":\"0\",\"overflow\":0}"
+    },
+    "logs_page": {
+      "ok": true,
+      "detail": "{\"lines\":800,\"times\":29,\"overflow\":0,\"title\":\"实时日志\",\"follow\":true}"
+    },
+    "drawer_links": {
+      "ok": true,
+      "detail": "{\"open\":true,\"links\":18,\"appearance\":true,\"logs\":true}"
+    },
+    "help_sheet": {
+      "ok": true,
+      "detail": "{\"open\":true,\"summaryH\":46,\"cmds\":51,\"overflow\":0}"
+    },
+    "plugin_sheet": {
+      "ok": true,
+      "detail": "{\"open\":true,\"title\":\"AI 房间与模型接入\",\"overflow\":0}"
+    },
+    "dock_drag_switch": {
+      "ok": true,
+      "detail": "{\"tab\":\"memory\",\"active\":\"memory\",\"peekShown\":false,\"gap\":0.015625}"
+    },
+    "desktop_layout": {
+      "ok": true,
+      "detail": "{\"brand\":true,\"side\":220,\"hero\":true,\"cols\":2}"
+    },
+    "responsive_no_overflow": {
+      "ok": true,
+      "detail": "checked 3 widths × 2 themes × 9 pages"
+    },
+    "reduced_motion_instant": {
+      "ok": true,
+      "detail": "{\"tab\":\"installed\",\"leave\":0,\"anim\":\"none\"}"
+    },
+    "zero_js_errors": {
+      "ok": true,
+      "detail": "0/0"
+    }
+  }
+}

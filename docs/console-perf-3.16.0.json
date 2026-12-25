@@ -1,0 +1,39 @@
+{
+  "recorded_at": 1798214514,
+  "home_ready_ms": 387,
+  "home_resources": {
+    "requests": 16,
+    "transfer_kb": 1114,
+    "js_kb": 571,
+    "css_kb": 275,
+    "theme_js_loaded": false,
+    "dom_nodes": 564,
+    "dom_content_loaded_ms": 138,
+    "load_ms": 139
+  },
+  "page_switch_ms": 499,
+  "page_switch_clean": {
+    "overlay": 0,
+    "switching": false,
+    "active": "installed"
+  },
+  "appearance_ready_ms_after_nav": {
+    "theme_js_loaded": true,
+    "theme_js_kb": 96,
+    "swatches": 10
+  },
+  "theme_switch_ms": {
+    "changed": true,
+    "ms": 172
+  },
+  "logs_ready_ms": 479,
+  "logs_info": {
+    "lines": 800
+  },
+  "logs_filter_ms": 49,
+  "memory_facets_ms": 1183,
+  "memory_facets": {
+    "groups": 390,
+    "dom": 845
+  }
+}

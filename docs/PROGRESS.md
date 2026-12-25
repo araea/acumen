@@ -242,3 +242,12 @@
 - 移动端底栏改为悬浮磨砂玻璃 Dock（24px blur、高光描边、深浅双色）；按住横滑时液体指示器跟手拉伸、玻璃预览胶囊显示目标、跨项轻震动、松手切换最近槽位；新增共享轴 View Transitions 切页与减少动效回退。
 - 验收（已实际执行）：真实 Chromium `ui_redesign_e2e.mjs` 55/55、`console_pro.py` 69/69、`ui_prod_check.py` 夹具通过；其余全量回归与重复巡检按用户要求停止。
 - 发布与生产：console/3.14.0（28 文件）与 core/3.14.0 已发布阿里云（32 文件，跳过 128 基线）；生产备份 `acumen3-pre-3.14.0-20261225-081053` 后升级，双 Satori 在线、worker_errors=[]、回执未决 0、remote console/core 3.14.0。证据 `docs/{release-3.14.0,production-3.14.0}.json`。
+
+
+## 3.16.0（2026-12-25）：Web 控制台「初芽 · 晨露」体验重构与发布
+
+- 完成安装图标安全区修复（maskable/monochrome 标记半径约 0.59，普通/Apple touch 重排居中），`scripts/make-icons.py --check` 16 项通过。
+- 完成 M3E 动态外观与阅读配置（`theme.js`、`make-console-tokens.py`、`ui.css`、`/api/theme`、`state/console-theme.json`）：种子色/图片取色/六种风格/明暗/对比度/字号/行距/版心，首帧缓存与实时预览；新增「外观与阅读」页。
+- 完成首页 Hero/读数/账号/实时动态、三列日志时间线与 WeakMap 解析缓存、玻璃 Dock 弹簧胶囊与按住横滑、切页离场层裁剪与无残留过渡、顶栏滚动磨砂与页名、统一纸面/弹层/帮助/配置样式、360/390/1280 × 明暗响应式与 WCAG 2.2 AA 对比度检查（脚本检查无失败）。
+- 验收：生产只读 `ui_prod_check` 22/22、`ui_experience_e2e` 19/19、`ui_audit` 43/43、`tests/ui_prod_check.py` 通过；性能采样 `docs/console-perf-3.16.0.json`；样张 `docs/screenshots/v316/`。
+- 发布：console/3.16.0 + core/3.16.0 经 ssh bot 上传阿里云（34 文件，线上哈希核对一致，TUF v29 不动）；生产 `~/dev/acumen3` 升级至 3.16.0（PID 19516），双 Satori 在线、worker_errors=[]、doctor/config ok；GitHub Release v3.16.0。证据 `docs/release-3.16.0.json`、`docs/production-3.16.0.json`。

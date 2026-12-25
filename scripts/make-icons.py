@@ -42,18 +42,29 @@ SMALL = (
 )
 
 
+# 旋转 -7° 后标记的包围盒中心约在 (32.25, 30.25)，最远点（芽尖）到中心 28.08。
+# 把包围盒中心对齐画布中心，并按用途留足安全区：Android 自适应图标只保证中央
+# 约 61%（半径 30.5%）可见，所以 maskable/monochrome 用 0.68；普通图标留 15% 边。
+MARK_CENTER = (32.25, 30.25)
+MARK_SCALES = {"any": 0.86, "maskable": 0.68, "monochrome": 0.68, "apple": 0.82}
+
+
+def mark_transform(purpose):
+    scale = MARK_SCALES.get(purpose, 0.86)
+    tx = 32 - scale * MARK_CENTER[0]
+    ty = 32 - scale * MARK_CENTER[1]
+    return f"translate({tx:.2f} {ty:.2f}) scale({scale})"
+
+
 def drawing(purpose="any"):
     mono = purpose == "monochrome"
     radius = 15 if purpose in ("any", "favicon") else 0
     tile = "" if mono else GRADIENT + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-bg)"/>'
     if purpose == "favicon":
         return tile + SMALL
-    # Only the foreground shrinks. The launcher's mask can expose every
-    # background pixel. Keep every part of the mark inside the 40% safe circle.
-    transform = "translate(4.8 5.3) scale(.85)" if purpose in ("maskable", "monochrome") else "translate(0 .5)"
     face, sprout = ("#000", "#000") if mono else ("#FFFEFF", "#71FFE0")
     return (
-        tile + f'<g transform="{transform} rotate(-7 32 32)">'
+        tile + f'<g transform="{mark_transform(purpose)} rotate(-7 32 32)">'
         f'<path fill="{face}" fill-rule="evenodd" d="{BUBBLE}"/>'
         f'<path fill="{sprout}" d="{LEAF}"/></g>'
     )

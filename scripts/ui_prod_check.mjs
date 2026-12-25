@@ -167,8 +167,8 @@ async function probe({ send }, entry) {
     if (!ic || !lb) return false;
     const cr = ic.getBoundingClientRect(), lr = lb.getBoundingClientRect();
     return st.position === 'fixed' && parseFloat(st.borderTopLeftRadius) >= 24 && st.backdropFilter !== 'none' &&
-      xr.width >= 40 && Math.abs((xr.left + xr.width / 2) - (ir.left + ir.width / 2)) < 4 &&
-      Math.abs((xr.top + xr.height / 2) - (cr.top + cr.height / 2)) < 2 && lr.top - xr.bottom >= 3.5 &&
+      xr.width >= 60 && Math.abs(xr.left - ir.left) < 3 && Math.abs(xr.top - ir.top) < 3 && Math.abs(xr.width - ir.width) < 3 &&
+      lr.width >= 14 && lr.height >= 8 && cr.width >= 20 &&
       !!document.querySelector('#dock-peek') && dr.left > 0 && dr.right < innerWidth - 1 && dr.bottom <= innerHeight;
   };
   await ready(dockGlassSettled);
@@ -181,7 +181,7 @@ async function probe({ send }, entry) {
     const manifest = await (await fetch(manifestHref)).json();
     const start = new URL(manifest.start_url, manifestHref);
     if (start.origin !== location.origin || start.searchParams.has('t') || manifest.display !== 'standalone') return false;
-    if (manifest.theme_color.toLowerCase() !== '#f6f6fc' || manifest.background_color.toLowerCase() !== '#f6f6fc') return false;
+    if (manifest.theme_color.toLowerCase() !== '#fcf8ff' || manifest.background_color.toLowerCase() !== '#fcf8ff') return false;
     const images = [[favicon, 0], [apple, 180]];
     for (const size of [16, 32]) {
       const link = document.querySelector('link[rel~="icon"][sizes="' + size + 'x' + size + '"]');
@@ -319,7 +319,7 @@ async function probe({ send }, entry) {
   await visit('home', 'dark');
   await ready(() => document.querySelector('.home-page'));
   await inspect('home_desktop', home, 'dark');
-  await inspect('theme', () => ['#f6f6fc', '#12131d'].every(color =>
+  await inspect('theme', () => ['#fcf8ff', '#13121a'].every(color =>
     [...document.querySelectorAll('meta[name="theme-color"]')].some(tag => tag.content.toLowerCase() === color)));
 }
 

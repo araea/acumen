@@ -1,5 +1,17 @@
 # 更新记录
 
+## 3.16.0
+
+**「初芽 · 晨露」Web 控制台全新设计（宿主 3.16.0 / 控制台 3.16.0；28 个插件包、proto 3.7.0、sdk 3.8.0 与 TUF v29 均不变）。**
+
+- **安装图标修复**：`scripts/make-icons.py` 让对话气泡与绿芽围绕视觉中心重排并留出安全区：普通图标（any）标记占画布约 15%–85%，maskable / monochrome 缩到中心半径约 0.59（Android 自适应图标安全圆半径 0.61 以内，不再裁掉芽尖或气泡底部），Apple touch 为满幅不透明方底；同步更新 16/32/192/512、maskable 192/512、monochrome SVG/512、Apple 180 与三个桌面快捷方式图标，并校验 `--check` 全过。
+- **切页残留根治**：切换主页面时旧页 DOM 进入固定离场层并严格裁剪到内容区（避开顶栏与搜索栏），新页使用不透明纸面与 `z-index:2`；顶栏在切页瞬间关闭标题淡入并隐藏旧页名，离场层动画结束 / 定时兜底必定移除；横滑手势改为跟手轻推 + 方向预览胶囊 + 阈值/速度判定，旧页文字不再在动画期间或到达目标页后残留，支持快速连续切页打断清理与 `prefers-reduced-motion` 无动效直切。
+- **M3E 外观与阅读工作台**：新增 `res/console/theme.js`（Material Color Utilities 0.4.0，2025 规范）、`scripts/make-console-tokens.py` 与 `res/console/ui.css`；「外观」页支持九枚预设种子色 / 自选取色 / 从图片取色、六种配色风格（原色/柔和/鲜明/跳色/素雅/黑白，带三色小样）、跟随系统/浅色/深色、四档对比度、四档字号、行距与版心宽度；实时预览卡、首帧 localStorage 主题回贴不闪默认色；配色偏好写入本机并同步宿主 `/api/theme`（`state/console-theme.json`，0600），浏览器不支持时优雅降级。新增「外观与阅读」导航入口与设置页卡片。
+- **首页、日志与工作台升级**：首页改为深靛蓝渐变领航 Hero（状态胶囊、主操作、查看日志、三项关键读数）、未送达/核对中提醒、四格快捷入口、最近与常用、机器人账号状态与实时动态；日志页重排为带时间/来源/消息三列的时间线并缓存解析结果，支持级别与来源筛选、跟随开关、复制导出、SSE 合批刷新；任务、配置、恢复、迁移、备份、审计、角色与记录、AI 房间统一页头与纸面层级。
+- **玻璃 Dock 与交互**：底栏改为悬浮磨砂玻璃胶囊，激活项展开为图标+文字药丸、弹簧胶囊跟随、按住横滑跨项（跟手预览 + 震动）、向下滚动收起小胶囊、桌面 780px 侧轨与 1080px 展开侧栏；顶栏随滚动浮起磨砂层并显示当前页名；抽屉、弹层、帮助筛选、插件配置面板统一纸面与圆角；触控目标 ≥44px，对比度在浅/深色与自定义主题下通过 WCAG 2.2 AA 检查，尊重减少动态、减少透明度与强制色模式。
+- **性能**：首屏不加载 97.8KB 配色引擎（只在打开外观页或需要重算时加载，首帧直接使用缓存 CSS）；日志行解析使用 WeakMap 缓存避免重复正则与日期格式化（80 万级页面筛选仍 49ms 内完成更新），切页与 Dock 只用合成器层 transform/width/height 且不产生布局抖动；首页 390px 冷启动到可交互 387ms、DOMContentLoaded 138ms、DOM 节点 564，主题切换 172ms 内完成。
+- **验证与发布**：真实生产只读 UI 巡检 22/22（`docs/prod-ui-results-3.16.0.json`）、体验回归 19/19（`docs/console-experience-results.json`）、`ui_audit` 43/43、`tests/ui_prod_check.py` 合成夹具、`ui_experience_e2e.mjs` 19/19、`scripts/make-icons.py --check` 与 `make-console-tokens.py --check` 全过；性能采样见 `docs/console-perf-3.16.0.json`。发布 console/3.16.0（29 文件 + bundle，sha256 `8854422d5a3b…`）与 core/3.16.0（sha256 `32b3fc9cc994…`）并上传阿里云；生产 `~/dev/acumen3` 从 3.15.0 升级至 3.16.0，双 Satori 在线、worker_errors=[]、doctor/config validate ok，回退备份 `~/dev/backups/acumen3-pre-3.16.0-20261225-235323`。详见 `docs/CONSOLE.md`、`docs/RELEASE.md`、`docs/PROGRESS.md`。
+
 ## 3.15.2
 
 **GLES 1.0.9：门号水印改为深灰背景层，清晰可见且不遮挡料车地址与正文。**

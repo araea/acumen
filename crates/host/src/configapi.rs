@@ -580,9 +580,14 @@ pub fn read_logs(app: &App, q: &LogsQuery) -> Value {
             let level = line_level(&text);
             if !lvl.is_empty() && lvl != "all" && level != lvl { continue; }
             if !qlow.is_empty() && !text.to_ascii_lowercase().contains(&qlow) { continue; }
-            let ts = text.split(|c: char| !c.is_ascii_digit() && c != '.').next()
-                .and_then(|s| s.parse::<f64>().ok())
-                .map(|v| if v > 1e12 { (v / 1000.0) as i64 } else { v as i64 }).unwrap_or(0);
+            let digits: String = text.trim_start_matches(|c: char| !c.is_ascii_digit())
+                .chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+            let ts = if digits.is_empty() { 0 } else if digits.len() >= 19 && !digits.contains('.') {
+                // 旧版并发写入把两条时间戳粘在一起（如 17980235811798023581），取前 10 位秒。
+                digits[..10].parse::<i64>().unwrap_or(0)
+            } else {
+                digits.parse::<f64>().ok().map(|v| if v > 1e12 { (v / 1000.0) as i64 } else { v as i64 }).unwrap_or(0)
+            };
             rows.push((ts, order, idx, name.clone(), level.to_string(), text));
         }
     }
