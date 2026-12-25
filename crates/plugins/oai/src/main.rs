@@ -1,4 +1,5 @@
 use acumen_proto::{Manifest, ProtoError};
+use sha2::{Digest, Sha256};
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
 use serde_json::{json, Value};
 use crate::parser::{Action, Global, RoomCmd};
@@ -21,11 +22,134 @@ mod social;
 mod speech;
 mod state;
 
-async fn reply(ctx: &PluginContext, event: &EventEnvelope, text: &str) {
+async fn reply_text(ctx: &PluginContext, event: &EventEnvelope, text: &str) {
     let quote = if event.message_id.is_empty() { None } else { Some(event.message_id.clone()) };
     if let Err(error) = ctx.call_timeout("send_message", json!({ "text": text, "reply_to": quote }), 25_000).await {
         ctx.log("warn", &format!("oai reply failed: {error}"));
     }
+}
+
+fn safe_file_label(raw: &str) -> String {
+    let cleaned: String = raw.chars()
+        .filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .take(28)
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() { "提示".to_string() } else { trimmed.to_string() }
+}
+
+enum CardSendOutcome { Sent, Failed, Unknown, Cancelled }
+
+/// 统一发送卡片文件：
+/// - 客户端超时调到大于宿主上传超时（300s）的余量，超时/断管/send_unknown 一律视为结果不明、绝不补发文字，避免「先发图失败又发全文、随后图又发出」双刷屏；
+/// - 非持久一次性 PNG 在确认宿主已读完文件后删除，超时/断管时留待 1 小时孤儿清理，绝不删在途文件；
+/// - 检查宿主回执 status（sent/failed/unknown/pending），未定状态按 unknown 处理。
+async fn send_card_file(ctx: &PluginContext, rel: &str, name: &str, quote: Option<&str>, op_id: Option<&str>, persistent_file: bool) -> CardSendOutcome {
+    let mut body = json!({ "path": rel, "name": name, "mime": "image/png", "image": true, "reply_to": quote });
+    if let Some(op) = op_id.filter(|s| !s.is_empty()) { body["op_id"] = json!(op); }
+    let send = ctx.call_timeout("send_file", body, 310_000).await;
+    let safe_to_remove_local = match &send {
+        Ok(_) => true,
+        Err(e) => e.code != "timeout" && e.code != "closed",
+    };
+    if safe_to_remove_local && !persistent_file {
+        let _ = std::fs::remove_file(ctx.data_dir().join(rel));
+    }
+    match send {
+        Ok(v) => match v.get("status").and_then(Value::as_str).unwrap_or("sent") {
+            "sent" | "" => CardSendOutcome::Sent,
+            "failed" => CardSendOutcome::Failed,
+            _ => CardSendOutcome::Unknown,
+        },
+        Err(e) if e.code == "send_unknown" || e.code == "timeout" || e.code == "closed" => CardSendOutcome::Unknown,
+        Err(e) if e.code == "job_cancelled" || e.code == "job_expired" || e.code == "stale_token" => CardSendOutcome::Cancelled,
+        Err(_) => CardSendOutcome::Failed,
+    }
+}
+
+/// 尝试把提示渲染成 M3E 卡片图发送；成功或结果不明（避免补发重复内容）返回 true，其余回退纯文本。
+async fn deliver_notice(ctx: &PluginContext, event: &EventEnvelope, notice: &card::Notice, fallback: &str, force: bool) -> bool {
+    let cfg = OaiCfg::from_value(&ctx.config());
+    if !cfg.image_enabled || !ctx.has_permission("screenshot") { return false; }
+    if !force && !card::should_render_notice_text(true, fallback, cfg.plain_text_max_chars) { return false; }
+    if fallback.chars().count() > 24_000 { return false; }
+    let (rel, persistent) = match card::render_notice(ctx, notice, cfg.image_scale, false).await {
+        Ok(ok) => ok,
+        Err(error) => {
+            ctx.log("warn", &format!("oai notice card render failed, fallback text: {error}"));
+            return false;
+        }
+    };
+    let quote = if event.message_id.is_empty() { None } else { Some(event.message_id.clone()) };
+    let name = format!("知微-{}.png", safe_file_label(&notice.file_label));
+    let ev_key = if !event.event_id.is_empty() { event.event_id.as_str() } else { event.message_id.as_str() };
+    let ev_clean: String = ev_key.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(36).collect();
+    let h = hex::encode(Sha256::digest(fallback.as_bytes()));
+    let op_id = format!("oai-notice-{}-{}", if ev_clean.is_empty() { "m" } else { ev_clean.as_str() }, &h[..10]);
+    match send_card_file(ctx, &rel, &name, quote.as_deref(), Some(&op_id), persistent).await {
+        CardSendOutcome::Sent | CardSendOutcome::Unknown => true,
+        CardSendOutcome::Cancelled => true,
+        CardSendOutcome::Failed => {
+            ctx.log("warn", "oai notice card send failed, fallback text");
+            false
+        }
+    }
+}
+
+async fn reply_notice(ctx: &PluginContext, event: &EventEnvelope, notice: &card::Notice, fallback: &str, force: bool) {
+    if deliver_notice(ctx, event, notice, fallback, force).await { return; }
+    reply_text(ctx, event, fallback).await;
+}
+
+/// 普通文本提示入口：短确认/短报错保持纯文本，长文本自动渲染成提示卡片（卡片内错误串脱敏，胶囊不回显原始输入）。
+async fn reply(ctx: &PluginContext, event: &EventEnvelope, text: &str) {
+    let cfg = OaiCfg::from_value(&ctx.config());
+    if card::should_render_notice_text(cfg.image_enabled, text, cfg.plain_text_max_chars) {
+        let mut notice = card::Notice::from_plain(text);
+        let prefix = command_prefix(ctx);
+        notice.command = format!("{prefix}oai");
+        notice.hint = format!("发 {prefix}oai 查看帮助");
+        if deliver_notice(ctx, event, &notice, text, false).await { return; }
+    }
+    reply_text(ctx, event, text).await;
+}
+
+fn looks_like_secret(token: &str) -> bool {
+    if token.starts_with("http://") || token.starts_with("https://") { return false; }
+    token.starts_with("sk-") || token.starts_with("ghp_") || token.starts_with("xoxb-")
+        || (token.chars().count() >= 36 && token.is_ascii() && !token.chars().any(char::is_whitespace))
+}
+
+fn history_item(index: usize, m: &ChatMessage, preview_chars: Option<usize>) -> (card::HistoryItem, bool) {
+    let mut atts: Vec<String> = Vec::new();
+    let mut body_lines: Vec<&str> = Vec::new();
+    for line in m.content.lines() {
+        let t = line.trim();
+        if t.starts_with('[') && t.ends_with(']') && (t.contains("附件：") || t.contains("语音转写：")) {
+            atts.push(t[1..t.len() - 1].to_string());
+        } else {
+            body_lines.push(line);
+        }
+    }
+    let mut body = body_lines.join("\n");
+    let mut folded = false;
+    if let Some(lim) = preview_chars {
+        if body.chars().count() > lim {
+            body = body.chars().take(lim).collect::<String>() + "…";
+            folded = true;
+        }
+    }
+    let mut extras: Vec<String> = Vec::new();
+    if !m.images.is_empty() { extras.push(format!("图 {}", m.images.len())); }
+    if !m.files.is_empty() { extras.push(format!("文件 {}", m.files.len())); }
+    (card::HistoryItem {
+        index,
+        role: match m.role.as_str() { "user" => "用户".into(), "assistant" => "助手".into(), other => other.to_string() },
+        content: body,
+        meta: extras.join(" "),
+        atts,
+        missing: false,
+    }, folded)
 }
 
 /// 号主在 QQ 客户端亲手发的消息也会带 self_id 当 user_id（satori_qq manual_self / qq-client:），
@@ -88,7 +212,9 @@ async fn handle_help(ctx: &PluginContext, event: &EventEnvelope) {
         let names: Vec<String> = stored.local_providers.keys().cloned().collect();
         lines.push(format!("指令接入供应商：{}", names.join("、")));
     }
-    reply(ctx, event, &lines.join("\n")).await;
+    let text = lines.join("\n");
+    let notice = card::help_notice(&cfg, &stored, &default_model, &p);
+    reply_notice(ctx, event, &notice, &text, true).await;
 }
 
 async fn handle_list(ctx: &PluginContext, event: &EventEnvelope) {
@@ -108,7 +234,9 @@ async fn handle_list(ctx: &PluginContext, event: &EventEnvelope) {
             let priv_total: usize = a.private_histories.values().map(Vec::len).sum();
             lines.push(format!("- {}｜{}｜{}｜工具 {}｜公共 {} 条/私聊 {} 条", a.name, desc, model, a.tools, a.public_history.len(), priv_total));
         }
-        reply(ctx, event, &lines.join("\n")).await;
+        let text = lines.join("\n");
+        let notice = card::rooms_notice(&stored.agents, &default, &command_prefix(ctx));
+        reply_notice(ctx, event, &notice, &text, true).await;
     }
 }
 
@@ -134,16 +262,40 @@ async fn handle_models(ctx: &PluginContext, event: &EventEnvelope) {
         reply(ctx, event, &format!("还没有配模型接口。发 {p}oai <地址> <密钥> 或 {p}oai deepseek <密钥> 接上，再发 {p}%。")).await;
         return;
     }
+    let default_model = state::effective_default_model(&cfg, &stored);
+    let prefix = command_prefix(ctx);
     let mut lines = Vec::new();
+    let mut groups: Vec<card::ProviderGroup> = Vec::new();
     let mut fetched: Vec<(String, Vec<String>)> = Vec::new();
     for (name, base, key) in targets {
         match state::list_models_for(ctx, &base, &key).await {
             Ok(models) => {
                 let models = cfg.model_filter.filter(models);
                 lines.push(format!("{name}（{} 个）：{}", models.len(), if models.is_empty() { "(无)".into() } else { models.iter().take(40).cloned().collect::<Vec<_>>().join("、") }));
+                let is_default_iface = name == "默认接口";
+                let self_prefix = format!("{name}/");
+                let bare = |m: &str| m.strip_prefix(&self_prefix).unwrap_or(m).to_string();
+                let shown: Vec<String> = models.iter().take(60).map(|m| bare(m)).collect();
+                let highlight: Vec<String> = models.iter().take(60).filter_map(|m| {
+                    let b = bare(m);
+                    let full = if is_default_iface { b.clone() } else { format!("{name}/{b}") };
+                    if full.eq_ignore_ascii_case(&default_model) { Some(b) } else { None }
+                }).collect();
+                groups.push(card::ProviderGroup {
+                    name: name.clone(),
+                    models: shown,
+                    error: None,
+                    default_badge: is_default_iface || !highlight.is_empty(),
+                    highlight,
+                    more: models.len().saturating_sub(60),
+                    prefix_hint: if is_default_iface { String::new() } else { format!("前缀 {name}/") },
+                });
                 fetched.push((name, models));
             }
-            Err(error) => lines.push(format!("{name}：拉取失败（{error}）")),
+            Err(error) => {
+                lines.push(format!("{name}：拉取失败（{error}）"));
+                groups.push(card::ProviderGroup { name: name.clone(), models: Vec::new(), error: Some(error), default_badge: false, highlight: Vec::new(), more: 0, prefix_hint: String::new() });
+            }
         }
     }
     if !fetched.is_empty() {
@@ -155,7 +307,10 @@ async fn handle_models(ctx: &PluginContext, event: &EventEnvelope) {
         }
         let _ = state::save(ctx, &stored);
     }
-    reply(ctx, event, &format!("模型列表\n{}", lines.join("\n"))).await;
+    let text = format!("模型列表\n{}", lines.join("\n"));
+    let ok_count = groups.iter().filter(|g| g.error.is_none()).count();
+    let notice = card::models_notice(groups, &default_model, ok_count, &prefix);
+    reply_notice(ctx, event, &notice, &text, true).await;
 }
 
 async fn handle_connect(ctx: &PluginContext, event: &EventEnvelope, name: Option<String>, base: Option<String>, key: Option<String>, clear: bool, use_spec: Option<String>) {
@@ -174,8 +329,14 @@ async fn handle_connect(ctx: &PluginContext, event: &EventEnvelope, name: Option
                 (stored, default)
             };
             let models = all_models(&cfg, &stored);
-            let hint = if models.is_empty() { String::new() } else { format!("\n可选：{}", models.iter().take(30).cloned().collect::<Vec<_>>().join("、")) };
-            reply(ctx, event, &format!("当前默认模型：{default}{hint}")).await;
+            let hint = if models.is_empty() { String::new() } else { format!("\n可选：{}", models.iter().take(60).cloned().collect::<Vec<_>>().join("、")) };
+            let text = format!("当前默认模型：{default}{hint}");
+            if models.is_empty() {
+                reply_text(ctx, event, &text).await;
+            } else {
+                let notice = card::default_model_notice(&default, &models, &command_prefix(ctx));
+                reply_notice(ctx, event, &notice, &text, true).await;
+            }
             return;
         }
         let chosen = {
@@ -192,7 +353,7 @@ async fn handle_connect(ctx: &PluginContext, event: &EventEnvelope, name: Option
         let default = if chosen.trim().is_empty() || chosen == "默认" || chosen.eq_ignore_ascii_case("default") {
             state::effective_default_model(&cfg, &{ let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); state::load(ctx) })
         } else { chosen };
-        reply(ctx, event, &format!("默认模型已切换为：{default}")).await;
+        reply_text(ctx, event, &format!("默认模型已切换为：{default}")).await;
         return;
     }
     if clear {
@@ -203,7 +364,7 @@ async fn handle_connect(ctx: &PluginContext, event: &EventEnvelope, name: Option
             stored.local_providers.remove(&name);
             let _ = state::save(ctx, &stored);
         }
-        reply(ctx, event, &format!("已清除供应商 {name} 的指令密钥；[oai.providers] 里的配置未改动。")).await;
+        reply_text(ctx, event, &format!("已清除供应商 {name} 的指令密钥；[oai.providers] 里的配置未改动。")).await;
         return;
     }
     let Some(key) = key else { return; };
@@ -228,7 +389,7 @@ async fn handle_connect(ctx: &PluginContext, event: &EventEnvelope, name: Option
                     "moonshot" | "kimi" => "https://api.moonshot.cn".to_string(),
                     "openai" => "https://api.openai.com".to_string(),
                     _ => {
-                        reply(ctx, event, &format!("未知供应商 {name}：请写成 oai {name} <地址> <密钥>。")).await;
+                        reply_text(ctx, event, &format!("未知供应商 {name}：请写成 oai {name} <地址> <密钥>。")).await;
                         return;
                     }
                 };
@@ -239,7 +400,7 @@ async fn handle_connect(ctx: &PluginContext, event: &EventEnvelope, name: Option
     let listed = state::list_models_for(ctx, &base, &key).await.map(|m| cfg.model_filter.filter(m));
     if let Err(error) = &listed {
         if error.starts_with("密钥无效") {
-            reply(ctx, event, &format!("❌ {error}，没有保存。")).await;
+            reply_text(ctx, event, &format!("❌ {error}，没有保存。")).await;
             return;
         }
     }
@@ -267,7 +428,7 @@ async fn handle_connect(ctx: &PluginContext, event: &EventEnvelope, name: Option
     } else {
         text.push_str("\n带密钥的那条消息已撤回。");
     }
-    reply(ctx, event, &text).await;
+    reply_text(ctx, event, &text).await;
 }
 
 fn sorted_agent_names(stored: &StoredConfig) -> Vec<String> {
@@ -315,7 +476,7 @@ async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
     }
 
     // Sync actions first (lock; no await inside)
-    enum Next { Done(String), Chat { agent: Agent, prompt: String, temp_mode: bool } }
+    enum Next { Done(String), Notice { notice: card::Notice, text: String, always: bool }, Chat { agent: Agent, prompt: String, temp_mode: bool } }
     let private = cmd.private_reply;
     let next: Next = {
         let _g = state::store_lock().lock().unwrap_or_else(|e| e.into_inner());
@@ -325,6 +486,7 @@ async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
         };
         let agent = stored.agents[idx].clone();
         let mut result_text: Option<String> = None;
+        let mut notice_out: Option<(card::Notice, String, bool)> = None;
         let mut chat_prompt: Option<String> = None;
         match &cmd.action {
             Action::Chat => {
@@ -418,24 +580,50 @@ async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
             }
             Action::ViewPrompt => {
                 let p = stored.agents[idx].system_prompt.trim();
-                result_text = Some(if p.is_empty() { "(系统提示词为空)".into() } else { p.to_string() });
+                if p.is_empty() {
+                    result_text = Some("(系统提示词为空)".into());
+                } else {
+                    let text = p.to_string();
+                    notice_out = Some((card::prompt_notice(&agent.name, &text), text, false));
+                }
             }
             Action::ViewAll(is_private) => {
                 let hist = stored.agents[idx].history(*is_private, &user_id);
-                result_text = Some(format!("{} 的{}历史（{} 条）\n{}", agent.name, if *is_private { "私聊" } else { "公共" }, hist.len(), parser::format_history(hist, 0)));
+                let scope = if *is_private { "私聊" } else { "公共" };
+                let text = format!("{} 的{}历史（{} 条）\n{}", agent.name, scope, hist.len(), parser::format_history(hist, 0));
+                let mut folded_any = false;
+                let items: Vec<card::HistoryItem> = hist.iter().enumerate().map(|(i, m)| {
+                    let (it, f) = history_item(i + 1, m, Some(220));
+                    folded_any |= f;
+                    it
+                }).collect();
+                let cmd_label = if *is_private { format!("&{}/*", agent.name) } else { format!("{}/*", agent.name) };
+                let subtitle = if folded_any { format!("共 {} 条 · 长消息已折叠，发 {}/序号 看全文", hist.len(), agent.name) } else { format!("共 {} 条记录", hist.len()) };
+                notice_out = Some((card::history_notice(&agent.name, scope, items, &cmd_label, &subtitle), text, false));
             }
             Action::ViewAt(is_private) => {
                 let hist = stored.agents[idx].history(*is_private, &user_id);
                 let mut lines = Vec::new();
+                let mut items: Vec<card::HistoryItem> = Vec::new();
                 for i in &cmd.indices {
                     if *i > 0 && *i <= hist.len() {
                         let m = &hist[*i - 1];
                         lines.push(format!("{}. [{}] {}", i, if m.role == "user" { "用户" } else { "助手" }, m.content));
+                        items.push(history_item(*i, m, None).0);
                     } else {
                         lines.push(format!("{i}. (不存在)"));
+                        items.push(card::HistoryItem { index: *i, role: String::new(), content: String::new(), meta: String::new(), atts: Vec::new(), missing: true });
                     }
                 }
-                result_text = Some(if lines.is_empty() { "没有指定条目。".into() } else { lines.join("\n") });
+                let text = if lines.is_empty() { "没有指定条目。".into() } else { lines.join("\n") };
+                let scope = if *is_private { "私聊" } else { "公共" };
+                if !items.is_empty() {
+                    let cmd_label = cmd.indices.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+                    let subtitle = format!("指定序号完整内容 · 房间历史共 {} 条", hist.len());
+                    notice_out = Some((card::history_notice(&agent.name, scope, items, &format!("{}{}/{}", if *is_private { "&" } else { "" }, agent.name, cmd_label), &subtitle), text, false));
+                } else {
+                    result_text = Some(text);
+                }
             }
             Action::Export(is_private) => {
                 let hist = stored.agents[idx].history(*is_private, &user_id);
@@ -488,7 +676,10 @@ async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
                 }
             }
         }
-        if let Some(text) = result_text {
+        if let Some((notice, text, always)) = notice_out {
+            let _ = state::save(ctx, &stored);
+            Next::Notice { notice, text, always }
+        } else if let Some(text) = result_text {
             let _ = state::save(ctx, &stored);
             Next::Done(text)
         } else {
@@ -499,6 +690,9 @@ async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
         }
     };
     match next {
+        Next::Notice { notice, text, always } => {
+            reply_notice(ctx, event, &notice, &text, always).await;
+        }
         Next::Done(text) => {
             if let Some(rest) = text.strip_prefix("__EXPORT__") {
                 let mut parts = rest.splitn(3, '|');
@@ -746,7 +940,39 @@ fn save_assistant_history(ctx: &PluginContext, agent_name: &str, private: bool, 
     }
 }
 
+/// 后台任务的长错误信息尝试出提示卡片；独立 op_id 保证任务重试幂等，内容脱敏且不持久缓存。
+async fn try_job_error_card(ctx: &PluginContext, job: &acumen_sdk::JobEnvelope, reply_to: Option<&str>, text: &str) -> Result<Option<&'static str>, ProtoError> {
+    let cfg = OaiCfg::from_value(&ctx.config());
+    if !card::should_render_notice_text(cfg.image_enabled, text, cfg.plain_text_max_chars) || !ctx.has_permission("screenshot") {
+        return Ok(None);
+    }
+    let mut notice = card::Notice::from_plain(text);
+    notice.file_label = "运行提示".into();
+    let p = command_prefix(ctx);
+    notice.hint = format!("{p}# 检查房间 · {p}oai 速查");
+    let (rel, persistent) = match card::render_notice(ctx, &notice, cfg.image_scale, false).await {
+        Ok(v) => v,
+        Err(err) => {
+            ctx.log("warn", &format!("oai job error card render failed, fallback text: {err}"));
+            return Ok(None);
+        }
+    };
+    let op = format!("job:{}:error-card", job.id);
+    match send_card_file(ctx, &rel, "知微-运行提示.png", reply_to, Some(&op), persistent).await {
+        CardSendOutcome::Sent => Ok(Some("sent")),
+        CardSendOutcome::Unknown => Ok(Some("unknown")),
+        CardSendOutcome::Cancelled => Err(ProtoError::new("cancelled", "job error card send cancelled")),
+        CardSendOutcome::Failed => {
+            ctx.log("warn", "oai job error card send failed, fallback text");
+            Ok(None)
+        }
+    }
+}
+
 async fn deliver_job_error(ctx: &PluginContext, job: &acumen_sdk::JobEnvelope, reply_to: Option<&str>, error: String) -> Result<Value, ProtoError> {
+    if let Some(state) = try_job_error_card(ctx, job, reply_to, &format!("❌ {error}")).await? {
+        return Ok(json!({"error": error, "delivery": if state == "unknown" { "unknown" } else { "card" }}));
+    }
     let delivery = ctx.call_timeout("send_message", json!({
         "text": format!("❌ {error}"),
         "reply_to": reply_to,
@@ -961,6 +1187,10 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
                 if !final_attempt {
                     return Err(ProtoError::retryable("oai_model", error));
                 }
+                if let Some(state) = try_job_error_card(ctx, job, reply_to.as_deref(), &format!("❌ {error}")).await? {
+                    if state == "unknown" { return Ok(json!({"error": error, "delivery": "unknown"})); }
+                    return Ok(json!({"error": error, "card": true}));
+                }
                 let delivery = ctx.call_timeout("send_message", json!({
                     "text": format!("❌ {error}"),
                     "reply_to": reply_to,
@@ -1061,23 +1291,13 @@ pub(crate) async fn run_chat_job(ctx: &PluginContext, job: &acumen_sdk::JobEnvel
         } else { String::new() };
         match card::render(ctx, &agent_name, &text, &footer, cfg.image_scale, &job.id).await {
             Ok(rel) => {
-                let cleanup_rel = rel.clone();
-                let send = ctx.call_timeout("send_file", json!({
-                    "path": rel,
-                    "name": format!("{}.jpg", agent_name.chars().take(20).collect::<String>()),
-                    "mime": "image/jpeg",
-                    "image": true,
-                    "reply_to": reply_to,
-                    "op_id": format!("job:{}:card", job.id),
-                }), 30_000).await;
-                let _ = std::fs::remove_file(ctx.data_dir().join(&cleanup_rel));
-                match send {
-                    Ok(_) => { card_sent = true; }
-                    Err(error) if error.code == "send_unknown" => return Ok(json!({"delivery": "unknown"})),
-                    Err(error) if error.code == "job_cancelled" || error.code == "job_expired" || error.code == "stale_token" => {
-                        return Err(ProtoError::new("cancelled", error.to_string()));
-                    }
-                    Err(error) => ctx.log("warn", &format!("oai card send failed: {}", error.message)),
+                let name = format!("{}.png", agent_name.chars().take(20).collect::<String>());
+                let op = format!("job:{}:card", job.id);
+                match send_card_file(ctx, &rel, &name, reply_to.as_deref(), Some(&op), false).await {
+                    CardSendOutcome::Sent => { card_sent = true; }
+                    CardSendOutcome::Unknown => return Ok(json!({"delivery": "unknown", "card": true})),
+                    CardSendOutcome::Cancelled => return Err(ProtoError::new("cancelled", "card send cancelled")),
+                    CardSendOutcome::Failed => ctx.log("warn", "oai card send failed, fallback text"),
                 }
             }
             Err(error) => ctx.log("warn", &format!("oai card render failed, fallback text: {error}")),
@@ -1482,8 +1702,13 @@ impl Plugin for Oai {
                 }
                 Global::Unknown(input) => {
                     let p = command_prefix(ctx);
-                    let shown: String = input.chars().take(80).collect();
-                    reply(ctx, &event, &format!("没看懂 oai 指令「{shown}」。发 {p}oai 看用法，例如 {p}oai deepseek <密钥> 或 {p}oai 用 <供应商/模型>。")).await;
+                    let suspect = input.split_whitespace().any(looks_like_secret);
+                    if suspect { let _ = ctx.recall_message(&event.message_id).await; }
+                    let masked: Vec<&str> = input.split_whitespace().map(|t| if looks_like_secret(t) { "***" } else { t }).collect();
+                    let shown: String = masked.join(" ").chars().take(60).collect();
+                    let mut text = format!("没看懂 oai 指令「{shown}」。发 {p}oai 看用法，例如 {p}oai deepseek <密钥> 或 {p}oai 用 <供应商/模型>。");
+                    if suspect { text.push_str("\n疑似密钥参数已打码，并尝试撤回原消息。"); }
+                    reply_text(ctx, &event, &text).await;
                 }
             }
             return EventResult { action: EventAction::Consume, rewrite_text: None };

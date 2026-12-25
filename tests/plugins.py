@@ -1290,8 +1290,15 @@ def main():
             "image_enabled": True, "image_scale": 2.0, "show_trace_footer": True, "admins": [],
             "providers": {"mock": {"api_base": site + "/v1", "api_key": "sk-config-key", "models": ["mock-chat"]}},
         })
+        def oai_card_msgs(channel, label_part, since=0):
+            return [m.get("content", "") for m in base.outbox_items(mock_port, channel)[since:] if "<img" in m.get("content", "") and label_part in m.get("content", "")]
+
+        since_help = len(base.outbox_items(mock_port, "g-oai"))
         base.send_event(mock_port, "g-oai", "oai", user="u1", message_id="oai-help-1")
-        base.ok("oai.help", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("知微 AI 房间" in t for t in ts))), base.outbox_texts(mock_port, "g-oai"))
+        help_cards = base.wait_until(lambda: oai_card_msgs("g-oai", "AI房间速查.png", since_help) or None, 25)
+        time.sleep(0.5)
+        help_after = [m.get("content", "") for m in base.outbox_items(mock_port, "g-oai")[since_help:]]
+        base.ok("oai.help", bool(help_cards) and not any("知微 AI 房间" in t for t in help_after), help_after[-3:])
         legacy_saved = json.loads((oai_dir / "config.json").read_text())
         room_names = {a.get("name") for a in legacy_saved.get("agents", [])}
         base.ok("oai.legacy_config_preserved", "旧房间" in room_names and "管家大人" in room_names and legacy_saved.get("default_model") == "deepseek/deepseek-flash", (room_names, legacy_saved.get("default_model")))
@@ -1299,10 +1306,14 @@ def main():
         base.ok("oai.connect_provider", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("已接上供应商 mock" in t for t in ts))), base.outbox_texts(mock_port, "g-oai"))
         saved = json.loads((oai_dir / "config.json").read_text())
         base.ok("oai.connect_persisted_private", saved.get("local_providers", {}).get("mock", {}).get("api_key") == "sk-oai-test-123456789" and ((oai_dir / "config.json").stat().st_mode & 0o777) == 0o600, oct((oai_dir / "config.json").stat().st_mode & 0o777))
+        since_models = len(base.outbox_items(mock_port, "g-oai"))
         base.send_event(mock_port, "g-oai", "/%", user="u1", message_id="oai-models-1")
-        base.ok("oai.models_list", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("mock-chat" in t and "mock-reasoner" in t for t in ts))), base.outbox_texts(mock_port, "g-oai")[-2:])
+        models_cards = base.wait_until(lambda: oai_card_msgs("g-oai", "可用模型.png", since_models) or None, 25)
+        base.ok("oai.models_list", bool(models_cards), base.outbox_texts(mock_port, "g-oai")[-2:])
+        since_rooms = len(base.outbox_items(mock_port, "g-oai"))
         base.send_event(mock_port, "g-oai", "/#", user="u1", message_id="oai-list-1")
-        base.ok("oai.room_list", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("旧房间" in t and "管家大人" in t for t in ts))), base.outbox_texts(mock_port, "g-oai")[-2:])
+        room_cards = base.wait_until(lambda: oai_card_msgs("g-oai", "房间列表.png", since_rooms) or None, 25)
+        base.ok("oai.room_list", bool(room_cards), base.outbox_texts(mock_port, "g-oai")[-2:])
         base.send_event(mock_port, "g-oai", "##测试 默认 你是测试助手", user="u1", message_id="oai-create-1")
         base.ok("oai.create_room", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("已创建房间 测试" in t for t in ts))), base.outbox_texts(mock_port, "g-oai")[-2:])
         base.send_event(mock_port, "g-oai", "测试 你好世界", user="u1", message_id="oai-chat-1")
@@ -1361,11 +1372,11 @@ def main():
             return data
 
         manual_self_event("g-oai-self", "oai", "oai-ms-help")
-        base.ok("oai.manual_self_help", bool(wait_outbox(mock_port, "g-oai-self", lambda ts: any("知微 AI 房间" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-self"))
+        base.ok("oai.manual_self_help", bool(base.wait_until(lambda: oai_card_msgs("g-oai-self", "AI房间速查.png") or None, 25)), base.outbox_texts(mock_port, "g-oai-self"))
         manual_self_event("g-oai-self", "!#", "oai-ms-list")
-        base.ok("oai.manual_self_prefix_list", bool(wait_outbox(mock_port, "g-oai-self", lambda ts: any("房间列表（默认模型" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-self"))
+        base.ok("oai.manual_self_prefix_list", bool(base.wait_until(lambda: oai_card_msgs("g-oai-self", "房间列表.png") or None, 25)), base.outbox_texts(mock_port, "g-oai-self"))
         manual_self_event("g-oai-self-models", "!%", "oai-ms-models")
-        base.ok("oai.manual_self_prefix_models", bool(wait_outbox(mock_port, "g-oai-self-models", lambda ts: any("模型列表" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-self-models"))
+        base.ok("oai.manual_self_prefix_models", bool(base.wait_until(lambda: oai_card_msgs("g-oai-self-models", "可用模型.png") or None, 25)), base.outbox_texts(mock_port, "g-oai-self-models"))
         manual_self_event("g-oai-self", "oai 用mock/mock-reasoner", "oai-ms-use")
         base.ok("oai.manual_self_use_no_space", bool(wait_outbox(mock_port, "g-oai-self", lambda ts: any("默认模型已切换为：mock/mock-reasoner" in t for t in ts), 10)), base.outbox_texts(mock_port, "g-oai-self"))
         manual_self_event("g-oai-self", "oai 用 默认", "oai-ms-use-reset")

@@ -8,6 +8,7 @@
 import json, os, shutil, signal, socket, sqlite3, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
@@ -91,7 +92,7 @@ class SiteHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/v1/dailies/latest":
             item = make_item(1, "daily", False)
-            report = {"report": {"date": "2026-12-24", "headline": "模型与产品一起加速", "overview": "今天的关键进展集中在推理效率与开发工具。", "sections": [{"label": "模型", "items": [item]}], "flashes": [make_item(2, "flash", False)]}}
+            report = {"report": {"date": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d"), "headline": "模型与产品一起加速", "overview": "今天的关键进展集中在推理效率与开发工具。", "sections": [{"label": "模型", "items": [item]}], "flashes": [make_item(2, "flash", False)]}}
             body = json.dumps(report, ensure_ascii=False).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json; charset=utf-8"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
             return
@@ -110,7 +111,7 @@ def make_item(n, prefix="card", long=True):
         "id": f"{prefix}-{n}", "title": title, "summary": summary,
         "links": {"aihot": f"https://aihot.example/items/{prefix}-{n}", "original": f"https://orig.example/{prefix}-{n}"},
         "source": {"name": "测试源"}, "category": "ai-models",
-        "publishedAt": "2026-12-24T02:00:00Z", "selected": True, "score": 88,
+        "publishedAt": (datetime.now(timezone.utc) - timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ"), "selected": True, "score": 88,
     }
 
 

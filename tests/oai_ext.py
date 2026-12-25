@@ -75,6 +75,7 @@ class MockHandler(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("content-type", mime); self.send_header("content-length", str(len(data))); self.end_headers(); self.wfile.write(data)
 
     def do_GET(self):
+        if self.path.startswith("/v1/models"): self._json(200, {"data": [{"id": "tool-model"}, {"id": "gpt-image-2"}, {"id": "deepseek-flash-vision"}]}); return
         if self.path.startswith("/sample.png"): self._bytes(200, PNG, "image/png"); return
         if self.path.startswith("/voice.wav"): self._bytes(200, WAV, "audio/wav"); return
         if self.path.startswith("/note.txt"): self._bytes(200, b"NOTE-FILE-CONTENT", "text/plain"); return
@@ -203,6 +204,11 @@ class Host:
     def panel(self, path):
         return http_json(f"http://127.0.0.1:{self.console_port}{path}?t={self.token}")[1]
 
+    def set_cfg(self, patch):
+        code, res = http_json(f"http://127.0.0.1:{self.console_port}/api/plugins/oai/config?t={self.token}", {"config": patch}, method="POST")
+        assert code == 200, (code, res)
+        return res
+
     def send(self, group, text, user="u1", content=None):
         body = {"group_id": group, "channel_id": group, "user_id": user, "text": text}
         if content is not None: body["content"] = content
@@ -324,7 +330,7 @@ official_base = "http://127.0.0.1:{PORT}"
         # 4. 长回复卡片图（出图不补重复文字）
         before = len(host.outbox(group))
         host.send(group, "长房 长回复测试")
-        card_msg = host.wait_outbox(group, lambda m: "<img" in m and "jpg" in m, 30)
+        card_msg = host.wait_outbox(group, lambda m: "<img" in m and "长房.png" in m, 30)
         time.sleep(0.6)
         after = host.outbox(group)[before:]
         ok("oai_ext.long_reply_card_image", bool(card_msg) and not any("LONG-CARD-CONTENT" in m for m in after), (card_msg, after[-2:]))
@@ -384,6 +390,106 @@ official_base = "http://127.0.0.1:{PORT}"
         mj_prompt = mj_reqs[-1]["body"].get("prompt", "") if mj_reqs else ""
         translate_seen = any("宇航服" in r.get("content", "") for r in STATE["requests"])
         ok("oai_ext.midjourney_generation_sent", bool(mj_img) and len(mj_reqs) >= 1 and "/mj-relax/mj/submit/imagine" in mj_reqs[-1]["path"] and "spacesuit" in mj_prompt and "--ar 16:9" in mj_prompt and "--v 8.2" in mj_prompt and translate_seen, (mj_img, mj_reqs[-1:], translate_seen, mj_after[-3:]))
+
+        # 7. 提示面板卡片：oai 帮助 / # 房间 / % 模型 / 长提示词 / 长历史；缓存命中提速与纯文本回退
+        def card_files():
+            d = root / "data/plugins/oai/out/cards"
+            return sorted(d.glob("notice-*.png"), key=lambda p: p.stat().st_mtime) if d.exists() else []
+
+        h_before = len(host.outbox(group))
+        t0 = time.perf_counter()
+        host.send(group, "!oai")
+        help_img = wait_until(lambda: next((m for m in host.outbox(group)[h_before:] if "<img" in m and "AI房间速查.png" in m), None), 30)
+        t_help_miss = time.perf_counter() - t0
+        files_after_miss = card_files()
+        png_dims = None
+        if files_after_miss:
+            raw = files_after_miss[-1].read_bytes()
+            if raw[:8] == bytes([137, 80, 78, 71, 13, 10, 26, 10]):
+                png_dims = struct.unpack(">II", raw[16:24])
+        time.sleep(0.3)
+        help_after_msgs = host.outbox(group)[h_before:]
+        ok("oai_ext.help_notice_card_no_dup_text", bool(help_img) and png_dims is not None and png_dims[0] == 960 and not any("知微 AI 房间" in m for m in help_after_msgs), (png_dims, help_after_msgs[-2:]))
+
+        h2_before = len(host.outbox(group))
+        t1 = time.perf_counter()
+        host.send(group, "!oai")
+        help_hit = wait_until(lambda: next((m for m in host.outbox(group)[h2_before:] if "<img" in m and "AI房间速查.png" in m), None), 15)
+        t_help_hit = time.perf_counter() - t1
+        files_after_hit = card_files()
+        cache_reused = len(files_after_hit) == len(files_after_miss) and (files_after_hit[-1] == files_after_miss[-1] if files_after_miss else False)
+        speedup = round(t_help_miss / max(t_help_hit, 0.001), 2)
+        ok("oai_ext.notice_card_cache_hit_skips_render", bool(help_hit) and cache_reused and t_help_hit < max(3.0, t_help_miss * 0.8), {"miss_s": round(t_help_miss, 3), "hit_s": round(t_help_hit, 3), "speedup_x": speedup, "cache_reused": cache_reused})
+
+        l_before = len(host.outbox(group))
+        host.send(group, "!#")
+        list_img = wait_until(lambda: next((m for m in host.outbox(group)[l_before:] if "<img" in m and "房间列表.png" in m), None), 20)
+        ok("oai_ext.room_list_card", bool(list_img), host.outbox(group)[-2:])
+
+        m_before = len(host.outbox(group))
+        host.send(group, "!%")
+        models_img = wait_until(lambda: next((m for m in host.outbox(group)[m_before:] if "<img" in m and "可用模型.png" in m), None), 20)
+        ok("oai_ext.models_list_card", bool(models_img), host.outbox(group)[-2:])
+
+        prompt_text = "你是严谨的架构评审助手，回答先给结论再给依据。" * 12
+        host.send(group, "长房$ " + prompt_text)
+        assert host.wait_outbox(group, lambda m: "系统提示词已更新" in m, 8), host.outbox(group)[-3:]
+        p_before = len(host.outbox(group))
+        host.send(group, "长房/$")
+        p_img = wait_until(lambda: next((m for m in host.outbox(group)[p_before:] if "<img" in m and "提示词.png" in m), None), 20)
+        time.sleep(0.3)
+        ok("oai_ext.long_prompt_card", bool(p_img) and not any("架构评审助手" in m for m in host.outbox(group)[p_before:]), host.outbox(group)[p_before:][-2:])
+
+        hist_before = len(host.outbox(group))
+        host.send(group, "长房/*")
+        hist_img = wait_until(lambda: next((m for m in host.outbox(group)[hist_before:] if "<img" in m and "历史.png" in m), None), 20)
+        ok("oai_ext.long_history_card", bool(hist_img), host.outbox(group)[-2:])
+
+        host.set_cfg({"image_enabled": False})
+        fb_before = len(host.outbox(group))
+        host.send(group, "!oai")
+        host.send(group, "!#")
+        fb_help = wait_until(lambda: next((m for m in host.outbox(group)[fb_before:] if m.startswith("知微 AI 房间")), None), 8)
+        fb_list = wait_until(lambda: next((m for m in host.outbox(group)[fb_before:] if m.startswith("房间列表（默认模型")), None), 8)
+        ok("oai_ext.notice_text_fallback_when_disabled", bool(fb_help) and bool(fb_list), (fb_help, fb_list))
+        host.set_cfg({"image_enabled": True})
+
+        # 8. 敏感提示与一次性文件隐私：提示词/历史不进长期缓存，out/once 发出后清空
+        cache_dir = root / "data/plugins/oai/out/cards"
+        before_persistent = sorted(p.name for p in cache_dir.glob("notice-*.png")) if cache_dir.exists() else []
+        pp_before = len(host.outbox(group))
+        host.send(group, "长房/$")
+        host.send(group, "长房/*")
+        got1 = wait_until(lambda: any("提示词.png" in m and "<img" in m for m in host.outbox(group)[pp_before:]), 20)
+        got2 = wait_until(lambda: any("公共历史.png" in m and "<img" in m for m in host.outbox(group)[pp_before:]), 20)
+        time.sleep(0.5)
+        after_persistent = sorted(p.name for p in cache_dir.glob("notice-*.png")) if cache_dir.exists() else []
+        once_dir = root / "data/plugins/oai/out/once"
+        once_left = list(once_dir.glob("*.png")) if once_dir.exists() else []
+        modes = [oct(p.stat().st_mode & 0o777) for p in cache_dir.glob("notice-*.png")] if cache_dir.exists() else []
+        ok("oai_ext.sensitive_cards_not_persisted_and_cleaned", bool(got1 and got2) and before_persistent == after_persistent and once_left == [] and all(m == "0o600" for m in modes), {"once_left": [p.name for p in once_left], "modes": modes[:3]})
+
+        # 9. 密钥安全：普通回复胶囊不回显原始密钥；Global::Unknown 打码并撤回；plain_text_max_chars=0 时密钥提示仍纯文本
+        sk_leak = "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdef"
+        u_before = len(host.outbox(group))
+        http_json(f"http://127.0.0.1:{host.mock_port}/mock/event", {"group_id": group, "channel_id": group, "user_id": "u1", "text": f"oai api.openai.com {sk_leak}", "message_id": "leak-key-unknown-1"})
+        u_rep = wait_until(lambda: next((m for m in host.outbox(group)[u_before:] if "没看懂 oai 指令" in m), None), 10)
+        time.sleep(0.5)
+        u_msgs = host.outbox(group)[u_before:]
+        deleted_ids = http_json(f"http://127.0.0.1:{host.mock_port}/mock/actions")[1].get("deleted", [])
+        ok("oai_ext.unknown_key_masked_replied_text_and_recalled", bool(u_rep) and sk_leak not in u_rep and "***" in u_rep and not any("<img" in m for m in u_msgs) and "leak-key-unknown-1" in deleted_ids, (u_msgs, deleted_ids[-3:]))
+
+        host.set_cfg({"plain_text_max_chars": 0, "image_enabled": True})
+        k_before = len(host.outbox(group))
+        secret2 = "sk-live-ZYXWVUTSRQPONMLKJIHGFEDCBA9876543210"
+        host.send(group, f"oai deepseek {secret2}")
+        k_rep = wait_until(lambda: next((m for m in host.outbox(group)[k_before:] if "已接上" in m or "没有保存" in m), None), 20)
+        time.sleep(0.5)
+        k_msgs = host.outbox(group)[k_before:]
+        ok("oai_ext.connect_replies_never_card_even_when_threshold_zero", bool(k_rep) and all("<img" not in m for m in k_msgs) and all(secret2 not in m for m in k_msgs), k_msgs)
+        host.send(group, "oai deepseek 清除")
+        assert host.wait_outbox(group, lambda m: "已清除供应商 deepseek" in m, 8), host.outbox(group)[-3:]
+        host.set_cfg({"plain_text_max_chars": 120, "image_enabled": True})
     finally:
         host.close()
         out = ROOT / "docs/oai-ext-results.json"
