@@ -6,7 +6,7 @@
 - 顶栏菜单键移到最左 leading 位；首页内容区右滑直接跟手拉出左侧导航抽屉（阈值/速度/遮罩/焦点/减少动效完整），其他页面左缘右滑与主区横滑切页保持。
 - 实时日志分轨：新增宿主内置事件时间线（消息/媒体段/群成员进出/被移出/禁言/解除/入群申请/好友/头衔/撤回/机器人动作与发出消息），`logs/events.jsonl` 落盘 8MiB 轮转 + 内存 5000 条 + SSE 断点推送；日志页 M3E 分段控件「消息与事件 / 系统日志」，默认系统日志不刷屏；时间线支持搜索/会话/平台/四分类 chip/跟随/复制导出/200 条窗口按需加载，群名成员名自动记忆，内容脱敏。
 - 系统日志新增增量 `LogStore`（inode/mtime/偏移只解析新增行、80k 行、250ms 目录快照合并、修订号+查询序列化缓存）：20 文件 × 4000 行（9.14 MB）冷读 875.06ms → 热读 6.24ms = 140.3×。
-- 验收与发布：`tests/logs_events.py` 29/29（含 UI 14 项）、`ui_redesign_e2e` 64/64、`ui_prod_check` 30/30、全量回归 40/40；生产升级与阿里云发布记录见 `docs/release-3.21.0.json`、`docs/production-3.21.0.json`、`docs/RELEASE.md`。
+- 验收与发布：`tests/logs_events.py` 29/29（含 UI 14 项）、`ui_redesign_e2e` 64/64、`ui_prod_check` 30/30、全量回归 40/40（`docs/test-suite-results.json`）；生产 `~/dev/acumen3` 备份 `/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.21.0-20261226-063826` 后升级宿主/控制台 3.21.0（PID 32686，28 包/20 启用、双 Satori online+events_live、`worker_errors=[]`、doctor/config validate ok、回执未决 0、TUF v34 364 目标、`/api/logs` 热读中位 4.28ms、只读 UI 30/30）；阿里云发布 console/3.21.0 + core/3.21.0 + latest（35 文件、跳过 411 基线，HTTPS 哈希一致）；GitHub Release v3.21.0（代码提交 `1702ff2`，https://github.com/araea/acumen/releases/tag/v3.21.0）。记录见 `docs/release-3.21.0.json`、`docs/production-3.21.0.json`、`docs/logs-events-results.json`、`docs/design-3.21.0.md`。
 
 
 ## 3.20.0（2026-12-26）DeepSeek 官方图片搜索 image_search 与大文件文件通道
