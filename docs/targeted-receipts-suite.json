@@ -1,0 +1,72 @@
+{
+  "jobs": 3,
+  "wall_seconds": 202.83,
+  "cpu_seconds": 490.42,
+  "failed": [
+    "console.py",
+    "redesign.py",
+    "update_assets.py"
+  ],
+  "results": [
+    {
+      "test": "config_truth.py",
+      "rc": 0,
+      "seconds": 15.34,
+      "tail": "PASS ambient.typical_config_valid_and_persisted :: ([], []) | PASS ambient.retained_switches_control_behavior :: {'first_reply': True, 'gate_calls_on_high_threshold': (1, 2), 'outbox_at_high_threshold': [], 'gate_calls_outside_groups': (2, 2), 'final_reply': True} | SUMMARY: 17/17 passed"
+    },
+    {
+      "test": "console.py",
+      "rc": 1,
+      "seconds": 39.33,
+      "tail": "  File \"/data/data/com.termux/files/home/dev/araea/acumen/tests/console.py\", line 19, in ok |     raise AssertionError(name + \" \" + str(detail)[:800]) | AssertionError: ui.audit_all {'count': 43, 'failed': {'recovery_page': {'ok': False, 'detail': ['发送失败与处理', '回执对账', '定时任务', '外部连接', '插件进程', '调度与观测', '故障与退避', '最近日志（已脱敏）', '从 1.x 迁移']}}}"
+    },
+    {
+      "test": "console_pro.py",
+      "rc": 0,
+      "seconds": 85.23,
+      "tail": "PASS migrate.legacy_verify_block_still_works | PASS page.zero_uncaught_exceptions | SUMMARY 69/69 passed, failed=[], elapsed=85.0s -> /data/data/com.termux/files/usr/tmp/console-pro-results.json"
+    },
+    {
+      "test": "delivery_and_recall.py",
+      "rc": 0,
+      "seconds": 76.95,
+      "tail": "PASS perf.lookup_speedup_over_100x :: old median 17.343ms (仅SQL+200条扫描，不含IPC) vs new 0.0102ms -> 1708x |  | SUMMARY: 41/41 passed; perf speedup=1708x"
+    },
+    {
+      "test": "features.py",
+      "rc": 0,
+      "seconds": 16.4,
+      "tail": "PASS dual.receipts_login_distinct :: [('wechat:bot-2', 'failed'), ('red:bot-1', 'sent')] |  | SUMMARY 61/61 passed"
+    },
+    {
+      "test": "plugins.py",
+      "rc": 0,
+      "seconds": 113.11,
+      "tail": "PASS welcome.farewell_on_leave :: ['图文欢迎 u-join1', '<img src=\"internal:red/bot-1/_tmp/up-84\" name=\"hello-2600d6fb.png\"/>', '送别 u-leave1'] |  | SUMMARY 303/303 passed"
+    },
+    {
+      "test": "receipts.py",
+      "rc": 0,
+      "seconds": 18.36,
+      "tail": "PASS etag.changed_summary_busts_cache_immediately :: {'code': 200, 'failed': 1} | PASS etag.304_high_hit_and_smaller_faster :: {'304_hits': 20, 'median_200_ms': 3.82, 'median_304_ms': 3.09, 'body_200_bytes': 14198} | OK all 27 receipt checks passed; live bench={'batch_80_http_list_calls': 1, 'batch_80_wall_seconds': 0.0323, 'http_list_reduction_x': 80.0, 'state_200_ms_median': 3.82, 'state_304_ms_"
+    },
+    {
+      "test": "redesign.py",
+      "rc": 1,
+      "seconds": 110.53,
+      "tail": "  File \"/data/data/com.termux/files/home/dev/araea/acumen/tests/redesign.py\", line 40, in ok |     raise AssertionError(name + \" \" + str(detail)) | AssertionError: ui.redesign_e2e {'count': 61, 'failed': ['help.folded_flat_categories'], 'tail': '\":true,\"transparent\":0,\"radius\":0.3627},\"icon-maskable-512.png?v=a62e9\\nPASS brand.new_icon_geometry :: {\"shapes\":2,\"same\":true}\\nPASS layout.no_overflow_"
+    },
+    {
+      "test": "ui_prod_check.py",
+      "rc": 0,
+      "seconds": 5.44,
+      "tail": "OK: production UI probe, private output, blocked writes, sanitized exceptions"
+    },
+    {
+      "test": "update_assets.py",
+      "rc": 1,
+      "seconds": 9.73,
+      "tail": "  File \"/data/data/com.termux/files/home/dev/araea/acumen/tests/update_assets.py\", line 17, in ok |     raise AssertionError(name + \" \" + str(detail)) | AssertionError: health.marked_healthy {'status': 'rolled_back', 'from_version': '3.0.0', 'to_version': '3.14.0', 'previous_exe': '/data/data/com.termux/files/usr/tmp/ac3-update-assets/root/bin/acumen.prev', 'installed_at': 1798195330, 'starts': 0,"
+    }
+  ]
+}

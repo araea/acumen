@@ -1,4 +1,17 @@
-# 发布与 TUF 分发（3.14.2）
+# 发布与 TUF 分发（3.15.0）
+
+## 3.15.0（2026-12-25，回执/送达确认根治、轮询/对账性能跃升与并发锁修复）
+
+- 版本：宿主 `3.15.0`（`crates/host/Cargo.toml` 独立版本）+ 控制台 `console/3.15.0`；proto 3.7.0、sdk 3.8.0 不变，28 个插件包与 TUF 目标全部不变，TUF `metadata/timestamp.json` 保持线上 **v27**（只新增/更新 `console/3.15.0`、`console/latest.json`、`core/3.15.0`、`core/latest.json`）。
+- 内容：修复首页「N 条消息待确认」永不消失且无确认/消除入口的全链路问题（30s 超时倒挂于媒体 45s+ 预算、无 `name` 视频匹配失败、超期把 unknown 误判 failed、手动重试死循环、pending 有计数无列表、顶栏与首页误用红色告警、回执不可忽略）；新增 `message.get` 点查、`file-size` 精确媒体匹配、按时间窗翻页、按会话合并并发批量对账、单事务 `execute_batch` 批写、`unverified` 安静终态、全状态忽略接口、部分覆盖索引摘要计数、`/api/state` ETag 304 与 catalog 缓存、日志尾部增量缓存；同时修复 `/api/state` 在持有 config 读锁时递归读取导致写者排队时整机接口/UI 随机死锁的超时根因，并把宿主写事务的跨进程阻塞 `flock` 收窄到纯同步落盘临界区、进入 `.await` 前释放。详见 `CHANGELOG.md` 3.15.0 与 `docs/receipts-perf.json`。
+- 构建（源码严格等于发布提交）：
+  - `cargo build --offline --release --locked -p acumen-host`（产物 28,985,248 B，sha256 `6bc457611a7644ca35d87eb87744b9f1998ec0a349ddd6402cc53c2a31fe2133`）；
+  - `target/release/acumen assets pack --dir res/console --out dist/build-3.15.0/console-assets --version 3.15.0`（27 资源 + `bundle.json`，sha256 `f065dd633bddb0059e0b7328b34985cc6266e82aa7842ed886dfc33dd6ec84cb`）；
+  - 复制 3.14.0 矩阵目录为 `dist/acumen-v3-android-arm64-3.15.0`，替换宿主、oai 1.10.0 签名包/manifest 与控制台资源，重新 `repo init` + `repo publish` 28 包并更新 `build-meta.json` 后，`pack_release.py --version 3.15.0` 生成 4 个归档：host gz 11,890,357 B、offline 63,385,552 B、repo 51,178,624 B、SDK 24,030 B 与 `SHA256SUMS`。
+- 测试：`cargo test --offline --locked --workspace` **134 passed / 0 failed / 10 ignored**；官方 `scripts/run_suite.py --jobs 3` 全量 **38/38 通过**（431.73s，CPU 1226.79s），含 `tests/receipts.py` 27/27、`console.py`（`ui_audit` 43/43、回执 Chromium 20/20、稳定性 13/13、交互 11/11、生命周期全过）、`console_pro.py` 69/69、`redesign.py` 61/61、`ui_prod_check.py`、`install.py` 等；性能证据 `docs/receipts-perf.json`（百万行活跃失败计数 SQL 约 22.7ms→0.0039ms，Rust Db 口径 >150×；批量对账 80 条同群回执 1 次 HTTP、批写预编译语句 600→1）。
+- 发布：`acumen repo publish-console`（28 文件）+ `repo publish-core`（11,906,978 B，sha256 `f4df1640a9a64ea721a488b2b179f76b9711f584dfb663448c2e0b56ea3290bd`）写入基于线上 v27 的 `dist/publish-3.15.0/repo`；`publish_repo.py bot … --skip-identical dist/publish-oai-1.10.0/repo --allow-missing-targets` 跳过 164 基线、上传 **32 文件**；线上 `timestamp` 保持 v27、`console/latest.json` 与 `core/latest.json` 均为 3.15.0、`console/3.15.0/bundle.json` 与 core gz sha256 均与本地一致。
+- 生产升级与验证（`~/dev/acumen3`）：`scripts/acumen stop` → 备份 `~/dev/backups/acumen3-pre-3.15.0-20261225-205955`（`bin/config.toml/resources/state/trust/run/migration`，59,486,135 B）→ 旧宿主留 `bin/acumen.prev`（3.14.0）、替换 `bin/acumen` 3.15.0 → `assets install --src dist/build-3.15.0/console-assets`（27 文件，bundle 3.15.0）→ 启动 PID 17885。核验：host/console 3.15.0、28 包/20 启用、双 Satori（red/wechat）online+events_live、`worker_errors=[]`、doctor ok、config validate ok、启动后日志 0 warn/error、DB 迁移已加 `media_kind/media_size/track_since_ms` 与 4 个活跃集部分索引、回执 `unresolved=0 / failed=2 / failed_dismissed=29`（2 条为升级前旧宿主已误判的 video_parse 历史记录，新界面已提供逐条核对/不再提醒与批量消除）、`update check` 读取 console/core 3.15.0（TUF 353 历史目标/28 可见，无插件更新）；生产只读 UI 巡检 **22/22**（`docs/prod-ui-results-3.15.0.json`，未向真实群发送测试消息）。证据 `docs/release-3.15.0.json`、`docs/production-3.15.0.json`、`docs/receipts-results.json`、`docs/receipts-perf.json`、`docs/test-suite-results.json`。
+- 回退：恢复备份目录 `~/dev/backups/acumen3-pre-3.15.0-20261225-205955`（含 3.14.0 宿主与 console 3.14.3 资源、config/state/trust）后 `scripts/acumen start`；或 `bin/acumen.prev` 配 console/3.14.3（DB 迁移为新增列/索引，旧宿主可忽略）。
 
 ## 3.14.2（2026-12-25，仅 oai 1.10.0 插件热更新）
 

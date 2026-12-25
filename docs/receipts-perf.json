@@ -1,0 +1,29 @@
+{
+  "rows": 1000103,
+  "sqlite_py_old_failed_sum_ms": 22.681,
+  "sqlite_py_new_active_count_ms": 0.0039,
+  "sqlite_py_active_count_speedup_x": 5815.6,
+  "plans": {
+    "active_failed": [
+      "SCAN receipts USING COVERING INDEX idx_receipts_active_failed"
+    ],
+    "unresolved": [
+      "SCAN receipts USING INDEX idx_receipts_active_pending"
+    ],
+    "due_loop": [
+      "SEARCH receipts USING INDEX idx_receipts_due_reconcile (next_reconcile<?)"
+    ]
+  },
+  "rust_db_bench_debug": {
+    "new_prepared_statements_per_100": 1,
+    "old_sql_statements_per_100": 600,
+    "rows_in_receipts": 1000100,
+    "rust_failed_count_speedup_x": 157.5,
+    "rust_new_100_batch_tx_ms_median": 2.528,
+    "rust_new_active_failed_count_ms": 0.55,
+    "rust_old_100_touch_db_calls_ms_median": 40.848,
+    "rust_old_failed_sum_ms": 86.612,
+    "rust_reconcile_db_speedup_x": 16.2
+  },
+  "note": "耗时为 release 之外的本地基准参考；关键结论看查询计划（覆盖部分索引）与语句数/HTTP 次数收敛比例。"
+}

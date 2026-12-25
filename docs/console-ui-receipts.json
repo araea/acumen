@@ -26,7 +26,7 @@
     "rcpt.badge_jumps_to_failures": {
       "ok": true,
       "detail": {
-        "top": 168,
+        "top": 140,
         "inView": true
       }
     },
@@ -39,7 +39,7 @@
       "detail": {
         "cards": 2,
         "quotes": 2,
-        "tech": 4,
+        "tech": 6,
         "alert": true
       }
     },
@@ -47,8 +47,8 @@
       "ok": true,
       "detail": [
         "全部 2",
-        "媒体文件未上传 1",
-        "连接短暂不稳定 1"
+        "连接短暂不稳定 1",
+        "媒体文件未上传 1"
       ]
     },
     "rcpt.failure_filter_works": {
@@ -91,6 +91,80 @@
         "dismiss": 0,
         "history": 1,
         "summary": "已忽略的历史失败 4 条"
+      }
+    },
+    "rcpt.unresolved_lists_unknown_and_pending_with_preview": {
+      "ok": true,
+      "detail": {
+        "reconcile": 2,
+        "quiet": 2,
+        "hasFile": true,
+        "rawMarker": false
+      }
+    },
+    "rcpt.unresolved_buttons_touch_44px": {
+      "ok": true,
+      "detail": [
+        44,
+        44,
+        44,
+        44,
+        44,
+        44
+      ]
+    },
+    "rcpt.home_pending_is_neutral_not_red_alert": {
+      "ok": true,
+      "detail": {
+        "hasInfo": true,
+        "infoText": "正在核对 2 条消息\n自动核对发送结果，无需你确认\n核对中",
+        "redAlerts": 0,
+        "infoColor": "rgb(27, 27, 43)",
+        "errColor": "rgb(179, 38, 30)",
+        "bunErr": false
+      }
+    },
+    "rcpt.home_pending_click_lands_on_unresolved_section": {
+      "ok": true,
+      "detail": {
+        "tab": "recovery",
+        "top": 140,
+        "inView": true,
+        "focusH2": true
+      }
+    },
+    "rcpt.quiet_one_pending_updates_badge_immediately": {
+      "ok": true,
+      "detail": {
+        "quiet": 1,
+        "unresolved": 1,
+        "badge": "核对中 1",
+        "badgeHidden": false
+      }
+    },
+    "rcpt.quiet_all_pending_confirm_dialog": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "title": "不再提醒这些核对中的消息？"
+      }
+    },
+    "rcpt.quiet_all_clears_unresolved_and_top_badge": {
+      "ok": true,
+      "detail": {
+        "quiet": 0,
+        "reconcile": 0,
+        "unresolved": 0,
+        "failed": 0,
+        "bunHidden": true
+      }
+    },
+    "rcpt.home_clean_after_all_cleared": {
+      "ok": true,
+      "detail": {
+        "homeAlerts": false,
+        "workAlert": false,
+        "bodyHasPending": false
       }
     }
   }

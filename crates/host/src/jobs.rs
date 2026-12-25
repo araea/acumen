@@ -181,7 +181,6 @@ pub fn summary(app: &App) -> Value {
         "concurrency": jobs.concurrency,
         "per_feature": jobs.per_feature,
         "max_queue_per_feature": jobs.max_queue_per_feature,
-        "recent": list_jobs(app, None, None, 20),
     })
 }
 

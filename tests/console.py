@@ -174,7 +174,7 @@ models = ["demo-seed"]
         with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/api/state", headers={"Cookie": f"acumen_token={token}"})) as resp:
             cookie_state = json.loads(resp.read().decode("utf-8"))
         import re as _re
-        expected_host_version = _re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(encoding="utf-8").split("[workspace.package]")[1], _re.M).group(1)
+        expected_host_version = _re.search(r'^version = "([^"]+)"', (ROOT / "crates/host/Cargo.toml").read_text(encoding="utf-8"), _re.M).group(1)
         ok("auth.cookie_authenticates_api", cookie_state.get("ok") is True and cookie_state["host"]["version"] == expected_host_version, cookie_state.get("host", {}).get("version"))
         try:
             urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{console_port}/api/state"), timeout=5)
@@ -552,8 +552,17 @@ models = ["demo-seed"]
         stab_failed = [k for k, v in stab_json.get("results", {}).items() if not v.get("ok")]
         ok("ui.stability", stab_proc.returncode == 0 and stab_json.get("ok") and not stab_failed, {"count": len(stab_json.get("results", {})), "failed": stab_failed, "out": (stab_proc.stdout or "")[-200:]})
 
-        # 11d. 失败回执忽略界面回归
+        # 11d. 失败回执忽略与待确认回执闭环界面回归
         seed_failed(["rc-ui-a", "rc-ui-b"])
+        con_u = sqlite3.connect(str(db_path))
+        now_u = int(time.time())
+        far_ms_u = (now_u + 3600) * 1000
+        seed_u_cols = "(receipt_id,op_id,idem_key,plugin_id,feature,generation,channel_id,group_id,login_id,platform,self_id,actor,call_chain,status,message_ids,detail,text,reply_to,sent_after_ms,created_at,updated_at,reconcile_attempts,next_reconcile,resolved_at,dismissed_at,media_kind,media_size,track_since_ms)"
+        con_u.execute(f"INSERT OR REPLACE INTO receipts{seed_u_cols} VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      ("rc-ui-unk-video", "", "", "video_parse", "video_parse", 1, "1097295981", "1097295981", "mock", "red", "bot-1", "{}", "[]", "unknown", "[]", "not observed yet; reconcile retry", "__file__:演示视频样本.mp4", "", now_u * 1000, now_u, now_u, 3, far_ms_u, 0, 0, "video", 123456, now_u * 1000))
+        con_u.execute(f"INSERT OR REPLACE INTO receipts{seed_u_cols} VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      ("rc-ui-pend-text", "", "", "oai", "oai", 1, "private:3373167460", "", "mock", "red", "bot-1", "{}", "[]", "pending", "[]", "", "待核对文本样本", "", now_u * 1000, now_u, now_u, 0, far_ms_u, 0, 0, "", 0, now_u * 1000))
+        con_u.commit(); con_u.close()
         rcpt_out = ROOT / "docs/console-ui-receipts.json"
         rcpt_proc = subprocess.run([node, str(ROOT / "scripts/ui_receipts_e2e.mjs"), console_url, str(rcpt_out)], capture_output=True, text=True, timeout=120, env=env)
         try:
@@ -561,8 +570,9 @@ models = ["demo-seed"]
         except Exception:
             rcpt_json = {"ok": False, "results": {}}
         rcpt_failed = [k for k, v in rcpt_json.get("results", {}).items() if not v.get("ok")]
-        ok("ui.receipts_dismiss", rcpt_proc.returncode == 0 and rcpt_json.get("ok") and not rcpt_failed, {"count": len(rcpt_json.get("results", {})), "failed": rcpt_failed, "out": (rcpt_proc.stdout or "")[-200:]})
+        ok("ui.receipts_dismiss", rcpt_proc.returncode == 0 and rcpt_json.get("ok") and not rcpt_failed, {"failed": rcpt_failed, "err": (rcpt_proc.stderr or "")[-480:], "out_tail": (rcpt_proc.stdout or "")[-180:]})
         ok("ui.receipts_no_active_after", state()["receipts_summary"]["failed"] == 0, state()["receipts_summary"]["failed"])
+        ok("ui.receipts_no_unresolved_after", state()["receipts_summary"]["unresolved"] == 0, state()["receipts_summary"])
 
         # 11e. 配图图库 / photoEditor 界面交互（上传、预览、移除、图库选回、保存）
         gal_out = ROOT / 'docs/console-ui-gallery.json'

@@ -33,7 +33,7 @@
     oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false, oaiTab: 'providers', oaiRoom: null, oaiRoomLoading: false, oaiRoomError: '', oaiRoomEdit: null, oaiRoomOriginal: '', gallery: {}, galleryBusy: '', galleryProgress: '', photoReturn: null, stickerQuery: '', stickerBusy: '', stickerProgress: '',
     mem: { q: '', group: '', user: '', kind: 'all', range: 'all', sinceDay: '', untilDay: '', groups: null, users: [], facetsError: '', index: null, results: null, hasMore: false, relaxed: false, elapsed: 0, loading: false, loadingMore: false, error: '', expanded: null, contexts: {}, contextLoading: '', seq: 0, searchTimer: null, pollTimer: null, activeIdx: -1, usersLoading: false, lastQuery: '', termsEmpty: false },
     lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, chromeCache: {},
-    failedDismissed: [], failFilter: 'all', focusFailed: false, focusUnresolved: false, confirmResolver: null, logStick: true, logFilterSig: '',
+    failedDismissed: [], unverifiedReceipts: [], failFilter: 'all', receiptBusy: '', stateEtag: '', stateFetching: false, recoverySeq: 0, confirmResolver: null, logStick: true, logFilterSig: '',
   };
   const FORM_TABS = ['config','settings','logs','audit','migrate','backups','ambient','oai','memory'];
   const cnTime = (value, ms = false) => { const n = Number(value || 0); if (!n) return '—'; const d = new Date(ms ? n : n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
@@ -224,6 +224,17 @@
     if (el.title !== titleText) el.title = titleText;
     if (dot && dot.dataset.state !== (online ? 'online' : 'offline')) dot.dataset.state = online ? 'online' : 'offline';
   }
+  function setBadgeFace(btn, label) {
+    if (!btn) return;
+    const only = btn.childElementCount === 1 ? btn.firstElementChild : null;
+    if (only && only.classList.contains('badge-face') && only.textContent === label) return;
+    btn.textContent = '';
+    if (!label) return;
+    const span = document.createElement('span');
+    span.className = 'badge-face';
+    span.textContent = label;
+    btn.appendChild(span);
+  }
   function updateBadges() {
     const d = store.data; if (!d) return;
     const installed = d.plugins.length;
@@ -233,10 +244,10 @@
     const unresolved = Number((d.receipts_summary && d.receipts_summary.unresolved) || 0);
     const bun = $('#badge-unresolved');
     if (bun) {
-      setText(bun, unresolved ? '待确认 ' + unresolved : '');
-      setCls(bun, 'show', unresolved > 0);
-      bun.title = unresolved ? unresolved + ' 条发送记录还没确认送达，点开查看' : '';
-      bun.setAttribute('aria-label', unresolved ? '待确认发送记录 ' + unresolved + ' 条，点击查看' : '没有待确认的发送记录');
+      bun.classList.remove('err-badge');
+      setBadgeFace(bun, unresolved > 0 ? '核对中 ' + unresolved : '');
+      bun.title = unresolved > 0 ? unresolved + ' 条消息正在自动核对发送结果，通常几秒内完成，无需你确认' : '';
+      bun.setAttribute('aria-label', unresolved > 0 ? '正在自动核对的发送记录 ' + unresolved + ' 条，点击查看或停止提醒' : '没有核对中的发送记录');
       setHidden(bun, unresolved === 0);
     }
     const bj = $('#badge-jobs');
@@ -248,7 +259,7 @@
     const failed = Number((d.receipts_summary && d.receipts_summary.failed) || 0);
     const bf = $('#badge-failed');
     if (bf) {
-      setText(bf, failed ? '未送达 ' + failed : '');
+      setBadgeFace(bf, failed ? '未送达 ' + failed : '');
       bf.title = failed ? failed + ' 条消息发送失败，点开查看原因与处理' : '';
       bf.setAttribute('aria-label', failed ? '发送失败 ' + failed + ' 条，点击查看原因与处理' : '没有发送失败的消息');
       setCls(bf, 'err-badge', failed > 0);
@@ -629,14 +640,18 @@
   }
 
   async function loadRecoveryData() {
+    const seq = ++store.recoverySeq;
     try {
-      const [r, f, t] = await Promise.all([
-        api('/api/receipts?status=unknown&limit=50').catch((e) => ({ __error: e.message || String(e) })),
-        api('/api/receipts?status=failed&limit=30&include_dismissed=1').catch((e) => ({ __error: e.message || String(e) })),
+      const [r, f, u, t] = await Promise.all([
+        api('/api/receipts?status=unresolved&limit=100').catch((e) => ({ __error: e.message || String(e) })),
+        api('/api/receipts?status=failed&limit=100&include_dismissed=1').catch((e) => ({ __error: e.message || String(e) })),
+        api('/api/receipts?status=unverified&limit=30').catch(() => ({ receipts: [] })),
         api('/api/tasks').catch((e) => ({ __error: e.message || String(e) })),
       ]);
+      if (seq !== store.recoverySeq) return;
       if (r && r.__error) { store.receiptsError = r.__error; } else { store.receipts = (r && r.receipts) || []; store.receiptsError = ''; }
       if (f && f.__error) { store.failedError = f.__error; } else { const all = (f && f.receipts) || []; store.failedReceipts = all.filter((r) => !(Number(r.dismissed_at || 0) > 0)); store.failedDismissed = all.filter((r) => Number(r.dismissed_at || 0) > 0); store.failedError = ''; }
+      store.unverifiedReceipts = (u && u.receipts) || [];
       if (t && t.__error) { store.tasksError = t.__error; } else { store.tasks = (t && t.tasks) || []; store.tasksError = ''; }
     } catch (e) {
       store.receiptsError = e.message || String(e);
@@ -666,49 +681,64 @@
     if (/^\d+$/.test(raw)) return plat + ' 会话 ' + raw;
     return plat + ' ' + raw;
   }
+  function receiptStatusLabel(st) {
+    return ({ sent: '已确认送达', failed: '未送达', pending: '核对中', unknown: '核对中', unverified: '已停止自动核对' })[st] || '核对中';
+  }
+  function receiptPreviewText(r) {
+    const raw = String(r && r.text || '').trim();
+    const clean = raw.startsWith('__file__:') ? '文件：' + raw.slice(9) : raw;
+    return clean.length > 260 ? clean.slice(0, 260) + '…' : clean;
+  }
   function receiptReason(r) {
     const d = String(r.detail || '');
     if (/session_stabilizing/i.test(d)) return { key: 'stabilizing', label: '连接短暂不稳定', tone: 'warn', human: '发送时 QQ 连接正在稳定中，平台临时拒绝了这次发送（503），消息没有送达。', advice: '一般稍后会自行恢复；不需要补发的话，直接忽略这条旧记录即可。' };
     if (/media_unresolved|remote URLs cannot be fetched/i.test(d)) return { key: 'media', label: '媒体文件未上传', tone: 'err', human: '微信侧没有拿到要发送的图片或文件：平台只接受先上传的媒体，直接给远程链接会被拒绝，消息没有送达。', advice: '检查对应插件是否先上传本地文件；这条可以忽略。' };
-    if (/no live connection/i.test(d)) return { key: 'offline', label: '账号当时不在线', tone: 'warn', human: '发送时对应账号的连接不在线，消息没有发出去。', advice: '确认账号恢复在线后，如仍需要请重发；不需要则忽略。' };
+    if (/no live connection/i.test(d)) return { key: 'offline', label: '账号当时不在线', tone: 'warn', human: '发送时对应账号的连接不在线，消息没有发出去。', advice: '确认账号恢复在线后，如仍需要请让对应功能重新发起；不需要则忽略。' };
     if (/internal resource login not found|not_found/i.test(d)) return { key: 'stale', label: '平台资源已失效', tone: 'warn', human: '平台侧引用的内部资源已经不存在（通常是较早版本的发送记录），消息没有送达。', advice: '属于历史残留，可以直接忽略。' };
-    if (/not observed yet|reconcile retry/i.test(d)) return { key: 'pending', label: '尚未确认送达', tone: 'warn', human: '发送后没有立刻看到回执，需要再对账一次确认这条消息是否真的发出去了。', advice: '点「重新对账」确认；它只查询消息列表，不会重复发送。' };
-    if (/HTTP 4\d\d/i.test(d)) return { key: 'rejected', label: '被平台拒绝', tone: 'err', human: '平台以 4xx 拒绝了这次发送（格式、权限或内容不合规），消息没有送达。', advice: '展开技术详情查看原因，修正后再试。' };
-    if (/HTTP 5\d\d/i.test(d)) return { key: 'server', label: '平台服务异常', tone: 'err', human: '平台暂时返回了 5xx 异常，消息大概率没有送达。', advice: '稍后重试，或忽略这条旧记录。' };
-    return { key: 'other', label: '发送失败', tone: 'err', human: '这次发送没有成功，也没有确认到送达回执。', advice: '可以重新对账确认，或直接忽略这条记录。' };
+    if (/not observed yet|reconcile retry|reconcile unconfirmed/i.test(d)) return { key: 'unconfirmed', label: '历史未确认记录', tone: 'warn', human: '这条记录此前结果不明且自动核对期内未找到对应消息；旧版本曾把「没查到」直接当成「未送达」，它也有可能实际已经发出。', advice: '点「再核对一次」重新查询（只查不发）；不需要处理就点「忽略」收起。' };
+    if (/HTTP 4\d\d/i.test(d)) return { key: 'rejected', label: '被平台拒绝', tone: 'err', human: '平台以 4xx 拒绝了这次发送（格式、权限或内容不合规），消息没有送达。', advice: '展开技术详情查看原因，修正后再试；不需要的旧记录可忽略。' };
+    if (/HTTP 5\d\d/i.test(d)) return { key: 'server', label: '平台服务异常', tone: 'err', human: '平台返回了 5xx 异常，本次请求未确认送达。', advice: '可再核对一次确认平台状态，或直接忽略这条旧记录。' };
+    return { key: 'other', label: '发送失败', tone: 'err', human: '这次发送平台明确返回了失败，没有确认到送达。', advice: '可再核对一次确认是否已有回执，或直接忽略这条记录。' };
   }
   function receiptCard(r, failedMode, dismissedMode = false) {
     const id = r.receipt_id || '';
     const ids = (r.message_ids || []).join('、');
     const feat = featureDisplayName(r.feature);
     const target = receiptTarget(r);
+    const preview = receiptPreviewText(r);
     const tech = '<details class="receipt-tech"><summary>技术详情</summary>' +
-      '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span>' + (r.op_id ? '<span class="chip wrap">操作 ' + esc(r.op_id) + '</span>' : '') + (ids ? '<span class="chip">消息 ' + esc(ids) + '</span>' : '') + '<span class="chip">已对账 ' + esc(r.reconcile_attempts || 0) + ' 次</span>' + (r.feature ? '<span class="chip">来源 ' + esc(r.feature) + '</span>' : '') + '</div>' +
+      '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span>' + (r.op_id ? '<span class="chip wrap">操作 ' + esc(r.op_id) + '</span>' : '') + (ids ? '<span class="chip">消息 ' + esc(ids) + '</span>' : '') + '<span class="chip">已核对 ' + esc(r.reconcile_attempts || 0) + ' 次</span>' + (r.feature ? '<span class="chip">来源 ' + esc(r.feature) + '</span>' : '') + '</div>' +
       '<pre class="receipt-raw">' + esc(r.detail || '—') + '</pre></details>';
     if (failedMode) {
       const reason = receiptReason(r);
-      const text = String(r.text || '').trim();
       if (dismissedMode) {
         return '<article class="card receipt-card dismissed"><div class="rec-head"><span class="chip outline">已忽略</span><span class="chip outline">' + esc(reason.label) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' + tech + '</article>';
       }
-      const btn = '<button class="mini-btn primary" data-action="receipt-retry" data-id="' + esc(id) + '" aria-label="重新对账 ' + esc(id) + '">重新对账</button><button class="mini-btn" data-action="receipt-dismiss" data-id="' + esc(id) + '" aria-label="忽略失败回执 ' + esc(id) + '">忽略</button>';
+      const btn = '<button class="mini-btn primary" data-action="receipt-retry" data-id="' + esc(id) + '" aria-label="再核对一次 ' + esc(id) + '">再核对一次</button><button class="mini-btn" data-action="receipt-dismiss" data-id="' + esc(id) + '" aria-label="忽略未送达回执 ' + esc(id) + '">忽略</button>';
       return '<article class="card receipt-card ' + esc(reason.key) + '"><div class="rec-head"><span class="chip ' + (reason.tone === 'err' ? 'err' : 'warn') + '">' + esc(reason.label) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
         '<p class="rec-detail">' + esc(reason.human) + '</p>' +
         '<p class="rec-advice">建议：' + esc(reason.advice) + '</p>' +
-        (text ? '<div class="receipt-quote"><span>未送达的消息</span><p>' + esc(text.length > 260 ? text.slice(0, 260) + '…' : text) + '</p></div>' : '') +
+        (preview ? '<div class="receipt-quote"><span>未送达的消息</span><p>' + esc(preview) + '</p></div>' : '') +
         tech +
         '<div class="card-actions">' + btn + '</div></article>';
     }
-    const status = r.status === 'pending' ? '发送中' : '待确认';
-    return '<article class="card receipt-card unknown"><div class="rec-head"><span class="chip warn">' + esc(status) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
-      '<p class="rec-detail">这条消息发出后还没确认到回执；点「对账」会去消息列表里核对一次（不会重复发送）。</p>' +
+    const isUnverified = r.status === 'unverified';
+    const headChip = isUnverified ? '<span class="chip outline">已停止自动核对</span>' : '<span class="chip outline">核对中</span>';
+    const detail = isUnverified
+      ? '自动核对期内没有找到这条消息的送达凭据，系统已停止后台核对，不会再弹出提醒。它不代表消息一定没发出。'
+      : '这条消息发送时没有立即拿到回执，系统正在后台自动查询核实（只查消息记录，不会重复发送），无需你手动确认。';
+    const btns = '<button class="mini-btn primary" data-action="receipt-reconcile" data-id="' + esc(id) + '" aria-label="立即核对 ' + esc(id) + '">立即核对</button>' +
+      '<button class="mini-btn" data-action="receipt-quiet" data-id="' + esc(id) + '" aria-label="不再提醒这条核对记录 ' + esc(id) + '">' + (isUnverified ? '忽略' : '不再提醒') + '</button>';
+    return '<article class="card receipt-card ' + (isUnverified ? 'unverified' : 'pending-card unknown') + '"><div class="rec-head">' + headChip + '<b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
+      '<p class="rec-detail">' + esc(detail) + '</p>' +
+      (preview ? '<div class="receipt-preview"><p>' + esc(preview) + '</p></div>' : '') +
       tech +
-      '<div class="card-actions"><button class="mini-btn primary" data-action="receipt-reconcile" data-id="' + esc(id) + '" aria-label="对账回执 ' + esc(id) + '">对账</button></div></article>';
+      '<div class="card-actions">' + btns + '</div></article>';
   }
   function renderReceipts() {
-    if (store.receipts === null) return '<div class="empty compact">正在读取回执…</div>';
-    if (store.receiptsError) return '<div class="empty compact"><strong>读取回执失败</strong>' + esc(store.receiptsError) + '</div>';
-    if (!store.receipts.length) return '<div class="empty compact">当前没有待确认的回执</div>';
+    if (store.receipts === null) return '<div class="empty compact">正在读取核对中的记录…</div>';
+    if (store.receiptsError) return '<div class="empty compact"><strong>读取失败</strong>' + esc(store.receiptsError) + '</div>';
+    if (!store.receipts.length) return '<div class="empty compact">当前没有核对中的消息</div>';
     return '<div class="grid">' + store.receipts.map((r) => receiptCard(r, false)).join('') + '</div>';
   }
   function failedReasonGroups(items) {
@@ -736,7 +766,7 @@
       : '';
     const active = items.length
       ? chips + '<div class="grid">' + shown.map((r) => receiptCard(r, true)).join('') + '</div>'
-      : '<div class="empty compact">没有待处理的发送失败记录</div>';
+      : '<div class="empty compact">没有待处理的未送达记录</div>';
     const dismissed = (store.failedDismissed || []).length
       ? '<details class="dismissed-history"><summary>已忽略的历史失败 ' + store.failedDismissed.length + ' 条</summary><div class="grid" style="margin-top:8px">' + store.failedDismissed.map((r) => receiptCard(r, true, true)).join('') + '</div></details>'
       : '';
@@ -753,28 +783,29 @@
     if (failed <= 0 && unresolved <= 0) {
       return '<div class="card recovery-alert recovery-ok" role="status" aria-live="polite"><div class="recovery-alert-head">' +
         '<span class="recovery-alert-icon ok" aria-hidden="true">✓</span>' +
-        '<div class="recovery-alert-text"><div class="label">最近没有未送达的消息</div><div class="hint">发送记录都已确认送达；如果有历史失败记录，可以在下方「已忽略的历史失败」里查看。</div></div></div></div>';
+        '<div class="recovery-alert-text"><div class="label">最近没有未送达的消息</div><div class="hint">发送记录都已确认送达；历史处理记录收在下方折叠区，不打扰正常使用。</div></div></div></div>';
     }
-    const lead = failed > 0 ? failed + ' 条消息发送失败' : unresolved + ' 条发送记录待确认';
+    const lead = failed > 0 && unresolved > 0 ? failed + ' 条消息未送达 · ' + unresolved + ' 条正在核对'
+      : failed > 0 ? failed + ' 条消息发送失败' : unresolved + ' 条消息正在自动核对';
     const hint = failed > 0
-      ? '这些记录不影响机器人继续运行；下列原因帮你快速判断要不要处理，也可以直接忽略。'
-      : '这些记录只差最后确认是否送达；下方「回执对账」会去消息列表核对一次，不会重复发送。';
-    return '<div class="card recovery-alert" role="status" aria-live="polite"><div class="recovery-alert-head">' +
-      '<span class="recovery-alert-icon" aria-hidden="true">!</span>' +
+      ? '下方按原因说明了每条消息为什么没发出去；可忽略不需要的旧记录（只收起提醒，不影响聊天，也不会重发）。'
+      : '这些是发送时未立即拿到回执的消息，系统正在自动核对，不需要你手动确认；也可以点下方按钮查看进度或停止提醒。';
+    return '<div class="card recovery-alert' + (failed > 0 ? '' : ' recovery-info') + '" role="status" aria-live="polite"><div class="recovery-alert-head">' +
+      '<span class="recovery-alert-icon' + (failed > 0 ? '' : ' ok') + '" aria-hidden="true">' + (failed > 0 ? '!' : '…') + '</span>' +
       '<div class="recovery-alert-text"><div class="label">' + esc(lead) + '</div><div class="hint">' + esc(hint) + '</div>' +
       (breakdown ? '<div class="recovery-alert-groups">' + breakdown + '</div>' : '') + '</div>' +
-      '<div class="recovery-alert-action"><button class="tonal-btn primary" type="button" data-action="' + (failed > 0 ? 'scroll-failed' : 'scroll-unresolved') + '">' + (failed > 0 ? '查看失败原因与处理' : '查看待确认记录') + '</button></div>' +
+      '<div class="recovery-alert-action"><button class="tonal-btn primary" type="button" data-action="' + (failed > 0 ? 'scroll-failed' : 'scroll-unresolved') + '">' + (failed > 0 ? '处理发送记录' : '查看核对记录') + '</button></div>' +
       '</div></div>';
   }
   function scrollToRecoverySection(selector) {
-    const go = () => {
+    requestAnimationFrame(() => {
       const el = document.querySelector(selector);
       if (!el) return;
-      try { el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); } catch { el.scrollIntoView(); }
+      const top = Math.max(0, window.scrollY + el.getBoundingClientRect().top - 140);
+      try { window.scrollTo({ top, behavior: 'auto' }); } catch { window.scrollTo(0, top); }
       const focusEl = el.querySelector('h2') || el;
       try { focusEl.focus({ preventScroll: true }); } catch {}
-    };
-    requestAnimationFrame(() => requestAnimationFrame(go));
+    });
   }
   function renderTasks() {
     if (store.tasks === null) return '<div class="empty compact">正在读取定时任务…</div>';
@@ -876,13 +907,23 @@
     const failedCount = (store.failedReceipts && store.failedReceipts.length) || 0;
     const onlineCount = conns.filter((c) => c.online && c.events_live).length;
     const bootText = '已稳定运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + onlineCount + '/' + conns.length + ' 个账号在线';
-    return '<div class="page"><div class="card recovery-hero"><div class="switch-row"><div><div class="label">知微 v' + esc(d.host.version) + ' 运行正常' + (doc.ok ? '' : ' · 有提醒') + '</div><div class="hint" id="rec-host-hint">' + esc(bootText) + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新状态</button></div>' +
-      '<details class="adv-details"><summary>高级诊断信息（实例根与运行平台）</summary><div class="adv-body"><div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(d.host.instance_root) + '</span></div><div class="info-tile"><b>宿主摘要</b><span>' + esc((d.host.host_sha256 || '').slice(0, 16)) + '…</span></div><div class="info-tile"><b>平台</b><span>' + esc((doc.platform && (doc.platform.os + ' ' + doc.platform.arch + ' · 页 ' + doc.platform.page_size)) || '未知') + '</span></div><div class="info-tile"><b>宿主 PID</b><span>' + esc(d.host.pid) + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + '</span></div></div></div></details></div>' +
+    const pendingShown = (store.receipts && store.receipts.length) || 0;
+    const pendingSummary = Number((d.receipts_summary && d.receipts_summary.unresolved) || 0);
+    const pendingCount = Math.max(pendingShown, pendingSummary);
+    const unverifiedCount = (store.unverifiedReceipts && store.unverifiedReceipts.length) || 0;
+    const unverifiedHtml = unverifiedCount
+      ? '<details class="unverified-history"><summary>已停止自动核对的记录 ' + unverifiedCount + ' 条</summary><p class="section-note">这些记录已停止后台自动核对，不再提醒；可手动核对一次或忽略收起。</p><div class="grid" style="margin-top:8px">' + store.unverifiedReceipts.map((r) => receiptCard(r, false)).join('') + '</div></details>'
+      : '';
+    return '<div class="page">' +
       recoveryFailuresBanner() +
-      '<div class="section-head" id="failed-section"><h2>发送失败与处理</h2><div class="section-actions"><span>' + failedCount + ' 条</span>' + (failedCount ? '<button class="mini-btn" type="button" data-action="dismiss-all-failed" aria-label="忽略全部发送失败记录">忽略全部…</button>' : '') + '</div></div>' +
-      '<p class="section-note">这里只记录没有确认送达的消息，不影响机器人继续运行。「重新对账」去消息列表核对一次，不会重复发送；「忽略」只隐藏记录，不删除消息与插件数据。</p>' +
-      renderFailedReceipts() +
-      '<div class="section-head" id="unresolved-section"><h2>回执对账</h2><div class="section-actions"><span>' + ((store.receipts && store.receipts.length) || 0) + ' 条待确认</span><button class="mini-btn" data-action="reconcile-all" aria-label="全部对账：对账所有待确认回执">全部对账</button></div></div>' + renderReceipts() +
+      '<section id="failed-section" aria-label="发送失败与处理"><div class="section-head"><h2 tabindex="-1">发送失败与处理</h2><div class="section-actions"><span>' + failedCount + ' 条</span>' + (failedCount ? '<button class="mini-btn" type="button" data-action="dismiss-all-failed" aria-label="忽略全部发送失败记录">忽略全部…</button>' : '') + '</div></div>' +
+      (failedCount ? '<p class="section-note">「再核对一次」只查询平台消息记录确认是否已送达，不会重复发送；「忽略」只收起提醒，不删除聊天或插件数据。</p>' : '') +
+      renderFailedReceipts() + '</section>' +
+      '<section id="unresolved-section" aria-label="回执对账"><div class="section-head"><h2 tabindex="-1">回执对账</h2><div class="section-actions"><span>' + pendingCount + ' 条核对中</span>' + '<button class="mini-btn" type="button" data-action="reconcile-all" aria-label="全部核对：自动核对所有待确认记录"' + (pendingCount ? '' : ' disabled') + '>全部核对</button>' + (pendingCount ? '<button class="mini-btn" type="button" data-action="dismiss-all-scope" data-scope="pending" aria-label="核对中记录全部不再提醒">全部不再提醒…</button>' : '') + '</div></div>' +
+      '<p class="section-note">这里只显示系统正在自动核实的记录，核对完成后会自动消失，不需要你手动确认。每条消息也可以单独「立即核对」或「不再提醒」。</p>' +
+      renderReceipts() + '</section>' + unverifiedHtml +
+      '<div class="card recovery-hero"><div class="switch-row"><div><div class="label">知微 v' + esc(d.host.version) + ' 运行正常' + (doc.ok ? '' : ' · 有提醒') + '</div><div class="hint" id="rec-host-hint">' + esc(bootText) + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新状态</button></div>' +
+      '<details class="adv-details"><summary>高级诊断信息（实例根与运行平台）</summary><div class="adv-body"><div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(d.host.instance_root) + '</span></div><div class="info-tile"><b>宿主摘要</b><span>' + esc((d.host.host_sha256 || '').slice(0, 16)) + '…</span></div><div class="info-tile"><b>平台</b><span>' + esc((doc.platform && (doc.platform.os + ' ' + doc.platform.arch + ' · 页 ' + doc.platform.page_size)) || '未知') + '</span></div><div class="info-tile"><b>宿主 PID</b><span>' + esc(d.host.pid) + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + '</span></div></div></div></details></div>' +
       '<div class="section-head"><h2>定时任务</h2><span>' + ((store.tasks && store.tasks.length) || 0) + ' 个</span></div>' + renderTasks() +
       '<details class="adv-details recovery-adv"><summary>高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）</summary><div class="adv-body">' +
       '<div class="section-head"><h2>外部连接</h2><span>' + conns.length + ' 条</span></div><ul class="list-plain">' + connHtml + '</ul>' +
@@ -895,7 +936,7 @@
         '<div class="metric-tile"><b id="rec-od">' + (dp.observe_dropped_total || 0) + '</b><span>观察丢弃</span></div>' +
         '<div class="metric-tile"><b id="rec-of">' + (dp.observe_flush_timeout_total || 0) + '</b><span>观察让路</span></div></div>'; })() +
       '<div class="section-head"><h2>故障与退避</h2><span>' + errors.length + ' 项</span></div><ul class="list-plain">' + errHtml + '</ul>' +
-      (store.lastReconcile ? '<div class="hint" role="status" style="margin:6px 4px">最近一次对账：' + esc(store.lastReconcile) + '</div>' : '') +
+      (store.lastReconcile ? '<div class="hint" role="status" style="margin:6px 4px">最近一次核对：' + esc(store.lastReconcile) + '</div>' : '') +
       '<div class="section-head"><h2>最近日志（已脱敏）</h2><button class="mini-btn" data-action="logs-copy" aria-label="复制最近日志">复制</button></div><div class="log-panel" id="log-panel">' + esc(logs || '暂无日志') + '</div>' +
       '<div class="section-head"><h2>从 1.x 迁移</h2></div><div class="card"><p class="card-sub">旧版迁移已收进专门的「迁移与核验」向导，包含预览、备份与一键回退。</p><div class="card-actions"><button class="mini-btn" data-action="go-migrate">打开迁移与核验</button></div></div>' +
       '</div></details></div>';
@@ -2232,7 +2273,7 @@
     }
     if (tab === 'recovery') {
       const doc = store.doctor || d.doctor || {};
-      const sig = ['recovery', d.host.version, doc.ok, doc.platform || {}, (d.satori && d.satori.connections) || [], (d.workers || []).map((w) => [w.feature, w.version, w.pid, w.alive, w.inflight]), d.worker_errors || [], store.receipts, store.failedReceipts, store.failedDismissed, store.failFilter, store.receiptsError, store.failedError, store.tasksError, store.tasks, store.lastReconcile, d.receipts_summary];
+      const sig = ['recovery', d.host.version, doc.ok, doc.platform || {}, (d.satori && d.satori.connections) || [], (d.workers || []).map((w) => [w.feature, w.version, w.pid, w.alive, w.inflight]), d.worker_errors || [], store.receipts, store.failedReceipts, store.failedDismissed, store.unverifiedReceipts, store.receiptBusy, store.failFilter, store.receiptsError, store.failedError, store.tasksError, store.tasks, store.lastReconcile, d.receipts_summary];
       return JSON.stringify(sig);
     }
     if (tab === 'config') {
@@ -2637,45 +2678,80 @@
     if (!fromPop) proSyncUrl({}, true);
   }
 
-  async function refresh(quiet = false, initial = false) {
-    let data;
+  async function fetchState() {
+    const url = token ? ('/api/state?t=' + encodeURIComponent(token)) : '/api/state';
+    const headers = {};
+    if (store.stateEtag && store.data) headers['If-None-Match'] = store.stateEtag;
+    const res = await fetch(url, { method: 'GET', headers });
+    if (res.status === 304) return { notModified: true, data: store.data };
+    const text = await res.text();
+    if (!res.ok) throw new Error(text || ('HTTP ' + res.status));
+    store.stateEtag = res.headers.get('ETag') || '';
+    return { notModified: false, data: JSON.parse(text) };
+  }
+  function refresh(quiet = false, initial = false) {
+    const run = (store.refreshQueue || Promise.resolve()).catch(() => {}).then(() => doRefresh(quiet, initial));
+    store.refreshQueue = run.catch(() => {});
+    return run;
+  }
+  async function doRefresh(quiet = false, initial = false) {
+    store.stateFetching = true;
     try {
-      data = await api('/api/state');
-    } catch (e) {
-      const raw = String((e && e.message) || String(e));
-      const unauth = /unauthorized/i.test(raw) || /HTTP 401/.test(raw);
-      const reason = raw.includes('Failed to fetch') ? '无法访问宿主（离线时保留上次内容）' : (unauth ? '口令缺失或已过期' : raw.slice(0, 90));
-      store.connError = reason; store.connUnauthorized = unauth;
-      const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error';
-      if (quiet && store.data) {
-        const st = $('#host-status'); if (st) setText(st, '连接中断 · 自动重试中');
+      let data, notModified = false;
+      try {
+        const r = await fetchState();
+        data = r.data; notModified = r.notModified;
+      } catch (e) {
+        store.stateEtag = '';
+        const raw = String((e && e.message) || String(e));
+        const unauth = /unauthorized/i.test(raw) || /HTTP 401/.test(raw);
+        const reason = raw.includes('Failed to fetch') ? '无法访问宿主（离线时保留上次内容）' : (unauth ? '口令缺失或已过期' : raw.slice(0, 90));
+        store.connError = reason; store.connUnauthorized = unauth;
+        const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error';
+        if (quiet && store.data) {
+          const st = $('#host-status'); if (st) setText(st, '连接中断 · 自动重试中');
+          return;
+        }
+        const st = $('#host-status'); if (st) setText(st, unauth ? '需要访问口令' : '连接失败：' + reason);
+        if (!store.data) renderConnectionIssue();
+        if (!quiet && !initial) toast('连接宿主失败：' + reason, true);
+        if (!initial) throw e;
         return;
       }
-      const st = $('#host-status'); if (st) setText(st, unauth ? '需要访问口令' : '连接失败：' + reason);
-      if (!store.data) renderConnectionIssue();
-      if (!quiet && !initial) toast('连接宿主失败：' + reason, true);
-      if (!initial) throw e;
-      return;
-    }
-    // NETWORK_RENDER_SPLIT
-    document.body.dataset.boot = 'ready';
-    store.data = data; store.connError = ''; store.connUnauthorized = false; store.booted = true;
-    try {
-      renderTopStatus(); updateBadges(); renderDrawerFoot(); refreshAccountStatus();
-      if (!store.sheet && store.tab === 'recovery') await loadRecoveryData();
-      if (!store.sheet && store.tab === 'jobs') await loadJobsData();
-      if (!store.sheet) { renderIfChanged(); updateVolatile(); }
-      else if (store.sheet.type === 'catalog') renderSheet();
-      if (!store.deepOpened) {
-        store.deepOpened = true;
-        if (FORM_TABS.includes(store.tab)) await enterTab(store.tab, { fromPop: true });
-        if (params.get('plugin') || params.get('view') || params.get('catalog')) await proApplyUrlState();
+      document.body.dataset.boot = 'ready';
+      store.connError = ''; store.connUnauthorized = false;
+      if (notModified) {
+        store.booted = true;
+        try {
+          if (!store.sheet && store.tab === 'recovery') {
+            await loadRecoveryData();
+            if (!store.sheet && store.tab === 'recovery') { renderIfChanged(); updateVolatile(); }
+          } else if (!store.sheet) {
+            updateVolatile();
+          }
+        } catch {}
+        return data;
       }
-    } catch (err) {
-      console.error('console render error', err);
-      toast('界面渲染出错：' + String((err && err.message) || err).slice(0, 70), true);
+      store.data = data; store.booted = true;
+      try {
+        renderTopStatus(); updateBadges(); renderDrawerFoot(); refreshAccountStatus();
+        if (!store.sheet && store.tab === 'recovery') await loadRecoveryData();
+        if (!store.sheet && store.tab === 'jobs') await loadJobsData();
+        if (!store.sheet) { renderIfChanged(); updateVolatile(); }
+        else if (store.sheet.type === 'catalog') renderSheet();
+        if (!store.deepOpened) {
+          store.deepOpened = true;
+          if (FORM_TABS.includes(store.tab)) await enterTab(store.tab, { fromPop: true });
+          if (params.get('plugin') || params.get('view') || params.get('catalog')) await proApplyUrlState();
+        }
+      } catch (err) {
+        console.error('console render error', err);
+        toast('界面渲染出错：' + String((err && err.message) || err).slice(0, 70), true);
+      }
+      return data;
+    } finally {
+      store.stateFetching = false;
     }
-    return data;
   }
 
   async function applyFromRepo(id, acceptMajor, label) {
@@ -2740,8 +2816,8 @@
         await enterTab(el.dataset.to);
       } else if (action === 'more-results') { store.homeLimit = (store.homeLimit || 10) + 20; render(true); }
       else if (action === 'find-command') { await openHelp({ query: el.dataset.command }); }
-      else if (action === 'go-failed') { await enterTab('recovery'); setTimeout(() => scrollToRecoverySection('#failed-section'), 80); }
-      else if (action === 'go-unresolved') { await enterTab('recovery'); setTimeout(() => scrollToRecoverySection('#unresolved-section'), 80); }
+      else if (action === 'go-failed') { await enterTab('recovery'); scrollToRecoverySection('#failed-section'); }
+      else if (action === 'go-unresolved') { await enterTab('recovery'); scrollToRecoverySection('#unresolved-section'); }
       else if (action === 'scroll-failed') { scrollToRecoverySection('#failed-section'); }
       else if (action === 'scroll-unresolved') { scrollToRecoverySection('#unresolved-section'); }
       else if (action === 'failed-filter') { store.failFilter = el.dataset.key || 'all'; render(true); }
@@ -2919,30 +2995,47 @@
         if (!draft) return;
         draft[key] = ''; if (store.fieldErrors) delete store.fieldErrors[s.id + ':' + feature + ':' + key];
         renderSheet(); toast('已标记清除，保存后生效');
-      } else if (action === 'receipt-reconcile') {
+      } else if (action === 'receipt-reconcile' || action === 'receipt-retry') {
         setBusy(1);
         try {
           const res = await api('/api/receipts/' + encodeURIComponent(el.dataset.id) + '/reconcile', { method: 'POST', body: {} });
           const st = res.receipt && res.receipt.status;
-          store.lastReconcile = '回执 ' + el.dataset.id + ' 结果 ' + (st || '未知') + (res.receipt && res.receipt.detail ? '（' + res.receipt.detail + '）' : '');
-          toast(st ? '对账完成：' + st : '对账已执行');
+          if (res.receipt) {
+            store.receipts = (store.receipts || []).map((r) => r.receipt_id === res.receipt.receipt_id ? res.receipt : r).filter((r) => r.status === 'pending' || r.status === 'unknown');
+            store.failedReceipts = (store.failedReceipts || []).map((r) => r.receipt_id === res.receipt.receipt_id ? res.receipt : r).filter((r) => r.status === 'failed');
+            if (st === 'sent') store.receipts = (store.receipts || []).filter((r) => r.receipt_id !== res.receipt.receipt_id);
+            render(true);
+          }
+          const label = receiptStatusLabel(st);
+          store.lastReconcile = '结果：' + label;
+          toast(st === 'sent' ? '已确认这条消息送达' : st === 'failed' ? '核对完成：仍未送达，可忽略或稍后重试' : st === 'unverified' ? '暂未查到，保持不提醒状态' : '暂未查到送达凭据，系统会继续自动核对');
           await loadRecoveryData(); await refresh(true);
+        } catch (e) {
+          toast('核对失败：' + (e.message || String(e)), true);
         } finally { setBusy(-1); }
-      } else if (action === 'receipt-retry') {
+      } else if (action === 'receipt-dismiss' || action === 'receipt-quiet') {
         setBusy(1);
+        const rid = el.dataset.id || '';
+        const beforeData = store.data && store.data.receipts_summary ? JSON.parse(JSON.stringify(store.data.receipts_summary)) : null;
         try {
-          const res = await api('/api/receipts/' + encodeURIComponent(el.dataset.id) + '/retry', { method: 'POST', body: {} });
-          const st = res.receipt && res.receipt.status;
-          store.lastReconcile = '重试回执 ' + el.dataset.id + ' 结果 ' + (st || '未知');
-          toast('重试对账：' + (st || '已执行'));
+          if (store.data && store.data.receipts_summary) {
+            const rs = store.data.receipts_summary;
+            if ((store.receipts || []).some((r) => r.receipt_id === rid)) rs.unresolved = Math.max(0, Number(rs.unresolved || 0) - 1);
+            if ((store.failedReceipts || []).some((r) => r.receipt_id === rid)) rs.failed = Math.max(0, Number(rs.failed || 0) - 1);
+          }
+          store.receipts = (store.receipts || []).filter((r) => r.receipt_id !== rid);
+          const rm = (store.failedReceipts || []).find((r) => r.receipt_id === rid);
+          store.failedReceipts = (store.failedReceipts || []).filter((r) => r.receipt_id !== rid);
+          store.unverifiedReceipts = (store.unverifiedReceipts || []).filter((r) => r.receipt_id !== rid);
+          if (rm) store.failedDismissed = [Object.assign({}, rm, { dismissed_at: Date.now() })].concat(store.failedDismissed || []);
+          updateBadges(); render(true);
+          await api('/api/receipts/' + encodeURIComponent(rid) + '/dismiss', { method: 'POST', body: {} });
+          toast('已收起这条记录，不再提醒');
           await loadRecoveryData(); await refresh(true);
-        } finally { setBusy(-1); }
-      } else if (action === 'receipt-dismiss') {
-        setBusy(1);
-        try {
-          await api('/api/receipts/' + encodeURIComponent(el.dataset.id) + '/dismiss', { method: 'POST', body: {} });
-          toast('已忽略这条历史失败回执');
-          await loadRecoveryData(); await refresh(true);
+        } catch (e) {
+          if (store.data && beforeData) store.data.receipts_summary = beforeData;
+          toast('操作失败：' + (e.message || String(e)), true);
+          await loadRecoveryData().catch(() => {}); await refresh(true).catch(() => {});
         } finally { setBusy(-1); }
       } else if (action === 'dismiss-all-failed') {
         const ok = await confirmDialog({ title: '忽略全部失败回执？', body: '这些回执仍保留在「已忽略的历史失败」中可供查看，只是不再计入顶部告警；之后的新失败仍会照常提醒。', confirmLabel: '全部忽略' });
@@ -2952,18 +3045,48 @@
           const res = await api('/api/receipts/dismiss-failed', { method: 'POST', body: {} });
           toast('已忽略 ' + (res.dismissed || 0) + ' 条历史失败回执');
           await loadRecoveryData(); await refresh(true);
+        } catch (e) {
+          toast('操作失败：' + (e.message || String(e)), true);
+        } finally { setBusy(-1); }
+      } else if (action === 'dismiss-all-scope') {
+        const scope = el.dataset.scope || 'all';
+        const ok = await confirmDialog({
+          title: scope === 'pending' ? '不再提醒这些核对中的消息？' : '收起全部提醒？',
+          body: '这些记录会保留在页面下方的历史折叠区里，只是不再显示红色/核对提醒；之后新的发送问题仍会正常提醒，消息内容不受影响。',
+          confirmLabel: '不再提醒',
+        });
+        if (!ok) return;
+        setBusy(1);
+        try {
+          const res = await api('/api/receipts/dismiss-all', { method: 'POST', body: { scope } });
+          toast('已收起 ' + (res.dismissed || 0) + ' 条记录，不再提醒');
+          await loadRecoveryData(); await refresh(true);
+        } catch (e) {
+          toast('操作失败：' + (e.message || String(e)), true);
         } finally { setBusy(-1); }
       } else if (action === 'retry-connection') {
         setBusy(1);
         try { await refresh(false, true); toast('已重新连接宿主'); } finally { setBusy(-1); }
       } else if (action === 'reconcile-all') {
         setBusy(1);
+        store.receiptBusy = 'all'; render(true);
         try {
           const res = await api('/api/reconcile', { method: 'POST', body: {} });
-          store.lastReconcile = '全部对账 ' + ((res && res.checked) || 0) + ' 条';
-          toast('已对账 ' + ((res && res.checked) || 0) + ' 条回执');
+          const parts = [];
+          if (res.sent) parts.push(res.sent + ' 条确认送达');
+          if (res.pending) parts.push(res.pending + ' 条继续自动核对');
+          if (res.failed) parts.push(res.failed + ' 条未送达');
+          if (res.unverified) parts.push(res.unverified + ' 条已停止核对');
+          store.lastReconcile = '共核对 ' + ((res && res.checked) || 0) + ' 条' + (parts.length ? '（' + parts.join('，') + '）' : '');
+          toast('核对完成：' + (parts.length ? parts.join('，') : '当前没有核对中的记录'));
           await loadRecoveryData(); await refresh(true);
-        } finally { setBusy(-1); }
+        } catch (e) {
+          toast('核对失败：' + (e.message || String(e)), true);
+        } finally {
+          store.receiptBusy = '';
+          setBusy(-1);
+          render(true);
+        }
       } else if (action === 'task-run') {
         setBusy(1);
         try {

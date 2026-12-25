@@ -202,13 +202,20 @@ pub async fn restore_backup(app: &Arc<App>, id: &str) -> Result<Value, String> {
     if text.trim().is_empty() { return Err("备份为空".into()); }
     let cfg: HostConfig = toml::from_str(&text).map_err(|e| format!("备份配置解析失败：{e}"))?;
     let _txn = app.txn.lock().await;
-    let _flock = app.instance.lock()?;
-    let _ = backup_config(&app.instance, "pre-restore");
-    let previous = std::fs::read_to_string(app.instance.config_path()).unwrap_or_default();
-    atomic_write(&app.instance.config_path(), text.as_bytes(), 0o600).map_err(|e| format!("restore config: {e}"))?;
-    let state = crate::pkg::InstalledState::load(&app.instance)?;
+    // 跨进程 flock 只覆盖同步落盘临界区，进入 .await 前释放，避免阻塞 CLI 的 flock。
+    let (previous, state) = {
+        let _flock = app.instance.lock()?;
+        let _ = backup_config(&app.instance, "pre-restore");
+        let previous = std::fs::read_to_string(app.instance.config_path()).unwrap_or_default();
+        atomic_write(&app.instance.config_path(), text.as_bytes(), 0o600).map_err(|e| format!("restore config: {e}"))?;
+        let state = crate::pkg::InstalledState::load(&app.instance)?;
+        (previous, state)
+    };
     if let Err(error) = app.rebuild_and_reconcile(cfg.clone(), state).await {
-        let _ = atomic_write(&app.instance.config_path(), previous.as_bytes(), 0o600);
+        {
+            let _flock = app.instance.lock()?;
+            let _ = atomic_write(&app.instance.config_path(), previous.as_bytes(), 0o600);
+        }
         if let Ok(old_cfg) = HostConfig::load(&app.instance.config_path()) {
             if let Ok(old_state) = crate::pkg::InstalledState::load(&app.instance) {
                 let _ = app.rebuild_and_reconcile(old_cfg, old_state).await;
@@ -329,6 +336,8 @@ pub fn settings_view(app: &App) -> Value {
 
 pub async fn apply_settings(app: &Arc<App>, body: &Value, audit_action: &str) -> Result<Value, String> {
     let _txn = app.txn.lock().await;
+    // 跨进程 flock 只覆盖同步落盘临界区，进入 .await（worker 重建）前释放。
+    let (cfg, state, changed, backup) = {
     let _flock = app.instance.lock()?;
     let mut cfg = HostConfig::load(&app.instance.config_path())?;
     let original = cfg.clone();
@@ -473,6 +482,8 @@ pub async fn apply_settings(app: &Arc<App>, body: &Value, audit_action: &str) ->
     let backup = backup_config(&app.instance, audit_action)?;
     atomic_write(&app.instance.config_path(), text.as_bytes(), 0o600).map_err(|e| format!("write config: {e}"))?;
     let state = crate::pkg::InstalledState::load(&app.instance)?;
+    (cfg, state, changed, backup)
+    };
     app.rebuild_and_reconcile(cfg.clone(), state).await?;
     // 只有连接配置（bots）变化才重启 Satori 连接：改前缀、黑白名单、主题、更新源不应导致 QQ/微信掉线重连。
     let satori_changed = changed.contains(&"bots");

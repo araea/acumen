@@ -3,38 +3,51 @@ use crate::db::SqlVal;
 use crate::runtime::Worker;
 use crate::util::{now_ms, now_secs, random_hex};
 use acumen_proto::ProtoError;
+use futures_util::StreamExt;
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex as StdMutex, OnceLock, Weak};
 use std::time::Duration;
 
-pub const RECEIPT_COLS: &str = "receipt_id, op_id, status, channel_id, login_id, platform, message_ids, detail, text, reply_to, self_id, group_id, idem_key, created_at, updated_at, reconcile_attempts, resolved_at, dismissed_at, feature";
+pub const RECEIPT_COLS: &str = "receipt_id, op_id, status, channel_id, login_id, platform, message_ids, detail, text, reply_to, self_id, group_id, idem_key, created_at, updated_at, reconcile_attempts, resolved_at, dismissed_at, feature, media_kind, media_size, track_since_ms";
+
+fn row_str<'a>(row: &'a [SqlVal], i: usize) -> &'a str {
+    row.get(i).map(SqlVal::as_str).unwrap_or("")
+}
+
+fn row_int(row: &[SqlVal], i: usize) -> i64 {
+    row.get(i).map(SqlVal::as_i64).unwrap_or(0)
+}
 
 pub fn row_to_json(row: &[SqlVal]) -> Option<Value> {
     if row.len() < 17 {
         return None;
     }
-    let ids: Vec<String> = serde_json::from_str(row[6].as_str()).unwrap_or_default();
+    let ids: Vec<String> = serde_json::from_str(row_str(row, 6)).unwrap_or_default();
     Some(json!({
-        "receipt_id": row[0].as_str(),
-        "op_id": row[1].as_str(),
-        "status": row[2].as_str(),
-        "channel_id": row[3].as_str(),
-        "login_id": row[4].as_str(),
-        "platform": row[5].as_str(),
+        "receipt_id": row_str(row, 0),
+        "op_id": row_str(row, 1),
+        "status": row_str(row, 2),
+        "channel_id": row_str(row, 3),
+        "login_id": row_str(row, 4),
+        "platform": row_str(row, 5),
         "message_ids": ids,
-        "detail": row[7].as_str(),
-        "text": row[8].as_str(),
-        "reply_to": row[9].as_str(),
-        "self_id": row[10].as_str(),
-        "group_id": row[11].as_str(),
-        "idem_key": row[12].as_str(),
-        "created_at": row[13].as_i64(),
-        "updated_at": row[14].as_i64(),
-        "reconcile_attempts": row[15].as_i64(),
-        "resolved_at": row[16].as_i64(),
-        "dismissed_at": if row.len() > 17 { row[17].as_i64() } else { 0 },
-        "feature": if row.len() > 18 { row[18].as_str() } else { "" }
+        "detail": row_str(row, 7),
+        "text": row_str(row, 8),
+        "reply_to": row_str(row, 9),
+        "self_id": row_str(row, 10),
+        "group_id": row_str(row, 11),
+        "idem_key": row_str(row, 12),
+        "created_at": row_int(row, 13),
+        "updated_at": row_int(row, 14),
+        "reconcile_attempts": row_int(row, 15),
+        "resolved_at": row_int(row, 16),
+        "dismissed_at": row_int(row, 17),
+        "feature": row_str(row, 18),
+        "media_kind": row_str(row, 19),
+        "media_size": row_int(row, 20),
+        "track_since_ms": row_int(row, 21),
     }))
 }
 
@@ -59,79 +72,111 @@ pub fn by_op_scoped(app: &App, feature: &str, op_id: &str) -> Option<Value> {
     rows.first().and_then(|r| row_to_json(r))
 }
 
-pub fn list(app: &App, status: Option<&str>, limit: usize) -> Vec<Value> {
-    list_filtered(app, status, limit, false)
+fn query_receipts(app: &App, sql: &str, params: &[SqlVal]) -> Vec<Value> {
+    app.db.query(sql, params).unwrap_or_default().iter().filter_map(|r| row_to_json(r)).collect()
 }
 
 pub fn list_filtered(app: &App, status: Option<&str>, limit: usize, include_dismissed: bool) -> Vec<Value> {
     let limit = limit.clamp(1, 500) as i64;
-    let rows = match status {
-        Some("failed") if !include_dismissed => app.db.query(
-            &format!("SELECT {RECEIPT_COLS} FROM receipts WHERE status = 'failed' AND COALESCE(dismissed_at, 0) = 0 ORDER BY created_at DESC LIMIT ?"),
-            &[SqlVal::Int(limit)],
-        ),
-        Some(status) if !status.is_empty() && status != "all" => app.db.query(
+    match status {
+        Some("failed") if !include_dismissed => query_receipts(app,
+            &format!("SELECT {RECEIPT_COLS} FROM receipts INDEXED BY idx_receipts_active_failed WHERE status = 'failed' AND dismissed_at = 0 ORDER BY created_at DESC LIMIT ?"),
+            &[SqlVal::Int(limit)]),
+        Some("failed") => {
+            // 活跃失败永远排前面、单独给足额度，绝不因已忽略历史增多而把活跃记录挤出 LIMIT。
+            let mut rows = query_receipts(app,
+                &format!("SELECT {RECEIPT_COLS} FROM receipts INDEXED BY idx_receipts_active_failed WHERE status = 'failed' AND dismissed_at = 0 ORDER BY created_at DESC LIMIT ?"),
+                &[SqlVal::Int(limit)]);
+            rows.extend(query_receipts(app,
+                &format!("SELECT {RECEIPT_COLS} FROM receipts INDEXED BY idx_receipts_dismissed_failed WHERE status = 'failed' AND dismissed_at > 0 ORDER BY dismissed_at DESC LIMIT 30"),
+                &[]));
+            rows
+        }
+        Some("pending" | "unresolved") => query_receipts(app,
+            &format!("SELECT {RECEIPT_COLS} FROM receipts INDEXED BY idx_receipts_active_pending WHERE status IN ('pending', 'unknown') AND dismissed_at = 0 ORDER BY created_at ASC LIMIT ?"),
+            &[SqlVal::Int(limit)]),
+        Some("unverified") if !include_dismissed => query_receipts(app,
+            &format!("SELECT {RECEIPT_COLS} FROM receipts WHERE status = 'unverified' AND dismissed_at = 0 ORDER BY created_at DESC LIMIT ?"),
+            &[SqlVal::Int(limit)]),
+        Some(status) if !status.is_empty() && status != "all" => query_receipts(app,
             &format!("SELECT {RECEIPT_COLS} FROM receipts WHERE status = ? ORDER BY created_at DESC LIMIT ?"),
-            &[SqlVal::Text(status.to_string()), SqlVal::Int(limit)],
-        ),
-        _ => app.db.query(
+            &[SqlVal::Text(status.to_string()), SqlVal::Int(limit)]),
+        _ => query_receipts(app,
             &format!("SELECT {RECEIPT_COLS} FROM receipts ORDER BY created_at DESC LIMIT ?"),
-            &[SqlVal::Int(limit)],
-        ),
-    };
-    rows.unwrap_or_default().iter().filter_map(|r| row_to_json(r)).collect()
+            &[SqlVal::Int(limit)]),
+    }
 }
 
 pub fn failed_counts(app: &App) -> (usize, usize) {
-    let rows = app.db.query(
-        "SELECT COALESCE(SUM(CASE WHEN COALESCE(dismissed_at, 0) = 0 THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN COALESCE(dismissed_at, 0) > 0 THEN 1 ELSE 0 END), 0) FROM receipts WHERE status = 'failed'",
+    let active = app.db.query(
+        "SELECT COUNT(*) FROM receipts INDEXED BY idx_receipts_active_failed WHERE status = 'failed' AND dismissed_at = 0",
         &[],
-    ).unwrap_or_default();
-    let active = rows.first().and_then(|r| r.first()).map(|v| v.as_i64()).unwrap_or(0).max(0) as usize;
-    let dismissed = rows.first().and_then(|r| r.get(1)).map(|v| v.as_i64()).unwrap_or(0).max(0) as usize;
-    (active, dismissed)
+    ).ok().and_then(|r| r.first().and_then(|r0| r0.first()).map(SqlVal::as_i64)).unwrap_or(0);
+    let dismissed = app.db.query(
+        "SELECT COUNT(*) FROM receipts INDEXED BY idx_receipts_dismissed_failed WHERE status = 'failed' AND dismissed_at > 0",
+        &[],
+    ).ok().and_then(|r| r.first().and_then(|r0| r0.first()).map(SqlVal::as_i64)).unwrap_or(0);
+    (active.max(0) as usize, dismissed.max(0) as usize)
 }
 
-pub fn dismiss_failed(app: &App, receipt_id: &str) -> Result<Value, String> {
+pub fn unresolved_count(app: &App) -> usize {
+    app.db.query(
+        "SELECT COUNT(*) FROM receipts INDEXED BY idx_receipts_active_pending WHERE status IN ('pending', 'unknown') AND dismissed_at = 0",
+        &[],
+    ).ok().and_then(|r| r.first().and_then(|r0| r0.first()).map(SqlVal::as_i64)).unwrap_or(0).max(0) as usize
+}
+
+pub fn dismiss_receipt(app: &App, receipt_id: &str) -> Result<Value, String> {
     let Some(receipt) = by_id(app, receipt_id) else {
         return Err(format!("receipt {receipt_id} not found"));
     };
-    if receipt.get("status").and_then(Value::as_str) != Some("failed") {
-        return Err(format!("receipt {receipt_id} is not failed"));
+    let status = receipt.get("status").and_then(Value::as_str).unwrap_or("");
+    if !matches!(status, "failed" | "unknown" | "pending" | "unverified") {
+        return Err(format!("receipt {receipt_id} is already {status}"));
     }
+    let now_ms_value = now_ms() as i64;
     let now = now_secs();
     app.db.execute(
-        "UPDATE receipts SET dismissed_at=?, updated_at=? WHERE receipt_id=? AND status='failed'",
-        &[SqlVal::Int(now_ms() as i64), SqlVal::Int(now), SqlVal::Text(receipt_id.to_string())],
+        "UPDATE receipts SET dismissed_at=?, next_reconcile=0, updated_at=? WHERE receipt_id=? AND status IN ('failed', 'unknown', 'pending', 'unverified')",
+        &[SqlVal::Int(now_ms_value), SqlVal::Int(now), SqlVal::Text(receipt_id.to_string())],
     ).map_err(|e| e.to_string())?;
     let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
         SqlVal::Int(now), SqlVal::Text("console".into()), SqlVal::Text("receipt.dismissed".into()),
-        SqlVal::Text(format!("receipt_id={receipt_id}")),
+        SqlVal::Text(format!("receipt_id={receipt_id} status={status}")),
     ]);
     Ok(by_id(app, receipt_id).unwrap_or(receipt))
 }
 
 pub fn dismiss_all_failed(app: &App) -> Result<usize, String> {
-    let (active, _) = failed_counts(app);
-    if active == 0 {
-        return Ok(0);
-    }
+    dismiss_all_scope(app, "failed")
+}
+
+pub fn dismiss_all_scope(app: &App, scope: &str) -> Result<usize, String> {
+    let predicate = match scope {
+        "failed" => "status = 'failed' AND dismissed_at = 0",
+        "pending" | "unresolved" => "status IN ('pending', 'unknown') AND dismissed_at = 0",
+        _ => "status IN ('failed', 'pending', 'unknown', 'unverified') AND dismissed_at = 0",
+    };
+    let now_ms_value = now_ms() as i64;
     let now = now_secs();
-    app.db.execute(
-        "UPDATE receipts SET dismissed_at=?, updated_at=? WHERE status='failed' AND COALESCE(dismissed_at, 0) = 0",
-        &[SqlVal::Int(now_ms() as i64), SqlVal::Int(now)],
+    let changes = app.db.execute(
+        &format!("UPDATE receipts SET dismissed_at=?, next_reconcile=0, updated_at=? WHERE {predicate}"),
+        &[SqlVal::Int(now_ms_value), SqlVal::Int(now)],
     ).map_err(|e| e.to_string())?;
-    let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
-        SqlVal::Int(now), SqlVal::Text("console".into()), SqlVal::Text("receipt.dismissed_all".into()),
-        SqlVal::Text(format!("count={active}")),
-    ]);
-    Ok(active)
+    if changes > 0 {
+        let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
+            SqlVal::Int(now), SqlVal::Text("console".into()), SqlVal::Text("receipt.dismissed_all".into()),
+            SqlVal::Text(format!("scope={scope} count={changes}")),
+        ]);
+    }
+    Ok(changes as usize)
 }
 
 pub fn unresolved(app: &App, limit: usize) -> Vec<Value> {
-    let sql = format!("SELECT {RECEIPT_COLS} FROM receipts WHERE status IN ('unknown', 'pending') ORDER BY created_at ASC LIMIT ?");
-    let rows = app.db.query(&sql, &[SqlVal::Int(limit as i64)]).unwrap_or_default();
-    rows.iter().filter_map(|r| row_to_json(r)).collect()
+    let limit = limit.clamp(1, 500) as i64;
+    query_receipts(app,
+        &format!("SELECT {RECEIPT_COLS} FROM receipts INDEXED BY idx_receipts_active_pending WHERE status IN ('pending', 'unknown') AND dismissed_at = 0 ORDER BY created_at ASC LIMIT ?"),
+        &[SqlVal::Int(limit)])
 }
 
 pub struct Target {
@@ -371,13 +416,14 @@ pub fn begin_receipt(
     reply_to: Option<&str>,
     op_id: &str,
     idem: &str,
+    media_kind: &str,
+    media_size: i64,
 ) -> Result<(String, Option<Value>), ProtoError> {
     let mut retry_id: Option<String> = None;
     if !idem.is_empty() {
         if let Some(existing) = by_idem(app, idem) {
             let id = existing.get("receipt_id").and_then(Value::as_str).unwrap_or("").to_string();
-            // 明确失败（send_failed / upload failed）的同幂等键可以重试：复用回执行重新置 pending
-            // 再发一次；已发送或回执不明确的仍按原回执返回，不重复发消息。
+            // 只有明确失败的同幂等键允许重发；已送达或仍待核实的记录一律复用原回执，绝不重复发消息。
             if existing.get("status").and_then(Value::as_str) == Some("failed") && !id.is_empty() {
                 retry_id = Some(id);
             } else {
@@ -388,55 +434,25 @@ pub fn begin_receipt(
     let retrying = retry_id.is_some();
     let receipt_id = retry_id.unwrap_or_else(|| format!("rc-{}", random_hex(10)));
     let now = now_secs();
-    let now_ms_value = now_ms();
+    let now_ms_value = now_ms() as i64;
+    let next_ms = now_ms_value + 1500;
     let actor_json = serde_json::to_string(&grant.actor).unwrap_or_default();
     let chain_json = serde_json::to_string(&grant.actor.call_chain).unwrap_or_default();
     if retrying {
         app.db.execute(
-            "UPDATE receipts SET status='pending', generation=?, channel_id=?, group_id=?, login_id=?, platform=?, self_id=?, actor=?, call_chain=?, message_ids='[]', detail='', text=?, reply_to=?, sent_after_ms=?, reconcile_attempts=0, next_reconcile=0, resolved_at=0, dismissed_at=0, created_at=?, updated_at=? WHERE receipt_id=?",
+            "UPDATE receipts SET status=?, generation=?, channel_id=?, group_id=?, login_id=?, platform=?, self_id=?, actor=?, call_chain=?, message_ids=?, detail=?, text=?, reply_to=?, sent_after_ms=?, reconcile_attempts=?, next_reconcile=?, resolved_at=?, dismissed_at=?, media_kind=?, media_size=?, track_since_ms=?, created_at=?, updated_at=? WHERE receipt_id=?",
             &[
-                SqlVal::Int(worker.generation as i64),
-                SqlVal::Text(target.channel.clone()),
-                SqlVal::Text(target.group_id.clone().unwrap_or_default()),
-                SqlVal::Text(grant.login_id.clone()),
-                SqlVal::Text(grant.platform.clone()),
-                SqlVal::Text(grant.self_id.clone()),
-                SqlVal::Text(actor_json),
-                SqlVal::Text(chain_json),
-                SqlVal::Text(text.to_string()),
-                SqlVal::Text(reply_to.unwrap_or("").to_string()),
-                SqlVal::Int(now_ms_value as i64),
-                SqlVal::Int(now),
-                SqlVal::Int(now),
-                SqlVal::Text(receipt_id.clone()),
+                SqlVal::Text("pending".into()), SqlVal::Int(worker.generation as i64), SqlVal::Text(target.channel.clone()), SqlVal::Text(target.group_id.clone().unwrap_or_default()), SqlVal::Text(grant.login_id.clone()), SqlVal::Text(grant.platform.clone()), SqlVal::Text(grant.self_id.clone()), SqlVal::Text(actor_json), SqlVal::Text(chain_json), SqlVal::Text("[]".into()), SqlVal::Text(String::new()), SqlVal::Text(text.to_string()),
+                SqlVal::Text(reply_to.unwrap_or("").to_string()), SqlVal::Int(now_ms_value as i64), SqlVal::Int(0), SqlVal::Int(next_ms), SqlVal::Int(0), SqlVal::Int(0), SqlVal::Text(media_kind.to_string()), SqlVal::Int(media_size), SqlVal::Int(now_ms_value as i64), SqlVal::Int(now), SqlVal::Int(now), SqlVal::Text(receipt_id.clone())
             ],
         ).map_err(|e| ProtoError::new("db", e))?;
         return Ok((receipt_id, None));
     }
     let changes = app.db.execute(
-        "INSERT OR IGNORE INTO receipts(receipt_id, op_id, idem_key, plugin_id, feature, generation, channel_id, group_id, login_id, platform, self_id, actor, call_chain, status, message_ids, detail, text, reply_to, sent_after_ms, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT OR IGNORE INTO receipts(receipt_id, op_id, idem_key, plugin_id, feature, generation, channel_id, group_id, login_id, platform, self_id, actor, call_chain, status, message_ids, detail, text, reply_to, sent_after_ms, reconcile_attempts, next_reconcile, resolved_at, dismissed_at, media_kind, media_size, track_since_ms, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         &[
-            SqlVal::Text(receipt_id.clone()),
-            SqlVal::Text(op_id.to_string()),
-            SqlVal::Text(idem.to_string()),
-            SqlVal::Text(worker.package_id.clone()),
-            SqlVal::Text(worker.feature.clone()),
-            SqlVal::Int(worker.generation as i64),
-            SqlVal::Text(target.channel.clone()),
-            SqlVal::Text(target.group_id.clone().unwrap_or_default()),
-            SqlVal::Text(grant.login_id.clone()),
-            SqlVal::Text(grant.platform.clone()),
-            SqlVal::Text(grant.self_id.clone()),
-            SqlVal::Text(actor_json),
-            SqlVal::Text(chain_json),
-            SqlVal::Text("pending".into()),
-            SqlVal::Text("[]".into()),
-            SqlVal::Text(String::new()),
-            SqlVal::Text(text.to_string()),
-            SqlVal::Text(reply_to.unwrap_or("").to_string()),
-            SqlVal::Int(now_ms_value as i64),
-            SqlVal::Int(now),
-            SqlVal::Int(now),
+            SqlVal::Text(receipt_id.clone()), SqlVal::Text(op_id.to_string()), SqlVal::Text(idem.to_string()), SqlVal::Text(worker.package_id.clone()), SqlVal::Text(worker.feature.clone()), SqlVal::Int(worker.generation as i64), SqlVal::Text(target.channel.clone()), SqlVal::Text(target.group_id.clone().unwrap_or_default()), SqlVal::Text(grant.login_id.clone()), SqlVal::Text(grant.platform.clone()), SqlVal::Text(grant.self_id.clone()), SqlVal::Text(actor_json), SqlVal::Text(chain_json), SqlVal::Text("pending".into()),
+            SqlVal::Text("[]".into()), SqlVal::Text(String::new()), SqlVal::Text(text.to_string()), SqlVal::Text(reply_to.unwrap_or("").to_string()), SqlVal::Int(now_ms_value as i64), SqlVal::Int(0), SqlVal::Int(next_ms), SqlVal::Int(0), SqlVal::Int(0), SqlVal::Text(media_kind.to_string()), SqlVal::Int(media_size), SqlVal::Int(now_ms_value as i64), SqlVal::Int(now), SqlVal::Int(now)
         ],
     ).map_err(|e| ProtoError::new("db", e))?;
     if changes == 0 && !idem.is_empty() {
@@ -454,7 +470,7 @@ fn mark(app: &App, receipt_id: &str, status: &str, ids: &[String], detail: &str,
     let ids_json = serde_json::to_string(ids).unwrap_or_else(|_| "[]".into());
     if resolved {
         app.db.execute(
-            "UPDATE receipts SET status=?, message_ids=?, detail=?, updated_at=?, resolved_at=? WHERE receipt_id=?",
+            "UPDATE receipts SET status=?, message_ids=?, detail=?, updated_at=?, resolved_at=?, next_reconcile=0 WHERE receipt_id=?",
             &[SqlVal::Text(status.into()), SqlVal::Text(ids_json), SqlVal::Text(detail.to_string()), SqlVal::Int(now), SqlVal::Int(now_ms_value), SqlVal::Text(receipt_id.to_string())],
         ).map_err(|e| ProtoError::new("db", e))?;
     } else {
@@ -466,104 +482,390 @@ fn mark(app: &App, receipt_id: &str, status: &str, ids: &[String], detail: &str,
     Ok(by_id(app, receipt_id))
 }
 
-fn touch_attempt(app: &App, receipt_id: &str, detail: &str) -> Result<Option<Value>, ProtoError> {
-    let now = now_secs();
-    let now_ms_value = now_ms() as i64;
-    let backoff = {
-        let current = by_id(app, receipt_id).and_then(|v| v.get("reconcile_attempts").and_then(Value::as_i64)).unwrap_or(0);
-        let attempts = current + 1;
-        let secs = match attempts {
-            0..=1 => 2,
-            2 => 5,
-            3 => 10,
-            4 => 20,
-            5 => 45,
-            _ => 90,
-        };
-        let giveup = crate::util::env_var("ACUMEN_RECONCILE_GIVEUP_MS").ok().and_then(|v| v.parse::<i64>().ok()).unwrap_or(900_000);
-        let created_ms = by_id(app, receipt_id).and_then(|v| v.get("created_at").and_then(Value::as_i64)).unwrap_or(now) * 1000;
-        if now_ms_value.saturating_sub(created_ms) > giveup && attempts >= 3 {
-            app.db.execute(
-                "UPDATE receipts SET status='failed', detail=?, reconcile_attempts=?, updated_at=?, resolved_at=? WHERE receipt_id=?",
-                &[SqlVal::Text(detail.to_string()), SqlVal::Int(attempts), SqlVal::Int(now), SqlVal::Int(now_ms_value), SqlVal::Text(receipt_id.to_string())],
-            ).map_err(|e| ProtoError::new("db", e))?;
-            let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
-                SqlVal::Int(now), SqlVal::Text("host".into()), SqlVal::Text("receipt.failed".into()),
-                SqlVal::Text(format!("receipt_id={receipt_id} attempts={attempts} detail={detail}")),
-            ]);
-            return Ok(by_id(app, receipt_id));
-        }
-        app.db.execute(
-            "UPDATE receipts SET reconcile_attempts=?, next_reconcile=?, detail=?, updated_at=? WHERE receipt_id=?",
-            &[SqlVal::Int(attempts), SqlVal::Int(now_ms_value + secs * 1000), SqlVal::Text(detail.to_string()), SqlVal::Int(now), SqlVal::Text(receipt_id.to_string())],
-        ).map_err(|e| ProtoError::new("db", e))?;
-        now_ms_value + secs * 1000
-    };
-    let _ = backoff;
-    Ok(by_id(app, receipt_id))
+fn reconcile_locks() -> &'static StdMutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>> {
+    static L: OnceLock<StdMutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+    L.get_or_init(|| StdMutex::new(HashMap::new()))
 }
 
 pub async fn reconcile(app: &Arc<App>, receipt_id: &str) -> Result<Value, String> {
-    let Some(receipt) = by_id(app, receipt_id) else {
+    let Some(existing) = by_id(app, receipt_id) else {
         return Err(format!("receipt {receipt_id} not found"));
     };
-    let status = receipt.get("status").and_then(Value::as_str).unwrap_or("");
-    if status == "sent" || status == "failed" {
-        return Ok(receipt);
+    if existing.get("status").and_then(Value::as_str) == Some("sent") {
+        return Ok(existing);
     }
-    let login_id = receipt.get("login_id").and_then(Value::as_str).unwrap_or("").to_string();
-    let channel_id = receipt.get("channel_id").and_then(Value::as_str).unwrap_or("").to_string();
-    let self_id = receipt.get("self_id").and_then(Value::as_str).unwrap_or("").to_string();
-    let text = receipt.get("text").and_then(Value::as_str).unwrap_or("").to_string();
-    let sent_after = receipt.get("sent_after_ms").and_then(Value::as_i64).unwrap_or(0);
-    let now_ms_value = now_ms() as i64;
-    app.db.execute("UPDATE receipts SET next_reconcile=? WHERE receipt_id=?", &[SqlVal::Int(now_ms_value + 4000), SqlVal::Text(receipt_id.to_string())]).map_err(|e| e.to_string())?;
-    let online = app.satori.connections.read().unwrap().contains_key(&login_id);
-    if !online {
-        let updated = touch_attempt(app, receipt_id, "connection offline; retry later").map_err(|e| e.to_string())?;
-        return Ok(updated.unwrap_or(receipt));
-    }
-    match app.satori.list_messages(&login_id, &channel_id, 50).await {
-        Ok(items) => {
-            for msg in items {
-                if message_matches(&msg, &receipt, &self_id, &text, sent_after) {
-                    let id = msg.get("id").map(id_string).unwrap_or_default();
-                    let updated = mark(app, receipt_id, "sent", &[id], "reconciled", true, 0).map_err(|e| e.to_string())?;
-                    let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
-                        SqlVal::Int(now_secs()),
-                        SqlVal::Text("host".into()),
-                        SqlVal::Text("receipt.reconciled".into()),
-                        SqlVal::Text(format!("receipt_id={receipt_id}")),
-                    ]);
-                    return Ok(updated.unwrap_or(receipt));
-                }
-            }
-            let updated = touch_attempt(app, receipt_id, "not observed yet; reconcile retry").map_err(|e| e.to_string())?;
-            Ok(updated.unwrap_or(receipt))
-        }
-        Err(error) => {
-            let updated = touch_attempt(app, receipt_id, &format!("reconcile failed: {}", error.message)).map_err(|e| e.to_string())?;
-            Ok(updated.unwrap_or(receipt))
-        }
-    }
+    let rows = reconcile_many(app, &[receipt_id.to_string()], true).await?;
+    rows.into_iter().find(|r| r.get("receipt_id").and_then(Value::as_str) == Some(receipt_id))
+        .or_else(|| by_id(app, receipt_id))
+        .ok_or_else(|| format!("receipt {receipt_id} not found"))
 }
 
 pub async fn retry_failed(app: &Arc<App>, receipt_id: &str) -> Result<Value, String> {
-    let Some(receipt) = by_id(app, receipt_id) else { return Err(format!("receipt {receipt_id} not found")); };
-    let status = receipt.get("status").and_then(Value::as_str).unwrap_or("");
-    if status != "failed" {
-        return reconcile(app, receipt_id).await;
-    }
-    let now = now_secs();
-    app.db.execute(
-        "UPDATE receipts SET status='unknown', reconcile_attempts=0, next_reconcile=?, resolved_at=0, dismissed_at=0, detail='manual retry requested', updated_at=? WHERE receipt_id=? AND status='failed'",
-        &[SqlVal::Int(now_ms() as i64 + 10), SqlVal::Int(now), SqlVal::Text(receipt_id.to_string())],
-    ).map_err(|e| e.to_string())?;
-    let _ = app.db.execute("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &[
-        SqlVal::Int(now), SqlVal::Text("console".into()), SqlVal::Text("receipt.retry_requested".into()),
-        SqlVal::Text(format!("receipt_id={receipt_id}")),
-    ]);
+    // 与手动核对一致：只查询、绝不重发；找不到保持原状态，不再把 failed 来回改成 unknown 造成闪烁与假失败循环。
     reconcile(app, receipt_id).await
+}
+
+struct Patch {
+    receipt_id: String,
+    status: String,
+    ids_json: String,
+    detail: String,
+    attempts: i64,
+    next_reconcile: i64,
+    resolved_at: i64,
+    dismissed_at: i64,
+}
+
+fn apply_patch_to_json(v: &mut Value, p: &Patch) {
+    v["status"] = json!(p.status);
+    v["message_ids"] = serde_json::from_str::<Value>(&p.ids_json).unwrap_or_else(|_| json!([]));
+    v["detail"] = json!(p.detail);
+    v["reconcile_attempts"] = json!(p.attempts);
+    v["next_reconcile"] = json!(p.next_reconcile);
+    v["resolved_at"] = json!(p.resolved_at);
+    v["dismissed_at"] = json!(p.dismissed_at);
+}
+
+pub async fn reconcile_many(app: &Arc<App>, ids: &[String], manual: bool) -> Result<Vec<Value>, String> {
+    let mut sorted_ids: Vec<String> = ids.iter().filter(|s| !s.is_empty()).cloned().collect();
+    sorted_ids.sort();
+    sorted_ids.dedup();
+    if sorted_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // 每条回执单飞锁（按 ID 排序获取避免死锁），防止后台 tick、发送内联核对与手动点击并发打爆平台接口。
+    let mut lock_arcs = Vec::with_capacity(sorted_ids.len());
+    {
+        let mut map = reconcile_locks().lock().unwrap_or_else(|e| e.into_inner());
+        map.retain(|_, w| w.strong_count() > 0);
+        for id in &sorted_ids {
+            let arc = map.get(id).and_then(Weak::upgrade).unwrap_or_else(|| {
+                let a = Arc::new(tokio::sync::Mutex::new(()));
+                map.insert(id.clone(), Arc::downgrade(&a));
+                a
+            });
+            lock_arcs.push(arc);
+        }
+    }
+    let mut guards = Vec::with_capacity(lock_arcs.len());
+    for l in &lock_arcs {
+        guards.push(l.lock().await);
+    }
+
+    let result = reconcile_many_locked(app, &sorted_ids, manual).await;
+    drop(guards);
+    result
+}
+
+async fn reconcile_many_locked(app: &Arc<App>, sorted_ids: &[String], manual: bool) -> Result<Vec<Value>, String> {
+    let placeholders = sorted_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let params: Vec<SqlVal> = sorted_ids.iter().map(|s| SqlVal::Text(s.clone())).collect();
+    let raw = app.db.query(
+        &format!("SELECT {RECEIPT_COLS} FROM receipts WHERE receipt_id IN ({placeholders})"),
+        &params,
+    ).map_err(|e| e.to_string())?;
+    let mut all_by_id: HashMap<String, Value> = HashMap::with_capacity(raw.len());
+    for row in &raw {
+        if let Some(v) = row_to_json(row) {
+            if let Some(id) = v.get("receipt_id").and_then(Value::as_str) {
+                all_by_id.insert(id.to_string(), v);
+            }
+        }
+    }
+
+    let mut targets: Vec<Value> = Vec::new();
+    for id in sorted_ids {
+        let Some(v) = all_by_id.get(id) else { continue };
+        let status = v.get("status").and_then(Value::as_str).unwrap_or("");
+        let dismissed = v.get("dismissed_at").and_then(Value::as_i64).unwrap_or(0) > 0;
+        if status == "sent" {
+            continue;
+        }
+        if !manual && (dismissed || !matches!(status, "pending" | "unknown")) {
+            continue;
+        }
+        targets.push(v.clone());
+    }
+
+    let mut resolved: HashMap<String, String> = HashMap::new();
+
+    // 1) 已有 message_id 线索（如 satori-qq 超时错误里带出的内核 msgId）：优先 O(1) message.get 精确点查。
+    let mut hint_tasks: Vec<(String, String, String, String)> = Vec::new();
+    for t in &targets {
+        let rid = t.get("receipt_id").and_then(Value::as_str).unwrap_or("").to_string();
+        let lid = t.get("login_id").and_then(Value::as_str).unwrap_or("").to_string();
+        let cid = t.get("channel_id").and_then(Value::as_str).unwrap_or("").to_string();
+        if lid.is_empty() || cid.is_empty() { continue; }
+        if let Some(ids) = t.get("message_ids").and_then(Value::as_array) {
+            for mid in ids.iter().filter_map(Value::as_str).filter(|s| !s.is_empty()).take(4) {
+                hint_tasks.push((rid.clone(), lid.clone(), cid.clone(), mid.to_string()));
+            }
+        }
+    }
+    if !hint_tasks.is_empty() {
+        let hint_results = futures_util::stream::iter(hint_tasks.into_iter().map(|(rid, lid, cid, mid)| {
+            let app = app.clone();
+            async move {
+                let found = app.satori.get_message(&lid, &cid, &mid).await.ok().flatten();
+                (rid, mid, found)
+            }
+        }))
+        .buffer_unordered(6)
+        .collect::<Vec<_>>()
+        .await;
+        for (rid, _mid, found) in hint_results {
+            if resolved.contains_key(&rid) { continue; }
+            let Some(msg) = found else { continue };
+            let Some(cand) = Candidate::from_value(&msg) else { continue };
+            let Some(t) = targets.iter().find(|t| t.get("receipt_id").and_then(Value::as_str) == Some(rid.as_str())) else { continue };
+            if candidate_matches(&cand, t, true) {
+                resolved.insert(rid, cand.id);
+            }
+        }
+    }
+
+    // 2) 其余按 (login_id, channel_id) 分组：每个群/私聊只拉一次窗口（必要时翻页），不再 N 条回执打 N 次 HTTP。
+    let mut groups: BTreeMap<(String, String), Vec<Value>> = BTreeMap::new();
+    for t in &targets {
+        let rid = t.get("receipt_id").and_then(Value::as_str).unwrap_or("");
+        if resolved.contains_key(rid) { continue; }
+        let lid = t.get("login_id").and_then(Value::as_str).unwrap_or("").to_string();
+        let cid = t.get("channel_id").and_then(Value::as_str).unwrap_or("").to_string();
+        groups.entry((lid, cid)).or_default().push(t.clone());
+    }
+
+    let group_results = futures_util::stream::iter(groups.into_iter().map(|((lid, cid), mut rows)| {
+        let app = app.clone();
+        async move {
+            rows.sort_by_key(|r| (
+                r.get("sent_after_ms").and_then(Value::as_i64).unwrap_or(0),
+                r.get("created_at").and_then(Value::as_i64).unwrap_or(0),
+            ));
+            let (items, online, fetch_err) = fetch_channel_window(&app, &lid, &cid, &rows).await;
+            (lid, cid, rows, items, online, fetch_err)
+        }
+    }))
+    .buffer_unordered(6)
+    .collect::<Vec<_>>()
+    .await;
+
+    let mut group_meta: HashMap<(String, String), (bool, Option<String>)> = HashMap::new();
+    let mut group_candidates: Vec<(String, String, Vec<Value>, Vec<Candidate>, bool, Option<String>)> = Vec::new();
+    for (lid, cid, rows, items, online, fetch_err) in group_results {
+        let mut cands: Vec<Candidate> = items.iter().filter_map(Candidate::from_value).collect();
+        cands.sort_by(|a, b| (a.ts_ms, &a.id).cmp(&(b.ts_ms, &b.id)));
+        group_meta.insert((lid.clone(), cid.clone()), (online, fetch_err.clone()));
+        group_candidates.push((lid, cid, rows, cands, online, fetch_err));
+    }
+    group_candidates.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+
+    // 已确认归属其它已送达回执的消息不可重复认领。
+    let mut claimed: HashSet<String> = HashSet::new();
+    if let Ok(rows) = app.db.query(
+        "SELECT message_ids FROM receipts WHERE status = 'sent' AND updated_at >= ? LIMIT 4000",
+        &[SqlVal::Int(now_secs() - 86400)],
+    ) {
+        for r in rows {
+            if let Ok(arr) = serde_json::from_str::<Vec<String>>(r.first().map(SqlVal::as_str).unwrap_or("[]")) {
+                for id in arr { if !id.is_empty() { claimed.insert(id); } }
+            }
+        }
+    }
+    for mid in resolved.values() { claimed.insert(mid.clone()); }
+
+    for (_lid, _cid, rows, cands, online, _fetch_err) in &group_candidates {
+        if !online { continue; }
+        let mut used = vec![false; cands.len()];
+        for receipt in rows {
+            let rid = receipt.get("receipt_id").and_then(Value::as_str).unwrap_or("");
+            if resolved.contains_key(rid) { continue; }
+            let own_ids: HashSet<&str> = receipt.get("message_ids").and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let found = cands.iter().enumerate().position(|(i, c)| {
+                !used[i] && (!claimed.contains(&c.id) || own_ids.contains(c.id.as_str())) && candidate_matches(c, receipt, false)
+            });
+            if let Some(idx) = found {
+                used[idx] = true;
+                claimed.insert(cands[idx].id.clone());
+                resolved.insert(rid.to_string(), cands[idx].id.clone());
+            }
+        }
+    }
+
+    let now = now_secs();
+    let now_ms_value = now_ms() as i64;
+    let giveup = crate::util::env_var("ACUMEN_RECONCILE_GIVEUP_MS").ok().and_then(|v| v.parse::<i64>().ok()).unwrap_or(180_000);
+    let mut patches: Vec<Patch> = Vec::new();
+    let mut audits: Vec<Vec<SqlVal>> = Vec::new();
+
+    for t in &targets {
+        let rid = t.get("receipt_id").and_then(Value::as_str).unwrap_or("").to_string();
+        if rid.is_empty() { continue; }
+        let status = t.get("status").and_then(Value::as_str).unwrap_or("unknown").to_string();
+        let dismissed = t.get("dismissed_at").and_then(Value::as_i64).unwrap_or(0);
+        let prev_attempts = t.get("reconcile_attempts").and_then(Value::as_i64).unwrap_or(0);
+        if let Some(mid) = resolved.get(&rid) {
+            let ids_json = serde_json::to_string(&vec![mid.clone()]).unwrap_or_else(|_| "[]".into());
+            patches.push(Patch {
+                receipt_id: rid.clone(), status: "sent".into(), ids_json, detail: "reconciled".into(),
+                attempts: prev_attempts, next_reconcile: 0, resolved_at: now_ms_value, dismissed_at: 0,
+            });
+            audits.push(vec![
+                SqlVal::Int(now), SqlVal::Text("host".into()), SqlVal::Text("receipt.reconciled".into()),
+                SqlVal::Text(format!("receipt_id={rid}")),
+            ]);
+            continue;
+        }
+
+        let lid = t.get("login_id").and_then(Value::as_str).unwrap_or("");
+        let cid = t.get("channel_id").and_then(Value::as_str).unwrap_or("");
+        let touch_detail = match group_meta.get(&(lid.to_string(), cid.to_string())) {
+            Some((false, _)) => "connection offline; retry later".to_string(),
+            Some((true, Some(err))) => err.clone(),
+            _ => "not observed yet; reconcile retry".to_string(),
+        };
+        let attempts = prev_attempts + 1;
+
+        if manual && (status == "failed" || status == "unverified") {
+            // 手动核对未找到：保持原终态与忽略标记，绝不制造状态抖动或红角标。
+            patches.push(Patch {
+                receipt_id: rid, status: status.clone(), ids_json: "[]".into(),
+                detail: t.get("detail").and_then(Value::as_str).unwrap_or("").to_string(),
+                attempts, next_reconcile: 0,
+                resolved_at: t.get("resolved_at").and_then(Value::as_i64).unwrap_or(0),
+                dismissed_at: dismissed,
+            });
+            continue;
+        }
+
+        let track_since = t.get("track_since_ms").and_then(Value::as_i64).unwrap_or(0);
+        let sent_after = t.get("sent_after_ms").and_then(Value::as_i64).unwrap_or(0);
+        let created_ms = t.get("created_at").and_then(Value::as_i64).unwrap_or(now) * 1000;
+        let base_ms = if track_since > 0 { track_since } else if sent_after > 0 { sent_after } else { created_ms };
+
+        if giveup == 0 {
+            // 显式测试开关（ACUMEN_RECONCILE_GIVEUP_MS=0）：保留旧版立即判失败契约，默认生产不启用。
+            patches.push(Patch {
+                receipt_id: rid.clone(), status: "failed".into(), ids_json: "[]".into(), detail: touch_detail.clone(),
+                attempts, next_reconcile: 0, resolved_at: now_ms_value, dismissed_at: dismissed,
+            });
+            audits.push(vec![
+                SqlVal::Int(now), SqlVal::Text("host".into()), SqlVal::Text("receipt.failed".into()),
+                SqlVal::Text(format!("receipt_id={rid} attempts={attempts} detail={touch_detail}")),
+            ]);
+        } else if now_ms_value.saturating_sub(base_ms) > giveup && attempts >= 3 {
+            // 默认超期：进入安静的 unverified 终态，绝不把「不确定」伪装成「发送失败」，也永不计入红提示。
+            patches.push(Patch {
+                receipt_id: rid.clone(), status: "unverified".into(), ids_json: "[]".into(),
+                detail: format!("reconcile unconfirmed; auto check stopped after {attempts} attempts"),
+                attempts, next_reconcile: 0, resolved_at: now_ms_value, dismissed_at: dismissed,
+            });
+            audits.push(vec![
+                SqlVal::Int(now), SqlVal::Text("host".into()), SqlVal::Text("receipt.unverified".into()),
+                SqlVal::Text(format!("receipt_id={rid} attempts={attempts}")),
+            ]);
+        } else {
+            let backoff_secs: i64 = match attempts {
+                i64::MIN..=1 => 2,
+                2 => 4,
+                3 => 8,
+                4 => 15,
+                5 => 30,
+                _ => 60,
+            };
+            patches.push(Patch {
+                receipt_id: rid, status: "unknown".into(), ids_json: "[]".into(), detail: touch_detail,
+                attempts, next_reconcile: now_ms_value + backoff_secs * 1000, resolved_at: 0, dismissed_at: dismissed,
+            });
+        }
+    }
+
+    if !patches.is_empty() || !audits.is_empty() {
+        app.db.exec("BEGIN IMMEDIATE").map_err(|e| e.to_string())?;
+        let write_res = (|| -> Result<(), String> {
+            if !patches.is_empty() {
+                let rows: Vec<Vec<SqlVal>> = patches.iter().map(|p| vec![
+                    SqlVal::Text(p.status.clone()), SqlVal::Text(p.ids_json.clone()), SqlVal::Text(p.detail.clone()),
+                    SqlVal::Int(p.attempts), SqlVal::Int(p.next_reconcile), SqlVal::Int(p.resolved_at),
+                    SqlVal::Int(p.dismissed_at), SqlVal::Int(now), SqlVal::Text(p.receipt_id.clone()),
+                ]).collect();
+                app.db.execute_batch(
+                    "UPDATE receipts SET status=?, message_ids=?, detail=?, reconcile_attempts=?, next_reconcile=?, resolved_at=?, dismissed_at=?, updated_at=? WHERE receipt_id=?",
+                    &rows,
+                )?;
+            }
+            if !audits.is_empty() {
+                app.db.execute_batch("INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)", &audits)?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = write_res {
+            let _ = app.db.exec("ROLLBACK");
+            return Err(e);
+        }
+        app.db.exec("COMMIT").map_err(|e| e.to_string())?;
+        for p in &patches {
+            if let Some(v) = all_by_id.get_mut(&p.receipt_id) {
+                apply_patch_to_json(v, p);
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    let mut seen_out = HashSet::new();
+    for id in sorted_ids {
+        if seen_out.insert(id) {
+            if let Some(v) = all_by_id.get(id) { out.push(v.clone()); }
+        }
+    }
+    Ok(out)
+}
+
+async fn fetch_channel_window(app: &Arc<App>, login_id: &str, channel_id: &str, rows: &[Value]) -> (Vec<Value>, bool, Option<String>) {
+    if channel_id.trim().is_empty() {
+        return (Vec::new(), true, Some("reconcile failed: empty channel_id".into()));
+    }
+    let online = app.satori.connections.read().unwrap().contains_key(login_id);
+    if !online {
+        return (Vec::new(), false, None);
+    }
+    let oldest_ms = rows.iter().map(|r| {
+        let s = r.get("sent_after_ms").and_then(Value::as_i64).unwrap_or(0);
+        if s > 0 { s } else { r.get("created_at").and_then(Value::as_i64).unwrap_or(0) * 1000 }
+    }).min().unwrap_or(0);
+    let max_pages = crate::util::env_var("ACUMEN_RECONCILE_MAX_PAGES").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(3).clamp(1, 10);
+    let mut items: Vec<Value> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut cursor: Option<String> = None;
+    for _page in 0..max_pages {
+        match app.satori.list_messages_page(login_id, channel_id, 100, cursor.as_deref(), 10).await {
+            Ok((page_items, next)) => {
+                let page_len = page_items.len();
+                if page_len == 0 { break; }
+                let mut min_ts = i64::MAX;
+                let before_len = items.len();
+                for m in page_items {
+                    let ts = value_ts_ms(&m);
+                    if ts > 0 { min_ts = min_ts.min(ts); }
+                    let mid = m.get("id").map(id_string).unwrap_or_default();
+                    if mid.is_empty() || seen.insert(mid) { items.push(m); }
+                }
+                if items.len() == before_len || page_len < 100 { break; }
+                let cur = next.unwrap_or_default();
+                if cur.is_empty() || cursor.as_deref() == Some(cur.as_str()) { break; }
+                cursor = Some(cur);
+                if oldest_ms > 0 && min_ts != i64::MAX && min_ts <= oldest_ms - 5000 { break; }
+            }
+            Err(e) => {
+                if items.is_empty() {
+                    return (Vec::new(), true, Some(format!("reconcile failed: {}", e.message)));
+                }
+                break;
+            }
+        }
+    }
+    (items, true, None)
 }
 
 fn id_string(value: &Value) -> String {
@@ -574,29 +876,171 @@ fn id_string(value: &Value) -> String {
     }
 }
 
+/// 单遍 XML 实体解码（&amp; 不会二次解码成标签，&quot; 正确还原为双引号）。
+fn xml_unescape(input: &str) -> String {
+    if !input.contains('&') { return input.to_string(); }
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut last = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'&' {
+            let tail = &bytes[i..];
+            let entity: Option<(&[u8], char)> = if tail.starts_with(b"&amp;") { Some((b"&amp;", '&')) }
+                else if tail.starts_with(b"&lt;") { Some((b"&lt;", '<')) }
+                else if tail.starts_with(b"&gt;") { Some((b"&gt;", '>')) }
+                else if tail.starts_with(b"&quot;") { Some((b"&quot;", '"')) }
+                else if tail.starts_with(b"&#39;") { Some((b"&#39;", '\'')) }
+                else if tail.starts_with(b"&apos;") { Some((b"&apos;", '\'')) }
+                else { None };
+            if let Some((pat, ch)) = entity {
+                out.push_str(&input[last..i]);
+                out.push(ch);
+                i += pat.len();
+                last = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&input[last..]);
+    out
+}
+
 fn strip_xml(content: &str) -> String {
-    let mut out = String::new();
-    let mut in_tag = false;
-    for ch in content.chars() {
-        if ch == '<' {
-            in_tag = true;
-        } else if ch == '>' {
-            in_tag = false;
-        } else if !in_tag {
-            out.push(ch);
+    let bytes = content.as_bytes();
+    let mut out = String::with_capacity(content.len());
+    let mut last = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            if let Some(end) = content[i..].find('>') {
+                out.push_str(&content[last..i]);
+                i += end + 1;
+                last = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&content[last..]);
+    xml_unescape(&out)
+}
+
+fn value_ts_ms(msg: &Value) -> i64 {
+    for key in ["timestamp", "created_at", "time"] {
+        if let Some(v) = msg.get(key) {
+            let n = v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
+            if n > 0 {
+                return if n > 1_000_000_000_000 { n } else { n * 1000 };
+            }
         }
     }
-    out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
+    0
+}
+
+#[derive(Debug, Clone)]
+struct MediaEl {
+    kind: String,
+    file_size: i64,
+    name: String,
+}
+
+#[derive(Debug, Clone)]
+struct Candidate {
+    id: String,
+    ts_ms: i64,
+    channel_id: String,
+    channel_type: Option<i64>,
+    sender: String,
+    raw_trim: String,
+    plain: String,
+    media: Vec<MediaEl>,
+}
+
+fn parse_media_elements(content: &str) -> Vec<MediaEl> {
+    let bytes = content.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'<' { i += 1; continue; }
+        let Some(rel_end) = content[i..].find('>') else { break };
+        let inner = content[i + 1..i + rel_end].trim();
+        i += rel_end + 1;
+        if inner.starts_with('/') || inner.starts_with('!') || inner.starts_with('?') { continue; }
+        let name_end = inner.bytes().position(|b| !(b.is_ascii_alphanumeric())).unwrap_or(inner.len());
+        let tag = &inner[..name_end];
+        let kind = match tag {
+            "video" => "video",
+            "img" | "image" => "img",
+            "file" => "file",
+            "audio" | "record" => "audio",
+            _ => continue,
+        };
+        let mut file_size = 0i64;
+        let mut name = String::new();
+        let rest = &inner[name_end..];
+        let rb = rest.as_bytes();
+        let mut j = 0usize;
+        while j < rb.len() {
+            while j < rb.len() && (rb[j].is_ascii_whitespace() || rb[j] == b'/') { j += 1; }
+            let ks = j;
+            while j < rb.len() && (rb[j].is_ascii_alphanumeric() || rb[j] == b'-' || rb[j] == b'_') { j += 1; }
+            if j == ks { j += 1; continue; }
+            let key = &rest[ks..j];
+            while j < rb.len() && rb[j].is_ascii_whitespace() { j += 1; }
+            if j >= rb.len() || rb[j] != b'=' { continue; }
+            j += 1;
+            while j < rb.len() && rb[j].is_ascii_whitespace() { j += 1; }
+            if j >= rb.len() || (rb[j] != b'"' && rb[j] != b'\'') { continue; }
+            let quote = rb[j];
+            j += 1;
+            let vs = j;
+            while j < rb.len() && rb[j] != quote { j += 1; }
+            if j > rb.len() { break; }
+            let val = xml_unescape(&rest[vs..j]);
+            if j < rb.len() { j += 1; }
+            match key {
+                "file-size" | "file_size" => { file_size = val.parse::<i64>().unwrap_or(0); }
+                "name" => { name = val; }
+                _ => {}
+            }
+        }
+        out.push(MediaEl { kind: kind.to_string(), file_size, name });
+    }
+    out
+}
+
+impl Candidate {
+    fn from_value(msg: &Value) -> Option<Self> {
+        if msg.get("local_only").and_then(Value::as_bool) == Some(true) { return None; }
+        let id = msg.get("id").map(id_string).unwrap_or_default();
+        if id.is_empty() { return None; }
+        let content = msg.get("content").and_then(Value::as_str).unwrap_or("");
+        let sender = [
+            msg.pointer("/user/id").map(id_string),
+            msg.get("self_id").map(id_string),
+            msg.get("user_id").map(id_string),
+        ].into_iter().flatten().find(|s| !s.is_empty()).unwrap_or_default();
+        let channel_type = msg.pointer("/channel/type")
+            .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
+        Some(Self {
+            id,
+            ts_ms: value_ts_ms(msg),
+            channel_id: msg_channel_id(msg),
+            channel_type,
+            sender,
+            raw_trim: content.trim().to_string(),
+            plain: strip_xml(content).trim().to_string(),
+            media: parse_media_elements(content),
+        })
+    }
 }
 
 fn msg_channel_id(msg: &Value) -> String {
     msg.pointer("/channel/id").map(id_string).filter(|s| !s.is_empty())
         .or_else(|| msg.get("channel_id").map(id_string).filter(|s| !s.is_empty()))
         .unwrap_or_default()
-}
-
-fn msg_channel_type(msg: &Value) -> Option<i64> {
-    msg.pointer("/channel/type").and_then(Value::as_i64)
 }
 
 fn same_wire_channel(a: &str, b: &str, is_group: bool) -> bool {
@@ -609,92 +1053,110 @@ fn same_wire_channel(a: &str, b: &str, is_group: bool) -> bool {
     }
 }
 
-fn message_matches(msg: &Value, receipt: &Value, self_id: &str, text: &str, sent_after_ms: i64) -> bool {
-    let id = msg.get("id").map(id_string).unwrap_or_default();
-    if id.is_empty() {
-        return false;
-    }
-    let channel_id = receipt.get("channel_id").and_then(Value::as_str).unwrap_or("");
-    let group_id = receipt.get("group_id").and_then(Value::as_str).unwrap_or("");
-    let is_group = !group_id.is_empty() || (channel_id.ends_with("@chatroom") && !channel_id.starts_with("private:"));
-
-    // 1) 落点校验：channel.type 与 channel.id 必须和回执目标一致（严禁私聊对账匹配到群 type=0）
-    if let Some(ct) = msg_channel_type(msg) {
-        let want_type = if is_group { 0 } else { 1 };
-        if ct != want_type {
-            return false;
-        }
-    }
-    let mc = msg_channel_id(msg);
-    if !mc.is_empty() && !same_wire_channel(&mc, channel_id, is_group) {
-        return false;
-    }
-
-    // 2) 发送者必须是机器人自己（self_id 已知时拒绝匿名或他人消息）
-    let sender = [
-        msg.pointer("/user/id").map(id_string),
-        msg.get("self_id").map(id_string),
-        msg.get("user_id").map(id_string),
-    ].into_iter().flatten().find(|s| !s.is_empty()).unwrap_or_default();
-    if !self_id.is_empty() && sender != self_id {
-        return false;
-    }
-
-    // 3) 时间必须存在且不早于发送起点（QQ/微信返回 created_at 毫秒，部分实现返回 timestamp）
-    let ts = msg.get("timestamp").and_then(Value::as_i64)
-        .or_else(|| msg.get("created_at").and_then(Value::as_i64))
-        .or_else(|| msg.get("time").and_then(Value::as_i64))
-        .unwrap_or(0);
-    if ts <= 0 {
-        return false;
-    }
-    let ts_ms = if ts > 1_000_000_000_000 { ts } else { ts * 1000 };
-    if sent_after_ms > 0 && ts_ms + 5000 < sent_after_ms {
-        return false;
-    }
-
-    // 4) 文本精确匹配（不做宽泛子串包含，避免撞上相似或拼接文本）
-    let content = msg.get("content").and_then(Value::as_str).unwrap_or("");
-    if let Some(name) = text.strip_prefix("__file__:") {
-        if (content.contains("<file") || content.contains("<img") || content.contains("<video") || content.contains("<audio"))
-            && (name.is_empty() || content.contains(name)) {
-            return true;
-        }
-        return false;
-    }
-    let plain = strip_xml(content);
-    let trimmed_text = text.trim();
-    !trimmed_text.is_empty() && (content.trim() == text || content.trim() == trimmed_text || plain.trim() == trimmed_text)
+fn media_kind_compatible(want: &str, actual: &str) -> bool {
+    want == actual || (want == "video" && actual == "file") || (want == "file" && actual == "video")
 }
 
+fn expected_media_kind(receipt: &Value, text: &str) -> String {
+    let mk = receipt.get("media_kind").and_then(Value::as_str).unwrap_or("").trim();
+    if !mk.is_empty() { return mk.to_string(); }
+    if !text.starts_with("__file__:") { return String::new(); }
+    let lower = text.to_ascii_lowercase();
+    if lower.ends_with(".mp4") || lower.ends_with(".mov") || lower.ends_with(".webm") || lower.ends_with(".mkv") { "video".into() }
+    else if lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".webp") || lower.ends_with(".gif") { "img".into() }
+    else if lower.ends_with(".mp3") || lower.ends_with(".wav") || lower.ends_with(".m4a") || lower.ends_with(".ogg") || lower.ends_with(".flac") { "audio".into() }
+    else { "file".into() }
+}
+
+fn candidate_matches(c: &Candidate, receipt: &Value, hint_trusted: bool) -> bool {
+    let channel_id = receipt.get("channel_id").and_then(Value::as_str).unwrap_or("");
+    let group_id = receipt.get("group_id").and_then(Value::as_str).unwrap_or("");
+    let self_id = receipt.get("self_id").and_then(Value::as_str).unwrap_or("");
+    let text = receipt.get("text").and_then(Value::as_str).unwrap_or("");
+    let sent_after_ms = receipt.get("sent_after_ms").and_then(Value::as_i64).unwrap_or(0);
+    let is_group = !group_id.is_empty() || (channel_id.ends_with("@chatroom") && !channel_id.starts_with("private:"));
+
+    // 1) 落点严格校验：channel.type 与 channel.id 必须与目标会话一致。
+    if let Some(ct) = c.channel_type {
+        let want_type = if is_group { 0 } else { 1 };
+        if ct != want_type { return false; }
+    }
+    if !same_wire_channel(&c.channel_id, channel_id, is_group) { return false; }
+
+    // 2) 发送者必须是机器人自己。
+    if !self_id.is_empty() && c.sender != self_id { return false; }
+
+    // 3) 时间戳必须存在且不早于发送起点（容许 5s 时钟/秒截断误差）。
+    if c.ts_ms <= 0 { return false; }
+    if sent_after_ms > 0 && c.ts_ms + 5000 < sent_after_ms { return false; }
+
+    // 4) 内容/媒体精确匹配。
+    let expected_kind = expected_media_kind(receipt, text);
+    if text.starts_with("__file__:") || !expected_kind.is_empty() {
+        if c.media.is_empty() { return false; }
+        let expected_size = receipt.get("media_size").and_then(Value::as_i64).unwrap_or(0);
+        let expected_name = text.strip_prefix("__file__:").unwrap_or("").trim();
+        return c.media.iter().any(|el| {
+            if !media_kind_compatible(&expected_kind, &el.kind) { return false; }
+            if expected_size > 0 && el.file_size > 0 {
+                return el.file_size == expected_size;
+            }
+            if !el.name.is_empty() && !expected_name.is_empty() {
+                return el.name == expected_name;
+            }
+            if !expected_name.is_empty() && c.raw_trim.contains(expected_name) {
+                return true;
+            }
+            hint_trusted
+        });
+    }
+    let trimmed_text = text.trim();
+    !trimmed_text.is_empty() && (c.raw_trim == text || c.raw_trim == trimmed_text || c.plain == trimmed_text)
+}
+
+/// 从平台返回的错误文本里提取 message_id 线索（satori-qq 超时时会写 message_id=<内核 msgId>）。
+pub fn extract_message_id_hints(message: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let bytes = message.as_bytes();
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        let Some(rel) = message[pos..].find("message_id") else { break };
+        let mut j = pos + rel + "message_id".len();
+        while j < bytes.len() && (bytes[j].is_ascii_whitespace() || matches!(bytes[j], b':' | b'=' | b'"' | b'\'')) { j += 1; }
+        let start = j;
+        while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'-' || bytes[j] == b'_') { j += 1; }
+        if j > start {
+            let token = &message[start..j];
+            if token.len() >= 2 && !token.starts_with("message") && !out.iter().any(|s| s == token) {
+                out.push(token.to_string());
+                if out.len() >= 4 { break; }
+            }
+        }
+        pos = j.max(pos + rel + 10);
+    }
+    out
+}
 
 pub async fn reconcile_loop(app: Arc<App>) {
+    // 启动后先给发送链路 1s 稳定窗口；interval Skip 保证慢批次不堆积、不并发重入。
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let mut ticker = tokio::time::interval(Duration::from_secs(1));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        ticker.tick().await;
         if app.shutdown.load(Ordering::Relaxed) {
             break;
         }
         let now_ms_value = now_ms() as i64;
-        let _ = app.db.execute(
-            "UPDATE receipts SET status='unknown', next_reconcile=? WHERE status='pending' AND created_at * 1000 < ?",
-            &[SqlVal::Int(now_ms_value), SqlVal::Int(now_ms_value - 30_000)],
-        );
-        let rows = app.db.query(
-            &format!("SELECT {RECEIPT_COLS} FROM receipts WHERE status IN ('unknown', 'pending') AND next_reconcile BETWEEN 1 AND ? ORDER BY next_reconcile ASC LIMIT 8"),
+        let due = app.db.query(
+            "SELECT receipt_id FROM receipts INDEXED BY idx_receipts_due_reconcile WHERE status IN ('pending', 'unknown') AND dismissed_at = 0 AND next_reconcile <= ? ORDER BY next_reconcile ASC LIMIT 32",
             &[SqlVal::Int(now_ms_value)],
         ).unwrap_or_default();
-        for row in rows {
-            if let Some(receipt) = row_to_json(&row) {
-                if let Some(id) = receipt.get("receipt_id").and_then(Value::as_str) {
-                    let app2 = app.clone();
-                    let id = id.to_string();
-                    tokio::spawn(async move {
-                        if let Err(error) = reconcile(&app2, &id).await {
-                            app2.log_line(&format!("receipt reconcile {id} failed: {error}"));
-                        }
-                    });
-                }
-            }
+        if due.is_empty() { continue; }
+        let ids: Vec<String> = due.iter().map(|r| r.first().map(SqlVal::as_str).unwrap_or("").to_string()).filter(|s| !s.is_empty()).collect();
+        if ids.is_empty() { continue; }
+        if let Err(error) = reconcile_many(&app, &ids, false).await {
+            app.log_line(&format!("receipt reconcile batch failed: {error}"));
         }
     }
 }
@@ -746,7 +1208,7 @@ pub async fn send_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -
     let reply_to = params.get("reply_to").and_then(Value::as_str).map(str::to_string);
     let op_id = params.get("op_id").and_then(Value::as_str).unwrap_or("").to_string();
     let idem = idem_key(worker, &grant, &target, &op_id);
-    let (receipt_id_tmp, existing) = begin_receipt(app, worker, &grant, &target, &text, reply_to.as_deref(), &op_id, &idem)?;
+    let (receipt_id_tmp, existing) = begin_receipt(app, worker, &grant, &target, &text, reply_to.as_deref(), &op_id, &idem, "", 0)?;
     if let Some(existing) = existing {
         let status = existing.get("status").and_then(Value::as_str).unwrap_or("");
         if status == "unknown" || status == "pending" {
@@ -759,7 +1221,7 @@ pub async fn send_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -
     }
     let receipt_id = receipt_id_tmp;
     let send_started = now_ms() as i64;
-    app.db.execute("UPDATE receipts SET sent_after_ms=? WHERE receipt_id=?", &[SqlVal::Int(send_started), SqlVal::Text(receipt_id.clone())]).map_err(|e| ProtoError::new("db", e))?;
+    app.db.execute("UPDATE receipts SET sent_after_ms=?, track_since_ms=? WHERE receipt_id=?", &[SqlVal::Int(send_started), SqlVal::Int(send_started), SqlVal::Text(receipt_id.clone())]).map_err(|e| ProtoError::new("db", e))?;
     let send_result = if content.is_some() {
         app.satori.send_content(&grant.login_id, &target.channel, target.group_id.as_deref(), target.user_id.as_deref(), &text, reply_to.as_deref()).await
     } else {
@@ -778,7 +1240,8 @@ pub async fn send_message(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -
         Err(error) => {
             if error.ambiguous && !strict_http_failed(&params, &error.message) {
                 let next = now_ms() as i64 + 1200;
-                let _ = mark(app, &receipt_id, "unknown", &[], &error.message, false, next);
+                let hint_ids = extract_message_id_hints(&error.message);
+                let _ = mark(app, &receipt_id, "unknown", &hint_ids, &error.message, false, next);
                 Err(ProtoError::new("send_unknown", format!("{} (receipt {receipt_id})", error.message)))
             } else {
                 let _ = mark(app, &receipt_id, "failed", &[], &error.message, true, 0);
@@ -876,7 +1339,9 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
     let as_video = params.get("video").and_then(Value::as_bool).unwrap_or(false);
     let as_audio = params.get("audio").and_then(Value::as_bool).unwrap_or(false);
     let marker = format!("__file__:{name}");
-    let (receipt_id_tmp, existing) = begin_receipt(app, worker, &grant, &target, &marker, reply_to.as_deref(), &op_id, &idem)?;
+    let media_kind = if as_video { "video" } else if as_image { "img" } else if as_audio { "audio" } else { "file" };
+    let file_size = bytes.len() as i64;
+    let (receipt_id_tmp, existing) = begin_receipt(app, worker, &grant, &target, &marker, reply_to.as_deref(), &op_id, &idem, media_kind, file_size)?;
     if let Some(existing) = existing {
         let status = existing.get("status").and_then(Value::as_str).unwrap_or("");
         if status == "unknown" || status == "pending" {
@@ -908,7 +1373,7 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
         format!("<file src=\"{}\" name=\"{}\"/>", xml_attr_escape(&uploaded), xml_attr_escape(&name))
     };
     let send_started = now_ms() as i64;
-    app.db.execute("UPDATE receipts SET sent_after_ms=? WHERE receipt_id=?", &[SqlVal::Int(send_started), SqlVal::Text(receipt_id.clone())]).map_err(|e| ProtoError::new("db", e))?;
+    app.db.execute("UPDATE receipts SET sent_after_ms=?, track_since_ms=? WHERE receipt_id=?", &[SqlVal::Int(send_started), SqlVal::Int(send_started), SqlVal::Text(receipt_id.clone())]).map_err(|e| ProtoError::new("db", e))?;
     match app.satori.send_content(&grant.login_id, &target.channel, target.group_id.as_deref(), target.user_id.as_deref(), &content, reply_to.as_deref()).await {
         Ok(ids) => {
             let value = mark(app, &receipt_id, "sent", &ids, "", true, 0)?.unwrap_or_else(|| json!({"receipt_id": receipt_id, "status": "sent"}));
@@ -923,12 +1388,77 @@ pub async fn send_file(app: &Arc<App>, worker: &Arc<Worker>, params: Value) -> R
         Err(error) => {
             if error.ambiguous && !strict_http_failed(&params, &error.message) {
                 let next = now_ms() as i64 + 1200;
-                let _ = mark(app, &receipt_id, "unknown", &[], &error.message, false, next);
+                let hint_ids = extract_message_id_hints(&error.message);
+                let _ = mark(app, &receipt_id, "unknown", &hint_ids, &error.message, false, next);
                 Err(ProtoError::new("send_unknown", format!("{} (receipt {receipt_id})", error.message)))
             } else {
                 let _ = mark(app, &receipt_id, "failed", &[], &error.message, true, 0);
                 Err(ProtoError::new("send_failed", error.message))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn video_receipt() -> Value {
+        json!({
+            "receipt_id": "rc-1", "status": "unknown",
+            "channel_id": "282381753", "group_id": "282381753", "self_id": "3373167460",
+            "text": "__file__:我从神经病院逃出来玩了两分钟绝地潜兵.mp4",
+            "media_kind": "video", "media_size": 20337802, "sent_after_ms": 1798191269335i64
+        })
+    }
+
+    #[test]
+    fn xml_entities_decode_once_and_attrs_parse() {
+        assert_eq!(xml_unescape("&quot;a&amp;b&quot;&amp;lt;"), "\"a&b\"&lt;");
+        assert_eq!(strip_xml("你好&lt;世界&gt;<br/>尾"), "你好<世界>尾");
+        let els = parse_media_elements("<video src=\"internal:red/1/_tmp/opaque\" file-size=\"20337802\"/>好一个<img src=\"u\" name=\"a&amp;b.png\" file-size=\"123\"/>");
+        assert_eq!(els.len(), 2);
+        assert_eq!(els[0].kind, "video");
+        assert_eq!(els[0].file_size, 20337802);
+        assert_eq!(els[0].name, "");
+        assert_eq!(els[1].name, "a&b.png");
+        assert_eq!(els[1].file_size, 123);
+    }
+
+    #[test]
+    fn media_match_uses_file_size_without_filename() {
+        let r = video_receipt();
+        let mk_msg = |id: &str, size: i64, ct: i64, sender: &str, ts: i64| json!({
+            "id": id, "content": format!("<video src=\"internal:red/3373167460/_tmp/opaque{size}\" file-size=\"{size}\"/>"),
+            "channel": {"id": "282381753", "type": ct}, "user": {"id": sender}, "created_at": ts
+        });
+        // 真实 QQ 形态：content 不含文件名，只有 file-size
+        let good = Candidate::from_value(&mk_msg("m-good", 20337802, 0, "3373167460", 1798191269335 + 30000)).unwrap();
+        assert!(candidate_matches(&good, &r, false), "file-size exact match must succeed without name attr");
+
+        // 123 秒后才出现的其它大小视频不能张冠李戴
+        let other = Candidate::from_value(&mk_msg("m-other", 29693877, 0, "3373167460", 1798191269335 + 122700)).unwrap();
+        assert!(!candidate_matches(&other, &r, false));
+
+        // 群 type 错误、他人发送、早于发送时间都必须拒绝
+        assert!(!candidate_matches(&Candidate::from_value(&mk_msg("x1", 20337802, 1, "3373167460", 1798191269335 + 30000)).unwrap(), &r, false));
+        assert!(!candidate_matches(&Candidate::from_value(&mk_msg("x2", 20337802, 0, "999", 1798191269335 + 30000)).unwrap(), &r, false));
+        assert!(!candidate_matches(&Candidate::from_value(&mk_msg("x3", 20337802, 0, "3373167460", 1798191269335 - 60000)).unwrap(), &r, false));
+
+        // 私聊 private: 前缀与 type=1 匹配
+        let rp = json!({"channel_id": "private:222333", "group_id": "", "self_id": "3373167460", "text": "私聊原文", "sent_after_ms": 1798191269335i64});
+        let mp = Candidate::from_value(&json!({
+            "id": "p1", "content": "私聊原文", "channel": {"id": "private:222333", "type": 1},
+            "user": {"id": "3373167460"}, "created_at": 1798191269335i64
+        })).unwrap();
+        assert!(candidate_matches(&mp, &rp, false));
+    }
+
+    #[test]
+    fn hint_extraction_from_qq_error() {
+        let m = "send failed (code=-2): send outcome unknown; confirmation timeout; do not retry; message_id=7797389727592682009";
+        assert_eq!(extract_message_id_hints(m), vec!["7797389727592682009".to_string()]);
+        let m2 = "{\"code\":\"internal_error\",\"message\":\"send outcome unknown message_id= 12345678\"}";
+        assert!(extract_message_id_hints(m2).contains(&"12345678".to_string()));
     }
 }

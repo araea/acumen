@@ -1,0 +1,150 @@
+{
+  "ok": true,
+  "count": 27,
+  "results": [
+    {
+      "name": "boot.satori_live",
+      "ok": true,
+      "detail": "{'login_id': 'red:bot-1'}"
+    },
+    {
+      "name": "state.summary_slim_and_counts_shape",
+      "ok": true,
+      "detail": "{'code': 200, 'keys': ['failed', 'failed_dismissed', 'unresolved']}"
+    },
+    {
+      "name": "video.normal_direct_send_succeeds",
+      "ok": true,
+      "detail": "{'status': 'sent', 'media_kind': 'video', 'media_size': 11426, 'reconcile_attempts': 0}"
+    },
+    {
+      "name": "video.slow_send_enters_unknown_after_timeout",
+      "ok": true,
+      "detail": "{'status': 'unknown', 'detail': 'not observed yet; reconcile retry'}"
+    },
+    {
+      "name": "video.unresolved_api_and_summary_agree",
+      "ok": true,
+      "detail": "{'api_unresolved': 1, 'summary_unresolved': 1}"
+    },
+    {
+      "name": "video.slow_media_self_heals_via_filesize",
+      "ok": true,
+      "detail": "{'status': 'sent', 'detail': 'reconciled', 'reconcile_attempts': 2, 'message_ids': '[\"out-2\"]'}"
+    },
+    {
+      "name": "video.qq_stored_video_has_filesize_and_no_name",
+      "ok": true,
+      "detail": "['<video src=\"internal:red/bot-1_hist/q1000002\" file-size=\"11426\"/>']"
+    },
+    {
+      "name": "video.self_heal_never_resends_video",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "video.unresolved_auto_clears_after_heal",
+      "ok": true,
+      "detail": "{'failed': 0, 'failed_dismissed': 0, 'unresolved': 0}"
+    },
+    {
+      "name": "hint.message_get_point_lookup_confirms_sent",
+      "ok": true,
+      "detail": "{'get_calls_delta': 1, 'row': '[\"7797389700001000003\"]'}"
+    },
+    {
+      "name": "batch.80_receipts_in_one_channel_http_call",
+      "ok": true,
+      "detail": "{'list_calls_delta': 1, 'http_reduction_vs_old_x': 80.0, 'batch_seconds': 0.0277}"
+    },
+    {
+      "name": "batch.all_80_matched_one_to_one_distinct_ids",
+      "ok": true,
+      "detail": "{'matched': 80, 'distinct': 80}"
+    },
+    {
+      "name": "page.finds_message_beyond_first_100",
+      "ok": true,
+      "detail": "{'status': 'sent', 'pages_fetched': 2}"
+    },
+    {
+      "name": "strict.rejects_wrong_type_sender_and_local_bubble",
+      "ok": true,
+      "detail": "('unknown', 'unknown')"
+    },
+    {
+      "name": "strict.one_platform_msg_never_satisfies_two_receipts",
+      "ok": true,
+      "detail": "[{'receipt_id': 'rc-strict-a', 'status': 'sent', 'message_ids': '[\"strict-good-one\"]'}, {'receipt_id': 'rc-strict-b', 'status': 'unknown', 'message_ids': '[]'}]"
+    },
+    {
+      "name": "dismiss.works_directly_on_unknown_status",
+      "ok": true,
+      "detail": "1798203225705"
+    },
+    {
+      "name": "park.next_reconcile_zero_eventually_parks_unverified",
+      "ok": true,
+      "detail": "{'status': 'unverified'}"
+    },
+    {
+      "name": "park.unverified_not_counted_or_listed_as_unresolved_or_failed",
+      "ok": true,
+      "detail": "{'summary': {'failed': 0, 'failed_dismissed': 0, 'unresolved': 1}}"
+    },
+    {
+      "name": "park.parked_unverified_not_marked_failed",
+      "ok": true,
+      "detail": "{'failed': 0, 'failed_dismissed': 0, 'unresolved': 1}"
+    },
+    {
+      "name": "park.manual_recheck_keeps_unverified_quiet",
+      "ok": true,
+      "detail": "unverified"
+    },
+    {
+      "name": "dismiss.works_on_unverified_and_pending",
+      "ok": true,
+      "detail": "(1798203226275, 1798203226280)"
+    },
+    {
+      "name": "dismiss.scope_pending_clears_all_pending_and_unknown",
+      "ok": true,
+      "detail": "{'dismissed': 2, 'ok': True}"
+    },
+    {
+      "name": "audit.records_unverified_and_dismiss_events",
+      "ok": true,
+      "detail": "['receipt.dismissed', 'receipt.dismissed_all', 'receipt.reconciled', 'receipt.unverified']"
+    },
+    {
+      "name": "health.worker_errors_empty_and_final_counts_zero",
+      "ok": true,
+      "detail": "{'worker_errors': [], 'summary': {'failed': 0, 'failed_dismissed': 0, 'unresolved': 0}}"
+    },
+    {
+      "name": "etag.unchanged_304_zero_bytes_across_seconds",
+      "ok": true,
+      "detail": "{'cur_etag': '\"aa96c6bb28d8522624f56f6889117f78\"'}"
+    },
+    {
+      "name": "etag.changed_summary_busts_cache_immediately",
+      "ok": true,
+      "detail": "{'code': 200, 'failed': 1}"
+    },
+    {
+      "name": "etag.304_high_hit_and_smaller_faster",
+      "ok": true,
+      "detail": "{'304_hits': 20, 'median_200_ms': 5.84, 'median_304_ms': 4.62, 'body_200_bytes': 14194}"
+    }
+  ],
+  "bench_live": {
+    "batch_80_http_list_calls": 1,
+    "batch_80_wall_seconds": 0.0277,
+    "http_list_reduction_x": 80.0,
+    "state_200_ms_median": 5.84,
+    "state_304_ms_median": 4.62,
+    "state_200_bytes": 14194,
+    "state_304_hits": 20
+  }
+}

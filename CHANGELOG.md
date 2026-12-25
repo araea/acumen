@@ -1,5 +1,32 @@
 # 更新记录
 
+## 3.15.0
+
+**回执与消息送达确认全链路根治（宿主独立版本 3.15.0，控制台资源同步 3.15.0；28 个插件包、proto 3.7.0、sdk 3.8.0 与 TUF 目标 v27 均不变）。**
+
+- **首页「N 条消息待确认」永远消不掉的根因链（已全部定位并修复）**：
+  1. 宿主 `message.create` 写死 30 秒超时，底层 HTTP 客户端另有全局 45 秒总超时压着 `upload.create`；而 `satori-qq` 媒体内核确认预算 45 秒、外发队列最长等 30 秒。宿主提前断开丢掉结果与 `message_id`，把仍在传的视频判为 `send_unknown` 错误抛给插件。
+  2. 对账只在最近 50 条里做字符串包含匹配，且要求 `<video src="internal:…" file-size="…"/>` 包含原文件名（真实 QQ 回包没有 `name` 属性）；`message.list` 平台侧 `limit` 截断为 100 条，旧代码不翻页。
+  3. `pending`/`unknown` 回执没有忽略接口，超期把「不确定」硬改成 `failed`（未送达）；手动「重新对账」又因 `created_at` 超期瞬间弹回失败；`unresolved` 不排除已忽略行且截断 200 条计数；`next_reconcile=0` 被 `BETWEEN 1 AND ?` 永远漏选；前端只拉 `status=unknown` 导致 `pending` 有计数无列表。
+  4. 顶栏「待确认」徽标 CSS 写死红色且无胶囊底色、首页渲染红色告警卡、跳转后落在诊断大卡与空失败区下面，卡片只给一个消不掉提示的「对账」按钮。
+- **传输预算与精确对账**：取消 HTTP 客户端全局 45 秒总超时（保留 10s 连接超时），改为按请求限时——媒体 `message.create` 默认 180s（`ACUMEN_MSG_CREATE_MEDIA_TIMEOUT_SECS`）、文本默认 70s（`ACUMEN_MSG_CREATE_TIMEOUT_SECS`）、`upload.create` 按自身预算生效；`message.get` 按 ID O(1) 点查与错误文本 `message_id=` 线索提取入库；新增媒体类型 + 精确 `file-size` 字节数 + 会话/`channel.type`/本人/时间窗匹配，文本做正确的单遍 XML 实体解码；`message.list` 按时间窗自动翻页（最多 3 页，短页即停）。绝不自动重发消息。
+- **状态机闭环**：`pending`/`unknown` 明确定位为「机器自动核对中」，不要求用户手动确认；默认自动核对预算 3 分钟（`ACUMEN_RECONCILE_GIVEUP_MS`），到期进入安静的终态 `unverified`（不计入 `unresolved`/`failed` 角标、不计首页告警、后台不再重试），绝不把「没查到」伪装成「发送失败」（仅保留测试专用 `ACUMEN_RECONCILE_GIVEUP_MS=0` 立即判失败兼容旧测试契约）。每条回执单飞锁（按 ID 排序加锁）防止并发重复对账。手动「核对」只查询不发消息，手动核对 `failed`/`unverified` 未命中保持原终态不再来回跳状态。
+- **统一可消除提醒**：`/api/receipts/{id}/dismiss` 支持 `failed`/`pending`/`unknown`/`unverified` 任意状态；新增 `POST /api/receipts/dismiss-all`（`scope` 为 `failed`/`pending`/`all`）；`list_filtered` 支持 `status=unresolved` 并修复已忽略历史挤占活跃失败 `LIMIT` 的问题；审计记录 `receipt.dismissed`、`receipt.dismissed_all`、`receipt.unverified`。
+- **对账与查询性能（实测见 `docs/receipts-perf.json`）**：
+  - 100 万行磁盘 SQLite 上，旧 `failed_counts` 全扫历史 `SUM` 改为部分覆盖索引 + `COUNT(*)`（`INDEXED BY` 钉死查询计划、`meta.receipts_idx_v2` 一次性迁移并只对回执小表跑 `ANALYZE`，不碰 300 万行消息表）：SQL 实测约 22.7ms → 0.0039ms（约 5800×），Rust `Db` 接口实测 86.6ms → 0.55ms（>150×，debug 构建）；`unresolved(app,200).len()` 改为 `unresolved_count` 索引计数，去掉每次轮询查 20 条全行 `recent_receipts`。
+  - 批量对账按 `(login_id, channel_id)` 合并：80 条同群回执实测只发 **1 次** `message.list` HTTP 请求（旧版 80 次，减少 **80×**），80 条结果在约 37ms 内全部 1-to-1 匹配且消息 ID 互不重复；已认领消息 ID 集合防止两条相同文本/同大小文件回执抢走同一条平台消息。所有状态更新在单事务里用新增的 `Db::execute_batch`（预编译语句只 prepare 一次）写入，返回对象由内存组装、零重复 `by_id` 回查（预编译语句数从每 100 条 600 次降到 1 次，批写墙钟快约 10–16×）。
+  - 调度循环改为 1s `interval` + `MissedTickBehavior::Skip` 内联批次执行（不再每秒 spawn 一堆并发任务），`begin_receipt` 初始 `next_reconcile` 设为 1.5s 后即对账，到期的 `pending` 不再干等 30s。
+- **控制台 `/api/state` 与日志轮询性能**：
+  - `tail_logs` 旧实现每次轮询把 `logs/` 下全部日志文件（含 `.log.1`）完整 `read_to_string` 进内存并逐行小写脱敏后丢弃 97%；改为按文件 `(size, mtime_ns)` 元数据命中缓存（未变文件 **0 字节读取**），变更时只读末尾 64KB 并只脱敏末尾 ≤60 行，按真实时间戳排序、跳过 `.log.1`。
+  - `update::catalog` 增加按 `catalog.json` 指纹与频道失效的收敛缓存（不再每次轮询读盘解析 447KB / 353 个条目并收敛）；`api_state` 借用 config/state 读锁而非整体深拷贝，清理无消费者的 `idle_ms`、`last_pong` 与 `jobs.summary.recent` 字段。
+  - `/api/state` 支持 `ETag` + `If-None-Match` 304：ETag 哈希对每秒变化的 `uptime_seconds` 做掩码、对内容变化立即失效；前端维护最新 ETag、304 时零响应体、零 JSON 解析、跳过整页签名重绘（在恢复页仍刷新小型回执列表保证进度更新），并防并发轮询堆叠。实测改动会立即返回 200 新计数（红角标即时消除）。
+- **WebUI 交互与视觉闭环**：
+  - 首页只对未忽略的 `failed` 显示红色「N 条消息未送达 → 去处理」；核对中改为安静中性卡片「正在核对 N 条消息 · 自动核对发送结果，无需你确认」，不再带红。顶栏徽标渲染真正的 `.badge-face` 胶囊，「核对中 N」为中性灰表面胶囊，只有「未送达 N」用错误红胶囊；清理失效规则与死字段 `focusFailed`/`focusUnresolved`。
+  - 恢复页把交付提醒横幅与「发送失败与处理」「回执对账」直接放到页面最上方（诊断卡与定时任务下移），用语义 `<section>` 地标包裹标题与内容；`loadRecoveryData` 拉取 `unresolved`（覆盖 `pending`+`unknown`）+ 活跃失败的 `failed` + `unverified` 列表并加请求序号防乱序覆盖。
+  - 每张未确认卡显示干净的消息预览（`__file__:` 前缀转成「文件：文件名」，不再裸显内部标记）、人话说明与「立即核对」「不再提醒」双按钮，另有「全部核对」「全部不再提醒…」与「已停止自动核对的记录」折叠区；所有忽略/核对按钮乐观更新本地计数与角标、失败回滚并提示中文原因，Toast 不再输出英文原始状态码。跳转目标带 `tabindex=-1` 并在渲染后直接滚动到顶栏下方可见位置并聚焦标题。
+- **并发与锁修复**：修复 `/api/state` 持有 `config` 读锁期间递归读取同一把锁、在写者排队时与写者互等导致全部接口/UI 随机超时卡死的读-写死锁（改为短暂借用后释放，所需配置字段按需克隆）；宿主 `install_package`/`uninstall_package`/`rollback_feature`/`set_feature_enabled`/`update_plugin_config_mode` 与 `configapi::apply_settings`/`restore_backup` 把跨进程阻塞 `flock` 收窄到纯同步落盘临界区并在 `.await`（worker 重建/热加载）前释放，消除 CLI 热安装与宿主 reconcile 的跨进程锁车龙。
+- **测试基建修复**：`mock-satori` 修正 RFC 7578 multipart 文件提取（旧 `windows(6)` 比对 4 字节针导致所有上传文件多出约 75 字节 boundary 尾）、新增模拟真实 QQ 历史形态（无 `name` 有 `file-size`）的 `slow_record`（分离任务模拟 Java 服务端断连后继续落库）与 `ambiguous_hint`（500 错误带内核 `message_id`）故障模式、`message.get` 会话校验与 `list_calls`/`get_calls` 计数、分页 `next` 游标支持；`tests/console.py`、`tests/update_assets.py` 改为读取独立宿主版本并消除跨文件健康状态读取竞态；宿主 crate 独立版本 `3.15.0`（`crates/host/Cargo.toml`，不再绑 workspace 版本，插件包版本不受影响）。
+
 ## 3.14.2
 
 **oai 1.10.0 插件热更新：AI 提示面板与长文本提示全面卡片图化（Material 3 Expressive × 靛蓝薄荷，480px 手机优先版心）；宿主/控制台保持 3.14.0，其余 27 个插件包不变。**

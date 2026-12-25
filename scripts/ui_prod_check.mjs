@@ -279,6 +279,18 @@ async function probe({ send }, entry) {
       document.querySelector('.receipt-quote') && document.querySelector('.receipt-tech:not([open])');
   });
 
+  await inspect('delivery_badge_consistency', () => {
+    const bun = document.querySelector('#badge-unresolved');
+    const bf = document.querySelector('#badge-failed');
+    if (!bun || bun.tagName !== 'BUTTON' || !bf || bf.tagName !== 'BUTTON') return false;
+    const bunHidden = bun.hidden || !bun.textContent.trim();
+    const bunErr = !bun.hidden && bun.classList.contains('err-badge');
+    const sec = document.querySelector('#unresolved-section');
+    const h2 = sec && sec.querySelector('h2');
+    const noRawMarker = !sec || !sec.innerText.includes('__file__:');
+    return (bunHidden || !bunErr) && !!h2 && noRawMarker;
+  });
+
   await visit('available');
   await ready(() => document.querySelector('.avail-row'));
   await inspect('available_compact', () => {

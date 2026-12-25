@@ -125,8 +125,8 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
     }
     const lead = '<section class="home-lead"><div class="lead-copy"><h2>' + esc(heading) + '</h2><p>' + esc(hint) + '</p>' +
       '<button class="lead-action" ' + action + '>' + button + svg('arrow') + '</button></div></section>';
-    const alert = (failed ? row('data-action="go-failed"', glyph('chat','alert'), failed + ' 条消息未送达', '', '<span>查看原因</span>', 'work-alert') : '') +
-      (pending ? row('data-action="go-unresolved"', glyph('clock','alert'), pending + ' 条消息待确认', '', '<span>查看记录</span>', 'work-alert') : '');
+    const alert = (failed ? row('data-action="go-failed"', glyph('chat','alert'), failed + ' 条消息未送达', '点这里查看原因、核对或忽略', '<span>去处理</span>', 'work-alert') : '') +
+      (pending ? row('data-action="go-unresolved"', glyph('clock','system'), '正在核对 ' + pending + ' 条消息', '自动核对发送结果，无需你确认', '<span class="state-off">核对中</span>', 'work-info') : '');
     const activity = [
       row(jump('settings','connections'), glyph('plug','chat'), '机器人账号', '', stateBadge(live ? live + ' 个在线' : unconfigured ? '未添加' : '未连接', live ? 'on' : 'off')),
       row(jump('jobs'), glyph('clock','system'), '后台任务', '', active ? stateBadge(active + ' 项进行中','on') : stateBadge('空闲','off')),

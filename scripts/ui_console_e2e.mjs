@@ -76,7 +76,8 @@ try {
   }
   // 撤销修改
   await navigate('config', 1200);
-  await evaluate("document.querySelector('[data-action=\"open-plugin-config\"][data-id=\"echo\"]').click()");
+  await waitFor("!!document.querySelector('[data-action=\"open-plugin-config\"][data-id=\"echo\"]')", 10000);
+  await evaluate("document.querySelector('[data-action=\"open-plugin-config\"][data-id=\"echo\"]')?.click()");
   await sleep(400);
   const toggled = await evaluate("(() => { const c = document.querySelector('#sheet-body input[data-kind=\"bool\"][data-key=\"enabled\"]'); if (!c) return false; c.click(); return true; })()");
   await sleep(200);
@@ -96,6 +97,7 @@ try {
 
   // 2. 设置保存 -> 自动备份；备份页查看差异并恢复
   await navigate('settings', 1500);
+  await waitFor("!!document.querySelector('#sf-name') && !!document.querySelector('[data-action=\"save-settings\"]')", 10000);
   const dirtyBefore = await evaluate("!document.querySelector('#settings-dirty').hidden");
   await evaluate("(() => { const i = document.querySelector('#sf-name'); i.value = '知微UI'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
   const dirtyAfter = await evaluate("!document.querySelector('#settings-dirty').hidden");
@@ -103,13 +105,16 @@ try {
   const settingsSaved = await waitFor("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/settings?t=' + encodeURIComponent(t)); const d = await r.json(); return d.settings && d.settings.instance_name === '知微UI'; })()", 6000);
   check('e2e.settings_saved_and_dirty_cleared', !dirtyBefore && dirtyAfter && settingsSaved, { dirtyBefore, dirtyAfter, settingsSaved });
   await navigate('backups', 1500);
+  await waitFor("document.querySelectorAll('.backup-item').length > 0", 10000);
   const backupInfo = await evaluate("(() => ({ count: document.querySelectorAll('.backup-item').length, text: document.body.innerText.slice(0, 120) }))()");
   check('e2e.backups_listed', backupInfo.count >= 1, { count: backupInfo.count });
-  await evaluate("document.querySelector('[data-action=\"backup-diff\"]').click()");
+  await waitFor("!!document.querySelector('[data-action=\"backup-diff\"]')", 5000);
+  await evaluate("document.querySelector('[data-action=\"backup-diff\"]')?.click()");
   const diffShown = await waitFor("document.querySelectorAll('.diff-line.add, .diff-line.del').length > 0", 5000);
   const diffInfo = await evaluate("(() => ({ lines: document.querySelectorAll('.diff-line.add, .diff-line.del').length, secret: document.body.innerText.includes('secret123'), token: document.body.innerText.includes('devtoken') }))()");
   check('e2e.backup_diff_visible', diffShown && diffInfo.lines > 0 && !diffInfo.secret && !diffInfo.token, diffInfo);
-  await evaluate("document.querySelector('[data-action=\"backup-restore\"]').click()");
+  await waitFor("!!document.querySelector('[data-action=\"backup-restore\"]')", 5000);
+  await evaluate("document.querySelector('[data-action=\"backup-restore\"]')?.click()");
   await sleep(250);
   await evaluate("(() => { const d = document.querySelector('#confirm-dialog'); if (!d.hidden) document.querySelector('#confirm-ok').click(); })()");
   const restored = await waitFor("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/settings?t=' + encodeURIComponent(t)); const d = await r.json(); return d.settings && d.settings.instance_name === '知微'; })()", 7000);
@@ -117,6 +122,7 @@ try {
 
   // 3. 日志页搜索与筛选
   await navigate('logs', 1600);
+  await waitFor("!!document.querySelector('#log-query') && document.querySelectorAll('#log-entries .log-line').length > 0", 10000);
   const logCount = await evaluate("document.querySelectorAll('#log-entries .log-line').length");
   await evaluate("(() => { const i = document.querySelector('#log-query'); i.value = 'config'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
   await sleep(300);
@@ -125,13 +131,15 @@ try {
 
   // 4. 迁移核验按钮
   await navigate('migrate', 1200);
-  await evaluate("document.querySelector('[data-action=\"migrate-verify\"]').click()");
+  await waitFor("!!document.querySelector('[data-action=\"migrate-verify\"]')", 10000);
+  await evaluate("document.querySelector('[data-action=\"migrate-verify\"]')?.click()");
   const verifyShown = await waitFor("document.querySelector('#content').innerText.includes('核验结果')", 5000);
   const verifyText = await evaluate("document.querySelector('#content').innerText");
   check('e2e.migrate_verify_ui', verifyShown && (verifyText.includes('未通过') || verifyText.includes('通过')), verifyText.includes('未通过') ? '未通过(无迁移记录)' : '通过');
 
   // 5. 审计页搜索
   await navigate('audit', 1400);
+  await waitFor("!!document.querySelector('#audit-query') && document.querySelectorAll('.audit-item').length > 0", 10000);
   const auditCount = await evaluate("document.querySelectorAll('.audit-item').length");
   await evaluate("(() => { const i = document.querySelector('#audit-query'); i.value = 'config'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
   await sleep(250);

@@ -71,6 +71,57 @@ await ev("document.querySelector('#confirm-ok').click()");
 await sleep(1100);
 const e = await ev("({ hidden: document.querySelector('#badge-failed').hidden, dismiss: document.querySelectorAll('[data-action=receipt-dismiss]').length, history: document.querySelectorAll('.dismissed-history').length, summary: document.querySelector('.dismissed-history summary') ? document.querySelector('.dismissed-history summary').textContent : '' })");
 check('rcpt.dismiss_all_clears_badge', e.hidden && e.dismiss === 0 && e.history === 1 && e.summary.length > 0, e);
+
+async function shot(name) {
+  const dir = process.env.RCPT_SHOT_DIR || '';
+  if (!dir) return;
+  const r = await send('Page.captureScreenshot', { format: 'png' }, sid);
+  fs.writeFileSync(dir.replace(/\/$/, '') + '/' + name, Buffer.from(r.data, 'base64'));
+}
+
+const u0 = await ev("(() => { const sec = document.querySelector('#unresolved-section'); if (!sec) return { missing: true }; return { reconcile: sec.querySelectorAll('[data-action=receipt-reconcile]').length, quiet: sec.querySelectorAll('[data-action=receipt-quiet]').length, text: sec.innerText, hasFile: sec.innerText.includes('演示视频样本.mp4'), rawMarker: sec.innerText.includes('__file__:'), btnHeights: [...sec.querySelectorAll('button')].map(b => Math.round(b.getBoundingClientRect().height)) }; })()");
+check('rcpt.unresolved_lists_unknown_and_pending_with_preview', !u0.missing && u0.reconcile === 2 && u0.quiet === 2 && u0.hasFile && !u0.rawMarker && u0.text.includes('待核对文本样本') && u0.text.includes('无需你手动确认'), { reconcile: u0.reconcile, quiet: u0.quiet, hasFile: u0.hasFile, rawMarker: u0.rawMarker });
+check('rcpt.unresolved_buttons_touch_44px', Array.isArray(u0.btnHeights) && u0.btnHeights.length >= 4 && u0.btnHeights.every((h) => h >= 44), u0.btnHeights);
+await ev("window.scrollTo({top: Math.max(0, window.scrollY + document.querySelector('#unresolved-section').getBoundingClientRect().top - 76), behavior: 'auto'})");
+await sleep(250);
+await shot('receipts-unresolved-light.png');
+const origTheme = await ev("document.documentElement.dataset.theme || 'light'");
+await ev("document.documentElement.dataset.theme='dark'");
+await sleep(200);
+await shot('receipts-unresolved-dark.png');
+await ev("document.documentElement.dataset.theme='" + origTheme + "'");
+
+await send('Page.navigate', { url: origin + '/?tab=home' }, sid);
+await sleep(1800);
+const hm = await ev("(() => { const info = document.querySelector('.home-alerts .work-info'); const errProbe = document.createElement('span'); errProbe.style.color = 'var(--md-error)'; document.body.appendChild(errProbe); const errColor = getComputedStyle(errProbe).color; errProbe.remove(); const infoColor = info ? getComputedStyle(info).color : ''; const bun = document.querySelector('#badge-unresolved'); return { hasInfo: !!info, infoText: info ? info.innerText : '', redAlerts: document.querySelectorAll('.home-alerts .work-alert').length, infoColor, errColor, bunErr: bun ? bun.classList.contains('err-badge') : true }; })()");
+check('rcpt.home_pending_is_neutral_not_red_alert', hm.hasInfo && hm.redAlerts === 0 && hm.infoColor && hm.infoColor !== hm.errColor && hm.infoText.includes('正在核对') && hm.infoText.includes('无需你确认'), hm);
+await shot('receipts-home-pending-light.png');
+
+await ev("document.querySelector('.home-alerts .work-info').click()");
+await sleep(1800);
+const jumpedUn = await ev("(() => { const sec = document.querySelector('#unresolved-section'); const r = sec ? sec.getBoundingClientRect() : null; return { tab: document.body.dataset.tab, top: r ? Math.round(r.top) : -999, inView: !!r && r.top >= 0 && r.top < innerHeight, focusH2: !!(document.activeElement && document.activeElement.tagName === 'H2' && sec && sec.contains(document.activeElement)) }; })()");
+check('rcpt.home_pending_click_lands_on_unresolved_section', jumpedUn.tab === 'recovery' && jumpedUn.inView && jumpedUn.focusH2, jumpedUn);
+
+await ev("document.querySelector('#unresolved-section [data-action=receipt-quiet]').click()");
+await sleep(1000);
+const afterOneQuiet = await ev("(async () => { const st = await fetch('/api/state').then(r => r.json()); return { quiet: document.querySelectorAll('#unresolved-section [data-action=receipt-quiet]').length, unresolved: st.receipts_summary.unresolved, badge: document.querySelector('#badge-unresolved').textContent, badgeHidden: document.querySelector('#badge-unresolved').hidden }; })()");
+check('rcpt.quiet_one_pending_updates_badge_immediately', afterOneQuiet.quiet === 1 && afterOneQuiet.unresolved === 1 && afterOneQuiet.badge.includes('1') && !afterOneQuiet.badgeHidden, afterOneQuiet);
+
+await ev("document.querySelector('#unresolved-section [data-action=dismiss-all-scope]').click()");
+await sleep(300);
+const qdlg = await ev("({ open: !document.querySelector('#confirm-dialog').hidden, title: document.querySelector('#confirm-title').textContent })");
+check('rcpt.quiet_all_pending_confirm_dialog', qdlg.open, qdlg);
+await ev("document.querySelector('#confirm-ok').click()");
+await sleep(1300);
+const afterAllQuiet = await ev("(async () => { const st = await fetch('/api/state').then(r => r.json()); return { quiet: document.querySelectorAll('#unresolved-section [data-action=receipt-quiet]').length, reconcile: document.querySelectorAll('#unresolved-section [data-action=receipt-reconcile]').length, unresolved: st.receipts_summary.unresolved, failed: st.receipts_summary.failed, bunHidden: document.querySelector('#badge-unresolved').hidden }; })()");
+check('rcpt.quiet_all_clears_unresolved_and_top_badge', afterAllQuiet.quiet === 0 && afterAllQuiet.reconcile === 0 && afterAllQuiet.unresolved === 0 && afterAllQuiet.failed === 0 && afterAllQuiet.bunHidden, afterAllQuiet);
+
+await send('Page.navigate', { url: origin + '/?tab=home' }, sid);
+await sleep(1600);
+const hmClean = await ev("({ homeAlerts: !!document.querySelector('.home-alerts'), workAlert: !!document.querySelector('.work-alert'), bodyHasPending: document.querySelector('.home-page') ? document.querySelector('.home-page').innerText.includes('条消息待确认') : true })");
+check('rcpt.home_clean_after_all_cleared', !hmClean.homeAlerts && !hmClean.workAlert && !hmClean.bodyHasPending, hmClean);
+await shot('receipts-home-clean-light.png');
+
 const failed = Object.entries(results).filter(([, v]) => !v.ok);
 if (process.argv[3]) fs.writeFileSync(process.argv[3], JSON.stringify({ ok: failed.length === 0, results }, null, 2));
 console.log(JSON.stringify({ ok: failed.length === 0, count: Object.keys(results).length }));

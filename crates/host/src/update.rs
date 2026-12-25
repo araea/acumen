@@ -382,13 +382,44 @@ pub fn converge_entries(entries: Vec<Value>, channel: &str, host: &Semver) -> Ve
     latest.into_values().map(|(_, entry)| entry).collect()
 }
 
+struct CatalogCacheEntry {
+    stamp: (u128, u64),
+    channel: String,
+    entries: Vec<Value>,
+}
+
+fn catalog_cache() -> &'static std::sync::Mutex<Option<CatalogCacheEntry>> {
+    static C: std::sync::OnceLock<std::sync::Mutex<Option<CatalogCacheEntry>>> = std::sync::OnceLock::new();
+    C.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+fn catalog_stamp(app: &App) -> (u128, u64) {
+    let path = app.instance.state_dir().join("catalog.json");
+    std::fs::metadata(path).ok().map(|m| {
+        let ns = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+        (ns, m.len())
+    }).unwrap_or((0, 0))
+}
+
 pub fn catalog(app: &App) -> Result<Vec<Value>, String> {
-    let raw = catalog_all(app)?;
-    if raw.is_empty() {
-        return Ok(Vec::new());
-    }
     let channel = app.config.read().unwrap().update.channel.clone();
-    Ok(converge_entries(raw, &channel, &host_version()))
+    let stamp = catalog_stamp(app);
+    {
+        let cache = catalog_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(hit) = cache.as_ref() {
+            if hit.stamp == stamp && hit.channel == channel {
+                return Ok(hit.entries.clone());
+            }
+        }
+    }
+    let raw = catalog_all(app)?;
+    let entries = if raw.is_empty() { Vec::new() } else { converge_entries(raw, &channel, &host_version()) };
+    // 读取期间若发生原子替换则不缓存这一轮，避免旧内容顶新指纹。
+    if catalog_stamp(app) == stamp {
+        let mut cache = catalog_cache().lock().unwrap_or_else(|e| e.into_inner());
+        *cache = Some(CatalogCacheEntry { stamp, channel, entries: entries.clone() });
+    }
+    Ok(entries)
 }
 
 pub fn catalog_history(app: &App) -> Result<Vec<Value>, String> {

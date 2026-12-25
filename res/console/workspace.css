@@ -28,7 +28,7 @@ body[data-boot=offline] :is(.top-bar,.nav-dock), body[data-boot=loading] .nav-do
 .command-guide .ico { width: 20px; height: 20px; }
 :is(.command-guide,.work-link):hover { background: var(--md-state-hover); }
 :is(.command-guide,.work-link):active { background: var(--md-state-press); }
-.status-badge.badge-action { color: var(--md-error); border: 0; }
+.status-badge.badge-action { color: inherit; border: 0; background: transparent; }
 body[data-tab=home] .brand-status-row .status-line { display: block; }
 body[data-tab=home] .brand-status-row .status-badge { display: none; }
 .search-row { padding: 0; margin: 0; min-width: 0; grid-column: 1/-1; grid-row: 2; }
@@ -167,6 +167,10 @@ body[data-tab=home] .brand-status-row .status-badge { display: none; }
 .work-alert .task-icon { width: 32px; height: 32px; }
 .work-alert .task-copy b { font-size: .90625rem; }
 .work-alert .task-next { color: inherit; }
+.work-info { background: var(--md-surface-container-lowest); color: var(--md-on-surface); border-radius: 22px; }
+.work-info .task-icon { width: 32px; height: 32px; }
+.work-info .task-copy b { font-size: .90625rem; font-weight: 650; }
+.work-info .task-next { color: var(--md-outline); }
 @media (max-width: 560px) {
   .home-lead { background-size: 90% auto, cover; background-position: right -6vw bottom, center; }
 }

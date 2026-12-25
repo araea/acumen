@@ -153,9 +153,9 @@ def main():
         ok("core.manual_rollback_recorded", pending.get("status") == "rolled_back", pending.get("status"))
     finally:
         stop(proc, logf)
-    cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+    cargo = (ROOT / "crates/host/Cargo.toml").read_text(encoding="utf-8")
     mm = re.search(r'(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', cargo)
-    cur_ver = mm.group(1) if mm else "3.11.1"
+    cur_ver = mm.group(1) if mm else "3.15.0"
     prev_file = old_bin.parent / "acumen.prev"
     base_pending = {"status": "pending", "from_version": "3.0.0", "to_version": cur_ver, "previous_exe": str(prev_file), "installed_at": int(time.time()), "starts": 0, "healthy_at": None, "error": ""}
     (root / "state/core-update.json").write_text(json.dumps(base_pending), encoding="utf-8")
@@ -166,8 +166,8 @@ def main():
     try:
         ok("health.host_started", bool(wait_until(lambda: http(url)[0] == 200, 15)))
         healthy = wait_until(lambda: json.loads((root / "state/core-update.json").read_text(encoding="utf-8")).get("status") == "healthy", 8)
+        st_doc = wait_until(lambda: (lambda d: d if (d.get("core") or {}).get("status") == "healthy" else None)(json.loads((root / "state/update-status.json").read_text(encoding="utf-8"))), 6) or {}
         pend = json.loads((root / "state/core-update.json").read_text(encoding="utf-8"))
-        st_doc = json.loads((root / "state/update-status.json").read_text(encoding="utf-8"))
         ok("health.marked_healthy", bool(healthy) and pend.get("starts") == 1 and pend.get("healthy_at") and (st_doc.get("core") or {}).get("status") == "healthy", pend)
     finally:
         stop(proc2, logf2)

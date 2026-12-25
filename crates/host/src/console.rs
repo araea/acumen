@@ -95,6 +95,7 @@ pub struct ConsoleState {
     pub assets: Assets,
     pub doctor_cache: std::sync::Mutex<Option<(u64, i64, Value)>>,
     directory_cache: std::sync::Mutex<HashMap<String, (i64, Value)>>,
+    log_tail_cache: std::sync::Mutex<HashMap<String, (u64, u128, Vec<(i64, String)>)>>,
 }
 
 pub struct ConsoleHandle {
@@ -124,7 +125,7 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         t
     };
     let assets = Assets::load(&app.instance, &cfg);
-    let state = Arc::new(ConsoleState { app: app.clone(), token: token.clone(), assets, doctor_cache: std::sync::Mutex::new(None), directory_cache: std::sync::Mutex::new(HashMap::new()) });
+    let state = Arc::new(ConsoleState { app: app.clone(), token: token.clone(), assets, doctor_cache: std::sync::Mutex::new(None), directory_cache: std::sync::Mutex::new(HashMap::new()), log_tail_cache: std::sync::Mutex::new(HashMap::new()) });
     let router = Router::new()
         .route("/", get(root_asset))
         .route("/api/state", get(api_state))
@@ -166,6 +167,7 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/receipts/{id}/retry", post(api_receipt_retry))
         .route("/api/receipts/{id}/dismiss", post(api_receipt_dismiss))
         .route("/api/receipts/dismiss-failed", post(api_receipt_dismiss_all))
+        .route("/api/receipts/dismiss-all", post(api_receipts_dismiss_all))
         .route("/api/reconcile", post(api_reconcile_all))
         .route("/api/tasks", get(api_tasks))
         .route("/api/tasks/{id}/run", post(api_task_run))
@@ -296,54 +298,67 @@ async fn static_asset(State(st): State<Arc<ConsoleState>>, Path(path): Path<Stri
     resp
 }
 
-async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Result<Response, (StatusCode, String)> {
     if !authorized(&st, &headers, &q) {
         return Err(unauthorized());
     }
     let app = &st.app;
-    let cfg = app.config.read().unwrap().clone();
-    let state = app.state.read().unwrap().clone();
-    let index = app.index();
-    let mut plugins = Vec::new();
-    for pkg in state.packages.values() {
-        let features: Vec<Value> = pkg.manifest.feature_ids().iter().map(|feature| {
-            let entry = index.features.get(feature);
-            let config_redacted = entry.map(|e| acumen_proto::redact_value(&pkg.manifest.config, &e.config)).unwrap_or_else(|| json!({}));
-            let errors = entry.map(|e| e.config_errors.clone()).unwrap_or_default();
-            let status = app.supervisor.status_for(feature);
-            json!({
-                "id": feature,
-                "enabled": cfg.plugin_enabled(feature),
-                "running": status.get("running").and_then(Value::as_bool).unwrap_or(false),
-                "pid": status.get("pid"),
-                "config": config_redacted,
-                "config_errors": errors,
-            })
-        }).collect();
-        plugins.push(json!({
-            "id": pkg.id,
-            "version": pkg.version,
-            "version_epoch": pkg.version_epoch,
-            "display_name": pkg.manifest.display_name,
-            "summary": pkg.manifest.summary,
-            "tagline": pkg.manifest.tagline,
-            "section": pkg.manifest.section,
-            "rank": pkg.manifest.rank,
-            "keywords": pkg.manifest.keywords,
-            "help_text": pkg.manifest.help_text,
-            "commands": pkg.manifest.commands,
-            "permissions": pkg.manifest.permissions,
-            "requires": pkg.manifest.requires,
-            "panels": pkg.manifest.panels,
-            "features": features,
-            "config_schema": pkg.manifest.config,
-            "pinned": pkg.pinned,
-            "previous_versions": pkg.previous_versions,
-            "source": pkg.source,
-            "size": pkg.file_size,
-            "installed_at": pkg.installed_at,
-        }));
-    }
+    // 注意：std RwLock 的读锁不可在持有时再次读取同一把锁（有写者排队时会与写者互等死锁）。
+    // 这里只在构建插件列表期间短暂持有 config/state 读锁，随后立刻释放，再调用会重新读取
+    // config 的 catalog/receipts/jobs 等；所需配置字段先按需克隆。
+    let (mut plugins, prefixes, satori_accounts, console_port, dev_assets, update_cfg) = {
+        let cfg = app.config.read().unwrap();
+        let state = app.state.read().unwrap();
+        let index = app.index();
+        let mut plugins = Vec::new();
+        for pkg in state.packages.values() {
+            let features: Vec<Value> = pkg.manifest.feature_ids().iter().map(|feature| {
+                let entry = index.features.get(feature);
+                let config_redacted = entry.map(|e| acumen_proto::redact_value(&pkg.manifest.config, &e.config)).unwrap_or_else(|| json!({}));
+                let errors = entry.map(|e| e.config_errors.clone()).unwrap_or_default();
+                let status = app.supervisor.status_for(feature);
+                json!({
+                    "id": feature,
+                    "enabled": cfg.plugin_enabled(feature),
+                    "running": status.get("running").and_then(Value::as_bool).unwrap_or(false),
+                    "pid": status.get("pid"),
+                    "config": config_redacted,
+                    "config_errors": errors,
+                })
+            }).collect();
+            plugins.push(json!({
+                "id": pkg.id,
+                "version": pkg.version,
+                "version_epoch": pkg.version_epoch,
+                "display_name": pkg.manifest.display_name,
+                "summary": pkg.manifest.summary,
+                "tagline": pkg.manifest.tagline,
+                "section": pkg.manifest.section,
+                "rank": pkg.manifest.rank,
+                "keywords": pkg.manifest.keywords,
+                "help_text": pkg.manifest.help_text,
+                "commands": pkg.manifest.commands,
+                "permissions": pkg.manifest.permissions,
+                "requires": pkg.manifest.requires,
+                "panels": pkg.manifest.panels,
+                "features": features,
+                "config_schema": pkg.manifest.config,
+                "pinned": pkg.pinned,
+                "previous_versions": pkg.previous_versions,
+                "source": pkg.source,
+                "size": pkg.file_size,
+                "installed_at": pkg.installed_at,
+            }));
+        }
+        (
+            plugins,
+            cfg.command_prefix.clone(),
+            cfg.bots.iter().filter(|b| b.protocol == "satori").count(),
+            cfg.console.port,
+            cfg.console.dev_assets.clone(),
+            cfg.update.clone(),
+        )
+    };
     let catalog = match crate::update::catalog(app) {
         Ok(items) => json!(items),
         Err(_error) => json!([]),
@@ -353,17 +368,16 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
     let dispatch = app.metrics.snapshot();
     let routing = app.index().summary();
     let errors = app.supervisor.errors();
-    let logs = tail_logs(app, 60);
+    let logs = tail_logs(app, &st.log_tail_cache, 60);
     let task_counts = app.db.query("SELECT COUNT(*), COALESCE(SUM(CASE WHEN active = 1 THEN 1 ELSE 0 END), 0) FROM tasks", &[])
         .ok().and_then(|r| r.first().cloned()).unwrap_or_default();
     let task_total = task_counts.first().map(|v| v.as_i64()).unwrap_or(0);
     let task_active = task_counts.get(1).map(|v| v.as_i64()).unwrap_or(0);
-    let unresolved = crate::receipts::unresolved(app, 200).len();
+    let unresolved = crate::receipts::unresolved_count(app);
     let (failed, failed_dismissed) = crate::receipts::failed_counts(app);
-    let recent_receipts = crate::receipts::list(app, None, 20);
-    let console_version = { let v = crate::coreupdate::console_version(&app.instance); if v == "未安装" && cfg.console.dev_assets.as_deref().is_some_and(|d| !d.trim().is_empty()) { "开发资源".to_string() } else { v } };
-    Ok(Json(json!({
-        "receipts_summary": {"unresolved": unresolved, "failed": failed, "failed_dismissed": failed_dismissed, "recent": recent_receipts},
+    let console_version = { let v = crate::coreupdate::console_version(&app.instance); if v == "未安装" && dev_assets.as_deref().is_some_and(|d| !d.trim().is_empty()) { "开发资源".to_string() } else { v } };
+    let mut payload = json!({
+        "receipts_summary": {"unresolved": unresolved, "failed": failed, "failed_dismissed": failed_dismissed},
         "tasks_summary": {"total": task_total, "active": task_active},
         "jobs": crate::jobs::summary(app),
         "matcher_waiting": app.matcher.waiting_count(),
@@ -377,9 +391,9 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
             "instance_root": app.instance.root,
             "instance_id": app.instance.instance_id(),
             "dev": app.instance.dev,
-            "prefixes": cfg.command_prefix,
-            "satori_accounts": cfg.bots.iter().filter(|b| b.protocol == "satori").count(),
-            "console_port": st.app.config.read().unwrap().console.port,
+            "prefixes": prefixes,
+            "satori_accounts": satori_accounts,
+            "console_port": console_port,
         },
         "plugins": plugins,
         "catalog": catalog,
@@ -395,7 +409,7 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
         "routing": routing,
         "dispatch": dispatch,
         "worker_errors": errors,
-        "update": cfg.update,
+        "update": update_cfg,
         "update_remote": crate::coreupdate::read_remote(&app.instance),
         "update_status": crate::coreupdate::read_status(&app.instance),
         "console_version": console_version,
@@ -407,7 +421,40 @@ async fn api_state(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Quer
             "stop_configured": std::env::var("ACUMEN_POWER_STOP_CMD").ok().is_some_and(|v| !v.trim().is_empty()),
         },
         "logs": logs,
-    })))
+    });
+    // uptime_seconds 每秒变化，计算 ETag 时置空掩码；真正返回 200 时再填回真实运行秒数。
+    let real_uptime = payload["host"]["uptime_seconds"].clone();
+    payload["host"]["uptime_seconds"] = Value::Null;
+    let hash_bytes = serde_json::to_vec(&payload).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let etag = state_etag(&hash_bytes);
+    drop(hash_bytes);
+    let not_modified = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok())
+        .map(|raw| raw.split(',').any(|part| {
+            let t = part.trim();
+            t == etag || t.strip_prefix("W/").map(|w| w.trim()) == Some(etag.as_str())
+        })).unwrap_or(false);
+    let mut builder = Response::builder()
+        .header(header::ETAG, etag.as_str())
+        .header(header::CACHE_CONTROL, "no-store");
+    if not_modified {
+        return builder.status(StatusCode::NOT_MODIFIED).body(Body::empty())
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+    }
+    payload["host"]["uptime_seconds"] = real_uptime;
+    let bytes = serde_json::to_vec(&payload).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    builder = builder.status(StatusCode::OK).header(header::CONTENT_TYPE, "application/json");
+    builder.body(Body::from(bytes)).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+
+fn state_etag(bytes: &[u8]) -> String {
+    let mut h1: u64 = 0xcbf29ce484222325;
+    let mut h2: u64 = 0x9e3779b97f4a7c15;
+    for &b in bytes {
+        h1 = (h1 ^ b as u64).wrapping_mul(0x100000001b3);
+        h2 = (h2 ^ b as u64).wrapping_mul(0x100000001b3).rotate_left(7);
+    }
+    format!("\"{h1:016x}{h2:016x}\"")
 }
 
 async fn api_settings(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
@@ -914,7 +961,7 @@ async fn api_receipts(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Q
     let include_dismissed = q.get("include_dismissed").is_some_and(|v| v == "1" || v == "true");
     let rows = crate::receipts::list_filtered(&st.app, status, limit, include_dismissed);
     let (failed, failed_dismissed) = crate::receipts::failed_counts(&st.app);
-    Ok(Json(json!({"ok": true, "receipts": rows, "unresolved": crate::receipts::unresolved(&st.app, 200).len(), "failed": failed, "failed_dismissed": failed_dismissed})))
+    Ok(Json(json!({"ok": true, "receipts": rows, "unresolved": crate::receipts::unresolved_count(&st.app), "failed": failed, "failed_dismissed": failed_dismissed})))
 }
 
 async fn api_receipt_reconcile(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
@@ -931,7 +978,7 @@ async fn api_receipt_retry(State(st): State<Arc<ConsoleState>>, Path(id): Path<S
 
 async fn api_receipt_dismiss(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
     if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
-    let receipt = crate::receipts::dismiss_failed(&st.app, &id).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let receipt = crate::receipts::dismiss_receipt(&st.app, &id).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(json!({"ok": true, "receipt": receipt})))
 }
 
@@ -943,15 +990,33 @@ async fn api_receipt_dismiss_all(State(st): State<Arc<ConsoleState>>, headers: H
 
 async fn api_reconcile_all(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
     if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
-    let pending = crate::receipts::unresolved(&st.app, 200);
-    let mut results = Vec::new();
-    for row in pending {
-        let Some(id) = row.get("receipt_id").and_then(Value::as_str) else { continue; };
-        if let Ok(updated) = crate::receipts::reconcile(&st.app, id).await {
-            results.push(updated);
+    let pending = crate::receipts::unresolved(&st.app, 500);
+    let ids: Vec<String> = pending.iter().filter_map(|r| r.get("receipt_id").and_then(Value::as_str).map(str::to_string)).collect();
+    let results = crate::receipts::reconcile_many(&st.app, &ids, false).await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let mut sent = 0usize;
+    let mut still_pending = 0usize;
+    let mut failed = 0usize;
+    let mut unverified = 0usize;
+    for r in &results {
+        match r.get("status").and_then(Value::as_str).unwrap_or("") {
+            "sent" => sent += 1,
+            "failed" => failed += 1,
+            "unverified" => unverified += 1,
+            _ => still_pending += 1,
         }
     }
-    Ok(Json(json!({"ok": true, "checked": results.len(), "receipts": results})))
+    Ok(Json(json!({
+        "ok": true, "checked": results.len(), "sent": sent, "pending": still_pending,
+        "failed": failed, "unverified": unverified, "receipts": results,
+    })))
+}
+
+async fn api_receipts_dismiss_all(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {
+    if !authorized(&st, &headers, &q) { return Err(unauthorized()); }
+    let scope = body.get("scope").and_then(Value::as_str).unwrap_or("all");
+    let dismissed = crate::receipts::dismiss_all_scope(&st.app, scope).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(json!({"ok": true, "dismissed": dismissed})))
 }
 
 async fn api_tasks(State(st): State<Arc<ConsoleState>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult {
@@ -1292,21 +1357,60 @@ pub(crate) fn redact_log_line(line: &str) -> String {
     out
 }
 
-fn tail_logs(app: &App, limit: usize) -> Vec<String> {
+fn tail_logs(app: &App, cache: &std::sync::Mutex<HashMap<String, (u64, u128, Vec<(i64, String)>)>>, limit: usize) -> Vec<String> {
+    // 增量尾部缓存：元数据（长度+mtime）未变的日志文件完全不打开；变更时只读末尾 64KB 并仅脱敏末尾 limit 行。
     let dir = app.instance.logs_dir();
-    let mut lines: Vec<(i64, String)> = Vec::new();
-    let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new(); };
+    let limit = limit.clamp(1, 200);
+    let entries = match std::fs::read_dir(&dir) { Ok(e) => e, Err(_) => return Vec::new() };
+    let mut seen = std::collections::HashSet::new();
+    let mut per_file: Vec<Vec<(i64, String)>> = Vec::new();
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path.is_file() { continue; }
-        let Ok(text) = std::fs::read_to_string(&path) else { continue; };
-        let take: Vec<&str> = text.lines().rev().take(limit).collect();
-        for line in take.into_iter().rev() {
-            lines.push((now_secs(), redact_log_line(line)));
+        if !path.is_file() || path.extension().and_then(|s| s.to_str()) != Some("log") { continue; }
+        let Ok(meta) = entry.metadata() else { continue; };
+        let len = meta.len();
+        let mtime_ns = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+        let key = entry.file_name().to_string_lossy().to_string();
+        seen.insert(key.clone());
+        if let Some((clen, cmtime, lines)) = cache.get(&key) {
+            if *clen == len && *cmtime == mtime_ns {
+                per_file.push(lines.clone());
+                continue;
+            }
         }
+        let chunk = (len.min(65536)) as usize;
+        let mut parsed: Vec<(i64, String)> = Vec::new();
+        if chunk > 0 {
+            if let Ok(mut f) = std::fs::File::open(&path) {
+                use std::io::{Read, Seek, SeekFrom};
+                if f.seek(SeekFrom::End(-(chunk as i64))).is_ok() {
+                    let mut buf = vec![0u8; chunk];
+                    if let Ok(n) = f.read(&mut buf) {
+                        let text = String::from_utf8_lossy(&buf[..n]);
+                        let raw_lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+                        let start = raw_lines.len().saturating_sub(limit);
+                        for l in &raw_lines[start..] {
+                            let ts = l.split_whitespace().next()
+                                .filter(|t| t.len() >= 10 && t.bytes().all(|b| b.is_ascii_digit()))
+                                .and_then(|t| t.parse::<i64>().ok())
+                                .unwrap_or((mtime_ns / 1_000_000_000) as i64);
+parsed.push((ts, redact_log_line(l)));
+                        }
+                    }
+                }
+            }
+        }
+        cache.insert(key, (len, mtime_ns, parsed.clone()));
+        per_file.push(parsed);
     }
-    let skip = lines.len().saturating_sub(limit);
-    lines.into_iter().skip(skip).map(|(_, l)| l).collect()
+    cache.retain(|k, _| seen.contains(k));
+    drop(cache);
+    let mut all: Vec<(i64, String)> = Vec::new();
+    for lines in per_file { all.extend(lines); }
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    let start = all.len().saturating_sub(limit);
+    all[start..].iter().map(|(_, s)| s.clone()).collect()
 }
 
 async fn api_plugin_config_reset(State(st): State<Arc<ConsoleState>>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> ApiResult {

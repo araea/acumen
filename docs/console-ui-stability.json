@@ -59,13 +59,13 @@
       "ok": true,
       "detail": {
         "anim": "none",
-        "mut": 2,
-        "child": 1,
+        "mut": 0,
+        "child": 0,
         "y0": 125,
         "y1": 125,
         "toast": "toast",
         "overflow": 0,
-        "text": "知微 v3.14.0 运行正常 已稳定运行 1 分钟 · 1/1 个账号在线 刷"
+        "text": "✓ 最近没有未送达的消息 发送记录都已确认送达；历史处理记录收在下方折叠区，不打"
       }
     },
     "tab_logs_stable": {

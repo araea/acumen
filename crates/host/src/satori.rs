@@ -86,7 +86,8 @@ fn classify_5xx_ambiguous(status: u16, body: &str) -> bool {
 
 impl SatoriManager {
     pub fn new() -> Self {
-        let http = crate::http::builder().timeout(Duration::from_secs(45)).build()
+        // 不设客户端全局总超时：媒体上传/视频发送在内核侧可持续数十秒到数分钟，统一由每次请求显式限时。
+        let http = crate::http::builder().connect_timeout(Duration::from_secs(10)).build()
             .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             connections: RwLock::new(HashMap::new()),
@@ -139,7 +140,7 @@ impl SatoriManager {
         let connections: Vec<Value> = self.connections.read().unwrap().values().map(|c| json!({
             "login_id": c.login_id, "platform": c.platform, "adapter": c.adapter, "self_id": c.self_id,
             "online": c.online.load(Ordering::Relaxed), "events_live": c.events_live.load(Ordering::Relaxed),
-            "connected_at": c.connected_at.load(Ordering::Relaxed), "last_pong": c.last_pong.load(Ordering::Relaxed),
+            "connected_at": c.connected_at.load(Ordering::Relaxed),
             "epoch": c.epoch.load(Ordering::Relaxed), "endpoint": c.endpoint,
         })).collect();
         json!({
@@ -210,10 +211,16 @@ impl SatoriManager {
     }
 
     pub async fn call_api(&self, login_id: &str, method: &str, params: Value) -> Result<Value, SatoriError> {
+        self.call_api_timeout(login_id, method, params, 20).await
+    }
+
+    pub async fn call_api_timeout(&self, login_id: &str, method: &str, params: Value, timeout_secs: u64) -> Result<Value, SatoriError> {
         let conn = self.connections.read().unwrap().get(login_id).cloned().ok_or_else(|| SatoriError {
             message: format!("no live connection for login {login_id}"), ambiguous: false,
         })?;
-        let response = tokio::time::timeout(Duration::from_secs(20), self.post_request(&conn, method).json(&params).send()).await;
+        let timeout_secs = timeout_secs.clamp(1, 300);
+        let req = self.post_request(&conn, method).json(&params).timeout(Duration::from_secs(timeout_secs + 2));
+        let response = tokio::time::timeout(Duration::from_secs(timeout_secs), req.send()).await;
         let response = match response {
             Ok(Ok(r)) => r,
             Ok(Err(e)) => return Err(SatoriError { message: format!("{method} failed: {e}"), ambiguous: !e.is_connect() }),
@@ -232,18 +239,43 @@ impl SatoriManager {
 }
 
 impl SatoriManager {
-    pub async fn list_messages(&self, login_id: &str, channel_id: &str, limit: u32) -> Result<Vec<Value>, SatoriError> {
-        let value = self.call_api(login_id, "message.list", json!({"channel_id": channel_id, "limit": limit})).await?;
+    /// 单页 message.list（direction=before，order=asc），返回消息与下一页游标（next 为字符串消息序号）。
+    pub async fn list_messages_page(&self, login_id: &str, channel_id: &str, limit: u32, next: Option<&str>, timeout_secs: u64) -> Result<(Vec<Value>, Option<String>), SatoriError> {
+        let mut params = json!({"channel_id": channel_id, "limit": limit.clamp(1, 100), "direction": "before", "order": "asc"});
+        if let Some(cur) = next.map(str::trim).filter(|s| !s.is_empty() && *s != "0") {
+            params["next"] = json!(cur);
+        }
+        let value = self.call_api_timeout(login_id, "message.list", params, timeout_secs).await?;
         let items = if let Some(array) = value.as_array() {
             array.clone()
         } else if let Some(array) = value.get("data").and_then(Value::as_array) {
             array.clone()
         } else if value.is_object() && value.get("id").is_some() {
-            vec![value]
+            vec![value.clone()]
         } else {
             vec![]
         };
-        Ok(items)
+        let next_cursor = value.get("next").map(id_string).filter(|s| !s.is_empty() && s != "0");
+        Ok((items, next_cursor))
+    }
+
+    /// 按 message_id 精确点查（O(1)）：404/未找到返回 Ok(None)，不触发网络重试风暴。
+    pub async fn get_message(&self, login_id: &str, channel_id: &str, message_id: &str) -> Result<Option<Value>, SatoriError> {
+        if message_id.trim().is_empty() { return Ok(None); }
+        let value = match self.call_api_timeout(login_id, "message.get", json!({
+            "channel_id": channel_id, "message_id": message_id
+        }), 10).await {
+            Ok(v) => v,
+            Err(e) if e.message.contains("HTTP 404") || e.message.contains("HTTP 400") && e.message.contains("not found") => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if value.is_object() && value.get("id").is_some() {
+            return Ok(Some(value));
+        }
+        if let Some(data) = value.get("data").filter(|d| d.is_object() && d.get("id").is_some()) {
+            return Ok(Some(data.clone()));
+        }
+        Ok(None)
     }
 
     pub async fn upload_file(&self, login_id: &str, name: &str, mime: &str, bytes: Vec<u8>) -> Result<String, SatoriError> {
@@ -254,7 +286,8 @@ impl SatoriManager {
             .map_err(|e| SatoriError { message: format!("bad mime: {e}"), ambiguous: false })?;
         let form = reqwest::multipart::Form::new().part("file", part);
         let upload_secs = crate::util::env_var("ACUMEN_UPLOAD_TIMEOUT_SECS").ok().and_then(|v| v.parse::<u64>().ok()).map(|v| v.clamp(30, 1200)).unwrap_or(300);
-        let response = tokio::time::timeout(Duration::from_secs(upload_secs), self.post_request(&conn, "upload.create").multipart(form).send()).await;
+        let upload_req = self.post_request(&conn, "upload.create").multipart(form).timeout(Duration::from_secs(upload_secs + 15));
+        let response = tokio::time::timeout(Duration::from_secs(upload_secs), upload_req.send()).await;
         let response = match response {
             Ok(Ok(r)) => r,
             Ok(Err(e)) => return Err(SatoriError { message: format!("upload.create failed: {e}"), ambiguous: !e.is_connect() }),
@@ -315,7 +348,16 @@ impl SatoriManager {
             body["message"] = json!([{"type": "text", "data": {"text": text}}]);
         }
         let expected_type: i64 = if is_group { 0 } else { 1 };
-        let response = tokio::time::timeout(Duration::from_secs(30), self.post_request(&conn, "message.create").json(&body).send()).await;
+        let has_media = text.contains("<video") || text.contains("<audio") || text.contains("<file") || text.contains("<img");
+        let timeout_secs = if has_media {
+            crate::util::env_var("ACUMEN_MSG_CREATE_MEDIA_TIMEOUT_SECS").ok()
+                .and_then(|v| v.parse::<u64>().ok()).unwrap_or(180).clamp(1, 900)
+        } else {
+            crate::util::env_var("ACUMEN_MSG_CREATE_TIMEOUT_SECS").ok()
+                .and_then(|v| v.parse::<u64>().ok()).unwrap_or(70).clamp(1, 300)
+        };
+        let create_req = self.post_request(&conn, "message.create").json(&body).timeout(Duration::from_secs(timeout_secs + 5));
+        let response = tokio::time::timeout(Duration::from_secs(timeout_secs), create_req.send()).await;
         let response = match response {
             Ok(Ok(r)) => r,
             Ok(Err(e)) => {

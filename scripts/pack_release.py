@@ -40,7 +40,7 @@ def main():
     ap.add_argument("--version", default="", help="宿主版本（默认读 Cargo.toml）")
     args = ap.parse_args()
 
-    ws_ver = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
+    ws_ver = tomllib.loads((ROOT / "crates/host/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
     version = args.version or ws_ver
     sdk_ver = tomllib.loads((ROOT / "crates/sdk/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
     matrix = Path(args.matrix_dir) if args.matrix_dir else ROOT / "dist" / f"acumen-v3-android-arm64"

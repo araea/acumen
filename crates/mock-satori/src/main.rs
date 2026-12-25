@@ -16,6 +16,7 @@ use tokio::sync::broadcast;
 struct FaultState {
     mode: String,
     remaining: u64,
+    delay_ms: u64,
 }
 
 struct MockState {
@@ -35,7 +36,10 @@ struct MockState {
     uploads: Mutex<HashMap<String, Vec<u8>>>,
     forwards: Mutex<HashMap<String, Vec<Value>>>,
     sn: AtomicU64,
+    seq_alloc: AtomicU64,
     out_seq: AtomicU64,
+    list_calls: AtomicU64,
+    get_calls: AtomicU64,
     clients: AtomicU64,
     identified: AtomicU64,
     events: AtomicU64,
@@ -211,6 +215,54 @@ fn now_ms() -> i64 {
         .map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
+
+fn qq_media_style(content: &str, st: &MockState, seq: u64) -> String {
+    if !(content.contains("<video") || content.contains("<file") || content.contains("<img") || content.contains("<audio")) {
+        return content.to_string();
+    }
+    let mut out = String::new();
+    let mut rest = content;
+    while let Some(lt) = rest.find('<') {
+        out.push_str(&rest[..lt]);
+        let tail = &rest[lt..];
+        let Some(gt) = tail.find('>') else { out.push_str(tail); return out; };
+        let tag = &tail[..=gt];
+        let kind = if tag.starts_with("<video") { Some("video") }
+            else if tag.starts_with("<file") { Some("file") }
+            else if tag.starts_with("<audio") { Some("audio") }
+            else if tag.starts_with("<img") { Some("img") } else { None };
+        if let Some(kind) = kind {
+            let mut file_size = 0u64;
+            if let Some(src_pos) = tag.find("src=\"") {
+                let after = &tag[src_pos + 5..];
+                if let Some(end_q) = after.find('"') {
+                    let src = &after[..end_q];
+                    if let Some(up_key) = src.rsplit('/').next() {
+                        if let Some(bytes) = st.uploads.lock().unwrap().get(up_key) {
+                            file_size = bytes.len() as u64;
+                        }
+                    }
+                }
+            }
+            if file_size == 0 {
+                if let Some(fs_pos) = tag.find("file-size=\"") {
+                    let after = &tag[fs_pos + 11..];
+                    if let Some(end_q) = after.find('"') {
+                        file_size = after[..end_q].parse().unwrap_or(0);
+                    }
+                }
+            }
+            // 与真实 QQ 一致：内部 opaque src + file-size，完全不带 name 属性
+            out.push_str(&format!("<{kind} src=\"internal:{}/{}_hist/q{seq}\" file-size=\"{file_size}\"/>", st.platform, st.self_id));
+        } else {
+            out.push_str(tag);
+        }
+        rest = &tail[gt + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 async fn v1_message_create(
     State(st): State<Arc<MockState>>,
     headers: axum::http::HeaderMap,
@@ -253,8 +305,10 @@ async fn v1_message_create(
         req_cid.to_string()
     };
     let ts = now_ms();
-    let record = json!({
+    let seq = st.seq_alloc.fetch_add(1, Ordering::Relaxed) + 1;
+    let mut record = json!({
         "id": id, "channel_id": delivered_cid, "channel": {"id": delivered_cid, "type": ch_type},
+        "message_seq": seq,
         "guild": if delivered_is_group { json!({"id": delivered_cid}) } else { Value::Null },
         "user": {"id": self_id, "name": "mock-bot"},
         "group_id": if delivered_is_group { json!(delivered_cid) } else { Value::Null },
@@ -262,15 +316,28 @@ async fn v1_message_create(
         "message_type": if delivered_is_group { "group" } else { "private" }, "platform": platform,
         "self_id": self_id, "timestamp": ts, "created_at": ts, "params": body,
     });
-    let fault = {
+    let (fault, delay_ms) = {
         let mut f = st.fault.lock().unwrap();
         if f.remaining > 0 {
             f.remaining -= 1;
-            f.mode.clone()
+            (f.mode.clone(), f.delay_ms)
         } else {
-            String::new()
+            (String::new(), 0)
         }
     };
+    if fault == "ambiguous_hint" {
+        let qq_mid = format!("77973897{:011}", seq);
+        record["id"] = json!(qq_mid);
+        record["content"] = json!(qq_media_style(&content, &st, seq));
+        record["timestamp"] = json!(ts);
+        record["created_at"] = json!(ts);
+        st.messages.lock().unwrap().push(record.clone());
+        st.outbox.lock().unwrap().push(record);
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
+            "code": "internal_error",
+            "message": format!("send failed (code=-2): send outcome unknown; confirmation timeout; do not retry; message_id={qq_mid}")
+        }))).into_response();
+    }
     if fault == "bad_request" {
         return (StatusCode::BAD_REQUEST, Json(json!({"code": "invalid_request", "message": "invalid channel_id"}))).into_response();
     }
@@ -284,6 +351,24 @@ async fn v1_message_create(
         st.messages.lock().unwrap().push(bubble);
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code": "internal_error", "message": "send failed (code=110): 发送失败，你已被移出该群"}))).into_response();
     }
+    if fault == "slow_record" {
+        // Java satori-qq 线程池 handler 在客户端断开后仍继续完成内核发送/落库；用分离任务模拟该语义，避免 axum 因断连取消 handler。
+        let st_bg = st.clone();
+        let mut bg_rec = record.clone();
+        bg_rec["content"] = json!(qq_media_style(&content, &st, seq));
+        let (tx_done, rx_done) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+            let done_ts = now_ms();
+            bg_rec["timestamp"] = json!(done_ts);
+            bg_rec["created_at"] = json!(done_ts);
+            st_bg.messages.lock().unwrap().push(bg_rec.clone());
+            st_bg.outbox.lock().unwrap().push(bg_rec);
+            let _ = tx_done.send(());
+        });
+        let _ = rx_done.await;
+        return Json(json!([{"id": record.get("id").cloned().unwrap_or(json!("slow")), "channel_id": delivered_cid, "channel": {"id": delivered_cid, "type": ch_type}, "user": {"id": self_id}, "created_at": now_ms()}])).into_response();
+    }
     st.messages.lock().unwrap().push(record.clone());
     st.outbox.lock().unwrap().push(record);
     if fault == "error_after_record" {
@@ -296,23 +381,43 @@ async fn v1_message_create(
 }
 
 async fn v1_message_list(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    st.list_calls.fetch_add(1, Ordering::Relaxed);
     let channel = body.get("channel_id").and_then(Value::as_str).unwrap_or("");
     let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(50).clamp(1, 200) as usize;
-    let mut items: Vec<Value> = st.messages.lock().unwrap().iter()
+    let next = body.get("next").and_then(Value::as_str).unwrap_or("").parse::<u64>().unwrap_or(0);
+    let mut all: Vec<Value> = st.messages.lock().unwrap().iter()
         .filter(|m| channel.is_empty() || m.get("channel_id").and_then(Value::as_str) == Some(channel))
         .cloned().collect();
-    if items.len() > limit {
-        items = items.split_off(items.len() - limit);
+    for m in &mut all {
+        if m.get("message_seq").is_none() {
+            m["message_seq"] = json!(m.get("id").and_then(Value::as_str).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0));
+        }
     }
-    Json(json!({"data": items, "next": ""}))
+    all.sort_by_key(|m| m.get("message_seq").and_then(Value::as_u64).unwrap_or(0));
+    let mut filtered: Vec<Value> = if next > 0 {
+        all.into_iter().filter(|m| m.get("message_seq").and_then(Value::as_u64).unwrap_or(0) < next).collect()
+    } else {
+        all
+    };
+    if filtered.len() > limit {
+        filtered = filtered.split_off(filtered.len() - limit);
+    }
+    let next_cursor = filtered.first().and_then(|m| m.get("message_seq")).map(|v| v.to_string()).unwrap_or_default();
+    Json(json!({"data": filtered, "next": next_cursor}))
 }
 
 fn extract_multipart_file(body: &[u8]) -> Vec<u8> {
-    // multipart body: headers ... \r\n\r\n <payload> \r\n--boundary--
-    let marker = b"\r\n\r\n";
-    if let Some(pos) = body.windows(marker.len()).position(|w| w == marker) {
-        let start = pos + marker.len();
-        if let Some(end_rel) = body[start..].windows(6).position(|w| w == b"\r\n--") {
+    // RFC 7578：boundary 前的 CRLF 属于分隔符不属于文件内容；按首行 --boundary 构造精确闭合分隔符。
+    let Some(crlf) = body.windows(2).position(|w| w == b"\r\n") else { return body.to_vec(); };
+    let boundary_line = &body[..crlf];
+    if !boundary_line.starts_with(b"--") { return body.to_vec(); }
+    let mut close_marker = b"\r\n".to_vec();
+    close_marker.extend_from_slice(boundary_line);
+    let header_sep = b"\r\n\r\n";
+    if let Some(pos) = body.windows(header_sep.len()).position(|w| w == header_sep) {
+        let start = pos + header_sep.len();
+        if start >= body.len() { return Vec::new(); }
+        if let Some(end_rel) = body[start..].windows(close_marker.len()).position(|w| w == close_marker.as_slice()) {
             return body[start..start + end_rel].to_vec();
         }
         return body[start..].to_vec();
@@ -354,6 +459,9 @@ async fn mock_seed_message(State(st): State<Arc<MockState>>, Json(body): Json<Va
     msg["id"] = json!(id);
     if msg.get("timestamp").is_none() { msg["timestamp"] = json!(now_ms()); }
     if msg.get("created_at").is_none() { msg["created_at"] = json!(now_ms()); }
+    if msg.get("message_seq").is_none() {
+        msg["message_seq"] = json!(st.seq_alloc.fetch_add(1, Ordering::Relaxed) + 1);
+    }
     st.messages.lock().unwrap().push(msg);
     Json(json!({"ok": true, "id": id}))
 }
@@ -454,6 +562,7 @@ async fn v1_guild_member_get(State(st): State<Arc<MockState>>, Json(body): Json<
 }
 
 async fn v1_message_get(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    st.get_calls.fetch_add(1, Ordering::Relaxed);
     let id = body.get("message_id").and_then(Value::as_str).unwrap_or("");
     let found = st.messages.lock().unwrap().iter().rev().find(|m| {
         let mid = match m.get("id") {
@@ -520,8 +629,9 @@ async fn mock_members(State(st): State<Arc<MockState>>, Json(body): Json<Value>)
 async fn mock_fault(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
     let mode = body.get("mode").and_then(Value::as_str).unwrap_or("").to_string();
     let count = body.get("count").and_then(Value::as_u64).unwrap_or(0);
-    *st.fault.lock().unwrap() = FaultState { mode: mode.clone(), remaining: count };
-    Json(json!({"ok": true, "mode": mode, "remaining": count}))
+    let delay_ms = body.get("delay_ms").and_then(Value::as_u64).unwrap_or(0);
+    *st.fault.lock().unwrap() = FaultState { mode: mode.clone(), remaining: count, delay_ms };
+    Json(json!({"ok": true, "mode": mode, "remaining": count, "delay_ms": delay_ms}))
 }
 
 async fn mock_outbox(State(st): State<Arc<MockState>>, Query(q): Query<HashMap<String, String>>) -> impl IntoResponse {
@@ -611,6 +721,8 @@ async fn mock_state(State(st): State<Arc<MockState>>) -> impl IntoResponse {
         "events": st.events.load(Ordering::Relaxed),
         "sn": st.sn.load(Ordering::Relaxed),
         "outbox_count": st.outbox.lock().unwrap().len(),
+        "list_calls": st.list_calls.load(Ordering::Relaxed),
+        "get_calls": st.get_calls.load(Ordering::Relaxed),
         "deleted_count": st.deleted.lock().unwrap().len(),
         "deleted": st.deleted.lock().unwrap().clone(),
         "kicked": st.kicked.lock().unwrap().clone(),
@@ -693,6 +805,8 @@ async fn mock_reset(State(st): State<Arc<MockState>>) -> impl IntoResponse {
     st.deleted.lock().unwrap().clear();
     st.kicked.lock().unwrap().clear();
     st.forwards.lock().unwrap().clear();
+    st.list_calls.store(0, Ordering::Relaxed);
+    st.get_calls.store(0, Ordering::Relaxed);
     *st.fault.lock().unwrap() = FaultState::default();
     Json(json!({"ok": true}))
 }
@@ -734,7 +848,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             json!({"id": "wxid_boss", "name": "王师傅", "type": 1, "updated_at": 1797100000000i64}),
         ]),
         sn: AtomicU64::new(0),
+        seq_alloc: AtomicU64::new(1000000),
         out_seq: AtomicU64::new(0),
+        list_calls: AtomicU64::new(0),
+        get_calls: AtomicU64::new(0),
         clients: AtomicU64::new(0),
         identified: AtomicU64::new(0),
         events: AtomicU64::new(0),

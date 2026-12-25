@@ -1,0 +1,156 @@
+{
+  "version": "3.15.0",
+  "recorded_at": 1798203643,
+  "host": "3.15.0",
+  "console": "3.15.0",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins": {
+    "ai_news": "1.2.1",
+    "ambient": "1.6.1",
+    "anti_recall": "1.1.1",
+    "autoreply": "1.1.2",
+    "channel_info": "1.0.2",
+    "echo": "1.0.2",
+    "essence": "1.0.2",
+    "gif": "1.0.2",
+    "gles": "1.0.7",
+    "group_title": "1.1.1",
+    "help": "1.1.2",
+    "image_split": "1.0.2",
+    "keyword_guard": "1.1.1",
+    "live_remind": "1.0.2",
+    "lurker": "1.1.1",
+    "markdown": "1.0.2",
+    "media": "1.0.2",
+    "oai": "1.10.0",
+    "qr_scan": "1.0.2",
+    "recall": "1.0.2",
+    "repeater": "1.0.2",
+    "song": "1.1.2",
+    "stats": "1.2.1",
+    "sticker": "1.0.2",
+    "video_parse": "1.1.2",
+    "webshot": "1.1.3",
+    "welcome": "1.2.1",
+    "wordcloud": "1.0.2"
+  },
+  "plugins_unchanged_from": "3.14.2",
+  "console_files": 28,
+  "console_assets_files": 27,
+  "console_path": "https://120.26.241.127/bot-updates/acumen-v3/console/3.15.0/",
+  "console_latest": "3.15.0",
+  "core_path": "https://120.26.241.127/bot-updates/acumen-v3/core/3.15.0/",
+  "core_latest": "3.15.0",
+  "core_sha256": "f4df1640a9a64ea721a488b2b179f76b9711f584dfb663448c2e0b56ea3290bd",
+  "core_size": 11906978,
+  "core_binary_sha256": "6bc457611a7644ca35d87eb87744b9f1998ec0a349ddd6402cc53c2a31fe2133",
+  "core_binary_size": 28985248,
+  "console_bundle_sha256": "f065dd633bddb0059e0b7328b34985cc6266e82aa7842ed886dfc33dd6ec84cb",
+  "tuf": {
+    "targets_version": 27,
+    "snapshot_version": 27,
+    "timestamp_version": 27,
+    "history_targets": 353,
+    "new_targets": 0,
+    "note": "插件包未变，TUF v27 保持不动，仅新增 console/3.15.0 与 core/3.15.0 及各自 latest.json"
+  },
+  "artifacts": {
+    "acumen-3.15.0-android-aarch64.gz": {
+      "size": 11890357,
+      "sha256": "7acae289508f49bc55f1b72a6e0c74b49fd9653a58ec8d5ca22e9299cf56f1fa"
+    },
+    "acumen-v3-3.15.0-offline.tar.gz": {
+      "size": 63385552,
+      "sha256": "df91767573f137a9cfb718ed7d81e449dabf0f67f3af0cf085ddc91204f2dd06"
+    },
+    "acumen-v3-3.15.0-repo.tar.gz": {
+      "size": 51178624,
+      "sha256": "5f0d752453bd8a10742b5aba9d3a1edcc2aa96be1b147bdd090dcca6bb7058a2"
+    },
+    "acumen-sdk-3.8.0.tar.gz": {
+      "size": 24030,
+      "sha256": "f97b3f7ea71566541b18f36379b2910a3df7fe325f1c72b87e81f44418019491"
+    }
+  },
+  "core_update_signature_key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+  "tests": {
+    "cargo_workspace_unit": {
+      "passed": 134,
+      "failed": 0,
+      "ignored": 10,
+      "ok": true
+    },
+    "run_suite": {
+      "jobs": 3,
+      "passed": 38,
+      "total": 38,
+      "failed": [],
+      "wall_seconds": 431.73,
+      "cpu_seconds": 1226.79,
+      "ok": true
+    },
+    "receipts_py": "27/27",
+    "console_py": "ui.audit_all 43/43, ui.receipts_e2e 20/20, ui.stability 13/13, ui.interactive_e2e 11/11, lifecycle 全过",
+    "console_pro_py": "69/69",
+    "redesign_py": "61/61 UI + 全部页面断言",
+    "receipts_perf": {
+      "rows": 1000103,
+      "sqlite_py_old_failed_sum_ms": 22.681,
+      "sqlite_py_new_active_count_ms": 0.0039,
+      "sqlite_py_active_count_speedup_x": 5815.6,
+      "plans": {
+        "active_failed": [
+          "SCAN receipts USING COVERING INDEX idx_receipts_active_failed"
+        ],
+        "unresolved": [
+          "SCAN receipts USING INDEX idx_receipts_active_pending"
+        ],
+        "due_loop": [
+          "SEARCH receipts USING INDEX idx_receipts_due_reconcile (next_reconcile<?)"
+        ]
+      },
+      "rust_db_bench_debug": {
+        "new_prepared_statements_per_100": 1,
+        "old_sql_statements_per_100": 600,
+        "rows_in_receipts": 1000100,
+        "rust_failed_count_speedup_x": 157.5,
+        "rust_new_100_batch_tx_ms_median": 2.528,
+        "rust_new_active_failed_count_ms": 0.55,
+        "rust_old_100_touch_db_calls_ms_median": 40.848,
+        "rust_old_failed_sum_ms": 86.612,
+        "rust_reconcile_db_speedup_x": 16.2
+      },
+      "note": "耗时为 release 之外的本地基准参考；关键结论看查询计划（覆盖部分索引）与语句数/HTTP 次数收敛比例。"
+    }
+  },
+  "publication": {
+    "published_files": 32,
+    "skipped_identical": 164,
+    "online_checks": {
+      "console_latest": "3.15.0",
+      "core_latest": "3.15.0",
+      "core_gz_sha256": "f4df1640a9a64ea721a488b2b179f76b9711f584dfb663448c2e0b56ea3290bd",
+      "tuf_timestamp_version": 27,
+      "console_bundle_version": "3.15.0"
+    }
+  },
+  "production": {
+    "file": "docs/production-3.15.0.json",
+    "host": "3.15.0",
+    "console": "3.15.0",
+    "prod_readonly_ui_probe": "22/22",
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.15.0-20261225-205955",
+    "upgraded_from": "3.14.0",
+    "satori_online": "2/2 events_live",
+    "worker_errors": [],
+    "receipts": {
+      "unresolved": 0,
+      "failed": 2,
+      "failed_dismissed": 29
+    }
+  },
+  "recorded_meta": {
+    "host_sha256": "6bc457611a7644ca35d87eb87744b9f1998ec0a349ddd6402cc53c2a31fe2133"
+  }
+}

@@ -8,7 +8,7 @@
     {
       "name": "host.started",
       "ok": true,
-      "detail": "55577"
+      "detail": "52333"
     },
     {
       "name": "host.db_ready",
@@ -28,7 +28,7 @@
     {
       "name": "state.remote_assets_checked",
       "ok": true,
-      "detail": "{'checked_at': 1798181707, 'console': None, 'core': None}"
+      "detail": "{'checked_at': 1798203263, 'console': None, 'core': None}"
     },
     {
       "name": "recovery.real_failed_banner_layout",

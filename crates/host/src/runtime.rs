@@ -235,7 +235,6 @@ impl Supervisor {
     }
 
     pub fn snapshot(&self) -> Vec<Value> {
-        let now = crate::util::now_ms();
         let map = self.workers.lock().unwrap();
         map.values().map(|w| json!({
             "feature": w.feature, "worker_id": w.worker_id, "pid": w.pid,
@@ -243,7 +242,6 @@ impl Supervisor {
             "alive": w.alive.load(Ordering::Relaxed), "inflight": w.inflight.load(Ordering::Relaxed),
             "calls": w.calls.load(Ordering::Relaxed), "start_reason": w.start_reason,
             "started_ms": w.started_ms, "last_used_ms": w.last_used.load(Ordering::Relaxed),
-            "idle_ms": now.saturating_sub(w.last_used.load(Ordering::Relaxed)),
         })).collect()
     }
 

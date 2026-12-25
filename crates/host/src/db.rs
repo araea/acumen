@@ -150,6 +150,36 @@ impl Db {
         Ok(unsafe { ffi::sqlite3_changes64(self.raw) })
     }
 
+    /// 同一 SQL 批量写入：只 prepare 一次，逐条 reset/rebind/step，调用方可在单事务里包住以消除 N 次 WAL 提交。
+    pub fn execute_batch(&self, sql: &str, rows: &[Vec<SqlVal>]) -> Result<i64, String> {
+        if rows.is_empty() { return Ok(0); }
+        let stmt = self.prepare(sql)?;
+        let mut total = 0i64;
+        for params in rows {
+            unsafe {
+                ffi::sqlite3_reset(stmt);
+                ffi::sqlite3_clear_bindings(stmt);
+            }
+            if let Err(e) = self.bind(stmt, params) {
+                unsafe { ffi::sqlite3_finalize(stmt); }
+                return Err(e);
+            }
+            loop {
+                let rc = unsafe { ffi::sqlite3_step(stmt) };
+                if rc == ffi::SQLITE_ROW { continue; }
+                if rc == ffi::SQLITE_DONE {
+                    total += unsafe { ffi::sqlite3_changes64(self.raw) };
+                    break;
+                }
+                let msg = self.err();
+                unsafe { ffi::sqlite3_finalize(stmt); }
+                return Err(msg);
+            }
+        }
+        unsafe { ffi::sqlite3_finalize(stmt); }
+        Ok(total)
+    }
+
     pub fn query(&self, sql: &str, params: &[SqlVal]) -> Result<Vec<Vec<SqlVal>>, String> {
         let stmt = self.prepare(sql)?;
         self.bind(stmt, params)?;
@@ -300,6 +330,9 @@ impl Db {
             next_reconcile INTEGER DEFAULT 0,
             resolved_at INTEGER DEFAULT 0,
             dismissed_at INTEGER DEFAULT 0,
+            media_kind TEXT DEFAULT '',
+            media_size INTEGER DEFAULT 0,
+            track_since_ms INTEGER DEFAULT 0,
             created_at INTEGER,
             updated_at INTEGER
         );
@@ -349,8 +382,23 @@ impl Db {
             ("sent_after_ms", "INTEGER DEFAULT 0"), ("reconcile_attempts", "INTEGER DEFAULT 0"),
             ("next_reconcile", "INTEGER DEFAULT 0"), ("resolved_at", "INTEGER DEFAULT 0"),
             ("dismissed_at", "INTEGER DEFAULT 0"),
+            ("media_kind", "TEXT DEFAULT ''"), ("media_size", "INTEGER DEFAULT 0"),
+            ("track_since_ms", "INTEGER DEFAULT 0"),
         ] {
             self.ensure_column("receipts", col, decl)?;
+        }
+        // 一次性回执活跃集部分索引迁移：以 sqlite_master 索引定义幂等判断，不写 meta 表以免干扰迁移行数核验。
+        let need_receipt_idx = self.query(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_receipts_active_failed'",
+            &[],
+        ).ok().and_then(|r| r.first().and_then(|r0| r0.first()).map(|v| v.as_str().to_string()))
+            .map(|sql| !sql.contains("dismissed_at = 0") || sql.contains("COALESCE"))
+            .unwrap_or(true);
+        if need_receipt_idx {
+            self.exec("UPDATE receipts SET dismissed_at = 0 WHERE dismissed_at IS NULL; UPDATE receipts SET next_reconcile = 0 WHERE next_reconcile IS NULL;")?;
+            self.exec("DROP INDEX IF EXISTS idx_receipts_active_failed; DROP INDEX IF EXISTS idx_receipts_dismissed_failed; DROP INDEX IF EXISTS idx_receipts_active_pending; DROP INDEX IF EXISTS idx_receipts_due_reconcile;")?;
+            self.exec("CREATE INDEX idx_receipts_active_failed ON receipts(created_at DESC) WHERE status = 'failed' AND dismissed_at = 0; CREATE INDEX idx_receipts_dismissed_failed ON receipts(dismissed_at DESC) WHERE status = 'failed' AND dismissed_at > 0; CREATE INDEX idx_receipts_active_pending ON receipts(created_at ASC) WHERE status IN ('pending', 'unknown') AND dismissed_at = 0; CREATE INDEX idx_receipts_due_reconcile ON receipts(next_reconcile ASC) WHERE status IN ('pending', 'unknown') AND dismissed_at = 0;")?;
+            self.exec("ANALYZE receipts")?;
         }
         for (col, decl) in [
             ("last_run", "INTEGER DEFAULT 0"), ("failures", "INTEGER DEFAULT 0"), ("last_error", "TEXT DEFAULT ''"),
@@ -382,6 +430,7 @@ impl Db {
         self.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_idem ON receipts(idem_key) WHERE idem_key IS NOT NULL AND idem_key != '';")?;
         self.exec("CREATE INDEX IF NOT EXISTS idx_receipts_status_created ON receipts(status, created_at);")?;
         self.exec("CREATE INDEX IF NOT EXISTS idx_receipts_status_next ON receipts(status, next_reconcile);")?;
+
         self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_group_time ON messages(login_id, group_id, timestamp);")?;
         self.exec("CREATE INDEX IF NOT EXISTS idx_messages_login_channel_time ON messages(login_id, channel_id, timestamp);
         CREATE INDEX IF NOT EXISTS idx_messages_login_msgid ON messages(login_id, message_id, timestamp);
@@ -463,5 +512,108 @@ impl Db {
 impl Drop for Db {
     fn drop(&mut self) {
         unsafe { ffi::sqlite3_close(self.raw) };
+    }
+}
+
+#[cfg(test)]
+mod bench_tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    #[ignore = "manual 1M-row benchmark"]
+    fn receipts_summary_sql_and_batch_write_bench() {
+        let dir = std::env::temp_dir();
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path = dir.join(format!("acumen-db-bench-{}-{nanos}.db", std::process::id()));
+        let db = Db::open(&path).expect("open bench db");
+        db.exec("BEGIN").unwrap();
+        let mut batch = Vec::with_capacity(5000);
+        for i in 0..1_000_000usize {
+            let (st, dis) = if i < 200_000 {
+                ("failed", if i < 5000 { 0 } else { 1_798_000_000_000i64 })
+            } else {
+                ("sent", 0)
+            };
+            batch.push(vec![
+                SqlVal::Text(format!("rc-{i}")), SqlVal::Text(st.into()), SqlVal::Text("[]".into()),
+                SqlVal::Text("detail".into()), SqlVal::Text("some text".into()), SqlVal::Int(1_798_000_000),
+                SqlVal::Int(1_798_000_000), SqlVal::Int(0), SqlVal::Int(0), SqlVal::Int(0), SqlVal::Int(dis),
+            ]);
+            if batch.len() == 5000 {
+                db.execute_batch("INSERT INTO receipts(receipt_id,status,message_ids,detail,text,created_at,updated_at,reconcile_attempts,next_reconcile,resolved_at,dismissed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", &batch).unwrap();
+                batch.clear();
+            }
+        }
+        for j in 0..100usize {
+            batch.push(vec![
+                SqlVal::Text(format!("rc-active-{j}")), SqlVal::Text("unknown".into()), SqlVal::Text("[]".into()),
+                SqlVal::Text("not observed yet".into()), SqlVal::Text("hello".into()), SqlVal::Int(1_798_000_000),
+                SqlVal::Int(1_798_000_000), SqlVal::Int(1), SqlVal::Int(1), SqlVal::Int(0), SqlVal::Int(0),
+            ]);
+        }
+        db.execute_batch("INSERT INTO receipts(receipt_id,status,message_ids,detail,text,created_at,updated_at,reconcile_attempts,next_reconcile,resolved_at,dismissed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", &batch).unwrap();
+        db.exec("COMMIT").unwrap();
+
+        // 1) 旧 failed_counts SUM vs 新 INDEXED BY 部分覆盖索引 COUNT
+        let t0 = Instant::now();
+        for _ in 0..30 {
+            db.query("SELECT COALESCE(SUM(CASE WHEN COALESCE(dismissed_at, 0) = 0 THEN 1 ELSE 0 END), 0) FROM receipts WHERE status = 'failed'", &[]).unwrap();
+        }
+        let old_sum_us = t0.elapsed().as_micros() / 30;
+        let t1 = Instant::now();
+        for _ in 0..30 {
+            db.query("SELECT COUNT(*) FROM receipts INDEXED BY idx_receipts_active_failed WHERE status = 'failed' AND dismissed_at = 0", &[]).unwrap();
+        }
+        let new_count_us = t1.elapsed().as_micros() / 30;
+
+        // 2) 旧 touch 每行 6 次 Db::execute/query（autocommit）vs 新单事务 execute_batch
+        let mut old_rounds = Vec::new();
+        for _ in 0..5 {
+            let s = Instant::now();
+            for j in 0..100usize {
+                let rid = format!("rc-active-{j}");
+                db.query("SELECT receipt_id FROM receipts WHERE receipt_id = ?", &[SqlVal::Text(rid.clone())]).unwrap();
+                db.execute("UPDATE receipts SET next_reconcile=? WHERE receipt_id=?", &[SqlVal::Int(1_798_999_000_000), SqlVal::Text(rid.clone())]).unwrap();
+                let cur = db.query("SELECT reconcile_attempts FROM receipts WHERE receipt_id = ?", &[SqlVal::Text(rid.clone())]).unwrap()[0][0].as_i64();
+                db.query("SELECT created_at FROM receipts WHERE receipt_id = ?", &[SqlVal::Text(rid.clone())]).unwrap();
+                db.execute("UPDATE receipts SET reconcile_attempts=?, next_reconcile=?, detail=?, updated_at=? WHERE receipt_id=?", &[SqlVal::Int(cur + 1), SqlVal::Int(1_798_999_000_000), SqlVal::Text("not observed yet".into()), SqlVal::Int(1_798_000_000), SqlVal::Text(rid.clone())]).unwrap();
+                db.query("SELECT receipt_id FROM receipts WHERE receipt_id = ?", &[SqlVal::Text(rid)]).unwrap();
+            }
+            old_rounds.push(s.elapsed().as_micros() as u64);
+        }
+        old_rounds.sort();
+        let mut new_rounds = Vec::new();
+        for _ in 0..5 {
+            let s = Instant::now();
+            db.exec("BEGIN IMMEDIATE").unwrap();
+            let rows: Vec<Vec<SqlVal>> = (0..100usize).map(|j| vec![
+                SqlVal::Text("unknown".into()), SqlVal::Int(2), SqlVal::Int(1_798_999_000_000),
+                SqlVal::Text("not observed yet".into()), SqlVal::Int(1_798_000_000), SqlVal::Text(format!("rc-active-{j}")),
+            ]).collect();
+            db.execute_batch("UPDATE receipts SET status=?, reconcile_attempts=?, next_reconcile=?, detail=?, updated_at=? WHERE receipt_id=?", &rows).unwrap();
+            db.exec("COMMIT").unwrap();
+            new_rounds.push(s.elapsed().as_micros() as u64);
+        }
+        new_rounds.sort();
+
+        let out = serde_json::json!({
+            "rows_in_receipts": 1_000_100,
+            "rust_old_failed_sum_ms": old_sum_us as f64 / 1000.0,
+            "rust_new_active_failed_count_ms": new_count_us as f64 / 1000.0,
+            "rust_failed_count_speedup_x": ((old_sum_us as f64 / new_count_us.max(1) as f64) * 10.0).round() / 10.0,
+            "rust_old_100_touch_db_calls_ms_median": old_rounds[2] as f64 / 1000.0,
+            "rust_new_100_batch_tx_ms_median": new_rounds[2] as f64 / 1000.0,
+            "rust_reconcile_db_speedup_x": ((old_rounds[2] as f64 / new_rounds[2].max(1) as f64) * 10.0).round() / 10.0,
+            "old_sql_statements_per_100": 600,
+            "new_prepared_statements_per_100": 1,
+        });
+        println!("BENCH_DB_JSON {out}");
+        assert!(old_sum_us > new_count_us * 50, "active count partial index must be much faster: {out}");
+        assert!(old_rounds[2] > new_rounds[2] * 2, "batch transaction must be much faster: {out}");
+        drop(db);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
     }
 }

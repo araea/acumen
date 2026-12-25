@@ -251,18 +251,23 @@ impl App {
 
     pub async fn install_package(self: &Arc<Self>, bytes: &[u8], source: &str, allow_downgrade: bool) -> Result<crate::pkg::InstallOutcome, String> {
         let _txn = self.txn.lock().await;
-        let _file_lock = self.instance.lock()?;
-        let mut cfg = HostConfig::load(&self.instance.config_path())?;
-        let mut state = InstalledState::load(&self.instance)?;
-        let outcome = crate::pkg::install_bytes(&self.instance, &mut state, &mut cfg, bytes, &self.trust, source, allow_downgrade)?;
-        if let Some(pkg) = state.packages.get(&outcome.id) {
-            for feature in pkg.manifest.feature_ids() {
-                let _ = self.db.execute(
-                    "INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))",
-                    &[crate::db::SqlVal::Text(format!("schema:{feature}")), crate::db::SqlVal::Text(pkg.manifest.state_schema.to_string())],
-                );
+        // 跨进程 flock 只保护纯同步磁盘临界区；进入 .await（worker 重启/热加载）前必须释放，
+        // 否则 CLI 的阻塞 flock 会被整个 reconcile 期间卡住，造成跨进程锁车龙。
+        let (outcome, cfg, state) = {
+            let _file_lock = self.instance.lock()?;
+            let mut cfg = HostConfig::load(&self.instance.config_path())?;
+            let mut state = InstalledState::load(&self.instance)?;
+            let outcome = crate::pkg::install_bytes(&self.instance, &mut state, &mut cfg, bytes, &self.trust, source, allow_downgrade)?;
+            if let Some(pkg) = state.packages.get(&outcome.id) {
+                for feature in pkg.manifest.feature_ids() {
+                    let _ = self.db.execute(
+                        "INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))",
+                        &[crate::db::SqlVal::Text(format!("schema:{feature}")), crate::db::SqlVal::Text(pkg.manifest.state_schema.to_string())],
+                    );
+                }
             }
-        }
+            (outcome, cfg, state)
+        };
         self.rebuild_and_reconcile(cfg, state).await?;
         self.log_line(&format!("installed {} {} ({})", outcome.id, outcome.version, source));
         Ok(outcome)
@@ -380,10 +385,13 @@ fn json_to_toml_value(value: &serde_json::Value) -> Option<toml::Value> {
 impl App {
     pub async fn uninstall_package(self: &Arc<Self>, id: &str) -> Result<String, String> {
         let _txn = self.txn.lock().await;
-        let _file_lock = self.instance.lock()?;
-        let mut cfg = HostConfig::load(&self.instance.config_path())?;
-        let mut state = InstalledState::load(&self.instance)?;
-        let msg = crate::pkg::uninstall(&self.instance, &mut state, &mut cfg, id)?;
+        let (msg, cfg, state) = {
+            let _file_lock = self.instance.lock()?;
+            let mut cfg = HostConfig::load(&self.instance.config_path())?;
+            let mut state = InstalledState::load(&self.instance)?;
+            let msg = crate::pkg::uninstall(&self.instance, &mut state, &mut cfg, id)?;
+            (msg, cfg, state)
+        };
         self.rebuild_and_reconcile(cfg, state).await?;
         self.log_line(&format!("uninstalled {id} (data kept)"));
         Ok(msg)
@@ -391,19 +399,22 @@ impl App {
 
     pub async fn rollback_feature(self: &Arc<Self>, id: &str) -> Result<crate::pkg::InstallOutcome, String> {
         let _txn = self.txn.lock().await;
-        let _file_lock = self.instance.lock()?;
-        let mut state = InstalledState::load(&self.instance)?;
-        let mut recorded = 0u32;
-        if let Some(pkg) = state.packages.get(id) {
-            for feature in pkg.manifest.feature_ids() {
-                let rows = self.db.query("SELECT value FROM meta WHERE key = ?", &[crate::db::SqlVal::Text(format!("schema:{feature}"))]).unwrap_or_default();
-                if let Some(v) = rows.first().and_then(|r| r.first()).map(|v| v.as_str().parse::<u32>().unwrap_or(0)) {
-                    recorded = recorded.max(v);
+        let (outcome, cfg, state) = {
+            let _file_lock = self.instance.lock()?;
+            let mut state = InstalledState::load(&self.instance)?;
+            let mut recorded = 0u32;
+            if let Some(pkg) = state.packages.get(id) {
+                for feature in pkg.manifest.feature_ids() {
+                    let rows = self.db.query("SELECT value FROM meta WHERE key = ?", &[crate::db::SqlVal::Text(format!("schema:{feature}"))]).unwrap_or_default();
+                    if let Some(v) = rows.first().and_then(|r| r.first()).map(|v| v.as_str().parse::<u32>().unwrap_or(0)) {
+                        recorded = recorded.max(v);
+                    }
                 }
             }
-        }
-        let outcome = crate::pkg::rollback_package(&self.instance, &mut state, id, recorded)?;
-        let cfg = HostConfig::load(&self.instance.config_path())?;
+            let outcome = crate::pkg::rollback_package(&self.instance, &mut state, id, recorded)?;
+            let cfg = HostConfig::load(&self.instance.config_path())?;
+            (outcome, cfg, state)
+        };
         self.rebuild_and_reconcile(cfg, state).await?;
         self.log_line(&format!("rolled back {id} to {}", outcome.version));
         Ok(outcome)
@@ -411,11 +422,14 @@ impl App {
 
     pub async fn set_feature_enabled(self: &Arc<Self>, feature: &str, enabled: bool) -> Result<(), String> {
         let _txn = self.txn.lock().await;
-        let _file_lock = self.instance.lock()?;
-        let mut cfg = HostConfig::load(&self.instance.config_path())?;
-        cfg.set_plugin_enabled(feature, enabled);
-        cfg.save(&self.instance.config_path())?;
-        let state = InstalledState::load(&self.instance)?;
+        let (cfg, state) = {
+            let _file_lock = self.instance.lock()?;
+            let mut cfg = HostConfig::load(&self.instance.config_path())?;
+            cfg.set_plugin_enabled(feature, enabled);
+            cfg.save(&self.instance.config_path())?;
+            let state = InstalledState::load(&self.instance)?;
+            (cfg, state)
+        };
         self.rebuild_and_reconcile(cfg, state).await
     }
 
@@ -433,43 +447,46 @@ impl App {
     ) -> Result<acumen_proto::ConfigReport, String> {
         let entry = self.index().features.get(feature).cloned().ok_or_else(|| format!("feature {feature} is not installed"))?;
         let _txn = self.txn.lock().await;
-        let _file_lock = self.instance.lock()?;
-        let mut cfg = HostConfig::load(&self.instance.config_path())?;
-        let existing_table = cfg.plugin_table(feature);
-        let existing = crate::index::toml_to_json(&toml::Value::Table(existing_table.clone()));
-        let mut merged = merge_plugin_json(&existing, &input);
-        if let Some(m) = merged.as_object_mut() {
-            for k in replace_keys {
-                if let Some(v) = input.get(k) {
-                    if let Some(slot) = merge_json_replace(existing.get(k), v, k) { m.insert(k.clone(), slot); }
+        let (report, cfg, state) = {
+            let _file_lock = self.instance.lock()?;
+            let mut cfg = HostConfig::load(&self.instance.config_path())?;
+            let existing_table = cfg.plugin_table(feature);
+            let existing = crate::index::toml_to_json(&toml::Value::Table(existing_table.clone()));
+            let mut merged = merge_plugin_json(&existing, &input);
+            if let Some(m) = merged.as_object_mut() {
+                for k in replace_keys {
+                    if let Some(v) = input.get(k) {
+                        if let Some(slot) = merge_json_replace(existing.get(k), v, k) { m.insert(k.clone(), slot); }
+                    }
+                }
+                for k in remove_keys {
+                    m.remove(k);
                 }
             }
-            for k in remove_keys {
-                m.remove(k);
+            let report = acumen_proto::validate_config(&entry.manifest.config, &merged);
+            if !report.ok {
+                return Ok(report);
             }
-        }
-        let report = acumen_proto::validate_config(&entry.manifest.config, &merged);
-        if !report.ok {
-            return Ok(report);
-        }
-        let _ = crate::configapi::backup_config(&self.instance, &format!("plugin-{feature}"));
-        let Some(toml_value) = json_to_toml_value(&report.config) else {
-            return Err("配置无法写入 TOML".into());
-        };
-        let mut table = toml::Table::new();
-        if let toml::Value::Table(map) = toml_value {
-            for (k, v) in existing_table {
-                if !map.contains_key(&k) && report.config.get(&k).is_none() {
+            let _ = crate::configapi::backup_config(&self.instance, &format!("plugin-{feature}"));
+            let Some(toml_value) = json_to_toml_value(&report.config) else {
+                return Err("配置无法写入 TOML".into());
+            };
+            let mut table = toml::Table::new();
+            if let toml::Value::Table(map) = toml_value {
+                for (k, v) in existing_table {
+                    if !map.contains_key(&k) && report.config.get(&k).is_none() {
+                        table.insert(k, v);
+                    }
+                }
+                for (k, v) in map {
                     table.insert(k, v);
                 }
             }
-            for (k, v) in map {
-                table.insert(k, v);
-            }
-        }
-        cfg.set_plugin_config(feature, table);
-        cfg.save(&self.instance.config_path())?;
-        let state = InstalledState::load(&self.instance)?;
+            cfg.set_plugin_config(feature, table);
+            cfg.save(&self.instance.config_path())?;
+            let state = InstalledState::load(&self.instance)?;
+            (report, cfg, state)
+        };
         self.rebuild_and_reconcile(cfg, state).await?;
         self.log_line(&format!("config updated for {feature}"));
         Ok(report)

@@ -1,0 +1,144 @@
+{
+  "version": "3.15.0",
+  "recorded_at": 1798203634,
+  "upgraded_from": "3.14.0",
+  "host": "3.15.0",
+  "console_version": "3.15.0",
+  "host_pid": 17885,
+  "host_sha256": "6bc457611a7644ca35d87eb87744b9f1998ec0a349ddd6402cc53c2a31fe2133",
+  "packages": 28,
+  "enabled_features": 20,
+  "pinned": [],
+  "plugin_versions": {
+    "ai_news": "1.2.1",
+    "ambient": "1.6.1",
+    "anti_recall": "1.1.1",
+    "autoreply": "1.1.2",
+    "channel_info": "1.0.2",
+    "echo": "1.0.2",
+    "essence": "1.0.2",
+    "gif": "1.0.2",
+    "gles": "1.0.7",
+    "group_title": "1.1.1",
+    "help": "1.1.2",
+    "image_split": "1.0.2",
+    "keyword_guard": "1.1.1",
+    "live_remind": "1.0.2",
+    "lurker": "1.1.1",
+    "markdown": "1.0.2",
+    "media": "1.0.2",
+    "oai": "1.10.0",
+    "qr_scan": "1.0.2",
+    "recall": "1.0.2",
+    "repeater": "1.0.2",
+    "song": "1.1.2",
+    "stats": "1.2.1",
+    "sticker": "1.0.2",
+    "video_parse": "1.1.2",
+    "webshot": "1.1.3",
+    "welcome": "1.2.1",
+    "wordcloud": "1.0.2"
+  },
+  "satori": [
+    {
+      "platform": "red",
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true
+    },
+    {
+      "platform": "wechat",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true
+    }
+  ],
+  "worker_errors": [],
+  "workers_alive": 10,
+  "receipts": {
+    "unresolved": 0,
+    "failed": 2,
+    "failed_dismissed": 29,
+    "active_failed_rows": [
+      {
+        "receipt_id": "rc-6be160ea8b6d1cf49a57",
+        "status": "failed",
+        "plugin_id": "video_parse",
+        "feature": "video_parse",
+        "created_at": 1798191278,
+        "detail": "not observed yet; reconcile retry"
+      },
+      {
+        "receipt_id": "rc-e2405ed70db683cfc9db",
+        "status": "failed",
+        "plugin_id": "video_parse",
+        "feature": "video_parse",
+        "created_at": 1798191269,
+        "detail": "not observed yet; reconcile retry"
+      }
+    ],
+    "note": "failed=2 为升级前旧宿主已将原始 2 条 video_parse 不确定回执误判为 failed 的历史记录；新界面提供逐条「核对/不再提醒」与批量消灭入口，unresolved=0，升级后未产生新的未决/失败回执。"
+  },
+  "update": {
+    "auto": true,
+    "channel": "stable",
+    "check_interval_minutes": 360,
+    "jitter_seconds": 900,
+    "repositories": [
+      "https://120.26.241.127/bot-updates/acumen-v3"
+    ],
+    "window_end": "05:00",
+    "window_start": "03:00"
+  },
+  "update_remote": {
+    "console": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/3.15.0",
+      "version": "3.15.0"
+    },
+    "core": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-3.15.0-android-aarch64.gz",
+      "notes": "3.15.0 回执/送达确认根治与轮询/对账性能跃升",
+      "path": "core/3.15.0",
+      "sha256": "f4df1640a9a64ea721a488b2b179f76b9711f584dfb663448c2e0b56ea3290bd",
+      "size": 11906978,
+      "version": "3.15.0"
+    }
+  },
+  "update_check": {
+    "history_count": 353,
+    "console": "3.15.0",
+    "core": "3.15.0",
+    "packages_visible": 28
+  },
+  "doctor_ok": true,
+  "doctor_packages": 28,
+  "config_validate": "ok：宿主设置与 28 个插件功能配置校验通过",
+  "started_at": 1798203597,
+  "post_start_log_problem_hits": [],
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.15.0-20261225-205955",
+  "backup_bytes": 59486135,
+  "console_bundle_version": "3.15.0",
+  "prod_readonly_ui_probe": {
+    "file": "docs/prod-ui-results-3.15.0.json",
+    "ok": true,
+    "count": 22,
+    "failed": 0
+  },
+  "db_migration": {
+    "new_columns": [
+      "media_kind",
+      "media_size",
+      "track_since_ms"
+    ],
+    "partial_indexes": [
+      "idx_receipts_active_failed",
+      "idx_receipts_dismissed_failed",
+      "idx_receipts_active_pending",
+      "idx_receipts_due_reconcile"
+    ]
+  },
+  "real_group_test_messages_sent": false,
+  "rollback": "恢复备份目录 /data/data/com.termux/files/home/dev/backups/acumen3-pre-3.15.0-20261225-205955（含 bin/acumen 3.14.0、resources/console 3.14.3、config/state/trust/run/migration）后 scripts/acumen start；或 bin/acumen.prev 配 console/3.14.3"
+}
