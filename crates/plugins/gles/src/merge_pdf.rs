@@ -46,6 +46,7 @@ pub(crate) fn merge(inputs: Vec<Vec<u8>>, copies: u32) -> Result<Merged> {
 ///
 /// 打印包用它区分排序单与看板件配送单：排序单按配置重复，配送单永远只排 1 份。
 /// 逐个读入、逐个释放，避免整批源文件与复制后的对象同时占两份内存。
+#[cfg(test)]
 pub(crate) fn merge_with_copies(inputs: Vec<(Vec<u8>, u32)>) -> Result<Merged> {
     merge_pack(inputs.into_iter().map(|(bytes, copies)| (bytes, copies, None)).collect())
 }
