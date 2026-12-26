@@ -156,7 +156,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "3.24.0"
+version = "3.25.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",

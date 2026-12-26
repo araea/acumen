@@ -50,6 +50,7 @@ struct MockState {
     title_display: Mutex<HashMap<String, bool>>,
     approvals: Mutex<Vec<Value>>,
     requests: Mutex<Vec<Value>>,
+    history: Mutex<Vec<Value>>,
     session_id: String,
     session_epoch: u64,
     avatar: String,
@@ -155,54 +156,84 @@ async fn ws_handler(ws: WebSocketUpgrade, State(st): State<Arc<MockState>>) -> i
 async fn handle_ws(socket: WebSocket, st: Arc<MockState>) {
     let (mut sink, mut stream) = socket.split();
     st.clients.fetch_add(1, Ordering::Relaxed);
-    let identified = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            match stream.next().await {
-                Some(Ok(Message::Text(text))) => {
-                    let Ok(value) = serde_json::from_str::<Value>(&text) else {
-                        return false;
-                    };
-                    if value.get("op").and_then(Value::as_i64) == Some(3) {
-                        if !st.token.is_empty() {
-                            let token = value
-                                .pointer("/body/token")
-                                .and_then(Value::as_str)
-                                .unwrap_or("");
-                            if token != st.token {
-                                return false;
+    let (identified, resume_after) =
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                match stream.next().await {
+                    Some(Ok(Message::Text(text))) => {
+                        let Ok(value) = serde_json::from_str::<Value>(&text) else {
+                            return (false, 0);
+                        };
+                        if value.get("op").and_then(Value::as_i64) == Some(3) {
+                            if !st.token.is_empty() {
+                                let token = value
+                                    .pointer("/body/token")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("");
+                                if token != st.token {
+                                    return (false, 0);
+                                }
                             }
+                            let body = value.get("body").cloned().unwrap_or(Value::Null);
+                            let cursor = body
+                                .get("resume_after")
+                                .or_else(|| body.get("after_sequence"))
+                                .or_else(|| body.get("sn"))
+                                .and_then(Value::as_u64)
+                                .unwrap_or(0);
+                            return (true, cursor);
                         }
-                        return true;
                     }
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return (false, 0),
+                    _ => {}
                 }
-                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return false,
-                _ => {}
             }
-        }
-    })
-    .await
-    .unwrap_or(false);
+        })
+        .await
+        .unwrap_or((false, 0));
     if !identified {
         st.clients.fetch_sub(1, Ordering::Relaxed);
         let _ = sink.close().await;
         return;
     }
     st.identified.fetch_add(1, Ordering::Relaxed);
-    let ready = json!({
+    let capabilities = contract_capabilities(&st);
+    let mut ready_payload = json!({
+        "ready": true,
+        "logins": [{
+            "login_id": format!("{}:{}", st.platform, st.self_id),
+            "self_id": st.self_id,
+            "platform": st.platform,
+            "adapter": st.adapter,
+            "status": "online",
+            "session_epoch": st.session_epoch,
+            "user": {"id": st.self_id, "name": "mock-bot", "avatar": st.avatar}
+        }],
+        "capabilities": capabilities,
+    });
+    if resume_after > 0 {
+        ready_payload["resume"] = json!({"accepted": true, "after_sequence": resume_after});
+    }
+    let mut ready = json!({
         "op": 4,
         "body": {
             "contract": "satori-link/v1",
+            "kind": "ready",
+            "layer": "standard",
             "session": {"id": st.session_id, "epoch": st.session_epoch},
             "sequence": 0,
             "timestamp_ms": now_ms(),
-            "logins": [{
-                "user": {"id": st.self_id, "name": "mock-bot", "avatar": st.avatar},
-                "platform": st.platform, "adapter": st.adapter, "status": 1,
-            }],
-            "capabilities": contract_capabilities(&st),
+            "payload": ready_payload,
             "mock": {"session_id": st.session_id, "session_epoch": st.session_epoch},
         }
     });
+    ready["body"]["logins"] = ready_payload["logins"].clone();
+    ready["body"]["capabilities"] = ready_payload["capabilities"].clone();
+    if let Some(resume) = ready_payload.get("resume") {
+        ready["body"]["resume"] = resume.clone();
+    }
+    let mut replay_through = 0u64;
+    let mut rx = st.tx.subscribe();
     if sink
         .send(Message::Text(ready.to_string().into()))
         .await
@@ -212,12 +243,54 @@ async fn handle_ws(socket: WebSocket, st: Arc<MockState>) {
         st.clients.fetch_sub(1, Ordering::Relaxed);
         return;
     }
-    let mut rx = st.tx.subscribe();
+    if resume_after > 0 {
+        let replay = st
+            .history
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| {
+                event
+                    .get("sequence")
+                    .or_else(|| event.get("sn"))
+                    .and_then(Value::as_u64)
+                    .map(|sequence| sequence > resume_after)
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        for event in replay {
+            replay_through = event
+                .get("sequence")
+                .or_else(|| event.get("sn"))
+                .and_then(Value::as_u64)
+                .unwrap_or(replay_through);
+            let frame = json!({"op": 0, "body": event});
+            if sink
+                .send(Message::Text(frame.to_string().into()))
+                .await
+                .is_err()
+            {
+                st.identified.fetch_sub(1, Ordering::Relaxed);
+                st.clients.fetch_sub(1, Ordering::Relaxed);
+                return;
+            }
+        }
+    }
     loop {
         tokio::select! {
             event = rx.recv() => {
                 match event {
                     Ok(event) => {
+                        let sequence = event
+                            .get("sequence")
+                            .or_else(|| event.get("sn"))
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0);
+                        if sequence <= replay_through {
+                            continue;
+                        }
+                        replay_through = sequence;
                         let frame = json!({"op": 0, "body": event});
                         if sink.send(Message::Text(frame.to_string().into())).await.is_err() {
                             break;
@@ -360,6 +433,12 @@ async fn mock_event(
             .map(str::to_string)
             .unwrap_or_default();
         event["message"] = json!({"id": message_id, "content": content});
+        let canonical = contract_event(&st, &event, sn);
+        event["kind"] = json!("event");
+        event["layer"] = json!("standard");
+        event["event_id"] = canonical["event_id"].clone();
+        event["payload"] = canonical["payload"].clone();
+        st.history.lock().unwrap().push(event.clone());
         let _ = st.tx.send(event.clone());
         st.events.fetch_add(1, Ordering::Relaxed);
         return Json(json!({"ok": true, "sn": sn, "event": event}));
@@ -388,6 +467,12 @@ async fn mock_event(
             event["message"] = json!({"id": message_id, "content": content});
         }
     }
+    let canonical = contract_event(&st, &event, sn);
+    event["kind"] = json!("event");
+    event["layer"] = json!("standard");
+    event["event_id"] = canonical["event_id"].clone();
+    event["payload"] = canonical["payload"].clone();
+    st.history.lock().unwrap().push(event.clone());
     let _ = st.tx.send(event.clone());
     st.events.fetch_add(1, Ordering::Relaxed);
     Json(json!({"ok": true, "sn": sn, "event": event}))
@@ -491,19 +576,19 @@ async fn v1_message_create(
 
     if wechat {
         if req_cid.is_empty() || req_cid.starts_with("private:") {
-            return (StatusCode::BAD_REQUEST, Json(json!({"code": "invalid_channel_id", "message": "WeChat channel_id must be bare talker id (wxid_/gh_/@chatroom), without private:"}))).into_response();
+            return (StatusCode::BAD_REQUEST, Json(json!({"contract":"satori-link/v1", "code": "invalid_channel_id", "category": "invalid_target", "retry_class": "never", "message": "WeChat channel_id must be bare talker id (wxid_/gh_/@chatroom), without private:"}))).into_response();
         }
     } else {
         if req_cid.is_empty() {
             return (
                 StatusCode::BAD_REQUEST,
-                Json(json!({"code": "invalid_request", "message": "invalid channel_id"})),
+                Json(json!({"contract":"satori-link/v1", "code": "invalid_request", "category":"invalid_target", "retry_class":"never", "message": "invalid channel_id"})),
             )
                 .into_response();
         }
         // 真实 QQ 只看 private: 前缀；mock 额外在边界拒绝“私聊意图落裸群号”的契约错误，让调用方立刻暴露 bug。
         if !req_cid.starts_with("private:") && req_type == "private" {
-            return (StatusCode::BAD_REQUEST, Json(json!({"code": "private_to_group_rejected", "message": "QQ private message requires channel_id=private:<uin>; refused to deliver into group"}))).into_response();
+            return (StatusCode::BAD_REQUEST, Json(json!({"contract":"satori-link/v1", "code": "private_to_group_rejected", "category": "invalid_target", "retry_class": "never", "message": "QQ private message requires channel_id=private:<uin>; refused to deliver into group"}))).into_response();
         }
     }
 
@@ -561,6 +646,41 @@ async fn v1_message_create(
             (String::new(), 0)
         }
     };
+    if fault == "partial" {
+        let idem = body
+            .get("idempotency_key")
+            .and_then(Value::as_str)
+            .unwrap_or("mock:partial");
+        let session = json!({"id": st.session_id, "epoch": st.session_epoch});
+        let payload = json!({
+            "receipt_id": format!("rcpt-{seq}"),
+            "idempotency_key": idem,
+            "status": "partial",
+            "requested_count": 3,
+            "sent_count": 2,
+            "message_ids": [format!("{id}-1"), format!("{id}-2")],
+            "session": session,
+            "sequence": seq,
+            "retry_class": "never",
+            "error": {
+                "category": "platform_error",
+                "code": "send_segment_failed",
+                "message": "third segment rejected",
+                "retry_class": "never",
+                "diagnostic_ref": "diag://mock/send"
+            }
+        });
+        return (StatusCode::OK, Json(json!({
+            "contract": "satori-link/v1",
+            "kind": "response",
+            "layer": "standard",
+            "session": session,
+            "sequence": seq,
+            "timestamp_ms": ts,
+            "idempotency_key": idem,
+            "payload": payload
+        }))).into_response();
+    }
     if fault == "ambiguous_hint" {
         let qq_mid = format!("77973897{:011}", seq);
         record["id"] = json!(qq_mid);
@@ -570,20 +690,21 @@ async fn v1_message_create(
         st.messages.lock().unwrap().push(record.clone());
         st.outbox.lock().unwrap().push(record);
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
-            "code": "internal_error",
+            "contract": "satori-link/v1", "code": "internal_error",
+            "category": "outcome_unknown", "retry_class": "unknown_outcome", "diagnostic_ref": "diag://mock/send",
             "message": format!("send failed (code=-2): send outcome unknown; confirmation timeout; do not retry; message_id={qq_mid}")
         }))).into_response();
     }
     if fault == "bad_request" {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({"code": "invalid_request", "message": "invalid channel_id"})),
+            Json(json!({"contract":"satori-link/v1", "code": "invalid_request", "category":"invalid_target", "retry_class":"never", "message": "invalid channel_id"})),
         )
             .into_response();
     }
     if fault == "code120" {
         return (StatusCode::BAD_REQUEST, Json(json!({
-            "code": "send_rejected", "message": "send failed (code=120): platform rejected message (content, reply or policy limit)"
+            "contract":"satori-link/v1", "code": "send_rejected", "category":"platform_error", "retry_class":"never", "diagnostic_ref":"diag://mock/send", "message": "send failed (code=120): platform rejected message (content, reply or policy limit)"
         }))).into_response();
     }
     if fault == "stabilizing" {
@@ -591,7 +712,7 @@ async fn v1_message_create(
             StatusCode::SERVICE_UNAVAILABLE,
             [(axum::http::header::RETRY_AFTER, "1")],
             Json(json!({
-                "code": "session_stabilizing", "message": "QQ session stabilizing; retry after 1s"
+                "contract":"satori-link/v1", "code": "session_stabilizing", "category":"temporarily_unavailable", "retry_class":"safe_after_delay", "retry_after_ms":1000, "message": "QQ session stabilizing; retry after 1s"
             })),
         )
             .into_response();
@@ -601,7 +722,7 @@ async fn v1_message_create(
             StatusCode::TOO_MANY_REQUESTS,
             [(axum::http::header::RETRY_AFTER, "1")],
             Json(json!({
-                "code": "rate_limit", "message": "outbound rate limit"
+                "contract":"satori-link/v1", "code": "rate_limit", "category":"rate_limited", "retry_class":"safe_after_delay", "retry_after_ms":1000, "message": "outbound rate limit"
             })),
         )
             .into_response();
@@ -609,7 +730,7 @@ async fn v1_message_create(
     if fault == "error_before_record" {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"error": "injected failure before record"})),
+            Json(json!({"contract":"satori-link/v1", "code":"temporarily_unavailable", "category":"temporarily_unavailable", "retry_class":"safe_after_delay", "retry_after_ms":1000, "message":"injected failure before record"})),
         )
             .into_response();
     }
@@ -618,7 +739,7 @@ async fn v1_message_create(
         let mut bubble = record.clone();
         bubble["local_only"] = json!(true);
         st.messages.lock().unwrap().push(bubble);
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code": "internal_error", "message": "send failed (code=110): 发送失败，你已被移出该群"}))).into_response();
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"contract":"satori-link/v1", "code": "internal_error", "category":"platform_error", "retry_class":"never", "diagnostic_ref":"diag://mock/send", "message": "send failed (code=110): 发送失败，你已被移出该群"}))).into_response();
     }
     if fault == "slow_record" {
         // Java satori-qq 线程池 handler 在客户端断开后仍继续完成内核发送/落库；用分离任务模拟该语义，避免 axum 因断连取消 handler。
@@ -643,7 +764,7 @@ async fn v1_message_create(
     if fault == "error_after_record" {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "injected failure after record"})),
+            Json(json!({"contract":"satori-link/v1", "code":"outcome_unknown", "category":"outcome_unknown", "retry_class":"unknown_outcome", "diagnostic_ref":"diag://mock/send", "message":"injected failure after record"})),
         )
             .into_response();
     }
@@ -739,6 +860,20 @@ fn extract_multipart_file(body: &[u8]) -> Vec<u8> {
 }
 
 async fn v1_upload_create(State(st): State<Arc<MockState>>, body: Bytes) -> impl IntoResponse {
+    let too_large = {
+        let mut fault = st.fault.lock().unwrap();
+        if fault.mode == "upload_too_large" && fault.remaining > 0 {
+            fault.remaining -= 1;
+            true
+        } else {
+            false
+        }
+    };
+    if too_large {
+        return (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({
+            "contract":"satori-link/v1", "code":"payload_too_large", "category":"invalid_target", "retry_class":"never", "message":"upload exceeds declared upload_bytes"
+        }))).into_response();
+    }
     let seq = st.upload_seq.fetch_add(1, Ordering::Relaxed) + 1;
     let bytes_vec = extract_multipart_file(&body);
     st.uploads
@@ -756,7 +891,7 @@ async fn v1_upload_create(State(st): State<Arc<MockState>>, body: Bytes) -> impl
         }
     }
     let url = format!("internal:{}/{}/_tmp/up-{}", st.platform, st.self_id, seq);
-    Json(json!({"file": url}))
+    Json(json!({"file": url})).into_response()
 }
 
 async fn internal_asset_get(
@@ -834,7 +969,7 @@ async fn v1_guild_get(
             // 未预置在 groups 表但群里来过消息或默认存在 100xxx 测试群时：默认 mock 群只有在 groups 或默认 seed 中存在才认为已加入
             (
                 StatusCode::NOT_FOUND,
-                Json(json!({"code": "not_found", "message": "guild not found"})),
+                Json(json!({"contract":"satori-link/v1", "code": "not_found", "category": "invalid_target", "retry_class": "never", "message": "guild not found"})),
             )
                 .into_response()
         }
@@ -847,7 +982,7 @@ async fn v1_channel_get(
 ) -> impl IntoResponse {
     let cid = body.get("channel_id").and_then(Value::as_str).unwrap_or("");
     if cid.is_empty() {
-        return (StatusCode::BAD_REQUEST, Json(json!({"code": "bad_params"}))).into_response();
+        return (StatusCode::BAD_REQUEST, Json(json!({"contract":"satori-link/v1", "code": "bad_params", "category": "invalid_target", "retry_class": "never", "message": "missing id"}))).into_response();
     }
     let wechat = st.platform == "wechat" || st.adapter.contains("wx");
     if wechat {
@@ -913,7 +1048,7 @@ async fn v1_user_get(
 ) -> impl IntoResponse {
     let uid = body.get("user_id").and_then(Value::as_str).unwrap_or("");
     if uid.is_empty() {
-        return (StatusCode::BAD_REQUEST, Json(json!({"code": "bad_params"}))).into_response();
+        return (StatusCode::BAD_REQUEST, Json(json!({"contract":"satori-link/v1", "code": "bad_params", "category": "invalid_target", "retry_class": "never", "message": "missing id"}))).into_response();
     }
     let found = st.contacts.lock().unwrap().iter().find_map(|item| {
         let u = item.get("user").unwrap_or(item);
@@ -1000,7 +1135,7 @@ async fn v1_message_get(
         Some(m) => Json(m).into_response(),
         None => (
             StatusCode::NOT_FOUND,
-            Json(json!({"error": "message not found"})),
+            Json(json!({"contract":"satori-link/v1", "code": "not_found", "category": "invalid_target", "retry_class": "never", "message": "message not found"})),
         )
             .into_response(),
     }
@@ -1376,6 +1511,7 @@ async fn mock_reset(State(st): State<Arc<MockState>>) -> impl IntoResponse {
     st.deleted.lock().unwrap().clear();
     st.kicked.lock().unwrap().clear();
     st.forwards.lock().unwrap().clear();
+    st.history.lock().unwrap().clear();
     st.list_calls.store(0, Ordering::Relaxed);
     st.get_calls.store(0, Ordering::Relaxed);
     *st.fault.lock().unwrap() = FaultState::default();
@@ -1384,6 +1520,15 @@ async fn mock_reset(State(st): State<Arc<MockState>>) -> impl IntoResponse {
 
 async fn health() -> impl IntoResponse {
     Json(json!({"ok": true}))
+}
+
+async fn unsupported_route() -> impl IntoResponse {
+    (
+        StatusCode::NOT_FOUND,
+        Json(json!({
+            "contract":"satori-link/v1", "code":"unsupported_method", "category":"unsupported", "retry_class":"never", "message":"unsupported method"
+        })),
+    )
 }
 
 #[tokio::main]
@@ -1438,6 +1583,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         title_display: Mutex::new(HashMap::new()),
         approvals: Mutex::new(Vec::new()),
         requests: Mutex::new(Vec::new()),
+        history: Mutex::new(Vec::new()),
         session_id: format!("mock-{}-{}", std::process::id(), now_ms()),
         session_epoch: flag("--session-epoch", "1").parse().unwrap_or(1).max(1),
         avatar: std::env::var("ACUMEN_MOCK_AVATAR").unwrap_or_default(),
@@ -1498,6 +1644,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/mock/reset", post(mock_reset))
         .route("/health", get(health))
         .layer(axum::extract::DefaultBodyLimit::max(128 * 1024 * 1024))
+        .fallback(unsupported_route)
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     println!("mock-satori listening on {listen}");

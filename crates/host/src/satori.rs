@@ -118,9 +118,51 @@ fn wire_channel_matches(actual: &str, expected: &str, is_group: bool) -> bool {
         && (is_group || actual.starts_with("private:")) == expected.starts_with("private:")
 }
 
+/// satori-link/v1 错误对象里的机器可读字段。旧适配器没有这些字段时仍走下面的兼容推断。
+struct ContractErrorHint {
+    category: String,
+    retry_class: Option<String>,
+    retry_after_ms: Option<u64>,
+}
+
+fn contract_error_hint(body: &str) -> Option<ContractErrorHint> {
+    let trimmed = body.trim();
+    if !trimmed.starts_with('{') {
+        return None;
+    }
+    let value: Value = serde_json::from_str(trimmed).ok()?;
+    let category = value.get("category").and_then(Value::as_str)?.to_string();
+    Some(ContractErrorHint {
+        category,
+        retry_class: value
+            .get("retry_class")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        retry_after_ms: value.get("retry_after_ms").and_then(Value::as_u64),
+    })
+}
+
 /// HTTP 5xx 歧义判定：QQ 内核/服务器已给出明确失败码（如 code=110 被移出群）或明确“请求未交给 QQ”的 503，
 /// 属于确定失败，绝不进入对账去本地历史里捞失败气泡；只有网络超时、网关断链、明确 outcome unknown 才算结果不明。
 fn classify_5xx_ambiguous(status: u16, body: &str) -> bool {
+    if let Some(hint) = contract_error_hint(body) {
+        if hint.category == "outcome_unknown"
+            || hint.retry_class.as_deref() == Some("unknown_outcome")
+        {
+            return true;
+        }
+        if matches!(
+            hint.category.as_str(),
+            "unsupported"
+                | "permission_denied"
+                | "invalid_target"
+                | "temporarily_unavailable"
+                | "rate_limited"
+                | "platform_error"
+        ) {
+            return false;
+        }
+    }
     if body.contains("send outcome unknown")
         || body.contains("outcome unknown")
         || body.contains("code=-2")
@@ -173,6 +215,39 @@ fn classify_retry_unsent(
     body: &str,
     header_retry_after_ms: Option<u64>,
 ) -> Option<u64> {
+    if let Some(hint) = contract_error_hint(body) {
+        let retry = hint.retry_class.as_deref();
+        if hint.category == "outcome_unknown" || retry == Some("unknown_outcome") {
+            return None;
+        }
+        if retry == Some("never") {
+            return None;
+        }
+        if matches!(retry, Some("safe") | Some("safe_after_delay")) {
+            let default_ms = match hint.category.as_str() {
+                "rate_limited" => 3000,
+                "temporarily_unavailable" => 5000,
+                _ => 2000,
+            };
+            let hinted = hint
+                .retry_after_ms
+                .or(header_retry_after_ms)
+                .or_else(|| retry_after_from_body(body))
+                .unwrap_or(default_ms);
+            let (low, high) = if hint.category == "rate_limited" {
+                (500, 30_000)
+            } else {
+                (500, 60_000)
+            };
+            return Some(hinted.clamp(low, high));
+        }
+        if matches!(
+            hint.category.as_str(),
+            "unsupported" | "permission_denied" | "invalid_target" | "platform_error"
+        ) {
+            return None;
+        }
+    }
     let lower = body.to_ascii_lowercase();
     let hinted = header_retry_after_ms.or_else(|| retry_after_from_body(body));
     if status == 429 {
@@ -610,13 +685,14 @@ impl SatoriManager {
             }
         };
         let status = response.status();
+        let header_retry_after = response
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_retry_after_ms);
         let body = response.text().await.unwrap_or_default();
         if !status.is_success() {
-            let retry_ms = if status.as_u16() == 429 || status.is_server_error() {
-                Some(2000)
-            } else {
-                None
-            };
+            let retry_ms = classify_retry_unsent(status.as_u16(), &body, header_retry_after);
             return Err(SatoriError {
                 message: format!(
                     "upload.create HTTP {}: {}",
@@ -1760,6 +1836,67 @@ mod resolve_tests {
             classify_retry_unsent(500, "send failed (code=-2): outcome unknown", None),
             None
         );
+    }
+
+    #[test]
+    fn contract_error_fields_drive_retry_and_ambiguity() {
+        assert_eq!(
+            classify_retry_unsent(
+                503,
+                r#"{"contract":"satori-link/v1","code":"login_offline","category":"temporarily_unavailable","retry_class":"safe"}"#,
+                None
+            ),
+            Some(5000),
+            "contract safe pre-dispatch rejection is retryable without legacy code guessing"
+        );
+        assert_eq!(
+            classify_retry_unsent(
+                429,
+                r#"{"category":"rate_limited","retry_class":"safe_after_delay","retry_after_ms":1500}"#,
+                None
+            ),
+            Some(1500),
+            "explicit retry_after_ms wins"
+        );
+        assert_eq!(
+            classify_retry_unsent(
+                503,
+                r#"{"category":"temporarily_unavailable","retry_class":"safe_after_delay","retry_after_ms":1200}"#,
+                Some(9000)
+            ),
+            Some(1200),
+            "body retry_after_ms is more precise than the legacy header"
+        );
+        assert_eq!(
+            classify_retry_unsent(
+                503,
+                r#"{"category":"outcome_unknown","retry_class":"unknown_outcome","diagnostic_ref":"diag://x"}"#,
+                Some(5000)
+            ),
+            None,
+            "unknown outcome is never blindly retried"
+        );
+        assert_eq!(
+            classify_retry_unsent(
+                503,
+                r#"{"category":"platform_error","retry_class":"never","diagnostic_ref":"diag://x"}"#,
+                Some(5000)
+            ),
+            None,
+            "platform error with retry_class never is not retried"
+        );
+        assert!(classify_5xx_ambiguous(
+            503,
+            r#"{"category":"outcome_unknown","retry_class":"unknown_outcome","diagnostic_ref":"diag://x"}"#
+        ));
+        assert!(!classify_5xx_ambiguous(
+            503,
+            r#"{"category":"temporarily_unavailable","retry_class":"safe","message":"login_offline"}"#
+        ));
+        assert!(!classify_5xx_ambiguous(
+            500,
+            r#"{"category":"platform_error","retry_class":"never","diagnostic_ref":"diag://x"}"#
+        ));
     }
 
     #[test]

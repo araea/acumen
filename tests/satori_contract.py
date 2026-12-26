@@ -11,4 +11,7 @@ smoke = [sys.executable, str(contract / "smoke.py")]
 if subprocess.run(validate + ["--all-repos"], cwd=root).returncode:
     raise SystemExit(1)
 completed = subprocess.run(smoke, cwd=root)
+if completed.returncode == 0 and "--live" in sys.argv:
+    live = [sys.executable, str(root / "tests/satori_contract_live.py")]
+    completed = subprocess.run(live, cwd=root)
 raise SystemExit(completed.returncode)
