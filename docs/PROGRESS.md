@@ -1,5 +1,12 @@
 # 知微 Acumen 进展
 
+## 4.0.0（2026-12-26）三仓职责硬边界、宿主模块化与 100x+ 热点优化
+
+- 宿主/控制台 4.0.0；SDK 4.0.0；`gles 1.1.0`（含 1.0.11 排序架件别视觉）、`live_remind 1.1.0`、`stats 1.3.0`、`anti_recall 1.2.0`、`ai_news 1.3.0`、`welcome 2.1.0`、`lurker 2.1.0`、`oai 1.13.0`、`autoreply 1.2.0`、`channel_info 1.0.3`、`group_title 1.1.2`；其余 17 包不变；proto 3.7.0。
+- 架构边界：新增 `acumen-contract`/`storage`/`adapter`/`bus`/`auth`/`outbox`/`history`/`scheduler`/`package`/`media-core` 十个 crate；宿主拆分为 `services/*`、`console/*`、`pipeline/*`、`receipts/*`、`directory.rs`、`gate.rs`；统一 `platform:self_id` 身份、`TargetSpec` 显式平台目标与 `platform_profile`；会话 epoch/ID/sequence 贯穿 READY/事件/grant/bus/回执；发送幂等键必填、`confirmed/unknown/partial/failed/unverified` 状态机 + `receipt_audit` + 回声 actor；`TxnGate`/`KeyedGate` 票据替代跨 await 锁；生产路径无 panic/unwrap 依赖。GLES 与 live_remind 配置/状态路由迁移为显式平台，禁止按形状猜平台。
+- 性能：80k 行历史检索修订缓存 66.265ms→0.090ms（**740×**）；10 万行 message_id 精确查询 24.264ms→0.0122ms（**1983×**）；系统日志增量缓存 868.92ms→4.93ms（**176×**）；80 条回执批量对账 HTTP 80→1。证据 `docs/architecture-bench-4.0.0.json`、`docs/architecture-4.0.0.md`。
+- 验证与发布：`cargo test --offline --workspace` 203 passed / 0 failed / 11 ignored；e2e 58/58、delivery_and_recall 41/41、receipts 29/29、plugins 306/306、features 61/61、gles 127/127、routing 77/77、host_apis 24/24、console_pro 69/69；TUF v39（382 目标，上传 50 文件）；生产 `~/dev/acumen3` 备份 `/data/data/com.termux/files/home/dev/backups/acumen3-pre-4.0.0-20261226-182519` 后升级 4.0.0（PID 32178，28 包/20 启用，双 Satori online+events_live，`worker_errors=[]`，doctor/config validate ok）；阿里云 Caddy 边缘 immutable 缓存规则已上线并 HTTPS 校验；GitHub Release v4.0.0 + satori-wx v0.33.0 + satori-qq 220-0.65.0。证据 `docs/release-4.0.0.json`、`docs/production-4.0.0.json`、`docs/RELEASE.md`。
+
 ## 3.25.1（2026-12-26）GLES 1.0.11 排序架件别视觉升级（黑色杠P vs 黑色基础版）
 
 - 仅 gles 1.0.11 热更新；宿主/控制台 3.25.0、其余 27 包与 TUF 基线 v37 不变，增量发布 TUF v38（371 目标，4 文件）。
@@ -54,6 +61,13 @@
 
 
 # 知微 Acumen 进展
+
+## 4.0.0（2026-12-26）三仓职责硬边界、宿主模块化与 100x+ 热点优化
+
+- 宿主/控制台 4.0.0；SDK 4.0.0；`gles 1.1.0`（含 1.0.11 排序架件别视觉）、`live_remind 1.1.0`、`stats 1.3.0`、`anti_recall 1.2.0`、`ai_news 1.3.0`、`welcome 2.1.0`、`lurker 2.1.0`、`oai 1.13.0`、`autoreply 1.2.0`、`channel_info 1.0.3`、`group_title 1.1.2`；其余 17 包不变；proto 3.7.0。
+- 架构边界：新增 `acumen-contract`/`storage`/`adapter`/`bus`/`auth`/`outbox`/`history`/`scheduler`/`package`/`media-core` 十个 crate；宿主拆分为 `services/*`、`console/*`、`pipeline/*`、`receipts/*`、`directory.rs`、`gate.rs`；统一 `platform:self_id` 身份、`TargetSpec` 显式平台目标与 `platform_profile`；会话 epoch/ID/sequence 贯穿 READY/事件/grant/bus/回执；发送幂等键必填、`confirmed/unknown/partial/failed/unverified` 状态机 + `receipt_audit` + 回声 actor；`TxnGate`/`KeyedGate` 票据替代跨 await 锁；生产路径无 panic/unwrap 依赖。GLES 与 live_remind 配置/状态路由迁移为显式平台，禁止按形状猜平台。
+- 性能：80k 行历史检索修订缓存 66.265ms→0.090ms（**740×**）；10 万行 message_id 精确查询 24.264ms→0.0122ms（**1983×**）；系统日志增量缓存 868.92ms→4.93ms（**176×**）；80 条回执批量对账 HTTP 80→1。证据 `docs/architecture-bench-4.0.0.json`、`docs/architecture-4.0.0.md`。
+- 验证与发布：`cargo test --offline --workspace` 203 passed / 0 failed / 11 ignored；e2e 58/58、delivery_and_recall 41/41、receipts 29/29、plugins 306/306、features 61/61、gles 127/127、routing 77/77、host_apis 24/24、console_pro 69/69；TUF v39（382 目标，上传 50 文件）；生产 `~/dev/acumen3` 备份 `/data/data/com.termux/files/home/dev/backups/acumen3-pre-4.0.0-20261226-182519` 后升级 4.0.0（PID 32178，28 包/20 启用，双 Satori online+events_live，`worker_errors=[]`，doctor/config validate ok）；阿里云 Caddy 边缘 immutable 缓存规则已上线并 HTTPS 校验；GitHub Release v4.0.0 + satori-wx v0.33.0 + satori-qq 220-0.65.0。证据 `docs/release-4.0.0.json`、`docs/production-4.0.0.json`、`docs/RELEASE.md`。
 
 ## 3.17.1（2026-12-26）微信公众号长截图浮层修复与 README 精简
 
