@@ -9,7 +9,7 @@
     },
     "filter_panel_aligned_grid": {
       "ok": true,
-      "detail": "{\"summaryH\":54,\"centers\":0.0078125,\"bodyDisplay\":\"grid\",\"rowInfo\":[{\"y\":335,\"n\":3,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44},{\"y\":385,\"n\":3,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44},{\"y\":435,\"n\":1,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44},{\"y\":520,\"n\":3,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44},{\"y\":570,\"n\":2,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44}],\"chips\":12,\"chipH\":[44,44,44,44,44,44,44,44,44,44,44,44],\"inside\":true,\"sortH\":44,\"sortInsideFoot\":true,\"footSpan\":true,\"badge\":\"27 项\",\"hint\":\"全部用途 · 全部状态 · 按用途分组\",\"panelSame\":true,\"overflow\":0}"
+      "detail": "{\"summaryH\":54,\"centers\":0.0078125,\"bodyDisplay\":\"grid\",\"rowInfo\":[{\"y\":335,\"n\":3,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44},{\"y\":385,\"n\":3,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44},{\"y\":435,\"n\":1,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44},{\"y\":520,\"n\":3,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44},{\"y\":570,\"n\":2,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44}],\"chips\":12,\"chipH\":[44,44,44,44,44,44,44,44,44,44,44,44],\"inside\":true,\"sortH\":44,\"sortInsideFoot\":true,\"footSpan\":true,\"badge\":\"28 项\",\"hint\":\"全部用途 · 全部状态 · 按用途分组\",\"panelSame\":true,\"overflow\":0}"
     },
     "filter_interaction_in_place": {
       "ok": true,
@@ -29,7 +29,7 @@
     },
     "config_welcome_mobile_layout": {
       "ok": true,
-      "detail": "{\"open\":true,\"bodyOverflow\":0,\"pageOverflow\":0,\"heroH\":130,\"heroToggleRow\":true,\"navStatic\":true,\"navToolbarGap\":292,\"toolbarSticky\":true,\"masterRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":0},\"nestedRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":2.25},\"resets\":0,\"dirty\":0,\"outOfBounds\":0,\"tplTextareas\":[{\"h\":86,\"sh\":84,\"ch\":84},{\"h\":110,\"sh\":108,\"ch\":108},{\"h\":86,\"sh\":84,\"ch\":84}],\"fields\":40,\"savebarH\":62}"
+      "detail": "{\"open\":true,\"bodyOverflow\":0,\"pageOverflow\":0,\"heroH\":130,\"heroToggleRow\":true,\"navStatic\":true,\"navToolbarGap\":241,\"toolbarSticky\":true,\"masterRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":0},\"nestedRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":2.25},\"resets\":0,\"dirty\":0,\"outOfBounds\":0,\"tplTextareas\":[{\"h\":86,\"sh\":84,\"ch\":84},{\"h\":110,\"sh\":108,\"ch\":108},{\"h\":86,\"sh\":84,\"ch\":84}],\"fields\":40,\"savebarH\":62}"
     },
     "config_welcome_toolbar_pins": {
       "ok": true,
@@ -37,7 +37,7 @@
     },
     "config_lurker_mobile_layout": {
       "ok": true,
-      "detail": "{\"open\":true,\"bodyOverflow\":0,\"pageOverflow\":0,\"heroH\":130,\"heroToggleRow\":true,\"navStatic\":true,\"navToolbarGap\":10,\"toolbarSticky\":true,\"masterRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":0},\"nestedRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":2.25},\"resets\":0,\"dirty\":0,\"outOfBounds\":0,\"tplTextareas\":[{\"h\":110,\"sh\":108,\"ch\":108},{\"h\":110,\"sh\":108,\"ch\":108},{\"h\":110,\"sh\":108,\"ch\":108}],\"fields\":39,\"savebarH\":62}"
+      "detail": "{\"open\":true,\"bodyOverflow\":0,\"pageOverflow\":0,\"heroH\":130,\"heroToggleRow\":true,\"navStatic\":true,\"navToolbarGap\":10,\"toolbarSticky\":true,\"masterRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":0},\"nestedRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":2.25},\"resets\":0,\"dirty\":0,\"outOfBounds\":0,\"tplTextareas\":[{\"h\":134,\"sh\":132,\"ch\":132},{\"h\":110,\"sh\":108,\"ch\":108},{\"h\":134,\"sh\":132,\"ch\":132}],\"fields\":39,\"savebarH\":62}"
     },
     "config_lurker_toolbar_pins": {
       "ok": true,

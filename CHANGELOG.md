@@ -8,6 +8,7 @@
 - **配置工作台**：修复通用 `.p-field` 列方向覆盖总开关/布尔行导致开关掉行；嵌套对象字段改对齐卡片（桌面双列、宽字段整行、移动单列），去除固定对象重复标题与「添加子项」；重置按钮只在真实未保存脏态显示（修复非默认配置满屏「重置」）；模板说法卡片紧凑且 textarea 自适应内容（64–200px）；配图空态压缩横向条；保存栏移动端 ≤64px；28 插件 × 390/1280 巡检零溢出、零越界、清洁态 0 个可见重置。
 - **手势**：统一横向分页序列 `首页 → 已安装 → 发现新功能 → 记忆 → 任务 → 设置`（循环）；已安装右滑进首页、左滑进发现；发现左滑进记忆、右滑回已安装；设置四分区（日常/账号/范围/维护）左右滑切换，边缘衔接任务/首页；跟手位移 + 预览胶囊（图标+名称），中途反向实时翻转，取消回弹，`Alt+←/→` 等价，尊重减少动效。
 - **验收**：新增 `scripts/ui_usability_67_e2e.mjs` **23/23**；`ui_shadcn_e2e` **27/27**；`ui_contrast_v6` **46 状态 0 违规**（另任务页 120 条夹具明暗审计 0 违规）；`tests/console.py` **111/111**、`tests/console_pro.py` **86/86**、`cargo test -p acumen-host` **21 passed / 6 ignored**；28 插件配置 390/1280 巡检通过。证据 `docs/design-6.7.0.md`、`docs/usability-6.7.0.json`、`docs/shadcn-e2e-6.7.0.json`、`docs/contrast-6.7.0.json`、`docs/performance/console-6.7.0.json`、`docs/screenshots/v670/`。
+- **发布与生产**：TUF 保持 v50（395 目标，39 文件上传/1004 跳过），阿里云 HTTPS 哈希一致 + immutable/no-cache + gzip；本机生产原子升级 PID 3292（备份 `architecture-upgrade-20261226T212634Z`），28 包/21 启用、双 Satori online+events_live、worker_errors=[]、doctor/config validate ok、回执未决 0、update check 收敛 6.7.0；GitHub Release v6.7.0（代码提交 `ca713d094b19f0adb05d3971ffcf80f795eb5c05`）。
 
 ## 6.6.0
 

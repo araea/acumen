@@ -1,0 +1,120 @@
+{
+  "version": "6.7.0",
+  "recorded_at": 1798320682,
+  "host": "6.7.0",
+  "console": "6.7.0",
+  "proto": "3.8.0",
+  "sdk": "6.0.0",
+  "plugins_changed": {},
+  "plugins_unchanged": 28,
+  "summary": "WebUI 排版精修与全站分页手势：功能页筛选等宽网格、最近使用 2×2 对齐、任务页渐进加载替代展开全部、配置工作台对齐与去噪、功能页/设置四分区左右滑手势",
+  "host_binary": {
+    "sha256": "33babfb5e9f1d523610d84bd4cac7e5119c7d709dda909cca231a514a264e671",
+    "size": 26208768
+  },
+  "console_bundle": {
+    "sha256": "ac75a9105596742bc801ed9457fed25c069ca028104fc5a6fd46d7d2443851f8",
+    "files": 34,
+    "download_files": 35,
+    "version": "6.7.0",
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "console_css_gzip_bytes": 68150
+  },
+  "core": {
+    "binary_size": 26208768,
+    "binary_sha256": "33babfb5e9f1d523610d84bd4cac7e5119c7d709dda909cca231a514a264e671",
+    "filename": "acumen-6.7.0-android-aarch64.gz",
+    "kind": "core",
+    "published": true,
+    "sha256": "e1a2c6313c438a08cfdcc286a75d52d16ebb51ee5353ab57f5ce263e75e6f5fe",
+    "size": 11349350,
+    "version": "6.7.0"
+  },
+  "tuf": {
+    "baseline_timestamp_version": 50,
+    "timestamp_version": 50,
+    "targets_version": 50,
+    "snapshot_version": 50,
+    "timestamp_sha256": "f3f3a5868e465822d811495d7b2d3311ec67852c8a124066a484ce1ee045dc5b",
+    "targets_total": 395,
+    "published_files": 39,
+    "skipped_base_files": 1004,
+    "unchanged": true
+  },
+  "artifacts": {
+    "acumen-6.7.0-android-aarch64.gz": {
+      "size": 11338799,
+      "sha256": "fc6e7abf9364e47c3ed1e447f3a9ce52b1fbbf92b66ea9dd3527ae2ccf12ddb1"
+    },
+    "acumen-v3-6.7.0-offline.tar.gz": {
+      "size": 56694792,
+      "sha256": "7b51037d95d27b548e3d4512468d4de456c1c4e00c60842bb476fa9164c3318c"
+    },
+    "acumen-v3-6.7.0-repo.tar.gz": {
+      "size": 44737956,
+      "sha256": "08b4cb4b1c5f1f471ced2af977853d1d83a9c556fc636f0e0e03f18a6cf088be"
+    },
+    "acumen-sdk-6.0.0.tar.gz": {
+      "size": 31269,
+      "sha256": "f52f5d8ff0eb236fe9d0ef8550927227358a79aa979a9d175fce8e123bfb2f8a"
+    }
+  },
+  "ui": {
+    "design": "shadcn/ui new-york · 等宽筛选网格 · 2×2 最近使用 · 对齐任务行与渐进加载 · 配置工作台对齐 · 全站分页手势",
+    "sources": [
+      "res/console-src/app.js",
+      "res/console-src/workspace.js",
+      "res/console-src/shadcn.css",
+      "res/console-src/usability.css",
+      "res/console-src/sw.js",
+      "res/console/index.html"
+    ],
+    "design_doc": "docs/design-6.7.0.md",
+    "screenshots": "docs/screenshots/v670/"
+  },
+  "performance": {
+    "console_css_min_bytes": 427148,
+    "console_css_gzip_bytes": 67977,
+    "app_js_min_bytes": 538389,
+    "app_js_gzip_bytes": 152905,
+    "theme_js_bytes": 12789,
+    "theme_js_gzip_bytes": 4947,
+    "home_ready_ms": 133,
+    "page_switch_ms": 422,
+    "theme_switch_ms": 43,
+    "source": "docs/shadcn-e2e-6.7.0.json"
+  },
+  "tests": {
+    "cargo_host": "21 passed / 0 failed / 6 ignored",
+    "console": "111 passed",
+    "console_pro": "86/86",
+    "ui_shadcn_e2e": "27/27",
+    "ui_contrast_v6": "46 states / 0 violations",
+    "ui_prod_check": "30/30",
+    "ui_usability_67_e2e": "23/23"
+  },
+  "cloud": {
+    "host": "120.26.241.127",
+    "path": "/var/www/bot-updates/acumen-v3",
+    "https_verified": true,
+    "caddy_immutable_cache": true,
+    "gzip": true,
+    "console_core_latest": "6.7.0",
+    "timestamp_version": 50,
+    "published_files": 39,
+    "skipped_base_files": 1004,
+    "ssh_bot_channel": "bot (atomic publish verified; 39 files uploaded, 1004 unchanged skipped)",
+    "note": "阿里云 Debian 12 保持只读静态分发 + Caddy 边缘缓存；ssh bot 仅作原子发布通道；TUF 元数据与 28 个插件目标不变。"
+  },
+  "local_production": {
+    "record": "docs/production-6.7.0.json",
+    "host": "6.7.0",
+    "console": "6.7.0",
+    "backup": "~/dev/acumen3/backups/architecture-upgrade-20261226T212634Z",
+    "deployed_pid": 3292
+  },
+  "commits": {
+    "acumen": "ca713d094b19f0adb05d3971ffcf80f795eb5c05"
+  },
+  "github_release": "https://github.com/araea/acumen/releases/tag/v6.7.0"
+}

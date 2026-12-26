@@ -69,11 +69,11 @@
     },
     "config_sheet_nav_toolbar_no_overlap": {
       "ok": true,
-      "detail": "{\"toolbarSticky\":true,\"navStatic\":true,\"overlap\":false,\"toolbarVisible\":true,\"pad\":32,\"iconFits\":true,\"firstGroupTop\":208,\"bodyTop\":133}"
+      "detail": "{\"toolbarSticky\":true,\"navStatic\":true,\"overlap\":false,\"toolbarVisible\":true,\"pad\":32,\"iconFits\":true,\"firstGroupTop\":207,\"bodyTop\":132}"
     },
     "config_scroll_search_pins_without_overlap": {
       "ok": true,
-      "detail": "{\"scrollTop\":1000,\"topGap\":0,\"pinned\":true,\"hitInsideToolbar\":true,\"bodyTop\":133}"
+      "detail": "{\"scrollTop\":1000,\"topGap\":0,\"pinned\":true,\"hitInsideToolbar\":true,\"bodyTop\":132}"
     },
     "desktop_layout": {
       "ok": true,
@@ -89,11 +89,11 @@
     },
     "page_switch_clean": {
       "ok": true,
-      "detail": "{\"ms\":372,\"tab\":\"memory\",\"leave\":0,\"enter\":false,\"anim\":\"none\",\"opacity\":1}"
+      "detail": "{\"ms\":422,\"tab\":\"memory\",\"leave\":0,\"enter\":false,\"anim\":\"none\",\"opacity\":1}"
     },
     "theme_switch_fast": {
       "ok": true,
-      "detail": "{\"ms\":52,\"paper\":\"fog\",\"sheet\":true}"
+      "detail": "{\"ms\":43,\"paper\":\"fog\",\"sheet\":true}"
     },
     "settings_tool_hub": {
       "ok": true,
@@ -101,11 +101,11 @@
     },
     "help_sheet": {
       "ok": true,
-      "detail": "{\"open\":true,\"cmds\":61,\"overflow\":0}"
+      "detail": "{\"open\":true,\"cmds\":52,\"overflow\":0}"
     },
     "home_ready_under_1s": {
       "ok": true,
-      "detail": "167"
+      "detail": "133"
     },
     "zero_js_errors": {
       "ok": true,
@@ -114,17 +114,17 @@
   },
   "metrics": {
     "home": {
-      "readyNow": 1749,
-      "dcl": 150,
-      "load": 157,
-      "requests": 10,
-      "transferKb": 1065,
+      "readyNow": 1740,
+      "dcl": 189,
+      "load": 191,
+      "requests": 11,
+      "transferKb": 324,
       "themeLoaded": false,
-      "domNodes": 492,
-      "cssBytes": 427288
+      "domNodes": 493,
+      "cssBytes": 68150
     },
     "pageSwitch": {
-      "ms": 372,
+      "ms": 422,
       "tab": "memory",
       "leave": 0,
       "enter": false,
@@ -132,10 +132,10 @@
       "opacity": 1
     },
     "themeSwitch": {
-      "ms": 52,
+      "ms": 43,
       "paper": "fog",
       "sheet": true
     },
-    "homeReadyMs": 167
+    "homeReadyMs": 133
   }
 }

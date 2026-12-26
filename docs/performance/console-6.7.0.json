@@ -5,9 +5,9 @@
     "docs/usability-6.7.0.json",
     "docs/screenshots/v670/"
   ],
-  "home_ready_ms": 167,
-  "theme_switch_ms": 52,
-  "page_switch_ms": 372,
+  "home_ready_ms": 133,
+  "theme_switch_ms": 43,
+  "page_switch_ms": 422,
   "console_css_min_bytes": 427148,
   "console_css_gzip_bytes": 67977,
   "app_js_min_bytes": 538389,
@@ -38,10 +38,14 @@
   },
   "config_audit": {
     "plugins_checked": 28,
-    "viewports": ["390x844", "1280x900"],
+    "viewports": [
+      "390x844",
+      "1280x900"
+    ],
     "horizontal_overflow": 0,
     "out_of_bounds_fields": 0,
     "visible_reset_when_clean": 0,
     "template_auto_height": true
-  }
+  },
+  "measured_env": "production acumen3 6.7.0"
 }

@@ -1,3 +1,10 @@
+## 6.7.0（2026-12-27）WebUI 排版精修与全站分页手势
+
+- 宿主/控制台 6.7.0；SDK 6.0.0；proto 3.8.0；28 个插件包不变（gles 2.4.1）。
+- 功能页筛选：3 列等宽 44px 网格（桌面两列 + 全宽底栏）、摘要显示全部用途/状态/排序、原位显隐零闪烁保留；最近使用补齐 2×2（移动）/4 等分（桌面）44px 对齐网格；后台任务移除「展开全部/收起任务」，改 24 条渐进追加（滚动 0 位移）+ 对齐单列任务行、3×2 指标与带计数状态筛选，移除错配 content-visibility 占位；插件配置修复总开关/布尔行方向覆盖、嵌套对象卡片、清洁态隐藏重置、固定对象去「添加子项」、模板自适应高度、配图空态压缩与保存栏紧凑；统一全站分页手势：首页→已安装→发现新功能→记忆→任务→设置循环，功能页双向切换、设置四分区左右滑（边缘接任务/首页），跟手位移/目标预览/反向翻转/取消回弹/Alt+方向键。
+- 验收：新增 `ui_usability_67_e2e` 23/23；`ui_shadcn_e2e` 27/27（生产首页 133ms、切页 422ms、主题 43ms）；`ui_contrast_v6` 46 状态 0 违规；生产只读 `ui_prod_check` 30/30；`tests/console.py` 111/111、`tests/console_pro.py` 86/86、`cargo test -p acumen-host` 21 passed/6 ignored；28 插件配置 390/1280 巡检零溢出。
+- 发布与生产：TUF 保持 v50（395 目标，39 文件上传/1004 跳过）；阿里云 HTTPS 哈希一致 + immutable/no-cache + gzip；本机生产原子升级 PID 3292（回滚点 `architecture-upgrade-20261226T212634Z`），28 包/21 启用、双 Satori online+events_live、worker_errors=[]、doctor/config validate ok、回执 failed 0/dismissed 49/unresolved 0、`update check` 收敛 console/core 6.7.0；GitHub Release v6.7.0（代码提交 `ca713d094b19f0adb05d3971ffcf80f795eb5c05`）。证据 `docs/design-6.7.0.md`、`docs/release-6.7.0.json`、`docs/production-6.7.0.json`、`docs/usability-6.7.0.json`、`docs/shadcn-e2e-6.7.0.json`、`docs/contrast-6.7.0.json`、`docs/screenshots/v670/`。
+
 ## 6.6.0（2026-12-27）WebUI 四项修复与配置工作台精修
 
 - 宿主/控制台 6.6.0；SDK 6.0.0；proto 3.8.0；28 个插件包不变。
