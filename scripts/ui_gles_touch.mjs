@@ -72,61 +72,115 @@ try {
   ok('touch.page_ready', ready);
 
   const layout = await evaluate(`(() => {
-    const rect = (s) => { const el = document.querySelector(s); if (!el) return null; const r = el.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; };
+    const rect = (s) => { const el = document.querySelector(s); if (!el) return null; const r = el.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
+    const top = rect('.top'), tabs = rect('#tabs');
     return {
       innerWidth, scrollWidth: document.documentElement.scrollWidth,
       bodyBg: getComputedStyle(document.body).backgroundColor,
       saveBg: getComputedStyle(document.querySelector('#saveBtn')).backgroundColor,
-      saveBtn: rect('#saveBtn'), healthBtn: rect('#healthBtn'), refreshBtn: rect('#refreshBtn'),
-      siteInput: rect('#site_url'), toggle: rect('.toggle'), chip: rect('.chip'),
+      saveBtn: rect('#saveBtn'), refreshBtn: rect('#refreshBtn'),
+      top, tabs,
       viewportFit: !!document.querySelector('meta[name=viewport]')?.content.includes('viewport-fit=cover'),
-      groups: document.querySelectorAll('#groups .group').length,
-      chips: document.querySelectorAll('#groups .chip').length,
-      health: document.querySelector('#healthPill')?.textContent || ''
+      health: document.querySelector('#healthPill')?.textContent.trim() || '',
+      tabsCount: document.querySelectorAll('#tabs [role=tab]').length,
+      hasTokenField: /只读令牌|access_token/.test(document.body.innerHTML)
     };
   })()`);
   ok('touch.graphite_light_tokens', layout.bodyBg === 'rgb(243, 241, 236)' && layout.saveBg === 'rgb(75, 82, 91)', { bodyBg: layout.bodyBg, saveBg: layout.saveBg });
   ok('touch.no_horizontal_overflow_390', layout.scrollWidth <= layout.innerWidth + 1, { innerWidth: layout.innerWidth, scrollWidth: layout.scrollWidth });
-  const targets = { saveBtn: layout.saveBtn, healthBtn: layout.healthBtn, refreshBtn: layout.refreshBtn, siteInput: layout.siteInput, toggle: layout.toggle, chip: layout.chip };
-  ok('touch.targets_at_least_44px', Object.values(targets).every((r) => r && r.h >= 44), targets);
+  ok('touch.tabs_and_top_do_not_overlap', layout.tabsCount === 5 && layout.top && layout.tabs && layout.tabs.top >= layout.top.bottom - 1, { top: layout.top, tabs: layout.tabs, count: layout.tabsCount });
+  ok('touch.top_targets_at_least_44px', layout.saveBtn && layout.refreshBtn && [layout.saveBtn, layout.refreshBtn].every((r) => r && r.h >= 44), { saveBtn: layout.saveBtn, refreshBtn: layout.refreshBtn });
   ok('touch.safe_area_meta', layout.viewportFit, layout.viewportFit);
-  ok('touch.groups_and_chips_rendered', layout.groups >= 1 && layout.chips >= 1, { groups: layout.groups, chips: layout.chips });
+  ok('touch.no_token_field', !layout.hasTokenField, layout.hasTokenField);
 
-  // 真实触摸切换一个类型 chip，再点回原状态
-  const chipInfo = await evaluate("(() => { const el = document.querySelector('#groups .chip[data-act=\"chip\"]'); if (!el) return null; el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { val: el.dataset.val, field: el.dataset.field, on: el.classList.contains('on'), x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
-  if (chipInfo) {
-    await tap(chipInfo.x, chipInfo.y);
-    const after = await evaluate("(() => { const els = Array.from(document.querySelectorAll('#groups .chip[data-act=\"chip\"]')); const el = els.find(e => e.dataset.val === " + JSON.stringify(chipInfo.val) + " && e.dataset.field === " + JSON.stringify(chipInfo.field) + "); return el ? el.classList.contains('on') : null; })()");
-    ok('touch.chip_toggle_flips', after !== chipInfo.on, { before: chipInfo.on, after });
-    const c2 = await evaluate("(() => { const els = Array.from(document.querySelectorAll('#groups .chip[data-act=\"chip\"]')); const el = els.find(e => e.dataset.val === " + JSON.stringify(chipInfo.val) + " && e.dataset.field === " + JSON.stringify(chipInfo.field) + "); if (!el) return null; el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
-    if (c2) { await tap(c2.x, c2.y); }
-    const restored = await evaluate("(() => { const els = Array.from(document.querySelectorAll('#groups .chip[data-act=\"chip\"]')); const el = els.find(e => e.dataset.val === " + JSON.stringify(chipInfo.val) + " && e.dataset.field === " + JSON.stringify(chipInfo.field) + "); return el ? el.classList.contains('on') : null; })()");
-    ok('touch.chip_toggle_restores', restored === chipInfo.on, { restored, expected: chipInfo.on });
-  } else {
-    ok('touch.chip_toggle_flips', false, 'no chip');
+  // 滚动时吸顶栏与标签页保持一体，不出现标题/按钮重叠
+  await evaluate("window.scrollTo(0, 620)");
+  await sleep(250);
+  const scrolled = await evaluate(`(() => {
+    const top = document.querySelector('.top').getBoundingClientRect();
+    const tabs = document.querySelector('#tabs').getBoundingClientRect();
+    const bar = document.querySelector('#appbar').getBoundingClientRect();
+    const btn = document.querySelector('#tab-subs');
+    const br = btn.getBoundingClientRect();
+    const hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
+    return { barTop: Math.round(bar.top), topBottom: Math.round(top.bottom), tabsTop: Math.round(tabs.top), tabsBottom: Math.round(tabs.bottom), hit: hit && (hit.closest('[data-tab]')?.dataset.tab || hit.id || hit.className), stuck: document.querySelector('#appbar').classList.contains('is-scrolled') };
+  })()`);
+  ok('touch.sticky_header_integrated', scrolled.barTop === 0 && scrolled.tabsTop >= scrolled.topBottom - 1 && scrolled.hit === 'subs' && scrolled.stuck, scrolled);
+  await evaluate("window.scrollTo(0, 0)");
+  await sleep(120);
+
+  // 设置页：站点地址、开关与分段控件
+  await evaluate("document.querySelector('#tab-settings').click()");
+  await sleep(400);
+  const settings = await evaluate(`(() => {
+    const rect = (s) => { const el = document.querySelector(s); if (!el) return null; const r = el.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; };
+    return { visible: !document.querySelector('#sec-settings').hidden, siteInput: rect('#site_url'), switchCard: rect('.switch-card'), segBtn: rect('.seg[data-setseg] button'), tokenField: !!document.querySelector('#access_token'), noTokenHint: /无需.*令牌/.test(document.querySelector('#sec-settings').innerText), overflow: document.documentElement.scrollWidth - innerWidth };
+  })()`);
+  ok('touch.settings_visible_and_clean', settings.visible && settings.siteInput && settings.siteInput.h >= 44 && settings.segBtn && settings.segBtn.h >= 44 && !settings.tokenField && settings.noTokenHint && settings.overflow <= 1, settings);
+  ok('touch.switch_target_44', settings.switchCard && settings.switchCard.h >= 44, settings.switchCard);
+
+  // 订阅页：组卡片、可读摘要、接收人、筛选 chip 与选择器
+  await evaluate("document.querySelector('#tab-subs').click()");
+  await sleep(400);
+  const subs = await evaluate(`(() => {
+    const group = document.querySelector('#groups .group');
+    return { visible: !document.querySelector('#sec-subs').hidden, groups: document.querySelectorAll('#groups .group').length, summaries: document.querySelectorAll('#groups .sum-chip').length, recipients: document.querySelectorAll('#groups .rec-card').length, chips: document.querySelectorAll('#groups .chip').length, pickerBtn: !!document.querySelector('[data-act="addrec"]'), overflow: document.documentElement.scrollWidth - innerWidth };
+  })()`);
+  ok('touch.subs_cards_rendered', subs.visible && subs.groups >= 1 && subs.summaries >= 3 && subs.recipients >= 1 && subs.pickerBtn && subs.overflow <= 1, subs);
+  if (subs.groups >= 1) {
+    await evaluate("(() => { const d = document.querySelector('#groups .filter-fold'); if (d) d.open = true; return true; })()");
+    await sleep(120);
+    const chipInfo = await evaluate("(() => { const el = document.querySelector('#groups .chip[data-act=\"chip\"]'); if (!el) return null; el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { val: el.dataset.val, field: el.dataset.field, on: el.classList.contains('on'), x: r.x + r.width / 2, y: r.y + r.height / 2, h: Math.round(r.height) }; })()");
+    ok('touch.filter_chip_target_44', chipInfo && chipInfo.h >= 44, chipInfo);
+    if (chipInfo) {
+      await tap(chipInfo.x, chipInfo.y);
+      const after = await evaluate("(() => { const els = Array.from(document.querySelectorAll('#groups .chip[data-act=\"chip\"]')); const el = els.find(e => e.dataset.val === " + JSON.stringify(chipInfo.val) + " && e.dataset.field === " + JSON.stringify(chipInfo.field) + "); return el ? el.classList.contains('on') : null; })()");
+      ok('touch.chip_toggle_flips', after !== chipInfo.on, { before: chipInfo.on, after });
+      const c2 = await evaluate("(() => { const els = Array.from(document.querySelectorAll('#groups .chip[data-act=\"chip\"]')); const el = els.find(e => e.dataset.val === " + JSON.stringify(chipInfo.val) + " && e.dataset.field === " + JSON.stringify(chipInfo.field) + "); if (!el) return null; el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
+      if (c2) await tap(c2.x, c2.y);
+      const restored = await evaluate("(() => { const els = Array.from(document.querySelectorAll('#groups .chip[data-act=\"chip\"]')); const el = els.find(e => e.dataset.val === " + JSON.stringify(chipInfo.val) + " && e.dataset.field === " + JSON.stringify(chipInfo.field) + "); return el ? el.classList.contains('on') : null; })()");
+      ok('touch.chip_toggle_restores', restored === chipInfo.on, { restored, expected: chipInfo.on });
+    } else {
+      ok('touch.chip_toggle_flips', false, 'no chip');
+    }
+    // 触摸一个组开关，再恢复
+    const toggle = await centerOf('#groups .switch-pill input[data-gk="enabled"]');
+    if (toggle) {
+      const before = await evaluate("document.querySelector('#groups .switch-pill input[data-gk=\"enabled\"]').checked");
+      await tap(toggle.x, toggle.y);
+      const after = await evaluate("document.querySelector('#groups .switch-pill input[data-gk=\"enabled\"]').checked");
+      ok('touch.toggle_flips', after !== before, { before, after });
+      const t2 = await centerOf('#groups .switch-pill input[data-gk="enabled"]');
+      if (t2) await tap(t2.x, t2.y);
+      const restored = await evaluate("document.querySelector('#groups .switch-pill input[data-gk=\"enabled\"]').checked");
+      ok('touch.toggle_restores', restored === before, { restored, expected: before });
+    } else {
+      ok('touch.toggle_flips', false, 'no toggle');
+    }
+    // 打开接收人选择器
+    const addBtn = await centerOf('#groups [data-act="addrec"]');
+    if (addBtn) {
+      await tap(addBtn.x, addBtn.y);
+      await sleep(450);
+      const picker = await evaluate("(() => { const p = document.querySelector('#picker'); const sheet = p && p.querySelector('.sheet'); const r = sheet ? sheet.getBoundingClientRect() : null; return { open: p && !p.hidden, tabs: document.querySelectorAll('#pickerTabs button').length, fits: r ? r.left >= 0 && r.right <= innerWidth + 1 && r.height > 100 : false, backdrop: !!p?.querySelector('.modal-scrim') }; })()");
+      ok('touch.recipient_picker_opens', picker.open && picker.tabs === 4 && picker.fits && picker.backdrop, picker);
+      await evaluate("document.querySelector('#picker .icon-btn[data-act=\"picker-close\"]')?.click()");
+      await sleep(200);
+      ok('touch.recipient_picker_closes', await evaluate("document.querySelector('#picker').hidden"), true);
+    } else {
+      ok('touch.recipient_picker_opens', false, 'no add button');
+    }
   }
 
-  // 触摸一个开关（客户端状态，不保存）
-  const toggle = await centerOf('.toggle input[data-k="enabled"]');
-  if (toggle) {
-    const before = await evaluate("document.querySelector('.toggle input[data-k=\"enabled\"]').checked");
-    await tap(toggle.x, toggle.y);
-    const after = await evaluate("document.querySelector('.toggle input[data-k=\"enabled\"]').checked");
-    ok('touch.toggle_flips', after !== before, { before, after });
-    await tap(toggle.x, toggle.y);
-    const restored = await evaluate("document.querySelector('.toggle input[data-k=\"enabled\"]').checked");
-    ok('touch.toggle_restores', restored === before, { restored, expected: before });
-  } else {
-    ok('touch.toggle_flips', false, 'no toggle');
-  }
-
-  // 触摸「站点自检」按钮：只读操作，验证点击命中与结果回填
+  // 触摸「站点自检」按钮（回到总览）
+  await evaluate("document.querySelector('#tab-overview').click()");
+  await sleep(320);
   const healthBtn = await centerOf('#healthBtn');
   if (healthBtn) {
     await tap(healthBtn.x, healthBtn.y);
     let healthText = '';
     for (let i = 0; i < 40; i++) {
-      healthText = await evaluate("document.querySelector('#healthPill')?.textContent || ''");
+      healthText = await evaluate("document.querySelector('#healthPill')?.textContent.trim() || ''");
       if (healthText && healthText !== '检查中…' && healthText !== '未检查') break;
       await sleep(150);
     }

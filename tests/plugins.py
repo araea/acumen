@@ -1067,7 +1067,7 @@ def main():
         # --- GLES 打印包合并、速查与上次重发 ---
         base.send_event(mock_port, "g-gles-pre", "!排序打印 状态", user="u1", message_id="gles-pre-1")
         cfg_plugin("gles", {
-            "enabled": True, "site_url": site, "access_token": "gles-token",
+            "enabled": True, "site_url": site,
             "subscriptions": [{"name": "打印包", "recipients": [{"target": "red:group:g-gles", "name": "打印包", "enabled": True}]}],
             "reminders_enabled": False, "shift_report_enabled": False,
             "poll_seconds": 600, "command_scope": "any", "summary_image": False,

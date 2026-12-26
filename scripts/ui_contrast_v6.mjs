@@ -134,10 +134,20 @@ for (const theme of ['light', 'dark']) {
   out.pages[theme + ':config_sheet'] = { ok: bad.length === 0, violations: bad.length };
   if (bad.length) { out.violations[theme + ':config_sheet'] = bad; totalBad += bad.length; }
   if (tokenParam) {
-    await send('Page.navigate', { url: parsedUrl.origin + '/api/plugins/gles/panel/gles_console/page?t=' + encodeURIComponent(tokenParam) }, sid); await sleep(1100);
+    await send('Page.navigate', { url: parsedUrl.origin + '/api/plugins/gles/panel/gles_console/page?t=' + encodeURIComponent(tokenParam) }, sid); await sleep(1200);
+    for (const gtab of ['overview', 'subs', 'settings', 'find', 'preview']) {
+      await ev(`(() => { document.querySelector('#tabs [data-tab="${gtab}"]')?.click(); document.querySelectorAll('.filter-fold').forEach((d) => { d.open = true; }); return true; })()`);
+      await sleep(260);
+      bad = await ev(auditExpr);
+      out.pages[theme + ':gles_panel:' + gtab] = { ok: bad.length === 0, violations: bad.length };
+      if (bad.length) { out.violations[theme + ':gles_panel:' + gtab] = bad; totalBad += bad.length; }
+    }
+    await ev("(() => { document.querySelector('#tab-subs')?.click(); document.querySelector('#groups [data-act=\"addrec\"]')?.click(); return true; })()");
+    await sleep(420);
     bad = await ev(auditExpr);
-    out.pages[theme + ':gles_panel'] = { ok: bad.length === 0, violations: bad.length };
-    if (bad.length) { out.violations[theme + ':gles_panel'] = bad; totalBad += bad.length; }
+    out.pages[theme + ':gles_picker'] = { ok: bad.length === 0, violations: bad.length };
+    if (bad.length) { out.violations[theme + ':gles_picker'] = bad; totalBad += bad.length; }
+    await ev("document.querySelector('#picker .icon-btn[data-act=\"picker-close\"]')?.click()"); await sleep(120);
   }
 }
 out.ok = totalBad === 0; out.total = Object.keys(out.pages).length; out.violations_total = totalBad; out.js_errors = errors;

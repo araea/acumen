@@ -18,7 +18,7 @@
       "ok": true,
       "detail": {
         "checked": true,
-        "toast": "已撤销未保存修改"
+        "toast": "已放弃 1 项未保存的修改撤销"
       }
     },
     "e2e.plugin_defaults_loaded": {

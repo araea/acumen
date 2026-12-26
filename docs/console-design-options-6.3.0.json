@@ -1,0 +1,87 @@
+{
+  "version": "6.3.0",
+  "generated_at": "2026-12-27T01:15:00+08:00",
+  "design": "指令前缀列表管理、GLES 推送台全重做、单一配置面与吸顶一体化",
+  "options": {
+    "command_prefix": {
+      "A_single_text_input": "旧版：空格/逗号分隔字符串；增删需要手改，重复/超长只能保存时发现（拒绝）",
+      "B_chip_list_editor_selected": "可管理芯片列表 + 设为主 + 44px 删除 + 输入框/添加 + Enter + 快捷添加 + 内联校验（采用）：与 command_prefix 数组同构，删除芯片 0.3ms 中位 / 0.6ms p95",
+      "C_drag_sortable_list": "拖拽排序：移动端与滚动冲突、收益低（拒绝）"
+    },
+    "gles_subscriptions": {
+      "A_old_flat_page": "单页平铺全部字段与原始 target，empty group 名无意义，新增筛选用 prompt()（拒绝）",
+      "B_tabbed_cards_picker_selected": "5 标签页 + 可读组摘要/接收人卡片 + 底部接收人选择器（最近/通讯录/群成员/手动）+ 折叠筛选（采用）",
+      "C_per_group_wizard": "每组多步向导：日常改开关路径深，信息密度低（拒绝）"
+    },
+    "config_surface": {
+      "A_duplicate_host_and_panel": "旧版：manifest 配置在插件详情渲染 23 字段，GLES 面板又有一套相同配置（拒绝）",
+      "B_panel_only_manages_config_selected": "manages_config=true：控制台只保留单入口说明卡与打开按钮，面板 iframe 80dvh 作为唯一配置面，配置页卡片显示「面板内配置」（采用）",
+      "C_embed_panel_into_generic_form": "把工作台折叠进通用表单：需重建选择器/摘要/预览，双份实现（拒绝）"
+    },
+    "sticky_header": {
+      "A_top_sticky_jump_flow": "旧版：sticky .top + 流式 .jump 定位按钮，滚动时按钮从半透明标题下穿过（拒绝）",
+      "B_two_separate_sticky_bars": "两段独立 sticky：层叠与高度手工同步，仍有缝（拒绝）",
+      "C_single_sticky_appbar_with_tabs_selected": "单一 sticky appbar 包住标题行与标签栏，不透明纸面+毛玻璃，旧 .jump 删除（采用）：滚动 600px 重叠 0px，命中正确"
+    },
+    "gles_token": {
+      "A_keep_required": "继续要求 access_token + Bearer：与站点真实行为不符（拒绝）",
+      "B_optional_token": "保留字段但可选：仍有认知负担与误导（拒绝）",
+      "C_remove_entirely_selected": "删除字段/请求头/门禁/表单/文档并清理旧键（采用）：站点请求 Authorization 恒为空"
+    }
+  },
+  "measured": {
+    "settings_prefix": {
+      "remove_median_ms": 0.3,
+      "remove_p95_ms": 0.6,
+      "chips_initial": 1,
+      "touch_targets_px": [44, 44, 44, 46, 46],
+      "has_old_text_input": false
+    },
+    "gles_panel": {
+      "tabs": 5,
+      "groups": 3,
+      "recipients": 3,
+      "summary_chips": 16,
+      "token_fields_in_dom": 0,
+      "token_fields_in_manifest_schema": 0,
+      "chip_toggle_median_ms": 0.5,
+      "chip_toggle_p95_ms": 1.0,
+      "tab_switch_median_ms": 2.7,
+      "tab_switch_p95_ms": 8.9,
+      "picker_modal_visible_ms": 18.3,
+      "picker_tabs": 4,
+      "scroll_overlap_px": 0,
+      "old_jump_nav_nodes": 0
+    },
+    "duplicate_config": {
+      "old_host_schema_fields": 23,
+      "new_host_gles_fields_rendered": 0,
+      "panel_manages_config": true,
+      "panel_sheet_iframe_height_px_1280": 720
+    },
+    "accessibility": {
+      "contrast_states": 44,
+      "contrast_violations": 0,
+      "min_touch_target_px": 44,
+      "zero_js_errors": true
+    },
+    "tests": {
+      "ui_settings_gles_e2e": "38/38",
+      "ui_gles_touch": "20/20",
+      "ui_contrast_v6": "44 states / 0 violations",
+      "gles": "135/135",
+      "console_pro": "92/92",
+      "plugins": "306/306",
+      "features": "pass",
+      "console": "pass",
+      "cargo_workspace": "all passed"
+    }
+  },
+  "evidence": {
+    "performance": "docs/performance/console-6.3.0.json",
+    "contrast": "docs/contrast-6.3.0.json",
+    "touch": "docs/gles-touch-6.3.0.json",
+    "interaction": "docs/ui-settings-gles-6.3.0.json",
+    "screenshots": "docs/screenshots/v630/"
+  }
+}

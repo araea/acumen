@@ -85,7 +85,7 @@ impl Plugin for Gles {
 
     async fn on_init(&self, ctx: &PluginContext) -> Result<(), ProtoError> {
         let cfg = Config::from_value(&ctx.config());
-        if !cfg.enabled || cfg.all_targets().is_empty() || cfg.access_token.trim().is_empty() {
+        if !cfg.enabled || cfg.all_targets().is_empty() {
             let _ = ctx.schedule_cancel("watch").await;
             SCHEDULED_EVERY.store(0, Ordering::Relaxed);
             return Ok(());
@@ -97,7 +97,7 @@ impl Plugin for Gles {
     async fn on_config_changed(&self, ctx: &PluginContext, _config: Value) {
         let cfg = Config::from_value(&ctx.config());
         SCHEDULED_EVERY.store(0, Ordering::Relaxed);
-        if !cfg.enabled || cfg.all_targets().is_empty() || cfg.access_token.trim().is_empty() {
+        if !cfg.enabled || cfg.all_targets().is_empty() {
             let _ = ctx.schedule_cancel("watch").await;
         } else if let Err(error) = schedule_watch(ctx, &cfg).await {
             ctx.log(

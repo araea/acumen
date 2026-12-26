@@ -27,7 +27,7 @@
         "sprite": true,
         "svgNav": 5,
         "nav": 5,
-        "topIcons": 2
+        "topIcons": 3
       }
     },
     "search_input_16px": {
@@ -38,7 +38,7 @@
       "ok": true,
       "detail": {
         "bg": "rgb(243, 241, 236)",
-        "bgImage": "radial-gradient(1024px 512px at 50% -288px, color(srgb 0.294118 0.321569 0.356863 / 0.05), rgba(0, 0, 0, 0) 72%)",
+        "bgImage": "radial-gradient(1120px 512px at 84% -192px, color(srgb 0.294118 0.321569 0.356863 / 0.07), rgba(0, 0, 0, 0) 68%), radial-gradient(768px 416px at -12% 108%, color(srgb 0.341177 0.333333 0.364706 / 0.05), rgba(0, 0, 0, 0) 66%)",
         "primary": "#4b525b"
       }
     },
@@ -62,7 +62,7 @@
     },
     "updates_page": {
       "ok": true,
-      "detail": "跳到正文\n知微\n更新与版本\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v5.1."
+      "detail": "跳到正文\n知微\n更新与版本\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v6.3."
     },
     "updates_hero_is_quiet_graphite": {
       "ok": true,
@@ -147,7 +147,7 @@
       "ok": true,
       "detail": {
         "overflow": 0,
-        "title": 26.84,
+        "title": 27.72,
         "cards": 5
       }
     },
@@ -212,10 +212,10 @@
     "settings_page": {
       "ok": true,
       "detail": {
-        "text": "跳到正文\n知微\n系统设置\n系统设置\n日常\n账号\n范围\n维护\n名称与指令\n实例名称\n指令前缀\n多个前缀用空格或逗号分开，最多 8 个\n外观与阅读\n主题、配色与阅读习惯\n白纸 · 石墨 · 柔和 · 明暗跟随系统 · 字号标准 · 行距 标准\n自定义\n自动更新\n在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。\n高级设置 · 更新源、时间与控制台\n首页\n首页\n功能\n记忆\n任务\n设置",
+        "text": "跳到正文\n知微\n系统设置\n系统设置\n日常\n账号\n范围\n维护\n名称与指令\n实例名称\n指令前缀\n1 / 8\n!\n主前缀\n添加\n顺手添加\n+ /\n+ ！\n+ ？\n+ #\n聊天里以这些符号开头触发机器人指令；第一个是主前缀，用于帮助和指令示例。点 × 删除，点「设为主」调整主前缀；最多 8 个，每个最多 8 个字符。\n外观与阅读\n主题、配色与阅读习惯\n白纸 · 石墨 · 柔和 · 明暗跟随系统 · 字号标准 · 行距 标准\n自定义\n自动更新\n在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。\n高级设置 · 更新源、时间与控制台\n首页\n首页\n功能\n记忆\n任务\n设置",
         "overflow": 0,
         "tabs": 4,
-        "inputs": 13,
+        "inputs": 12,
         "save": 1
       }
     },
@@ -229,7 +229,7 @@
     },
     "settings_tab_system": {
       "ok": true,
-      "detail": "宿主与路径\n版本 v5.1.0 · PID 12891\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-con"
+      "detail": "宿主与路径\n版本 v6.3.0 · PID 21620\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-con"
     },
     "logs_page": {
       "ok": true,

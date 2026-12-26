@@ -224,7 +224,7 @@ async fn run_summary(
         Ok(summary) => summary,
         Err(error) => {
             let text = format!(
-                "排序站点暂不可用（{error}）。请核对站点地址、只读令牌与采集状态；发「排序状态」可看站点自检。"
+                "排序站点暂不可用（{error}）。请核对站点地址、网络与采集状态；发「排序状态」可看站点自检。"
             );
             reply_text(ctx, payload, &text, &format!("{op_base}:err")).await;
             return Ok(json!({"ok": false, "command": "summary", "error": error.to_string()}));
@@ -296,7 +296,7 @@ async fn run_status(
 ) -> Result<Value, String> {
     let text = match crate::site::read::<crate::site::Status>(ctx, cfg, "api/status", &[]).await {
         Ok(status) => crate::status::status_text(&status),
-        Err(error) => format!("排序站点状态读取失败（{error}）。请核对站点地址与只读令牌。"),
+        Err(error) => format!("排序站点状态读取失败（{error}）。请核对站点地址与网络。"),
     };
     reply_text(ctx, payload, &text, &format!("{op_base}:status")).await;
     Ok(json!({"ok": true, "command": "status"}))
@@ -600,7 +600,7 @@ async fn run_print(
             Ok(text) => reply_text(ctx, payload, &text, &format!("{op_base}:status")).await,
             Err(error) => {
                 let text = format!(
-                    "待出库清单读取失败（{error}）。请核对站点地址、只读令牌与采集状态；发「排序状态」可看自检。"
+                    "待出库清单读取失败（{error}）。请核对站点地址、网络与采集状态；发「排序状态」可看自检。"
                 );
                 reply_text(ctx, payload, &text, &format!("{op_base}:status")).await;
             }
@@ -648,7 +648,7 @@ async fn run_print(
         Ok(states) => states,
         Err(error) => {
             let text = format!(
-                "待出库清单读取失败（{error}）。请核对站点地址、只读令牌与采集状态；发「排序状态」可看自检。"
+                "待出库清单读取失败（{error}）。请核对站点地址、网络与采集状态；发「排序状态」可看自检。"
             );
             reply_text(ctx, payload, &text, &format!("{op_base}:status")).await;
             return Ok(json!({"ok": false, "command": "print", "error": error.to_string()}));

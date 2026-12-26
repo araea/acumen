@@ -104,7 +104,6 @@ pub async fn overview(ctx: &PluginContext, cfg: &Config) -> Value {
         "panel": "gles_console",
         "enabled": cfg.enabled,
         "site_url": cfg.site_url,
-        "token_set": !cfg.access_token.is_empty(),
         "reminders_enabled": cfg.reminders_enabled,
         "shift_report_enabled": cfg.shift_report_enabled,
         "period_report_enabled": cfg.period_report_enabled,
@@ -147,16 +146,12 @@ pub async fn overview(ctx: &PluginContext, cfg: &Config) -> Value {
         "config": {
             "enabled": cfg.enabled,
             "site_url": cfg.site_url,
-            "token_set": !cfg.access_token.is_empty(),
             "subscriptions": subs,
         },
     })
 }
 
 pub async fn health(ctx: &PluginContext, cfg: &Config) -> Value {
-    if cfg.access_token.trim().is_empty() {
-        return json!({"ok": false, "label": "未设置令牌", "detail": "填上站点只读令牌后才能核对采集状态。", "checked": now()});
-    }
     match tokio::time::timeout(
         Duration::from_secs(8),
         crate::site::read::<crate::site::Status>(ctx, cfg, "api/status", &[]),
@@ -178,7 +173,7 @@ pub async fn health(ctx: &PluginContext, cfg: &Config) -> Value {
             "checked": now(),
         }),
         Ok(Err(error)) => {
-            json!({"ok": false, "label": "站点未响应", "detail": format!("{error}；核对地址与令牌，或稍后再试。"), "checked": now()})
+            json!({"ok": false, "label": "站点未响应", "detail": format!("{error}；核对站点地址与网络，或稍后再试。"), "checked": now()})
         }
         Err(_) => {
             json!({"ok": false, "label": "站点超时", "detail": "8 秒内没有回应；站点可能正忙，稍后再试。", "checked": now()})
@@ -276,21 +271,12 @@ pub fn normalize_draft(body: &Value) -> Result<Value, String> {
         }
     }
     obj.insert("subscriptions".into(), json!(subs));
-    // 组装成完整配置做一次统一校验（不把令牌回给页面）。
+    // 站点无需令牌：顺手清掉历史遗留键，保持配置唯一真相。
+    obj.remove("access_token");
+    // 组装成完整配置做一次统一校验。
     let probe: Config =
         serde_json::from_value(draft.clone()).map_err(|error| format!("配置格式无效：{error}"))?;
     probe.check()?;
-    let token_empty = draft
-        .get("access_token")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .is_empty();
-    if token_empty {
-        if let Some(obj) = draft.as_object_mut() {
-            obj.remove("access_token");
-        }
-    }
     Ok(draft)
 }
 

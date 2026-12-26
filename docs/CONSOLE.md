@@ -1,4 +1,11 @@
-# 知微 Web 控制台（6.1.0）
+# 知微 Web 控制台（6.3.0）
+
+## 6.3.0 更新：指令前缀列表、GLES 单一配置面与推送台重做
+
+- **指令前缀列表管理**：系统设置「名称与指令」由逗号分隔输入框升级为芯片列表——44px 删除键、主前缀标识与「设为主」、输入框+添加按钮、Enter 添加、常用前缀快捷添加、重复/超长/至少保留一个/上限 8 个的内联校验；数据仍直接写回 `command_prefix: string[]`；删除芯片中位 0.3ms。
+- **GLES 配置单一入口**：manifest `panels[].manages_config = true`；插件详情不再渲染配置工具栏/23 个字段/吸底保存栏/「中文设置」，改为说明卡「配置与运行都在 GLES 推送台」；「全部插件配置」卡片显示「面板内配置」并直达面板；面板 sheet iframe 提升至 80dvh 作为唯一配置面。
+- **GLES 2.2.0 推送台**：移除只读令牌（无字段/无 Bearer/无门禁）；5 标签页（总览/订阅与接收人/站点与推送/认领与查找/预览试发）；sticky appbar 合并标题行与标签栏（滚动重叠 0px，旧定位按钮取消）；订阅组可读摘要胶囊与接收人卡片（平台徽标/名/ID/启停/打印包/编辑/统计）；四来源接收人选择器底部弹层（最近/通讯录/群成员/手动）；折叠筛选摘要与内联自定义添加；周期时刻芯片；撤销 toast 与分段控件。
+- **验收**：`tests/console_pro.py` 92/92、`tests/gles.py` 135/135、`tests/plugins.py` 306/306、`tests/features.py`/`tests/console.py`/`tests/host_apis.py`/`tests/config_truth.py` 通过；`scripts/ui_settings_gles_e2e.mjs` 38/38、`scripts/ui_gles_touch.mjs` 20/20、`ui_contrast_v6` 44 状态 0 违规；证据 `docs/design-6.3.0.md`、`docs/console-design-options-6.3.0.json`、`docs/performance/console-6.3.0.json`、`docs/contrast-6.3.0.json`、`docs/ui-settings-gles-6.3.0.json`、`docs/gles-touch-6.3.0.json`、`docs/screenshots/v630/`。
 
 ## 6.1.0 更新：设置工作室、放弃修改修复、插件门禁与筛选零闪烁
 

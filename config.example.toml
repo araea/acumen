@@ -54,7 +54,6 @@ card_scale = 2.0
 [plugins.gles]
 enabled = true
 site_url = "https://your-site.example/"
-access_token = "********"
 target = ""
 poll_seconds = 10
 print_pack = true

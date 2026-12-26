@@ -16,7 +16,6 @@ BIN = Path(os.environ.get("ACUMEN_BIN_DIR", str(ROOT / "target/debug")))
 WORK = PREFIX / "tmp" / "ac3-gles"
 RESULTS = []
 PROCS = []
-TOKEN = "gles-token"
 BJ = timezone(timedelta(hours=8))
 
 
@@ -152,12 +151,6 @@ class SiteHandler(BaseHTTPRequestHandler):
         if body and self.command != "HEAD":
             self.wfile.write(body)
 
-    def _auth(self):
-        if (self.headers.get("Authorization") or "") != f"Bearer {TOKEN}":
-            self._send(401, {"error": "unauthorized"})
-            return False
-        return True
-
     def _handle(self, method):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
@@ -165,9 +158,7 @@ class SiteHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0") or 0)
         body = self.rfile.read(length) if length else b""
         with SITE["lock"]:
-            SITE["requests"].append({"method": method, "path": path, "query": query, "body": body[:200].decode(errors="replace")})
-        if not self._auth():
-            return
+            SITE["requests"].append({"method": method, "path": path, "query": query, "body": body[:200].decode(errors="replace"), "authorization": self.headers.get("Authorization") or ""})
         if method == "GET" and path == "/api/inbox":
             with SITE["lock"]:
                 if SITE.get("etag") and self.headers.get("If-None-Match") == SITE["etag"]:
@@ -438,7 +429,6 @@ dev_assets = "{ROOT / 'res/console'}"
 [plugins.gles]
 enabled = true
 site_url = "{site_base}/"
-access_token = "{TOKEN}"
 reminders_enabled = true
 shift_report_enabled = true
 period_report_enabled = true
@@ -507,7 +497,7 @@ enabled = true
         ok("runtime.host_up", True)
         # 配置热加载初值
         ov = h.overview()
-        ok("panel.overview_shape", ov.get("site_url") == site_base + "/" and ov.get("token_set") and len(ov.get("subscriptions", [])) == 2 and ov.get("print_copies") == 2 and ov.get("print_single_page_two") is True, (ov.get("site_url"), ov.get("print_single_page_two")))
+        ok("panel.overview_shape", ov.get("site_url") == site_base + "/" and "token_set" not in ov and len(ov.get("subscriptions", [])) == 2 and ov.get("print_copies") == 2 and ov.get("print_single_page_two") is True, (ov.get("site_url"), ov.get("print_single_page_two"), "token_set" in ov))
         ok("panel.suggestions_seeded", "美辰" in ov.get("suggestions", {}).get("suppliers", []) and "雾灯" in ov.get("suggestions", {}).get("parts", []))
         ok("claims.migrated_v1_file", any(c.get("code") == "ABC234" for c in ov.get("claims", {}).get("items", [])), ov.get("claims"))
         ok("panel.defaults", ov.get("defaults", {}).get("period_times") == ["07:06"] and ov.get("defaults", {}).get("summary_scale") == 2.5)
@@ -517,6 +507,9 @@ enabled = true
         html_text = html.decode("utf-8", "replace") if isinstance(html, bytes) else str(html)
         ok("panel.resource_page", code == 200 and "GLES 推送台" in html_text and "GLES_PANEL_MARKER" not in html_text and len(html_text) > 10000, (code, len(html_text)))
         ok("panel.resource_graphite_touch", all(x in html_text for x in ["--primary:#4b525b", "--bg:#f3f1ec", "viewport-fit=cover", "touch-action:manipulation", "min-height:44px", "env(safe-area-inset-bottom"]), "graphite paper tokens + touch ergonomics")
+        ok("panel.resource_no_token_field", "只读令牌" not in html_text and "access_token" not in html_text, "token UI removed")
+        ok("panel.resource_tabs_and_picker", all(x in html_text for x in ["tab-overview", "tab-subs", "pickerTabs", "position:sticky", "订阅与接收人"]), "tabbed panel + recipient picker + sticky header")
+        ok("panel.manifest_manages_config", bool(ov) and any(p.get("manages_config") for p in json.loads((ROOT / "crates/plugins/gles/manifest.json").read_text(encoding="utf-8")).get("panels", [])), "manifest marks config panel")
         code, ret = h.panel("save", {"config": {"site_url": site_base + "/", "period_times": ["19:06"], "subscriptions": []}})
         ok("panel.save_rejects_bad_period", code == 200 and not ret.get("result", {}).get("ok") and "07:00" in ret.get("result", {}).get("error", ""), ret)
         code, ret = h.panel("save", {"config": {"site_url": site_base + "/", "print_copies": 9, "subscriptions": []}})
@@ -534,9 +527,9 @@ enabled = true
         # 走宿主 console 配置通道真正落盘（secret 留空不覆盖）
         code, saved = h.config(ret["result"]["config"])
         ok("panel.config_write_channel", code == 200 and saved.get("ok"), saved)
-        ok("config.secret_not_echoed", "access_token" not in json.dumps(saved) or TOKEN not in json.dumps(saved), saved.get("report", {}).get("errors"))
+        ok("config.no_token_key_saved", "access_token" not in json.dumps(saved) and "access_token" not in json.dumps(ov), saved.get("report", {}).get("errors"))
         ov2 = h.overview()
-        ok("config.preserved_secret_and_reloaded", ov2.get("token_set") and len(ov2.get("subscriptions", [])) == 2, ov2.get("token_set"))
+        ok("config.reloaded_without_token", "token_set" not in ov2 and len(ov2.get("subscriptions", [])) == 2, ov2.get("token_set"))
 
         # 调度任务绑定微信登录（QQ 排在前面也不受影响）
         code, tasks_data = h.api("/api/tasks")
@@ -553,6 +546,7 @@ enabled = true
         code, ret = h.panel("health", {})
         hr = ret.get("result", {})
         ok("panel.health_ok", hr.get("ok") and hr.get("label") == "采集在线" and "数据确认" in hr.get("detail", ""), hr)
+        ok("gles.site_requests_no_authorization", not [r for r in SITE["requests"] if r.get("authorization")], [r for r in SITE["requests"] if r.get("authorization")][:2])
         code, ret = h.panel("preview", {"view": "本班", "theme": "light"})
         pr = ret.get("result", {})
         ok("panel.preview_text_fallback", pr.get("ok") and not pr.get("has_card") and "本班统计" in pr.get("text", ""), pr)

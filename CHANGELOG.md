@@ -1,3 +1,14 @@
+## 6.3.0
+
+**指令前缀列表管理、GLES 去令牌与单一配置面、订阅/接收人可读卡片与选择器、吸顶重叠修复（宿主/控制台 6.3.0；SDK 6.0.0；gles 2.2.0，其余 27 包复用已验证签名包）。**
+
+- **系统设置指令前缀**：由单行文本输入改为可管理芯片列表——44px 删除键、主前缀标识/「设为主」、输入框+添加按钮、Enter 添加、常用前缀快捷添加；重复、超长、上限 8、至少保留一个都内联提示；保存仍写回 `command_prefix` 数组并即时热加载；真实 Chromium 删除芯片中位 0.3ms。
+- **GLES 2.2.0 去令牌**：删除 `Config.access_token`、manifest 配置字段、面板表单、`token_set`、health/调度门禁与全部 Bearer 请求头；保存时顺手清理旧 `access_token`；`site.requests` 回归断言 Authorization 恒为空。
+- **单一配置面**：proto `PanelDecl` 新增可选 `manages_config`（默认序列化省略）；GLES manifest 面板声明 true；控制台插件详情不再渲染 23 个配置字段/工具栏/保存栏/「中文设置」，只显示「配置与运行都在 GLES 推送台」入口卡；全部插件配置页直接打开面板；面板 sheet iframe 80dvh 作为唯一配置面。
+- **GLES 推送台重做**：5 标签页（总览/订阅与接收人/站点与推送/认领与查找/预览试发）；单一 sticky appbar 包住标题行与标签栏，删除旧定位按钮，滚动重叠 0px；订阅组摘要胶囊（空名显示「发给 …」）、接收人可读卡片（平台徽标/备注/显式 ID/启停/打印包偏好/编辑/统计）、四来源接收人选择器（最近/通讯录/群成员/手动，目标格式即时校验）、折叠筛选摘要+内联自定义、周期时刻芯片、删除/放弃撤销 toast、M3 分段控件；站点/报告/纸单分卡设置。
+- **验收**：`cargo test --locked --offline --workspace` 全过（gles 61 passed/5 ignored、host 21 passed/6 ignored）；`tests/gles.py` **135/135**、`tests/features.py`、`tests/console.py`、`tests/console_pro.py` **92/92**、`tests/plugins.py` **306/306**、`tests/host_apis.py`、`tests/config_truth.py` 通过；`scripts/ui_settings_gles_e2e.mjs` **38/38**、`scripts/ui_gles_touch.mjs` **20/20**、`ui_contrast_v6` **44 状态 0 违规**；证据 `docs/design-6.3.0.md`、`docs/console-design-options-6.3.0.json`、`docs/performance/console-6.3.0.json`、`docs/contrast-6.3.0.json`、`docs/ui-settings-gles-6.3.0.json`、`docs/gles-touch-6.3.0.json`、`docs/screenshots/v630/`。
+- **发布与生产**：宿主/控制台 6.3.0、gles 2.2.0，TUF v47→v48（393 targets，43 文件上传、846 基线跳过，timestamp sha256 `7624c0e5…`）；宿主 26,207,592 B `31c20d1e…`，gles 2.2.0 4,765,780 B `fd9c5c87…`，console bundle `3fd6b4f9…`，core gz 11,351,144 B `948dd347…`；阿里云 HTTPS 字节与 immutable/no-cache 头核验通过；本机生产 `~/dev/acumen3` 原子升级 PID 28960（gles worker 2.2.0 pid 29023），28 包/21 启用，双 Satori online+events_live+connected，`worker_errors=[]`，doctor/config validate ok，回执 failed 0/dismissed 49/unresolved 0，`update check` 收敛 v48；GitHub Release `v6.3.0`。详见 `docs/RELEASE.md`、`docs/release-6.3.0.json`、`docs/production-6.3.0.json`。
+
 ## 6.2.0
 
 **防撤回批量连撤真实图片保真、超限不丢图、媒体真 MIME/失败重试与纯文本安全（宿主/控制台 6.2.0；SDK 6.0.0；anti_recall 1.3.0，其余 27 包复用已验证签名包）。**

@@ -26,7 +26,6 @@ PLUGINS = [
 EXPECTED_IDS = {"echo", "repeater", "ai_news", "help", "gles", "welcome", "keyword_guard", "anti_recall", "stats"}
 
 SITE = {"digest": "d1", "sequence": "新单：配送单 #1001", "requests": [], "lock": threading.Lock()}
-TOKEN = "gles-token"
 
 def ok(name, cond, detail=""):
     RESULTS.append((name, bool(cond), detail))
@@ -177,12 +176,6 @@ class SiteHandler(BaseHTTPRequestHandler):
         if body:
             self.wfile.write(body)
 
-    def _gles_auth(self):
-        if self.headers.get("Authorization") != f"Bearer {TOKEN}":
-            self._send(401, {"error": "unauthorized"})
-            return False
-        return True
-
     def do_POST(self):
         parts = urlsplit(self.path)
         path = parts.path
@@ -192,8 +185,6 @@ class SiteHandler(BaseHTTPRequestHandler):
         with SITE["lock"]:
             SITE["requests"].append((path, self.headers.get("Authorization"), self.headers.get("If-None-Match")))
         if path.startswith("/api/pdf/"):
-            if not self._gles_auth():
-                return
             pid = path[len("/api/pdf/"):]
             data = SITE.get("pdfs", {}).get(pid)
             if data is None:
@@ -218,8 +209,6 @@ class SiteHandler(BaseHTTPRequestHandler):
             }]})
             return
         if path in ("/api/inbox", "/api/summary", "/api/status", "/api/report"):
-            if not self._gles_auth():
-                return
             if path == "/api/inbox":
                 etag = '"' + SITE["digest"] + '"'
                 if self.headers.get("If-None-Match") == etag:
@@ -356,8 +345,9 @@ def main():
             "quiet_start": "", "quiet_end": "", "resets_enabled": True, "schedule_enabled": True,
         })
         cfg_plugin("gles", {
-            "enabled": True, "site_url": site_base, "access_token": TOKEN, "target": "wechat:group:g1@chatroom",
-            "subscriptions": [], "reminders_enabled": True, "shift_report_enabled": True,
+            "enabled": True, "site_url": site_base,
+            "subscriptions": [{"name": "功能测试", "enabled": True, "recipients": [{"target": "wechat:group:g1@chatroom", "name": "测试群", "enabled": True}]}],
+            "reminders_enabled": True, "shift_report_enabled": True,
             "period_report_enabled": False, "poll_seconds": 600, "command_scope": "any", "summary_image": False,
             "push_format": "text", "report_format": "text",
         })
@@ -428,11 +418,11 @@ def main():
 
         # 5) GLES 站点与轮询
         code, _h, _ = site_get("/api/inbox")
-        ok("gles.site_bearer_required", code == 401, code)
-        code, hdrs, body = site_get("/api/inbox", {"Authorization": f"Bearer {TOKEN}"})
+        ok("gles.site_no_token_required", code == 200, code)
+        code, hdrs, body = site_get("/api/inbox")
         etag = hdrs.get("ETag")
         ok("gles.site_etag_200", code == 200 and bool(etag) and "order-1" in body, (code, etag))
-        code, _, _ = site_get("/api/inbox", {"Authorization": f"Bearer {TOKEN}", "If-None-Match": etag})
+        code, _, _ = site_get("/api/inbox", {"If-None-Match": etag})
         ok("gles.site_etag_304", code == 304, code)
         code, data = cpost("/api/plugins/gles/panel/gles_console/action/poll_now", {"params": {}})
         ok("gles.poll_action", code == 200 and data.get("result", {}).get("ok"), (code, data))
@@ -449,6 +439,9 @@ def main():
         ok("gles.summary_command", wait_text(mock2_port, "g1@chatroom", "本班统计", 8), outbox_texts(mock2_port, "g1@chatroom"))
         send_event(mock2_port, "g1@chatroom", "!排序状态", user="u1")
         ok("gles.status_command", wait_text(mock2_port, "g1@chatroom", "排序台", 8), outbox_texts(mock2_port, "g1@chatroom"))
+        with SITE["lock"]:
+            auth_used = [r for r in SITE["requests"] if r[1]]
+        ok("gles.requests_never_send_authorization", not auth_used, auth_used[:2])
 
         # 6) ai_news 服务可选依赖与 stats !统计
         code, data = cpost("/api/plugins/ai_news/panel/news_console/action/poll_now", {"confirm": '确认立即拉取并推送实时资讯到已启用的推送目标？', "params": {}})

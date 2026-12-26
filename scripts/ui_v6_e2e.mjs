@@ -169,7 +169,7 @@ try {
 
   /* ---------- 6. PWA 外壳缓存与页面加载 ---------- */
   const sw = await ev(`(async () => { try { const reg = await navigator.serviceWorker.ready; for (let i = 0; i < 40; i++) { if (navigator.serviceWorker.controller) break; await new Promise((r) => setTimeout(r, 100)); } const keys = await caches.keys(); let entries = 0; for (const k of keys) entries += (await (await caches.open(k)).keys()).length; return { active: !!(reg && reg.active), controller: !!navigator.serviceWorker.controller, keys, entries }; } catch (e) { return { error: String(e) }; } })()`);
-  check('pwa_shell_cached', sw.active && sw.controller && sw.keys.includes('acumen-console-6.1.0') && sw.entries >= 6, sw);
+  check('pwa_shell_cached', sw.active && sw.controller && sw.keys.includes('acumen-console-6.3.0') && sw.entries >= 6, sw);
 
   /* ---------- 7. 响应式 / 大字号 / 主题 / 减少动效 ---------- */
   await go('home', 'dark', 390, 844, 1800);

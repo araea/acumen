@@ -1,4 +1,13 @@
-# 测试与验收（6.2.0）
+# 测试与验收（6.3.0）
+
+## 6.3.0（指令前缀列表、GLES 无令牌/单一配置面/推送台重做）
+
+- Rust：`cargo test --locked --offline --workspace` 全过（gles 61 passed / 5 ignored；host 21 passed / 6 ignored；proto 新增 `manages_config` 可选字段序列化单测）。
+- `tests/gles.py` **135/135**：新增 `panel.resource_no_token_field`、`panel.resource_tabs_and_picker`、`panel.manifest_manages_config`、`gles.site_requests_no_authorization`、`config.no_token_key_saved`、`config.reloaded_without_token` 等；原 131 项全保留。
+- `tests/features.py`、`tests/plugins.py` **306/306**、`tests/console.py`（含 `ui_audit` 43/43、`ui_stability`、交互/回执/图库/OAI/生命周期）、`tests/console_pro.py` **92/92**、`tests/host_apis.py`、`tests/config_truth.py` 通过；`tests/gles_cards.py` 卡片视觉回归保持。
+- 真实 Chromium：`scripts/ui_settings_gles_e2e.mjs` **38/38**（前缀列表增删/设主/重复/保存/撤销；GLES 配置去重与面板唯一入口；选择器/手动校验/新增接收人/筛选摘要/自定义筛选/新建删除撤销/周期时刻/分段/预览/放弃修改/桌面暗色/零 JS 异常）；`scripts/ui_gles_touch.mjs` **20/20**；`scripts/ui_contrast_v6.mjs` **44 状态 0 违规**（新增 GLES 5 标签 × 明暗 + 选择器 × 明暗）。
+- 性能/设计：`docs/performance/console-6.3.0.json`、`docs/console-design-options-6.3.0.json`、`docs/design-6.3.0.md`；样张 `docs/screenshots/v630/`。
+- 产物：`docs/gles-results.json`、`docs/ui-settings-gles-6.3.0.json`、`docs/gles-touch-6.3.0.json`、`docs/contrast-6.3.0.json`、`docs/release-6.3.0.json`、`docs/production-6.3.0.json`。
 
 ## 6.2.0（防撤回批量连撤真实图片、超限不丢图、媒体真 MIME/失败重试）
 

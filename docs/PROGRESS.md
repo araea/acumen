@@ -1,5 +1,13 @@
 # 知微 Acumen 进展
 
+## 6.3.0（2026-12-27）指令前缀列表、GLES 推送台重做与单一配置面
+
+- 宿主/控制台 6.3.0；SDK 6.0.0；proto 3.8.0；插件仅升版 `gles 2.2.0`（其余 27 包复用已验证签名包）。
+- 指令前缀：设置页改为可管理芯片列表（44px 删除/设为主/输入添加/Enter/快捷添加/内联校验/至少保留一个），真实 Chromium 删除 0.3ms 中位；保存仍写回 `command_prefix` 数组。
+- GLES 2.2.0：彻底移除只读令牌（字段/请求头/门禁/表单/文档/旧键）；manifest `manages_config: true` 让控制台不再重复渲染 23 个字段，只留单入口与 80dvh 面板 iframe；推送台重做 5 标签页 + 单一 sticky appbar（滚动重叠 0px）+ 可读订阅组摘要/接收人卡片 + 四来源选择器 + 折叠筛选/内联自定义 + 周期时刻芯片 + 撤销 toast + 分段控件。
+- 验收：`cargo test --locked --offline --workspace` 全过（gles 61/host 21）；`tests/gles.py` 135/135、`features.py`、`console.py`、`console_pro.py` 92/92、`plugins.py` 306/306、`host_apis.py`、`config_truth.py` 通过；`ui_settings_gles_e2e` 38/38、`ui_gles_touch` 20/20、`ui_contrast_v6` 44 状态 0 违规。证据 `docs/design-6.3.0.md`、`docs/console-design-options-6.3.0.json`、`docs/performance/console-6.3.0.json`、`docs/contrast-6.3.0.json`、`docs/ui-settings-gles-6.3.0.json`、`docs/gles-touch-6.3.0.json`、`docs/screenshots/v630/`。
+- 发布与生产：TUF v47→v48（393 targets，43 文件上传、846 基线跳过，timestamp `7624c0e5…`）；宿主 26,207,592 B `31c20d1e…`，gles 2.2.0 `fd9c5c87…`（4,765,780 B），console bundle `3fd6b4f9…`，core gz 11,351,144 B `948dd347…`；阿里云 HTTPS 字节一致 + immutable/no-cache；本机生产 PID 28960（gles worker 2.2.0 pid 29023），28 包/21 启用，双连接 online+events_live+connected，worker_errors=[]，doctor/validate ok，未决回执 0；GitHub Release v6.3.0。证据 `docs/release-6.3.0.json`、`docs/production-6.3.0.json`。
+
 ## 6.2.0（2026-12-27）防撤回批量连撤真实图片与媒体保真、超限不丢图
 
 - 宿主/控制台 6.2.0；SDK 6.0.0；proto 3.8.0；插件仅升版 `anti_recall 1.3.0`（其余 27 包复用已验证签名包）。
@@ -102,6 +110,14 @@
 
 
 # 知微 Acumen 进展
+
+## 6.3.0（2026-12-27）指令前缀列表、GLES 推送台重做与单一配置面
+
+- 宿主/控制台 6.3.0；SDK 6.0.0；proto 3.8.0；插件仅升版 `gles 2.2.0`（其余 27 包复用已验证签名包）。
+- 指令前缀：设置页改为可管理芯片列表（44px 删除/设为主/输入添加/Enter/快捷添加/内联校验/至少保留一个），真实 Chromium 删除 0.3ms 中位；保存仍写回 `command_prefix` 数组。
+- GLES 2.2.0：彻底移除只读令牌（字段/请求头/门禁/表单/文档/旧键）；manifest `manages_config: true` 让控制台不再重复渲染 23 个字段，只留单入口与 80dvh 面板 iframe；推送台重做 5 标签页 + 单一 sticky appbar（滚动重叠 0px）+ 可读订阅组摘要/接收人卡片 + 四来源选择器 + 折叠筛选/内联自定义 + 周期时刻芯片 + 撤销 toast + 分段控件。
+- 验收：`cargo test --locked --offline --workspace` 全过（gles 61/host 21）；`tests/gles.py` 135/135、`features.py`、`console.py`、`console_pro.py` 92/92、`plugins.py` 306/306、`host_apis.py`、`config_truth.py` 通过；`ui_settings_gles_e2e` 38/38、`ui_gles_touch` 20/20、`ui_contrast_v6` 44 状态 0 违规。证据 `docs/design-6.3.0.md`、`docs/console-design-options-6.3.0.json`、`docs/performance/console-6.3.0.json`、`docs/contrast-6.3.0.json`、`docs/ui-settings-gles-6.3.0.json`、`docs/gles-touch-6.3.0.json`、`docs/screenshots/v630/`。
+- 发布与生产：TUF v47→v48（393 targets，43 文件上传、846 基线跳过，timestamp `7624c0e5…`）；宿主 26,207,592 B `31c20d1e…`，gles 2.2.0 `fd9c5c87…`（4,765,780 B），console bundle `3fd6b4f9…`，core gz 11,351,144 B `948dd347…`；阿里云 HTTPS 字节一致 + immutable/no-cache；本机生产 PID 28960（gles worker 2.2.0 pid 29023），28 包/21 启用，双连接 online+events_live+connected，worker_errors=[]，doctor/validate ok，未决回执 0；GitHub Release v6.3.0。证据 `docs/release-6.3.0.json`、`docs/production-6.3.0.json`。
 
 ## 4.0.0（2026-12-26）三仓职责硬边界、宿主模块化与 100x+ 热点优化
 

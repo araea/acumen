@@ -119,7 +119,7 @@
         "hasInfo": true,
         "infoText": "正在核对 2 条消息\n自动核对发送结果，无需你确认",
         "redAlerts": 0,
-        "infoColor": "rgb(97, 23, 15)",
+        "infoColor": "rgb(31, 30, 27)",
         "errColor": "rgb(159, 42, 32)",
         "bunErr": false
       }

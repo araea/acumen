@@ -345,7 +345,6 @@ struct WorkEnvelope {
 }
 
 pub async fn read_workbench(ctx: &PluginContext, c: &Config) -> Result<WorkReport> {
-    ensure!(!c.access_token.is_empty(), "尚未配置只读令牌");
     let value = crate::site::read_json(
         ctx,
         c,

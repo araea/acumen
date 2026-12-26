@@ -57,6 +57,10 @@ pub struct SubscriptionFilter {
     pub config_groups_key: Option<String>,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct PanelDecl {
@@ -66,6 +70,9 @@ pub struct PanelDecl {
     pub resource: Option<String>,
     pub actions: Vec<PanelAction>,
     pub description: String,
+    /// 专用面板是否完整托管插件配置；为 true 时控制台只保留面板入口，不再重复渲染配置表单。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub manages_config: bool,
 }
 
 impl Default for PanelDecl {
@@ -77,6 +84,7 @@ impl Default for PanelDecl {
             resource: None,
             actions: vec![],
             description: String::new(),
+            manages_config: false,
         }
     }
 }

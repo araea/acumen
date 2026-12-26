@@ -189,7 +189,6 @@ pub async fn read_json(
     path: &str,
     params: &[(&str, String)],
 ) -> Result<Value> {
-    ensure!(!cfg.access_token.is_empty(), "尚未配置只读令牌");
     let mut url = site_join(cfg, path)?;
     if !params.is_empty() {
         let pairs: Vec<String> = params
@@ -200,7 +199,6 @@ pub async fn read_json(
         url.push_str(&pairs.join("&"));
     }
     let headers = json!({
-        "Authorization": format!("Bearer {}", cfg.access_token.trim()),
         "Accept": "application/json",
         "Accept-Encoding": "gzip"
     });
@@ -232,7 +230,6 @@ pub async fn read_inbox(
     routes: &[Subscription],
     force: bool,
 ) -> Result<Inbox> {
-    ensure!(!cfg.access_token.is_empty(), "尚未配置只读令牌");
     let brief = if cfg.pdf_attachments
         && routes
             .iter()
@@ -255,10 +252,6 @@ pub async fn read_inbox(
     };
     let url = format!("{}?brief={brief}", site_join(cfg, "api/inbox")?);
     let mut headers = serde_json::Map::new();
-    headers.insert(
-        "Authorization".into(),
-        json!(format!("Bearer {}", cfg.access_token.trim())),
-    );
     headers.insert("Accept".into(), json!("application/json"));
     headers.insert("Accept-Encoding".into(), json!("gzip"));
     if !tag.is_empty() {
@@ -306,7 +299,7 @@ pub async fn read_inbox(
 /// 取站点文档（PDF）。保存到数据目录 cache/site/ 临时文件，读入内存后立即删除。
 pub async fn fetch_document(ctx: &PluginContext, cfg: &Config, path: &str) -> Result<Vec<u8>> {
     let url = site_join(cfg, path)?;
-    let headers = json!({"Authorization": format!("Bearer {}", cfg.access_token.trim())});
+    let headers = json!({"Accept": "*/*"});
     let data_dir = ctx.data_dir();
     let mut last_error: Option<anyhow::Error> = None;
     for attempt in 0..2 {

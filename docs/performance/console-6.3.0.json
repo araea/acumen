@@ -1,0 +1,58 @@
+{
+  "generated_at": "2026-12-26T17:09:44.994Z",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "settings_prefix_add_remove": {
+    "remove_median_ms": 0.3,
+    "remove_p95_ms": 0.6,
+    "note": "chip remove DOM update (add path also exercised each loop)"
+  },
+  "settings": {
+    "chips": 2,
+    "hasOldTextInput": false,
+    "touchTargets": [
+      44,
+      44,
+      44,
+      46,
+      46
+    ]
+  },
+  "gles_panel": {
+    "groups": 3,
+    "recipients": 3,
+    "summary_chips": 16,
+    "tabs": 5,
+    "token_fields": 0
+  },
+  "gles_chip_toggle": {
+    "median_ms": 0.5,
+    "p95_ms": 1,
+    "aria": "true"
+  },
+  "gles_tab_switch": {
+    "median_ms": 2.7,
+    "p95_ms": 8.9
+  },
+  "gles_picker_open": {
+    "modal_visible_ms": 18.3,
+    "sheetHeight": 364,
+    "tabs": 4
+  },
+  "gles_scroll_overlap": {
+    "header_top": 0,
+    "top_bottom": 55,
+    "tabs_top": 55,
+    "overlap_px": 0,
+    "hit_tab": "subs",
+    "old_jump_nav": 0
+  },
+  "duplicate_config_surface": {
+    "gles_config_fields_in_host_ui": 0,
+    "old_schema_fields": 23,
+    "panel_manages_config": true,
+    "token_fields_in_schema": 0
+  }
+}

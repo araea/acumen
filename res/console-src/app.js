@@ -742,7 +742,7 @@
     const secondary = [];
     if (installed) {
       if (canUpdate && pinned) secondary.push(btn('install-from-repo', ' data-id="' + esc(entry.id) + '"', '仍要更新到 v' + esc(entry.version)));
-      if (hasSchema && primary.indexOf('data-action="open-plugin-config"') < 0) secondary.push(btn('open-plugin-config', ' data-id="' + esc(pkg.id) + '"', '打开配置'));
+      if (hasSchema && !pluginConfigPanel(pkg) && primary.indexOf('data-action="open-plugin-config"') < 0) secondary.push(btn('open-plugin-config', ' data-id="' + esc(pkg.id) + '"', '打开配置'));
       if (panels.length && primary.indexOf('data-panel=') < 0) secondary.push(btn('open-panel', ' data-id="' + esc(pkg.id) + '" data-panel="' + esc(panels[0].id) + '"', panels.length > 1 ? '打开面板（' + panels.length + '）' : '打开面板'));
       if (prevs.length) secondary.push(btn('rollback-plugin', ' data-id="' + esc(pkg.id) + '"', '回退到 v' + esc(prevs[prevs.length - 1])));
       if (primary.indexOf('data-action="open-plugin"') < 0) secondary.push(btn('open-plugin', ' data-id="' + esc(pkg.id) + '"', '管理详情'));
@@ -1955,7 +1955,7 @@
     }
     const form = {
       instance_name: s.instance_name || '',
-      prefixes: (s.command_prefix || []).join(' '),
+      prefixes: Array.isArray(s.command_prefix) ? s.command_prefix.map(String) : [],
       gf: {
         enable_blacklist: !!(s.global_filter && s.global_filter.enable_blacklist),
         enable_whitelist: !!(s.global_filter && s.global_filter.enable_whitelist),
@@ -2048,7 +2048,7 @@
     const f = store.settingsForm, base = JSON.parse(store.settingsInitial);
     const body = {};
     if (f.instance_name !== base.instance_name) body.instance_name = f.instance_name.trim();
-    if (f.prefixes !== base.prefixes) body.command_prefix = uniq(f.prefixes.split(/[\s,，]+/u).filter(Boolean));
+    if (JSON.stringify(f.prefixes) !== JSON.stringify(base.prefixes)) body.command_prefix = uniq(f.prefixes.map((p) => String(p).trim()).filter(Boolean));
     for (const group of ['gf', 'update', 'console', 'channels']) {
       const changes = {};
       for (const [k, v] of Object.entries(f[group])) {
@@ -2091,7 +2091,7 @@
       }
     }
     if ('instance_name' in body && (!body.instance_name || [...body.instance_name].length > 80)) return ['general', 'instance_name', '名称需要 1 至 80 个字符。'];
-    if (body.command_prefix && (!body.command_prefix.length || body.command_prefix.length > 8 || body.command_prefix.some((p) => [...p].length > 8))) return ['general', 'prefixes', '请填写 1 至 8 个前缀，每个最多 8 个字符。'];
+    if (Array.isArray(body.command_prefix) && (!body.command_prefix.length || body.command_prefix.length > 8 || body.command_prefix.some((p) => !p || [...p].length > 8))) return ['general', 'prefixes', '请保留 1 至 8 个前缀，每个最多 8 个字符。'];
     const limits = [['console', 'port', 1, 65535], ['update', 'jitter_seconds', 0, 86400], ['update', 'check_interval_minutes', 5, 10080]];
     for (const [group, key, min, max] of limits) {
       const val = body[group]?.[key];
@@ -2101,6 +2101,16 @@
   }
   function showSettingsIssue([tab, path, message]) {
     if (store.settingsTab !== tab) { store.settingsTab = tab; render(true); }
+    if (path === 'prefixes') {
+      const pin = $('[data-prefix-input]');
+      const err = $('#prefix-error');
+      if (err) { err.textContent = message; err.hidden = false; }
+      if (pin) {
+        pin.classList.add('error'); pin.setAttribute('aria-invalid', 'true');
+        pin.focus({ preventScroll: true }); pin.scrollIntoView({ block: 'center' });
+      } else toast(message, true);
+      return;
+    }
     const input = $('[data-sf="' + CSS.escape(path) + '"]');
     if (!input) { toast(message, true); return; }
     const fold = input.closest('details'); if (fold) fold.open = true;
@@ -2398,6 +2408,92 @@
     });
     const empty = $('#scope-empty'); if (empty) { empty.hidden = matched || !document.querySelector('.scope-row'); empty.textContent = quick === 'restricted' ? '没有已设置范围的功能' : quick === 'open' ? '没有未限制的功能' : '没有找到这个功能'; }
   }
+  const PREFIX_SUGGESTIONS = ['!', '/', '！', '？', '#', '.'];
+  function prefixSetError(message) {
+    const err = $('#prefix-error');
+    if (err) { err.textContent = message || ''; err.hidden = !message; }
+    const pin = $('[data-prefix-input]');
+    if (pin) {
+      if (message) { pin.classList.add('error'); pin.setAttribute('aria-invalid', 'true'); }
+      else { pin.classList.remove('error'); pin.removeAttribute('aria-invalid'); }
+    }
+  }
+  function renderPrefixEditor() {
+    const f = store.settingsForm; if (!f) return;
+    const arr = Array.isArray(f.prefixes) ? f.prefixes : [];
+    const list = $('#prefix-list'), quick = $('#prefix-quick'), count = $('#prefix-count');
+    const input = $('#sf-prefix-input'), addBtn = $('#prefix-add-btn');
+    if (list) {
+      list.innerHTML = arr.length ? arr.map((p, i) =>
+        '<span class="prefix-chip' + (i === 0 ? ' is-primary' : '') + '" role="listitem" data-prefix-chip="' + esc(p) + '">' +
+          '<span class="prefix-glyph">' + esc(p) + '</span>' +
+          (i === 0 ? '<span class="prefix-role">主前缀</span>' : '<button type="button" class="prefix-make" data-action="prefix-primary" data-prefix="' + esc(p) + '" aria-label="将 ' + esc(p) + ' 设为主前缀" title="设为主前缀">设为主</button>') +
+          '<button type="button" class="prefix-remove" data-action="prefix-remove" data-prefix="' + esc(p) + '" aria-label="删除前缀 ' + esc(p) + '" title="删除前缀"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-close"/></svg></button>' +
+        '</span>'
+      ).join('') : '<div class="prefix-empty">至少保留一个指令前缀</div>';
+    }
+    if (count) count.textContent = arr.length + ' / 8';
+    if (quick) {
+      const missing = PREFIX_SUGGESTIONS.filter((x) => !arr.includes(x));
+      quick.innerHTML = arr.length >= 8 || !missing.length ? '' :
+        '<span class="prefix-quick-label">顺手添加</span>' + missing.slice(0, 4).map((x) =>
+          '<button type="button" class="prefix-suggest" data-action="prefix-add-one" data-prefix="' + esc(x) + '">+ ' + esc(x) + '</button>').join('');
+    }
+    if (input) {
+      input.disabled = arr.length >= 8;
+      input.placeholder = arr.length >= 8 ? '已达到 8 个前缀上限，可先删除一个' : '输入新前缀，如 ! 或 /';
+    }
+    if (addBtn) addBtn.disabled = arr.length >= 8;
+  }
+  function prefixAdd(raw) {
+    const f = store.settingsForm; if (!f) return;
+    const arr = Array.isArray(f.prefixes) ? f.prefixes : (f.prefixes = []);
+    const tokens = String(raw == null ? '' : raw).split(/[\s,，]+/u).map((x) => x.trim()).filter(Boolean);
+    if (!tokens.length) { prefixSetError('输入一个前缀，例如 ! 或 /'); return; }
+    let added = 0, lastError = '';
+    for (const token of tokens) {
+      if ([...token].length > 8) { lastError = '每个前缀最多 8 个字符'; continue; }
+      if (arr.includes(token)) { lastError = '前缀「' + token + '」已经在列表里'; continue; }
+      if (arr.length >= 8) { lastError = '最多保留 8 个前缀'; break; }
+      arr.push(token); added += 1;
+    }
+    if (added) {
+      const input = $('#sf-prefix-input');
+      if (input) { input.value = ''; }
+      prefixSetError('');
+      renderPrefixEditor();
+      syncSettingsSave();
+      const pin = $('#sf-prefix-input');
+      if (pin && !pin.disabled) { try { pin.focus({ preventScroll: true }); } catch {} }
+    }
+    if (lastError) prefixSetError(lastError);
+  }
+  function prefixRemove(value) {
+    const f = store.settingsForm; if (!f) return;
+    const arr = Array.isArray(f.prefixes) ? f.prefixes : [];
+    if (arr.length <= 1) { prefixSetError('至少保留一个指令前缀，先添加新前缀再删除。'); return; }
+    const idx = arr.indexOf(value);
+    if (idx < 0) return;
+    arr.splice(idx, 1);
+    prefixSetError('');
+    renderPrefixEditor();
+    syncSettingsSave();
+  }
+  function prefixMakePrimary(value) {
+    const f = store.settingsForm; if (!f) return;
+    const arr = Array.isArray(f.prefixes) ? f.prefixes : [];
+    const idx = arr.indexOf(value);
+    if (idx <= 0) return;
+    arr.splice(idx, 1); arr.unshift(value);
+    prefixSetError('');
+    renderPrefixEditor();
+    syncSettingsSave();
+  }
+  document.addEventListener('keydown', (e) => {
+    if (!e.target?.matches?.('[data-prefix-input]') || e.key !== 'Enter') return;
+    e.preventDefault();
+    prefixAdd(e.target.value);
+  });
   function renderSettings() {
     if (!store.settings || !store.settingsForm) {
       return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">系统设置</div><div class="hint">' + (store.settingsError ? esc(store.settingsError) : '正在读取宿主设置…') + '</div></div><button class="mini-btn" data-action="settings-refresh">重试</button></div></div></div>';
@@ -2412,7 +2508,12 @@
       body = '<div class="settings-columns"><div class="card settings-card">' +
         '<h3>名称与指令</h3>' +
         '<div class="form-row"><label for="sf-name">实例名称</label><input class="input" id="sf-name" data-sf="instance_name" value="' + esc(f.instance_name) + '" autocomplete="off"></div>' +
-        '<div class="form-row"><label for="sf-prefix">指令前缀</label><input class="input" id="sf-prefix" data-sf="prefixes" value="' + esc(f.prefixes) + '" placeholder="! /"><div class="hint-inline">多个前缀用空格或逗号分开，最多 8 个</div></div></div>' +
+        '<div class="form-row prefix-manager" data-prefix-manager><div class="prefix-head"><label for="sf-prefix-input">指令前缀</label><span class="prefix-count" id="prefix-count">' + f.prefixes.length + ' / 8</span></div>' +
+        '<div class="prefix-list" id="prefix-list" role="list" aria-label="已配置的指令前缀"></div>' +
+        '<div class="prefix-add-row"><input class="input" id="sf-prefix-input" data-prefix-input type="text" maxlength="8" placeholder="输入新前缀，如 ! 或 /" autocomplete="off" enterkeyhint="done" aria-describedby="prefix-help"><button type="button" class="tonal-btn primary" data-action="prefix-add" id="prefix-add-btn">添加</button></div>' +
+        '<div class="prefix-quick" id="prefix-quick"></div>' +
+        '<div class="field-error" id="prefix-error" role="alert" hidden></div>' +
+        '<div class="hint-inline" id="prefix-help">聊天里以这些符号开头触发机器人指令；第一个是主前缀，用于帮助和指令示例。点 × 删除，点「设为主」调整主前缀；最多 8 个，每个最多 8 个字符。</div></div></div>' +
         '<div class="card settings-card"><h3>外观与阅读</h3>' +
         '<button type="button" class="appearance-card" data-action="go-appearance">' +
           '<span class="tile-large" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg></span>' +
@@ -2485,6 +2586,7 @@
     queueMicrotask(() => {
       if (store.tab !== 'settings') return;
       syncSettingsSave();
+      if (tab === 'general') renderPrefixEditor();
       // 只恢复本次编辑输入的令牌。不要把它放进布局字符串、日志或浏览器存储。
       if (tab === 'connections') f.bots.forEach((b, idx) => {
         const field = $('#bot-token-' + idx); if (field && b.token) field.value = b.token;
@@ -2504,6 +2606,9 @@
     e.preventDefault();
     tabs[next]?.click();
   });
+  function pluginConfigPanel(pkg) {
+    return ((pkg && pkg.panels) || []).find((p) => p && p.manages_config) || null;
+  }
   function renderConfig() {
     const d = store.data;
     const all = d.plugins || [];
@@ -2529,14 +2634,17 @@
       const hay = pluginSearchText(p) + ' ' + sectionLabel(pluginSection(p)) + ' ' + (p.config_schema || []).map((c) => c.key + ' ' + (c.label || '') + ' ' + (c.description || '')).join(' ');
       return matchesText(hay, store.query);
     }));
-    const totalFields = all.reduce((n, p) => n + (p.config_schema || []).length, 0);
+    const totalFields = all.reduce((n, p) => n + (pluginConfigPanel(p) ? 0 : (p.config_schema || []).length), 0);
     const cards = list.map((p) => {
       const feats = (p.features || []).map((f) => '<span class="chip ' + (f.enabled ? 'on' : 'outline') + '">' + esc(f.id) + (f.enabled ? '' : ' 已停用') + '</span>' + ((f.config_errors || []).length ? '<span class="chip err">配置错误 ' + f.config_errors.length + '</span>' : '')).join('');
+      const cfgPanel = pluginConfigPanel(p);
       return '<article class="card"><div class="card-row">' + monogram(p.display_name, p.id) +
-        '<div class="card-main"><h3 class="card-title">' + esc(p.display_name) + '<span class="chip outline">v' + esc(p.version) + '</span><span class="chip section-chip">' + esc(sectionLabel(pluginSection(p))) + '</span>' + ((p.config_schema || []).length ? '<span class="chip">' + p.config_schema.length + ' 项配置</span>' : '<span class="chip outline">无配置项</span>') + '</h3>' +
+        '<div class="card-main"><h3 class="card-title">' + esc(p.display_name) + '<span class="chip outline">v' + esc(p.version) + '</span><span class="chip section-chip">' + esc(sectionLabel(pluginSection(p))) + '</span>' + (cfgPanel ? '<span class="chip">面板内配置</span>' : ((p.config_schema || []).length ? '<span class="chip">' + p.config_schema.length + ' 项配置</span>' : '<span class="chip outline">无配置项</span>')) + '</h3>' +
         '<div class="card-meta">' + feats + '</div>' +
         (pluginHasErrors(p) ? '<p class="task-error">' + esc((p.features || []).flatMap((f) => f.config_errors || []).join('; ')) + '</p>' : '') +
-        '<div class="card-actions"><button class="mini-btn primary" data-action="open-plugin-config" data-id="' + esc(p.id) + '">调整设置</button>' +
+        '<div class="card-actions">' + (cfgPanel
+          ? '<button class="mini-btn primary" data-action="open-panel" data-id="' + esc(p.id) + '" data-panel="' + esc(cfgPanel.id) + '">打开' + esc(cfgPanel.title || '专用面板') + '</button>'
+          : '<button class="mini-btn primary" data-action="open-plugin-config" data-id="' + esc(p.id) + '">调整设置</button>') +
         ((p.panels || []).length ? '<button class="mini-btn" data-action="open-plugin" data-id="' + esc(p.id) + '">详情与面板</button>' : '') + '</div></div></div></article>';
     }).join('');
     return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">全部插件配置</h1><p class="page-sub">' + all.length + ' 个功能 · ' + totalFields + ' 项设置；常用项直接调，高级项已折叠；保存自动备份并立即生效。</p></div><div class="page-actions"><button class="mini-btn" data-action="go-backups">配置备份</button><button class="mini-btn" data-action="go-settings">系统设置</button></div></header>' +
@@ -4088,6 +4196,14 @@
         await loadSettings(false, true);
       } else if (action === 'reset-settings-form') {
         buildSettingsForm(); store.settingsBackup = null; render(true); toast('已撤销未保存的修改');
+      } else if (action === 'prefix-add') {
+        prefixAdd($('#sf-prefix-input') ? $('#sf-prefix-input').value : '');
+      } else if (action === 'prefix-add-one') {
+        prefixAdd(el.dataset.prefix || '');
+      } else if (action === 'prefix-remove') {
+        prefixRemove(el.dataset.prefix || '');
+      } else if (action === 'prefix-primary') {
+        prefixMakePrimary(el.dataset.prefix || '');
       } else if (action === 'save-settings') {
         await saveSettings();
       } else if (action === 'theme-set') {
@@ -6043,7 +6159,7 @@
       return;
     }
     const pkg = store.data.plugins.find((p) => p.id === store.sheet.id);
-    if (!pkg || (!(pkg.config_schema || []).length && !proHasAnyDraft(pkg))) {
+    if (!pkg || pluginConfigPanel(pkg) || (!(pkg.config_schema || []).length && !proHasAnyDraft(pkg))) {
       if (!bar.hidden) bar.hidden = true;
       return;
     }
@@ -6644,9 +6760,11 @@
     const entries = (store.data.catalog || []).filter((e) => e.id === pkg.id);
     const update = entries.length && newerEntry(entries[0], pkg) ? entries[0] : null;
     const panels = pkg.panels || [];
+    const configPanel = pluginConfigPanel(pkg);
     const hasSchema = (pkg.config_schema || []).length > 0;
     let primary = '';
-    if (pkg.id === 'ambient') primary = '<button type="button" class="tonal-btn primary" data-action="go-ambient">打开角色与记录</button>';
+    if (configPanel) primary = '<button type="button" class="tonal-btn primary" data-action="open-panel" data-id="' + esc(pkg.id) + '" data-panel="' + esc(configPanel.id) + '">打开' + esc(configPanel.title || '设置面板') + '</button>';
+    else if (pkg.id === 'ambient') primary = '<button type="button" class="tonal-btn primary" data-action="go-ambient">打开角色与记录</button>';
     else if (pkg.id === 'oai') primary = '<button type="button" class="tonal-btn primary" data-action="go-oai">打开 AI 供应商</button>';
     else if (panels.length === 1) primary = '<button type="button" class="tonal-btn primary" data-action="open-panel" data-id="' + esc(pkg.id) + '" data-panel="' + esc(panels[0].id) + '">打开' + esc(panels[0].title || '面板') + '</button>';
     else if (hasSchema) primary = '<button type="button" class="tonal-btn primary" data-action="sheet-jump" data-target="sec-config">跳到配置</button>';
@@ -6659,7 +6777,7 @@
       html += '<label class="feature-toggle"><span class="feature-toggle-text"><b>' + esc(pkg.features.length > 1 ? (f.id + ' · ' + (f.enabled ? '已启用' : '已停用')) : '启用这个功能') + '</b><small>' + (f.running ? '正在运行' : '需要时自动启动，空闲会休眠') + ' · 关闭后保留配置和数据</small></span><span class="switch"><input type="checkbox" data-action="toggle-feature" data-feature="' + esc(f.id) + '" ' + (f.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(f.id) + '"><span class="track"></span><span class="thumb"></span></span></label>';
     }
     html += '</div></div>';
-    const navBtns = [['sec-config', '配置']];
+    const navBtns = [['sec-config', configPanel ? '设置面板' : '配置']];
     if ((pkg.commands || []).length) navBtns.push(['sec-commands', '指令 ' + pkg.commands.length]);
     if ((pkg.panels || []).length) navBtns.push(['sec-panels', '面板 ' + pkg.panels.length]);
     if (pkg.help_text || (pkg.permissions || []).length) navBtns.push(['sec-about', '说明']);
@@ -6675,7 +6793,15 @@
     }
 
     html += '<div id="sec-config"></div>';
+    if (configPanel) {
+      html += '<div class="banner-card panel-config-hub"><div class="panel-hub-icon">' + workspace.svg('gear') + '</div>' +
+        '<div class="panel-hub-copy"><div class="label">配置与运行都在「' + esc(configPanel.title || pkg.display_name) + '」</div>' +
+        '<div class="hint">站点连接、订阅组与接收人、报告时间、纸单与打印包都集中在专用面板里维护；这里不再重复显示同一份配置表单，避免两处设置不一致。</div></div>' +
+        '<div class="card-actions"><button type="button" class="tonal-btn primary" data-action="open-panel" data-id="' + esc(pkg.id) + '" data-panel="' + esc(configPanel.id) + '" style="min-height:44px">打开' + esc(configPanel.title || '专用面板') + '</button>' +
+        '</div></div>';
+    }
     for (const f of pkg.features || []) {
+      if (configPanel) break;
       const schema = pkg.config_schema || [];
       const draft = drafts[f.id] || proSchemaMergedConfig(schema, f.config || {});
       const orig = proSchemaMergedConfig(schema, f.config || {});
@@ -6980,16 +7106,19 @@
     if (s.pkgId === 'anti_recall') return proRenderRecallWorkbench(s, decl);
     const pkg = store.data && store.data.plugins.find((x) => x.id === s.pkgId);
     const cfgFeat = pkg && (pkg.features || [])[0];
+    const configPanel = pluginConfigPanel(pkg);
+    const managesConfig = !!(configPanel && configPanel.id === s.panelId);
     let html = '<div class="detail-actions"><button type="button" class="mini-btn" data-action="panel-back" data-id="' + esc(s.pkgId) + '" aria-label="返回插件详情">‹ 返回插件</button>';
     if (decl && decl.kind !== 'resource') html += '<button type="button" class="mini-btn" data-action="panel-reload" aria-label="刷新面板数据">刷新</button>';
-    if (cfgFeat && (pkg.config_schema || []).length) html += '<button type="button" class="mini-btn primary" data-action="open-plugin-config" data-id="' + esc(s.pkgId) + '" aria-label="编辑 ' + esc(pkg.display_name) + ' 配置">中文设置</button>';
+    if (cfgFeat && (pkg.config_schema || []).length && !managesConfig) html += '<button type="button" class="mini-btn primary" data-action="open-plugin-config" data-id="' + esc(s.pkgId) + '" aria-label="编辑 ' + esc(pkg.display_name) + ' 配置">中文设置</button>';
     html += '</div>';
     if (s.actionResult) html += renderActionResult(s.actionResult);
     if (decl && decl.kind === 'resource') {
-      if (decl.description) html += '<p class="card-sub">' + esc(decl.description) + '</p>';
+      if (decl.description && !managesConfig) html += '<p class="card-sub">' + esc(decl.description) + '</p>';
       const src = '/api/plugins/' + encodeURIComponent(s.pkgId) + '/panel/' + encodeURIComponent(s.panelId) + '/page?t=' + encodeURIComponent(token);
-      html += '<iframe class="panel-frame" src="' + esc(src) + '" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" title="' + esc((decl.title || s.panelId) + ' 资源面板') + '" style="min-height:64vh;width:100%;border:0;border-radius:16px;background:var(--md-surface)"></iframe>';
-      html += '<div class="card-actions" style="margin-top:8px"><a class="tonal-btn outline" style="min-height:44px;display:inline-flex;align-items:center;text-decoration:none" href="' + esc(src) + '" target="_blank" rel="noopener">在新页面打开面板（大屏更好点）</a></div>';
+      const frameStyle = managesConfig ? 'height:min(80dvh,860px);min-height:560px;width:100%;border:0;border-radius:16px;background:var(--md-surface)' : 'min-height:64vh;width:100%;border:0;border-radius:16px;background:var(--md-surface)';
+      html += '<iframe class="panel-frame' + (managesConfig ? ' panel-frame-config' : '') + '" src="' + esc(src) + '" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" title="' + esc((decl.title || s.panelId) + ' 资源面板') + '" style="' + frameStyle + '"></iframe>';
+      html += '<div class="card-actions" style="margin-top:8px"><a class="tonal-btn outline" style="min-height:44px;display:inline-flex;align-items:center;text-decoration:none" href="' + esc(src) + '" target="_blank" rel="noopener">在新页面打开' + (managesConfig ? '设置面板' : '面板') + '（大屏更好点）</a></div>';
       return html;
     }
     if (s.loading && s.data === null) return html + '<div class="empty compact">正在读取面板数据…</div>';
@@ -10073,7 +10202,7 @@
   /* ==================== 6.0 PWA 外壳缓存：静态资源瞬时复用，API 永远走网络 ==================== */
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => {
-      const reg = () => navigator.serviceWorker.register('sw.js?v=6.1.0', { scope: './' }).catch(() => {});
+      const reg = () => navigator.serviceWorker.register('sw.js?v=6.3.0', { scope: './' }).catch(() => {});
       if (typeof requestIdleCallback === 'function') requestIdleCallback(reg, { timeout: 1800 }); else setTimeout(reg, 800);
     }, { once: true });
   }

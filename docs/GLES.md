@@ -1,4 +1,6 @@
-# GLES 仓库插件（gles 2.1.0，宿主 6.1.0）
+# GLES 仓库插件（gles 2.2.0，宿主 6.3.0）
+
+> 2.2.0（2026-12-27，宿主 6.3.0）：**移除只读令牌 + 推送台全面重做 + 配置单一入口**——站点所有请求不再携带 `Authorization`，`Config.access_token`、健康门禁/调度门禁、表单字段、`token_set` 输出与旧键一并清理（保存时顺手删除遗留 `access_token`）。控制台 manifest 面板声明 `manages_config: true`，宿主不再重复渲染 23 个配置字段，只保留单入口说明卡与 80dvh 面板 iframe。推送台改为 5 标签页（总览/订阅与接收人/站点与推送/认领与查找/预览试发）+ 单层 sticky appbar（标题行与标签栏一体，滚动重叠 0px）；订阅组卡片含实时摘要、可读接收人卡片（平台徽标/备注/显式 ID/启停/打印包偏好/编辑）、四来源接收人选择器（最近会话/通讯录/群成员/手动填写）、可折叠筛选摘要与内联自定义添加、周期时刻芯片、删除与放弃撤销 toast、分段控件。验收：`cargo test -p acumen-gles` 61 passed/5 ignored；`tests/gles.py` **135/135**（新增无令牌请求头断言/页面无令牌字段/选择器布局等）；`ui_settings_gles_e2e` **38/38**、`ui_gles_touch` **20/20**、`ui_contrast_v6` **44 状态 0 违规**；`docs/design-6.3.0.md`、`docs/GLES.md`。
 
 > 2.1.0（2026-12-27，宿主 6.1.0）：**新增「单页排序单自动两份」开关（默认开启）**——排序单 PDF 解析后只有 1 页时，打印包、单份直发与「附原版纸单 PDF」新单附件都自动排成 2 份，保证尚未发运的单子至少有两张可撕；已配置 `print_copies` 为 2–5 份时以配置为准不叠加，多页排序单与看板件配送单保持原份数。打印包内容指纹、包名（`…单页×2…`）、清单 `packs[].single_page_two` 与回执文案同步记录小页规则；单页检测只解析候选排序单一次，配送单跳过解析。测试：`cargo test -p acumen-gles` **61 passed / 5 ignored**（新增单页/多页/配送单/单份直发与页数辅助断言）、`tests/gles.py` **131/131**（新增单页自动两份 4 页包、清单规则与开关持久化）；面板开关位于「纸单与打印包」，配置键 `print_single_page_two`。
 
@@ -26,10 +28,10 @@
 
 > 维护口径（2026-12-23 起）：只强制维护 Android Termux（`android/aarch64/termux`）与生产 `~/dev/acumen3`、TUF Android 目标；桌面平台可构建/可发但不要求逐版补齐或验收。
 
-## 1. 数据与配置（2.0.1 最新口径，无历史兼容）
+## 1. 数据与配置（2.2.0 最新口径，无历史兼容）
 
 - 状态文件：`<插件数据目录>/wechat.json` 只接受当前 `Registry { site, routes }` 结构（路由键 `平台:类型:ID|||供应商|部位|类型列表`，`seen` 为 `{created,digest,rev}`），不再读取旧单 `Delivery`、旧 `seen` 元组、`pdf_on` 或 `packed_deliveries`；`claims.json`（认领码，15 分钟有效）。
-- 配置：`enabled/site_url/access_token/subscriptions/reminders_enabled/shift_report_enabled/period_report_enabled/period_times/report_gap_minutes/pdf_attachments/pdf_keep_days/print_pack/print_pack_push/print_copies/print_single_page_two/print_pack_delay/phone_notifications/push_format/report_format/summary_image/summary_theme/summary_scale/command_scope/poll_seconds`。**没有 `target` 单目标键**：每位接收人 `subscriptions[].recipients[].target` 必须显式写 `平台:group:ID` 或 `平台:private:ID`（如 `wechat:group:…@chatroom`、`wechat:private:wxid_…`、`red:group:…`），组级 `target` 与空接收人直接校验失败；`kinds` 仅 `board`/`delivery`；`push_format/report_format` 仅 `image|text|both`；`summary_theme` 仅 `auto|light|dark`。接收人可覆盖 `print_pack`；`shift`、`suppliers/parts` 筛选、格式与主题覆盖按订阅组生效。
+- 配置：`enabled/site_url/subscriptions/reminders_enabled/shift_report_enabled/period_report_enabled/period_times/report_gap_minutes/pdf_attachments/pdf_keep_days/print_pack/print_pack_push/print_copies/print_single_page_two/print_pack_delay/phone_notifications/push_format/report_format/summary_image/summary_theme/summary_scale/command_scope/poll_seconds`。**没有 `target` 单目标键**：每位接收人 `subscriptions[].recipients[].target` 必须显式写 `平台:group:ID` 或 `平台:private:ID`（如 `wechat:group:…@chatroom`、`wechat:private:wxid_…`、`red:group:…`），组级 `target` 与空接收人直接校验失败；`kinds` 仅 `board`/`delivery`；`push_format/report_format` 仅 `image|text|both`；`summary_theme` 仅 `auto|light|dark`。接收人可覆盖 `print_pack`；`shift`、`suppliers/parts` 筛选、格式与主题覆盖按订阅组生效。
 - 纸单目录：`$EXTERNAL_STORAGE/Download/知微纸单`（默认 `/storage/emulated/0/Download/知微纸单`；`ACUMEN_DOWNLOAD_DIR` 可覆盖，供测试/回放）。月份目录 `YYYY-MM/<站点规范文件名>.pdf`，打印包目录 `打印包/`，索引 `.zhimei-paper-index.json`（v2 结构：`papers` + `packs` + `pdf_keep_days`），打印状态只读 App 写入的 `.zhimei-print-state.json`（v1；mtime/size 或 sha256 核对）。绝不改应用状态文件与用户纸单。
 - 站点下载只走 `POST api/pdf/{id}`（不再回退 GET）。指令：`排序统计|排序汇总 [本班|白班|夜班|周期|上周期] [全文]`、`排序状态|排序自检`、`排序绑定|排序认领 <码>`、`排序打印|排序合并|排序打包 [新|未打印|全部|补打|上次|状态] [排序单|配送单]`；支持全角 `！` 前缀与整词边界。
 
@@ -44,7 +46,7 @@
 ## 3. 控制台面板
 
 - `gles_console` 为 M3E 资源页（`res/gles.html`，CSP 仅自身连接）；数据与动作仍可由面板 API 读取：概览（配置、订阅、建议供应商/部位、下一次报告、运行状态、认领码）、`health`、`preview`（按筛选现出卡片图，base64 返回，仅回控制台）、`test_send`（按目标/筛选/主题/形式试发）、`claim_create/claims/claim_cancel`、`directory/recent/members`（经宿主 `satori_read` 读微信连接）、`save`（完整校验与归一，返回可提交配置）。
-- 保存路径：资源页先调 `save` 校验，再走宿主 `POST /api/plugins/gles/config`（console token、合并写入、secret 留空不覆盖、热加载）；所有面板动作写审计 `panel:gles_console:<action>`。令牌只回 `token_set`，不显示不回显。
+- 保存路径：资源页先调 `save` 校验，再走宿主 `POST /api/plugins/gles/config`（console token、合并写入、热加载）；所有面板动作写审计 `panel:gles_console:<action>`。站点无需令牌；面板为唯一配置入口（`manages_config: true`），控制台不再重复渲染配置表单。
 
 ## 4. 宿主能力（3.2.0 引入；4.0.0 已收拢到 `acumen-contract` / `auth` / `bus` / `outbox` 等边界 crate）
 
@@ -56,10 +58,10 @@
 
 ## 5. 验收与证据
 
-- `tests/gles.py` 131 项（4.0.0 已加入显式平台目标与命令收敛用例）：隔离宿主 + mock 站点 + 双 mock-satori（微信主/QQ 干扰，显式验证只走微信登录、QQ 指令忽略）；覆盖配置校验/保存/secret 保留、迁移状态与认领码、旧 seen 不重发、指纹/rev、批次上限、失败重试与不明确回执不重发、全角/` 指令、认领码全生命周期、找接收人、交班/周期报告与间隔、纸单落盘/索引/配送单 A4/失败退避/重启恢复、自动打印包（7 页/×2/门号水印/幂等/旧包回收）、单页排序单自动两份（4 页/单页×2/清单规则/开关持久化）、手动打印各范围/单份直发/种文案、App 打印状态联动补打、慢 PDF 下载期间同群指令 <1s、新单图/统计图/预览图真实 Chromium 出图、图文 both、报告 image/both、延迟归拢、清理与 0 保留、审计。原始结果 `docs/gles-results.json`。
+- `tests/gles.py` 135 项（2.2.0 新增无令牌请求头/页面无令牌/选择器布局等用例）：隔离宿主 + mock 站点 + 双 mock-satori（微信主/QQ 干扰，显式验证只走微信登录、QQ 指令忽略）；覆盖配置校验/保存/secret 保留、迁移状态与认领码、旧 seen 不重发、指纹/rev、批次上限、失败重试与不明确回执不重发、全角/` 指令、认领码全生命周期、找接收人、交班/周期报告与间隔、纸单落盘/索引/配送单 A4/失败退避/重启恢复、自动打印包（7 页/×2/门号水印/幂等/旧包回收）、单页排序单自动两份（4 页/单页×2/清单规则/开关持久化）、手动打印各范围/单份直发/种文案、App 打印状态联动补打、慢 PDF 下载期间同群指令 <1s、新单图/统计图/预览图真实 Chromium 出图、图文 both、报告 image/both、延迟归拢、清理与 0 保留、审计。原始结果 `docs/gles-results.json`。
 - Rust 单测 61 项 + 5 个 ignored 样张生成（配置/路由/班次/周期槽/卡片模型/架位件别视觉/纸单命名/合并/PDF 变换/索引/打印包账本/指令解析）。
 - 回归：`cargo test --locked --workspace`、`tests/gles.py`、`tests/plugins.py`、其余脚本与回归；卡片视觉执行 `python3 tests/gles_cards.py`（真实 Chromium 16/16 页，含 `rack-variants` 件别对照：边界/对比度/P 标尺寸与不重叠/纹样/轴对齐）。
-- 当前发布/生产：gles `1.1.0`（宿主 4.0.0，TUF v39，`docs/release-4.0.0.json`、`docs/production-4.0.0.json`）；1.0.11 排序架视觉单插件发布记录见 `docs/release-3.25.1.json`、`docs/production-3.25.1.json`。
+- 当前发布/生产：gles `2.2.0`（宿主 6.3.0，TUF v48，`docs/release-6.3.0.json`、`docs/production-6.3.0.json`）；历史发布记录保留在 `docs/RELEASE.md`。
 - 发布（`docs/release-3.2.0.json`）：GitHub Actions run 51341123522 attempt 2 5/5 全过（首次 macOS 排队被取消后仅重跑失败 job）；本机用生产发布密钥重签四平台包与宿主；TUF 仓库发布时间戳/目标版本 v4，148 targets（Android 32/Linux 58/macOS 29/Windows 29）：5 个 `gles-3.2.0` 跨平台新目标，另 108 个非 Android 目标随 SDK/proto 3.2.0 重编替换；console/3.2.0 已上线，线上 metadata 与 5 个新目标字节核验一致；GitHub Release v3.2.0 资产：5 个宿主 gz、离线包/仓库/SDK tar、notes.md、SHA256SUMS-3.2.0.txt。在线 TUF 实测：演练副本回滚 gles 3.0.0 并清掉迁移遗留的 v2 更新缓存后，`update check` 拉到 timestamp/targets v4，`update apply --id gles --accept-major` 装回 3.2.0；生产同位置旧 v2 缓存（version 7，会拒绝 v4）已移至备份目录 `state-tuf-v2-cache`，CLI 与控制台 update check 均返回 v4。
 - 生产升级（`docs/production-3.2.0.json`，最终核验 34/34）：先备份 config/state/packages/gles/data/plugins/gles/console 资源与 3.1.0 宿主二进制；停 `acumen3` → 安装 gles 3.2.0 + console 3.2.0 → 启动。宿主/插件 3.2.0、doctor ok、`worker_errors=[]`、双连接 online+events_live、面板（`print_copies=2`、`summary_image`、订阅 3、路由 3、资源页 39,996 字节）；升级后真实轮询持续完成 12 个 job、17 条 gles 回执 sent、无 post-upgrade 失败与插件 warn；真实新单落盘使纸单 715→724、文件 747→756（均合法 `%PDF-`），打印状态文件 SHA-256 不变，`wechat.json` routes=3 保留。升级前 3.0.0 遗留 7 条 `invalid channel_id` failed 回执（unresolved=0）保持原样。
 - 生产副本升级演练（`docs/gles-rehearsal.json`，28/28）：复制生产实例（SQLite 一致性备份，站点/机器人/控制台端口改指本机 mock，纸单目录另拷）；基线 gles 3.0.0 双连接在线且 live；安装 3.2.0 重启后双连接 live、无 worker 错误、面板 overview 与配置一致（`print_copies=2`、`summary_image=true`、订阅 3、路由 3）、资源页 HTML 可读、`api/status` 健康与一次空收件箱 `poll_now` 成功且零出站；纸单索引/打印状态/715 个纸单/32 个打印包字节与 SHA-256 完全不变，`wechat.json`/`claims.json` 内容一致，升级后插件日志无 error/warn。

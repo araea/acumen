@@ -9,7 +9,6 @@ pub struct Config {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub subscriptions: Vec<Group>,
     pub site_url: String,
-    pub access_token: String,
     pub reminders_enabled: bool,
     pub shift_report_enabled: bool,
     pub period_report_enabled: bool,
@@ -40,7 +39,6 @@ impl Default for Config {
             enabled: true,
             subscriptions: Vec::new(),
             site_url: "https://120.26.241.127/yuantian/".into(),
-            access_token: String::new(),
             reminders_enabled: true,
             shift_report_enabled: true,
             period_report_enabled: true,
