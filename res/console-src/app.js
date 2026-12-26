@@ -34,12 +34,11 @@
     oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false, oaiTab: 'providers', oaiRoom: null, oaiRoomLoading: false, oaiRoomError: '', oaiRoomEdit: null, oaiRoomOriginal: '', gallery: {}, galleryBusy: '', galleryProgress: '', photoReturn: null, stickerQuery: '', stickerBusy: '', stickerProgress: '',
     mem: { q: '', group: '', user: '', kind: 'all', range: 'all', sinceDay: '', untilDay: '', groups: null, users: [], facetsError: '', index: null, results: null, hasMore: false, relaxed: false, elapsed: 0, loading: false, loadingMore: false, error: '', expanded: null, contexts: {}, contextLoading: '', seq: 0, searchTimer: null, pollTimer: null, activeIdx: -1, usersLoading: false, lastQuery: '', termsEmpty: false },
     lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, dataRev: 0, chromeCache: {},
-    failedDismissed: [], unverifiedReceipts: [], failFilter: 'all', receiptBusy: '', stateEtag: '', stateFetching: false, recoverySeq: 0, tasksExpanded: false, recoveryPrefetching: false, recoveryLoadedAt: 0, jobsShowAll: false, failedDismissedOpen: false, unverifiedOpen: false, confirmResolver: null, logStick: true, logFilterSig: '',
+    failedDismissed: [], unverifiedReceipts: [], failFilter: 'all', receiptBusy: '', stateEtag: '', stateFetching: false, recoverySeq: 0, tasksExpanded: false, recoveryPrefetching: false, recoveryLoadedAt: 0, jobsLimit: 24, failedDismissedOpen: false, unverifiedOpen: false, confirmResolver: null, logStick: true, logFilterSig: '',
   };
   const FORM_TABS = ['config','settings','appearance','logs','audit','migrate','backups','ambient','oai','memory'];
   const PAGE_PARENT = { available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings', updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' };
   const pageParentTab = (tab) => PAGE_PARENT[tab] || (MAIN_TABS.includes(tab) ? tab : 'home');
-  const pageIsPrimary = (tab) => MAIN_TABS.includes(tab);
   store.tabStack = [store.tab];
   const currentBackTab = () => {
     const stack = store.tabStack || [];
@@ -540,7 +539,9 @@
     const active = section !== 'all' || quick !== 'all' || !!String(store.query || '').trim();
     const selected = [section !== 'all' && sectionLabel(section), quick !== 'all' && quickDefs.find(d => d.key === quick)?.label].filter(Boolean);
     const expanded = store.tab === tab && document.querySelector('.filter-options[open]') && store.lastTab === tab;
-    const summaryHint = selected.length ? selected.join(' · ') : (String(store.query || '').trim() ? '搜索 “' + store.query.trim() + '”' : '按用途、状态与排序方式');
+    const sortLabel = (sortOptions.find(([value]) => value === sort) || [null, ''])[1];
+    const selectedWithSort = selected.concat(sort !== 'default' && sortLabel ? [sortLabel] : []);
+    const summaryHint = selectedWithSort.length ? selectedWithSort.join(' · ') : (String(store.query || '').trim() ? '搜索 “' + store.query.trim() + '”' : '全部用途 · 全部状态 · ' + (sortLabel || '默认排序'));
     return '<div class="filter-panel"><details class="filter-options"' + (expanded ? ' open' : '') + '>' +
       '<summary><span class="filter-lead"><span class="filter-mark">' + workspace.svg('filter') + '</span>' +
       '<span class="filter-label"><b>筛选与排序</b><small>' + esc(summaryHint) + '</small></span></span>' +
@@ -619,7 +620,7 @@
     }
     const v = installedViewData();
     const recent = recentPlugins().map((r) => ({ r, p: all.find((p) => p.id === r.id) })).filter((x) => x.p).slice(0, 4);
-    const recentHtml = recent.length ? '<div class="recent-strip library-recent"><span class="recent-label">最近使用</span><div class="recent-list">' +
+    const recentHtml = recent.length ? '<section class="recent-strip library-recent" aria-label="最近使用"><div class="recent-head"><span class="recent-label">最近使用</span><span class="recent-hint">点按继续</span></div><div class="recent-list">' +
       recent.map(({ r, p }) => {
         let attrs = 'data-action="open-plugin" data-id="' + esc(p.id) + '" data-field=""';
         let name = workspace.title(p);
@@ -628,9 +629,9 @@
         else if (p.id === 'oai' && (r.target || p.id === 'oai')) { attrs = 'data-action="jump" data-to="oai" data-part=""'; name = 'AI 供应商与房间'; }
         else if (p.id === 'ambient' && (r.target || p.id === 'ambient')) { attrs = 'data-action="jump" data-to="ambient" data-part=""'; name = '角色与记录'; }
         else if (r.target) { attrs = 'data-action="jump" data-to="' + esc(p.id) + '" data-part=""'; }
-        return '<button type="button" class="recent-chip" ' + attrs + '><span class="recent-dot tone-' + pluginSection(p) + '">' +
-          workspace.svg(workspace.iconOf(p)) + '</span>' + esc(name) + '</button>';
-      }).join('') + '</div></div>' : '';
+        return '<button type="button" class="recent-chip" ' + attrs + ' title="' + esc(name + ' · ' + recentTimeLabel(r.at)) + '"><span class="recent-dot tone-' + pluginSection(p) + '">' +
+          workspace.svg(workspace.iconOf(p)) + '</span><span class="recent-name">' + esc(name) + '</span></button>';
+      }).join('') + '</div></section>' : '';
     return '<div class="page library-page installed-page ' + (v.grouped ? 'grouped' : 'flat') + '">' +
       '<div class="library-top"><header class="library-heading"><h2>我的功能</h2><p>' + esc(v.stats.join(' · ')) + '</p></header>' + workspace.tabs(true) + '</div>' +
       filterBarHtml('installed', v.total, sectionCountsFor(all, pluginSection), v.quickDefs, v.shown,
@@ -798,9 +799,11 @@
     if (v.quick !== 'all') { const d = v.quickDefs.find((x) => x.key === v.quick); if (d) selected.push(d.label); }
     const q = String(store.query || '').trim();
     const active = v.section !== 'all' || v.quick !== 'all' || !!q;
+    const sortLabel = (sortOptions.find(([value]) => value === v.sortMode) || [null, ''])[1];
+    const selectedWithSort = selected.concat(v.sortMode !== 'default' && sortLabel ? [sortLabel] : []);
     const summary = curFilter.querySelector('.filter-label small');
     if (summary) {
-      const hint = selected.length ? selected.join(' · ') : (q ? '搜索 “' + q + '”' : '按用途、状态与排序方式');
+      const hint = selectedWithSort.length ? selectedWithSort.join(' · ') : (q ? '搜索 “' + q + '”' : '全部用途 · 全部状态 · ' + (sortLabel || '默认排序'));
       if (summary.textContent !== hint) summary.textContent = hint;
     }
     const badge = curFilter.querySelector('.filter-total-badge');
@@ -1232,58 +1235,98 @@
     if (Number.isNaN(d.getTime())) return '—';
     return p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
   }
-  function renderJobs() {
-    if (store.jobsError) return '<div class="page"><div class="empty"><strong>读取后台任务失败</strong>' + esc(store.jobsError) + '</div></div>';
-    if (store.jobs === null) return '<div class="page"><div class="skeleton"></div><div class="skeleton"></div></div>';
-    const counts = (store.jobsSummary && store.jobsSummary.counts) || {};
-    const active = Number(counts.queued || 0) + Number(counts.running || 0);
-    const filters = [['all', '全部'], ['active', '进行中'], ['done', '已完成'], ['failed', '失败'], ['cancelled', '已取消'], ['expired', '已过期']];
-    const filterRow = '<div class="filter-row" role="tablist" aria-label="任务筛选">' + filters.map(([key, label]) => '<button class="segment-btn' + (store.jobsFilter === key ? ' active' : '') + '" data-action="jobs-filter" data-filter="' + key + '" role="tab" aria-selected="' + (store.jobsFilter === key) + '">' + label + '</button>').join('') + '</div>';
-    const matched = store.jobs.filter((j) => {
+  const JOB_PAGE_SIZE = 24;
+  function jobsFiltered() {
+    const list = store.jobs || [];
+    return list.filter((j) => {
       if (store.jobsFilter === 'all') return true;
       if (store.jobsFilter === 'active') return j.status === 'queued' || j.status === 'running';
       return j.status === store.jobsFilter;
     });
-    const JOB_PREVIEW_LIMIT = 24;
-    const jobsExpanded = !!store.jobsShowAll;
-    const jobsShown = jobsExpanded ? matched : matched.slice(0, JOB_PREVIEW_LIMIT);
-    const jobsSummaryBar = '<div class="task-summary"><span class="task-summary-text"><b>' + matched.length + '</b> 条任务 · 进行中 ' + active + (matched.length > JOB_PREVIEW_LIMIT ? ' · ' + (jobsExpanded ? '已展开全部' : '先看最近 ' + jobsShown.length + ' 条') : '') + '</span>' +
-      (matched.length > JOB_PREVIEW_LIMIT ? '<button type="button" class="mini-btn" data-action="jobs-toggle" aria-expanded="' + jobsExpanded + '">' + (jobsExpanded ? '收起任务' : '展开全部 ' + matched.length + ' 条') + '</button>' : '') + '</div>';
-    const cards = jobsShown.map((j) => {
-      const id = j.id || '';
-      const status = j.status || 'unknown';
-      const started = Number(j.started_at || 0);
-      const finished = Number(j.finished_at || 0);
-      const duration = started && finished ? Math.max(0, finished - started) + ' ms' : '';
-      const payloadKeys = j.payload && typeof j.payload === 'object' && !Array.isArray(j.payload) ? Object.keys(j.payload) : [];
-      const payloadSize = j.payload === null || j.payload === undefined ? 0 : JSON.stringify(j.payload).length;
-      const statusLabel = ({ queued: '排队中', running: '进行中', done: '已完成', failed: '未成功', cancelled: '已取消', expired: '已过期' })[status] || status;
-      const featureName = pluginForFeature(j.feature) ? pluginForFeature(j.feature).display_name : (j.feature || '后台任务');
-      const kindLabel = ({ send: '发送消息', media: '媒体处理', http: '网络请求', model: 'AI 生成', ai: 'AI 生成', image: '图片处理', video: '视频处理', music: '音乐处理', search: '搜索' })[j.kind] || '处理任务';
-      let actions = '';
-      if (status === 'queued' || status === 'running') actions += '<button class="mini-btn danger" data-action="job-cancel" data-id="' + esc(id) + '">取消任务</button>';
-      if (status === 'failed' || status === 'cancelled' || status === 'expired') actions += '<button class="mini-btn primary" data-action="job-retry" data-id="' + esc(id) + '">重新尝试</button>';
-      let extra = '';
-      if (j.error) extra += '<div class="task-error">最近一次没有成功：' + esc(j.error) + '</div>';
-      let techExtra = '';
-      if (j.result !== null && j.result !== undefined && typeof j.result === 'object') {
-        const keys = Object.keys(j.result);
-        if (keys.length) techExtra += '<div class="card-meta">' + keys.slice(0, 6).map((k) => '<span class="chip outline">结果·' + esc(k) + '：' + esc(String(j.result[k]).slice(0, 40)) + '</span>').join('') + '</div>';
+  }
+  function jobCardHtml(j) {
+    const id = j.id || '';
+    const status = j.status || 'unknown';
+    const started = Number(j.started_at || 0);
+    const finished = Number(j.finished_at || 0);
+    const duration = started && finished ? Math.max(0, finished - started) + ' ms' : '';
+    const payloadKeys = j.payload && typeof j.payload === 'object' && !Array.isArray(j.payload) ? Object.keys(j.payload) : [];
+    let payloadSize = 0;
+    try { payloadSize = j.payload === null || j.payload === undefined ? 0 : JSON.stringify(j.payload).length; } catch {}
+    const statusLabel = ({ queued: '排队中', running: '进行中', done: '已完成', failed: '未成功', cancelled: '已取消', expired: '已过期' })[status] || status;
+    const pkg = pluginForFeature(j.feature);
+    const featureName = pkg ? pkg.display_name : (j.feature || '后台任务');
+    const kindLabel = ({ send: '发送消息', media: '媒体处理', http: '网络请求', model: 'AI 生成', ai: 'AI 生成', image: '图片处理', video: '视频处理', music: '音乐处理', search: '搜索', tick: '定时轮询', command: '指令动作', chat: '对话回复' })[j.kind] || '处理任务';
+    let actions = '';
+    if (status === 'queued' || status === 'running') actions += '<button class="mini-btn danger" data-action="job-cancel" data-id="' + esc(id) + '" aria-label="取消任务 ' + esc(featureName) + '">取消任务</button>';
+    if (status === 'failed' || status === 'cancelled' || status === 'expired') actions += '<button class="mini-btn primary" data-action="job-retry" data-id="' + esc(id) + '" aria-label="重新尝试任务 ' + esc(featureName) + '">重新尝试</button>';
+    let resultHtml = '';
+    if (j.result !== null && j.result !== undefined && typeof j.result === 'object') {
+      const keys = Object.keys(j.result);
+      if (keys.length) resultHtml = '<div class="card-meta job-result">' + keys.slice(0, 6).map((k) => '<span class="chip outline">结果·' + esc(k) + '：' + esc(String(j.result[k]).slice(0, 40)) + '</span>').join('') + '</div>';
+    }
+    const metaBits = [
+      '<span class="chip outline wrap">' + esc(id || '无编号') + '</span>',
+      '<span class="chip">尝试 ' + esc(j.attempts || 0) + '/' + esc(j.max_attempts || 1) + '</span>',
+      duration ? '<span class="chip">耗时 ' + esc(duration) + '</span>' : '',
+      j.deadline_at ? '<span class="chip">截止 ' + esc(fmtJobTime(j.deadline_at)) + '</span>' : '',
+      j.op_key ? '<span class="chip wrap">键 ' + esc(j.op_key) + '</span>' : '',
+      '<span class="chip">类型 ' + esc(j.kind || '—') + '</span>'
+    ].filter(Boolean).join('');
+    const payload = payloadKeys.length || payloadSize
+      ? '<details class="job-payload"><summary>载荷摘要（' + payloadKeys.length + ' 个字段 · ' + payloadSize + ' 字节，正文不展开）</summary><pre>' + esc(payloadKeys.join(', ') || '(非对象载荷)') + '</pre></details>'
+      : '';
+    return '<article class="card job-card" data-job-id="' + esc(id) + '">' +
+      '<div class="job-main">' +
+        '<span class="chip job-status ' + jobStatusClass(status) + '">' + esc(statusLabel) + '</span>' +
+        '<div class="job-copy"><b class="job-title">' + esc(featureName) + '</b><span class="job-kind">' + esc(kindLabel) + (duration ? ' · ' + esc(duration) : '') + '</span></div>' +
+        '<time class="job-time">' + esc(fmtJobTime(j.created_at)) + '</time>' +
+      '</div>' +
+      (j.error ? '<div class="task-error">最近一次没有成功：' + esc(j.error) + '</div>' : '') +
+      '<div class="job-foot">' +
+        '<details class="job-tech"><summary><span>技术详情</span><span class="job-tech-hint">编号、重试与载荷</span></summary>' +
+          '<div class="job-tech-body"><div class="card-meta">' + metaBits + '</div>' + resultHtml + payload + '</div>' +
+        '</details>' +
+        (actions ? '<div class="job-actions">' + actions + '</div>' : '') +
+      '</div>' +
+    '</article>';
+  }
+  function renderJobs() {
+    if (store.jobsError) return '<div class="page"><div class="empty"><strong>读取后台任务失败</strong>' + esc(store.jobsError) + '</div></div>';
+    if (store.jobs === null) return '<div class="page"><div class="skeleton"></div><div class="skeleton"></div></div>';
+    const jobs = store.jobs || [];
+    const counts = (store.jobsSummary && store.jobsSummary.counts) || {};
+    const active = Number(counts.queued || 0) + Number(counts.running || 0);
+    const filters = [['all', '全部'], ['active', '进行中'], ['done', '已完成'], ['failed', '失败'], ['cancelled', '已取消'], ['expired', '已过期']];
+    const countOf = (key) => {
+      if (key === 'all') {
+        const sum = ['queued', 'running', 'done', 'failed', 'cancelled', 'expired'].reduce((n, k) => n + Number(counts[k] || 0), 0);
+        return sum || jobs.length;
       }
-      return '<article class="card job-card"><div class="rec-head"><span class="chip ' + jobStatusClass(status) + '">' + esc(statusLabel) + '</span><b class="rec-channel">' + esc(featureName) + ' · ' + esc(kindLabel) + '</b><span class="rec-time">' + esc(fmtJobTime(j.created_at)) + '</span></div>' +
-        extra +
-        '<details class="adv-details job-tech"><summary>技术详情（任务编号、重试次数与载荷）</summary><div class="adv-body"><div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span><span class="chip">尝试 ' + esc(j.attempts || 0) + '/' + esc(j.max_attempts || 1) + '</span>' +
-        (j.op_key ? '<span class="chip wrap">键 ' + esc(j.op_key) + '</span>' : '') +
-        (duration ? '<span class="chip">耗时 ' + esc(duration) + '</span>' : '') +
-        (j.deadline_at ? '<span class="chip">截止 ' + esc(fmtJobTime(j.deadline_at)) + '</span>' : '') + '<span class="chip">类型 ' + esc(j.kind || '—') + '</span></div>' + techExtra +
-        (payloadKeys.length || payloadSize ? '<details class="job-payload"><summary>载荷摘要（' + payloadKeys.length + ' 个字段 · ' + payloadSize + ' 字节，正文不展开）</summary><pre>' + esc(payloadKeys.join(', ') || '(非对象载荷)') + '</pre></details>' : '') +
-        '</div></details>' +
-        (actions ? '<div class="card-actions">' + actions + '</div>' : '') + '</article>';
-    }).join('');
-    const jobLabels = { queued: '排队', running: '运行中', done: '完成', failed: '失败', cancelled: '已取消', expired: '已过期' }; const metrics = ['queued', 'running', 'done', 'failed', 'cancelled', 'expired'].map((k) => '<div class="metric-tile"><b>' + Number(counts[k] || 0) + '</b><span>' + jobLabels[k] + '</span></div>').join('');
-    return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">后台任务</h1><p class="page-sub">慢模型、媒体处理等需要等待的事情会排在这里；失败可以重新尝试，重启也不会丢。</p></div><div class="page-actions"><button class="mini-btn" data-action="jobs-refresh">刷新任务</button></div></header>' +
-      '<div class="card"><div class="metric-grid">' + metrics + '</div></div>' + filterRow + '<div class="section-head"><h2>最近任务</h2><span>' + matched.length + ' / ' + store.jobs.length + ' 条 · 进行中 ' + active + '</span></div>' +
-      jobsSummaryBar + '<div class="grid">' + (cards || '<div class="empty"><strong>暂无任务</strong>慢模型、媒体处理等长任务会在这里显示状态与恢复操作。</div>') + '</div></div>';
+      if (key === 'active') return Number(counts.queued || 0) + Number(counts.running || 0) || jobs.filter((j) => j.status === 'queued' || j.status === 'running').length;
+      return Number(counts[key] || 0) || jobs.filter((j) => j.status === key).length;
+    };
+    const filterRow = '<div class="jobs-filters" role="tablist" aria-label="任务筛选">' + filters.map(([key, label]) =>
+      '<button class="segment-btn' + (store.jobsFilter === key ? ' active' : '') + '" data-action="jobs-filter" data-filter="' + key + '" role="tab" aria-selected="' + (store.jobsFilter === key) + '"><span>' + label + '</span><span class="job-filter-n">' + countOf(key) + '</span></button>').join('') + '</div>';
+    const matched = jobsFiltered();
+    const limit = Math.max(JOB_PAGE_SIZE, Number(store.jobsLimit) || JOB_PAGE_SIZE);
+    const shown = matched.slice(0, limit);
+    const remaining = matched.length - shown.length;
+    const cards = shown.map(jobCardHtml).join('');
+    const more = remaining > 0
+      ? '<div class="jobs-more" data-jobs-more><button type="button" class="tonal-btn outline" data-action="jobs-more">再显示 ' + Math.min(JOB_PAGE_SIZE, remaining) + ' 条<span>剩余 ' + remaining + ' 条</span></button></div>'
+      : '';
+    const jobLabels = { queued: '排队', running: '运行中', done: '已完成', failed: '失败', cancelled: '已取消', expired: '已过期' };
+    const metrics = ['queued', 'running', 'done', 'failed', 'cancelled', 'expired'].map((k) =>
+      '<div class="metric-tile"><b>' + Number(counts[k] || 0) + '</b><span>' + jobLabels[k] + '</span></div>').join('');
+    return '<div class="page jobs-page">' +
+      '<header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">后台任务</h1><p class="page-sub">慢模型、媒体处理等需要等待的事情会排在这里；失败可以重新尝试，重启也不会丢。</p></div><div class="page-actions"><button class="mini-btn" data-action="jobs-refresh">刷新任务</button></div></header>' +
+      '<div class="metric-grid jobs-metrics">' + metrics + '</div>' +
+      filterRow +
+      '<div class="section-head jobs-head"><h2>最近任务</h2><span data-jobs-count>显示 ' + shown.length + ' / 共 ' + matched.length + ' 条 · 进行中 ' + active + '</span></div>' +
+      '<div class="job-list" data-job-list>' + (cards || '<div class="empty"><strong>暂无任务</strong>慢模型、媒体处理等长任务会在这里显示状态与恢复操作。</div>') + '</div>' +
+      more +
+    '</div>';
   }
   function renderRecovery() {
     const d = store.data; const doc = store.doctor || d.doctor || {};
@@ -2408,6 +2451,26 @@
     e.preventDefault();
     prefixAdd(e.target.value);
   });
+  const SETTINGS_TAB_IDS = ['general', 'connections', 'scopes', 'system'];
+  const SETTINGS_TAB_LABELS = { general: '日常', connections: '账号', scopes: '范围', system: '维护' };
+  function setSettingsTab(tab, opts = {}) {
+    if (!SETTINGS_TAB_IDS.includes(tab)) return false;
+    const prev = store.settingsTab || 'general';
+    if (prev === tab && !opts.force) return true;
+    store.settingsTab = tab;
+    render(true);
+    if (opts.direction) {
+      const body = document.getElementById('settings-body');
+      if (body) {
+        body.classList.remove('settings-subtab-in');
+        body.dataset.subdir = opts.direction;
+        void body.offsetWidth;
+        body.classList.add('settings-subtab-in');
+      }
+    }
+    if (opts.scroll !== false) window.scrollTo(0, 0);
+    return true;
+  }
   function renderSettings() {
     if (!store.settings || !store.settingsForm) {
       return '<div class="page"><div class="card"><div class="switch-row"><div><div class="label">系统设置</div><div class="hint">' + (store.settingsError ? esc(store.settingsError) : '正在读取宿主设置…') + '</div></div><button class="mini-btn" data-action="settings-refresh">重试</button></div></div></div>';
@@ -2583,9 +2646,8 @@
         ((p.panels || []).length ? '<button class="mini-btn outline" data-action="open-plugin" data-id="' + esc(p.id) + '">详情与面板</button>' : '') + '</div></div></div></article>';
     }).join('');
     return '<div class="page config-index-page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">全部插件配置</h1><p class="page-sub">' + all.length + ' 个功能 · ' + totalFields + ' 项设置；常用项直接调，高级项已折叠；保存自动备份并立即生效。</p></div><div class="page-actions"><button class="mini-btn" data-action="go-backups">配置备份</button><button class="mini-btn" data-action="go-settings">系统设置</button></div></header>' +
-      '<div class="card">' +
       filterBarHtml('config', all.length, sectionCountsFor(all, pluginSection), quickDefs, list.length,
-        [['default', '默认排序'], ['name', '按名称'], ['fields', '配置项多优先']]) + '</div>' +
+        [['default', '默认排序'], ['name', '按名称'], ['fields', '配置项多优先']]) +
       '<div class="grid">' + (cards || '<div class="empty"><strong>没有匹配的插件</strong>调整分类或快捷筛选，或清除筛选查看全部 ' + all.length + ' 个插件。</div>') + '</div></div>';
   }
   /* ==================== 外观与主题页 ==================== */
@@ -3623,7 +3685,7 @@
     }
     if (tab === 'jobs') {
       const jobs = (store.jobs || []).map((j) => [j.id, j.status, j.feature, j.kind, j.created_at, j.started_at, j.finished_at, j.attempts, j.max_attempts, j.error || '', j.op_key || '']);
-      return JSON.stringify(['jobs', store.jobsFilter, store.jobsError, store.jobsSummary && store.jobsSummary.counts, store.jobsShowAll, store.jobs === null ? 0 : 1, jobs]);
+      return JSON.stringify(['jobs', store.jobsFilter, store.jobsError, store.jobsSummary && store.jobsSummary.counts, store.jobsLimit, store.jobs === null ? 0 : 1, jobs]);
     }
     if (tab === 'recovery') {
       const doc = store.doctor || d.doctor || {};
@@ -4124,8 +4186,7 @@
       if (action === 'pick-package') {
         const input = $('#file-install'); if (input) input.click();
       } else if (action === 'settings-tab') {
-        store.settingsTab = el.dataset.stab || 'general'; render(true);
-        if (store.settingsTab === 'scopes') { applyScopeFilter(); loadScopeDirectory(); }
+        setSettingsTab(el.dataset.stab || 'general');
       } else if (action === 'settings-refresh') {
         if (settingsDirty() && !(await confirmDialog({ title: '重新读取设置？', body: '尚未保存的修改会被清除。', confirmLabel: '重新读取', cancelLabel: '继续编辑', danger: true }))) return;
         await loadSettings(false, true);
@@ -4297,8 +4358,28 @@
         const src = document.getElementById(el.dataset.copyId || ''); const text = src ? src.textContent : '';
         if (navigator.clipboard) { await navigator.clipboard.writeText(text); toast('已复制到剪贴板'); } else toast('当前环境不支持剪贴板', true);
       } else if (action === 'tasks-toggle') { store.tasksExpanded = !store.tasksExpanded; render(true); }
-      else if (action === 'jobs-toggle') { store.jobsShowAll = !store.jobsShowAll; render(true); }
-      else if (action === 'jobs-filter') { store.jobsFilter = el.dataset.filter || 'all'; store.jobsShowAll = false; render(true); }
+      else if (action === 'jobs-filter') { store.jobsFilter = el.dataset.filter || 'all'; store.jobsLimit = JOB_PAGE_SIZE; render(true); }
+      else if (action === 'jobs-more') {
+        const list = document.querySelector('#content .job-list');
+        if (!list) return;
+        const matched = jobsFiltered();
+        const cur = Math.max(JOB_PAGE_SIZE, Number(store.jobsLimit) || JOB_PAGE_SIZE);
+        const next = Math.min(matched.length, cur + JOB_PAGE_SIZE);
+        if (next > cur) {
+          list.insertAdjacentHTML('beforeend', matched.slice(cur, next).map(jobCardHtml).join(''));
+          store.jobsLimit = next;
+          const meta = document.querySelector('#content [data-jobs-count]');
+          const activeN = Number((store.jobsSummary && store.jobsSummary.counts && (Number(store.jobsSummary.counts.queued || 0) + Number(store.jobsSummary.counts.running || 0))) || 0);
+          if (meta) meta.textContent = '显示 ' + next + ' / 共 ' + matched.length + ' 条 · 进行中 ' + activeN;
+          const moreWrap = document.querySelector('#content [data-jobs-more]');
+          const remaining = matched.length - next;
+          if (moreWrap) {
+            if (remaining > 0) moreWrap.innerHTML = '<button type="button" class="tonal-btn outline" data-action="jobs-more">再显示 ' + Math.min(JOB_PAGE_SIZE, remaining) + ' 条<span>剩余 ' + remaining + ' 条</span></button>';
+            else moreWrap.remove();
+          }
+          store.lastSig = contentSignature();
+        }
+      }
       else if (action === 'jobs-refresh') { setBusy(1); await loadJobsData(); render(true); setBusy(-1); }
       else if (action === 'job-cancel') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/cancel', { method: 'POST', body: {} }); toast('任务已取消，过期结果将被丢弃'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
       else if (action === 'job-retry') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/retry', { method: 'POST', body: {} }); toast('任务已重新排队'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
@@ -5546,7 +5627,7 @@
     const isTop = path.length === 1;
     const settingAttr = isTop ? ' data-setting="' + esc(topKey) + '"' : '';
     const keyTag = (!isTop || field.advanced) ? '<span class="p-key-tag">' + esc(isTop ? topKey : path[path.length - 1]) + '</span>' : '';
-    const resetBtn = '<button type="button" class="p-reset" data-action="pro-field-reset" data-feature="' + esc(feature) + '" data-key="' + esc(topKey) + '" data-field-key="' + esc(topKey) + '" title="恢复此项为默认值"' + (cur !== undefined && proIsDirtyVal(cur, defVal) ? '' : ' style="visibility:hidden"') + '>重置</button>';
+    const resetBtn = '<button type="button" class="p-reset" data-action="pro-field-reset" data-feature="' + esc(feature) + '" data-key="' + esc(topKey) + '" data-field-key="' + esc(topKey) + '" title="恢复此项为默认值"' + (dirty ? '' : ' style="visibility:hidden"') + '>重置</button>';
     let inner = '';
     if (wt === 'bool') {
       const attrs = (isTop ? ' data-config data-kind="bool"' : ' data-pp="' + esc(pathStr) + '" data-pkind="bool"') + ' data-feature="' + esc(feature) + '" data-key="' + esc(topKey) + '"';
@@ -5560,7 +5641,7 @@
       return '<div class="p-field p-bool-row switch-row' + (extraClass ? ' ' + extraClass : '') + '"' + settingAttr + ' data-path="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-field-key="' + esc(topKey) + '" data-master="' + (topKey === 'enabled') + '">' +
         '<div style="min-width:0;flex:1"><div class="label">' + esc(label) + (field.required ? ' *' : '') + (dirty ? '<span class="p-dirty">已改</span>' : '') + '</div>' +
         proDescHtml(field) + '<div class="field-error-slot"></div><div data-moot-slot="' + esc(pathStr) + '"></div></div>' +
-        '<div style="display:flex;align-items:center;gap:4px;flex:none"><button type="button" class="p-reset" data-action="pro-field-reset" data-feature="' + esc(feature) + '" data-key="' + esc(topKey) + '" data-field-key="' + esc(topKey) + '" title="恢复此项默认值" style="visibility:' + (dirty && proIsDirtyVal(cur, field.default) ? 'visible' : 'hidden') + '">重置</button>' +
+        '<div style="display:flex;align-items:center;gap:4px;flex:none"><button type="button" class="p-reset" data-action="pro-field-reset" data-feature="' + esc(feature) + '" data-key="' + esc(topKey) + '" data-field-key="' + esc(topKey) + '" title="恢复此项默认值" style="visibility:' + (dirty ? 'visible' : 'hidden') + '">重置</button>' +
         '<label class="switch"><input type="checkbox"' + attrs + (cur ? ' checked' : '') + ' aria-label="' + esc(label) + '"><span class="track"></span><span class="thumb"></span></label></div></div>';
     }
     inner = proControlInner(pkgId, feature, field, cur, path, wt);
@@ -5931,14 +6012,16 @@
         '<button type="button" class="tonal-btn outline" data-action="pro-subkey-add" style="min-height:44px">添加设置项</button></div>' +
         '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
     }
+    const closed = (feature === 'welcome' && ['join', 'leave', 'verify', 'approve'].includes(field.key))
+      || (feature === 'lurker' && ['list', 'pace', 'warn', 'auto'].includes(field.key));
     const rows = keys.map((k) => {
       const sc = proSubSchema(path, k, obj[k], field, feature);
       const wide = proFieldIsWide(pkgId, feature, sc, obj);
       return proRenderField(pkgId, feature, sc, obj[k], undefined, path.concat([k]), wide ? 'is-wide' : '');
     }).join('');
-    return '<div class="p-subbox">' + rows + '</div>' +
-      '<div class="p-add-row" data-subadd-row><input class="input" data-subkey-name placeholder="再加一个子键名（可选）" aria-label="新增子键名">' +
-      '<button type="button" class="tonal-btn outline" data-action="pro-subkey-add" style="min-height:44px">添加子项</button></div>' +
+    const addRow = closed ? '' : '<div class="p-add-row" data-subadd-row><input class="input" data-subkey-name placeholder="再加一个子键名（可选）" aria-label="新增子键名">' +
+      '<button type="button" class="tonal-btn outline" data-action="pro-subkey-add" style="min-height:44px">添加子项</button></div>';
+    return '<div class="p-subbox">' + rows + '</div>' + addRow +
       '<input type="hidden" data-config data-feature="' + esc(feature) + '" data-key="' + esc(field.key) + '" data-kind="widget-sync" value="">';
   }
 
@@ -6154,7 +6237,7 @@
       }
       const rst = wrap.querySelector('.p-reset');
       if (rst) {
-        const show = proIsDirtyVal(cur, proFieldDefault(scField));
+        const show = !!dirty;
         if (rst.style.visibility !== (show ? 'visible' : 'hidden')) rst.style.visibility = show ? 'visible' : 'hidden';
       }
       const depRes = proDepsEval(draft, scField.depends, schema);
@@ -6663,10 +6746,13 @@
   }
   function proCfgGroupHtml(pkgId, feature, g, sectionId, draft, orig, advanced) {
     const hasMaster = g.items.some((x) => x.key === 'enabled' && x.kind === 'bool');
+    const only = g.items.length === 1 ? g.items[0] : null;
+    const onlyWt = only ? proWidgetType(only, draft ? draft[only.key] : undefined, feature) : '';
+    const objectGroup = !advanced && !!only && ['sub-object', 'kv-override'].includes(onlyWt);
     const masterNote = (!advanced && hasMaster && g.items.some((x) => x.key !== 'enabled'))
       ? '<div class="p-master-off-note" data-master-note="' + esc(feature) + '" hidden>总开关当前关闭：以下设置会保留但暂不生效，开启总开关后自动按这里的配置运行。</div>'
       : '';
-    return '<section class="cfg-group' + (advanced ? ' is-adv' : '') + '" id="' + esc(sectionId) + '" data-cfg-section="' + esc(sectionId) + '">' +
+    return '<section class="cfg-group' + (advanced ? ' is-adv' : '') + (objectGroup ? ' is-object-group' : '') + '" id="' + esc(sectionId) + '" data-cfg-section="' + esc(sectionId) + '">' +
       '<header class="cfg-group-head"><div class="cfg-group-title"><h3>' + esc(g.sec) + '</h3>' +
       '<span class="cfg-group-count" data-cfg-count>' + g.items.length + ' 项</span>' +
       '<span class="cfg-group-dirty" data-cfg-group-dirty hidden></span></div></header>' +
@@ -8183,7 +8269,7 @@
     }
     if (switching) {
       const cached = tabHasCachedData(tab);
-      if (tab === 'jobs') store.jobsShowAll = false;
+      if (tab === 'jobs') store.jobsLimit = JOB_PAGE_SIZE;
       if (tab === 'recovery') { store.tasksExpanded = false; store.failedDismissedOpen = false; store.unverifiedOpen = false; }
       // 首次打开无缓存时先取数再一次性渲染；已有缓存时立刻渲染，动画结束后再静默刷新，避免过渡中途 DOM 跳动。
       if (!cached) {
@@ -8259,15 +8345,6 @@
     }
     enterTab(prev, { navDir: 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
     return true;
-  }
-  function proNextSwipeTab(step) {
-    const cur = store.tab;
-    if (MAIN_TABS.includes(cur)) {
-      const idx = MAIN_TABS.indexOf(cur);
-      return MAIN_TABS[(idx + step + MAIN_TABS.length) % MAIN_TABS.length];
-    }
-    const parent = pageParentTab(cur);
-    return step > 0 ? parent : currentBackTab();
   }
   function proOnPopState(ev) {
     PRO.gestureBack = null;
@@ -9622,7 +9699,7 @@
     if (paletteIndexCache && paletteIndexCache.data === d) return paletteIndexCache.items;
     const items = [];
     const add = (group, label, hint, icon, run, words = '', pri = 3) => items.push({ group, label, hint, icon, run, key: proNfkc(label).trim(), terms: proNfkc([label, hint, words].join(' ')), pri });
-    const page = (label, hint, icon, to, part = '', words = '') => add('页面', label, hint, icon, () => enterTab(to, { navDir: 'next' }).then(() => { if (part === 'settings' && to === 'settings') { store.settingsTab = 'general'; } window.scrollTo(0, 0); }), words, 1);
+    const page = (label, hint, icon, to, part = '', words = '') => add('页面', label, hint, icon, () => enterTab(to, { navDir: 'next' }).then(() => { if (to === 'settings' && part) setSettingsTab(part, { scroll: true }); else window.scrollTo(0, 0); }), words, 1);
     page('首页', '总览、最近使用与实时动态', 'home', 'home', '', 'home 总览 动态');
     page('我的功能', '已安装功能、启用与配置', 'grid', 'installed', '', '插件 功能 安装');
     page('发现新功能', '从目录挑选并安装新功能', 'compass', 'available', '', '目录 安装 插件');
@@ -9630,7 +9707,7 @@
     page('实时日志', '消息与事件、系统日志', 'terminal', 'logs', '', '事件 调试 debug');
     page('后台任务', '查看排队、运行与失败任务', 'clock', 'jobs', '', '任务 队列');
     page('外观与主题', '基底色、强调色、字号与行距', 'palette', 'appearance', '', '主题 配色 暗色 亮色 字体 字号 行距 中性 基底');
-    page('系统设置', '指令前缀、自动更新与系统工具', 'gear', 'settings', '', '设置 前缀 更新 工具');
+    page('系统设置', '指令前缀、自动更新与系统工具', 'gear', 'settings', 'general', '设置 前缀 更新 工具');
     page('AI 供应商与房间', '连接模型、管理群聊 AI 房间', 'sparkle', 'oai', '', 'oai 模型 api 房间 对话 智能');
     page('角色与记录', '搭话人格、规则、手记与表情', 'chat', 'ambient', '', '人格 陪聊 角色 记录 表情');
     page('更新', '检查并安装页面、核心与功能更新', 'update', 'updates', '', '升级 版本');
@@ -9644,7 +9721,7 @@
     add('快捷操作', '刷新状态', '立即从宿主读取最新状态', 'refresh', () => { refreshNow(); }, '重载 更新 刷新', 2);
     add('快捷操作', '安装本地插件包', '选择 .apkg 文件离线安装', 'archive', () => { const input = $('#file-install'); if (input) input.click(); }, '离线 安装 本地 apkg', 2);
     [['日常', '名称、指令前缀与更新', 'general'], ['账号', '连接 QQ / 微信与 Satori 账号', 'connections'], ['范围', '全局黑白名单与功能生效范围', 'scopes'], ['维护', '路径、诊断与服务启停', 'system']].forEach(([label, hint, stab]) => {
-      add('设置', label + '设置', hint, 'gear', () => enterTab('settings', { navDir: 'next' }).then(() => { store.settingsTab = stab; render(true); window.scrollTo(0, 0); }), '设置 ' + label + ' ' + hint, 2);
+      add('设置', label + '设置', hint, 'gear', () => enterTab('settings', { navDir: 'next' }).then(() => setSettingsTab(stab, { scroll: true })), '设置 ' + label + ' ' + hint, 2);
     });
     for (const pkg of (d && d.plugins) || []) {
       const name = workspace.title ? workspace.title(pkg) : (pkg.display_name || pkg.id);
@@ -9799,7 +9876,7 @@
   })();
   function paletteHandleUrlView(view) { /* reserved for deep links */ }
 
-  /* ==================== 6.4 手势：全站页面切换与返回（无侧栏，滑动更安静） ==================== */
+  /* ==================== 6.7 手势：页面与页内分页统一左右滑动 ==================== */
   (() => {
     const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const content = $('#content');
@@ -9815,17 +9892,33 @@
       return false;
     };
     const blockedOverlay = () => !!(store.confirmResolver || store.sheet || (typeof PRO !== 'undefined' && PRO.picker) || !$('#photo-lightbox').hidden || (typeof paletteOpen === 'function' && paletteOpen()));
+    const SWIPE_SEQUENCE = ['home', 'installed', 'available', 'memory', 'jobs', 'settings'];
+    const TAB_META = {
+      home: { label: '首页', icon: '#i-home' },
+      installed: { label: '已安装', icon: '#i-grid' },
+      available: { label: '发现新功能', icon: '#i-compass' },
+      memory: { label: '记忆', icon: '#i-history' },
+      jobs: { label: '后台任务', icon: '#i-clock' },
+      settings: { label: '设置', icon: '#i-gear' },
+    };
+    const SETTINGS_META = {
+      general: { label: '日常', icon: '#i-gear' },
+      connections: { label: '账号', icon: '#i-plug' },
+      scopes: { label: '范围', icon: '#i-shield' },
+      system: { label: '维护', icon: '#i-gear' },
+    };
     const dragPeek = document.createElement('div');
     dragPeek.className = 'drag-peek'; dragPeek.setAttribute('aria-hidden', 'true');
     dragPeek.innerHTML = '<span class="drag-peek-ico"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg></span><span class="drag-peek-label"></span>';
     document.body.appendChild(dragPeek);
     const peekUse = dragPeek.querySelector('use'), peekLabel = dragPeek.querySelector('.drag-peek-label');
-    const showPeek = (id, side, override = null) => {
-      if (!id && !override) { dragPeek.classList.remove('show'); return; }
-      let labelText = override && override.label ? override.label : '';
-      let iconHref = override && override.icon ? override.icon : '#i-next';
-      if (id) {
-        const btn = document.querySelector('.nav-item[data-tab="' + id + '"]');
+    const showPeek = (spec, side) => {
+      if (!spec) { dragPeek.classList.remove('show'); return; }
+      let labelText = spec.label || '';
+      let iconHref = spec.icon || '#i-next';
+      if (!labelText && spec.target && TAB_META[spec.target]) { labelText = TAB_META[spec.target].label; iconHref = TAB_META[spec.target].icon; }
+      if (!labelText && spec.target) {
+        const btn = document.querySelector('.nav-item[data-tab="' + spec.target + '"]');
         if (btn) {
           const label = btn.querySelector('.nav-label');
           const use = btn.querySelector('use');
@@ -9839,23 +9932,40 @@
       else { dragPeek.style.right = 'auto'; dragPeek.style.left = '14px'; }
       dragPeek.classList.add('show');
     };
-    const swipeTarget = (dx) => {
+    // step = +1 表示向左滑（去右侧下一页），-1 表示向右滑（去左侧上一页）
+    const swipeSpec = (step) => {
       const cur = store.tab;
-      if (dx > 0) {
-        if (!pageIsPrimary(cur)) {
-          const back = currentBackTab();
-          return { kind: 'back', target: back, label: '返回', icon: '#i-back' };
+      if (cur === 'settings') {
+        const idx = Math.max(0, SETTINGS_TAB_IDS.indexOf(store.settingsTab || 'general'));
+        const nextIdx = idx + step;
+        if (nextIdx >= 0 && nextIdx < SETTINGS_TAB_IDS.length) {
+          const tab = SETTINGS_TAB_IDS[nextIdx];
+          const meta = SETTINGS_META[tab] || TAB_META.settings;
+          return { kind: 'settings-tab', settingsTab: tab, target: 'settings', label: meta.label, icon: meta.icon };
         }
-        const idx = MAIN_TABS.indexOf(cur);
-        const target = idx > 0 ? MAIN_TABS[idx - 1] : MAIN_TABS[MAIN_TABS.length - 1];
-        return { kind: 'tab', target, side: 'left' };
+        const pi = SWIPE_SEQUENCE.indexOf('settings');
+        const target = SWIPE_SEQUENCE[(pi + step + SWIPE_SEQUENCE.length) % SWIPE_SEQUENCE.length];
+        return { kind: 'tab', target, label: TAB_META[target].label, icon: TAB_META[target].icon };
       }
-      if (!pageIsPrimary(cur)) {
+      if (SWIPE_SEQUENCE.includes(cur)) {
+        const idx = SWIPE_SEQUENCE.indexOf(cur);
+        const target = SWIPE_SEQUENCE[(idx + step + SWIPE_SEQUENCE.length) % SWIPE_SEQUENCE.length];
+        return { kind: 'tab', target, label: TAB_META[target].label, icon: TAB_META[target].icon };
+      }
+      if (step > 0) {
         const parent = pageParentTab(cur);
-        return { kind: 'tab', target: parent, side: 'right' };
+        const meta = TAB_META[parent] || { label: '返回', icon: '#i-next' };
+        return { kind: 'tab', target: parent, label: meta.label, icon: meta.icon };
       }
-      const idx = MAIN_TABS.indexOf(cur);
-      return { kind: 'tab', target: MAIN_TABS[(idx + 1) % MAIN_TABS.length], side: 'right' };
+      const back = currentBackTab();
+      if (back) return { kind: 'back', target: back, label: '返回', icon: '#i-back' };
+      return null;
+    };
+    const applySpec = (spec, direction) => {
+      if (!spec) return;
+      if (spec.kind === 'settings-tab') { setSettingsTab(spec.settingsTab, { direction }); return; }
+      if (spec.kind === 'back') { proGoBackFromGesture(); return; }
+      if (spec.target) enterTab(spec.target, { navDir: direction }).then(() => window.scrollTo(0, 0)).catch(() => {});
     };
     document.addEventListener('pointerdown', (e) => {
       if (drag) return;
@@ -9863,10 +9973,10 @@
       if (e.target && e.target.closest && e.target.closest('.nav-dock, #dock-peek')) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const inContent = !!(e.target && e.target.closest && e.target.closest('#content'));
-      const homeSurface = store.tab === 'home' && !(e.target && e.target.closest && e.target.closest('.top-bar, .nav-dock, .sheet, .m3-dialog, .picker-modal, .photo-lightbox'));
+      const homeSurface = store.tab === 'home' && !(e.target && e.target.closest && e.target.closest('.top-bar, .nav-dock, .sheet, .m3-dialog, .picker-modal, .photo-lightbox, .settings-tabs'));
       if (!inContent && !homeSurface) return;
       if (tabSkip(e.target)) return;
-      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false, target: null, action: null };
+      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false, dir: 0, target: null, action: null };
     }, true);
     document.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
@@ -9875,17 +9985,28 @@
       if (!drag.active) {
         if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
         if (Math.abs(dy) > Math.abs(dx) * 1.15) { drag = null; return; }
+        const spec = swipeSpec(dx < 0 ? 1 : -1);
+        if (!spec) { drag = null; return; }
         drag.active = true;
-        document.body.classList.add('gesture-drag');
-        const spec = swipeTarget(dx);
+        drag.dir = dx < 0 ? 1 : -1;
         drag.action = spec;
         drag.target = spec.target;
+        document.body.classList.add('gesture-drag');
         const page = content.querySelector('.page'); if (page) page.classList.add('swiping');
-        showPeek(spec.kind === 'back' ? null : spec.target, dx < 0 ? 'right' : 'left', spec.kind === 'back' ? { label: '返回', icon: '#i-back' } : null);
+        showPeek(spec, dx < 0 ? 'right' : 'left');
         if (navigator.vibrate) { try { navigator.vibrate(4); } catch {} }
       }
       if (e.cancelable) e.preventDefault();
       drag.dx = dx; drag.vx = dx / dt;
+      const dir = dx < 0 ? 1 : -1;
+      if (dir !== drag.dir) {
+        const spec = swipeSpec(dir);
+        if (spec) {
+          drag.dir = dir; drag.action = spec; drag.target = spec.target;
+          showPeek(spec, dx < 0 ? 'right' : 'left');
+          if (navigator.vibrate) { try { navigator.vibrate(3); } catch {} }
+        }
+      }
       const page = content.querySelector('.page');
       if (page && !reduced()) {
         const cap = drag.action && drag.action.kind === 'back' ? 84 : 64;
@@ -9915,14 +10036,13 @@
       dragPeek.classList.remove('show');
       if (!d.active || cancelled) { settleTabBack(page); return; }
       suppressClickUntil = Date.now() + 260;
-      const threshold = Math.min(84, window.innerWidth * 0.2);
+      const threshold = Math.min(84, window.innerWidth * 0.18);
       const towardNext = d.dx < 0;
-      const go = !!(d.target || (d.action && d.action.kind === 'back')) && (Math.abs(d.dx) > threshold || (towardNext ? d.vx < -0.45 : d.vx > 0.45));
+      const go = !!d.action && (Math.abs(d.dx) > threshold || (towardNext ? d.vx < -0.42 : d.vx > 0.42));
       if (page) { page.style.transition = 'none'; page.style.transform = ''; page.classList.remove('swiping'); }
       if (go) {
         suppressClickUntil = Date.now() + 340;
-        if (d.action && d.action.kind === 'back') { proGoBackFromGesture(); }
-        else if (d.target) enterTab(d.target, { navDir: towardNext ? 'next' : 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
+        applySpec(d.action, towardNext ? 'next' : 'prev');
       } else settleTabBack(page);
     };
     document.addEventListener('pointerup', finish);
@@ -9943,15 +10063,16 @@
       if (blockedOverlay() || (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable=true]'))) return;
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
-        if (!pageIsPrimary(store.tab)) {
-          if (e.key === 'ArrowLeft') proGoBackFromGesture();
-          else { const parent = pageParentTab(store.tab); if (parent !== store.tab) enterTab(parent, { navDir: 'next' }).then(() => window.scrollTo(0, 0)).catch(() => {}); }
-          return;
-        }
-        const idx = MAIN_TABS.indexOf(store.tab); if (idx < 0) return;
+        const cur = store.tab;
         const step = e.key === 'ArrowRight' ? 1 : -1;
-        const next = step > 0 ? MAIN_TABS[(idx + 1) % MAIN_TABS.length] : MAIN_TABS[idx - 1];
-        if (next) enterTab(next, { navDir: step > 0 ? 'next' : 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
+        if (SWIPE_SEQUENCE.includes(cur)) {
+          applySpec(swipeSpec(step), step > 0 ? 'next' : 'prev');
+        } else if (e.key === 'ArrowLeft') {
+          proGoBackFromGesture();
+        } else {
+          const parent = pageParentTab(cur);
+          if (parent !== cur) enterTab(parent, { navDir: 'next' }).then(() => window.scrollTo(0, 0)).catch(() => {});
+        }
       }
     });
   })();
@@ -9959,7 +10080,7 @@
   /* ==================== 6.0 PWA 外壳缓存：静态资源瞬时复用，API 永远走网络 ==================== */
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => {
-      const reg = () => navigator.serviceWorker.register('sw.js?v=6.6.0', { scope: './' }).catch(() => {});
+      const reg = () => navigator.serviceWorker.register('sw.js?v=6.7.0', { scope: './' }).catch(() => {});
       if (typeof requestIdleCallback === 'function') requestIdleCallback(reg, { timeout: 1800 }); else setTimeout(reg, 800);
     }, { once: true });
   }

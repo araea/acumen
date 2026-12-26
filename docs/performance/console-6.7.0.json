@@ -1,0 +1,47 @@
+{
+  "version": "6.7.0",
+  "source": [
+    "docs/shadcn-e2e-6.7.0.json",
+    "docs/usability-6.7.0.json",
+    "docs/screenshots/v670/"
+  ],
+  "home_ready_ms": 167,
+  "theme_switch_ms": 52,
+  "page_switch_ms": 372,
+  "console_css_min_bytes": 427148,
+  "console_css_gzip_bytes": 67977,
+  "app_js_min_bytes": 538389,
+  "app_js_gzip_bytes": 152905,
+  "theme_js_bytes": 12789,
+  "theme_js_gzip_bytes": 4947,
+  "jobs_mock": {
+    "initial_cards": 24,
+    "after_load_more_cards": 48,
+    "scroll_jump_px": 0,
+    "card_height_px": 102,
+    "title_alignment_px": 0,
+    "time_alignment_px": 0
+  },
+  "filter_panel": {
+    "summary_height_px": 54,
+    "chip_count": 12,
+    "chip_height_px": 44,
+    "row_equal_width_px_spread": 0,
+    "center_offset_px": 0.008
+  },
+  "recent_strip": {
+    "items": 4,
+    "grid": "2x2 mobile / 4 columns desktop",
+    "item_height_px": 44,
+    "item_width_px": 166,
+    "overflow_px": 0
+  },
+  "config_audit": {
+    "plugins_checked": 28,
+    "viewports": ["390x844", "1280x900"],
+    "horizontal_overflow": 0,
+    "out_of_bounds_fields": 0,
+    "visible_reset_when_clean": 0,
+    "template_auto_height": true
+  }
+}
