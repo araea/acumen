@@ -8,7 +8,7 @@
     {
       "name": "host.started",
       "ok": true,
-      "detail": "49571"
+      "detail": "43511"
     },
     {
       "name": "host.db_ready",
@@ -18,7 +18,7 @@
     {
       "name": "ui.redesign_e2e",
       "ok": true,
-      "detail": "{'count': 64, 'failed': [], 'tail': ''}"
+      "detail": "{'count': 60, 'failed': [], 'tail': ''}"
     },
     {
       "name": "state.auto_default_on",
@@ -28,12 +28,12 @@
     {
       "name": "state.remote_assets_checked",
       "ok": true,
-      "detail": "{'checked_at': 1798294052, 'console': None, 'core': None}"
+      "detail": "{'checked_at': 1798309571, 'console': None, 'core': None}"
     },
     {
       "name": "recovery.real_failed_banner_layout",
       "ok": true,
-      "detail": "{'alert': True, 'actInAlert': True, 'action': 'scroll-failed', 'inside': True, 'btnW': 302, 'alertW': 336, 'adv': True, 'advOpen': False, 'summary': '高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）', 'headings': ['发送失败与处理', '回执对账', '定时任务', '外部连接', '插件进程', '调度与观测', '故障与退避', '最近日志（已脱敏）', '从 1.x 迁移'], 'over': 0}"
+      "detail": "{'alert': True, 'actInAlert': True, 'action': 'scroll-failed', 'inside': True, 'btnW': 306, 'alertW': 336, 'adv': True, 'advOpen': False, 'summary': '高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）', 'headings': ['发送失败与处理', '回执对账', '定时任务', '外部连接', '插件进程', '调度与观测', '故障与退避', '最近日志（已脱敏）', '从 1.x 迁移'], 'over': 0}"
     }
   ]
 }

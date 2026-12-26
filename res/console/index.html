@@ -53,10 +53,10 @@
     }
   } catch {}
 </script>
-<!-- console.css 由 res/console-src 构建：tokens.css app.css pro.css redesign.css workspace.css library.css dock.css editor.css ui.css logs.css polish.css expressive.css studio.css -->
-<link rel="stylesheet" href="console.css?v=6.3.0">
-<link rel="preload" href="workspace.js?v=6.3.0" as="script">
-<link rel="preload" href="app.js?v=6.3.0" as="script">
+<!-- console.css 由 res/console-src 构建：tokens.css app.css pro.css redesign.css workspace.css library.css dock.css editor.css ui.css logs.css polish.css expressive.css studio.css refine.css -->
+<link rel="stylesheet" href="console.css?v=6.4.0">
+<link rel="preload" href="workspace.js?v=6.4.0" as="script">
+<link rel="preload" href="app.js?v=6.4.0" as="script">
 </head>
 <body data-boot="loading">
 <a class="skip-link" href="#content">跳到正文</a>
@@ -124,7 +124,6 @@
 </div>
 <div class="app-shell">
   <header class="top-bar" id="topbar">
-    <button id="btn-menu" class="icon-btn nav-menu" type="button" aria-label="打开导航菜单" title="导航菜单" aria-controls="nav-drawer" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
     <button class="brand" id="brand-home" type="button" aria-label="知微，回到首页">
       <span class="brand-glyph" aria-hidden="true"><svg class="brand-logo" viewBox="0 0 512 512" width="40" height="40"><use href="#i-logo"/></svg></span>
       <span class="brand-text">
@@ -160,7 +159,6 @@
 
   <nav class="nav-dock" id="nav-dock" aria-label="主导航">
     <span class="nav-pill" id="dock-indicator" aria-hidden="true"></span>
-    <div id="dock-peek" class="dock-peek" aria-hidden="true"><span class="dock-peek-ico"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg></span><b>首页</b></div>
     <button class="nav-item" data-tab="home" type="button" aria-label="首页" title="首页"><svg class="nav-icon" aria-hidden="true"><use href="#i-home"/></svg><span class="nav-label">首页</span></button>
     <button class="nav-item" data-tab="installed" type="button" aria-label="功能" title="功能"><svg class="nav-icon" aria-hidden="true"><use href="#i-grid"/></svg><span class="nav-label">功能</span></button>
     <button class="nav-item" data-tab="memory" type="button" aria-label="记忆" title="记忆"><svg class="nav-icon" aria-hidden="true"><use href="#i-history"/></svg><span class="nav-label">记忆</span></button>
@@ -172,50 +170,8 @@
     </div>
   </nav>
 </div>
-
-<div id="drawer-scrim" class="scrim" hidden></div>
-<aside id="nav-drawer" class="nav-drawer" role="dialog" aria-modal="true" aria-label="全部功能导航" tabindex="-1" hidden>
-  <div class="drawer-head">
-    <div class="brand brand-small">
-      <span class="brand-glyph" aria-hidden="true"><svg class="brand-logo" viewBox="0 0 512 512" width="34" height="34"><use href="#i-logo"/></svg></span>
-      <div class="brand-text"><h1>知微</h1><span class="status-line">全部功能</span></div>
-    </div>
-    <button id="drawer-close" class="icon-btn" type="button" aria-label="关闭导航"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
-  </div>
-  <nav class="drawer-nav" aria-label="页面">
-    <div class="drawer-group-label">日常使用</div>
-    <button class="drawer-link" data-nav="home" type="button"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>首页</button>
-    <button class="drawer-link" data-nav="installed" type="button"><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg>我的功能<span id="badge-installed" class="drawer-count"></span></button>
-    <button class="drawer-link" data-nav="available" type="button"><svg class="ico" aria-hidden="true"><use href="#i-compass"/></svg>发现新功能</button>
-    <button class="drawer-link" data-nav="memory" type="button"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>搜索聊天记忆</button>
-    <button class="drawer-link" data-nav="logs" type="button"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg>实时日志</button>
-    <button class="drawer-link" data-nav="help" type="button"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>帮助与指令</button>
-    <div class="drawer-group-label">机器人与外观</div>
-    <button class="drawer-link" data-nav="appearance" type="button"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg>外观与阅读</button>
-    <button class="drawer-link" data-nav="settings" type="button"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg>系统设置</button>
-    <button class="drawer-link" data-nav="oai" type="button"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>AI 供应商与房间</button>
-    <button class="drawer-link" data-nav="ambient" type="button"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>角色与记录</button>
-    <button class="drawer-link" data-nav="jobs" type="button"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>后台任务</button>
-    <button class="drawer-link" data-nav="updates" type="button"><svg class="ico" aria-hidden="true"><use href="#i-update"/></svg>更新<span id="badge-updates" class="drawer-count accent"></span></button>
-    <button class="drawer-link" data-nav="recovery" type="button"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg>运行状态与消息送达</button>
-    <details class="drawer-adv" id="drawer-adv">
-      <summary><span><b>高级工具</b><small>配置总览、离线安装、审计、迁移与备份</small></span><svg class="ico ico-sm" aria-hidden="true"><use href="#i-gear"/></svg></summary>
-      <div class="drawer-adv-body">
-        <button class="drawer-link" data-nav="config" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plug"/></svg>全部插件配置</button>
-        <button type="button" class="drawer-link" id="pick-package"><svg class="ico" aria-hidden="true"><use href="#i-archive"/></svg>安装本地插件包</button>
-        <input id="file-install" type="file" accept=".apkg,application/octet-stream" hidden>
-        <button class="drawer-link" data-nav="audit" type="button"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>审计记录</button>
-        <button class="drawer-link" data-nav="migrate" type="button"><svg class="ico" aria-hidden="true"><use href="#i-swap"/></svg>迁移与核验</button>
-        <button class="drawer-link" data-nav="backups" type="button"><svg class="ico" aria-hidden="true"><use href="#i-archive"/></svg>配置备份</button>
-      </div>
-    </details>
-  </nav>
-  <div class="drawer-tools">
-    <div class="drawer-foot" id="drawer-foot"></div>
-    <button id="btn-theme" class="icon-btn" type="button" aria-label="切换深浅色" title="切换深浅色"><svg class="ico" id="theme-ico" aria-hidden="true"><use id="theme-use" href="#i-moon"/></svg></button>
-    <button id="btn-refresh" type="button" class="icon-btn" aria-label="刷新状态" title="刷新状态"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg></button>
-  </div>
-</aside>
+<div id="dock-peek" class="dock-peek" aria-hidden="true"><span class="dock-peek-ico"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg></span><b>首页</b></div>
+<input id="file-install" type="file" accept=".apkg,application/octet-stream" hidden>
 <div id="scrim" class="scrim" hidden></div>
 <section id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
   <div class="sheet-handle" role="button" aria-label="下滑关闭" tabindex="0"></div>
@@ -278,8 +234,8 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <button type="button" class="log-jump-latest" id="log-jump-latest" data-action="logs-jump-latest" hidden><span class="jump-dot" aria-hidden="true"></span><svg class="ico" aria-hidden="true"><use href="#i-top"/></svg><span class="jump-label">回到最新</span></button>
 <div id="busy" class="busy" hidden aria-hidden="true"><span class="spinner"></span></div>
-<script src="workspace.js?v=6.3.0"></script>
-<script src="app.js?v=6.3.0"></script>
+<script src="workspace.js?v=6.4.0"></script>
+<script src="app.js?v=6.4.0"></script>
 <script>setTimeout(function(){if(document.body&&document.body.dataset.boot==='loading')document.body.dataset.boot='ready';},9000);</script>
 </body>
 </html>

@@ -80,7 +80,7 @@ def make_pdf(marker, pages=1):
     return bytes(out)
 
 
-SITE = {"port": 0, "live": False, "nickname": "主播A", "title": "测试直播", "png": make_png(16, 16), "gif": b"", "song_video": b"", "llm_requests": []}
+SITE = {"port": 0, "live": False, "nickname": "主播A", "title": "测试直播", "png": make_png(16, 16), "gif": b"", "song_video": b"", "llm_requests": [], "gles_token": "plugin-gles-token"}
 
 
 class SiteHandler(BaseHTTPRequestHandler):
@@ -147,6 +147,10 @@ class SiteHandler(BaseHTTPRequestHandler):
             html = '<!doctype html><html><head><meta charset=utf-8><style>html,body{margin:0;padding:0;background:#f4f1ea}</style></head><body>' + stripes * 4 + text + '</body></html>'
             self._send(200, html, "text/html; charset=utf-8")
             return
+        if path in ("/api/report", "/api/inbox", "/api/summary", "/api/status") or path.startswith(("/api/pdf/", "/api/sort-guide/")):
+            if self.headers.get("Authorization") != "Bearer " + SITE["gles_token"]:
+                self._send(401, {"error": "机器人访问令牌无效"})
+                return
         if path == "/api/report":
             self._send(200, SITE.get("report", {"report": {"orders": [], "deliveries": []}}))
             return
@@ -248,6 +252,9 @@ class SiteHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
         if path.startswith("/api/pdf/"):
+            if self.headers.get("Authorization") != "Bearer " + SITE["gles_token"]:
+                self._send(401, {"error": "机器人访问令牌无效"})
+                return
             pid = path[len("/api/pdf/"):]
             data = SITE.get("pdfs", {}).get(pid)
             if data is None:
@@ -1067,7 +1074,7 @@ def main():
         # --- GLES 打印包合并、速查与上次重发 ---
         base.send_event(mock_port, "g-gles-pre", "!排序打印 状态", user="u1", message_id="gles-pre-1")
         cfg_plugin("gles", {
-            "enabled": True, "site_url": site,
+            "enabled": True, "site_url": site, "access_token": SITE["gles_token"],
             "subscriptions": [{"name": "打印包", "recipients": [{"target": "red:group:g-gles", "name": "打印包", "enabled": True}]}],
             "reminders_enabled": False, "shift_report_enabled": False,
             "poll_seconds": 600, "command_scope": "any", "summary_image": False,

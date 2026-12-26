@@ -91,7 +91,7 @@ try {
   ok('touch.tabs_and_top_do_not_overlap', layout.tabsCount === 5 && layout.top && layout.tabs && layout.tabs.top >= layout.top.bottom - 1, { top: layout.top, tabs: layout.tabs, count: layout.tabsCount });
   ok('touch.top_targets_at_least_44px', layout.saveBtn && layout.refreshBtn && [layout.saveBtn, layout.refreshBtn].every((r) => r && r.h >= 44), { saveBtn: layout.saveBtn, refreshBtn: layout.refreshBtn });
   ok('touch.safe_area_meta', layout.viewportFit, layout.viewportFit);
-  ok('touch.no_token_field', !layout.hasTokenField, layout.hasTokenField);
+  ok('touch.token_field_present', layout.hasTokenField, layout.hasTokenField);
 
   // 滚动时吸顶栏与标签页保持一体，不出现标题/按钮重叠
   await evaluate("window.scrollTo(0, 620)");
@@ -114,9 +114,9 @@ try {
   await sleep(400);
   const settings = await evaluate(`(() => {
     const rect = (s) => { const el = document.querySelector(s); if (!el) return null; const r = el.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; };
-    return { visible: !document.querySelector('#sec-settings').hidden, siteInput: rect('#site_url'), switchCard: rect('.switch-card'), segBtn: rect('.seg[data-setseg] button'), tokenField: !!document.querySelector('#access_token'), noTokenHint: /无需.*令牌/.test(document.querySelector('#sec-settings').innerText), overflow: document.documentElement.scrollWidth - innerWidth };
+    return { visible: !document.querySelector('#sec-settings').hidden, siteInput: rect('#site_url'), tokenInput: rect('#access_token'), switchCard: rect('.switch-card'), segBtn: rect('.seg[data-setseg] button'), tokenField: !!document.querySelector('#access_token'), tokenHint: /Bearer|api_token/.test(document.querySelector('#tokenHint')?.textContent || ''), overflow: document.documentElement.scrollWidth - innerWidth };
   })()`);
-  ok('touch.settings_visible_and_clean', settings.visible && settings.siteInput && settings.siteInput.h >= 44 && settings.segBtn && settings.segBtn.h >= 44 && !settings.tokenField && settings.noTokenHint && settings.overflow <= 1, settings);
+  ok('touch.settings_visible_and_auth', settings.visible && settings.siteInput && settings.siteInput.h >= 44 && settings.tokenInput && settings.tokenInput.h >= 44 && settings.segBtn && settings.segBtn.h >= 44 && settings.tokenField && settings.tokenHint && settings.overflow <= 1, settings);
   ok('touch.switch_target_44', settings.switchCard && settings.switchCard.h >= 44, settings.switchCard);
 
   // 订阅页：组卡片、可读摘要、接收人、筛选 chip 与选择器

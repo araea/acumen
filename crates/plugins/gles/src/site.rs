@@ -173,7 +173,11 @@ pub struct SiteHttpError {
 
 impl std::fmt::Display for SiteHttpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "站点 HTTP {}", self.status)?;
+        match self.status {
+            401 => write!(f, "站点拒绝了只读令牌（HTTP 401）")?,
+            403 => write!(f, "站点拒绝访问（HTTP 403）")?,
+            _ => write!(f, "站点 HTTP {}", self.status)?,
+        }
         if !self.detail.is_empty() {
             write!(f, "：{}", self.detail)?;
         }
@@ -183,12 +187,62 @@ impl std::fmt::Display for SiteHttpError {
 
 impl std::error::Error for SiteHttpError {}
 
+fn token_error(cfg: &Config) -> Option<anyhow::Error> {
+    let token = cfg.token();
+    if token.is_empty() {
+        return Some(anyhow!(
+            "尚未配置只读令牌：请在 GLES 推送台 → 站点与推送 → 只读令牌填写站点的 api_token"
+        ));
+    }
+    if token
+        .chars()
+        .any(|ch| ch.is_whitespace() || ch.is_control() || !ch.is_ascii())
+    {
+        return Some(anyhow!(
+            "只读令牌格式无效：应为站点 api_token 原文，不含空格或换行"
+        ));
+    }
+    None
+}
+
+fn auth_header(cfg: &Config) -> Result<String> {
+    if let Some(error) = token_error(cfg) {
+        return Err(error);
+    }
+    Ok(format!("Bearer {}", cfg.token()))
+}
+
+fn error_detail(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed)
+        && let Some(text) = value
+            .get("error")
+            .or_else(|| value.get("message"))
+            .and_then(Value::as_str)
+    {
+        return text.trim().chars().take(160).collect();
+    }
+    trimmed.chars().take(160).collect()
+}
+
+fn status_error(status: u16, raw: &str) -> anyhow::Error {
+    SiteHttpError {
+        status,
+        detail: error_detail(raw),
+    }
+    .into()
+}
+
 pub async fn read_json(
     ctx: &PluginContext,
     cfg: &Config,
     path: &str,
     params: &[(&str, String)],
 ) -> Result<Value> {
+    let authorization = auth_header(cfg)?;
     let mut url = site_join(cfg, path)?;
     if !params.is_empty() {
         let pairs: Vec<String> = params
@@ -199,6 +253,7 @@ pub async fn read_json(
         url.push_str(&pairs.join("&"));
     }
     let headers = json!({
+        "Authorization": authorization,
         "Accept": "application/json",
         "Accept-Encoding": "gzip"
     });
@@ -208,8 +263,8 @@ pub async fn read_json(
         .map_err(|error| anyhow!("排序站点连接失败（{}）", error.message))?;
     let status = response.get("status").and_then(Value::as_u64).unwrap_or(0) as u16;
     ensure!(response.get("status").is_some(), "排序站点未响应");
-    ensure!((200..300).contains(&status), "排序站点 HTTP {status}");
     let raw = response.get("body").and_then(Value::as_str).unwrap_or("");
+    ensure!((200..300).contains(&status), status_error(status, raw));
     let value: Value = serde_json::from_str(raw).map_err(|_| anyhow!("排序站点响应不可读"))?;
     Ok(value)
 }
@@ -230,6 +285,7 @@ pub async fn read_inbox(
     routes: &[Subscription],
     force: bool,
 ) -> Result<Inbox> {
+    let authorization = auth_header(cfg)?;
     let brief = if cfg.pdf_attachments
         && routes
             .iter()
@@ -252,6 +308,7 @@ pub async fn read_inbox(
     };
     let url = format!("{}?brief={brief}", site_join(cfg, "api/inbox")?);
     let mut headers = serde_json::Map::new();
+    headers.insert("Authorization".into(), json!(authorization));
     headers.insert("Accept".into(), json!("application/json"));
     headers.insert("Accept-Encoding".into(), json!("gzip"));
     if !tag.is_empty() {
@@ -275,7 +332,8 @@ pub async fn read_inbox(
             ..Default::default()
         });
     }
-    ensure!((200..300).contains(&status), "排序站点 HTTP {status}");
+    let raw = response.get("body").and_then(Value::as_str).unwrap_or("");
+    ensure!((200..300).contains(&status), status_error(status, raw));
     let etag = response
         .get("headers")
         .and_then(Value::as_object)
@@ -285,7 +343,6 @@ pub async fn read_inbox(
                 .and_then(|(_, value)| value.as_str().map(str::to_string))
         })
         .filter(|value| !value.is_empty());
-    let raw = response.get("body").and_then(Value::as_str).unwrap_or("");
     let inbox: Inbox = serde_json::from_str(raw).map_err(|_| anyhow!("排序站点响应不可读"))?;
     if let Some(etag) = etag {
         INBOX_TAGS
@@ -298,8 +355,9 @@ pub async fn read_inbox(
 
 /// 取站点文档（PDF）。保存到数据目录 cache/site/ 临时文件，读入内存后立即删除。
 pub async fn fetch_document(ctx: &PluginContext, cfg: &Config, path: &str) -> Result<Vec<u8>> {
+    let authorization = auth_header(cfg)?;
     let url = site_join(cfg, path)?;
-    let headers = json!({"Accept": "*/*"});
+    let headers = json!({"Authorization": authorization, "Accept": "*/*"});
     let data_dir = ctx.data_dir();
     let mut last_error: Option<anyhow::Error> = None;
     for attempt in 0..2 {
@@ -345,12 +403,8 @@ pub async fn fetch_document(ctx: &PluginContext, cfg: &Config, path: &str) -> Re
         let detail = response
             .get("body")
             .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .chars()
-            .take(120)
-            .collect::<String>();
-        let error = anyhow::Error::new(SiteHttpError { status, detail });
+            .unwrap_or("");
+        let error = status_error(status, detail);
         if attempt == 0 && matches!(status, 429 | 502 | 503 | 504) {
             tokio::time::sleep(Duration::from_secs(retry_after)).await;
             last_error = Some(error);

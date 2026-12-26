@@ -25,18 +25,6 @@
 .cfg-nav { flex-wrap: wrap; overflow: visible; }
 .cfg-nav-btn { flex: 0 1 auto; }
 
-/* 抽屉里的高级与专业工具折叠 */
-.drawer-adv { margin: 8px 4px 4px; border: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent); border-radius: 20px; background: var(--md-surface-container); overflow: hidden; }
-.drawer-adv > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; padding: 8px 12px; }
-.drawer-adv > summary::-webkit-details-marker { display: none; }
-.drawer-adv > summary b { display: block; font-size: .8438rem; font-weight: 760; color: var(--md-on-surface); }
-.drawer-adv > summary small { display: block; margin-top: 1px; font-size: .6875rem; line-height: 1.35; color: var(--md-on-surface-variant); }
-.drawer-adv > summary .ico { color: var(--md-on-surface-variant); flex: none; }
-.drawer-adv[open] > summary .ico { color: var(--md-primary); }
-.drawer-adv-body { display: flex; flex-direction: column; gap: 2px; padding: 4px 4px 8px; border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 35%, transparent); }
-.drawer-adv .drawer-link { min-height: 46px; }
-.drawer-hint { padding: 2px 14px 2px; font-size: .6875rem; line-height: 1.45; color: var(--md-on-surface-variant); }
-
 /* 帮助与连接页的品牌 */
 .help-brand, .issue-brand { display: flex; align-items: center; gap: 10px; }
 .help-brand { padding: 2px 2px 8px; }
@@ -119,13 +107,10 @@
 
 /* 手势跟手反馈 */
 .content { touch-action: pan-y; }
-.nav-drawer { touch-action: pan-y; will-change: transform; }
 body.gesture-drag { user-select: none; -webkit-user-select: none; }
-.nav-drawer.dragging, .nav-drawer.settling { animation: none !important; }
-.nav-drawer.settling { transition: transform var(--zw-dur) var(--m3-ease-emphasized); }
 .page.swiping { animation: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  .nav-drawer, .nav-drawer.settling, .scrim { transition: none !important; animation: none !important; }
+  .scrim { transition: none !important; animation: none !important; }
   .adv-details > summary::after { transition: none; }
 }
 

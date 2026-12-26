@@ -104,6 +104,7 @@ pub async fn overview(ctx: &PluginContext, cfg: &Config) -> Value {
         "panel": "gles_console",
         "enabled": cfg.enabled,
         "site_url": cfg.site_url,
+        "token_set": cfg.has_token(),
         "reminders_enabled": cfg.reminders_enabled,
         "shift_report_enabled": cfg.shift_report_enabled,
         "period_report_enabled": cfg.period_report_enabled,
@@ -146,12 +147,21 @@ pub async fn overview(ctx: &PluginContext, cfg: &Config) -> Value {
         "config": {
             "enabled": cfg.enabled,
             "site_url": cfg.site_url,
+            "token_set": cfg.has_token(),
             "subscriptions": subs,
         },
     })
 }
 
 pub async fn health(ctx: &PluginContext, cfg: &Config) -> Value {
+    if !cfg.has_token() {
+        return json!({
+            "ok": false,
+            "label": "未设置令牌",
+            "detail": "远天排序台需要机器人只读令牌：在「站点与推送 → 只读令牌」填写站点的 api_token 后保存。",
+            "checked": now(),
+        });
+    }
     match tokio::time::timeout(
         Duration::from_secs(8),
         crate::site::read::<crate::site::Status>(ctx, cfg, "api/status", &[]),
@@ -173,7 +183,7 @@ pub async fn health(ctx: &PluginContext, cfg: &Config) -> Value {
             "checked": now(),
         }),
         Ok(Err(error)) => {
-            json!({"ok": false, "label": "站点未响应", "detail": format!("{error}；核对站点地址与网络，或稍后再试。"), "checked": now()})
+            json!({"ok": false, "label": "站点未响应", "detail": format!("{error}；核对站点地址、只读令牌与网络，或稍后再试。"), "checked": now()})
         }
         Err(_) => {
             json!({"ok": false, "label": "站点超时", "detail": "8 秒内没有回应；站点可能正忙，稍后再试。", "checked": now()})
@@ -271,8 +281,19 @@ pub fn normalize_draft(body: &Value) -> Result<Value, String> {
         }
     }
     obj.insert("subscriptions".into(), json!(subs));
-    // 站点无需令牌：顺手清掉历史遗留键，保持配置唯一真相。
-    obj.remove("access_token");
+    // 只读令牌是 secret：留空表示沿用宿主已保存的令牌，绝不把空串写回去；
+    // 填写新令牌时先归一空白再做统一校验（只校验本次提交的草稿，不把旧令牌回传给页面）。
+    let token = obj
+        .get("access_token")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if token.is_empty() {
+        obj.remove("access_token");
+    } else {
+        obj.insert("access_token".into(), json!(token));
+    }
     // 组装成完整配置做一次统一校验。
     let probe: Config =
         serde_json::from_value(draft.clone()).map_err(|error| format!("配置格式无效：{error}"))?;
@@ -534,4 +555,40 @@ async fn test_send(ctx: &PluginContext, cfg: &Config, params: &Value) -> Value {
         }
     }
     json!({"ok": errors.is_empty(), "sent": sent, "targets": targets.len(), "view": view, "errors": errors})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_draft;
+    use serde_json::json;
+
+    #[test]
+    fn normalize_draft_preserves_empty_token_for_host_merge() {
+        let draft = json!({
+            "enabled": true,
+            "site_url": "https://example.test/yuantian/",
+            "period_times": ["07:06"],
+            "subscriptions": [],
+            "access_token": "  "
+        });
+        let normalized = normalize_draft(&draft).unwrap();
+        assert!(normalized.get("access_token").is_none());
+        let with_token = json!({
+            "enabled": true,
+            "site_url": "https://example.test/yuantian/",
+            "period_times": ["07:06"],
+            "subscriptions": [],
+            "access_token": "  abc_DEF-123  "
+        });
+        let normalized = normalize_draft(&with_token).unwrap();
+        assert_eq!(normalized["access_token"], "abc_DEF-123");
+        let bad = json!({
+            "enabled": true,
+            "site_url": "https://example.test/yuantian/",
+            "period_times": ["07:06"],
+            "subscriptions": [],
+            "access_token": "bad token"
+        });
+        assert!(normalize_draft(&bad).unwrap_err().contains("只读令牌"));
+    }
 }

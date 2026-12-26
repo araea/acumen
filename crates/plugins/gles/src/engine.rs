@@ -12,6 +12,8 @@ use std::time::Duration;
 
 static DRAINING: AtomicBool = AtomicBool::new(false);
 static TICK_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static LAST_TICK_FAILURE: tokio::sync::Mutex<Option<(String, i64)>> =
+    tokio::sync::Mutex::const_new(None);
 
 pub struct TickReport {
     pub events: usize,
@@ -41,6 +43,39 @@ async fn remember_error(ctx: &PluginContext, message: &str) {
     eprintln!("[gles] warn: {message}");
 }
 
+/// 轮询级失败按「相同原因 5 分钟内只记一次」写入插件日志，避免 10 秒一条刷屏，
+/// 同时保证令牌失效、站点不可达这类「插件看起来还活着但完全没有效果」的问题
+/// 一定能在日志与面板里看见。
+pub async fn note_tick_failure(ctx: &PluginContext, message: &str) {
+    let t = now();
+    let mut last = LAST_TICK_FAILURE.lock().await;
+    if let Some((previous, at)) = last.as_ref()
+        && previous == message
+        && t.saturating_sub(*at) < 300
+    {
+        return;
+    }
+    *last = Some((message.to_string(), t));
+    drop(last);
+    remember_error(ctx, message).await;
+}
+
+async fn note_tick_recovered(ctx: &PluginContext) {
+    let previous = LAST_TICK_FAILURE.lock().await.take();
+    if let Some((message, at)) = previous {
+        let text = format!(
+            "站点轮询已恢复（此前失败：{message}；持续 {} 秒）",
+            t_after(at, now())
+        );
+        ctx.log("info", &text);
+        eprintln!("[gles] info: {text}");
+    }
+}
+
+fn t_after(from: i64, to: i64) -> i64 {
+    to.saturating_sub(from).max(0)
+}
+
 pub async fn poll_inbox(ctx: &PluginContext, cfg: &Config, force: bool) -> Result<Value, String> {
     let report = tick(ctx, cfg, force).await?;
     Ok(report.to_value())
@@ -48,7 +83,12 @@ pub async fn poll_inbox(ctx: &PluginContext, cfg: &Config, force: bool) -> Resul
 
 pub async fn tick(ctx: &PluginContext, c: &Config, force: bool) -> Result<TickReport, String> {
     let _guard = TICK_LOCK.lock().await;
-    tick_locked(ctx, c, force).await
+    let result = tick_locked(ctx, c, force).await;
+    match &result {
+        Ok(_) => note_tick_recovered(ctx).await,
+        Err(error) => note_tick_failure(ctx, error).await,
+    }
+    result
 }
 
 async fn tick_locked(ctx: &PluginContext, c: &Config, force: bool) -> Result<TickReport, String> {

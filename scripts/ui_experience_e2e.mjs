@@ -264,12 +264,12 @@ try {
   check('theme_switch_fast', themeTiming.paper === 'fog' && themeTiming.sheet && themeTiming.ms < 700, JSON.stringify(themeTiming));
   await ev(`document.querySelector('[data-action="appearance-reset"]').click()`); await sleep(900);
 
-  // 抽屉、帮助与插件弹层冒烟
+  // 设置工具入口、帮助与插件弹层冒烟
+  await go('settings', 'light', 1300);
+  await ev(`document.querySelector('[data-action="settings-tab"][data-stab="system"]')?.click()`); await sleep(300);
+  const hub = await ev(`({ tiles: document.querySelectorAll('.hub-tile').length, hasLogs: !!document.querySelector('.hub-tile[data-to="logs"]'), hasBackups: !!document.querySelector('.hub-tile[data-to="backups"]'), menu: !!document.querySelector('#btn-menu'), drawer: !!document.querySelector('#nav-drawer') })`);
+  check('settings_tool_hub', hub.tiles === 8 && hub.hasLogs && hub.hasBackups && !hub.menu && !hub.drawer, JSON.stringify(hub));
   await go('home', 'light', 1100);
-  await ev(`document.querySelector('#btn-menu').click()`); await sleep(240);
-  const drawer = await ev(`({ open: !document.querySelector('#nav-drawer').hidden, links: document.querySelectorAll('#nav-drawer .drawer-link').length, appearance: !!document.querySelector('#nav-drawer .drawer-link[data-nav="appearance"]') })`);
-  check('drawer_links', drawer.open && drawer.links >= 12 && drawer.appearance, JSON.stringify(drawer));
-  await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`); await sleep(160);
   await ev(`document.querySelector('#btn-help').click()`); await sleep(500);
   const help = await ev(`({ open: document.querySelector('#sheet').classList.contains('open'), cmds: document.querySelectorAll('#help-results .help-cmd').length, overflow: document.documentElement.scrollWidth - innerWidth })`);
   check('help_sheet', help.open && help.cmds >= 1 && help.overflow <= 1, JSON.stringify(help));

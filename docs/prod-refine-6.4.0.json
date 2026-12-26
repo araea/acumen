@@ -1,0 +1,307 @@
+{
+  "ok": true,
+  "count": 28,
+  "failed": [],
+  "results": {
+    "drawer_removed_shell_clean": {
+      "ok": true,
+      "detail": {
+        "drawer": false,
+        "menu": false,
+        "drawerScrim": false,
+        "peekOutside": true,
+        "peekPos": "fixed",
+        "nav": 5,
+        "fileInput": true,
+        "over": 0
+      }
+    },
+    "home_touch_targets_44": {
+      "ok": true,
+      "detail": []
+    },
+    "home_right_swipe_wraps_to_settings_no_focus_ring": {
+      "ok": true,
+      "detail": {
+        "tab": "settings",
+        "active": "settings",
+        "focusTag": "MAIN",
+        "focusOutline": "none"
+      }
+    },
+    "settings_instance_name_removed": {
+      "ok": true,
+      "detail": {
+        "name": false,
+        "hasInstance": false,
+        "prefix": true,
+        "prefixTitle": "指令前缀",
+        "over": 0
+      }
+    },
+    "settings_tool_hub_complete": {
+      "ok": true,
+      "detail": {
+        "tiles": 8,
+        "labels": [
+          "更新与版本",
+          "运行状态与消息送达",
+          "实时日志",
+          "全部插件配置",
+          "审计记录",
+          "配置备份",
+          "迁移与核验",
+          "安装本地插件包"
+        ],
+        "over": 0,
+        "small": 0
+      }
+    },
+    "settings_hub_navigates_and_back": {
+      "ok": true,
+      "detail": {
+        "hubNav": {
+          "tab": "logs",
+          "dockActive": "settings"
+        },
+        "hubBack": "settings"
+      }
+    },
+    "filter_single_count_and_compact_chips": {
+      "ok": true,
+      "detail": {
+        "badge": "28 项",
+        "tabCount": false,
+        "groupCount": false,
+        "counts": 0,
+        "chips": 7,
+        "quicks": 5,
+        "flow": true,
+        "maxChipW": 92.953125,
+        "bodyH": 325,
+        "clearHidden": true
+      }
+    },
+    "filter_in_place_single_count_updates": {
+      "ok": true,
+      "detail": {
+        "all": 28,
+        "filtered": 1,
+        "badgeAfter": "1 项",
+        "same": true,
+        "clearShown": true,
+        "restored": 28,
+        "badgeRestored": "28 项",
+        "clearHidden": true,
+        "open": true
+      }
+    },
+    "dock_mini_pill_never_overshoots": {
+      "ok": true,
+      "detail": {
+        "mini": true,
+        "last": {
+          "pl": 298.8599853515625,
+          "pr": 347.4599914550781,
+          "pt": 786.2999877929688,
+          "pb": 825.9000244140625,
+          "dl": 28.5,
+          "dr": 361.5,
+          "dt": 778.2000122070312,
+          "db": 834,
+          "al": 291.1171875,
+          "ar": 355.1999816894531,
+          "at": 784.5,
+          "ab": 827.7000122070312
+        },
+        "bad": 0,
+        "transition": "transform"
+      }
+    },
+    "dock_far_jump_smooth_no_overshoot": {
+      "ok": true,
+      "detail": {
+        "tab": "settings",
+        "overshoot": false,
+        "backward": false,
+        "contained": true,
+        "final": {
+          "pl": 310.3999938964844,
+          "pr": 364.3999938964844,
+          "al": 301.796875,
+          "ar": 373
+        },
+        "n": 26,
+        "maxFrameGap": 20.2,
+        "medianFrameGap": 16.7
+      }
+    },
+    "dock_drag_switches_and_pill_centered": {
+      "ok": true,
+      "detail": {
+        "tab": "settings",
+        "midPill": 57,
+        "pillW": 54,
+        "activeW": 71,
+        "centered": true,
+        "inside": true,
+        "peekShown": false
+      }
+    },
+    "page_memory": {
+      "ok": true,
+      "detail": {
+        "tab": "memory",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "page_jobs": {
+      "ok": true,
+      "detail": {
+        "tab": "jobs",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "page_appearance": {
+      "ok": true,
+      "detail": {
+        "tab": "appearance",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "page_logs": {
+      "ok": true,
+      "detail": {
+        "tab": "logs",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "page_available": {
+      "ok": true,
+      "detail": {
+        "tab": "available",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "page_updates": {
+      "ok": true,
+      "detail": {
+        "tab": "updates",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "page_recovery": {
+      "ok": true,
+      "detail": {
+        "tab": "recovery",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "page_config": {
+      "ok": true,
+      "detail": {
+        "tab": "config",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "page_audit": {
+      "ok": true,
+      "detail": {
+        "tab": "audit",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "page_backups": {
+      "ok": true,
+      "detail": {
+        "tab": "backups",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "page_migrate": {
+      "ok": true,
+      "detail": {
+        "tab": "migrate",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "page_oai": {
+      "ok": true,
+      "detail": {
+        "tab": "oai",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "page_ambient": {
+      "ok": true,
+      "detail": {
+        "tab": "ambient",
+        "over": 0,
+        "drawer": false,
+        "root": true
+      }
+    },
+    "help_sheet_still_works": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "hasSearch": true,
+        "close": true
+      }
+    },
+    "palette_search_and_close": {
+      "ok": true,
+      "detail": {
+        "pal": {
+          "open": true,
+          "items": [
+            "刷新状态"
+          ],
+          "sm": true
+        },
+        "palClosed": {
+          "open": false,
+          "inert": false
+        }
+      }
+    },
+    "desktop_rail_clean": {
+      "ok": true,
+      "detail": {
+        "over": 0,
+        "dockPos": "fixed",
+        "dockW": 220,
+        "activeBg": "rgb(228, 230, 233)",
+        "pillDisplay": "none"
+      }
+    },
+    "runtime_zero_js_errors": {
+      "ok": true,
+      "detail": []
+    }
+  }
+}

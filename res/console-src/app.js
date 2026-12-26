@@ -21,7 +21,7 @@
     tab: TAB_IDS.includes(qTab) ? qTab : 'home', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0,
     doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', failedReceipts: null, failedError: '',
     lastReconcile: '', tasks: null, tasksError: '', jobs: null, jobsError: '', jobsFilter: 'all', jobsSummary: null, panelSeq: 0,
-    focusReturn: null, drawerOpen: false,
+    focusReturn: null,
     settingsTab: 'general', settings: null, settingsForm: null, settingsInitial: '', settingsError: '', settingsBackup: null, scopeQuick: 'all', dirIndex: {}, dirAt: 0, dirLoading: false,
     backups: null, backupsError: '', backupDetail: null, backupDetailError: '', backupsBusy: false,
     logsData: null, logsError: '', logQuery: '', logLevel: '', logFile: '', logFollow: true, logUserPaused: false, logsAway: 0, logsBusy: false,
@@ -255,13 +255,6 @@
         meta.content = dark ? surface.dark : surface.light;
         meta.media = 'all';
       });
-      const use = $('#theme-use');
-      if (use) use.setAttribute('href', dark ? '#i-sun' : '#i-moon');
-      const btn = $('#btn-theme');
-      if (btn) {
-        btn.setAttribute('aria-label', dark ? '切换到浅色' : '切换到深色');
-        btn.title = dark ? '切换到浅色' : '切换到深色';
-      }
       document.dispatchEvent(new CustomEvent('acumen:appearance'));
     },
     async engineReady() {
@@ -365,62 +358,9 @@
   const setText = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
   const setHidden = (el, hidden) => { if (el && el.hidden !== hidden) el.hidden = hidden; };
   const setCls = (el, name, on) => { if (el && el.classList.contains(name) !== on) el.classList.toggle(name, on); };
-  function renderDrawerFoot() {
-    const foot = $('#drawer-foot');
-    if (!foot) return;
-    const d = store.data;
-    if (!d) { if (store.chromeCache.drawer !== 'offline') { store.chromeCache.drawer = 'offline'; foot.innerHTML = '尚未连接宿主'; } return; }
-    const conns = (d.satori && d.satori.connections) || [];
-    const online = conns.filter(connLive).length;
-    const html = '<b>知微 v' + esc(d.host.version) + '</b><span>' + online + ' 个账号在线 · ' + d.plugins.length + ' 项功能</span>';
-    if (store.chromeCache.drawer === html) return;
-    store.chromeCache.drawer = html; foot.innerHTML = html;
-  }
-  function updateDrawerActive() {
-    document.querySelectorAll('.drawer-link').forEach((b) => b.classList.toggle('active', b.dataset.nav === store.tab));
-    const menu = $('#btn-menu'); if (menu) menu.setAttribute('aria-expanded', store.drawerOpen ? 'true' : 'false');
-  }
-  let drawerHideTimer = 0;
   function setShellInert(on) {
     const shell = document.querySelector('.app-shell');
     if (shell) { try { shell.inert = on; } catch { shell.toggleAttribute('inert', on); } }
-  }
-  function openDrawer(opener) {
-    const drawer = $('#nav-drawer'), scrim = $('#drawer-scrim');
-    if (!drawer || store.drawerOpen) return;
-    clearTimeout(drawerHideTimer);
-    const active = document.activeElement;
-    store.focusReturn = (opener && opener.focus) ? opener : (active && active !== document.body && active.focus ? active : $('#btn-menu'));
-    drawer.hidden = false; scrim.hidden = false;
-    drawer.classList.remove('dragging', 'settling', 'open');
-    scrim.classList.remove('dragging', 'settling');
-    drawer.style.removeProperty('transform'); drawer.style.removeProperty('transition'); drawer.style.removeProperty('opacity');
-    scrim.style.removeProperty('opacity'); scrim.style.removeProperty('transition');
-    // 先提交关闭态，再切到打开态，让 GPU 合成的位移过渡完整播放；不再用 fill-mode 动画覆盖跟手变换。
-    void drawer.offsetWidth;
-    scrim.classList.add('show');
-    drawer.classList.add('open');
-    store.drawerOpen = true; updateDrawerActive(); renderDrawerFoot();
-    setShellInert(true); document.body.classList.add('drawer-open');
-    const adv = $('#drawer-adv'); if (adv && adv.querySelector('.drawer-link.active')) adv.open = true;
-    try { drawer.focus({ preventScroll: true }); } catch {}
-  }
-  function closeDrawer(restoreFocus = true) {
-    const drawer = $('#nav-drawer'), scrim = $('#drawer-scrim');
-    if (!drawer || (!store.drawerOpen && drawer.hidden)) return;
-    clearTimeout(drawerHideTimer);
-    store.drawerOpen = false; updateDrawerActive();
-    drawer.classList.remove('dragging', 'settling', 'open');
-    scrim.classList.remove('dragging', 'settling', 'show');
-    drawer.style.removeProperty('transform'); drawer.style.removeProperty('transition'); drawer.style.removeProperty('opacity');
-    scrim.style.removeProperty('opacity'); scrim.style.removeProperty('transition');
-    drawer.hidden = true; scrim.hidden = true;
-    setShellInert(false); document.body.classList.remove('drawer-open', 'gesture-drag');
-    if (restoreFocus) {
-      const target = store.focusReturn && document.contains(store.focusReturn) ? store.focusReturn : $('#btn-menu');
-      store.focusReturn = null;
-      if (target && target.focus) { try { target.focus({ preventScroll: true }); } catch {} }
-    } else store.focusReturn = null;
   }
 
   $('#confirm-ok').addEventListener('click', () => settleConfirm(true));
@@ -591,31 +531,28 @@
     if (!quickDefs.some((d) => d.key === store.quickFilter)) store.quickFilter = 'all';
     const quick = store.quickFilter;
     const sort = (store.sorts && store.sorts[tab]) || 'default';
-    const sectionBtns = [['all', '全部', total], ...SECTION_ORDER.filter((k) => sectionCounts[k]).map((k) => [k, sectionLabel(k), sectionCounts[k]])].map(([key, label, count]) =>
-      '<button class="filter-chip' + (section === key ? ' active' : '') + '" type="button" aria-pressed="' + (section === key) + '" data-action="section-filter" data-section="' + key + '" title="' + esc(key === 'all' ? '查看全部功能' : sectionDesc(key)) + '"><span>' + esc(label) + '</span><span class="filter-count">' + count + '</span></button>').join('');
+    const sectionBtns = [['all', '全部'], ...SECTION_ORDER.filter((k) => sectionCounts[k]).map((k) => [k, sectionLabel(k)])].map(([key, label]) =>
+      '<button class="filter-chip' + (section === key ? ' active' : '') + '" type="button" aria-pressed="' + (section === key) + '" data-action="section-filter" data-section="' + key + '" title="' + esc(key === 'all' ? '查看全部功能' : sectionDesc(key)) + '"><span>' + esc(label) + '</span></button>').join('');
     const quickBtns = quickDefs.map((d) =>
-      '<button class="quick-chip' + (d.tone && d.count > 0 ? ' tone-' + d.tone : '') + (quick === d.key ? ' active' : '') + '" type="button" aria-pressed="' + (quick === d.key) + '" data-action="quick-filter" data-quick="' + d.key + '"><span>' + esc(d.label) + '</span><span class="filter-count">' + d.count + '</span></button>').join('');
+      '<button class="quick-chip' + (quick === d.key ? ' active' : '') + '" type="button" aria-pressed="' + (quick === d.key) + '" data-action="quick-filter" data-quick="' + d.key + '"><span>' + esc(d.label) + '</span></button>').join('');
     const sortOpts = sortOptions.map(([value, label]) => '<option value="' + value + '"' + (sort === value ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
     const active = section !== 'all' || quick !== 'all' || !!String(store.query || '').trim();
     const selected = [section !== 'all' && sectionLabel(section), quick !== 'all' && quickDefs.find(d => d.key === quick)?.label].filter(Boolean);
     const expanded = store.tab === tab && document.querySelector('.filter-options[open]') && store.lastTab === tab;
-    const totalText = active ? shown + ' / ' + total + ' 项' : shown + ' 项';
     const summaryHint = selected.length ? selected.join(' · ') : (String(store.query || '').trim() ? '搜索 “' + store.query.trim() + '”' : '按用途、状态与排序方式');
     return '<div class="filter-panel"><details class="filter-options"' + (expanded ? ' open' : '') + '>' +
       '<summary><span class="filter-lead"><span class="filter-mark">' + workspace.svg('filter') + '</span>' +
       '<span class="filter-label"><b>筛选与排序</b><small>' + esc(summaryHint) + '</small></span></span>' +
-      '<span class="filter-total-badge" role="status">' + esc(totalText) + '</span>' +
+      '<span class="filter-total-badge" role="status" aria-live="polite">' + shown + ' 项</span>' +
       '<span class="filter-chevron" aria-hidden="true">' + workspace.svg('next') + '</span></summary>' +
       '<div class="filter-body">' +
-      '<div class="filter-block"><div class="filter-head"><span class="filter-title">按用途</span><span class="filter-hint">' + esc(sectionDesc(section)) + '</span></div>' +
+      '<div class="filter-block"><div class="filter-head"><span class="filter-title">按用途</span></div>' +
       '<div class="filter-grid" role="group" aria-label="按用途筛选">' + sectionBtns + '</div></div>' +
-      '<div class="filter-block"><div class="filter-head"><span class="filter-title">快速筛选</span>' +
-      '<label class="sort-control"><span>排序</span><select class="sort-select" id="plugin-sort" data-sort-tab="' + tab + '" aria-label="排序方式">' + sortOpts + '</select></label></div>' +
+      '<div class="filter-block"><div class="filter-head"><span class="filter-title">快速筛选</span></div>' +
       '<div class="quick-grid" role="group" aria-label="快捷筛选">' + quickBtns + '</div></div>' +
-      '</div></details>' +
-      (active ? '<div class="filter-top"><span class="filter-total" role="status">' + esc(selected.length ? selected.join(' · ') + ' · ' : '') + shown + ' 项</span>' +
-        '<button class="filter-clear" type="button" data-action="clear-filters">清除筛选</button></div>' : '') +
-      '</div>';
+      '<div class="filter-foot"><label class="sort-control"><span>排序</span><select class="sort-select" id="plugin-sort" data-sort-tab="' + tab + '" aria-label="排序方式">' + sortOpts + '</select></label>' +
+        '<button class="filter-clear" type="button" data-action="clear-filters"' + (active ? '' : ' hidden') + '>清除筛选</button></div>' +
+      '</div></details></div>';
   }
   function sectionCountsFor(items, sectionOf) {
     const counts = {};
@@ -634,11 +571,11 @@
       updates: (p) => updateIds.has(p.id),
     };
     const quickDefs = [
-      { key: 'all', label: '全部', count: all.length },
-      { key: 'errors', label: '需要处理', tone: 'err', count: all.filter(pluginHasErrors).length },
-      { key: 'disabled', label: '已停用', tone: 'warn', count: all.filter(pluginAllDisabled).length },
-      { key: 'panels', label: '有面板', count: all.filter(pluginHasPanels).length },
-      { key: 'updates', label: '可更新', tone: 'on', count: updateIds.size },
+      { key: 'all', label: '全部' },
+      { key: 'errors', label: '需要处理' },
+      { key: 'disabled', label: '已停用' },
+      { key: 'panels', label: '有面板' },
+      { key: 'updates', label: '可更新' },
     ];
     const { section, quick } = pluginFilterState('installed');
     const activeQuick = quickTests[quick] ? quick : 'all';
@@ -660,7 +597,7 @@
       bodyHtml = '<div class="feature-groups">' + SECTION_ORDER.filter((k) => groups[k]).map((k, i) =>
         '<section class="feature-group" data-section="' + esc(k) + '" style="--gi:' + i + '" aria-label="' + esc(sectionLabel(k)) + '">' +
         '<header class="feature-group-head"><span class="group-glyph tone-' + k + '">' + workspace.svg(SECTION_ICON[k] || 'grid') + '</span>' +
-        '<h3>' + esc(sectionLabel(k)) + '</h3><span class="group-count">' + groups[k].length + '</span>' +
+        '<h3>' + esc(sectionLabel(k)) + '</h3>' +
         '<span class="group-desc">' + esc(sectionDesc(k)) + '</span></header>' +
         '<div class="feature-grid">' + groups[k].map(cardOf).join('') + '</div></section>').join('') + '</div>';
     } else {
@@ -786,10 +723,10 @@
       panels: (r) => catalogPanelsCount(r.e) > 0,
     };
     const quickDefs = [
-      { key: 'all', label: '全部', count: rowsData.length },
-      { key: 'not_installed', label: '未安装', count: rowsData.filter(quickTests.not_installed).length },
-      { key: 'updates', label: '可更新', tone: 'on', count: rowsData.filter(quickTests.updates).length },
-      { key: 'panels', label: '有面板', count: rowsData.filter(quickTests.panels).length },
+      { key: 'all', label: '全部' },
+      { key: 'not_installed', label: '未安装' },
+      { key: 'updates', label: '可更新' },
+      { key: 'panels', label: '有面板' },
     ];
     const { section, quick } = pluginFilterState('available');
     const activeQuick = quickTests[quick] ? quick : 'all';
@@ -813,7 +750,7 @@
       const grouped = {};
       for (const r of sorted) { const k = catalogSection(r.e); (grouped[k] = grouped[k] || []).push(r); }
       listHtml = '<div class="feature-groups available-groups">' + SECTION_ORDER.filter((k) => grouped[k] && grouped[k].length).map((k, i) =>
-        '<section class="avail-group feature-group" data-section="' + esc(k) + '" style="--gi:' + i + '" aria-label="' + esc(sectionLabel(k)) + '"><div class="avail-group-head"><span class="group-glyph tone-' + k + '">' + workspace.svg(SECTION_ICON[k] || 'grid') + '</span><h3>' + esc(sectionLabel(k)) + '</h3><span class="group-count">' + grouped[k].length + ' 项</span></div>' +
+        '<section class="avail-group feature-group" data-section="' + esc(k) + '" style="--gi:' + i + '" aria-label="' + esc(sectionLabel(k)) + '"><div class="avail-group-head"><span class="group-glyph tone-' + k + '">' + workspace.svg(SECTION_ICON[k] || 'grid') + '</span><h3>' + esc(sectionLabel(k)) + '</h3></div>' +
         '<p class="avail-group-desc">' + esc(sectionDesc(k)) + '</p>' +
         '<div class="avail-grid">' + grouped[k].map(rowHtml).join('') + '</div></section>').join('') + '</div>';
     } else {
@@ -847,24 +784,13 @@
   function updateLibraryFilterDom(curPage, tab, v, sortOptions) {
     const curFilter = curPage.querySelector('.filter-panel');
     if (!curFilter) return;
-    const curDetails = curFilter.querySelector('details.filter-options');
     curFilter.querySelectorAll('.filter-chip').forEach((b) => {
       const on = (b.dataset.section || 'all') === v.section;
       b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
-      const def = v.quickDefs; void def;
-      const count = v.section === 'all' ? v.total : (v.all.filter((p) => tab === 'installed' ? pluginSection(p) === v.section : catalogSection(p) === v.section).length);
-      const c = b.querySelector('.filter-count');
-      if (c && c.textContent !== String(count)) c.textContent = String(count);
     });
     curFilter.querySelectorAll('.quick-chip').forEach((b) => {
       const on = (b.dataset.quick || 'all') === v.quick;
       b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
-      const def = v.quickDefs.find((d) => d.key === (b.dataset.quick || 'all'));
-      const c = b.querySelector('.filter-count');
-      if (def && c && c.textContent !== String(def.count)) c.textContent = String(def.count);
-      if (def) b.classList.toggle('tone-err', !!def.tone && def.tone === 'err' && def.count > 0);
-      if (def) b.classList.toggle('tone-warn', !!def.tone && def.tone === 'warn' && def.count > 0);
-      if (def) b.classList.toggle('tone-on', !!def.tone && def.tone === 'on' && def.count > 0);
     });
     const selected = [];
     if (v.section !== 'all') selected.push(sectionLabel(v.section));
@@ -878,22 +804,17 @@
     }
     const badge = curFilter.querySelector('.filter-total-badge');
     if (badge) {
-      const text = active ? (v.shown + ' / ' + v.total + ' 项') : (v.shown + ' 项');
+      const text = v.shown + ' 项';
       if (badge.textContent !== text) badge.textContent = text;
     }
-    let top = curFilter.querySelector('.filter-top');
-    if (active) {
-      if (!top) { top = document.createElement('div'); top.className = 'filter-top'; curFilter.appendChild(top); }
-      const html = '<span class="filter-total" role="status">' + esc(selected.length ? selected.join(' · ') + ' · ' : '') + v.shown + ' 项</span><button class="filter-clear" type="button" data-action="clear-filters">清除筛选</button>';
-      if (top.dataset.topHtml !== html) { top.innerHTML = html; top.dataset.topHtml = html; }
-    } else if (top) top.remove();
+    const clear = curFilter.querySelector('.filter-clear');
+    if (clear) clear.hidden = !active;
     const sort = curFilter.querySelector('#plugin-sort');
     if (sort) {
       const opts = sortOptions.map(([value, label]) => '<option value="' + esc(value) + '">' + esc(label) + '</option>').join('');
       if (sort.dataset.opts !== opts) { sort.innerHTML = opts; sort.dataset.opts = opts; }
       if (sort.value !== v.sortMode) sort.value = v.sortMode;
     }
-    if (curDetails) void curDetails;
   }
   function updateLibraryView() {
     if (!store.data || !['installed', 'available'].includes(store.tab)) { render(true); return false; }
@@ -941,11 +862,6 @@
         results.querySelectorAll('.feature-group[data-section]').forEach((groupEl) => {
           const n = counts.get(groupEl.dataset.section) || 0;
           if (groupEl.hidden === (n > 0)) groupEl.hidden = n === 0;
-          const countEl = groupEl.querySelector('.group-count');
-          if (countEl) {
-            const text = tab === 'installed' ? String(n) : (n + ' 项');
-            if (countEl.textContent !== text) countEl.textContent = text;
-          }
         });
         const rec = results.querySelector('.recommend-card');
         if (rec) rec.hidden = activeFilter;
@@ -1901,7 +1817,7 @@
     else if (el.id === 'mem-until') { mem.untilDay = el.value || ''; memoryFilterChanged(false); }
   });
   document.addEventListener('keydown', (e) => {
-    if (store.tab !== 'memory' || store.sheet || store.confirmResolver || store.drawerOpen) return;
+    if (store.tab !== 'memory' || store.sheet || store.confirmResolver) return;
     const target = e.target;
     const isInput = target && target.id === 'mem-q';
     if (e.key === '/' && !isInput && !(target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || ''))) {
@@ -1954,7 +1870,6 @@
       channels[feat] = { white: lines(cur && cur.white), black: lines(cur && cur.black), existing: !!cur };
     }
     const form = {
-      instance_name: s.instance_name || '',
       prefixes: Array.isArray(s.command_prefix) ? s.command_prefix.map(String) : [],
       gf: {
         enable_blacklist: !!(s.global_filter && s.global_filter.enable_blacklist),
@@ -2047,7 +1962,6 @@
   function settingsPayload() {
     const f = store.settingsForm, base = JSON.parse(store.settingsInitial);
     const body = {};
-    if (f.instance_name !== base.instance_name) body.instance_name = f.instance_name.trim();
     if (JSON.stringify(f.prefixes) !== JSON.stringify(base.prefixes)) body.command_prefix = uniq(f.prefixes.map((p) => String(p).trim()).filter(Boolean));
     for (const group of ['gf', 'update', 'console', 'channels']) {
       const changes = {};
@@ -2090,7 +2004,6 @@
         if (/\/v1(?:\/events)?\/?$/.test(u.pathname)) return ['connections', row + 'url', '请去掉末尾的 /v1 或 /v1/events，知微会自动补全。'];
       }
     }
-    if ('instance_name' in body && (!body.instance_name || [...body.instance_name].length > 80)) return ['general', 'instance_name', '名称需要 1 至 80 个字符。'];
     if (Array.isArray(body.command_prefix) && (!body.command_prefix.length || body.command_prefix.length > 8 || body.command_prefix.some((p) => !p || [...p].length > 8))) return ['general', 'prefixes', '请保留 1 至 8 个前缀，每个最多 8 个字符。'];
     const limits = [['console', 'port', 1, 65535], ['update', 'jitter_seconds', 0, 86400], ['update', 'check_interval_minutes', 5, 10080]];
     for (const [group, key, min, max] of limits) {
@@ -2506,9 +2419,8 @@
       const theme = themePreference();
       const font = localStorage.getItem('acumen_font') || 'standard';
       body = '<div class="settings-columns"><div class="card settings-card">' +
-        '<h3>名称与指令</h3>' +
-        '<div class="form-row"><label for="sf-name">实例名称</label><input class="input" id="sf-name" data-sf="instance_name" value="' + esc(f.instance_name) + '" autocomplete="off"></div>' +
-        '<div class="form-row prefix-manager" data-prefix-manager><div class="prefix-head"><label for="sf-prefix-input">指令前缀</label><span class="prefix-count" id="prefix-count">' + f.prefixes.length + ' / 8</span></div>' +
+        '<div class="prefix-title-row"><h3>指令前缀</h3><span class="prefix-count" id="prefix-count">' + f.prefixes.length + ' / 8</span></div>' +
+        '<div class="form-row prefix-manager" data-prefix-manager>' +
         '<div class="prefix-list" id="prefix-list" role="list" aria-label="已配置的指令前缀"></div>' +
         '<div class="prefix-add-row"><input class="input" id="sf-prefix-input" data-prefix-input type="text" maxlength="8" placeholder="输入新前缀，如 ! 或 /" autocomplete="off" enterkeyhint="done" aria-describedby="prefix-help"><button type="button" class="tonal-btn primary" data-action="prefix-add" id="prefix-add-btn">添加</button></div>' +
         '<div class="prefix-quick" id="prefix-quick"></div>' +
@@ -2568,15 +2480,33 @@
       const paths = s.paths || {};
       const tools = report.tools || {};
       const errs = (store.data && store.data.worker_errors) || [];
-      body = '<div class="card"><div class="switch-row"><div><div class="label">宿主与路径</div><div class="hint">版本 v' + esc((store.data && store.data.host.version) || '?') + ' · PID ' + esc((store.data && store.data.host.pid) || '?') + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新诊断</button></div>' +
+      const hubLinks = [
+        ['updates', '更新与版本', '检查页面、核心与功能更新', 'update'],
+        ['recovery', '运行状态与消息送达', '连接、故障、回执与诊断', 'pulse'],
+        ['logs', '实时日志', '消息事件与系统运行日志', 'terminal'],
+        ['config', '全部插件配置', '集中调整所有功能的配置项', 'plug'],
+        ['audit', '审计记录', '查看操作历史与变更', 'history'],
+        ['backups', '配置备份', '备份、查看差异与恢复', 'archive'],
+        ['migrate', '迁移与核验', '从旧实例导入并核验数据', 'swap'],
+      ];
+      const hubHtml = '<div class="section-head"><h2>工具与记录</h2><span>' + (hubLinks.length + 1) + ' 个入口</span></div>' +
+        '<div class="settings-hub" role="navigation" aria-label="工具与记录">' +
+          hubLinks.map(([to, label, hint, icon]) => '<button type="button" class="hub-tile" data-action="jump" data-to="' + to + '">' +
+            '<span class="hub-tile-icon" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-' + icon + '"/></svg></span>' +
+            '<span class="hub-tile-copy"><b>' + esc(label) + '</b><small>' + esc(hint) + '</small></span>' +
+            '<svg class="ico hub-tile-next" aria-hidden="true"><use href="#i-next"/></svg></button>').join('') +
+          '<button type="button" class="hub-tile" data-action="pick-package">' +
+            '<span class="hub-tile-icon" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-archive"/></svg></span>' +
+            '<span class="hub-tile-copy"><b>安装本地插件包</b><small>选择 .apkg 文件离线安装</small></span>' +
+            '<svg class="ico hub-tile-next" aria-hidden="true"><use href="#i-next"/></svg></button>' +
+        '</div>';
+      body = hubHtml + '<div class="section-head"><h2>宿主与路径</h2><span>本机实例</span></div><div class="card"><div class="switch-row"><div><div class="label">诊断与版本</div><div class="hint">版本 v' + esc((store.data && store.data.host.version) || '?') + ' · PID ' + esc((store.data && store.data.host.pid) || '?') + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新诊断</button></div>' +
         '<div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(paths.root || '') + '</span></div><div class="info-tile"><b>配置文件</b><span>' + esc(paths.config || '') + '</span></div><div class="info-tile"><b>数据目录</b><span>' + esc(paths.data || '') + '</span></div><div class="info-tile"><b>日志目录</b><span>' + esc(paths.logs || '') + '</span></div><div class="info-tile"><b>备份目录</b><span>' + esc(paths.backups || '') + '</span></div><div class="info-tile"><b>平台</b><span>' + esc((report.platform && (report.platform.os + ' ' + report.platform.arch + ' · 页 ' + report.platform.page_size)) || '见诊断') + '</span></div></div></div>' +
         '<div class="section-head"><h2>外部工具</h2><span>' + Object.keys(tools).length + ' 项</span></div><div class="card"><div class="card-meta">' + (Object.keys(tools).length ? Object.entries(tools).map(([name, t]) => '<span class="chip ' + (t && t.present ? 'ok' : 'warn') + '">' + esc(name) + (t && t.version ? ' ' + esc(String(t.version).split(' ')[0]) : (t && t.present ? '' : ' 缺失')) + '</span>').join('') : '<span class="chip outline">点击「刷新诊断」读取 ffmpeg / chromium / yt-dlp 等工具</span>') + '</div></div>' +
         (errs.length ? '<div class="notice err" style="margin-top:10px">存在 ' + errs.length + ' 项 worker 故障：' + esc(errs.map((e) => e.feature + '×' + e.failures).join('、')) + '</div>' : '') +
-        '<div class="section-head"><h2>维护操作</h2></div><div class="card"><div class="card-actions">' +
+        '<div class="section-head"><h2>诊断缓存</h2><span>释放临时数据</span></div><div class="card"><div class="card-actions">' +
           '<button class="mini-btn" data-action="cache-clear">清理诊断缓存</button>' +
-          '<button class="mini-btn" data-action="go-backups">配置备份</button>' +
-          '<button class="mini-btn" data-action="go-migrate">迁移与核验</button>' +
-          '<button class="mini-btn" data-action="go-logs">实时日志</button></div>' +
+          '<button class="mini-btn" data-action="refresh-state">刷新宿主状态</button></div>' +
           '<p class="hint-inline" style="margin:10px 0 0">常驻由 runit 与系统看守负责。配置外部启停命令后可在下方直接重启或停止；未配置时请使用 acumen restart / acumen stop。</p></div>' +
         '<div class="section-head"><h2>服务启停</h2><span>' + (((store.data && store.data.power && (store.data.power.restart_configured || store.data.power.stop_configured))) ? '已配置' : '仅命令行') + '</span></div>' +
         '<div class="card"><div class="hint-inline">执行前需输入确认文本；重启由外部服务拉起，停止后需在 Termux 执行 acumen start。</div>' +
@@ -2604,7 +2534,9 @@
     const tabs = [...document.querySelectorAll('[data-stab]')];
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (tabs.indexOf(e.target) + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
     e.preventDefault();
+    const nextId = tabs[next]?.dataset.stab || '';
     tabs[next]?.click();
+    if (nextId) requestAnimationFrame(() => document.getElementById('stab-' + nextId)?.focus({ preventScroll: true }));
   });
   function pluginConfigPanel(pkg) {
     return ((pkg && pkg.panels) || []).find((p) => p && p.manages_config) || null;
@@ -2620,11 +2552,11 @@
       configurable: (p) => (p.config_schema || []).length > 0,
     };
     const quickDefs = [
-      { key: 'all', label: '全部', count: all.length },
-      { key: 'errors', label: '需要处理', tone: 'err', count: all.filter(quickTests.errors).length },
-      { key: 'configurable', label: '可调整', count: all.filter(quickTests.configurable).length },
-      { key: 'disabled', label: '已停用', tone: 'warn', count: all.filter(quickTests.disabled).length },
-      { key: 'panels', label: '有面板', count: all.filter(quickTests.panels).length },
+      { key: 'all', label: '全部' },
+      { key: 'errors', label: '需要处理' },
+      { key: 'configurable', label: '可调整' },
+      { key: 'disabled', label: '已停用' },
+      { key: 'panels', label: '有面板' },
     ];
     const { section, quick } = pluginFilterState('config');
     const activeQuick = quickTests[quick] ? quick : 'all';
@@ -3716,7 +3648,6 @@
     if (content && store.lastSig !== key) { store.lastSig = key; content.innerHTML = html; }
     const row = document.querySelector('.search-row'); if (row) row.hidden = true;
   }
-  function syncDockIndicator() { paintNavPill(true, true); }
   function pageTitleFor(tab) {
     return ({ home: '总览', installed: '我的功能', memory: '记忆', jobs: '后台任务', settings: '系统设置', appearance: '外观与阅读', logs: '实时日志', available: '发现新功能', updates: '更新与版本', recovery: '运行状态', config: '全部插件配置', audit: '审计记录', migrate: '迁移与核验', backups: '配置备份', ambient: '角色与记录', oai: 'AI 供应商与房间' })[tab] || '知微';
   }
@@ -3733,13 +3664,15 @@
       updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' })[store.tab] || store.tab;
     document.body.dataset.tab = store.tab;
     document.querySelectorAll('.rail-more button').forEach(b => b.classList.toggle('active', b.dataset.to === store.tab));
+    const dock = $('.nav-dock');
+    const previous = dock ? (dock.dataset.activeTab || '') : '';
     document.querySelectorAll('.nav-item').forEach((b) => {
       const active = b.dataset.tab === destination;
       setCls(b, 'active', active);
       if (active) { if (b.getAttribute('aria-current') !== 'page') b.setAttribute('aria-current', 'page'); } else if (b.hasAttribute('aria-current')) b.removeAttribute('aria-current');
     });
-    updateDrawerActive();
-    syncDockIndicator();
+    if (dock) dock.dataset.activeTab = destination;
+    if (previous !== destination || !$('#dock-indicator')?.dataset.painted) paintNavPill(!!previous && previous !== destination);
   }
   function updateVolatile() {
     const d = store.data; if (!d) return;
@@ -3870,7 +3803,6 @@
     }
     store.lastSig = sig; store.lastTab = store.tab; store.renderCount += 1;
     updateNavActive();
-    renderDrawerFoot();
     if (store.tab === 'recovery') updateVolatile();
     const searchRow = document.querySelector('.search-row');
     const searchLabels = { home:'搜索功能、设置或指令', installed:'搜索已安装的功能', available:'搜索新功能', config:'搜索功能、设置项或说明', updates:'搜索可更新的功能' };
@@ -4146,7 +4078,7 @@
       }
       store.data = data; store.booted = true;
       try {
-        renderTopStatus(); updateBadges(); renderDrawerFoot(); refreshAccountStatus();
+        renderTopStatus(); updateBadges(); refreshAccountStatus();
         if (!store.sheet && store.tab === 'recovery') await loadRecoveryData();
         if (!store.sheet && store.tab === 'jobs') await loadJobsData();
         if (!store.sheet) { renderIfChanged(); updateVolatile(); }
@@ -4187,10 +4119,11 @@
     const action = el.dataset.action;
     if (action === 'toggle-auto') return;
     try {
-      if (action === 'settings-tab') {
+      if (action === 'pick-package') {
+        const input = $('#file-install'); if (input) input.click();
+      } else if (action === 'settings-tab') {
         store.settingsTab = el.dataset.stab || 'general'; render(true);
         if (store.settingsTab === 'scopes') { applyScopeFilter(); loadScopeDirectory(); }
-        $('#stab-' + store.settingsTab)?.focus({ preventScroll: true });
       } else if (action === 'settings-refresh') {
         if (settingsDirty() && !(await confirmDialog({ title: '重新读取设置？', body: '尚未保存的修改会被清除。', confirmLabel: '重新读取', cancelLabel: '继续编辑', danger: true }))) return;
         await loadSettings(false, true);
@@ -4724,6 +4657,8 @@
         store.doctor = await api('/api/doctor');
         render(true); toast('诊断已刷新');
         setBusy(-1);
+      } else if (action === 'refresh-state') {
+        await refreshNow();
       } else if (action === 'logs-copy') {
         const text = $('#log-panel') ? $('#log-panel').textContent : '';
         if (navigator.clipboard) { await navigator.clipboard.writeText(text); toast('日志已复制'); } else toast('当前环境不支持剪贴板', true);
@@ -4860,15 +4795,6 @@
       window.scrollTo({ top: 0 });
     });
   });
-  document.querySelectorAll('.drawer-link').forEach((btn) => {
-    if (!btn.dataset.nav) return;
-    btn.addEventListener('click', () => {
-      const tab = btn.dataset.nav;
-      if (tab === 'help') { closeDrawer(); openHelp(); return; }
-      enterTab(tab);
-      window.scrollTo({ top: 0 });
-    });
-  });
   $('#search').addEventListener('input', (e) => {
     store.query = e.target.value;
     store.homeLimit = 10;
@@ -4881,25 +4807,22 @@
     if (e.key === 'ArrowDown') { e.preventDefault(); $('.home-page .task-row')?.focus(); }
   });
   document.addEventListener('keydown', e => {
-    if (store.sheet || store.drawerOpen || store.confirmResolver || e.isComposing || !store.data) return;
+    if (store.sheet || store.confirmResolver || e.isComposing || !store.data) return;
     if (e.target.closest?.('input,textarea,select,[contenteditable]')) return;
     if (e.key !== '/' && !((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) return;
     e.preventDefault();
     const focus = () => { if (!$('.search-row').hidden) $('#search').focus(); };
     if ($('.search-row').hidden) enterTab('home').then(focus); else focus();
   });
-  $('#btn-theme').addEventListener('click', async () => {
+  async function toggleTheme() {
     themePreview = '';
     const dark = root.dataset.theme === 'dark';
     await appearance.set({ mode: dark ? 'light' : 'dark' });
     if ((store.tab === 'settings' || store.tab === 'appearance') && !store.sheet) render(true);
-  });
-  const menuBtn = $('#btn-menu');
-  if (menuBtn) menuBtn.addEventListener('click', () => openDrawer(menuBtn));
-  const drawerClose = $('#drawer-close'); if (drawerClose) drawerClose.addEventListener('click', () => closeDrawer());
-  const drawerScrim = $('#drawer-scrim'); if (drawerScrim) drawerScrim.addEventListener('click', () => closeDrawer());
-  document.querySelectorAll('.drawer-link').forEach((btn) => btn.dataset.nav && updateDrawerActive());
-  $('#btn-refresh').addEventListener('click', async () => { try { await refresh(false); toast('已刷新'); } catch {} });
+  }
+  async function refreshNow() {
+    try { await refresh(false); toast('已刷新'); } catch {}
+  }
   $('#btn-help').addEventListener('click', openHelp);
   $('#sheet-close').addEventListener('click', hideSheet);
   $('#scrim').addEventListener('click', hideSheet);
@@ -4928,17 +4851,7 @@
       return;
     }
     if (e.key === 'Escape') {
-      if (store.drawerOpen) { closeDrawer(); return; }
       if (store.sheet) { hideSheet(); return; }
-    }
-    if (e.key === 'Tab' && store.drawerOpen) {
-      const drawer = $('#nav-drawer');
-      const focusables = Array.from(drawer.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')).filter((x) => !x.disabled && x.offsetParent !== null);
-      if (!focusables.length) return;
-      const first = focusables[0], last = focusables[focusables.length - 1];
-      if (e.shiftKey && (document.activeElement === first || !drawer.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && (document.activeElement === last || !drawer.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
-      return;
     }
     if (e.key === 'Tab' && store.sheet) {
       const sheet = $('#sheet');
@@ -4951,8 +4864,8 @@
     }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card.tappable')) { e.preventDefault(); e.target.click(); }
   });
-  $('#pick-package').addEventListener('click', () => { closeDrawer(); $('#file-install').click(); });
-  $('#file-install').addEventListener('change', async (e) => {
+  const installInput = $('#file-install');
+  if (installInput) installInput.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     setBusy(1);
@@ -8247,7 +8160,6 @@
       }
     }
     store.tab = tab;
-    closeDrawer(false);
     if (tab !== 'logs') { closeLogStream(); closeEventStream(); const jp = document.getElementById('log-jump-latest'); if (jp) { jp.hidden = true; jp.classList.remove('show'); } }
     else { store.eventsFollow = true; store.eventsUserPaused = false; store.eventsAway = 0; store.logFollow = true; store.logUserPaused = false; store.logsAway = 0; }
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -9453,16 +9365,19 @@
     updateLogJumpPill();
   }
 
-  /* ==================== 3.16 玻璃 Dock：弹簧胶囊 + 按住横滑 ==================== */
-  let navPillFrame = 0;
-  let navSpring = null;
+  /* ==================== 6.4 底部导航：合成器胶囊 + 滚动安静收缩 + 跟手横滑 ==================== */
+  let navPillTarget = '';
   const calmMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const NAV_SPRING = { stiffness: 700, damping: 0.88 };
+  function navScale(nav) {
+    const w = nav.getBoundingClientRect().width;
+    return nav.offsetWidth ? w / nav.offsetWidth : 1;
+  }
   function navMeasure(el) {
     const nav = $('.nav-dock');
     if (!nav || !el) return { x: 0, y: 0, w: 0, h: 0 };
     const nr = nav.getBoundingClientRect(), r = el.getBoundingClientRect();
-    return { x: r.left - nr.left - nav.clientLeft, y: r.top - nr.top - nav.clientTop, w: r.width, h: r.height };
+    const scale = navScale(nav) || 1;
+    return { x: (r.left - nr.left) / scale - nav.clientLeft, y: (r.top - nr.top) / scale - nav.clientTop, w: r.width / scale, h: r.height / scale };
   }
   function navPillBox(el) {
     const m = navMeasure(el);
@@ -9471,77 +9386,45 @@
     const h = Math.min(44, Math.max(36, m.h - 4));
     return { x: m.x + (m.w - w) / 2, y: m.y + (m.h - h) / 2, w, h };
   }
-  function placePill(box) {
+  function paintFree(x, y, w, h, stretch = 1) {
     const pill = $('#dock-indicator');
-    if (!pill || !box) return;
-    pill.style.transform = 'translate3d(' + Math.max(0, box.x).toFixed(2) + 'px,' + Math.max(0, box.y).toFixed(2) + 'px,0)';
-    pill.style.width = Math.max(0, box.w).toFixed(2) + 'px';
-    pill.style.height = Math.max(0, box.h).toFixed(2) + 'px';
+    if (!pill) return;
+    const sx = Math.max(1, stretch), sy = 1 / Math.sqrt(sx);
+    const cxp = x + w / 2, cyp = y + h / 2;
+    pill.style.width = Math.max(0, w).toFixed(2) + 'px';
+    pill.style.height = Math.max(0, h).toFixed(2) + 'px';
+    pill.style.transform = 'translate3d(' + (cxp - w / 2).toFixed(2) + 'px,' + (cyp - h / 2).toFixed(2) + 'px,0) scale(' + sx.toFixed(3) + ',' + sy.toFixed(3) + ')';
   }
-  function stretchPill(box, velocity, bounds) {
-    const pill = $('#dock-indicator');
-    if (!pill || !box.w) return placePill(box);
-    const stretch = Math.min(1.3, 1 + Math.abs(velocity) * 0.22);
-    const w = Math.min(box.w * stretch, bounds.right - bounds.left);
-    const h = box.h * Math.sqrt(box.w / w);
-    const x = Math.min(Math.max(box.x - (w - box.w) / 2, bounds.left), bounds.right - w);
-    placePill({ x, y: box.y - (h - box.h) / 2, w, h });
-  }
-  function settlePill() {
-    const nav = $('.nav-dock'), pill = $('#dock-indicator');
-    if (!nav || !pill) return;
-    delete nav.dataset.glass;
-    if (calmMotion()) return;
-    pill.classList.remove('nav-settle'); void pill.offsetWidth; pill.classList.add('nav-settle');
-    setTimeout(() => pill.classList.remove('nav-settle'), 480);
-  }
-  function stepSpring(axis, target, dt) {
-    const w0 = Math.sqrt(NAV_SPRING.stiffness);
-    const force = -NAV_SPRING.stiffness * (axis.p - target) - 2 * NAV_SPRING.damping * w0 * axis.v;
-    axis.v += force * dt; axis.p += axis.v * dt;
-  }
-  function paintNavPill(animate = true, glass = false) {
+  function placePill(box) { paintFree(box.x, box.y, box.w, box.h, 1); }
+  function paintNavPill(animate = false, force = false) {
     const nav = $('.nav-dock'), pill = $('#dock-indicator'), item = nav && nav.querySelector('.nav-item.active');
     if (!nav || !pill || !item) return;
-    if (window.matchMedia('(min-width: 780px)').matches) { cancelAnimationFrame(navPillFrame); navSpring = null; placePill(navMeasure(item)); return; }
+    if (window.matchMedia('(min-width: 780px)').matches) return;
+    const target = navPillBox(item);
     const first = !pill.dataset.painted;
     pill.dataset.painted = '1';
-    const moving = animate && !first && !calmMotion() && !nav.classList.contains('nav-dragging');
+    const activeTab = item.dataset.tab || '';
+    const changed = !!navPillTarget && navPillTarget !== activeTab;
+    navPillTarget = activeTab;
+    const moving = animate && !first && !calmMotion() && !nav.classList.contains('nav-dragging') && (changed || force);
     if (!moving) {
-      cancelAnimationFrame(navPillFrame); navSpring = null; delete nav.dataset.glass;
-      placePill(navPillBox(item)); return;
+      nav.classList.add('pill-hold');
+      placePill(target);
+      void pill.offsetWidth;
+      nav.classList.remove('pill-hold');
+      return;
     }
-    if (!navSpring) {
-      const from = navMeasure(pill);
-      navSpring = { x: { p: from.x, v: 0 }, y: { p: from.y, v: 0 }, w: { p: from.w, v: 0 }, h: { p: from.h, v: 0 } };
-    }
-    const glide = glass && Math.abs(navPillBox(item).x - navSpring.x.p) > 8;
-    const cs = getComputedStyle(nav);
-    const minimum = parseFloat(cs.getPropertyValue('--zw-nav-duration')) || 320;
-    const bounds = { left: parseFloat(cs.paddingLeft) || 0, right: nav.clientWidth - (parseFloat(cs.paddingRight) || 0) };
-    const start = performance.now(); let last = start;
-    if (glide) nav.dataset.glass = 'glide'; else delete nav.dataset.glass;
-    cancelAnimationFrame(navPillFrame);
-    const step = (now) => {
-      const target = navPillBox(nav.querySelector('.nav-item.active') || item);
-      let dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
-      while (dt > 0) { const h = Math.min(dt, 0.004); for (const key of ['x', 'y', 'w', 'h']) stepSpring(navSpring[key], target[key], h); dt -= h; }
-      const s = navSpring;
-      const box = { x: s.x.p, y: s.y.p, w: s.w.p, h: s.h.p };
-      const settled = ['x', 'y', 'w', 'h'].every((key) => Math.abs(s[key].p - target[key]) < 0.35 && Math.abs(s[key].v) < 8);
-      if (settled && now - start >= minimum) { navSpring = null; placePill(target); if (glide) settlePill(); return; }
-      if (glide) { stretchPill(box, s.x.v / 1000, bounds); pill.style.setProperty('--zw-glass-x', Math.round(50 + Math.sign(s.x.v) * 18) + '%'); }
-      else placePill(box);
-      navPillFrame = requestAnimationFrame(step);
-    };
-    navPillFrame = requestAnimationFrame(step);
+    const from = navMeasure(pill);
+    const dx = (target.x + target.w / 2) - (from.x + from.w / 2);
+    const dur = Math.round(Math.min(320, Math.max(200, 200 + Math.abs(dx) * 0.42)));
+    nav.style.setProperty('--zw-pill-dur', dur + 'ms');
+    void pill.offsetWidth;
+    placePill(target);
   }
   function syncNavPill() {
     const nav = $('.nav-dock'), pill = $('#dock-indicator');
     if (!nav || !pill || nav.classList.contains('nav-dragging')) return;
-    cancelAnimationFrame(navPillFrame); navSpring = null;
-    nav.classList.add('nav-snap'); paintNavPill(false, false);
-    requestAnimationFrame(() => nav.classList.remove('nav-snap'));
+    paintNavPill(false);
   }
   (() => {
     const dock = $('.nav-dock'), peek = $('#dock-peek');
@@ -9557,7 +9440,7 @@
         if (on) it.setAttribute('aria-current', 'page'); else it.removeAttribute('aria-current');
       }
     };
-    const setPeek = (id, x) => {
+    const setPeek = (id, x, cached = null) => {
       if (!peek) return;
       const item = items().find((it) => it.dataset.tab === id);
       if (!item) return;
@@ -9565,44 +9448,50 @@
       const b = peek.querySelector('b'), use = peek.querySelector('use'), icon = item.querySelector('use');
       if (b) b.textContent = (label && label.textContent) || '';
       if (use && icon) use.setAttribute('href', icon.getAttribute('href') || '#i-home');
-      const nr = dock.getBoundingClientRect();
-      const pw = peek.offsetWidth || 96;
+      const pw = (cached && cached.pw) || peek.offsetWidth || 96;
       const px = Math.max(8, Math.min(window.innerWidth - pw - 8, x - pw / 2));
       peek.style.transform = 'translate3d(' + px.toFixed(1) + 'px,0,0)';
-      peek.style.bottom = (window.innerHeight - nr.top + 12) + 'px';
+      const bottom = cached && cached.bottom !== undefined ? cached.bottom : (window.innerHeight - dock.getBoundingClientRect().top + 12);
+      peek.style.bottom = bottom + 'px';
     };
-    const metrics = () => {
+    const measureDock = () => {
       const cs = getComputedStyle(dock);
+      const scale = navScale(dock) || 1;
+      const nr = dock.getBoundingClientRect();
       const padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0, gap = parseFloat(cs.columnGap) || 0;
       const list = items();
       const content = dock.clientWidth - padL - padR;
       const cell = Math.max(1, (content - gap * (list.length - 1)) / list.length);
-      const rect = dock.getBoundingClientRect();
-      const first = rect.left + dock.clientLeft + padL + cell / 2;
-      const centers = list.map((_, i) => first + i * (cell + gap));
-      return { cell, gap, centers, rect, top: list[0].getBoundingClientRect().top - rect.top - dock.clientTop, height: list[0].getBoundingClientRect().height, left: padL, right: dock.clientWidth - padR };
+      const centers = list.map((_, i) => padL + cell / 2 + i * (cell + gap));
+      const first = navMeasure(list[0]);
+      return {
+        scale, centers, cell, padBoxLeft: nr.left + dock.clientLeft * scale,
+        itemTop: first.y, itemH: first.h, width: dock.clientWidth,
+        pw: Math.min(54, Math.max(40, cell - 16)), ph: Math.min(44, Math.max(36, first.h - 4)),
+        peekBottom: window.innerHeight - nr.top + 12, peekW: peek ? (peek.offsetWidth || 96) : 0,
+      };
     };
-    const paintFree = (x) => {
-      if (!drag) return;
-      const m = metrics();
-      const cx = Math.min(m.centers[m.centers.length - 1], Math.max(m.centers[0], x));
-      const nearest = m.centers.reduce((best, c, i) => Math.abs(c - cx) < Math.abs(m.centers[best] - cx) ? i : best, 0);
+    const paintFreeDrag = (xClient) => {
+      if (!drag || !drag.m) return;
+      const m = drag.m;
+      const localX = Math.max(m.centers[0], Math.min(m.centers[m.centers.length - 1], (xClient - m.padBoxLeft) / m.scale));
+      const nearest = m.centers.reduce((best, c, i) => Math.abs(c - localX) < Math.abs(m.centers[best] - localX) ? i : best, 0);
       const id = items()[nearest].dataset.tab;
       if (id !== drag.target) {
-        drag.target = id; setCurrent(id); setPeek(id, cx);
+        drag.target = id; setCurrent(id); setPeek(id, xClient, { pw: m.peekW, bottom: m.peekBottom });
         if (navigator.vibrate) { try { navigator.vibrate(5); } catch {} }
-      } else setPeek(id, cx);
+      } else setPeek(id, xClient, { pw: m.peekW, bottom: m.peekBottom });
       const pill = $('#dock-indicator');
-      const pw = Math.min(54, Math.max(40, m.cell - 16));
-      const ph = Math.min(44, Math.max(36, m.height - 4));
-      const box = { x: cx - (m.rect.left + dock.clientLeft) - pw / 2, y: m.top + (m.height - ph) / 2, w: pw, h: ph };
-      if (calmMotion()) return placePill(box);
+      if (!pill) return;
       const now = performance.now();
-      const instant = drag.lastX === undefined ? 0 : (x - drag.lastX) / Math.max(1, now - drag.lastT);
+      const instant = drag.lastX === undefined ? 0 : (xClient - drag.lastX) / Math.max(1, now - drag.lastT);
       drag.velocity = (drag.velocity ?? 0) * 0.6 + instant * 0.4;
-      drag.lastX = x; drag.lastT = now;
-      stretchPill(box, drag.velocity, m);
-      if (pill) pill.style.setProperty('--zw-glass-x', Math.round(Math.min(1, Math.max(0, (x - (m.rect.left + dock.clientLeft + (box.x + pw / 2))) / pw + 0.5)) * 100) + '%');
+      drag.lastX = xClient; drag.lastT = now;
+      const stretch = calmMotion() ? 1 : 1 + Math.min(0.08, Math.abs(drag.velocity) * 0.035);
+      const sw = m.pw * stretch;
+      const cx = Math.max(sw / 2, Math.min(m.width - sw / 2, localX));
+      const cy = m.itemTop + m.itemH / 2;
+      paintFree(cx - m.pw / 2, cy - m.ph / 2, m.pw, m.ph, stretch);
     };
     const cleanup = () => {
       if (drag && drag.timer) clearTimeout(drag.timer);
@@ -9616,11 +9505,10 @@
       if (!drag || drag.active || !compact()) return;
       drag.active = true;
       clearTimeout(drag.timer);
-      cancelAnimationFrame(navPillFrame); navSpring = null;
+      drag.m = measureDock();
       dock.classList.add('nav-dragging');
-      if (!calmMotion()) dock.dataset.glass = 'drag';
       if (peek) peek.classList.add('show');
-      paintFree(x);
+      paintFreeDrag(x);
       if (navigator.vibrate) { try { navigator.vibrate(8); } catch {} }
     };
     const move = (event) => {
@@ -9633,7 +9521,7 @@
       }
       if (!drag || !drag.active) return;
       if (event.cancelable) event.preventDefault();
-      paintFree(event.clientX);
+      paintFreeDrag(event.clientX);
     };
     const goTab = (id, fromId) => {
       const from = fromId || activeId();
@@ -9659,8 +9547,12 @@
       if (event.clientY < nr.top - 52 || event.clientY > nr.bottom + 52) {
         setCurrent(state.original); paintNavPill(true, true); return;
       }
-      paintNavPill(true, true);
-      if (state.target && state.target !== state.original) goTab(state.target, state.original);
+      if (state.target && state.target !== state.original) {
+        setCurrent(state.target);
+        dock.dataset.activeTab = state.target;
+        paintNavPill(true, true);
+        goTab(state.target, state.original);
+      } else paintNavPill(true, true);
     };
     const cancel = () => {
       if (!drag) return;
@@ -9688,19 +9580,15 @@
       if (performance.now() < suppressClickUntil) { event.preventDefault(); event.stopPropagation(); suppressClickUntil = 0; }
     }, true);
     dock.addEventListener('contextmenu', (event) => { if (drag) event.preventDefault(); });
-    window.addEventListener('resize', () => { if (drag) cancel(); else syncNavPill(); });
-    window.addEventListener('orientationchange', () => { if (drag) cancel(); else syncNavPill(); });
+    window.addEventListener('resize', () => { if (drag) cancel(); else { setMini(false); syncNavPill(); } });
+    window.addEventListener('orientationchange', () => { if (drag) cancel(); else { setMini(false); syncNavPill(); } });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!drag) syncNavPill(); }).catch(() => {});
-    if (typeof ResizeObserver === 'function') {
-      try { new ResizeObserver(() => { if (!drag) syncNavPill(); }).observe(dock); } catch {}
-    }
-    /* 向下阅读时收起一截，向上滚或回到顶部恢复 */
+    /* 向下阅读时轻轻收起：整条 Dock 用合成器缩放，胶囊随容器一起缩放，不再单独重算坐标。 */
     let lastY = window.scrollY, ticking = false;
     const setMini = (mini) => {
       if (!compact()) mini = false;
       if (dock.hasAttribute('data-mini') === mini) return;
       dock.toggleAttribute('data-mini', mini);
-      paintNavPill(true, true);
     };
     window.addEventListener('scroll', () => {
       if (ticking) return;
@@ -9718,7 +9606,6 @@
       });
     }, { passive: true });
     dock.addEventListener('focusin', () => setMini(false));
-    window.addEventListener('resize', () => setMini(false));
   })();
 
   /* ==================== 6.0 命令面板：搜索即行动（M3 Expressive search / command palette） ==================== */
@@ -9737,7 +9624,7 @@
     page('实时日志', '消息与事件、系统日志', 'terminal', 'logs', '', '事件 调试 debug');
     page('后台任务', '查看排队、运行与失败任务', 'clock', 'jobs', '', '任务 队列');
     page('外观与阅读', '纸感主题、配色、字号与行距', 'palette', 'appearance', '', '主题 配色 暗色 亮色 字体 字号 行距');
-    page('系统设置', '名称、指令前缀、更新与系统选项', 'gear', 'settings', '', '设置 名称 前缀 更新');
+    page('系统设置', '指令前缀、自动更新与系统工具', 'gear', 'settings', '', '设置 前缀 更新 工具');
     page('AI 供应商与房间', '连接模型、管理群聊 AI 房间', 'sparkle', 'oai', '', 'oai 模型 api 房间 对话 智能');
     page('角色与记录', '搭话人格、规则、手记与表情', 'chat', 'ambient', '', '人格 陪聊 角色 记录 表情');
     page('更新', '检查并安装页面、核心与功能更新', 'update', 'updates', '', '升级 版本');
@@ -9747,9 +9634,9 @@
     page('迁移与核验', '从旧实例导入并核验数据', 'swap', 'migrate', '', '搬家 导入');
     page('配置备份', '手动备份、查看差异与一键恢复', 'archive', 'backups', '', '恢复 备份 回滚');
     add('页面', '帮助与指令', '搜索机器人指令与示例', 'book', () => openHelp({}), '指令 帮助 命令 help', 1);
-    add('快捷操作', '切换深浅色', '在浅色与深色之间切换', 'moon', () => { const b = $('#btn-theme'); if (b) b.click(); }, '主题 暗色 亮色 夜间', 2);
-    add('快捷操作', '刷新状态', '立即从宿主读取最新状态', 'refresh', () => { const b = $('#btn-refresh'); if (b) b.click(); }, '重载 更新 刷新', 2);
-    add('快捷操作', '安装本地插件包', '选择 .apkg 文件离线安装', 'archive', () => { const b = $('#pick-package'); if (b) b.click(); }, '离线 安装 本地 apkg', 2);
+    add('快捷操作', '切换深浅色', '在浅色与深色之间切换', 'moon', () => { toggleTheme(); }, '主题 暗色 亮色 夜间', 2);
+    add('快捷操作', '刷新状态', '立即从宿主读取最新状态', 'refresh', () => { refreshNow(); }, '重载 更新 刷新', 2);
+    add('快捷操作', '安装本地插件包', '选择 .apkg 文件离线安装', 'archive', () => { const input = $('#file-install'); if (input) input.click(); }, '离线 安装 本地 apkg', 2);
     [['日常', '名称、指令前缀与更新', 'general'], ['账号', '连接 QQ / 微信与 Satori 账号', 'connections'], ['范围', '全局黑白名单与功能生效范围', 'scopes'], ['维护', '路径、诊断与服务启停', 'system']].forEach(([label, hint, stab]) => {
       add('设置', label + '设置', hint, 'gear', () => enterTab('settings', { navDir: 'next' }).then(() => { store.settingsTab = stab; render(true); window.scrollTo(0, 0); }), '设置 ' + label + ' ' + hint, 2);
     });
@@ -9830,7 +9717,6 @@
     const el = $('#palette'), scrim = $('#palette-scrim'), input = $('#palette-input');
     if (!el || !scrim) return;
     if (docIsBlockedByOtherModal()) return;
-    if (store.drawerOpen) closeDrawer(false);
     el.hidden = false; scrim.hidden = false;
     store.paletteReturn = document.activeElement && document.activeElement.focus ? document.activeElement : null;
     paletteActive = 0;
@@ -9848,7 +9734,7 @@
     if (!el || el.hidden) return;
     el.classList.remove('open'); scrim.classList.remove('show');
     el.hidden = true; scrim.hidden = true;
-    setShellInert(!!store.drawerOpen);
+    setShellInert(false);
     if (restore) { const target = store.paletteReturn; store.paletteReturn = null; if (target && document.contains(target) && target.focus) { try { target.focus({ preventScroll: true }); } catch {} } }
   }
   function paletteRun(idx) {
@@ -9897,7 +9783,7 @@
         if (e.key === 'Escape') { e.preventDefault(); closePalette(); }
         return;
       }
-      if (e.key === '/' && !mod && !e.altKey && !(e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable=true]')) && !docIsBlockedByOtherModal() && !store.drawerOpen) {
+      if (e.key === '/' && !mod && !e.altKey && !(e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable=true]')) && !docIsBlockedByOtherModal()) {
         // 保留首页/列表页的页内搜索习惯：直接聚焦页内搜索框；其余页面打开命令面板。
         const sr = $('.search-row');
         if (sr && !sr.hidden && $('#search')) return;
@@ -9907,108 +9793,27 @@
   })();
   function paletteHandleUrlView(view) { /* reserved for deep links */ }
 
-  /* ==================== 6.0 手势：零动画覆盖的抽屉跟手开合 / 全站页面切换与返回 ==================== */
+  /* ==================== 6.4 手势：全站页面切换与返回（无侧栏，滑动更安静） ==================== */
   (() => {
     const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const drawer = $('#nav-drawer'), dscrim = $('#drawer-scrim'), content = $('#content');
-    if (!drawer || !dscrim || !content) return;
+    const content = $('#content');
+    if (!content) return;
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     let drag = null, suppressClickUntil = 0;
     const horizontalScrollable = (el) => !!el && el.scrollWidth > el.clientWidth + 4;
     const tabSkip = (t) => {
       if (!t || !t.closest) return true;
-      if (t.closest('input,textarea,select,[contenteditable="true"],iframe,[data-noswipe],.sheet,.m3-dialog,.picker-modal,.photo-lightbox,#nav-drawer,#drawer-scrim')) return true;
+      if (t.closest('input,textarea,select,[contenteditable="true"],iframe,[data-noswipe],.sheet,.m3-dialog,.picker-modal,.photo-lightbox')) return true;
       const h = t.closest('pre,code,.json-pre,.cmd-tools,.log-view,.event-view');
       if (horizontalScrollable(h)) return true;
       return false;
     };
-    const edgeSkip = (t) => !!(t && t.closest && t.closest('input,textarea,select,[contenteditable="true"],button,a,label,[data-noswipe],.sheet,.m3-dialog,.picker-modal,.photo-lightbox'));
     const blockedOverlay = () => !!(store.confirmResolver || store.sheet || (typeof PRO !== 'undefined' && PRO.picker) || !$('#photo-lightbox').hidden || (typeof paletteOpen === 'function' && paletteOpen()));
     const dragPeek = document.createElement('div');
     dragPeek.className = 'drag-peek'; dragPeek.setAttribute('aria-hidden', 'true');
     dragPeek.innerHTML = '<span class="drag-peek-ico"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg></span><span class="drag-peek-label"></span>';
     document.body.appendChild(dragPeek);
     const peekUse = dragPeek.querySelector('use'), peekLabel = dragPeek.querySelector('.drag-peek-label');
-    function drawerWidth() { return drawer.getBoundingClientRect().width || Math.min(336, window.innerWidth * 0.88); }
-    function drawerCleanup() {
-      drawer.style.removeProperty('transition'); drawer.style.removeProperty('transform'); drawer.style.removeProperty('opacity');
-      dscrim.style.removeProperty('transition'); dscrim.style.removeProperty('opacity');
-      drawer.classList.remove('dragging', 'settling');
-      dscrim.classList.remove('dragging', 'settling');
-      document.body.classList.remove('gesture-drag');
-    }
-    function setDrawerVisual(progress) {
-      const w = drawerWidth();
-      const p = clamp(progress, 0, 1);
-      drawer.style.transition = 'none'; dscrim.style.transition = 'none';
-      drawer.style.transform = 'translate3d(' + ((p - 1) * w).toFixed(2) + 'px,0,0)';
-      dscrim.classList.add('show'); dscrim.style.opacity = String(p);
-    }
-    function showDrawerFromGesture() {
-      clearTimeout(drawerHideTimer);
-      drawer.hidden = false; dscrim.hidden = false;
-      dscrim.classList.add('show');
-      drawer.classList.add('open', 'dragging'); dscrim.classList.add('dragging');
-      store.drawerOpen = true; updateDrawerActive(); renderDrawerFoot();
-      setShellInert(true); document.body.classList.add('drawer-open');
-      const adv = $('#drawer-adv'); if (adv && adv.querySelector('.drawer-link.active')) adv.open = true;
-    }
-    function finishDrawerOpen() {
-      drawer.classList.remove('dragging'); dscrim.classList.remove('dragging');
-      drawer.classList.add('open'); dscrim.classList.add('show');
-      drawer.style.transition = 'transform 300ms var(--md-sys-motion-spatial-default-easing)';
-      dscrim.style.transition = 'opacity 200ms var(--md-sys-motion-effects-default-easing)';
-      drawer.style.transform = 'translate3d(0,0,0)'; dscrim.style.opacity = '1';
-      const done = () => {
-        if (!store.drawerOpen) return;
-        drawer.style.removeProperty('transition'); drawer.style.removeProperty('transform');
-        dscrim.style.removeProperty('transition'); dscrim.style.removeProperty('opacity');
-        drawer.classList.remove('settling'); dscrim.classList.remove('settling');
-        document.body.classList.remove('gesture-drag');
-        try { drawer.focus({ preventScroll: true }); } catch {}
-      };
-      if (reduced()) done();
-      else { drawer.addEventListener('transitionend', function onEnd(e) { if (e.target === drawer && e.propertyName === 'transform') { drawer.removeEventListener('transitionend', onEnd); done(); } }); drawerHideTimer = setTimeout(() => { drawer.removeEventListener('transitionend', done); done(); }, 360); }
-    }
-    function finishDrawerClose(animate = true, restoreFocus = true) {
-      clearTimeout(drawerHideTimer);
-      store.drawerOpen = false; updateDrawerActive();
-      setShellInert(false); document.body.classList.remove('drawer-open', 'drawer-open-pending');
-      drawer.classList.remove('dragging', 'open'); dscrim.classList.remove('dragging');
-      if (!animate || reduced()) {
-        drawerCleanup(); closeDrawer(restoreFocus); return;
-      }
-      drawer.classList.add('settling'); dscrim.classList.add('settling');
-      drawer.style.transition = 'transform 220ms cubic-bezier(.2,0,0,1)';
-      dscrim.style.transition = 'opacity 180ms cubic-bezier(.2,0,0,1)';
-      void drawer.offsetWidth;
-      drawer.style.transform = 'translate3d(-100%,0,0)'; dscrim.style.opacity = '0';
-      dscrim.classList.remove('show');
-      const finish = () => {
-        drawer.removeEventListener('transitionend', onEnd);
-        clearTimeout(drawerHideTimer);
-        if (store.drawerOpen) return;
-        drawerCleanup(); closeDrawer(restoreFocus);
-      };
-      const onEnd = (e) => { if (e.target === drawer && e.propertyName === 'transform') finish(); };
-      drawer.addEventListener('transitionend', onEnd);
-      drawerHideTimer = setTimeout(finish, 280);
-    }
-    function snapDrawerOpen() {
-      drawer.classList.remove('dragging'); dscrim.classList.remove('dragging');
-      drawer.classList.add('open', 'settling'); dscrim.classList.add('show', 'settling');
-      drawer.style.transition = 'transform 260ms cubic-bezier(.2,0,0,1)';
-      dscrim.style.transition = 'opacity 180ms ease';
-      drawer.style.transform = 'translate3d(0,0,0)'; dscrim.style.opacity = '1';
-      document.body.classList.remove('gesture-drag');
-      const done = () => {
-        if (!store.drawerOpen) return;
-        drawer.style.removeProperty('transition'); drawer.style.removeProperty('transform');
-        dscrim.style.removeProperty('transition'); dscrim.style.removeProperty('opacity');
-        drawer.classList.remove('settling'); dscrim.classList.remove('settling');
-      };
-      drawerHideTimer = setTimeout(done, reduced() ? 0 : 300);
-    }
     const showPeek = (id, side, override = null) => {
       if (!id && !override) { dragPeek.classList.remove('show'); return; }
       let labelText = override && override.label ? override.label : '';
@@ -10036,8 +9841,8 @@
           return { kind: 'back', target: back, label: '返回', icon: '#i-back' };
         }
         const idx = MAIN_TABS.indexOf(cur);
-        if (idx > 0) return { kind: 'tab', target: MAIN_TABS[idx - 1], side: 'left' };
-        return { kind: 'drawer', target: null };
+        const target = idx > 0 ? MAIN_TABS[idx - 1] : MAIN_TABS[MAIN_TABS.length - 1];
+        return { kind: 'tab', target, side: 'left' };
       }
       if (!pageIsPrimary(cur)) {
         const parent = pageParentTab(cur);
@@ -10046,28 +9851,16 @@
       const idx = MAIN_TABS.indexOf(cur);
       return { kind: 'tab', target: MAIN_TABS[(idx + 1) % MAIN_TABS.length], side: 'right' };
     };
-    const startDrawerClose = (e) => {
-      if (!store.drawerOpen || drag) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      drag = { kind: 'drawer-close', id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false };
-    };
-    drawer.addEventListener('pointerdown', startDrawerClose, { passive: true });
-    dscrim.addEventListener('pointerdown', startDrawerClose, { passive: true });
     document.addEventListener('pointerdown', (e) => {
       if (drag) return;
       if (blockedOverlay()) return;
-      if (e.target && e.target.closest && e.target.closest('#nav-drawer, #drawer-scrim, .nav-dock, #dock-peek')) return;
-      if (e.clientX <= 24) {
-        if (edgeSkip(e.target)) return;
-        drag = { kind: 'drawer-open', id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false };
-        return;
-      }
+      if (e.target && e.target.closest && e.target.closest('.nav-dock, #dock-peek')) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const inContent = !!(e.target && e.target.closest && e.target.closest('#content'));
       const homeSurface = store.tab === 'home' && !(e.target && e.target.closest && e.target.closest('.top-bar, .nav-dock, .sheet, .m3-dialog, .picker-modal, .photo-lightbox'));
       if (!inContent && !homeSurface) return;
       if (tabSkip(e.target)) return;
-      drag = { kind: 'tab', id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false, target: null, action: null };
+      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false, target: null, action: null };
     }, true);
     document.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
@@ -10076,54 +9869,28 @@
       if (!drag.active) {
         if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
         if (Math.abs(dy) > Math.abs(dx) * 1.15) { drag = null; return; }
-        if (drag.kind === 'drawer-close' && dx > 0) { drag = null; return; }
-        if (drag.kind === 'drawer-open' && dx < 0) { drag = null; return; }
         drag.active = true;
         document.body.classList.add('gesture-drag');
-        if (drag.kind === 'drawer-open') {
-          showDrawerFromGesture();
-        } else if (drag.kind === 'drawer-close') {
-          drawer.classList.remove('settling'); dscrim.classList.remove('settling');
-          drawer.classList.add('dragging'); dscrim.classList.add('dragging');
-        } else if (drag.kind === 'tab') {
-          if (store.tab === 'home' && dx > 0) {
-            drag.kind = 'drawer-open';
-            dragPeek.classList.remove('show');
-            showDrawerFromGesture();
-          } else {
-            const spec = swipeTarget(dx);
-            if (spec.kind === 'drawer') { drag = null; return; }
-            drag.action = spec;
-            drag.target = spec.target;
-            const page = content.querySelector('.page'); if (page) page.classList.add('swiping');
-            showPeek(spec.kind === 'back' ? null : spec.target, dx < 0 ? 'right' : 'left', spec.kind === 'back' ? { label: '返回', icon: '#i-back' } : null);
-            if (navigator.vibrate) { try { navigator.vibrate(4); } catch {} }
-          }
-        }
+        const spec = swipeTarget(dx);
+        drag.action = spec;
+        drag.target = spec.target;
+        const page = content.querySelector('.page'); if (page) page.classList.add('swiping');
+        showPeek(spec.kind === 'back' ? null : spec.target, dx < 0 ? 'right' : 'left', spec.kind === 'back' ? { label: '返回', icon: '#i-back' } : null);
+        if (navigator.vibrate) { try { navigator.vibrate(4); } catch {} }
       }
       if (e.cancelable) e.preventDefault();
       drag.dx = dx; drag.vx = dx / dt;
-      if (drag.kind === 'drawer-open') {
-        setDrawerVisual(dx / drawerWidth());
-      } else if (drag.kind === 'drawer-close') {
-        const w = drawerWidth();
-        const p = clamp(1 + dx / w, 0, 1);
-        drawer.style.transition = 'none'; dscrim.style.transition = 'none';
-        drawer.style.transform = 'translate3d(' + (dx < 0 ? Math.max(dx, -w) : 0).toFixed(2) + 'px,0,0)';
-        dscrim.style.opacity = String(p);
-      } else if (drag.kind === 'tab') {
-        const page = content.querySelector('.page');
-        if (page && !reduced()) {
-          const cap = drag.action && drag.action.kind === 'back' ? 84 : 64;
-          const shift = clamp(dx * 0.2, -cap, cap);
-          page.style.transform = 'translate3d(' + shift.toFixed(1) + 'px,0,0)';
-        }
+      const page = content.querySelector('.page');
+      if (page && !reduced()) {
+        const cap = drag.action && drag.action.kind === 'back' ? 84 : 64;
+        const shift = clamp(dx * 0.2, -cap, cap);
+        page.style.transform = 'translate3d(' + shift.toFixed(1) + 'px,0,0)';
       }
     }, { passive: false });
     // Android Chromium 在横向跟手拖动时若 touchmove 默认行为未取消，会把 pointer 序列升级为 pointercancel；
     // 仅在已经识别为横向手势的拖动中阻止默认滚动，纵向滚动与普通点按不受影响。
     document.addEventListener('touchmove', (e) => {
-      if (drag && drag.active && (drag.kind === 'drawer-open' || drag.kind === 'drawer-close' || drag.kind === 'tab')) {
+      if (drag && drag.active) {
         if (e.cancelable) e.preventDefault();
       }
     }, { passive: false, capture: true });
@@ -10139,33 +9906,18 @@
       const cancelled = e.type === 'pointercancel' || e.type === 'blur';
       document.body.classList.remove('gesture-drag');
       const page = content.querySelector('.page');
-      if (d.kind === 'drawer-open') {
-        if (!d.active) return;
-        const w = drawerWidth();
-        const open = !cancelled && (d.dx > Math.min(84, w * 0.24) || (d.dx > Math.min(56, w * 0.16) && d.vx > 0.45));
-        drawer.classList.remove('dragging'); dscrim.classList.remove('dragging');
-        if (open) finishDrawerOpen(); else finishDrawerClose(true);
-        suppressClickUntil = Date.now() + 260;
-      } else if (d.kind === 'drawer-close') {
-        if (!d.active) return;
-        const w = drawerWidth();
-        const close = !cancelled && (d.dx < -Math.min(68, w * 0.22) || (d.dx < -Math.min(48, w * 0.14) && d.vx < -0.45));
-        if (close) { finishDrawerClose(true); suppressClickUntil = Date.now() + 260; }
-        else { snapDrawerOpen(); suppressClickUntil = Date.now() + 120; }
-      } else if (d.kind === 'tab') {
-        dragPeek.classList.remove('show');
-        if (!d.active || cancelled) { settleTabBack(page); return; }
-        suppressClickUntil = Date.now() + 260;
-        const threshold = Math.min(84, window.innerWidth * 0.2);
-        const towardNext = d.dx < 0;
-        const go = !!(d.target || (d.action && d.action.kind === 'back')) && (Math.abs(d.dx) > threshold || (towardNext ? d.vx < -0.45 : d.vx > 0.45));
-        if (page) { page.style.transition = 'none'; page.style.transform = ''; page.classList.remove('swiping'); }
-        if (go) {
-          suppressClickUntil = Date.now() + 340;
-          if (d.action && d.action.kind === 'back') { proGoBackFromGesture(); }
-          else if (d.target) enterTab(d.target, { navDir: towardNext ? 'next' : 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
-        } else settleTabBack(page);
-      }
+      dragPeek.classList.remove('show');
+      if (!d.active || cancelled) { settleTabBack(page); return; }
+      suppressClickUntil = Date.now() + 260;
+      const threshold = Math.min(84, window.innerWidth * 0.2);
+      const towardNext = d.dx < 0;
+      const go = !!(d.target || (d.action && d.action.kind === 'back')) && (Math.abs(d.dx) > threshold || (towardNext ? d.vx < -0.45 : d.vx > 0.45));
+      if (page) { page.style.transition = 'none'; page.style.transform = ''; page.classList.remove('swiping'); }
+      if (go) {
+        suppressClickUntil = Date.now() + 340;
+        if (d.action && d.action.kind === 'back') { proGoBackFromGesture(); }
+        else if (d.target) enterTab(d.target, { navDir: towardNext ? 'next' : 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
+      } else settleTabBack(page);
     };
     document.addEventListener('pointerup', finish);
     document.addEventListener('pointercancel', finish);
@@ -10183,7 +9935,6 @@
     document.addEventListener('keydown', (e) => {
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
       if (blockedOverlay() || (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable=true]'))) return;
-      if (e.key.toLowerCase() === 'm') { e.preventDefault(); if (store.drawerOpen) closeDrawer(); else openDrawer(document.activeElement); return; }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
         if (!pageIsPrimary(store.tab)) {
@@ -10202,7 +9953,7 @@
   /* ==================== 6.0 PWA 外壳缓存：静态资源瞬时复用，API 永远走网络 ==================== */
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => {
-      const reg = () => navigator.serviceWorker.register('sw.js?v=6.3.0', { scope: './' }).catch(() => {});
+      const reg = () => navigator.serviceWorker.register('sw.js?v=6.4.0', { scope: './' }).catch(() => {});
       if (typeof requestIdleCallback === 'function') requestIdleCallback(reg, { timeout: 1800 }); else setTimeout(reg, 800);
     }, { once: true });
   }

@@ -27,7 +27,7 @@
         "sprite": true,
         "svgNav": 5,
         "nav": 5,
-        "topIcons": 3
+        "topIcons": 2
       }
     },
     "search_input_16px": {
@@ -56,13 +56,17 @@
       "ok": true,
       "detail": "rgb(18, 19, 20)"
     },
-    "theme_icon_switches_sun": {
+    "shell_without_drawer_clean": {
       "ok": true,
-      "detail": "#i-sun"
+      "detail": {
+        "topActions": 2,
+        "menu": false,
+        "drawer": false
+      }
     },
     "updates_page": {
       "ok": true,
-      "detail": "跳到正文\n知微\n更新与版本\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v6.3."
+      "detail": "跳到正文\n知微\n更新与版本\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v6.4."
     },
     "updates_hero_is_quiet_graphite": {
       "ok": true,
@@ -147,7 +151,7 @@
       "ok": true,
       "detail": {
         "overflow": 0,
-        "title": 27.72,
+        "title": 26.84,
         "cards": 5
       }
     },
@@ -187,18 +191,24 @@
         "overflow": 0
       }
     },
-    "drawer_opens_with_all_pages": {
+    "settings_tool_hub_replaces_drawer": {
       "ok": true,
       "detail": {
-        "open": true,
-        "links": 18,
-        "inside": true,
-        "expanded": "true"
+        "tiles": 8,
+        "labels": [
+          "更新与版本",
+          "运行状态与消息送达",
+          "实时日志",
+          "全部插件配置",
+          "审计记录",
+          "配置备份",
+          "迁移与核验",
+          "安装本地插件包"
+        ],
+        "over": 0,
+        "drawer": false,
+        "menu": false
       }
-    },
-    "drawer_escape_closes": {
-      "ok": true,
-      "detail": true
     },
     "config_page": {
       "ok": true,
@@ -212,10 +222,10 @@
     "settings_page": {
       "ok": true,
       "detail": {
-        "text": "跳到正文\n知微\n系统设置\n系统设置\n日常\n账号\n范围\n维护\n名称与指令\n实例名称\n指令前缀\n1 / 8\n!\n主前缀\n添加\n顺手添加\n+ /\n+ ！\n+ ？\n+ #\n聊天里以这些符号开头触发机器人指令；第一个是主前缀，用于帮助和指令示例。点 × 删除，点「设为主」调整主前缀；最多 8 个，每个最多 8 个字符。\n外观与阅读\n主题、配色与阅读习惯\n白纸 · 石墨 · 柔和 · 明暗跟随系统 · 字号标准 · 行距 标准\n自定义\n自动更新\n在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。\n高级设置 · 更新源、时间与控制台\n首页\n首页\n功能\n记忆\n任务\n设置",
+        "text": "跳到正文\n知微\n系统设置\n系统设置\n日常\n账号\n范围\n维护\n指令前缀\n1 / 8\n!\n主前缀\n添加\n顺手添加\n+ /\n+ ！\n+ ？\n+ #\n聊天里以这些符号开头触发机器人指令；第一个是主前缀，用于帮助和指令示例。点 × 删除，点「设为主」调整主前缀；最多 8 个，每个最多 8 个字符。\n外观与阅读\n主题、配色与阅读习惯\n白纸 · 石墨 · 柔和 · 明暗跟随系统 · 字号标准 · 行距 标准\n自定义\n自动更新\n在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。\n高级设置 · 更新源、时间与控制台\n首页\n功能\n记忆\n任务\n设置\n首页",
         "overflow": 0,
         "tabs": 4,
-        "inputs": 12,
+        "inputs": 11,
         "save": 1
       }
     },
@@ -229,7 +239,7 @@
     },
     "settings_tab_system": {
       "ok": true,
-      "detail": "宿主与路径\n版本 v6.3.0 · PID 21620\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-con"
+      "detail": "工具与记录\n8 个入口\n更新与版本\n检查页面、核心与功能更新\n运行状态与消息送达\n连接、故障、回执与诊断\n实时日志\n消息事件与系统运行日志\n全部插件配置\n集中调"
     },
     "logs_page": {
       "ok": true,
@@ -270,7 +280,7 @@
     },
     "offline_shows_error": {
       "ok": true,
-      "detail": "连接失败：无法访问宿主（离线时保留上次内容）"
+      "detail": "网络已断开 · 显示上次内容"
     },
     "online_recovers": {
       "ok": true,

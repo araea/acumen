@@ -1,0 +1,534 @@
+{
+  "ok": true,
+  "count": 38,
+  "failed": [],
+  "results": {
+    "prefix.editor_rendered": {
+      "ok": true,
+      "detail": {
+        "chips": 1,
+        "glyphs": [
+          "!"
+        ],
+        "primary": true,
+        "hasRole": true,
+        "count": "1 / 8",
+        "addBtn": {
+          "w": 58,
+          "h": 46
+        },
+        "input": {
+          "w": 260,
+          "h": 46
+        },
+        "remove": {
+          "w": 44,
+          "h": 44
+        },
+        "quick": [
+          "+ /",
+          "+ ！",
+          "+ ？",
+          "+ #"
+        ],
+        "oldInput": false,
+        "overflow": 0
+      }
+    },
+    "prefix.add_and_remove_targets_44": {
+      "ok": true,
+      "detail": {
+        "chips": 1,
+        "glyphs": [
+          "!"
+        ],
+        "primary": true,
+        "hasRole": true,
+        "count": "1 / 8",
+        "addBtn": {
+          "w": 58,
+          "h": 46
+        },
+        "input": {
+          "w": 260,
+          "h": 46
+        },
+        "remove": {
+          "w": 44,
+          "h": 44
+        },
+        "quick": [
+          "+ /",
+          "+ ！",
+          "+ ？",
+          "+ #"
+        ],
+        "oldInput": false,
+        "overflow": 0
+      }
+    },
+    "prefix.quick_suggestions_ready": {
+      "ok": true,
+      "detail": [
+        "+ /",
+        "+ ！",
+        "+ ？",
+        "+ #"
+      ]
+    },
+    "prefix.add_button_adds_and_marks_dirty": {
+      "ok": true,
+      "detail": {
+        "chips": 2,
+        "glyphs": [
+          "!",
+          "/"
+        ],
+        "dirty": true,
+        "saveDisabled": false,
+        "count": "2 / 8",
+        "inputVal": ""
+      }
+    },
+    "prefix.duplicate_inline_error": {
+      "ok": true,
+      "detail": {
+        "chips": 2,
+        "err": "前缀「!」已经在列表里",
+        "invalid": "true"
+      }
+    },
+    "prefix.enter_adds_fullwidth": {
+      "ok": true,
+      "detail": {
+        "chips": 3,
+        "glyphs": [
+          "!",
+          "/",
+          "！"
+        ],
+        "errHidden": true
+      }
+    },
+    "prefix.make_primary_reorders": {
+      "ok": true,
+      "detail": {
+        "glyphs": [
+          "/",
+          "!",
+          "！"
+        ],
+        "firstPrimary": true,
+        "firstGlyph": "/",
+        "primaryRole": true
+      }
+    },
+    "prefix.remove_deletes": {
+      "ok": true,
+      "detail": {
+        "chips": 2,
+        "glyphs": [
+          "/",
+          "!"
+        ],
+        "count": "2 / 8"
+      }
+    },
+    "prefix.save_persists_list": {
+      "ok": true,
+      "detail": {
+        "prefixes": [
+          "/",
+          "!"
+        ],
+        "toast": "设置已保存"
+      }
+    },
+    "prefix.last_one_guarded": {
+      "ok": true,
+      "detail": {
+        "chips": 1,
+        "err": "至少保留一个指令前缀，先添加新前缀再删除。"
+      }
+    },
+    "prefix.undo_restores_saved": {
+      "ok": true,
+      "detail": {
+        "chips": 2,
+        "glyphs": [
+          "/",
+          "!"
+        ]
+      }
+    },
+    "gles.manifest_panel_manages_config": {
+      "ok": true,
+      "detail": {
+        "manages": true,
+        "schemaKeys": [
+          "enabled",
+          "site_url",
+          "access_token",
+          "subscriptions",
+          "reminders_enabled",
+          "shift_report_enabled",
+          "period_report_enabled",
+          "period_times",
+          "report_gap_minutes",
+          "pdf_attachments",
+          "pdf_keep_days",
+          "print_pack",
+          "print_pack_push",
+          "print_copies",
+          "print_single_page_two",
+          "print_pack_delay",
+          "phone_notifications",
+          "push_format",
+          "report_format",
+          "summary_image",
+          "summary_theme",
+          "summary_scale",
+          "command_scope",
+          "poll_seconds"
+        ],
+        "panelId": "gles_console"
+      }
+    },
+    "gles.config_card_panel_only": {
+      "ok": true,
+      "detail": {
+        "text": "GGLES 仓库v2.3.0系统与工具面板内配置gles打开GLES 推送台详情与面板",
+        "hasPanelChip": true,
+        "hasOldCount": false,
+        "primaryAction": "open-panel",
+        "primaryPanel": "gles_console"
+      }
+    },
+    "gles.sheet_no_duplicate_config": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "title": "GLES 仓库",
+        "hub": true,
+        "hubText": "配置与运行都在「GLES 推送台」站点连接、订阅组与接收人、报告时间、纸单与打印包都集中在专用面板里维护；这里不再重复显示同一份配置表单，避免两处设置不一致。打开GLES 推送台",
+        "cfgToolbar": 0,
+        "cfgFields": 0,
+        "secConfigFields": 0,
+        "tokenConfigFields": 0,
+        "navTexts": [
+          "设置面板",
+          "指令 4",
+          "面板 1",
+          "说明"
+        ],
+        "openButtons": 3,
+        "savebarHidden": true,
+        "overflow": 0
+      }
+    },
+    "gles.panel_sheet_is_sole_config_surface": {
+      "ok": true,
+      "detail": {
+        "hasFrame": true,
+        "src": "/api/plugins/gles/panel/gles_console/page?t=53871eee3ef25a87d73a652e84096a8f",
+        "h": 720,
+        "w": 1026,
+        "zhBtn": 0,
+        "title": "GLES 推送台",
+        "desc": 0,
+        "overflow": 0
+      }
+    },
+    "gles.tabs_ready_no_overlap": {
+      "ok": true,
+      "detail": {
+        "tabs": [
+          "总览",
+          "订阅与接收人 3",
+          "站点与推送",
+          "认领与查找",
+          "预览与试发"
+        ],
+        "selected": "overview",
+        "sticky": "sticky",
+        "jumpRows": 0,
+        "noOverlap": true,
+        "tokenInDom": true,
+        "overflow": 0
+      }
+    },
+    "gles.scroll_header_fixed_no_overlap": {
+      "ok": true,
+      "detail": {
+        "barTop": 0,
+        "topBottom": 55,
+        "tabsTop": 55,
+        "tabsBottom": 118,
+        "hit": "subs",
+        "stuck": true
+      }
+    },
+    "gles.subs_human_readable_cards": {
+      "ok": true,
+      "detail": {
+        "visible": true,
+        "groups": 3,
+        "summaries": [
+          [
+            "发给 王宇波 王师傅",
+            "1/1 个接收人",
+            "夜班 19–07",
+            "新单 · 交班 · 周期 · 打印包",
+            "跟随全局"
+          ],
+          [
+            "1/1 个接收人",
+            "已停用",
+            "全天",
+            "新单 · 交班 · 周期 · 打印包",
+            "跟随全局"
+          ],
+          [
+            "发给 陈晓红师傅",
+            "1/1 个接收人",
+            "白班 07–19",
+            "新单 · 交班 · 周期",
+            "跟随全局",
+            "筛选：美辰 · 雾灯 · 排序单"
+          ]
+        ],
+        "recipientTexts": [
+          [
+            "微信私聊王宇波 王师傅wechat:private:wxid_ud8fwsjl4kf322启用跟随本组收打印包不收包编辑"
+          ],
+          [
+            "微信群排序单通知wechat:group:51821155070@chatroom启用跟随本组收打印包不收包编辑"
+          ],
+          [
+            "微信私聊陈晓红师傅wechat:private:wxid_js4fhacr8i8i22启用跟随本组收打印包不收包编辑"
+          ]
+        ],
+        "badges": [
+          [
+            "微信私聊"
+          ],
+          [
+            "微信群"
+          ],
+          [
+            "微信私聊"
+          ]
+        ],
+        "recNames": [
+          [
+            "王宇波 王师傅"
+          ],
+          [
+            "排序单通知"
+          ],
+          [
+            "陈晓红师傅"
+          ]
+        ],
+        "filterOpen": [
+          false,
+          false,
+          true
+        ],
+        "summaryText": "筛选：美辰 · 雾灯 · 排序单",
+        "addBtn": true,
+        "overflow": 0
+      }
+    },
+    "gles.picker_opens_scoped": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "title": "添加接收人",
+        "sub": "添加到「王宇波 王师傅」 · 选中后会立即出现在卡片里，保存配置后生效",
+        "tabs": 4,
+        "fits": true,
+        "mode": "recent",
+        "overflow": 0
+      }
+    },
+    "gles.picker_manual_form": {
+      "ok": true,
+      "detail": {
+        "manualVisible": true,
+        "target": true,
+        "add": true,
+        "hint": "在「手动填写」上方输入显式目标：wechat:group:群ID、wechat:private:wxid_… 或 red"
+      }
+    },
+    "gles.picker_manual_validates": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "err": "目标格式不对：请写成 平台:group:ID 或 平台:private:ID，例如 wechat:group:123@chatroom",
+        "cards": 1
+      }
+    },
+    "gles.picker_adds_human_card": {
+      "ok": true,
+      "detail": {
+        "closed": true,
+        "cards": 2,
+        "newCard": {
+          "name": "测试新群",
+          "badge": "微信群",
+          "target": "wechat:group:123456@chatroom"
+        },
+        "dirty": true,
+        "subsDot": true,
+        "toast": "已添加到「王宇波 王师傅 等 2 人」，保存后生效"
+      }
+    },
+    "gles.filter_chip_updates_summary": {
+      "ok": true,
+      "detail": {
+        "pressed": "false",
+        "on": false,
+        "summary": "筛选：雾灯 · 排序单",
+        "summaryChips": [
+          "发给 陈晓红师傅",
+          "1/1 个接收人",
+          "白班 07–19",
+          "新单 · 交班 · 周期",
+          "跟随全局",
+          "筛选：雾灯 · 排序单"
+        ]
+      }
+    },
+    "gles.filter_custom_add_no_prompt": {
+      "ok": true,
+      "detail": {
+        "chip": true,
+        "on": true,
+        "foldOpen": true,
+        "foldSum": "筛选：测试供应商 · 雾灯 · 排序单"
+      }
+    },
+    "gles.add_group_opens_picker": {
+      "ok": true,
+      "detail": {
+        "groups": 4,
+        "pickerOpen": true,
+        "emptyText": true
+      }
+    },
+    "gles.remove_group_undo_affordance": {
+      "ok": true,
+      "detail": {
+        "groups": 3,
+        "toastAct": true,
+        "toastText": "撤销"
+      }
+    },
+    "gles.remove_group_undo_restores": {
+      "ok": true,
+      "detail": {
+        "groups": 4,
+        "restored": true
+      }
+    },
+    "gles.settings_token_auth_field": {
+      "ok": true,
+      "detail": {
+        "visible": true,
+        "tokenFields": 1,
+        "tokenText": true,
+        "tokenHint": true,
+        "tokenAutocomplete": "new-password",
+        "siteH": 46,
+        "segCount": 4,
+        "switchCount": 10,
+        "overflow": 0
+      }
+    },
+    "gles.period_time_add_list": {
+      "ok": true,
+      "detail": {
+        "chips": [
+          "07:06",
+          "11:30"
+        ],
+        "hidden": "07:06, 11:30"
+      }
+    },
+    "gles.period_time_range_guard": {
+      "ok": true,
+      "detail": {
+        "count": 2,
+        "toast": "周期报告只支持 07:00–12:00 的已结束周期时刻"
+      }
+    },
+    "gles.period_time_remove": {
+      "ok": true,
+      "detail": 1
+    },
+    "gles.settings_segment_marks_dirty": {
+      "ok": true,
+      "detail": {
+        "hidden": "both",
+        "active": "both",
+        "dirty": true,
+        "settingsDot": true
+      }
+    },
+    "gles.preview_targets_from_subs": {
+      "ok": true,
+      "detail": {
+        "visible": true,
+        "targetChips": 4,
+        "labels": [
+          "王宇波 王师傅",
+          "测试新群",
+          "排序单通知",
+          "陈晓红师傅"
+        ]
+      }
+    },
+    "gles.preview_generates": {
+      "ok": true,
+      "detail": "站点还没有返回卡片投影，只能看文字版本班统计：今日新单 2 份"
+    },
+    "gles.discard_restores_saved": {
+      "ok": true,
+      "detail": {
+        "groups": 3,
+        "recs": [
+          1,
+          1,
+          1
+        ],
+        "summary": "筛选：美辰 · 雾灯 · 排序单",
+        "push": "image",
+        "dirty": false
+      }
+    },
+    "gles.desktop_layout": {
+      "ok": true,
+      "detail": {
+        "w": 1052,
+        "cards": 3,
+        "overflow": 0,
+        "topWidth": 1280
+      }
+    },
+    "gles.dark_theme_ok": {
+      "ok": true,
+      "detail": {
+        "bodyBg": "rgb(18, 19, 20)",
+        "text": "rgb(228, 226, 221)",
+        "overflow": 0,
+        "cards": 3,
+        "summary": "发给 王宇波 王师傅"
+      }
+    },
+    "runtime_zero_js_errors": {
+      "ok": true,
+      "detail": 0
+    }
+  }
+}

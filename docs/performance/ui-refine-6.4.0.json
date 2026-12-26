@@ -1,0 +1,109 @@
+{
+  "generated_at": "2026-12-27T01:55:00+08:00",
+  "baseline": "6.3.0 production (old drawer + JS spring dock)",
+  "candidate": "6.4.0 refine (no drawer + compositor dock + single-count filter)",
+  "asset_sizes": {
+    "console.css": {
+      "old_raw": 372901,
+      "new_raw": 368200,
+      "old_gzip": 60773,
+      "new_gzip": 59845,
+      "raw_change_pct": -1.26,
+      "gzip_change_pct": -1.53
+    },
+    "app.js": {
+      "old_raw": 545181,
+      "new_raw": 534648,
+      "old_gzip": 153974,
+      "new_gzip": 151706,
+      "raw_change_pct": -1.93,
+      "gzip_change_pct": -1.47
+    },
+    "workspace.js": {
+      "old_raw": 20619,
+      "new_raw": 20524,
+      "old_gzip": 7840,
+      "new_gzip": 7813,
+      "raw_change_pct": -0.46,
+      "gzip_change_pct": -0.34
+    }
+  },
+  "dock_scroll_mini": {
+    "old": {
+      "maxOverflowPx": 19.4,
+      "overflowSamples": 11,
+      "totalSamples": 25,
+      "mini": true
+    },
+    "new": {
+      "maxOverflowPx": 0,
+      "overflowSamples": 0,
+      "totalSamples": 25,
+      "mini": true
+    },
+    "note": "pill overflow beyond active item across 25 samples during scroll collapse; 19.4px → 0px"
+  },
+  "dock_far_jump": {
+    "old": {
+      "overshootPx": 0,
+      "backwardFrames": 0,
+      "settleMs": 553,
+      "final": {
+        "pl": 310.4,
+        "pr": 364.4
+      }
+    },
+    "new": {
+      "overshootPx": 0,
+      "backwardFrames": 0,
+      "settleMs": 330,
+      "final": {
+        "pl": 310.4,
+        "pr": 364.4
+      }
+    },
+    "note": "home→settings settle time 553ms → 330ms, zero overshoot, pure transform transition"
+  },
+  "dock_drag": {
+    "old": {
+      "frameUpdateMs": 1.118,
+      "totalMs": 67.1,
+      "movedFrames": 60
+    },
+    "new": {
+      "frameUpdateMs": 0.968,
+      "totalMs": 58.1,
+      "movedFrames": 60
+    },
+    "note": "60 synthetic pointermove updates; 1.118 → 0.968 ms/event (headless CDP); layout metrics cached once per gesture"
+  },
+  "filter_ui": {
+    "old": {
+      "filterCountEls": 12,
+      "groupCountEls": 6,
+      "tabCountEls": 1,
+      "chipNumericTexts": 12,
+      "badgeText": "28 项",
+      "domNodes": 881,
+      "drawerNodes": 3
+    },
+    "new": {
+      "filterCountEls": 0,
+      "groupCountEls": 0,
+      "tabCountEls": 0,
+      "chipNumericTexts": 0,
+      "badgeText": "28 项",
+      "domNodes": 763,
+      "drawerNodes": 0
+    },
+    "note": "numeric filter/group/tab count elements 19 → 0; chip numeric texts 12 → 0; single result count badge; DOM nodes 881 → 763"
+  },
+  "verification": {
+    "ui_refine": "docs/ui-refine-6.4.0.json (28/28)",
+    "contrast": "docs/contrast-6.4.0.json (46 states / 0 violations)",
+    "ui_v6": "19/19",
+    "ui_audit": "42/42",
+    "ui_console_e2e": "10/10",
+    "ui_perf": "docs/performance/ui-refine-6.4.0.json"
+  }
+}

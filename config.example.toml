@@ -2,7 +2,6 @@
 # 推荐用 Web 控制台「配置中心/设置」或 acumen2 config 修改；密钥可用 ******** 占位保留原值。
 # 本文件只演示常用字段，插件完整键与默认值见各插件 manifest.json 的 config 声明。
 
-instance_name = "知微"
 command_prefix = ["!"]
 
 [global_filter]

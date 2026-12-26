@@ -1,0 +1,247 @@
+{
+  "ok": true,
+  "passed": 20,
+  "total": 20,
+  "viewport": {
+    "width": 390,
+    "height": 844,
+    "deviceScaleFactor": 2,
+    "mobile": true,
+    "touch": true
+  },
+  "layout": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "bodyBg": "rgb(243, 241, 236)",
+    "saveBg": "rgb(75, 82, 91)",
+    "saveBtn": {
+      "w": 58,
+      "h": 44,
+      "top": 793,
+      "bottom": 837
+    },
+    "refreshBtn": {
+      "w": 44,
+      "h": 44,
+      "top": 11,
+      "bottom": 55
+    },
+    "top": {
+      "w": 370,
+      "h": 45,
+      "top": 10,
+      "bottom": 55
+    },
+    "tabs": {
+      "w": 370,
+      "h": 63,
+      "top": 55,
+      "bottom": 118
+    },
+    "viewportFit": true,
+    "health": "采集在线",
+    "tabsCount": 5,
+    "hasTokenField": true
+  },
+  "checks": [
+    {
+      "name": "touch.page_ready",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "touch.graphite_light_tokens",
+      "ok": true,
+      "detail": {
+        "bodyBg": "rgb(243, 241, 236)",
+        "saveBg": "rgb(75, 82, 91)"
+      }
+    },
+    {
+      "name": "touch.no_horizontal_overflow_390",
+      "ok": true,
+      "detail": {
+        "innerWidth": 390,
+        "scrollWidth": 390
+      }
+    },
+    {
+      "name": "touch.tabs_and_top_do_not_overlap",
+      "ok": true,
+      "detail": {
+        "top": {
+          "w": 370,
+          "h": 45,
+          "top": 10,
+          "bottom": 55
+        },
+        "tabs": {
+          "w": 370,
+          "h": 63,
+          "top": 55,
+          "bottom": 118
+        },
+        "count": 5
+      }
+    },
+    {
+      "name": "touch.top_targets_at_least_44px",
+      "ok": true,
+      "detail": {
+        "saveBtn": {
+          "w": 58,
+          "h": 44,
+          "top": 793,
+          "bottom": 837
+        },
+        "refreshBtn": {
+          "w": 44,
+          "h": 44,
+          "top": 11,
+          "bottom": 55
+        }
+      }
+    },
+    {
+      "name": "touch.safe_area_meta",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "touch.token_field_present",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "touch.sticky_header_integrated",
+      "ok": true,
+      "detail": {
+        "barTop": 0,
+        "topBottom": 55,
+        "tabsTop": 55,
+        "tabsBottom": 118,
+        "hit": "subs",
+        "stuck": true
+      }
+    },
+    {
+      "name": "touch.settings_visible_and_auth",
+      "ok": true,
+      "detail": {
+        "visible": true,
+        "siteInput": {
+          "w": 342,
+          "h": 46
+        },
+        "tokenInput": {
+          "w": 342,
+          "h": 46
+        },
+        "switchCard": {
+          "w": 342,
+          "h": 58
+        },
+        "segBtn": {
+          "w": 161,
+          "h": 44
+        },
+        "tokenField": true,
+        "tokenHint": true,
+        "overflow": 0
+      }
+    },
+    {
+      "name": "touch.switch_target_44",
+      "ok": true,
+      "detail": {
+        "w": 342,
+        "h": 58
+      }
+    },
+    {
+      "name": "touch.subs_cards_rendered",
+      "ok": true,
+      "detail": {
+        "visible": true,
+        "groups": 3,
+        "summaries": 16,
+        "recipients": 3,
+        "chips": 45,
+        "pickerBtn": true,
+        "overflow": 0
+      }
+    },
+    {
+      "name": "touch.filter_chip_target_44",
+      "ok": true,
+      "detail": {
+        "val": "美辰",
+        "field": "suppliers",
+        "on": false,
+        "x": 58.5078125,
+        "y": 421.53125,
+        "h": 44
+      }
+    },
+    {
+      "name": "touch.chip_toggle_flips",
+      "ok": true,
+      "detail": {
+        "before": false,
+        "after": true
+      }
+    },
+    {
+      "name": "touch.chip_toggle_restores",
+      "ok": true,
+      "detail": {
+        "restored": false,
+        "expected": false
+      }
+    },
+    {
+      "name": "touch.toggle_flips",
+      "ok": true,
+      "detail": {
+        "before": true,
+        "after": false
+      }
+    },
+    {
+      "name": "touch.toggle_restores",
+      "ok": true,
+      "detail": {
+        "restored": true,
+        "expected": true
+      }
+    },
+    {
+      "name": "touch.recipient_picker_opens",
+      "ok": true,
+      "detail": {
+        "open": true,
+        "tabs": 4,
+        "fits": true,
+        "backdrop": true
+      }
+    },
+    {
+      "name": "touch.recipient_picker_closes",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "touch.health_button_tapped",
+      "ok": true,
+      "detail": "采集在线"
+    },
+    {
+      "name": "touch.graphite_dark_tokens",
+      "ok": true,
+      "detail": {
+        "bodyBg": "rgb(18, 19, 20)",
+        "saveBg": "rgb(195, 200, 209)"
+      }
+    }
+  ]
+}

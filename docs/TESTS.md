@@ -1,4 +1,13 @@
-# 测试与验收（6.3.0）
+# 测试与验收（6.4.0）
+
+## 6.4.0（GLES 2.3.0 令牌鉴权恢复与控制台克制精修）
+
+- Rust：`cargo test --locked --offline --workspace` 全过（gles 63 passed / 5 ignored；host 21 passed / 6 ignored）；`cargo test -p acumen-gles` 覆盖令牌校验、缺失/错误/恢复与面板配置归一。
+- `tests/gles.py` **148/148**：新增真实站点同口径 Bearer 强制、缺失令牌/错误令牌/清空与恢复、留空保留宿主 secret、overview 不回显明文、日志与健康检查明确报错、所有收件箱/统计/状态/报告/PDF/架位速查请求鉴权；保留原打印包/PDF/清理/大包/并发回归。`tests/features.py` 62/62、`tests/plugins.py` 306/306。
+- 控制台：`tests/console_pro.py` **86/86**、`tests/console.py`（`ui_audit` 42/42、`ui_stability` 13/13、交互 11/11、回执 20/20、图库 7/7、OAI 6/6、生命周期 10/10 等 111 项全过）、`tests/redesign.py`（Chromium **60/60** + host 项）、`tests/config_truth.py` 17/17、`tests/host_apis.py` 24/24、`tests/update_assets.py`、`tests/cli.py`。
+- 真实 Chromium：`scripts/ui_refine_e2e.mjs` **28/28**（无侧栏/工具入口/单点筛选/Dock 胶囊/手势/零异常）；`scripts/ui_v6_e2e.mjs` **19/19**；`scripts/ui_settings_gles_e2e.mjs` **38/38**（含只读令牌字段与认证提示）；`scripts/ui_gles_touch.mjs` **20/20**；`scripts/ui_contrast_v6.mjs` **46 状态 0 违规**；生产只读 `scripts/ui_prod_check.mjs` **30/30**。
+- 性能：`docs/performance/console-6.4.0.json`（暖启动 189ms、暖传输 74KB、切页 96ms、命令面板筛选 2.8ms、Dock 拖动帧更新 1.225ms、0 JS 异常）。
+- 证据：`docs/design-6.4.0.md`、`docs/gles-results.json`、`docs/refine-6.4.0.json`、`docs/v6-6.4.0.json`、`docs/contrast-6.4.0.json`、`docs/ui-settings-gles-6.4.0.json`、`docs/gles-touch-6.4.0.json`、`docs/prod-ui-results-6.4.0.json`、`docs/release-6.4.0.json`、`docs/production-6.4.0.json`、`docs/screenshots/v640/`。
 
 ## 6.3.0（指令前缀列表、GLES 无令牌/单一配置面/推送台重做）
 

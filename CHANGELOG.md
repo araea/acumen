@@ -1,3 +1,13 @@
+## 6.4.0
+
+**GLES 2.3.0 令牌鉴权恢复与补推、控制台「克制」无侧栏精修（宿主/控制台 6.4.0；SDK 6.0.0；gles 2.3.0，其余 27 包复用已验证签名包）。**
+
+- **故障根因**：6.3.0 误判远天站点「无需令牌」并删除 `access_token`/Bearer 请求头；真实站点 `/api/inbox`、`/api/pdf`、`/api/sort-guide` 均要求机器人 Bearer，生产升级后每轮 `tick` 在 `read_inbox` 401，且错误被包成 `Ok({"ok":false})` 导致宿主日志仍记 `job done`，GLES 静默失效：01:20–01:35 的 7 张新单、原版 PDF、待合并打印包全部没有推送给王师傅。
+- **GLES 2.3.0 修复**：恢复 `Config.access_token`（secret，只写不读）与推送台「只读令牌」字段（留空不改，`overview` 只给 `token_set`）；所有收件箱/状态/统计/工作台/架位速查/纸单请求统一 `Authorization: Bearer`；HTTP 错误附状态码与站点 `error` 详情，401/403 明确中文提示；面板健康检查未设置令牌直接报「未设置令牌」；轮询级失败相同原因 5 分钟内只写一条 warn、恢复写一条 info；配置校验拒绝空白/换行/非 ASCII 令牌；mock 与真实站点同口径强制鉴权，新增缺失/错误/清空/恢复令牌、留空保留、PDF/速查鉴权与日志可见性回归。
+- **控制台 6.4 精修**：移除侧栏抽屉/遮罩/顶栏菜单键与 Alt+M，首页右滑环绕到设置页；底部 Dock 向下滚动整条 `scale(.9)` 合成器缩放、点击远跳按距离 200–320ms 单调位移无过冲、横滑缓存布局指标；设置新增 8 个「工具与记录」入口并移除 `instance_name` 表单（后端保留）；功能页筛选只保留顶部一个 `N 项` 徽标，用途/快速胶囊换行，排序与清除收进筛选底部；`.recent-chip` 恢复 44px；Service Worker 版本 `acumen-console-6.4.0`。
+- **验收**：`cargo test --locked --offline --workspace` 全过（gles 63 passed/5 ignored、host 21/6 ignored）；`tests/gles.py` **148/148**、`tests/features.py` 62/62、`tests/plugins.py` 306/306、`tests/console.py` 111 项、`tests/console_pro.py` **86/86**、`tests/redesign.py`（Chromium 60/60）、`tests/config_truth.py` 17/17、`tests/host_apis.py` 24/24；真实 Chromium：`ui_refine_e2e` **28/28**、`ui_v6_e2e` **19/19**、`ui_settings_gles_e2e` **38/38**、`ui_gles_touch` **20/20**、`ui_contrast_v6` **46 状态 0 违规**、生产只读 `ui_prod_check` **30/30**；性能探针 `docs/performance/console-6.4.0.json`。证据 `docs/design-6.4.0.md`、`docs/refine-6.4.0.json`、`docs/contrast-6.4.0.json`、`docs/ui-settings-gles-6.4.0.json`、`docs/gles-touch-6.4.0.json`、`docs/screenshots/v640/`。
+- **发布与生产**：TUF v48→v49（394 targets，43 文件上传、886 基线跳过，timestamp sha256 `9d353293…`）；宿主 26,217,208 B `c3dfc3e4…`，gles 2.3.0 `946fb816…`（4,758,876 B），console bundle `25c0cdfc…`，core gz 11,352,007 B `7a9405e1…`；阿里云 HTTPS 哈希与 immutable/no-cache 响应头核验通过；本机生产 `~/dev/acumen3` 原子升级 PID 8819（gles worker 2.3.0 pid 8880），恢复令牌后立即向王师傅补推 7 张漏单卡片、7 份原版 PDF、21 页打印包（9 条 gles sent 回执），28 包/21 启用、双 Satori online+events_live+connected、worker_errors=[]、doctor/config validate ok、未决回执 0、`update check` 收敛 v49；GitHub Release `v6.4.0`。详见 `docs/RELEASE.md`、`docs/release-6.4.0.json`、`docs/production-6.4.0.json`。
+
 ## 6.3.0
 
 **指令前缀列表管理、GLES 去令牌与单一配置面、订阅/接收人可读卡片与选择器、吸顶重叠修复（宿主/控制台 6.3.0；SDK 6.0.0；gles 2.2.0，其余 27 包复用已验证签名包）。**

@@ -25,7 +25,7 @@ PLUGINS = [
 ]
 EXPECTED_IDS = {"echo", "repeater", "ai_news", "help", "gles", "welcome", "keyword_guard", "anti_recall", "stats"}
 
-SITE = {"digest": "d1", "sequence": "新单：配送单 #1001", "requests": [], "lock": threading.Lock()}
+SITE = {"digest": "d1", "sequence": "新单：配送单 #1001", "requests": [], "lock": threading.Lock(), "token": "feature-site-token"}
 
 def ok(name, cond, detail=""):
     RESULTS.append((name, bool(cond), detail))
@@ -199,6 +199,10 @@ class SiteHandler(BaseHTTPRequestHandler):
         path = parts.path
         with SITE["lock"]:
             SITE["requests"].append((path, self.headers.get("Authorization"), self.headers.get("If-None-Match")))
+        if path.startswith("/api/") and not path.startswith("/api/v1/"):
+            if self.headers.get("Authorization") != "Bearer " + SITE["token"]:
+                self._send(401, {"error": "机器人访问令牌无效"})
+                return
         if path == "/api/v1/items":
             self._send(200, {"items": [{
                 "id": "t1", "title": "测试头条",
@@ -345,7 +349,7 @@ def main():
             "quiet_start": "", "quiet_end": "", "resets_enabled": True, "schedule_enabled": True,
         })
         cfg_plugin("gles", {
-            "enabled": True, "site_url": site_base,
+            "enabled": True, "site_url": site_base, "access_token": SITE["token"],
             "subscriptions": [{"name": "功能测试", "enabled": True, "recipients": [{"target": "wechat:group:g1@chatroom", "name": "测试群", "enabled": True}]}],
             "reminders_enabled": True, "shift_report_enabled": True,
             "period_report_enabled": False, "poll_seconds": 600, "command_scope": "any", "summary_image": False,
@@ -418,12 +422,14 @@ def main():
 
         # 5) GLES 站点与轮询
         code, _h, _ = site_get("/api/inbox")
-        ok("gles.site_no_token_required", code == 200, code)
-        code, hdrs, body = site_get("/api/inbox")
+        ok("gles.site_requires_token", code == 401, code)
+        code, hdrs, body = site_get("/api/inbox", {"Authorization": "Bearer " + SITE["token"]})
         etag = hdrs.get("ETag")
         ok("gles.site_etag_200", code == 200 and bool(etag) and "order-1" in body, (code, etag))
-        code, _, _ = site_get("/api/inbox", {"If-None-Match": etag})
+        code, _, _ = site_get("/api/inbox", {"Authorization": "Bearer " + SITE["token"], "If-None-Match": etag})
         ok("gles.site_etag_304", code == 304, code)
+        with SITE["lock"]:
+            SITE["requests"].clear()
         code, data = cpost("/api/plugins/gles/panel/gles_console/action/poll_now", {"params": {}})
         ok("gles.poll_action", code == 200 and data.get("result", {}).get("ok"), (code, data))
         ports = (mock1_port, mock2_port)
@@ -440,8 +446,8 @@ def main():
         send_event(mock2_port, "g1@chatroom", "!排序状态", user="u1")
         ok("gles.status_command", wait_text(mock2_port, "g1@chatroom", "排序台", 8), outbox_texts(mock2_port, "g1@chatroom"))
         with SITE["lock"]:
-            auth_used = [r for r in SITE["requests"] if r[1]]
-        ok("gles.requests_never_send_authorization", not auth_used, auth_used[:2])
+            gles_reqs = [r for r in SITE["requests"] if r[0] in ("/api/inbox", "/api/summary", "/api/status", "/api/report") or r[0].startswith(("/api/pdf/", "/api/sort-guide/"))]
+        ok("gles.requests_always_authorized", bool(gles_reqs) and all(r[1] == "Bearer " + SITE["token"] for r in gles_reqs), [r for r in gles_reqs if r[1] != "Bearer " + SITE["token"]][:2])
 
         # 6) ai_news 服务可选依赖与 stats !统计
         code, data = cpost("/api/plugins/ai_news/panel/news_console/action/poll_now", {"confirm": '确认立即拉取并推送实时资讯到已启用的推送目标？', "params": {}})

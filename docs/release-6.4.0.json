@@ -1,0 +1,143 @@
+{
+  "version": "6.4.0",
+  "recorded_at": 1798308600,
+  "host": "6.4.0",
+  "console": "6.4.0",
+  "proto": "3.8.0",
+  "sdk": "6.0.0",
+  "plugins_changed": {
+    "gles": "2.3.0"
+  },
+  "plugins_unchanged_other": 27,
+  "summary": "GLES 2.3.0 恢复 Bearer 令牌鉴权与失败可观测性（补推漏单/PDF/打印包）、控制台 6.4 无侧栏克制外壳/纯合成器底部导航/单点计数筛选/设置工具入口",
+  "host_binary": {
+    "sha256": "c3dfc3e41da2a327d8165fea95d1e3ebb1a48819c56114e85a7891694b6fa83c",
+    "size": 26217208
+  },
+  "gles_package": {
+    "filename": "gles-2.3.0-e1-android-aarch64-termux.apkg",
+    "id": "gles",
+    "sha256": "946fb8165b31a05dd6bf6b4b5f071e511895dde644558a6657bf19289d19f8bd",
+    "size": 4758876,
+    "version": "2.3.0",
+    "version_epoch": 1,
+    "old_size": 4765780
+  },
+  "console_bundle": {
+    "sha256": "25c0cdfcf76a5e94d2c40735b9ee5aecfa8eeaa36fbf1e2cb9e8fc8da14f44ed",
+    "files": 34,
+    "download_files": 35,
+    "version": "6.4.0",
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2"
+  },
+  "core": {
+    "binary_size": 26217208,
+    "filename": "acumen-6.4.0-android-aarch64.gz",
+    "kind": "core",
+    "published": true,
+    "sha256": "7a9405e169b57f7d042829b6ae32eb7ea8a5b5c80880d28681ad9b9fb0cb6a19",
+    "size": 11352007,
+    "version": "6.4.0",
+    "binary_sha256": "c3dfc3e41da2a327d8165fea95d1e3ebb1a48819c56114e85a7891694b6fa83c"
+  },
+  "tuf": {
+    "baseline_timestamp_version": 48,
+    "timestamp_version": 49,
+    "targets_version": 49,
+    "snapshot_version": 49,
+    "timestamp_sha256": "9d35329356135d6b48b96e2581a12f954cbaf53595e342aa6e74354cb29ceb82",
+    "targets_total": 394,
+    "targets_sha256": "5ec4fb78faf4ee13dd63acbe2e128f5031bb62d32b84f3cb233f3545192b4ef8",
+    "snapshot_sha256": "31ed43292d518034c423113931a2771cc8d20c02044ebc02ed7511d2244a05a8",
+    "published_files": 43,
+    "skipped_base_files": 886,
+    "targets_changed": 1
+  },
+  "artifacts": {
+    "acumen-6.4.0-android-aarch64.gz": {
+      "size": 11341101,
+      "sha256": "bcfc9556804ebf4030f98bdb766e250605407f87dd0a008e597f190f7bc2d803"
+    },
+    "acumen-v3-6.4.0-offline.tar.gz": {
+      "size": 63694415,
+      "sha256": "cea1b68ac5f52c53100878fa95bdd16aac3980f4f396644c6e7f87152922dde1"
+    },
+    "acumen-v3-6.4.0-repo.tar.gz": {
+      "size": 53536680,
+      "sha256": "073f5a9043289bae361ebc1110676bbd52e029297fa7f0c24f4d92e454ca22d7"
+    },
+    "acumen-sdk-6.0.0.tar.gz": {
+      "size": 31258,
+      "sha256": "fa8c9461deaff59fc873c9350bdb0baa3f8a3ce6fc60565b2d6efd5f6ca46d45"
+    }
+  },
+  "ui": {
+    "design": "无侧栏克制外壳 · 纯合成器底部导航胶囊 · 单点计数筛选 · 设置工具入口 · GLES 只读令牌恢复",
+    "sources": [
+      "res/console-src/app.js",
+      "res/console-src/refine.css",
+      "crates/plugins/gles/res/gles.html"
+    ],
+    "design_doc": "docs/design-6.4.0.md",
+    "screenshots": "docs/screenshots/v640/"
+  },
+  "performance": {
+    "dock_frame_update_ms": 1.225,
+    "warm_ready_ms": 189,
+    "palette_filter_ms": 2.8,
+    "tab_switch_ms": 96,
+    "cold_transfer_kb": 1021,
+    "warm_transfer_kb": 74,
+    "source": "docs/performance/console-6.4.0.json"
+  },
+  "tests": {
+    "cargo_workspace": "all passed",
+    "cargo_gles": "63 passed / 0 failed / 5 ignored",
+    "gles": "148/148",
+    "features": "62/62",
+    "plugins": "306/306",
+    "console": "pass (111 checks)",
+    "console_pro": "86/86",
+    "redesign": "60/60 + host pass",
+    "config_truth": "17/17",
+    "host_apis": "24/24",
+    "update_assets": "pass",
+    "cli": "pass",
+    "ui_refine_e2e": "28/28",
+    "ui_v6_e2e": "19/19",
+    "ui_settings_gles_e2e": "38/38",
+    "ui_gles_touch": "20/20",
+    "ui_contrast_v6": "46 states / 0 violations",
+    "prod_ui_check": "30/30",
+    "evidence": {
+      "gles": "docs/gles-results.json",
+      "ui_settings": "docs/ui-settings-gles-6.4.0.json",
+      "touch": "docs/gles-touch-6.4.0.json",
+      "contrast": "docs/contrast-6.4.0.json",
+      "refine": "docs/refine-6.4.0.json",
+      "v6": "docs/v6-6.4.0.json",
+      "prod_ui": "docs/prod-ui-results-6.4.0.json"
+    }
+  },
+  "cloud": {
+    "host": "120.26.241.127",
+    "path": "/var/www/bot-updates/acumen-v3",
+    "https_verified": true,
+    "caddy_immutable_cache": true,
+    "gzip": true,
+    "console_core_latest": "6.4.0",
+    "gles_latest": "2.3.0",
+    "timestamp_version": 49,
+    "published_files": 43,
+    "skipped_base_files": 886,
+    "ssh_bot_channel": "bot (atomic publish verified; 43 files uploaded, 886 unchanged skipped)",
+    "note": "Caddy active；阿里云仅承载只读更新仓库与 Caddy 边缘缓存，ssh bot 为原子发布通道，不部署微信/QQ 内核或 bot 进程。"
+  },
+  "local_production": {
+    "record": "docs/production-6.4.0.json",
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-6.4.0-20261227-020411"
+  },
+  "commits": {
+    "acumen": "pending"
+  }
+}

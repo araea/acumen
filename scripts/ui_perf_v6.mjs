@@ -75,20 +75,21 @@ const palette = await ev(`(async () => {
   document.querySelector('#palette-close').click();
   return { openMs: +openMs.toFixed(1), filterMs: +filterMs.toFixed(2), items };
 })()`);
-// drawer drag frame cost: 60 synthetic pointermove updates and read computed transform
-const drawer = await ev(`(async () => {
-  document.querySelector('#btn-menu').click();
-  await new Promise((r) => setTimeout(r, 420));
-  const d = document.querySelector('#nav-drawer');
-  const fire = (type, x, y) => d.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 21, pointerType: 'touch', button: 0, buttons: type === 'pointerup' ? 0 : 1, isPrimary: true }));
-  fire('pointerdown', 300, 400);
-  const t = performance.now();
-  let moved = 0;
-  for (let i = 1; i <= 60; i++) { fire('pointermove', 300 - i * 2, 400); if ((new DOMMatrixReadOnly(getComputedStyle(d).transform)).m41 < -1) moved++; }
+// dock drag frame cost: 60 synthetic pointermove updates with cached layout metrics (no per-frame rect reads)
+const dockDrag = await ev(`(async () => {
+  const dock = document.querySelector('.nav-dock'); const items = [...dock.querySelectorAll('.nav-item')];
+  if (!items.length) return { frameUpdateMs: null, missing: true };
+  const r = items[0].getBoundingClientRect(), r4 = items[items.length - 1].getBoundingClientRect();
+  const fire = (type, x, y) => { const t = type === 'pointerdown' ? items[0] : window; return t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 21, pointerType: 'touch', button: 0, buttons: type === 'pointerup' ? 0 : 1, isPrimary: true })); };
+  fire('pointerdown', r.left + r.width / 2, r.top + r.height / 2);
+  await new Promise((res) => setTimeout(res, 220));
+  const pill = document.querySelector('#dock-indicator');
+  const t = performance.now(); let moved = 0;
+  for (let i = 1; i <= 60; i++) { const k = i / 60; fire('pointermove', r.left + r.width / 2 + (r4.left - r.left) * k, r.top + r.height / 2); if (pill.style.transform) moved++; }
   const ms = performance.now() - t;
-  fire('pointerup', 180, 400);
-  await new Promise((r) => setTimeout(r, 360));
-  return { frameUpdateMs: +(ms / 60).toFixed(3), totalMs: +ms.toFixed(2), movedFrames: moved, closed: d.hidden };
+  fire('pointerup', r4.left + r4.width / 2, r4.top + r4.height / 2);
+  await new Promise((res) => setTimeout(res, 420));
+  return { frameUpdateMs: +(ms / 60).toFixed(3), totalMs: +ms.toFixed(2), movedFrames: moved, tab: document.body.dataset.tab };
 })()`);
 // warm reload (cache + service worker) — don't touch server data
 await ev("window.scrollTo(0, 0)"); await sleep(200);
@@ -108,7 +109,7 @@ const warm = await ev(`(() => {
     transferKb: Math.round((res.reduce((a, r) => a + (r.transferSize || 0), 0) + (n.transferSize || 0)) / 1024),
     swControlled: !!(navigator.serviceWorker && navigator.serviceWorker.controller) };
 })()`);
-const result = { url: new URL(url).origin, coldReadyMs, cold, tabSwitch, palette, drawer, warmReadyMs, warm, errors, generated_at: new Date().toISOString() };
+const result = { url: new URL(url).origin, coldReadyMs, cold, tabSwitch, palette, dockDrag, warmReadyMs, warm, errors, generated_at: new Date().toISOString() };
 console.log(JSON.stringify(result, null, 2));
 if (out) fs.writeFileSync(out, JSON.stringify(result, null, 2) + '\n');
 try { await Promise.race([send('Browser.close'), sleep(300)]); } catch {} try { ws.close(); } catch {} chrome.kill(); try { fs.rmSync(profile, { recursive: true, force: true }); } catch {}

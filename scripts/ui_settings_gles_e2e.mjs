@@ -137,7 +137,7 @@ try {
 
   /* ---------- 2. GLES 配置单一入口：不在控制台重复渲染 ---------- */
   const stateInfo = await ev(`(async () => { const r = await fetch(${JSON.stringify(apiUrl('/api/state'))}); const d = await r.json(); const p = (d.plugins || []).find(x => x.id === 'gles'); return p ? { manages: !!(p.panels || []).find(x => x.manages_config), schemaKeys: (p.config_schema || []).map(x => x.key), panelId: (p.panels || [])[0]?.id } : null; })()`);
-  check('gles.manifest_panel_manages_config', stateInfo && stateInfo.manages && !stateInfo.schemaKeys.includes('access_token') && stateInfo.panelId === 'gles_console', stateInfo);
+  check('gles.manifest_panel_manages_config', stateInfo && stateInfo.manages && stateInfo.schemaKeys.includes('access_token') && stateInfo.panelId === 'gles_console', stateInfo);
   await go(pageUrl('tab=config'), 1500);
   await waitFor("document.body.dataset.boot==='ready'", 8000);
   const configPage = await ev(`(() => {
@@ -158,14 +158,14 @@ try {
       cfgToolbar: document.querySelectorAll('#sheet-body .cfg-toolbar').length,
       cfgFields: document.querySelectorAll('#sheet-body [data-config]').length,
       secConfigFields: document.querySelectorAll('#sec-config [data-config], #sec-config .p-field').length,
-      tokenMention: /只读令牌|access_token/.test(sheet.textContent),
+      tokenConfigFields: sheet.querySelectorAll('#access_token, [data-config="access_token"], [data-config-key="access_token"]').length,
       navTexts: [...document.querySelectorAll('#sheet-body .cfg-nav-btn')].map(b => b.textContent),
       openButtons: [...sheet.querySelectorAll('[data-action="open-panel"][data-panel="gles_console"]')].length,
       savebarHidden: document.querySelector('#sheet-savebar')?.hidden !== false,
       overflow: document.documentElement.scrollWidth - innerWidth,
     };
   })()`);
-  check('gles.sheet_no_duplicate_config', pluginSheet.open && pluginSheet.hub && pluginSheet.cfgToolbar === 0 && pluginSheet.cfgFields === 0 && pluginSheet.secConfigFields === 0 && !pluginSheet.tokenMention && pluginSheet.openButtons >= 1 && pluginSheet.savebarHidden && pluginSheet.overflow <= 1, pluginSheet);
+  check('gles.sheet_no_duplicate_config', pluginSheet.open && pluginSheet.hub && pluginSheet.cfgToolbar === 0 && pluginSheet.cfgFields === 0 && pluginSheet.secConfigFields === 0 && pluginSheet.tokenConfigFields === 0 && pluginSheet.openButtons >= 1 && pluginSheet.savebarHidden && pluginSheet.overflow <= 1, pluginSheet);
   await shot('gles-config-hub-light-1280');
 
   await ev("document.querySelector('#sheet-body [data-action=\"open-panel\"][data-panel=\"gles_console\"]').click()");
@@ -191,7 +191,7 @@ try {
     const top = document.querySelector('.top').getBoundingClientRect(), tabs = document.querySelector('#tabs').getBoundingClientRect();
     return { tabs: [...document.querySelectorAll('#tabs [role=tab]')].map(b => b.textContent.trim()), selected: document.querySelector('#tabs [aria-selected=true]')?.dataset.tab, sticky: getComputedStyle(document.querySelector('#appbar')).position, jumpRows: document.querySelectorAll('.jump').length, noOverlap: tabs.top >= top.bottom - 1, tokenInDom: /只读令牌|access_token/.test(document.body.innerHTML), overflow: document.documentElement.scrollWidth - innerWidth };
   })()`);
-  check('gles.tabs_ready_no_overlap', tabsState.tabs.length === 5 && tabsState.selected === 'overview' && tabsState.sticky === 'sticky' && tabsState.jumpRows === 0 && tabsState.noOverlap && !tabsState.tokenInDom && tabsState.overflow <= 1, tabsState);
+  check('gles.tabs_ready_no_overlap', tabsState.tabs.length === 5 && tabsState.selected === 'overview' && tabsState.sticky === 'sticky' && tabsState.jumpRows === 0 && tabsState.noOverlap && tabsState.tokenInDom && tabsState.overflow <= 1, tabsState);
 
   // 滚动后吸顶标签可点且不重叠
   await ev("window.scrollTo(0, 520)"); await sleep(260);
@@ -278,9 +278,9 @@ try {
   const setView = await ev(`(() => {
     const r = (s) => { const e = document.querySelector(s); const b = e?.getBoundingClientRect(); return b ? { h: Math.round(b.height) } : null; };
     const sec = document.querySelector('#sec-settings');
-    return { visible: !sec.hidden, tokenFields: sec.querySelectorAll('#access_token, [data-token]').length, tokenText: /只读令牌|access_token/.test(sec.innerHTML), siteH: r('#site_url')?.h, segCount: sec.querySelectorAll('.seg').length, switchCount: sec.querySelectorAll('.switch-card').length, overflow: document.documentElement.scrollWidth - innerWidth };
+    return { visible: !sec.hidden, tokenFields: sec.querySelectorAll('#access_token, [data-token]').length, tokenText: /只读令牌|access_token/.test(sec.innerHTML), tokenHint: /Bearer|api_token/.test(sec.querySelector('#tokenHint')?.textContent || ''), tokenAutocomplete: sec.querySelector('#access_token')?.getAttribute('autocomplete') || '', siteH: r('#site_url')?.h, segCount: sec.querySelectorAll('.seg').length, switchCount: sec.querySelectorAll('.switch-card').length, overflow: document.documentElement.scrollWidth - innerWidth };
   })()`);
-  check('gles.settings_clean_no_token', setView.visible && setView.tokenFields === 0 && !setView.tokenText && setView.siteH >= 44 && setView.segCount >= 4 && setView.switchCount >= 10 && setView.overflow <= 1, setView);
+  check('gles.settings_token_auth_field', setView.visible && setView.tokenFields === 1 && setView.tokenText && setView.tokenHint && setView.tokenAutocomplete === 'new-password' && setView.siteH >= 44 && setView.segCount >= 4 && setView.switchCount >= 10 && setView.overflow <= 1, setView);
   await ev(`(() => { const inp = document.querySelector('#periodTimeInput'); inp.value = '11:30'; document.querySelector('[data-act="addtime"]').click(); return true; })()`);
   await sleep(200);
   const timeAdded = await ev("({ chips: [...document.querySelectorAll('#periodTimes .time-chip')].map(e => e.textContent.trim()), hidden: document.querySelector('#period_times').value })");

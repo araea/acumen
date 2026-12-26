@@ -433,12 +433,13 @@ pre.textbox{white-space:pre-wrap;word-break:break-word;background:var(--surface-
 
   <section class="panel" data-tabpanel="settings" id="sec-settings" hidden>
     <div class="panel-head">
-      <div><h2>站点与推送</h2><p class="panel-desc">全局连接、提醒与报告、纸单打印都在这里。站点无需令牌，填好地址就能直接读取。</p></div>
+      <div><h2>站点与推送</h2><p class="panel-desc">全局连接、提醒与报告、纸单打印都在这里。远天排序台接口需要机器人只读令牌，填好地址和令牌才能真正收单。</p></div>
     </div>
     <div class="settings-grid">
       <section class="card setting-card">
-        <div class="card-head"><span class="card-icon"><svg class="ic" aria-hidden="true"><use href="#i-wifi"></use></svg></span><div><h3>站点连接</h3><p>轮询远天排序台收件箱；站点直接开放采集接口。</p></div></div>
-        <label class="field"><span>站点地址</span><input type="text" id="site_url" inputmode="url" placeholder="https://…/yuantian/" autocomplete="off"><span class="field-hint">必须是 HTTPS 地址；保存后直接读取站点采集接口。</span></label>
+        <div class="card-head"><span class="card-icon"><svg class="ic" aria-hidden="true"><use href="#i-wifi"></use></svg></span><div><h3>站点连接</h3><p>轮询远天排序台收件箱与纸单；所有接口都使用机器人只读令牌鉴权。</p></div></div>
+        <label class="field"><span>站点地址</span><input type="text" id="site_url" inputmode="url" placeholder="https://…/yuantian/" autocomplete="off"><span class="field-hint">必须是 HTTPS 地址；填写到 /yuantian/ 这一层。</span></label>
+        <label class="field"><span>只读令牌</span><input type="password" id="access_token" placeholder="尚未设置只读令牌" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false"><span class="field-hint" id="tokenHint">远天排序台的机器人 Bearer 令牌（站点 secret.toml 的 api_token）；留空表示不修改已保存的令牌。</span></label>
         <div class="grid2">
           <label class="field"><span>轮询间隔</span><div class="input-wrap"><input type="number" id="poll_seconds" min="5" max="600" step="1"><span class="unit">秒</span></div><span class="field-hint">5–600 秒；越短越及时，建议 10–30 秒。</span></label>
           <div class="field"><span class="field-label">指令响应范围</span><div class="seg-wrap"><div class="seg" data-setseg="command_scope" role="group" aria-label="指令响应范围"><button type="button" data-val="any">任意会话</button><button type="button" data-val="routes">仅推送会话</button></div></div><input type="hidden" id="command_scope"><span class="field-hint">任意会话＝哪个群/私聊发指令都响应；仅推送会话＝只响应已经在订阅里的会话。</span></div>
@@ -808,6 +809,14 @@ function setTopFields() {
   const boolDefaults = { phone_notifications: false };
   ['enabled', 'reminders_enabled', 'shift_report_enabled', 'period_report_enabled', 'pdf_attachments', 'print_pack', 'print_pack_push', 'print_single_page_two', 'phone_notifications', 'summary_image'].forEach((k) => setVal(k, o[k] === undefined ? !!boolDefaults[k] : !!o[k]));
   setVal('site_url', o.site_url || '');
+  const tokenInput = $('#access_token');
+  if (tokenInput) {
+    tokenInput.value = '';
+    tokenInput.placeholder = o.token_set ? '已设置（留空不修改）' : '尚未设置只读令牌';
+    tokenInput.classList.toggle('error', !o.token_set);
+  }
+  const tokenHint = $('#tokenHint');
+  if (tokenHint) tokenHint.textContent = o.token_set ? '已保存只读令牌（Bearer api_token）；留空表示不修改，填写新值会覆盖。' : '尚未设置只读令牌：填上站点 secret.toml 的 api_token，否则收件箱与纸单都会返回 401。';
   setVal('poll_seconds', o.poll_seconds == null ? 10 : o.poll_seconds);
   setVal('report_gap_minutes', o.report_gap_minutes == null ? 3 : o.report_gap_minutes);
   setVal('summary_scale', o.summary_scale == null ? 2.5 : o.summary_scale);
@@ -1142,7 +1151,7 @@ function collectConfig() {
       return out;
     });
   });
-  return {
+  const config = {
     enabled: getVal('enabled'),
     site_url: String(getVal('site_url') || '').trim(),
     reminders_enabled: getVal('reminders_enabled'),
@@ -1167,6 +1176,9 @@ function collectConfig() {
     poll_seconds: int('poll_seconds', 10),
     subscriptions: subs,
   };
+  const token = String(getVal('access_token') || '').trim();
+  if (token) config.access_token = token;
+  return config;
 }
 function refreshDirty(silent) {
   if (!savedConfig) return false;
@@ -1185,7 +1197,7 @@ function refreshDirty(silent) {
   }
   const brief = $('#dirtyBrief');
   if (brief) {
-    const names = { subscriptions: '订阅与接收人', site_url: '站点地址', poll_seconds: '轮询秒数', command_scope: '指令范围', enabled: '启用插件', reminders_enabled: '新单提醒', shift_report_enabled: '交班摘要', period_report_enabled: '周期报告', period_times: '报告时刻', report_gap_minutes: '报告间隔', pdf_attachments: '原版 PDF', pdf_keep_days: '纸单保留天数', print_pack: '合并打印包', print_pack_push: '打印包推送', print_copies: '打印份数', print_single_page_two: '单页两份', print_pack_delay: '归拢等待', phone_notifications: '手机通知', push_format: '新单形式', report_format: '报告形式', summary_image: '统计出图', summary_theme: '卡片主题', summary_scale: '卡片倍率' };
+    const names = { subscriptions: '订阅与接收人', site_url: '站点地址', access_token: '只读令牌', poll_seconds: '轮询秒数', command_scope: '指令范围', enabled: '启用插件', reminders_enabled: '新单提醒', shift_report_enabled: '交班摘要', period_report_enabled: '周期报告', period_times: '报告时刻', report_gap_minutes: '报告间隔', pdf_attachments: '原版 PDF', pdf_keep_days: '纸单保留天数', print_pack: '合并打印包', print_pack_push: '打印包推送', print_copies: '打印份数', print_single_page_two: '单页两份', print_pack_delay: '归拢等待', phone_notifications: '手机通知', push_format: '新单形式', report_format: '报告形式', summary_image: '统计出图', summary_theme: '卡片主题', summary_scale: '卡片倍率' };
     brief.textContent = dirty ? ('改动：' + changed.slice(0, 3).map((k) => names[k] || k).join('、') + (changed.length > 3 ? ' 等' : '')) : '';
   }
   const save = $('#saveBtn'), reset = $('#resetBtn');
@@ -1228,7 +1240,7 @@ async function saveConfig() {
     toast(msg, true);
     if (state) state.textContent = '保存失败：' + msg;
     if (/订阅|接收人|会话/.test(msg)) setTab('subs', { hash: true });
-    else if (/站点|时刻|打印|份数|倍率|轮询|周期/.test(msg)) setTab('settings', { hash: true });
+    else if (/站点|令牌|时刻|打印|份数|倍率|轮询|周期/.test(msg)) setTab('settings', { hash: true });
     refreshDirty(true);
   } finally { refreshDirty(true); }
 }

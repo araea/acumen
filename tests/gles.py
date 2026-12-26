@@ -127,6 +127,7 @@ SITE = {
     "workbench": {"orders": [], "deliveries": []},
     "pdfs": {}, "pdf_status": {}, "pdf_delay": {},
     "guide": b"", "guide_status": 200, "guide_signature_ok": None,
+    "token": "site-secret-token",
     "requests": [],
 }
 
@@ -159,6 +160,11 @@ class SiteHandler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else b""
         with SITE["lock"]:
             SITE["requests"].append({"method": method, "path": path, "query": query, "body": body[:200].decode(errors="replace"), "authorization": self.headers.get("Authorization") or ""})
+            expected = "Bearer " + SITE["token"]
+        # 远天真实站点对 /api/* 的机器人接口要求 Bearer 令牌；mock 与真实同口径。
+        if path.startswith("/api/") and self.headers.get("Authorization") != expected:
+            self._send(401, {"error": "机器人访问令牌无效"})
+            return
         if method == "GET" and path == "/api/inbox":
             with SITE["lock"]:
                 if SITE.get("etag") and self.headers.get("If-None-Match") == SITE["etag"]:
@@ -429,6 +435,7 @@ dev_assets = "{ROOT / 'res/console'}"
 [plugins.gles]
 enabled = true
 site_url = "{site_base}/"
+access_token = "site-secret-token"
 reminders_enabled = true
 shift_report_enabled = true
 period_report_enabled = true
@@ -497,7 +504,8 @@ enabled = true
         ok("runtime.host_up", True)
         # 配置热加载初值
         ov = h.overview()
-        ok("panel.overview_shape", ov.get("site_url") == site_base + "/" and "token_set" not in ov and len(ov.get("subscriptions", [])) == 2 and ov.get("print_copies") == 2 and ov.get("print_single_page_two") is True, (ov.get("site_url"), ov.get("print_single_page_two"), "token_set" in ov))
+        ok("panel.overview_shape", ov.get("site_url") == site_base + "/" and ov.get("token_set") is True and len(ov.get("subscriptions", [])) == 2 and ov.get("print_copies") == 2 and ov.get("print_single_page_two") is True, (ov.get("site_url"), ov.get("print_single_page_two"), ov.get("token_set")))
+        ok("panel.overview_hides_token", "site-secret-token" not in json.dumps(ov) and ov.get("config", {}).get("token_set") is True, "token secret never returned")
         ok("panel.suggestions_seeded", "美辰" in ov.get("suggestions", {}).get("suppliers", []) and "雾灯" in ov.get("suggestions", {}).get("parts", []))
         ok("claims.migrated_v1_file", any(c.get("code") == "ABC234" for c in ov.get("claims", {}).get("items", [])), ov.get("claims"))
         ok("panel.defaults", ov.get("defaults", {}).get("period_times") == ["07:06"] and ov.get("defaults", {}).get("summary_scale") == 2.5)
@@ -507,13 +515,15 @@ enabled = true
         html_text = html.decode("utf-8", "replace") if isinstance(html, bytes) else str(html)
         ok("panel.resource_page", code == 200 and "GLES 推送台" in html_text and "GLES_PANEL_MARKER" not in html_text and len(html_text) > 10000, (code, len(html_text)))
         ok("panel.resource_graphite_touch", all(x in html_text for x in ["--primary:#4b525b", "--bg:#f3f1ec", "viewport-fit=cover", "touch-action:manipulation", "min-height:44px", "env(safe-area-inset-bottom"]), "graphite paper tokens + touch ergonomics")
-        ok("panel.resource_no_token_field", "只读令牌" not in html_text and "access_token" not in html_text, "token UI removed")
+        ok("panel.resource_token_field", "只读令牌" in html_text and 'id="access_token"' in html_text and 'autocomplete="new-password"' in html_text, "token field restored")
         ok("panel.resource_tabs_and_picker", all(x in html_text for x in ["tab-overview", "tab-subs", "pickerTabs", "position:sticky", "订阅与接收人"]), "tabbed panel + recipient picker + sticky header")
         ok("panel.manifest_manages_config", bool(ov) and any(p.get("manages_config") for p in json.loads((ROOT / "crates/plugins/gles/manifest.json").read_text(encoding="utf-8")).get("panels", [])), "manifest marks config panel")
         code, ret = h.panel("save", {"config": {"site_url": site_base + "/", "period_times": ["19:06"], "subscriptions": []}})
         ok("panel.save_rejects_bad_period", code == 200 and not ret.get("result", {}).get("ok") and "07:00" in ret.get("result", {}).get("error", ""), ret)
         code, ret = h.panel("save", {"config": {"site_url": site_base + "/", "print_copies": 9, "subscriptions": []}})
         ok("panel.save_rejects_bad_copies", code == 200 and not ret.get("result", {}).get("ok"), ret)
+        code, ret = h.panel("save", {"config": {"site_url": site_base + "/", "access_token": "bad token", "subscriptions": []}})
+        ok("panel.save_rejects_bad_token", code == 200 and not ret.get("result", {}).get("ok") and "只读令牌" in ret.get("result", {}).get("error", ""), ret)
         draft = {
             "enabled": True, "site_url": site_base + "/", "period_times": ["07:06"], "report_gap_minutes": 3,
             "summary_scale": 2.0, "print_copies": 2, "print_pack_delay": 0, "poll_seconds": 600, "command_scope": "any",
@@ -527,9 +537,9 @@ enabled = true
         # 走宿主 console 配置通道真正落盘（secret 留空不覆盖）
         code, saved = h.config(ret["result"]["config"])
         ok("panel.config_write_channel", code == 200 and saved.get("ok"), saved)
-        ok("config.no_token_key_saved", "access_token" not in json.dumps(saved) and "access_token" not in json.dumps(ov), saved.get("report", {}).get("errors"))
+        ok("config.blank_token_keeps_saved_secret", saved.get("ok") and "site-secret-token" not in json.dumps(saved), saved.get("report", {}).get("errors"))
         ov2 = h.overview()
-        ok("config.reloaded_without_token", "token_set" not in ov2 and len(ov2.get("subscriptions", [])) == 2, ov2.get("token_set"))
+        ok("config.reloaded_with_token_set", ov2.get("token_set") is True and len(ov2.get("subscriptions", [])) == 2 and "site-secret-token" not in json.dumps(ov2), ov2.get("token_set"))
 
         # 调度任务绑定微信登录（QQ 排在前面也不受影响）
         code, tasks_data = h.api("/api/tasks")
@@ -546,7 +556,43 @@ enabled = true
         code, ret = h.panel("health", {})
         hr = ret.get("result", {})
         ok("panel.health_ok", hr.get("ok") and hr.get("label") == "采集在线" and "数据确认" in hr.get("detail", ""), hr)
-        ok("gles.site_requests_no_authorization", not [r for r in SITE["requests"] if r.get("authorization")], [r for r in SITE["requests"] if r.get("authorization")][:2])
+        ok("gles.site_requests_all_authorized", bool(SITE["requests"]) and all(r.get("authorization") == "Bearer site-secret-token" for r in SITE["requests"]), [r for r in SITE["requests"] if r.get("authorization") != "Bearer site-secret-token"][:2])
+        # 令牌缺失或错误时不再静默：health 与 poll_now 都明确报错，恢复后继续推送。
+        cur_cfg = json.loads((gdir.parent.parent / "config.toml").read_text(encoding="utf-8")) if False else None
+        ov_now = h.overview()
+        base_cfg_keys = ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_single_page_two","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]
+        token_cfg = {k: ov_now[k] for k in base_cfg_keys}
+        token_cfg["subscriptions"] = json.loads(json.dumps(ov_now["subscriptions"]))
+        token_cfg["access_token"] = "wrong-token"
+        code, ret = h.panel("save", {"config": token_cfg})
+        ok("token.wrong_save_ok", ret.get("result", {}).get("ok"), ret)
+        h.config(ret["result"]["config"])
+        ok("token.wrong_reload", bool(wait_until(lambda: h.overview().get("token_set") is True, 5)))
+        r = h.poll()
+        ok("token.wrong_reports_401", not r.get("ok") and any("401" in e and "令牌" in e for e in r.get("errors", [])), r)
+        code, ret = h.panel("health", {})
+        ok("token.wrong_health_explains", ret.get("result", {}).get("ok") is False and "401" in ret.get("result", {}).get("detail", ""), ret.get("result"))
+        token_cfg["access_token"] = "site-secret-token"
+        ret = h.panel("save", {"config": token_cfg})[1]
+        h.config(ret["result"]["config"])
+        ok("token.restore_right", bool(wait_until(lambda: h.overview().get("token_set") is True, 5)))
+        token_cfg["access_token"] = ""
+        code, ret = h.config(token_cfg)
+        ok("token.clear_save_ok", ret.get("ok"), ret)
+        ok("token.cleared_reload", bool(wait_until(lambda: h.overview().get("token_set") is False, 5)), h.overview().get("token_set"))
+        code, ret = h.panel("health", {})
+        ok("token.missing_health_explains", ret.get("result", {}).get("ok") is False and ret.get("result", {}).get("label") == "未设置令牌", ret.get("result"))
+        r = h.poll()
+        ok("token.missing_poll_explains", not r.get("ok") and any("尚未配置只读令牌" in e for e in r.get("errors", [])), r)
+        # 留空表示不修改：面板草稿不带 token，走宿主合并后原令牌保留
+        token_cfg.pop("access_token", None)
+        ret = h.panel("save", {"config": token_cfg})[1]
+        h.config(token_cfg)
+        ok("token.omitted_keeps_empty", bool(wait_until(lambda: h.overview().get("token_set") is False, 5)))
+        token_cfg["access_token"] = "site-secret-token"
+        ret = h.panel("save", {"config": token_cfg})[1]
+        code, saved = h.config(ret["result"]["config"])
+        ok("token.restore_after_checks", saved.get("ok") and bool(wait_until(lambda: h.overview().get("token_set") is True, 5)), saved)
         code, ret = h.panel("preview", {"view": "本班", "theme": "light"})
         pr = ret.get("result", {})
         ok("panel.preview_text_fallback", pr.get("ok") and not pr.get("has_card") and "本班统计" in pr.get("text", ""), pr)

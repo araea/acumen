@@ -71,13 +71,15 @@ try {
   check('home_hero_contrast_aa', home.contrast.title >= 7 && home.contrast.sub >= 4.5 && home.contrast.metric >= 4.5 && home.contrast.metricLabel >= 4.5 && home.lead >= 4.5, home.contrast);
   await shot('home-light-390.png');
 
-  // 2. 抽屉：安静计数 + 焦点
-  await ev("document.querySelector('#btn-menu').click()"); await sleep(360);
-  const drawer = await ev(`(() => { const d = document.querySelector('#nav-drawer'), b = document.querySelector('#badge-installed'), cs = getComputedStyle(b), active = document.querySelector('.drawer-link.active'), acs = getComputedStyle(active); const probe = document.createElement('span'); probe.style.color = 'var(--zw-plate)'; document.body.appendChild(probe); const plate = getComputedStyle(probe).color; probe.remove(); const p = c => { const m = String(c).match(/\\d+(?:\\.\\d+)?/g); return m ? m.slice(0, 3).map(Number) : [0, 0, 0]; }; const lum = v => { v = v.map(x => { x /= 255; return x <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4); }); return .2126*v[0]+.7152*v[1]+.0722*v[2]; }; const l1 = lum(p(cs.color)), l2 = lum(p(plate)); return { open: !d.hidden, badge: b.textContent, badgeBg: cs.backgroundColor, badgeShadow: cs.boxShadow, badgeContrast: +((Math.max(l1,l2)+.05)/(Math.min(l1,l2)+.05)).toFixed(2), activeOutline: acs.outlineStyle, focusInside: d.contains(document.activeElement) }; })()`);
-  check('drawer_badge_quiet_tonal', drawer.open && drawer.badge === '28' && /rgba\(0, 0, 0, 0\)|transparent/.test(drawer.badgeBg) && drawer.badgeShadow === 'none' && drawer.badgeContrast >= 4.5, drawer);
-  check('drawer_focus_clean_inside', drawer.activeOutline === 'none' && drawer.focusInside, drawer);
-  await shot('drawer-light-390.png');
-  await ev("document.querySelector('#drawer-close').click()"); await sleep(240);
+  // 2. 无侧栏外壳与设置工具入口
+  const shellInfo = await ev(`(() => ({ menu: !!document.querySelector('#btn-menu'), drawer: !!document.querySelector('#nav-drawer'), peekFixed: getComputedStyle(document.querySelector('#dock-peek')).position === 'fixed' }))()`);
+  check('shell_without_drawer', !shellInfo.menu && !shellInfo.drawer && shellInfo.peekFixed, shellInfo);
+  await ev("document.querySelector('.nav-item[data-tab=settings]').click()"); await sleep(900);
+  await ev("document.querySelector('[data-stab=system]').click()"); await sleep(350);
+  const hubInfo = await ev(`(() => ({ tiles: document.querySelectorAll('.hub-tile').length, labels: [...document.querySelectorAll('.hub-tile b')].map((x) => x.textContent), over: document.documentElement.scrollWidth - innerWidth }))()`);
+  check('settings_tool_hub', hubInfo.tiles === 8 && hubInfo.labels.includes('实时日志') && hubInfo.labels.includes('全部插件配置') && hubInfo.over <= 1, hubInfo);
+  await shot('settings-system-light-390.png');
+  await ev("document.querySelector('.nav-item[data-tab=home]').click()"); await sleep(700);
 
   // 3. 记忆搜索焦点
   await nav('memory', 'light', 2000); await waitFor("!!document.querySelector('#mem-q')", 8000);
@@ -111,12 +113,13 @@ try {
 
   // 6. 二级页手势返回 / 切换 + 主页面横滑
   await nav('home', 'light', 1800); await waitFor("!!document.querySelector('.home-page')", 6000);
-  await ev("document.querySelector('#btn-menu').click()"); await sleep(280);
-  await ev("document.querySelector('.drawer-link[data-nav=logs]').click()"); await sleep(1200);
+  await ev("document.querySelector('.nav-item[data-tab=settings]').click()"); await sleep(700);
+  await ev("document.querySelector('[data-stab=system]').click()"); await sleep(300);
+  await ev("document.querySelector('.hub-tile[data-to=logs]').click()"); await sleep(1200);
   const fromDrawer = await ev("document.body.dataset.tab");
   await swipe('#content', 80, 420, 320, 420, 8); await sleep(900);
   const backHome = await ev("({ tab: document.body.dataset.tab, url: location.search })");
-  check('gesture_secondary_back_via_history', fromDrawer === 'logs' && backHome.tab === 'home', { fromDrawer, backHome });
+  check('gesture_secondary_back_via_history', fromDrawer === 'logs' && backHome.tab === 'settings', { fromDrawer, backHome });
   await nav('logs', 'light', 1600);
   await swipe('#content', 320, 500, 70, 500, 8); await sleep(1000);
   const leftParent = await ev("({ tab: document.body.dataset.tab, url: location.search })");

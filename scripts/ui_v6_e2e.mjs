@@ -52,6 +52,7 @@ async function go(tab, theme = 'light', w = 390, h = 844, wait = 1600) {
   await sleep(wait); await waitFor("document.body.dataset.boot==='ready'", 8000);
 }
 async function shot(name) { if (!outDir) return; const r = await send('Page.captureScreenshot', { format: 'png' }, sid); fs.writeFileSync(path.join(outDir, name + '.png'), Buffer.from(r.data, 'base64')); }
+const swipePage = (sel, x1, y1, x2, y2, steps = 10) => ev("(async () => { const target = document.querySelector(" + JSON.stringify(sel) + "); if (!target) return false; const fire = (type, x, y) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 7, pointerType: 'touch', button: 0, buttons: type === 'pointerup' ? 0 : 1, isPrimary: true })); fire('pointerdown', " + x1 + ", " + y1 + "); for (let i = 1; i <= " + steps + "; i++) { await new Promise((r) => setTimeout(r, 16)); const k = i / " + steps + "; fire('pointermove', " + x1 + " + (" + (x2 - x1) + ") * k, " + y1 + " + (" + (y2 - y1) + ") * k); } await new Promise((r) => setTimeout(r, 20)); fire('pointerup', " + x2 + ", " + y2 + "); return true; })()");
 async function touchSwipe({ x1, y1, x2, y2, steps = 10, delay = 16, hold = 0, sampleAt = 5 }) {
   await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1, id: 1, radiusX: 2, radiusY: 2, force: 1 }] }, sid);
   await sleep(24);
@@ -96,51 +97,43 @@ try {
   check('home_touch_targets_44', home.small.length === 0, home.small);
   await shot('home-light-390');
 
-  /* ---------- 2. 抽屉：按钮打开 → 真实手指左滑跟手关闭 ---------- */
-  await ev("document.querySelector('#btn-menu').click()");
-  await sleep(520);
-  const opened = await ev(`(() => { const d = document.querySelector('#nav-drawer'), s = document.querySelector('#drawer-scrim'), shell = document.querySelector('.app-shell'); const cs = getComputedStyle(d); return { open: !d.hidden && d.classList.contains('open'), animation: cs.animationName, transform: cs.transform, scrim: s.classList.contains('show'), inert: shell.inert === true, focusInside: d.contains(document.activeElement), expanded: document.querySelector('#btn-menu').getAttribute('aria-expanded') }; })()`);
-  check('drawer_opens_cleanly', opened.open && opened.animation === 'none' && opened.scrim && opened.inert && opened.focusInside && opened.expanded === 'true' && /matrix\(1, 0, 0, 1, 0, 0\)/.test(opened.transform), opened);
-  const dragClose = await touchSwipe({ x1: 300, y1: 500, x2: 80, y2: 500, steps: 10, delay: 18, sampleAt: 5 });
-  const dxMid = dragClose ? parseFloat((dragClose.transform.match(/matrix\(1, 0, 0, 1, ([-\d.]+)/) || [])[1] || '0') : 0;
-  check('drawer_close_swipe_follows_finger', dragClose && dragClose.open && dragClose.animation === 'none' && /dragging|settling/.test(dragClose.cls) || dragClose && dxMid < -60, dragClose);
-  check('drawer_close_swipe_transform_not_overridden', dragClose && dragClose.animation === 'none' && dxMid <= -40 && dxMid >= -240, { dxMid, transform: dragClose && dragClose.transform });
-  check('drawer_close_swipe_scrim_tracks', dragClose && dragClose.scrim > 0.25 && dragClose.scrim < 1, dragClose && dragClose.scrim);
-  await sleep(420);
-  const closed = await ev(`(() => { const d = document.querySelector('#nav-drawer'), s = document.querySelector('#drawer-scrim'), shell = document.querySelector('.app-shell'); return { hidden: d.hidden, scrimHidden: s.hidden, openClass: d.classList.contains('open'), dragging: d.classList.contains('dragging'), inert: shell.inert === true, expanded: document.querySelector('#btn-menu').getAttribute('aria-expanded'), focus: document.activeElement && document.activeElement.id }; })()`);
-  check('drawer_closes_for_real_after_swipe', closed.hidden && closed.scrimHidden && !closed.openClass && !closed.dragging && !closed.inert && closed.expanded === 'false', closed);
-
-  /* ---------- 3. 首页内容右滑拉出抽屉 → 再左滑关闭 ---------- */
-  await ev('window.scrollTo(0, 0)'); await sleep(120);
-  const dragOpen = await touchSwipe({ x1: 120, y1: 250, x2: 320, y2: 250, steps: 10, delay: 18, sampleAt: 5 });
-  const openDx = dragOpen ? parseFloat((dragOpen.transform.match(/matrix\(1, 0, 0, 1, ([-\d.]+)/) || [])[1] || '0') : 0;
-  check('home_right_swipe_drawer_follows', dragOpen && dragOpen.open && openDx > -240 && openDx < -20 && dragOpen.animation === 'none', { dx: openDx, dragOpen });
-  await sleep(420);
-  const openedBySwipe = await ev(`(() => { const d = document.querySelector('#nav-drawer'); const cs = getComputedStyle(d); return { open: !d.hidden && d.classList.contains('open'), transform: cs.transform, expanded: document.querySelector('#btn-menu').getAttribute('aria-expanded') }; })()`);
-  check('home_right_swipe_opens_drawer', openedBySwipe.open && openedBySwipe.expanded === 'true' && /matrix\(1, 0, 0, 1, 0, 0\)/.test(openedBySwipe.transform), openedBySwipe);
-  await shot('drawer-light-390');
-  await touchSwipe({ x1: 280, y1: 420, x2: 110, y2: 420, steps: 8, delay: 18, sampleAt: 4 });
-  await sleep(420);
-  check('drawer_swipe_left_again_closes', await ev("document.querySelector('#nav-drawer').hidden"), true);
-
-  /* ---------- 4. 小位移回弹 / 快速轻扫关闭 / Esc / 遮罩 / Alt+M ---------- */
-  await ev("document.querySelector('#btn-menu').click()"); await sleep(420);
-  await touchSwipe({ x1: 300, y1: 420, x2: 270, y2: 420, steps: 6, delay: 22, sampleAt: 3 });
-  await sleep(420);
-  check('drawer_small_drag_snaps_back_open', await ev("!document.querySelector('#nav-drawer').hidden && document.querySelector('#nav-drawer').classList.contains('open')"), true);
-  await touchSwipe({ x1: 300, y1: 420, x2: 210, y2: 420, steps: 4, delay: 8, sampleAt: 2 });
-  await sleep(420);
-  check('drawer_fast_flick_closes', await ev("document.querySelector('#nav-drawer').hidden"), true);
-  await ev("document.querySelector('#btn-menu').click()"); await sleep(420);
-  await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await sleep(180);
-  check('drawer_escape_closes', await ev("document.querySelector('#nav-drawer').hidden"), true);
-  await ev("document.querySelector('#btn-menu').click()"); await sleep(420);
-  await ev("document.querySelector('#drawer-scrim').click()"); await sleep(180);
-  check('drawer_scrim_click_closes', await ev("document.querySelector('#nav-drawer').hidden"), true);
-  await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', altKey: true, bubbles: true, cancelable: true }))"); await sleep(380);
-  const altOpen = await ev("!document.querySelector('#nav-drawer').hidden");
-  await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await sleep(180);
-  check('drawer_alt_m_toggle', altOpen && await ev("document.querySelector('#nav-drawer').hidden"), true);
+  /* ---------- 2. 底部导航：无侧栏、胶囊不越界、远跳平滑、横滑跟手 ---------- */
+  const shell = await ev(`(() => { const peek = document.querySelector('#dock-peek'); return { menu: !!document.querySelector('#btn-menu'), drawer: !!document.querySelector('#nav-drawer'), peekFixed: peek && getComputedStyle(peek).position === 'fixed' && peek.parentElement === document.body, nav: document.querySelectorAll('.nav-item').length }; })()`);
+  check('shell_without_drawer', !shell.menu && !shell.drawer && shell.peekFixed && shell.nav === 5, shell);
+  await go('settings', 'light', 390, 844, 1500);
+  const miniInfo = await ev(`(async () => {
+    const dock = document.querySelector('.nav-dock'), pill = document.querySelector('#dock-indicator');
+    const box = () => { const r = pill.getBoundingClientRect(), a = document.querySelector('.nav-item.active').getBoundingClientRect(); return { pl: r.left, pr: r.right, pt: r.top, pb: r.bottom, al: a.left, ar: a.right, at: a.top, ab: a.bottom }; };
+    window.scrollTo(0, 500); const samples = [];
+    for (let i = 0; i < 12; i++) { await new Promise((r) => setTimeout(r, 35)); samples.push(box()); }
+    await new Promise((r) => setTimeout(r, 250)); samples.push(box());
+    return { mini: dock.hasAttribute('data-mini'), bad: samples.filter((s) => s.pl < s.al - 0.8 || s.pr > s.ar + 0.8 || s.pt < s.at - 0.6 || s.pb > s.ab + 0.8).length, transition: getComputedStyle(pill).transitionProperty };
+  })()`);
+  check('dock_mini_no_overshoot', miniInfo.mini && miniInfo.bad === 0 && miniInfo.transition === 'transform', miniInfo);
+  await go('home', 'light', 390, 844, 1400);
+  const jumpInfo = await ev(`(async () => {
+    const pill = document.querySelector('#dock-indicator'); const startL = pill.getBoundingClientRect().left;
+    document.querySelector('.nav-item[data-tab=settings]').click(); const frames = [];
+    for (let i = 0; i < 26; i++) { await new Promise((r) => requestAnimationFrame(r)); frames.push(pill.getBoundingClientRect().left); }
+    await new Promise((r) => setTimeout(r, 400)); const finalL = pill.getBoundingClientRect().left;
+    return { overshoot: Math.max(...frames) > finalL + 0.8, backward: frames.some((v, i) => i > 0 && v < frames[i - 1] - 0.8), tab: document.body.dataset.tab, moved: finalL > startL + 100 };
+  })()`);
+  check('dock_far_jump_no_overshoot', jumpInfo.tab === 'settings' && jumpInfo.moved && !jumpInfo.overshoot && !jumpInfo.backward, jumpInfo);
+  await ev("document.querySelector('.nav-item[data-tab=home]').click()"); await sleep(500);
+  const dragInfo = await ev(`(async () => {
+    const dock = document.querySelector('.nav-dock'); const items = [...dock.querySelectorAll('.nav-item')]; const r = items[0].getBoundingClientRect(), r4 = items[4].getBoundingClientRect();
+    const fire = (type, x, y) => { const t = type === 'pointerdown' ? items[0] : window; return t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 9, pointerType: 'touch', button: 0, buttons: type === 'pointerup' ? 0 : 1, isPrimary: true })); };
+    fire('pointerdown', r.left + r.width / 2, r.top + r.height / 2); await new Promise((r) => setTimeout(r, 230));
+    for (let i = 1; i <= 8; i++) { await new Promise((r) => setTimeout(r, 16)); fire('pointermove', r.left + r.width / 2 + (r4.left - r.left) * i / 8, r.top + r.height / 2); }
+    fire('pointerup', r4.left + r4.width / 2, r4.top + r4.height / 2); await new Promise((r) => setTimeout(r, 700));
+    const pr = document.querySelector('#dock-indicator').getBoundingClientRect(), ar = document.querySelector('.nav-item.active').getBoundingClientRect();
+    return { tab: document.body.dataset.tab, centered: Math.abs((pr.left + pr.right) / 2 - (ar.left + ar.right) / 2) < 2.5, inside: pr.left >= ar.left && pr.right <= ar.right };
+  })()`);
+  check('dock_drag_switch_centered', dragInfo.tab === 'settings' && dragInfo.centered && dragInfo.inside, dragInfo);
+  await go('home', 'light', 390, 844, 1300);
+  await swipePage('#content', 110, 430, 300, 430, 8); await sleep(650);
+  const wrapInfo = await ev("({ tab: document.body.dataset.tab, active: document.querySelector('.nav-item.active')?.dataset.tab, drawer: !!document.querySelector('#nav-drawer') })");
+  check('home_swipe_right_wrap_settings', wrapInfo.tab === 'settings' && wrapInfo.active === 'settings' && !wrapInfo.drawer, wrapInfo);
 
   /* ---------- 5. 命令面板：打开 / 分组 / 键盘 / 执行 / 焦点恢复 ---------- */
   await ev("document.querySelector('#btn-palette').click()"); await sleep(320);
@@ -169,7 +162,7 @@ try {
 
   /* ---------- 6. PWA 外壳缓存与页面加载 ---------- */
   const sw = await ev(`(async () => { try { const reg = await navigator.serviceWorker.ready; for (let i = 0; i < 40; i++) { if (navigator.serviceWorker.controller) break; await new Promise((r) => setTimeout(r, 100)); } const keys = await caches.keys(); let entries = 0; for (const k of keys) entries += (await (await caches.open(k)).keys()).length; return { active: !!(reg && reg.active), controller: !!navigator.serviceWorker.controller, keys, entries }; } catch (e) { return { error: String(e) }; } })()`);
-  check('pwa_shell_cached', sw.active && sw.controller && sw.keys.includes('acumen-console-6.3.0') && sw.entries >= 6, sw);
+  check('pwa_shell_cached', sw.active && sw.controller && sw.keys.some((k) => k.startsWith('acumen-console-')) && sw.entries >= 6, sw);
 
   /* ---------- 7. 响应式 / 大字号 / 主题 / 减少动效 ---------- */
   await go('home', 'dark', 390, 844, 1800);
@@ -186,13 +179,11 @@ try {
     }
     check('responsive_' + w, !bad, bad || { ok: true });
   }
-  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sid);
   await go('home', 'light', 390, 844, 1500);
-  await ev("document.querySelector('#btn-menu').click()"); await sleep(80);
-  const rmOpen = await ev("!document.querySelector('#nav-drawer').hidden");
-  await ev("document.querySelector('#drawer-close').click()"); await sleep(60);
-  const rmClosed = await ev("document.querySelector('#nav-drawer').hidden");
-  check('reduced_motion_drawer_instant', rmOpen && rmClosed, { rmOpen, rmClosed });
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }] }, sid);
+  await sleep(260);
+  const rm = await ev("getComputedStyle(document.querySelector('.nav-dock')).transitionDuration");
+  check('reduced_motion_dock_instant', /^0s|0\.0*s/.test(rm) || rm.split(',').every((x) => parseFloat(x) === 0), rm);
   check('runtime_zero_js_errors', jsErrors === 0, jsErrors);
 } catch (e) {
   check('script.completed', false, String((e && e.stack) || e).slice(0, 2000));

@@ -161,7 +161,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-gles"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "6.3.0"
+version = "6.4.0"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",

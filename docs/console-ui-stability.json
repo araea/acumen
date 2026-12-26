@@ -52,15 +52,15 @@
         "y1": 106,
         "toast": "toast",
         "overflow": 0,
-        "text": "我的功能  5 个功能 · 5 个已启用  已安装 5 发现新功能 筛选与排序 "
+        "text": "我的功能  5 个功能 · 5 个已启用  已安装 发现新功能 筛选与排序 按用"
       }
     },
     "tab_recovery_stable": {
       "ok": true,
       "detail": {
         "anim": "none",
-        "mut": 2,
-        "child": 1,
+        "mut": 0,
+        "child": 0,
         "y0": 500,
         "y1": 500,
         "toast": "toast",

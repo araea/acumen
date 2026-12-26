@@ -65,7 +65,7 @@
     {
       "name": "batch.80_receipts_in_one_channel_http_call",
       "ok": true,
-      "detail": "{'list_calls_delta': 1, 'http_reduction_vs_old_x': 80.0, 'batch_seconds': 0.0659}"
+      "detail": "{'list_calls_delta': 1, 'http_reduction_vs_old_x': 80.0, 'batch_seconds': 0.0868}"
     },
     {
       "name": "batch.all_80_matched_one_to_one_distinct_ids",
@@ -90,7 +90,7 @@
     {
       "name": "dismiss.works_directly_on_unknown_status",
       "ok": true,
-      "detail": "1798294014865"
+      "detail": "1798309532904"
     },
     {
       "name": "park.next_reconcile_zero_eventually_parks_unverified",
@@ -115,7 +115,7 @@
     {
       "name": "dismiss.works_on_unverified_and_pending",
       "ok": true,
-      "detail": "(1798294015239, 1798294015244)"
+      "detail": "(1798309534006, 1798309534012)"
     },
     {
       "name": "dismiss.scope_pending_clears_all_pending_and_unknown",
@@ -135,7 +135,7 @@
     {
       "name": "etag.unchanged_304_zero_bytes_across_seconds",
       "ok": true,
-      "detail": "{'cur_etag': '\"df2c4cfdccaa103e5637573faf53bfab\"'}"
+      "detail": "{'cur_etag': '\"9a11924e676b49d77c789b42bbe25ac6\"'}"
     },
     {
       "name": "etag.changed_summary_busts_cache_immediately",
@@ -145,16 +145,16 @@
     {
       "name": "etag.304_high_hit_and_smaller_faster",
       "ok": true,
-      "detail": "{'304_hits': 20, 'median_200_ms': 5.16, 'median_304_ms': 4.69, 'body_200_bytes': 18691}"
+      "detail": "{'304_hits': 20, 'median_200_ms': 6.01, 'median_304_ms': 5.59, 'body_200_bytes': 18696}"
     }
   ],
   "bench_live": {
     "batch_80_http_list_calls": 1,
-    "batch_80_wall_seconds": 0.0659,
+    "batch_80_wall_seconds": 0.0868,
     "http_list_reduction_x": 80.0,
-    "state_200_ms_median": 5.16,
-    "state_304_ms_median": 4.69,
-    "state_200_bytes": 18691,
+    "state_200_ms_median": 6.01,
+    "state_304_ms_median": 5.59,
+    "state_200_bytes": 18696,
     "state_304_hits": 20
   }
 }

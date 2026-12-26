@@ -48,7 +48,7 @@ const base = url;
 await viewport(360, 780);
 await media([{ name: 'prefers-color-scheme', value: 'light' }]);
 await navigate(base, 3000);
-const light = await evaluate("(() => { const vis = Array.from(document.querySelectorAll('button, .tonal-btn, .mini-btn, .card.tappable')).filter(e => e.offsetParent !== null); const small = vis.map(e => ({t:e.textContent.trim().slice(0,12), c:e.className, h:e.getBoundingClientRect().height})).filter(x => x.h < 44); const cs = getComputedStyle(document.body); const rootStyle = getComputedStyle(document.documentElement); return { overflow: document.documentElement.scrollWidth - window.innerWidth, cards: document.querySelectorAll('.card').length, small, bg: cs.backgroundColor, bgImage: cs.backgroundImage, primary: rootStyle.getPropertyValue('--md-primary').trim(), status: document.querySelector('#host-status').textContent, nav: document.querySelectorAll('.nav-item').length, svgNav: document.querySelectorAll('.nav-item svg use').length, topIcons: document.querySelectorAll('.top-actions svg use, .top-bar > .nav-menu svg use').length, sprite: !!document.querySelector('.icon-sprite'), searchFont: parseFloat(getComputedStyle(document.querySelector('#search')).fontSize), filterChips: document.querySelectorAll('.filter-panel .filter-chip').length, quickChips: document.querySelectorAll('.filter-panel .quick-chip').length, sortSelect: !!document.querySelector('#plugin-sort'), pluginCards: document.querySelectorAll('.plugin-card').length, home: !!document.querySelector('.home-page .home-hero'), homeRows: document.querySelectorAll('.home-page .task-row').length }; })()");
+const light = await evaluate("(() => { const vis = Array.from(document.querySelectorAll('button, .tonal-btn, .mini-btn, .card.tappable')).filter(e => e.offsetParent !== null); const small = vis.map(e => ({t:e.textContent.trim().slice(0,12), c:e.className, h:e.getBoundingClientRect().height})).filter(x => x.h < 44); const cs = getComputedStyle(document.body); const rootStyle = getComputedStyle(document.documentElement); return { overflow: document.documentElement.scrollWidth - window.innerWidth, cards: document.querySelectorAll('.card').length, small, bg: cs.backgroundColor, bgImage: cs.backgroundImage, primary: rootStyle.getPropertyValue('--md-primary').trim(), status: document.querySelector('#host-status').textContent, nav: document.querySelectorAll('.nav-item').length, svgNav: document.querySelectorAll('.nav-item svg use').length, topIcons: document.querySelectorAll('.top-actions svg use').length, sprite: !!document.querySelector('.icon-sprite'), searchFont: parseFloat(getComputedStyle(document.querySelector('#search')).fontSize), filterChips: document.querySelectorAll('.filter-panel .filter-chip').length, quickChips: document.querySelectorAll('.filter-panel .quick-chip').length, sortSelect: !!document.querySelector('#plugin-sort'), pluginCards: document.querySelectorAll('.plugin-card').length, home: !!document.querySelector('.home-page .home-hero'), homeRows: document.querySelectorAll('.home-page .task-row').length }; })()");
 check('narrow_no_overflow', light.overflow <= 1, light.overflow);
 const stateVersion = await evaluate("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/state?t=' + encodeURIComponent(t)); return (await r.json()).host.version; })()");
 check('narrow_cards_loaded', light.home && light.homeRows >= 4 && light.status !== '' && !light.status.includes('正在连接'), { home: light.home, rows: light.homeRows, status: light.status });
@@ -64,8 +64,8 @@ check('installed_filters_present', inst.filterChips >= 3 && inst.quickChips >= 4
 await navigate(base + sep + 'theme=dark&tab=updates');
 const dark = await evaluate("(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor, heroBg: (document.querySelector('.hero-card') ? getComputedStyle(document.querySelector('.hero-card')).backgroundImage : ''), heroColor: (document.querySelector('.hero-card') ? getComputedStyle(document.querySelector('.hero-card')).color : ''), text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth }))()");
 check('dark_theme_applied', dark.theme === 'dark' && dark.bg !== light.bg, dark.bg);
-const darkThemeIcon = await evaluate("document.querySelector('#theme-use') ? document.querySelector('#theme-use').getAttribute('href') : ''");
-check('theme_icon_switches_sun', darkThemeIcon === '#i-sun', darkThemeIcon);
+const darkChrome = await evaluate("({ topActions: document.querySelectorAll('.top-actions > button').length, menu: !!document.querySelector('#btn-menu'), drawer: !!document.querySelector('#nav-drawer') })");
+check('shell_without_drawer_clean', darkChrome.topActions === 2 && !darkChrome.menu && !darkChrome.drawer, darkChrome);
 check('updates_page', dark.text.includes('更新与版本') && dark.text.includes('检查更新'), dark.text.slice(0, 60));
 check('updates_hero_is_quiet_graphite', dark.heroBg === 'none' && dark.heroColor !== 'rgb(255, 255, 255)', { heroBg: dark.heroBg, heroColor: dark.heroColor });
 check('dark_no_overflow', dark.overflow <= 1, dark.overflow);
@@ -118,7 +118,7 @@ check('unresolved_badge_present', rec.badge, rec.badge);
 await navigate(base + sep + 'theme=light&tab=installed');
 await evaluate("document.documentElement.style.fontSize='22px'; window.scrollTo(0,0);");
 await sleep(150);
-const large = await evaluate("(() => ({ overflow: document.documentElement.scrollWidth - window.innerWidth, title: parseFloat(getComputedStyle(document.querySelector('.brand h1')).fontSize), cards: document.querySelectorAll('.card').length }))()");
+const large = await evaluate("(() => ({ overflow: document.documentElement.scrollWidth - window.innerWidth, title: parseFloat(getComputedStyle(document.querySelector('.brand-name, .brand h1')).fontSize), cards: document.querySelectorAll('.card').length }))()");
 check('large_text_reflows', large.overflow <= 1 && large.title >= 26 && large.cards >= 1, large);
 await evaluate("document.documentElement.style.fontSize=''");
 // plugin sheet
@@ -159,16 +159,12 @@ if (panelInfo) {
   }
   check('panel_sheet_opens', opened && ps.open && ps.title && (ps.data || ps.buttons > 0) && ps.overflow <= 1, ps);
 }
-// navigation drawer
-await navigate(base + sep + 'theme=light&tab=installed');
-await evaluate("document.querySelector('#btn-menu').click()");
-await sleep(250);
-const drawer = await evaluate("(() => { const d = document.querySelector('#nav-drawer'); return { open: !d.hidden, links: d.querySelectorAll('.drawer-link').length, inside: d.contains(document.activeElement), expanded: document.querySelector('#btn-menu').getAttribute('aria-expanded') }; })()");
-check('drawer_opens_with_all_pages', drawer.open && drawer.links >= 12 && drawer.inside && drawer.expanded === 'true', drawer);
-await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
-await sleep(150);
-const drawerClosed = await evaluate("document.querySelector('#nav-drawer').hidden");
-check('drawer_escape_closes', drawerClosed, drawerClosed);
+// settings tool hub replaces navigation drawer
+await navigate(base + sep + 'theme=light&tab=settings', 1500);
+await evaluate("document.querySelector('[data-action=\"settings-tab\"][data-stab=\"system\"]').click()");
+await sleep(350);
+const hub = await evaluate("(() => { const tiles = Array.from(document.querySelectorAll('.hub-tile')); return { tiles: tiles.length, labels: tiles.map((b) => b.querySelector('b').textContent), over: document.documentElement.scrollWidth - innerWidth, drawer: !!document.querySelector('#nav-drawer'), menu: !!document.querySelector('#btn-menu') }; })()");
+check('settings_tool_hub_replaces_drawer', hub.tiles === 8 && hub.labels.includes('更新与版本') && hub.labels.includes('实时日志') && hub.labels.includes('全部插件配置') && hub.labels.includes('迁移与核验') && !hub.drawer && !hub.menu && hub.over <= 1, hub);
 // config center
 await navigate(base + sep + 'theme=light&tab=config', 1200);
 const configPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, edit: document.querySelectorAll('[data-action=\"open-plugin-config\"]').length, filterChips: document.querySelectorAll('.filter-panel .filter-chip').length, quickChips: document.querySelectorAll('.filter-panel .quick-chip').length }))()");
@@ -211,10 +207,10 @@ check('reduced_motion_respected', motion.animation === 'none' && motion.dur === 
 await media([{ name: 'prefers-color-scheme', value: 'light' }]);
 // weak/offline network shows error and recovers
 await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 }, sid);
-await evaluate("document.querySelector('#btn-refresh').click()");
+await evaluate("window.dispatchEvent(new Event('offline'))");
 await sleep(300);
 const offline = await evaluate("document.querySelector('#host-status').textContent");
-check('offline_shows_error', offline.includes('失败') || offline.includes('未连接'), offline);
+check('offline_shows_error', offline.includes('断开') || offline.includes('失败') || offline.includes('未连接'), offline);
 await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, sid);
 await navigate(base);
 const recovered = await evaluate("document.querySelector('#host-status').textContent");

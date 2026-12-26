@@ -119,22 +119,6 @@
 .look-copy { color: var(--md-sys-color-on-surface-variant); }
 .look-dot { background: var(--md-sys-color-success); box-shadow: 0 0 0 4px color-mix(in srgb, var(--md-sys-color-success) 20%, transparent); }
 
-/* —— 抽屉：安静的数字，去掉像辅助标记的黑色方块 —— */
-.drawer-link { min-height: 48px; border-radius: 16px; }
-.drawer-link .drawer-count {
-  margin-inline-start: auto; padding: 0 2px; border: 0; border-radius: 0;
-  background: transparent !important; color: var(--md-sys-color-on-surface-variant) !important;
-  font-size: .72rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .01em;
-  opacity: 1;
-}
-.drawer-link .drawer-count.accent { color: var(--md-sys-color-primary) !important; opacity: 1; font-weight: 720; }
-.drawer-link.active .drawer-count { color: var(--md-sys-color-on-secondary-container) !important; opacity: 1; }
-.drawer-link.active .drawer-count.accent { color: var(--md-sys-color-primary) !important; opacity: 1; }
-.drawer-link .drawer-count:empty { display: none; }
-.nav-drawer { touch-action: pan-y; }
-.nav-drawer:focus, .nav-drawer:focus-visible { outline: none !important; }
-.drawer-link:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: -2px; }
-
 /* —— 记忆搜索：焦点落在整颗胶囊上，输入框内部不再出现矩形黑框 —— */
 .mem-search-field {
   border-radius: 999px;
@@ -225,5 +209,4 @@
 }
 @media (forced-colors: active) {
   .log-jump-latest { border: 1px solid ButtonText !important; }
-  .drawer-link .drawer-count { color: LinkText !important; }
 }

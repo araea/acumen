@@ -9,6 +9,8 @@ pub struct Config {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub subscriptions: Vec<Group>,
     pub site_url: String,
+    /// 远天排序台机器人只读令牌（Bearer）。站点 /api/inbox、/api/pdf 与架位速查都要求鉴权。
+    pub access_token: String,
     pub reminders_enabled: bool,
     pub shift_report_enabled: bool,
     pub period_report_enabled: bool,
@@ -39,6 +41,7 @@ impl Default for Config {
             enabled: true,
             subscriptions: Vec::new(),
             site_url: "https://120.26.241.127/yuantian/".into(),
+            access_token: String::new(),
             reminders_enabled: true,
             shift_report_enabled: true,
             period_report_enabled: true,
@@ -110,6 +113,14 @@ impl Config {
 
     pub fn commands_anywhere(&self) -> bool {
         !matches!(self.command_scope.trim(), "routes" | "targets" | "only")
+    }
+
+    pub fn token(&self) -> &str {
+        self.access_token.trim()
+    }
+
+    pub fn has_token(&self) -> bool {
+        !self.token().is_empty()
     }
 
     pub fn copies(&self) -> u32 {
@@ -190,6 +201,14 @@ impl Config {
         }
         base_url(&self.site_url)
             .map_err(|_| "站点须为 HTTPS 地址，不含账号、查询串或片段".to_owned())?;
+        if !self.token().is_empty()
+            && self
+                .token()
+                .chars()
+                .any(|ch| ch.is_whitespace() || ch.is_control() || !ch.is_ascii())
+        {
+            return Err("只读令牌格式无效：应为站点 api_token 原文，不含空格或换行".into());
+        }
         Ok(())
     }
 }
@@ -530,6 +549,25 @@ mod tests {
         assert_eq!(c.summary_scale, 2.5);
         assert!(c.push_format == "image" && c.report_format == "image");
         assert!(c.check().is_ok());
+        assert!(c.access_token.is_empty() && !c.has_token());
+    }
+
+    #[test]
+    fn token_validation_accepts_site_secret_and_rejects_whitespace() {
+        let mut c = Config {
+            access_token: "  DqeJRh5t7TdsQK3VoxYhNeYVWOdhVrFcIS-LHloSinU  ".into(),
+            ..Default::default()
+        };
+        assert!(c.check().is_ok());
+        assert_eq!(c.token(), "DqeJRh5t7TdsQK3VoxYhNeYVWOdhVrFcIS-LHloSinU");
+        assert!(c.has_token());
+        c.access_token = "bad token".into();
+        assert!(c.check().unwrap_err().contains("只读令牌"));
+        c.access_token = "bad
+token".into();
+        assert!(c.check().is_err());
+        c.access_token = "中文令牌".into();
+        assert!(c.check().is_err());
     }
 
     #[test]

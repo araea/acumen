@@ -97,12 +97,13 @@ try {
 
   // 2. 设置保存 -> 自动备份；备份页查看差异并恢复
   await navigate('settings', 1500);
-  await waitFor("!!document.querySelector('#sf-name') && !!document.querySelector('[data-action=\"save-settings\"]')", 10000);
+  await waitFor("!!document.querySelector('#sf-prefix-input') && !!document.querySelector('[data-action=\"save-settings\"]')", 10000);
   const dirtyBefore = await evaluate("!document.querySelector('#settings-dirty').hidden");
-  await evaluate("(() => { const i = document.querySelector('#sf-name'); i.value = '知微UI'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+  await evaluate("(() => { const i = document.querySelector('#sf-prefix-input'); i.value = '~'; document.querySelector('[data-action=\"prefix-add\"]').click(); return true; })()");
+  await sleep(200);
   const dirtyAfter = await evaluate("!document.querySelector('#settings-dirty').hidden");
   await evaluate("document.querySelector('[data-action=\"save-settings\"]').click()");
-  const settingsSaved = await waitFor("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/settings?t=' + encodeURIComponent(t)); const d = await r.json(); return d.settings && d.settings.instance_name === '知微UI'; })()", 6000);
+  const settingsSaved = await waitFor("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/settings?t=' + encodeURIComponent(t)); const d = await r.json(); return d.settings && d.settings.command_prefix && d.settings.command_prefix.includes('~'); })()", 6000);
   check('e2e.settings_saved_and_dirty_cleared', !dirtyBefore && dirtyAfter && settingsSaved, { dirtyBefore, dirtyAfter, settingsSaved });
   await navigate('backups', 1500);
   await waitFor("document.querySelectorAll('.backup-item').length > 0", 10000);
@@ -117,7 +118,7 @@ try {
   await evaluate("document.querySelector('[data-action=\"backup-restore\"]')?.click()");
   await sleep(250);
   await evaluate("(() => { const d = document.querySelector('#confirm-dialog'); if (!d.hidden) document.querySelector('#confirm-ok').click(); })()");
-  const restored = await waitFor("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/settings?t=' + encodeURIComponent(t)); const d = await r.json(); return d.settings && d.settings.instance_name === '知微'; })()", 7000);
+  const restored = await waitFor("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/settings?t=' + encodeURIComponent(t)); const d = await r.json(); return d.settings && d.settings.command_prefix && !d.settings.command_prefix.includes('~'); })()", 7000);
   check('e2e.backup_restore_via_ui', restored, restored);
 
   // 3. 日志页搜索与筛选

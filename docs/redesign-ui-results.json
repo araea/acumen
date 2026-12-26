@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "count": 64,
+  "count": 60,
   "failed": 0,
   "results": {
     "filters.flat_no_hscroll": {
@@ -12,13 +12,13 @@
         "chipCount": 7,
         "quickCount": 5,
         "labels": [
-          "全部9",
-          "AI 智能1",
-          "群聊互动3",
-          "群聊管理1",
-          "图片与视频1",
-          "资讯与提醒1",
-          "系统与工具2"
+          "全部",
+          "AI 智能",
+          "群聊互动",
+          "群聊管理",
+          "图片与视频",
+          "资讯与提醒",
+          "系统与工具"
         ],
         "allVisible": true,
         "gridOver": false,
@@ -29,22 +29,22 @@
     "filters.all_labels_canonical": {
       "ok": true,
       "detail": [
-        "全部9",
-        "AI 智能1",
-        "群聊互动3",
-        "群聊管理1",
-        "图片与视频1",
-        "资讯与提醒1",
-        "系统与工具2"
+        "全部",
+        "AI 智能",
+        "群聊互动",
+        "群聊管理",
+        "图片与视频",
+        "资讯与提醒",
+        "系统与工具"
       ]
     },
     "brand.new_logo_unified": {
       "ok": true,
       "detail": {
-        "logos": 2,
+        "logos": 1,
         "uses": true,
         "sym": true,
-        "drawerLogo": true,
+        "drawer": false,
         "size": 36
       }
     },
@@ -77,13 +77,13 @@
           "群聊管理"
         ],
         "labels": [
-          "全部9",
-          "AI 智能1",
-          "群聊互动3",
-          "群聊管理1",
-          "图片与视频1",
-          "资讯与提醒1",
-          "系统与工具2"
+          "全部",
+          "AI 智能",
+          "群聊互动",
+          "群聊管理",
+          "图片与视频",
+          "资讯与提醒",
+          "系统与工具"
         ]
       }
     },
@@ -113,13 +113,13 @@
     "library.grouped_panel_layout": {
       "ok": true,
       "detail": {
-        "summaryH": 58,
+        "summaryH": 56,
         "aligned": true,
         "groups": 6,
         "rows": 9,
-        "maxRow": 72,
-        "avgRow": 72,
-        "panelRadius": 24,
+        "maxRow": 64,
+        "avgRow": 64,
+        "panelRadius": 20,
         "heading": "我的功能",
         "stats": "9 个功能 · 9 个已启用",
         "hiddenChips": true
@@ -130,7 +130,7 @@
       "detail": {
         "display": "grid",
         "wrap": "wrap",
-        "bodyH": 349,
+        "bodyH": 325,
         "chips": 12,
         "inside": true,
         "selH": 44,
@@ -242,7 +242,7 @@
       "ok": true,
       "detail": {
         "hero": true,
-        "primary": "开始设置",
+        "primary": "跳到配置",
         "manageExists": true,
         "manageOpen": false,
         "heroRemove": false,
@@ -281,7 +281,7 @@
         "actInAlert": true,
         "action": "scroll-failed",
         "inside": true,
-        "btnW": 302,
+        "btnW": 306,
         "alertW": 336,
         "adv": true,
         "advOpen": false,
@@ -335,7 +335,7 @@
     "recovery.narrow_action_full_row": {
       "ok": true,
       "detail": {
-        "btnW": 302,
+        "btnW": 306,
         "alertW": 336
       }
     },
@@ -343,66 +343,50 @@
       "ok": true,
       "detail": {
         "skip": false,
-        "rightGap": 17,
+        "rightGap": 15,
         "sameRow": true
       }
     },
-    "nav.menu_button_leading_left": {
+    "nav.shell_has_no_drawer": {
       "ok": true,
       "detail": {
-        "w": 44,
-        "h": 44,
-        "leftOfBrand": true,
-        "leftHalf": true,
-        "inTop": true,
-        "label": "打开导航菜单",
+        "menu": false,
+        "drawer": false,
+        "left": 12,
+        "h": 52,
         "over": 0
       }
     },
-    "drawer.advanced_pro_tools_folded": {
+    "settings.tool_hub_entries": {
       "ok": true,
       "detail": {
-        "open": true,
-        "links": 18,
-        "adv": true,
-        "advOpen": false,
-        "advText": "高级工具\n配置总览、离线安装、审计、迁移与备份",
-        "sumH": 53,
-        "activeInside": false
+        "count": 8,
+        "labels": [
+          "更新与版本",
+          "运行状态与消息送达",
+          "实时日志",
+          "全部插件配置",
+          "审计记录",
+          "配置备份",
+          "迁移与核验",
+          "安装本地插件包"
+        ],
+        "minH": 64,
+        "over": 0
       }
     },
-    "drawer.escape_closes": {
+    "gesture.home_swipe_right_wraps_settings": {
+      "ok": true,
+      "detail": {
+        "tab": "settings",
+        "active": "settings",
+        "drawer": false,
+        "over": 0
+      }
+    },
+    "gesture.settings_swipe_left_returns_home": {
       "ok": true,
       "detail": true
-    },
-    "gesture.edge_swipe_opens_drawer": {
-      "ok": true,
-      "detail": {
-        "open": true,
-        "scrim": true,
-        "focus": "nav-drawer",
-        "transform": ""
-      }
-    },
-    "gesture.drawer_swipe_left_closes": {
-      "ok": true,
-      "detail": {
-        "hidden": true,
-        "scrim": true
-      }
-    },
-    "gesture.threshold_prevents_accidental_open": {
-      "ok": true,
-      "detail": true
-    },
-    "gesture.home_swipe_right_opens_drawer": {
-      "ok": true,
-      "detail": {
-        "open": true,
-        "scrim": true,
-        "tab": "home",
-        "transform": ""
-      }
     },
     "gesture.tab_swipe_left_next": {
       "ok": true,
@@ -417,8 +401,8 @@
       "detail": {
         "pos": "fixed",
         "radius": 28,
-        "blur": "blur(18px) saturate(1.25)",
-        "bg": "color(srgb 0.992157 0.984314 0.968627 / 0.88)",
+        "blur": "blur(22px) saturate(1.5)",
+        "bg": "color(srgb 0.992157 0.984314 0.968627 / 0.84)",
         "indW": 49,
         "centered": true,
         "labelColor": "rgb(41, 43, 47)",
@@ -433,7 +417,7 @@
         "peek": true,
         "peekText": "记忆",
         "target": "memory",
-        "ind": "translate3d(142.04px, 8.98px, 0px) 53.9px",
+        "ind": "translate3d(144.39px, 8px, 0px) scale(1.016, 0.992) 49.2px",
         "body": true
       }
     },
@@ -448,7 +432,7 @@
         "peek": true,
         "peekText": "功能",
         "target": "installed",
-        "ind": "translate3d(77.05px, 8.9px, 0px) 53.49px",
+        "ind": "translate3d(79.19px, 8px, 0px) scale(1.016, 0.992) 49.2px",
         "body": true
       }
     },
@@ -464,8 +448,8 @@
       "ok": true,
       "detail": {
         "normal": {
-          "dx": -0.04,
-          "dy": 0.02,
+          "dx": 0,
+          "dy": 0,
           "pillW": 49.1875,
           "itemW": 65.203125,
           "labelHidden": true,
@@ -492,8 +476,8 @@
         "afterCancel": {
           "dragging": false,
           "active": "installed",
-          "dx": 0.49,
-          "dy": 0.02
+          "dx": -0.01,
+          "dy": 0
         }
       }
     },
@@ -514,7 +498,7 @@
         "dup": 0,
         "enter": true,
         "anim": "zw-page-enter",
-        "opacity": 0.809756,
+        "opacity": 0.80978,
         "transform": "none",
         "active": "installed",
         "pages": 1,
@@ -546,10 +530,6 @@
         "opacity": 1,
         "active": "memory"
       }
-    },
-    "keyboard.alt_m_opens_drawer": {
-      "ok": true,
-      "detail": true
     },
     "keyboard.alt_arrow_switches_tab": {
       "ok": true,
@@ -636,7 +616,8 @@
     "settings.auto_visible_advanced_folded": {
       "ok": true,
       "detail": {
-        "sfName": true,
+        "instanceName": false,
+        "prefix": true,
         "adv": true,
         "advOpen": false,
         "auto": true,

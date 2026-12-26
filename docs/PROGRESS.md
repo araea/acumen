@@ -1,5 +1,14 @@
 # 知微 Acumen 进展
 
+## 6.4.0（2026-12-27）GLES 令牌鉴权恢复、漏单/PDF/打印包补推与控制台「克制」精修
+
+- 宿主/控制台 6.4.0；SDK 6.0.0；proto 3.8.0；插件仅升版 `gles 2.3.0`（其余 27 包复用已验证签名包）。
+- 根因：6.3.0 的 GLES 2.2.0 误删只读令牌，真实远天站点 `/api/inbox`、`/api/pdf`、`/api/sort-guide` 均要求机器人 Bearer；生产 01:15 升级后 `tick` 401 且被 `Ok({"ok":false})` 吞成 `job done`，7 张新单与 PDF/打印包完全没推。
+- GLES 2.3.0：恢复 `access_token` secret 与面板字段（留空不改、`token_set` only）、所有请求 `Authorization: Bearer`、401/403 中文详情、健康检查与轮询日志（同错误 5 分钟一条、恢复 info 一条）、token 校验；mock 强化鉴权并新增缺失/错误/清空恢复、留空保留、PDF/速查鉴权回归。
+- 控制台 6.4：移除侧栏抽屉与菜单键（首页右滑环绕设置）、Dock 纯合成器位移 + 滚动整条缩放、设置 8 项工具入口、移除实例名称表单、筛选单点计数/胶囊换行/底部排序清除、`.recent-chip` 44px、SW 版本 6.4.0。
+- 验收：`cargo test --locked --offline --workspace` 全过（gles 63/5 ignored）；`tests/gles.py` 148/148、`features.py` 62/62、`plugins.py` 306/306、`console.py` 111 项、`console_pro.py` 86/86、`redesign.py` 60/60、`config_truth.py` 17/17、`host_apis.py` 24/24；`ui_refine_e2e` 28/28、`ui_v6_e2e` 19/19、`ui_settings_gles_e2e` 38/38、`ui_gles_touch` 20/20、`ui_contrast_v6` 46 状态 0 违规、生产只读 UI 30/30；证据 `docs/design-6.4.0.md`、`docs/refine-6.4.0.json`、`docs/contrast-6.4.0.json`、`docs/v6-6.4.0.json`、`docs/ui-settings-gles-6.4.0.json`、`docs/gles-touch-6.4.0.json`、`docs/performance/console-6.4.0.json`、`docs/screenshots/v640/`。
+- 发布与生产：TUF v48→v49（394 targets，43 文件上传、886 基线跳过，timestamp `9d353293…`）；宿主 26,217,208 B `c3dfc3e4…`，gles 2.3.0 `946fb816…`，console bundle `25c0cdfc…`，core gz `7a9405e1…`；阿里云 HTTPS 字节一致 + immutable/no-cache；本机生产 `~/dev/acumen3` 升级 PID 8819（gles worker 2.3.0 pid 8880），恢复令牌后立即补推 7 张漏单卡片/7 份原版 PDF/21 页打印包给王师傅（9 条 sent 回执），28 包/21 启用、双连接 online+events_live+connected、worker_errors=[]、doctor/config validate ok、未决回执 0、`update check` 收敛 v49；GitHub Release v6.4.0。证据 `docs/release-6.4.0.json`、`docs/production-6.4.0.json`。
+
 ## 6.3.0（2026-12-27）指令前缀列表、GLES 推送台重做与单一配置面
 
 - 宿主/控制台 6.3.0；SDK 6.0.0；proto 3.8.0；插件仅升版 `gles 2.2.0`（其余 27 包复用已验证签名包）。

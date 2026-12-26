@@ -103,14 +103,21 @@ for (const theme of ['light', 'dark']) {
     }
   }
 }
-// 抽屉与命令面板的对比度（浅/深）
+// 新筛选面板、设置工具入口与命令面板的对比度（浅/深）
 for (const theme of ['light', 'dark']) {
-  await send('Page.navigate', { url: url + sep + 'tab=home&theme=' + theme }, sid); await sleep(1200);
-  await ev("document.querySelector('#btn-menu').click()"); await sleep(400);
-  let bad = await ev(auditExpr.replace("if (el.closest('.nav-drawer') || el.closest('#palette') || el.closest('#sheet') || el.closest('[hidden]')) return;", "if (el.closest('#palette') || el.closest('#sheet') || el.closest('[hidden]')) return;"));
-  out.pages[theme + ':drawer'] = { ok: bad.length === 0, violations: bad.length };
-  if (bad.length) { out.violations[theme + ':drawer'] = bad; totalBad += bad.length; }
-  await ev("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))"); await sleep(120);
+  await send('Page.navigate', { url: url + sep + 'tab=installed&theme=' + theme }, sid); await sleep(1200);
+  await ev("document.querySelector('.filter-options summary')?.click()"); await sleep(280);
+  await ev("document.querySelector('.filter-chip[data-section=media]')?.click()"); await sleep(180);
+  let bad = await ev(auditExpr);
+  out.pages[theme + ':filter_open'] = { ok: bad.length === 0, violations: bad.length };
+  if (bad.length) { out.violations[theme + ':filter_open'] = bad; totalBad += bad.length; }
+  await send('Page.navigate', { url: url + sep + 'tab=settings&theme=' + theme }, sid); await sleep(1200);
+  await ev("document.querySelector('[data-stab=system]')?.click()"); await sleep(360);
+  bad = await ev(auditExpr);
+  out.pages[theme + ':settings_system'] = { ok: bad.length === 0, violations: bad.length };
+  if (bad.length) { out.violations[theme + ':settings_system'] = bad; totalBad += bad.length; }
+  if (outDir && theme === 'light') { const s = await send('Page.captureScreenshot', { format: 'png' }, sid); fs.writeFileSync(outDir + '/settings-system-' + theme + '.png', Buffer.from(s.data, 'base64')); }
+  await send('Page.navigate', { url: url + sep + 'tab=home&theme=' + theme }, sid); await sleep(1100);
   await ev("document.querySelector('#btn-palette').click()"); await sleep(320);
   bad = await ev(auditExpr.replace("if (el.closest('.nav-drawer') || el.closest('#palette') || el.closest('#sheet') || el.closest('[hidden]')) return;", "if (el.closest('#sheet') || el.closest('[hidden]')) return;"));
   if (!bad.length) {

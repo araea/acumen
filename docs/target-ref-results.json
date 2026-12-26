@@ -13,37 +13,37 @@
     {
       "name": "target.resolve.opaque_handle",
       "ok": true,
-      "detail": "{'ref': 'r1_09453a836953f90d36473c2eb3f61cd6f1ef', 'kind': 'group', 'label': 'group'}"
+      "detail": "{'ref': 'r1_8af07a03cd495e3549f8e52da2cad267fab1', 'kind': 'group', 'label': 'group'}"
     },
     {
       "name": "target.resolve.no_platform_leak",
       "ok": true,
-      "detail": "{'ref': 'r1_09453a836953f90d36473c2eb3f61cd6f1ef', 'kind': 'group', 'label': 'group'}"
+      "detail": "{'ref': 'r1_8af07a03cd495e3549f8e52da2cad267fab1', 'kind': 'group', 'label': 'group'}"
     },
     {
       "name": "message.send.routes_to_resolved_target",
       "ok": true,
-      "detail": "[{'channel': {'id': 'g-target', 'type': 0}, 'channel_id': 'g-target', 'content': 'HELLO_ROUTE', 'created_at': 1798294130295, 'group_id': 'g-target', 'guild': {'id': 'g-target'}, 'id': 'out-2', 'message_seq': 1000002, 'message_type': 'group', 'params': {'channel_id': 'g-target', 'content': 'HELLO_ROUTE', 'group_id': 'g-target', 'idempotency_key': 'acumen:probe_target:red:bot-1:g-target:rc-249a21892b4b62650002', 'message': [{'data': {'text': 'HELLO_ROUTE'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 'timestamp': 179829413"
+      "detail": "[{'channel': {'id': 'g-target', 'type': 0}, 'channel_id': 'g-target', 'content': 'HELLO_ROUTE', 'created_at': 1798309632430, 'group_id': 'g-target', 'guild': {'id': 'g-target'}, 'id': 'out-2', 'message_seq': 1000002, 'message_type': 'group', 'params': {'channel_id': 'g-target', 'content': 'HELLO_ROUTE', 'group_id': 'g-target', 'idempotency_key': 'acumen:probe_target:red:bot-1:g-target:rc-249a1267ca670dbe0002', 'message': [{'data': {'text': 'HELLO_ROUTE'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': None}, 'platform': 'red', 'self_id': 'bot-1', 'timestamp': 179830963"
     },
     {
       "name": "message.send.returns_host_receipt",
       "ok": true,
-      "detail": "{'channel': {'id': 'g-src', 'type': 0}, 'channel_id': 'g-src', 'content': 'TARGET_SENT rc-249a21892b4b62650002 sent', 'created_at': 1798294130300, 'group_id': 'g-src', 'guild': {'id': 'g-src'}, 'id': 'out-3', 'message_seq': 1000003, 'message_type': 'group', 'params': {'channel_id': 'g-src', 'content': 'TARGET_SENT rc-249a21892b4b62650002 sent', 'group_id': 'g-src', 'idempotency_key': 'acumen:probe_target:red:bot-1:g-src:rc-c252bfd7abf320e60003', 'message': [{'data': {'text': 'TARGET_SENT rc-249a21892b4b62650002 sent'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': Non"
+      "detail": "{'channel': {'id': 'g-src', 'type': 0}, 'channel_id': 'g-src', 'content': 'TARGET_SENT rc-249a1267ca670dbe0002 sent', 'created_at': 1798309632439, 'group_id': 'g-src', 'guild': {'id': 'g-src'}, 'id': 'out-3', 'message_seq': 1000003, 'message_type': 'group', 'params': {'channel_id': 'g-src', 'content': 'TARGET_SENT rc-249a1267ca670dbe0002 sent', 'group_id': 'g-src', 'idempotency_key': 'acumen:probe_target:red:bot-1:g-src:rc-c2528c39484004720003', 'message': [{'data': {'text': 'TARGET_SENT rc-249a1267ca670dbe0002 sent'}, 'type': 'text'}], 'message_type': 'group', 'reply_to': None, 'user_id': Non"
     },
     {
       "name": "media.upload.binds_target_login",
       "ok": true,
-      "detail": "[{'channel': {'id': 'g-src', 'type': 0}, 'channel_id': 'g-src', 'content': '{\"ref\":\"r1_09453a836953f90d36473c2eb3f61cd6f1ef\",\"kind\":\"group\",\"label\":\"group\"}', 'created_at': 1798294130239, 'group_id': 'g-src', 'guild': {'id': 'g-src'}, 'id': 'out-1', 'message_seq': 1000001, 'message_type': 'group', 'params': {'channel_id': 'g-src', 'content': '{\"ref\":\"r1_09453a836953f90d36473c2eb3f61cd6f1ef\",\"kind\":\"group\",\"label\":\"group\"}', 'group_id': 'g-src', 'idempotency_key': 'acumen:probe_target:red:bot-1:g-src:rc-86c3ab42adca37c20001', 'message': [{'data': {'text': '{\"ref\":\"r1_09453a836953f90d36473c2eb3f"
+      "detail": "[{'channel': {'id': 'g-src', 'type': 0}, 'channel_id': 'g-src', 'content': '{\"ref\":\"r1_8af07a03cd495e3549f8e52da2cad267fab1\",\"kind\":\"group\",\"label\":\"group\"}', 'created_at': 1798309632409, 'group_id': 'g-src', 'guild': {'id': 'g-src'}, 'id': 'out-1', 'message_seq': 1000001, 'message_type': 'group', 'params': {'channel_id': 'g-src', 'content': '{\"ref\":\"r1_8af07a03cd495e3549f8e52da2cad267fab1\",\"kind\":\"group\",\"label\":\"group\"}', 'group_id': 'g-src', 'idempotency_key': 'acumen:probe_target:red:bot-1:g-src:rc-86c398ac4c8153c80001', 'message': [{'data': {'text': '{\"ref\":\"r1_8af07a03cd495e3549f8e52da2c"
     },
     {
       "name": "target.resolve.rejects_invalid_spec",
       "ok": true,
-      "detail": "[{'channel': {'id': 'g-src', 'type': 0}, 'channel_id': 'g-src', 'content': '{\"ref\":\"r1_09453a836953f90d36473c2eb3f61cd6f1ef\",\"kind\":\"group\",\"label\":\"group\"}', 'created_at': 1798294130239, 'group_id': 'g-src', 'guild': {'id': 'g-src'}, 'id': 'out-1', 'message_seq': 1000001, 'message_type': 'group', 'params': {'channel_id': 'g-src', 'content': '{\"ref\":\"r1_09453a836953f90d36473c2eb3f61cd6f1ef\",\"kind\":\"group\",\"label\":\"group\"}', 'group_id': 'g-src', 'idempotency_key': 'acumen:probe_target:red:bot-1:g-src:rc-86c3ab42adca37c20001', 'message': [{'data': {'text': '{\"ref\":\"r1_09453a836953f90d36473c2eb3f"
+      "detail": "[{'channel': {'id': 'g-src', 'type': 0}, 'channel_id': 'g-src', 'content': '{\"ref\":\"r1_8af07a03cd495e3549f8e52da2cad267fab1\",\"kind\":\"group\",\"label\":\"group\"}', 'created_at': 1798309632409, 'group_id': 'g-src', 'guild': {'id': 'g-src'}, 'id': 'out-1', 'message_seq': 1000001, 'message_type': 'group', 'params': {'channel_id': 'g-src', 'content': '{\"ref\":\"r1_8af07a03cd495e3549f8e52da2cad267fab1\",\"kind\":\"group\",\"label\":\"group\"}', 'group_id': 'g-src', 'idempotency_key': 'acumen:probe_target:red:bot-1:g-src:rc-86c398ac4c8153c80001', 'message': [{'data': {'text': '{\"ref\":\"r1_8af07a03cd495e3549f8e52da2c"
     },
     {
       "name": "target.resolve.invalid_does_not_send",
       "ok": true,
-      "detail": "[{'channel': {'id': 'g-src', 'type': 0}, 'channel_id': 'g-src', 'content': '{\"ref\":\"r1_09453a836953f90d36473c2eb3f61cd6f1ef\",\"kind\":\"group\",\"label\":\"group\"}', 'created_at': 1798294130239, 'group_id': 'g-src', 'guild': {'id': 'g-src'}, 'id': 'out-1', 'message_seq': 1000001, 'message_type': 'group', 'params': {'channel_id': 'g-src', 'content': '{\"ref\":\"r1_09453a836953f90d36473c2eb3f61cd6f1ef\",\"kind\":\"group\",\"label\":\"group\"}', 'group_id': 'g-src', 'idempotency_key': 'acumen:probe_target:red:bot-1:g-src:rc-86c3ab42adca37c20001', 'message': [{'data': {'text': '{\"ref\":\"r1_09453a836953f90d36473c2eb3f"
+      "detail": "[{'channel': {'id': 'g-src', 'type': 0}, 'channel_id': 'g-src', 'content': '{\"ref\":\"r1_8af07a03cd495e3549f8e52da2cad267fab1\",\"kind\":\"group\",\"label\":\"group\"}', 'created_at': 1798309632409, 'group_id': 'g-src', 'guild': {'id': 'g-src'}, 'id': 'out-1', 'message_seq': 1000001, 'message_type': 'group', 'params': {'channel_id': 'g-src', 'content': '{\"ref\":\"r1_8af07a03cd495e3549f8e52da2cad267fab1\",\"kind\":\"group\",\"label\":\"group\"}', 'group_id': 'g-src', 'idempotency_key': 'acumen:probe_target:red:bot-1:g-src:rc-86c398ac4c8153c80001', 'message': [{'data': {'text': '{\"ref\":\"r1_8af07a03cd495e3549f8e52da2c"
     }
   ]
 }

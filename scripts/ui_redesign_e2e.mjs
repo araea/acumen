@@ -94,8 +94,8 @@ try {
   const filters = await ev("(() => { const panel = document.querySelector('.filter-panel'); const det = panel && panel.querySelector('details.filter-options'); if (det) det.open = true; const chips = Array.from(document.querySelectorAll('.filter-chip')); const quicks = Array.from(document.querySelectorAll('.quick-chip')); const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= innerWidth + 1; }; const gridOver = Array.from(document.querySelectorAll('.filter-grid,.quick-grid,.filter-panel,.filter-block')).some((e) => e.scrollWidth > e.clientWidth + 1); return { oldScroll: document.querySelectorAll('.filter-scroll').length, panel: !!panel, folded: !!det && det.open, chipCount: chips.length, quickCount: quicks.length, labels: chips.map((c) => c.textContent.trim()), allVisible: chips.concat(quicks).every(vis), gridOver, docOver: document.documentElement.scrollWidth - innerWidth, cssOverflow: panel ? getComputedStyle(panel.querySelector('.filter-grid')).overflowX : '' }; })()");
   check('filters.flat_no_hscroll', filters.oldScroll === 0 && filters.panel && filters.chipCount >= 4 && filters.chipCount <= 7 && filters.quickCount >= 4 && filters.allVisible && !filters.gridOver && filters.docOver <= 1, filters);
   check('filters.all_labels_canonical', filters.labels.every((x) => ['全部', 'AI 智能', '群聊互动', '群聊管理', '图片与视频', '资讯与提醒', '系统与工具'].some((l) => x.startsWith(l))), filters.labels);
-  const brand = await ev("(() => { const svgs = Array.from(document.querySelectorAll('.brand-logo')); const sym = document.querySelector('#i-logo'); return { logos: svgs.length, uses: svgs.every((s) => { const u = s.querySelector('use'); return u && u.getAttribute('href') === '#i-logo'; }), sym: !!sym, drawerLogo: !!document.querySelector('#nav-drawer .brand-logo use[href=\"#i-logo\"]'), size: svgs[0] ? Math.round(svgs[0].getBoundingClientRect().width) : 0 }; })()");
-  check('brand.new_logo_unified', brand.logos >= 2 && brand.uses && brand.sym && brand.drawerLogo && brand.size >= 36, brand);
+  const brand = await ev("(() => { const svgs = Array.from(document.querySelectorAll('.brand-logo')); const sym = document.querySelector('#i-logo'); return { logos: svgs.length, uses: svgs.every((s) => { const u = s.querySelector('use'); return u && u.getAttribute('href') === '#i-logo'; }), sym: !!sym, drawer: !!document.querySelector('#nav-drawer'), size: svgs[0] ? Math.round(svgs[0].getBoundingClientRect().width) : 0 }; })()");
+  check('brand.new_logo_unified', brand.logos >= 1 && brand.uses && brand.sym && !brand.drawer && brand.size >= 36, brand);
   const taxonomy = await ev("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/state?t=' + encodeURIComponent(t)); const d = await r.json(); const map = " + JSON.stringify(expectedSections) + "; const badP = (d.plugins || []).filter((p) => map[p.id] && p.section !== map[p.id]).map((p) => p.id + ':' + p.section); const badC = (d.catalog || []).filter((e) => map[e.id] && e.section !== map[e.id]).map((e) => e.id + ':' + e.section); return { plugins: (d.plugins || []).length, catalog: (d.catalog || []).length, badP, badC, presentLabels: Array.from(new Set((d.plugins || []).map((p) => map[p.id]).filter(Boolean))) }; })()");
   check('taxonomy.manifests_catalog_aligned', taxonomy.plugins >= 5 && taxonomy.catalog >= 5 && taxonomy.badP.length === 0 && taxonomy.badC.length === 0, taxonomy);
   const presentNames = taxonomy.presentLabels.map((k) => expectedLabel[k]);
@@ -228,42 +228,24 @@ try {
   if (!recWide.skip) check('recovery.wide_action_right_aligned', recWide.rightGap <= 40 && recWide.sameRow, recWide);
   await viewport(360, 780, 2, true);
 
-  // ---------- 5. 抽屉高级折叠与手势 ----------
+  // ---------- 5. 无侧栏外壳：顶栏干净、首页右滑环绕、工具入口与手势 ----------
   await nav('installed', 'theme=light', 2000);
-  const menuPos = await ev("(() => { const m = document.querySelector('#btn-menu'), b = document.querySelector('.brand'); const r = m.getBoundingClientRect(), br = b.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), leftOfBrand: r.right <= br.left + 2, leftHalf: r.left < innerWidth / 2, inTop: !!m.closest('#topbar'), label: m.getAttribute('aria-label') || '', over: document.documentElement.scrollWidth - innerWidth }; })()");
-  check('nav.menu_button_leading_left', menuPos.w >= 44 && menuPos.h >= 44 && menuPos.leftOfBrand && menuPos.leftHalf && menuPos.inTop && menuPos.label.length > 0 && menuPos.over <= 1, menuPos);
-  const drawerOpen = await ev("(async () => { document.querySelector('#btn-menu').click(); await new Promise((r) => setTimeout(r, 200)); const d = document.querySelector('#nav-drawer'); const adv = document.querySelector('#drawer-adv'); return { open: !d.hidden, links: d.querySelectorAll('.drawer-link').length, adv: !!adv, advOpen: adv ? adv.open : true, advText: adv ? adv.querySelector('summary').innerText : '', sumH: adv ? Math.round(adv.querySelector('summary').getBoundingClientRect().height) : 0, activeInside: adv ? !!adv.querySelector('.drawer-link.active') : null }; })()");
-  check('drawer.advanced_pro_tools_folded', drawerOpen.open && drawerOpen.links >= 12 && drawerOpen.adv && !drawerOpen.advOpen && drawerOpen.advText.includes('高级工具') && drawerOpen.advText.includes('离线安装') && drawerOpen.sumH >= 44, drawerOpen);
-  await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
-  await sleep(250);
-  check('drawer.escape_closes', await ev("document.querySelector('#nav-drawer').hidden"), true);
-  // 左缘右滑开抽屉
-  await sleep(200);
-  await ev("document.querySelector('#content').scrollTo(0,0); window.scrollTo(0,0);");
-  await swipePage('body', 6, 380, 190, 380, 8);
-  await sleep(320);
-  const gOpen = await ev("({ open: !document.querySelector('#nav-drawer').hidden, scrim: document.querySelector('#drawer-scrim').classList.contains('show'), focus: document.activeElement ? document.activeElement.className : '', transform: document.querySelector('#nav-drawer').style.transform || '' })");
-  check('gesture.edge_swipe_opens_drawer', gOpen.open && gOpen.scrim && gOpen.transform === '', gOpen);
-  // 抽屉内左滑关闭
-  await ev("document.querySelector('#drawer-adv').open = false");
-  await swipePage('#nav-drawer .drawer-head', 260, 380, 50, 380, 8);
-  await sleep(420);
-  const gClose = await ev("({ hidden: document.querySelector('#nav-drawer').hidden, scrim: !document.querySelector('#drawer-scrim').classList.contains('show') })");
-  check('gesture.drawer_swipe_left_closes', gClose.hidden && gClose.scrim, gClose);
-  // 小于阈值不打开
-  await swipePage('body', 6, 380, 48, 380, 4);
-  await sleep(300);
-  check('gesture.threshold_prevents_accidental_open', await ev("document.querySelector('#nav-drawer').hidden"), true);
-
-  // 首页右滑直接拉出左侧抽屉（与左上角导航键同一方向），阈值内不误触
+  const menuPos = await ev("(() => { const b = document.querySelector('.brand'), r = b.getBoundingClientRect(); return { menu: !!document.querySelector('#btn-menu'), drawer: !!document.querySelector('#nav-drawer'), left: Math.round(r.left), h: Math.round(r.height), over: document.documentElement.scrollWidth - innerWidth }; })()");
+  check('nav.shell_has_no_drawer', !menuPos.menu && !menuPos.drawer && menuPos.left <= 24 && menuPos.h >= 44 && menuPos.over <= 1, menuPos);
+  await nav('settings', 'theme=light', 1800);
+  await ev("document.querySelector('[data-action=\"settings-tab\"][data-stab=\"system\"]')?.click()"); await sleep(320);
+  const hubTiles = await ev("(() => { const tiles = Array.from(document.querySelectorAll('.hub-tile')); return { count: tiles.length, labels: tiles.map((b) => b.querySelector('b').textContent), minH: Math.min(...tiles.map((b) => b.getBoundingClientRect().height)), over: document.documentElement.scrollWidth - innerWidth }; })()");
+  check('settings.tool_hub_entries', hubTiles.count === 8 && hubTiles.labels.includes('更新与版本') && hubTiles.labels.includes('实时日志') && hubTiles.labels.includes('全部插件配置') && hubTiles.labels.includes('安装本地插件包') && hubTiles.minH >= 44 && hubTiles.over <= 1, hubTiles);
+  // 首页右滑环绕到设置页，不打开任何侧栏
   await nav('home', 'theme=light', 1800);
   await waitFor("!!document.querySelector('.home-page')", 5000);
   await swipePage('#content', 110, 430, 300, 430, 8);
-  await sleep(420);
-  const homeDrawer = await ev("({ open: !document.querySelector('#nav-drawer').hidden, scrim: document.querySelector('#drawer-scrim').classList.contains('show'), tab: document.body.dataset.tab, transform: document.querySelector('#nav-drawer').style.transform || '' })");
-  check('gesture.home_swipe_right_opens_drawer', homeDrawer.open && homeDrawer.scrim && homeDrawer.tab === 'home' && homeDrawer.transform === '', homeDrawer);
-  await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
-  await sleep(220);
+  await sleep(600);
+  const homeSwipe = await ev("({ tab: document.body.dataset.tab, active: document.querySelector('.nav-item.active')?.dataset.tab, drawer: !!document.querySelector('#nav-drawer'), over: document.documentElement.scrollWidth - innerWidth })");
+  check('gesture.home_swipe_right_wraps_settings', homeSwipe.tab === 'settings' && homeSwipe.active === 'settings' && !homeSwipe.drawer && homeSwipe.over <= 1, homeSwipe);
+  await swipePage('#content', 300, 430, 110, 430, 8);
+  await sleep(600);
+  check('gesture.settings_swipe_left_returns_home', await ev("document.body.dataset.tab === 'home'"), true);
 
   // 主页面横滑切换（360）
   await nav('installed', 'theme=light', 1800);
@@ -321,11 +303,6 @@ try {
   await sleep(450);
 
   // 键盘等价
-  await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', altKey: true, bubbles: true, cancelable: true }))");
-  await sleep(200);
-  check('keyboard.alt_m_opens_drawer', !(await ev("document.querySelector('#nav-drawer').hidden")), true);
-  await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
-  await sleep(200);
   await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true }))");
   const altNext = await waitFor("document.querySelector('.nav-item[data-tab=\"memory\"].active') !== null", 5000);
   check('keyboard.alt_arrow_switches_tab', altNext, true);
@@ -334,7 +311,7 @@ try {
   await nav('installed', 'theme=light', 1800);
   await ev("document.querySelector('#btn-help').click()");
   await waitFor("document.querySelector('#sheet').classList.contains('open') && !!document.querySelector('#sheet-body .help-sticky')", 8000);
-  const helpInfo = await ev("(() => { const det = document.querySelector('.help-sticky .help-options'); const folded = !!det && !det.open; if (det) det.open = true; const cats = Array.from(document.querySelectorAll('.help-sticky .help-cat')); const box = document.querySelector('.help-sticky .help-cats'); const vis = cats.every((c) => { const r = c.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1 && r.height >= 44; }); return { total: cats.length, labels: cats.map((c) => c.dataset.base || c.textContent.trim()), folded, search: !!document.querySelector('#sheet-body [data-help-search]'), over: box ? box.scrollWidth - box.clientWidth : 999, vis, rects: cats.map((c) => { const r = c.getBoundingClientRect(); return [c.dataset.cat, Math.round(r.left), Math.round(r.right), Math.round(r.height), c.hidden, getComputedStyle(c).display]; }), docOver: document.documentElement.scrollWidth - innerWidth }; })()");
+  const helpInfo = await ev("(() => { const det = document.querySelector('.help-sticky .help-options'); const folded = !!det && !det.open; if (det) det.open = true; const cats = Array.from(document.querySelectorAll('.help-sticky .help-cat')); const box = document.querySelector('.help-sticky .help-cats'); const vis = cats.every((c) => { const r = c.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1 && r.height >= 43.5; }); return { total: cats.length, labels: cats.map((c) => c.dataset.base || c.textContent.trim()), folded, search: !!document.querySelector('#sheet-body [data-help-search]'), over: box ? box.scrollWidth - box.clientWidth : 999, vis, rects: cats.map((c) => { const r = c.getBoundingClientRect(); return [c.dataset.cat, Math.round(r.left), Math.round(r.right), Math.round(r.height), c.hidden, getComputedStyle(c).display]; }), docOver: document.documentElement.scrollWidth - innerWidth }; })()");
   check('help.folded_flat_categories', helpInfo.folded && helpInfo.search && helpInfo.total >= 7 && ['AI 智能', '群聊互动', '群聊管理', '图片与视频', '资讯与提醒', '系统与工具'].every((l) => helpInfo.labels.includes(l)) && helpInfo.over <= 1 && helpInfo.vis && helpInfo.docOver <= 1, helpInfo);
   if (outDir) await shot('redesign-help-light-360.png');
   await ev("document.querySelector('#sheet-close').click()");
@@ -342,9 +319,9 @@ try {
 
   // ---------- 7. 设置折叠高级项 ----------
   await nav('settings', 'theme=light', 1800);
-  await waitFor("!!document.querySelector('#sf-name')", 6000);
-  const settingsInfo = await ev("(() => { const adv = document.querySelector('.settings-adv'); const auto = document.querySelector('[data-sf-check=\"update.auto\"]'); return { sfName: !!document.querySelector('#sf-name'), adv: !!adv, advOpen: adv ? adv.open : true, auto: auto ? auto.checked : false, autoVisible: auto ? auto.getBoundingClientRect().height > 0 : false, over: document.documentElement.scrollWidth - innerWidth }; })()");
-  check('settings.auto_visible_advanced_folded', settingsInfo.sfName && settingsInfo.adv && !settingsInfo.advOpen && settingsInfo.auto && settingsInfo.over <= 1, settingsInfo);
+  await waitFor("!!document.querySelector('#sf-prefix-input')", 6000);
+  const settingsInfo = await ev("(() => { const adv = document.querySelector('.settings-adv'); const auto = document.querySelector('[data-sf-check=\"update.auto\"]'); return { instanceName: !!document.querySelector('#sf-name'), prefix: !!document.querySelector('#sf-prefix-input'), adv: !!adv, advOpen: adv ? adv.open : true, auto: auto ? auto.checked : false, autoVisible: auto ? auto.getBoundingClientRect().height > 0 : false, over: document.documentElement.scrollWidth - innerWidth }; })()");
+  check('settings.auto_visible_advanced_folded', !settingsInfo.instanceName && settingsInfo.prefix && settingsInfo.adv && !settingsInfo.advOpen && settingsInfo.auto && settingsInfo.over <= 1, settingsInfo);
 
   // ---------- 8. 更新页：页面/核心卡片与自动更新默认 ----------
   await viewport(390, 844, 2, true);

@@ -266,9 +266,8 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
       '<button class="work-link" data-action="clear-filters">清空搜索</button>') + extra + '</div>';
   }
   function tabs(installed) {
-    const count = store.data.plugins.length;
     const tab = (to, label, active, icon) => '<button type="button" ' + jump(to) + ' aria-pressed="' + active + '">' + svg(icon) +
-      '<span class="library-tab-label">' + label + '</span>' + (to === 'installed' ? '<span class="library-tab-count">' + count + '</span>' : '') + '</button>';
+      '<span class="library-tab-label">' + label + '</span></button>';
     return '<div class="library-tabs" role="group" aria-label="功能目录">' +
       tab('installed', '已安装', installed, 'grid') + tab('available', '发现新功能', !installed, 'compass') + '</div>';
   }

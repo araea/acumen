@@ -42,7 +42,7 @@
     "e2e.backup_diff_visible": {
       "ok": true,
       "detail": {
-        "lines": 2,
+        "lines": 5,
         "secret": false,
         "token": false
       }
