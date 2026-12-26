@@ -133,10 +133,11 @@
     "console": "6.5.0",
     "gles": "2.4.1",
     "backup": "~/dev/acumen3/backups/architecture-upgrade-20261226T195736Z",
-    "rollback_6_4_0_backup": "~/dev/backups/acumen3-pre-6.4.0-20261227-020411"
+    "rollback_6_4_0_backup": "~/dev/backups/acumen3-pre-6.4.0-20261227-020411",
+    "deployed_pid": 16357
   },
   "commits": {
-    "acumen": ""
+    "acumen": "e9c3404e6d94f627d41b4636fa7d79575e84de55"
   },
   "github_release": "https://github.com/araea/acumen/releases/tag/v6.5.0"
 }
