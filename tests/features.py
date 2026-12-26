@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
-BIN = ROOT / "target/debug"
+BIN = Path(os.environ.get("ACUMEN_BIN_DIR", str(ROOT / "target/debug")))
 WORK = PREFIX / "tmp" / "ac2-features"
 PROCS = []
 RESULTS = []

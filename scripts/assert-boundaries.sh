@@ -15,3 +15,28 @@ if [ "$DEFAULT" != "acumen-host" ]; then
   exit 1
 fi
 echo "boundaries ok: default=$DEFAULT, host has no business or heavy media deps"
+
+# Plugin manifests must stay host-service clients.  Network libraries used by a feature (for
+# example video parsing) remain allowed, while adapter transports and a second host are forbidden.
+bad_plugin_deps=0
+while IFS= read -r manifest; do
+  if grep -Eq '^[[:space:]]*(acumen-adapter|tokio-tungstenite|axum|libsqlite3-sys)[[:space:]]*=' "$manifest"; then
+    echo "forbidden adapter/host dependency in plugin: $manifest" >&2
+    bad_plugin_deps=1
+  fi
+done < <(find crates/plugins -mindepth 2 -maxdepth 2 -name Cargo.toml -print)
+if [[ "$bad_plugin_deps" -ne 0 ]]; then
+  exit 1
+fi
+
+# A plugin may use the SDK's normalized target fields, but it cannot call an adapter endpoint or
+# import a platform implementation.  Fixtures and user-facing examples are intentionally ignored.
+BOUNDARY_REPORT=$(mktemp "${TMPDIR:-/tmp}/acumen-plugin-boundary.XXXXXX")
+trap 'rm -f "$BOUNDARY_REPORT"' EXIT
+if grep -RInE 'acumen_adapter|tokio_tungstenite|satori[-_](wx|qq)/(api|internal)|platform_extension' \
+    crates/plugins --include='*.rs' --exclude='*test*' --exclude='*_test.rs' >"$BOUNDARY_REPORT" 2>/dev/null; then
+  echo "adapter implementation detail leaked into plugin source:" >&2
+  cat "$BOUNDARY_REPORT" >&2
+  exit 1
+fi
+echo "plugin boundaries ok: no adapter transport or platform extension imports"

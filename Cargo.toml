@@ -1,5 +1,8 @@
 [workspace]
 resolver = "3"
+# The root is the host workspace. Optional plugins remain members so their path dependencies
+# resolve without a second lockfile, while `default-members` keeps host checks and normal builds
+# independent from plugin-specific media/HTTP dependencies.
 members = [
     "crates/proto",
     "crates/contract",
@@ -53,6 +56,17 @@ version = "3.14.0"
 edition = "2024"
 rust-version = "1.99"
 
+[workspace.metadata.acumen]
+architecture = "host-proto-sdk-mock-probe-plugins"
+host = "crates/host"
+proto = "crates/proto"
+sdk = "crates/sdk"
+mock = "crates/mock-satori"
+probe = "crates/probe-plugin"
+plugins = "crates/plugins"
+default_target_policy = "external-cache"
+adapter_contract = "contracts/satori-link/v1"
+
 [workspace.dependencies]
 acumen-proto = { path = "crates/proto" }
 acumen-contract = { path = "crates/contract" }
@@ -100,9 +114,15 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 [profile.release]
 strip = "debuginfo"
+lto = "thin"
+# Built on an 8-core phone: measured cgu=1 shrank the binary to 22.0 MB but took 269 s,
+# while cgu=8 builds in 128 s at 27.0 MB with thin LTO. 8 is the balance we ship.
+codegen-units = 8
+panic = "abort"
 
 [profile.dev]
 debug = 1
+incremental = true
 
 [profile.dev.package.sha2]
 opt-level = 3

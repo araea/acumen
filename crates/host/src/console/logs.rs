@@ -174,7 +174,8 @@ pub(crate) async fn api_events(
         platform: q.get("platform").cloned().unwrap_or_default(),
         group: q.get("group").cloned().unwrap_or_default(),
     };
-    Ok(Json(st.app.events.query(&query)))
+    let catalog = st.app.platform_catalog();
+    Ok(Json(st.app.events.query_with_catalog(&query, &catalog)))
 }
 
 pub(crate) async fn api_events_stream(
@@ -217,14 +218,15 @@ pub(crate) async fn api_events_stream(
                         break;
                     }
                     Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {
-                        let snap = app.events.query(&crate::eventlog::EventsQuery {
+                        let catalog = app.platform_catalog();
+                        let snap = app.events.query_with_catalog(&crate::eventlog::EventsQuery {
                             limit: 500,
                             after_id: Some(cursor),
                             kind: String::new(),
                             q: String::new(),
                             platform: String::new(),
                             group: String::new(),
-                        });
+                        }, &catalog);
                         let events = snap.get("events").cloned().unwrap_or_else(|| json!([]));
                         if let Some(id) = events
                             .as_array()

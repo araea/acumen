@@ -14,14 +14,17 @@ pub(crate) async fn api_state(
     // config 的 catalog/receipts/jobs 等；所需配置字段先按需克隆。
     let cache_key = (
         app.index().generation,
+        app.state_revision(),
         *app.config_sig.lock().unwrap_or_else(|e| e.into_inner()),
     );
     let cached = {
         let guard = st.plugins_cache.lock().unwrap_or_else(|e| e.into_inner());
         guard
             .as_ref()
-            .filter(|(generation, sig, _)| *generation == cache_key.0 && *sig == cache_key.1)
-            .map(|(_, _, value)| value.clone())
+            .filter(|(generation, revision, sig, _)| {
+                *generation == cache_key.0 && *revision == cache_key.1 && *sig == cache_key.2
+            })
+            .map(|(_, _, _, value)| value.clone())
     };
     let snapshot = if let Some(value) = cached {
         value
@@ -87,7 +90,7 @@ pub(crate) async fn api_state(
             })
         };
         *st.plugins_cache.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((cache_key.0, cache_key.1, built.clone()));
+            Some((cache_key.0, cache_key.1, cache_key.2, built.clone()));
         built
     };
     let plugins = snapshot

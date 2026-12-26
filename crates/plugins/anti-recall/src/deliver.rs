@@ -163,14 +163,19 @@ struct PreparedBody {
     forward_card_only_text: Option<String>,
 }
 
-async fn upload_local_image(ctx: &PluginContext, rel: &str, seg: &Value) -> Option<String> {
+async fn upload_local_image(
+    ctx: &PluginContext,
+    target: &Target,
+    rel: &str,
+    seg: &Value,
+) -> Option<String> {
     let url = seg
         .pointer("/data/src")
         .and_then(Value::as_str)
         .unwrap_or("");
     let ext = seg_ext("image", url, seg);
     let mime = seg_mime("image", &ext);
-    upload_url_for_local(ctx, rel, &mime).await
+    upload_url_for_local(ctx, target, rel, &mime).await
 }
 
 async fn fetch_forward_view(ctx: &PluginContext, kept: &Kept) -> Option<ForwardData> {
@@ -408,7 +413,7 @@ fn flatten_node_text_and_imgs(node: &FwdNode, img_xml_by_idx: &[Option<String>])
     xml
 }
 
-async fn build_forward_card(ctx: &PluginContext, view: &ForwardData) -> String {
+async fn build_forward_card(ctx: &PluginContext, target: &Target, view: &ForwardData) -> String {
     let mut out = String::from("<message forward=\"true\">");
     let total = view.nodes.len();
     let take = total.min(FORWARD_CARD_NODES);
@@ -417,7 +422,7 @@ async fn build_forward_card(ctx: &PluginContext, view: &ForwardData) -> String {
         for seg in &node.segments {
             if seg.get("type").and_then(Value::as_str) == Some("image") {
                 let tag = match ensure_local(ctx, seg, 15_000).await {
-                    Some(rel) => upload_local_image(ctx, &rel, seg)
+                    Some(rel) => upload_local_image(ctx, target, &rel, seg)
                         .await
                         .map(|u| format!("<img src=\"{}\"/>", xml_attr(&u))),
                     None => None,
@@ -496,7 +501,7 @@ fn is_uncertain(error: &acumen_proto::ProtoError) -> bool {
     )
 }
 
-async fn prepare(ctx: &PluginContext, item: &PendingItem) -> PreparedBody {
+async fn prepare(ctx: &PluginContext, target: &Target, item: &PendingItem) -> PreparedBody {
     let entry = &item.entry;
     let kept = &entry.kept;
     let mut head = headline(kept, &item.operator, item.recalled_at);
@@ -622,7 +627,7 @@ async fn prepare(ctx: &PluginContext, item: &PendingItem) -> PreparedBody {
             }
             "image" if item.include_media => match ensure_local(ctx, seg, 20_000).await {
                 Some(rel) => {
-                    if let Some(u) = upload_local_image(ctx, &rel, seg).await {
+                    if let Some(u) = upload_local_image(ctx, target, &rel, seg).await {
                         xml_body.push_str(&format!("<img src=\"{}\"/>", xml_attr(&u)));
                         plain_body.push_str("[图片]");
                         has_inline_image = true;
@@ -698,7 +703,7 @@ async fn prepare(ctx: &PluginContext, item: &PendingItem) -> PreparedBody {
     let mut forward_card_only_text = None;
     if let Some(v) = view.filter(|v| !v.nodes.is_empty()) {
         if item.forward_records {
-            forward_card_xml = Some(build_forward_card(ctx, &v).await);
+            forward_card_xml = Some(build_forward_card(ctx, target, &v).await);
             forward_card_only_text = Some(forward_text(&v));
         } else {
             let t = format!("\n{}", forward_text(&v));
@@ -905,7 +910,7 @@ async fn deliver_one(
         item.recalled_at
     );
     let base_op = format!("ar:{}", fnv_hex(&seed));
-    let prepared = prepare(ctx, item).await;
+    let prepared = prepare(ctx, target, item).await;
     let mut degraded = false;
 
     // 1) 正文（有内联图走 XML，纯文本走纯文本）

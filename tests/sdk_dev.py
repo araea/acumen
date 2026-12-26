@@ -29,6 +29,13 @@ def http_json(url, body=None, timeout=5):
         return json.loads(r.read().decode())
 
 
+def clean_env():
+    env = os.environ.copy()
+    for key in ("CARGO_TARGET_DIR", "RUSTC_WRAPPER", "SCCACHE_DIR"):
+        env.pop(key, None)
+    return env
+
+
 def wait_until(fn, timeout=20.0, interval=0.05):
     end = time.time() + timeout
     while time.time() < end:
@@ -53,7 +60,7 @@ def main():
     ok("sdk.scaffold_manifest_platform", manifest["features"] == ["hello"] and manifest["platform"]["os"] in ("android", "linux", "windows", "macos"), manifest["platform"])
     # 首次独立构建
     t0 = time.time()
-    b = subprocess.run(["cargo", "build"], cwd=project, capture_output=True, text=True, timeout=300)
+    b = subprocess.run(["cargo", "build"], cwd=project, env=clean_env(), capture_output=True, text=True, timeout=300)
     cold_s = time.time() - t0
     ok("sdk.standalone_build", b.returncode == 0 and any((project / "target/debug").glob("acumen-hello*")), b.stderr[-300:])
     port = free_port()
@@ -61,7 +68,7 @@ def main():
     shutil.rmtree(dev_root, ignore_errors=True)
     log_path = WORK / "dev.log"
     log = open(log_path, "wb")
-    dev = subprocess.Popen([str(BIN / "acumen"), "dev", "hello", "--dir", str(project), "--port", str(port)], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    dev = subprocess.Popen([str(BIN / "acumen"), "dev", "hello", "--dir", str(project), "--port", str(port)], cwd=ROOT, env=clean_env(), stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     try:
         assert wait_until(lambda: "connected to mock" in log_path.read_text(errors="replace"), 30), log_path.read_text(errors="replace")[-800:]
         send = lambda text: http_json(f"http://127.0.0.1:{port}/mock/event", {"group_id": "g1", "channel_id": "g1", "user_id": "u1", "text": text})

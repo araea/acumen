@@ -13,7 +13,7 @@ use crate::util::{now_secs, sha256_hex};
 use acumen_auth::GrantStore;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -29,6 +29,17 @@ pub struct OutboundRecord {
     pub text: String,
     pub message_ids: Vec<String>,
     pub feature: String,
+}
+
+/// A short-lived host-owned route handle.  Plugins only see the opaque handle and conversation
+/// kind.  Platform names, wire IDs, login selection, and adapter details stay in the host.
+#[derive(Clone)]
+struct RouteBinding {
+    feature: String,
+    worker_id: u64,
+    generation: u64,
+    issued_at_ms: u64,
+    target: crate::receipts::Target,
 }
 
 pub struct App {
@@ -50,6 +61,7 @@ pub struct App {
     pub shutdown: Arc<AtomicBool>,
     pub event_bus: Mutex<Option<acumen_bus::EventBus<InboundEvent>>>,
     pub config_sig: Mutex<(u64, u64)>,
+    state_revision: AtomicU64,
     pub resources: Arc<acumen_media_core::ResourceStore>,
     pub outbox: Arc<acumen_outbox::OutboxStore>,
     pub echo: acumen_outbox::EchoHandle,
@@ -59,6 +71,7 @@ pub struct App {
     pub search: Arc<acumen_history::SearchIndex>,
     pub events: Arc<crate::eventlog::EventLog>,
     pub logs: Arc<crate::logstore::LogStore>,
+    routes: Mutex<HashMap<String, RouteBinding>>,
     pub max_workers: usize,
     pub idle_ttl_ms: u64,
 }
@@ -162,6 +175,7 @@ impl App {
             shutdown: Arc::new(AtomicBool::new(false)),
             event_bus: Mutex::new(None),
             config_sig: Mutex::new((sig.0 ^ state_sig.0, sig.1 ^ state_sig.1)),
+            state_revision: AtomicU64::new(0),
             resources: Arc::new(acumen_media_core::ResourceStore::new(256, 64 * 1024 * 1024)),
             outbox,
             echo,
@@ -171,6 +185,7 @@ impl App {
             search,
             events,
             logs,
+            routes: Mutex::new(HashMap::new()),
             max_workers,
             idle_ttl_ms: idle_ttl,
         });
@@ -217,6 +232,60 @@ impl App {
 
     pub fn revoke_all_grants(&self) {
         self.grants.revoke_all();
+        self.routes.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
+    /// Issue a process-local route handle.  Handles expire quickly and are scoped to the plugin
+    /// worker generation, so a stale plugin cannot replay a route after reload or cancellation.
+    pub fn issue_route(
+        &self,
+        feature: &str,
+        worker_id: u64,
+        generation: u64,
+        target: crate::receipts::Target,
+    ) -> String {
+        let handle = format!("r1_{}", crate::util::random_hex(18));
+        let mut routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
+        let now = crate::util::now_ms();
+        routes.retain(|_, value| now.saturating_sub(value.issued_at_ms) < 5 * 60 * 1000);
+        if routes.len() >= 4096 {
+            if let Some(oldest) = routes
+                .iter()
+                .min_by_key(|(_, value)| value.issued_at_ms)
+                .map(|(key, _)| key.clone())
+            {
+                routes.remove(&oldest);
+            }
+        }
+        routes.insert(
+            handle.clone(),
+            RouteBinding {
+                feature: feature.to_string(),
+                worker_id,
+                generation,
+                issued_at_ms: now,
+                target,
+            },
+        );
+        handle
+    }
+
+    pub fn route_for_worker(
+        &self,
+        handle: &str,
+        feature: &str,
+        worker_id: u64,
+        generation: u64,
+    ) -> Option<crate::receipts::Target> {
+        let mut routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
+        let now = crate::util::now_ms();
+        routes.retain(|_, value| now.saturating_sub(value.issued_at_ms) < 5 * 60 * 1000);
+        let value = routes.get(handle)?;
+        if value.feature == feature && value.worker_id == worker_id && value.generation == generation {
+            Some(value.target.clone())
+        } else {
+            None
+        }
     }
 
     pub fn record_outbound(&self, record: OutboundRecord) {
@@ -651,6 +720,10 @@ impl App {
         Ok(report)
     }
 
+    pub fn state_revision(&self) -> u64 {
+        self.state_revision.load(Ordering::Relaxed)
+    }
+
     pub async fn pin_package(&self, id: &str, pinned: bool) -> Result<(), String> {
         let _txn: TxnTicket = self.txn.enter().await;
         let _file_lock = self.instance.lock()?;
@@ -661,6 +734,7 @@ impl App {
         pkg.pinned = pinned;
         state.save(&self.instance)?;
         *self.state.write().unwrap_or_else(|e| e.into_inner()) = state;
+        self.state_revision.fetch_add(1, Ordering::Relaxed);
         self.log_line(&format!("package {id} pinned={pinned}"));
         Ok(())
     }

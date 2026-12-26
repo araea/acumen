@@ -1771,6 +1771,9 @@ fn normalized_element(raw: &str) -> &str {
         "face" | "mface" => "emoji",
         "record" => "audio",
         "link" | "url" => "a",
+        // Satori's merge-forward container is advertised as the `message` element; the parser
+        // keeps the more explicit `forward` tag name, so normalize it before capability checks.
+        "forward" => "message",
         other => other,
     }
 }
@@ -1817,25 +1820,23 @@ pub fn check_message_capability(
     }
     let (_, segments, _) = acumen_adapter::parse_content(content);
     let items = segments.as_array().cloned().unwrap_or_default();
-    if items.len() > cap.limits.message_elements as usize {
-        return Err(ProtoError::new(
-            "bad_params",
-            format!(
-                "message has {} elements; adapter limit {}",
-                items.len(),
-                cap.limits.message_elements
-            ),
-        ));
-    }
     let mut images = 0u32;
+    let mut counted = 0usize;
+    let mut has_text = false;
     for seg in &items {
         let raw = seg.get("type").and_then(Value::as_str).unwrap_or("text");
+        if raw == "text" || raw == "unknown" || !acumen_adapter::is_known_element(raw) {
+            // Literal angle-bracket placeholders in plain text are not Satori elements and must
+            // not be counted against the adapter's element budget.
+            has_text = true;
+            continue;
+        }
+        counted += 1;
         let normalized = normalized_element(raw);
         if normalized == "img" {
             images += 1;
         }
         if normalized != "text"
-            && raw != "unknown"
             && !cap.supports_element(normalized)
             && !cap.is_unsupported(normalized)
         {
@@ -1844,6 +1845,18 @@ pub fn check_message_capability(
                 format!("adapter does not support element {raw}"),
             ));
         }
+    }
+    if has_text {
+        counted += 1;
+    }
+    if counted > cap.limits.message_elements as usize {
+        return Err(ProtoError::new(
+            "bad_params",
+            format!(
+                "message has {counted} elements; adapter limit {}",
+                cap.limits.message_elements
+            ),
+        ));
     }
     if let Some(max_images) = cap.limits.images_per_message {
         if images > max_images {
@@ -2741,6 +2754,13 @@ mod tests {
             "text": "<mface emoji_id=\"other\" summary=\"[x]\"/>", "sent_after_ms": 1798191269335i64
         });
         assert!(candidate_matches(&mface, &hint_rec, true));
+    }
+
+    #[test]
+    fn forward_element_normalizes_to_message_for_capability_checks() {
+        assert_eq!(normalized_element("forward"), "message");
+        assert_eq!(normalized_element("image"), "img");
+        assert_eq!(normalized_element("mface"), "emoji");
     }
 
     #[test]

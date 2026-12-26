@@ -21,6 +21,13 @@ def run(cmd, cwd=ROOT, env=None, timeout=300):
     return subprocess.run([str(x) for x in cmd], cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
 
 
+def clean_env():
+    env = os.environ.copy()
+    for key in ("CARGO_TARGET_DIR", "RUSTC_WRAPPER", "SCCACHE_DIR"):
+        env.pop(key, None)
+    return env
+
+
 def free_port():
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
@@ -62,7 +69,7 @@ def main():
     mf = json.loads(mf_path.read_text(encoding="utf-8"))
     mf["version"] = "3.4.0"; mf["version_epoch"] = 0
     mf_path.write_text(json.dumps(mf, ensure_ascii=False, indent=2), encoding="utf-8")
-    b = run(["cargo", "build"], cwd=project)
+    b = run(["cargo", "build"], cwd=project, env=clean_env())
     ok("versions.fixture_build_initial", b.returncode == 0, b.stderr[-400:])
     exe = project / "target/debug/acumen-hello"
     pkg_old = WORK / "hello-3.4.0.apkg"
@@ -112,7 +119,7 @@ def main():
         src2 = src.replace("ctx.send_text(args).await", 'ctx.send_text(&format!("E1:{args}")).await')
         assert src2 != src
         src_path.write_text(src2, encoding="utf-8")
-        b = run(["cargo", "build"], cwd=project)
+        b = run(["cargo", "build"], cwd=project, env=clean_env())
         ok("versions.fixture_build_rebased", b.returncode == 0, b.stderr[-400:])
         pkg_new = WORK / "hello-1.0.0.apkg"
         ac2("pack", "--manifest", mf_path, "--binary", exe, "--out", pkg_new)

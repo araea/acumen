@@ -3,7 +3,7 @@ import json, os, shutil, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
-BIN = ROOT / "target/debug"
+BIN = Path(os.environ.get("ACUMEN_BIN_DIR", str(ROOT / "target/debug")))
 WORK = PREFIX / "tmp" / "ac2-pagesize"
 def ac2(*args, env=None, expect=0):
     e = os.environ.copy()

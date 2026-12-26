@@ -76,6 +76,100 @@ impl Plugin for Probe {
             }
         }
         if let Some(cmd) = event.command.as_ref() {
+            let upload_path = cfg.get("upload_path").and_then(Value::as_str).unwrap_or("");
+            if !upload_path.is_empty() && cmd.name == "upload" {
+                let name = cfg
+                    .get("upload_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("probe.bin");
+                let mime = cfg
+                    .get("upload_mime")
+                    .and_then(Value::as_str)
+                    .unwrap_or("application/octet-stream");
+                let reply = match ctx
+                    .call(
+                        "upload_media",
+                        serde_json::json!({"path": upload_path, "name": name, "mime": mime}),
+                    )
+                    .await
+                {
+                    Ok(value) => format!(
+                        "MEDIA_OK {}",
+                        value.get("url").and_then(Value::as_str).unwrap_or("")
+                    ),
+                    Err(error) => format!("MEDIA_ERR {error}"),
+                };
+                let _ = ctx.send_text(&reply).await;
+                return EventResult {
+                    action: EventAction::Consume,
+                    rewrite_text: None,
+                };
+            }
+            if cmd.name == "resolve" {
+                let mut parts = cmd.args.split_whitespace();
+                let spec = parts.next().unwrap_or("");
+                let kind = parts.next().unwrap_or("group");
+                let reply = match ctx.resolve_target(spec, kind).await {
+                    Ok(target) => serde_json::to_string(&target).unwrap_or_default(),
+                    Err(error) => format!("TARGET_ERR {error}"),
+                };
+                let _ = ctx.send_text(&reply).await;
+                return EventResult {
+                    action: EventAction::Consume,
+                    rewrite_text: None,
+                };
+            }
+            if cmd.name == "send_target" {
+                let mut parts = cmd.args.splitn(3, char::is_whitespace);
+                let spec = parts.next().unwrap_or("");
+                let kind = parts.next().unwrap_or("group");
+                let text = parts.next().unwrap_or("").trim();
+                if text.is_empty() {
+                    let _ = ctx.send_text("TARGET_ERR usage: send_target <spec> <kind> <text>").await;
+                } else {
+                    let reply = match ctx.resolve_target(spec, kind).await {
+                        Ok(target) => match ctx.send_target(&target, text, None).await {
+                            Ok(receipt) => format!("TARGET_SENT {} {}", receipt.receipt_id, receipt.status),
+                            Err(error) => format!("TARGET_ERR {error}"),
+                        },
+                        Err(error) => format!("TARGET_ERR {error}"),
+                    };
+                    let _ = ctx.send_text(&reply).await;
+                }
+                return EventResult {
+                    action: EventAction::Consume,
+                    rewrite_text: None,
+                };
+            }
+            if cmd.name == "upload_target" {
+                let mut parts = cmd.args.splitn(3, char::is_whitespace);
+                let spec = parts.next().unwrap_or("");
+                let kind = parts.next().unwrap_or("group");
+                let path = parts.next().unwrap_or("").trim();
+                let reply = match ctx.resolve_target(spec, kind).await {
+                    Ok(target) => match ctx
+                        .upload_media_to(
+                            &target,
+                            path,
+                            Some("probe-upload.bin"),
+                            Some("application/octet-stream"),
+                        )
+                        .await
+                    {
+                        Ok(value) => format!(
+                            "MEDIA_URI {}",
+                            value.get("url").and_then(Value::as_str).unwrap_or("")
+                        ),
+                        Err(error) => format!("TARGET_ERR {error}"),
+                    },
+                    Err(error) => format!("TARGET_ERR {error}"),
+                };
+                let _ = ctx.send_text(&reply).await;
+                return EventResult {
+                    action: EventAction::Consume,
+                    rewrite_text: None,
+                };
+            }
             if config_bool(&cfg, "queries", false) && cmd.args.trim() == "queries" {
                 let history = ctx
                     .history_query(serde_json::json!({"limit": 200}))

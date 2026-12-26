@@ -36,9 +36,10 @@ PREFIX = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
 INSTALL_SH = REPO / "install.sh"
 KEEPER_SH = REPO / "scripts/keeper.sh"
 SHORTCUTS_REPO = REPO / "scripts/shortcuts"
-HOST_SRC = REPO / "target/debug/acumen"
-ECHO_SRC = REPO / "target/debug/acumen-echo"
-MOCK_SATORI = REPO / "target/debug/acumen-mock-satori"
+BIN = Path(os.environ.get("ACUMEN_BIN_DIR", str(REPO / "target/debug")))
+HOST_SRC = BIN / "acumen"
+ECHO_SRC = BIN / "acumen-echo"
+MOCK_SATORI = BIN / "acumen-mock-satori"
 
 WORK = PREFIX / "tmp" / "acumen-install-tests"
 WORK.mkdir(parents=True, exist_ok=True)
@@ -1204,7 +1205,8 @@ def t8_static_hygiene_and_sources_sync():
     fn_body = itxt[fn_start:fn_end]
     check("t8.safe_rmdir_has_nonempty_root_home_guards", '""|"/"' in fn_body and "$HOME_DIR" in fn_body and "$PREFIX_DIR" in fn_body and 'rel' in fn_body)
 
-    check("t8.default_version_current_near_top", 'DEFAULT_VERSION="3.18.0"' in "\n".join(lines[:50]))
+    release_version = json.loads((REPO / "docs/release-meta.json").read_text(encoding="utf-8"))["version"]
+    check("t8.default_version_current_near_top", f'DEFAULT_VERSION="{release_version}"' in "\n".join(lines[:50]))
 
     # 内嵌 keeper 模板与 scripts/keeper.sh 完全一致
     i0 = next(i for i, l in enumerate(lines) if l.endswith("<<'ACUMEN_KEEPER_SH_EOF'"))

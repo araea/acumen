@@ -145,7 +145,7 @@ pub struct ConsoleState {
     directory_cache: std::sync::Mutex<HashMap<String, DirectoryCache>>,
     avatar_cache: std::sync::Mutex<HashMap<String, AvatarCache>>,
     log_tail_cache: std::sync::Mutex<HashMap<String, (u64, u128, Vec<(i64, String)>)>>,
-    plugins_cache: std::sync::Mutex<Option<(u64, (u64, u64), Value)>>,
+    plugins_cache: std::sync::Mutex<Option<(u64, u64, (u64, u64), Value)>>,
 }
 
 #[derive(Clone)]

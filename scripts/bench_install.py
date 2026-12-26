@@ -10,8 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
-HOST = ROOT / "target/release/acumen"
-PROBE = ROOT / "target/release/acumen-probe"
+CACHE_ROOT = Path(os.environ.get("ACUMEN_CACHE_ROOT", Path.home() / ".cache/araea"))
+HOST = Path(os.environ.get("ACUMEN_HOST_BIN", CACHE_ROOT / "acumen-target/release/acumen"))
+PROBE = Path(os.environ.get("ACUMEN_PROBE_BIN", CACHE_ROOT / "acumen-target/release/acumen-probe"))
 BASELINE_SECONDS = 325.9  # docs/PERFORMANCE.md：3.0.0 逐包 CLI 安装 1000 包实测
 
 
@@ -35,7 +36,7 @@ def build_packages(work: Path, count: int) -> Path:
     base = json.loads((ROOT / "crates/plugins/echo/manifest.json").read_text(encoding="utf-8"))
     plat = host_platform()
     exe = "acumen-probe.exe" if plat["os"] == "windows" else "acumen-probe"
-    probe = ROOT / "target/release" / exe
+    probe = PROBE.with_name(exe)
     if not probe.exists():
         raise SystemExit(f"missing {probe}; cargo build --release --workspace first")
     def one(i: int):

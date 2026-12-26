@@ -1,4 +1,4 @@
-use acumen_sdk::PluginContext;
+use acumen_sdk::{PluginContext, Target};
 use serde_json::{Value, json};
 
 pub const MEDIA_TTL_SECS: i64 = 30 * 60;
@@ -216,15 +216,24 @@ pub fn trim_media_force(data_dir: &std::path::Path, retention_minutes: i64) {
     }
 }
 
-pub async fn upload_url_for_local(ctx: &PluginContext, rel: &str, mime: &str) -> Option<String> {
-    // 每次发送前新鲜上传：internal: 资源句柄会随 QQ 重启/清理失效，复用旧 URL 必踩 404 或串图。
+pub async fn upload_url_for_local(
+    ctx: &PluginContext,
+    target: &Target,
+    rel: &str,
+    mime: &str,
+) -> Option<String> {
+    // 每次发送前新鲜上传，并且必须绑定到目标账号：internal: 句柄带平台与登录前缀，
+    // 跨平台转存（如微信撤回转存到 QQ）若沿用事件来源授权，会把微信句柄发给 QQ 导致 404。
     let name = rel.rsplit('/').next().unwrap_or("img.jpg").to_string();
+    let mut params = json!({"path": rel, "name": name, "mime": mime});
+    if !target.platform.is_empty() {
+        params["platform"] = json!(target.platform);
+    }
+    if !target.login_id.is_empty() {
+        params["login_id"] = json!(target.login_id);
+    }
     let res = ctx
-        .call_timeout(
-            "upload_media",
-            json!({"path": rel, "name": name, "mime": mime}),
-            30_000,
-        )
+        .call_timeout("upload_media", params, 30_000)
         .await;
     if let Ok(v) = res {
         if let Some(url) = v

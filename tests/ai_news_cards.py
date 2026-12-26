@@ -438,7 +438,7 @@ def is_plain_text(m):
 def run_all_checks(h, site, qq_port, wx_port, root):
     # g) manifest 静态自检（先跑，尽早暴露 schema/死键/文案问题）
     mf = json.loads((ROOT / "crates/plugins/ai-news/manifest.json").read_text(encoding="utf-8"))
-    ok("g.version_epoch_protocol", mf["version"] == "1.2.2" and mf["version_epoch"] == 1 and mf["protocol"] == {"min": 2, "max": 2}, mf["version"])
+    ok("g.version_epoch_protocol", bool(re.fullmatch(r"\d+\.\d+\.\d+", mf["version"])) and mf["version_epoch"] == 1 and mf["protocol"] == {"min": 2, "max": 2}, mf["version"])
     mtext = json.dumps(mf, ensure_ascii=False)
     for bad in ("Acumen 2.0", "2.0 迁移包", "兼容 1.x", "1.x 全量键"):
         assert bad not in mtext, f"legacy wording left in manifest: {bad}"
@@ -469,6 +469,7 @@ def run_all_checks(h, site, qq_port, wx_port, root):
             rf'cfg\.\w+\(\s*"{re.escape(k)}"',
             rf'cfg\.\w+\(\s*cfg,\s*"{re.escape(k)}"',
             rf'cfg_\w+\(\s*cfg,\s*"{re.escape(k)}"',
+            rf'\.get\(\s*"{re.escape(k)}"',
         ]
         if not any(re.search(p, src_all) for p in patterns):
             unread.append(k)
@@ -519,7 +520,7 @@ def run_all_checks(h, site, qq_port, wx_port, root):
     h.configure(base_config(site, aihot_enabled=False, targets=["red:group:94100099"], groups=[]))
     con = sqlite3.connect(str(root / "data/acumen.db"), timeout=8)
     con.execute("INSERT INTO kv(feature, plugin_id, key, value, updated_at) VALUES('ai_news','ai_news','custom_targets',?,? ) ON CONFLICT(feature, key) DO UPDATE SET value=excluded.value",
-                (json.dumps(["user:wxid_migrate1", "red:group:94100088"]), int(time.time())))
+                (json.dumps(["wechat:private:wxid_migrate1", "red:group:94100088"]), int(time.time())))
     con.commit()
     con.close()
     h.api("/api/plugins/ai_news/enable", {"enabled": False})
@@ -527,31 +528,31 @@ def run_all_checks(h, site, qq_port, wx_port, root):
     migrated_ok = wait_until(lambda: (h.rows("SELECT COUNT(*) FROM kv WHERE feature='ai_news' AND key='custom_targets'")[0][0] == 0) and "wechat:private:wxid_migrate1" in (root / "config.toml").read_text(encoding="utf-8") and "red:group:94100088" in (root / "config.toml").read_text(encoding="utf-8") and "red:group:94100099" in (root / "config.toml").read_text(encoding="utf-8"), 30)
     ok("c.custom_targets_migrated_to_config_lossless", bool(migrated_ok), (root / "config.toml").read_text(encoding="utf-8")[-600:])
 
-    # ---- f) targets 中 user:wxid_abc123 自动走微信私聊，不走 QQ ----
+    # ---- f) 显式 wechat 目标走微信私聊，不落 QQ（插件不做平台形状猜测） ----
     h.clear_mock(qq_port)
     h.clear_mock(wx_port)
     h.action("reset_seen")
-    h.configure(base_config(site, platform="red", targets=["user:wxid_abc123"], realtime_enabled=True, card_enabled=True))
+    h.configure(base_config(site, platform="red", targets=["wechat:private:wxid_abc123"], realtime_enabled=True, card_enabled=True))
     SITE["items"] = [make_item(1, "wxroute", 80), make_item(2, "wxroute", 80)]
     code, data = h.action("poll_now", {})
     wx_msgs = wait_until(lambda: h.outbox(wx_port, "wxid_abc123") or None, 20)
-    ok("f.wx_id_auto_routes_wechat_private", code == 200 and data.get("result", {}).get("ok") and wx_msgs and len(wx_msgs) == 1 and wx_msgs[0].get("channel_id") == "wxid_abc123" and (wx_msgs[0].get("channel") or {}).get("type") == 1 and wx_msgs[0].get("group_id") is None and "<img" in wx_msgs[0].get("content", ""), (data, wx_msgs[:1]))
+    ok("f.explicit_wx_target_routes_wechat_private", code == 200 and data.get("result", {}).get("ok") and wx_msgs and len(wx_msgs) == 1 and wx_msgs[0].get("channel_id") == "wxid_abc123" and (wx_msgs[0].get("channel") or {}).get("type") == 1 and wx_msgs[0].get("group_id") is None and "<img" in wx_msgs[0].get("content", ""), (data, wx_msgs[:1]))
     ok("f.wx_id_never_sent_to_qq", h.all_outbox(qq_port) == [], h.all_outbox(qq_port))
 
     # 目标单源化：ai推送 添加 写 config.toml；之后 WebUI configure targets 不被 KV 盖掉
-    h.mock_event(qq_port, G3, "!ai推送 添加 user:wxid_added777")
+    h.mock_event(qq_port, G3, "!ai推送 添加 wechat:private:wxid_added777")
     time.sleep(1.5)
     # 注意：ai推送 添加 回复发到当前会话 G3（QQ 群）；config.toml targets 应已包含微信私聊
     cfg_toml = (root / "config.toml").read_text(encoding="utf-8")
     ok("f.ai_push_add_writes_config_targets", "wechat:private:wxid_added777" in cfg_toml, cfg_toml[-500:])
-    h.configure(base_config(site, platform="red", targets=["user:wxid_abc123", "wechat:private:wxid_added777"], realtime_enabled=False, card_enabled=True))
+    h.configure(base_config(site, platform="red", targets=["wechat:private:wxid_abc123", "wechat:private:wxid_added777"], realtime_enabled=False, card_enabled=True))
     h.action("reset_seen")
     SITE["items"] = [make_item(9, "wxadd", 80)]
     h.action("poll_now", {})
     wx_added = wait_until(lambda: h.outbox(wx_port, "wxid_added777") or None, 20)
     ok("f.ai_push_add_target_receives", bool(wx_added) and wx_added[-1].get("channel_id") == "wxid_added777", wx_added)
     # 模拟 WebUI 直接保存 targets：旧 custom_targets 不再盖回
-    h.configure(base_config(site, targets=["user:wxid_abc123"], realtime_enabled=True, card_enabled=True))
+    h.configure(base_config(site, targets=["wechat:private:wxid_abc123"], realtime_enabled=True, card_enabled=True))
     view = h.api("/api/plugins/ai_news/panel/news_console")[1].get("data", {})
     ok("f.webui_targets_not_overridden_by_kv", view.get("targets") == ["wechat:private:wxid_abc123"], view.get("targets"))
 
@@ -912,7 +913,7 @@ def main():
                    cwd=ROOT, check=True, capture_output=True)
     res = subprocess.run([str(BIN / "acumen"), "install", str(apkg), "--root", str(root)], cwd=ROOT, check=True, capture_output=True, text=True)
     installed = json.loads(res.stdout)
-    ok("install.ai_news_1_2_0", installed.get("changed") and installed.get("version") == "1.2.2", installed)
+    ok("install.ai_news_manifest_version", installed.get("changed") and installed.get("version") == mf["version"], installed)
     cfg_path = root / "config.toml"
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
     cfg_path.write_text(

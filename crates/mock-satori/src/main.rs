@@ -51,6 +51,9 @@ struct MockState {
     approvals: Mutex<Vec<Value>>,
     requests: Mutex<Vec<Value>>,
     history: Mutex<Vec<Value>>,
+    // Serializes sequence allocation + broadcast so concurrent HTTP handlers cannot deliver
+    // events out of sequence order (which the host's session gate correctly treats as stale).
+    event_order: Mutex<()>,
     session_id: String,
     session_epoch: u64,
     avatar: String,
@@ -58,28 +61,53 @@ struct MockState {
 }
 
 fn contract_capabilities(st: &MockState) -> Value {
-    let methods = if st.platform == "wechat" || st.adapter.contains("wx") {
-        vec![
-            "login.get",
-            "message.get",
-            "message.list",
-            "message.create",
-            "upload.create",
-        ]
-    } else {
-        vec![
-            "login.get",
-            "message.get",
-            "message.list",
-            "message.create",
-            "upload.create",
-            "guild.member.list",
-        ]
-    };
+    let mut methods = vec![
+        "login.get",
+        "message.get",
+        "message.list",
+        "message.create",
+        "message.delete",
+        "upload.create",
+        "guild.member.list",
+        "guild.member.get",
+        "guild.get",
+        "guild.list",
+        "channel.get",
+        "friend.list",
+        "friend.approve",
+        "user.get",
+        "guild.approve",
+        "guild.member.approve",
+    ];
+    if !(st.platform == "wechat" || st.adapter.contains("wx")) {
+        methods.extend(["guild.member.kick", "guild.member.mute"]);
+    }
     let events = vec!["message-created", "message-deleted", "login-updated"];
-    let elements = vec!["text", "at", "img", "audio", "video", "file", "quote"];
+    let elements = vec![
+        "text", "at", "a", "br", "p", "sharp", "quote", "emoji", "img", "audio", "video", "file",
+        "message",
+    ];
+    let actions = vec![
+        "status",
+        "version",
+        "capabilities",
+        "conversation.list",
+        "contact.search",
+        "get_forward",
+        "request_list",
+        "special_title",
+        "title_display",
+        "reaction_summary",
+        "group_file_search",
+        "group_file_list",
+        "group_essence_list",
+        "group_bulletin_get",
+        "group_honor",
+        "essence",
+        "card",
+    ];
     json!({
-        "methods": methods, "events": events, "elements": elements, "actions": [],
+        "methods": methods, "events": events, "elements": elements, "actions": actions,
         "unsupported": ["reaction.clear"],
         "limits": {
             "upload_bytes": if st.platform == "wechat" { 1073741824u64 } else { 52428800u64 },
@@ -395,6 +423,7 @@ async fn mock_event(
         .and_then(Value::as_str)
         .unwrap_or("message-created")
         .to_string();
+    let _order = st.event_order.lock().unwrap();
     let message_id = body
         .get("message_id")
         .and_then(Value::as_str)
@@ -582,6 +611,7 @@ fn mock_echo_event(
     is_group: bool,
     ts: i64,
 ) -> Value {
+    let _order = st.event_order.lock().unwrap();
     let sn = st.sn.fetch_add(1, Ordering::Relaxed) + 1;
     let mut event = json!({
         "contract": "satori-link/v1",
@@ -1685,6 +1715,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         approvals: Mutex::new(Vec::new()),
         requests: Mutex::new(Vec::new()),
         history: Mutex::new(Vec::new()),
+        event_order: Mutex::new(()),
         session_id: format!("mock-{}-{}", std::process::id(), now_ms()),
         session_epoch: flag("--session-epoch", "1").parse().unwrap_or(1).max(1),
         avatar: std::env::var("ACUMEN_MOCK_AVATAR").unwrap_or_default(),

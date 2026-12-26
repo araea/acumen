@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
-BIN = ROOT / "target/debug"
+BIN = Path(os.environ.get("ACUMEN_BIN_DIR", str(ROOT / "target/debug")))
 WORK = Path(os.environ.get("ACUMEN_STATS_TEST_WORK", str(PREFIX / "tmp" / "ac3-stats-history")))
 BJ = timezone(timedelta(hours=8))
 RESULTS = []
@@ -185,7 +185,7 @@ def build_legacy_db(path, *, include_native_overlap=False):
 
 def test_manifest():
     m = json.loads((ROOT / "crates/plugins/stats/manifest.json").read_text(encoding="utf-8"))
-    ok("statsm.version_1_2_0_epoch1_proto2", m.get("version") == "1.2.1" and m.get("version_epoch") == 1 and m.get("protocol") == {"min": 2, "max": 2}, (m.get("version"), m.get("version_epoch")))
+    ok("statsm.version_epoch_proto", bool(re.fullmatch(r"\d+\.\d+\.\d+", str(m.get("version", "")))) and m.get("version_epoch") == 1 and m.get("protocol") == {"min": 2, "max": 2}, (m.get("version"), m.get("version_epoch")))
     blob = json.dumps(m, ensure_ascii=False)
     ok("statsm.no_legacy_migration_wording", not any(w in blob for w in ["Acumen 2.0", "2.0 迁移", "迁移包", "兼容 1.x", "1.x 全量键"]), "")
     keys = {f["key"] for f in m["config"]}

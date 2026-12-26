@@ -23,6 +23,41 @@ fn extract_text(content: &str) -> String {
         .replace("&#39;", "\u{27}")
 }
 
+/// Satori element tag names that capability snapshots can meaningfully advertise.  Arbitrary
+/// angle-bracketed text (for example a command placeholder like `<账号>`) is not an element and
+/// must never be rejected by capability prechecks.
+pub fn is_known_element(raw: &str) -> bool {
+    matches!(
+        raw,
+        "text"
+            | "at"
+            | "a"
+            | "br"
+            | "p"
+            | "sharp"
+            | "quote"
+            | "img"
+            | "image"
+            | "audio"
+            | "video"
+            | "file"
+            | "face"
+            | "mface"
+            | "emoji"
+            | "button"
+            | "forward"
+            | "message"
+            | "json"
+            | "lightapp"
+            | "xml"
+            | "ark"
+            | "link"
+            | "url"
+            | "record"
+            | "unknown"
+    )
+}
+
 fn xml_local(name: &str) -> String {
     name.rsplit(':').next().unwrap_or("").to_ascii_lowercase()
 }
@@ -248,107 +283,16 @@ pub fn parse_content(content: &str) -> (String, Value, Option<String>) {
     let mut text = String::new();
     let mut segments: Vec<Value> = Vec::new();
     let mut reply_to: Option<String> = None;
+    let mut forward_depth = 0usize;
     loop {
-        match reader.read_event() {
-            Ok(XmlEvent::Start(e)) | Ok(XmlEvent::Empty(e)) => {
-                let name = xml_local(e.name().as_ref());
-                let attrs = xml_attrs(&e);
-                match name.as_str() {
-                    "message" | "root" => {
-                        // Satori 的合并转发是 <message forward id="..."/>；它和消息根标签同名，
-                        // 只看名字会被当成根节点丢掉。
-                        if name == "message"
-                            && attrs
-                                .get("forward")
-                                .is_some_and(|v| !matches!(v.as_str(), "false" | "0"))
-                        {
-                            let data: serde_json::Map<String, Value> =
-                                attrs.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
-                            segments.push(json!({"type": "forward", "data": data}));
-                        }
-                    }
-                    "at" => {
-                        let mut data = normalized_attrs(&attrs);
-                        string_attr(&mut data, "id", "");
-                        string_attr(&mut data, "name", "");
-                        let id = data
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string();
-                        if id.eq_ignore_ascii_case("all") && !data.contains_key("type") {
-                            data.insert("type".into(), json!("all"));
-                        }
-                        segments.push(json!({"type": "at", "data": data}));
-                    }
-                    "img" | "image" => {
-                        let mut data = normalized_attrs(&attrs);
-                        string_attr(&mut data, "src", "");
-                        string_attr(&mut data, "file", "");
-                        segments.push(json!({"type": "image", "data": data}));
-                    }
-                    "file" => {
-                        let mut data = normalized_attrs(&attrs);
-                        string_attr(&mut data, "src", "");
-                        string_attr(&mut data, "name", "");
-                        if let Some(raw) = attrs.get("size") {
-                            if let Ok(n) = raw.parse::<u64>() {
-                                data.insert("size".into(), json!(n));
-                            }
-                        } else if let Some(raw) =
-                            attrs.get("file-size").or_else(|| attrs.get("file_size"))
-                        {
-                            if let Ok(n) = raw.parse::<u64>() {
-                                data.insert("size".into(), json!(n));
-                            }
-                        }
-                        segments.push(json!({"type": "file", "data": data}));
-                    }
-                    "audio" | "video" | "face" | "emoji" | "button" => {
-                        let mut data = normalized_attrs(&attrs);
-                        let kind = if name == "emoji" {
-                            "face"
-                        } else {
-                            name.as_str()
-                        };
-                        if kind == "face" {
-                            string_attr(&mut data, "id", "");
-                        }
-                        segments.push(json!({"type": kind, "data": data}));
-                    }
-                    "quote" => {
-                        let id = attrs.get("id").cloned().unwrap_or_default();
-                        if !id.is_empty() {
-                            reply_to = Some(id.clone());
-                        }
-                        segments.push(json!({"type": "quote", "data": {"id": id}}));
-                    }
-                    "forward" => {
-                        let data: serde_json::Map<String, Value> =
-                            attrs.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
-                        segments.push(json!({"type": "forward", "data": data}));
-                    }
-                    other => {
-                        let mut data = normalized_attrs(&attrs);
-                        if other == "mface" {
-                            if data
-                                .get("emoji_id")
-                                .and_then(Value::as_str)
-                                .is_none_or(str::is_empty)
-                            {
-                                if let Some(id) = data
-                                    .get("id")
-                                    .and_then(Value::as_str)
-                                    .filter(|s| !s.is_empty())
-                                {
-                                    data.insert("emoji_id".into(), json!(id));
-                                }
-                            }
-                            string_attr(&mut data, "emoji_id", "");
-                        }
-                        segments.push(json!({"type": other, "data": data}));
-                    }
+        let (start, is_empty) = match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => (e, false),
+            Ok(XmlEvent::Empty(e)) => (e, true),
+            Ok(XmlEvent::End(e)) => {
+                if forward_depth > 0 && xml_local(e.name().as_ref()) == "message" {
+                    forward_depth -= 1;
                 }
+                continue;
             }
             Ok(XmlEvent::Text(e)) => {
                 let raw = e.into_inner();
@@ -356,12 +300,18 @@ pub fn parse_content(content: &str) -> (String, Value, Option<String>) {
                     .map(|v| v.into_owned())
                     .unwrap_or_else(|_| raw.as_ref().to_string());
                 text.push_str(&decoded);
-                push_text_segment(&mut segments, &decoded);
+                if forward_depth == 0 {
+                    push_text_segment(&mut segments, &decoded);
+                }
+                continue;
             }
             Ok(XmlEvent::CData(e)) => {
                 let decoded = e.into_inner().as_ref().to_string();
                 text.push_str(&decoded);
-                push_text_segment(&mut segments, &decoded);
+                if forward_depth == 0 {
+                    push_text_segment(&mut segments, &decoded);
+                }
+                continue;
             }
             Ok(XmlEvent::GeneralRef(r)) => {
                 let name = r.into_inner().as_ref().to_string();
@@ -377,7 +327,10 @@ pub fn parse_content(content: &str) -> (String, Value, Option<String>) {
                 .map(|c| c.to_string())
                 .unwrap_or_else(|| format!("&{name};"));
                 text.push_str(&value);
-                push_text_segment(&mut segments, &value);
+                if forward_depth == 0 {
+                    push_text_segment(&mut segments, &value);
+                }
+                continue;
             }
             Ok(XmlEvent::Eof) => break,
             Err(_) => {
@@ -389,7 +342,121 @@ pub fn parse_content(content: &str) -> (String, Value, Option<String>) {
                 };
                 return (plain, segments, None);
             }
-            _ => {}
+            _ => continue,
+        };
+        let name = xml_local(start.name().as_ref());
+        let attrs = xml_attrs(&start);
+        if name == "message" {
+            let is_forward = attrs
+                .get("forward")
+                .is_some_and(|v| !matches!(v.as_str(), "false" | "0"));
+            if forward_depth > 0 {
+                // A nested <message> is one node of the forward card. It is not a top-level
+                // element and must not be counted or capability-checked on its own.
+                if !is_empty {
+                    forward_depth += 1;
+                }
+                continue;
+            }
+            if is_forward {
+                // Satori 的合并转发是 <message forward ...>；它和消息根标签同名，只看名字会被
+                // 当成根节点丢掉。整张卡片对能力预检而言是单个 `message` 元素。
+                let data: serde_json::Map<String, Value> =
+                    attrs.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+                segments.push(json!({"type": "forward", "data": data}));
+                if !is_empty {
+                    forward_depth = 1;
+                }
+            }
+            continue;
+        }
+        if forward_depth > 0 {
+            // Nested <author>, <img>, text segments are internal parts of the forward card.
+            continue;
+        }
+        match name.as_str() {
+            "root" => {}
+            "at" => {
+                let mut data = normalized_attrs(&attrs);
+                string_attr(&mut data, "id", "");
+                string_attr(&mut data, "name", "");
+                let id = data
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                if id.eq_ignore_ascii_case("all") && !data.contains_key("type") {
+                    data.insert("type".into(), json!("all"));
+                }
+                segments.push(json!({"type": "at", "data": data}));
+            }
+            "img" | "image" => {
+                let mut data = normalized_attrs(&attrs);
+                string_attr(&mut data, "src", "");
+                string_attr(&mut data, "file", "");
+                segments.push(json!({"type": "image", "data": data}));
+            }
+            "file" => {
+                let mut data = normalized_attrs(&attrs);
+                string_attr(&mut data, "src", "");
+                string_attr(&mut data, "name", "");
+                if let Some(raw) = attrs.get("size") {
+                    if let Ok(n) = raw.parse::<u64>() {
+                        data.insert("size".into(), json!(n));
+                    }
+                } else if let Some(raw) =
+                    attrs.get("file-size").or_else(|| attrs.get("file_size"))
+                {
+                    if let Ok(n) = raw.parse::<u64>() {
+                        data.insert("size".into(), json!(n));
+                    }
+                }
+                segments.push(json!({"type": "file", "data": data}));
+            }
+            "audio" | "video" | "face" | "emoji" | "button" => {
+                let mut data = normalized_attrs(&attrs);
+                let kind = if name == "emoji" {
+                    "face"
+                } else {
+                    name.as_str()
+                };
+                if kind == "face" {
+                    string_attr(&mut data, "id", "");
+                }
+                segments.push(json!({"type": kind, "data": data}));
+            }
+            "quote" => {
+                let id = attrs.get("id").cloned().unwrap_or_default();
+                if !id.is_empty() {
+                    reply_to = Some(id.clone());
+                }
+                segments.push(json!({"type": "quote", "data": {"id": id}}));
+            }
+            "forward" => {
+                let data: serde_json::Map<String, Value> =
+                    attrs.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+                segments.push(json!({"type": "forward", "data": data}));
+            }
+            other => {
+                let mut data = normalized_attrs(&attrs);
+                if other == "mface" {
+                    if data
+                        .get("emoji_id")
+                        .and_then(Value::as_str)
+                        .is_none_or(str::is_empty)
+                    {
+                        if let Some(id) = data
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                        {
+                            data.insert("emoji_id".into(), json!(id));
+                        }
+                    }
+                    string_attr(&mut data, "emoji_id", "");
+                }
+                segments.push(json!({"type": other, "data": data}));
+            }
         }
     }
     let cleaned = text.trim().to_string();
@@ -444,6 +511,16 @@ mod content_tests {
             seg.pointer("/data/element_type").and_then(Value::as_str),
             Some("16")
         );
+    }
+
+    #[test]
+    fn parse_content_folds_forward_card_into_single_element() {
+        let content = "<message forward=\"true\"><message><author id=\"u1\" name=\"甲\"/><img src=\"https://x/a.png\"/>第一条</message><message><author id=\"u2\" name=\"乙\"/>第二条</message></message>";
+        let (text, segments, _) = parse_content(content);
+        let arr = segments.as_array().expect("segments");
+        assert_eq!(arr.len(), 1, "{segments}");
+        assert_eq!(arr[0].get("type").and_then(Value::as_str), Some("forward"));
+        assert!(text.contains("第一条") && text.contains("第二条"), "text={text}");
     }
 
     #[test]

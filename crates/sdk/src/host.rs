@@ -1,4 +1,4 @@
-use crate::types::Receipt;
+use crate::types::{Receipt, TargetRef};
 use acumen_proto::{Frame, MAX_QUEUE_BYTES, Manifest, ProtoError};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -63,9 +63,10 @@ impl HostClient {
             self.pending.lock().unwrap().remove(&id);
             return Err(ProtoError::retryable("backpressure", "host queue is full"));
         }
-        self.queued_bytes
-            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        let byte_len = bytes.len() as u64;
+        self.queued_bytes.fetch_add(byte_len, Ordering::Relaxed);
         if self.writer.send(bytes).await.is_err() {
+            self.release_bytes(byte_len);
             self.pending.lock().unwrap().remove(&id);
             return Err(ProtoError::new("closed", "host pipe closed"));
         }
@@ -105,9 +106,11 @@ impl HostClient {
     }
 
     pub fn release_bytes(&self, n: u64) {
-        let now = self.queued_bytes.load(Ordering::Relaxed);
-        self.queued_bytes
-            .store(now.saturating_sub(n), Ordering::Relaxed);
+        let _ = self.queued_bytes.try_update(
+            Ordering::AcqRel,
+            Ordering::Acquire,
+            |current| Some(current.saturating_sub(n)),
+        );
     }
 }
 
@@ -232,6 +235,59 @@ impl PluginContext {
     pub async fn send_text(&self, text: &str) -> Result<Receipt, ProtoError> {
         let value = self.call("send_message", json!({ "text": text })).await?;
         serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
+    }
+
+    /// Resolve a user-facing target through the host. The returned handle is deliberately opaque
+    /// and is the only target representation new plugins should retain.
+    pub async fn resolve_target(&self, spec: &str, kind: &str) -> Result<TargetRef, ProtoError> {
+        let value = self
+            .call("target.resolve", json!({"spec": spec, "kind": kind}))
+            .await?;
+        let target: TargetRef = serde_json::from_value(value)
+            .map_err(|e| ProtoError::new("bad_result", format!("invalid target ref: {e}")))?;
+        if !target.is_valid() {
+            return Err(ProtoError::new("bad_result", "host returned an invalid target ref"));
+        }
+        Ok(target)
+    }
+
+    /// Send through a host-owned route. Delivery, retries, receipts, permissions, and backpressure
+    /// stay in Acumen's host.
+    pub async fn send_target(
+        &self,
+        target: &TargetRef,
+        text: &str,
+        reply_to: Option<&str>,
+    ) -> Result<Receipt, ProtoError> {
+        if !target.is_valid() {
+            return Err(ProtoError::new("bad_params", "invalid target ref"));
+        }
+        let value = self
+            .call(
+                "message.send",
+                json!({"target_ref": target, "text": text, "reply_to": reply_to}),
+            )
+            .await?;
+        serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
+    }
+
+    /// Upload media for a route-selected account. The host streams and bounds the file, so a
+    /// plugin never needs an adapter-specific media URI.
+    pub async fn upload_media_to(
+        &self,
+        target: &TargetRef,
+        path: &str,
+        name: Option<&str>,
+        mime: Option<&str>,
+    ) -> Result<Value, ProtoError> {
+        if !target.is_valid() {
+            return Err(ProtoError::new("bad_params", "invalid target ref"));
+        }
+        self.call(
+            "media.upload",
+            json!({"target_ref": target, "path": path, "name": name, "mime": mime}),
+        )
+        .await
     }
 
     pub async fn send_to(

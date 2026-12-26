@@ -435,7 +435,7 @@ def run_adapter(binary: Path, platform: str, adapter: str, self_id: str, validat
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--binary", default=str(ROOT / "target" / "debug" / "acumen-mock-satori"))
+    parser.add_argument("--binary", default=str(Path(os.environ.get("ACUMEN_BIN_DIR", str(ROOT / "target" / "debug"))) / "acumen-mock-satori"))
     args = parser.parse_args()
     binary = Path(args.binary)
     if not binary.exists():

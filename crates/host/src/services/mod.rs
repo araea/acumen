@@ -20,6 +20,7 @@ mod media;
 mod network;
 mod receipts_svc;
 mod resources;
+mod routes;
 mod social;
 pub(crate) use admin::*;
 pub(crate) use catalog::*;
@@ -33,6 +34,7 @@ pub(crate) use media::*;
 pub(crate) use network::*;
 pub(crate) use receipts_svc::*;
 pub(crate) use resources::*;
+pub(crate) use routes::*;
 pub(crate) use social::*;
 
 pub(crate) fn require_grant(
@@ -151,6 +153,9 @@ pub async fn handle_plugin_request(
         "send_message" => crate::receipts::send_message(app, worker, params).await,
         "send_file" => crate::receipts::send_file(app, worker, params).await,
         "upload_media" => upload_media(app, worker, params).await,
+        "target.resolve" => target_resolve(app, worker, params),
+        "message.send" => message_send(app, worker, params).await,
+        "media.upload" => media_upload(app, worker, params).await,
         "fetch_media" => fetch_media(app, worker, params).await,
         "self_config_update" => self_config_update(app, worker, params).await,
         "message_get" => message_get(app, worker, params).await,

@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
+CACHE_ROOT = Path(os.environ.get("ACUMEN_CACHE_ROOT", Path.home() / ".cache/araea"))
 BASE = ROOT / "dist/release-2.1.1/offline-2.1.1"
 WORK = PREFIX / "tmp/ac3-slow-baseline"
 DELAY = 3000
@@ -46,7 +47,7 @@ def main():
     host_bin = WORK / "acumen"; shutil.copy2(BASE / "acumen", host_bin); os.chmod(host_bin, 0o755)
     mock_bin = WORK / "acumen-mock-satori"
     # 使用当前仓库构建的 mock satori（协议与 2.1.1 一致）
-    shutil.copy2(ROOT / "target/release/acumen-mock-satori", mock_bin); os.chmod(mock_bin, 0o755)
+    shutil.copy2(Path(os.environ.get("ACUMEN_MOCK_BIN", CACHE_ROOT / "acumen-target/release/acumen-mock-satori")), mock_bin); os.chmod(mock_bin, 0o755)
     root = WORK / "root"
     for pkg in ["echo", "oai"]:
         subprocess.run([str(host_bin), "install", str(BASE / "packages" / f"{pkg}.apkg"), "--root", str(root)], check=True, capture_output=True)

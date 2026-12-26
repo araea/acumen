@@ -10,6 +10,7 @@ import argparse, json, os, platform, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+CACHE_ROOT = Path(os.environ.get("ACUMEN_CACHE_ROOT", Path.home() / ".cache/araea"))
 PLUGINS = [
     ("echo", "crates/plugins/echo/manifest.json", "acumen-echo"),
     ("repeater", "crates/plugins/repeater/manifest.json", "acumen-repeater"),
@@ -77,6 +78,7 @@ def main():
     ap.add_argument("--bindir", default="", help="使用已有二进制目录（如 CI 下载的 ci-binaries）")
     ap.add_argument("--only", default="", help="只打包指定功能，逗号分隔，如 oai,ambient,video_parse")
     args = ap.parse_args()
+    os.environ.setdefault("CARGO_TARGET_DIR", str(CACHE_ROOT / "acumen-target"))
     host_os, host_arch, host_abi = detect_target(args)
     platform_label = f"{host_os}-{host_arch}"
     out = Path(args.out) if args.out else ROOT / "dist" / f"acumen-v3-{platform_label}"
@@ -84,7 +86,7 @@ def main():
     cargo_flags = [] if args.profile == "debug" else ["--release"]
     if not args.no_build:
         run(["cargo", "build", "--locked", *cargo_flags, "--workspace"])
-    bindir = Path(args.bindir).resolve() if args.bindir else ROOT / "target" / profile_dir
+    bindir = Path(args.bindir).resolve() if args.bindir else CACHE_ROOT / "acumen-target" / profile_dir
     only = {x.strip() for x in args.only.split(",") if x.strip()}
     version = args.version or json.loads((ROOT / "docs/release-meta.json").read_text(encoding="utf-8"))["version"] if (ROOT / "docs/release-meta.json").exists() else "3.0.0"
     host_bin = bindir / ("acumen.exe" if host_os == "windows" else "acumen")
@@ -94,7 +96,7 @@ def main():
         shutil.rmtree(out)
     (out / "packages").mkdir(parents=True)
     (out / "manifests").mkdir(parents=True)
-    local_host = bindir / host_bin.name if not args.bindir else (ROOT / "target" / profile_dir / ("acumen.exe" if platform.system().lower() == "windows" else "acumen"))
+    local_host = bindir / host_bin.name
     if not local_host.exists():
         raise SystemExit(f"missing local host binary {local_host} for packing")
     ac2 = str(local_host)

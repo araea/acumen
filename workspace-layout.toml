@@ -1,0 +1,32 @@
+# Acumen workspace roles.  This file is consumed by scripts/araea and is intentionally kept
+# separate from Cargo's member list so optional plugins can be checked independently.
+schema = "acumen-workspace/v1"
+
+[host]
+path = "crates/host"
+responsibilities = ["lifecycle", "permissions", "scheduling", "storage", "protocol-orchestration", "console"]
+
+[proto]
+path = "crates/proto"
+responsibilities = ["versioned-wire-types", "bounded-frames", "manifest-validation"]
+
+[sdk]
+path = "crates/sdk"
+responsibilities = ["plugin-runtime", "host-rpc", "neutral-target-api", "backpressure"]
+
+[mock]
+path = "crates/mock-satori"
+responsibilities = ["deterministic-contract-fixtures", "fault-injection"]
+
+[probe]
+path = "crates/probe-plugin"
+responsibilities = ["startup-and-throughput-probes"]
+
+[plugins]
+path = "crates/plugins"
+optional = true
+responsibilities = ["business-features-only", "host-services-only"]
+
+[boundaries]
+adapter_private_namespaces = ["satori-wx", "satori-qq", "platform_extension"]
+plugin_forbidden_dependencies = ["acumen-adapter", "tokio-tungstenite", "axum", "libsqlite3-sys"]

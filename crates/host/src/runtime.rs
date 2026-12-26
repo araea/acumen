@@ -613,8 +613,11 @@ impl Supervisor {
                 if stdin.write_all(&bytes).await.is_err() || stdin.flush().await.is_err() {
                     break;
                 }
-                let cur = queued_writer.load(Ordering::Relaxed);
-                queued_writer.store(cur.saturating_sub(len), Ordering::Relaxed);
+                let _ = queued_writer.try_update(
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                    |current| Some(current.saturating_sub(len)),
+                );
             }
             let _ = stdin.shutdown().await;
         });

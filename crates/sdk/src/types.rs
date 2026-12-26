@@ -126,6 +126,27 @@ pub struct Receipt {
     pub detail: String,
 }
 
+/// Opaque delivery route issued by the host. Plugins can retain and pass this handle, but cannot
+/// inspect platform names, wire IDs, adapter URLs, or retry state. Handles are scoped to the
+/// worker generation and expire when the host revokes grants.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct TargetRef {
+    #[serde(rename = "ref")]
+    pub handle: String,
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+impl TargetRef {
+    pub fn is_valid(&self) -> bool {
+        self.handle.starts_with("r1_")
+            && self.handle.len() <= 128
+            && matches!(self.kind.as_str(), "group" | "private")
+    }
+}
+
 /// 显式发送目标：平台 + 群/私聊类型 + 平台内会话 ID，可附带绑定的登录/适配器。
 /// 字符串写法：平台:group:ID、平台:private:ID，或兼容旧写法 group:ID / user:ID
 /// （用调用方给的默认平台）；在末尾加 |login_id 可绑定具体登录账号。
@@ -365,7 +386,21 @@ fn validate_channel(channel: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::Target;
+    use super::{Target, TargetRef};
+
+    #[test]
+    fn target_ref_is_opaque_and_bounded() {
+        let target = TargetRef {
+            handle: "r1_deadbeef".into(),
+            kind: "group".into(),
+            label: Some("group".into()),
+        };
+        let encoded = serde_json::to_value(&target).unwrap();
+        assert!(encoded.get("ref").is_some());
+        assert!(encoded.get("platform").is_none());
+        assert!(target.is_valid());
+        assert!(!TargetRef { handle: "qq:group:1".into(), ..target }.is_valid());
+    }
 
     #[test]
     fn target_parses_explicit_and_legacy_forms() {

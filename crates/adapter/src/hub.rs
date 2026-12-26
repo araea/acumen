@@ -1283,43 +1283,51 @@ impl AdapterHub {
         }
         let (_, segments, _) = parse_content(content);
         let items = segments.as_array().cloned().unwrap_or_default();
-        if items.len() > cap.limits.message_elements as usize {
-            return Err(AdapterError::new(
-                acumen_contract::ErrorCategory::InvalidTarget,
-                "too_many_elements",
-                format!(
-                    "message has {} elements; adapter limit {}",
-                    items.len(),
-                    cap.limits.message_elements
-                ),
-            ));
-        }
         let mut images = 0u32;
+        let mut counted = 0usize;
+        let mut has_text = false;
         for seg in &items {
             let raw = seg.get("type").and_then(Value::as_str).unwrap_or("text");
+            if raw == "text" || raw == "unknown" || !crate::content::is_known_element(raw) {
+                has_text = true;
+                continue;
+            }
+            counted += 1;
             let normalized = match raw {
                 "image" => "img",
                 "face" | "mface" => "emoji",
                 "record" => "audio",
                 "link" | "url" => "a",
+                "forward" => "message",
                 other => other,
             };
             if normalized == "img" {
                 images += 1;
             }
-            if raw != "unknown" && !cap.supports_element(normalized) {
+            if !cap.supports_element(normalized) && normalized != "text" {
                 // 文本总是最终可表达（适配器可降级），其余元素按能力快照拒绝。
-                if normalized != "text" {
-                    return Err(AdapterError::new(
-                        acumen_contract::ErrorCategory::Unsupported,
-                        "unsupported_element",
-                        format!(
-                            "adapter {} does not support element {raw}",
-                            snapshot.adapter
-                        ),
-                    ));
-                }
+                return Err(AdapterError::new(
+                    acumen_contract::ErrorCategory::Unsupported,
+                    "unsupported_element",
+                    format!(
+                        "adapter {} does not support element {raw}",
+                        snapshot.adapter
+                    ),
+                ));
             }
+        }
+        if has_text {
+            counted += 1;
+        }
+        if counted > cap.limits.message_elements as usize {
+            return Err(AdapterError::new(
+                acumen_contract::ErrorCategory::InvalidTarget,
+                "too_many_elements",
+                format!(
+                    "message has {counted} elements; adapter limit {}",
+                    cap.limits.message_elements
+                ),
+            ));
         }
         if let Some(max_images) = cap.limits.images_per_message {
             if images > max_images {

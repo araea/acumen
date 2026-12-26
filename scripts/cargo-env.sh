@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Shared build environment.  Keeping target output outside the checkout prevents dex/APK/release
+# payloads and multi-gigabyte Rust incremental state from polluting the source workspace.
+set -euo pipefail
+
+ACUMEN_CACHE_ROOT="${ACUMEN_CACHE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/araea}"
+export ACUMEN_CACHE_ROOT
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ACUMEN_CACHE_ROOT/acumen-target}"
+export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-1}"
+export CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-false}"
+if command -v sccache >/dev/null 2>&1; then
+    export RUSTC_WRAPPER="${RUSTC_WRAPPER:-sccache}"
+    export SCCACHE_DIR="${SCCACHE_DIR:-$ACUMEN_CACHE_ROOT/sccache}"
+    mkdir -p "$SCCACHE_DIR"
+fi
+if [[ -z "${SOURCE_DATE_EPOCH:-}" ]]; then
+    SOURCE_DATE_EPOCH=$(git -C "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" log -1 --format=%ct 2>/dev/null || true)
+    export SOURCE_DATE_EPOCH
+fi
+mkdir -p "$CARGO_TARGET_DIR"

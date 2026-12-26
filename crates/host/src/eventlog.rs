@@ -373,6 +373,14 @@ impl EventLog {
     }
 
     pub fn query(&self, q: &EventsQuery) -> Value {
+        self.query_with_catalog(q, &acumen_contract::PlatformCatalog::new())
+    }
+
+    pub fn query_with_catalog(
+        &self,
+        q: &EventsQuery,
+        catalog: &acumen_contract::PlatformCatalog,
+    ) -> Value {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let limit = q.limit.clamp(1, 5000);
         let kind = q.kind.trim().to_ascii_lowercase();
@@ -405,7 +413,6 @@ impl EventLog {
                 continue;
             }
             if !platform.is_empty() {
-                let catalog = acumen_contract::PlatformCatalog::new();
                 let want = catalog.canonical_or_lower(&platform);
                 let p = rec.get("platform").and_then(Value::as_str).unwrap_or("");
                 let have = catalog.canonical_or_lower(p);

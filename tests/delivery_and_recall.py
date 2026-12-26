@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
-BIN = ROOT / "target/debug"
+BIN = Path(os.environ.get("ACUMEN_BIN_DIR", str(ROOT / "target/debug")))
 WORK = Path(os.environ.get("DR_TEST_WORK", str(PREFIX / "tmp" / "acumen-delivery-recall-test")))
 PROCS = []
 RESULTS = []
@@ -120,7 +120,8 @@ def main():
         root = WORK / "inst"
         r_install = ac2("install", ar_apkg, root=root)
         inst_res = json.loads(r_install.stdout)
-        ok("install.anti_recall_1_1_2", inst_res.get("version") == "1.1.2", inst_res)
+        ar_ver = json.loads((ROOT / "crates/plugins/anti-recall/manifest.json").read_text(encoding="utf-8"))["version"]
+        ok("install.anti_recall_latest", inst_res.get("version") == ar_ver, inst_res)
 
         cfg = f"""command_prefix = ["!"]
 
@@ -485,6 +486,22 @@ retention_minutes = 120
         wx_priv = wait_until(lambda: [m for m in ob(wport, "wxid_friend_target") if "跨到微信私聊的撤回原文" in m.get("content", "")], 12)
         ok("wx.private_delivered_to_bare_wxid_type1", bool(wx_priv) and wx_priv[0]["channel"]["id"] == "wxid_friend_target" and wx_priv[0]["channel"]["type"] == 1 and not wx_priv[0]["channel"]["id"].startswith("private:"), wx_priv)
         ok("wx.no_qq_delivery_for_wechat_target", not any("跨到微信私聊的撤回原文" in m.get("content", "") and "防撤回" in m.get("content", "") for m in ob(qport)), "")
+
+        # 跨平台配图：微信来源群的图片撤回转存到 QQ 私聊，必须按目标 QQ 账号重新上传，
+        # 不能把来源微信的 internal:wechat 句柄原样发给 QQ（否则 QQ 返回 404 丢图）。
+        set_cfg({"targets": ["red:private:3373167460"], "include_media": True, "retention_minutes": 120})
+        wx_img_xml = f'<img src="http://127.0.0.1:{mport}/pic.png"/>微信跨平台配图WXimg'
+        wevent("", user="wxid_img_sender", group="wxroom-img@chatroom", mid="wm-img-1", content=wx_img_xml)
+        time.sleep(0.8)
+        wevent("", user="wxid_img_sender", group="wxroom-img@chatroom", etype="message-deleted", mid="wm-img-1", content=wx_img_xml)
+        cross_img = wait_until(lambda: [m for m in ob(qport, "private:3373167460") if "微信跨平台配图WXimg" in str((m.get("params") or {}).get("content", m.get("content", ""))) and "<img" in str((m.get("params") or {}).get("content", m.get("content", "")))], 20)
+        cross_src = ""
+        if cross_img:
+            cross_body = str((cross_img[0].get("params") or {}).get("content", cross_img[0].get("content", "")))
+            sp = cross_body.find('src="')
+            if sp >= 0:
+                cross_src = cross_body[sp + 5:].split('"', 1)[0]
+        ok("wx_to_qq.media_uploaded_for_target_login", bool(cross_img) and cross_src.startswith("internal:red/3373167460/_tmp/") and "internal:wechat" not in cross_src, cross_src or [m.get("params", {}).get("content", "")[:120] for m in ob(qport, "private:3373167460")[-4:]])
 
         # wxid 私聊从 QQ 群撤回上下文发往 red 私聊：宿主拒绝跨平台会话 ID 误投
         set_cfg({"targets": ["red:private:wxid_must_not_go_to_qq"]})
