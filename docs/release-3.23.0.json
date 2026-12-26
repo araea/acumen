@@ -89,5 +89,6 @@
     "docs/release-meta.json"
   ],
   "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.23.0-20261226-082715",
-  "github_release": "https://github.com/araea/acumen/releases/tag/v3.23.0"
+  "github_release": "https://github.com/araea/acumen/releases/tag/v3.23.0",
+  "commit": "c6630f8c920658b84530ff8f16192a42c7a471df"
 }
