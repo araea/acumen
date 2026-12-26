@@ -1,3 +1,12 @@
+## 3.25.1
+
+**GLES 1.0.11：新单速递排序架黑色杠P 与黑色基础版一眼可辨，不再靠读文本黑P（仅插件 gles 1.0.11；宿主/控制台保持 3.25.0，其余 27 包不变）。**
+
+- **件别视觉语言**：架位格新增专用暖橙信号色 `--md-variant-p`（浅色 #9d3607 白字 6.73:1，深色 #ffb27a 深字 7.47:1），与主色「本单描边」、三级色「试装」互不占用；杠P 格为斜纹暖橙底 + 1.7px 实色框 + 12px 切角 P 角标（左侧留出 11px 安全区不压槽位/方向）+ 漆名斜纹样块；基础版保持中性纸面与实色漆名条；试装格为紫调虚线框 + 10px 试角标。深浅主题、16/13 列密格与缩略图下均可先由形状/纹理识别，不依赖颜色单通道。
+- **漆名减负与图例**：远天短标尾缀的 P/试 由角标承载，架位格不再重复（黑P→黑、科技品红试→科技品红），16 列密格长漆名不再挤占宽度；架位标题栏按需显示「基础 / P 杠P / 试 试装」图形图例，说明文字不再堆 P=杠P 文本；订单明细漆色胶囊、件别标记、汇总计数与行底高亮统一同一暖橙杠P 语义色。
+- **验收**：`cargo test -p acumen-gles --locked` 60 通过（5 ignored 样张）；新增 `rack_cells_separate_black_p_from_black_base_without_reading_text` 单测；`scripts/ui_gles_cards.mjs` 真实 Chromium **16/16** 页通过（新增 `rack-variants` 明暗页，断言 P 角标 ≥12px、对比度 ≥4.5、不重叠槽位/方向/漆名/短码、P 格纹样存在、图例齐全、无横向溢出/裁切），样张 `docs/screenshots/gles-rack-variants-{light,dark}.png`、结果 `docs/gles-card-results.json`；`tests/plugins.py` / `tests/gles.py` 回归通过。
+- **发布与生产**：gles 1.0.11 单插件热更新，TUF 在 v37 基线上增量发布新目标；生产 `~/dev/acumen3` 备份后热安装并核验双连接 online+events_live、worker_errors=[]、doctor/config validate ok、update check 收敛；阿里云 ssh bot 发布目标与元数据并 HTTPS 哈希核验；GitHub Release v3.25.1。详见 `docs/RELEASE.md`、`docs/release-3.25.1.json`、`docs/production-3.25.1.json`。
+
 ## 3.25.0
 
 **Satori 联动契约 v1 与宿主错误语义收敛（宿主/控制台 3.25.0；proto 3.7.0 / sdk 3.8.0；28 个插件包与 TUF v37 不变）。**

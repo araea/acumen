@@ -1,5 +1,13 @@
 # 知微 Acumen 进展
 
+## 3.25.1（2026-12-26）GLES 1.0.11 排序架件别视觉升级（黑色杠P vs 黑色基础版）
+
+- 仅 gles 1.0.11 热更新；宿主/控制台 3.25.0、其余 27 包与 TUF 基线 v37 不变，增量发布 TUF v38（371 目标，4 文件）。
+- 现象：新单速递彩色架位速查里黑色杠P 与黑色基础版都显示黑底色名块，只能读「黑P」文本区分，扫图效率低。
+- 设计（三方案实测对比）：A 暖橙粗框+斜纹底+实色切角 P；B 容器浅橙底+不对称圆角+切角 P+漆名样块；C 单色斜纹+黑切角。实拍对比选 B 为底、融合 A 的斜纹底与 C 的纹理语言：以 M3E tonal 语义新增 `--md-variant-p`（浅 #9d3607 6.73:1、深 #ffb27a 7.47:1），与主色（本单描边）和三级色（试装虚线）互不抢占；杠P 格为斜纹暖橙底 + 1.7px 实色框 + 12px 切角 P 标 + 漆名斜纹样块，基础版保持中性格底与实色漆名条，试装为紫调虚线框 + 试标；去掉漆名后缀 P/试 与重复文本，标题栏按需显示图例。
+- 验收：`cargo test -p acumen-gles --locked` 60 passed / 5 ignored；真实 Chromium `ui_gles_cards.mjs` **16/16** 页（新增 `rack-variants` 明暗对照，P 标尺寸/对比度/不重叠/纹样/图例/DOM 边界与行对齐），`docs/gles-card-results.json` 与 `docs/screenshots/gles-rack-variants-{light,dark}.png`；`tests/gles.py` 127/127、`tests/plugins.py` 306/306。
+- 发布与生产：TUF v38 线上 timestamp sha256 `1a2661613a2fad1c89ac1c3f88afc36becc2ec685835a38e85933a8fda594c2a`，目标包 `b9e9a31c…` 5,989,399 B；阿里云 `/var/www/bot-updates/acumen-v3` 4 文件发布并 HTTPS 哈希核验，Caddy active，ssh bot 仅作静态发布通道；生产 `~/dev/acumen3` 备份 `/data/data/com.termux/files/home/dev/backups/acumen3-pre-gles-1.0.11-20261226-181409` 后热切换 1.0.10→1.0.11（generation 236，worker 29 pid 5967），双 Satori online+events_live、`worker_errors=[]`、doctor/config validate ok、未决回执 0。证据 `docs/release-3.25.1.json`、`docs/production-3.25.1.json`。
+
 ## 3.23.0（2026-12-26）连接状态与 WebUI 体验精修（日志最新在上、手势完整化、主题统一）
 
 - 宿主/控制台 3.23.0；28 个插件包、proto 3.7.0、sdk 3.8.0 与 TUF v36 不变。

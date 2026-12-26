@@ -437,6 +437,12 @@ body.scheme-sort {
   --md-sys-color-on-warning: #fff7f3;
   --md-sys-color-warning-container: #ffe08a;
   --md-sys-color-on-warning-container: #2e2000;
+  /* 杠P 专用信号色：与主色（本单格位）、三级色（试装）互不占用，
+     暖橙 + 斜纹 + 切角在深浅主题和缩略图里都能先于文字被看见。 */
+  --md-variant-p: #9d3607;
+  --md-on-variant-p: #fff8f2;
+  --md-variant-p-container: #ffe1cd;
+  --md-on-variant-p-container: #451600;
   --md-sys-color-on-surface-faint: var(--md-sys-color-on-surface-variant);
   --md-sys-color-on-inverse-surface: var(--md-sys-color-inverse-on-surface);
 }
@@ -484,6 +490,10 @@ body.scheme-sort.dark {
   --md-sys-color-on-warning: #2e2000;
   --md-sys-color-warning-container: #5c4300;
   --md-sys-color-on-warning-container: #ffe08a;
+  --md-variant-p: #ffb27a;
+  --md-on-variant-p: #552000;
+  --md-variant-p-container: #5c2b12;
+  --md-on-variant-p-container: #ffdfc9;
   --md-sys-color-on-surface-faint: var(--md-sys-color-on-surface-variant);
   --md-sys-color-on-inverse-surface: var(--md-sys-color-inverse-on-surface);
 }

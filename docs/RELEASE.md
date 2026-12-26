@@ -1,4 +1,15 @@
-# 发布与 TUF 分发（3.25.0）
+# 发布与 TUF 分发（3.25.1）
+
+## 3.25.1（2026-12-26，仅 GLES 1.0.11 插件热更新：排序架件别视觉升级）
+
+- 版本：gles `1.0.11`（epoch 1，协议 2）；宿主/控制台保持 `3.25.0`，proto 3.7.0、sdk 3.8.0，其余 27 个插件包不变。
+- 内容：新单速递架位格中黑色基础版与黑色杠P 改为一套不靠读字的件别视觉语言——新增 `--md-variant-p` 暖橙信号色（浅 #9d3607 白字 6.73:1、深 #ffb27a 深字 7.47:1）；杠P 格为斜纹暖橙底 + 1.7px 实色框 + 12px 切角 P 标（槽位/方向/漆名/短码均不重叠）+ 漆名斜纹样块；基础版保持中性纸面 + 实色漆名条；试装改为紫调虚线框 + 10px 试标；漆名去掉远天短标后缀 P/试（黑P→黑、科技品红试→科技品红）；标题栏按需显示「基础 / P 杠P / 试 试装」图形图例；订单明细漆色胶囊、件别徽标/计数、行底高亮与架位格统一同一暖橙信号色。
+- 构建：`cargo build --locked --offline --release -p acumen-gles`（源码 = 发布提交）→ `acumen-gles` 5,937,880 B sha256 `01ba926a2fb247c3be15337389c04d9178000a25ccfed315924cea2ef97c4a6e`；`python3 scripts/build_matrix.py --profile release --no-build --only gles --out dist/build-gles-1.0.11-fixed --version 3.25.0` → `gles-1.0.11-e1-android-aarch64-termux.apkg` 5,989,399 B sha256 `b9e9a31cfa9fd3445980e40f43d9aa63dcdb3ff5d4244a8754a3e6a3c7bcfeca`。
+- TUF v38：以线上 v37 基线 `dist/publish-3.25.0/repo` 复制为 `dist/publish-gles-1.0.11/repo`，`acumen repo publish` 仅新增上述 gles 1.0.11 目标（targets/snapshot/timestamp 38，371 历史目标）；`publish_repo.py bot … --skip-identical …dist/publish-3.25.0/repo --allow-missing-targets` 跳过 592 个基线文件、上传 4 文件（目标包 + 38.targets/38.snapshot/timestamp）；线上 timestamp sha256 `1a2661613a2fad1c89ac1c3f88afc36becc2ec685835a38e85933a8fda594c2a`、38.targets `25a648e9767ee8892bd7ed880fa7564740134f269f481f562434864dc0d9146b`、38.snapshot `c6780d59474f6b74d1f6b6b7904cbfc8020a21ef2fe4a617a426eeefd2c7c32d`、目标包 HTTPS 下载 5,989,399 B 与 SHA-256 全部与本地一致。阿里云 Caddy `active`；云服务器沿用既有专有边界：`/var/www/bot-updates/acumen-v3/` 只承载只读 TUF/console/core 静态分发（ssh bot 为发布通道，不部署 bot 守护进程）。
+- 测试：`cargo test -p acumen-gles --locked --offline` 60 passed / 0 failed / 5 ignored（新增 `rack_cells_separate_black_p_from_black_base_without_reading_text`）；`scripts/ui_gles_cards.mjs` 真实 Chromium **16/16**（新增 `rack-variants` 明暗页：P 角标 ≥12px 且对比度 ≥4.5、不重叠槽位/方向/漆名/短码、P 格纹样/图例齐全、16/13 列密格无裁切溢出），结果 `docs/gles-card-results.json`，样张 `docs/screenshots/gles-rack-variants-{light,dark}.png`；既有 `tests/gles.py` 127/127 与 `tests/plugins.py` 306/306 通过。
+- 生产热更新（`~/dev/acumen3`）：先备份 `/data/data/com.termux/files/home/dev/backups/acumen3-pre-gles-1.0.11-20261226-181409`（config/state/packages/gles/data/plugins/gles）→ 安装 `gles.apkg`（1.0.10→1.0.11，generation 236，worker 29 pid 5967，热切换 31 ms）→ 核验宿主/控制台 3.25.0、28 包/20 启用、双 Satori（wechat/red）online+events_live、`worker_errors=[]`、doctor/config validate ok、回执 unresolved 0、`update check` 收敛 TUF v38（371 目标，远端 gles 1.0.11 哈希一致）。记录见 `docs/release-3.25.1.json`、`docs/production-3.25.1.json`。
+- GitHub Release `v3.25.1`：`gles-1.0.11-e1-android-aarch64-termux.apkg`、`notes.md`、`SHA256SUMS-3.25.1.txt`。
+- 回退：`acumen rollback gles --root ~/dev/acumen3` 或恢复备份内 `packages/gles`、`state`、`data/plugins/gles`；TUF v37 旧 metadata 与目标保留可行。
 
 ## 3.25.0（2026-12-26，Satori 联动契约 v1 与宿主错误语义收敛）
 
