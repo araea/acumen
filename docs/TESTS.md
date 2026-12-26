@@ -1,6 +1,6 @@
 # 测试与验收（6.1.0）
 
-## 6.1.0（设置工作室、GLES 2.0、门禁与筛选零闪烁）
+## 6.1.0（设置工作室、GLES 2.1、门禁与筛选零闪烁）
 
 - 宿主/GLES Rust：`cargo test --offline -p acumen-gles` **61 passed / 0 failed / 5 ignored**；`cargo test --offline -p acumen-host` **21 passed / 0 failed / 6 ignored**。
 - `tests/console_pro.py` **86/86**：新增配置工作室（即时搜索/清空恢复/分区跳转/脏筛选/三层脏标记/放弃恢复/撤销放弃/放弃后关闭不弹守卫）、未开启插件门禁（API 关闭/409 panel_get/409 panel_page 中文与门禁 HTML/点击弹三选/取消留在设置/启用并进入打开 iframe）、功能页筛选（同页/同筛选面板/同详情节点/无 filter-body-in 重播/卡片显隐恢复）。

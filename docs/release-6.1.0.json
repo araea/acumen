@@ -63,7 +63,9 @@
     "baseline_timestamp_version": 41,
     "intermediate_versions": [
       42,
-      43
+      43,
+      44,
+      45
     ],
     "timestamp_version": 46,
     "targets_version": 46,
@@ -73,7 +75,7 @@
     "published_files": 54,
     "published_files_final_increment": 3,
     "skipped_base_files": 755,
-    "skipped_base_files_final": 800,
+    "skipped_base_files_final": 806,
     "console_files": 35,
     "targets_changed": 1,
     "targets_sha256": "ef87ae6f574649ae449b9d3e7e7ce549c3784cb3038ef4158f2f4859891b67bc",
@@ -189,11 +191,11 @@
     "gzip": true,
     "console_core_latest": "6.1.0",
     "gles_latest": "2.1.0",
-    "timestamp_version": 44,
-    "published_files": 51,
-    "published_files_final_increment": 4,
+    "timestamp_version": 46,
+    "published_files": 54,
+    "published_files_final_increment": 3,
     "skipped_base_files": 755,
-    "skipped_base_files_final": 800,
+    "skipped_base_files_final": 806,
     "note": "ssh bot 只作静态发布通道；阿里云仅承载只读更新仓库与 Caddy 边缘缓存，不部署 bot 进程（微信/QQ 内核仅 Android）。"
   },
   "local_production": {
@@ -201,5 +203,7 @@
     "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-6.1.0-20261227-001254",
     "rollback": "恢复备份目录内 bin/config.toml/resources/run/state/trust/migration/data/plugins/gles 后 ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start；或使用备份 bin/acumen（6.0.0）+ console/6.0.0 + gles 1.2.0"
   },
-  "commits": {}
+  "commits": {
+    "acumen": "61c0b0077c9f2dcf3259fe4e83dbe128a3d1046d"
+  }
 }

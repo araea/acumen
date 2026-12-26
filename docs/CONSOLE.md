@@ -6,7 +6,7 @@
 - **放弃修改修复**：吸底「放弃修改」补齐 `pro-discard-all` 处理——恢复已保存配置、清理错误/脏标记、保持滚动位置，并支持 snackbar「撤销」恢复刚放弃的草稿；保存期继续乐观合并。
 - **未开启插件门禁**：点击未开启插件的工作台不再报错，弹「启用并进入 / 去设置 / 暂不」；宿主 `panel_get`/`panel_action` 返回 409 中文，`panel_page` 返回 409 门禁页；插件详情功能开关补齐即时提交。
 - **功能页筛选零闪烁**：筛选改为原位更新——保留筛选面板、详情与现有卡片节点，只切换 `hidden` 并更新计数；`filter-body-in` 仅在用户首次手动展开时播放一次；重复筛选/清除无整页重建、无节点闪烁。
-- **GLES 2.0 推送台**：旧版兼容清除（单目标/旧格式别名/旧状态迁移/旧接口回退/旧面板别名），页面升级为石墨纸感 M3E 分区卡片 + 锚点导航 + 未保存状态与「放弃修改」恢复；详见 `docs/GLES.md`、`docs/design-6.1.0.md`。
+- **GLES 2.1 推送台**：旧版兼容清除（单目标/旧格式别名/旧状态迁移/旧接口回退/旧面板别名），页面升级为石墨纸感 M3E 分区卡片 + 锚点导航 + 未保存状态与「放弃修改」恢复；详见 `docs/GLES.md`、`docs/design-6.1.0.md`。
 - **GLES 2.1.0 单页排序单两份**：控制台「纸单与打印包」新增默认开启的 `print_single_page_two` 开关；只有 1 页的排序单在打印包、单份直发与原版附件中自动补到 2 份，包名/索引/回执同步；详见 `docs/GLES.md`。
 - **验收**：`tests/console_pro.py` 86/86、`tests/gles.py` 131/131、`ui_v6_e2e` 27/27、`ui_contrast_v6` 34 状态 0 违规、`ui_quality` 20/20、`ui_audit` 43/43、`ui_gles_touch` 12/12、生产只读 `ui_prod_check` 30/30；证据 `docs/design-6.1.0.md`、`docs/contrast-6.1.0.json`、`docs/performance/console-6.1.0.json`、`docs/console-pro-results-6.1.0.json`、`docs/screenshots/v610/`。
 
