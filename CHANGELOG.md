@@ -1,3 +1,14 @@
+## 3.25.0
+
+**Satori 联动契约 v1 与宿主错误语义收敛（宿主/控制台 3.25.0；proto 3.7.0 / sdk 3.8.0；28 个插件包与 TUF v37 不变）。**
+
+- **共享契约 v1**：Acumen、satori-wx、satori-qq、mock-satori 共享 `contracts/satori-link/v1`（schema、fixtures、`validate.py`、`smoke.py`、`sync-manifest.json`），覆盖事件 envelope、READY、login/account、Message/Element、Target、Pagination、Error、Capability、MediaRef、SendReceipt、RetryClass、session epoch、sequence、idempotency key、毫秒/字节单位与 standard/internal/platform 分层；校验自动检查 schema、错误对象重试规则、回执/分页 payload 与三仓哈希同步。
+- **双适配器 contract smoke**：离线 smoke 38 项与 live mock-satori 双适配器进程 smoke 通过（READY、重连 epoch 切换、事件回放、文字/图片/文件混发、部分成功回执、慢发送不阻塞控制面、超大上传、未支持方法、不确定回执）。
+- **宿主错误语义**：`satori.rs` 优先读错误对象的 `category` / `retry_class` / `retry_after_ms`，旧字段缺失时保留兼容推断；`unsupported` / `permission_denied` / `invalid_target` 永不重试，`outcome_unknown` 只对账不盲重发，`rate_limited` 与可证明未派发的 `temporarily_unavailable` 安全延迟重投，`platform_error` 保留 `diagnostic_ref`；`upload.create` 与 `message.create` 共用分类器。
+- **共享类型与 mock-satori**：`acumen-proto` 新增 `satori_contract` 类型与 fixture/错误/回执/单位测试；mock-satori READY、事件、能力输出与错误体统一带契约元数据，并支持 partial 回执、上传过大、unsupported 与不确定结果故障。
+- **实现端配套**：satori-wx `v0.32.0 (75)` 与 satori-qq `0.64.3 (219)` 统一 READY/事件元数据、能力目录别名与 limits、错误分类与 `retry_after_ms`；修复 WX 能力编译/事件 `sequence` 偏移与 QQ 时间戳重复放大问题；两模块已发布并部署 `/data/adb/modules_update`，需重启手机生效。
+- **验证与发布**：`cargo test --locked --offline --workspace` 177 passed / 0 failed；`tests/satori_contract.py --live`（validate、38 项离线 smoke、双适配器 live 18 项检查）通过；WX `tests/run.sh` 与 `build.sh`、QQ `test.sh` 44 JVM + qqguard 与 `build.sh` 通过；生产只读 UI 30/30；生产 `~/dev/acumen3` 升级 3.25.0（PID 13309，28 包/20 启用，双 Satori online+events_live，`worker_errors=[]`，doctor/config validate ok）；阿里云发布 console/core 3.25.0 与 latest（TUF v37 不变，上传 36 文件，HTTPS 哈希校验通过）以及 satori-wx/satori-qq 签名镜像；GitHub Release `v3.25.0`、`v0.32.0`、`219-0.64.3`。详见 `docs/RELEASE.md`、`docs/release-3.25.0.json`、`docs/production-3.25.0.json`。
+
 ## 3.24.0
 
 **发送失败与处理详情全链路修复（宿主/控制台 3.24.0；repeater 1.1.0、anti_recall 1.1.2、webshot 1.2.2；proto 3.7.0 / sdk 3.8.0；TUF v37）。**

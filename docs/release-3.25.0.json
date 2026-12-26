@@ -1,0 +1,108 @@
+{
+  "version": "3.25.0",
+  "recorded_at": 1798276516,
+  "host": "3.25.0",
+  "console": "3.25.0",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins_changed": {},
+  "plugins_unchanged_other": 28,
+  "upstream_reference": "Satori v1 协议；satori-link/v1 共享契约（schema/fixtures/validate/smoke）",
+  "satori_contract": {
+    "version": "satori-link/v1",
+    "shared_repos": [
+      "acumen",
+      "satori-wx",
+      "satori-qq"
+    ],
+    "fixtures": 8,
+    "error_categories": 7,
+    "validate": "schema + error retry rules + send_receipt/pagination payload + 3-repo manifest hash check",
+    "smoke_offline_passed": 38,
+    "live_mock": "2 adapters x 18 checks (ready/reconnect/replay/text+image+file/partial/slow control plane/upload too large/unsupported/uncertain receipt)"
+  },
+  "tuf": {
+    "timestamp_version": 37,
+    "targets_version": 37,
+    "snapshot_version": 37,
+    "timestamp_sha256": "18ad8221541af3499c01f93171bed0cdfff29df137e6b56ddfb2eb44e07199fe",
+    "targets_total": 370,
+    "published_files": 36,
+    "skipped_base_files": 557,
+    "sequence": [
+      "v37 baseline unchanged -> publish-console 3.25.0 + publish-core 3.25.0; uploaded 36 files to Aliyun via ssh bot"
+    ]
+  },
+  "host_binary": {
+    "sha256": "9078422b820a3f5e0f0c8e91e53bae1990c540780407dd3865665390c048380e",
+    "size": 29587704
+  },
+  "console_bundle": {
+    "sha256": "406f464fb50e00ec26cc9bbfc392ee9157a9d570626e31b821c27e5218124239",
+    "files": 32,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "version": "3.25.0"
+  },
+  "core": {
+    "sha256": "bf5910169c574a9816e9e61f1cee5a44cf2eb97914872ae3558bbe19e0912f70",
+    "size": 12120020,
+    "filename": "acumen-3.25.0-android-aarch64.gz",
+    "source_sha256": "9078422b820a3f5e0f0c8e91e53bae1990c540780407dd3865665390c048380e"
+  },
+  "artifacts": {
+    "acumen-3.25.0-android-aarch64.gz": {
+      "size": 12101678,
+      "sha256": "2e363c55015a42bd5a7893494490fb85b2a3e768c1ac5a6b43c5864c172add08"
+    },
+    "acumen-v3-3.25.0-offline.tar.gz": {
+      "size": 62392367,
+      "sha256": "88e10e46112da3691d0906264913016572847eef36e5a9ff57ff334473005590"
+    },
+    "acumen-v3-3.25.0-repo.tar.gz": {
+      "size": 49894240,
+      "sha256": "788683eb36b7a466a25085e1e52952d860f8c8cf426e101ffba8073ed1e6e9f1"
+    },
+    "acumen-sdk-3.8.0.tar.gz": {
+      "size": 27665,
+      "sha256": "fd9c025405a17d59c2a6b0b5c2d5e668043a7edb52f3152e7bf0372cc22cf17a"
+    }
+  },
+  "tests": {
+    "cargo_test_workspace": "passed (177 passed / 0 failed)",
+    "satori_contract": "validate --all-repos passed; smoke 38 passed; live mock both adapters 18 checks each",
+    "satori_wx": "tests/run.sh passed (23 server + 24 protocol + native suites); build.sh passed",
+    "satori_qq": "test.sh passed 44 JVM + qqguard; build.sh passed",
+    "prod_ui_readonly": "30/30 production (docs/prod-ui-results-3.25.0.json)"
+  },
+  "releases": {
+    "satori_wx": {
+      "version": "v0.32.0",
+      "versionCode": 75,
+      "tag": "v0.32.0",
+      "release": "https://github.com/araea/satori-wx/releases/tag/v0.32.0",
+      "mirror": "https://120.26.241.127/bot-updates/satori-wx/latest/signed.json",
+      "sha256": "c43a9bf36107bda327c46c7db441f0008140c3d4ea019c87e2c630a40d9d5473",
+      "size": 262728,
+      "staged": "/data/adb/modules_update/satori_wx"
+    },
+    "satori_qq": {
+      "version": "0.64.3",
+      "versionCode": 219,
+      "tag": "219-0.64.3",
+      "release": "https://github.com/araea/satori-qq/releases/tag/219-0.64.3",
+      "mirror": "https://120.26.241.127/bot-updates/satori-qq/latest/signed.json",
+      "sha256": "efec657e34acfe23caed390369780d4f22e1e7a9c09d2cf3fbde1a4789f6f37b",
+      "size": 414459,
+      "staged": "/data/adb/modules_update/satori_qq"
+    }
+  },
+  "evidence": [
+    "docs/release-3.25.0.json",
+    "docs/production-3.25.0.json",
+    "docs/prod-ui-results-3.25.0.json",
+    "docs/release-meta.json"
+  ],
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.25.0-20261226-171352",
+  "github_release": "https://github.com/araea/acumen/releases/tag/v3.25.0",
+  "commit": "d0101c49b456f335812ba714ad9ecdeadf651879"
+}

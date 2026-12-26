@@ -1,0 +1,103 @@
+{
+  "version": "3.25.0",
+  "recorded_at": 1798276516,
+  "upgraded_from": "3.24.0",
+  "host": "3.25.0",
+  "console_version": "3.25.0",
+  "host_pid": 13309,
+  "host_sha256": "9078422b820a3f5e0f0c8e91e53bae1990c540780407dd3865665390c048380e",
+  "packages": 28,
+  "enabled_features": 20,
+  "satori": [
+    {
+      "platform": "wechat",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true,
+      "connected": true,
+      "name": "nawyjx"
+    },
+    {
+      "platform": "red",
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true,
+      "connected": true,
+      "name": "nawyjx"
+    }
+  ],
+  "worker_errors": [],
+  "doctor_ok": true,
+  "config_validate": true,
+  "receipts": {
+    "failed": 0,
+    "failed_dismissed": 38,
+    "unresolved": 0
+  },
+  "startup_warn_error_lines": 0,
+  "console_bundle": {
+    "version": "3.25.0",
+    "files": 32,
+    "sha256": "406f464fb50e00ec26cc9bbfc392ee9157a9d570626e31b821c27e5218124239"
+  },
+  "update_remote": {
+    "checked_at": null,
+    "console": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/3.25.0",
+      "version": "3.25.0"
+    },
+    "core": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-3.25.0-android-aarch64.gz",
+      "notes": "",
+      "path": "core/3.25.0",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "bf5910169c574a9816e9e61f1cee5a44cf2eb97914872ae3558bbe19e0912f70",
+      "size": 12120020,
+      "version": "3.25.0"
+    },
+    "history_count": 370,
+    "targets_version": 37
+  },
+  "prod_readonly_ui_probe": "30/30 (docs/prod-ui-results-3.25.0.json)",
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.25.0-20261226-171352",
+  "rollback": "restore backup bin/config/resources/run/state/trust/migration; bin/acumen.prev is 3.24.0, console/3.24.0 preserved",
+  "local_adapters": {
+    "satori_wx": "v0.32.0 staged in /data/adb/modules_update/satori_wx (reboot required)",
+    "satori_qq": "0.64.3 staged in /data/adb/modules_update/satori_qq (reboot required)"
+  },
+  "cloud": {
+    "base": "https://120.26.241.127/bot-updates/acumen-v3",
+    "console_latest": "3.25.0",
+    "core_latest": "3.25.0",
+    "tuf_version": 37,
+    "files_uploaded": 36,
+    "https_verified": [
+      "console/latest.json",
+      "core/latest.json",
+      "metadata/timestamp.json",
+      "console/3.25.0/bundle.json",
+      "console/3.25.0/index.html",
+      "core/3.25.0/core.json",
+      "core/3.25.0/acumen-3.25.0-android-aarch64.gz"
+    ],
+    "satori_wx_latest": "v0.32.0",
+    "satori_qq_latest": "219-0.64.3",
+    "ssh_bot": "static mirror publish channel only; no bot daemon on ECS by design"
+  }
+}
