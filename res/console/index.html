@@ -53,17 +53,10 @@
     }
   } catch {}
 </script>
-<link rel="stylesheet" href="tokens.css?v=3.25.0">
-<link rel="stylesheet" href="app.css?v=3.25.0">
-<link rel="stylesheet" href="pro.css?v=3.25.0">
-<link rel="stylesheet" href="redesign.css?v=3.25.0">
-<link rel="stylesheet" href="workspace.css?v=3.25.0">
-<link rel="stylesheet" href="library.css?v=3.25.0">
-<link rel="stylesheet" href="dock.css?v=3.25.0">
-<link rel="stylesheet" href="editor.css?v=3.25.0">
-<link rel="stylesheet" href="ui.css?v=3.25.0">
-<link rel="stylesheet" href="logs.css?v=3.25.0">
-<link rel="stylesheet" href="polish.css?v=3.25.0">
+<!-- console.css 由 res/console-src 构建：tokens.css app.css pro.css redesign.css workspace.css library.css dock.css editor.css ui.css logs.css polish.css expressive.css -->
+<link rel="stylesheet" href="console.css?v=6.0.0">
+<link rel="preload" href="workspace.js?v=6.0.0" as="script">
+<link rel="preload" href="app.js?v=6.0.0" as="script">
 </head>
 <body data-boot="loading">
 <a class="skip-link" href="#content">跳到正文</a>
@@ -148,7 +141,8 @@
     </span>
     <span class="topbar-title" id="topbar-title" aria-hidden="true"></span>
     <div class="top-actions">
-      <button id="btn-help" class="command-guide" type="button" title="帮助与指令" aria-label="帮助与指令"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg><span>指令</span></button>
+      <button id="btn-palette" class="palette-trigger" type="button" title="快速查找或跳转（Ctrl K）" aria-label="快速查找或跳转" aria-keyshortcuts="Control+K Meta+K"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><span class="palette-trigger-label">搜索</span><kbd class="palette-trigger-kbd" aria-hidden="true">⌘K</kbd></button>
+      <button id="btn-help" class="command-guide" type="button" title="帮助与指令" aria-label="帮助与指令"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg><span class="command-guide-label">指令</span></button>
     </div>
     <div class="progress" id="progress" hidden aria-hidden="true"></div>
   </header>
@@ -266,11 +260,26 @@
   <button id="photo-lightbox-close" class="photo-lightbox-close" type="button" aria-label="关闭配图预览"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
   <figure><img id="photo-lightbox-img" alt="" decoding="async" referrerpolicy="no-referrer"><figcaption id="photo-lightbox-caption"></figcaption></figure>
 </div>
+<div id="palette-scrim" class="scrim palette-scrim" hidden></div>
+<section id="palette" class="palette" role="dialog" aria-modal="true" aria-labelledby="palette-title" hidden>
+  <h2 id="palette-title" class="visually-hidden">命令面板</h2>
+  <div class="palette-search">
+    <span class="palette-search-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>
+    <input id="palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-activedescendant="" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="搜索页面、功能、设置或指令…">
+    <kbd class="palette-esc" aria-hidden="true">ESC</kbd>
+    <button id="palette-close" class="icon-btn palette-close" type="button" aria-label="关闭命令面板"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div id="palette-list" class="palette-list" role="listbox" aria-label="搜索结果"></div>
+  <div class="palette-foot" aria-hidden="true">
+    <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>↵</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span>
+    <span class="palette-foot-brand">知微 · 快速命令</span>
+  </div>
+</section>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <button type="button" class="log-jump-latest" id="log-jump-latest" data-action="logs-jump-latest" hidden><span class="jump-dot" aria-hidden="true"></span><svg class="ico" aria-hidden="true"><use href="#i-top"/></svg><span class="jump-label">回到最新</span></button>
 <div id="busy" class="busy" hidden aria-hidden="true"><span class="spinner"></span></div>
-<script src="workspace.js?v=3.25.0"></script>
-<script src="app.js?v=3.25.0"></script>
+<script src="workspace.js?v=6.0.0"></script>
+<script src="app.js?v=6.0.0"></script>
 <script>setTimeout(function(){if(document.body&&document.body.dataset.boot==='loading')document.body.dataset.boot='ready';},9000);</script>
 </body>
 </html>

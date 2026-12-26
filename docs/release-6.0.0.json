@@ -1,0 +1,130 @@
+{
+  "version": "6.0.0",
+  "recorded_at": 1798299302,
+  "host": "6.0.0",
+  "console": "6.0.0",
+  "proto": "3.8.0",
+  "sdk": "6.0.0",
+  "plugins_changed": {},
+  "plugins_unchanged_other": 28,
+  "ui": {
+    "design": "墨韵 · M3 Expressive Editorial Paper",
+    "root_cause": "旧 .nav-drawer 使用 animation: drawer-in var(--zw-dur) var(--zw-ease) both，fill-mode 动画在打开后持续覆盖内联 transform，抽屉左滑跟手阶段只更新遮罩透明度导致视觉闪动；松手后状态与视觉不同步。",
+    "fix": "移除关键帧动画覆盖，drawer 改为 translate3d 状态机（open/dragging/settling）；真实 touchmove 非 passive preventDefault 避免 Android Chromium pointercancel；距离/速度阈值、回弹、取消、焦点归还与 inert 背景。",
+    "source_dir": "res/console-src/",
+    "build_script": "scripts/build_console.mjs",
+    "text_assets": [
+      "console.css (12 源文件合并压缩)",
+      "app.js",
+      "workspace.js",
+      "theme.js",
+      "sw.js"
+    ],
+    "host_assets": [
+      "assets pack 预压缩 .gz 并入签名 bundle",
+      "ETag/304 + immutable 长期缓存 + Vary",
+      "/api/state,/api/logs,/api/events,/api/help gzip",
+      "Service Worker 外壳缓存（静态资源缓存优先，API 与导航走网络）"
+    ]
+  },
+  "host_binary": {
+    "sha256": "a314dc55eb3079d61d33b314ccae3eae310284e6ed16678c14e0b794f5001ebc",
+    "size": 26243360
+  },
+  "console_bundle": {
+    "sha256": "e0495fa772d7162bb1b87c1228f2f4aca149603f0e3428f97553f88f2a11517c",
+    "files": 34,
+    "download_files": 35,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "version": "6.0.0"
+  },
+  "core": {
+    "binary_size": 26243360,
+    "filename": "acumen-6.0.0-android-aarch64.gz",
+    "kind": "core",
+    "published": true,
+    "sha256": "22324fcd6931d6ed64cf5c3ab6c1d9eb77c4bfaca0ef601b932d305c1d4f0074",
+    "size": 11354843,
+    "version": "6.0.0"
+  },
+  "tuf": {
+    "baseline_timestamp_version": 41,
+    "timestamp_version": 41,
+    "targets_version": 41,
+    "snapshot_version": 41,
+    "timestamp_sha256": "77fa69591d2e112e62c59b22f3e13caf3399b13f76735386e92ba217e48a57f9",
+    "targets_total": 388,
+    "published_files": 39,
+    "skipped_base_files": 719,
+    "console_files": 35,
+    "targets_changed": 0
+  },
+  "artifacts": {
+    "acumen-6.0.0-android-aarch64.gz": {
+      "size": 11346202,
+      "sha256": "1a880311591426cdb75a521e5d78236a4b24da6b7cc227bd3fc085473676b8d8"
+    },
+    "acumen-v3-6.0.0-offline.tar.gz": {
+      "size": 63922184,
+      "sha256": "21d9338282de1c6645c61a160f76e1b8be8f946c19b935241e12f7e10101f355"
+    },
+    "acumen-v3-6.0.0-repo.tar.gz": {
+      "size": 51985055,
+      "sha256": "eb1481f1ea95d0b9aeaeedc47f4779dfe40b02835b2b926507842a7ef8a76ea0"
+    },
+    "acumen-sdk-6.0.0.tar.gz": {
+      "size": 31014,
+      "sha256": "d8dcd9253be9fcfc85138135f4d439c23ab36f04835a963ddda6b810879c4dd9"
+    }
+  },
+  "performance": {
+    "baseline_cold_transfer_kb": 1400,
+    "final_cold_transfer_kb": 312,
+    "cold_transfer_reduction_x": 4.49,
+    "baseline_cold_js_kb": 677,
+    "final_cold_js_kb": 153,
+    "js_reduction_x": 4.42,
+    "baseline_cold_css_kb": 366,
+    "final_cold_css_kb": 56,
+    "css_reduction_x": 6.54,
+    "baseline_cold_requests": 20,
+    "final_cold_requests": 11,
+    "baseline_tab_switch_ms": 91.1,
+    "final_tab_switch_ms": 82.5,
+    "baseline_drawer_moved_frames": 0,
+    "final_drawer_moved_frames": 56,
+    "baseline_warm_transfer_kb": 311,
+    "final_warm_transfer_kb": 81,
+    "warm_transfer_reduction_x": 3.84,
+    "baseline_drawer_closed": true,
+    "final_drawer_closed": true
+  },
+  "tests": {
+    "cargo_test_host": "21 passed / 0 failed / 6 ignored",
+    "ui_prod_check": "30/30 (docs/prod-ui-results-6.0.0.json)",
+    "ui_v6_e2e": "27/27 (docs/ui-v6-results.json)",
+    "ui_contrast_v6": "30/30 states, 0 violations (docs/contrast-6.0.0.json)",
+    "ui_quality": "20/20 (docs/ui-quality-6.0.0.json)",
+    "ui_audit": "43/43 (docs/console-ui-audit-6.0.0.json)",
+    "ui_prod_check_fixture": "passed (tests/ui_prod_check.py)",
+    "update_assets": "passed (tests/update_assets.py, 34 assets)"
+  },
+  "cloud": {
+    "host": "120.26.241.127",
+    "path": "/var/www/bot-updates/acumen-v3",
+    "https_verified": true,
+    "caddy_immutable_cache": true,
+    "gzip": true,
+    "console_core_latest": "6.0.0",
+    "timestamp_version": 41,
+    "note": "ssh bot 只作静态发布通道；阿里云仅承载只读更新仓库与 Caddy 边缘缓存，不部署 bot 进程（微信/QQ 内核仅 Android）。"
+  },
+  "local_production": {
+    "record": "docs/production-6.0.0.json",
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-6.0.0-20261226-233245",
+    "rollback": "/data/data/com.termux/files/home/dev/acumen3/backups/architecture-upgrade-20261226T153246Z"
+  },
+  "commits": {
+    "acumen": "PENDING"
+  }
+}

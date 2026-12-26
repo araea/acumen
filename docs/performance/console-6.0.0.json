@@ -1,0 +1,221 @@
+{
+  "baseline": {
+    "url": "http://127.0.0.1:7802",
+    "coldReadyMs": 223,
+    "cold": {
+      "dcl": 104,
+      "load": 105,
+      "fcp": 88,
+      "requests": 20,
+      "transferKb": 1400,
+      "encodedBodyKb": 1394,
+      "decodedBodyKb": 1394,
+      "jsKb": 677,
+      "cssKb": 366,
+      "resources": 19,
+      "domNodes": 586
+    },
+    "tabSwitch": {
+      "ms": 91.1,
+      "cards": 28
+    },
+    "palette": {
+      "openMs": null,
+      "filterMs": null,
+      "items": 0,
+      "missing": true
+    },
+    "drawer": {
+      "frameUpdateMs": 1.04,
+      "totalMs": 62.4,
+      "movedFrames": 0,
+      "closed": true
+    },
+    "warmReadyMs": 123,
+    "warm": {
+      "dcl": 80,
+      "load": 81,
+      "requests": 19,
+      "transferKb": 311,
+      "swControlled": false
+    },
+    "errors": 0,
+    "generated_at": "2026-12-26T15:19:02.370Z"
+  },
+  "final": {
+    "url": "http://127.0.0.1:7802",
+    "generated_at": "2026-12-26T15:34:17.821Z",
+    "runs": [
+      {
+        "url": "http://127.0.0.1:7802",
+        "coldReadyMs": 301,
+        "cold": {
+          "dcl": 102,
+          "load": 104,
+          "fcp": 84,
+          "requests": 11,
+          "transferKb": 312,
+          "encodedBodyKb": 309,
+          "decodedBodyKb": 1230,
+          "jsKb": 153,
+          "cssKb": 56,
+          "resources": 10,
+          "domNodes": 606
+        },
+        "tabSwitch": {
+          "ms": 73.6,
+          "cards": 28
+        },
+        "palette": {
+          "openMs": 32.4,
+          "filterMs": 1.35,
+          "items": 1
+        },
+        "drawer": {
+          "frameUpdateMs": 0.667,
+          "totalMs": 40,
+          "movedFrames": 56,
+          "closed": true
+        },
+        "warmReadyMs": 185,
+        "warm": {
+          "dcl": 96,
+          "load": 97,
+          "requests": 10,
+          "transferKb": 81,
+          "swControlled": true
+        },
+        "errors": 0,
+        "generated_at": "2026-12-26T15:34:17.821Z"
+      },
+      {
+        "url": "http://127.0.0.1:7802",
+        "coldReadyMs": 226,
+        "cold": {
+          "dcl": 106,
+          "load": 107,
+          "fcp": 84,
+          "requests": 11,
+          "transferKb": 312,
+          "encodedBodyKb": 309,
+          "decodedBodyKb": 1230,
+          "jsKb": 153,
+          "cssKb": 56,
+          "resources": 10,
+          "domNodes": 606
+        },
+        "tabSwitch": {
+          "ms": 94.2,
+          "cards": 28
+        },
+        "palette": {
+          "openMs": 33.4,
+          "filterMs": 2.63,
+          "items": 1
+        },
+        "drawer": {
+          "frameUpdateMs": 0.78,
+          "totalMs": 46.8,
+          "movedFrames": 56,
+          "closed": true
+        },
+        "warmReadyMs": 158,
+        "warm": {
+          "dcl": 79,
+          "load": 80,
+          "requests": 10,
+          "transferKb": 81,
+          "swControlled": true
+        },
+        "errors": 0,
+        "generated_at": "2026-12-26T15:34:20.623Z"
+      },
+      {
+        "url": "http://127.0.0.1:7802",
+        "coldReadyMs": 343,
+        "cold": {
+          "dcl": 132,
+          "load": 136,
+          "fcp": 100,
+          "requests": 11,
+          "transferKb": 312,
+          "encodedBodyKb": 309,
+          "decodedBodyKb": 1230,
+          "jsKb": 153,
+          "cssKb": 56,
+          "resources": 10,
+          "domNodes": 606
+        },
+        "tabSwitch": {
+          "ms": 82.5,
+          "cards": 28
+        },
+        "palette": {
+          "openMs": 38.9,
+          "filterMs": 2.65,
+          "items": 1
+        },
+        "drawer": {
+          "frameUpdateMs": 0.705,
+          "totalMs": 42.3,
+          "movedFrames": 56,
+          "closed": true
+        },
+        "warmReadyMs": 134,
+        "warm": {
+          "dcl": 83,
+          "load": 83,
+          "requests": 10,
+          "transferKb": 81,
+          "swControlled": true
+        },
+        "errors": 0,
+        "generated_at": "2026-12-26T15:34:23.564Z"
+      }
+    ],
+    "median": {
+      "coldReadyMs": 301,
+      "cold_fcp_ms": 84,
+      "cold_dcl_ms": 106,
+      "cold_load_ms": 107,
+      "cold_transfer_kb": 312,
+      "cold_decoded_kb": 1230,
+      "cold_js_kb": 153,
+      "cold_css_kb": 56,
+      "cold_requests": 11,
+      "tab_switch_ms": 82.5,
+      "palette_open_ms": 33.4,
+      "palette_filter_ms": 2.63,
+      "drawer_frame_update_ms": 0.705,
+      "drawer_moved_frames": 56,
+      "drawer_closed": true,
+      "warm_ready_ms": 158,
+      "warm_transfer_kb": 81,
+      "warm_sw_controlled": true,
+      "errors": 0
+    }
+  },
+  "comparison": {
+    "baseline_cold_transfer_kb": 1400,
+    "final_cold_transfer_kb": 312,
+    "cold_transfer_reduction_x": 4.49,
+    "baseline_cold_js_kb": 677,
+    "final_cold_js_kb": 153,
+    "js_reduction_x": 4.42,
+    "baseline_cold_css_kb": 366,
+    "final_cold_css_kb": 56,
+    "css_reduction_x": 6.54,
+    "baseline_cold_requests": 20,
+    "final_cold_requests": 11,
+    "baseline_tab_switch_ms": 91.1,
+    "final_tab_switch_ms": 82.5,
+    "baseline_drawer_moved_frames": 0,
+    "final_drawer_moved_frames": 56,
+    "baseline_warm_transfer_kb": 311,
+    "final_warm_transfer_kb": 81,
+    "warm_transfer_reduction_x": 3.84,
+    "baseline_drawer_closed": true,
+    "final_drawer_closed": true
+  },
+  "method": "真实 Chromium 390×844 mobile，冷启动禁用 HTTP 缓存（新 profile）；暖启动在 Service Worker 接管后重新导航；3 次取样取中位；只读 GET，不写入宿主状态。"
+}

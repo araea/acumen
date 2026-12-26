@@ -51,11 +51,26 @@ pub struct AssetBundle {
     pub signature: String,
 }
 
+#[derive(Clone)]
+struct AssetBlob {
+    raw: Arc<Vec<u8>>,
+    gz: Option<Arc<Vec<u8>>>,
+    etag: String,
+    compressible: bool,
+}
+
 pub struct Assets {
     dev_dir: Option<PathBuf>,
-    cache: RwLock<HashMap<String, Arc<Vec<u8>>>>,
+    cache: RwLock<HashMap<String, Arc<AssetBlob>>>,
     signed: Option<Instance>,
     bundle_sig: std::sync::Mutex<(u64, u64)>,
+}
+
+fn compressible_asset(path: &str) -> bool {
+    matches!(
+        path.rsplit('.').next().unwrap_or(""),
+        "html" | "css" | "js" | "mjs" | "json" | "webmanifest" | "svg" | "ico"
+    )
 }
 
 impl Assets {
@@ -81,7 +96,7 @@ impl Assets {
         }
     }
 
-    fn load_signed(instance: &Instance) -> Option<HashMap<String, Arc<Vec<u8>>>> {
+    fn load_signed(instance: &Instance) -> Option<HashMap<String, Arc<AssetBlob>>> {
         let trust = crate::trust::load_trust(instance).ok()?;
         let dir = instance.resources_dir().join("console");
         let text = std::fs::read_to_string(dir.join("bundle.json")).ok()?;
@@ -96,7 +111,7 @@ impl Assets {
         );
         crate::crypto::verify_bytes(&publisher.public, payload.as_bytes(), &bundle.signature)
             .ok()?;
-        let mut cache = HashMap::new();
+        let mut raw: HashMap<String, (Arc<Vec<u8>>, String)> = HashMap::new();
         for entry in &bundle.files {
             if !acumen_proto::safe_relative_path(&entry.path) {
                 return None;
@@ -105,19 +120,42 @@ impl Assets {
             if bytes.len() as u64 != entry.size || crate::util::sha256_hex(&bytes) != entry.sha256 {
                 return None;
             }
-            cache.insert(entry.path.clone(), Arc::new(bytes));
+            let etag = format!("\"{}\"", &entry.sha256[..entry.sha256.len().min(24)]);
+            raw.insert(entry.path.clone(), (Arc::new(bytes), etag));
+        }
+        let mut cache = HashMap::new();
+        for (path, (bytes, etag)) in &raw {
+            if path.ends_with(".gz") {
+                continue;
+            }
+            let gz = raw.get(&format!("{path}.gz")).map(|(b, _)| b.clone());
+            cache.insert(
+                path.clone(),
+                Arc::new(AssetBlob {
+                    raw: bytes.clone(),
+                    gz,
+                    etag: etag.clone(),
+                    compressible: compressible_asset(path),
+                }),
+            );
         }
         Some(cache)
     }
 
-    pub fn get(&self, path: &str) -> Option<Arc<Vec<u8>>> {
+    fn get_blob(&self, path: &str) -> Option<Arc<AssetBlob>> {
         let path = if path.is_empty() { "index.html" } else { path };
-        if !acumen_proto::safe_relative_path(path) {
+        if !acumen_proto::safe_relative_path(path) || path.ends_with(".gz") {
             return None;
         }
         if let Some(dir) = &self.dev_dir {
             let bytes = std::fs::read(dir.join(path)).ok()?;
-            return Some(Arc::new(bytes));
+            let etag = state_etag(&bytes);
+            return Some(Arc::new(AssetBlob {
+                raw: Arc::new(bytes),
+                gz: None,
+                etag,
+                compressible: compressible_asset(path),
+            }));
         }
         if let Some(instance) = &self.signed {
             let sig = crate::app::file_sig(&instance.resources_dir().join("console/bundle.json"));
@@ -134,6 +172,10 @@ impl Assets {
             .unwrap_or_else(|e| e.into_inner())
             .get(path)
             .cloned()
+    }
+
+    pub fn get(&self, path: &str) -> Option<Arc<Vec<u8>>> {
+        self.get_blob(path).map(|b| b.raw.clone())
     }
 }
 
@@ -438,24 +480,111 @@ fn cached_doctor(st: &ConsoleState) -> Value {
     value
 }
 
-fn serve_asset(st: &ConsoleState, path: &str) -> Response {
-    match st.assets.get(path) {
-        Some(bytes) => (
-            [
-                (header::CONTENT_TYPE, mime_for(path)),
-                (
-                    header::CACHE_CONTROL,
-                    if st.assets.dev_dir.is_some() {
-                        "no-store"
-                    } else {
-                        "private, max-age=60"
-                    },
-                ),
-            ],
-            bytes.as_ref().clone(),
-        )
-            .into_response(),
-        None if path == "index.html" || path.is_empty() => (
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.to_ascii_lowercase().contains("gzip"))
+}
+
+fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
+    headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|raw| {
+            raw.split(',').any(|part| {
+                let t = part.trim();
+                t == "*" || t == etag || t.strip_prefix("W/").map(str::trim) == Some(etag)
+            })
+        })
+}
+
+pub(super) fn gzip_if_accepted(headers: &HeaderMap, bytes: Vec<u8>) -> (Vec<u8>, bool) {
+    if bytes.len() < 1024 || !accepts_gzip(headers) {
+        return (bytes, false);
+    }
+    use std::io::Write as _;
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(4));
+    if enc.write_all(&bytes).is_ok() {
+        if let Ok(gz) = enc.finish() {
+            if gz.len() < bytes.len() {
+                return (gz, true);
+            }
+        }
+    }
+    (bytes, false)
+}
+
+pub(super) fn bytes_response(
+    headers: &HeaderMap,
+    bytes: Vec<u8>,
+    content_type: &'static str,
+    cache_control: &'static str,
+) -> Response {
+    let (body, encoded) = gzip_if_accepted(headers, bytes);
+    let len = body.len();
+    let mut builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CACHE_CONTROL, cache_control)
+        .header(header::CONTENT_LENGTH, len)
+        .header(header::VARY, "Accept-Encoding");
+    if encoded {
+        builder = builder.header(header::CONTENT_ENCODING, "gzip");
+    }
+    builder
+        .body(Body::from(body))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+pub(super) fn json_gzip_response(
+    headers: &HeaderMap,
+    value: &Value,
+    cache_control: &'static str,
+) -> Response {
+    match serde_json::to_vec(value) {
+        Ok(bytes) => bytes_response(headers, bytes, "application/json", cache_control),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+fn serve_asset(st: &ConsoleState, path: &str, headers: &HeaderMap) -> Response {
+    let path = if path.is_empty() { "index.html" } else { path };
+    let dev = st.assets.dev_dir.is_some();
+    let is_index = path == "index.html";
+    match st.assets.get_blob(path) {
+        Some(blob) => {
+            let cache_control = if dev || is_index {
+                "no-store"
+            } else if path == "manifest.webmanifest" || path.ends_with(".webmanifest") {
+                "private, max-age=3600"
+            } else {
+                "private, max-age=31536000, immutable"
+            };
+            let use_gz = !dev && blob.gz.is_some() && (blob.compressible || path.ends_with(".webmanifest")) && accepts_gzip(headers);
+            let mut builder = Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, mime_for(path))
+                .header(header::CACHE_CONTROL, cache_control)
+                .header(header::ETAG, &blob.etag)
+                .header(header::VARY, "Accept-Encoding");
+            if !dev && !is_index && etag_matches(headers, &blob.etag) {
+                return builder
+                    .status(StatusCode::NOT_MODIFIED)
+                    .body(Body::empty())
+                    .unwrap_or_else(|_| StatusCode::NOT_MODIFIED.into_response());
+            }
+            let bytes = if use_gz {
+                builder = builder.header(header::CONTENT_ENCODING, "gzip");
+                blob.gz.as_ref().map(|b| b.as_ref().clone()).unwrap_or_else(|| blob.raw.as_ref().clone())
+            } else {
+                blob.raw.as_ref().clone()
+            };
+            builder
+                .body(Body::from(bytes))
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
+        None if is_index || path.is_empty() => (
             [
                 (header::CONTENT_TYPE, "text/html; charset=utf-8"),
                 (header::CACHE_CONTROL, "no-store"),
@@ -481,23 +610,22 @@ fn set_auth_cookie(resp: &mut Response, st: &ConsoleState, q: &HashMap<String, S
 async fn root_asset(
     State(st): State<Arc<ConsoleState>>,
     Query(q): Query<HashMap<String, String>>,
+    headers: HeaderMap,
 ) -> Response {
-    let mut resp = serve_asset(&st, "index.html");
+    let mut resp = serve_asset(&st, "index.html", &headers);
     set_auth_cookie(&mut resp, &st, &q);
     resp
 }
 
-async fn favicon_asset(State(st): State<Arc<ConsoleState>>) -> Response {
-    match st.assets.get("icon.svg") {
-        Some(bytes) => (
-            [
-                (header::CONTENT_TYPE, "image/svg+xml"),
-                (header::CACHE_CONTROL, "private, max-age=3600"),
-            ],
-            bytes.as_ref().clone(),
-        )
-            .into_response(),
-        None => StatusCode::NO_CONTENT.into_response(),
+async fn favicon_asset(
+    State(st): State<Arc<ConsoleState>>,
+    headers: HeaderMap,
+) -> Response {
+    let resp = serve_asset(&st, "icon.svg", &headers);
+    if resp.status() == StatusCode::NOT_FOUND {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        resp
     }
 }
 
@@ -505,9 +633,11 @@ async fn static_asset(
     State(st): State<Arc<ConsoleState>>,
     Path(path): Path<String>,
     Query(q): Query<HashMap<String, String>>,
+    headers: HeaderMap,
 ) -> Response {
-    let mut resp = serve_asset(&st, path.trim_start_matches('/'));
-    if path.trim_start_matches('/') == "index.html" {
+    let path = path.trim_start_matches('/');
+    let mut resp = serve_asset(&st, path, &headers);
+    if path == "index.html" {
         set_auth_cookie(&mut resp, &st, &q);
     }
     resp

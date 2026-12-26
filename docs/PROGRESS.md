@@ -1,5 +1,15 @@
 # 知微 Acumen 进展
 
+## 6.0.0（2026-12-26）「墨韵」M3E 控制台、抽屉手势根治与 4.5× 首屏压缩
+
+- 宿主/控制台/SDK 6.0.0；proto 3.8.0；28 插件全部复用已验证签名包（无变更）。
+- 抽屉 bug：旧 `.nav-drawer` 的 `animation: drawer-in … both` 覆盖内联 transform，左滑只改遮罩 → 闪动且无法关闭；改为 `translate3d` 状态机 + `.dragging` 禁过渡 + 非被动 `touchmove` 防 pointercancel + 阈值/回弹/焦点恢复/`inert`。真实触摸 CDP `ui_v6_e2e` 27/27。
+- 设计：「墨韵」衬线刊头 + 纸面分组列表 + M3 按钮层级；首页 390px 首屏更紧凑；顶栏帮助图标化 + 命令面板（⌘K/`/`，页面/设置/功能/指令搜索与执行）。三方案实测对比 `docs/console-design-options-6.0.0.json`；13 页×明暗+抽屉+面板 30 状态对比度 0 违规。
+- 性能：`res/console-src` → `scripts/build_console.mjs`（CSS 12→1 合并压缩、JS 压缩）；宿主 `assets pack` gzip 预压缩签入 bundle + `serve_asset` gzip/ETag/304/immutable；JSON API gzip；Service Worker 外壳缓存。冷传输 1400→312 KB（4.49×）、JS 4.42×、CSS 6.54×、请求 20→11；暖传输 311→81 KB（3.84×，静态资源 0 字节）；拖拽 56/60 帧位移/0.705ms 每帧。
+- 验收：生产 `ui_prod_check` 30/30、`ui_quality` 20/20、`ui_audit` 43/43、`ui_v6_e2e` 27/27、对比度 0 违规；`cargo test -p acumen-host` 21 passed；`tests/update_assets.py` 全过；`tests/ui_prod_check.py` 通过。
+- 发布与生产：宿主 6.0.0（26,243,360 B sha256 `a314dc55…`）、console 6.0.0（34 资源 + bundle = 35 文件，bundle `e0495fa7…`）、core 6.0.0（gz 11,354,843 B `22324fcd…`）；TUF v41 保持不变（39 文件上传、719 跳过）；阿里云 HTTPS 校验通过；本机生产 PID 24656，28 包/20 启用，双 Satori online+events_live+connected，worker_errors=[]，doctor/config ok，未决回执 0；GitHub Release v6.0.0。证据 `docs/release-6.0.0.json`、`docs/production-6.0.0.json`、`docs/performance/console-6.0.0.json`、`docs/design-6.0.0.md`、`docs/screenshots/v600/`。
+
+
 ## 5.1.0（2026-12-26）宿主目标句柄、构建缓存与能力预检修复
 
 - 宿主/控制台/SDK 5.1.0；proto 3.8.0；插件 anti_recall 1.2.1（跨平台转存按目标账号上传媒体，修复微信→QQ 404 丢图）、stats 1.3.1（默认平台配置分组）；其余 26 包复用 5.0.0。适配器仅构建脚本提交：satori-wx `e50ad3c`、satori-qq `86674af`。

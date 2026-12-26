@@ -94,3 +94,9 @@
 - 实时探针（`acumen-mock-satori` + probe 插件，`scripts/araea perf live`）：事件端到端 **14.078 ms**；32 频道发送吞吐 **204.452 msg/s**；1 秒慢发送期间控制面 p95 **9.438 ms**（max 10.936 ms）；32 MiB 流式上传宿主 RSS 峰值仅 **+940 KiB**（56,716→57,656 KiB，639 ms），mock 夹具自身缓冲峰值 94,596 KiB 单独记录、不冒充宿主数据。
 - 原始数据：`docs/performance/live-mock.json`、`after-architecture-upgrade.json`、`after-architecture-upgrade-build.json`、`baseline-5.0.0.json`、`baseline-pre-upgrade-build.json`；架构与边界详见 `docs/architecture-upgrade.md`。
 
+## 9. 6.0.0 控制台性能（真实 Chromium 390×844 mobile，生产只读）
+
+- 预压缩 gzip 签入 console bundle（34 条签名资源含 11 .gz）+ `Cache-Control: immutable` + ETag/304；`/api/state` 等 JSON gzip（生产 state 73,486 B）；Service Worker 外壳缓存静态资源。
+- 冷启动传输 1400→312 KB（**4.49×**）、JS 677→153 KB（**4.42×**）、CSS 366→56 KB（**6.54×**）、请求 20→11；暖启动传输 311→81 KB（**3.84×**），静态资源 0 网络字节且可离线打开外壳。
+- 抽屉拖动 60 帧中 56 帧真实位移（旧版 0 帧，仅遮罩闪动），每帧更新 0.705 ms；命令面板首开 33.4 ms、输入筛选 2.63 ms；切页 82.5 ms（基线 91.1 ms）；冷启动 FCP 中位 84 ms / DCL 106 ms（Termux 本机多次采样）。
+- 证据 `docs/performance/console-6.0.0.json`、`docs/performance/console-6.0.0-baseline.json`、`docs/performance/console-6.0.0-production.json`；复现 `node scripts/ui_perf_v6.mjs <console-url>`。

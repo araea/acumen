@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""重新生成 res/console/tokens.css 的默认配色段（白纸 · 石墨 · 柔和 · 2025 规范）。
+"""重新生成 res/console-src/tokens.css 的默认配色段（白纸 · 石墨 · 柔和 · 2025 规范）。
 
-配色由 res/console/theme.js（同一套 OKLCH 纸感引擎，运行时外观页复用）计算；
+配色由 res/console-src/theme.js（同一套 OKLCH 纸感引擎，运行时外观页复用）计算；
 浅色 / 深色 / 增强对比度各一套，通过 [data-theme] 切换，运行时自定义主题会用
 更高优先级的动态样式覆盖。用法：python3 scripts/make-console-tokens.py [--check]
 """
@@ -9,11 +9,11 @@ import json, re, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TOKENS = ROOT / "res/console/tokens.css"
+TOKENS = ROOT / "res/console-src/tokens.css"
 NODE = r"""
 const fs=require('fs'),vm=require('vm');
 const sb={}; sb.globalThis=sb; vm.createContext(sb);
-vm.runInContext(fs.readFileSync('res/console/theme.js','utf8'),sb);
+vm.runInContext(fs.readFileSync('res/console-src/theme.js','utf8'),sb);
 const T=sb.ZwTheme;
 const P={seed:'#4b5563',variant:'tonal',paper:'white'};
 function block(mode, contrast, sel) {

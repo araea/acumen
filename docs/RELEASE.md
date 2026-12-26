@@ -1,4 +1,17 @@
-# 发布与 TUF 分发（5.1.0）
+# 发布与 TUF 分发（6.0.0）
+
+## 6.0.0（2026-12-26，Web 控制台「墨韵」M3E 重设计、抽屉手势根治与资源压缩）
+
+- 版本：宿主/控制台/SDK `6.0.0`；proto `3.8.0`；28 个插件包全部复用 5.1.0/5.0.0 已验证签名包（无变更）；TUF 保持线上 **v41**（388 历史目标；timestamp sha256 `77fa6959…` 不变），仅新增 `console/6.0.0`（34 签名资源 + bundle = 35 文件）与 `core/6.0.0`（core.json + gz）及 latest。
+- 内容：修复抽屉左滑关闭只闪动（`drawer-in … both` 覆盖 transform → GPU 状态机 + touchmove 防 pointercancel + 阈值/回弹/焦点/inert）；「墨韵」设计层（衬线刊头/纸面分组/M3 按钮层级/紧凑首页/图标化帮助/命令面板）；前端源迁 `res/console-src/`，`scripts/build_console.mjs` 合并压缩 CSS 与 JS；宿主资源预压缩 gzip 签入 bundle + gzip/ETag/304/immutable + `/api/state,/api/logs,/api/events,/api/help` gzip + Service Worker 外壳缓存。实测冷传输 1400→312 KB（4.49×）、JS 4.42×、CSS 6.54×、请求 20→11、暖传输 311→81 KB（3.84×）；对比度 30 状态 0 违规；抽屉拖拽 56/60 帧（旧 0/60）。详见 `docs/design-6.0.0.md`、`docs/console-design-options-6.0.0.json`、`docs/CONSOLE.md`。
+- 构建：`cargo build --locked --offline --release -p acumen-host`；宿主 26,243,360 B sha256 `a314dc55eb3079d61d33b314ccae3eae310284e6ed16678c14e0b794f5001ebc`；`assets pack --dir res/console --out dist/acumen-v3-android-arm64-6.0.0/console-assets --version 6.0.0`（34 签名条目含 11 个 .gz，bundle sha256 `e0495fa772d7162bb1b87c1228f2f4aca149603f0e3428f97553f88f2a11517c`）；复制 5.1.0 矩阵为 `dist/acumen-v3-android-arm64-6.0.0`，替换宿主/console-assets 并重新 `repo init/publish` 28 包；`pack_release.py --matrix-dir … --out dist/release-6.0.0 --version 6.0.0` 生成 `acumen-6.0.0-android-aarch64.gz` 11,346,202 B（sha256 `1a880311…`）、offline 63,922,184 B（`21d93382…`）、repo 51,985,055 B（`eb1481f1…`）、SDK 6.0.0 31,014 B（`d8dcd925…`）。
+- TUF/阿里云：复制 `dist/publish-5.1.0/repo` 为 `dist/publish-6.0.0/repo`；`repo publish-console` 写 `console/6.0.0`（35 文件），`repo publish-core` 写 `core/6.0.0`（gz 11,354,843 B sha256 `22324fcd6931d6ed64cf5c3ab6c1d9eb77c4bfaca0ef601b932d305c1d4f0074`）；`publish_repo.py bot --skip-identical dist/publish-5.1.0/repo --allow-missing-targets` 跳过 719 基线、上传 39 文件；线上 `console/latest.json` 与 `core/latest.json` 均 6.0.0，`metadata/timestamp.json` sha256 `77fa6959…` 保持不变；HTTPS 实测 `console/6.0.0/console.css` gzip/immutable 且哈希 `55b647a3…` 与本地一致。阿里云仍仅承载只读静态分发与 Caddy 边缘缓存（ssh bot 为发布通道，不部署 bot 进程）。
+- 测试：`cargo test --locked --offline -p acumen-host` 21 passed / 0 failed / 6 ignored；`tests/update_assets.py` 全过；`tests/ui_prod_check.py` 通过；生产只读 `ui_prod_check` 30/30（`docs/prod-ui-results-6.0.0.json`）、`ui_v6_e2e` 27/27（`docs/ui-v6-results.json`）、`ui_contrast_v6` 30 状态 0 违规（`docs/contrast-6.0.0.json`）、`ui_quality` 20/20（`docs/ui-quality-6.0.0.json`）、`ui_audit` 43/43（`docs/console-ui-audit-6.0.0.json`）；性能 `docs/performance/console-6.0.0.json`。
+- 生产升级（`~/dev/acumen3`）：备份 `~/dev/backups/acumen3-pre-6.0.0-20261226-233245`（bin/config/resources/run/state/trust/migration）→ `scripts/deploy_local.sh --binary … --assets …`（内部回滚点 `~/dev/acumen3/backups/architecture-upgrade-20261226T153246Z`）→ 宿主/控制台 6.0.0，PID 24656，28 包/20 启用，双 Satori `red:3373167460` / `wechat:wxid_8zxjsghrk8vz41` online+events_live+connected，`worker_errors=[]`，doctor/config validate ok，回执 failed 0/dismissed 49/unresolved 0，近期日志 0 warn/error，`update check` 收敛 v41 远端 console/core 6.0.0。证据 `docs/production-6.0.0.json`、`docs/release-6.0.0.json`。
+- GitHub Release v6.0.0：`acumen-6.0.0-android-aarch64.gz`、`acumen-v3-6.0.0-offline.tar.gz`、`acumen-v3-6.0.0-repo.tar.gz`、`acumen-sdk-6.0.0.tar.gz`、`install.sh`、`notes.md`、`SHA256SUMS-6.0.0.txt`、`SHA256SUMS`。
+- 回退：恢复备份 `~/dev/backups/acumen3-pre-6.0.0-20261226-233245` 内 `bin/config/resources/run/state/trust/migration` 后重启服务；或部署回滚点 `acumen.previous`（5.1.0）+ `console.previous`；云端保留 `console/5.1.0`、`core/5.1.0` 与 v41 metadata。
+
+
 
 ## 5.1.0（2026-12-26，宿主自持目标句柄、构建缓存与能力预检修复）
 

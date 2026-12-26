@@ -21,14 +21,7 @@ pub(crate) async fn api_logs(
         level: q.get("level").cloned().unwrap_or_default(),
     };
     let bytes = st.app.logs.query_bytes(&query);
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from(bytes.as_ref().clone()))
-        .unwrap_or_else(|_| {
-            (StatusCode::INTERNAL_SERVER_ERROR, "logs encode failed").into_response()
-        })
+    bytes_response(&headers, bytes.as_ref().clone(), "application/json", "no-store")
 }
 
 pub(crate) fn tail_new_logs(app: &App, offsets: &mut HashMap<String, u64>) -> Vec<Value> {
@@ -155,7 +148,7 @@ pub(crate) async fn api_events(
     State(st): State<Arc<ConsoleState>>,
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
-) -> ApiResult {
+) -> Result<Response, (StatusCode, String)> {
     if !authorized(&st, &headers, &q) {
         return Err(unauthorized());
     }
@@ -175,7 +168,7 @@ pub(crate) async fn api_events(
         group: q.get("group").cloned().unwrap_or_default(),
     };
     let catalog = st.app.platform_catalog();
-    Ok(Json(st.app.events.query_with_catalog(&query, &catalog)))
+    Ok(json_gzip_response(&headers, &st.app.events.query_with_catalog(&query, &catalog), "no-store"))
 }
 
 pub(crate) async fn api_events_stream(

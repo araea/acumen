@@ -1,4 +1,14 @@
-# 知微 Web 控制台（3.23.0）
+# 知微 Web 控制台（6.0.0）
+
+## 6.0.0 更新：「墨韵」M3E 界面、抽屉手势根治与命令面板
+
+- **抽屉左滑根治**：移除旧 `drawer-in … both` 关键帧对 transform 的覆盖；抽屉改为 GPU `translate3d` 状态机（open/dragging/settling）+ 非被动 `touchmove` 防 pointercancel + 阈值/回弹/取消/焦点归还/背景 inert。按钮开→手指左滑关、首页右滑开→再左滑关、小位移回弹、快扫、Esc/遮罩/Alt+M 与减少动效全部通过真实触摸验收。
+- **墨韵设计系统**：`res/console-src/expressive.css` 最终层：Noto Serif CJK 衬线刊头 × 无衬线正文 × 等宽读数；纸面分组列表替代嵌套卡片；M3 按钮层级（filled/tonal/text/outline）；首页更紧凑（390px Hero 354px，4 快捷入口与 4 条最近功能同屏）；设置/外观分段控件与 ≥900px sticky 双栏预览；顶栏帮助图标化。
+- **命令面板**：顶栏 `#btn-palette` / `Ctrl+K` / 无页内搜索页 `/` 打开；搜索页面、四类设置分区、28 功能与全部指令；NFKC 多词 AND、分组连续、`↑↓/Home/End/Enter/Esc/Tab` 键盘、`aria-activedescendant`、移动端底部 sheet，自动 `inert` 背景与焦点恢复。
+- **资源与性能**：前端源在 `res/console-src/`，`node scripts/build_console.mjs` 产出 `res/console/console.css`（12 CSS 合并压缩）、`app.js`、`workspace.js`、`theme.js`、`sw.js`；宿主 `assets pack` 预压缩 gzip 并纳入 34 条签名资源；`serve_asset` 下发 gzip/ETag/304/immutable/Vary；`/api/state,/api/logs,/api/events,/api/help` gzip；Service Worker 外壳缓存（静态缓存优先，API/导航走网络）。冷传输 1400→312 KB（4.49×）、JS 4.42×、CSS 6.54×、请求 20→11、暖传输 311→81 KB（3.84×）。
+- **验收**：`ui_v6_e2e` 27/27、`ui_prod_check` 30/30、`ui_contrast_v6` 30 状态 0 违规、`ui_quality` 20/20、`ui_audit` 43/43、`tests/ui_prod_check.py`、`tests/update_assets.py`、`cargo test -p acumen-host` 21 passed；证据 `docs/ui-v6-results.json`、`docs/contrast-6.0.0.json`、`docs/design-6.0.0.md`、`docs/console-design-options-6.0.0.json`、`docs/performance/console-6.0.0.json`、`docs/screenshots/v600/`。
+
+
 
 ## 3.23.0 更新：连接状态、日志最新在上与单层滚动、手势完整化、主题统一的在岗卡
 

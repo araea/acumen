@@ -4,6 +4,9 @@ use crate::pkg;
 use crate::trust;
 use crate::update::expiry_from_now;
 use crate::util::{atomic_write, ensure_dir, sha256_hex};
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use std::io::Write;
 use acumen_proto::{canonical_json, safe_relative_path};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -264,12 +267,42 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) -> R
     Ok(())
 }
 
+fn compressible_asset(path: &str) -> bool {
+    matches!(
+        path.rsplit('.').next().unwrap_or(""),
+        "html" | "css" | "js" | "mjs" | "json" | "webmanifest" | "svg" | "txt"
+    )
+}
+
+fn gzip_asset(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut enc = GzEncoder::new(Vec::new(), Compression::best());
+    enc.write_all(bytes).map_err(|e| e.to_string())?;
+    enc.finish().map_err(|e| e.to_string())
+}
+
 pub fn assets_pack(src_dir: &Path, out_dir: &Path, version: &str) -> Result<Value, String> {
     let mut files = Vec::new();
     collect_files(src_dir, src_dir, &mut files)?;
     if files.is_empty() {
         return Err("asset source directory is empty".into());
     }
+    // 预压缩文本资源并纳入同一份签名清单：宿主直接零开销发送 gzip，浏览器首屏少下载约 5 倍字节。
+    let originals: Vec<(String, Vec<u8>)> = files
+        .iter()
+        .filter(|(path, _)| !path.ends_with(".gz"))
+        .cloned()
+        .collect();
+    files.retain(|(path, _)| !path.ends_with(".gz"));
+    for (path, bytes) in &originals {
+        if compressible_asset(path) && bytes.len() >= 512 {
+            if let Ok(gz) = gzip_asset(bytes) {
+                if gz.len() + 64 < bytes.len() {
+                    files.push((format!("{path}.gz"), gz));
+                }
+            }
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
     let mut entries = Vec::new();
     for (path, bytes) in &files {
         entries.push(crate::console::AssetEntry {

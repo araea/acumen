@@ -1,0 +1,154 @@
+{
+  "generated_at": "2026-12-26T15:35:00Z",
+  "problem": "抽屉左滑关闭只闪动不关闭；旧界面层层嵌套卡片与重复按钮降低信息密度和层级；首屏静态资源 1.4MB 未压缩且 20 个请求。",
+  "criteria": [
+    "根因与真实触摸事件下可验证修复",
+    "M3 Expressive spatial spring / shape / tonal 层级与 Apple HIG 触控/手势",
+    "WCAG 2.2 AA 对比度/焦点/触控目标",
+    "首屏信息效率与排版辨识度",
+    "静态资源传输与 PWA 重复进入性能"
+  ],
+  "drawer_options": {
+    "a_keyframe_fill_both_old": {
+      "name": "旧 CSS drawer-in 关键帧 + fill-mode both",
+      "measured": {
+        "movedFrames": 0,
+        "totalFrames": 60,
+        "transformDuringDrag": "matrix(1,0,0,1,0,0)",
+        "visualResult": "遮罩变暗但抽屉不动，松手才跳回/关闭"
+      },
+      "verdict": "rejected: 根因 bug"
+    },
+    "b_transform_state_machine_selected": {
+      "name": "GPU translate3d 状态机 + 非被动 touchmove 防 pointercancel",
+      "measured": {
+        "movedFrames": 56,
+        "totalFrames": 60,
+        "frameUpdateMs": 0.705,
+        "closed": true,
+        "realTouchSwipes": [
+          "open.button->close.left",
+          "home.right->drawer.open->close.left",
+          "scroll.small.snapback",
+          "fast.flick.close",
+          "reduced.motion.instant"
+        ]
+      },
+      "verdict": "selected"
+    },
+    "c_web_animations_fixed_tween": {
+      "name": "Web Animations API 固定时长补间",
+      "measured": null,
+      "expected": "可动画结束关闭，但跟手阶段需每帧 cancel/recreate 或无法直接插值，复杂度和掉帧风险高于 CSS transform 状态机",
+      "verdict": "rejected"
+    }
+  },
+  "visual_options": {
+    "a_editorial_paper_selected": {
+      "name": "墨韵 · 编辑部纸感",
+      "description": "衬线页题（Noto Serif CJK）+ 无衬线正文 + 等宽读数；纸面分组列表替代嵌套卡片；顶栏仅留搜索命令面板与帮助图标；首页紧凑 Hero/快捷入口/最近功能同屏。",
+      "measured": {
+        "light": {
+          "font": "\"Noto Serif CJK SC\"",
+          "weight": 700,
+          "size": 23.68,
+          "heroBottom": 354,
+          "visibleRows": 4,
+          "docHeight": 1267,
+          "heroLines": 1
+        },
+        "dark": {
+          "font": "\"Noto Serif CJK SC\"",
+          "weight": 700,
+          "size": 23.68,
+          "heroBottom": 354,
+          "visibleRows": 4,
+          "docHeight": 1267,
+          "heroLines": 1
+        },
+        "contrastAudit": "30/30 状态 0 违规",
+        "coldTransferKb": 312,
+        "drawerClosed": true
+      },
+      "verdict": "selected"
+    },
+    "b_m3e_sans_bold": {
+      "name": "纯 M3E 无衬线粗黑",
+      "description": "保留同一结构，页题改为 system-ui 800 字重与 -0.02em 字距。",
+      "measured": {
+        "light": {
+          "font": "system-ui",
+          "weight": 800,
+          "size": 26,
+          "heroBottom": 356,
+          "visibleRows": 4,
+          "docHeight": 1270,
+          "heroLines": 1
+        },
+        "dark": {
+          "font": "system-ui",
+          "weight": 800,
+          "size": 26,
+          "heroBottom": 356,
+          "visibleRows": 4,
+          "docHeight": 1270,
+          "heroLines": 1
+        }
+      },
+      "verdict": "rejected: 中文 800 字重偏噪音，缺少品牌辨识度，首屏高度与 A 基本持平（356 vs 354）"
+    },
+    "c_data_dense_no_hero": {
+      "name": "数据密集无 Hero/快捷入口",
+      "description": "隐藏机器人 Hero 插画与快捷入口，压缩到状态栏 + 列表。",
+      "measured": {
+        "light": {
+          "font": "\"Noto Serif CJK SC\"",
+          "weight": 700,
+          "size": 23.68,
+          "heroBottom": 347,
+          "visibleRows": 4,
+          "docHeight": 1159,
+          "heroLines": 1
+        },
+        "dark": {
+          "font": "\"Noto Serif CJK SC\"",
+          "weight": 700,
+          "size": 23.68,
+          "heroBottom": 347,
+          "visibleRows": 4,
+          "docHeight": 1159,
+          "heroLines": 1
+        }
+      },
+      "verdict": "rejected: 页面高度减少约 108px 但失去品牌锚点、运行状态领航与快捷入口，收益有限"
+    }
+  },
+  "final_metrics": {
+    "ui_v6": 27,
+    "ui_prod_check": 30,
+    "contrast_states": 30,
+    "contrast_violations": 0,
+    "performance": {
+      "baseline_cold_transfer_kb": 1400,
+      "final_cold_transfer_kb": 312,
+      "cold_transfer_reduction_x": 4.49,
+      "baseline_cold_js_kb": 677,
+      "final_cold_js_kb": 153,
+      "js_reduction_x": 4.42,
+      "baseline_cold_css_kb": 366,
+      "final_cold_css_kb": 56,
+      "css_reduction_x": 6.54,
+      "baseline_cold_requests": 20,
+      "final_cold_requests": 11,
+      "baseline_tab_switch_ms": 91.1,
+      "final_tab_switch_ms": 82.5,
+      "baseline_drawer_moved_frames": 0,
+      "final_drawer_moved_frames": 56,
+      "baseline_warm_transfer_kb": 311,
+      "final_warm_transfer_kb": 81,
+      "warm_transfer_reduction_x": 3.84,
+      "baseline_drawer_closed": true,
+      "final_drawer_closed": true
+    }
+  }
+}

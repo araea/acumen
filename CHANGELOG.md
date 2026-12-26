@@ -1,3 +1,13 @@
+## 6.0.0
+
+**「墨韵」M3E 控制台重设计、抽屉跟手手势根治、命令面板与静态资源 4.5× 压缩（宿主/控制台/SDK 6.0.0；28 插件全部复用已验证签名包）。**
+
+- **抽屉左滑关闭根治**：根因是旧 `.nav-drawer` 的 `animation: drawer-in … both` 在打开后持续覆盖内联 transform，左滑拖动时抽屉不动、仅遮罩变化（闪动），松手才跳变。6.0 移除关键帧覆盖，改用 GPU `translate3d` 状态机（open/dragging/settling）、拖动时禁用过渡、非被动 `touchmove` 阻止 Android Chromium `pointercancel`、速度/距离阈值、回弹/取消、过渡结束才隐藏并归还焦点，背景 `inert`。真实 CDP touch 测试 27/27：点击开→左滑关、首页右滑开→再左滑关、小位移回弹、快扫、Esc/遮罩/Alt+M、减少动效全部通过。
+- **视觉与信息架构**：新增 `expressive.css` 最终设计层，形成「墨韵」体系——Noto Serif CJK 衬线刊头 × 无衬线正文 × 等宽读数；纸面分组列表替代嵌套卡片；M3 按钮层级（filled/tonal/text/outline）收敛按钮噪音；首页更紧凑（390px Hero 354px、4 快捷入口与 4 条最近功能同屏）；顶栏移除重复文字「指令」按钮改 44px 图标并新增全局命令面板（⌘/Ctrl+K 或 `/`）：页面、设置分区、28 功能与全部指令即时搜索/分组/键盘执行。
+- **静态资源与运行时性能**：前端源迁至 `res/console-src/`，`scripts/build_console.mjs` 合并压缩 CSS（12→1 `console.css`）与 JS；宿主 `assets pack` 预压缩 gzip 并纳入签名 bundle，`serve_asset` 零开销下发 gzip/ETag/304/immutable/Vary；`/api/state`、`/api/logs`、`/api/events`、`/api/help` 大型 JSON 响应按需 gzip（生产 state 73,486 B）；Service Worker 外壳缓存使二次进入静态资源 0 网络字节并可离线打开外壳。实测冷传输 **1400→312 KB（4.49×）**、JS 677→153 KB（4.42×）、CSS 366→56 KB（6.54×）、请求 20→11；暖传输 311→81 KB（3.84×）；抽屉拖拽 56/60 帧真实位移、0.705 ms/帧；命令面板筛选 2.63 ms。
+- **验证**：生产只读 `ui_prod_check` 30/30、`ui_v6_e2e` 27/27、对比度 30 状态 0 违规、`ui_quality` 20/20、`ui_audit` 43/43；`tests/ui_prod_check.py` 通过；`cargo test -p acumen-host` 21 passed / 0 failed；`tests/update_assets.py` 全过。设计 3 方案实测见 `docs/console-design-options-6.0.0.json`、`docs/design-6.0.0.md`，证据 `docs/performance/console-6.0.0.json`、`docs/screenshots/v600/`。
+- **发布与生产**：宿主 6.0.0 26,243,360 B sha256 `a314dc55…`，console 6.0.0 34 签名资源 bundle `e0495fa7…`，TUF v41 不变仅新增 console/core 6.0.0 及 latest（39 文件上传、719 基线跳过），阿里云 HTTPS 哈希与 immutable/gzip 头核对；本机生产 `~/dev/acumen3` 原子升级 PID 24656，28 包/20 启用，双 Satori online+events_live+connected，`worker_errors=[]`，doctor/validate ok，未决回执 0；GitHub Release `v6.0.0`。记录见 `docs/release-6.0.0.json`、`docs/production-6.0.0.json`、`docs/RELEASE.md`。
+
 ## 5.1.0
 
 **宿主自持目标句柄、构建缓存与能力预检修复（宿主/控制台/SDK 5.1.0；anti_recall 1.2.1、stats 1.3.1；其余 26 包复用 5.0.0）。**

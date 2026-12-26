@@ -1,0 +1,43 @@
+{
+  "url": "http://127.0.0.1:7802",
+  "coldReadyMs": 223,
+  "cold": {
+    "dcl": 104,
+    "load": 105,
+    "fcp": 88,
+    "requests": 20,
+    "transferKb": 1400,
+    "encodedBodyKb": 1394,
+    "decodedBodyKb": 1394,
+    "jsKb": 677,
+    "cssKb": 366,
+    "resources": 19,
+    "domNodes": 586
+  },
+  "tabSwitch": {
+    "ms": 91.1,
+    "cards": 28
+  },
+  "palette": {
+    "openMs": null,
+    "filterMs": null,
+    "items": 0,
+    "missing": true
+  },
+  "drawer": {
+    "frameUpdateMs": 1.04,
+    "totalMs": 62.4,
+    "movedFrames": 0,
+    "closed": true
+  },
+  "warmReadyMs": 123,
+  "warm": {
+    "dcl": 80,
+    "load": 81,
+    "requests": 19,
+    "transferKb": 311,
+    "swControlled": false
+  },
+  "errors": 0,
+  "generated_at": "2026-12-26T15:19:02.370Z"
+}

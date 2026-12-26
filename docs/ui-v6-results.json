@@ -1,0 +1,240 @@
+{
+  "ok": true,
+  "count": 27,
+  "failed": [],
+  "results": {
+    "home_editorial_serif_title": {
+      "ok": true,
+      "detail": {
+        "family": "\"Noto Serif CJK SC\", \"Source Han Serif SC\", \"Songti SC\", STSong, SimSun, Georgia, \"Times New Roman\", serif",
+        "size": 23.68,
+        "weight": "700"
+      }
+    },
+    "home_above_fold_high_density": {
+      "ok": true,
+      "detail": {
+        "titleFamily": "\"Noto Serif CJK SC\", \"Source Han Serif SC\", \"Songti SC\", STSong, SimSun, Georgia, \"Times New Roman\", serif",
+        "titleSize": 23.68,
+        "titleWeight": "700",
+        "heroBottom": 354,
+        "quick": 4,
+        "rows": 4,
+        "visible": 4,
+        "metrics": 3,
+        "accounts": 2,
+        "logs": 5,
+        "over": 0,
+        "small": [],
+        "heroTitle": "夜深了，知微在岗",
+        "quickGrouped": true
+      }
+    },
+    "home_touch_targets_44": {
+      "ok": true,
+      "detail": []
+    },
+    "drawer_opens_cleanly": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "animation": "none",
+        "transform": "matrix(1, 0, 0, 1, 0, 0)",
+        "scrim": true,
+        "inert": true,
+        "focusInside": true,
+        "expanded": "true"
+      }
+    },
+    "drawer_close_swipe_follows_finger": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "cls": "nav-drawer open dragging",
+        "transform": "matrix(1, 0, 0, 1, -110, 0)",
+        "inline": "translate3d(-110px, 0px, 0px)",
+        "animation": "none",
+        "scrim": 0.668675,
+        "opacity": 1
+      }
+    },
+    "drawer_close_swipe_transform_not_overridden": {
+      "ok": true,
+      "detail": {
+        "dxMid": -110,
+        "transform": "matrix(1, 0, 0, 1, -110, 0)"
+      }
+    },
+    "drawer_close_swipe_scrim_tracks": {
+      "ok": true,
+      "detail": 0.668675
+    },
+    "drawer_closes_for_real_after_swipe": {
+      "ok": true,
+      "detail": {
+        "hidden": true,
+        "scrimHidden": true,
+        "openClass": false,
+        "dragging": false,
+        "inert": false,
+        "expanded": "false",
+        "focus": "btn-menu"
+      }
+    },
+    "home_right_swipe_drawer_follows": {
+      "ok": true,
+      "detail": {
+        "dx": -232,
+        "dragOpen": {
+          "open": true,
+          "cls": "nav-drawer open dragging",
+          "transform": "matrix(1, 0, 0, 1, -232, 0)",
+          "inline": "translate3d(-232px, 0px, 0px)",
+          "animation": "none",
+          "scrim": 0.301205,
+          "opacity": 1
+        }
+      }
+    },
+    "home_right_swipe_opens_drawer": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "transform": "matrix(1, 0, 0, 1, 0, 0)",
+        "expanded": "true"
+      }
+    },
+    "drawer_swipe_left_again_closes": {
+      "ok": true,
+      "detail": true
+    },
+    "drawer_small_drag_snaps_back_open": {
+      "ok": true,
+      "detail": true
+    },
+    "drawer_fast_flick_closes": {
+      "ok": true,
+      "detail": true
+    },
+    "drawer_escape_closes": {
+      "ok": true,
+      "detail": true
+    },
+    "drawer_scrim_click_closes": {
+      "ok": true,
+      "detail": true
+    },
+    "drawer_alt_m_toggle": {
+      "ok": true,
+      "detail": true
+    },
+    "palette_opens_with_groups_focus": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "focus": true,
+        "items": 9,
+        "groups": [
+          "页面"
+        ],
+        "uniqueGroups": true,
+        "over": 0,
+        "fits": true,
+        "inert": true
+      }
+    },
+    "palette_search_grouped_unique": {
+      "ok": true,
+      "detail": {
+        "groups": [
+          "页面",
+          "设置",
+          "功能",
+          "指令"
+        ],
+        "unique": true,
+        "labels": [
+          "系统设置",
+          "审计记录",
+          "范围设置",
+          "日常设置",
+          "维护设置",
+          "账号设置",
+          "群头衔",
+          "!群头衔",
+          "!ai分类",
+          "!ai静默",
+          "!ai实时"
+        ],
+        "active": 1
+      }
+    },
+    "palette_enter_executes_navigation": {
+      "ok": true,
+      "detail": {
+        "tab": "appearance",
+        "hidden": true,
+        "inert": false
+      }
+    },
+    "palette_ctrl_k_and_arrows": {
+      "ok": true,
+      "detail": {
+        "palKey": {
+          "open": true,
+          "focus": "palette-input"
+        },
+        "activeAfter": "pal-result-1"
+      }
+    },
+    "pwa_shell_cached": {
+      "ok": true,
+      "detail": {
+        "active": true,
+        "controller": true,
+        "keys": [
+          "acumen-console-6.0.0"
+        ],
+        "entries": 7
+      }
+    },
+    "dark_theme_serif_home": {
+      "ok": true,
+      "detail": {
+        "theme": "dark",
+        "over": 0,
+        "color": "rgb(238, 234, 225)",
+        "bg": "rgb(18, 19, 20)"
+      }
+    },
+    "responsive_360": {
+      "ok": true,
+      "detail": {
+        "ok": true
+      }
+    },
+    "responsive_390": {
+      "ok": true,
+      "detail": {
+        "ok": true
+      }
+    },
+    "responsive_1280": {
+      "ok": true,
+      "detail": {
+        "ok": true
+      }
+    },
+    "reduced_motion_drawer_instant": {
+      "ok": true,
+      "detail": {
+        "rmOpen": true,
+        "rmClosed": true
+      }
+    },
+    "runtime_zero_js_errors": {
+      "ok": true,
+      "detail": 0
+    }
+  }
+}

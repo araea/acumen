@@ -408,7 +408,7 @@ pub(crate) async fn api_help(
     State(st): State<Arc<ConsoleState>>,
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
-) -> ApiResult {
+) -> Result<Response, (StatusCode, String)> {
     if !authorized(&st, &headers, &q) {
         return Err(unauthorized());
     }
@@ -457,8 +457,10 @@ pub(crate) async fn api_help(
                 .cmp(b["display_name"].as_str().unwrap_or("")),
         )
     });
-    Ok(Json(
-        json!({"ok": true, "prefixes": cfg.command_prefix, "titles": cfg.command_prefix, "features": sections, "command_count": command_count}),
+    Ok(json_gzip_response(
+        &headers,
+        &json!({"ok": true, "prefixes": cfg.command_prefix, "titles": cfg.command_prefix, "features": sections, "command_count": command_count}),
+        "no-store",
     ))
 }
 

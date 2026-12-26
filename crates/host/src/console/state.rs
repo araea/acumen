@@ -225,8 +225,16 @@ pub(crate) async fn api_state(
     builder = builder
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/json");
+    let (body, encoded) = gzip_if_accepted(&headers, bytes);
+    let len = body.len();
+    builder = builder
+        .header(header::CONTENT_LENGTH, len)
+        .header(header::VARY, "Accept-Encoding");
+    if encoded {
+        builder = builder.header(header::CONTENT_ENCODING, "gzip");
+    }
     builder
-        .body(Body::from(bytes))
+        .body(Body::from(body))
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 

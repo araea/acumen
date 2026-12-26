@@ -1,0 +1,2543 @@
+{
+  "version": "6.0.0",
+  "recorded_at": 1798299302,
+  "upgraded_from": "5.1.0",
+  "host": "6.0.0",
+  "console_version": "6.0.0",
+  "host_pid": 24656,
+  "host_sha256": "a314dc55eb3079d61d33b314ccae3eae310284e6ed16678c14e0b794f5001ebc",
+  "host_binary_bytes": 26243360,
+  "packages": 28,
+  "enabled_features": 20,
+  "plugins": [
+    {
+      "id": "ai_news",
+      "version": "1.3.0"
+    },
+    {
+      "id": "ambient",
+      "version": "1.7.0"
+    },
+    {
+      "id": "anti_recall",
+      "version": "1.2.1"
+    },
+    {
+      "id": "autoreply",
+      "version": "1.2.0"
+    },
+    {
+      "id": "channel_info",
+      "version": "1.0.3"
+    },
+    {
+      "id": "echo",
+      "version": "1.0.2"
+    },
+    {
+      "id": "essence",
+      "version": "1.0.2"
+    },
+    {
+      "id": "gif",
+      "version": "1.0.2"
+    },
+    {
+      "id": "gles",
+      "version": "1.2.0"
+    },
+    {
+      "id": "group_title",
+      "version": "1.1.2"
+    },
+    {
+      "id": "help",
+      "version": "1.1.3"
+    },
+    {
+      "id": "image_split",
+      "version": "1.0.2"
+    },
+    {
+      "id": "keyword_guard",
+      "version": "1.1.1"
+    },
+    {
+      "id": "live_remind",
+      "version": "1.1.0"
+    },
+    {
+      "id": "lurker",
+      "version": "2.1.0"
+    },
+    {
+      "id": "markdown",
+      "version": "1.0.2"
+    },
+    {
+      "id": "media",
+      "version": "1.0.2"
+    },
+    {
+      "id": "oai",
+      "version": "1.14.0"
+    },
+    {
+      "id": "qr_scan",
+      "version": "1.0.2"
+    },
+    {
+      "id": "recall",
+      "version": "1.0.2"
+    },
+    {
+      "id": "repeater",
+      "version": "1.1.0"
+    },
+    {
+      "id": "song",
+      "version": "1.1.2"
+    },
+    {
+      "id": "stats",
+      "version": "1.3.1"
+    },
+    {
+      "id": "sticker",
+      "version": "1.0.2"
+    },
+    {
+      "id": "video_parse",
+      "version": "1.2.0"
+    },
+    {
+      "id": "webshot",
+      "version": "1.3.0"
+    },
+    {
+      "id": "welcome",
+      "version": "2.1.0"
+    },
+    {
+      "id": "wordcloud",
+      "version": "1.0.2"
+    }
+  ],
+  "connections": [
+    {
+      "adapter": "satori-qq",
+      "avatar": "https://q.qlogo.cn/headimg_dl?dst_uin=3373167460&spec=640",
+      "capabilities": {
+        "actions": [
+          "poke",
+          "invite",
+          "reaction_clear",
+          "reaction_summary",
+          "card",
+          "special_title",
+          "title_display",
+          "honor_display",
+          "sign",
+          "essence",
+          "dice",
+          "rps",
+          "get_forward",
+          "chat_screenshot",
+          "message_search",
+          "message_context",
+          "message_forward",
+          "voice_to_text",
+          "request_list",
+          "media.info",
+          "search_probe",
+          "capabilities",
+          "compat",
+          "status",
+          "version",
+          "stealth",
+          "clean_cache",
+          "restart",
+          "typing",
+          "mark_read",
+          "mark_read_seq",
+          "mark_all_read",
+          "message_abstract",
+          "click_inline_keyboard",
+          "reedit_recall",
+          "image_ocr",
+          "ocr_data",
+          "ocr_by_aio",
+          "at_all_quota",
+          "group_shut_up_list",
+          "group_join_link",
+          "group_essence_list",
+          "group_honor",
+          "contact_card",
+          "fav_emoji_list",
+          "group_essence_latest",
+          "group_essence_cached",
+          "group_remark",
+          "group_quit",
+          "group_join",
+          "group_join_info",
+          "group_join_noverify",
+          "group_bulletin_publish",
+          "group_bulletin_delete",
+          "group_bulletin_get",
+          "group_ext_list",
+          "group_member_level",
+          "group_identity_list",
+          "title_list",
+          "title_wear",
+          "group_member_card",
+          "group_profile_card",
+          "group_file_count",
+          "group_file_folder_create",
+          "group_file_folder_delete",
+          "group_file_folder_rename",
+          "group_file_delete",
+          "group_file_rename",
+          "group_file_move",
+          "group_file_trans",
+          "identity_title_info",
+          "identity_level_info",
+          "identity_manage",
+          "identity_level_names",
+          "user_detail",
+          "user_detail_by_uin",
+          "user_simple_info",
+          "long_nick",
+          "nick",
+          "avatar",
+          "pskey",
+          "feed_publish",
+          "group_file_search",
+          "group_file_get",
+          "group_file_list",
+          "group_file_download",
+          "group_file_upload",
+          "friend_remark_get",
+          "friend_remark_set",
+          "friend_category_add",
+          "friend_category_delete",
+          "friend_category_rename",
+          "friend_category_set",
+          "friend_category_set_batch",
+          "friend_add",
+          "online_file_list",
+          "online_file_refuse",
+          "temp_chat_info",
+          "profile_set",
+          "online_status",
+          "like",
+          "friend_block",
+          "session_top",
+          "user_info",
+          "group_detail",
+          "group_settings",
+          "group_kick",
+          "group_mute",
+          "group_transfer",
+          "group_destroy",
+          "group_msg_mask"
+        ],
+        "digest": "b82e70e1d5df1bc56099dffaf953736527fb9685fa703c852f48e20006864aaf",
+        "elements": [
+          "text",
+          "at",
+          "sharp",
+          "quote",
+          "emoji",
+          "a",
+          "br",
+          "p",
+          "img",
+          "audio",
+          "video",
+          "file",
+          "message"
+        ],
+        "events": [
+          "message-created",
+          "message-deleted",
+          "guild-added",
+          "guild-updated",
+          "guild-removed",
+          "channel-added",
+          "channel-updated",
+          "channel-removed",
+          "guild-member-added",
+          "guild-member-updated",
+          "guild-member-removed",
+          "reaction-added",
+          "reaction-removed",
+          "friend-request",
+          "guild-member-request",
+          "guild-request",
+          "internal",
+          "login-updated"
+        ],
+        "limits": {
+          "heartbeat_ms": 15000,
+          "images_per_message": 4,
+          "inline_image_bytes": 8388608,
+          "inline_media_bytes": 12582912,
+          "media_max_bytes": 66060288,
+          "media_range": true,
+          "media_received_ttl_ms": 604800000,
+          "media_streaming": true,
+          "media_ttl_ms": 300000,
+          "message_elements": 8,
+          "messages_per_request": 16,
+          "replay_events": 4096,
+          "send_timeout_ms": 30000,
+          "upload_bytes": 66060288
+        },
+        "methods": [
+          "login.get",
+          "message.create",
+          "message.get",
+          "message.delete",
+          "message.list",
+          "channel.get",
+          "channel.list",
+          "channel.update",
+          "channel.mute",
+          "user.channel.create",
+          "guild.get",
+          "guild.list",
+          "guild.member.get",
+          "guild.member.list",
+          "guild.member.kick",
+          "guild.member.mute",
+          "guild.member.role.set",
+          "guild.member.role.unset",
+          "guild.member.role.list",
+          "guild.role.list",
+          "reaction.create",
+          "reaction.delete",
+          "reaction.list",
+          "user.get",
+          "friend.list",
+          "friend.delete",
+          "friend.approve",
+          "guild.approve",
+          "guild.member.approve",
+          "upload.create"
+        ],
+        "platform_extension": {
+          "app_version": "0.66.0",
+          "catalog": [
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "login.get",
+              "note": "标准 Satori 方法",
+              "params": "无参数"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "message.create",
+              "note": "标准 Satori 方法",
+              "params": "channel_id, content"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "message.get",
+              "note": "标准 Satori 方法",
+              "params": "channel_id, message_id"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "message.delete",
+              "note": "标准 Satori 方法",
+              "params": "channel_id, message_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "message.list",
+              "note": "标准 Satori 方法",
+              "params": "channel_id, next?, limit?, order?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "channel.get",
+              "note": "标准 Satori 方法",
+              "params": "channel_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "channel.list",
+              "note": "标准 Satori 方法",
+              "params": "guild_id, next?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "channel.update",
+              "note": "标准 Satori 方法",
+              "params": "channel_id, name?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "channel.mute",
+              "note": "标准 Satori 方法",
+              "params": "channel_id, duration（毫秒；0 解除）"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "user.channel.create",
+              "note": "标准 Satori 方法",
+              "params": "user_id, guild_id?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.get",
+              "note": "标准 Satori 方法",
+              "params": "guild_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.list",
+              "note": "标准 Satori 方法",
+              "params": "next?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.member.get",
+              "note": "标准 Satori 方法",
+              "params": "guild_id, user_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.member.list",
+              "note": "标准 Satori 方法",
+              "params": "guild_id, next?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "guild.member.kick",
+              "note": "标准 Satori 方法",
+              "params": "guild_id, user_id, permanent?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "guild.member.mute",
+              "note": "标准 Satori 方法",
+              "params": "guild_id, user_id, duration（毫秒）"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "guild.member.role.set",
+              "note": "标准 Satori 方法",
+              "params": "guild_id, user_id, role_id"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "guild.member.role.unset",
+              "note": "标准 Satori 方法",
+              "params": "guild_id, user_id, role_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.member.role.list",
+              "note": "标准 Satori 方法",
+              "params": "guild_id, user_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.role.list",
+              "note": "标准 Satori 方法",
+              "params": "guild_id, next?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "reaction.create",
+              "note": "标准 Satori 方法",
+              "params": "channel_id, message_id, emoji_id"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "reaction.delete",
+              "note": "标准 Satori 方法",
+              "params": "channel_id, message_id, emoji_id, user_id?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "reaction.list",
+              "note": "标准 Satori 方法",
+              "params": "channel_id, message_id, emoji_id?, next?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "user.get",
+              "note": "标准 Satori 方法",
+              "params": "user_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "friend.list",
+              "note": "标准 Satori 方法",
+              "params": "next?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "friend.delete",
+              "note": "标准 Satori 方法",
+              "params": "user_id"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "friend.approve",
+              "note": "标准 Satori 方法",
+              "params": "message_id, approve"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "guild.approve",
+              "note": "标准 Satori 方法",
+              "params": "message_id, approve, comment?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "guild.member.approve",
+              "note": "标准 Satori 方法",
+              "params": "message_id, approve, comment?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "upload.create",
+              "note": "标准 Satori 方法",
+              "params": "type, filename?（multipart 上传）"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "poke",
+              "note": "QQ 专有扩展动作",
+              "params": "channel_id|guild_id?, user_id (private:uin may supply target)"
+            },
+            {
+              "aliases": [],
+              "kind": "manage",
+              "mutating": true,
+              "name": "invite",
+              "note": "QQ 专有扩展动作",
+              "params": "guild_id, user_id"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "reaction_clear",
+              "note": "撤掉自己在某条消息上的表态",
+              "params": "channel_id, message_id, emoji_id?; scope=self"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "reaction_summary",
+              "note": "QQ 专有扩展动作",
+              "params": "channel_id, message_id; cached counts and self flags"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "card",
+              "note": "改群名片；带 user_id 时是管理动作",
+              "params": "guild_id, user_id?, card；批量改本号：guild_ids[] 或 all:true"
+            },
+            {
+              "aliases": [],
+              "kind": "manage",
+              "mutating": true,
+              "name": "special_title",
+              "note": "设置群专属头衔（需群主或管理员）",
+              "params": "guild_id, user_id, title"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "title_display",
+              "note": "QQ 专有扩展动作",
+              "params": "guild_id, show?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "honor_display",
+              "note": "QQ 专有扩展动作",
+              "params": "guild_id, show?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "sign",
+              "note": "QQ 专有扩展动作",
+              "params": "guild_id"
+            },
+            {
+              "aliases": [],
+              "kind": "manage",
+              "mutating": true,
+              "name": "essence",
+              "note": "加/撤群精华（需群主或管理员）",
+              "params": "guild_id, message_id, remove?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "dice",
+              "note": "QQ 专有扩展动作",
+              "params": "channel_id|guild_id"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "rps",
+              "note": "QQ 专有扩展动作",
+              "params": "channel_id|guild_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "get_forward",
+              "note": "展开合并转发",
+              "params": "id 或 native:<父消息 ID>，可选 channel_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "chat_screenshot",
+              "note": "把一段群聊截成一张图",
+              "params": "channel_id, start_message_id, end_message_id（含端点，最多 40 条）"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "message_search",
+              "note": "按关键词检索 QQ 本地整段聊天历史；无 channel_id 时扫最近会话与全部群",
+              "params": "keyword；可选 channel_id|guild_id、user_id、before/after（unix 秒）、limit（≤50）、mode（auto/kernel/local）、next；默认走 QQ 本地全文索引（整段历史），按时间倒序"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "message_context",
+              "note": "取某条消息同频道的前后几条",
+              "params": "message_id；可选 before/after（各 ≤40）；取同频道前后文"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "message_forward",
+              "note": "把已有消息原样转发到别的群或私聊（媒体不重传）",
+              "params": "message_id 或 message_ids[]（同一来源）, target 或 targets[]（群号 / private:QQ号，≤10）, channel_id?（来源，消息不在缓存时用）"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "voice_to_text",
+              "note": "QQ 自带的语音转文字",
+              "params": "message_id, channel_id?, wait?（秒，默认 12）；返回 {text}"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "request_list",
+              "note": "还没处理的好友申请、入群申请与群邀请",
+              "params": "refresh?（默认 true）；返回 {data:[未处理的 friend-request / guild-member-request / guild-request 事件]}"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "media.info",
+              "note": "读取 internal 媒体的 owner/mime/filename/sha256/TTL/range 元数据",
+              "params": "uri（internal: 资源链接）；返回统一 MediaRef 元数据"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "search_probe",
+              "note": "QQ 专有扩展动作",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "capabilities",
+              "note": "这份目录本身",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "compat",
+              "note": "内核兼容性自检",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "status",
+              "note": "模块运行状况与版本",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "version",
+              "note": "模块运行状况与版本",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "stealth",
+              "note": "痕迹自检：maps、线程名、环境变量、宿主目录、hidden API 豁免",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "clean_cache",
+              "note": "清理模块的临时文件",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "restart",
+              "note": "重启 QQ 进程",
+              "params": ""
+            },
+            {
+              "aliases": [
+                "input_status",
+                "set_input_status"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "typing",
+              "note": "QQ 内核扩展动作",
+              "params": "channel_id|guild_id|user_id, event_type?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "mark_read",
+              "note": "QQ 内核扩展动作",
+              "params": "channel_id"
+            },
+            {
+              "aliases": [
+                "mark_read_message"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "mark_read_seq",
+              "note": "QQ 内核扩展动作",
+              "params": "channel_id, message_seq"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "mark_all_read",
+              "note": "QQ 内核扩展动作",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "message_abstract",
+              "note": "QQ 内核扩展动作",
+              "params": "channel_id, message_seq"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "click_inline_keyboard",
+              "note": "QQ 内核扩展动作",
+              "params": "channel_id, button_id, callback_data?, bot_appid?, msg_seq?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "reedit_recall",
+              "note": "QQ 内核扩展动作",
+              "params": "channel_id, message_seq"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "image_ocr",
+              "note": "QQ 内核扩展动作",
+              "params": "path, a?, b?（参数语义未核，原样透传）"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "ocr_data",
+              "note": "QQ 内核扩展动作",
+              "params": "keyword, a?, b?（参数语义未核）"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "ocr_by_aio",
+              "note": "QQ 内核扩展动作",
+              "params": "peer, a?（参数语义未核）"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "at_all_quota",
+              "note": "QQ 内核扩展动作",
+              "params": "channel_id|guild_id"
+            },
+            {
+              "aliases": [
+                "group_mute_list"
+              ],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_shut_up_list",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id"
+            },
+            {
+              "aliases": [
+                "group_share_link"
+              ],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_join_link",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, src_id?, short_url?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_essence_list",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, page?（从 0 起）, page_limit?（≤50）, pskey?"
+            },
+            {
+              "aliases": [
+                "group_honors"
+              ],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_honor",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, kind?（talkative 龙王 / performer 群聊之火 / legend 群聊炽焰 / newbie 冒尖小春笋 / emotion 快乐源泉 / all，默认 all）, limit?（每类 ≤50，默认 10）"
+            },
+            {
+              "aliases": [
+                "share_contact"
+              ],
+              "kind": "read",
+              "mutating": false,
+              "name": "contact_card",
+              "note": "QQ 内核扩展动作",
+              "params": "type（group / user）, id（群号或 QQ 号）"
+            },
+            {
+              "aliases": [
+                "custom_face_list"
+              ],
+              "kind": "read",
+              "mutating": false,
+              "name": "fav_emoji_list",
+              "note": "QQ 内核扩展动作",
+              "params": "count?（默认 48，≤200）, refresh?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_essence_latest",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, count?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_essence_cached",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, msg_seq, msg_random"
+            },
+            {
+              "aliases": [
+                "set_group_remark"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "group_remark",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, remark"
+            },
+            {
+              "aliases": [
+                "quit_group"
+              ],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_quit",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, delete_local_msg?"
+            },
+            {
+              "aliases": [
+                "req_to_join_group"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "group_join",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, apply_msg?, source_id?, token?, auth?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_join_info",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, src?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_join_noverify",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, user_id"
+            },
+            {
+              "aliases": [
+                "publish_group_bulletin"
+              ],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_bulletin_publish",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, text, pinned?, image?（本地路径、file:、data:、http(s) 或 internal:）"
+            },
+            {
+              "aliases": [
+                "delete_group_bulletin"
+              ],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_bulletin_delete",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, feeds_id"
+            },
+            {
+              "aliases": [
+                "get_group_bulletin"
+              ],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_bulletin_get",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, count?, pskey?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_ext_list",
+              "note": "QQ 内核扩展动作",
+              "params": "force?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_member_level",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_identity_list",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, user_id?"
+            },
+            {
+              "aliases": [
+                "group_titles",
+                "identity_titles"
+              ],
+              "kind": "read",
+              "mutating": false,
+              "name": "title_list",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, user_id?（默认自己）"
+            },
+            {
+              "aliases": [
+                "group_title_wear",
+                "fake_title",
+                "wear_title",
+                "identity_title_wear",
+                "群头衔"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "title_wear",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, title_id?|role?（owner/admin/level/off）|name?, title?（≤6字，群主专属）, strategy?（auto|identity|special）, verify?, settle_ms?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_member_card",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, user_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_profile_card",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, src?, sub_src?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_file_count",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_ids[]"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "group_file_folder_create",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, name"
+            },
+            {
+              "aliases": [],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_file_folder_delete",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, folder_id"
+            },
+            {
+              "aliases": [],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_file_folder_rename",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, folder_id, name"
+            },
+            {
+              "aliases": [],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_file_delete",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, files[], bus_ids?"
+            },
+            {
+              "aliases": [],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_file_rename",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, file_id, name, parent_id?, bus_id?"
+            },
+            {
+              "aliases": [],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_file_move",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, files[], dest_folder_id, parent_id?, bus_ids?"
+            },
+            {
+              "aliases": [],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_file_trans",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, file_id"
+            },
+            {
+              "aliases": [
+                "set_identity_title_info"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "identity_title_info",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, show?"
+            },
+            {
+              "aliases": [
+                "set_identity_level_info"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "identity_level_info",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, show?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "identity_manage",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "identity_level_names",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, level_names[], level_flag?, level_new_flag?, use_new_level?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "user_detail",
+              "note": "QQ 内核扩展动作",
+              "params": "user_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "user_detail_by_uin",
+              "note": "QQ 内核扩展动作",
+              "params": "user_id"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "user_simple_info",
+              "note": "QQ 内核扩展动作",
+              "params": "user_ids[]"
+            },
+            {
+              "aliases": [
+                "set_long_nick",
+                "signature"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "long_nick",
+              "note": "QQ 内核扩展动作",
+              "params": "long_nick|text"
+            },
+            {
+              "aliases": [
+                "set_nick",
+                "nick_name"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "nick",
+              "note": "QQ 内核扩展动作",
+              "params": "nick"
+            },
+            {
+              "aliases": [
+                "set_avatar"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "avatar",
+              "note": "QQ 内核扩展动作",
+              "params": "image（本地路径、http(s)、data:）"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "pskey",
+              "note": "QQ 内核扩展动作",
+              "params": "domains[]（默认 qzone.qq.com）"
+            },
+            {
+              "aliases": [
+                "publish_feed",
+                "qzone_publish"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "feed_publish",
+              "note": "QQ 内核扩展动作",
+              "params": "text, auto_sig?, to_sign?, qzonetoken?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_file_search",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, word, count?（≤100）"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_file_get",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, file_id"
+            },
+            {
+              "aliases": [
+                "group_files"
+              ],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_file_list",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, folder_id?（根目录 /）, start_index?, limit?（≤200）"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "group_file_download",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, file_id, file_name?, file_model_id?, file_size?"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "group_file_upload",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, path（本地路径/http(s)/data:）, name?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "friend_remark_get",
+              "note": "QQ 内核扩展动作",
+              "params": "user_ids[]"
+            },
+            {
+              "aliases": [
+                "set_friend_remark"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "friend_remark_set",
+              "note": "QQ 内核扩展动作",
+              "params": "user_id, remark"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "friend_category_add",
+              "note": "QQ 内核扩展动作",
+              "params": "name"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "friend_category_delete",
+              "note": "QQ 内核扩展动作",
+              "params": "category_id"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "friend_category_rename",
+              "note": "QQ 内核扩展动作",
+              "params": "category_id, name"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "friend_category_set",
+              "note": "QQ 内核扩展动作",
+              "params": "user_id, category_id"
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "friend_category_set_batch",
+              "note": "QQ 内核扩展动作",
+              "params": "user_ids[], category_id"
+            },
+            {
+              "aliases": [
+                "add_friend"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "friend_add",
+              "note": "QQ 内核扩展动作",
+              "params": "user_id, remark?, verify_info?, answer?, source_id?"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "online_file_list",
+              "note": "QQ 内核扩展动作",
+              "params": "channel_id?"
+            },
+            {
+              "aliases": [],
+              "kind": "manage",
+              "mutating": true,
+              "name": "online_file_refuse",
+              "note": "QQ 内核扩展动作",
+              "params": "channel_id, message_seq"
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "temp_chat_info",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id?|user_id, chat_type?"
+            },
+            {
+              "aliases": [
+                "set_qq_profile",
+                "set_profile"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "profile_set",
+              "note": "QQ 内核扩展动作",
+              "params": "nick?, long_nick?, gender?（male/female 或 1/2）, birthday?（YYYY-MM-DD）"
+            },
+            {
+              "aliases": [
+                "set_online_status"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "online_status",
+              "note": "QQ 内核扩展动作",
+              "params": "status（online/away/invisible/busy/qme/dnd 或数字）, ext_status?, battery?"
+            },
+            {
+              "aliases": [
+                "send_like",
+                "profile_like"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "like",
+              "note": "QQ 内核扩展动作",
+              "params": "user_id, times?（1–20，每天上限由 QQ 决定）"
+            },
+            {
+              "aliases": [
+                "block_user",
+                "set_block"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "friend_block",
+              "note": "QQ 内核扩展动作",
+              "params": "user_id, block?（默认 true）"
+            },
+            {
+              "aliases": [
+                "pin",
+                "set_top"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "session_top",
+              "note": "QQ 内核扩展动作",
+              "params": "channel_id|guild_id|user_id, top?（默认 true）"
+            },
+            {
+              "aliases": [
+                "user_profile",
+                "get_stranger_info"
+              ],
+              "kind": "read",
+              "mutating": false,
+              "name": "user_info",
+              "note": "QQ 内核扩展动作",
+              "params": "user_id"
+            },
+            {
+              "aliases": [
+                "group_info_ex",
+                "get_group_info_ex"
+              ],
+              "kind": "read",
+              "mutating": false,
+              "name": "group_detail",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, refresh?, raw?"
+            },
+            {
+              "aliases": [
+                "group_setting",
+                "set_group_option"
+              ],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_settings",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, join?（any/verify/deny/question_review/question_answer 或 1–5）, question?, answer?, allow_invite?, searchable?（或 search_by_name?/search_by_code?）, msg_limit?, intro?"
+            },
+            {
+              "aliases": [
+                "group_kick_members",
+                "kick_members"
+              ],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_kick",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, user_ids[]（或 user_id）, permanent?（拒绝再次申请）, reason?"
+            },
+            {
+              "aliases": [
+                "group_ban_members",
+                "mute_members"
+              ],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_mute",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, user_ids[]（或 user_id）, duration（毫秒，0 解除）"
+            },
+            {
+              "aliases": [
+                "transfer_group"
+              ],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_transfer",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, user_id（新群主）"
+            },
+            {
+              "aliases": [
+                "dismiss_group",
+                "destroy_group"
+              ],
+              "kind": "manage",
+              "mutating": true,
+              "name": "group_destroy",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, confirm（再写一遍群号）, delete_local_msg?"
+            },
+            {
+              "aliases": [
+                "set_group_msg_mask",
+                "group_notify_mode"
+              ],
+              "kind": "write",
+              "mutating": true,
+              "name": "group_msg_mask",
+              "note": "QQ 内核扩展动作",
+              "params": "guild_id, mode（notify 接收并提醒 / receive 接收不提醒 / assistant 收进群助手 / shield 屏蔽）"
+            }
+          ],
+          "contract": "satori-link/v1",
+          "contract_receipt": true,
+          "event_types": [
+            "message-created",
+            "message-deleted",
+            "guild-added",
+            "guild-updated",
+            "guild-removed",
+            "channel-added",
+            "channel-updated",
+            "channel-removed",
+            "guild-member-added",
+            "guild-member-updated",
+            "guild-member-removed",
+            "reaction-added",
+            "reaction-removed",
+            "friend-request",
+            "guild-member-request",
+            "guild-request",
+            "internal",
+            "login-updated"
+          ],
+          "media_info": true,
+          "message_elements": [
+            "text",
+            "at",
+            "sharp",
+            "quote",
+            "emoji",
+            "a",
+            "br",
+            "p",
+            "img",
+            "audio",
+            "video",
+            "file",
+            "message"
+          ],
+          "params": {
+            "add_friend": "别名，等价于 friend_add",
+            "at_all_quota": "channel_id|guild_id",
+            "avatar": "image（本地路径、http(s)、data:）",
+            "block_user": "别名，等价于 friend_block",
+            "card": "guild_id, user_id?, card；批量改本号：guild_ids[] 或 all:true",
+            "chat_screenshot": "channel_id, start_message_id, end_message_id（含端点，最多 40 条；返回 PNG internal: 资源）",
+            "click_inline_keyboard": "channel_id, button_id, callback_data?, bot_appid?, msg_seq?",
+            "compat": "force?",
+            "contact_card": "type（group / user）, id（群号或 QQ 号）",
+            "custom_face_list": "别名，等价于 fav_emoji_list",
+            "delete_group_bulletin": "别名，等价于 group_bulletin_delete",
+            "destroy_group": "别名，等价于 group_destroy",
+            "dice": "channel_id|guild_id",
+            "dismiss_group": "别名，等价于 group_destroy",
+            "essence": "guild_id, message_id, remove?",
+            "fake_title": "别名，等价于 title_wear",
+            "fav_emoji_list": "count?（默认 48，≤200）, refresh?",
+            "feed_publish": "text, auto_sig?, to_sign?, qzonetoken?",
+            "friend_add": "user_id, remark?, verify_info?, answer?, source_id?",
+            "friend_block": "user_id, block?（默认 true）",
+            "friend_category_add": "name",
+            "friend_category_delete": "category_id",
+            "friend_category_rename": "category_id, name",
+            "friend_category_set": "user_id, category_id",
+            "friend_category_set_batch": "user_ids[], category_id",
+            "friend_remark_get": "user_ids[]",
+            "friend_remark_set": "user_id, remark",
+            "get_forward": "id 或 native:<父消息 ID>，可选 channel_id",
+            "get_group_bulletin": "别名，等价于 group_bulletin_get",
+            "get_group_info_ex": "别名，等价于 group_detail",
+            "get_stranger_info": "别名，等价于 user_info",
+            "group_ban_members": "别名，等价于 group_mute",
+            "group_bulletin_delete": "guild_id, feeds_id",
+            "group_bulletin_get": "guild_id, count?, pskey?",
+            "group_bulletin_publish": "guild_id, text, pinned?, image?（本地路径、file:、data:、http(s) 或 internal:）",
+            "group_destroy": "guild_id, confirm（再写一遍群号）, delete_local_msg?",
+            "group_detail": "guild_id, refresh?, raw?",
+            "group_essence_cached": "guild_id, msg_seq, msg_random",
+            "group_essence_latest": "guild_id, count?",
+            "group_essence_list": "guild_id, page?（从 0 起）, page_limit?（≤50）, pskey?",
+            "group_ext_list": "force?",
+            "group_file_count": "guild_ids[]",
+            "group_file_delete": "guild_id, files[], bus_ids?",
+            "group_file_download": "guild_id, file_id, file_name?, file_model_id?, file_size?",
+            "group_file_folder_create": "guild_id, name",
+            "group_file_folder_delete": "guild_id, folder_id",
+            "group_file_folder_rename": "guild_id, folder_id, name",
+            "group_file_get": "guild_id, file_id",
+            "group_file_list": "guild_id, folder_id?（根目录 /）, start_index?, limit?（≤200）",
+            "group_file_move": "guild_id, files[], dest_folder_id, parent_id?, bus_ids?",
+            "group_file_rename": "guild_id, file_id, name, parent_id?, bus_id?",
+            "group_file_search": "guild_id, word, count?（≤100）",
+            "group_file_trans": "guild_id, file_id",
+            "group_file_upload": "guild_id, path（本地路径/http(s)/data:）, name?",
+            "group_files": "别名，等价于 group_file_list",
+            "group_honor": "guild_id, kind?（talkative 龙王 / performer 群聊之火 / legend 群聊炽焰 / newbie 冒尖小春笋 / emotion 快乐源泉 / all，默认 all）, limit?（每类 ≤50，默认 10）",
+            "group_honors": "别名，等价于 group_honor",
+            "group_identity_list": "guild_id, user_id?",
+            "group_info_ex": "别名，等价于 group_detail",
+            "group_join": "guild_id, apply_msg?, source_id?, token?, auth?",
+            "group_join_info": "guild_id, src?",
+            "group_join_link": "guild_id, src_id?, short_url?",
+            "group_join_noverify": "guild_id, user_id",
+            "group_kick": "guild_id, user_ids[]（或 user_id）, permanent?（拒绝再次申请）, reason?",
+            "group_kick_members": "别名，等价于 group_kick",
+            "group_member_card": "guild_id, user_id",
+            "group_member_level": "guild_id",
+            "group_msg_mask": "guild_id, mode（notify 接收并提醒 / receive 接收不提醒 / assistant 收进群助手 / shield 屏蔽）",
+            "group_mute": "guild_id, user_ids[]（或 user_id）, duration（毫秒，0 解除）",
+            "group_mute_list": "别名，等价于 group_shut_up_list",
+            "group_notify_mode": "别名，等价于 group_msg_mask",
+            "group_profile_card": "guild_id, src?, sub_src?",
+            "group_quit": "guild_id, delete_local_msg?",
+            "group_remark": "guild_id, remark",
+            "group_setting": "别名，等价于 group_settings",
+            "group_settings": "guild_id, join?（any/verify/deny/question_review/question_answer 或 1–5）, question?, answer?, allow_invite?, searchable?（或 search_by_name?/search_by_code?）, msg_limit?, intro?",
+            "group_share_link": "别名，等价于 group_join_link",
+            "group_shut_up_list": "guild_id",
+            "group_title_wear": "别名，等价于 title_wear",
+            "group_titles": "别名，等价于 title_list",
+            "group_transfer": "guild_id, user_id（新群主）",
+            "honor_display": "guild_id, show?",
+            "identity_level_info": "guild_id, show?",
+            "identity_level_names": "guild_id, level_names[], level_flag?, level_new_flag?, use_new_level?",
+            "identity_manage": "guild_id",
+            "identity_title_info": "guild_id, show?",
+            "identity_title_wear": "别名，等价于 title_wear",
+            "identity_titles": "别名，等价于 title_list",
+            "image_ocr": "path, a?, b?（参数语义未核，原样透传）",
+            "input_status": "别名，等价于 typing",
+            "invite": "guild_id, user_id",
+            "kick_members": "别名，等价于 group_kick",
+            "like": "user_id, times?（1–20，每天上限由 QQ 决定）",
+            "long_nick": "long_nick|text",
+            "mark_all_read": "",
+            "mark_read": "channel_id",
+            "mark_read_message": "别名，等价于 mark_read_seq",
+            "mark_read_seq": "channel_id, message_seq",
+            "message_abstract": "channel_id, message_seq",
+            "message_context": "message_id；可选 before/after（各 ≤40）；取同频道前后文",
+            "message_forward": "message_id 或 message_ids[]（同一来源）, target 或 targets[]（群号 / private:QQ号，≤10）, channel_id?（来源，消息不在缓存时用）",
+            "message_search": "keyword；可选 channel_id|guild_id、user_id、before/after（unix 秒）、limit（≤50）、mode（auto/kernel/local）、next；默认走 QQ 本地全文索引（整段历史），按时间倒序",
+            "mute_members": "别名，等价于 group_mute",
+            "nick": "nick",
+            "nick_name": "别名，等价于 nick",
+            "ocr_by_aio": "peer, a?（参数语义未核）",
+            "ocr_data": "keyword, a?, b?（参数语义未核）",
+            "online_file_list": "channel_id?",
+            "online_file_refuse": "channel_id, message_seq",
+            "online_status": "status（online/away/invisible/busy/qme/dnd 或数字）, ext_status?, battery?",
+            "pin": "别名，等价于 session_top",
+            "poke": "channel_id|guild_id?, user_id (private:uin may supply target)",
+            "profile_like": "别名，等价于 like",
+            "profile_set": "nick?, long_nick?, gender?（male/female 或 1/2）, birthday?（YYYY-MM-DD）",
+            "pskey": "domains[]（默认 qzone.qq.com）",
+            "publish_feed": "别名，等价于 feed_publish",
+            "publish_group_bulletin": "别名，等价于 group_bulletin_publish",
+            "quit_group": "别名，等价于 group_quit",
+            "qzone_publish": "别名，等价于 feed_publish",
+            "reaction_clear": "channel_id, message_id, emoji_id?; scope=self",
+            "reaction_summary": "channel_id, message_id; cached counts and self flags",
+            "reedit_recall": "channel_id, message_seq",
+            "req_to_join_group": "别名，等价于 group_join",
+            "request_list": "refresh?（默认 true）；返回 {data:[未处理的 friend-request / guild-member-request / guild-request 事件]}",
+            "rps": "channel_id|guild_id",
+            "search_probe": "keyword, chat_type?, peer_uid?, page_limit, search_fields?, search_id?；诊断本地 FTS 原始回包",
+            "send_like": "别名，等价于 like",
+            "session_top": "channel_id|guild_id|user_id, top?（默认 true）",
+            "set_avatar": "别名，等价于 avatar",
+            "set_block": "别名，等价于 friend_block",
+            "set_friend_remark": "别名，等价于 friend_remark_set",
+            "set_group_msg_mask": "别名，等价于 group_msg_mask",
+            "set_group_option": "别名，等价于 group_settings",
+            "set_group_remark": "别名，等价于 group_remark",
+            "set_identity_level_info": "别名，等价于 identity_level_info",
+            "set_identity_title_info": "别名，等价于 identity_title_info",
+            "set_input_status": "别名，等价于 typing",
+            "set_long_nick": "别名，等价于 long_nick",
+            "set_nick": "别名，等价于 nick",
+            "set_online_status": "别名，等价于 online_status",
+            "set_profile": "别名，等价于 profile_set",
+            "set_qq_profile": "别名，等价于 profile_set",
+            "set_top": "别名，等价于 session_top",
+            "share_contact": "别名，等价于 contact_card",
+            "sign": "guild_id",
+            "signature": "别名，等价于 long_nick",
+            "special_title": "guild_id, user_id, title；别名 set_group_special_title",
+            "stealth": "无参数；返回 maps / threads / env / files / native 五段",
+            "temp_chat_info": "guild_id?|user_id, chat_type?",
+            "title_display": "guild_id, show?（省略 show/enable 则只读当前开关状态，不写）",
+            "title_list": "guild_id, user_id?（默认自己）",
+            "title_wear": "guild_id, title_id?|role?（owner/admin/level/off）|name?, title?（≤6字，群主专属）, strategy?（auto|identity|special）, verify?, settle_ms?",
+            "transfer_group": "别名，等价于 group_transfer",
+            "typing": "channel_id|guild_id|user_id, event_type?",
+            "user_detail": "user_id",
+            "user_detail_by_uin": "user_id",
+            "user_info": "user_id",
+            "user_profile": "别名，等价于 user_info",
+            "user_simple_info": "user_ids[]",
+            "voice_to_text": "message_id, channel_id?, wait?（秒，默认 12）；返回 {text}",
+            "wear_title": "别名，等价于 title_wear",
+            "群头衔": "别名，等价于 title_wear"
+          },
+          "read_actions": [
+            "get_forward",
+            "reaction_summary",
+            "title_display",
+            "chat_screenshot",
+            "message_search",
+            "message_context",
+            "voice_to_text",
+            "request_list",
+            "media.info",
+            "media_info",
+            "search_probe",
+            "status",
+            "version",
+            "capabilities",
+            "compat",
+            "stealth",
+            "message_abstract",
+            "image_ocr",
+            "ocr_data",
+            "ocr_by_aio",
+            "at_all_quota",
+            "group_shut_up_list",
+            "group_join_link",
+            "group_essence_list",
+            "group_honor",
+            "contact_card",
+            "fav_emoji_list",
+            "group_essence_latest",
+            "group_essence_cached",
+            "group_join_info",
+            "group_join_noverify",
+            "group_bulletin_get",
+            "group_ext_list",
+            "group_member_level",
+            "group_identity_list",
+            "title_list",
+            "group_member_card",
+            "group_profile_card",
+            "group_file_count",
+            "identity_manage",
+            "user_detail",
+            "user_detail_by_uin",
+            "user_simple_info",
+            "pskey",
+            "group_file_search",
+            "group_file_get",
+            "group_file_list",
+            "friend_remark_get",
+            "online_file_list",
+            "temp_chat_info",
+            "user_info",
+            "group_detail"
+          ],
+          "removed": {
+            "contact_search": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "friend_relation": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "get_resource": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "group_active": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "group_anniversary": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "group_extra": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "group_honor": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "group_member_search": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "group_overview": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "group_statistic": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "member_info": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "offline": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "profile_self": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "recent_contacts": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露",
+            "voice_to_text": "0.17.0 起移除：QQ 内核查询接口不再向客户端暴露"
+          },
+          "special_faces": {
+            "dice": 358,
+            "face_type": 3,
+            "rps": 359
+          },
+          "standard_methods": [
+            "login.get",
+            "message.create",
+            "message.get",
+            "message.delete",
+            "message.list",
+            "channel.get",
+            "channel.list",
+            "channel.update",
+            "channel.mute",
+            "user.channel.create",
+            "guild.get",
+            "guild.list",
+            "guild.member.get",
+            "guild.member.list",
+            "guild.member.kick",
+            "guild.member.mute",
+            "guild.member.role.set",
+            "guild.member.role.unset",
+            "guild.member.role.list",
+            "guild.role.list",
+            "reaction.create",
+            "reaction.delete",
+            "reaction.list",
+            "user.get",
+            "friend.list",
+            "friend.delete",
+            "friend.approve",
+            "guild.approve",
+            "guild.member.approve",
+            "upload.create"
+          ],
+          "write_actions": [
+            "poke",
+            "invite",
+            "reaction_clear",
+            "card",
+            "special_title",
+            "honor_display",
+            "sign",
+            "essence",
+            "dice",
+            "rps",
+            "message_forward",
+            "clean_cache",
+            "restart",
+            "typing",
+            "mark_read",
+            "mark_read_seq",
+            "mark_all_read",
+            "click_inline_keyboard",
+            "reedit_recall",
+            "group_remark",
+            "group_quit",
+            "group_join",
+            "group_bulletin_publish",
+            "group_bulletin_delete",
+            "title_wear",
+            "group_file_folder_create",
+            "group_file_folder_delete",
+            "group_file_folder_rename",
+            "group_file_delete",
+            "group_file_rename",
+            "group_file_move",
+            "group_file_trans",
+            "identity_title_info",
+            "identity_level_info",
+            "identity_level_names",
+            "long_nick",
+            "nick",
+            "avatar",
+            "feed_publish",
+            "group_file_download",
+            "group_file_upload",
+            "friend_remark_set",
+            "friend_category_add",
+            "friend_category_delete",
+            "friend_category_rename",
+            "friend_category_set",
+            "friend_category_set_batch",
+            "friend_add",
+            "online_file_refuse",
+            "profile_set",
+            "online_status",
+            "like",
+            "friend_block",
+            "session_top",
+            "group_settings",
+            "group_kick",
+            "group_mute",
+            "group_transfer",
+            "group_destroy",
+            "group_msg_mask"
+          ]
+        },
+        "platform_profile": {
+          "adapter": "satori-qq",
+          "aliases": [
+            "qq",
+            "red"
+          ],
+          "avatar_template": "https://q.qlogo.cn/headimg_dl?dst_uin={id}&spec=640",
+          "group_prefix": "",
+          "official_numeric_prefixes": [
+            "2854",
+            "3889"
+          ],
+          "official_prefixes": [
+            "openim"
+          ],
+          "peer_reject_prefixes": [
+            "wxid_",
+            "gh_"
+          ],
+          "peer_reject_suffixes": [
+            "@chatroom"
+          ],
+          "platform": "red",
+          "private_prefix": "private:",
+          "self_chat": "self_id"
+        },
+        "stale": false,
+        "summary": {
+          "digest": "b82e70e1d5df1bc56099dffaf953736527fb9685fa703c852f48e20006864aaf",
+          "updated_at_ms": 1798297021886,
+          "version": 1
+        },
+        "unsupported": [
+          "reaction.clear",
+          "message.update",
+          "channel.create",
+          "channel.delete",
+          "guild.role.create",
+          "guild.role.update",
+          "guild.role.delete"
+        ],
+        "updated_at_ms": 1798297021886,
+        "version": 1
+      },
+      "capabilities_stale": false,
+      "connected": true,
+      "connected_at": 1798299166,
+      "connection_id": 2,
+      "endpoint": "http://127.0.0.1:3001",
+      "epoch": 1798297019,
+      "events_live": true,
+      "login_id": "red:3373167460",
+      "name": "3373167460",
+      "nick": "",
+      "online": true,
+      "platform": "red",
+      "platform_profile": {
+        "adapter": "satori-qq",
+        "aliases": [
+          "qq",
+          "red"
+        ],
+        "avatar_template": "https://q.qlogo.cn/headimg_dl?dst_uin={id}&spec=640",
+        "group_prefix": "",
+        "official_numeric_prefixes": [
+          "2854",
+          "3889"
+        ],
+        "official_prefixes": [
+          "openim"
+        ],
+        "peer_reject_prefixes": [
+          "wxid_",
+          "gh_"
+        ],
+        "peer_reject_suffixes": [
+          "@chatroom"
+        ],
+        "platform": "red",
+        "private_prefix": "private:",
+        "self_chat": "self_id"
+      },
+      "self_id": "3373167460",
+      "session_epoch": 1798297019,
+      "session_id": "7992dffc4404497ca2eca6702727d0eb"
+    },
+    {
+      "adapter": "satori-wx",
+      "avatar": "https://wx.qlogo.cn/mmhead/ver_1/8ygx3ymquB7wqlotaZkEiazXr8aRmpKvYB3DJl3JclzxPIoBLmiaDqQEnBhdkY5stPfu3woYDB5blz7yfJ4k9DyVJldQhZHmM2WYOW3tqb6O8bOBFkzWeicn9nfx8e2skwc/96",
+      "capabilities": {
+        "actions": [
+          "status",
+          "capabilities",
+          "pat",
+          "at_all_quota",
+          "stealth",
+          "conversation.list",
+          "message.search",
+          "message.context",
+          "contact.search",
+          "guild.announcement",
+          "request.list",
+          "media.info"
+        ],
+        "digest": "1e8ec7f7df3d0e1af357ece954a409913d9f1c45503762f46b05f997d81f15c2",
+        "elements": [
+          "text",
+          "at",
+          "a",
+          "br",
+          "p",
+          "message",
+          "quote",
+          "img",
+          "video",
+          "audio",
+          "file"
+        ],
+        "events": [
+          "message-created",
+          "message-deleted",
+          "guild-added",
+          "guild-removed",
+          "guild-member-added",
+          "guild-member-removed",
+          "friend-added",
+          "friend-removed",
+          "friend-request",
+          "guild-request",
+          "login-added",
+          "login-updated",
+          "login-removed"
+        ],
+        "limits": {
+          "heartbeat_ms": 20000,
+          "images_per_message": 4,
+          "inline_image_bytes": 8388608,
+          "inline_media_bytes": 12582912,
+          "media_max_bytes": 1073741824,
+          "media_range": true,
+          "media_received_ttl_ms": 604800000,
+          "media_streaming": true,
+          "media_ttl_ms": 300000,
+          "message_elements": 8,
+          "messages_per_request": 16,
+          "replay_events": 4096,
+          "send_timeout_ms": 12000,
+          "upload_bytes": 1073741824
+        },
+        "methods": [
+          "message.get",
+          "message.list",
+          "user.get",
+          "friend.list",
+          "guild.get",
+          "guild.list",
+          "guild.member.get",
+          "guild.member.list",
+          "guild.role.list",
+          "guild.member.role.list",
+          "channel.get",
+          "channel.list",
+          "user.channel.create",
+          "upload.create",
+          "message.create",
+          "message.delete",
+          "channel.delete",
+          "guild.member.kick",
+          "guild.member.role.set",
+          "guild.member.role.unset",
+          "login.get"
+        ],
+        "platform_extension": {
+          "backend": "wechat-kernel",
+          "catalog": [
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "message.get",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "message.list",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "user.get",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "friend.list",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.get",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.list",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.member.get",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.member.list",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.role.list",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.member.role.list",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "channel.get",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "channel.list",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "user.channel.create",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "upload.create",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "message.create",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "message.delete",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "channel.delete",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "guild.member.kick",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "guild.member.role.set",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "write",
+              "mutating": true,
+              "name": "guild.member.role.unset",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "login.get",
+              "note": "standard Satori method",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "status",
+              "note": "WeChat adapter action",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "capabilities",
+              "note": "WeChat adapter action",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "pat",
+              "note": "WeChat adapter action",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "at_all_quota",
+              "note": "WeChat adapter action",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "stealth",
+              "note": "WeChat adapter action",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "conversation.list",
+              "note": "WeChat adapter action",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "message.search",
+              "note": "WeChat adapter action",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "message.context",
+              "note": "WeChat adapter action",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "contact.search",
+              "note": "WeChat adapter action",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "guild.announcement",
+              "note": "WeChat adapter action",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "request.list",
+              "note": "WeChat adapter action",
+              "params": ""
+            },
+            {
+              "aliases": [],
+              "kind": "read",
+              "mutating": false,
+              "name": "media.info",
+              "note": "WeChat adapter action",
+              "params": ""
+            }
+          ],
+          "contract_receipt": true,
+          "media_info": true,
+          "proxy": true,
+          "upload": true,
+          "upload_ttl_seconds": 300,
+          "voice_max_seconds": 60,
+          "webhook": true,
+          "webhooks": 0,
+          "wechat_backend": true
+        },
+        "platform_profile": {
+          "adapter": "satori-wx",
+          "aliases": [
+            "wx",
+            "wechat"
+          ],
+          "avatar_template": null,
+          "group_prefix": "",
+          "official_numeric_prefixes": [],
+          "official_prefixes": [
+            "openim",
+            "wechat",
+            "gh_"
+          ],
+          "platform": "wechat",
+          "private_prefix": "",
+          "self_chat": "filehelper"
+        },
+        "stale": false,
+        "summary": {
+          "digest": "1e8ec7f7df3d0e1af357ece954a409913d9f1c45503762f46b05f997d81f15c2",
+          "updated_at_ms": 1798297015000,
+          "version": 1
+        },
+        "unsupported": [
+          "message.update",
+          "channel.create",
+          "channel.mute",
+          "guild.member.mute",
+          "reaction.create",
+          "reaction.delete",
+          "reaction.clear",
+          "reaction.list",
+          "guild.role.create",
+          "guild.role.update",
+          "guild.role.delete",
+          "friend.approve",
+          "guild.approve",
+          "guild.member.approve"
+        ],
+        "updated_at_ms": 1798297015000,
+        "version": 1
+      },
+      "capabilities_stale": false,
+      "connected": true,
+      "connected_at": 1798299166,
+      "connection_id": 1,
+      "endpoint": "http://127.0.0.1:5601",
+      "epoch": 1798297012,
+      "events_live": true,
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "name": "nawyjx",
+      "nick": "nawyjx",
+      "online": true,
+      "platform": "wechat",
+      "platform_profile": {
+        "adapter": "satori-wx",
+        "aliases": [
+          "wx",
+          "wechat"
+        ],
+        "avatar_template": null,
+        "group_prefix": "",
+        "official_numeric_prefixes": [],
+        "official_prefixes": [
+          "openim",
+          "wechat",
+          "gh_"
+        ],
+        "peer_reject_prefixes": [],
+        "peer_reject_suffixes": [],
+        "platform": "wechat",
+        "private_prefix": "",
+        "self_chat": "filehelper"
+      },
+      "self_id": "wxid_8zxjsghrk8vz41",
+      "session_epoch": 1798297012,
+      "session_id": "74df33dbeabe7b9fd765d96845260c86"
+    }
+  ],
+  "workers": 9,
+  "worker_errors": [],
+  "receipts_summary": {
+    "failed": 0,
+    "failed_dismissed": 49,
+    "unresolved": 0
+  },
+  "doctor_ok": true,
+  "config_validate_ok": true,
+  "update_remote": {
+    "checked_at": 1798299197,
+    "console": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/6.0.0",
+      "version": "6.0.0"
+    },
+    "core": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-6.0.0-android-aarch64.gz",
+      "notes": "Acumen 6.0.0 墨韵 M3E 控制台、抽屉跟手手势、命令面板与静态资源 5× 压缩",
+      "path": "core/6.0.0",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "22324fcd6931d6ed64cf5c3ab6c1d9eb77c4bfaca0ef601b932d305c1d4f0074",
+      "size": 11354843,
+      "version": "6.0.0"
+    }
+  },
+  "update_status": {
+    "console_remote": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/6.0.0",
+      "version": "6.0.0"
+    },
+    "core_remote": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-6.0.0-android-aarch64.gz",
+      "notes": "Acumen 6.0.0 墨韵 M3E 控制台、抽屉跟手手势、命令面板与静态资源 5× 压缩",
+      "path": "core/6.0.0",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "22324fcd6931d6ed64cf5c3ab6c1d9eb77c4bfaca0ef601b932d305c1d4f0074",
+      "size": 11354843,
+      "version": "6.0.0"
+    },
+    "last_check_at": 1798299197
+  },
+  "console_bundle_version": "6.0.0",
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-6.0.0-20261226-233245",
+  "rollback_point": "/data/data/com.termux/files/home/dev/acumen3/backups/architecture-upgrade-20261226T153246Z",
+  "logs_recent": 60,
+  "recent_error_or_warn_lines": 0,
+  "notes": [
+    "原子部署：备份宿主/配置/控制台资源后替换 bin/acumen 6.0.0 与 console 6.0.0（34 签名条目），runit 重启 acumen3。",
+    "功能插件 28 包全部复用 5.1.0/5.0.0 已验证签名包，无插件变更。",
+    "双 Satori 账号 online+events_live+connected；worker_errors=[]；doctor ok；config validate 28 插件通过；未决回执 0。",
+    "update check 收敛 TUF v41（388 targets 不变，timestamp sha256 77fa6959…）；远端 console/core 6.0.0。",
+    "控制台静态资源 gzip 预压缩 + immutable + ETag/304；/api/state 73,486 B gzip；PWA 外壳缓存可离线打开静态壳。",
+    "阿里云只读静态更新仓库已发布 console/core 6.0.0 并 HTTPS 核对；ssh bot 为发布通道，不部署 bot 进程。"
+  ]
+}
