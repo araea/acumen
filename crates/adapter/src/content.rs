@@ -273,6 +273,21 @@ fn string_attr(data: &mut serde_json::Map<String, Value>, key: &str, fallback: &
 
 /// 把 Satori 消息 XML 解析成纯文本、结构化消息段与引用目标。
 /// 解析失败时退回旧的去标签文本，保证任何外来内容都不会丢。
+/// Escape literal user text for the Satori element-string wire format. Used by the plain-text
+/// send path so snippet text like `<img ...>` or `<b>` can never be mistaken for real elements.
+pub fn escape_plain_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 pub fn parse_content(content: &str) -> (String, Value, Option<String>) {
     if content.trim().is_empty() {
         return (String::new(), json!([]), None);
@@ -466,6 +481,18 @@ pub fn parse_content(content: &str) -> (String, Value, Option<String>) {
 #[cfg(test)]
 mod content_tests {
     use super::*;
+
+    #[test]
+    fn escape_plain_text_keeps_literal_markup_as_text() {
+        let raw = "a <b>c</b> & <img src=\"x\"/>";
+        let escaped = escape_plain_text(raw);
+        assert_eq!(escaped, "a &lt;b&gt;c&lt;/b&gt; &amp; &lt;img src=\"x\"/&gt;");
+        let (text, segments, _) = parse_content(&escaped);
+        assert_eq!(text, raw);
+        let arr = segments.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["type"], "text");
+    }
 
     #[test]
     fn parse_content_unescapes_real_miniapp_card_data() {

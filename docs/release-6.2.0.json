@@ -1,0 +1,112 @@
+{
+  "version": "6.2.0",
+  "recorded_at": 1798303843,
+  "host": "6.2.0",
+  "console": "6.2.0",
+  "proto": "3.8.0",
+  "sdk": "6.0.0",
+  "plugins_changed": {
+    "anti_recall": "1.3.0"
+  },
+  "plugins_unchanged_other": 27,
+  "summary": "防撤回批量合并转发保留真实图片与表情、超限逐条保真发送、媒体真实 MIME/扩展名与失败重试、纯文本尖括号安全转义",
+  "host_binary": {
+    "sha256": "ac1f96ba9fbaa8e706e9e2cc8e3a91e5e1a9f019086a9218aab3b884e4346d9c",
+    "size": 27003368
+  },
+  "anti_recall_package": {
+    "filename": "anti_recall-1.3.0-e1-android-aarch64-termux.apkg",
+    "id": "anti_recall",
+    "sha256": "14907ad017c7d82c8bca919b82fe77c854971c50468f341855bf119d669a7c6b",
+    "size": 2255300,
+    "version": "1.3.0",
+    "version_epoch": 1
+  },
+  "console_bundle": {
+    "sha256": "9c58c89a40205f61eec0e615d99939d0d7b844eb8c99991d38f421219bdda3d6",
+    "files": 34,
+    "download_files": 35,
+    "version": "6.2.0",
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2"
+  },
+  "core": {
+    "binary_size": 27003368,
+    "filename": "acumen-6.2.0-android-aarch64.gz",
+    "kind": "core",
+    "published": true,
+    "sha256": "ff0c5842d0a500a012776c182862d88c48694bd800379812241139d6e7c25346",
+    "size": 11675932,
+    "version": "6.2.0",
+    "binary_sha256": "ac1f96ba9fbaa8e706e9e2cc8e3a91e5e1a9f019086a9218aab3b884e4346d9c"
+  },
+  "tuf": {
+    "baseline_timestamp_version": 46,
+    "timestamp_version": 47,
+    "targets_version": 47,
+    "snapshot_version": 47,
+    "timestamp_sha256": "c2de9a8cfe916ec151b253039c3020243f9ab413926670f89e88380a490d9e4d",
+    "targets_total": 392,
+    "targets_sha256": "55e1a38c30906865ffe7bebbcfdc4eaae03c6b1200485c98c722575872b79044",
+    "snapshot_sha256": "538affb3ba891102241ad2ca0f2bfffab9dcc1b8851ec5f86a2280bde4921ebc",
+    "published_files": 43,
+    "skipped_base_files": 806,
+    "targets_changed": 1
+  },
+  "artifacts": {
+    "acumen-6.2.0-android-aarch64.gz": {
+      "size": 11664822,
+      "sha256": "1e82059ab2819a0cd18b49f46ab4f4cd5a79917f1429c8c2d6e82af1f66208e2"
+    },
+    "acumen-v3-6.2.0-offline.tar.gz": {
+      "size": 63997108,
+      "sha256": "245fc1d0a0efb7985a6c621069b631c160c7843088126ba7e886bbf495074e94"
+    },
+    "acumen-v3-6.2.0-repo.tar.gz": {
+      "size": 51722605,
+      "sha256": "8b7bbc70a38a8847538e7ce8ec60f2908365293d082cc8b10a3511d21e15be87"
+    },
+    "acumen-sdk-6.0.0.tar.gz": {
+      "size": 30975,
+      "sha256": "6ba1aeb42ffd16e7cdb1613cc06e50eea73ae1264de715b1ca0c40c81d54d1c0"
+    }
+  },
+  "tests": {
+    "cargo_adapter": "13 passed / 0 failed",
+    "cargo_host": "21 passed / 0 failed / 6 ignored",
+    "delivery_and_recall": "48/48",
+    "delivery_and_recall_benchmark": {
+      "rows": 100000,
+      "old_window_hit_rate": "0/30",
+      "new_hit_rate": "200/200",
+      "old_median_ms_sql_plus_200_scan": 11.9386,
+      "new_median_ms_indexed": 0.00714,
+      "speedup_ratio": 1673.2
+    },
+    "new_coverage": [
+      "feature.burst_recall_card_keeps_real_image",
+      "media.overflow_fallback_keeps_text_and_real_images",
+      "media.prefetch_failure_retried_at_delivery",
+      "cfg.media_local_cache_png_magic_ext",
+      "media.plain_text_angle_brackets_escaped_and_delivered",
+      "media.face_element_preserved_without_image"
+    ]
+  },
+  "cloud": {
+    "host": "120.26.241.127",
+    "path": "/var/www/bot-updates/acumen-v3",
+    "https_verified": true,
+    "caddy_immutable_cache": true,
+    "gzip": true,
+    "console_core_latest": "6.2.0",
+    "anti_recall_latest": "1.3.0",
+    "timestamp_version": 47,
+    "published_files": 43,
+    "skipped_base_files": 806,
+    "note": "ssh bot 只作静态发布通道；阿里云仅承载只读更新仓库与 Caddy 边缘缓存，不部署 bot 进程（微信/QQ 内核仅 Android）。"
+  },
+  "local_production": {
+    "record": "docs/production-6.2.0.json",
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-6.2.0-20261226-165006"
+  },
+  "commits": {}
+}

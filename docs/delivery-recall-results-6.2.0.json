@@ -1,0 +1,254 @@
+{
+  "passed": 48,
+  "total": 48,
+  "benchmark": {
+    "rows": 100000,
+    "old_window_hit_rate": "0/30",
+    "new_hit_rate": "200/200",
+    "old_median_ms_sql_plus_200_scan": 11.9386,
+    "new_median_ms_indexed": 0.00714,
+    "speedup_ratio": 1673.2
+  },
+  "results": [
+    {
+      "name": "install.anti_recall_latest",
+      "ok": true,
+      "detail": "{'id': 'anti_recall', 'version': '1.3.0', 'version_epoch': 1, 'previous': None, 'features': ['anti_recall'], 'permissions_added': ['send_message', 'send_file', 'broadcast', 'history_read', 'message_read', 'network', 'kv', 'log', 'satori_read'], 'config_seeded': ['anti_recall'], 'generation': 1, 'changed': True, 'warnings': []}"
+    },
+    {
+      "name": "boot.both_satori_identified",
+      "ok": true,
+      "detail": "QQ and WeChat WS identified"
+    },
+    {
+      "name": "boot.anti_recall_running_no_config_errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "p0.qq_private_receives_in_private_channel",
+      "ok": true,
+      "detail": "private outbox=1"
+    },
+    {
+      "name": "p0.qq_private_channel_type_1_and_prefix",
+      "ok": true,
+      "detail": "{'id': 'private:3373167460', 'type': 1}"
+    },
+    {
+      "name": "p0.colliding_group_zero_messages",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "p0.source_group_not_spammed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "p0.reconcile_rejects_type0_and_wrong_sender",
+      "ok": true,
+      "detail": "status after 3s = unknown (rows=[{'status': 'unknown', 'detail': 'seeded test', 'message_ids': '[]'}])"
+    },
+    {
+      "name": "p0.reconcile_accepts_valid_private_message",
+      "ok": true,
+      "detail": "{'status': 'sent', 'message_ids': '[\"seed-valid-self-private\"]'}"
+    },
+    {
+      "name": "p0.code110_marks_failed_not_reconciled",
+      "ok": true,
+      "detail": "[{'status': 'failed', 'detail': 'message.create HTTP 500: {\"category\":\"platform_error\",\"code\":\"internal_error\",\"contract\":\"satori-link/v1\",\"diagnostic_ref\":\"diag://mock/send\",\"message\":\"send failed (code=110): 发送失败，你已被移出该群\",\"retry_class\":\"never\"}'}]"
+    },
+    {
+      "name": "p0.code110_local_bubble_simulated_and_still_failed",
+      "ok": true,
+      "detail": "{'data': [{'channel': {'id': '3373167460', 'type': 0}, 'channel_id': '3373167460', 'content': '🗑 防撤回试发\\n有人撤回消息时，原文与图片会按现在的格式转存到这里。（这是一条测试消息）', 'created_at': 1798303362886, 'group_id': '3373167460', 'guild': {'id': '3373167460'}, 'id': 'out-2', 'local_only': True, 'message_seq': 1000005, 'message_type': 'group', 'params': {'channel_id': '3373167460', 'content': '🗑 防撤回试发\\n有人撤回消息时，原文与图片会按现在的格式转存到这里。（"
+    },
+    {
+      "name": "cfg.ignore_users_skips",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cfg.operator_recalls_false_skips_admin_recall",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cfg.operator_recalls_true_delivers_with_operator",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cfg.private_false_skips_dm_source",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cfg.private_true_caches_dm_original",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cfg.bot_self_send_never_forwarded_even_if_self_recalls",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cfg.manual_self_off_skips",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cfg.manual_self_on_delivers_via_is_self_fix",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cfg.multi_targets_group_and_private_both_receive",
+      "ok": true,
+      "detail": "(1, 1)"
+    },
+    {
+      "name": "cfg.multi_targets_group_type0_private_type1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cfg.destination_group_excluded_from_monitoring",
+      "ok": true,
+      "detail": "1 -> 1"
+    },
+    {
+      "name": "cfg.default_destination_owner_private",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cfg.retention_minutes_evicts_expired_and_miss_recorded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cfg.include_media_sends_real_image_inline_in_private",
+      "ok": true,
+      "detail": "['🗑 防撤回记录\\ntester（u-victim） 在「源测试群」（g-src-1）撤回了一条消息，由 admin-77 撤回\\n00:42:51 发出 · 00:42:51 撤回\\n管理员代撤开启测试', '🗑 防撤回记录\\ntester（445566） 在私聊撤回了一条消息\\n00:42:57 发出 · 00:42:57 撤回\\n私聊来源开启测试正文', '🗑 防撤回记录\\nowner（3373167460） 在「源测试群」（g-src-1）撤回了一条消息\\n00:43:05 发出 · 00:43:05 撤回\\n号主手打开启后原文找回测试', '🗑 防撤回记录\\ntester（u-defdest） 在「源测试群」（g-default-test）撤回了一条消息\\n00:43:13 发出 · 00:43:13 撤回\\n默认去处号主私聊原文XYZ', '🗑 防撤回记录\\ntester（u"
+    },
+    {
+      "name": "cfg.media_local_cache_file_written",
+      "ok": true,
+      "detail": "['5d9a4ad81496c7ac.png']"
+    },
+    {
+      "name": "cfg.media_local_cache_png_magic_ext",
+      "ok": true,
+      "detail": "['5d9a4ad81496c7ac.png']"
+    },
+    {
+      "name": "cfg.include_media_false_sends_placeholder_only",
+      "ok": true,
+      "detail": "['🗑 防撤回记录\\ntester（u-defdest） 在「源测试群」（g-default-test）撤回了一条消息\\n00:43:13 发出 · 00:43:13 撤回\\n默认去处号主私聊原文XYZ', '🗑 防撤回记录\\ntester（u-media） 在「源测试群」（g-src-1）撤回了一条消息\\n00:43:23 发出 · 00:43:24 撤回\\n<img src=\"internal:red/337', '🗑 防撤回记录\\ntester（u-media） 在「源测试群」（g-src-1）撤回了一条消息\\n00:43:26 发出 · 00:43:27 撤回\\n[图片]配图文字MediaCase']"
+    },
+    {
+      "name": "media.prefetch_failure_retried_at_delivery",
+      "ok": true,
+      "detail": "['🗑 防撤回记录\\ntester（u-flaky） 在「源测试群」（g-src-1）撤回了一条消息\\n00:43:29 发出 · 00:43:30 撤回\\n<img src=\"internal:red/3373167460/_tmp/up-2\"/>']"
+    },
+    {
+      "name": "media.overflow_fallback_keeps_text_and_real_images",
+      "ok": true,
+      "detail": "(5, ['🗑 防撤回记录\\ntester（u-overflow） 在「源测试群」（g-src-1）撤回了一条消息\\n00:43:32 发出 · 00:43:33 撤回\\n[图片][图片][图片][图片][图片]五图超', '<img src=\"internal:red/3373167460/_tmp/up-8\" name=\"image.png\"/>', '<img src=\"internal:red/3373167460/_tmp/up-9\" name=\"image.png\"/>', '<img src=\"internal:red/3373167460/_tmp/up-10\" name=\"image.png\"/>', '<img src=\"internal:red/3373167460/_tmp/up-11\" name=\"image.png\"/>', '<img src=\"interna"
+    },
+    {
+      "name": "media.plain_text_angle_brackets_escaped_and_delivered",
+      "ok": true,
+      "detail": "['🗑 防撤回记录\\ntester（u-angle） 在「源测试群」（g-src-1）撤回了一条消息\\n00:43:36 发出 · 00:43:37 撤回\\n&lt;b&gt;角括号文本&lt;/b&gt; &lt;$特殊&gt;']"
+    },
+    {
+      "name": "media.face_element_preserved_without_image",
+      "ok": true,
+      "detail": "['🗑 防撤回记录\\ntester（u-face） 在「源测试群」（g-src-1）撤回了一条消息\\n00:43:39 发出 · 00:43:39 撤回\\n<face id=\"14\"/>表情保真原文']"
+    },
+    {
+      "name": "cfg.forward_records_true_resends_real_forward_card_private",
+      "ok": true,
+      "detail": "['🗑 防撤回记录\\ntester（u-angle） 在「源测试群」（g-src-1）撤回了一条消息\\n00:43:36 发出 · 00:43:37 撤回\\n&lt;b&gt;角括号文本&lt;/b&gt; &lt;$特殊&gt;', '🗑 防撤回记录\\ntester（u-face） 在「源测试群」（g-src-1）撤回了一条消息\\n00:43:39 发出 · 00:43:39 撤回\\n<face id=\"14\"/>表情保真原文', '🗑 防撤回记录\\ntester（u-fwd） 在「源测试群」（g-src-1）撤回了一条合并转发\\n00:43:41 发出 · 00:43:43 撤回\\n[合并转发]', '<message forward=\"true\"><message><author id=\"u-a\" name=\"甲同学\"/>第一条合并聊天内容</message><message><au"
+    },
+    {
+      "name": "cfg.forward_records_false_sends_transcript_not_card",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "feature.quote_reply_line_included",
+      "ok": true,
+      "detail": "['<message forward=\"true\"><message><author id=\"u-a\" name=\"甲同学\"/>第一条合并聊天内容</message><message><author id=\"u-b\" name=\"乙同学\"/>第二条合并聊天内容</message></message>', '🗑 防撤回记录\\ntester（u-fwd） 在「源测试群」（g-src-1）撤回了一条合并转发\\n00:43:45 发出 · 00:43:46 撤回\\n[合并转发]\\n合并转发里的聊天记录：\\n1. 甲同学: 第一条合并聊天内容 2. 乙同学: 第二条合并聊天内容', '🗑 防撤回记录\\ntester（u-asker） 在「源测试群」（g-src-1）撤回了一条消息\\n00:43:48 发出 · 00:43:49 撤回\\n↪ 回复 tester（u-qtarget）：这是被引用的原话内"
+    },
+    {
+      "name": "feature.burst_3_recalls_coalesce_into_single_forward_card",
+      "ok": true,
+      "detail": "['<message forward=\"true\"><message><author id=\"0\" name=\"防撤回\"/>一口气撤回了 3 条消息</message><message><author id=\"u-burst-0\" name=\"tester\"/>🗑 防撤回记录\\ntester（u-burs']"
+    },
+    {
+      "name": "feature.burst_recall_card_keeps_real_image",
+      "ok": true,
+      "detail": "['<message forward=\"true\"><message><author id=\"0\" name=\"防撤回\"/>一口气撤回了 2 条消息</message><message><author id=\"u-burst-img\" name=\"tester\"/>🗑 防撤回记录\\ntester（u-burst-img） 在「源测试群」（g-src-1）撤回了一条消息\\n00:43:54 发出 · 00:43:55 撤回\\n<img src=\"internal:red/3373167460/_tmp/up-13\"/>连撤图片原文B1</message><message><author id=\"u-burst-txt\" name=\"tester\"/>🗑 防撤回记录\\ntester（u-burst-txt） 在「源测试群」（g-src-1）撤回了一条消息\\n00:43:54 发出 · 00:4"
+    },
+    {
+      "name": "single_source.no_stale_kv_settings_on_init",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "single_source.chat_command_add_target_replies",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'g-cmd-room', 'type': 0}, 'channel_id': 'g-cmd-room', 'content': '已添加转存去处：red:group:g-added-from-panel', 'created_at': 1798303437293, 'group_id': 'g-cmd-room', 'guild': {'id': 'g-cmd-room'}, 'id': 'out-26', 'message_seq': 1000029, 'message_type': 'group', 'params': {'channel_id': 'g-cmd-room', 'content': '已添加转存去处：red:group:g-added-from-panel', 'group_id': 'g-cmd-room', 'idempot"
+    },
+    {
+      "name": "single_source.target_persisted_to_config_toml",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "single_source.config_hot_reloaded_running",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "wx.private_delivered_to_bare_wxid_type1",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'wxid_friend_target', 'type': 1}, 'channel_id': 'wxid_friend_target', 'content': '🗑 防撤回记录\\ntester（u-cross） 在「源测试群」（g-cross-1）撤回了一条消息\\n00:43:57 发出 · 00:43:57 撤回\\n跨到微信私聊的撤回原文', 'created_at': 1798303439878, 'group_id': None, 'guild': None, 'id': 'out-1', 'message_seq': 1000001, 'message_type': 'private', 'params': {'channel_id': 'wxid_friend_target', 'content': '🗑 防撤回记录\\ntester（u-"
+    },
+    {
+      "name": "wx.no_qq_delivery_for_wechat_target",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "wx_to_qq.media_uploaded_for_target_login",
+      "ok": true,
+      "detail": "internal:red/3373167460/_tmp/up-14"
+    },
+    {
+      "name": "p0.wxid_target_rejected_on_qq_platform",
+      "ok": true,
+      "detail": "['private:3373167460', 'private:3373167460', 'private:3373167460', 'g-cmd-room', 'private:3373167460']"
+    },
+    {
+      "name": "wx.inbound_group_to_private_dm_end_to_end",
+      "ok": true,
+      "detail": "[{'channel': {'id': 'wxid_wx_owner', 'type': 1}, 'channel_id': 'wxid_wx_owner', 'content': '🗑 防撤回记录\\ntester（wxid_other） 在「测试群」（wxroom888@chatroom）撤回了一条消息\\n00:44:06 发出 · 00:44:07 撤回\\n微信来源群撤回原文W1', 'created_at': 1798303449180, 'group_id': None, 'guild': None, 'id': 'out-2', 'message_seq': 1000002, 'message_type': 'private', 'params': {'channel_id': 'wxid_wx_owner', 'content': '🗑 防撤回记录\\ntester（wxid_o"
+    },
+    {
+      "name": "perf.indexed_message_lookup_100k_rows",
+      "ok": true,
+      "detail": "old hit rate 0/30 (窗口外根本找不到), new hit 200/200"
+    },
+    {
+      "name": "perf.lookup_speedup_over_100x",
+      "ok": true,
+      "detail": "old median 11.939ms (仅SQL+200条扫描，不含IPC) vs new 0.0071ms -> 1673x"
+    }
+  ]
+}

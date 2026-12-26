@@ -2101,7 +2101,13 @@ pub async fn send_message(
     let target = resolve_target(app, worker, &grant, &params)?;
     check_broadcast_scope(app, &grant, &target)?;
     let grant = bind_grant_to_target(app, &grant, &target);
-    check_message_capability(app, &grant.login_id, &text)?;
+    let capability_text = if content.is_some() {
+        text.clone()
+    } else {
+        // Plain text is escaped by the adapter on the wire; check it as one text element here.
+        acumen_adapter::escape_plain_text(&text)
+    };
+    check_message_capability(app, &grant.login_id, &capability_text)?;
     let reply_to = params
         .get("reply_to")
         .and_then(Value::as_str)

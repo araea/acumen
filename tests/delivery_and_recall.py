@@ -93,14 +93,24 @@ def wait_until(fn, timeout=12.0, interval=0.15):
 class MediaHandler(BaseHTTPRequestHandler):
     # 1x1 有效 PNG 字节
     PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
+    FLAKY = {"remaining": 1}
+    LOCK = threading.Lock()
     def log_message(self, *a): pass
+    def _send_png(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(self.PNG)))
+        self.end_headers()
+        self.wfile.write(self.PNG)
     def do_GET(self):
-        if self.path.startswith("/pic.png"):
-            self.send_response(200)
-            self.send_header("Content-Type", "image/png")
-            self.send_header("Content-Length", str(len(self.PNG)))
-            self.end_headers()
-            self.wfile.write(self.PNG)
+        if self.path.startswith("/flaky.png"):
+            with self.LOCK:
+                if self.FLAKY["remaining"] > 0:
+                    self.FLAKY["remaining"] -= 1
+                    self.send_response(503); self.end_headers(); return
+            self._send_png()
+        elif self.path.startswith("/pic.png"):
+            self._send_png()
         else:
             self.send_response(404); self.end_headers()
 
@@ -417,6 +427,7 @@ retention_minutes = 120
         ok("cfg.include_media_sends_real_image_inline_in_private", bool(img_msg) and (img_msg[0].get("channel", {}).get("type") == 1), [m.get("content", "")[:120] for m in ob(qport, "private:3373167460")[-5:]])
         media_files = list((root / "data/plugins/anti_recall/media").glob("*"))
         ok("cfg.media_local_cache_file_written", len(media_files) >= 1, [str(p.name) for p in media_files])
+        ok("cfg.media_local_cache_png_magic_ext", any(p.suffix == ".png" for p in media_files), [p.name for p in media_files])
 
         set_cfg({"include_media": False})
         qevent("", user="u-media", mid="m-media-off", content=img_xml)
@@ -425,6 +436,52 @@ retention_minutes = 120
         plain_media = wait_until(lambda: [m for m in ob(qport, "private:3373167460") if "配图文字MediaCase" in m.get("content", "") and "<img" not in m.get("content", "")], 10)
         ok("cfg.include_media_false_sends_placeholder_only", bool(plain_media), [m.get("content", "")[:100] for m in ob(qport, "private:3373167460")[-3:]])
         set_cfg({"include_media": True})
+
+        # 3.8b 预取失败不缓存失败：第一次取图 503，撤回时重新取图成功（真实图片不降级）
+        before_flaky = len(ob(qport, "private:3373167460"))
+        qevent("", user="u-flaky", mid="m-flaky-1",
+               content=f'<img src="http://127.0.0.1:{mport}/flaky.png"/>预取失败重试配图')
+        time.sleep(1.2)
+        qevent("", user="u-flaky", etype="message-deleted", mid="m-flaky-1",
+               content=f'<img src="http://127.0.0.1:{mport}/flaky.png"/>预取失败重试配图')
+        flaky_img = wait_until(lambda: [m for m in ob(qport, "private:3373167460")[before_flaky:]
+                                        if "预取失败重试配图" in m.get("content", "") and "<img" in m.get("content", "")], 15)
+        ok("media.prefetch_failure_retried_at_delivery", bool(flaky_img) and "没取到" not in flaky_img[0].get("content", ""),
+           [m.get("content", "")[:120] for m in ob(qport, "private:3373167460")[before_flaky:]])
+
+        # 3.8c 超过适配器单条图片上限时：正文确定性失败后退成文字说明 + 逐条真实图片，绝不静默丢图
+        before_many = len(ob(qport, "private:3373167460"))
+        imgs = "".join(f'<img src="http://127.0.0.1:{mport}/pic.png?i={i}"/>' for i in range(5))
+        qevent("", user="u-overflow", mid="m-overflow-1", content=imgs + "五图超限原文")
+        time.sleep(1.2)
+        qevent("", user="u-overflow", etype="message-deleted", mid="m-overflow-1", content=imgs + "五图超限原文")
+        after_many = lambda: ob(qport, "private:3373167460")[before_many:]
+        overflow_txt = wait_until(lambda: [m for m in after_many() if "五图超限原文" in m.get("content", "") and "已改为文字与单独媒体" in m.get("content", "")], 20)
+        overflow_imgs = wait_until(lambda: (lambda imgs: imgs if len(imgs) >= 5 else None)([m for m in after_many() if "<img" in m.get("content", "")]), 20)
+        ok("media.overflow_fallback_keeps_text_and_real_images",
+           bool(overflow_txt) and len(overflow_imgs or []) >= 5,
+           (len(overflow_imgs or []), [m.get("content", "")[:100] for m in after_many()]))
+
+        # 3.8d 纯文本里的尖括号/标签样式文字按字面发送，不被当成 XML 元素拒绝或吞掉
+        before_angle = len(ob(qport, "private:3373167460"))
+        qevent("", user="u-angle", mid="m-angle-1", content="&lt;b&gt;角括号文本&lt;/b&gt; &lt;$特殊&gt;")
+        time.sleep(0.4)
+        qevent("", user="u-angle", etype="message-deleted", mid="m-angle-1", content="&lt;b&gt;角括号文本&lt;/b&gt; &lt;$特殊&gt;")
+        angle_msg = wait_until(lambda: [m for m in ob(qport, "private:3373167460")[before_angle:]
+                                        if "角括号文本" in m.get("content", "")], 12)
+        ok("media.plain_text_angle_brackets_escaped_and_delivered",
+           bool(angle_msg) and "&lt;b&gt;角括号文本&lt;/b&gt;" in angle_msg[0].get("content", ""),
+           [m.get("content", "")[:160] for m in ob(qport, "private:3373167460")[before_angle:]])
+
+        # 3.8e 纯表情消息保留真实 face 元素而不是只发 [表情]
+        before_face = len(ob(qport, "private:3373167460"))
+        qevent("", user="u-face", mid="m-face-1", content='<face id="14"/>表情保真原文')
+        time.sleep(0.4)
+        qevent("", user="u-face", etype="message-deleted", mid="m-face-1", content='<face id="14"/>表情保真原文')
+        face_msg = wait_until(lambda: [m for m in ob(qport, "private:3373167460")[before_face:]
+                                       if "表情保真原文" in m.get("content", "")], 12)
+        ok("media.face_element_preserved_without_image", bool(face_msg) and '<face id="14"/>' in face_msg[0].get("content", ""),
+           [m.get("content", "")[:160] for m in ob(qport, "private:3373167460")[before_face:]])
 
         # 3.9 forward_records=true 合并转发展开重发为合并转发卡片；false 转文字记录
         fwd_nodes = [
@@ -466,6 +523,22 @@ retention_minutes = 120
             time.sleep(0.08)
         burst_card = wait_until(lambda: [m for m in ob(qport, "private:3373167460")[before_burst:] if "<message forward" in m.get("content", "") and "一口气撤回了 3 条消息" in m.get("content", "") and "批量连撤原文第3号" in m.get("content", "")], 15)
         ok("feature.burst_3_recalls_coalesce_into_single_forward_card", bool(burst_card), [m.get("content", "")[:150] for m in ob(qport, "private:3373167460")[before_burst:]])
+
+        # 3.11b 复现线上回归：两条撤回被 2 秒窗口聚合成合并转发卡时，图片撤回仍内联真实图片而不是降级 [图片]
+        before_burst_img = len(ob(qport, "private:3373167460"))
+        qevent("", user="u-burst-img", mid="m-burst-img", content=f'<img src="http://127.0.0.1:{mport}/pic.png"/>连撤图片原文B1')
+        qevent("连撤纯文原文B2", user="u-burst-txt", mid="m-burst-txt")
+        time.sleep(1.0)
+        qevent("", user="u-burst-img", etype="message-deleted", mid="m-burst-img")
+        time.sleep(0.08)
+        qevent("", user="u-burst-txt", etype="message-deleted", mid="m-burst-txt")
+        burst_img_card = wait_until(lambda: [m for m in ob(qport, "private:3373167460")[before_burst_img:]
+                                             if "<message forward" in m.get("content", "")
+                                             and "一口气撤回了 2 条消息" in m.get("content", "")
+                                             and "连撤图片原文B1" in m.get("content", "")], 20)
+        ok("feature.burst_recall_card_keeps_real_image",
+           bool(burst_img_card) and "<img" in burst_img_card[0].get("content", "") and "[图片]" not in burst_img_card[0].get("content", ""),
+           [m.get("content", "")[:500] for m in ob(qport, "private:3373167460")[before_burst_img:]])
 
         # 3.12 配置单源：面板/指令添加目标写 config.toml 且 KV 无 settings 覆盖
         before_toml = (root / "config.toml").read_text()

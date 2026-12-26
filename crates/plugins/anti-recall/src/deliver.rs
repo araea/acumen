@@ -1,6 +1,5 @@
 use crate::media::{
-    ensure_local, media_kind, media_label, safe_display_name, seg_ext, seg_mime,
-    upload_url_for_local,
+    ensure_local, media_kind, media_label, safe_display_name, upload_url_for_local,
 };
 use crate::model::{CacheEntry, ForwardData, FwdNode, Kept, QuoteData, value_id};
 use crate::store::PendingItem;
@@ -152,30 +151,378 @@ pub fn plain_summary(segments: &[Value], fallback_text: &str, include_media: boo
     out
 }
 
-struct PreparedBody {
-    /// 纯文本预览（纯文本正文时直接发它，回执与对账最干净）
+#[derive(Clone, Debug)]
+struct MediaPart {
+    kind: String,
+    rel: String,
+    name: String,
+    mime: String,
+}
+
+#[derive(Clone, Copy)]
+struct RenderOpts {
+    include_media: bool,
+    /// When an attachment has to travel as its own message (or its inline upload failed),
+    /// keep a readable placeholder in the surrounding text/card.
+    placeholder_for_separate: bool,
+    forward_available: bool,
+    nested_forward: bool,
+}
+
+struct RenderedContent {
     plain: String,
-    /// 带内联图片的 XML（有内联图片时发 XML）
     xml: String,
-    has_inline_image: bool,
-    separate: Vec<(String, String, String, String)>, // (kind, rel, name, mime)
+    has_rich_xml: bool,
+    inline_media: Vec<MediaPart>,
+    separate: Vec<MediaPart>,
+    degraded: bool,
+}
+
+async fn render_segments(
+    ctx: &PluginContext,
+    target: &Target,
+    segments: &[Value],
+    fallback_text: &str,
+    opts: RenderOpts,
+) -> RenderedContent {
+    let mut plain = String::new();
+    let mut xml = String::new();
+    let mut has_rich_xml = false;
+    let mut inline_media = Vec::new();
+    let mut separate = Vec::new();
+    let mut degraded = false;
+
+    let push_text = |plain: &mut String, xml: &mut String, text: &str| {
+        plain.push_str(text);
+        xml.push_str(&xml_escape(text));
+    };
+
+    for seg in segments {
+        let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
+        match kind {
+            "text" => {
+                let t = seg
+                    .pointer("/data/text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                push_text(&mut plain, &mut xml, t);
+            }
+            "at" => {
+                let data = seg.get("data").cloned().unwrap_or(Value::Null);
+                let s = if data.get("type").and_then(Value::as_str) == Some("all") {
+                    "@全体成员 ".to_string()
+                } else {
+                    let label = data
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| data.get("id").and_then(Value::as_str))
+                        .unwrap_or("某人");
+                    format!("@{label} ")
+                };
+                push_text(&mut plain, &mut xml, &s);
+            }
+            "face" | "emoji" => {
+                let data = seg.get("data").cloned().unwrap_or(Value::Null);
+                let id = seg_field(&data, &["id", "name"]);
+                if !id.is_empty() {
+                    xml.push_str(&format!("<face id=\"{}\"/>", xml_attr(&id)));
+                    has_rich_xml = true;
+                } else {
+                    xml.push_str("[表情]");
+                }
+                plain.push_str("[表情]");
+            }
+            "mface" => {
+                let data = seg.get("data").cloned().unwrap_or(Value::Null);
+                let emoji = seg_field(&data, &["emoji_id", "emoji-id", "emojiId", "id"]);
+                let summary = seg_field(&data, &["summary", "face_name", "faceName"]);
+                let label = if summary.is_empty() {
+                    "[表情]".to_string()
+                } else {
+                    summary.clone()
+                };
+                if !emoji.is_empty() {
+                    let pkg = seg_field(
+                        &data,
+                        &[
+                            "emoji_package_id",
+                            "emoji-package-id",
+                            "emojiPackageId",
+                            "package_id",
+                        ],
+                    );
+                    let key = seg_field(&data, &["key"]);
+                    let mut attrs = format!("emoji_id=\"{}\"", xml_attr(&emoji));
+                    if !pkg.is_empty() {
+                        attrs.push_str(&format!(" emoji_package_id=\"{}\"", xml_attr(&pkg)));
+                    }
+                    if !key.is_empty() {
+                        attrs.push_str(&format!(" key=\"{}\"", xml_attr(&key)));
+                    }
+                    if !summary.is_empty() {
+                        attrs.push_str(&format!(" summary=\"{}\"", xml_attr(&summary)));
+                    }
+                    xml.push_str(&format!("<mface {attrs}/>"));
+                    has_rich_xml = true;
+                } else {
+                    xml.push_str(&xml_escape(&label));
+                }
+                plain.push_str(&label);
+            }
+            "reply" | "quote" => {}
+            "forward" | "node" => {
+                if opts.nested_forward {
+                    push_text(&mut plain, &mut xml, "[合并转发里的转发]");
+                } else if !opts.forward_available {
+                    push_text(&mut plain, &mut xml, "[合并转发（内容没取到）]");
+                }
+            }
+            "image" if opts.include_media => match ensure_local(ctx, seg, 20_000).await {
+                Some(local) => {
+                    let part = MediaPart {
+                        kind: "image".into(),
+                        name: safe_display_name(seg, "image", &local.rel),
+                        rel: local.rel.clone(),
+                        mime: local.mime.clone(),
+                    };
+                    if let Some(u) = upload_local_image(ctx, target, &local, seg).await {
+                        let data = seg.get("data").cloned().unwrap_or(Value::Null);
+                        let sub_type = seg_field(&data, &["sub_type", "subType"]);
+                        let summary = seg_field(&data, &["summary"]);
+                        let mut attrs = format!("src=\"{}\"", xml_attr(&u));
+                        if !seg_field(&data, &["name"]).is_empty() {
+                            attrs.push_str(&format!(" name=\"{}\"", xml_attr(&part.name)));
+                        }
+                        if !sub_type.is_empty() && sub_type != "0" {
+                            attrs.push_str(&format!(" sub-type=\"{}\"", xml_attr(&sub_type)));
+                        }
+                        if !summary.is_empty() {
+                            attrs.push_str(&format!(" summary=\"{}\"", xml_attr(&summary)));
+                        }
+                        xml.push_str(&format!("<img {attrs}/>"));
+                        plain.push_str("[图片]");
+                        has_rich_xml = true;
+                        inline_media.push(part);
+                    } else {
+                        // Local copy exists; send it as its own image message instead of losing it.
+                        separate.push(part);
+                        if opts.placeholder_for_separate {
+                            push_text(&mut plain, &mut xml, "[图片]");
+                        }
+                    }
+                }
+                None => {
+                    push_text(&mut plain, &mut xml, "[图片（没取到）]");
+                    degraded = true;
+                }
+            },
+            "record" | "audio" | "video" | "file" if opts.include_media => {
+                let mk = media_kind(kind).unwrap_or("file");
+                match ensure_local(ctx, seg, 20_000).await {
+                    Some(local) => {
+                        let part = MediaPart {
+                            kind: mk.to_string(),
+                            name: safe_display_name(seg, mk, &local.rel),
+                            rel: local.rel,
+                            mime: local.mime,
+                        };
+                        separate.push(part);
+                        if opts.placeholder_for_separate {
+                            let label = if mk == "file" {
+                                let name = seg
+                                    .pointer("/data/name")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("");
+                                if name.is_empty() {
+                                    "[文件]".to_string()
+                                } else {
+                                    format!("[文件：{name}]")
+                                }
+                            } else {
+                                format!("[{}]", media_label(mk))
+                            };
+                            push_text(&mut plain, &mut xml, &label);
+                        }
+                    }
+                    None => {
+                        let note = format!("[{}（没取到）]", media_label(mk));
+                        push_text(&mut plain, &mut xml, &note);
+                        degraded = true;
+                    }
+                }
+            }
+            "image" | "record" | "audio" | "video" | "file" => {
+                let mk = media_kind(kind).unwrap_or("file");
+                let note = if mk == "file" {
+                    let name = seg
+                        .pointer("/data/name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if name.is_empty() {
+                        "[文件]".to_string()
+                    } else {
+                        format!("[文件：{name}]")
+                    }
+                } else {
+                    format!("[{}]", media_label(mk))
+                };
+                push_text(&mut plain, &mut xml, &note);
+            }
+            "poke" => push_text(&mut plain, &mut xml, "[戳一戳]"),
+            "dice" => push_text(&mut plain, &mut xml, "[骰子]"),
+            "rps" => push_text(&mut plain, &mut xml, "[猜拳]"),
+            "json" | "lightapp" | "xml" | "ark" => {
+                push_text(&mut plain, &mut xml, "[卡片消息]");
+            }
+            other => {
+                let data = seg.get("data").cloned().unwrap_or(Value::Null);
+                let t = data.get("text").and_then(Value::as_str).unwrap_or("");
+                let note = if t.is_empty() {
+                    format!("[{other}]")
+                } else {
+                    t.to_string()
+                };
+                push_text(&mut plain, &mut xml, &note);
+            }
+        }
+    }
+    if plain.trim().is_empty() && !fallback_text.trim().is_empty() {
+        plain = fallback_text.to_string();
+        xml = xml_escape(fallback_text);
+        has_rich_xml = false;
+    }
+    RenderedContent {
+        plain,
+        xml,
+        has_rich_xml,
+        inline_media,
+        separate,
+        degraded,
+    }
+}
+
+struct PreparedBody {
+    plain: String,
+    xml: String,
+    use_xml: bool,
+    inline_media: Vec<MediaPart>,
+    separate: Vec<MediaPart>,
+    degraded: bool,
     forward_card_xml: Option<String>,
     forward_card_only_text: Option<String>,
+}
+
+async fn prepare_head_and_view(
+    ctx: &PluginContext,
+    item: &PendingItem,
+) -> (String, Option<ForwardData>) {
+    let entry = &item.entry;
+    let kept = &entry.kept;
+    let mut head = headline(kept, &item.operator, item.recalled_at);
+    if kept.reply_id().is_some() {
+        let q = tokio::time::timeout(Duration::from_secs(3), async {
+            if let Some(v) = entry.quote.get() {
+                return v.clone();
+            }
+            let v = fetch_quote_data(ctx, entry).await;
+            let _ = entry.quote.set(v.clone());
+            v
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(line) = quote_line(q.as_ref(), true) {
+            head.push('\n');
+            head.push_str(&line);
+        }
+    }
+    let view: Option<ForwardData> = if kept.forward_id().is_some() {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            if let Some(v) = entry.forward.get() {
+                return v.clone();
+            }
+            let v = fetch_forward_view(ctx, kept).await;
+            let _ = entry.forward.set(v.clone());
+            v
+        })
+        .await
+        .ok()
+        .flatten()
+    } else {
+        None
+    };
+    (head, view)
+}
+
+async fn prepare(ctx: &PluginContext, target: &Target, item: &PendingItem) -> PreparedBody {
+    let entry = &item.entry;
+    let kept = &entry.kept;
+    let (head, view) = prepare_head_and_view(ctx, item).await;
+    let has_fwd_view = view.as_ref().is_some_and(|v| !v.nodes.is_empty());
+
+    let rendered = render_segments(
+        ctx,
+        target,
+        &kept.segments,
+        &kept.text,
+        RenderOpts {
+            include_media: item.include_media,
+            placeholder_for_separate: false,
+            forward_available: has_fwd_view,
+            nested_forward: false,
+        },
+    )
+    .await;
+    let mut plain_body = head.clone();
+    if !rendered.plain.is_empty() {
+        plain_body.push('\n');
+        plain_body.push_str(&rendered.plain);
+    }
+    let mut xml_body = xml_escape(&head);
+    if !rendered.xml.is_empty() {
+        xml_body.push('\n');
+        xml_body.push_str(&rendered.xml);
+    }
+    if plain_body.trim().is_empty() {
+        plain_body = format!(
+            "{}\n（无文字内容）",
+            headline(kept, &item.operator, item.recalled_at)
+        );
+    }
+
+    let mut forward_card_xml = None;
+    let mut forward_card_only_text = None;
+    if let Some(v) = view.filter(|v| !v.nodes.is_empty()) {
+        if item.forward_records {
+            forward_card_xml = Some(build_forward_card(ctx, target, &v).await);
+            forward_card_only_text = Some(forward_text(&v));
+        } else {
+            let t = format!("\n{}", forward_text(&v));
+            plain_body.push_str(&t);
+            xml_body.push_str(&xml_escape(&t));
+        }
+    }
+
+    PreparedBody {
+        plain: plain_body.trim().to_string(),
+        xml: xml_body.trim().to_string(),
+        use_xml: rendered.has_rich_xml,
+        inline_media: rendered.inline_media,
+        separate: rendered.separate,
+        degraded: rendered.degraded,
+        forward_card_xml,
+        forward_card_only_text,
+    }
 }
 
 async fn upload_local_image(
     ctx: &PluginContext,
     target: &Target,
-    rel: &str,
-    seg: &Value,
+    local: &crate::media::LocalMedia,
+    _seg: &Value,
 ) -> Option<String> {
-    let url = seg
-        .pointer("/data/src")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let ext = seg_ext("image", url, seg);
-    let mime = seg_mime("image", &ext);
-    upload_url_for_local(ctx, target, rel, &mime).await
+    upload_url_for_local(ctx, target, &local.rel, &local.mime).await
 }
 
 async fn fetch_forward_view(ctx: &PluginContext, kept: &Kept) -> Option<ForwardData> {
@@ -347,91 +694,32 @@ pub async fn prefetch_entry(ctx: &PluginContext, entry: &CacheEntry) {
     }
 }
 
-fn flatten_node_text_and_imgs(node: &FwdNode, img_xml_by_idx: &[Option<String>]) -> String {
-    let mut xml = String::new();
-    let segs = if node.segments.is_empty() && !node.text.is_empty() {
-        vec![json!({"type": "text", "data": {"text": node.text}})]
-    } else {
-        node.segments.clone()
-    };
-    let mut img_i = 0usize;
-    for seg in &segs {
-        let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
-        match kind {
-            "text" => {
-                let t = seg
-                    .pointer("/data/text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                xml.push_str(&xml_escape(t));
-            }
-            "image" => {
-                if let Some(Some(tag)) = img_xml_by_idx.get(img_i) {
-                    xml.push_str(tag);
-                } else {
-                    xml.push_str("[图片]");
-                }
-                img_i += 1;
-            }
-            "at" => {
-                let data = seg.get("data").cloned().unwrap_or(Value::Null);
-                let label = data
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| data.get("id").and_then(Value::as_str))
-                    .unwrap_or("某人");
-                xml.push_str(&xml_escape(&format!("@{label} ")));
-            }
-            "face" | "emoji" | "mface" => xml.push_str("[表情]"),
-            "record" | "audio" => xml.push_str("[语音]"),
-            "video" => xml.push_str("[视频]"),
-            "file" => {
-                let name = seg
-                    .pointer("/data/name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                xml.push_str(&xml_escape(&if name.is_empty() {
-                    "[文件]".into()
-                } else {
-                    format!("[文件：{name}]")
-                }));
-            }
-            "reply" | "quote" => xml.push_str("（回复了一条消息）"),
-            "forward" | "node" => xml.push_str("[合并转发里的转发]"),
-            "json" | "lightapp" | "xml" | "ark" => xml.push_str("[卡片消息]"),
-            other => xml.push_str(&xml_escape(&format!("[{other}]"))),
-        }
-    }
-    if xml.trim().is_empty() {
-        xml.push_str(&xml_escape(if node.text.is_empty() {
-            "[空消息]"
-        } else {
-            &node.text
-        }));
-    }
-    xml
-}
-
 async fn build_forward_card(ctx: &PluginContext, target: &Target, view: &ForwardData) -> String {
     let mut out = String::from("<message forward=\"true\">");
     let total = view.nodes.len();
     let take = total.min(FORWARD_CARD_NODES);
     for node in view.nodes.iter().take(take) {
-        let mut img_xmls: Vec<Option<String>> = Vec::new();
-        for seg in &node.segments {
-            if seg.get("type").and_then(Value::as_str) == Some("image") {
-                let tag = match ensure_local(ctx, seg, 15_000).await {
-                    Some(rel) => upload_local_image(ctx, target, &rel, seg)
-                        .await
-                        .map(|u| format!("<img src=\"{}\"/>", xml_attr(&u))),
-                    None => None,
-                };
-                img_xmls.push(tag);
-            }
+        let rendered = render_segments(
+            ctx,
+            target,
+            &node.segments,
+            &node.text,
+            RenderOpts {
+                include_media: true,
+                placeholder_for_separate: true,
+                forward_available: true,
+                nested_forward: true,
+            },
+        )
+        .await;
+        let mut body = rendered.xml;
+        if body.trim().is_empty() {
+            body = xml_escape(if node.text.is_empty() {
+                "[空消息]"
+            } else {
+                &node.text
+            });
         }
-        // node.segments 为空但有 text 的情况前面已处理，图片计数对齐 node.segments
-        let body = flatten_node_text_and_imgs(node, &img_xmls);
         let author_name = if node.name.is_empty() {
             &node.user_id
         } else {
@@ -499,227 +787,6 @@ fn is_uncertain(error: &acumen_proto::ProtoError) -> bool {
         error.code.as_str(),
         "send_unknown" | "timeout" | "closed" | "cancelled" | "action_unknown" | "backpressure"
     )
-}
-
-async fn prepare(ctx: &PluginContext, target: &Target, item: &PendingItem) -> PreparedBody {
-    let entry = &item.entry;
-    let kept = &entry.kept;
-    let mut head = headline(kept, &item.operator, item.recalled_at);
-    if kept.reply_id().is_some() {
-        let q = tokio::time::timeout(Duration::from_secs(3), async {
-            if let Some(v) = entry.quote.get() {
-                return v.clone();
-            }
-            let v = fetch_quote_data(ctx, entry).await;
-            let _ = entry.quote.set(v.clone());
-            v
-        })
-        .await
-        .ok()
-        .flatten();
-        if let Some(line) = quote_line(q.as_ref(), true) {
-            head.push('\n');
-            head.push_str(&line);
-        }
-    }
-
-    let view: Option<ForwardData> = if kept.forward_id().is_some() {
-        tokio::time::timeout(Duration::from_secs(8), async {
-            if let Some(v) = entry.forward.get() {
-                return v.clone();
-            }
-            let v = fetch_forward_view(ctx, kept).await;
-            let _ = entry.forward.set(v.clone());
-            v
-        })
-        .await
-        .ok()
-        .flatten()
-    } else {
-        None
-    };
-    let has_fwd_view = view.as_ref().is_some_and(|v| !v.nodes.is_empty());
-
-    let mut plain_body = format!("{head}\n");
-    let mut xml_body = format!("{}\n", xml_escape(&head));
-    let mut has_inline_image = false;
-    let mut separate: Vec<(String, String, String, String)> = Vec::new();
-
-    for seg in &kept.segments {
-        let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
-        match kind {
-            "text" => {
-                let t = seg
-                    .pointer("/data/text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                plain_body.push_str(t);
-                xml_body.push_str(&xml_escape(t));
-            }
-            "at" => {
-                let data = seg.get("data").cloned().unwrap_or(Value::Null);
-                let s = if data.get("type").and_then(Value::as_str) == Some("all") {
-                    "@全体成员 ".to_string()
-                } else {
-                    let label = data
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .or_else(|| data.get("id").and_then(Value::as_str))
-                        .unwrap_or("某人");
-                    format!("@{label} ")
-                };
-                plain_body.push_str(&s);
-                xml_body.push_str(&xml_escape(&s));
-            }
-            "face" | "emoji" => {
-                let data = seg.get("data").cloned().unwrap_or(Value::Null);
-                let id = seg_field(&data, &["id", "name"]);
-                if !id.is_empty() {
-                    xml_body.push_str(&format!("<face id=\"{}\"/>", xml_attr(&id)));
-                } else {
-                    xml_body.push_str("[表情]");
-                }
-                plain_body.push_str("[表情]");
-            }
-            "mface" => {
-                let data = seg.get("data").cloned().unwrap_or(Value::Null);
-                let emoji = seg_field(&data, &["emoji_id", "emoji-id", "emojiId", "id"]);
-                let summary = seg_field(&data, &["summary", "face_name", "faceName"]);
-                let label = if summary.is_empty() {
-                    "[表情]".to_string()
-                } else {
-                    summary.clone()
-                };
-                if !emoji.is_empty() {
-                    let pkg = seg_field(
-                        &data,
-                        &[
-                            "emoji_package_id",
-                            "emoji-package-id",
-                            "emojiPackageId",
-                            "package_id",
-                        ],
-                    );
-                    let key = seg_field(&data, &["key"]);
-                    let mut attrs = format!("emoji_id=\"{}\"", xml_attr(&emoji));
-                    if !pkg.is_empty() {
-                        attrs.push_str(&format!(" emoji_package_id=\"{}\"", xml_attr(&pkg)));
-                    }
-                    if !key.is_empty() {
-                        attrs.push_str(&format!(" key=\"{}\"", xml_attr(&key)));
-                    }
-                    if !summary.is_empty() {
-                        attrs.push_str(&format!(" summary=\"{}\"", xml_attr(&summary)));
-                    }
-                    xml_body.push_str(&format!("<mface {attrs}/>"));
-                } else {
-                    xml_body.push_str(&xml_escape(&label));
-                }
-                plain_body.push_str(&label);
-            }
-            "reply" | "quote" => {}
-            "forward" => {
-                if !has_fwd_view {
-                    plain_body.push_str("[合并转发（内容没取到）]");
-                    xml_body.push_str("[合并转发（内容没取到）]");
-                }
-            }
-            "image" if item.include_media => match ensure_local(ctx, seg, 20_000).await {
-                Some(rel) => {
-                    if let Some(u) = upload_local_image(ctx, target, &rel, seg).await {
-                        xml_body.push_str(&format!("<img src=\"{}\"/>", xml_attr(&u)));
-                        plain_body.push_str("[图片]");
-                        has_inline_image = true;
-                    } else {
-                        let ext = seg_ext("image", "", seg);
-                        separate.push((
-                            "image".into(),
-                            rel,
-                            format!("image.{ext}"),
-                            seg_mime("image", &ext),
-                        ));
-                    }
-                }
-                None => {
-                    plain_body.push_str("\n[图片（没取到）]");
-                    xml_body.push_str("\n[图片（没取到）]");
-                }
-            },
-            "record" | "audio" | "video" | "file" if item.include_media => {
-                let mk = media_kind(kind).unwrap_or("file");
-                match ensure_local(ctx, seg, 20_000).await {
-                    Some(rel) => {
-                        let name = safe_display_name(seg, mk, &rel);
-                        let ext = seg_ext(mk, "", seg);
-                        let mime = seg_mime(mk, &ext);
-                        separate.push((mk.to_string(), rel, name, mime));
-                    }
-                    None => {
-                        let note = format!("\n[{}（没取到）]", media_label(mk));
-                        plain_body.push_str(&note);
-                        xml_body.push_str(&xml_escape(&note));
-                    }
-                }
-            }
-            "image" | "record" | "audio" | "video" | "file" => {
-                let mk = media_kind(kind).unwrap_or("file");
-                let note = format!("[{}]", media_label(mk));
-                plain_body.push_str(&note);
-                xml_body.push_str(&xml_escape(&note));
-            }
-            "poke" => {
-                plain_body.push_str("[戳一戳]");
-                xml_body.push_str("[戳一戳]");
-            }
-            "dice" => {
-                plain_body.push_str("[骰子]");
-                xml_body.push_str("[骰子]");
-            }
-            "rps" => {
-                plain_body.push_str("[猜拳]");
-                xml_body.push_str("[猜拳]");
-            }
-            "json" | "lightapp" | "xml" | "ark" => {
-                plain_body.push_str("[卡片消息]");
-                xml_body.push_str("[卡片消息]");
-            }
-            other => {
-                let s = format!("[{other}]");
-                plain_body.push_str(&s);
-                xml_body.push_str(&xml_escape(&s));
-            }
-        }
-    }
-
-    if plain_body.trim().is_empty() {
-        plain_body = format!(
-            "{}\n（无文字内容）",
-            headline(kept, &item.operator, item.recalled_at)
-        );
-    }
-
-    let mut forward_card_xml = None;
-    let mut forward_card_only_text = None;
-    if let Some(v) = view.filter(|v| !v.nodes.is_empty()) {
-        if item.forward_records {
-            forward_card_xml = Some(build_forward_card(ctx, target, &v).await);
-            forward_card_only_text = Some(forward_text(&v));
-        } else {
-            let t = format!("\n{}", forward_text(&v));
-            plain_body.push_str(&t);
-            xml_body.push_str(&xml_escape(&t));
-        }
-    }
-
-    PreparedBody {
-        plain: plain_body.trim().to_string(),
-        xml: xml_body.trim().to_string(),
-        has_inline_image,
-        separate,
-        forward_card_xml,
-        forward_card_only_text,
-    }
 }
 
 fn target_message_params(target: &Target, content: &str, op_id: &str) -> Value {
@@ -827,11 +894,11 @@ pub async fn deliver_batch(ctx: &PluginContext, target: &Target, batch: &[Pendin
                 t.forwarded += count;
                 t.batches += 1;
                 t.last_at = crate::now_secs();
-                t.last_headline = last_line;
+                t.last_headline = last_line.clone();
                 if degraded {
                     t.last_error = format!(
-                        "{} 部分媒体已降级（{} 个去处之一，耗时 {}ms）",
-                        crate::now_secs(),
+                        "{} 部分媒体已降级（{}，耗时 {}ms）",
+                        last_line,
                         first_place,
                         started.elapsed().as_millis()
                     );
@@ -911,10 +978,10 @@ async fn deliver_one(
     );
     let base_op = format!("ar:{}", fnv_hex(&seed));
     let prepared = prepare(ctx, target, item).await;
-    let mut degraded = false;
+    let mut degraded = prepared.degraded;
 
-    // 1) 正文（有内联图走 XML，纯文本走纯文本）
-    let body_res = if prepared.has_inline_image {
+    // 1) 正文（有图片/face/mface 等富元素走 XML，纯文本走纯文本）
+    let body_res = if prepared.use_xml {
         send_xml(ctx, target, &prepared.xml, &format!("{base_op}:body")).await
     } else {
         ctx.send_to_explicit(target, &prepared.plain, None, &format!("{base_op}:body"))
@@ -925,8 +992,12 @@ async fn deliver_one(
             // 结果不明（含 RPC 超时/管道断流）：宿主发送任务仍可能完成，绝不盲目补发整条。
             return Err(format!("正文发送结果不明（不重发避免重复）：{}", e.message));
         }
-        // 富媒体正文被拒：退一步发纯文本兜底（含合并转发文字记录）
-        let fallback = format!("{}\n（富媒体原样转存未成功，已改发文字）", prepared.plain);
+        // 富媒体正文被拒（例如元素/图片超出适配器单条上限）：退成文字说明 + 逐条发送真实媒体，
+        // 而不是只留一排 [图片] 占位。结果明确失败，未发出任何正文，可安全分条补发。
+        let fallback = format!(
+            "{}\n（富媒体原样转存未成功，已改为文字与单独媒体）",
+            prepared.plain
+        );
         ctx.send_to_explicit(
             target,
             &fallback.chars().take(3800).collect::<String>(),
@@ -940,6 +1011,27 @@ async fn deliver_one(
                 e.message, e2.message
             )
         })?;
+        let mut all_media = prepared.inline_media.clone();
+        all_media.extend(prepared.separate.clone());
+        for (idx, m) in all_media.iter().enumerate() {
+            if let Err(e) = send_file_item(
+                ctx,
+                target,
+                &m.kind,
+                &m.rel,
+                &m.name,
+                &m.mime,
+                &format!("{base_op}:fm{idx}"),
+            )
+            .await
+            {
+                ctx.log(
+                    "warn",
+                    &format!("fallback media {} send failed: {}", m.kind, e.message),
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(180)).await;
+        }
         return Ok(true);
     }
 
@@ -976,26 +1068,26 @@ async fn deliver_one(
         }
     }
 
-    // 3) 语音、视频、文件单独发
-    for (idx, (kind, rel, name, mime)) in prepared.separate.iter().enumerate() {
+    // 3) 语音、视频、文件，以及上传失败的单图单独发
+    for (idx, m) in prepared.separate.iter().enumerate() {
         if let Err(e) = send_file_item(
             ctx,
             target,
-            kind,
-            rel,
-            name,
-            mime,
+            &m.kind,
+            &m.rel,
+            &m.name,
+            &m.mime,
             &format!("{base_op}:m{idx}"),
         )
         .await
         {
             ctx.log(
                 "warn",
-                &format!("separate media {} send failed: {}", kind, e.message),
+                &format!("separate media {} send failed: {}", m.kind, e.message),
             );
             degraded = true;
         }
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        tokio::time::sleep(Duration::from_millis(180)).await;
     }
     Ok(degraded)
 }
@@ -1010,31 +1102,49 @@ async fn deliver_many(
         "<message><author id=\"0\" name=\"防撤回\"/>{}</message>",
         xml_escape(&format!("一口气撤回了 {} 条消息", batch.len()))
     ));
-    let mut plain_lines = Vec::new();
-    for item in batch {
+    let mut separate: Vec<(usize, MediaPart)> = Vec::new();
+    let mut degraded = false;
+    for (item_idx, item) in batch.iter().enumerate() {
         let kept = &item.entry.kept;
-        let mut node_plain = headline(kept, &item.operator, item.recalled_at);
-        let sum = plain_summary(&kept.segments, &kept.text, true);
-        if !sum.trim().is_empty() {
+        let (head, view) = prepare_head_and_view(ctx, item).await;
+        let has_fwd_view = view.as_ref().is_some_and(|v| !v.nodes.is_empty());
+        let rendered = render_segments(
+            ctx,
+            target,
+            &kept.segments,
+            &kept.text,
+            RenderOpts {
+                include_media: item.include_media,
+                placeholder_for_separate: true,
+                forward_available: has_fwd_view,
+                nested_forward: false,
+            },
+        )
+        .await;
+        degraded |= rendered.degraded;
+        let mut node_plain = head.clone();
+        let mut node_xml = xml_escape(&head);
+        if !rendered.plain.is_empty() {
             node_plain.push('\n');
-            node_plain.push_str(&sum);
+            node_plain.push_str(&rendered.plain);
         }
-        if let Some(q) = entry_quote_get(&item.entry) {
-            if let Some(line) = quote_line(Some(&q), true) {
-                node_plain.push('\n');
-                node_plain.push_str(&line);
-            }
+        if !rendered.xml.is_empty() {
+            node_xml.push('\n');
+            node_xml.push_str(&rendered.xml);
         }
         // 批内合并不嵌套合并转发：直接附文字版聊天记录
-        if let Some(v) = item
-            .entry
-            .forward
-            .get()
-            .and_then(|v| v.as_ref())
-            .filter(|v| !v.nodes.is_empty())
-        {
+        if let Some(v) = view.as_ref().filter(|v| !v.nodes.is_empty()) {
+            let transcript = forward_text(v);
             node_plain.push('\n');
-            node_plain.push_str(&forward_text(v));
+            node_plain.push_str(&transcript);
+            node_xml.push('\n');
+            node_xml.push_str(&xml_escape(&transcript));
+        }
+        if node_xml.trim().is_empty() {
+            node_xml = xml_escape("[空消息]");
+        }
+        for m in rendered.separate {
+            separate.push((item_idx, m));
         }
         let author_name = if kept.name.is_empty() {
             &kept.user_id
@@ -1049,9 +1159,8 @@ async fn deliver_many(
                 &kept.user_id
             }),
             xml_attr(author_name),
-            xml_escape(&node_plain)
+            node_xml
         ));
-        plain_lines.push(node_plain);
     }
     xml.push_str("</message>");
     let op = format!(
@@ -1059,50 +1168,54 @@ async fn deliver_many(
         fnv_hex(&format!("{}|{}", target.key(), crate::now_ms_nanos()))
     );
     match send_xml(ctx, target, &xml, &format!("{op}:card")).await {
-        Ok(_) => Ok(false),
+        Ok(_) => {
+            for (idx, (_, m)) in separate.iter().enumerate() {
+                if let Err(e) = send_file_item(
+                    ctx,
+                    target,
+                    &m.kind,
+                    &m.rel,
+                    &m.name,
+                    &m.mime,
+                    &format!("{op}:m{idx}"),
+                )
+                .await
+                {
+                    ctx.log(
+                        "warn",
+                        &format!("batch separate media {} send failed: {}", m.kind, e.message),
+                    );
+                    degraded = true;
+                }
+                tokio::time::sleep(Duration::from_millis(180)).await;
+            }
+            Ok(degraded)
+        }
         Err(e) if is_uncertain(&e) => Err(format!("批量合并转发结果不明（不补发）：{}", e.message)),
-        Err(_) => {
-            let joined = plain_lines.join("\n\n");
-            let chunks = chunk_text(&joined, 3400);
-            for (i, ch) in chunks.iter().enumerate() {
-                ctx.send_to_explicit(target, ch, None, &format!("{op}:t{i}"))
-                    .await
-                    .map_err(|e2| format!("批量合并转发与文字分片都失败：{}", e2.message))?;
-                tokio::time::sleep(Duration::from_millis(300)).await;
+        Err(e) => {
+            ctx.log(
+                "warn",
+                &format!(
+                    "batch forward card failed ({}), retrying per-item rich delivery",
+                    e.message
+                ),
+            );
+            let mut any_ok = false;
+            let mut last_err = String::new();
+            for item in batch {
+                match deliver_one(ctx, target, item, "").await {
+                    Ok(_) => any_ok = true,
+                    Err(err) => last_err = err,
+                }
             }
-            Ok(true)
+            if any_ok {
+                Ok(true)
+            } else {
+                Err(format!(
+                    "批量合并转发失败({})；逐条转存也失败({})",
+                    e.message, last_err
+                ))
+            }
         }
     }
-}
-
-fn entry_quote_get(entry: &CacheEntry) -> Option<QuoteData> {
-    entry.quote.get().cloned().flatten()
-}
-
-fn chunk_text(text: &str, max_chars: usize) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    for para in text.split("\n\n") {
-        if cur.chars().count() + para.chars().count() + 2 > max_chars && !cur.is_empty() {
-            out.push(std::mem::take(&mut cur));
-        }
-        if para.chars().count() > max_chars {
-            let chars: Vec<char> = para.chars().collect();
-            for c in chars.chunks(max_chars) {
-                out.push(c.iter().collect());
-            }
-        } else {
-            if !cur.is_empty() {
-                cur.push_str("\n\n");
-            }
-            cur.push_str(para);
-        }
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    if out.is_empty() {
-        out.push(text.chars().take(max_chars).collect());
-    }
-    out
 }

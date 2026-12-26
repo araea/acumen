@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "anti_recall",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "display_name": "防撤回",
   "summary": "有人撤回消息时，把原文、图片与合并转发内容转存到你指定的私聊或群",
   "tagline": "撤回原文与媒体转存",
@@ -229,6 +229,6 @@
   "entry": "bin/acumen-anti-recall",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "防撤回全量重构：显式 Target 与平台线网 ID 对齐，原文/媒体/合并转发/引用预取缓存与本地媒体落盘，保留期与全部开关真实生效，多目标独立聚批、2 秒防清屏合并转发，配置单源热生效；跨平台转存时按目标账号上传媒体，修复微信句柄发往 QQ 导致 404 丢图。",
+  "release_notes": "防撤回媒体保真重构：批量连撤合并转发卡按节点内联真实图片与表情（不再降级为 [图片] 文本），单条富媒体因适配器元素/图片上限被拒时自动退成文字说明并逐条发送真实媒体；媒体缓存按字节嗅探真实扩展名/MIME（GIF/PNG/WebP 不再误标 JPEG），预取失败不缓存，撤回时自动重试；纯文本尖括号按字面安全转义，纯表情消息保留 face/mface 元素。",
   "version_epoch": 1
 }

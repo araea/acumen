@@ -113,54 +113,193 @@ pub fn media_key(seg: &Value, kind: &str) -> String {
     format!("{kind}:{}", seg_url(seg))
 }
 
-/// 确保某媒体已取到插件本地目录（返回相对插件 data_dir 的路径）。
-pub async fn ensure_local(ctx: &PluginContext, seg: &Value, timeout_ms: u64) -> Option<String> {
+#[derive(Clone, Debug)]
+pub struct LocalMedia {
+    pub rel: String,
+    pub ext: String,
+    pub mime: String,
+}
+
+fn magic_ext(kind: &str, head: &[u8]) -> Option<&'static str> {
+    if head.len() >= 12 && &head[0..4] == b"RIFF" {
+        if &head[8..12] == b"WEBP" && kind == "image" {
+            return Some("webp");
+        }
+        if &head[8..12] == b"WAVE" && kind == "record" {
+            return Some("wav");
+        }
+    }
+    if head.len() >= 8 && &head[4..8] == b"ftyp" && kind == "video" {
+        return Some("mp4");
+    }
+    if head.len() >= 3 && head[0] == 0xff && head[1] == 0xd8 && head[2] == 0xff && kind == "image" {
+        return Some("jpg");
+    }
+    if head.len() >= 8 && &head[0..8] == b"\x89PNG\r\n\x1a\n" && kind == "image" {
+        return Some("png");
+    }
+    if head.len() >= 6 && (&head[0..6] == b"GIF87a" || &head[0..6] == b"GIF89a") && kind == "image"
+    {
+        return Some("gif");
+    }
+    if head.len() >= 2 && &head[0..2] == b"BM" && kind == "image" {
+        return Some("bmp");
+    }
+    if kind == "record" {
+        if head.len() >= 6 && &head[0..6] == b"#!AMR\n" {
+            return Some("amr");
+        }
+        if head.len() >= 6 && &head[0..6] == b"#!SILK" {
+            return Some("silk");
+        }
+        if head.len() >= 3
+            && (&head[0..3] == b"ID3" || (head[0] == 0xff && (head[1] & 0xe0) == 0xe0))
+        {
+            return Some("mp3");
+        }
+    }
+    if kind == "file" && head.len() >= 4 && &head[0..4] == b"%PDF" {
+        return Some("pdf");
+    }
+    None
+}
+
+fn read_head(path: &std::path::Path, max: usize) -> Vec<u8> {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return Vec::new();
+    };
+    let mut buf = vec![0u8; max];
+    let n = f.read(&mut buf).unwrap_or(0);
+    buf.truncate(n);
+    buf
+}
+
+fn candidate_exts(kind: &str, preferred: &str) -> Vec<String> {
+    let mut v = vec![preferred.to_string()];
+    let base: &[&str] = match kind {
+        "image" => &["jpg", "jpeg", "png", "gif", "webp", "bmp"],
+        "record" => &["amr", "silk", "mp3", "wav", "ogg", "m4a"],
+        "video" => &["mp4", "mov", "webm", "mkv"],
+        _ => &["bin", "dat", "pdf", "zip", "apk"],
+    };
+    for e in base {
+        if !v.iter().any(|x| x == e) {
+            v.push((*e).to_string());
+        }
+    }
+    v
+}
+
+fn normalize_local(
+    data_dir: &std::path::Path,
+    hash: &str,
+    kind: &str,
+    current_ext: &str,
+    fallback_mime: Option<&str>,
+) -> Option<LocalMedia> {
+    let cur = data_dir.join(format!("media/{hash}.{current_ext}"));
+    let meta = std::fs::metadata(&cur).ok()?;
+    if !meta.is_file() || meta.len() == 0 {
+        return None;
+    }
+    let head = read_head(&cur, 64);
+    let ext = magic_ext(kind, &head).unwrap_or(current_ext).to_string();
+    let mut rel = format!("media/{hash}.{current_ext}");
+    if ext != current_ext {
+        let want = format!("media/{hash}.{ext}");
+        let want_path = data_dir.join(&want);
+        if std::fs::rename(&cur, &want_path).is_ok()
+            || std::fs::metadata(&want_path)
+                .map(|m| m.len() > 0)
+                .unwrap_or(false)
+        {
+            rel = want;
+        } else {
+            rel = format!("media/{hash}.{current_ext}");
+        }
+    }
+    let final_ext = rel
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_string())
+        .unwrap_or_else(|| current_ext.to_string());
+    let mut mime = seg_mime(kind, &final_ext);
+    if mime == "application/octet-stream" {
+        if let Some(m) = fallback_mime.filter(|m| !m.trim().is_empty()) {
+            mime = m.to_string();
+        }
+    }
+    Some(LocalMedia {
+        rel,
+        ext: final_ext,
+        mime,
+    })
+}
+
+fn find_existing_local(
+    data_dir: &std::path::Path,
+    hash: &str,
+    kind: &str,
+    preferred: &str,
+) -> Option<LocalMedia> {
+    for ext in candidate_exts(kind, preferred) {
+        if data_dir.join(format!("media/{hash}.{ext}")).is_file() {
+            if let Some(found) = normalize_local(data_dir, hash, kind, &ext, None) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// 确保某媒体已取到插件本地目录。失败不缓存；媒体字节决定最终扩展名与 MIME。
+pub async fn ensure_local(ctx: &PluginContext, seg: &Value, timeout_ms: u64) -> Option<LocalMedia> {
     let kind = media_kind(seg.get("type").and_then(Value::as_str).unwrap_or(""))?;
     let url = seg_url(seg);
     if url.is_empty() {
         return None;
     }
     let key = media_key(seg, kind);
-    let ext = seg_ext(kind, &url, seg);
-    let rel = format!("media/{}.{}", fnv_hex(&key), ext);
+    let hash = fnv_hex(&key);
+    let preferred = seg_ext(kind, &url, seg);
     let max_bytes = if kind == "image" || kind == "record" {
         IMAGE_VOICE_LIMIT
     } else {
         VIDEO_FILE_LIMIT
     };
-
-    let full = ctx.data_dir().join(&rel);
-    if full.is_file()
-        && std::fs::metadata(&full)
-            .map(|m| m.len() > 0)
-            .unwrap_or(false)
-    {
-        return Some(rel);
+    let data_dir = ctx.data_dir();
+    if let Some(found) = find_existing_local(&data_dir, &hash, kind, &preferred) {
+        return Some(found);
     }
 
-    let slot = crate::store::media_slot(&key);
-    let fut = slot.get_or_init(|| async {
-        match ctx
+    let lock = crate::store::media_lock(&key);
+    let fut = async {
+        let _guard = lock.lock().await;
+        if let Some(found) = find_existing_local(&data_dir, &hash, kind, &preferred) {
+            return Some(found);
+        }
+        let rel = format!("media/{hash}.{preferred}");
+        let fetched = ctx
             .call_timeout(
                 "fetch_media",
-                json!({
-                    "url": url, "path": rel, "max_bytes": max_bytes,
-                }),
+                json!({"url": url, "path": rel, "max_bytes": max_bytes}),
                 timeout_ms,
             )
             .await
-        {
-            Ok(v) if v.get("ok").and_then(Value::as_bool) == Some(true) => Some(rel.clone()),
-            _ => None,
+            .ok()?;
+        if fetched.get("ok").and_then(Value::as_bool) != Some(true) {
+            return None;
         }
-    });
+        let mime_hint = fetched.get("mime").and_then(Value::as_str);
+        normalize_local(&data_dir, &hash, kind, &preferred, mime_hint)
+    };
     match tokio::time::timeout(std::time::Duration::from_millis(timeout_ms + 1500), fut).await {
-        Ok(v) => v.clone(),
+        Ok(v) => v,
         Err(_) => None,
     }
 }
 
-pub fn safe_display_name(seg: &Value, _kind: &str, rel: &str) -> String {
+pub fn safe_display_name(seg: &Value, kind: &str, rel: &str) -> String {
     let raw = seg
         .pointer("/data/name")
         .and_then(Value::as_str)
@@ -168,6 +307,10 @@ pub fn safe_display_name(seg: &Value, _kind: &str, rel: &str) -> String {
         .trim();
     if !raw.is_empty() && !raw.contains('/') && !raw.contains('\\') {
         return raw.chars().take(80).collect();
+    }
+    if kind == "image" {
+        let ext = rel.rsplit_once('.').map(|(_, e)| e).unwrap_or("jpg");
+        return format!("image.{ext}");
     }
     rel.rsplit('/').next().unwrap_or("media.bin").to_string()
 }
@@ -232,9 +375,7 @@ pub async fn upload_url_for_local(
     if !target.login_id.is_empty() {
         params["login_id"] = json!(target.login_id);
     }
-    let res = ctx
-        .call_timeout("upload_media", params, 30_000)
-        .await;
+    let res = ctx.call_timeout("upload_media", params, 30_000).await;
     if let Ok(v) = res {
         if let Some(url) = v
             .get("url")

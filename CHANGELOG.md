@@ -1,3 +1,13 @@
+## 6.2.0
+
+**防撤回批量连撤真实图片保真、超限不丢图、媒体真 MIME/失败重试与纯文本安全（宿主/控制台 6.2.0；SDK 6.0.0；anti_recall 1.3.0，其余 27 包复用已验证签名包）。**
+
+- **根因定位**：2 秒聚批路径 `deliver_many` 只拼 `plain_summary`，把图片/表情等一律写成 `[图片]`；单条路径仅内联图上传成功才走 XML，纯 `face`/`mface` 仍发文字；富媒体超出适配器元素/图片上限会整条降级文字；媒体下载失败被 `OnceCell` 永久缓存；内部无扩展名资源一律按 `.jpg`/`image/jpeg` 处理导致 GIF/PNG/WebP 错标；普通纯文本发送含 `<...>` 会被当成 XML 元素拒绝或吞掉。
+- **anti_recall 1.3.0**：批量连撤合并转发卡按节点渲染真实内容——图片先按目标账号上传并在 `<message>` 节点内联 `<img src="internal:…">`，表情保留 `face`/`mface`，失败图片/语音/视频/文件在卡片后单独补发；单条富媒体因元素或图片上限被拒时改为文字说明 + 逐条真实媒体发送；媒体缓存按字节嗅探扩展名/MIME（PNG/GIF/WebP），预取失败不再缓存并在撤回时重试；单个媒体下载/上传失败只标记该媒体降级，不再静默丢失。
+- **宿主/适配器修复**：`send_plain` 线上内容按 Satori 元素串转义 `& < >`，能力预检按纯文本处理，尖括号/标签样式文字可原样送达；保持合并转发折叠为单 `message` 元素与现有能力门禁。
+- **验收**：`cargo test -p acumen-adapter -p acumen-anti-recall -p acumen-host`（adapter 13 passed、host 21 passed/6 ignored）；`tests/delivery_and_recall.py` **48/48**（新增批量连撤图片保真、5 图超限逐条保真、预取失败重试、PNG 字节嗅探、尖括号纯文本、纯表情保真 6 项；10 万行索引查询 1673×）。证据 `docs/delivery-recall-results-6.2.0.json`、`docs/release-6.2.0.json`。
+- **发布与生产**：宿主/控制台 6.2.0（宿主 27,003,368 B sha256 `ac1f96ba…`，console 34 资源 + bundle `9c58c89a…`，anti_recall 1.3.0 2,255,300 B `14907ad0…`），TUF v46→v47（392 targets，43 文件上传、806 基线跳过，`metadata/timestamp.json` sha256 `c2de9a8c…`）；阿里云 HTTPS 字节与 immutable/no-cache 头核验通过；本机生产 `~/dev/acumen3` 原子升级 PID 24533（anti_recall worker pid 24592，双 Satori online+events_live+connected，`worker_errors=[]`，doctor/config validate ok，回执 unresolved 0/failed 0，`update check` 收敛 v47）；GitHub Release `v6.2.0`。详见 `docs/RELEASE.md`、`docs/release-6.2.0.json`、`docs/production-6.2.0.json`。
+
 ## 6.1.0
 
 **设置工作室、GLES 2.0 去旧版兼容、未开启插件门禁与功能页筛选零闪烁（宿主/控制台 6.1.0；SDK 6.0.0；gles 2.1.0，其余 27 包复用已验证签名包）。**

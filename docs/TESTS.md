@@ -1,4 +1,10 @@
-# 测试与验收（6.1.0）
+# 测试与验收（6.2.0）
+
+## 6.2.0（防撤回批量连撤真实图片、超限不丢图、媒体真 MIME/失败重试）
+
+- Rust：`cargo test --locked --offline -p acumen-adapter -p acumen-anti-recall -p acumen-host` → adapter **13 passed**（新增 `escape_plain_text_keeps_literal_markup_as_text`）、host **21 passed / 0 failed / 6 ignored**、anti_recall 0 failed。
+- `tests/delivery_and_recall.py` **48/48**：新增 `feature.burst_recall_card_keeps_real_image`（复现两条撤回聚批合并转发卡内联真实 `<img>` 而非 `[图片]`）、`media.overflow_fallback_keeps_text_and_real_images`（5 图超适配器 4 图上限时文字说明 + 5 张真实图逐条送达）、`media.prefetch_failure_retried_at_delivery`（预取 503 失败不缓存，撤回时重试成功）、`cfg.media_local_cache_png_magic_ext`（PNG 字节嗅探 `.png` 而非误标 `.jpg`）、`media.plain_text_angle_brackets_escaped_and_delivered`（纯文本 `<b>`/`<$特殊>` 按字面安全转义送达）、`media.face_element_preserved_without_image`（纯 `<face id="14"/>` 不再降级 `[表情]`）；10 万行索引查询 1673×。
+- 证据/产物：`docs/delivery-recall-results-6.2.0.json`、`docs/release-6.2.0.json`、`docs/production-6.2.0.json`。
 
 ## 6.1.0（设置工作室、GLES 2.1、门禁与筛选零闪烁）
 

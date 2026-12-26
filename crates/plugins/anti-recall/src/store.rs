@@ -178,15 +178,16 @@ pub fn tally() -> std::sync::MutexGuard<'static, Tally> {
     lock_unpoison(TALLY.get_or_init(|| Mutex::new(Tally::default())))
 }
 
-static MEDIA_SLOTS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::OnceCell<Option<String>>>>>> =
-    OnceLock::new();
-pub fn media_slot(key: &str) -> Arc<tokio::sync::OnceCell<Option<String>>> {
-    let mut all = lock_unpoison(MEDIA_SLOTS.get_or_init(|| Mutex::new(HashMap::new())));
+static MEDIA_LOCKS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+/// Per-media single-flight lock. Failures are never cached: a transient fetch error at
+/// prefetch time must not poison every later delivery attempt in this worker generation.
+pub fn media_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
+    let mut all = lock_unpoison(MEDIA_LOCKS.get_or_init(|| Mutex::new(HashMap::new())));
     if all.len() > 20_000 {
-        all.retain(|_, c| c.initialized());
+        all.retain(|_, l| Arc::strong_count(l) > 1);
     }
     all.entry(key.to_string())
-        .or_insert_with(|| Arc::new(tokio::sync::OnceCell::new()))
+        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
         .clone()
 }
 

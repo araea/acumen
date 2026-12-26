@@ -4,7 +4,7 @@
 //! - READY 声明账号身份、平台描述、能力与会话纪元，事件必须属于连接已知登录；
 //! - 发送请求带幂等键，错误统一分类为 AdapterError，结果不明不盲目重发。
 
-use crate::content::parse_content;
+use crate::content::{escape_plain_text, parse_content};
 use crate::event::{InboundEvent, normalize_event};
 use crate::http;
 use acumen_contract::error::{classify_http_error, parse_retry_after_ms};
@@ -1346,7 +1346,14 @@ impl AdapterHub {
         req: MessageCreate<'_>,
     ) -> Result<Vec<String>, AdapterError> {
         let snapshot = self.snapshot_for(req.login_id)?;
-        self.capability_guard_message(&snapshot, req.text)?;
+        // Plain sends travel as literal text in the element-string `content` field; escape markup
+        // characters so snippets such as `<img ...>` stay text instead of becoming real elements.
+        let wire_text = if req.include_plain {
+            escape_plain_text(req.text)
+        } else {
+            req.text.to_string()
+        };
+        self.capability_guard_message(&snapshot, &wire_text)?;
         let group_val: Option<String> =
             req.group_id
                 .map(str::trim)
@@ -1395,7 +1402,7 @@ impl AdapterHub {
         };
         let mut body = json!({
             "channel_id": wire_channel,
-            "content": req.text,
+            "content": wire_text,
             "message_type": message_type,
             "group_id": gid_val,
             "user_id": user_val,

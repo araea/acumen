@@ -1,5 +1,13 @@
 # 知微 Acumen 进展
 
+## 6.2.0（2026-12-27）防撤回批量连撤真实图片与媒体保真、超限不丢图
+
+- 宿主/控制台 6.2.0；SDK 6.0.0；proto 3.8.0；插件仅升版 `anti_recall 1.3.0`（其余 27 包复用已验证签名包）。
+- 根因：线上 `23:51` 两条消息同时撤回触发 2 秒聚批，`deliver_many` 仅使用 `plain_summary`，把真实图片降级为 `[图片]` 文本；另修纯 `face`/`mface` 未走 XML、富媒体超元素/图片上限整条降级、媒体失败被 `OnceCell` 永久缓存、内部资源无扩展名一律按 JPEG、纯文本 `<...>` 被当 XML 元素。
+- 修复：批量合并转发按节点内联真实 `<img>`（按目标账号上传）并保留表情，卡片后补发语音/视频/文件/失败图片；单条超限确定性失败改为文字说明 + 逐条发送真实媒体；媒体按字节嗅探真实扩展名/MIME（PNG/GIF/WebP），失败不缓存、撤回时重试；`send_plain` 与能力预检安全转义 `& < >`。
+- 验收：`cargo test -p acumen-adapter -p acumen-anti-recall -p acumen-host`（adapter 13、host 21/6 ignored）；`tests/delivery_and_recall.py` 48/48（新增 6 项防撤回保真/重试/安全测试，10 万行查询 1673×）。证据 `docs/delivery-recall-results-6.2.0.json`。
+- 发布与生产：TUF v46→v47（392 targets，43 文件上传、806 基线跳过，timestamp `c2de9a8c…`）；宿主 27,003,368 B `ac1f96ba…`，anti_recall 1.3.0 `14907ad0…`，console bundle `9c58c89a…`，core gz 11,675,932 B `ff0c5842…`；阿里云 HTTPS 字节一致 + immutable；本机生产 PID 24533（anti_recall worker 1.3.0 pid 24592），28 包/21 启用，双连接 online+events_live+connected，worker_errors=[]，doctor/validate ok，未决回执 0；GitHub Release v6.2.0。证据 `docs/release-6.2.0.json`、`docs/production-6.2.0.json`。
+
 ## 6.1.0（2026-12-27）设置工作室、GLES 2.1 去兼容与单页两份、插件门禁与筛选零闪烁
 
 - 宿主/控制台 6.1.0；SDK 6.0.0；proto 3.8.0；插件仅升版 gles 2.1.0（其余 27 包复用已验证签名包）。
