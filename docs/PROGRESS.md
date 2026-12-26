@@ -3,7 +3,7 @@
 - 宿主/控制台 6.6.0；SDK 6.0.0；proto 3.8.0；28 个插件包不变。
 - 修复：命令面板移动端 `top`/`bottom` 冲突导致的大片空白（692→472px，贴合内容）；外观页移除底座介绍并修复明暗图标；首页在岗卡移除失衡小 Logo，Hero 单列全宽；插件配置页单吸顶（定位器回归文档流）彻底消除 12px 重叠，Nested 双列/模板与 chips 横滑/头部与字段压缩/配置索引双列紧凑，`warn.mode` 恢复中文枚举；潜水清理配置滚动高度桌面 -23.3%、移动 -21.7%。
 - 验收：生产 `ui_shadcn_e2e` 27/27、`ui_contrast_v6` 46 状态 0 违规、`ui_prod_check` 30/30、`tests/console.py` 111/111、`tests/console_pro.py` 86/86、`cargo test -p acumen-host` 21 passed/6 ignored；首页就绪 146ms、主题切换 34ms。
-- 发布与生产：TUF 保持 v50（395 目标，39 文件上传/967 跳过）；阿里云 HTTPS 哈希一致 + immutable/no-cache + gzip；本机生产原子升级 PID 15937，28 包/21 启用、双 Satori online+events_live、worker_errors=[]、未决回执 0；GitHub Release v6.6.0。证据 `docs/design-6.6.0.md`、`docs/release-6.6.0.json`、`docs/production-6.6.0.json`、`docs/screenshots/v660/`。
+- 发布与生产：TUF 保持 v50（395 目标，39 文件上传/967 跳过）；阿里云 HTTPS 哈希一致 + immutable/no-cache + gzip；本机生产原子升级 PID 15937，28 包/21 启用、双 Satori online+events_live、worker_errors=[]、未决回执 0；GitHub Release v6.6.0（代码提交 `b83081b8d05fcd56a0f9f84bfbdc13ae7553fa61`）。证据 `docs/design-6.6.0.md`、`docs/release-6.6.0.json`、`docs/production-6.6.0.json`、`docs/screenshots/v660/`。
 
 ## 6.5.0（2026-12-26）：WebUI 切换 shadcn/ui、性能精简与 GLES 2.4.1
 
