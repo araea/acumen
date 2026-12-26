@@ -1,0 +1,57 @@
+{
+  "version": "3.25.1",
+  "recorded_at": 1798280188,
+  "host": "3.25.0",
+  "console": "3.25.0",
+  "gles": "1.0.11",
+  "gles_previous": "1.0.10",
+  "instance": "~/dev/acumen3",
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-gles-1.0.11-20261226-181409",
+  "generation": 236,
+  "worker_generation": 29,
+  "worker_pid": 5967,
+  "hot_swap_ms": 31,
+  "packages": 28,
+  "enabled_features": 20,
+  "satori": [
+    {
+      "platform": "wechat",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true
+    },
+    {
+      "platform": "red",
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true
+    }
+  ],
+  "checks": {
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "worker_errors": [],
+    "receipts": {
+      "failed": 1,
+      "failed_dismissed": 38,
+      "unresolved": 0
+    },
+    "update_check": {
+      "history_count": 371,
+      "console": "3.25.0",
+      "core": "3.25.0",
+      "remote_gles": {
+        "version": "1.0.11",
+        "sha256": "b9e9a31cfa9fd3445980e40f43d9aa63dcdb3ff5d4244a8754a3e6a3c7bcfeca",
+        "size": 5989399
+      }
+    }
+  },
+  "tuf_online": {
+    "timestamp_version": 38,
+    "targets_total": 371,
+    "timestamp_sha256": "1a2661613a2fad1c89ac1c3f88afc36becc2ec685835a38e85933a8fda594c2a",
+    "target_download": "https://120.26.241.127/bot-updates/acumen-v3/targets/b9e9a31cfa9fd3445980e40f43d9aa63dcdb3ff5d4244a8754a3e6a3c7bcfeca.gles-1.0.11-e1-android-aarch64-termux.apkg"
+  },
+  "notes": "GLES 1.0.11 hot-installed; rack cells distinguish black P from black base via orange notched corner, diagonal-hatch field, striped tag swatch and legend; update check converged on TUF v38."
+}

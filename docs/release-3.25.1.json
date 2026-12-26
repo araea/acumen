@@ -1,0 +1,99 @@
+{
+  "version": "3.25.1",
+  "kind": "plugin-gles",
+  "recorded_at": 1798280188,
+  "host": "3.25.0",
+  "console": "3.25.0",
+  "gles": "1.0.11",
+  "version_epoch": 1,
+  "commits": {
+    "code": "87ed39b"
+  },
+  "changes": [
+    "GLES 1.0.11：新单速递排序架黑色杠P 与黑色基础版改用形状/纹理/暖橙信号色区分，不再靠读「黑P」文本",
+    "杠P 格：--md-variant-p 暖橙斜纹底 + 1.7px 实色框 + 12px 切角 P 标 + 漆名斜纹样块；基础版保持中性格底与实色漆名条；试装紫调虚线框 + 10px 试标",
+    "去掉漆名短标尾缀 P/试（黑P→黑、科技品红试→科技品红），标题栏新增按需图例；订单明细/件别汇总/行底高亮统一同一暖橙信号色",
+    "Chromium 16/16 回归新增 rack-variants 明暗页：P 标尺寸/对比度/不重叠/纹样/图例/密格边界"
+  ],
+  "design": {
+    "options": {
+      "A": "暖橙粗框+斜纹底+实色切角 P（高可见但整格描边抢占本单主色边语义）",
+      "B": "容器浅橙底+不对称圆角+切角 P+漆名样块（选中为底：层级最干净，保留本单主色描边）",
+      "C": "单色斜纹+黑切角（形状清楚但弱于暖橙信号色）"
+    },
+    "chosen": "B 为底融合 A 的斜纹底与漆名样块",
+    "contrast": {
+      "light_p_badge": "6.73:1 (#fff8f2 on #9d3607)",
+      "dark_p_badge": "7.47:1 (#552000 on #ffb27a)",
+      "p_cell_text_light": "12.36:1 (#451600 on #ffe1cd)",
+      "p_cell_text_dark": "9.20:1 (#ffdfc9 on #5c2b12)"
+    },
+    "wcag": "AA 1.4.3 文本对比 >=4.5；1.4.11 非文本 UI 对比 >=3；件别同时由切角/斜纹/角标字符冗余表达，不依赖颜色单通道"
+  },
+  "tests": {
+    "gles_unit": {
+      "passed": 60,
+      "failed": 0,
+      "ignored": 5
+    },
+    "gles_cards_chromium": {
+      "passed": 16,
+      "total": 16,
+      "evidence": "docs/gles-card-results.json",
+      "screenshots": "docs/screenshots/gles-rack-variants-{light,dark}.png"
+    },
+    "gles_py": "127/127",
+    "plugins_py": "306/306"
+  },
+  "build": {
+    "binary": {
+      "size": 5937880,
+      "sha256": "01ba926a2fb247c3be15337389c04d9178000a25ccfed315924cea2ef97c4a6e"
+    },
+    "package": {
+      "filename": "gles-1.0.11-e1-android-aarch64-termux.apkg",
+      "size": 5989399,
+      "sha256": "b9e9a31cfa9fd3445980e40f43d9aa63dcdb3ff5d4244a8754a3e6a3c7bcfeca"
+    }
+  },
+  "tuf": {
+    "base_version": 37,
+    "targets_version": 38,
+    "snapshot_version": 38,
+    "timestamp_version": 38,
+    "targets_total": 371,
+    "new_target_this_release": "gles-1.0.11-e1-android-aarch64-termux.apkg",
+    "uploaded_files": 4,
+    "base_skipped_identical": 592,
+    "online_timestamp_sha256": "1a2661613a2fad1c89ac1c3f88afc36becc2ec685835a38e85933a8fda594c2a",
+    "online_targets_sha256": "25a648e9767ee8892bd7ed880fa7564740134f269f481f562434864dc0d9146b",
+    "online_snapshot_sha256": "c6780d59474f6b74d1f6b6b7904cbfc8020a21ef2fe4a617a426eeefd2c7c32d",
+    "online_verified": true
+  },
+  "cloud": {
+    "host": "bot (120.26.241.127)",
+    "root": "/var/www/bot-updates/acumen-v3",
+    "ssh_bot": "static mirror publish channel via publish_repo.py; immutable targets + atomic timestamp swap; no bot daemon on ECS",
+    "caddy": "active",
+    "published_files": 4
+  },
+  "production": {
+    "file": "docs/production-3.25.1.json",
+    "root": "~/dev/acumen3",
+    "host": "3.25.0",
+    "gles": "1.0.10 -> 1.0.11",
+    "generation": 236,
+    "worker_generation": 29,
+    "worker_pid": 5967,
+    "hot_swap_ms": 31,
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-gles-1.0.11-20261226-181409"
+  },
+  "github_release": {
+    "tag": "v3.25.1",
+    "assets": [
+      "gles-1.0.11-e1-android-aarch64-termux.apkg",
+      "notes.md",
+      "SHA256SUMS-3.25.1.txt"
+    ]
+  }
+}
