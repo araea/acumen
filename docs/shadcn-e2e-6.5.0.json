@@ -5,11 +5,11 @@
   "results": {
     "home_above_fold_complete": {
       "ok": true,
-      "detail": "{\"hero\":true,\"title\":\"夜深了，知微在岗\",\"metrics\":3,\"quick\":4,\"accounts\":2,\"logRows\":5,\"heroBottom\":364,\"quickTop\":376,\"quickBottom\":452,\"visibleRows\":4,\"artInside\":true,\"artRightGap\":17,\"artSize\":{\"w\":78,\"h\":78},\"titleContrast\":19.06,\"subContrast\":7.76,\"heroBg\":\"rgb(9, 9, 11)\",\"overflow\":0,\"iconBad\":[],\"pageH\":1245,\"topBadgesHidden\":true}"
+      "detail": "{\"hero\":true,\"title\":\"夜深了，知微在岗\",\"metrics\":3,\"quick\":4,\"accounts\":2,\"logRows\":5,\"heroBottom\":364,\"quickTop\":376,\"quickBottom\":438,\"visibleRows\":4,\"artInside\":true,\"artRightGap\":17,\"artSize\":{\"w\":78,\"h\":78},\"titleContrast\":19.06,\"subContrast\":7.76,\"heroBg\":\"rgb(9, 9, 11)\",\"overflow\":0,\"iconBad\":[],\"pageH\":1202,\"topBadgesHidden\":true}"
     },
     "home_art_not_clipped": {
       "ok": true,
-      "detail": "{\"hero\":true,\"title\":\"夜深了，知微在岗\",\"metrics\":3,\"quick\":4,\"accounts\":2,\"logRows\":5,\"heroBottom\":364,\"quickTop\":376,\"quickBottom\":452,\"visibleRows\":4,\"artInside\":true,\"artRightGap\":17,\"artSize\":{\"w\":78,\"h\":78},\"titleContrast\":19.06,\"subContrast\":7.76,\"heroBg\":\"rgb(9, 9, 11)\",\"overflow\":0,\"iconBad\":[],\"pageH\":1245,\"topBadgesHidden\":true}"
+      "detail": "{\"hero\":true,\"title\":\"夜深了，知微在岗\",\"metrics\":3,\"quick\":4,\"accounts\":2,\"logRows\":5,\"heroBottom\":364,\"quickTop\":376,\"quickBottom\":438,\"visibleRows\":4,\"artInside\":true,\"artRightGap\":17,\"artSize\":{\"w\":78,\"h\":78},\"titleContrast\":19.06,\"subContrast\":7.76,\"heroBg\":\"rgb(9, 9, 11)\",\"overflow\":0,\"iconBad\":[],\"pageH\":1202,\"topBadgesHidden\":true}"
     },
     "home_hero_contrast": {
       "ok": true,
@@ -73,11 +73,11 @@
     },
     "page_switch_clean": {
       "ok": true,
-      "detail": "{\"ms\":374,\"tab\":\"memory\",\"leave\":0,\"enter\":false,\"anim\":\"none\",\"opacity\":1}"
+      "detail": "{\"ms\":459,\"tab\":\"memory\",\"leave\":0,\"enter\":false,\"anim\":\"none\",\"opacity\":1}"
     },
     "theme_switch_fast": {
       "ok": true,
-      "detail": "{\"ms\":70,\"paper\":\"fog\",\"sheet\":true}"
+      "detail": "{\"ms\":65,\"paper\":\"fog\",\"sheet\":true}"
     },
     "settings_tool_hub": {
       "ok": true,
@@ -89,7 +89,7 @@
     },
     "home_ready_under_1s": {
       "ok": true,
-      "detail": "234"
+      "detail": "191"
     },
     "zero_js_errors": {
       "ok": true,
@@ -98,17 +98,17 @@
   },
   "metrics": {
     "home": {
-      "readyNow": 1737,
-      "dcl": 168,
-      "load": 170,
+      "readyNow": 1731,
+      "dcl": 119,
+      "load": 120,
       "requests": 11,
-      "transferKb": 317,
+      "transferKb": 318,
       "themeLoaded": false,
       "domNodes": 511,
-      "cssBytes": 62276
+      "cssBytes": 62338
     },
     "pageSwitch": {
-      "ms": 374,
+      "ms": 459,
       "tab": "memory",
       "leave": 0,
       "enter": false,
@@ -116,10 +116,10 @@
       "opacity": 1
     },
     "themeSwitch": {
-      "ms": 70,
+      "ms": 65,
       "paper": "fog",
       "sheet": true
     },
-    "homeReadyMs": 234
+    "homeReadyMs": 191
   }
 }

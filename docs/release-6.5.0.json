@@ -91,8 +91,8 @@
     "console_css_min_bytes": 382022,
     "app_js_gzip_bytes": 151733,
     "theme_js_bytes": 12789,
-    "home_ready_ms": 133,
-    "page_switch_ms": 368,
+    "home_ready_ms": 191,
+    "page_switch_ms": 459,
     "theme_switch_ms": 65,
     "deleted_css_layers": 5,
     "source": "docs/shadcn-e2e-6.5.0.json"
