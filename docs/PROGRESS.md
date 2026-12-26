@@ -1,5 +1,14 @@
 # 知微 Acumen 进展
 
+## 3.23.0（2026-12-26）连接状态与 WebUI 体验精修（日志最新在上、手势完整化、主题统一）
+
+- 宿主/控制台 3.23.0；28 个插件包、proto 3.7.0、sdk 3.8.0 与 TUF v36 不变。
+- 连接状态：`satori.rs` 以 `events_live` 判断连接存活，快照输出 `connected` 且 `online = events_live || platform_online`；修复 QQ 已连接但 WebUI 显示未连接/离线；前端统一 `connLive()`。
+- 日志：消息与事件/系统日志最新在上；取消内层滚动改整页单层滚动，行级 `content-visibility:auto`；进入日志跟随最新、向下阅读自动暂停并显示「N 条新消息 · 回到最新」胶囊；SSE 常驻；新增行增量前插（事件 55×、系统日志 75.5×；后端 151.9×）；纯媒体消息不再输出 raw `<img>` 文本。
+- 视觉与交互：记忆搜索焦点移除内部黑框只保留胶囊焦点环；首页在岗卡改为纸感主题自适应「晨光纸韵」（3 方案实测选 A，648 组合 4536 断言 0 失败最低 4.93:1），外观预览同源；侧栏数字改静音 `.drawer-count`（无黑底方块）；二级页手势支持右滑返回/左滑回主页面，主页面左右滑循环切页；关闭弹层清理重复历史。
+- 验收：cargo 测试全过；`logs_events.py` 29/29、`console.py` 全过、`console_pro.py` 69/69、`redesign.py`（ui_redesign 64/64）、`memory_search.py` 37/37、`ui_prod_check.py` 通过；`ui_quality_3_23_e2e.mjs` 生产 20/20；`ui_prod_check.mjs` 生产 30/30；13 页 × 明暗对比度 0 违规；样张 `docs/screenshots/v323/`。
+- 发布与生产：生产 `~/dev/acumen3` 备份 `~/dev/backups/acumen3-pre-3.23.0-20261226-082715` 后升级 3.23.0（PID 24541，双 Satori online+events_live，28 包/20 启用，worker_errors=[]，doctor/config validate ok，unresolved 0）；阿里云发布 console/3.23.0 + core/3.23.0 + latest（36 文件，跳过 484 基线，HTTPS 哈希一致，TUF v36 保持）；GitHub Release v3.23.0。记录见 `docs/release-3.23.0.json`、`docs/production-3.23.0.json`、`docs/design-3.23.0.md`。
+
 ## 3.22.0（2026-12-26）今日头条视频原生解析与截图黑图根治
 
 - 宿主/控制台 3.22.0；`video_parse` 1.2.0、`webshot` 1.2.1；proto 3.7.0 / sdk 3.8.0；TUF v36（367 历史目标、28 可见包，增量上传 44 文件）。

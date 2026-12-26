@@ -1,4 +1,12 @@
-# 知微 Web 控制台（3.21.0）
+# 知微 Web 控制台（3.23.0）
+
+## 3.23.0 更新：连接状态、日志最新在上与单层滚动、手势完整化、主题统一的在岗卡
+
+- **连接状态**：宿主连接快照以 `events_live` 为存活权威并输出 `connected`；QQ/微信在线后 WebUI 顶栏、首页账号与抽屉页脚始终一致显示在线。前端 `connLive()` 兼容旧宿主快照。
+- **实时日志**：「消息与事件 / 系统日志」均最新在上；日志页不再嵌套内层滚动容器，整页自然滚动，移动端首屏压缩标题工具条；进入日志自动跟随最新并停在顶部，向下滚动自动暂停并出现「N 条新消息 · 回到最新」胶囊；SSE 常驻；新增行增量前插（事件 55× / 系统日志 75.5×）；纯媒体消息不再显示 raw `<img .../>`。
+- **视觉细节**：记忆搜索框焦点只保留 999px 胶囊焦点环（无内部矩形黑框）；侧栏「我的功能 / 更新」数字改为透明底静音 `.drawer-count`；首页在岗卡改为纸感令牌驱动的「晨光纸韵」并同步到外观页实时预览（白纸/米黄/雾灰 × 点缀色 × 明暗自动适配）；外观预览不再固定深色。
+- **手势与历史栈**：主页面左右滑切换 Dock 页（左滑循环，首页右滑开抽屉）；二级页右滑返回（历史优先，否则回所属主页面）、左滑回所属主页面；日志/事件列表不再拦截横滑；关闭插件/帮助/目录弹层消费历史条目，返回不会再停留在重复页。
+- **验收**：`scripts/ui_quality_3_23_e2e.mjs` 生产 20/20（`docs/ui-quality-3.23.0.json`）；`scripts/ui_prod_check.mjs` 生产 30/30（`docs/prod-ui-results-3.23.0.json`）；真实 Chromium 13 页 × 明暗对比度 0 违规（`docs/console-contrast-3.23.0.json`）；`docs/design-3.23.0.md`、`docs/console-design-options-3.23.0.json`、`docs/console-perf-3.23.0.json`、`docs/theme-contrast-3.23.0.json`、样张 `docs/screenshots/v323/`。
 
 实现：`res/console/`（`index.html`、`tokens.css`、`app.css`、`pro.css`、`app.js`）与宿主 `crates/host/src/{console.rs,configapi.rs,app.rs,configcli.rs,ctl.rs}`。控制台只监听本机回环；带 `?t=` 首次访问由宿主下发 HttpOnly SameSite=Strict Cookie 并立刻从地址栏抹掉口令，不打印、不入日志。验收：`scripts/ui_audit.mjs`（43 项）、`scripts/ui_console_e2e.mjs`（11 项）、`scripts/ui_stability.mjs`（13 项）、`ui_receipts_e2e`、`ui_gallery_e2e`、`ui_oai_rooms_e2e`、`ui_plugin_lifecycle`，以及新增 `tests/console_pro.py`（69 项真实 Chromium 行为验收）。
 

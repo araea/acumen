@@ -670,7 +670,7 @@ body.dock-dragging #content { pointer-events: none; }
 .drawer-link.active { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-weight: 720; }
 .drawer-link:focus-visible { outline: 2px solid color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent); outline-offset: -2px; }
 .drawer-link .ico { width: 20px; height: 20px; color: currentColor; opacity: .8; }
-.drawer-link span { color: var(--md-sys-color-primary); margin-inline-start: auto; font-size: .72rem; font-weight: 700; }
+.drawer-link .drawer-count { color: var(--md-sys-color-on-surface-variant); margin-inline-start: auto; font-size: .72rem; font-weight: 620; font-variant-numeric: tabular-nums; opacity: .72; }
 .drawer-adv { margin: 8px 4px 4px; border: 1px solid var(--zw-hairline); border-radius: 18px; background: var(--zw-plate); overflow: hidden; }
 .drawer-adv > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; padding: 8px 12px; }
 .drawer-adv > summary::-webkit-details-marker { display: none; }

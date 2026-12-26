@@ -1,4 +1,11 @@
-# 测试与验收（3.22.0）
+# 测试与验收（3.23.0）
+
+## 3.23.0（连接状态、日志最新在上、手势与主题精修）
+
+- 宿主：`cargo test --locked --offline --workspace` 全过（host 24 passed/7 ignored，新增 `snapshot_keeps_live_session_online_when_platform_status_is_stale` 与 `image_only_message_does_not_leak_raw_satori_xml`）。
+- 回归：`tests/logs_events.py` 29/29（含真实 Chromium 14 项与日志缓存 151.9×）；`tests/console.py` 全过（`ui_audit` 43/43、`ui_stability` 13/13、交互/回执/图库/OAI/生命周期）；`tests/console_pro.py` 69/69；`tests/redesign.py`（`ui_redesign_e2e` 64/64）；`tests/memory_search.py` 37/37（`ui_memory_e2e` 20/20）；`tests/ui_prod_check.py` 通过。
+- 新增 `scripts/ui_quality_3_23_e2e.mjs`（只读生产/夹具 20 项）：在线状态与 API 一致、Hero 主题令牌与对比度、抽屉计数透明底与焦点、记忆搜索焦点胶囊、系统/事件日志最新在上+单层滚动+SSE+跟随/暂停/回到最新、二级页返回/切页、主页面横滑、关闭弹层历史栈、暗色首页、零 JS 异常 → **20/20**（`docs/ui-quality-3.23.0.json`）。
+- 生产只读 UI 巡检 `scripts/ui_prod_check.mjs` **30/30**（`docs/prod-ui-results-3.23.0.json`）；真实 Chromium 13 页 × 明暗对比度 0 违规（`docs/console-contrast-3.23.0.json`）；主题引擎 648 组合 4536 断言 0 失败（`docs/theme-contrast-3.23.0.json`）；DOM 增量更新基准事件 55×、系统日志 75.5×（`docs/console-perf-3.23.0.json`）。
 
 回归由 `scripts/run_suite.py` 并行调度：每个脚本独立临时目录与随机端口；改 Rust 后先 `cargo build --locked --workspace`。默认 `ACUMEN_SKIP_SHOTS=1`（不重拍截图），`ACUMEN_UI_SHOTS=1` 时重出控制台深浅截图。
 

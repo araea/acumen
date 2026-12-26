@@ -380,7 +380,7 @@
       "detail": {
         "open": true,
         "scrim": true,
-        "focus": "drawer-link active",
+        "focus": "nav-drawer",
         "transform": ""
       }
     },
@@ -433,7 +433,7 @@
         "peek": true,
         "peekText": "记忆",
         "target": "memory",
-        "ind": "translate3d(142.64px, 8.74px, 0px) 52.7px",
+        "ind": "translate3d(142.02px, 8.99px, 0px) 53.94px",
         "body": true
       }
     },
@@ -448,7 +448,7 @@
         "peek": true,
         "peekText": "功能",
         "target": "installed",
-        "ind": "translate3d(77.02px, 8.91px, 0px) 53.53px",
+        "ind": "translate3d(76.93px, 8.95px, 0px) 53.72px",
         "body": true
       }
     },
@@ -464,9 +464,9 @@
       "ok": true,
       "detail": {
         "normal": {
-          "dx": -0.06,
-          "dy": 0.03,
-          "pillW": 49.21875,
+          "dx": -0.02,
+          "dy": 0.01,
+          "pillW": 49.1875,
           "itemW": 65.203125,
           "labelHidden": true,
           "inside": true
@@ -492,7 +492,7 @@
         "afterCancel": {
           "dragging": false,
           "active": "installed",
-          "dx": 0.5,
+          "dx": 0.49,
           "dy": 0.02
         }
       }
@@ -514,7 +514,7 @@
         "dup": 0,
         "enter": true,
         "anim": "zw-page-enter",
-        "opacity": 0.875244,
+        "opacity": 0.810241,
         "transform": "none",
         "active": "installed",
         "pages": 1,

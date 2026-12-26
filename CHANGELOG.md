@@ -1,3 +1,14 @@
+## 3.23.0
+
+**WebUI 体验精修与连接状态/日志/手势根治（宿主/控制台 3.23.0；28 个插件包、proto 3.7.0、sdk 3.8.0 与 TUF v36 不变）。**
+
+- **连接状态修复**：Satori 快照以 `events_live` 为连接存活权威事实，新增 `connected` 字段并令 `online = events_live || platform_online`；QQ 后台驻留时 `login.status` 滞后为 0 不再让 WebUI 显示离线。前端统一 `connLive()` 兼容旧宿主；生产双账号 QQ/微信均稳定显示在线（`2 个账号在线`）。
+- **实时日志最新在上与单层滚动**：消息与事件、系统日志均改为最新在上；取消日志内层滚动容器，整页自然滚动无套娃；进入日志默认/重置跟随最新并停在顶部；向下阅读自动暂停跟随，新消息到达通过锚点补偿不抢滚动，底部出现「N 条新消息 · 回到最新」胶囊；SSE 随日志页常驻。消息与事件/系统日志新消息均增量前插（200 行消息 16.5→0.3ms = 55×，800 行系统日志 15.1→0.2ms = 75.5×；后端日志缓存基准 151.9×）。修复纯媒体/表情消息把 raw `<img src="internal:..."/>` 写入事件正文，历史记录在前端展示/复制/搜索时同步清洗。
+- **记忆搜索焦点**：移除输入框内部矩形黑色焦点框（根因：全局 `:focus-visible` 晚于输入样式加载），焦点环收拢到外部 999px 胶囊；事件搜索框同样处理。
+- **首页在岗卡与外观预览统一主题**：旧固定深色 Hero 改为「晨光纸韵」纸感语义令牌实现（白纸/米黄/雾灰 × 点缀色 × 明暗自动适配，暖纸机器人 + 圆形柔光 + 浅色 tonal 读数纸片 + 主色首项读数）；外观页实时预览同源；3 方案实测对比选 A（B 墨色书封、C 双色刊头），648 组合 4536 次对比度断言 0 失败最低 4.93:1。
+- **抽屉与手势完整化**：侧栏数字改 `.drawer-count` 静音透明底（对比度 6.94:1，不再黑底方块），抽屉打开焦点落在容器不画厚焦点框；二级页统一支持右滑返回（应用内历史 `history.back()` 或回所属主页面）与左滑回主页面，主页面左右滑循环切换 Dock 页；日志/事件列表不再拦截横向手势；关闭弹层消费其历史条目，返回直接回到上一页；Alt+←/→ 等价。
+- **验证与发布**：`cargo test --locked --offline --workspace` 全过（新增快照在线与纯媒体事件单测）；`tests/logs_events.py` 29/29、`tests/console.py` 全过（ui_audit 43/43、ui_stability 13/13）、`tests/console_pro.py` 69/69、`tests/redesign.py`（ui_redesign_e2e 64/64）、`tests/memory_search.py` 37/37、`tests/ui_prod_check.py` 通过；新增 `scripts/ui_quality_3_23_e2e.mjs` 生产 20/20；生产只读 UI 巡检 30/30；13 页 × 明暗对比度 0 违规；生产 `~/dev/acumen3` 升级 3.23.0（PID 24541，28 包/20 启用，双 Satori online+events_live，worker_errors=[]，doctor/config validate ok）；阿里云发布 console/3.23.0、core/3.23.0 与 latest（36 文件，TUF v36 不变，HTTPS 哈希校验通过）；GitHub Release v3.23.0。详见 `docs/design-3.23.0.md`、`docs/release-3.23.0.json`、`docs/production-3.23.0.json`、`docs/RELEASE.md`。
+
 ## 3.22.0
 
 **今日头条视频原生解析与网页截图分层治理（宿主/控制台 3.22.0；video_parse 1.2.0、webshot 1.2.1；TUF v36）。**

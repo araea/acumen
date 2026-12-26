@@ -97,13 +97,19 @@ try {
     const visibleRows = rows.filter(r => r.getBoundingClientRect().bottom <= innerHeight - 74).length;
     const title = document.querySelector('.hero-title'), sub = document.querySelector('.hero-sub');
     const cr = (a, b) => { const p = c => { const s=String(c); const cm=s.match(/color\\(srgb\\s+([\\d.]+)\\s+([\\d.]+)\\s+([\\d.]+)/); if(cm) return cm.slice(1,4).map(Number).map(v=>v*255); const m=s.match(/\\d+(?:\\.\\d+)?/g); return m ? m.slice(0,3).map(Number) : [0,0,0]; }; const lum = v => { v = v.map(x => { x/=255; return x <= .04045 ? x/12.92 : Math.pow((x+.055)/1.055, 2.4); }); return .2126*v[0]+.7152*v[1]+.0722*v[2]; }; const l1=lum(p(a)), l2=lum(p(b)); return (Math.max(l1,l2)+.05)/(Math.min(l1,l2)+.05); };
+    const probe = document.createElement('span'); probe.style.display = 'none'; document.body.appendChild(probe);
+    const cssColor = (name) => { probe.style.color = 'var(' + name + ')'; return getComputedStyle(probe).color; };
+    const bgPlate = cssColor('--zw-plate');
+    const bgTint = cssColor('--md-sys-color-primary-container');
+    probe.remove();
+    const minCr = (fg) => Math.min(cr(fg, bgPlate), cr(fg, bgTint));
     const iconBad = (${ICON_AUDIT_FN})(null);
     return { hero: !!hero, title: title.textContent, metrics: document.querySelectorAll('.hero-metric').length,
       quick: document.querySelectorAll('.quick-tile').length, accounts: document.querySelectorAll('.account-row').length, logRows: document.querySelectorAll('.home-log-row').length,
       heroBottom: Math.round(hr.bottom), quickTop: Math.round(quick.top), quickBottom: Math.round(quick.bottom), visibleRows,
       artInside: minL >= hr.left + 1 && maxR <= hr.right - 1 && minT >= hr.top + 1 && maxB <= hr.bottom - 1,
       artRightGap: Math.round(hr.right - maxR), artSize: { w: Math.round(ar.width), h: Math.round(ar.height) },
-      titleContrast: +cr(getComputedStyle(title).color, 'rgb(32,36,42)').toFixed(2), subContrast: +cr(getComputedStyle(sub).color, 'rgb(32,36,42)').toFixed(2),
+      titleContrast: +minCr(getComputedStyle(title).color).toFixed(2), subContrast: +minCr(getComputedStyle(sub).color).toFixed(2),
       overflow: document.documentElement.scrollWidth - innerWidth, iconBad, pageH: document.documentElement.scrollHeight,
       topBadgesHidden: getComputedStyle(document.querySelector('.top-badges')).display === 'none' };
   })()`);

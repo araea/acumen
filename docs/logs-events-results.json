@@ -28,7 +28,7 @@
     {
       "name": "events.group_increase",
       "ok": true,
-      "detail": "{'adapter': 'satori-qq', 'channel_id': 'g-log', 'group_id': 'g-log', 'group_name': '测试日志群', 'id': 3, 'kind': 'notice', 'login_id': 'red:bot-1', 'message_id': '', 'meta': {'event_type': 'guild-member-added'}, 'operator_id': '', 'operator_name': '', 'platform': 'red', 'reply_to': '', 'segments': [], 'self_id': 'bot-1', 'target_id': 'u-new', 'target_name': '新同学', 'text': '', 'title': '', 'topic': 'notice.group_increase', 'ts': 1798237954000, 'user_id': 'u-new', 'user_name': '新同学'}"
+      "detail": "{'adapter': 'satori-qq', 'channel_id': 'g-log', 'group_id': 'g-log', 'group_name': '测试日志群', 'id': 3, 'kind': 'notice', 'login_id': 'red:bot-1', 'message_id': '', 'meta': {'event_type': 'guild-member-added'}, 'operator_id': '', 'operator_name': '', 'platform': 'red', 'reply_to': '', 'segments': [], 'self_id': 'bot-1', 'target_id': 'u-new', 'target_name': '新同学', 'text': '', 'title': '', 'topic': 'notice.group_increase', 'ts': 1798243855000, 'user_id': 'u-new', 'user_name': '新同学'}"
     },
     {
       "name": "events.group_decrease_operator",
@@ -53,7 +53,7 @@
     {
       "name": "events.action_title_recorded",
       "ok": true,
-      "detail": "{'adapter': 'satori-qq', 'channel_id': 'g-title', 'feature': 'group_title', 'group_id': 'g-title', 'group_name': '头衔测试群', 'id': 12, 'kind': 'action', 'login_id': 'red:bot-1', 'meta': {'feature': 'group_title'}, 'platform': 'red', 'self_id': 'bot-1', 'target_id': 'u1', 'target_name': '号主', 'title': '永久摸鱼王', 'topic': 'action.title', 'ts': 1798237955019, 'user_id': 'bot-1', 'user_name': '知微'}"
+      "detail": "{'adapter': 'satori-qq', 'channel_id': 'g-title', 'feature': 'group_title', 'group_id': 'g-title', 'group_name': '头衔测试群', 'id': 12, 'kind': 'action', 'login_id': 'red:bot-1', 'meta': {'feature': 'group_title'}, 'platform': 'red', 'self_id': 'bot-1', 'target_id': 'u1', 'target_name': '号主', 'title': '永久摸鱼王', 'topic': 'action.title', 'ts': 1798243855151, 'user_id': 'bot-1', 'user_name': '知微'}"
     },
     {
       "name": "events.outbound_recorded",
@@ -98,7 +98,7 @@
     {
       "name": "events.sse_pushes_event",
       "ok": true,
-      "detail": "['{\"events\":[{\"adapter\":\"satori-qq\",\"channel_id\":\"g-log\",\"group_id\":\"g-log\",\"group_name\":\"测试日志群\",\"id\":14,\"kind\":\"message\",\"login_id\":\"red:bot-1\",\"message_id\":\"m-sse\",\"meta\":{\"event_type\":\"message-created\"},\"operator_id\":\"\",\"operator_name\":\"\",\"platform\":\"red\",\"reply_to\":\"\",\"segments\":[\"text\"],\"self_id\":\"bot-1\",\"text\":\"SSE_EVENT_MARKER 新消息\",\"title\":\"\",\"topic\":\"message.created\",\"ts\":1798237955000,\"user_id\":\"u-sse\",\"user_name\":\"推送用户\"}]}']"
+      "detail": "['{\"events\":[{\"adapter\":\"satori-qq\",\"channel_id\":\"g-log\",\"group_id\":\"g-log\",\"group_name\":\"测试日志群\",\"id\":14,\"kind\":\"message\",\"login_id\":\"red:bot-1\",\"message_id\":\"m-sse\",\"meta\":{\"event_type\":\"message-created\"},\"operator_id\":\"\",\"operator_name\":\"\",\"platform\":\"red\",\"reply_to\":\"\",\"segments\":[\"text\"],\"self_id\":\"bot-1\",\"text\":\"SSE_EVENT_MARKER 新消息\",\"title\":\"\",\"topic\":\"message.created\",\"ts\":1798243855000,\"user_id\":\"u-sse\",\"user_name\":\"推送用户\"}]}']"
     },
     {
       "name": "events.api_after_id_incremental",
@@ -123,7 +123,7 @@
     {
       "name": "logs.cache_incremental_speedup",
       "ok": true,
-      "detail": "{'files': 20, 'lines_per_file': 4000, 'bytes': 9137800, 'cold_ms': 875.06, 'warm_median_ms': 6.24, 'speedup': 140.3, 'cold_entries': 2000, 'warm_entries': 2000}"
+      "detail": "{'files': 20, 'lines_per_file': 4000, 'bytes': 9137800, 'cold_ms': 1129.87, 'warm_median_ms': 7.44, 'speedup': 151.9, 'cold_entries': 2000, 'warm_entries': 2000}"
     },
     {
       "name": "logs.cache_query_filter",
@@ -148,7 +148,7 @@
     {
       "name": "_metrics",
       "ok": true,
-      "detail": "{\"ui\": {\"count\": 14, \"results\": {\"logs.default_system_tab\": {\"ok\": true, \"detail\": {\"segs\": 2, \"active\": \"system\", \"toolbar\": 3, \"lines\": 12, \"eventsVisible\": false, \"over\": 0}}, \"events.feed_rich_human_readable\": {\"ok\": true, \"detail\": {\"join\": true, \"leave\": true, \"kick\": true, \"mute\": true, \"title\": true, \"out\": true, \"msg\": true}}, \"events.chip_counts\": {\"ok\": true, \"detail\": [{\"k\": \"all\", \"n\": 15, \"active\": true}, {\"k\": \"chat\", \"n\": 6, \"active\": false}, {\"k\": \"event\", \"n\": 7, \"active\": false}, {\"k\": \"outbound\", \"n\": 2, \"active\": false}]}, \"events.filter_chat\": {\"ok\": true, \"detail\": {\"rows\": 6, \"bad\": 0}}, \"events.filter_group_events\": {\"ok\": true, \"detail\": {\"rows\": 7, \"kinds\": [\"notice\", \"event\", \"request\", \"action\"]}}, \"events.filter_outbound\": {\"ok\": true, \"detail\": {\"rows\": 2, \"bad\": 0}}, \"events.search_keeps_focus\": {\"ok\": true, \"detail\": {\"rows\": 1, \"focused\": \"event-query\"}}, \"events.filter_by_conversation\": {\"ok\": true, \"detail\": {\"groupVal\": \"g-log\", \"rows\": 12}}, \"events.live_sse_push\": {\"ok\": true, \"detail\": {\"pushed\": true, \"before\": 15, \"after\": 16}}, \"logs.system_stays_clean\": {\"ok\": true, \"detail\": {\"active\": \"system\", \"lines\": 12, \"hasEventRows\": false, \"chatInLogs\": false}}, \"events.switch_back_cached\": {\"ok\": true, \"detail\": {\"rows\": 16, \"active\": \"events\"}}, \"events.dark_360_no_overflow\": {\"ok\": true, \"detail\": {\"theme\": \"dark\", \"over\": 0, \"rows\": 16, \"bg\": \"rgb(27, 28, 30)\"}}, \"events.desktop_layout\": {\"ok\": true, \"detail\": {\"over\": 0, \"viewH\": 576, \"panelW\": 996, \"rowW\": 952, \"panelIn\": true}}, \"runtime.zero_js_exceptions\": {\"ok\": true, \"detail\": {\"jsErrors\": 0, \"consoleErrors\": []}}}}, \"logs_bench\": {\"files\": 20, \"lines_per_file\": 4000, \"bytes\": 9137800, \"cold_ms\": 875.06, \"warm_median_ms\": 6.24, \"speedup\": 140.3, \"cold_entries\": 2000, \"warm_entries\": 2000}}"
+      "detail": "{\"ui\": {\"count\": 14, \"results\": {\"logs.default_system_tab\": {\"ok\": true, \"detail\": {\"segs\": 2, \"active\": \"system\", \"toolbar\": 3, \"lines\": 12, \"eventsVisible\": false, \"over\": 0}}, \"events.feed_rich_human_readable\": {\"ok\": true, \"detail\": {\"join\": true, \"leave\": true, \"kick\": true, \"mute\": true, \"title\": true, \"out\": true, \"msg\": true}}, \"events.chip_counts\": {\"ok\": true, \"detail\": [{\"k\": \"all\", \"n\": 15, \"active\": true}, {\"k\": \"chat\", \"n\": 6, \"active\": false}, {\"k\": \"event\", \"n\": 7, \"active\": false}, {\"k\": \"outbound\", \"n\": 2, \"active\": false}]}, \"events.filter_chat\": {\"ok\": true, \"detail\": {\"rows\": 6, \"bad\": 0}}, \"events.filter_group_events\": {\"ok\": true, \"detail\": {\"rows\": 7, \"kinds\": [\"action\", \"request\", \"event\", \"notice\"]}}, \"events.filter_outbound\": {\"ok\": true, \"detail\": {\"rows\": 2, \"bad\": 0}}, \"events.search_keeps_focus\": {\"ok\": true, \"detail\": {\"rows\": 1, \"focused\": \"event-query\"}}, \"events.filter_by_conversation\": {\"ok\": true, \"detail\": {\"groupVal\": \"g-log\", \"rows\": 12}}, \"events.live_sse_push\": {\"ok\": true, \"detail\": {\"pushed\": true, \"before\": 15, \"after\": 16}}, \"logs.system_stays_clean\": {\"ok\": true, \"detail\": {\"active\": \"system\", \"lines\": 12, \"hasEventRows\": false, \"chatInLogs\": false}}, \"events.switch_back_cached\": {\"ok\": true, \"detail\": {\"rows\": 16, \"active\": \"events\"}}, \"events.dark_360_no_overflow\": {\"ok\": true, \"detail\": {\"theme\": \"dark\", \"over\": 0, \"rows\": 16, \"bg\": \"rgb(27, 28, 30)\"}}, \"events.desktop_layout\": {\"ok\": true, \"detail\": {\"over\": 0, \"viewH\": 1427, \"panelW\": 996, \"rowW\": 958, \"panelIn\": true}}, \"runtime.zero_js_exceptions\": {\"ok\": true, \"detail\": {\"jsErrors\": 0, \"consoleErrors\": []}}}}, \"logs_bench\": {\"files\": 20, \"lines_per_file\": 4000, \"bytes\": 9137800, \"cold_ms\": 1129.87, \"warm_median_ms\": 7.44, \"speedup\": 151.9, \"cold_entries\": 2000, \"warm_entries\": 2000}}"
     }
   ],
   "metrics": {
@@ -215,10 +215,10 @@
           "detail": {
             "rows": 7,
             "kinds": [
-              "notice",
-              "event",
+              "action",
               "request",
-              "action"
+              "event",
+              "notice"
             ]
           }
         },
@@ -280,9 +280,9 @@
           "ok": true,
           "detail": {
             "over": 0,
-            "viewH": 576,
+            "viewH": 1427,
             "panelW": 996,
-            "rowW": 952,
+            "rowW": 958,
             "panelIn": true
           }
         },
@@ -299,9 +299,9 @@
       "files": 20,
       "lines_per_file": 4000,
       "bytes": 9137800,
-      "cold_ms": 875.06,
-      "warm_median_ms": 6.24,
-      "speedup": 140.3,
+      "cold_ms": 1129.87,
+      "warm_median_ms": 7.44,
+      "speedup": 151.9,
       "cold_entries": 2000,
       "warm_entries": 2000
     }

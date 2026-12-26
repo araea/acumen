@@ -1,4 +1,14 @@
-# 发布与 TUF 分发（3.22.0）
+# 发布与 TUF 分发（3.23.0）
+
+## 3.23.0（2026-12-26，连接状态与 WebUI 体验精修）
+
+- 版本：宿主 `3.23.0` + 控制台 `3.23.0`；28 个插件包、proto 3.7.0 / sdk 3.8.0 不变；TUF 保持线上 **v36**（367 历史目标），仅新增 `console/3.23.0`（31 资源 + bundle + latest = 33 文件）与 `core/3.23.0`（core.json + gz + latest = 3 文件）并原子更新 latest（共上传 36 文件）。
+- 内容：连接状态以 `events_live` 为权威（QQ 已连接不再显示离线）；消息与事件/系统日志最新在上、单层整页滚动、进入日志跟随最新、向下自动暂停并显示「回到最新」胶囊、SSE 常驻、增量前插（事件 55× / 系统日志 75.5×）；记忆搜索框焦点只保留胶囊焦点环；侧栏数字改透明静音 `.drawer-count`；首页在岗卡改为纸感主题自适应「晨光纸韵」并同步外观预览（3 方案对比选 A，648 组合 4536 断言 0 失败最低 4.93:1）；二级页手势右滑返回/左滑回主页面、主页面左右滑循环切页、关闭弹层清理历史栈。详见 `docs/design-3.23.0.md`、`docs/CONSOLE.md`。
+- 构建：`cargo build --locked --offline --release -p acumen-host` → `target/release/acumen` 29,239,656 B sha256 `855a9c4deb9532d0e61159b0dd4eb04c3f345bacdea8dc897ed8919581839e08`；`target/release/acumen assets pack --dir res/console --out dist/build-3.23.0/console-assets --version 3.23.0` → 31 资源 + `bundle.json` sha256 `b401db031449843033658262fe48feb8adb34721cbc9ab9b3247cb89d987e882`；复制 3.22.0 矩阵为 `dist/acumen-v3-android-arm64-3.23.0`，替换宿主/console-assets 并重新 `repo init/publish` 28 包；`pack_release.py --version 3.23.0` 生成 host gz 11,985,246 B（sha256 `7470870d…`）、offline 62,241,624 B（`6cf38e86…`）、repo 49,867,038 B、SDK 3.8.0 24,029 B。
+- TUF/阿里云：复制 `dist/publish-3.22.0-v36/repo` 为 `dist/publish-3.23.0/repo`；`repo publish-console --version 3.23.0` 写 `console/3.23.0`（32 文件）与 latest，`repo publish-core` 写 `core/3.23.0`（gz 12,001,595 B sha256 `b31f4ac7d622f20b3133b1e8fe90b2de4ba9eb4a9b74e5db6c4050b5dd004aea`）与 latest；`publish_repo.py bot --skip-identical dist/publish-3.22.0-v36/repo --allow-missing-targets` 跳过 484 基线、上传 **36 文件**；线上 `console/latest.json`、`core/latest.json` 均 3.23.0，console bundle/app.js/polish.css/ui.css/index.html、core json/gz、metadata/timestamp HTTPS 校验哈希全部一致；TUF v36 不变。阿里云仅承载更新分发仓库与 Caddy HTTPS（ssh bot 为发布通道，不部署 bot 进程）。
+- 生产升级（`~/dev/acumen3`）：停服备份 `~/dev/backups/acumen3-pre-3.23.0-20261226-082715`（bin/config/resources/run/state/trust/migration，59MB）→ 旧宿主留 `bin/acumen.prev`（3.22.0）→ 替换 `bin/acumen` 3.23.0 → `assets install --src dist/build-3.23.0/console-assets`（31 文件，bundle 3.23.0）→ 启动 PID 24541。核验：宿主/控制台 3.23.0、28 包/20 启用、双 Satori online+events_live+connected、`worker_errors=[]`、doctor/config validate ok、回执 unresolved 0/failed 0、启动后 warn/error 0、`update check` 收敛 TUF v36 且 remote console/core 3.23.0、生产只读 UI 30/30（`docs/prod-ui-results-3.23.0.json`）、专项体验 20/20（`docs/ui-quality-3.23.0.json`）。证据 `docs/release-3.23.0.json`、`docs/production-3.23.0.json`。
+- GitHub Release v3.23.0：`acumen-3.23.0-android-aarch64.gz`、`acumen-v3-3.23.0-offline.tar.gz`、`acumen-v3-3.23.0-repo.tar.gz`、`acumen-sdk-3.8.0.tar.gz`、`install.sh`、`notes.md`、`SHA256SUMS-3.23.0.txt`、`SHA256SUMS`；https://github.com/araea/acumen/releases/tag/v3.23.0 。
+- 回退：恢复备份目录 `~/dev/backups/acumen3-pre-3.23.0-20261226-082715` 内 `bin/config/resources/run/state/trust/migration` 后 `ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start`；或 `bin/acumen.prev`（3.22.0）配 `console/3.22.0`。
 
 ## 3.22.0（2026-12-26，今日头条视频原生解析、webshot 黑图治理）
 

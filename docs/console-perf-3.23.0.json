@@ -1,0 +1,12 @@
+{
+  "event_rows": 200,
+  "event_full_median_ms": 16.5,
+  "event_prepend_median_ms": 0.3,
+  "event_speedup": 55,
+  "log_rows": 800,
+  "log_full_median_ms": 15.1,
+  "log_prepend_median_ms": 0.2,
+  "log_speedup": 75.5,
+  "generated_at": "2026-12-26T00:17:16.124Z",
+  "method": "真实 Chromium 390px：离屏同宽容器内重复 24 次取中位；对比 200 条消息事件/800 行系统日志整表重建与新增 1 条增量前插（含裁剪上限）的 DOM 更新时间。"
+}

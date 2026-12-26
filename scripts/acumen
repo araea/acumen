@@ -128,7 +128,7 @@ print(f"知微 v{version} · 实例 {root}")
 if running:
     h = state['host']
     conns = state.get('satori', {}).get('connections', [])
-    online = sum(1 for c in conns if c.get('online') and c.get('events_live'))
+    online = sum(1 for c in conns if c.get('online') or c.get('events_live'))
     plugins = state.get('plugins', [])
     enabled_pkgs = sum(1 for p in plugins if any(f.get('enabled') for f in p.get('features', [])))
     jobs = state.get('jobs', {}).get('counts', {})
@@ -140,7 +140,7 @@ if running:
     print(f"  插件 {len(plugins)} 个已安装 · {enabled_pkgs} 个启用 · 任务 {active_jobs} 进行中 · 未决回执 {unresolved}")
     if conns:
         for c in conns:
-            mark = '在线' if c.get('online') and c.get('events_live') else '离线'
+            mark = '在线' if c.get('online') or c.get('events_live') else '离线'
             print(f"  连接 {c.get('login_id')} · {c.get('platform')}/{c.get('adapter')} · {mark}")
     if errs:
         print("  健康：有 worker 故障：" + '、'.join(f"{e.get('feature')}×{e.get('failures')}" for e in errs))

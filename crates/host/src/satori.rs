@@ -162,9 +162,14 @@ impl SatoriManager {
     pub fn snapshot(&self) -> Value {
         let connections: Vec<Value> = self.connections.read().unwrap().values().map(|c| {
             let profile = c.profile.read().unwrap_or_else(|e| e.into_inner()).clone();
+            // `events_live` 是宿主 WebSocket 会话仍然活着的权威事实；Satori 的 `login.status`
+            // 只是适配器某一刻上报的平台状态，可能在 QQ/微信后台驻留时滞后或误报 0。
+            // 只要事件流仍在线，对用户来说连接就是已连接/在线，不能被过期的 status 拖成离线。
+            let events_live = c.events_live.load(Ordering::Relaxed);
+            let connected = events_live || c.online.load(Ordering::Relaxed);
             json!({
                 "login_id": c.login_id, "platform": c.platform, "adapter": c.adapter, "self_id": c.self_id,
-                "online": c.online.load(Ordering::Relaxed), "events_live": c.events_live.load(Ordering::Relaxed),
+                "online": connected, "events_live": events_live, "connected": connected,
                 "connected_at": c.connected_at.load(Ordering::Relaxed),
                 "epoch": c.epoch.load(Ordering::Relaxed), "endpoint": c.endpoint,
                 "name": profile.name, "nick": profile.nick, "avatar": profile.avatar,
@@ -1021,6 +1026,21 @@ mod resolve_tests {
         assert_eq!(m.resolve_connection("red", "satori-qq", "").unwrap().login_id, "red:1");
         assert_eq!(m.resolve_connection("", "", "red:2").unwrap().login_id, "red:2");
         assert_eq!(m.resolve_connection("red", "", "red:1").unwrap().self_id, "1");
+    }
+
+    #[test]
+    fn snapshot_keeps_live_session_online_when_platform_status_is_stale() {
+        // 真实 QQ 适配器在后台驻留时可能 READY/status 报 0，但事件流仍然活着；
+        // 控制台据此显示“在线”，不能被过期的 login.status 误判成离线。
+        let m = SatoriManager::new();
+        let c = conn("red", "satori-qq", "red:9", "9", false);
+        c.events_live.store(true, Ordering::Relaxed);
+        m.connections.write().unwrap().insert("red:9".into(), c);
+        let snap = m.snapshot();
+        let item = &snap["connections"][0];
+        assert_eq!(item["online"], true);
+        assert_eq!(item["connected"], true);
+        assert_eq!(item["events_live"], true);
     }
 }
 

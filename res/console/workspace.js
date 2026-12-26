@@ -1,6 +1,7 @@
 // 首页、功能列表与搜索共用同一个操作模型。搜索只索引说明，不读取用户填写的值。
 function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErrors, pluginAllDisabled,
   updateEntries, recentPlugins, installedForEntry, pluginListSort, proTerms, proNfkc, fmtUptime, fmtSize, platformName, fmtWhen, avatarSrc }) {
+  const connLive = (c) => !!(c && (c.connected || c.events_live || c.online));
   const sectionIcon = { ai: 'sparkle', chat: 'chat', group: 'user', media: 'photo', feed: 'bell', system: 'grid' };
   const icons = {
     ambient: 'chat', oai: 'sparkle', welcome: 'user', sticker: 'face', help: 'book',
@@ -95,16 +96,16 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
       '<circle cx="192" cy="42" r="2" fill="currentColor" fill-opacity=".4"/>' +
       '<path d="M58 204c38-36 84-46 128-34v34H58Z" fill="currentColor" fill-opacity=".05"/>' +
       '<g transform="translate(120 112) rotate(-5)">' +
-        '<path d="M-64 14C-64-24-34-46 4-46H8C48-46 70-25 70 10C70 40 48 58 27 63L24 77C22.7 82.7 18.1 83.4 13.5 80L-4 67C-46 67-64 44-64 14Z" fill="#000" fill-opacity=".2" transform="translate(4 7)"/>' +
+        '<path d="M-64 14C-64-24-34-46 4-46H8C48-46 70-25 70 10C70 40 48 58 27 63L24 77C22.7 82.7 18.1 83.4 13.5 80L-4 67C-46 67-64 44-64 14Z" fill="var(--zw-mascot-shadow, rgba(0,0,0,.18))" transform="translate(4 7)"/>' +
         '<path d="M-64 10C-64-28-34-48 4-48H8C48-48 70-27 70 8C70 37 48 55 27 60L24 74C22.7 79.7 18.1 80.4 13.5 77L-4 64C-46 64-64 41-64 10Z" fill="var(--zw-mascot-bg)"/>' +
-        '<path d="M-52-18C-38-40-2-47 28-42" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-opacity=".7"/>' +
+        '<path d="M-52-18C-38-40-2-47 28-42" stroke="var(--zw-mascot-highlight, #fff)" stroke-width="4" stroke-linecap="round" stroke-opacity=".7"/>' +
         '<rect x="-38" y="-14" width="21" height="34" rx="10.5" fill="var(--zw-mascot-eye)"/>' +
         '<rect x="9" y="-14" width="21" height="34" rx="10.5" fill="var(--zw-mascot-eye)"/>' +
         '<circle cx="-29" cy="-5" r="4" fill="var(--zw-mascot-bg)" fill-opacity=".96"/><circle cx="18" cy="-5" r="4" fill="var(--zw-mascot-bg)" fill-opacity=".96"/>' +
         '<ellipse cx="-45" cy="20" rx="8" ry="4" fill="var(--zw-mascot-cheek)"/><ellipse cx="31" cy="20" rx="8" ry="4" fill="var(--zw-mascot-cheek)"/>' +
-        '<path d="M-5-52C-1-72 14-88 38-88C47-88 50-82 43-75C30-63 13-56-5-52Z" fill="#47b99c"/>' +
+        '<path d="M-5-52C-1-72 14-88 38-88C47-88 50-82 43-75C30-63 13-56-5-52Z" fill="var(--zw-mascot-leaf, #47b99c)"/>' +
         '<path d="M-7-53C0-74 15-89 39-89C46-89 49-84 43-77C29-64 12-57-7-53Z" fill="var(--zw-mascot-accent)"/>' +
-        '<path d="M-3-54C9-69 25-79 38-81C25-73 14-64 8-54Z" fill="#fff" fill-opacity=".55"/>' +
+        '<path d="M-3-54C9-69 25-79 38-81C25-73 14-64 8-54Z" fill="var(--zw-mascot-highlight, #fff)" fill-opacity=".55"/>' +
       '</g></svg>';
   }
   function parseHomeLog(line) {
@@ -122,7 +123,7 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
     const d = store.data;
     if (store.query.trim()) return renderResults();
     const conns = d.satori?.connections || [];
-    const live = conns.filter(c => c.online && c.events_live).length;
+    const live = conns.filter(connLive).length;
     const accounts = d.host.satori_accounts;
     const unconfigured = !live && accounts === 0;
     const errors = d.plugins.filter(pluginHasErrors);
@@ -196,8 +197,8 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
     const accountRows = conns.length ? conns.map((c) => {
       const plat = platformName ? platformName(c.platform) : (c.platform || '平台');
       const platKey = /微信/.test(plat) || /wx|wechat/i.test(String(c.platform || '') + ' ' + String(c.adapter || '')) ? 'wechat' : (/QQ/i.test(plat) ? 'qq' : 'other');
-      const on = !!(c.online && c.events_live);
-      const linking = !on && !!(c.online || c.events_live);
+      const on = connLive(c);
+      const linking = !on && !!(c && c.online);
       const state = on ? '在线' : (linking ? '连接中' : '离线');
       const initial = plat === '微信' ? '微' : plat === 'QQ' ? 'Q' : (plat[0] || '?');
       const id = c.self_id || (String(c.login_id || '').split(':').slice(1).join(':') || c.login_id || '等待账号信息');

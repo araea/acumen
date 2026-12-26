@@ -110,7 +110,9 @@ pub fn inbound_record(event: &InboundEvent) -> Option<Value> {
         || raw.pointer("/_data/lift_ban").and_then(Value::as_bool) == Some(true);
     let reason = first_str(raw, &["/reason", "/_data/reason"]);
     let mut text = event.text.clone();
-    if text.is_empty() {
+    // 消息正文已由解析器从 Satori XML 提取；正文为空代表纯媒体/表情消息，
+    // 绝不能回退到 raw content，否则 <img src="internal:..."/> 这样的原始标签会进入时间线。
+    if text.is_empty() && event.topic != "message.created" {
         text = first_str(raw, &["/message/content", "/content"]);
     }
     let text = clean_text(&text);
@@ -475,5 +477,25 @@ mod tests {
         assert_eq!(restored["events"].as_array().unwrap().len(), 3);
         assert_eq!(log2.latest_id(), 3);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn image_only_message_does_not_leak_raw_satori_xml() {
+        let event = InboundEvent {
+            topic: "message.created".into(),
+            platform: "red".into(),
+            adapter: "satori-qq".into(),
+            login_id: "red:1".into(),
+            group_id: Some("g1".into()),
+            channel_id: "g1".into(),
+            user_id: "u1".into(),
+            text: String::new(),
+            segments: json!([{"type": "image", "data": {"src": "internal:red/1/_tmp/a.image"}}]),
+            raw: json!({"message": {"content": "<img src=\"internal:red/1/_tmp/a.image\" summary=\"[动画表情]\"/>"}}),
+            ..Default::default()
+        };
+        let rec = inbound_record(&event).expect("record");
+        assert_eq!(rec["text"], "");
+        assert_eq!(rec["segments"][0], "image");
     }
 }

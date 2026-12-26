@@ -1,0 +1,93 @@
+{
+  "version": "3.23.0",
+  "recorded_at": 1798245068,
+  "host": "3.23.0",
+  "console": "3.23.0",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins_changed": {},
+  "plugins_unchanged_other": 28,
+  "upstream_reference": "Material 3 Expressive navigation drawer / segmented buttons / motion 规范、Apple HIG（leading navigation、44pt 触控、Reduce Motion）、WCAG 2.2 AA；纸感令牌引擎沿用 theme.js v4",
+  "tuf": {
+    "timestamp_version": 36,
+    "targets_version": 36,
+    "snapshot_version": 36,
+    "timestamp_sha256": "3e095e919ddb9848765beb2ef500b5ffdb1b15e7b43eb8c934c9ce6f5a309502",
+    "targets_total": 367,
+    "published_files": 36,
+    "sequence": [
+      "v36 unchanged (no plugin changes); console/3.23.0 + core/3.23.0 + latest uploaded (36 files, 484 skipped vs v36 baseline)"
+    ]
+  },
+  "host_binary": {
+    "sha256": "855a9c4deb9532d0e61159b0dd4eb04c3f345bacdea8dc897ed8919581839e08",
+    "size": 29239656
+  },
+  "console_bundle": {
+    "sha256": "b401db031449843033658262fe48feb8adb34721cbc9ab9b3247cb89d987e882",
+    "files": 32,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "version": "3.23.0"
+  },
+  "core": {
+    "sha256": "b31f4ac7d622f20b3133b1e8fe90b2de4ba9eb4a9b74e5db6c4050b5dd004aea",
+    "size": 12001595,
+    "filename": "acumen-3.23.0-android-aarch64.gz",
+    "source_sha256": "855a9c4deb9532d0e61159b0dd4eb04c3f345bacdea8dc897ed8919581839e08"
+  },
+  "artifacts": {
+    "acumen-3.23.0-android-aarch64.gz": {
+      "size": 11985246,
+      "sha256": "7470870da2326c254a6e2ccd15834fedbdff1c23d1ae18d7b77f7e46ead923dc"
+    },
+    "acumen-v3-3.23.0-offline.tar.gz": {
+      "size": 62241624,
+      "sha256": "6cf38e864ec4e39a15ae60420196ae2d0aeff1cb32e346b4faf7afec381386de"
+    },
+    "acumen-v3-3.23.0-repo.tar.gz": {
+      "size": 49867038,
+      "sha256": "473690dad5d550279e48f4e8119d758d19814c975adf505fc119e07496ec7ce1"
+    },
+    "acumen-sdk-3.8.0.tar.gz": {
+      "size": 24029,
+      "sha256": "32da1051961ea3cde6003d8884d076e279c486d07f82d212a8d125e93cd981fe"
+    }
+  },
+  "changed_packages": {},
+  "tests": {
+    "cargo_test_workspace": "passed (host 24 passed/7 ignored including new snapshot-online + image-only event tests; all workspace crates passed)",
+    "logs_events_py": "29/29 (docs/logs-events-results.json; system log cache 151.9x this run)",
+    "console_py": "passed (ui_audit 43/43, stability 13/13, interactive/receipts/gallery/oai/lifecycle)",
+    "console_pro_py": "69/69",
+    "redesign_py": "passed (ui_redesign_e2e 64/64)",
+    "memory_search_py": "37/37 (ui_memory_e2e 20/20)",
+    "ui_prod_check_py": "passed",
+    "quality_ui_3_23_0": "20/20 production (docs/ui-quality-3.23.0.json)",
+    "prod_ui_readonly": "30/30 production (docs/prod-ui-results-3.23.0.json)",
+    "contrast_13_pages": "0 violations light/dark (docs/console-contrast-3.23.0.json)",
+    "theme_matrix": "648 combos / 4536 assertions, 0 failures, min 4.93:1 (docs/theme-contrast-3.23.0.json)",
+    "perf_dom_updates": {
+      "event_full_ms": 16.5,
+      "event_prepend_ms": 0.3,
+      "event_speedup": 55.0,
+      "log_full_ms": 15.1,
+      "log_prepend_ms": 0.2,
+      "log_speedup": 75.5,
+      "evidence": "docs/console-perf-3.23.0.json"
+    }
+  },
+  "evidence": [
+    "docs/release-3.23.0.json",
+    "docs/production-3.23.0.json",
+    "docs/design-3.23.0.md",
+    "docs/console-design-options-3.23.0.json",
+    "docs/console-contrast-3.23.0.json",
+    "docs/theme-contrast-3.23.0.json",
+    "docs/console-perf-3.23.0.json",
+    "docs/ui-quality-3.23.0.json",
+    "docs/prod-ui-results-3.23.0.json",
+    "docs/release-meta.json"
+  ],
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.23.0-20261226-082715",
+  "github_release": "https://github.com/araea/acumen/releases/tag/v3.23.0"
+}

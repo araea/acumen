@@ -52,7 +52,7 @@ body[data-tab=home] .brand-status-row .status-badge { display: none; }
 .rail-more { display: none; }
 .drawer-tools { display: flex; align-items: center; padding-top: 6px; border-top: 1px solid var(--md-outline-variant); }
 .drawer-foot { border: 0; flex: 1; padding: 4px 10px; }
-.drawer-link span { color: var(--md-primary); margin-inline-start: auto; }
+.drawer-link .drawer-count { color: var(--md-on-surface-variant); margin-inline-start: auto; }
 .drawer-nav { overscroll-behavior: contain; }
 .nav-drawer { background: var(--md-surface); }
 .card {

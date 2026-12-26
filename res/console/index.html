@@ -53,16 +53,17 @@
     }
   } catch {}
 </script>
-<link rel="stylesheet" href="tokens.css?v=3.21.0">
-<link rel="stylesheet" href="app.css?v=3.21.0">
-<link rel="stylesheet" href="pro.css?v=3.21.0">
-<link rel="stylesheet" href="redesign.css?v=3.21.0">
-<link rel="stylesheet" href="workspace.css?v=3.21.0">
-<link rel="stylesheet" href="library.css?v=3.21.0">
-<link rel="stylesheet" href="dock.css?v=3.21.0">
-<link rel="stylesheet" href="editor.css?v=3.21.0">
-<link rel="stylesheet" href="ui.css?v=3.21.0">
-<link rel="stylesheet" href="logs.css?v=3.21.0">
+<link rel="stylesheet" href="tokens.css?v=3.23.0">
+<link rel="stylesheet" href="app.css?v=3.23.0">
+<link rel="stylesheet" href="pro.css?v=3.23.0">
+<link rel="stylesheet" href="redesign.css?v=3.23.0">
+<link rel="stylesheet" href="workspace.css?v=3.23.0">
+<link rel="stylesheet" href="library.css?v=3.23.0">
+<link rel="stylesheet" href="dock.css?v=3.23.0">
+<link rel="stylesheet" href="editor.css?v=3.23.0">
+<link rel="stylesheet" href="ui.css?v=3.23.0">
+<link rel="stylesheet" href="logs.css?v=3.23.0">
+<link rel="stylesheet" href="polish.css?v=3.23.0">
 </head>
 <body data-boot="loading">
 <a class="skip-link" href="#content">跳到正文</a>
@@ -82,6 +83,7 @@
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v3.5a5 5 0 0 1-10 0V8ZM12 16.5V21"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><path d="m9.4 4.7.6-2h4l.6 2 2 1.1 2.1-.4 2 3.5-1.5 1.6v2.9l1.5 1.7-2 3.5-2.1-.4-2 1.1-.6 2h-4l-.6-2-2-1.1-2.1.4-2-3.5 1.5-1.7v-2.9L3.3 9l2-3.6 2.1.4Z"/><circle cx="12" cy="12" r="3.3"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10q0-1 1-1.8l6.6-5q1.4-1.1 2.8 0l6.6 5Q21 9 21 10v8q0 3-3 3h-3v-6q0-1-1-1h-4q-1 0-1 1v6H6q-3 0-3-3Z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
   <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
   <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h8m4 0h4M4 17h4m4 0h8"/><circle cx="14" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/></symbol>
@@ -112,6 +114,7 @@
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v9A2.5 2.5 0 0 0 6.5 18H8"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M9 7V4.5h6V7M7 7l.8 12.5h8.4L17 7M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-top" viewBox="0 0 24 24"><path d="M12 20V7m0 0-4.5 4.5M12 7l4.5 4.5M5 3h14"/></symbol>
   <symbol id="i-bottom" viewBox="0 0 24 24"><path d="M12 4v13m0 0-4.5-4.5M12 17l4.5-4.5M5 21h14"/></symbol>
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="8.2" cy="9.2" r="1.4"/><path d="m4 17 4.5-4 3.5 3 4-4.5L20 16"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.7 5.2L19 10l-5.3 1.8L12 17l-1.7-5.2L5 10l5.3-1.8L12 3ZM18.5 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2Z"/></symbol>
@@ -177,7 +180,7 @@
 </div>
 
 <div id="drawer-scrim" class="scrim" hidden></div>
-<aside id="nav-drawer" class="nav-drawer" role="dialog" aria-modal="true" aria-label="全部功能导航" hidden>
+<aside id="nav-drawer" class="nav-drawer" role="dialog" aria-modal="true" aria-label="全部功能导航" tabindex="-1" hidden>
   <div class="drawer-head">
     <div class="brand brand-small">
       <span class="brand-glyph" aria-hidden="true"><svg class="brand-logo" viewBox="0 0 512 512" width="34" height="34"><use href="#i-logo"/></svg></span>
@@ -188,7 +191,7 @@
   <nav class="drawer-nav" aria-label="页面">
     <div class="drawer-group-label">日常使用</div>
     <button class="drawer-link" data-nav="home" type="button"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>首页</button>
-    <button class="drawer-link" data-nav="installed" type="button"><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg>我的功能<span id="badge-installed"></span></button>
+    <button class="drawer-link" data-nav="installed" type="button"><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg>我的功能<span id="badge-installed" class="drawer-count"></span></button>
     <button class="drawer-link" data-nav="available" type="button"><svg class="ico" aria-hidden="true"><use href="#i-compass"/></svg>发现新功能</button>
     <button class="drawer-link" data-nav="memory" type="button"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>搜索聊天记忆</button>
     <button class="drawer-link" data-nav="logs" type="button"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg>实时日志</button>
@@ -199,7 +202,7 @@
     <button class="drawer-link" data-nav="oai" type="button"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>AI 供应商与房间</button>
     <button class="drawer-link" data-nav="ambient" type="button"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>角色与记录</button>
     <button class="drawer-link" data-nav="jobs" type="button"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>后台任务</button>
-    <button class="drawer-link" data-nav="updates" type="button"><svg class="ico" aria-hidden="true"><use href="#i-update"/></svg>更新<span id="badge-updates"></span></button>
+    <button class="drawer-link" data-nav="updates" type="button"><svg class="ico" aria-hidden="true"><use href="#i-update"/></svg>更新<span id="badge-updates" class="drawer-count accent"></span></button>
     <button class="drawer-link" data-nav="recovery" type="button"><svg class="ico" aria-hidden="true"><use href="#i-pulse"/></svg>运行状态与消息送达</button>
     <details class="drawer-adv" id="drawer-adv">
       <summary><span><b>高级工具</b><small>配置总览、离线安装、审计、迁移与备份</small></span><svg class="ico ico-sm" aria-hidden="true"><use href="#i-gear"/></svg></summary>
@@ -264,9 +267,10 @@
   <figure><img id="photo-lightbox-img" alt="" decoding="async" referrerpolicy="no-referrer"><figcaption id="photo-lightbox-caption"></figcaption></figure>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<button type="button" class="log-jump-latest" id="log-jump-latest" data-action="logs-jump-latest" hidden><span class="jump-dot" aria-hidden="true"></span><svg class="ico" aria-hidden="true"><use href="#i-top"/></svg><span class="jump-label">回到最新</span></button>
 <div id="busy" class="busy" hidden aria-hidden="true"><span class="spinner"></span></div>
-<script src="workspace.js?v=3.21.0"></script>
-<script src="app.js?v=3.21.0"></script>
+<script src="workspace.js?v=3.23.0"></script>
+<script src="app.js?v=3.23.0"></script>
 <script>setTimeout(function(){if(document.body&&document.body.dataset.boot==='loading')document.body.dataset.boot='ready';},9000);</script>
 </body>
 </html>

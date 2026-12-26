@@ -59,8 +59,8 @@
       "ok": true,
       "detail": {
         "anim": "none",
-        "mut": 2,
-        "child": 1,
+        "mut": 0,
+        "child": 0,
         "y0": 500,
         "y1": 500,
         "toast": "toast",
@@ -74,11 +74,11 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 309,
-        "y1": 309,
+        "y0": 500,
+        "y1": 500,
         "toast": "toast",
         "overflow": 0,
-        "text": "实时日志  合并宿主与插件运行日志，按时间排序并脱敏；可搜索、按级别与来源筛选，"
+        "text": "实时日志 刷新 复制 导出 消息与事件 系统日志 全部 信息 警告 错误 调试 "
       }
     },
     "tab_config_stable": {

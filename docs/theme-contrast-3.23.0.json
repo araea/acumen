@@ -1,0 +1,87 @@
+{
+  "generated_at": "2026-12-26T00:18:39.874Z",
+  "engine": "theme.js OKLCH v4",
+  "combos": 648,
+  "assertions": 4536,
+  "failures": 0,
+  "worst": {
+    "heroTitle": {
+      "ratio": 11.73,
+      "min": 4.5,
+      "seed": "#a8326f",
+      "paper": "cream",
+      "variant": "fidelity",
+      "mode": "light",
+      "contrast": "system",
+      "fg": "#2a2418",
+      "bg": "#fcd7e6"
+    },
+    "heroSub": {
+      "ratio": 4.93,
+      "min": 4.5,
+      "seed": "#a8326f",
+      "paper": "fog",
+      "variant": "expressive",
+      "mode": "light",
+      "contrast": "high",
+      "fg": "#53606a",
+      "bg": "#fcd7e6"
+    },
+    "heroKicker": {
+      "ratio": 12.78,
+      "min": 4.5,
+      "seed": "#f59e0b",
+      "paper": "cream",
+      "variant": "monochrome",
+      "mode": "light",
+      "contrast": "high",
+      "fg": "#2a2418",
+      "bg": "#f3e9d5"
+    },
+    "heroPrimaryMetric": {
+      "ratio": 6.3,
+      "min": 4.5,
+      "seed": "#2f6f5f",
+      "paper": "cream",
+      "variant": "fidelity",
+      "mode": "light",
+      "contrast": "system",
+      "fg": "#1b5e4e",
+      "bg": "#f2e9d4"
+    },
+    "heroLeadAction": {
+      "ratio": 7.33,
+      "min": 4.5,
+      "seed": "#2f6f5f",
+      "paper": "white",
+      "variant": "fidelity",
+      "mode": "light",
+      "contrast": "system",
+      "fg": "#f6fcfa",
+      "bg": "#1b5e4e"
+    },
+    "heroGhost": {
+      "ratio": 12.74,
+      "min": 4.5,
+      "seed": "#4b5563",
+      "paper": "cream",
+      "variant": "fidelity",
+      "mode": "light",
+      "contrast": "system",
+      "fg": "#2a2418",
+      "bg": "#f2e9d4"
+    },
+    "drawerBadge": {
+      "ratio": 5.65,
+      "min": 4.5,
+      "seed": "#f59e0b",
+      "paper": "fog",
+      "variant": "monochrome",
+      "mode": "light",
+      "contrast": "high",
+      "fg": "#53606a",
+      "bg": "#edf0f2"
+    }
+  },
+  "note": "保守取 hero 渐变最深处（primary/tertiary container 与纸面）作为背景计算 WCAG 2.2 对比度；实际绘制中文字位于更亮的纸面一侧。"
+}

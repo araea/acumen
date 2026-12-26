@@ -1,0 +1,249 @@
+{
+  "generated_at": "2026-12-26T00:09:54.658Z",
+  "problem": "首页在岗卡与全页纸感主题割裂：旧版固定深色石墨块不随纸色/点缀色/明暗变化；外观页实时预览同样是固定深色，和实际主题不统一。",
+  "criteria": [
+    "主题一致性（纸色/点缀色/明暗自动适配）",
+    "WCAG 2.2 AA 文字与控件对比度（≥4.5:1，保守取渐变最深处）",
+    "M3 Expressive 的安静有呼吸感与品牌机器人角色延续",
+    "移动端首屏完整与头像安全区（不裁切、不溢出）"
+  ],
+  "options": {
+    "a": {
+      "name": "晨光纸韵 · Aurora Paper",
+      "description": "沿用纸感系统令牌：白纸/米黄/雾灰画布上叠加 primary/tertiary container 的柔和晨光，机器人置于圆形柔光轨道，读数使用浅色 tonal 纸片；随种子色与明暗自动换气。",
+      "pros": [
+        "与全页纸面/卡片/列表同源，主题一致性最高",
+        "双模式自动适配，无需维护固定深色分支",
+        "机器人暖纸形象保留品牌识别"
+      ],
+      "cons": [
+        "视觉冲击较克制，依靠点缀色体现个性"
+      ]
+    },
+    "b": {
+      "name": "墨色书封 · Adaptive Ink",
+      "description": "保留深色书封对比，但背景改用 M3 inverse-surface 并注入种子色光晕，读数/按钮随之适配。",
+      "pros": [
+        "首页视觉锚点最强，层次分明"
+      ],
+      "cons": [
+        "浅色纸面下仍是异质深色区域，正是用户指出的割裂感来源；浅色纸与深色块切换产生跳变"
+      ],
+      "contrastNote": "kicker 浅字叠深底，实际对比高"
+    },
+    "c": {
+      "name": "双色刊头 · Tonal Split",
+      "description": "整张卡片填充 primary-container，右侧机器人为浅色圆角插画砖，读数回到 surface-container-lowest。",
+      "pros": [
+        "主题色存在感强，M3E 跳色表达明显"
+      ],
+      "cons": [
+        "整体像警示/强调横幅，长时间首页观看偏重；不同种子色下机器人与背景关系变化大"
+      ]
+    }
+  },
+  "scenarios": {
+    "light-default": {
+      "theme": "light",
+      "paper": "white",
+      "seed": "#4b5563",
+      "variant": "tonal"
+    },
+    "dark-default": {
+      "theme": "dark",
+      "paper": "white",
+      "seed": "#4b5563",
+      "variant": "tonal"
+    },
+    "light-cream-blue": {
+      "theme": "light",
+      "paper": "cream",
+      "seed": "#2563a8",
+      "variant": "tonal"
+    },
+    "dark-fog-green": {
+      "theme": "dark",
+      "paper": "fog",
+      "seed": "#2f6f5f",
+      "variant": "tonal"
+    }
+  },
+  "measurements": {
+    "a": {
+      "light-default": {
+        "contrast": {
+          "title": 12.97,
+          "sub": 5.58,
+          "kicker": 16.13,
+          "lead": 7.56,
+          "metric": 6.15,
+          "metricLabel": 5.58
+        },
+        "minContrast": 5.58,
+        "heroHeight": 243,
+        "artInside": true,
+        "overflow": 0
+      },
+      "dark-default": {
+        "contrast": {
+          "title": 12.51,
+          "sub": 7.27,
+          "kicker": 14.2,
+          "lead": 9.91,
+          "metric": 7.76,
+          "metricLabel": 7.27
+        },
+        "minContrast": 7.27,
+        "heroHeight": 243,
+        "artInside": true,
+        "overflow": 0
+      },
+      "light-cream-blue": {
+        "contrast": {
+          "title": 11.95,
+          "sub": 5.39,
+          "kicker": 14.28,
+          "lead": 7.55,
+          "metric": 6.14,
+          "metricLabel": 5.39
+        },
+        "minContrast": 5.39,
+        "heroHeight": 243,
+        "artInside": true,
+        "overflow": 0
+      },
+      "dark-fog-green": {
+        "contrast": {
+          "title": 12.57,
+          "sub": 8.1,
+          "kicker": 14.34,
+          "lead": 10.05,
+          "metric": 7.83,
+          "metricLabel": 8.1
+        },
+        "minContrast": 7.83,
+        "heroHeight": 243,
+        "artInside": true,
+        "overflow": 0
+      }
+    },
+    "b": {
+      "light-default": {
+        "contrast": {
+          "title": 12.53,
+          "sub": 8.24,
+          "kicker": 8.77,
+          "lead": 7.56,
+          "metric": 9.33,
+          "metricLabel": 6.14
+        },
+        "minContrast": 6.14,
+        "heroHeight": 243,
+        "artInside": true,
+        "overflow": 0
+      },
+      "dark-default": {
+        "contrast": {
+          "title": 14.02,
+          "sub": 7.29,
+          "kicker": 11.1,
+          "lead": 9.91,
+          "metric": 11.56,
+          "metricLabel": 6.01
+        },
+        "minContrast": 6.01,
+        "heroHeight": 243,
+        "artInside": true,
+        "overflow": 0
+      },
+      "light-cream-blue": {
+        "contrast": {
+          "title": 12.53,
+          "sub": 8.24,
+          "kicker": 8.77,
+          "lead": 7.55,
+          "metric": 9.33,
+          "metricLabel": 6.14
+        },
+        "minContrast": 6.14,
+        "heroHeight": 243,
+        "artInside": true,
+        "overflow": 0
+      },
+      "dark-fog-green": {
+        "contrast": {
+          "title": 14.02,
+          "sub": 7.29,
+          "kicker": 11.1,
+          "lead": 10.05,
+          "metric": 11.56,
+          "metricLabel": 6.01
+        },
+        "minContrast": 6.01,
+        "heroHeight": 243,
+        "artInside": true,
+        "overflow": 0
+      }
+    },
+    "c": {
+      "light-default": {
+        "contrast": {
+          "title": 11.52,
+          "sub": 6.19,
+          "kicker": 7.56,
+          "lead": 7.56,
+          "metric": 16.13,
+          "metricLabel": 6.94
+        },
+        "minContrast": 6.19,
+        "heroHeight": 243,
+        "artInside": true,
+        "overflow": 0
+      },
+      "dark-default": {
+        "contrast": {
+          "title": 11.12,
+          "sub": 7.35,
+          "kicker": 9.91,
+          "lead": 9.91,
+          "metric": 16.09,
+          "metricLabel": 9.35
+        },
+        "minContrast": 7.35,
+        "heroHeight": 243,
+        "artInside": true,
+        "overflow": 0
+      },
+      "light-cream-blue": {
+        "contrast": {
+          "title": 11.47,
+          "sub": 6.19,
+          "kicker": 7.55,
+          "lead": 7.55,
+          "metric": 14.28,
+          "metricLabel": 6.44
+        },
+        "minContrast": 6.19,
+        "heroHeight": 243,
+        "artInside": true,
+        "overflow": 0
+      },
+      "dark-fog-green": {
+        "contrast": {
+          "title": 11.13,
+          "sub": 7.36,
+          "kicker": 10.05,
+          "lead": 10.05,
+          "metric": 16.46,
+          "metricLabel": 10.61
+        },
+        "minContrast": 7.36,
+        "heroHeight": 243,
+        "artInside": true,
+        "overflow": 0
+      }
+    }
+  },
+  "chosen": "a",
+  "chosen_reason": "A 方案在四个主题场景下最贴合「石墨 · 纸感」体系，对比度全部达到 WCAG AA 且标题 ≥11.5:1；B 与旧版同样割裂，C 过于强调且色相变化风险大。A 保留机器人暖纸形象与轻量动效，视觉安静但不平庸。"
+}

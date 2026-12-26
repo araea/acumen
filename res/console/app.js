@@ -24,8 +24,8 @@
     focusReturn: null, drawerOpen: false,
     settingsTab: 'general', settings: null, settingsForm: null, settingsInitial: '', settingsError: '', settingsBackup: null, scopeQuick: 'all', dirIndex: {}, dirAt: 0, dirLoading: false,
     backups: null, backupsError: '', backupDetail: null, backupDetailError: '', backupsBusy: false,
-    logsData: null, logsError: '', logQuery: '', logLevel: '', logFile: '', logFollow: true, logsBusy: false,
-    logsMode: 'system', eventsData: null, eventsError: '', eventsBusy: false, eventsFilter: 'all', eventsQuery: '', eventsGroup: '', eventsPlatform: '', eventsFollow: true, eventStream: null, eventStreamOn: false, eventRenderLimit: 200, eventFlushTimer: null,
+    logsData: null, logsError: '', logQuery: '', logLevel: '', logFile: '', logFollow: true, logUserPaused: false, logsAway: 0, logsBusy: false,
+    logsMode: 'system', eventsData: null, eventsError: '', eventsBusy: false, eventsFilter: 'all', eventsQuery: '', eventsGroup: '', eventsPlatform: '', eventsFollow: true, eventsUserPaused: false, eventsAway: 0, eventStream: null, eventStreamOn: false, eventRenderLimit: 200, eventFlushTimer: null,
     auditData: null, auditError: '', auditQuery: '', auditBusy: false,
     migrateData: null, migrateVerify: null, migrateError: '', migrateBusy: false,
     sectionFilter: 'all', quickFilter: 'all', sorts: { installed: 'default', available: 'default', config: 'default' }, fieldErrors: {},
@@ -37,6 +37,18 @@
     failedDismissed: [], unverifiedReceipts: [], failFilter: 'all', receiptBusy: '', stateEtag: '', stateFetching: false, recoverySeq: 0, tasksExpanded: false, recoveryPrefetching: false, recoveryLoadedAt: 0, jobsShowAll: false, failedDismissedOpen: false, unverifiedOpen: false, confirmResolver: null, logStick: true, logFilterSig: '',
   };
   const FORM_TABS = ['config','settings','appearance','logs','audit','migrate','backups','ambient','oai','memory'];
+  const PAGE_PARENT = { available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings', updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' };
+  const pageParentTab = (tab) => PAGE_PARENT[tab] || (MAIN_TABS.includes(tab) ? tab : 'home');
+  const pageIsPrimary = (tab) => MAIN_TABS.includes(tab);
+  store.tabStack = [store.tab];
+  const currentBackTab = () => {
+    const stack = store.tabStack || [];
+    const cur = store.tab;
+    if (stack.length > 1 && stack[stack.length - 2] !== cur) return stack[stack.length - 2];
+    const parent = pageParentTab(cur);
+    return parent !== cur ? parent : null;
+  };
+
   const cnTime = (value, ms = false) => { const n = Number(value || 0); if (!n) return '—'; const d = new Date(ms ? n : n * 1000); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const monogram = (name, id) => {
@@ -110,6 +122,8 @@
   const fmtUptime = (s) => { s = Number(s || 0); if (s < 60) return s + ' 秒'; if (s < 3600) return Math.floor(s / 60) + ' 分钟'; if (s < 86400) return Math.floor(s / 3600) + ' 小时 ' + Math.floor((s % 3600) / 60) + ' 分'; return Math.floor(s / 86400) + ' 天 ' + Math.floor((s % 86400) / 3600) + ' 小时'; };
   const p2 = (n) => String(n).padStart(2, '0');
   const fmtWhen = (sec) => { const n = Number(sec || 0); if (!n) return '—'; if (n <= 1) return '即将运行'; const d = new Date(n * 1000); if (Number.isNaN(d.getTime())) return '—'; return p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+  // 连接是否在线：以宿主事件流 / 连接快照为准；兼容旧宿主仅 online=true 的情况。
+  const connLive = (c) => !!(c && (c.connected || c.events_live || c.online));
   const fmtEvery = (sec) => { let s = Number(sec || 0); if (!s) return '—'; if (s < 60) return '每 ' + s + ' 秒'; if (s < 3600) return '每 ' + (Math.round(s / 60 * 10) / 10) + ' 分钟'; if (s < 86400) return '每 ' + (Math.round(s / 3600 * 10) / 10) + ' 小时'; return '每 ' + (Math.round(s / 86400 * 10) / 10) + ' 天'; };
 
   /* ==================== 外观与阅读 ====================
@@ -357,7 +371,7 @@
     const d = store.data;
     if (!d) { if (store.chromeCache.drawer !== 'offline') { store.chromeCache.drawer = 'offline'; foot.innerHTML = '尚未连接宿主'; } return; }
     const conns = (d.satori && d.satori.connections) || [];
-    const online = conns.filter((c) => c.online && c.events_live).length;
+    const online = conns.filter(connLive).length;
     const html = '<b>知微 v' + esc(d.host.version) + '</b><span>' + online + ' 个账号在线 · ' + d.plugins.length + ' 项功能</span>';
     if (store.chromeCache.drawer === html) return;
     store.chromeCache.drawer = html; foot.innerHTML = html;
@@ -371,8 +385,7 @@
     if (!drawer || !drawer.hidden) return;
     drawer.hidden = false; scrim.hidden = false; scrim.classList.add('show'); store.drawerOpen = true; updateDrawerActive(); renderDrawerFoot();
     const adv = $('#drawer-adv'); if (adv && adv.querySelector('.drawer-link.active')) adv.open = true;
-    const active = drawer.querySelector('.drawer-link.active') || drawer.querySelector('.drawer-link');
-    if (active) { try { active.focus({ preventScroll: true }); } catch {} }
+    try { drawer.focus({ preventScroll: true }); } catch {}
   }
   function closeDrawer(restoreFocus = true) {
     const drawer = $('#nav-drawer'), scrim = $('#drawer-scrim');
@@ -422,7 +435,7 @@
       return;
     }
     const conns = (d.satori && d.satori.connections) || [];
-    const online = conns.filter((c) => c.online && c.events_live).length;
+    const online = conns.filter(connLive).length;
     const statusText = online ? online + ' 个账号在线' : d.host.satori_accounts === 0 ? '待添加账号' : '等待连接';
     if (el.textContent !== statusText) el.textContent = statusText;
     const titleText = '实例目录：' + (d.host.instance_root || '');
@@ -1131,12 +1144,12 @@
     const conns = (d.satori && d.satori.connections) || [];
     const workers = d.workers || [];
     const errors = d.worker_errors || [];
-    const connHtml = conns.length ? conns.map((c) => '<li><b>' + esc(c.login_id) + '</b> · ' + esc(c.platform) + '/' + esc(c.adapter) + ' · ' + (c.online && c.events_live ? '在线' : '离线') + ' · epoch ' + esc(c.epoch) + '</li>').join('') : '<li>暂无连接</li>';
+    const connHtml = conns.length ? conns.map((c) => '<li><b>' + esc(c.login_id) + '</b> · ' + esc(c.platform) + '/' + esc(c.adapter) + ' · ' + (connLive(c) ? '在线' : '离线') + ' · epoch ' + esc(c.epoch) + '</li>').join('') : '<li>暂无连接</li>';
     const workerHtml = workers.length ? workers.map((w) => '<li><b>' + esc(w.feature) + '</b> v' + esc(w.version) + ' · pid ' + esc(w.pid) + ' · ' + (w.alive ? '运行中' : '已退出') + ' · inflight ' + esc(w.inflight) + '</li>').join('') : '<li>当前没有常驻插件进程（按需启动）</li>';
     const errHtml = errors.length ? errors.map((e) => '<li><b>' + esc(e.feature) + '</b> 连续失败 ' + esc(e.failures) + ' 次：' + esc(e.last_error) + '</li>').join('') : '<li>无故障记录</li>';
     const logs = (d.logs || []).slice(-80).join('\n');
     const failedCount = (store.failedReceipts && store.failedReceipts.length) || 0;
-    const onlineCount = conns.filter((c) => c.online && c.events_live).length;
+    const onlineCount = conns.filter(connLive).length;
     const bootText = '已稳定运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + onlineCount + '/' + conns.length + ' 个账号在线';
     const pendingShown = (store.receipts && store.receipts.length) || 0;
     const pendingSummary = Number((d.receipts_summary && d.receipts_summary.unresolved) || 0);
@@ -1889,8 +1902,8 @@
     }
   }
   function connStateLabel(c) {
-    const on = !!(c && c.online && c.events_live);
-    const linking = !on && !!(c && (c.online || c.events_live));
+    const on = connLive(c);
+    const linking = !on && !!(c && c.online);
     return { on, linking, label: on ? '在线' : linking ? '连接中' : '离线' };
   }
   function accountAvatarHtml(c, extra = '') {
@@ -1928,7 +1941,7 @@
   function accountStatus() {
     const accounts = (store.settings.settings.bots || []).filter((b) => b.enabled && b.protocol === 'satori' && b.url);
     const conns = (store.data && store.data.satori && store.data.satori.connections) || [];
-    const active = conns.filter((c) => c.online && c.events_live);
+    const active = conns.filter(connLive);
     const title = active.length ? active.length + ' 个账号在线' : conns.length ? '账号连接中' : accounts.length ? '等待连接' : '还没有启用的连接';
     const note = active.length ? (active.length === conns.length ? '全部连接运行正常，消息收发已就绪' : '部分账号尚未就绪，知微会自动重试')
       : accounts.length ? '正在等待适配器响应，请检查登录状态、服务地址和令牌；知微会自动重试。'
@@ -2414,7 +2427,7 @@
   function logEntriesHtml() {
     const rows = filteredLogs();
     if (!rows.length) return '<div class="log-empty">没有匹配的日志</div>';
-    return rows.slice(-800).map(logRowHtml).join('');
+    return rows.slice(-800).reverse().map(logRowHtml).join('');
   }
   function logFilterKey() {
     return [store.logQuery, store.logLevel, store.logFile, ((store.logsData && store.logsData.files) || []).map((f) => f.name).join(',')].join('\u0001');
@@ -2437,7 +2450,7 @@
       const changed = !store.logsData || prevTail !== nextTail || store.logsError;
       store.logsData = data; store.logsError = ''; store.dataRev += 1;
       if (store.tab === 'logs') {
-        if (silent && $('#log-entries')) { if (changed) updateLogView({ reset: true }); }
+        if (silent && $('#log-entries')) { if (changed) updateLogView(); }
         else render(true);
       }
     } catch (e) {
@@ -2487,7 +2500,7 @@
       if (!eventPlatformMatch(e, platform)) return false;
       if (!words.length) return true;
       const meta = e.meta ? JSON.stringify(e.meta) : '';
-      const hay = [e.text, e.group_name, e.group_id, e.channel_id, e.user_name, e.user_id, e.operator_name, e.operator_id, e.target_name, e.target_id, e.title, e.feature, e.topic, e.platform, meta].join(' ').toLowerCase();
+      const hay = [cleanEventText(e.text), e.group_name, e.group_id, e.channel_id, e.user_name, e.user_id, e.operator_name, e.operator_id, e.target_name, e.target_id, e.title, e.feature, e.topic, e.platform, meta].join(' ').toLowerCase();
       return words.every((w) => hay.includes(w));
     });
   }
@@ -2607,6 +2620,12 @@
     if (kind === 'request') return { badge: '请求', tone: 'feed', icon: 'bell', title: (targetName !== '成员' ? targetName + ' · ' : '') + (topic.replace(/^request\./, '') || '请求'), quote: e.text || meta.reason || '' };
     return { badge: '事件', tone: 'ai', icon: 'pulse', title: (targetName !== '成员' ? targetName + ' · ' : '') + (topic || '事件') + (sub ? '（' + sub + '）' : ''), quote: e.text || '', note: title ? '内容：' + title : '' };
   }
+  function cleanEventText(raw) {
+    let text = String(raw || '');
+    if (!text) return '';
+    if (/<\/?[a-z][^>]*>/i.test(text)) text = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    return text;
+  }
   function eventRowHtml(e) {
     const kind = String(e.kind || 'event');
     const info = eventInfo(e);
@@ -2623,12 +2642,13 @@
     let body;
     if (isMessage) {
       const outbound = kind === 'outbound';
-      const sender = outbound ? ((e.feature ? e.feature + ' 发出' : '机器人发出')) : (e.user_name || e.user_id || '未知成员');
+      const sender = outbound ? (e.user_name || e.feature || '知微') : (e.user_name || e.user_id || '未知成员');
       const showId = !outbound && e.user_name && e.user_id && e.user_name !== e.user_id;
       const mid = e.message_id ? String(e.message_id) : '';
       const who = '<div class="event-who"><b>' + esc(sender) + '</b>' + (showId ? '<span class="event-id">' + esc(e.user_id) + '</span>' : '') + (mid ? '<span class="event-msgid" title="消息 ID ' + esc(mid) + '">#' + esc(mid.slice(-8)) + '</span>' : '') + '</div>';
-      const text = e.text ? '<div class="event-text">' + esc(e.text) + '</div>' : '';
-      const empty = !e.text && !segs ? '<div class="event-text muted">（无文本内容）</div>' : '';
+      const displayText = cleanEventText(e.text);
+      const text = displayText ? '<div class="event-text">' + esc(displayText) + '</div>' : '';
+      const empty = !displayText && !segs ? '<div class="event-text muted">（无文本内容）</div>' : '';
       body = who + text + (segs ? '<div class="event-media">' + segs + '</div>' : '') + empty;
     } else {
       const quote = info.quote || '';
@@ -2643,22 +2663,71 @@
   function eventFeedHtml(rows, slice, limit) {
     if (!store.eventsData && store.eventsBusy) return '<div class="event-loading"><span class="spinner subtle"></span><span>正在读取消息与事件…</span></div>';
     if (store.eventsError && !eventsList().length) return '<div class="event-empty"><b>读取消息与事件失败</b><span>' + esc(store.eventsError) + '</span></div>';
-    if (!eventsList().length) return '<div class="event-empty"><span class="event-empty-glyph" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg></span><b>还没有消息或群事件</b><span>群里收发消息、成员进群退群、禁言、撤回或机器人改头衔后，会按时间出现在这里；系统日志保持独立，不会被消息刷屏。</span></div>';
+    if (!eventsList().length) return '<div class="event-empty"><span class="event-empty-glyph" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg></span><b>还没有消息或群事件</b><span>群里收发消息、成员进群退群、禁言、撤回或机器人改头衔后，会按时间出现在这里；最新消息在最上面，系统日志保持独立，不会被消息刷屏。</span></div>';
     if (!rows.length) return '<div class="event-empty"><b>没有匹配的消息与事件</b><span>换个关键词，或把类型、会话与平台筛选调回全部。</span></div>';
     const more = rows.length > slice.length ? '<button type="button" class="event-more" data-action="events-more">显示更早的 ' + Math.min(200, rows.length - slice.length) + ' 条<small>共 ' + rows.length + ' 条匹配</small></button>' : '';
-    return more + slice.map(eventRowHtml).join('');
+    return '<div class="event-rows">' + slice.map(eventRowHtml).join('') + '</div>' + more;
   }
   function eventCopyText() {
-    return filteredEvents().map((e) => {
+    return filteredEvents().slice().reverse().map((e) => {
       const info = eventInfo(e);
       const time = eventTime(e.ts);
       const plat = eventPlatformLabel(e.platform);
       const conv = eventConversationLabel(e);
       const head = '[' + time + ']' + (plat ? ' [' + plat + ']' : '') + ' [' + conv + '] [' + info.badge + ']';
-      if (e.kind === 'message' || e.kind === 'outbound') return head + ' ' + (e.kind === 'outbound' ? (e.feature || '机器人') : (e.user_name || e.user_id || '未知成员')) + '：' + (e.text || eventSegmentsText(e));
+      if (e.kind === 'message' || e.kind === 'outbound') return head + ' ' + (e.kind === 'outbound' ? (e.feature || '机器人') : (e.user_name || e.user_id || '未知成员')) + '：' + (cleanEventText(e.text) || eventSegmentsText(e));
       const extra = [info.title, info.quote, info.note].filter(Boolean).join(' · ');
       return head + ' ' + extra;
     }).join('\n');
+  }
+  function logTopBarOffset() {
+    const bar = $('#topbar');
+    return Math.max(48, bar ? bar.getBoundingClientRect().height : 56);
+  }
+  function logAnchorBox() {
+    if (store.tab !== 'logs') return null;
+    return store.logsMode === 'events' ? document.getElementById('event-entries') : document.getElementById('log-entries');
+  }
+  function atLogNewest() {
+    const box = logAnchorBox();
+    if (!box) return true;
+    return box.getBoundingClientRect().top >= logTopBarOffset() - 16;
+  }
+  function scrollLogToNewest(smooth = false) {
+    const box = logAnchorBox();
+    if (!box) { try { window.scrollTo(0, 0); } catch {} return; }
+    const top = Math.max(0, window.scrollY + box.getBoundingClientRect().top - logTopBarOffset() - 6);
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    try { window.scrollTo({ top, behavior: smooth && !reduce ? 'smooth' : 'auto' }); } catch { window.scrollTo(0, top); }
+  }
+  function setLogFollow(mode, on, opts = {}) {
+    if (mode === 'events') {
+      store.eventsFollow = !!on;
+      if (opts.user) store.eventsUserPaused = !on;
+      if (on) store.eventsAway = 0;
+    } else {
+      store.logFollow = !!on;
+      if (opts.user) store.logUserPaused = !on;
+      if (on) store.logsAway = 0;
+    }
+    const input = document.getElementById(mode === 'events' ? 'event-follow' : 'log-follow');
+    if (input && input.checked !== !!on) input.checked = !!on;
+    if (on) updateLogJumpPill();
+  }
+  function updateLogJumpPill() {
+    const el = document.getElementById('log-jump-latest');
+    if (!el) return;
+    if (store.tab !== 'logs') { el.hidden = true; el.classList.remove('show'); return; }
+    const events = store.logsMode === 'events';
+    const away = events ? Number(store.eventsAway || 0) : Number(store.logsAway || 0);
+    if (atLogNewest()) { el.hidden = true; el.classList.remove('show'); return; }
+    el.hidden = false;
+    const label = el.querySelector('.jump-label');
+    if (label) label.textContent = away > 0 ? (away + ' 条新' + (events ? '消息' : '日志') + ' · 回到最新') : '回到最新';
+    requestAnimationFrame(() => { if (!el.hidden) el.classList.add('show'); });
+  }
+  function eventViewKey() {
+    return [store.eventsFilter, store.eventsQuery, store.eventsGroup, store.eventsPlatform].join('\u0001');
   }
   function syncEventGroupOptions() {
     const sel = $('#event-group');
@@ -2671,27 +2740,86 @@
     if (val && !opts.some((o) => o.key === val)) { store.eventsGroup = ''; sel.value = ''; }
     sel.dataset.sig = sig;
   }
+  function updateEventMeta(rows, shown) {
+    const totalAll = eventsList().length;
+    const meta = $('#event-count');
+    if (meta) setText(meta, rows.length === totalAll ? ('最新在上 · 显示 ' + shown + ' / ' + totalAll + ' 条') : ('最新在上 · 筛选 ' + rows.length + ' / ' + totalAll + ' 条 · 显示 ' + shown + ' 条'));
+    const counts = eventCounts();
+    document.querySelectorAll('[data-event-count]').forEach((el) => { const k = el.dataset.eventCount; setText(el, String(counts[k] || 0)); });
+    const state = $('#event-stream-state');
+    if (state) setText(state, store.eventStreamOn ? '实时推送中' : '轮询回退');
+  }
   function updateEventView(opts = {}) {
     const box = $('#event-entries'); if (!box) return;
     syncEventGroupOptions();
     const rows = filteredEvents();
     const limit = Math.max(50, Math.min(1200, Number(store.eventRenderLimit) || 200));
-    const slice = rows.slice(-limit);
-    const wasStick = store.eventsFollow && (box.scrollHeight - box.scrollTop - box.clientHeight < 56);
-    const oldTop = box.scrollTop;
-    box.dataset.filterKey = [store.eventsFilter, store.eventsQuery, store.eventsGroup, store.eventsPlatform].join('\u0001');
-    box.dataset.total = String(rows.length);
-    box.dataset.count = String(slice.length);
-    box.innerHTML = eventFeedHtml(rows, slice, limit);
-    if (store.eventsFollow || opts.forceBottom) box.scrollTop = box.scrollHeight;
-    else if (!opts.reset) box.scrollTop = oldTop;
-    const totalAll = eventsList().length;
-    const meta = $('#event-count');
-    if (meta) setText(meta, rows.length === totalAll ? ('显示 ' + slice.length + ' / ' + totalAll + ' 条') : ('筛选 ' + rows.length + ' / ' + totalAll + ' 条 · 显示 ' + slice.length + ' 条'));
-    const counts = eventCounts();
-    document.querySelectorAll('[data-event-count]').forEach((el) => { const k = el.dataset.eventCount; setText(el, String(counts[k] || 0)); });
-    const state = $('#event-stream-state');
-    if (state) setText(state, store.eventStreamOn ? '实时推送中' : '轮询回退');
+    const newest = rows.slice(-limit).reverse();
+    const fkey = eventViewKey() + '\u0002' + limit;
+    const same = !opts.reset && box.dataset.filterKey === fkey && !!box.querySelector('.event-rows');
+    const prevTop = Number(box.dataset.topId || 0);
+    const prevTotal = Number(box.dataset.total || -1);
+    const newTop = newest.length ? Number(newest[0].id || 0) : 0;
+    const topH = logTopBarOffset();
+    const atNew = atLogNewest();
+    if (same && newTop === prevTop && prevTotal === rows.length) {
+      updateEventMeta(rows, Number(box.dataset.count || newest.length));
+      updateLogJumpPill();
+      return;
+    }
+    let anchor = null;
+    if (!atNew && same) {
+      const lines = box.querySelectorAll('.event-row');
+      for (let i = 0; i < lines.length; i++) {
+        const r = lines[i].getBoundingClientRect();
+        if (r.bottom > topH + 4) { anchor = { id: lines[i].dataset.eventId, top: r.top }; break; }
+      }
+    }
+    let canPrepend = same && !opts.reset && prevTop > 0 && newTop > prevTop && newest.length && Number(newest[newest.length - 1].id || 0) <= prevTop && rows.some((e) => Number(e.id || 0) === prevTop);
+    let inserted = 0;
+    if (canPrepend) {
+      const addedRows = rows.filter((e) => Number(e.id || 0) > prevTop);
+      if (addedRows.length > 0 && addedRows.length <= 100) {
+        const wrap = box.querySelector('.event-rows');
+        wrap.insertAdjacentHTML('afterbegin', addedRows.slice().reverse().map(eventRowHtml).join(''));
+        inserted = addedRows.length;
+        const all = wrap.querySelectorAll('.event-row');
+        for (let i = all.length - 1; i >= limit; i--) all[i].remove();
+        const shown = wrap.querySelectorAll('.event-row').length;
+        let more = box.querySelector('.event-more');
+        const remain = rows.length - shown;
+        if (remain > 0) {
+          const html = '<button type="button" class="event-more" data-action="events-more">显示更早的 ' + Math.min(200, remain) + ' 条<small>共 ' + rows.length + ' 条匹配</small></button>';
+          if (more) more.outerHTML = html; else box.insertAdjacentHTML('beforeend', html);
+        } else if (more) more.remove();
+        box.dataset.topId = String(newTop);
+        box.dataset.count = String(shown);
+        box.dataset.total = String(rows.length);
+        if (!atNew) store.eventsAway = Number(store.eventsAway || 0) + inserted;
+      } else {
+        canPrepend = false;
+      }
+    }
+    if (!canPrepend) {
+      box.innerHTML = eventFeedHtml(rows, newest, limit);
+      box.dataset.filterKey = fkey;
+      box.dataset.topId = String(newTop);
+      box.dataset.count = String(newest.length);
+      box.dataset.total = String(rows.length);
+      if (opts.reset) store.eventsAway = 0;
+      else if (!atNew && prevTop > 0 && newTop > prevTop) {
+        const added = rows.filter((e) => Number(e.id || 0) > prevTop).length;
+        if (added) store.eventsAway = Number(store.eventsAway || 0) + added;
+      }
+    }
+    if (anchor) {
+      const escaped = window.CSS && CSS.escape ? CSS.escape(anchor.id) : String(anchor.id).replace(/"/g, '\\"');
+      const el = box.querySelector('.event-row[data-event-id="' + escaped + '"]');
+      if (el) window.scrollBy(0, el.getBoundingClientRect().top - anchor.top);
+    }
+    if (opts.toNewest) { setLogFollow('events', true, { user: true }); scrollLogToNewest(true); }
+    updateEventMeta(rows, Number(box.dataset.count || newest.length));
+    updateLogJumpPill();
   }
   async function loadEvents(silent = false) {
     if (store.eventsBusy) return;
@@ -2743,7 +2871,7 @@
     if (store.tab === 'logs' && store.logsMode === 'events' && $('#event-entries')) proScheduleEventFlush();
   }
   function openEventStream() {
-    if (!store.eventsFollow || typeof EventSource === 'undefined' || store.eventStream) return;
+    if (typeof EventSource === 'undefined' || store.eventStream) return;
     const after = store.eventsData ? Number(store.eventsData.latest_id || 0) : 0;
     const qs = [];
     if (token) qs.push('t=' + encodeURIComponent(token));
@@ -2771,26 +2899,29 @@
     if (store.eventFlushTimer) return;
     store.eventFlushTimer = setTimeout(() => {
       store.eventFlushTimer = null;
-      if (store.tab === 'logs' && store.logsMode === 'events' && !store.sheet && $('#event-entries') && store.eventsFollow) updateEventView();
-    }, 320);
+      if (store.tab === 'logs' && store.logsMode === 'events' && !store.sheet && $('#event-entries')) updateEventView();
+    }, 240);
   }
   async function switchLogsMode(mode) {
     if (mode !== 'events' && mode !== 'system') return;
     if (store.logsMode === mode) return;
     if (store.logsMode === 'events') closeEventStream(); else closeLogStream();
     store.logsMode = mode;
+    if (mode === 'events') { store.eventsFollow = true; store.eventsUserPaused = false; store.eventsAway = 0; }
+    else { store.logFollow = true; store.logUserPaused = false; store.logsAway = 0; }
     if (mode === 'events' && !store.eventsData) await loadEvents(false);
     else render(true);
     if (store.logsMode !== mode) return;
     if (store.tab === 'logs') {
-      if (mode === 'events') { if (store.eventsFollow) openEventStream(); updateEventView({ reset: true }); }
-      else if (store.logFollow) openLogStream();
+      ensureLogStream();
+      if (mode === 'events') updateEventView({ reset: true }); else updateLogView({ reset: true });
+      updateLogJumpPill();
     }
   }
   function ensureLogStream() {
     if (store.tab !== 'logs') return;
-    if (store.logsMode === 'events') { if (store.eventsFollow) openEventStream(); }
-    else if (store.logFollow) openLogStream();
+    if (store.logsMode === 'events') openEventStream();
+    else openLogStream();
   }
   function renderSystemLogsPane() {
     if (!store.logsData) return '<section class="log-pane system-pane" role="tabpanel" aria-label="系统日志"><div class="card"><div class="skeleton"></div></div></section>';
@@ -2803,7 +2934,7 @@
       '<select class="input" id="log-file" data-log="file" aria-label="日志来源"><option value="">全部来源</option>' + files.map((f) => '<option value="' + esc(f.name) + '" ' + (store.logFile === f.name ? 'selected' : '') + '>' + esc(f.name.replace(/^plugin-/, '').replace(/\.log$/, '')) + '</option>').join('') + '</select>' +
       '</div>' +
       (store.logsError ? '<div class="notice err">' + esc(store.logsError) + '</div>' : '') +
-      '<div class="log-meta"><span id="log-count">' + filteredLogs().length + ' / ' + ((store.logsData.entries || []).length) + ' 条</span><label class="log-follow-toggle"><span>跟随最新</span><span class="switch"><input type="checkbox" id="log-follow" data-log="follow" ' + (store.logFollow ? 'checked' : '') + ' aria-label="跟随最新日志"><span class="track"></span><span class="thumb"></span></span></label></div>' +
+      '<div class="log-meta"><span id="log-count">最新在上 · 显示 ' + Math.min(800, filteredLogs().length) + ' / ' + filteredLogs().length + ' 条</span><label class="log-follow-toggle"><span>跟随最新</span><span class="switch"><input type="checkbox" id="log-follow" data-log="follow" ' + (store.logFollow ? 'checked' : '') + ' aria-label="跟随最新日志"><span class="track"></span><span class="thumb"></span></span></label></div>' +
       '<div class="log-meta"><span>共 ' + files.length + ' 个日志文件 · 最近 ' + (store.logsData.returned || 0) + ' 行 · <span id="log-stream-state">' + (store.logStreamOn ? '实时推送中' : '轮询回退') + '</span></span><span>按时间合并 · 已脱敏</span></div>' +
       '<div class="log-view" id="log-entries" tabindex="0" aria-label="运行日志列表">' + logEntriesHtml() + '</div></div></section>';
   }
@@ -2818,12 +2949,15 @@
     const groupVal = store.eventsGroup || '';
     const groupSelect = '<select class="input" id="event-group" aria-label="筛选会话" data-sig="' + esc(groupOpts.map((o) => o.key + ':' + o.name).join('|')) + '"><option value="">全部会话</option>' + groupOpts.slice(0, 80).map((o) => '<option value="' + esc(o.key) + '"' + (o.key === groupVal ? ' selected' : '') + '>' + esc(o.name + ' · ' + o.count + ' 条') + '</option>').join('') + '</select>';
     const platSelect = '<select class="input" id="event-platform" aria-label="筛选平台"><option value="">全部平台</option><option value="qq"' + (platform === 'qq' ? ' selected' : '') + '>QQ</option><option value="wechat"' + (platform === 'wechat' ? ' selected' : '') + '>微信</option></select>';
+    const limit = Math.min(1200, Number(store.eventRenderLimit) || 200);
+    const rows = filteredEvents();
+    const slice = rows.slice(-limit).reverse();
     return '<section class="log-pane event-pane" role="tabpanel" aria-label="消息与事件"><div class="card event-panel">' +
       '<div class="event-tools"><label class="event-search"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input class="input" id="event-query" type="search" placeholder="搜索群名、成员、消息或插件" aria-label="搜索消息与事件" value="' + esc(store.eventsQuery) + '" autocomplete="off"></label>' + groupSelect + platSelect + '</div>' +
       '<div class="event-chips" role="group" aria-label="事件类型">' + chip('all', '全部', '') + chip('chat', '消息', 'chat') + chip('event', '事件', 'pulse') + chip('outbound', '发出', 'send') + '</div>' +
       (store.eventsError ? '<div class="notice err">' + esc(store.eventsError) + '</div>' : '') +
-      '<div class="log-meta"><span class="event-meta-left"><span id="event-count">—</span><span id="event-stream-state" class="event-stream-pill">' + (store.eventStreamOn ? '实时推送中' : '轮询回退') + '</span></span><label class="log-follow-toggle"><span>跟随最新</span><span class="switch"><input type="checkbox" id="event-follow" data-log="follow" ' + (store.eventsFollow ? 'checked' : '') + ' aria-label="跟随最新消息与事件"><span class="track"></span><span class="thumb"></span></span></label></div>' +
-      '<div class="event-view" id="event-entries" tabindex="0" aria-label="消息与事件列表">' + eventFeedHtml(filteredEvents(), filteredEvents().slice(-Math.min(1200, store.eventRenderLimit || 200)), store.eventRenderLimit || 200) + '</div>' +
+      '<div class="log-meta"><span class="event-meta-left"><span id="event-count">最新在上 · —</span><span id="event-stream-state" class="event-stream-pill">' + (store.eventStreamOn ? '实时推送中' : '轮询回退') + '</span></span><label class="log-follow-toggle"><span>跟随最新</span><span class="switch"><input type="checkbox" id="event-follow" data-log="follow" ' + (store.eventsFollow ? 'checked' : '') + ' aria-label="跟随最新消息与事件"><span class="track"></span><span class="thumb"></span></span></label></div>' +
+      '<div class="event-view" id="event-entries" tabindex="0" aria-label="消息与事件列表">' + eventFeedHtml(rows, slice, limit) + '</div>' +
       '</div></section>';
   }
   function renderLogs() {
@@ -2835,8 +2969,8 @@
       '</div>';
     const actions = '<div class="page-actions"><button class="mini-btn" data-action="logs-refresh" aria-label="刷新当前列表">刷新</button><button class="mini-btn" data-action="logs-copy" aria-label="复制当前筛选结果">复制</button><button class="mini-btn" data-action="logs-export" aria-label="导出当前筛选结果">导出</button></div>';
     const sub = eventsMode
-      ? '群聊消息、成员进群退群、禁言、撤回、头衔与机器人动作单独成轨，不再混进系统日志；内容已脱敏。'
-      : '合并宿主与插件运行日志，按时间排序并脱敏；可搜索、按级别与来源筛选，不会被聊天消息刷屏。';
+      ? '群聊消息、成员进群退群、禁言、撤回、头衔与机器人动作单独成轨；最新的在最上面，进入即跟随最新，内容已脱敏。'
+      : '合并宿主与插件运行日志，最新的在最上面并自动跟随；可搜索、按级别与来源筛选，不会被聊天消息刷屏。';
     const head = '<header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">实时日志</h1><p class="page-sub">' + sub + '</p></div>' + actions + '</header>';
     const pane = eventsMode ? renderEventsPane() : renderSystemLogsPane();
     return '<div class="page logs-page">' + head + seg + pane + '</div>';
@@ -3200,7 +3334,7 @@
     const tab = store.tab;
     if (tab === 'home') {
       return JSON.stringify([tab, store.query, store.homeLimit, d.host.satori_accounts,
-        (d.satori?.connections || []).map(c => c.online && c.events_live), d.receipts_summary?.failed, d.receipts_summary?.unresolved,
+        (d.satori?.connections || []).map(connLive), d.receipts_summary?.failed, d.receipts_summary?.unresolved,
         d.jobs?.counts, recentPlugins(), d.plugins.map(p => [p.id,p.version,p.pinned,pluginAllDisabled(p),pluginHasErrors(p)]),
         (d.catalog || []).map(e => [e.id,e.version,e.version_epoch])]);
     }
@@ -3274,7 +3408,7 @@
     const d = store.data; if (!d) return;
     if (store.tab !== 'recovery') return;
     const hint = $('#rec-host-hint');
-    if (hint) { const cs = (d.satori && d.satori.connections) || []; const on = cs.filter((c) => c.online && c.events_live).length; setText(hint, '已稳定运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + on + '/' + cs.length + ' 个账号在线'); }
+    if (hint) { const cs = (d.satori && d.satori.connections) || []; const on = cs.filter(connLive).length; setText(hint, '已稳定运行 ' + fmtUptime(d.host.uptime_seconds) + ' · ' + on + '/' + cs.length + ' 个账号在线'); }
     const dp = d.dispatch || {}; const q = dp.queue_ms || {}; const h = dp.handler_ms || {}; const r = dp.route_ms || {};
     setText($('#rec-q'), (q.p95 ?? '—') + ' ms');
     setText($('#rec-r'), (r.p95 ?? '—') + ' ms');
@@ -3393,8 +3527,9 @@
     content.innerHTML = html;
     updateTopbarTitle();
     if (store.tab === 'logs') {
-      if (store.logsMode === 'events') updateEventView({ reset: true, forceBottom: true });
-      else { const box = $('#log-entries'); if (box) { box.dataset.filterKey = logFilterKey(); box.dataset.total = String(filteredLogs().length); box.dataset.count = String(Math.min(800, filteredLogs().length)); if (store.logFollow) box.scrollTop = box.scrollHeight; } }
+      if (store.logsMode === 'events') updateEventView({ reset: true });
+      else updateLogView({ reset: true });
+      requestAnimationFrame(() => updateLogJumpPill());
     }
     store.lastSig = sig; store.lastTab = store.tab; store.renderCount += 1;
     updateNavActive();
@@ -3840,6 +3975,7 @@
       }
       else if (action === 'logs-mode') { await switchLogsMode(el.dataset.mode || 'system'); }
       else if (action === 'logs-refresh') { if (store.logsMode === 'events') await loadEvents(false); else await loadLogs(false); }
+      else if (action === 'logs-jump-latest') { const mode = store.logsMode === 'events' ? 'events' : 'log'; setLogFollow(mode, true, { user: true }); if (store.logsMode === 'events') updateEventView(); else updateLogView(); scrollLogToNewest(true); updateLogJumpPill(); }
       else if (action === 'event-filter') { store.eventsFilter = el.dataset.filter || 'all'; store.eventRenderLimit = 200; document.querySelectorAll('.event-chip').forEach((b) => { const on = (b.dataset.filter || 'all') === store.eventsFilter; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }); updateEventView({ reset: true }); }
       else if (action === 'events-more') { store.eventRenderLimit = Math.min(1200, (Number(store.eventRenderLimit) || 200) + 200); updateEventView({ reset: true }); }
       else if (action === 'logs-copy') {
@@ -4265,10 +4401,10 @@
       if (next) { try { next.focus({ preventScroll: true }); } catch {} }
       return;
     }
-    if (e.target.id === 'event-follow') { store.eventsFollow = e.target.checked; if (store.eventsFollow) { loadEvents(true).catch(() => {}); openEventStream(); } else closeEventStream(); const es = $('#event-stream-state'); if (es) es.textContent = store.eventStreamOn ? '实时推送中' : '轮询回退'; return; }
+    if (e.target.id === 'event-follow') { const on = e.target.checked; setLogFollow('events', on, { user: true }); if (on) scrollLogToNewest(true); return; }
     if (e.target.id === 'event-group') { store.eventsGroup = e.target.value; store.eventRenderLimit = 200; updateEventView({ reset: true }); return; }
     if (e.target.id === 'event-platform') { store.eventsPlatform = e.target.value; store.eventRenderLimit = 200; updateEventView({ reset: true }); return; }
-    if (e.target.id === 'log-follow') { store.logFollow = e.target.checked; if (store.logFollow) { loadLogs(true).catch(() => {}); openLogStream(); } else closeLogStream(); return; }
+    if (e.target.id === 'log-follow') { const on = e.target.checked; setLogFollow('log', on, { user: true }); if (on) scrollLogToNewest(true); return; }
     if (e.target.id === 'log-level') { store.logLevel = e.target.value; updateLogView(); return; }
     if (e.target.id === 'log-file') { store.logFile = e.target.value; updateLogView(); return; }
     const extraChange = e.target.closest('[data-extra]');
@@ -5346,7 +5482,7 @@
     const conns = (store.data && store.data.satori && store.data.satori.connections) || [];
     const out = [];
     for (const c of conns) {
-      const online = c.online || c.events_live;
+      const online = connLive(c);
       if (!online || !c.self_id) continue;
       const isWx = (c.platform === 'wechat' || c.platform === 'wx');
       const target = isWx ? 'wechat:private:filehelper' : ('red:private:' + c.self_id);
@@ -7441,7 +7577,10 @@
     setTimeout(() => { if (!sheet.classList.contains('open')) { sheet.hidden = true; scrim.hidden = true; } }, 320);
     if (back && typeof back.focus === 'function' && document.contains(back)) setTimeout(() => { try { back.focus({ preventScroll: true }); scrollTo(0, window.scrollY); } catch {} }, 0);
     if (!skipHistory) {
-      proSyncUrl({}, false);
+      if (history.state && history.state.acuSheet && history.length > 1) {
+        PRO.expectPopClose = true;
+        try { history.back(); } catch { proSyncUrl({}, false); }
+      } else proSyncUrl({}, false);
     }
   }
   function proDiscardDraftsForPlugin(pkgId) {
@@ -7512,9 +7651,20 @@
     const switching = prevTab !== tab;
     const seq = ++navSeq;
     const hadRendered = !!store.lastSig && !!store.lastTab && store.booted;
+    if (switching) {
+      const stack = store.tabStack || (store.tabStack = [prevTab]);
+      if (opts.fromPop) {
+        if (stack.length > 1 && stack[stack.length - 2] === tab) stack.pop();
+        else if (stack[stack.length - 1] !== tab) stack.push(tab);
+      } else {
+        stack.push(tab);
+        if (stack.length > 40) stack.shift();
+      }
+    }
     store.tab = tab;
     closeDrawer(false);
-    if (tab !== 'logs') { closeLogStream(); closeEventStream(); }
+    if (tab !== 'logs') { closeLogStream(); closeEventStream(); const jp = document.getElementById('log-jump-latest'); if (jp) { jp.hidden = true; jp.classList.remove('show'); } }
+    else { store.eventsFollow = true; store.eventsUserPaused = false; store.eventsAway = 0; store.logFollow = true; store.logUserPaused = false; store.logsAway = 0; }
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const tabDock = (t) => (({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings',
       updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' })[t] || t);
@@ -7523,7 +7673,7 @@
       const a = MAIN_TABS.indexOf(tabDock(prevTab)), b = MAIN_TABS.indexOf(tabDock(tab));
       navDir = a >= 0 && b >= 0 && a !== b ? (b > a ? 'next' : 'prev') : (opts.fromPop ? 'prev' : 'next');
     }
-    const targetScroll = switching ? (opts.fromPop ? store.savedViews?.[tab]?.top || 0 : 0) : window.scrollY;
+    const targetScroll = switching ? (tab === 'logs' ? 0 : (opts.fromPop ? store.savedViews?.[tab]?.top || 0 : 0)) : window.scrollY;
     const bar = $('#topbar');
     if (switching && tab === 'recovery') { store.tasksExpanded = false; store.failedDismissedOpen = false; store.unverifiedOpen = false; }
     if (switching && bar) {
@@ -7581,9 +7731,45 @@
       render(true, { navCommit: true });
       if (bar) bar.classList.remove('no-scroll-anim');
       if (!opts.fromPop) proSyncUrl({ tab }, false);
+      ensureLogStream();
     }
   }
+  function proGoBackFromGesture(opts = {}) {
+    const cur = store.tab;
+    if (MAIN_TABS.includes(cur)) {
+      const idx = MAIN_TABS.indexOf(cur);
+      const prev = idx > 0 ? MAIN_TABS[idx - 1] : null;
+      if (prev) { enterTab(prev, { navDir: 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {}); return true; }
+      return false;
+    }
+    const prev = currentBackTab();
+    if (!prev) return false;
+    if (history.state && history.state.acu && history.length > 1) {
+      const before = cur;
+      PRO.gestureBack = { before, prev };
+      try { history.back(); } catch {}
+      setTimeout(() => {
+        const pending = PRO.gestureBack;
+        if (!pending || pending.before !== before) return;
+        PRO.gestureBack = null;
+        if (store.tab === before) enterTab(prev, { navDir: 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
+      }, 280);
+      return true;
+    }
+    enterTab(prev, { navDir: 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
+    return true;
+  }
+  function proNextSwipeTab(step) {
+    const cur = store.tab;
+    if (MAIN_TABS.includes(cur)) {
+      const idx = MAIN_TABS.indexOf(cur);
+      return MAIN_TABS[(idx + step + MAIN_TABS.length) % MAIN_TABS.length];
+    }
+    const parent = pageParentTab(cur);
+    return step > 0 ? parent : currentBackTab();
+  }
   function proOnPopState(ev) {
+    PRO.gestureBack = null;
     if (PRO.expectPopClose) {
       PRO.expectPopClose = false;
       // 关闭按钮已经关好弹层，这里只需确保背景页签与 URL 一致
@@ -8513,10 +8699,30 @@
       history.replaceState({ acu: true }, '', u.pathname + (u.search ? u.search : '') + u.hash);
     }
   } catch {}
+  let logScrollTick = 0;
+  window.addEventListener('scroll', () => {
+    if (logScrollTick) return;
+    logScrollTick = requestAnimationFrame(() => {
+      logScrollTick = 0;
+      if (store.tab !== 'logs') return;
+      const events = store.logsMode === 'events';
+      const mode = events ? 'events' : 'log';
+      const newest = atLogNewest();
+      const follow = events ? store.eventsFollow : store.logFollow;
+      const paused = events ? store.eventsUserPaused : store.logUserPaused;
+      if (newest) {
+        if (!follow && !paused) setLogFollow(mode, true, {});
+        if (events) store.eventsAway = 0; else store.logsAway = 0;
+      } else if (follow && !paused) {
+        setLogFollow(mode, false, {});
+      }
+      updateLogJumpPill();
+    });
+  }, { passive: true });
+
   /* ==================== UI Pro：SSE 实时日志合批渲染（低 DOM 抖动） ==================== */
   function openLogStream() {
-    if (!store.logFollow || typeof EventSource === 'undefined') return;
-    if (store.logStream) return;
+    if (typeof EventSource === 'undefined' || store.logStream) return;
     const es = new EventSource('/api/logs/stream' + (token ? '?t=' + encodeURIComponent(token) : ''));
     store.logStream = es;
     es.addEventListener('ready', () => {
@@ -8539,49 +8745,69 @@
     };
   }
   function proScheduleLogFlush() {
-    if (PRO.logFlushTimer) return; // 3000ms 合批窗口：既顺滑又保证 4.5s 稳定性观察窗口内最多一次刷新
+    if (PRO.logFlushTimer) return;
     PRO.logFlushTimer = setTimeout(() => {
       PRO.logFlushTimer = null;
-      if (store.tab === 'logs' && !store.sheet && $('#log-entries') && store.logFollow) updateLogView();
-    }, 3000);
+      if (store.tab === 'logs' && store.logsMode === 'system' && !store.sheet && $('#log-entries')) updateLogView();
+    }, 700);
   }
   function updateLogView(opts = {}) {
     const box = $('#log-entries'); if (!box) return;
     const meta = $('#log-count');
     const rows = filteredLogs();
-    const slice = rows.slice(-800);
+    const slice = rows.slice(-800).reverse();
     const total = rows.length;
     const fkey = logFilterKey();
-    const prevTotal = box._prevTotal !== undefined ? box._prevTotal : Number(box.dataset.total || 0);
-    const prevCount = box._prevCount !== undefined ? box._prevCount : Number(box.dataset.count || 0);
-    const sameFilter = !opts.reset && box.dataset.filterKey === fkey;
-    const added = total - prevTotal;
-    const drop = prevCount + added - slice.length;
-    const canPatch = sameFilter && added >= 0 && added <= 500 && prevCount > 0 && drop >= 0 && drop <= prevCount && !!box.querySelector('.log-line');
-    const wasStick = store.logFollow && (box.scrollHeight - box.scrollTop - box.clientHeight < 48);
-    if (canPatch) {
-      if (added > 0 || drop > 0) {
-        const oldTop = box.scrollTop;
-        if (drop > 0) {
-          let removed = 0;
-          for (let i = 0; i < drop && box.firstElementChild; i++) { removed += box.firstElementChild.offsetHeight || 0; box.removeChild(box.firstElementChild); }
-          box.scrollTop = Math.max(0, oldTop - removed);
-        }
-        if (added > 0) box.insertAdjacentHTML('beforeend', slice.slice(slice.length - added).map(logRowHtml).join(''));
+    const prevKey = box.dataset.filterKey || '';
+    const sameFilter = !opts.reset && prevKey === fkey && !!box.querySelector('.log-line, .log-empty');
+    const prevTotal = Number(box.dataset.total || 0);
+    const tailKey = logTailKey(rows);
+    const prevTail = box.dataset.tailKey || '';
+    const rowsChanged = !sameFilter || prevTail !== tailKey || prevTotal !== total;
+    const topH = logTopBarOffset();
+    const atNew = atLogNewest();
+    let anchor = null;
+    let canPrepend = false;
+    let addedRows = [];
+    if (!opts.reset && sameFilter && !atNew) {
+      const lines = box.querySelectorAll('.log-line');
+      for (let i = 0; i < lines.length; i++) {
+        const r = lines[i].getBoundingClientRect();
+        if (r.bottom > topH + 4) { anchor = { fromTop: i, top: r.top }; break; }
       }
-    } else {
-      const oldTop = box.scrollTop;
-      box.innerHTML = logEntriesHtml();
-      if (!wasStick) box.scrollTop = oldTop;
     }
-    if (box.dataset.filterKey !== fkey) box.dataset.filterKey = fkey;
-    if (!canPatch) {
+    if (sameFilter && !opts.reset && total > prevTotal && total - prevTotal <= 400 && box.querySelector('.log-line')) {
+      addedRows = rows.slice(prevTotal);
+      canPrepend = addedRows.length > 0 && addedRows.length === total - prevTotal;
+    }
+    const added = total - prevTotal;
+    if (canPrepend) {
+      box.insertAdjacentHTML('afterbegin', addedRows.slice().reverse().map(logRowHtml).join(''));
+      const lines = box.querySelectorAll('.log-line');
+      for (let i = lines.length - 1; i >= 800; i--) lines[i].remove();
+      box.dataset.total = String(total);
+      box.dataset.count = String(box.querySelectorAll('.log-line').length);
+      box.dataset.tailKey = tailKey;
+      if (anchor) {
+        const target = box.querySelectorAll('.log-line')[anchor.fromTop + addedRows.length];
+        if (target) window.scrollBy(0, target.getBoundingClientRect().top - anchor.top);
+      }
+      if (!atNew) store.logsAway = Number(store.logsAway || 0) + addedRows.length;
+      if (opts.reset) store.logsAway = 0;
+    } else if (rowsChanged) {
+      box.innerHTML = slice.length ? slice.map(logRowHtml).join('') : '<div class="log-empty">没有匹配的日志</div>';
+      box.dataset.filterKey = fkey;
       box.dataset.total = String(total);
       box.dataset.count = String(slice.length);
+      box.dataset.tailKey = tailKey;
+      if (opts.reset) store.logsAway = 0;
+      else if (sameFilter && !atNew && added > 0) store.logsAway = Number(store.logsAway || 0) + added;
+    } else if (box.dataset.count === undefined) {
+      box.dataset.count = String(slice.length);
     }
-    box._prevTotal = total; box._prevCount = slice.length;
-    if (wasStick || opts.forceBottom) box.scrollTop = box.scrollHeight;
-    if (meta) setText(meta, rows.length + ' / ' + (((store.logsData && store.logsData.entries) || []).length) + ' 条');
+    if (opts.toNewest) { setLogFollow('log', true, { user: true }); scrollLogToNewest(true); }
+    if (meta) setText(meta, '最新在上 · 显示 ' + Math.min(800, rows.length) + ' / ' + rows.length + ' 条');
+    updateLogJumpPill();
   }
 
   /* ==================== 3.16 玻璃 Dock：弹簧胶囊 + 按住横滑 ==================== */
@@ -8852,19 +9078,26 @@
     window.addEventListener('resize', () => setMini(false));
   })();
 
-  /* ==================== 3.16 手势：抽屉跟手开合 / 主页面横滑切页 ==================== */
+  /* ==================== 3.16 手势：抽屉跟手开合 / 全站页面切换与返回 ==================== */
   (() => {
     const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const drawer = $('#nav-drawer'), dscrim = $('#drawer-scrim'), content = $('#content');
     if (!drawer || !dscrim || !content) return;
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     let drag = null, suppressClickUntil = 0;
-    const tabSkip = (t) => !!(t && t.closest && t.closest('input,textarea,select,[contenteditable="true"],iframe,pre,code,[data-noswipe],.log-view,.json-pre,.cmd-tools,.sheet,.m3-dialog,.picker-modal,.photo-lightbox,#nav-drawer,#drawer-scrim'));
+    const horizontalScrollable = (el) => !!el && el.scrollWidth > el.clientWidth + 4;
+    const tabSkip = (t) => {
+      if (!t || !t.closest) return true;
+      if (t.closest('input,textarea,select,[contenteditable="true"],iframe,[data-noswipe],.sheet,.m3-dialog,.picker-modal,.photo-lightbox,#nav-drawer,#drawer-scrim')) return true;
+      const h = t.closest('pre,code,.json-pre,.cmd-tools,.log-view,.event-view');
+      if (horizontalScrollable(h)) return true;
+      return false;
+    };
     const edgeSkip = (t) => !!(t && t.closest && t.closest('input,textarea,select,[contenteditable="true"],button,a,label,[data-noswipe],.sheet,.m3-dialog,.picker-modal,.photo-lightbox'));
     const blockedOverlay = () => !!(store.confirmResolver || store.sheet || (typeof PRO !== 'undefined' && PRO.picker) || !$('#photo-lightbox').hidden);
     const dragPeek = document.createElement('div');
     dragPeek.className = 'drag-peek'; dragPeek.setAttribute('aria-hidden', 'true');
-    dragPeek.innerHTML = '<span class="drag-peek-ico"><svg class="ico" aria-hidden="true"><use href="#i-next"/></svg></span><span class="drag-peek-label"></span>';
+    dragPeek.innerHTML = '<span class="drag-peek-ico"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg></span><span class="drag-peek-label"></span>';
     document.body.appendChild(dragPeek);
     const peekUse = dragPeek.querySelector('use'), peekLabel = dragPeek.querySelector('.drag-peek-label');
     function drawerWidth() { return drawer.getBoundingClientRect().width || Math.min(336, window.innerWidth * 0.88); }
@@ -8883,9 +9116,8 @@
       const adv = $('#drawer-adv'); if (adv && adv.querySelector('.drawer-link.active')) adv.open = true;
     }
     function finishDrawerOpen() {
-      const active = drawer.querySelector('.drawer-link.active') || drawer.querySelector('.drawer-link');
       clearDrawerVisual();
-      if (active) { try { active.focus({ preventScroll: true }); } catch {} }
+      try { drawer.focus({ preventScroll: true }); } catch {}
     }
     function finishDrawerClose(animate) {
       if (!animate || reduced()) { clearDrawerVisual(); closeDrawer(); return; }
@@ -8895,22 +9127,44 @@
       drawer.style.transform = 'translateX(-100%)'; dscrim.style.opacity = '0';
       setTimeout(() => { clearDrawerVisual(); closeDrawer(); }, 240);
     }
-    const neighborTab = (step) => {
-      const idx = MAIN_TABS.indexOf(store.tab);
-      if (idx < 0) return null;
-      return MAIN_TABS[idx + step] || null;
-    };
-    const showPeek = (id, side) => {
-      if (!id) { dragPeek.classList.remove('show'); return; }
-      const btn = document.querySelector('.nav-item[data-tab="' + id + '"]');
-      if (!btn) return;
-      const label = btn.querySelector('.nav-label');
-      const use = btn.querySelector('use');
-      if (peekLabel) peekLabel.textContent = (label && label.textContent) || '';
-      if (use && peekUse) peekUse.setAttribute('href', use.getAttribute('href') || '#i-home');
+    const showPeek = (id, side, override = null) => {
+      if (!id && !override) { dragPeek.classList.remove('show'); return; }
+      let labelText = override && override.label ? override.label : '';
+      let iconHref = override && override.icon ? override.icon : '#i-next';
+      if (id) {
+        const btn = document.querySelector('.nav-item[data-tab="' + id + '"]');
+        if (btn) {
+          const label = btn.querySelector('.nav-label');
+          const use = btn.querySelector('use');
+          labelText = (label && label.textContent) || labelText;
+          iconHref = (use && use.getAttribute('href')) || iconHref;
+        }
+      }
+      if (peekLabel) peekLabel.textContent = labelText;
+      if (peekUse) peekUse.setAttribute('href', iconHref);
       if (side === 'right') { dragPeek.style.left = 'auto'; dragPeek.style.right = '14px'; }
       else { dragPeek.style.right = 'auto'; dragPeek.style.left = '14px'; }
       dragPeek.classList.add('show');
+    };
+    const swipeTarget = (dx) => {
+      const cur = store.tab;
+      if (dx > 0) {
+        // 向右滑：二级页返回上一页；主页面回到上一个 Dock 页（首页则拉出抽屉）。
+        if (!pageIsPrimary(cur)) {
+          const back = currentBackTab();
+          return { kind: 'back', target: back, label: '返回', icon: '#i-back' };
+        }
+        const idx = MAIN_TABS.indexOf(cur);
+        if (idx > 0) return { kind: 'tab', target: MAIN_TABS[idx - 1], side: 'left' };
+        return { kind: 'drawer', target: null };
+      }
+      // 向左滑：主页面到下一个 Dock 页（循环）；二级页到所属主页面。
+      if (!pageIsPrimary(cur)) {
+        const parent = pageParentTab(cur);
+        return { kind: 'tab', target: parent, side: 'right' };
+      }
+      const idx = MAIN_TABS.indexOf(cur);
+      return { kind: 'tab', target: MAIN_TABS[(idx + 1) % MAIN_TABS.length], side: 'right' };
     };
     drawer.addEventListener('pointerdown', (e) => {
       if (!store.drawerOpen || drag) return;
@@ -8931,9 +9185,7 @@
       const homeSurface = store.tab === 'home' && !(e.target && e.target.closest && e.target.closest('.top-bar, .nav-dock, .sheet, .m3-dialog, .picker-modal, .photo-lightbox'));
       if (!inContent && !homeSurface) return;
       if (tabSkip(e.target)) return;
-      const idx = MAIN_TABS.indexOf(store.tab);
-      if (idx < 0) return;
-      drag = { kind: 'tab', id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false, idx, target: null };
+      drag = { kind: 'tab', id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: 0, vx: 0, active: false, target: null, action: null };
     }, true);
     document.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
@@ -8951,15 +9203,18 @@
           showDrawerFromGesture();
         } else if (drag.kind === 'tab') {
           if (store.tab === 'home' && dx > 0) {
-            // 首页是主页面序列的起点：向右滑不再是“上一页”，而是自然拉出左侧导航抽屉。
+            // 首页是主页面序列的起点：向右滑自然拉出左侧导航抽屉。
             drag.kind = 'drawer-open';
             dragPeek.classList.remove('show');
             drawer.classList.add('dragging'); dscrim.classList.add('dragging');
             showDrawerFromGesture();
           } else {
+            const spec = swipeTarget(dx);
+            if (spec.kind === 'drawer') { drag = null; return; }
+            drag.action = spec;
+            drag.target = spec.target;
             const page = content.querySelector('.page'); if (page) page.classList.add('swiping');
-            drag.target = neighborTab(dx < 0 ? 1 : -1);
-            showPeek(drag.target, dx < 0 ? 'right' : 'left');
+            showPeek(spec.kind === 'back' ? null : spec.target, dx < 0 ? 'right' : 'left', spec.kind === 'back' ? { label: '返回', icon: '#i-back' } : null);
             if (navigator.vibrate) { try { navigator.vibrate(4); } catch {} }
           }
         }
@@ -8977,8 +9232,8 @@
       } else if (drag.kind === 'tab') {
         const page = content.querySelector('.page');
         if (page && !reduced()) {
-          const limit = drag.target ? 26 : 12;
-          const shift = clamp(dx * 0.1, -limit, limit);
+          const cap = drag.action && drag.action.kind === 'back' ? 84 : 64;
+          const shift = clamp(dx * 0.2, -cap, cap);
           page.style.transform = 'translate3d(' + shift.toFixed(1) + 'px,0,0)';
         }
       }
@@ -9019,24 +9274,25 @@
         suppressClickUntil = Date.now() + 260;
         const threshold = Math.min(84, window.innerWidth * 0.2);
         const towardNext = d.dx < 0;
-        const go = !!d.target && (Math.abs(d.dx) > threshold || (towardNext ? d.vx < -0.45 : d.vx > 0.45));
+        const go = !!(d.target || (d.action && d.action.kind === 'back')) && (Math.abs(d.dx) > threshold || (towardNext ? d.vx < -0.45 : d.vx > 0.45));
         if (page) { page.style.transition = 'none'; page.style.transform = ''; page.classList.remove('swiping'); }
         if (go) {
           suppressClickUntil = Date.now() + 340;
-          enterTab(d.target, { navDir: towardNext ? 'next' : 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
+          if (d.action && d.action.kind === 'back') { proGoBackFromGesture(); }
+          else if (d.target) enterTab(d.target, { navDir: towardNext ? 'next' : 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
         } else settleTabBack(page);
       }
     };
     document.addEventListener('pointerup', finish);
     document.addEventListener('pointercancel', finish);
     document.addEventListener('error', (e) => {
-    const img = e.target;
-    if (img && img.classList && img.classList.contains('account-avatar-img')) {
-      img.hidden = true;
-      const box = img.closest('.account-avatar'); if (box) box.classList.add('img-failed');
-    }
-  }, true);
-  document.addEventListener('click', (e) => {
+      const img = e.target;
+      if (img && img.classList && img.classList.contains('account-avatar-img')) {
+        img.hidden = true;
+        const box = img.closest('.account-avatar'); if (box) box.classList.add('img-failed');
+      }
+    }, true);
+    document.addEventListener('click', (e) => {
       if (Date.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); suppressClickUntil = 0; }
     }, true);
     document.addEventListener('keydown', (e) => {
@@ -9044,10 +9300,16 @@
       if (blockedOverlay() || (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable=true]'))) return;
       if (e.key.toLowerCase() === 'm') { e.preventDefault(); if (store.drawerOpen) closeDrawer(); else openDrawer(); return; }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (!pageIsPrimary(store.tab)) {
+          if (e.key === 'ArrowLeft') proGoBackFromGesture();
+          else { const parent = pageParentTab(store.tab); if (parent !== store.tab) enterTab(parent, { navDir: 'next' }).then(() => window.scrollTo(0, 0)).catch(() => {}); }
+          return;
+        }
         const idx = MAIN_TABS.indexOf(store.tab); if (idx < 0) return;
         const step = e.key === 'ArrowRight' ? 1 : -1;
-        const next = MAIN_TABS[idx + step];
-        if (next) { e.preventDefault(); enterTab(next, { navDir: step > 0 ? 'next' : 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {}); }
+        const next = step > 0 ? MAIN_TABS[(idx + 1) % MAIN_TABS.length] : MAIN_TABS[idx - 1];
+        if (next) enterTab(next, { navDir: step > 0 ? 'next' : 'prev' }).then(() => window.scrollTo(0, 0)).catch(() => {});
       }
     });
   })();
