@@ -5,7 +5,7 @@
 - **设计系统**：`res/console-src/shadcn.css` 成为最终设计层；`theme.js` v5 生成 shadcn 语义令牌（background/foreground/card/popover/primary/secondary/muted/accent/destructive/border/input/ring/signal/sidebar/radius），基底 Neutral/Stone/Slate、强调风格 鲜明/平衡/克制、强调色 玄墨/翡翠/湛蓝/鸢尾/绯红；旧默认 #4b5563 / 靛青默认自动迁移到 #18181b。
 - **壳与组件**：桌面 216px 侧栏（窄屏 64px 图标轨）+ 顶栏 56px；移动 58px 纯图标浮层 Dock，primary 胶囊指示器、横滑预览与切换；Card/Button/Input/Tabs/Badge/Switch/Dialog/Sheet/Command 统一 shadcn new-york 语法（12/8/16px 圆角、2px 翡翠焦点环、仅浮层阴影、移动端全部可见按钮 ≥44px）；首页深色 Zinc 950 Hero + 新芽芯片雷达艺术图；设置/功能/外观/日志/回执/任务页高密度重排；外观页宽屏双栏 sticky 预览。
 - **品牌与图标**：新几何双叶新芽 Logo（Zinc 底板 + 白/翡翠叶）与 16px 像素版；重新生成 SVG/16/32/192/512/maskable/monochrome/apple-touch 与 3 个 shortcut PNG；manifest 主题色 #fafafa/#09090b。
-- **性能与精简**：删除不再加载的 `dock.css`、`expressive.css`、`polish.css`、`redesign.css`、`refine.css` 五层历史 CSS（约 85 KB 源码）；最终 console.css gzip 约 62 KB；主题引擎仅外观页懒加载；首页就绪 133–190ms。
+- **性能与精简**：删除不再加载的 `dock.css`、`expressive.css`、`polish.css`、`redesign.css`、`refine.css` 五层历史 CSS（约 85 KB 源码）；最终 console.css gzip 62,338 B；主题引擎仅外观页懒加载；首页就绪 133–190ms。
 - **GLES 2.4.1**：`gles.html` 切换 shadcn/ui Zinc + 翡翠令牌、无衬线标题、8–16px 圆角、紧凑按钮/输入与分段控件；浅色弱化文字对比度 #666a6f（≥4.9:1）。
 - **验收**：`scripts/ui_shadcn_e2e.mjs` **23/23**；`ui_audit.mjs` 通过；`ui_contrast_v6.mjs` **46 状态 0 违规**；`tests/console.py` **111 项通过**；`tests/gles.py` **148/148**；`cargo test --offline --locked --workspace` **213 passed / 0 failed / 11 ignored**；`make-icons.py --check` 16 项通过。证据 `docs/design-6.5.0.md`、`docs/shadcn-e2e-6.5.0.json`、`docs/contrast-6.5.0.json`、`docs/console-results.json`、`docs/gles-results.json`、`docs/screenshots/v650/`。
 

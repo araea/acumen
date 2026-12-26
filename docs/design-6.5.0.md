@@ -25,7 +25,7 @@
 
 - 前端源仍在 `res/console-src/`，构建脚本 `scripts/build_console.mjs`。删除已不再加载的 5 层历史覆盖 CSS：`dock.css`、`expressive.css`、`polish.css`、`redesign.css`、`refine.css`（约 85 KB 源码），最终合并顺序为 `tokens / app / pro / workspace / library / editor / ui / logs / studio / shadcn`。
 - `shadcn.css` 作为最终设计层（约 88 KB 源、压缩后 gzip 约 12 KB），包含语义令牌别名、基础样式、外壳、首页、功能库、设置、外观、日志、回执/任务、弹层/命令面板与响应式规则；旧页面结构类保留，无 React/Tailwind 运行时依赖，零外部字体与网络请求。
-- `res/console/console.css` 最终 gzip 约 **62 KB**（旧 6.4 约 62 KB，但新增完整设计系统并删除 5 层历史文件）；JS 压缩后 app.js 约 152 KB gzip、theme.js 仅外观页懒加载（12.8 KB）。首页 `homeReadyMs` 133–191ms，切页 368–459ms（含动画等待），主题切换 41–65ms。
+- `res/console/console.css` 最终 gzip **62,338 B**（旧 6.4 约 62 KB，但新增完整设计系统并删除 5 层历史文件）；JS 压缩后 app.js 约 152 KB gzip、theme.js 仅外观页懒加载（12.8 KB）。首页 `homeReadyMs` 133–191ms，切页 368–459ms（含动画等待），主题切换 41–65ms。
 - PWA：Service Worker 与所有 `?v=6.5.0` 版本号同步，缓存版本 `acumen-console-6.5.0`；manifest 主题色更新为 `#fafafa` / `#09090b`，旧 App 图标和 shortcut 同步重生成。
 - GLES 插件 2.4.1：`crates/plugins/gles/res/gles.html` 切换同一套 shadcn 令牌（Zinc 浅/深、翡翠信号、无衬线标题、8–16px 圆角、紧凑控件），并修正浅色弱化文字对比度 `#666a6f`。
 
