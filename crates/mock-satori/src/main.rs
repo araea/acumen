@@ -1,5 +1,5 @@
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::body::Bytes;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -51,7 +51,101 @@ struct MockState {
     approvals: Mutex<Vec<Value>>,
     requests: Mutex<Vec<Value>>,
     session_id: String,
+    session_epoch: u64,
     avatar: String,
+}
+
+fn contract_capabilities(st: &MockState) -> Value {
+    let methods = if st.platform == "wechat" || st.adapter.contains("wx") {
+        vec![
+            "login.get",
+            "message.get",
+            "message.list",
+            "message.create",
+            "upload.create",
+        ]
+    } else {
+        vec![
+            "login.get",
+            "message.get",
+            "message.list",
+            "message.create",
+            "upload.create",
+            "guild.member.list",
+        ]
+    };
+    let events = vec!["message-created", "message-deleted", "login-updated"];
+    let elements = vec!["text", "at", "img", "audio", "video", "file", "quote"];
+    json!({
+        "methods": methods, "events": events, "elements": elements, "actions": [],
+        "unsupported": ["reaction.clear"],
+        "limits": {
+            "upload_bytes": if st.platform == "wechat" { 1073741824u64 } else { 52428800u64 },
+            "inline_media_bytes": 12582912u64, "inline_image_bytes": 8388608u64,
+            "message_elements": 8, "messages_per_request": 16, "images_per_message": 4,
+            "send_timeout_ms": 30000
+        }
+    })
+}
+
+fn contract_ready(st: &MockState) -> Value {
+    let now = now_ms();
+    json!({
+        "contract": "satori-link/v1", "kind": "ready", "layer": "standard",
+        "session": {"id": st.session_id, "epoch": st.session_epoch}, "sequence": 0, "timestamp_ms": now,
+        "payload": {"ready": true, "logins": [{
+            "login_id": format!("{}:{}", st.platform, st.self_id), "self_id": st.self_id,
+            "platform": st.platform, "adapter": st.adapter, "status": "online", "session_epoch": st.session_epoch,
+            "user": {"id": st.self_id, "name": "mock-bot"}
+        }], "capabilities": contract_capabilities(st)}
+    })
+}
+
+fn contract_event(st: &MockState, event: &Value, sequence: u64) -> Value {
+    let timestamp = event
+        .get("timestamp")
+        .and_then(Value::as_i64)
+        .unwrap_or_else(now_ms);
+    let event_type = event
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let login_id = format!("{}:{}", st.platform, st.self_id);
+    let message_id = event
+        .pointer("/message/id")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let payload_message = if message_id.is_empty() {
+        Value::Null
+    } else {
+        json!({
+            "message_id": message_id, "account_id": login_id, "sender_id": event.pointer("/user/id").and_then(Value::as_str).unwrap_or(""),
+            "created_at_ms": timestamp, "sequence": sequence,
+            "target": {"type": if event.get("guild").is_some() { "group" } else { "private" }, "id": event.pointer("/channel/id").and_then(Value::as_str).unwrap_or("unknown"), "account_id": login_id},
+            "elements": [{"type": "text", "data": {"text": event.pointer("/message/content").and_then(Value::as_str).unwrap_or("")}}]
+        })
+    };
+    let mut payload = json!({"type": event_type, "account_id": login_id});
+    if !payload_message.is_null() {
+        payload["message"] = payload_message;
+    }
+    json!({
+        "contract": "satori-link/v1", "kind": "event", "layer": "standard",
+        "session": {"id": st.session_id, "epoch": st.session_epoch}, "sequence": sequence,
+        "timestamp_ms": timestamp, "event_id": format!("{}:{}:{}", login_id, sequence, event_type), "payload": payload
+    })
+}
+
+async fn mock_contract_ready(State(st): State<Arc<MockState>>) -> impl IntoResponse {
+    Json(contract_ready(&st))
+}
+
+async fn mock_contract_event(
+    State(st): State<Arc<MockState>>,
+    Json(event): Json<Value>,
+) -> impl IntoResponse {
+    let sequence = st.sn.load(Ordering::Relaxed).saturating_add(1);
+    Json(contract_event(&st, &event, sequence))
 }
 
 async fn ws_handler(ws: WebSocketUpgrade, State(st): State<Arc<MockState>>) -> impl IntoResponse {
@@ -65,11 +159,18 @@ async fn handle_ws(socket: WebSocket, st: Arc<MockState>) {
         loop {
             match stream.next().await {
                 Some(Ok(Message::Text(text))) => {
-                    let Ok(value) = serde_json::from_str::<Value>(&text) else { return false; };
+                    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+                        return false;
+                    };
                     if value.get("op").and_then(Value::as_i64) == Some(3) {
                         if !st.token.is_empty() {
-                            let token = value.pointer("/body/token").and_then(Value::as_str).unwrap_or("");
-                            if token != st.token { return false; }
+                            let token = value
+                                .pointer("/body/token")
+                                .and_then(Value::as_str)
+                                .unwrap_or("");
+                            if token != st.token {
+                                return false;
+                            }
                         }
                         return true;
                     }
@@ -78,7 +179,9 @@ async fn handle_ws(socket: WebSocket, st: Arc<MockState>) {
                 _ => {}
             }
         }
-    }).await.unwrap_or(false);
+    })
+    .await
+    .unwrap_or(false);
     if !identified {
         st.clients.fetch_sub(1, Ordering::Relaxed);
         let _ = sink.close().await;
@@ -88,14 +191,23 @@ async fn handle_ws(socket: WebSocket, st: Arc<MockState>) {
     let ready = json!({
         "op": 4,
         "body": {
+            "contract": "satori-link/v1",
+            "session": {"id": st.session_id, "epoch": st.session_epoch},
+            "sequence": 0,
+            "timestamp_ms": now_ms(),
             "logins": [{
                 "user": {"id": st.self_id, "name": "mock-bot", "avatar": st.avatar},
                 "platform": st.platform, "adapter": st.adapter, "status": 1,
             }],
-            "mock": {"session_id": st.session_id},
+            "capabilities": contract_capabilities(&st),
+            "mock": {"session_id": st.session_id, "session_epoch": st.session_epoch},
         }
     });
-    if sink.send(Message::Text(ready.to_string().into())).await.is_err() {
+    if sink
+        .send(Message::Text(ready.to_string().into()))
+        .await
+        .is_err()
+    {
         st.identified.fetch_sub(1, Ordering::Relaxed);
         st.clients.fetch_sub(1, Ordering::Relaxed);
         return;
@@ -136,27 +248,71 @@ async fn handle_ws(socket: WebSocket, st: Arc<MockState>) {
     let _ = sink.close().await;
 }
 
-async fn mock_event(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn mock_event(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     let wechat = st.platform == "wechat" || st.adapter.contains("wx");
-    let group = body.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-    let explicit_ch = body.get("channel_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-    let user_id = body.get("user_id").and_then(Value::as_str).unwrap_or("user-1").to_string();
+    let group = body
+        .get("group_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let explicit_ch = body
+        .get("channel_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let user_id = body
+        .get("user_id")
+        .and_then(Value::as_str)
+        .unwrap_or("user-1")
+        .to_string();
     let channel_id = match (&group, &explicit_ch) {
         (Some(g), _) => g.clone(),
         (None, Some(c)) => c.clone(),
-        (None, None) => if wechat { user_id.clone() } else { format!("private:{user_id}") },
+        (None, None) => {
+            if wechat {
+                user_id.clone()
+            } else {
+                format!("private:{user_id}")
+            }
+        }
     };
     if let Some(g) = &group {
         let mut gs = st.groups.lock().unwrap();
-        gs.entry(g.clone()).or_insert_with(|| body.get("group_name").and_then(Value::as_str).unwrap_or("测试群").to_string());
+        gs.entry(g.clone()).or_insert_with(|| {
+            body.get("group_name")
+                .and_then(Value::as_str)
+                .unwrap_or("测试群")
+                .to_string()
+        });
     }
-    let text = body.get("text").and_then(Value::as_str).unwrap_or("").to_string();
-    let event_type = body.get("type").and_then(Value::as_str).unwrap_or("message-created").to_string();
-    let message_id = body.get("message_id").and_then(Value::as_str).map(str::to_string)
+    let text = body
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let event_type = body
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("message-created")
+        .to_string();
+    let message_id = body
+        .get("message_id")
+        .and_then(Value::as_str)
+        .map(str::to_string)
         .unwrap_or_else(|| format!("msg-{}", st.sn.load(Ordering::Relaxed) + 1));
     let sn = st.sn.fetch_add(1, Ordering::Relaxed) + 1;
-    let timestamp = body.get("timestamp").and_then(Value::as_i64).unwrap_or_else(crate::now_ms);
+    let timestamp = body
+        .get("timestamp")
+        .and_then(Value::as_i64)
+        .unwrap_or_else(crate::now_ms);
     let mut event = json!({
+        "contract": "satori-link/v1",
+        "session": {"id": st.session_id, "epoch": st.session_epoch},
+        "sequence": sn,
+        "timestamp_ms": timestamp,
         "sn": sn,
         "type": event_type,
         "timestamp": timestamp,
@@ -168,11 +324,21 @@ async fn mock_event(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -
         "channel": {"id": channel_id, "type": if group.is_some() { 0 } else { 1 }}
     });
     if let Some(group) = &group {
-        let gname = st.groups.lock().unwrap().get(group).cloned().unwrap_or_else(|| "测试群".into());
+        let gname = st
+            .groups
+            .lock()
+            .unwrap()
+            .get(group)
+            .cloned()
+            .unwrap_or_else(|| "测试群".into());
         event["guild"] = json!({"id": group, "name": gname});
         event["group_name"] = json!(gname);
     }
-    if let Some(op) = body.get("operator_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+    if let Some(op) = body
+        .get("operator_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
         event["operator"] = json!({"id": op});
     }
     if body.get("manual_self").and_then(Value::as_bool) == Some(true) {
@@ -180,17 +346,30 @@ async fn mock_event(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -
         event["satori_qq"] = json!({"manual_self": true, "actual_user_id": st.self_id, "user_id": format!("qq-client:{}", st.self_id)});
     }
     if let Some(extra) = body.get("extra").and_then(Value::as_object) {
-        for (k, v) in extra { event[k] = v.clone(); }
+        for (k, v) in extra {
+            event[k] = v.clone();
+        }
     }
-    if event_type == "guild-member-request" || event_type == "guild-request" || event_type == "friend-request" {
-        let content = body.get("content").and_then(Value::as_str).map(str::to_string).unwrap_or_default();
+    if event_type == "guild-member-request"
+        || event_type == "guild-request"
+        || event_type == "friend-request"
+    {
+        let content = body
+            .get("content")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_default();
         event["message"] = json!({"id": message_id, "content": content});
         let _ = st.tx.send(event.clone());
         st.events.fetch_add(1, Ordering::Relaxed);
         return Json(json!({"ok": true, "sn": sn, "event": event}));
     }
     if event_type == "message-created" {
-        let content = body.get("content").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| text.clone());
+        let content = body
+            .get("content")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| text.clone());
         event["message"] = json!({"id": message_id, "content": content});
         let ch_type = if group.is_some() { 0 } else { 1 };
         st.messages.lock().unwrap().push(json!({
@@ -201,7 +380,11 @@ async fn mock_event(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -
     } else {
         event["member"] = json!({"user": {"id": user_id, "name": user_id}});
         if event_type == "message-deleted" {
-            let content = body.get("content").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| text.clone());
+            let content = body
+                .get("content")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| text.clone());
             event["message"] = json!({"id": message_id, "content": content});
         }
     }
@@ -211,13 +394,18 @@ async fn mock_event(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -
 }
 
 fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
-
 fn qq_media_style(content: &str, st: &MockState, seq: u64) -> String {
-    if !(content.contains("<video") || content.contains("<file") || content.contains("<img") || content.contains("<audio")) {
+    if !(content.contains("<video")
+        || content.contains("<file")
+        || content.contains("<img")
+        || content.contains("<audio"))
+    {
         return content.to_string();
     }
     let mut out = String::new();
@@ -225,12 +413,22 @@ fn qq_media_style(content: &str, st: &MockState, seq: u64) -> String {
     while let Some(lt) = rest.find('<') {
         out.push_str(&rest[..lt]);
         let tail = &rest[lt..];
-        let Some(gt) = tail.find('>') else { out.push_str(tail); return out; };
+        let Some(gt) = tail.find('>') else {
+            out.push_str(tail);
+            return out;
+        };
         let tag = &tail[..=gt];
-        let kind = if tag.starts_with("<video") { Some("video") }
-            else if tag.starts_with("<file") { Some("file") }
-            else if tag.starts_with("<audio") { Some("audio") }
-            else if tag.starts_with("<img") { Some("img") } else { None };
+        let kind = if tag.starts_with("<video") {
+            Some("video")
+        } else if tag.starts_with("<file") {
+            Some("file")
+        } else if tag.starts_with("<audio") {
+            Some("audio")
+        } else if tag.starts_with("<img") {
+            Some("img")
+        } else {
+            None
+        };
         if let Some(kind) = kind {
             let mut file_size = 0u64;
             if let Some(src_pos) = tag.find("src=\"") {
@@ -253,7 +451,10 @@ fn qq_media_style(content: &str, st: &MockState, seq: u64) -> String {
                 }
             }
             // 与真实 QQ 一致：内部 opaque src + file-size，完全不带 name 属性
-            out.push_str(&format!("<{kind} src=\"internal:{}/{}_hist/q{seq}\" file-size=\"{file_size}\"/>", st.platform, st.self_id));
+            out.push_str(&format!(
+                "<{kind} src=\"internal:{}/{}_hist/q{seq}\" file-size=\"{file_size}\"/>",
+                st.platform, st.self_id
+            ));
         } else {
             out.push_str(tag);
         }
@@ -270,11 +471,23 @@ async fn v1_message_create(
 ) -> impl IntoResponse {
     let id = format!("out-{}", st.out_seq.fetch_add(1, Ordering::Relaxed) + 1);
     let wechat = st.platform == "wechat" || st.adapter.contains("wx");
-    let req_cid = body.get("channel_id").and_then(Value::as_str).map(str::trim)
+    let req_cid = body
+        .get("channel_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
         .filter(|s| !s.is_empty())
-        .or_else(|| body.get("group_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()))
+        .or_else(|| {
+            body.get("group_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
         .unwrap_or("");
-    let req_type = body.get("message_type").and_then(Value::as_str).or_else(|| body.get("target_type").and_then(Value::as_str)).unwrap_or("");
+    let req_type = body
+        .get("message_type")
+        .and_then(Value::as_str)
+        .or_else(|| body.get("target_type").and_then(Value::as_str))
+        .unwrap_or("");
 
     if wechat {
         if req_cid.is_empty() || req_cid.starts_with("private:") {
@@ -282,7 +495,11 @@ async fn v1_message_create(
         }
     } else {
         if req_cid.is_empty() {
-            return (StatusCode::BAD_REQUEST, Json(json!({"code": "invalid_request", "message": "invalid channel_id"}))).into_response();
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"code": "invalid_request", "message": "invalid channel_id"})),
+            )
+                .into_response();
         }
         // 真实 QQ 只看 private: 前缀；mock 额外在边界拒绝“私聊意图落裸群号”的契约错误，让调用方立刻暴露 bug。
         if !req_cid.starts_with("private:") && req_type == "private" {
@@ -290,14 +507,33 @@ async fn v1_message_create(
         }
     }
 
-    let content = body.get("content").and_then(Value::as_str).map(str::to_string)
-        .or_else(|| body.pointer("/message/0/data/text").and_then(Value::as_str).map(str::to_string))
+    let content = body
+        .get("content")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            body.pointer("/message/0/data/text")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
         .unwrap_or_default();
-    let platform = headers.get("satori-platform").and_then(|v| v.to_str().ok()).unwrap_or(&st.platform).to_string();
-    let self_id = headers.get("satori-user-id").and_then(|v| v.to_str().ok()).unwrap_or(&st.self_id).to_string();
+    let platform = headers
+        .get("satori-platform")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or(&st.platform)
+        .to_string();
+    let self_id = headers
+        .get("satori-user-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or(&st.self_id)
+        .to_string();
 
     // 计算服务端真实落点（QQ 只看 channel_id 是否以 private: 开头；微信看 @chatroom）
-    let delivered_is_group = if wechat { req_cid.ends_with("@chatroom") } else { !req_cid.starts_with("private:") };
+    let delivered_is_group = if wechat {
+        req_cid.ends_with("@chatroom")
+    } else {
+        !req_cid.starts_with("private:")
+    };
     let ch_type: i64 = if delivered_is_group { 0 } else { 1 };
     let delivered_cid = if !wechat && !delivered_is_group && req_cid.starts_with("private:") {
         req_cid.to_string()
@@ -339,10 +575,43 @@ async fn v1_message_create(
         }))).into_response();
     }
     if fault == "bad_request" {
-        return (StatusCode::BAD_REQUEST, Json(json!({"code": "invalid_request", "message": "invalid channel_id"}))).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"code": "invalid_request", "message": "invalid channel_id"})),
+        )
+            .into_response();
+    }
+    if fault == "code120" {
+        return (StatusCode::BAD_REQUEST, Json(json!({
+            "code": "send_rejected", "message": "send failed (code=120): platform rejected message (content, reply or policy limit)"
+        }))).into_response();
+    }
+    if fault == "stabilizing" {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(axum::http::header::RETRY_AFTER, "1")],
+            Json(json!({
+                "code": "session_stabilizing", "message": "QQ session stabilizing; retry after 1s"
+            })),
+        )
+            .into_response();
+    }
+    if fault == "throttled" {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(axum::http::header::RETRY_AFTER, "1")],
+            Json(json!({
+                "code": "rate_limit", "message": "outbound rate limit"
+            })),
+        )
+            .into_response();
     }
     if fault == "error_before_record" {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "injected failure before record"}))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "injected failure before record"})),
+        )
+            .into_response();
     }
     if fault == "code110" || fault == "not_in_group" {
         // 复刻真实现场：QQ 服务器以 code=110 拒收，但本地库里留下了一条 type=0 的发送失败气泡（未送达群成员）。
@@ -372,52 +641,96 @@ async fn v1_message_create(
     st.messages.lock().unwrap().push(record.clone());
     st.outbox.lock().unwrap().push(record);
     if fault == "error_after_record" {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "injected failure after record"}))).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": "injected failure after record"})),
+        )
+            .into_response();
     }
     Json(json!([{
         "id": id, "channel_id": delivered_cid, "channel": {"id": delivered_cid, "type": ch_type},
         "user": {"id": self_id}, "content": content, "created_at": ts
-    }])).into_response()
+    }]))
+    .into_response()
 }
 
-async fn v1_message_list(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn v1_message_list(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     st.list_calls.fetch_add(1, Ordering::Relaxed);
     let channel = body.get("channel_id").and_then(Value::as_str).unwrap_or("");
-    let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(50).clamp(1, 200) as usize;
-    let next = body.get("next").and_then(Value::as_str).unwrap_or("").parse::<u64>().unwrap_or(0);
-    let mut all: Vec<Value> = st.messages.lock().unwrap().iter()
-        .filter(|m| channel.is_empty() || m.get("channel_id").and_then(Value::as_str) == Some(channel))
-        .cloned().collect();
+    let limit = body
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(50)
+        .clamp(1, 200) as usize;
+    let next = body
+        .get("next")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .parse::<u64>()
+        .unwrap_or(0);
+    let mut all: Vec<Value> = st
+        .messages
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|m| {
+            channel.is_empty() || m.get("channel_id").and_then(Value::as_str) == Some(channel)
+        })
+        .cloned()
+        .collect();
     for m in &mut all {
         if m.get("message_seq").is_none() {
-            m["message_seq"] = json!(m.get("id").and_then(Value::as_str).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0));
+            m["message_seq"] = json!(
+                m.get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0)
+            );
         }
     }
     all.sort_by_key(|m| m.get("message_seq").and_then(Value::as_u64).unwrap_or(0));
     let mut filtered: Vec<Value> = if next > 0 {
-        all.into_iter().filter(|m| m.get("message_seq").and_then(Value::as_u64).unwrap_or(0) < next).collect()
+        all.into_iter()
+            .filter(|m| m.get("message_seq").and_then(Value::as_u64).unwrap_or(0) < next)
+            .collect()
     } else {
         all
     };
     if filtered.len() > limit {
         filtered = filtered.split_off(filtered.len() - limit);
     }
-    let next_cursor = filtered.first().and_then(|m| m.get("message_seq")).map(|v| v.to_string()).unwrap_or_default();
+    let next_cursor = filtered
+        .first()
+        .and_then(|m| m.get("message_seq"))
+        .map(|v| v.to_string())
+        .unwrap_or_default();
     Json(json!({"data": filtered, "next": next_cursor}))
 }
 
 fn extract_multipart_file(body: &[u8]) -> Vec<u8> {
     // RFC 7578：boundary 前的 CRLF 属于分隔符不属于文件内容；按首行 --boundary 构造精确闭合分隔符。
-    let Some(crlf) = body.windows(2).position(|w| w == b"\r\n") else { return body.to_vec(); };
+    let Some(crlf) = body.windows(2).position(|w| w == b"\r\n") else {
+        return body.to_vec();
+    };
     let boundary_line = &body[..crlf];
-    if !boundary_line.starts_with(b"--") { return body.to_vec(); }
+    if !boundary_line.starts_with(b"--") {
+        return body.to_vec();
+    }
     let mut close_marker = b"\r\n".to_vec();
     close_marker.extend_from_slice(boundary_line);
     let header_sep = b"\r\n\r\n";
     if let Some(pos) = body.windows(header_sep.len()).position(|w| w == header_sep) {
         let start = pos + header_sep.len();
-        if start >= body.len() { return Vec::new(); }
-        if let Some(end_rel) = body[start..].windows(close_marker.len()).position(|w| w == close_marker.as_slice()) {
+        if start >= body.len() {
+            return Vec::new();
+        }
+        if let Some(end_rel) = body[start..]
+            .windows(close_marker.len())
+            .position(|w| w == close_marker.as_slice())
+        {
             return body[start..start + end_rel].to_vec();
         }
         return body[start..].to_vec();
@@ -428,37 +741,57 @@ fn extract_multipart_file(body: &[u8]) -> Vec<u8> {
 async fn v1_upload_create(State(st): State<Arc<MockState>>, body: Bytes) -> impl IntoResponse {
     let seq = st.upload_seq.fetch_add(1, Ordering::Relaxed) + 1;
     let bytes_vec = extract_multipart_file(&body);
-    st.uploads.lock().unwrap().insert(format!("up-{seq}"), bytes_vec.clone());
+    st.uploads
+        .lock()
+        .unwrap()
+        .insert(format!("up-{seq}"), bytes_vec.clone());
     if let Ok(dir) = std::env::var("ACUMEN_MOCK_UPLOAD_DIR") {
         let dir = dir.trim();
         if !dir.is_empty() {
             let _ = std::fs::create_dir_all(dir);
-            let _ = std::fs::write(std::path::Path::new(dir).join(format!("up-{seq}.bin")), &bytes_vec);
+            let _ = std::fs::write(
+                std::path::Path::new(dir).join(format!("up-{seq}.bin")),
+                &bytes_vec,
+            );
         }
     }
     let url = format!("internal:{}/{}/_tmp/up-{}", st.platform, st.self_id, seq);
     Json(json!({"file": url}))
 }
 
-async fn internal_asset_get(State(st): State<Arc<MockState>>, axum::extract::Path((_plat, _sid, id)): axum::extract::Path<(String, String, String)>) -> impl IntoResponse {
+async fn internal_asset_get(
+    State(st): State<Arc<MockState>>,
+    axum::extract::Path((_plat, _sid, id)): axum::extract::Path<(String, String, String)>,
+) -> impl IntoResponse {
     let clean = id.trim_start_matches("_tmp/").to_string();
     let map = st.uploads.lock().unwrap();
     match map.get(&clean) {
         Some(bytes) => axum::response::Response::builder()
             .status(StatusCode::OK)
             .header("Content-Type", "application/octet-stream")
-            .body(axum::body::Body::from(bytes.clone())).unwrap(),
+            .body(axum::body::Body::from(bytes.clone()))
+            .unwrap(),
         None => (StatusCode::NOT_FOUND, "not found").into_response(),
     }
 }
 
-async fn mock_seed_message(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
-    let id = body.get("id").and_then(Value::as_str).map(str::to_string)
+async fn mock_seed_message(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let id = body
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::to_string)
         .unwrap_or_else(|| format!("seed-{}", st.sn.fetch_add(1, Ordering::Relaxed)));
     let mut msg = body.clone();
     msg["id"] = json!(id);
-    if msg.get("timestamp").is_none() { msg["timestamp"] = json!(now_ms()); }
-    if msg.get("created_at").is_none() { msg["created_at"] = json!(now_ms()); }
+    if msg.get("timestamp").is_none() {
+        msg["timestamp"] = json!(now_ms());
+    }
+    if msg.get("created_at").is_none() {
+        msg["created_at"] = json!(now_ms());
+    }
     if msg.get("message_seq").is_none() {
         msg["message_seq"] = json!(st.seq_alloc.fetch_add(1, Ordering::Relaxed) + 1);
     }
@@ -466,36 +799,65 @@ async fn mock_seed_message(State(st): State<Arc<MockState>>, Json(body): Json<Va
     Json(json!({"ok": true, "id": id}))
 }
 
-async fn v1_message_delete(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn v1_message_delete(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     if let Some(id) = body.get("message_id").and_then(Value::as_str) {
         st.deleted.lock().unwrap().push(id.to_string());
         let ch = body.get("channel_id").and_then(Value::as_str).unwrap_or("");
         st.messages.lock().unwrap().retain(|m| {
-            let mid = m.get("id").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_default();
-            !(mid == id && (ch.is_empty() || m.get("channel_id").and_then(Value::as_str) == Some(ch)))
+            let mid = m
+                .get("id")
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| v.to_string())
+                })
+                .unwrap_or_default();
+            !(mid == id
+                && (ch.is_empty() || m.get("channel_id").and_then(Value::as_str) == Some(ch)))
         });
     }
     Json(Value::Array(Vec::new()))
 }
 
-async fn v1_guild_get(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn v1_guild_get(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     let gid = body.get("guild_id").and_then(Value::as_str).unwrap_or("");
     let found = st.groups.lock().unwrap().get(gid).cloned();
     match found {
         Some(name) => Json(json!({"id": gid, "name": name})).into_response(),
         None => {
             // 未预置在 groups 表但群里来过消息或默认存在 100xxx 测试群时：默认 mock 群只有在 groups 或默认 seed 中存在才认为已加入
-            (StatusCode::NOT_FOUND, Json(json!({"code": "not_found", "message": "guild not found"}))).into_response()
+            (
+                StatusCode::NOT_FOUND,
+                Json(json!({"code": "not_found", "message": "guild not found"})),
+            )
+                .into_response()
         }
     }
 }
 
-async fn v1_channel_get(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn v1_channel_get(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     let cid = body.get("channel_id").and_then(Value::as_str).unwrap_or("");
-    if cid.is_empty() { return (StatusCode::BAD_REQUEST, Json(json!({"code": "bad_params"}))).into_response(); }
+    if cid.is_empty() {
+        return (StatusCode::BAD_REQUEST, Json(json!({"code": "bad_params"}))).into_response();
+    }
     let wechat = st.platform == "wechat" || st.adapter.contains("wx");
     if wechat {
-        if cid.starts_with("private:") { return (StatusCode::BAD_REQUEST, Json(json!({"code": "invalid_channel_id"}))).into_response(); }
+        if cid.starts_with("private:") {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"code": "invalid_channel_id"})),
+            )
+                .into_response();
+        }
         let t = if cid.ends_with("@chatroom") { 0 } else { 1 };
         return Json(json!({"id": cid, "type": t})).into_response();
     }
@@ -505,25 +867,61 @@ async fn v1_channel_get(State(st): State<Arc<MockState>>, Json(body): Json<Value
     Json(json!({"id": cid, "type": 0})).into_response()
 }
 
-async fn v1_guild_list(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
-    let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(50).clamp(1, 100) as usize;
-    let items: Vec<Value> = st.groups.lock().unwrap().iter().take(limit)
-        .map(|(id, name)| json!({"id": id, "name": name})).collect();
+async fn v1_guild_list(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let limit = body
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(50)
+        .clamp(1, 100) as usize;
+    let items: Vec<Value> = st
+        .groups
+        .lock()
+        .unwrap()
+        .iter()
+        .take(limit)
+        .map(|(id, name)| json!({"id": id, "name": name}))
+        .collect();
     Json(json!({"data": items, "next": ""}))
 }
 
-async fn v1_friend_list(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
-    let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(50).clamp(1, 100) as usize;
-    let items: Vec<Value> = st.contacts.lock().unwrap().iter().take(limit).cloned().collect();
+async fn v1_friend_list(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let limit = body
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(50)
+        .clamp(1, 100) as usize;
+    let items: Vec<Value> = st
+        .contacts
+        .lock()
+        .unwrap()
+        .iter()
+        .take(limit)
+        .cloned()
+        .collect();
     Json(json!({"data": items, "next": ""}))
 }
 
-async fn v1_user_get(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn v1_user_get(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     let uid = body.get("user_id").and_then(Value::as_str).unwrap_or("");
-    if uid.is_empty() { return (StatusCode::BAD_REQUEST, Json(json!({"code": "bad_params"}))).into_response(); }
+    if uid.is_empty() {
+        return (StatusCode::BAD_REQUEST, Json(json!({"code": "bad_params"}))).into_response();
+    }
     let found = st.contacts.lock().unwrap().iter().find_map(|item| {
         let u = item.get("user").unwrap_or(item);
-        if u.get("id").and_then(Value::as_str) == Some(uid) { Some(u.clone()) } else { None }
+        if u.get("id").and_then(Value::as_str) == Some(uid) {
+            Some(u.clone())
+        } else {
+            None
+        }
     });
     match found {
         Some(u) => Json(u).into_response(),
@@ -531,13 +929,22 @@ async fn v1_user_get(State(st): State<Arc<MockState>>, Json(body): Json<Value>) 
     }
 }
 
-async fn mock_groups(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn mock_groups(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     if let Some(arr) = body.get("groups").and_then(Value::as_array) {
         let mut gs = st.groups.lock().unwrap();
         gs.clear();
         for g in arr {
             if let Some(id) = g.get("id").and_then(Value::as_str) {
-                gs.insert(id.to_string(), g.get("name").and_then(Value::as_str).unwrap_or(id).to_string());
+                gs.insert(
+                    id.to_string(),
+                    g.get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or(id)
+                        .to_string(),
+                );
             } else if let Some(id) = g.as_str() {
                 gs.insert(id.to_string(), id.to_string());
             }
@@ -546,11 +953,18 @@ async fn mock_groups(State(st): State<Arc<MockState>>, Json(body): Json<Value>) 
     Json(json!({"ok": true, "count": st.groups.lock().unwrap().len()}))
 }
 
-async fn v1_guild_member_get(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn v1_guild_member_get(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     let user_id = body.get("user_id").and_then(Value::as_str).unwrap_or("");
-    let role = if user_id == st.self_id || user_id.starts_with("owner") || user_id == "u-owner" { "OWNER" }
-        else if user_id.starts_with("admin") || user_id == "u-admin" { "ADMIN" }
-        else { "MEMBER" };
+    let role = if user_id == st.self_id || user_id.starts_with("owner") || user_id == "u-owner" {
+        "OWNER"
+    } else if user_id.starts_with("admin") || user_id == "u-admin" {
+        "ADMIN"
+    } else {
+        "MEMBER"
+    };
     let guild_id = body.get("guild_id").and_then(Value::as_str).unwrap_or("");
     Json(json!({
         "user": {"id": user_id, "name": user_id, "avatar": st.avatar},
@@ -561,24 +975,41 @@ async fn v1_guild_member_get(State(st): State<Arc<MockState>>, Json(body): Json<
     }))
 }
 
-async fn v1_message_get(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn v1_message_get(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     st.get_calls.fetch_add(1, Ordering::Relaxed);
     let id = body.get("message_id").and_then(Value::as_str).unwrap_or("");
-    let found = st.messages.lock().unwrap().iter().rev().find(|m| {
-        let mid = match m.get("id") {
-            Some(Value::String(s)) => s.clone(),
-            Some(Value::Number(n)) => n.to_string(),
-            _ => String::new(),
-        };
-        mid == id
-    }).cloned();
+    let found = st
+        .messages
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|m| {
+            let mid = match m.get("id") {
+                Some(Value::String(s)) => s.clone(),
+                Some(Value::Number(n)) => n.to_string(),
+                _ => String::new(),
+            };
+            mid == id
+        })
+        .cloned();
     match found {
         Some(m) => Json(m).into_response(),
-        None => (StatusCode::NOT_FOUND, Json(json!({"error": "message not found"}))).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error": "message not found"})),
+        )
+            .into_response(),
     }
 }
 
-async fn v1_guild_member_list(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn v1_guild_member_list(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     let guild_id = body.get("guild_id").and_then(Value::as_str).unwrap_or("");
     let next = body.get("next").and_then(Value::as_str).unwrap_or("");
     let mut members = st.members.lock().unwrap().clone();
@@ -595,9 +1026,20 @@ async fn v1_guild_member_list(State(st): State<Arc<MockState>>, Json(body): Json
     }
 }
 
-async fn v1_guild_member_kick(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
-    let guild = body.get("guild_id").and_then(Value::as_str).unwrap_or("").to_string();
-    let user = body.get("user_id").and_then(Value::as_str).unwrap_or("").to_string();
+async fn v1_guild_member_kick(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let guild = body
+        .get("guild_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let user = body
+        .get("user_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     st.kicked.lock().unwrap().push(json!({"guild_id": guild.clone(), "user_id": user.clone(), "permanent": body.get("permanent")}));
     st.members.lock().unwrap().retain(|m| {
         let uid = m.pointer("/user/id").and_then(Value::as_str).unwrap_or("");
@@ -606,7 +1048,10 @@ async fn v1_guild_member_kick(State(st): State<Arc<MockState>>, Json(body): Json
     Json(json!([{"ok": true}]))
 }
 
-async fn v1_guild_member_mute(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn v1_guild_member_mute(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     st.muted.lock().unwrap().push(body);
     Json(json!([{"ok": true}]))
 }
@@ -619,60 +1064,108 @@ async fn mock_actions(State(st): State<Arc<MockState>>) -> impl IntoResponse {
     }))
 }
 
-async fn mock_members(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn mock_members(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     if let Some(items) = body.get("members").and_then(Value::as_array) {
         *st.members.lock().unwrap() = items.clone();
     }
     Json(json!({"ok": true, "count": st.members.lock().unwrap().len()}))
 }
 
-async fn mock_fault(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
-    let mode = body.get("mode").and_then(Value::as_str).unwrap_or("").to_string();
+async fn mock_fault(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let mode = body
+        .get("mode")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let count = body.get("count").and_then(Value::as_u64).unwrap_or(0);
     let delay_ms = body.get("delay_ms").and_then(Value::as_u64).unwrap_or(0);
-    *st.fault.lock().unwrap() = FaultState { mode: mode.clone(), remaining: count, delay_ms };
+    *st.fault.lock().unwrap() = FaultState {
+        mode: mode.clone(),
+        remaining: count,
+        delay_ms,
+    };
     Json(json!({"ok": true, "mode": mode, "remaining": count, "delay_ms": delay_ms}))
 }
 
-async fn mock_outbox(State(st): State<Arc<MockState>>, Query(q): Query<HashMap<String, String>>) -> impl IntoResponse {
+async fn mock_outbox(
+    State(st): State<Arc<MockState>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
     let channel = q.get("channel_id").map(String::as_str).unwrap_or("");
-    let offset = q.get("offset").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+    let offset = q
+        .get("offset")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0);
     let guard = st.outbox.lock().unwrap();
-    let matching: Vec<&Value> = guard.iter()
-        .filter(|m| channel.is_empty() || m.get("channel_id").and_then(Value::as_str) == Some(channel))
+    let matching: Vec<&Value> = guard
+        .iter()
+        .filter(|m| {
+            channel.is_empty() || m.get("channel_id").and_then(Value::as_str) == Some(channel)
+        })
         .collect();
     let total = matching.len();
     let items: Vec<Value> = matching.into_iter().skip(offset).cloned().collect();
     Json(json!({"outbox": items, "total": total}))
 }
 
-async fn v1_special_title(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn v1_special_title(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     st.special_titles.lock().unwrap().push(body);
     Json(json!({"ok": true}))
 }
 
-async fn v1_title_display(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
-    let gid = body.get("guild_id").and_then(Value::as_str).unwrap_or("").to_string();
+async fn v1_title_display(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let gid = body
+        .get("guild_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     if let Some(show) = body.get("show").and_then(Value::as_bool) {
         st.title_display.lock().unwrap().insert(gid.clone(), show);
     }
-    let open = st.title_display.lock().unwrap().get(&gid).copied().unwrap_or(false);
+    let open = st
+        .title_display
+        .lock()
+        .unwrap()
+        .get(&gid)
+        .copied()
+        .unwrap_or(false);
     Json(json!({"guild_id": gid, "title_open": open, "user_show_flag": open}))
 }
 
-async fn v1_approve(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn v1_approve(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     st.approvals.lock().unwrap().push(body);
     Json(json!({"ok": true}))
 }
 
-async fn v1_request_list(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn v1_request_list(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     if let Some(items) = body.get("items").and_then(Value::as_array) {
         *st.requests.lock().unwrap() = items.clone();
     }
     Json(json!({"data": st.requests.lock().unwrap().clone()}))
 }
 
-async fn v1_capabilities(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
+async fn v1_capabilities(
+    State(_st): State<Arc<MockState>>,
+    Json(_body): Json<Value>,
+) -> impl IntoResponse {
     Json(json!({
         "adapter": "satori-qq", "version": "mock", "platform": "red",
         "catalog": [
@@ -689,27 +1182,51 @@ async fn v1_capabilities(State(_st): State<Arc<MockState>>, Json(_body): Json<Va
     }))
 }
 
-async fn v1_group_file_list(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
-    Json(json!({"files": [{"name": "群规.pdf", "size": 12345, "busid": 102}], "folders": [{"folder_id": "f1", "name": "资料"}]}))
+async fn v1_group_file_list(
+    State(_st): State<Arc<MockState>>,
+    Json(_body): Json<Value>,
+) -> impl IntoResponse {
+    Json(
+        json!({"files": [{"name": "群规.pdf", "size": 12345, "busid": 102}], "folders": [{"folder_id": "f1", "name": "资料"}]}),
+    )
 }
 
-async fn v1_group_essence_list(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
-    Json(json!({"data": [{"message_id": "ess-1", "sender": {"id": "u1", "name": "群友一"}, "content": "这是群精华内容", "time": 1790000000}]}))
+async fn v1_group_essence_list(
+    State(_st): State<Arc<MockState>>,
+    Json(_body): Json<Value>,
+) -> impl IntoResponse {
+    Json(
+        json!({"data": [{"message_id": "ess-1", "sender": {"id": "u1", "name": "群友一"}, "content": "这是群精华内容", "time": 1790000000}]}),
+    )
 }
 
-async fn v1_group_bulletin_get(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
-    Json(json!({"data": [{"content": "群公告：文明聊天", "publisher": "群主", "time": 1790000000}]}))
+async fn v1_group_bulletin_get(
+    State(_st): State<Arc<MockState>>,
+    Json(_body): Json<Value>,
+) -> impl IntoResponse {
+    Json(
+        json!({"data": [{"content": "群公告：文明聊天", "publisher": "群主", "time": 1790000000}]}),
+    )
 }
 
-async fn v1_reaction_summary(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
+async fn v1_reaction_summary(
+    State(_st): State<Arc<MockState>>,
+    Json(_body): Json<Value>,
+) -> impl IntoResponse {
     Json(json!({"counts": [{"emoji_id": "76", "count": 2}], "self": ["76"]}))
 }
 
-async fn v1_group_honor_placeholder(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
+async fn v1_group_honor_placeholder(
+    State(_st): State<Arc<MockState>>,
+    Json(_body): Json<Value>,
+) -> impl IntoResponse {
     Json(json!({"honors": [{"name": "龙王", "user": {"id": "u1", "name": "群友一"}}]}))
 }
 
-async fn v1_generic_ok(State(_st): State<Arc<MockState>>, Json(_body): Json<Value>) -> impl IntoResponse {
+async fn v1_generic_ok(
+    State(_st): State<Arc<MockState>>,
+    Json(_body): Json<Value>,
+) -> impl IntoResponse {
     Json(json!({"ok": true}))
 }
 
@@ -733,8 +1250,10 @@ async fn mock_state(State(st): State<Arc<MockState>>) -> impl IntoResponse {
     }))
 }
 
-
-async fn mock_directory(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn mock_directory(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     if let Some(items) = body.get("contacts").and_then(Value::as_array) {
         *st.contacts.lock().unwrap() = items.clone();
     }
@@ -744,7 +1263,13 @@ async fn mock_directory(State(st): State<Arc<MockState>>, Json(body): Json<Value
         for c in items {
             if c.get("type").and_then(Value::as_i64) == Some(0) {
                 if let Some(id) = c.get("id").and_then(Value::as_str) {
-                    gs.insert(id.to_string(), c.get("name").and_then(Value::as_str).unwrap_or(id).to_string());
+                    gs.insert(
+                        id.to_string(),
+                        c.get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or(id)
+                            .to_string(),
+                    );
                 }
             }
         }
@@ -753,23 +1278,47 @@ async fn mock_directory(State(st): State<Arc<MockState>>, Json(body): Json<Value
         let mut gs = st.groups.lock().unwrap();
         for g in arr {
             if let Some(id) = g.get("id").and_then(Value::as_str) {
-                gs.insert(id.to_string(), g.get("name").and_then(Value::as_str).unwrap_or(id).to_string());
+                gs.insert(
+                    id.to_string(),
+                    g.get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or(id)
+                        .to_string(),
+                );
             }
         }
     }
     Json(json!({"ok": true}))
 }
 
-async fn v1_contact_search(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
-    let query = body.get("query").and_then(Value::as_str).unwrap_or("").to_lowercase();
-    let items: Vec<Value> = st.contacts.lock().unwrap().iter().filter(|item| {
-        if query.is_empty() { return true; }
-        let user = item.get("user").unwrap_or(item);
-        let id = user.get("id").and_then(Value::as_str).unwrap_or("");
-        let name = user.get("name").and_then(Value::as_str).unwrap_or("");
-        let nick = user.get("nick").and_then(Value::as_str).unwrap_or("");
-        format!("{id} {name} {nick}").to_lowercase().contains(&query)
-    }).cloned().collect();
+async fn v1_contact_search(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let query = body
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_lowercase();
+    let items: Vec<Value> = st
+        .contacts
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|item| {
+            if query.is_empty() {
+                return true;
+            }
+            let user = item.get("user").unwrap_or(item);
+            let id = user.get("id").and_then(Value::as_str).unwrap_or("");
+            let name = user.get("name").and_then(Value::as_str).unwrap_or("");
+            let nick = user.get("nick").and_then(Value::as_str).unwrap_or("");
+            format!("{id} {name} {nick}")
+                .to_lowercase()
+                .contains(&query)
+        })
+        .cloned()
+        .collect();
     Json(json!({"data": items}))
 }
 
@@ -777,25 +1326,47 @@ async fn v1_conversation_list(State(st): State<Arc<MockState>>) -> impl IntoResp
     Json(json!({"data": st.conversations.lock().unwrap().clone()}))
 }
 
-async fn mock_forwards(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn mock_forwards(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
     let mut map = st.forwards.lock().unwrap();
     if body.get("clear").and_then(Value::as_bool) == Some(true) {
         map.clear();
     }
-    let id = body.get("id").and_then(Value::as_str).or_else(|| body.get("message_id").and_then(Value::as_str)).unwrap_or("");
+    let id = body
+        .get("id")
+        .and_then(Value::as_str)
+        .or_else(|| body.get("message_id").and_then(Value::as_str))
+        .unwrap_or("");
     if !id.is_empty() {
-        let nodes = body.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+        let nodes = body
+            .get("data")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         map.insert(id.to_string(), nodes);
     }
     Json(json!({"ok": true}))
 }
 
-async fn v1_get_forward(State(st): State<Arc<MockState>>, Json(body): Json<Value>) -> impl IntoResponse {
-    let id = body.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+async fn v1_get_forward(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let id = body
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let nodes = st.forwards.lock().unwrap().get(&id).cloned();
     match nodes {
         Some(data) => (StatusCode::OK, Json(json!({"data": data}))).into_response(),
-        None => (StatusCode::NOT_FOUND, Json(json!({"message": format!("forward not found: {id}")}))).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": format!("forward not found: {id}")})),
+        )
+            .into_response(),
     }
 }
 
@@ -819,7 +1390,11 @@ async fn health() -> impl IntoResponse {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str, default: &str| -> String {
-        args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| default.to_string())
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+            .unwrap_or_else(|| default.to_string())
     };
     let listen = flag("--listen", "127.0.0.1:5700");
     let (tx, _) = broadcast::channel::<Value>(1024);
@@ -864,6 +1439,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         approvals: Mutex::new(Vec::new()),
         requests: Mutex::new(Vec::new()),
         session_id: format!("mock-{}-{}", std::process::id(), now_ms()),
+        session_epoch: flag("--session-epoch", "1").parse().unwrap_or(1).max(1),
         avatar: std::env::var("ACUMEN_MOCK_AVATAR").unwrap_or_default(),
     });
     let app = Router::new()
@@ -895,8 +1471,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/internal/reaction_summary", post(v1_reaction_summary))
         .route("/v1/internal/group_file_list", post(v1_group_file_list))
         .route("/v1/internal/group_file_search", post(v1_group_file_list))
-        .route("/v1/internal/group_essence_list", post(v1_group_essence_list))
-        .route("/v1/internal/group_bulletin_get", post(v1_group_bulletin_get))
+        .route(
+            "/v1/internal/group_essence_list",
+            post(v1_group_essence_list),
+        )
+        .route(
+            "/v1/internal/group_bulletin_get",
+            post(v1_group_bulletin_get),
+        )
         .route("/v1/internal/group_honor", post(v1_group_honor_placeholder))
         .route("/v1/internal/card", post(v1_generic_ok))
         .route("/v1/internal/essence", post(v1_generic_ok))
@@ -908,6 +1490,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/user.get", post(v1_user_get))
         .route("/mock/groups", post(mock_groups))
         .route("/mock/event", post(mock_event))
+        .route("/mock/contract/ready", get(mock_contract_ready))
+        .route("/mock/contract/event", post(mock_contract_event))
         .route("/mock/fault", post(mock_fault))
         .route("/mock/outbox", get(mock_outbox))
         .route("/mock/state", get(mock_state))

@@ -35,18 +35,36 @@ impl HostClient {
     pub fn next_request_id(&self) -> u64 {
         self.next_id.fetch_add(1, Ordering::Relaxed)
     }
-    pub async fn request(&self, method: &str, params: Value, timeout_ms: u64) -> Result<Value, ProtoError> {
+    pub async fn request(
+        &self,
+        method: &str,
+        params: Value,
+        timeout_ms: u64,
+    ) -> Result<Value, ProtoError> {
         let id = self.next_request_id();
         let (tx, rx) = oneshot::channel();
         let cancel = Arc::new(AtomicBool::new(false));
-        self.pending.lock().unwrap().insert(id, PendingCall { tx, cancel: cancel.clone() });
-        let frame = Frame::Request { id, method: method.to_string(), params, deadline_ms: timeout_ms };
-        let bytes = acumen_proto::encode_frame(&frame).map_err(|e| ProtoError::new("encode", e.to_string()))?;
+        self.pending.lock().unwrap().insert(
+            id,
+            PendingCall {
+                tx,
+                cancel: cancel.clone(),
+            },
+        );
+        let frame = Frame::Request {
+            id,
+            method: method.to_string(),
+            params,
+            deadline_ms: timeout_ms,
+        };
+        let bytes = acumen_proto::encode_frame(&frame)
+            .map_err(|e| ProtoError::new("encode", e.to_string()))?;
         if self.queued_bytes.load(Ordering::Relaxed) + bytes.len() as u64 > MAX_QUEUE_BYTES as u64 {
             self.pending.lock().unwrap().remove(&id);
             return Err(ProtoError::retryable("backpressure", "host queue is full"));
         }
-        self.queued_bytes.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        self.queued_bytes
+            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
         if self.writer.send(bytes).await.is_err() {
             self.pending.lock().unwrap().remove(&id);
             return Err(ProtoError::new("closed", "host pipe closed"));
@@ -58,7 +76,13 @@ impl HostClient {
             Err(_) => {
                 cancel.store(true, Ordering::Relaxed);
                 self.pending.lock().unwrap().remove(&id);
-                let _ = self.writer.try_send(acumen_proto::encode_frame(&Frame::Cancel { id, reason: Some("timeout".into()) }).unwrap_or_default());
+                let _ = self.writer.try_send(
+                    acumen_proto::encode_frame(&Frame::Cancel {
+                        id,
+                        reason: Some("timeout".into()),
+                    })
+                    .unwrap_or_default(),
+                );
                 Err(ProtoError::retryable("timeout", "host call timed out"))
             }
         }
@@ -73,13 +97,17 @@ impl HostClient {
     pub fn cancel_pending(&self, id: u64) {
         if let Some(p) = self.pending.lock().unwrap().remove(&id) {
             p.cancel.store(true, Ordering::Relaxed);
-            let _ = p.tx.send(Err(ProtoError::new("cancelled", "request cancelled by host")));
+            let _ = p.tx.send(Err(ProtoError::new(
+                "cancelled",
+                "request cancelled by host",
+            )));
         }
     }
 
     pub fn release_bytes(&self, n: u64) {
         let now = self.queued_bytes.load(Ordering::Relaxed);
-        self.queued_bytes.store(now.saturating_sub(n), Ordering::Relaxed);
+        self.queued_bytes
+            .store(now.saturating_sub(n), Ordering::Relaxed);
     }
 }
 
@@ -106,7 +134,17 @@ impl PluginContext {
         permissions: Vec<String>,
         instance: Value,
     ) -> Self {
-        Self { client, manifest, config, feature, generation, permissions, instance, token: None, cancel: Arc::new(AtomicBool::new(false)) }
+        Self {
+            client,
+            manifest,
+            config,
+            feature,
+            generation,
+            permissions,
+            instance,
+            token: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     pub fn scoped(&self, token: String) -> Self {
@@ -147,9 +185,22 @@ impl PluginContext {
 
     /// 插件自己的持久数据目录；文件与下载都只能放在这里。
     pub fn data_dir(&self) -> std::path::PathBuf {
-        self.instance.get("data_dir").and_then(Value::as_str).filter(|s| !s.is_empty())
+        self.instance
+            .get("data_dir")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| self.instance.get("root").and_then(Value::as_str).map(|r| std::path::PathBuf::from(r).join("data/plugins").join(&self.feature)).unwrap_or_default())
+            .unwrap_or_else(|| {
+                self.instance
+                    .get("root")
+                    .and_then(Value::as_str)
+                    .map(|r| {
+                        std::path::PathBuf::from(r)
+                            .join("data/plugins")
+                            .join(&self.feature)
+                    })
+                    .unwrap_or_default()
+            })
     }
 
     pub async fn call(&self, method: &str, mut params: Value) -> Result<Value, ProtoError> {
@@ -161,7 +212,12 @@ impl PluginContext {
         self.client.request(method, params, 30_000).await
     }
 
-    pub async fn call_timeout(&self, method: &str, mut params: Value, timeout_ms: u64) -> Result<Value, ProtoError> {
+    pub async fn call_timeout(
+        &self,
+        method: &str,
+        mut params: Value,
+        timeout_ms: u64,
+    ) -> Result<Value, ProtoError> {
         if let Some(token) = &self.token {
             if let Some(obj) = params.as_object_mut() {
                 obj.insert("token".to_string(), json!(token));
@@ -175,8 +231,18 @@ impl PluginContext {
         serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
     }
 
-    pub async fn send_to(&self, channel_id: &str, text: &str, reply_to: Option<&str>) -> Result<Receipt, ProtoError> {
-        let value = self.call("send_message", json!({ "channel_id": channel_id, "text": text, "reply_to": reply_to })).await?;
+    pub async fn send_to(
+        &self,
+        channel_id: &str,
+        text: &str,
+        reply_to: Option<&str>,
+    ) -> Result<Receipt, ProtoError> {
+        let value = self
+            .call(
+                "send_message",
+                json!({ "channel_id": channel_id, "text": text, "reply_to": reply_to }),
+            )
+            .await?;
         serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
     }
 
@@ -186,7 +252,8 @@ impl PluginContext {
     }
 
     pub async fn kv_set(&self, key: &str, value: Value) -> Result<(), ProtoError> {
-        self.call("kv_set", json!({ "key": key, "value": value })).await?;
+        self.call("kv_set", json!({ "key": key, "value": value }))
+            .await?;
         Ok(())
     }
 
@@ -196,19 +263,46 @@ impl PluginContext {
     }
 
     pub async fn http_get(&self, url: &str, max_bytes: usize) -> Result<Value, ProtoError> {
-        self.call_timeout("http_get", json!({ "url": url, "max_bytes": max_bytes }), 25_000).await
+        self.call_timeout(
+            "http_get",
+            json!({ "url": url, "max_bytes": max_bytes }),
+            25_000,
+        )
+        .await
     }
 
-    pub async fn schedule_set(&self, id: &str, every_seconds: u64, payload: Value) -> Result<Value, ProtoError> {
-        self.call("schedule_set", json!({ "id": id, "every_seconds": every_seconds, "payload": payload })).await
+    pub async fn schedule_set(
+        &self,
+        id: &str,
+        every_seconds: u64,
+        payload: Value,
+    ) -> Result<Value, ProtoError> {
+        self.call(
+            "schedule_set",
+            json!({ "id": id, "every_seconds": every_seconds, "payload": payload }),
+        )
+        .await
     }
 
-    pub async fn schedule_set_for(&self, id: &str, every_seconds: u64, channel_id: &str, group_id: Option<&str>, payload: Value) -> Result<Value, ProtoError> {
+    pub async fn schedule_set_for(
+        &self,
+        id: &str,
+        every_seconds: u64,
+        channel_id: &str,
+        group_id: Option<&str>,
+        payload: Value,
+    ) -> Result<Value, ProtoError> {
         self.call("schedule_set", json!({ "id": id, "every_seconds": every_seconds, "channel_id": channel_id, "group_id": group_id, "payload": payload })).await
     }
 
     /// 按显式目标登记定时任务：持久化平台/类型/会话与可选登录绑定，后台 tick 不再猜账号。
-    pub async fn schedule_set_target(&self, id: &str, every_seconds: u64, target: &crate::types::Target, payload: Value) -> Result<Value, ProtoError> {
+    pub async fn schedule_set_target(
+        &self,
+        id: &str,
+        every_seconds: u64,
+        target: &crate::types::Target,
+        payload: Value,
+    ) -> Result<Value, ProtoError> {
         let mut params = json!({ "id": id, "every_seconds": every_seconds, "payload": payload });
         if let Some(obj) = params.as_object_mut() {
             for (key, value) in target.params() {
@@ -220,8 +314,17 @@ impl PluginContext {
         self.call("schedule_set", params).await
     }
 
-    pub async fn schedule_once(&self, id: &str, delay_ms: u64, payload: Value) -> Result<Value, ProtoError> {
-        self.call("schedule_once", json!({ "id": id, "delay_ms": delay_ms, "payload": payload })).await
+    pub async fn schedule_once(
+        &self,
+        id: &str,
+        delay_ms: u64,
+        payload: Value,
+    ) -> Result<Value, ProtoError> {
+        self.call(
+            "schedule_once",
+            json!({ "id": id, "delay_ms": delay_ms, "payload": payload }),
+        )
+        .await
     }
 
     pub async fn schedule_cancel(&self, id: &str) -> Result<(), ProtoError> {
@@ -237,26 +340,63 @@ impl PluginContext {
         self.call("history_search", params).await
     }
 
-    pub async fn matcher_wait(&self, group_id: Option<&str>, user_id: Option<&str>, timeout_ms: u64) -> Result<Option<Value>, ProtoError> {
-        let v = self.call_timeout("matcher_wait", json!({ "group_id": group_id, "user_id": user_id, "timeout_ms": timeout_ms }), timeout_ms + 2000).await?;
+    pub async fn matcher_wait(
+        &self,
+        group_id: Option<&str>,
+        user_id: Option<&str>,
+        timeout_ms: u64,
+    ) -> Result<Option<Value>, ProtoError> {
+        let v = self
+            .call_timeout(
+                "matcher_wait",
+                json!({ "group_id": group_id, "user_id": user_id, "timeout_ms": timeout_ms }),
+                timeout_ms + 2000,
+            )
+            .await?;
         Ok(v.get("event").cloned().filter(|x| !x.is_null()))
     }
 
-    pub async fn send_file(&self, path: &str, name: &str, mime: &str, channel_id: Option<&str>, reply_to: Option<&str>) -> Result<Receipt, ProtoError> {
+    pub async fn send_file(
+        &self,
+        path: &str,
+        name: &str,
+        mime: &str,
+        channel_id: Option<&str>,
+        reply_to: Option<&str>,
+    ) -> Result<Receipt, ProtoError> {
         let value = self.call("send_file", json!({ "path": path, "name": name, "mime": mime, "channel_id": channel_id, "reply_to": reply_to })).await?;
         serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
     }
 
-    pub async fn http_request(&self, method: &str, url: &str, headers: Value, body: Option<&str>, max_bytes: usize) -> Result<Value, ProtoError> {
-        let mut params = json!({ "method": method, "url": url, "headers": headers, "max_bytes": max_bytes });
+    pub async fn http_request(
+        &self,
+        method: &str,
+        url: &str,
+        headers: Value,
+        body: Option<&str>,
+        max_bytes: usize,
+    ) -> Result<Value, ProtoError> {
+        let mut params =
+            json!({ "method": method, "url": url, "headers": headers, "max_bytes": max_bytes });
         if let Some(body) = body {
             params["body"] = json!(body);
         }
         self.call_timeout("http_request", params, 30_000).await
     }
 
-    pub async fn http_download(&self, url: &str, path: &str, headers: Value, max_bytes: usize) -> Result<Value, ProtoError> {
-        self.call_timeout("http_download", json!({ "url": url, "path": path, "headers": headers, "max_bytes": max_bytes }), 120_000).await
+    pub async fn http_download(
+        &self,
+        url: &str,
+        path: &str,
+        headers: Value,
+        max_bytes: usize,
+    ) -> Result<Value, ProtoError> {
+        self.call_timeout(
+            "http_download",
+            json!({ "url": url, "path": path, "headers": headers, "max_bytes": max_bytes }),
+            120_000,
+        )
+        .await
     }
 
     pub async fn matcher_submit(&self, params: Value) -> Result<Value, ProtoError> {
@@ -264,31 +404,75 @@ impl PluginContext {
     }
 
     pub async fn matcher_cancel(&self, wait_id: &str) -> Result<(), ProtoError> {
-        self.call("matcher_cancel", json!({ "wait_id": wait_id })).await?;
+        self.call("matcher_cancel", json!({ "wait_id": wait_id }))
+            .await?;
         Ok(())
     }
 
-    pub async fn service_call(&self, service: &str, method: &str, params: Value) -> Result<Value, ProtoError> {
-        self.call_timeout("service_call", json!({ "service": service, "method": method, "params": params }), 20_000).await
+    pub async fn service_call(
+        &self,
+        service: &str,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, ProtoError> {
+        self.call_timeout(
+            "service_call",
+            json!({ "service": service, "method": method, "params": params }),
+            20_000,
+        )
+        .await
     }
 
-    pub async fn service_call_with_timeout(&self, service: &str, method: &str, params: Value, timeout_ms: u64) -> Result<Value, ProtoError> {
-        self.call_timeout("service_call", json!({
-            "service": service, "method": method, "params": params, "timeout_ms": timeout_ms
-        }), timeout_ms + 2500).await
+    pub async fn service_call_with_timeout(
+        &self,
+        service: &str,
+        method: &str,
+        params: Value,
+        timeout_ms: u64,
+    ) -> Result<Value, ProtoError> {
+        self.call_timeout(
+            "service_call",
+            json!({
+                "service": service, "method": method, "params": params, "timeout_ms": timeout_ms
+            }),
+            timeout_ms + 2500,
+        )
+        .await
     }
 
-    pub async fn receipt_get(&self, op_id: Option<&str>, receipt_id: Option<&str>) -> Result<Option<Value>, ProtoError> {
-        let value = self.call("receipt_get", json!({ "op_id": op_id, "receipt_id": receipt_id })).await?;
+    pub async fn receipt_get(
+        &self,
+        op_id: Option<&str>,
+        receipt_id: Option<&str>,
+    ) -> Result<Option<Value>, ProtoError> {
+        let value = self
+            .call(
+                "receipt_get",
+                json!({ "op_id": op_id, "receipt_id": receipt_id }),
+            )
+            .await?;
         Ok(value.get("receipt").cloned().filter(|v| !v.is_null()))
     }
 
-    pub async fn receipt_reconcile(&self, op_id: Option<&str>, receipt_id: Option<&str>) -> Result<Value, ProtoError> {
-        self.call("receipt_reconcile", json!({ "op_id": op_id, "receipt_id": receipt_id })).await
+    pub async fn receipt_reconcile(
+        &self,
+        op_id: Option<&str>,
+        receipt_id: Option<&str>,
+    ) -> Result<Value, ProtoError> {
+        self.call(
+            "receipt_reconcile",
+            json!({ "op_id": op_id, "receipt_id": receipt_id }),
+        )
+        .await
     }
 
     /// 把长任务交给宿主持久化接收，立即返回 job_id；之后宿主以独立授权调用 on_job。
-    pub async fn submit_job(&self, kind: &str, payload: Value, opts: Value) -> Result<Value, ProtoError> {
+    pub async fn submit_job(
+        &self,
+        kind: &str,
+        payload: Value,
+        opts: Value,
+    ) -> Result<Value, ProtoError> {
         let mut params = json!({ "kind": kind, "payload": payload });
         if let Some(obj) = opts.as_object() {
             for (k, v) in obj {
@@ -303,7 +487,11 @@ impl PluginContext {
     }
 
     pub async fn cancel_job_op(&self, op_key: &str, reason: &str) -> Result<Value, ProtoError> {
-        self.call("job_cancel_op", json!({ "op_key": op_key, "reason": reason })).await
+        self.call(
+            "job_cancel_op",
+            json!({ "op_key": op_key, "reason": reason }),
+        )
+        .await
     }
 
     pub async fn job_get(&self, job_id: &str) -> Result<Value, ProtoError> {
@@ -311,7 +499,11 @@ impl PluginContext {
     }
 
     pub async fn job_update(&self, job_id: &str, progress: Value) -> Result<Value, ProtoError> {
-        self.call("job_update", json!({ "job_id": job_id, "progress": progress })).await
+        self.call(
+            "job_update",
+            json!({ "job_id": job_id, "progress": progress }),
+        )
+        .await
     }
 
     pub async fn help_catalog(&self) -> Result<Value, ProtoError> {
@@ -327,107 +519,179 @@ impl PluginContext {
     }
 
     pub async fn member_get(&self, group_id: &str, user_id: &str) -> Result<Value, ProtoError> {
-        self.call("member_get", json!({ "group_id": group_id, "user_id": user_id })).await
+        self.call(
+            "member_get",
+            json!({ "group_id": group_id, "user_id": user_id }),
+        )
+        .await
     }
 
     /// 按显式目标发送文字（跨平台/后台推送统一走这里）。
-    pub async fn send_to_explicit(&self, target: &crate::types::Target, text: &str, reply_to: Option<&str>, op_id: &str) -> Result<Value, ProtoError> {
+    pub async fn send_to_explicit(
+        &self,
+        target: &crate::types::Target,
+        text: &str,
+        reply_to: Option<&str>,
+        op_id: &str,
+    ) -> Result<Value, ProtoError> {
         let mut params = Value::Object(target.params());
         if let Some(obj) = params.as_object_mut() {
             obj.insert("text".into(), json!(text));
-            if let Some(reply_to) = reply_to { obj.insert("reply_to".into(), json!(reply_to)); }
-            if !op_id.is_empty() { obj.insert("op_id".into(), json!(op_id)); }
+            if let Some(reply_to) = reply_to {
+                obj.insert("reply_to".into(), json!(reply_to));
+            }
+            if !op_id.is_empty() {
+                obj.insert("op_id".into(), json!(op_id));
+            }
         }
-        self.call_timeout("send_message", params, 25_000).await
+        self.call_timeout("send_message", params, 45_000).await
     }
 
     /// 按显式目标发送文件/图片。
     pub async fn send_file_explicit(
-        &self, target: &crate::types::Target, path: &str, name: &str, mime: &str,
-        image: bool, reply_to: Option<&str>, op_id: &str,
+        &self,
+        target: &crate::types::Target,
+        path: &str,
+        name: &str,
+        mime: &str,
+        image: bool,
+        reply_to: Option<&str>,
+        op_id: &str,
     ) -> Result<Value, ProtoError> {
         let mut params = Value::Object(target.params());
         if let Some(obj) = params.as_object_mut() {
             obj.insert("path".into(), json!(path));
             obj.insert("name".into(), json!(name));
             obj.insert("mime".into(), json!(mime));
-            if image { obj.insert("image".into(), json!(true)); }
-            if let Some(reply_to) = reply_to { obj.insert("reply_to".into(), json!(reply_to)); }
-            if !op_id.is_empty() { obj.insert("op_id".into(), json!(op_id)); }
+            if image {
+                obj.insert("image".into(), json!(true));
+            }
+            if let Some(reply_to) = reply_to {
+                obj.insert("reply_to".into(), json!(reply_to));
+            }
+            if !op_id.is_empty() {
+                obj.insert("op_id".into(), json!(op_id));
+            }
         }
-        self.call_timeout("send_file", params, 30_000).await
+        self.call_timeout("send_file", params, 60_000).await
     }
 
     pub async fn send_content(&self, content: &str) -> Result<Receipt, ProtoError> {
-        let value = self.call("send_message", json!({ "text": "", "content": content })).await?;
+        let value = self
+            .call("send_message", json!({ "text": "", "content": content }))
+            .await?;
         serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
     }
 
     pub async fn send_content_to(
-        &self, channel_id: &str, group_id: Option<&str>, user_id: Option<&str>,
-        content: &str, reply_to: Option<&str>, op_id: &str,
+        &self,
+        channel_id: &str,
+        group_id: Option<&str>,
+        user_id: Option<&str>,
+        content: &str,
+        reply_to: Option<&str>,
+        op_id: &str,
     ) -> Result<Value, ProtoError> {
         let mut params = json!({
             "channel_id": channel_id, "text": "", "content": content,
             "reply_to": reply_to, "op_id": op_id,
         });
-        if let Some(group_id) = group_id { params["group_id"] = json!(group_id); }
-        if let Some(user_id) = user_id { params["user_id"] = json!(user_id); }
-        self.call_timeout("send_message", params, 25_000).await
+        if let Some(group_id) = group_id {
+            params["group_id"] = json!(group_id);
+        }
+        if let Some(user_id) = user_id {
+            params["user_id"] = json!(user_id);
+        }
+        self.call_timeout("send_message", params, 45_000).await
     }
 
     pub async fn send_to_target(
-        &self, channel_id: &str, group_id: Option<&str>, user_id: Option<&str>,
-        text: &str, reply_to: Option<&str>, op_id: &str,
+        &self,
+        channel_id: &str,
+        group_id: Option<&str>,
+        user_id: Option<&str>,
+        text: &str,
+        reply_to: Option<&str>,
+        op_id: &str,
     ) -> Result<Value, ProtoError> {
         let mut params = json!({
             "channel_id": channel_id, "text": text,
             "reply_to": reply_to, "op_id": op_id,
         });
-        if let Some(group_id) = group_id { params["group_id"] = json!(group_id); }
-        if let Some(user_id) = user_id { params["user_id"] = json!(user_id); }
-        self.call_timeout("send_message", params, 25_000).await
+        if let Some(group_id) = group_id {
+            params["group_id"] = json!(group_id);
+        }
+        if let Some(user_id) = user_id {
+            params["user_id"] = json!(user_id);
+        }
+        self.call_timeout("send_message", params, 45_000).await
     }
 
     pub async fn send_image(
-        &self, path: &str, name: &str, mime: &str, channel_id: Option<&str>, reply_to: Option<&str>,
+        &self,
+        path: &str,
+        name: &str,
+        mime: &str,
+        channel_id: Option<&str>,
+        reply_to: Option<&str>,
     ) -> Result<Receipt, ProtoError> {
         let mut params = json!({
             "path": path, "name": name, "mime": mime, "image": true,
             "channel_id": channel_id, "reply_to": reply_to,
         });
-        if let Some(channel_id) = channel_id { params["channel_id"] = json!(channel_id); }
-        let value = self.call("send_file", params).await?;
+        if let Some(channel_id) = channel_id {
+            params["channel_id"] = json!(channel_id);
+        }
+        let value = self.call_timeout("send_file", params, 45_000).await?;
         serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
     }
 
     pub async fn send_video(
-        &self, path: &str, name: &str, mime: &str, channel_id: Option<&str>, reply_to: Option<&str>,
+        &self,
+        path: &str,
+        name: &str,
+        mime: &str,
+        channel_id: Option<&str>,
+        reply_to: Option<&str>,
     ) -> Result<Receipt, ProtoError> {
         let mut params = json!({
             "path": path, "name": name, "mime": mime, "video": true,
             "channel_id": channel_id, "reply_to": reply_to,
         });
-        if let Some(channel_id) = channel_id { params["channel_id"] = json!(channel_id); }
-        let value = self.call("send_file", params).await?;
+        if let Some(channel_id) = channel_id {
+            params["channel_id"] = json!(channel_id);
+        }
+        let value = self.call_timeout("send_file", params, 45_000).await?;
         serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
     }
 
     pub async fn recall_message(&self, message_id: &str) -> Result<Value, ProtoError> {
-        self.call("recall_message", json!({ "message_id": message_id })).await
+        self.call("recall_message", json!({ "message_id": message_id }))
+            .await
     }
 
     pub async fn group_action(
-        &self, action: &str, group_id: &str, user_id: &str, minutes: Option<u64>, op_id: &str,
+        &self,
+        action: &str,
+        group_id: &str,
+        user_id: &str,
+        minutes: Option<u64>,
+        op_id: &str,
     ) -> Result<Value, ProtoError> {
         let mut params = json!({
             "action": action, "group_id": group_id, "user_id": user_id, "op_id": op_id,
         });
-        if let Some(minutes) = minutes { params["minutes"] = json!(minutes); }
+        if let Some(minutes) = minutes {
+            params["minutes"] = json!(minutes);
+        }
         self.call_timeout("group_action", params, 20_000).await
     }
 
-    pub async fn message_get(&self, message_id: &str, channel_id: Option<&str>) -> Result<Value, ProtoError> {
+    pub async fn message_get(
+        &self,
+        message_id: &str,
+        channel_id: Option<&str>,
+    ) -> Result<Value, ProtoError> {
         let mut params = json!({ "message_id": message_id });
         if let Some(channel_id) = channel_id {
             params["channel_id"] = json!(channel_id);
@@ -443,67 +707,136 @@ impl PluginContext {
         self.call("activity_query", params).await
     }
 
-    pub async fn member_list(&self, group_id: &str, next: Option<&str>, refresh: bool) -> Result<Value, ProtoError> {
+    pub async fn member_list(
+        &self,
+        group_id: &str,
+        next: Option<&str>,
+        refresh: bool,
+    ) -> Result<Value, ProtoError> {
         let mut params = json!({ "group_id": group_id, "refresh": refresh });
-        if let Some(next) = next { params["next"] = json!(next); }
+        if let Some(next) = next {
+            params["next"] = json!(next);
+        }
         self.call_timeout("member_list", params, 25_000).await
     }
 
     pub async fn screenshot_url(
-        &self, url: &str, width: u32, height: u32, scale: f64, path: &str, timeout_ms: u64,
+        &self,
+        url: &str,
+        width: u32,
+        height: u32,
+        scale: f64,
+        path: &str,
+        timeout_ms: u64,
     ) -> Result<Value, ProtoError> {
-        self.call_timeout("screenshot", json!({
-            "url": url, "width": width, "height": height, "scale": scale,
-            "path": path, "timeout_ms": timeout_ms,
-        }), timeout_ms + 5000).await
+        self.call_timeout(
+            "screenshot",
+            json!({
+                "url": url, "width": width, "height": height, "scale": scale,
+                "path": path, "timeout_ms": timeout_ms,
+            }),
+            timeout_ms + 5000,
+        )
+        .await
     }
 
     pub async fn screenshot_html(
-        &self, html: &str, width: u32, height: u32, scale: f64, path: &str, timeout_ms: u64,
+        &self,
+        html: &str,
+        width: u32,
+        height: u32,
+        scale: f64,
+        path: &str,
+        timeout_ms: u64,
     ) -> Result<Value, ProtoError> {
-        self.call_timeout("screenshot", json!({
-            "html": html, "width": width, "height": height, "scale": scale,
-            "path": path, "timeout_ms": timeout_ms,
-        }), timeout_ms + 5000).await
+        self.call_timeout(
+            "screenshot",
+            json!({
+                "html": html, "width": width, "height": height, "scale": scale,
+                "path": path, "timeout_ms": timeout_ms,
+            }),
+            timeout_ms + 5000,
+        )
+        .await
     }
 
     /// 整页截图：宿主用 CDP 按内容实际高度取图，返回 `raw_path`（插件数据目录下的相对路径）。
     /// 调用方读完原始文件后自行移动到目标位置并清理。
     pub async fn screenshot_html_full(
-        &self, html: &str, width: u32, min_height: u32, max_height: u32, scale: f64,
-        format: &str, quality: u8, path: &str, timeout_ms: u64,
+        &self,
+        html: &str,
+        width: u32,
+        min_height: u32,
+        max_height: u32,
+        scale: f64,
+        format: &str,
+        quality: u8,
+        path: &str,
+        timeout_ms: u64,
     ) -> Result<Value, ProtoError> {
-        self.call_timeout("screenshot", json!({
-            "html": html, "width": width, "min_height": min_height, "max_height": max_height,
-            "scale": scale, "full_page": true, "format": format, "quality": quality,
-            "path": path, "timeout_ms": timeout_ms,
-        }), timeout_ms + 5000).await
+        self.call_timeout(
+            "screenshot",
+            json!({
+                "html": html, "width": width, "min_height": min_height, "max_height": max_height,
+                "scale": scale, "full_page": true, "format": format, "quality": quality,
+                "path": path, "timeout_ms": timeout_ms,
+            }),
+            timeout_ms + 5000,
+        )
+        .await
     }
 
     pub async fn notify(&self, id: &str, title: &str, content: &str) -> Result<Value, ProtoError> {
-        self.call("notify", json!({"id": id, "title": title, "content": content})).await
+        self.call(
+            "notify",
+            json!({"id": id, "title": title, "content": content}),
+        )
+        .await
     }
 
     pub async fn http_request_with_timeout(
-        &self, method: &str, url: &str, headers: Value, body: Option<&str>, max_bytes: usize, timeout_ms: u64,
+        &self,
+        method: &str,
+        url: &str,
+        headers: Value,
+        body: Option<&str>,
+        max_bytes: usize,
+        timeout_ms: u64,
     ) -> Result<Value, ProtoError> {
         let mut params = json!({
             "method": method, "url": url, "headers": headers, "max_bytes": max_bytes, "timeout_ms": timeout_ms,
         });
-        if let Some(body) = body { params["body"] = json!(body); }
-        self.call_timeout("http_request", params, timeout_ms + 2500).await
+        if let Some(body) = body {
+            params["body"] = json!(body);
+        }
+        self.call_timeout("http_request", params, timeout_ms + 2500)
+            .await
     }
 
     /// 调用实现端 Satori 方法（读方法需 satori_read，写/管理需 group_action；越权会由宿主拒绝）。
     pub async fn satori_api(&self, method: &str, params: Value) -> Result<Value, ProtoError> {
-        self.call_timeout("satori_api", json!({ "method": method, "params": params }), 25_000).await
+        self.call_timeout(
+            "satori_api",
+            json!({ "method": method, "params": params }),
+            25_000,
+        )
+        .await
     }
 
     /// 把一条 acumen 插件指令当作当前提问者亲手发进当前会话，返回插件真正发出的内容。
-    pub async fn command_proxy(&self, command: &str, reply_to: Option<&str>, as_user_id: Option<&str>) -> Result<Value, ProtoError> {
+    pub async fn command_proxy(
+        &self,
+        command: &str,
+        reply_to: Option<&str>,
+        as_user_id: Option<&str>,
+    ) -> Result<Value, ProtoError> {
         let mut params = json!({ "command": command });
-        if let Some(reply_to) = reply_to { params["reply_to"] = json!(reply_to); }
-        if let Some(user) = as_user_id { params["as_user_id"] = json!(user); }
+        if let Some(reply_to) = reply_to {
+            params["reply_to"] = json!(reply_to);
+        }
+        if let Some(user) = as_user_id {
+            params["as_user_id"] = json!(user);
+        }
         self.call_timeout("command_proxy", params, 35_000).await
     }
 
@@ -514,9 +847,15 @@ impl PluginContext {
 
 impl HostClient {
     pub fn notify_log(&self, level: &str, message: &str) -> Result<(), ProtoError> {
-        let frame = Frame::Log { level: level.to_string(), message: message.to_string() };
-        let bytes = acumen_proto::encode_frame(&frame).map_err(|e| ProtoError::new("encode", e.to_string()))?;
-        self.writer.try_send(bytes).map_err(|_| ProtoError::retryable("backpressure", "log queue full"))
+        let frame = Frame::Log {
+            level: level.to_string(),
+            message: message.to_string(),
+        };
+        let bytes = acumen_proto::encode_frame(&frame)
+            .map_err(|e| ProtoError::new("encode", e.to_string()))?;
+        self.writer
+            .try_send(bytes)
+            .map_err(|_| ProtoError::retryable("backpressure", "log queue full"))
     }
 }
 
@@ -541,11 +880,15 @@ impl PluginContext {
 
 impl HostClient {
     pub async fn send_frame(&self, frame: &Frame) -> Result<(), ProtoError> {
-        let bytes = acumen_proto::encode_frame(frame).map_err(|e| ProtoError::new("encode", e.to_string()))?;
+        let bytes = acumen_proto::encode_frame(frame)
+            .map_err(|e| ProtoError::new("encode", e.to_string()))?;
         if bytes.len() > MAX_QUEUE_BYTES {
             return Err(ProtoError::new("too_large", "frame exceeds queue budget"));
         }
-        self.writer.send(bytes).await.map_err(|_| ProtoError::new("closed", "host pipe closed"))
+        self.writer
+            .send(bytes)
+            .await
+            .map_err(|_| ProtoError::new("closed", "host pipe closed"))
     }
 }
 

@@ -16,6 +16,10 @@ def run_one(path: Path):
 
 
 def main():
+    contract_check = subprocess.run([sys.executable, str(ROOT / "scripts/check_satori_contract.py")], cwd=ROOT)
+    if contract_check.returncode:
+        raise SystemExit(contract_check.returncode)
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--only", default="", help="comma separated test file names")

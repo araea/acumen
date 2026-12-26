@@ -1,15 +1,31 @@
 use acumen_proto::Manifest;
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
-use serde_json::{Map, Value, json};
 use acumen_video_links as vlink;
+use serde_json::{Map, Value, json};
 use url::Url;
 
 const WALLED: &[&str] = &[
-    "douyin.com", "iesdouyin.com", "kuaishou.com", "xiaohongshu.com", "xhslink.com", "tiktok.com",
-    "instagram.com", "facebook.com", "x.com", "twitter.com", "linkedin.com", "weibo.com",
-    "zhihu.com", "xueqiu.com", "nga.cn", "ngabbs.com", "coolapk.com", "anibase.net",
+    "douyin.com",
+    "iesdouyin.com",
+    "kuaishou.com",
+    "xiaohongshu.com",
+    "xhslink.com",
+    "tiktok.com",
+    "instagram.com",
+    "facebook.com",
+    "x.com",
+    "twitter.com",
+    "linkedin.com",
+    "weibo.com",
+    "zhihu.com",
+    "xueqiu.com",
+    "nga.cn",
+    "ngabbs.com",
+    "coolapk.com",
+    "anibase.net",
     // 微信客户端专属兜底页与小游戏/公众号壳页；公众号文章 mp.weixin.qq.com 另有移动长截图链路。
-    "support.weixin.qq.com", "channels.weixin.qq.com",
+    "support.weixin.qq.com",
+    "channels.weixin.qq.com",
     // QQ 小程序拉起地址（m.q.qq.com/a/s/...）只有壳页，没有可看的正文。
     "m.q.qq.com",
 ];
@@ -24,7 +40,10 @@ const TOUTIAO_UA: &str = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/5
 const TOUTIAO_VIEWPORT_WIDTH: u32 = 480;
 
 fn now_secs() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 fn cfg_u64(cfg: &Value, key: &str, default: u64) -> u64 {
@@ -34,7 +53,16 @@ fn cfg_bool(cfg: &Value, key: &str, default: bool) -> bool {
     cfg.get(key).and_then(Value::as_bool).unwrap_or(default)
 }
 fn cfg_list(cfg: &Value, key: &str) -> Vec<String> {
-    cfg.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string).collect()).unwrap_or_default()
+    cfg.get(key)
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn extract_urls(text: &str) -> Vec<String> {
@@ -50,17 +78,23 @@ fn host_of(url: &str) -> String {
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host = authority.split('@').last().unwrap_or(authority);
     let host = host.split(':').next().unwrap_or(host);
-    host.trim_matches('[').trim_matches(']').to_ascii_lowercase()
+    host.trim_matches('[')
+        .trim_matches(']')
+        .to_ascii_lowercase()
 }
 
 fn domain_matches(host: &str, suffix: &str) -> bool {
     let s = suffix.trim().trim_start_matches('.').to_ascii_lowercase();
-    if s.is_empty() { return false; }
+    if s.is_empty() {
+        return false;
+    }
     host == s || host.ends_with(&format!(".{s}"))
 }
 
 fn ignored(host: &str, cfg: &Value) -> bool {
-    cfg_list(cfg, "ignore_domains").iter().any(|d| domain_matches(host, d))
+    cfg_list(cfg, "ignore_domains")
+        .iter()
+        .any(|d| domain_matches(host, d))
 }
 
 fn walled(host: &str, cfg: &Value) -> bool {
@@ -69,11 +103,16 @@ fn walled(host: &str, cfg: &Value) -> bool {
 
 fn is_official(user: &str) -> bool {
     let lower = user.to_ascii_lowercase();
-    if lower.starts_with("openim") || lower.contains("openim") || lower.starts_with("wechat") || lower.starts_with("gh_") {
+    if lower.starts_with("openim")
+        || lower.contains("openim")
+        || lower.starts_with("wechat")
+        || lower.starts_with("gh_")
+    {
         return true;
     }
     // QQ 官方机器人号段：2854 段（Q 群管家一代）、3889 段（QQ 开放平台），10 位数字。
-    user.len() >= 10 && user.bytes().all(|b| b.is_ascii_digit())
+    user.len() >= 10
+        && user.bytes().all(|b| b.is_ascii_digit())
         && (user.starts_with("2854") || user.starts_with("3889"))
 }
 
@@ -83,7 +122,9 @@ fn segment_is_forward(seg: &Value) -> bool {
 }
 
 fn has_forward_card(segments: &Value) -> bool {
-    segments.as_array().is_some_and(|items| items.iter().any(segment_is_forward))
+    segments
+        .as_array()
+        .is_some_and(|items| items.iter().any(segment_is_forward))
 }
 
 /// 文本里的链接 + 卡片/链接段里的落地页（与 video_parse/host 共用同一份判据）。
@@ -106,23 +147,37 @@ fn message_urls(text: &str, segments: &Value) -> Vec<String> {
 
 /// 返回 Some(claims) 表示服务可用；None 表示 video_parse 未安装/未启用，按本地路由判断让路。
 async fn video_claims(ctx: &PluginContext, urls: &[String]) -> Option<Vec<bool>> {
-    if urls.is_empty() { return Some(Vec::new()); }
+    if urls.is_empty() {
+        return Some(Vec::new());
+    }
     let payload: Vec<&String> = urls.iter().collect();
     let result = ctx
         .service_call("video_parse", "claims", json!({ "urls": payload }))
         .await;
     let value = result.ok()?;
-    let claimed: Vec<bool> = value.get("claims").and_then(Value::as_array)
+    let claimed: Vec<bool> = value
+        .get("claims")
+        .and_then(Value::as_array)
         .map(|a| a.iter().map(|x| x.as_bool().unwrap_or(false)).collect())
         .unwrap_or_default();
-    Some((0..urls.len()).map(|i| claimed.get(i).copied().unwrap_or(false)).collect())
+    Some(
+        (0..urls.len())
+            .map(|i| claimed.get(i).copied().unwrap_or(false))
+            .collect(),
+    )
 }
 
 /// 视频作品页本身没有可读正文：B 站与今日头条无论 video_parse 是否订阅都不进入网页截图。
 fn always_video_page(url: &str) -> bool {
-    Url::parse(url).ok().and_then(|u| vlink::route(&u)).is_some_and(|route| {
-        matches!(route.platform, vlink::Platform::Bilibili | vlink::Platform::Toutiao)
-    })
+    Url::parse(url)
+        .ok()
+        .and_then(|u| vlink::route(&u))
+        .is_some_and(|route| {
+            matches!(
+                route.platform,
+                vlink::Platform::Bilibili | vlink::Platform::Toutiao
+            )
+        })
 }
 
 fn claimed_by_video(idx: usize, url: &str, claims: &Option<Vec<bool>>) -> bool {
@@ -131,13 +186,19 @@ fn claimed_by_video(idx: usize, url: &str, claims: &Option<Vec<bool>>) -> bool {
     }
     match claims {
         Some(list) => list.get(idx).copied().unwrap_or(false),
-        None => Url::parse(url).ok().and_then(|u| vlink::route(&u)).is_some(),
+        None => Url::parse(url)
+            .ok()
+            .and_then(|u| vlink::route(&u))
+            .is_some(),
     }
 }
 
 fn toutiao_mobile_url(url: &str) -> Option<String> {
     let parsed = Url::parse(url).ok()?;
-    let host = parsed.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+    let host = parsed
+        .host_str()?
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
     if host != "toutiao.com" && !host.ends_with(".toutiao.com") {
         return None;
     }
@@ -161,7 +222,9 @@ fn blank_image_reason(image: &image::DynamicImage) -> Option<&'static str> {
         return Some("空图片");
     }
     // 压成 64×64 缩略图：既能平均掉细文字/细线，也避免对 3 万像素长图做全量遍历。
-    let small = image.resize_exact(64, 64, image::imageops::FilterType::Triangle).to_rgb8();
+    let small = image
+        .resize_exact(64, 64, image::imageops::FilterType::Triangle)
+        .to_rgb8();
     let mut dark = 0usize;
     let mut light = 0usize;
     for pixel in small.pixels() {
@@ -186,18 +249,38 @@ fn blank_image_reason(image: &image::DynamicImage) -> Option<&'static str> {
 }
 
 fn prune_files(dir: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return; };
-    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries.flatten()
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+        .flatten()
         .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
-        .filter_map(|e| e.metadata().ok().and_then(|m| m.modified().ok()).map(|t| (t, e.path())))
+        .filter_map(|e| {
+            e.metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .map(|t| (t, e.path()))
+        })
         .collect();
     files.sort_by_key(|(t, _)| *t);
-    while files.len() > 40 { let (_, p) = files.remove(0); let _ = std::fs::remove_file(p); }
+    while files.len() > 40 {
+        let (_, p) = files.remove(0);
+        let _ = std::fs::remove_file(p);
+    }
 }
 
-async fn claim_dedup(ctx: &PluginContext, cfg: &Value, login: &str, channel: &str, user: &str, url: &str) -> bool {
+async fn claim_dedup(
+    ctx: &PluginContext,
+    cfg: &Value,
+    login: &str,
+    channel: &str,
+    user: &str,
+    url: &str,
+) -> bool {
     let window = cfg_u64(cfg, "dedup_window_seconds", 600).min(7 * 86400) as i64;
-    if window <= 0 { return true; }
+    if window <= 0 {
+        return true;
+    }
     let mut map = match ctx.kv_get("dedup").await.ok().flatten() {
         Some(Value::Object(m)) => m,
         _ => Map::new(),
@@ -208,8 +291,12 @@ async fn claim_dedup(ctx: &PluginContext, cfg: &Value, login: &str, channel: &st
     if let Some(entry) = map.get(&key) {
         let at = entry.get("at").and_then(Value::as_i64).unwrap_or(0);
         let owner = entry.get("user").and_then(Value::as_str).unwrap_or("");
-        if owner == user { return false; }
-        if now - at < window.min(30) { return false; }
+        if owner == user {
+            return false;
+        }
+        if now - at < window.min(30) {
+            return false;
+        }
     }
     map.insert(key, json!({"at": now, "user": user}));
     let _ = ctx.kv_set("dedup", Value::Object(map)).await;
@@ -218,7 +305,9 @@ async fn claim_dedup(ctx: &PluginContext, cfg: &Value, login: &str, channel: &st
 
 fn png_bytes(image: &image::DynamicImage) -> Result<Vec<u8>, String> {
     let mut cursor = std::io::Cursor::new(Vec::new());
-    image.write_to(&mut cursor, image::ImageFormat::Png).map_err(|e| format!("编码 PNG 失败：{e}"))?;
+    image
+        .write_to(&mut cursor, image::ImageFormat::Png)
+        .map_err(|e| format!("编码 PNG 失败：{e}"))?;
     Ok(cursor.into_inner())
 }
 
@@ -226,8 +315,16 @@ fn jpeg_bytes(image: &image::DynamicImage, quality: u8) -> Result<Vec<u8>, Strin
     use image::ImageEncoder;
     let rgb = image.to_rgb8();
     let mut out = Vec::new();
-    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(20, 95));
-    encoder.write_image(rgb.as_raw(), rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8).map_err(|e| format!("编码 JPEG 失败：{e}"))?;
+    let encoder =
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(20, 95));
+    encoder
+        .write_image(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .map_err(|e| format!("编码 JPEG 失败：{e}"))?;
     Ok(out)
 }
 
@@ -235,15 +332,27 @@ fn part_path(base: &str, part: usize, total: usize, ext: &str) -> String {
     let file_start = base.rfind('/').map(|v| v + 1).unwrap_or(0);
     let ext_dot = base.rfind('.').filter(|idx| *idx > file_start);
     if total <= 1 {
-        if base.to_ascii_lowercase().ends_with(&format!(".{ext}")) { return base.to_string(); }
-        let stem = match ext_dot { Some(idx) => &base[..idx], None => base };
+        if base.to_ascii_lowercase().ends_with(&format!(".{ext}")) {
+            return base.to_string();
+        }
+        let stem = match ext_dot {
+            Some(idx) => &base[..idx],
+            None => base,
+        };
         return format!("{stem}.{ext}");
     }
-    let stem = match ext_dot { Some(idx) => &base[..idx], None => base };
+    let stem = match ext_dot {
+        Some(idx) => &base[..idx],
+        None => base,
+    };
     format!("{stem}-p{:02}.{ext}", part + 1)
 }
 
-fn encode_part(image: &image::DynamicImage, quality: u8, budget: usize) -> Result<(Vec<u8>, &'static str, &'static str), String> {
+fn encode_part(
+    image: &image::DynamicImage,
+    quality: u8,
+    budget: usize,
+) -> Result<(Vec<u8>, &'static str, &'static str), String> {
     let mut current = image.clone();
     for attempt in 0..5 {
         let png = png_bytes(&current)?;
@@ -262,7 +371,11 @@ fn encode_part(image: &image::DynamicImage, quality: u8, budget: usize) -> Resul
             return Ok((jpeg, "jpg", "image/jpeg"));
         }
         if attempt == 4 {
-            eprintln!("[webshot] JPEG q=35 缩到第 5 档仍有 {} KB，超过预算 {} KB，按当前结果发送", jpeg.len() / 1024, budget / 1024);
+            eprintln!(
+                "[webshot] JPEG q=35 缩到第 5 档仍有 {} KB，超过预算 {} KB，按当前结果发送",
+                jpeg.len() / 1024,
+                budget / 1024
+            );
             return Ok((jpeg, "jpg", "image/jpeg"));
         }
         // 极端噪声页在最低质量仍超预算时逐档等比缩小（每档 0.85），直到预算内或用尽 5 档
@@ -292,33 +405,178 @@ fn should_fold(count: usize, fold_images: u64) -> bool {
 }
 
 fn xml_attr(raw: &str) -> String {
-    raw.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    raw.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
-async fn send_plain_parts(ctx: &PluginContext, parts: &[ShotPart], quote: Option<&str>) -> bool {
+fn is_uncertain_send(error: &acumen_proto::ProtoError) -> bool {
+    matches!(
+        error.code.as_str(),
+        "send_unknown" | "timeout" | "closed" | "cancelled" | "action_unknown" | "backpressure"
+    )
+}
+
+fn target_params(event: &EventEnvelope) -> Map<String, Value> {
+    let mut params = Map::new();
+    if !event.channel_id.is_empty() {
+        params.insert("channel_id".into(), json!(event.channel_id));
+    }
+    if let Some(gid) = event.group_id.as_deref().filter(|s| !s.is_empty()) {
+        params.insert("group_id".into(), json!(gid));
+    } else if let Some(uid) = event
+        .channel_id
+        .strip_prefix("private:")
+        .filter(|s| !s.is_empty())
+    {
+        params.insert("user_id".into(), json!(uid));
+    }
+    params
+}
+
+async fn send_image_part(
+    ctx: &PluginContext,
+    event: &EventEnvelope,
+    part: &ShotPart,
+    quote: Option<&str>,
+    op_id: &str,
+) -> Result<Value, acumen_proto::ProtoError> {
+    let mk_params = |with_reply: bool, op: String| {
+        let mut params = target_params(event);
+        params.insert("path".into(), json!(part.rel));
+        params.insert("name".into(), json!(part.name));
+        params.insert("mime".into(), json!(part.mime));
+        params.insert("image".into(), json!(true));
+        params.insert("op_id".into(), json!(op));
+        params.insert("strict_http_failure".into(), json!(true));
+        if with_reply {
+            if let Some(q) = quote.filter(|s| !s.is_empty()) {
+                params.insert("reply_to".into(), json!(q));
+            }
+        }
+        Value::Object(params)
+    };
+    let first = ctx
+        .call_timeout("send_file", mk_params(true, op_id.to_string()), 60_000)
+        .await;
+    match first {
+        Ok(v) => Ok(v),
+        Err(error) if is_uncertain_send(&error) => Err(error),
+        Err(first_error) => {
+            if quote.filter(|s| !s.is_empty()).is_none() {
+                return Err(first_error);
+            }
+            // 引用对象被平台拒绝时，去掉引用再试一次：内容仍能送达，且确定未发出的第一次不会重复。
+            ctx.log(
+                "info",
+                &format!("webshot image with reply failed, retrying without reply: {first_error}"),
+            );
+            match ctx
+                .call_timeout(
+                    "send_file",
+                    mk_params(false, format!("{op_id}:noreply")),
+                    60_000,
+                )
+                .await
+            {
+                Ok(v) => Ok(v),
+                Err(error) => {
+                    if is_uncertain_send(&error) {
+                        return Err(error);
+                    }
+                    Err(error)
+                }
+            }
+        }
+    }
+}
+
+async fn send_failure_text(
+    ctx: &PluginContext,
+    event: &EventEnvelope,
+    urls: &[String],
+    op_id: &str,
+) -> bool {
+    let mut text = if urls.is_empty() {
+        "截图已生成但图片发送失败，请稍后重试。".to_string()
+    } else {
+        format!("截图已生成但图片发送失败，原链接：{}", urls.join(" "))
+    };
+    if text.chars().count() > 500 {
+        text = text.chars().take(499).collect::<String>() + "…";
+    }
+    let mut params = target_params(event);
+    params.insert("text".into(), json!(text));
+    params.insert("op_id".into(), json!(op_id));
+    params.insert("strict_http_failure".into(), json!(true));
+    ctx.call_timeout("send_message", Value::Object(params), 45_000)
+        .await
+        .is_ok()
+}
+
+async fn send_plain_parts(
+    ctx: &PluginContext,
+    event: &EventEnvelope,
+    parts: &[ShotPart],
+    quote: Option<&str>,
+    urls: &[String],
+) -> bool {
     let mut ok_count = 0usize;
+    let mut deterministic_failure = false;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     for (i, part) in parts.iter().enumerate() {
         let q = if i == 0 { quote } else { None };
-        match ctx.send_image(&part.rel, &part.name, &part.mime, None, q).await {
+        let op_id = format!("webshot-{nanos}-{i}");
+        match send_image_part(ctx, event, part, q, &op_id).await {
             Ok(_) => ok_count += 1,
-            Err(error) => ctx.log("warn", &format!("webshot send image failed: {error}")),
+            Err(error) => {
+                if !is_uncertain_send(&error) {
+                    deterministic_failure = true;
+                }
+                ctx.log("warn", &format!("webshot send image failed: {error}"));
+            }
         }
+    }
+    if ok_count == 0 && deterministic_failure {
+        // 仅确定未送达时用文字兜底；出图成功绝不重复发文本。
+        send_failure_text(ctx, event, urls, &format!("webshot-text-{nanos}")).await;
     }
     ok_count > 0
 }
 
 /// 按 fold_images 阈值交付：不超过阈值逐张发图，超过则合成一张合并转发卡片；
 /// 合并转发确定未发出时退回逐张发图，结果不明（send_unknown）绝不重发。
-async fn deliver_parts(ctx: &PluginContext, event: &EventEnvelope, parts: &[ShotPart], quote: Option<&str>, fold_images: u64) -> bool {
+async fn deliver_parts(
+    ctx: &PluginContext,
+    event: &EventEnvelope,
+    parts: &[ShotPart],
+    quote: Option<&str>,
+    fold_images: u64,
+    urls: &[String],
+) -> bool {
     if parts.is_empty() {
         return false;
     }
     if should_fold(parts.len(), fold_images) {
-        let author_id = if event.self_id.is_empty() { "0" } else { event.self_id.as_str() };
+        let author_id = if event.self_id.is_empty() {
+            "0"
+        } else {
+            event.self_id.as_str()
+        };
         let mut xml = String::from("<message forward=\"true\">");
         let mut uploaded_all = true;
         for part in parts {
-            match ctx.call("upload_media", json!({"path": part.rel, "name": part.name, "mime": part.mime})).await {
+            match ctx
+                .call(
+                    "upload_media",
+                    json!({"path": part.rel, "name": part.name, "mime": part.mime}),
+                )
+                .await
+            {
                 Ok(res) => {
                     let url = res.get("url").and_then(Value::as_str).unwrap_or("");
                     if url.is_empty() {
@@ -333,7 +591,10 @@ async fn deliver_parts(ctx: &PluginContext, event: &EventEnvelope, parts: &[Shot
                     ));
                 }
                 Err(error) => {
-                    ctx.log("warn", &format!("webshot upload_media for fold failed: {error}"));
+                    ctx.log(
+                        "warn",
+                        &format!("webshot upload_media for fold failed: {error}"),
+                    );
                     uploaded_all = false;
                     break;
                 }
@@ -341,30 +602,57 @@ async fn deliver_parts(ctx: &PluginContext, event: &EventEnvelope, parts: &[Shot
         }
         xml.push_str("</message>");
         if uploaded_all && xml.chars().count() <= 20_000 {
-            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-            let params = json!({"text": "", "content": xml, "reply_to": quote, "op_id": format!("webshot-fwd-{nanos}")});
-            match ctx.call_timeout("send_message", params, 25_000).await {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let mut params = target_params(event);
+            params.insert("text".into(), json!(""));
+            params.insert("content".into(), json!(xml));
+            params.insert("op_id".into(), json!(format!("webshot-fwd-{nanos}")));
+            params.insert("strict_http_failure".into(), json!(true));
+            if let Some(q) = quote.filter(|s| !s.is_empty()) {
+                params.insert("reply_to".into(), json!(q));
+            }
+            match ctx
+                .call_timeout("send_message", Value::Object(params), 45_000)
+                .await
+            {
                 Ok(_) => return true,
-                Err(error) if error.code == "send_unknown" => {
-                    ctx.log("warn", &format!("webshot forward outcome unknown, not resending: {error}"));
+                Err(error) if is_uncertain_send(&error) => {
+                    ctx.log(
+                        "warn",
+                        &format!("webshot forward outcome unknown, not resending: {error}"),
+                    );
                     return false;
                 }
-                Err(error) => ctx.log("warn", &format!("webshot fold forward failed, falling back to plain images: {error}")),
+                Err(error) => ctx.log(
+                    "warn",
+                    &format!("webshot fold forward failed, falling back to plain images: {error}"),
+                ),
             }
         }
     }
-    send_plain_parts(ctx, parts, quote).await
+    send_plain_parts(ctx, event, parts, quote, urls).await
 }
 
 fn is_wechat_article_url(url: &str) -> bool {
-    Url::parse(url).ok().is_some_and(|u| vlink::is_wechat_article(&u))
+    Url::parse(url)
+        .ok()
+        .is_some_and(|u| vlink::is_wechat_article(&u))
 }
 
 fn is_verification_error(error: &str) -> bool {
     error.contains("verification_page") || error.contains(WECHAT_CAPTCHA_PATH)
 }
 
-async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, idx: usize) -> Result<CaptureOutcome, String> {
+async fn capture_one(
+    ctx: &PluginContext,
+    cfg: &Value,
+    url: &str,
+    stamp: u128,
+    idx: usize,
+) -> Result<CaptureOutcome, String> {
     let wechat = is_wechat_article_url(url);
     let toutiao_url = toutiao_mobile_url(url);
     let toutiao = toutiao_url.is_some();
@@ -378,7 +666,11 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
     };
     let max_h = cfg_u64(cfg, "max_height", 30000).clamp(600, 30000) as u32;
     let slice_h = cfg_u64(cfg, "slice_height", 1800).clamp(600, 12000) as u32;
-    let scale = cfg.get("device_scale_factor").and_then(Value::as_f64).unwrap_or(1.0).clamp(1.0, 3.0);
+    let scale = cfg
+        .get("device_scale_factor")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0)
+        .clamp(1.0, 3.0);
     let timeout_secs = cfg_u64(cfg, "timeout_seconds", 30).clamp(5, 40);
     let full_page = cfg_bool(cfg, "full_page", true);
     let rel = format!("out/shot/shot-{stamp}-{idx}.png");
@@ -405,27 +697,43 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
             params["user_agent"] = json!(TOUTIAO_UA);
             params["mobile"] = json!(true);
         }
-        match ctx.call_timeout("screenshot", params, timeout_secs * 1000 + 12000).await {
+        match ctx
+            .call_timeout("screenshot", params, timeout_secs * 1000 + 12000)
+            .await
+        {
             Ok(shot) if shot.get("ok").and_then(Value::as_bool) == Some(true) => {
                 let raw_rel = shot.get("raw_path").and_then(Value::as_str).unwrap_or("");
                 if raw_rel.is_empty() || !acumen_proto::safe_relative_path(raw_rel) {
                     return Err("截图服务返回了非法缓存路径".into());
                 }
                 let raw_path = data_dir.join(raw_rel);
-                let raw_data = std::fs::read(&raw_path).map_err(|e| format!("读取整页截图失败：{e}"))?;
+                let raw_data =
+                    std::fs::read(&raw_path).map_err(|e| format!("读取整页截图失败：{e}"))?;
                 let _ = std::fs::remove_file(&raw_path);
-                let full = image::load_from_memory(&raw_data).map_err(|e| format!("解码整页截图失败：{e}"))?;
+                let full = image::load_from_memory(&raw_data)
+                    .map_err(|e| format!("解码整页截图失败：{e}"))?;
                 if let Some(reason) = blank_image_reason(&full) {
-                    ctx.log("info", &format!("webshot skipped blank capture for {url}: {reason}"));
+                    ctx.log(
+                        "info",
+                        &format!("webshot skipped blank capture for {url}: {reason}"),
+                    );
                     return Ok(CaptureOutcome::SkippedBlank(reason.to_string()));
                 }
                 let img_w = full.width();
                 let img_h = full.height();
-                let gaps: Vec<(f64, f64)> = shot.get("gaps").and_then(Value::as_array).map(|rows| rows.iter().filter_map(|row| {
-                    let a = row.get(0)?.as_f64()?;
-                    let b = row.get(1)?.as_f64()?;
-                    Some((a, b))
-                }).collect()).unwrap_or_default();
+                let gaps: Vec<(f64, f64)> = shot
+                    .get("gaps")
+                    .and_then(Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(|row| {
+                                let a = row.get(0)?.as_f64()?;
+                                let b = row.get(1)?.as_f64()?;
+                                Some((a, b))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 let scale_f = scale.max(1.0);
                 let total_css = f64::from(img_h) / scale_f;
                 let target_css = f64::from(slice_h);
@@ -434,18 +742,33 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
                 let mut spans: Vec<(u32, u32)> = Vec::new();
                 if slice_h > 0 && img_h > snippet_height {
                     let needed = (total_css / target_css).ceil() as usize;
-                    let adjusted = if needed > max_slices { (total_css / max_slices as f64).ceil().max(1.0) } else { target_css };
+                    let adjusted = if needed > max_slices {
+                        (total_css / max_slices as f64).ceil().max(1.0)
+                    } else {
+                        target_css
+                    };
                     for (top_css, bottom_css) in plan_slices(total_css, adjusted, &gaps) {
                         let top = (top_css * scale_f).round().clamp(0.0, f64::from(img_h)) as u32;
-                        let bottom = (bottom_css * scale_f).round().clamp(0.0, f64::from(img_h)) as u32;
-                        if bottom > top { spans.push((top, bottom)); }
+                        let bottom =
+                            (bottom_css * scale_f).round().clamp(0.0, f64::from(img_h)) as u32;
+                        if bottom > top {
+                            spans.push((top, bottom));
+                        }
                     }
-                    if spans.is_empty() { spans.push((0, img_h)); }
+                    if spans.is_empty() {
+                        spans.push((0, img_h));
+                    }
                 } else {
                     spans.push((0, img_h));
                 }
                 if shot.get("truncated").and_then(Value::as_bool) == Some(true) {
-                    ctx.log("info", &format!("webshot page truncated at max_height (page {}px) for {target}", shot.get("page_height").and_then(Value::as_u64).unwrap_or(0)));
+                    ctx.log(
+                        "info",
+                        &format!(
+                            "webshot page truncated at max_height (page {}px) for {target}",
+                            shot.get("page_height").and_then(Value::as_u64).unwrap_or(0)
+                        ),
+                    );
                 }
                 let total = spans.len();
                 let budget = max_kb as usize * 1024;
@@ -458,12 +781,21 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
                         return Err("生成的切片路径不安全".into());
                     }
                     let dest = data_dir.join(&rel_part);
-                    if let Some(parent) = dest.parent() { let _ = std::fs::create_dir_all(parent); }
+                    if let Some(parent) = dest.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
                     std::fs::write(&dest, &bytes).map_err(|e| format!("写入截图失败：{e}"))?;
                     let single_name = if ext == "png" { "shot.png" } else { "shot.jpg" };
-                    let actual_name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("shot.png");
+                    let actual_name = dest
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("shot.png");
                     let name = if total == 1 { single_name } else { actual_name };
-                    parts.push(ShotPart { rel: rel_part, name: name.to_string(), mime: mime.to_string() });
+                    parts.push(ShotPart {
+                        rel: rel_part,
+                        name: name.to_string(),
+                        mime: mime.to_string(),
+                    });
                 }
                 return Ok(CaptureOutcome::Sent(parts));
             }
@@ -475,7 +807,10 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
             Err(error) => {
                 let msg = error.to_string();
                 if is_verification_error(&msg) {
-                    ctx.log("info", &format!("webshot skipped verification page for {url}"));
+                    ctx.log(
+                        "info",
+                        &format!("webshot skipped verification page for {url}"),
+                    );
                     return Ok(CaptureOutcome::SkippedVerification);
                 }
                 if wechat {
@@ -484,12 +819,18 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
                 if toutiao {
                     return Err(format!("今日头条页面截图失败：{msg}"));
                 }
-                ctx.log("warn", &format!("webshot full_page failed, falling back to single viewport: {msg}"));
+                ctx.log(
+                    "warn",
+                    &format!("webshot full_page failed, falling back to single viewport: {msg}"),
+                );
             }
         }
     }
     let height = max_h.min(slice_h);
-    let shot = ctx.screenshot_url(target, width, height, scale, &rel, timeout_secs * 1000).await.map_err(|e| e.to_string())?;
+    let shot = ctx
+        .screenshot_url(target, width, height, scale, &rel, timeout_secs * 1000)
+        .await
+        .map_err(|e| e.to_string())?;
     if shot.get("ok").and_then(Value::as_bool) != Some(true) {
         return Err("截图服务未返回成功".into());
     }
@@ -497,18 +838,26 @@ async fn capture_one(ctx: &PluginContext, cfg: &Value, url: &str, stamp: u128, i
     if let Ok(image) = image::open(&dest) {
         if let Some(reason) = blank_image_reason(&image) {
             let _ = std::fs::remove_file(&dest);
-            ctx.log("info", &format!("webshot skipped blank capture for {url}: {reason}"));
+            ctx.log(
+                "info",
+                &format!("webshot skipped blank capture for {url}: {reason}"),
+            );
             return Ok(CaptureOutcome::SkippedBlank(reason.to_string()));
         }
     }
-    Ok(CaptureOutcome::Sent(vec![ShotPart { rel, name: "shot.png".into(), mime: "image/png".into() }]))
+    Ok(CaptureOutcome::Sent(vec![ShotPart {
+        rel,
+        name: "shot.png".into(),
+        mime: "image/png".into(),
+    }]))
 }
-
 
 /// 把整页按目标高度切段；切点优先落在页面行盒缝隙里，避免把一行字拦腰截断。
 fn plan_slices(total: f64, target: f64, gaps: &[(f64, f64)]) -> Vec<(f64, f64)> {
     let target = target.max(1.0);
-    if total <= target { return vec![(0.0, total)]; }
+    if total <= target {
+        return vec![(0.0, total)];
+    }
     let parts = (total / target).ceil().max(1.0);
     let ideal = total / parts;
     let min_slice = (ideal * 0.6).floor();
@@ -522,11 +871,16 @@ fn plan_slices(total: f64, target: f64, gaps: &[(f64, f64)]) -> Vec<(f64, f64)> 
         let goal = ideal * i as f64;
         let cut = if lower <= upper {
             best_cut(gaps, lower, upper, goal.clamp(lower, upper))
-        } else { goal };
+        } else {
+            goal
+        };
         cuts.push(cut.round().clamp(prev + 1.0, total));
     }
     cuts.push(total);
-    cuts.windows(2).map(|pair| (pair[0], pair[1])).filter(|(a, b)| b > a).collect()
+    cuts.windows(2)
+        .map(|pair| (pair[0], pair[1]))
+        .filter(|(a, b)| b > a)
+        .collect()
 }
 
 /// 在 [lower, upper] 里挑切点：优先缝隙，离目标越近越好，宽缝优于行距（最多抵 60px）。
@@ -534,7 +888,9 @@ fn best_cut(gaps: &[(f64, f64)], lower: f64, upper: f64, target: f64) -> f64 {
     let mut best: Option<(f64, f64)> = None;
     for &(top, bottom) in gaps {
         let (from, to) = (top.max(lower), bottom.min(upper));
-        if from > to { continue; }
+        if from > to {
+            continue;
+        }
         let point = target.clamp(from, to);
         let score = (point - target).abs() - (bottom - top).min(60.0);
         if best.is_none_or(|(current, _)| score < current) {
@@ -545,7 +901,13 @@ fn best_cut(gaps: &[(f64, f64)], lower: f64, upper: f64, target: f64) -> f64 {
 }
 
 async fn reply(ctx: &PluginContext, text: &str, quote: Option<&str>) {
-    let _ = ctx.call_timeout("send_message", json!({"text": text, "reply_to": quote}), 25_000).await;
+    let _ = ctx
+        .call_timeout(
+            "send_message",
+            json!({"text": text, "reply_to": quote}),
+            25_000,
+        )
+        .await;
 }
 
 struct Webshot;
@@ -557,16 +919,32 @@ impl Plugin for Webshot {
     }
 
     async fn on_event(&self, ctx: &PluginContext, event: EventEnvelope) -> EventResult {
-        if event.topic != "message.created" { return EventResult::default(); }
+        if event.topic != "message.created" {
+            return EventResult::default();
+        }
         let cfg = ctx.config();
-        if !cfg_bool(&cfg, "enabled", true) { return EventResult::default(); }
-        let quote = if event.message_id.is_empty() { None } else { Some(event.message_id.as_str()) };
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let manual = event.command.as_ref().is_some_and(|c| matches!(c.name.as_str(), "截图" | "webshot"));
+        if !cfg_bool(&cfg, "enabled", true) {
+            return EventResult::default();
+        }
+        let quote = if event.message_id.is_empty() {
+            None
+        } else {
+            Some(event.message_id.as_str())
+        };
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let manual = event
+            .command
+            .as_ref()
+            .is_some_and(|c| matches!(c.name.as_str(), "截图" | "webshot"));
         if manual {
             let cmd = event.command.as_ref().unwrap();
             let mut urls = extract_urls(&cmd.args);
-            if urls.is_empty() { urls = message_urls(&event.text, &event.segments); }
+            if urls.is_empty() {
+                urls = message_urls(&event.text, &event.segments);
+            }
             if urls.is_empty() {
                 if let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
                     if let Ok(value) = ctx.message_get(reply_id, Some(&event.channel_id)).await {
@@ -577,8 +955,16 @@ impl Plugin for Webshot {
                 }
             }
             if urls.is_empty() {
-                reply(ctx, "用法：截图 <链接>，或引用一条含链接的消息再发「截图」。", quote).await;
-                return EventResult { action: EventAction::Consume, rewrite_text: None };
+                reply(
+                    ctx,
+                    "用法：截图 <链接>，或引用一条含链接的消息再发「截图」。",
+                    quote,
+                )
+                .await;
+                return EventResult {
+                    action: EventAction::Consume,
+                    rewrite_text: None,
+                };
             }
             urls.truncate(4);
             let claims = video_claims(ctx, &urls).await;
@@ -590,61 +976,126 @@ impl Plugin for Webshot {
                     continue;
                 }
                 match capture_one(ctx, &cfg, url, stamp, idx).await {
-                    Ok(CaptureOutcome::Sent(mut parts)) => { sent += 1; parts_all.append(&mut parts); }
+                    Ok(CaptureOutcome::Sent(mut parts)) => {
+                        sent += 1;
+                        parts_all.append(&mut parts);
+                    }
                     Ok(CaptureOutcome::SkippedVerification) => {
                         reply(ctx, "截图跳过：微信要求验证，未取得正文", quote).await;
                     }
                     Ok(CaptureOutcome::SkippedBlank(reason)) => {
-                        reply(ctx, &format!("截图跳过：页面没有可显示内容（{reason}）"), quote).await;
+                        reply(
+                            ctx,
+                            &format!("截图跳过：页面没有可显示内容（{reason}）"),
+                            quote,
+                        )
+                        .await;
                     }
-                    Err(error) => { reply(ctx, &format!("截图失败：{error}"), quote).await; }
+                    Err(error) => {
+                        reply(ctx, &format!("截图失败：{error}"), quote).await;
+                    }
                 }
             }
             if !parts_all.is_empty() {
-                deliver_parts(ctx, &event, &parts_all, quote, cfg_u64(&cfg, "fold_images", 3)).await;
+                deliver_parts(
+                    ctx,
+                    &event,
+                    &parts_all,
+                    quote,
+                    cfg_u64(&cfg, "fold_images", 3),
+                    &urls,
+                )
+                .await;
             }
-            if sent > 0 { ctx.log("info", &format!("webshot manual sent {} for {:?}", sent, urls)); }
-            return EventResult { action: EventAction::Consume, rewrite_text: None };
+            if sent > 0 {
+                ctx.log(
+                    "info",
+                    &format!("webshot manual sent {} for {:?}", sent, urls),
+                );
+            }
+            return EventResult {
+                action: EventAction::Consume,
+                rewrite_text: None,
+            };
         }
         // 合并转发是被转发的历史记录，整条跳过，不逐条截图。
-        if has_forward_card(&event.segments) { return EventResult::default(); }
+        if has_forward_card(&event.segments) {
+            return EventResult::default();
+        }
         let group = event.group_id.clone().filter(|g| !g.is_empty());
         if let Some(group) = &group {
-            if cfg_list(&cfg, "manual_channels").iter().any(|g| g.trim() == group) { return EventResult::default(); }
+            if cfg_list(&cfg, "manual_channels")
+                .iter()
+                .any(|g| g.trim() == group)
+            {
+                return EventResult::default();
+            }
         }
-        if cfg_bool(&cfg, "skip_official_bots", true) && is_official(&event.user_id) { return EventResult::default(); }
+        if cfg_bool(&cfg, "skip_official_bots", true) && is_official(&event.user_id) {
+            return EventResult::default();
+        }
         let raw_candidates = message_urls(&event.text, &event.segments);
-        if raw_candidates.is_empty() { return EventResult::default(); }
+        if raw_candidates.is_empty() {
+            return EventResult::default();
+        }
         let channel = group.clone().unwrap_or_else(|| event.channel_id.clone());
         let mut candidates: Vec<String> = Vec::new();
         let mut candidate_keys: Vec<String> = Vec::new();
         for url in raw_candidates {
             let host = host_of(&url);
-            if host.is_empty() || ignored(&host, &cfg) || walled(&host, &cfg) { continue; }
+            if host.is_empty() || ignored(&host, &cfg) || walled(&host, &cfg) {
+                continue;
+            }
             let key = url_key(&url);
-            if candidate_keys.iter().any(|seen| seen == &key) { continue; }
+            if candidate_keys.iter().any(|seen| seen == &key) {
+                continue;
+            }
             candidate_keys.push(key);
             candidates.push(url);
-            if candidates.len() >= 4 { break; }
+            if candidates.len() >= 4 {
+                break;
+            }
         }
-        if candidates.is_empty() { return EventResult::default(); }
+        if candidates.is_empty() {
+            return EventResult::default();
+        }
         let claims = video_claims(ctx, &candidates).await;
         let mut sent = 0usize;
         let mut parts_all: Vec<ShotPart> = Vec::new();
         for (idx, url) in candidates.iter().enumerate() {
-            if claimed_by_video(idx, url, &claims) { continue; }
-            if !claim_dedup(ctx, &cfg, &event.login_id, &channel, &event.user_id, url).await { continue; }
+            if claimed_by_video(idx, url, &claims) {
+                continue;
+            }
+            if !claim_dedup(ctx, &cfg, &event.login_id, &channel, &event.user_id, url).await {
+                continue;
+            }
             match capture_one(ctx, &cfg, url, stamp, idx).await {
-                Ok(CaptureOutcome::Sent(mut parts)) => { sent += 1; parts_all.append(&mut parts); }
+                Ok(CaptureOutcome::Sent(mut parts)) => {
+                    sent += 1;
+                    parts_all.append(&mut parts);
+                }
                 Ok(CaptureOutcome::SkippedVerification) => {}
-                Ok(CaptureOutcome::SkippedBlank(reason)) => ctx.log("info", &format!("webshot auto skipped blank page for {url}: {reason}")),
+                Ok(CaptureOutcome::SkippedBlank(reason)) => ctx.log(
+                    "info",
+                    &format!("webshot auto skipped blank page for {url}: {reason}"),
+                ),
                 Err(error) => ctx.log("warn", &format!("webshot auto failed {url}: {error}")),
             }
         }
         if !parts_all.is_empty() {
-            deliver_parts(ctx, &event, &parts_all, quote, cfg_u64(&cfg, "fold_images", 3)).await;
+            deliver_parts(
+                ctx,
+                &event,
+                &parts_all,
+                quote,
+                cfg_u64(&cfg, "fold_images", 3),
+                &candidates,
+            )
+            .await;
         }
-        if sent > 0 { ctx.log("info", &format!("webshot auto sent {} for {channel}", sent)); }
+        if sent > 0 {
+            ctx.log("info", &format!("webshot auto sent {} for {channel}", sent));
+        }
         EventResult::default()
     }
 }
@@ -661,7 +1112,11 @@ mod tests {
         let gaps = vec![(1420.0, 1530.0), (2810.0, 2900.0)];
         let spans = plan_slices(3000.0, 1700.0, &gaps);
         assert_eq!(spans.len(), 2);
-        assert!(spans[0].1 >= 1420.0 && spans[0].1 <= 1530.0, "cut should land in first gap: {:?}", spans);
+        assert!(
+            spans[0].1 >= 1420.0 && spans[0].1 <= 1530.0,
+            "cut should land in first gap: {:?}",
+            spans
+        );
         assert_eq!(spans[0].0, 0.0);
         assert_eq!(spans[1].1, 3000.0);
     }
@@ -690,11 +1145,15 @@ mod tests {
     fn wechat_articles_use_mobile_chain_and_walled_list_does_not_swallow_them() {
         let cfg = json!({"block_walled_sites": true});
         assert!(is_wechat_article_url("https://mp.weixin.qq.com/s/abc?x=1"));
-        assert!(!is_wechat_article_url("https://mp.weixin.qq.com.attacker.net/s/abc"));
+        assert!(!is_wechat_article_url(
+            "https://mp.weixin.qq.com.attacker.net/s/abc"
+        ));
         assert!(!walled("mp.weixin.qq.com", &cfg));
         assert!(walled("support.weixin.qq.com", &cfg));
         assert!(walled("m.q.qq.com", &cfg));
-        assert!(is_verification_error("action_failed: verification_page:https://mp.weixin.qq.com/mp/wappoc_appmsgcaptcha?x=1"));
+        assert!(is_verification_error(
+            "action_failed: verification_page:https://mp.weixin.qq.com/mp/wappoc_appmsgcaptcha?x=1"
+        ));
         assert!(is_official("gh_123456"));
         assert!(is_official("2854196310"));
         assert!(is_official("3889029313"));
@@ -706,39 +1165,69 @@ mod tests {
     fn message_urls_reads_escaped_card_payloads_and_keeps_text_links() {
         let content = "<satori-qq:json data=\"{&quot;meta&quot;:{&quot;news&quot;:{&quot;preview&quot;:&quot;https://img.example/p.png&quot;,&quot;jumpUrl&quot;:&quot;https://example.org/a?id=1&quot;}}}\"/>";
         // 模拟宿主解析后的段（属性已反转义）。
-        let value: Value = serde_json::from_str(&content
-            .trim_start_matches("<satori-qq:json data=\"")
-            .trim_end_matches("\"/>")
-            .replace("&quot;", "\"")).unwrap();
+        let value: Value = serde_json::from_str(
+            &content
+                .trim_start_matches("<satori-qq:json data=\"")
+                .trim_end_matches("\"/>")
+                .replace("&quot;", "\""),
+        )
+        .unwrap();
         let seg = json!({"type": "json", "data": {"data": value.to_string()}});
         let urls = message_urls("看 https://example.org/a?id=1", &json!([seg]));
         assert_eq!(urls, vec!["https://example.org/a?id=1"]);
         let bare = message_urls("b23.tv/6VRU27s", &json!([]));
-        assert!(bare.is_empty(), "webshot only handles explicit http links: {bare:?}");
+        assert!(
+            bare.is_empty(),
+            "webshot only handles explicit http links: {bare:?}"
+        );
     }
 
     #[test]
     fn toutiao_video_pages_are_never_screenshotted_but_articles_use_mobile_ssr() {
         assert!(always_video_page("https://m.toutiao.com/is/PoD5aqbVYMc/"));
-        assert!(always_video_page("https://www.toutiao.com/video/7697204038022136364/"));
-        assert!(always_video_page("https://m.toutiao.com/i7697204038022136364/"));
-        assert!(!always_video_page("https://www.toutiao.com/article/7671187880156578306/"));
+        assert!(always_video_page(
+            "https://www.toutiao.com/video/7697204038022136364/"
+        ));
+        assert!(always_video_page(
+            "https://m.toutiao.com/i7697204038022136364/"
+        ));
+        assert!(!always_video_page(
+            "https://www.toutiao.com/article/7671187880156578306/"
+        ));
         assert_eq!(
-            toutiao_mobile_url("https://www.toutiao.com/article/7671187880156578306/?wid=1").as_deref(),
+            toutiao_mobile_url("https://www.toutiao.com/article/7671187880156578306/?wid=1")
+                .as_deref(),
             Some("https://m.toutiao.com/article/7671187880156578306/?wid=1")
         );
-        assert_eq!(toutiao_mobile_url("https://m.toutiao.com/w/1876628745217031/").as_deref(), Some("https://m.toutiao.com/w/1876628745217031/"));
+        assert_eq!(
+            toutiao_mobile_url("https://m.toutiao.com/w/1876628745217031/").as_deref(),
+            Some("https://m.toutiao.com/w/1876628745217031/")
+        );
         assert!(toutiao_mobile_url("https://www.toutiao.com/video/7697204038022136364/").is_none());
         assert!(toutiao_mobile_url("https://example.org/article/1").is_none());
         let claims = Some(vec![false]);
-        assert!(claimed_by_video(0, "https://m.toutiao.com/is/PoD5aqbVYMc/", &claims));
-        assert!(claimed_by_video(0, "https://www.bilibili.com/video/BV1GJ411x7h7", &claims));
-        assert!(!claimed_by_video(0, "https://www.toutiao.com/article/7671187880156578306/", &claims));
+        assert!(claimed_by_video(
+            0,
+            "https://m.toutiao.com/is/PoD5aqbVYMc/",
+            &claims
+        ));
+        assert!(claimed_by_video(
+            0,
+            "https://www.bilibili.com/video/BV1GJ411x7h7",
+            &claims
+        ));
+        assert!(!claimed_by_video(
+            0,
+            "https://www.toutiao.com/article/7671187880156578306/",
+            &claims
+        ));
     }
 
     #[test]
     fn blank_capture_detection_catches_black_white_and_solid_but_keeps_content() {
-        let solid = |w: u32, h: u32, rgb: [u8; 3]| image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb(rgb)));
+        let solid = |w: u32, h: u32, rgb: [u8; 3]| {
+            image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb(rgb)))
+        };
         assert!(blank_image_reason(&solid(320, 200, [0, 0, 0])).is_some());
         assert!(blank_image_reason(&solid(320, 200, [255, 255, 255])).is_some());
         // 纯色但非黑非白的版面（如色块卡片页）不应被当作空白误杀。
@@ -762,4 +1251,3 @@ mod tests {
         assert!(blank_image_reason(&image::DynamicImage::ImageRgb8(article)).is_none());
     }
 }
-

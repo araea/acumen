@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "repeater",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "display_name": "复读机",
   "summary": "群聊跟读复读与打断控制，支持概率和间隔设置",
   "tagline": "跟上群里的接力复读",

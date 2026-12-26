@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "anti_recall",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "display_name": "防撤回",
   "summary": "有人撤回消息时，把原文、图片与合并转发内容转存到你指定的私聊或群",
   "tagline": "撤回原文与媒体转存",

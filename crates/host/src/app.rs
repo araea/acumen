@@ -1,4 +1,5 @@
 use crate::config::HostConfig;
+use crate::crypto::TrustEnvelope;
 use crate::db::Db;
 use crate::event::InboundEvent;
 use crate::index::Index;
@@ -8,14 +9,14 @@ use crate::pkg::InstalledState;
 use crate::runtime::Supervisor;
 use crate::satori::SatoriManager;
 use crate::util::{now_secs, random_hex, sha256_hex};
-use crate::crypto::TrustEnvelope;
 use acumen_sdk::Actor;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Grant {
     pub feature: String,
     pub package_id: String,
@@ -84,11 +85,14 @@ pub struct App {
 /// 再按 /proc/meminfo 的 MemAvailable 收紧（每进程估 10 MiB，预留 96 MiB）。
 pub fn default_worker_budget(packages: usize) -> usize {
     let base = (packages.saturating_mul(2)).clamp(16, 128);
-    let avail_kb = std::fs::read_to_string("/proc/meminfo").ok().and_then(|text| {
-        text.lines().find(|line| line.starts_with("MemAvailable:"))
-            .and_then(|line| line.split_whitespace().nth(1))
-            .and_then(|value| value.parse::<u64>().ok())
-    });
+    let avail_kb = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .find(|line| line.starts_with("MemAvailable:"))
+                .and_then(|line| line.split_whitespace().nth(1))
+                .and_then(|value| value.parse::<u64>().ok())
+        });
     match avail_kb {
         Some(kb) => {
             let usable_mb = kb / 1024;
@@ -100,10 +104,18 @@ pub fn default_worker_budget(packages: usize) -> usize {
 }
 
 pub fn file_sig(path: &std::path::Path) -> (u64, u64) {
-    std::fs::metadata(path).ok().and_then(|m| {
-        let mtime = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
-        Some((mtime, m.len()))
-    }).unwrap_or((0, 0))
+    std::fs::metadata(path)
+        .ok()
+        .and_then(|m| {
+            let mtime = m
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_millis() as u64;
+            Some((mtime, m.len()))
+        })
+        .unwrap_or((0, 0))
 }
 
 impl App {
@@ -119,18 +131,28 @@ impl App {
         let trust = crate::trust::load_trust(&instance)?;
         let index = Arc::new(Index::build(&instance, &state, &config));
         let default_workers = default_worker_budget(state.packages.len());
-        let max_workers = crate::util::env_var("ACUMEN_MAX_WORKERS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|v| *v > 0).unwrap_or(default_workers);
-        let idle_ttl = crate::util::env_var("ACUMEN_IDLE_TTL_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(120_000u64);
+        let max_workers = crate::util::env_var("ACUMEN_MAX_WORKERS")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(default_workers);
+        let idle_ttl = crate::util::env_var("ACUMEN_IDLE_TTL_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(120_000u64);
         let metrics = crate::dispatch::Metrics::new();
         let observer = crate::dispatch::ObserverPool::from_env();
         let jobs = crate::jobs::JobRuntime::from_env();
         let search = crate::search::SearchIndex::open(&instance)?;
-        let supervisor = Supervisor::new(instance.logs_dir(), max_workers, idle_ttl, metrics.clone());
+        let supervisor =
+            Supervisor::new(instance.logs_dir(), max_workers, idle_ttl, metrics.clone());
         let events = Arc::new(crate::eventlog::EventLog::new(&instance.logs_dir()));
         let logs = Arc::new(crate::logstore::LogStore::new(&instance.logs_dir()));
-        let host_sha256 = std::env::current_exe().ok()
+        let host_sha256 = std::env::current_exe()
+            .ok()
             .and_then(|p| std::fs::read(p).ok())
-            .map(|b| sha256_hex(&b)).unwrap_or_default();
+            .map(|b| sha256_hex(&b))
+            .unwrap_or_default();
         let sig = file_sig(&config_path);
         let state_sig = file_sig(&instance.state_dir().join("packages.json"));
         let app = Arc::new(Self {
@@ -162,7 +184,14 @@ impl App {
             max_workers,
             idle_ttl_ms: idle_ttl,
         });
-        app.log_line(&format!("dispatch budget: max_workers={} idle_ttl_ms={} packages={} observer_queue={} at {}", max_workers, idle_ttl, app.state.read().unwrap().packages.len(), crate::util::env_var("ACUMEN_OBSERVE_QUEUE").unwrap_or_else(|_| "256".into()), crate::util::now_secs()));
+        app.log_line(&format!(
+            "dispatch budget: max_workers={} idle_ttl_ms={} packages={} observer_queue={} at {}",
+            max_workers,
+            idle_ttl,
+            app.state.read().unwrap().packages.len(),
+            crate::util::env_var("ACUMEN_OBSERVE_QUEUE").unwrap_or_else(|_| "256".into()),
+            crate::util::now_secs()
+        ));
         app.supervisor.start_reaper();
         Ok(app)
     }
@@ -199,14 +228,21 @@ impl App {
 
     pub fn outbound_for_event(&self, event_id: &str) -> Vec<OutboundRecord> {
         let ring = self.outbound.lock().unwrap_or_else(|e| e.into_inner());
-        ring.iter().filter(|r| r.event_id == event_id).cloned().collect()
+        ring.iter()
+            .filter(|r| r.event_id == event_id)
+            .cloned()
+            .collect()
     }
 
     pub fn set_event_sender(&self, tx: tokio::sync::mpsc::Sender<InboundEvent>) {
         *self.event_tx.lock().unwrap() = Some(tx);
     }
 
-    pub async fn rebuild_and_reconcile(self: &Arc<Self>, config: HostConfig, state: InstalledState) -> Result<(), String> {
+    pub async fn rebuild_and_reconcile(
+        self: &Arc<Self>,
+        config: HostConfig,
+        state: InstalledState,
+    ) -> Result<(), String> {
         let new_index = Arc::new(Index::build(&self.instance, &state, &config));
         {
             *self.config.write().unwrap() = config;
@@ -255,7 +291,12 @@ impl App {
         crate::runtime::append_log(&self.instance.logs_dir(), "host", line);
     }
 
-    pub async fn install_package(self: &Arc<Self>, bytes: &[u8], source: &str, allow_downgrade: bool) -> Result<crate::pkg::InstallOutcome, String> {
+    pub async fn install_package(
+        self: &Arc<Self>,
+        bytes: &[u8],
+        source: &str,
+        allow_downgrade: bool,
+    ) -> Result<crate::pkg::InstallOutcome, String> {
         let _txn = self.txn.lock().await;
         // 跨进程 flock 只保护纯同步磁盘临界区；进入 .await（worker 重启/热加载）前必须释放，
         // 否则 CLI 的阻塞 flock 会被整个 reconcile 期间卡住，造成跨进程锁车龙。
@@ -263,7 +304,15 @@ impl App {
             let _file_lock = self.instance.lock()?;
             let mut cfg = HostConfig::load(&self.instance.config_path())?;
             let mut state = InstalledState::load(&self.instance)?;
-            let outcome = crate::pkg::install_bytes(&self.instance, &mut state, &mut cfg, bytes, &self.trust, source, allow_downgrade)?;
+            let outcome = crate::pkg::install_bytes(
+                &self.instance,
+                &mut state,
+                &mut cfg,
+                bytes,
+                &self.trust,
+                source,
+                allow_downgrade,
+            )?;
             if let Some(pkg) = state.packages.get(&outcome.id) {
                 for feature in pkg.manifest.feature_ids() {
                     let _ = self.db.execute(
@@ -275,7 +324,10 @@ impl App {
             (outcome, cfg, state)
         };
         self.rebuild_and_reconcile(cfg, state).await?;
-        self.log_line(&format!("installed {} {} ({})", outcome.id, outcome.version, source));
+        self.log_line(&format!(
+            "installed {} {} ({})",
+            outcome.id, outcome.version, source
+        ));
         Ok(outcome)
     }
 
@@ -285,13 +337,21 @@ impl App {
             let mut last_error = String::new();
             loop {
                 tokio::time::sleep(Duration::from_millis(150)).await;
-                let Some(app) = weak.upgrade() else { break; };
-                if app.shutdown.load(Ordering::Relaxed) { break; }
+                let Some(app) = weak.upgrade() else {
+                    break;
+                };
+                if app.shutdown.load(Ordering::Relaxed) {
+                    break;
+                }
                 match app.reload_from_disk(false).await {
-                    Ok(_) => { last_error.clear(); }
+                    Ok(_) => {
+                        last_error.clear();
+                    }
                     Err(error) => {
                         if last_error != error {
-                            app.log_line(&format!("reload failed (keeping current index): {error}"));
+                            app.log_line(&format!(
+                                "reload failed (keeping current index): {error}"
+                            ));
                             last_error = error;
                         }
                     }
@@ -301,26 +361,48 @@ impl App {
     }
 }
 
-fn merge_plugin_json(existing: &serde_json::Value, incoming: &serde_json::Value) -> serde_json::Value {
-    let Some(obj) = incoming.as_object() else { return existing.clone(); };
+fn merge_plugin_json(
+    existing: &serde_json::Value,
+    incoming: &serde_json::Value,
+) -> serde_json::Value {
+    let Some(obj) = incoming.as_object() else {
+        return existing.clone();
+    };
     let mut out = existing.as_object().cloned().unwrap_or_default();
     for (key, value) in obj {
         let merged = merge_json_value(out.get(key), value, key);
-        if let Some(slot) = merged { out.insert(key.clone(), slot); }
+        if let Some(slot) = merged {
+            out.insert(key.clone(), slot);
+        }
     }
     serde_json::Value::Object(out)
 }
 
-fn merge_json_value(existing: Option<&serde_json::Value>, incoming: &serde_json::Value, key: &str) -> Option<serde_json::Value> {
+fn merge_json_value(
+    existing: Option<&serde_json::Value>,
+    incoming: &serde_json::Value,
+    key: &str,
+) -> Option<serde_json::Value> {
     if incoming.as_str() == Some("********") {
-        return Some(existing.cloned().unwrap_or_else(|| if acumen_proto::secret_like_key(key) { serde_json::json!("") } else { incoming.clone() }));
+        return Some(existing.cloned().unwrap_or_else(|| {
+            if acumen_proto::secret_like_key(key) {
+                serde_json::json!("")
+            } else {
+                incoming.clone()
+            }
+        }));
     }
     match incoming {
         serde_json::Value::Object(map) => {
-            let mut out = existing.and_then(|v| v.as_object()).cloned().unwrap_or_default();
+            let mut out = existing
+                .and_then(|v| v.as_object())
+                .cloned()
+                .unwrap_or_default();
             for (k, v) in map {
                 let merged = merge_json_value(out.get(k), v, k);
-                if let Some(slot) = merged { out.insert(k.clone(), slot); }
+                if let Some(slot) = merged {
+                    out.insert(k.clone(), slot);
+                }
             }
             Some(serde_json::Value::Object(out))
         }
@@ -334,9 +416,13 @@ fn merge_json_value(existing: Option<&serde_json::Value>, incoming: &serde_json:
             let mut out = Vec::with_capacity(items.len());
             for (idx, item) in items.iter().enumerate() {
                 let matched = old_items.and_then(|old| {
-                    let identity = item.as_object().and_then(|o| o.get("id").or_else(|| o.get("name")));
+                    let identity = item
+                        .as_object()
+                        .and_then(|o| o.get("id").or_else(|| o.get("name")));
                     if let Some(identity) = identity {
-                        old.iter().find(|ev| ev.get("id") == Some(identity) || ev.get("name") == Some(identity))
+                        old.iter().find(|ev| {
+                            ev.get("id") == Some(identity) || ev.get("name") == Some(identity)
+                        })
                     } else {
                         old.get(idx)
                     }
@@ -351,7 +437,11 @@ fn merge_json_value(existing: Option<&serde_json::Value>, incoming: &serde_json:
 }
 
 /// 对象整体替换但保留 secret 占位解析：deleted subkeys 从结果中消失，"********" 仍取回原 secret。
-fn merge_json_replace(existing: Option<&serde_json::Value>, incoming: &serde_json::Value, key: &str) -> Option<serde_json::Value> {
+fn merge_json_replace(
+    existing: Option<&serde_json::Value>,
+    incoming: &serde_json::Value,
+    key: &str,
+) -> Option<serde_json::Value> {
     if incoming.as_str() == Some("********") {
         return merge_json_value(existing, incoming, key);
     }
@@ -374,14 +464,22 @@ fn json_to_toml_value(value: &serde_json::Value) -> Option<toml::Value> {
         serde_json::Value::Null => return None,
         serde_json::Value::Bool(b) => toml::Value::Boolean(*b),
         serde_json::Value::Number(n) => {
-            if let Some(i) = n.as_i64() { toml::Value::Integer(i) } else { toml::Value::Float(n.as_f64()?) }
+            if let Some(i) = n.as_i64() {
+                toml::Value::Integer(i)
+            } else {
+                toml::Value::Float(n.as_f64()?)
+            }
         }
         serde_json::Value::String(s) => toml::Value::String(s.clone()),
-        serde_json::Value::Array(items) => toml::Value::Array(items.iter().filter_map(json_to_toml_value).collect()),
+        serde_json::Value::Array(items) => {
+            toml::Value::Array(items.iter().filter_map(json_to_toml_value).collect())
+        }
         serde_json::Value::Object(map) => {
             let mut table = toml::Table::new();
             for (k, v) in map {
-                if let Some(t) = json_to_toml_value(v) { table.insert(k.clone(), t); }
+                if let Some(t) = json_to_toml_value(v) {
+                    table.insert(k.clone(), t);
+                }
             }
             toml::Value::Table(table)
         }
@@ -403,7 +501,10 @@ impl App {
         Ok(msg)
     }
 
-    pub async fn rollback_feature(self: &Arc<Self>, id: &str) -> Result<crate::pkg::InstallOutcome, String> {
+    pub async fn rollback_feature(
+        self: &Arc<Self>,
+        id: &str,
+    ) -> Result<crate::pkg::InstallOutcome, String> {
         let _txn = self.txn.lock().await;
         let (outcome, cfg, state) = {
             let _file_lock = self.instance.lock()?;
@@ -411,8 +512,18 @@ impl App {
             let mut recorded = 0u32;
             if let Some(pkg) = state.packages.get(id) {
                 for feature in pkg.manifest.feature_ids() {
-                    let rows = self.db.query("SELECT value FROM meta WHERE key = ?", &[crate::db::SqlVal::Text(format!("schema:{feature}"))]).unwrap_or_default();
-                    if let Some(v) = rows.first().and_then(|r| r.first()).map(|v| v.as_str().parse::<u32>().unwrap_or(0)) {
+                    let rows = self
+                        .db
+                        .query(
+                            "SELECT value FROM meta WHERE key = ?",
+                            &[crate::db::SqlVal::Text(format!("schema:{feature}"))],
+                        )
+                        .unwrap_or_default();
+                    if let Some(v) = rows
+                        .first()
+                        .and_then(|r| r.first())
+                        .map(|v| v.as_str().parse::<u32>().unwrap_or(0))
+                    {
                         recorded = recorded.max(v);
                     }
                 }
@@ -426,7 +537,11 @@ impl App {
         Ok(outcome)
     }
 
-    pub async fn set_feature_enabled(self: &Arc<Self>, feature: &str, enabled: bool) -> Result<(), String> {
+    pub async fn set_feature_enabled(
+        self: &Arc<Self>,
+        feature: &str,
+        enabled: bool,
+    ) -> Result<(), String> {
         let _txn = self.txn.lock().await;
         let (cfg, state) = {
             let _file_lock = self.instance.lock()?;
@@ -439,8 +554,13 @@ impl App {
         self.rebuild_and_reconcile(cfg, state).await
     }
 
-    pub async fn update_plugin_config(self: &Arc<Self>, feature: &str, input: serde_json::Value) -> Result<acumen_proto::ConfigReport, String> {
-        self.update_plugin_config_mode(feature, input, &[], &[]).await
+    pub async fn update_plugin_config(
+        self: &Arc<Self>,
+        feature: &str,
+        input: serde_json::Value,
+    ) -> Result<acumen_proto::ConfigReport, String> {
+        self.update_plugin_config_mode(feature, input, &[], &[])
+            .await
     }
 
     /// 支持整体替换指定顶层键（mapEditor 删除子键不残留）与删除指定键（恢复 schema 默认值）。
@@ -451,7 +571,12 @@ impl App {
         replace_keys: &[String],
         remove_keys: &[String],
     ) -> Result<acumen_proto::ConfigReport, String> {
-        let entry = self.index().features.get(feature).cloned().ok_or_else(|| format!("feature {feature} is not installed"))?;
+        let entry = self
+            .index()
+            .features
+            .get(feature)
+            .cloned()
+            .ok_or_else(|| format!("feature {feature} is not installed"))?;
         let _txn = self.txn.lock().await;
         let (report, cfg, state) = {
             let _file_lock = self.instance.lock()?;
@@ -462,7 +587,9 @@ impl App {
             if let Some(m) = merged.as_object_mut() {
                 for k in replace_keys {
                     if let Some(v) = input.get(k) {
-                        if let Some(slot) = merge_json_replace(existing.get(k), v, k) { m.insert(k.clone(), slot); }
+                        if let Some(slot) = merge_json_replace(existing.get(k), v, k) {
+                            m.insert(k.clone(), slot);
+                        }
                     }
                 }
                 for k in remove_keys {

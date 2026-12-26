@@ -40,11 +40,16 @@ impl Db {
         }
         let cpath = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "bad db path")?;
         let mut raw: *mut ffi::sqlite3 = ptr::null_mut();
-        let flags = ffi::SQLITE_OPEN_READWRITE | ffi::SQLITE_OPEN_CREATE | ffi::SQLITE_OPEN_FULLMUTEX;
+        let flags =
+            ffi::SQLITE_OPEN_READWRITE | ffi::SQLITE_OPEN_CREATE | ffi::SQLITE_OPEN_FULLMUTEX;
         let rc = unsafe { ffi::sqlite3_open_v2(cpath.as_ptr(), &mut raw, flags, ptr::null()) };
         if rc != ffi::SQLITE_OK {
-            let msg = if raw.is_null() { format!("sqlite open error {rc}") } else {
-                let m = unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(raw)) }.to_string_lossy().to_string();
+            let msg = if raw.is_null() {
+                format!("sqlite open error {rc}")
+            } else {
+                let m = unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(raw)) }
+                    .to_string_lossy()
+                    .to_string();
                 unsafe { ffi::sqlite3_close(raw) };
                 m
             };
@@ -64,11 +69,16 @@ impl Db {
         }
         let cpath = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "bad db path")?;
         let mut raw: *mut ffi::sqlite3 = ptr::null_mut();
-        let flags = ffi::SQLITE_OPEN_READWRITE | ffi::SQLITE_OPEN_CREATE | ffi::SQLITE_OPEN_FULLMUTEX;
+        let flags =
+            ffi::SQLITE_OPEN_READWRITE | ffi::SQLITE_OPEN_CREATE | ffi::SQLITE_OPEN_FULLMUTEX;
         let rc = unsafe { ffi::sqlite3_open_v2(cpath.as_ptr(), &mut raw, flags, ptr::null()) };
         if rc != ffi::SQLITE_OK {
-            let msg = if raw.is_null() { format!("sqlite open error {rc}") } else {
-                let m = unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(raw)) }.to_string_lossy().to_string();
+            let msg = if raw.is_null() {
+                format!("sqlite open error {rc}")
+            } else {
+                let m = unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(raw)) }
+                    .to_string_lossy()
+                    .to_string();
                 unsafe { ffi::sqlite3_close(raw) };
                 m
             };
@@ -93,16 +103,24 @@ impl Db {
     }
 
     pub fn err(&self) -> String {
-        unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(self.raw)) }.to_string_lossy().to_string()
+        unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(self.raw)) }
+            .to_string_lossy()
+            .to_string()
     }
 
     pub fn exec(&self, sql: &str) -> Result<(), String> {
         let csql = CString::new(sql).map_err(|_| "sql contains nul")?;
         let mut errmsg: *mut std::os::raw::c_char = ptr::null_mut();
-        let rc = unsafe { ffi::sqlite3_exec(self.raw, csql.as_ptr(), None, ptr::null_mut(), &mut errmsg) };
+        let rc = unsafe {
+            ffi::sqlite3_exec(self.raw, csql.as_ptr(), None, ptr::null_mut(), &mut errmsg)
+        };
         if rc != ffi::SQLITE_OK {
-            let msg = if errmsg.is_null() { self.err() } else {
-                let m = unsafe { CStr::from_ptr(errmsg) }.to_string_lossy().to_string();
+            let msg = if errmsg.is_null() {
+                self.err()
+            } else {
+                let m = unsafe { CStr::from_ptr(errmsg) }
+                    .to_string_lossy()
+                    .to_string();
                 unsafe { ffi::sqlite3_free(errmsg as *mut _) };
                 m
             };
@@ -114,7 +132,9 @@ impl Db {
     fn prepare(&self, sql: &str) -> Result<*mut ffi::sqlite3_stmt, String> {
         let csql = CString::new(sql).map_err(|_| "sql contains nul")?;
         let mut stmt: *mut ffi::sqlite3_stmt = ptr::null_mut();
-        let rc = unsafe { ffi::sqlite3_prepare_v2(self.raw, csql.as_ptr(), -1, &mut stmt, ptr::null_mut()) };
+        let rc = unsafe {
+            ffi::sqlite3_prepare_v2(self.raw, csql.as_ptr(), -1, &mut stmt, ptr::null_mut())
+        };
         if rc != ffi::SQLITE_OK {
             return Err(self.err());
         }
@@ -128,8 +148,17 @@ impl Db {
                 SqlVal::Null => unsafe { ffi::sqlite3_bind_null(stmt, idx) },
                 SqlVal::Int(n) => unsafe { ffi::sqlite3_bind_int64(stmt, idx, *n) },
                 SqlVal::Text(s) => {
-                    let transient = unsafe { std::mem::transmute::<isize, ffi::sqlite3_destructor_type>(-1) };
-                    unsafe { ffi::sqlite3_bind_text(stmt, idx, s.as_ptr() as *const _, s.len() as c_int, transient) }
+                    let transient =
+                        unsafe { std::mem::transmute::<isize, ffi::sqlite3_destructor_type>(-1) };
+                    unsafe {
+                        ffi::sqlite3_bind_text(
+                            stmt,
+                            idx,
+                            s.as_ptr() as *const _,
+                            s.len() as c_int,
+                            transient,
+                        )
+                    }
                 }
             };
             if rc != ffi::SQLITE_OK {
@@ -152,7 +181,9 @@ impl Db {
 
     /// 同一 SQL 批量写入：只 prepare 一次，逐条 reset/rebind/step，调用方可在单事务里包住以消除 N 次 WAL 提交。
     pub fn execute_batch(&self, sql: &str, rows: &[Vec<SqlVal>]) -> Result<i64, String> {
-        if rows.is_empty() { return Ok(0); }
+        if rows.is_empty() {
+            return Ok(0);
+        }
         let stmt = self.prepare(sql)?;
         let mut total = 0i64;
         for params in rows {
@@ -161,22 +192,30 @@ impl Db {
                 ffi::sqlite3_clear_bindings(stmt);
             }
             if let Err(e) = self.bind(stmt, params) {
-                unsafe { ffi::sqlite3_finalize(stmt); }
+                unsafe {
+                    ffi::sqlite3_finalize(stmt);
+                }
                 return Err(e);
             }
             loop {
                 let rc = unsafe { ffi::sqlite3_step(stmt) };
-                if rc == ffi::SQLITE_ROW { continue; }
+                if rc == ffi::SQLITE_ROW {
+                    continue;
+                }
                 if rc == ffi::SQLITE_DONE {
                     total += unsafe { ffi::sqlite3_changes64(self.raw) };
                     break;
                 }
                 let msg = self.err();
-                unsafe { ffi::sqlite3_finalize(stmt); }
+                unsafe {
+                    ffi::sqlite3_finalize(stmt);
+                }
                 return Err(msg);
             }
         }
-        unsafe { ffi::sqlite3_finalize(stmt); }
+        unsafe {
+            ffi::sqlite3_finalize(stmt);
+        }
         Ok(total)
     }
 
@@ -199,7 +238,9 @@ impl Db {
             for i in 0..cols {
                 let ty = unsafe { ffi::sqlite3_column_type(stmt, i) };
                 let value = match ty {
-                    ffi::SQLITE_INTEGER => SqlVal::Int(unsafe { ffi::sqlite3_column_int64(stmt, i) }),
+                    ffi::SQLITE_INTEGER => {
+                        SqlVal::Int(unsafe { ffi::sqlite3_column_int64(stmt, i) })
+                    }
                     ffi::SQLITE_NULL => SqlVal::Null,
                     _ => {
                         let ptr = unsafe { ffi::sqlite3_column_text(stmt, i) };
@@ -229,7 +270,8 @@ impl Db {
             return Err("open backup destination failed".into());
         }
         let name = CString::new("main").unwrap();
-        let backup = unsafe { ffi::sqlite3_backup_init(dst, name.as_ptr(), self.raw, name.as_ptr()) };
+        let backup =
+            unsafe { ffi::sqlite3_backup_init(dst, name.as_ptr(), self.raw, name.as_ptr()) };
         if backup.is_null() {
             unsafe { ffi::sqlite3_close(dst) };
             return Err("backup init failed".into());
@@ -266,7 +308,8 @@ impl Db {
     }
 
     fn migrate(&self) -> Result<(), String> {
-        self.exec("CREATE TABLE IF NOT EXISTS messages (
+        self.exec(
+            "CREATE TABLE IF NOT EXISTS messages (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             event_id TEXT UNIQUE,
             platform TEXT NOT NULL,
@@ -292,13 +335,16 @@ impl Db {
             user_id TEXT NOT NULL,
             count INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (day, platform, channel_id, user_id)
-        );")?;
+        );",
+        )?;
         Ok(())
     }
 
     fn ensure_column(&self, table: &str, column: &str, decl: &str) -> Result<(), String> {
         let rows = self.query(&format!("PRAGMA table_info({table})"), &[])?;
-        let exists = rows.iter().any(|r| r.get(1).map(|v| v.as_str()) == Some(column));
+        let exists = rows
+            .iter()
+            .any(|r| r.get(1).map(|v| v.as_str()) == Some(column));
         if !exists {
             self.exec(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
         }
@@ -306,7 +352,8 @@ impl Db {
     }
 
     fn migrate_rest(&self) -> Result<(), String> {
-        self.exec("CREATE TABLE IF NOT EXISTS receipts (
+        self.exec(
+            "CREATE TABLE IF NOT EXISTS receipts (
             receipt_id TEXT PRIMARY KEY,
             op_id TEXT,
             idem_key TEXT,
@@ -333,6 +380,8 @@ impl Db {
             media_kind TEXT DEFAULT '',
             media_size INTEGER DEFAULT 0,
             track_since_ms INTEGER DEFAULT 0,
+            retry_payload TEXT DEFAULT '',
+            retry_attempts INTEGER DEFAULT 0,
             created_at INTEGER,
             updated_at INTEGER
         );
@@ -376,14 +425,23 @@ impl Db {
             action TEXT NOT NULL,
             detail TEXT
         );
-        ")?;
+        ",
+        )?;
         for (col, decl) in [
-            ("idem_key", "TEXT"), ("self_id", "TEXT"), ("text", "TEXT"), ("reply_to", "TEXT"),
-            ("sent_after_ms", "INTEGER DEFAULT 0"), ("reconcile_attempts", "INTEGER DEFAULT 0"),
-            ("next_reconcile", "INTEGER DEFAULT 0"), ("resolved_at", "INTEGER DEFAULT 0"),
+            ("idem_key", "TEXT"),
+            ("self_id", "TEXT"),
+            ("text", "TEXT"),
+            ("reply_to", "TEXT"),
+            ("sent_after_ms", "INTEGER DEFAULT 0"),
+            ("reconcile_attempts", "INTEGER DEFAULT 0"),
+            ("next_reconcile", "INTEGER DEFAULT 0"),
+            ("resolved_at", "INTEGER DEFAULT 0"),
             ("dismissed_at", "INTEGER DEFAULT 0"),
-            ("media_kind", "TEXT DEFAULT ''"), ("media_size", "INTEGER DEFAULT 0"),
+            ("media_kind", "TEXT DEFAULT ''"),
+            ("media_size", "INTEGER DEFAULT 0"),
             ("track_since_ms", "INTEGER DEFAULT 0"),
+            ("retry_payload", "TEXT DEFAULT ''"),
+            ("retry_attempts", "INTEGER DEFAULT 0"),
         ] {
             self.ensure_column("receipts", col, decl)?;
         }
@@ -401,20 +459,28 @@ impl Db {
             self.exec("ANALYZE receipts")?;
         }
         for (col, decl) in [
-            ("last_run", "INTEGER DEFAULT 0"), ("failures", "INTEGER DEFAULT 0"), ("last_error", "TEXT DEFAULT ''"),
-            ("platform", "TEXT DEFAULT ''"), ("adapter", "TEXT DEFAULT ''"),
+            ("last_run", "INTEGER DEFAULT 0"),
+            ("failures", "INTEGER DEFAULT 0"),
+            ("last_error", "TEXT DEFAULT ''"),
+            ("platform", "TEXT DEFAULT ''"),
+            ("adapter", "TEXT DEFAULT ''"),
         ] {
             self.ensure_column("tasks", col, decl)?;
         }
         for (col, decl) in [
-            ("msg_chars", "INTEGER DEFAULT 0"), ("image_count", "INTEGER DEFAULT 0"),
-            ("is_anim", "INTEGER DEFAULT 0"), ("is_voice", "INTEGER DEFAULT 0"),
-            ("is_video", "INTEGER DEFAULT 0"), ("face_count", "INTEGER DEFAULT 0"),
-            ("mention_count", "INTEGER DEFAULT 0"), ("reply_user", "TEXT DEFAULT ''"),
+            ("msg_chars", "INTEGER DEFAULT 0"),
+            ("image_count", "INTEGER DEFAULT 0"),
+            ("is_anim", "INTEGER DEFAULT 0"),
+            ("is_voice", "INTEGER DEFAULT 0"),
+            ("is_video", "INTEGER DEFAULT 0"),
+            ("face_count", "INTEGER DEFAULT 0"),
+            ("mention_count", "INTEGER DEFAULT 0"),
+            ("reply_user", "TEXT DEFAULT ''"),
         ] {
             self.ensure_column("messages", col, decl)?;
         }
-        self.exec("CREATE TABLE IF NOT EXISTS message_mentions (
+        self.exec(
+            "CREATE TABLE IF NOT EXISTS message_mentions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             ts INTEGER NOT NULL, platform TEXT, login_id TEXT, group_id TEXT, channel_id TEXT,
             message_id TEXT, from_user TEXT NOT NULL, to_user TEXT NOT NULL, to_name TEXT DEFAULT ''
@@ -426,7 +492,8 @@ impl Db {
             guild_id TEXT NOT NULL, user_id TEXT NOT NULL, operator_id TEXT NOT NULL DEFAULT '',
             duration INTEGER NOT NULL, time INTEGER NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS idx_bans_guild_time ON member_bans(guild_id, time);")?;
+        CREATE INDEX IF NOT EXISTS idx_bans_guild_time ON member_bans(guild_id, time);",
+        )?;
         self.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_idem ON receipts(idem_key) WHERE idem_key IS NOT NULL AND idem_key != '';")?;
         self.exec("CREATE INDEX IF NOT EXISTS idx_receipts_status_created ON receipts(status, created_at);")?;
         self.exec("CREATE INDEX IF NOT EXISTS idx_receipts_status_next ON receipts(status, next_reconcile);")?;
@@ -464,10 +531,23 @@ impl Db {
             DELETE FROM message_activity WHERE login_id = OLD.login_id AND group_id = OLD.group_id
               AND user_id = OLD.user_id AND day = CAST(OLD.timestamp / 86400 AS INTEGER) AND count <= 0;
         END;")?;
-        let schema_version = self.query("PRAGMA user_version", &[])
-            .ok().and_then(|r| r.first().and_then(|row| row.first()).map(|v| v.as_i64())).unwrap_or(0);
-        let legacy_activity_done = self.query("SELECT value FROM meta WHERE key = 'message_activity_v1'", &[])
-            .ok().and_then(|r| r.first().and_then(|row| row.first()).map(|v| v.as_str() == "done")).unwrap_or(false);
+        let schema_version = self
+            .query("PRAGMA user_version", &[])
+            .ok()
+            .and_then(|r| r.first().and_then(|row| row.first()).map(|v| v.as_i64()))
+            .unwrap_or(0);
+        let legacy_activity_done = self
+            .query(
+                "SELECT value FROM meta WHERE key = 'message_activity_v1'",
+                &[],
+            )
+            .ok()
+            .and_then(|r| {
+                r.first()
+                    .and_then(|row| row.first())
+                    .map(|v| v.as_str() == "done")
+            })
+            .unwrap_or(false);
         let activity_ready = schema_version >= 1 || legacy_activity_done;
         if !activity_ready {
             let _ = self.exec("DELETE FROM message_activity");
@@ -531,12 +611,23 @@ impl Db {
 
     /// 统计明细列的后台回填：只处理导入的历史消息（新消息在入库时即写入派生列）。
     pub fn stats_backfill_done(&self) -> bool {
-        self.query("SELECT value FROM meta WHERE key = 'stats_backfill_v1'", &[])
-            .ok().and_then(|r| r.first().and_then(|row| row.first()).map(|v| v.as_str() == "done")).unwrap_or(false)
+        self.query(
+            "SELECT value FROM meta WHERE key = 'stats_backfill_v1'",
+            &[],
+        )
+        .ok()
+        .and_then(|r| {
+            r.first()
+                .and_then(|row| row.first())
+                .map(|v| v.as_str() == "done")
+        })
+        .unwrap_or(false)
     }
 
     pub fn backfill_stats_meta(&self) -> Result<i64, String> {
-        if self.stats_backfill_done() { return Ok(0); }
+        if self.stats_backfill_done() {
+            return Ok(0);
+        }
         let mut total = 0i64;
         loop {
             let n = self.execute(
@@ -548,9 +639,13 @@ impl Db {
                  WHERE rowid IN (SELECT rowid FROM messages WHERE (event_id LIKE 'hist:%' OR event_id LIKE 'legacy:%') AND msg_chars = 0 AND (text IS NOT NULL AND text != '') LIMIT 20000)",
                 &[],
             )?;
-            if n == 0 { break; }
+            if n == 0 {
+                break;
+            }
             total += n;
-            if total > 5_000_000 { break; }
+            if total > 5_000_000 {
+                break;
+            }
         }
         let _ = self.execute("INSERT INTO meta(key, value) VALUES('stats_backfill_v1','done') ON CONFLICT(key) DO UPDATE SET value='done'", &[]);
         Ok(total)
@@ -572,7 +667,10 @@ mod bench_tests {
     #[ignore = "manual 1M-row benchmark"]
     fn receipts_summary_sql_and_batch_write_bench() {
         let dir = std::env::temp_dir();
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let path = dir.join(format!("acumen-db-bench-{}-{nanos}.db", std::process::id()));
         let db = Db::open(&path).expect("open bench db");
         db.exec("BEGIN").unwrap();
@@ -584,9 +682,17 @@ mod bench_tests {
                 ("sent", 0)
             };
             batch.push(vec![
-                SqlVal::Text(format!("rc-{i}")), SqlVal::Text(st.into()), SqlVal::Text("[]".into()),
-                SqlVal::Text("detail".into()), SqlVal::Text("some text".into()), SqlVal::Int(1_798_000_000),
-                SqlVal::Int(1_798_000_000), SqlVal::Int(0), SqlVal::Int(0), SqlVal::Int(0), SqlVal::Int(dis),
+                SqlVal::Text(format!("rc-{i}")),
+                SqlVal::Text(st.into()),
+                SqlVal::Text("[]".into()),
+                SqlVal::Text("detail".into()),
+                SqlVal::Text("some text".into()),
+                SqlVal::Int(1_798_000_000),
+                SqlVal::Int(1_798_000_000),
+                SqlVal::Int(0),
+                SqlVal::Int(0),
+                SqlVal::Int(0),
+                SqlVal::Int(dis),
             ]);
             if batch.len() == 5000 {
                 db.execute_batch("INSERT INTO receipts(receipt_id,status,message_ids,detail,text,created_at,updated_at,reconcile_attempts,next_reconcile,resolved_at,dismissed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", &batch).unwrap();
@@ -595,9 +701,17 @@ mod bench_tests {
         }
         for j in 0..100usize {
             batch.push(vec![
-                SqlVal::Text(format!("rc-active-{j}")), SqlVal::Text("unknown".into()), SqlVal::Text("[]".into()),
-                SqlVal::Text("not observed yet".into()), SqlVal::Text("hello".into()), SqlVal::Int(1_798_000_000),
-                SqlVal::Int(1_798_000_000), SqlVal::Int(1), SqlVal::Int(1), SqlVal::Int(0), SqlVal::Int(0),
+                SqlVal::Text(format!("rc-active-{j}")),
+                SqlVal::Text("unknown".into()),
+                SqlVal::Text("[]".into()),
+                SqlVal::Text("not observed yet".into()),
+                SqlVal::Text("hello".into()),
+                SqlVal::Int(1_798_000_000),
+                SqlVal::Int(1_798_000_000),
+                SqlVal::Int(1),
+                SqlVal::Int(1),
+                SqlVal::Int(0),
+                SqlVal::Int(0),
             ]);
         }
         db.execute_batch("INSERT INTO receipts(receipt_id,status,message_ids,detail,text,created_at,updated_at,reconcile_attempts,next_reconcile,resolved_at,dismissed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", &batch).unwrap();
@@ -621,12 +735,34 @@ mod bench_tests {
             let s = Instant::now();
             for j in 0..100usize {
                 let rid = format!("rc-active-{j}");
-                db.query("SELECT receipt_id FROM receipts WHERE receipt_id = ?", &[SqlVal::Text(rid.clone())]).unwrap();
-                db.execute("UPDATE receipts SET next_reconcile=? WHERE receipt_id=?", &[SqlVal::Int(1_798_999_000_000), SqlVal::Text(rid.clone())]).unwrap();
-                let cur = db.query("SELECT reconcile_attempts FROM receipts WHERE receipt_id = ?", &[SqlVal::Text(rid.clone())]).unwrap()[0][0].as_i64();
-                db.query("SELECT created_at FROM receipts WHERE receipt_id = ?", &[SqlVal::Text(rid.clone())]).unwrap();
+                db.query(
+                    "SELECT receipt_id FROM receipts WHERE receipt_id = ?",
+                    &[SqlVal::Text(rid.clone())],
+                )
+                .unwrap();
+                db.execute(
+                    "UPDATE receipts SET next_reconcile=? WHERE receipt_id=?",
+                    &[SqlVal::Int(1_798_999_000_000), SqlVal::Text(rid.clone())],
+                )
+                .unwrap();
+                let cur = db
+                    .query(
+                        "SELECT reconcile_attempts FROM receipts WHERE receipt_id = ?",
+                        &[SqlVal::Text(rid.clone())],
+                    )
+                    .unwrap()[0][0]
+                    .as_i64();
+                db.query(
+                    "SELECT created_at FROM receipts WHERE receipt_id = ?",
+                    &[SqlVal::Text(rid.clone())],
+                )
+                .unwrap();
                 db.execute("UPDATE receipts SET reconcile_attempts=?, next_reconcile=?, detail=?, updated_at=? WHERE receipt_id=?", &[SqlVal::Int(cur + 1), SqlVal::Int(1_798_999_000_000), SqlVal::Text("not observed yet".into()), SqlVal::Int(1_798_000_000), SqlVal::Text(rid.clone())]).unwrap();
-                db.query("SELECT receipt_id FROM receipts WHERE receipt_id = ?", &[SqlVal::Text(rid)]).unwrap();
+                db.query(
+                    "SELECT receipt_id FROM receipts WHERE receipt_id = ?",
+                    &[SqlVal::Text(rid)],
+                )
+                .unwrap();
             }
             old_rounds.push(s.elapsed().as_micros() as u64);
         }
@@ -635,10 +771,18 @@ mod bench_tests {
         for _ in 0..5 {
             let s = Instant::now();
             db.exec("BEGIN IMMEDIATE").unwrap();
-            let rows: Vec<Vec<SqlVal>> = (0..100usize).map(|j| vec![
-                SqlVal::Text("unknown".into()), SqlVal::Int(2), SqlVal::Int(1_798_999_000_000),
-                SqlVal::Text("not observed yet".into()), SqlVal::Int(1_798_000_000), SqlVal::Text(format!("rc-active-{j}")),
-            ]).collect();
+            let rows: Vec<Vec<SqlVal>> = (0..100usize)
+                .map(|j| {
+                    vec![
+                        SqlVal::Text("unknown".into()),
+                        SqlVal::Int(2),
+                        SqlVal::Int(1_798_999_000_000),
+                        SqlVal::Text("not observed yet".into()),
+                        SqlVal::Int(1_798_000_000),
+                        SqlVal::Text(format!("rc-active-{j}")),
+                    ]
+                })
+                .collect();
             db.execute_batch("UPDATE receipts SET status=?, reconcile_attempts=?, next_reconcile=?, detail=?, updated_at=? WHERE receipt_id=?", &rows).unwrap();
             db.exec("COMMIT").unwrap();
             new_rounds.push(s.elapsed().as_micros() as u64);
@@ -657,8 +801,14 @@ mod bench_tests {
             "new_prepared_statements_per_100": 1,
         });
         println!("BENCH_DB_JSON {out}");
-        assert!(old_sum_us > new_count_us * 50, "active count partial index must be much faster: {out}");
-        assert!(old_rounds[2] > new_rounds[2] * 2, "batch transaction must be much faster: {out}");
+        assert!(
+            old_sum_us > new_count_us * 50,
+            "active count partial index must be much faster: {out}"
+        );
+        assert!(
+            old_rounds[2] > new_rounds[2] * 2,
+            "batch transaction must be much faster: {out}"
+        );
         drop(db);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("db-wal"));

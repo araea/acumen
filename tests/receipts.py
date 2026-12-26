@@ -422,6 +422,21 @@ platforms = {json.dumps(platforms)}
         gc1 = mstate().get("get_calls", 0)
         ok("hint.message_get_point_lookup_confirms_sent", bool(hrow) and gc1 > gc0 and any(i.startswith("77973897") for i in json.loads(hrow["message_ids"])), {"get_calls_delta": gc1 - gc0, "row": hrow and hrow["message_ids"]})
 
+        # ---------------- 4b. 可证明未发出的 503/429 由宿主有界自动重投，且只送达一次 ----------------
+        fault("stabilizing", 1)
+        send_event("g-retry-503", "!echo 自动重投503", "u1", "rt-503")
+        rt503 = wait_until(lambda: next((r for r in qrows("SELECT * FROM receipts WHERE channel_id='g-retry-503' AND text='自动重投503'") if r["status"] == "sent"), None), 15, 0.15)
+        rt503_items = outbox("g-retry-503")
+        ok("retry.503_stabilizing_auto_redelivered_once", bool(rt503) and int(rt503["retry_attempts"] or 0) >= 1 and len(rt503_items) == 1,
+           rt503 and {k: rt503[k] for k in ("status", "retry_attempts", "detail")} | {"outbox": len(rt503_items)})
+
+        fault("throttled", 1)
+        send_event("g-retry-429", "!echo 自动重投429", "u1", "rt-429")
+        rt429 = wait_until(lambda: next((r for r in qrows("SELECT * FROM receipts WHERE channel_id='g-retry-429' AND text='自动重投429'") if r["status"] == "sent"), None), 15, 0.15)
+        rt429_items = outbox("g-retry-429")
+        ok("retry.429_rate_limit_auto_redelivered_once", bool(rt429) and int(rt429["retry_attempts"] or 0) >= 1 and len(rt429_items) == 1,
+           rt429 and {k: rt429[k] for k in ("status", "retry_attempts", "detail")} | {"outbox": len(rt429_items)})
+
         # ---------------- 5. 批量核对：80 条回执 1 次 message.list、1-to-1 不抢同一条消息 ----------------
         far_next = now_ms + 3600_000
         base_sent = int(time.time() * 1000) - 3000

@@ -5,7 +5,11 @@ use tokio::signal;
 
 pub async fn run(instance: Instance) -> Result<(), String> {
     let app = App::new(instance)?;
-    let _ = crate::util::atomic_write(&app.instance.run_dir().join("host.pid"), std::process::id().to_string().as_bytes(), 0o600);
+    let _ = crate::util::atomic_write(
+        &app.instance.run_dir().join("host.pid"),
+        std::process::id().to_string().as_bytes(),
+        0o600,
+    );
     crate::coreupdate::on_start(&app)?;
     let _tx = app.start_pipeline();
     app.satori.clone().start(&app);
@@ -18,6 +22,10 @@ pub async fn run(instance: Instance) -> Result<(), String> {
     let rec_app = app.clone();
     tokio::spawn(async move {
         crate::receipts::reconcile_loop(rec_app).await;
+    });
+    let retry_app = app.clone();
+    tokio::spawn(async move {
+        crate::receipts::retry_loop(retry_app).await;
     });
     let jobs_app = app.clone();
     tokio::spawn(async move {
@@ -35,7 +43,9 @@ pub async fn run(instance: Instance) -> Result<(), String> {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-            if matcher_app.shutdown.load(Ordering::Relaxed) { break; }
+            if matcher_app.shutdown.load(Ordering::Relaxed) {
+                break;
+            }
             matcher_app.matcher.expire(&matcher_app);
         }
     });
@@ -45,10 +55,15 @@ pub async fn run(instance: Instance) -> Result<(), String> {
             if let Err(error) = bf_db.backfill_stats_meta() {
                 eprintln!("stats backfill failed: {error}");
             }
-        }).await;
+        })
+        .await;
     });
     let console = crate::console::start(app.clone()).await?;
-    app.log_line(&format!("acumen {} started (pid {})", env!("CARGO_PKG_VERSION"), std::process::id()));
+    app.log_line(&format!(
+        "acumen {} started (pid {})",
+        env!("CARGO_PKG_VERSION"),
+        std::process::id()
+    ));
 
     #[cfg(unix)]
     {
