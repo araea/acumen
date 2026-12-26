@@ -38,7 +38,7 @@
 .filter-chevron .ico { width: 18px; height: 18px; transform: rotate(90deg); transition: transform var(--zw-dur) var(--m3-ease-emphasized); }
 .filter-options[open] .filter-chevron .ico { transform: rotate(-90deg); color: var(--md-primary); }
 .filter-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 4px 12px 12px; border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 36%, transparent); min-width: 0; }
-.filter-options[open] .filter-body { animation: filter-body-in 240ms var(--m3-ease-emphasized) both; }
+.filter-options.just-opened .filter-body { animation: filter-body-in 200ms var(--m3-ease-emphasized) both; }
 @keyframes filter-body-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 .filter-block { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .filter-head { padding: 0 2px; min-height: 24px; align-items: center; }
@@ -141,7 +141,7 @@
   .plugin-card .task-icon { width: 40px; height: 40px; border-radius: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .page.enter .feature-group, .page.enter .feature-grid-flat .plugin-card, .filter-options[open] .filter-body { animation: none !important; }
+  .page.enter .feature-group, .page.enter .feature-grid-flat .plugin-card, .filter-options.just-opened .filter-body { animation: none !important; }
   .filter-chevron .ico, .plugin-card .task-next { transition: none; }
 }
 

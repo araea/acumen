@@ -159,14 +159,19 @@ class SiteHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def _send(self, status, payload=None, extra=None):
-        body = b"" if payload is None else json.dumps(payload, ensure_ascii=False).encode()
+    def _send(self, status, payload=None, extra=None, content_type=None):
+        if payload is None:
+            body = b""
+        elif isinstance(payload, (bytes, bytearray)):
+            body = bytes(payload)
+        else:
+            body = json.dumps(payload, ensure_ascii=False).encode()
         self.send_response(status)
         if extra:
             for k, v in extra.items():
                 self.send_header(k, v)
         if payload is not None:
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", content_type or ("application/pdf" if isinstance(payload, (bytes, bytearray)) else "application/json; charset=utf-8"))
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if body:
@@ -177,6 +182,26 @@ class SiteHandler(BaseHTTPRequestHandler):
             self._send(401, {"error": "unauthorized"})
             return False
         return True
+
+    def do_POST(self):
+        parts = urlsplit(self.path)
+        path = parts.path
+        length = int(self.headers.get("Content-Length") or 0)
+        if length:
+            self.rfile.read(length)
+        with SITE["lock"]:
+            SITE["requests"].append((path, self.headers.get("Authorization"), self.headers.get("If-None-Match")))
+        if path.startswith("/api/pdf/"):
+            if not self._gles_auth():
+                return
+            pid = path[len("/api/pdf/"):]
+            data = SITE.get("pdfs", {}).get(pid)
+            if data is None:
+                self._send(404, {"error": "pdf not found"})
+            else:
+                self._send(200, data, content_type="application/pdf")
+            return
+        self._send(404, {"error": "not found"})
 
     def do_GET(self):
         parts = urlsplit(self.path)

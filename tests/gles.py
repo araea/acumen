@@ -397,14 +397,14 @@ def main():
     res = json.loads(subprocess.run([str(BIN / "acumen"), "install", str(apkg), "--root", str(root)], cwd=ROOT, check=True, capture_output=True, text=True).stdout)
     ok("install.gles_version", res.get("changed") and res.get("version") == json.loads((ROOT / "crates/plugins/gles/manifest.json").read_text(encoding="utf-8"))["version"], res)
 
-    # 2) 仿生产迁移：预置 1.x 格式的 wechat.json（旧 seen 数组）与 claims.json
+    # 2) 预置当前格式 wechat.json 与 claims.json（不再读取旧格式状态）
     gdir = root / "data/plugins/gles"; gdir.mkdir(parents=True, exist_ok=True)
     seed_state = {
         "site": site_base + "/",
         "routes": {
             "wechat:private:wxid_boss|||": {
                 "target": "wechat:private:wxid_boss", "site": site_base + "/", "since": T0 - 3600, "seeded": True,
-                "seen": {"id:pre": [T0 - 100, True]},
+                "seen": {"id:pre": {"created": T0 - 100, "digest": "", "rev": 0}},
                 "pdf_done": {}, "files": {}, "want": {}, "waiting": {}, "pdfs": {}, "packed_items": {},
                 "observed_suppliers": ["美辰"], "observed_parts": ["雾灯"],
             }
@@ -413,7 +413,7 @@ def main():
     (gdir / "wechat.json").write_text(json.dumps(seed_state, ensure_ascii=False), encoding="utf-8")
     (gdir / "claims.json").write_text(json.dumps({"claims": [{"code": "ABC234", "created": T0, "expires": T0 + 900, "target": "", "name": "", "kind": "", "who": ""}]}, ensure_ascii=False), encoding="utf-8")
 
-    # 3) 生产形态配置（旧键齐全；两条订阅；QQ bot 故意排在前面，验证发送走微信登录）
+    # 3) 生产形态配置（两条订阅；QQ bot 故意排在前面，验证发送走微信登录）
     cfg = f'''command_prefix = ["!"]
 
 [[bots]]
@@ -439,7 +439,6 @@ dev_assets = "{ROOT / 'res/console'}"
 enabled = true
 site_url = "{site_base}/"
 access_token = "{TOKEN}"
-target = ""
 reminders_enabled = true
 shift_report_enabled = true
 period_report_enabled = true
@@ -450,6 +449,7 @@ pdf_keep_days = 14
 print_pack = true
 print_pack_push = true
 print_copies = 2
+print_single_page_two = true
 print_pack_delay = 0
 phone_notifications = true
 push_format = "text"
@@ -507,7 +507,7 @@ enabled = true
         ok("runtime.host_up", True)
         # 配置热加载初值
         ov = h.overview()
-        ok("panel.overview_shape", ov.get("site_url") == site_base + "/" and ov.get("token_set") and len(ov.get("subscriptions", [])) == 2 and ov.get("print_copies") == 2, ov.get("site_url"))
+        ok("panel.overview_shape", ov.get("site_url") == site_base + "/" and ov.get("token_set") and len(ov.get("subscriptions", [])) == 2 and ov.get("print_copies") == 2 and ov.get("print_single_page_two") is True, (ov.get("site_url"), ov.get("print_single_page_two")))
         ok("panel.suggestions_seeded", "美辰" in ov.get("suggestions", {}).get("suppliers", []) and "雾灯" in ov.get("suggestions", {}).get("parts", []))
         ok("claims.migrated_v1_file", any(c.get("code") == "ABC234" for c in ov.get("claims", {}).get("items", [])), ov.get("claims"))
         ok("panel.defaults", ov.get("defaults", {}).get("period_times") == ["07:06"] and ov.get("defaults", {}).get("summary_scale") == 2.5)
@@ -516,7 +516,7 @@ enabled = true
         code, html = http_req(f"http://127.0.0.1:{console_port}/api/plugins/gles/panel/gles_console/page?t={h.token}")
         html_text = html.decode("utf-8", "replace") if isinstance(html, bytes) else str(html)
         ok("panel.resource_page", code == 200 and "GLES 推送台" in html_text and "GLES_PANEL_MARKER" not in html_text and len(html_text) > 10000, (code, len(html_text)))
-        ok("panel.resource_graphite_touch", all(x in html_text for x in ["--primary:#3d5a6c", "--bg:#f7f8f9", "viewport-fit=cover", "touch-action:manipulation", "min-height:48px", "env(safe-area-inset-bottom"]), "graphite tokens + touch ergonomics")
+        ok("panel.resource_graphite_touch", all(x in html_text for x in ["--primary:#4b525b", "--bg:#f3f1ec", "viewport-fit=cover", "touch-action:manipulation", "min-height:44px", "env(safe-area-inset-bottom"]), "graphite paper tokens + touch ergonomics")
         code, ret = h.panel("save", {"config": {"site_url": site_base + "/", "period_times": ["19:06"], "subscriptions": []}})
         ok("panel.save_rejects_bad_period", code == 200 and not ret.get("result", {}).get("ok") and "07:00" in ret.get("result", {}).get("error", ""), ret)
         code, ret = h.panel("save", {"config": {"site_url": site_base + "/", "print_copies": 9, "subscriptions": []}})
@@ -580,7 +580,7 @@ enabled = true
         before_notify = len(notify_log.read_text().splitlines()) if notify_log.exists() else 0
         r = h.poll()
         ok("inbox.poll_ok", r.get("ok"), r)
-        ok("inbox.legacy_seen_not_resent", wait_until(lambda: len(h.outbox(wx_port, "wxid_boss")) > base_boss, 4) and not any("第 9 序" in m.get("content", "") for m in h.outbox(wx_port, "wxid_boss")), h.outbox_text(wx_port, "wxid_boss")[-3:])
+        ok("inbox.seen_prevents_older_event_resend", wait_until(lambda: len(h.outbox(wx_port, "wxid_boss")) > base_boss, 4) and not any("第 9 序" in m.get("content", "") for m in h.outbox(wx_port, "wxid_boss")), h.outbox_text(wx_port, "wxid_boss")[-3:])
         pushed = [m for m in h.outbox(wx_port, "wxid_boss") if "第 1 序" in m.get("content", "")]
         ok("inbox.new_event_pushed_wechat", len(pushed) == 1 and not h.outbox(qq_port, "wxid_boss"), len(pushed))
         # pending 只发手机通知，不发群消息
@@ -908,7 +908,7 @@ enabled = true
         # 打印包推送关闭：新包只落盘不推群
         h.write_state(files_map)
         cur = h.overview()
-        cfg_obj = {k: cur[k] for k in ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]}
+        cfg_obj = {k: cur[k] for k in ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_single_page_two","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]}
         cfg_obj["subscriptions"] = cur["subscriptions"]; cfg_obj["print_pack_push"] = False
         code, ret = h.panel("save", {"config": cfg_obj})
         code, saved = h.config(ret["result"]["config"])
@@ -970,7 +970,7 @@ enabled = true
 
         # 3.15 图片：新单卡片图 + 统计卡片图 + 预览图（Chromium 真出图）
         ov = h.overview()
-        cfg_img = {k: ov[k] for k in ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_pack_delay","phone_notifications","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]}
+        cfg_img = {k: ov[k] for k in ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_single_page_two","print_pack_delay","phone_notifications","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]}
         subs_img = json.loads(json.dumps(ov["subscriptions"]))
         for sub in subs_img:
             sub["format"] = ""
@@ -1032,7 +1032,7 @@ enabled = true
 
         # 3.15b 扩展：command_scope=routes、图文 both、报告出图/图文、延迟归拢、审计
         ov = h.overview()
-        keys_cfg = ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]
+        keys_cfg = ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_single_page_two","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]
         def push_cfg(updates):
             cur = h.overview()
             obj = {k: cur[k] for k in keys_cfg}
@@ -1114,6 +1114,20 @@ enabled = true
         newest = max(pack_dir_path.glob("*.pdf"), key=lambda f: f.stat().st_mtime_ns)
         txt_delay = subprocess.check_output(["pdftotext", str(newest), "-"], text=True)
         ok("pack.delay_content", "ORDER-FOUR" in txt_delay and "ORDER-FIVE" in txt_delay and "GUIDE" not in txt_delay, txt_delay[:120])
+        # 单页排序单自动两份：print_copies=1 时两张 1 页排序单各补到 2 份，共 4 页；索引记录规则与基础份数。
+        delay_pages = None
+        if shutil.which("pdfinfo"):
+            info_delay = subprocess.check_output(["pdfinfo", str(newest)], text=True)
+            delay_pages = next((int(line.split(":")[1]) for line in info_delay.splitlines() if line.startswith("Pages:")), None)
+        ok("pack.single_page_auto_two_pages", "单页×2" in newest.name and (delay_pages is None or delay_pages == 4), (newest.name, delay_pages))
+        pidx_delay = json.loads((paper_dir / ".zhimei-paper-index.json").read_text(encoding="utf-8"))
+        dpe = pidx_delay.get("packs", {}).get(newest.name, {})
+        ok("pack.single_page_auto_two_manifest", dpe.get("copies") == 1 and dpe.get("single_page_two") is True and dpe.get("pages") == 4, dpe)
+        # 关闭开关后配置写回 False，再次打开恢复 True，确保面板/配置通道可持久化。
+        cfg_off = push_cfg({"print_single_page_two": False})
+        ok("panel.single_page_two_off", h.overview().get("print_single_page_two") is False, h.overview().get("print_single_page_two"))
+        push_cfg({"print_single_page_two": True})
+        ok("panel.single_page_two_on", h.overview().get("print_single_page_two") is True, h.overview().get("print_single_page_two"))
         # 面板操作均写入审计
         audit = h.api("/api/audit")[1]
         audit_text = json.dumps(audit, ensure_ascii=False)
@@ -1204,7 +1218,7 @@ enabled = true
         ok("cleanup.keeps_pinned_pack", f_pin.exists())
         # keep_days=0：不自动清理
         ov = h.overview()
-        cfg_keep = {k: ov[k] for k in ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]}
+        cfg_keep = {k: ov[k] for k in ["enabled","site_url","reminders_enabled","shift_report_enabled","period_report_enabled","period_times","report_gap_minutes","pdf_attachments","pdf_keep_days","print_pack","print_pack_push","print_copies","print_single_page_two","print_pack_delay","phone_notifications","push_format","report_format","summary_image","summary_theme","summary_scale","command_scope","poll_seconds"]}
         cfg_keep.update({"subscriptions": ov["subscriptions"], "pdf_keep_days": 0})
         ret = h.panel("save", {"config": cfg_keep})[1]; h.config(ret["result"]["config"])
         f_del2 = month_dir / "old-keep0.pdf"; f_del2.write_bytes(ok_pdf("KEEP0", 1)); os.utime(f_del2, (old_ts, old_ts))

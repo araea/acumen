@@ -932,11 +932,25 @@ pub fn item_copies(item: &PackItem, copies: u32) -> u32 {
     if is_delivery_item(item) { 1 } else { copies }
 }
 
-pub fn copies_text(copies: u32, items: &[PackItem]) -> String {
+pub fn copies_text(copies: u32, single_page_two: bool, auto_two: usize, items: &[PackItem]) -> String {
     let delivery = items.iter().filter(|item| is_delivery_item(item)).count();
     let boards = items.len().saturating_sub(delivery);
-    if copies <= 1 {
-        "每份 1 份".into()
+    if copies <= 1 && auto_two > 0 {
+        if delivery > 0 {
+            "单页排序单自动 2 份，配送单固定 1 份".into()
+        } else {
+            "单页排序单自动 2 份".into()
+        }
+    } else if copies <= 1 {
+        if single_page_two && boards > 0 {
+            if delivery > 0 {
+                "排序单 1 份（单页自动 2 份），配送单固定 1 份".into()
+            } else {
+                "排序单 1 份（单页自动 2 份）".into()
+            }
+        } else {
+            "每份 1 份".into()
+        }
     } else if boards == 0 {
         "配送单固定 1 份".into()
     } else if delivery > 0 {
@@ -1176,24 +1190,6 @@ pub fn refresh_pending(pending: &mut PendingPdf, candidate: PendingPdf) -> (bool
     (identity_changed, meta_changed)
 }
 
-pub fn legacy_copies(state: &Delivery, e: &Event) -> usize {
-    let board = e.meta.board.trim();
-    if board.is_empty() {
-        return 0;
-    }
-    state
-        .files
-        .values()
-        .filter(|file| {
-            file.created == e.created
-                && file.sent_at > 0
-                && (file.path.contains(&format!("看板{board}"))
-                    || file.path.contains(&format!("-{board}-"))
-                    || file.path.contains(&format!("{board}.pdf")))
-        })
-        .count()
-}
-
 pub fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) -> bool {
     let mut changed = false;
     let before_done = state.pdf_done.len();
@@ -1240,25 +1236,6 @@ pub fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) -> bool {
                 continue;
             }
             if done && stored.is_none() {
-                if e.created < t - 3600 {
-                    continue;
-                }
-                if legacy_copies(state, e) >= e.pdfs.len() {
-                    continue;
-                }
-                if let Some(pending) = state.pdfs.get_mut(&pdf.id) {
-                    let (_, meta_changed) = refresh_pending(pending, candidate);
-                    changed |= meta_changed;
-                    continue;
-                }
-                state.pdfs.insert(
-                    pdf.id.clone(),
-                    PendingPdf {
-                        send: false,
-                        ..candidate
-                    },
-                );
-                changed = true;
                 continue;
             }
             if let Some(pending) = state.pdfs.get_mut(&pdf.id) {
@@ -1456,11 +1433,18 @@ pub async fn drain_pdfs(ctx: &PluginContext, c: &Config, route: &Subscription) -
                     let delivery = kind_matches("delivery", &pending.kind)
                         || pending.kind.eq_ignore_ascii_case("delivery")
                         || pending.kind == "配送单";
-                    if let Some(door) = crate::watermark::door_label(&pending.part, delivery) {
-                        match crate::merge_pdf::watermark_pdf(&bytes, door) {
-                            Ok(marked) => Some(marked),
+                    let door = crate::watermark::door_label(&pending.part, delivery);
+                    let single_page_two = c.print_single_page_two && !delivery;
+                    if door.is_some() || single_page_two {
+                        match crate::merge_pdf::prepare_single_pdf(
+                            &bytes,
+                            1,
+                            door.as_deref(),
+                            single_page_two,
+                        ) {
+                            Ok(prepared) => Some(prepared.bytes),
                             Err(error) => {
-                                eprintln!("[gles] warn: 纸单门号水印生成失败，先发原版：{error}");
+                                eprintln!("[gles] warn: 纸单打印稿生成失败，先发原版：{error}");
                                 Some(bytes)
                             }
                         }
@@ -1817,12 +1801,12 @@ mod tests {
             paper_rel_path("board", &pdf, &meta, 1796894843, Some(2)),
             "2026-12/美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573-2.pdf"
         );
-        let legacy = Pdf {
+        let unnamed = Pdf {
             name: String::new(),
             ..pdf
         };
         assert_eq!(
-            paper_rel_path("board", &legacy, &meta, 1796894843, None),
+            paper_rel_path("board", &unnamed, &meta, 1796894843, None),
             "2026-12/美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573.pdf"
         );
         let delivery = Pdf {

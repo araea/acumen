@@ -1,0 +1,185 @@
+{
+  "version": "6.1.0",
+  "generated_at": 1798301849,
+  "design": "设置工作室：单层纸面分组 + 分区索引 + 毫秒级即时筛选；GLES 2.0 M3E 石墨纸感推送台",
+  "options": {
+    "config_layout": {
+      "A_old_6_0": "旧版分散字段：无搜索、无分区索引、重复「保存即生效」标签、底部「放弃」无响应",
+      "B_settings_studio_selected": "分区索引 + 即时搜索/只看已修改 + 两列纸面分组 + 移动端分区开关（采用）：移动端可见顶级字段 4（与旧版持平），滚动高度 7946→7241（-8.9%）；桌面 6661→6292（-5.5%），新增毫秒级搜索与一键放弃/撤销",
+      "C_single_column_no_rail": "单列无索引：桌面同屏仅 3 字段、滚动高度 6568（较 B +4.4%），信息检索成本更高（拒绝）"
+    },
+    "filter_interaction": {
+      "A_old_full_rerender": "点击筛选整页 innerHTML 重建：筛选面板/详情节点被替换，filter-body-in 动画每次重播造成闪烁",
+      "B_partial_dom_rebuild": "重算筛选并替换结果区：仍重建卡片节点与播放动画",
+      "C_in_place_visibility_selected": "过滤结果缓存 + 仅切换现有卡片 hidden 属性并更新分组计数（采用）：DOM 节点/筛选面板原样保留，无 filter-body-in 重播，无横向/纵向重排闪烁"
+    },
+    "gles_config_compat": {
+      "A_keep_legacy": "保留旧版单目标/旧格式别名/旧状态迁移/旧接口回退（历史包袱与误导性 UI）",
+      "B_latest_only_selected": "仅显式平台目标与 subscriptions、严格 format/theme、当前 Registry 状态、POST PDF、最新 panel 动作（采用）：插件包 6,078,168→4,656,828 B（-23.4%），配置键 24→23 且无旧版单目标"
+    }
+  },
+  "measured": {
+    "old_config": {
+      "configPageBtns": [
+        "oai",
+        "help",
+        "ambient",
+        "ai_news",
+        "gles",
+        "sticker",
+        "repeater",
+        "lurker",
+        "echo",
+        "anti_recall",
+        "channel_info",
+        "autoreply",
+        "recall",
+        "live_remind",
+        "group_title",
+        "welcome",
+        "stats",
+        "essence",
+        "wordcloud",
+        "keyword_guard",
+        "media",
+        "markdown",
+        "webshot",
+        "qr_scan",
+        "video_parse",
+        "image_split",
+        "gif",
+        "song"
+      ],
+      "openLurker": {
+        "ms": 168.6,
+        "sheetOpen": true,
+        "fields": 39
+      },
+      "configDensity": {
+        "fields": 39,
+        "bodyH": 614,
+        "scrollH": 7946,
+        "visibleFields": 4
+      },
+      "typing": {
+        "medianMs": 0.7,
+        "maxMs": 2.2,
+        "dirty": "有 1 项修改未保存\n潜水天数"
+      },
+      "desktopDensity": {
+        "bodyH": 677,
+        "scrollH": 6661,
+        "visibleFields": 6
+      }
+    },
+    "final_config": {
+      "mobile": {
+        "topFields": 15,
+        "visible": 4,
+        "scrollH": 7241,
+        "bodyH": 648,
+        "hasSearch": true
+      },
+      "desktop": {
+        "topFields": 15,
+        "visible": 4,
+        "scrollH": 6292,
+        "bodyH": 677,
+        "sheetW": 1060
+      },
+      "search_median_ms": 0.3,
+      "search_p95_ms": 0.6,
+      "typing_median_ms": 0.3,
+      "all_plugin_pages_overflow": 0
+    },
+    "variant_c": {
+      "mobile_visible": 4,
+      "mobile_scrollH": 7241,
+      "desktop_visible": 3,
+      "desktop_scrollH": 6568
+    },
+    "filter_sync": {
+      "old_median_ms": 1.6,
+      "new_median_ms": 1.1,
+      "old_same_panel": false,
+      "new_same_panel": true,
+      "old_anims": [
+        "filter-body-in"
+      ],
+      "new_anims": []
+    },
+    "gles_package": {
+      "old_size": 6078168,
+      "new_size": 4656828,
+      "reduction_pct": 23.4
+    },
+    "gles_panel": {
+      "mobile": {
+        "bodyBg": "rgb(243, 241, 236)",
+        "primary": "rgb(75, 82, 91)",
+        "overflow": 0,
+        "state": "所有更改已保存 · 配置自动热生效",
+        "resetDisabled": true,
+        "saveDisabled": true,
+        "targets": {
+          "save": {
+            "w": 178,
+            "h": 44
+          },
+          "reset": {
+            "w": 176,
+            "h": 44
+          },
+          "health": {
+            "w": 78,
+            "h": 44
+          },
+          "refresh": {
+            "w": 55,
+            "h": 44
+          },
+          "site": {
+            "w": 342,
+            "h": 46
+          },
+          "toggle": {
+            "w": 342,
+            "h": 48
+          },
+          "chip": {
+            "w": 52,
+            "h": 44
+          }
+        },
+        "fields": 13,
+        "groups": 1
+      },
+      "dirty": {
+        "dirty": {
+          "state": "有 1 项修改未保存 · 保存后热加载",
+          "resetDisabled": false,
+          "saveDisabled": false,
+          "resetText": "放弃修改",
+          "saveText": "保存设置"
+        },
+        "after": {
+          "state": "所有更改已保存 · 配置自动热生效",
+          "val": "https://120.26.241.127/yuantian/",
+          "resetDisabled": true,
+          "toast": "已放弃未保存的修改"
+        }
+      },
+      "desktop": {
+        "overflow": 0,
+        "groups": 1,
+        "chips": 11
+      },
+      "dark": {
+        "bodyBg": "rgb(18, 19, 20)",
+        "primary": "rgb(195, 200, 209)",
+        "overflow": 0
+      },
+      "exceptions": []
+    }
+  }
+}

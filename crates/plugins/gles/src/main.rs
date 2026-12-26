@@ -240,7 +240,7 @@ impl Plugin for Gles {
         panel: &str,
         _params: Value,
     ) -> Result<Value, ProtoError> {
-        if panel != "gles_console" && panel != "gles_panel" {
+        if panel != "gles_console" {
             return Ok(json!({}));
         }
         let cfg = Config::from_value(&ctx.config());

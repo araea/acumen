@@ -1,4 +1,14 @@
-# 测试与验收（3.23.0）
+# 测试与验收（6.1.0）
+
+## 6.1.0（设置工作室、GLES 2.0、门禁与筛选零闪烁）
+
+- 宿主/GLES Rust：`cargo test --offline -p acumen-gles` **61 passed / 0 failed / 5 ignored**；`cargo test --offline -p acumen-host` **21 passed / 0 failed / 6 ignored**。
+- `tests/console_pro.py` **86/86**：新增配置工作室（即时搜索/清空恢复/分区跳转/脏筛选/三层脏标记/放弃恢复/撤销放弃/放弃后关闭不弹守卫）、未开启插件门禁（API 关闭/409 panel_get/409 panel_page 中文与门禁 HTML/点击弹三选/取消留在设置/启用并进入打开 iframe）、功能页筛选（同页/同筛选面板/同详情节点/无 filter-body-in 重播/卡片显隐恢复）。
+- `tests/gles.py` **131/131**：改用当前 Registry 状态与显式平台订阅配置；校验新石墨纸感页面令牌与无旧版单目标；新增单页排序单自动两份（4 页/`单页×2`/清单 `single_page_two`/面板开关关闭与恢复）。
+- `tests/plugins.py` **306/306**、`tests/console_pro.py` **86/86**。
+- 真实 Chromium：`ui_v6_e2e` 27/27；`ui_contrast_v6` **34 状态 0 违规**（新增配置工作室明暗与 GLES 面板明暗）；`ui_quality_3_23_e2e` 20/20；`ui_audit` 43/43；`ui_gles_touch` 12/12；生产只读 `ui_prod_check` 30/30。
+- 性能/设计对比：`docs/performance/console-6.1.0.json`、`docs/console-design-options-6.1.0.json`、`docs/studio-bench-6.1.0-local.json`、`docs/studio-bench-gles-6.1.0-local.json`；样张 `docs/screenshots/v610/`。
+- 产物：`docs/release-6.1.0.json`、`docs/production-6.1.0.json`、`docs/console-pro-results-6.1.0.json`、`docs/contrast-6.1.0.json`、`docs/gles-touch-6.1.0.json`、`docs/prod-ui-results-6.1.0.json`。
 
 ## 3.23.0（连接状态、日志最新在上、手势与主题精修）
 

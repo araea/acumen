@@ -622,12 +622,9 @@
     for (const item of items) { const s = sectionOf(item); counts[s] = (counts[s] || 0) + 1; }
     return counts;
   }
-  function renderInstalled() {
+  function installedViewData() {
     const d = store.data;
     const all = d.plugins || [];
-    if (!all.length) {
-      return '<div class="page library-page"><div class="library-top"><header class="library-heading"><h2>我的功能</h2><p>还没有安装功能</p></header>' + workspace.tabs(true) + '</div><div class="empty"><strong>还没有安装功能</strong>' + workspace.link('available','选择第一个功能') + '</div></div>';
-    }
     const updateIds = new Set(updateEntries().map(({ pkg }) => pkg.id));
     const quickTests = {
       all: () => true,
@@ -661,7 +658,7 @@
       const groups = {};
       for (const p of list) { const k = pluginSection(p); (groups[k] || (groups[k] = [])).push(p); }
       bodyHtml = '<div class="feature-groups">' + SECTION_ORDER.filter((k) => groups[k]).map((k, i) =>
-        '<section class="feature-group" style="--gi:' + i + '" aria-label="' + esc(sectionLabel(k)) + '">' +
+        '<section class="feature-group" data-section="' + esc(k) + '" style="--gi:' + i + '" aria-label="' + esc(sectionLabel(k)) + '">' +
         '<header class="feature-group-head"><span class="group-glyph tone-' + k + '">' + workspace.svg(SECTION_ICON[k] || 'grid') + '</span>' +
         '<h3>' + esc(sectionLabel(k)) + '</h3><span class="group-count">' + groups[k].length + '</span>' +
         '<span class="group-desc">' + esc(sectionDesc(k)) + '</span></header>' +
@@ -674,6 +671,15 @@
     const stats = [all.length + ' 个功能', (all.length - disabled) + ' 个已启用'];
     if (disabled) stats.push(disabled + ' 个已停用');
     if (need) stats.push(need + ' 个需设置');
+    return { all, updateIds, quickDefs, section, quick, activeQuick, list, idSet: new Set(list.map((p) => p.id)), sortMode, grouped, bodyHtml, stats, total: all.length, shown: list.length };
+  }
+  function renderInstalled() {
+    const d = store.data;
+    const all = d.plugins || [];
+    if (!all.length) {
+      return '<div class="page library-page"><div class="library-top"><header class="library-heading"><h2>我的功能</h2><p>还没有安装功能</p></header>' + workspace.tabs(true) + '</div><div class="empty"><strong>还没有安装功能</strong>' + workspace.link('available','选择第一个功能') + '</div></div>';
+    }
+    const v = installedViewData();
     const recent = recentPlugins().map((r) => ({ r, p: all.find((p) => p.id === r.id) })).filter((x) => x.p).slice(0, 4);
     const recentHtml = recent.length ? '<div class="recent-strip library-recent"><span class="recent-label">最近使用</span><div class="recent-list">' +
       recent.map(({ r, p }) => {
@@ -687,11 +693,11 @@
         return '<button type="button" class="recent-chip" ' + attrs + '><span class="recent-dot tone-' + pluginSection(p) + '">' +
           workspace.svg(workspace.iconOf(p)) + '</span>' + esc(name) + '</button>';
       }).join('') + '</div></div>' : '';
-    return '<div class="page library-page installed-page ' + (grouped ? 'grouped' : 'flat') + '">' +
-      '<div class="library-top"><header class="library-heading"><h2>我的功能</h2><p>' + esc(stats.join(' · ')) + '</p></header>' + workspace.tabs(true) + '</div>' +
-      filterBarHtml('installed', all.length, sectionCountsFor(all, pluginSection), quickDefs, list.length,
+    return '<div class="page library-page installed-page ' + (v.grouped ? 'grouped' : 'flat') + '">' +
+      '<div class="library-top"><header class="library-heading"><h2>我的功能</h2><p>' + esc(v.stats.join(' · ')) + '</p></header>' + workspace.tabs(true) + '</div>' +
+      filterBarHtml('installed', v.total, sectionCountsFor(all, pluginSection), v.quickDefs, v.shown,
         [['default', '按用途分组'], ['name', '按名称'], ['status', '问题优先'], ['recent', '最近使用']]) +
-      recentHtml + bodyHtml + '</div>';
+      recentHtml + '<div class="library-results" data-library-results="installed" data-complete="' + (!store.query.trim() && v.section === 'all' && v.quick === 'all' && v.list.length === all.length ? '1' : '0') + '" data-view="' + esc('installed:' + (v.grouped ? 'grouped' : 'flat') + ':' + v.sortMode) + '">' + v.bodyHtml + '</div></div>';
   }
   function installedForEntry(entry) {
     const d = store.data;
@@ -764,7 +770,7 @@
       features + permPlain + deps + rawTech + '</div>';
   }
 
-  function renderAvailable() {
+  function availableViewData() {
     const d = store.data;
     const all = d.catalog || [];
     const rowsData = all.map((e) => {
@@ -798,7 +804,7 @@
     const rowHtml = workspace.catalogRow;
     let listHtml = '';
     if (!sorted.length) {
-      if (all.length && activeQuick === 'not_installed' && quickTests.not_installed(rowsData[0] || { installed: true }) === false && rowsData.every((r) => r.installed)) {
+      if (all.length && activeQuick === 'not_installed' && rowsData.every((r) => r.installed)) {
         listHtml = '<div class="empty"><strong>目录里的功能都已安装</strong>当前没有需要安装的项目；有可更新版本时会在「更新」页提醒。</div>';
       } else {
         listHtml = '<div class="empty"><strong>没有匹配的功能</strong>调整筛选条件，或清除筛选查看全部 ' + all.length + ' 项。</div>';
@@ -807,14 +813,14 @@
       const grouped = {};
       for (const r of sorted) { const k = catalogSection(r.e); (grouped[k] = grouped[k] || []).push(r); }
       listHtml = '<div class="feature-groups available-groups">' + SECTION_ORDER.filter((k) => grouped[k] && grouped[k].length).map((k, i) =>
-        '<section class="avail-group feature-group" style="--gi:' + i + '" aria-label="' + esc(sectionLabel(k)) + '"><div class="avail-group-head"><span class="group-glyph tone-' + k + '">' + workspace.svg(SECTION_ICON[k] || 'grid') + '</span><h3>' + esc(sectionLabel(k)) + '</h3><span class="group-count">' + grouped[k].length + ' 项</span></div>' +
+        '<section class="avail-group feature-group" data-section="' + esc(k) + '" style="--gi:' + i + '" aria-label="' + esc(sectionLabel(k)) + '"><div class="avail-group-head"><span class="group-glyph tone-' + k + '">' + workspace.svg(SECTION_ICON[k] || 'grid') + '</span><h3>' + esc(sectionLabel(k)) + '</h3><span class="group-count">' + grouped[k].length + ' 项</span></div>' +
         '<p class="avail-group-desc">' + esc(sectionDesc(k)) + '</p>' +
         '<div class="avail-grid">' + grouped[k].map(rowHtml).join('') + '</div></section>').join('') + '</div>';
     } else {
       listHtml = '<div class="avail-grid avail-grid-flat">' + sorted.map(rowHtml).join('') + '</div>';
     }
     const noFilter = !store.query.trim() && section === 'all' && activeQuick === 'all' && sortMode === 'default';
-    const suggestions = sorted.filter(r => !r.installed).slice(0, 3);
+    const suggestions = sorted.filter((r) => !r.installed).slice(0, 3);
     const rec = noFilter && suggestions.length
       ? '<div class="recommend-card"><div class="avail-group-head"><span class="group-glyph tone-ai">' + workspace.svg('sparkle') + '</span><h3>还没安装</h3></div><div class="avail-grid">' + suggestions.map(rowHtml).join('') + '</div></div>' : '';
     const installedInCatalog = rowsData.filter((r) => r.installed).length;
@@ -823,11 +829,146 @@
     const avStats = [all.length + ' 个功能', installedInCatalog + ' 个已安装'];
     if (missing > 0) avStats.push(missing + ' 个可安装'); else avStats.push('全部已安装');
     if (upgradable > 0) avStats.push(upgradable + ' 个可更新');
-    return '<div class="page library-page available-page ' + (sortMode === 'default' ? 'grouped' : 'flat') + '">' +
-      '<div class="library-top"><header class="library-heading"><h2>发现新功能</h2><p>' + esc(avStats.join(' · ')) + '</p></header>' + workspace.tabs(false) + '</div>' +
-      (all.length ? filterBarHtml('available', all.length, sectionCountsFor(all, catalogSection), quickDefs, sorted.length,
-        [['default', '按用途分组'], ['name', '按名称'], ['size', '按体积']]) + rec + listHtml :
-        '<div class="empty"><strong>更新目录为空</strong>检查更新后，就可以在这里安装新功能。<br>' + workspace.link('updates','前往更新') + '</div>') + '</div>';
+    return { all, rowsData, quickDefs, section, quick, activeQuick, sorted, idSet: new Set(sorted.map((r) => r.e.id)), sortMode, listHtml, rec, avStats, total: all.length, shown: sorted.length };
+  }
+  function renderAvailable() {
+    const d = store.data;
+    const all = d.catalog || [];
+    const v = availableViewData();
+    if (!all.length) {
+      return '<div class="page library-page available-page grouped"><div class="library-top"><header class="library-heading"><h2>发现新功能</h2><p>更新目录为空</p></header>' + workspace.tabs(false) + '</div><div class="library-results" data-library-results="available"><div class="empty"><strong>更新目录为空</strong>检查更新后，就可以在这里安装新功能。<br>' + workspace.link('updates','前往更新') + '</div></div></div>';
+    }
+    return '<div class="page library-page available-page ' + (v.sortMode === 'default' ? 'grouped' : 'flat') + '">' +
+      '<div class="library-top"><header class="library-heading"><h2>发现新功能</h2><p>' + esc(v.avStats.join(' · ')) + '</p></header>' + workspace.tabs(false) + '</div>' +
+      filterBarHtml('available', v.total, sectionCountsFor(all, catalogSection), v.quickDefs, v.shown,
+        [['default', '按用途分组'], ['name', '按名称'], ['size', '按体积']]) +
+      '<div class="library-results" data-library-results="available" data-complete="' + (!store.query.trim() && v.section === 'all' && v.quick === 'all' && v.sorted.length === all.length ? '1' : '0') + '" data-view="' + esc('available:' + (v.sortMode === 'default' ? 'grouped' : 'flat') + ':' + v.sortMode) + '">' + v.rec + v.listHtml + '</div></div>';
+  }
+  function updateLibraryFilterDom(curPage, tab, v, sortOptions) {
+    const curFilter = curPage.querySelector('.filter-panel');
+    if (!curFilter) return;
+    const curDetails = curFilter.querySelector('details.filter-options');
+    curFilter.querySelectorAll('.filter-chip').forEach((b) => {
+      const on = (b.dataset.section || 'all') === v.section;
+      b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+      const def = v.quickDefs; void def;
+      const count = v.section === 'all' ? v.total : (v.all.filter((p) => tab === 'installed' ? pluginSection(p) === v.section : catalogSection(p) === v.section).length);
+      const c = b.querySelector('.filter-count');
+      if (c && c.textContent !== String(count)) c.textContent = String(count);
+    });
+    curFilter.querySelectorAll('.quick-chip').forEach((b) => {
+      const on = (b.dataset.quick || 'all') === v.quick;
+      b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+      const def = v.quickDefs.find((d) => d.key === (b.dataset.quick || 'all'));
+      const c = b.querySelector('.filter-count');
+      if (def && c && c.textContent !== String(def.count)) c.textContent = String(def.count);
+      if (def) b.classList.toggle('tone-err', !!def.tone && def.tone === 'err' && def.count > 0);
+      if (def) b.classList.toggle('tone-warn', !!def.tone && def.tone === 'warn' && def.count > 0);
+      if (def) b.classList.toggle('tone-on', !!def.tone && def.tone === 'on' && def.count > 0);
+    });
+    const selected = [];
+    if (v.section !== 'all') selected.push(sectionLabel(v.section));
+    if (v.quick !== 'all') { const d = v.quickDefs.find((x) => x.key === v.quick); if (d) selected.push(d.label); }
+    const q = String(store.query || '').trim();
+    const active = v.section !== 'all' || v.quick !== 'all' || !!q;
+    const summary = curFilter.querySelector('.filter-label small');
+    if (summary) {
+      const hint = selected.length ? selected.join(' · ') : (q ? '搜索 “' + q + '”' : '按用途、状态与排序方式');
+      if (summary.textContent !== hint) summary.textContent = hint;
+    }
+    const badge = curFilter.querySelector('.filter-total-badge');
+    if (badge) {
+      const text = active ? (v.shown + ' / ' + v.total + ' 项') : (v.shown + ' 项');
+      if (badge.textContent !== text) badge.textContent = text;
+    }
+    let top = curFilter.querySelector('.filter-top');
+    if (active) {
+      if (!top) { top = document.createElement('div'); top.className = 'filter-top'; curFilter.appendChild(top); }
+      const html = '<span class="filter-total" role="status">' + esc(selected.length ? selected.join(' · ') + ' · ' : '') + v.shown + ' 项</span><button class="filter-clear" type="button" data-action="clear-filters">清除筛选</button>';
+      if (top.dataset.topHtml !== html) { top.innerHTML = html; top.dataset.topHtml = html; }
+    } else if (top) top.remove();
+    const sort = curFilter.querySelector('#plugin-sort');
+    if (sort) {
+      const opts = sortOptions.map(([value, label]) => '<option value="' + esc(value) + '">' + esc(label) + '</option>').join('');
+      if (sort.dataset.opts !== opts) { sort.innerHTML = opts; sort.dataset.opts = opts; }
+      if (sort.value !== v.sortMode) sort.value = v.sortMode;
+    }
+    if (curDetails) void curDetails;
+  }
+  function updateLibraryView() {
+    if (!store.data || !['installed', 'available'].includes(store.tab)) { render(true); return false; }
+    const curPage = document.querySelector('#content .page');
+    if (!curPage) { render(true); return false; }
+    const tab = store.tab;
+    let view, resultsHtml, pageClass, statsText, sortOptions, shape;
+    if (tab === 'installed') {
+      view = installedViewData();
+      resultsHtml = view.bodyHtml;
+      shape = view.grouped ? 'grouped' : 'flat';
+      pageClass = 'page library-page installed-page ' + shape;
+      statsText = view.stats.join(' · ');
+      sortOptions = [['default', '按用途分组'], ['name', '按名称'], ['status', '问题优先'], ['recent', '最近使用']];
+    } else {
+      if (!(store.data.catalog || []).length) { render(true); return false; }
+      view = availableViewData();
+      resultsHtml = view.rec + view.listHtml;
+      shape = view.sortMode === 'default' ? 'grouped' : 'flat';
+      pageClass = 'page library-page available-page ' + shape;
+      statsText = view.avStats.join(' · ');
+      sortOptions = [['default', '按用途分组'], ['name', '按名称'], ['size', '按体积']];
+    }
+    const results = curPage.querySelector('[data-library-results]');
+    if (!results) { render(true); return false; }
+    const viewKey = tab + ':' + shape + ':' + view.sortMode;
+    const activeFilter = !!store.query.trim() || view.section !== 'all' || view.quick !== 'all';
+    const visibleIds = view.idSet;
+    const nonEmpty = view.shown > 0;
+    const canFast = results.dataset.complete === '1' && results.dataset.view === viewKey && nonEmpty
+      && results.querySelectorAll('.plugin-card[data-id], .avail-row[data-id]').length > 0;
+    if (canFast) {
+      // 快路径：只切换现有卡片显隐并更新分组计数，不重建任何节点，避免筛选闪烁
+      results.querySelectorAll('.plugin-card[data-id], .avail-row[data-id]').forEach((card) => {
+        const show = visibleIds.has(card.dataset.id);
+        if (card.hidden === show) card.hidden = !show;
+      });
+      if (shape === 'grouped') {
+        const counts = new Map();
+        if (tab === 'installed') {
+          for (const p of view.list) { const k = pluginSection(p); counts.set(k, (counts.get(k) || 0) + 1); }
+        } else {
+          for (const r of view.sorted) { const k = catalogSection(r.e); counts.set(k, (counts.get(k) || 0) + 1); }
+        }
+        results.querySelectorAll('.feature-group[data-section]').forEach((groupEl) => {
+          const n = counts.get(groupEl.dataset.section) || 0;
+          if (groupEl.hidden === (n > 0)) groupEl.hidden = n === 0;
+          const countEl = groupEl.querySelector('.group-count');
+          if (countEl) {
+            const text = tab === 'installed' ? String(n) : (n + ' 项');
+            if (countEl.textContent !== text) countEl.textContent = text;
+          }
+        });
+        const rec = results.querySelector('.recommend-card');
+        if (rec) rec.hidden = activeFilter;
+      }
+    } else {
+      if (results.dataset.view !== viewKey || !nonEmpty) {
+        results.innerHTML = resultsHtml;
+        results.dataset.complete = (!activeFilter && view.shown === view.total) ? '1' : '0';
+        results.dataset.view = viewKey;
+      } else {
+        // 视图形状未变但全量节点缺失（如上次是过滤态渲染）：重建一次并标记完整
+        results.innerHTML = resultsHtml;
+        results.dataset.complete = (!activeFilter && view.shown === view.total) ? '1' : '0';
+        results.dataset.view = viewKey;
+      }
+    }
+    updateLibraryFilterDom(curPage, tab, view, sortOptions);
+    if (curPage.className !== pageClass) curPage.className = pageClass;
+    const heading = curPage.querySelector('.library-heading p');
+    if (heading && heading.textContent !== statsText) heading.textContent = statsText;
+    store.lastSig = contentSignature(); store.lastTab = store.tab; store.renderCount += 1;
+    updateTopbarTitle();
+    return true;
   }
   function renderUpdates() {
     const d = store.data;
@@ -4013,9 +4154,9 @@
       else if (action === 'go-migrate') { await enterTab('migrate'); }
       else if (action === 'go-logs') { await enterTab('logs'); }
       else if (action === 'go-settings') { await enterTab('settings'); }
-      else if (action === 'section-filter') { store.sectionFilter = el.dataset.section || 'all'; render(true); }
-      else if (action === 'quick-filter') { store.quickFilter = el.dataset.quick || 'all'; render(true); }
-      else if (action === 'clear-filters') { store.sectionFilter = 'all'; store.quickFilter = 'all'; store.query = ''; const si = $('#search'); if (si) si.value = ''; render(true); }
+      else if (action === 'section-filter') { store.sectionFilter = el.dataset.section || 'all'; if (['installed', 'available'].includes(store.tab)) updateLibraryView(); else render(true); }
+      else if (action === 'quick-filter') { store.quickFilter = el.dataset.quick || 'all'; if (['installed', 'available'].includes(store.tab)) updateLibraryView(); else render(true); }
+      else if (action === 'clear-filters') { store.sectionFilter = 'all'; store.quickFilter = 'all'; store.query = ''; const si = $('#search'); if (si) si.value = ''; if (['installed', 'available'].includes(store.tab)) updateLibraryView(); else render(true); }
       else if (action === 'open-plugin-config') { openPlugin(el.dataset.id, true); }
       else if (action === 'enable-plugin') {
         setBusy(1);
@@ -4476,6 +4617,11 @@
   document.addEventListener('toggle', (e) => {
     const d = e.target && e.target.closest ? e.target.closest('.appearance-more') : null;
     if (d) store.appearanceMoreOpen = d.open;
+    const f = e.target && e.target.matches && e.target.matches('details.filter-options') ? e.target : null;
+    if (f && f.open) {
+      f.classList.add('just-opened');
+      setTimeout(() => { if (f.isConnected) f.classList.remove('just-opened'); }, 280);
+    } else if (f) f.classList.remove('just-opened');
   }, true);
   document.addEventListener('change', async (e) => {
     const stf = e.target.closest && e.target.closest('.sticker-file');
@@ -4489,7 +4635,8 @@
     if (e.target.id === 'plugin-sort') {
       const tab = e.target.dataset.sortTab || store.tab;
       if (store.sorts) store.sorts[tab] = e.target.value;
-      render(true);
+      if (['installed', 'available'].includes(store.tab)) updateLibraryView();
+      else render(true);
       const next = document.getElementById('plugin-sort');
       if (next) { try { next.focus({ preventScroll: true }); } catch {} }
       return;
@@ -4511,6 +4658,21 @@
           toast(actionEl.checked ? '自动更新已开启（维护窗口内兼容更新）' : '自动更新已关闭');
           await refresh(true);
         } catch (err) { toast(err.message, true); }
+      } else if (action === 'toggle-feature') {
+        const feature = actionEl.dataset.feature;
+        const wanted = actionEl.checked;
+        const pkg = pluginForFeature(feature);
+        actionEl.disabled = true;
+        setBusy(1);
+        try {
+          await api('/api/plugins/' + encodeURIComponent(feature) + '/enable', { method: 'POST', body: { enabled: wanted } });
+          toast(wanted ? ('已开启「' + ((pkg && pkg.display_name) || feature) + '」') : ('已关闭「' + ((pkg && pkg.display_name) || feature) + '」，配置与数据已保留'));
+          await refresh(true);
+          if (store.sheet && store.sheet.type === 'plugin') renderSheetPreserve();
+        } catch (err) {
+          actionEl.checked = !wanted;
+          toast('切换失败：' + (err.message || err), true);
+        } finally { actionEl.disabled = false; setBusy(-1); }
       }
       return;
     }
@@ -4518,6 +4680,13 @@
     if (cfg) updateDraft(cfg);
   });
   document.addEventListener('input', (e) => {
+    const cfgSearch = e.target.closest && e.target.closest('[data-cfg-search]');
+    if (cfgSearch) {
+      if (!store.sheet || store.sheet.type !== 'plugin') return;
+      store.cfgQuery = cfgSearch.value || '';
+      proApplyConfigFilter(store.sheet.id);
+      return;
+    }
     const sf = e.target.closest('[data-sf]');
     if (sf) { settingsField(sf.dataset.sf, sf.type === 'checkbox' ? sf.checked : sf.value); return; }
     if (e.target.id === 'scope-search') { applyScopeFilter(); return; }
@@ -4587,7 +4756,8 @@
   $('#search').addEventListener('input', (e) => {
     store.query = e.target.value;
     store.homeLimit = 10;
-    render(true);
+    if (['installed', 'available'].includes(store.tab)) updateLibraryView();
+    else render(true);
   });
   $('#search').addEventListener('keydown', e => {
     if (e.isComposing || store.tab !== 'home') return;
@@ -4756,7 +4926,7 @@
   const PRO = {
     toastTimer: null, toastRemain: 0, toastEndAt: 0, toastPaused: false, toastAction: null,
     tLabels: new Map(), tStatus: new Map(), tInflight: false,
-    picker: null, dirCache: {}, helpOpenIds: {}, cmdFilterCache: {},
+    picker: null, dirCache: {}, helpOpenIds: {}, cmdFilterCache: {}, cfgHay: new WeakMap(),
     suppressPop: false, fromPop: false,
     migWiz: null, recallSaving: false, draftSaving: false,
   };
@@ -5126,7 +5296,10 @@
     if (u === '秒' || /_seconds$/.test(field.key)) sec = n;
     else if (u === '分钟' || /_minutes$/.test(field.key)) sec = n * 60;
     else if (u === '小时' || /_hours$/.test(field.key)) sec = n * 3600;
-    else if (u === '天' || /_days$/.test(field.key)) sec = n * 86400;
+    else if (u === '天' || /_days$/.test(field.key)) {
+      if (n < 60) return '';
+      return '约合 ' + Math.round(n / 30) + ' 个月';
+    }
     if (sec === null || sec < 60) return '';
     const fmt = (s) => {
       const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
@@ -5883,7 +6056,7 @@
       html = '<div class="savebar-info"><b>有 ' + info.count + ' 项修改未保存</b><span>' + esc(sample) + '</span></div>' +
         '<div class="savebar-btns">' +
         '<button type="button" class="tonal-btn outline" data-action="pro-diff" data-feature="' + esc(dirtyFeat) + '">对比</button>' +
-        '<button type="button" class="tonal-btn outline" data-action="pro-discard-all">放弃</button>' +
+        '<button type="button" class="tonal-btn outline" data-action="pro-discard-all">放弃修改</button>' +
         '<button type="button" class="tonal-btn primary" data-action="save-config" data-feature="' + esc(dirtyFeat) + '" data-save-all-dirty="1">保存全部 (' + info.count + ')</button></div>';
     } else {
       const n = (pkg.config_schema || []).length;
@@ -5914,7 +6087,151 @@
     for (const k of Object.keys(store.fieldErrors || {})) if (k.startsWith(prefix)) delete store.fieldErrors[k];
   }
 
-  function proRefreshChrome() {
+  function proDepUsesKey(dep, key) {
+    if (!dep || !key) return false;
+    if (Array.isArray(dep)) return dep.some((d) => proDepUsesKey(d, key));
+    if (typeof dep === 'object') {
+      if (dep.key === key) return true;
+      return Object.values(dep).some((v) => proDepUsesKey(v, key));
+    }
+    return false;
+  }
+  function proFieldDefault(scField) {
+    let def = scField.default;
+    if (def === undefined || def === null) def = scField.kind === 'list' ? [] : scField.kind === 'table' ? {} : (scField.kind === 'bool' ? false : (scField.kind === 'int' || scField.kind === 'float' ? 0 : ''));
+    return def;
+  }
+  function proRefreshFieldChrome(wrap, pkg, schema, dirtyKeys) {
+    if (!wrap || !wrap.isConnected || !wrap.dataset.path) return;
+    const feature = wrap.dataset.feature;
+    const draft = store.drafts[pkg.id] && store.drafts[pkg.id][feature];
+    if (!draft) return;
+    let path;
+    try { path = JSON.parse(wrap.dataset.path); } catch { return; }
+    const topKey = wrap.dataset.fieldKey;
+    const scField = schema.find((s) => s.key === topKey) || { key: topKey, kind: 'string', label: topKey };
+    const cur = proGetPath(draft, path);
+    if (path.length === 1) {
+      const dirty = dirtyKeys.get(feature)?.has(topKey);
+      const labelBox = wrap.querySelector('.p-label-left') || wrap.querySelector('.label');
+      if (labelBox) {
+        const mark = labelBox.querySelector('.p-dirty');
+        if (dirty && !mark) labelBox.insertAdjacentHTML('beforeend', '<span class="p-dirty">已改</span>');
+        else if (!dirty && mark) mark.remove();
+      }
+      const rst = wrap.querySelector('.p-reset');
+      if (rst) {
+        const show = proIsDirtyVal(cur, proFieldDefault(scField));
+        if (rst.style.visibility !== (show ? 'visible' : 'hidden')) rst.style.visibility = show ? 'visible' : 'hidden';
+      }
+      const depRes = proDepsEval(draft, scField.depends, schema);
+      wrap.classList.toggle('p-moot', !depRes.met);
+      const mslot = wrap.querySelector('[data-moot-slot]');
+      if (mslot) {
+        const sig = depRes.met ? '' : depRes.reason;
+        if (mslot.dataset.msig !== sig) {
+          mslot.dataset.msig = sig;
+          mslot.innerHTML = sig ? '<div class="moot-note">当前不生效：' + esc(sig) + '</div>' : '';
+        }
+      }
+      const inputBox = wrap.querySelector('.p-inputs') || wrap.querySelector('.switch');
+      inputBox?.querySelectorAll('input:not([type="hidden"]), select, textarea, button').forEach((inp) => {
+        if (!depRes.met && !inp.disabled) { inp.disabled = true; inp.dataset.disabledByDependency = '1'; }
+        else if (depRes.met && inp.dataset.disabledByDependency) { inp.disabled = false; delete inp.dataset.disabledByDependency; }
+      });
+    } else {
+      // 嵌套子字段：与实际保存配置（合并 schema 默认后）比较，缺省子项不算已改
+      const defAt = proGetPath(scField.default, path.slice(1));
+      const featObj = (pkg.features || []).find((x) => x.id === feature) || {};
+      const origAt = proGetPath(proSchemaMergedConfig(schema, featObj.config || {}), path);
+      const subDirty = proIsDirtyVal(cur, origAt);
+      const rst = wrap.querySelector('.p-reset');
+      if (rst) {
+        const show = subDirty;
+        if (rst.style.visibility !== (show ? 'visible' : 'hidden')) rst.style.visibility = show ? 'visible' : 'hidden';
+        rst.dataset.subReset = '1';
+      }
+      const labelBox = wrap.querySelector('.p-label-left');
+      if (labelBox) {
+        const mark = labelBox.querySelector('.p-dirty');
+        if (subDirty && !mark) labelBox.insertAdjacentHTML('beforeend', '<span class="p-dirty">已改</span>');
+        else if (!subDirty && mark) mark.remove();
+      }
+      void defAt;
+    }
+  }
+  function proUpdateConfigDirtyUi(pkgId) {
+    if (!store.sheet || store.sheet.type !== 'plugin' || store.sheet.id !== pkgId) return;
+    const body = $('#sheet-body'); if (!body) return;
+    const info = proSheetDirtyKeys(pkgId);
+    body.querySelectorAll('[data-cfg-dirty-count]').forEach((el) => { el.textContent = String(info.count); });
+    body.querySelectorAll('.cfg-dirty-btn').forEach((btn) => {
+      btn.disabled = info.count === 0 && !store.cfgDirtyOnly;
+      btn.classList.toggle('on', !!store.cfgDirtyOnly);
+      btn.setAttribute('aria-pressed', String(!!store.cfgDirtyOnly));
+    });
+    body.querySelectorAll('.cfg-group').forEach((group) => {
+      const fields = Array.from(group.querySelectorAll('.p-field[data-path]')).filter((el) => !el.parentElement.closest('.p-field'));
+      const dirty = fields.filter((el) => el.querySelector('.p-dirty')).length;
+      const badge = group.querySelector('[data-cfg-group-dirty]');
+      if (badge) { badge.hidden = dirty === 0; badge.textContent = dirty ? ('已改 ' + dirty) : ''; }
+      const link = group.id ? body.querySelector('[data-cfg-section-link="' + CSS.escape(group.id) + '"]') : null;
+      if (link) { const dot = link.querySelector('.cfg-nav-dot'); if (dot) dot.hidden = dirty === 0; }
+    });
+  }
+  function proApplyConfigFilter(pkgId) {
+    if (!store.sheet || store.sheet.type !== 'plugin' || store.sheet.id !== pkgId) return;
+    const body = $('#sheet-body'); if (!body) return;
+    const forms = Array.from(body.querySelectorAll('[data-feature-form]'));
+    if (!forms.length) return;
+    const terms = proTerms(store.cfgQuery || '');
+    const dirtyOnly = !!store.cfgDirtyOnly;
+    const active = !!terms.length || dirtyOnly;
+    let shownTotal = 0, allTotal = 0;
+    forms.forEach((form) => {
+      const topFields = Array.from(form.querySelectorAll('.p-field[data-path]')).filter((el) => !el.parentElement.closest('.p-field'));
+      allTotal += topFields.length;
+      for (const field of topFields) {
+        let hay = PRO.cfgHay.get(field);
+        if (hay === undefined) {
+          hay = proNfkc((field.querySelector('label, .label')?.textContent || '') + ' ' + (field.textContent || '') + ' ' + (field.dataset.path || '') + ' ' + (field.dataset.fieldKey || ''));
+          PRO.cfgHay.set(field, hay);
+        }
+        const dirty = !!field.querySelector('.p-dirty');
+        const show = (!terms.length || terms.every((t) => hay.includes(t))) && (!dirtyOnly || dirty);
+        if (field.hidden !== !show) field.hidden = !show;
+        if (show) shownTotal += 1;
+      }
+      form.querySelectorAll('.cfg-group').forEach((group) => {
+        const fields = Array.from(group.querySelectorAll('.p-field[data-path]')).filter((el) => !el.parentElement.closest('.p-field'));
+        const vis = fields.filter((el) => !el.hidden).length;
+        group.hidden = vis === 0;
+        const cnt = group.querySelector('[data-cfg-count]');
+        if (cnt) cnt.textContent = active ? (vis + ' / ' + fields.length + ' 项') : (fields.length + ' 项');
+        const link = group.id ? body.querySelector('[data-cfg-section-link="' + CSS.escape(group.id) + '"]') : null;
+        if (link) link.hidden = vis === 0;
+      });
+      const adv = form.querySelector('details.cfg-advanced');
+      if (adv) {
+        if (active) {
+          const hasVisible = Array.from(adv.querySelectorAll('.cfg-group')).some((g) => !g.hidden);
+          if (hasVisible && !adv.open) { adv.open = true; adv.dataset.autoOpened = '1'; }
+        } else if (adv.dataset.autoOpened) { adv.open = false; delete adv.dataset.autoOpened; }
+      }
+      const extra = form.querySelector('details.cfg-extra');
+      if (extra) extra.hidden = active;
+      const empty = form.querySelector('[data-cfg-empty]');
+      if (empty) empty.hidden = shownTotal !== 0;
+      const count = form.querySelector('[data-cfg-result-count]');
+      if (count) count.textContent = active ? ('匹配 ' + shownTotal + ' / ' + allTotal + ' 项') : ('共 ' + allTotal + ' 项');
+      const clear = form.querySelector('.cfg-search-clear');
+      if (clear) clear.hidden = !(store.cfgQuery || '').trim();
+      form.querySelectorAll('.cfg-dirty-btn').forEach((btn) => { btn.classList.toggle('on', dirtyOnly); btn.setAttribute('aria-pressed', String(dirtyOnly)); });
+      const search = form.querySelector('[data-cfg-search]');
+      if (search && search.value !== (store.cfgQuery || '')) search.value = store.cfgQuery || '';
+    });
+  }
+  function proRefreshChrome(changedEl) {
     if (!store.sheet || store.sheet.type !== 'plugin' || !store.data) return;
     const pkg = store.data.plugins.find((p) => p.id === store.sheet.id);
     if (!pkg) return;
@@ -5932,68 +6249,40 @@
         if (badge.textContent !== txt) badge.textContent = txt;
       }
     }
-    document.querySelectorAll('#sheet-body .p-field[data-path]').forEach((wrap) => {
-      const feature = wrap.dataset.feature;
-      const draft = store.drafts[pkg.id] && store.drafts[pkg.id][feature];
-      if (!draft) return;
-      let path;
-      try { path = JSON.parse(wrap.dataset.path); } catch { return; }
-      const topKey = wrap.dataset.fieldKey;
-      const scField = schema.find((s) => s.key === topKey) || { key: topKey, kind: 'string', label: topKey };
-      const cur = proGetPath(draft, path);
-      if (path.length === 1) {
-        const dirty = dirtyKeys.get(feature)?.has(topKey);
-        const labelBox = wrap.querySelector('.p-label-left') || wrap.querySelector('.label');
-        if (labelBox) {
-          const mark = labelBox.querySelector('.p-dirty');
-          if (dirty && !mark) labelBox.insertAdjacentHTML('beforeend', '<span class="p-dirty">已改</span>');
-          else if (!dirty && mark) mark.remove();
-        }
-        const rst = wrap.querySelector('.p-reset');
-        if (rst) {
-          let def = scField.default;
-          if (def === undefined || def === null) def = scField.kind === 'list' ? [] : scField.kind === 'table' ? {} : (scField.kind === 'bool' ? false : (scField.kind === 'int' || scField.kind === 'float' ? 0 : ''));
-          const show = proIsDirtyVal(cur, def);
-          const vis = show ? '' : 'hidden';
-          if (rst.style.visibility !== (show ? 'visible' : 'hidden')) rst.style.visibility = show ? 'visible' : 'hidden';
-        }
-        const depRes = proDepsEval(draft, scField.depends, schema);
-        wrap.classList.toggle('p-moot', !depRes.met);
-        const mslot = wrap.querySelector('[data-moot-slot]');
-        if (mslot) {
-          const sig = depRes.met ? '' : depRes.reason;
-          if (mslot.dataset.msig !== sig) {
-            mslot.dataset.msig = sig;
-            mslot.innerHTML = sig ? '<div class="moot-note">当前不生效：' + esc(sig) + '</div>' : '';
-          }
-        }
-        const inputBox = wrap.querySelector('.p-inputs') || wrap.querySelector('.switch');
-        inputBox?.querySelectorAll('input:not([type="hidden"]), select, textarea, button').forEach((inp) => {
-          if (!depRes.met && !inp.disabled) { inp.disabled = true; inp.dataset.disabledByDependency = '1'; }
-          else if (depRes.met && inp.dataset.disabledByDependency) { inp.disabled = false; delete inp.dataset.disabledByDependency; }
-        });
-      } else {
-        // 嵌套子字段：与实际保存配置（合并 schema 默认后）比较，缺省子项不算已改
-        const parentDef = scField.default;
-        const defAt = proGetPath(parentDef, path.slice(1));
-        const featObj = (pkg.features || []).find((x) => x.id === feature) || {};
-        const origAt = proGetPath(proSchemaMergedConfig(schema, featObj.config || {}), path);
-        const subDirty = proIsDirtyVal(cur, origAt);
-        const rst = wrap.querySelector('.p-reset');
-        if (rst) {
-          const show = subDirty;
-          if (rst.style.visibility !== (show ? 'visible' : 'hidden')) rst.style.visibility = show ? 'visible' : 'hidden';
-          rst.dataset.subReset = '1';
-        }
-        const labelBox = wrap.querySelector('.p-label-left');
-        if (labelBox) {
-          const mark = labelBox.querySelector('.p-dirty');
-          if (subDirty && !mark) labelBox.insertAdjacentHTML('beforeend', '<span class="p-dirty">已改</span>');
-          else if (!subDirty && mark) mark.remove();
-        }
+    let targetWraps = null;
+    if (changedEl && changedEl.closest) {
+      const feature = changedEl.dataset.feature || (changedEl.closest('[data-feature]')?.dataset.feature) || '';
+      let key = changedEl.dataset.key || '';
+      if (!key) {
+        try {
+          const raw = changedEl.dataset.pp || changedEl.dataset.pObjpath || '';
+          if (raw) { const p = JSON.parse(raw); if (Array.isArray(p)) key = String(p[0] || ''); }
+        } catch {}
       }
+      const depends = schema.some((f) => proDepUsesKey(f.depends, key));
+      const fieldWrap = changedEl.closest('.p-field');
+      if (fieldWrap && key && key !== 'enabled' && !depends && (pkg.features || []).length === 1) {
+        let topWrap = fieldWrap;
+        for (;;) {
+          const parentField = topWrap.parentElement && topWrap.parentElement.closest('.p-field');
+          if (!parentField) break;
+          topWrap = parentField;
+        }
+        targetWraps = [fieldWrap];
+        if (topWrap !== fieldWrap) targetWraps.push(topWrap);
+      }
+    }
+    const wraps = targetWraps || Array.from(document.querySelectorAll('#sheet-body .p-field[data-path]'));
+    wraps.forEach((wrap) => proRefreshFieldChrome(wrap, pkg, schema, dirtyKeys));
+    document.querySelectorAll('#sheet-body [data-master-note]').forEach((note) => {
+      const feat = note.dataset.masterNote;
+      const draft = store.drafts[pkg.id] && store.drafts[pkg.id][feat];
+      const hasMaster = (pkg.config_schema || []).some((s) => s.key === 'enabled' && s.kind === 'bool');
+      note.hidden = !(hasMaster && draft && draft.enabled === false);
     });
+    proUpdateConfigDirtyUi(pkg.id);
     proRenderSaveBar();
+    if ((store.cfgQuery || store.cfgDirtyOnly) && (!targetWraps || store.cfgDirtyOnly)) proApplyConfigFilter(pkg.id);
   }
 
   function proUpdateHumanAndPreview(el, value) {
@@ -6063,7 +6352,7 @@
     delete store.fieldErrors[errKey];
     proShowInlineFieldError(el, '');
     proUpdateHumanAndPreview(el, value);
-    proRefreshChrome();
+    proRefreshChrome(el);
   }
   function proShowInlineFieldError(el, msg) {
     const wrap = el.closest('.p-field') || el.parentElement;
@@ -6098,16 +6387,16 @@
       if (!Number.isFinite(n)) { el.classList.add('error'); proShowInlineFieldError(el, '请输入数字'); return; }
       val = n;
     } else if (pk === 'tri') {
-      if (el.value === '') { proDelPath(draft, path); el.classList.remove('error'); proRefreshChrome(); return; }
+      if (el.value === '') { proDelPath(draft, path); el.classList.remove('error'); proRefreshChrome(el); return; }
       val = el.value === 'true';
     } else if (pk === 'opt-string') {
       val = el.value;
-      if (val.trim() === '') { proDelPath(draft, path); proRefreshChrome(); return; }
+      if (val.trim() === '') { proDelPath(draft, path); proRefreshChrome(el); return; }
     } else if (pk === 'time') {
       val = proNormTimeInput(el.value, el.dataset.timeSec === '1');
       if (val === null) return;
       proSetPath(draft, path, val);
-      proRefreshChrome();
+      proRefreshChrome(el);
       return;
     } else if (pk === 'secret') {
       val = el.value;
@@ -6121,7 +6410,7 @@
       proShowInlineFieldError(el, '');
     }
     proUpdateHumanAndPreview(el, val);
-    proRefreshChrome();
+    proRefreshChrome(el);
   }
 
   function proDiffSummaryHtml(pkg, featureId) {
@@ -6329,25 +6618,26 @@
   }
   function proFieldIsWide(pkgId, feature, f, draft) {
     const wt = proWidgetType(f, draft ? draft[f.key] : undefined, feature);
-    if (['list', 'table', 'text', 'targets', 'groups', 'users', 'chips', 'choice-chips', 'time-list', 'rules', 'obj-list', 'kv-override', 'sub-object', 'urls'].includes(wt)) {
-      // wt 返回值即为语义类型字符串
-    }
-    return ['chips', 'choice-chips', 'groups', 'users', 'targets', 'live-targets', 'time-list', 'rules', 'obj-list', 'kv-override', 'sub-object', 'urls', 'text'].includes(wt) || f.kind === 'list' || f.kind === 'table' || f.kind === 'text';
+    return ['chips', 'choice-chips', 'groups', 'users', 'targets', 'live-targets', 'time-list', 'rules', 'obj-list', 'kv-override', 'sub-object', 'urls', 'templates', 'text', 'secret'].includes(wt) || f.kind === 'list' || f.kind === 'table' || f.kind === 'text';
   }
   function proRenderFeatureFields(pkgId, feature, fields, draft, orig) {
-    // 宽字段独占整行，窄字段在宽屏下两列排布，高密度又透气
-    let out = '', narrowBuf = [];
-    const flushNarrow = () => {
-      if (narrowBuf.length) { out += '<div class="p-fields-grid">' + narrowBuf.join('') + '</div>'; narrowBuf = []; }
-    };
-    for (const f of fields) {
+    // 统一网格：宽字段独占整行，窄字段在宽屏双列对齐，窄屏单列自然阅读
+    const rows = fields.map((f) => {
       const isWide = proFieldIsWide(pkgId, feature, f, draft);
-      const html = proRenderField(pkgId, feature, f, draft ? draft[f.key] : undefined, orig ? orig[f.key] : undefined, [f.key]);
-      if (isWide) { flushNarrow(); out += html; }
-      else narrowBuf.push(html);
-    }
-    flushNarrow();
-    return out;
+      return proRenderField(pkgId, feature, f, draft ? draft[f.key] : undefined, orig ? orig[f.key] : undefined, [f.key], isWide ? 'is-wide' : '');
+    }).join('');
+    return '<div class="cfg-fields">' + rows + '</div>';
+  }
+  function proCfgGroupHtml(pkgId, feature, g, sectionId, draft, orig, advanced) {
+    const hasMaster = g.items.some((x) => x.key === 'enabled' && x.kind === 'bool');
+    const masterNote = (!advanced && hasMaster && g.items.some((x) => x.key !== 'enabled'))
+      ? '<div class="p-master-off-note" data-master-note="' + esc(feature) + '" hidden>总开关当前关闭：以下设置会保留但暂不生效，开启总开关后自动按这里的配置运行。</div>'
+      : '';
+    return '<section class="cfg-group' + (advanced ? ' is-adv' : '') + '" id="' + esc(sectionId) + '" data-cfg-section="' + esc(sectionId) + '">' +
+      '<header class="cfg-group-head"><div class="cfg-group-title"><h3>' + esc(g.sec) + '</h3>' +
+      '<span class="cfg-group-count" data-cfg-count>' + g.items.length + ' 项</span>' +
+      '<span class="cfg-group-dirty" data-cfg-group-dirty hidden></span></div></header>' +
+      masterNote + proRenderFeatureFields(pkgId, feature, g.items, draft, orig) + '</section>';
   }
   function renderPluginSheet(pkg) {
     const drafts = store.drafts[pkg.id] || {};
@@ -6359,11 +6649,11 @@
     if (pkg.id === 'ambient') primary = '<button type="button" class="tonal-btn primary" data-action="go-ambient">打开角色与记录</button>';
     else if (pkg.id === 'oai') primary = '<button type="button" class="tonal-btn primary" data-action="go-oai">打开 AI 供应商</button>';
     else if (panels.length === 1) primary = '<button type="button" class="tonal-btn primary" data-action="open-panel" data-id="' + esc(pkg.id) + '" data-panel="' + esc(panels[0].id) + '">打开' + esc(panels[0].title || '面板') + '</button>';
-    else if (hasSchema) primary = '<button type="button" class="tonal-btn primary" data-action="sheet-jump" data-target="sec-config">开始设置</button>';
+    else if (hasSchema) primary = '<button type="button" class="tonal-btn primary" data-action="sheet-jump" data-target="sec-config">跳到配置</button>';
     else if (panels.length > 1) primary = '<button type="button" class="tonal-btn primary" data-action="sheet-jump" data-target="sec-panels">查看面板</button>';
     else primary = '<button type="button" class="tonal-btn primary" data-action="sheet-jump" data-target="sec-commands">查看指令</button>';
-    let html = '<div class="plugin-hero"><div class="plugin-hero-head"><div class="card-title">' + esc(pkg.display_name) + '<span class="chip section-chip">' + esc(sectionLabel(pluginSection(pkg))) + '</span><span class="chip outline">v' + esc(pkg.version) + '</span>' + (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') + (update ? '<span class="chip warn">可更新到 v' + esc(update.version) + '</span>' : '') + '</div><p class="card-sub">' + esc(pkg.tagline || pkg.summary || '') + '</p></div>';
-    html += '<div class="detail-actions plugin-actions">' + primary + (update ? '<button type="button" class="tonal-btn" data-action="update-one" data-id="' + esc(pkg.id) + '">更新到 v' + esc(update.version) + '</button>' : '') + '</div>';
+    let html = '<div class="plugin-hero"><div class="plugin-hero-top"><div class="plugin-hero-head"><div class="card-title">' + esc(pkg.display_name) + '<span class="chip section-chip">' + esc(sectionLabel(pluginSection(pkg))) + '</span><span class="chip outline">v' + esc(pkg.version) + '</span>' + (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') + (update ? '<span class="chip warn">可更新到 v' + esc(update.version) + '</span>' : '') + '</div><p class="card-sub">' + esc(pkg.tagline || pkg.summary || '') + '</p></div>';
+    html += '<div class="detail-actions plugin-actions">' + primary + (update ? '<button type="button" class="tonal-btn" data-action="update-one" data-id="' + esc(pkg.id) + '">更新到 v' + esc(update.version) + '</button>' : '') + '</div></div>';
     html += '<div class="feature-toggle-list">';
     for (const f of pkg.features || []) {
       html += '<label class="feature-toggle"><span class="feature-toggle-text"><b>' + esc(pkg.features.length > 1 ? (f.id + ' · ' + (f.enabled ? '已启用' : '已停用')) : '启用这个功能') + '</b><small>' + (f.running ? '正在运行' : '需要时自动启动，空闲会休眠') + ' · 关闭后保留配置和数据</small></span><span class="switch"><input type="checkbox" data-action="toggle-feature" data-feature="' + esc(f.id) + '" ' + (f.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(f.id) + '"><span class="track"></span><span class="thumb"></span></span></label>';
@@ -6394,41 +6684,57 @@
       const known = new Set(schema.map((field) => field.key));
       const legacyHidden = new Set(pkg.id === 'welcome' ? ['welcome_text','farewell_text','verify_enabled','verify_question','verify_answer','verify_timeout_seconds','verify_timeout_action','verify_max_attempts','verify_record_days','verify_record_limit','verify_review_hours','verify_timeout_mute_minutes','approve_enabled','approve_keywords','approve_reject','approve_reject_message'] : []);
       const extraKeys = Object.keys(draft).filter((k) => !known.has(k) && !legacyHidden.has(k));
-      if (pkg.features.length === 1) {
-        html += '<section class="cfg-sec"><div class="p-sec-head" style="margin-bottom:2px"><div class="sub" data-feature-dirty-badge="' + esc(f.id) + '">' + (f.running ? '运行中' : '休眠待命') + ' · 配置自动热生效</div>' +
-          '<span class="chip ' + (f.enabled ? 'on' : 'outline') + '">' + (f.enabled ? '已启用' : '已停用') + '</span></div>';
-      } else {
-        html += '<section class="cfg-sec"><div class="p-sec-head"><div><h3>' + esc(pkg.display_name) + ' · ' + esc(f.id) + '</h3>' +
-          '<div class="sub" data-feature-dirty-badge="' + esc(f.id) + '">' + (f.running ? '运行中' : '休眠待命') + '</div></div>' +
-          '<span class="chip ' + (f.enabled ? 'on' : 'outline') + '">' + (f.enabled ? '已启用' : '已停用') + '</span></div>';
-      }
+      const groups = proGroupFieldsBySection(normal);
+      const advGroups = proGroupFieldsBySection(advanced);
+      const sectionId = (kind, i) => 'cfg-' + f.id + '-' + kind + i;
+      const sectionCount = groups.length + (advGroups.length ? 1 : 0);
+      html += '<section class="cfg-sec cfg-feature' + (pkg.features.length === 1 ? ' is-single-feature' : '') + '" data-cfg-feature-sec="' + esc(f.id) + '">';
+      html += '<div class="cfg-feature-head"><div class="cfg-feature-title">' +
+        (pkg.features.length > 1 ? '<h3>' + esc(pkg.display_name) + ' · ' + esc(f.id) + '</h3>' : '') +
+        '<span class="sub" data-feature-dirty-badge="' + esc(f.id) + '">' + (f.running ? '运行中' : '休眠待命') + ' · 保存自动热生效</span></div>' +
+        '<div class="cfg-feature-meta"><span class="chip">' + schema.length + ' 项设置</span><span class="chip outline">' + sectionCount + ' 个分区</span>' +
+        '<span class="chip ' + (f.enabled ? 'on' : 'outline') + '">' + (f.enabled ? '已启用' : '已停用') + '</span></div></div>';
       if ((f.config_errors || []).length) html += '<div class="notice err">' + esc(f.config_errors.join('；')) + '</div>';
       if (pkg.id === 'welcome') html += renderWelcomeGallery(pkg.id, f.id, draft);
       if (schema.length || extraKeys.length) {
-        html += '<div id="plugin-config-' + esc(f.id) + '" data-feature-form="' + esc(f.id) + '">';
-        const groups = proGroupFieldsBySection(normal);
-        for (let gi = 0; gi < groups.length; gi++) {
-          const g = groups[gi];
-          const hasMaster = g.items.some((x) => x.key === 'enabled' && x.kind === 'bool');
-          html += '<div class="p-sec-head" style="margin-top:' + (gi === 0 ? '4px' : '10px') + ';margin-bottom:2px"><div><h3 style="font-size:.8438rem;color:var(--md-primary)">' + esc(g.sec) + '</h3></div><span class="hint-inline">' + g.items.length + ' 项</span></div>';
-          if (hasMaster && normal.some((x) => x.key !== 'enabled')) {
-            html += '<div class="p-master-off-note" data-master-note="' + esc(f.id) + '" hidden>总开关当前关闭：以下设置会保留但暂不生效，开启总开关后自动按这里的配置运行。</div>';
-          }
-          html += proRenderFeatureFields(pkg.id, f.id, g.items, draft, orig);
+        html += '<div id="plugin-config-' + esc(f.id) + '" data-feature-form="' + esc(f.id) + '" class="plugin-editor">';
+        html += '<div class="cfg-toolbar" data-cfg-toolbar="' + esc(f.id) + '">' +
+          '<label class="cfg-search">' + workspace.svg('search') +
+          '<input class="input" type="search" data-cfg-search="' + esc(f.id) + '" placeholder="搜索设置名称、说明或键名" aria-label="搜索当前配置" value="' + esc(store.cfgQuery || '') + '" autocomplete="off">' +
+          '<button type="button" class="cfg-search-clear" data-action="cfg-clear-search" aria-label="清空搜索"' + (store.cfgQuery ? '' : ' hidden') + '>×</button></label>' +
+          '<button type="button" class="cfg-sections-btn" data-action="cfg-toggle-sections" aria-expanded="false" aria-label="展开或收起配置分区">' + workspace.svg('grid') + '<span>分区</span></button>' +
+          '<div class="cfg-toolbar-actions">' +
+          '<button type="button" class="cfg-dirty-btn' + (store.cfgDirtyOnly ? ' on' : '') + '" data-action="cfg-dirty-only" aria-pressed="' + (!!store.cfgDirtyOnly) + '">只看已修改 <span data-cfg-dirty-count>0</span></button>' +
+          '<span class="cfg-result-count" data-cfg-result-count>共 ' + schema.length + ' 项</span></div></div>';
+        html += '<div class="cfg-workbench">';
+        html += '<aside class="cfg-rail" aria-label="配置分区"><div class="cfg-rail-title">设置分区</div><nav class="cfg-section-nav" data-cfg-nav="' + esc(f.id) + '">';
+        groups.forEach((g, i) => {
+          const id = sectionId('n', i);
+          html += '<button type="button" class="cfg-section-link" data-action="cfg-jump" data-target="' + esc(id) + '" data-cfg-section-link="' + esc(id) + '"><span class="cfg-section-name">' + esc(g.sec) + '</span><span class="cfg-section-tools"><i class="cfg-nav-dot" hidden></i><span class="cfg-nav-n">' + g.items.length + '</span></span></button>';
+        });
+        if (advGroups.length) {
+          const firstAdv = sectionId('adv', 0);
+          html += '<button type="button" class="cfg-section-link is-advanced" data-action="cfg-jump" data-target="' + esc(firstAdv) + '" data-cfg-section-link="' + esc(firstAdv) + '"><span class="cfg-section-name">高级设置</span><span class="cfg-section-tools"><i class="cfg-nav-dot" hidden></i><span class="cfg-nav-n">' + advanced.length + '</span></span></button>';
         }
-        if (advanced.length) {
-          const advGroups = proGroupFieldsBySection(advanced);
-          html += '<details class="adv-fields"><summary>高级设置 · ' + advanced.length + ' 项（一般用默认值即可）</summary><div data-feature-form-advanced="' + esc(f.id) + '">' +
-            advGroups.map((g) => '<div class="sheet-section-title"><span>' + esc(g.sec) + '</span><span>' + g.items.length + ' 项</span></div>' + proRenderFeatureFields(pkg.id, f.id, g.items, draft, orig)).join('') + '</div></details>';
+        html += '</nav><div class="cfg-rail-tip">点分区快速定位；配合「只看已修改」核对改动。</div></aside>';
+        html += '<div class="cfg-main"><div class="cfg-groups" data-cfg-groups="' + esc(f.id) + '">';
+        groups.forEach((g, i) => { html += proCfgGroupHtml(pkg.id, f.id, g, sectionId('n', i), draft, orig, false); });
+        html += '</div>';
+        if (advGroups.length) {
+          const firstAdv = sectionId('adv', 0);
+          html += '<details class="adv-fields cfg-advanced" id="' + esc(firstAdv) + '"><summary><span class="cfg-adv-title">高级设置</span><span class="cfg-adv-meta">' + advanced.length + ' 项 · 一般保持默认</span></summary><div class="cfg-adv-body" data-feature-form-advanced="' + esc(f.id) + '">' +
+            advGroups.map((g, i) => proCfgGroupHtml(pkg.id, f.id, g, sectionId('adv', i), draft, orig, true)).join('') + '</div></details>';
         }
         if (extraKeys.length) {
-          html += '<details class="extra-fields"><summary>其他保留的配置键 · ' + extraKeys.length + ' 项</summary><p class="hint-inline">这些键不在当前表单模型内，会原样保留。按 JSON 值编辑（例如 true、false、数字或文字加引号），保存时一起写回。</p>' +
+          html += '<details class="extra-fields cfg-extra" id="' + esc(sectionId('extra', 0)) + '"><summary>其他保留的配置键 · ' + extraKeys.length + ' 项</summary><p class="hint-inline">这些键不在当前表单模型内，会原样保留。按 JSON 值编辑（例如 true、false、数字或文字加引号），保存时一起写回。</p>' +
             extraKeys.map((key) => '<div class="form-row"><label for="extra-' + esc(f.id) + '-' + esc(key) + '">' + esc(key) + '</label><textarea class="input mono' + (fieldError(pkg.id, f.id, key) ? ' error' : '') + '" id="extra-' + esc(f.id) + '-' + esc(key) + '" rows="2" data-extra data-feature="' + esc(f.id) + '" data-extra-key="' + esc(key) + '">' + esc(pretty(draft[key])) + '</textarea></div>').join('') + '</details>';
         }
-        html += '</div><div class="form-actions">' +
+        html += '<div class="cfg-empty" data-cfg-empty hidden><b>没有找到匹配的配置项</b><span>换个关键词，或清空搜索 / 关闭「只看已修改」。</span><button type="button" class="tonal-btn outline" data-action="cfg-clear-search">清空筛选</button></div>';
+        html += '<div class="form-actions cfg-footer-actions">' +
           '<button type="button" class="tonal-btn primary" data-action="save-config" data-feature="' + esc(f.id) + '">保存配置</button>' +
-          '<button type="button" class="tonal-btn outline" data-action="reload-config" data-feature="' + esc(f.id) + '">撤销修改</button>' +
+          '<button type="button" class="tonal-btn outline" data-action="reload-config" data-feature="' + esc(f.id) + '">放弃修改</button>' +
           '<button type="button" class="tonal-btn outline" data-action="reset-config" data-feature="' + esc(f.id) + '">恢复默认</button></div>';
+        html += '</div></div></div>';
       } else {
         html += '<div class="p-empty-inline">这个插件没有可修改的参数。</div>';
       }
@@ -6469,6 +6775,13 @@
     const pkg = store.data && store.data.plugins.find((p) => p.id === id);
     if (!pkg) return;
     touchRecentPlugin(id);
+    const prevSheet = store.sheet;
+    if (!prevSheet || prevSheet.type !== 'plugin' || prevSheet.id !== id) {
+      store.cfgQuery = '';
+      store.cfgDirtyOnly = false;
+      store._cfgPlugin = id;
+      if (PRO.cfgHay) PRO.cfgHay = new WeakMap();
+    }
     if (!store.drafts[id]) store.drafts[id] = {};
     if (!store.draftBase) store.draftBase = {};
     if (!store.draftBase[id]) store.draftBase[id] = {};
@@ -6759,10 +7072,49 @@
     return /试发|推送|立即发送/.test(act.label || '') && !/不发送|预览/.test(act.label || '');
   }
 
+  function proPanelFeature(pkg) {
+    const features = (pkg && pkg.features) || [];
+    return features.find((f) => f.id === pkg.id) || features[0] || null;
+  }
+  function proPanelGate(pkg, decl, panelId) {
+    const feature = proPanelFeature(pkg);
+    const label = (decl && decl.title) || '工作台';
+    confirmDialog({
+      title: '「' + (pkg.display_name || pkg.id) + '」尚未开启',
+      body: '「' + label + '」依赖插件运行。开启「' + (pkg.display_name || pkg.id) + '」后才能进入，已保存的配置与数据会保留。',
+      confirmLabel: '启用并进入', cancelLabel: '暂不', extraLabel: '去设置', danger: false,
+    }).then(async (choice) => {
+      if (!choice) return;
+      if (choice === 'extra') { openPlugin(pkg.id, true); return; }
+      setBusy(1);
+      try {
+        await api('/api/plugins/' + encodeURIComponent(feature ? feature.id : pkg.id) + '/enable', { method: 'POST', body: { enabled: true } });
+        if (feature) feature.enabled = true;
+        await refresh(true).catch(() => {});
+        const freshPkg = store.data && store.data.plugins.find((p) => p.id === pkg.id);
+        const freshFeat = proPanelFeature(freshPkg);
+        if (freshFeat) freshFeat.enabled = true;
+        toast('已开启「' + (pkg.display_name || pkg.id) + '」');
+        openPanel(pkg.id, panelId, { afterEnable: true, skipGate: true });
+      } catch (err) { toast('启用失败：' + (err.message || err), true); }
+      finally { setBusy(-1); }
+    });
+  }
   function openPanel(pkgId, panelId, opts = {}) {
     const pkg = store.data && store.data.plugins.find((x) => x.id === pkgId);
-    if (!pkg) return;
+    if (!pkg) return false;
     const decl = (pkg.panels || []).find((x) => x.id === panelId) || null;
+    const feature = proPanelFeature(pkg);
+    if (feature && !feature.enabled && !opts.skipGate) {
+      if (opts.fromPop) {
+        toast('「' + (pkg.display_name || pkg.id) + '」尚未开启，已打开插件设置页', true);
+        openPlugin(pkgId, true, { fromPop: true });
+        proSyncUrl({ plugin: pkgId }, false);
+        return false;
+      }
+      if (!opts.afterEnable) proPanelGate(pkg, decl, panelId);
+      return false;
+    }
     if (decl) touchRecentPlugin(pkgId, { panel: panelId });
     const sheet = { type: 'panel', pkgId, panelId, decl, data: null, loading: true, error: '', resource: (decl && decl.resource) || null, pendingAction: null, confirmText: '', actionResult: null, actionParams: {} };
     store.sheet = sheet;
@@ -6771,6 +7123,7 @@
     renderSheet(); showSheet();
     if (!opts.fromPop) proSyncUrl({ plugin: pkgId, panel: panelId }, true);
     loadPanelData(sheet);
+    return true;
   }
   async function loadPanelData(sheet) {
     const seq = ++store.panelSeq;
@@ -7997,13 +8350,50 @@
       'go-ambient', 'go-oai', 'pro-enum-pick', 'pro-toggle-choice', 'pro-list-add', 'pro-list-del', 'pro-tpl-add', 'pro-tpl-del', 'pro-target-add',
       'pro-add-self-target', 'pro-time-add', 'pro-validate-targets', 'pro-field-reset', 'pro-eye', 'pro-insert-var',
       'pro-rule-add', 'pro-obj-add', 'pro-obj-del', 'pro-lr-target-add', 'pro-lr-st-add', 'pro-lr-st-del', 'pro-lr-pick-group',
-      'pro-kv-add', 'pro-kv-del', 'pro-subkey-add', 'open-picker', 'picker-tab', 'picker-plat', 'picker-clear-search', 'picker-manual-plat', 'picker-manual-kind', 'picker-manual-add', 'picker-unselect',
+      'pro-kv-add', 'pro-kv-del', 'pro-subkey-add', 'open-picker', 'picker-tab', 'picker-plat', 'picker-clear-search', 'picker-manual-plat', 'picker-manual-kind', 'picker-manual-add', 'picker-unselect', 'pro-discard-all', 'cfg-clear-search', 'cfg-dirty-only', 'cfg-jump', 'cfg-toggle-sections', 'gate-enable-panel',
       'mig-scan', 'mig-choose', 'mig-plan', 'mig-apply', 'mig-rollback',
       'recall-remove-target', 'recall-add-self-target', 'recall-add-manual-target', 'pro-validate-recall-dests',
     ]);
     if (!BASE_OVERRIDE_ACTIONS.has(action) && !PRO_ACTIONS.has(action)) return;
     e.preventDefault(); e.stopPropagation();
     try {
+      if (action === 'cfg-clear-search') {
+        const s = store.sheet; if (!s || s.type !== 'plugin') return;
+        store.cfgQuery = ''; store.cfgDirtyOnly = false;
+        const input = $('#sheet-body [data-cfg-search]'); if (input) input.value = '';
+        proApplyConfigFilter(s.id);
+        if (input) { try { input.focus({ preventScroll: true }); } catch {} }
+        return;
+      }
+      if (action === 'cfg-dirty-only') {
+        const s = store.sheet; if (!s || s.type !== 'plugin') return;
+        store.cfgDirtyOnly = !store.cfgDirtyOnly;
+        proApplyConfigFilter(s.id);
+        return;
+      }
+      if (action === 'cfg-toggle-sections') {
+        const body = $('#sheet-body'); if (!body) return;
+        const rail = body.querySelector('.cfg-rail'); if (!rail) return;
+        const open = !rail.classList.contains('open');
+        rail.classList.toggle('open', open);
+        el.setAttribute('aria-expanded', String(open));
+        return;
+      }
+      if (action === 'cfg-jump') {
+        const s = store.sheet; if (!s || s.type !== 'plugin') return;
+        const target = document.getElementById(el.dataset.target || '');
+        const body = $('#sheet-body'); if (!target || !body) return;
+        const rail = body.querySelector('.cfg-rail');
+        if (rail && rail.classList.contains('open')) {
+          rail.classList.remove('open');
+          const btn = body.querySelector('.cfg-sections-btn'); if (btn) btn.setAttribute('aria-expanded', 'false');
+        }
+        if (target.tagName === 'DETAILS' && !target.open) target.open = true;
+        const top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 64;
+        body.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        body.querySelectorAll('.cfg-section-link').forEach((b) => { const on = b === el; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+        return;
+      }
       if (action === 'pro-copy') { proCopyText(el.dataset.copy || '', el); return; }
       if (action === 'save-config') {
         if (!store.sheet || store.sheet.type !== 'plugin') return;
@@ -8018,14 +8408,35 @@
         await proSaveFeatures(pkg, fids, { force: true });
         return;
       }
-      if (action === 'reload-config') {
+      if (action === 'reload-config' || action === 'pro-discard-all') {
         const s = store.sheet, pkg = s && store.data.plugins.find((p) => p.id === s.id);
         if (!pkg) return;
+        const info = proSheetDirtyKeys(pkg.id);
+        if (!info.count) { toast('没有需要放弃的修改'); return; }
+        const before = {
+          drafts: proClone(store.drafts[pkg.id] || {}),
+          base: proClone((store.draftBase && store.draftBase[pkg.id]) || {}),
+          errors: Object.fromEntries(Object.entries(store.fieldErrors || {}).filter(([k]) => k.startsWith(pkg.id + ':'))),
+        };
         const feature = el.dataset.feature;
-        if (el.dataset.saveAllDirty === '1') proDiscardDraftsForPlugin(pkg.id);
+        if (action === 'pro-discard-all' || el.dataset.saveAllDirty === '1') proDiscardDraftsForPlugin(pkg.id);
         else proDiscardDraftForFeature(pkg, feature);
+        for (const k of Object.keys(store.fieldErrors || {})) if (k.startsWith(pkg.id + ':')) delete store.fieldErrors[k];
         renderSheetPreserve();
-        toast('已撤销未保存修改');
+        toast('已放弃 ' + info.count + ' 项未保存的修改', false, {
+          actionLabel: '撤销', duration: 8000,
+          onAction: async () => {
+            if (!store.data) return;
+            if (!store.drafts[pkg.id]) store.drafts[pkg.id] = {};
+            store.drafts[pkg.id] = proClone(before.drafts);
+            if (!store.draftBase) store.draftBase = {};
+            store.draftBase[pkg.id] = proClone(before.base);
+            store.fieldErrors = Object.assign(store.fieldErrors || {}, before.errors);
+            if (!store.sheet || store.sheet.type !== 'plugin' || store.sheet.id !== pkg.id) openPlugin(pkg.id);
+            else renderSheetPreserve();
+            toast('已恢复刚才放弃的修改');
+          },
+        });
         return;
       }
       if (action === 'reset-config') {
@@ -9662,7 +10073,7 @@
   /* ==================== 6.0 PWA 外壳缓存：静态资源瞬时复用，API 永远走网络 ==================== */
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => {
-      const reg = () => navigator.serviceWorker.register('sw.js?v=6.0.0', { scope: './' }).catch(() => {});
+      const reg = () => navigator.serviceWorker.register('sw.js?v=6.1.0', { scope: './' }).catch(() => {});
       if (typeof requestIdleCallback === 'function') requestIdleCallback(reg, { timeout: 1800 }); else setTimeout(reg, 800);
     }, { once: true });
   }

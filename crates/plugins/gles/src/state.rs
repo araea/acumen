@@ -17,15 +17,12 @@ pub struct Delivery {
     pub handoff: i64,
     pub sent_at: Option<i64>,
     pub latency: Option<i64>,
-    #[serde(default, deserialize_with = "seen_events")]
     pub seen: BTreeMap<String, Seen>,
     pub waiting: BTreeMap<String, i64>,
     pub want: BTreeMap<String, i64>,
     pub pdfs: BTreeMap<String, PendingPdf>,
     pub pdf_done: BTreeMap<String, i64>,
     pub files: BTreeMap<String, StoredPdf>,
-    #[serde(default, rename = "pdf_on")]
-    pub legacy_pdf_on: Option<bool>,
     pub seeded: bool,
     #[serde(default)]
     pub retry: bool,
@@ -41,8 +38,6 @@ pub struct Delivery {
     pub pending_pack: PendingPack,
     #[serde(default)]
     pub packed_items: BTreeMap<String, PackedMark>,
-    #[serde(default, skip_serializing)]
-    pub packed_deliveries: BTreeMap<String, i64>,
 }
 
 #[derive(Clone, Default, Deserialize, Serialize, PartialEq)]
@@ -212,17 +207,8 @@ impl Registry {
     }
 
     pub async fn load(data_dir: &std::path::Path, c: &Config) -> Result<Self> {
-        let mut old: Option<Delivery> = None;
         let mut registry = match tokio::fs::read(Self::path(data_dir)).await {
-            Ok(raw) => {
-                let value: serde_json::Value = serde_json::from_slice(&raw)?;
-                if value.get("routes").is_some() {
-                    serde_json::from_value::<Self>(value)?
-                } else {
-                    old = Some(serde_json::from_value::<Delivery>(value)?);
-                    Self::default()
-                }
-            }
+            Ok(raw) => serde_json::from_slice::<Self>(&raw)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
             Err(e) => return Err(e.into()),
         };
@@ -234,14 +220,6 @@ impl Registry {
         }
         registry.site = c.site_url.clone();
         let routes = c.all_routes();
-        if let Some(legacy) = old.take()
-            && let Some(route) = routes.iter().find(|r| r.target == legacy.target)
-        {
-            let mut legacy = legacy;
-            legacy.target = route.target.clone();
-            legacy.site = c.site_url.clone();
-            registry.routes.insert(route.key(), legacy);
-        }
         let root = crate::paper::paper_root();
         let mut existing_packs = crate::paper_index::packs(&root).await.unwrap_or_default();
         let mut gone = Vec::new();
@@ -277,15 +255,6 @@ impl Registry {
             state.shift = route.shift;
             state.target = route.target.clone();
             state.site = c.site_url.clone();
-            if !state.packed_deliveries.is_empty() {
-                let legacy = std::mem::take(&mut state.packed_deliveries);
-                for (id, at) in legacy {
-                    state.packed_items.entry(id).or_insert(PackedMark {
-                        at,
-                        ..Default::default()
-                    });
-                }
-            }
             if existed {
                 state.packed_items = packed_marks_from_packs(&state, route, &existing_packs);
             } else {
@@ -337,33 +306,6 @@ pub struct Seen {
     pub digest: String,
     #[serde(default)]
     pub rev: i64,
-}
-
-fn seen_events<'de, D>(de: D) -> Result<BTreeMap<String, Seen>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Any {
-        Seen(Seen),
-        Legacy((i64, bool)),
-    }
-    let raw = BTreeMap::<String, Any>::deserialize(de)?;
-    Ok(raw
-        .into_iter()
-        .map(|(key, value)| {
-            let seen = match value {
-                Any::Seen(seen) => seen,
-                Any::Legacy((created, _)) => Seen {
-                    created,
-                    digest: String::new(),
-                    rev: 0,
-                },
-            };
-            (key, seen)
-        })
-        .collect())
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -453,9 +395,9 @@ pub async fn ensure_state(
     for route in routes {
         anyhow::ensure!(
             crate::directory::target_ok(&route.target),
-            "微信会话 ID 无效"
+            "推送目标无效，请填写显式目标（平台:group:ID / 平台:private:ID）"
         );
-        anyhow::ensure!(seen.insert(&route.target), "同一微信会话不能重复加入推送组");
+        anyhow::ensure!(seen.insert(&route.target), "同一会话不能重复加入推送组");
     }
     let mut state = STATE.lock().await;
     let stale = state.as_ref().is_none_or(|registry| {

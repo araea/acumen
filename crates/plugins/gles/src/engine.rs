@@ -280,15 +280,7 @@ async fn tick_inner(
             continue;
         }
         if c.pdf_attachments && !peek(key, |s| s.seeded).await? {
-            update(&data_dir, key, |s| {
-                s.seeded = true;
-                if s.legacy_pdf_on.take().unwrap_or(false) {
-                    for (key, seen) in &s.seen {
-                        s.want.entry(key.clone()).or_insert(seen.created);
-                    }
-                }
-            })
-            .await?;
+            update(&data_dir, key, |s| s.seeded = true).await?;
         }
         let has_new_pending = !inbox.pending.is_empty()
             && peek(key, |s| {

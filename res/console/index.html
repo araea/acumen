@@ -53,10 +53,10 @@
     }
   } catch {}
 </script>
-<!-- console.css 由 res/console-src 构建：tokens.css app.css pro.css redesign.css workspace.css library.css dock.css editor.css ui.css logs.css polish.css expressive.css -->
-<link rel="stylesheet" href="console.css?v=6.0.0">
-<link rel="preload" href="workspace.js?v=6.0.0" as="script">
-<link rel="preload" href="app.js?v=6.0.0" as="script">
+<!-- console.css 由 res/console-src 构建：tokens.css app.css pro.css redesign.css workspace.css library.css dock.css editor.css ui.css logs.css polish.css expressive.css studio.css -->
+<link rel="stylesheet" href="console.css?v=6.1.0">
+<link rel="preload" href="workspace.js?v=6.1.0" as="script">
+<link rel="preload" href="app.js?v=6.1.0" as="script">
 </head>
 <body data-boot="loading">
 <a class="skip-link" href="#content">跳到正文</a>
@@ -278,8 +278,8 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <button type="button" class="log-jump-latest" id="log-jump-latest" data-action="logs-jump-latest" hidden><span class="jump-dot" aria-hidden="true"></span><svg class="ico" aria-hidden="true"><use href="#i-top"/></svg><span class="jump-label">回到最新</span></button>
 <div id="busy" class="busy" hidden aria-hidden="true"><span class="spinner"></span></div>
-<script src="workspace.js?v=6.0.0"></script>
-<script src="app.js?v=6.0.0"></script>
+<script src="workspace.js?v=6.1.0"></script>
+<script src="app.js?v=6.1.0"></script>
 <script>setTimeout(function(){if(document.body&&document.body.dataset.boot==='loading')document.body.dataset.boot='ready';},9000);</script>
 </body>
 </html>

@@ -1,0 +1,178 @@
+{
+  "ok": true,
+  "count": 20,
+  "failed": [],
+  "results": {
+    "home_online_matches_live_connections": {
+      "ok": true,
+      "detail": {
+        "expectedOnline": 2,
+        "status": "2 个账号在线"
+      }
+    },
+    "home_hero_theme_adaptive": {
+      "ok": true,
+      "detail": {
+        "color": "rgb(31, 30, 27)",
+        "bg": "radial-gradient(120% 140% at 96% -12%, c"
+      }
+    },
+    "home_hero_contrast_aa": {
+      "ok": true,
+      "detail": {
+        "title": 12.97,
+        "sub": 5.58,
+        "metric": 6.15,
+        "metricLabel": 5.58
+      }
+    },
+    "drawer_badge_quiet_tonal": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "badge": "28",
+        "badgeBg": "rgba(0, 0, 0, 0)",
+        "badgeShadow": "none",
+        "badgeContrast": 6.94,
+        "activeOutline": "none",
+        "focusInside": true
+      }
+    },
+    "drawer_focus_clean_inside": {
+      "ok": true,
+      "detail": {
+        "open": true,
+        "badge": "28",
+        "badgeBg": "rgba(0, 0, 0, 0)",
+        "badgeShadow": "none",
+        "badgeContrast": 6.94,
+        "activeOutline": "none",
+        "focusInside": true
+      }
+    },
+    "memory_search_focus_is_pill_ring": {
+      "ok": true,
+      "detail": {
+        "outlineStyle": "none",
+        "outlineWidth": "0px",
+        "boxShadow": "none",
+        "wrapShadow": "color(srgb 0.294118 0.321569 0.356863 / 0.13) 0px 0px 0px 4px",
+        "wrapBorder": "color(srgb 0.294118 0.321569 0.356863 / 0.66)",
+        "radius": "999px"
+      }
+    },
+    "logs_system_newest_first_single_scroll": {
+      "ok": true,
+      "detail": {
+        "lines": 800,
+        "overflowY": "visible",
+        "nested": false,
+        "follow": true,
+        "meta": "最新在上 · 显示 800 / 2000 条",
+        "stream": "SSE 实时推送中",
+        "times": [
+          "00:14:06",
+          "00:14:06",
+          "00:14:06",
+          "00:14:05",
+          "00:14:05",
+          "00:14:05",
+          "00:14:04",
+          "00:14:03"
+        ]
+      }
+    },
+    "logs_system_sse_live": {
+      "ok": true,
+      "detail": "SSE 实时推送中"
+    },
+    "events_newest_first_single_scroll": {
+      "ok": true,
+      "detail": {
+        "rows": 200,
+        "newestFirst": true,
+        "overflowY": "visible",
+        "nested": false,
+        "follow": true,
+        "meta": "最新在上 · 显示 200 / 1500 条",
+        "rawXml": false,
+        "stream": "实时推送中"
+      }
+    },
+    "events_sse_live": {
+      "ok": true,
+      "detail": "实时推送中"
+    },
+    "events_scroll_pauses_follow_and_pill": {
+      "ok": true,
+      "detail": {
+        "follow": false,
+        "pillHidden": false,
+        "y": 900
+      }
+    },
+    "events_jump_back_to_latest": {
+      "ok": true,
+      "detail": {
+        "follow": true,
+        "boxTop": 68,
+        "topbarH": 62,
+        "pillHidden": true
+      }
+    },
+    "gesture_secondary_back_via_history": {
+      "ok": true,
+      "detail": {
+        "fromDrawer": "logs",
+        "backHome": {
+          "tab": "home",
+          "url": "?tab=home&theme=light"
+        }
+      }
+    },
+    "gesture_secondary_left_to_section": {
+      "ok": true,
+      "detail": {
+        "tab": "settings",
+        "url": "?tab=settings&theme=light"
+      }
+    },
+    "gesture_secondary_right_fallback_parent": {
+      "ok": true,
+      "detail": {
+        "tab": "settings",
+        "url": "?tab=settings&theme=light"
+      }
+    },
+    "gesture_available_left_installed": {
+      "ok": true,
+      "detail": "installed"
+    },
+    "gesture_primary_swipe_both_directions": {
+      "ok": true,
+      "detail": {
+        "memLeft": "memory",
+        "memRight": "installed"
+      }
+    },
+    "sheet_close_leaves_clean_history": {
+      "ok": true,
+      "detail": {
+        "tab": "logs",
+        "url": "?tab=logs&theme=light"
+      }
+    },
+    "home_dark_mode_consistent": {
+      "ok": true,
+      "detail": {
+        "theme": "dark",
+        "color": "rgb(238, 234, 225)",
+        "overflow": 0
+      }
+    },
+    "runtime_zero_js_errors": {
+      "ok": true,
+      "detail": 0
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "version": "6.1.0",
+  "generated_at": 1798301849,
+  "filter_in_place": {
+    "old_median_ms": 1.6,
+    "new_median_ms": 1.1,
+    "old_panel_recreated": true,
+    "new_panel_reused": true,
+    "old_animation_replays": "filter-body-in",
+    "new_animation_replays": []
+  },
+  "config_search": {
+    "median_ms": 0.3,
+    "p95_ms": 0.6,
+    "max_ms": 3.1,
+    "note": "真实 Chromium 390px、lurker 15 个顶级字段、40 次查询切换；仅切换 DOM hidden 与计数"
+  },
+  "config_typing": {
+    "old_median_ms": 0.7,
+    "new_median_ms": 0.3,
+    "note": "单字段输入只刷新当前字段与保存栏，不再全量扫描全部字段"
+  },
+  "config_density": {
+    "mobile_scroll_h": {
+      "old": 7946,
+      "new": 7241,
+      "reduction_pct": 8.9
+    },
+    "desktop_scroll_h": {
+      "old": 6661,
+      "new": 6292,
+      "reduction_pct": 5.5
+    },
+    "mobile_visible_fields": {
+      "old": 4,
+      "new": 4
+    },
+    "desktop_visible_fields": {
+      "old": 4,
+      "new": 4
+    }
+  },
+  "gles_package": {
+    "old_bytes": 6078168,
+    "new_bytes": 4656828,
+    "reduction_pct": 23.4,
+    "version": "2.1.0"
+  },
+  "contrast": {
+    "states": 34,
+    "violations": 0,
+    "source": "docs/contrast-6.1.0.json"
+  },
+  "tests": {
+    "console_pro": "86/86",
+    "gles": "127/127",
+    "ui_v6_e2e": "27/27",
+    "ui_quality": "20/20",
+    "ui_audit": "43/43",
+    "gles_touch": "12/12",
+    "prod_ui": "30/30"
+  }
+}

@@ -6,7 +6,6 @@ use std::collections::HashSet;
 #[serde(default)]
 pub struct Config {
     pub enabled: bool,
-    pub target: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub subscriptions: Vec<Group>,
     pub site_url: String,
@@ -21,6 +20,8 @@ pub struct Config {
     pub print_pack: bool,
     pub print_pack_push: bool,
     pub print_copies: i64,
+    /// 单页排序单自动两份：排序单 PDF 只有 1 页时自动补到至少 2 份。
+    pub print_single_page_two: bool,
     pub print_pack_delay: i64,
     pub phone_notifications: bool,
     pub push_format: String,
@@ -29,7 +30,7 @@ pub struct Config {
     pub summary_theme: String,
     pub summary_scale: f64,
     pub command_scope: String,
-    /// 仅面板/兼容：v3 轮询间隔。v1 固定 10 秒，默认同为 10。
+    /// 收件箱轮询间隔（秒）。
     pub poll_seconds: i64,
 }
 
@@ -37,7 +38,6 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             enabled: true,
-            target: String::new(),
             subscriptions: Vec::new(),
             site_url: "https://120.26.241.127/yuantian/".into(),
             access_token: String::new(),
@@ -51,6 +51,7 @@ impl Default for Config {
             print_pack: true,
             print_pack_push: true,
             print_copies: 1,
+            print_single_page_two: true,
             print_pack_delay: 15,
             phone_notifications: false,
             push_format: "image".into(),
@@ -74,11 +75,6 @@ impl Config {
 
     pub fn groups(&self) -> Vec<Group> {
         let mut groups = self.subscriptions.clone();
-        if groups.is_empty() && !self.target.trim().is_empty() {
-            let mut single = Group::default();
-            single.rule.target = self.target.clone();
-            groups.push(single);
-        }
         for group in &mut groups {
             group.normalize();
         }
@@ -129,33 +125,33 @@ impl Config {
         let mut seen = HashSet::new();
         for group in self.groups() {
             if !group.rule.target.is_empty() {
-                return Err("请将目标统一填入接收人列表".into());
+                return Err("订阅组不再支持组级 target，请把目标写到每位接收人".into());
+            }
+            if group.recipients.is_empty() {
+                return Err("每组至少选择一个接收人".into());
             }
             for recipient in group.recipients {
                 if !crate::directory::target_ok(&recipient.target) {
                     return Err(format!(
-                        "不能推送到「{}」，请填微信好友或群 ID",
+                        "不能推送到「{}」，请填写显式目标，例如 wechat:group:… 或 wechat:private:…",
                         recipient.target
                     ));
                 }
                 if !seen.insert(recipient.target.clone()) {
                     return Err(format!(
-                        "微信会话「{}」已在另一条推送中，请勿重复添加",
+                        "会话「{}」已在另一条推送中，请勿重复添加",
                         recipient.target
                     ));
                 }
             }
             let route = group.rule;
             for kind in &route.kinds {
-                if !kind_matches(kind, "board") && !kind_matches(kind, "delivery") {
+                if !matches!(kind.as_str(), "board" | "delivery") {
                     return Err(format!(
                         "未知的推送类型「{kind}」：可用 board（排序单）或 delivery（配送单）"
                     ));
                 }
             }
-        }
-        if self.subscriptions.is_empty() && !self.target.is_empty() && !valid_target(&self.target) {
-            return Err("微信会话 ID 无效".into());
         }
         if !(0..=3650).contains(&self.pdf_keep_days) {
             return Err("纸单保留天数须在 0 到 3650 之间（0 = 不自动清理）".into());
@@ -187,12 +183,12 @@ impl Config {
             ("push_format", &self.push_format),
             ("report_format", &self.report_format),
         ] {
-            if !matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "" | "image" | "text" | "both" | "图文" | "文字" | "文本"
-            ) {
+            if !matches!(value.trim(), "" | "image" | "text" | "both") {
                 return Err(format!("{path} 只能是 image、text 或 both"));
             }
+        }
+        if !matches!(self.summary_theme.trim(), "auto" | "light" | "dark") {
+            return Err("summary_theme 只能是 auto、light 或 dark".into());
         }
         base_url(&self.site_url)
             .map_err(|_| "站点须为 HTTPS 地址，不含账号、查询串或片段".to_owned())?;
@@ -237,14 +233,6 @@ pub struct Group {
 impl Group {
     pub fn normalize(&mut self) {
         self.rule.normalize();
-        if self.recipients.is_empty() && !self.rule.target.is_empty() {
-            self.recipients.push(Recipient {
-                target: std::mem::take(&mut self.rule.target),
-                name: std::mem::take(&mut self.rule.name),
-                enabled: true,
-                print_pack: None,
-            });
-        }
         for member in &mut self.recipients {
             member.target = member.target.trim().to_owned();
             member.name = member.name.trim().to_owned();
@@ -457,19 +445,19 @@ pub fn clean_list(values: &[String]) -> Vec<String> {
 }
 
 pub fn normalize_format(value: &str) -> String {
-    match value.trim().to_ascii_lowercase().as_str() {
+    match value.trim() {
         "" => String::new(),
-        "text" | "文字" | "文本" => "text".into(),
-        "both" | "image+text" | "图文" | "都发" => "both".into(),
+        "text" => "text".into(),
+        "both" => "both".into(),
         _ => "image".into(),
     }
 }
 
 pub fn normalize_theme(value: &str) -> String {
-    match value.trim().to_ascii_lowercase().as_str() {
+    match value.trim() {
         "" => String::new(),
-        "light" | "day" | "白天" | "日间" => "light".into(),
-        "dark" | "night" | "夜晚" | "夜间" => "dark".into(),
+        "light" => "light".into(),
+        "dark" => "dark".into(),
         _ => "auto".into(),
     }
 }
@@ -499,27 +487,17 @@ pub fn part_matches(want: &str, part: &str) -> bool {
 
 pub fn kind_matches(want: &str, kind: &str) -> bool {
     let norm = |value: &str| match value.trim().to_ascii_lowercase().as_str() {
-        "board" | "sort" | "sorting" | "排序" | "排序单" | "新单" => "board",
-        "delivery" | "deliveries" | "配送" | "配送单" | "发货" => "delivery",
+        "board" => "board",
+        "delivery" => "delivery",
         _ => "",
     };
     let want = norm(want);
     !want.is_empty() && want == norm(kind)
 }
 
-pub fn valid_target(target: &str) -> bool {
-    acumen_sdk::Target::parse(target.trim(), "", "group")
-        .map(|t| t.channel_id.len() <= 192)
-        .unwrap_or(false)
-}
-
 pub fn base_url(raw: &str) -> anyhow::Result<String> {
     let trimmed = raw.trim().trim_end_matches('/');
-    let allow_http = std::env::var("ACUMEN_ALLOW_PRIVATE_HTTP")
-        .or_else(|_| std::env::var("ACUMEN2_ALLOW_PRIVATE_HTTP"))
-        .ok()
-        .as_deref()
-        == Some("1");
+    let allow_http = std::env::var("ACUMEN_ALLOW_PRIVATE_HTTP").ok().as_deref() == Some("1");
     let scheme = if trimmed.starts_with("https://") {
         "https://"
     } else if allow_http && trimmed.starts_with("http://") {
@@ -543,12 +521,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_match_v1_and_validate() {
+    fn defaults_validate() {
         let c = Config::default();
         assert!(c.enabled && c.reminders_enabled && c.period_report_enabled);
         assert_eq!(c.period_times, ["07:06"]);
         assert_eq!(c.report_gap_minutes, 3);
         assert_eq!(c.print_copies, 1);
+        assert!(c.print_single_page_two);
         assert_eq!(c.print_pack_delay, 15);
         assert_eq!(c.summary_scale, 2.5);
         assert!(c.push_format == "image" && c.report_format == "image");
@@ -591,6 +570,9 @@ mod tests {
             ..Default::default()
         });
         assert!(bad.check().is_err());
+        let mut unsupported = c.clone();
+        unsupported.subscriptions[0].rule.kinds = vec!["排序单".into()];
+        assert!(unsupported.check().is_err());
     }
 
     #[test]
@@ -598,7 +580,7 @@ mod tests {
         let route = Subscription {
             suppliers: vec!["美辰".into()],
             parts: vec!["雾灯".into()],
-            kinds: vec!["排序单".into()],
+            kinds: vec!["board".into()],
             ..Default::default()
         };
         let meta = Meta {
@@ -628,7 +610,7 @@ mod tests {
             }
         ));
         let mut summary = Subscription {
-            kinds: vec!["配送单".into()],
+            kinds: vec!["delivery".into()],
             ..Default::default()
         };
         assert_eq!(
@@ -655,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn shift_windows_match_v1() {
+    fn shift_windows() {
         let morning = 23 * 3600; // UTC 前一天 23:00 = 北京 07:00
         let evening = morning + 43200;
         assert!(Shift::Night.active(morning - 1) && Shift::Day.active(morning));
@@ -671,11 +653,13 @@ mod tests {
         assert_eq!(parse_clock("19:06:30"), Some(19 * 3600 + 6 * 60 + 30));
         assert_eq!(parse_clock("25:00"), None);
         assert_eq!(parse_clock("7:60"), None);
-        assert!(kind_matches("排序单", "board"));
-        assert!(kind_matches("配送", "delivery"));
-        assert!(!kind_matches("未知", "board"));
-        assert_eq!(normalize_format("图文"), "both");
-        assert_eq!(normalize_theme("夜晚"), "dark");
+        assert!(kind_matches("board", "board"));
+        assert!(kind_matches("delivery", "delivery"));
+        assert!(!kind_matches("排序单", "board"));
+        assert_eq!(normalize_format("both"), "both");
+        assert_eq!(normalize_format("图文"), "image");
+        assert_eq!(normalize_theme("dark"), "dark");
+        assert_eq!(normalize_theme("夜晚"), "auto");
     }
 }
 

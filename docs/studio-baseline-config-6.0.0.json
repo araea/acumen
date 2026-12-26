@@ -1,0 +1,53 @@
+{
+  "configPageBtns": [
+    "oai",
+    "help",
+    "ambient",
+    "ai_news",
+    "gles",
+    "sticker",
+    "repeater",
+    "lurker",
+    "echo",
+    "anti_recall",
+    "channel_info",
+    "autoreply",
+    "recall",
+    "live_remind",
+    "group_title",
+    "welcome",
+    "stats",
+    "essence",
+    "wordcloud",
+    "keyword_guard",
+    "media",
+    "markdown",
+    "webshot",
+    "qr_scan",
+    "video_parse",
+    "image_split",
+    "gif",
+    "song"
+  ],
+  "openLurker": {
+    "ms": 168.6,
+    "sheetOpen": true,
+    "fields": 39
+  },
+  "configDensity": {
+    "fields": 39,
+    "bodyH": 614,
+    "scrollH": 7946,
+    "visibleFields": 4
+  },
+  "typing": {
+    "medianMs": 0.7,
+    "maxMs": 2.2,
+    "dirty": "有 1 项修改未保存\n潜水天数"
+  },
+  "desktopDensity": {
+    "bodyH": 677,
+    "scrollH": 6661,
+    "visibleFields": 6
+  }
+}

@@ -122,6 +122,24 @@ for (const theme of ['light', 'dark']) {
   if (bad.length) { out.violations[theme + ':palette'] = bad; totalBad += bad.length; }
   await ev("document.querySelector('#palette-close').click()"); await sleep(100);
 }
+// 配置工作室与 GLES 推送台（独立资源页）的对比度
+const parsedUrl = new URL(url);
+const tokenParam = parsedUrl.searchParams.get('t') || '';
+const includeSheetExpr = auditExpr.replace("if (el.closest('.nav-drawer') || el.closest('#palette') || el.closest('#sheet') || el.closest('[hidden]')) return;", "if (el.closest('.nav-drawer') || el.closest('#palette') || el.closest('[hidden]')) return;");
+for (const theme of ['light', 'dark']) {
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sid);
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme === 'dark' ? 'dark' : 'light' }] }, sid);
+  await send('Page.navigate', { url: url + sep + 'plugin=lurker&theme=' + theme }, sid); await sleep(1400);
+  let bad = await ev(includeSheetExpr);
+  out.pages[theme + ':config_sheet'] = { ok: bad.length === 0, violations: bad.length };
+  if (bad.length) { out.violations[theme + ':config_sheet'] = bad; totalBad += bad.length; }
+  if (tokenParam) {
+    await send('Page.navigate', { url: parsedUrl.origin + '/api/plugins/gles/panel/gles_console/page?t=' + encodeURIComponent(tokenParam) }, sid); await sleep(1100);
+    bad = await ev(auditExpr);
+    out.pages[theme + ':gles_panel'] = { ok: bad.length === 0, violations: bad.length };
+    if (bad.length) { out.violations[theme + ':gles_panel'] = bad; totalBad += bad.length; }
+  }
+}
 out.ok = totalBad === 0; out.total = Object.keys(out.pages).length; out.violations_total = totalBad; out.js_errors = errors;
 console.log(JSON.stringify(out, null, 2));
 if (outJson) fs.writeFileSync(outJson, JSON.stringify(out, null, 2) + '\n');

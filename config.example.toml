@@ -58,3 +58,4 @@ access_token = "********"
 target = ""
 poll_seconds = 10
 print_pack = true
+print_single_page_two = true

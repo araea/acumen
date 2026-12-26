@@ -115,6 +115,7 @@ pub async fn overview(ctx: &PluginContext, cfg: &Config) -> Value {
         "print_pack": cfg.print_pack,
         "print_pack_push": cfg.print_pack_push,
         "print_copies": cfg.print_copies,
+        "print_single_page_two": cfg.print_single_page_two,
         "print_pack_delay": cfg.print_pack_delay,
         "phone_notifications": cfg.phone_notifications,
         "push_format": cfg.push_format,
@@ -135,6 +136,7 @@ pub async fn overview(ctx: &PluginContext, cfg: &Config) -> Value {
             "period_times": ["07:06"],
             "report_gap_minutes": 3,
             "print_copies": 1,
+            "print_single_page_two": true,
             "print_pack_delay": 15,
             "push_format": "image",
             "report_format": "image",
@@ -147,7 +149,7 @@ pub async fn overview(ctx: &PluginContext, cfg: &Config) -> Value {
             "site_url": cfg.site_url,
             "token_set": !cfg.access_token.is_empty(),
             "subscriptions": subs,
-        }
+        },
     })
 }
 
@@ -241,6 +243,11 @@ pub fn normalize_draft(body: &Value) -> Result<Value, String> {
             crate::merge_pdf::MAX_COPIES
         ));
     }
+    let single_page_two = obj
+        .get("print_single_page_two")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    obj.insert("print_single_page_two".into(), json!(single_page_two));
     let delay = obj
         .get("print_pack_delay")
         .and_then(Value::as_i64)
@@ -270,9 +277,8 @@ pub fn normalize_draft(body: &Value) -> Result<Value, String> {
     }
     obj.insert("subscriptions".into(), json!(subs));
     // 组装成完整配置做一次统一校验（不把令牌回给页面）。
-    let mut probe: Config =
+    let probe: Config =
         serde_json::from_value(draft.clone()).map_err(|error| format!("配置格式无效：{error}"))?;
-    probe.target = String::new();
     probe.check()?;
     let token_empty = draft
         .get("access_token")
@@ -295,18 +301,18 @@ pub async fn action(
     params: Value,
     cfg: &Config,
 ) -> Result<Value, acumen_proto::ProtoError> {
-    if panel != "gles_console" && panel != "gles_panel" {
+    if panel != "gles_console" {
         return Err(acumen_proto::ProtoError::new("not_found", "unknown panel"));
     }
     let platform = cfg.platform_hint();
     let platform = platform.as_deref();
     match action {
-        "overview" | "get" => Ok(overview(ctx, cfg).await),
+        "overview" => Ok(overview(ctx, cfg).await),
         "health" => Ok(health(ctx, cfg).await),
         "preview" => Ok(preview(ctx, cfg, &params).await),
-        "poll_now" | "poll" => Ok(poll_now(ctx, cfg).await),
-        "test_send" | "test" => Ok(test_send(ctx, cfg, &params).await),
-        "claim_create" | "claim" => {
+        "poll_now" => Ok(poll_now(ctx, cfg).await),
+        "test_send" => Ok(test_send(ctx, cfg, &params).await),
+        "claim_create" => {
             let fresh = params.get("fresh").and_then(Value::as_bool).unwrap_or(true);
             match crate::directory::issue(ctx, fresh).await {
                 Ok(claim) => Ok(json!({
@@ -319,12 +325,12 @@ pub async fn action(
                 Err(error) => Ok(json!({"ok": false, "error": error})),
             }
         }
-        "claims" | "claim_list" => Ok(crate::directory::list(ctx).await),
+        "claims" => Ok(crate::directory::list(ctx).await),
         "claim_cancel" => {
             let code = params.get("code").and_then(Value::as_str).unwrap_or("");
             Ok(crate::directory::cancel(ctx, code).await)
         }
-        "directory" | "search" => {
+        "directory" => {
             let query = params
                 .get("q")
                 .or_else(|| params.get("query"))
@@ -347,7 +353,7 @@ pub async fn action(
                 Err(error) => Ok(json!({"items": [], "note": error})),
             }
         }
-        "save" | "validate" => match normalize_draft(&params) {
+        "save" => match normalize_draft(&params) {
             Ok(config) => Ok(json!({"ok": true, "config": config})),
             Err(error) => Ok(json!({"ok": false, "error": error})),
         },
@@ -474,7 +480,7 @@ async fn test_send(ctx: &PluginContext, cfg: &Config, params: &Value) -> Value {
         .unwrap_or("本班");
     if !target.is_empty() {
         if !crate::directory::target_ok(&target) {
-            return json!({"ok": false, "message": "请选择有效的好友或群 ID"});
+            return json!({"ok": false, "message": "请填写显式推送目标，例如 wechat:group:… 或 wechat:private:…"});
         }
         let mut route = cfg
             .routes()

@@ -59,7 +59,7 @@ try {
     await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sid);
     await sleep(350);
   };
-  const centerOf = async (selector) => evaluate("(() => { const el = document.querySelector(" + JSON.stringify(selector) + "); if (!el) return null; el.scrollIntoView({block:'center'}); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()");
+  const centerOf = async (selector) => evaluate("(() => { const el = document.querySelector(" + JSON.stringify(selector) + "); if (!el) return null; el.scrollIntoView({block:'center', behavior:'instant'}); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()");
 
   const url = base.replace(/\/$/, '') + '/api/plugins/gles/panel/gles_console/page?t=' + encodeURIComponent(token);
   await send('Page.navigate', { url }, sid);
@@ -85,7 +85,7 @@ try {
       health: document.querySelector('#healthPill')?.textContent || ''
     };
   })()`);
-  ok('touch.graphite_light_tokens', layout.bodyBg === 'rgb(247, 248, 249)' && layout.saveBg === 'rgb(61, 90, 108)', { bodyBg: layout.bodyBg, saveBg: layout.saveBg });
+  ok('touch.graphite_light_tokens', layout.bodyBg === 'rgb(243, 241, 236)' && layout.saveBg === 'rgb(75, 82, 91)', { bodyBg: layout.bodyBg, saveBg: layout.saveBg });
   ok('touch.no_horizontal_overflow_390', layout.scrollWidth <= layout.innerWidth + 1, { innerWidth: layout.innerWidth, scrollWidth: layout.scrollWidth });
   const targets = { saveBtn: layout.saveBtn, healthBtn: layout.healthBtn, refreshBtn: layout.refreshBtn, siteInput: layout.siteInput, toggle: layout.toggle, chip: layout.chip };
   ok('touch.targets_at_least_44px', Object.values(targets).every((r) => r && r.h >= 44), targets);
@@ -93,12 +93,12 @@ try {
   ok('touch.groups_and_chips_rendered', layout.groups >= 1 && layout.chips >= 1, { groups: layout.groups, chips: layout.chips });
 
   // 真实触摸切换一个类型 chip，再点回原状态
-  const chipInfo = await evaluate("(() => { const el = document.querySelector('#groups .chip[data-act=\"chip\"]'); if (!el) return null; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { val: el.dataset.val, field: el.dataset.field, on: el.classList.contains('on'), x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
+  const chipInfo = await evaluate("(() => { const el = document.querySelector('#groups .chip[data-act=\"chip\"]'); if (!el) return null; el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { val: el.dataset.val, field: el.dataset.field, on: el.classList.contains('on'), x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
   if (chipInfo) {
     await tap(chipInfo.x, chipInfo.y);
     const after = await evaluate("(() => { const els = Array.from(document.querySelectorAll('#groups .chip[data-act=\"chip\"]')); const el = els.find(e => e.dataset.val === " + JSON.stringify(chipInfo.val) + " && e.dataset.field === " + JSON.stringify(chipInfo.field) + "); return el ? el.classList.contains('on') : null; })()");
     ok('touch.chip_toggle_flips', after !== chipInfo.on, { before: chipInfo.on, after });
-    const c2 = await evaluate("(() => { const els = Array.from(document.querySelectorAll('#groups .chip[data-act=\"chip\"]')); const el = els.find(e => e.dataset.val === " + JSON.stringify(chipInfo.val) + " && e.dataset.field === " + JSON.stringify(chipInfo.field) + "); if (!el) return null; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
+    const c2 = await evaluate("(() => { const els = Array.from(document.querySelectorAll('#groups .chip[data-act=\"chip\"]')); const el = els.find(e => e.dataset.val === " + JSON.stringify(chipInfo.val) + " && e.dataset.field === " + JSON.stringify(chipInfo.field) + "); if (!el) return null; el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
     if (c2) { await tap(c2.x, c2.y); }
     const restored = await evaluate("(() => { const els = Array.from(document.querySelectorAll('#groups .chip[data-act=\"chip\"]')); const el = els.find(e => e.dataset.val === " + JSON.stringify(chipInfo.val) + " && e.dataset.field === " + JSON.stringify(chipInfo.field) + "); return el ? el.classList.contains('on') : null; })()");
     ok('touch.chip_toggle_restores', restored === chipInfo.on, { restored, expected: chipInfo.on });
@@ -139,7 +139,7 @@ try {
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, sid);
   await sleep(300);
   const dark = await evaluate("(() => ({ bodyBg: getComputedStyle(document.body).backgroundColor, saveBg: getComputedStyle(document.querySelector('#saveBtn')).backgroundColor }))()");
-  ok('touch.graphite_dark_tokens', dark.bodyBg === 'rgb(16, 20, 22)' && dark.saveBg === 'rgb(166, 200, 220)', dark);
+  ok('touch.graphite_dark_tokens', dark.bodyBg === 'rgb(18, 19, 20)' && dark.saveBg === 'rgb(195, 200, 209)', dark);
 
   const passed = checks.filter((c) => c.ok).length;
   const allOk = passed === checks.length;

@@ -553,6 +553,116 @@ targets = [
         cdp.ev("document.querySelector('#sheet-close').click()")
         cdp.wait_js("!document.querySelector('#sheet').classList.contains('open')", 5)
 
+        # ---------- 8b. 配置工作室：即时筛选 / 只看已修改 / 分区跳转 / 放弃与撤销 ----------
+        open_cfg = cdp.ev("(() => { const b = document.querySelector('[data-action=\"open-plugin-config\"][data-id=\"lurker\"]'); if (!b) return false; b.click(); return true; })()")
+        ok("studio.open_config", bool(open_cfg) and bool(cdp.wait_js("!!document.querySelector('#sheet-body [data-cfg-search]') && !!document.querySelector('#sheet-body .cfg-section-link')", 6)))
+        studio = cdp.ev(r'''(() => {
+  const body = document.querySelector('#sheet-body');
+  const fields = Array.from(body.querySelectorAll('.p-field[data-path]')).filter(el => !el.parentElement.closest('.p-field'));
+  const search = body.querySelector('[data-cfg-search]');
+  const total = fields.length;
+  search.focus();
+  search.value = '潜水天数';
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  const visible = fields.filter(el => !el.hidden);
+  const resultText = body.querySelector('[data-cfg-result-count]').textContent;
+  const focusKept = document.activeElement === search;
+  return { total, visible: visible.length, visibleKeys: visible.map(el => el.dataset.fieldKey), resultText, focusKept, navCount: body.querySelectorAll('.cfg-section-link').length };
+})()''')
+        ok("studio.search_filters_fields_live", studio["total"] >= 10 and 1 <= studio["visible"] <= 3 and "days" in studio["visibleKeys"] and "匹配" in studio["resultText"] and studio["focusKept"], studio)
+        cdp.ev("document.querySelector('#sheet-body [data-action=\"cfg-clear-search\"]').click()")
+        studio_cleared = cdp.ev(r'''(() => {
+  const body = document.querySelector('#sheet-body');
+  const fields = Array.from(body.querySelectorAll('.p-field[data-path]')).filter(el => !el.parentElement.closest('.p-field'));
+  return { visible: fields.filter(el => !el.hidden).length, total: fields.length, result: body.querySelector('[data-cfg-result-count]').textContent, nav: body.querySelectorAll('.cfg-section-link').length };
+})()''')
+        ok("studio.clear_search_restores_all", studio_cleared["visible"] == studio_cleared["total"] and "共" in studio_cleared["result"] and studio_cleared["nav"] >= 3, studio_cleared)
+        jump = cdp.ev(r'''(() => {
+  const body = document.querySelector('#sheet-body');
+  const links = Array.from(body.querySelectorAll('.cfg-section-link'));
+  const target = links[links.length - 1];
+  target.click();
+  return { target: target.dataset.target, active: target.classList.contains('active'), scrollTop: body.scrollTop };
+})()''')
+        time.sleep(0.5)
+        jump2 = cdp.ev("({ scrollTop: document.querySelector('#sheet-body').scrollTop, active: document.querySelectorAll('#sheet-body .cfg-section-link.active').length })")
+        ok("studio.section_jump_scrolls_and_marks_active", jump["active"] and jump2["active"] == 1 and jump2["scrollTop"] > 40, {"jump": jump, "after": jump2})
+        orig_days = plugin_cfg("lurker").get("days", 30)
+        cdp.ev("document.querySelector('#sheet-body').scrollTop = 0")
+        cdp.ev("(() => { const el = document.querySelector('#sheet-body input[data-key=\"days\"]'); el.focus(); el.value = '45'; el.dispatchEvent(new Event('input', { bubbles: true })); })()")
+        ok("studio.edit_marks_dirty_and_section_dot", cdp.wait_js("document.querySelector('#sheet-savebar .savebar-info').textContent.includes('1 项修改') && !!document.querySelector('#sheet-body .cfg-group-dirty:not([hidden])') && !!document.querySelector('#sheet-body .cfg-nav-dot:not([hidden])')", 4))
+        cdp.ev("document.querySelector('#sheet-body [data-action=\"cfg-dirty-only\"]').click()")
+        dirty_only = cdp.ev(r'''(() => {
+  const body = document.querySelector('#sheet-body');
+  const fields = Array.from(body.querySelectorAll('.p-field[data-path]')).filter(el => !el.parentElement.closest('.p-field'));
+  const visible = fields.filter(el => !el.hidden);
+  return { visible: visible.length, keys: visible.map(el => el.dataset.fieldKey), pressed: body.querySelector('.cfg-dirty-btn').getAttribute('aria-pressed'), result: body.querySelector('[data-cfg-result-count]').textContent };
+})()''')
+        ok("studio.dirty_only_shows_changed_fields", dirty_only["visible"] == 1 and "days" in dirty_only["keys"] and dirty_only["pressed"] == "true", dirty_only)
+        cdp.ev("document.querySelector('#sheet-body [data-action=\"cfg-dirty-only\"]').click()")
+        cdp.ev("document.querySelector('#sheet-savebar [data-action=\"pro-discard-all\"]').click()")
+        discarded = cdp.ev("(() => { const el = document.querySelector('#sheet-body input[data-key=\"days\"]'); return { val: el ? el.value : null, toast: document.querySelector('#toast').textContent, undo: !!document.querySelector('#toast [data-toast-act]'), saveDisabled: document.querySelector('#sheet-savebar .tonal-btn[disabled]')?.textContent || '' }; })()")
+        ok("studio.discard_restores_saved_config_and_clears_dirty", str(discarded["val"]) == str(orig_days) and "已放弃" in discarded["toast"] and discarded["undo"], discarded)
+        cdp.ev("document.querySelector('#toast [data-toast-act]').click()")
+        restored = cdp.wait_js("(() => { const el = document.querySelector('#sheet-body input[data-key=\"days\"]'); return el && String(el.value) === '45' && document.querySelector('#sheet-savebar .savebar-info').textContent.includes('未保存'); })()", 4)
+        ok("studio.discard_undo_restores_unsaved_edit", bool(restored), cdp.ev("(document.querySelector('#sheet-body input[data-key=\"days\"]') || {}).value"))
+        cdp.ev("document.querySelector('#sheet-savebar [data-action=\"pro-discard-all\"]').click()")
+        cdp.ev("document.querySelector('#sheet-close').click()")
+        ok("studio.discard_then_close_no_guard", bool(cdp.wait_js("!document.querySelector('#sheet').classList.contains('open')", 5)))
+
+        # ---------- 8c. 插件未开启：阻止进入工作台，提示并可一键启用进入 ----------
+        dis = api("/api/plugins/lurker/enable", {"enabled": False})
+        ok("gate.disable_lurker_api", bool(dis.get("ok")) and dis.get("enabled") is False, dis)
+        st_get, body_get = http(f"http://127.0.0.1:{cport}/api/plugins/lurker/panel/lurker_page?t={token}")
+        ok("gate.panel_get_blocked_409_chinese", st_get == 409 and "尚未开启" in str(body_get), (st_get, str(body_get)[:120]))
+        st_page, body_page = http(f"http://127.0.0.1:{cport}/api/plugins/lurker/panel/lurker_page/page?t={token}")
+        ok("gate.panel_page_blocked_409_html", st_page == 409 and "尚未开启" in str(body_page), (st_page, str(body_page)[:120]))
+        cdp.nav(f"{base_clean}?t={token}&theme=light&plugin=lurker", 1.8)
+        gate_btn = cdp.ev("(() => { const b = document.querySelector('#sheet-body [data-action=\"open-panel\"][data-id=\"lurker\"][data-panel=\"lurker_page\"]'); if (!b) return false; b.click(); return true; })()")
+        ok("gate.panel_click_opens_explain_dialog", bool(gate_btn) and bool(cdp.wait_js("document.querySelector('#confirm-dialog').classList.contains('open') && document.querySelector('#confirm-title').textContent.includes('尚未开启') && !document.querySelector('#sheet-body .panel-frame')", 5)), cdp.ev("document.querySelector('#confirm-title').textContent"))
+        cdp.ev("document.querySelector('#confirm-cancel').click()")
+        time.sleep(0.3)
+        ok("gate.cancel_stays_on_plugin_settings", cdp.ev("document.querySelector('#sheet').classList.contains('open') && document.querySelector('#sheet-title').textContent.includes('潜水清理') && !document.querySelector('#sheet-body .panel-frame')"))
+        cdp.ev("document.querySelector('#sheet-body [data-action=\"open-panel\"][data-id=\"lurker\"][data-panel=\"lurker_page\"]').click()")
+        cdp.wait_js("document.querySelector('#confirm-dialog').classList.contains('open')", 4)
+        ok("gate.dialog_offers_enable_and_enter", cdp.ev("document.querySelector('#confirm-ok').textContent.includes('启用并进入') && document.querySelector('#confirm-extra').textContent.includes('去设置')"))
+        cdp.ev("document.querySelector('#confirm-ok').click()")
+        enabled_and_opened = cdp.wait_js("document.querySelector('#sheet-body .panel-frame') !== null", 15)
+        state_after = wait_until(lambda: next((f for p in (api("/api/state").get("plugins") or []) if p["id"] == "lurker" for f in (p.get("features") or []) if f.get("enabled")), None), 12)
+        ok("gate.enable_and_enter_opens_workbench", bool(enabled_and_opened) and bool(state_after), {"opened": enabled_and_opened, "enabled": bool(state_after)})
+        cdp.ev("document.querySelector('#sheet-close').click()")
+        cdp.wait_js("!document.querySelector('#sheet').classList.contains('open')", 5)
+
+        # ---------- 8d. 功能页筛选：原位更新不闪、不重建面板/筛选体 ----------
+        cdp.nav(f"{base_clean}?t={token}&theme=light&tab=installed", 1.8)
+        cdp.wait_js("document.querySelectorAll('.plugin-card').length >= 3 && !!document.querySelector('.filter-options')", 6)
+        filter_fx = cdp.ev(r'''(async () => {
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const det = document.querySelector('.filter-options');
+  det.open = true;
+  await sleep(360);
+  const page = document.querySelector('#content .page');
+  const panel = document.querySelector('.filter-panel');
+  const all = document.querySelectorAll('.plugin-card:not([hidden])').length;
+  const chip = Array.from(document.querySelectorAll('.filter-chip')).find(b => b.dataset.section !== 'all');
+  chip.click();
+  await sleep(220);
+  const samePage = document.querySelector('#content .page') === page;
+  const samePanel = document.querySelector('.filter-panel') === panel;
+  const sameDetails = document.querySelector('.filter-options') === det;
+  const body = document.querySelector('.filter-body');
+  const anims = body.getAnimations().map(a => a.animationName);
+  const cards = document.querySelectorAll('.plugin-card:not([hidden])').length;
+  const active = chip.classList.contains('active') && chip.getAttribute('aria-pressed') === 'true';
+  const clear = document.querySelector('[data-action="clear-filters"]');
+  clear.click();
+  await sleep(220);
+  const restored = document.querySelectorAll('.plugin-card:not([hidden])').length;
+  const samePanel2 = document.querySelector('.filter-panel') === panel && document.querySelector('.filter-options') === det;
+  return { all, cards, restored, samePage, samePanel, sameDetails, samePanel2, anims, active, open: det.open, resultAnim: document.querySelector('[data-library-results]').getAnimations().map(a => a.animationName) };
+})()''')
+        ok("filter.in_place_no_panel_flicker", filter_fx["cards"] < filter_fx["all"] and filter_fx["restored"] == filter_fx["all"] and filter_fx["samePage"] and filter_fx["samePanel"] and filter_fx["sameDetails"] and filter_fx["samePanel2"] and filter_fx["active"] and filter_fx["open"] and "filter-body-in" not in filter_fx["anims"], filter_fx)
+
         # ---------- 9. 浏览器返回键先关弹层不退出页面 ----------
         cdp.nav(f"{base_clean}?t={token}&theme=light&tab=installed", 1.8)
         cdp.ev("document.querySelector('.plugin-card[data-id=echo]').click()")

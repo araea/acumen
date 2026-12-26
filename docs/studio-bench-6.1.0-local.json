@@ -1,0 +1,72 @@
+{
+  "open": 120.3,
+  "config": {
+    "fields": 15,
+    "bodyH": 648,
+    "scrollH": 7241,
+    "visibleFields": 4,
+    "nav": 6,
+    "overflow": 0
+  },
+  "searchPerf": {
+    "medianMs": 0.3,
+    "p95Ms": 0.6,
+    "maxMs": 3.1
+  },
+  "typing": {
+    "medianMs": 0.3,
+    "maxMs": 1.5
+  },
+  "desktop": {
+    "bodyH": 677,
+    "scrollH": 6292,
+    "visibleFields": 4,
+    "sheetW": 1060,
+    "overflow": 0
+  },
+  "pluginChecks": {
+    "oai": {
+      "open": true,
+      "fields": 33,
+      "overflow": 0,
+      "docOver": 0,
+      "search": true
+    },
+    "welcome": {
+      "open": true,
+      "fields": 10,
+      "overflow": 0,
+      "docOver": 0,
+      "search": true
+    },
+    "keyword_guard": {
+      "open": true,
+      "fields": 12,
+      "overflow": 0,
+      "docOver": 0,
+      "search": true
+    },
+    "ai_news": {
+      "open": true,
+      "fields": 58,
+      "overflow": 0,
+      "docOver": 0,
+      "search": true
+    },
+    "gles": {
+      "open": true,
+      "fields": 23,
+      "overflow": 0,
+      "docOver": 0,
+      "search": true
+    },
+    "anti_recall": {
+      "open": true,
+      "fields": 11,
+      "overflow": 0,
+      "docOver": 0,
+      "search": true
+    }
+  },
+  "exceptions": []
+}

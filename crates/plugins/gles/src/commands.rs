@@ -547,7 +547,7 @@ fn pack_command_text(pack: &crate::pack::BuiltPack, copies: u32, scope_label: &s
         "已按「{scope_label}」合并 {} 份待出库纸单（{} 页 · {} · {} KB）。\n包含：{}\n已发到本会话，点开只按一次「开始打印」。",
         pack.items.len(),
         pack.pages,
-        copies_text(copies, &pack.items),
+        copies_text(copies, pack.single_page_two, pack.auto_two, &pack.items),
         pack.size / 1024,
         parts
     )
@@ -698,18 +698,42 @@ async fn run_print(
                 return Ok(json!({"ok": false, "command": "print", "error": error.to_string()}));
             }
         };
-        if let Some(door) = crate::watermark::door_label(&item.part, is_delivery_item(item)) {
-            match crate::merge_pdf::watermark_pdf(&bytes, door) {
-                Ok(marked) => bytes = marked,
-                Err(error) => eprintln!("[gles] warn: 单份纸单门号水印生成失败，先发原版：{error}"),
+        let delivery = is_delivery_item(item);
+        let door = crate::watermark::door_label(&item.part, delivery);
+        let single_page_two = c.print_single_page_two && !delivery;
+        let mut auto_two = 0usize;
+        if door.is_some() || single_page_two {
+            match crate::merge_pdf::prepare_single_pdf(
+                &bytes,
+                1,
+                door.as_deref(),
+                single_page_two,
+            ) {
+                Ok(prepared) => {
+                    auto_two = prepared.auto_two;
+                    bytes = prepared.bytes;
+                }
+                Err(error) => {
+                    eprintln!("[gles] warn: 单份纸单打印稿生成失败，先发原版：{error}");
+                    if let Some(door) = door
+                        && let Ok(marked) = crate::merge_pdf::watermark_pdf(&bytes, door)
+                    {
+                        bytes = marked;
+                    }
+                }
             }
         }
         let sent = sender
             .send_file(&bytes, &item.name, &format!("{op_base}:singlefile"))
             .await;
+        let mode = if auto_two > 0 {
+            "单页排序单自动两份"
+        } else {
+            "单份不合并"
+        };
         let text = match sent {
             Sent::Accepted | Sent::Uncertain => format!(
-                "已按「{}」发送 1 份纸单（单份不合并）：\n{}",
+                "已按「{}」发送 1 份纸单（{mode}）：\n{}",
                 query.scope.label(),
                 item.name
             ),

@@ -1,0 +1,439 @@
+{
+  "ok": true,
+  "passed": 86,
+  "total": 86,
+  "failed": [],
+  "wall_seconds": 95.22,
+  "results": [
+    {
+      "name": "help.opens_fast",
+      "ok": true,
+      "detail": "84"
+    },
+    {
+      "name": "help.cats_no_zero_chip",
+      "ok": true,
+      "detail": "['全部 24', 'AI 智能 1', '群聊管理 8', '资讯与提醒 13', '系统与工具 2']"
+    },
+    {
+      "name": "help.prefix_false_no_prefix_added",
+      "ok": true,
+      "detail": "oai [供应商 密钥|供应商 地址 密钥|供应商 清除|用 <模型>]"
+    },
+    {
+      "name": "help.single_chevron_style",
+      "ok": true,
+      "detail": "\"\""
+    },
+    {
+      "name": "help.mobile_no_overflow",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "help.multikw_case_search_hits_oai",
+      "ok": true,
+      "detail": "{'activeIsInput': True, 'val': 'OAI 密钥', 'countText': '找到 1 条指令（来自 1 个插件）', 'cardsCount': 1, 'marks': 4, 'hasFullPara': False}"
+    },
+    {
+      "name": "help.search_preserves_input_focus_and_value",
+      "ok": true,
+      "detail": "{'activeIsInput': True, 'val': 'OAI 密钥', 'countText': '找到 1 条指令（来自 1 个插件）', 'cardsCount': 1, 'marks': 4, 'hasFullPara': False}"
+    },
+    {
+      "name": "help.search_recomputes_and_hides_zero_categories",
+      "ok": true,
+      "detail": "[['all', False, '全部 1'], ['ai', False, 'AI 智能 1'], ['group', True, '群聊管理'], ['feed', True, '资讯与提醒'], ['system', True, '系统与工具']]"
+    },
+    {
+      "name": "help.code_click_copies_minimal_executable_command",
+      "ok": true,
+      "detail": "已复制：oai"
+    },
+    {
+      "name": "help.no_raw_helptext_wall",
+      "ok": true,
+      "detail": "False"
+    },
+    {
+      "name": "help.escape_clears_search_keeps_sheet_open",
+      "ok": true,
+      "detail": "{'val': '', 'open': True}"
+    },
+    {
+      "name": "help.copy_button_feedback",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "help.slash_shortcut_focuses_search",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "help.desktop_sidebar_master_detail",
+      "ok": true,
+      "detail": "{'visible': True, 'items': 12}"
+    },
+    {
+      "name": "cfg.no_json_and_no_overflow.anti_recall",
+      "ok": true,
+      "detail": "{'jsonTa': 0, 'rawSchemaJsonText': False, 'sheetOver': 0, 'docOver': 0, 'title': '防撤回'}"
+    },
+    {
+      "name": "cfg.no_json_and_no_overflow.ai_news",
+      "ok": true,
+      "detail": "{'jsonTa': 0, 'rawSchemaJsonText': False, 'sheetOver': 0, 'docOver': 0, 'title': 'AI 资讯'}"
+    },
+    {
+      "name": "cfg.no_json_and_no_overflow.keyword_guard",
+      "ok": true,
+      "detail": "{'jsonTa': 0, 'rawSchemaJsonText': False, 'sheetOver': 0, 'docOver': 0, 'title': '违禁词'}"
+    },
+    {
+      "name": "cfg.no_json_and_no_overflow.live_remind",
+      "ok": true,
+      "detail": "{'jsonTa': 0, 'rawSchemaJsonText': False, 'sheetOver': 0, 'docOver': 0, 'title': '开播提醒'}"
+    },
+    {
+      "name": "cfg.no_json_and_no_overflow.welcome",
+      "ok": true,
+      "detail": "{'jsonTa': 0, 'rawSchemaJsonText': False, 'sheetOver': 0, 'docOver': 0, 'title': '入群欢迎'}"
+    },
+    {
+      "name": "cfg.no_json_and_no_overflow.stats",
+      "ok": true,
+      "detail": "{'jsonTa': 0, 'rawSchemaJsonText': False, 'sheetOver': 0, 'docOver': 0, 'title': '统计'}"
+    },
+    {
+      "name": "cfg.no_json_and_no_overflow.lurker",
+      "ok": true,
+      "detail": "{'jsonTa': 0, 'rawSchemaJsonText': False, 'sheetOver': 0, 'docOver': 0, 'title': '潜水清理'}"
+    },
+    {
+      "name": "cfg.no_json_and_no_overflow.oai",
+      "ok": true,
+      "detail": "{'jsonTa': 0, 'rawSchemaJsonText': False, 'sheetOver': 0, 'docOver': 0, 'title': 'AI 房间与模型接入'}"
+    },
+    {
+      "name": "cfg.no_json_and_no_overflow.autoreply",
+      "ok": true,
+      "detail": "{'jsonTa': 0, 'rawSchemaJsonText': False, 'sheetOver': 0, 'docOver': 0, 'title': '自动回复'}"
+    },
+    {
+      "name": "cfg.no_json_and_no_overflow.echo",
+      "ok": true,
+      "detail": "{'jsonTa': 0, 'rawSchemaJsonText': False, 'sheetOver': 0, 'docOver': 0, 'title': '消息回显'}"
+    },
+    {
+      "name": "cfg.large_font_22px_no_overflow",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "targets.initial_canonical_and_reachable",
+      "ok": true,
+      "detail": "转存去处\n重置\n私\n我自己\nQQ · 私聊 3373167460\n✓ 可达（你自己）\n×\n+ 挑群 / 挑人添加\n检测可达性\n+ 微信文件传输助手\n添加\n接收撤回记录的目标，可写多个、跨平台\n查看完整说明"
+    },
+    {
+      "name": "savebar.clean_state_shows_disabled_saved_button",
+      "ok": true,
+      "detail": "所有更改已保存\n11 项设置 · 改动会自动标记，保存即热生效\n已保存"
+    },
+    {
+      "name": "picker.opens_with_items",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "picker.hides_raw_chatroom_suffix_and_unifies_chips",
+      "ok": true,
+      "detail": "微\n微信·产线打印群\n微信 · 群 51821155070\n微信\n微\n微信·家人群\n微信 · 群 55998877\n微信\n摄\n摄影器材交流\nQQ · 群 55667788\nQQ\n深\n深圳前端摸鱼基地\nQQ · 群 88221109\nQQ\n深\n深夜咖啡与算法\nQQ · 群 100200301\nQQ\n羽\n羽毛球约球群\nQQ"
+    },
+    {
+      "name": "picker.multitab_selection_remembered",
+      "ok": true,
+      "detail": "已选 2 项"
+    },
+    {
+      "name": "picker.commit_adds_rows",
+      "ok": true,
+      "detail": "3"
+    },
+    {
+      "name": "config.save_writes_canonical_targets",
+      "ok": true,
+      "detail": "['red:private:3373167460', 'wechat:group:51821155070@chatroom', 'wechat:private:wxid_boss002']"
+    },
+    {
+      "name": "config.save_undo_snackbar_appears",
+      "ok": true,
+      "detail": "配置已保存并热加载撤销"
+    },
+    {
+      "name": "config.save_undo_restores_previous",
+      "ok": true,
+      "detail": "['red:private:3373167460']"
+    },
+    {
+      "name": "field.single_reset_restores_default_draft",
+      "ok": true,
+      "detail": "{'vis': 'visible', 'after': False, 'orig': False}"
+    },
+    {
+      "name": "field.reset_undo_toast_shown",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "field.reset_undo_restores_user_edit",
+      "ok": true,
+      "detail": "{'after': True, 'orig': False}"
+    },
+    {
+      "name": "guard.close_with_dirty_shows_summary_dialog",
+      "ok": true,
+      "detail": "{'sheetOpen': True, 'dlg': True, 'sumRows': 1, 'body': '号主亲手撤回也记录\\n关闭\\n→ 开启'}"
+    },
+    {
+      "name": "guard.cancel_keeps_editing_with_draft",
+      "ok": true,
+      "detail": "{'sheetOpen': True, 'kept': True}"
+    },
+    {
+      "name": "guard.confirm_discards_and_closes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rebase.reopen_after_discard_is_clean",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "savebar.dirty_after_edit_shows_save_all",
+      "ok": true,
+      "detail": "有 1 项修改未保存\n号主亲手撤回也记录\n对比\n放弃修改\n保存全部 (1)"
+    },
+    {
+      "name": "guard.unsaved_dialog_has_save_and_close",
+      "ok": true,
+      "detail": "保存并关闭"
+    },
+    {
+      "name": "guard.save_and_close_saves_and_closes",
+      "ok": true,
+      "detail": "{'want': True, 'got': True}"
+    },
+    {
+      "name": "depends.moot_dims_with_note_and_toggles_live",
+      "ok": true,
+      "detail": "{'off': {'moot': True, 'note': '当前不生效：需先开启「实时快报开关」', 'disabled': True, 'depChecked': False}, 'flip': {'moot': False, 'disabled': False, 'noteHidden': True}}"
+    },
+    {
+      "name": "depends.moot_field_never_hidden",
+      "ok": true,
+      "detail": "当前不生效：需先开启「实时快报开关」"
+    },
+    {
+      "name": "live_targets.uses_dedicated_editor",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "live_targets.streamer_fields_have_visible_labels",
+      "ok": true,
+      "detail": "推送群与主播\n重置\n推送到这个群\n挑群\n群 100200301\n×\n监控的主播（至少 1 个）\n直播间号 / 抖音号\n备注名（可选）\n×\n+ 添加主播\n+ 新增推送群\n每个推送群都要至少填 1 个主播（直播间号或抖音号），留空主播不会监控任何直播间。可点下方「挑群」或手动输入群号。"
+    },
+    {
+      "name": "live_targets.empty_streamers_save_rejected",
+      "ok": true,
+      "detail": "{'warn': True, 'toast': '请先修正标出的字段：第 1 个目标至少要填 1 个主播（直播间号/抖音号），留空不监控', 'streams': [{'name': '小鹿', 'rid': '778899'}]}"
+    },
+    {
+      "name": "rules.structured_editor_saves_rule_object",
+      "ok": true,
+      "detail": "{'dom': {'cards': 3, 'kwVals': ['加微信', '刷单兼职', '新违禁词测试'], 'sheetId': '违禁词'}, 'dbg': {'toast': '配置已保存并热加载撤销', 'errs': [], 'net': {'url': '/api/plugins/keyword_guard/config?t=R', 'status': 200, 'body': '{\"ok\":true,\"report\":{\"changed_fields\":[\"rules\"],\"config\":{\"admins\":[],\"default_action\":\"remind\",\"enabled\":true,\"exempt_staff\":true,\"exempt_users\":[],\"ignore_users\":[],\"managers\":\"staff\",\"mute_seconds\":600,\"notice\":\"{at} 本群禁止广告、引流等违规内容，{action}。\",\"notice_seconds\":60,\"repeat_seconds\":60,\"rules\":[{\"action\":\"recall\",\"match\":\"加微信\"},{\"action\":\"recall_mute\",\"match\":\"刷单兼职\",\"minutes\":30},{\"action\":\"recall\",\"match\":\"新违禁词测试\"}]},\"errors\":[],\"missing_required\":[],\"ok\":true,\"redacted\":{\"admins\":[],\"default_action\":\"remind\",\"enabled\":true,\"exempt_staff\":true,\"exempt_users\":[],\"ignore_users\":[],\"managers\":\"s"
+    },
+    {
+      "name": "kv_override.adds_group_object_not_string",
+      "ok": true,
+      "detail": "{'44110099': {}}"
+    },
+    {
+      "name": "kv_override.subkey_optional_saved_cleanly",
+      "ok": true,
+      "detail": "{'44110099': {'days': 45}}"
+    },
+    {
+      "name": "workbench.opens_rich_sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "workbench.instant_toggle_persists_without_save_button",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "workbench.toggle_reaches_panel_view",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "panel.reset_seen_opens_confirm_dialog",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "panel.cancel_does_not_execute",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "panel.confirm_executes_with_manifest_confirm_text",
+      "ok": true,
+      "detail": "已完成：清空去重记忆\n已清空项\nseen\n结果\n开启 / 是"
+    },
+    {
+      "name": "studio.open_config",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "studio.search_filters_fields_live",
+      "ok": true,
+      "detail": "{'total': 15, 'visible': 1, 'visibleKeys': ['days'], 'resultText': '匹配 1 / 15 项', 'focusKept': True, 'navCount': 6}"
+    },
+    {
+      "name": "studio.clear_search_restores_all",
+      "ok": true,
+      "detail": "{'visible': 15, 'total': 15, 'result': '共 15 项', 'nav': 6}"
+    },
+    {
+      "name": "studio.section_jump_scrolls_and_marks_active",
+      "ok": true,
+      "detail": "{'jump': {'target': 'cfg-lurker-n5', 'active': True, 'scrollTop': 0}, 'after': {'scrollTop': 194, 'active': 1}}"
+    },
+    {
+      "name": "studio.edit_marks_dirty_and_section_dot",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "studio.dirty_only_shows_changed_fields",
+      "ok": true,
+      "detail": "{'visible': 1, 'keys': ['days'], 'pressed': 'true', 'result': '匹配 1 / 15 项'}"
+    },
+    {
+      "name": "studio.discard_restores_saved_config_and_clears_dirty",
+      "ok": true,
+      "detail": "{'val': '30', 'toast': '已放弃 1 项未保存的修改撤销', 'undo': True, 'saveDisabled': '已保存'}"
+    },
+    {
+      "name": "studio.discard_undo_restores_unsaved_edit",
+      "ok": true,
+      "detail": "45"
+    },
+    {
+      "name": "studio.discard_then_close_no_guard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gate.disable_lurker_api",
+      "ok": true,
+      "detail": "{'enabled': False, 'feature': 'lurker', 'ok': True}"
+    },
+    {
+      "name": "gate.panel_get_blocked_409_chinese",
+      "ok": true,
+      "detail": "(409, '「潜水清理」尚未开启，请先启用插件后再进入工作台')"
+    },
+    {
+      "name": "gate.panel_page_blocked_409_html",
+      "ok": true,
+      "detail": "(409, '<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=')"
+    },
+    {
+      "name": "gate.panel_click_opens_explain_dialog",
+      "ok": true,
+      "detail": "「潜水清理」尚未开启"
+    },
+    {
+      "name": "gate.cancel_stays_on_plugin_settings",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gate.dialog_offers_enable_and_enter",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gate.enable_and_enter_opens_workbench",
+      "ok": true,
+      "detail": "{'opened': True, 'enabled': True}"
+    },
+    {
+      "name": "filter.in_place_no_panel_flicker",
+      "ok": true,
+      "detail": "{'all': 11, 'cards': 1, 'restored': 11, 'samePage': True, 'samePanel': True, 'sameDetails': True, 'samePanel2': True, 'anims': [], 'active': True, 'open': True, 'resultAnim': []}"
+    },
+    {
+      "name": "nav.browser_back_closes_sheet_stays_in_app",
+      "ok": true,
+      "detail": "?theme=light&tab=installed"
+    },
+    {
+      "name": "migrate.wizard_visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "migrate.plan_plain_language",
+      "ok": true,
+      "detail": "到群聊\n✓磁盘空间检查：预计需要 8.0 MB，当前可用 133165.1 MB\n查看逐项迁移明细（1 项）\n⚠ 另有 28 个旧插件包本地尚未缓存，联网后可到「可获取 / 更新」一键补装。\n查看缺失的插件\n为保护正在运行的机器人，网页向导把数据搬进一个新目录并做核验，不会原地覆盖当前运行实例。核验通过后按下方指引切换服务即可。\n迁移前自动停止旧实例进程\n输入「开始迁移」四个字确认执行\n开始迁移并核验\n一键回滚这次迁移\n把新目录恢复到迁移前备份状态；不会动旧实例的原数据。输入「确认回滚」后执行。\n一键回滚\n\n当前迁移记录状态：上一代记录 无 · 早期单体记录 无\n\n上一代插件版迁移\n没有迁移记录（全新安装时正常）\n无记录\n早期单体版迁移\n没有迁移记录（全新安装时正常）\n无记录\n核验\n点击「运行核验」检查迁移记录、数据文件与数据库完整性\n命令行操作\n复制命令\nacumen migrate --from ~/旧实例目录 --dry-run\nacumen migrate --from ~/旧实例目录 --auto\nacumen migrate --verify\nacumen migrate --rollback\n\n推荐日常用「acumen migrate --from <旧目录> --auto」：自动预检、迁移、核验，核验失败自动回滚（需实例停止）。也可加 --dry-run 只看不搬。"
+    },
+    {
+      "name": "migrate.plan_defaults_no_stop_old_and_friendly_names",
+      "ok": true,
+      "detail": "{'stopOld': False, 'txt': '大白话预检结果\\n来源：/data/data/com.termux/files/usr/tmp/console-pro-e2e/old-monolith\\n目标新目录：/data/data/com.termux/files/usr/tmp/console-pro-e2e/migrated-web\\n✓读取旧配置并备份：账号连接、口令、指令前缀、黑白名单与功能开关全部保留（口令不显示明文）\\n✓迁移插件配置：1 个插件功能（防撤回）\\n✓私聊推送目标会自动区分 QQ 与微信，避免把私聊内容误发到群聊\\n✓磁盘空间检查：预计需要 8.0 MB，当前可用 133165.1 MB\\n查看逐项迁移明细（1 项）\\n⚠ 另有 28 个旧插件包本地尚未缓存，联网后可到「可获取 / 更新」一键补装。\\n查看缺失的插件\\n为保护正在运行的机器人，网页向导把数据搬进一个新目录并做核验，不会原地覆盖当前运行实例。核验通过后按下方指'}"
+    },
+    {
+      "name": "migrate.apply_requires_typed_confirm",
+      "ok": true,
+      "detail": "请在输入框输入「开始迁移」四个字确认"
+    },
+    {
+      "name": "migrate.apply_and_verify_succeeds",
+      "ok": true,
+      "detail": "\nold_config_backup\n233 bytes\n✓\nnew_config_parse\nok\n✓\nsqlite_backup\n/data/data/com.termux/files/usr/tmp/console-pro-e2e/migrated-web/backups/history-archive/bot.db 已归档（无 message_records 表）\n确认无误后切换新实例（复制到 Termux 执行）\n复制命令\nACUMEN_HOME=/data/data/com.termux/files/usr/tmp/console-pro-e2e/migrated-web acumen restart\nACUMEN_HOME=/data/data/com.termux/files/usr/tmp/console-pro-e2e/migrated-web acumen console\n一键回滚这次迁移\n把新目录恢复到迁移前备份状态；不会动旧实例的原数据。输入「确认回滚」后执行。\n一键回滚\n\n当前迁移记录状态：上一代记录 无 · 早期单体记录 无\n\n上一代插件版迁移\n没有迁移记录（全新安装时正常）\n无记录\n早期单体版迁移\n没有迁移记录（全新安装时正常）\n无记录\n核验\n点击「运行核验」检查迁移记录、数据文件与数据库完整性\n命令行操作\n复制命令\nacumen migrate --from ~/旧实例目录 --dry-run\nacumen migrate --from ~/旧实例目录 --auto\nacumen migrate --verify\nacumen migrate --rollback\n\n推荐日常用「acumen migrate --from <旧目录> --auto」：自动预检、迁移、核验，核验失败自动回滚（需实例停止）。也可加 --dry-run 只看不搬。"
+    },
+    {
+      "name": "migrate.targets_converted_to_canonical",
+      "ok": true,
+      "detail": "['red:private:100861']"
+    },
+    {
+      "name": "migrate.rollback_requires_confirm_text",
+      "ok": true,
+      "detail": "请先在输入框输入「确认回滚」"
+    },
+    {
+      "name": "migrate.rollback_executes_cleanly",
+      "ok": true,
+      "detail": "已回滚到迁移前状态"
+    },
+    {
+      "name": "migrate.legacy_verify_block_still_works",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "page.zero_uncaught_exceptions",
+      "ok": true,
+      "detail": "[]"
+    }
+  ]
+}

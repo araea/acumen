@@ -1,0 +1,68 @@
+{
+  "mobile": {
+    "bodyBg": "rgb(243, 241, 236)",
+    "primary": "rgb(75, 82, 91)",
+    "overflow": 0,
+    "state": "所有更改已保存 · 配置自动热生效",
+    "resetDisabled": true,
+    "saveDisabled": true,
+    "targets": {
+      "save": {
+        "w": 178,
+        "h": 44
+      },
+      "reset": {
+        "w": 176,
+        "h": 44
+      },
+      "health": {
+        "w": 78,
+        "h": 44
+      },
+      "refresh": {
+        "w": 55,
+        "h": 44
+      },
+      "site": {
+        "w": 342,
+        "h": 46
+      },
+      "toggle": {
+        "w": 342,
+        "h": 48
+      },
+      "chip": {
+        "w": 52,
+        "h": 44
+      }
+    },
+    "fields": 13,
+    "groups": 1
+  },
+  "dirty": {
+    "dirty": {
+      "state": "有 1 项修改未保存 · 保存后热加载",
+      "resetDisabled": false,
+      "saveDisabled": false,
+      "resetText": "放弃修改",
+      "saveText": "保存设置"
+    },
+    "after": {
+      "state": "所有更改已保存 · 配置自动热生效",
+      "val": "https://120.26.241.127/yuantian/",
+      "resetDisabled": true,
+      "toast": "已放弃未保存的修改"
+    }
+  },
+  "desktop": {
+    "overflow": 0,
+    "groups": 1,
+    "chips": 11
+  },
+  "dark": {
+    "bodyBg": "rgb(18, 19, 20)",
+    "primary": "rgb(195, 200, 209)",
+    "overflow": 0
+  },
+  "exceptions": []
+}

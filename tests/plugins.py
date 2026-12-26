@@ -247,6 +247,14 @@ class SiteHandler(BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
+        if path.startswith("/api/pdf/"):
+            pid = path[len("/api/pdf/"):]
+            data = SITE.get("pdfs", {}).get(pid)
+            if data is None:
+                self._send(404, {"error": "pdf not found"})
+            else:
+                self._send(200, data, "application/pdf")
+            return
         if path in ("/v1/chat/completions", "/llm/chat/completions"):
             try:
                 body = json.loads(raw.decode() or "{}")
@@ -1059,11 +1067,12 @@ def main():
         # --- GLES 打印包合并、速查与上次重发 ---
         base.send_event(mock_port, "g-gles-pre", "!排序打印 状态", user="u1", message_id="gles-pre-1")
         cfg_plugin("gles", {
-            "enabled": True, "site_url": site, "access_token": "gles-token", "target": "red:group:g-gles",
-            "subscriptions": [], "reminders_enabled": False, "shift_report_enabled": False,
+            "enabled": True, "site_url": site, "access_token": "gles-token",
+            "subscriptions": [{"name": "打印包", "recipients": [{"target": "red:group:g-gles", "name": "打印包", "enabled": True}]}],
+            "reminders_enabled": False, "shift_report_enabled": False,
             "poll_seconds": 600, "command_scope": "any", "summary_image": False,
             "pdf_attachments": True, "print_pack": True, "print_pack_push": True,
-            "print_copies": 2, "pdf_keep_days": 14,
+            "print_copies": 2, "print_single_page_two": True, "pdf_keep_days": 14,
         })
         now_ts = int(time.time())
         SITE["report"] = {"report": {

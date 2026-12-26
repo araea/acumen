@@ -228,14 +228,12 @@ pub(crate) async fn panel_get_inner(
         .cloned()
         .ok_or_else(|| (StatusCode::NOT_FOUND, "feature not indexed".into()))?;
     if !entry.enabled {
-        if decl.kind == "resource" {
-            return Ok(Json(
-                json!({"ok": true, "panel": decl, "data": {}, "resource": decl.resource}),
-            ));
-        }
         return Err((
-            StatusCode::BAD_REQUEST,
-            "feature is disabled or misconfigured".into(),
+            StatusCode::CONFLICT,
+            format!(
+                "「{}」尚未开启，请先启用插件后再进入工作台",
+                pkg.manifest.display_name
+            ),
         ));
     }
     let worker = st
@@ -355,8 +353,11 @@ pub(crate) async fn panel_action_inner(
         .ok_or_else(|| (StatusCode::NOT_FOUND, "feature not indexed".into()))?;
     if !entry.enabled {
         return Err((
-            StatusCode::BAD_REQUEST,
-            "feature is disabled or misconfigured".into(),
+            StatusCode::CONFLICT,
+            format!(
+                "「{}」尚未开启，请先启用插件后再操作",
+                pkg.manifest.display_name
+            ),
         ));
     }
     let worker = st
@@ -440,6 +441,28 @@ pub(crate) fn panel_page_inner(
     let Some(decl) = pkg.manifest.panels.iter().find(|p| p.id == panel).cloned() else {
         return (StatusCode::NOT_FOUND, "panel not declared").into_response();
     };
+    let feature = pkg.manifest.feature_ids().into_iter().next();
+    let index = st.app.index();
+    let enabled = feature
+        .as_deref()
+        .and_then(|name| index.features.get(name))
+        .is_some_and(|entry| entry.enabled);
+    drop(index);
+    if !enabled {
+        let title = pkg.manifest.display_name.replace('<', "&lt;").replace('>', "&gt;");
+        let html = format!(
+            "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>插件尚未开启 · {title}</title><style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f1ec;color:#1b1d1f;font-family:system-ui,'Noto Sans CJK SC',sans-serif;padding:24px;box-sizing:border-box}}main{{max-width:420px;background:#fbfaf7;border:1px solid #dcd8cf;border-radius:22px;padding:22px;box-shadow:0 14px 32px -26px rgba(24,26,28,.32)}}b{{display:block;font-size:18px;margin-bottom:8px}}p{{margin:0;color:#4d5156;font-size:14px;line-height:1.6}}@media(prefers-color-scheme:dark){{body{{background:#121314;color:#e4e2dd}}main{{background:#1b1c1d;border-color:#343739}}p{{color:#c4c1ba}}}}</style><main><b>「{title}」尚未开启</b><p>这个工作台依赖插件运行。请先在控制台的插件详情里开启插件，然后再进入工作台。</p></main></html>"
+        );
+        return (
+            StatusCode::CONFLICT,
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
+                (header::CACHE_CONTROL, "no-store".to_string()),
+            ],
+            html,
+        )
+            .into_response();
+    }
     let Some(resource) = decl.resource else {
         return (StatusCode::NOT_FOUND, "panel has no resource page").into_response();
     };

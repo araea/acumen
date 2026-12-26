@@ -14,9 +14,9 @@ pub enum Format {
 
 impl Format {
     pub fn parse(value: &str) -> Self {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "text" | "文字" | "文本" => Self::Text,
-            "both" | "image+text" | "图文" | "都发" => Self::Both,
+        match value.trim() {
+            "text" => Self::Text,
+            "both" => Self::Both,
             _ => Self::Image,
         }
     }
@@ -331,11 +331,12 @@ mod tests {
     use super::{Format, due_period_slots, next_reports, period_time_allowed};
 
     #[test]
-    fn format_defaults_and_aliases() {
+    fn format_defaults_strict() {
         assert_eq!(Format::parse(""), Format::Image);
         assert_eq!(Format::parse("image"), Format::Image);
-        assert_eq!(Format::parse("文字"), Format::Text);
-        assert_eq!(Format::parse("图文"), Format::Both);
+        assert_eq!(Format::parse("text"), Format::Text);
+        assert_eq!(Format::parse("both"), Format::Both);
+        assert_eq!(Format::parse("文字"), Format::Image);
         assert_eq!(Format::parse("nonsense"), Format::Image);
     }
 

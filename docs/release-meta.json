@@ -1,5 +1,5 @@
 {
-  "version": "6.0.0",
+  "version": "6.1.0",
   "channel": "v3",
   "protocol": {
     "min": 2,
@@ -42,8 +42,10 @@
     }
   ],
   "sdk": "6.0.0",
-  "plugins_changed": {},
-  "plugins_unchanged_other": 28,
-  "console": "6.0.0",
-  "host": "6.0.0"
+  "plugins_changed": {
+    "gles": "2.1.0"
+  },
+  "plugins_unchanged_other": 27,
+  "console": "6.1.0",
+  "host": "6.1.0"
 }

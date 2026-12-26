@@ -1,5 +1,15 @@
 # 知微 Acumen 进展
 
+## 6.1.0（2026-12-27）设置工作室、GLES 2.0 去兼容、插件门禁与筛选零闪烁
+
+- 宿主/控制台 6.1.0；SDK 6.0.0；proto 3.8.0；插件仅升版 gles 2.1.0（其余 27 包复用已验证签名包）。
+- 配置页：设置工作室（搜索 0.3ms / 输入 0.3ms / 只看已修改 / 分区索引 / 桌面双列纸面 / 移动端分区开关 / 未保存三层标记 / 放弃修改+撤销）；移动端滚动高度 7946→7241（-8.9%），桌面 6661→6292（-5.5%），同屏字段数量不低于旧版。
+- 修复：吸底「放弃」补齐 `pro-discard-all` 处理并可撤销；未开启插件进入工作台改为门禁对话框「启用并进入/去设置/暂不」+ 宿主 409 中文 + 门禁页；插件功能开关补上真实提交。
+- 功能页筛选：原位切换 hidden 并更新计数，保留筛选面板/详情/卡片节点，无 `filter-body-in` 重播；无闪烁。
+- GLES 2.1.0：删除旧版单目标/旧格式别名/旧状态迁移/旧站点 GET 回退/旧面板 action/id/旧环境变量兼容；严格显式平台目标与 canonical 配置；重做石墨纸感 M3E 推送台（分区导航/未保存状态/放弃修改恢复）；新增「单页排序单自动两份」`print_single_page_two`（默认开，单页排序单打印包/直发/附件自动至少 2 份，2–5 份不叠加，多页与配送单不变）；包体 6,078,168→4,656,828 B（-23.4%）；生产清理 `target`/`print_sort_guides`/`pdf_on`。
+- 验收：`console_pro` 86/86、`gles` 131/131、`plugins` 306/306、`ui_v6_e2e` 27/27、`ui_contrast_v6` 34 状态 0 违规、`ui_quality` 20/20、`ui_audit` 43/43、`ui_gles_touch` 12/12、生产只读 `ui_prod_check` 30/30；证据 `docs/design-6.1.0.md`、`docs/console-design-options-6.1.0.json`、`docs/performance/console-6.1.0.json`、`docs/contrast-6.1.0.json`、`docs/screenshots/v610/`。
+- 发布与生产：TUF v41→v46（391 targets；最终 v46 以 gles 2.1.0 收尾，timestamp sha256 `2665bd21…`）；宿主流 26,217,288 B `448060ab…`，gles 2.1.0 `31d0ed24…`（4,656,828 B），console bundle `7411d183…`，core gz 11,351,763 B `32136df6…`；阿里云 HTTPS 全部字节一致 + immutable；本机生产 PID 32521，gles worker 2.1.0（worker 23 pid 7936），28 包，双连接 online+events_live+connected，worker_errors=[]，doctor/validate ok，未决回执 0；GitHub Release v6.1.0。证据 `docs/release-6.1.0.json`、`docs/production-6.1.0.json`。
+
 ## 6.0.0（2026-12-26）「墨韵」M3E 控制台、抽屉手势根治与 4.5× 首屏压缩
 
 - 宿主/控制台/SDK 6.0.0；proto 3.8.0；28 插件全部复用已验证签名包（无变更）。
@@ -35,7 +45,7 @@
 - 仅 gles 1.0.11 热更新；宿主/控制台 3.25.0、其余 27 包与 TUF 基线 v37 不变，增量发布 TUF v38（371 目标，4 文件）。
 - 现象：新单速递彩色架位速查里黑色杠P 与黑色基础版都显示黑底色名块，只能读「黑P」文本区分，扫图效率低。
 - 设计（三方案实测对比）：A 暖橙粗框+斜纹底+实色切角 P；B 容器浅橙底+不对称圆角+切角 P+漆名样块；C 单色斜纹+黑切角。实拍对比选 B 为底、融合 A 的斜纹底与 C 的纹理语言：以 M3E tonal 语义新增 `--md-variant-p`（浅 #9d3607 6.73:1、深 #ffb27a 7.47:1），与主色（本单描边）和三级色（试装虚线）互不抢占；杠P 格为斜纹暖橙底 + 1.7px 实色框 + 12px 切角 P 标 + 漆名斜纹样块，基础版保持中性格底与实色漆名条，试装为紫调虚线框 + 试标；去掉漆名后缀 P/试 与重复文本，标题栏按需显示图例。
-- 验收：`cargo test -p acumen-gles --locked` 60 passed / 5 ignored；真实 Chromium `ui_gles_cards.mjs` **16/16** 页（新增 `rack-variants` 明暗对照，P 标尺寸/对比度/不重叠/纹样/图例/DOM 边界与行对齐），`docs/gles-card-results.json` 与 `docs/screenshots/gles-rack-variants-{light,dark}.png`；`tests/gles.py` 127/127、`tests/plugins.py` 306/306。
+- 验收：`cargo test -p acumen-gles --locked` 60 passed / 5 ignored；真实 Chromium `ui_gles_cards.mjs` **16/16** 页（新增 `rack-variants` 明暗对照，P 标尺寸/对比度/不重叠/纹样/图例/DOM 边界与行对齐），`docs/gles-card-results.json` 与 `docs/screenshots/gles-rack-variants-{light,dark}.png`；`tests/gles.py` 131/131、`tests/plugins.py` 306/306。
 - 发布与生产：TUF v38 线上 timestamp sha256 `1a2661613a2fad1c89ac1c3f88afc36becc2ec685835a38e85933a8fda594c2a`，目标包 `b9e9a31c…` 5,989,399 B；阿里云 `/var/www/bot-updates/acumen-v3` 4 文件发布并 HTTPS 哈希核验，Caddy active，ssh bot 仅作静态发布通道；生产 `~/dev/acumen3` 备份 `/data/data/com.termux/files/home/dev/backups/acumen3-pre-gles-1.0.11-20261226-181409` 后热切换 1.0.10→1.0.11（generation 236，worker 29 pid 5967），双 Satori online+events_live、`worker_errors=[]`、doctor/config validate ok、未决回执 0。证据 `docs/release-3.25.1.json`、`docs/production-3.25.1.json`。
 
 ## 3.23.0（2026-12-26）连接状态与 WebUI 体验精修（日志最新在上、手势完整化、主题统一）

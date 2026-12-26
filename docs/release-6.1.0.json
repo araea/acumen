@@ -1,0 +1,205 @@
+{
+  "version": "6.1.0",
+  "recorded_at": 1798302570,
+  "host": "6.1.0",
+  "console": "6.1.0",
+  "proto": "3.8.0",
+  "sdk": "6.0.0",
+  "plugins_changed": {
+    "gles": "2.1.0"
+  },
+  "plugins_unchanged_other": 27,
+  "ui": {
+    "design": "设置工作室（纸面分组 + 分区索引 + 即时筛选 + 放弃/撤销）· GLES 2.0 石墨纸感推送台 · 功能页筛选原位更新零闪烁 · 未开启插件门禁",
+    "config_fixes": [
+      "配置弹层吸底「放弃修改」恢复已保存草稿并可撤销",
+      "即时搜索/只看已修改/分区跳转/未保存计数",
+      "字段双列对齐、去重复保存标签、移动端分区开关"
+    ],
+    "filter_fix": "点击筛选原位显隐现有卡片并更新分组计数，不重建筛选面板/详情/卡片节点，filter-body-in 只在用户首次展开时播放",
+    "panel_gate": "未开启插件阻止进入工作台：宿主 panel_get/panel_page 409 中文提示与门禁页；前端三选对话框支持启用并进入/去设置/暂不",
+    "gles_removals": [
+      "旧版单目标 Config.target 与页面入口",
+      "旧格式/旧主题/旧类型别名",
+      "旧 Registry/seen/pdf_on/packed_deliveries 状态迁移",
+      "旧站点 PDF GET 回退",
+      "旧 panel id/action 别名",
+      "旧环境变量 ACUMEN2_ALLOW_PRIVATE_HTTP",
+      "新增单页排序单自动两份开关（默认开启，已配置 2 份以上以配置为准）"
+    ],
+    "source_dir": "res/console-src/",
+    "new_css": "studio.css",
+    "build_script": "scripts/build_console.mjs"
+  },
+  "host_binary": {
+    "sha256": "448060abff5f13a2374156b976e45a0bc8f95993b72a977cd8dcf822427e8857",
+    "size": 26217288
+  },
+  "gles_package": {
+    "filename": "gles-2.1.0-e1-android-aarch64-termux.apkg",
+    "version": "2.1.0",
+    "sha256": "31d0ed2478ab9ad4ef39dd6ea331e9af9fc789847c85a8a0533be9f1660e0f1e",
+    "size": 4656828,
+    "old_size": 6078168,
+    "reduction_pct": 23.4
+  },
+  "console_bundle": {
+    "sha256": "7411d183b3d38a8352c365e152cb3c0bf4164be77f9dfa7b01beef38f41733c2",
+    "files": 34,
+    "download_files": 35,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "version": "6.1.0"
+  },
+  "core": {
+    "binary_size": 26217288,
+    "filename": "acumen-6.1.0-android-aarch64.gz",
+    "kind": "core",
+    "published": true,
+    "sha256": "32136df6f7f0ce9838887fcffe7f6b113c2d0324c99ec48d7be74492601afa72",
+    "size": 11351763,
+    "version": "6.1.0"
+  },
+  "tuf": {
+    "baseline_timestamp_version": 41,
+    "intermediate_versions": [
+      42,
+      43
+    ],
+    "timestamp_version": 46,
+    "targets_version": 46,
+    "snapshot_version": 46,
+    "timestamp_sha256": "2665bd210c6412340d5160593ef0c125f90ab85ec38c1fa8469688007f194ad3",
+    "targets_total": 391,
+    "published_files": 54,
+    "published_files_final_increment": 3,
+    "skipped_base_files": 755,
+    "skipped_base_files_final": 800,
+    "console_files": 35,
+    "targets_changed": 1,
+    "targets_sha256": "ef87ae6f574649ae449b9d3e7e7ce549c3784cb3038ef4158f2f4859891b67bc",
+    "snapshot_sha256": "33e58cf6fa4ed86e944437f3a435c8755ed656787bcc66d78e772496fecbb8bf"
+  },
+  "artifacts": {
+    "acumen-6.1.0-android-aarch64.gz": {
+      "size": 11341367,
+      "sha256": "988d194c0414b24c03407a446518a8936215463599889d0ad986def0345b5bfd"
+    },
+    "acumen-v3-6.1.0-offline.tar.gz": {
+      "size": 63546427,
+      "sha256": "aa51329e60eab60c85b48f01084f52cdf118ed180c1c6a5302cc895b40fa5c80"
+    },
+    "acumen-v3-6.1.0-repo.tar.gz": {
+      "size": 51591514,
+      "sha256": "e94943711063f966f71985fefacc711d509ce8178ce0e0765876d6df759dbcbd"
+    },
+    "acumen-sdk-6.0.0.tar.gz": {
+      "size": 31037,
+      "sha256": "82c9d397276770978d5651caeb3b586a252a75ccd4522361e00c0a099eb802bf"
+    }
+  },
+  "performance": {
+    "version": "6.1.0",
+    "generated_at": 1798301849,
+    "filter_in_place": {
+      "old_median_ms": 1.6,
+      "new_median_ms": 1.1,
+      "old_panel_recreated": true,
+      "new_panel_reused": true,
+      "old_animation_replays": "filter-body-in",
+      "new_animation_replays": []
+    },
+    "config_search": {
+      "median_ms": 0.3,
+      "p95_ms": 0.6,
+      "max_ms": 3.1,
+      "note": "真实 Chromium 390px、lurker 15 个顶级字段、40 次查询切换；仅切换 DOM hidden 与计数"
+    },
+    "config_typing": {
+      "old_median_ms": 0.7,
+      "new_median_ms": 0.3,
+      "note": "单字段输入只刷新当前字段与保存栏，不再全量扫描全部字段"
+    },
+    "config_density": {
+      "mobile_scroll_h": {
+        "old": 7946,
+        "new": 7241,
+        "reduction_pct": 8.9
+      },
+      "desktop_scroll_h": {
+        "old": 6661,
+        "new": 6292,
+        "reduction_pct": 5.5
+      },
+      "mobile_visible_fields": {
+        "old": 4,
+        "new": 4
+      },
+      "desktop_visible_fields": {
+        "old": 4,
+        "new": 4
+      }
+    },
+    "gles_package": {
+      "old_bytes": 6078168,
+      "new_bytes": 4633578,
+      "reduction_pct": 23.8,
+      "version": "2.0.1"
+    },
+    "contrast": {
+      "states": 34,
+      "violations": 0,
+      "source": "docs/contrast-6.1.0.json"
+    },
+    "tests": {
+      "console_pro": "86/86",
+      "gles": "127/127",
+      "ui_v6_e2e": "27/27",
+      "ui_quality": "20/20",
+      "ui_audit": "43/43",
+      "gles_touch": "12/12",
+      "prod_ui": "30/30"
+    }
+  },
+  "tests": {
+    "cargo_gles": "60 passed / 0 failed / 5 ignored",
+    "cargo_host": "21 passed / 0 failed / 6 ignored",
+    "gles": "131/131",
+    "console_pro": "86/86",
+    "plugins": "306/306",
+    "config_truth": "17/17",
+    "ui_v6_e2e": "27/27",
+    "ui_contrast_v6": "34 states, 0 violations",
+    "ui_quality": "20/20",
+    "ui_audit": "43/43",
+    "gles_touch": "12/12",
+    "prod_ui_check": "30/30",
+    "gles_unit": {
+      "passed": 61,
+      "failed": 0,
+      "ignored": 5
+    },
+    "gles_py": "131/131",
+    "plugins_py": "306/306"
+  },
+  "cloud": {
+    "host": "120.26.241.127",
+    "path": "/var/www/bot-updates/acumen-v3",
+    "https_verified": true,
+    "caddy_immutable_cache": true,
+    "gzip": true,
+    "console_core_latest": "6.1.0",
+    "gles_latest": "2.1.0",
+    "timestamp_version": 44,
+    "published_files": 51,
+    "published_files_final_increment": 4,
+    "skipped_base_files": 755,
+    "skipped_base_files_final": 800,
+    "note": "ssh bot 只作静态发布通道；阿里云仅承载只读更新仓库与 Caddy 边缘缓存，不部署 bot 进程（微信/QQ 内核仅 Android）。"
+  },
+  "local_production": {
+    "record": "docs/production-6.1.0.json",
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-6.1.0-20261227-001254",
+    "rollback": "恢复备份目录内 bin/config.toml/resources/run/state/trust/migration/data/plugins/gles 后 ACUMEN_HOME=~/dev/acumen3 bash scripts/acumen start；或使用备份 bin/acumen（6.0.0）+ console/6.0.0 + gles 1.2.0"
+  },
+  "commits": {}
+}

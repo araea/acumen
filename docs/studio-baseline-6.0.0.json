@@ -1,0 +1,36 @@
+{
+  "url": "http://127.0.0.1:7802/",
+  "openLurker": {
+    "err": "no button"
+  },
+  "configDensity": {
+    "fields": 0,
+    "bodyH": 0,
+    "scrollH": 0,
+    "visibleFields": 0
+  },
+  "typing": {
+    "err": "no days"
+  },
+  "filter": {
+    "ms": 28.9,
+    "samePanel": false,
+    "sameDetails": false,
+    "bodyAnimations": [
+      "filter-body-in"
+    ],
+    "open": true,
+    "cards": 8
+  },
+  "afterFilter": {
+    "open": true,
+    "anim": [
+      "filter-body-in"
+    ],
+    "opacity": "1"
+  },
+  "stateVersion": {
+    "host": "6.0.0",
+    "console": "6.0.0"
+  }
+}

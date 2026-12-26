@@ -15,16 +15,24 @@ pub struct BuiltPack {
     pub size: u64,
     pub fresh: bool,
     pub skipped: usize,
+    pub single_page_two: bool,
+    /// 因单页排序单自动两份而额外补份的排序单数量。
+    pub auto_two: usize,
 }
 
-pub fn pack_name(created: i64, items: &[PackItem], copies: u32) -> String {
+pub fn pack_name(created: i64, items: &[PackItem], copies: u32, effective: &[u32]) -> String {
     let stamp = chrono::DateTime::from_timestamp(created, 0)
         .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).expect("epoch"))
         .with_timezone(&beijing())
         .format("%Y%m%d-%H%M")
         .to_string();
     let mut key = String::new();
-    for item in items {
+    let mut auto_two = false;
+    for (index, item) in items.iter().enumerate() {
+        let actual = effective.get(index).copied().unwrap_or_else(|| item_copies(item, copies));
+        if !is_delivery_item(item) && actual > item_copies(item, copies) {
+            auto_two = true;
+        }
         key.push_str(&item.name);
         key.push('|');
         key.push_str(&item.digest);
@@ -37,12 +45,14 @@ pub fn pack_name(created: i64, items: &[PackItem], copies: u32) -> String {
             "board"
         });
         key.push('|');
-        key.push_str(&item_copies(item, copies).to_string());
+        key.push_str(&actual.to_string());
         key.push('\n');
     }
     let hash = md5_hex(key.as_bytes());
     let tag = if copies > 1 && items.iter().any(|item| !is_delivery_item(item)) {
         format!("×{copies}")
+    } else if auto_two {
+        "单页×2".to_string()
     } else {
         String::new()
     };
@@ -78,7 +88,11 @@ pub async fn retire_superseded(root: &Path, state: Option<&PrintState>, keep: &s
     };
     let mut retired = 0usize;
     for (old, pack) in &manifests {
-        if old == keep || pack.items.is_empty() || pack.copies != new_pack.copies {
+        if old == keep
+            || pack.items.is_empty()
+            || pack.copies != new_pack.copies
+            || pack.single_page_two != new_pack.single_page_two
+        {
             continue;
         }
         let covered = pack.items.iter().all(|old_item| {
@@ -122,6 +136,7 @@ pub async fn ensure_pack_file(
     items: &[PackItem],
     blobs: Vec<Vec<u8>>,
     copies: u32,
+    single_page_two: bool,
     t: i64,
     print_state: Option<&PrintState>,
 ) -> Result<BuiltPack> {
@@ -133,20 +148,45 @@ pub async fn ensure_pack_file(
         .filter(|created| *created > 0)
         .min()
         .unwrap_or(t);
-    let name = pack_name(created, items, copies);
+    // 先算每份实际份数：只有排序单且规则开启时才需要读页数。解析失败的
+    // PDF 会在合并阶段给出更具体的错误；这里把错误带上纸单名直接返回。
+    let mut effective = Vec::with_capacity(items.len());
+    let mut auto_two = 0usize;
+    for (item, bytes) in items.iter().zip(&blobs) {
+        let base = item_copies(item, copies);
+        if !is_delivery_item(item) && single_page_two && base < 2 {
+            let pages = crate::merge_pdf::page_count(bytes)
+                .map_err(|error| anyhow!("读取 {} 页数失败：{error}", item.name))?;
+            let actual = crate::merge_pdf::effective_copies(pages, base, true);
+            if actual > base {
+                auto_two += 1;
+            }
+            effective.push(actual);
+        } else {
+            effective.push(base);
+        }
+    }
+    let name = pack_name(created, items, copies, &effective);
     let file = root.join("打印包").join(&name);
     let mut pages = existing_pack_pages(root, &name).await;
     let fresh = pages.is_none();
     if let Some(pages) = pages {
         eprintln!("[gles] debug: 复用现成打印包：{name}（{pages} 页）");
     } else {
-        let inputs: Vec<(Vec<u8>, u32, Option<String>)> = items
+        let inputs: Vec<crate::merge_pdf::PackInput> = items
             .iter()
             .zip(blobs)
-            .map(|(item, bytes)| {
+            .zip(effective)
+            .map(|((item, bytes), actual)| {
                 let door = crate::watermark::door_label(&item.part, is_delivery_item(item))
                     .map(str::to_string);
-                (bytes, item_copies(item, copies), door)
+                // 份数已经按单页规则算好，交给合并器原样执行即可。
+                crate::merge_pdf::PackInput {
+                    bytes,
+                    copies: actual,
+                    door,
+                    single_page_two: false,
+                }
             })
             .collect();
         let merged = tokio::task::spawn_blocking(move || crate::merge_pdf::merge_pack(inputs))
@@ -164,6 +204,7 @@ pub async fn ensure_pack_file(
         created,
         pages,
         copies,
+        single_page_two,
         items: items
             .iter()
             .map(|item| crate::paper_index::PackItemEntry {
@@ -198,6 +239,8 @@ pub async fn ensure_pack_file(
         size: metadata.len(),
         fresh,
         skipped: 0,
+        single_page_two,
+        auto_two,
     })
 }
 
@@ -227,7 +270,16 @@ pub async fn build_pack(
     t: i64,
     print_state: Option<&PrintState>,
 ) -> Result<BuiltPack> {
-    ensure_pack_file(root, items, blobs, c.copies(), t, print_state).await
+    ensure_pack_file(
+        root,
+        items,
+        blobs,
+        c.copies(),
+        c.print_single_page_two,
+        t,
+        print_state,
+    )
+    .await
 }
 
 pub enum PackOutcome {
@@ -489,7 +541,12 @@ pub async fn drain_pending_pack(
                 route.label(),
                 pack.name,
                 pack.items.len(),
-                copies_text(c.copies(), &pack.items),
+                copies_text(
+                    c.copies(),
+                    pack.single_page_two,
+                    pack.auto_two,
+                    &pack.items
+                ),
                 pack.pages,
                 pack.size / 1024,
                 if pack.fresh { "新合并" } else { "复用" }

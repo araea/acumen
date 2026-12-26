@@ -304,34 +304,22 @@ pub async fn read_inbox(
 }
 
 /// 取站点文档（PDF）。保存到数据目录 cache/site/ 临时文件，读入内存后立即删除。
-pub async fn fetch_document(
-    ctx: &PluginContext,
-    cfg: &Config,
-    path: &str,
-    use_get: bool,
-) -> Result<Vec<u8>> {
+pub async fn fetch_document(ctx: &PluginContext, cfg: &Config, path: &str) -> Result<Vec<u8>> {
     let url = site_join(cfg, path)?;
-    let method = if use_get { "GET" } else { "POST" };
-    let headers = if use_get {
-        json!({"Authorization": format!("Bearer {}", cfg.access_token.trim()), "X-Requested-With": "XMLHttpRequest"})
-    } else {
-        json!({"Authorization": format!("Bearer {}", cfg.access_token.trim())})
-    };
+    let headers = json!({"Authorization": format!("Bearer {}", cfg.access_token.trim())});
     let data_dir = ctx.data_dir();
     let mut last_error: Option<anyhow::Error> = None;
     for attempt in 0..2 {
         let rel = format!("cache/site/fetch-{}-{}.bin", crate::util::now_ms(), attempt);
-        let mut params = json!({
+        let params = json!({
             "url": url,
             "path": rel,
             "headers": headers,
             "max_bytes": 64 * 1024 * 1024,
             "timeout_ms": 60_000,
-            "method": method,
+            "method": "POST",
+            "body": "",
         });
-        if !use_get {
-            params["body"] = json!("");
-        }
         let response = ctx
             .call_timeout("http_download", params, 65_000)
             .await
@@ -386,16 +374,5 @@ pub async fn fetch_pdf(ctx: &PluginContext, cfg: &Config, id: &str) -> Result<Ve
         "出库单编号无效"
     );
     let path = format!("api/pdf/{id}");
-    match fetch_document(ctx, cfg, &path, false).await {
-        Ok(bytes) => Ok(bytes),
-        Err(error)
-            if error
-                .downcast_ref::<SiteHttpError>()
-                .is_some_and(|failure| matches!(failure.status, 404 | 405 | 501)) =>
-        {
-            // 兼容只开了 GET 的旧站点/镜像。
-            fetch_document(ctx, cfg, &path, true).await
-        }
-        Err(error) => Err(error),
-    }
+    fetch_document(ctx, cfg, &path).await
 }

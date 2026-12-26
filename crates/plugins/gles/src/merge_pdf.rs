@@ -27,6 +27,52 @@ const MAX_OBJECTS: usize = 200_000;
 pub(crate) struct Merged {
     pub bytes: Vec<u8>,
     pub pages: usize,
+    /// 因「单页排序单两份」而额外补到 2 份的纸单数量。
+    pub auto_two: usize,
+}
+
+/// 一份待合并纸单：原始字节、份数、门号水印与是否适用单页自动两份。
+pub(crate) struct PackInput {
+    pub bytes: Vec<u8>,
+    pub copies: u32,
+    pub door: Option<String>,
+    pub single_page_two: bool,
+}
+
+impl PackInput {
+    #[cfg(test)]
+    pub(crate) fn new(bytes: Vec<u8>, copies: u32) -> Self {
+        Self {
+            bytes,
+            copies,
+            door: None,
+            single_page_two: false,
+        }
+    }
+}
+
+/// 单页排序单自动两份：只有 PDF 恰好 1 页时才把份数补到至少 2；多页保持原份数。
+pub(crate) fn effective_copies(pages: usize, requested: u32, single_page_two: bool) -> u32 {
+    if single_page_two && pages == 1 {
+        requested.max(2)
+    } else {
+        requested
+    }
+}
+
+/// 只读取页数，供打印包与单份打印判断是否需要自动补份；不修改原文件。
+pub(crate) fn page_count(bytes: &[u8]) -> Result<usize> {
+    ensure!(bytes.starts_with(b"%PDF-"), "不是 PDF 文件");
+    ensure!(
+        bytes.len() as u64 <= MAX_INPUT_BYTES,
+        "单份 PDF 太大，无法读取页数"
+    );
+    let doc = Document::load_mem(bytes).map_err(|error| anyhow!("PDF 解析失败：{error}"))?;
+    ensure!(!doc.is_encrypted(), "PDF 已加密，无法读取页数");
+    ensure!(doc.objects.len() <= MAX_OBJECTS, "PDF 对象过多");
+    let count = doc.get_pages().len();
+    ensure!(count > 0, "PDF 没有页面");
+    Ok(count)
 }
 
 /// 按输入顺序拼成一份 PDF，所有纸单使用同一个打印份数。
@@ -51,18 +97,39 @@ pub(crate) fn merge_with_copies(inputs: Vec<(Vec<u8>, u32)>) -> Result<Merged> {
     merge_pack(
         inputs
             .into_iter()
-            .map(|(bytes, copies)| (bytes, copies, None))
+            .map(|(bytes, copies)| PackInput::new(bytes, copies))
             .collect(),
     )
 }
 
 /// 单份 PDF 输出门号水印副本：原文件与缓存不变，页数不变。
 pub(crate) fn watermark_pdf(bytes: &[u8], door: &str) -> Result<Vec<u8>> {
-    merge_pack(vec![(bytes.to_vec(), 1, Some(door.to_string()))]).map(|merged| merged.bytes)
+    merge_pack(vec![PackInput {
+        bytes: bytes.to_vec(),
+        copies: 1,
+        door: Some(door.to_string()),
+        single_page_two: false,
+    }])
+    .map(|merged| merged.bytes)
+}
+
+/// 单份纸单直发/附件的打印稿：按需叠加门号水印，并在开关开启时把单页排序单补到 2 份。
+pub(crate) fn prepare_single_pdf(
+    bytes: &[u8],
+    copies: u32,
+    door: Option<&str>,
+    single_page_two: bool,
+) -> Result<Merged> {
+    merge_pack(vec![PackInput {
+        bytes: bytes.to_vec(),
+        copies,
+        door: door.map(str::to_string),
+        single_page_two,
+    }])
 }
 
 /// 按输入顺序合并；每份可带自己的门号水印（只叠加在「零件汇总」页）。
-pub(crate) fn merge_pack(inputs: Vec<(Vec<u8>, u32, Option<String>)>) -> Result<Merged> {
+pub(crate) fn merge_pack(inputs: Vec<PackInput>) -> Result<Merged> {
     ensure!(!inputs.is_empty(), "没有要合并的纸单");
     let input_count = inputs.len();
     let mut target = Document::with_version("1.7");
@@ -73,15 +140,20 @@ pub(crate) fn merge_pack(inputs: Vec<(Vec<u8>, u32, Option<String>)>) -> Result<
     let mut kids: Vec<Object> = Vec::new();
     let mut total_pages = 0usize;
     let mut max_copies = 0usize;
+    let mut auto_two = 0usize;
 
-    for (index, (bytes, copies, door)) in inputs.into_iter().enumerate() {
+    for (index, input) in inputs.into_iter().enumerate() {
+        let PackInput {
+            bytes,
+            copies,
+            door,
+            single_page_two,
+        } = input;
         ensure!(
             (1..=MAX_COPIES).contains(&copies),
             "第 {} 份打印份数须在 1 到 {MAX_COPIES} 之间",
             index + 1
         );
-        let copies = copies as usize;
-        max_copies = max_copies.max(copies);
         ensure!(
             bytes.starts_with(b"%PDF-"),
             "第 {} 份不是 PDF（共 {input_count} 份）",
@@ -102,6 +174,12 @@ pub(crate) fn merge_pack(inputs: Vec<(Vec<u8>, u32, Option<String>)>) -> Result<
         );
         let pages: Vec<ObjectId> = doc.get_pages().into_values().collect();
         ensure!(!pages.is_empty(), "第 {} 份 PDF 没有页面", index + 1);
+        let effective = effective_copies(pages.len(), copies, single_page_two);
+        if effective > copies {
+            auto_two += 1;
+        }
+        let copies = effective as usize;
+        max_copies = max_copies.max(copies);
         total_pages += pages.len() * copies;
         ensure!(
             total_pages <= MAX_PAGES,
@@ -180,6 +258,7 @@ pub(crate) fn merge_pack(inputs: Vec<(Vec<u8>, u32, Option<String>)>) -> Result<
     Ok(Merged {
         bytes,
         pages: total_pages,
+        auto_two,
     })
 }
 
@@ -618,8 +697,13 @@ mod tests {
         doc.trailer.set("Root", catalog_id);
         let mut bytes = Vec::new();
         doc.save_to(&mut bytes).unwrap();
-        let merged =
-            merge_pack(vec![(bytes, 2, Some("11号门".to_string()))]).expect("带门号水印合并成功");
+        let merged = merge_pack(vec![PackInput {
+            bytes,
+            copies: 2,
+            door: Some("11号门".to_string()),
+            single_page_two: false,
+        }])
+        .expect("带门号水印合并成功");
         assert_eq!(merged.pages, 4);
         let out = Document::load_mem(&merged.bytes).expect("输出可解析");
         let pages = out.get_pages();
@@ -632,6 +716,68 @@ mod tests {
         assert!(!content(3).contains("0.55 g"));
         assert!(content(4).starts_with("q\n0.55 g\n"));
         assert_eq!(content(2).matches("0.55 g").count(), 1);
+    }
+
+    #[test]
+    fn single_page_boards_auto_double_but_delivery_and_multi_page_do_not() {
+        let one_page = sample("单页排序单", false);
+        let two_page = sample("两页排序单", true);
+        let delivery = sample("配送单", false);
+        let merged = merge_pack(vec![
+            PackInput {
+                bytes: one_page.clone(),
+                copies: 1,
+                door: Some("4号门".to_string()),
+                single_page_two: true,
+            },
+            PackInput {
+                bytes: two_page.clone(),
+                copies: 1,
+                door: None,
+                single_page_two: true,
+            },
+            PackInput {
+                bytes: delivery.clone(),
+                copies: 1,
+                door: None,
+                single_page_two: false,
+            },
+        ])
+        .expect("单页自动两份合并成功");
+        // 单页排序单 2 页 + 两页排序单 2 页 + 配送单 1 页 = 5 页。
+        assert_eq!(merged.pages, 5);
+        assert_eq!(merged.auto_two, 1);
+        let doc = Document::load_mem(&merged.bytes).expect("输出可解析");
+        assert_eq!(doc.get_pages().len(), 5);
+
+        // 已配置 2 份以上不叠加；关闭开关时单页保持 1 份。
+        let configured = merge_pack(vec![PackInput {
+            bytes: one_page.clone(),
+            copies: 3,
+            door: None,
+            single_page_two: true,
+        }])
+        .expect("配置 3 份");
+        assert_eq!(configured.pages, 3);
+        assert_eq!(configured.auto_two, 0);
+        let single = prepare_single_pdf(&one_page, 1, Some("4号门"), true)
+            .expect("单份直发单页自动两份");
+        assert_eq!(single.pages, 2);
+        assert_eq!(single.auto_two, 1);
+        let off = merge_pack(vec![PackInput {
+            bytes: one_page,
+            copies: 1,
+            door: None,
+            single_page_two: false,
+        }])
+        .expect("关闭开关");
+        assert_eq!(off.pages, 1);
+        assert_eq!(off.auto_two, 0);
+
+        assert_eq!(page_count(&two_page).unwrap(), 2);
+        assert_eq!(effective_copies(1, 1, true), 2);
+        assert_eq!(effective_copies(2, 1, true), 1);
+        assert_eq!(effective_copies(1, 3, true), 3);
     }
 
     #[test]

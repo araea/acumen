@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "gles",
-  "version": "1.2.0",
+  "version": "2.1.0",
   "display_name": "GLES 仓库",
   "summary": "轮询远天排序台收件箱，按订阅路由推送新单图文（含彩色架位速查）与交班/周期报告（含排序速查区间），维护纸单目录与打印包（份数/门号水印/归拢/清理），提供统计、状态、绑定与打印指令及完整控制台面板",
   "tagline": "远天排序单转微信推送",
@@ -121,18 +121,11 @@
       "description": "站点只读访问令牌"
     },
     {
-      "key": "target",
-      "label": "旧版单目标",
-      "kind": "string",
-      "default": "",
-      "description": "旧版单目标（subscriptions 为空时使用）；必须显式写 平台:group:ID 或 平台:private:ID，不再按 wxid/群号形状猜平台。"
-    },
-    {
       "key": "subscriptions",
-      "label": "定向订阅",
+      "label": "订阅组与接收人",
       "kind": "list",
       "default": [],
-      "description": "每组 recipients 接收人 target 必须显式写 平台:group:ID 或 平台:private:ID；其余字段为筛选规则。"
+      "description": "每组包含若干接收人与筛选规则；接收人 target 必须写显式目标：平台:group:ID 或 平台:private:ID。"
     },
     {
       "key": "reminders_enabled",
@@ -211,6 +204,13 @@
       "min": 1,
       "max": 5,
       "description": "1 到 5 份；配送单永远 1 份"
+    },
+    {
+      "key": "print_single_page_two",
+      "label": "单页排序单自动两份",
+      "kind": "bool",
+      "default": true,
+      "description": "排序单 PDF 只有 1 页时自动补到至少 2 份；多页排序单与配送单不重复"
     },
     {
       "key": "print_pack_delay",
@@ -404,6 +404,6 @@
   "entry": "bin/acumen-gles",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.0.6：GLES 推送卡片视觉升级——架位格长料号自动取末七位短码并在明细/悬停保留全码、末尾空排折叠；漆色名改为实色色块+高对比墨字（冰岛灰/瓦当绿拉开明度与彩度），深浅主题稳定可辨，杠P/试装与左右方向小徽标统一；订单明细列宽/行高/基线对齐，统计速查、构成面板与页脚收敛边框与重复徽标；16/13 列密架、全漆色矩阵、混放长料号真实 Chromium 边界与对比度回归 14/14。",
+  "release_notes": "2.1.0：新增「单页排序单自动两份」开关（默认开启）。排序单 PDF 只有 1 页时，打印包、单份直发与新单附件自动补到至少 2 份，避免尚未发运的单子只有一张可撕；已配置 2 份以上以配置为准，多页排序单与看板件配送单保持原份数；打印包索引同步记录单页规则，文件名与回执写清实际份数。",
   "version_epoch": 1
 }
