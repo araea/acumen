@@ -161,17 +161,20 @@
   },
   "releases": {
     "acumen": {
-      "tag": "v4.0.0"
+      "tag": "v4.0.0",
+      "url": "https://github.com/araea/acumen/releases/tag/v4.0.0"
     },
     "satori_wx": {
       "version": "v0.33.0",
       "versionCode": 76,
+      "url": "https://github.com/araea/satori-wx/releases/tag/v0.33.0",
       "artifact_sha256": "99c2891547f480862717d391a5991e0208a183ac3a3a057e54f1c7b213ca302f"
     },
     "satori_qq": {
       "version": "0.65.0",
       "versionCode": 220,
       "tag": "220-0.65.0",
+      "url": "https://github.com/araea/satori-qq/releases/tag/220-0.65.0",
       "artifact_sha256": "ca893de2d09147f2fc1d637d5d266870db01b5212204ea1077ebc7179a75007c"
     }
   },
@@ -180,5 +183,10 @@
     "path": "/var/www/bot-updates/acumen-v3",
     "https_verified": true,
     "caddy_immutable_cache": true
+  },
+  "commits": {
+    "acumen": "25e5550d3e6d854566524d686007ad366e00c396",
+    "satori_wx": "c81195e0e977c92aaa171571d5024c7badca9112",
+    "satori_qq": "1109e60efb9e670d0fcc2825b5089776fc915bfc"
   }
 }
