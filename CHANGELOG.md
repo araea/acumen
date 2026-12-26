@@ -1,3 +1,15 @@
+## 3.24.0
+
+**发送失败与处理详情全链路修复（宿主/控制台 3.24.0；repeater 1.1.0、anti_recall 1.1.2、webshot 1.2.2；proto 3.7.0 / sdk 3.8.0；TUF v37）。**
+
+- **复读商城表情失败闭环**：宿主 `parse_content` 统一段类型与属性名 snake_case（`emoji`→`face`、图片保留 `sub_type`/`summary`/`file_size`、`at` 保留 `type=all`、mface `emoji_id` 回退）；repeater 重建 `<mface>` 完整保留 `emoji_id`/`emoji_package_id`/`key`/`summary`，缺 `emoji_id` 自动降级为可见文字 `[summary]` 不再发空参数坏元素；图片保留 `sub-type`/`summary`；延迟复读、打断统一显式目标 + 幂等 `op_id` + `strict_http_failure`；尝试即刷新冷却防失败刷屏。
+- **可靠投递与回执对账**：`pending` 在飞期间 5 分钟宽限绝不提前对账，转 `unknown` 重置核对次数并保留真实失败 detail；对账支持 XML/商城表情匹配与内核 `message_id` 线索直采信，翻页上限 6 页；429/503 可证明未交给 QQ 的拒绝（`session_stabilizing`/`kernel_offline`/`rate_limit`/`outbound_queue`/`busy`/`media_transfer_failed`）由宿主按 `Retry-After` 有界后台自动重投（最多 5 次/5 分钟），成功后自动标记送达只送一次；结果不明绝不盲重发。
+- **防撤回**：`upload_url_for_local` 每次发送前新鲜上传（删除旧 `internal:` 句柄缓存，根治跨重启/清理 404 与串图）；`face`/`mface` 保真转存；RPC 超时/断流与 `send_unknown` 同等视为结果不明，不再触发纯文本重复兜底。
+- **网页截图**：显式目标 + 幂等 `op_id` + `strict_http_failure`；引用被拒（code=120）自动去引用重试一次；连续确定性失败才发送一条含原链接的纯文字兜底（出图成功不重复发文字）。
+- **控制台回执卡片**：XML 预览人性化（`[表情]`/`[图片]`/`[视频]`/`[文件] name`）；失败原因精准区分连接不稳、媒体未上传、-13100 元素被拒、120 平台拒收、110 不在群/禁言、404 资源失效、429 限流、结果未确认与真实 5xx；确定性失败主按钮「忽略」、不确定主按钮「再核对一次」，保留「不会重复发送」说明与技术详情/复制诊断。
+- **satori-qq 0.64.2 (218)**：持久化资源索引（快照+追加日志+原子压缩）、防跨重启 ID 碰撞与临时清理保护；mface 严格校验 400 `send_rejected`；内核错误码语义化（503 `send_unknown`/503 `media_transfer_failed`/400 `send_rejected` 且不熔断）；已发布并部署 `modules_update` 待重启。
+- **验证与发布**：`cargo test --locked --offline --workspace` 全过；`tests/receipts.py` 29/29、`tests/plugins.py` 306/306、`tests/delivery_and_recall.py` 41/41、`tests/config_truth.py` 17/17、`tests/versions.py` 14/14、`tests/console.py` 全过（ui_receipts_e2e 20/20）、`tests/redesign.py` 64/64、生产只读 UI 30/30；生产 `~/dev/acumen3` 升级 3.24.0（PID 25741，28 包/20 启用，双 Satori online+events_live，worker_errors=[]，回执 failed 0/unresolved 0），阿里云 TUF v37（42 文件）与 GitHub Release v3.24.0。详见 `docs/RELEASE.md`、`docs/release-3.24.0.json`、`docs/production-3.24.0.json`。
+
 ## 3.23.0
 
 **WebUI 体验精修与连接状态/日志/手势根治（宿主/控制台 3.23.0；28 个插件包、proto 3.7.0、sdk 3.8.0 与 TUF v36 不变）。**

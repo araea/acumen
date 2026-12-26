@@ -1,0 +1,103 @@
+{
+  "version": "3.24.0",
+  "recorded_at": 1798271726,
+  "upgraded_from": "3.23.0",
+  "host": "3.24.0",
+  "console_version": "3.24.0",
+  "host_pid": 25741,
+  "host_sha256": "7078901c728018b3b8c397ce35e052bf22dd88545f8174d95abfbae067c38e80",
+  "packages": 28,
+  "enabled_features": 20,
+  "satori": [
+    {
+      "platform": "wechat",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true,
+      "connected": true,
+      "name": "nawyjx"
+    },
+    {
+      "platform": "red",
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true,
+      "connected": true,
+      "name": "nawyjx"
+    }
+  ],
+  "worker_errors": [],
+  "doctor_ok": true,
+  "config_validate": true,
+  "receipts": {
+    "failed": 0,
+    "failed_dismissed": 38,
+    "unresolved": 0
+  },
+  "startup_warn_error_lines": 0,
+  "plugins_updated": {
+    "repeater": "1.1.0",
+    "anti_recall": "1.1.2",
+    "webshot": "1.2.2"
+  },
+  "console_bundle": {
+    "version": "3.24.0",
+    "files": 32,
+    "sha256": "643192d955200c4a13da7435e5dcfcabcd1896e62bbc8adecc706329086e63cb"
+  },
+  "update_remote": {
+    "checked_at": 1798271678,
+    "console": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/3.24.0",
+      "version": "3.24.0"
+    },
+    "core": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-3.24.0-android-aarch64.gz",
+      "notes": "",
+      "path": "core/3.24.0",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "e89e295a810db95e4357c2f608c64ae6976b7dea8cc2f7b2f0a8905fc2d9b6c0",
+      "size": 12116365,
+      "version": "3.24.0"
+    }
+  },
+  "prod_readonly_ui_probe": "30/30 (docs/prod-ui-results-3.24.0.json)",
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.24.0-20261226-155404",
+  "rollback": "restore backup bin/config/resources/run/state/trust/migration; bin/acumen.prev is 3.23.0, console/3.23.0 preserved; or acumen rollback repeater/anti_recall/webshot",
+  "cloud": {
+    "base": "https://120.26.241.127/bot-updates/acumen-v3",
+    "console_latest": "3.24.0",
+    "core_latest": "3.24.0",
+    "tuf_version": 37,
+    "files_uploaded": 42,
+    "https_verified": [
+      "console/latest.json",
+      "core/latest.json",
+      "metadata/timestamp.json",
+      "metadata/37.targets.json",
+      "console/3.24.0/bundle.json",
+      "console/3.24.0/app.js",
+      "core/3.24.0/core.json",
+      "core/3.24.0/acumen-3.24.0-android-aarch64.gz",
+      "targets/repeater-1.1.0",
+      "targets/anti_recall-1.1.2",
+      "targets/webshot-1.2.2"
+    ]
+  }
+}

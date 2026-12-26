@@ -1,0 +1,98 @@
+{
+  "version": "3.24.0",
+  "recorded_at": 1798271726,
+  "host": "3.24.0",
+  "console": "3.24.0",
+  "proto": "3.7.0",
+  "sdk": "3.8.0",
+  "plugins_changed": {
+    "repeater": {
+      "version": "1.1.0",
+      "filename": "repeater-1.1.0-e1-android-aarch64-termux.apkg",
+      "sha256": "8139dbb10ab680cad70b9a5a17994f141edc7fdbb539ddb69572c658aba906fc",
+      "size": 2616173
+    },
+    "anti_recall": {
+      "version": "1.1.2",
+      "filename": "anti_recall-1.1.2-e1-android-aarch64-termux.apkg",
+      "sha256": "593235d70d1dd71ca6d29e5058d18faa28ab8dda949b28ca64481bad9edb0a9f",
+      "size": 2991782
+    },
+    "webshot": {
+      "version": "1.2.2",
+      "filename": "webshot-1.2.2-e1-android-aarch64-termux.apkg",
+      "sha256": "343856b1d8b241f163d2edca265ee7cf1f7106e02e7687d068f4ca9c3c34fdb1",
+      "size": 6933221
+    }
+  },
+  "plugins_unchanged_other": 25,
+  "upstream_reference": "Satori v1 协议；QQ NT 内核 sendMsg 结果码与 mface 字段；微信/QQ 媒体上传语义",
+  "tuf": {
+    "timestamp_version": 37,
+    "targets_version": 37,
+    "snapshot_version": 37,
+    "timestamp_sha256": "18ad8221541af3499c01f93171bed0cdfff29df137e6b56ddfb2eb44e07199fe",
+    "targets_total": 370,
+    "published_files": 42,
+    "skipped_base_files": 517,
+    "sequence": [
+      "v36 baseline -> repo publish repeater 1.1.0 + anti_recall 1.1.2 + webshot 1.2.2 => v37 targets/snapshot/timestamp",
+      "publish-console 3.24.0 + publish-core 3.24.0; uploaded 42 files to Aliyun via ssh bot"
+    ]
+  },
+  "host_binary": {
+    "sha256": "7078901c728018b3b8c397ce35e052bf22dd88545f8174d95abfbae067c38e80",
+    "size": 29588200
+  },
+  "console_bundle": {
+    "sha256": "643192d955200c4a13da7435e5dcfcabcd1896e62bbc8adecc706329086e63cb",
+    "files": 32,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "version": "3.24.0"
+  },
+  "core": {
+    "sha256": "e89e295a810db95e4357c2f608c64ae6976b7dea8cc2f7b2f0a8905fc2d9b6c0",
+    "size": 12116365,
+    "filename": "acumen-3.24.0-android-aarch64.gz",
+    "source_sha256": "7078901c728018b3b8c397ce35e052bf22dd88545f8174d95abfbae067c38e80"
+  },
+  "artifacts": {
+    "acumen-3.24.0-android-aarch64.gz": {
+      "size": 12099923,
+      "sha256": "b1035f625f41594672cd59cf47f2dbedf4daf5b64d4fd4e2d12499219307c0ca"
+    },
+    "acumen-v3-3.24.0-offline.tar.gz": {
+      "size": 62391110,
+      "sha256": "248201345daa34524fec5f5a8b0c6db31837fab095fe386f99242e8f2a17db78"
+    },
+    "acumen-v3-3.24.0-repo.tar.gz": {
+      "size": 49894261,
+      "sha256": "a8d6c7d7069291c163475a332b9d8bd636f9304c320f1471afc01fdc7f974102"
+    },
+    "acumen-sdk-3.8.0.tar.gz": {
+      "size": 27629,
+      "sha256": "4cca07284bb74f94168d8d573cc1f3b448acd3fba53919cd22e7006c237555fd"
+    }
+  },
+  "tests": {
+    "cargo_test_workspace": "passed (host 27 passed / 7 ignored incl new retry-classification, normalize-segments, xml/mface/hint reconcile tests; repeater/anti_recall/webshot unit tests passed)",
+    "receipts_py": "29/29 (incl new 503 stabilizing + 429 rate_limit host auto-redelivery once)",
+    "plugins_py": "306/306 (incl new webshot reply-drop retry & deterministic failure link text fallback)",
+    "delivery_and_recall_py": "41/41",
+    "config_truth_py": "17/17",
+    "versions_py": "14/14",
+    "console_py": "passed (ui_audit 43/43, ui_stability 13/13, ui_receipts_e2e 20/20, interactive/gallery/oai/lifecycle)",
+    "redesign_py": "passed (ui_redesign_e2e 64/64)",
+    "prod_ui_readonly": "30/30 production (docs/prod-ui-results-3.24.0.json)",
+    "satori_qq": "test.sh 44 JVM + qqguard passed; release 218-0.64.2 published and staged modules_update"
+  },
+  "evidence": [
+    "docs/release-3.24.0.json",
+    "docs/production-3.24.0.json",
+    "docs/prod-ui-results-3.24.0.json",
+    "docs/release-meta.json"
+  ],
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-3.24.0-20261226-155404",
+  "github_release": "https://github.com/araea/acumen/releases/tag/v3.24.0",
+  "commit": "eebd1547d02a2d72efe0a9a29f15f772884626fe"
+}
