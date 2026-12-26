@@ -59,8 +59,8 @@
       "ok": true,
       "detail": {
         "anim": "none",
-        "mut": 0,
-        "child": 0,
+        "mut": 2,
+        "child": 1,
         "y0": 500,
         "y1": 500,
         "toast": "toast",

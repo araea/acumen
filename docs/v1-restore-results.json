@@ -175,12 +175,12 @@
     {
       "name": "welcome.verify_question",
       "ok": true,
-      "detail": "['欢迎 <at id=\"u-bad-verify\"/> 加入测试群～\\n群公告里有群规和常用信息，有问题直接问就好。\\n<at id=\"u-bad-verify\"/> 请回答入群问题']"
+      "detail": "['<at id=\"u-bad-verify\"/> 来啦，欢迎～\\n群公告里写着群规和常用信息，先看一眼，有问题直接问。\\n<at id=\"u-bad-verify\"/> 请回答入群问题']"
     },
     {
       "name": "welcome.record_listed",
       "ok": true,
-      "detail": "['欢迎 <at id=\"u-bad-verify\"/> 加入测试群～\\n群公告里有群规和常用信息，有问题直接问就好。\\n<at id=\"u-bad-verify\"/> 请回答入群问题', 'u-bad-verify 未能完成入群验证，已记录在案。', '验证未通过留档（本群共 1 条，第 1/1 页）：\\n1. u-bad-verify（u-bad-verify）· 验证超时 · 12 月 26 日 · 可复核移出\\n发「欢迎 记录 清除 1-1」清除留档；「欢迎 记录 移出 1-1」复核并批量移出；清除与移出都需要再次确认。未通过验证不等于潜水。']"
+      "detail": "['<at id=\"u-bad-verify\"/> 来啦，欢迎～\\n群公告里写着群规和常用信息，先看一眼，有问题直接问。\\n<at id=\"u-bad-verify\"/> 请回答入群问题', 'u-bad-verify 未能完成入群验证，已记录在案。', '验证未通过留档（本群共 1 条，第 1/1 页）：\\n1. u-bad-verify（u-bad-verify）· 验证超时 · 12 月 26 日 · 可复核移出\\n发「欢迎 记录 清除 1-1」清除留档；「欢迎 记录 移出 1-1」复核并批量移出；清除与移出都需要再次确认。未通过验证不等于潜水。']"
     },
     {
       "name": "welcome.review_plan",

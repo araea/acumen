@@ -62,7 +62,7 @@
     },
     "updates_page": {
       "ok": true,
-      "detail": "跳到正文\n知微\n更新与版本\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v3.23"
+      "detail": "跳到正文\n知微\n更新与版本\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v5.1."
     },
     "updates_hero_is_quiet_graphite": {
       "ok": true,
@@ -229,7 +229,7 @@
     },
     "settings_tab_system": {
       "ok": true,
-      "detail": "宿主与路径\n版本 v3.23.0 · PID 29953\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-co"
+      "detail": "宿主与路径\n版本 v5.1.0 · PID 12891\n刷新诊断\n实例根\n/data/data/com.termux/files/usr/tmp/ac3-con"
     },
     "logs_page": {
       "ok": true,

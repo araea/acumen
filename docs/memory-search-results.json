@@ -1,5 +1,5 @@
 {
-  "generated_at": 1798245308,
+  "generated_at": 1798293977,
   "total_seed_rows": 38,
   "expected_indexed": 37,
   "results": [
@@ -16,7 +16,7 @@
     {
       "name": "index.background_ready",
       "ok": true,
-      "detail": "{'index': {'building': False, 'high_water': 38, 'indexed_rows': 37, 'pending_estimate': 0, 'ready': True, 'schema': '2', 'size_bytes': 90112, 'source_max_id': 38, 'updated_at': 1798245299}, 'ok': True}"
+      "detail": "{'index': {'building': False, 'high_water': 38, 'indexed_rows': 37, 'pending_estimate': 0, 'ready': True, 'schema': '2', 'size_bytes': 90112, 'source_max_id': 38, 'updated_at': 1798293970}, 'ok': True}"
     },
     {
       "name": "index.status_fields",
@@ -36,7 +36,7 @@
     {
       "name": "search.result_fields",
       "ok": true,
-      "detail": "{'id': 7, 'sender': '阿伟', 'channel_name': '微信测试群', 'ts': 1798235276, 'flags': 1}"
+      "detail": "{'id': 7, 'sender': '阿伟', 'channel_name': '微信测试群', 'ts': 1798283948, 'flags': 1}"
     },
     {
       "name": "search.and_terms",
@@ -161,7 +161,7 @@
     {
       "name": "search.warm_latency",
       "ok": true,
-      "detail": "max=7.8ms avg=5.8ms"
+      "detail": "max=3.4ms avg=2.5ms"
     },
     {
       "name": "cli.search_json_filters",
@@ -171,12 +171,12 @@
     {
       "name": "cli.search_human",
       "ok": true,
-      "detail": " 1. 12-25 04:44  [测试群甲] 小明: 今天天气真好，知微记忆搜索上线了\n\n显示 1 条 · 848.0 ms · 已索引 37 条\n"
+      "detail": " 1. 12-25 18:16  [测试群甲] 小明: 今天天气真好，知微记忆搜索上线了\n\n显示 1 条 · 446.0 ms · 已索引 37 条\n"
     },
     {
       "name": "cli.index_incremental_noop",
       "ok": true,
-      "detail": "(0, {'high_water': 38, 'indexed': 0, 'indexed_rows': 37, 'ok': True, 'path': '/data/data/com.termux/files/usr/tmp/ac3-memory-search/root/data/search.db', 'scanned': 0, 'seconds': 0.0, 'size_bytes': 90112, 'updated_at': 1798245299})"
+      "detail": "(0, {'high_water': 38, 'indexed': 0, 'indexed_rows': 37, 'ok': True, 'path': '/data/data/com.termux/files/usr/tmp/ac3-memory-search/root/data/search.db', 'scanned': 0, 'seconds': 0.0, 'size_bytes': 90112, 'updated_at': 1798293970})"
     },
     {
       "name": "ui.memory_e2e",
@@ -186,7 +186,7 @@
     {
       "name": "cli.index_rebuild_offline",
       "ok": true,
-      "detail": "(0, {'high_water': 38, 'indexed': 37, 'indexed_rows': 37, 'ok': True, 'path': '/data/data/com.termux/files/usr/tmp/ac3-memory-search/root/data/search.db', 'scanned': 38, 'seconds': 0.872, 'size_bytes': 98304, 'updated_at': 1798245308}, '')"
+      "detail": "(0, {'high_water': 38, 'indexed': 37, 'indexed_rows': 37, 'ok': True, 'path': '/data/data/com.termux/files/usr/tmp/ac3-memory-search/root/data/search.db', 'scanned': 38, 'seconds': 0.417, 'size_bytes': 98304, 'updated_at': 1798293977}, '')"
     }
   ],
   "count": 37,

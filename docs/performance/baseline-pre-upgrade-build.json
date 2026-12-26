@@ -1,0 +1,26 @@
+{
+  "schema": "araea-performance/v1",
+  "phase": "pre-architecture-upgrade",
+  "worktree_revision": "89926cff730bd4fa4cc4047754d7657a304a23ee",
+  "target_dir": "/data/data/com.termux/files/home/.cache/araea/pre-upgrade-target",
+  "cold": {
+    "profile": "dev",
+    "seconds": 62.123,
+    "returncode": 0,
+    "binary_bytes": 163442112
+  },
+  "incremental": {
+    "profile": "dev",
+    "seconds": 0.72,
+    "returncode": 0
+  },
+  "release": {
+    "profile": "release",
+    "seconds": 155.968,
+    "returncode": 0,
+    "binary_bytes": 32562120
+  },
+  "notes": [
+    "Measured in a detached worktree at the original Acumen HEAD using an isolated external target directory."
+  ]
+}

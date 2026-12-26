@@ -1,0 +1,26 @@
+{
+  "schema": "araea-build-profile-benchmark/v1",
+  "host": "Android-17-aarch64-8-core Termux, cargo 1.100.1 / rustc 1.100.1",
+  "scope": "isolated clean release target directory, cargo build --locked --offline -p acumen-host --profile release, lto=thin, panic=abort, strip=debuginfo",
+  "measurements": [
+    {
+      "codegen_units": 1,
+      "release_seconds": 268.715,
+      "binary_bytes": 22013344,
+      "note": "smallest binary, but release compile is about 2.1x slower"
+    },
+    {
+      "codegen_units": 8,
+      "release_seconds": 127.603,
+      "binary_bytes": 26990576,
+      "note": "selected default: build throughput much closer to the pre-LTO baseline while still shrinking the shipped binary; 4.0/5.0-era deployed host was 40183264 B"
+    }
+  ],
+  "selected_codegen_units": 8,
+  "final_isolated_release_seconds": 159.746,
+  "final_shipped_binary_bytes": 26213080,
+  "notes": [
+    "The final isolated measurement was repeated after the complete 5.1.0 source freeze and includes normal phone thermal variation; the earlier cgu=8 run was 127.603 s.",
+    "Cold dev build (final isolated measurement): 63.534 s / 163655296 B; incremental dev rebuild: 0.632 s."
+  ]
+}

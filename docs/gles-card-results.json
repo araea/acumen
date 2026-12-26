@@ -25,7 +25,7 @@
       "minFlagContrast": 6.73,
       "variantLegend": 3,
       "orderRows": [],
-      "shot": "gles-rack-16-light.png"
+      "shot": ""
     },
     {
       "file": "rack-16-dark.html",
@@ -49,7 +49,7 @@
       "minFlagContrast": 7.47,
       "variantLegend": 3,
       "orderRows": [],
-      "shot": "gles-rack-16-dark.png"
+      "shot": ""
     },
     {
       "file": "rack-13.html",
@@ -73,7 +73,7 @@
       "minFlagContrast": 6.73,
       "variantLegend": 3,
       "orderRows": [],
-      "shot": "gles-rack-13-light.png"
+      "shot": ""
     },
     {
       "file": "rack-13-dark.html",
@@ -97,7 +97,7 @@
       "minFlagContrast": 7.47,
       "variantLegend": 3,
       "orderRows": [],
-      "shot": "gles-rack-13-dark.png"
+      "shot": ""
     },
     {
       "file": "rack-variants.html",
@@ -121,7 +121,7 @@
       "minFlagContrast": 6.73,
       "variantLegend": 3,
       "orderRows": [],
-      "shot": "gles-rack-variants-light.png"
+      "shot": ""
     },
     {
       "file": "rack-variants-dark.html",
@@ -145,7 +145,7 @@
       "minFlagContrast": 7.47,
       "variantLegend": 3,
       "orderRows": [],
-      "shot": "gles-rack-variants-dark.png"
+      "shot": ""
     },
     {
       "file": "rack-mixed-long.html",
@@ -185,7 +185,7 @@
           "mainH": 22.8
         }
       ],
-      "shot": "gles-rack-mixed-long-light.png"
+      "shot": ""
     },
     {
       "file": "rack-mixed-long-dark.html",
@@ -225,7 +225,7 @@
           "mainH": 22.8
         }
       ],
-      "shot": "gles-rack-mixed-long-dark.png"
+      "shot": ""
     },
     {
       "file": "summary-ranges.html",
@@ -248,7 +248,7 @@
       "trialCells": 0,
       "variantLegend": 0,
       "orderRows": [],
-      "shot": "gles-summary-ranges-light.png"
+      "shot": ""
     },
     {
       "file": "summary-ranges-dark.html",
@@ -271,7 +271,7 @@
       "trialCells": 0,
       "variantLegend": 0,
       "orderRows": [],
-      "shot": "gles-summary-ranges-dark.png"
+      "shot": ""
     },
     {
       "file": "card.html",
@@ -294,7 +294,7 @@
       "trialCells": 0,
       "variantLegend": 0,
       "orderRows": [],
-      "shot": "gles-card-light.png"
+      "shot": ""
     },
     {
       "file": "card-dark.html",
@@ -317,7 +317,7 @@
       "trialCells": 0,
       "variantLegend": 0,
       "orderRows": [],
-      "shot": "gles-card-dark.png"
+      "shot": ""
     },
     {
       "file": "orders.html",
@@ -387,7 +387,7 @@
           "mainH": 22.8
         }
       ],
-      "shot": "gles-orders-light.png"
+      "shot": ""
     },
     {
       "file": "orders-dark.html",
@@ -457,7 +457,7 @@
           "mainH": 22.8
         }
       ],
-      "shot": "gles-orders-dark.png"
+      "shot": ""
     },
     {
       "file": "colors.html",
@@ -621,7 +621,7 @@
           "mainH": 22.8
         }
       ],
-      "shot": "gles-color-matrix-light.png"
+      "shot": ""
     },
     {
       "file": "colors-dark.html",
@@ -785,7 +785,7 @@
           "mainH": 22.8
         }
       ],
-      "shot": "gles-color-matrix-dark.png"
+      "shot": ""
     }
   ]
 }

@@ -43,7 +43,7 @@
     {
       "name": "console.hot_update_applied",
       "ok": true,
-      "detail": "{'ok': True, 'report': {'files': 30, 'previous': '未安装', 'updated': True, 'version': '9.9.9'}}"
+      "detail": "{'ok': True, 'report': {'files': 31, 'previous': '未安装', 'updated': True, 'version': '9.9.9'}}"
     },
     {
       "name": "console.installed_signed_version",
@@ -58,7 +58,7 @@
     {
       "name": "console.served_new_assets",
       "ok": true,
-      "detail": "22927"
+      "detail": "23483"
     },
     {
       "name": "core.tamper_rejected_and_exe_kept",
@@ -68,7 +68,7 @@
     {
       "name": "core.update_staged_verified",
       "ok": true,
-      "detail": "{'ok': True, 'report': {'from': '3.21.0', 'installed': True, 'restart_required': True, 'restarting': False, 'updated': True, 'version': '9.9.9'}}"
+      "detail": "{'ok': True, 'report': {'from': '5.1.0', 'installed': True, 'restart_required': True, 'restarting': False, 'updated': True, 'version': '9.9.9'}}"
     },
     {
       "name": "core.exe_replaced_and_prev_kept",
@@ -88,7 +88,7 @@
     {
       "name": "core.manual_rollback",
       "ok": true,
-      "detail": "{'ok': True, 'report': {'from': '3.21.0', 'restart_required': True, 'restarting': False, 'rolled_back': True, 'to': '3.21.0'}}"
+      "detail": "{'ok': True, 'report': {'from': '5.1.0', 'restart_required': True, 'restarting': False, 'rolled_back': True, 'to': '5.1.0'}}"
     },
     {
       "name": "core.manual_rollback_recorded",
@@ -103,7 +103,7 @@
     {
       "name": "health.marked_healthy",
       "ok": true,
-      "detail": "{'status': 'healthy', 'from_version': '3.0.0', 'to_version': '3.21.0', 'previous_exe': '/data/data/com.termux/files/usr/tmp/ac3-update-assets/root/bin/acumen.prev', 'installed_at': 1798238175, 'starts': 1, 'healthy_at': 1798238176, 'error': ''}"
+      "detail": "{'status': 'healthy', 'from_version': '3.0.0', 'to_version': '5.1.0', 'previous_exe': '/data/data/com.termux/files/usr/tmp/ac3-update-assets/root/bin/acumen.prev', 'installed_at': 1798294135, 'starts': 1, 'healthy_at': 1798294137, 'error': ''}"
     },
     {
       "name": "health.auto_rollback_on_second_unhealthy_start",

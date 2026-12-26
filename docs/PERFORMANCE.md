@@ -85,3 +85,12 @@
 - 媒体流式上传：宿主/适配器统一以 64 KiB 分块流式构造 multipart body，替代整文件读入内存；对 64 MiB 文件峰值工作缓冲从 64 MiB 降至 64 KiB（**1024×**），WX/QQ 落盘同时增量 SHA-256，避免整文件拷贝与额外读取。代码路径：`crates/adapter/src/hub.rs::upload_media_file`、`crates/host/src/services/media.rs`、`satori-wx/native/tempstore.cpp`、`satori-qq/.../Resources.java`。
 - 发送/对账：`SendReceipt`/`RetryClass` 统一后，`unknown` 不自动重发，80 条回执批量对账仍为 1 次 HTTP（80×）；`tests/receipts.py` 29/29 通过，`tests/e2e.py` 58/58。
 - 原始数据：`docs/architecture-bench-5.0.0.json`；详细架构：`docs/architecture-5.0.0.md`。
+
+## 10. 5.1.0 架构升级：构建缓存、宿主管线与流式媒体实测（release / aarch64 Termux）
+
+- 宿主 release 二进制：5.0.0 发布产物 40,183,264 B → 5.1.0 26,213,080 B（**-34.8%**）；升级前 HEAD（`89926cf`）隔离重建 32,562,120 B → **-19.5%**。release 配置：thin LTO、`codegen-units=8`、strip debuginfo、panic abort；对比测试 cgu=1 为 22,013,344 B/268.715 s，cgu=8 为 26,990,576 B/127.603 s，最终隔离实测 159.746 s（`docs/performance/profile-codegen-units.json`）。
+- 构建：外部缓存目录隔离 target/dex/APK/日志；dev 冷编译 63.534 s（升级前 62.123 s），增量重建 0.632 s（升级前 0.720 s）；WX 暖构建 2.8 s（按源文件原生对象缓存），QQ 暖构建 4.1 s（javac 增量 + D8/原生摘要缓存）；源码工作区无 `target/`/`build/` 产物。`docs/performance/build-cache-timings.json`。
+- 宿主启动/READY：初始快照 1079.227 ms → 5.1.0 **843.246 ms（-21.9%）**；生产进程观测 11 进程 / 160,844 KiB RSS（`docs/performance/after-architecture-upgrade.json`）。
+- 实时探针（`acumen-mock-satori` + probe 插件，`scripts/araea perf live`）：事件端到端 **14.078 ms**；32 频道发送吞吐 **204.452 msg/s**；1 秒慢发送期间控制面 p95 **9.438 ms**（max 10.936 ms）；32 MiB 流式上传宿主 RSS 峰值仅 **+940 KiB**（56,716→57,656 KiB，639 ms），mock 夹具自身缓冲峰值 94,596 KiB 单独记录、不冒充宿主数据。
+- 原始数据：`docs/performance/live-mock.json`、`after-architecture-upgrade.json`、`after-architecture-upgrade-build.json`、`baseline-5.0.0.json`、`baseline-pre-upgrade-build.json`；架构与边界详见 `docs/architecture-upgrade.md`。
+

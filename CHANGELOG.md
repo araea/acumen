@@ -1,3 +1,17 @@
+## 5.1.0
+
+**宿主自持目标句柄、构建缓存与能力预检修复（宿主/控制台/SDK 5.1.0；anti_recall 1.2.1、stats 1.3.1；其余 26 包复用 5.0.0）。**
+
+- **目标边界**：SDK 新增不透明 `TargetRef`（`r1_` 句柄、worker generation 绑定、5 分钟过期、4096 上限）；宿主新增 `target.resolve`/`message.send`/`media.upload`，插件不再接触平台名、线网 ID、适配器登录或重试状态。anti_recall 1.2.1 跨平台转存按目标账号上传媒体，修复微信句柄发往 QQ 404 丢图；stats 1.3.1 补齐默认平台配置分组。
+- **构建与运行时**：外部缓存隔离 target/APK/dex/日志；`scripts/araea`、`Makefile`、`workspace-layout.toml` 与边界检查落地 checker/test/perf/build 入口；release 使用 thin LTO、`codegen-units=8`、strip、panic abort。宿主二进制 40,183,264 B → 26,213,080 B（-34.8%）；启动/READY 1079 ms → 843 ms（-21.9%）；release 编译 159.7 s 隔离实测（cgu=8 首次 127.6 s，cgu=1 269 s），dev 增量 0.63 s；mock 事件 14.1 ms、发送 204 msg/s、慢发送控制面 p95 9.4 ms；32 MiB 流式上传宿主 RSS 峰值 +940 KiB；WX/QQ 暖构建 2.8 s / 4.1 s。
+- **修复与验证**：合并转发折叠为单 `message` 元素、纯文本尖括号占位不计元素、事件日志平台别名、插件锁版缓存失效、mock 按序广播与能力声明；全量回归 43/43（含 target_ref 9/9、delivery_and_recall 42/42、plugins 306/306）、e2e 58/58、WX/QQ 测试与构建通过；TUF v40→v41、本机生产升级与 GitHub Release `v5.1.0` 完成。详见 `docs/RELEASE.md`、`docs/architecture-upgrade.md`、`docs/release-5.1.0.json`、`docs/production-5.1.0.json`。
+
+## 5.0.0
+
+**统一适配器契约、流式媒体与能力缓存（宿主/控制台/SDK 5.0.0；proto 3.8.0；oai 1.14.0、ambient 1.7.0、gles 1.2.0、webshot 1.3.0；适配器 satori-wx v0.34.0 / satori-qq 0.66.0）。**
+
+- 三仓共享 `satori-link/v1` 契约升级（统一鉴权、READY/session epoch/sequence/resume、心跳、能力快照 digest/limits、`SendReceipt`/`RetryClass`、错误 envelope、`MediaRef`、health/status 公共字段）；宿主新增 `capabilities_get` 与 SDK 缓存；媒体全链路 64 KiB 流式上传；能力快照查询 440×、流式上传缓冲 -1024×。详见 `docs/architecture-5.0.0.md`、`docs/RELEASE.md`。
+
 ## 4.0.0
 
 **三仓职责硬边界与 Acumen 宿主模块化：平台内核细节不再进入宿主/插件，统一身份/会话/目标/回执/存储/调度/包信任边界，实测检索与查询热点 100x+。**

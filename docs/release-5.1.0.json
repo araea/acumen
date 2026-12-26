@@ -1,0 +1,236 @@
+{
+  "version": "5.1.0",
+  "recorded_at": 1798294971,
+  "host": "5.1.0",
+  "console": "5.1.0",
+  "proto": "3.8.0",
+  "sdk": "5.1.0",
+  "plugins_changed": {
+    "anti_recall": "1.2.1",
+    "stats": "1.3.1"
+  },
+  "plugins_unchanged_other": 26,
+  "architecture": {
+    "adapter_contract": "satori-link/v1",
+    "target_boundary": "SDK TargetRef r1_ handles from target.resolve; message.send and media.upload resolve host-side; handles are worker/generation-scoped and expire after 5 minutes; no platform name, wire ID or adapter URL reaches plugins.",
+    "workspace_layers": [
+      "host",
+      "proto",
+      "contract/runtime crates",
+      "sdk",
+      "mock",
+      "probe",
+      "optional plugins"
+    ],
+    "builder": "scripts/araea + Makefile; external cache ${XDG_CACHE_HOME:-~/.cache}/araea; sccache when present; reproducibility via SOURCE_DATE_EPOCH",
+    "plugin_changes": [
+      "anti_recall 1.2.1 uploads media for the destination login (fixes cross-platform WeChat->QQ 404)",
+      "stats 1.3.1 adds section metadata for default platform config"
+    ]
+  },
+  "satori_contract": {
+    "version": "satori-link/v1",
+    "shared_repos": [
+      "acumen",
+      "satori-wx",
+      "satori-qq"
+    ],
+    "fixtures": 8,
+    "validate_all_repos": true,
+    "smoke_offline_passed": 56
+  },
+  "tuf": {
+    "baseline_timestamp_version": 40,
+    "timestamp_version": 41,
+    "targets_version": 41,
+    "snapshot_version": 41,
+    "timestamp_sha256": "77fa69591d2e112e62c59b22f3e13caf3399b13f76735386e92ba217e48a57f9",
+    "targets_sha256": "15e3104f83c1892f1a262c5c5f74c4183ee439412f7253cfe9f1e6d2b63a10cc",
+    "snapshot_sha256": "56c5c08292d41ed6bbc9948782c00c13dc5afce377655823c399b79d403d08af",
+    "targets_total": 388,
+    "published_files": 41,
+    "skipped_base_files": 680,
+    "console_files": 32,
+    "targets_verified": [
+      "anti_recall 1.2.1",
+      "stats 1.3.1"
+    ]
+  },
+  "host_binary": {
+    "sha256": "135a4ecbf98ccf04071f717c4d9ee769f894973b59e2f100eb1f0f7d3695ae58",
+    "size": 26213080
+  },
+  "console_bundle": {
+    "sha256": "a537d848a76124965abdc096837902ff888a3401135477bcbe22bd193bcec395",
+    "files": 31,
+    "download_files": 32,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "version": "5.1.0"
+  },
+  "core": {
+    "binary_size": 26213080,
+    "filename": "acumen-5.1.0-android-aarch64.gz",
+    "kind": "core",
+    "published": true,
+    "sha256": "156858b9e0d4dd099431559dd21166a68f26a74dbabf715d3d48285545927766",
+    "size": 11341885,
+    "version": "5.1.0"
+  },
+  "artifacts": {
+    "acumen-5.1.0-android-aarch64.gz": {
+      "size": 11332997,
+      "sha256": "affae709bdeebeb15e83b2f3ea6b05d54d6c03c249130333f6fb595642c42fd5"
+    },
+    "acumen-v3-5.1.0-offline.tar.gz": {
+      "size": 63702210,
+      "sha256": "32cab143807d594f9860a9940ee48c7ac347274e00af6187748db0d9acbabba6"
+    },
+    "acumen-v3-5.1.0-repo.tar.gz": {
+      "size": 51984989,
+      "sha256": "f47a14a5ddedc16472317639916d0338f68b3ebf38606fd958d74663757a7515"
+    },
+    "acumen-sdk-5.1.0.tar.gz": {
+      "size": 31032,
+      "sha256": "bb3e75153085c6ea7807ad995bc3f10d3c86246d7f34286a9e8efe7292865c4c"
+    }
+  },
+  "performance": [
+    {
+      "name": "host_binary_size",
+      "pre_upgrade_shipped_bytes": 40183264,
+      "pre_upgrade_isolated_build_bytes": 32562120,
+      "final_bytes": 26213080,
+      "reduction_vs_shipped_percent": 34.8,
+      "source": "docs/performance/after-architecture-upgrade.json"
+    },
+    {
+      "name": "host_startup_ready_ms",
+      "pre": 1079.227,
+      "final": 843.246,
+      "speedup_x": 1.28,
+      "source": "docs/performance/after-architecture-upgrade.json"
+    },
+    {
+      "name": "release_build_seconds",
+      "pre_isolated": 155.968,
+      "final_isolated": 159.746,
+      "first_cgu8_run": 127.603,
+      "cgu1_run": 268.715,
+      "selected_codegen_units": 8,
+      "source": "docs/performance/profile-codegen-units.json"
+    },
+    {
+      "name": "incremental_dev_build_seconds",
+      "pre": 0.72,
+      "final": 0.632,
+      "source": "docs/performance/after-architecture-upgrade-build.json"
+    },
+    {
+      "name": "mock_event_e2e_latency_ms",
+      "final": 14.078,
+      "source": "docs/performance/live-mock.json"
+    },
+    {
+      "name": "mock_send_throughput_per_second",
+      "final": 204.452,
+      "source": "docs/performance/live-mock.json"
+    },
+    {
+      "name": "control_plane_p95_during_slow_send_ms",
+      "final": 9.438,
+      "source": "docs/performance/live-mock.json"
+    },
+    {
+      "name": "media_streaming_upload_host_rss_delta_kb",
+      "upload_bytes": 33554432,
+      "final_delta": 940,
+      "duration_ms": 639.253,
+      "source": "docs/performance/live-mock.json"
+    },
+    {
+      "name": "capability_snapshot_http_fetch_vs_cached_lookup",
+      "http_fetch_parse_digest_ms": 0.841311,
+      "cached_lookup_ms": 0.001912,
+      "speedup_x": 440.1,
+      "source": "docs/architecture-bench-5.0.0.json"
+    },
+    {
+      "name": "media_stream_upload_buffer",
+      "new_peak_buffer_bytes": 65536,
+      "reduction_x_at_64mib": 1024,
+      "source": "crates/adapter/src/hub.rs upload_media_file"
+    },
+    {
+      "name": "history_search_revision_cache",
+      "cold_ms": 66.265,
+      "hot_avg_ms": 0.09,
+      "speedup_x": 740.3,
+      "source": "docs/architecture-bench-4.0.0.json"
+    },
+    {
+      "name": "indexed_message_lookup_100k",
+      "old_median_ms": 24.264,
+      "new_median_ms": 0.0122,
+      "speedup_x": 1983,
+      "source": "tests/delivery_and_recall.py"
+    }
+  ],
+  "tests": {
+    "scripts_araea_check_host": "passed",
+    "scripts_araea_check_contract": "passed (validate --all-repos + smoke 56)",
+    "scripts_araea_check_plugin": "passed all optional plugins",
+    "scripts_araea_test_smoke": "passed",
+    "scripts_araea_test_e2e": "58/58",
+    "full_suite": "43/43 passed (docs/test-suite-results.json)",
+    "target_ref": "9/9",
+    "delivery_and_recall": "42/42 (perf lookup ~1890x)",
+    "plugins": "306/306",
+    "console": "passed",
+    "install": "passed",
+    "redesign": "64/64 passed",
+    "satori_wx": "./test.sh + build v0.34.0 passed, warm rebuild ~2.8s",
+    "satori_qq": "./test.sh 44 JVM + qqguard + build 0.66.0 passed, warm rebuild ~4.1s"
+  },
+  "releases": {
+    "acumen": {
+      "tag": "v5.1.0",
+      "url": "https://github.com/araea/acumen/releases/tag/v5.1.0"
+    },
+    "satori_wx": {
+      "version": "v0.34.0",
+      "commit": "e50ad3caf1767384960db9cfb0e692d8186fc4a0",
+      "note": "build script commit only; existing v0.34.0 release artifact unchanged"
+    },
+    "satori_qq": {
+      "version": "0.66.0",
+      "versionCode": 221,
+      "tag": "221-0.66.0",
+      "commit": "86674af3744ea91bde9414874a82b6c0de2638c8",
+      "note": "build/release/share script commit only; existing 221-0.66.0 release artifact unchanged"
+    }
+  },
+  "cloud": {
+    "host": "120.26.241.127",
+    "path": "/var/www/bot-updates/acumen-v3",
+    "https_verified": true,
+    "caddy_immutable_cache": true,
+    "satori_versioned_immutable_cache": true,
+    "console_core_latest": "5.1.0",
+    "timestamp_version": 41,
+    "targets_verified": [
+      "anti_recall 1.2.1",
+      "stats 1.3.1"
+    ],
+    "note": "Aliyun edge only serves static updates/console/core; ssh bot is the publish channel; no bot daemon on cloud because WeChat/QQ kernels are Android-only."
+  },
+  "commits": {
+    "acumen": "c7ff1054a74796b448a968d21bda51160b9af735",
+    "satori_wx": "e50ad3caf1767384960db9cfb0e692d8186fc4a0",
+    "satori_qq": "86674af3744ea91bde9414874a82b6c0de2638c8"
+  },
+  "local_production": {
+    "record": "docs/production-5.1.0.json",
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-5.1.0-20261226-141748",
+    "rollback": "/data/data/com.termux/files/home/dev/acumen3/backups/architecture-upgrade-20261226T141751Z"
+  }
+}

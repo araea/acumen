@@ -1,0 +1,24 @@
+{
+  "schema": "araea-build-cache/v1",
+  "captured_on": "Android-17-aarch64 Termux",
+  "acumen": {
+    "cold_dev_seconds": 63.534,
+    "incremental_dev_seconds": 0.632,
+    "cold_release_seconds": 159.746,
+    "release_binary_bytes": 26213080,
+    "source": "docs/performance/after-architecture-upgrade-build.json"
+  },
+  "satori_wx": {
+    "test_entry_seconds": 6.569,
+    "warm_incremental_build_seconds": [2.803, 2.837],
+    "output_dir": "~/.cache/araea/satori-wx/v0.34.0",
+    "cache": "per-source C++/C objects with header mtime checks; module zip re-zipped with -X"
+  },
+  "satori_qq": {
+    "test_entry_seconds": 18.788,
+    "warm_incremental_build_seconds": [4.379, 4.128],
+    "output_dir": "~/.cache/araea/satori-qq/0.66.0",
+    "cache": "source digest javac incremental compile, class-hash D8 cache, dex/native hash link cache"
+  },
+  "workspace_hygiene": "No target/, build/, dex/ or apk/ artifacts remain inside the three source checkouts."
+}

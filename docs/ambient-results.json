@@ -28,7 +28,7 @@
     {
       "name": "ambient.member_avatar_saved",
       "ok": true,
-      "detail": "{'u1': {'user': 'u1', 'name': 'u1', 'avatar': 'http://127.0.0.1:49635/cat.png', 'note': '一只橘猫趴在键盘上', 'checked_at': 1798237750, 'seen_at': 1798237750}}"
+      "detail": "{'u1': {'user': 'u1', 'name': 'u1', 'avatar': 'http://127.0.0.1:54445/cat.png', 'note': '一只橘猫趴在键盘上', 'checked_at': 1798293753, 'seen_at': 1798293753}}"
     },
     {
       "name": "ambient.member_avatar_injected",
@@ -58,7 +58,7 @@
     {
       "name": "ambient.learning_profile_saved",
       "ok": true,
-      "detail": "{'style': ['句子短'], 'expressions': ['好家伙'], 'replies': ['顺着吐槽'], 'updated_at': 1798237751}"
+      "detail": "{'style': ['句子短'], 'expressions': ['好家伙'], 'replies': ['顺着吐槽'], 'updated_at': 1798293754}"
     },
     {
       "name": "ambient.learning_injected_into_prompt",
@@ -73,7 +73,7 @@
     {
       "name": "ambient.sticker_auto_vision_label",
       "ok": true,
-      "detail": "[{'id': 1, 'file': '431ced6916a2a21a.png', 'mime': 'image/png', 'ext': 'png', 'label': '猫猫歪头', 'source': 'ambient', 'group': 'g-amb', 'from_user': 'u1', 'added_at': 1798237751, 'uses': 0, 'last_used': 0, 'bytes': 68, 'width': 1, 'height': 1, 'digest': '431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460', 'label_auto': True, 'vision_at': 1798237751}]"
+      "detail": "[{'id': 1, 'file': '431ced6916a2a21a.png', 'mime': 'image/png', 'ext': 'png', 'label': '猫猫歪头', 'source': 'ambient', 'group': 'g-amb', 'from_user': 'u1', 'added_at': 1798293754, 'uses': 0, 'last_used': 0, 'bytes': 68, 'width': 1, 'height': 1, 'digest': '431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460', 'label_auto': True, 'vision_at': 1798293754}]"
     },
     {
       "name": "ambient.sticker_sent_with_reply",
@@ -83,7 +83,7 @@
     {
       "name": "ambient.sticker_use_counted",
       "ok": true,
-      "detail": "[{'id': 1, 'file': '431ced6916a2a21a.png', 'mime': 'image/png', 'ext': 'png', 'label': '猫猫歪头', 'source': 'ambient', 'group': 'g-amb', 'from_user': 'u1', 'added_at': 1798237751, 'uses': 1, 'last_used': 1798237751, 'bytes': 68, 'width': 1, 'height': 1, 'digest': '431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460', 'label_auto': True, 'vision_at': 1798237751}]"
+      "detail": "[{'id': 1, 'file': '431ced6916a2a21a.png', 'mime': 'image/png', 'ext': 'png', 'label': '猫猫歪头', 'source': 'ambient', 'group': 'g-amb', 'from_user': 'u1', 'added_at': 1798293754, 'uses': 1, 'last_used': 1798293754, 'bytes': 68, 'width': 1, 'height': 1, 'digest': '431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460', 'label_auto': True, 'vision_at': 1798293754}]"
     },
     {
       "name": "ambient.management_recall",
@@ -103,7 +103,7 @@
     {
       "name": "ambient.scan_tick_scheduled",
       "ok": true,
-      "detail": "1798237757"
+      "detail": "1798293760"
     },
     {
       "name": "ambient.scan_job_ran_and_replied",

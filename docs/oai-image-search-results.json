@@ -18,7 +18,7 @@
     {
       "name": "image_search.need_content_fields_in_tool_result",
       "ok": true,
-      "detail": "[[], ['{\"attached_images\":2,\"backend\":\"deepseek\",\"count\":3,\"hint\":\"图片链接为 DeepSeek 临时直链（7 天内有效）；发送图片用 satori_action send parts（type=image, source=图片链接），看大图用 view_image。\",\"ok\":true,\"results\":[{\"authority\":3,\"content_images\":[{\"alt\":\"正文图\",\"url\":\"http://127.0.0.1:54427/img/result-a.png\"}],\"content_text\":\"页面正文第']]"
+      "detail": "[[], ['{\"attached_images\":2,\"backend\":\"deepseek\",\"count\":3,\"hint\":\"图片链接为 DeepSeek 临时直链（7 天内有效）；发送图片用 satori_action send parts（type=image, source=图片链接），看大图用 view_image。\",\"ok\":true,\"results\":[{\"authority\":3,\"content_images\":[{\"alt\":\"正文图\",\"url\":\"http://127.0.0.1:33389/img/result-a.png\"}],\"content_text\":\"页面正文第']]"
     },
     {
       "name": "image_search.image_attachment_delivered_to_model",

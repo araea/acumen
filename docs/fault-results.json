@@ -53,12 +53,12 @@
     {
       "name": "update.repo_has_v2_target",
       "ok": true,
-      "detail": "['51192610c990c753cc0cfac5ac9d904ecda64ee267c2fa89a700bd79edc1090c.echo-3.0.0-e1-android-aarch64-termux.apkg', '269a18e3087cb9532e1233e71b9efda499687d09c7966d4602655d805cc9b228.echo-3.0.1-e1-android-aarch64-termux.apkg']"
+      "detail": "['d37cb8474d55714c54c7fe7ed0159e0bf3cd88f09b973b18789aa88bf4fc856d.echo-3.0.0-e1-android-aarch64-termux.apkg', 'a9631d0a7ff08813aaceaa57e9629ad38d70a35d091a9008fa2d7ecc6f3e3bdb.echo-3.0.1-e1-android-aarch64-termux.apkg']"
     },
     {
       "name": "update.interrupted_apply_rejected",
       "ok": true,
-      "detail": "('69a18e3087cb9532e1233e71b9efda499687d09c7966d4602655d805cc9b228.echo-3.0.1-e1-android-aarch64-termux.apkg: No such file or directory (os error 2)\",\\n      \"id\": \"echo\",\\n      \"reason\": \"download_failed\",\\n      \"version\": \"3.0.1\"\\n    }\\n  ]\\n}\\n', '')"
+      "detail": "('9631d0a7ff08813aaceaa57e9629ad38d70a35d091a9008fa2d7ecc6f3e3bdb.echo-3.0.1-e1-android-aarch64-termux.apkg: No such file or directory (os error 2)\",\\n      \"id\": \"echo\",\\n      \"reason\": \"download_failed\",\\n      \"version\": \"3.0.1\"\\n    }\\n  ]\\n}\\n', '')"
     },
     {
       "name": "update.interrupted_keeps_old",

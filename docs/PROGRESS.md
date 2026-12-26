@@ -1,5 +1,18 @@
 # 知微 Acumen 进展
 
+## 5.1.0（2026-12-26）宿主目标句柄、构建缓存与能力预检修复
+
+- 宿主/控制台/SDK 5.1.0；proto 3.8.0；插件 anti_recall 1.2.1（跨平台转存按目标账号上传媒体，修复微信→QQ 404 丢图）、stats 1.3.1（默认平台配置分组）；其余 26 包复用 5.0.0。适配器仅构建脚本提交：satori-wx `e50ad3c`、satori-qq `86674af`。
+- 架构：SDK `TargetRef` 不透明`r1_`句柄（worker generation 绑定、5 分钟过期、4096 上限）+ 宿主 `target.resolve`/`message.send`/`media.upload`，平台名/线网 ID/账号/重试状态留在宿主；`scripts/araea`+`Makefile`+`workspace-layout.toml` 统一 check/test/perf/build；外部缓存、sccache 可选、`SOURCE_DATE_EPOCH`、thin LTO cgu=8 strip abort panic；WX 原生对象缓存、QQ javac/D8/native 缓存。
+- 性能：宿主 40,183,264 B→26,213,080 B（-34.8%）；启动/READY 1079→843 ms（-21.9%）；release 隔离 159.7 s（cgu=8 首次 127.6 s，cgu=1 269 s）；dev 增量 0.63 s；mock 事件 14.1 ms / 发送 204 msg/s / 慢发送控制面 p95 9.4 ms；32 MiB 流式上传宿主 RSS +940 KiB；WX/QQ 暖构建 2.8/4.1 s。证据 `docs/performance/`。
+- 修复与验收：合并转发折叠为单 `message` 元素、纯文本尖括号占位不计元素/上限、事件日志平台别名、插件锁版缓存失效、mock 事件按序广播与实际能力声明；check host/contract/plugin、smoke、e2e 58/58、全量回归 43/43（target_ref 9/9、delivery_and_recall 42/42、plugins 306/306）、WX/QQ 测试+构建通过。
+- 发布与生产：TUF v40→v41（388 targets，41 文件上传、680 基线跳过，timestamp sha256 `77fa6959…`）；console/core 5.1.0 上线阿里云并 HTTPS 哈希核验；生产 `~/dev/acumen3` 备份 `~/dev/backups/acumen3-pre-5.1.0-20261226-141748` 后原子升级（pid 15155，host sha256 `135a4ecb…`，28 包/20 启用，双连接 online+events_live，worker_errors=[]，doctor/config validate ok，unresolved 0，update check 收敛 v41）；GitHub Release `v5.1.0`。证据 `docs/RELEASE.md`、`docs/release-5.1.0.json`、`docs/production-5.1.0.json`、`docs/architecture-upgrade.md`。
+
+## 5.0.0（2026-12-26）统一适配器契约、流式媒体与能力缓存
+
+- 宿主/控制台/SDK 5.0.0；proto 3.8.0；变更插件 oai 1.14.0、ambient 1.7.0、gles 1.2.0、webshot 1.3.0（其余 24 包复用 4.0.0）；适配器 satori-wx v0.34.0、satori-qq 0.66.0。
+- 三仓共享 `satori-link/v1` 契约（鉴权/READY/session epoch/sequence/resume replay/心跳/能力快照 digest+limits/SendReceipt+RetryClass/错误 envelope/MediaRef/health+status）；媒体 64 KiB 流式上传；能力快照 0.8413ms→0.0019ms（440×）；TUF v39→v40（386 targets，上传 43 文件）；生产与 GitHub Release 完成。详见 `docs/RELEASE.md`、`docs/architecture-5.0.0.md`。
+
 ## 4.0.0（2026-12-26）三仓职责硬边界、宿主模块化与 100x+ 热点优化
 
 - 宿主/控制台 4.0.0；SDK 4.0.0；`gles 1.1.0`（含 1.0.11 排序架件别视觉）、`live_remind 1.1.0`、`stats 1.3.0`、`anti_recall 1.2.0`、`ai_news 1.3.0`、`welcome 2.1.0`、`lurker 2.1.0`、`oai 1.13.0`、`autoreply 1.2.0`、`channel_info 1.0.3`、`group_title 1.1.2`；其余 17 包不变；proto 3.7.0。

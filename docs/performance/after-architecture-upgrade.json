@@ -1,0 +1,140 @@
+{
+  "schema": "araea-performance/v1",
+  "captured_at_unix": 1798294703,
+  "host": {
+    "os": "Android-17-aarch64-64bit",
+    "machine": "aarch64",
+    "python": "3.14.10",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25) (built from a source tarball)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05) (built from a source tarball)"
+  },
+  "repositories": {
+    "acumen": {
+      "revision": "c7ff1054a74796b448a968d21bda51160b9af735",
+      "dirty": true
+    },
+    "satori-wx": {
+      "revision": "e50ad3caf1767384960db9cfb0e692d8186fc4a0",
+      "dirty": false
+    },
+    "satori-qq": {
+      "revision": "86674af3744ea91bde9414874a82b6c0de2638c8",
+      "dirty": false
+    }
+  },
+  "build": {
+    "skipped": true,
+    "reason": "pass --measure-build to run cold builds"
+  },
+  "host_binary": {
+    "path": "dist/acumen-v3-android-arm64-5.1.0/acumen",
+    "bytes": 26213080
+  },
+  "startup_ready": {
+    "ok": true,
+    "startup_ms": 843.266,
+    "ready_ms": 843.246,
+    "pid": 16196,
+    "rss_kb": 19588
+  },
+  "event_e2e_latency_ms": 14.078,
+  "send_throughput_per_second": 204.452,
+  "control_plane_during_slow_send_ms": 9.438,
+  "media_peak_rss_kb": 57656,
+  "media_note": "Host RSS is sampled every 10 ms during a 32 MiB streaming upload through the host->adapter path; the deterministic mock fixture buffers the upload body itself, so its RSS is listed separately. Real WX/QQ media endpoints are not available in this isolated probe.",
+  "plugin_processes_and_rss": {
+    "matching_processes": 11,
+    "rss_kb": 160844,
+    "rows": [
+      {
+        "pid": 15155,
+        "rss_kb": 90408,
+        "command": "/data/data/com.termux/files/home/dev/acumen3/bin/acumen serve --root /data/data/com.termux/files/home/dev/acumen3"
+      },
+      {
+        "pid": 15194,
+        "rss_kb": 6456,
+        "command": "/data/data/com.termux/files/home/dev/acumen3/packages/ai_news/1.3.0/bin/acumen-ai-news"
+      },
+      {
+        "pid": 15200,
+        "rss_kb": 6520,
+        "command": "/data/data/com.termux/files/home/dev/acumen3/packages/ambient/1.7.0/bin/acumen-ambient"
+      },
+      {
+        "pid": 15205,
+        "rss_kb": 6172,
+        "command": "/data/data/com.termux/files/home/dev/acumen3/packages/anti_recall/1.2.1/bin/acumen-anti-recall"
+      },
+      {
+        "pid": 15213,
+        "rss_kb": 9604,
+        "command": "/data/data/com.termux/files/home/dev/acumen3/packages/gles/1.2.0/bin/acumen-gles"
+      },
+      {
+        "pid": 15223,
+        "rss_kb": 5528,
+        "command": "/data/data/com.termux/files/home/dev/acumen3/packages/stats/1.3.1/bin/acumen-stats"
+      },
+      {
+        "pid": 15229,
+        "rss_kb": 8192,
+        "command": "/data/data/com.termux/files/home/dev/acumen3/packages/oai/1.14.0/bin/acumen-oai"
+      },
+      {
+        "pid": 15427,
+        "rss_kb": 5948,
+        "command": "/data/data/com.termux/files/home/dev/acumen3/packages/repeater/1.1.0/bin/acumen-repeater"
+      },
+      {
+        "pid": 15435,
+        "rss_kb": 8584,
+        "command": "/data/data/com.termux/files/home/dev/acumen3/packages/video_parse/1.2.0/bin/acumen-video-parse"
+      },
+      {
+        "pid": 15437,
+        "rss_kb": 7668,
+        "command": "/data/data/com.termux/files/home/dev/acumen3/packages/webshot/1.3.0/bin/acumen-webshot"
+      },
+      {
+        "pid": 15919,
+        "rss_kb": 5764,
+        "command": "/data/data/com.termux/files/home/dev/acumen3/packages/sticker/1.0.2/bin/acumen-sticker"
+      }
+    ]
+  },
+  "notes": [
+    "Event and media figures stay null when no live adapter/kernel is available.",
+    "The process snapshot is observational and includes already running local services.",
+    "Latency, throughput, control-plane and streaming-upload RSS figures come from live-mock.json using the deterministic mock adapter; the mock fixture buffers the upload body and is reported separately."
+  ],
+  "phase": "post-architecture-upgrade",
+  "media_peak_rss_delta_kb": 940,
+  "media_upload_bytes": 33554432,
+  "media_upload_ok": true,
+  "media_fixture_peak_rss_kb": 94596,
+  "live_probe": {
+    "schema": "araea-live-performance/v1",
+    "adapter": "acumen-mock-satori",
+    "host_binary_bytes": 26213080,
+    "event_e2e_latency_ms": 14.078,
+    "event_ok": true,
+    "send_count": 32,
+    "send_throughput_per_second": 204.452,
+    "send_ok": true,
+    "send_missing_channels": [],
+    "control_plane_during_slow_send_p95_ms": 9.438,
+    "control_plane_during_slow_send_max_ms": 10.936,
+    "media_upload_bytes": 33554432,
+    "media_upload_ok": true,
+    "media_upload_elapsed_ms": 639.253,
+    "media_upload_response": "MEDIA_OK internal:red/bot-1/_tmp/up-1",
+    "media_baseline_host_rss_kb": 56716,
+    "media_peak_rss_kb": 57656,
+    "media_peak_rss_delta_kb": 940,
+    "media_fixture_baseline_rss_kb": 11368,
+    "media_fixture_peak_rss_kb": 94596,
+    "media_note": "Host RSS is sampled every 10 ms during a 32 MiB streaming upload through the host->adapter path; the deterministic mock fixture buffers the upload body itself, so its RSS is listed separately. Real WX/QQ media endpoints are not available in this isolated probe.",
+    "host_rss_kb_after_probe": 57656
+  }
+}

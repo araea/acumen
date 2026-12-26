@@ -1,0 +1,49 @@
+{
+  "schema": "araea-performance/v1",
+  "phase": "pre-architecture-upgrade",
+  "captured_at": "2026-12-26 UTC, before the architecture upgrade",
+  "host": {
+    "os": "Android-17-aarch64-64bit"
+  },
+  "repositories": {
+    "acumen": {
+      "revision": "89926cff730bd4fa4cc4047754d7657a304a23ee",
+      "dirty": true
+    },
+    "satori-wx": {
+      "revision": "db5382c3d90fff6deb25c9673afe1bcb2343b94e",
+      "dirty": true
+    },
+    "satori-qq": {
+      "revision": "d1076a469f647f59a4c62d049aae6c00b09cc2db",
+      "dirty": true
+    }
+  },
+  "build": {
+    "skipped": true,
+    "reason": "initial snapshot recorded before the build probe was added"
+  },
+  "host_binary": {
+    "path": "acumen/target/release/acumen",
+    "bytes": 40183264
+  },
+  "startup_ready": {
+    "ok": true,
+    "startup_ms": 1079.241,
+    "ready_ms": 1079.227,
+    "rss_kb": 21464
+  },
+  "event_e2e_latency_ms": null,
+  "send_throughput_per_second": null,
+  "control_plane_during_slow_send_ms": null,
+  "media_peak_rss_kb": null,
+  "media_note": "no live adapter/media endpoint was available in the initial snapshot",
+  "plugin_processes_and_rss": {
+    "matching_processes": 10,
+    "rss_kb": 153408
+  },
+  "notes": [
+    "This is the first snapshot captured before the external-cache and workspace-layer changes.",
+    "Process RSS is an observational snapshot of the already running local service set."
+  ]
+}
