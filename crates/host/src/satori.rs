@@ -53,7 +53,10 @@ fn profile_from_login(login: &Value) -> ConnectionProfile {
     let mut name = text("name");
     let nick = text("nick");
     if name.is_empty() { name = nick.clone(); }
-    let mut avatar = text("avatar");
+    // Adapters in the wild use all of these spellings. Keep the profile
+    // normalized so the console proxy has one reliable source of truth.
+    let mut avatar = ["avatar", "avatar_url", "avatarUrl", "headimgurl", "icon"]
+        .iter().find_map(|key| { let v = text(key); (!v.is_empty()).then_some(v) }).unwrap_or_default();
     let platform = login.get("platform").and_then(Value::as_str).unwrap_or("");
     let self_id = id_string(user.get("id").unwrap_or(&Value::Null));
     if avatar.is_empty() && matches!(platform.to_ascii_lowercase().as_str(), "red" | "qq") && !self_id.is_empty() && self_id.bytes().all(|b| b.is_ascii_digit()) {

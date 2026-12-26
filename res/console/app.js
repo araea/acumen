@@ -927,6 +927,24 @@
     if (/HTTP 5\d\d/i.test(d)) return { key: 'server', label: '平台服务异常', tone: 'err', human: '平台返回了 5xx 异常，本次请求未确认送达。', advice: '可再核对一次确认平台状态，或直接忽略这条旧记录。' };
     return { key: 'other', label: '发送失败', tone: 'err', human: '这次发送平台明确返回了失败，没有确认到送达。', advice: '可再核对一次确认是否已有回执，或直接忽略这条记录。' };
   }
+  function receiptDiagnostic(r) {
+    const reason = receiptReason(r);
+    let detail = String(r.detail || '—');
+    for (const value of [r.text, r.group_id, r.channel_id, r.self_id, r.user_id]) {
+      const raw = String(value || '').trim();
+      if (raw) detail = detail.replaceAll(raw, '[已隐藏]');
+    }
+    detail = detail
+      .replace(/https?:\/\/[^\s"'<>]+/gi, '[链接已隐藏]')
+      .replace(/((?:authorization|cookie|token|password|secret|api[_-]?key)["']?\s*[:=]\s*).*/gi, '$1[已隐藏]')
+      .replace(/\bBearer\s+\S+/gi, 'Bearer [已隐藏]');
+    return [
+      'Acumen · 发送失败 · ' + reason.label,
+      fmtWhen(r.created_at) + ' · ' + platformName(r.platform) + ' · ' + featureDisplayName(r.feature),
+      '回执：' + r.receipt_id + ' · 已核对 ' + (r.reconcile_attempts || 0) + ' 次',
+      reason.human, '建议：' + reason.advice, '技术详情：', detail
+    ].join('\n');
+  }
   function receiptCard(r, failedMode, dismissedMode = false) {
     const id = r.receipt_id || '';
     const ids = (r.message_ids || []).join('、');
@@ -938,8 +956,9 @@
       '<pre class="receipt-raw">' + esc(r.detail || '—') + '</pre></details>';
     if (failedMode) {
       const reason = receiptReason(r);
+      const copy = '<button class="mini-btn" data-action="receipt-copy" data-id="' + esc(id) + '" aria-label="复制诊断，回执 ' + esc(id) + '">复制诊断</button>';
       if (dismissedMode) {
-        return '<article class="card receipt-card dismissed"><div class="rec-head"><span class="chip outline">已忽略</span><span class="chip outline">' + esc(reason.label) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' + tech + '</article>';
+        return '<article class="card receipt-card dismissed"><div class="rec-head"><span class="chip outline">已忽略</span><span class="chip outline">' + esc(reason.label) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' + tech + '<div class="card-actions">' + copy + '</div></article>';
       }
       const btn = '<button class="mini-btn primary" data-action="receipt-retry" data-id="' + esc(id) + '" aria-label="再核对一次 ' + esc(id) + '">再核对一次</button><button class="mini-btn" data-action="receipt-dismiss" data-id="' + esc(id) + '" aria-label="忽略未送达回执 ' + esc(id) + '">忽略</button>';
       return '<article class="card receipt-card ' + esc(reason.key) + '"><div class="rec-head"><span class="chip ' + (reason.tone === 'err' ? 'err' : 'warn') + '">' + esc(reason.label) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
@@ -947,7 +966,7 @@
         '<p class="rec-advice">建议：' + esc(reason.advice) + '</p>' +
         (preview ? '<div class="receipt-quote"><span>未送达的消息</span><p>' + esc(preview) + '</p></div>' : '') +
         tech +
-        '<div class="card-actions">' + btn + '</div></article>';
+        '<div class="card-actions">' + btn + copy + '</div></article>';
     }
     const isUnverified = r.status === 'unverified';
     const headChip = isUnverified ? '<span class="chip outline">已停止自动核对</span>' : '<span class="chip outline">核对中</span>';
@@ -4109,6 +4128,11 @@
         if (!draft) return;
         draft[key] = ''; if (store.fieldErrors) delete store.fieldErrors[s.id + ':' + feature + ':' + key];
         renderSheet(); toast('已标记清除，保存后生效');
+      } else if (action === 'receipt-copy') {
+        const find = (items) => items?.find((r) => r.receipt_id === el.dataset.id);
+        const receipt = find(store.failedReceipts) || find(store.failedDismissed);
+        if (!receipt) return toast('回执已更新，请刷新后再试', true);
+        await proCopyText(receiptDiagnostic(receipt), el, '已复制诊断，分享前请检查敏感信息');
       } else if (action === 'receipt-reconcile' || action === 'receipt-retry') {
         setBusy(1);
         try {
@@ -4757,27 +4781,37 @@
     }
     return head + (args ? ' ' + args : '');
   }
-  function proCopyText(text, btn) {
-    const done = () => {
-      if (btn && btn.isConnected) {
-        const old = btn.textContent;
-        btn.textContent = '已复制';
-        setTimeout(() => { if (btn.isConnected) { btn.textContent = old; } }, 1500);
-      }
-    };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(() => { done(); toast('已复制：' + (text.length > 36 ? text.slice(0, 36) + '…' : text)); }).catch(() => proCopyFallback(text, done));
-    } else proCopyFallback(text, done);
-  }
-  function proCopyFallback(text, done) {
+  async function proCopyText(text, btn, message) {
     try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Local HTTP consoles may lack the secure-context clipboard API.
+      const focus = document.activeElement;
       const ta = document.createElement('textarea');
-      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.appendChild(ta); ta.select();
-      const ok = document.execCommand('copy');
-      ta.remove();
-      if (ok) { done(); toast('已复制'); } else toast('复制失败，请长按指令手动复制', true);
-    } catch { toast('当前环境不支持自动复制，请长按复制', true); }
+      ta.value = text;
+      ta.readOnly = true;
+      ta.style.cssText = 'position:fixed;inset:0;opacity:0;pointer-events:none';
+      document.body.appendChild(ta);
+      let ok = false;
+      try {
+        ta.select();
+        ok = document.execCommand('copy');
+      } catch { /* The browser may also block legacy clipboard access. */ }
+      finally {
+        ta.remove();
+        focus?.focus({ preventScroll: true });
+      }
+      if (!ok) {
+        window.prompt('自动复制受限，请手动复制', text);
+        return;
+      }
+    }
+    if (btn?.isConnected && btn.textContent !== '已复制') {
+      const old = btn.textContent;
+      btn.textContent = '已复制';
+      setTimeout(() => { if (btn.isConnected) btn.textContent = old; }, 1500);
+    }
+    toast(message || '已复制：' + (text.length > 36 ? text.slice(0, 36) + '…' : text));
   }
   function proExtractPoints(helpText, cmds) {
     const raw = String(helpText || '').trim();
