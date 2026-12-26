@@ -1,0 +1,166 @@
+{
+  "version": "5.0.0",
+  "recorded_at": 1798286154,
+  "upgraded_from": "4.0.0",
+  "host": "5.0.0",
+  "console_version": "5.0.0",
+  "host_pid": 14243,
+  "host_sha256": "b10d9bbe648264693dd8437a162cbe563f71ee0d7d9722c6343799dfd10e55be",
+  "packages": 28,
+  "enabled_features": 20,
+  "plugins": [
+    {
+      "id": "ai_news",
+      "version": "1.3.0"
+    },
+    {
+      "id": "ambient",
+      "version": "1.7.0"
+    },
+    {
+      "id": "anti_recall",
+      "version": "1.2.0"
+    },
+    {
+      "id": "autoreply",
+      "version": "1.2.0"
+    },
+    {
+      "id": "channel_info",
+      "version": "1.0.3"
+    },
+    {
+      "id": "echo",
+      "version": "1.0.2"
+    },
+    {
+      "id": "essence",
+      "version": "1.0.2"
+    },
+    {
+      "id": "gif",
+      "version": "1.0.2"
+    },
+    {
+      "id": "gles",
+      "version": "1.2.0"
+    },
+    {
+      "id": "group_title",
+      "version": "1.1.2"
+    },
+    {
+      "id": "help",
+      "version": "1.1.3"
+    },
+    {
+      "id": "image_split",
+      "version": "1.0.2"
+    },
+    {
+      "id": "keyword_guard",
+      "version": "1.1.1"
+    },
+    {
+      "id": "live_remind",
+      "version": "1.1.0"
+    },
+    {
+      "id": "lurker",
+      "version": "2.1.0"
+    },
+    {
+      "id": "markdown",
+      "version": "1.0.2"
+    },
+    {
+      "id": "media",
+      "version": "1.0.2"
+    },
+    {
+      "id": "oai",
+      "version": "1.14.0"
+    },
+    {
+      "id": "qr_scan",
+      "version": "1.0.2"
+    },
+    {
+      "id": "recall",
+      "version": "1.0.2"
+    },
+    {
+      "id": "repeater",
+      "version": "1.1.0"
+    },
+    {
+      "id": "song",
+      "version": "1.1.2"
+    },
+    {
+      "id": "stats",
+      "version": "1.3.0"
+    },
+    {
+      "id": "sticker",
+      "version": "1.0.2"
+    },
+    {
+      "id": "video_parse",
+      "version": "1.2.0"
+    },
+    {
+      "id": "webshot",
+      "version": "1.3.0"
+    },
+    {
+      "id": "welcome",
+      "version": "2.1.0"
+    },
+    {
+      "id": "wordcloud",
+      "version": "1.0.2"
+    }
+  ],
+  "connections": [
+    {
+      "login_id": "red:3373167460",
+      "adapter": "satori-qq",
+      "platform": "red",
+      "online": true
+    },
+    {
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "adapter": "satori-wx",
+      "platform": "wechat",
+      "online": true
+    }
+  ],
+  "workers": 10,
+  "worker_errors": [],
+  "receipts_summary": {
+    "failed": 10,
+    "failed_dismissed": 38,
+    "unresolved": 1
+  },
+  "adapter_modules": {
+    "satori_wx": {
+      "packaged": "v0.34.0",
+      "staged_in": "/data/adb/modules_update/satori_wx",
+      "active_until_reboot": "v0.32.0",
+      "reboot_required": true
+    },
+    "satori_qq": {
+      "packaged": "0.66.0",
+      "staged_in": "/data/adb/modules_update/satori_qq",
+      "active_until_reboot": "0.64.3",
+      "reboot_required": true
+    }
+  },
+  "notes": [
+    "宿主/控制台已升级并重启为 5.0.0，28 包/20 启用，oai 1.14.0/ambient 1.7.0/gles 1.2.0/webshot 1.3.0 已安装，双 Satori 在线，worker_errors=[]。",
+    "适配器模块 zip 已通过 ksud module install 装入 modules_update 并同步配置/权限/SELinux 上下文；Android Zygote 会缓存 Zygisk 模块 .so，因此需重启设备后才加载 v0.34.0/0.66.0。",
+    "为保持重启前旧 satori-wx v0.32.0 私聊线网兼容，生产 adapter-state.json 的 wechat platform_profile 修正为 private_prefix=''、self_chat='filehelper'；新模块 READY 自带同一 profile。",
+    "验证：host state 5.0.0、连接 red:3373167460 / wechat:wxid_8zxjsghrk8vz41 在线、28 插件无错误；重启后自动切换新适配器契约。"
+  ]
+}
